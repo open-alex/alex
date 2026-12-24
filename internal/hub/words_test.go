@@ -293,7 +293,8 @@ func TestAnswersDoNotRunTogether(t *testing.T) {
 		if w := webCall(t, h, "POST", "/api/v1/sessions/"+string(cmd.SessionID)+"/detach", map[string]string{}, nil); w.Code != 200 {
 			t.Fatalf("%d %s", w.Code, w.Body)
 		}
-		wantWords(t, h, tid, "我：讲讲南京", "半截：南京古称", "告知：会话 "+string(cmd.SessionID)+" 已进入 detached_external 接管态（Hub 停止继续写入）。")
+		mac.killed(cmd)
+		wantWords(t, h, tid, "我：讲讲南京", "半截：南京古称", "告知：这一轮已停下。这条对话转到终端里继续了，Alex 不再往里写。")
 	})
 	t.Run("收尾后才送到几个字，总台又重启", func(t *testing.T) {
 		h, mac, tid, cmd := setup(t)

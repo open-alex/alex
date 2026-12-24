@@ -250,7 +250,7 @@ func resendDecisions(ctx context.Context, h *Hub, node domain.NodeID, active []d
 		sess, err := h.store.GetSession(ctx, a.SessionID)
 		switch {
 		case err != nil:
-		case sess.Status == domain.SessionCompleted:
+		case sess.Status == domain.SessionCompleted || sess.Status == domain.SessionDetachedExternal:
 			sendAnswer(ctx, h, node, a)
 		case slices.Contains(active, sess.ID) && deliverDecision(ctx, h, a):
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": sess.ThreadID})
@@ -313,11 +313,15 @@ const (
 )
 
 // asksInVain shows that a turn waits for the owner, unless a request is not for
-// him to answer any more: the turn may have been stopped before it got here, or it
-// is over and a helper it left behind asks. Then it settles the request and reports
-// so. The device hears no, and the conversation stays as it is: nothing would ever
-// end it again.
+// him to answer any more: he may go on in a terminal, the turn may have been
+// stopped before it got here, or it is over and a helper it left behind asks. Then
+// it settles the request and reports so. The device hears no, and the conversation
+// stays as it is: nothing would ever end it again.
 func asksInVain(ctx context.Context, h *Hub, sess domain.Session, a domain.Approval) bool {
+	if now, err := h.store.GetSession(ctx, sess.ID); err == nil && now.Status == domain.SessionDetachedExternal {
+		retireApprovals(ctx, h, now.ID, now.Status)
+		return true
+	}
 	if errors.Is(stoppedBefore(ctx, h, sess.ID), store.ErrStopped) {
 		_, _ = h.store.ExpireApproval(ctx, a.ID, a.Status, "stopped", h.now())
 		return true // its device ends the turn without an answer
@@ -374,11 +378,16 @@ func voidApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended doma
 			continue
 		}
 		if ok, err := h.store.ExpireApproval(ctx, a.ID, a.Status, by, h.now()); err == nil && ok {
-			a.Resolver = by
+			a.Status, a.Resolver = domain.ApprovalExpired, by
+			if ended == domain.SessionDetachedExternal && !isToolAsk(a.ID) {
+				sendAnswer(ctx, h, a.NodeID, a) // resendDecisions repeats it to a device that is away
+			}
 			announceRetired(ctx, h, a, text, note)
 		}
 	}
-	_ = h.store.DropRefusals(ctx, sid, h.now())
+	if ended != domain.SessionDetachedExternal {
+		_ = h.store.DropRefusals(ctx, sid, h.now())
+	}
 }
 
 // announceRetired tells every place that showed the request that it is void.

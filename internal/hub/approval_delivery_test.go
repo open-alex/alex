@@ -525,10 +525,12 @@ func TestApprovalAfterTheTurnIsOver(t *testing.T) {
 		"used up": {func(_ *testing.T, _ *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
 			mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit"}))
 		}, domain.SessionPausedQuota},
-		"in a terminal": {func(t *testing.T, h *Hub, _ *stopDevice, cmd protocol.DispatchCommandParams) {
+		"in a terminal": {func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
 			if _, err := h.DetachSession(t.Context(), cmd.SessionID, ""); err != nil {
 				t.Fatal(err)
 			}
+			mac.killed(cmd)
+			waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), cmd.ThreadID) }, "the end")
 		}, domain.SessionDetachedExternal},
 		"device was gone for a day": {func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
 			mac.drop()

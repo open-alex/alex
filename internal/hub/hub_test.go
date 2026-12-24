@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -49,7 +50,14 @@ func newTestHub(t *testing.T) *Hub {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = st.Close() })
+	t.Cleanup(func() {
+		_ = st.Close()
+		// What the Hub is still doing keeps its connection, and with it a file in the
+		// directory that is removed next.
+		waitForCondition(t, 10*time.Second, func() bool {
+			return st.Reader().Stats().OpenConnections+st.Writer().Stats().OpenConnections == 0
+		}, "the Hub to be done with the database")
+	})
 	key, _, _ := store.GenerateRecoveryKey()
 	vault, _ := store.NewVault(st, key)
 	return New(st, vault, Config{})

@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -377,117 +376,9 @@ func TestMCPGatewaySecretUseNeverLeaksAndSessionSend(t *testing.T) {
 	}
 }
 
-func TestWorkdirLockerFIFOAndCancellation(t *testing.T) {
-	if !ShouldUseWorktree(true, 1, true) {
-		t.Fatal("git concurrent write must use worktree")
-	}
-	if ShouldUseWorktree(false, 1, true) {
-		t.Fatal("non-git concurrent write must NOT use worktree")
-	}
-
-	l := NewWorkdirLocker()
-	key := WorkdirLockKey("nod_1", "/tmp/non-git/../non-git")
-	if key != "nod_1|/tmp/non-git" {
+func TestOneQueuePerDirectory(t *testing.T) {
+	if key := WorkdirLockKey("nod_1", "/tmp/non-git/../non-git"); key != "nod_1|/tmp/non-git" {
 		t.Fatalf("unexpected canonical key: %q", key)
-	}
-
-	// TryAcquire + re-entrancy.
-	rel1, ok := l.TryAcquire(key, "ses_1")
-	if !ok {
-		t.Fatal("expected TryAcquire success")
-	}
-	rel1b, ok := l.TryAcquire(key, "ses_1")
-	if !ok {
-		t.Fatal("expected re-entrant TryAcquire success")
-	}
-	if _, ok := l.TryAcquire(key, "ses_2"); ok {
-		t.Fatal("expected ses_2 rejected while ses_1 holds lock")
-	}
-
-	// Queue ses_2 then ses_3; cancel ses_cancel in between.
-	order := make([]string, 0, 2)
-	var omu sync.Mutex
-	acquired2 := make(chan struct{})
-	done := make(chan struct{}, 3)
-
-	go func() {
-		rel, queued, err := l.Acquire(context.Background(), key, "ses_2")
-		if err != nil || !queued {
-			t.Errorf("ses_2 acquire: queued=%v err=%v", queued, err)
-			return
-		}
-		close(acquired2)
-		omu.Lock()
-		order = append(order, "ses_2")
-		omu.Unlock()
-		time.Sleep(15 * time.Millisecond)
-		rel()
-		done <- struct{}{}
-	}()
-
-	waitForQueue := func(want int) {
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) {
-			if l.QueueLen(key) >= want {
-				return
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-		t.Fatalf("timed out waiting for queue len >= %d (got %d)", want, l.QueueLen(key))
-	}
-	waitForQueue(1)
-
-	cCtx, cCancel := context.WithCancel(context.Background())
-	go func() {
-		_, _, err := l.Acquire(cCtx, key, "ses_cancel")
-		if err == nil {
-			t.Errorf("expected canceled error for ses_cancel")
-		}
-		done <- struct{}{}
-	}()
-	waitForQueue(2)
-
-	go func() {
-		rel, queued, err := l.Acquire(context.Background(), key, "ses_3")
-		if err != nil || !queued {
-			t.Errorf("ses_3 acquire: queued=%v err=%v", queued, err)
-			return
-		}
-		omu.Lock()
-		order = append(order, "ses_3")
-		omu.Unlock()
-		rel()
-		done <- struct{}{}
-	}()
-	waitForQueue(3)
-
-	cCancel()
-	<-done // Wait for ses_cancel to exit queue.
-
-	// Releasing only one re-entrant hold must NOT unlock yet.
-	rel1b()
-	if h, held := l.Holder(key); !held || h != "ses_1" {
-		t.Fatalf("expected ses_1 still holding lock after 1 of 2 releases, got %q held=%v", h, held)
-	}
-	// Idempotent double call on rel1b must also not release ses_1.
-	rel1b()
-	if h, held := l.Holder(key); !held || h != "ses_1" {
-		t.Fatalf("double release should be no-op, got %q held=%v", h, held)
-	}
-
-	rel1()
-	<-acquired2
-	<-done
-	<-done
-
-	omu.Lock()
-	gotOrder := strings.Join(order, ",")
-	omu.Unlock()
-	if gotOrder != "ses_2,ses_3" {
-		t.Fatalf("expected FIFO order ses_2,ses_3, got %q", gotOrder)
-	}
-	if len(l.ActiveLocks()) != 0 {
-		t.Fatalf("expected no leaked locks, got %+v", l.ActiveLocks())
 	}
 }
 

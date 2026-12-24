@@ -11,30 +11,24 @@ import (
 	"net"
 	"net/http"
 	"strings"
-
-	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/node"
 )
 
 const (
 	principalsStateKey = "principals_registry"
-	pluginsStateKey    = "plugins_registry"
 
 	RoleOwner        = "owner"
 	RoleCollaborator = "collaborator"
 	RoleViewer       = "viewer"
 )
 
-// ErrPrincipalForbidden is returned when a non-Owner principal attempts a restricted action (G34).
+// ErrPrincipalForbidden is returned when a non-Owner principal attempts a restricted action.
 var ErrPrincipalForbidden = errors.New("principal not authorized for restricted action")
 
-// Principal represents an identity authorized against Hub plugin/tool policies (G34).
+// Principal is an identity that may sign in from another machine.
 type Principal struct {
-	ID             string   `json:"id"`
-	Role           string   `json:"role"` // "owner" | "collaborator" | "viewer"
-	TokenHash      string   `json:"token_hash,omitempty"`
-	AllowedPlugins []string `json:"allowed_plugins,omitempty"`
-	AllowedTools   []string `json:"allowed_tools,omitempty"`
+	ID        string `json:"id"`
+	Role      string `json:"role"` // "owner" | "collaborator" | "viewer"
+	TokenHash string `json:"token_hash,omitempty"`
 }
 
 // HashPrincipalToken computes the SHA-256 hex digest stored in Principal.TokenHash.
@@ -77,12 +71,6 @@ func extractBearerToken(r *http.Request) string {
 	return ""
 }
 
-// InstalledPlugin records a Hub-authorized plugin manifest and its owning Node.
-type InstalledPlugin struct {
-	node.PluginManifest
-	NodeID domain.NodeID `json:"node_id,omitempty"`
-}
-
 func (h *Hub) ListPrincipals(ctx context.Context) ([]Principal, error) {
 	raw, err := h.store.GetSystemState(ctx, principalsStateKey)
 	if err != nil || strings.TrimSpace(raw) == "" {
@@ -110,7 +98,7 @@ func (h *Hub) UpsertPrincipal(ctx context.Context, actor Principal, target Princ
 	return h.upsertPrincipal(ctx, actor, target, target.TokenHash != "")
 }
 
-// Public reads redact the verifier. Saving the returned role or tool list
+// Public reads redact the verifier. Saving the returned role
 // must not revoke an existing token. Explicit token_hash:"" still revokes.
 func (h *Hub) upsertPrincipal(ctx context.Context, actor Principal, target Principal, replaceHash bool) (Principal, error) {
 	if actor.Role != RoleOwner {
@@ -124,8 +112,8 @@ func (h *Hub) upsertPrincipal(ctx context.Context, actor Principal, target Princ
 	if target.Role != RoleOwner && target.Role != RoleCollaborator && target.Role != RoleViewer {
 		return Principal{}, fmt.Errorf("invalid principal role %q (owner|collaborator|viewer)", target.Role)
 	}
-	h.pluginMu.Lock()
-	defer h.pluginMu.Unlock()
+	h.principalMu.Lock()
+	defer h.principalMu.Unlock()
 
 	list, err := h.ListPrincipals(ctx)
 	if err != nil {
@@ -231,101 +219,4 @@ func (h *Hub) ResolveRequestPrincipal(ctx context.Context, r *http.Request) (Pri
 		return p, nil
 	}
 	return Principal{}, fmt.Errorf("%w: unknown principal %q", ErrPrincipalForbidden, pid)
-}
-
-// AuthorizePluginAction enforces Multi-Principal RBAC for plugin installs and tool invocations (G34).
-func AuthorizePluginAction(p Principal, action, pluginID, toolName string, restricted bool) error {
-	if p.Role == RoleOwner {
-		return nil
-	}
-	if action == "install" || action == "manage_principals" {
-		return fmt.Errorf("%w: role %q cannot %s", ErrPrincipalForbidden, p.Role, action)
-	}
-	if p.Role == RoleViewer {
-		return fmt.Errorf("%w: viewer role cannot invoke plugin tools", ErrPrincipalForbidden)
-	}
-	if restricted {
-		return fmt.Errorf("%w: principal %q (%s) denied restricted tool/plugin %q", ErrPrincipalForbidden, p.ID, p.Role, pluginID)
-	}
-	if len(p.AllowedPlugins) > 0 && !containsString(p.AllowedPlugins, pluginID) {
-		return fmt.Errorf("%w: plugin %q not in principal %q allowlist", ErrPrincipalForbidden, pluginID, p.ID)
-	}
-	if toolName != "" && len(p.AllowedTools) > 0 && !containsString(p.AllowedTools, toolName) {
-		return fmt.Errorf("%w: tool %q not in principal %q allowlist", ErrPrincipalForbidden, toolName, p.ID)
-	}
-	return nil
-}
-
-func containsString(list []string, target string) bool {
-	for _, item := range list {
-		if item == "*" || item == target {
-			return true
-		}
-	}
-	return false
-}
-
-func (h *Hub) ListPlugins(ctx context.Context) ([]InstalledPlugin, error) {
-	raw, err := h.store.GetSystemState(ctx, pluginsStateKey)
-	if err != nil || strings.TrimSpace(raw) == "" {
-		return []InstalledPlugin{}, nil
-	}
-	var out []InstalledPlugin
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// RegisterPlugin installs a plugin manifest into the Hub registry (Owner only, G34).
-func (h *Hub) RegisterPlugin(ctx context.Context, actor Principal, pl InstalledPlugin) (InstalledPlugin, error) {
-	if err := AuthorizePluginAction(actor, "install", pl.ID, "", pl.Restricted); err != nil {
-		return InstalledPlugin{}, err
-	}
-	if strings.TrimSpace(pl.ID) == "" || strings.TrimSpace(pl.Version) == "" {
-		return InstalledPlugin{}, fmt.Errorf("plugin id and version required")
-	}
-	h.pluginMu.Lock()
-	defer h.pluginMu.Unlock()
-
-	list, err := h.ListPlugins(ctx)
-	if err != nil {
-		return InstalledPlugin{}, err
-	}
-	updated := false
-	for i := range list {
-		if list[i].ID == pl.ID && list[i].Version == pl.Version {
-			list[i] = pl
-			updated = true
-			break
-		}
-	}
-	if !updated {
-		list = append(list, pl)
-	}
-	b, err := json.Marshal(list)
-	if err != nil {
-		return InstalledPlugin{}, err
-	}
-	if err := h.store.SetSystemState(ctx, pluginsStateKey, string(b)); err != nil {
-		return InstalledPlugin{}, err
-	}
-	return pl, nil
-}
-
-// InvokePlugin validates Multi-Principal authorization before permitting a plugin tool call (G34).
-func (h *Hub) InvokePlugin(ctx context.Context, actor Principal, pluginID, toolName string) (InstalledPlugin, error) {
-	list, err := h.ListPlugins(ctx)
-	if err != nil {
-		return InstalledPlugin{}, err
-	}
-	for _, pl := range list {
-		if pl.ID == pluginID {
-			if err := AuthorizePluginAction(actor, "invoke", pl.ID, toolName, pl.Restricted); err != nil {
-				return InstalledPlugin{}, err
-			}
-			return pl, nil
-		}
-	}
-	return InstalledPlugin{}, fmt.Errorf("plugin %q not found", pluginID)
 }

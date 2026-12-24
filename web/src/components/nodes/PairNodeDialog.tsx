@@ -2,15 +2,17 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
-import type { BootstrapTarget } from "@/api/client";
+import type { BootstrapTarget, NodeInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
+import { Checkbox } from "@/components/affect/checkbox-clean";
 import { CodeBlock } from "@/components/affect/code-block-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { harnessDisplayName, harnessDotColor } from "@/components/models/modelUtils";
+import { buildHint, buildLabel } from "./NodeVersion";
 import {
   BOOTSTRAP_PLATFORMS,
   PAIRING_COUNTDOWN_MS,
@@ -26,7 +28,7 @@ import {
   formatCountdown,
   sourceInstallCommand,
   targetPlatformKey,
-  uniqueNodeId,
+  pairTarget,
   type BootstrapPlatformKey,
 } from "./pairing";
 import type { PairingState, PendingPair } from "./usePairing";
@@ -251,21 +253,24 @@ function FallbackInstallPanel({ platformHint }: { platformHint?: string }) {
 
 function PlatformPicker({
   targets,
-  hubVersion,
   selected,
   onSelect,
 }: {
   targets: readonly BootstrapTarget[];
-  hubVersion?: string;
   selected: BootstrapPlatformKey;
   onSelect: (k: BootstrapPlatformKey) => void;
 }) {
   const byKey = new Map(targets.map((t) => [targetPlatformKey(t), t]));
+  const chosen = byKey.get(selected);
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--ink-3)]">
         <span>{t`选择目标设备平台（查看本 Hub 已构建包）`}</span>
-        {hubVersion && <span className="font-mono tabular-nums">v{hubVersion}</span>}
+        {chosen && (
+          <span className="font-mono tabular-nums" data-package-version>
+            {buildLabel(chosen.version, chosen.commit) || t`版本未知`}
+          </span>
+        )}
       </div>
       <div role="radiogroup" aria-label={t`目标设备平台`} className="grid grid-cols-2 gap-1.5 max-sm:grid-cols-1">
         {BOOTSTRAP_PLATFORMS.map((key) => {
@@ -312,13 +317,14 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   pairing: PairingState;
-  takenIds: readonly string[];
+  nodes: readonly NodeInfo[];
 }
 
-export function PairNodeDialog({ open, onOpenChange, pairing, takenIds }: Props) {
+export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
   const formId = useId();
   const [nameInput, setNameInput] = useState("");
   const [tried, setTried] = useState(false);
+  const [replaceId, setReplaceId] = useState("");
   const [installMode, setInstallMode] = useState<InstallMode>("already_installed");
   const [platform, setPlatform] = useState<BootstrapPlatformKey>(() => detectBrowserPlatform());
 
@@ -336,19 +342,25 @@ export function PairNodeDialog({ open, onOpenChange, pairing, takenIds }: Props)
       pairing.reset();
       setNameInput("");
       setTried(false);
+      setReplaceId("");
     }
     onOpenChange(next);
   };
 
+  const name = nameInput.trim();
+  const { nodeId: previewId, known } = pairTarget(name, nodes);
+  const replace = known !== undefined && known.ID === replaceId;
   const submitName = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (!nameInput.trim()) return;
-    pairing.start(nameInput);
+    if (!name || known?.Status === "online" || (known && !replace)) return;
+    pairing.start(nameInput, replace);
   };
 
-  const previewId = nameInput.trim() ? uniqueNodeId(nameInput.trim(), takenIds) : "";
   const selectedTarget = pending?.availableTargets.find((t) => targetPlatformKey(t) === platform);
+  const packageHint = selectedTarget
+    ? buildHint(selectedTarget.version, selectedTarget.commit, { version: pending?.hubVersion ?? "", commit: pending?.hubCommit ?? "dev" })
+    : "";
   const availableList = pending?.availableTargets.map((t) => targetPlatformKey(t)).join("、") ?? "";
 
   let title = t`配对设备`;
@@ -387,7 +399,7 @@ export function PairNodeDialog({ open, onOpenChange, pairing, takenIds }: Props)
             variant="primary"
             size="sm"
             loading={pairing.creating}
-            onClick={() => pairing.start(pending.name)}
+            onClick={() => pairing.start(pending.name, pending.again)}
           >{t`重新生成`}</Button>
         </div>
       );
@@ -421,14 +433,27 @@ export function PairNodeDialog({ open, onOpenChange, pairing, takenIds }: Props)
               aria-label={t`设备名称`}
             />
             <div className="text-[11.5px] text-[var(--ink-3)]">
-              {previewId ? (
+              {known ? "" : name ? (
                 <><Trans>显示名称 · 自动生成设备 ID：<code className="rounded bg-[var(--sunken)] px-1 py-0.5 font-mono text-[var(--ink-2)]">{previewId}</code></Trans></>
               ) : (
                 t`在 Alex 中显示的设备名称`
               )}
             </div>
-            {tried && !nameInput.trim() && (
+            {tried && !name && (
               <div className="text-[12px] text-[var(--danger-fg)]">{t`请先填写设备名称`}</div>
+            )}
+            {known?.Status === "online" && (
+              <div className="text-[12px] text-[var(--danger-fg)]">{t`已经有一台叫「${name}」的设备在线，换个名字`}</div>
+            )}
+            {known && known.Status !== "online" && (
+              <Checkbox
+                variant="card"
+                checked={replace}
+                onChange={(e) => setReplaceId(e.target.checked ? known.ID : "")}
+                label={t`替换已有的「${name}」`}
+                description={t`会接着用它原来的记录，以前给它的凭据作废`}
+                error={tried && !replace && t`已经有这台设备。要替换就勾上，不替换就换个名字`}
+              />
             )}
           </div>
           <div className="text-[11.5px] leading-relaxed text-[var(--ink-3)]">{t`OS、架构、主机名以及已安装的 CLI（Codex / Claude / agy）会在设备连接后自动探测，无需手填标签。点击「生成配对命令」后将返回 10 分钟一次性令牌与可用的安装方式。`}</div>
@@ -521,7 +546,6 @@ export function PairNodeDialog({ open, onOpenChange, pairing, takenIds }: Props)
                 <>
                   <PlatformPicker
                     targets={pending.availableTargets}
-                    hubVersion={pending.hubVersion}
                     selected={platform}
                     onSelect={setPlatform}
                   />
@@ -537,6 +561,11 @@ export function PairNodeDialog({ open, onOpenChange, pairing, takenIds }: Props)
                           {platform} · {formatBytes(selectedTarget.size_bytes)} · SHA256 {selectedTarget.sha256.slice(0, 8)}…
                         </span>
                       </div>
+                      {packageHint && (
+                        <div className="rounded-lg border border-[var(--attention)]/35 bg-[var(--attention-soft)] px-3 py-2 text-[12px]"><Trans>
+                          这个安装包{packageHint}。在 Alex 那台电脑上运行 <code className="font-mono">make build-releases</code> 重新生成，再点「刷新令牌」就会换成新的。
+                        </Trans></div>
+                      )}
                       <CodeBlock
                         code={bootstrapInstallCommand({
                           bootstrapToken: pending.bootstrapToken,
@@ -621,7 +650,7 @@ export function PairNodeDialog({ open, onOpenChange, pairing, takenIds }: Props)
           <WaitingRow
             pending={pending}
             creating={pairing.creating}
-            onRefresh={() => pairing.start(pending.name)}
+            onRefresh={() => pairing.start(pending.name, pending.again)}
           />
         </div>
       )}

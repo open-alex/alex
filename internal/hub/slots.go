@@ -141,6 +141,21 @@ func (m *SlotManager) ResumeAfterApproval(turn QueuedTurn) (acquired bool, queue
 	return false, len(d.queue)
 }
 
+// withdraw takes what waits there for a session out of the queue.
+func (m *SlotManager) withdraw(node domain.NodeID, sid domain.SessionID) (out []QueuedTurn) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(node)
+	d.queue = slices.DeleteFunc(d.queue, func(turn QueuedTurn) bool {
+		if turn.SessionID == sid && turn.Approval == nil {
+			out = append(out, turn)
+			return true
+		}
+		return false
+	})
+	return out
+}
+
 // Complete lets go of all a turn held and returns the turns that can start now.
 func (m *SlotManager) Complete(node domain.NodeID, sid domain.SessionID) []QueuedTurn {
 	m.mu.Lock()

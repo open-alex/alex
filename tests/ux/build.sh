@@ -4,8 +4,7 @@ set -euo pipefail
 dest=${1:?pass an empty scratch directory}
 [[ ! -e "$dest/web" && ! -e "$dest/internal" && ! -e "$dest/bin" ]] || { echo "Expected a fresh scratch directory" >&2; exit 2; }
 mkdir -p "$dest/web" "$dest/bin"
-revision=$(git rev-parse --verify HEAD 2>/dev/null || echo dev)
-if [[ -n "$(git status --porcelain --untracked-files=normal 2>/dev/null)" ]]; then revision="$revision-dirty"; fi
+flags=$(sh scripts/ldflags.sh)
 cp -R cmd internal scripts go.mod go.sum .golangci.yml "$dest/"
 mkdir -p "$dest/tests"
 cp -R tests/e2e tests/scenarios tests/fixtures "$dest/tests/"
@@ -14,6 +13,6 @@ cp -R web/{src,index.html,package.json,package-lock.json,tsconfig.json,vite.conf
 cd "$dest"
 npm --prefix web ci --prefer-offline --no-fund --no-audit
 npm --prefix web run build
-go build -ldflags "-X github.com/open-alex/alex/internal/version.Commit=$revision" -o bin/alex ./cmd/alex
+go build -ldflags "$flags" -o bin/alex ./cmd/alex
 bin/alex version
 shasum -a 256 bin/alex

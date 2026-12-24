@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -10,11 +11,47 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // ErrPairingTokenInvalid is returned when a pairing or bootstrap token is unknown,
 // already consumed, or expired.
 var ErrPairingTokenInvalid = errors.New("pairing token invalid, expired, or already used")
+
+// PairingConflictError tells the owner why a pairing was turned down. No device lost its
+// credentials.
+type PairingConflictError struct{ error }
+
+// PairingPlace finds the device that a pairing under this name or ID would take the
+// place of. That needs the owner's choice, and a connected device keeps its place.
+func (s *Store) PairingPlace(ctx context.Context, name, id string, replace bool, online func(domain.NodeID) bool) (domain.NodeID, error) {
+	taken, _, err := pairingPlace(ctx, s.reader, name, id, id, func(string) bool { return replace }, online)
+	return domain.NodeID(taken), err
+}
+
+func pairingPlace(ctx context.Context, db interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}, name, id, otherID string, mayReplace func(id string) bool, online func(domain.NodeID) bool) (taken, labels string, err error) {
+	rows, err := db.QueryContext(ctx, `SELECT id, name, labels_json FROM nodes WHERE name=? OR id IN (?,?)`, name, id, otherID)
+	if err != nil {
+		return "", "", err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var known, knownName, knownLabels string
+		if err := rows.Scan(&known, &knownName, &knownLabels); err != nil {
+			return "", "", err
+		}
+		if online(domain.NodeID(known)) {
+			return "", "", PairingConflictError{say.Errorf("「%s」现在连着，不会被替换。确实要换掉它，先在那台电脑上停掉 Alex", knownName)}
+		}
+		if taken != "" || !mayReplace(known) {
+			return "", "", PairingConflictError{say.Errorf("已经有一台叫「%s」的设备。要让别的电脑接替它，到「设备」页点「配对设备」并勾选「替换」", knownName)}
+		}
+		taken, labels = known, knownLabels
+	}
+	return taken, labels, rows.Err()
+}
 
 // CreatePairingToken persists a hashed one-time pairing token (and optional read-only
 // bootstrap token hash). A NULL bootstrap_token_hash is stored when degraded so SQLite's
@@ -31,21 +68,27 @@ func (s *Store) CreatePairingToken(ctx context.Context, rec domain.PairingTokenR
 		bootHash = rec.BootstrapTokenHash
 	}
 	_, err := s.writer.ExecContext(ctx,
-		`INSERT INTO pairing_tokens(token_hash, bootstrap_token_hash, node_name, node_id_hint, expires_at, consumed_at, consumed_node_id, created_at)
-		 VALUES(?, ?, ?, ?, ?, '', '', ?)`,
+		`INSERT INTO pairing_tokens(token_hash, bootstrap_token_hash, node_name, node_id_hint, expires_at, consumed_at, consumed_node_id, created_at, replaces)
+		 VALUES(?, ?, ?, ?, ?, '', '', ?, ?)`,
 		rec.TokenHash,
 		bootHash,
 		rec.NodeName,
 		rec.NodeIDHint,
 		rec.ExpiresAt.UTC().Format(time.RFC3339Nano),
 		rec.CreatedAt.UTC().Format(time.RFC3339Nano),
+		string(rec.Replaces),
 	)
+	return err
+}
+
+func (s *Store) DeletePairingToken(ctx context.Context, tokenHash string) error {
+	_, err := s.writer.ExecContext(ctx, `DELETE FROM pairing_tokens WHERE token_hash=?`, tokenHash)
 	return err
 }
 
 // ConsumePairingToken atomically marks the pairing token consumed (invalidating its
 // paired bootstrap token too) and creates or rotates the target node's revocable credential.
-func (s *Store) ConsumePairingToken(ctx context.Context, tokenHash, nodeID, nodeName, nodeTokenHash string, now time.Time) (domain.Node, error) {
+func (s *Store) ConsumePairingToken(ctx context.Context, tokenHash, nodeID, nodeName, nodeTokenHash string, now time.Time, online func(domain.NodeID) bool) (domain.Node, error) {
 	if tokenHash == "" || nodeTokenHash == "" {
 		return domain.Node{}, ErrPairingTokenInvalid
 	}
@@ -58,11 +101,11 @@ func (s *Store) ConsumePairingToken(ctx context.Context, tokenHash, nodeID, node
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var storedName, storedHint, expStr, consumedAt string
+	var name, hint, replaces, expStr, consumedAt string
 	err = tx.QueryRowContext(ctx,
-		`SELECT node_name, node_id_hint, expires_at, consumed_at FROM pairing_tokens WHERE token_hash=?`,
+		`SELECT node_name, node_id_hint, replaces, expires_at, consumed_at FROM pairing_tokens WHERE token_hash=?`,
 		tokenHash,
-	).Scan(&storedName, &storedHint, &expStr, &consumedAt)
+	).Scan(&name, &hint, &replaces, &expStr, &consumedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.Node{}, ErrPairingTokenInvalid
@@ -76,59 +119,29 @@ func (s *Store) ConsumePairingToken(ctx context.Context, tokenHash, nodeID, node
 	if exp.IsZero() || !now.Before(exp) {
 		return domain.Node{}, ErrPairingTokenInvalid
 	}
-
-	resolvedName := strings.TrimSpace(nodeName)
-	if resolvedName == "" {
-		resolvedName = strings.TrimSpace(storedName)
-	}
-	resolvedID := strings.TrimSpace(nodeID)
-	if resolvedID == "" {
-		resolvedID = strings.TrimSpace(storedHint)
-	}
-	if resolvedID == "" {
-		resolvedID = domain.NewID("nod")
-	}
-	if resolvedName == "" {
-		resolvedName = resolvedID
+	if given := strings.TrimSpace(nodeName); given != "" && given != name {
+		return domain.Node{}, PairingConflictError{say.Errorf("这个配对码是给「%s」生成的，不能用来配对「%s」。运行页面给出的整条命令，名字不要改", name, given)}
 	}
 
+	savedID := cmp.Or(replaces, hint, strings.TrimSpace(nodeID), domain.NewID("nod"))
 	nowStr := now.UTC().Format(time.RFC3339Nano)
-
-	// Locate existing node by ID first, then by unique name.
-	var existingID string
-	var labelsJSON string
-	err = tx.QueryRowContext(ctx, `SELECT id, labels_json FROM nodes WHERE id=?`, resolvedID).Scan(&existingID, &labelsJSON)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = tx.QueryRowContext(ctx, `SELECT id, labels_json FROM nodes WHERE name=?`, resolvedName).Scan(&existingID, &labelsJSON)
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	taken, labelsJSON, err := pairingPlace(ctx, tx, name, savedID, strings.TrimSpace(nodeID), func(id string) bool { return id == replaces }, online)
+	if err != nil {
 		return domain.Node{}, err
 	}
-
-	var savedID string
-	if existingID != "" {
-		savedID = existingID
-		// Ensure updating name won't collide with another distinct node row.
-		var clashID string
-		clashErr := tx.QueryRowContext(ctx, `SELECT id FROM nodes WHERE name=? AND id!=?`, resolvedName, savedID).Scan(&clashID)
-		if clashErr == nil {
-			resolvedName = fmt.Sprintf("%s-%s", resolvedName, savedID[max(0, len(savedID)-4):])
-		} else if !errors.Is(clashErr, sql.ErrNoRows) {
-			return domain.Node{}, clashErr
-		}
+	if taken != "" {
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE nodes SET name=?, auth_token_hash=?, status=?, last_seen_at=? WHERE id=?`,
-			resolvedName, nodeTokenHash, string(domain.NodeOffline), nowStr, savedID,
+			name, nodeTokenHash, string(domain.NodeOffline), nowStr, taken,
 		); err != nil {
 			return domain.Node{}, err
 		}
 	} else {
-		savedID = resolvedID
 		labelsJSON = "{}"
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO nodes(id, name, labels_json, auth_token_hash, status, last_seen_at, last_hub_event_seq, created_at)
 			 VALUES(?, ?, ?, ?, ?, ?, 0, ?)`,
-			savedID, resolvedName, labelsJSON, nodeTokenHash, string(domain.NodeOffline), nowStr, nowStr,
+			savedID, name, labelsJSON, nodeTokenHash, string(domain.NodeOffline), nowStr, nowStr,
 		); err != nil {
 			return domain.Node{}, err
 		}
@@ -153,7 +166,7 @@ func (s *Store) ConsumePairingToken(ctx context.Context, tokenHash, nodeID, node
 	_ = json.Unmarshal([]byte(labelsJSON), &labels)
 	return domain.Node{
 		ID:            domain.NodeID(savedID),
-		Name:          resolvedName,
+		Name:          name,
 		Labels:        labels,
 		AuthTokenHash: nodeTokenHash,
 		Status:        domain.NodeOffline,

@@ -8,7 +8,7 @@ out = Path(sys.argv[1])
 milestones = {
     "v0.1": [f"G{i:02d}" for i in range(1, 13)],
     "v0.2": ["G21", *[f"G{i}" for i in range(23, 29)]],
-    "v0.3": ["G22", *[f"G{i}" for i in range(31, 36)]],
+    "v0.3": ["G22", "G31", "G32", "G34", "G35"],
 }
 required = {key: [] for group in milestones.values() for key in group}
 required.update({key: [] for key in (

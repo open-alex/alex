@@ -445,12 +445,23 @@ export function ChatPage() {
   const detachMut = useMutation({
     mutationFn: (targetThreadId: string) =>
       api.detachThread(targetThreadId, "owner took over CLI from Web ADE"),
+    onMutate: () => setErrMsg(null),
     onSuccess: (_res, targetThreadId) => {
       if (targetThreadId === activeId) {
         void qc.invalidateQueries({ queryKey: ["thread", activeId] });
       }
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
+    },
+    onError: (e: Error) => setErrMsg(e),
+  });
+
+  const handBackMut = useMutation({
+    mutationFn: api.handBack,
+    onSuccess: () => {
+      setForceNewOnDetached(false);
+      void qc.invalidateQueries({ queryKey: ["thread", activeId] });
+      void qc.invalidateQueries({ queryKey: ["threads"] });
     },
     onError: (e: Error) => setErrMsg(e),
   });
@@ -582,6 +593,7 @@ export function ChatPage() {
   const isOrphan =
     sess?.Status === "outcome_unknown" || detailQ.data?.thread.Status === "outcome_unknown";
   const isDetached = sess?.Status === "detached_external";
+  const stopping = isDetached ? stopNote : undefined;
   const composerBlockedByDetach = isDetached && !forceNewOnDetached;
   const sessNodeName = sess
     ? (nodes.find((n) => n.ID === sess.NodeID)?.Name ?? sess.NodeID)
@@ -1079,29 +1091,6 @@ export function ChatPage() {
                   <Spinner size={14} />{" "}{t`加载对话…`}</div>
               ) : (
                 <>
-                  {isDetached && (
-                    <Card className="p-3.5">
-                      <div className="flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 font-semibold text-[var(--ink)]">
-                            <Terminal className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
-                            <span>{t`这条对话转到终端里继续了`}</span>
-                          </div>
-                          <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-3)]">
-                            {sess?.CLIResumeCmd || t`Alex 不再往里写，免得盖掉终端里做的。`}
-                          </div>
-                        </div>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setForceNewOnDetached(true)}
-                        >
-                          {forceNewOnDetached ? t`已解锁新会话` : t`强制开启新会话`}
-                        </Button>
-                      </div>
-                    </Card>
-                  )}
-
                   {msgs.map((m) => (
                     <Fragment key={m.ID}>
                       {looseRuns.before.has(m.ID) && (
@@ -1189,6 +1178,30 @@ export function ChatPage() {
                       <UserMessageBubble content={w.text} jumpedTo={false} />
                     </WaitingMessage>
                   ))}
+                  {isDetached && (
+                    <Card className="p-3.5" data-in-terminal>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-[240px] flex-1">
+                          <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[var(--ink)]">
+                            <Terminal className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
+                            <span>{t`这条对话在终端里继续`}</span>
+                          </div>
+                          {stopping ? (
+                            <div role="status" className="mt-1 text-[12px] text-[var(--ink)]">{t`${stopping}停下以后，这里给出终端命令。`}</div>
+                          ) : sess?.CLIResumeCmd && (
+                            <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-3)]">{sess.CLIResumeCmd}</div>
+                          )}
+                          <div className="mt-1 text-[12px] text-[var(--ink-2)]">{t`终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。`}</div>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button size="sm" loading={handBackMut.isPending} onClick={() => sess && handBackMut.mutate(sess.ID)}>{t`交还给 Alex`}</Button>
+                          <Button variant="secondary" size="sm" onClick={() => setForceNewOnDetached(true)}>
+                            {forceNewOnDetached ? t`已解锁新会话` : t`强制开启新会话`}
+                          </Button>
+                        </div>
+                      </div>
+                    </Card>
+                  )}
                 </>
               )}
             </div>
@@ -1254,7 +1267,7 @@ export function ChatPage() {
                       noOnlineNodes && !canStop
                         ? t`设备没连上，话照样写，连上就发…`
                         : composerBlockedByDetach
-                          ? t`这条对话在终端里继续着，要在这里接着说，先点上方「强制开启新会话」…`
+                          ? t`先点「交还给 Alex」，再在这里说`
                           : canStop
                             ? asked.length > 0
                               ? t`它在等你批准，现在说的要等你点过以后才送到…`
@@ -1384,7 +1397,7 @@ export function ChatPage() {
                 </div>
               </div>
 
-              {stopNote && <div role="status" className="text-[12px] text-[var(--ink-2)]">{stopNote}</div>}
+              {stopNote && !stopping && <div role="status" className="text-[12px] text-[var(--ink-2)]">{stopNote}</div>}
               {errMsg && <div className="text-[12px] text-[var(--danger-fg)]">{errMsg}</div>}
             </div>
 
@@ -1476,6 +1489,7 @@ export function ChatPage() {
           setPaneFilePath(undefined);
         }}
         session={sess}
+        stopping={stopping}
         nodeName={sessNodeName}
         threadId={activeId}
         worktree={worktree}

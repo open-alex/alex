@@ -14,7 +14,7 @@ import (
 
 var validPluginSegment = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
 
-// PluginManifest describes an installed Node-side plugin stored in the isolated plugins directory (G34).
+// PluginManifest describes an installed Node-side plugin stored in the isolated plugins directory.
 type PluginManifest struct {
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
@@ -186,27 +186,4 @@ func (pm *PluginManager) ReadFile(id, version, relPath string) ([]byte, error) {
 		return nil, err
 	}
 	return os.ReadFile(resolvedTarget)
-}
-
-// List returns all installed plugin manifests under the isolated root.
-func (pm *PluginManager) List() ([]PluginManifest, error) {
-	entries, err := os.ReadDir(pm.root)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]PluginManifest, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(pm.root, e.Name(), "manifest.json"))
-		if err != nil {
-			continue
-		}
-		var m PluginManifest
-		if json.Unmarshal(raw, &m) == nil && m.ID != "" {
-			out = append(out, m)
-		}
-	}
-	return out, nil
 }

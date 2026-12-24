@@ -23,6 +23,7 @@ type feishuShown struct {
 	Message  string           `json:"message,omitempty"`  // the message that shows the card
 	Reaction string           `json:"reaction,omitempty"` // Alex's mark on the message
 	State    FeishuTurnState  `json:"state,omitempty"`    // how it ended, unless it went well
+	Again    int              `json:"again,omitempty"`    // how often it was to be answered once more
 }
 
 func (s feishuShown) visible() bool { return s.Message != "" || s.Reaction != "" || s.State != "" }
@@ -37,8 +38,9 @@ const feishuReplyKey = `'feishu-reply-'||(SELECT CASE WHEN f.sender_id='feishu' 
 // turnOf finds the turn a session is in, or was in last, and the key of the row
 // that answers it.
 func turnOf(ctx context.Context, h *Hub, session domain.SessionID, queued bool) (turn domain.Message, key string, err error) {
-	err = h.store.Reader().QueryRowContext(ctx, `SELECT m.id, m.thread_id, coalesce(`+feishuReplyKey+`,'') FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
- WHERE i.session_id=? AND (i.delivery<>'queued' OR ?) ORDER BY i.rowid DESC LIMIT 1`, session, queued).Scan(&turn.ID, &turn.ThreadID, &key)
+	// The message is not in the conversation while it waits again.
+	err = h.store.Reader().QueryRowContext(ctx, `SELECT json_extract(i.item,'$.input_message_id') turn, json_extract(i.item,'$.thread_id'), coalesce(`+feishuReplyKey+`,'') FROM instructions i LEFT JOIN messages m ON m.id=turn
+ WHERE i.session_id=? AND turn<>'' AND (i.delivery<>'queued' OR ?) ORDER BY i.rowid DESC LIMIT 1`, session, queued).Scan(&turn.ID, &turn.ThreadID, &key)
 	return turn, key, err
 }
 
@@ -95,14 +97,23 @@ func waitingReplies(ctx context.Context, h *Hub, turn domain.MessageID, key stri
 
 // openTurn finds the turn a message began, if it has not ended yet.
 func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) (d store.Delivery, open bool, err error) {
-	recorded(ctx, h, thread)
-	list, err := h.store.LiveTurns(ctx, thread)
-	for _, d := range slices.Backward(list) { // whoever took it over last has it now
-		if d.Item.InputID == turn {
-			return d, true, nil
+	// Between the two reads a sentence that waited may go out, or its turn may end.
+	for range 2 {
+		recorded(ctx, h, thread)
+		list, err := h.store.LiveTurns(ctx, thread)
+		for _, d := range slices.Backward(list) { // whoever took it over last has it now
+			if d.Item.InputID == turn {
+				return d, true, nil
+			}
+		}
+		if err == nil {
+			d.Item.SessionID, err = waitsAgain(ctx, h, thread, turn)
+		}
+		if err != nil || d.Item.SessionID != "" {
+			return d, err == nil, err
 		}
 	}
-	return d, false, err
+	return d, false, nil
 }
 
 // endedUnseen tells whether a turn ended before its card was there to hear of
@@ -111,7 +122,7 @@ func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.M
 // which may be over as well by the time it does.
 func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string, state FeishuTurnState) {
 	for {
-		told, turn := replyRow(ctx, h, t.outboxID)
+		told, turn := readRow(ctx, h, t.outboxID)
 		if told || turn == "" {
 			return told, "", ""
 		}
@@ -136,16 +147,16 @@ func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, wor
 // saidUnseen is the answer of a turn that gave it before its card was there to
 // hear of it and ended after.
 func saidUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string) {
-	told, turn := replyRow(ctx, h, t.outboxID)
+	told, turn := readRow(ctx, h, t.outboxID)
 	if !told && turn != "" {
 		_, words, _, _ = answerTo(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID})
 	}
 	return told, words
 }
 
-// replyRow reads the row of a message: whether the words for the outbox worker
+// readRow reads the row of a message: whether the words for the outbox worker
 // are in it, and the turn that answers it.
-func replyRow(ctx context.Context, h *Hub, id domain.OutboxID) (told bool, turn domain.MessageID) {
+func readRow(ctx context.Context, h *Hub, id domain.OutboxID) (told bool, turn domain.MessageID) {
 	_ = h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.text'),'')<>'', coalesce(json_extract(payload_json,'$.shown.turn'),'') FROM outbox WHERE id=?`, id).Scan(&told, &turn)
 	return told, turn
 }

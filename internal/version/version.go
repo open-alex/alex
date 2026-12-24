@@ -1,21 +1,21 @@
 package version
 
-// Single source of truth for Alex 3-part SemVer (MAJOR.MINOR.PATCH) and Wire protocol version.
-//
-//   - MAJOR (X): Architecture & compatibility generation (0 = pre-1.0 iterative evolution; 1+ = frozen schema/wire/adapter/MCP contracts).
-//   - MINOR (Y): Capability milestone with Gxx exit gates & backward-compatible DB migrations.
-//   - PATCH (Z): Bug fixes, polish, perf/security patches within the same milestone (drop-in restart).
-const (
-	Major           = 3
-	Minor           = 0
-	Patch           = 1
-	ProtocolVersion = 1
+import (
+	"debug/buildinfo"
+	"fmt"
+	"io"
+	"strings"
 )
 
+const ProtocolVersion = 1
+
+// scripts/ldflags.sh sets Version and Commit together, with the number of commits
+// as the third part. Only the first two are written here, see docs/design/roadmap.md.
+// A plain `go build` leaves both as they are.
 var (
-	Version    = "3.0.1"
-	Prerelease = ""
+	Version    = "3.0.0"
 	Commit     = "dev"
+	Prerelease = ""
 	BuildDate  = ""
 )
 
@@ -40,14 +40,37 @@ func (i Info) Label() string {
 }
 
 func Current() Info {
-	return Info{
+	v := Info{
 		Version:         Version,
 		Prerelease:      Prerelease,
-		Major:           Major,
-		Minor:           Minor,
-		Patch:           Patch,
 		ProtocolVersion: ProtocolVersion,
 		Commit:          Commit,
 		BuildDate:       BuildDate,
 	}
+	_, _ = fmt.Sscanf(Version, "%d.%d.%d", &v.Major, &v.Minor, &v.Patch)
+	return v
+}
+
+// Of tells which build a program file is, also when it is for another system.
+// Version and Commit stay empty if the file does not say.
+func Of(program io.ReaderAt) (v Info) {
+	info, err := buildinfo.Read(program)
+	if err != nil {
+		return v
+	}
+	for _, s := range info.Settings {
+		if s.Key != "-ldflags" {
+			continue
+		}
+		for _, flag := range strings.Fields(s.Value) {
+			name, value, _ := strings.Cut(flag, "=")
+			switch name {
+			case "github.com/open-alex/alex/internal/version.Version":
+				v.Version = value
+			case "github.com/open-alex/alex/internal/version.Commit":
+				v.Commit = value
+			}
+		}
+	}
+	return v
 }

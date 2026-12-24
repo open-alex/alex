@@ -3,10 +3,8 @@ package hub
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -85,12 +83,11 @@ type Hub struct {
 	recoveries           map[string]store.Delivery
 	missionDispatching   map[domain.MissionID]string
 	missionDispatchFn    func(ctx context.Context, req SendRequest) (SendResult, error)
-	previews             *previewStore
 	assets               *AssetStore
 	sag2Ready            bool
 	budget               *budgetManager
 	rsiMu                sync.Mutex
-	pluginMu             sync.Mutex
+	principalMu          sync.Mutex
 	requirePrincipalAuth bool
 	publicHubURL         string
 	pairExchangeLimiter  *rateLimiter
@@ -125,7 +122,6 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		missionInFlight:     make(map[domain.SessionID]missionFlightRef),
 		recoveries:          map[string]store.Delivery{},
 		missionDispatching:  make(map[domain.MissionID]string),
-		previews:            newPreviewStore(),
 		budget:              &budgetManager{reported: map[domain.SessionID]bool{}},
 	}
 	h.gateway.recordTool = h.recordGatewayTool
@@ -143,6 +139,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 			"online":  online,
 		})
 	})
+	h.nodes.onStranger = func(id domain.NodeID) { h.bus.Publish("node.updated", map[string]any{"node_id": id, "online": false}) }
 	h.nodes.onAnswer = func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) {
 		answerHeard(ctx, h, conn, domain.ApprovalID(id), refused)
 		go turnedAway(context.WithoutCancel(ctx), h, id, refused)
@@ -428,7 +425,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if req.ThreadID != "" {
 		if latest, lErr := h.store.GetLatestSessionByThread(ctx, req.ThreadID); lErr == nil {
 			if latest.Status == domain.SessionDetachedExternal && !clean {
-				return SendResult{}, fmt.Errorf("session %s is detached_external (owner took over CLI); pass force_new_session=true to start a fresh session", latest.ID)
+				return SendResult{}, errInTerminal
 			}
 			priorSess = &latest
 			gone, err := givenUp(ctx, h, latest.ID)
@@ -1000,7 +997,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		if req.missionItemID != "" && !errors.Is(err, store.ErrStopped) {
 			return SendResult{}, errMissionSendUncertain
 		}
-		return SendResult{}, err
+		return keptAside(ctx, h, req, res, dispatch.CommandID, err)
 	}
 	if paused, reason := h.IsBudgetPaused(ctx); paused {
 		res.StatusText = "budget warning (manual turn allowed): " + reason
@@ -1404,54 +1401,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/nodes/pair/install.sh", h.handleGetPairingInstallScript)
 	mux.HandleFunc("/api/v1/nodes/pair/binary/", h.handleDownloadPairingBinary)
 
-	mux.HandleFunc("/api/v1/nodes/pair", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		var req struct {
-			Name   string            `json:"name"`
-			Token  string            `json:"token"`
-			Labels map[string]string `json:"labels"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
-			http.Error(w, "name required", http.StatusBadRequest)
-			return
-		}
-		req.Name = strings.TrimSpace(req.Name)
-		token := strings.TrimSpace(req.Token)
-		if token == "" {
-			b := make([]byte, 24)
-			_, _ = rand.Read(b)
-			token = "alex_node_" + hex.EncodeToString(b)
-		}
-		n := domain.Node{
-			ID:            domain.NodeID(domain.NewID("nod")),
-			Name:          req.Name,
-			Labels:        req.Labels,
-			AuthTokenHash: store.HashToken(token),
-			Status:        domain.NodeOffline,
-		}
-		if err := h.store.UpsertNode(r.Context(), n); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		saved, _ := h.store.GetNodeByName(r.Context(), req.Name)
-		_ = h.store.UpdateNodeAuthTokenHash(r.Context(), saved.ID, n.AuthTokenHash)
-		h.bus.Publish("node.updated", map[string]any{"node_id": saved.ID, "online": false})
-		host := r.Host
-		if host == "" {
-			host = "127.0.0.1:9740"
-		}
-		upCmd := fmt.Sprintf("alex node up --name %s --hub ws://%s/ws/node --token %s", saved.Name, host, token)
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ID":         saved.ID,
-			"Name":       saved.Name,
-			"node":       saved,
-			"token":      token,
-			"up_command": upCmd,
-		})
-	})
+	mux.HandleFunc("/api/v1/nodes/pair", h.handlePair)
 
 	mux.HandleFunc("/api/v1/nodes/", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/nodes/")
@@ -1637,21 +1587,12 @@ func (h *Hub) Handler() http.Handler {
 	followupHandlers(h, mux)
 
 	mux.HandleFunc("/api/v1/sessions/", func(w http.ResponseWriter, r *http.Request) {
-		path := strings.TrimPrefix(r.URL.Path, "/api/v1/sessions/")
-		parts := strings.Split(strings.Trim(path, "/"), "/")
-		if len(parts) == 2 && parts[1] == "detach" && r.Method == http.MethodPost {
-			var body struct {
-				Reason string `json:"reason"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			sess, err := h.DetachSession(r.Context(), domain.SessionID(parts[0]), body.Reason)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			writeJSON(w, http.StatusOK, sess)
+		if sid := detaches(r); sid != "" {
+			h.handleDetach(w, r, sid)
 			return
 		}
+		path := strings.TrimPrefix(r.URL.Path, "/api/v1/sessions/")
+		parts := strings.Split(strings.Trim(path, "/"), "/")
 		if len(parts) == 3 && parts[1] == "worktree" {
 			switch parts[2] {
 			case "diff":
@@ -1672,6 +1613,7 @@ func (h *Hub) Handler() http.Handler {
 		http.NotFound(w, r)
 	})
 
+	handBackRoute(h, mux)
 	triggerRoutes(h, mux)
 	feishuRoutes(h, mux)
 
@@ -1784,33 +1726,6 @@ func (h *Hub) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"hits": hits})
 	})
 
-	// G33: isolated /p/{id} preview endpoint with strict CSP sandbox (opaque null origin).
-	mux.HandleFunc("/p/", func(w http.ResponseWriter, r *http.Request) {
-		h.servePreview(w, r, true)
-	})
-	mux.HandleFunc("/api/v1/previews", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		var req struct {
-			Title       string `json:"title"`
-			ContentType string `json:"content_type"`
-			Body        string `json:"body"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid json", http.StatusBadRequest)
-			return
-		}
-		asset := h.RegisterPreview(req.Title, req.ContentType, []byte(req.Body))
-		writeJSON(w, http.StatusCreated, map[string]any{
-			"id":           asset.ID,
-			"title":        asset.Title,
-			"content_type": asset.ContentType,
-			"size_bytes":   asset.SizeBytes,
-			"url":          h.PreviewURL(asset.ID),
-		})
-	})
 	if h.assets != nil {
 		mux.HandleFunc("/api/v1/assets", h.assets.HandleUpload)
 		mux.HandleFunc("/api/v1/assets/", func(w http.ResponseWriter, r *http.Request) {
@@ -1822,7 +1737,7 @@ func (h *Hub) Handler() http.Handler {
 		})
 	}
 
-	// G34: Multi-Principal authorization & Node-isolated plugin registry routes.
+	// Who may sign in from another machine. Registered by the owner on this one.
 	mux.HandleFunc("/api/v1/principals", func(w http.ResponseWriter, r *http.Request) {
 		actor, err := h.ResolveRequestPrincipal(r.Context(), r)
 		if err != nil {
@@ -1862,82 +1777,6 @@ func (h *Hub) Handler() http.Handler {
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
-	})
-
-	mux.HandleFunc("/api/v1/plugins", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		if _, err := h.ResolveRequestPrincipal(r.Context(), r); err != nil {
-			http.Error(w, err.Error(), http.StatusForbidden)
-			return
-		}
-		list, err := h.ListPlugins(r.Context())
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"plugins": list})
-	})
-
-	mux.HandleFunc("/api/v1/plugins/install", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		actor, err := h.ResolveRequestPrincipal(r.Context(), r)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusForbidden)
-			return
-		}
-		var req InstalledPlugin
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid json", http.StatusBadRequest)
-			return
-		}
-		saved, err := h.RegisterPlugin(r.Context(), actor, req)
-		if err != nil {
-			code := http.StatusBadRequest
-			if strings.Contains(err.Error(), ErrPrincipalForbidden.Error()) {
-				code = http.StatusForbidden
-			}
-			http.Error(w, err.Error(), code)
-			return
-		}
-		writeJSON(w, http.StatusOK, saved)
-	})
-
-	mux.HandleFunc("/api/v1/plugins/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		path := strings.TrimPrefix(r.URL.Path, "/api/v1/plugins/")
-		parts := strings.Split(strings.Trim(path, "/"), "/")
-		if len(parts) != 2 || parts[1] != "invoke" {
-			http.NotFound(w, r)
-			return
-		}
-		actor, err := h.ResolveRequestPrincipal(r.Context(), r)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusForbidden)
-			return
-		}
-		var req struct {
-			ToolName string `json:"tool_name"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		pl, err := h.InvokePlugin(r.Context(), actor, parts[0], req.ToolName)
-		if err != nil {
-			code := http.StatusNotFound
-			if strings.Contains(err.Error(), ErrPrincipalForbidden.Error()) {
-				code = http.StatusForbidden
-			}
-			http.Error(w, err.Error(), code)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"status": "authorized", "plugin": pl, "tool_name": req.ToolName})
 	})
 
 	// P1: Budget hard cap & consecutive usage_unknown auto-pause routes.
@@ -2118,7 +1957,7 @@ type nodeSessionItem struct {
 
 func (h *Hub) securityMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/v1/assets/") && h.isValidNodeBearer(r) {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/assets/") && h.isValidNodeBearer(r) || h.fromItsDevice(r, detaches(r)) {
 			next.ServeHTTP(w, r)
 			return
 		}

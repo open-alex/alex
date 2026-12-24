@@ -171,67 +171,7 @@ func TestScenariosV03Eco(t *testing.T) {
 		}
 	})
 
-	t.Run("G33_preview_isolated_origin_and_csp", func(t *testing.T) {
-		sb := NewSandbox(t, 2, false)
-		handler := sb.Hub.Handler()
-
-		// Register HTML preview via Hub API.
-		regReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/previews", bytes.NewBufferString(`{"title":"report","content_type":"text/html; charset=utf-8","body":"<html><script>fetch('/api/v1/status')</script><h1>Preview</h1></html>"}`))
-		regRec := httptest.NewRecorder()
-		handler.ServeHTTP(regRec, regReq)
-		if regRec.Code != http.StatusCreated {
-			t.Fatalf("register preview failed: %d %s", regRec.Code, regRec.Body.String())
-		}
-		var regResp struct {
-			ID  string `json:"id"`
-			URL string `json:"url"`
-		}
-		if err := json.Unmarshal(regRec.Body.Bytes(), &regResp); err != nil {
-			t.Fatal(err)
-		}
-
-		// Serving on Hub listener enforces strict CSP sandbox WITHOUT allow-same-origin (opaque null origin).
-		prevReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/p/"+regResp.ID, nil)
-		prevRec := httptest.NewRecorder()
-		handler.ServeHTTP(prevRec, prevReq)
-		if prevRec.Code != http.StatusOK {
-			t.Fatalf("GET /p/%s failed: %d", regResp.ID, prevRec.Code)
-		}
-		csp := prevRec.Header().Get("Content-Security-Policy")
-		if !strings.Contains(csp, "sandbox allow-scripts") || strings.Contains(csp, "allow-same-origin") {
-			t.Fatalf("CSP must force opaque null origin (no allow-same-origin), got %q", csp)
-		}
-		if !strings.Contains(csp, "connect-src 'none'") || !strings.Contains(csp, "frame-ancestors 'none'") {
-			t.Fatalf("CSP missing connect-src/frame-ancestors locks: %q", csp)
-		}
-		if prevRec.Header().Get("X-Content-Type-Options") != "nosniff" {
-			t.Fatalf("missing nosniff header")
-		}
-
-		// Requests coming from opaque `Origin: null` (sandboxed preview) to Hub management API MUST be rejected.
-		apiReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/status", nil)
-		apiReq.Header.Set("Origin", "null")
-		apiRec := httptest.NewRecorder()
-		handler.ServeHTTP(apiRec, apiReq)
-		if apiRec.Code != http.StatusForbidden {
-			t.Fatalf("expected 403 for Origin: null against /api/v1/status, got %d", apiRec.Code)
-		}
-
-		// When a dedicated PreviewOrigin is configured, Hub redirects /p/{id} to that separate Origin.
-		previewSrv := httptest.NewServer(sb.Hub.PreviewHandler())
-		defer previewSrv.Close()
-		if err := sb.Hub.SetPreviewOrigin(previewSrv.URL); err != nil {
-			t.Fatal(err)
-		}
-		redirReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/p/"+regResp.ID, nil)
-		redirRec := httptest.NewRecorder()
-		handler.ServeHTTP(redirRec, redirReq)
-		if redirRec.Code != http.StatusTemporaryRedirect || redirRec.Header().Get("Location") != previewSrv.URL+"/p/"+regResp.ID {
-			t.Fatalf("expected 307 redirect to %s/p/%s, got %d loc=%q", previewSrv.URL, regResp.ID, redirRec.Code, redirRec.Header().Get("Location"))
-		}
-	})
-
-	t.Run("G34_node_plugin_isolation_and_multi_principal", func(t *testing.T) {
+	t.Run("G34_node_plugin_isolation_and_sign_in", func(t *testing.T) {
 		nodeHome := t.TempDir()
 		pm, err := node.NewPluginManager(nodeHome)
 		if err != nil {
@@ -263,65 +203,25 @@ func TestScenariosV03Eco(t *testing.T) {
 			t.Fatal("expected symlink escape read rejected")
 		}
 
-		// Hub Multi-Principal authorization checks.
-		sb := NewSandbox(t, 2, false)
-		handler := sb.Hub.Handler()
-
-		// Register collaborator principal via Owner.
-		prReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/principals", bytes.NewBufferString(`{"id":"collab_alice","role":"collaborator","allowed_plugins":["safe-helper"],"allowed_tools":["summarize"]}`))
-		prRec := httptest.NewRecorder()
-		handler.ServeHTTP(prRec, prReq)
-		if prRec.Code != http.StatusOK {
-			t.Fatalf("upsert principal failed: %d %s", prRec.Code, prRec.Body.String())
-		}
-
-		// Collaborator CANNOT install plugins (403).
-		badInst := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/plugins/install", bytes.NewBufferString(`{"id":"admin-tool","version":"1.0.0","restricted":true}`))
-		badInst.Header.Set("X-Alex-Principal", "collab_alice")
-		badInstRec := httptest.NewRecorder()
-		handler.ServeHTTP(badInstRec, badInst)
-		if badInstRec.Code != http.StatusForbidden {
-			t.Fatalf("expected collaborator install denied 403, got %d", badInstRec.Code)
-		}
-
-		// Owner installs both a restricted and non-restricted plugin.
-		for _, body := range []string{
-			`{"id":"admin-tool","version":"1.0.0","restricted":true}`,
-			`{"id":"safe-helper","version":"1.0.0","restricted":false}`,
+		// Only the owner says who may sign in. An identity nobody registered gets nothing.
+		handler := NewSandbox(t, 2, false).Hub.Handler()
+		for _, c := range []struct {
+			as, body string
+			code     int
+		}{
+			{"", `{"id":"collab_alice","role":"collaborator"}`, http.StatusOK},
+			{"collab_alice", `{"id":"collab_alice","role":"owner"}`, http.StatusForbidden},
+			{"ghost", `{"id":"ghost","role":"owner"}`, http.StatusForbidden},
 		} {
-			r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/plugins/install", bytes.NewBufferString(body))
+			r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/principals", bytes.NewBufferString(c.body))
+			if c.as != "" {
+				r.Header.Set("X-Alex-Principal", c.as)
+			}
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
-			if w.Code != http.StatusOK {
-				t.Fatalf("owner install failed: %d %s", w.Code, w.Body.String())
+			if w.Code != c.code {
+				t.Fatalf("%q registering %s got %d, want %d: %s", c.as, c.body, w.Code, c.code, w.Body)
 			}
-		}
-
-		// Collaborator denied restricted tool (403).
-		denyReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/plugins/admin-tool/invoke", bytes.NewBufferString(`{"tool_name":"exec"}`))
-		denyReq.Header.Set("X-Alex-Principal", "collab_alice")
-		denyRec := httptest.NewRecorder()
-		handler.ServeHTTP(denyRec, denyReq)
-		if denyRec.Code != http.StatusForbidden {
-			t.Fatalf("expected collaborator restricted invoke 403, got %d", denyRec.Code)
-		}
-
-		// Collaborator allowed explicitly permitted non-restricted tool (200).
-		allowReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/plugins/safe-helper/invoke", bytes.NewBufferString(`{"tool_name":"summarize"}`))
-		allowReq.Header.Set("X-Alex-Principal", "collab_alice")
-		allowRec := httptest.NewRecorder()
-		handler.ServeHTTP(allowRec, allowReq)
-		if allowRec.Code != http.StatusOK {
-			t.Fatalf("expected collaborator allowed invoke 200, got %d %s", allowRec.Code, allowRec.Body.String())
-		}
-
-		// Unknown principal fails closed (403).
-		unkReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/plugins", nil)
-		unkReq.Header.Set("X-Alex-Principal", "ghost")
-		unkRec := httptest.NewRecorder()
-		handler.ServeHTTP(unkRec, unkReq)
-		if unkRec.Code != http.StatusForbidden {
-			t.Fatalf("expected unknown principal 403, got %d", unkRec.Code)
 		}
 	})
 }

@@ -44,6 +44,7 @@ type stopDevice struct {
 	mu   sync.Mutex
 	conn *websocket.Conn
 	seq  int64
+	from int64 // the last of its records the Hub has, as told when it signed in
 	got  []protocol.WireMessage
 }
 
@@ -108,10 +109,16 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			continue
 		}
 		if msg.ID == "register" {
+			var res protocol.NodeRegisterResult
+			_ = json.Unmarshal(msg.Result, &res)
+			d.from = res.LastHubAckedSeq
 			close(ready)
 			continue
 		}
 		d.mu.Lock()
+		if msg.Method == protocol.MethodDispatchCommand {
+			msg.Error = d.full
+		}
 		d.got = append(d.got, msg)
 		d.mu.Unlock()
 		reply := protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)}
@@ -152,13 +159,10 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 				continue
 			}
 		case msg.Method == protocol.MethodDispatchCommand:
-			d.mu.Lock()
-			full := d.full
-			d.mu.Unlock()
-			if full == nil {
+			if msg.Error == nil {
 				continue // it answers nothing to a turn it takes
 			}
-			reply = protocol.WireMessage{ID: msg.ID, Error: full}
+			reply = protocol.WireMessage{ID: msg.ID, Error: msg.Error}
 		case msg.Method != protocol.MethodInterruptTurn:
 			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32601, Message: "not here"}}
 		case d.ignores:
@@ -262,6 +266,27 @@ func (d *stopDevice) dispatched(n int) protocol.DispatchCommandParams {
 	d.t.Helper()
 	var p protocol.DispatchCommandParams
 	d.wait(protocol.MethodDispatchCommand, n, &p)
+	return p
+}
+
+// taken is the nth turn the device begins. The Hub tries on its own when to send
+// what was turned away, so nobody can tell how many it is sent.
+func (d *stopDevice) taken(n int) protocol.DispatchCommandParams {
+	d.t.Helper()
+	var p protocol.DispatchCommandParams
+	waitForCondition(d.t, 3*time.Second, func() bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		left := n
+		for _, m := range d.got {
+			if m.Method == protocol.MethodDispatchCommand && m.Error == nil {
+				if left--; left == 0 {
+					return json.Unmarshal(m.Params, &p) == nil
+				}
+			}
+		}
+		return false
+	}, fmt.Sprintf("turn %d on %s", n, d.id))
 	return p
 }
 

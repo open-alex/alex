@@ -28,7 +28,6 @@ func NewID(prefix string) string {
 type (
 	AgentID    string
 	PersonaID  string
-	OwnerID    string
 	NodeID     string
 	WorkdirID  string
 	ChatID     string
@@ -240,13 +239,10 @@ type Persona struct {
 	CreatedAt            time.Time
 }
 
-type OwnerBinding struct {
-	ID         string
-	OwnerID    OwnerID
-	Channel    string
-	AccountRef string
-	IsVerified bool
-	CreatedAt  time.Time
+// Refusal tells the owner why a connection of a device was turned away.
+type Refusal struct {
+	Why      string
+	Stranger bool // it came without the credentials of the device, which may be fine
 }
 
 type Node struct {
@@ -258,7 +254,7 @@ type Node struct {
 	Commit          string
 	AuthTokenHash   string `json:"-"` // credential verifier; never serialized to API/CLI output
 	Status          NodeStatus
-	Refused         string // why its program cannot talk to this Hub, for the owner; not stored
+	Refused         *Refusal `json:",omitempty"` // not stored
 	LastSeenAt      time.Time
 	LastHubEventSeq int64
 	Harnesses       []NodeHarness
@@ -301,6 +297,7 @@ type PairingTokenRecord struct {
 	BootstrapTokenHash string
 	NodeName           string
 	NodeIDHint         string
+	Replaces           NodeID // the known device whose place the owner gave to this one
 	ExpiresAt          time.Time
 	ConsumedAt         time.Time
 	ConsumedNodeID     string

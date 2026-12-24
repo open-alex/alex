@@ -347,6 +347,23 @@ func TestGoingOnElsewhereStopsNoReminder(t *testing.T) {
 	}
 }
 
+// Nor has he when he goes on in a terminal while it says one. It comes again once
+// the conversation is handed back.
+func TestGoingOnInATerminalStopsNoReminder(t *testing.T) {
+	k := newTimer(t)
+	k.remindMe("每两分钟提醒我坐直，直到我说停", "坐直")
+	wake := k.due()
+	k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
+	k.later(wake, nil)
+	k.call("POST", "/api/v1/sessions/"+string(wake.SessionID)+"/detach", map[string]any{})
+	k.event(wake, protocol.EventSessionError, map[string]any{"stopped": true})
+	if got := k.lastWords(); got != "这一轮已停下。这条对话转到终端里继续了，Alex 不再往里写。" {
+		t.Errorf("the conversation says %q", got)
+	}
+	k.call("POST", "/api/v1/sessions/"+string(wake.SessionID)+"/handback", map[string]any{})
+	k.wantIn(k.due().UserPrompt, "「坐直」")
+}
+
 // The program ends a moment later, and the receipt says so of the reminder as well.
 func TestStoppedAtOnceEndsTheReminderToo(t *testing.T) {
 	stopSoon = 3 * time.Second

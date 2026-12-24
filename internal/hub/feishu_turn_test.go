@@ -60,7 +60,7 @@ func (m *mockFeishuOpenAPI) shows(card string) string {
 // How often a text reached Feishu under a message, as a new one or in its card.
 func timesTold(m *mockFeishuOpenAPI, text string) (n int) {
 	for _, c := range m.snapshotCalls() {
-		if (strings.HasSuffix(c.Path, "/reply") || c.Method == http.MethodPut || c.Method == http.MethodPatch || c.Path == "/open-apis/im/v1/messages") && strings.Contains(cardWords(c.Body), text) {
+		if !c.Known && (strings.HasSuffix(c.Path, "/reply") || c.Method == http.MethodPut || c.Method == http.MethodPatch || c.Path == "/open-apis/im/v1/messages") && strings.Contains(cardWords(c.Body), text) {
 			n++
 		}
 	}
@@ -167,26 +167,6 @@ func TestPageAnswerNeverFillsAnOldFeishuRow(t *testing.T) {
 	}
 }
 
-// Another session of the same conversation may end while a Feishu card is open.
-func TestFeishuCardTakesOnlyItsOwnTurn(t *testing.T) {
-	h, mac, mock, _ := ownerPhone(t)
-	a := tellFeishu(t, h, "om_a", "整理值班手册")
-	mine := mac.dispatched(1)
-	chat(t, h, "换个模型看第二章", map[string]string{"harness": "agy", "thread_id": string(a.ThreadID)})
-	mac.answers(mine, "手册分三章")
-	page := mac.dispatched(2) // it waited its turn
-	if page.SessionID == mine.SessionID {
-		t.Fatal("wrong fixture: the same session")
-	}
-	mac.answers(page, "第二章是值班表")
-	waitForCondition(t, 5*time.Second, func() bool {
-		return mock.mark("om_a") == "DONE" && slices.ContainsFunc(messagesIn(t, h, a.ThreadID), func(m domain.Message) bool { return m.Content == "第二章是值班表" })
-	}, "both answers")
-	if timesTold(mock, "第二章是值班表") != 0 || timesTold(mock, "手册分三章") == 0 {
-		t.Fatalf("under the message: %s", mock.under("om_a"))
-	}
-}
-
 // An executor may answer while the card of its turn is still being set up.
 func TestFeishuShowsAnAnswerThatCameBeforeItsCard(t *testing.T) {
 	for _, card := range []bool{false, true} {
@@ -214,6 +194,26 @@ func TestFeishuShowsAnAnswerThatCameBeforeItsCard(t *testing.T) {
 				t.Fatalf("under the message: %s", got)
 			}
 		})
+	}
+}
+
+// Another session of the same conversation may end while a Feishu card is open.
+func TestFeishuCardTakesOnlyItsOwnTurn(t *testing.T) {
+	h, mac, mock, _ := ownerPhone(t)
+	a := tellFeishu(t, h, "om_a", "整理值班手册")
+	mine := mac.dispatched(1)
+	chat(t, h, "换个模型看第二章", map[string]string{"harness": "agy", "thread_id": string(a.ThreadID)})
+	mac.answers(mine, "手册分三章")
+	page := mac.dispatched(2) // it waited its turn
+	if page.SessionID == mine.SessionID {
+		t.Fatal("wrong fixture: the same session")
+	}
+	mac.answers(page, "第二章是值班表")
+	waitForCondition(t, 5*time.Second, func() bool {
+		return mock.mark("om_a") == "DONE" && slices.ContainsFunc(messagesIn(t, h, a.ThreadID), func(m domain.Message) bool { return m.Content == "第二章是值班表" })
+	}, "both answers")
+	if timesTold(mock, "第二章是值班表") != 0 || timesTold(mock, "手册分三章") == 0 {
+		t.Fatalf("under the message: %s", mock.under("om_a"))
 	}
 }
 

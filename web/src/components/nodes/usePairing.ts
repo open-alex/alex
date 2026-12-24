@@ -10,12 +10,14 @@ import {
   isPlainHttpUrl,
   pairCommand,
   pairProgress,
-  uniqueNodeId,
+  pairTarget,
   type PairProgress,
 } from "./pairing";
 
 export interface PendingPair {
   nodeId: string;
+  folder: string;
+  again: boolean;
   name: string;
   hubUrl: string;
   pairingToken: string;
@@ -42,13 +44,13 @@ export interface PairingState {
   createError: string | null;
   connectedNotice: string | null;
   dismissConnectedNotice: () => void;
-  start: (name: string) => void;
+  start: (name: string, replace: boolean) => void;
   selectHubUrl: (url: string, persist?: boolean) => Promise<void>;
   clearIfNode: (nodeId: string) => void;
   reset: () => void;
 }
 
-export function usePairing(takenIds: readonly string[], dialogOpen: boolean): PairingState {
+export function usePairing(dialogOpen: boolean): PairingState {
   const qc = useQueryClient();
   const [pending, setPending] = useState<PendingPair | null>(null);
   const [expiredToken, setExpiredToken] = useState<string | null>(null);
@@ -63,7 +65,7 @@ export function usePairing(takenIds: readonly string[], dialogOpen: boolean): Pa
     queryFn: api.nodes,
     refetchInterval: (query: Query<NodeInfo[]>) => {
       if (!pending || Date.now() >= pending.expiresAt) return false;
-      return pairProgress(pending.nodeId, query.state.data, false) === "connected"
+      return pairProgress(pending, query.state.data, false) === "connected"
         ? false
         : PAIRING_WATCH_INTERVAL_MS;
     },
@@ -79,7 +81,7 @@ export function usePairing(takenIds: readonly string[], dialogOpen: boolean): Pa
   const expired =
     pending !== null &&
     (expiredToken === pending.pairingToken || Date.now() >= pending.expiresAt);
-  const progress = pending ? pairProgress(pending.nodeId, nodesQ.data, expired) : null;
+  const progress = pending ? pairProgress(pending, nodesQ.data, expired) : null;
   const matchedNode = pending ? nodesQ.data?.find((n) => n.ID === pending.nodeId) : undefined;
 
   useEffect(() => {
@@ -89,17 +91,17 @@ export function usePairing(takenIds: readonly string[], dialogOpen: boolean): Pa
   }, [progress, pending]);
 
   const createMut = useMutation({
-    mutationFn: ({ name, nodeId }: { name: string; nodeId: string }) =>
-      api.createPairingToken(name, nodeId, PAIRING_TTL_SECONDS),
+    mutationFn: ({ name, nodeId, replace }: { name: string; nodeId: string; replace: boolean }) =>
+      api.createPairingToken(name, nodeId, PAIRING_TTL_SECONDS, replace),
   });
 
   const start = useCallback(
-    (rawName: string) => {
+    (rawName: string, replace: boolean) => {
       const clean = rawName.trim();
       if (!clean) return;
-      const nodeId = uniqueNodeId(clean, takenIds);
+      const { nodeId, folder, known } = pairTarget(clean, nodesQ.data ?? []);
       createMut.mutate(
-        { name: clean, nodeId },
+        { name: clean, nodeId, replace },
         {
           onSuccess: (res) => {
             const origin = typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:9740";
@@ -112,13 +114,15 @@ export function usePairing(takenIds: readonly string[], dialogOpen: boolean): Pa
             setExpiredToken(null);
             setPending({
               nodeId,
+              folder,
+              again: Boolean(known),
               name: clean,
               hubUrl,
               pairingToken: res.pairing_token,
               bootstrapToken,
-              command: pairCommand({ nodeId, name: clean, hubUrl, token: res.pairing_token, binary: "alex" }),
+              command: pairCommand({ folder, name: clean, hubUrl, token: res.pairing_token, binary: "alex" }),
               postInstallCommand: pairCommand({
-                nodeId,
+                folder,
                 name: clean,
                 hubUrl,
                 token: res.pairing_token,
@@ -141,7 +145,7 @@ export function usePairing(takenIds: readonly string[], dialogOpen: boolean): Pa
         },
       );
     },
-    [createMut, statusQ.data, takenIds],
+    [createMut, statusQ.data, nodesQ.data],
   );
 
   const selectHubUrl = useCallback(
@@ -156,14 +160,14 @@ export function usePairing(takenIds: readonly string[], dialogOpen: boolean): Pa
           loopback: isLoopbackUrl(clean),
           plainHttp: isPlainHttpUrl(clean),
           command: pairCommand({
-            nodeId: prev.nodeId,
+            folder: prev.folder,
             name: prev.name,
             hubUrl: clean,
             token: prev.pairingToken,
             binary: "alex",
           }),
           postInstallCommand: pairCommand({
-            nodeId: prev.nodeId,
+            folder: prev.folder,
             name: prev.name,
             hubUrl: clean,
             token: prev.pairingToken,

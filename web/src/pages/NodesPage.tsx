@@ -35,8 +35,8 @@ export function NodesPage() {
   const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
 
   const nodes = nodesQ.data ?? [];
-  const takenIds = useMemo(() => nodes.flatMap((n) => [n.ID, n.Name]), [nodes]);
-  const pairing = usePairing(takenIds, pairOpen);
+  const refused = nodes.find((n) => n.Refused);
+  const pairing = usePairing(pairOpen);
 
   const refreshMut = useMutation({
     mutationFn: (nodeId: string) => api.refreshNodeCatalog(nodeId),
@@ -112,9 +112,9 @@ export function NodesPage() {
               <ServerOff className="mt-0.5 size-4 shrink-0 text-[var(--danger-fg)]" strokeWidth={1.75} />
               <div className="min-w-0 flex-1">
                 <div className="font-semibold text-[var(--danger-fg)]">{t`当前没有在线设备`}</div>
-                <div className="mt-0.5 text-[12px] text-[var(--ink-2)]"><Trans>
+                <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">{refused?.Refused ? `${refused.Name} · ${refused.Refused.Why}` : <Trans>
                   请确认 Hub 启动时未禁用本地设备（默认自动启动 <code className="rounded bg-[var(--sunken)] px-1 py-0.5 font-mono text-[11px]">local</code>），或点击右上角「配对设备」生成远端接入命令。
-                </Trans></div>
+                </Trans>}</div>
               </div>
             </div>
           )}
@@ -376,7 +376,7 @@ export function NodesPage() {
         open={pairOpen}
         onOpenChange={setPairOpen}
         pairing={pairing}
-        takenIds={takenIds}
+        nodes={nodes}
       />
 
       <DeleteNodeDialog

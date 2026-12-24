@@ -13,6 +13,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/node"
+	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
 )
 
@@ -161,7 +162,19 @@ func runDoctorChecks(ctx context.Context, cfg appConfig, deps doctorDeps) doctor
 		})
 	}
 
-	if info, err := os.Stat(cfg.recoveryKeyPath()); err == nil && !info.IsDir() {
+	closed := 0
+	if st, err := store.OpenReadOnly(ctx, cfg.dbPath()); err == nil {
+		closed, _ = unopened(ctx, st, cfg.recoveryKeyPath())
+		_ = st.Close()
+	}
+	if info, err := os.Stat(cfg.recoveryKeyPath()); closed > 0 {
+		add(doctorCheck{
+			Name:    "recovery_key",
+			Status:  "fail",
+			Detail:  fmt.Sprintf("%d saved secrets cannot be opened with %s", closed, cfg.recoveryKeyPath()),
+			FixHint: "put the original recovery.key there. `alex hub init --new-key` makes another one, after which every secret has to be entered again",
+		})
+	} else if err == nil && !info.IsDir() {
 		perm := info.Mode().Perm()
 		if perm&0o077 != 0 {
 			add(doctorCheck{

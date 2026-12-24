@@ -327,7 +327,7 @@ func TestThisMachineDoesNotRepeatWhatTheOwnerSet(t *testing.T) {
 	if _, labels, err = ensureLocalNodeToken(t.Context(), st, "local", dir); err != nil || labels["alias"] != "" {
 		t.Fatal(labels, err)
 	}
-	if n, err = st.GetNodeByName(t.Context(), "local"); err != nil || n.Labels["alias"] != "小黑" {
-		t.Fatal(n.Labels, err)
+	if n, err = st.GetNodeByName(t.Context(), "local"); err != nil || n.Labels["alias"] != "小黑" || readLine(dir, "node_id") != string(n.ID) {
+		t.Fatal(n.ID, n.Labels, err)
 	}
 }

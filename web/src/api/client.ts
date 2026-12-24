@@ -520,7 +520,8 @@ export interface NodeInfo {
   Commit?: string;
   Labels: Record<string, string> | null;
   Status: string;
-  Refused?: string;
+  /** Why a connection of this device was turned away. A stranger says nothing about the device itself. */
+  Refused?: { Why: string; Stranger: boolean };
   LastSeenAt: string;
   LastHubEventSeq: number;
   Harnesses: NodeHarness[] | null;
@@ -1054,10 +1055,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name, labels: labels ?? {} }),
     }),
-  createPairingToken: (node_name: string, node_id?: string, ttl_seconds?: number) =>
+  createPairingToken: (node_name: string, node_id: string, ttl_seconds: number, replace: boolean) =>
     reqJSON<CreatePairingTokenResponse>("/api/v1/nodes/pair/tokens", {
       method: "POST",
-      body: JSON.stringify({ node_name, node_id, ttl_seconds }),
+      body: JSON.stringify({ node_name, node_id, ttl_seconds, replace }),
     }),
   updateNode: (id: string, body: { name?: string; labels?: Record<string, string>; turns?: number }) =>
     reqJSON<NodeInfo>(`/api/v1/nodes/${encodeURIComponent(id)}`, {
@@ -1152,6 +1153,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ reason: reason ?? "owner took over CLI" }),
     }),
+  handBack: (sessionId: string) =>
+    reqJSON<SessionInfo>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/handback`, { method: "POST", body: "{}" }),
   triggers: () => reqJSON<{ triggers: TriggerInfo[] | null }>("/api/v1/triggers").then((r) => r.triggers ?? []),
   createTrigger: (body: Partial<TriggerInfo>) =>
     reqJSON<TriggerInfo>("/api/v1/triggers", { method: "POST", body: JSON.stringify(body) }),

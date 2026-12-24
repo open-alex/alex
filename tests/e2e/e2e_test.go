@@ -683,7 +683,6 @@ var scenarioActions = map[string]struct{ version, action string }{
 	"G28": {"v0.2", "detach"},
 	"G31": {"v0.3", "external"},
 	"G32": {"v0.3", "ceiling"},
-	"G33": {"v0.3", "preview"},
 	"G34": {"v0.3", "plugins"},
 	"G35": {"v0.3", "isolation"},
 }

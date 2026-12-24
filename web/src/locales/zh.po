@@ -621,6 +621,11 @@ msgstr "{score}，停任务前先问你"
 msgid "{sec} 秒"
 msgstr "{sec} 秒"
 
+#: src/components/chat/WorktreeDrawer.tsx
+#: src/pages/ChatPage.tsx
+msgid "{stopping}停下以后，这里给出终端命令。"
+msgstr "{stopping}停下以后，这里给出终端命令。"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "{what}，会发到你内网里的另一台机器。{chats}"
 msgstr "{what}，会发到你内网里的另一台机器。{chats}"
@@ -747,10 +752,6 @@ msgstr "Alex · 仅 Hook"
 #: src/pages/ConnectorCard.tsx
 msgid "Alex · 仅 HTTP"
 msgstr "Alex · 仅 HTTP"
-
-#: src/pages/ChatPage.tsx
-msgid "Alex 不再往里写，免得盖掉终端里做的。"
-msgstr "Alex 不再往里写，免得盖掉终端里做的。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "Alex 助理"
@@ -1224,6 +1225,10 @@ msgstr "交接清单 · 最新进度"
 msgid "交给原事项"
 msgstr "交给原事项"
 
+#: src/pages/ChatPage.tsx
+msgid "交还给 Alex"
+msgstr "交还给 Alex"
+
 #: src/shell/CommandPalette.tsx
 msgid "人格"
 msgstr "人格"
@@ -1399,6 +1404,10 @@ msgstr "任务结束 · 记录"
 #: src/components/chat/MoveMessage.tsx
 msgid "会在那边重新说一遍，因它在这里开始的事会停下。"
 msgstr "会在那边重新说一遍，因它在这里开始的事会停下。"
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "会接着用它原来的记录，以前给它的凭据作废"
+msgstr "会接着用它原来的记录，以前给它的凭据作废"
 
 #. placeholder {0}: r.ID
 #. placeholder {1}: r.Turns
@@ -1842,6 +1851,10 @@ msgstr "先安装再配对"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "先审查脚本再运行 / 代理与证书说明"
 msgstr "先审查脚本再运行 / 代理与证书说明"
+
+#: src/pages/ChatPage.tsx
+msgid "先点「交还给 Alex」，再在这里说"
+msgstr "先点「交还给 Alex」，再在这里说"
 
 #: src/pages/FeishuAccess.tsx
 msgid "先点下面的「启动监听」。"
@@ -2917,6 +2930,11 @@ msgstr "在 Alex 中显示的设备名称"
 msgid "在{0}打开确认"
 msgstr "在{0}打开确认"
 
+#. placeholder {0}: nodeName || session.NodeID
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "在「{0}」那台设备的终端里运行，会回到原来的目录接上这段对话，网页、飞书和定时任务从那时起不再往里写，直到你在这里点「交还给 Alex」。终端里不受 Alex 的目录授权限制。"
+msgstr "在「{0}」那台设备的终端里运行，会回到原来的目录接上这段对话，网页、飞书和定时任务从那时起不再往里写，直到你在这里点「交还给 Alex」。终端里不受 Alex 的目录授权限制。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"
 msgstr "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"
@@ -3889,6 +3907,14 @@ msgstr "已等到"
 #: src/pages/KnowledgePage.tsx
 msgid "已纠正，旧版仅供追溯"
 msgstr "已纠正，旧版仅供追溯"
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "已经有一台叫「{name}」的设备在线，换个名字"
+msgstr "已经有一台叫「{name}」的设备在线，换个名字"
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "已经有这台设备。要替换就勾上，不替换就换个名字"
+msgstr "已经有这台设备。要替换就勾上，不替换就换个名字"
 
 #: src/pages/SettingsPage.tsx
 msgid "已绑定档案"
@@ -5548,6 +5574,10 @@ msgstr "更正"
 msgid "更正档案内容"
 msgstr "更正档案内容"
 
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "替换已有的「{name}」"
+msgstr "替换已有的「{name}」"
+
 #: src/pages/SkillCard.tsx
 msgid "替换技能"
 msgstr "替换技能"
@@ -6927,11 +6957,7 @@ msgid "版本历史 · {0}"
 msgstr "版本历史 · {0}"
 
 #: src/components/nodes/NodeVersion.tsx
-#: src/components/nodes/TopologyStage.tsx
-msgid "版本对不上"
-msgstr "版本对不上"
-
-#: src/components/nodes/NodeVersion.tsx
+#: src/components/nodes/PairNodeDialog.tsx
 msgid "版本未知"
 msgstr "版本未知"
 
@@ -7573,6 +7599,10 @@ msgstr "终端接管"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "终端接管命令"
 msgstr "终端接管命令"
+
+#: src/pages/ChatPage.tsx
+msgid "终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。"
+msgstr "终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。"
 
 #: src/pages/SettingsPage.tsx
 msgid "绑定飞书本人私聊"
@@ -8566,6 +8596,10 @@ msgstr "还没试过，停任务前先问你"
 msgid "这一轮没做完就断了"
 msgstr "这一轮没做完就断了"
 
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "这个安装包{packageHint}。在 Alex 那台电脑上运行 <0>make build-releases</0> 重新生成，再点「刷新令牌」就会换成新的。"
+msgstr "这个安装包{packageHint}。在 Alex 那台电脑上运行 <0>make build-releases</0> 重新生成，再点「刷新令牌」就会换成新的。"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这个对话没有绑定目录。"
 msgstr "这个对话没有绑定目录。"
@@ -8639,12 +8673,8 @@ msgid "这是我"
 msgstr "这是我"
 
 #: src/pages/ChatPage.tsx
-msgid "这条对话在终端里继续着，要在这里接着说，先点上方「强制开启新会话」…"
-msgstr "这条对话在终端里继续着，要在这里接着说，先点上方「强制开启新会话」…"
-
-#: src/pages/ChatPage.tsx
-msgid "这条对话转到终端里继续了"
-msgstr "这条对话转到终端里继续了"
+msgid "这条对话在终端里继续"
+msgstr "这条对话在终端里继续"
 
 #: src/pages/FeishuAccess.tsx
 msgid "这里会换成新的。"
@@ -8687,6 +8717,11 @@ msgstr "远端只读 · 登录后可发消息和处理审批"
 #: src/components/nodes/NodeVersion.tsx
 msgid "连上后才知道"
 msgstr "连上后才知道"
+
+#: src/components/nodes/NodeVersion.tsx
+#: src/components/nodes/TopologyStage.tsx
+msgid "连不上"
+msgstr "连不上"
 
 #: src/shell/RemoteAccess.tsx
 msgid "连不上 Alex，下面是 {at} 的内容，正在重连"

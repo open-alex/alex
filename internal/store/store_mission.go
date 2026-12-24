@@ -726,11 +726,12 @@ func (s *Store) SessionApprovals(ctx context.Context, sid domain.SessionID) ([]d
 // OwedAnswers lists what a device has not confirmed, oldest first, of one session
 // or of all if sid is empty. A turn that has finished may have acted on an
 // approval whose confirmation got lost, so that one is still owed. A turn the
-// owner stopped is owed nothing: the stop outranks every answer.
+// owner stopped is owed nothing: the stop outranks every answer. One that was
+// taken over is told no as well, or it could wait for an answer for ever.
 func (s *Store) OwedAnswers(ctx context.Context, sid domain.SessionID) ([]domain.Approval, error) {
 	list, err := s.approvals(ctx, `(?1='' OR session_id=?1) AND resolved_at IS NOT NULL AND heard_at='' AND id NOT LIKE 'ask!_%' ESCAPE '!'
- AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=approvals.session_id AND s.status IN ('starting','running','waiting_approval','completed'))
- AND NOT EXISTS (SELECT 1 FROM instructions i WHERE i.session_id=approvals.session_id AND i.delivery='sent' AND json_extract(i.item,'$.stop_requested_at') IS NOT NULL)`, sid)
+ AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=approvals.session_id AND (s.status='detached_external' OR s.status IN ('starting','running','waiting_approval','completed')
+ AND NOT EXISTS (SELECT 1 FROM instructions i WHERE i.session_id=s.id AND i.delivery='sent' AND json_extract(i.item,'$.stop_requested_at') IS NOT NULL)))`, sid)
 	slices.Reverse(list)
 	return list, err
 }

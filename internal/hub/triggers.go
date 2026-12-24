@@ -231,6 +231,12 @@ func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (domain.
 	return updated, coalesced, err
 }
 
+// oneOffDue tells whether the time a one-off was set for has come. It is switched
+// off by then, even if it still waits for an earlier run to end.
+func oneOffDue(tr domain.Trigger, now time.Time) bool {
+	return tr.Kind == "once" && !tr.NextRunAt.After(now)
+}
+
 func (h *Hub) fireTrigger(ctx context.Context, tr domain.Trigger, reason string) (coalesced bool, err error) {
 	if paused, pReason := h.IsBudgetPaused(ctx); paused {
 		return false, errBudgetPaused(pReason)
@@ -250,6 +256,9 @@ func (h *Hub) fireTrigger(ctx context.Context, tr domain.Trigger, reason string)
 			return false, err
 		}
 	case "once":
+		if !oneOffDue(tr, now) {
+			break // a trial before its time does not use it up
+		}
 		tr.Enabled = false
 		_ = h.store.UpdateTrigger(ctx, tr)
 	}
@@ -318,7 +327,7 @@ func (h *Hub) drainReadyTriggers(ctx context.Context) {
 		return
 	}
 	tr, err := h.store.GetTrigger(ctx, id)
-	if err != nil || !tr.Enabled || tr.PausedByRestore || strings.TrimSpace(tr.CoalesceKey) != key {
+	if err != nil || !tr.Enabled && !oneOffDue(tr, h.now()) || tr.PausedByRestore || strings.TrimSpace(tr.CoalesceKey) != key {
 		_ = h.store.ReleaseUnsentTrigger(ctx, key)
 		return
 	}

@@ -5,6 +5,7 @@ import { useLocation } from "wouter";
 import type { NodeInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
+import { cannotConnect } from "@/components/nodes/NodeVersion";
 
 interface Props {
   nodes: NodeInfo[];
@@ -307,7 +308,7 @@ export function TopologyStage({
                           <span className="truncate text-[12.5px] font-semibold text-[var(--ink)]">{n.Name}</span>
                         </div>
                         <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-[var(--ink-3)]">
-                          {isOnline ? `${n.ActiveSlots ?? 0}/${n.SlotCap ?? slotCap}` : n.Refused ? t`版本对不上` : t`离线`}
+                          {isOnline ? `${n.ActiveSlots ?? 0}/${n.SlotCap ?? slotCap}` : cannotConnect(n) ? t`连不上` : t`离线`}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">

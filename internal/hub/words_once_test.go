@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -207,23 +208,28 @@ func TestStepsAtOnceShareASentence(t *testing.T) {
 
 // A turn was given up, by the owner who took it over at the device or because the
 // device was away for a day. It still writes, and every heartbeat says so. What comes
-// is one text, not a piece for each heartbeat, and in the end the whole answer.
+// is one text, not a piece for each heartbeat, and in the end the whole answer. One
+// that was taken over is asked to stop, and nothing cuts it before it has.
 func TestWhoStillWritesIsNotCutOff(t *testing.T) {
 	const half, whole = "南京古称金陵，", "南京古称金陵，六朝在此建都。"
-	for name, giveUp := range map[string]func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams){
-		"在设备上自己接过去做": func(t *testing.T, h *Hub, _ *stopDevice, cmd protocol.DispatchCommandParams) {
+	for name, tc := range map[string]struct {
+		halves       int
+		writes, ends string
+		giveUp       func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams)
+	}{
+		"在设备上自己接过去做": {0, whole, "\n告知：这一轮刚好做完，结果在上面。这条对话转到终端里继续了，Alex 不再往里写。", func(t *testing.T, h *Hub, _ *stopDevice, cmd protocol.DispatchCommandParams) {
 			if w := webCall(t, h, "POST", "/api/v1/sessions/"+string(cmd.SessionID)+"/detach", map[string]string{}, nil); w.Code != 200 {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
-		},
-		"等了一天没回来": func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
+		}},
+		"等了一天没回来": {1, "六朝在此建都。", "", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
 			mac.drop()
 			lastSeen(t, h, mac.id, time.Now().Add(-2*deviceGone))
 			if n, err := h.ReconcileOfflineOrphans(t.Context(), deviceGone); err != nil || n != 1 {
 				t.Fatal(n, err)
 			}
 			mac.connect(cmd.SessionID)
-		},
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newTestHub(t)
@@ -232,24 +238,25 @@ func TestWhoStillWritesIsNotCutOff(t *testing.T) {
 			cmd := mac.dispatched(1)
 			mac.step(cmd, "t1")
 			mac.says(cmd, "1", half)
-			giveUp(t, h, mac, cmd)
+			tc.giveUp(t, h, mac, cmd)
 			mac.heartbeat(cmd.SessionID)
 			for _, words := range []string{"六朝", "在此", "建都。"} {
 				mac.says(cmd, "1", words)
 				mac.heartbeat(cmd.SessionID) // dealt with before what comes next
 			}
 			mac.event(cmd.SessionID, protocol.EventActivityNote, ending(cmd, map[string]any{"text": "还在写"}))
-			if got := wordsPage(t, h, res.ThreadID); strings.Count(got, "半截：") != 1 || !strings.HasSuffix(got, "\n正在说：六朝在此建都。") {
+			if got := wordsPage(t, h, res.ThreadID); strings.Count(got, "半截：") != tc.halves || !strings.HasSuffix(got, "\n正在说："+tc.writes) {
 				t.Errorf("while it writes\n%s", got)
 			}
 			mac.answers(cmd, whole)
-			waitForCondition(t, 5*time.Second, func() bool { return strings.HasSuffix(wordsPage(t, h, res.ThreadID), "\n答："+whole) }, "the whole answer")
+			waitForCondition(t, 5*time.Second, func() bool { return strings.HasSuffix(wordsPage(t, h, res.ThreadID), "\n答："+whole+tc.ends) }, "the whole answer")
 			if got := wordsPage(t, h, res.ThreadID); strings.Contains(got, "半截：") {
 				t.Errorf("the half is still there\n%s", got)
 			}
 			msgs, err := h.store.ListMessages(t.Context(), res.ThreadID, 10)
 			runs, runsErr := h.store.ListToolRunsBySession(t.Context(), cmd.SessionID, 10)
-			if err != nil || runsErr != nil || len(runs) != 1 || runs[0].MessageID != msgs[len(msgs)-1].ID {
+			answer := slices.IndexFunc(msgs, func(m domain.Message) bool { return m.Content == whole })
+			if err != nil || runsErr != nil || answer < 0 || len(runs) != 1 || runs[0].MessageID != msgs[answer].ID {
 				t.Errorf("its step is not with the answer: %+v %v %v", runs, err, runsErr)
 			}
 		})

@@ -210,7 +210,7 @@ test("终端接管后禁止继续发消息，强制新会话后恢复", async ({
   await button(page, "终端接管").click();
   await expect(draft(page)).toBeDisabled();
   await expect(page.getByText("这条对话转到终端里继续了")).toBeVisible();
-  await expect(draft(page)).toHaveAttribute("placeholder", /^这条对话在终端里继续着/);
+  await expect(draft(page)).toHaveAttribute("placeholder", "先点「交还给 Alex」，再在这里说");
   await button(page, "强制开启新会话").click();
   await chat(page, "恢复网页操作");
   expect(await session()).not.toBe(before);

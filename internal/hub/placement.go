@@ -381,6 +381,9 @@ func whereAt(ctx context.Context, h *Hub, th domain.Thread) (state, text string)
 	if err != nil {
 		return "running", say.T("正在执行")
 	}
+	if sess.Status == domain.SessionDetachedExternal && !stillAtIt(ctx, h, sess) {
+		return "in_terminal", say.T(untilHandedBack)
+	}
 	n, held := h.slots.place(sess.NodeID, sess.ID)
 	away, started := offline(ctx, h, sess.NodeID), th.Status != "queued" && n == 0
 	switch {

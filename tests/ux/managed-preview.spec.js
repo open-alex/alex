@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { test, expect, capture } from "./fixture.js";
 
+// The design prototype, not the product.
 const snapshot = new URL("./managed.html", import.meta.url);
 const body = readFileSync(
   existsSync(snapshot)
@@ -13,16 +14,8 @@ const click = (p, name) => btn(p, name).click();
 for (const width of [390, 1440]) {
   test.describe(width + "px 记忆与能力预览", () => {
     test.use({ viewport: { width, height: width === 390 ? 844 : 900 } });
-    test.beforeEach(async ({ page, request, baseURL }) => {
-      const res = await request.post(baseURL + "/api/v1/previews", {
-        data: { title: "A0", content_type: "text/html; charset=utf-8", body },
-      });
-      expect(res.status()).toBe(201);
-      const path = (await res.json()).url;
-      const response = await page.goto(path);
-      expect(response.headers()["content-security-policy"]).toContain(
-        "sandbox allow-scripts",
-      );
+    test.beforeEach(async ({ page }) => {
+      await page.setContent(body);
       await expect(page.getByRole("heading", { name: "知识库" })).toBeVisible();
     });
     async function nav(page, name) {

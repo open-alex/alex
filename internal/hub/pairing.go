@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -101,6 +102,7 @@ type cachedArtifact struct {
 	modNano int64
 	size    int64
 	sha256  string
+	build   version.Info
 }
 
 type resolvedBootstrapTarget struct {
@@ -329,104 +331,64 @@ func (h *Hub) releaseSearchDirs() []string {
 	return dirs
 }
 
-func (h *Hub) hashFileCached(path string) (size int64, digest string, err error) {
+func (h *Hub) hashFileCached(path string) (cachedArtifact, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return 0, "", err
+		return cachedArtifact{}, err
 	}
 	if !info.Mode().IsRegular() || info.Size() <= 0 {
-		return 0, "", fmt.Errorf("not a regular non-empty file: %s", path)
+		return cachedArtifact{}, fmt.Errorf("not a regular non-empty file: %s", path)
 	}
 	modNano := info.ModTime().UnixNano()
 	h.mu.Lock()
 	if c, ok := h.artifactCache[path]; ok && c.modNano == modNano && c.size == info.Size() && c.sha256 != "" {
 		h.mu.Unlock()
-		return c.size, c.sha256, nil
+		return c, nil
 	}
 	h.mu.Unlock()
 
 	f, err := os.Open(path)
 	if err != nil {
-		return 0, "", err
+		return cachedArtifact{}, err
 	}
 	defer func() { _ = f.Close() }()
 	sum := sha256.New()
 	n, err := io.Copy(sum, f)
 	if err != nil {
-		return 0, "", err
+		return cachedArtifact{}, err
 	}
-	hexSum := hex.EncodeToString(sum.Sum(nil))
+	a := cachedArtifact{path: path, modNano: modNano, size: n, sha256: hex.EncodeToString(sum.Sum(nil)), build: version.Of(f)}
 	h.mu.Lock()
-	if h.artifactCache == nil {
-		h.artifactCache = make(map[string]cachedArtifact)
-	}
-	h.artifactCache[path] = cachedArtifact{
-		path:    path,
-		modNano: modNano,
-		size:    n,
-		sha256:  hexSum,
-	}
+	h.artifactCache[path] = a
 	h.mu.Unlock()
-	return n, hexSum, nil
+	return a, nil
 }
 
+// probeBootstrapTargets finds one program for each platform. The first one wins
+// unless a later one is the very build this Hub runs.
 func (h *Hub) probeBootstrapTargets() []resolvedBootstrapTarget {
-	ver := version.Current()
-	found := make(map[string]resolvedBootstrapTarget)
-	dirs := h.releaseSearchDirs()
-
+	var out []resolvedBootstrapTarget
 	for _, p := range supportedBootstrapPlatforms {
-		key := p.goos + "/" + p.goarch
-		fname := fmt.Sprintf("alex-%s-%s", p.goos, p.goarch)
-		for _, dir := range dirs {
-			candidate := filepath.Join(dir, fname)
-			size, sum, err := h.hashFileCached(candidate)
-			if err != nil {
-				continue
-			}
-			found[key] = resolvedBootstrapTarget{
-				meta: domain.BootstrapTarget{
-					GOOS:      p.goos,
-					GOARCH:    p.goarch,
-					Version:   ver.Version,
-					Commit:    ver.Commit,
-					SHA256:    sum,
-					SizeBytes: size,
-				},
-				path: candidate,
-			}
-			break
+		var files []string
+		for _, dir := range h.releaseSearchDirs() {
+			files = append(files, filepath.Join(dir, fmt.Sprintf("alex-%s-%s", p.goos, p.goarch)))
 		}
-	}
-
-	selfKey := runtime.GOOS + "/" + runtime.GOARCH
-	if !h.cfg.DisableSelfBinaryBootstrap && isSupportedBootstrapTarget(runtime.GOOS, runtime.GOARCH) {
-		if _, exists := found[selfKey]; !exists {
-			if exe, err := os.Executable(); err == nil && exe != "" {
-				if realExe, err := filepath.EvalSymlinks(exe); err == nil {
-					exe = realExe
-				}
-				if size, sum, err := h.hashFileCached(exe); err == nil {
-					found[selfKey] = resolvedBootstrapTarget{
-						meta: domain.BootstrapTarget{
-							GOOS:      runtime.GOOS,
-							GOARCH:    runtime.GOARCH,
-							Version:   ver.Version,
-							Commit:    ver.Commit,
-							SHA256:    sum,
-							SizeBytes: size,
-						},
-						path: exe,
-					}
-				}
+		if p.goos == runtime.GOOS && p.goarch == runtime.GOARCH && !h.cfg.DisableSelfBinaryBootstrap {
+			if exe, err := os.Executable(); err == nil {
+				files = append(files, exe)
 			}
 		}
-	}
-
-	out := make([]resolvedBootstrapTarget, 0, len(found))
-	for _, p := range supportedBootstrapPlatforms {
-		if t, ok := found[p.goos+"/"+p.goarch]; ok {
-			out = append(out, t)
+		var best cachedArtifact
+		for _, file := range files {
+			a, err := h.hashFileCached(file)
+			if err == nil && (best.path == "" || a.build.Commit == version.Commit && best.build.Commit != version.Commit) {
+				best = a
+			}
+		}
+		if best.path != "" {
+			out = append(out, resolvedBootstrapTarget{path: best.path, meta: domain.BootstrapTarget{
+				GOOS: p.goos, GOARCH: p.goarch, Version: best.build.Version, Commit: best.build.Commit, SHA256: best.sha256, SizeBytes: best.size,
+			}})
 		}
 	}
 	return out
@@ -482,6 +444,73 @@ func (h *Hub) authenticatePairBootstrap(w http.ResponseWriter, r *http.Request) 
 	return true
 }
 
+func writePairingError(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	var conflict store.PairingConflictError
+	if errors.As(err, &conflict) {
+		status = http.StatusConflict
+	} else if errors.Is(err, store.ErrPairingTokenInvalid) {
+		status = http.StatusUnauthorized
+	}
+	http.Error(w, err.Error(), status)
+}
+
+// handlePair adds a device and hands out its token right away.
+func (h *Hub) handlePair(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name    string            `json:"name"`
+		Token   string            `json:"token"`
+		Labels  map[string]string `json:"labels"`
+		Replace bool              `json:"replace"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
+		http.Error(w, "name required", http.StatusBadRequest)
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if _, err := h.store.PairingPlace(r.Context(), req.Name, "", req.Replace, h.nodes.IsOnline); err != nil {
+		writePairingError(w, err)
+		return
+	}
+	token := strings.TrimSpace(req.Token)
+	if token == "" {
+		var err error
+		if token, err = randomPrefixedToken("alex_node_"); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	n := domain.Node{
+		ID:            domain.NodeID(domain.NewID("nod")),
+		Name:          req.Name,
+		Labels:        req.Labels,
+		AuthTokenHash: store.HashToken(token),
+		Status:        domain.NodeOffline,
+	}
+	if err := h.store.UpsertNode(r.Context(), n); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	saved, _ := h.store.GetNodeByName(r.Context(), req.Name)
+	_ = h.store.UpdateNodeAuthTokenHash(r.Context(), saved.ID, n.AuthTokenHash)
+	h.bus.Publish("node.updated", map[string]any{"node_id": saved.ID, "online": false})
+	host := r.Host
+	if host == "" {
+		host = "127.0.0.1:9740"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ID":         saved.ID,
+		"Name":       saved.Name,
+		"node":       saved,
+		"token":      token,
+		"up_command": fmt.Sprintf("alex node up --name %s --hub ws://%s/ws/node --token %s", saved.Name, host, token),
+	})
+}
+
 func (h *Hub) handleCreatePairToken(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -491,6 +520,7 @@ func (h *Hub) handleCreatePairToken(w http.ResponseWriter, r *http.Request) {
 		NodeName   string `json:"node_name"`
 		NodeID     string `json:"node_id"`
 		TTLSeconds int    `json:"ttl_seconds"`
+		Replace    bool   `json:"replace"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)
@@ -499,6 +529,11 @@ func (h *Hub) handleCreatePairToken(w http.ResponseWriter, r *http.Request) {
 	nodeName := strings.TrimSpace(req.NodeName)
 	if nodeName == "" {
 		http.Error(w, "node_name required", http.StatusBadRequest)
+		return
+	}
+	replaces, err := h.store.PairingPlace(r.Context(), nodeName, strings.TrimSpace(req.NodeID), req.Replace, h.nodes.IsOnline)
+	if err != nil {
+		writePairingError(w, err)
 		return
 	}
 	ttlSec := req.TTLSeconds
@@ -538,6 +573,7 @@ func (h *Hub) handleCreatePairToken(w http.ResponseWriter, r *http.Request) {
 		BootstrapTokenHash: bootHash,
 		NodeName:           nodeName,
 		NodeIDHint:         strings.TrimSpace(req.NodeID),
+		Replaces:           replaces,
 		ExpiresAt:          expiresAt,
 		CreatedAt:          now,
 	}); err != nil {
@@ -615,13 +651,10 @@ func (h *Hub) handlePairExchange(w http.ResponseWriter, r *http.Request) {
 		nodeName,
 		store.HashToken(nodeTok),
 		h.now(),
+		h.nodes.IsOnline,
 	)
 	if err != nil {
-		if errors.Is(err, store.ErrPairingTokenInvalid) {
-			http.Error(w, err.Error(), http.StatusUnauthorized)
-			return
-		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writePairingError(w, err)
 		return
 	}
 	hubID, _ := h.store.GetSystemState(r.Context(), "hub_instance_id")
@@ -739,7 +772,7 @@ func renderPairingInstallScript(defaultHubURL, ver, commit string, targets []dom
 			key,
 			shellSingleQuote(sanitizeSingleLine(t.SHA256)),
 			shellSingleQuote(strconv.FormatInt(t.SizeBytes, 10)),
-			shellSingleQuote(sanitizeSingleLine(t.Version)),
+			shellSingleQuote(sanitizeSingleLine(cmp.Or(t.Version, "(unknown version)"))),
 		)
 	}
 	availableList := strings.Join(availNames, ", ")

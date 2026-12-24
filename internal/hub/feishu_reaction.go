@@ -133,7 +133,7 @@ func (t *feishuReactionTracker) setWhile(ctx context.Context, client FeishuRichC
 	prevEmoji := s.emoji
 	t.mu.Unlock()
 
-	if prevEmoji == emoji && prevID != "" {
+	if emoji != "" && prevEmoji == emoji && prevID != "" {
 		return true
 	}
 

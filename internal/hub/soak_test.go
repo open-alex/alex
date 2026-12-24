@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -16,7 +15,7 @@ import (
 
 // TestAcceleratedSoak72hSimulated advances a virtual clock across 72 simulated hours
 // exercising multi-node telemetry, missions, approvals, circuit breakers, budget auto-pause/resume,
-// RSI patrols, preview CSP isolation, plugin RBAC, and post-restore outbox safety.
+// RSI patrols and post-restore outbox safety.
 func TestAcceleratedSoak72hSimulated(t *testing.T) {
 	h := newTestHub(t)
 	ctx := t.Context()
@@ -32,25 +31,6 @@ func TestAcceleratedSoak72hSimulated(t *testing.T) {
 		DailyCostLimitUSD:          5.0,
 		MaxConsecutiveUsageUnknown: 3,
 	}); err != nil {
-		t.Fatal(err)
-	}
-	owner := Principal{ID: "owner", Role: RoleOwner}
-	collab, err := h.UpsertPrincipal(ctx, owner, Principal{
-		ID:             "soak_collab",
-		Role:           RoleCollaborator,
-		AllowedPlugins: []string{"safe-soak"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.RegisterPlugin(ctx, owner, InstalledPlugin{}); err == nil {
-		t.Fatal("expected empty plugin rejected")
-	}
-	restricted := InstalledPlugin{}
-	restricted.ID = "admin-soak"
-	restricted.Version = "1.0.0"
-	restricted.Restricted = true
-	if _, err := h.RegisterPlugin(ctx, owner, restricted); err != nil {
 		t.Fatal(err)
 	}
 
@@ -138,7 +118,7 @@ func TestAcceleratedSoak72hSimulated(t *testing.T) {
 			t.Fatalf("hour %d: DrainOutboxOnce: %v", hour, err)
 		}
 
-		// 5. Security invariants every 6h: Origin: null & collaborator restricted plugin invoke.
+		// 5. A sandboxed page (Origin: null) stays locked out, checked every 6h.
 		if hour%6 == 0 {
 			reqNull := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/status", nil)
 			reqNull.Header.Set("Origin", "null")
@@ -146,15 +126,6 @@ func TestAcceleratedSoak72hSimulated(t *testing.T) {
 			handler.ServeHTTP(recNull, reqNull)
 			if recNull.Code != http.StatusForbidden {
 				secBypasses++
-			}
-			if _, err := h.InvokePlugin(ctx, collab, "admin-soak", "exec"); err == nil {
-				secBypasses++
-			}
-			reqPrev := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/previews", bytes.NewBufferString(`{"title":"soak","body":"<p>ok</p>"}`))
-			recPrev := httptest.NewRecorder()
-			handler.ServeHTTP(recPrev, reqPrev)
-			if recPrev.Code != http.StatusCreated {
-				t.Fatalf("hour %d: preview register failed: %d", hour, recPrev.Code)
 			}
 		}
 

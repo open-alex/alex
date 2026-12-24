@@ -9,17 +9,29 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
+	"github.com/open-alex/alex/internal/hub"
 	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
 // Only include live Hub data. Never package node tokens, recovery.key, the
 // derived FTS cache, forgotten entries, repo history or previous backups.
 const bundleDB = "alex.db"
-const bundleVersion = "alex-hub-v1"
+const botsFile = "feishu-bots.json"
+
+// A bundle holds every part there was, so a missing one means there was none. The
+// first format came from programs that did not know of botsFile and left it out
+// without a word. They turn the current one down as an unknown format.
+const (
+	bundleVersion  = "alex-hub-v2"
+	oldBundle      = "alex-hub-v1"
+	bundleVersions = "alex-hub-v"
+)
 
 func portableFile(name string) bool {
 	if !fs.ValidPath(name) || strings.Contains(name, "\\") {
@@ -30,7 +42,7 @@ func portableFile(name string) bool {
 			return false
 		}
 	}
-	return name == bundleDB || name == "hub/identity/owner.md" ||
+	return name == bundleDB || name == "hub/identity/owner.md" || name == botsFile ||
 		(strings.HasPrefix(name, "hub/knowledge/") && strings.HasSuffix(strings.ToLower(name), ".md")) ||
 		strings.HasPrefix(name, "hub/blobs/assets/")
 }
@@ -53,7 +65,7 @@ func checkBackupDestination(cfg appConfig, out string) error {
 		return err
 	}
 	if dst, err := os.Stat(out); err == nil {
-		for _, path := range []string{cfg.dbPath(), cfg.dbPath() + "-wal", cfg.dbPath() + "-shm", cfg.recoveryKeyPath(), filepath.Join(cfg.Home, ".hub.lock"), filepath.Join(cfg.Home, "owner-access.db")} {
+		for _, path := range []string{cfg.dbPath(), cfg.dbPath() + "-wal", cfg.dbPath() + "-shm", cfg.recoveryKeyPath(), filepath.Join(cfg.Home, ".hub.lock"), filepath.Join(cfg.Home, "owner-access.db"), filepath.Join(cfg.Home, botsFile)} {
 			src, err := os.Stat(path)
 			if err == nil && os.SameFile(src, dst) {
 				return fmt.Errorf("backup target is live Hub data")
@@ -137,6 +149,14 @@ func writeBundle(ctx context.Context, z *zip.Writer, home, snap string) error {
 	if err = add(bundleDB, db); err != nil {
 		return err
 	}
+	// The Hub reads this one through a link, so the link may lead anywhere.
+	if bots, err := os.Open(filepath.Join(home, botsFile)); err == nil {
+		if err = add(botsFile, bots); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	root, err := os.OpenRoot(home)
 	if err != nil {
 		return err
@@ -193,8 +213,11 @@ func stageSnapshot(from, stage string) (bool, error) {
 		return false, err
 	}
 	defer func() { _ = archive.Close() }()
-	if archive.Comment != bundleVersion {
-		return false, fmt.Errorf("unknown Hub backup format")
+	if archive.Comment != bundleVersion && archive.Comment != oldBundle {
+		if strings.HasPrefix(archive.Comment, bundleVersions) {
+			return false, say.Errorf("这个备份是更新的 Alex 做的，先把这里的程序更新到那一版再恢复")
+		}
+		return false, say.Errorf("%s 不是 Alex 的备份", from)
 	}
 	for _, file := range archive.File {
 		if !portableFile(file.Name) || !file.Mode().IsRegular() {
@@ -212,6 +235,16 @@ func stageSnapshot(from, stage string) (bool, error) {
 	return true, nil
 }
 
+// leavesOutBots tells whether a backup cannot say which additional Feishu apps there were.
+func leavesOutBots(from string) bool {
+	archive, err := zip.OpenReader(from)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = archive.Close() }()
+	return archive.Comment == oldBundle && !slices.ContainsFunc(archive.File, func(f *zip.File) bool { return f.Name == botsFile })
+}
+
 // The serving Hub and restore must never open the same home concurrently.
 func lockHubHome(home string) (*os.File, error) {
 	if err := os.MkdirAll(home, 0700); err != nil {
@@ -226,6 +259,25 @@ func lockHubHome(home string) (*os.File, error) {
 		return nil, fmt.Errorf("hub home busy, stop the Hub before restoring: %w", err)
 	}
 	return f, nil
+}
+
+// hubRuns tells whether a Hub serves this home right now.
+func hubRuns(home string) bool {
+	f, err := os.Open(filepath.Join(home, ".hub.lock"))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	return errors.Is(syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK)
+}
+
+// hubAt is the address of the Hub that serves this home right now, or empty. The Hub
+// writes it into its lock as soon as it listens.
+func hubAt(home string) string {
+	if !hubRuns(home) {
+		return ""
+	}
+	return readLine(home, ".hub.lock")
 }
 
 // Prepare every artifact off to the side. Only publish a migrated, safe-landing
@@ -254,13 +306,17 @@ func restoreHub(ctx context.Context, cfg appConfig, from string) (string, error)
 	}
 	targets := []string{}
 	if full {
-		for _, rel := range []string{"hub/identity/owner.md", "hub/knowledge", "hub/blobs/assets"} {
+		parts := []string{"hub/identity/owner.md", "hub/knowledge", "hub/blobs/assets"}
+		if !leavesOutBots(from) {
+			parts = append(parts, botsFile)
+		}
+		for _, rel := range parts {
 			src := filepath.Join(stage, rel)
 			targets = append(targets, rel)
 			if _, err := os.Stat(src); os.IsNotExist(err) {
 				// Missing in a full bundle means empty. Never mix an earlier
 				// owner's identity, index or attachments into the restored Hub.
-				if rel == "hub/identity/owner.md" {
+				if filepath.Ext(rel) != "" {
 					continue
 				}
 				if err := os.MkdirAll(src, 0700); err != nil {
@@ -331,7 +387,7 @@ func installRestore(home, ready string, targets []string) (rollback string, err 
 		} else if !os.IsNotExist(statErr) {
 			return rollback, statErr
 		}
-		if _, e := os.Stat(src); os.IsNotExist(e) && (rel == "hub/identity/owner.md" || strings.HasSuffix(rel, "-wal") || strings.HasSuffix(rel, "-shm")) {
+		if _, e := os.Stat(src); os.IsNotExist(e) && rel != bundleDB {
 			continue
 		}
 		if err := os.Rename(src, dst); err != nil {
@@ -340,4 +396,75 @@ func installRestore(home, ready string, targets []string) (rollback string, err 
 		undo = append(undo, func() error { return os.Rename(dst, src) })
 	}
 	return rollback, nil
+}
+
+// unopened counts the secrets in the database that the key in this file does not open.
+func unopened(ctx context.Context, st *store.Store, keyPath string) (int, error) {
+	key, err := store.LoadRecoveryKeyFile(keyPath)
+	if err != nil {
+		key = make([]byte, 32) // opens none
+	}
+	vault, err := store.NewVault(st, key)
+	if err != nil {
+		return 0, err
+	}
+	secrets, err := vault.ListSecrets(ctx)
+	n := 0
+	for _, s := range secrets {
+		if _, _, err := vault.GetSecret(ctx, s.Name); err != nil {
+			n++
+		}
+	}
+	return n, err
+}
+
+// leftToDo tells the owner what a restored Hub still needs from them. Other devices
+// are to come to hubURL, or to this computer when that is empty.
+func leftToDo(ctx context.Context, cfg appConfig, from, hubURL string) (steps []string) {
+	st, err := store.OpenReadOnly(ctx, cfg.dbPath())
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = st.Close() }()
+	if n, _ := unopened(ctx, st, cfg.recoveryKeyPath()); n > 0 {
+		steps = append(steps, say.T("有 %d 项加密保存的密钥，要用原来那台电脑上的 recovery.key 才能打开。把它放到 %s，不要运行 alex hub init，那会另生成一把", n, cfg.recoveryKeyPath()))
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Home, "owner-access.db")); err != nil {
+		steps = append(steps, say.T("用域名登录的话，把原来的 owner-access.db 也放到 %s", cfg.Home))
+	}
+	if leavesOutBots(from) {
+		file := filepath.Join(cfg.Home, botsFile)
+		if _, err := os.Stat(file); err == nil {
+			steps = append(steps, say.T("这个备份是旧版程序做的，里面没有写额外接的飞书应用。这里原有的 %s 没有动，打开它看看里面的应用还要不要", file))
+		} else {
+			steps = append(steps, say.T("这个备份是旧版程序做的，里面没有写额外接的飞书应用。接过的话，把原来那台电脑上的 feishu-bots.json 放到 %s", cfg.Home))
+		}
+	}
+	triggers, _ := st.ListTriggers(ctx)
+	if len(triggers) > 0 {
+		steps = append(steps, say.T("%d 个定时任务都停着，到「自动化」页核对后逐个打开", len(triggers)))
+	}
+	if hubURL = strings.TrimRight(strings.TrimSpace(hubURL), "/"); hubURL == "" {
+		hubURL = "http://" + say.T("这台电脑的地址") + ":9740"
+		if found, _ := hub.DetectHostURLs("0.0.0.0:9740"); len(found) > 0 {
+			hubURL = found[0]
+		}
+	}
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	nodes, _ := st.ListNodes(ctx)
+	var away strings.Builder
+	for _, n := range nodes {
+		if n.Labels["local"] == "true" {
+			continue
+		}
+		folder := string(n.ID) // as the pairing page names it
+		if strings.HasPrefix(folder, "nod_") {
+			folder = n.Name
+		}
+		fmt.Fprintf(&away, "\n     %s\n       alex node up --node-id %s --name %s --hub-url %s", n.Name, quote(folder), quote(n.Name), quote(hubURL))
+	}
+	if away.Len() > 0 {
+		steps = append(steps, say.T("这些设备还连着原来的地址。Alex 的地址变了的话，在每台上先停掉正在跑的 alex，再运行它那一行，以后启动也用新地址。这里写的是 %s，不对就先改掉：", hubURL)+away.String())
+	}
+	return steps
 }

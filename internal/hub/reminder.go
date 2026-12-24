@@ -149,7 +149,7 @@ func endRepeats(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.Ses
 	if cmp.Or(err, e, e2) != nil || !q.AnswerOnly {
 		return false
 	}
-	if now, err := h.store.GetLatestSessionByThread(ctx, tid); err != nil || now.ID != sid {
+	if now, err := h.store.GetLatestSessionByThread(ctx, tid); err != nil || now.ID != sid || now.Status == domain.SessionDetachedExternal {
 		return false // he only went on elsewhere
 	}
 	last, _, err := h.store.LastWait(ctx, tr.MissionID)

@@ -15,7 +15,6 @@
 
 - `agents(id TEXT PRIMARY KEY, name TEXT, system_prompt TEXT, default_persona_id TEXT, default_model TEXT, created_at TEXT)`（旧库里还有一列 `slot_cap`，不再使用）
 - `personas(id TEXT PRIMARY KEY, agent_id TEXT, name TEXT, style_prompt TEXT, tool_allow_json TEXT, response_budget_tokens INTEGER, created_at TEXT)`
-- `owner_bindings(id TEXT PRIMARY KEY, owner_id TEXT, channel TEXT, account_ref TEXT, is_verified INTEGER, created_at TEXT)`
 - `nodes(id TEXT PRIMARY KEY, name TEXT UNIQUE, labels_json TEXT, auth_token_hash TEXT, status TEXT, last_seen_at TEXT, last_hub_event_seq INTEGER, created_at TEXT)`
 - `node_harnesses(node_id TEXT, harness TEXT, version TEXT, capabilities_json TEXT, status TEXT, PRIMARY KEY(node_id, harness))`
 - `workdirs(id TEXT PRIMARY KEY, node_id TEXT, abs_path TEXT, git_root TEXT, vcs_type TEXT, label TEXT, created_at TEXT)`

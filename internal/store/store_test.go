@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -481,6 +482,94 @@ func TestAlexCredentialPreviews(t *testing.T) {
 		raw := "alex_" + kind + "_example-token-value-never-emit"
 		if got := RedactAndBoundPreview("value "+raw+" tail", 200); got != "value [REDACTED] tail" {
 			t.Errorf("unredacted credential class %s", kind)
+		}
+	}
+}
+
+// `alex` commands open the database of a Hub that is running and writing.
+func TestAChangeWaitsForTheOtherProgramsChange(t *testing.T) {
+	ctx, path := t.Context(), filepath.Join(t.TempDir(), "alex.db")
+	hub, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hub.Close() }()
+	command, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = command.Close() }()
+
+	tx, err := command.writer.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var n int
+	if err = tx.QueryRow(`SELECT COUNT(*) FROM nodes`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	written := make(chan error, 1)
+	go func() { written <- hub.SetSystemState(ctx, "a", "b") }()
+	select {
+	case err = <-written:
+		written <- err
+	case <-time.After(300 * time.Millisecond):
+	}
+	if _, err = tx.Exec(`UPDATE nodes SET status='offline'`); err != nil {
+		t.Fatalf("lost its change to the other program: %v", err)
+	}
+	if err = errors.Join(tx.Commit(), <-written); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPairingAKnownDeviceKeepsWhatTheOwnerSetOnIt(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "alex.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if err = errors.Join(
+		s.UpsertNode(ctx, domain.Node{ID: "nod_a", Name: "study", Labels: map[string]string{"alias": "书房"}, Isolation: domain.IsolationL1}),
+		s.UpsertNode(ctx, domain.Node{Name: "study"}),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.GetNode(ctx, "nod_a"); err != nil || n.Labels["alias"] != "书房" || n.Isolation != domain.IsolationL1 {
+		t.Fatalf("%+v %v", n, err)
+	}
+}
+
+// owner_bindings was made for several people sharing one Alex and never filled.
+func TestAnUnusedTableGoesUnlessItHoldsSomething(t *testing.T) {
+	ctx, path := t.Context(), filepath.Join(t.TempDir(), "alex.db")
+	reopen := func(change string) (left int) {
+		t.Helper()
+		st, err := Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st.Close() }()
+		if err := st.writer.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE name='owner_bindings'`).Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.writer.ExecContext(ctx, change); err != nil {
+			t.Fatal(err)
+		}
+		return left
+	}
+	const table = `CREATE TABLE owner_bindings (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL);`
+	if reopen(table) != 0 {
+		t.Fatal("a new database still gets the table")
+	}
+	if reopen(table+`INSERT INTO owner_bindings VALUES('own_1','me')`) != 0 {
+		t.Fatal("the empty table of an older database is still there")
+	}
+	for range 2 {
+		if reopen(`UPDATE owner_bindings SET owner_id='still me' WHERE id='own_1'`) != 1 {
+			t.Fatal("a table with rows in it was dropped")
 		}
 	}
 }
