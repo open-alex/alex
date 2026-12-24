@@ -39,7 +39,13 @@ type world struct {
 	left  map[string]bool            // of these, the ones he said to leave as they are
 	lets  map[string]bool            // he has said that these may be committed, whoever wrote them
 	stops map[*aTurn]bool            // turns he has stopped
-	owed  [][]string                 // changed by turns that ended while the device was away
+	owed  []atEnd                    // told of when the device is back
+}
+
+// atEnd is what the device found at the end of a turn while it was away.
+type atEnd struct {
+	did   []string // changed by the turn
+	clean []string // changed before, and committed or put back by then. Whoever writes there later is not Alex
 }
 
 func newWorld(t *testing.T, seed uint64) *world {
@@ -121,7 +127,7 @@ func (w *world) enters(turn *aTurn) {
 	case w.up:
 		w.enter(turn.did)
 	default:
-		w.owed = append(w.owed, turn.did)
+		w.owed = append(w.owed, atEnd{turn.did, without(slices.Collect(maps.Keys(w.made)), w.site.left())})
 	}
 	w.look()
 }
@@ -135,6 +141,17 @@ func (w *world) enter(did []string) {
 		w.made[f] = true
 		delete(w.left, f)
 	}
+}
+
+func (w *world) onRecord(file string) bool {
+	w.t.Helper()
+	controls, err := w.h.store.Controls(w.t.Context())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return slices.ContainsFunc(slices.Collect(maps.Values(controls)), func(c store.MissionControl) bool {
+		return c.Uncommitted != nil && slices.Contains(c.Uncommitted.Files, file)
+	})
 }
 
 // look checks what has to hold at any moment.
@@ -158,9 +175,7 @@ func (w *world) look() {
 	for f := range w.made {
 		if !slices.Contains(lying, f) {
 			// Until Alex has looked, he cannot tell a new change from the old one.
-			if w.up && !slices.ContainsFunc(slices.Collect(maps.Values(controls)), func(c store.MissionControl) bool {
-				return c.Uncommitted != nil && slices.Contains(c.Uncommitted.Files, f)
-			}) {
+			if w.up && !w.onRecord(f) {
 				delete(w.made, f)
 				delete(w.left, f)
 			}
@@ -210,7 +225,7 @@ func (w *world) looksAt(mid domain.MissionID) {
 	c, status := w.control(mid), missionStatus(w.t, w.h, mid)
 	u := c.Uncommitted
 	switch {
-	case len(c.Unseen) > 0 && (phase == "outcome_unknown" || phase == "failed"):
+	case len(c.Unseen) > 0 && (phase == "outcome_unknown" || phase == "failed" || phase == "unknown"):
 		if lane != "等你" || !strings.Contains(detail, "还不知道它改了哪些文件") {
 			w.fail("有一轮没了，却显示 %s · %s", lane, detail)
 		}
@@ -226,6 +241,10 @@ func (w *world) looksAt(mid domain.MissionID) {
 		}
 		if code, body := w.confirms(mid, ""); code != 409 {
 			w.fail("检查还没有结果就能确认做完：%d %s", code, body)
+		}
+	case c.Phase == "repairing": // the check took so long that he is asked first, and nothing is repaired until he answers
+		if lane != "等你" || !strings.HasPrefix(detail, "没有新进展") {
+			w.fail("返修在等本人答复，却显示 %s · %s · %s", lane, phase, detail)
 		}
 	default:
 		for _, f := range []string{"login.go", "title.go", "new.go"} {
@@ -259,6 +278,17 @@ func (w *world) heard(text string) (n int) {
 	return n
 }
 
+// saidLost tells whether the conversation says that a sentence came to nothing. One
+// that waits in line with a handover note is not kept over a restart of Alex.
+func (w *world) saidLost(text string) (told bool) {
+	w.t.Helper()
+	if err := w.h.store.Reader().QueryRowContext(w.t.Context(), `SELECT EXISTS(SELECT 1 FROM instructions i JOIN messages said ON said.id=json_extract(i.item,'$.input_message_id') JOIN messages m ON m.session_id=i.session_id
+		WHERE said.content=? AND i.delivery='needs_review' AND m.sender_id='hub-interrupted' AND m.rowid>said.rowid)`, text).Scan(&told); err != nil {
+		w.t.Fatal(err)
+	}
+	return told
+}
+
 // agrees notes what he says yes to with the word on the button.
 func (w *world) agrees(c store.MissionControl) {
 	if c.Uncommitted.Open() {
@@ -285,8 +315,14 @@ func (w *world) returns() {
 	w.t.Helper()
 	w.back()
 	w.settle()
-	for _, did := range w.owed {
-		w.enter(did)
+	for _, o := range w.owed {
+		for _, f := range o.clean {
+			if !w.onRecord(f) {
+				delete(w.made, f)
+				delete(w.left, f)
+			}
+		}
+		w.enter(o.did)
 	}
 	w.owed = nil
 }
@@ -343,7 +379,7 @@ func (w *world) goesOn(g *aGoal, tid domain.ThreadID) {
 	}
 	w.finishes()
 	for text, tid := range w.taken {
-		if w.heard(text) == 0 && !slices.ContainsFunc(waitingIn(w.t, w.h, tid), func(f waitingWords) bool { return strings.Contains(f.Text, text) }) {
+		if w.heard(text) == 0 && !w.saidLost(text) && !slices.ContainsFunc(waitingIn(w.t, w.h, tid), func(f waitingWords) bool { return strings.Contains(f.Text, text) }) {
 			w.fail("「%s」收下了，却没有交给模型，也看不到它在等", text)
 		}
 	}
