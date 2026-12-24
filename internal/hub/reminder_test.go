@@ -66,6 +66,10 @@ func TestReminderIsDoneOnceItIsSaid(t *testing.T) {
 	if got := k.lastWords(); got != "到点了。" {
 		t.Errorf("the page says %q", got)
 	}
+	k.h.tickControls(t.Context())
+	if lane, it := k.board(mid); lane != "正在做" || it.Detail == "已提醒" {
+		t.Errorf("filed under %q while it is being said: %+v", lane, it)
+	}
 	k.does(wake, "该给猫喂药啦", nil)
 	if lane, it := k.board(mid); lane != "刚完成" || it.Detail != "已提醒" {
 		t.Fatalf("%s %+v", lane, it)
@@ -324,7 +328,26 @@ func TestARepeatedReminderAndItsStopCross(t *testing.T) {
 	}
 }
 
-// The program ends at once, and the receipt says so of the reminder as well.
+// His device goes away while it says one, and he goes on at another. Its turn is
+// ended once it is back, but he has not stopped anything.
+func TestGoingOnElsewhereStopsNoReminder(t *testing.T) {
+	k := newTimer(t)
+	k.second()
+	k.remindMe("每两分钟提醒我坐直，直到我说停", "坐直")
+	wake := k.due()
+	k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
+	k.later(wake, nil)
+	back := k.away()
+	talk := k.send("那边关机了，这边接着聊", map[string]any{"node": "Second"}, nil)
+	k.does(talk, "好的", nil)
+	back()
+	k.event(wake, protocol.EventSessionError, map[string]any{"stopped": true})
+	if next := k.due(); next.SessionID != talk.SessionID {
+		t.Fatalf("%+v", next)
+	}
+}
+
+// The program ends a moment later, and the receipt says so of the reminder as well.
 func TestStoppedAtOnceEndsTheReminderToo(t *testing.T) {
 	stopSoon = 3 * time.Second
 	t.Cleanup(func() { stopSoon = 0 })
@@ -335,9 +358,9 @@ func TestStoppedAtOnceEndsTheReminderToo(t *testing.T) {
 	k.later(wake, nil)
 	var ends sync.WaitGroup
 	ends.Go(func() {
-		for {
-			if requested, _, err := k.h.store.StopState(context.Background(), wake.SessionID, ""); requested || err != nil {
-				break
+		for range 500 {
+			if said, _ := k.h.store.GetSystemState(t.Context(), saidToStop+"om_stop"); said != "" {
+				break // the device has been asked, and the receipt waits a little for it
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
@@ -492,6 +515,23 @@ func TestAnInstructionInsteadOfAReminder(t *testing.T) {
 	k.does(k.due(), "写好了", nil)
 	k.h.tickControls(t.Context())
 	if lane, item := k.board(mid); lane != "等你" {
+		t.Errorf("filed under %q: %+v", lane, item)
+	}
+}
+
+// He writes there while he is being told, and then the device is gone. That he has
+// been told does not make up for it.
+func TestAnInstructionBesideAReminder(t *testing.T) {
+	k := newTimer(t)
+	k.remindMe("两分钟后提醒我给猫喂药", "给猫喂药")
+	mid := mustThread(t, k.h, k.tid).MissionID
+	wake := k.due()
+	k.does(wake, "该喂药了", func() {
+		k.call("POST", "/api/v1/missions/"+string(mid)+"/instruct", map[string]any{"instruction": "写一份照顾猫的清单", "thread_id": k.tid})
+		k.away()
+	})
+	k.h.tickControls(t.Context())
+	if lane, item := k.board(mid); lane != "等你" || item.Detail != "本轮执行失败，请查看原对话后给出处理意见。" {
 		t.Errorf("filed under %q: %+v", lane, item)
 	}
 }

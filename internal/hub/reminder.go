@@ -146,14 +146,14 @@ func endRepeats(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.Ses
 	id, err := h.store.WaitBehind(ctx, turn)
 	tr, e := h.store.GetTrigger(ctx, id)
 	q, e2 := waitSpec(ctx, h, id)
-	if cmp.Or(err, e, e2) != nil || q.Kind != "time" || !q.AnswerOnly {
+	if cmp.Or(err, e, e2) != nil || !q.AnswerOnly {
 		return false
 	}
 	if now, err := h.store.GetLatestSessionByThread(ctx, tid); err != nil || now.ID != sid {
 		return false // he only went on elsewhere
 	}
-	last, met, err := h.store.LastWait(ctx, tr.MissionID)
-	if err != nil || met && last.ID != id {
+	last, _, err := h.store.LastWait(ctx, tr.MissionID)
+	if err != nil {
 		return false
 	}
 	if next, err := waitSpec(ctx, h, last.ID); err != nil || next.Nth <= max(q.Nth, 1) {
@@ -222,9 +222,6 @@ func settleReminder(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 // If no executor got to say it, Alex does. It reports false as long as one may.
 func reminded(ctx context.Context, h *Hub, c store.MissionControl, last store.MissionMailboxItem) bool {
 	open := last.Status == "pending" || last.Status == "needs_review"
-	if last.AuthorID != "condition" {
-		return !open // what he said himself waits for its device
-	}
 	if last.Status == "pending" && h.now().Sub(last.EnqueuedAt) < remindGrace {
 		return false // its device may be about to come back
 	}

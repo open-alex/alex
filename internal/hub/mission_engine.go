@@ -200,7 +200,13 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 			}
 		}
 	} else {
-		item, queueDepth, err = h.store.EnqueueMissionMailbox(ctx, missionID, item)
+		if c.Reminder { // from now on it is not over once he has been told
+			c.Reminder = false
+			_, err = h.store.ChangeControl(ctx, missionID, store.ControlChange{State: c, Now: h.now()})
+		}
+		if err == nil {
+			item, queueDepth, err = h.store.EnqueueMissionMailbox(ctx, missionID, item)
+		}
 	}
 	if err != nil {
 		h.missionMu.Unlock()
