@@ -100,12 +100,7 @@ func TestFeishuGetsTheAnswerFromTheOtherDevice(t *testing.T) {
 	mac.answers(first, "换到 far 上接着做。")
 	far.answers(far.dispatched(1), "是 store.go")
 	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_work"), "是 store.go") }, "the answer to reach Feishu")
-	if _, err := h.DrainOutboxOnce(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if rows, err := h.store.ListOutbox(t.Context(), "pending"); err != nil || len(rows) != 0 {
-		t.Errorf("still unanswered: %+v %v", rows, err)
-	}
+	waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 }, "the message to count as answered")
 }
 
 // Nothing is on the owner's list yet, or the repository came later than it.

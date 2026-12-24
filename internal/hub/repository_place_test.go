@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -131,8 +132,8 @@ func TestTwoRepositoriesOfOneName(t *testing.T) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var options []string
-	for _, means := range d.wards[len(d.wards)-1] {
-		options = append(options, means)
+	for _, ward := range d.wards {
+		options = slices.AppendSeq(options, maps.Values(ward))
 	}
 	if all := strings.Join(options, "\n"); !strings.Contains(all, "remote=github.com/shop/api") || !strings.Contains(all, "device=macbook-pro") {
 		t.Errorf("nothing tells them apart:\n%s", all)
