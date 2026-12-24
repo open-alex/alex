@@ -101,7 +101,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       let laptop = await connect(site.hub, "laptop", token);
       const { thread_id } = await (await request.post("/api/v1/chat/send", { data: { harness: "fake", node: "laptop", prompt: "生成压测报表" } })).json();
       const turn = await laptop.turn();
-      await page.goto("/c/" + thread_id);
+      await Promise.all([page.waitForResponse("**/api/v1/events"), page.goto("/c/" + thread_id)]);
       const words = Array.from({ length: 30 }, (_, i) => "第 " + (i + 1) + " 段，压测的结果在这里。");
       laptop.report(turn, "session.started", {});
       for (const text of words) laptop.report(turn, "assistant.delta", { text: text + "\n\n" });

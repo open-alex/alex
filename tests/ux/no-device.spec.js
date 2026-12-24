@@ -8,6 +8,8 @@ test.setTimeout(60000);
 const box = (page) => page.locator("main textarea:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const going = (page) => page.locator("[data-sending]");
+// What happens before a page listens is only seen the next time it looks by itself.
+const listening = (page, path) => Promise.all([page.waitForResponse("**/api/v1/events"), page.goto(path)]);
 const SEND = /\/api\/v1\/(chat|intake)\/send$/;
 const waits = "设备没连上，连上就发，这一页先别关";
 
@@ -21,7 +23,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       let laptop = await connect(site.hub, "laptop", token);
       const posts = [];
       page.on("request", (r) => SEND.test(r.url()) && posts.push(r.postDataJSON().prompt));
-      await page.goto("/");
+      await listening(page, "/");
       const notice = page.locator("[data-no-device]");
       await expect(box(page)).toBeVisible();
       await expect(notice).toHaveCount(0);
@@ -59,7 +61,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       laptop.report(first, "session.started", {});
       laptop.report(first, "assistant.message", { text: "手册理好了" });
       laptop.report(first, "session.completed", {});
-      await page.goto("/c/" + first.thread_id);
+      await listening(page, "/c/" + first.thread_id);
       await expect(page.getByText("手册理好了", { exact: true })).toBeVisible();
       await expect(page.locator("[data-live-activity]")).toHaveCount(0);
 
