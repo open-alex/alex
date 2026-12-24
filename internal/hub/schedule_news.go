@@ -89,7 +89,7 @@ func tellBack(ctx context.Context, h *Hub, f *store.Firing, tr domain.Trigger, i
 	}
 	notice, on, back := "", noticesOn(cfg), entry == entryFeishu
 	if ring && (on || back) || back && !on {
-		notice = noticeState{Say: domain.MessageID(id), Back: back}.String()
+		notice = noticeState{Say: domain.MessageID(id), Back: back, Schedule: tr.ID}.String()
 	}
 	fresh, err := h.store.TellNews(ctx, f, domain.Message{ID: domain.MessageID(id), ThreadID: tr.Thread, Content: text, CreatedAt: h.now().UTC()}, notice)
 	if fresh {
@@ -119,6 +119,10 @@ func reportBack(ctx context.Context, h *Hub, list []domain.Trigger) {
 		if err != nil {
 			continue
 		}
+		troubled, err := h.store.ToldOfAny(ctx, sinceItWorked(tr, runs))
+		if err != nil {
+			continue
+		}
 		for i, r := range runs {
 			if i == 5 || r.Row <= tr.State.Told { // it comes by every few seconds
 				break
@@ -127,10 +131,13 @@ func reportBack(ctx context.Context, h *Hub, list []domain.Trigger) {
 				continue
 			}
 			if r.Status == "in_flight" {
-				if held, err := h.store.HeldUp(ctx, r.Thread, h.now().Add(-noticeDelay)); err == nil && held {
+				if held, err := h.store.HeldUp(ctx, r.Thread, h.now().Add(-noticeDelay)); err == nil && held != "" {
 					run := say.T("[%s 那次](/c/%s)", pastTime(r.Begun, h.now()), string(r.Thread))
-					_ = tellBack(ctx, h, nil, tr, "news-held-"+string(r.Message), say.T("「%s」%s停下来等你批准，批了才接着做。", tr.Name, run), false)
+					_ = tellBack(ctx, h, nil, tr, fmt.Sprintf("news-held-%s-%s", r.Message, held), say.T("「%s」%s停下来等你批准，批了才接着做。", tr.Name, run), false)
 				}
+				continue
+			}
+			if r.Status != "done" && troubled {
 				continue
 			}
 			text, ring, err := outcome(ctx, h, tr, r)
@@ -140,8 +147,21 @@ func reportBack(ctx context.Context, h *Hub, list []domain.Trigger) {
 			if text != "" {
 				_ = tellBack(ctx, h, nil, tr, "news-"+string(r.Message), text, ring)
 			}
+			troubled = troubled || r.Status == "done" || text != "" // that was before it worked
 		}
 	}
+}
+
+// sinceItWorked lists the runs of a task that came to nothing since it last worked or
+// he last changed it. They are one case, and he hears of it once, see oldNews.
+func sinceItWorked(tr domain.Trigger, runs []store.TriggerRun) (out []domain.MessageID) {
+	for _, r := range runs {
+		if r.Status == "done" || r.Row <= tr.State.Counted {
+			break
+		}
+		out = append(out, r.Message)
+	}
+	return out
 }
 
 // outcome is what the owner is told about a run, or nothing if he need not know yet.
@@ -173,8 +193,15 @@ func outcome(ctx context.Context, h *Hub, tr domain.Trigger, r store.TriggerRun)
 	if status != "failed" {
 		status = string(domain.SessionOutcomeUnknown)
 	}
-	why, next, _ := stopWords(status, r.Failure)
-	return say.T("「%s」%s没做成：%s。%s。", tr.Name, run, why, strings.ReplaceAll(next, "%s", say.T("在[那条对话](/c/%s)里", string(r.Thread)))), false, nil
+	why, next, words := stopWords(status, r.Failure)
+	if tr.Kind != "once" {
+		next += say.T("。这个任务跑成功之前，再失败不再重复提醒")
+	}
+	text = say.T("「%s」%s没做成：%s。%s。", tr.Name, run, why, strings.ReplaceAll(next, "%s", say.T("在[那条对话](/c/%s)里", string(r.Thread))))
+	if words != "" && atLimit(r) { // nothing else tells when it ends, if anything does
+		text += "\n\n" + say.T("执行程序的原话：%s", plainLabel(words, 160))
+	}
+	return text, false, nil
 }
 
 // lateWords says why a run begins later than it should have.
@@ -230,9 +257,11 @@ func heardMeanwhile(ctx context.Context, h *Hub, tid domain.ThreadID, words doma
 }
 
 // askedNews lists what Feishu has not got yet of it. Without other notices, only what
-// he asked for there goes on.
+// he asked for there goes on. Of a schedule that came round again while nothing got
+// through, only the last word does, as with taskAnswers.
 func askedNews(ctx context.Context, h *Hub, others bool) (out []notice, err error) {
 	list, err := h.store.UnsentNews(ctx)
+	last := map[domain.TriggerID]string{}
 	for _, n := range list {
 		c := notice{id: n.ID, thread: n.Thread, title: cleanThreadTitle(n.Title), answer: withAddress(h, n.Text), recorded: true}
 		_ = json.Unmarshal([]byte(n.Notice), &c.state)
@@ -242,7 +271,18 @@ func askedNews(ctx context.Context, h *Hub, others bool) (out []notice, err erro
 		if h.now().Sub(n.At) > 10*time.Minute {
 			c.answer += "\n\n" + say.T("（这条是 %s 的，那时飞书没连上。）", pastTime(n.At, h.now()))
 		}
+		if n.Missed > 0 {
+			c.answer += "\n\n" + say.T("中间错过 %d 条，在网页的对话里都看得到。", n.Missed)
+		}
+		if from := c.state.Schedule; from != "" {
+			last[from] = c.id
+		}
 		out = append(out, c)
+	}
+	for i := range out {
+		if c := &out[i]; c.state.Schedule != "" && last[c.state.Schedule] != c.id && c.known == "" {
+			c.known, c.missed = say.Later("后来又有新的，只发了最近一条"), c.state.Schedule
+		}
 	}
 	return out, err
 }

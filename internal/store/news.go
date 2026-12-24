@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -60,11 +61,15 @@ type News struct {
 	Title  string // of the conversation, for an answer
 	Text   string
 	At     time.Time
+	Missed int // of the same schedule, since Feishu got something of it last
 }
 
 // UnsentNews lists it, the oldest first.
 func (s *Store) UnsentNews(ctx context.Context) (out []News, err error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT substr(o.idempotency_key,8),o.payload_json,m.thread_id,CASE WHEN m.sender_id=? THEN '' ELSE t.title END,m.content,o.created_at
+	rows, err := s.reader.QueryContext(ctx, `SELECT substr(o.idempotency_key,8),o.payload_json,m.thread_id,CASE WHEN m.sender_id=? THEN '' ELSE t.title END,m.content,o.created_at,
+ CASE WHEN json_extract(o.payload_json,'$.schedule')<>'' THEN (SELECT COUNT(*) FROM outbox p WHERE p.rowid<o.rowid AND p.rowid>
+   COALESCE((SELECT q.rowid FROM outbox q WHERE q.rowid<o.rowid AND q.status='sent' AND json_extract(q.payload_json,'$.schedule')=json_extract(o.payload_json,'$.schedule') ORDER BY q.rowid DESC LIMIT 1),0)
+   AND json_extract(p.payload_json,'$.schedule')=json_extract(o.payload_json,'$.schedule')) ELSE 0 END
  FROM outbox o JOIN messages m ON m.id=json_extract(o.payload_json,'$.say') AND m.recalled=0 JOIN threads t ON t.id=m.thread_id
  WHERE o.status='pending' AND o.idempotency_key GLOB 'notice-*' ORDER BY o.rowid`, NewsSender)
 	if err != nil {
@@ -74,7 +79,7 @@ func (s *Store) UnsentNews(ctx context.Context) (out []News, err error) {
 	for rows.Next() {
 		var n News
 		var at string
-		if err := rows.Scan(&n.ID, &n.Notice, &n.Thread, &n.Title, &n.Text, &at); err != nil {
+		if err := rows.Scan(&n.ID, &n.Notice, &n.Thread, &n.Title, &n.Text, &at, &n.Missed); err != nil {
 			return nil, err
 		}
 		n.At, n.Title = parseTime(at), publicMessageText(n.Title)
@@ -105,11 +110,21 @@ func (s *Store) NewsBefore(ctx context.Context, tid domain.ThreadID, words domai
 	return out, rows.Err()
 }
 
-// HeldUp tells whether the work in a conversation has been waiting for the owner's
-// approval since then.
-func (s *Store) HeldUp(ctx context.Context, tid domain.ThreadID, since time.Time) (held bool, err error) {
-	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM approvals WHERE thread_id=? AND status='pending' AND julianday(created_at)<=julianday(?))`, tid, dueTime(since)).Scan(&held)
-	return held, err
+// HeldUp is what the work in a conversation has been waiting for the owner to approve
+// since then, if anything.
+func (s *Store) HeldUp(ctx context.Context, tid domain.ThreadID, since time.Time) (id domain.ApprovalID, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT COALESCE((SELECT id FROM approvals WHERE thread_id=? AND status='pending' AND julianday(created_at)<=julianday(?) ORDER BY rowid LIMIT 1),'')`, tid, dueTime(since)).Scan(&id)
+	return id, err
+}
+
+// ToldOfAny tells whether the owner was told what came of one of these runs.
+func (s *Store) ToldOfAny(ctx context.Context, runs []domain.MessageID) (told bool, err error) {
+	raw, err := json.Marshal(runs)
+	if err != nil {
+		return false, err
+	}
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM json_each(?) r JOIN messages m ON m.id='news-'||r.value)`, string(raw)).Scan(&told)
+	return told, err
 }
 
 // SetUnread says whether something in a conversation waits to be seen, and tells

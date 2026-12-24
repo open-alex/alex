@@ -53,8 +53,9 @@ type noticeState struct {
 
 	Message string `json:"message_id,omitempty"` // the card in Feishu, for an owner who replies to it
 
-	Say  domain.MessageID `json:"say,omitempty"`  // it is what this message says, see askedNews
-	Back bool             `json:"back,omitempty"` // and goes to where in Feishu he asked for it
+	Say      domain.MessageID `json:"say,omitempty"`      // it is what this message says, see askedNews
+	Back     bool             `json:"back,omitempty"`     // and goes to where in Feishu he asked for it
+	Schedule domain.TriggerID `json:"schedule,omitempty"` // it comes from
 }
 
 func (s noticeState) String() string {
@@ -78,9 +79,10 @@ type notice struct {
 	next     string
 	detail   string
 	approval *domain.Approval
-	answer   string // of a scheduled task. It is the message, and no case for the owner
-	old      bool   // was already waiting when notices were first switched on
-	known    string // why the owner needs no card
+	answer   string           // of a scheduled task. It is the message, and no case for the owner
+	old      bool             // was already waiting when notices were first switched on
+	known    string           // why the owner needs no card
+	missed   domain.TriggerID // the schedule that has something later to say
 	recorded bool
 	row      domain.OutboxEntry
 	state    noticeState
@@ -189,14 +191,14 @@ func (n *ownerNotices) deliver(ctx context.Context, cfg domain.FeishuConfig, lis
 		if !ours {
 			continue
 		}
-		if c, ok := cases[id]; ok && c.known == "" {
-			c.row = row
-			_ = json.Unmarshal([]byte(row.PayloadJSON), &c.state)
-			if !h.now().Before(c.state.Retry) {
+		c, ok := cases[id]
+		_ = json.Unmarshal([]byte(row.PayloadJSON), &c.state)
+		if ok && c.known == "" {
+			if c.row = row; !h.now().Before(c.state.Retry) {
 				due = append(due, c)
 			}
-		} else if ok || all {
-			_, _ = h.store.UpdateOutboxPayload(ctx, row.ID, noticeState{Why: c.known}.String())
+		} else if ok || all && c.state.Say == "" { // news can have come in since the list was made
+			_, _ = h.store.UpdateOutboxPayload(ctx, row.ID, noticeState{Why: c.known, Schedule: c.missed}.String())
 			_, _ = h.store.UpdateOutboxStatus(ctx, row.ID, "canceled", row.RetryCount)
 		}
 	}
