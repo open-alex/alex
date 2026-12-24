@@ -391,25 +391,31 @@ func (k *timer) quiet() {
 
 // Telling him needs no executor. If none got to say it, he hears it anyway, once.
 func TestReminderIsSaidWithoutAnExecutor(t *testing.T) {
-	const words = "到点了，提醒你：给猫喂药"
+	var back func()
 	for _, tc := range []struct {
 		name string
 		goes func(k *timer)
+		back func(k *timer)
 	}{
-		{"额度用完", func(k *timer) {
+		{"没有额度也没有人能接手", func(k *timer) {
 			k.fails(k.due(), "quota_exhausted", "usage limit reached")
-		}},
+		}, nil},
 		{"设备不在线", func(k *timer) {
-			k.h.nodes.DisconnectNode("nod_test")
+			back = k.away()
 			for range 2 {
 				setTestNow(k.h, k.h.now().Add(2*time.Minute-10*time.Second))
 				k.h.tickControls(k.Context())
 			}
-			if strings.Contains(k.lastWords(), words) {
+			if k.rung("给猫喂药") != 0 {
 				k.Fatal("did not wait for the device at all")
 			}
 			setTestNow(k.h, k.h.now().Add(remindGrace))
 			k.h.tickControls(k.Context())
+		}, func(k *timer) {
+			setTestNow(k.h, k.h.now().Add(10*time.Hour)) // a lid that is shut for the night
+			k.h.tickControls(k.Context())
+			back()
+			k.h.drainPendingMissions(k.Context())
 		}},
 		{"说到一半设备重启", func(k *timer) {
 			wake := k.due()
@@ -423,7 +429,7 @@ func TestReminderIsSaidWithoutAnExecutor(t *testing.T) {
 				k.Fatal(err)
 			}
 			k.h.tickControls(k.Context())
-		}},
+		}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			k := newTimer(t)
@@ -433,43 +439,32 @@ func TestReminderIsSaidWithoutAnExecutor(t *testing.T) {
 			setTestNow(k.h, k.h.now().Add(time.Hour))
 			k.h.tickControls(t.Context())
 			k.quiet()
-			told := 0
-			for _, m := range k.page() {
-				if m.Content == words {
-					told++
+			if n := k.rung("给猫喂药"); n != 1 {
+				t.Fatalf("told %d times: %q", n, k.lastWords())
+			}
+			if tc.back != nil { // it comes to that after all
+				tc.back(k)
+				wake := k.heard()
+				k.wantIn(wake.UserPrompt, "「给猫喂药」", "已经替你告诉过本人")
+				k.does(wake, "说过啦", nil)
+			} else {
+				// Whether that was all he wanted nobody can tell. It is not called done.
+				if lane, it := k.board(mid); lane != "等你" || it.Detail == "已提醒" {
+					t.Fatalf("in %q: %q", lane, it.Detail)
 				}
+				k.does(k.send("知道了", nil, nil), "好", nil)
 			}
-			if told != 1 {
-				t.Fatalf("told %d times: %q", told, k.lastWords())
-			}
+			k.h.tickControls(t.Context())
 			if lane, _ := k.board(mid); lane != "刚完成" {
 				t.Fatalf("in %q", lane)
 			}
 			if th := mustThread(t, k.h, k.tid); th.MissionID != "" || th.Status != "completed" {
 				t.Fatalf("the conversation is still held by it: %+v", th)
 			}
+			if n := k.rung("给猫喂药"); n != 1 {
+				t.Errorf("told %d times", n)
+			}
 		})
-	}
-}
-
-// The next time was not put down yet when this one went wrong. He hears that there
-// will be none, and nothing of the kind after the last.
-func TestAReminderThatEndsEarlySaysSo(t *testing.T) {
-	k := newTimer(t)
-	first := k.send("每两分钟提醒我坐直，提醒两次", nil, nil)
-	k.does(first, "好", func() { k.later(first, map[string]any{"then": "坐直", "answer_only": true, "times": 2}) })
-	k.fails(k.due(), "quota_exhausted", "usage limit reached")
-	if got := k.lastWords(); got != "到点了，提醒你：坐直（第 1 次，共 2 次）\n\n后面的几次先停了，要接着提醒就说一声。" {
-		t.Errorf("%q", got)
-	}
-	k.tid = ""
-	again := k.send("每两分钟提醒我喝水，提醒两次", nil, nil)
-	k.does(again, "好", func() { k.later(again, map[string]any{"then": "喝水", "answer_only": true, "times": 2}) })
-	wake := k.due()
-	k.does(wake, "喝水", func() { k.later(wake, nil) })
-	k.fails(k.due(), "quota_exhausted", "usage limit reached")
-	if got := k.lastWords(); got != "到点了，提醒你：喝水（第 2 次，共 2 次）" {
-		t.Errorf("%q", got)
 	}
 }
 
@@ -573,12 +568,12 @@ func TestReminderOutlastsATalk(t *testing.T) {
 	setTestNow(k.h, k.h.now().Add(2*time.Hour+time.Second))
 	k.h.tickControls(t.Context())
 	k.quiet()
-	if k.told("到点了，提醒你：给猫喂药") != 0 {
+	if k.rung("给猫喂药") != 0 {
 		t.Fatal("talks over the one who is still answering him")
 	}
 	setTestNow(k.h, k.h.now().Add(2*remindGrace))
 	k.h.tickControls(t.Context())
-	if k.told("到点了，提醒你：给猫喂药") != 1 {
+	if k.rung("给猫喂药") != 1 {
 		t.Fatalf("not told: %q", k.lastWords())
 	}
 	k.does(talking, "从前有座山", nil)
@@ -586,7 +581,7 @@ func TestReminderOutlastsATalk(t *testing.T) {
 	k.wantOut(next.UserPrompt, "没等到的条件")
 	k.does(next, "山里有座庙", nil)
 	k.h.tickControls(t.Context())
-	k.quiet()
+	k.wantIn(k.heard().UserPrompt, "「给猫喂药」", "已经替你告诉过本人")
 }
 
 // He is done before that, and the one he talks to tells him.
@@ -601,7 +596,7 @@ func TestReminderFollowsATalk(t *testing.T) {
 	if wake := k.heard(); !strings.Contains(wake.UserPrompt, "给猫喂药") {
 		t.Fatalf("%+v", wake)
 	}
-	if k.told("到点了，提醒你：给猫喂药") != 0 {
+	if k.rung("给猫喂药") != 0 {
 		t.Error("said by both")
 	}
 }
@@ -627,6 +622,7 @@ func TestReminderAfterTheHubWasAway(t *testing.T) {
 	mid := mustThread(t, k.h, k.tid).MissionID
 	after := New(k.h.store, nil, k.h.cfg)
 	after.SetClock(func() time.Time { return time.Date(2026, 12, 24, 12, 0, 0, 0, time.Local) })
+	after.nodes.conns["nod_test"] = k.h.nodes.conns["nod_test"]
 	var sent []SendRequest
 	after.missionDispatchFn = func(_ context.Context, req SendRequest) (SendResult, error) {
 		sent = append(sent, req)

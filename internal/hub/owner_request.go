@@ -206,7 +206,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	}
 	note := "Alex 已把这条回执显示给本人，不用照抄。"
 	if done.Wait != "" {
-		note += "登记的只有这一件，到时候由 Alex 叫你。现在就结束这一轮，不要在这里等。"
+		note += "登记的只有这一件，到时候由 Alex 叫你。他这句话里别的事照常做完，然后结束这一轮，不要在这里等。"
 	}
 	return ownerRequestResult{OwnerRequest: done, Note: note}, nil
 }
@@ -471,8 +471,9 @@ var oneWait = say.Later("一条对话一次只能等一件。原来那件照常�
 
 func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 	var none store.OwnerRequest
-	if control, err := c.h.store.Control(ctx, c.th.MissionID); c.th.MissionID != "" && err == nil && control.WaitID != "" {
-		if first, err := waitSpec(ctx, c.h, control.WaitID); err == nil {
+	if control, err := c.h.store.Control(ctx, c.th.MissionID); c.th.MissionID != "" && err == nil {
+		waits, _ := toCome(ctx, c.h, c.th.MissionID, control)
+		if first, err := waitSpec(ctx, c.h, waits); err == nil {
 			return none, say.Errorf("没有登记。这条对话里已经有一件事在等：%s。%s", c.waitsFor(first), say.T(oneWait))
 		}
 	}

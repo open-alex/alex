@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -228,6 +229,7 @@ func (s *Store) Controls(ctx context.Context) (map[domain.MissionID]MissionContr
 }
 
 var ErrStaleControl = say.Errorf("事项已有新进展，请刷新后再操作")
+var ErrNothingWaits = say.Errorf("等待的条件已经满足，没有还在等的事")
 
 // A control update may add a wait, finish a wait and enqueue exactly one
 // successor, or simply extend the owner's deadline. All share one commit.
@@ -237,8 +239,8 @@ type ControlChange struct {
 	State      MissionControl
 	Wait       *domain.Trigger
 	FinishWait domain.TriggerID
-	Met        bool // it came true although nobody is woken for it
 	Enqueue    *MissionMailboxItem
+	Withdraw   bool // takes back a wake that has not gone out
 	Now        time.Time
 }
 
@@ -300,7 +302,7 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 		c.WaitID = w.ID
 	}
 	if op.FinishWait != "" {
-		automatic := op.Met || op.Enqueue != nil && !op.Override && op.Enqueue.AuthorID == "condition"
+		automatic := op.Enqueue != nil && !op.Override && op.Enqueue.AuthorID == "condition"
 		res, e := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0,last_run_at=?,run_count=run_count+?,last_error='' WHERE id=? AND mission_id=? AND kind='condition' AND enabled=1 AND paused_by_restore=0`, now, automatic, op.FinishWait, mid)
 		if e != nil {
 			return c, e
@@ -312,13 +314,22 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 			c.WaitID = ""
 		}
 	}
-	if op.Override {
-		if err = stopPendingControl(ctx, tx, mid, say.T("本人已给出新指令")); err != nil {
+	if op.Withdraw {
+		if err = stopPendingControl(ctx, tx, mid, say.T("本人取消了等待")); err != nil {
 			return c, err
+		}
+		var n int
+		if err = tx.QueryRowContext(ctx, `SELECT changes()`).Scan(&n); err != nil || n == 0 {
+			return c, cmp.Or(err, ErrNothingWaits)
 		}
 	}
 	var enqueued MissionMailboxItem
 	if item := op.Enqueue; item != nil {
+		if op.Override {
+			if err = stopPendingControl(ctx, tx, mid, say.T("本人已给出新指令")); err != nil {
+				return c, err
+			}
+		}
 		items, e := loadMailboxTx(ctx, tx, mid)
 		if e != nil {
 			return c, e

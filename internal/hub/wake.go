@@ -52,7 +52,7 @@ func askedOnPage(ctx context.Context, h *Hub, mid domain.MissionID, remote bool)
 }
 
 // notDone tells the owner in his conversation that nobody could begin with what he
-// had put off. A reminder is said all the same, see reminded.
+// had put off. A reminder is said all the same, see ring.
 func notDone(ctx context.Context, h *Hub, item store.MissionMailboxItem) {
 	th, err := h.store.GetThread(ctx, item.ThreadID)
 	q, e := waitSpec(ctx, h, item.WaitID)

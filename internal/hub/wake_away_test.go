@@ -163,7 +163,7 @@ func TestWorkPutOffIsNotDroppedInSilence(t *testing.T) {
 			k.h.tickControls(t.Context())
 			k.h.tickControls(t.Context())
 			undone := k.told("该接着做「整理日志」了，但是没能开始：这台设备上没有这个目录\n\n在这里回一句，就接着做。")
-			if reminded := k.told("到点了，提醒你：整理日志"); undone+reminded != 1 || (reminded == 1) != reminder {
+			if reminded := k.rung("整理日志"); undone+reminded != 1 || (reminded == 1) != reminder {
 				t.Fatalf("undone %d, reminded %d: %q", undone, reminded, k.lastWords())
 			}
 			k.h.missionDispatchFn = nil
@@ -187,7 +187,7 @@ func TestARepeatedReminderGoesOnAfterATimeThatFailed(t *testing.T) {
 			k := newTimer(t)
 			k.remindMe("每两分钟提醒我坐直，直到我说停", "坐直")
 			native, mid := k.native, mustThread(t, k.h, k.tid).MissionID
-			for i, said := range []string{"到点了，提醒你：坐直", "到点了，提醒你：坐直（第 2 次）", "到点了，提醒你：坐直（第 3 次）", "到点了，提醒你：坐直（第 4 次）"} {
+			for i, said := range []string{"坐直", "坐直（第 2 次）", "坐直（第 3 次）", "坐直（第 4 次）"} {
 				wake := k.due()
 				k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
 				k.later(wake, nil)
@@ -199,16 +199,11 @@ func TestARepeatedReminderGoesOnAfterATimeThatFailed(t *testing.T) {
 				}
 				k.does(talk, "在", nil)
 				k.h.tickControls(t.Context())
-				if k.told(said) != 1 {
+				if k.rung(said) != 1 {
 					t.Fatalf("time %d: %q", i+1, k.lastWords())
 				}
 				if lane, _ := k.board(mid); lane != "等条件" {
 					t.Fatalf("time %d: in %q", i+1, lane)
-				}
-			}
-			for _, m := range k.page() {
-				if strings.Contains(m.Content, "后面的几次先停了") {
-					t.Fatalf("claims to have stopped: %q", m.Content)
 				}
 			}
 			stop := k.send("好了不用提醒了", nil, nil)

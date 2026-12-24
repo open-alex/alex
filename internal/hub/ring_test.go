@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -26,86 +27,279 @@ func (k *timer) running() bool {
 	return mustThread(k.T, k.h, k.tid).Status == "running"
 }
 
-// Whatever becomes of the turn that was to tell him, or of the one that is in its
-// way, he hears it two minutes after its time and once. Nobody stops the turn.
-func TestAReminderRingsWhileATurnGoesOn(t *testing.T) {
-	const words = "到点了，提醒你：给猫喂药"
-	const shown = "已提醒你，对话里那一轮还没结束"
-	stuck := func(k *timer) protocol.DispatchCommandParams {
-		k.remindMe("两分钟后提醒我给猫喂药", "给猫喂药")
-		k.passes(2 * time.Minute)
-		wake := k.heard()
-		k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
-		k.event(wake, protocol.EventToolStarted, map[string]any{"id": "call_1", "kind": "command", "tool": "shell", "input_preview": "date"})
-		return wake
+// rung counts how often Alex has said by himself that the time for something has come.
+func (k *timer) rung(what string) (n int) {
+	k.Helper()
+	for _, m := range k.page() {
+		if m.SenderType == "system" && strings.HasPrefix(m.Content, "到点了："+what+"\n") {
+			n++
+		}
 	}
-	for _, begins := range []struct {
-		name string
-		turn func(*timer) protocol.DispatchCommandParams
+	return n
+}
+
+const (
+	notRun = "到点告诉过你了，但这次没跑成。想接着做，在原对话里说一声。"
+	lookup = "看看部署日志有没有报错" // a question is put off with the same words as a reminder
+)
+
+// Whatever becomes of the turn that was to tell him, he hears it two minutes after its
+// time and once. Nobody stops the turn. What it did not get done is not called done.
+func TestAReminderRingsWhileItsTurnHangs(t *testing.T) {
+	for how, tc := range map[string]struct {
+		ends         func(*timer, protocol.DispatchCommandParams)
+		lane, detail string
 	}{
-		{"执行器卡住", stuck},
-		{"对话正忙", func(k *timer) protocol.DispatchCommandParams {
-			k.remindMe("两分钟后提醒我给猫喂药", "给猫喂药")
-			talk := k.send("先讲个故事", nil, nil)
-			k.event(talk, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
-			k.passes(2 * time.Minute)
-			return talk
-		}},
-		{"交代的那一轮还没完", func(k *timer) protocol.DispatchCommandParams {
-			first := k.send("两分钟后提醒我给猫喂药，再把日志整理了", nil, nil)
-			k.native = "native-first"
-			k.event(first, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
-			k.later(first, map[string]any{"then": "给猫喂药", "answer_only": true})
-			k.passes(2 * time.Minute)
-			return first
-		}},
+		"后来说完了": {func(k *timer, cmd protocol.DispatchCommandParams) { k.does(cmd, "没有报错", nil) }, "刚完成", "已提醒"},
+		"后来失败了": {func(k *timer, cmd protocol.DispatchCommandParams) {
+			k.fails(cmd, "protocol_error", "stream closed")
+		}, "等你", notRun},
+		"后来额度用完": {func(k *timer, cmd protocol.DispatchCommandParams) {
+			k.fails(cmd, "quota_exhausted", "usage limit reached")
+		}, "等你", "额度不足，等待恢复或切换执行器"},
+		"后来设备重启": {(*timer).restarts, "等你", notRun},
+		"后来按了停止": {func(k *timer, cmd protocol.DispatchCommandParams) {
+			k.stops()
+			k.event(cmd, protocol.EventSessionError, map[string]any{"stopped": true})
+		}, "刚完成", "已提醒"},
 	} {
-		for how, ends := range map[string]func(*timer, protocol.DispatchCommandParams){
-			"后来说完了": func(k *timer, cmd protocol.DispatchCommandParams) { k.does(cmd, "好了", nil) },
-			"后来失败了": func(k *timer, cmd protocol.DispatchCommandParams) {
-				k.event(cmd, protocol.EventSessionError, map[string]any{"error_class": "quota_exhausted", "message": "usage limit reached"})
-			},
-			"后来设备重启": func(k *timer, cmd protocol.DispatchCommandParams) { k.restarts(cmd) },
-			"后来按了停止": func(k *timer, cmd protocol.DispatchCommandParams) {
-				k.stops()
-				k.event(cmd, protocol.EventSessionError, map[string]any{"stopped": true})
-			},
-		} {
-			t.Run(begins.name+how, func(t *testing.T) {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			k := newTimer(t)
+			k.remindMe("两分钟后看看部署日志有没有报错，告诉我", lookup)
+			mid := mustThread(t, k.h, k.tid).MissionID
+			k.passes(2 * time.Minute)
+			wake := k.heard()
+			k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
+			// What it is about to do is not yet what he wants to know.
+			k.event(wake, protocol.EventAssistantMessage, map[string]any{"text": "我先看一下日志在哪。", "goes_on": true})
+			k.passes(remindGrace - 30*time.Second)
+			if k.rung(lookup) != 0 {
+				t.Fatal("left the executor no time")
+			}
+			k.passes(time.Minute)
+			if k.rung(lookup) != 1 {
+				t.Fatalf("not told: %q", k.lastWords())
+			}
+			if !k.running() {
+				t.Error("the turn was ended")
+			}
+			k.passes(20 * time.Minute)
+			if lane, _ := k.board(mid); lane != "正在做" {
+				t.Errorf("filed under %q", lane)
+			}
+			tc.ends(k, wake)
+			k.passes(5 * time.Minute)
+			k.quiet()
+			if n := k.rung(lookup); n != 1 {
+				t.Errorf("told %d times", n)
+			}
+			if lane, it := k.board(mid); lane != tc.lane || it.Detail != tc.detail {
+				t.Errorf("filed under %q: %q", lane, it.Detail)
+			}
+			k.does(k.send("还在吗", nil, nil), "在", nil)
+			k.passes(time.Minute)
+			if th := mustThread(t, k.h, k.tid); th.MissionID != "" || th.Status != "completed" {
+				t.Errorf("the conversation is still held by it: %+v", th)
+			}
+		})
+	}
+}
+
+// There is no room for it when it is due. He hears of it, and as soon as there is
+// room somebody does what he asked for, once, and knows what he has been told.
+func TestWhatIsDueIsDoneOnceThereIsRoom(t *testing.T) {
+	busy := func(k *timer) (room func()) {
+		talk := k.send("先把日报写了", nil, nil)
+		k.event(talk, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
+		return func() { k.does(talk, "日报写好了", nil) }
+	}
+	for where, fills := range map[string]func(*timer) (room func()){
+		"对话正忙": busy,
+		"设备不在线": func(k *timer) func() {
+			back := k.away()
+			return func() { back(); k.h.drainPendingMissions(k.Context()) }
+		},
+		"设备上排队": func(k *timer) func() {
+			if err := setDeviceTurns(k.Context(), k.h, "nod_test", 1); err != nil {
+				k.Fatal(err)
+			}
+			mine := k.tid
+			k.tid = ""
+			other := k.send("把日志整理了", nil, nil)
+			k.tid = mine
+			return func() { k.tid = other.ThreadID; k.does(other, "好了", nil); k.tid = mine }
+		},
+	} {
+		for _, goal := range []bool{false, true} {
+			t.Run(fmt.Sprint(where, "/有目标=", goal), func(t *testing.T) {
 				t.Parallel()
 				k := newTimer(t)
-				cmd := begins.turn(k)
+				first := k.send("灰度上线，两分钟后看看部署日志有没有报错，告诉我", nil, nil)
+				k.does(first, "好", func() {
+					if goal {
+						asks(t, k.h, first, map[string]any{"action": "goal", "goal": "灰度上线"})
+					}
+					k.later(first, map[string]any{"then": lookup, "answer_only": true})
+				})
 				mid := mustThread(t, k.h, k.tid).MissionID
-				k.passes(remindGrace - 30*time.Second)
-				if k.told(words) != 0 {
-					t.Fatal("left the executor no time")
+				room := fills(k)
+				k.passes(2*time.Minute + remindGrace - 30*time.Second)
+				if k.rung(lookup) != 0 {
+					t.Fatal("did not wait at all")
 				}
 				k.passes(time.Minute)
-				if k.told(words) != 1 {
+				if k.rung(lookup) != 1 {
 					t.Fatalf("not told: %q", k.lastWords())
 				}
-				if !k.running() {
-					t.Error("the turn was ended")
-				}
-				if lane, it := k.board(mid); lane != "正在做" || it.Detail != shown {
-					t.Errorf("filed under %q: %q", lane, it.Detail)
-				}
-				k.passes(20 * time.Minute)
+				k.passes(10 * time.Hour) // a lid that is shut for the night
 				k.quiet()
-				ends(k, cmd)
-				k.passes(5 * time.Minute)
+				if lane, it := k.board(mid); lane == "刚完成" || lane == "" || strings.Contains(it.Detail, "已提醒") {
+					t.Errorf("nobody has looked, and it is filed under %q: %q", lane, it.Detail)
+				}
+				room()
+				k.passes(time.Minute)
+				wake := k.heard()
+				k.wantIn(wake.UserPrompt, "「"+lookup+"」", "已经替你告诉过本人", "不要再提醒一遍", "现在去查")
+				if where != "设备上排队" { // that one was put together before
+					k.wantOut(wake.UserPrompt, "现在就说", "先说明")
+				}
+				k.does(wake, "没有报错", nil)
+				k.passes(10 * time.Minute)
 				k.quiet()
-				if n := k.told(words); n != 1 {
+				if n := k.rung(lookup); n != 1 {
 					t.Errorf("told %d times", n)
 				}
-				if lane, it := k.board(mid); lane != "刚完成" || it.Detail != "已提醒" {
-					t.Errorf("filed under %q: %q", lane, it.Detail)
-				}
-				if th := mustThread(t, k.h, k.tid); th.MissionID != "" || begins.name == "执行器卡住" && how != "后来按了停止" && th.Status != "completed" {
-					t.Errorf("the conversation is still held by it: %+v", th)
+				if lane, _ := k.board(mid); lane == "" || (lane == "刚完成") == goal {
+					t.Errorf("filed under %q", lane)
 				}
 			})
 		}
+	}
+}
+
+// What comes again goes on after a time that Alex had to say himself, also if nobody
+// knows how often he wants it.
+func TestARepeatedReminderGoesOnAfterAlexHasSaidIt(t *testing.T) {
+	for _, tc := range []struct {
+		name, said, now, next string
+		args                  map[string]any
+	}{
+		{"没说几次", "每天九点提醒我写日报", "写日报", "第 2 次", nil},
+		{"说了三次", "每两分钟提醒我写日报，提醒三次", "写日报（第 1 次，共 3 次）", "第 2 次，共 3 次", map[string]any{"times": 3}},
+	} {
+		begins := func(t *testing.T) (*timer, domain.MissionID) {
+			k := newTimer(t)
+			args := map[string]any{"then": "写日报", "answer_only": true}
+			for key, v := range tc.args {
+				args[key] = v
+			}
+			first := k.send(tc.said, nil, nil)
+			k.does(first, "好", func() { k.later(first, args) })
+			return k, mustThread(t, k.h, k.tid).MissionID
+		}
+		goesOn := func(k *timer, mid domain.MissionID) {
+			k.Helper()
+			if n := k.rung(tc.now); n != 1 {
+				k.Errorf("told %d times: %q", n, k.lastWords())
+			}
+			if lane, _ := k.board(mid); lane != "等条件" {
+				k.Errorf("filed under %q", lane)
+			}
+			k.passes(2 * time.Hour)
+			k.wantIn(k.heard().UserPrompt, "「写日报」", tc.next)
+		}
+		t.Run(tc.name+"/对话正忙", func(t *testing.T) {
+			k, mid := begins(t)
+			talk := k.send("把旧测试整理一遍", nil, nil)
+			k.event(talk, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
+			k.passes(20 * time.Minute)
+			k.does(talk, "整理好了", nil)
+			k.passes(time.Minute)
+			wake := k.heard()
+			k.wantIn(wake.UserPrompt, "原定 09:02", "登记下一次")
+			k.does(wake, "说过啦", func() { k.later(wake, map[string]any{"seconds": 3600}) })
+			goesOn(k, mid)
+		})
+		t.Run(tc.name+"/执行器卡住", func(t *testing.T) {
+			k, mid := begins(t)
+			k.passes(2 * time.Minute)
+			wake := k.heard()
+			k.passes(20 * time.Minute)
+			k.does(wake, "写日报啦", func() { k.later(wake, map[string]any{"seconds": 3600}) })
+			goesOn(k, mid)
+		})
+	}
+}
+
+// The next time is put down already when this one goes wrong, beside work of its own.
+func TestThisTimeIsSaidAlthoughTheNextIsSet(t *testing.T) {
+	for how, goes := range map[string]func(*timer, protocol.DispatchCommandParams){
+		"额度用完": func(k *timer, wake protocol.DispatchCommandParams) {
+			k.fails(wake, "quota_exhausted", "usage limit reached")
+		},
+		"执行器卡住": func(*timer, protocol.DispatchCommandParams) {},
+	} {
+		t.Run(how, func(t *testing.T) {
+			k := newTimer(t)
+			cmd := k.send("日志整理你负责到底，另外每小时提醒我喝水", nil, nil)
+			k.does(cmd, "好", func() {
+				asks(t, k.h, cmd, map[string]any{"action": "goal", "goal": "整理好日志"})
+				k.later(cmd, map[string]any{"then": "喝水", "answer_only": true, "times": 5})
+			})
+			wake := k.due()
+			k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
+			k.later(wake, map[string]any{"seconds": 3600})
+			goes(k, wake)
+			k.passes(20 * time.Minute)
+			if n := k.rung("喝水（第 1 次，共 5 次）"); n != 1 {
+				t.Errorf("told %d times", n)
+			}
+		})
+	}
+}
+
+// Nobody can begin, or the turn goes wrong, beside work of its own. The work stays.
+func TestAWakeThatFailsBesideAGoal(t *testing.T) {
+	for name, goes := range map[string]func(*timer){
+		"说到一半断了": func(k *timer) { k.fails(k.due(), "protocol_error", "stream closed") },
+		"设备重启": func(k *timer) {
+			wake := k.due()
+			k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
+			k.restarts(wake)
+		},
+		"没能开始": func(k *timer) {
+			k.h.missionDispatchFn = func(context.Context, SendRequest) (SendResult, error) {
+				return SendResult{}, say.Errorf("这台设备上没有这个目录")
+			}
+			k.passes(3 * time.Minute)
+			k.h.missionDispatchFn = nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := newTimer(t)
+			cmd := k.send("日志整理你负责到底，另外两分钟后提醒我关火", nil, nil)
+			k.does(cmd, "先整理到这", func() {
+				asks(t, k.h, cmd, map[string]any{"action": "goal", "goal": "整理好日志"})
+				k.later(cmd, map[string]any{"then": "关火", "answer_only": true})
+			})
+			mid := mustThread(t, k.h, k.tid).MissionID
+			goes(k)
+			k.passes(20 * time.Minute)
+			k.quiet()
+			if n := k.rung("关火"); n != 1 {
+				t.Fatalf("told %d times: %q", n, k.lastWords())
+			}
+			if k.told("到点了：关火\n\n我先说一声。这次没跑成，要查要做的都还没做，要接着就回一句。") != 1 {
+				t.Errorf("%q", k.lastWords())
+			}
+			if lane, it := k.board(mid); lane != "等你" || it.Detail != notRun {
+				t.Errorf("filed under %q: %q", lane, it.Detail)
+			}
+			if next := k.send("接着整理", nil, nil); next.ChatNetwork {
+				t.Error("work got the network of a chat")
+			}
+		})
 	}
 }
 
@@ -137,7 +331,7 @@ func TestAReminderThatHeStoppedIsNotSaid(t *testing.T) {
 	k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
 	k.stops()
 	k.passes(5 * time.Minute)
-	if n := k.told("到点了，提醒你：给猫喂药"); n != 0 {
+	if n := k.rung("给猫喂药"); n != 0 {
 		t.Errorf("told %d times", n)
 	}
 }
@@ -159,219 +353,20 @@ func TestWorkPutOffWaitsForATalk(t *testing.T) {
 	k.wantIn(k.heard().UserPrompt, "「整理日志」")
 }
 
-// That an executor has begun to speak is not yet that it has told him.
-func TestAnExecutorThatStopsHalfwayHasNotToldHim(t *testing.T) {
+// He goes on at another device while the first one is away with what is due. It comes
+// before anything new that is to wait.
+func TestAnotherReminderWhileOneIsDue(t *testing.T) {
 	k := newTimer(t)
-	k.remindMe("两分钟后提醒我给猫喂药", "给猫喂药")
-	k.passes(2 * time.Minute)
-	wake := k.heard()
-	k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
-	k.event(wake, protocol.EventAssistantMessage, map[string]any{"text": "我先看一下现在几点。", "goes_on": true})
-	k.passes(3 * time.Minute)
-	if k.told("到点了，提醒你：给猫喂药") != 1 {
-		t.Errorf("not told: %q", k.lastWords())
-	}
-}
-
-// Every place on his device is taken. He is told all the same, and nobody starts
-// with it once there is room.
-func TestAReminderInLineForItsDevice(t *testing.T) {
-	k := newTimer(t)
-	if err := setDeviceTurns(t.Context(), k.h, "nod_test", 1); err != nil {
-		t.Fatal(err)
-	}
-	k.remindMe("两分钟后提醒我给猫喂药", "给猫喂药")
-	reminder, mid := k.tid, mustThread(t, k.h, k.tid).MissionID
-	k.tid = ""
-	other := k.send("把日志整理了", nil, nil)
-	k.tid = reminder
-	k.passes(2 * time.Minute)
-	k.quiet()
-	if st := mustThread(t, k.h, reminder).Status; st != "queued" {
-		t.Fatalf("not in line: %s", st)
-	}
-	k.passes(3 * time.Minute)
-	if k.told("到点了，提醒你：给猫喂药") != 1 {
-		t.Fatalf("not told: %q", k.lastWords())
-	}
-	if lane, it := k.board(mid); lane != "刚完成" || it.Detail != "已提醒" {
-		t.Errorf("filed under %q: %q", lane, it.Detail)
-	}
-	if st := k.h.slots.Status("nod_test"); st.Queued != 0 {
-		t.Errorf("still takes a place in the line: %+v", st)
-	}
-	k.tid = other.ThreadID
-	k.does(other, "好了", nil)
-	k.quiet()
-	k.tid = reminder
-	next := k.send("喂了", nil, nil)
-	if next.ResumeRef == "" {
-		t.Errorf("lost what was said: %+v", next)
-	}
-}
-
-// He was told that the ones to come are off. The executor that comes round later
-// does not put them down again.
-func TestARepeatedReminderThatGotStuckIsOver(t *testing.T) {
-	const words = "到点了，提醒你：坐直（第 1 次，共 3 次）\n\n后面的几次先停了，要接着提醒就说一声。"
-	args := map[string]any{"then": "坐直", "answer_only": true, "times": 3}
-	t.Run("执行器卡住", func(t *testing.T) {
-		k := newTimer(t)
-		first := k.send("每两分钟提醒我坐直，提醒三次", nil, nil)
-		k.does(first, "好", func() { k.later(first, args) })
-		k.passes(2 * time.Minute)
-		wake := k.heard()
-		k.passes(3 * time.Minute)
-		if k.told(words) != 1 {
-			t.Fatalf("says %q", k.lastWords())
-		}
-		k.does(wake, "坐直", func() {
-			out, refused := calls(t, k.h, wake, ownerRequestTool, map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "坐直", "answer_only": true})
-			k.wantIn(refused, "已经替你提醒过", "不用再登记")
-			if refused == "" {
-				t.Errorf("rings on although he was told that it does not: %v", out)
-			}
-		})
-		k.passes(20 * time.Minute)
-		k.quiet()
+	k.second()
+	k.remindMe("两分钟后提醒我关火", "关火")
+	k.away()
+	k.passes(2*time.Minute + 30*time.Second)
+	talk := k.send("一小时后提醒我收衣服", map[string]any{"node": "Second"}, nil)
+	k.does(talk, "这条对话里登记不了", func() {
+		_, refused := calls(t, k.h, talk, ownerRequestTool, map[string]any{"action": "wait", "until": "time", "seconds": 3600, "then": "收衣服", "answer_only": true})
+		k.wantIn(refused, "没有登记", "09:02 提醒「关火」", "新对话")
 	})
-	t.Run("对话正忙", func(t *testing.T) {
-		k := newTimer(t)
-		first := k.send("每两分钟提醒我坐直，提醒三次", nil, nil)
-		k.does(first, "好", func() { k.later(first, args) })
-		talk := k.send("先讲个故事", nil, nil)
-		k.passes(5 * time.Minute)
-		k.does(talk, "从前有座山", nil)
-		k.passes(20 * time.Minute)
-		k.quiet()
-		if k.told(words) != 1 {
-			t.Fatalf("says %q", k.lastWords())
-		}
-	})
-	t.Run("下一次已经登记好", func(t *testing.T) {
-		k := newTimer(t)
-		first := k.send("每两分钟提醒我坐直，提醒三次", nil, nil)
-		k.does(first, "好", func() { k.later(first, args) })
-		k.passes(2 * time.Minute)
-		wake := k.heard()
-		k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
-		k.later(wake, map[string]any{"seconds": 600})
-		k.passes(3 * time.Minute)
-		if k.told("到点了，提醒你：坐直（第 1 次，共 3 次）") != 1 {
-			t.Fatalf("says %q", k.lastWords())
-		}
-		k.does(wake, "坐直", nil)
-		k.passes(8 * time.Minute)
-		k.wantIn(k.heard().UserPrompt, "第 2 次")
-	})
-}
-
-// A goal is worked on for hours in the conversation in which he asked to be reminded
-// of something else.
-func TestAReminderBesideAGoalRings(t *testing.T) {
-	const words = "到点了，提醒你：关火"
-	begins := func(t *testing.T) (*timer, protocol.DispatchCommandParams, domain.MissionID) {
-		k := newTimer(t)
-		cmd := k.send("日志整理你负责到底，另外两分钟后提醒我关火", nil, nil)
-		k.native = "native-first"
-		k.event(cmd, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
-		asks(t, k.h, cmd, map[string]any{"action": "goal", "goal": "整理好日志"})
-		k.later(cmd, map[string]any{"then": "关火", "answer_only": true})
-		return k, cmd, mustThread(t, k.h, k.tid).MissionID
-	}
-	t.Run("活还在做", func(t *testing.T) {
-		k, cmd, mid := begins(t)
-		k.passes(5 * time.Minute)
-		if k.told(words) != 1 {
-			t.Fatalf("not told: %q", k.lastWords())
-		}
-		if lane, it := k.board(mid); lane != "正在做" || !strings.HasPrefix(it.Detail, "正在执行") {
-			t.Errorf("filed under %q: %q", lane, it.Detail)
-		}
-		k.does(cmd, "整理好了", nil)
-		k.passes(10 * time.Minute)
-		k.quiet()
-		if lane, it := k.board(mid); lane == "刚完成" || strings.Contains(it.Detail, "失败") {
-			t.Errorf("filed under %q: %q", lane, it.Detail)
-		}
-		if n := k.told(words); n != 1 {
-			t.Errorf("told %d times", n)
-		}
-	})
-	for name, goes := range map[string]func(*timer){
-		"额度用完": func(k *timer) { k.fails(k.due(), "quota_exhausted", "usage limit reached") },
-		"设备重启": func(k *timer) {
-			wake := k.due()
-			k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
-			k.restarts(wake)
-		},
-		"没能开始": func(k *timer) {
-			k.h.missionDispatchFn = func(context.Context, SendRequest) (SendResult, error) {
-				return SendResult{}, say.Errorf("这台设备上没有这个目录")
-			}
-			k.passes(3 * time.Minute)
-			k.h.missionDispatchFn = nil
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			k, cmd, mid := begins(t)
-			k.does(cmd, "先整理到这", nil)
-			goes(k)
-			k.passes(20 * time.Minute)
-			k.quiet()
-			if k.told(words) != 1 {
-				t.Fatalf("not told: %q", k.lastWords())
-			}
-			for _, m := range k.page() {
-				if strings.Contains(m.Content, "没能开始") {
-					t.Errorf("he has nothing to do about it: %q", m.Content)
-				}
-			}
-			if lane, it := k.board(mid); lane != "等你" || it.Detail != "已提醒" {
-				t.Errorf("filed under %q: %q", lane, it.Detail)
-			}
-			if next := k.send("接着整理", nil, nil); next.ChatNetwork {
-				t.Error("work got the network of a chat")
-			}
-		})
-	}
-	t.Run("设备不在线", func(t *testing.T) {
-		k, cmd, mid := begins(t)
-		k.does(cmd, "先整理到这", nil)
-		back := k.away()
-		k.passes(6 * time.Minute)
-		if k.told(words) != 1 {
-			t.Fatalf("not told: %q", k.lastWords())
-		}
-		back()
-		k.h.drainPendingMissions(t.Context())
-		k.passes(5 * time.Minute)
-		k.quiet()
-		if lane, it := k.board(mid); lane != "等你" || it.Detail != "已提醒" {
-			t.Errorf("filed under %q: %q", lane, it.Detail)
-		}
-	})
-}
-
-// What went wrong before Alex did this is not brought up again days later.
-func TestAnOldReminderStaysQuiet(t *testing.T) {
-	k := newTimer(t)
-	cmd := k.send("日志整理你负责到底，另外两分钟后提醒我关火", nil, nil)
-	k.does(cmd, "好", func() {
-		asks(t, k.h, cmd, map[string]any{"action": "goal", "goal": "整理好日志"})
-		k.later(cmd, map[string]any{"then": "关火", "answer_only": true})
-	})
-	k.fails(k.due(), "quota_exhausted", "usage limit reached")
-	if _, err := k.h.store.Writer().ExecContext(t.Context(), `DELETE FROM messages WHERE id LIKE 'msg_remind_%'`); err != nil { // an earlier version did not say it
-		t.Fatal(err)
-	}
-	setTestNow(k.h, k.h.now().Add(48*time.Hour))
-	next := k.send("接着整理", nil, nil)
-	k.passes(5 * time.Minute)
-	if n := k.told("到点了，提醒你：关火"); n != 0 {
-		t.Errorf("rang %d times", n)
-	}
-	k.does(next, "好", nil)
+	k.wantIn(k.heard().UserPrompt, "「关火」")
 }
 
 // He stops the turn that put it down, not the reminder, and is told so.
@@ -454,7 +449,7 @@ func TestAReminderThatIsDueCanStillBeCalledOff(t *testing.T) {
 			back()
 			k.passes(20 * time.Minute)
 			k.quiet()
-			if n := k.told("到点了，提醒你：喝水"); n != 0 {
+			if n := k.rung("喝水"); n != 0 {
 				t.Errorf("rang %d times", n)
 			}
 			if lane, it := k.board(mid); reminder && (lane != "刚完成" || it.Detail != "已取消提醒") || !reminder && lane != "等你" {
@@ -474,6 +469,21 @@ func TestAReminderThatIsDueCanStillBeCalledOff(t *testing.T) {
 		k.passes(3 * time.Minute)
 		if wake := k.heard(); !k.device2(wake) || !strings.Contains(wake.UserPrompt, "「喝水」") {
 			t.Fatalf("%+v", wake)
+		}
+	})
+	t.Run("Alex 已经说过一声", func(t *testing.T) {
+		k := newTimer(t)
+		k.second()
+		k.remindMe("两分钟后看看部署日志有没有报错，告诉我", lookup)
+		mid, back := mustThread(t, k.h, k.tid).MissionID, k.away()
+		k.passes(10 * time.Minute)
+		talk := k.send("不用看了", map[string]any{"node": "Second"}, nil)
+		k.does(talk, "好", func() { asks(t, k.h, talk, map[string]any{"action": "cancel_wait"}) })
+		back()
+		k.passes(20 * time.Minute)
+		k.quiet()
+		if lane, it := k.board(mid); k.rung(lookup) != 1 || lane != "刚完成" || it.Detail != "已取消提醒" {
+			t.Errorf("rang %d times, filed under %q: %q", k.rung(lookup), lane, it.Detail)
 		}
 	})
 	t.Run("已经在说了", func(t *testing.T) {
@@ -652,7 +662,7 @@ func TestAWakeKnowsThatItMayHaveToldHim(t *testing.T) {
 			setTestNow(k.h, time.Now())
 			first := k.send("两分钟后提醒我喝水", nil, nil)
 			k.does(first, "到点了，喝水", func() {
-				k.wantIn(k.later(first, map[string]any{"then": "喝水", "answer_only": true})["note"].(string), "现在就结束这一轮")
+				k.wantIn(k.later(first, map[string]any{"then": "喝水", "answer_only": true})["note"].(string), "别的事照常做完，然后结束这一轮")
 				if waited { // the messages carry the time of the machine
 					if _, err := k.h.store.Writer().ExecContext(t.Context(), `UPDATE triggers SET next_run_at=?, schedule_expr=json_set(schedule_expr,'$.at',?) WHERE kind='condition'`,
 						time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano), time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano)); err != nil {
@@ -661,11 +671,26 @@ func TestAWakeKnowsThatItMayHaveToldHim(t *testing.T) {
 				}
 			})
 			wake := k.due()
-			if got := strings.Contains(wake.UserPrompt, "已经提醒过他，就不要再提醒一遍"); got != waited {
+			if got := strings.Contains(wake.UserPrompt, "已经照这件事告诉过他，就不要再说一遍"); got != waited {
 				t.Errorf("%q", wake.UserPrompt)
 			}
+			k.wantOut(wake.UserPrompt, "替你告诉过本人")
 		})
 	}
+}
+
+// That a short line will do is for what he wanted to hear, not for work.
+func TestWorkIsNotTakenForSaid(t *testing.T) {
+	k := newTimer(t)
+	setTestNow(k.h, time.Now())
+	first := k.send("两秒后接着整理日志", nil, nil)
+	k.does(first, "好", func() { k.later(first, map[string]any{"then": "整理日志", "seconds": 1}) })
+	time.Sleep(1100 * time.Millisecond)
+	k.does(k.send("讲个故事", nil, nil), "从前有座山", nil)
+	if spoke, err := k.h.store.SpokeSince(t.Context(), k.tid, time.Now().Add(-time.Second)); err != nil || !spoke {
+		t.Fatal("he was not spoken to", err)
+	}
+	k.wantOut(k.due().UserPrompt, "简短接一句")
 }
 
 // Changing the goal of what was put off makes it work like any other.

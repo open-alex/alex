@@ -838,8 +838,9 @@ func TestWhatAWaitLeadsToReachesFeishu(t *testing.T) {
 		h.tickControls(t.Context())
 		wake := mac.dispatched(2)
 		mac.event(wake.SessionID, protocol.EventSessionError, ending(wake, map[string]any{"error_class": "quota_exhausted", "message": "usage limit reached"}))
-		waitForCondition(t, 5*time.Second, func() bool { return mustThread(t, h, wake.ThreadID).MissionID == "" }, "the reminder to be over")
-		arrives(t, h, mock, "到点了，提醒你：继续整理日志")
+		waitForCondition(t, 5*time.Second, func() bool { return mustThread(t, h, wake.ThreadID).Status != "running" }, "the turn to end")
+		h.tickControls(t.Context())
+		arrives(t, h, mock, "到点了：继续整理日志", "这次没跑成")
 	})
 	for name, stuck := range map[string]bool{"执行器卡住时的提醒": true, "对话正忙时的提醒": false} {
 		t.Run(name, func(t *testing.T) {
@@ -852,13 +853,24 @@ func TestWhatAWaitLeadsToReachesFeishu(t *testing.T) {
 				setTestNow(h, h.now().Add(130*time.Second))
 				h.tickControls(t.Context())
 			}
+			answers := func(cmd protocol.DispatchCommandParams, text string) {
+				mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": text}))
+				mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+				waitForCondition(t, 5*time.Second, func() bool { return mustThread(t, h, cmd.ThreadID).Status == "completed" }, "the turn to end")
+			}
 			cmd := mac.dispatched(2)
-			arrives(t, h, mock, "到点了，提醒你：继续整理日志")
-			mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": "protocol_error", "message": "stream closed"}))
-			waitForCondition(t, 5*time.Second, func() bool { return mustThread(t, h, cmd.ThreadID).Status != "running" }, "the turn to end")
+			arrives(t, h, mock, "到点了：继续整理日志")
+			if !stuck {
+				answers(cmd, "从前有座山")
+				arrives(t, h, mock, "从前有座山")
+				h.tickControls(t.Context())
+				cmd = mac.dispatched(3)
+			}
+			answers(cmd, "日志整理好了")
+			arrives(t, h, mock, "日志整理好了")
 			setTestNow(h, h.now().Add(time.Hour))
 			h.tickControls(t.Context())
-			arrives(t, h, mock, "到点了，提醒你：继续整理日志")
+			arrives(t, h, mock, "到点了：继续整理日志")
 		})
 	}
 	t.Run("没能开始的活", func(t *testing.T) {

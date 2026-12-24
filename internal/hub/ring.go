@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"cmp"
 	"context"
 	"time"
 
@@ -10,142 +9,97 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-// What the owner wants to be told at a time he hears then, by an executor or else
-// by Alex himself, and once. Whatever runs in his conversation goes on.
+// What the owner wants to hear at a time he hears of then. If nobody has got to it,
+// Alex says so himself, once. That is a word in between. Whether he only wanted to be
+// reminded or something is to be looked up first, and whether it comes again, is for
+// the executor to know, so it is woken all the same as soon as there is room.
 
 func (q waitRequest) tellsHim() bool { return q.Kind == "time" && q.AnswerOnly }
 
 func ringID(wait domain.TriggerID) domain.MessageID { return domain.MessageID("msg_remind_" + wait) }
 
-// rang tells whether Alex has said a reminder himself.
-func rang(ctx context.Context, h *Hub, wait domain.TriggerID) (yes bool) {
-	err := h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages WHERE id=?)`, ringID(wait)).Scan(&yes)
-	return err == nil && yes
+// rang is when Alex said a reminder himself, or zero.
+func rang(ctx context.Context, h *Hub, wait domain.TriggerID) (at time.Time) {
+	var text string
+	if h.store.Reader().QueryRowContext(ctx, `SELECT created_at FROM messages WHERE id=?`, ringID(wait)).Scan(&text) == nil {
+		at, _ = time.Parse(time.RFC3339Nano, text)
+	}
+	return at
 }
 
-// reminded makes sure that the owner has heard what the last wake was to tell him.
-// If no executor has said it in time, Alex does. It reports false as long as one may.
-//
-// That a turn has begun to speak does not count. What comes before its answer is
-// mostly what it is about to do.
-func reminded(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl, last store.MissionMailboxItem) bool {
-	q, err := waitSpec(ctx, h, last.WaitID)
-	if err != nil {
-		return false
+// ring looks after the last thing that was due. What an executor says on the way to
+// its answer does not count, because it is mostly what it is about to do.
+func ring(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) {
+	if c.Phase == "review" && c.WaitID == "" {
+		return // it is settled how that went
 	}
-	late := h.now().Sub(last.EnqueuedAt) >= remindGrace
-	switch last.Status {
-	case "pending": // its device may be about to come back
-		if !late {
-			return false
-		}
-	case "in_flight":
-		if !late || last.ReplyID != "" || last.StopAt != nil {
-			return false
-		}
-		if h.store.ReturnRun(ctx, last.ID) != nil { // nobody has begun if it is still in line
-			return false
+	items, err := h.store.ListMissionMailbox(ctx, mid)
+	n := len(items)
+	if err != nil || n == 0 {
+		return
+	}
+	wake := items[n-1]
+	q, err := waitSpec(ctx, h, wake.WaitID)
+	if err != nil || !q.tellsHim() || wake.AuthorID != "condition" {
+		return
+	}
+	switch wake.Status {
+	case "pending", "in_flight":
+		if h.now().Sub(wake.EnqueuedAt) >= remindGrace && wake.ReplyID == "" && wake.StopAt == nil {
+			sayDue(ctx, h, q, false)
 		}
 	case "needs_review": // nobody has to look into what only read
-		_ = h.store.SettleDelivery(ctx, last.ID, last.SessionID, "failed")
+		_ = h.store.SettleDelivery(ctx, wake.ID, wake.SessionID, "failed")
+		_ = h.store.GiveUpRun(ctx, mid, wake.ID)
+		letSessionGo(ctx, h, wake.SessionID)
+		fallthrough
 	case "failed":
-	default:
-		return true
-	}
-	over := last.Status == "failed" || h.store.GiveUpRun(ctx, mid, last.ID) == nil
-	if !over && last.Status != "in_flight" {
-		return false
-	}
-	if over && last.Status == "in_flight" {
-		closeUnsent(ctx, h, QueuedTurn{ThreadID: last.ThreadID, SessionID: last.SessionID, NodeID: last.NodeID}, store.ErrStopped)
-	}
-	switch {
-	case !sayReminder(ctx, h, c, q):
-		return over && rang(ctx, h, q.id)
-	case over:
-		letSessionGo(ctx, h, last.SessionID)
-	default:
-		showRung(ctx, h, mid)
-	}
-	return over
-}
-
-// showRung has the page of a reminder say that there is nothing to wait for in the
-// turn that still runs.
-func showRung(ctx context.Context, h *Hub, mid domain.MissionID) {
-	c, err := h.store.Control(ctx, mid)
-	if err != nil || !c.Reminder {
-		return
-	}
-	c.Detail, c.AskAt = say.T("已提醒你，对话里那一轮还没结束"), time.Time{}
-	if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()}); err == nil {
-		h.publishControl(mid)
+		sayDue(ctx, h, q, true)
 	}
 }
 
-// ringBeside does the same for a reminder in a conversation that also has work of
-// its own to do. That stays when the reminder has been said.
-func ringBeside(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) {
-	items, err := h.store.ListMissionMailbox(ctx, mid)
-	if err != nil || len(items) == 0 {
-		return
-	}
-	last := items[len(items)-1]
-	over := last.Status != "pending" && last.Status != "in_flight"
-	if last.AuthorID != "condition" || over && h.now().Sub(last.EnqueuedAt) > stallInterval { // he has long seen how that went
-		return
-	}
-	if q, err := waitSpec(ctx, h, last.WaitID); err == nil && q.tellsHim() {
-		reminded(ctx, h, mid, c, last)
+// ringMeanwhile does the same while his conversation has no room for the wake.
+func ringMeanwhile(ctx context.Context, h *Hub, wait domain.TriggerID) {
+	if q, err := waitSpec(ctx, h, wait); err == nil && q.tellsHim() && h.now().Sub(q.At) >= remindGrace {
+		sayDue(ctx, h, q, false)
 	}
 }
 
-// ringOver has Alex say a reminder whose conversation has had no room for it since
-// it was due. Nobody is woken for it afterwards, and what runs there counts for the
-// mission again.
-func ringOver(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) {
-	q, err := waitSpec(ctx, h, c.WaitID)
-	if err != nil || !q.tellsHim() || h.now().Sub(q.At) < remindGrace {
+// sayDue tells the owner that the time has come, unless Alex has done so before.
+func sayDue(ctx context.Context, h *Hub, q waitRequest, failed bool) {
+	th, err := h.store.GetThread(ctx, q.Thread)
+	if err != nil || !rang(ctx, h, q.id).IsZero() {
 		return
 	}
-	if !sayReminder(ctx, h, c, q) && !rang(ctx, h, q.id) {
+	text := inFull(q.Instruction)
+	if n := q.count(); n != "" {
+		text += say.T("（%s）", n)
+	}
+	words := say.Later("到点了：%s\n\n我先说一声。这会儿还没腾出手，要查要做的，腾出手就接着。")
+	if failed {
+		words = say.Later("到点了：%s\n\n我先说一声。这次没跑成，要查要做的都还没做，要接着就回一句。")
+	}
+	text = say.T(words, text)
+	if _, err = h.store.AppendMessage(ctx, domain.Message{ID: ringID(q.id), ChatID: th.ChatID, ThreadID: th.ID,
+		SenderType: "system", SenderID: receiptSender, Direction: "internal", Content: text}); err != nil {
 		return
-	}
-	c.Phase = "queued"
-	if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, FinishWait: q.id, Met: true, Now: h.now()}); err != nil {
-		return
-	}
-	th, err := h.store.GetThread(ctx, c.Thread)
-	sess, e := h.store.GetLatestSessionByThread(ctx, c.Thread)
-	if cmp.Or(err, e) == nil {
-		h.trackMissionTurn(ctx, th, sess)
-	}
-	h.publishControl(mid)
-	showRung(ctx, h, mid)
-}
-
-// sayReminder tells the owner in his own conversation what an executor was to tell
-// him. Trying again does not say it twice. It reports whether it was said just now.
-func sayReminder(ctx context.Context, h *Hub, c store.MissionControl, q waitRequest) bool {
-	th, err := h.store.GetThread(ctx, c.Thread)
-	if err != nil {
-		return false
-	}
-	text := say.T("到点了，提醒你：%s", inFull(q.Instruction))
-	if q.count() != "" {
-		text += say.T("（%s）", q.count())
-		if !q.last() && (c.WaitID == "" || c.WaitID == q.id) {
-			text += "\n\n" + say.T("后面的几次先停了，要接着提醒就说一声。")
-		}
-	}
-	_, err = h.store.AppendMessage(ctx, domain.Message{ID: ringID(q.id), ChatID: th.ChatID, ThreadID: th.ID,
-		SenderType: "system", SenderID: receiptSender, Direction: "internal", Content: text})
-	followUpInFeishu(ctx, h, th.ID, "remind-"+string(q.id), text)
-	if err != nil {
-		return false
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
-	return true
+	followUpInFeishu(ctx, h, th.ID, "remind-"+string(q.id), text)
+}
+
+// alreadyTold is what a wake has to know if Alex was faster, also if that happened
+// while it was in line for its device.
+func alreadyTold(ctx context.Context, h *Hub, command string) string {
+	id, err := h.store.WaitBehind(ctx, command)
+	if err != nil || id == "" {
+		return ""
+	}
+	at := rang(ctx, h, id)
+	if at.IsZero() {
+		return ""
+	}
+	return "\n[Alex 的记录] Alex 在 " + clock(h.now(), at) + " 已经替你告诉过本人到点了，只说了这一句，别的什么都还没做。所以：他只是要个提醒的，不要再提醒一遍，用一句话结束这一轮；要去查的，现在去查，把结果告诉他；要反复的，先照上面说的登记下一次。"
 }
 
 // toCome is what a mission waits for, also if its time has come but the wake has
@@ -161,24 +115,15 @@ func toCome(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionCo
 	return "", err
 }
 
-// takeBack calls off what is due but has not reached an executor, because its device
-// is away.
+// takeBack calls off what is due but has not gone out, because its device is away or
+// his conversation busy.
 func takeBack(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (store.MissionControl, error) {
-	begun := say.Errorf("等待的条件已经满足，没有还在等的事")
-	if id, err := toCome(ctx, h, mid, c); err != nil || id == "" {
-		return c, cmp.Or(err, begun)
-	}
 	c.Phase, c.Detail, c.Asked, c.AskAt = "review", say.T("等待已取消。可以直接交代下一步。"), true, time.Time{}
-	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Override: true, Now: h.now()})
-	if err != nil {
-		return c, err
+	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Withdraw: true, Now: h.now()})
+	if err == nil {
+		h.publishControl(mid)
 	}
-	h.publishControl(mid)
-	items, err := h.store.ListMissionMailbox(ctx, mid)
-	if err != nil || items[len(items)-1].Status != "cancelled" {
-		return c, cmp.Or(err, begun) // it went out this moment
-	}
-	return c, nil
+	return c, err
 }
 
 // onlyPutOff tells whether a mission is there for nothing but what the owner put
