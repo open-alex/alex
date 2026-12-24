@@ -500,7 +500,11 @@ func TestADeviceWhoseFolderIsSpelledAnotherWayComesBack(t *testing.T) {
 	if err := requestJSON(t.Context(), http.MethodPatch, s.url+"/api/v1/nodes/"+url.PathEscape(here+"-3"), map[string]string{"name": "客厅电脑"}, nil, true); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{nil, {"--node-id", spelled + "-3"}} {
+	asked := [][]string{nil}
+	if _, err := os.Stat(filepath.Join(third, "nodes", spelled+"-3")); err == nil { // as on a Mac, where both spellings are one folder
+		asked = append(asked, []string{"--node-id", spelled + "-3"})
+	}
+	for _, args := range asked {
 		stop()
 		s.until("the third device to go", func() bool { return !s.connected("客厅电脑") })
 		stop = s.up(third, args...)

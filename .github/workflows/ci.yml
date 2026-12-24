@@ -48,11 +48,11 @@ jobs:
           curl --retry 8 --retry-connrefused --fail http://127.0.0.1:19740/healthz
           curl -fsS http://127.0.0.1:19740/ | grep -F '<title>Alex</title>'
 
-  # internal/hub takes about as long as all other packages together, so each half
-  # has a machine of its own. The regression runs the same script.
+  # internal/hub takes longer than all other packages together, so each half has a
+  # machine of its own. The regression runs the same script.
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

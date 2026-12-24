@@ -120,4 +120,19 @@ func TestWhoseChildTheCallerIs(t *testing.T) {
 	if !atFarEnd(open, "127.0.0.1:50001") || atFarEnd(open, "127.0.0.1:9740") || atFarEnd(open, "127.0.0.1:5000") {
 		t.Error("the far end of the connection is taken for another one")
 	}
+	const linux = `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:260C 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 11 1 0 100 0 0 10 0
+   1: 0100007F:C351 0100007F:260C 01 00000000:00000000 00:00000000 00000000  1000        0 12 1 0 20 4 30 10 -1
+   2: 0100007F:260C 0100007F:C351 01 00000000:00000000 00:00000000 00000000  1000        0 13 1 0 20 4 30 10 -1
+   3: 0200A8C0:C351 08080808:01BB 01 00000000:00000000 00:00000000 00000000  1000        0 14 1 0 20 4 30 10 -1
+   0: 0000000000000000FFFF00000100007F:C352 0000000000000000FFFF00000100007F:260C 01 00000000:00000000 00:00000000 00000000  1000        0 15 1 0
+   1: 00000000000000000000000001000000:C351 00000000000000000000000001000000:260C 01 00000000:00000000 00:00000000 00000000  1000        0 16 1 0
+`
+	for addr, want := range map[string]string{
+		"127.0.0.1:50001": "socket:[12]", "127.0.0.1:50002": "socket:[15]", "[::1]:50001": "socket:[16]", "127.0.0.1:50003": "",
+	} {
+		if got := strings.Join(socketsFrom(linux, addr), " "); got != want {
+			t.Errorf("%s is the end of %q", addr, got)
+		}
+	}
 }
