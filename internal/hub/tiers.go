@@ -17,8 +17,8 @@ const modelTiersKey = "model_tiers"
 // What the tier said it is for before, kept with the tiers he changed. The first
 // promised sorting and summaries, which nothing ever gave it.
 var (
-	fastDescription     = say.Later("巡检、整理这类轻活；新建的定时任务默认用它；新对话会用它起标题，第一句和回答的开头会发给其中单次花费小的那个")
-	oldFastDescriptions = []string{"消息分流、会话标题摘要、WorkingStateLedger 压缩", "巡检、整理这类轻活；新建的定时任务默认用它"}
+	fastDescription     = say.Later("巡检、整理这类轻活；新建的定时任务默认用它；新对话会用它起标题")
+	oldFastDescriptions = []string{"巡检、整理这类轻活；新建的定时任务默认用它；新对话会用它起标题，第一句和回答的开头会发给其中单次花费小的那个", "消息分流、会话标题摘要、WorkingStateLedger 压缩", "巡检、整理这类轻活；新建的定时任务默认用它"}
 )
 
 var validTierIDs = []string{"frontier", "workhorse", "review", "fast"}

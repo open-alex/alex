@@ -8094,6 +8094,12 @@ msgstr "Cost"
 msgid "资源与配置"
 msgstr "Resources and settings"
 
+#. placeholder {0}: harnessDisplayName(namer.harness)
+#. placeholder {1}: resolveCandidateModelLabel(namer, nodes)
+#: src/pages/ModelsPage.tsx
+msgid "起标题时，你在新对话里说的话和回答的开头会发给 {0} · {1}"
+msgstr "To name a new conversation, what you said in it and the start of the answer go to {0} · {1}"
+
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "起点"
 msgstr "Start"
@@ -8360,6 +8366,10 @@ msgstr "No repositories found yet"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "Not tried yet; asks you before it stops a task"
+
+#: src/pages/ModelsPage.tsx
+msgid "这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题"
+msgstr "No executor in this tier can name conversations right now, so new ones keep your first message as their title"
 
 #: src/pages/ChatPage.tsx
 msgid "这一轮没做完就断了"

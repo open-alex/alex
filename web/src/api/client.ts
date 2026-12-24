@@ -545,6 +545,8 @@ export interface PairNodeResponse {
 export interface TiersResponse {
   tiers: ModelTier[];
   harness_usage: HarnessUsage[] | null;
+  /** Who names conversations just now. Nobody does without it. */
+  titles_by?: ModelCandidate;
 }
 
 export interface ThreadLatestSession {

@@ -33,6 +33,7 @@ type stopDevice struct {
 	ignores bool                // an older device program never answers a stop
 	deaf    *protocol.WireError // what it says to words for a running turn, if it does not take them
 	mute    bool                // it says nothing to such words, as when the connection breaks
+	silent  bool                // it says nothing to a question
 	full    *protocol.WireError // what it says to a turn it cannot begin
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
@@ -152,6 +153,8 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 				continue // it answers nothing to a turn it takes
 			}
 			reply = protocol.WireMessage{ID: msg.ID, Error: full}
+		case msg.Method == protocol.MethodAskOnce && d.silent:
+			continue
 		case msg.Method == protocol.MethodRepositoryMap && d.repos != nil:
 			reply.Result, _ = json.Marshal(protocol.RepositoryInventory{Copies: d.repos})
 		case msg.Method != protocol.MethodInterruptTurn:

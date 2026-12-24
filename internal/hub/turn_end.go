@@ -114,7 +114,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	if st == domain.SessionCompleted && savedPrompt.extensionOwner && savedPrompt.recognition != nil {
 		go h.finishRecognition(context.WithoutCancel(ctx), th, *savedPrompt.recognition, savedPrompt.proposalKey)
 	}
-	if st == domain.SessionCompleted && savedPrompt.saidAt != "" && h.verifiedOwner(ctx, savedPrompt.ownerBinding) {
+	if st == domain.SessionCompleted && h.verifiedOwner(ctx, savedPrompt.ownerBinding) {
 		go nameThread(context.WithoutCancel(ctx), h, th.ID)
 	}
 	if savedPrompt.extensionOwner {

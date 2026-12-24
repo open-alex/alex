@@ -1634,11 +1634,7 @@ func (h *Hub) Handler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		usage, _ := h.store.GetHarnessUsageSummary(r.Context())
-		writeJSON(w, http.StatusOK, map[string]any{
-			"tiers":         spoken(h.GetModelTiers(r.Context())),
-			"harness_usage": usage,
-		})
+		writeJSON(w, http.StatusOK, tiersPage(r.Context(), h))
 	})
 
 	mux.HandleFunc("/api/v1/tiers/", func(w http.ResponseWriter, r *http.Request) {

@@ -76,6 +76,14 @@ export function ModelsPage() {
     },
   });
 
+  // 起标题的不一定是主选：每问一次要多花很多的会跳过。
+  const namer = tiersQ.data?.titles_by;
+  const titles = !tiersQ.data
+    ? ""
+    : namer
+      ? t`起标题时，你在新对话里说的话和回答的开头会发给 ${harnessDisplayName(namer.harness)} · ${resolveCandidateModelLabel(namer, nodes)}`
+      : t`这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题`;
+
   // Overall AiBanner verdict
   const defaultTier = tiers.find((t) => t.is_default) ?? tiers[0];
   const tierStates = tiers.map((t) => ({ tier: t, avail: computeTierAvailability(t, nodes) }));
@@ -523,6 +531,7 @@ export function ModelsPage() {
                               <Badge size="sm" tone={avail.tone} dot>{avail.label}</Badge>
                             </div>
                             <div className="mt-0.5 text-[12px] text-[var(--ink-3)]">{tier.description}</div>
+                            {tier.id === "fast" && titles && <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">{titles}</div>}
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
                               {primary && (
                                 <span className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[11.5px] text-[var(--ink)]">

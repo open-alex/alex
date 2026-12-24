@@ -8094,6 +8094,12 @@ msgstr "费用"
 msgid "资源与配置"
 msgstr "资源与配置"
 
+#. placeholder {0}: harnessDisplayName(namer.harness)
+#. placeholder {1}: resolveCandidateModelLabel(namer, nodes)
+#: src/pages/ModelsPage.tsx
+msgid "起标题时，你在新对话里说的话和回答的开头会发给 {0} · {1}"
+msgstr "起标题时，你在新对话里说的话和回答的开头会发给 {0} · {1}"
+
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "起点"
 msgstr "起点"
@@ -8360,6 +8366,10 @@ msgstr "还没有发现仓库"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "还没试过，停任务前先问你"
+
+#: src/pages/ModelsPage.tsx
+msgid "这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题"
+msgstr "这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题"
 
 #: src/pages/ChatPage.tsx
 msgid "这一轮没做完就断了"

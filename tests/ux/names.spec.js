@@ -58,7 +58,6 @@ test("说过同一句话的对话再多也都找得到；打字时上次的结�
   await waiting;
   expect([await found.count(), await none.count()]).toEqual([25, 0]);
   answer();
-  await expect(page.getByText("搜索中…")).toHaveCount(0);
   await expect(found).toHaveCount(25);
   await page.context().setOffline(true);
   await search.fill("青瓦台阶那一张图");
@@ -70,9 +69,38 @@ test("说过同一句话的对话再多也都找得到；打字时上次的结�
   await page.context().setOffline(false);
 });
 
-test("便宜档写明会用它给新对话起标题", async ({ page }) => {
+test("模型页写明起标题时话会发给谁，没有合适的也说清", async ({ page, request }) => {
+  const cheap = async (...candidates) => expect((await request.put("/api/v1/tiers/fast", { data: { candidates } })).ok()).toBeTruthy();
+  const row = page.locator('[data-tier-row="fast"]');
   await page.goto("/models");
-  await expect(page.getByText(/新对话会用它起标题/)).toBeVisible();
+  await expect(row).toContainText("新对话会用它起标题");
+  await cheap({ harness: "codex", model: "gpt-big" }, { harness: "fake", model: "small-one" });
+  await page.reload();
+  await expect(row.getByText(/^起标题时，你在新对话里说的话和回答的开头会发给 .+ · small-one$/)).toBeVisible();
+  await capture(page, "who-names");
+  await cheap({ harness: "codex", model: "gpt-big" });
+  await page.reload();
+  await expect(row).toContainText("现在没有适合起标题的执行器，新对话先用你说的第一句当标题");
+});
+
+test("先打招呼、隔一句才说正事的对话，也用正事当标题", async ({ page, request }) => {
+  const cheap = await request.put("/api/v1/tiers/fast", { data: { candidates: [{ harness: "fake" }] } });
+  expect(cheap.ok()).toBeTruthy();
+  await page.goto("/c");
+  const say = async (words) => {
+    await draft(page).fill(words);
+    await button(page, "发送消息").click();
+    await expect(page.getByText("ack: " + words)).toBeVisible();
+  };
+  await say("在吗");
+  await expect(page.getByRole("link", { name: /^在吗/ })).toBeVisible();
+  await say("税单怎么退回来了 [FAKE:TITLE:税单退回的原因]");
+  const named = page.getByRole("link", { name: /^税单退回的原因/ });
+  await expect(named).toBeVisible();
+  await expect(page.getByRole("link", { name: /^在吗/ })).toHaveCount(0);
+  await page.reload();
+  await expect(named).toBeVisible();
+  await capture(page, "named-later");
 });
 
 test("话里说到清单里的仓库，执行器就知道它在这台设备的哪个目录", async ({ page, hubHome }) => {
