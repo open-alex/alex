@@ -153,6 +153,17 @@ func (m *SlotManager) Complete(node domain.NodeID, sid domain.SessionID) []Queue
 	return m.startable(node)
 }
 
+// GiveBack frees the slot an answered turn was given although it had ended. The
+// next turn of its session may be queued by now and keeps its place.
+func (m *SlotManager) GiveBack(node domain.NodeID, sid domain.SessionID) []QueuedTurn {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(node)
+	delete(d.active, sid)
+	delete(d.waitingApproval, sid)
+	return m.startable(node)
+}
+
 // spare tells whether one more turn would start there right away.
 func (m *SlotManager) spare(node domain.NodeID) bool {
 	m.mu.Lock()

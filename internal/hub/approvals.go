@@ -104,7 +104,9 @@ func deliverDecision(ctx context.Context, h *Hub, a domain.Approval) bool {
 	turn := QueuedTurn{AgentID: th.AgentID, ThreadID: th.ID, SessionID: sess.ID, NodeID: sess.NodeID, Approval: &a}
 	if sess.Status == domain.SessionWaitingApproval && h.nodes.IsOnline(sess.NodeID) {
 		// Publish the queued state before making the turn eligible for promotion.
-		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotQueued, "queued")
+		if !moveTurn(ctx, h, turn, domain.SessionWaitingApproval, domain.SlotQueued, "queued") {
+			return true
+		}
 		if acquired, _ := h.slots.ResumeAfterApproval(turn); !acquired {
 			return true
 		}
@@ -126,11 +128,25 @@ func resumeTurn(ctx context.Context, h *Hub, turn QueuedTurn) {
 	}
 }
 
+// moveTurn shows how a turn stands with its answers. It may have ended since the
+// caller looked: then it stays as it ended, holds no slot, and moveTurn reports
+// false.
+func moveTurn(ctx context.Context, h *Hub, turn QueuedTurn, to domain.SessionStatus, slot domain.SlotState, thread string) bool {
+	if open, err := h.store.MoveTurn(ctx, turn.SessionID, to, slot, thread, domain.SessionRunning, domain.SessionWaitingApproval); open || err != nil {
+		return true
+	}
+	for _, next := range h.slots.GiveBack(turn.NodeID, turn.SessionID) {
+		h.dispatchPromoted(ctx, next)
+	}
+	return false
+}
+
 func sendDecision(ctx context.Context, h *Hub, turn QueuedTurn) bool {
 	if h.nodes.IsOnline(turn.NodeID) {
 		// Written before the send: a quick executor may finish the turn first.
-		_ = h.store.UpdateSessionStatus(ctx, turn.SessionID, domain.SessionRunning, "", "", "")
-		_ = h.store.UpdateThreadState(ctx, turn.SessionID, domain.SlotActive, "running")
+		if !moveTurn(ctx, h, turn, domain.SessionRunning, domain.SlotActive, "running") {
+			return true // nothing is blocked on it
+		}
 		if sendAnswer(ctx, h, turn.NodeID, *turn.Approval) {
 			return true
 		}
@@ -187,8 +203,9 @@ func answerHeard(ctx context.Context, h *Hub, conn *nodeConn, id domain.Approval
 // parkDecision puts a session back to waiting because its answer did not reach
 // the device. The conversation shows as queued: the owner has nothing left to do.
 func parkDecision(ctx context.Context, h *Hub, turn QueuedTurn) {
-	_ = h.store.UpdateSessionStatus(ctx, turn.SessionID, domain.SessionWaitingApproval, "", "", "")
-	_ = h.store.UpdateThreadState(ctx, turn.SessionID, domain.SlotWaitingApproval, "queued")
+	if !moveTurn(ctx, h, turn, domain.SessionWaitingApproval, domain.SlotWaitingApproval, "queued") {
+		return
+	}
 	for _, next := range h.slots.ReleaseForApproval(turn.NodeID, turn.SessionID) {
 		h.dispatchPromoted(ctx, next)
 	}
