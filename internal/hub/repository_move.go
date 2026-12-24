@@ -23,6 +23,7 @@ const goToRepositoryTool = "alex_go_to_repository"
 type going struct {
 	Command   string // the turn that asked for it
 	Node, Dir string
+	Closed    string // where the repository is, if the owner has not opened that folder to Alex
 	domain.ModelCandidate
 	Why string
 }
@@ -59,7 +60,7 @@ func goToRepository(ctx context.Context, h *Hub, sess domain.Session, th domain.
 	if th.MissionID != "" {
 		return nil, say.Errorf("「%s」在 %s 上，不过这个对话在做一件事项，不能换设备。告诉本人到那台设备上另开一个对话", name, deviceNames(at))
 	}
-	node, runs, dir, err := whoGoesOn(ctx, h, sess, at)
+	to, err := whoGoesOn(ctx, h, sess, at)
 	if err != nil {
 		return nil, say.Errorf("「%s」在 %s 上，但是换不过去：%s 如实告诉本人", name, deviceNames(at), failureReason(ctx, h, err))
 	}
@@ -69,15 +70,15 @@ func goToRepository(ctx context.Context, h *Hub, sess domain.Session, th domain.
 	case err != nil:
 		return nil, err
 	}
-	why := say.T("「%s」不在 %s 上，改到有它的 %s 接着做", name, nameOfDevice(ctx, h, sess.NodeID), node.Name)
-	to, _ := json.Marshal(going{Command: turn.Command, Node: node.Name, Dir: dir, ModelCandidate: runs, Why: why})
-	if err = h.store.SetSystemState(ctx, goingKey(sess.ID), string(to)); err == nil {
-		err = h.store.FinishOwnerRequest(ctx, turn.Message, goToRepositoryTool, store.OwnerRequest{Receipt: why})
+	to.Command, to.Why = turn.Command, say.T("「%s」不在 %s 上，改到有它的 %s 接着做", name, nameOfDevice(ctx, h, sess.NodeID), to.Node)
+	kept, _ := json.Marshal(to)
+	if err = h.store.SetSystemState(ctx, goingKey(sess.ID), string(kept)); err == nil {
+		err = h.store.FinishOwnerRequest(ctx, turn.Message, goToRepositoryTool, store.OwnerRequest{Receipt: to.Why})
 	}
 	if err != nil {
 		return nil, errors.Join(err, h.store.ReleaseOwnerRequest(ctx, turn.Message, goToRepositoryTool))
 	}
-	return map[string]string{"device": node.Name, "note": "你这一轮一结束，Alex 就在 " + node.Name + " 上接着做本人这句话，说过的都带过去。现在只用一句话告诉本人换到了哪台，然后结束，不要在这里回答，也不要让他授权。"}, nil
+	return map[string]string{"device": to.Node, "note": "你这一轮一结束，Alex 就在 " + to.Node + " 上接着做本人这句话，说过的都带过去。现在只用一句话告诉本人换到了哪台，然后结束，不要在这里回答，也不要让他授权。"}, nil
 }
 
 // findRepository looks in the owner's list. Where that names no device that is
@@ -170,29 +171,33 @@ func theOneElsewhere(h *Hub, sess domain.Session, name string, repos []repoCalle
 }
 
 // whoGoesOn picks one of the devices, with the same executor if it can.
-func whoGoesOn(ctx context.Context, h *Hub, sess domain.Session, at []repoLocation) (node domain.Node, runs domain.ModelCandidate, dir string, err error) {
-	among := spots{}
+func whoGoesOn(ctx context.Context, h *Hub, sess domain.Session, at []repoLocation) (going, error) {
+	among, copies := spots{}, map[domain.NodeID]repoLocation{}
 	for _, c := range at {
 		if _, ok := among[c.Node]; !ok {
 			s := spot{dir: c.Path}
 			if c.DiscoveryOnly { // it has to ask before it works in there
 				s.dir = "."
 			}
-			among[c.Node] = s
+			among[c.Node], copies[c.Node] = s, c
 		}
 	}
 	h.mu.Lock()
 	labels := h.turnPrompt[sess.ID].labels
 	h.mu.Unlock()
-	runs = domain.ModelCandidate{Harness: sess.Harness}
-	node, err = h.nodes.SelectNode(ctx, defaultNode(ctx, h, "", sess.Harness, among), sess.Harness, labels, among)
+	runs := domain.ModelCandidate{Harness: sess.Harness}
+	node, err := h.nodes.SelectNode(ctx, defaultNode(ctx, h, "", sess.Harness, among), sess.Harness, labels, among)
 	if err != nil && sess.Tier != "" {
 		node, runs, _, err = h.resolveTierCandidate(ctx, sess.Tier, "", "", labels, domain.Session{}, among)
 	}
 	if runs.Harness == sess.Harness {
 		runs.Model, runs.Effort = sess.Model, sess.Effort
 	}
-	return node, runs, among[node.ID].dir, err
+	to := going{Node: node.Name, Dir: among[node.ID].dir, ModelCandidate: runs}
+	if c := copies[node.ID]; c.DiscoveryOnly {
+		to.Closed = c.Path
+	}
+	return to, err
 }
 
 // goesElsewhere reports whether a turn that has ended goes on elsewhere, because its
@@ -208,6 +213,9 @@ func goesElsewhere(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th 
 		return false
 	}
 	err = say.Errorf("Alex 中途重启过。再说一次就会重新安排")
+	if to.Closed != "" {
+		input.modelPrompt += "\n\n[仓库目录] 要去的仓库在 " + to.Node + " 的 " + to.Closed + "，不过只是发现了它，本人没有授权在那里执行。先问他同不同意，同意了再进去。"
+	}
 	if input.text != "" {
 		_, err = handOn(ctx, h, th, sess, input, nil, to)
 	}

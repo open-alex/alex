@@ -185,6 +185,38 @@ func TestExecutorIsToldWhyItCannotGo(t *testing.T) {
 	}
 }
 
+// Going to a folder that was only discovered is not leave to work in it. Whoever
+// goes on there is told so, also when the owner did not say the name as it is on
+// his list.
+func TestWhoeverGoesOnInADiscoveredFolderAsksFirst(t *testing.T) {
+	const ask = "先问他同不同意，同意了再进去"
+	for _, words := range []string{"diary 里写了啥", "我记日记那个仓库里写了啥"} {
+		h, mac, far := twoDevices(t)
+		closed := checkout("/home/me/diary", "")
+		closed.DiscoveryOnly = true
+		onRecord(t, h, map[*stopDevice][]protocol.RepositoryIdentity{mac: {checkout("/work/near", "")}, far: {closed, checkout("/work/far", "")}})
+		res := chat(t, h, words, nil)
+		first := mac.dispatched(1)
+		goesTo(t, h, first, "diary")
+		mac.answers(first, "换过去接着做。")
+		next := far.dispatched(1)
+		if told := next.UserPrompt + next.LedgerBlock; next.CWD != "." || !strings.Contains(told, "macbook-pro 的 /home/me/diary") || !strings.Contains(told, ask) {
+			t.Errorf("%s: goes on in %q and is told %s", words, next.CWD, told)
+		}
+		if v := openThread(t, h, res.ThreadID); strings.Contains(v.said(), ask) || strings.Count(v.said(), words) != 2 {
+			t.Errorf("the owner reads\n%s", v.said())
+		}
+		// Where he lets Alex work there is nothing to ask.
+		chat(t, h, "看看 far", nil)
+		first = mac.dispatched(2)
+		goesTo(t, h, first, "far")
+		mac.answers(first, "换过去接着做。")
+		if open := far.dispatched(2); open.CWD != "/work/far" || strings.Contains(open.UserPrompt+open.LedgerBlock, ask) {
+			t.Errorf("%q: %s", open.CWD, open.UserPrompt)
+		}
+	}
+}
+
 // A page, a schedule or somebody in a group cannot send work to another device.
 func TestOnlyTheOwnersWordsGoToAnotherDevice(t *testing.T) {
 	h, mac, far := twoDevices(t)
