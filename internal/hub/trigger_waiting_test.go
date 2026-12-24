@@ -14,7 +14,8 @@ import (
 
 // busy is a device that has no room for a turn. Its words are kept. What waits is sent
 // whenever a device connects, in Alex's own time, and that must not still be to come: these
-// words would go out at once.
+// words would go out at once. Where tests run side by side there is always one connecting,
+// so those only turn the words away.
 func busy(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams) {
 	t.Helper()
 	waitForCondition(t, 5*time.Second, func() bool {
@@ -22,6 +23,10 @@ func busy(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams) {
 		all = all[:runtime.Stack(all, true)]
 		return !bytes.Contains(all, []byte("hub.(*NodeHub).handleMessage")) && !bytes.Contains(all, []byte("created by github.com/open-alex/alex/internal/hub.New."))
 	}, "Alex to be done with the device that has connected")
+	noRoom(t, h, cmd)
+}
+
+func noRoom(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams) {
 	turnedAway(t.Context(), h, cmd.CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "busy"})
 }
 

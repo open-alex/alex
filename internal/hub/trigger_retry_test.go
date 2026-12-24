@@ -192,7 +192,7 @@ func TestReminderIsTriedAgainOnlyWhileNothingElseHappens(t *testing.T) {
 		}},
 		"his words wait for the device": {do: func(r *reminder) {
 			r.limit(r.first)
-			busy(r.T, r.h, r.say("算了，不用再提醒了"))
+			noRoom(r.T, r.h, r.say("算了，不用再提醒了"))
 			r.awake = nil
 			if n := r.pass(time.Hour); n != 0 {
 				r.Errorf("%d runs before his words", n)
