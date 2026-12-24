@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -493,13 +495,50 @@ func keepsItsTurn(h *Hub, tr domain.Trigger, runs []store.TriggerRun) bool {
 }
 
 // isDueAgain tells whether the task that began a turn is due once more while a device is
-// there that can do it.
-func isDueAgain(ctx context.Context, h *Hub, run *store.Firing) bool {
-	if run == nil {
+// there that can do it, in the directory of the same conversation if it goes on in that.
+func isDueAgain(ctx context.Context, h *Hub, it store.MissionMailboxItem) bool {
+	if it.Firing == nil {
 		return false
 	}
-	tr, err := h.store.GetTrigger(ctx, run.Trigger)
-	return err == nil && goesByClock(tr) && !tr.NextRunAt.After(h.now()) && canBegin(ctx, h, taskSays(tr, nil))
+	tr, err := h.store.GetTrigger(ctx, it.Firing.Trigger)
+	req := taskSays(tr, it.Firing)
+	if tr.Mode == "enqueue" {
+		req.ThreadID = it.ThreadID
+	}
+	return err == nil && goesByClock(tr) && !tr.NextRunAt.After(h.now()) && canBegin(ctx, h, req)
+}
+
+// endLeft takes the end of a run that was no longer waited for. It says how that one came
+// out in its own conversation, and changes nothing else.
+func endLeft(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, id string) error {
+	if ev.EventType == protocol.EventSessionCompleted {
+		_, err := h.store.MoveTurn(ctx, sess.ID, domain.SessionCompleted, domain.SlotReleased, "completed", domain.SessionOutcomeUnknown)
+		return err
+	}
+	var p struct {
+		Stopped bool `json:"stopped"`
+	}
+	_ = json.Unmarshal(ev.Payload, &p)
+	it, err := h.store.LeftTurn(ctx, sess.ID)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (!p.Stopped || it.ID != id) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	runs, err := h.store.TriggerRuns(ctx, it.Firing.Trigger)
+	if err != nil {
+		return err
+	}
+	here := nameOfDevice(ctx, h, sess.NodeID)
+	text := say.T("之前在 %s 上的那一轮%s", here, say.T("已停止。"))
+	if i := slices.IndexFunc(runs, func(r store.TriggerRun) bool { return r.Message == it.Firing.Message }); i > 0 && runs[i-1].Node != sess.NodeID {
+		text = say.T("这一轮已由 %s 接手，在 %s 上停下了。", nameOfDevice(ctx, h, runs[i-1].Node), here)
+	}
+	// Its number keeps it from being said twice.
+	_, _ = h.store.AppendMessage(ctx, domain.Message{ID: domain.MessageID("msg_left_" + id), ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
+		SenderType: "system", SenderID: "hub", Direction: "internal", Content: text})
+	return nil
 }
 
 // refuseTrigger is for a task that cannot run the way it is.

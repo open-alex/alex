@@ -315,6 +315,18 @@ func (s *Store) StopState(ctx context.Context, sid domain.SessionID, id string) 
 	return requested, settled, err
 }
 
+// LeftTurn is what a session last got to do, if another device does that by now.
+// sql.ErrNoRows means that it is not so.
+func (s *Store) LeftTurn(ctx context.Context, sid domain.SessionID) (it MissionMailboxItem, err error) {
+	var raw string
+	err = s.reader.QueryRowContext(ctx, `SELECT item FROM instructions WHERE session_id=?1 AND delivery='left'
+ AND rowid=(SELECT MAX(rowid) FROM instructions WHERE session_id=?1 AND delivery NOT IN ('','queued'))`, sid).Scan(&raw)
+	if err == nil {
+		err = json.Unmarshal([]byte(raw), &it)
+	}
+	return it, err
+}
+
 func (s *Store) SettleDelivery(ctx context.Context, id string, sid domain.SessionID, status string) error {
 	if id == "" {
 		return nil

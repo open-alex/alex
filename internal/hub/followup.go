@@ -517,7 +517,7 @@ func awaits(ctx context.Context, h *Hub, f store.Followup) string {
 	if name := strings.TrimSpace(req.NodeName); name != "" && !strings.EqualFold(name, "auto") {
 		return offline(ctx, h, deviceCalled(ctx, h, name))
 	}
-	if req.firing != nil && canBegin(ctx, h, req) {
+	if req.ThreadID = ""; req.firing != nil && canBegin(ctx, h, req) { // in a new conversation
 		return ""
 	}
 	last, err := h.store.GetLatestSessionByThread(ctx, f.ThreadID)

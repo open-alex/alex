@@ -36,10 +36,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		return err
 	}
 	if settled {
-		if ev.EventType == protocol.EventSessionCompleted { // what a task left behind got done after all
-			_, err = h.store.MoveTurn(ctx, sess.ID, domain.SessionCompleted, domain.SlotReleased, "completed", domain.SessionOutcomeUnknown)
-		}
-		return err
+		return endLeft(ctx, h, ev, th, sess, commandID(meta.ID, meta.Command))
 	}
 	st := domain.SessionCompleted
 	thStatus := "completed"

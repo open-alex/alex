@@ -76,7 +76,7 @@ func (h *Hub) ReconcileOfflineOrphans(ctx context.Context, minAge time.Duration)
 		}
 		for _, sess := range sessions {
 			d, age, reason := turns[sess.ID], minAge, orphanLost
-			if isDueAgain(ctx, h, d.Item.Firing) {
+			if isDueAgain(ctx, h, d.Item) {
 				age, reason = timeToReturn, orphanGaveWay
 			}
 			if d.State != "queued" && lost(ctx, h, sess.NodeID, sess.UpdatedAt, age) && giveUp(ctx, h, sess, d, reason) {

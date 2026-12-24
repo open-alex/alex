@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -347,8 +348,11 @@ func TestRunThatIsCutOffDoesNotHoldUpTheNext(t *testing.T) {
 			if said := openThread(t, h, first.ThreadID).said(); strings.Count(said, "设备 mac 不在线，这一轮已中断，还不知道做到哪了") != 1 {
 				t.Errorf("the first one says:\n%s", said)
 			}
-			mac.connect(first.SessionID)
+			mac.connect() // it was done before the device was back
 			mac.answers(first, "有 3 处报错")
+			if n := mac.count(protocol.MethodInterruptTurn); n != 0 {
+				t.Errorf("told to stop %d times", n)
+			}
 			if v := openThread(t, h, next.ThreadID); v.Thread.Status != "running" {
 				t.Errorf("the one at work stands as %s", v.Thread.Status)
 			}
@@ -376,6 +380,93 @@ func TestRunThatIsCutOffDoesNotHoldUpTheNext(t *testing.T) {
 	}
 }
 
+// Another device has begun the same work, so the one that is back ends its own, whether the
+// owner had told it to or not. What is said there after that goes on as always.
+func TestRunThatIsCutOffIsStoppedOnceItsDeviceIsBack(t *testing.T) {
+	const why = "这一轮已由 nas 接手，在 mac 上停下了。"
+	for name, c := range map[string]struct {
+		mode   string
+		inTime bool // the owner stopped it before it gave way
+	}{
+		"in a new one":           {"new_session", false},
+		"goes on":                {"enqueue", false},
+		"the owner stopped it":   {"new_session", true},
+		"stopped it, it goes on": {"enqueue", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			setTestNow(h, evening(-60))
+			id := newTask(t, h, map[string]any{"name": "更新依赖", "kind": "cron", "schedule_expr": "0 * * * *", "prompt": "更新依赖并提交", "mode": c.mode})
+			var hub awake
+			passes(t, h, &hub, 0, 0)
+			first := mac.dispatched(1)
+			mac.works(first, "cli-1")
+			mac.away()
+			lastSeen(t, h, mac.id, evening(5))
+			nas := newStopDevice(t, h, "nas")
+			if c.inTime {
+				mustStop(t, h, first.ThreadID, "设备 mac 不在线，等设备回来再停。")
+			}
+			passes(t, h, &hub, 45, 61)
+			next := nas.dispatched(1)
+			nas.works(next, "cli-2")
+			stands := mustThread(t, h, first.ThreadID).Status
+
+			mac.connect(first.SessionID)
+			if got := mac.stopped(1); got.SessionID != first.SessionID {
+				t.Fatalf("told to stop %s", got.SessionID)
+			}
+			if said := openThread(t, h, first.ThreadID).said(); strings.Contains(said, why) {
+				t.Errorf("it has not stopped yet:\n%s", said)
+			}
+			mac.killed(first)
+			mac.killed(first)
+			if v := openThread(t, h, first.ThreadID); strings.Count(v.said(), why) != 1 || v.Thread.Status != stands {
+				t.Errorf("%s, then %s:\n%s", stands, v.Thread.Status, v.said())
+			}
+			nas.heartbeat(next.SessionID)
+			nas.answers(next, "更新了 3 个包")
+			settled(t, h, next.ThreadID)
+			if got := listed(t, h, id); nas.count(protocol.MethodInterruptTurn) != 0 || got.RunCount != 2 || got.LastRun.Status != "done" || got.LastRun.Thread != next.ThreadID {
+				t.Errorf("%d runs, the last one %+v", got.RunCount, got.LastRun)
+			}
+			if c.mode == "enqueue" {
+				return
+			}
+			mac.heartbeat()
+			waitForCondition(t, 3*time.Second, func() bool { return h.nodes.confirmsIdle(mac.id, first.SessionID) }, "it to be idle")
+			chat(t, h, "看看停在哪了", map[string]string{"thread_id": string(first.ThreadID), "harness": ""})
+			mine, told := mac.dispatched(2), mac.count(protocol.MethodInterruptTurn)
+			mac.works(mine, "cli-1")
+			mac.heartbeat(mine.SessionID)
+			mac.answers(mine, "停在第三个包")
+			if n := mac.count(protocol.MethodInterruptTurn); mine.SessionID != first.SessionID || n != told {
+				t.Errorf("told to stop %d times more, in the same session: %v\n%s", n-told, mine.SessionID == first.SessionID, openThread(t, h, first.ThreadID).said())
+			}
+		})
+	}
+}
+
+// Its device comes back only to say that it failed. Nothing got done there.
+func TestRunThatIsCutOffDoesNotReadAsDoneIfItFailed(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(-60))
+	newTask(t, h, map[string]any{"name": "看日志", "kind": "cron", "schedule_expr": "0 * * * *", "prompt": "看看有没有报错"})
+	var hub awake
+	passes(t, h, &hub, 0, 0)
+	first := mac.dispatched(1)
+	mac.away()
+	lastSeen(t, h, mac.id, evening(5))
+	nas := newStopDevice(t, h, "nas")
+	passes(t, h, &hub, 45, 61)
+	nas.dispatched(1)
+	mac.connect()
+	mac.failed(first, domain.ErrAPI5xx)
+	if v := openThread(t, h, first.ThreadID); v.Thread.Status != "outcome_unknown" || v.Session.Status != domain.SessionOutcomeUnknown || strings.Contains(v.said(), "接手") {
+		t.Errorf("it stands as %s, %s:\n%s", v.Thread.Status, v.Session.Status, v.said())
+	}
+}
+
 // The owner is not asked to go on with a run that another one has taken the place of.
 func TestRunThatIsCutOffIsNoNewsWhileTheNextIsAtWork(t *testing.T) {
 	h, mac := ownerDesk(t)
@@ -384,15 +475,19 @@ func TestRunThatIsCutOffIsNoNewsWhileTheNextIsAtWork(t *testing.T) {
 	newTask(t, h, map[string]any{"name": "看日志", "kind": "interval", "schedule_expr": "30m", "prompt": "看看有没有报错"})
 	var hub awake
 	passesFrom(t, h, &hub, now, -30, -30)
-	mac.dispatched(1)
+	first := mac.dispatched(1)
 	mac.away()
 	lastSeen(t, h, mac.id, now.Add(-19*time.Minute))
 	nas := newStopDevice(t, h, "nas")
 	passesFrom(t, h, &hub, now, -15, 1)
 	nas.dispatched(1)
 	setTestNow(h, now.Add(20*time.Minute))
-	if out := must(stoppedTurns(t.Context(), h, now.Add(-time.Hour).UTC())); len(out) != 0 {
-		t.Errorf("the owner is told %+v", out)
+	for _, when := range []string{"while its device is away", "once it was stopped there"} {
+		if out := must(stoppedTurns(t.Context(), h, now.Add(-time.Hour).UTC())); len(out) != 0 {
+			t.Errorf("the owner is told %+v %s", out, when)
+		}
+		mac.connect(first.SessionID)
+		mac.killed(first)
 	}
 }
 
@@ -431,18 +526,36 @@ func TestRunThatIsCutOffHasTenMinutes(t *testing.T) {
 // Nobody else can do it, or the owner wants it on that device. The run may still be at work
 // there when the device is back, so the next one waits for its end as always.
 func TestRunThatIsCutOffIsWaitedForIfNobodyElseCanDoIt(t *testing.T) {
-	for name, node := range map[string]string{"no other device": "", "the owner picked it": "mac"} {
+	for name, fields := range map[string]map[string]any{
+		"no other device":     {},
+		"the owner picked it": {"target_node": "mac"},
+		"the other has not the directory of the conversation": {"mode": "enqueue"},
+	} {
 		t.Run(name, func(t *testing.T) {
 			h, mac := ownerDesk(t)
 			setTestNow(h, evening(-60))
-			id := newTask(t, h, map[string]any{"name": "看日志", "kind": "cron", "schedule_expr": "0 * * * *", "prompt": "看看有没有报错", "target_node": node})
+			body := map[string]any{"name": "看日志", "kind": "cron", "schedule_expr": "0 * * * *", "prompt": "看看有没有报错"}
+			maps.Copy(body, fields)
+			id := newTask(t, h, body)
+			before := 0
+			if fields["mode"] != nil {
+				pressed(t, h, id)
+				talk := mac.dispatched(1)
+				mac.done(talk)
+				settled(t, h, talk.ThreadID)
+				chat(t, h, "看看这个目录", map[string]string{"thread_id": string(talk.ThreadID), "cwd": "/work/oncall"})
+				mac.done(mac.dispatched(2))
+				settled(t, h, talk.ThreadID)
+				before = 2
+			}
+			ran := listed(t, h, id).RunCount
 			var hub awake
 			passes(t, h, &hub, 0, 0)
-			first := mac.dispatched(1)
+			first := mac.dispatched(before + 1)
 			mac.away()
 			lastSeen(t, h, mac.id, evening(5))
-			if node != "" {
-				newStopDevice(t, h, "nas")
+			if len(fields) != 0 {
+				newStopDevice(t, h, "nas", func(d *stopDevice, _ *domain.Node) { d.dirs = []string{"/work/else"} })
 			}
 			if n := passes(t, h, &hub, 45, 70); n != 0 {
 				t.Fatalf("%d runs while it is away", n)
@@ -459,8 +572,8 @@ func TestRunThatIsCutOffIsWaitedForIfNobodyElseCanDoIt(t *testing.T) {
 			if n := passes(t, h, &hub, 74, 75); n != 1 {
 				t.Errorf("%d runs to make up for it", n)
 			}
-			mac.dispatched(2)
-			if got := listed(t, h, id); got.RunCount != 2 || got.LastRun.Status != "running" {
+			mac.dispatched(before + 2)
+			if got := listed(t, h, id); got.RunCount != ran+2 || got.LastRun.Status != "running" {
 				t.Errorf("%d runs, the last one %+v", got.RunCount, got.LastRun)
 			}
 		})

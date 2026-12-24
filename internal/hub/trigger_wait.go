@@ -273,10 +273,8 @@ func keepInstead(ctx context.Context, h *Hub, it store.MissionMailboxItem) error
 	return nil
 }
 
-// canBegin tells whether a device that is there now could do what is asked, in a new
-// conversation.
+// canBegin tells whether a device that is there now could do what is asked.
 func canBegin(ctx context.Context, h *Hub, req SendRequest) bool {
-	req.ThreadID = ""
 	among, err := placeTurn(ctx, h, &req)
 	if err == nil {
 		_, _, _, err = h.resolveTierCandidate(ctx, req.Tier, string(nodeNamed(ctx, h, req.NodeName)), "", nil, domain.Session{}, among)
