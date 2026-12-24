@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -220,6 +221,111 @@ func TestMergeKeepsWhatAFilterTookOutBefore(t *testing.T) {
 	}
 }
 
+// The rules are not checked out, and Git goes by the ones in its index then.
+const (
+	rulesAway = "mkdir in; echo code > in/a.ipynb; git add -A; git commit -qm start; git sparse-checkout set --no-cone '/in/*'; echo x > in/x; "
+	outputIn  = "test ! -e .gitattributes; echo out: 1 >> in/a.ipynb; "
+	stage     = `git update-index --cacheinfo "100644,$(printf '%s\n' "$rules" | git hash-object -w --stdin),.gitattributes"; git update-index --skip-worktree .gitattributes; `
+)
+
+func TestFiltersWithTheirRulesNotCheckedOut(t *testing.T) {
+	t.Parallel()
+	const outputLost = "被仓库的过滤器去掉、没存进 Git 的内容：in/a.ipynb"
+	for name, c := range map[string]struct {
+		first, own, says string
+	}{
+		"output, and nothing else":        {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, own: outputIn, says: outputLost},
+		"the code has changed too":        {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, own: outputIn + "echo more >> in/a.ipynb", says: outputLost},
+		"Git has seen it":                 {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, own: outputIn + "git add in/a.ipynb", says: outputLost},
+		"what the filter gives back":      {first: lfs + rulesAway, own: "test ! -e .gitattributes; printf 'a\\0c' > in/a.bin; git add in/a.bin; git commit -qm more; printf 'b\\0d' > in/b.bin"},
+		"new rules, staged only":          {first: strips + "echo '*.txt -text' > .gitattributes; " + rulesAway, own: "rules='*.ipynb filter=strip'; " + stage + outputIn, says: outputLost},
+		"new rules, further down":         {first: strips + "echo '*.txt -text' > .gitattributes; " + rulesAway, own: "echo '*.ipynb filter=strip' > in/.gitattributes; " + outputIn, says: outputLost},
+		"rules further down that lift it": {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, own: "echo '*.ipynb -filter' > in/.gitattributes; " + outputIn},
+		"the rules cannot be read": {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway,
+			own: outputIn + `rules=$(git rev-parse :.gitattributes); rm -f "$(git rev-parse --git-path objects)/$(echo $rules | cut -c1-2)/$(echo $rules | cut -c3-)"`, says: "可能还有别的，没能看全（.gitattributes 读不到，看不出过滤器去掉了什么）"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := newOwnDir(t, c.first)
+			o.own("set -e; " + c.own)
+			diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
+			err := diff.AddLosses(t.Context())
+			if said := strings.Join(slices.DeleteFunc(diff.Losses, func(s string) bool { return !strings.Contains(s, "过滤器") }), "\n"); err != nil || said != c.says {
+				t.Errorf("lists %q, %v", said, err)
+			}
+			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			if stays := c.says != ""; res.Cleaned == stays || isDir(o.WorktreePath) != stays || (err != nil || res.Problem != "") != stays {
+				t.Errorf("%+v, %v", res, err)
+			}
+		})
+	}
+}
+
+// anotherGit has every call of Git go through a script first.
+func anotherGit(t *testing.T, first string) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\n"+first+"\nexec "+git+" \"$@\"\n"), 0o755); err != nil { // #nosec G306 -- a program
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+}
+
+// A Git that cannot be told of rules that are not checked out does not know what is lost.
+func TestGitTooOldForRulesNotCheckedOut(t *testing.T) {
+	anotherGit(t, `case " $* " in *" --attr-source="*) echo "unknown option: --attr-source" >&2; exit 129 ;; esac`)
+	for name, c := range map[string]struct{ first, own string }{
+		"output":                     {strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, outputIn},
+		"what the filter gives back": {lfs + rulesAway, "printf 'b\\0d' > in/b.bin"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			const tooOld = ".gitattributes 没有检出，要 Git 2.41 以上才看得出过滤器去掉了什么"
+			o := newOwnDir(t, c.first)
+			o.own(c.own)
+			diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
+			if err := diff.AddLosses(t.Context()); err != nil || !slices.Contains(diff.Losses, "可能还有别的，没能看全（"+tooOld+"）") {
+				t.Errorf("lists %q, %v", diff.Losses, err)
+			}
+			before := look(t, o.WorktreePath)
+			if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || res.Cleaned || !strings.Contains(res.Problem, tooOld) {
+				t.Errorf("%+v, %v", res, err)
+			}
+			wantOnly(t, nil, before, look(t, o.WorktreePath), nil)
+		})
+	}
+}
+
+// partialClone has only the files that are checked out, and tells which Git could
+// still fetch.
+func partialClone(t *testing.T) (o ownDir, away func() []string) {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh(t, dir, identity+`git init -q -b main origin; cd origin; git config uploadpack.allowFilter true; git config uploadpack.allowAnySHA1InWant true
+echo base > main.txt; mkdir far; for i in 1 2 3 4 5 6; do echo $i > far/$i; done; git add -A; git commit -qm base; cd ..
+git clone -q --filter=blob:none --sparse "file://$PWD/origin" repo; git -C repo config user.name t; git -C repo config user.email t@t`)
+	o = ownDir{t, WorktreeRecord{SessionID: "ses", RepoRoot: filepath.Join(dir, "repo"), WorktreePath: filepath.Join(dir, "own")}}
+	return o, func() (names []string) {
+		t.Helper()
+		list, err := gitRun(t.Context(), o.RepoRoot, "rev-list", "--objects", "--all", "--missing=print")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(list) {
+			if strings.HasPrefix(line, "?") {
+				names = append(names, strings.TrimSpace(line))
+			}
+		}
+		return names
+	}
+}
+
 // In a partial clone Git has only the files that are checked out, and fetches the
 // others one by one as soon as it is asked about them.
 func TestFilesThatWereNeverFetchedStayAway(t *testing.T) {
@@ -227,27 +333,8 @@ func TestFilesThatWereNeverFetchedStayAway(t *testing.T) {
 	for _, reachable := range []bool{true, false} {
 		t.Run(fmt.Sprintf("the remote can be reached: %v", reachable), func(t *testing.T) {
 			t.Parallel()
-			dir, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
-			sh(t, dir, identity+`git init -q -b main origin; cd origin; git config uploadpack.allowFilter true; git config uploadpack.allowAnySHA1InWant true
-echo base > main.txt; mkdir far; for i in 1 2 3 4 5 6; do echo $i > far/$i; done; git add -A; git commit -qm base; cd ..
-git clone -q --filter=blob:none --sparse "file://$PWD/origin" repo; git -C repo config user.name t; git -C repo config user.email t@t`)
-			o := ownDir{t, WorktreeRecord{SessionID: "ses", RepoRoot: filepath.Join(dir, "repo"), WorktreePath: filepath.Join(dir, "own")}}
-			away := func() (names []string) {
-				t.Helper()
-				list, err := gitRun(t.Context(), o.RepoRoot, "rev-list", "--objects", "--all", "--missing=print")
-				if err != nil {
-					t.Fatal(err)
-				}
-				for line := range strings.Lines(list) {
-					if strings.HasPrefix(line, "?") {
-						names = append(names, strings.TrimSpace(line))
-					}
-				}
-				return names
-			}
+			o, away := partialClone(t)
+			dir := filepath.Dir(o.RepoRoot)
 			for _, merge := range []bool{true, false} {
 				if err := CreateWorktree(t.Context(), o.RepoRoot, o.WorktreePath); err != nil {
 					t.Fatal(err)
@@ -288,6 +375,29 @@ blob=$(git rev-parse :a.ipynb); rm -f "$(git rev-parse --git-path objects)/$(ech
 	}
 }
 
+// Either of these alone keeps the files away.
+func TestNothingIsAskedOfFilesNeverFetched(t *testing.T) {
+	for name, c := range map[string]struct{ git, own string }{
+		"a Git before 2.45 fetches whatever it is asked about": {git: "unset GIT_NO_LAZY_FETCH"},
+		"a file here is like one of them":                      {own: `echo 1 > one; git add one; blob=$(git rev-parse :one); rm -f "$(git rev-parse --git-path objects)/$(echo $blob | cut -c1-2)/$(echo $blob | cut -c3-)"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			anotherGit(t, c.git)
+			o, away := partialClone(t)
+			if err := CreateWorktree(t.Context(), o.RepoRoot, o.WorktreePath); err != nil {
+				t.Fatal(err)
+			}
+			o.own(c.own)
+			if only, err := (gitDir{root: o.WorktreePath}).stripped(t.Context(), o.RepoRoot); err != nil || len(only) > 0 {
+				t.Errorf("finds %q, %v", only, err)
+			}
+			if got := away(); len(got) != 6 {
+				t.Errorf("only %d of 6 are still away", len(got))
+			}
+		})
+	}
+}
+
 // Looking at a file must not touch what Git has in there, or it would seem that
 // somebody else did.
 func TestCleanByForceWithOutputInARepositoryInside(t *testing.T) {
@@ -303,10 +413,8 @@ func TestCleanByForceWithOutputInARepositoryInside(t *testing.T) {
 	}
 }
 
-// Others give it all back, as Git LFS does, or have nothing to take out.
-func TestMergeLetsGoOfWhatAFilterGivesBack(t *testing.T) {
-	t.Parallel()
-	const lfs = `mkdir ../store; at=$(cd ../store; pwd)
+// lfs keeps what a file holds in a place of its own, as Git LFS does.
+const lfs = `mkdir ../store; at=$(cd ../store; pwd)
 cat > ../clean <<END
 #!/bin/sh
 cat > "$at/new.\$\$"
@@ -316,6 +424,10 @@ END
 printf '#!/bin/sh\nread -r _ h; cat "%s/$h"\n' "$at" > ../smudge; chmod +x ../clean ../smudge
 git config filter.lfs.clean "$at/../clean"; git config filter.lfs.smudge "$at/../smudge"; git config filter.lfs.required true
 echo '*.bin filter=lfs -text' > .gitattributes; printf 'a\0b' > a.bin; printf 'b\0b' > b.bin; `
+
+// Others give it all back, as Git LFS does, or have nothing to take out.
+func TestMergeLetsGoOfWhatAFilterGivesBack(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ first, own, repo string }{
 		"stored elsewhere":                     {first: lfs, own: "printf 'a\\0c' > a.bin; git commit -qam more; printf 'b\\0c' > b.bin; printf 'c\\0c' > 'c c.bin'; ln -s a.bin l.bin"},
 		"and the owner has another one by now": {first: lfs, own: "echo more > main.txt", repo: "printf 'a\\0d' > a.bin; git commit -qam mine"},
