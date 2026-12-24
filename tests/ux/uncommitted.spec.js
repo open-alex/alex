@@ -232,7 +232,8 @@ test.describe("从域名", () => {
     await bothWidths(page, "back-and-mixed", card, () => expect(card).toContainText("calc.go 里可能有不是这件事改的内容", { timeout: 60_000 }));
     expect(repo.head()).toBe(before);
     await commit.click();
-    await expect(card).toContainText("没有推送（calc.go）", { timeout: 180_000 });
+    await expect(page.getByText("检查通过，已提交到 local 的 main，没有推送（calc.go）。").first()).toBeVisible({ timeout: 180_000 });
+    await expect(card).toHaveCount(0); // nobody set a goal, so nothing is left to confirm
     expect(repo.git("diff", "--name-only", before, "HEAD")).toBe("calc.go");
     expect(await repo.owners()).toEqual(his);
   });
@@ -246,8 +247,11 @@ test.describe("从域名", () => {
     await expect(lane(page, "owner")).toContainText("副本里的改动放回来了，calc.go 还没有检查和提交。");
     await page.goto(thread);
     await card.getByRole("link", { name: "事项详情" }).click();
-    const goal = page.getByText("还有 1 个文件改了没提交：calc.go");
-    await expect(goal.first()).toBeVisible();
+    const ask = page.getByRole("link", { name: "有一项需要你决定" }), done = page.getByRole("button", { name: "验收并完成" });
+    await expect(ask).toBeVisible();
+    const goal = page.url();
+    await done.click();
+    await expect(page.getByText("还有 1 个文件改了没提交：calc.go。算做完以后它们留在设备上不动")).toBeVisible();
 
     await page.goto(thread);
     await page.locator("[data-tab-diff]").click();
@@ -263,8 +267,11 @@ test.describe("从域名", () => {
     await page.goto("/progress");
     await expect(page.getByText("计算结果改对").first()).toBeVisible();
     await expect(page.getByText(/没有检查和提交|没提交/)).toHaveCount(0);
-    await page.getByRole("link", { name: "计算结果改对" }).first().click();
-    await expect(goal).toHaveCount(0);
+    await page.goto(goal);
+    await expect(done).toBeEnabled();
+    await expect(ask).toHaveCount(0);
+    await done.click();
+    await expect(page.getByRole("button", { name: "重新打开事项" })).toBeVisible();
   });
 
   test("模型出错中断后让它检查并提交，页面跟着检查结果走", async ({ page, repo }) => {
