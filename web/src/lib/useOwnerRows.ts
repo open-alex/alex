@@ -243,5 +243,7 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
     e.preventDefault();
     e.stopPropagation();
   };
-  return { moving, early, guard };
+  // 刚画出来、还没量过位置的，也还不收点击，按钮从第一眼起就是这个样子。
+  const still = (key: string) => places.current.has(key) && !moving.has(key);
+  return { still, early, guard };
 }

@@ -42,7 +42,7 @@ export const ownerPhase = (item: ProgressItem) =>
 /** 几行一按就生效的东西。没办成的写在上面，刚动过的先不收点击，收走一行时焦点到下一行。 */
 export function Rows<T>({ rows: list, className, children }: { rows: KeptRows<T>; className?: string; children: (own: RowProps<T>) => ReactNode }) {
   const { rows, box, note } = list;
-  const { moving, early, guard } = useStill(box);
+  const { still, early, guard } = useStill(box);
 
   // 焦点所在的那一行收走了，就近放到下一行，不掉回页面开头。
   const focused = useRef(-1);
@@ -65,7 +65,7 @@ export function Rows<T>({ rows: list, className, children }: { rows: KeptRows<T>
         onFocus={(e) => { focused.current = rows.findIndex((r) => r.key === e.target.closest<HTMLElement>("[data-row]")?.dataset.row); }}
         onBlur={(e) => { if (e.target.isConnected) focused.current = -1; }}
       >
-        {rows.map((row) => children({ row, still: !moving.has(row.key), early: early === row.key, run: list.run }))}
+        {rows.map((row) => children({ row, still: still(row.key), early: early === row.key, run: list.run }))}
       </div>
     </>
   );
