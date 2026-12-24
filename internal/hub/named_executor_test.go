@@ -139,7 +139,7 @@ func TestStoppingInFavourOfAnotherGoesOnWithIt(t *testing.T) {
 				t.Errorf("%+v", res)
 			}
 			if tc.goes {
-				if next := mac.dispatched(2); next.ThreadID != a.ThreadID || next.Harness != domain.HarnessPi || !strings.HasPrefix(next.UserPrompt, said) || !strings.Contains(next.LedgerBlock, "迁移用户表") {
+				if next := mac.dispatched(2); next.ThreadID != a.ThreadID || next.Harness != domain.HarnessPi || !strings.HasPrefix(next.UserPrompt, said) || !strings.Contains(next.LedgerBlock, "迁移用户表") || !strings.Contains(next.LedgerBlock, "接着做完") {
 					t.Errorf("%+v", next)
 				}
 				return
