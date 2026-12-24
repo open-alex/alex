@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -191,6 +193,51 @@ func TestStopsAPageSentenceThatIsStillToBegin(t *testing.T) {
 	d.followup("POST", "/resend")
 	d.mac.answers(d.mac.taken(2), "改短了")
 	d.goesOnAfter(2)
+}
+
+// The laptop is closed in the middle of a turn, and what is said since waits for it.
+// After a stop that must not begin when the laptop is opened.
+func TestStopsWhatWaitsForADeviceToComeBack(t *testing.T) {
+	const words = "把标题改短"
+	hears := func(d *refusedDesk, answer string) {
+		waitForCondition(d.T, 5*time.Second, func() bool { return strings.Contains(d.mock.under("om_s"), answer) }, answer)
+	}
+	for name, stop := range map[string]func(d *refusedDesk){
+		"在飞书发 /stop": func(d *refusedDesk) {
+			tellFeishu(d.T, d.h, "om_s", "/stop")
+			hears(d, "停的是「整理值班手册」。设备 mac 不在线，等设备回来再停。")
+		},
+		"在飞书说停": func(d *refusedDesk) {
+			sorted(d.T, d.h).says(decide.Stop, "整理值班手册", 1)
+			tellFeishu(d.T, d.h, "om_s", "先别弄了")
+			hears(d, "等设备回来再停")
+		},
+		"网页上的停止":     func(d *refusedDesk) { mustStop(d.T, d.h, d.thread, "等设备回来再停") },
+		"在网页发 /stop": func(d *refusedDesk) { tell(d.T, d.h, d.thread, "/stop", nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newRefusedDesk(t, false, false).begins()
+			first := d.mac.taken(1)
+			d.mac.works(first, "cli-1")
+			d.mac.drop()
+			d.says("om_b", words)
+			d.reads("om_b", "DONE", "等它回来再发")
+			stop(d)
+			if list := waitingIn(t, d.h, d.thread); len(list) != 1 || list[0].Note != "没有送到：你让它停了。" {
+				t.Fatalf("%+v", list)
+			}
+			waitForCondition(t, 5*time.Second, func() bool {
+				return slices.ContainsFunc(slices.Collect(maps.Values(d.mock.rewritten())), func(now []string) bool { return strings.Contains(now[len(now)-1], "已停止，这句不会再发。") })
+			}, "the words under it to change")
+			d.mac.connect()
+			waitForCondition(t, 5*time.Second, func() bool { return d.h.AtRest(t.Context(), d.thread) }, "the turn to stop")
+			d.staysPut()
+			d.followup("POST", "/resend") // it is his to send after all
+			if next := d.mac.taken(2); !strings.HasPrefix(next.UserPrompt, words) {
+				t.Fatalf("%q", next.UserPrompt)
+			}
+		})
+	}
 }
 
 // "重试" on its card means this sentence and not the one before it, which is the

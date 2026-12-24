@@ -701,8 +701,9 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": it.ThreadID})
 }
 
-// toBegin returns the last turn of a conversation, and the sentence with which Alex
-// begins it again by itself if a device had no room for it.
+// toBegin returns the last turn of a conversation, and the sentence that Alex sends
+// there by itself: the one it was begun with if a device had no room for it, or else
+// the first that waits for a device to come back.
 func toBegin(ctx context.Context, h *Hub, tid domain.ThreadID) (last store.Delivery, f store.Followup, err error) {
 	last, _, err = h.store.LastTurn(ctx, tid)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -710,14 +711,17 @@ func toBegin(ctx context.Context, h *Hub, tid domain.ThreadID) (last store.Deliv
 	}
 	waiting, e := h.store.Followups(ctx, tid)
 	i := slices.IndexFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupHeld && f.Message == last.Item.InputID })
+	if i < 0 {
+		i = slices.IndexFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupHeld && awaits(ctx, h, f) != "" })
+	}
 	if i >= 0 {
 		f = waiting[i]
 	}
 	return last, f, cmp.Or(err, e)
 }
 
-// notBegun lists the turns a device had no room for, which Alex begins again by
-// itself. Without a conversation it lists all of them.
+// notBegun lists the last turns of conversations where Alex sends something by
+// itself, see toBegin. Without a conversation it lists all of them.
 func notBegun(ctx context.Context, h *Hub, tid domain.ThreadID) (list []store.Delivery, err error) {
 	threads, err := h.store.WaitingThreads(ctx)
 	for _, id := range threads {
@@ -732,26 +736,32 @@ func notBegun(ctx context.Context, h *Hub, tid domain.ThreadID) (list []store.De
 	return list, err
 }
 
-// keepBack stops a turn that is still to begin again, and reports whether there
-// was one. As after any stop, only the owner sends what waited there. The caller
+// keepBack keeps what is still to begin from going out, and reports whether there
+// was anything. As after any stop, only the owner sends what waited there. The caller
 // holds the conversation.
 func keepBack(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
-	turns, _ := notBegun(ctx, h, tid)
-	if len(turns) == 0 {
+	last, begins, _ := toBegin(ctx, h, tid)
+	if begins.ID == "" {
 		return false
 	}
-	it, stopped := turns[0].Item, say.T("已停止，还没开始做。")
-	notFailed(ctx, h, it)
+	it, stopped := last.Item, say.T("已停止，还没开始做。")
+	refused := begins.Message == it.InputID // or its device is away, and that turn is another matter
+	if refused {
+		notFailed(ctx, h, it)
+	}
 	waiting, _ := h.store.Followups(ctx, tid)
 	for _, f := range waiting {
 		switch {
 		case f.Status != store.FollowupHeld:
-		case f.Message != it.InputID:
+		case refused && f.Message != it.InputID:
 			giveBack(ctx, h, f, say.Later("你停止了上一轮"))
 		default:
 			// First, or its card finds no turn and says that it failed.
-			h.feishuLive.OnSessionTerminal(ctx, tid, it.SessionID, FeishuTurnStateCanceled, stopped)
+			if refused {
+				h.feishuLive.OnSessionTerminal(ctx, tid, it.SessionID, FeishuTurnStateCanceled, stopped)
+			}
 			endWait(ctx, h, unpack(f), stopped, FeishuTurnStateCanceled) // a restart may have left no card to say so
+			noLonger(ctx, h, f, say.T("已停止，这句不会再发。"))
 			f.Status, f.Why = store.FollowupUnsent, say.Later("你让它停了")
 			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
 		}

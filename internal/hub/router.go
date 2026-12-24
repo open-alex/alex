@@ -830,10 +830,11 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 	}
 	if verb, _ := decide.Target(choice); verb == decide.Stop || verb == decide.StopAll {
 		live, err := h.store.LiveTurns(ctx, "")
-		if err != nil {
+		again, e := notBegun(ctx, h, "")
+		if err = cmp.Or(err, e); err != nil {
 			return SendResult{}, req, err
 		}
-		left := meant(ctx, h, w, log.At, live)
+		left := meant(ctx, h, w, log.At, append(live, again...))
 		for i := range places {
 			places[i].running = slices.ContainsFunc(left, func(d store.Delivery) bool { return d.Item.ThreadID == places[i].ID })
 		}

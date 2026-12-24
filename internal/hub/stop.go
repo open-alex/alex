@@ -42,12 +42,12 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 		}
 		// Another executor may have taken the turn over since the last look.
 		next := slices.IndexFunc(turns, func(d store.Delivery) bool { return !asked[d.Item.ID] })
-		if next < 0 && !stopped && !waited && ctx.Value(holding{}) == nil {
+		if next < 0 && !waited && ctx.Value(holding{}) == nil {
 			waited = true
 			if again, _ := notBegun(ctx, h, tid); len(again) > 0 {
 				held, release := hold(ctx, h, tid)
 				back := keepBack(held, h, tid)
-				if release(); back {
+				if release(); back && !stopped {
 					return say.T("已停止，还没开始做。"), nil
 				}
 				continue // it went out in the meantime

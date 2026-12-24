@@ -471,6 +471,7 @@
   "已停止，后面的提醒也不再响。": "Stopped. You will not be reminded again.",
   "已停止，还没开始做。": "Stopped before it began.",
   "已停止，这一轮没有开始": "Stopped, this turn did not start",
+  "已停止，这句不会再发。": "Stopped. This message will not be sent.",
   "已关联到当前项目": "Linked to this project",
   "已创建项目 [%s](/projects/%s)，%s": "Created the project [%s](/projects/%s), %s",
   "已到本次工作步数上限。建议下一步：%s": "The step limit for this work is reached. Suggested next step: %s",
