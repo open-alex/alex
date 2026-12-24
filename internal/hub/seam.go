@@ -146,7 +146,6 @@ func knownAs(line string) string {
 // the rest is still being written there has to be as much of it as goes.
 func (s seam) stays(text, cut string, whole bool) (string, string, bool) {
 	old, now := strings.SplitAfter(cut, "\n"), strings.Split(text, "\n")
-	last := len(old) - 1
 	from, at := len(old), len(now)
 	find := func(known string) bool {
 		for i := at - 1; i >= 0; i-- {
@@ -166,13 +165,7 @@ func (s seam) stays(text, cut string, whole bool) (string, string, bool) {
 		}
 		from = i
 	}
-	switch {
-	case from < len(old):
-	case whole && letters(old[last]) < tooLittle && slices.ContainsFunc(now, func(line string) bool {
-		return strings.HasPrefix(strings.TrimSpace(line), strings.TrimSpace(old[last]))
-	}):
-		from = last // a row or an item that had just begun
-	default:
+	if from == len(old) {
 		return "", "", false
 	}
 	for from > 0 && letters(strings.Join(old[:from], "")) < tooLittle {
