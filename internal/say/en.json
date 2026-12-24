@@ -933,7 +933,7 @@
   "想接着做，在原对话里说一声。": "To go on, say so in its conversation.",
   "想接着做，在这里说一声。不用再改的话，回「%s」。": "To go on, say so here. If nothing more has to change, reply “%s”.",
   "想接着做，在这里说一声。想原样再查一次，回「%s」。": "To go on, say so here. To check it again as it is, reply “%s”.",
-  "我接着做其中 %d 件，同时最多做两件，每件只做一轮。做完停下等你看，要批准、花钱或对外发的也停下等你。": "I am taking on %d of them, at most two at a time, one turn each. Each then waits for you to look. Anything that needs approval, costs money or goes out to others waits for you too.",
+  "我接着做其中 %d 件，同时最多做两件，每件只做一轮，做完停下等你看，要你批准的也停下等你。发布、推送、部署、删除、付费和对外发送都不做，留给你。": "I am taking on %d of them, at most two at a time, one turn each. Each then waits for you to look, and what needs your approval waits for you too. Releasing, pushing, deploying, deleting, paying and sending anything to others are not done and stay yours.",
   "我还听不了语音，这句没有办。请打字说一遍。": "I cannot listen to voice messages yet, so nothing was done. Please type it.",
   "我还看不了视频，这条没有办。请用文字、图片或文件发给我。": "I cannot watch videos yet, so nothing was done. Please send text, a picture or a file.",
   "或者新开一条说": "or start a new conversation",

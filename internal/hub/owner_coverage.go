@@ -462,7 +462,7 @@ func whatIsOpen(ctx context.Context, h *Hub, it ProgressItem) (string, error) {
 }
 
 // wasCut tells whether the last turn of a piece broke off with its device, by nobody's
-// decision. What came with a backup may be going on where that was made.
+// decision.
 func wasCut(ctx context.Context, h *Hub, it ProgressItem) (bool, error) {
 	last, err := h.store.GetLatestSessionByThread(ctx, it.Thread)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && last.Status != domain.SessionOutcomeUnknown {
@@ -476,10 +476,6 @@ func wasCut(ctx context.Context, h *Hub, it ProgressItem) (bool, error) {
 	}
 	if err != nil || it.Mission == "" {
 		return err == nil, err
-	}
-	items, err := h.store.ListMissionMailbox(ctx, it.Mission)
-	if err != nil || slices.ContainsFunc(items, func(it store.MissionMailboxItem) bool { return it.InDoubt() && it.Restored }) {
-		return false, err
 	}
 	c, err := h.store.Control(ctx, it.Mission)
 	return err == nil && (it.Phase != "review" || brokeOff(c, true)), err
@@ -957,7 +953,7 @@ func whatWasTaken(ctx context.Context, h *Hub, c ownerCoverage) (string, error) 
 	head := say.T("没完成的有 %d 件。", len(v.Items))
 	mine := n[pieceQueued] + n[pieceDoing]
 	if mine > 0 {
-		head += say.T("我接着做其中 %d 件，同时最多做两件，每件只做一轮。做完停下等你看，要批准、花钱或对外发的也停下等你。", mine)
+		head += say.T("我接着做其中 %d 件，同时最多做两件，每件只做一轮，做完停下等你看，要你批准的也停下等你。发布、推送、部署、删除、付费和对外发送都不做，留给你。", mine)
 	} else {
 		head += say.T("没有我能接着做的。")
 	}

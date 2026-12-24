@@ -52,7 +52,7 @@ func TestWhatIsHandedOverGoesOnInItsFiles(t *testing.T) {
 				t.Fatalf("%+v", c)
 			}
 			id, step := s.handsOver()
-			if step == nil || threadOf(t, s.h, step.cmd) != tid || step.cmd.PermissionMode != domain.PermDefault || step.cmd.ObserveRepo != hostedRepo || !strings.Contains(step.cmd.UserPrompt, "还有 1 个文件改了没提交：title.go。") {
+			if step == nil || threadOf(t, s.h, step.cmd) != tid || step.cmd.PermissionMode != domain.PermAuto || step.cmd.ObserveRepo != hostedRepo || !strings.Contains(step.cmd.UserPrompt, "还有 1 个文件改了没提交：title.go。") {
 				t.Fatalf("%+v", step)
 			}
 			s.edit("title.go", "3")

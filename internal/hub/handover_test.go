@@ -1081,17 +1081,25 @@ func TestAHandoverLeavesWhatRunsWhenItIsDue(t *testing.T) {
 // Somebody who stops things picks from all that runs. What he took back himself is not
 // part of the handover any more, so it has a line of its own.
 func TestStopNamesWhatHeTookBack(t *testing.T) {
-	d := newOpenDesk(t)
-	d.broken("整理值班手册", nil)
-	mine := d.broken("写一页说明", nil)
-	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
-	d.carries()
-	d.finishes(d.next(), "写了一页。")
-	tell(t, d.h, mine, "改成两页", nil)
-	d.mac.works(d.next(), "his")
-	said := sayInFeishu(t, d.h, "", "/stop").StatusText
-	if !strings.Contains(said, "有 2 件在跑") || !strings.Contains(said, "/c/"+string(mine)) || !strings.Contains(said, "/c/"+string(id)) || strings.Contains(said, "整理值班手册") {
-		t.Fatal(said)
+	for name, over := range map[string]bool{"那一轮还在跑": false, "那一轮做完了": true} {
+		t.Run(name, func(t *testing.T) {
+			d := newOpenDesk(t)
+			d.broken("整理值班手册", nil)
+			mine := d.broken("写一页说明", nil)
+			id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+			d.carries()
+			step := d.next()
+			if d.mac.works(step, "step"); over {
+				d.finishes(step, "写了一页。")
+			}
+			if tell(t, d.h, mine, "改成两页", nil); over {
+				d.mac.works(d.next(), "his")
+			}
+			said := sayInFeishu(t, d.h, "", "/stop").StatusText
+			if !strings.Contains(said, "有 2 件在跑") || !strings.Contains(said, "/c/"+string(mine)) || !strings.Contains(said, "/c/"+string(id)) || strings.Contains(said, "整理值班手册") {
+				t.Fatal(said)
+			}
+		})
 	}
 }
 
@@ -1166,21 +1174,46 @@ func TestAHandoverDoesNotHangOnADevice(t *testing.T) {
 	}
 }
 
-// Where the owner had switched approvals off, he was there himself. Alex asks
-// again when it goes on alone, and he finds his setting as he left it.
-func TestAHandoverAsksWhereNothingAsked(t *testing.T) {
-	d := newOpenDesk(t)
-	tid := d.broken("整理值班手册", map[string]string{"permission_mode": "bypass"})
-	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
-	cmd := d.carries()
-	if cmd.PermissionMode != domain.PermDefault {
-		t.Fatalf("runs with %s", cmd.PermissionMode)
+// A piece goes on in the tier of its conversation, or in the one from the settings, like
+// any other turn there. Where the owner had switched all limits off, he was there
+// himself. Alex has them again when it goes on alone, and he finds his setting as he
+// left it.
+func TestAHandoverKeepsToTheTierOfItsConversation(t *testing.T) {
+	const ask, auto, all = string(domain.PermDefault), string(domain.PermAuto), string(domain.PermBypass)
+	for _, tc := range []struct{ setting, there, runs, begins string }{
+		{"", "", auto, auto}, {"", ask, ask, auto}, {"", all, auto, auto}, {ask, "", ask, ask}, {all, "", auto, auto}, {all, ask, ask, auto}, {all, all, auto, auto},
+	} {
+		t.Run("设置 "+tc.setting+"，对话 "+tc.there, func(t *testing.T) {
+			d := newOpenDesk(t)
+			cfg := d.h.GetRuntimeConfig(t.Context())
+			cfg.DefaultPermission = tc.setting
+			if _, err := d.h.UpdateRuntimeConfig(t.Context(), cfg); err != nil {
+				t.Fatal(err)
+			}
+			tid := d.broken("整理值班手册", map[string]string{"permission_mode": tc.there})
+			has := openThread(t, d.h, tid).Session.PermissionMode
+			unbegun := addMission(t, d.h, "写一页说明")
+			id, said := d.handOver("", sayOnWeb(viaDomain), nil)
+			if !strings.Contains(said, "要你批准的也停下等你") || !strings.Contains(said, "发布、推送、部署、删除、付费和对外发送都不做") {
+				t.Fatal(said)
+			}
+			cmd := d.carries()
+			if string(cmd.PermissionMode) != tc.runs || !strings.Contains(cmd.UserPrompt, "发布、推送、部署、删除数据、付费和对外发送，这一轮一律不做") {
+				t.Fatalf("runs with %s\n%s", cmd.PermissionMode, cmd.UserPrompt)
+			}
+			// One that has no conversation yet goes by the settings.
+			if first := d.next(); threadOf(t, d.h, first) == tid || mustThread(t, d.h, threadOf(t, d.h, first)).MissionID != unbegun || string(first.PermissionMode) != tc.begins {
+				t.Fatalf("begins with %s\n%s", first.PermissionMode, first.UserPrompt)
+			} else {
+				d.finishes(first, "好了。")
+			}
+			d.finishes(cmd, "好了。")
+			if now := openThread(t, d.h, tid).Session.PermissionMode; now != has {
+				t.Fatalf("he had it on %s, now it is %s", has, now)
+			}
+			d.over(id)
+		})
 	}
-	d.finishes(cmd, "好了。")
-	if v := openThread(t, d.h, tid); v.Session.PermissionMode != domain.PermBypass {
-		t.Fatalf("he had it on bypass, now it is %s", v.Session.PermissionMode)
-	}
-	d.over(id)
 }
 
 // A Hub that ends right after it wrote a step down has not sent it. The step
@@ -1429,7 +1462,7 @@ func TestWhatIsBeingMendedIsStoppedToo(t *testing.T) {
 	d.changes(d.carries())
 	d.checkFails(mustThread(t, d.h, piece).MissionID)
 	mends := d.next()
-	if mends.PermissionMode != domain.PermDefault { // it is the same round, and he is just as far away
+	if mends.PermissionMode != domain.PermAuto { // it is the same round, and he is just as far away
 		t.Fatalf("mends with %s", mends.PermissionMode)
 	}
 	d.mac.works(mends, "a")
@@ -1623,6 +1656,16 @@ func TestAHandoverFromABackupBeginsNothing(t *testing.T) {
 	after := 0
 	if err := st.Reader().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM sessions`).Scan(&after); err != nil || after != before {
 		t.Fatalf("%d turns, then %d: %v", before, after, err)
+	}
+	// Nor when he says it here: what was under way may go on where the backup was made.
+	r.wait(0)
+	again := r.handsOverAll()
+	v, err := handoverView(t.Context(), r.h, again)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(slices.DeleteFunc(slices.Clone(v.Items), func(it HandoverRow) bool { return it.State != pieceLeft })); n != 2 {
+		t.Fatalf("%d of two are left alone: %+v", n, v.Items)
 	}
 	list := receipts(t, r.h, id)
 	if len(list) != 1 || !strings.Contains(list[0], "从备份恢复") || !strings.Contains(list[0], "结果不明 · 2") || !strings.Contains(list[0], "没轮到 · 1") {

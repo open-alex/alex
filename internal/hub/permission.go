@@ -328,10 +328,11 @@ func noWider(ctx context.Context, h *Hub, from domain.Session, to domain.ThreadI
 // led to it had, nor than the conversation has by now. What it was last at there does
 // not count, that may have been a look at something or one sentence with more room.
 // Where the sentence is not on record, or a program sent the step, the settings stand
-// in for it. What he handed over asks for everything: he is not there to look.
+// in for it. What he handed over goes on in the tier of its conversation like any other
+// turn, but never without all limits: he is not there to look.
 func stepTier(ctx context.Context, h *Hub, step store.MissionMailboxItem) domain.PermissionMode {
 	if step.AuthorID == handoverAuthor {
-		step.Permission = domain.PermDefault
+		step.Permission = domain.PermAuto
 	}
 	return lesser(cmp.Or(step.Permission, h.defaultTier(ctx)), tierOf(ctx, h, SendRequest{ThreadID: step.ThreadID}))
 }
