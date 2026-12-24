@@ -97,6 +97,9 @@ func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
 // moveAlong is for a conversation that goes on. Told to go on elsewhere, it
 // works in that device's copy of the repository.
 func moveAlong(ctx context.Context, h *Hub, req *SendRequest, last domain.Session) error {
+	if err := goElsewhere(ctx, h, req, last); err != nil {
+		return err
+	}
 	if len(req.Nodes) > 0 && atRest(h, last) && !slices.Contains(req.Nodes, last.NodeID) {
 		n, err := h.nodes.SelectNode(ctx, "", "", nil, anyOf(req.Nodes))
 		if err != nil {
@@ -113,8 +116,49 @@ func moveAlong(ctx context.Context, h *Hub, req *SendRequest, last domain.Sessio
 	return err
 }
 
+// goElsewhere picks another device for a conversation whose own is away, unless
+// the owner names one himself. Whether a device is there counts like any other
+// condition: only if nothing but that one will do does the sentence have to wait.
+func goElsewhere(ctx context.Context, h *Hub, req *SendRequest, last domain.Session) error {
+	// The page sends along where the conversation is. That is no choice.
+	if to := nodeNamed(ctx, h, req.NodeName); to != "" && to != last.NodeID || len(req.Nodes) > 0 || h.nodes.IsOnline(last.NodeID) || !atRest(h, last) {
+		return nil
+	}
+	if err := h.waitForWarmNode(ctx, last.NodeID); err != nil || h.nodes.IsOnline(last.NodeID) {
+		return err
+	}
+	th, err := h.store.GetThread(ctx, last.ThreadID)
+	if err != nil || th.MissionID != "" { // the checks of a goal look at the device it was worked on
+		return err
+	}
+	title, away := plainLabel(cleanThreadTitle(th.Title), 24), nameOfDevice(ctx, h, last.NodeID)
+	if last.WorktreePath != "" {
+		return unfit{say.T("「%s」改到一半的文件只在 %s 上，它现在不在线。等它连上后再发一次，或者新开一条说", title, away)}
+	}
+	may, err := successors(ctx, h, last)
+	if err != nil {
+		return err
+	}
+	delete(may, last.NodeID)
+	if may != nil && len(may) == 0 {
+		return unfit{say.T("「%s」用的目录只在 %s 上，它现在不在线。等它连上后再发一次，或者新开一条说", title, away)}
+	}
+	n, err := h.nodes.SelectNode(ctx, "", cmp.Or(req.Harness, last.Harness), req.Labels, may)
+	if err != nil && req.Harness == "" {
+		if n, err = h.nodes.SelectNode(ctx, "", "", req.Labels, may); err == nil && req.Tier == "" {
+			req.Harness = chooseDefaultHarness(n.Harnesses)
+		}
+	}
+	if err != nil {
+		return nil // whoever chooses the device says that none is there
+	}
+	req.NodeName, req.CWD = string(n.ID), cmp.Or(may[n.ID].dir, req.CWD)
+	req.executorSwitchReason = say.T(" %s 不在线，换到了 %s ", away, n.Name)
+	return nil
+}
+
 // sameRepository finds a directory of one device on another one, if a project
-// links both to the same repository.
+// links both to the same repository or both were found to have a copy of it.
 func sameRepository(ctx context.Context, h *Hub, from domain.NodeID, dir string, to domain.NodeID) (string, error) {
 	projects, err := h.store.ListProjects(ctx)
 	for _, p := range projects {
@@ -126,6 +170,23 @@ func sameRepository(ctx context.Context, h *Hub, from domain.NodeID, dir string,
 			for _, g := range p.Folders {
 				if g.NodeID == to && g.RepositoryID == f.RepositoryID {
 					return strings.TrimSuffix(g.Path+"/"+rest, "/"), nil
+				}
+			}
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	known, err := h.repoState(ctx)
+	for _, g := range known.groups() {
+		for _, f := range g.Locations {
+			rest, inside := strings.CutPrefix(dir+"/", f.Path+"/")
+			if f.Node != from || !inside {
+				continue
+			}
+			for _, c := range g.Locations {
+				if c.Node == to && !c.DiscoveryOnly {
+					return strings.TrimSuffix(c.Path+"/"+rest, "/"), nil
 				}
 			}
 		}
