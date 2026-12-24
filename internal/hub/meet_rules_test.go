@@ -94,3 +94,27 @@ func TestTheMeetingIsNoUnfinishedWork(t *testing.T) {
 		t.Fatalf("what he asked for there is left out: %v", ids)
 	}
 }
+
+// A turn that goes on by itself after its device started again has no more to work
+// with than before.
+func TestAStepOfTheMeetingGoesOnWithItsOneTool(t *testing.T) {
+	f := newMeeting(t)
+	f.talked()
+	f.press(200, map[string]any{"action": "allow", "days": 30, "devices": []string{"nod_desk"}})
+	again := func(n int) (was, now protocol.DispatchCommandParams) {
+		t.Helper()
+		was = f.desk.dispatched(n)
+		f.desk.event(was.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": was.CommandID, "cli_session_ref": "native-" + string(was.SessionID), "checkpoint_ready": true})
+		f.desk.drop()
+		f.desk.connect()
+		if now = f.desk.dispatched(n + 1); now.PriorCommandID != was.CommandID || now.OnlyTool != was.OnlyTool || now.HistoryDays != was.HistoryDays || now.PermissionMode != domain.PermPlan {
+			t.Fatalf("was held to %q for %d days, goes on with %q for %d as %+v", was.OnlyTool, was.HistoryDays, now.OnlyTool, now.HistoryDays, now)
+		}
+		return was, now
+	}
+	_, reader := again(2)
+	f.desk.answers(reader, "- 先说结论。原话「先说结论」")
+	if was, _ := again(4); was.OnlyTool != protocol.MeetTool {
+		t.Fatalf("not the draft: %+v", was)
+	}
+}

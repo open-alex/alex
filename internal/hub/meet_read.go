@@ -273,6 +273,17 @@ func readersLimit(ctx context.Context, h *Hub, p protocol.DispatchCommandParams)
 	return protocol.HistoryTool, 1
 }
 
+// singleTool is what a turn is held to that goes on once its device is back.
+func singleTool(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.SessionID) string {
+	h.mu.Lock()
+	only := h.turnPrompt[sid].onlyTool
+	h.mu.Unlock()
+	if m, _ := meetingNow(ctx, h); only == "" && m.Thread == tid && m.State == meetWriting && m.Note == "" {
+		only = protocol.MeetTool // the Hub started again as well
+	}
+	return only
+}
+
 // historyAsked is called by the device before it hands out a page. It says
 // whether the owner still agrees, and takes down how much there was.
 func historyAsked(ctx context.Context, h *Hub, th domain.Thread, raw json.RawMessage) (any, error) {

@@ -254,6 +254,8 @@ test.describe("首页的招呼让得开", () => {
     await page.goto("/");
     await expect(button(page, "先不用")).toBeVisible();
     await send(page, "帮我整理下载目录");
+    await expect(page.getByText("你好，我是 Alex。"), "派了活，招呼就让开").toHaveCount(0);
+    await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
     await expect(page.getByText("ack: 帮我整理下载目录")).toBeVisible();
     await home.click();
     await expect(box(page)).toBeVisible();
