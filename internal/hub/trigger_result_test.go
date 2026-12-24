@@ -153,7 +153,7 @@ func TestTaskADayLateIsLetGo(t *testing.T) {
 
 // The computer slept for days. Of the times that passed, the latest is made up for if that
 // was within a day, and nothing else is: then the task goes on as it is planned.
-func TestTaskThatSleptForDaysMakesUpForTheLastTime(t *testing.T) {
+func TestTaskADayLateMakesUpForTheLastTime(t *testing.T) {
 	day := func(d, hour, minute int) time.Time { return time.Date(2026, 12, d, hour, minute, 0, 0, time.Local) }
 	for name, c := range map[string]struct {
 		kind, expr string
