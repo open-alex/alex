@@ -807,7 +807,7 @@ func TestWhatAWaitLeadsToReachesFeishu(t *testing.T) {
 		asks(t, h, cmd, args)
 		mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "好的"}))
 		mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
-		waitForCondition(t, 5*time.Second, func() bool { return mustThread(t, h, cmd.ThreadID).Status == "completed" }, "the first turn to end")
+		waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), cmd.ThreadID) }, "the first turn to end")
 		return cmd.ThreadID
 	}
 	arrives := func(t *testing.T, h *Hub, mock *mockFeishuOpenAPI, texts ...string) {
@@ -838,7 +838,7 @@ func TestWhatAWaitLeadsToReachesFeishu(t *testing.T) {
 		h.tickControls(t.Context())
 		wake := mac.dispatched(2)
 		mac.event(wake.SessionID, protocol.EventSessionError, ending(wake, map[string]any{"error_class": "quota_exhausted", "message": "usage limit reached"}))
-		waitForCondition(t, 5*time.Second, func() bool { return mustThread(t, h, wake.ThreadID).Status != "running" }, "the turn to end")
+		waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), wake.ThreadID) }, "the turn to end")
 		h.tickControls(t.Context())
 		arrives(t, h, mock, "到点了：继续整理日志", "这次没跑成")
 	})
@@ -856,7 +856,7 @@ func TestWhatAWaitLeadsToReachesFeishu(t *testing.T) {
 			answers := func(cmd protocol.DispatchCommandParams, text string) {
 				mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": text}))
 				mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
-				waitForCondition(t, 5*time.Second, func() bool { return mustThread(t, h, cmd.ThreadID).Status == "completed" }, "the turn to end")
+				waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), cmd.ThreadID) }, "the turn to end")
 			}
 			cmd := mac.dispatched(2)
 			arrives(t, h, mock, "到点了：继续整理日志")
