@@ -653,6 +653,9 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 	} else if len(names) > 0 {
 		return res, say.Errorf("主仓库里没有检出 %s，没提交的改动带不过去。先在对话的目录里提交（要用 git add --sparse），再合并", someFiles(names))
 	}
+	if err := repo.sameRules(ctx, live, loose); err != nil {
+		return res, err
+	}
 	incoming, err := live.changed(ctx, base, tree)
 	if err != nil {
 		return res, err
@@ -687,6 +690,9 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 			return res, err
 		}
 		res.MergedCommit = true
+		if err := repo.sameRules(ctx, live, loose); err != nil { // the commits may have brought others
+			return res, say.Errorf("提交已经合入主仓库，但没提交的改动套不上，都还在这条对话的目录里：%w", err)
+		}
 	}
 	if len(loose) > 0 {
 		if err := applyPatch(ctx, repo, patch, "--check"); err != nil && res.MergedCommit {
@@ -709,6 +715,10 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 			return res, say.Errorf("改动没能都写进去，完整的还在这条对话的目录里。%s：%w", repo.leftBy(ctx), err)
 		}
 		res.AppliedPatch, res.CopiedFiles = true, untracked
+	}
+	if err := repo.sameFilters(ctx, live, incoming); err != nil {
+		res.Problem = err.Error()
+		return res, nil
 	}
 	if keep {
 		return res, nil
@@ -822,6 +832,57 @@ func (g gitDir) notCheckedOut(ctx context.Context, changes []Change) ([]string, 
 	}
 	g.flags = append(slices.Clip(g.flags), "--literal-pathspecs")
 	return g.list(ctx, slices.Concat([]string{"ls-files", "-z", "--"}, names)...)
+}
+
+// sameRules refuses changes that would not come out the same. git apply goes by the
+// rules that are checked out here before it begins, and by no others.
+func (g gitDir) sameRules(ctx context.Context, own gitDir, loose []Change) error {
+	g.index = own.index + ".none"
+	names, err := g.otherwise(ctx, own, loose, "filter", "text", "eol", "crlf", "ident", "working-tree-encoding")
+	if err == nil && len(names) > 0 {
+		err = say.Errorf("%s 在主仓库里的过滤或换行规则（.gitattributes）和这条对话的目录里不一样，或者没有检出，没提交就合过去会变样，比如 Git LFS 的文件只剩一行指针。先在对话的目录里提交规则和文件，再合并", someFiles(names))
+	}
+	return err
+}
+
+// sameFilters finds what this checkout has got only as Git keeps it, for want of a
+// filter.
+func (g gitDir) sameFilters(ctx context.Context, own gitDir, incoming []Change) error {
+	names, err := g.otherwise(ctx, own, incoming, "filter")
+	if err == nil && len(names) > 0 {
+		err = say.Errorf("主仓库里没有 %s 的过滤规则（.gitattributes），那里只有过滤后的样子，比如 Git LFS 的一行指针。先在主仓库补回规则、重新检出这些文件，再清理这个目录", someFiles(names))
+	}
+	return err
+}
+
+// otherwise lists the files that own has other rules for. One without a filter
+// there is as it should be when only filters are asked for.
+func (g gitDir) otherwise(ctx context.Context, own gitDir, changes []Change, rules ...string) (names []string, err error) {
+	var input strings.Builder
+	for _, c := range changes {
+		if c.Is.Blob != "" && c.Is.Mode != gitlink {
+			input.WriteString(c.Path + "\x00")
+		}
+	}
+	if input.Len() == 0 {
+		return nil, nil
+	}
+	args := slices.Concat([]string{"check-attr", "-z", "--stdin"}, rules)
+	here, err := g.ask(ctx, input.String(), args...)
+	if err != nil {
+		return nil, err
+	}
+	there, err := own.ask(ctx, input.String(), args...)
+	if err != nil {
+		return nil, err
+	}
+	is := strings.Split(here, "\x00")
+	for i, rule := range strings.Split(there, "\x00") {
+		if i%3 == 2 && rule != is[i] && (len(rules) > 1 || rule != "unspecified" && rule != "unset") {
+			names = append(names, is[i-2])
+		}
+	}
+	return slices.Compact(names), nil
 }
 
 func applyPatch(ctx context.Context, repo gitDir, patch []byte, flags ...string) error {

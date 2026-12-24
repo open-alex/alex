@@ -454,6 +454,60 @@ func TestMergeLetsGoOfWhatAFilterGivesBack(t *testing.T) {
 	}
 }
 
+// git apply writes files by the rules the owner has checked out. By others they
+// would come out as something else, such as the line that points to them.
+func TestMergeWithOtherRules(t *testing.T) {
+	t.Parallel()
+	const first = "git config filter.rot.clean 'tr a-z n-za-m'; git config filter.rot.smudge 'tr a-z n-za-m'; git config filter.rot.required true; echo b > b.bin; "
+	const rule, file = "echo '*.bin filter=rot' > .gitattributes; ", "echo c > c.bin; "
+	for name, c := range map[string]struct {
+		first, own, repo, names string
+		merged, pointer         bool
+	}{
+		"both are new":               {first: first, own: rule + file, names: "c.bin"},
+		"both are staged":            {first: first, own: rule + file + "git add .gitattributes c.bin", names: "c.bin"},
+		"one more rule":              {first: first + rule, own: "echo '*.psd filter=rot' >> .gitattributes; echo c > c.psd", names: "c.psd"},
+		"rules further down":         {first: first, own: "mkdir in; cd in; " + rule + file, names: "in/c.bin"},
+		"only the file is left":      {first: first, own: rule + "git add .gitattributes; git commit -qm rule; " + file, names: "c.bin"},
+		"the rules are gone":         {first: first + rule, own: "rm .gitattributes; echo d > b.bin; " + file, names: "b.bin、c.bin"},
+		"gone since the last commit": {first: first, own: rule + "git add .gitattributes; git commit -qm rule; true > .gitattributes; " + file, names: "c.bin", merged: true},
+		"the owner's are gone":       {first: first + rule, own: file, repo: "git rm -q .gitattributes; rm b.bin; git checkout -q b.bin; git commit -qm gone", names: "c.bin", pointer: true},
+		"other line ends":            {first: "printf 'a\\r\\n' > a.bat; ", own: "echo '*.bat text eol=crlf' > .gitattributes; printf 'a\\r\\nb\\r\\n' > a.bat; printf 'n\\r\\n' > n.bat", names: "a.bat、n.bat"},
+		"a rule for something else":  {first: first, own: "echo '*.psd filter=rot' > .gitattributes; " + file},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := newOwnDir(t, c.first)
+			o.own(c.own)
+			o.repo(c.repo)
+			before, want := look(t, o.RepoRoot), look(t, o.WorktreePath)
+			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			if c.names != "" {
+				if err == nil || !strings.Contains(err.Error(), c.names+" 在主仓库里的过滤或换行规则") || res.MergedCommit != c.merged || res.AppliedPatch {
+					t.Fatalf("%+v, %v", res, err)
+				}
+				if !c.merged {
+					wantOnly(t, nil, before, look(t, o.RepoRoot), nil)
+				}
+				o.own("git add -A; git commit -qm 'rules and files'") // as it says
+				res, err = MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			}
+			if c.pointer {
+				if err != nil || res.Cleaned || !strings.Contains(res.Problem, "主仓库里没有 "+c.names+" 的过滤规则") {
+					t.Fatalf("%+v, %v", res, err)
+				}
+				o.repo(rule + "git add .gitattributes; git commit -qm back; rm *.bin; git checkout -q .")
+				err = CleanWorktree(t.Context(), o.WorktreeRecord, false, "")
+				res.Cleaned = true
+			}
+			if err != nil || !res.Cleaned || isDir(o.WorktreePath) {
+				t.Fatalf("%+v, %v", res, err)
+			}
+			wantOnly(t, nil, want, look(t, o.RepoRoot), nil)
+		})
+	}
+}
+
 func TestMergeSaysHowFarItGot(t *testing.T) {
 	t.Parallel()
 	o := newOwnDir(t, "mkdir locked; echo a > locked/a; echo b > b")
