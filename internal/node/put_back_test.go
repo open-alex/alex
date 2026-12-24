@@ -1,6 +1,7 @@
 package node
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -559,4 +560,128 @@ func TestPutBackWithinWhatTheDeviceIsFor(t *testing.T) {
 	put(t, r.d.cfg.NodeDir, "project-roots.json", `["`+elsewhere+`"]`)
 	r.wantFiles("added new.txt +1 -0")
 	r.wantBack("new.txt")
+}
+
+// Some of it has gone to the owner, and the conversation goes on in its copy. What it
+// has changed since goes to him the next time, be it back to how it began. What he has
+// got already is his, whatever he makes of it.
+func TestPutBackOnceMore(t *testing.T) {
+	t.Parallel()
+	const first = "printf '1\\n2\\n3\\n4\\n5\\n6\\n7\\n' > t; echo old > old; echo 100 > price; echo one > clash; "
+	const work = "sed s/1/one/ t > x; mv x t; echo new > new; mkdir in; printf 'a\\0b' > in/bin; rm old; echo 200 > price"
+	const clash = "; echo its > clash" // he has changed it too
+	for name, c := range map[string]struct {
+		own, repo         string // before the first time
+		then, meanwhile   string // and what the two do after it
+		files, both, less []string
+		left              string
+		want              string // of his directory in the end
+		older             bool   // in a copy of an older version as well
+	}{
+		"goes on in all of it": {older: true, own: work, then: "sed s/7/seven/ t > x; mv x t; echo newer > new; printf 'c\\0d' > in/bin; chmod +x in/bin; echo back > old; echo 300 > price",
+			files: []string{"in/bin", "new", "old", "price", "t"}, want: "test -x in/bin; test $(cat new) = newer; test $(cat old) = back; test $(cat price) = 300; grep -q one t; grep -q seven t"},
+		"with one that does not go": {own: work + clash, repo: "echo his > clash", then: "echo newer > new; echo his > clash",
+			files: []string{"new"}, want: "test $(cat new) = newer; test $(cat clash) = his"},
+		"has it as it was again": {older: true, own: work, then: "echo 100 > price; echo old > old; git checkout -q t; rm -r new in",
+			files: []string{"in/bin", "new", "old", "price", "t"}, less: []string{"in/bin", "new"}, want: "test $(cat price) = 100; test $(cat old) = old; test ! -e new; test ! -e in; grep -q 1 t"},
+		"with one that has never gone": {own: work + clash, repo: "echo his > clash", then: "echo 100 > price; rm new",
+			files: []string{"new", "price"}, less: []string{"new"}, left: "clash", want: "test $(cat price) = 100; test ! -e new; test $(cat clash) = his"},
+		"gives one another name": {own: work, then: "mv new newer; mv in/bin in/tool", files: []string{"in/bin", "in/tool", "new", "newer"},
+			less: []string{"in/bin（改名为 in/tool）", "new（改名为 newer）"}, want: "test ! -e new; test ! -e in/bin; test -e in/tool; test $(cat newer) = new"},
+		"has Git ignore one": {own: work, then: "echo new > .gitignore; echo /in >> .gitignore; echo more >> new",
+			files: []string{".gitignore", "new"}, want: "grep -q more new; test -e in/bin"},
+		"in the place of one": {own: work, then: "rm new; mkdir new; echo x > new/x", files: []string{"new", "new/x"}, less: []string{"new"}, want: "test -e new/x"},
+		"he has gone on in it": {own: work, meanwhile: "echo mine > price; printf 'e\\0f' > in/bin; echo mine > old; sed s/7/his/ t > x; mv x t",
+			want: "test $(cat price) = mine; test $(cat old) = mine; grep -q one t; grep -q his t"},
+		"and both have": {own: work, then: "sed s/4/four/ t > x; mv x t; echo newer > new", meanwhile: "sed s/7/his/ t > x; mv x t",
+			files: []string{"new", "t"}, both: []string{"t"}, want: "grep -q one t; grep -q four t; grep -q his t"},
+		"and both have in the same place": {own: work, then: "echo 300 > price; echo newer > new", meanwhile: "echo 400 > price",
+			files: []string{"new"}, left: "price", want: "test $(cat price) = 400"},
+		"he had made something of it the first time": {older: true, own: work, repo: "sed s/7/his/ t > x; mv x t", then: "sed s/4/four/ t > x; mv x t",
+			files: []string{"t"}, both: []string{"t"}, want: "grep -q one t; grep -q four t; grep -q his t"},
+		"and it takes its own back": {own: work, repo: "sed s/7/his/ t > x; mv x t", then: "git checkout -q t",
+			files: []string{"t"}, both: []string{"t"}, want: "grep -q 1 t; grep -q his t; ! grep -q one t"},
+		"he has it as it was again": {own: work, then: "echo x > x", meanwhile: "git checkout -q price t; rm new",
+			files: []string{"new", "price", "t", "x"}, want: "test $(cat price) = 200; test -e new; grep -q one t"},
+		"nobody has done anything": {own: work, want: "test $(cat price) = 200"},
+	} {
+		for _, how := range []string{"", ", in a copy of an older version"} {
+			if how != "" && !c.older {
+				continue
+			}
+			t.Run(name+how, func(t *testing.T) {
+				t.Parallel()
+				o := newOwnDir(t, first)
+				if how == "" {
+					o = o.asGiven()
+				}
+				o.own(c.own)
+				o.repo(cmp.Or(c.repo, "true"))
+				diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, true, diff.Key); err != nil || res.Cleaned || len(res.Files) < 5 {
+					t.Fatalf("%+v, %v", res, err)
+				}
+				if diff, err := DiffWorktree(t.Context(), o.WorktreeRecord); err != nil || diff.Dirty != (len(diff.Clash) > 0) || len(diff.Files) != len(diff.Clash) {
+					t.Fatalf("still to go: %+v, %v", diff, err)
+				}
+				o.own(cmp.Or(c.then, "true"))
+				o.repo(cmp.Or(c.meanwhile, "true"))
+				before, shown := look(t, o.RepoRoot), slices.Clone(c.files)
+				if c.left != "" {
+					shown = append(shown, c.left)
+				}
+				slices.Sort(shown)
+				diff, res := o.putsBack()
+				var names []string
+				for _, f := range diff.Files {
+					names = append(names, f.Path)
+				}
+				if !slices.Equal(names, shown) || strings.Join(res.Left, " ") != c.left || !slices.Equal(res.Files, c.files) || !slices.Equal(res.Both, c.both) || !slices.Equal(res.Less, c.less) || res.Cleaned != (c.left == "") {
+					t.Errorf("shows %q, and then %+v", names, res)
+				}
+				wantOnly(t, look(t, o.RepoRoot), before, look(t, o.RepoRoot), append(c.files, "in", "new"))
+				o.repo("set -e; " + c.want)
+			})
+		}
+	}
+}
+
+// Once it is undone he has not got it, however he goes on. The copy has all of it, and
+// nobody tells the executor otherwise.
+func TestPutBackOnceMoreAfterAnUndo(t *testing.T) {
+	t.Parallel()
+	r, _, ear := newCopyRig(t)
+	keeps := func(files ...string) {
+		t.Helper()
+		diff, _ := r.ask()
+		if res, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{Keep: true, Agreed: diff.Key}); refused != "" || res.Cleaned || !slices.Equal(res.Files, files) {
+			t.Fatalf("%+v %s", res, refused)
+		}
+	}
+	r.turn("sed s/one/eins/ mine.txt > x; mv x mine.txt; echo a > new.txt", auto)
+	put(t, r.repo, "mine.txt", "one\n2\n3\n4\n5\n6\n7\nhis\n")
+	keeps("mine.txt", "new.txt")
+	r.wantUndone("mine.txt", "new.txt")
+	put(t, r.repo, "mine.txt", "one\n2\n3\nvier\n5\n6\n7\nhis\n")
+	keeps("mine.txt", "new.txt")
+	r.wantText("mine.txt", "eins\n2\n3\nvier\n5\n6\n7\nhis\n")
+
+	// Only what went last is undone.
+	r.turn("sed s/6/sechs/ mine.txt > x; mv x mine.txt; echo b >> new.txt; echo c > more.txt", resumed)
+	keeps("mine.txt", "more.txt", "new.txt")
+	r.wantUndone("mine.txt", "more.txt", "new.txt")
+	r.wantText("mine.txt", "eins\n2\n3\nvier\n5\n6\n7\nhis\n")
+	r.wantText("new.txt", "a\n")
+	r.turn("rm more.txt", resumed)
+	if told := ear.wants(t, r.own(), "你在一份副本里"); strings.Contains(told, "撤销") {
+		t.Errorf("was told %s", told)
+	}
+	if res := r.wantBack("mine.txt", "new.txt"); !res.Cleaned {
+		t.Fatalf("%+v", res)
+	}
+	r.wantText("mine.txt", "eins\n2\n3\nvier\n5\nsechs\n7\nhis\n")
+	r.wantText("new.txt", "a\nb\n")
 }

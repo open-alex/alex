@@ -72,6 +72,21 @@ func inOtherLetters(now map[string]string, name, old string) bool {
 	return runtime.GOOS == "darwin" && there && name != old && strings.EqualFold(name, old)
 }
 
+// inSmallLetters is what is there but for how the names are written, where that is
+// all the same, and for directories with nothing in them.
+func inSmallLetters(files map[string]string) map[string]string {
+	all := map[string]string{}
+	for name, is := range files {
+		if runtime.GOOS == "darwin" {
+			name = strings.ToLower(name)
+		}
+		if is != "empty directory" {
+			all[name] = is
+		}
+	}
+	return all
+}
+
 // asMade tells whether a file has what the conversation has made of it: the text, if
 // it has changed that, and the permissions, if it has changed those. The rest may be
 // whatever the owner likes.
@@ -103,7 +118,8 @@ func removals(t *testing.T, own string) (names []string) {
 // of it, and go on while it is put back or after that broke off. Every file the
 // owner had is then in its place as it was, or on the list he agreed to; what was
 // in it is still on the disk; and what the conversation did is with him or, with a
-// reason, in the copy.
+// reason, in the copy. That goes for what it does after some of it went to him as well,
+// be it to take that back, and for all of it once he has undone that.
 func TestPutBackLosesNothing(t *testing.T) {
 	t.Parallel()
 	rounds, first := 4, 1
@@ -137,6 +153,7 @@ func TestPutBackLosesNothing(t *testing.T) {
 				}
 			}()
 			git("init", "-q", "sub")
+			git("config", "maintenance.auto", "false") // it goes on by itself, and into a directory that is to be removed
 			sh(t, repo, "mkdir -p d/e data; echo a > a; echo b > b; echo da > d/a; echo de > d/e/a; echo SECRET > c.key; echo rows > data/a; printf '*.key\\n/data/\\n' > .gitignore; echo s > sub/a; echo K > sub/c.key; echo '*.key' > sub/.gitignore")
 			sh(t, repo, "(cd sub; "+commitAll+"); git add -A 2>/dev/null; "+commitAll)
 			sh(t, owner.out, "mkdir d; echo OUT > a; echo OUTD > d/a; echo OUTK > c.key")
@@ -158,11 +175,13 @@ func TestPutBackLosesNothing(t *testing.T) {
 			if err := d.journal.RecordWorktree(t.Context(), own, repo, "ses"); err != nil {
 				t.Fatal(err)
 			}
-			began := look(t, own)
+			began, old := look(t, own), filepath.Join(t.TempDir(), "old")
+			sh(t, own, "cp -Rp . '"+old+"'")
 			acts("the conversation", it, 2+it.IntN(7))
 			acts("the owner", owner, max(0, owner.IntN(5)-2))
 			mixed := map[string]bool{}  // of both, and nothing more is to be done about them
 			came := map[string]string{} // what he has once had as the conversation made it is his to go on with
+			went := map[string]bool{}   // and this was brought to him last, with a file of that name or without
 			for try := range 8 {
 				diff, err := d.turnChanges(t.Context(), "ses", "")
 				if err != nil {
@@ -202,24 +221,17 @@ func TestPutBackLosesNothing(t *testing.T) {
 					}
 					return nil
 				}
-				died := true
+				died, keep := true, owner.IntN(2) == 0
 				var res WorktreeMergeResult
 				func() {
 					defer func() { _ = recover() }()
-					res, err = d.putBack(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Agreed: diff.Key})
+					res, err = d.putBack(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Keep: keep, Agreed: diff.Key})
 					died = false
 				}()
 				d.onUndo = nil
 				maps.Copy(mixed, named(spelled(since, began), res.Both...))
 				did = append(did, fmt.Sprintf("put back %d: died %v, %+v, %v", try, died, res, err))
 				now := look(t, repo)
-				if !died && err == nil {
-					for name, is := range theirs {
-						if alike(now[name], is) {
-							came[name] = is
-						}
-					}
-				}
 				wantHeld(t, before, all())
 				if !res.Cleaned {
 					wantOnly(t, nil, theirs, look(t, own), nil)
@@ -261,14 +273,24 @@ func TestPutBackLosesNothing(t *testing.T) {
 						}
 					}
 					for name, is := range theirs {
-						if alike(is, began[name]) || is == "empty directory" || came[name] == is || mixed[name] || left[name] || slices.ContainsFunc(ignored, func(i string) bool { return i == name || strings.HasSuffix(i, "/") && strings.HasPrefix(name, i) }) ||
+						base, had := came[name]
+						if !had {
+							base = began[name]
+						}
+						if alike(is, base) || is == "empty directory" || mixed[name] || left[name] || slices.ContainsFunc(ignored, func(i string) bool { return i == name || strings.HasSuffix(i, "/") && strings.HasPrefix(name, i) }) ||
 							slices.ContainsFunc(res.Left, func(l string) bool { return strings.HasSuffix(l, "/") && strings.HasPrefix(name, l) }) {
 							continue
 						}
 						if !alike(now[name], is) && !alike(now[his(name)], is) && !slices.ContainsFunc(slices.Collect(maps.Keys(began)), func(was string) bool {
 							return (was == name || inOtherLetters(theirs, name, was)) && asMade(began[was], is, now[name])
-						}) {
+						}) && !asMade(base, is, now[name]) {
 							t.Errorf("%s of the conversation is %q, he has %q", name, is, now[his(name)])
+						}
+					}
+					for name, was := range went {
+						is, has := now[name]
+						if _, there := theirs[name]; was && !there && has && is != "empty directory" && !mixed[name] && !left[name] && !inOtherLetters(theirs, spelled(theirs, nil)(name), name) {
+							t.Errorf("the conversation has taken %s back, he still has %q, and nothing says why", name, is)
 						}
 					}
 					for _, name := range removed {
@@ -281,7 +303,7 @@ func TestPutBackLosesNothing(t *testing.T) {
 							t.Errorf("the conversation has removed %s, he has it in Git, and nothing says why", name)
 						}
 					}
-					if !slices.Equal(diff.Clash, res.Left) || !slices.Equal(diff.Less, res.Less) || !slices.Equal(diff.Both, res.Both) || res.Cleaned != (len(res.Left)+len(res.Problem) == 0) {
+					if !slices.Equal(diff.Clash, res.Left) || !slices.Equal(diff.Less, res.Less) || !slices.Equal(diff.Both, res.Both) || res.Cleaned != (!keep && len(res.Left)+len(res.Problem) == 0) {
 						t.Errorf("not what was announced: %+v", diff)
 					}
 					for _, name := range res.Left {
@@ -296,7 +318,43 @@ func TestPutBackLosesNothing(t *testing.T) {
 				if t.Failed() || res.Cleaned || !isDir(own) {
 					return
 				}
+				had, brought := maps.Clone(came), maps.Clone(went)
+				if !died && err == nil {
+					for name, is := range theirs {
+						if alike(now[name], is) {
+							came[name] = is
+						}
+					}
+					for _, name := range res.Files {
+						came[name] = theirs[name]
+						_, went[name] = theirs[name]
+					}
+				}
+				if !died && !meddled && err == nil && len(res.Files) > 0 && owner.IntN(3) == 0 {
+					plan, no := d.undoTurn(t.Context(), protocol.TurnUndoRequest{SessionID: "ses"})
+					if no == nil {
+						plan, no = d.undoTurn(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Turn: plan.Turn})
+					}
+					did = append(did, fmt.Sprintf("undone: %+v, %v", plan, no))
+					// What Git sees no change in, as other letters, leaves the one before to be undone.
+					names := func(list []string) string {
+						return strings.ToLower(strings.Join(slices.Sorted(slices.Values(list)), "\n"))
+					}
+					if plan.Done && names(slices.Concat(plan.Back, plan.Removed, plan.Kept)) == names(res.Files) {
+						came, went = had, brought
+						if len(plan.Kept) == 0 {
+							wantOnly(t, nil, inSmallLetters(since), inSmallLetters(look(t, repo)), nil)
+						}
+					}
+				}
 				acts("the owner, again", owner, owner.IntN(2))
+				acts("the conversation, again", it, it.IntN(3))
+				for _, name := range slices.Sorted(maps.Keys(look(t, own))) {
+					if name != ".git" && !strings.HasPrefix(name, "sub") && it.IntN(8) == 0 {
+						did = append(did, "as it began: "+name)
+						sh(t, own, "rm -rf '"+name+"'; [ ! -e '"+old+"/"+name+"' ] || cp -Rp '"+old+"/"+name+"' '"+name+"'")
+					}
+				}
 			}
 		})
 	}

@@ -446,11 +446,26 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, seen stri
 		}
 		res.Files, res.Both, res.Less = s.going()
 	}
-	if keep {
-		return res, nil
-	} else if !s.lets() {
+	if !keep {
+		rec.done(ctx, s, commits, itsGit, before, &res)
+	}
+	if len(res.Files) > 0 && !res.Cleaned { // the conversation may go on in it
+		tree, err := s.own.with(ctx, s.given, s.work(func(p *piece) bool { return p.why == "" }), is)
+		if err == nil {
+			err = rec.gives(ctx, s.beginning, s.own, tree, s.given)
+		}
+		if err != nil {
+			Log.Printf("%s may be told that he has changed what he has got from %s: %v", rec.RepoRoot, rec.WorktreePath, err)
+		}
+	}
+	return res, nil
+}
+
+// done does away with a copy if the owner has all of it by now, or says why it stays.
+func (rec WorktreeRecord) done(ctx context.Context, s *standing, commits int, itsGit, before string, res *WorktreeMergeResult) {
+	if !s.lets() {
 		res.Problem = s.stays
-		return res, nil
+		return
 	}
 	if rec.hook != nil {
 		_ = rec.hook("compare", 0) // all of it is in by now
@@ -460,21 +475,22 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, seen stri
 		if err != nil {
 			res.Problem = say.T("放好以后没能再逐个比一遍（%s），所以副本留着", trouble(err))
 		}
-		return res, nil
+		return
 	}
 	if commits > 0 {
+		own := gitDir{root: rec.WorktreePath}
 		if _, err := own.run(ctx, "update-ref", keptRef+sanitizeRefSegment(filepath.Base(own.root)), "HEAD"); err != nil {
 			res.Problem = err.Error()
-			return res, nil
+			return
 		}
 		res.Commits = commits
 	}
 	rec.back = true
-	if err = discard(ctx, rec, itsGit, before); err != nil {
+	err := discard(ctx, rec, itsGit, before)
+	if err != nil {
 		res.Problem = err.Error()
 	}
 	res.Cleaned = err == nil
-	return res, nil
 }
 
 // CleanWorktree removes the directory of a session. Unless forced to, it keeps

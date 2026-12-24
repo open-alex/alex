@@ -223,7 +223,13 @@ for (const width of [390, 1066])
     await expect(going).toContainText("out.log");
     await button(panel, "确认放回去").click();
     await expect.poll(() => repo.read("calc.go")).toBe(after);
-    await expect.poll(() => repo.git("worktree", "list", "--porcelain").split("worktree ").length).toBe(2);
+    await expect.poll(() => {
+      try {
+        return repo.git("worktree", "list", "--porcelain").split("worktree ").length;
+      } catch {
+        return 0; // one is just being taken away, and Git cannot tell
+      }
+    }).toBe(2);
   });
 
 test("看过清单之后，要一起删掉的目录里又多了文件，名字没变也要重新确认", async ({ page, onMachine, repo }) => {

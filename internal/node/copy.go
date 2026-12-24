@@ -122,7 +122,13 @@ func (g gitDir) uncommit(ctx context.Context, head, start string) error {
 	return err
 }
 
-const exactCopy = "alex copy, byte for byte"
+// What the snapshot of a copy says of itself. One of an older version has none, until
+// some of it has gone to the owner.
+const (
+	exactCopy = "alex copy, byte for byte"
+	olderCopy = "alex older copy"
+	givenSome = ", some of it given to the owner"
+)
 
 // begun looks at a new copy the way it is looked at later. Should it not hold all
 // that it was to hold, as with two names that are one file here, then what it
@@ -141,7 +147,7 @@ func begun(ctx context.Context, own gitDir, tree, start, message string) error {
 	if err := copyIndex(index, own.index); err != nil {
 		return err
 	}
-	here, err := own.since(ctx, start, "")
+	here, err := own.since(ctx, start, start, "")
 	if err != nil {
 		return err
 	}
@@ -210,10 +216,62 @@ func (g gitDir) filters(ctx context.Context, besides ...string) (bool, error) {
 	return len(some) > 0, err
 }
 
-// begunFrom is the snapshot a copy was made from. Those of an older version have none.
-func (rec WorktreeRecord) begunFrom(ctx context.Context) string {
-	commit, _ := gitDir{root: rec.RepoRoot}.run(ctx, "rev-parse", "--verify", "-q", refOfCopy(rec.WorktreePath)+"^{commit}")
-	return commit
+// beginning is what the owner and the conversation have in common. The repository
+// keeps it under one name for as long as there is the copy.
+type beginning struct {
+	kind   string
+	start  string // the snapshot the copy was made from
+	given  string // the same with what the owner has got since, just as the copy had it then
+	before string // that before he got something the last time
+}
+
+func (rec WorktreeRecord) beginning(ctx context.Context) (b beginning, err error) {
+	repo := gitDir{root: rec.RepoRoot}
+	said, _ := repo.run(ctx, "log", "-1", "--format=%H%n%s%n%P", refOfCopy(rec.WorktreePath), "--")
+	if said == "" {
+		b.kind = olderCopy
+		b.start, err = gitDir{root: rec.WorktreePath}.run(ctx, "merge-base", cmp.Or(repo.head(ctx), "HEAD"), "HEAD")
+		b.given = b.start
+		return b, err
+	}
+	of := strings.SplitN(said+"\n\n", "\n", 3)
+	b.start, b.given, b.kind = of[0], of[0], of[1]
+	if kind, some := strings.CutSuffix(b.kind, givenSome); some {
+		onto := append(strings.Fields(of[2]), "")
+		b.kind, b.start, b.before = kind, onto[0], onto[1]
+	}
+	return b, nil
+}
+
+// gives has the repository keep that the owner has got something of a copy: a tree of
+// from, which may have it outside of the repository so far.
+func (rec WorktreeRecord) gives(ctx context.Context, b beginning, from gitDir, tree, before string) error {
+	given, err := from.commit(ctx, tree, b.kind+givenSome, b.start, before)
+	if err != nil {
+		return err
+	}
+	repo := gitDir{root: rec.RepoRoot}
+	give, keep := from.command(ctx, "pack-objects", "--revs", "--stdout", "-q"), repo.command(ctx, "index-pack", "--stdin")
+	give.Stdin = strings.NewReader(given + "\n^" + b.given + "\n^" + b.start + "\n")
+	if keep.Stdin, err = give.StdoutPipe(); err == nil {
+		err = give.Start()
+	}
+	if err == nil {
+		err = errors.Join(keep.Run(), give.Wait())
+	}
+	if err == nil {
+		_, err = repo.run(ctx, "update-ref", refOfCopy(rec.WorktreePath), given)
+	}
+	return err
+}
+
+// takesBack is for when he no longer has what he got last.
+func (rec WorktreeRecord) takesBack(ctx context.Context) (some bool, err error) {
+	b, err := rec.beginning(ctx)
+	if err != nil || b.given == b.start {
+		return false, err
+	}
+	return true, rec.gives(ctx, b, gitDir{root: rec.RepoRoot}, cmp.Or(b.before, b.start)+"^{tree}", "")
 }
 
 // exactly puts what files hold, byte for byte, in the place of what Git takes
@@ -285,27 +343,40 @@ func is(c Change) entry  { return c.Is }
 // showCopy lists what the owner's directory does not have yet, and what putting it
 // back does.
 func (s *standing) showCopy(ctx context.Context, out *WorktreeDiff) error {
-	var work []Change
-	for _, p := range s.pieces {
-		if p.in {
-			continue
-		}
-		if p.from != "" {
-			work = append(work, Change{Path: p.from, Was: p.Was})
-		}
-		work = append(work, Change{Path: p.Path, Was: p.Was, Is: p.shown})
-	}
+	work := s.work(func(p *piece) bool { return !p.in })
 	out.Whole, out.Dirty = true, len(s.left()) > 0
 	out.Clash, out.Why = s.clash()
 	all, both, less := s.going()
 	out.Goes, out.Both, out.Less = len(all), both, less
 	out.Stays, out.Key = s.stays, s.key()
 	out.Ignored, out.IgnoredKey = s.ignored, s.own.keyOf(s.ignored)
-	tree, err := s.own.with(ctx, s.start, work, is)
+	from, err := s.start, error(nil)
+	if s.given != s.start {
+		from, err = s.own.with(ctx, from, work, was)
+	}
+	if err != nil {
+		return err
+	}
+	tree, err := s.own.with(ctx, from, work, is)
 	if err == nil {
-		out.Files, out.Diff, out.Clipped, err = s.own.between(ctx, s.start, tree)
+		out.Files, out.Diff, out.Clipped, err = s.own.between(ctx, from, tree)
 	}
 	return err
+}
+
+// work is what the conversation has made of some files, as Git has them.
+func (s *standing) work(of func(*piece) bool) (work []Change) {
+	for _, p := range s.pieces {
+		c := Change{Path: p.Path, Was: p.Was, Is: p.shown}
+		if !of(p) {
+			continue
+		} else if p.from != "" {
+			work = append(work, Change{Path: p.from, Was: p.Was})
+			c.Was = entry{}
+		}
+		work = append(work, c)
+	}
+	return work
 }
 
 // committed counts the commits made in a copy that the owner's branch has not.
@@ -389,7 +460,7 @@ func (d *Daemon) ownCopy(ctx context.Context, sid domain.SessionID) (rec Worktre
 // an older version was always worked in from its top, and a resumed executor
 // cannot find its conversation from another place.
 func (rec WorktreeRecord) inside(ctx context.Context, dir string) string {
-	if rec.begunFrom(ctx) == "" {
+	if b, err := rec.beginning(ctx); err != nil || b.kind == olderCopy {
 		return rec.WorktreePath
 	}
 	if to, err := filepath.EvalSymlinks(dir); err == nil {

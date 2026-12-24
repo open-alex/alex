@@ -55,11 +55,12 @@ func (p *piece) arrives() bool {
 // putting it back does there. Whatever is announced and whatever is done is read
 // off this one look, so that they are the same.
 type standing struct {
-	own     gitDir // the copy, with its files in the index; nothing of it is left in the repository
-	plain   gitDir // the owner's directory, with what Git is told to make of files on their way out
-	root    string // the owner's directory
-	start   string // what both began as
-	tree    string // the copy now
+	beginning
+	has     map[string]entry // what the owner has got of the copy before, as it was there then
+	own     gitDir           // the copy, with its files in the index; nothing of it is left in the repository
+	plain   gitDir           // the owner's directory, with what Git is told to make of files on their way out
+	root    string           // the owner's directory
+	tree    string           // the copy now
 	pieces  []*piece
 	inside  []string          // in repositories within the copy, which Git does not tell of
 	moved   map[string]string // files that have another name by now
@@ -105,22 +106,10 @@ func (p *piece) reason() string {
 	return say.T(reasons[p.why])
 }
 
-// beginning is the snapshot a copy was made from, and whether that has the files
-// byte for byte. A copy of an older version began as a commit.
-func (rec WorktreeRecord) beginning(ctx context.Context) (start string, exact bool, err error) {
-	repo := gitDir{root: rec.RepoRoot}
-	if start = rec.begunFrom(ctx); start == "" {
-		start, err = gitDir{root: rec.WorktreePath}.run(ctx, "merge-base", cmp.Or(repo.head(ctx), "HEAD"), "HEAD")
-		return start, false, err
-	}
-	message, err := repo.run(ctx, "log", "-1", "--format=%s", start)
-	return start, message == exactCopy, err
-}
-
 func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(), err error) {
-	s := &standing{root: rec.RepoRoot, names: spelling{}, modes: map[string]fs.FileMode{}}
-	copied, exact := gitDir{root: rec.WorktreePath}, false
-	if s.start, exact, err = rec.beginning(ctx); err != nil {
+	s := &standing{root: rec.RepoRoot, has: map[string]entry{}, names: spelling{}, modes: map[string]fs.FileMode{}}
+	copied := gitDir{root: rec.WorktreePath}
+	if s.beginning, err = rec.beginning(ctx); err != nil {
 		return nil, nil, err
 	}
 	index, err := copied.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
@@ -138,14 +127,15 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 	}()
 	s.plain = gitDir{root: rec.RepoRoot, env: s.own.env}
 	known, look := "", lookAt(ctx, rec.RepoRoot)
-	if exact = exact && look.Exact != ""; exact {
+	exact := s.kind == exactCopy && look.Exact != ""
+	if exact {
 		as := look.dir(copied.root)
 		s.own.flags, s.own.env = as.flags, append(as.env, s.own.env...)
 		if known, err = copied.known(ctx); err != nil {
 			return nil, nil, err
 		}
 	}
-	here, err := s.own.since(ctx, s.start, known)
+	here, err := s.own.since(ctx, s.start, s.given, known)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -156,6 +146,11 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 	}
 	if s.moved, err = s.own.moves(ctx, s.start, here.tree); err != nil {
 		return nil, nil, err
+	}
+	if s.given != s.start {
+		if work, err = s.further(ctx, work); err != nil {
+			return nil, nil, err
+		}
 	}
 	if s.ignored, err = s.own.ignoredWithin(ctx); err != nil {
 		return nil, nil, err
@@ -171,7 +166,7 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		return nil, nil, err
 	}
 	before := s.start
-	if rec.begunFrom(ctx) != "" {
+	if s.kind != olderCopy {
 		before += "^"
 	}
 	raw, first := make([]entry, len(work)), map[string]entry{}
@@ -189,8 +184,11 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		if from := here.was[c.Path]; c.Was.Blob == "" && first[from].Blob != "" {
 			p.from, p.Was = from, first[from]
 		}
+		_, had := s.has[c.Path]
 		switch {
-		case p.Is == p.Was && p.from == "", here.twice[c.Path], p.Is.Blob == "" && here.renamed(c.Path):
+		case p.Is == p.Was && p.from == "" && !had, here.twice[c.Path], p.Is.Blob == "" && here.renamed(c.Path):
+			continue
+		case had && p.Is.Blob == "" && s.own.holds(c.Path): // in other letters
 			continue
 		case c.Was.Mode == gitlink && c.Is.Blob == "": // an empty directory stood for it
 			if known, _ := s.own.run(ctx, "rev-parse", "--verify", "-q", before+":"+c.Path); known == "" {
@@ -226,6 +224,31 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		s.stays = say.T(reasons[someOnly], copied.root)
 	}
 	return s, over, s.fit(ctx)
+}
+
+// further adds the files the owner has got something of before and the conversation has
+// as they began: he has them otherwise, or had them.
+func (s *standing) further(ctx context.Context, work []Change) ([]Change, error) {
+	got, err := s.own.changed(ctx, s.start, s.given)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range got {
+		s.has[c.Path] = c.Is
+	}
+	more := maps.Clone(s.has)
+	for _, c := range work {
+		delete(more, c.Path)
+	}
+	for _, c := range got {
+		if _, ok := more[c.Path]; ok {
+			work = append(work, Change{Path: c.Path, Was: c.Was, Is: c.Was})
+		}
+	}
+	slices.SortFunc(work, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
+	moved, err := s.own.moves(ctx, s.given, s.tree)
+	maps.Copy(s.moved, moved)
+	return work, err
 }
 
 // partly tells whether Git is to check out or to fetch some of the files only.
@@ -352,12 +375,12 @@ func (r reading) renamed(name string) bool {
 // since takes down how a copy has its files now. The index begins with what was
 // there at the start, and what the conversation has added by hand: whatever Git was
 // told to ignore, a file from then is gone only if it is not there, and one it was
-// told to keep is not left out. What is new and a repository by itself is, as it
-// would come as nothing but its number; and one in a directory he has, Git does
-// not mention at all. known is the index that has read the files
-// as they were at the start: the one of the copy goes by what a filter has left of
-// them, and by their age from then on.
-func (g gitDir) since(ctx context.Context, start, known string) (r reading, err error) {
+// told to keep is not left out; nor is one the owner has got since. What is new and
+// a repository by itself is, as it would come as nothing but its number; and one in a
+// directory he has, Git does not mention at all. known is the index that has read the
+// files as they were at the start: the one of the copy goes by what a filter has left
+// of them, and by their age from then on.
+func (g gitDir) since(ctx context.Context, start, given, known string) (r reading, err error) {
 	fold, err := oneFile(filepath.Join(g.root, ".git"), filepath.Join(g.root, ".GIT"))
 	if err != nil {
 		return r, err
@@ -383,6 +406,13 @@ func (g gitDir) since(ctx context.Context, start, known string) (r reading, err 
 	}
 	if _, err := g.run(ctx, "read-tree", "--reset", start); err != nil {
 		return r, err
+	}
+	if given != start {
+		got, err := g.list(ctx, "ls-tree", "-r", "-z", given)
+		if err != nil {
+			return r, err
+		}
+		added = append(added, got...)
 	}
 	if err := g.also(ctx, added, fold); err != nil {
 		return r, err
@@ -465,9 +495,7 @@ func (g gitDir) also(ctx context.Context, files []string, fold bool) error {
 	}
 	var more strings.Builder
 	for _, line := range files {
-		if _, name, _ := strings.Cut(line, "\t"); has[letters(name)] || strings.HasPrefix(line, gitlink) || g.behind(name) {
-			continue
-		} else if info, err := os.Lstat(filepath.Join(g.root, name)); err == nil && !info.IsDir() {
+		if _, name, _ := strings.Cut(line, "\t"); !has[letters(name)] && !strings.HasPrefix(line, gitlink) && g.holds(name) {
 			more.WriteString(line + "\x00")
 		}
 	}
@@ -475,6 +503,12 @@ func (g gitDir) also(ctx context.Context, files []string, fold bool) error {
 		_, err = g.ask(ctx, more.String(), "update-index", "--add", "--replace", "-z", "--index-info")
 	}
 	return err
+}
+
+// holds tells whether there is a file by that name.
+func (g gitDir) holds(name string) bool {
+	info, err := os.Lstat(filepath.Join(g.root, name))
+	return err == nil && !info.IsDir() && !g.behind(name)
 }
 
 // unseen lists files in the place of a repository that was never checked out.
@@ -569,7 +603,7 @@ func (s *standing) compare(ctx context.Context, p *piece) (err error) {
 	}
 	if name := cmp.Or(p.from, p.Path); !s.plain.behind(name) {
 		p.at = s.names.of(s.root, name)
-		if p.now, p.mode, p.info, err = at(filepath.Join(s.root, p.at), p.Was.Blob+p.Is.Blob); err != nil {
+		if p.now, p.mode, p.info, err = at(filepath.Join(s.root, p.at), s.start); err != nil {
 			p.why = unreadable
 			return nil
 		}
@@ -577,15 +611,25 @@ func (s *standing) compare(ctx context.Context, p *piece) (err error) {
 	if p.from != "" && cased(p.from, p.at) == p.Path { // he has given it that name too
 		p.from = ""
 	}
-	base := p.Was
-	if p.now != base && defaultModes[p.now.Mode] != 0 && defaultModes[base.Mode] != 0 {
-		if base.Blob, err = s.checkedOut(ctx, p.at, base.Blob, p.now.Blob); err != nil {
-			return err
-		}
+	if p.now == p.Is && p.from == "" {
+		p.in = true
+		return nil
+	}
+	base, err := s.toHim(ctx, p, p.Was)
+	got, had := s.has[p.Path]
+	if err == nil && had && p.now != base { // else he has gone back to how it began
+		p.Was = got
+		base, err = s.toHim(ctx, p, got)
+	}
+	if err != nil {
+		return err
 	}
 	switch {
-	case p.now == p.Is && p.from == "", p.info != nil && p.info.IsDir() && p.Is.Blob == "":
+	case p.info != nil && p.info.IsDir() && p.Is.Blob == "":
 		p.in = true
+		return nil
+	case had && p.shown == p.Was && p.from == "": // he has got just this, and what he has made of it since is his
+		p.in, p.both, p.to = true, true, p.now
 		return nil
 	case p.now.Blob != "" && (p.from != "" || p.Is.Blob == "") && cased(cmp.Or(p.from, p.Path), p.at) != cmp.Or(p.from, p.Path):
 		p.why = renamed
@@ -636,6 +680,14 @@ func (g gitDir) behind(name string) bool {
 		}
 	}
 	return false
+}
+
+// toHim is a file of the conversation's the way it would be in the owner's directory.
+func (s *standing) toHim(ctx context.Context, p *piece, e entry) (_ entry, err error) {
+	if p.now != e && defaultModes[p.now.Mode] != 0 && defaultModes[e.Mode] != 0 {
+		e.Blob, err = s.checkedOut(ctx, p.at, e.Blob, p.now.Blob)
+	}
+	return e, err
 }
 
 // checkedOut is what Git makes of a file on its way to the owner's disk, which may
