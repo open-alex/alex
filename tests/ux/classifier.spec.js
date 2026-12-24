@@ -180,6 +180,7 @@ for (const entry of ["local", "domain"]) {
       await expect(button(page, "中断执行")).toBeVisible();
       const type = async (words) => {
         await box(page).fill(words);
+        await expect(button(page, "发送消息")).toBeEnabled(); // the one before is out
         await page.keyboard.press("Enter");
       };
       await type("再加一节交接");

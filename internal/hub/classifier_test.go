@@ -64,11 +64,12 @@ func newDecider(t *testing.T) *decider {
 			d.mu.Lock()
 			defer d.mu.Unlock()
 			for name, one := range q.Questions {
-				if name == decide.Device || name == decide.Project {
+				switch name {
+				case decide.Device, decide.Project:
 					d.wards = append(d.wards, one.Criteria)
-				} else if name == "earlier" {
+				case "earlier":
 					d.back = append(d.back, one.Criteria)
-				} else {
+				default:
 					d.seen = append(d.seen, q.State)
 				}
 			}
