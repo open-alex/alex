@@ -160,7 +160,7 @@ func TestAnUnheardTurnIsNotSomebodyElse(t *testing.T) {
 	turn := s.turn(tid, "接着做")
 	s.edit("login.go", "3")
 	s.stuck, s.mute = true, true
-	s.ends(turn, "done")
+	s.ends(turn, "failed")
 	turn = s.turn(other, "标题也改短")
 	s.edit("title.go", "短")
 	s.ends(turn, "done")
@@ -168,8 +168,14 @@ func TestAnUnheardTurnIsNotSomebodyElse(t *testing.T) {
 	if u := s.control(mid).Uncommitted; !slices.Equal(u.Files, []string{"login.go", "title.go"}) || len(u.Ask) > 0 {
 		t.Fatalf("%+v", u)
 	}
-	s.wants(mid, "正在做", "checking", "正在独立检查") // for that one went well, so there is nothing left half done
-	s.passes(mid)
+	if c := s.control(mid); c.Phase != "checking" { // for that one went well, so there is nothing left half done
+		t.Fatalf("停在 %s：%s", c.Phase, c.Detail)
+	}
+	s.checks("passed")
+	s.settle()
+	if left := s.left(); len(left) > 0 {
+		t.Fatalf("%v 还没提交", left)
+	}
 }
 
 // A device that starts again in the middle of a turn comes back without it, and
