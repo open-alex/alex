@@ -345,6 +345,7 @@ type SendRequest struct {
 	NodeName             string                `json:"node,omitempty"`
 	Nodes                []domain.NodeID       `json:"nodes,omitempty"`      // any of these will do
 	ProjectID            string                `json:"project_id,omitempty"` // for a new conversation
+	Repository           *namedRepository      `json:"repository,omitempty"` // the work is in it, see placeTurn
 	Tier                 string                `json:"tier,omitempty"`
 	Harness              domain.HarnessKind    `json:"harness,omitempty"`
 	Model                string                `json:"model,omitempty"`
@@ -1392,7 +1393,6 @@ func (h *Hub) Handler() http.Handler {
 
 	mux.HandleFunc("/ws/node", h.nodes.ServeWS)
 	mux.HandleFunc("/api/v1/events", h.bus.ServeSSE)
-
 	mux.HandleFunc("/api/v1/status", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

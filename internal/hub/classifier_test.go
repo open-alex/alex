@@ -59,7 +59,7 @@ func newDecider(t *testing.T) *decider {
 			d.mu.Lock()
 			defer d.mu.Unlock()
 			for name, one := range q.Questions {
-				if name == decide.Device || name == decide.Project {
+				if name == decide.Device || name == decide.Project || name == decide.Repository {
 					d.wards = append(d.wards, one.Criteria)
 				}
 			}

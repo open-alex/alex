@@ -560,3 +560,58 @@ func TestQuestionShape(t *testing.T) {
 		t.Fatal(v, id)
 	}
 }
+
+func TestRepositoriesAreSound(t *testing.T) {
+	seen := map[string]bool{}
+	for _, c := range RepositoryCases() {
+		if seen[c.Say] {
+			t.Errorf("twice: %s", c.Say)
+		}
+		seen[c.Say] = true
+		if len(c.Options) != len(c.Among)+1 {
+			t.Errorf("%s: %d options for %v", c.Say, len(c.Options), c.Among)
+		}
+		for _, want := range c.Want {
+			for id := range strings.FieldsSeq(want) {
+				if !slices.ContainsFunc(c.Options, func(o Option) bool { return o.ID == id }) {
+					t.Errorf("%s: %q is no option", c.Say, id)
+				}
+			}
+		}
+	}
+	if len(Within(nil, "跑测试")) != 0 {
+		t.Error("asked with nothing to choose from")
+	}
+}
+
+func TestLiveRepositories(t *testing.T) {
+	e := live(t)
+	var took []time.Duration
+	var off []string
+	right, missed, wrong := 0, 0, 0
+	for _, c := range RepositoryCases() {
+		from := time.Now()
+		a, err := e.Ask(t.Context(), c.Question)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Say, err)
+		}
+		took = append(took, time.Since(from))
+		ids := Named(a)
+		slices.Sort(ids)
+		choice := cmp.Or(strings.Join(ids, " "), unsaid)
+		switch {
+		case slices.Contains(c.Want, choice):
+			right++
+			continue
+		case choice == unsaid:
+			missed++
+		default:
+			wrong++
+		}
+		off = append(off, fmt.Sprintf("%s → %s %v，应为 %v", c.Say, choice, a.Odds, c.Want))
+	}
+	t.Logf("%s：判对 %d/%d，漏掉 %d，放错地方 %d；%s\n%s", e.Model, right, len(took), missed, wrong, middle(took), strings.Join(off, "\n"))
+	if wrong > 0 {
+		t.Error("放错地方不为 0")
+	}
+}

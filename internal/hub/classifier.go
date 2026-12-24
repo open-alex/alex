@@ -254,11 +254,13 @@ func choose(ctx context.Context, h *Hub, c Classifier, q decide.Question) (verdi
 	return verdict{skipped: strings.Join(skipped, say.T("；")), took: h.now().Sub(from)}, errors.New(strings.Join(skipped, say.T("；")))
 }
 
-// nameable are the devices and projects the owner may name in a sentence.
+// nameable are the devices, projects and repositories the owner may name in a
+// sentence.
 type nameable struct {
-	asked    []decide.Question
-	devices  map[string]domain.NodeID
-	projects map[string]string
+	asked        []decide.Question
+	devices      map[string]domain.NodeID
+	projects     map[string]string
+	repositories repositoryChoice
 }
 
 // placesToName leaves out what is certain already, and a question with nothing
@@ -267,12 +269,14 @@ type nameable struct {
 func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID) (p nameable) {
 	open := nodeNamed(ctx, h, req.NodeName) == "" && len(req.Labels) == 0
 	begins := given(req.CWD) == "" && req.MissionID == "" && req.ProjectID == ""
+	loose, here := open && begins, domain.NodeID("") // nothing ties it to a directory yet
 	if tid != "" {
 		last, err := h.store.GetLatestSessionByThread(ctx, tid)
 		if err == nil {
 			// The page sends along where the conversation is. That is no choice.
 			open = open || nodeNamed(ctx, h, req.NodeName) == last.NodeID
 			open, begins = open && atRest(h, last), false
+			loose, here = open && given(last.CWD) == "" && given(req.CWD) == "", last.NodeID
 		}
 	}
 	const most = 40
@@ -313,6 +317,10 @@ func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.Threa
 		}
 	}
 	p.asked = decide.Where(devices, projects, bothEnds(req.Prompt, 200))
+	if loose {
+		p.repositories = repositoriesToName(ctx, h, bothEnds(req.Prompt, 200), here, slices.Collect(maps.Values(p.projects)))
+		p.asked = append(p.asked, p.repositories.asked...)
+	}
 	return p
 }
 
@@ -346,6 +354,7 @@ func (p nameable) heed(req *SendRequest, a map[string]decide.Answer) {
 	if ids := decide.Named(a[decide.Project]); len(ids) == 1 {
 		req.ProjectID = p.projects[ids[0]]
 	}
+	req.Repository = p.repositories.meant(decide.Named(a[decide.Repository]))
 }
 
 // hearPlace is for a sentence whose conversation is certain: only the place is
