@@ -353,7 +353,14 @@ func startsOfTurns() []startOfTurn {
 				w.commandLine(words, id, picked)
 				return w.next()
 			}},
-		{"another conversation's program", others, []string{"New"}, nil, // which works in the tier of the settings here
+		{"a step of the meeting, after the owner declined on its card", there, []string{"tellConversation"}, nil,
+			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				if _, err := tellConversation(w.Context(), w.h, id, "不看以前的对话，接着聊。", words, ""); err != nil {
+					w.Fatal(err)
+				}
+				return w.next()
+			}},
+		{"another conversation's program", others, []string{"carryWords"}, nil, // which works in the tier of the settings here
 			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
 				last, err := w.h.store.GetLatestSessionByThread(w.Context(), id)
 				if err != nil {
@@ -781,6 +788,7 @@ func TestEveryStartOfATurnHasARow(t *testing.T) {
 		"startLess":           "TestWhatHasNotBegunGoesByWhatIsAllowedByThen",
 		"takeAlong":           "TestOtherWordsStillWait: a turn that runs takes the words in, with what it has",
 		"continueInterrupted": "",
+		"startReading":        "TestTheStepsOfAMeetingReadAndNobodyJudgesThem",
 		"start":               "every row whose words go to a device, through Send, sendInto or sendTogether",
 	}
 	rows := map[string]bool{}
