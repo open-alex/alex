@@ -1256,7 +1256,7 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/progress", h.progressHTTP)
 	mux.HandleFunc("/api/v1/projects/policy", h.projectPolicy)
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
-	mux.HandleFunc("/api/v1/settings/meet", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/meet", h.meetHandler)
 	mux.HandleFunc("/api/v1/settings/look", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/versions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/instructions", h.settingsHandler)

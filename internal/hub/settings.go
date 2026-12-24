@@ -195,14 +195,17 @@ func (h *Hub) writeSettings(p personalSettings) error {
 	return os.Rename(f.Name(), path)
 }
 
-func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
+func opensSettings(h *Hub, w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.ownerBrowserRequest(r) {
 		http.Error(w, say.T("请使用本人账号登录 Alex 正式站后访问设置和知识库"), http.StatusForbidden)
-		return
+		return false
 	}
-	if r.URL.Path == "/api/v1/settings/meet" {
-		h.meetHandler(w, r)
+	return true
+}
+
+func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
+	if !opensSettings(h, w, r) {
 		return
 	}
 	if r.URL.Path == "/api/v1/settings/look" {
