@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -162,6 +163,23 @@ func (s *Store) WaitAsked(ctx context.Context, id domain.TriggerID) (msg domain.
 		err = nil
 	}
 	return msg, entry, err
+}
+
+// WaitSetIn tells whether a wait was registered in a turn, for something the owner
+// said there or by a wake that puts the same thing off again.
+func (s *Store) WaitSetIn(ctx context.Context, id domain.TriggerID, command string) (yes bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM system_state r JOIN instructions i ON i.id=?2
+ WHERE r.key GLOB 'owner-request:*' AND r.value<>'' AND json_extract(r.value,'$.wait_id')=?1 AND (r.key GLOB '*:wait.'||?2
+  OR (SELECT rowid FROM messages WHERE id=substr(r.key,15,instr(substr(r.key,15),':')-1)) >= (SELECT rowid FROM messages WHERE id=json_extract(i.item,'$.input_message_id'))))`,
+		string(id), command).Scan(&yes)
+	return yes, err
+}
+
+// SpokeSince tells whether an executor has said anything in a conversation since then.
+func (s *Store) SpokeSince(ctx context.Context, tid domain.ThreadID, at time.Time) (yes bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages WHERE thread_id=? AND sender_type='assistant' AND recalled=0 AND julianday(created_at)>=julianday(?))`,
+		string(tid), at.UTC().Format(time.RFC3339Nano)).Scan(&yes)
+	return yes, err
 }
 
 // WaitBehind names the wait whose end set a turn off, if one did.

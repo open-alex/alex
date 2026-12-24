@@ -79,6 +79,7 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 	if err := h.store.ClaimDelivery(ctx, p.CommandID); err != nil {
 		return err
 	}
+	p.UserPrompt += alreadyTold(ctx, h, p.CommandID)
 	if err := h.nodes.SendDispatch(ctx, node, p); err != nil {
 		_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
 		return err

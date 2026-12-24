@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -228,6 +229,7 @@ func (s *Store) Controls(ctx context.Context) (map[domain.MissionID]MissionContr
 }
 
 var ErrStaleControl = say.Errorf("事项已有新进展，请刷新后再操作")
+var ErrNothingWaits = say.Errorf("等待的条件已经满足，没有还在等的事")
 
 // A control update may add a wait, finish a wait and enqueue exactly one
 // successor, or simply extend the owner's deadline. All share one commit.
@@ -238,6 +240,7 @@ type ControlChange struct {
 	Wait       *domain.Trigger
 	FinishWait domain.TriggerID
 	Enqueue    *MissionMailboxItem
+	Withdraw   bool // takes back a wake that has not gone out
 	Now        time.Time
 }
 
@@ -309,6 +312,15 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 		}
 		if op.Wait == nil {
 			c.WaitID = ""
+		}
+	}
+	if op.Withdraw {
+		if err = stopPendingControl(ctx, tx, mid, say.T("本人取消了等待")); err != nil {
+			return c, err
+		}
+		var n int
+		if err = tx.QueryRowContext(ctx, `SELECT changes()`).Scan(&n); err != nil || n == 0 {
+			return c, cmp.Or(err, ErrNothingWaits)
 		}
 	}
 	var enqueued MissionMailboxItem

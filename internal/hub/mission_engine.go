@@ -312,7 +312,11 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		prompt = resumeText(claimed.Instruction)
 		wait, _ := waitSpec(ctx, h, claimed.WaitID)
 		if timed = wait.Kind == "time"; timed {
-			prompt = dueText(h.now(), wait)
+			told := !rang(ctx, h, wait.id).IsZero()
+			prompt = dueText(h.now(), wait, told)
+			if spoke, _ := h.store.SpokeSince(ctx, claimed.ThreadID, wait.At); spoke && wait.AnswerOnly && !told {
+				prompt += "到点以后你在这条对话里说过话。那时要是已经照这件事告诉过他，就不要再说一遍，简短接一句就行；还没有就照常做。"
+			}
 		}
 		if len(revs) > 0 {
 			rev := revs[len(revs)-1]

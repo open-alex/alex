@@ -40,6 +40,8 @@ type waitRequest struct {
 	made        bool             // the mission is there for nothing else
 	replaces    domain.TriggerID // the wait this one takes over from
 	extended    bool             // the same condition with more time
+	id          domain.TriggerID // of the wait it was read from
+	name        string           // what it waits for, in words
 }
 type ownerAnswer struct {
 	Generation  string `json:"generation"`
@@ -383,8 +385,9 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 			}
 			status := h.checkCondition(ctx, mid, c, q)
 			if status.ready {
-				if midTurn(ctx, h, c.Thread) {
-					return // its conversation cannot take the wake yet, look again next time
+				if midTurn(ctx, h, c.Thread) { // it cannot take the wake yet, look again next time
+					ringMeanwhile(ctx, h, tr.ID)
+					return
 				}
 				if err = h.resumeControlled(ctx, mid, c, ownerAnswer{Instruction: tr.Prompt}, true, status.note); err == nil {
 					h.publishControl(mid)
@@ -473,6 +476,9 @@ func (h *Hub) resumeControlled(ctx context.Context, mid domain.MissionID, c stor
 		next.Reason = store.RedactAndBoundPreview(evidence, 360)
 	}
 	resumeState(&c, c.Thread, now, met)
+	if w, err := waitSpec(ctx, h, c.WaitID); met && err == nil && w.tellsHim() {
+		c.AskAt = time.Time{} // it cannot stall before it goes out, however long its device is away
+	}
 	if _, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, FinishWait: c.WaitID, Enqueue: &next, Override: !met, Now: now}); err != nil {
 		return err
 	}
@@ -638,23 +644,29 @@ func tellRunning(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 // running clock as soon as every instruction on this goal has settled. The
 // same reconciliation also handles a restart between delivery and projection.
 func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.MissionControl) bool {
-	if c.Reminder && c.Job == nil {
-		return settleReminder(ctx, h, mid, c)
+	ring(ctx, h, mid, c)
+	reminder := c.Reminder && c.Job == nil
+	if reminder && c.Phase == "review" && c.Asked && c.WaitID == "" { // he does not want it any more
+		busy, err := h.store.MissionBusy(ctx, mid)
+		return err == nil && !busy && reminderIsOver(ctx, h, mid, c, say.T("已取消提醒"))
 	}
 	if c.Thread == "" || (c.Phase != "working" && c.Phase != "repairing" && c.Phase != "queued") || c.WaitID != "" {
 		return false
 	}
-	var status, delivery, stopped, author, reply string
+	var status, delivery, stopped, author, wait, reply string
 	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status,i.delivery,coalesce(json_extract(i.item,'$.stop_requested_at'),''),
-		coalesce(json_extract(i.item,'$.author_id'),''), coalesce(json_extract(i.item,'$.reply_message_id'),'')
+		coalesce(json_extract(i.item,'$.author_id'),''), coalesce(json_extract(i.item,'$.wait_id'),''), coalesce(json_extract(i.item,'$.reply_message_id'),'')
 		FROM instructions i
 		WHERE i.mission_id=? AND json_extract(i.item,'$.thread_id')=?
 		AND NOT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND (status IN ('pending','in_flight','needs_review') OR delivery IN ('queued','sent','needs_review')))
 		AND NOT EXISTS(SELECT 1 FROM threads WHERE mission_id=? AND status IN ('starting','running','queued','waiting_approval','outcome_unknown'))
-		ORDER BY i.rowid DESC LIMIT 1`, mid, c.Thread, mid, mid).Scan(&status, &delivery, &stopped, &author, &reply)
+		ORDER BY i.rowid DESC LIMIT 1`, mid, c.Thread, mid, mid).Scan(&status, &delivery, &stopped, &author, &wait, &reply)
 	over := []string{"done", "failed", "interrupted"}
 	if err != nil || !slices.Contains(over, status) || (delivery != "" && !slices.Contains(over, delivery)) {
 		return false
+	}
+	if reminder && status != "failed" && delivery != "failed" {
+		return reminderIsOver(ctx, h, mid, c, say.T("已提醒"))
 	}
 	if job := workUnderCheck(c); status == "done" && stopped == "" && job != nil {
 		now := h.now()
@@ -673,6 +685,8 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	switch {
 	case status == "interrupted":
 		c.Detail = say.T("你停止了这一轮。想接着做，在原对话里说一声。")
+	case status == "failed" && !rang(ctx, h, domain.TriggerID(wait)).IsZero():
+		c.Detail = say.T("到点告诉过你了，但这次没跑成。想接着做，在原对话里说一声。")
 	case status == "failed" || delivery == "failed":
 		c.Detail = say.T("本轮执行失败，请查看原对话后给出处理意见。")
 	case reply == "":
