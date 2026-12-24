@@ -183,7 +183,7 @@ func (d *Daemon) undoTurn(ctx context.Context, q protocol.TurnUndoRequest) (out 
 		}
 		out.Aside = u.Aside
 		if own.WorktreePath != "" && own.RepoRoot == c.root {
-			if inCopy, err = own.takesBack(ctx); err != nil {
+			if inCopy, err = own.takesBack(ctx, u.Files); err != nil {
 				Log.Printf("%q may take what was undone of %s for the owner's own changes: %v", d.cfg.NodeName, sid, err)
 			}
 		}

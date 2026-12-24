@@ -265,13 +265,26 @@ func (rec WorktreeRecord) gives(ctx context.Context, b beginning, from gitDir, t
 	return err
 }
 
-// takesBack is for when he no longer has what he got last.
-func (rec WorktreeRecord) takesBack(ctx context.Context) (some bool, err error) {
+// takesBack is for when some files are again as before he got something last. The rest
+// he still has: Git does not show an undo what it is told to ignore.
+func (rec WorktreeRecord) takesBack(ctx context.Context, files []undoFile) (some bool, err error) {
 	b, err := rec.beginning(ctx)
 	if err != nil || b.given == b.start {
 		return false, err
 	}
-	return true, rec.gives(ctx, b, gitDir{root: rec.RepoRoot}, cmp.Or(b.before, b.start)+"^{tree}", "")
+	repo, undone := gitDir{root: rec.RepoRoot}, map[string]bool{}
+	for _, f := range files {
+		undone[strings.ToLower(f.Path)] = true // he may write it in other letters
+	}
+	before, err := repo.changed(ctx, b.given, cmp.Or(b.before, b.start))
+	if err != nil {
+		return true, err
+	}
+	tree, err := repo.with(ctx, b.given, slices.DeleteFunc(before, func(c Change) bool { return !undone[strings.ToLower(c.Path)] }), is)
+	if err != nil {
+		return true, err
+	}
+	return true, rec.gives(ctx, b, repo, tree, "")
 }
 
 // exactly puts what files hold, byte for byte, in the place of what Git takes

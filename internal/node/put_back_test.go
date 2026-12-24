@@ -661,12 +661,14 @@ func TestPutBackOnceMoreAfterAnUndo(t *testing.T) {
 			t.Fatalf("%+v %s", res, refused)
 		}
 	}
-	r.turn("sed s/one/eins/ mine.txt > x; mv x mine.txt; echo a > new.txt", auto)
+	put(t, r.repo, ".gitignore", "*.log\n") // no undo touches those
+	r.turn("sed s/one/eins/ mine.txt > x; mv x mine.txt; echo a > new.txt; echo x > run.log; git add -f run.log", auto)
 	put(t, r.repo, "mine.txt", "one\n2\n3\n4\n5\n6\n7\nhis\n")
-	keeps("mine.txt", "new.txt")
+	keeps("mine.txt", "new.txt", "run.log")
 	r.wantUndone("mine.txt", "new.txt")
 	put(t, r.repo, "mine.txt", "one\n2\n3\nvier\n5\n6\n7\nhis\n")
-	keeps("mine.txt", "new.txt")
+	r.turn("rm run.log", resumed)
+	keeps("mine.txt", "new.txt", "run.log")
 	r.wantText("mine.txt", "eins\n2\n3\nvier\n5\n6\n7\nhis\n")
 
 	// Only what went last is undone.
