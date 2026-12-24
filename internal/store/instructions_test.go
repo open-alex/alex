@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"encoding/json"
 	"path/filepath"
 	"testing"
@@ -107,6 +108,54 @@ func TestTriggerOverlapSurvivesReopenAndSettlesOnce(t *testing.T) {
 	}
 	if ok, e := a.ReserveTrigger(ctx, key, "next", true); !ok || e != nil {
 		t.Fatal(ok, e)
+	}
+}
+
+// Either the device gets a turn or its words wait: never both, and never neither.
+func TestTurnIsKeptInsteadOfSent(t *testing.T) {
+	ctx := t.Context()
+	s, _ := openTestStore(t)
+	const tid = domain.ThreadID("thr_test")
+	for _, sent := range []bool{false, true} {
+		turn := Delivery{Source: "chat", CoalesceKey: "ci", Item: MissionMailboxItem{ID: "cmd_test", InputID: "msg_test", SessionID: "ses_test", NodeID: "nod_test", ThreadID: tid}}
+		if ok, err := s.ReserveTrigger(ctx, "ci", "first", true); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+		_, err := s.AppendMessage(ctx, domain.Message{ID: turn.Item.InputID, ChatID: "chat", ThreadID: tid, SenderType: "user", Direction: "inbound", Content: "巡检"})
+		if err = cmp.Or(err, s.QueueDelivery(ctx, turn)); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.ReserveTrigger(ctx, "ci", "second", true); ok || err != nil {
+			t.Fatal(ok, err)
+		}
+		if sent {
+			if err := s.ClaimDelivery(ctx, turn.Item.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f := Followup{ID: "flw_test", ThreadID: tid, Text: "巡检", Status: FollowupHeld, Message: turn.Item.InputID, Request: "{}"}
+		if ok, err := s.KeepInstead(ctx, turn.Item.ID, f); ok == sent || err != nil {
+			t.Fatal(ok, err)
+		}
+		msgs, e := s.ListMessages(ctx, tid, 10)
+		kept, e2 := s.Followups(ctx, tid)
+		next, e3 := s.TriggersInLine(ctx)
+		if err := cmp.Or(e, e2, e3); err != nil {
+			t.Fatal(err)
+		}
+		if goes := len(msgs) == 1 && len(kept) == 0 && len(next) == 0; goes != sent {
+			t.Errorf("sent %v: %d messages, %d kept, %d next for the key", sent, len(msgs), len(kept), len(next))
+		}
+		if waits := len(msgs) == 0 && len(kept) == 1 && len(next) == 1 && s.ClaimDelivery(ctx, turn.Item.ID) != nil; waits == sent {
+			t.Errorf("sent %v: %d messages, %d kept, %d next for the key", sent, len(msgs), len(kept), len(next))
+		}
+		f.Status = FollowupDropped
+		if _, err := s.MoveFollowup(ctx, f, FollowupHeld); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.LeaveLine(ctx, "second"); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

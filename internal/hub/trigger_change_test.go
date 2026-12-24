@@ -233,16 +233,20 @@ func TestRunThatGoesOnStaysInItsSessionWithNewWords(t *testing.T) {
 // Nothing of it is left behind if he turns the task off after all.
 func TestRunThatGoesOnIsCalledOffAfterNewWords(t *testing.T) {
 	h, mac, nas, id, thread, turns := waitsOnMac(t, "in line", map[string]any{"mode": "enqueue", "target_node": "mac", "coalesce_key": "nightly"})
+	pressed(t, h, newTask(t, h, map[string]any{"name": "巡检", "kind": "cron", "schedule_expr": "0 3 * * *", "prompt": "看看仓库", "coalesce_key": "nightly"}))
+	nas.noMore(0)
 	changeTask(t, h, "PATCH", id, map[string]any{"prompt": "提醒我交月报"})
 	if v := openThread(t, h, thread); v.Thread.Status != "completed" || strings.Count(v.said(), "user: 提醒我交周报") != 1 { // that of its last run
 		t.Errorf("while it waits it stands as %s:\n%s", v.Thread.Status, v.said())
+	}
+	clocked(t, h, evening(3))
+	if cmd := nas.dispatched(1); cmd.UserPrompt != "看看仓库" { // nothing in line has the key
+		t.Errorf("the other device gets %q", cmd.UserPrompt)
 	}
 	changeTask(t, h, "PATCH", id, map[string]any{"enabled": false})
 	if v := openThread(t, h, thread); !h.AtRest(t.Context(), thread) || !strings.Contains(v.said(), "没有开始：你停用了这个任务") {
 		t.Errorf("it stands as %s:\n%s", v.Thread.Status, v.said())
 	}
-	pressed(t, h, newTask(t, h, map[string]any{"name": "巡检", "kind": "cron", "schedule_expr": "0 3 * * *", "prompt": "看看仓库", "coalesce_key": "nightly"}))
-	nas.dispatched(1) // the key is free
 	mac.connect()
 	mac.noMore(turns)
 }
