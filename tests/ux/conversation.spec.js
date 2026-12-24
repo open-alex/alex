@@ -383,7 +383,12 @@ test("回复、会话编号复制与会话操作新建，剪贴板只写测试�
   await chat(page, "整理计划");
   await button(page, "复制回复内容").click();
   expect(await page.evaluate(() => window.lastCopied)).toContain("ack: 整理计划");
-  await page.getByRole("link", { name: /整理计划/ }).hover();
+  const row = page.getByRole("link", { name: /整理计划/ });
+  // Once the turn is over the row changes its place in the list, and its menu closes.
+  const id = page.url().split("/").pop();
+  await expect.poll(async () => (await (await page.request.get("/api/v1/threads/" + id)).json()).thread.Status).toBe("completed");
+  await expect(row.getByLabel("运行中")).toHaveCount(0);
+  await row.hover();
   await button(page, "对话操作").click();
   await button(page, "复制会话 ID").click();
   expect(await page.evaluate(() => window.lastCopied)).toBe(page.url().split("/").pop());

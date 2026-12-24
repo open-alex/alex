@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -61,11 +62,13 @@ func TestFeishuStopIsOneCard(t *testing.T) {
 	}
 	t.Run("设备马上停下", func(t *testing.T) {
 		h, mac, mock := begin(t)
-		go func() {
+		var device sync.WaitGroup
+		device.Go(func() {
 			mac.stopped(1)
 			mac.killed(mac.dispatched(2))
-		}()
+		})
 		tellFeishu(t, h, "om_stop", "/stop")
+		device.Wait() // or it goes on looking at a Hub that is gone
 		silent(t, mock)
 		cards, _ := mock.repliesTo("om_stop")
 		if len(cards) != 1 || !strings.Contains(cardWords(cards[0]), "停的是「再单独放一个 hub.md」。已停止。") || len(mock.rewritten()) != 0 || mock.mark("om_stop") != "DONE" {
