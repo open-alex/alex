@@ -1,3 +1,4 @@
+import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 
 // “等你”里一按就生效，所以按下去的必须是看着的那一条。
@@ -8,7 +9,7 @@ const post = async (request, path, data) => {
   expect(res.ok(), await res.text()).toBeTruthy();
   return res.json();
 };
-const send = async (request, prompt) => (await post(request, "chat/send", { prompt, harness: "fake" })).thread_id;
+const send = async (request, prompt, more) => (await post(request, "chat/send", { prompt, harness: "fake", ...more })).thread_id;
 const progress = async (request) => (await request.get("/api/v1/progress", { headers })).json();
 const waiting = async (request) => (await progress(request)).owner.map((i) => i.title[0]).sort().join("");
 const fail = async (request, title) => {
@@ -692,6 +693,159 @@ for (const width of [1440, 390])
       await button(dialog, "交给原事项").click();
       await expect(dialog).toHaveCount(0);
       await expect.poll(() => heard(request, id, "把第三节补上")).toBe(1);
+    });
+
+    test(width + "px 对话页里别的步骤一直在出内容，批准的位置没动，就一直按得动，一按就办", async ({ page, request, site }) => {
+      test.setTimeout(60_000);
+      const laptop = await connect(site.hub, "laptop", await pair(request, "laptop"));
+      const id = await send(request, "同时派三个助手查三个仓库", { node: "laptop" });
+      const turn = await laptop.turn();
+      const step = (i) => {
+        const at = { id: "t" + i, kind: "command", tool: "shell", target: "make bench " + i };
+        const text = "第 " + i + " 段：查到了一处要改的地方，先记下来。\n\n";
+        laptop.report(turn, "tool.started", { ...at, status: "running" });
+        laptop.report(turn, "tool.completed", { ...at, status: "ok" });
+        laptop.report(turn, "assistant.delta", { text, delta: text });
+      };
+      laptop.report(turn, "session.started", {});
+      for (let i = 0; i < 14; i++) step(i);
+      laptop.report(turn, "approval.requested", { approval_id: "apr_par", kind: "tool_perm", payload: JSON.stringify({ tool: "Bash", args: { command: "git push origin main" } }) });
+      await page.goto("/c/" + id);
+      const card = page.locator("[data-approval-card]");
+      await expect(button(card, "批准")).toBeEnabled();
+      await page.waitForTimeout(1200);
+      await page.evaluate(() => {
+        window.seen = [];
+        const step = () => {
+          const b = [...document.querySelectorAll("[data-approval-card] [data-choices] button")].at(-1);
+          window.seen.push([b.getBoundingClientRect().top, b.getAttribute("aria-disabled") === "true"]);
+          window.watching = requestAnimationFrame(step);
+        };
+        step();
+      });
+      for (let i = 20; i < 28; i++) {
+        step(i);
+        await page.waitForTimeout(700);
+      }
+      await expect(page.locator("main")).toContainText("第 27 段");
+      const seen = await page.evaluate(() => (cancelAnimationFrame(window.watching), window.seen));
+      const tops = seen.map(([top]) => top);
+      expect(Math.max(...tops) - Math.min(...tops), "按钮在屏幕上没动").toBeLessThan(3);
+      expect(seen.filter(([, off]) => off), "一直按得动").toHaveLength(0);
+      const pressed = page.waitForRequest("**/apr_par/resolve", { timeout: 2000 });
+      step(28);
+      await page.mouse.click(...(await centre(button(card, "批准"))));
+      await pressed;
+      laptop.leave();
+    });
+
+    test(width + "px 切走的时候清单变了，回来先不收点击，过一会儿才按得动", async ({ page, request }) => {
+      for (const name of "甲乙丙丁") await send(request, name + "：推送发布分支 [FAKE:APPROVAL]");
+      await expect.poll(() => waiting(request)).toHaveLength(4);
+      for (const path of ["/progress", "/"]) {
+        await page.goto(path);
+        const rows = page.locator("[data-approval-row]");
+        const names = async () => (await rows.allInnerTexts()).map((text) => text.match(/[甲乙丙丁]：/)[0][0]);
+        await expect(button(rows.first(), "批准")).toBeEnabled();
+        await page.waitForTimeout(900);
+        const [first, , third] = await names();
+        const see = (to) => page.evaluate((to) => {
+          Object.defineProperty(document, "visibilityState", { configurable: true, get: () => to });
+          Object.defineProperty(document, "hidden", { configurable: true, get: () => to === "hidden" });
+          document.dispatchEvent(new Event("visibilitychange"));
+        }, to);
+        // 没变过，回来就能按。
+        await see("hidden");
+        await page.waitForTimeout(300);
+        await see("visible");
+        await expect(button(rows.nth(1), "批准")).toBeEnabled({ timeout: 100 });
+        await see("hidden");
+        const it = (await progress(request)).owner.find((i) => i.title.startsWith(first));
+        await post(request, `approvals/${it.approval_id}/resolve`, { approved: true });
+        await expect.poll(async () => (await names())[1]).toBe(third);
+        await page.waitForTimeout(1500);
+        const left = await waiting(request);
+        // 原来那里是第二条，现在第三条顶了上来。
+        await button(rows.nth(1), "批准").scrollIntoViewIfNeeded();
+        const spot = await centre(button(rows.nth(1), "批准"));
+        await see("visible");
+        await page.waitForTimeout(200);
+        await page.mouse.click(...spot);
+        await expect(rows.nth(1).locator("[data-early]")).toHaveText("清单刚变过，这一下没算，请再按一次");
+        await page.waitForTimeout(300); // 等它完全显出来
+        if (path === "/") await capture(page, "back-early");
+        await page.waitForTimeout(400);
+        expect(await waiting(request), "回来马上按的不算").toBe(left);
+        if (path === "/") {
+          await page.mouse.click(...spot);
+          await expect(rows.nth(1)).toContainText("已批准");
+          expect(await waiting(request)).toBe(left.replace(third, ""));
+        }
+      }
+    });
+
+    test(width + "px 上面变高和按下去赶在同一刻，按到的那一条不办", async ({ page, request }) => {
+      for (const name of "甲乙丙") await send(request, name + "：推送发布分支 [FAKE:APPROVAL]");
+      await page.goto("/progress");
+      const rows = page.locator("[data-approval-row]");
+      await expect(rows).toHaveCount(3);
+      await page.waitForTimeout(900);
+      const hit = await rows.nth(1).evaluate((el) => {
+        const yes = (row) => [...row.querySelectorAll("[data-choices] button")].at(-1).getBoundingClientRect();
+        const spot = yes(el), above = el.previousElementSibling;
+        // 把上一条正好推到手指下面，浏览器还没来得及画。
+        el.closest("[data-progress-lane]").style.paddingTop = spot.top - yes(above).top + parseFloat(getComputedStyle(el.closest("[data-progress-lane]")).paddingTop) + "px";
+        const button = document.elementFromPoint(spot.x + spot.width / 2, spot.y + spot.height / 2).closest("button");
+        button.click();
+        return [button.textContent, button.closest("[data-row]") === above];
+      });
+      expect(hit).toEqual(["批准", true]);
+      await page.waitForTimeout(500);
+      expect(await waiting(request)).toHaveLength(3);
+    });
+
+    test(width + "px 一条交代过又回来等你，按钮刚拿回来的那一会儿不收点击", async ({ page, request }) => {
+      await ready(request, "甲整理接口文档");
+      await page.goto("/progress");
+      const row = page.locator("[data-row]");
+      await button(row, "说下一步").click();
+      const dialog = page.getByRole("dialog", { name: "说下一步" });
+      await dialog.getByLabel("你希望怎么做").fill("把第三节补上");
+      const back = page.evaluate(() => new Promise((done) => {
+        let said = false;
+        const step = () => {
+          const row = document.querySelector("[data-row]");
+          said ||= row?.dataset.said !== undefined;
+          if (!said || !row || row.dataset.said !== undefined) return requestAnimationFrame(step);
+          requestAnimationFrame(() => {
+            const yes = [...row.querySelectorAll("[data-choices] button")].at(-1);
+            yes.click();
+            done([yes.textContent, yes.getAttribute("aria-disabled")]);
+          });
+        };
+        step();
+      }));
+      await button(dialog, "交给原事项").click();
+      expect(await back).toEqual(["确认做完", "true"]);
+      await page.waitForTimeout(500);
+      expect(await waiting(request)).toBe("甲");
+    });
+
+    test(width + "px 整页上面多出一条，把清单推下去，按钮也先按不了", async ({ page, request }) => {
+      await send(request, "甲：推送发布分支 [FAKE:APPROVAL]");
+      await page.goto("/");
+      const row = page.locator("[data-approval-row]");
+      await expect(button(row, "批准")).toBeEnabled();
+      await page.waitForTimeout(900);
+      const [before, after, off] = await row.evaluate((el) => new Promise((done) => {
+        const yes = [...el.querySelectorAll("[data-choices] button")].at(-1), pane = el.closest(".overflow-y-auto");
+        const from = yes.getBoundingClientRect().top;
+        pane.previousElementSibling.style.height = pane.previousElementSibling.offsetHeight + 44 + "px";
+        setTimeout(() => done([from, yes.getBoundingClientRect().top, yes.getAttribute("aria-disabled")]), 150);
+      }));
+      expect(after - before).toBeGreaterThan(40);
+      expect(off).toBe("true");
+      await expect(button(row, "批准")).toBeEnabled();
     });
 
     test(width + "px 刚批完就换到别的对话，那边不出现这边的“已批准”", async ({ page, request }) => {

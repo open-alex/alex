@@ -39,7 +39,7 @@ export const ownerPhase = (item: ProgressItem) =>
 /** 几行一按就生效的东西。没办成的写在上面，刚动过的先不收点击，收走一行时焦点到下一行。 */
 export function Rows<T>({ rows: list, className, children }: { rows: KeptRows<T>; className?: string; children: (own: RowProps<T>) => ReactNode }) {
   const { rows, box, note } = list;
-  const { moving, guard } = useStill(box);
+  const { moving, early, guard } = useStill(box);
 
   // 焦点所在的那一行收走了，就近放到下一行，不掉回页面开头。
   const focused = useRef(-1);
@@ -62,7 +62,7 @@ export function Rows<T>({ rows: list, className, children }: { rows: KeptRows<T>
         onFocus={(e) => { focused.current = rows.findIndex((r) => r.key === e.target.closest<HTMLElement>("[data-row]")?.dataset.row); }}
         onBlur={(e) => { if (e.target.isConnected) focused.current = -1; }}
       >
-        {rows.map((row) => children({ row, still: !moving.has(row.key), run: list.run }))}
+        {rows.map((row) => children({ row, still: !moving.has(row.key), early: early === row.key, run: list.run }))}
       </div>
     </>
   );
@@ -120,13 +120,20 @@ export function OwnerReceipt({ owner, className = "pt-2" }: { owner: Pick<OwnerR
   );
 }
 
-export type RowProps<T> = { row: KeptRow<T>; still: boolean; run: KeptRows<T>["run"] };
+export type RowProps<T> = {
+  row: KeptRow<T>;
+  still: boolean;
+  /** 刚动过的那一会儿里按了它。 */
+  early: boolean;
+  run: KeptRows<T>["run"];
+};
 type RowState = Pick<RowProps<unknown>, "row" | "still">;
 /** 挂在每一行最外面，useStill 靠它们认行。 */
 export const rowProps = ({ row }: RowState) => ({ "data-row": row.key, "data-said": row.said, tabIndex: -1 });
 
 /** 一行的按钮。办好以后按钮还占着地方，只写结果，上下的行都不动。 */
-export function Choices({ said, children }: { said?: string; children: ReactNode }) {
+export function Choices({ own: { row, early }, children }: { own: Pick<RowProps<unknown>, "row" | "early">; children: ReactNode }) {
+  const { said } = row;
   const result = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     if (said && result.current?.parentElement?.contains(document.activeElement)) result.current.focus({ preventScroll: true });
@@ -134,6 +141,11 @@ export function Choices({ said, children }: { said?: string; children: ReactNode
   return (
     <div data-choices className="relative max-sm:w-full">
       <div className={choices + " flex-wrap" + (said ? " invisible" : "")}>{children}</div>
+      {early && !said && !row.doing && (
+        <span role="status" data-early className="alex-fade-in pointer-events-none absolute right-0 bottom-full z-10 mb-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--card)] px-2 py-1 text-[12px] whitespace-nowrap text-[var(--ink-2)] shadow-sm">
+          {t`清单刚变过，这一下没算，请再按一次`}
+        </span>
+      )}
       {said && (
         <span ref={result} tabIndex={-1} className="alex-fade-in absolute inset-0 flex items-center justify-end gap-1.5 whitespace-nowrap text-[13px] font-medium text-[var(--ink-2)] outline-none max-sm:justify-center">
           <Check size={14} className="text-[var(--ink-3)]" />{said}
@@ -213,7 +225,7 @@ function ApprovalRow({
           </div>
         )}
       </div>
-      <Choices said={own.row.said}>
+      <Choices own={own}>
         {button(false)}
         {button(true)}
       </Choices>
@@ -306,7 +318,7 @@ export function ProgressCard({
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 max-sm:w-full">
         {own && canAnswer && (allow || item.message_id) && (
-          <Choices said={own.row.said}>
+          <Choices own={own}>
             {failed && item.message_id && (
               <Button {...act(own, t`已收起`)} variant="secondary" onClick={() => own.run(own.row, t`已收起`, seen)}>{t`知道了`}</Button>
             )}

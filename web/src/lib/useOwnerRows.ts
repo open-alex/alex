@@ -157,37 +157,45 @@ export function onceShown(then: () => void) {
 type Place = { top: number; said: boolean };
 
 /**
- * 哪一行刚动过、刚出来或者刚拿回按钮，它的按钮就先不收点击，免得按到的不是看着的那一样。
- * 有一行挪了位置，整份清单都先不收。看的是屏幕上的位置：滚到底时页面变短，浏览器会自己往回滚，
- * 行在内容里没动，在手指底下却换了一条。本人自己滚的不算。
+ * 哪一行的按钮刚在屏幕上挪过、刚出来或者刚拿回来，就先不收点击，免得按到的不是看着的那一样。
+ * 有一行挪了，整份清单都先不收。看的是排好以后的位置：对话页内容变长、随后自己滚到底，按钮在屏幕上没动，不算；
+ * 滚到底时页面变短，浏览器自己往回滚，行在内容里没动，在手指底下却换了一条，算。本人自己滚的不算。
  */
 export function useStill(box: RefObject<HTMLDivElement | null>) {
   const [moving, setMoving] = useState<ReadonlySet<string>>(new Set());
+  const [early, setEarly] = useState("");
+  // 本人看着的位置。只差一两个像素的不更新，这样慢慢挪的也认得出来。
   const places = useRef(new Map<string, Place>());
   const layout = useRef<number[]>([]);
   const settling = useRef(0);
   const lock = useRef<{ keys: ReadonlySet<string>; till: number }>({ keys: new Set(), till: 0 });
-  const timer = useRef(0);
+  const timers = useRef({ look: 0, still: 0, early: 0 });
 
   const look = () => {
     const pane = box.current?.closest(".overflow-y-auto");
-    if (!box.current || !pane) return;
-    const now = new Map([...box.current.querySelectorAll<HTMLElement>("[data-row]")].map((el) => [el.dataset.row!, { top: el.getBoundingClientRect().top, said: el.dataset.said !== undefined }]));
+    // 在后台时变的没人看着，回到眼前再跟走之前比。
+    if (!box.current || !pane || document.hidden) return;
+    const was = places.current;
+    const now = new Map([...box.current.querySelectorAll<HTMLElement>("[data-row]")].map((el) => [
+      el.dataset.row!,
+      { top: (el.querySelector("[data-choices]") ?? el).getBoundingClientRect().top, said: el.dataset.said !== undefined },
+    ]));
     const from = pane.getBoundingClientRect().top;
     const shape = [from, pane.clientHeight, pane.scrollHeight, ...[...now.values()].map((p) => p.top - from + pane.scrollTop)];
-    const was = places.current;
     // 排版没变只是滚了，那是本人在滚。排版刚变过的一两帧不算，浏览器自己改滚动位置要晚一拍才报。
     if (shape.length !== layout.current.length || shape.some((n, i) => Math.abs(n - layout.current[i]) > 1)) settle();
-    const moved = !!settling.current && [...now].some(([key, { top }]) => Math.abs(top - (was.get(key)?.top ?? top)) > 2);
-    places.current = now;
     layout.current = shape;
+    const off = (key: string) => Math.abs(now.get(key)!.top - (was.get(key) ?? now.get(key)!).top) > 2;
+    const moved = !!settling.current && [...now.keys()].some(off);
     const fresh = [...now].filter(([key, { said }]) => moved || !was.has(key) || (was.get(key)!.said && !said)).map(([key]) => key);
+    places.current = new Map([...now].map(([key, place]) => [key, off(key) ? place : { ...place, top: (was.get(key) ?? place).top }]));
     if (!fresh.length) return;
     const at = performance.now();
     lock.current = { keys: new Set([...(at < lock.current.till ? lock.current.keys : []), ...fresh]), till: at + STILL_MS };
-    setMoving(lock.current.keys);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setMoving(new Set()), STILL_MS);
+    // 挪了位置和按不了要在同一帧里看到。
+    flushSync(() => setMoving(lock.current.keys));
+    window.clearTimeout(timers.current.still);
+    timers.current.still = window.setTimeout(() => setMoving(new Set()), STILL_MS);
   };
   const settle = () => {
     cancelAnimationFrame(settling.current);
@@ -198,7 +206,11 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
       }));
     });
   };
-  useLayoutEffect(look);
+  // 到要画的那一刻再量。早了量到的是半路的样子：对话页还没滚到底，或者紧跟着还要重排一次。
+  useLayoutEffect(() => {
+    cancelAnimationFrame(timers.current.look);
+    timers.current.look = requestAnimationFrame(look);
+  });
   // 不只是清单自己：上面多出一条提示，也会把各行往下推；页面变短，会让浏览器往回滚。
   useEffect(() => {
     const seen = new ResizeObserver(look);
@@ -206,11 +218,15 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
     for (; el && !el.matches(".overflow-y-auto"); el = el.parentElement) seen.observe(el);
     if (el) seen.observe(el);
     el?.addEventListener("scroll", look, { passive: true });
+    document.addEventListener("visibilitychange", look);
     return () => {
       seen.disconnect();
       el?.removeEventListener("scroll", look);
+      document.removeEventListener("visibilitychange", look);
       cancelAnimationFrame(settling.current);
-      window.clearTimeout(timer.current);
+      cancelAnimationFrame(timers.current.look);
+      window.clearTimeout(timers.current.still);
+      window.clearTimeout(timers.current.early);
     };
   }, [box]);
 
@@ -221,9 +237,12 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
     if (!button) return;
     const key = button.closest<HTMLElement>("[data-row]")!.dataset.row!;
     const locked = lock.current.keys.has(key) && performance.now() < lock.current.till;
+    window.clearTimeout(timers.current.early);
+    setEarly(locked ? key : "");
+    timers.current.early = window.setTimeout(() => setEarly(""), SHOWN_MS);
     if (!locked && button.getAttribute("aria-disabled") !== "true") return;
     e.preventDefault();
     e.stopPropagation();
   };
-  return { moving, guard };
+  return { moving, early, guard };
 }

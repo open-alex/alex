@@ -64,7 +64,7 @@ function ApprovalCard({ own, nodeName }: { own: RowProps<ApprovalInfo>; nodeName
         </details>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <span className="text-[11.5px] text-[var(--ink-3)]" data-approval-deadline>{approvalDeadline(a)}</span>
-          <Choices said={own.row.said}>
+          <Choices own={own}>
             {button(false)}
             {button(true)}
           </Choices>
