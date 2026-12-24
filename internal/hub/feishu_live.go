@@ -903,7 +903,8 @@ func nodeLabel(ctx context.Context, h *Hub, id domain.NodeID) string {
 	return string(id)
 }
 
-// OnApprovalResolved shows the answer on the approval card and switches reaction back to OnIt when approved.
+// OnApprovalResolved shows the answer on the approval card and, once nothing else waits for the owner, the
+// work as in progress again: after a refusal it goes on another way.
 // The first answer stays, unless it was an approval that became void before the device heard of it.
 func (m *feishuLiveManager) OnApprovalResolved(ctx context.Context, apr domain.Approval, approved bool, via, resolver, note string, skipPatch bool) {
 	m.mu.Lock()
@@ -943,7 +944,7 @@ func (m *feishuLiveManager) OnApprovalResolved(ctx context.Context, apr domain.A
 	ref.busy = ref.busy || patch
 	ref.mu.Unlock()
 
-	react := approved && ref.originMessageID != ""
+	react := ref.originMessageID != ""
 	if ref.client == nil || !patch && !react {
 		return
 	}
