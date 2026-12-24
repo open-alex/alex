@@ -525,7 +525,7 @@ func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.D
 	case cur.StopAt != nil && f.Past == cur.ID:
 		return say.T("等它停下就发")
 	}
-	if sess, err := h.store.GetSession(ctx, cur.SessionID); err == nil && sess.Status == domain.SessionWaitingApproval {
+	if len(stepsAsked(ctx, h, cur.SessionID)) > 0 {
 		return say.T("它在等你批准，请先点那张批准卡片，这句随后送到")
 	}
 	return say.T("等它做完就发")

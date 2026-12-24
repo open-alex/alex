@@ -25,7 +25,7 @@ const (
 // does away with that step. No words ever approve of one: whatever else is said
 // waits, as it does if nobody can judge it.
 func changedMind(ctx context.Context, h *Hub, req SendRequest, f store.Followup, last domain.Session) bool {
-	if last.Status != domain.SessionWaitingApproval || f.Past != "" || len(req.AssetIDs) > 0 || req.ForceNewSession || req.Channel == "trigger" || !ownWords(ctx, h, req) {
+	if f.Past != "" || len(req.AssetIDs) > 0 || req.ForceNewSession || req.Channel == "trigger" || !ownWords(ctx, h, req) {
 		return false
 	}
 	steps := stepsAsked(ctx, h, last.ID)
@@ -60,14 +60,14 @@ func saidUpTo(ctx context.Context, h *Hub, last domain.Session) (before decide.S
 	return before
 }
 
-// hearsNow tells whether words get to a turn before it is over. One that waits for
-// approval takes those that say to do something else, if there is a judge of that.
+// hearsNow tells whether words get to a turn before it is over. One that asks about
+// a step takes those that say to do something else, if there is a judge of that.
 func hearsNow(ctx context.Context, h *Hub, sess domain.Session) bool {
-	if sess.Status != domain.SessionWaitingApproval {
-		return sess.Status == domain.SessionRunning && hearsMidTurn(sess.Harness)
+	if sess.Status == domain.SessionRunning && hearsMidTurn(sess.Harness) {
+		return true
 	}
 	c := readClassifier(ctx, h)
-	return c.On && slices.ContainsFunc(c.Candidates, func(c ClassifierCandidate) bool { return c.Endpoint != "" && c.mayStop() })
+	return len(stepsAsked(ctx, h, sess.ID)) > 0 && c.On && slices.ContainsFunc(c.Candidates, func(c ClassifierCandidate) bool { return c.Endpoint != "" && c.mayStop() })
 }
 
 // stepsAsked lists what a turn cannot go on without an answer to.

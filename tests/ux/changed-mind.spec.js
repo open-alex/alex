@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asking as claude } from "./asking.js";
 import { decider, useDecider } from "./decider.js";
@@ -20,7 +20,7 @@ const say = async (page, text) => {
 let service;
 test.afterEach(() => service?.close());
 
-const asked = async (page, request, hears, file) => {
+const asked = async (page, request, hears, work) => {
   await page.goto("/");
   const tier = await request.put("/api/v1/tiers/workhorse", {
     headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin }, data: { candidates: [{ harness: "cc" }], is_default: true },
@@ -29,8 +29,8 @@ const asked = async (page, request, hears, file) => {
   service = await decider(hears);
   await useDecider(request, service);
   await page.goto("/c");
-  await say(page, "打个标记 touch " + file);
-  await expect(card(page)).toBeVisible();
+  await say(page, work);
+  await expect(card(page).first()).toBeVisible();
 };
 
 for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
@@ -41,7 +41,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const words = "标记不打了，改成说说今天几号";
       const file = join(hubHome, "marked");
       await page.setViewportSize({ width, height: 844 });
-      await asked(page, request, { [words]: ["instead"] }, file);
+      await asked(page, request, { [words]: ["instead"] }, "打个标记 touch " + file);
       await expect(box(page)).toHaveAttribute("placeholder", /等你批准.*改了主意就直接说/);
       await capture(page, "asked");
       await say(page, words);
@@ -65,10 +65,35 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       expect(service.minds[0].state).toContain("touch " + file);
     });
 
+    test(`两步要你批准，批了一步再改口，另一步也收掉 ${entry} ${width}`, async ({ page, request, hubHome }) => {
+      const words = "推送先别做了，先看看改动";
+      const goes = join(hubHome, "counted");
+      const steps = [{ name: "Bash", input: { command: "wc -l a.txt" }, ask: true, until: goes }, { name: "Bash", input: { command: "git push" }, ask: true }];
+      await page.setViewportSize({ width, height: 844 });
+      await asked(page, request, { [words]: ["instead"] }, "几步一起 " + Buffer.from(JSON.stringify(steps)).toString("base64"));
+      await expect(card(page)).toHaveCount(2);
+      await card(page).filter({ hasText: "wc -l" }).getByRole("button", { name: "批准", exact: true }).click();
+      await expect(card(page)).toHaveCount(1);
+      await expect(page.locator("[data-trace-disclosure]")).toContainText("正在");
+      await expect(box(page)).toHaveAttribute("placeholder", /等你批准.*改了主意就直接说/);
+      await capture(page, "one-approved");
+      await say(page, words);
+      await expect(card(page)).toHaveCount(0);
+      await expect(waiting(page)).toHaveCount(0);
+      expect(service.minds.map((m) => m.said)).toEqual([words]);
+      expect(service.minds[0].state).toContain("git push");
+      writeFileSync(goes, "");
+      await expect(page.getByText("都结束了")).toBeVisible();
+      await page.locator("[data-trace-disclosure] button").first().click();
+      await expect(page.locator("[data-trace-cmd]").filter({ hasText: "git push" })).toContainText("你改了主意，没有执行");
+      await expect(page.locator("[data-trace-cmd]").filter({ hasText: "wc -l" })).not.toContainText("没有执行");
+      await capture(page, "other-given-up");
+    });
+
     test(`等你批准时说「可以」也不算批准，写明要点按钮，点了才做 ${entry} ${width}`, async ({ page, request, hubHome }) => {
       const file = join(hubHome, "marked");
       await page.setViewportSize({ width, height: 844 });
-      await asked(page, request, {}, file);
+      await asked(page, request, {}, "打个标记 touch " + file);
       const decided = [];
       page.on("request", (r) => r.method() === "POST" && r.url().includes("/approvals/") && decided.push(r.url()));
       await say(page, "可以");

@@ -97,7 +97,7 @@ export default class RequiredFlows {
       "answer-stays.spec.js": 10,
       "markdown.spec.js": 7,
       "your-turn.spec.js": 17,
-      "changed-mind.spec.js": 4,
+      "changed-mind.spec.js": 6,
       "said-again.spec.js": 7,
       "diagrams.spec.js": 15,
       "home-send.spec.js": 8,
