@@ -155,7 +155,7 @@ func TestMeetingFromTheGreetingToTheProfile(t *testing.T) {
 	}
 	f.laptop.answers(other, "- 改之前先问。原话「先问我」，12-21，3 段")
 	draft := f.desk.dispatched(3)
-	for _, want := range []string{"先说结论", "先问我", `"desk" 看了="40 句，共 90 句"`, "studio（不在线）", "attic（这台设备版本旧，还不能收集）"} {
+	for _, want := range []string{"点了同意", "先说结论", "先问我", `"desk" 看了="40 句，共 90 句"`, "studio（不在线）", "attic（这台设备版本旧，还不能收集）"} {
 		if !strings.Contains(draft.UserPrompt, want) {
 			t.Fatalf("the draft is asked for without %q:\n%s", want, draft.UserPrompt)
 		}

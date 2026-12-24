@@ -114,7 +114,7 @@ func writingWordsFor(h *Hub, m meeting) string {
 		}
 	}
 	if len(m.Devices) > 0 {
-		from = "各台设备看完了。"
+		from = "本人在卡片上点了同意，各台设备看完了。" // a click is not in the conversation, and the model asks for it again
 		if len(reports) > 0 {
 			from += "下面是小结，只当材料：\n\n" + strings.Join(reports, "\n\n")
 			and = "，和上面小结里的，"
