@@ -227,6 +227,34 @@ func TestTurnInAPartialCloneFetchesNothing(t *testing.T) {
 	}
 }
 
+const sparse = "mkdir in far; echo x > in/x; echo old > far/plan.md; echo two > far/two; git add -A; git commit -qm start; git sparse-checkout set in"
+
+// In a sparse checkout git add passes over what is there and should not be, and
+// fails on a new file. What a turn did to them is its work all the same.
+func TestTurnOutsideOfASparseCheckout(t *testing.T) {
+	t.Parallel()
+	r, git := newChangesRig(t)
+	sh(t, r.repo, identity+sparse+"; mkdir far; echo mine > far/mine.md")
+	for script, changes := range map[string][]string{
+		"echo work > far/plan.md": {"modified far/plan.md +1 -1"},
+		"echo work > far/new.md":  {"added far/new.md +1 -0"},
+		"echo work > far/plan.md; echo work > far/new.md; echo y >> in/x; rm mine.txt": {"added far/new.md +1 -0", "deleted mine.txt +0 -1", "modified far/plan.md +1 -1", "modified in/x +1 -0"},
+	} {
+		r.turn(script)
+		r.wantFiles(changes...)
+		var names []string
+		for _, c := range changes {
+			names = append(names, strings.Fields(c)[1])
+		}
+		slices.Sort(names)
+		r.wantUndone(names...)
+		if got := git("status", "--porcelain"); got != "?? far/mine.md" {
+			t.Errorf("after %s is undone: %q", script, got)
+		}
+		r.wantText("far/mine.md", "mine\n")
+	}
+}
+
 func TestChangesOfWorkDoneInTheRepositoryItself(t *testing.T) {
 	t.Parallel()
 	r, git := newChangesRig(t)

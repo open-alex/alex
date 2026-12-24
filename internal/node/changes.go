@@ -422,9 +422,29 @@ func (g gitDir) read(ctx context.Context, limit int64, args ...string) (out []by
 	return out, false, err
 }
 
-// now writes the files as they are into the index and returns their tree.
+// now writes the files as they are into the index and returns their tree. In a
+// sparse checkout git add passes over those that are there and should not be.
 func (g gitDir) now(ctx context.Context) (string, error) {
-	if _, err := g.run(ctx, "add", "-A"); err != nil {
+	_, err := g.run(ctx, "add", "-A")
+	if sparse, _ := g.run(ctx, "config", "--type=bool", "core.sparseCheckout"); sparse == "true" {
+		names, e := g.list(ctx, "ls-files", "-mo", "--exclude-standard", "-z")
+		if e != nil {
+			return "", e
+		}
+		names = slices.DeleteFunc(names, func(name string) bool {
+			info, e := os.Lstat(filepath.Join(g.root, name))
+			return e != nil || info.IsDir()
+		})
+		if len(names) > 0 {
+			cmd := g.command(ctx, "update-index", "--add", "--replace", "-z", "--stdin")
+			cmd.Stdin = strings.NewReader(strings.Join(names, "\x00") + "\x00")
+			if out, e := cmd.CombinedOutput(); e != nil {
+				return "", fmt.Errorf("git update-index: %w: %s", e, bytes.TrimSpace(out))
+			}
+			_, err = g.run(ctx, "add", "-A")
+		}
+	}
+	if err != nil {
 		return "", err
 	}
 	return g.run(ctx, "write-tree", "--missing-ok") // a partial clone does not have them all
