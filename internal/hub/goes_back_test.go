@@ -171,6 +171,9 @@ func TestTheOwnerAddsNothingToASessionOfOthers(t *testing.T) {
 	if err := h.store.UpdateSessionStatusOnly(t.Context(), theirs.SessionID, domain.SessionRunning); err != nil {
 		t.Fatal(err)
 	}
+	if res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "也看看目录", "thread_id": tid}, noOwner); !res.Steered {
+		t.Fatalf("they wait for themselves: %+v", res)
+	}
 	now := shownIn(t, h, his.ThreadID)
 	if res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "目录也重排一下", "thread_id": tid, "model": now.Model, "cwd": now.CWD, "permission_mode": string(now.PermissionMode)}, viaLocal); theirs.SessionID == his.SessionID || !res.Held || res.Steered {
 		t.Fatalf("%+v", res)

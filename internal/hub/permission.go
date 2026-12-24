@@ -21,7 +21,7 @@ func tierOf(ctx context.Context, h *Hub, req SendRequest) domain.PermissionMode 
 			return domain.PermDefault
 		}
 		// Nobody can choose a tier in Feishu. Alex itself read something there.
-		if left := asLeft(ctx, h, last); err == nil && (left != domain.PermPlan || byOthers(ctx, h, req) || !startedInFeishu(ctx, h, req.ThreadID)) {
+		if left := asLeft(ctx, h, last); err == nil && (left != domain.PermPlan || !startedInFeishu(ctx, h, req.ThreadID)) {
 			return left
 		}
 	}
