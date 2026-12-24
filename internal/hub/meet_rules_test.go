@@ -44,6 +44,9 @@ func TestTheStepsOfAMeetingReadAndNobodyJudgesThem(t *testing.T) {
 			t.Fatalf("%q shows %s, not %s: %v", th.Title, got, want, err)
 		}
 	}
+	if sess, err := f.h.store.GetSession(t.Context(), draft.SessionID); err != nil || hearsNow(t.Context(), f.h, sess) {
+		t.Fatalf("the page says that he is heard right away: %v", err)
+	}
 	f.desk.answers(draft, "好的。")
 	f.say(m.Thread, "再聊两句", nil)
 	if next := f.desk.dispatched(4); next.SessionID != talk.SessionID || next.PermissionMode != domain.PermAuto || next.OnlyTool != "" {
