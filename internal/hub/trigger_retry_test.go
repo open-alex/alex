@@ -454,6 +454,10 @@ func TestReminderAtALimitIsGivenAnotherTime(t *testing.T) {
 					t.Fatalf("%d runs at minute %d", n, minute)
 				}
 			}
+			setTestNow(r.h, evening(120))
+			if got := listed(t, r.h, r.id); got.Waiting != "" {
+				t.Errorf("it is time, and the page still has what the run before met: %q", got.Waiting)
+			}
 			if n := clocked(t, r.h, evening(120)); n != 1 {
 				t.Fatalf("%d runs when it is time", n)
 			}

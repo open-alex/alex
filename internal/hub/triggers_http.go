@@ -249,11 +249,11 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, v)
 	}
-	save := func(w http.ResponseWriter, r *http.Request, was, tr domain.Trigger, anew, off bool) {
+	save := func(w http.ResponseWriter, r *http.Request, was, tr domain.Trigger, off bool) {
 		over := ""
 		if off {
 			over = say.T("你停用了这个任务")
-		} else if anew && (was.Kind == "once" || tr.Kind == "once") { // it is not wanted for the time before
+		} else if (was.Kind == "once" || tr.Kind == "once") && (tr.Kind != was.Kind || tr.ScheduleExpr != was.ScheduleExpr) { // it is not wanted for the time before
 			over = say.T("你给这个任务换了时间")
 		}
 		tr, err := startOver(r.Context(), h, was, tr, over != "")
@@ -376,7 +376,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				notDone(w, err, http.StatusBadRequest)
 				return
 			}
-			save(w, r, was, tr, true, false)
+			save(w, r, was, tr, false)
 		case r.Method == http.MethodGet:
 			show(w, r, tr)
 		case r.Method == http.MethodPatch || r.Method == http.MethodPut:
@@ -395,7 +395,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				notDone(w, err, http.StatusBadRequest)
 				return
 			}
-			save(w, r, was, tr, moved, off)
+			save(w, r, was, tr, off)
 		case r.Method == http.MethodDelete:
 			tr.Enabled = false
 			err := putAway(r.Context(), h, &tr)
