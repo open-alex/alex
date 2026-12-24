@@ -105,6 +105,7 @@ func dropCopy(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnU
 func sayFiles(ctx context.Context, h *Hub, sess domain.Session, text string) {
 	if th, err := h.store.GetThread(ctx, sess.ThreadID); err == nil {
 		_, _ = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: text})
+		h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID}) // also a page that has not asked for it
 	}
 }
 

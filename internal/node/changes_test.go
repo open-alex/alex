@@ -93,8 +93,8 @@ func TestNothingWaitsForATestThatIsGone(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		ended := make(chan error, 1)
-		go func() { ended <- cmd.Wait() }()
+		ended := make(chan struct{})
+		go func() { _ = cmd.Wait(); close(ended) }()
 		select {
 		case <-ended:
 			t.Errorf("does not wait for %s", file)

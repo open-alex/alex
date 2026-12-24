@@ -71,7 +71,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(box(page)).toHaveAttribute("placeholder", /等你批准.*点过以后才送到/);
       await say(page, "顺便说说今天的安排");
       const waiting = page.locator("[data-waiting]");
-      await expect(waiting.getByRole("status")).toHaveText("它在等你批准，请先点那张批准卡片，这句随后送到");
+      await expect(waiting.getByRole("status")).toHaveText("它在等你批准，请先点那张批准卡片，这句随后送到。点「拒绝」会一起带给它");
       await expect(yes(page)).toBeInViewport({ ratio: 1 });
       await capture(page, "words-wait");
       await yes(page).click();

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
@@ -84,7 +84,8 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       laptop.leave();
     });
 
-    test(`没绑目录的对话写默认目录，不露出一个点 ${entry} ${width}`, async ({ page }) => {
+    test(`没绑目录的对话写默认目录，不露出一个点 ${entry} ${width}`, async ({ page, hubHome }) => {
+      const usual = realpathSync(hubHome); // the device begins there
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/c");
       await page.locator("main textarea:visible").fill("看看项目");
@@ -94,14 +95,14 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const list = page.locator("[data-workdir-popover]");
       const path = list.getByLabel("自定义 Workdir 路径");
       await expect(path).toHaveValue("");
-      await expect(path).toHaveAttribute("placeholder", "默认目录");
+      await expect(path).toHaveAttribute("placeholder", "默认目录 " + usual);
       await expect(list.getByRole("button", { name: "默认目录" })).toHaveText("默认目录");
       expect((await list.innerText()).split(/\s+/)).not.toContain(".");
       await capture(page, "usual-directory");
       // Enter on what was not changed changes nothing.
       await path.press("Enter");
       await expect(list).toHaveCount(0);
-      await expect(page.locator("[data-workdir-trigger]:visible")).toHaveText("默认目录");
+      await expect(page.locator("[data-workdir-trigger]:visible")).toHaveText("默认目录 …/" + usual.split("/").slice(-2).join("/"));
       await expect(page.getByText("配置已变更")).toHaveCount(0);
     });
   });

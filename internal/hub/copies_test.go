@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -200,10 +201,19 @@ func TestCopyIsReachedThroughItsDevice(t *testing.T) {
 	if err := json.Unmarshal(webCall(t, r.h, http.MethodGet, undo, nil, nil).Body.Bytes(), &plan); err != nil {
 		t.Fatal(err)
 	}
+	events, stop := r.h.Bus().Subscribe()
 	if w := webCall(t, r.h, http.MethodPost, undo, map[string]any{"turn": plan.Turn}, nil); w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	r.wantLine(again, "上面这次改动撤销了：周报.md 已经改回那之前的样子")
+	stop()
+	told := false // a page that was loaded anew in between, or on another device
+	for e := range events {
+		told = told || e.Type == "thread.updated" && fmt.Sprint(e.Payload) == fmt.Sprint(map[string]any{"thread_id": again.ThreadID})
+	}
+	if !told {
+		t.Error("no page is told of that line")
+	}
 }
 
 func TestCopyIsMadeWhenAskedFor(t *testing.T) {

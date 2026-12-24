@@ -295,6 +295,9 @@ func (s *standing) astray() (names []string, err error) {
 		if err != nil && !absent(err) {
 			return nil, err
 		}
+		if s.plain.behind(p.Path) {
+			his = entry{} // what a link of his leads to is not in his directory
+		}
 		if p.both {
 			is.Blob = p.to.Blob
 		}
