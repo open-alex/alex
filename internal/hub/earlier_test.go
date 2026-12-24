@@ -75,6 +75,13 @@ func TestAMovedSentenceIsNotDoneTwice(t *testing.T) {
 	first := mac.dispatched(1)
 	mac.works(first, "native")
 	mac.answers(first, "楼上的邻居，您好：最近装修的声音……")
+	th, err := h.store.GetThread(t.Context(), from)
+	if err == nil { // what he took back meanwhile was never said
+		_, err = h.store.AppendMessage(t.Context(), domain.Message{ChatID: th.ChatID, ThreadID: from, SenderType: "user", SenderID: "web", Direction: "inbound", Recalled: true})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	d.says(decide.Say, letter, 0.95)
 	sayOnWeb(viaDomain)(t, h, "", one)
 	cmd := mac.dispatched(2)
