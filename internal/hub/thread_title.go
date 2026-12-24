@@ -3,7 +3,6 @@ package hub
 import (
 	"context"
 	"encoding/json"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -35,17 +34,13 @@ func titleFrom(said string) string {
 	return title
 }
 
-// titleCandidate is who names a conversation that ran on an executor: the first
-// of the tier for small work that adds little to a question and has a device.
-// The words went to that executor's company already. Another one gets them only
-// if the owner put this tier together himself.
-func titleCandidate(ctx context.Context, h *Hub, on domain.HarnessKind) (c ClassifierCandidate, node domain.NodeID, ok bool) {
-	fast := func(t domain.ModelTier) bool { return t.ID == "fast" }
-	tiers, came := h.GetModelTiers(ctx), DefaultModelTiers()
-	list := tiers[slices.IndexFunc(tiers, fast)].Candidates
-	his := !reflect.DeepEqual(list, came[slices.IndexFunc(came, fast)].Candidates)
-	for _, m := range list {
-		if n, known := askOverhead[m.Harness]; !known || n > titleOverhead || m.Harness != on && !his {
+// titleCandidate is who names a conversation: the first of the tier for small work
+// that adds little to a question and has a device. Whoever had the conversation, the
+// owner reads in the settings who gets its first words.
+func titleCandidate(ctx context.Context, h *Hub) (c ClassifierCandidate, node domain.NodeID, ok bool) {
+	tiers := h.GetModelTiers(ctx)
+	for _, m := range tiers[slices.IndexFunc(tiers, func(t domain.ModelTier) bool { return t.ID == "fast" })].Candidates {
+		if n, known := askOverhead[m.Harness]; !known || n > titleOverhead {
 			continue
 		}
 		c.ModelCandidate = m
@@ -60,7 +55,7 @@ func titleCandidate(ctx context.Context, h *Hub, on domain.HarnessKind) (c Class
 // says nothing in a list, and a pasted log starts with its first line. One
 // question is all a title is worth, so the first words stay when it gets no
 // answer. So does a title that did not come from them.
-func nameThread(ctx context.Context, h *Hub, id domain.ThreadID, on domain.HarnessKind) {
+func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 	th, err := h.store.GetThread(ctx, id)
 	if err != nil || th.MissionID != "" {
 		return
@@ -90,7 +85,7 @@ func nameThread(ctx context.Context, h *Hub, id domain.ThreadID, on domain.Harne
 	if said == "" || answer == "" {
 		return
 	}
-	c, node, ok := titleCandidate(ctx, h, on)
+	c, node, ok := titleCandidate(ctx, h)
 	if !ok {
 		return
 	}
