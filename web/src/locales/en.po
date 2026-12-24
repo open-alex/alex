@@ -1512,6 +1512,10 @@ msgstr "Your {name} account can't use the model \"{model}\". This turn did nothi
 msgid "你的账号在 {name} 里用不了选的模型，这一轮没有做。"
 msgstr "Your {name} account can't use the chosen model. This turn did nothing."
 
+#: src/components/chat/ModelRefused.tsx
+msgid "你的账号用不了 {name} 的默认模型，这一轮没有做。"
+msgstr "Your account cannot use the default model of {name}. Nothing was done this turn."
+
 #: src/pages/ChannelsPage.tsx
 msgid "你的飞书账号"
 msgstr "Your Feishu account"
@@ -2307,6 +2311,10 @@ msgstr "Alias · {0}"
 #: src/pages/ProgressPage.tsx
 msgid "到指定时间"
 msgstr "Until a set time"
+
+#: src/components/chat/ModelRefused.tsx
+msgid "到模型页改"
+msgstr "Change it on the Models page"
 
 #: src/components/TriggerDrawer.tsx
 msgid "到点后由 Alex 自动运行。"
@@ -5193,6 +5201,10 @@ msgstr "Too many changes. Only some are listed here."
 #: src/components/chat/OfferedExecutor.tsx
 msgid "改用 {name}"
 msgstr "Use {name}"
+
+#: src/components/chat/ModelRefused.tsx
+msgid "改用 {other}"
+msgstr "Use {other}"
 
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"

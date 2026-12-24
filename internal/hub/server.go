@@ -509,8 +509,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	var harness domain.HarnessKind
 	var model, effort string
 	var fallbackUsed bool
-	tierUsed := strings.TrimSpace(req.Tier)
-
+	tierUsed := tierFor(ctx, h, req, reqHarness, priorSess)
 	if tierUsed != "" {
 		// Multi-tier candidate chain routing with circuit breaker fallback.
 		var cand domain.ModelCandidate

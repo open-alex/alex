@@ -90,7 +90,7 @@ import { ThreadListRail } from "@/components/chat/ThreadListRail";
 import { ApprovalContent, ApprovalFlags, approvalDeadline, rawRequest } from "@/components/approvals/ApprovalContent";
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
-import { computeTierAvailability, formatTokens } from "@/components/models/modelUtils";
+import { computeTierAvailability, formatTokens, workingHarnesses } from "@/components/models/modelUtils";
 import {
   EMPTY_OVERRIDE,
   hasComposerOverride,
@@ -668,9 +668,10 @@ export function ChatPage() {
       if (isModelRefused(m.Content)) {
         const mine = sess?.ID === m.SessionID;
         return (
-          <ModelRefused key={m.ID} harness={harnessShortFromSender(m.SenderID, sess?.Harness)} model={(mine && sess?.Model) || ""} content={m.Content}
-            onDefault={mine && m === msgs.at(-1) ? () => {
-              choose({ model: "default", effort: "default" });
+          <ModelRefused key={m.ID} harness={harnessShortFromSender(m.SenderID, sess?.Harness)} model={mine ? (sess?.Model ?? "") : undefined} content={m.Content}
+            others={workingHarnesses(nodes).filter((h) => h !== sess?.Harness)}
+            onTake={mine && m === msgs.at(-1) ? (harness) => {
+              choose(harness ? { harness, model: "", effort: "" } : { model: "default", effort: "default" });
               putBack(m);
             } : undefined} />
         );

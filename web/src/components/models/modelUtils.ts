@@ -144,6 +144,12 @@ export function cannotAsk(h: NodeHarness): string {
     : t`这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。`;
 }
 
+/** 在线设备上现在能接活、默认模型也没被拒过的执行器。 */
+export function workingHarnesses(nodes: NodeInfo[]): string[] {
+  const all = nodes.filter((n) => n.Status === "online").flatMap((n) => n.Harnesses ?? []);
+  return [...new Set(all.filter((h) => harnessUsable(h) && !h.Capabilities?.refused_models?.includes("")).map((h) => h.Harness))];
+}
+
 export function pickDefaultHarness(hs: NodeHarness[]): NodeHarness | undefined {
   const order = ["codex", "cc", "agy", "fake"];
   const rank = (h: NodeHarness) => (harnessUsable(h) ? 0 : 100) + (h.Status === "degraded" ? 10 : 0) + (order.indexOf(h.Harness) + 1 || 9);

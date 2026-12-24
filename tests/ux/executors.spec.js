@@ -15,8 +15,8 @@ const model = args.includes("--model") ? args[args.indexOf("--model") + 1] : "";
 const asked = args.at(-1);
 (async () => {
   line({ type: "system", subtype: "init", session_id: id });
-  if (model === "claude-gone") {
-    const why = "There's an issue with the selected model (claude-gone).";
+  if (model === "claude-gone" || (!model && asked.includes("用默认的"))) {
+    const why = "There's an issue with the selected model (" + (model || "claude-default") + ").";
     say(why, { error: "model_not_found", is_api_error_message: true, api_error_status: 404 });
     return end(why, { is_error: true, terminal_reason: "api_error", api_error_status: 404 });
   }
@@ -99,6 +99,35 @@ function flows(entry, width) {
       await answered(page, 1);
       await expect(button(card, "换回默认模型")).toHaveCount(0);
       await expect(card).toContainText("在 Claude Code 里用不了选的模型");
+    });
+
+    test(name("默认模型用不了：下一件事去候补，卡片给走得通的路"), async ({ page, request }) => {
+      await request.put("/api/v1/tiers/workhorse", { headers, data: { candidates: [{ harness: "cc" }, { harness: "fake" }], is_default: true } });
+      await page.goto("/c");
+      await say(page, "列一份采购单，用默认的");
+      const card = page.locator("[data-model-refused]");
+      await expect(card).toContainText("你的账号用不了 Claude Code 的默认模型，这一轮没有做。");
+      await expect(button(card, "换回默认模型")).toHaveCount(0);
+      await capture(page, "default-refused");
+      const first = page.url();
+      await page.goto("/c");
+      await say(page, "再列一份，用默认的");
+      await expect(page.getByText("ack: 再列一份，用默认的")).toBeVisible();
+
+      await page.goto(first);
+      await button(card, "改用 Fake").click();
+      await expect(box(page)).toHaveValue("列一份采购单，用默认的");
+      expect((await say(page, "列一份采购单，用默认的")).harness).toBe("fake");
+      await expect(page.getByText("ack: 列一份采购单，用默认的")).toBeVisible();
+
+      await page.goto("/c");
+      await picker(page).click();
+      await pick(page, "覆盖执行器", "Claude Code");
+      await expect(page.getByRole("listbox", { name: "模型" }).getByRole("option").first()).toContainText("上次用不了");
+      await page.keyboard.press("Escape");
+      await say(page, "点名再试一次，用默认的");
+      await button(card, "到模型页改").click();
+      await expect(page).toHaveURL("/models");
     });
 
     test(name("只动一项，别的沿用这条对话的"), async ({ page, request }) => {
@@ -268,3 +297,21 @@ function flows(entry, width) {
 
 flows("local", 1440);
 flows("domain", 390);
+
+test.describe(() => {
+  test.use({ entry: "domain", claude, codex: "#!/bin/sh\necho \"Error: Cannot find module\" >&2\nexit 1\n", viewport: { width: 1440, height: 880 } });
+
+  // It starts and is gone. Once its rest is over it must not get the work again
+  // while another one is known to do it.
+  test("一启动就退出的执行器不再接活，由好的那个做完", async ({ page, request }) => {
+    test.setTimeout(150_000);
+    await request.put("/api/v1/tiers/workhorse", { headers, data: { candidates: [{ harness: "codex" }, { harness: "cc" }], is_default: true } });
+    for (const n of [1, 2, 3]) {
+      if (n > 1) await page.waitForTimeout(31_000);
+      await page.goto("/c");
+      await say(page, "列一份采购单 " + n);
+      await answered(page, 1);
+      await expect(page.locator("[data-turn-executor]")).toHaveText(["Claude Code"]);
+    }
+  });
+});

@@ -1512,6 +1512,10 @@ msgstr "你的账号在 {name} 里用不了「{model}」这个模型，这一轮
 msgid "你的账号在 {name} 里用不了选的模型，这一轮没有做。"
 msgstr "你的账号在 {name} 里用不了选的模型，这一轮没有做。"
 
+#: src/components/chat/ModelRefused.tsx
+msgid "你的账号用不了 {name} 的默认模型，这一轮没有做。"
+msgstr "你的账号用不了 {name} 的默认模型，这一轮没有做。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "你的飞书账号"
 msgstr "你的飞书账号"
@@ -2307,6 +2311,10 @@ msgstr "别名 · {0}"
 #: src/pages/ProgressPage.tsx
 msgid "到指定时间"
 msgstr "到指定时间"
+
+#: src/components/chat/ModelRefused.tsx
+msgid "到模型页改"
+msgstr "到模型页改"
 
 #: src/components/TriggerDrawer.tsx
 msgid "到点后由 Alex 自动运行。"
@@ -5193,6 +5201,10 @@ msgstr "改动太多，这里只列出一部分。"
 #: src/components/chat/OfferedExecutor.tsx
 msgid "改用 {name}"
 msgstr "改用 {name}"
+
+#: src/components/chat/ModelRefused.tsx
+msgid "改用 {other}"
+msgstr "改用 {other}"
 
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"

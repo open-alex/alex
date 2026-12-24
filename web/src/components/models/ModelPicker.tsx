@@ -37,7 +37,8 @@ export function ModelPicker({ harness, value, inherit, onChange }: {
       />
       <div role="listbox" aria-label={t`模型`} className="max-h-[140px] overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--surface)] p-1">
         <button type="button" role="option" aria-selected={!value} onClick={() => onChange("")} className={row(!value)}>
-          {inherit}
+          <span className="truncate">{inherit}</span>
+          {refused.includes("") && <Badge size="sm" tone="warning">{t`上次用不了`}</Badge>}
         </button>
         {[value, typed].filter((id, i, all) => id && all.indexOf(id) === i && !models.some((m) => m.id === id)).map((id) => (
           <button

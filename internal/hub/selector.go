@@ -63,6 +63,12 @@ func IsHarnessReady(n domain.Node, h domain.HarnessKind) bool {
 	return false
 }
 
+// unlisted tells whether an executor did not list its models there. Whoever did
+// goes before it: it may be slow, or not start at all.
+func unlisted(n domain.Node, h domain.HarnessKind) bool {
+	return slices.ContainsFunc(n.Harnesses, func(x domain.NodeHarness) bool { return x.Harness == h && x.Status == domain.HealthDegraded })
+}
+
 // chooseDefaultHarness picks for someone who named none. One that did not list
 // its models comes last.
 func chooseDefaultHarness(harnesses []domain.NodeHarness) domain.HarnessKind {
@@ -73,7 +79,7 @@ func chooseDefaultHarness(harnesses []domain.NodeHarness) domain.HarnessKind {
 	for _, listed := range []bool{true, false} {
 		for _, want := range order {
 			if IsHarnessReady(domain.Node{Harnesses: harnesses}, want) &&
-				(!listed || slices.ContainsFunc(harnesses, func(h domain.NodeHarness) bool { return h.Harness == want && h.Status != domain.HealthDegraded })) {
+				(!listed || !unlisted(domain.Node{Harnesses: harnesses}, want)) {
 				return want
 			}
 		}
@@ -119,11 +125,8 @@ func SelectNodeForTask(nodes []domain.Node, isOnline func(domain.NodeID) bool, r
 		return domain.Node{}, unfit{whatIsMissing(nodes, isOnline, req, req.Harness)}
 	}
 
-	unlisted := func(n domain.Node) bool {
-		return slices.ContainsFunc(n.Harnesses, func(h domain.NodeHarness) bool { return h.Harness == req.Harness && h.Status == domain.HealthDegraded })
-	}
 	sort.Slice(candidates, func(i, j int) bool {
-		if a, b := unlisted(candidates[i]), unlisted(candidates[j]); a != b {
+		if a, b := unlisted(candidates[i], req.Harness), unlisted(candidates[j], req.Harness); a != b {
 			return b
 		}
 		if candidates[i].ActiveSlots != candidates[j].ActiveSlots {
