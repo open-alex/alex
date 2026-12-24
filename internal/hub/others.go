@@ -99,15 +99,24 @@ func goesPast(ctx context.Context, h *Hub, req SendRequest, turns []store.Delive
 func ahead(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, turns []store.Delivery, waiting []store.Followup) ([]store.Delivery, bool, []store.Followup) {
 	if goesPast(ctx, h, req, turns) && awaits(ctx, h, store.Followup{ThreadID: tid, Request: pack(req)}) == "" {
 		turns = nil
+	}
+	if len(turns) == 0 && !byOthers(ctx, h, req) { // theirs may wait for a device that is away
 		waiting = slices.DeleteFunc(waiting, func(f store.Followup) bool { return byOthers(ctx, h, unpack(f)) })
 	}
 	return turns, len(turns) > 0 || isEnding(h, tid), waiting
 }
 
-// mayStop tells whether a sentence can leave a turn behind, which then gets
-// stopped. Nobody but the owner does that to one of his.
-func mayStop(ctx context.Context, h *Hub, req SendRequest, turn store.MissionMailboxItem) bool {
-	return turn.Others || !byOthers(ctx, h, req)
+// mayStop tells whether a sentence can leave the turns of a conversation behind,
+// which then get stopped. Nobody but the owner does that to one of his, or gets in
+// that way before something he has said there.
+func mayStop(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, turns []store.Delivery) bool {
+	if !byOthers(ctx, h, req) {
+		return true
+	}
+	waiting, err := h.store.Followups(ctx, tid)
+	return err == nil && (len(turns) == 0 || turns[len(turns)-1].Item.Others) && !slices.ContainsFunc(waiting, func(f store.Followup) bool {
+		return f.Status != store.FollowupUnsent && !byOthers(ctx, h, unpack(f))
+	})
 }
 
 // inATerminal refuses what is said in a conversation that its owner goes on with in

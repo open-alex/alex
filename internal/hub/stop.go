@@ -169,10 +169,7 @@ func leavesBehind(ctx context.Context, h *Hub, last domain.Session, turns []stor
 	if name == "" || strings.EqualFold(name, "auto") || atRest(h, last) || h.nodes.IsOnline(last.NodeID) {
 		return false
 	}
-	if len(turns) > 0 && !mayStop(ctx, h, req, turns[len(turns)-1].Item) {
-		return false
-	}
-	return deviceCalled(ctx, h, name) != last.NodeID
+	return deviceCalled(ctx, h, name) != last.NodeID && mayStop(ctx, h, req, last.ThreadID, turns)
 }
 
 // deviceCalled finds a device by its name or its ID.

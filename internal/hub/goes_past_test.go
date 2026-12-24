@@ -338,6 +338,35 @@ func TestWhatHeWentPastIsNotHandedOver(t *testing.T) {
 	}
 }
 
+// Something of the owner's waits in a conversation. Others wait behind it, and do
+// not get in before him by dropping a turn of theirs for another device.
+func TestOthersDoNotGetInBeforeHim(t *testing.T) {
+	for name, via := range programs {
+		t.Run(name, func(t *testing.T) {
+			h, mac, mini, his := begins(t, hostedRepo)
+			tid := string(his.ThreadID)
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "按钮在哪个文件", "thread_id": tid}, via)
+			theirs := mac.dispatched(2)
+			mac.drop()
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再把边框去掉", "thread_id": tid}, viaLocal)
+			if told := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "换一台看看", "thread_id": tid, "node": "mini"}, via); !told.Held || told.StatusText != "设备 mac 不在线，等它回来再发。" {
+				t.Fatalf("held=%v %q", told.Held, told.StatusText)
+			}
+			mac.connect(theirs.SessionID)
+			mac.heartbeat(theirs.SessionID)
+			mac.ran(theirs, "在 login.css")
+			cmd := mac.dispatched(3)
+			if cmd.SessionID != his.SessionID || cmd.UserPrompt != "再把边框去掉" || mini.count(protocol.MethodDispatchCommand) != 0 || mac.count(protocol.MethodInterruptTurn) != 0 {
+				t.Fatalf("%s, not %s: %q", cmd.SessionID, his.SessionID, cmd.UserPrompt)
+			}
+			mac.ran(cmd, "去掉了")
+			if next := mini.dispatched(1); next.UserPrompt != "换一台看看" {
+				t.Fatalf("%q", next.UserPrompt)
+			}
+		})
+	}
+}
+
 // He does wait for his own device, and is told so. The page repeats the one that
 // it shows, which is theirs. That is no choice of his.
 func TestHeWaitsForHisOwnDevice(t *testing.T) {
@@ -422,6 +451,73 @@ func TestAGoalGoesPastADeviceThatIsAway(t *testing.T) {
 		h.drainPendingMissions(t.Context())
 		if next := mac.dispatched(2); !strings.Contains(next.UserPrompt, "改标题") {
 			t.Fatalf("%q", next.UserPrompt)
+		}
+	})
+	for who, via := range map[string]func(*http.Request){"别人": programs["协作者"], "本人": viaLocal} {
+		t.Run(who+"排着的话在等那台设备", func(t *testing.T) {
+			h := newTestHub(t)
+			addTestCollaborator(t, h)
+			mac, mini := newStopDevice(t, h, "mac"), newStopDevice(t, h, "mini")
+			mid := newGoal(t, h, "登录页上线", viaLocal)
+			tellGoal(t, h, mid, map[string]any{"instruction": "把标题改短", "node": "mac", "harness": "cc"}, viaLocal)
+			his := mac.dispatched(1)
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "写到哪了", "thread_id": string(his.ThreadID), "node": "mini"}, via)
+			mini.drop()
+			mac.ran(his, "改短了")
+			rests(t, h, his.ThreadID)
+			tellGoal(t, h, mid, map[string]any{"instruction": "边框去掉", "thread_id": his.ThreadID}, viaLocal)
+			h.drainPendingMissions(t.Context())
+			if who == "本人" { // in the order he said it
+				if items, err := h.store.ListMissionMailbox(t.Context(), mid); err != nil || len(items) != 2 || items[1].Status != "pending" {
+					t.Fatalf("%v %s", err, asJSON(t, items))
+				}
+				return
+			}
+			cmd := mac.dispatched(2)
+			if cmd.SessionID != his.SessionID || !strings.HasSuffix(cmd.UserPrompt, "边框去掉") || stillThere(t, h, his.ThreadID)["写到哪了"].Status != store.FollowupHeld {
+				t.Fatalf("%s, not %s: %q", cmd.SessionID, his.SessionID, cmd.UserPrompt)
+			}
+			mac.ran(cmd, "去掉了")
+			mini.connect()
+			sendWaiting(t.Context(), h)
+			if next := mini.dispatched(1); next.UserPrompt != "写到哪了" {
+				t.Fatalf("%q", next.UserPrompt)
+			}
+		})
+	}
+	t.Run("退回来的话不挡下一步", func(t *testing.T) {
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac")
+		mid := newGoal(t, h, "登录页上线", viaLocal)
+		tellGoal(t, h, mid, map[string]any{"instruction": "把标题改短", "node": "mac", "harness": "cc"}, viaLocal)
+		his := mac.dispatched(1)
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "边框去掉", "thread_id": string(his.ThreadID), "effort": "low"}, viaLocal)
+		mac.event(his.SessionID, protocol.EventSessionError, ending(his, map[string]any{"error_class": domain.ErrProtocol, "message": "boom"}))
+		waitForCondition(t, 3*time.Second, func() bool { return stillThere(t, h, his.ThreadID)["边框去掉"].Status == store.FollowupUnsent }, "his words to come back")
+		tellGoal(t, h, mid, map[string]any{"instruction": "目录重排一下", "thread_id": his.ThreadID}, viaLocal)
+		h.drainPendingMissions(t.Context())
+		if cmd := mac.dispatched(2); !strings.HasSuffix(cmd.UserPrompt, "目录重排一下") {
+			t.Fatalf("%q", cmd.UserPrompt)
+		}
+	})
+	t.Run("别人那一步刚领走，还没定设备", func(t *testing.T) {
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac")
+		mid := newGoal(t, h, "登录页上线", viaLocal)
+		for _, it := range []store.MissionMailboxItem{{Instruction: "看看进度", AuthorID: "cli", Others: true, NodeName: "mac", Harness: "cc"}, {Instruction: "边框去掉", AuthorID: "owner", OwnerEntry: "web", NodeName: "mac", Harness: "cc"}} {
+			if _, _, err := h.store.EnqueueMissionMailbox(t.Context(), mid, it); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := h.store.ClaimNextMissionMailboxItem(t.Context(), mid); err != nil {
+			t.Fatal(err)
+		}
+		if stuck := occupied(t.Context(), h, mid); len(stuck) != 0 {
+			t.Fatalf("%v", stuck)
+		}
+		h.drainPendingMissions(t.Context())
+		if n := mac.count(protocol.MethodDispatchCommand); n != 0 {
+			t.Fatalf("two steps at once: mac got %d", n)
 		}
 	})
 	t.Run("他的下一步也在那台上", func(t *testing.T) {

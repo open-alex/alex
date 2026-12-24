@@ -510,7 +510,7 @@ func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.D
 		cur = turns[len(turns)-1].Item
 		if away := offline(ctx, h, cur.NodeID); away != "" {
 			way := ""
-			if mayStop(ctx, h, unpack(f), cur) {
+			if mayStop(ctx, h, unpack(f), f.ThreadID, turns) {
 				way = wayOut(ctx, h, f.ThreadID)
 			}
 			return say.T("%s，等它回来再发。%s", away, way)
