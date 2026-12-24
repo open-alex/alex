@@ -26,8 +26,9 @@ const fs=require("node:fs"),file=__dirname+"/attempts";
 if(process.env.HOME===__dirname || !process.env.CLAUDE_CONFIG_DIR?.startsWith(process.env.HOME+"/")) throw Error("missing managed Claude HOME");
 const prompt=process.argv.at(-1);
 if(process.argv.includes("--no-session-persistence")) {console.log(JSON.stringify({type:"result",result:""}));process.exit(0);} // one small question, like what to call the conversation
-// What the Hub adds to a turn is not in the prompt, but in this file.
-const context=fs.readFileSync(process.argv[process.argv.indexOf("--append-system-prompt-file")+1],"utf8");
+// What the Hub adds is not in the prompt: what always holds is in this file, and
+// what is for this turn comes on standard input.
+const context=fs.readFileSync(process.argv[process.argv.indexOf("--append-system-prompt-file")+1],"utf8")+fs.readFileSync(0,"utf8");
 const tool=(name,args)=>{
   const alex=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf("--mcp-config")+1],"utf8")).mcpServers.alex;
   const input=[["initialize",{}],["tools/call",{name,arguments:args}]].map(([method,params],i)=>JSON.stringify({jsonrpc:"2.0",id:i+1,method,params})+"\\n").join("");

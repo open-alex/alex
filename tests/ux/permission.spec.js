@@ -289,7 +289,8 @@ for (const [mode, name, then, thenName] of [["bypass", "完全放开", "auto", "
       await expect(trigger(page)).toHaveText(thenName);
 
       await page.goto(wrong);
-      await expect(page.getByText(/这句话改到了「/)).toBeVisible();
+      await expect(page.getByText("「把旧的都删了 ［FAKE:TIER］」这句改到了「新对话」。")).toBeVisible();
+      await expect(page.getByRole("link", { name: "已改到另一条对话" })).toBeVisible();
       await expect(trigger(page)).toHaveText("自动");
       await say(page, "再加一节交接 [FAKE:TIER]");
       await expect(heard(page, "auto")).toBeVisible();
