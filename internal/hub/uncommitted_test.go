@@ -143,26 +143,32 @@ func TestTwoTurnsThatNobodyToldOf(t *testing.T) {
 	s.refuses(mid, "login.go、title.go")
 }
 
-// If the one after it ends well, in another conversation, nothing is left half done.
-func TestAGoodTurnAfterOneThatNobodyToldOf(t *testing.T) {
+// What such a turn wrote was not somebody else, though the one after it, in another
+// conversation, finds the file different from how it was last seen.
+func TestAnUnheardTurnIsNotSomebodyElse(t *testing.T) {
 	s := newSite(t)
-	_, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
-	s.ends(turn, "done")
+	tid, mid := underCheck(s)
+	s.checks("review")
+	s.settle()
 	other := atHome(t, s.h, "登录页还差什么", nil).ThreadID
 	s.settle()
 	s.ends(s.running(), "done")
 	if code, body := s.onPage(mid, "threads", map[string]any{"thread_id": other}); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
-	turn = s.turn(turn.cmd.ThreadID, "接着做")
-	s.edit("login.go", "2")
+	s.checks("")
+	turn := s.turn(tid, "接着做")
+	s.edit("login.go", "3")
 	s.stuck, s.mute = true, true
 	s.ends(turn, "failed")
 	turn = s.turn(other, "标题也改短")
 	s.edit("title.go", "短")
 	s.ends(turn, "done")
 	s.clears()
-	if c := s.control(mid); c.Phase != "checking" {
+	if u := s.control(mid).Uncommitted; !slices.Equal(u.Files, []string{"login.go", "title.go"}) || len(u.Ask) > 0 {
+		t.Fatalf("%+v", u)
+	}
+	if c := s.control(mid); c.Phase != "checking" { // for that one went well, so there is nothing left half done
 		t.Fatalf("停在 %s：%s", c.Phase, c.Detail)
 	}
 	s.checks("passed")

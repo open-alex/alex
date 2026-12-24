@@ -169,7 +169,9 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made
 	next.Later = without(within(union(was.Later, later), next.Ask), f.Taken)
 	next.Marks = map[string]string{}
 	for _, name := range union(next.Files, next.Agreed) {
-		next.Marks[name] = f.LeftAs[name]
+		if next.Marks[name] = f.LeftAs[name]; len(c.Unseen) > 0 && was.Marks[name] != "" {
+			next.Marks[name] = was.Marks[name] // from before the turn that is still to be told of
+		}
 	}
 	if next.Hold == HoldAsk && !slices.Equal(next.Ask, was.Ask) {
 		next.Why = "" // that was about other files
