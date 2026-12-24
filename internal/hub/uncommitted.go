@@ -65,31 +65,72 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 // in his checkout now as if a turn had made it there, but he may want to look at it
 // first, or take it back.
 func noteBack(ctx context.Context, h *Hub, sess domain.Session) {
-	th, err := h.store.GetThread(ctx, sess.ThreadID)
-	if err != nil || !h.localProfileAllowed(ctx, th) {
+	th, goal, project, ok := hostedFor(ctx, h, sess, append([]string{sess.CWD}, sess.ScopeRoots...))
+	if !ok {
 		return
 	}
-	goal, err := openGoal(ctx, h, th.MissionID)
-	if err != nil {
-		return
-	}
-	project := h.hostedAt(ctx, goal.ID, sess.NodeID, append([]string{sess.CWD}, sess.ScopeRoots...))
-	if project.ID == "" {
-		return
-	}
-	q := protocol.ProjectProbe{Kind: protocol.ProbeChanges, Repository: project.Repository, Session: sess.ID}
-	if _, u, _ := leftIn(ctx, h, th.ID, goal.ID, sess.NodeID, project.Repository); u != nil {
-		q.Since = u.Change.Base
-	}
-	var got protocol.ProbeResult
-	raw, err := h.nodes.callRPC(ctx, sess.NodeID, protocol.MethodProjectProbe, q, h.nodes.patience)
-	heard, command := err == nil && json.Unmarshal(raw, &got) == nil && got.Change != nil, domain.NewID("cmd")
+	r, heard := whatLies(ctx, h, th, sess.NodeID, goal, project, sess.ID)
+	command := domain.NewID("cmd")
 	_ = insist(func() error {
 		if !heard {
 			return noteUnseen(ctx, h, th, sess, goal, nil)
 		}
-		return noteReport(ctx, h, th, sess, goal, project, got.ProjectReport, command, "put back", false)
+		return noteReport(ctx, h, th, sess, goal, project, r, command, "put back", false)
 	})
+}
+
+// noteUndone does so with files that he had put back to before a turn though their
+// change is in a commit. The device has nothing on that turn any more, and an older
+// one does not say which files those are.
+func noteUndone(ctx context.Context, h *Hub, sess domain.Session, undone protocol.TurnUndone) {
+	th, goal, project, ok := hostedFor(ctx, h, sess, []string{undone.Dir})
+	if !ok || !undone.Committed {
+		return
+	}
+	files := undone.InCommit
+	if len(files) == 0 {
+		files = slices.Concat(undone.Back, undone.Removed)
+	}
+	r, heard := whatLies(ctx, h, th, sess.NodeID, goal, project, "")
+	if !heard || r.Files == nil {
+		return
+	}
+	about := th.Title
+	if m, _, err := h.store.GetMission(ctx, th.MissionID); err == nil {
+		about = m.Title
+	}
+	th.MissionID, th.Title = "", say.T("撤销「%s」", plainLabel(about, 48)) // if it becomes a thing of its own
+	r.Files.Made = within(files, r.Files.Left)
+	command := domain.NewID("cmd")
+	_ = insist(func() error {
+		return noteReport(ctx, h, th, sess, goal, project, r, command, "undone", false)
+	})
+}
+
+// hostedFor finds the project that directories of a session belong to, if what is
+// done there goes on record.
+func hostedFor(ctx context.Context, h *Hub, sess domain.Session, dirs []string) (th domain.Thread, goal domain.Mission, p store.HostedProject, ok bool) {
+	th, err := h.store.GetThread(ctx, sess.ThreadID)
+	if err != nil || !h.localProfileAllowed(ctx, th) {
+		return th, goal, p, false
+	}
+	if goal, err = openGoal(ctx, h, th.MissionID); err == nil {
+		p = h.hostedAt(ctx, goal.ID, sess.NodeID, dirs)
+	}
+	return th, goal, p, p.ID != ""
+}
+
+// whatLies asks the device what is not committed in a project, and with a session what
+// that has changed.
+func whatLies(ctx context.Context, h *Hub, th domain.Thread, node domain.NodeID, goal domain.Mission, p store.HostedProject, of domain.SessionID) (protocol.ProjectReport, bool) {
+	q := protocol.ProjectProbe{Kind: protocol.ProbeChanges, Repository: p.Repository, Session: of}
+	if _, u, _ := leftIn(ctx, h, th.ID, goal.ID, node, p.Repository); u != nil {
+		q.Since = u.Change.Base
+	}
+	var got protocol.ProbeResult
+	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodProjectProbe, q, h.nodes.patience)
+	heard := err == nil && json.Unmarshal(raw, &got) == nil && got.Change != nil
+	return got.ProjectReport, heard
 }
 
 // noteReport does it once a device has said what was changed.
@@ -162,6 +203,9 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 			doubt(u)
 		case outcome == "put back":
 			holdBack(u, store.HoldBack)
+		case outcome == "undone":
+			holdBack(u, store.HoldUndone)
+			u.Agreed = slices.Compact(slices.Sorted(slices.Values(slices.Concat(u.Agreed, r.Files.Made)))) // he has just seen which files go
 		case outcome == "interrupted":
 			u.Hold, u.Why = store.HoldHalf, say.T("你停下了这一轮，%s 改了还没有检查和提交。", u.What())
 		case outcome != "done":
@@ -250,6 +294,10 @@ func noteLost(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 	})
 }
 
+func within(list, set []string) []string {
+	return slices.DeleteFunc(slices.Clone(list), func(s string) bool { return !slices.Contains(set, s) })
+}
+
 // ofItsOwn opens a small thing for a change that was made for no goal.
 func ofItsOwn(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, project string, apart bool) (domain.MissionID, error) {
 	about, link := th.Title, th.ID
@@ -308,6 +356,8 @@ func holdBack(u *store.Uncommitted, why store.Hold) {
 		u.Why = say.T("有一轮没做完，%s 改了还没有检查和提交。", u.What())
 	case store.HoldBack:
 		u.Why = say.T("副本里的改动放回来了，%s 还没有检查和提交。", u.What())
+	case store.HoldUndone:
+		u.Why = say.T("撤销改回来的 %s 还没有检查和提交。", u.What())
 	case store.HoldStopped:
 		u.Why = say.T("你停下了检查，%s 改了还没有提交。", u.What())
 	case store.HoldRevised:

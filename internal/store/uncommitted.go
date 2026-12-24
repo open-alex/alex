@@ -87,6 +87,7 @@ const (
 	HoldBlocked Hold = "blocked" // the device cannot check or commit it
 	HoldAsk     Hold = "ask"     // it cannot be committed without something that is not of this goal
 	HoldBack    Hold = "back"    // the owner had it put back out of a copy
+	HoldUndone  Hold = "undone"  // the owner undid what is in a commit, so it is as before that
 	HoldFree    Hold = "free"    // made in a turn without limits, which nothing is checked after
 	HoldRevised Hold = "revised" // the goal or the project changed while it was made
 	HoldPassed  Hold = "passed"  // checked, and the project wants no commit

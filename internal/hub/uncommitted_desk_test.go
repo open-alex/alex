@@ -86,9 +86,11 @@ type site struct {
 	by        map[string]string // the job that committed a file last, or nothing if that was the owner
 	slow      bool              // so does a commit
 	busy      int               // how often it says so of one before it is done
-	mute      bool              // the next turn ends without a word of what it changed
-	dark      string            // why git cannot take a snapshot of the checkout
-	stuck     bool              // git fails when the device is asked
+	undone    protocol.TurnUndone
+	old       bool   // it does not say which files are in a commit
+	mute      bool   // the next turn ends without a word of what it changed
+	dark      string // why git cannot take a snapshot of the checkout
+	stuck     bool   // git fails when the device is asked
 
 	up      bool
 	unheard []protocol.NodeEventParams // happened while it was away
@@ -191,7 +193,9 @@ func (s *site) answer(msg protocol.WireMessage) any {
 	case protocol.MethodTurnUndo:
 		var q protocol.TurnUndoRequest
 		_ = json.Unmarshal(msg.Params, &q)
-		return protocol.TurnUndone{Turn: q.Turn, Dir: hostedRepo, Done: true}
+		out := s.undone
+		out.Turn, out.Dir, out.Done = q.Turn, hostedRepo, true
+		return out
 	}
 	return nil
 }
@@ -626,12 +630,20 @@ func (s *site) later(d time.Duration) {
 func (s *site) undo(turn *aTurn) {
 	s.t.Helper()
 	s.mu.Lock()
+	s.undone = protocol.TurnUndone{}
 	for _, name := range turn.start.differs(turn.after) {
 		if content, was := turn.start[name]; was {
-			s.now[name] = content
+			s.now[name], s.undone.Back = content, append(s.undone.Back, name)
 		} else {
 			delete(s.now, name)
+			s.undone.Removed = append(s.undone.Removed, name)
 		}
+		if s.at[turn.head][name] != s.committed[name] {
+			s.undone.Committed, s.undone.InCommit = true, append(s.undone.InCommit, name)
+		}
+	}
+	if s.old {
+		s.undone.InCommit = nil
 	}
 	s.mu.Unlock()
 	if w := webCall(s.t, s.h, "POST", "/api/v1/sessions/"+string(turn.cmd.SessionID)+"/undo", map[string]any{"turn": "refs/alex/turn"}, nil); w.Code != 200 {

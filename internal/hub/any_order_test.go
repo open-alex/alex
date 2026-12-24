@@ -424,10 +424,6 @@ func underWayOnPage(lane, phase, detail string) bool {
 		lane == "等你" && (phase == "failed" && strings.Contains(detail, "照常检查") || strings.HasPrefix(detail, "没有新进展"))
 }
 
-func within(list, set []string) []string {
-	return slices.DeleteFunc(slices.Clone(list), func(s string) bool { return !slices.Contains(set, s) })
-}
-
 // tells is a step of the model in a turn that runs.
 func (w *world) works(turn *aTurn) {
 	w.t.Helper()
@@ -722,6 +718,10 @@ func (w *world) takesBack() {
 		if was, his := w.his[f]; his && w.now[f] == was { // what he wrote is back
 			delete(w.made, f)
 		}
+	}
+	for _, f := range within(w.undone.InCommit, w.now.differs(w.committed)) { // and is a change now, by his button
+		w.made[f] = true
+		delete(w.half, f)
 	}
 	w.mu.Unlock()
 	w.settle()

@@ -1073,6 +1073,121 @@ func TestAChangeInTheSentenceThatCallsItDone(t *testing.T) {
 	}
 }
 
+// The commit of a change stays when he undoes it, so what is there now is a change of
+// its own. It is on record, and is committed when he says so.
+func TestWhatIsUndoneAfterItsCommit(t *testing.T) {
+	const why = "撤销改回来的 login.go 还没有检查和提交。"
+	small := func(s *site) (domain.ThreadID, *aTurn) {
+		tid := atHome(t, s.h, "按钮改大", nil).ThreadID
+		s.settle()
+		turn := s.running()
+		s.edit("login.go", "2")
+		s.ends(turn, "done")
+		s.settle()
+		return tid, turn
+	}
+	at := func(t *testing.T, s *site, tid domain.ThreadID, lane, phase, detail string) ProgressItem {
+		t.Helper()
+		th, err := s.h.store.GetThread(t.Context(), tid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.wants(th.MissionID, lane, phase, detail)
+	}
+	t.Run("小改动", func(t *testing.T) {
+		s := newSite(t)
+		s.checks("passed")
+		tid, turn := small(s)
+		at(t, s, tid, "刚完成", "done", "已提交到 mac 的 main，没有推送（login.go）")
+		first, _ := s.h.store.GetThread(t.Context(), tid)
+		s.undo(turn)
+		it := at(t, s, tid, "等你", "review", why)
+		if it.Recheck != "检查并提交" || !slices.Equal(it.Files, []string{"login.go"}) || it.Title != "撤销「按钮改大」" {
+			t.Fatalf("%+v", it)
+		}
+		if told := toldIn(t, s.h, tid); !strings.HasSuffix(told[len(told)-1], why+"想接着做，在这里说一声。不用再改的话，回「检查并提交」。") {
+			t.Fatalf("%q", told)
+		}
+		for range 3 { // nothing goes on without him
+			s.later(2 * time.Hour)
+			s.restart()
+			s.settle()
+		}
+		at(t, s, tid, "等你", "review", why)
+		s.says(tid, "检查并提交", nil)
+		s.settle()
+		at(t, s, tid, "刚完成", "done", "已提交到 mac 的 main，没有推送（login.go）")
+		if left := s.left(); len(left) > 0 || s.committed["login.go"] != "1" {
+			t.Fatalf("没提交的 %v，提交里是 %v", left, s.committed)
+		}
+		if m, _, err := s.h.store.GetMission(t.Context(), first.MissionID); err != nil || m.Status != domain.MissionCompleted {
+			t.Fatalf("%+v %v", m, err) // that one is over
+		}
+	})
+	t.Run("加的文件跟着没了", func(t *testing.T) { // which is what he has just agreed to
+		s := newSite(t)
+		s.checks("passed")
+		tid := atHome(t, s.h, "加一页说明", nil).ThreadID
+		s.settle()
+		turn := s.running()
+		s.edit("help.go", "2")
+		s.ends(turn, "done")
+		s.settle()
+		s.undo(turn)
+		at(t, s, tid, "等你", "review", "撤销改回来的 help.go 还没有检查和提交。")
+		s.says(tid, "检查并提交", nil)
+		s.settle()
+		at(t, s, tid, "刚完成", "done", "已提交到 mac 的 main，没有推送（help.go）")
+	})
+	t.Run("本人定的目标", func(t *testing.T) {
+		s := newSite(t)
+		_, mid := underCheck(s)
+		s.checks("passed")
+		s.settle()
+		s.wants(mid, "等你", "confirm", "已提交到 mac 的 main")
+		s.undo(s.turns[0])
+		s.wants(mid, "等你", "review", why)
+	})
+	t.Run("只提交了一部分", func(t *testing.T) { // what was in no commit is his again, as it was
+		s := newSite(t)
+		s.edit("notes.md", "本人写到一半")
+		tid := atHome(t, s.h, "按钮改大", nil).ThreadID
+		s.settle()
+		turn := s.running()
+		s.edit("login.go", "2")
+		s.edit("notes.md", "接着本人的往下写")
+		s.ends(turn, "done")
+		s.edit("notes.md", "1")
+		s.commitsItself()
+		s.edit("notes.md", "接着本人的往下写")
+		s.settle()
+		s.undo(turn)
+		if it := at(t, s, tid, "等你", "review", why); !slices.Equal(it.Files, []string{"login.go"}) {
+			t.Fatalf("%+v", it)
+		}
+	})
+	t.Run("提交的是本人又写过的", func(t *testing.T) { // so nothing differs from it now
+		s := newSite(t)
+		s.checks("passed")
+		_, turn := small(s)
+		s.edit("login.go", "1")
+		s.commitsItself()
+		s.edit("login.go", "2")
+		s.undo(turn)
+		if owner := board(t, s.h).Owner; len(owner) > 0 {
+			t.Fatalf("%+v", owner)
+		}
+	})
+	t.Run("设备是旧版", func(t *testing.T) { // it does not say which of them are in the commit
+		s := newSite(t)
+		s.checks("passed")
+		tid, turn := small(s)
+		s.old = true
+		s.undo(turn)
+		at(t, s, tid, "等你", "review", why)
+	})
+}
+
 // What the owner puts back or commits himself is off the record as soon as the
 // device has looked.
 func TestTheRecordFollowsTheFiles(t *testing.T) {
