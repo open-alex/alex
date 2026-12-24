@@ -179,8 +179,8 @@ func TestHeGoesPastADeviceThatIsAway(t *testing.T) {
 				speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "按钮在哪个文件", "thread_id": string(tid), "node": "mini"}, via)
 				theirs := mini.dispatched(1)
 				speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "那边框呢", "thread_id": string(tid)}, via)
-				say := func() SendResult {
-					return speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再把边框去掉", "thread_id": string(tid)}, viaLocal)
+				say := func() SendResult { // the page repeats what it shows, which is theirs
+					return speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再把边框去掉", "thread_id": string(tid), "node": "mini", "harness": "cc"}, viaLocal)
 				}
 				if when == "排着的时候断了" {
 					if told := say(); !told.Held || told.StatusText != "等它做完就发" {
@@ -215,6 +215,125 @@ func TestHeGoesPastADeviceThatIsAway(t *testing.T) {
 					t.Fatalf("%s\n%s", cmd.SessionID, cmd.LedgerBlock)
 				}
 			})
+		}
+	}
+}
+
+// The owner goes past theirs, but his own turn does not come about. The conversation
+// is still at theirs then: it hears how that ends, and what waits there goes on.
+func TestHisTurnPastTheirsDoesNotStart(t *testing.T) {
+	fails := map[string]func(t *testing.T, h *Hub, mini *stopDevice, tid domain.ThreadID){
+		"没有这个执行器": func(t *testing.T, h *Hub, mini *stopDevice, tid domain.ThreadID) {
+			mini.drop()
+			if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "再把边框去掉", "thread_id": tid, "harness": "codex"}, viaLocal); w.Code != http.StatusBadRequest {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+		},
+		"排着的那句退回来": func(t *testing.T, h *Hub, mini *stopDevice, tid domain.ThreadID) {
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再把边框去掉", "thread_id": string(tid)}, viaLocal)
+			ready := []domain.NodeHarness{{Harness: domain.HarnessCC, Status: "missing"}}
+			if err := h.nodes.setHarnesses(t.Context(), "nod_mac", ready); err != nil {
+				t.Fatal(err)
+			}
+			mini.drop()
+			sendWaiting(t.Context(), h)
+			if left := stillThere(t, h, tid)["再把边框去掉"]; left.Status != store.FollowupUnsent {
+				t.Fatalf("%+v", left)
+			}
+			ready[0].Status = "ready"
+			if err := h.nodes.setHarnesses(t.Context(), "nod_mac", ready); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	for how, fail := range fails {
+		t.Run(how, func(t *testing.T) {
+			h, mac, mini, his := begins(t, hostedRepo)
+			tid := string(his.ThreadID)
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "按钮在哪个文件", "thread_id": tid, "node": "mini"}, noOwner)
+			theirs := mini.dispatched(1)
+			mini.event(theirs.SessionID, protocol.EventSessionStarted, ending(theirs, map[string]any{"cli_session_ref": "native-theirs"}))
+			fail(t, h, mini, his.ThreadID)
+			if now := shownIn(t, h, his.ThreadID); now.ID != theirs.SessionID || mustThread(t, h, his.ThreadID).Status != "running" {
+				t.Fatalf("the page shows %s, %s", now.ID, mustThread(t, h, his.ThreadID).Status)
+			}
+			mini.connect(theirs.SessionID)
+			mini.heartbeat(theirs.SessionID)
+			mini.ran(theirs, "在 login.css")
+			rests(t, h, his.ThreadID)
+			if th := mustThread(t, h, his.ThreadID); th.Status != "completed" || th.SlotState != domain.SlotReleased {
+				t.Fatalf("it is still %q (%s)", th.Status, th.SlotState)
+			}
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再发一版", "thread_id": tid}, viaLocal)
+			if cmd := mac.dispatched(2); cmd.SessionID != his.SessionID || !strings.Contains(cmd.LedgerBlock, `{"别人":"按钮在哪个文件","助手":"在 login.css"}`) {
+				t.Fatalf("%s, not %s\n%s", cmd.SessionID, his.SessionID, cmd.LedgerBlock)
+			}
+		})
+	}
+	t.Run("等着的事项照样醒", func(t *testing.T) {
+		h, mac, mbp := twoDesks(t, hasDirs(hostedRepo))
+		res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "支付改造做完后部署到演练站"}, viaLocal)
+		cmd := mac.dispatched(1)
+		target := addMission(t, h, "支付改造")
+		asks(t, h, cmd, map[string]any{"action": "wait", "until": "mission", "mission_id": target, "then": "部署到演练站"})
+		mac.done(cmd)
+		rests(t, h, res.ThreadID)
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "到哪一步了", "thread_id": string(res.ThreadID), "node": "mbp"}, noOwner)
+		theirs := mbp.dispatched(1)
+		fails["没有这个执行器"](t, h, mbp, res.ThreadID)
+		mbp.connect(theirs.SessionID)
+		mbp.heartbeat(theirs.SessionID)
+		mbp.ran(theirs, "还没到")
+		rests(t, h, res.ThreadID)
+		if err := h.store.ChangeMission(t.Context(), target, store.MissionChange{Action: "complete", Checked: &[]int{}, Revision: 1}); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 { // it looks twice
+			setTestNow(h, h.now().Add(5*time.Minute))
+			h.tickControls(t.Context())
+		}
+		if next := mac.dispatched(2); next.SessionID != cmd.SessionID || !strings.Contains(next.UserPrompt, "部署到演练站") {
+			t.Fatalf("%s, not %s: %q", next.SessionID, cmd.SessionID, next.UserPrompt)
+		}
+	})
+}
+
+// He went past their turn, and that hits a limit once its device is back. No other
+// executor takes it over: it would run beside his, and nothing would wait for his.
+func TestWhatHeWentPastIsNotHandedOver(t *testing.T) {
+	for _, past := range []bool{true, false} {
+		h, mac, mini, his := begins(t, hostedRepo)
+		tid := string(his.ThreadID)
+		if _, err := h.UpdateModelTier(t.Context(), "workhorse", domain.ModelTier{IsDefault: true, Candidates: []domain.ModelCandidate{{Harness: domain.HarnessCC}}}); err != nil {
+			t.Fatal(err)
+		}
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "按钮在哪个文件", "thread_id": tid, "node": "mini", "tier": "workhorse"}, noOwner)
+		theirs := mini.dispatched(1)
+		limit := func() {
+			mini.event(theirs.SessionID, protocol.EventSessionError, ending(theirs, map[string]any{"error_class": domain.ErrRateLimit, "message": "limit"}))
+		}
+		if !past {
+			limit()
+			if cmd := mac.dispatched(2); cmd.UserPrompt != "按钮在哪个文件" {
+				t.Fatalf("%q", cmd.UserPrompt)
+			}
+			continue
+		}
+		mini.drop()
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再把边框去掉", "thread_id": tid}, viaLocal)
+		cmd := mac.dispatched(2)
+		mini.connect(theirs.SessionID)
+		mini.heartbeat(theirs.SessionID)
+		limit()
+		waitForCondition(t, 3*time.Second, func() bool {
+			return strings.Contains(openThread(t, h, his.ThreadID).said(), "[error: rate_limit] limit")
+		}, "their turn to be over")
+		if told := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再发一版", "thread_id": tid, "effort": "low"}, viaLocal); !told.Held {
+			t.Fatalf("%+v", told)
+		}
+		mac.ran(cmd, "去掉了")
+		if next := mac.dispatched(3); next.UserPrompt != "再发一版" {
+			t.Fatalf("%q", next.UserPrompt)
 		}
 	}
 }

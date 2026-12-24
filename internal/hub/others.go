@@ -51,27 +51,28 @@ func follow(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, sess
 	}
 }
 
-// goesBack has the owner go on in his own session after others asked something in
-// his conversation, also where nobody knows yet how theirs ended. What they set for
-// it, which the page repeats, goes with it.
-func goesBack(ctx context.Context, h *Hub, req *SendRequest) error {
+// asHis leaves out of what the owner says the settings of the session that others
+// were answered in, which the page repeats.
+func asHis(ctx context.Context, h *Hub, req SendRequest) (SendRequest, error) {
 	last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return req, nil
 	}
 	if err != nil {
-		return err
+		return req, err
 	}
-	his, err := h.store.AsideFrom(ctx, last.ID)
-	if err != nil || his == "" || byOthers(ctx, h, *req) {
-		return err
+	own, err := goesOnIn(ctx, h, req, last)
+	if err == nil && own.ID != last.ID {
+		req = asBefore(ctx, h, req, last)
 	}
-	*req = asBefore(ctx, h, *req, last)
-	return h.store.TakeUp(ctx, his)
+	return req, err
 }
 
 // goesOnIn is the session a sentence goes on in, when last is the one that its
-// conversation was in last.
+// conversation was in last. After others asked something the owner goes back to his
+// own, also where nobody knows yet how theirs ended. The conversation is at theirs
+// until his turn is on record: if that does not come about, it has to hear how
+// theirs ends.
 func goesOnIn(ctx context.Context, h *Hub, req SendRequest, last domain.Session) (domain.Session, error) {
 	his, err := h.store.AsideFrom(ctx, last.ID)
 	if err != nil || his == "" || byOthers(ctx, h, req) {

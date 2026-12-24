@@ -168,6 +168,13 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 			return err
 		}
 	}
+	// The conversation goes on in this session from here on, also if it is an earlier
+	// one, which the owner comes back to after others were answered in theirs.
+	if _, err = tx.ExecContext(ctx, `INSERT INTO system_state(key,value) SELECT 'taken-up:'||?1,?2
+ WHERE ?1<>(SELECT id FROM sessions WHERE thread_id=?3`+lastBegun+`)
+ ON CONFLICT(key) DO UPDATE SET value=excluded.value`, it.SessionID, takenUp(), it.ThreadID); err != nil {
+		return err
+	}
 	for _, id := range d.Followups { // with the turn itself, so that they go out once
 		res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.status','sent','$.turn',?),updated_at=? WHERE id=? AND source='followup' AND status='held'`, it.ID, nowRFC3339(), id)
 		if err != nil {

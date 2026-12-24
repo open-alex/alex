@@ -173,6 +173,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 
 // attemptQuotaHandoff reports whether another executor goes on with the turn.
 func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess domain.Session, input turnInput) bool {
+	if last, err := h.store.GetLatestSessionByThread(ctx, th.ID); err != nil || last.ID != oldSess.ID {
+		return false // the owner went past it, and one more turn would run beside his
+	}
 	if input.text == "" {
 		return false // the Hub restarted since, and nobody can say what to ask the other one
 	}

@@ -29,7 +29,12 @@ func (s *Store) AsideFrom(ctx context.Context, id domain.SessionID) (domain.Sess
 
 // TakeUp has a conversation go on in one of its earlier sessions.
 func (s *Store) TakeUp(ctx context.Context, id domain.SessionID) error {
-	return s.SetSystemState(ctx, "taken-up:"+string(id), strings.TrimSuffix(time.Now().UTC().Format(time.RFC3339Nano), "Z"))
+	return s.SetSystemState(ctx, "taken-up:"+string(id), takenUp())
+}
+
+// takenUp is now, written the way lastBegun compares it.
+func takenUp() string {
+	return strings.TrimSuffix(time.Now().UTC().Format(time.RFC3339Nano), "Z")
 }
 
 // AsideSince lists the sessions set aside for this one in which something was asked

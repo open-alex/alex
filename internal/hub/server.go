@@ -417,6 +417,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	var priorSess *domain.Session
 	if req.ThreadID != "" {
 		if latest, lErr := h.store.GetLatestSessionByThread(ctx, req.ThreadID); lErr == nil {
+			if latest, err = goesOnIn(ctx, h, req, latest); err != nil {
+				return SendResult{}, err
+			}
 			if err := inATerminal(ctx, h, req, latest); err != nil {
 				return SendResult{}, err
 			}
