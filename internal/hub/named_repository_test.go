@@ -20,6 +20,11 @@ func TestNamedRepositoriesSayWhereTheyAre(t *testing.T) {
 		{Path: "/home/me/diary", Main: "/home/me/diary", DiscoveryOnly: true},
 		{Path: "/work/x", Main: "/work/x"},
 	}
+	for _, name := range []string{"mac", "other"} {
+		if err := h.store.UpsertNode(t.Context(), domain.Node{ID: domain.NodeID("nod_" + name), Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	raw, _ := json.Marshal(repositoryState{Nodes: []repositoryNode{{Node: "nod_mac", Data: protocol.RepositoryInventory{Copies: copies}}}})
 	if err := h.store.SetSystemState(t.Context(), mapKey, string(raw)); err != nil {
 		t.Fatal(err)
@@ -54,8 +59,14 @@ func TestNamedRepositoriesSayWhereTheyAre(t *testing.T) {
 	if got := namedRepositories(t.Context(), h, "nod_mac", "/work/Alex", "ledger 怎么调 Alex 的接口"); !strings.Contains(got, "/work/ledger") || strings.Contains(got, "「alex」") {
 		t.Errorf("standing in one of two it is told %q", got)
 	}
-	if got := namedRepositories(t.Context(), h, "nod_other", ".", "Alex 的测试怎么跑"); got != "" {
+	if got := namedRepositories(t.Context(), h, "nod_other", ".", "Alex 的测试怎么跑"); !strings.Contains(got, "「alex」只在 mac 上，现在不在线。") {
 		t.Errorf("a device without it is told %q", got)
+	}
+	if err := h.store.DeleteNode(t.Context(), "nod_mac"); err != nil {
+		t.Fatal(err)
+	}
+	if got := namedRepositories(t.Context(), h, "nod_other", ".", "Alex 的测试怎么跑"); got != "" {
+		t.Errorf("after the owner has removed that one it is told %q", got)
 	}
 }
 

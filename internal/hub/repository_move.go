@@ -1,0 +1,243 @@
+package hub
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// goToRepositoryTool is how an executor goes on where the repository is that the
+// owner talks about, once it finds that this device does not have it. Which one
+// he means is for the executor to tell, which device has it is on record.
+const goToRepositoryTool = "alex_go_to_repository"
+
+// going is where a turn goes on after it has ended here.
+type going struct {
+	Command   string // the turn that asked for it
+	Node, Dir string
+	domain.ModelCandidate
+	Why string
+}
+
+func goingKey(id domain.SessionID) string { return "going:" + string(id) }
+
+func goToRepository(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread, raw json.RawMessage) (any, error) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	_ = json.Unmarshal(raw, &in)
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		return nil, say.Errorf("请用 name 写明是哪个仓库")
+	}
+	turn, err := h.store.SpokenTurn(ctx, sess.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if turn.Entry == "" || !h.localProfileAllowed(ctx, th) {
+		return nil, errNotOwner
+	}
+	repos, err := findRepository(ctx, h, name)
+	if err != nil {
+		return nil, err
+	}
+	if len(repos) > 0 && (name == repos[0].ID || strings.Contains(name, "/")) {
+		name = repos[0].Name // the owner reads it
+	}
+	at, err := theOneElsewhere(h, sess, name, repos)
+	if err != nil {
+		return nil, err
+	}
+	if th.MissionID != "" {
+		return nil, say.Errorf("「%s」在 %s 上，不过这个对话在做一件事项，不能换设备。告诉本人到那台设备上另开一个对话", name, deviceNames(at))
+	}
+	node, runs, dir, err := whoGoesOn(ctx, h, sess, at)
+	if err != nil {
+		return nil, say.Errorf("「%s」在 %s 上，但是换不过去：%s 如实告诉本人", name, deviceNames(at), failureReason(ctx, h, err))
+	}
+	switch _, err = h.store.ClaimOwnerRequest(ctx, turn.Message, goToRepositoryTool); {
+	case errors.Is(err, store.ErrOwnerRequestDone), errors.Is(err, store.ErrOwnerRequestOpen):
+		return nil, say.Errorf("这句话已经换过一次设备，不能再换。能在这里做就做，做不了就如实告诉本人")
+	case err != nil:
+		return nil, err
+	}
+	why := say.T("「%s」不在 %s 上，改到有它的 %s 接着做", name, nameOfDevice(ctx, h, sess.NodeID), node.Name)
+	to, _ := json.Marshal(going{Command: turn.Command, Node: node.Name, Dir: dir, ModelCandidate: runs, Why: why})
+	if err = h.store.SetSystemState(ctx, goingKey(sess.ID), string(to)); err == nil {
+		err = h.store.FinishOwnerRequest(ctx, turn.Message, goToRepositoryTool, store.OwnerRequest{Receipt: why})
+	}
+	if err != nil {
+		return nil, errors.Join(err, h.store.ReleaseOwnerRequest(ctx, turn.Message, goToRepositoryTool))
+	}
+	return map[string]string{"device": node.Name, "note": "你这一轮一结束，Alex 就在 " + node.Name + " 上接着做本人这句话，说过的都带过去。现在只用一句话告诉本人换到了哪台，然后结束，不要在这里回答，也不要让他授权。"}, nil
+}
+
+// findRepository looks in the owner's list. Where that names no device that is
+// online, it asks those that are: the list may be older than the repository.
+func findRepository(ctx context.Context, h *Hub, name string) ([]repoCalled, error) {
+	is := func(other string) bool {
+		return strings.EqualFold(other, name) || strings.HasSuffix(strings.ToLower(other), "/"+strings.ToLower(name))
+	}
+	s, err := onPresentDevices(ctx, h)
+	if err != nil {
+		return nil, err
+	}
+	known := reposCalled(ctx, h, s, is)
+	if online, _ := whoHasIt(h, known); len(online) > 0 {
+		return known, nil
+	}
+	if s, err = scanOnline(ctx, h, s); err != nil {
+		return nil, err
+	}
+	found := reposCalled(ctx, h, s, is)
+	if len(found) == 0 {
+		found = known
+	}
+	if len(found) == 0 {
+		for _, row := range s.Nodes {
+			if row.Data.Problem != "" {
+				return nil, say.Errorf("没有找到叫「%s」的仓库，不过 %s 没能查：%s。如实告诉本人", name, row.Name, row.Data.Problem)
+			}
+		}
+	}
+	return found, nil
+}
+
+// scanOnline asks every device that is online for its repositories. Only a first
+// list is kept: the owner decides what goes into the one he has.
+func scanOnline(ctx context.Context, h *Hub, s repositoryState) (repositoryState, error) {
+	nodes, err := h.store.ListNodes(ctx)
+	if err != nil {
+		return s, err
+	}
+	var ids []domain.NodeID
+	for _, n := range nodes {
+		if h.nodes.IsOnline(n.ID) {
+			ids = append(ids, n.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return s, say.Errorf("没有可用的在线设备")
+	}
+	if len(s.Nodes) > 0 {
+		return h.discover(ctx, repositoryState{}, ids, false)
+	}
+	if s, err = h.discover(ctx, s, ids, false); err == nil {
+		err = h.saveRepoState(ctx, &s)
+	}
+	return s, err
+}
+
+// theOneElsewhere are the copies of the repository on other devices, or what the
+// executor has to know if it cannot go there.
+func theOneElsewhere(h *Hub, sess domain.Session, name string, repos []repoCalled) ([]repoLocation, error) {
+	online, away := whoHasIt(h, repos)
+	var choices, ids []string
+	for _, r := range repos {
+		at, _ := whoHasIt(h, []repoCalled{r})
+		if len(at) == 0 || at[0].DiscoveryOnly != online[0].DiscoveryOnly || slices.Contains(ids, r.ID) {
+			continue
+		}
+		ids = append(ids, r.ID)
+		remote := r.Remote
+		if remote == "" {
+			remote = "没有远端"
+		}
+		choices = append(choices, "id "+r.ID+"（"+remote+"，在 "+deviceNames(at)+"）")
+	}
+	here := slices.IndexFunc(online, func(c repoLocation) bool { return c.Node == sess.NodeID })
+	switch {
+	case len(repos) == 0:
+		return nil, say.Errorf("在线的设备上都没有叫「%s」的仓库。告诉本人没有找到，问清楚在哪台设备的哪个目录", name)
+	case len(online) == 0:
+		return nil, say.Errorf("「%s」只在 %s 上，它现在不在线。告诉本人要等它连上，不要让他去授权", name, deviceNames(away))
+	case len(ids) > 1:
+		return nil, say.Errorf("有 %d 个不同的仓库都叫「%s」：%s。按本人的话挑一个，用它的 id 作 name 再调一次。分不清就问本人", len(ids), name, strings.Join(choices, "；"))
+	case here >= 0:
+		return nil, say.Errorf("「%s」就在这台设备的 %s，直接到那里做，不用换", name, online[here].Path)
+	}
+	return online, nil
+}
+
+// whoGoesOn picks one of the devices, with the same executor if it can.
+func whoGoesOn(ctx context.Context, h *Hub, sess domain.Session, at []repoLocation) (node domain.Node, runs domain.ModelCandidate, dir string, err error) {
+	among := spots{}
+	for _, c := range at {
+		if _, ok := among[c.Node]; !ok {
+			s := spot{dir: c.Path}
+			if c.DiscoveryOnly { // it has to ask before it works in there
+				s.dir = "."
+			}
+			among[c.Node] = s
+		}
+	}
+	h.mu.Lock()
+	labels := h.turnPrompt[sess.ID].labels
+	h.mu.Unlock()
+	runs = domain.ModelCandidate{Harness: sess.Harness}
+	node, err = h.nodes.SelectNode(ctx, defaultNode(ctx, h, "", sess.Harness, among), sess.Harness, labels, among)
+	if err != nil && sess.Tier != "" {
+		node, runs, _, err = h.resolveTierCandidate(ctx, sess.Tier, "", "", labels, domain.Session{}, among)
+	}
+	if runs.Harness == sess.Harness {
+		runs.Model, runs.Effort = sess.Model, sess.Effort
+	}
+	return node, runs, among[node.ID].dir, err
+}
+
+// goesOn reports whether a turn that has ended goes on elsewhere, because its
+// executor asked for that.
+func goesOn(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, command string, input turnInput) bool {
+	raw, err := h.store.GetSystemState(ctx, goingKey(sess.ID))
+	if err != nil || raw == "" {
+		return false
+	}
+	_ = h.store.SetSystemState(ctx, goingKey(sess.ID), "")
+	var to going
+	if json.Unmarshal([]byte(raw), &to) != nil || to.Command != command || ev.EventType != protocol.EventSessionCompleted {
+		return false
+	}
+	err = say.Errorf("Alex 中途重启过。再说一次就会重新安排")
+	if input.text != "" {
+		if err = stoppedBefore(ctx, h, sess.ID); err == nil {
+			_, err = handOn(ctx, h, th, sess, input, nil, to)
+		}
+	}
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, store.ErrStopped):
+		_, _ = stoppedAtLimit(ctx, h, th, sess, ev)
+	default:
+		text := say.T("没有换到 %s 上：%s", to.Node, failureReason(ctx, h, err))
+		_, _ = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: text})
+		h.feishuLive.addReceipt(sess.ID, text)
+	}
+	return false
+}
+
+// devicesFor tells an executor which device is which in a list that has only
+// their ids.
+func devicesFor(ctx context.Context, h *Hub, here domain.NodeID) map[string]string {
+	out := map[string]string{}
+	nodes, _ := h.store.ListNodes(ctx)
+	for _, n := range nodes {
+		switch {
+		case n.ID == here:
+			out[string(n.ID)] = n.Name + "，就是这台"
+		case h.nodes.IsOnline(n.ID):
+			out[string(n.ID)] = n.Name + "，在线，上面的仓库用 " + goToRepositoryTool + " 换过去做"
+		default:
+			out[string(n.ID)] = n.Name + "，不在线"
+		}
+	}
+	return out
+}

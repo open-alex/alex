@@ -17,6 +17,7 @@ var internalToolLabels = map[string]ToolLabel{
 	"alex_scan_repositories":            {DisplayName: say.Later("扫描已授权仓库"), Category: "file", IsInternal: true},
 	"alex_list_projects":                {DisplayName: say.Later("列出项目"), Category: "file", IsInternal: true},
 	"alex_list_repositories":            {DisplayName: say.Later("查看仓库清单"), Category: "file", IsInternal: true},
+	"alex_go_to_repository":             {DisplayName: say.Later("换到有这个仓库的设备"), Category: "file", IsInternal: true},
 	"alex_get_project_meta":             {DisplayName: say.Later("查看项目仓库关系"), Category: "file", IsInternal: true},
 	"alex_suggest_project_repositories": {DisplayName: say.Later("识别相关仓库"), Category: "file", IsInternal: true},
 	"alex_prepare_project":              {DisplayName: say.Later("准备项目关联建议"), Category: "file", IsInternal: true},

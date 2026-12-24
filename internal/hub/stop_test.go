@@ -36,6 +36,7 @@ type stopDevice struct {
 	full    *protocol.WireError // what it says to a turn it cannot begin
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
+	repos   []protocol.RepositoryIdentity
 	runs    []domain.HarnessKind
 
 	mu   sync.Mutex
@@ -87,7 +88,12 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	for _, kind := range d.runs {
 		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: "ready"})
 	}
+	build := ""
+	if d.repos != nil { // it is new enough to be asked
+		build = "test"
+	}
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
+		Version:         build,
 		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil,
 		Harnesses: harnesses,
 	})
@@ -146,6 +152,8 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 				continue // it answers nothing to a turn it takes
 			}
 			reply = protocol.WireMessage{ID: msg.ID, Error: full}
+		case msg.Method == protocol.MethodRepositoryMap && d.repos != nil:
+			reply.Result, _ = json.Marshal(protocol.RepositoryInventory{Copies: d.repos})
 		case msg.Method != protocol.MethodInterruptTurn:
 			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32601, Message: "not here"}}
 		case d.ignores:
