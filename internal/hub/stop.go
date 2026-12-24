@@ -453,7 +453,7 @@ func stopOne(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, 
 	alone := leftAlone(ctx, h, others)
 	res.StatusText += alone
 	if req.feishuRoute != nil && req.ThreadID == "" {
-		req.feishuRoute.Stops = append(req.feishuRoute.Stops, feishuStop{tid, name, rest, alone})
+		req.feishuRoute.Stops = append(req.feishuRoute.Stops, feishuStop{tid, name, rest, alone, text == ""})
 	}
 	return res, nil
 }

@@ -1169,6 +1169,22 @@ func TestFeishuBringsOneReceiptForEverythingHandedOver(t *testing.T) {
 	r.want(3)
 }
 
+// Said in Feishu, the stop of it all is told in one line that agrees with itself.
+func TestFeishuTellsHowAHandoverStops(t *testing.T) {
+	r := started(t)
+	a := r.say("", "整理值班手册")
+	r.fail(a, domain.ErrProtocol, "exit 1")
+	r.handsOverAll()
+	req := SendRequest{Prompt: "停", feishuRoute: &OutboxPayload{}}
+	at, _, _ := goingOn(t.Context(), r.h)
+	if _, err := stopOne(t.Context(), r.h, req, at, nil); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := howStopsGo(t.Context(), r.h, req.feishuRoute.Stops); !strings.HasSuffix(text, "」。不再接着做了，在跑的 1 件正在停下。") {
+		t.Fatal(text)
+	}
+}
+
 // Where nobody goes on with anything there is no receipt, and an old one does
 // not come up when he switches the cards on later.
 func TestFeishuBringsNoReceiptForNothing(t *testing.T) {

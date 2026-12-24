@@ -15,8 +15,9 @@ import (
 type feishuStop struct {
 	Thread domain.ThreadID `json:"thread"`
 	Name   string          `json:"name"`
-	Rest   string          `json:"rest,omitempty"`  // what becomes of its reminders
+	Rest   string          `json:"rest,omitempty"`  // what becomes of its reminders, and of what was handed over there
 	Alone  string          `json:"alone,omitempty"` // what else runs and was left alone
+	Idle   bool            `json:"idle,omitempty"`  // nothing ran there itself, so Rest says it all
 }
 
 // howStopsGo is what the card says, and whether there is more to come. Nothing
@@ -26,7 +27,7 @@ func howStopsGo(ctx context.Context, h *Hub, stops []feishuStop) (text string, g
 	for _, s := range stops {
 		note := stopNote(ctx, h, s.Thread)
 		going = going || note != ""
-		if note == "" {
+		if note == "" && !s.Idle {
 			note = say.T("已停止。")
 		}
 		if note = andThen(note, s.Rest); s.Name != "" {
