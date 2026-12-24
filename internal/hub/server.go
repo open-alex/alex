@@ -879,12 +879,19 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			return SendResult{}, err
 		}
 	}
-	// A resumed CLI already has the transcript. Queue state, global alerts,
-	// message echoes and unmodified personal data do not belong in a turn.
+	// A resumed CLI already has the transcript, but for what it was saying when it
+	// was cut off. Queue state, global alerts, message echoes and unmodified personal
+	// data do not belong in a turn.
+	half := ""
 	if external {
 		ledger, note = domain.WorkingStateLedger{}, ""
+	} else if sess.CLISessionRef != "" {
+		if half, err = halfOfTheLast(ctx, h, sess); err != nil {
+			h.releaseWorkdir(sess.ID)
+			return SendResult{}, err
+		}
 	}
-	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
+	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, cmp.Or(note, half))
 	if privateContext != "" {
 		if err := h.store.SetSystemState(ctx, "personalized:"+string(sess.ID), "1"); err != nil {
 			h.releaseWorkdir(sess.ID)
@@ -1111,7 +1118,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			WorktreePath  string `json:"worktree_path"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
-		if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionRunning, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
+		if err := h.store.SessionOpened(ctx, sess.ID, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
 			return err
 		}
 		if p.CLISessionRef != "" {
@@ -1264,8 +1271,12 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			_, _ = h.store.ExpireApproval(ctx, createdApr.ID, createdApr.Status, "stopped", h.now())
 			return nil
 		}
-		_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionWaitingApproval, "", "", "")
-		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotWaitingApproval, "waiting_approval")
+		waits, err := h.store.MoveTurn(ctx, sess.ID, domain.SessionWaitingApproval, domain.SlotWaitingApproval, "waiting_approval",
+			domain.SessionStarting, domain.SessionRunning, domain.SessionWaitingApproval, domain.SessionOutcomeUnknown)
+		if err == nil && !waits { // it has ended, and nobody is there to go on after an answer
+			_, _ = h.store.ExpireApproval(ctx, createdApr.ID, createdApr.Status, "session_ended", h.now())
+			return nil
+		}
 		for _, next := range h.slots.ReleaseForApproval(sess.NodeID, sess.ID) {
 			h.dispatchPromoted(ctx, next)
 		}
