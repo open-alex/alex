@@ -353,11 +353,11 @@ for (const action of ["合并", "清理"]) {
         await button(page, "确认清理").click();
         // Git can remove .git/worktrees between list's directory lookup
         // and open. Wait for the Hub receipt before checking the real refs.
-        await expect(button(page, "清理工作树")).toHaveCount(0, { timeout: 2000 });
+        await expect(button(page, "清理工作树")).toHaveCount(0);
         expect(git("worktree", "list", "--porcelain")).not.toContain(worktree);
         expect(await readFile(join(repo, "task.txt"), "utf8")).toBe("original\n");
       }
-      await expect(button(page, "清理工作树")).toHaveCount(0, { timeout: 2000 });
+      await expect(button(page, "清理工作树")).toHaveCount(0);
       await expect(page.getByRole("button", { name: /合并到/ })).toHaveCount(0);
     } finally {
       await rm(repo, { recursive: true, force: true });

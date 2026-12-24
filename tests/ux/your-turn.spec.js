@@ -108,13 +108,18 @@ test("有卡在等时按 ⌘↵ 不批准任何东西，页面上也不写这个
 });
 
 // Red is for what went wrong.
-const reds = (where) => where.evaluate((root) => {
-  const probe = Object.assign(document.createElement("i"), { style: "color:var(--danger-fg)" });
-  root.append(probe);
-  const red = getComputedStyle(probe).color;
-  probe.remove();
-  return [...root.querySelectorAll("*")].filter((e) => getComputedStyle(e).color === red).map((e) => e.textContent);
-});
+const reds = async (where) => {
+  for (;;) {
+    const found = await where.evaluate((root) => {
+      const probe = Object.assign(document.createElement("i"), { style: "color:var(--danger-fg)" });
+      root.append(probe);
+      const red = getComputedStyle(probe).color;
+      probe.remove();
+      return red && [...root.querySelectorAll("*")].filter((e) => getComputedStyle(e).color === red).map((e) => e.textContent);
+    });
+    if (found) return found; // nothing has a colour once it is off the page
+  }
+};
 
 test("你没批准就写你没批准，不说失败也不标红，没做就不写用时", async ({ page, hubHome }) => {
   await open(page);

@@ -692,14 +692,6 @@ msgstr "← 返回上一步"
 msgid "＋ 关联对话"
 msgstr "＋ 关联对话"
 
-#: src/components/chat/WorktreeBar.tsx
-msgid "<0/>{dirty} 未提交"
-msgstr "<0/>{dirty} 未提交"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "<0/>工作区干净"
-msgstr "<0/>工作区干净"
-
 #. placeholder {0}: pending.name
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "<0>{0}</0> 已换取独立设备凭证，正在建立 WSS 连接并上报执行器状态…"
@@ -804,10 +796,6 @@ msgstr "coalesce_key（可选）"
 #: src/components/TriggerDrawer.tsx
 msgid "cron（定时）"
 msgstr "cron（定时）"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "Diff / 合并"
-msgstr "Diff / 合并"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "Git 仓库"
@@ -5033,7 +5021,6 @@ msgstr "摘要依据"
 msgid "撤权并清除知识"
 msgstr "撤权并清除知识"
 
-#: src/components/chat/WorktreeBar.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "撤销上轮"
 msgstr "撤销上轮"
@@ -6764,10 +6751,6 @@ msgstr "添加附件（支持拖拽与粘贴截图）"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清单已更新，项目关联保持不变。"
 msgstr "清单已更新，项目关联保持不变。"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "清理"
-msgstr "清理"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "清理中…"
