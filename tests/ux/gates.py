@@ -219,7 +219,7 @@ if not any("three_failure" in n for n in required["G06"]):
 if not any(n.startswith("TestScenariosS/") for n in required["G06"]):
     missing.append("G06_watchdog")
 # These need a real model or executor; tests/live runs them on purpose.
-live = {"TestScenariosLive", "TestLive", "TestLivePlaces", "TestLiveOpenConversation", "TestAskOnceLive"}
+live = {"TestScenariosLive", "TestLive", "TestLiveEarlier", "TestLivePlaces", "TestLiveOpenConversation", "TestAskOnceLive"}
 unexpected = sorted(n for n in set(skipped) if n.split("/")[0] not in live)
 report = dict(scope="offline", milestones=milestones, passed=required, skipped=skipped, unexpected=unexpected, missing=missing, failed=failed)
 (out / "gates.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
