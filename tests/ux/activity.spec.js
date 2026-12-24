@@ -190,7 +190,7 @@ test("旧等待不会被五十条新对话挤走，搜索能找回收起的记�
   await page.goto("/c");
   await page.locator("textarea:visible").fill(asks("等 3 小时后再核对手机布局", "wait", { until: "time", seconds: 10800, then: "核对手机布局" }));
   await button(page, "发送消息").click();
-  await expect(page.getByText(/已登记等待/)).toBeVisible();
+  await expect(page.getByText(/接着做：核对手机布局/)).toBeVisible();
   const id = page.url().split("/").at(-1);
   const db = new DatabaseSync(join(hubHome, "alex.db"));
   try {

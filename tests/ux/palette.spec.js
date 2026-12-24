@@ -19,6 +19,14 @@ async function send(request, prompt, more) {
   return (await res.json()).thread_id;
 }
 
+// The list of work stays away until the function it returns is called.
+async function holdWork(page) {
+  let arrive;
+  const held = new Promise((done) => { arrive = done; });
+  await page.route("**/api/v1/progress", async (route) => { await held; await route.fallback(); });
+  return arrive;
+}
+
 // One waits for a yes or no, one is at work, one has failed and one went well.
 async function work(request) {
   const waits = await send(request, "推送发布分支 [FAKE:APPROVAL]");
@@ -41,13 +49,11 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await page.setViewportSize({ width, height: 844 });
       const { waits, fails, busy } = await work(request);
       // The list of work arrives after the panel is open.
-      await page.route("**/api/v1/progress", async (route) => {
-        await new Promise((done) => setTimeout(done, 800));
-        await route.fallback();
-      });
+      const arrive = await holdWork(page);
       await page.goto("/settings");
       await open(page);
       await expect(firstRow(page)).toContainText("总台");
+      arrive();
       await expect(page.locator("[cmdk-group-heading]").filter({ visible: true })).toHaveText([/^等你.*1$/, /^正在做.*1$/, /^刚失败.*1$/, "导航", "操作"]);
       await expect(group(page, "等你").getByRole("option")).toContainText("推送发布分支");
       await expect(group(page, "正在做").getByRole("option")).toContainText("分析日志");
@@ -126,4 +132,19 @@ test("英文界面输入 failed 和 waiting 也进到那件", async ({ page, req
     await expect(page).toHaveURL("/c/" + thread);
     await open(page);
   }
+});
+
+test("打完字以后进度才到，选中的那一项还在，回车打得开", async ({ page }) => {
+  const arrive = await holdWork(page);
+  await page.goto("/projects");
+  await open(page);
+  await box(page).fill("设置");
+  await expect(firstRow(page)).toHaveAttribute("aria-selected", "true");
+  const known = page.waitForResponse("**/api/v1/progress");
+  arrive();
+  await (await known).finished();
+  await page.waitForTimeout(300); // for the page to take it in
+  await expect(firstRow(page)).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/settings");
 });

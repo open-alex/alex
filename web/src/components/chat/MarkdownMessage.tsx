@@ -1,78 +1,222 @@
 import { t } from "@lingui/core/macro";
 import { WrapText } from "lucide-react";
-import { useState, type ComponentPropsWithoutRef } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import { useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from "react-markdown";
+import remarkBreaks from "remark-breaks";
+import remarkCjk from "remark-cjk-friendly/parseOnly";
+import remarkCjkStrike from "remark-cjk-friendly-gfm-strikethrough/parseOnly";
 import remarkGfm from "remark-gfm";
+import { Button } from "@/components/affect/button-clean";
 import { CodeBlock } from "@/components/affect/code-block-clean";
+import { Dialog } from "@/components/affect/dialog-clean";
+import { isJson } from "./chatUtils";
+import { useDiagram } from "./useDiagram";
 
-/** Wraps affectUI CodeBlock with an interactive line-wrap toggle (default ON for long single lines). */
+const headButton = "inline-flex h-[24px] items-center gap-1 rounded-[5px] px-1.5 text-[11px] transition-colors";
+const quiet = "text-[var(--ink-3)] hover:bg-[var(--fill)] hover:text-[var(--ink)]";
+
+/** affectUI CodeBlock with a switch for wrapping lines (on when one is long). More than fits is folded and says so. */
 export function WrappableCodeBlock({
   code,
   language,
   filename,
   defaultWrap,
   maxHeight = 320,
+  actions,
+  children,
 }: {
   code: string;
   language?: string;
   filename?: string;
   defaultWrap?: boolean;
   maxHeight?: number | string;
+  /** Further buttons for the header. */
+  actions?: ReactNode;
+  /** What the code draws, shown in its place and always in full. */
+  children?: ReactNode;
 }) {
   const autoWrap =
     defaultWrap !== undefined
       ? defaultWrap
       : code.split("\n").some((line) => line.length > 84);
   const [wrap, setWrap] = useState(autoWrap);
+  const box = useRef<HTMLDivElement>(null);
+  const [folded, setFolded] = useState(false);
+  const [open, setOpen] = useState(false);
+  const drawn = !!children;
+  useLayoutEffect(() => {
+    const el = box.current?.querySelector(".ui-codec__scroll");
+    if (!el || open) return;
+    const check = () => setFolded(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(el.firstElementChild!);
+    return () => observer.disconnect();
+  }, [open, drawn]);
 
   return (
-    <div className="relative my-2 min-w-0 max-w-full">
-      <button
-        type="button"
-        onClick={() => setWrap((v) => !v)}
-        aria-pressed={wrap}
-        title={wrap ? t`切换为横向滚动` : t`切换为自动换行`}
-        className={`absolute top-[6px] right-[36px] z-[2] inline-flex h-[24px] items-center gap-1 rounded-[5px] px-1.5 text-[11px] transition-colors ${
-          wrap
-            ? "bg-[var(--fill-strong)] text-[var(--ink)]"
-            : "text-[var(--ink-3)] hover:bg-[var(--fill)] hover:text-[var(--ink)]"
-        }`}
-      >
-        <WrapText className="size-3" strokeWidth={1.75} />
-        <span>{wrap ? t`已换行` : t`换行`}</span>
-      </button>
+    <div ref={box} className="relative my-2 min-w-0 max-w-full">
+      <div className="absolute top-[6px] right-[36px] z-[2] flex gap-1">
+        {actions}
+        {!drawn && (
+          <button
+            type="button"
+            onClick={() => setWrap((v) => !v)}
+            aria-pressed={wrap}
+            title={wrap ? t`切换为横向滚动` : t`切换为自动换行`}
+            className={`${headButton} ${wrap ? "bg-[var(--fill-strong)] text-[var(--ink)]" : quiet}`}
+          >
+            <WrapText className="size-3" strokeWidth={1.75} />
+            <span>{wrap ? t`已换行` : t`换行`}</span>
+          </button>
+        )}
+      </div>
       <CodeBlock
         code={code}
         language={language}
         filename={filename}
         wrap={wrap}
-        maxHeight={maxHeight}
-        labels={{ copy: t`复制`, copied: t`已复制` }}
-      />
+        maxHeight={open || drawn ? undefined : maxHeight}
+        className={folded && !open ? "[&>div]:overflow-y-hidden [&>div]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-56px),transparent)]" : undefined}
+        labels={{ copy: t`复制`, copied: t`已复制`, code: drawn ? filename : undefined }}
+      >
+        {children}
+      </CodeBlock>
+      {folded && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="mt-1 rounded px-1 py-0.5 text-[12px] text-[var(--ink-3)] underline-offset-2 hover:text-[var(--ink)] hover:underline pointer-coarse:py-2"
+        >
+          {open ? t`收起` : t`展开全部 ${code.trimEnd().split("\n").length} 行`}
+        </button>
+      )}
     </div>
   );
 }
 
+const kind = (type: string) =>
+  ({
+    "flowchart-v2": t`流程图`, sequence: t`时序图`, stateDiagram: t`状态图`, classDiagram: t`类图`, er: t`关系图`, gantt: t`甘特图`,
+    pie: t`饼图`, mindmap: t`思维导图`, gitGraph: t`提交图`, journey: t`旅程图`, timeline: t`时间线`,
+  })[type] ?? t`图`;
+
+/** A Mermaid block: its code while it is being written and when it cannot be drawn, otherwise what it draws. */
+function Diagram({ code, unfinished }: { code: string; unfinished: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const drawn = useDiagram(code, unfinished, box);
+  const [source, setSource] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [chosen, setLarge] = useState<boolean>();
+  const image = typeof drawn === "object" && "src" in drawn ? drawn : undefined;
+  const wrong = typeof drawn === "object" && "reason" in drawn ? drawn : undefined;
+  const name = image ? (image.title ?? kind(image.type)) : "";
+  const shrunk = image && (image.width * 1.5 > innerWidth * 0.9 || image.height * 1.5 > innerHeight * 0.7);
+  // All of it at once, unless that is smaller than what is on the page already.
+  const large = chosen ?? !!(image && (image.width > innerWidth * 0.9 || image.height > innerHeight * 0.7));
+  const picture = image && { src: image.src, alt: image.title ?? t`${name}：${image.words}` };
+  return (
+    <div ref={box} data-diagram={image ? "drawn" : wrong ? "invalid" : (drawn ?? "code")}>
+      <WrappableCodeBlock
+        code={code}
+        language="mermaid"
+        filename={source ? undefined : name}
+        actions={
+          image && (
+            <>
+              {!source && (
+                <button type="button" onClick={() => setOpen(true)} className={`${headButton} ${quiet}`}>
+                  {t`放大`}
+                </button>
+              )}
+              <button type="button" onClick={() => setSource(!source)} className={`${headButton} ${quiet}`}>
+                {source ? t`看图` : t`看源码`}
+              </button>
+            </>
+          )
+        }
+      >
+        {image && !source && (
+          <img
+            {...picture}
+            width={image.width}
+            height={image.height}
+            decoding="sync"
+            onClick={() => setOpen(true)}
+            className="mx-auto my-0 box-content block max-w-none cursor-zoom-in p-3"
+          />
+        )}
+      </WrappableCodeBlock>
+      {wrong && (
+        <p className="text-[12px] text-[var(--ink-3)] [overflow-wrap:anywhere]">
+          {wrong.line ? t`这张图画不出来，第 ${wrong.line} 行有问题：${wrong.reason}` : t`这张图画不出来：${wrong.reason}`}
+        </p>
+      )}
+      {drawn === "failed" && <p className="text-[12px] text-[var(--ink-3)]">{t`这张图这次没有画出来，刷新页面会再试。`}</p>}
+      {image && (
+        <Dialog
+          open={open}
+          onOpenChange={setOpen}
+          title={name}
+          width="min(1400px, 96vw)"
+          closeLabel={t`关闭`}
+          footer={
+            shrunk && (
+              <Button variant="secondary" size="sm" onClick={() => setLarge(!large)}>
+                {large ? t`看整张` : t`看细节`}
+              </Button>
+            )
+          }
+        >
+          <div className="max-h-[70dvh] overflow-auto">
+            <img
+              {...picture}
+              style={{ width: image.width * 1.5 }}
+              className={`mx-auto my-0 block ${large ? "max-w-none" : "max-h-[70dvh] max-w-full object-contain"}`}
+            />
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+// Executors also name a file on the device as file:///path or sandbox:/path.
+const LOCAL = /^(?:file|sandbox):(?:\/\/(?:localhost)?(?=\/))?/i;
+
+function decoded(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
 // Relative files in model output refer to the checkout. The Hub has no
 // generic route for them. Never resolve these paths on the server.
-function ResultLink({ href, children, title }: ComponentPropsWithoutRef<"a">) {
+function ResultLink({ href: target, children, title }: ComponentPropsWithoutRef<"a">) {
   const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready");
+  const local = LOCAL.test(target ?? "");
+  const href = local ? decoded(target!.replace(LOCAL, "")) : target;
   if (!href || href.startsWith("//") || href.includes("\\"))
     return <span>{children}</span>;
-  const absoluteFile = /^\/(?:Users|private|home|tmp|var)\//.test(href);
+  const absoluteFile = local || /^\/(?:Users|private|home|tmp|var)\//.test(href);
   if (!absoluteFile && /^(?:https?:\/\/|mailto:|\/(?!\/)|#|[?])/i.test(href)) {
+    const away = /^https?:/i.test(href) && !(href + "/").startsWith(window.location.origin + "/");
     return (
       <a
         className="text-[var(--working-fg)] underline"
         title={title}
         href={href}
-        rel="noreferrer"
+        rel="noopener noreferrer"
+        target={away ? "_blank" : undefined}
       >
         {children}
       </a>
     );
   }
-  if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return <span>{children}</span>;
+  if (!local && /^[a-z][a-z0-9+.-]*:/i.test(href)) return <span>{children}</span>;
   const copyPath = async () => {
     try {
       await navigator.clipboard.writeText(href);
@@ -118,11 +262,8 @@ const components: Components = {
         </code>
       );
     }
-    const lang =
-      match?.[1] ??
-      (raw.trim().startsWith("{") || raw.trim().startsWith("[")
-        ? "json"
-        : undefined);
+    const lang = match?.[1] ?? (isJson(raw) ? "json" : undefined);
+    if (lang?.toLowerCase() === "mermaid") return <Diagram code={raw} unfinished={"data-unfinished" in rest} />;
     return <WrappableCodeBlock code={raw} language={lang} />;
   },
   table({ children }) {
@@ -139,20 +280,82 @@ const evidenceComponents: Components = {
   img: ({ alt }) => <span>{alt || t`图片`}</span>,
 };
 
+type Node = {
+  type: string;
+  value?: string;
+  children?: Node[];
+  position?: { start: { offset?: number }; end: { offset?: number } };
+  data?: object;
+};
+
+/** <br> is the only way to a new line within a table. All other HTML stays text. And in 5*3 and 2*4 the stars are no emphasis. */
+function remarkMeant() {
+  return (tree: Node, file: { value: unknown }) => {
+    const src = String(file.value);
+    const meant = (n: Node): Node[] => {
+      if (n.type === "html")
+        return n.value!.split(/<br\s*\/?>/i).flatMap((value, i) => [...(i ? [{ type: "break" }] : []), ...(value ? [{ type: "html", value }] : [])]);
+      n.children = n.children?.flatMap(meant);
+      const mark = n.type === "strong" ? 2 : n.type === "emphasis" ? 1 : 0;
+      if (!mark || !n.position) return [n];
+      const [from, to] = [n.position.start.offset!, n.position.end.offset!];
+      if (!/\S/.test(src.charAt(from - 1)) || !/\d/.test(src.charAt(from + mark)) || !/\d/.test(src.charAt(to))) return [n];
+      const stars = { type: "text", value: src.slice(from, from + mark) };
+      return [stars, ...n.children!, stars];
+    };
+    meant(tree);
+  };
+}
+
+/** What is still being written ends in the middle of things: a ** that is not closed yet already makes the rest bold,
+    and code whose last ``` is not there yet still grows. */
+function remarkUnfinished() {
+  return (tree: Node, file: { value: unknown }) => {
+    let end = tree;
+    while (end.children?.at(-1)?.children) end = end.children.at(-1)!;
+    const all = end.children ?? [];
+    const last = all.at(-1);
+    if (last?.type === "code" && last.position) {
+      const source = String(file.value).slice(last.position.start.offset, last.position.end.offset);
+      if (!/^(`{3,}|~{3,})[^]*\n[ \t>]*\1[`~]*[ \t]*$/.test(source)) last.data = { hProperties: { "data-unfinished": true } };
+    }
+    const i = all.map((n) => n.type === "text" && n.value!.includes("**")).lastIndexOf(true);
+    if (i < 0) return;
+    const at = all[i].value!.lastIndexOf("**");
+    const bold = [{ type: "text", value: all[i].value!.slice(at + 2) }, ...all.slice(i + 1)];
+    all.splice(i, all.length, { type: "text", value: all[i].value!.slice(0, at) }, { type: "strong", children: bold });
+  };
+}
+
+// 9:00~11:00 is a span of time in Chinese, so one ~ does not strike anything out.
+const plugins: Options["remarkPlugins"] = [
+  [remarkGfm, { singleTilde: false }],
+  remarkCjk,
+  [remarkCjkStrike, { singleTilde: false }],
+  remarkBreaks,
+  remarkMeant,
+];
+const livePlugins = [...plugins, remarkUnfinished];
+
 export function MarkdownMessage({
   content,
   evidence = false,
+  live = false,
 }: {
   content: string;
   evidence?: boolean;
+  live?: boolean;
 }) {
   return (
     <div className="alex-codex-prose min-w-0 max-w-full">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={live ? livePlugins : plugins}
         components={evidence ? evidenceComponents : components}
+        urlTransform={(url, key) => (key === "href" && LOCAL.test(url) ? url : defaultUrlTransform(url))}
       >
-        {content}
+        {/* A last line of nothing but a mark is not one yet: a dash would turn the paragraph above it
+            into a heading, and the number of the next item would stand there as text. */}
+        {live ? content.replace(/\n[ \t]*(?:[-=]+|[*+]|\d+[.)]?)$/, "") : content}
       </ReactMarkdown>
     </div>
   );

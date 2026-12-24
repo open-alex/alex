@@ -1,6 +1,6 @@
 import { followLanguage } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   BarChart3,
@@ -24,7 +24,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { api } from "@/api/client";
-import { useHubEvents } from "@/api/useEvents";
+import { reconnectIfCut, useHubEvents } from "@/api/useEvents";
 import { Button } from "@/components/affect/button-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
 import { Popover } from "@/components/affect/popover-clean";
@@ -158,7 +158,21 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 10000 });
+  const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: (q) => (q.state.errorUpdatedAt > q.state.dataUpdatedAt ? 2000 : 10000) });
+  const qc = useQueryClient();
+  // 还没读到过时，每次重试 isError 都会先变回 false，照它写就会一闪一闪，还当成恢复了。
+  const lost = statusQ.errorUpdatedAt > statusQ.dataUpdatedAt;
+  const stale = !lost && progress.errorUpdatedAt > progress.dataUpdatedAt;
+  const wasLost = useRef(false);
+  useEffect(() => {
+    // Live updates may take up to half a minute more to connect. What happened meanwhile must not wait for them.
+    // 断着的时候发出去的读取不会有回音了，不取消就一直等到超时。
+    if (wasLost.current && !lost) {
+      reconnectIfCut();
+      void qc.cancelQueries().then(() => qc.invalidateQueries());
+    }
+    wasLost.current = lost;
+  }, [lost, qc]);
   const config = statusQ.data?.runtime_config;
   useEffect(() => { if (config) followLanguage(config.language ?? "zh"); }, [config]);
   const approvalsQ = useQuery({ queryKey: ["approvals", "pending"], queryFn: () => api.approvals("pending"), refetchInterval: 10000 });
@@ -203,7 +217,7 @@ export function Shell({ children }: { children: ReactNode }) {
     : "0 tok";
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-[var(--canvas)] text-[var(--ink)]">
+    <div data-lost={lost || undefined} className="flex h-dvh w-full overflow-hidden bg-[var(--canvas)] text-[var(--ink)]">
       {/* Desktop seamless L1 sidebar (matches approved refinement prototype) */}
       <aside
         className={`hidden shrink-0 flex-col border-r border-[var(--border)] bg-[var(--canvas)] transition-[width] duration-150 md:flex ${
@@ -317,6 +331,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   )}
                   {!collapsed && href === "/nodes" && statusQ.data && (
                     <span
+                      data-now
                       className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums text-[var(--ink-3)]"
                       title={t`在线设备 ${statusQ.data.nodes_online}/${statusQ.data.nodes_total}`}
                     >
@@ -357,7 +372,7 @@ export function Shell({ children }: { children: ReactNode }) {
         ) : (
           <div className="flex w-full shrink-0 flex-col gap-1 border-t border-[var(--border)] p-2">
             {/* Row 1: Single-line compact status */}
-            <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap px-1 text-[11px] text-[var(--ink-3)]">
+            <div data-now className="flex min-w-0 items-center gap-1.5 whitespace-nowrap px-1 text-[11px] text-[var(--ink-3)]">
               <Link
                 href="/nodes"
                 className="inline-flex min-w-0 items-center gap-1 rounded px-0.5 text-[var(--ink-3)] no-underline transition-colors hover:text-[var(--ink)]"
@@ -366,7 +381,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   className="size-1.5 shrink-0 rounded-full"
                   style={{ background: nodesOnline > 0 ? "var(--success)" : "var(--ink-3)" }}
                 />
-                <span className="truncate tabular-nums">{t`设备 ${nodesOnline}/${nodesTotal}`}</span>
+                <span className="truncate tabular-nums">{statusQ.data ? t`设备 ${nodesOnline}/${nodesTotal}` : t`设备 —`}</span>
               </Link>
 {feishuQ.data?.configured && <>
               <span aria-hidden="true" className="opacity-45">·</span>
@@ -466,7 +481,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       {/* Main seamless full-bleed workspace (zero margin/radius/border/shadow) */}
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--surface)] pb-14 md:pb-0">
-        <RemoteAccess />
+        <RemoteAccess trouble={lost ? { lost, readAt: statusQ.dataUpdatedAt } : stale ? { lost, readAt: progress.dataUpdatedAt } : undefined} />
         {children}
       </main>
 

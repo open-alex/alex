@@ -32,6 +32,7 @@ type nodeConn struct {
 	managedCodex   bool
 	projectDirs    bool
 	workdirProbe   bool // protected by NodeHub.mu
+	turnRights     bool
 	version        string
 	nodeID         domain.NodeID
 	key            string // hash of the credentials it was let in with
@@ -318,6 +319,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nc.managedVersion = p.ManagedVersion
 		nc.managedCodex = p.ManagedCodex
 		nc.workdirProbe = p.WorkdirProbe
+		nc.turnRights = p.TurnRights
 		nc.projectDirs = p.ProjectDirs
 		nc.version = p.Version
 		nc.registered = true

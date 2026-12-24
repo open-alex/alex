@@ -2,12 +2,15 @@ package hub
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -140,9 +143,17 @@ func TestWordsWaitWhateverTheTurnIsAt(t *testing.T) {
 		if s := openThread(t, h, res.ThreadID).Session.Status; s != domain.SessionWaitingApproval {
 			t.Fatalf("the turn is %s", s)
 		}
-		tell(t, h, res.ThreadID, "顺便把标题改短", nil)
-		wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "顺便把标题改短")
+		// The page and the answer to a chat message say the same.
+		const note = "它在等你批准，请先点那张批准卡片，这句随后送到"
+		if said := tell(t, h, res.ThreadID, "顺便把标题改短", nil).StatusText; said != note {
+			t.Fatalf("answered %q", said)
+		}
+		wantWaiting(t, h, res.ThreadID, "held", note, "顺便把标题改短")
 		mac.noMore(1)
+		if w := webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"approved": true, "resolver": "owner-web"}, nil); w.Code != 200 {
+			t.Fatalf("approve: %d %s", w.Code, w.Body)
+		}
+		wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "顺便把标题改短")
 		mac.done(first)
 		if next := mac.dispatched(2); next.SessionID != first.SessionID || next.UserPrompt != "顺便把标题改短" {
 			t.Fatalf("%+v", next)
@@ -395,6 +406,10 @@ func TestWordsAreNotSentAfterATurnThatEndedBadly(t *testing.T) {
 			mustStop(t, h, cmd.ThreadID, "正在停止")
 			d.killed(cmd)
 		},
+		"stopped when it was just done": func(t *testing.T, h *Hub, d *stopDevice, cmd protocol.DispatchCommandParams) {
+			mustStop(t, h, cmd.ThreadID, "正在停止")
+			d.done(cmd)
+		},
 		"failed": func(_ *testing.T, _ *Hub, d *stopDevice, cmd protocol.DispatchCommandParams) {
 			d.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrProtocol, "message": "exit 1"}))
 		},
@@ -428,6 +443,104 @@ func TestWordsAreNotSentAfterATurnThatEndedBadly(t *testing.T) {
 				t.Fatalf("%q", next.UserPrompt)
 			}
 			wantWaiting(t, h, res.ThreadID, "", "")
+			mac.noMore(2)
+		})
+	}
+}
+
+// A turn that waited for a yes did nothing when its device went away. What was
+// said meanwhile goes on from there, unless it is unsure whether a yes arrived.
+func TestWordsSaidDuringAnApprovalGoOutWhenTheDeviceRestarts(t *testing.T) {
+	type turn struct {
+		h     *Hub
+		mac   *stopDevice
+		first protocol.DispatchCommandParams
+		tid   domain.ThreadID
+	}
+	ask := func(c turn, id, command string) {
+		c.mac.event(c.first.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": id, "kind": "tool_permission", "payload": `{"tool":"Bash","args":{"command":"` + command + `"}}`, "command_id": c.first.CommandID})
+	}
+	step := func(c turn, command, status string) {
+		kind := protocol.EventToolStarted
+		if status != "running" {
+			kind = protocol.EventToolCompleted
+		}
+		c.mac.event(c.first.SessionID, kind, map[string]any{"command_id": c.first.CommandID, "id": command, "kind": "command", "tool": "Bash", "target": command, "status": status})
+	}
+	yes := func(c turn, id string) {
+		if w := webCall(t, c.h, "POST", "/api/v1/approvals/"+id+"/resolve", map[string]any{"approved": true, "resolver": "owner-web"}, nil); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	heard := func(c turn, id string) {
+		if err := errors.Join(c.h.store.ResolveApprovalAt(t.Context(), domain.ApprovalID(id), domain.ApprovalApproved, "owner-web", c.h.now()), c.h.store.MarkHeard(t.Context(), domain.ApprovalID(id), c.h.now())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		asked, away func(turn)
+		sent        bool
+	}{
+		"one step waits":                       {func(c turn) { ask(c, "apr_1", "npm install") }, nil, true},
+		"the step that waits shows as running": {func(c turn) { step(c, "npm install", "running"); ask(c, "apr_1", "npm install") }, nil, true},
+		"the first step is done": {func(c turn) {
+			ask(c, "apr_1", "npm install")
+			heard(c, "apr_1")
+			step(c, "npm install", "running")
+			step(c, "npm install", "ok")
+			ask(c, "apr_2", "npm test")
+		}, nil, true},
+		"a yes is on its way":               {func(c turn) { ask(c, "apr_1", "npm install") }, func(c turn) { yes(c, "apr_1") }, false},
+		"a yes to one of two is on its way": {func(c turn) { ask(c, "apr_1", "npm install"); ask(c, "apr_2", "npm test") }, func(c turn) { yes(c, "apr_1") }, false},
+		"the first step runs, another waits": {func(c turn) {
+			ask(c, "apr_1", "npm install")
+			heard(c, "apr_1")
+			step(c, "npm install", "running")
+			ask(c, "apr_2", "npm test")
+		}, nil, false},
+		"a step nobody was asked about runs": {func(c turn) { step(c, "npm run dev", "running"); ask(c, "apr_1", "npm install") }, nil, false},
+		"a tool of Alex asked, the turn runs": {func(c turn) {
+			if _, err := c.h.store.CreateApproval(t.Context(), domain.Approval{ID: "ask_1", SessionID: c.first.SessionID, ThreadID: c.tid, NodeID: c.mac.id, Kind: domain.ApprovalToolPerm, Payload: `{"tool":"alex_x","args":{}}`, CreatedAt: c.h.now()}); err != nil {
+				t.Fatal(err)
+			}
+		}, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac")
+			res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+			first := mac.dispatched(1)
+			mac.event(first.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": first.CommandID, "cli_session_ref": "cli-1"})
+			on := turn{h, mac, first, res.ThreadID}
+			c.asked(on)
+			tell(t, h, res.ThreadID, "改用 pnpm", nil)
+			mac.drop()
+			if c.away != nil {
+				c.away(on)
+			}
+			mac.connect()
+			back := func() {
+				t.Helper()
+				waitForCondition(t, 3*time.Second, func() bool {
+					list := waitingIn(t, h, res.ThreadID)
+					return len(list) == 1 && list[0].Status == "unsent"
+				}, "the words to be given back")
+			}
+			if !c.sent {
+				back()
+				mac.noMore(1)
+				return
+			}
+			next := mac.dispatched(2)
+			if next.UserPrompt != "改用 pnpm" || next.SessionID != first.SessionID || next.ResumeRef != "cli-1" {
+				t.Fatalf("%+v", next)
+			}
+			wantWaiting(t, h, res.ThreadID, "", "")
+			// The next turn asked for nothing, so nobody knows how far it got.
+			tell(t, h, res.ThreadID, "再加一个日期", nil)
+			mac.drop()
+			mac.connect()
+			back()
 			mac.noMore(2)
 		})
 	}
@@ -600,6 +713,48 @@ func TestTheSameSentenceTwiceIsOne(t *testing.T) {
 		send(200, "顺便把标题改短", "web_3", first.ThreadID)
 	}
 	wantWaiting(t, h, first.ThreadID, "held", "", "顺便把标题改短")
+}
+
+// A page that was cut off while it was sending has only the number of the
+// sentence to ask by. It clears the box if the answer is yes.
+func TestAskingWhetherASentenceArrived(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	where := func(number string) string {
+		t.Helper()
+		w := webCall(t, h, "GET", "/api/v1/chat/said/"+number, nil, viaDomain)
+		var at struct {
+			ThreadID *string `json:"thread_id"`
+		}
+		if w.Code != 200 {
+			return fmt.Sprint(w.Code)
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &at); err != nil || at.ThreadID == nil {
+			t.Fatalf("%s: %s", number, w.Body)
+		}
+		return *at.ThreadID
+	}
+	first := string(chat(t, h, "整理值班手册", map[string]string{"harness": "cc", "external_msg_id": "web_said"}).ThreadID)
+	cmd := mac.dispatched(1)
+	mac.works(cmd, "cli-x")
+	chat(t, h, "顺便把标题改短", map[string]string{"harness": "cc", "thread_id": first, "external_msg_id": "web_waits"})
+	chat(t, h, "这句不要了", map[string]string{"harness": "cc", "thread_id": first, "external_msg_id": "web_dropped"})
+	for _, f := range waitingIn(t, h, domain.ThreadID(first)) {
+		if f.Text == "这句不要了" {
+			if w := webCall(t, h, "DELETE", "/api/v1/followups/"+f.ID, nil, nil); w.Code != 200 {
+				t.Fatal(w.Body)
+			}
+		}
+	}
+	d.says(decide.Say, "整理值班手册", 0.4)
+	if res := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "再加一节交接", "external_msg_id": "web_asked"}, viaDomain); res.Asking == nil {
+		t.Fatalf("%+v", res)
+	}
+	for number, want := range map[string]string{"web_said": first, "web_waits": first, "web_dropped": "404", "web_asked": "", "web_never": "404"} {
+		if got := where(number); got != want {
+			t.Errorf("%s: %q, not %q", number, got, want)
+		}
+	}
 }
 
 func breakSessions(t *testing.T, h *Hub, on bool) {

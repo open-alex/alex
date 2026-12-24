@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { checkLogin } from "./webAccess";
+import { checkLogin, loginExpired, onLoggedIn } from "./webAccess";
 
 const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "node.updated": ["nodes", "node", "status", "tiers", "threads", "thread"],
@@ -35,7 +35,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "config.updated": ["tiers", "classifier", "config", "status"],
 };
 
-const STREAM_EVENTS = new Set(["ready", "assistant.delta", "tool.started", "tool.completed", "session.activity", "assistant.message", "session.completed", "session.error"]);
+const STREAM_EVENTS = new Set(["ready", "assistant.delta", "tool.started", "tool.completed", "session.activity", "assistant.message", "session.completed", "session.error", "session.reconciled"]);
 const EVENT_NAMES = new Set([...Object.keys(EVENT_QUERY_KEYS), ...STREAM_EVENTS, "ping"]);
 type StreamHandler = (type: string, payload: Record<string, unknown>) => void;
 const subscribers = new Set<StreamHandler>();
@@ -44,6 +44,9 @@ export function subscribeToStream(handler: StreamHandler) {
   subscribers.add(handler);
   return () => { subscribers.delete(handler); };
 }
+
+/** Alex 又有回音了，而实时更新还断着：不等下一次重试，现在就接上。 */
+export let reconnectIfCut = () => {};
 const INVALIDATE_DEBOUNCE_MS = 180;
 const RETRY_MIN_MS = 1000;
 const RETRY_MAX_MS = 30_000;
@@ -109,7 +112,7 @@ export function useHubEvents(): void {
     const lost = () => {
       close();
       missed = true;
-      timer = window.setTimeout(connect, delay);
+      timer = window.setTimeout(() => void (loginExpired() || connect()), delay);
       delay = Math.min(delay * 2, RETRY_MAX_MS);
     };
     const connect = async () => {
@@ -118,7 +121,11 @@ export function useHubEvents(): void {
         const mine = round;
         const login = await checkLogin();
         if (mine !== round || login === "expired") return;
-        if (login === "down") return lost();
+        if (login === "down") {
+          // 顶部那条“连不上”看的是它，不等下一个十秒。已经在问的不重来，重来就又从头等起。
+          void qc.invalidateQueries({ queryKey: ["status"] }, { cancelRefetch: false });
+          return lost();
+        }
       }
       es = new EventSource("/api/v1/events");
       for (const name of EVENT_NAMES) es.addEventListener(name, onEvent);
@@ -130,6 +137,11 @@ export function useHubEvents(): void {
       delay = RETRY_MIN_MS;
       void connect();
     };
+    // 网断了，旧连接可能过半分钟才报错。这时就问一次，连不上早点写出来。
+    const offline = () => {
+      void qc.invalidateQueries({ queryKey: ["status"] }, { cancelRefetch: false });
+      lost();
+    };
     // 按切走多久来判断，不按多久没收到消息：积压的消息醒来那一刻才送到，看着像连接还活着。
     const onVisibility = () => {
       if (document.visibilityState === "hidden") hiddenAt = Date.now();
@@ -139,9 +151,15 @@ export function useHubEvents(): void {
     void connect();
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("online", reconnect);
+    window.addEventListener("offline", offline);
+    reconnectIfCut = () => { if (es?.readyState !== EventSource.OPEN) reconnect(); };
+    const forget = onLoggedIn(reconnect);
     return () => {
+      forget();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", reconnect);
+      window.removeEventListener("offline", offline);
+      reconnectIfCut = () => {};
       close();
       for (const tid of refreshes.values()) window.clearTimeout(tid);
     };

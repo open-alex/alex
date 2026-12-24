@@ -2,7 +2,6 @@ package node
 
 import (
 	"errors"
-
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,17 +18,17 @@ import (
 // plugins, hooks, additional directories or global instructions.
 func codexConnection(source string) ([]byte, error) {
 	raw, err := os.ReadFile(filepath.Join(source, "config.toml"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	var config map[string]any
 	if toml.Unmarshal(raw, &config) != nil {
 		return nil, say.Errorf("无法解析本机 Codex 连接配置")
 	}
-	out := map[string]any{"check_for_update_on_startup": false}
+	// Codex also brings in the apps and plugins of the ChatGPT account unless told
+	// not to, and has goals and a sleep of its own. What the owner asks for then ends
+	// up there, and Alex never hears of it. A Codex that does not know a name skips it.
+	out := map[string]any{"check_for_update_on_startup": false, "features": map[string]any{"apps": false, "plugins": false, "remote_plugin": false, "goals": false, "sleep_tool": false}}
 	for _, k := range []string{"model", "model_provider", "forced_login_method", "forced_chatgpt_workspace_id", "chatgpt_base_url", "openai_base_url", "cli_auth_credentials_store"} {
 		if v, ok := config[k].(string); ok {
 			out[k] = v
@@ -95,7 +94,8 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 		return nil, nil, err
 	}
 	for _, dir := range []string{home, root} {
-		for _, name := range []string{"AGENTS.md", "AGENTS.override.md", ".agents", "hooks.json", "plugins"} {
+		// Codex may have left a cache of plugins from when they were not yet off.
+		for _, name := range []string{"AGENTS.md", "AGENTS.override.md", ".agents", "hooks.json"} {
 			file := filepath.Join(dir, name)
 			if _, e := os.Lstat(file); !errors.Is(e, os.ErrNotExist) {
 				return nil, nil, say.Errorf("托管环境包含未授权的配置")

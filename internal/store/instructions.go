@@ -284,7 +284,7 @@ const turnIsLive = `i.delivery='queued' OR i.delivery='sent' AND (s.status IN ('
 // its session has the last word. One that hit a limit counts until its delivery
 // is settled: another executor may be taking it over.
 func (s *Store) LiveTurns(ctx context.Context, tid domain.ThreadID) ([]Delivery, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT i.item,i.source,i.delivery FROM sessions s JOIN instructions i ON i.session_id=s.id
+	rows, err := s.reader.QueryContext(ctx, `SELECT i.item,i.source,i.delivery,i.prior_id FROM sessions s JOIN instructions i ON i.session_id=s.id
  WHERE (?1='' OR s.thread_id=?1) AND i.status='in_flight' AND (`+turnIsLive+`)
  AND NOT EXISTS (SELECT 1 FROM instructions n WHERE n.session_id=s.id AND n.delivery='sent' AND n.status='in_flight' AND n.rowid>i.rowid)
  ORDER BY i.rowid`, tid)
@@ -296,7 +296,7 @@ func (s *Store) LiveTurns(ctx context.Context, tid domain.ThreadID) ([]Delivery,
 	for rows.Next() {
 		var raw string
 		var d Delivery
-		if err = rows.Scan(&raw, &d.Source, &d.State); err != nil {
+		if err = rows.Scan(&raw, &d.Source, &d.State, &d.PriorID); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal([]byte(raw), &d.Item); err != nil {
@@ -615,8 +615,11 @@ func (s *Store) TurnFor(ctx context.Context, msg domain.MessageID) (d Delivery, 
 // SayMessage stores a sentence as it is handed over. One that an earlier attempt
 // stored already moves to the end, where its answer will be.
 func (s *Store) SayMessage(ctx context.Context, m domain.Message) (domain.Message, error) {
+	if m.CreatedAt.IsZero() {
+		m.CreatedAt = time.Now().UTC()
+	}
 	if m.ID != "" {
-		res, err := s.writer.ExecContext(ctx, `UPDATE messages SET rowid=(SELECT MAX(rowid)+1 FROM messages),created_at=? WHERE id=? AND thread_id=? AND recalled=0`, nowRFC3339(), m.ID, m.ThreadID)
+		res, err := s.writer.ExecContext(ctx, `UPDATE messages SET rowid=(SELECT MAX(rowid)+1 FROM messages),created_at=? WHERE id=? AND thread_id=? AND recalled=0`, m.CreatedAt.Format(time.RFC3339Nano), m.ID, m.ThreadID)
 		if err != nil {
 			return m, err
 		}

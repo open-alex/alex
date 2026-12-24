@@ -166,6 +166,28 @@ func (s *Store) FinishOwnerRequest(ctx context.Context, id domain.MessageID, act
 	return s.SetSystemState(ctx, ownerRequestKey(id, action), string(raw))
 }
 
+// WaitAsked finds the sentence in which the owner asked for a wait, and where he
+// said it. Both are empty if nobody can say that he did.
+func (s *Store) WaitAsked(ctx context.Context, id domain.TriggerID) (msg domain.MessageID, entry string, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT substr(w.key,12), w.value FROM system_state r
+ JOIN system_state w ON w.key='owner-word:'||substr(r.key,15,instr(substr(r.key,15),':')-1)
+ WHERE r.key GLOB 'owner-request:*' AND r.value<>'' AND json_extract(r.value,'$.wait_id')=? LIMIT 1`, string(id)).Scan(&msg, &entry)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return msg, entry, err
+}
+
+// WaitBehind names the wait whose end set a turn off, if one did.
+func (s *Store) WaitBehind(ctx context.Context, command string) (id domain.TriggerID, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT coalesce(json_extract(item,'$.wait_id'),'') FROM instructions
+ WHERE id=? AND source='mission' AND json_extract(item,'$.author_id')='condition'`, command).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return id, err
+}
+
 // ReleaseOwnerRequest is for an action that was refused and changed nothing.
 func (s *Store) ReleaseOwnerRequest(ctx context.Context, id domain.MessageID, action string) error {
 	_, err := s.writer.ExecContext(ctx, `DELETE FROM system_state WHERE key=? AND value=''`, ownerRequestKey(id, action))

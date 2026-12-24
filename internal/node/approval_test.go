@@ -285,6 +285,52 @@ func TestRequestLeavesTheDeviceMasked(t *testing.T) {
 	}
 }
 
+// Where the last answer begins reaches the Hub. Once the text is cut, it is gone.
+func TestTheLastAnswerIsTold(t *testing.T) {
+	t.Parallel()
+	d, hub := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native"}'; sleep 60`)
+	hub.say("cmd")
+	hub.event(protocol.EventSessionStarted)
+	for _, c := range []struct {
+		before string
+		want   int
+	}{{"测试在跑。", len("好了")}, {strings.Repeat("a", domain.MaxSpokenBytes), 0}} {
+		d.handleAdapterEvent(t.Context(), protocol.AdapterEvent{SessionID: "ses", Kind: "message", Text: c.before + "好了", LastAnswer: len("好了")})
+		if _, said := hub.event(protocol.EventAssistantMessage); said["last_answer"] != float64(c.want) {
+			t.Errorf("after %d bytes the last answer has %v, want %d", len(c.before), said["last_answer"], c.want)
+		}
+	}
+}
+
+// What tells the Hub which words belong together, that the owner cut in and how full
+// the context is, reaches it.
+func TestWhatTheHubGoesByIsTold(t *testing.T) {
+	t.Parallel()
+	d, hub := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native"}'; sleep 60`)
+	hub.say("cmd")
+	hub.event(protocol.EventSessionStarted)
+	for _, c := range []struct {
+		ev   protocol.AdapterEvent
+		kind string
+		want map[string]any
+	}{
+		{protocol.AdapterEvent{Kind: "delta", Text: "南京", Part: "2"}, protocol.EventAssistantDelta, map[string]any{"text": "南京", "part": "2"}},
+		{protocol.AdapterEvent{Kind: "message", Text: "南京", GoesOn: true, Unfinished: true}, protocol.EventAssistantMessage, map[string]any{"goes_on": true, "unfinished": true}},
+		{protocol.AdapterEvent{Kind: "message", Text: "南京", GoesOn: true}, protocol.EventAssistantMessage, map[string]any{"goes_on": true, "unfinished": false}},
+		{protocol.AdapterEvent{Kind: "message", Text: "南京"}, protocol.EventAssistantMessage, map[string]any{"goes_on": nil}},
+		{protocol.AdapterEvent{Kind: "usage", InputTokens: 3, ContextTokens: 61000}, protocol.EventUsageReported, map[string]any{"context_tokens": 61000.0}},
+	} {
+		c.ev.SessionID = "ses"
+		d.handleAdapterEvent(t.Context(), c.ev)
+		_, told := hub.event(c.kind)
+		for key, want := range c.want {
+			if told[key] != want {
+				t.Errorf("%s says %s=%v, want %v", c.kind, key, told[key], want)
+			}
+		}
+	}
+}
+
 func paused(d *Daemon) bool {
 	d.watchdog.mu.Lock()
 	defer d.watchdog.mu.Unlock()

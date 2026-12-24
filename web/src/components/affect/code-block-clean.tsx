@@ -1,7 +1,7 @@
 /* affectUI (MIT) – https://www.affectui.com, MIT License, Copyright (c) 2026 Florian Höller (adfects); full text: https://github.com/flohoeller/affectui/blob/main/LICENSE */
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 /*
  * Code Block (Clean) – a single self-contained file.
@@ -40,9 +40,11 @@ export type CodeBlockProps = {
   compact?: boolean;
   /** Steve: the words of the copy button and of the code region, in the reader's language */
   labels?: { copy?: string; copied?: string; code?: string };
+  /** Alex: shown in place of the code, e.g. what it draws – the button still copies the code */
+  children?: ReactNode;
 } & { [data: `data-${string}`]: unknown };
 
-type Kind = "com" | "str" | "kw" | "num" | "lit" | "fn" | "key" | "var";
+type Kind = "com" | "str" | "kw" | "num" | "lit" | "fn" | "key" | "var" | "add" | "del";
 type Token = [Kind | null, string];
 
 export function CodeBlock({
@@ -60,6 +62,7 @@ export function CodeBlock({
   marks,
   labels,
   compact = false,
+  children,
   ...rest
 }: CodeBlockProps) {
   const copyLabel = labels?.copy ?? "Copy code";
@@ -86,7 +89,7 @@ export function CodeBlock({
     ro.observe(el);
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     return () => ro.disconnect();
-  }, [shown, wrap, maxHeight, showLineNumbers]);
+  }, [shown, wrap, maxHeight, showLineNumbers, !!children]);
 
   useEffect(() => {
     if (!copied) return;
@@ -157,30 +160,32 @@ export function CodeBlock({
         role={scrolls ? "region" : undefined}
         aria-label={scrolls ? labels?.code ?? `${label || "Code"}, code` : undefined}
       >
-        <pre className="ui-codec__pre" dir="ltr">
-          <code className="ui-codec__code">
-            {lines.map((line, i) => (
-              <span key={i} className="ui-codec__line" data-marked={marked.has(i + 1) || undefined} data-mark={marks?.[i + 1]}>
-                {showLineNumbers && (
-                  <span className="ui-codec__ln" aria-hidden="true">
-                    {i + 1}
-                  </span>
-                )}
-                <span className="ui-codec__text">
-                  {line.map(([kind, text], j) =>
-                    kind ? (
-                      <span key={j} className={`ui-codec__t-${kind}`}>
-                        {text}
-                      </span>
-                    ) : (
-                      text
-                    ),
+        {children || (
+          <pre className="ui-codec__pre" dir="ltr">
+            <code className="ui-codec__code">
+              {lines.map((line, i) => (
+                <span key={i} className="ui-codec__line" data-marked={marked.has(i + 1) || undefined} data-mark={marks?.[i + 1]}>
+                  {showLineNumbers && (
+                    <span className="ui-codec__ln" aria-hidden="true">
+                      {i + 1}
+                    </span>
                   )}
+                  <span className="ui-codec__text">
+                    {line.map(([kind, text], j) =>
+                      kind ? (
+                        <span key={j} className={`ui-codec__t-${kind}`}>
+                          {text}
+                        </span>
+                      ) : (
+                        text
+                      ),
+                    )}
+                  </span>
                 </span>
-              </span>
-            ))}
-          </code>
-        </pre>
+              ))}
+            </code>
+          </pre>
+        )}
       </div>
     </figure>
   );
@@ -188,19 +193,20 @@ export function CodeBlock({
 
 /* ---------- The colorizer ---------- */
 
-type Lang = "js" | "json" | "bash" | "python";
+type Lang = "js" | "json" | "bash" | "python" | "diff";
 
 const ALIASES: Record<string, Lang> = {
   ts: "js", tsx: "js", typescript: "js", js: "js", jsx: "js", javascript: "js", mjs: "js", cjs: "js",
   json: "json", jsonc: "json",
   bash: "bash", sh: "bash", shell: "bash", zsh: "bash", console: "bash",
   python: "python", py: "python",
+  diff: "diff", patch: "diff",
 };
 
 const NAMES: Record<string, string> = {
   ts: "TypeScript", typescript: "TypeScript", tsx: "TSX", js: "JavaScript", javascript: "JavaScript", jsx: "JSX",
   mjs: "JavaScript", cjs: "JavaScript", json: "JSON", jsonc: "JSON", bash: "Bash", sh: "Shell", shell: "Shell",
-  zsh: "Zsh", console: "Terminal", python: "Python", py: "Python",
+  zsh: "Zsh", console: "Terminal", python: "Python", py: "Python", diff: "Diff", patch: "Diff",
 };
 
 const resolve = (language?: string): Lang | null => (language ? ALIASES[language.toLowerCase()] ?? null : null);
@@ -251,6 +257,12 @@ const RULES: Record<Lang, [Kind, string][]> = {
       `\\b(?:and|as|assert|async|await|break|case|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|match|nonlocal|not|or|pass|raise|return|try|while|with|yield)\\b`,
     ],
     ["fn", `\\b[A-Za-z_]\\w*(?=\\s*\\()`],
+  ],
+  // Alex: the names of the files and the places in them stay quiet
+  diff: [
+    ["com", `^(?:\\+\\+\\+ |--- |@@|diff |index )[^\\n]*`],
+    ["add", `^\\+[^\\n]*`],
+    ["del", `^-[^\\n]*`],
   ],
 };
 
@@ -508,6 +520,8 @@ const css = /* css */ `
 .ui-codec__t-fn { color: var(--ui-codec-fn); }
 .ui-codec__t-key { color: var(--ui-codec-key); }
 .ui-codec__t-var { color: var(--ui-codec-var); }
+.ui-codec__t-add { color: var(--aui-success, #007d2e); }
+.ui-codec__t-del { color: var(--aui-danger, #d72400); }
 
 /* Touch screens: a bigger hit area around the copy button, the look stays */
 @media (pointer: coarse) {
