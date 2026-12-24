@@ -91,10 +91,15 @@ func (h *Hub) advanceMission(w http.ResponseWriter, r *http.Request, mid domain.
 		http.Error(w, say.T("执行目录不可用"), http.StatusConflict)
 		return
 	}
+	goal, err := h.store.Control(ctx, mid)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	first := store.MissionMailboxItem{
 		RequestID: req.RequestID, RequestHash: hash,
 		NodeName: string(node.ID), Harness: string(req.Harness), CWD: info.Dir,
-		AuthorID: "owner", Instruction: say.T("核对目标并决定下一步"),
+		AuthorID: "owner", Instruction: say.T("核对目标并决定下一步"), Permission: goal.Permission,
 		Advance: &store.MissionAdvance{Phase: "review", Revision: req.Revision, Remaining: req.Steps, Note: req.Note, State: "queued"},
 	}
 	h.missionMu.Lock()

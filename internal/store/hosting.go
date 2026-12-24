@@ -158,27 +158,29 @@ func MatchProject(list []HostedProject, node domain.NodeID, paths []string) (Hos
 // no lifecycle apart from the mission. The revision guards against stale
 // callbacks and the generation guards against double answers.
 type MissionControl struct {
-	Command    string               `json:"command,omitempty"`
-	Job        *protocol.ProjectJob `json:"job,omitempty"`
-	AutoClose  bool                 `json:"auto_close,omitempty"`
-	Generation string               `json:"generation"`
-	Revision   int                  `json:"revision"`
-	Phase      string               `json:"phase"`
-	Thread     domain.ThreadID      `json:"thread_id,omitempty"`
-	Node       domain.NodeID        `json:"node_id,omitempty"`
-	CWD        string               `json:"cwd,omitempty"`
-	Harness    domain.HarnessKind   `json:"harness,omitempty"`
-	Detail     string               `json:"detail,omitempty"`
-	Since      time.Time            `json:"since"`
-	AskAt      time.Time            `json:"ask_at"`
-	Asked      bool                 `json:"asked,omitempty"`
-	WaitID     domain.TriggerID     `json:"wait_id,omitempty"`
-	RemoteWait bool                 `json:"remote_wait,omitempty"` // latest wait was asked for in chat on the private site
-	PutOff     bool                 `json:"put_off,omitempty"`     // only there because the owner had something put off in a conversation
-	Reminder   bool                 `json:"reminder,omitempty"`    // that something being to tell him so once the time is up
-	Attempt    int                  `json:"attempt,omitempty"`
-	Rechecks   int                  `json:"rechecks,omitempty"`
-	Evidence   []CheckResult        `json:"evidence,omitempty"`
+	Command    string                `json:"command,omitempty"`
+	Job        *protocol.ProjectJob  `json:"job,omitempty"`
+	AutoClose  bool                  `json:"auto_close,omitempty"`
+	Generation string                `json:"generation"`
+	Revision   int                   `json:"revision"`
+	Phase      string                `json:"phase"`
+	Thread     domain.ThreadID       `json:"thread_id,omitempty"`
+	Node       domain.NodeID         `json:"node_id,omitempty"`
+	CWD        string                `json:"cwd,omitempty"`
+	Harness    domain.HarnessKind    `json:"harness,omitempty"`
+	Detail     string                `json:"detail,omitempty"`
+	Since      time.Time             `json:"since"`
+	AskAt      time.Time             `json:"ask_at"`
+	Asked      bool                  `json:"asked,omitempty"`
+	WaitID     domain.TriggerID      `json:"wait_id,omitempty"`
+	RemoteWait bool                  `json:"remote_wait,omitempty"` // latest wait was asked for in chat on the private site
+	PutOff     bool                  `json:"put_off,omitempty"`     // only there because the owner had something put off in a conversation
+	Reminder   bool                  `json:"reminder,omitempty"`    // that something being to tell him so once the time is up
+	Attempt    int                   `json:"attempt,omitempty"`
+	Rechecks   int                   `json:"rechecks,omitempty"`
+	Permission domain.PermissionMode `json:"permission,omitempty"`   // of the turn in which the owner set the goal
+	Changed    domain.PermissionMode `json:"changed_with,omitempty"` // of the turns whose changes are being checked
+	Evidence   []CheckResult         `json:"evidence,omitempty"`
 }
 type CheckResult struct {
 	Missing    bool      `json:"missing,omitempty"` // projected only, never counts as a receipt

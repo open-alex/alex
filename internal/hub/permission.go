@@ -245,7 +245,7 @@ func ranIn(ctx context.Context, h *Hub, message domain.MessageID) domain.Permiss
 // is a turn that somebody else goes on with.
 func ownTier(ctx context.Context, h *Hub, req SendRequest, id domain.ThreadID) string {
 	there := tierOf(ctx, h, SendRequest{ThreadID: id})
-	if req.missionItemID != "" || req.switchedFrom != "" || req.PermissionMode == there {
+	if req.missionItemID != "" && req.PermissionMode == domain.PermPlan || req.switchedFrom != "" || req.PermissionMode == there {
 		return ""
 	}
 	return say.T("这一轮按「%s」执行，这条对话仍是「%s」。", tierName(req.PermissionMode), tierName(there))
@@ -296,6 +296,28 @@ func noteTier(ctx context.Context, h *Hub, sess domain.Session, says *domain.Per
 	now := ""
 	switch {
 	case says == nil && sess.PermissionMode == domain.PermAuto:
+// stepTier is the tier for a step that Alex takes by itself: a wait is over, a check
+// has failed, the next piece of a goal is due. It has no more than the sentence that
+// led to it had, nor than the conversation has by now. What it was last at there does
+// not count, that may have been a look at something or one sentence with more room.
+// Where the sentence is not on record, or a program sent the step, the settings stand
+// in for it.
+func stepTier(ctx context.Context, h *Hub, step store.MissionMailboxItem) domain.PermissionMode {
+	return lesser(cmp.Or(step.Permission, h.defaultTier(ctx)), tierOf(ctx, h, SendRequest{ThreadID: step.ThreadID}))
+}
+
+// least is the narrowest of the tiers that are on record.
+func least(tiers ...domain.PermissionMode) (least domain.PermissionMode) {
+	for _, tier := range tiers {
+		if least == "" {
+			least = tier
+		} else if tier != "" {
+			least = lesser(least, tier)
+		}
+	}
+	return least
+}
+
 		now = tierUnknown
 	case says != nil && *says == "":
 		now = tierGranted

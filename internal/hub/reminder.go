@@ -134,7 +134,7 @@ func (c *ownerCall) renew(ctx context.Context, q waitRequest) (store.OwnerReques
 	if q.Nth > maxRenewals {
 		return store.OwnerRequest{}, say.Errorf("这件事已经连着自动登记了 %d 次。要继续得本人再说一声，请现在问他还要不要。", maxRenewals)
 	}
-	c.q.Then, c.q.AnswerOnly, c.q.Times, c.nth = q.Instruction, q.AnswerOnly, q.Times, max(q.Nth, 1)+1
+	c.q.Then, c.q.AnswerOnly, c.q.Times, c.nth, c.tier = q.Instruction, q.AnswerOnly, q.Times, max(q.Nth, 1)+1, q.Permission
 	return c.wait(ctx)
 }
 

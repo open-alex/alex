@@ -333,29 +333,30 @@ type MissionMailboxItem struct {
 	LastAnswer      int              `json:"last_answer,omitempty"` // its length, at the end of the reply
 	Result          string           `json:"result,omitempty"`      // populated on authorized reads only
 
-	ID          string           `json:"id"`
-	MissionID   domain.MissionID `json:"mission_id"`
-	ThreadID    domain.ThreadID  `json:"thread_id,omitempty"`
-	SessionID   domain.SessionID `json:"session_id,omitempty"`
-	Instruction string           `json:"instruction"`
-	Goal        string           `json:"goal,omitempty"`
-	Constraints []string         `json:"constraints,omitempty"`
-	Milestones  []string         `json:"milestones,omitempty"`
-	AuthorID    string           `json:"author_id,omitempty"`
-	OwnerEntry  string           `json:"owner_entry,omitempty"` // where the verified owner said it; AuthorID alone proves nothing
-	Reason      string           `json:"reason,omitempty"`
-	NodeName    string           `json:"node,omitempty"`
-	Tier        string           `json:"tier,omitempty"`
-	Harness     string           `json:"harness,omitempty"`
-	Model       string           `json:"model,omitempty"`
-	Effort      string           `json:"effort,omitempty"`
-	CWD         string           `json:"cwd,omitempty"`
-	Status      string           `json:"status"` // "pending" | "in_flight" | "done" | "failed" | "interrupted"
-	Error       string           `json:"error,omitempty"`
-	EnqueuedAt  time.Time        `json:"enqueued_at"`
-	StartedAt   *time.Time       `json:"started_at,omitempty"`
-	ProcessedAt *time.Time       `json:"processed_at,omitempty"`
-	StopAt      *time.Time       `json:"stop_requested_at,omitempty"`
+	ID          string                `json:"id"`
+	MissionID   domain.MissionID      `json:"mission_id"`
+	ThreadID    domain.ThreadID       `json:"thread_id,omitempty"`
+	SessionID   domain.SessionID      `json:"session_id,omitempty"`
+	Instruction string                `json:"instruction"`
+	Goal        string                `json:"goal,omitempty"`
+	Constraints []string              `json:"constraints,omitempty"`
+	Milestones  []string              `json:"milestones,omitempty"`
+	AuthorID    string                `json:"author_id,omitempty"`
+	OwnerEntry  string                `json:"owner_entry,omitempty"` // where the verified owner said it; AuthorID alone proves nothing
+	Permission  domain.PermissionMode `json:"permission,omitempty"`  // the most it may do if the owner does not set it off himself
+	Reason      string                `json:"reason,omitempty"`
+	NodeName    string                `json:"node,omitempty"`
+	Tier        string                `json:"tier,omitempty"`
+	Harness     string                `json:"harness,omitempty"`
+	Model       string                `json:"model,omitempty"`
+	Effort      string                `json:"effort,omitempty"`
+	CWD         string                `json:"cwd,omitempty"`
+	Status      string                `json:"status"` // "pending" | "in_flight" | "done" | "failed" | "interrupted"
+	Error       string                `json:"error,omitempty"`
+	EnqueuedAt  time.Time             `json:"enqueued_at"`
+	StartedAt   *time.Time            `json:"started_at,omitempty"`
+	ProcessedAt *time.Time            `json:"processed_at,omitempty"`
+	StopAt      *time.Time            `json:"stop_requested_at,omitempty"`
 }
 
 func missionFailuresKey(missionID domain.MissionID) string {

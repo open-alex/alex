@@ -22,20 +22,21 @@ const stallInterval = time.Hour
 const conditionInterval = time.Minute
 
 type waitRequest struct {
-	Kind        string           `json:"kind"`
-	At          time.Time        `json:"at,omitempty"`
-	Mission     domain.MissionID `json:"mission_id,omitempty"`
-	Released    bool             `json:"released,omitempty"`
-	Commit      string           `json:"commit,omitempty"`
-	Subject     string           `json:"subject,omitempty"`
-	Branch      string           `json:"branch,omitempty"`
-	Check       string           `json:"check,omitempty"`
-	Instruction string           `json:"instruction"`
-	Deadline    time.Time        `json:"deadline,omitempty"`
-	Thread      domain.ThreadID  `json:"thread_id,omitempty"`
-	AnswerOnly  bool             `json:"answer_only,omitempty"` // the instruction is a question, so the wake may not change anything
-	Times       int              `json:"times,omitempty"`       // how often in all, if the owner said
-	Nth         int              `json:"nth,omitempty"`         // which of them this is, from the second on
+	Kind        string                `json:"kind"`
+	At          time.Time             `json:"at,omitempty"`
+	Mission     domain.MissionID      `json:"mission_id,omitempty"`
+	Released    bool                  `json:"released,omitempty"`
+	Commit      string                `json:"commit,omitempty"`
+	Subject     string                `json:"subject,omitempty"`
+	Branch      string                `json:"branch,omitempty"`
+	Check       string                `json:"check,omitempty"`
+	Instruction string                `json:"instruction"`
+	Deadline    time.Time             `json:"deadline,omitempty"`
+	Thread      domain.ThreadID       `json:"thread_id,omitempty"`
+	AnswerOnly  bool                  `json:"answer_only,omitempty"` // the instruction is a question, so the wake may not change anything
+	Times       int                   `json:"times,omitempty"`       // how often in all, if the owner said
+	Nth         int                   `json:"nth,omitempty"`         // which of them this is, from the second on
+	Permission  domain.PermissionMode `json:"permission,omitempty"`  // of the turn that put it off. Alex sets it, see registerWait
 	remote      bool
 	made        bool             // the mission is there for nothing else
 	replaces    domain.TriggerID // the wait this one takes over from
@@ -46,7 +47,7 @@ type ownerAnswer struct {
 	WaitSeconds int64                 `json:"wait_seconds,omitempty"`
 	Instruction string                `json:"instruction,omitempty"`
 	entry       string                // where the verified owner said it
-	tier        domain.PermissionMode // picked with it in the conversation
+	tier        domain.PermissionMode // picked with it in the conversation, or what the wait was put off with
 }
 
 func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.MissionID, action string) {
@@ -68,6 +69,7 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 			http.Error(w, say.T("请检查等待条件"), http.StatusBadRequest)
 			return
 		}
+		q.Permission = "" // it goes by the conversation, and nobody can say otherwise
 		if receipt, err = h.registerWait(r.Context(), mid, q); err == nil {
 			err = askedOnPage(r.Context(), h, mid, isWebOwner(r))
 		}
@@ -124,6 +126,12 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 			return "", say.Errorf("对话不属于这个事项")
 		}
 		c.Thread = q.Thread
+	}
+	if q.Permission == "" {
+		q.Permission = tierOf(ctx, h, SendRequest{ThreadID: c.Thread})
+	}
+	if q.made { // and there is no other goal than this
+		c.Permission = q.Permission
 	}
 	all, err := h.store.HostedProjects(ctx)
 	if err != nil {
@@ -387,7 +395,7 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 				if midTurn(ctx, h, c.Thread) {
 					return // its conversation cannot take the wake yet, look again next time
 				}
-				if err = h.resumeControlled(ctx, mid, c, ownerAnswer{Instruction: tr.Prompt}, true, status.note); err == nil {
+				if err = h.resumeControlled(ctx, mid, c, ownerAnswer{Instruction: tr.Prompt, tier: q.Permission}, true, status.note); err == nil {
 					h.publishControl(mid)
 				}
 				return
@@ -471,7 +479,7 @@ func (h *Hub) resumeControlled(ctx context.Context, mid domain.MissionID, c stor
 	next := controlItem(c, q.Instruction)
 	next.OwnerEntry = q.entry
 	if met {
-		next.AuthorID = "condition"
+		next.AuthorID, next.Permission = "condition", q.tier
 		if evidence == "" {
 			evidence = c.Detail
 		}

@@ -192,7 +192,7 @@ func settleAdvance(ctx context.Context, tx *sql.Tx, items []MissionMailboxItem, 
 		d = decision{}
 	}
 	next := MissionAdvance{Run: a.Run, Revision: a.Revision, Note: a.Note, Remaining: a.Remaining, Failures: a.Failures, State: "queued", Phase: "review"}
-	job := MissionMailboxItem{ID: domain.NewID("mbx"), MissionID: it.MissionID, NodeName: it.NodeName, CWD: it.CWD, Harness: it.Harness,
+	job := MissionMailboxItem{ID: domain.NewID("mbx"), MissionID: it.MissionID, NodeName: it.NodeName, CWD: it.CWD, Harness: it.Harness, Permission: it.Permission,
 		Status: "pending", AuthorID: "coordinator", EnqueuedAt: time.Now().UTC(), Instruction: say.T("核对执行证据并决定下一步"), Advance: &next}
 	priorSummary := a.Summary
 	a.Summary = d.Summary

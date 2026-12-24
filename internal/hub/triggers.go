@@ -10,6 +10,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // ParseCronNext parses a minimal 5-field cron expression ("min hour dom month dow")
@@ -290,6 +291,8 @@ func (h *Hub) fireTrigger(ctx context.Context, tr domain.Trigger, reason string)
 	}
 	var res SendResult
 	if err == nil {
+		// A program can write a schedule and set it off, whatever its conversation has.
+		req.PermissionMode = stepTier(ctx, h, store.MissionMailboxItem{ThreadID: req.ThreadID})
 		res, err = h.Send(ctx, req)
 	}
 	errStr := ""
