@@ -96,16 +96,33 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       for (const i of [0, 1, 2]) await loaded(picture(page).nth(i));
       await expect(answer(page)).not.toContainText("flowchart");
       const [open, all] = await answer(page).locator("[data-diagram] .ui-codec__scroll").first().evaluate((e) => [e.clientHeight, e.scrollHeight]);
-      expect(all, "比折起来的代码高").toBeGreaterThan(400);
+      // Made as narrow as a phone, this one is lower than that.
+      if (width >= 768) expect(all, "比折起来的代码高").toBeGreaterThan(400);
       expect(open, "图不折叠").toBe(all);
 
       // As wide as it is drawn: never squeezed into letters nobody can read, never wider than the page.
+      // A phone shows all of each at once, for a corner tells nothing, and a tap makes it large.
       const box = answer(page).locator("[data-diagram]").nth(2);
       const [seen, whole] = await box.locator(".ui-codec__scroll").evaluate((e) => [e.clientWidth, e.scrollWidth]);
-      expect(whole).toBeGreaterThan(1000);
       expect(seen).toBeLessThan(width);
-      await box.locator(".ui-codec__scroll").evaluate((e) => { e.scrollLeft = e.scrollWidth; });
-      expect(await box.locator(".ui-codec__scroll").evaluate((e) => e.scrollLeft)).toBe(whole - seen);
+      if (width < 768) {
+        for (const i of [0, 1, 2]) {
+          const frame = answer(page).locator("[data-diagram] .ui-codec__scroll").nth(i);
+          expect(await frame.evaluate((e) => e.scrollWidth - e.clientWidth), "不用左右拖").toBe(0);
+          const [image, around] = [await picture(page).nth(i).boundingBox(), await frame.boundingBox()];
+          expect(image.x >= around.x && image.x + image.width <= around.x + around.width, "整张都在框里").toBe(true);
+          // Drawn w wide and h high, without the space around it.
+          const [w, h, high] = await picture(page).nth(i).evaluate((e) => {
+            const { width, height } = e.getBoundingClientRect(), space = 2 * parseFloat(getComputedStyle(e).paddingLeft);
+            return [width - space, height - space, e.getAttribute("height") / e.getAttribute("width")];
+          });
+          expect(Math.abs(h / (w * high) - 1), `没有压扁：${w} × ${h}`).toBeLessThan(0.03);
+        }
+      } else {
+        expect(whole).toBeGreaterThan(1000);
+        await box.locator(".ui-codec__scroll").evaluate((e) => { e.scrollLeft = e.scrollWidth; });
+        expect(await box.locator(".ui-codec__scroll").evaluate((e) => e.scrollLeft)).toBe(whole - seen);
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await capture(page, "diagrams");
 
