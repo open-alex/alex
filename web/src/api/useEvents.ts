@@ -68,11 +68,18 @@ export function useHubEvents(): void {
     let missed = false;
     const refreshes = new Map<string, number>();
 
+    // 第一次还没读完的，invalidateQueries 不会重来，只等那一次；它带回来的可能还是变化之前的样子，读完再读一次。
+    const readAgain = async (queryKey?: string[]) => {
+      const early = qc.getQueryCache().findAll({ queryKey, type: "active", fetchStatus: "fetching", predicate: q => q.state.data === undefined });
+      await qc.invalidateQueries({ queryKey });
+      for (const q of early) void qc.invalidateQueries({ queryKey: q.queryKey, exact: true }, { cancelRefetch: false });
+    };
+
     const scheduleKey = (key: string) => {
       if (refreshes.has(key)) return;
       const tid = window.setTimeout(() => {
         refreshes.delete(key);
-        void qc.invalidateQueries({ queryKey: [key] });
+        void readAgain([key]);
       }, INVALIDATE_DEBOUNCE_MS);
       refreshes.set(key, tid);
     };
@@ -81,7 +88,7 @@ export function useHubEvents(): void {
       const name = event.type;
       heard();
       if (name === "ready") {
-        if (missed) void qc.invalidateQueries();
+        if (missed) void readAgain();
         missed = false;
       }
       // 刚接上就断的不算恢复，撑到第一次 ping 才把间隔调回最短，不然会一直每秒重读一遍。
