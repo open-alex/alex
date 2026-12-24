@@ -63,6 +63,16 @@ func TestAStopReceiptSaysHowItEnded(t *testing.T) {
 	if res := sayInFeishu(t, h, "", "都先停了吧"); strings.Count(res.StatusText, "已停止。") != 2 {
 		t.Errorf("%q", res.StatusText)
 	}
+	// A device that is away says nothing for a long time, so nobody waits for it.
+	ends.Wait()
+	chat(t, h, "翻译说明书", map[string]string{"harness": "cc"})
+	mac.dispatched(3)
+	mac.drop()
+	d.says(decide.Stop, "翻译说明书", 0.99)
+	from := time.Now()
+	if res := sayInFeishu(t, h, "", "翻译那个停掉"); res.RouteAction != "stopped" || strings.Contains(res.StatusText, "已停止。") || time.Since(from) > 2*time.Second {
+		t.Errorf("after %s: %q", time.Since(from), res.StatusText)
+	}
 }
 
 // A sentence that was moved is done where it went to. The executor it was taken
