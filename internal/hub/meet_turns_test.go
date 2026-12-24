@@ -223,3 +223,22 @@ web_enabled: true
 	}
 	whole("saved", p.Preferences)
 }
+
+// Models write down the project where the quote is from, and leave it out of the
+// line itself. That is no reason to lose the line.
+func TestAProjectRuleTakesTheProjectOfItsQuote(t *testing.T) {
+	f := newMeeting(t)
+	_, draft := f.writes()
+	line := func(basis ...map[string]string) map[string]any {
+		return map[string]any{"action": "draft", "lines": []map[string]any{{"section": "project", "text": "提交说明一律用英文", "basis": basis}}}
+	}
+	if got := f.tool(f.desk, draft, protocol.MeetTool, line(map[string]string{"quote": "先说结论"})); got.Allowed {
+		t.Fatal("a rule of no project")
+	}
+	if got := f.tool(f.desk, draft, protocol.MeetTool, line(map[string]string{"quote": "先说结论", "project": "~/work/shop/"})); !got.Allowed {
+		t.Fatal(got.Reason)
+	}
+	if m := f.look(); len(m.Draft) != 1 || m.Draft[0].Project != "shop" {
+		t.Fatalf("%+v", m.Draft)
+	}
+}

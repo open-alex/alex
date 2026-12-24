@@ -262,6 +262,7 @@ test.describe("首页的招呼让得开", () => {
 
     await page.goto("/settings");
     await page.getByRole("region", { name: "互相认识" }).getByRole("button", { name: "开始" }).click();
+    await expect(page).toHaveURL(/\/c\/thr_/);
     await say(page, "叫我小周");
     const talk = new URL(page.url()).pathname;
     await page.goto("/");
