@@ -39,6 +39,7 @@ type stopDevice struct {
 	old     bool                // it cannot have Codex ask first
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
+	leaves  bool                // it goes as soon as it has told of a directory
 	runs    []domain.HarnessKind
 
 	mu   sync.Mutex
@@ -132,6 +133,11 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 				asked.Dir = "/home/" + deviceName(d.id) + rest
 			}
 			reply.Result = json.RawMessage(fmt.Sprintf(`{"dir":%q,"exists":%t}`, asked.Dir, slices.Contains(d.dirs, asked.Dir)))
+			if d.leaves {
+				d.send(reply, nil)
+				_ = c.CloseNow()
+				return
+			}
 		case msg.Method == protocol.MethodNodeWorkdirInfo:
 			go func() {
 				<-d.looksUp
@@ -710,7 +716,7 @@ func TestStopHoldsTheCheckBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r, err := h.InstructMission(ctx, m.ID, MissionInstructRequest{Instruction: "先写目录", Harness: domain.HarnessFake})
+		r, err := h.InstructMission(ctx, m.ID, MissionInstructRequest{Instruction: "先写目录", Harness: domain.HarnessFake, ownerEntry: "web"})
 		if err != nil {
 			t.Fatal(err)
 		}

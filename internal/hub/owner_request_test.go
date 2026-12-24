@@ -69,6 +69,7 @@ func everyRequest(h *Hub, t *testing.T) []map[string]any {
 	}
 	return []map[string]any{
 		{"action": "goal", "goal": "把登录页交付上线"},
+		{"action": "confirm_done", "generation": "gen_1"},
 		{"action": "wait", "until": "time", "seconds": 120, "then": "继续整理日志"},
 		{"action": "wait", "until": "mission", "mission_id": missions[0].ID, "then": "继续整理日志"},
 		{"action": "extend_wait", "seconds": 60},
@@ -152,10 +153,9 @@ func TestGoalSetDuringATurnKeepsItsDelivery(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		milestones []string
-		autoClose  bool
 	}{
-		{"没有另外的完成标准", nil, true},
-		{"本人说了几步", []string{"接口改完", "文档更新"}, false},
+		{"没有另外的完成标准", nil},
+		{"本人说了几步", []string{"接口改完", "文档更新"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
@@ -168,7 +168,7 @@ func TestGoalSetDuringATurnKeepsItsDelivery(t *testing.T) {
 			finishWith(t, h, cmd, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: "b", After: "c"}})
 			mid := mustThread(t, h, res.ThreadID).MissionID
 			c, err := h.store.Control(t.Context(), mid)
-			if err != nil || c.Phase != "checking" || c.Asked || c.Job == nil || c.AutoClose != tc.autoClose {
+			if err != nil || c.Phase != "checking" || c.Asked || c.Job == nil {
 				t.Fatalf("%+v %v", c, err)
 			}
 		})
@@ -329,7 +329,7 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 				if refused == "" {
 					t.Errorf("%v was carried out: %v", args, out)
 				}
-				if refused != errNotOwner.Error() && !strings.Contains(refused, "external chat") && !strings.Contains(refused, "plan mode") && !strings.Contains(refused, "persona policy") {
+				if refused != errNotOwner.Error() && refused != accountChanged && !strings.Contains(refused, "external chat") && !strings.Contains(refused, "plan mode") && !strings.Contains(refused, "persona policy") {
 					t.Errorf("%v was refused for another reason: %s", args, refused)
 				}
 			}
@@ -421,7 +421,7 @@ func TestOwnerRequestsGrantNothing(t *testing.T) {
 	finishReply(t, h, cmd)
 	setTestNow(h, h.now().Add(2*time.Minute))
 	h.tickControls(ctx)
-	if wake := nextDispatch(t, cmds); wake.ThreadID != res.ThreadID || wake.PermissionMode != domain.PermDefault || wake.ObserveRepo != "" {
+	if wake := nextDispatch(t, cmds); wake.ThreadID != res.ThreadID || wake.PermissionMode != domain.PermDefault || wake.ObserveRepo != cmd.ObserveRepo {
 		t.Fatalf("woken with %+v", wake)
 	}
 }

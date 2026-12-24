@@ -548,7 +548,7 @@ func TestAnInstructionBesideAReminder(t *testing.T) {
 		k.away()
 	})
 	k.h.tickControls(t.Context())
-	if lane, item := k.board(mid); lane != "等你" || item.Detail != "本轮执行失败，请查看原对话后给出处理意见。" {
+	if lane, item := k.board(mid); lane != "等你" || !strings.HasPrefix(item.Detail, "没做完：TestNode 不在线。") {
 		t.Errorf("filed under %q: %+v", lane, item)
 	}
 }
@@ -559,6 +559,10 @@ func TestAReminderIsNoWorkOnAProject(t *testing.T) {
 	h, cmds := ownerSite(t)
 	id := sayOnWeb(viaDomain)(t, h, "", "两分钟后提醒我给猫喂药").ThreadID
 	cmd := nextDispatch(t, cmds)
+	// It goes on outside any directory, like those of earlier versions.
+	if _, err := h.store.Writer().Exec(`UPDATE sessions SET cwd='',scope_roots_json='[]' WHERE id=?`, cmd.SessionID); err != nil {
+		t.Fatal(err)
+	}
 	asks(t, h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "给猫喂药", "answer_only": true})
 	projects, err := h.store.HostedProjects(t.Context())
 	if err != nil {

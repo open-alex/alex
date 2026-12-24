@@ -22,7 +22,7 @@ func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.Mission
 	p := turn.Dispatch
 	d := store.Delivery{Source: "chat", ProjectID: req.observedProject.ID, ExclusiveKey: turn.ExclusiveKey, CoalesceKey: req.coalesceKey,
 
-		Item: store.MissionMailboxItem{ID: p.CommandID, CommandID: p.CommandID, ThreadID: turn.ThreadID, SessionID: turn.SessionID, NodeID: turn.NodeID, InputID: input.ID, MissionID: mid}}
+		Item: store.MissionMailboxItem{ID: p.CommandID, CommandID: p.CommandID, ThreadID: turn.ThreadID, SessionID: turn.SessionID, NodeID: turn.NodeID, InputID: input.ID, MissionID: mid, Others: byOthers(ctx, h, req)}}
 	for _, f := range req.together {
 		d.Followups = append(d.Followups, f.ID)
 	}
@@ -63,6 +63,9 @@ func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.Mission
 }
 
 func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.DispatchCommandParams) error {
+	if err := stillHis(ctx, h, p.CommandID); err != nil {
+		return err
+	}
 	revision, err := h.knowledgeGeneration(ctx)
 	if err != nil {
 		return err

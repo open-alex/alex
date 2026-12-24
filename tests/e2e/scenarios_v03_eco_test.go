@@ -91,10 +91,10 @@ func TestScenariosV03Eco(t *testing.T) {
 			t.Fatalf("expected 409 Conflict while paused, got %d %s", rec409.Code, rec409.Body.String())
 		}
 
-		// Resume via HTTP with resume=true resets counter and executes cleanly.
+		// The owner resumes it, which resets the counter and executes cleanly.
 		reqOK := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/missions/"+string(m.ID)+"/instruct", bytes.NewBufferString(`{"instruction":"recover now","harness":"fake","resume":true}`))
 		recOK := httptest.NewRecorder()
-		h.ServeHTTP(recOK, reqOK)
+		h.ServeHTTP(recOK, AsOwner(reqOK))
 		if recOK.Code != http.StatusOK {
 			t.Fatalf("expected 200 OK on resume, got %d %s", recOK.Code, recOK.Body.String())
 		}
@@ -218,6 +218,9 @@ func TestScenariosV03Eco(t *testing.T) {
 				r.Header.Set("X-Alex-Principal", c.as)
 			}
 			w := httptest.NewRecorder()
+			if c.as == "" {
+				r = AsOwner(r)
+			}
 			handler.ServeHTTP(w, r)
 			if w.Code != c.code {
 				t.Fatalf("%q registering %s got %d, want %d: %s", c.as, c.body, w.Code, c.code, w.Body)

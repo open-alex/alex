@@ -267,12 +267,13 @@ func (s *Store) queryThreads(ctx context.Context, query string, args ...any) ([]
 
 // All stored times are UTC. Drop the trailing Z for ordering only: with
 // RFC3339Nano's variable precision, .12Z otherwise sorts after .123Z.
-// Preserve the exact nanoseconds and break ties by insertion order.
-const lastBegun = ` ORDER BY rtrim(created_at,'Z') DESC, rowid DESC LIMIT 1`
+// Preserve the exact nanoseconds and break ties by insertion order. A session
+// that was taken up again counts from then on, see TakeUp.
+const lastBegun = ` ORDER BY MAX(rtrim(created_at,'Z'),COALESCE((SELECT value FROM system_state WHERE key='taken-up:'||sessions.id),'')) DESC, rowid DESC LIMIT 1`
 
 // GetLatestSessionByThread returns the session a conversation goes on in, which
-// is the one begun last. An older one may still report from a device that was
-// away, so when it was last updated says nothing.
+// is the one begun or taken up last. An older one may still report from a device
+// that was away, so when it was last updated says nothing.
 func (s *Store) GetLatestSessionByThread(ctx context.Context, threadID domain.ThreadID) (domain.Session, error) {
 	var id string
 	err := s.reader.QueryRowContext(ctx,
@@ -612,14 +613,14 @@ func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, lim
 	return out, older, newer, rows.Err()
 }
 
-// LinkMissionThread changes organization only. Never move a thread between
-// missions or update its recency (Feishu uses that to select a warm thread).
+// LinkMissionThread changes organization only. Never take a thread from an open
+// mission or update its recency (Feishu uses that to select a warm thread).
 func (s *Store) LinkMissionThread(ctx context.Context, mid domain.MissionID, tid domain.ThreadID) (bool, error) {
 	return linkMissionThread(ctx, s.writer, mid, tid)
 }
 func linkMissionThread(ctx context.Context, db messageWriter, mid domain.MissionID, tid domain.ThreadID) (bool, error) {
 	r, err := db.ExecContext(ctx, `UPDATE threads SET mission_id=?
- WHERE id=? AND (mission_id=? OR (mission_id='' AND slot_state IN ('idle','released')))
+ WHERE id=? AND (mission_id=? OR (slot_state IN ('idle','released') AND (mission_id='' OR EXISTS(SELECT 1 FROM missions WHERE id=threads.mission_id AND status IN ('archived','completed')))))
  AND EXISTS(SELECT 1 FROM missions WHERE id=? AND agent_id=threads.agent_id AND status NOT IN ('archived','completed'))
  AND EXISTS(SELECT 1 FROM chats WHERE id=threads.chat_id AND trust_domain='owner')`, mid, tid, mid, mid)
 	if err != nil {
@@ -629,6 +630,9 @@ func linkMissionThread(ctx context.Context, db messageWriter, mid domain.Mission
 	return n == 1, err
 }
 
+// ListMissionThreads includes the conversations that went on to something else
+// after the mission was closed.
 func (s *Store) ListMissionThreads(ctx context.Context, mid domain.MissionID) ([]domain.Thread, error) {
-	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads WHERE mission_id=? ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC`, mid)
+	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads WHERE mission_id=?1
+		OR id IN (SELECT json_extract(item,'$.thread_id') FROM instructions WHERE mission_id=?1) ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC`, mid)
 }

@@ -33,6 +33,13 @@ func webCall(t *testing.T, h *Hub, method, path string, payload any, edit func(*
 	return w
 }
 
+// asOwner makes a request come from the owner's page on this machine.
+func asOwner(r *http.Request) {
+	r.RemoteAddr = "127.0.0.1:12345"
+	r.Header.Set("X-Alex-Web", "1")
+	r.Header.Set("Origin", "http://"+r.Host)
+}
+
 func TestSettingsOnlyDirectLocalWeb(t *testing.T) {
 	h := newTestHub(t)
 	h.cfg.HomeDir = t.TempDir()
@@ -47,8 +54,12 @@ func TestSettingsOnlyDirectLocalWeb(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for _, path := range []string{"/api/v1/settings", "/api/v1/settings/memories", "/api/v1/settings/instructions", "/api/v1/settings/knowledge", "/api/v1/settings/knowledge/patrol", "/api/v1/settings/skills", "/api/v1/settings/skills/preview", "/api/v1/settings/connectors", "/api/v1/settings/extensions", "/api/v1/settings/bots", "/api/v1/settings/session-profile", "/api/v1/settings/native-profile"} {
 				for _, method := range []string{"GET", "PUT", "POST", "DELETE"} {
+					want := http.StatusForbidden
+					if _, listed := doors[method+" "+path]; !listed && method != "GET" {
+						want = http.StatusMethodNotAllowed // there is no such request, for anybody
+					}
 					w := webCall(t, h, method, path, nil, edit)
-					if w.Code != 403 {
+					if w.Code != want {
 						t.Fatalf("%s %s accepted: %d", method, path, w.Code)
 					}
 				}
@@ -136,8 +147,12 @@ func TestSettingsFeishuToLocalWeb(t *testing.T) {
 	}
 	check(first, true)
 	check(send("/api/v1/chat/send", th.ID, func(r *http.Request) { r.RemoteAddr = "192.0.2.3:2345" }), false)
+	// He is back in his own session, which knows his profile and is not told again.
 	next := send("/api/v1/chat/send", th.ID, nil)
-	check(next, true)
+	check(next, false)
+	if next.SessionID != first.SessionID || next.ResumeRef == "" {
+		t.Fatalf("goes on in %s, not %s", next.SessionID, first.SessionID)
+	}
 	check(send("/api/v1/intake/send", "", nil), true)
 	saved.Web = false
 	settings("PUT", saved)

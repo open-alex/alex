@@ -882,10 +882,6 @@ msgstr "OS, architecture, hostname and installed CLIs (Codex / Claude / agy) are
 msgid "ou_xxx（只听这个账号的）"
 msgstr "ou_xxx (listen to this account only)"
 
-#: src/components/telemetry/OpsCards.tsx
-msgid "RSI 巡检提案"
-msgstr "RSI checkup proposals"
-
 #: src/pages/ExtensionCard.tsx
 msgid "Starlark 表达式"
 msgstr "Starlark expression"
@@ -3237,11 +3233,6 @@ msgstr "Scheduled tasks and missions are waiting. What you send yourself still r
 msgid "审批"
 msgstr "Approval"
 
-#. placeholder {0}: e.message
-#: src/components/telemetry/OpsCards.tsx
-msgid "审批失败，{0}"
-msgstr "Approval failed: {0}"
-
 #: src/pages/ChannelsPage.tsx
 msgid "密钥加密保存"
 msgstr "Keys stored encrypted"
@@ -3741,14 +3732,6 @@ msgstr "On: it answers when @mentioned"
 msgid "已执行 {total} 次工具"
 msgstr "Ran {total, plural, one {{total} tool call} other {{total} tool calls}}"
 
-#: src/components/telemetry/OpsCards.tsx
-msgid "已批准"
-msgstr "Approved"
-
-#: src/components/telemetry/OpsCards.tsx
-msgid "已拒绝"
-msgstr "Denied"
-
 #: src/pages/AutomationsPage.tsx
 msgid "已按 coalesce_key 合并本次触发"
 msgstr "This trigger was merged by coalesce_key"
@@ -3967,7 +3950,6 @@ msgstr "Bot found:"
 msgid "已转交终端"
 msgstr "Handed to terminal"
 
-#: src/components/telemetry/OpsCards.tsx
 #: src/pages/KnowledgePage.tsx
 msgid "已过期"
 msgstr "Expired"
@@ -4146,10 +4128,6 @@ msgstr "The current executor has downgrades"
 msgid "当前执行器暂未上报模型目录。"
 msgstr "The current executor hasn’t reported a model catalog yet."
 
-#: src/components/telemetry/OpsCards.tsx
-msgid "当前无巡检提案。点击「立即巡检」扫描前缀复用、熔断与预算状态。"
-msgstr "No checkup proposals right now. Select “Check now” to look at prefix reuse, executors paused after failures, and the budget."
-
 #. placeholder {0}: feishuStQ.data?.mode || "ws"
 #: src/pages/AutomationsPage.tsx
 msgid "当前模式：<0>{0}</0>"
@@ -4211,13 +4189,8 @@ msgstr "Clear this trash record for good?"
 msgid "待命"
 msgstr "Standby"
 
-#: src/components/telemetry/OpsCards.tsx
-msgid "待审 {pendingCount}"
-msgstr "{pendingCount} to review"
-
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/ThreadListRail.tsx
-#: src/components/telemetry/OpsCards.tsx
 #: src/pages/NodeDetailPage.tsx
 msgid "待审批"
 msgstr "Awaiting approval"
@@ -4671,7 +4644,6 @@ msgstr "If your tenant is in a different region, the matching domain is used aut
 msgid "扫码就能建好机器人，权限一起配好 · 不用装 <0>lark-cli</0> · 密钥加密保存在 Alex 所在的电脑上"
 msgstr "Scan once to create the bot with its permissions · No <0>lark-cli</0> to install · Keys are stored encrypted on the computer Alex runs on"
 
-#: src/components/telemetry/OpsCards.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
 msgid "批准"
@@ -4760,7 +4732,6 @@ msgstr "Collapse sidebar (⌘B)"
 msgid "护栏正常"
 msgstr "Guard OK"
 
-#: src/components/telemetry/OpsCards.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProfileSources.tsx
@@ -5342,10 +5313,6 @@ msgstr "Start a new one"
 #: src/pages/InstructionCard.tsx
 msgid "新版本 · {0}"
 msgstr "New version · {0}"
-
-#: src/components/telemetry/OpsCards.tsx
-msgid "新生成 {n} 条待审批提案"
-msgstr "{n, plural, one {{n} new proposal} other {{n} new proposals}} waiting for approval"
 
 #: src/pages/MissionsPage.tsx
 msgid "新目标"
@@ -6476,10 +6443,6 @@ msgstr "No past sessions on this device."
 msgid "此设备未探测到"
 msgstr "Not detected on this device"
 
-#: src/components/telemetry/OpsCards.tsx
-msgid "每 24 小时自动巡检，不调用模型。提案需人工审批。"
-msgstr "Checks run every 24 hours and do not call a model. Proposals need your approval."
-
 #: src/pages/ProgressPage.tsx
 msgid "每 60 秒检查一次。一小时仍未满足时询问你，条件先满足则自动继续。"
 msgstr "Checked every 60 seconds. If the condition is still unmet after an hour, it asks you; if it is met first, it continues automatically."
@@ -6647,6 +6610,10 @@ msgstr "No matching configurations."
 #: src/shell/CommandPalette.tsx
 msgid "没有匹配项"
 msgstr "No matches"
+
+#: src/components/telemetry/OpsCards.tsx
+msgid "没有发现要处理的。"
+msgstr "Nothing needs attention."
 
 #: src/pages/ProjectsPage.tsx
 msgid "没有可关联的独立事项"
@@ -6909,6 +6876,10 @@ msgstr "What to do once met"
 msgid "滚动到最新消息"
 msgstr "Scroll to the latest message"
 
+#: src/components/telemetry/OpsCards.tsx
+msgid "点「立即巡检」看一遍，结果列在这里。"
+msgstr "Choose “Check now” to look, and what it finds is listed here."
+
 #: src/pages/AutomationsPage.tsx
 msgid "点击下方按钮配置定时巡检或单次任务。"
 msgstr "Use the button below to set up a regular check or a one-time task."
@@ -7147,6 +7118,10 @@ msgstr "Ask about progress, follow up on a running task, or dispatch a new one�
 #: src/pages/MissionsPage.tsx
 msgid "相关对话"
 msgstr "Related chats"
+
+#: src/components/telemetry/OpsCards.tsx
+msgid "看一遍缓存、执行器、花费和最近的失败，不调用模型。"
+msgstr "Looks at the cache, executors, spending and recent failures. No model is called."
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "看全部进度"
@@ -7390,7 +7365,7 @@ msgstr "Reconnect now"
 
 #. placeholder {0}: r.RevisionNo
 #. placeholder {1}: new Date(r.CreatedAt).toLocaleDateString(locale)
-#. placeholder {2}: r.AuthorID === "owner-web" ? t`本人` : r.AuthorID
+#. placeholder {2}: r.AuthorID.startsWith("owner") ? t`本人` : r.AuthorID
 #: src/pages/MissionsPage.tsx
 msgid "第 {0} 版 · {1} · {2}"
 msgstr "Version {0} · {1} · {2}"
@@ -7849,6 +7824,10 @@ msgstr "Custom workdir path"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "自定义地址"
 msgstr "Custom address"
+
+#: src/components/telemetry/OpsCards.tsx
+msgid "自检"
+msgstr "Self-check"
 
 #: src/components/telemetry/BudgetCard.tsx
 msgid "花到每日上限时停下自动任务。Codex 和 Antigravity 不报价格，用多少都不计入花费，上限管不到它们。拿不到用量只提醒，不停"
@@ -8428,14 +8407,10 @@ msgstr "Output"
 msgid "边做边更新卡片，步骤可以展开，也能中途停下"
 msgstr "The card updates while it works. You can expand the steps and stop it midway"
 
-#. placeholder {0}: e.message
+#. placeholder {0}: patrol.error.message
 #: src/components/telemetry/OpsCards.tsx
 msgid "巡检失败：{0}"
 msgstr "Checkup failed: {0}"
-
-#: src/components/telemetry/OpsCards.tsx
-msgid "巡检完成，无新增异常"
-msgstr "Checkup finished, nothing new found"
 
 #: src/pages/SettingsPage.tsx
 msgid "迁移与机器人"

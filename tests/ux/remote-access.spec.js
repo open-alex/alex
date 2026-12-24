@@ -1,5 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 // The fixture is loopback-only. Simulate the peer boundary here and keep the
 // real chat, attachment and approval handlers. The Go suite exercises the
@@ -113,8 +113,14 @@ for (const mobile of [false, true]) {
 }
 test("远端登录可上传附件和处理审批，令牌撤销时保留输入并回到只读", async ({
   page,
+  request,
 }) => {
   const state = await remote(page);
+  // Approving goes by who began the conversation, so the Hub has to know this one.
+  const known = await request.post("/api/v1/principals", {
+    data: { id: "operator", role: "collaborator", token_hash: createHash("sha256").update(state.secret).digest("hex") },
+  });
+  expect(known.ok(), await known.text()).toBe(true);
   await page.goto("/c");
   const dialog = page.getByRole("dialog", { name: "登录当前实例" });
   await button(page, "登录").click();

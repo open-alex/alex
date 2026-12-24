@@ -1204,49 +1204,38 @@ func TestPointingBeatsTheClassifier(t *testing.T) {
 	}
 }
 
-// What the owner says away from this machine starts less. Choosing where it
-// goes later, even on this machine, must not widen that.
-func TestSortedSentenceKeepsWhereItWasSaid(t *testing.T) {
-	h, mac := ownerDesk(t)
+// It makes no difference where a sentence was said that Alex had to ask about,
+// nor where the owner chose or moved it afterwards.
+func TestSortedSentenceStartsTheSameWork(t *testing.T) {
+	h, mac := hostedDesk(t)
 	d := sorted(t, h)
 	chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	mac.rest(1)
-	away := func(tid domain.ThreadID) bool {
-		t.Helper()
-		sess, err := h.store.GetLatestSessionByThread(t.Context(), tid)
-		if err != nil {
-			t.Fatal(err)
-		}
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		return h.turnPrompt[sess.ID].remoteWebOwner
-	}
 	n := 1
-	for _, one := range []struct {
-		said, picked func(*http.Request)
-		away         bool
-	}{{viaLocal, viaLocal, false}, {viaDomain, viaLocal, true}, {viaDomain, viaDomain, true}, {viaLocal, viaDomain, true}} {
-		d.says(decide.New, "", 0.4)
-		q := sayOnWeb(one.said)(t, h, "", "起草发布说明").Asking
-		if code, body := pick(t, h, q.ID, decide.New, one.picked); code != 200 {
-			t.Fatalf("%d %s", code, body)
-		}
+	same := func(tid domain.ThreadID, what string) {
+		t.Helper()
 		n++
-		tid := mac.dispatched(n).ThreadID
-		if away(tid) != one.away {
-			t.Fatalf("%+v: picked", one)
+		if cmd := mac.dispatched(n); tid != "" && cmd.ThreadID != tid || cmd.ObserveRepo != hostedRepo || cmd.CWD != hostedRepo {
+			t.Fatalf("%s: observe=%q cwd=%q", what, cmd.ObserveRepo, cmd.CWD)
 		}
 		mac.rest(n)
-		_, res, body := move(t, h, routeOf(t, h, tid, "起草发布说明"), "")
-		if res.ThreadID == "" {
-			t.Fatal(body)
+	}
+	for said, tell := range ownerEntries {
+		for picked, via := range map[string]func(*http.Request){"本机": viaLocal, "域名": viaDomain} {
+			d.says(decide.New, "", 0.4)
+			q := tell(t, h, "", "起草发布说明").Asking
+			code, body := pick(t, h, q.ID, decide.New, via)
+			var res SendResult
+			if code != 200 || json.Unmarshal([]byte(body), &res) != nil {
+				t.Fatalf("%d %s", code, body)
+			}
+			same(res.ThreadID, said+"说，"+picked+"选")
+			_, moved, body := move(t, h, routeOf(t, h, res.ThreadID, "起草发布说明"), "")
+			if moved.ThreadID == "" {
+				t.Fatal(body)
+			}
+			same(moved.ThreadID, said+"说，"+picked+"选，再挪走")
 		}
-		n++
-		mac.dispatched(n)
-		if away(res.ThreadID) != one.away {
-			t.Fatalf("%+v: moved", one)
-		}
-		mac.rest(n)
 	}
 }
 

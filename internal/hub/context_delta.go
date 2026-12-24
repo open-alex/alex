@@ -35,6 +35,9 @@ func (h *Hub) turnDelta(ctx context.Context, sess domain.Session, resume bool, o
 		if next.Mission = domain.ComputeHash(rendered); next.Mission != previous.Mission {
 			parts = append(parts, "[LEDGER] "+rendered)
 		}
+		if state := goalState(ctx, h, ledger.MissionID); state != "" {
+			parts = append(parts, state)
+		}
 	}
 	if note != "" {
 		parts = append(parts, note)

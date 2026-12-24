@@ -161,6 +161,58 @@ func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls 
 	return out, nil
 }
 
+// sayWhatHolds tells a task what waits for it, and what waits for a task that
+// cannot go on by itself why that is.
+func sayWhatHolds(p *Progress, missions []domain.Mission) {
+	names := make(map[domain.MissionID]string, len(missions))
+	for _, m := range missions {
+		names[m.ID] = plainLabel(m.Title, 85)
+	}
+	lanes := [][]ProgressItem{p.Owner, p.Doing, p.Waiting, p.Idle}
+	for i := range p.Conditions {
+		w := &p.Conditions[i]
+		if w.State != "waiting" || w.DependsOn == "" {
+			continue
+		}
+		var note string
+		for n, lane := range lanes {
+			for j := range lane {
+				if it := &lane[j]; it.Mission == w.DependsOn {
+					it.Holds = append(it.Holds, w.Title)
+					if n == 0 || it.Phase == "idle" {
+						note = whyStuck(*it, names[it.Mission])
+					}
+				}
+			}
+		}
+		if note == "" {
+			continue
+		}
+		w.Note = note
+		for _, lane := range lanes {
+			for j := range lane {
+				if lane[j].WaitID == w.ID {
+					lane[j].Detail += " · " + note
+				}
+			}
+		}
+	}
+}
+
+func whyStuck(it ProgressItem, name string) string {
+	switch {
+	case it.Approval != "":
+		return say.T("「%s」在等你批准", name)
+	case it.Phase == "confirm":
+		return say.T("「%s」在等你确认做完", name)
+	case it.Phase == "failed":
+		return say.T("「%s」没做完，在等你处理", name)
+	case it.Phase == "idle":
+		return say.T("「%s」还没有安排下一步", name)
+	}
+	return say.T("「%s」在等你处理", name)
+}
+
 func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prompt string, find func(domain.MissionID) domain.Mission) {
 	switch q.Kind {
 	case "mission":

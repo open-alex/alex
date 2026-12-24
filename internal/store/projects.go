@@ -216,6 +216,16 @@ type MissionChange struct {
 	Checked   *[]int          `json:"checked"`
 	Action    string          `json:"action"`
 	Leave     domain.ThreadID `json:"-"` // a conversation that had to do with it only until now
+	Word      *Word           `json:"-"`
+}
+
+// Word is the sentence that says a goal is done, if the owner said so instead of
+// pressing the button. The turn that takes it in is still running.
+type Word struct {
+	Message    domain.MessageID
+	Thread     domain.ThreadID
+	Command    string
+	Generation string // of the state he was told of
 }
 
 func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c MissionChange) error {
@@ -226,8 +236,8 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 	defer func() { _ = tx.Rollback() }()
 	var rev int
 	var status domain.MissionStatus
-	var milestones string
-	if err := tx.QueryRowContext(ctx, `SELECT m.current_revision_no,m.status,r.milestones_json FROM missions m JOIN mission_revisions r ON m.current_revision_id=r.id WHERE m.id=?`, mid).Scan(&rev, &status, &milestones); err != nil {
+	var milestones, control string
+	if err := tx.QueryRowContext(ctx, `SELECT m.current_revision_no,m.status,r.milestones_json,COALESCE(w.control_json,'') FROM missions m JOIN mission_revisions r ON m.current_revision_id=r.id LEFT JOIN mission_workspace w ON w.mission_id=m.id WHERE m.id=?`, mid).Scan(&rev, &status, &milestones, &control); err != nil {
 		return err
 	}
 	if rev != c.Revision || status == domain.MissionArchived {
@@ -267,17 +277,39 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 			if c.Checked == nil || status != domain.MissionActive {
 				return say.Errorf("请确认当前事项可以验收")
 			}
+			var state MissionControl
+			if control != "" {
+				if err := json.Unmarshal([]byte(control), &state); err != nil {
+					return err
+				}
+			}
+			if state.Revision != rev {
+				state = MissionControl{}
+			}
+			var word Word
+			if c.Word != nil {
+				word = *c.Word
+				if state.WaitID != "" {
+					return say.Errorf("它还在等一个条件。本人说不等了，先取消等待再确认")
+				}
+				if word.Generation == "" || word.Generation != state.Generation && (state.Reached == nil || word.Generation != state.Reached.Generation) {
+					return ErrStaleControl
+				}
+			}
+			if why := state.Unfinished(); why != "" {
+				return say.Errorf("%s。等有了结果再确认做完", why)
+			}
 			items, err := loadMailboxTx(ctx, tx, mid)
 			if err != nil {
 				return err
 			}
 			for _, it := range items {
-				if it.Status == "needs_review" || it.Status == "in_flight" || it.Status == "pending" {
+				if !it.Others && (it.Status == "needs_review" || it.Status == "in_flight" || it.Status == "pending") && it.ID != word.Command {
 					return say.Errorf("仍有待执行的指令")
 				}
 			}
 			var busy int
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM threads WHERE mission_id=? AND slot_state NOT IN ('idle','released')`, mid).Scan(&busy); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM threads t WHERE t.mission_id=? AND (t.id<>? AND t.slot_state NOT IN ('idle','released') AND NOT `+TheirTurn+` OR `+TheyWrite+`)`, mid, word.Thread).Scan(&busy); err != nil {
 				return err
 			}
 			if busy > 0 {
@@ -288,6 +320,14 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE threads SET mission_id='' WHERE id=? AND mission_id=?`, string(c.Leave), mid); err != nil {
 				return err
+			}
+			if c.Word != nil {
+				state.Return()
+				state.Word, state.Generation = word.Message, domain.NewID("gen")
+				raw, _ := json.Marshal(state)
+				if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json=? WHERE mission_id=?`, string(raw), mid); err != nil {
+					return err
+				}
 			}
 			status = domain.MissionCompleted
 		case "reopen":

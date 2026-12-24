@@ -121,7 +121,52 @@ func (s *Store) ReviseMission(ctx context.Context, missionID domain.MissionID, g
 		return domain.Mission{}, domain.MissionRevision{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	m, rev, err := reviseMission(ctx, tx, missionID, goal, constraints, milestones, authorID, reason)
+	if err != nil {
+		return domain.Mission{}, rev, err
+	}
+	// A condition or old repair must never run against a revised goal.
+	if _, err := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0 WHERE mission_id=? AND kind='condition' AND enabled=1`, missionID); err != nil {
+		return domain.Mission{}, rev, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json='' WHERE mission_id=?`, missionID); err != nil {
+		return domain.Mission{}, rev, err
+	}
+	if err := stopPendingControl(ctx, tx, missionID, say.T("目标已修改，原自动步骤停止")); err != nil {
+		return domain.Mission{}, rev, err
+	}
+	if err := stopChainTx(ctx, tx, missionID, say.T("目标版本发生变化，请重新确认下一步")); err != nil {
+		return domain.Mission{}, rev, err
+	}
+	return m, rev, tx.Commit()
+}
 
+// ClaimMission makes the owner's goal of what Alex had opened for one change.
+// What was made is checked as a part of it, and a wait goes on.
+func (s *Store) ClaimMission(ctx context.Context, missionID domain.MissionID, title, goal string, milestones []string, reason string) (domain.Mission, error) {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.Mission{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	m, _, err := reviseMission(ctx, tx, missionID, goal, nil, append([]string{}, milestones...), "owner", reason)
+	if err != nil {
+		return domain.Mission{}, err
+	}
+	m.Title = title
+	if _, err := tx.ExecContext(ctx, `UPDATE missions SET title=? WHERE id=?`, title, missionID); err != nil {
+		return domain.Mission{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json=json_set(control_json,'$.revision',?,'$.generation',?) WHERE mission_id=? AND control_json<>''`, m.CurrentRevisionNo, domain.NewID("gen"), missionID); err != nil {
+		return domain.Mission{}, err
+	}
+	if err := stopPendingControl(ctx, tx, missionID, say.T("目标已修改，原自动步骤停止")); err != nil {
+		return domain.Mission{}, err
+	}
+	return m, tx.Commit()
+}
+
+func reviseMission(ctx context.Context, tx *sql.Tx, missionID domain.MissionID, goal string, constraints, milestones []string, authorID, reason string) (domain.Mission, domain.MissionRevision, error) {
 	var curNo int
 	var aid, title, st, ledgerJSON, cAt string
 	var currentConstraints, currentMilestones string
@@ -177,27 +222,11 @@ func (s *Store) ReviseMission(ctx context.Context, missionID domain.MissionID, g
 		return domain.Mission{}, rev, err
 	}
 
-	// A condition or old repair must never run against a revised goal.
-	if _, err := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0 WHERE mission_id=? AND kind='condition' AND enabled=1`, missionID); err != nil {
-		return domain.Mission{}, rev, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json='' WHERE mission_id=?`, missionID); err != nil {
-		return domain.Mission{}, rev, err
-	}
-	if err := stopPendingControl(ctx, tx, missionID, say.T("目标已修改，原自动步骤停止")); err != nil {
-		return domain.Mission{}, rev, err
-	}
-	if err := stopChainTx(ctx, tx, missionID, say.T("目标版本发生变化，请重新确认下一步")); err != nil {
-		return domain.Mission{}, rev, err
-	}
 	renderedLedger, _ := ledger.RenderBounded()
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE missions SET current_revision_no=?, current_revision_id=?, ledger_json=?, updated_at=? WHERE id=?`,
 		rev.RevisionNo, string(rev.ID), renderedLedger, now.Format(time.RFC3339Nano), string(missionID),
 	); err != nil {
-		return domain.Mission{}, rev, err
-	}
-	if err := tx.Commit(); err != nil {
 		return domain.Mission{}, rev, err
 	}
 
@@ -343,6 +372,7 @@ type MissionMailboxItem struct {
 	Milestones  []string         `json:"milestones,omitempty"`
 	AuthorID    string           `json:"author_id,omitempty"`
 	OwnerEntry  string           `json:"owner_entry,omitempty"` // where the verified owner said it; AuthorID alone proves nothing
+	Others      bool             `json:"others,omitempty"`      // said by somebody else under a goal of the owner's; how it goes says nothing about the goal
 	Reason      string           `json:"reason,omitempty"`
 	NodeName    string           `json:"node,omitempty"`
 	Tier        string           `json:"tier,omitempty"`
@@ -357,6 +387,21 @@ type MissionMailboxItem struct {
 	ProcessedAt *time.Time       `json:"processed_at,omitempty"`
 	StopAt      *time.Time       `json:"stop_requested_at,omitempty"`
 }
+
+// InDoubt tells whether the owner has to look what became of an instruction
+// before his goal goes on.
+func (it MissionMailboxItem) InDoubt() bool { return it.Status == "needs_review" && !it.Others }
+
+// TheirTurn is true of a thread t in which others were the last to ask something.
+// How that goes says nothing about a goal of the owner's either.
+const TheirTurn = `EXISTS(SELECT 1 FROM instructions l WHERE json_extract(l.item,'$.others')
+ AND l.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id))`
+
+// TheyWrite is true of a thread t in which something others asked is still under way
+// that may change files, as LiveTurns has it. Alex does not look after that directory,
+// or it would only read.
+const TheyWrite = `EXISTS(SELECT 1 FROM sessions s JOIN instructions i ON i.session_id=s.id
+ WHERE s.thread_id=t.id AND s.permission_mode<>'plan' AND json_extract(i.item,'$.others') AND i.status='in_flight' AND (` + turnIsLive + `))`
 
 func missionFailuresKey(missionID domain.MissionID) string {
 	return "mission_failures:" + string(missionID)
@@ -384,8 +429,10 @@ func (s *Store) EnqueueMissionMailbox(ctx context.Context, missionID domain.Miss
 	if err != nil {
 		return item, 0, err
 	}
-	if _, err := pauseAdvance(ctx, tx, items, say.T("收到人工指令，停止原计划")); err != nil {
-		return item, 0, err
+	if !item.Others {
+		if _, err := pauseAdvance(ctx, tx, items, say.T("收到人工指令，停止原计划")); err != nil {
+			return item, 0, err
+		}
 	}
 	items = append(items, item)
 	if err := saveMailboxTx(ctx, tx, missionID, items); err != nil {
@@ -409,7 +456,9 @@ func (s *Store) ListMissionMailbox(ctx context.Context, missionID domain.Mission
 
 // ClaimNextMissionMailboxItem atomically marks the oldest pending item as in_flight.
 // Enforces single-flight: returns (nil, nil) if any item for the mission is already in_flight.
-func (s *Store) ClaimNextMissionMailboxItem(ctx context.Context, missionID domain.MissionID) (*MissionMailboxItem, error) {
+// stuck are items nobody knows when they get on with. They do not go out, and where
+// others asked for one, the owner's behind it do not wait for it.
+func (s *Store) ClaimNextMissionMailboxItem(ctx context.Context, missionID domain.MissionID, stuck ...string) (*MissionMailboxItem, error) {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -420,20 +469,31 @@ func (s *Store) ClaimNextMissionMailboxItem(ctx context.Context, missionID domai
 	if err != nil {
 		return nil, err
 	}
+	theirs := false
 	for _, it := range items {
-		if it.Status == "needs_review" {
+		if it.InDoubt() {
 			return nil, ErrMissionReview
 		}
 		if it.Status == "in_flight" {
-			return nil, nil
+			if !it.Others || !slices.Contains(stuck, it.ID) {
+				return nil, nil
+			}
+			theirs = true
 		}
 	}
 	idx := -1
-	for i := range items {
-		if items[i].Status == "pending" {
-			idx = i
-			break
+	for i, it := range items {
+		if it.Status != "pending" {
+			continue
 		}
+		waits := slices.Contains(stuck, it.ID) || it.Others && theirs
+		if waits && it.Others {
+			continue
+		}
+		if !waits {
+			idx = i
+		}
+		break
 	}
 	if idx < 0 {
 		return nil, nil

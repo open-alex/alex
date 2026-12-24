@@ -510,10 +510,13 @@ func TestFeishuLiveCardKitLifecycleAndNoDoubleSend(t *testing.T) {
 	}, "CardKit streaming fast-path")
 
 	// Tool started -> immediate full Card.Update.
+	wholeCard := func(c mockFeishuCall) bool {
+		return c.Method == http.MethodPut && strings.HasSuffix(c.Path, "/cardkit/v1/cards/card_ck_1")
+	}
 	toolPayload, _ := json.Marshal(map[string]any{"id": "trn_1", "tool": "mcp__alex__alex_read_file_scoped", "target": "README.md", "kind": "file"})
 	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventToolStarted, Payload: toolPayload})
 	waitForCondition(t, 3*time.Second, func() bool {
-		return mock.countPathContains("/cardkit/v1/cards/card_ck_1", http.MethodPut) >= 1
+		return slices.ContainsFunc(mock.snapshotCalls(), wholeCard) // the text above goes to one element of it
 	}, "tool full card update")
 
 	// Final message + completed -> outbox marked sent, trace_overview collapsed, DONE reaction, streaming_mode false.
@@ -541,7 +544,7 @@ func TestFeishuLiveCardKitLifecycleAndNoDoubleSend(t *testing.T) {
 			sawDoneReaction = true
 		}
 		if strings.Contains(c.Path, "/cardkit/v1/cards/card_ck_1") && c.Method == http.MethodPut {
-			if strings.Contains(c.Body, "构建全部通过。") && !strings.Contains(c.Body, `\"streaming_mode\":true`) {
+			if wholeCard(c) && strings.Contains(c.Body, "构建全部通过。") && !strings.Contains(c.Body, `\"streaming_mode\":true`) {
 				sawFinalCollapsed = true
 			}
 			if strings.Contains(c.Body, "mcp__alex__") {

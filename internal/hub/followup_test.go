@@ -702,6 +702,32 @@ func TestWordsSaidWhileAStopIsWrittenDownGoOut(t *testing.T) {
 	}
 }
 
+// A stop takes a moment to put on record. What is said in that moment is said
+// after it as well.
+func TestWordsSaidWhileTheStopIsRecordedGoOut(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	first := mac.dispatched(1)
+	mustStop(t, h, res.ThreadID, "正在停止")
+	mac.killed(first)
+	waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to be over")
+	recording := func(n int) {
+		h.mu.Lock()
+		h.ending[res.ThreadID] = n
+		h.mu.Unlock()
+	}
+	recording(1)
+	tell(t, h, res.ThreadID, "换个做法", nil)
+	mac.noMore(1)
+	recording(0)
+	goOn(t.Context(), h, res.ThreadID, "")
+	wantWaiting(t, h, res.ThreadID, "", "")
+	if next := mac.dispatched(2); next.UserPrompt != "换个做法" {
+		t.Fatalf("%q", next.UserPrompt)
+	}
+}
+
 func restarted(t *testing.T, h *Hub) *Hub {
 	t.Helper()
 	next := New(h.store, h.vault, h.cfg)

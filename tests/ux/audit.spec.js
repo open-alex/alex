@@ -41,8 +41,10 @@ for (const width of [1440, 390]) {
       await expect(page.locator("[data-owner-receipt]")).toContainText("2 个未完成事项");
       const card = page.locator("[data-coverage]");
       await expect(card).toContainText("等条件");
+      // Nobody has begun it, so there is nothing the owner has to do about it.
       await expect(card).toContainText("核对附件");
-      await expect(card).toContainText("等你");
+      await expect(card).toContainText("待开始");
+      await expect(card).not.toContainText("等你");
       const saved = page.url();
       await capture(page, "handover");
       await create("次日新增");

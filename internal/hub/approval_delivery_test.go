@@ -16,7 +16,7 @@ import (
 func (r *approvalRig) stop() {
 	r.Helper()
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/threads/"+string(r.th.ID)+"/interrupt", strings.NewReader("{}"))
-	req.RemoteAddr = "127.0.0.1:9000"
+	asOwner(req)
 	w := httptest.NewRecorder()
 	r.h.Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
@@ -441,7 +441,7 @@ func TestInstructionTheRunningTurnDidNotTake(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = h.InstructMission(ctx, m.ID, MissionInstructRequest{Instruction: "先写目录", Harness: domain.HarnessFake}); err != nil {
+			if _, err = h.InstructMission(ctx, m.ID, MissionInstructRequest{Instruction: "先写目录", Harness: domain.HarnessFake, ownerEntry: "web"}); err != nil {
 				t.Fatal(err)
 			}
 			first := mac.dispatched(1)

@@ -125,6 +125,10 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			return protocol.MCPProxyResponse{Reason: "session chat unavailable"}
 		}
 	}
+	lost := trustDomain == domain.TrustDomainOwner && g.hub != nil && lostOwner(ctx, g.hub, sess.ID)
+	if lost {
+		trustDomain = domain.ExternalTrustDomain("former-account")
+	}
 	if th.PersonaID != "" {
 		if per, err := g.store.GetPersona(ctx, th.PersonaID); err == nil {
 			allow = per.ToolAllow
@@ -181,9 +185,17 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			ChatPersonaAllow: chatPersonaAllow,
 		},
 	)
+	if lost && decision.Action == protocol.ActionDeny {
+		decision.Reason = say.T(accountChanged)
+	}
 	if (isProjectTool(req.ToolName) || strings.HasPrefix(req.ToolName, "alex_extension_")) && (!g.hub.extensionOwner(sess) || len(req.Arguments) > 32768 || store.RedactAndBoundPreview(string(req.Arguments), 32768) != string(req.Arguments)) {
 		decision.Action = protocol.ActionDeny
 		decision.Reason = say.T("仅限本人网页主助理，禁止传入凭据")
+	}
+	if decision.Action != protocol.ActionDeny {
+		if e := letsTool(ctx, g.hub, sess, th, req.ToolName, req.Arguments); e != nil {
+			decision.Action, decision.Reason = protocol.ActionDeny, e.Error()
+		}
 	}
 	if decision.Action == protocol.ActionDeny {
 		recordRun("denied", decision.Reason)
@@ -354,7 +366,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		if mid == "" {
 			mid = th.MissionID
 		}
-		m, rev, err := g.store.ReviseMission(ctx, mid, args.Goal, nil, nil, string(sess.ID), args.Reason)
+		m, rev, err := g.store.ReviseMission(ctx, mid, args.Goal, nil, nil, signs(ctx, g.hub, sess), args.Reason)
 		if err != nil {
 			return nil, err
 		}
@@ -510,7 +522,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 				Body:           args.Content,
 				Kind:           args.Kind,
 				VisibilityRank: vis,
-				TrustOrigin:    domain.TrustDomainOwner,
+				TrustOrigin:    trustOf(ctx, g.hub, sess),
 				SourceRef:      args.SourceRef,
 				Links:          args.Links,
 			}, 0.72)
@@ -531,7 +543,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 			Title:          args.Title,
 			Content:        args.Content,
 			VisibilityRank: vis,
-			TrustOrigin:    domain.TrustDomainOwner,
+			TrustOrigin:    trustOf(ctx, g.hub, sess),
 			SourceRef:      args.SourceRef,
 		})
 		if err != nil {

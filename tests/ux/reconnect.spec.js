@@ -108,7 +108,7 @@ const test = base.extend({
       site.origin = "https://127.0.0.1:" + proxy.address().port;
       await site.start();
       const tier = await fetch(site.desktop + "/api/v1/tiers/workhorse", {
-        method: "PUT", body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
+        method: "PUT", headers: { Origin: site.desktop, "X-Alex-Web": "1" }, body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
       });
       expect(tier.ok).toBe(true);
       await use(site);

@@ -56,7 +56,7 @@ for (const width of [390, 1440]) {
     await say(page, "现在在做什么");
     const banner = page.locator("[data-route-banner]");
     await expect(banner).toContainText("现在没有在做的事，也没有在等你的。");
-    await expect(banner).toContainText("今天结束的对话 · 3");
+    await expect(banner).toContainText("刚完成 · 3");
     await expect(banner, "没有的就不列").not.toContainText("· 0");
     await capture(page, "answer");
     await banner.getByRole("link", { name: "查看记录" }).click();
@@ -228,4 +228,87 @@ test("说过的话，用里面的词能搜回来", async ({ page }) => {
   const missed = [];
   for (const word of ["回滚", "部署", "v0.2", "foo-bar"]) if (!(await finds(word))) missed.push(word);
   expect(missed).toEqual([]);
+});
+
+test("命令行说的一句，本人替它挪走会说明原因，自己说一遍就照办", async ({ page, request, site }) => {
+  const text = "登录页你盯到上线";
+  // A program on this machine, which nobody can tell from the owner's own terminal.
+  const said = await fetch(site.hub + "/api/v1/intake/send", { method: "POST", body: JSON.stringify({ prompt: text }) });
+  expect(said.ok).toBeTruthy();
+  const { thread_id: id } = await said.json();
+  await page.goto("/c/" + id);
+  await expect(reply(page, text)).toBeVisible();
+  await page.locator("[data-user-message]").hover();
+  await button(page, "改到别的对话").click();
+  const menu = page.getByRole("dialog", { name: "这句话该去哪儿" });
+  await button(menu, "新开一条").click();
+  await expect(menu.getByRole("alert")).toHaveText("Alex 分不清是不是你本人说的，不能替你挪走。要办这件事，自己在新对话里说一遍。");
+  await capture(page, "not-moved");
+  expect(await threads(request)).toHaveLength(1);
+  await expect(page).toHaveURL("/c/" + id);
+
+  await say(page, text);
+  await expect.poll(async () => (await threads(request)).length).toBe(2);
+  const his = (await threads(request)).find((one) => one.ID !== id);
+  await page.goto("/c/" + his.ID);
+  await expect(reply(page, text)).toBeVisible();
+});
+
+test("别的程序批不了、停不了，也改不了默认权限，本人在网页上照样能批", async ({ page, request, outsider, site }) => {
+  await say(page, "推送发布分支 [FAKE:APPROVAL]");
+  const card = page.locator("[data-approval-card]");
+  await expect(card).toContainText("git push origin main");
+  const [{ ID, ThreadID }] = (await read(request, "approvals?status=pending")).approvals;
+  // The executor runs here as well, and could send this about its own request.
+  for (const [method, path, data, why] of [
+    ["POST", `approvals/${ID}/resolve`, { approved: true }, "只有本人能批准或拒绝，请在网页或飞书里批"],
+    ["POST", `threads/${ThreadID}/interrupt`, {}, "这条对话不是你开的，只能看"],
+    ["PATCH", "config", { default_permission: "bypass" }, "设置只有本人能改，请在网页的设置里改"],
+    ["POST", "chat/send", { prompt: "把旧的都删了", permission_mode: "bypass" }, "放宽权限只能在网页上选"],
+    ["POST", "nothing-like-this", {}, "POST /api/v1/nothing-like-this 没有执行"],
+  ]) {
+    const no = await outsider.fetch(site.hub + "/api/v1/" + path, { method, data });
+    expect(no.ok(), path).toBe(false);
+    expect(await no.text()).toContain(why);
+  }
+  expect((await read(request, "config")).default_permission ?? "").not.toBe("bypass");
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "批准" }).click();
+  await expect(reply(page, "推送发布分支")).toBeVisible();
+  await expect(card).toHaveCount(0);
+});
+
+test("别人在本人的事项里说话，不算进成败，也不能让停着的重新开始", async ({ page, request, outsider, site }) => {
+  const at = async (id) => read(request, "missions/" + id);
+  const made = await request.post("/api/v1/missions", { data: { title: "登录页上线", goal: "登录页上线" } });
+  expect(made.ok()).toBeTruthy();
+  const { mission: { ID: id } } = await made.json();
+  const instruct = (who, data) => who.post((who === outsider ? site.hub : "") + "/api/v1/missions/" + id + "/instruct", { data });
+  const failThrice = async (who, before) => {
+    for (const n of [1, 2, 3]) {
+      expect((await instruct(who, { instruction: "同步账单 [FAKE:503]" })).ok()).toBeTruthy();
+      await expect.poll(async () => (await at(id)).mailbox.filter((it) => it.status === "failed").length).toBe(before + n);
+    }
+  };
+  await failThrice(outsider, 0);
+  let now = await at(id);
+  expect([now.mission.Status, now.consecutive_failures]).toEqual(["active", 0]);
+
+  await failThrice(request, 3);
+  now = await at(id);
+  expect([now.mission.Status, now.consecutive_failures]).toEqual(["paused", 3]);
+  await page.goto("/missions/" + id);
+  await expect(page.getByText("已暂停，继续时将恢复派发")).toBeVisible();
+  for (const [resume, status] of [[true, 403], [undefined, 409]]) {
+    const no = await instruct(outsider, { instruction: "看看进度", resume });
+    expect(no.status()).toBe(status);
+    expect(await no.text()).toContain("这件事停着，只有本人能让它重新开始，请在网页的事项页上点「恢复并执行」");
+  }
+  await page.reload();
+  await expect(page.getByText("已暂停，继续时将恢复派发")).toBeVisible();
+  await capture(page, "still-paused");
+  await page.getByLabel("下一步指令").fill("把按钮改成蓝色");
+  await button(page, "恢复并执行").click();
+  await expect.poll(async () => (await at(id)).mission.Status).toBe("active");
+  await expect.poll(async () => (await at(id)).mailbox.at(-1)).toMatchObject({ instruction: "把按钮改成蓝色", status: "done" });
 });

@@ -502,7 +502,7 @@ test("可观测切换全部时段、维度、下载有数据的 CSV、巡检", a
   expect(csv).toContain("by_model,");
   expect(csv).toContain("by_node,");
   await button(page, "立即巡检").click();
-  await expect(page.getByText(/巡检完成|新生成/)).toBeVisible();
+  await expect(page.getByText("没有发现要处理的。")).toBeVisible();
   await capture(page, "telemetry");
 });
 
@@ -536,43 +536,33 @@ test("报表加载失败时可重试，成功恢复后可以导出", async ({ pa
   await expect(button(page, "导出 CSV")).toBeEnabled();
 });
 
-for (const decision of ["批准", "拒绝"]) {
-  test("预算暂停后从巡检提案" + decision + "并恢复自动派发", async ({ page, request }) => {
-    const budget = await request.patch("/api/v1/budget", {
-      data: { daily_cost_limit_usd: 0.001, max_consecutive_usage_unknown: 3 },
-    });
-    expect(budget.ok()).toBeTruthy();
-    await page.goto("/c");
-    await input(page).fill("预算测试");
-    await input(page).press("Control+Enter");
-    await expect(page.getByText(/ack: 预算测试/)).toBeVisible();
-    await page.getByRole("button", { name: /今日用量/ }).click();
-    await button(page, "查看可观测").click();
-    await expect(page.getByText("已自动暂停")).toBeVisible();
-    await button(page, "立即巡检").click();
-    await expect(page.getByText(/Budget or usage accounting/)).toBeVisible();
-    await expect.soft(page.getByText(/Review CLI usage emission/)).toBeVisible({ timeout: 1000 });
-    const row = page
-      .locator("div")
-      .filter({ has: page.getByText(/Budget or usage accounting/) })
-      .filter({ has: button(page, decision) })
-      .last();
-    await button(row, decision).click();
-    await expect(page.getByText("已" + decision, { exact: true })).toBeVisible();
-    await button(page, "恢复自动派发").click();
-    await expect(page.getByText("护栏正常")).toBeVisible();
-    const status = await (await request.get("/api/v1/budget")).json();
-    expect(status.paused).toBe(false);
-    const grid = page.getByLabel("近 72 天用量热力矩阵");
-    await expect(grid.locator("button")).toHaveCount(72);
-    const cell = grid.locator("button").last();
-    await cell.hover();
-    const date = (await cell.getAttribute("aria-label")).split(":")[0];
-    await expect(page.getByText(date, { exact: false }).filter({ hasText: /Token（缓存/ })).toBeVisible();
-    await expect(page.getByText(/包含：.*alex.db/)).toBeVisible();
-    await capture(page, "patrol");
+test("预算暂停后巡检说得出原因，并恢复自动派发", async ({ page, request }) => {
+  const budget = await request.patch("/api/v1/budget", {
+    data: { daily_cost_limit_usd: 0.001, max_consecutive_usage_unknown: 3 },
   });
-}
+  expect(budget.ok()).toBeTruthy();
+  await page.goto("/c");
+  await input(page).fill("预算测试");
+  await input(page).press("Control+Enter");
+  await expect(page.getByText(/ack: 预算测试/)).toBeVisible();
+  await page.getByRole("button", { name: /今日用量/ }).click();
+  await button(page, "查看可观测").click();
+  await expect(page.getByText("已自动暂停")).toBeVisible();
+  await button(page, "立即巡检").click();
+  await expect(page.locator("[data-finding=budget]")).toContainText("自动派发已停下");
+  await button(page, "恢复自动派发").click();
+  await expect(page.getByText("护栏正常")).toBeVisible();
+  const status = await (await request.get("/api/v1/budget")).json();
+  expect(status.paused).toBe(false);
+  const grid = page.getByLabel("近 72 天用量热力矩阵");
+  await expect(grid.locator("button")).toHaveCount(72);
+  const cell = grid.locator("button").last();
+  await cell.hover();
+  const date = (await cell.getAttribute("aria-label")).split(":")[0];
+  await expect(page.getByText(date, { exact: false }).filter({ hasText: /Token（缓存/ })).toBeVisible();
+  await expect(page.getByText(/包含：.*alex.db/)).toBeVisible();
+  await capture(page, "patrol");
+});
 
 test("调度时间格式随类型切换，重复创建时不串用 cron 默认值", async ({ page }) => {
   await page.goto("/automations");
@@ -586,15 +576,27 @@ test("调度时间格式随类型切换，重复创建时不串用 cron 默认�
   await expect(page.getByLabel("调度表达式")).toHaveValue(kind.includes("interval") ? "15m" : "0 9 * * *");
 });
 
-test("过期巡检提案显示已过期且不能再批准", async ({ page }) => {
-  await page.route("**/api/v1/rsi/proposals", route => route.fulfill({
-    json: { proposals: [{ id: "expired", title: "过期巡检样例", status: "expired" }] },
-  }));
+test("巡检的结果直接列出来，不用批准，也不算等你的事", async ({ page, request }) => {
+  for (const prompt of ["第一条", "第二条", "第三条"]) {
+    await request.post("/api/v1/chat/send", { headers: { "X-Alex-Requested-With": "web" }, data: { prompt: prompt + " [FAKE:503]" } });
+  }
+  await expect.poll(async () => (await (await request.get("/api/v1/progress")).json()).owner.filter(x => x.phase === "failed").length).toBe(3);
   await page.goto("/telemetry");
-  await expect(page.getByText("过期巡检样例")).toBeVisible();
-  await expect(page.getByText("已过期", { exact: true })).toBeVisible();
+  const found = page.locator("[data-finding]");
+  await expect(found).toHaveCount(0);
+  await button(page, "立即巡检").click();
+  await expect(found.filter({ hasText: "有任务没做完" })).toContainText("3 件");
   await expect(button(page, "批准")).toHaveCount(0);
   await expect(button(page, "拒绝")).toHaveCount(0);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await found.last().scrollIntoViewIfNeeded();
+    await capture(page, "patrol-" + width);
+  }
+  await page.reload();
+  await expect(found.filter({ hasText: "有任务没做完" })).toBeVisible();
+  expect((await (await request.get("/api/v1/approvals")).json()).approvals ?? []).toHaveLength(0);
+  expect((await (await request.get("/api/v1/progress")).json()).owner).toHaveLength(3);
 });
 
 test("区分输入缓存命中率和有读取的记录占比，首条与后续分别展示", async ({page,request})=>{

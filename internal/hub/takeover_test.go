@@ -322,7 +322,7 @@ func TestTheOwnersNewConversationInFeishuMovesOn(t *testing.T) {
 func TestWhatCannotBePassedOnIsNotLeftBehind(t *testing.T) {
 	r := newRelay(t, map[string]any{"harness": "cc"})
 	send := func(tid domain.ThreadID) SendResult {
-		res, err := r.h.Send(t.Context(), SendRequest{Channel: "cli", ThreadID: tid, Prompt: "整理值班手册", Tier: "workhorse", NodeName: "mac"})
+		res, err := r.h.Send(t.Context(), SendRequest{Channel: "cli", ThreadID: tid, Prompt: "整理值班手册", Tier: "workhorse", NodeName: "mac", by: speaker{Name: itself}})
 		if err != nil {
 			t.Fatal(err)
 		}

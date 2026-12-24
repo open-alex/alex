@@ -112,6 +112,12 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				}
 			}
 			if latestSess != nil {
+				shown := *latestSess
+				shown.PermissionMode = asLeft(r.Context(), h, shown)
+				if own, err := goesOnIn(r.Context(), h, SendRequest{by: speaker{Name: theOwner}}, shown); err == nil {
+					shown.CLIResumeCmd = own.CLIResumeCmd // whoever takes the conversation over goes on where the owner was
+				}
+				payload["session"] = shown
 				extras := h.BuildThreadExtras(r.Context(), *latestSess)
 				payload["tool_runs"] = extras.ToolRuns
 				payload["worktree"] = extras.Worktree

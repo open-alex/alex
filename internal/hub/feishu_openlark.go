@@ -1300,6 +1300,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 			route, routed := feishuRoute(bgCtx, h, tid)
 			retryID := domain.NewID("retry")
 			again := SendRequest{
+				by:             fromFeishu(""),
 				ThreadID:       tid,
 				Channel:        "feishu",
 				ExternalChatID: "main",
@@ -1310,7 +1311,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 			}
 			if routed && route.ChatType == "p2p" {
 				from := route
-				again.feishuRoute, again.ownerBinding = &from, from.OwnerScope
+				again.feishuRoute, again.by, again.ownerBinding = &from, fromFeishu(from.OwnerScope), from.OwnerScope
 				if err := asItWas(bgCtx, h, &again); err != nil {
 					errCh <- err
 					return

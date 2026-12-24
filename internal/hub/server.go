@@ -155,15 +155,16 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	})
 	h.nodes.onLeftOut = func(ctx context.Context, ev protocol.NodeEventParams) { tellLeftOut(ctx, h, ev) }
 	h.gateway.hub = h
-	h.gateway.SetSessionSender(func(ctx context.Context, _ domain.Session, targetID domain.SessionID, message string) (map[string]any, error) {
+	h.gateway.SetSessionSender(func(ctx context.Context, from domain.Session, targetID domain.SessionID, message string) (map[string]any, error) {
 		target, err := h.store.GetSession(ctx, targetID)
 		if err != nil {
 			return nil, fmt.Errorf("target session %q not found: %w", targetID, err)
 		}
 		res, err := h.Send(ctx, SendRequest{
+			by:       aModel(ctx, h, from),
 			ThreadID: target.ThreadID,
 			Prompt:   message,
-			Channel:  "session_send",
+			Channel:  "session_send", PermissionMode: noWider(ctx, h, from, target.ThreadID),
 		})
 		if err != nil {
 			return nil, err
@@ -304,8 +305,8 @@ type turnInput struct {
 	extensionOwner bool
 	contextStamp   string
 	labels         map[string]string
+	by             speaker
 	ownerBinding   string
-	remoteWebOwner bool
 	saidAt         string
 	text           string
 	modelPrompt    string
@@ -315,10 +316,11 @@ type turnInput struct {
 
 type SendRequest struct {
 	Recognition          *projectRecognition `json:"project_recognition,omitempty"`
-	remoteWebOwner       bool                // webOwner came through the private site. Only narrows what starts, never proves identity
 	saidAt               string              // where the owner said what is now handed to another executor
 	controlNotice        string
 	coordinator          bool
+	by                   speaker
+	reading              *reading
 	title                string // for a conversation this begins, when its first sentence says little about it
 	observedProject      store.HostedProject
 	coalesceKey          string
@@ -360,6 +362,7 @@ type SendRequest struct {
 	message              domain.MessageID      // what the sentence is called in the conversation, if it has a name already
 	followup             string                // the kept sentence this is, see followup.go
 	adding               *store.Followup       // for the running turn or for none
+	home                 *placing              // which devices were tried for it
 	together             []store.Followup      // the kept sentences that make up this turn
 }
 
@@ -392,24 +395,9 @@ type SendResult struct {
 // startTurn begins the next turn of a conversation that is at rest, or adds to
 // the one under way. Send decides which.
 func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error) {
-	if req.modelPrompt == "" {
-		req.modelPrompt = req.Prompt
-	}
-	if req.Channel == "" {
-		req.Channel = "cli"
-	}
-	if req.ExternalChatID == "" {
-		req.ExternalChatID = "main"
-	}
+	req.modelPrompt, req.Channel, req.ExternalChatID = cmp.Or(req.modelPrompt, req.Prompt), cmp.Or(req.Channel, "cli"), cmp.Or(req.ExternalChatID, "main")
 	rtCfg := h.GetRuntimeConfig(ctx)
-	if req.PermissionMode == "" {
-		if rtCfg.DefaultPermission != "" {
-			req.PermissionMode = domain.PermissionMode(rtCfg.DefaultPermission)
-		} else {
-			req.PermissionMode = domain.PermDefault
-		}
-	}
-	req.PermissionMode = domain.NormalizePermissionMode(req.PermissionMode)
+	req.PermissionMode = tierOf(ctx, h, req)
 	among, err := placeTurn(ctx, h, &req)
 	if err != nil {
 		return SendResult{}, err
@@ -424,8 +412,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	var priorSess *domain.Session
 	if req.ThreadID != "" {
 		if latest, lErr := h.store.GetLatestSessionByThread(ctx, req.ThreadID); lErr == nil {
-			if latest.Status == domain.SessionDetachedExternal && !clean {
-				return SendResult{}, errInTerminal
+			if latest, err = goesOnIn(ctx, h, req, latest); err != nil {
+				return SendResult{}, err
+			}
+			if err := inATerminal(ctx, h, req, latest); err != nil {
+				return SendResult{}, err
 			}
 			priorSess = &latest
 			gone, err := givenUp(ctx, h, latest.ID)
@@ -544,7 +535,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	} else {
 		// On existing threads, inherit omitted node/harness when not explicitly changed.
 		if priorSess != nil {
-			if reqNodeName == "" && (reqHarness == "" || reqHarness == priorSess.Harness) {
+			if reqNodeName == "" && among.has(priorSess.NodeID) && (reqHarness == "" || reqHarness == priorSess.Harness) {
 				reqNodeName = string(priorSess.NodeID)
 			}
 			if reqHarness == "" {
@@ -604,7 +595,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 				return SendResult{}, e
 			}
 			for _, it := range items {
-				if it.ThreadID == th.ID && it.Status == "needs_review" {
+				if it.ThreadID == th.ID && it.InDoubt() {
 					return SendResult{}, store.ErrMissionReview
 				}
 			}
@@ -622,7 +613,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	if external {
 		req.PermissionMode = domain.PermPlan
-		req.ownerBinding = ""
+		req.by, req.ownerBinding = speaker{}, ""
 		if priorSess != nil && priorSess.PermissionMode != domain.PermPlan {
 			fresh = cmp.Or(fresh, say.T("群聊里只能用只读权限"))
 		}
@@ -634,10 +625,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if cwd == "" && priorSess != nil {
 		cwd = priorSess.CWD
 	}
-	cwd, workdir, exclusiveKey, err := workplace(ctx, h, req, node, cmp.Or(cwd, "."), among[node.ID])
+	cwd, workdir, exclusiveKey, err := workplaceFor(ctx, h, &req, th, priorSess, node, cmp.Or(cwd, "."), among[node.ID])
 	if err != nil {
 		return SendResult{}, err
 	}
+	fresh = cmp.Or(fresh, req.reading.first(priorSess))
 	if req.ThreadID == "" {
 		title := cleanThreadTitle(cmp.Or(req.title, req.Prompt))
 		if len([]rune(title)) > 48 {
@@ -665,9 +657,6 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		if err := h.store.SetSystemState(ctx, "isolation:"+string(th.ID), iso); err != nil {
 			return SendResult{}, err
 		}
-	}
-	if req.ownerBinding == webOwner && req.ThreadID != "" && !h.localProfileAllowed(ctx, th) {
-		req.ownerBinding = ""
 	}
 	owner := !external && h.verifiedOwner(ctx, req.ownerBinding)
 	said := saidAt(req)
@@ -810,7 +799,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 
 	if !same {
-		fresh = cmp.Or(fresh, whyMoved(h, priorSess, next))
+		fresh = cmp.Or(fresh, req.home.whyElsewhere(ctx, h, node.Name), whyMoved(ctx, h, priorSess, next))
 	}
 	reuseExisting := priorSess != nil && fresh == ""
 	var sess domain.Session
@@ -879,10 +868,13 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			h.releaseWorkdir(sess.ID)
 			return SendResult{}, err
 		}
+	} else if reuseExisting {
+		note = meanwhile(ctx, h, handoff{thread: th, to: sess, said: words[0].ID, private: privateContext})
 	}
+	notice = cmp.Or(notice, sayAway(ctx, h, req, th, sess.ID, node.Name), req.reading.note(ctx, h, th, sess.ID, priorSess))
 	// A resumed CLI already has the transcript, but for what it was saying when it
-	// was cut off. Queue state, global alerts, message echoes and unmodified personal
-	// data do not belong in a turn.
+	// was cut off and what others asked meanwhile. Queue state, global alerts, message
+	// echoes and unmodified personal data do not belong in a turn.
 	if external {
 		ledger, note = domain.WorkingStateLedger{}, ""
 	} else if sess.CLISessionRef != "" {
@@ -892,7 +884,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			h.releaseWorkdir(sess.ID)
 			return SendResult{}, err
 		}
-		note = strings.TrimSpace(gone + "\n" + half)
+		note = strings.TrimSpace(note + "\n" + gone + "\n" + half)
 	}
 	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
 	marks := map[string]string{}
@@ -956,14 +948,14 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		return SendResult{}, err
 	}
 	letGo(ctx, h, priorSess, sess.ID)
-	h.trackMissionTurn(ctx, th, sess)
+	follow(ctx, h, req, th, sess)
 	// Publish before enqueue so a fast promotion cannot be overwritten.
 	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotQueued, "queued")
 	h.mu.Lock()
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}
@@ -1283,8 +1275,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 	return nil
 }
 
-// Handler returns the secured HTTP mux with Host/Origin checks and hard `/mcp` rejection.
-func (h *Hub) Handler() http.Handler {
+// routes holds every request there is. Who may make those that write is in doors.go.
+func routes(h *Hub) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/web/access", h.webAccess)
 	mux.HandleFunc("/api/v1/progress", h.progressHTTP)
@@ -1367,6 +1359,10 @@ func (h *Hub) Handler() http.Handler {
 			var req domain.RuntimeConfig
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				http.Error(w, "invalid json", http.StatusBadRequest)
+				return
+			}
+			if err := permissionIsHis(h, r, req); err != nil {
+				http.Error(w, err.Error(), http.StatusForbidden)
 				return
 			}
 			saved, err := h.UpdateRuntimeConfig(r.Context(), req)
@@ -1553,7 +1549,7 @@ func (h *Hub) Handler() http.Handler {
 		}
 		res, err := h.submitWeb(r.WithContext(context.WithoutCancel(r.Context())), req, req.AutoRoute && req.ThreadID == "") // refreshing the page must not drop what it sent
 		if err != nil {
-			http.Error(w, notSent(h, r, err), http.StatusBadRequest)
+			http.Error(w, notSent(h, r, err), notTaken(err))
 			return
 		}
 		if res.ThreadID != "" {
@@ -1574,7 +1570,7 @@ func (h *Hub) Handler() http.Handler {
 		}
 		res, err := h.submitWeb(r.WithContext(context.WithoutCancel(r.Context())), req, true)
 		if err != nil {
-			http.Error(w, notSent(h, r, err), http.StatusBadRequest)
+			http.Error(w, notSent(h, r, err), notTaken(err))
 			return
 		}
 		if res.ThreadID != "" {
@@ -1587,10 +1583,6 @@ func (h *Hub) Handler() http.Handler {
 	followupHandlers(h, mux)
 
 	mux.HandleFunc("/api/v1/sessions/", func(w http.ResponseWriter, r *http.Request) {
-		if sid := detaches(r); sid != "" {
-			h.handleDetach(w, r, sid)
-			return
-		}
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/sessions/")
 		parts := strings.Split(strings.Trim(path, "/"), "/")
 		if len(parts) == 3 && parts[1] == "worktree" {
@@ -1613,7 +1605,7 @@ func (h *Hub) Handler() http.Handler {
 		http.NotFound(w, r)
 	})
 
-	handBackRoute(h, mux)
+	terminalRoutes(h, mux)
 	triggerRoutes(h, mux)
 	feishuRoutes(h, mux)
 
@@ -1899,7 +1891,7 @@ func (h *Hub) Handler() http.Handler {
 	// Serve embedded React Web ADE with SPA fallback (keeps /mcp 403 and /api/* isolated).
 	mux.Handle("/", webui.Handler())
 
-	return h.securityMiddleware(mux)
+	return mux
 }
 
 func (h *Hub) isValidNodeBearer(r *http.Request) bool {
@@ -1987,7 +1979,9 @@ func (h *Hub) securityMiddleware(next http.Handler) http.Handler {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
-		next.ServeHTTP(w, r)
+		if r = r.WithContext(context.WithValue(r.Context(), asked{}, whoSends(h, r))); atTheDoor(h, w, r) {
+			next.ServeHTTP(w, r)
+		}
 	})
 }
 

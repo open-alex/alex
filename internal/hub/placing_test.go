@@ -407,9 +407,9 @@ func TestClassifierThatUnderstandsNothingMayNotStop(t *testing.T) {
 	}
 }
 
-// Work begun from the private site may do less, whichever page it was said on.
-func TestMissionRemembersWhereItWasTold(t *testing.T) {
-	for want, via := range map[string]func(*http.Request){entryWeb: viaLocal, entryRemote: viaDomain} {
+// What the owner adds on a mission's page is his word, wherever he opened it.
+func TestMissionRemembersThatTheOwnerSaidIt(t *testing.T) {
+	for _, via := range []func(*http.Request){viaLocal, viaDomain} {
 		h, _ := ownerSite(t)
 		missions, err := h.store.ListMissions(t.Context(), 1)
 		if err != nil {
@@ -420,8 +420,8 @@ func TestMissionRemembersWhereItWasTold(t *testing.T) {
 			t.Fatalf("%d %s", w.Code, w.Body)
 		}
 		items, err := h.store.ListMissionMailbox(t.Context(), mid)
-		if err != nil || len(items) != 1 || items[0].OwnerEntry != want {
-			t.Fatalf("%+v %v, want %s", items, err, want)
+		if err != nil || len(items) != 1 || items[0].OwnerEntry != "web" {
+			t.Fatalf("%+v %v", items, err)
 		}
 	}
 }

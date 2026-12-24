@@ -272,6 +272,7 @@ func TestRuntimeConfigAndEffortPersistence(t *testing.T) {
 	// PATCH /api/v1/config normalizes auto/default -> "".
 	body := `{"default_node":"local","default_harness":"codex","default_model":"gpt-6.3-astra","default_effort":"high","default_permission":"default"}`
 	reqPatch := httptest.NewRequest(http.MethodPatch, "http://127.0.0.1:8080/api/v1/config", strings.NewReader(body))
+	asOwner(reqPatch)
 	recPatch := httptest.NewRecorder()
 	handler.ServeHTTP(recPatch, reqPatch)
 	if recPatch.Code != http.StatusOK {

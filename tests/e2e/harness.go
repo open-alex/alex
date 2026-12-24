@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -304,4 +305,22 @@ func (sb *Sandbox) RestartDevbox(newCancel context.CancelFunc) {
 	if err := d.WaitConnected(sb.Ctx); err != nil {
 		sb.T.Fatal(err)
 	}
+}
+
+// AsOwner makes a request the one that the owner's page on this machine sends.
+func AsOwner(r *http.Request) *http.Request {
+	r.Header.Set("X-Alex-Web", "1")
+	r.Header.Set("Origin", "http://"+r.Host)
+	if r.RemoteAddr != "" { // it goes to the handler and not over a connection
+		r.RemoteAddr = "127.0.0.1:54321"
+	}
+	return r
+}
+
+func postAsOwner(url, body string) (*http.Response, error) {
+	r, err := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	return http.DefaultClient.Do(AsOwner(r))
 }

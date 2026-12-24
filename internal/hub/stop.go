@@ -197,11 +197,12 @@ func currentTurns(ctx context.Context, h *Hub, tid domain.ThreadID) ([]store.Del
 // leavesBehind tells whether a sentence names another device while the one its
 // conversation is on is away with a turn. Nobody knows when it comes back, so
 // the conversation goes on without it.
-func leavesBehind(ctx context.Context, h *Hub, last domain.Session, name string) bool {
+func leavesBehind(ctx context.Context, h *Hub, last domain.Session, turns []store.Delivery, req SendRequest) bool {
+	name := req.NodeName
 	if name == "" || strings.EqualFold(name, "auto") || atRest(h, last) || h.nodes.IsOnline(last.NodeID) {
 		return false
 	}
-	return deviceCalled(ctx, h, name) != last.NodeID
+	return deviceCalled(ctx, h, name) != last.NodeID && mayStop(ctx, h, req, last.ThreadID, turns)
 }
 
 // deviceCalled finds a device by its name or its ID.
@@ -351,9 +352,11 @@ func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 	if err != nil {
 		return SendResult{}, err
 	}
-	if _, err = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: tid, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: req.Prompt, ExternalMsgID: req.ExternalMsgID}); err != nil {
+	said, err := h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: tid, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: req.Prompt, ExternalMsgID: req.ExternalMsgID})
+	if err != nil {
 		return SendResult{}, err
 	}
+	noteSpeaker(ctx, h, req, said.ID)
 	res := SendResult{ChatID: th.ChatID, ThreadID: tid, RouteAction: "stopped"}
 	res.StatusText, err = h.InterruptThread(ctx, tid, "said")
 	if err != nil {
@@ -474,15 +477,19 @@ func stoppedAtLimit(ctx context.Context, h *Hub, th domain.Thread, sess domain.S
 }
 
 // holdAfterStop keeps the rest of a mission's queue from starting by itself.
-// The next sentence in the conversation releases it.
-func holdAfterStop(ctx context.Context, h *Hub, mid domain.MissionID) error {
+// The next sentence in the conversation releases it. Whether what somebody else
+// asked was stopped makes no difference to it.
+func holdAfterStop(ctx context.Context, h *Hub, mid domain.MissionID, stopped string) error {
 	items, err := h.store.ListMissionMailbox(ctx, mid)
 	if err != nil {
 		return err
 	}
 	waiting := 0
 	for _, it := range items {
-		if it.Status == "pending" {
+		if it.ID == stopped && it.Others {
+			return nil
+		}
+		if it.Status == "pending" && !it.Others {
 			waiting++
 		}
 	}

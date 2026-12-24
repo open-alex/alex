@@ -175,6 +175,7 @@ func requestJSON(ctx context.Context, method, url string, body, out any, owner b
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	req.Header.Set("X-Alex-Cli", "1") // some things the owner decides on the page alone
 	if owner {
 		req.Header.Set("Origin", req.URL.Scheme+"://"+req.URL.Host)
 		req.Header.Set("X-Alex-Web", "1")

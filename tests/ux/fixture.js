@@ -22,7 +22,7 @@ async function stop(child) {
 
 // Use a real HTTPS hop. A direct loopback request would bypass the production
 // browser identity gate, even with a synthetic cookie.
-async function ownerHTTPS(home, options) {
+export async function ownerHTTPS(home, options) {
   const token = randomUUID();
   const file = join(home, "owner-access.db");
   const db = new DatabaseSync(file);
@@ -108,7 +108,7 @@ export const test = base.extend({
       }
       await expect.poll(async () => (await (await fetch(url + "/api/v1/status")).json()).nodes_online).toBe(Number(here) + others.length);
       const setup = await fetch(url + "/api/v1/tiers/workhorse", {
-        method: "PUT", body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
+        method: "PUT", headers: { Origin: url, "X-Alex-Web": "1" }, body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
       });
       expect(setup.ok).toBeTruthy();
       if (hop) hop.hub = url;
@@ -132,14 +132,17 @@ export const test = base.extend({
     await visitor.dispose();
     await use(state);
   },
-  // Stands in for the signed-in page, so it sends what the page sends. Locally
-  // it stays bare: specs rely on that to prove a plain caller is not the owner.
+  // Stands in for the owner's page, so it sends what the page sends.
   request: async ({ playwright, site }, use) => {
-    const request = await playwright.request.newContext(
-      site.token ? { extraHTTPHeaders: { Origin: site.url, "X-Alex-Web": "1" } } : {},
-    );
+    const request = await playwright.request.newContext({ extraHTTPHeaders: { Origin: site.url, "X-Alex-Web": "1" } });
     await use(request);
     await request.dispose();
+  },
+  // Some other program, which does not say that it is the owner's page.
+  outsider: async ({ playwright }, use) => {
+    const outsider = await playwright.request.newContext();
+    await use(outsider);
+    await outsider.dispose();
   },
   page: async ({ page, baseURL }, use) => {
     const errors = [];

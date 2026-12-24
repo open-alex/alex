@@ -1,12 +1,12 @@
 package hub
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -140,71 +140,58 @@ func TestADayDoesNotCountWhatIsDatedAfterIt(t *testing.T) {
 	}
 }
 
-func TestRSIPatrolGatedByApprovalAndNoSelfMod(t *testing.T) {
-	h := newTestHub(t)
+// What a look at the Hub's own counters turns up is there to read. Nothing
+// happens after agreeing to it, so nobody is asked to.
+func TestPatrolTellsWithoutAsking(t *testing.T) {
+	h, cmds := ownerSite(t)
 	ctx := t.Context()
-
-	// Seed low prefix reuse + open circuit breaker + alert.
 	for range 3 {
-		_ = h.Store().RecordUsage(ctx, domain.UsageEvent{
-			SessionID:    "ses_rsi",
-			ThreadID:     "thr_rsi",
-			NodeID:       "nod_rsi",
-			Harness:      domain.HarnessCC,
-			Model:        "model-x",
-			InputTokens:  100,
-			PrefixReused: false,
-		})
+		if err := h.store.RecordUsage(ctx, domain.UsageEvent{SessionID: "ses_rsi", ThreadID: "thr_rsi", NodeID: "nod_rsi", Harness: domain.HarnessCC, Model: "model-x", InputTokens: 100}); err != nil {
+			t.Fatal(err)
+		}
+		h.circuit.RecordFailure("nod_rsi", domain.HarnessCC, domain.ErrRateLimit, "429")
 	}
-	for range 3 {
-		h.Circuit().RecordFailure("nod_rsi", domain.HarnessCC, domain.ErrRateLimit, "429")
-	}
-	h.mu.Lock()
-	h.alerts = append(h.alerts, "ses_rsi: rate limit")
-	h.mu.Unlock()
-
-	created, err := h.RunRSIPatrol(ctx)
-	if err != nil {
-		t.Fatalf("RunRSIPatrol: %v", err)
-	}
-	if len(created) < 3 {
-		t.Fatalf("expected >=3 proposals (prefix_reuse, circuit_breaker, error_spike), got %+v", created)
-	}
-	// Running patrol again MUST NOT duplicate pending proposals of the same kind.
-	dup, err := h.RunRSIPatrol(ctx)
-	if err != nil || len(dup) != 0 {
-		t.Fatalf("expected 0 duplicate pending proposals, got %d err=%v", len(dup), err)
-	}
-
-	// Every proposal MUST be gated by Approval(kind="rsi_proposal").
-	aprs, err := h.Store().ListApprovals(ctx, "pending")
-	if err != nil || len(aprs) < 3 {
-		t.Fatalf("expected pending rsi_proposal approvals, got %d err=%v", len(aprs), err)
-	}
-	var sawKind bool
-	for _, a := range aprs {
-		if a.Kind == ApprovalKindRSIProposal {
-			sawKind = true
+	for range 2 { // it says what is so now, not only what is new
+		found, err := h.RunRSIPatrol(ctx)
+		if err != nil || len(found) != 2 {
+			t.Fatalf("%+v %v", found, err)
+		}
+		if shown, err := h.ListRSIProposals(ctx); err != nil || !reflect.DeepEqual(shown, found) {
+			t.Fatalf("the page shows %+v, not %+v: %v", shown, found, err)
 		}
 	}
-	if !sawKind {
-		t.Fatal("missing ApprovalKindRSIProposal approval record")
+	if p := board(t, h); len(p.Owner) != 0 {
+		t.Fatalf("waits for the owner: %+v", p.Owner)
 	}
+	if list, err := h.store.ListApprovals(ctx, ""); err != nil || len(list) != 0 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	h.circuit.RecordSuccess("nod_rsi", domain.HarnessCC)
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "查一下慢查询"}, viaLocal)
+	fails(t, h, nextDispatch(t, cmds), domain.ErrProtocol, "broken pipe")
+	found, err := h.RunRSIPatrol(ctx)
+	if err != nil || len(found) != 3 || !strings.HasPrefix(found[1].Title, "TestNode ") || found[2].Kind != "error_spike" || !strings.HasPrefix(found[2].Evidence, "1 件") {
+		t.Fatalf("says something else than what is so now: %+v %v", found, err)
+	}
+}
 
-	// Resolve one proposal via HTTP endpoint.
-	handler := h.Handler()
-	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/rsi/proposals/"+created[0].ID+"/resolve", bytes.NewBufferString(`{"approved":true,"resolver":"owner","note":"ack"}`))
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("resolve RSI proposal HTTP %d: %s", rec.Code, rec.Body.String())
-	}
-	var resolved RSIProposal
-	if err := json.Unmarshal(rec.Body.Bytes(), &resolved); err != nil {
+// An older version put them up for approval.
+func TestOldPatrolRequestsAreWithdrawn(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	old, err := h.store.CreateApproval(ctx, domain.Approval{Kind: ApprovalKindRSIProposal, Payload: `{"id":"rsi_1","title":"Prompt cache prefix reuse below 50%"}`, CreatedAt: h.now(), ExpiresAt: h.now().Add(24 * time.Hour)})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved.Status != "approved" || resolved.Resolver != "owner" {
-		t.Fatalf("unexpected resolved proposal: %+v", resolved)
+	h = restarted(t, h)
+	if p := board(t, h); len(p.Owner) != 0 {
+		t.Fatalf("waits for the owner: %+v", p.Owner)
+	}
+	if list, err := h.store.ListApprovals(ctx, "pending"); err != nil || len(list) != 0 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if err := h.ResolveApproval(ctx, old.ID, true, "owner", ""); err == nil {
+		t.Fatal("still takes an answer")
 	}
 }
 
@@ -300,48 +287,5 @@ func TestPrincipalBearerTokenAndStrictMode(t *testing.T) {
 	h.SetRequirePrincipalAuth(true)
 	if _, err := h.ResolveRequestPrincipal(ctx, reqLoop); err == nil {
 		t.Fatal("expected strict mode to reject headerless loopback request")
-	}
-}
-
-func TestDailyPatrolSurvivesRestartAndExpiry(t *testing.T) {
-	ctx := t.Context()
-	h := newTestHub(t)
-	now := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
-	clock := func() time.Time { return now }
-	h.SetClock(clock)
-	h.alerts = []string{"qa"}
-	if err := h.tickRSI(ctx); err != nil {
-		t.Fatal(err)
-	}
-	list, err := h.ListRSIProposals(ctx)
-	if err != nil || len(list) != 1 || list[0].Status != "pending" {
-		t.Fatalf("initial: %v %v", list, err)
-	}
-	// Simulate losing the cache write, then restarting with a fresh scheduler.
-	if err := h.store.SetSystemState(ctx, rsiProposalsKey, "[]"); err != nil {
-		t.Fatal(err)
-	}
-	h = New(h.store, h.vault, Config{})
-	h.SetClock(clock)
-	h.alerts = []string{"qa"}
-	now = now.Add(23 * time.Hour)
-	if err := h.tickRSI(ctx); err != nil {
-		t.Fatal(err)
-	}
-	last, _ := h.store.GetSystemState(ctx, rsiLastPatrolKey)
-	if last != now.Add(-23*time.Hour).Format(time.RFC3339Nano) {
-		t.Fatalf("early tick: %s", last)
-	}
-	now = now.Add(time.Hour)
-	h.expireApprovals(ctx)
-	if err := h.tickRSI(ctx); err != nil {
-		t.Fatal(err)
-	}
-	after, err := h.ListRSIProposals(ctx)
-	if err != nil || len(after) != 2 || after[0].ID != list[0].ID || after[0].Status != "expired" || after[1].Status != "pending" {
-		t.Fatalf("after restart: %v %v", after, err)
-	}
-	if err := h.ResolveApproval(ctx, after[0].ApprovalID, true, "owner", ""); err == nil {
-		t.Fatal("stale approval accepted")
 	}
 }

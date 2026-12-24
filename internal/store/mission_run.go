@@ -129,6 +129,13 @@ func (s *Store) SettleMissionRun(ctx context.Context, mid domain.MissionID, id, 
 		if err = saveMailboxTx(ctx, tx, mid, items); err != nil {
 			return 0, false, err
 		}
+		if it.Others {
+			if err = tx.Commit(); err != nil {
+				return 0, false, err
+			}
+			n, err := s.GetMissionFailureCount(ctx, mid)
+			return n, false, err
+		}
 		n, paused, err := recordMissionOutcomeTx(ctx, tx, mid, status == "failed", limit)
 		if err != nil {
 			return 0, false, err
@@ -202,10 +209,11 @@ func (s *Store) ReturnRun(ctx context.Context, id string) error {
 	return tx.Commit()
 }
 
-// MissionBusy tells whether anything is being done for a mission.
+// MissionBusy tells whether anything is being done for a mission. What others
+// asked in its conversation is not.
 func (s *Store) MissionBusy(ctx context.Context, mid domain.MissionID) (busy bool, err error) {
-	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE mission_id=?1 AND (status='in_flight' OR delivery IN ('queued','sent')))
- OR EXISTS(SELECT 1 FROM threads WHERE mission_id=?1 AND status IN ('starting','running','queued','waiting_approval'))`, string(mid)).Scan(&busy)
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE mission_id=?1 AND json_extract(item,'$.others') IS NULL AND (status='in_flight' OR delivery IN ('queued','sent')))
+ OR EXISTS(SELECT 1 FROM threads t WHERE t.mission_id=?1 AND t.status IN ('starting','running','queued','waiting_approval') AND NOT `+TheirTurn+`)`, string(mid)).Scan(&busy)
 	return busy, err
 }
 

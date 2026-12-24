@@ -36,6 +36,7 @@ func TestMissionReviseFields(t *testing.T) {
 		{`{"goal":"keep clear","constraints":null}`, []string{"c4"}, []string{}},
 	} {
 		req := httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/missions/"+string(m.ID)+"/revise", strings.NewReader(step.body))
+		asOwner(req)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {

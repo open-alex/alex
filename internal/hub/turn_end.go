@@ -201,6 +201,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 // attemptQuotaHandoff reports whether another executor goes on with the turn,
 // or else what it told the owner about that.
 func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess domain.Session, input turnInput) (taken bool, alone string) {
+	if last, err := h.store.GetLatestSessionByThread(ctx, th.ID); err != nil || last.ID != oldSess.ID {
+		return false, "" // the owner went past it, and one more turn would run beside his
+	}
 	if input.text == "" || len(input.words) == 0 || stoppedBefore(ctx, h, oldSess.ID) != nil {
 		return false, "" // the Hub restarted since, and nobody can say what to ask the other one
 	}
@@ -236,8 +239,8 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		taken:                &input,
 		Labels:               input.labels,
 		modelPrompt:          input.modelPrompt,
+		by:                   input.by,
 		ownerBinding:         input.ownerBinding,
-		remoteWebOwner:       input.remoteWebOwner,
 		saidAt:               input.saidAt,
 		executorSwitchReason: limitReason(ctx, h, oldSess, node, cand.Harness),
 		switchedFrom:         oldSess.ID,
@@ -264,10 +267,25 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 
 // DetachSession leaves a conversation to a terminal. A turn that runs is stopped,
 // and what is said about it tells the owner when the terminal can begin. If its
-// device cannot stop it, the conversation stays with Alex.
+// device cannot stop it, the conversation stays with Alex. It is his own session
+// also where somebody else was answered in another one since.
 func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, reason string) (domain.Session, error) {
 	ctx = context.WithoutCancel(ctx) // a page that closes right after the button
-	sess, err := h.store.GetSession(ctx, sessionID)
+	his, err := h.store.AsideFrom(ctx, sessionID)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	sess, err := h.store.GetSession(ctx, cmp.Or(his, sessionID))
+	if err != nil {
+		return domain.Session{}, err
+	}
+	last, err := h.store.GetLatestSessionByThread(ctx, sess.ThreadID)
+	if err == nil {
+		his, err = h.store.AsideFrom(ctx, last.ID)
+	}
+	if err == nil && his == sess.ID {
+		err = h.store.TakeUp(ctx, his)
+	}
 	if err != nil {
 		return domain.Session{}, err
 	}

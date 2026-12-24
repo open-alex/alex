@@ -41,8 +41,9 @@ test("飞书私聊跨三次冷启动仍复用同一线程、会话和原生 Code
   mock.listen(0, "127.0.0.1");
   await once(mock, "listening");
   let url;
+  const asOwner = () => ({ Origin: url, "X-Alex-Web": "1" });
   const api = async (path, body, method = "POST") => {
-    const r = await fetch(url + "/api/v1/" + path, body ? { method, body: JSON.stringify(body) } : {});
+    const r = await fetch(url + "/api/v1/" + path, body ? { method, headers: asOwner(), body: JSON.stringify(body) } : {});
     if (!r.ok) throw Error(path + " " + r.status + " " + (await r.text()));
     return r.json();
   };
@@ -173,7 +174,7 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
         };
         if (!round) {
           const tier = await fetch(url + "/api/v1/tiers/workhorse", {
-            method: "PUT", body: JSON.stringify({ is_default: true, candidates: [
+            method: "PUT", headers: { Origin: url, "X-Alex-Web": "1" }, body: JSON.stringify({ is_default: true, candidates: [
               { harness: "codex", effort: "high" }, { harness: "cc", effort: "medium" },
             ] }),
           });

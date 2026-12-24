@@ -45,8 +45,8 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 		verdict = say.T("已归档，未确认交付")
 		next = say.T("如要继续，请先恢复该事项。")
 	case m.Status == domain.MissionCompleted && verified:
-		verdict = say.T("已核验完结")
-		next = say.T("本次约定的交付步骤均有回执。")
+		verdict = f.completionDetail()
+		next = say.T("项目要求的每一步都有回执。")
 	case m.Status == domain.MissionCompleted:
 		verdict = say.T("已标记完成，缺少完整的独立验收证据")
 		next = say.T("如需继续核验，请重新打开事项。")
@@ -60,8 +60,8 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 					title = row.Title
 				}
 				next = plainLabel(row.Detail, 160)
-				if row.Approval != "" {
-					next = say.T("操作需要你批准或拒绝。")
+				if row.Phase == "confirm" {
+					verdict = say.T("等你确认是否做完")
 				}
 				if row.NextCheck != nil {
 					next += say.T("。下次检查 %s。", row.NextCheck.Local().Format("01-02 15:04:05"))
@@ -110,7 +110,7 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 		}
 		b.WriteString("\n")
 	}
-	if !c.AutoClose && len(rev.Milestones) > 0 {
+	if rev.AuthorID != alexAuthor && len(rev.Milestones) > 0 {
 		b.WriteString(say.T("**人工验收条件**\n\n"))
 		for i, goal := range rev.Milestones {
 			status := say.T("待核对")
@@ -125,9 +125,6 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 	}
 	if open > 0 {
 		b.WriteString(say.T("还有 %d 个子任务未完成。\n\n", open))
-	}
-	if c.AutoClose && f.unchecked() > 0 {
-		b.WriteString(say.T("还有 %d 条验收条件未勾选。\n\n", f.unchecked()))
 	}
 	b.WriteString(say.T("**当前情况与下一步**\n\n%s", next))
 	if c.Thread != "" {
@@ -147,6 +144,9 @@ type MissionDelivery struct {
 	OpenTasks int                 `json:"open_tasks,omitempty"`
 	Unchecked int                 `json:"unchecked,omitempty"`
 	Checklist []store.CheckResult `json:"checklist,omitempty"`
+
+	// Why the goal cannot be called done right now. Saying so is refused until then.
+	Unfinished string `json:"unfinished,omitempty"`
 }
 
 type deliveryFacts struct {
@@ -156,6 +156,9 @@ type deliveryFacts struct {
 	milestones int
 	checks     []store.CheckResult
 	verified   bool
+	small      bool   // opened by Alex for one change
+	reached    string // by the checks, if they all passed
+	word       string // what the owner said to close it
 }
 
 // Read the current revision, receipts and task count in one SQLite snapshot.
@@ -166,13 +169,13 @@ func (h *Hub) deliveryFacts(ctx context.Context, m domain.Mission) (deliveryFact
 	var control, checked string
 	err := h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(w.control_json,''),
 		CASE WHEN w.revision=m.current_revision_no THEN w.checked_json ELSE '[]' END,
-		json_array_length(r.milestones_json),
+		json_array_length(r.milestones_json), r.author_id=?,
 		(SELECT count(*) FROM tasks WHERE mission_id=m.id AND status<>'done')
 		FROM missions m JOIN mission_revisions r ON r.id=m.current_revision_id
 			AND r.mission_id=m.id AND r.revision_no=m.current_revision_no
 		LEFT JOIN mission_workspace w ON w.mission_id=m.id
-		WHERE m.id=? AND m.current_revision_no=? AND m.status=?`, m.ID, m.CurrentRevisionNo, m.Status).
-		Scan(&control, &checked, &f.milestones, &f.open)
+		WHERE m.id=? AND m.current_revision_no=? AND m.status=?`, alexAuthor, m.ID, m.CurrentRevisionNo, m.Status).
+		Scan(&control, &checked, &f.milestones, &f.small, &f.open)
 	if err != nil {
 		return f, err
 	}
@@ -195,6 +198,12 @@ func (h *Hub) deliveryFacts(ctx context.Context, m domain.Mission) (deliveryFact
 		}
 	}
 	f.checks = f.control.DeliveryChecklist()
+	if f.control.VerifiedJob() {
+		f.reached = reached(ctx, h, f.control)
+	}
+	if id := f.control.Word; id != "" {
+		_ = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND recalled=0`, id).Scan(&f.word)
+	}
 	f.verified = m.Status == domain.MissionCompleted && f.control.VerifiedJob() && f.open == 0 && f.unchecked() == 0
 	return f, nil
 }
@@ -204,16 +213,25 @@ func (f deliveryFacts) unchecked() int {
 }
 
 func (f deliveryFacts) completionDetail() string {
-	if f.verified {
-		if f.control.Detail == "" {
-			return say.T("已核验完结")
-		}
-		return say.T("已核验完结 · %s", f.control.Detail)
+	word := say.T("你已确认做完")
+	if f.word != "" {
+		word = say.T("你说「%s」，确认做完", plainLabel(f.word, 60))
+	}
+	switch {
+	case f.verified && f.control.Phase == "done" && f.small: // closed by its checks, and that was one step of who knows how many
+		return say.T("这一处改动%s", f.reached)
+	case f.verified && f.control.Phase == "done":
+		return f.reached
+	case f.verified:
+		return word + " · " + f.reached
 	}
 	if f.control.Reminder {
 		return f.control.Detail
 	}
 	detail := say.T("已标记完成，未核实独立交付")
+	if f.word != "" {
+		detail = word + say.T("，未核实独立交付")
+	}
 	if f.open > 0 {
 		detail += say.T(" · %d 个子任务未完成", f.open)
 	}
@@ -226,7 +244,7 @@ func (f deliveryFacts) completionDetail() string {
 // Counts are safe for read-only viewers. Step details carry commits and
 // summaries, so only the owner workspace receives the checklist itself.
 func (f deliveryFacts) public(owner bool) MissionDelivery {
-	d := MissionDelivery{Verified: f.verified, Steps: len(f.checks), OpenTasks: f.open, Unchecked: f.unchecked()}
+	d := MissionDelivery{Verified: f.verified, Steps: len(f.checks), OpenTasks: f.open, Unchecked: f.unchecked(), Unfinished: f.control.Unfinished()}
 	for _, ev := range f.checks {
 		if ev.Passed && !ev.Missing {
 			d.Passed++

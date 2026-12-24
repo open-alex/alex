@@ -382,10 +382,7 @@ func TestFeishuNoCardForRequestsWithoutConsequence(t *testing.T) {
 	res := r.say("", "看看要不要合并")
 	args, _ := json.Marshal(map[string]string{"kind": "plan_confirm", "summary": "要不要现在合并"})
 	r.h.gateway.Handle(t.Context(), protocol.MCPProxyRequest{SessionID: res.SessionID, NodeID: "nod_test", ToolName: "alex_approval_request", Arguments: args})
-	if _, err := r.h.store.CreateApproval(t.Context(), domain.Approval{ThreadID: res.ThreadID, SessionID: res.SessionID, NodeID: "nod_test", Kind: ApprovalKindRSIProposal, Payload: `{"title":"Raise budget"}`, CreatedAt: r.now()}); err != nil {
-		t.Fatal(err)
-	}
-	if list, _ := r.h.store.ListApprovals(t.Context(), "pending"); len(list) != 2 {
+	if list, _ := r.h.store.ListApprovals(t.Context(), "pending"); len(list) != 1 {
 		t.Fatalf("setup: %+v", list)
 	}
 	r.wait(2 * time.Minute)

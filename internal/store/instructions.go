@@ -168,6 +168,13 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 			return err
 		}
 	}
+	// The conversation goes on in this session from here on, also if it is an earlier
+	// one, which the owner comes back to after others were answered in theirs.
+	if _, err = tx.ExecContext(ctx, `INSERT INTO system_state(key,value) SELECT 'taken-up:'||?1,?2
+ WHERE ?1<>(SELECT id FROM sessions WHERE thread_id=?3`+lastBegun+`)
+ ON CONFLICT(key) DO UPDATE SET value=excluded.value`, it.SessionID, takenUp(), it.ThreadID); err != nil {
+		return err
+	}
 	for _, id := range d.Followups { // with the turn itself, so that they go out once
 		res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.status','sent','$.turn',?),updated_at=? WHERE id=? AND source='followup' AND status='held'`, it.ID, nowRFC3339(), id)
 		if err != nil {
@@ -183,7 +190,8 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 // Claim before send. After this transition the original command must never
 // be sent again on the basis of missing acknowledgement alone.
 func (s *Store) ClaimDelivery(ctx context.Context, id string) error {
-	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=? WHERE id=? AND delivery='queued' AND status='in_flight'
+	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=?1,
+ item=CASE source WHEN 'chat' THEN json_set(item,'$.started_at',?1) ELSE item END WHERE id=?2 AND delivery='queued' AND status='in_flight'
  AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id=session_id AND s.status='detached_external')`, nowRFC3339(), id)
 	if err != nil {
 		return err
@@ -253,14 +261,15 @@ func (s *Store) ClearStop(ctx context.Context, id string) error {
 	return err
 }
 
+const turnIsLive = `i.delivery='queued' OR i.delivery='sent' AND (s.status IN ('starting','running','waiting_approval','paused_quota') OR json_extract(i.item,'$.stop_requested_at') IS NOT NULL)`
+
 // LiveTurns lists what a conversation still has queued or running, or every
 // conversation if tid is empty. A lost dispatch can stay "sent" for good, so
 // its session has the last word. One that hit a limit counts until its delivery
 // is settled: another executor may be taking it over.
 func (s *Store) LiveTurns(ctx context.Context, tid domain.ThreadID) ([]Delivery, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT i.item,i.source,i.delivery,i.prior_id FROM sessions s JOIN instructions i ON i.session_id=s.id
- WHERE (?1='' OR s.thread_id=?1) AND i.delivery IN ('queued','sent') AND i.status='in_flight'
- AND (i.delivery='queued' OR s.status IN ('starting','running','waiting_approval','paused_quota') OR json_extract(i.item,'$.stop_requested_at') IS NOT NULL)
+ WHERE (?1='' OR s.thread_id=?1) AND i.status='in_flight' AND (`+turnIsLive+`)
  AND NOT EXISTS (SELECT 1 FROM instructions n WHERE n.session_id=s.id AND n.delivery='sent' AND n.status='in_flight' AND n.rowid>i.rowid)
  ORDER BY i.rowid`, tid)
 	if err != nil {
@@ -447,7 +456,7 @@ func (s *Store) MoveFollowup(ctx context.Context, f Followup, from ...string) (b
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=?,updated_at=? WHERE id=? AND source='followup' AND status IN (SELECT value FROM json_each(?))`, string(raw), nowRFC3339(), f.ID, string(states))
+	res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=?,queue_json=?,updated_at=? WHERE id=? AND source='followup' AND status IN (SELECT value FROM json_each(?))`, string(raw), f.Request, nowRFC3339(), f.ID, string(states))
 	if err != nil {
 		return false, err
 	}

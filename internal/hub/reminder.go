@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -109,7 +110,9 @@ func ownWake(ctx context.Context, h *Hub, turn store.SpokenTurn) (store.SpokenTu
 	if err != nil || q.Kind != "time" {
 		return turn, q, false
 	}
-	turn.Message, turn.Entry, err = h.store.WaitAsked(ctx, id)
+	var account string
+	turn.Message, turn.Entry, account, err = h.store.WaitAsked(ctx, id)
+	turn.Accounts = []string{account}
 	return turn, q, err == nil && turn.Entry != ""
 }
 
@@ -196,6 +199,7 @@ func settleReminder(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 		return false
 	}
 	items, err := h.store.ListMissionMailbox(ctx, mid)
+	items = slices.DeleteFunc(items, func(it store.MissionMailboxItem) bool { return it.Others })
 	if err != nil || len(items) > 0 && !reminded(ctx, h, c, items[len(items)-1]) || c.WaitID != "" {
 		return false
 	}
@@ -207,7 +211,7 @@ func settleReminder(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 	if met && len(items) > 0 {
 		c.Detail = say.T("已提醒")
 	}
-	c.Asked, c.AskAt = false, time.Time{}
+	c.Phase, c.Asked, c.AskAt = "review", false, time.Time{} // also where nobody could begin with it
 	if c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()}); err != nil {
 		return false
 	}

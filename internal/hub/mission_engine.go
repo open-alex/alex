@@ -30,11 +30,12 @@ var ErrMissionPaused = errors.New("mission is paused after consecutive failures"
 type MissionInstructRequest struct {
 	RequestID   string             `json:"request_id,omitempty"`
 	ownerEntry  string             // where the owner said it, if they did
+	others      bool               // somebody else says it under a goal of the owner's
 	Instruction string             `json:"instruction"`
 	Goal        string             `json:"goal,omitempty"`
 	Constraints []string           `json:"constraints,omitempty"`
 	Milestones  []string           `json:"milestones,omitempty"`
-	AuthorID    string             `json:"author_id,omitempty"`
+	AuthorID    string             `json:"-"`
 	Reason      string             `json:"reason,omitempty"`
 	ThreadID    domain.ThreadID    `json:"thread_id,omitempty"`
 	NodeName    string             `json:"node,omitempty"`
@@ -97,7 +98,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 			}
 			return MissionInstructResult{Mission: m, Item: old}, nil
 		}
-		needsReview = needsReview || old.Status == "needs_review"
+		needsReview = needsReview || old.InDoubt()
 	}
 	if needsReview {
 		h.missionMu.Unlock()
@@ -168,6 +169,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		CWD:         req.CWD,
 		Status:      "pending",
 		OwnerEntry:  req.ownerEntry,
+		Others:      req.others,
 	}
 	var queueDepth int
 	c, err := h.store.Control(ctx, missionID)
@@ -183,12 +185,14 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 			h.missionMu.Unlock()
 			return MissionInstructResult{}, store.ErrStaleControl
 		}
+		thread := item.ThreadID
 		if item.ThreadID == "" && item.NodeName == "" && item.CWD == "" {
-			item.ThreadID, item.NodeName, item.CWD = c.Thread, string(c.Node), c.CWD
+			own := controlItem(c, "")
+			thread, item.ThreadID, item.NodeName, item.CWD = c.Thread, own.ThreadID, own.NodeName, own.CWD
 		}
 		item.AuthorID = "owner"
 		now := h.now()
-		resumeState(&c, item.ThreadID, now, false)
+		resumeState(&c, thread, now, false)
 		_, err = h.store.ChangeControl(ctx, missionID, store.ControlChange{State: c, FinishWait: c.WaitID, Enqueue: &item, Override: true, Now: now})
 		if err == nil {
 			h.publishControl(missionID)
@@ -230,7 +234,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 	// Keep enqueue and claim under the same lock. Otherwise a finishing
 	// turn can claim this request before the submitter sees its receipt and
 	// accidentally discard its verified Web authority.
-	dispatchedItem, sendRes, dispErr := h.dispatchNextMissionItemLocked(ctx, missionID, webItem)
+	dispatchedItem, sendRes, dispErr := h.dispatchNextMissionItemLocked(ctx, missionID, webItem, nil)
 	if dispErr != nil {
 		// Refresh mission state in case the dispatch error caused an auto-pause (3rd failure).
 		if latest, _, lErr := h.store.GetMission(ctx, missionID); lErr == nil {
@@ -256,13 +260,14 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 // missionMu is released before invoking h.Send so concurrent calls never block behind slow dispatch.
 func (h *Hub) DispatchNextMissionItem(ctx context.Context, missionID domain.MissionID) (*store.MissionMailboxItem, *SendResult, error) {
 	h.missionMu.Lock()
-	return h.dispatchNextMissionItemLocked(ctx, missionID, "")
+	return h.dispatchNextMissionItemLocked(ctx, missionID, "", nil)
 }
 
 // Local profile authority applies only to an immediately dispatched Web request.
 // Queued or recovered instructions never inherit another request's identity.
+// unfit are instructions no device can take now.
 // Called with missionMu held. Releases it on all paths before any network I/O.
-func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domain.MissionID, webItem string) (*store.MissionMailboxItem, *SendResult, error) {
+func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domain.MissionID, webItem string, unfit []string) (*store.MissionMailboxItem, *SendResult, error) {
 	if paused, reason := h.IsBudgetPaused(ctx); paused {
 		h.missionMu.Unlock()
 		return nil, nil, errBudgetPaused(reason)
@@ -277,13 +282,9 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		h.missionMu.Unlock()
 		return nil, nil, nil
 	}
-	if occupied(ctx, h, missionID) {
-		h.missionMu.Unlock()
-		return nil, nil, nil
-	}
 	// Claiming marks the item 'in_flight' atomically in SQLite, preserving single-flight
 	// even after missionMu is released around h.Send.
-	claimed, err := h.store.ClaimNextMissionMailboxItem(ctx, missionID)
+	claimed, err := h.store.ClaimNextMissionMailboxItem(ctx, missionID, append(occupied(ctx, h, missionID), unfit...)...)
 	if err != nil || claimed == nil {
 		h.missionMu.Unlock()
 		return nil, nil, err
@@ -361,10 +362,9 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 			sendReq.PermissionMode = domain.PermPlan
 		}
 	}
-	if c, e := h.store.Control(ctx, missionID); e == nil && c.Thread == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued" || claimed.AuthorID == "condition") {
-		// A wait asked for on the private site resumes the conversation, but
-		// its changes stay out of delivery like the rest of that chat.
-		sendReq.coordinator = claimed.AuthorID != "condition" || !c.RemoteWait
+	sendReq.by = ofStep(*claimed)
+	if c, e := h.store.Control(ctx, missionID); e == nil && (sendReq.by.Name == theOwner || sendReq.by.Name == itself) && controlItem(c, "").ThreadID == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued" || claimed.AuthorID == "condition") {
+		sendReq.coordinator = true
 		sendReq.controlNotice = controlNotice(*claimed)
 		if timed {
 			sendReq.controlNotice = say.T("到点了。")
@@ -449,17 +449,34 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	return claimed, &sendRes, nil
 }
 
-// occupied tells whether the conversation of the mission's next step is still at
-// something the owner said there. The step stays in the queue until it is free.
-func occupied(ctx context.Context, h *Hub, mid domain.MissionID) bool {
+// occupied lists the steps of a goal that cannot get on now: their conversation is
+// still at something that was said there, or they are what others asked on a device
+// that is away. The rest is for ClaimNextMissionMailboxItem.
+func occupied(ctx context.Context, h *Hub, mid domain.MissionID) (stuck []string) {
 	items, _ := h.store.ListMissionMailbox(ctx, mid)
-	i := slices.IndexFunc(items, func(it store.MissionMailboxItem) bool { return it.Status == "pending" })
-	if i < 0 || items[i].ThreadID == "" {
-		return false
+	away := false
+	for _, it := range items {
+		if it.Status == "in_flight" && it.Others && it.NodeID != "" && cutOff(h, it) {
+			away, stuck = true, append(stuck, it.ID)
+		}
+		if it.Status != "pending" {
+			continue
+		}
+		var turns []store.Delivery
+		var waiting []store.Followup
+		if it.ThreadID != "" {
+			turns, _, _ = underWay(ctx, h, it.ThreadID)
+			waiting, _ = h.store.Followups(ctx, it.ThreadID)
+			waiting = slices.DeleteFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupUnsent })
+		}
+		step := SendRequest{ThreadID: it.ThreadID, NodeName: it.NodeName, by: ofStep(it)}
+		_, busy, waiting := ahead(ctx, h, step, it.ThreadID, turns, waiting)
+		// It would wait for the same device. To go out now would only count as a failure.
+		if busy || len(waiting) > 0 || away && awaits(ctx, h, store.Followup{ThreadID: it.ThreadID, Request: pack(step)}) != "" {
+			stuck = append(stuck, it.ID)
+		}
 	}
-	_, busy, _ := underWay(ctx, h, items[i].ThreadID)
-	waiting, _ := h.store.Followups(ctx, items[i].ThreadID)
-	return busy || slices.ContainsFunc(waiting, func(f store.Followup) bool { return f.Status != store.FollowupUnsent })
+	return stuck
 }
 
 // finishMission completes the in-flight mailbox item, tracks consecutive failures
@@ -487,7 +504,7 @@ func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domai
 		return err
 	}
 	if stopped || status == "interrupted" {
-		if err := holdAfterStop(ctx, h, mid); err != nil {
+		if err := holdAfterStop(ctx, h, mid, id); err != nil {
 			return err
 		}
 	}
@@ -533,6 +550,9 @@ func (h *Hub) RecoverMissionMailboxes(ctx context.Context) (int, error) {
 	if err := returnWakes(ctx, h); err != nil {
 		return 0, err
 	}
+	if err := dropProposals(ctx, h); err != nil {
+		return 0, err
+	}
 	known, err := h.prepareDeliveries(ctx)
 	if err != nil {
 		return 0, err
@@ -572,31 +592,45 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 		if err != nil {
 			continue
 		}
+		var unfit []string
+		ready := false
 		for _, it := range items {
-			if it.Status == "in_flight" || it.Status == "needs_review" {
+			if it.Status == "in_flight" && !it.Others || it.InDoubt() {
 				break
 			}
 			if it.Status != "pending" {
 				continue
 			}
+			req := SendRequest{MissionID: mid, ThreadID: it.ThreadID, NodeName: it.NodeName, Tier: it.Tier, Harness: domain.HarnessKind(it.Harness), CWD: it.CWD, by: ofStep(it)}
 			if it.NodeName == "" && it.Tier == "" { // it goes on wherever its conversation is by now
 				if last, err := h.store.GetLatestSessionByThread(ctx, it.ThreadID); err == nil {
-					it.NodeName, it.Harness = string(last.NodeID), cmp.Or(it.Harness, string(last.Harness))
+					if last, err = goesOnIn(ctx, h, req, last); err == nil {
+						req.Harness = cmp.Or(req.Harness, last.Harness)
+					}
 				}
 			}
-			among, err := placeTurn(ctx, h, &SendRequest{MissionID: mid, ThreadID: it.ThreadID, NodeName: it.NodeName, CWD: it.CWD})
-			if errors.Is(err, ErrNoCapable) {
-				break
-			}
-			if it.Tier != "" {
-				if _, _, _, err := h.resolveTierCandidate(ctx, it.Tier, it.NodeName, domain.HarnessKind(it.Harness), nil, domain.Session{}, among); err != nil {
-					break
+			if err := firstFit(ctx, h, &req, func() error {
+				among, err := placeTurn(ctx, h, &req)
+				switch {
+				case errors.Is(err, ErrNoCapable):
+				case it.Tier != "":
+					_, _, _, err = h.resolveTierCandidate(ctx, it.Tier, req.NodeName, req.Harness, nil, domain.Session{}, among)
+				default:
+					_, err = h.nodes.SelectNode(ctx, domain.NodeID(req.NodeName), req.Harness, nil, among)
 				}
-			} else if _, err := h.nodes.SelectNode(ctx, domain.NodeID(it.NodeName), domain.HarnessKind(it.Harness), nil, among); err != nil {
+				return err
+			}); err != nil {
+				unfit = append(unfit, it.ID)
+			} else {
+				ready = true
+			}
+			if !it.Others { // his go out in order
 				break
 			}
-			_, _, _ = h.DispatchNextMissionItem(ctx, mid)
-			break
+		}
+		if ready {
+			h.missionMu.Lock()
+			_, _, _ = h.dispatchNextMissionItemLocked(ctx, mid, "", unfit)
 		}
 	}
 }

@@ -43,7 +43,10 @@ func (h *Hub) fromItsDevice(r *http.Request, sid domain.SessionID) bool {
 	return err == nil && n.AuthTokenHash != "" && subtle.ConstantTimeCompare([]byte(store.HashToken(token)), []byte(n.AuthTokenHash)) == 1
 }
 
-func handBackRoute(h *Hub, mux *http.ServeMux) {
+func terminalRoutes(h *Hub, mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/sessions/{id}/detach", func(w http.ResponseWriter, r *http.Request) {
+		h.handleDetach(w, r, domain.SessionID(r.PathValue("id")))
+	})
 	mux.HandleFunc("POST /api/v1/sessions/{id}/handback", func(w http.ResponseWriter, r *http.Request) {
 		sess, err := handBack(context.WithoutCancel(r.Context()), h, domain.SessionID(r.PathValue("id")))
 		if err != nil {

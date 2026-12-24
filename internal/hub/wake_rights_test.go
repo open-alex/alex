@@ -157,7 +157,7 @@ func TestAWakeKeepsToTheEntryItWasAskedAt(t *testing.T) {
 	for name, tc := range map[string]struct {
 		via      func(*http.Request)
 		observes string
-	}{"本机": {viaLocal, hostedRepo}, "域名": {viaDomain, ""}} {
+	}{"本机": {viaLocal, hostedRepo}, "域名": {viaDomain, hostedRepo}} {
 		t.Run(name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
 			id := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "整理一下日志"}, viaLocal).ThreadID

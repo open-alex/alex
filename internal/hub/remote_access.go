@@ -3,17 +3,9 @@ package hub
 import (
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/open-alex/alex/internal/say"
 )
-
-// remoteSideEffectGETPrefixes lists GET routes that change Hub state, so a
-// remote reader must not reach them without a token.
-var remoteSideEffectGETPrefixes = []string{
-	// Polling a Feishu registration stores the app credentials once it completes.
-	"/api/v1/channels/feishu/register/",
-}
 
 // remoteSelfAuthenticatedPaths lists write routes that carry their own
 // credential and must stay reachable for a machine that has no principal yet.
@@ -22,18 +14,15 @@ var remoteSelfAuthenticatedPaths = map[string]bool{
 	"/api/v1/nodes/pair/exchange": true,
 }
 
+// isRemoteReadRequest tells whether a request only reads. A GET that changes
+// something has a door, see doors.go.
 func isRemoteReadRequest(r *http.Request) bool {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
-	default:
-		return false
+		_, _, listed := doorFor(http.MethodGet, r.URL.Path)
+		return !listed
 	}
-	for _, p := range remoteSideEffectGETPrefixes {
-		if strings.HasPrefix(r.URL.Path, p) {
-			return false
-		}
-	}
-	return true
+	return false
 }
 
 // authorizeRemoteRequest makes a Hub that listens beyond loopback read-only

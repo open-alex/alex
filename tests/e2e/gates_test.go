@@ -61,7 +61,14 @@ func verifyPairAndRevoke(t *testing.T) {
 	sb := NewSandbox(t, 2, false)
 	post := func(path, body string, status int, result any) {
 		t.Helper()
-		resp, err := http.Post(sb.HTTP.URL+"/api/v1/nodes/pair/"+path, "application/json", strings.NewReader(body))
+		req, err := http.NewRequestWithContext(sb.Ctx, http.MethodPost, sb.HTTP.URL+"/api/v1/nodes/pair/"+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if path == "tokens" { // the device itself has only its code
+			req = AsOwner(req)
+		}
+		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,7 +125,7 @@ func verifyPairAndRevoke(t *testing.T) {
 			_, _, err = conn.Read(sb.Ctx)
 		}
 	}()
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(AsOwner(req))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +225,7 @@ func verifyHTTPApproval(t *testing.T, sb *Sandbox) {
 		t.Fatal("bad origin accepted")
 	}
 	decide := func(id domain.ApprovalID) int {
-		resp, err := http.Post(sb.HTTP.URL+"/api/v1/approvals/"+string(id)+"/resolve", "application/json", strings.NewReader(`{"approved":true}`))
+		resp, err := postAsOwner(sb.HTTP.URL+"/api/v1/approvals/"+string(id)+"/resolve", `{"approved":true}`)
 		if err != nil {
 			t.Error(err)
 			return 0
