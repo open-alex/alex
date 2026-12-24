@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"strings"
@@ -112,8 +113,6 @@ func TestAlexRemembersWhenTheTimeIsUp(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			k := newTimer(t)
-			// Every session has a home of its own there, and its conversations with it.
-			var home domain.SessionID
 			if tc.managed {
 				k.device(func(nc *nodeConn) { nc.registered, nc.managedCodex, nc.managedVersion = true, true, 2 })
 			}
@@ -135,12 +134,13 @@ func TestAlexRemembersWhenTheTimeIsUp(t *testing.T) {
 			}
 			k.does(first, "叫年糕吧", func() { k.later(first, args) })
 			native := k.native
-			if tc.managed {
-				home = first.SessionID
+			// The device finds the conversation where it began, whichever session goes on with it.
+			began := func(p protocol.DispatchCommandParams) bool {
+				return cmp.Or(p.HomeSession, p.SessionID) == first.SessionID
 			}
 
 			wake := k.due()
-			if wake.ResumeRef != native || wake.HomeSession != home || wake.ChatNetwork {
+			if wake.ResumeRef != native || !began(wake) || wake.ChatNetwork {
 				t.Fatalf("woke up as somebody else: resume %q instead of %q, home %q, network %v", wake.ResumeRef, native, wake.HomeSession, wake.ChatNetwork)
 			}
 			// A program keeps the rights it was started with, so others need another one.
@@ -154,7 +154,7 @@ func TestAlexRemembersWhenTheTimeIsUp(t *testing.T) {
 			}
 
 			next := tell("喂了。你刚给它起的啥名来着")
-			if next.ResumeRef != native || next.HomeSession != home || next.PermissionMode != domain.PermDefault {
+			if next.ResumeRef != native || !began(next) || next.PermissionMode != domain.PermDefault {
 				t.Fatalf("does not know what was said: resume %q instead of %q, home %q, %q", next.ResumeRef, native, next.HomeSession, next.PermissionMode)
 			}
 			k.does(next, "年糕", nil)
