@@ -133,11 +133,27 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/v1/routes/{id}/move", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			ThreadID domain.ThreadID `json:"thread_id"`
+			ThreadID domain.ThreadID    `json:"thread_id"`
+			With     []domain.MessageID `json:"with"`
 		}
 		answerRoute(h, w, r, &body, func(ctx context.Context, who SendRequest) (SendResult, error) {
-			return moveRoute(ctx, h, r.PathValue("id"), body.ThreadID, who)
+			return moveRoute(ctx, h, r.PathValue("id"), body.ThreadID, body.With, who)
 		})
+	})
+	mux.HandleFunc("GET /api/v1/routes/{id}/after", func(w http.ResponseWriter, r *http.Request) {
+		if !h.ownerWorkspace(r) {
+			http.Error(w, say.T("只有本人能改"), http.StatusForbidden)
+			return
+		}
+		after := []saidAfter{}
+		if _, msg, err := movable(r.Context(), h, r.PathValue("id")); err == nil {
+			after, err = whatFollowed(r.Context(), h, msg)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, after)
 	})
 }
 
@@ -156,21 +172,31 @@ func answerRoute(h *Hub, w http.ResponseWriter, r *http.Request, body any, do fu
 	writeJSON(w, http.StatusOK, res)
 }
 
-// leave stops the turn that a sentence began in a conversation it is taken out
-// of. Whatever else was said to that turn, or waits behind it, is none of that
-// sentence's business: it goes out as soon as the turn is over, unless the turn
-// got everything done all the same, as on a device the stop did not reach.
-func leave(ctx context.Context, h *Hub, msg domain.Message) (note string, err error) {
-	defer goOn(ctx, h, msg.ThreadID, "") // it may be over at once
-	ctx, release := hold(ctx, h, msg.ThreadID)
+// leave stops the turn that a sentence, or one of those that go with it, began in
+// a conversation they are taken out of. Whatever else was said to that turn, or
+// waits behind it, is none of their business: it goes out as soon as the turn is
+// over, unless the turn got everything done all the same, as on a device the stop
+// did not reach. How the stop went is told where the turn is.
+func leave(ctx context.Context, h *Hub, tid domain.ThreadID, gone []domain.MessageID) (note string, err error) {
+	defer goOn(ctx, h, tid, "") // it may be over at once
+	ctx, release := hold(ctx, h, tid)
 	defer release()
-	live, err := h.store.LiveTurns(ctx, msg.ThreadID)
+	live, err := h.store.LiveTurns(ctx, tid)
 	if err != nil || len(live) == 0 {
 		return "", err
 	}
-	k := slices.IndexFunc(live, func(d store.Delivery) bool { return d.Item.InputID == msg.ID })
+	k := slices.IndexFunc(live, func(d store.Delivery) bool { return slices.Contains(gone, d.Item.InputID) })
 	if k < 0 {
-		return say.T("原来在做的事听到过这句，仍在继续；不要它了就点停止。"), nil
+		for _, d := range live {
+			heard, err := h.store.FollowupsOf(ctx, d.Item.ID)
+			if err != nil {
+				return "", err
+			}
+			if slices.ContainsFunc(heard, func(f store.Followup) bool { return slices.Contains(gone, f.Message) }) {
+				return say.T("原来在做的事听到过这句，仍在继续；不要它了就点停止。"), nil
+			}
+		}
+		return "", nil
 	}
 	turn := live[k].Item.ID
 	heard, err := h.store.FollowupsOf(ctx, turn)
@@ -179,23 +205,22 @@ func leave(ctx context.Context, h *Hub, msg domain.Message) (note string, err er
 	}
 	mark := func(past string) {
 		for _, f := range heard {
-			if f.Past = past; f.Message != msg.ID {
+			if f.Past = past; !slices.Contains(gone, f.Message) {
 				_, _ = h.store.MoveFollowup(ctx, f, store.FollowupSent)
 			}
 		}
 	}
 	mark(turn) // endTurn gives them back
-	said, err := h.InterruptThread(ctx, msg.ThreadID, "moved")
-	if err != nil {
+	if _, err = h.InterruptThread(ctx, tid, "moved"); err != nil {
 		mark("")
-		return say.T("因为它开始的这一轮：%s", failureReason(ctx, h, err)), nil
+		return say.T("它在这里开始的事没能停下：%s", failureReason(ctx, h, err)), nil
 	}
-	words, err := h.store.Followups(ctx, msg.ThreadID)
+	words, err := h.store.Followups(ctx, tid)
 	if err != nil {
 		return "", err
 	}
 	for _, f := range words {
-		if f.Message == msg.ID || f.Status != store.FollowupHeld {
+		if slices.Contains(gone, f.Message) || f.Status != store.FollowupHeld {
 			continue
 		}
 		f.Past = turn
@@ -203,7 +228,7 @@ func leave(ctx context.Context, h *Hub, msg domain.Message) (note string, err er
 			return "", err
 		}
 	}
-	return say.T("因为它开始的这一轮：%s", said), nil
+	return "", nil
 }
 
 // cameBefore shows a new conversation what a sentence came after where it was
@@ -231,9 +256,25 @@ func cameBefore(ctx context.Context, h *Hub, msg domain.Message) (string, error)
 	return "", nil
 }
 
+// movable finds a sentence that can still be taken elsewhere.
+func movable(ctx context.Context, h *Hub, id string) (log store.Route, msg domain.Message, err error) {
+	if log, err = h.store.RouteByID(ctx, id); err != nil {
+		return log, msg, err
+	}
+	if log.MovedTo != "" {
+		return log, msg, refusal(say.T("这句已经改过一次了，请到新的那条对话里再改"))
+	}
+	msg, err = h.store.GetMessageByExternalID(ctx, log.Message)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (msg.Recalled || msg.SenderType != "user" || msg.ThreadID != log.ThreadID) {
+		err = refusal(say.T("这句话已经不在原来的对话里了"))
+	}
+	return log, msg, err
+}
+
 // moveRoute sends a sentence that went to the wrong conversation to another one,
-// or to a new one. What the wrong one began because of it is stopped.
-func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who SendRequest) (SendResult, error) {
+// or to a new one, together with those the owner says belong to it. What the
+// wrong one began because of them is stopped.
+func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with []domain.MessageID, who SendRequest) (SendResult, error) {
 	if !h.verifiedOwner(ctx, who.ownerBinding) {
 		return SendResult{}, refusal(say.T("只有本人能改"))
 	}
@@ -242,24 +283,19 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		return SendResult{}, err
 	}
 	defer release()
-	log, err := h.store.RouteByID(ctx, id)
-	if err != nil {
-		return SendResult{}, err
-	}
-	if log.MovedTo != "" {
-		return SendResult{}, refusal(say.T("这句已经改过一次了，请到新的那条对话里再改"))
-	}
-	msg, err := h.store.GetMessageByExternalID(ctx, log.Message)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && (msg.Recalled || msg.SenderType != "user" || msg.ThreadID != log.ThreadID) {
-		return SendResult{}, refusal(say.T("这句话已经不在原来的对话里了"))
-	}
+	log, msg, err := movable(ctx, h, id)
 	if err != nil {
 		return SendResult{}, err
 	}
 	if to == msg.ThreadID {
 		return SendResult{}, refusal(say.T("它就在这条对话里"))
 	}
-	if msg.Truncated { // saved before Alex kept long words whole
+	after, err := whatFollowed(ctx, h, msg)
+	if err != nil {
+		return SendResult{}, err
+	}
+	after = slices.DeleteFunc(after, func(s saidAfter) bool { return !slices.Contains(with, s.ID) })
+	if msg.Truncated || slices.ContainsFunc(after, func(s saidAfter) bool { return s.cut }) { // saved before Alex kept long words whole
 		return SendResult{}, refusal(say.T("这句太长，Alex 只留了开头和结尾，搬过去会缺中间。请把原文复制到那条对话里再发一次"))
 	}
 	// What Alex answered by itself has no session.
@@ -269,6 +305,14 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	}
 	q := quote{Message: log.Quoted, text: quoteForModel(ctx, h, log.Quoted)}
 	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier, PermissionMode: asLeft(ctx, h, was)}
+	for _, a := range msg.Attachments {
+		req.AssetIDs = append(req.AssetIDs, a.ID)
+	}
+	gone := []domain.MessageID{msg.ID}
+	for _, s := range after {
+		req.Prompt, req.modelPrompt = req.Prompt+"\n\n"+s.Text, req.modelPrompt+"\n\n"+s.Text
+		req.AssetIDs, gone = append(req.AssetIDs, s.assets...), append(gone, s.ID)
+	}
 	title := say.T("新对话")
 	if to != "" {
 		th, err := h.store.GetThread(ctx, to)
@@ -296,9 +340,6 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 			req.modelPrompt += before
 		}
 	}
-	for _, a := range msg.Attachments {
-		req.AssetIDs = append(req.AssetIDs, a.ID)
-	}
 	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1, Quoted: log.Quoted}
 	if req.remoteWebOwner {
 		next.Channel = entryRemote
@@ -316,8 +357,14 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	if err = errors.Join(h.store.SaveRoute(ctx, next), h.store.SaveRoute(ctx, log)); err != nil {
 		return res, err
 	}
-	note := say.T("这句话改到了「%s」。", title)
-	said, err := leave(ctx, h, msg)
+	if err = goneAlong(ctx, h, log, after); err != nil {
+		return res, err
+	}
+	note := say.T("「%s」这句改到了「%s」。", plainLabel(msg.Content, 24), title)
+	if len(after) > 0 {
+		note = say.T("「%s」和后面 %d 句改到了「%s」。", plainLabel(msg.Content, 24), len(after), title)
+	}
+	said, err := leave(ctx, h, msg.ThreadID, gone)
 	if err != nil {
 		return res, err
 	}

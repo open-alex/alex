@@ -1307,7 +1307,7 @@ func TestWronglySortedSentenceIsMoved(t *testing.T) {
 	if p := mac.stopped(1); p.SessionID != wrong.SessionID {
 		t.Fatalf("stopped %s", p.SessionID)
 	}
-	if v := openThread(t, h, a.ThreadID); !strings.Contains(v.said(), "这句话改到了「核对发布清单」") {
+	if v := openThread(t, h, a.ThreadID); !strings.Contains(v.said(), "「把日期补全」这句改到了「核对发布清单」") {
 		t.Fatal(v.said())
 	}
 	if code, _, body = move(t, h, id, ""); code != 409 || !strings.Contains(body, "已经改过一次") {
