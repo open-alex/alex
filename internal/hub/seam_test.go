@@ -32,6 +32,8 @@ func TestHalfAnAnswerIsTakenUpWhereItCanBeReadAlone(t *testing.T) {
 		"in the head":           {swim + "| 周 | 做什", swim, "| 周 | 做什", ""},
 		"under the head":        {swim + "| 周 | 做什么 |\n| --- | -", swim, "| 周 | 做什么 |\n| --- | -", ""},
 		"in a long table":       {swim + weekly + weeks(1, 60) + "| 第 61 周 | 热", swim + weekly + weeks(1, 60), weekly + "| 第 61 周 | 热", ""},
+		"a mark after a table":  {swim + weekly + weeks(1, 2) + "\n**", swim + weekly + weeks(1, 2) + "\n", "**", ""},
+		"a mark after code":     {"这样写：\n```go\nx := 1000\n```\n\n-", "这样写：\n```go\nx := 1000\n```\n\n", "-", ""},
 		"text after a table":    {swim + weekly + weeks(1, 2) + "\n最后要注意", swim + weekly + weeks(1, 2) + "\n", "最后要注意", ""},
 		"in code":               {"这样写：\n```go\nfunc main() {\n" + code(2) + "\tfmt.Pr", "这样写：\n", "```go\nfunc main() {\n" + code(2) + "\tfmt.Pr", ""},
 		"in long code":          {"这样写：\n```go\nfunc main() {\n" + code(60) + "\tfmt.Pr", "这样写：\n```go\nfunc main() {\n" + code(60), "```go\n\tfmt.Pr", "```"},
@@ -70,9 +72,11 @@ func TestWhatIsWrittenAgainIsThereOnce(t *testing.T) {
 			"```go\n\tfmt.Println(\"two\")\n}\n```", "这样写：\n```go\nfunc main() {\n\tfmt.Println(\"one\")\n```"},
 		"the code again": {"这样写：\n```go\nfunc main() {\n\tfmt.Println(\"one\")\n\tfmt.Println(\"tw", []string{"```go\nfunc main() {\n", "\tfmt.Println(\"one\")\n\tfmt.Println(\"two\")\n}\n```"}, 0,
 			"```go\nfunc main() {\n\tfmt.Println(\"one\")\n\tfmt.Println(\"two\")\n}\n```", "这样写："},
-		"only the rest":           {half, []string{"身，800 米 |\n" + weeks(4, 4)}, 0, "身，800 米 |\n" + weeks(4, 4), half},
-		"something else":          {half, []string{"明天是星期四。"}, 0, "明天是星期四。", half},
-		"all of it was one table": {weekly + weeks(1, 3), strings.SplitAfter(table, "|"), 32, table, ""},
+		"nothing but a mark":         {swim + weekly + weeks(1, 2) + "\n**", []string{"**最后要注意**：别憋气。"}, 0, "**最后要注意**：别憋气。", swim + weekly + weeks(1, 2)},
+		"a mark, and something else": {swim + weekly + weeks(1, 2) + "\n**", []string{"明天是星期四。"}, 0, "明天是星期四。", swim + weekly + weeks(1, 2) + "\n**"},
+		"only the rest":              {half, []string{"身，800 米 |\n" + weeks(4, 4)}, 0, "身，800 米 |\n" + weeks(4, 4), half},
+		"something else":             {half, []string{"明天是星期四。"}, 0, "明天是星期四。", half},
+		"all of it was one table":    {weekly + weeks(1, 3), strings.SplitAfter(table, "|"), 32, table, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newTestHub(t)

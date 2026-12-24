@@ -92,9 +92,10 @@ func seamOf(text string) seam {
 	return s
 }
 
-// enough is the last line, or one before it if there is too little in that to know it by.
+// enough is the last line, or one before it in the same paragraph if there is too
+// little in that to know it by.
 func enough(lines []string, last int) int {
-	for i := last; i >= 0; i-- {
+	for i := last; i >= 0 && strings.TrimSpace(lines[i]) != ""; i-- {
 		if letters(lines[i]) >= tooLittle {
 			return i
 		}
@@ -167,8 +168,10 @@ func (s seam) stays(text, cut string, whole bool) (string, string, bool) {
 	}
 	switch {
 	case from < len(old):
-	case whole && letters(old[last]) < tooLittle && find(knownAs(old[last])):
-		from = last // a row that had just begun
+	case whole && letters(old[last]) < tooLittle && slices.ContainsFunc(now, func(line string) bool {
+		return strings.HasPrefix(strings.TrimSpace(line), strings.TrimSpace(old[last]))
+	}):
+		from = last // a row or an item that had just begun
 	default:
 		return "", "", false
 	}
