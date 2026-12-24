@@ -258,10 +258,12 @@ func TestOthersCannotMarkWhatHeHasNotSeen(t *testing.T) {
 func TestEachOfHisWordsGetsItsOwnAnswer(t *testing.T) {
 	h, mac := ownerDesk(t)
 	n := &ownerNotices{hub: h}
-	now := time.Now()
-	h.SetClock(func() time.Time { return now })
-	n.tick(t.Context())
-	tick := func() { now = now.Add(10 * time.Second); h.TickTriggers(t.Context()); n.tick(t.Context()) }
+	tick := func() {
+		setTestNow(h, h.now().Add(10*time.Second))
+		h.TickTriggers(t.Context())
+		n.tick(t.Context())
+	}
+	tick()
 	told := func(want ...string) {
 		t.Helper()
 		tick()
@@ -429,9 +431,11 @@ func TestDoneWaitsForTheGoal(t *testing.T) {
 func TestDoneIsWhatTheWaitLedTo(t *testing.T) {
 	h, mac := ownerDesk(t)
 	n := &ownerNotices{hub: h}
-	now := time.Now()
-	h.SetClock(func() time.Time { return now })
-	tick := func(d time.Duration) { now = now.Add(d); h.TickTriggers(t.Context()); n.tick(t.Context()) }
+	tick := func(d time.Duration) {
+		setTestNow(h, h.now().Add(d))
+		h.TickTriggers(t.Context())
+		n.tick(t.Context())
+	}
 	tick(0)
 	res := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "过两分钟接着跑，跑完告诉我"}, viaLocal)
 	cmd := mac.dispatched(1)
