@@ -245,10 +245,10 @@ func (c MissionControl) Held() bool {
 // Mixed tells whether something would be committed that takes the owner's word.
 func (u *Uncommitted) Mixed() bool { return len(u.Ask) > 0 || u.Change.DirtyStart }
 
-// Agree takes the owner's word for what lies there. An earlier version asked without
-// a name, and as long as nobody has looked he has not heard one.
+// Agree takes the owner's word for what he was asked about. An earlier version asked
+// without a name, and as long as nobody has looked he has not heard one.
 func (u *Uncommitted) Agree() {
-	if !u.Unnamed || !u.Look {
+	if u.Hold == HoldAsk && (!u.Unnamed || !u.Look) {
 		u.Agreed, u.Ask, u.Change.DirtyStart = union(u.Agreed, u.Ask), nil, false
 	}
 }

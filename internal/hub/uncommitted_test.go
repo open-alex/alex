@@ -327,6 +327,10 @@ func TestATurnOfNoGoalThatNobodySawEnd(t *testing.T) {
 		"看不清时本人写了别的": func(s *site, turn *aTurn) {
 			s.dark = "Permission denied"
 			s.ends(turn, "done")
+			s.ticks(2 * time.Minute)
+			if told := toldIn(s.t, s.h, turn.cmd.ThreadID); len(told) != 1 || !strings.Contains(told[0], "看不清项目目录里有哪些改动，原因是「Permission denied」") {
+				s.t.Errorf("说的是 %q", told)
+			}
 			s.edit("notes.md", "本人写到一半")
 			s.clears()
 		},
@@ -356,7 +360,8 @@ func TestATurnOfNoGoalThatNobodySawEnd(t *testing.T) {
 	}
 }
 
-// If it left nothing behind, that is all there is to say.
+// If it left nothing behind, that is all there is to say. The sentence still has no
+// answer, so the page goes on showing it.
 func TestAQuestionOfNoGoalThatTheDeviceLost(t *testing.T) {
 	s := newSite(t)
 	tid := atHome(t, s.h, "登录页还差什么", nil).ThreadID
@@ -365,8 +370,15 @@ func TestAQuestionOfNoGoalThatTheDeviceLost(t *testing.T) {
 	if told := toldIn(t, s.h, tid); len(told) != 1 || !strings.Contains(told[0], "看过了，这一轮没有留下没提交的改动") {
 		t.Fatalf("说的是 %q", told)
 	}
-	if got := missionStatus(t, s.h, mustThread(t, s.h, tid).MissionID); got != domain.MissionArchived {
-		t.Fatalf("还开着：%s", got)
+	if open, err := s.h.store.Controls(t.Context()); err != nil || len(open) > 0 {
+		t.Fatalf("还开着：%+v %v", open, err)
+	}
+	if lanes, it := placed(t, s.h, inThread(tid)); !slices.Equal(lanes, []string{"已中断"}) || it.Mission != "" {
+		t.Fatalf("这句话没有答复，页面上在 %v：%+v", lanes, it)
+	}
+	s.ends(s.turn(tid, "继续"), "done")
+	if lanes, _ := placed(t, s.h, inThread(tid)); !slices.Equal(lanes, []string{"刚完成"}) {
+		t.Fatalf("答复了，页面上在 %v", lanes)
 	}
 }
 
@@ -1063,6 +1075,8 @@ func TestTheRecordFollowsTheFiles(t *testing.T) {
 		s.edit("login.go", "本人新写的")
 		s.settle()
 		s.checks("passed")
+		s.says(tid, "检查并提交", nil)
+		s.wants(mid, "等你", "review", "login.go 里可能有不是这件事改的内容")
 		turn := s.turn(tid, "接着做")
 		s.edit("title.go", "2")
 		s.ends(turn, "done")

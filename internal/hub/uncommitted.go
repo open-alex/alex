@@ -481,6 +481,7 @@ func settleGone(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missi
 	if revs[len(revs)-1].AuthorID == alexAuthor && left == 0 {
 		c.Phase, c.Detail, c.Asked, c.AskAt = "over", text, false, time.Time{}
 		op.State, op.Close, op.Tell = c, status, text
+		op.Unlink = was == nil && c.Gone == nil // there never was a file, and the page still has to show that no answer came
 		if c.Apart {
 			op.Tell = "「" + plainLabel(m.Title, 48) + "」" + text
 		}

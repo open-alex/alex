@@ -401,8 +401,7 @@ func (s *site) settle() {
 		if s.up {
 			s.beat(coming...)
 		}
-		sendWaiting(ctx, s.h)
-		waitForCondition(s.t, 10*time.Second, func() bool { _, busy := s.h.placing.Load(holding{}); return !busy }, "words that waited to go out")
+		s.sends()
 		s.h.tickControls(ctx)
 		s.h.drainPendingMissions(ctx)
 		s.takesUp()
@@ -424,6 +423,13 @@ func (s *site) settle() {
 			s.t.Fatal("它一直停不下来")
 		}
 	}
+}
+
+// sends has Alex send the words that waited for the device.
+func (s *site) sends() {
+	s.t.Helper()
+	sendWaiting(s.t.Context(), s.h)
+	waitForCondition(s.t, 10*time.Second, func() bool { _, busy := s.h.placing.Load(holding{}); return !busy }, "words that waited to go out")
 }
 
 // coming are the turns Alex has yet to send.
@@ -579,7 +585,9 @@ func (s *site) back() {
 	s.t.Helper()
 	s.mac.connect(s.active()...)
 	s.up = true
-	s.beat()
+	s.sends() // or Alex does so by itself in the middle of the heartbeat, and misses the turn in it
+	s.takesUp()
+	s.beat(s.coming()...)
 	for _, ev := range s.unheard {
 		s.arrives(ev)
 	}
