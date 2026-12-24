@@ -483,3 +483,62 @@ func TestFeishuGoesOnWithTheHalfAfterARestart(t *testing.T) {
 		shows("手册分三章，\n")
 	}
 }
+
+// An executor that goes on in its own conversation has no record of the answer it
+// was cut off in, and wrote another story when told to go on.
+func TestTheExecutorIsShownWhatItHadWritten(t *testing.T) {
+	const half = "葛师傅在巷口修了四十年钟表，柜台上的零件从来不少一颗。直到那年春天，窗台上落下一只喜鹊，"
+	const full = "喜鹊爱叼亮的东西，叼回去垫窝。钥匙、戒指、手表里的齿轮，它都当成宝贝，藏得很深，谁也找不着。"
+	const asked, goOn = "讲一个修钟表的老头和喜鹊的故事", "继续"
+	claude := map[string]any{"harness": "cc"}
+	for _, c := range []struct {
+		name string
+		half string
+		then func(k *talk, cmd protocol.DispatchCommandParams)
+		more map[string]any
+		want int
+	}{
+		{"cut off", half, nil, nil, 1},
+		{"a few words", "从前，", nil, nil, 0},
+		{"answered since", half, func(k *talk, _ protocol.DispatchCommandParams) {
+			k.answers(k.send("先说说喜鹊", nil, nil), full)
+		}, nil, 0},
+		{"it was not the one who wrote it", half, func(k *talk, _ protocol.DispatchCommandParams) {
+			k.fails(k.send("换你来", claude, nil), string(domain.ErrProtocol), "signal: killed")
+		}, claude, 0},
+		{"taken back", half, func(k *talk, _ protocol.DispatchCommandParams) { k.recall(asked) }, nil, 0},
+		{"another executor, whose note has it", half, nil, claude, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			k := newTalk(t)
+			cmd := k.send(asked, nil, nil)
+			k.starts(cmd)
+			k.event(cmd, protocol.EventAssistantDelta, map[string]any{"text": c.half, "part": "1"})
+			k.event(cmd, protocol.EventSessionError, map[string]any{"error_class": domain.ErrProtocol, "message": "signal: killed", "stopped": true})
+			if c.then != nil {
+				c.then(k, cmd)
+			}
+			got := k.send(goOn, c.more, nil)
+			if n := strings.Count(got.LedgerBlock, strings.TrimSpace(c.half)); n != c.want || c.want == 0 && strings.Contains(got.LedgerBlock, "没写完的回答") {
+				t.Errorf("shown %d times in\n%s", n, got.LedgerBlock)
+			}
+			if got.UserPrompt != goOn {
+				t.Errorf("the owner said %q", got.UserPrompt)
+			}
+		})
+	}
+	t.Run("words that cut in", func(t *testing.T) {
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac")
+		res := chat(t, h, asked, nil)
+		mac.says(mac.dispatched(1), "1", half)
+		tell(t, h, res.ThreadID, "明天星期几", nil)
+		var p protocol.SteerTurnParams
+		if mac.wait(protocol.MethodSteerTurn, 1, &p); !strings.HasPrefix(p.Prompt, "明天星期几\n\n") || strings.Count(p.Prompt, half) != 1 {
+			t.Fatalf("told %q", p.Prompt)
+		}
+		if said := openThread(t, h, res.ThreadID).said(); !strings.Contains(said, "user: 明天星期几\n") && !strings.HasSuffix(said, "user: 明天星期几") {
+			t.Fatalf("the page shows\n%s", said)
+		}
+	})
+}
