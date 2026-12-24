@@ -24,7 +24,15 @@ type OutboxPayload struct {
 	ChatType       string `json:"chat_type,omitempty"`
 	Text           string `json:"text,omitempty"`
 
-	Shown feishuShown `json:"shown,omitzero"`
+	Kept  *feishuKept       `json:"kept,omitempty"`  // the message itself, until something has come of it
+	With  string            `json:"with,omitempty"`  // the message it was put together with, which gets the answer
+	About []domain.ThreadID `json:"about,omitempty"` // the conversations a progress answer lists
+	Card  string            `json:"card,omitempty"`  // the message with what Alex says about it by itself: a question, or how a stop goes
+	Stops []feishuStop      `json:"stops,omitempty"` // what it stopped
+	Shown feishuShown       `json:"shown,omitzero"`
+
+	Parts    map[string]string `json:"parts,omitempty"`    // the files that came in other messages, and in which
+	Recalled string            `json:"recalled,omitempty"` // the message whose author took it back, and is asked whether to stop its work
 }
 
 // OutboxWorkerConfig configures polling, retry count, and exponential backoff for OutboxWorker.
@@ -50,6 +58,7 @@ type OutboxDrainStats struct {
 type OutboxWorker struct {
 	botFn    func(context.Context, string) FeishuClient
 	settle   func(context.Context, FeishuRichClient, domain.OutboxEntry, OutboxPayload) error // brings what the owner sees of a message to its end
+	follow   func(context.Context, FeishuRichClient, domain.OutboxEntry, OutboxPayload)       // looks whether what was to stop has stopped
 	store    *store.Store
 	senderFn func(ctx context.Context) FeishuClient
 	cfg      OutboxWorkerConfig
@@ -213,6 +222,9 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			}
 		}
 		if strings.TrimSpace(payload.Text) == "" {
+			if rich, ok := client.(FeishuRichClient); ok && payload.Card != "" && (len(payload.Stops) > 0 || payload.Recalled != "") && w.follow != nil {
+				w.follow(ctx, rich, entry, payload)
+			}
 			// Waiting for assistant reply text to be attached.
 			stats.Skipped++
 			continue
@@ -224,6 +236,10 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			continue
 		}
 
+		key := entry.IdempotencyKey
+		if payload.Shown.Again > 0 && key != "" {
+			key += fmt.Sprint(":", payload.Shown.Again)
+		}
 		now := w.now()
 		w.mu.Lock()
 		if w.inFlight[entry.ID] {
@@ -231,7 +247,7 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			stats.Skipped++
 			continue
 		}
-		if entry.IdempotencyKey != "" && w.sentKeys[entry.IdempotencyKey] {
+		if key != "" && w.sentKeys[key] {
 			w.mu.Unlock()
 			if updated, _ := w.store.UpdateOutboxStatus(ctx, entry.ID, "sent", entry.RetryCount); updated {
 				stats.Sent++
@@ -254,7 +270,7 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 		if settles {
 			sendErr = w.settle(ctx, richCli, entry, payload)
 		} else if ok && strings.TrimSpace(payload.ChatType) != "" {
-			sendErr = richCli.ReplyRichText(ctx, payload.ChatID, payload.ReplyTo, payload.ChatType, payload.Text, entry.IdempotencyKey)
+			sendErr = richCli.ReplyRichText(ctx, payload.ChatID, payload.ReplyTo, payload.ChatType, payload.Text, key)
 		} else {
 			sendErr = client.ReplyMessage(ctx, payload.ChatID, payload.ReplyTo, payload.Text)
 		}
@@ -266,8 +282,8 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			return stats, ctx.Err()
 		}
 		if sendErr == nil {
-			if entry.IdempotencyKey != "" {
-				w.sentKeys[entry.IdempotencyKey] = true
+			if key != "" {
+				w.sentKeys[key] = true
 			}
 			delete(w.nextAttempt, entry.ID)
 			w.mu.Unlock()
@@ -348,6 +364,9 @@ func (h *Hub) ensureOutboxWorker() *OutboxWorker {
 		h.outboxWorker.botFn = h.botClient
 		h.outboxWorker.settle = func(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) error {
 			return h.feishuLive.settle(ctx, client, row, p)
+		}
+		h.outboxWorker.follow = func(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) {
+			followStop(ctx, h, client, row, p)
 		}
 	}
 	return h.outboxWorker

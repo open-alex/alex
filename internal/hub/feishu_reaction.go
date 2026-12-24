@@ -101,17 +101,15 @@ func (t *feishuReactionTracker) slot(originMessageID string) *feishuReactionSlot
 // SetState transitions the bot's reaction on originMessageID to state.
 // Best-effort: API errors are swallowed so reactions never block the main reply flow.
 func (t *feishuReactionTracker) SetState(ctx context.Context, client FeishuRichClient, originMessageID string, state FeishuReactionState) {
-	t.setWhile(ctx, client, originMessageID, state, func() bool { return true })
+	t.setWhile(ctx, client, originMessageID, state, always)
 }
+
+func always() bool { return true }
 
 // setWhile is SetState for what may be out of date once the marks before it are
 // through. It reports whether it still held.
 func (t *feishuReactionTracker) setWhile(ctx context.Context, client FeishuRichClient, originMessageID string, state FeishuReactionState, holds func() bool) bool {
-	if client == nil || !isValidFeishuMessageID(originMessageID) {
-		return true
-	}
-	emoji := feishuStatusEmoji(state)
-	if emoji == "" && state != FeishuReactionStopped {
+	if client == nil || !isValidFeishuMessageID(originMessageID) || feishuStatusEmoji(state) == "" && state != FeishuReactionStopped {
 		return true
 	}
 	s := t.slot(originMessageID)
@@ -120,6 +118,24 @@ func (t *feishuReactionTracker) setWhile(ctx context.Context, client FeishuRichC
 	case <-ctx.Done():
 		return true
 	}
+	return t.change(ctx, client, s, originMessageID, state, holds)
+}
+
+// first is for the mark that says a message has been heard. It takes the first
+// place in line at once, and what it returns makes the change: the answer may be
+// done before Feishu has taken this one.
+func (t *feishuReactionTracker) first(ctx context.Context, client FeishuRichClient, originMessageID string) (put func()) {
+	s := t.slot(originMessageID)
+	select {
+	case s.gate <- struct{}{}:
+		return func() { t.change(ctx, client, s, originMessageID, FeishuReactionProcessing, always) }
+	default:
+		return func() {} // it is being marked already
+	}
+}
+
+// change is made by whoever has the gate of a message, and opens it again.
+func (t *feishuReactionTracker) change(ctx context.Context, client FeishuRichClient, s *feishuReactionSlot, originMessageID string, state FeishuReactionState, holds func() bool) bool {
 	defer func() { <-s.gate }()
 	if ctx.Err() != nil {
 		return true // the number of the last mark is kept for the next process
@@ -127,13 +143,14 @@ func (t *feishuReactionTracker) setWhile(ctx context.Context, client FeishuRichC
 	if !holds() {
 		return false
 	}
+	emoji := feishuStatusEmoji(state)
 
 	t.mu.Lock()
 	prevID := s.reactionID
 	prevEmoji := s.emoji
 	t.mu.Unlock()
 
-	if prevEmoji == emoji && prevID != "" {
+	if emoji != "" && prevEmoji == emoji && prevID != "" {
 		return true
 	}
 

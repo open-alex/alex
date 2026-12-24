@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
-
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -22,20 +20,20 @@ func ownerPhone(t *testing.T) (h *Hub, mac *stopDevice, mock *mockFeishuOpenAPI,
 	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}}, "is_default": true}, nil); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	conn := h.buildOpenLarkEventDispatcher(h.GetFeishuConfig(t.Context()), "")
+	conn := connectFeishu(t, h)
 	return h, mac, mock, func(id, parent, root, text string) {
 		t.Helper()
 		feishuQuotes(t, conn, id, parent, root, text)
 	}
 }
 
-func feishuQuotes(t *testing.T, conn *dispatcher.EventDispatcher, id, parent, root, text string) {
+func feishuQuotes(t *testing.T, conn *feishuWire, id, parent, root, text string) {
 	t.Helper()
 	content, _ := json.Marshal(map[string]string{"text": text})
 	raw, _ := json.Marshal(map[string]any{"schema": "2.0", "header": map[string]any{"event_id": "evt_" + id, "event_type": "im.message.receive_v1"},
 		"event": map[string]any{"sender": map[string]any{"sender_id": map[string]any{"open_id": "ou_owner"}, "sender_type": "user"},
 			"message": map[string]any{"message_id": id, "parent_id": parent, "root_id": root, "chat_id": "oc_dm", "chat_type": "p2p", "message_type": "text", "content": string(content), "create_time": fmt.Sprint(time.Now().UnixMilli())}}})
-	if _, err := conn.Do(t.Context(), raw); err != nil {
+	if err := conn.deliver(t, string(raw)); err != nil {
 		t.Fatal(err)
 	}
 }

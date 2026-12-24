@@ -812,10 +812,15 @@ func TestWhatAWaitLeadsToReachesFeishu(t *testing.T) {
 	}
 	arrives := func(t *testing.T, h *Hub, mock *mockFeishuOpenAPI, texts ...string) {
 		t.Helper()
-		for range 3 { // sending again must not repeat it
+		drain := func() {
 			if _, err := h.DrainOutboxOnce(t.Context()); err != nil {
 				t.Fatal(err)
 			}
+		}
+		// The end of the first turn may be what takes the next step, at its own pace.
+		waitForCondition(t, 5*time.Second, func() bool { drain(); return sentToFeishu(mock, texts...) > 0 }, texts[0])
+		for range 3 { // sending again must not repeat it
+			drain()
 		}
 		if n := sentToFeishu(mock, texts...); n != 1 {
 			t.Fatalf("%q reached Feishu %d times", texts, n)

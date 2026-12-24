@@ -739,6 +739,13 @@ func tryRewriteFeishuInlineLink(line string, bracketIdx int, opts feishuCardMDOp
 	if opts.StripInternalLinks && isFeishuInternalLink(dest, opts.WebBaseURL) {
 		return label, endIdx, true
 	}
+	if onDevice(dest) {
+		path := "`" + feishuSanitizeInlineCode(dest) + "`"
+		if strings.Trim(label, "`") == dest {
+			return path, endIdx, true
+		}
+		return label + " " + path, endIdx, true
+	}
 	if opts.WrapLink == nil {
 		return "", 0, false
 	}

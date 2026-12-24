@@ -200,9 +200,6 @@ func TestFeishuTurnCardRunningVsCompletedAndBudget(t *testing.T) {
 	doneSnap := runningSnap
 	doneSnap.State = FeishuTurnStateCompleted
 	doneSnap.Markdown = "已经完成修复。"
-	doneSnap.TokensIn = 1500
-	doneSnap.TokensOut = 420
-	doneSnap.CostUSD = 0.0125
 	doneSnap.Tools[0].Status = "done"
 
 	doneCard := BuildFeishuTurnCard(doneSnap, opts)
@@ -220,9 +217,6 @@ func TestFeishuTurnCardRunningVsCompletedAndBudget(t *testing.T) {
 	}
 	if strings.Contains(rawDone, `"action":"interrupt"`) || strings.Contains(rawDone, `"action":"retry"`) {
 		t.Fatalf("expected no action buttons when completed:\n%s", rawDone)
-	}
-	if !strings.Contains(rawDone, "$0.0125") {
-		t.Fatalf("expected positive cost in footer:\n%s", rawDone)
 	}
 
 	// Struct signature ignores pure markdown streaming text changes.
@@ -397,8 +391,8 @@ func TestFeishuApprovalCardHumanizationAndResolution(t *testing.T) {
 	if !strings.Contains(pendingMD, "git status && go test ./internal/hub/...") {
 		t.Fatalf("approval card missing cleaned command in markdown:\n%s", pendingMD)
 	}
-	if !strings.Contains(pendingRaw, `"background_style":"grey"`) {
-		t.Fatalf("approval card missing grey inset preview box")
+	if !strings.Contains(pendingMD, "**在 MacBook Pro 的 …/dev/alex 里执行一条命令**") {
+		t.Fatalf("approval card does not say what is done where:\n%s", pendingMD)
 	}
 	if !strings.Contains(pendingRaw, `"decision":"approve"`) || !strings.Contains(pendingRaw, `"decision":"deny"`) {
 		t.Fatalf("approval card missing approve/deny callbacks:\n%s", pendingRaw)

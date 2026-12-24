@@ -101,7 +101,7 @@ func TestFeishuSpeaksTheChosenLanguage(t *testing.T) {
 	mac.event(cmd.SessionID, protocol.EventToolStarted, map[string]any{"id": "one", "tool": "mcp__alex__alex_read_file_scoped", "target": "README.md", "kind": "file"})
 	english("Read file")
 	ask(cmd, "apr_yes", `{"command":"git push origin main","cwd":"/srv"}`)
-	english("Waiting for you", "Approve", "Deny", "Run command")
+	english("Waiting for you", "Approve", "Deny", "Run a command in /srv on ")
 	tap("apr_yes", "approve", "Approved")
 	ask(cmd, "apr_no", `{"tool":"write","args":{"path":"a.txt","content":"hello"}}`)
 	english("Write file: a.txt", "Content to write", "hello")

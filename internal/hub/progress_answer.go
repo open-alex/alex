@@ -31,7 +31,11 @@ func answerProgress(ctx context.Context, h *Hub, req SendRequest, mid domain.Mis
 	kept := answer
 	if answer == "" {
 		if owner {
-			answer = h.progressSummary(ctx, req.feishuRoute == nil)
+			var about []domain.ThreadID
+			answer, about = h.progressSummary(ctx, req.feishuRoute == nil)
+			if req.feishuRoute != nil {
+				req.feishuRoute.About = about // for who replies to the card, see findQuote
+			}
 		} else {
 			answer = conversationsSummary(seen)
 		}

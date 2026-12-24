@@ -183,13 +183,13 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 // Claim before send. After this transition the original command must never
 // be sent again on the basis of missing acknowledgement alone.
 func (s *Store) ClaimDelivery(ctx context.Context, id string) error {
-	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=? WHERE id=? AND delivery='queued' AND status='in_flight'`, nowRFC3339(), id)
+	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=? WHERE id=? AND delivery='queued' AND status='in_flight' AND json_extract(item,'$.unqueued') IS NULL`, nowRFC3339(), id)
 	if err != nil {
 		return err
 	}
 	if n, _ := r.RowsAffected(); n != 1 {
 		var stopped bool
-		if err = s.reader.QueryRowContext(ctx, `SELECT json_extract(item,'$.stop_requested_at') IS NOT NULL FROM instructions WHERE id=?`, id).Scan(&stopped); err == nil && stopped {
+		if err = s.reader.QueryRowContext(ctx, `SELECT coalesce(json_extract(item,'$.stop_requested_at'),json_extract(item,'$.unqueued')) IS NOT NULL FROM instructions WHERE id=?`, id).Scan(&stopped); err == nil && stopped {
 			return ErrStopped
 		}
 		return fmt.Errorf("delivery %s is no longer queued", id)
@@ -197,7 +197,18 @@ func (s *Store) ClaimDelivery(ctx context.Context, id string) error {
 	return nil
 }
 
-// ErrStopped means the owner's stop reached a queued turn before its dispatch.
+// Unqueue keeps a queued turn from being sent, and reports false if it was not
+// queued any more. The caller closes it.
+func (s *Store) Unqueue(ctx context.Context, id string) (bool, error) {
+	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET updated_at=?,item=json_set(item,'$.unqueued',json('true')) WHERE id=? AND delivery='queued' AND status='in_flight'`, nowRFC3339(), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n == 1, err
+}
+
+// ErrStopped means a queued turn was taken back before its dispatch.
 var ErrStopped = say.Errorf("已停止，这一轮没有开始")
 
 // RequestStop leaves the owner's stop on a turn until that turn ends, across
@@ -417,7 +428,7 @@ func (s *Store) MoveFollowup(ctx context.Context, f Followup, from ...string) (b
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=?,updated_at=? WHERE id=? AND source='followup' AND status IN (SELECT value FROM json_each(?))`, string(raw), nowRFC3339(), f.ID, string(states))
+	res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=?,queue_json=?,updated_at=? WHERE id=? AND source='followup' AND status IN (SELECT value FROM json_each(?))`, string(raw), f.Request, nowRFC3339(), f.ID, string(states))
 	if err != nil {
 		return false, err
 	}

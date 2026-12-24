@@ -137,9 +137,21 @@ func scanRoutes(rows *sql.Rows, err error) ([]Route, error) {
 }
 
 // ReopenOutbox gives an answered message its answer row back, because the
-// answer was a question and the owner replied to it.
-func (s *Store) ReopenOutbox(ctx context.Context, id domain.OutboxID) error {
-	_, err := s.writer.ExecContext(ctx, `UPDATE outbox SET status='pending', retry_count=0, payload_json=json_remove(payload_json,'$.text'), updated_at=? WHERE id=? AND status='sent'`, nowRFC3339(), string(id))
+// answer was a question and the owner replied to it, or because it is sent after
+// all once it was said that it is not. It counts how often, since Feishu shows
+// nothing that comes under a number it has seen.
+func (s *Store) ReopenOutbox(ctx context.Context, id domain.OutboxID) (again int, err error) {
+	err = s.writer.QueryRowContext(ctx, `UPDATE outbox SET status='pending', retry_count=0, updated_at=?,
+ payload_json=json_set(json_remove(payload_json,'$.text','$.shown.state'),'$.shown.again',coalesce(json_extract(payload_json,'$.shown.again'),0)+1) WHERE id=?
+ RETURNING json_extract(payload_json,'$.shown.again')`, nowRFC3339(), string(id)).Scan(&again)
+	return again, err
+}
+
+// CloseOutbox settles a row with what one of its answers came to, unless it was
+// opened again since for another one.
+func (s *Store) CloseOutbox(ctx context.Context, id domain.OutboxID, status string, again int) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE outbox SET status=?, retry_count=0, updated_at=?
+ WHERE id=? AND status='pending' AND coalesce(json_extract(payload_json,'$.shown.again'),0)=?`, status, nowRFC3339(), string(id), again)
 	return err
 }
 

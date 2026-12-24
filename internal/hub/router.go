@@ -73,9 +73,11 @@ type place struct {
 // reachable lists the latest conversations a sentence may go to, latest first.
 func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place, error) {
 	live, err := h.store.LiveTurns(ctx, "")
-	if err != nil {
+	again, e := notBegun(ctx, h, "")
+	if err = cmp.Or(err, e); err != nil {
 		return nil, err
 	}
+	live = append(live, again...)
 	route := req.feishuRoute
 	var threads, here []domain.Thread // here is what was said in this Feishu chat before
 	if route == nil {
@@ -157,7 +159,7 @@ func saidHere(ctx context.Context, h *Hub, route *OutboxPayload, limit int) ([]d
 // and what he points at.
 func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Thread, live []store.Delivery, most int) ([]domain.Thread, error) {
 	threads := slices.Clone(here)
-	pointed := []domain.ThreadID{domain.ThreadID(threadIDRe.FindString(req.Prompt)), req.quoted.thread()}
+	pointed := append(req.quoted.about(), domain.ThreadID(threadIDRe.FindString(req.Prompt)), req.quoted.thread())
 	more := slices.Clone(pointed)
 	if req.feishuRoute.ChatType == "p2p" && h.verifiedOwner(ctx, req.ownerBinding) {
 		page, err := h.store.ListPageThreads(ctx, most)
@@ -339,7 +341,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		// What others can read is no place for a guess, and what they wrote
 		// there is not for the classifier to go by.
 		near := nearest(slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared || p.aside && !p.running }), 8)
-		if ask := whichQuoted(req, near); ask != nil && mine {
+		if ask := whichQuoted(req, places); ask != nil && mine {
 			log.By, log.Choice, log.Sure = byRule, "quote", 0
 			return askWhere(ctx, h, req, log, places, *ask)
 		}
@@ -522,9 +524,14 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 	}
 	res := SendResult{RouteAction: "stopped", StatusText: say.T("现在没有在跑的任务。")}
 	said, failures := make([]string, len(running)), make([]error, len(running))
+	routes := make([]OutboxPayload, len(running))
 	var all sync.WaitGroup // none of them waits for another to end
 	for i, id := range running {
 		copied := req
+		if req.feishuRoute != nil {
+			routes[i] = *req.feishuRoute
+			copied.feishuRoute = &routes[i]
+		}
 		all.Go(func() {
 			one, err := stopNamed(ctx, h, copied, id, nil)
 			if failures[i] = err; err != nil {
@@ -535,6 +542,11 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 		req.ExternalMsgID = "" // the message is one, its copies are not it
 	}
 	all.Wait()
+	if route := req.feishuRoute; route != nil {
+		for _, r := range routes {
+			route.Stops = append(route.Stops, r.Stops...)
+		}
+	}
 	failed := cmp.Or(failures...)
 	if len(said) > 0 {
 		th, err := h.store.GetThread(ctx, running[len(running)-1])
@@ -825,10 +837,11 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 	}
 	if verb, _ := decide.Target(choice); verb == decide.Stop || verb == decide.StopAll {
 		live, err := h.store.LiveTurns(ctx, "")
-		if err != nil {
+		again, e := notBegun(ctx, h, "")
+		if err = cmp.Or(err, e); err != nil {
 			return SendResult{}, req, err
 		}
-		left := meant(ctx, h, w, log.At, live)
+		left := meant(ctx, h, w, log.At, append(live, again...))
 		for i := range places {
 			places[i].running = slices.ContainsFunc(left, func(d store.Delivery) bool { return d.Item.ThreadID == places[i].ID })
 		}

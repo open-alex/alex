@@ -271,6 +271,13 @@ func TestStoppingARepeatedReminderEndsIt(t *testing.T) {
 			if got := k.lastWords(); got != want {
 				t.Errorf("the conversation says %q", got)
 			}
+			if row, err := k.h.store.OutboxByKey(t.Context(), "feishu-reply-om_stop"); err == nil {
+				var p OutboxPayload
+				_ = json.Unmarshal([]byte(row.PayloadJSON), &p)
+				if card, _ := howStopsGo(t.Context(), k.h, p.Stops); card != title+want {
+					t.Errorf("the card in Feishu says %q", card)
+				}
+			}
 			if tc.rings {
 				k.due()
 				return

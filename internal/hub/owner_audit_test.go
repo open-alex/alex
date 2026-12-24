@@ -184,7 +184,7 @@ func TestDeliveryRequiresCurrentDistinctChecks(t *testing.T) {
 		if err != nil || d.Verified != (tc.missing == 0) || d.Unchecked != tc.missing || d.Passed != 1 || d.Checklist != nil {
 			t.Fatalf("workspace %+v: %+v %v", tc, d, err)
 		}
-		if tc.missing > 0 && !strings.Contains(h.progressSummary(ctx, true), "条验收条件未勾选") {
+		if tc.missing > 0 && !strings.Contains(progressText(t, h), "条验收条件未勾选") {
 			t.Errorf("missing acceptance gap for %+v", tc)
 		}
 	}
@@ -402,7 +402,7 @@ func TestVerifiedDMProgressMatchesWebWithoutModel(t *testing.T) {
 	if _, _, err = h.store.CreateMission(ctx, domain.Mission{Title: marker, AgentID: ag.ID}, "核对进度", nil, nil, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	expect := h.progressSummary(ctx, true)
+	expect := progressText(t, h)
 	if !strings.Contains(expect, marker) {
 		t.Fatalf("web missing goal: %s", expect)
 	}

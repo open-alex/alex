@@ -41,7 +41,7 @@ func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) 
 	if _, err := h.store.GetThread(ctx, tid); err != nil {
 		return "", "", err
 	}
-	stopped, asked := false, map[string]bool{}
+	stopped, waited, asked := false, false, map[string]bool{}
 	for {
 		turns, err := h.store.LiveTurns(ctx, tid)
 		if err != nil {
@@ -49,6 +49,17 @@ func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) 
 		}
 		// Another executor may have taken the turn over since the last look.
 		next := slices.IndexFunc(turns, func(d store.Delivery) bool { return !asked[d.Item.ID] })
+		if next < 0 && !waited && ctx.Value(holding{}) == nil {
+			waited = true
+			if again, _ := notBegun(ctx, h, tid); len(again) > 0 {
+				held, release := hold(ctx, h, tid)
+				back := keepBack(held, h, tid)
+				if release(); back && !stopped {
+					return say.T("已停止，还没开始做。"), "", nil
+				}
+				continue // it went out in the meantime
+			}
+		}
 		if next < 0 && !stopped {
 			return say.T("这条对话现在没有在跑的任务。"), "", nil
 		}
@@ -232,9 +243,11 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 		return res, false, nil
 	}
 	running, err := h.store.LiveTurns(ctx, req.ThreadID)
-	if err != nil {
+	again, e := notBegun(ctx, h, req.ThreadID)
+	if err = cmp.Or(err, e); err != nil {
 		return res, true, err
 	}
+	running = append(running, again...)
 	var threads []domain.ThreadID
 	for _, d := range running {
 		if !slices.Contains(threads, d.Item.ThreadID) {
@@ -328,10 +341,14 @@ func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 	if err != nil {
 		return SendResult{}, err
 	}
+	name := nameOfWork(ctx, h, th)
 	if _, err = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: tid, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: req.Prompt, ExternalMsgID: req.ExternalMsgID}); err != nil {
 		return SendResult{}, err
 	}
 	res := SendResult{ChatID: th.ChatID, ThreadID: tid, RouteAction: "stopped"}
+	if req.feishuRoute != nil {
+		h.feishuLive.stopSaid(tid)
+	}
 	text, rest, err := interrupt(ctx, h, tid, "said")
 	if err != nil {
 		return res, err
@@ -348,9 +365,13 @@ func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 	}
 	res.StatusText = andThen(text, rest)
 	if req.ThreadID == "" {
-		res.StatusText = say.T("停的是「%s」。%s", plainLabel(cleanThreadTitle(th.Title), 48), res.StatusText)
+		res.StatusText = say.T("停的是「%s」。%s", name, res.StatusText)
 	}
-	res.StatusText += leftAlone(ctx, h, others)
+	alone := leftAlone(ctx, h, others)
+	res.StatusText += alone
+	if req.feishuRoute != nil && req.ThreadID == "" {
+		req.feishuRoute.Stops = append(req.feishuRoute.Stops, feishuStop{tid, name, rest, alone})
+	}
 	return res, nil
 }
 
@@ -362,7 +383,7 @@ func askWhichToStop(ctx context.Context, h *Hub, threads []domain.ThreadID) (str
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&text, "\n- [%s](%s/c/%s)", plainLabel(cleanThreadTitle(th.Title), 48), webBase(h), id)
+		fmt.Fprintf(&text, "\n- [%s](%s/c/%s)", nameOfWork(ctx, h, th), webBase(h), id)
 	}
 	return text.String(), nil
 }
@@ -410,6 +431,26 @@ func howItStopped(ctx context.Context, h *Hub, sess domain.Session, ev protocol.
 		text = ""
 	}
 	return andThen(text, afterStop(ctx, h, sess.ThreadID, sess.ID, commandID(p.ID, p.Command)))
+}
+
+// stoppedAsking begins the number of a line that says a turn was stopped and
+// what it was still asking for.
+const stoppedAsking = "msg_stopped_"
+
+// saysStopped reports whether the conversation ends with that line. "Stopped"
+// once more tells nothing new.
+func saysStopped(ctx context.Context, h *Hub, tid domain.ThreadID, notice string) bool {
+	var last string
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT id FROM messages WHERE thread_id=? ORDER BY rowid DESC LIMIT 1`, tid).Scan(&last)
+	return err == nil && strings.HasPrefix(last, stoppedAsking) && notice == say.T("已停止。")
+}
+
+// stepEnded is how a step came to its end. One the owner cut off has not failed.
+func stepEnded(ctx context.Context, h *Hub, sid domain.SessionID, status string) string {
+	if status == "error" && errors.Is(stoppedBefore(ctx, h, sid), store.ErrStopped) {
+		return "interrupted"
+	}
+	return cmp.Or(status, "ok")
 }
 
 // stoppedBefore returns store.ErrStopped if the owner stopped a session's turn

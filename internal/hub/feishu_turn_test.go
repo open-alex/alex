@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -57,14 +58,24 @@ func (m *mockFeishuOpenAPI) shows(card string) string {
 	return last
 }
 
-// How often a text reached Feishu under a message, as a new one or in its card.
-func timesTold(m *mockFeishuOpenAPI, text string) (n int) {
-	for _, c := range m.snapshotCalls() {
-		if (strings.HasSuffix(c.Path, "/reply") || c.Method == http.MethodPut || c.Method == http.MethodPatch || c.Path == "/open-apis/im/v1/messages") && strings.Contains(cardWords(c.Body), text) {
-			n++
+// How many places of a chat a text got to: messages of their own, and cards. A card
+// that gets it while the turn runs, and again with its end, is one place.
+func timesTold(m *mockFeishuOpenAPI, text string) int {
+	places := map[string]bool{}
+	for i, c := range m.snapshotCalls() {
+		if c.Known || !strings.Contains(cardWords(c.Body), text) {
+			continue
+		}
+		_, card, _ := strings.Cut(c.Path, "/cards/")
+		card, _, _ = strings.Cut(card, "/")
+		switch {
+		case c.Method == http.MethodPut || c.Method == http.MethodPatch:
+			places[cmp.Or(card, c.Path)] = true
+		case strings.HasSuffix(c.Path, "/reply") || c.Path == "/open-apis/im/v1/messages":
+			places[fmt.Sprint(i)] = true
 		}
 	}
-	return n
+	return len(places)
 }
 
 func pendingRows(t *testing.T, h *Hub) []domain.OutboxEntry {
@@ -167,6 +178,37 @@ func TestPageAnswerNeverFillsAnOldFeishuRow(t *testing.T) {
 	}
 }
 
+// An executor may answer while the card of its turn is still being set up.
+func TestFeishuShowsAnAnswerThatCameBeforeItsCard(t *testing.T) {
+	for _, card := range []bool{false, true} {
+		t.Run(fmt.Sprint("process shown: ", card), func(t *testing.T) {
+			h, mac, mock, _ := ownerPhone(t)
+			showProcess(t, h, card)
+			ctx, cfg := t.Context(), h.GetFeishuConfig(t.Context())
+			ev := FeishuInboundEvent{MessageID: "om_a", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "整理值班手册", ownerBinding: feishuOwnerBinding(cfg)}
+			reply, err := takeFeishuReply(ctx, h, cfg, ev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := h.startFromFeishu(ctx, cfg, ev, reply)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := mac.dispatched(1)
+			if _, err := h.store.AppendMessage(ctx, domain.Message{ThreadID: res.ThreadID, SessionID: res.SessionID, SenderType: "assistant", Content: "手册分三章"}); err != nil {
+				t.Fatal(err)
+			}
+			reply.answer(ctx, cfg, res)
+			waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "the card to be set up")
+			mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+			waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 }, "the end of the turn")
+			if got := mock.under("om_a"); !strings.Contains(got, "手册分三章") || mock.mark("om_a") != "DONE" {
+				t.Fatalf("under the message: %s", got)
+			}
+		})
+	}
+}
+
 // Another session of the same conversation may end while a Feishu card is open.
 func TestFeishuCardTakesOnlyItsOwnTurn(t *testing.T) {
 	h, mac, mock, _ := ownerPhone(t)
@@ -242,7 +284,7 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 		waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "the work to begin")
 		mac.drop()
 		waitForCondition(t, 8*time.Second, func() bool {
-			return strings.Contains(mock.shows("card_ck_1"), "mac 不在线，还不知道做到哪了")
+			return strings.Contains(cardOpened(mock)+mock.shows("card_ck_1"), "mac 不在线，还不知道做到哪了")
 		}, "the card to say so")
 	})
 	t.Run("服务重启后还在排队", func(t *testing.T) {
@@ -356,6 +398,55 @@ func TestFeishuRestartWhileItIsBeingTold(t *testing.T) {
 				t.Errorf("%d cards under the message: %s", n, got)
 			}
 		})
+	}
+}
+
+// What was said while the Hub started stands on the card at once, not only when the
+// next words come.
+func TestFeishuCardCatchesUpAfterARestart(t *testing.T) {
+	h, mac, mock, _ := ownerPhone(t)
+	tellFeishu(t, h, "om_a", "整理值班手册")
+	cmd := mac.dispatched(1)
+	waitForCondition(t, 3*time.Second, func() bool { return keepsCard(t, h, "om_a") }, "the card")
+	h = rebootHub(t, h, mac, cmd.SessionID)
+	mac.says(cmd, "1", "手册分三章")
+	h.StartOutboxWorker(t.Context())
+	t.Cleanup(h.StopOutboxWorker)
+	waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(mock.under("om_a"), "手册分三章") }, "the words on the card")
+}
+
+// An answer that comes just when it is looked for is found with its id or not at
+// all. A card that does not know the id takes it for another one and has it twice.
+func TestAnAnswerIsFoundTogetherWithItsID(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理值班手册", nil)
+	mac.answers(mac.dispatched(1), "手册分三章")
+	waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the answer")
+	said, err := h.store.ListMessages(t.Context(), res.ThreadID, 5)
+	if err != nil || len(said) != 2 {
+		t.Fatalf("%+v %v", said, err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		var err error
+		for i := 0; i < 300 && err == nil; i++ { // it comes and goes
+			_, err = h.store.Writer().Exec(`UPDATE messages SET recalled=1-recalled WHERE sender_type='assistant'`)
+		}
+		done <- err
+	}()
+	for {
+		if id, text, _, _ := answerTo(t.Context(), h, said[0]); (id == "") != (text == "") {
+			t.Fatalf("id %q goes with %q", id, text)
+		}
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+			return
+		default:
+		}
 	}
 }
 

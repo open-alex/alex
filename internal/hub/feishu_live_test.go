@@ -28,6 +28,7 @@ type mockFeishuCall struct {
 	Path   string
 	Query  string
 	Body   string
+	Known  bool // sent before under this number, so it does not show again
 }
 
 type mockFeishuOpenAPI struct {
@@ -125,6 +126,10 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			Query:  r.URL.RawQuery,
 			Body:   bodyStr,
 		})
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reactions") {
+			m.rxSeq++ // counted along with the calls, see mark
+		}
+		reaction, call := m.rxSeq, len(m.calls)-1
 		slow, until := m.slow != "" && strings.HasSuffix(r.URL.Path, m.slow), m.until
 		m.mu.Unlock()
 		if slow && until != nil {
@@ -217,6 +222,7 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			if reqBody.UUID != "" && code == 0 && !fail429 {
 				existingID = m.sentByUUID[reqBody.UUID]
 			}
+			m.calls[call].Known = existingID != ""
 			m.mu.Unlock()
 			if fail429 {
 				w.Header().Set("Retry-After", "0")
@@ -245,7 +251,9 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":%q}}`, id)
 
 		case strings.Contains(r.URL.Path, "/resources/") && m.resourceStatus != 0:
+			w.Header().Set("Content-Type", "image/png")
 			w.WriteHeader(m.resourceStatus)
+			_, _ = io.WriteString(w, "\x89PNG "+r.URL.Path)
 
 		case strings.Contains(r.URL.Path, "/resources/") && m.picture != nil:
 			w.Header().Set("Content-Type", "image/png")
@@ -313,8 +321,7 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
 
 		case strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages/") && strings.HasSuffix(r.URL.Path, "/reactions") && r.Method == http.MethodPost:
-			rid := fmt.Sprintf("rx_%d", atomic.AddInt64(&m.rxSeq, 1))
-			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"reaction_id":%q}}`, rid)
+			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"reaction_id":"rx_%d"}}`, reaction)
 
 		case strings.Contains(r.URL.Path, "/reactions/") && r.Method == http.MethodDelete:
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
@@ -398,8 +405,16 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 			}
 			var msg protocol.WireMessage
 			known := json.Unmarshal(raw, &msg) == nil
+			var answer any
 			if known && msg.Method == protocol.MethodSteerTurn {
-				reply, _ := json.Marshal(protocol.WireMessage{JSONRPC: "2.0", ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)})
+				answer = map[string]bool{"ok": true}
+			} else if known && msg.Method == protocol.MethodNodeRefreshCatalog { // nothing has changed
+				as, _ := h.store.GetNode(r.Context(), "nod_test")
+				answer = protocol.RefreshCatalogResult{Harnesses: as.Harnesses}
+			}
+			if answer != nil {
+				result, _ := json.Marshal(answer)
+				reply, _ := json.Marshal(protocol.WireMessage{JSONRPC: "2.0", ID: msg.ID, Result: result})
 				_ = c.Write(r.Context(), websocket.MessageText, reply)
 			}
 			if dispatch != nil {
@@ -468,6 +483,7 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 	cli.SetWebBaseURL("https://alex.example.com")
 	h.SetFeishuClient(cli)
 	h.publicHubURL = "https://alex.example.com"
+	h.feishuLive.patience = 0
 	return h, cli
 }
 
@@ -507,8 +523,10 @@ func TestFeishuLiveCardKitLifecycleAndNoDoubleSend(t *testing.T) {
 	// Tool started -> immediate full Card.Update.
 	toolPayload, _ := json.Marshal(map[string]any{"id": "trn_1", "tool": "mcp__alex__alex_read_file_scoped", "target": "README.md", "kind": "file"})
 	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventToolStarted, Payload: toolPayload})
-	waitForCondition(t, 3*time.Second, func() bool {
-		return mock.countPathContains("/cardkit/v1/cards/card_ck_1", http.MethodPut) >= 1
+	waitForCondition(t, 3*time.Second, func() bool { // the path of an element begins like that of its card
+		mock.mu.Lock()
+		defer mock.mu.Unlock()
+		return len(mock.cardSeqs) >= 1
 	}, "tool full card update")
 
 	// Final message + completed -> outbox marked sent, trace_overview collapsed, DONE reaction, streaming_mode false.

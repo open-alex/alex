@@ -19,6 +19,7 @@ type FeishuReplyCardInput struct {
 	State        FeishuTurnState
 	ErrorMessage string
 	ThreadID     string
+	Reply        string // the row of what it answers, for the button that asks for it again
 	AllowRetry   bool
 	WebURL       string
 	ChatType     string // "p2p" | "group" | "topic"
@@ -382,6 +383,7 @@ func buildFeishuReplyHeaderElement(rc feishuReplyCardContext, pageNum, pageTotal
 					"value": map[string]any{
 						"action":    "retry",
 						"thread_id": rc.in.ThreadID,
+						"reply":     rc.in.Reply,
 					},
 				}},
 			}
@@ -448,7 +450,7 @@ func buildFeishuReplyCardSummary(rc feishuReplyCardContext, sections []feishuPla
 	}
 	snippet := ""
 	if len(sections) > 0 {
-		snippet = feishuTruncatePlain(stripFeishuInlineMarkdown(strings.ReplaceAll(sections[0].Content, "\n", " ")), 76)
+		snippet = feishuPreview(sections[0].Content, 76)
 	}
 	var base string
 	switch {
@@ -525,7 +527,7 @@ func FeishuCardJSON(card map[string]any) (string, error) {
 // of a turn snapshot so CardKit can skip full-card rebuilds during pure text streaming deltas.
 func FeishuTurnSnapshotStructSig(snap FeishuTurnCardSnapshot) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "s=%s|h=%s|m=%s|t=%s|n=%s|th=%s|ss=%s|err=%s|r=%t|tk=%d|ti=%d|to=%d|c=%.4f|",
+	fmt.Fprintf(&b, "s=%s|h=%s|m=%s|t=%s|n=%s|th=%s|ss=%s|err=%s|r=%t|tk=%d|",
 		snap.State,
 		snap.Harness,
 		snap.Model,
@@ -536,9 +538,6 @@ func FeishuTurnSnapshotStructSig(snap FeishuTurnCardSnapshot) string {
 		snap.ErrorMessage,
 		snap.Restricted,
 		len(snap.Thinking),
-		snap.TokensIn,
-		snap.TokensOut,
-		snap.CostUSD,
 	)
 	for _, tool := range snap.Tools {
 		fmt.Fprintf(&b, "%s:%s:%s:%s:%d:%d|",

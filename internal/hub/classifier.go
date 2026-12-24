@@ -385,8 +385,9 @@ func saysStop(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID
 		return false
 	}
 	live, err := h.store.LiveTurns(ctx, tid)
-	th, e := h.store.GetThread(ctx, tid)
-	if cmp.Or(err, e) != nil || len(live) == 0 {
+	again, e := notBegun(ctx, h, tid)
+	th, e2 := h.store.GetThread(ctx, tid)
+	if cmp.Or(err, e, e2) != nil || len(live)+len(again) == 0 {
 		return false
 	}
 	work, _ := talks(ctx, h, []place{{Thread: th, running: true}})

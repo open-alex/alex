@@ -104,7 +104,30 @@ func TestFeishuScopedGroupDispatch(t *testing.T) {
 }
 
 // feishuSays delivers a message the way the long connection does.
-func feishuSays(t *testing.T, conn *dispatcher.EventDispatcher, id, chat, kind, sender, text string) {
+// feishuWire is Feishu's long connection. A test that sends something over it
+// goes on once Alex has dealt with it, unless it uses the dispatcher itself.
+type feishuWire struct {
+	*dispatcher.EventDispatcher
+	h *Hub
+}
+
+func connectFeishu(t *testing.T, h *Hub) *feishuWire {
+	t.Helper()
+	return &feishuWire{h.buildOpenLarkEventDispatcher(h.GetFeishuConfig(t.Context()), ""), h}
+}
+
+func (w *feishuWire) deliver(t *testing.T, raw string) error {
+	t.Helper()
+	_, err := w.Do(t.Context(), []byte(raw))
+	waitForCondition(t, 10*time.Second, func() bool {
+		w.h.feishuLive.mu.Lock()
+		defer w.h.feishuLive.mu.Unlock()
+		return len(w.h.feishuLive.taken) == 0
+	}, "dealing with what came over the connection")
+	return err
+}
+
+func feishuSays(t *testing.T, conn *feishuWire, id, chat, kind, sender, text string) {
 	t.Helper()
 	content, _ := json.Marshal(map[string]string{"text": text})
 	if err := feishuDelivers(t, conn, id, chat, kind, sender, "text", string(content)); err != nil {
@@ -113,10 +136,9 @@ func feishuSays(t *testing.T, conn *dispatcher.EventDispatcher, id, chat, kind, 
 }
 
 // An error makes Feishu deliver the message again.
-func feishuDelivers(t *testing.T, conn *dispatcher.EventDispatcher, id, chat, kind, sender, msgType, content string) error {
+func feishuDelivers(t *testing.T, conn *feishuWire, id, chat, kind, sender, msgType, content string) error {
 	msg := fmt.Sprintf(`{"schema":"2.0","header":{"event_id":"evt_%s","event_type":"im.message.receive_v1","create_time":"1766130000000","app_id":"cli_test","tenant_key":"tk"},"event":{"sender":{"sender_type":"user","sender_id":{"open_id":%q}},"message":{"message_id":%q,"chat_id":%q,"chat_type":%q,"message_type":%q,"content":%q,"mentions":[{"key":"@_user_1","id":{"open_id":"ou_bot_1"}}]}}}`, id, sender, id, chat, kind, msgType, content)
-	_, err := conn.Do(t.Context(), []byte(msg))
-	return err
+	return conn.deliver(t, msg)
 }
 
 func startedNothing(t *testing.T, h *Hub, mock *mockFeishuOpenAPI) {
@@ -137,7 +159,7 @@ func TestFeishuClosedGroupTellsOnlyTheOwnerOnce(t *testing.T) {
 	mock.createFailures = 1
 	h, _ := setupFeishuHubWithDispatch(t, mock, false, nil)
 	defer h.StopFeishu(context.Background())
-	conn := h.buildOpenLarkEventDispatcher(h.GetFeishuConfig(t.Context()), "")
+	conn := connectFeishu(t, h)
 
 	told := func() (sent []string) {
 		for _, c := range mock.snapshotCalls() {
@@ -185,7 +207,7 @@ func TestFeishuDoesNotGuessInAReminder(t *testing.T) {
 	mock.botInfoFail = true
 	h, _ := setupFeishuHubWithDispatch(t, mock, false, nil)
 	defer h.StopFeishu(context.Background())
-	conn := h.buildOpenLarkEventDispatcher(h.GetFeishuConfig(t.Context()), "")
+	conn := connectFeishu(t, h)
 	feishuSays(t, conn, "om_1", "oc_ops", "group", "ou_colleague", "你好")
 	if told := mock.toldOwner(); len(told) != 0 {
 		t.Fatalf("told the owner about a guess: %q", told)
@@ -442,7 +464,7 @@ func TestFeishuOwnerClaimsTheAccountThatWasRefused(t *testing.T) {
 	if _, err := h.UpdateFeishuConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	conn := h.buildOpenLarkEventDispatcher(cfg, "")
+	conn := connectFeishu(t, h)
 	if st := feishuPageStatus(t, h, nil); !st.NeedsOwner || st.RefusedDM != nil {
 		t.Fatalf("%+v", st)
 	}
@@ -575,10 +597,9 @@ func TestFeishuGroupAnswersOnlyWhenItIsMentioned(t *testing.T) {
 			if err := h.StartFeishu(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			waitForCondition(t, 10*time.Second, func() bool { return slices.Contains(started(t, h), "帮我看下告警") }, "the last event")
-			if got := started(t, h); !slices.Equal(got, tc.want) {
-				t.Errorf("answered %q, want %q", got, tc.want)
-			}
+			waitForCondition(t, 10*time.Second, func() bool {
+				return slices.Equal(started(t, h), slices.Sorted(slices.Values(tc.want)))
+			}, "what it answers")
 			groups, err := feishuGroups(t.Context(), h)
 			var listed []string
 			for _, g := range groups {

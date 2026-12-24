@@ -367,7 +367,11 @@ func noteApproval(ctx context.Context, h *Hub, a domain.Approval, text string) {
 	if err != nil {
 		return
 	}
-	_, _ = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: a.SessionID, SenderType: "system", SenderID: "hub", Direction: "internal",
+	var id domain.MessageID
+	if a.Resolver == "stopped" {
+		id = domain.MessageID(stoppedAsking + a.ID)
+	}
+	_, _ = h.store.AppendMessage(ctx, domain.Message{ID: id, ChatID: th.ChatID, ThreadID: th.ID, SessionID: a.SessionID, SenderType: "system", SenderID: "hub", Direction: "internal",
 		Content: fmt.Sprintf(text, stepInWords(a))})
 }
 
