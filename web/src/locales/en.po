@@ -707,6 +707,10 @@ msgid "<0>{0}</0> 已换取独立设备凭证，正在建立 WSS 连接并上报
 msgstr "<0>{0}</0> has exchanged for its own device credentials and is opening a WSS connection and reporting executor status…"
 
 #: src/components/chat/PermissionModePicker.tsx
+msgid "<0>完全放开：</0>接下来这一句派的事，改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。"
+msgstr "<0>Full access:</0> what your next message starts edits files, runs commands and goes online without asking you, and nothing is checked. It can reach the whole device, not just the current directory."
+
+#: src/components/chat/PermissionModePicker.tsx
 msgid "<0>完全放开：</0>这条对话改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。"
 msgstr "<0>Full access:</0> this chat edits files, runs commands and goes online without asking you, and nothing is checked. It can reach the whole device, not just the current directory."
 

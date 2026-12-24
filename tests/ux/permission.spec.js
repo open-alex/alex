@@ -2,9 +2,11 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture, settingsSection } from "./fixture.js";
+import { asks } from "./tools.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const trigger = (page) => page.locator("[data-perm-trigger]:visible");
@@ -175,6 +177,7 @@ for (const width of [390, 1440]) {
       await pick(page, "bypass");
       const banner = page.locator("[data-bypass-banner]");
       await expect(banner).toContainText("它能动整台设备，不只是当前目录。");
+      await expect(banner).toContainText(path === "/" ? "接下来这一句派的事，改文件" : "这条对话改文件");
       await expect(banner).not.toContainText("就检查并提交");
       await still(page);
       const words = await banner.locator("span").first().boundingBox(), back = await button(banner, "换回来").boundingBox();
@@ -191,7 +194,10 @@ for (const width of [390, 1440]) {
   });
 }
 
-test("首页点了和默认一样的一档，也按它做，哪怕这句归到另一档的对话里", async ({ page }) => {
+// The line in a conversation about a turn that does not have its tier.
+const own = (page, turn, thread) => page.getByText(`这一轮按「${turn}」执行，这条对话仍是「${thread}」。`, { exact: true });
+
+test("首页选的一档只管那一句：放进另一档的旧对话，那条对话不变，也写明这一轮按哪一档", async ({ page }) => {
   await page.goto("/c");
   await pick(page, "default");
   await say(page, "整理值班手册 [FAKE:TIER]");
@@ -201,17 +207,50 @@ test("首页点了和默认一样的一档，也按它做，哪怕这句归到�
   await say(page, thread + " 再加一节交接 [FAKE:TIER]");
   await expect(page).toHaveURL(new RegExp(thread));
   await expect(heard(page, "default")).toHaveCount(2);
+  await expect(page.getByText(/这条对话仍是/)).toHaveCount(0);
   await page.goto("/");
   await expect(trigger(page)).toHaveText("自动");
   await pick(page, "auto");
   await say(page, thread + " 放手做 [FAKE:TIER]");
   await expect(page).toHaveURL(new RegExp(thread));
   await expect(heard(page, "auto")).toBeVisible();
-  await expect(trigger(page)).toHaveText("自动");
+  await expect(own(page, "自动", "询问")).toBeVisible();
+  await expect(trigger(page)).toHaveText("询问");
+  await page.reload();
+  await expect(trigger(page)).toHaveText("询问");
+  await say(page, "核对一遍 [FAKE:TIER]");
+  await expect(heard(page, "default")).toHaveCount(3);
 });
 
-for (const [mode, name] of [["bypass", "完全放开"], ["default", "询问"]]) {
-  test(`首页选了${name}的一句被放错对话，改到别处后，那条对话回到原来的档`, async ({ page, request }) => {
+for (const width of [390, 1440]) {
+  test(width + "px 首页写着询问，这句放进自动的旧对话，就按询问做", async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 880 });
+    const service = await decider({ "把旧的都删了 [FAKE:TIER]": ["say", "整理值班手册"] });
+    try {
+      await useDecider(request, service);
+      await page.goto("/c");
+      await say(page, "整理值班手册");
+      await expect(page.getByText("ack: 整理值班手册")).toBeVisible();
+      const old = page.url();
+      await settle(page, "default");
+      await page.goto("/");
+      await expect(trigger(page)).toHaveText("询问");
+      await say(page, "把旧的都删了 [FAKE:TIER]");
+      await expect(page).toHaveURL(old);
+      await expect(heard(page, "default")).toBeVisible();
+      await expect(own(page, "询问", "自动")).toBeVisible();
+      await expect(trigger(page)).toHaveText("自动");
+      await capture(page, "own-tier");
+      await say(page, "再加一节交接 [FAKE:TIER]");
+      await expect(heard(page, "auto")).toBeVisible();
+    } finally {
+      service.close();
+    }
+  });
+}
+
+for (const [mode, name, then, thenName] of [["bypass", "完全放开", "auto", "自动"], ["default", "询问", "default", "询问"]]) {
+  test(`首页选了${name}的一句被放错对话，那条对话一直是原来的档，改到别处后按${thenName}做`, async ({ page, request }) => {
     const service = await decider({ "把旧的都删了 [FAKE:TIER]": ["say", "整理值班手册"] });
     try {
       await useDecider(request, service);
@@ -224,19 +263,21 @@ for (const [mode, name] of [["bypass", "完全放开"], ["default", "询问"]]) 
       await say(page, "把旧的都删了 [FAKE:TIER]");
       await expect(page).toHaveURL(wrong);
       await expect(heard(page, mode)).toBeVisible();
-      await expect(trigger(page)).toHaveText(name);
+      await expect(own(page, name, "自动")).toBeVisible();
+      await expect(trigger(page)).toHaveText("自动");
+      await expect(page.locator("[data-bypass-banner]")).toHaveCount(0);
       await capture(page, "wrong-place");
 
+      // The pick goes along, but opens nothing that the settings do not.
       await button(page, "改到别的对话").last().click();
       await page.getByRole("dialog", { name: "这句话该去哪儿" }).getByRole("button", { name: "新开一条" }).click();
       await expect(page).not.toHaveURL(wrong);
-      await expect(heard(page, "auto")).toBeVisible();
-      await expect(trigger(page)).toHaveText("自动");
+      await expect(heard(page, then)).toBeVisible();
+      await expect(trigger(page)).toHaveText(thenName);
 
       await page.goto(wrong);
       await expect(page.getByText(/这句话改到了「/)).toBeVisible();
       await expect(trigger(page)).toHaveText("自动");
-      await capture(page, "as-it-was");
       await say(page, "再加一节交接 [FAKE:TIER]");
       await expect(heard(page, "auto")).toBeVisible();
     } finally {
@@ -244,6 +285,30 @@ for (const [mode, name] of [["bypass", "完全放开"], ["default", "询问"]]) 
     }
   });
 }
+
+test("Alex 有事等你决定，答复时选了询问，就按询问接着做，对话也停在询问", async ({ page, request, hubHome }) => {
+  await page.goto("/c");
+  await say(page, asks("等 2 小时后再确认交付物", "wait", { until: "time", seconds: 7200, then: "确认交付物" }));
+  await expect(page.getByText(/已登记等待/)).toBeVisible();
+  const { waiting } = await (await request.get("/api/v1/progress", { headers: { "X-Alex-Web": "1" } })).json();
+  // Its time to ask has come.
+  const db = new DatabaseSync(join(hubHome, "alex.db"));
+  try {
+    expect(db.prepare("UPDATE mission_workspace SET control_json=json_set(control_json,'$.ask_at',?) WHERE mission_id=?")
+      .run(new Date(Date.now() - 2000).toISOString(), waiting[0].mission_id).changes).toBe(1);
+  } finally {
+    db.close();
+  }
+  await page.goto("/c/" + waiting[0].thread_id);
+  await expect(page.getByRole("region", { name: "这件事等你决定" })).toBeVisible();
+  await expect(trigger(page)).toHaveText("自动");
+  await pick(page, "default");
+  await say(page, "把旧的都删了 [FAKE:TIER]");
+  await expect(heard(page, "default")).toBeVisible();
+  await expect(trigger(page)).toHaveText("询问");
+  await page.reload();
+  await expect(trigger(page)).toHaveText("询问");
+});
 
 const tierOf = async (page, ...kinds) => {
   const set = await page.request.put("/api/v1/tiers/workhorse", { headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin }, data: { candidates: kinds.map((harness) => ({ harness })), is_default: true } });
@@ -269,7 +334,7 @@ test("选了询问就不交给不会问的执行器，原来归它的对话换�
     await pick(page, "default");
     await say(page, "再加一节交接 [FAKE:TIER]");
     await expect(heard(page, "default")).toBeVisible();
-    await expect(page.getByText("Antigravity 动手之前不会问你，换了别的执行器接着做")).toBeVisible();
+    await expect(page.getByText(/Antigravity 动手之前不会问你，换到 local 接着做/)).toBeVisible();
     await capture(page, "handed-over");
 
     await button(page, "新建对话").click();
@@ -388,6 +453,38 @@ test.describe("任务在跑时换一档，紧接着再说一句", () => {
       await page.reload();
       await expect(trigger(page)).toHaveText(label);
       await capture(page, "in-the-end");
+    });
+  }
+});
+
+test.describe("没等到结果，换成询问再发同一句", () => {
+  test.use({ claude: slow });
+  for (const from of ["对话里", "首页"]) {
+    test(from + "发的：正在跑的先停下，按询问接着做，话只有一句", async ({ page, hubHome }) => {
+      test.setTimeout(60_000);
+      const turns = () => (existsSync(join(hubHome, "turns")) ? readFileSync(join(hubHome, "turns"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+      const box = page.locator("main textarea:visible");
+      await page.goto(from === "首页" ? "/" : "/c");
+      await tierOf(page, "cc");
+      await page.reload();
+      // It arrives, but the answer to it does not.
+      await page.route(/(chat|intake)\/send$/, async (r) => { await r.fetch(); await r.abort("internetdisconnected"); }, { times: 1 });
+      await say(page, "把旧的都删了");
+      await expect.poll(() => turns().length).toBe(1);
+      await expect(box).toHaveValue("把旧的都删了");
+      await pick(page, "default");
+      await page.getByRole("button", { name: /^(发送消息|发送)$/ }).click();
+      await expect.poll(() => turns().length, { timeout: 20_000 }).toBe(2); // the running one was stopped
+      writeFileSync(join(hubHome, "go"), "");
+      await expect(page).toHaveURL(/\/c\/./);
+      await expect(page.getByText("办好了：把旧的都删了")).toBeVisible({ timeout: 20_000 });
+      expect(turns()).toEqual([["把旧的都删了", "auto"], ["把旧的都删了", "default"]]);
+      await expect(trigger(page)).toHaveText("询问");
+      await page.reload();
+      await expect(page.getByText("办好了：把旧的都删了")).toBeVisible();
+      await expect(page.locator("[data-user-message]")).toHaveText(["把旧的都删了"]);
+      await expect(trigger(page)).toHaveText("询问");
+      await capture(page, "sent-again");
     });
   }
 });

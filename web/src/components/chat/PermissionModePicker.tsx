@@ -184,9 +184,12 @@ export function PermissionModePicker({
 export function BypassRiskBanner({
   onReset,
   onDismiss,
+  once,
 }: {
   onReset: () => void;
   onDismiss?: () => void;
+  /** Picked for the next sentence alone, as on the home page. */
+  once?: boolean;
 }) {
   return (
     <div
@@ -197,9 +200,11 @@ export function BypassRiskBanner({
       {/* On a phone the buttons go below, or the words would be left a narrow strip. */}
       <div className="flex min-w-[min(100%,260px)] flex-1 items-center gap-2">
         <AlertTriangle className="size-3.5 shrink-0" strokeWidth={1.75} />
-        <span className="min-w-0 leading-snug"><Trans>
+        <span className="min-w-0 leading-snug">{once ? <Trans>
+          <strong>完全放开：</strong>接下来这一句派的事，改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。
+        </Trans> : <Trans>
           <strong>完全放开：</strong>这条对话改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。
-        </Trans></span>
+        </Trans>}</span>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         <Button variant="secondary" size="sm" onClick={onReset}>{t`换回来`}</Button>

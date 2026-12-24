@@ -512,6 +512,7 @@ export function OverviewPage() {
         <div className="mx-auto flex max-w-[780px] flex-col gap-2">
           {pickedPerm === "bypass" && chosenPerm !== "bypass" && !bypassDismissed && (
             <BypassRiskBanner
+              once
               onReset={() => setPickedPerm(null)}
               onDismiss={() => setBypassDismissed(true)}
             />
