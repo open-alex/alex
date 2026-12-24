@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -113,15 +112,7 @@ func (s *Store) GetProfile(ctx context.Context, id string) (domain.Profile, erro
 
 // ProfileVersions lists the newest first.
 func (s *Store) ProfileVersions(ctx context.Context, id string) ([]domain.ProfileVersion, error) {
-	return readProfileVersions(ctx, s.reader, id)
-}
-
-func readProfileVersions(ctx context.Context, r instructionReader, id string) ([]domain.ProfileVersion, error) {
-	others, err := readProfiles(ctx, r, `WHERE p.id<>? ORDER BY p.id`, id)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := r.QueryContext(ctx, `SELECT revision,content_json,agent_id,persona_id,sources_with_json,style_with_json,at FROM profile_versions WHERE profile_id=? ORDER BY revision DESC`, id)
+	rows, err := s.reader.QueryContext(ctx, `SELECT revision,content_json,sources_with_json,style_with_json,at FROM profile_versions WHERE profile_id=? ORDER BY revision DESC`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -129,22 +120,13 @@ func readProfileVersions(ctx context.Context, r instructionReader, id string) ([
 	list := []domain.ProfileVersion{}
 	for rows.Next() {
 		var v domain.ProfileVersion
-		var agent domain.AgentID
-		var persona domain.PersonaID
 		var content, sources, style, at string
-		if err = rows.Scan(&v.Revision, &content, &agent, &persona, &sources, &style, &at); err != nil {
+		if err = rows.Scan(&v.Revision, &content, &sources, &style, &at); err != nil {
 			return nil, err
 		}
 		if err = errors.Join(json.Unmarshal([]byte(content), &v.ProfileContent), json.Unmarshal([]byte(sources), &v.SourcesWith), json.Unmarshal([]byte(style), &v.StyleWith)); err != nil {
 			return nil, err
 		}
-		// It can only be shared again as long as nobody has said anything else there since.
-		v.BackSourcesWith = whoHas(others, func(p domain.Profile) bool {
-			return p.AgentID == agent && sameSources(p.ProfileContent, v.ProfileContent)
-		})
-		v.BackStyleWith = whoHas(others, func(p domain.Profile) bool {
-			return p.PersonaID == persona && sameStyle(p.ProfileContent, v.ProfileContent)
-		})
 		v.At = parseTime(at)
 		list = append(list, v)
 	}
@@ -159,14 +141,6 @@ func whoHas(list []domain.Profile, it func(domain.Profile) bool) []domain.Profil
 		}
 	}
 	return who
-}
-
-func sameStyle(a, b domain.ProfileContent) bool {
-	return a.Style == b.Style && reflect.DeepEqual(a.Skills, b.Skills)
-}
-
-func sameSources(a, b domain.ProfileContent) bool {
-	return reflect.DeepEqual(a.Tools, b.Tools) && reflect.DeepEqual(a.Repos, b.Repos) && reflect.DeepEqual(a.Docs, b.Docs)
 }
 
 func (s *Store) CreateProfile(ctx context.Context, in ProfileSave) (domain.Profile, error) {
@@ -185,32 +159,23 @@ func (s *Store) SaveProfile(ctx context.Context, id string, in ProfileSave) (dom
 	})
 }
 
-// ReturnProfile makes an earlier version the newest one. It is about this
-// profile alone, so what it shared then and is not the same any more becomes its own.
+// ReturnProfile makes what an earlier version said the newest one, as this
+// profile's own: going back is about this one alone, whoever shares with it.
 func (s *Store) ReturnProfile(ctx context.Context, id string, base, revision int64) (domain.Profile, error) {
 	return s.writeProfile(ctx, func(tx *sql.Tx) (domain.Profile, error) {
 		now, err := readProfile(ctx, tx, id)
 		if err != nil {
 			return now, err
 		}
-		versions, err := readProfileVersions(ctx, tx, id)
-		if err != nil {
+		var content string
+		if err = tx.QueryRowContext(ctx, `SELECT content_json FROM profile_versions WHERE profile_id=? AND revision=?`, id, revision).Scan(&content); err != nil {
 			return now, err
 		}
-		for _, v := range versions {
-			if v.Revision != revision {
-				continue
-			}
-			in := ProfileSave{ProfileContent: v.ProfileContent, Base: base, StyleOf: ProfileOwn, SourcesOf: ProfileOwn}
-			if len(v.BackStyleWith) > 0 {
-				in.StyleOf = v.BackStyleWith[0].ID
-			}
-			if len(v.BackSourcesWith) > 0 {
-				in.SourcesOf = v.BackSourcesWith[0].ID
-			}
-			return saveProfile(ctx, tx, now, in)
+		in := ProfileSave{Base: base, StyleOf: ProfileOwn, SourcesOf: ProfileOwn}
+		if err = json.Unmarshal([]byte(content), &in.ProfileContent); err != nil {
+			return now, err
 		}
-		return now, sql.ErrNoRows
+		return saveProfile(ctx, tx, now, in)
 	})
 }
 

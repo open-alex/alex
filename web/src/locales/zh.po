@@ -2984,7 +2984,7 @@ msgstr "和{0}共用，这里一改，对方也变。"
 msgid "和{0}共用工具和资料"
 msgstr "和{0}共用工具和资料"
 
-#. placeholder {0}: quote(sharers)
+#. placeholder {0}: quote(shared)
 #: src/pages/ProfileEditor.tsx
 msgid "和{0}共用的部分留给对方。"
 msgstr "和{0}共用的部分留给对方。"
@@ -9019,25 +9019,10 @@ msgstr "退出登录"
 msgid "退回"
 msgstr "退回"
 
-#. placeholder {0}: called(sources.lost)
+#. placeholder {0}: quote(parted)
 #: src/pages/ProfileEditor.tsx
-msgid "退回后工具和资料不再和{0}共用。"
-msgstr "退回后工具和资料不再和{0}共用。"
-
-#. placeholder {0}: called(sources.again)
-#: src/pages/ProfileEditor.tsx
-msgid "退回后工具和资料又和{0}共用，改哪边两边都变。"
-msgstr "退回后工具和资料又和{0}共用，改哪边两边都变。"
-
-#. placeholder {0}: called(style.lost)
-#: src/pages/ProfileEditor.tsx
-msgid "退回后说话方式不再和{0}共用。"
-msgstr "退回后说话方式不再和{0}共用。"
-
-#. placeholder {0}: called(style.again)
-#: src/pages/ProfileEditor.tsx
-msgid "退回后说话方式又和{0}共用，改哪边两边都变。"
-msgstr "退回后说话方式又和{0}共用，改哪边两边都变。"
+msgid "退回后是自己的一份，不再和{0}共用。"
+msgstr "退回后是自己的一份，不再和{0}共用。"
 
 #. placeholder {0}: v.revision
 #: src/pages/ProfileEditor.tsx

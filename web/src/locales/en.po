@@ -2984,7 +2984,7 @@ msgstr "Shared with {0}. A change here changes it there too."
 msgid "和{0}共用工具和资料"
 msgstr "Shares tools and material with {0}"
 
-#. placeholder {0}: quote(sharers)
+#. placeholder {0}: quote(shared)
 #: src/pages/ProfileEditor.tsx
 msgid "和{0}共用的部分留给对方。"
 msgstr "What it shares with {0} stays with them."
@@ -9019,25 +9019,10 @@ msgstr "Sign out"
 msgid "退回"
 msgstr "Go back"
 
-#. placeholder {0}: called(sources.lost)
+#. placeholder {0}: quote(parted)
 #: src/pages/ProfileEditor.tsx
-msgid "退回后工具和资料不再和{0}共用。"
-msgstr "After going back, tools and material are no longer shared with {0}."
-
-#. placeholder {0}: called(sources.again)
-#: src/pages/ProfileEditor.tsx
-msgid "退回后工具和资料又和{0}共用，改哪边两边都变。"
-msgstr "After going back, tools and material are shared with {0} again. A change on either side counts for both."
-
-#. placeholder {0}: called(style.lost)
-#: src/pages/ProfileEditor.tsx
-msgid "退回后说话方式不再和{0}共用。"
-msgstr "After going back, the way it talks is no longer shared with {0}."
-
-#. placeholder {0}: called(style.again)
-#: src/pages/ProfileEditor.tsx
-msgid "退回后说话方式又和{0}共用，改哪边两边都变。"
-msgstr "After going back, the way it talks is shared with {0} again. A change on either side counts for both."
+msgid "退回后是自己的一份，不再和{0}共用。"
+msgstr "After going back it is on its own and no longer shares with {0}."
 
 #. placeholder {0}: v.revision
 #: src/pages/ProfileEditor.tsx

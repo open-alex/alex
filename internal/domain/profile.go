@@ -61,14 +61,11 @@ type Profile struct {
 	UpdatedAt time.Time
 }
 
-// ProfileVersion also says with whom the profile shared either half then, and
-// with whom it would if the owner went back to it now.
+// ProfileVersion also says with whom the profile shared either half then.
 type ProfileVersion struct {
 	ProfileContent
-	Revision        int64         `json:"revision"`
-	At              time.Time     `json:"at"`
-	StyleWith       []ProfileItem `json:"style_with"`
-	SourcesWith     []ProfileItem `json:"sources_with"`
-	BackStyleWith   []ProfileItem `json:"back_style_with"`
-	BackSourcesWith []ProfileItem `json:"back_sources_with"`
+	Revision    int64         `json:"revision"`
+	At          time.Time     `json:"at"`
+	StyleWith   []ProfileItem `json:"style_with"`
+	SourcesWith []ProfileItem `json:"sources_with"`
 }

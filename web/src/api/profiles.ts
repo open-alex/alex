@@ -42,14 +42,12 @@ export interface ProfileInfo extends ProfileContent {
   bot?: ProfileBotState;
 }
 
-/** style_with 和 sources_with 是当时和谁共用，back_ 开头的是现在退回去会和谁共用。 */
+/** style_with 和 sources_with 是当时和谁共用。 */
 export interface ProfileVersion extends ProfileContent {
   revision: number;
   at: string;
   style_with: ProfileItem[];
   sources_with: ProfileItem[];
-  back_style_with: ProfileItem[];
-  back_sources_with: ProfileItem[];
 }
 
 function call<T>(method: string, path = "", body?: unknown) {

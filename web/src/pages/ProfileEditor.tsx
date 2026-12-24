@@ -50,28 +50,15 @@ function inWords(c: ProfileContent): [string, string][] {
   ];
 }
 
-const without = (list: ProfileItem[], others: ProfileItem[]) => list.filter((p) => !others.some((o) => o.id === p.id));
+/** 说话方式、工具和资料，不管共用的是哪一半，和谁共用只说一遍。 */
+const sharers = (...both: { style_with: ProfileItem[]; sources_with: ProfileItem[] }[]) => [...new Map(both.flatMap((one) => [...one.style_with, ...one.sources_with]).map((p) => [p.id, p])).values()];
 
 /** 这一版改了和谁共用的话，写成一句。 */
 function sharingChanged(v: ProfileVersion, before: ProfileVersion): string[] {
-  const same = (a: ProfileItem[], b: ProfileItem[]) => without(a, b).length + without(b, a).length === 0;
+  const same = (a: ProfileItem[], b: ProfileItem[]) => a.map(byId).join() === b.map(byId).join();
   return [
     same(v.style_with, before.style_with) ? "" : v.style_with.length ? t`和${quote(v.style_with)}共用说话方式` : t`说话方式不再共用`,
     same(v.sources_with, before.sources_with) ? "" : v.sources_with.length ? t`和${quote(v.sources_with)}共用工具和资料` : t`工具和资料不再共用`,
-  ].filter(Boolean);
-}
-
-/** 退回去以后，和谁不再共用、又和谁共用。当时共用、后来对方改过的，也算不再共用。 */
-function sharingAfter(v: ProfileVersion, now: ProfileInfo, others: ProfileInfo[]): string[] {
-  const called = (list: ProfileItem[]) => quote(list.map((p) => others.find((o) => o.id === p.id) ?? p));
-  const half = (was: ProfileItem[], is: ProfileItem[], back: ProfileItem[]) => ({ lost: without([...is, ...without(was, is)], back), again: without(back, is) });
-  const style = half(v.style_with, now.style_with, v.back_style_with);
-  const sources = half(v.sources_with, now.sources_with, v.back_sources_with);
-  return [
-    style.lost.length ? t`退回后说话方式不再和${called(style.lost)}共用。` : "",
-    style.again.length ? t`退回后说话方式又和${called(style.again)}共用，改哪边两边都变。` : "",
-    sources.lost.length ? t`退回后工具和资料不再和${called(sources.lost)}共用。` : "",
-    sources.again.length ? t`退回后工具和资料又和${called(sources.again)}共用，改哪边两边都变。` : "",
   ].filter(Boolean);
 }
 
@@ -147,7 +134,7 @@ function Sharing({ label, value, shared, others, onChange }: { label: string; va
 
 const quiet = "m-0 text-[12px] leading-relaxed text-[var(--ink-3)]";
 
-function Versions({ profile, others, locked }: { profile: ProfileInfo; others: ProfileInfo[]; locked: boolean }) {
+function Versions({ profile, locked }: { profile: ProfileInfo; locked: boolean }) {
   const qc = useQueryClient();
   const [picked, setPicked] = useState<ProfileVersion>();
   const [open, setOpen] = useState(false);
@@ -157,6 +144,7 @@ function Versions({ profile, others, locked }: { profile: ProfileInfo; others: P
     onSuccess: (list) => qc.setQueryData(["profiles"], list),
   });
   const list = versions.data ?? [];
+  const parted = picked ? sharers(picked, profile) : [];
   const differs = (a: ProfileContent, b: ProfileContent) => inWords(a).map(([name, was], i) => ({ name, was, now: inWords(b)[i][1] })).filter((x) => x.was !== x.now);
   return (
     <Card as="section" aria-label={t`改动记录`}>
@@ -192,7 +180,7 @@ function Versions({ profile, others, locked }: { profile: ProfileInfo; others: P
         cancelLabel={t`取消`}
         onConfirm={() => back.mutateAsync(picked!)}
       >
-        {picked && sharingAfter(picked, profile, others).map((line) => <p key={line} className="m-0 mb-3 text-[12.5px] font-medium">{line}</p>)}
+        {parted.length > 0 && <p className="m-0 mb-3 text-[12.5px] font-medium">{t`退回后是自己的一份，不再和${quote(parted)}共用。`}</p>}
         <dl className="m-0 flex flex-col gap-3 text-[12.5px]">
           {picked && differs(picked, profile).map((x) => (
             <div key={x.name} className="flex flex-col gap-0.5">
@@ -217,7 +205,7 @@ function Remove({ profile }: { profile: ProfileInfo }) {
     mutationFn: () => profilesApi.remove(profile.id),
     onSuccess: (list) => { navigate("/profiles", { replace: true }); qc.setQueryData(["profiles"], list); },
   });
-  const sharers = [...new Map([...profile.style_with, ...profile.sources_with].map((p) => [p.id, p])).values()];
+  const shared = sharers(profile);
   return (
     <>
       <Button className="self-start" size="sm" variant="destructive" onClick={() => { remove.reset(); setOpen(true); }}>{t`删除这份 profile`}</Button>
@@ -236,7 +224,7 @@ function Remove({ profile }: { profile: ProfileInfo }) {
           <li>{t`内容和 ${profile.revision} 版改动记录一起删掉。`}</li>
           {profile.bot && <li>{t`机器人马上断开，不再回话，正在答的也停掉，它的密钥也删掉。`}</li>}
           {profile.bot && <li>{t`飞书里的应用还在，要你自己到开发者后台删。`}</li>}
-          {sharers.length > 0 && <li>{t`和${quote(sharers)}共用的部分留给对方。`}</li>}
+          {shared.length > 0 && <li>{t`和${quote(shared)}共用的部分留给对方。`}</li>}
           <li>{t`已经有的对话还在。`}</li>
         </ul>
         {remove.error && <p role="alert" className="m-0 mt-3 text-[12.5px] text-[var(--danger-fg)]">{remove.error.message}</p>}
@@ -398,7 +386,7 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
             </div>
             {profile && (
               <div className="flex min-w-0 flex-col gap-4">
-                <Versions profile={profile} others={others} locked={!!edit} />
+                <Versions profile={profile} locked={!!edit} />
                 <Remove profile={profile} />
               </div>
             )}
