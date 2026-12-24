@@ -105,7 +105,7 @@ func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, 
 }
 
 func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, reason string) bool {
-	content := say.T("设备重新连上时，这一轮已经中断，不在它上面跑了，做到哪了还不清楚。核对后可以接着说。")
+	content := say.T("设备重新连上时，这一轮已经中断，不在它上面跑了。")
 	switch reason {
 	case orphanUnsaved:
 		content = say.T("这一轮在设备上已经结束，但它的收尾没能存下来，所以结果标成未确认。核对后可以接着说。")
