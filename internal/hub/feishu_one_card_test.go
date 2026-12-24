@@ -469,3 +469,32 @@ func TestShowingAMessageTwiceOpensOneCard(t *testing.T) {
 	}
 	d.goesOnAfter(1)
 }
+
+// The message handler shows the turn it began while Alex sends that turn once more.
+func TestTwoAtOnceShowOneFeishuCard(t *testing.T) {
+	d := newRefusedDesk(t, true, false)
+	d.mac.taken(1)
+	client, _ := d.h.getFeishuClient(t.Context()).(FeishuRichClient)
+	row, err := d.h.store.CreateOutbox(t.Context(), domain.OutboxEntry{Channel: "feishu", IdempotencyKey: "feishu-reply-om_t", PayloadJSON: `{"inbound":true,"chat_id":"oc_dm","chat_type":"p2p","reply_to":"om_t"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all sync.WaitGroup
+	for range 12 {
+		all.Go(func() {
+			d.h.feishuLive.StartTurn(t.Context(), client, SendResult{ThreadID: d.thread, SessionID: "ses_x"}, FeishuReplyTarget{OriginMessageID: "om_t", ChatID: "oc_dm", ChatType: "p2p"}, true, row.ID)
+		})
+	}
+	all.Wait()
+	d.h.feishuLive.mu.Lock()
+	defer d.h.feishuLive.mu.Unlock()
+	n := 0
+	for _, turn := range d.h.feishuLive.turns {
+		if turn.outboxID == row.ID {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d cards for one message", n)
+	}
+}

@@ -191,6 +191,12 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 	}
 	t := m.newTurn(ctx, client, res, target, showProcess, outboxID)
 	m.mu.Lock()
+	if other := m.unfinished(func(t *feishuLiveTurn) bool { return outboxID != "" && t.outboxID == outboxID }); other != nil {
+		m.mu.Unlock() // it is being sent again already
+		t.cancel()
+		m.showAgain(ctx, other, res)
+		return
+	}
 	if prev := m.open(res.SessionID); prev != nil && res.Steered {
 		prev.handOn(t)
 	}
