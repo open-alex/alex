@@ -455,7 +455,7 @@ test.describe("任务在跑时换一档，紧接着再说一句", () => {
   for (const [was, now, label] of [["auto", "default", "询问"], ["default", "auto", "自动"]]) {
     test("两句都按" + label + "跑，对话也停在" + label, async ({ page, hubHome }) => {
       test.setTimeout(60_000);
-      const turns = () => (existsSync(join(hubHome, "turns")) ? readFileSync(join(hubHome, "turns"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+      const turns = () => (existsSync(join(hubHome, "turns")) ? readFileSync(join(hubHome, "turns"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : []);
       const box = page.locator("main textarea:visible");
       await settle(page, was);
       await tierOf(page, "cc");
@@ -488,7 +488,7 @@ test.describe("新开的对话选了完全放开", () => {
   for (const [width, from] of [[390, "首页"], [1440, "新对话"]]) {
     test(width + "px 从" + from + "说的：只有这一句是完全放开，跑的时候看得出这一轮和这条对话各是哪一档，后面的话按设置里的档", async ({ page, hubHome }) => {
       test.setTimeout(60_000);
-      const turns = () => (existsSync(join(hubHome, "turns")) ? readFileSync(join(hubHome, "turns"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+      const turns = () => (existsSync(join(hubHome, "turns")) ? readFileSync(join(hubHome, "turns"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : []);
       const both = page.locator("[data-turn-perm]");
       await page.setViewportSize({ width, height: 880 });
       await page.goto(from === "首页" ? "/" : "/c");
@@ -526,7 +526,7 @@ test.describe("没等到结果，换成询问再发同一句", () => {
   for (const from of ["对话里", "首页"]) {
     test(from + "发的：正在跑的先停下，按询问接着做，话只有一句", async ({ page, hubHome }) => {
       test.setTimeout(60_000);
-      const turns = () => (existsSync(join(hubHome, "turns")) ? readFileSync(join(hubHome, "turns"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+      const turns = () => (existsSync(join(hubHome, "turns")) ? readFileSync(join(hubHome, "turns"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : []);
       const box = page.locator("main textarea:visible");
       await page.goto(from === "首页" ? "/" : "/c");
       await tierOf(page, "cc");

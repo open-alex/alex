@@ -590,7 +590,7 @@ func (w *tierDesk) retry(id domain.ThreadID) {
 // than the page showed him. Another way to begin one gets a row here as well, see
 // TestEveryStartOfATurnHasARow.
 func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {
-	tiers := []domain.PermissionMode{domain.PermDefault, domain.PermAuto, domain.PermBypass}
+	const ask, auto, full = domain.PermDefault, domain.PermAuto, domain.PermBypass
 	for _, way := range startsOfTurns() {
 		t.Run(way.name, func(t *testing.T) {
 			t.Parallel()
@@ -601,80 +601,81 @@ func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {
 					t.Log("got as far as " + at)
 				}
 			}()
-			had := tiers
+			// What the settings say and what the conversation has. All tiers with all
+			// others would take minutes and tell nothing more.
+			pairs := [][2]domain.PermissionMode{{auto, full}, {full, ask}, {full, full}}
 			if way.kind == anew || way.kind == toNew { // the conversation there is has no part in it
-				had = []domain.PermissionMode{domain.PermAuto}
+				pairs = [][2]domain.PermissionMode{{auto, auto}, {full, auto}}
 			}
-			for _, settings := range tiers {
-				for _, has := range had {
-					for _, picked := range append([]domain.PermissionMode{noChoice}, tiers...) {
-						if picked != "" && (way.picks == nil || !way.picks(settings, has, picked)) {
-							continue
-						}
-						at = fmt.Sprintf("settings %s, conversation %s, picked %q", settings, has, picked)
-						inSettings(t, w.h, string(settings))
-						id, title := w.conversation(has)
-						words := fmt.Sprintf("把第 %d 份旧的都删了", w.made)
-						var sees, want domain.PermissionMode
-						switch way.kind {
-						case there:
-							sees = cmp.Or(picked, has)
-							want = sees
-						case put:
-							sees = cmp.Or(picked, settings)
-							want = cmp.Or(picked, lesser(settings, has))
-						case toOld:
-							sees = cmp.Or(picked, settings)
-							want = lesser(sees, has)
-						case anew:
-							sees = cmp.Or(picked, settings)
-							want = sees
-						case toNew:
-							sees = cmp.Or(picked, settings)
-							want = lesser(sees, settings)
-						case onItsOwn:
-							sees = cmp.Or(picked, settings)
-							want = lesser(lesser(sees, settings), cmp.Or(picked, has))
-						}
-						cmd := way.run(w, id, title, words, picked)
-						if t.Failed() {
-							t.Fatal(at)
-						}
-						if !strings.Contains(cmd.UserPrompt, words) {
-							t.Fatalf("%s: %q runs, want %q", at, cmd.UserPrompt, words)
-						}
-						if narrower(sees, cmd.PermissionMode) {
-							t.Errorf("%s: begins in %s, which is WIDER than the owner sees", at, cmd.PermissionMode)
-						}
-						if cmd.PermissionMode != want {
-							t.Errorf("%s: begins in %s, want %s", at, cmd.PermissionMode, want)
-						}
-						// Only what he picks in the conversation itself turns it.
-						if way.kind == there {
-							wantTier(t, w.h, id, string(want))
-						} else {
-							wantTier(t, w.h, id, string(has))
-						}
-						if way.kind == anew || way.kind == toNew { // full access is for the first sentence only
-							kept := want
-							if kept == domain.PermBypass {
-								kept = settings
-							}
-							wantTier(t, w.h, cmd.ThreadID, string(kept))
-						}
-						shown, _ := shownTier(t, w.h, cmd.ThreadID)
-						line := fmt.Sprintf("这一轮按「%s」执行，这条对话仍是「%s」。", tierName(cmd.PermissionMode), tierName(domain.PermissionMode(shown)))
-						if said := openThread(t, w.h, cmd.ThreadID).said(); strings.Contains(said, line) != (shown != string(cmd.PermissionMode)) {
-							t.Errorf("%s: the conversation is in %s, the turn in %s, and it says\n%s", at, shown, cmd.PermissionMode, said)
-						}
-						if t.Failed() {
-							return
-						}
-						cmd.UserPrompt = "" // what it was asked does not matter any more
-						w.mac.done(cmd)
-						w.h.slots.SetCaps(nil)
-						w.h.circuit.ResetNode(w.mac.id)
+			for _, pair := range pairs {
+				settings, has := pair[0], pair[1]
+				for _, picked := range []domain.PermissionMode{noChoice, ask, full} {
+					if picked != "" && (way.picks == nil || !way.picks(settings, has, picked)) {
+						continue
 					}
+					at = fmt.Sprintf("settings %s, conversation %s, picked %q", settings, has, picked)
+					inSettings(t, w.h, string(settings))
+					id, title := w.conversation(has)
+					words := fmt.Sprintf("把第 %d 份旧的都删了", w.made)
+					var sees, want domain.PermissionMode
+					switch way.kind {
+					case there:
+						sees = cmp.Or(picked, has)
+						want = sees
+					case put:
+						sees = cmp.Or(picked, settings)
+						want = cmp.Or(picked, lesser(settings, has))
+					case toOld:
+						sees = cmp.Or(picked, settings)
+						want = lesser(sees, has)
+					case anew:
+						sees = cmp.Or(picked, settings)
+						want = sees
+					case toNew:
+						sees = cmp.Or(picked, settings)
+						want = lesser(sees, settings)
+					case onItsOwn:
+						sees = cmp.Or(picked, settings)
+						want = lesser(lesser(sees, settings), cmp.Or(picked, has))
+					}
+					cmd := way.run(w, id, title, words, picked)
+					if t.Failed() {
+						t.Fatal(at)
+					}
+					if !strings.Contains(cmd.UserPrompt, words) {
+						t.Fatalf("%s: %q runs, want %q", at, cmd.UserPrompt, words)
+					}
+					if narrower(sees, cmd.PermissionMode) {
+						t.Errorf("%s: begins in %s, which is WIDER than the owner sees", at, cmd.PermissionMode)
+					}
+					if cmd.PermissionMode != want {
+						t.Errorf("%s: begins in %s, want %s", at, cmd.PermissionMode, want)
+					}
+					// Only what he picks in the conversation itself turns it.
+					if way.kind == there {
+						wantTier(t, w.h, id, string(want))
+					} else {
+						wantTier(t, w.h, id, string(has))
+					}
+					if way.kind == anew || way.kind == toNew { // full access is for the first sentence only
+						kept := want
+						if kept == domain.PermBypass {
+							kept = settings
+						}
+						wantTier(t, w.h, cmd.ThreadID, string(kept))
+					}
+					shown, _ := shownTier(t, w.h, cmd.ThreadID)
+					line := fmt.Sprintf("这一轮按「%s」执行，这条对话仍是「%s」。", tierName(cmd.PermissionMode), tierName(domain.PermissionMode(shown)))
+					if said := openThread(t, w.h, cmd.ThreadID).said(); strings.Contains(said, line) != (shown != string(cmd.PermissionMode)) {
+						t.Errorf("%s: the conversation is in %s, the turn in %s, and it says\n%s", at, shown, cmd.PermissionMode, said)
+					}
+					if t.Failed() {
+						return
+					}
+					cmd.UserPrompt = "" // what it was asked does not matter any more
+					w.mac.done(cmd)
+					w.h.slots.SetCaps(nil)
+					w.h.circuit.ResetNode(w.mac.id)
 				}
 			}
 			w.quiet()

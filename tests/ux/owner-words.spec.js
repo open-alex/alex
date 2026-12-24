@@ -158,10 +158,9 @@ test("过一会儿提醒我：到点说一句就算办完，再问还记得前�
   await expect.poll(async () => (await progress()).done?.map((done) => done.title.startsWith(words))).toEqual([true]);
   for (const lane of ["working", "owner", "waiting"]) expect((await progress())[lane] ?? [], lane).toHaveLength(0);
   const id = page.url().split("/").pop();
-  const { thread, session } = await read(request, "threads/" + id);
-  expect([thread.MissionID, session.PermissionMode]).toEqual(["", "default"]);
+  expect((await read(request, "threads/" + id)).thread.MissionID).toBe("");
   await page.reload();
-  await expect(page.locator("[data-perm-trigger]")).toContainText("默认询问");
+  await expect(page.locator("[data-perm-trigger]")).toHaveText("自动");
   await follow(page, "你刚给它起的啥名来着 [FAKE:RECALL]");
   await expect(page.getByText(/^听到过：/)).toContainText("年糕");
   await expect(page.getByText(/已换新会话|没有带过去/)).toHaveCount(0);

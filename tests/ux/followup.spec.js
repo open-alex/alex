@@ -30,7 +30,7 @@ const said = (page, text) => page.locator("[data-user-message]").filter({ hasTex
 const waiting = (page) => page.locator("[data-waiting]");
 const notice = (page) => page.locator("[data-system-notice]");
 const turns = (home) =>
-  existsSync(join(home, "turns")) ? readFileSync(join(home, "turns"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+  existsSync(join(home, "turns")) ? readFileSync(join(home, "turns"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : [];
 const finish = (home) => writeFile(join(home, "go"), "");
 const say = async (page, text) => {
   await box(page).fill(text);
