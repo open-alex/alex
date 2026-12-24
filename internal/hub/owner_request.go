@@ -672,13 +672,19 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 	return out, nil
 }
 
+type progressLane struct {
+	state string
+	items []ProgressItem
+}
+
+func (p Progress) lanes() []progressLane {
+	return []progressLane{{"正在做", p.Doing}, {"等你", p.Owner}, {"等条件", p.Waiting}, {"已回复", p.Replied}, {"待开始", p.Idle}, {"已中断", p.Interrupted}, {"刚完成", p.Done}}
+}
+
 // rows lists what the summary only counts, with the IDs the other tools take.
 func (p Progress) rows(limit int) []map[string]string {
 	list := []map[string]string{}
-	for _, lane := range []struct {
-		state string
-		items []ProgressItem
-	}{{"正在做", p.Doing}, {"等你", p.Owner}, {"等条件", p.Waiting}, {"已回复", p.Replied}, {"待开始", p.Idle}, {"已中断", p.Interrupted}, {"刚完成", p.Done}} {
+	for _, lane := range p.lanes() {
 		for _, it := range lane.items {
 			if len(list) == limit {
 				return list

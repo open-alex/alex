@@ -109,6 +109,14 @@ func RegisteredMCPTools() []ToolPolicy {
 			},
 		},
 		{
+			Name:               "alex_device_list",
+			Tier:               TierRead,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "The owner's devices as Alex knows them: online or not, last seen, since when Alex and the computer are up, version, which executors work there, what each is busy with. Use it for 各设备状态如何 or 设备什么时候启动的 instead of a command, which sees only the device you are on.",
+			InputSchema:        map[string]any{"type": "object", "properties": map[string]any{}},
+		},
+		{
 			Name:               "alex_kb_forget",
 			Tier:               TierWrite,
 			DefaultAction:      ActionAsk,
@@ -305,10 +313,15 @@ func RegisteredMCPTools() []ToolPolicy {
 			Tier:               TierRead,
 			DefaultAction:      ActionAllow,
 			RequiresScopeCheck: false,
-			Description:        "List active and queued threads for cross-session situational awareness.",
+			Description:        "What was going on in Alex over some time, in every conversation: what the owner asked for, how it ended, why it stopped. Read it before answering 今天做了什么, 这两天都干了啥, 上周那几件怎么样了. thread_id: how one of them went, with the files it changed.",
 			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{},
+				"type": "object",
+				"properties": map[string]any{
+					"from":      map[string]any{"type": "string", "description": "2026-12-24 or 2026-12-24 15:00, in the owner's time zone"},
+					"to":        map[string]any{"type": "string", "description": "now if left out; a day counts to its end"},
+					"thread_id": map[string]any{"type": "string"},
+					"page":      map[string]any{"type": "integer"},
+				},
 			},
 		},
 		{

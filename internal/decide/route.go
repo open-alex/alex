@@ -25,7 +25,8 @@ const (
 	New     = "say_new"
 	Chat    = "chat" // small talk, which needs no conversation of its own
 	StopAll = "stop_all"
-	Overall = "overall"
+	Overall = "overall" // how everything stands at this moment
+	Recap   = "recap"   // what was done over some time
 	Unclear = "unclear" // something is to stop, but not what
 	Which   = "which"   // it is about one conversation, but not which
 )
@@ -33,10 +34,12 @@ const (
 // Just is what the owner said last, within the hour. "No, I meant the other
 // one" can only be understood by who knows it.
 type Just struct {
-	In        string `json:"in"`        // the conversation, or Overall after a look at the progress
+	In        string `json:"in"`        // the conversation, Overall after a look at the progress, or Which while Alex waits to hear which one was meant
 	User      string `json:"user"`      // if empty, as in the conversation
 	Assistant string `json:"assistant"` // likewise. It may be longer there: "the second one" is about its middle, "yes" about its end
 	Stopped   bool   `json:"stopped"`   // it was the order that stopped In, which settles In. What follows is likely about what is left
+
+	Offered []string `json:"offered"` // with Which: the conversations Alex named
 }
 
 // Route asks what to do with a sentence that does not say itself which
@@ -62,8 +65,15 @@ type before struct {
 
 func route(talks []Talk, just Just, open, message string) Question {
 	said := heard{talks, cmp.Or(open, "none (home page)"), "nothing in the last hour", message, just.Stopped}
-	if just.In == Overall {
+	switch just.In {
+	case Overall:
 		said.Before = before{just.User, "(showed its overall progress: what runs, what waits for the user, what ended lately)", "none"}
+	case Which:
+		var offered strings.Builder
+		for i, id := range just.Offered {
+			fmt.Fprintf(&offered, "%d. %s, ", i+1, id)
+		}
+		said.Before = before{just.User, "(could not tell which conversation this was about and asked: " + offered.String() + "or something else? No answer yet)", "none"}
 	}
 	var stops, says []Option
 	for _, t := range talks {
@@ -74,7 +84,11 @@ func route(talks []Talk, just Just, open, message string) Question {
 		switch {
 		case t.ID == just.In && just.Stopped:
 			said.Before = before{cmp.Or(just.User, t.LastUser), "(stopped " + t.ID + " as the user ordered)", t.ID}
-			about += " (just stopped on the user's order, which settles it: only for words that name it, ask about it or want it resumed)"
+			about += " (just stopped on the user's order, which settles it: only for words that name it, ask about it or want it resumed, as a mere go-on does"
+			if !slices.ContainsFunc(talks, func(t Talk) bool { return t.Running }) {
+				about += ". Nothing runs now, so an order to go on that names nothing means this one"
+			}
+			about += ")"
 		case t.ID == just.In:
 			said.Before = before{cmp.Or(just.User, t.LastUser), cmp.Or(just.Assistant, t.LastAssistant), t.ID}
 			turn := "a correction or a change of mind"
@@ -84,6 +98,8 @@ func route(talks []Talk, just Just, open, message string) Question {
 			about += " (the user was talking here just now: also a reaction, a follow-up, a go-on, " + turn + " that only makes sense after just_before)"
 		case just.In == Overall && len(says) == 0:
 			about += " (the conversation the user was in before looking at the overall progress: also to go on with it)"
+		case just.In == Which && slices.Contains(just.Offered, t.ID):
+			about += fmt.Sprintf(" (number %d of those offered in just_before: also to pick it there)", slices.Index(just.Offered, t.ID)+1)
 		}
 		says = append(says, Option{Say + "_" + t.ID, about})
 	}
@@ -102,13 +118,17 @@ func route(talks []Talk, just Just, open, message string) Question {
 		also = append(also, isOrder(talks, just, said))
 	}
 	small := "small talk, a question about the assistant itself, or a quick general question that has nothing to do with the user's work or with just_before"
-	if just.In == Overall {
+	switch just.In {
+	case Overall:
 		small += "; or merely that the user has seen the overall progress"
+	case Which:
+		small += "; or that what the user meant is none of those offered in just_before"
 	}
 	options := slices.Concat(stops, says, []Option{
-		{Overall, "user asks what the assistant itself is working on, what waits for the user, how all of its work is going or what it got done lately, and names no repository, project, person or topic. Not when the user wants work to go on"},
+		{Overall, "user asks what the assistant itself is working on, what waits for the user or how all of its work is going, and names no repository, project, person or topic. Not when the user wants work to go on"},
+		{Recap, "user asks to look back: what was done, finished or not finished over some time (today, yesterday, the last days, this week, lately), and names no repository, project, person or topic"},
 		{Chat, small},
-		{New, "a separate request unrelated to the listed conversations, including asking what is going on in some repository, project or service, asking to stop some other service, program or schedule, or asking the assistant to take over and push forward everything unfinished"},
+		{New, "a separate request unrelated to the listed conversations, including another piece of work in a repository that came up in one of them, asking what is going on in some repository, project or service, asking to stop some other service, program or schedule, or asking the assistant to take over and push forward everything unfinished"},
 	})
 	return Question{
 		Ask:     "What should be done with new_message?",
@@ -233,7 +253,7 @@ func Earlier(talks []Talk, message string) Question {
 // The conversation is empty for the choices that name none.
 func Target(choice string) (verb, talk string) {
 	switch choice {
-	case New, Chat, StopAll, Overall, Unclear, Which:
+	case New, Chat, StopAll, Overall, Recap, Unclear, Which:
 		return choice, ""
 	}
 	verb, talk, _ = strings.Cut(choice, "_")

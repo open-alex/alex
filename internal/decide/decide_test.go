@@ -156,7 +156,7 @@ func TestCasesAreSound(t *testing.T) {
 			t.Errorf("%s in %s: %v is not offered", c.Say, c.World, c.Want)
 		}
 	}
-	if len(EarlierCases()) < 31 || len(Cases()) < 323 || try != 20 || stops < 5 || stops > 10 {
+	if len(EarlierCases()) < 31 || len(Cases()) < 360 || try != 20 || stops < 5 || stops > 10 {
 		t.Fatalf("%d cases, %d to try, %d of them stop", len(Cases()), try, stops)
 	}
 }
@@ -640,7 +640,7 @@ func TestQuestionShape(t *testing.T) {
 	for _, o := range q.Options {
 		ids = append(ids, o.ID)
 	}
-	if got := strings.Join(ids, " "); got != "stop_T1 say_T1 say_T2 which overall chat say_new" {
+	if got := strings.Join(ids, " "); got != "stop_T1 say_T1 say_T2 which overall recap chat say_new" {
 		t.Fatal(got)
 	}
 	if v, id := Target("say_T2"); v != Say || id != "T2" {

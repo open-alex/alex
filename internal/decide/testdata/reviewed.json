@@ -97,7 +97,7 @@
   {"world": "隔了两天才回来", "say": "闪的那个修了吗", "want": ["say_T2"]},
   {"world": "隔了两天才回来", "say": "灯又掉了", "want": ["say_T3"]},
   {"world": "隔了两天才回来", "say": "按 400 度再算一遍", "want": ["say_T4"]},
-  {"world": "隔了两天才回来", "say": "前两天都干了啥", "want": ["overall"]},
+  {"world": "隔了两天才回来", "say": "前两天都干了啥", "want": ["recap"]},
   {"world": "隔了两天才回来", "say": "然后呢", "want": ["which", "overall"]},
   {"world": "隔了两天才回来", "say": "为啥没提交", "want": ["say_T2"]},
   {"world": "名字都差不多", "say": "登录那个停掉", "want": ["unclear"]},

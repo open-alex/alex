@@ -429,8 +429,12 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 	}
 	res := SendResult{RouteAction: "new_session"}
 	var err error
-	small := verb == decide.Chat
-	if small {
+	small := verb == decide.Chat || verb == decide.Recap
+	switch verb {
+	case decide.Recap:
+		why, verb = say.T("回顾做过的事"), decide.New
+		req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt) + recapPrompt(h.now())
+	case decide.Chat:
 		why, req.title = say.T("随口一问，放在闲聊里"), say.T("闲聊")
 		if tid, err = smallTalk(ctx, h, places); err != nil {
 			return res, err
@@ -466,7 +470,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 					return SendResult{}, err
 				}
 			}
-		} else if !small { // small talk needs no project
+		} else if !small { // neither small talk nor a look back is work in a project
 			if err = inDefaultProject(ctx, h, &req); err != nil {
 				return SendResult{}, err
 			}
@@ -605,7 +609,7 @@ func asking(a decide.Answer, real func(string) string, places, near []place, las
 		verb, id := decide.Target(choice)
 		label := map[string]string{
 			decide.Say: say.T("接着说「%s」", title[id]), decide.Stop: say.T("停掉「%s」", title[id]), decide.StopAll: say.T("%d 件全部停下", all),
-			decide.Overall: say.T("看全部进度"), decide.Chat: say.T("只是随口一问"), decide.New: say.T("当成一件新的事"),
+			decide.Overall: say.T("看全部进度"), decide.Recap: say.T("说说做过哪些事"), decide.Chat: say.T("只是随口一问"), decide.New: say.T("当成一件新的事"),
 		}[verb]
 		if label != "" && (verb != decide.Say || !aside[id]) && len(q.Options) < 6 && !slices.ContainsFunc(q.Options, func(o RouteOption) bool { return o.Choice == choice }) {
 			q.Options = append(q.Options, RouteOption{choice, label})
