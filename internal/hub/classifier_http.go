@@ -199,10 +199,6 @@ func leave(ctx context.Context, h *Hub, msg domain.Message) (note string, err er
 // cameBefore shows a new conversation what a sentence came after where it was
 // said. "One more, but stricter" means nothing without it.
 func cameBefore(ctx context.Context, h *Hub, msg domain.Message) (string, error) {
-	th, err := h.store.GetThread(ctx, msg.ThreadID)
-	if err != nil || !h.localProfileAllowed(ctx, th) {
-		return "", err
-	}
 	list, err := h.store.ListMessages(ctx, msg.ThreadID, 100)
 	if err != nil {
 		return "", err
