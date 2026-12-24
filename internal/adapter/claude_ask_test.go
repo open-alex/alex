@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -126,6 +127,24 @@ echo '{"type":"system","subtype":"init","session_id":"native"}'; while :; do sle
 		t.Fatal(err)
 	}
 	if got := answer(); !strings.HasPrefix(got, `{"behavior":"deny","message":"本人没有同意`) {
+		t.Fatal(got)
+	}
+
+	// What he said along with one step has no place in his answer to the next.
+	ask(`{"tool_name":"Bash","input":{"command":"go vet ./..."}}`)
+	ev = <-a.Events()
+	if err := errors.Join(a.Steer(t.Context(), "ses", "顺便看看日志"), a.ResolveApproval(t.Context(), "ses", ev.ApprovalID, true)); err != nil {
+		t.Fatal(err)
+	}
+	if got := answer(); !strings.Contains(got, `"allow"`) {
+		t.Fatal(got)
+	}
+	ask(`{"tool_name":"Bash","input":{"command":"rm -r build"}}`)
+	ev = <-a.Events()
+	if err := a.ResolveApproval(t.Context(), "ses", ev.ApprovalID, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := answer(); !strings.Contains(got, `"deny"`) || strings.Contains(got, "顺便看看日志") {
 		t.Fatal(got)
 	}
 

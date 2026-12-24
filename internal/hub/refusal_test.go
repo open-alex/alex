@@ -2,6 +2,9 @@ package hub
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,5 +97,49 @@ func TestOtherWordsStillWait(t *testing.T) {
 				t.Fatalf("%+v", next)
 			}
 		})
+	}
+}
+
+// The device takes its time with the words. He stops the turn meanwhile, and
+// nothing brings it back: not the answer, and not what is said of it.
+func TestStopWhileARefusalIsOnItsWay(t *testing.T) {
+	t.Parallel()
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "总结一下这个项目", map[string]string{"harness": "cc"})
+	first := mac.dispatched(1)
+	mac.event(first.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "kind": "tool_permission", "body": `{"command":"ls ~/Agents"}`, "command_id": first.CommandID})
+	waitForSession(t, h, res.ThreadID, domain.SessionWaitingApproval)
+	tell(t, h, res.ThreadID, "别翻 Agents", nil)
+	mac.mu.Lock()
+	mac.mute = true
+	mac.mu.Unlock()
+	refused := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		refused <- webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"approved": false}, nil)
+	}()
+	var words protocol.SteerTurnParams
+	mac.wait(protocol.MethodSteerTurn, 1, &words)
+
+	mustStop(t, h, res.ThreadID, "停")
+	mac.mu.Lock()
+	id := mac.got[slices.IndexFunc(mac.got, func(m protocol.WireMessage) bool { return m.Method == protocol.MethodSteerTurn })].ID
+	mac.mu.Unlock()
+	mac.send(protocol.WireMessage{ID: id, Result: json.RawMessage(`{"ok":true}`)}, nil)
+	select {
+	case w := <-refused:
+		if w.Code != http.StatusGone || !strings.Contains(w.Body.String(), "已经停止") {
+			t.Errorf("he is told %d %s", w.Code, w.Body)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the refusal is still on its way")
+	}
+	if got := openThread(t, h, res.ThreadID).Session.Status; got == domain.SessionRunning {
+		t.Error("the page says that it runs again")
+	}
+	mac.killed(first)
+	waitForSession(t, h, res.ThreadID, domain.SessionInterrupted)
+	if n := mac.count(protocol.MethodResolveApproval); n != 0 {
+		t.Errorf("a stopped turn got %d answers", n)
 	}
 }
