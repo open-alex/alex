@@ -488,24 +488,26 @@ for (const width of [390, 1440]) {
   });
 }
 
-test("断开时没发出去的话留在输入框，接上以后那行红字自己收起", async ({ page, site }) => {
+test("断开时说的话先列在上面，不说成没送到；接上以后问清楚没送到，才回到输入框并写明", async ({ page, site }) => {
   test.setTimeout(60000);
   await chat(page, site, "先记一句");
   await waitLive(site);
   cutOff(site);
   await box(page).fill("断开时说的一句");
   await button(page, "发送消息").click();
-  const red = page.getByText(/没有连上 Alex|没有正常回应|没收到回音/);
-  await expect(red).toBeVisible();
-  await expect(box(page)).toHaveValue("断开时说的一句");
+  await expect(page.locator("[data-sending]")).toContainText("没等到回音，不知道送到没有「断开时说的一句」");
+  await expect(box(page)).toHaveValue("");
   await shot(page, "not-sent");
   await expect(lost(page)).toBeVisible();
+  await expect(page.getByText("没送到")).toHaveCount(0);
   site.refuse = false;
   await expect(lost(page)).toHaveCount(0, { timeout: 5000 });
-  await expect(red).toHaveCount(0);
   await expect(box(page)).toHaveValue("断开时说的一句");
+  await expect(page.locator("[data-sending]")).toHaveCount(0);
+  await expect(page.getByText("没送到：刚才断开了一会儿")).toBeVisible();
   await button(page, "发送消息").click();
   await expect(answer(page, "断开时说的一句")).toBeVisible();
+  await expect(page.getByText("没送到")).toHaveCount(0);
   await expect(said(page, "断开时说的一句")).toHaveCount(1);
 });
 
@@ -521,21 +523,22 @@ async function answerLost(page, site) {
   return () => sent;
 }
 
-test("发送途中断开、话其实已经送到，接上以后输入框自己清掉，不会让人再发一遍", async ({ page, site }) => {
+test("发送途中断开、话其实已经送到，不回到输入框，接上以后那一行自己收起，不会让人再发一遍", async ({ page, site }) => {
   test.setTimeout(60000);
   await chat(page, site, "先记一句");
   await waitLive(site);
   const sent = await answerLost(page, site);
-  const red = page.getByText(/没有连上 Alex|没有正常回应|没收到回音/);
+  const unsure = page.locator("[data-sending]");
   await box(page).fill("断开时说的一句");
   await button(page, "发送消息").click();
-  await expect(red).toBeVisible();
-  await expect(box(page)).toHaveValue("断开时说的一句");
+  await expect(unsure).toContainText("没等到回音，不知道送到没有「断开时说的一句」");
   await page.waitForTimeout(2500);
-  await expect(box(page), "没问到之前不当成送到了").toHaveValue("断开时说的一句");
+  await expect(unsure, "没问到之前不当成送到了").toBeVisible();
+  await expect(box(page), "也不当成没送到").toHaveValue("");
   site.refuse = false;
-  await expect(box(page)).toHaveValue("", { timeout: 10000 });
-  await expect(red).toHaveCount(0);
+  await expect(unsure).toHaveCount(0, { timeout: 10000 });
+  await expect(page.getByText("没送到")).toHaveCount(0);
+  await expect(box(page)).toHaveValue("");
   await expect(said(page, "断开时说的一句")).toHaveCount(1);
   await expect(answer(page, "断开时说的一句")).toHaveCount(1);
   await shot(page, "arrived");
@@ -562,9 +565,8 @@ test("开新对话和在首页发的，发送途中断开、其实已经送到�
   await answerLost(page, site);
   await box(page).fill("在首页说的");
   await button(page, "发送").click();
-  await expect(page.getByText(/没有连上 Alex|没有正常回应|没收到回音/)).toBeVisible();
-  await expect(box(page), "没送到的回到框里").toHaveValue("在首页说的");
-  await box(page).fill("在首页说的\n断开后又写的");
+  await expect(page.locator("[data-sending]")).toContainText("没等到回音，不知道送到没有「在首页说的」");
+  await box(page).fill("断开后又写的");
   site.refuse = false;
   const told = page.getByText("刚才断开了一会儿，这句已经送到。");
   await expect(told).toBeVisible({ timeout: 10000 });

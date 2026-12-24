@@ -13,14 +13,11 @@ const PREFIX = "alex.draft-files.";
 const drafts = new Map<string, PendingAttachment[]>();
 const listeners = new Set<() => void>();
 
-type Kept = { name: string; type: string; size: number; assetId?: string; unfit?: string };
+export type Kept = { name: string; type: string; size: number; assetId?: string; unfit?: string };
 
 // 文件本身留不过刷新，传好的在 Hub 上有编号，照旧能发。
-function read(id: string): PendingAttachment[] {
-  let items = drafts.get(id);
-  if (items) return items;
-  const kept = JSON.parse(sessionStorage.getItem(PREFIX + id) ?? "[]") as Kept[];
-  items = kept.map(({ name, type, size, assetId, unfit }, i) => ({
+export const revive = (kept: Kept[]): PendingAttachment[] =>
+  kept.map(({ name, type, size, assetId, unfit }, i) => ({
     localId: `kept-${i}-${assetId ?? name}`,
     file: { name, type, size },
     assetId,
@@ -28,15 +25,22 @@ function read(id: string): PendingAttachment[] {
     unfit,
     error: assetId ? undefined : (unfit ?? t`页面刷新时还没传完，请重新添加`),
   }));
-  drafts.set(id, items);
+
+// 刷新会先打断上传，留下一句没有连上，那不是真的原因。
+export const keep = (items: PendingAttachment[]): Kept[] =>
+  items.map(({ file: { name, type, size }, assetId, unfit }) => ({ name, type, size, assetId, unfit }));
+
+export function readFiles(id: string): PendingAttachment[] {
+  let items = drafts.get(id);
+  if (!items) drafts.set(id, (items = revive(JSON.parse(sessionStorage.getItem(PREFIX + id) ?? "[]") as Kept[])));
   return items;
 }
 
-function write(id: string, items: PendingAttachment[]) {
+export function writeFiles(id: string, items: PendingAttachment[]) {
+  if (items === readFiles(id)) return;
   drafts.set(id, items);
   try {
-    // 刷新会先打断上传，留下一句没有连上，那不是真的原因。
-    const kept: Kept[] = items.map(({ file: { name, type, size }, assetId, unfit }) => ({ name, type, size, assetId, unfit }));
+    const kept = keep(items);
     if (kept.length) sessionStorage.setItem(PREFIX + id, JSON.stringify(kept));
     else sessionStorage.removeItem(PREFIX + id);
   } catch {
@@ -52,19 +56,30 @@ function subscribe(notify: () => void) {
   };
 }
 
+/** 传好了的才能发。 */
+export const isReady = (it: PendingAttachment) => !!it.assetId && !it.uploading && !it.error;
+
+/** 不再要用的附件，把占着的预览图放掉。 */
+export function release(gone: PendingAttachment[]) {
+  for (const it of gone) if (it.previewUrl?.startsWith("blob:")) URL.revokeObjectURL(it.previewUrl);
+}
+
 /** 每个输入框还没发出去的附件，和文字草稿（composer.tsx）一样留在当前标签页，离开和刷新都在。 */
 export function useAttachments(id: string) {
-  const items = useSyncExternalStore(subscribe, () => read(id));
+  const items = useSyncExternalStore(subscribe, () => readFiles(id));
   const setItems = useCallback(
-    (next: SetStateAction<PendingAttachment[]>) => write(id, typeof next === "function" ? next(read(id)) : next),
+    (next: SetStateAction<PendingAttachment[]>) => writeFiles(id, typeof next === "function" ? next(readFiles(id)) : next),
     [id],
   );
   const add = useCallback(
     (files: Iterable<File>) => {
       for (const file of files) {
         const localId = crypto.getRandomValues(new Uint32Array(3)).join("-");
-        const settle = (how: Partial<PendingAttachment>) =>
-          setItems((prev) => prev.map((it) => (it.localId === localId ? { ...it, ...how, uploading: false } : it)));
+        // 传到一半，可能已经跟着写的字去了刚开的那条对话。
+        const settle = (how: Partial<PendingAttachment>) => {
+          for (const [box, all] of drafts)
+            if (all.some((it) => it.localId === localId)) writeFiles(box, all.map((it) => (it.localId === localId ? { ...it, ...how, uploading: false } : it)));
+        };
         const previewUrl = isSafeInlineImage(file.type) ? URL.createObjectURL(file) : undefined;
         setItems((prev) => [...prev, { localId, file, previewUrl, uploading: true }]);
         whyNot(file)
@@ -76,7 +91,7 @@ export function useAttachments(id: string) {
   );
   const remove = useCallback(
     (gone: PendingAttachment[]) => {
-      for (const it of gone) if (it.previewUrl?.startsWith("blob:")) URL.revokeObjectURL(it.previewUrl);
+      release(gone);
       setItems((prev) => prev.filter((it) => !gone.some((g) => g.localId === it.localId)));
     },
     [setItems],
@@ -94,15 +109,11 @@ export function useAttachments(id: string) {
     remove,
     onPaste,
     assetIds: items.flatMap((it) => it.assetId ?? []),
-    ready: items.every((it) => it.assetId && !it.uploading && !it.error),
+    ready: items.every(isReady),
   };
 }
 
-/** 刷新后不再带回来：话多半已经送到，或者本人退出了登录。 */
-export function forgetAttachments(id: string) {
-  sessionStorage.removeItem(PREFIX + id);
-}
-
+/** 退出登录时用。 */
 export function forgetAllAttachments() {
   drafts.clear();
   for (const key of Object.keys(sessionStorage)) if (key.startsWith(PREFIX)) sessionStorage.removeItem(key);

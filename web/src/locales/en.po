@@ -1054,6 +1054,10 @@ msgstr "No keys to copy. Your Feishu account is recognized automatically"
 msgid "不用换"
 msgstr "Don't switch"
 
+#: src/components/Unheard.tsx
+msgid "不管它了"
+msgstr "Dismiss"
+
 #: src/components/chat/WorkdirPicker.tsx
 msgid "不绑定也可直接对话、查状态或做摘要。"
 msgstr "Without a directory you can still chat, check status or get summaries."
@@ -2079,6 +2083,10 @@ msgstr "Internal"
 msgid "内部操作"
 msgstr "Internal action"
 
+#: src/components/Unheard.tsx
+msgid "再发一次"
+msgstr "Send again"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "再次确认"
 msgstr "Confirm again"
@@ -2238,6 +2246,10 @@ msgstr "Recently failed"
 msgid "刚完成"
 msgstr "Just finished"
 
+#: src/lib/composer.tsx
+msgid "刚才断开了一会儿"
+msgstr "the connection was lost for a moment"
+
 #: src/pages/OverviewPage.tsx
 msgid "刚才断开了一会儿，这句已经送到。"
 msgstr "The connection dropped for a moment. This message did arrive."
@@ -2361,6 +2373,14 @@ msgstr "Refresh catalog"
 #: src/pages/ProgressPage.tsx
 msgid "刷新进度"
 msgstr "Refresh progress"
+
+#: src/lib/composer.tsx
+msgid "刷新页面时还没发出去"
+msgstr "it had not gone out when the page was reloaded"
+
+#: src/lib/composer.tsx
+msgid "前一句没送到，先停在这里"
+msgstr "the message before it was not delivered, so this one stopped here"
 
 #: src/pages/ChannelsPage.tsx
 msgid "前往手动/高级配置"
@@ -5227,7 +5247,7 @@ msgstr "Use {other}"
 msgid "改用手动填写"
 msgstr "Enter manually instead"
 
-#: src/lib/composer.tsx
+#: src/components/Unheard.tsx
 msgid "放回输入框"
 msgstr "Back to the box"
 
@@ -6260,7 +6280,7 @@ msgstr "Model settings"
 msgid "次操作"
 msgstr "actions"
 
-#: src/pages/ChatPage.tsx
+#: src/components/Unheard.tsx
 #: src/pages/OverviewPage.tsx
 msgid "正在交出去"
 msgstr "Handing it over"
@@ -6696,6 +6716,10 @@ msgstr "Could not reach Alex. Try again later"
 msgid "没有需要你决定的事"
 msgstr "Nothing needs your decision"
 
+#: src/components/Unheard.tsx
+msgid "没等到回音，不知道送到没有"
+msgstr "No reply yet, so it may not have arrived"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "没认出引用的是哪件"
 msgstr "Couldn’t tell what was quoted"
@@ -6725,6 +6749,10 @@ msgstr "No model list"
 #: src/pages/FeishuAccess.tsx
 msgid "没读到群列表：{0}"
 msgstr "Could not read the group list: {0}"
+
+#: src/components/Unheard.tsx
+msgid "没送到：{why}"
+msgstr "Not delivered: {why}"
 
 #: src/pages/OverviewPage.tsx
 msgid "活是在设备上做的，先到设备页接入一台。"
@@ -7406,6 +7434,10 @@ msgstr "Waiting for you"
 msgid "等你批准 {0}"
 msgstr "Waiting for you: {0}"
 
+#: src/components/Unheard.tsx
+msgid "等前一句有了着落就发"
+msgstr "Goes out once the message before it has arrived"
+
 #. placeholder {0}: pending.name
 #: src/components/nodes/PendingPairLine.tsx
 msgid "等待 {0} 连接"
@@ -8038,7 +8070,7 @@ msgstr "Device plugin · text processing"
 msgid "设备没连上，话照样写，连上就发…"
 msgstr "No device connected. Write as usual, it is sent once one is back…"
 
-#: src/lib/composer.tsx
+#: src/components/Unheard.tsx
 msgid "设备没连上，连上就发，这一页先别关"
 msgstr "No device connected. Sent once one is back, keep this page open"
 
@@ -8154,8 +8186,7 @@ msgstr "Re-run the check that failed last time in this mission’s original work
 msgid "请填写其他机器可访问的 Hub 地址："
 msgstr "Enter a Hub address other machines can reach:"
 
-#: src/pages/ChatPage.tsx
-#: src/pages/OverviewPage.tsx
+#: src/lib/composer.tsx
 msgid "请查看附件内容并给出分析。"
 msgstr "Look at the attachment and give me your analysis."
 
@@ -8606,6 +8637,10 @@ msgstr "This identity can only view. Sign in with one that can make changes."
 #: src/pages/ProgressPage.tsx
 msgid "这件事等你决定"
 msgstr "This is waiting for your decision"
+
+#: src/pages/OverviewPage.tsx
+msgid "这句已经交出去了。"
+msgstr "This message has gone out."
 
 #. placeholder {0}: filled ? t`它答了你，这条提示就会消失。` : t`这里会换成新的。`
 #: src/pages/FeishuAccess.tsx

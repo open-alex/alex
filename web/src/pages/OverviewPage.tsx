@@ -4,7 +4,7 @@ import { threadActivity, type Activity } from "@/components/chat/threadActivity"
 import { ProgressStrip } from "./ProgressPage";
 import { OwnerNotice } from "@/components/OwnerNotice";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
-import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, CheckCircle2, Compass, Monitor, ServerOff, Stamp, Target, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -24,10 +24,10 @@ import { Reading } from "@/components/Unread";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
 import { useChoice, type Offer } from "@/lib/choice";
-import { deviceBack, Going, SendHint, sendDraft, sendOnEnter, takeBack, TakenBack, tierToSend, useTextDraft, withoutSent, withSent } from "@/lib/composer";
+import { contents, isIdle, noDevice, send as handOver, SendHint, sendOnEnter, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { useAttachments } from "@/lib/attachments";
-import { useFailure } from "@/lib/useFailure";
-import { PendingAttachmentChips, type PendingAttachment } from "@/components/chat/MediaAttachments";
+import { called, notSent, Unheard } from "@/components/Unheard";
+import { PendingAttachmentChips } from "@/components/chat/MediaAttachments";
 import { NodeState } from "@/components/nodes/NodeVersion";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar } from "@/components/TierComposerBar";
 
@@ -51,11 +51,6 @@ function threadStatusMeta(activity: Activity): {
   }
 }
 
-const SENDING = { mutationKey: ["send", "home"] };
-
-type Sent = { said: string; files: PendingAttachment[] };
-const called = ({ said, files }: Sent) => said.trim() || files.map((it) => it.file.name).join("、");
-
 export function OverviewPage() {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
@@ -66,7 +61,6 @@ export function OverviewPage() {
   const permissionMode = normalizePermissionMode(choice.permission);
   const [bypassDismissed, setBypassDismissed] = useState(false);
   const [lastRoute, setLastRoute] = useState<{ res: Partial<SendChatResult>; said: string } | null>(null);
-  const [sendErr, setSendErr] = useFailure();
   const replyRef = useRef<HTMLDivElement>(null);
 
   // The composer stays fixed below its own scroll pane. Reveal a new
@@ -102,50 +96,25 @@ export function OverviewPage() {
     },
   });
 
-  const follow = (res: SendChatResult, said = "") => {
+  const follow = (res: Partial<SendChatResult>, said = "") => {
     const offer: Offer | null = res.offer_harness ? { harness: res.offer_harness, said } : null;
     if (!["status_reply", "stopped"].includes(res.route_action ?? "") && res.thread_id) navigate(`/c/${res.thread_id}`, { state: { offer } });
   };
 
-  const sendMut = useMutation({
-    ...SENDING,
-    onMutate: (): Sent => ({ said: prompt, files: files.items }),
-    mutationFn: () => {
-      const overridden = hasComposerOverride(override);
-      const tier = tierToSend(qc, selectedTierId);
-      const payload = {
-        prompt: prompt.trim() || t`请查看附件内容并给出分析。`,
-        asset_ids: files.assetIds.length ? files.assetIds : undefined,
-        node: overridden && override.node ? override.node : undefined,
-        harness: overridden && override.harness ? override.harness : undefined,
-        model: overridden && override.model ? override.model : undefined,
-        effort: overridden && override.effort ? override.effort : undefined,
-        permission_mode: permissionMode,
-      };
-      return sendDraft("home", files.assetIds, async (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, tier: await tier, external_msg_id }), ({ thread_id }) => {
-        setPrompt(withoutSent(prompt));
-        files.remove(files.items);
-        setSendErr(null);
-        setLastRoute(thread_id ? { res: { thread_id, status_text: t`刚才断开了一会儿，这句已经送到。` }, said: called({ said: prompt, files: files.items }) } : null);
-        void qc.invalidateQueries();
-      }, Promise.all([tier, deviceBack(qc, "home")]));
-    },
-    onSuccess: (res, _, sent) => {
-      setPrompt((current) => (current === sent.said ? "" : current));
-      files.remove(sent.files);
-      setSendErr(null);
-      choose({ ...EMPTY_OVERRIDE, tier: "", permission: "", direct: false });
-      setLastRoute(res.asking ? null : { res, said: called(sent) });
-      void qc.invalidateQueries({ queryKey: ["routeQuestions"] });
-      void qc.invalidateQueries({ queryKey: ["threads"] });
-      void qc.invalidateQueries({ queryKey: ["status"] });
-      follow(res, sent.said);
-    },
-    onError: (e: Error, _, sent) => {
-      setSendErr(e instanceof TakenBack ? null : e);
-      if (sent) setPrompt(withSent(sent.said));
-    },
-  });
+  const lost = useSent("home");
+  const arrived = (res: Arrived, _: string, it: Sent) => {
+    choose({ ...EMPTY_OVERRIDE, tier: "", permission: "", direct: false });
+    void qc.invalidateQueries({ queryKey: ["routeQuestions"] });
+    void qc.invalidateQueries({ queryKey: ["threads"] });
+    void qc.invalidateQueries({ queryKey: ["status"] });
+    if (window.location.pathname !== "/") return;
+    // 后一句写着、排着的时候不带走，不然接着打的字就没地方落了。
+    const stays = res.late || !isIdle("home");
+    const told = res.status_text || !stays ? res : { ...res, status_text: res.late ? t`刚才断开了一会儿，这句已经送到。` : t`这句已经交出去了。` };
+    setLastRoute(res.asking || (res.late && !res.thread_id) ? null : { res: told, said: called(it) });
+    if (!stays) follow(res, it.text);
+  };
+  useLeftOver("home", arrived);
 
   const pending = approvalsQ.data ?? [];
   const threads = threadsQ.data ?? [];
@@ -158,13 +127,27 @@ export function OverviewPage() {
   const slotCap = st?.slot_status.slot_cap ?? 2;
   const nodesOnline = st?.nodes_online ?? 0;
   const noOnlineNodes = !!st && nodesOnline === 0;
-  // 发出去还没着落的那句和附件。它们已经不在输入框里了，没发成才回去。
-  const [going] = useMutationState({ filters: { ...SENDING, status: "pending" }, select: (m) => m.state.context as Sent });
-  const sending = going !== undefined;
-  const canSend = (!!prompt.trim() || files.assetIds.length > 0) && files.ready && !sending;
-  // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
-  const send = () => {
-    if (canSend && !qc.isMutating(SENDING)) sendMut.mutate();
+  const canSend = (!!prompt.trim() || files.assetIds.length > 0) && files.ready;
+  const send = (again?: Sent) => {
+    const it = again ?? (canSend ? take("home") : undefined);
+    if (!it) return;
+    void handOver("home", it, {
+      arrived,
+      away: noOnlineNodes ? () => noDevice(qc) : undefined,
+      post: async () => {
+        const overridden = hasComposerOverride(override);
+        const payload = {
+          ...contents(it),
+          tier: await tierToSend(qc, selectedTierId),
+          node: overridden && override.node ? override.node : undefined,
+          harness: overridden && override.harness ? override.harness : undefined,
+          model: overridden && override.model ? override.model : undefined,
+          effort: overridden && override.effort ? override.effort : undefined,
+          permission_mode: permissionMode,
+        };
+        return (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, external_msg_id });
+      },
+    });
   };
   const enabledTriggers = triggers.filter((t) => t.enabled && !t.paused_by_restore).length;
   const pausedRestoreTriggers = triggers.filter((t) => t.paused_by_restore).length;
@@ -509,7 +492,7 @@ export function OverviewPage() {
               onDismiss={() => setBypassDismissed(true)}
             />
           )}
-          {going && <Going words={called(going)} waiting={noOnlineNodes} doing={autoRoute ? t`在想这句放哪儿` : t`正在交出去`} onTakeBack={() => takeBack("home")} />}
+          <Unheard lost={lost.others} doing={autoRoute ? t`在想这句放哪儿` : t`正在交出去`} again={send} />
           <div
             className={`rounded-xl border bg-[var(--card)] p-2.5 max-md:p-2 ${
               permissionMode === "bypass"
@@ -517,9 +500,9 @@ export function OverviewPage() {
                 : "border-[var(--border-strong)]"
             }`}
           >
-          <PendingAttachmentChips items={files.items.filter((it) => !going?.files.includes(it))} onRemove={(it) => files.remove([it])} />
+          <PendingAttachmentChips items={files.items} onRemove={(it) => files.remove([it])} />
           <TextArea
-            value={prompt === going?.said ? "" : prompt}
+            value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onPaste={files.onPaste}
             placeholder={
@@ -531,7 +514,7 @@ export function OverviewPage() {
             }
             minRows={1}
             maxRows={4}
-            onKeyDown={sendOnEnter(send)}
+            onKeyDown={sendOnEnter(() => send())}
           />
           <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -574,10 +557,10 @@ export function OverviewPage() {
               className="ml-auto shrink-0 whitespace-nowrap"
               iconRight={<ArrowUp className="size-3.5" strokeWidth={1.75} />}
               disabled={!canSend}
-              onClick={send}
+              onClick={() => send()}
             >{t`发送`}</Button>
           </div>
-          {sendErr && <div className="mt-1.5 text-[12px] text-[var(--danger-fg)]">{sendErr}</div>}
+          {lost.box && <div className="mt-1.5 text-[12px] text-[var(--danger-fg)]">{notSent(lost.box)}</div>}
           </div>
         </div>
       </div>

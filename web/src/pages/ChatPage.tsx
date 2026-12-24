@@ -3,7 +3,7 @@ import { useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "@/components/chat/threadActivity";
 import {ThreadProgress} from "./ProgressPage";
 import { ThreadMission } from "@/components/MissionActions";
-import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowDown,
@@ -36,9 +36,8 @@ import {
   useRef,
   useState,
   type DragEvent,
-  type SetStateAction,
 } from "react";
-import { deviceBack, Going, SendHint, sendDraft, sendOnEnter, takeBack, TakenBack, tierToSend, useTextDraft, withoutSent, withSent } from "@/lib/composer";
+import { contents, isGoing, NEW, noDevice, readSent, send as handOver, SendHint, sendOnEnter, sentence, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { useAttachments } from "@/lib/attachments";
 import { goOn, useChoice, type Choice, type Offer } from "@/lib/choice";
 import { useFailure } from "@/lib/useFailure";
@@ -49,6 +48,7 @@ import {
   normalizePermissionMode,
   type MessageAttachment,
   type MessageInfo,
+  type SessionInfo,
   type ToolRunSummary,
 } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
@@ -76,7 +76,6 @@ import { MarkdownMessage, WrappableCodeBlock } from "@/components/chat/MarkdownM
 import {
   MessageAttachments,
   PendingAttachmentChips,
-  type PendingAttachment,
 } from "@/components/chat/MediaAttachments";
 import { ContextUsageRing } from "@/components/chat/ContextUsageRing";
 import { ModelNodePopover } from "@/components/chat/ModelNodePopover";
@@ -86,6 +85,7 @@ import { StillAtWork } from "@/components/chat/StillAtWork";
 import { TurnOf } from "@/components/chat/DeviceFile";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { ThreadListRail } from "@/components/chat/ThreadListRail";
+import { notSent, Unheard } from "@/components/Unheard";
 import { ApprovalContent, ApprovalFlags, approvalDeadline, rawRequest } from "@/components/approvals/ApprovalContent";
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
 import { BrokenOff } from "@/components/chat/BrokenOff";
@@ -154,21 +154,6 @@ function AssistantCopyButton({ text, label = t`复制回复内容` }: { text: st
   );
 }
 
-const SENDING = { mutationKey: ["send", "chat"] };
-interface Sending {
-  id: string;
-  at: string;
-  words: string;
-  files: PendingAttachment[];
-  /** 从输入框里发的，不是按了一个按钮。 */
-  typed: boolean;
-  /** 发的时候一台设备都没连上，也没有哪一轮在做。有一轮在做时，总台会替本人把话留着。 */
-  held: boolean;
-  setDraft: (next: SetStateAction<string>) => void;
-  removeFiles: (gone: PendingAttachment[]) => void;
-  choose: (next: Choice) => void;
-}
-
 export function ChatPage() {
   const { threadId } = useParams<{ threadId?: string }>();
   const [, navigate] = useLocation();
@@ -184,7 +169,7 @@ export function ChatPage() {
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [bypassDismissed, setBypassDismissed] = useState(false);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
-  const draftId = threadId ?? "new";
+  const draftId = threadId ?? NEW;
   const [draft, setDraft] = useTextDraft(draftId);
   const { choice, choose, override } = useChoice(draftId);
   const [writeIntent, setWriteIntent] = useState(false);
@@ -269,9 +254,8 @@ export function ChatPage() {
   const selectedTierId = choice.tier || (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
   const tierDirty = !!activeId && !!sess && !!choice.tier;
   // What an open conversation runs on. A tier picked for it takes the place of all that.
-  const running = activeId && sess && !tierDirty
-    ? { node: nodes.find((n) => n.ID === sess.NodeID)?.Name, harness: sess.Harness, model: sess.Model, effort: sess.Effort }
-    : undefined;
+  const runsOn = (s: SessionInfo) => ({ node: nodes.find((n) => n.ID === s.NodeID)?.Name, harness: s.Harness, model: s.Model, effort: s.Effort });
+  const running = activeId && sess && !tierDirty ? runsOn(sess) : undefined;
   const cwd = choice.cwd ?? sess?.CWD ?? "";
   const permissionMode = normalizePermissionMode(choice.permission || sess?.PermissionMode);
 
@@ -377,57 +361,51 @@ export function ChatPage() {
     onError: (e: Error) => setErrMsg(e),
   });
 
-  const threadUnavailable = !!activeId && !detailQ.data;
+  // 还在读的不算，刚开出来的对话都要读一下，这时候接着打的字一个都不能少。
+  const threadUnavailable = !!activeId && !detailQ.data && detailQ.isError;
 
-  const arrived = (thread: string, sent: Sending, offered?: string) => {
+  const lost = useSent(draftId);
+  const sending = lost.all.some(isGoing);
+  const arrived = ({ thread_id: thread, offer_harness: offered }: Arrived, id: string, { text }: Sent) => {
     void qc.invalidateQueries({ queryKey: ["thread", thread] });
     void qc.invalidateQueries({ queryKey: ["threads"] });
     void qc.invalidateQueries({ queryKey: ["status"] });
-    if (sent.typed || sent.held) sent.setDraft(withoutSent(sent.words));
-    sent.removeFiles(sent.files);
-    sent.choose({ ...EMPTY_OVERRIDE, tier: "", permission: "", cwd: undefined, cwdNode: "" });
-    if (window.location.pathname !== sent.at) return;
+    choose({ ...EMPTY_OVERRIDE, tier: "", permission: "", cwd: undefined, cwdNode: "" });
+    if (window.location.pathname !== (id === NEW ? "/c" : `/c/${id}`)) return;
     setErrMsg(null);
     setForceNewOnDetached(false);
-    const offer: Offer | null = offered ? { harness: offered, said: sent.words } : null;
-    if (replyID || sent.at !== `/c/${thread}`) navigate(`/c/${thread}`, { state: { offer } });
+    const offer: Offer | null = offered ? { harness: offered, said: text } : null;
+    if (thread && (replyID || id !== thread)) navigate(`/c/${thread}`, { state: { offer } });
     else if (offer || jump?.offer) navigate(`/c/${thread}`, { replace: true, state: { offer } });
   };
-  const sendMut = useMutation({
-    ...SENDING,
-    mutationFn: (sent: Sending) => {
-      const uploaded = sent.files.flatMap((f) => f.assetId ?? []);
-      const runs = running
+  useLeftOver(draftId, arrived);
+  /** What a sentence goes out with. A conversation that is there keeps what it runs on, unless the owner chose something else. */
+  const payload = async (id: string) => {
+    // 排着的时候，前一句刚开出了这条对话。选过的那些是给前一句的。
+    const opened = id !== draftId;
+    const mine: Choice = opened ? {} : choice;
+    const over = opened ? EMPTY_OVERRIDE : override;
+    const now = opened || (activeId && !sess)
+      ? (qc.getQueryData<typeof detailQ.data>(["thread", id, ""]) ?? (await api.threadDetail(id))).session
+      : sess;
+    return {
+      thread_id: id === NEW ? undefined : id,
+      ...(now && !mine.tier
         // 换了执行器又没选设备：总台留在原设备，那里没有它才去别的设备找。
-        ? { ...goOn(running, override, nodes, tiers.find((t) => t.id === selectedTierId)), ...(override.harness && !override.node && { node: undefined }) }
+        ? { ...goOn(runsOn(now), over, nodes, tiers.find((t) => t.id === selectedTierId)), ...(over.harness && !over.node && { node: undefined }) }
         : {
-            node: override.node || undefined,
-            harness: override.harness || undefined,
-            model: override.model || undefined,
-            effort: override.effort || undefined,
-          };
-      const tier = running ? undefined : tierToSend(qc, selectedTierId);
-      const late = ({ thread_id }: { thread_id: string }) => arrived(thread_id, sent);
-      const device = sent.held ? deviceBack(qc, sent.id) : undefined;
-      return sendDraft(sent.id, uploaded, async (external_msg_id) => api.sendChat({
-        external_msg_id,
-        thread_id: activeId,
-        prompt: sent.words.trim() || t`请查看附件内容并给出分析。`,
-        asset_ids: uploaded.length > 0 ? uploaded : undefined,
-        tier: await tier,
-        ...runs,
-        cwd: cwd.trim() || undefined,
-        permission_mode: permissionMode,
-        write_intent: writeIntent || undefined,
-        force_new_session: forceNewOnDetached || undefined,
-      }), late, Promise.all([tier, device]));
-    },
-    onSuccess: (res, sent) => arrived(res.thread_id, sent, res.offer_harness),
-    onError: (e: Error, sent) => {
-      setErrMsg(e instanceof TakenBack ? null : e);
-      if (sent.typed || sent.held) sent.setDraft(withSent(sent.words));
-    },
-  });
+            tier: await tierToSend(qc, selectedTierId),
+            node: over.node || undefined,
+            harness: over.harness || undefined,
+            model: over.model || undefined,
+            effort: over.effort || undefined,
+          }),
+      cwd: (mine.cwd ?? now?.CWD ?? "").trim() || undefined,
+      permission_mode: normalizePermissionMode(mine.permission || now?.PermissionMode),
+      write_intent: (!opened && writeIntent) || undefined,
+      force_new_session: (!opened && forceNewOnDetached) || undefined,
+    };
+  };
 
   const interruptMut = useMutation({
     mutationFn: api.interruptThread,
@@ -562,29 +540,26 @@ export function ChatPage() {
     ? (detailQ.data?.thread ? threadActivity(detailQ.data.thread, workStatus).title : t`对话`)
     : t`新对话`;
 
-  const [going] = useMutationState({ filters: { ...SENDING, status: "pending" }, select: (m) => m.state.variables as Sending });
-  const sending = going !== undefined;
-  // 发出去还没着落的那句和附件不在输入框里了，没发成才回去。
-  const goingHere = going?.at === window.location.pathname ? going : undefined;
-  // 多半一转眼就到，等久了才写出来，免得每说一句都闪一下。
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    if (!sending) return;
-    const id = window.setTimeout(() => setSlow(true), 400);
-    return () => { window.clearTimeout(id); setSlow(false); };
-  }, [sending]);
+  const wrong = errMsg ?? (lost.box && notSent(lost.box));
   const canSend =
     !composerBlockedByDetach &&
     !threadUnavailable &&
     attachmentsReady &&
-    !sending &&
     (draft.trim().length > 0 || uploadedAssetIds.length > 0);
-  // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
-  const send = (button?: string) => {
-    if (!(button || canSend) || qc.isMutating(SENDING)) return;
-    sendMut.mutate({
-      id: draftId + (button ?? ""), at: window.location.pathname, words: button ?? draft, files: button ? [] : pendingFiles, typed: !button,
-      held: noOnlineNodes && !canStop, setDraft, removeFiles, choose,
+  /** What is in the box, what a button says for the owner, or once more what did not arrive. */
+  const send = (what?: string | Sent) => {
+    if (typeof what === "string" ? readSent(draftId).some(isGoing) : !what && !canSend) return;
+    const it = typeof what === "string" ? sentence(what) : (what ?? take(draftId));
+    if (!it) return;
+    setErrMsg(null);
+    void handOver(draftId, it, {
+      arrived,
+      // 有一轮在做时，总台会替本人把话留着。
+      away: noOnlineNodes && !canStop ? () => noDevice(qc) : undefined,
+      post: async (id) => {
+        const how = await payload(id);
+        return (external_msg_id) => api.sendChat({ ...how, ...contents(it), external_msg_id });
+      },
     });
   };
 
@@ -1160,7 +1135,7 @@ export function ChatPage() {
               />
             )}
 
-            {going && (going.held || slow) && <Going words={going.words.trim() || going.files.map((f) => f.file.name).join("、")} waiting={going.held && noOnlineNodes} doing={t`正在交出去`} onTakeBack={() => takeBack(going.id)} />}
+            <Unheard lost={lost.others} slowly again={composerBlockedByDetach ? undefined : send} />
             <div
               className="alex-composer-card flex flex-col gap-2 rounded-[14px] bg-[var(--card)] px-3 pb-2 pt-2.5"
               data-bypass={permissionMode === "bypass" ? "true" : undefined}
@@ -1182,13 +1157,13 @@ export function ChatPage() {
                 <div className="rounded-md bg-[var(--fill)] px-2.5 py-1 text-[11.5px] text-[var(--ink-2)]">{t`配置已变更，发送后将开启新会话并继承工作状态`}</div>
               )}
 
-              <PendingAttachmentChips items={pendingFiles.filter((f) => !goingHere?.files.includes(f))} onRemove={(it) => removeFiles([it])} />
+              <PendingAttachmentChips items={pendingFiles} onRemove={(it) => removeFiles([it])} />
 
               <div className="flex items-start gap-1.5">
                 <div className="min-w-0 flex-1">
                   <TextArea
                     ref={inputRef}
-                    value={draft === goingHere?.words ? "" : draft}
+                    value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onPaste={handlePaste}
                     disabled={composerBlockedByDetach || threadUnavailable}
@@ -1314,7 +1289,7 @@ export function ChatPage() {
               </div>
 
               {stopNote && <div role="status" className="text-[12px] text-[var(--ink-2)]">{stopNote}</div>}
-              {errMsg && <div className="text-[12px] text-[var(--danger-fg)]">{errMsg}</div>}
+              {wrong && <div className="text-[12px] text-[var(--danger-fg)]">{wrong}</div>}
             </div>
 
             {/* Quiet 11px OUTER Status Bar */}

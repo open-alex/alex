@@ -1054,6 +1054,10 @@ msgstr "不用手动复制密钥，自动认出你的飞书账号"
 msgid "不用换"
 msgstr "不用换"
 
+#: src/components/Unheard.tsx
+msgid "不管它了"
+msgstr "不管它了"
+
 #: src/components/chat/WorkdirPicker.tsx
 msgid "不绑定也可直接对话、查状态或做摘要。"
 msgstr "不绑定也可直接对话、查状态或做摘要。"
@@ -2079,6 +2083,10 @@ msgstr "内部"
 msgid "内部操作"
 msgstr "内部操作"
 
+#: src/components/Unheard.tsx
+msgid "再发一次"
+msgstr "再发一次"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "再次确认"
 msgstr "再次确认"
@@ -2238,6 +2246,10 @@ msgstr "刚失败"
 msgid "刚完成"
 msgstr "刚完成"
 
+#: src/lib/composer.tsx
+msgid "刚才断开了一会儿"
+msgstr "刚才断开了一会儿"
+
 #: src/pages/OverviewPage.tsx
 msgid "刚才断开了一会儿，这句已经送到。"
 msgstr "刚才断开了一会儿，这句已经送到。"
@@ -2361,6 +2373,14 @@ msgstr "刷新目录"
 #: src/pages/ProgressPage.tsx
 msgid "刷新进度"
 msgstr "刷新进度"
+
+#: src/lib/composer.tsx
+msgid "刷新页面时还没发出去"
+msgstr "刷新页面时还没发出去"
+
+#: src/lib/composer.tsx
+msgid "前一句没送到，先停在这里"
+msgstr "前一句没送到，先停在这里"
 
 #: src/pages/ChannelsPage.tsx
 msgid "前往手动/高级配置"
@@ -5227,7 +5247,7 @@ msgstr "改用 {other}"
 msgid "改用手动填写"
 msgstr "改用手动填写"
 
-#: src/lib/composer.tsx
+#: src/components/Unheard.tsx
 msgid "放回输入框"
 msgstr "放回输入框"
 
@@ -6260,7 +6280,7 @@ msgstr "模型配置"
 msgid "次操作"
 msgstr "次操作"
 
-#: src/pages/ChatPage.tsx
+#: src/components/Unheard.tsx
 #: src/pages/OverviewPage.tsx
 msgid "正在交出去"
 msgstr "正在交出去"
@@ -6696,6 +6716,10 @@ msgstr "没有连上 Alex，请稍后再试"
 msgid "没有需要你决定的事"
 msgstr "没有需要你决定的事"
 
+#: src/components/Unheard.tsx
+msgid "没等到回音，不知道送到没有"
+msgstr "没等到回音，不知道送到没有"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "没认出引用的是哪件"
 msgstr "没认出引用的是哪件"
@@ -6725,6 +6749,10 @@ msgstr "没读到模型"
 #: src/pages/FeishuAccess.tsx
 msgid "没读到群列表：{0}"
 msgstr "没读到群列表：{0}"
+
+#: src/components/Unheard.tsx
+msgid "没送到：{why}"
+msgstr "没送到：{why}"
 
 #: src/pages/OverviewPage.tsx
 msgid "活是在设备上做的，先到设备页接入一台。"
@@ -7406,6 +7434,10 @@ msgstr "等你批准"
 msgid "等你批准 {0}"
 msgstr "等你批准 {0}"
 
+#: src/components/Unheard.tsx
+msgid "等前一句有了着落就发"
+msgstr "等前一句有了着落就发"
+
 #. placeholder {0}: pending.name
 #: src/components/nodes/PendingPairLine.tsx
 msgid "等待 {0} 连接"
@@ -8038,7 +8070,7 @@ msgstr "设备插件 · 文本处理"
 msgid "设备没连上，话照样写，连上就发…"
 msgstr "设备没连上，话照样写，连上就发…"
 
-#: src/lib/composer.tsx
+#: src/components/Unheard.tsx
 msgid "设备没连上，连上就发，这一页先别关"
 msgstr "设备没连上，连上就发，这一页先别关"
 
@@ -8154,8 +8186,7 @@ msgstr "请在当前事项的原工作区复验上一次未通过的检查，回
 msgid "请填写其他机器可访问的 Hub 地址："
 msgstr "请填写其他机器可访问的 Hub 地址："
 
-#: src/pages/ChatPage.tsx
-#: src/pages/OverviewPage.tsx
+#: src/lib/composer.tsx
 msgid "请查看附件内容并给出分析。"
 msgstr "请查看附件内容并给出分析。"
 
@@ -8606,6 +8637,10 @@ msgstr "这个身份只有查看权限。请使用可操作的身份登录。"
 #: src/pages/ProgressPage.tsx
 msgid "这件事等你决定"
 msgstr "这件事等你决定"
+
+#: src/pages/OverviewPage.tsx
+msgid "这句已经交出去了。"
+msgstr "这句已经交出去了。"
 
 #. placeholder {0}: filled ? t`它答了你，这条提示就会消失。` : t`这里会换成新的。`
 #: src/pages/FeishuAccess.tsx

@@ -159,7 +159,7 @@ test("读不到内容的当场说清，刷新时没传完的说要重新添加�
   await capture(page, "not-uploaded");
 });
 
-test("附件只留在自己那段对话；话送出去还没等到结果就刷新，或者退出登录，都不再带回来", async ({ page, request, site }) => {
+test("附件只留在自己那段对话；还没等到结果就刷新，没送到的带回来，送到了的不带；退出登录也不带", async ({ page, request, site }) => {
   const talk = async (prompt) => "/c/" + (await (await request.post("/api/v1/chat/send", { data: { prompt } })).json()).thread_id;
   const [one, other] = [await talk("对一下报价"), await talk("订会议室")];
   const link = (path) => page.locator(`a[href="${path}"]`).first();
@@ -172,13 +172,18 @@ test("附件只留在自己那段对话；话送出去还没等到结果就刷�
   await expect(waiting(page)).toHaveCount(0);
   await link(one).click();
   await expect(button(page, "移除 报价.xlsx")).toBeVisible();
-  // 送到了，页面还没等到回音。
-  const sent = page.waitForRequest("**/api/v1/chat/send");
-  await page.route("**/api/v1/chat/send", () => {});
-  await button(page, "发送消息").click();
-  await sent;
-  await page.reload();
-  await expect(draft(page)).toBeVisible();
+  // 头一次没有到总台，第二次到了，页面都没等到回音。
+  for (const arrives of [false, true]) {
+    let gone;
+    await page.route("**/api/v1/chat/send", async (r) => { if (arrives) await r.fetch(); gone = true; }, { times: 1 });
+    await button(page, "发送消息").click();
+    await expect.poll(() => gone).toBe(true);
+    await expect(waiting(page)).toHaveCount(0);
+    await page.reload();
+    if (!arrives) await expect(button(page, "移除 报价.xlsx")).toBeVisible();
+  }
+  await expect(page.locator("[data-message-attachments]")).toContainText("报价.xlsx");
+  await expect(page.locator("[data-sending]")).toHaveCount(0);
   await expect(waiting(page)).toHaveCount(0);
 
   await page.goto("/");
@@ -192,7 +197,7 @@ test("附件只留在自己那段对话；话送出去还没等到结果就刷�
   await expect(waiting(page)).toHaveCount(0);
 });
 
-test("对话里发出去还没着落，字和附件就不在输入框里了；没发成一起回来，发成了只留后来写的", async ({ page, request }) => {
+test("对话里发出去还没着落，字和附件就不在输入框里了；没发成又写了后一句，就单独列着，能一起放回来；发成了只留后来写的", async ({ page, request }) => {
   const { thread_id } = await (await request.post("/api/v1/chat/send", { data: { prompt: "对一下报价" } })).json();
   await page.goto("/c/" + thread_id);
   await page.locator("main input[type=file]").setInputFiles(sheet);
@@ -213,6 +218,10 @@ test("对话里发出去还没着落，字和附件就不在输入框里了；�
   const lose = await sendAndHold((r) => r.abort());
   await capture(page, "on-its-way");
   lose();
+  await expect(page.locator("[data-unheard]")).toContainText("「单价对吗」报价.xlsx");
+  await expect(draft(page)).toHaveValue("再加上税");
+  await expect(waiting(page)).toHaveCount(0);
+  await button(page, "放回输入框").click();
   await expect(draft(page)).toHaveValue("单价对吗\n再加上税");
   await expect(button(page, "移除 报价.xlsx")).toBeVisible();
   await expect(page.locator("[data-sending]")).toHaveCount(0);
