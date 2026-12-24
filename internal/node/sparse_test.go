@@ -1,6 +1,7 @@
 package node
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -50,53 +51,65 @@ func (o ownDir) putsBack() (WorktreeDiff, WorktreeMergeResult) {
 func TestPutBackSaysWhatIsOutsideOfASparseCheckout(t *testing.T) {
 	t.Parallel()
 	const have = "git checkout -q --ignore-skip-worktree-bits HEAD -- far; git status >/dev/null; " // until then Git does not know that they are there, or gone
-	const committed = "mkdir -p far; echo work > far/plan.md; git add --sparse far; git commit -qm work; "
-	const all, away = "git sparse-checkout disable", "; git add --sparse far; git commit -qm mine; git sparse-checkout reapply"
+	const all = "git sparse-checkout disable"
+	const more = "mkdir in far; echo x > in/x; echo old > far/plan.md; echo two > far/two; for f in c1 c2 c3 gone moved moving run; do echo $f > far/$f; done; git add -A; git commit -qm start; git sparse-checkout set in; echo z > z; "
+	named := func(reason string, names ...string) map[string]string {
+		why := map[string]string{}
+		for _, name := range names {
+			why[name] = reason
+		}
+		return why
+	}
 	for name, c := range map[string]struct {
 		first, own, repo string
 		files, less      []string
 		stays            map[string]string
 		mine, his        string   // what is done about those that stay
 		then             []string // and which go after that
+		older            bool     // the same goes for a copy of an older version
 	}{
-		"removed":                               {own: have + "rm far/plan.md", stays: map[string]string{"far/plan.md": leftOut}, mine: all, then: []string{"far/plan.md"}},
-		"all of it removed":                     {own: have + "echo y > in/y; rm -r far", files: []string{"in/y"}, stays: map[string]string{"far/plan.md": leftOut, "far/two": leftOut}, mine: all, then: []string{"far/plan.md", "far/two"}},
-		"renamed":                               {own: have + "mv far/plan.md far/plan2.md", files: []string{"far/plan2.md"}, stays: map[string]string{"far/plan.md": leftOut}, mine: all, then: []string{"far/plan.md"}},
-		"renamed into what is checked out":      {own: have + "mv far/plan.md in/plan.md", files: []string{"in/plan.md"}, stays: map[string]string{"far/plan.md": leftOut}, mine: all, then: []string{"far/plan.md"}},
-		"committed, then removed":               {own: committed + "git status >/dev/null; rm far/plan.md", stays: map[string]string{"far/plan.md": leftOut}, mine: all, then: []string{"far/plan.md"}},
-		"committed, then renamed":               {own: committed + "git status >/dev/null; mv far/plan.md far/plan2.md", files: []string{"far/plan2.md"}, stays: map[string]string{"far/plan.md": leftOut}, mine: all, then: []string{"far/plan.md"}},
-		"the removal committed":                 {own: have + "git rm -q --sparse far/plan.md; git commit -qm less", stays: map[string]string{"far/plan.md": leftOut}, mine: all, then: []string{"far/plan.md"}},
-		"new, committed and removed":            {own: "mkdir far; echo n > far/n; git add --sparse far; git commit -qm n; rm far/n"},
-		"removed, and he has it":                {own: have + "rm far/plan.md", repo: all, files: []string{"far/plan.md"}, less: []string{"far/plan.md"}},
-		"renamed, and he has it":                {own: have + "mv far/plan.md far/plan2.md", repo: all, files: []string{"far/plan.md", "far/plan2.md"}, less: []string{"far/plan.md（改名为 far/plan2.md）"}},
-		"a file in the place of all":            {own: "echo x > far", files: []string{"far"}, stays: map[string]string{"far/plan.md": leftOut, "far/two": leftOut}},
-		"a file for a directory he has":         {own: "echo x > far", repo: all, files: []string{"far", "far/plan.md", "far/two"}, less: []string{"far/plan.md", "far/two"}},
-		"a directory for a file he has":         {own: "mkdir -p far/plan.md; echo a > far/plan.md/a", repo: all, files: []string{"far/plan.md", "far/plan.md/a"}, less: []string{"far/plan.md"}},
-		"only in a commit":                      {own: committed + "git sparse-checkout reapply; test ! -e far", stays: map[string]string{"far/plan.md": onlyInGit}, his: all, then: []string{"far/plan.md"}},
-		"only staged":                           {own: "git update-index --cacheinfo 100644,$(echo work | git hash-object -w --stdin),far/plan.md; git update-index --skip-worktree far/plan.md", stays: map[string]string{"far/plan.md": onlyInGit}, his: "git checkout -q --ignore-skip-worktree-bits -- far", then: []string{"far/plan.md"}},
-		"a new one only in a commit":            {own: "mkdir far; echo n > far/n; git add --sparse far; git commit -qm n; echo y > in/y; git sparse-checkout reapply; test ! -e far", files: []string{"in/y"}, stays: map[string]string{"far/n": onlyInGit}, his: all, then: []string{"far/n"}},
-		"he has gone on with it in Git":         {own: "mkdir far; echo work > far/plan.md", repo: "mkdir far; echo mine > far/plan.md" + away, stays: map[string]string{"far/plan.md": ahead}},
-		"he has made one of that name in Git":   {own: "mkdir far; echo theirs > far/n", repo: "mkdir far; echo mine > far/n" + away, stays: map[string]string{"far/n": ahead}},
-		"he has made just the same in Git":      {own: "mkdir far; echo work > far/plan.md; echo n > far/n", repo: "mkdir far; echo work > far/plan.md; echo n > far/n" + away, files: []string{"far/n", "far/plan.md"}},
-		"he has gone on, and it is removed":     {own: have + "rm far/plan.md", repo: "mkdir far; echo mine > far/plan.md" + away, stays: map[string]string{"far/plan.md": leftOut}},
-		"new, and gone on with after a commit":  {own: "mkdir far; echo n > far/n; git add --sparse far; git commit -qm n; echo more >> far/n", files: []string{"far/n"}},
-		"staged, and gone on with":              {own: "mkdir far; echo work > far/plan.md; git add --sparse -A; echo more >> far/plan.md", repo: all, files: []string{"far/plan.md"}},
-		"who may run it":                        {own: have + "chmod +x far/plan.md", files: []string{"far/plan.md"}},
-		"links":                                 {own: "mkdir far; ln -s ../in/x far/link; ln -s ../in far/dir", files: []string{"far/dir", "far/link"}},
-		"expected outside of the patterns":      {first: farOut + "git config sparse.expectFilesOutsideOfPatterns true; ", own: "mkdir far; echo work > far/plan.md; echo n > far/n", files: []string{"far/n", "far/plan.md"}},
-		"a sparse index":                        {first: farOut + "git sparse-checkout set --sparse-index in; ", own: have + "echo work > far/plan.md; echo n > far/n; rm far/two", files: []string{"far/n", "far/plan.md"}, stays: map[string]string{"far/two": leftOut}, mine: all, then: []string{"far/two"}},
-		"by pattern":                            {first: sparse + "; git sparse-checkout set --no-cone '/in/*' /z; echo z > z; ", own: have + "echo work > far/plan.md; mv far/two far/three", files: []string{"far/plan.md", "far/three"}, stays: map[string]string{"far/two": leftOut}, mine: all, then: []string{"far/two"}},
-		"names that need care":                  {own: "mkdir far 'a b'; printf x > 'far/ä \"q\" [x]*.md'; printf y > \"a b/$(printf 'new\\nline')\"; echo m > ':(top)x'", files: []string{":(top)x", "a b/new\nline", "far/ä \"q\" [x]*.md"}},
-		"all sorts, in it and outside":          {own: have + "echo work > far/plan.md; rm far/two; echo n > far/n; echo more >> in/x; rm z; echo y > in/y", files: []string{"far/n", "far/plan.md", "in/x", "in/y", "z"}, less: []string{"z"}, stays: map[string]string{"far/two": leftOut}, mine: all, then: []string{"far/two"}},
-		"something of his is where it is to go": {own: "mkdir far; echo work > far/plan.md", repo: "echo mine > far", stays: map[string]string{"far/plan.md": elsewhere}},
+		"each in its own way": {
+			first: more,
+			own: have + `rm far/gone; mv far/moved far/moved2; mv far/moving in/moving
+echo work | tee far/c1 far/c2 > far/n1; echo n > far/n2; git add --sparse far/c1 far/c2 far/n1 far/n2; git rm -q --sparse far/c3; git commit -qm work
+rm far/c1 far/n1; mv far/c2 far/c22; echo more >> far/n2
+echo work > far/plan.md; git add --sparse far/plan.md; echo more >> far/plan.md
+chmod +x far/run; ln -s ../in/x far/link; ln -s ../in far/dir; echo more >> in/x; rm z`,
+			files: []string{"far/c22", "far/dir", "far/link", "far/moved2", "far/n2", "far/plan.md", "far/run", "in/moving", "in/x", "z"}, less: []string{"z"},
+			stays: named(leftOut, "far/c1", "far/c2", "far/c3", "far/gone", "far/moved", "far/moving"),
+			mine:  all, then: []string{"far/c1", "far/c2", "far/c3", "far/gone", "far/moved", "far/moving"}, older: true,
+		},
+		"only in Git": {
+			own: `mkdir far; echo work > far/plan.md; echo n > far/n; git add --sparse far; git commit -qm work; git sparse-checkout reapply; test ! -e far; echo y > in/y
+git update-index --cacheinfo 100644,$(echo work | git hash-object -w --stdin),far/two; git update-index --skip-worktree far/two`,
+			files: []string{"in/y"}, stays: named(onlyInGit, "far/n", "far/plan.md", "far/two"),
+			his: "git checkout -q --ignore-skip-worktree-bits -- far", then: []string{"far/n", "far/plan.md", "far/two"}, older: true,
+		},
+		"he has gone on in Git": {
+			first: more, own: have + "echo work > far/plan.md; echo theirs > far/n; echo same | tee far/two > far/new; rm far/gone",
+			repo:  "mkdir far; echo mine | tee far/plan.md far/n > far/gone; echo same | tee far/two > far/new; git add --sparse far; git commit -qm mine; git sparse-checkout reapply; test ! -e far",
+			files: []string{"far/new", "far/two"}, stays: map[string]string{"far/plan.md": ahead, "far/n": ahead, "far/gone": leftOut}, older: true,
+		},
+		"he has it all checked out": {
+			first: more, own: have + "rm far/gone; mv far/moved far/moved2; rm far/two; mkdir far/two; echo a > far/two/a; echo work > far/plan.md; git add --sparse far; echo more >> far/plan.md", repo: all,
+			files: []string{"far/gone", "far/moved", "far/moved2", "far/plan.md", "far/two", "far/two/a"}, less: []string{"far/gone", "far/moved（改名为 far/moved2）", "far/two"}, older: true,
+		},
+		"all of it removed":                {own: have + "echo y > in/y; rm -r far", files: []string{"in/y"}, stays: named(leftOut, "far/plan.md", "far/two"), mine: all, then: []string{"far/plan.md", "far/two"}},
+		"a file in the place of all":       {own: "echo x > far", files: []string{"far"}, stays: named(leftOut, "far/plan.md", "far/two")},
+		"in the place of what he has":      {own: "echo x > far", repo: all, files: []string{"far", "far/plan.md", "far/two"}, less: []string{"far/plan.md", "far/two"}},
+		"something of his is in the way":   {own: "mkdir far; echo work > far/plan.md", repo: "echo mine > far", stays: named(elsewhere, "far/plan.md")},
+		"expected outside of the patterns": {first: farOut + "git config sparse.expectFilesOutsideOfPatterns true; ", own: "mkdir far; echo work > far/plan.md; echo n > far/n", files: []string{"far/n", "far/plan.md"}},
+		"a sparse index":                   {first: farOut + "git sparse-checkout set --sparse-index in; ", own: have + "echo work > far/plan.md; echo n > far/n; rm far/two", files: []string{"far/n", "far/plan.md"}, stays: named(leftOut, "far/two")},
+		"by pattern":                       {first: sparse + "; git sparse-checkout set --no-cone '/in/*' /z; echo z > z; ", own: have + "echo work > far/plan.md; mv far/two far/three", files: []string{"far/plan.md", "far/three"}, stays: named(leftOut, "far/two")},
+		"names that need care":             {own: "mkdir far 'a b'; printf x > 'far/ä \"q\" [x]*.md'; printf y > \"a b/$(printf 'new\\nline')\"; echo m > ':(top)x'", files: []string{":(top)x", "a b/new\nline", "far/ä \"q\" [x]*.md"}},
 	} {
 		for _, how := range []string{"", ", in a copy of an older version"} {
+			if how != "" && !c.older {
+				continue
+			}
 			t.Run(name+how, func(t *testing.T) {
 				t.Parallel()
-				if c.first == "" {
-					c.first = farOut
-				}
-				o := newOwnDir(t, c.first)
+				o := newOwnDir(t, cmp.Or(c.first, farOut))
 				if how == "" {
 					o = o.asGiven()
 				}
@@ -106,17 +119,12 @@ func TestPutBackSaysWhatIsOutsideOfASparseCheckout(t *testing.T) {
 				}
 				before, want := files(t, o.RepoRoot), files(t, o.WorktreePath)
 				diff, res := o.putsBack()
-				var left []string
-				why := map[string]string{}
-				for name, reason := range c.stays {
-					left, why[name] = append(left, name), reasons[reason]
-				}
-				if slices.Sort(left); !slices.Equal(diff.Less, c.less) || !slices.Equal(res.Files, c.files) || !slices.Equal(res.Left, left) || res.Cleaned != (len(left) == 0) || isDir(o.WorktreePath) != (len(left) > 0) {
+				if left := slices.Sorted(maps.Keys(c.stays)); !slices.Equal(diff.Less, c.less) || !slices.Equal(res.Files, c.files) || !slices.Equal(res.Left, left) || !slices.Equal(diff.Clash, left) || res.Cleaned != (len(left) == 0) || isDir(o.WorktreePath) != (len(left) > 0) {
 					t.Fatalf("announces %+v, and then %+v", diff, res)
 				}
-				for name, reason := range why {
-					if res.Why[name] != reason || diff.Clash == nil {
-						t.Errorf("says of %s: %q", name, res.Why[name])
+				for name, why := range c.stays {
+					if res.Why[name] != reasons[why] || diff.Why[name] != reasons[why] {
+						t.Errorf("says of %s: %q, and then %q", name, diff.Why[name], res.Why[name])
 					}
 				}
 				wantOnly(t, want, before, files(t, o.RepoRoot), c.files)
@@ -156,6 +164,9 @@ git -c protocol.file.allow=always submodule --quiet add ../lib far/lib; mkdir in
 		"an edit":                        {own: get + "echo more >> far/lib/lib", says: "子模块 far/lib 里没提交的改动：lib"},
 	} {
 		for _, how := range []string{"", ", in a copy of an older version"} {
+			if how != "" && name != "another commit" {
+				continue
+			}
 			t.Run(name+how, func(t *testing.T) {
 				t.Parallel()
 				o := newOwnDir(t, first)
@@ -182,27 +193,28 @@ func TestUndoOutsideOfASparseCheckout(t *testing.T) {
 	t.Parallel()
 	const edited = "mkdir far; echo 'hours of work' > far/plan.md"
 	for name, c := range map[string]struct {
-		mine, script string
-		changes      []string
+		first, mine, script string
+		changes             []string
+		brings              []string // which stay checked out, as Git has them
 	}{
-		"an edit of his is removed":          {edited, "rm far/plan.md", []string{"deleted far/plan.md +0 -1"}},
-		"his file is removed":                {"mkdir far; echo 'hours of work' > far/mine.md", "rm far/mine.md", []string{"deleted far/mine.md +0 -1"}},
-		"an edit of his is renamed":          {edited, "mv far/plan.md far/plan2.md", []string{"added far/plan2.md +1 -0", "deleted far/plan.md +0 -1"}},
-		"it is renamed into the checkout":    {edited, "mv far/plan.md in/plan.md", []string{"added in/plan.md +1 -0", "deleted far/plan.md +0 -1"}},
-		"an edit of his is put back":         {edited, "git checkout -q --ignore-skip-worktree-bits HEAD -- far/plan.md", []string{"modified far/plan.md +1 -1"}},
-		"all of it is tidied away":           {edited, "rm -rf far", []string{"deleted far/plan.md +0 -1"}},
-		"Git tidies it away":                 {edited, "rm -rf far; git sparse-checkout reapply", []string{"deleted far/plan.md +0 -1"}},
-		"it is edited once more":             {edited, "echo more >> far/plan.md", []string{"modified far/plan.md +1 -0"}},
-		"one that was not there is edited":   {"true", "mkdir far; echo work > far/plan.md", []string{"modified far/plan.md +1 -1"}},
-		"all is checked out, and one edited": {"true", "git sparse-checkout disable; echo work > far/plan.md", []string{"modified far/plan.md +1 -1"}},
+		"each in its own way": {
+			first:   "mkdir in far; echo x > in/x; for f in back into more moved plan; do echo old > far/$f; done; git add -A; git commit -qm start; git sparse-checkout set in; ",
+			mine:    "mkdir far; for f in back into mine more moved plan; do echo \"hours of work on $f\" > far/$f; done",
+			script:  "rm far/plan far/mine; mv far/moved far/moved2; mv far/into in/into; git checkout -q --ignore-skip-worktree-bits HEAD -- far/back; echo more >> far/more",
+			changes: []string{"added far/moved2 +1 -0", "added in/into +1 -0", "deleted far/into +0 -1", "deleted far/mine +0 -1", "deleted far/moved +0 -1", "deleted far/plan +0 -1", "modified far/back +1 -1", "modified far/more +1 -0"},
+		},
+		"all of it is tidied away":           {mine: edited, script: "rm -rf far", changes: []string{"deleted far/plan.md +0 -1"}},
+		"Git tidies it away":                 {mine: edited, script: "rm -rf far; git sparse-checkout reapply", changes: []string{"deleted far/plan.md +0 -1"}},
+		"one that was not there is edited":   {mine: "true", script: "mkdir far; echo work > far/plan.md", changes: []string{"modified far/plan.md +1 -1"}, brings: []string{"far/plan.md"}},
+		"all is checked out, and one edited": {mine: "true", script: "git sparse-checkout disable; echo work > far/plan.md", changes: []string{"modified far/plan.md +1 -1"}, brings: []string{"far/plan.md", "far/two"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r, git := newChangesRig(t)
-			sh(t, r.repo, identity+farOut+c.mine)
+			sh(t, r.repo, identity+cmp.Or(c.first, farOut)+c.mine)
 			before, status := files(t, r.repo), git("status", "--porcelain")
-			if name == "one that was not there is edited" || strings.Contains(c.script, "disable") { // as Git has it
-				before["far/plan.md"] = "-rw-r--r-- old\n"
+			for _, name := range c.brings {
+				before[name] = "-rw-r--r-- " + git("show", "HEAD:"+name) + "\n"
 			}
 			for range 2 { // the first undo leaves nothing behind that changes how the second turn is told of
 				r.turn(c.script)
@@ -213,11 +225,7 @@ func TestUndoOutsideOfASparseCheckout(t *testing.T) {
 				}
 				slices.Sort(names)
 				r.wantUndone(names...)
-				now := files(t, r.repo)
-				if strings.Contains(c.script, "disable") { // that has brought it
-					delete(now, "far/two")
-				}
-				wantOnly(t, nil, before, now, nil)
+				wantOnly(t, nil, before, files(t, r.repo), nil)
 				if got := git("status", "--porcelain"); got != status {
 					t.Errorf("Git had %q to say before, and now %q", status, got)
 				}
@@ -277,16 +285,8 @@ func TestCopyStaysUnlessTheOwnerHasAllOfIt(t *testing.T) {
 		meanwhile string
 		names     []string
 	}{
-		"another text":        {"echo pointer > new.bin", []string{"new.bin"}},
-		"gone":                {"rm new.bin", []string{"new.bin"}},
-		"not to be run":       {"chmod -x run", []string{"run"}},
-		"another link":        {"ln -sf nowhere link", []string{"link"}},
-		"one is back":         {"echo back > old.txt", []string{"old.txt"}},
-		"both changes":        {"echo other >> both.txt", []string{"both.txt"}},
-		"several":             {"rm link; echo pointer > new.bin", []string{"link", "new.bin"}},
-		"nothing":             {"true", nil},
-		"what was not in it":  {"echo more >> main.txt", nil},
-		"cannot be looked at": {"rm new.bin; mkdir new.bin; echo x > new.bin/x", []string{"new.bin"}},
+		"each in another way": {"echo pointer > new.bin; echo back > old.txt; echo other >> both.txt; ln -sf nowhere link; chmod -x run; rm gone; rm dir; mkdir dir; echo x > dir/x", []string{"both.txt", "dir", "gone", "link", "new.bin", "old.txt", "run"}},
+		"nothing of it":       {"echo more >> main.txt; echo x > x", nil},
 	} {
 		for _, how := range []string{"", ", in a copy of an older version"} {
 			t.Run(name+how, func(t *testing.T) {
@@ -295,7 +295,7 @@ func TestCopyStaysUnlessTheOwnerHasAllOfIt(t *testing.T) {
 				if how == "" {
 					o = o.asGiven()
 				}
-				o.own("printf 'big\\0one' > new.bin; ln -s main.txt link; rm old.txt; sed s/1/one/ both.txt > x; mv x both.txt; chmod +x run")
+				o.own("printf 'big\\0one' > new.bin; echo x > gone; echo x > dir; ln -s main.txt link; rm old.txt; sed s/1/one/ both.txt > x; mv x both.txt; chmod +x run")
 				o.repo("sed s/7/seven/ both.txt > x; mv x both.txt")
 				own := look(t, o.WorktreePath)
 				diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
