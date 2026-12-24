@@ -84,6 +84,21 @@ func asMade(was, is, now string) bool {
 	return (was[10:] == is[10:] || now[10:] == is[10:]) && (was[3] == is[3] || now[3] == is[3])
 }
 
+// removals are the files Git says are gone from a copy.
+func removals(t *testing.T, own string) (names []string) {
+	t.Helper()
+	states, err := gitDir{root: own}.list(t.Context(), "status", "--porcelain", "-z", "--no-renames", "--untracked-files=no", "--ignore-submodules=all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range states {
+		if s[1] == 'D' || s[0] == 'D' {
+			names = append(names, s[3:])
+		}
+	}
+	return names
+}
+
 // Both sides do whatever comes to their minds, in the same directory and in a copy
 // of it, and go on while it is put back or after that broke off. Every file the
 // owner had is then in its place as it was, or on the list he agreed to; what was
@@ -127,6 +142,10 @@ func TestPutBackLosesNothing(t *testing.T) {
 				sh(t, repo, `git config filter.print.clean "perl -pe 's/out:[0-9]*//'"; echo '* filter=print' > .gitattributes`)
 			}
 			sh(t, repo, "(cd sub; "+commitAll+"); git add -A 2>/dev/null; "+commitAll)
+			if seed%4 == 1 {
+				owner.sparse, it.sparse = true, true
+				sh(t, repo, "true"+noMore)
+			}
 			sh(t, owner.out, "mkdir d; echo OUT > a; echo OUTD > d/a; echo OUTK > c.key")
 			sh(t, it.out, "mkdir d; echo ITS > a; echo ITSD > d/a; echo ITSK > c.key")
 			start := func() *Daemon {
@@ -160,6 +179,7 @@ func TestPutBackLosesNothing(t *testing.T) {
 					acts("the owner, late", owner, 1)
 				}
 				before, since, theirs := all(), look(t, repo), look(t, own)
+				removed := removals(t, own)
 				at, what := 1+owner.IntN(12), owner.IntN(6)
 				meddled := false
 				d.onUndo = func(step string, i int) error {
@@ -251,10 +271,23 @@ func TestPutBackLosesNothing(t *testing.T) {
 							slices.ContainsFunc(res.Left, func(l string) bool { return strings.HasSuffix(l, "/") && strings.HasPrefix(name, l) }) {
 							continue
 						}
+						if owner.sparse && git("ls-files", "-t", "--", name) == "S "+name && strings.HasPrefix(is, "-") && strings.TrimSpace(is[11:]) == git("show", ":"+name) {
+							continue // checked out there, and not changed
+						}
 						if !alike(now[name], is) && !alike(now[his(name)], is) && !slices.ContainsFunc(slices.Collect(maps.Keys(began)), func(was string) bool {
 							return (was == name || inOtherLetters(theirs, name, was)) && asMade(began[was], is, now[name])
 						}) {
 							t.Errorf("%s of the conversation is %q, he has %q", name, is, now[his(name)])
+						}
+					}
+					for _, name := range removed {
+						if _, there := theirs[name]; there || left[name] || left[strings.ToLower(name)] {
+							continue
+						}
+						if is, has := now[name]; has && alike(is, began[name]) && !inOtherLetters(theirs, spelled(theirs, nil)(name), name) {
+							t.Errorf("the conversation has removed %s, he still has it, and nothing says why", name)
+						} else if git("ls-files", "-t", "--", name) == "S "+name {
+							t.Errorf("the conversation has removed %s, he has it in Git, and nothing says why", name)
 						}
 					}
 					if !slices.Equal(diff.Clash, res.Left) || !slices.Equal(diff.Less, res.Less) || !slices.Equal(diff.Both, res.Both) || res.Cleaned != (len(res.Left)+len(res.Problem) == 0) {
