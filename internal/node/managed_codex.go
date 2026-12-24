@@ -26,8 +26,9 @@ func codexConnection(source string) ([]byte, error) {
 		return nil, say.Errorf("无法解析本机 Codex 连接配置")
 	}
 	// Codex also brings in the apps and plugins of the ChatGPT account unless told
-	// not to. Reminders then end up with ChatGPT, where Alex never hears of them.
-	out := map[string]any{"check_for_update_on_startup": false, "features": map[string]any{"apps": false, "plugins": false, "remote_plugin": false}}
+	// not to, and has goals and a sleep of its own. What the owner asks for then ends
+	// up there, and Alex never hears of it. A Codex that does not know a name skips it.
+	out := map[string]any{"check_for_update_on_startup": false, "features": map[string]any{"apps": false, "plugins": false, "remote_plugin": false, "goals": false, "sleep_tool": false}}
 	for _, k := range []string{"model", "model_provider", "forced_login_method", "forced_chatgpt_workspace_id", "chatgpt_base_url", "openai_base_url", "cli_auth_credentials_store"} {
 		if v, ok := config[k].(string); ok {
 			out[k] = v
