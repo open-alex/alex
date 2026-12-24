@@ -131,6 +131,19 @@ func TestWhoSpeaksWithOtherRightsStartsAnew(t *testing.T) {
 	}
 }
 
+// A Codex of his own takes another network from one turn to the next.
+func TestAGoalGoesOnInTheConversationItWasSetIn(t *testing.T) {
+	k := newTimer(t)
+	first := k.send("先帮我想个猫的名字", nil, nil)
+	k.does(first, "叫年糕吧", nil)
+	goal := k.send("照顾它的事你负责到底", nil, nil)
+	k.does(goal, "好", func() { asks(t, k.h, goal, map[string]any{"action": "goal", "goal": "照顾好猫"}) })
+	next := k.send("再想一个", nil, nil)
+	if next.SessionID != first.SessionID || next.ResumeRef != k.native || !first.ChatNetwork || next.ChatNetwork {
+		t.Fatalf("%+v", next)
+	}
+}
+
 // He asked on his private site. What the wake changes stays out of the delivery of
 // the project, like the rest of what he says there.
 func TestAWakeKeepsToTheEntryItWasAskedAt(t *testing.T) {

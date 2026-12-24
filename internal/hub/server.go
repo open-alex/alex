@@ -677,7 +677,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	ownerBrowser := owner && said == "web"
 	chatNetwork := (ownerBrowser || ownerDM) && harness == domain.HarnessCodex &&
 		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAcceptEdits) &&
-		onlyChat(ctx, h, req, th) && cwd == "." && len(req.ScopeRoots) == 0
+		onlyChat(ctx, h, th) && cwd == "." && len(req.ScopeRoots) == 0
 	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
 	same, why, err := sameTalk(ctx, h, req, priorSess, next, chatNetwork, owner && th.AgentID == ag.ID && th.PersonaID == per.ID)
 	if err != nil {
