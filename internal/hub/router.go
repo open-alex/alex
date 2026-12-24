@@ -322,6 +322,8 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	log.Message = req.ExternalMsgID
 
 	choice, why := pointed(req, places)
+	var asked store.Route // what Alex had just asked
+	var question RouteQuestion
 	mine := ownWords(ctx, h, req)
 	if q := req.quoted; q != nil && (mine || choice != "") {
 		q.text = quoteForModel(ctx, h, q.Message)
@@ -405,6 +407,10 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 					return askWhere(ctx, h, req, log, places, ask)
 				}
 				choice, why = log.Choice, say.T("按意思判断")
+				if just.In == decide.Which {
+					asked, question = lastUnanswered(ctx, h)
+					req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt) + askedBefore(question)
+				}
 			}
 		}
 	}
@@ -413,7 +419,11 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		log.By, log.Sure = byRule, 0
 	}
 	log.Choice = choice
-	return carryOut(ctx, h, req, log, places, why)
+	res, err := carryOut(ctx, h, req, log, places, why)
+	if verb, _ := decide.Target(choice); err == nil && verb == decide.Say && question.ID != "" {
+		answeredInWords(ctx, h, asked, question, choice)
+	}
+	return res, err
 }
 
 // carryOut does what was chosen and keeps a record of it.
@@ -552,6 +562,7 @@ type RouteQuestion struct {
 	Said    string        `json:"said"`
 	Text    string        `json:"text"`
 	Options []RouteOption `json:"options"`
+	Passed  bool          `json:"passed,omitempty"` // the owner has said something else since
 }
 
 type RouteOption struct {

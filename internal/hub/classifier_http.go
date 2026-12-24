@@ -108,10 +108,12 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 			for _, one := range list {
 				var kept waiting
 				if json.Unmarshal([]byte(one.Waiting), &kept) == nil {
-					out = append(out, asOfNow(kept, meant(ctx, h, kept, one.At, live), live, func(tid domain.ThreadID) string {
+					q := asOfNow(kept, meant(ctx, h, kept, one.At, live), live, func(tid domain.ThreadID) string {
 						th, _ := h.store.GetThread(ctx, tid)
 						return plainLabel(cleanThreadTitle(th.Title), 24)
-					}))
+					})
+					q.Passed, _ = h.store.SpokeSince(ctx, one.At)
+					out = append(out, q)
 				}
 			}
 		}
