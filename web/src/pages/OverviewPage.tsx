@@ -554,7 +554,7 @@ export function OverviewPage() {
                   setBypassDismissed(false);
                 }}
                 runs={whoRuns(nodes, usable, selectedTierId, override)}
-                scope={t`只管接下来这一句派的事`}
+                scope={t`只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外`}
                 popoverSide="top"
               />
               <TierComposerBar

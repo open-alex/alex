@@ -703,8 +703,8 @@ msgid "<0>{0}</0> 已换取独立设备凭证，正在建立 WSS 连接并上报
 msgstr "<0>{0}</0> 已换取独立设备凭证，正在建立 WSS 连接并上报执行器状态…"
 
 #: src/components/chat/PermissionModePicker.tsx
-msgid "<0>完全放开：</0>接下来这一句派的事，改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。"
-msgstr "<0>完全放开：</0>接下来这一句派的事，改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。"
+msgid "<0>完全放开：</0>只管接下来这一句。做的时候改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。"
+msgstr "<0>完全放开：</0>只管接下来这一句。做的时候改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。"
 
 #: src/components/chat/PermissionModePicker.tsx
 msgid "<0>完全放开：</0>这条对话改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。"
@@ -2625,8 +2625,8 @@ msgid "只改这条对话，发出下一句时生效"
 msgstr "只改这条对话，发出下一句时生效"
 
 #: src/pages/OverviewPage.tsx
-msgid "只管接下来这一句派的事"
-msgstr "只管接下来这一句派的事"
+msgid "只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外"
+msgstr "只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外"
 
 #: src/lib/permission.ts
 msgid "只读"
@@ -5299,6 +5299,10 @@ msgstr "新对话 · 默认档位"
 #: src/pages/ModelsPage.tsx
 msgid "新对话与未显式指定档位的 CLI 命令将自动使用默认档位及其候选回退链。"
 msgstr "新对话与未显式指定档位的 CLI 命令将自动使用默认档位及其候选回退链。"
+
+#: src/pages/ChatPage.tsx
+msgid "新对话以后都用它，「完全放开」只管第一句"
+msgstr "新对话以后都用它，「完全放开」只管第一句"
 
 #: src/pages/PermissionCard.tsx
 msgid "新对话按这一档动手，网页、飞书私聊、命令行和定时任务都一样。选了马上生效。"
@@ -8601,6 +8605,12 @@ msgstr "还没检查过"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "还没试过，停任务前先问你"
+
+#. placeholder {0}: tierName(turnPerm)
+#. placeholder {1}: tierName(currentPerm)
+#: src/pages/ChatPage.tsx
+msgid "这一轮是「{0}」，这条对话是「{1}」"
+msgstr "这一轮是「{0}」，这条对话是「{1}」"
 
 #: src/components/chat/BrokenOff.tsx
 msgid "这一轮没做完就断了"

@@ -188,7 +188,7 @@ export function BypassRiskBanner({
 }: {
   onReset: () => void;
   onDismiss?: () => void;
-  /** Picked for the next sentence alone, as on the home page. */
+  /** Only for the next sentence, as on the home page and where a conversation begins. */
   once?: boolean;
 }) {
   return (
@@ -201,7 +201,7 @@ export function BypassRiskBanner({
       <div className="flex min-w-[min(100%,260px)] flex-1 items-center gap-2">
         <AlertTriangle className="size-3.5 shrink-0" strokeWidth={1.75} />
         <span className="min-w-0 leading-snug">{once ? <Trans>
-          <strong>完全放开：</strong>接下来这一句派的事，改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。
+          <strong>完全放开：</strong>只管接下来这一句。做的时候改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。
         </Trans> : <Trans>
           <strong>完全放开：</strong>这条对话改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。
         </Trans>}</span>

@@ -84,6 +84,7 @@ import {
 import { ContextUsageRing } from "@/components/chat/ContextUsageRing";
 import { ModelNodePopover } from "@/components/chat/ModelNodePopover";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
+import { tierName } from "@/lib/permission";
 import { ThreadListRail } from "@/components/chat/ThreadListRail";
 import { ApprovalContent, ApprovalFlags, approvalDeadline, rawRequest } from "@/components/approvals/ApprovalContent";
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
@@ -300,6 +301,8 @@ export function ChatPage() {
   const currentPerm = activeId ? detailQ.data?.permission_mode : chosenPerm;
   const permissionMode = pickedPerm ?? currentPerm;
   const permissionActual = pickedPerm ? null : detailQ.data?.permission_actual;
+  // One sentence can have a tier of its own, and so can what Alex does by itself.
+  const turnPerm = sess && ["starting", "running", "waiting_approval"].includes(sess.Status) && sess.PermissionMode !== currentPerm ? sess.PermissionMode : null;
 
   // Auto-surface on-demand diff tab when there is something to see (unless user closed it)
   useEffect(() => {
@@ -1224,9 +1227,15 @@ export function ChatPage() {
             {/* Where it is the tier from before, it has been said when that was chosen. */}
             {pickedPerm === "bypass" && currentPerm !== "bypass" && !bypassDismissed && popoverOpenCount === 0 && (
               <BypassRiskBanner
+                once={!activeId}
                 onReset={() => setPickedPerm(null)}
                 onDismiss={() => setBypassDismissed(true)}
               />
+            )}
+            {turnPerm && currentPerm && (
+              <p role="status" data-turn-perm className="m-0 px-1 text-[12px] leading-snug text-[var(--ink-2)]">
+                {t`这一轮是「${tierName(turnPerm)}」，这条对话是「${tierName(currentPerm)}」`}
+              </p>
             )}
             {permissionActual && (
               <div role="status" data-perm-note className="flex items-start gap-1.5 px-1 text-[12px] leading-snug text-[var(--ink-2)]">
@@ -1346,7 +1355,7 @@ export function ChatPage() {
                       setBypassDismissed(false);
                     }}
                     runs={runs}
-                    scope={t`只改这条对话，发出下一句时生效`}
+                    scope={activeId ? t`只改这条对话，发出下一句时生效` : t`新对话以后都用它，「完全放开」只管第一句`}
                     popoverSide="top"
                     onOpenChange={trackPopOpen}
                   />

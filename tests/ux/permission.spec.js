@@ -172,12 +172,16 @@ test("在对话里换一档只影响这一条，刷新后还在，放开一条�
 for (const width of [390, 1440]) {
   test(width + "px 放开一条的提醒说清能动整台设备，字和按钮都排得下", async ({ page }) => {
     await page.setViewportSize({ width, height: 880 });
-    for (const path of ["/c", "/"]) {
-      await page.goto(path);
+    for (const where of ["home", "new", "chat"]) {
+      await page.goto(where === "home" ? "/" : "/c");
+      if (where === "chat") {
+        await say(page, "整理值班手册");
+        await expect(page.getByText("ack: 整理值班手册")).toBeVisible();
+      }
       await pick(page, "bypass");
       const banner = page.locator("[data-bypass-banner]");
       await expect(banner).toContainText("它能动整台设备，不只是当前目录。");
-      await expect(banner).toContainText(path === "/" ? "接下来这一句派的事，改文件" : "这条对话改文件");
+      await expect(banner).toContainText(where === "chat" ? "这条对话改文件" : "只管接下来这一句。");
       await expect(banner).not.toContainText("就检查并提交");
       await still(page);
       const words = await banner.locator("span").first().boundingBox(), back = await button(banner, "换回来").boundingBox();
@@ -189,7 +193,9 @@ for (const width of [390, 1440]) {
         expect(Math.abs(back.y + back.height / 2 - (words.y + words.height / 2))).toBeLessThan(6);
       }
       expect(back.x + back.width).toBeLessThanOrEqual(row.x + row.width);
-      await capture(page, path === "/" ? "home" : "chat");
+      await capture(page, where);
+      await trigger(page).click();
+      await expect(page.locator("[data-perm-popover]")).toContainText(where === "chat" ? "只改这条对话" : where === "new" ? "「完全放开」只管第一句" : "「完全放开」除外");
     }
   });
 }
@@ -289,7 +295,7 @@ for (const [mode, name, then, thenName] of [["bypass", "完全放开", "auto", "
 test("Alex 有事等你决定，答复时选了询问，就按询问接着做，对话也停在询问", async ({ page, request, hubHome }) => {
   await page.goto("/c");
   await say(page, asks("等 2 小时后再确认交付物", "wait", { until: "time", seconds: 7200, then: "确认交付物" }));
-  await expect(page.getByText(/已登记等待/)).toBeVisible();
+  await expect(page.getByText(/接着做：确认交付物/)).toBeVisible();
   const { waiting } = await (await request.get("/api/v1/progress", { headers: { "X-Alex-Web": "1" } })).json();
   // Its time to ask has come.
   const db = new DatabaseSync(join(hubHome, "alex.db"));
@@ -312,7 +318,7 @@ test("Alex 有事等你决定，答复时选了询问，就按询问接着做，
 
 test("从首页派的一句停下来等批准，那条对话第一次读得慢，要批准的卡片照样出现", async ({ page }) => {
   await page.goto("/");
-  await button(page, "自动分流").click();
+  await button(page, "自动接上").click();
   // What the page reads first is from the moment before it asked, and comes after the news of it.
   const asked = page.waitForResponse(async (r) => /approvals\?status=pending/.test(r.url()) && (await r.json()).approvals?.length > 0);
   let first = true;
@@ -477,6 +483,44 @@ test.describe("任务在跑时换一档，紧接着再说一句", () => {
   }
 });
 
+test.describe("新开的对话选了完全放开", () => {
+  test.use({ claude: slow });
+  for (const [width, from] of [[390, "首页"], [1440, "新对话"]]) {
+    test(width + "px 从" + from + "说的：只有这一句是完全放开，跑的时候看得出这一轮和这条对话各是哪一档，后面的话按设置里的档", async ({ page, hubHome }) => {
+      test.setTimeout(60_000);
+      const turns = () => (existsSync(join(hubHome, "turns")) ? readFileSync(join(hubHome, "turns"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+      const both = page.locator("[data-turn-perm]");
+      await page.setViewportSize({ width, height: 880 });
+      await page.goto(from === "首页" ? "/" : "/c");
+      await tierOf(page, "cc");
+      await page.reload();
+      await pick(page, "bypass");
+      await say(page, "把旧的都删了");
+      await expect(page).toHaveURL(/\/c\/./);
+      await expect.poll(turns).toEqual([["把旧的都删了", "bypassPermissions"]]);
+      await expect(both).toHaveText("这一轮是「完全放开」，这条对话是「自动」");
+      await expect(trigger(page)).toHaveText("自动");
+      await expect(page.locator("[data-bypass-banner]")).toHaveCount(0);
+      await expect(own(page, "完全放开", "自动")).toBeVisible();
+      await page.reload();
+      await expect(both).toBeVisible();
+      await capture(page, "while-it-runs");
+
+      await say(page, "再加一节交接");
+      await expect(page.locator("main textarea:visible")).toHaveValue("");
+      expect(turns()).toHaveLength(1); // it is not stopped for that
+      writeFileSync(join(hubHome, "go"), "");
+      await expect(page.getByText("办好了：再加一节交接")).toBeVisible({ timeout: 20_000 });
+      expect(turns()).toEqual([["把旧的都删了", "bypassPermissions"], ["再加一节交接", "auto"]]);
+      await expect(both).toHaveCount(0);
+      await page.reload();
+      await expect(trigger(page)).toHaveText("自动");
+      await expect(own(page, "完全放开", "自动")).toHaveCount(1);
+      await capture(page, "in-the-end");
+    });
+  }
+});
+
 test.describe("没等到结果，换成询问再发同一句", () => {
   test.use({ claude: slow });
   for (const from of ["对话里", "首页"]) {
@@ -487,7 +531,8 @@ test.describe("没等到结果，换成询问再发同一句", () => {
       await page.goto(from === "首页" ? "/" : "/c");
       await tierOf(page, "cc");
       await page.reload();
-      // It arrives, but the answer to it does not.
+      // It arrives, but the answer to it does not, and the page cannot ask about it yet.
+      await page.route(/chat\/said\//, (r) => r.abort("internetdisconnected"));
       await page.route(/(chat|intake)\/send$/, async (r) => { await r.fetch(); await r.abort("internetdisconnected"); }, { times: 1 });
       await say(page, "把旧的都删了");
       await expect.poll(() => turns().length).toBe(1);
