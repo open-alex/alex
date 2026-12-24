@@ -18,7 +18,7 @@ function findWords(el: Element, words: string[]): Range | undefined {
 
 /** Brings the words searched for to the middle of the screen, or the message itself when they are not in its text. */
 export function scrollToMessage(scroller: HTMLElement, message: HTMLElement, words: string[]) {
-  const parts = message.querySelectorAll("[data-user-message],[data-turn-progress],[data-turn-answer],[data-system-notice]");
+  const parts = message.querySelectorAll("[data-user-message],[data-turn-progress],[data-turn-answer],[data-system-notice],[data-stopped]");
   for (const part of parts) {
     const found = findWords(part, words);
     if (!found) continue;

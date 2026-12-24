@@ -39,7 +39,7 @@ const watch = (page) => page.evaluate(() => {
   const look = () => {
     const said = [...document.querySelectorAll("[data-turn-progress],[data-turn-answer]")].map((e) => e.textContent).join("").replace(/\s/g, "");
     const last = window.frames_.at(-1);
-    const notice = !!document.querySelector("[data-system-notice],[data-orphan-banner]");
+    const notice = !!document.querySelector("[data-system-notice],[data-stopped]");
     const cut = [...document.querySelectorAll("[data-trace-disclosure]")].some((e) => e.textContent.includes("已中断"));
     if (!last || last.said !== said || last.notice !== notice || last.cut !== cut)
       window.frames_.push({ at: Math.round(performance.now()), said, notice, cut });
@@ -107,7 +107,7 @@ for (const [how, words] of [["点了停止", "讲一段"], ["中途出错", "讲
     await say(page, words);
     await written(page, "第6句");
     if (how === "点了停止") await button(page, "停止执行").click();
-    await expect(page.locator("[data-system-notice],[data-orphan-banner]")).toHaveCount(1, { timeout: 15000 });
+    await expect(page.locator("[data-system-notice],[data-stopped]")).toHaveCount(1, { timeout: 15000 });
     await page.waitForTimeout(600);
     const all = await frames(page);
     const told = all.findIndex((f) => f.notice);

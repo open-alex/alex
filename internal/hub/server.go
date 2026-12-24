@@ -631,10 +631,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	fresh = cmp.Or(fresh, req.reading.first(priorSess))
 	if req.ThreadID == "" {
-		title := cleanThreadTitle(cmp.Or(req.title, req.Prompt))
-		if len([]rune(title)) > 48 {
-			title = string([]rune(title)[:48]) + "..."
-		}
+		title := shorten(cleanThreadTitle(cmp.Or(req.title, req.Prompt)), 48)
 		th, err = h.store.CreateThread(ctx, domain.Thread{
 			ChatID:       chat.ID,
 			AgentID:      ag.ID,
