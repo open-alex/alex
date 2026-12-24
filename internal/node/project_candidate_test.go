@@ -251,3 +251,65 @@ func TestACommitWaitsForTheIndex(t *testing.T) {
 		t.Fatalf("%s\nwas\n%s %v", now, was, err)
 	}
 }
+
+// Something else holds the branch at the very moment the commit is to become its
+// tip. The index is byte for byte what it was, so the owner's next commit has
+// only what he has staged himself.
+func TestACommitThatCannotMoveTheBranchLeavesTheIndex(t *testing.T) {
+	d, repo := testCheckRepo(t)
+	d.grant.AcceptanceTests = ""
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := gitRun(t.Context(), repo, append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	put(t, repo, "notes.txt", "his\n")
+	git("add", "notes.txt")
+	put(t, repo, "later.txt", "his\n")
+	git("add", "-N", "later.txt")
+	put(t, repo, "more.go", "package check\n")
+	git("add", "-N", "more.go")
+	q := changeNow(t, d, repo)
+	q.Paths = []string{"more.go"}
+	if r := jobEnds(t, d, q); r.Status != "passed" {
+		t.Fatalf("%+v", r)
+	}
+	index := func() string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(repo, ".git/index"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	was, held := index(), filepath.Join(repo, ".git/refs/heads/main.lock")
+	put(t, repo, ".git/refs/heads/main.lock", "")
+	q.Step = "integrate"
+	if r := jobEnds(t, d, q); r.Status != "review" || !strings.Contains(r.Summary, "无法快进目标分支") {
+		t.Fatalf("%+v", r)
+	}
+	if index() != was {
+		t.Errorf("the index is another one now: %s", git("status", "--porcelain"))
+	}
+	if _, err := os.Stat(filepath.Join(repo, ".git/index.lock")); !os.IsNotExist(err) {
+		t.Errorf("the index stays locked: %v", err)
+	}
+	if err := os.Remove(held); err != nil {
+		t.Fatal(err)
+	}
+	q.ID, q.Step = domain.NewID("job"), "check"
+	if r := jobEnds(t, d, q); r.Status != "passed" {
+		t.Fatalf("%+v", r)
+	}
+	q.Step = "integrate"
+	if r := jobEnds(t, d, q); r.Status != "passed" || git("show", "--name-only", "--format=", "HEAD") != "more.go" {
+		t.Fatalf("%+v", r)
+	}
+	git("commit", "-qm", "his own")
+	if got := git("show", "--name-only", "--format=", "HEAD"); got != "notes.txt" {
+		t.Errorf("he committed %q", got)
+	}
+}

@@ -35,21 +35,30 @@ func (d *Daemon) integrate(ctx context.Context, q protocol.ProjectJob, r protoco
 	if parent, err := rev(ctx, c.Repository, r.Commit+"^"); err != nil || parent != c.Base {
 		return reviewJob(say.T("候选版本的上游提交不一致"))
 	}
-	// The index goes first. If it is locked nothing has happened yet, and the
-	// owner never has one that would undo the commit. Files are never touched.
+	// The index is ready before the branch moves. If it is locked nothing has
+	// happened yet, and the owner never has one that would undo the commit. Files
+	// are never touched. A device that shuts down does not cut this short.
+	var index stagedIndex
 	if len(q.Paths) > 0 {
-		if err := stage(ctx, q, tree); err != nil {
+		if index, err = stage(ctx, q, tree); err != nil {
 			return reviewJob(err.Error())
 		}
 	}
-	if _, err := gitRun(ctx, c.Repository, "update-ref", "refs/heads/"+c.Branch, r.Commit, c.Base); err != nil {
+	last := context.WithoutCancel(ctx)
+	if _, err := gitRun(last, c.Repository, "update-ref", "refs/heads/"+c.Branch, r.Commit, c.Base); err != nil {
+		if len(q.Paths) > 0 && index.drop() != nil {
+			return reviewJob(say.T("无法快进目标分支，暂存区的内容没有变，但 %s 没能删掉。删掉它，git 才能继续用", index.path+".lock"))
+		}
 		return reviewJob(say.T("无法快进目标分支，未覆盖其他提交"))
 	}
 	if len(q.Paths) == 0 {
 		// Refresh the index only; read-tree without -u never changes files.
-		if _, err := gitRun(ctx, c.Repository, "read-tree", r.Commit); err != nil {
-			return reviewJob(say.T("已更新分支，暂存区需人工核对"))
-		}
+		_, err = gitRun(last, c.Repository, "read-tree", r.Commit)
+	} else {
+		err = index.use()
+	}
+	if err != nil {
+		return reviewJob(say.T("已更新分支，暂存区需人工核对"))
 	}
 	left, err := statusOf(ctx, c.Repository)
 	if err != nil || len(q.Paths) == 0 && len(left.Left) > 0 || len(overlap(left.Left, own(q))) > 0 {

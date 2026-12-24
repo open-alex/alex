@@ -3,10 +3,12 @@ package node
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -75,33 +77,83 @@ func candidate(ctx context.Context, c protocol.ProjectChange, files []string) (s
 	return putOn(ctx, c.Repository, c.Base, list)
 }
 
-// stage puts the files of a job in the owner's index as they are in the commit,
-// and nothing else. If something of his would have to go for that, or another
-// program is writing to the index, it stays as it is.
-func stage(ctx context.Context, q protocol.ProjectJob, tree string) error {
+// stagedIndex is the index the owner has after a commit: his own, with the files of
+// the job as the commit has them. As in a commit by git itself it lies in the lock
+// until the branch has moved, so nobody else writes to the index meanwhile, and if
+// the branch cannot move his is still the one it was.
+type stagedIndex struct{ path string }
+
+func (s stagedIndex) use() error  { return os.Rename(s.path+".lock", s.path) }
+func (s stagedIndex) drop() error { return os.Remove(s.path + ".lock") }
+
+// stage makes one. It refuses if something of the owner's would have to go for that,
+// or if another program is writing to the index.
+func stage(ctx context.Context, q protocol.ProjectJob, tree string) (s stagedIndex, err error) {
+	unclear := say.Errorf("无法核对暂存区")
 	g := gitDir{root: q.Change.Repository}
-	var was, then string
-	var changes []string
+	if s.path, err = g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index"); err != nil {
+		return s, unclear
+	}
+	mode, at := os.FileMode(0o644), time.Now()
+	if old, err := os.Stat(s.path); err == nil {
+		mode, at = old.Mode().Perm(), old.ModTime()
+	}
+	lock, err := os.OpenFile(s.path+".lock", os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return s, say.Errorf("暂存区正被别的 git 操作占用，还没有提交")
+	}
+	defer func() {
+		if e := lock.Close(); err == nil && e != nil {
+			err = unclear
+		}
+		if err != nil {
+			_ = s.drop()
+		}
+	}()
+	tmp, err := os.MkdirTemp("", "alex-index-*")
+	if err != nil {
+		return s, unclear
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	g.index = filepath.Join(tmp, "index")
+	raw, err := os.ReadFile(s.path)
+	if err == nil {
+		err = os.WriteFile(g.index, raw, 0o600)
+	}
+	if err == nil { // git takes a file for unchanged only if the index is newer
+		err = os.Chtimes(g.index, at, at)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) { // nothing was ever staged
+		return s, unclear
+	}
 	list, err := entries(ctx, g, q.Change.Base+"^{tree}", tree, own(q))
+	var was, then string
 	if err == nil {
-		was, err = indexTree(ctx, g)
+		was, err = g.run(ctx, "write-tree")
 	}
 	if err == nil {
-		then, err = putOn(ctx, g.root, was, list)
+		err = g.putIn(ctx, list)
 	}
+	if err == nil {
+		then, err = g.run(ctx, "write-tree")
+	}
+	var changes []string
 	if err == nil {
 		changes, err = names(ctx, g, was, then)
 	}
 	if err != nil {
-		return say.Errorf("无法核对暂存区")
+		return s, unclear
 	}
 	if his := slices.DeleteFunc(changes, func(p string) bool { return slices.Contains(own(q), p) }); len(his) > 0 {
-		return say.Errorf("暂存区里的 %s 和这次改动放不到一起，还没有提交", strings.Join(his[:min(3, len(his))], say.T("、")))
+		return s, say.Errorf("暂存区里的 %s 和这次改动放不到一起，还没有提交", strings.Join(his[:min(3, len(his))], say.T("、")))
 	}
-	if err = g.putIn(ctx, list); err != nil {
-		return say.Errorf("暂存区正被别的 git 操作占用，还没有提交")
+	if raw, err = os.ReadFile(g.index); err == nil {
+		_, err = lock.Write(raw)
 	}
-	return nil
+	if err != nil {
+		return s, unclear
+	}
+	return s, nil
 }
 
 // jobTree is the candidate of a job.
