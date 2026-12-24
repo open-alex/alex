@@ -437,7 +437,7 @@ func TestAVoidStepIsNamedInWords(t *testing.T) {
 	long := "for d in $(find /srv/work -maxdepth 2 -name .git -prune); do git -C $d status --short | wc -l; done"
 	for want, args := range map[string]map[string]any{
 		"git push origin main": {"command": "git push  origin main", "description": "推送"},
-		"一条命令（Claude 的说明：数一数各仓库没提交的改动）":                   {"command": long, "description": "数一数各仓库没提交的改动"},
+		"一条命令（Claude 的说明：数一数各仓库没提交的改动）":                  {"command": long, "description": "数一数各仓库没提交的改动"},
 		"一条命令：for d in $(find /srv/work -maxdepth 2 -n…": {"command": long},
 	} {
 		raw, _ := json.Marshal(map[string]any{"tool": "Bash", "args": args})

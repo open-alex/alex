@@ -407,9 +407,9 @@ func onlyWaited(ctx context.Context, h *Hub, last store.Delivery, status string)
 		return false
 	}
 	list, err := h.store.SessionApprovals(ctx, last.Item.SessionID)
-	open := slices.DeleteFunc(list, func(a domain.Approval) bool { return a.CreatedAt.Before(last.Item.EnqueuedAt) })
-	unsure := slices.ContainsFunc(open, func(a domain.Approval) bool { return a.Resolver == "unconfirmed" })
-	return err == nil && !unsure && slices.ContainsFunc(open, func(a domain.Approval) bool { return a.Resolver == voidUnasked })
+	return err == nil && slices.ContainsFunc(list, func(a domain.Approval) bool {
+		return a.Resolver == voidUnasked && !a.CreatedAt.Before(last.Item.EnqueuedAt)
+	})
 }
 
 // sendTogether makes one turn of what was said one after the other.

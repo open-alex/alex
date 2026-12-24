@@ -868,17 +868,18 @@ func TestAQuestionOffersOnlyStopsThatAreLeft(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h, mac := ownerDesk(t)
 			d := sorted(t, h)
-			for _, title := range []string{"整理值班手册", "核对发布清单", "写周报"} {
-				chat(t, h, title, map[string]string{"harness": "cc"})
+			var again domain.ThreadID
+			for _, title := range []string{"写周报", "核对发布清单", "整理值班手册"} {
+				again = chat(t, h, title, map[string]string{"harness": "cc"}).ThreadID
 			}
 			d.says(decide.Stop, "整理值班手册", 0.9)
 			if res := sayOnWeb(via)(t, h, "", "算了 都别弄了"); res.Asking == nil || strings.Contains(res.StatusText, "存下并试一下") {
 				t.Fatalf("%+v", res)
 			}
 			for i, want := range []string{
-				"停掉「整理值班手册」 停掉「写周报」 停掉「核对发布清单」 3 件全部停下 当成一件新的事",
-				"停掉「写周报」 停掉「核对发布清单」 2 件全部停下 当成一件新的事",
-				"停掉「写周报」 当成一件新的事",
+				"停掉「整理值班手册」 停掉「核对发布清单」 停掉「写周报」 3 件全部停下 当成一件新的事",
+				"停掉「整理值班手册」 停掉「核对发布清单」 2 件全部停下 当成一件新的事",
+				"停掉「整理值班手册」 当成一件新的事",
 				"当成一件新的事",
 			} {
 				var labels []string
@@ -893,7 +894,7 @@ func TestAQuestionOffersOnlyStopsThatAreLeft(t *testing.T) {
 					mac.answers(mac.dispatched(i+1), "好了")
 				}
 			}
-			chat(t, h, "跑全量备份", map[string]string{"harness": "cc"})
+			tell(t, h, again, "再加一节交接", nil)
 			mac.dispatched(4)
 			if q := waitingOnPage(t, h, via)[0]; len(q.Options) != 1 {
 				t.Fatalf("%+v", q)
