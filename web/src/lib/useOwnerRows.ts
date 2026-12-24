@@ -192,8 +192,7 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
     if (!fresh.length) return;
     const at = performance.now();
     lock.current = { keys: new Set([...(at < lock.current.till ? lock.current.keys : []), ...fresh]), till: at + STILL_MS };
-    // 挪了位置和按不了要在同一帧里看到。
-    flushSync(() => setMoving(lock.current.keys));
+    setMoving(lock.current.keys);
     window.clearTimeout(timers.current.still);
     timers.current.still = window.setTimeout(() => setMoving(new Set()), STILL_MS);
   };
