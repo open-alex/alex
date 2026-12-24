@@ -115,6 +115,11 @@ func TestFeishuSaysWhyAlsoAtTheSecondTry(t *testing.T) {
 			mock.cardUpdateCode = 300317 // it takes no more updates of the card at all
 			mock.mu.Unlock()
 			mac.fails(cmd, domain.ErrProtocol, "它自己停了")
+			row, err := h.store.OutboxByKey(t.Context(), "feishu-reply-om_a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitForCondition(t, 5*time.Second, func() bool { return !h.feishuLive.holds(row.ID) }, "the first try") // Alex looks after what an earlier run left before it takes anything in
 			feishuOnline(t, h)
 			waitForCondition(t, 20*time.Second, func() bool { return cardsUnder(mock, "om_a") > 1 && mock.mark("om_a") == "ERROR" }, "the reply that comes instead")
 			if got := lastUnder(mock, "om_a"); strings.Count(got, "\n"+half) != 1 || !strings.Contains(got, c.why) {
