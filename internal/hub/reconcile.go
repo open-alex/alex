@@ -124,6 +124,9 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 	}
 	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, "interrupted", h.now())
 	h.releaseWorkdir(sess.ID)
+	h.mu.Lock()
+	delete(h.missionInFlight, sess.ID) // the next turn there is another one, and must not end in its name
+	h.mu.Unlock()
 	if err == nil {
 		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "outcome_unknown")
 		for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {

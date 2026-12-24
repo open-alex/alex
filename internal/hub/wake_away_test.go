@@ -58,6 +58,7 @@ func (k *timer) restarts(cmd protocol.DispatchCommandParams) {
 		k.Fatal(open, err)
 	}
 	sess, err := k.h.store.GetSession(k.Context(), cmd.SessionID)
+	k.device(func(nc *nodeConn) { nc.registered = true })
 	if err != nil || !giveUp(k.Context(), k.h, sess, open[0], orphanOnReturn) {
 		k.Fatal(err)
 	}
@@ -164,7 +165,7 @@ func TestARepeatedReminderGoesOnAfterATimeThatFailed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			k := newTimer(t)
 			k.remindMe("每两分钟提醒我坐直，直到我说停", "坐直")
-			mid := mustThread(t, k.h, k.tid).MissionID
+			native, mid := k.native, mustThread(t, k.h, k.tid).MissionID
 			for i, said := range []string{"到点了，提醒你：坐直", "到点了，提醒你：坐直（第 2 次）", "到点了，提醒你：坐直（第 3 次）", "到点了，提醒你：坐直（第 4 次）"} {
 				wake := k.due()
 				k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
@@ -172,6 +173,9 @@ func TestARepeatedReminderGoesOnAfterATimeThatFailed(t *testing.T) {
 				goes(k, wake)
 				// He can talk right away.
 				talk := k.send("还在吗", nil, nil)
+				if wake.ResumeRef != native || talk.ResumeRef != native {
+					t.Fatalf("time %d: forgot what they talked about: %q, then %q", i+1, wake.ResumeRef, talk.ResumeRef)
+				}
 				k.does(talk, "在", nil)
 				k.h.tickControls(t.Context())
 				if k.told(said) != 1 {
