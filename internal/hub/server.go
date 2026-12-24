@@ -366,6 +366,7 @@ type SendRequest struct {
 	adding               *store.Followup       // for the running turn or for none
 	together             []store.Followup      // the kept sentences that make up this turn
 	maybe                domain.HarnessKind    // the executor they may have named, see goWith
+	aside                string                // what the one they did name goes without
 }
 
 type SendResult struct {

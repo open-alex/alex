@@ -157,6 +157,7 @@
   "「%s」没办成：%s": "“%s” did not work: %s",
   "「%s」的目录在 %s 上，它现在不在线。等它连上后再发一次": "The directory of “%s” is on %s, which is offline now. Wait until it has connected, then send it again",
   "「%s」设成了不用审批，请在网页上打开它再说": "“%s” runs without approvals. Open it on the web page and say it there",
+  "「%s」这一档里没有 %s，这次用的是它平时的模型。": "The %s tier has no %s, so it used its usual model this time.",
   "「%s」进入 %s": "“%s” reaches %s",
   "「%s」部署并通过健康回读": "“%s” is deployed and passes its health check",
   "〔内部链接〕": "(internal link)",

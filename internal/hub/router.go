@@ -397,7 +397,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			}
 		}
 		res, err = h.Send(ctx, req)
-		res = offerOther(req, res)
+		res = offerOther(ctx, h, req, res)
 		if res.RouteAction = action; res.Held {
 			res.RouteAction = "held"
 		}

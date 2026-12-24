@@ -53,8 +53,9 @@ func whoToName(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 }
 
 // goWith hands a sentence to the executor it names. The settings that came along
-// belong to the one before, so it gets what the default tier has for it. Less
-// than sure, it stays where it is and the owner is offered the other one.
+// belong to the one before, so it gets what the tier the owner picked has for it,
+// or else the default one. Less than sure, it stays where it is and the owner is
+// offered the other one.
 func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, by ClassifierCandidate, a decide.Answer) {
 	id, sure := decide.Switch(a)
 	if id == "" || !by.mayStop() {
@@ -64,9 +65,15 @@ func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, 
 		req.maybe = domain.HarnessKind(id)
 		return
 	}
+	picked, found := req.Tier, false
 	req.Harness, req.Model, req.Effort, req.Tier = domain.HarnessKind(id), "", "", ""
 	for _, t := range h.GetModelTiers(ctx) {
-		if i := slices.IndexFunc(t.Candidates, func(c domain.ModelCandidate) bool { return c.Harness == req.Harness }); t.IsDefault && i >= 0 {
+		i := slices.IndexFunc(t.Candidates, func(c domain.ModelCandidate) bool { return c.Harness == req.Harness })
+		switch here := t.ID == picked; {
+		case i < 0 && here && !t.IsDefault:
+			req.aside = say.T("「%s」这一档里没有 %s，这次用的是它平时的模型。", say.T(t.Name), feishuFriendlyHarnessName(id))
+		case i >= 0 && (here || t.IsDefault && !found):
+			found = here
 			req.Model, req.Effort = t.Candidates[i].Model, t.Candidates[i].Effort
 		}
 	}
@@ -75,14 +82,24 @@ func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, 
 	}
 }
 
-// offerOther tells the owner how to get the executor they may have meant.
-func offerOther(req SendRequest, res SendResult) SendResult {
-	if req.maybe == "" || req.maybe == res.Harness || res.ThreadID == "" {
+// offerOther tells the owner how to get the executor they may have meant, and
+// what the one they did name goes without.
+func offerOther(ctx context.Context, h *Hub, req SendRequest, res SendResult) SendResult {
+	if res.ThreadID == "" {
+		return res
+	}
+	if req.aside != "" {
+		_, _ = h.store.AppendMessage(ctx, domain.Message{ChatID: res.ChatID, ThreadID: res.ThreadID, SessionID: res.SessionID,
+			SenderType: "system", SenderID: "hub", Direction: "internal", Content: req.aside})
+		h.bus.Publish("thread.updated", map[string]any{"thread_id": res.ThreadID})
+		res.Notice = strings.TrimSpace(res.Notice + "\n\n" + req.aside)
+	}
+	if req.maybe == "" || req.maybe == res.Harness {
 		return res
 	}
 	res.OfferHarness = req.maybe
-	if req.feishuRoute != nil {
-		res.Notice = strings.TrimSpace(res.Notice + "\n\n" + say.T("没有换执行器。想换成 %s 的话，说一声「用 %s 来做」。", feishuFriendlyHarnessName(string(req.maybe)), feishuFriendlyHarnessName(string(req.maybe))))
+	if name := feishuFriendlyHarnessName(string(req.maybe)); req.feishuRoute != nil {
+		res.Notice = strings.TrimSpace(res.Notice + "\n\n" + say.T("没有换执行器。想换成 %s 的话，说一声「用 %s 来做」。", name, name))
 	}
 	return res
 }

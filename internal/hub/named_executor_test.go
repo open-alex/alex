@@ -176,3 +176,30 @@ func TestTheExecutorIsNamedOutsideAConversation(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 }
+
+// The owner picked a tier for this sentence, and names an executor in it.
+func TestTheNamedExecutorKeepsThePickedTier(t *testing.T) {
+	h, mac := ownerDesk(t)
+	tierHas(t, h, "workhorse", domain.ModelCandidate{Harness: domain.HarnessCC}, domain.ModelCandidate{Harness: domain.HarnessPi, Model: "pi-everyday", Effort: "low"}, domain.ModelCandidate{Harness: domain.HarnessAgy, Model: "agy-everyday"})
+	tierHas(t, h, "frontier", domain.ModelCandidate{Harness: domain.HarnessCC, Model: "opus", Effort: "high"}, domain.ModelCandidate{Harness: domain.HarnessPi, Model: "pi-strongest", Effort: "high"})
+	tierHas(t, h, "fast", domain.ModelCandidate{Harness: domain.HarnessCC, Model: "haiku"})
+	d := sorted(t, h)
+	for i, tc := range []struct{ tier, model, effort, told string }{
+		{"workhorse", "pi-everyday", "low", ""},
+		{"frontier", "pi-strongest", "high", ""},
+		{"fast", "pi-everyday", "low", "没有 Pi"},
+	} {
+		text := "让 Pi 起草第几份说明 " + tc.tier
+		d.says(decide.New, "", 1)
+		d.names(text, 1)
+		res := atHome(t, h, text, map[string]string{"tier": tc.tier})
+		cmd := mac.dispatched(i + 1)
+		if cmd.Harness != domain.HarnessPi || cmd.Model != tc.model || cmd.Effort != tc.effort || strings.Contains(res.Notice, "没有 Pi") != (tc.told != "") {
+			t.Errorf("%s: %s %q %q, told %q", tc.tier, cmd.Harness, cmd.Model, cmd.Effort, res.Notice)
+		}
+		if said := openThread(t, h, res.ThreadID).said(); strings.Contains(said, "没有 Pi") != (tc.told != "") {
+			t.Errorf("%s: the page shows %s", tc.tier, said)
+		}
+		mac.done(cmd)
+	}
+}

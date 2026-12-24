@@ -97,7 +97,7 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 		return SendResult{}, err
 	}
 	res, err := h.Send(r.Context(), req)
-	return offerOther(req, res), err
+	return offerOther(r.Context(), h, req, res), err
 }
 
 // inDefaultProject opens a new conversation of the owner's in the default
