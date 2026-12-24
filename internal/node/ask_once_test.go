@@ -15,6 +15,7 @@ import (
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func TestAskOnce(t *testing.T) {
@@ -65,7 +66,7 @@ while read -r line; do case "$line" in
 	echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed"}}}' ;;
 esac; done
 `} {
-		if err := os.WriteFile(name, []byte(text), 0o700); err != nil {
+		if err := testprog.WriteFile(name, []byte(text), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
