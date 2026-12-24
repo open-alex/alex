@@ -71,11 +71,12 @@ func (d *stopDevice) back(unheard func(), active ...domain.SessionID) {
 
 // placedInTime fails a test in which a turn read as over while its last words had
 // no place yet. A Feishu card that looks at that moment, as it does when the Hub has
-// just started, is closed without them.
+// just started, is closed without them. Taken over in a terminal is said at once,
+// and the device ends the turn after that.
 func placedInTime(t *testing.T, h *Hub) {
 	t.Helper()
 	if _, err := h.store.Writer().Exec(`CREATE TRIGGER late AFTER UPDATE OF status ON sessions
- WHEN NEW.status NOT IN ('starting','running','waiting_approval') AND EXISTS (SELECT 1 FROM drafts WHERE session_id=NEW.id)
+ WHEN NEW.status NOT IN ('starting','running','waiting_approval','detached_external') AND EXISTS (SELECT 1 FROM drafts WHERE session_id=NEW.id)
  BEGIN INSERT OR REPLACE INTO system_state VALUES('late',NEW.status); END`); err != nil {
 		t.Fatal(err)
 	}

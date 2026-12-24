@@ -15,7 +15,7 @@ func TestContextIsWhatTheLastCallRead(t *testing.T) {
 	mac := newStopDevice(t, h, "mac")
 	res := chat(t, h, "看看目录", map[string]string{"harness": "cc"})
 	cmd := mac.dispatched(1)
-	mac.event(cmd.SessionID, protocol.EventUsageReported, ending(cmd, map[string]any{"input_tokens": 4, "cached_tokens": 50_000, "cache_write": 10_000, "output_tokens": 700, "context_tokens": 30_157}))
+	mac.event(cmd.SessionID, protocol.EventUsageReported, ending(cmd, map[string]any{"input_tokens": 4, "cached_tokens": 50_000, "cache_write": 10_000, "output_tokens": 700, "context_tokens": 30_157, "context_window": 200_000}))
 	mac.answers(cmd, "看完了")
 	var v struct {
 		Usage store.SessionUsageSummary `json:"session_usage"`
