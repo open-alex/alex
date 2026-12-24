@@ -56,7 +56,8 @@ for (const width of [390, 1440]) {
     await say(page, "现在在做什么");
     const banner = page.locator("[data-route-banner]");
     await expect(banner).toContainText("现在没有在做的事，也没有在等你的。");
-    for (const lane of ["正在做", "等你", "等条件", "刚完成"]) await expect(banner).toContainText(lane + " · 0");
+    await expect(banner).toContainText("今天结束的对话 · 3");
+    await expect(banner, "没有的就不列").not.toContainText("· 0");
     await capture(page, "answer");
     await banner.getByRole("link", { name: "查看记录" }).click();
     await page.reload();
@@ -129,7 +130,7 @@ for (const width of [390, 1440]) {
       await follow(page, text);
     };
     await ask(looks("现在在做什么", { all: true }));
-    await expect(page.getByText(/正在做 · 0/)).toBeVisible();
+    await expect(page.getByText("现在没有在做的事，也没有在等你的。")).toBeVisible();
     await expect(page.getByText(/槽位|^ack:/)).toHaveCount(0);
     await capture(page, "progress");
 

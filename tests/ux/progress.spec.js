@@ -160,7 +160,7 @@ test("总台一句话建项目并绑定原会话，查全局进度无需模型",
   await button(page, "发送").click();
   await expect(page.locator("[data-route-banner]")).toContainText(project.name);
   const banner = page.locator("[data-route-banner]");
-  await expect(banner).toContainText("等你 · 0");
+  await expect(banner).toContainText("也没有在等你的。");
   await expect(
     banner.getByRole("link", { name: "待开始 · 1" }),
   ).toHaveAttribute("href", "/progress?show=idle");
