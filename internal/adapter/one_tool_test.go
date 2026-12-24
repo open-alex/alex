@@ -50,6 +50,7 @@ echo '{"type":"system","subtype":"init","session_id":"native"}'; echo '{"type":"
 	}
 
 	codex := NewCodexAdapter(script(t, `echo "$*" >>"`+log+`"
+if [ "$1" = mcp ]; then echo '[{"name":"alex"},{"name":"notes","enabled":true},{"name":"my mail.v2","enabled":true}]'; exit; fi
 while read -r line; do echo "$line" >>"`+log+`"; case "$line" in
 *thread/start*|*thread/resume*) echo '{"id":2,"result":{"thread":{"id":"native"}}}' ;;
 *turn/start*) echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
@@ -58,13 +59,24 @@ while read -r line; do echo "$line" >>"`+log+`"; case "$line" in
 esac; done`), "alex")
 	t.Cleanup(func() { _ = codex.Close(context.Background()) })
 	got = run(codex, protocol.HistoryTool, "", log)
-	for _, want := range []string{"features.shell_tool=false", `web_search="disabled"`, "features.multi_agent=false", `"--only","alex_history"`, `"approvalPolicy":"never"`, `"sandbox":"read-only"`} {
+	for _, want := range []string{"features.shell_tool=false", `web_search="disabled"`, "features.multi_agent=false", `"--only","alex_history"`, `"approvalPolicy":"never"`, `"sandbox":"read-only"`,
+		// What the owner connected himself runs outside of the sandbox. Plugins bring more of it.
+		"mcp list --json -c features.apps=false", "features.plugins=false", "features.view_image=false", `-c mcp_servers={"notes"={enabled=false},"my mail.v2"={enabled=false}}`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Codex starts without %q:\n%s", want, got)
 		}
 	}
 	if got = run(codex, "", "native", log); strings.Contains(got, "--only") || strings.Contains(got, "shell_tool") || !strings.Contains(got, "thread/resume") {
 		t.Errorf("the next turn of Codex is held to it too:\n%s", got)
+	}
+
+	for _, says := range []string{"exit 1", "echo no servers", "echo '{}'"} { // then nobody knows what the turn could reach
+		blind := NewCodexAdapter(script(t, `echo "$*" >"`+log+`"; `+says), "alex")
+		t.Cleanup(func() { _ = blind.Close(context.Background()) })
+		err := blind.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "ses", CWD: t.TempDir(), UserPrompt: "看看", CleanEnv: os.Environ(), OnlyTool: protocol.HistoryTool})
+		if b, _ := os.ReadFile(log); err == nil || strings.Contains(string(b), "app-server") {
+			t.Errorf("%s: Codex runs all the same: %v, %s", says, err, b)
+		}
 	}
 }
 
@@ -74,7 +86,8 @@ func TestCodexMakesWayForATurnWithOneTool(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	lock := filepath.Join(dir, "writer")
-	a := NewCodexAdapter(script(t, `trap 'sleep 0.4; rm -rf "`+lock+`"; exit' TERM INT
+	a := NewCodexAdapter(script(t, `[ "$1" = mcp ] && echo '[]' && exit
+trap 'sleep 0.4; rm -rf "`+lock+`"; exit' TERM INT
 while read -r line; do
 id=$(expr "$line" : '.*"id":\([0-9]*\)')
 case "$line" in

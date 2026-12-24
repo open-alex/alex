@@ -778,6 +778,7 @@
   "条件等待不能手动触发": "Waiting for a condition cannot be triggered by hand",
   "构建": "Build",
   "构建完成": "The build is done",
+  "查不出 Codex 还接了哪些别的工具，这一轮没有开始：%w": "Could not tell what other tools Codex is connected to, so this turn was not started: %w",
   "查找文件": "Find files",
   "查看事项状态": "View mission status",
   "查看仓库清单": "View repository list",

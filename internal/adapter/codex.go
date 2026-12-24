@@ -106,9 +106,11 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		args = append(args, "-c", "features.shell_tool=false", "-c", "web_search=\"disabled\"")
 	}
 	if req.OnlyTool != "" {
-		for _, name := range []string{"apps", "goals", "hooks", "image_generation", "multi_agent"} {
-			args = append(args, "-c", "features."+name+"=false")
+		others, err := codexWithoutOthers(ctx, binary, req)
+		if err != nil {
+			return err
 		}
+		args = append(args, others...)
 	}
 	if c.ShimBinPath != "" && req.MCPSocketPath != "" {
 		shim := []string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)}

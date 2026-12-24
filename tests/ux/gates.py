@@ -33,6 +33,7 @@ extra = {
     "TestAProfileOfAnEarlierVersionStaysAsItIs": "MeetUpgrade",
     "TestWordsTypedWhileClaudeWorksCount": "HistoryMeanwhile",
     "TestCodexMakesWayForATurnWithOneTool": "OneToolCodex",
+    "TestATurnWithOneToolHasNoOther": "OneToolOnly",
     "TestHistoryIsHandedOutOnlyWhileTheHubAgrees": "HistoryConsent",
     "TestOnlyWhatTheOwnerTypedInEitherToolByTime": "HistoryOwnWords",
     "TestKeysAndContactsNeverLeaveTheDevice": "HistoryMask",
