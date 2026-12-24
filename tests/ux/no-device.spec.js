@@ -144,8 +144,10 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(await unsure(page)).toEqual([]);
 
-      await listening(page, "/c/" + first.thread_id);
-      await expect(going(page)).toContainText("laptop 刚断开，先等它连回来，最多 30 秒「再补一页目录」");
+      for (let i = 0; i < 2; i++) { // 第二次刷新时，页面正问着它送到没有
+        await listening(page, "/c/" + first.thread_id);
+        await expect(going(page)).toContainText("laptop 刚断开，先等它连回来，最多 30 秒「再补一页目录」");
+      }
       await page.waitForTimeout(4000);
       await expect(going(page)).toContainText("laptop 刚断开");
       await expect(box(page)).toHaveValue("");

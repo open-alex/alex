@@ -303,14 +303,15 @@ const nextTry = () =>
 
 /** 按编号问总台收到没有，问到为止。没收到是 null，本人说不管它了是 undefined。 */
 async function ask(number: string) {
-  for (; ; await nextTry()) {
+  for (let cut = false; ; await nextTry()) {
     if (find(number)?.it.at !== "unheard") return;
+    if (cut) change(number, { waits: undefined });
     try {
       return await api.whereSaid(number);
     } catch (e) {
       if (e instanceof HubError && e.status === 404) return null;
-      // 问得久是它还在等设备；连不上总台了，就不知道它还等不等。
-      if (e instanceof HubError) change(number, { waits: undefined });
+      // 问得久是它还在等设备；连不上总台了，就不知道它还等不等。刷新也会掐断这一问，那不算，所以下一次再问时才改口。
+      cut = e instanceof HubError;
     }
   }
 }
