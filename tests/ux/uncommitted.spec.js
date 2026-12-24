@@ -18,10 +18,10 @@ const ask=args=>{
 };
 console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}));
 if(act.goal) ask({action:"goal",goal:act.goal});
-if(act.confirm) ask({action:"confirm_done",generation:fs.readFileSync(after("--append-system-prompt-file"),"utf8").match(/confirm_done，generation 填 (\\w+)/)[1]});
+if(act.confirm) ask({action:"confirm_done",generation:fs.readFileSync(0,"utf8").match(/confirm_done，generation 填 (\\w+)/)[1]});
 if(act.write) fs.writeFileSync("calc.go",act.write);
 if(act.secret) {fs.writeFileSync(act.secret,"x");fs.chmodSync(act.secret,0);}
-if(act.fails) {console.log(JSON.stringify({type:"result",is_error:true,terminal_reason:"api_error",result:"API Error: 500 upstream"}));process.exit(1);}
+if(act.fails) {console.log(JSON.stringify({type:"result",is_error:true,api_error_status:500,terminal_reason:"api_error",result:"API Error: 500 upstream"}));process.exit(1);}
 if(act.hangs) setTimeout(()=>{},120000);
 else console.log(JSON.stringify({type:"result",result:act.says,usage:{input_tokens:8,output_tokens:6}}));`;
 

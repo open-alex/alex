@@ -97,7 +97,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const decided = [];
       page.on("request", (r) => r.method() === "POST" && r.url().includes("/approvals/") && decided.push(r.url()));
       await say(page, "可以");
-      await expect(waiting(page).getByRole("status")).toHaveText("它在等你批准，请先点那张批准卡片，这句随后送到");
+      await expect(waiting(page).getByRole("status")).toHaveText("它在等你批准，请先点那张批准卡片，这句随后送到。点「拒绝」会一起带给它");
       expect(service.minds.map((m) => m.said)).toEqual(["可以"]);
       await expect(card(page)).toHaveCount(1);
       await capture(page, "a-word-is-no-yes");

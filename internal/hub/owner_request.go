@@ -106,6 +106,12 @@ func asksOwner(h *Hub, c store.MissionControl, tid domain.ThreadID) bool {
 	return c.Thread == tid && (c.Asked || stalled(h, c))
 }
 
+// nextStepIsHis tells whether what the owner says in a conversation is what its
+// goal goes on with: it asks him something, or did what there was to do.
+func nextStepIsHis(h *Hub, c store.MissionControl, tid domain.ThreadID) bool {
+	return asksOwner(h, c, tid) || c.Thread == tid && c.Phase == "review" && c.WaitID == ""
+}
+
 // answeredWait tells the model which question the owner's words answer.
 func answeredWait(ctx context.Context, h *Hub, id domain.TriggerID) string {
 	tr, err := h.store.GetTrigger(ctx, id)
@@ -159,7 +165,7 @@ func answerAsked(ctx context.Context, h *Hub, req *SendRequest, last domain.Sess
 		return res, false, err
 	}
 	c, err := h.store.Control(ctx, goal.ID)
-	if err != nil || !asksOwner(h, c, th.ID) {
+	if err != nil || !nextStepIsHis(h, c, th.ID) {
 		return res, false, err
 	}
 	switch {
@@ -185,7 +191,7 @@ func answerAsked(ctx context.Context, h *Hub, req *SendRequest, last domain.Sess
 // answerKept tells what an answer waits for that the owner has given already.
 // What it goes to is left as it was until then, so he can take it back.
 func answerKept(ctx context.Context, h *Hub, c store.MissionControl) string {
-	if c.Thread == "" || !asksOwner(h, c, c.Thread) {
+	if c.Thread == "" || !nextStepIsHis(h, c, c.Thread) {
 		return ""
 	}
 	waiting, _ := h.store.Followups(ctx, c.Thread)

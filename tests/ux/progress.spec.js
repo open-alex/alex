@@ -852,7 +852,6 @@ for (const width of [1440, 390])
       await page.goto("/missions/" + mission.ID);
       await expect(page.locator(".ws-state").filter({ hasText: "已中断" }).first()).toBeVisible();
       await page.goto("/c");
-      if (width < 1024) await button(page, "打开会话列表").click();
       const group = page.locator("[data-thread-state=interrupted]:visible");
       await expect(group.getByRole("button").first()).toHaveText("已中断2");
       await expect(group).not.toContainText("查慢查询");

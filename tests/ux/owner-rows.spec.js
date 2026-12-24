@@ -33,8 +33,11 @@ const ready = async (request, title, more) => {
 const heard = async (request, mission, words) => {
   const read = async (path) => (await request.get("/api/v1/" + path, { headers })).json();
   const { mailbox, threads } = await read("missions/" + mission);
-  const { messages, followups } = await read("threads/" + threads[0].ID);
-  const said = messages.filter((m) => m.SenderType === "user" && m.Content.includes(words)).length + (followups ?? []).filter((w) => w.text === words).length;
+  let said = 0;
+  for (const { ID } of threads) {
+    const { messages, followups } = await read("threads/" + ID);
+    said += messages.filter((m) => m.SenderType === "user" && m.Content.includes(words)).length + (followups ?? []).filter((w) => w.text === words).length;
+  }
   return Math.max(mailbox?.filter((it) => it.instruction === words).length ?? 0, said);
 };
 /** 改一改接口的回答。换页时还没答完的那次就不管了。 */
@@ -769,8 +772,7 @@ for (const width of [1440, 390])
       await page.route(/\/api\/v1\/missions\/mis_\w+$/, async (r) => { await new Promise((done) => setTimeout(done, 1000)); await r.continue(); });
       await page.route("**/answer", async (r) => { await r.fetch(); await r.abort("connectionreset"); }, { times: 1 });
       await button(dialog, "交给原事项").click();
-      // Alex 刚启动的十秒里会先等那台设备回来，过了才收下。
-      await expect(dialog).toContainText("「把第三节补上」刚才已经交到了，没有再说一遍。", { timeout: 20_000 });
+      await expect(dialog).toContainText("「把第三节补上」刚才已经交到了，没有再说一遍。");
       expect((await page.evaluate(() => [...window.seen])).join("\n"), "一帧都不能说交不出去").not.toContain("交不出去");
       expect(await heard(request, id, "把第三节补上")).toBe(1);
       await expect(dialog).toContainText("它会接着做。还有话就等它再问你，或者到对话里说。");
@@ -874,7 +876,6 @@ for (const width of [1440, 390])
 
     test(width + "px 上一回说过一样的话，这一回没交到，不说成已经交到，再按能补上；别处交代的只列一遍，自动推进的步骤不算", async ({ page, request }) => {
       const id = await ready(request, "甲整理接口文档");
-      const boxes = async () => (await (await request.get("/api/v1/missions/" + id, { headers })).json()).mailbox.filter((m) => m.instruction === "继续").map((m) => m.status);
       const asks = () => expect.poll(async () => (await progress(request)).owner.some((i) => i.mission_id === id)).toBe(true);
       // 自动推进派的一步，约定的数据。
       await amend(page, /\/api\/v1\/missions\/mis_\w+$/, (json) => ({ ...json, mailbox: [...(json.mailbox ?? []), { id: "adv", advance: {}, instruction: "核对目标并决定下一步", status: "done", enqueued_at: new Date(Date.now() + 1000).toISOString() }] }));
@@ -889,7 +890,7 @@ for (const width of [1440, 390])
       };
       await say();
       await expect(dialog).toHaveCount(0);
-      await expect.poll(boxes).toEqual(["done"]);
+      await expect.poll(() => heard(request, id, "继续")).toBe(1);
       await asks();
       await page.waitForTimeout(1500);
       await page.route("**/answer", (r) => r.abort("connectionreset"), { times: 1 });
@@ -906,7 +907,7 @@ for (const width of [1440, 390])
       await expect(dialog.getByLabel("你希望怎么做")).toHaveValue("继续");
       await expect(go).toBeEnabled();
       await go.click();
-      await expect.poll(async () => (await boxes()).length).toBe(2);
+      await expect.poll(() => heard(request, id, "继续")).toBe(2);
     });
 
     test(width + "px 写的时候别处已经确认做完，写明不在等你了，不能再交，字还在", async ({ page, request }) => {

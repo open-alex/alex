@@ -84,7 +84,6 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await expect(it).toContainText(/上次 今天 \d\d:\d\d提醒过了/);
       await capture(page, "unread");
       await page.goto("/c");
-      if (width < 768) await button(page, "打开会话列表").click();
       await expect(page.getByRole("img", { name: "有没看过的消息", exact: true })).toHaveCount(1);
       await capture(page, "list");
       await page.goto("/automations");

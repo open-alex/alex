@@ -610,18 +610,18 @@ test("别的对话同时在这个目录里做事，代码改动里写明可能�
 });
 
 for (const width of [390, 1440])
-  test(width + "px 没选目录就开始：页面写出完整目录，也叫执行器在答案里写明改了哪里", async ({ page, api, hubHome, told }) => {
+  test(width + "px 没选目录就开始：页面写出完整目录，也叫执行器写文件在哪时用完整路径", async ({ page, api, hubHome, told }) => {
     await page.setViewportSize({ width, height: 900 });
     const { thread_id } = await api("chat/send", { prompt: "写一份说明", harness: "cc" });
     await open(page, thread_id);
     const { all, places: [cwd] } = await told();
-    await expect(place(page)).toHaveText("默认目录 …/" + cwd.split("/").slice(-2).join("/"));
-    expect(all).toContain(`用户没有选目录，你从 ${cwd} 开始。改了哪个目录里的文件，就在答案里写出那个目录的完整路径`);
+    await expect(place(page)).toHaveText("未绑定目录");
+    expect(all).toContain(`用户没有指定目录。当前目录 ${cwd} 只归这条对话用，做出来的文件放在这里。告诉用户文件在哪时写完整路径。`);
     expect(await readFile(join(cwd, "说明.md"), "utf8")).toBe("用法\n");
     expect(cwd.startsWith(hubHome)).toBe(true);
     await place(page).click(); // all of it can be read there
-    const whole = page.locator("[data-workdir-popover]").getByText("默认目录 " + cwd);
-    await expect(whole).toBeVisible();
+    const whole = page.locator("[data-workdir-popover] [data-work-dir]");
+    await expect(whole).toHaveText("这条对话的文件放在：" + cwd);
     expect(await whole.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await noScroll(page);
     await capture(page, "started-in-" + width);

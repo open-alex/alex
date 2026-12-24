@@ -67,7 +67,7 @@ function reasons(entry, width) {
     await expect(waiting.getByRole("status")).toHaveText("它在等你批准，请先点那张批准卡片，这句随后送到。点「拒绝」会一起带给它");
     await capture(page, "words-wait");
     await card.getByRole("button", { name: "拒绝" }).click();
-    await expect(page.getByText(/没有执行：本人改了主意，不要做这一步了[\s\S]*说明文件不用动，那段改回去/).first()).toBeVisible();
+    await expect(page.getByText("听到了：说明文件不用动，那段改回去").first()).toBeVisible();
     await expect(waiting).toHaveCount(0);
     await expect(page.locator("[data-user-message]").filter({ hasText: "说明文件不用动，那段改回去" })).toHaveCount(1);
     await capture(page, "words-went-along");

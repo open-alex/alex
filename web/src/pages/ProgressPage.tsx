@@ -26,9 +26,9 @@ import {
   RefreshCw,
   Unplug,
 } from "lucide-react";
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
-import { api, type ProgressSnapshot } from "@/api/client";
+import { api, type ProgressItem, type ProgressSnapshot } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { Select } from "@/components/affect/select-clean";
@@ -540,19 +540,22 @@ export function ThreadProgress({
     data?.owner.filter((item) => item.mission_id === id && !!item.generation && !item.approval_id && (!item.thread_id || item.thread_id === thread)).slice(0, 1) ?? [],
     dataUpdatedAt,
   );
+  const active = data && [...data.doing, ...data.waiting].find((item) => item.mission_id === id);
+  // 安排下去的有了结果，“已安排”那句就过时了。
+  const going = !!active, { setReceipt } = owner;
+  useEffect(() => {
+    if (!going) setReceipt("");
+  }, [going, setReceipt]);
   if (!data || !id) return null;
   return (
     <>
-      <ThreadState id={id} thread={thread} owner={owner} data={data} now={dataUpdatedAt} />
+      <ThreadState id={id} thread={thread} active={active} owner={owner} data={data} now={dataUpdatedAt} />
       <OwnerAsk owner={owner} data={data} />
     </>
   );
 }
 
-function ThreadState({ id, thread, owner, data, now }: { id: string; thread?: string; owner: OwnerRows; data: ProgressSnapshot; now: number }) {
-  const active = [...data.doing, ...data.waiting].find(
-    (item) => item.mission_id === id,
-  );
+function ThreadState({ id, thread, active, owner, data, now }: { id: string; thread?: string; active?: ProgressItem; owner: OwnerRows; data: ProgressSnapshot; now: number }) {
   if (owner.rows.length || (owner.receipt && !active)) {
     return (
       <div role="region" aria-label={t`这件事等你决定`}>
