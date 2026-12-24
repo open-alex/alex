@@ -6596,6 +6596,10 @@ msgstr "没有匹配的配置。"
 msgid "没有匹配项"
 msgstr "没有匹配项"
 
+#: src/components/chat/DeviceFile.tsx
+msgid "没有取完，请再试一次。"
+msgstr "没有取完，请再试一次。"
+
 #: src/pages/ProjectsPage.tsx
 msgid "没有可关联的独立事项"
 msgstr "没有可关联的独立事项"

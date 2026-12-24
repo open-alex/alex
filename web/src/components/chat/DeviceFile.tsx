@@ -37,7 +37,8 @@ export function DeviceFile({ path }: { path: string }) {
       window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
       setState({});
     } catch (e) {
-      setState({ why: (e as Error).message });
+      // 浏览器自己的报错是英文的：没连上，或者取到一半断了。
+      setState({ why: e instanceof TypeError ? t`没有取完，请再试一次。` : (e as Error).message });
     }
   };
   return (
