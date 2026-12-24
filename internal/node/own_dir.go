@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -67,13 +68,13 @@ func keep(dir string) error {
 }
 
 // dropUnused removes the directories of conversations that made nothing, or there
-// would be one more for every question.
+// would be one more for every question. Others may have put something there too.
 func (d *Daemon) dropUnused() {
 	root := d.ownRoot()
 	list, _ := os.ReadDir(root)
 	for _, e := range list {
 		info, err := e.Info()
-		if err != nil || !info.IsDir() || time.Since(info.ModTime()) < unusedAfter {
+		if err != nil || !info.IsDir() || !strings.HasPrefix(e.Name(), "thr_") || time.Since(info.ModTime()) < unusedAfter {
 			continue
 		}
 		dir := filepath.Join(root, e.Name())
@@ -96,7 +97,11 @@ func (d *Daemon) aboutOwnDir(p protocol.DispatchCommandParams, cwd string) strin
 	if p.ResumeRef != "" || p.PermissionMode == domain.PermPlan || filepath.Dir(cwd) != d.ownRoot() {
 		return ""
 	}
-	text := "\n[这条对话的目录] 用户没有指定目录。当前目录 " + cwd + " 只归这条对话用，做出来的文件放在这里。告诉用户文件在哪时写完整路径。"
+	text := "\n[这条对话的目录] 用户没有指定目录。当前目录 " + cwd + " 只归这条对话用"
+	if d.grant != nil && p.Harness == domain.HarnessCC { // it can change nothing, and look nowhere else
+		return text + "。"
+	}
+	text += "，做出来的文件放在这里。告诉用户文件在哪时写完整路径。"
 	if d.grant != nil {
 		text += "这台设备上的仓库和别的资料在 " + d.grant.Work + " 下面。"
 	}

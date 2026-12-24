@@ -73,25 +73,32 @@ func TestClaudeWorkspaceOnlyEditsVerifiedCheckout(t *testing.T) {
 	req := protocol.AdapterStartRequest{CWD: "/tmp/sample", Grant: &protocol.WorkspaceGrant{Checkout: "/tmp/sample", Verification: "go-test"}}
 	edit := []string{"--restricted", "--tools", "Read,Glob,Grep,Edit,Write", "--permission-mode", "acceptEdits"}
 	plan := []string{"--restricted", "--tools", "Read,Glob,Grep", "--permission-mode", "plan"}
-	verify := func(want []string) {
+	// Where Claude can only read and nobody asked for that, it hears what helps.
+	verify := func(want []string, helps string) {
 		t.Helper()
 		if got := claudePermissionArgs(req); !reflect.DeepEqual(got, want) {
 			t.Fatalf("%v, want %v", got, want)
 		}
+		if said := claudeOnlyReads(req); (said == "") != (helps == "") || !strings.Contains(said, helps) {
+			t.Fatalf("told %q, want %q", said, helps)
+		}
 	}
-	verify(edit)
+	verify(edit, "")
 	req.PermissionMode = domain.PermPlan
-	verify(plan)
+	verify(plan, "")
 	req.PermissionMode = domain.PermBypass
-	verify(plan)
+	verify(plan, "换一个执行器")
 	req.PermissionMode = domain.PermAcceptEdits
 	req.CWD = "/tmp"
-	verify(plan)
+	verify(plan, "要你改仓库 /tmp/sample 里的文件，请他新开一条对话，目录选这个仓库")
 	req.CWD = req.Grant.Checkout
 	req.Grant.Verification = ""
-	verify(plan)
+	verify(plan, "也不要说等他一句话你就动手")
+	if said := claudeOnlyReads(req); strings.Contains(said, "要你改仓库") {
+		t.Fatalf("sends the owner where Claude reads only as well: %q", said)
+	}
 	req.Grant = nil
-	verify([]string{"--permission-mode", "acceptEdits"})
+	verify([]string{"--permission-mode", "acceptEdits"}, "")
 }
 
 func TestClaudeWorkspaceFiltersNativeSettingsAndUsesPrivateContext(t *testing.T) {

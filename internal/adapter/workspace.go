@@ -151,10 +151,9 @@ func claudePermissionArgs(req protocol.AdapterStartRequest) []string {
 	if req.Grant == nil {
 		return TranslatePermission(domain.HarnessCC, mode).NativeArgs
 	}
-	editable := req.Grant.Checkout != "" && req.CWD == req.Grant.Checkout && req.Grant.Verification != "" && mode != domain.PermPlan && mode != domain.PermBypass
 	tools := "Read,Glob,Grep"
 	mode = domain.PermPlan
-	if editable {
+	if claudeEdits(req) {
 		tools += ",Edit,Write"
 		mode = domain.PermAcceptEdits
 	}
@@ -162,4 +161,25 @@ func claudePermissionArgs(req protocol.AdapterStartRequest) []string {
 		tools = ""
 	}
 	return append([]string{"--restricted", "--tools", tools}, TranslatePermission(domain.HarnessCC, mode).NativeArgs...)
+}
+
+// claudeEdits tells whether Claude may change files under a grant.
+func claudeEdits(req protocol.AdapterStartRequest) bool {
+	mode := NormalizePermissionMode(req.PermissionMode)
+	return req.Grant.Checkout != "" && req.CWD == req.Grant.Checkout && req.Grant.Verification != "" && mode != domain.PermPlan && mode != domain.PermBypass
+}
+
+// claudeOnlyReads tells Claude why it can change nothing here, and what the owner
+// can do about it. Else it finds itself in its plan mode, and asks them to leave a
+// mode they did not choose and cannot see.
+func claudeOnlyReads(req protocol.AdapterStartRequest) string {
+	if req.Grant == nil || req.OneShot || claudeEdits(req) || NormalizePermissionMode(req.PermissionMode) == domain.PermPlan {
+		return ""
+	}
+	text := "\n[这里只能读] 在这台设备上你只能读当前目录和附件里的文件，看不到别处，不能新建或改文件，也不能跑命令。这是设备给 Alex 定的范围，不是谁打开的模式：用户那边没有「计划模式」可以退出，也没有计划等着批准，不要这样说，也不要说等他一句话你就动手。" +
+		"他要的事得改文件或跑命令时，先把能读的读完，给出结论和具体怎么改，再用平常的话告诉他：你在这里只能看，所以没有动手；"
+	if req.Grant.Checkout != "" && req.Grant.Verification != "" {
+		text += "要你改仓库 " + req.Grant.Checkout + " 里的文件，请他新开一条对话，目录选这个仓库；"
+	}
+	return text + "只是要你看别处的文件，请他新开一条对话，目录选那里；其他要动手的事，请他换一个执行器或换一台设备来做。"
 }

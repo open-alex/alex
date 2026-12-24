@@ -89,11 +89,15 @@ func TestDirectoriesNobodyUsedAreRemoved(t *testing.T) {
 		return dir
 	}
 	made, asked, busy, now := at("thr_made"), at("thr_asked"), at("thr_busy"), at("thr_now")
+	his := filepath.Join(d.ownRoot(), "drafts")
+	if err := os.Mkdir(his, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(made, "a.txt"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	long := time.Now().Add(-2 * unusedAfter)
-	for _, dir := range []string{made, asked, busy} {
+	for _, dir := range []string{made, asked, busy, his} {
 		if err := os.Chtimes(dir, long, long); err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +106,7 @@ func TestDirectoriesNobodyUsedAreRemoved(t *testing.T) {
 	d.access["ses_busy"] = sessionAccess{roots: []string{busy}, giveUp: func() {}}
 	d.mu.Unlock()
 	at("thr_next")
-	for dir, stays := range map[string]bool{made: true, asked: false, busy: true, now: true} {
+	for dir, stays := range map[string]bool{made: true, asked: false, busy: true, now: true, his: true} {
 		if isDir(dir) != stays {
 			t.Errorf("%s: %v", filepath.Base(dir), isDir(dir))
 		}

@@ -25,10 +25,10 @@ func dirOf(ctx context.Context, h *Hub, sess domain.Session) string {
 }
 
 // earlierHere is where to look for a conversation's files when it goes on with
-// another session on the same device.
+// another session on the same device. One that never opened made none.
 func earlierHere(ctx context.Context, h *Hub, now domain.Session) (id domain.SessionID) {
 	if given(now.CWD) == "" {
-		_ = h.store.Reader().QueryRowContext(ctx, `SELECT id FROM sessions WHERE thread_id=? AND node_id=? AND cwd=? AND id<>?
+		_ = h.store.Reader().QueryRowContext(ctx, `SELECT id FROM sessions WHERE thread_id=? AND node_id=? AND cwd=? AND id<>? AND cli_session_ref<>''
   ORDER BY rtrim(created_at,'Z') DESC,rowid DESC LIMIT 1`, now.ThreadID, now.NodeID, now.CWD, now.ID).Scan(&id)
 	}
 	return id

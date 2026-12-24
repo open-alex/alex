@@ -137,6 +137,9 @@ func TestStoppingInFavourOfAnotherGoesOnWithIt(t *testing.T) {
 				res = inPage(t, h, a.ThreadID, tc.text, tc.body)
 			}
 			if tc.ends {
+				if n := mac.count(protocol.MethodInterruptTurn); n != 0 {
+					t.Errorf("the turn was stopped %d times", n)
+				}
 				mac.done(first)
 			} else {
 				mac.stopped(1)

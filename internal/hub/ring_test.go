@@ -15,7 +15,7 @@ import (
 // passes lets time go by, with Alex looking at the clock now and then.
 func (k *timer) passes(d time.Duration) {
 	k.Helper()
-	for step := 30 * time.Second; d > 0; d -= step {
+	for step := max(30*time.Second, d/40); d > 0; d -= step {
 		setTestNow(k.h, k.h.now().Add(min(step, d)))
 		k.h.tickControls(k.Context())
 	}

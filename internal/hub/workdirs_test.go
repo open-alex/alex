@@ -122,3 +122,22 @@ func TestAnotherConversationIsToldWhereTheFilesAre(t *testing.T) {
 		t.Errorf("moved without a quote it reads %q", moved.UserPrompt)
 	}
 }
+
+// The second executor was stopped before it had begun. The third looks for the
+// files where the first made them.
+func TestTheThirdExecutorFindsWhatTheFirstMade(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	a := chat(t, h, "看看平面图", map[string]string{"harness": "cc"})
+	first := mac.dispatched(1)
+	mac.done(first)
+	tell(t, h, a.ThreadID, "换一个来看", map[string]any{"harness": "agy"})
+	second := mac.dispatched(2)
+	mustStop(t, h, a.ThreadID, "")
+	mac.killed(second)
+	waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), a.ThreadID) }, "the second to stop")
+	tell(t, h, a.ThreadID, "再换一个", map[string]any{"harness": "fake"})
+	if third := mac.dispatched(3); first.EarlierSession != "" || second.EarlierSession != first.SessionID || third.EarlierSession != first.SessionID {
+		t.Errorf("%q, %q, %q after %q", first.EarlierSession, second.EarlierSession, third.EarlierSession, first.SessionID)
+	}
+}

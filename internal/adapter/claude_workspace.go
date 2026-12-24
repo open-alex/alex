@@ -122,8 +122,8 @@ func claudeWorkspaceContext(req protocol.AdapterStartRequest) ([]string, func(),
 	if len(config) > 0 {
 		err = stage("--settings", "alex-provider-*.json", config)
 	}
-	if err == nil && req.PrefixBlock != "" {
-		err = stage("--append-system-prompt-file", "alex-workspace-*.txt", []byte(req.PrefixBlock))
+	if standing := req.PrefixBlock + claudeOnlyReads(req); err == nil && standing != "" {
+		err = stage("--append-system-prompt-file", "alex-workspace-*.txt", []byte(standing))
 	}
 	if err != nil {
 		cleanup()
