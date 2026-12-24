@@ -311,6 +311,26 @@ test("对话里带着附件的话送到了，没等到回音，读到对话里�
   await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
 });
 
+test("对话里已经存着一样的一句，这次的没送到，字还留着，再发就是第二句", async ({ page, request }) => {
+  const id = await start(request, "推送发布分支 [FAKE:APPROVAL]");
+  await page.goto("/c/" + id);
+  await expect(button(page, "批准")).toBeEnabled();
+  await box(page).fill("接着往下做");
+  await box(page).press("Enter");
+  const waiting = page.locator("[data-waiting]");
+  await expect(waiting).toHaveCount(1);
+  await expect(box(page)).toHaveValue("");
+  await page.route(SEND, (r) => r.abort("connectionreset"), { times: 1 });
+  await box(page).fill("接着往下做");
+  await box(page).press("Enter");
+  await expect(page.getByText(FAILED)).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(box(page)).toHaveValue("接着往下做");
+  await box(page).press("Enter");
+  await expect(waiting).toHaveCount(2);
+  await expect(box(page)).toHaveValue("");
+});
+
 test("首页还在挑哪条对话接着做，就刷新了页面，话照样送到，字也还在，再发只做一次", async ({ page, request }) => {
   let asked = 0;
   const slow = http.createServer((_, res) => {
