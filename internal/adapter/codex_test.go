@@ -98,6 +98,33 @@ echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":
 	}
 }
 
+// Codex keeps the tools of a server to itself until the model looks for one by
+// name, and nobody looks for "alex_owner_request" to be reminded in a minute.
+func TestCodexShowsAlexToolsFromTheStart(t *testing.T) {
+	t.Parallel()
+	const full = `"config":{"mcp_servers.alex.omit_tools_from":["deferred"]}`
+	for _, tc := range []struct {
+		method, resume, shim string
+	}{
+		{"thread/start", "", "alex"},
+		{"thread/resume", "native", "alex"},
+		{"thread/start", "", ""}, // Codex refuses a server it cannot start
+	} {
+		heard := filepath.Join(t.TempDir(), "heard")
+		a := NewCodexAdapter(script(t, `while read -r line; do
+case "$line" in *'"`+tc.method+`"'*) printf '%s' "$line" > "`+heard+`"; exit ;; esac; done`), tc.shim)
+		if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "ses", CWD: t.TempDir(), UserPrompt: "一分钟后叫我", ResumeRef: tc.resume, MCPSocketPath: "mcp.sock", CleanEnv: os.Environ()}); err != nil {
+			t.Fatal(err)
+		}
+		turnEnd(t, a)
+		got, err := os.ReadFile(heard)
+		if err != nil || strings.Contains(string(got), full) != (tc.shim != "") {
+			t.Errorf("%s with %q: %s %v", tc.method, tc.shim, got, err)
+		}
+		_ = a.Close(context.Background())
+	}
+}
+
 // Codex refuses a thread that another of its programs has open, and a program
 // stays around after its turn. A session that goes on with an earlier one's
 // thread, as when Alex wakes up with fewer rights, used to fail on that.

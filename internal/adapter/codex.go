@@ -102,7 +102,7 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	if req.OneShot {
 		args = append(args, "-c", "features.shell_tool=false", "-c", "web_search=\"disabled\"")
 	}
-	if c.ShimBinPath != "" && req.MCPSocketPath != "" {
+	if c.offersAlex(req) {
 		argsJSON, _ := json.Marshal([]string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)})
 		args = append(args,
 			"-c", fmt.Sprintf("mcp_servers.alex.command=%q", c.ShimBinPath),
@@ -157,6 +157,16 @@ func (c *CodexAdapter) emitStarted(sid domain.SessionID, thread string) {
 	c.emit(protocol.AdapterEvent{SessionID: sid, Kind: "started", CLISessionID: thread, CLIResumeCmd: "codex resume " + thread})
 }
 
+// alexInFull puts Alex's tools before the model from the start. Codex otherwise
+// keeps them back until the model looks for one by name, and to remind the owner
+// in a minute it looks for a timer, finds none and sleeps. A Codex that does not
+// know this ignores it here. On its command line it would refuse to start.
+var alexInFull = map[string]any{"mcp_servers.alex.omit_tools_from": []string{"deferred"}}
+
+func (c *CodexAdapter) offersAlex(req protocol.AdapterStartRequest) bool {
+	return c.ShimBinPath != "" && req.MCPSocketPath != ""
+}
+
 func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartRequest) error {
 	if err := cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
@@ -192,6 +202,9 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 		if req.Model != "" && req.Model != "default" {
 			resParams["model"] = req.Model
 		}
+		if c.offersAlex(req) {
+			resParams["config"] = alexInFull
+		}
 		return cs.sendRPC(map[string]any{
 			"jsonrpc": "2.0",
 			"id":      c.seq.Add(1),
@@ -213,6 +226,9 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 	}
 	if req.Model != "" && req.Model != "default" {
 		params["model"] = req.Model
+	}
+	if c.offersAlex(req) {
+		params["config"] = alexInFull
 	}
 	return cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
