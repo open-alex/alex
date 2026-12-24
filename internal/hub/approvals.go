@@ -303,12 +303,15 @@ func (h *Hub) expireApprovals(ctx context.Context) {
 	owed(ctx, h, "")
 }
 
+// voidUnasked marks a request that was still open when its turn ended.
+const voidUnasked = "session_ended"
+
 // retireApprovals voids what a turn was still asking for when it ended or was
 // told to stop. One that finished keeps what Alex's own tools asked: they end
 // their turn, and the owner answers afterwards. An approval no device confirmed
 // is voided too, except after a finished turn: its device can still say.
 func retireApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended domain.SessionStatus) {
-	how, resolver, finished := say.T("任务已停下"), "session_ended", false
+	how, resolver, finished := say.T("任务已停下"), voidUnasked, false
 	switch ended {
 	case domain.SessionInterrupted:
 		how, resolver = say.T("已叫停"), "stopped"
@@ -325,16 +328,16 @@ func retireApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended do
 		return
 	}
 	for _, a := range list {
-		text, note := say.T("%s，等你批准的「%s」没有执行。要继续就直接说。", how, "%s"), ""
+		text, note, by := say.T("%s，等你批准的「%s」没有执行。要继续就直接说。", how, "%s"), "", resolver
 		switch {
 		case a.Status == domain.ApprovalPending && (!finished || !isToolAsk(a.ID)):
 		case a.Status == domain.ApprovalApproved && !a.Heard && !finished && !isToolAsk(a.ID):
-			text, note = say.T("%s，设备没有确认收到你的批准，「%s」可能没有执行，请先核对。", how, "%s"), say.T("设备没有确认收到，请先核对")
+			text, note, by = say.T("%s，设备没有确认收到你的批准，「%s」可能没有执行，请先核对。", how, "%s"), say.T("设备没有确认收到，请先核对"), "unconfirmed"
 		default:
 			continue
 		}
-		if ok, err := h.store.ExpireApproval(ctx, a.ID, a.Status, resolver, h.now()); err == nil && ok {
-			a.Resolver = resolver
+		if ok, err := h.store.ExpireApproval(ctx, a.ID, a.Status, by, h.now()); err == nil && ok {
+			a.Resolver = by
 			announceRetired(ctx, h, a, text, note)
 		}
 	}

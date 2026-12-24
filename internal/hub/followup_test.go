@@ -445,6 +445,49 @@ func TestWordsAreNotSentAfterATurnThatEndedBadly(t *testing.T) {
 	}
 }
 
+// A turn that waited for a yes did nothing when its device went away. What was
+// said meanwhile goes on from there, unless it is unsure whether a yes arrived.
+func TestWordsSaidDuringAnApprovalGoOutWhenTheDeviceRestarts(t *testing.T) {
+	for _, said := range []string{"", "yes"} {
+		t.Run(said, func(t *testing.T) {
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac")
+			res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+			first := mac.dispatched(1)
+			mac.event(first.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": first.CommandID, "cli_session_ref": "cli-1"})
+			mac.event(first.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "kind": "tool_permission", "body": `{"command":"npm install"}`, "command_id": first.CommandID})
+			tell(t, h, res.ThreadID, "改用 pnpm", nil)
+			mac.drop()
+			if said != "" {
+				_ = webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"approved": true, "resolver": "owner-web"}, nil)
+			}
+			mac.connect()
+			if said != "" {
+				waitForCondition(t, 3*time.Second, func() bool {
+					list := waitingIn(t, h, res.ThreadID)
+					return len(list) == 1 && list[0].Status == "unsent"
+				}, "the words to be given back")
+				mac.noMore(1)
+				return
+			}
+			next := mac.dispatched(2)
+			if next.UserPrompt != "改用 pnpm" || next.SessionID != first.SessionID || next.ResumeRef != "cli-1" {
+				t.Fatalf("%+v", next)
+			}
+			wantWaiting(t, h, res.ThreadID, "", "")
+			// The next turn asked for nothing, so nobody knows how far it got.
+			tell(t, h, res.ThreadID, "再加一个日期", nil)
+			mac.drop()
+			mac.connect()
+			waitForCondition(t, 3*time.Second, func() bool {
+				list := waitingIn(t, h, res.ThreadID)
+				return len(list) == 1 && list[0].Status == "unsent"
+			}, "the words to be given back")
+			mac.noMore(2)
+		})
+	}
+}
+
 // The owner takes back what still waits.
 func TestWaitingWordsCanBeDropped(t *testing.T) {
 	h := newTestHub(t)

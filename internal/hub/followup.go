@@ -372,7 +372,7 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 		}
 		return SendResult{}, nil
 	}
-	if !never && (last.Item.StopAt != nil || last.State != "done" && status != string(domain.SessionCompleted)) {
+	if !never && (last.Item.StopAt != nil || last.State != "done" && status != string(domain.SessionCompleted) && !onlyWaited(ctx, h, last, status)) {
 		held = slices.DeleteFunc(held, func(f store.Followup) bool {
 			if f.Past == last.Item.ID {
 				return false
@@ -398,6 +398,18 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 		held = held[n:]
 	}
 	return SendResult{}, nil
+}
+
+// onlyWaited tells whether a turn broke off while it waited for a yes. Nothing is
+// unsure about it then, and what was said meanwhile was meant to go on from there.
+func onlyWaited(ctx context.Context, h *Hub, last store.Delivery, status string) bool {
+	if status != string(domain.SessionOutcomeUnknown) {
+		return false
+	}
+	list, err := h.store.SessionApprovals(ctx, last.Item.SessionID)
+	open := slices.DeleteFunc(list, func(a domain.Approval) bool { return a.CreatedAt.Before(last.Item.EnqueuedAt) })
+	unsure := slices.ContainsFunc(open, func(a domain.Approval) bool { return a.Resolver == "unconfirmed" })
+	return err == nil && !unsure && slices.ContainsFunc(open, func(a domain.Approval) bool { return a.Resolver == voidUnasked })
 }
 
 // sendTogether makes one turn of what was said one after the other.
