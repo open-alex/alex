@@ -90,6 +90,23 @@ func (h *Hub) resolveApprovalWithSource(ctx context.Context, id domain.ApprovalI
 	return saved, nil
 }
 
+// waitForOwner shows a turn as waiting for the answer to what it just asked. If it
+// was stopped or has ended meanwhile, nobody is there to go on after an answer:
+// the request is void, and waitForOwner reports false.
+func waitForOwner(ctx context.Context, h *Hub, a domain.Approval) bool {
+	void := "stopped"
+	if !errors.Is(stoppedBefore(ctx, h, a.SessionID), store.ErrStopped) {
+		waits, err := h.store.MoveTurn(ctx, a.SessionID, domain.SessionWaitingApproval, domain.SlotWaitingApproval, "waiting_approval",
+			domain.SessionStarting, domain.SessionRunning, domain.SessionWaitingApproval, domain.SessionOutcomeUnknown)
+		if waits || err != nil {
+			return true
+		}
+		void = "session_ended"
+	}
+	_, _ = h.store.ExpireApproval(ctx, a.ID, a.Status, void, h.now())
+	return false
+}
+
 // deliverDecision passes a recorded answer to the executor waiting for it and
 // reports false when it has to wait for the device.
 func deliverDecision(ctx context.Context, h *Hub, a domain.Approval) bool {
