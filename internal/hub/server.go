@@ -154,7 +154,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		reconcileStops(ctx, h, nodeID, activeIDs)
 		h.reconcileDeliveries(ctx, nodeID, activeIDs)
 		_, _ = h.ReconcileOrphanSessions(ctx, nodeID, activeIDs, defaultOrphanGraceAge)
-		keepLeftDrafts(ctx, h, nodeID)
+		keepLeftDrafts(ctx, h, nodeID, activeIDs)
 		resendDecisions(ctx, h, nodeID, activeIDs)
 		startQueued(ctx, h, nodeID)
 		go sendWaiting(context.WithoutCancel(ctx), h)
@@ -715,7 +715,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if skills.digest != "" {
 		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + skills.digest
 	}
-	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && priorSess.PrefixHash != FreezePrefix(priorSess.ID, ag.SystemPrompt, personaStyle(per)).PrefixHash {
+	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && !sameInstructions(priorSess.PrefixHash, priorSess.ToolsHash, ag.SystemPrompt, per) {
 		fresh = say.T("全局指令、角色或技能和上一轮不同")
 	}
 	knowledgeRevision, err := h.knowledgeGeneration(ctx)
@@ -811,9 +811,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	var snap domain.PrefixSnapshot
 	if reuseExisting {
 		sess = *priorSess
-		snap = FreezePrefix(sess.ID, ag.SystemPrompt, personaStyle(per))
+		snap = FreezePrefix(sess.ID, ag.SystemPrompt, per)
 	} else {
-		snap = FreezePrefix(domain.SessionID(domain.NewID("ses")), ag.SystemPrompt, personaStyle(per))
+		snap = FreezePrefix(domain.SessionID(domain.NewID("ses")), ag.SystemPrompt, per)
 	}
 
 	wdKey := WorkdirLockKey(node.ID, workdir)
@@ -1133,7 +1133,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if p.Status == "" {
 			p.Status = "running"
 		}
-		tr, err := h.startTool(ctx, domain.ToolRun{
+		tr, err := h.store.StartStep(ctx, domain.ToolRun{
 			ID:           p.ID,
 			SessionID:    sess.ID,
 			ThreadID:     th.ID,

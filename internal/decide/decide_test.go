@@ -198,6 +198,10 @@ func TestOrderToStopIsJudgedByWhatWasSaidLast(t *testing.T) {
 	if q := Route(talks, Just{In: "T1"}, "算了").Also[0]; q.Options[1].Means != orderOptions[1].Means {
 		t.Error("the wording stays changed for the next sentence")
 	}
+	// What was stopped is over, so "drop it" is not about that.
+	if q := Route(talks, Just{In: "T2", Stopped: true}, "别的接着跑").Also[0]; !strings.Contains(q.Options[1].Means, "comments on the stop") || strings.Contains(q.Options[1].Means, "写周报") {
+		t.Error(q.Options[1].Means)
+	}
 }
 
 // Which of two running tasks is to stop gets asked once more, and only then.
@@ -205,7 +209,7 @@ func TestAskAgainWhichToStop(t *testing.T) {
 	two := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}, {ID: "T3", Title: "报表", Running: true}}, Just{}, "停一下迁移那件")
 	two.Also = Where([]Spot{{ID: "D1"}}, nil, "")
 	one := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}}, Just{}, "停一下迁移那件")
-	after := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "报表"}}, Just{In: "T2", Stopped: true}, "别的不动")
+	after := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "报表"}, {ID: "T3", Title: "备份", Running: true}}, Just{In: "T2", Stopped: true}, "别的不动")
 	split := Answer{Choice: "stop_T1", Sure: 0.8, Odds: map[string]float64{"stop_T1": 0.8, Unclear: 0.17, "say_T2": 0.03}, Input: 10, Also: map[string]Answer{Device: {Choice: "D1"}}}
 	drawn := func(sure float64) Answer {
 		return Answer{Choice: "say_T2", Sure: 0.8, Also: map[string]Answer{order: {Choice: Stop, Sure: sure}}}

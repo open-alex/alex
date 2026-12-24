@@ -128,6 +128,7 @@
   "[查看个人档案与来源会话](/settings)": "[See the profile and its source sessions](/settings)",
   "[核对仓库关联建议](/projects?draft=%s) · 尚未更改项目": "[Check the suggested repository links](/projects?draft=%s) · the project is unchanged",
   "[飞书语音消息暂未启用 ASR 转写，请发送文字]": "[Voice messages from Feishu are not transcribed yet. Send text instead]",
+  "agy 没说原因就结束了": "agy ended the turn without a reason",
   "at 要写成带时区的将来时刻，现在是 %s": "at must be a future time with a time zone. It is now %s",
   "key 不对或没有权限（%d）": "The key is wrong or lacks permission (%d)",
   "key 对不上任何一个候选的地址": "The key matches no candidate’s address",

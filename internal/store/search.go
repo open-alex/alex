@@ -72,7 +72,7 @@ func (s *Store) ThreadTexts(ctx context.Context, ids []domain.ThreadID) (map[dom
 		return nil, err
 	}
 	rows, err := s.reader.QueryContext(ctx, `SELECT thread_id,group_concat(substr(content,1,1000),char(10)) FROM messages
- WHERE recalled=0 AND sender_type IN ('user','assistant') AND thread_id IN (SELECT value FROM json_each(?)) GROUP BY thread_id`, string(raw))
+ WHERE sender_type IN ('user','assistant') AND thread_id IN (SELECT value FROM json_each(?)) GROUP BY thread_id`, string(raw))
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -235,10 +236,16 @@ func TestProjectAnswerIsTheLastOne(t *testing.T) {
 		h.turnPrompt[run.SessionID] = in
 		h.mu.Unlock()
 		text := strings.Join(c.answers, "\n\n")
+		for i, answer := range c.answers {
+			mac.says(run, fmt.Sprint(i), answer)
+		}
 		mac.event(run.SessionID, protocol.EventAssistantMessage, ending(run, map[string]any{"text": text, "last_answer": len(c.answers[len(c.answers)-1])}))
 		if got := openThread(t, h, res.ThreadID).said(); strings.Contains(got, "名称相同") != c.read || strings.Contains(got, "没有收到可核对的仓库关联依据") == c.read {
 			t.Errorf("%q\nwas read as %s", c.answers, got)
 		}
 		mac.done(run)
+		if got := wordsPage(t, h, res.ThreadID); strings.Contains(got, "primary_id") {
+			t.Errorf("the page shows what is not meant to be read: %s", got)
+		}
 	}
 }

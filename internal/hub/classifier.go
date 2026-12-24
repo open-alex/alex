@@ -591,7 +591,7 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 				t.LastUser, said = text(), m.CreatedAt
 				if m.CreatedAt.After(last) && slices.Contains([]string{"web", entryFeishu, "cli"}, m.SenderID) {
 					last, just = m.CreatedAt, decide.Just{In: t.ID, Assistant: answer}
-					if _, err := h.store.GetSystemState(ctx, saidToStop+m.ExternalMsgID); err == nil && (!p.running || p.ending) {
+					if _, err := h.store.GetSystemState(ctx, saidToStop+m.ExternalMsgID); err == nil {
 						just.Stopped = true
 					}
 				}
