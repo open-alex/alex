@@ -1,0 +1,765 @@
+package hub
+
+import (
+	"cmp"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+
+	"github.com/open-alex/alex/internal/decide"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// tierDesk is where the cases below speak. One device counts the turns.
+type tierDesk struct {
+	*testing.T
+	h    *Hub
+	mac  *stopDevice
+	d    *decider
+	made int // conversations
+	seen int // turns
+}
+
+func newTierDesk(t *testing.T) *tierDesk {
+	t.Helper()
+	h, mac := hostedDesk(t)
+	onlyThese(t, h, domain.HarnessCC, domain.HarnessFake)
+	return &tierDesk{T: t, h: h, mac: mac, d: sorted(t, h)}
+}
+
+func (w *tierDesk) next() protocol.DispatchCommandParams {
+	w.Helper()
+	w.seen++
+	return w.mac.dispatched(w.seen)
+}
+
+// quiet checks that nothing goes out that the case does not know of.
+func (w *tierDesk) quiet() {
+	w.Helper()
+	if n := w.mac.count(protocol.MethodDispatchCommand); n != w.seen {
+		w.Fatalf("%d turns reached the device, want %d", n, w.seen)
+	}
+}
+
+// conversation begins one that works in this tier, and is done with its first turn.
+func (w *tierDesk) conversation(tier domain.PermissionMode) (domain.ThreadID, string) {
+	w.Helper()
+	w.made++
+	title := fmt.Sprintf("整理第 %d 份值班手册", w.made)
+	id := chat(w.T, w.h, title, map[string]string{"harness": "", "tier": "workhorse", "permission_mode": string(tier)}).ThreadID
+	w.mac.done(w.next())
+	wantTier(w.T, w.h, id, string(tier))
+	return id, title
+}
+
+// runs has a turn begin there that goes by the conversation.
+func (w *tierDesk) runs(id domain.ThreadID) protocol.DispatchCommandParams {
+	w.Helper()
+	tell(w.T, w.h, id, "先核对名单", nil)
+	cmd := w.next()
+	w.mac.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "native-" + string(cmd.SessionID)})
+	return cmd
+}
+
+func (w *tierDesk) home(words string, tier domain.PermissionMode) SendResult {
+	w.Helper()
+	more := map[string]string{}
+	if tier != "" {
+		more["permission_mode"] = string(tier)
+	}
+	return atHome(w.T, w.h, words, more)
+}
+
+func (w *tierDesk) commandLine(words string, id domain.ThreadID, tier domain.PermissionMode) {
+	w.Helper()
+	if got := webCall(w.T, w.h, "POST", "/api/v1/chat/send", SendRequest{Channel: "cli", ExternalChatID: "main", ThreadID: id, Prompt: words, PermissionMode: tier}, notThePage); got.Code != 200 {
+		w.Fatalf("%d %s", got.Code, got.Body)
+	}
+}
+
+// asked says something on the home page that Alex cannot place by itself.
+func (w *tierDesk) asked(words, near string, tier domain.PermissionMode) string {
+	w.Helper()
+	w.d.says(decide.Say, near, 0.4)
+	res := w.home(words, tier)
+	if res.Asking == nil {
+		w.Fatalf("not asked: %+v", res)
+	}
+	return res.Asking.ID
+}
+
+func (w *tierDesk) tap(id, choice string) {
+	w.Helper()
+	if code, body := pick(w.T, w.h, id, choice, viaLocal); code != 200 {
+		w.Fatalf("%d %s", code, body)
+	}
+}
+
+// misplaced puts a sentence into a conversation of its own that it is not for.
+func (w *tierDesk) misplaced(words string, tier domain.PermissionMode) (id string) {
+	w.Helper()
+	wrong, title := w.conversation(domain.PermAuto)
+	w.d.says(decide.Say, title, 0.9)
+	if res := w.home(words, tier); res.ThreadID != wrong {
+		w.Fatalf("wrong fixture: %+v", res)
+	}
+	w.mac.done(w.next())
+	wantTier(w.T, w.h, wrong, "auto")
+	return routeOf(w.T, w.h, wrong, words)
+}
+
+func (w *tierDesk) moved(id string, to domain.ThreadID) {
+	w.Helper()
+	if code, _, body := move(w.T, w.h, id, to); code != 200 {
+		w.Fatalf("%d %s", code, body)
+	}
+}
+
+func (w *tierDesk) busy(cmd protocol.DispatchCommandParams) {
+	w.Helper()
+	turnedAway(w.Context(), w.h, cmd.CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "session busy or node stopping"})
+	flushAll(w.T, w.h)
+}
+
+// Where a sentence of the owner's gets its tier from when he picks none, and
+// what the page shows him while he says it.
+const (
+	there    = "said in the conversation" // the tier of the conversation, which he sees
+	put      = "put into a conversation"  // the narrower of that and the one from the settings, which he sees
+	anew     = "begins a conversation"    // the one from the settings, which he sees
+	toOld    = "moved to a conversation"  // like put, and a tier he picked is no wider than the conversation
+	toNew    = "moved to a new one"       // like anew, and a tier he picked is no wider than the settings
+	noChoice = ""
+)
+
+// startOfTurn is one way in which a turn begins.
+type startOfTurn struct {
+	name, kind string
+	by         []string                                               // the functions it goes through that begin a turn
+	picks      func(settings, has, picked domain.PermissionMode) bool // whether a tier can come with it, no if nil
+	run        func(w *tierDesk, id domain.ThreadID, title, words string, picked domain.PermissionMode) protocol.DispatchCommandParams
+}
+
+func anyTier(_, _, _ domain.PermissionMode) bool { return true }
+
+func startsOfTurns() []startOfTurn {
+	return []startOfTurn{
+		{"the conversation's page", there, []string{"submitWeb", "Send", "sendInto", "startTurn"}, anyTier,
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				tell(w.T, w.h, id, words, picks(picked))
+				return w.next()
+			}},
+		{"the conversation's page while a turn runs", there, []string{"keepWords", "sendTogether"}, anyTier,
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				cmd := w.runs(id)
+				stops := w.mac.count(protocol.MethodInterruptTurn)
+				tell(w.T, w.h, id, words, picks(picked))
+				if picked != "" && narrower(picked, cmd.PermissionMode) {
+					w.mac.stopped(stops + 1)
+					w.mac.killed(cmd)
+				} else {
+					w.mac.done(cmd)
+				}
+				return w.next()
+			}},
+		{"the device was too busy at first", there, nil, anyTier,
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				tell(w.T, w.h, id, words, picks(picked))
+				w.busy(w.next())
+				return w.next()
+			}},
+		{"given back and sent once more", there, nil, nil,
+			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				cmd := w.runs(id)
+				tell(w.T, w.h, id, words, nil)
+				mustStop(w.T, w.h, id, "")
+				w.mac.killed(cmd)
+				w.resend(id, words)
+				return w.next()
+			}},
+		{"sent once more under its number, with less", there, []string{"sayNarrower"},
+			func(_, has, picked domain.PermissionMode) bool { return narrower(picked, has) },
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				number := map[string]any{"external_msg_id": "web_" + string(id)}
+				tell(w.T, w.h, id, words, number)
+				cmd := w.next()
+				if picked == "" {
+					return cmd
+				}
+				stops := w.mac.count(protocol.MethodInterruptTurn)
+				number["permission_mode"] = picked
+				tell(w.T, w.h, id, words, number)
+				w.mac.stopped(stops + 1)
+				w.mac.killed(cmd)
+				return w.next()
+			}},
+		{"an answer to work that waits for it", there, []string{"dispatchNextMissionItemLocked"}, anyTier,
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				w.mac.done(w.asksOwner(id))
+				w.overdue(id)
+				tell(w.T, w.h, id, words, picks(picked))
+				return w.next()
+			}},
+		{"an answer to work that goes on meanwhile", there, []string{"tellRunning"}, anyTier,
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				cmd := w.asksOwner(id)
+				w.asksMeanwhile(id)
+				stops := w.mac.count(protocol.MethodInterruptTurn)
+				tell(w.T, w.h, id, words, picks(picked))
+				if picked != "" && narrower(picked, cmd.PermissionMode) {
+					w.mac.stopped(stops + 1)
+					w.mac.killed(cmd)
+				} else {
+					w.mac.done(cmd)
+				}
+				return w.next()
+			}},
+		{"somebody else takes over at the limit", there, []string{"attemptQuotaHandoff"}, anyTier,
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				tell(w.T, w.h, id, words, map[string]any{"tier": "workhorse", "permission_mode": picked})
+				cmd := w.next()
+				w.mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+				took := w.next()
+				if took.Harness == cmd.Harness {
+					w.Fatalf("nobody took over: %+v", took)
+				}
+				return took
+			}},
+		{"the device restarted and goes on by itself", there, []string{"continueInterrupted"},
+			func(_, _, picked domain.PermissionMode) bool { return picked != domain.PermBypass },
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				tell(w.T, w.h, id, words, picks(picked))
+				cmd := w.next()
+				if cmd.PermissionMode == domain.PermBypass { // it does not, see TestFullAccessDoesNotGoOnByItself
+					return cmd
+				}
+				w.mac.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "cli-" + string(cmd.SessionID), "checkpoint_ready": true})
+				w.mac.drop()
+				w.mac.connect()
+				waitForCondition(w.T, 5*time.Second, func() bool {
+					w.mac.heartbeat()
+					return w.mac.count(protocol.MethodDispatchCommand) > w.seen
+				}, "the turn to go on")
+				again := w.next()
+				if again.PriorCommandID != cmd.CommandID {
+					w.Fatalf("%+v", again)
+				}
+				again.UserPrompt = words // it is only told to go on
+				return again
+			}},
+
+		{"the home page", put, []string{"IntakeSend", "carryOut"}, anyTier,
+			func(w *tierDesk, _ domain.ThreadID, title, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				w.d.says(decide.Say, title, 0.9)
+				w.home(words, picked)
+				return w.next()
+			}},
+		{"the home page while a turn runs", put, nil, anyTier,
+			func(w *tierDesk, id domain.ThreadID, title, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				cmd := w.runs(id)
+				w.d.says(decide.Say, title, 0.9)
+				w.home(words, picked)
+				w.mac.done(cmd)
+				return w.next()
+			}},
+		{"the home page, and Alex asked where it belongs", put, []string{"pickRoute"}, anyTier,
+			func(w *tierDesk, id domain.ThreadID, title, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				w.tap(w.asked(words, title, picked), decide.Say+"_"+string(id))
+				return w.next()
+			}},
+		{"the home page, and the device was too busy at first", put, nil, anyTier,
+			func(w *tierDesk, _ domain.ThreadID, title, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				w.d.says(decide.Say, title, 0.9)
+				w.home(words, picked)
+				w.busy(w.next())
+				return w.next()
+			}},
+		{"Feishu", put, []string{"startFromFeishu"}, nil,
+			func(w *tierDesk, _ domain.ThreadID, title, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				w.d.says(decide.Say, title, 0.9)
+				sayInFeishu(w.T, w.h, "", words)
+				return w.next()
+			}},
+		{"Feishu, and Alex asked where it belongs", put, nil, nil,
+			func(w *tierDesk, id domain.ThreadID, title, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				w.d.says(decide.Say, title, 0.4)
+				tapRoute(w.T, w.h, "ou_owner", sayInFeishu(w.T, w.h, "", words).Asking.ID, decide.Say+"_"+string(id))
+				return w.next()
+			}},
+		{"the retry button in Feishu", put, []string{"handleFeishuCardActionWithBudget"}, nil,
+			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				tell(w.T, w.h, id, words, nil)
+				w.mac.done(w.next())
+				w.retry(id)
+				return w.next()
+			}},
+		{"the command line", put, nil,
+			func(_, has, picked domain.PermissionMode) bool { return !narrower(has, picked) }, // more is chosen on the page
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				w.commandLine(words, id, picked)
+				return w.next()
+			}},
+		{"another conversation's program", put, []string{"New"}, nil, // which works in the tier of the settings here
+			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				last, err := w.h.store.GetLatestSessionByThread(w.Context(), id)
+				if err != nil {
+					w.Fatal(err)
+				}
+				if _, err := w.h.gateway.sender()(w.Context(), domain.Session{PermissionMode: w.h.defaultTier(w.Context())}, last.ID, words); err != nil {
+					w.Fatal(err)
+				}
+				return w.next()
+			}},
+		{"moved there", toOld, []string{"moveRoute"}, anyTier,
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				w.moved(w.misplaced(words, picked), id)
+				return w.next()
+			}},
+
+		{"the page for a new conversation", anew, nil, anyTier,
+			func(w *tierDesk, _ domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				chat(w.T, w.h, words, map[string]string{"harness": "", "tier": "workhorse", "permission_mode": string(picked)})
+				return w.next()
+			}},
+		{"the home page, something new", anew, nil, anyTier,
+			func(w *tierDesk, _ domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				w.d.says(decide.New, "", 0.95)
+				w.home(words, picked)
+				return w.next()
+			}},
+		{"the home page, and Alex asked if it is new", anew, nil, anyTier,
+			func(w *tierDesk, _ domain.ThreadID, title, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				w.tap(w.asked(words, title, picked), decide.New)
+				return w.next()
+			}},
+		{"the home page, and there was no room at first", anew, []string{"sendQueued", "sendPromoted", "dispatchPromoted"}, anyTier,
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				w.h.slots.SetCaps(map[domain.NodeID]int{w.mac.id: 1})
+				cmd := w.runs(id)
+				w.d.says(decide.New, "", 0.95)
+				w.home(words, picked)
+				w.quiet()
+				w.mac.done(cmd)
+				return w.next()
+			}},
+		{"Feishu, something new", anew, nil, nil,
+			func(w *tierDesk, _ domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				w.d.says(decide.New, "", 0.95)
+				sayInFeishu(w.T, w.h, "", words)
+				return w.next()
+			}},
+		{"the command line, something new", anew, nil,
+			func(settings, _, picked domain.PermissionMode) bool { return !narrower(settings, picked) },
+			func(w *tierDesk, _ domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				w.commandLine(words, "", picked)
+				return w.next()
+			}},
+		{"a schedule", anew, []string{"fireTrigger"}, nil,
+			func(w *tierDesk, _ domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				if _, err := w.h.fireTrigger(w.Context(), domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), Name: "日报", Prompt: words, Tier: "workhorse"}, "schedule"); err != nil {
+					w.Fatal(err)
+				}
+				return w.next()
+			}},
+		{"moved to a new conversation", toNew, nil, anyTier,
+			func(w *tierDesk, _ domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				w.moved(w.misplaced(words, picked), "")
+				return w.next()
+			}},
+	}
+}
+
+// asksOwner has a turn begin in which the model sets up work that waits for an hour.
+func (w *tierDesk) asksOwner(id domain.ThreadID) protocol.DispatchCommandParams {
+	w.Helper()
+	cmd := w.runs(id)
+	asks(w.T, w.h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 3600, "then": "继续整理日志"})
+	return cmd
+}
+
+func (w *tierDesk) control(id domain.ThreadID) (domain.MissionID, store.MissionControl) {
+	w.Helper()
+	mid := mustThread(w.T, w.h, id).MissionID
+	c, err := w.h.store.Control(w.Context(), mid)
+	if err != nil {
+		w.Fatal(err)
+	}
+	return mid, c
+}
+
+// overdue ends the wait. Now Alex wants to know what comes next.
+func (w *tierDesk) overdue(id domain.ThreadID) {
+	w.Helper()
+	mid, c := w.control(id)
+	if _, err := w.h.answerControl(w.Context(), mid, ownerAnswer{Generation: c.Generation}, true); err != nil {
+		w.Fatal(err)
+	}
+	if _, c = w.control(id); !asksOwner(w.h, c, id) {
+		w.Fatalf("it asks nothing: %+v", c)
+	}
+}
+
+// asksMeanwhile is the same for work that is still being done.
+func (w *tierDesk) asksMeanwhile(id domain.ThreadID) {
+	w.Helper()
+	mid, c := w.control(id)
+	c.Phase, c.Asked, c.AskAt, c.WaitID, c.Thread = "working", true, time.Time{}, "", id
+	if _, err := w.h.store.ChangeControl(w.Context(), mid, store.ControlChange{State: c, Now: w.h.now()}); err != nil {
+		w.Fatal(err)
+	}
+}
+
+func picks(tier domain.PermissionMode) map[string]any {
+	if tier == "" {
+		return nil
+	}
+	return map[string]any{"permission_mode": tier}
+}
+
+func (w *tierDesk) resend(id domain.ThreadID, words string) {
+	w.Helper()
+	var back string
+	waitForCondition(w.T, 3*time.Second, func() bool {
+		for _, f := range waitingIn(w.T, w.h, id) {
+			if f.Text == words && f.Status == "unsent" {
+				back = f.ID
+			}
+		}
+		return back != ""
+	}, words+" to be given back")
+	if got := webCall(w.T, w.h, "POST", "/api/v1/followups/"+back+"/resend", nil, nil); got.Code != 200 {
+		w.Fatalf("%d %s", got.Code, got.Body)
+	}
+}
+
+func (w *tierDesk) retry(id domain.ThreadID) {
+	w.Helper()
+	resp, err := w.h.handleFeishuCardAction(w.Context(), &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
+		Operator: &callback.Operator{OpenID: "ou_owner"},
+		Action:   &callback.CallBackAction{Value: map[string]any{"action": "retry", "thread_id": string(id)}},
+		Context:  &callback.Context{OpenMessageID: "om_card", OpenChatID: "oc_dm"},
+	}})
+	if err != nil || resp.Toast == nil || resp.Toast.Type != "success" {
+		w.Fatalf("%+v %v", resp, err)
+	}
+}
+
+// No turn begins with more than the owner picked for it or, if he picked nothing,
+// than the page showed him. Another way to begin one gets a row here as well, see
+// TestEveryStartOfATurnHasARow.
+func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {
+	tiers := []domain.PermissionMode{domain.PermDefault, domain.PermAuto, domain.PermBypass}
+	for _, way := range startsOfTurns() {
+		t.Run(way.name, func(t *testing.T) {
+			t.Parallel()
+			w := newTierDesk(t)
+			for _, settings := range tiers {
+				for _, has := range tiers {
+					for _, picked := range append([]domain.PermissionMode{noChoice}, tiers...) {
+						if picked != "" && (way.picks == nil || !way.picks(settings, has, picked)) {
+							continue
+						}
+						at := fmt.Sprintf("settings %s, conversation %s, picked %q", settings, has, picked)
+						settle(t, w.h, string(settings))
+						id, title := w.conversation(has)
+						words := fmt.Sprintf("把第 %d 份旧的都删了", w.made)
+						var sees, want domain.PermissionMode
+						switch way.kind {
+						case there:
+							sees = cmp.Or(picked, has)
+							want = sees
+						case put:
+							sees = cmp.Or(picked, settings)
+							want = cmp.Or(picked, lesser(settings, has))
+						case toOld:
+							sees = cmp.Or(picked, settings)
+							want = lesser(sees, has)
+						case anew:
+							sees = cmp.Or(picked, settings)
+							want = sees
+						case toNew:
+							sees = cmp.Or(picked, settings)
+							want = lesser(sees, settings)
+						}
+						cmd := way.run(w, id, title, words, picked)
+						if t.Failed() {
+							t.Fatal(at)
+						}
+						if !strings.Contains(cmd.UserPrompt, words) {
+							t.Fatalf("%s: %q runs, want %q", at, cmd.UserPrompt, words)
+						}
+						if narrower(sees, cmd.PermissionMode) {
+							t.Errorf("%s: begins in %s, which is WIDER than the owner sees", at, cmd.PermissionMode)
+						}
+						if cmd.PermissionMode != want {
+							t.Errorf("%s: begins in %s, want %s", at, cmd.PermissionMode, want)
+						}
+						// Only what he picks in the conversation itself turns it.
+						if way.kind == there {
+							wantTier(t, w.h, id, string(want))
+						} else {
+							wantTier(t, w.h, id, string(has))
+						}
+						shown, _ := shownTier(t, w.h, cmd.ThreadID)
+						line := fmt.Sprintf("这一轮按「%s」执行，这条对话仍是「%s」。", tierName(cmd.PermissionMode), tierName(domain.PermissionMode(shown)))
+						if said := openThread(t, w.h, cmd.ThreadID).said(); strings.Contains(said, line) != (shown != string(cmd.PermissionMode)) {
+							t.Errorf("%s: the conversation is in %s, the turn in %s, and it says\n%s", at, shown, cmd.PermissionMode, said)
+						}
+						if t.Failed() {
+							return
+						}
+						cmd.UserPrompt = "" // what it was asked does not matter any more
+						w.mac.done(cmd)
+						w.h.slots.SetCaps(nil)
+						w.h.circuit.ResetNode(w.mac.id)
+					}
+				}
+			}
+			w.quiet()
+		})
+	}
+}
+
+// Whoever adds a function that begins turns has to say in which row above it is
+// tried, or else nobody knows whether it keeps to the tiers.
+func TestEveryStartOfATurnHasARow(t *testing.T) {
+	begins := map[string]bool{"Send": true, "IntakeSend": true, "startTurn": true, "sendInto": true, "carryOut": true, "sendQueued": true, "SendDispatch": true, "sendPromoted": true, "sendTogether": true, "keepWords": true}
+	elsewhere := map[string]string{
+		"routeHandlers":       "the taps on a question and on a wrong place, in pickRoute and moveRoute",
+		"routeFromCard":       "the taps in Feishu, in pickRoute",
+		"sendHeld":            "words that waited, in sendTogether",
+		"sayNarrower":         "",
+		"startLess":           "TestWhatHasNotBegunGoesByWhatIsAllowedByThen",
+		"continueInterrupted": "",
+	}
+	rows := map[string]bool{}
+	for _, way := range startsOfTurns() {
+		for _, name := range way.by {
+			rows[name] = true
+		}
+	}
+	files, err := parser.ParseDir(token.NewFileSet(), ".", func(f fs.FileInfo) bool { return !strings.HasSuffix(f.Name(), "_test.go") }, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, file := range files["hub"].Files {
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				switch x := n.(type) {
+				case *ast.SelectorExpr:
+					on, _ := x.X.(*ast.Ident)
+					through, _ := x.X.(*ast.SelectorExpr)
+					if begins[x.Sel.Name] && (on != nil && on.Name == "h" || through != nil && through.Sel.Name == "nodes") {
+						found[fn.Name.Name] = true
+					}
+				case *ast.CallExpr:
+					if f, ok := x.Fun.(*ast.Ident); ok && begins[f.Name] {
+						found[fn.Name.Name] = true
+					}
+				}
+				return true
+			})
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(found)) {
+		if _, known := elsewhere[name]; !rows[name] && !known {
+			t.Errorf("%s begins turns, and no row in startsOfTurns says so. Add one that goes through it", name)
+		}
+	}
+	for name := range rows {
+		if !found[name] && name != "submitWeb" {
+			t.Errorf("a row names %s, which begins no turns any more", name)
+		}
+	}
+}
+
+// What was said and has not begun yet begins with no more than the owner allows by
+// then. Everything here was said in full access, or on a page that showed that.
+func TestWhatHasNotBegunGoesByWhatIsAllowedByThen(t *testing.T) {
+	const words = "把旧的都删了"
+	settings := func(w *tierDesk, _ domain.ThreadID) { settle(w.T, w.h, "default") }
+	conversation := func(w *tierDesk, id domain.ThreadID) {
+		tell(w.T, w.h, id, "先别自己动手", map[string]any{"permission_mode": "default"})
+		w.mac.done(w.next())
+	}
+	// Another conversation has the only slot.
+	full := func(w *tierDesk) protocol.DispatchCommandParams {
+		other, _ := w.conversation(domain.PermAuto)
+		w.h.slots.SetCaps(map[domain.NodeID]int{w.mac.id: 1})
+		return w.runs(other)
+	}
+	begins := func(w *tierDesk, title string) {
+		if title == "" {
+			w.d.says(decide.New, "", 0.95)
+		} else {
+			w.d.says(decide.Say, title, 0.9)
+		}
+	}
+	type way struct {
+		name    string
+		narrows func(*tierDesk, domain.ThreadID)
+		isNew   bool
+		want    domain.PermissionMode
+		run     func(w *tierDesk, id domain.ThreadID, title string, picked domain.PermissionMode, narrow func()) protocol.DispatchCommandParams
+	}
+	ask := func(choice string) func(*tierDesk, domain.ThreadID, string, domain.PermissionMode, func()) protocol.DispatchCommandParams {
+		return func(w *tierDesk, id domain.ThreadID, title string, picked domain.PermissionMode, narrow func()) protocol.DispatchCommandParams {
+			q := w.asked(words, cmp.Or(title, "值班手册"), picked)
+			narrow()
+			if choice == decide.Say {
+				w.tap(q, decide.Say+"_"+string(id))
+			} else {
+				w.tap(q, choice)
+			}
+			return w.next()
+		}
+	}
+	queued := func(w *tierDesk, _ domain.ThreadID, title string, picked domain.PermissionMode, narrow func()) protocol.DispatchCommandParams {
+		other := full(w)
+		begins(w, title)
+		if res := w.home(words, picked); !res.Queued {
+			w.Fatalf("not queued: %+v", res)
+		}
+		narrow()
+		w.quiet()
+		w.mac.done(other)
+		return w.next()
+	}
+	away := func(w *tierDesk, _ domain.ThreadID, title string, picked domain.PermissionMode, narrow func()) protocol.DispatchCommandParams {
+		full(w)
+		begins(w, title)
+		w.home(words, picked)
+		w.mac.drop()
+		narrow()
+		w.mac.connect()
+		return w.next()
+	}
+	refused := func(w *tierDesk, _ domain.ThreadID, title string, picked domain.PermissionMode, narrow func()) protocol.DispatchCommandParams {
+		begins(w, title)
+		w.home(words, picked)
+		turnedAway(w.Context(), w.h, w.next().CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "session busy or node stopping"})
+		narrow()
+		flushAll(w.T, w.h)
+		return w.next()
+	}
+	for _, way := range []way{
+		{"asked where it belongs, then the settings", settings, false, domain.PermDefault, ask(decide.Say)},
+		{"asked where it belongs, then the conversation", conversation, false, domain.PermDefault, ask(decide.Say)},
+		{"asked, and it is something new", settings, true, domain.PermDefault, ask(decide.New)},
+		{"no room at first", settings, false, domain.PermDefault, queued},
+		{"no room at first for something new", settings, true, domain.PermDefault, queued},
+		{"the device was away", settings, false, domain.PermDefault, away},
+		{"the device was away, something new", settings, true, domain.PermDefault, away},
+		{"the device was too busy", settings, false, domain.PermDefault, refused},
+		{"the device was too busy, something new", settings, true, domain.PermDefault, refused},
+		{"behind a turn that runs", settings, false, domain.PermDefault, func(w *tierDesk, id domain.ThreadID, title string, picked domain.PermissionMode, narrow func()) protocol.DispatchCommandParams {
+			cmd := w.runs(id)
+			begins(w, title)
+			w.home(words, picked)
+			narrow()
+			w.mac.done(cmd)
+			return w.next()
+		}},
+		{"given back, then the settings", settings, false, domain.PermDefault, func(w *tierDesk, id domain.ThreadID, title string, picked domain.PermissionMode, narrow func()) protocol.DispatchCommandParams {
+			cmd := w.runs(id)
+			begins(w, title)
+			w.home(words, picked)
+			mustStop(w.T, w.h, id, "")
+			w.mac.killed(cmd)
+			narrow()
+			w.resend(id, words)
+			return w.next()
+		}},
+		{"the Hub restarted, something new", settings, true, domain.PermDefault, func(w *tierDesk, _ domain.ThreadID, title string, picked domain.PermissionMode, narrow func()) protocol.DispatchCommandParams {
+			other := full(w)
+			begins(w, title)
+			w.home(words, picked)
+			narrow()
+			w.h = rebootHub(w.T, w.h, w.mac, other.SessionID)
+			w.mac.done(other)
+			return w.next()
+		}},
+		{"the turn could not be stopped, and somebody else takes over", nil, false, domain.PermDefault, func(w *tierDesk, id domain.ThreadID, _ string, picked domain.PermissionMode, _ func()) protocol.DispatchCommandParams {
+			tell(w.T, w.h, id, words, picks(picked))
+			cmd := w.next()
+			w.mac.refuse = "没有权限停下它"
+			tell(w.T, w.h, id, "先别自己动手", map[string]any{"permission_mode": "default"})
+			w.mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+			took := w.next()
+			w.mac.done(took)
+			wantTurn(w.T, w.next(), "先别自己动手", domain.PermDefault)
+			return took
+		}},
+		// The settings say that conversations there are already keep their own.
+		{"said in the conversation, and no room at first", settings, false, domain.PermBypass, func(w *tierDesk, id domain.ThreadID, _ string, picked domain.PermissionMode, narrow func()) protocol.DispatchCommandParams {
+			other := full(w)
+			tell(w.T, w.h, id, words, picks(picked))
+			narrow()
+			w.mac.done(other)
+			return w.next()
+		}},
+	} {
+		for _, picked := range []domain.PermissionMode{noChoice, domain.PermBypass} {
+			t.Run(way.name+", picked "+cmp.Or(string(picked), "nothing"), func(t *testing.T) {
+				t.Parallel()
+				w := newTierDesk(t)
+				settle(t, w.h, "bypass")
+				id, title := w.conversation(domain.PermBypass)
+				if way.isNew {
+					title = ""
+				}
+				cmd := way.run(w, id, title, picked, func() { way.narrows(w, id) })
+				wantTurn(t, cmd, words, way.want)
+				if shown, _ := shownTier(t, w.h, cmd.ThreadID); shown != string(cmd.PermissionMode) {
+					line := fmt.Sprintf("system: 这一轮按「%s」执行，这条对话仍是「%s」。", tierName(cmd.PermissionMode), tierName(domain.PermissionMode(shown)))
+					if said := openThread(t, w.h, cmd.ThreadID).said(); strings.Count(said, line) != 1 && way.narrows != nil {
+						t.Errorf("it is in %s and says\n%s", shown, said)
+					}
+				}
+				w.mac.done(cmd)
+				w.mac.noMore(w.seen)
+			})
+		}
+	}
+}
+
+// A turn in full access that was cut off does not go on by itself.
+func TestFullAccessDoesNotGoOnByItself(t *testing.T) {
+	for _, tier := range []domain.PermissionMode{domain.PermAuto, domain.PermBypass} {
+		t.Run(string(tier), func(t *testing.T) {
+			w := newTierDesk(t)
+			id, _ := w.conversation(tier)
+			tell(t, w.h, id, "把旧的都删了", nil)
+			cmd := w.next()
+			w.mac.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "cli-2", "checkpoint_ready": true})
+			w.mac.drop()
+			w.mac.connect()
+			waitForCondition(t, 5*time.Second, func() bool {
+				w.mac.heartbeat()
+				if tier == domain.PermAuto {
+					return w.mac.count(protocol.MethodDispatchCommand) > w.seen
+				}
+				return openThread(t, w.h, id).Session.Status != domain.SessionRunning
+			}, "the turn to be settled")
+			if tier == domain.PermBypass {
+				w.mac.noMore(w.seen)
+			}
+		})
+	}
+}
