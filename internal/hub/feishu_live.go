@@ -291,6 +291,12 @@ func (t *feishuLiveTurn) over() bool {
 	return t.finished
 }
 
+// hasCard tells whether something is there, or about to be, that has to say how it
+// ended. The caller holds the lock.
+func (t *feishuLiveTurn) hasCard() bool {
+	return t.showProcess || t.cardSess != nil || t.openingCard
+}
+
 // cardOf finds what still shows for the message a row answers.
 func (m *feishuLiveManager) cardOf(row domain.OutboxID) *feishuLiveTurn {
 	m.mu.Lock()
@@ -959,7 +965,7 @@ func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.Thre
 		// Without them half an answer looks like a whole one.
 		if text := cmp.Or(strings.TrimSpace(t.finalText), strings.TrimSpace(t.snap.Markdown)); text != "" {
 			words = closeMarkdownFences(text) + "\n\n> " + words
-		} else if t.stopSaid && t.cardSess == nil && !t.openingCard {
+		} else if t.stopSaid && !t.hasCard() {
 			words = ""
 		}
 		t.finalText = words

@@ -73,9 +73,11 @@ type place struct {
 // reachable lists the latest conversations a sentence may go to, latest first.
 func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place, error) {
 	live, err := h.store.LiveTurns(ctx, "")
-	if err != nil {
+	again, e := notBegun(ctx, h, "")
+	if err = cmp.Or(err, e); err != nil {
 		return nil, err
 	}
+	live = append(live, again...)
 	route := req.feishuRoute
 	var threads, here []domain.Thread // here is what was said in this Feishu chat before
 	if route == nil {

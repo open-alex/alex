@@ -1,0 +1,217 @@
+package hub
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// waitingDesk is a desk whose first or second sentence a busy device has turned
+// away, and how many turns there were by then.
+func waitingDesk(t *testing.T, shows, first bool) (d *refusedDesk, id string, turns int) {
+	t.Helper()
+	d, id, turns = newRefusedDesk(t, shows, first), "om_a", 0
+	if first {
+		d.mac.dispatched(1)
+		d.waits("om_a")
+	} else {
+		d.turnedAway()
+		id, turns = "om_b", 1
+	}
+	waitForCondition(t, 3*time.Second, func() bool { return d.h.AtRest(t.Context(), d.thread) }, "the refusal to be noted")
+	return d, id, turns
+}
+
+// staysPut lets the device have room again and finds that nothing more goes there.
+func (d *refusedDesk) staysPut() {
+	d.Helper()
+	before := d.mac.count(protocol.MethodDispatchCommand)
+	d.busy(false)
+	flushAll(d.T, d.h)
+	time.Sleep(100 * time.Millisecond)
+	if n := d.mac.count(protocol.MethodDispatchCommand) - before; n != 0 {
+		d.Fatalf("%d more turns went out", n)
+	}
+}
+
+func eachDesk(t *testing.T, run func(t *testing.T, shows, first bool)) {
+	for _, shows := range []bool{true, false} {
+		for _, first := range []bool{true, false} {
+			t.Run(map[bool]string{true: "显示过程", false: "只看结果"}[shows]+map[bool]string{true: "，第一句", false: "，第二句"}[first], func(t *testing.T) { run(t, shows, first) })
+		}
+	}
+}
+
+// A sentence that waits for a busy device is taken back in Feishu. What is said
+// next was answered under it.
+func TestFeishuRecallsASentenceThatWaits(t *testing.T) {
+	eachDesk(t, func(t *testing.T, shows, first bool) {
+		d, id, turns := waitingDesk(t, shows, first)
+		if shows {
+			waitForCondition(t, 3*time.Second, func() bool { return keepsCard(t, d.h, id) }, "the card")
+		}
+		cards := cardsUnder(d.mock, id)
+		if m, err := d.h.HandleFeishuRecall(t.Context(), id); err != nil || !m.Recalled {
+			t.Fatal(m, err)
+		}
+		if shows {
+			d.reads(id, "", "这句已经撤回，不会再发。")
+		}
+		waitForCondition(t, 3*time.Second, func() bool { return !d.h.feishuLive.holds(d.row(id)) }, "it to be over")
+		if n := cardsUnder(d.mock, id); n != cards {
+			t.Errorf("%d more messages under one that is gone\n%s", n-cards, d.mock.under(id))
+			row, _ := d.h.store.OutboxByKey(t.Context(), "feishu-reply-"+id)
+			t.Logf("%s %s", row.Status, row.PayloadJSON)
+		}
+		th, err := d.h.store.GetThread(t.Context(), d.thread)
+		if err != nil || strings.Contains(th.Title, "整理值班手册") == first {
+			t.Errorf("the conversation is called %q %v", th.Title, err)
+		}
+		d.staysPut()
+		d.goesOnAfter(turns)
+		if got := d.mock.under(id); strings.Contains(got, "今天是老王") {
+			t.Errorf("the next answer stands under it:\n%s", got)
+		}
+	})
+}
+
+// It is taken back while it is on its way, and only then does the device turn it away.
+func TestFeishuDoesNotSendAgainWhatWasRecalledOnTheWay(t *testing.T) {
+	d := newRefusedDesk(t, true, false)
+	cmd := d.mac.taken(1)
+	waitForCondition(t, 3*time.Second, func() bool { return keepsCard(t, d.h, "om_a") }, "the card")
+	if _, err := d.h.HandleFeishuRecall(t.Context(), "om_a"); err != nil {
+		t.Fatal(err)
+	}
+	turnedAway(t.Context(), d.h, cmd.CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "busy"})
+	d.reads("om_a", "", "这句已经撤回，不会再发。")
+	d.staysPut()
+}
+
+// There is nothing to stop on the device yet, but the owner sees a card that is
+// being worked on. What he stops stays unsent until he says so.
+func TestStopsASentenceThatIsStillToBegin(t *testing.T) {
+	for name, stop := range map[string]func(d *refusedDesk){
+		// Alex may be asking the device once more at that very moment.
+		"卡片上的停止": func(d *refusedDesk) {
+			if got := stopFromCard(d.Context(), d.h, d.thread).Toast.Content; !strings.Contains(got, "停止") {
+				d.Error(got)
+			}
+		},
+		"在飞书发 /stop": func(d *refusedDesk) {
+			tellFeishu(d.T, d.h, "om_s", "/stop")
+			d.reads("om_s", "DONE", "已停止。")
+			if got := d.mock.under("om_s"); !strings.Contains(got, "停的是「") {
+				d.Error(got)
+			}
+		},
+		"网页上的停止": func(d *refusedDesk) { mustStop(d.T, d.h, d.thread, "停止") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachDesk(t, func(t *testing.T, shows, first bool) {
+				d, id, turns := waitingDesk(t, shows, first)
+				stop(d)
+				if shows {
+					d.reads(id, "", "已停止，还没开始做。")
+				}
+				waitForCondition(t, 3*time.Second, func() bool { return !d.h.feishuLive.holds(d.row(id)) }, "it to be over")
+				d.staysPut()
+				if list := waitingIn(t, d.h, d.thread); len(list) != 1 || list[0].Status != "unsent" || list[0].Note != "没有送到：你让它停了。" {
+					t.Fatalf("%+v", list)
+				}
+				d.followup("POST", "/resend") // it is his to send after all
+				d.mac.answers(d.mac.taken(turns+1), "这就去做")
+				d.reads(id, "DONE", "这就去做")
+				d.goesOnAfter(turns + 1)
+			})
+		})
+	}
+}
+
+// What was said after it does not go out by itself either.
+func TestStopKeepsWhatWaitsBehindASentenceStillToBegin(t *testing.T) {
+	d, _, turns := waitingDesk(t, true, false)
+	d.says("om_c", "再加一章")
+	d.mac.dispatched(3)
+	d.reads("om_b", "", "结果回在后一句下面")
+	waitForCondition(t, 3*time.Second, func() bool { return len(waitingIn(t, d.h, d.thread)) == 2 && !d.h.feishuLive.holds(d.row("om_b")) }, "both to wait")
+	mustStop(t, d.h, d.thread, "停止")
+	d.reads("om_c", "", "已停止，还没开始做。")
+	d.reads("om_b", "DONE", "没有送到：你停止了上一轮。")
+	d.staysPut()
+	for _, w := range waitingIn(t, d.h, d.thread) {
+		if w.Status != "unsent" {
+			t.Errorf("%+v", w)
+		}
+	}
+	d.goesOnAfter(turns)
+}
+
+// The device turns it away at the very moment the owner stops it.
+func TestStopsASentenceThatIsJustTurnedAway(t *testing.T) {
+	for _, shows := range []bool{true, false} {
+		d := newRefusedDesk(t, shows, false)
+		cmd := d.mac.taken(1)
+		mustStop(t, d.h, d.thread, "正在停止")
+		turnedAway(t.Context(), d.h, cmd.CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "busy"})
+		d.reads("om_a", "", "已停止，还没开始做。")
+		d.staysPut()
+		d.goesOnAfter(1)
+	}
+}
+
+// The first executor is out of quota, and the device has no room for the second.
+// The sentence waits for it as any other does. It used to be lost, with the words
+// of the device on the card.
+func TestASentenceWaitsAlsoForWhoeverTakesItOver(t *testing.T) {
+	for _, shows := range []bool{true, false} {
+		for _, waited := range []bool{true, false} {
+			t.Run(map[bool]string{true: "显示过程", false: "只看结果"}[shows]+map[bool]string{true: "，先前已经等过一次", false: ""}[waited], func(t *testing.T) {
+				d := newRefusedDesk(t, shows, waited)
+				if w := webCall(t, d.h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
+					t.Fatal(w.Body)
+				}
+				sent := 1
+				if waited {
+					d.mac.dispatched(1)
+					d.waits("om_a")
+					d.busy(false)
+					flushAll(t, d.h)
+					sent = 2
+				}
+				first := d.mac.taken(1)
+				d.mac.works(first, "cli-1")
+				d.busy(true)
+				d.mac.fails(first, domain.ErrRateLimit, "429")
+				if next := d.mac.dispatched(sent + 1); next.Harness == first.Harness {
+					t.Fatalf("nobody took over: %+v", next)
+				}
+				waitForCondition(t, 3*time.Second, func() bool { return len(waitingIn(t, d.h, d.thread)) == 1 && d.h.AtRest(t.Context(), d.thread) }, "the sentence to wait")
+				if w := waitingIn(t, d.h, d.thread)[0]; w.Text != "整理值班手册" || w.Status != "held" {
+					t.Fatalf("%+v", w)
+				}
+				d.busy(false)
+				flushAll(t, d.h)
+				d.mac.answers(d.mac.taken(2), "手册分三章")
+				d.reads("om_a", "DONE", "手册分三章")
+				if got := d.mock.under("om_a"); strings.Contains(got, "node stopping") || strings.Contains(got, "没做完") {
+					t.Errorf("%s", got)
+				}
+				msgs, err := d.h.store.ListMessages(t.Context(), d.thread, 20)
+				said := 0
+				for _, m := range msgs {
+					if m.SenderType == "user" && m.SenderID == "feishu" {
+						said++
+					}
+				}
+				if err != nil || said != 1 {
+					t.Errorf("he said it once, not %d times: %+v %v", said, msgs, err)
+				}
+				d.goesOnAfter(2)
+			})
+		}
+	}
+}

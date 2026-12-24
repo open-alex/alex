@@ -34,7 +34,7 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 	if _, err := h.store.GetThread(ctx, tid); err != nil {
 		return "", err
 	}
-	stopped, asked := false, map[string]bool{}
+	stopped, waited, asked := false, false, map[string]bool{}
 	for {
 		turns, err := h.store.LiveTurns(ctx, tid)
 		if err != nil {
@@ -42,6 +42,17 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 		}
 		// Another executor may have taken the turn over since the last look.
 		next := slices.IndexFunc(turns, func(d store.Delivery) bool { return !asked[d.Item.ID] })
+		if next < 0 && !stopped && !waited && ctx.Value(holding{}) == nil {
+			waited = true
+			if again, _ := notBegun(ctx, h, tid); len(again) > 0 {
+				held, release := hold(ctx, h, tid)
+				back := keepBack(held, h, tid)
+				if release(); back {
+					return say.T("已停止，还没开始做。"), nil
+				}
+				continue // it went out in the meantime
+			}
+		}
 		if next < 0 && !stopped {
 			return say.T("这条对话现在没有在跑的任务。"), nil
 		}
@@ -222,9 +233,11 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 		return res, false, nil
 	}
 	running, err := h.store.LiveTurns(ctx, req.ThreadID)
-	if err != nil {
+	again, e := notBegun(ctx, h, req.ThreadID)
+	if err = cmp.Or(err, e); err != nil {
 		return res, true, err
 	}
+	running = append(running, again...)
 	var threads []domain.ThreadID
 	for _, d := range running {
 		if !slices.Contains(threads, d.Item.ThreadID) {

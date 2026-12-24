@@ -44,6 +44,47 @@ func unsay(ctx context.Context, h *Hub, msg domain.Message, words string) error 
 	return err
 }
 
+// forgetWaiting drops a sentence that was taken back and has not gone out yet. It
+// reports false if there is none.
+func forgetWaiting(ctx context.Context, h *Hub, message string) (bool, error) {
+	if f, err := h.store.FollowupBy(ctx, "", message); err == nil {
+		var release func() // so that it does not go out meanwhile
+		ctx, release = hold(ctx, h, f.ThreadID)
+		defer release()
+		if f, err = h.store.FollowupBy(ctx, "", message); err == nil && (f.Status == store.FollowupHeld || f.Status == store.FollowupUnsent) {
+			_ = unsay(ctx, h, domain.Message{ThreadID: f.ThreadID, CreatedAt: f.At}, f.Text)
+			h.feishuLive.endRecalled(ctx, message) // first, or its card finds no turn and says that it failed
+		}
+	}
+	return h.store.ForgetWaiting(ctx, message)
+}
+
+// endRecalled ends the wait of a sentence that was taken back before anything
+// came of it. A card says so. Without one there is nothing to take back, and
+// Feishu takes no reply to a message that is gone.
+func (m *feishuLiveManager) endRecalled(ctx context.Context, message string) {
+	row, err := m.hub.store.OutboxByKey(ctx, "feishu-reply-"+message)
+	if err != nil {
+		return
+	}
+	t := m.cardOf(row.ID)
+	if t == nil {
+		if row.Status == "pending" && !m.holds(row.ID) {
+			_, _ = m.hub.store.UpdateOutboxStatus(ctx, row.ID, "canceled", 0)
+		}
+		return
+	}
+	t.mu.Lock()
+	shows := t.hasCard()
+	t.mu.Unlock()
+	if shows {
+		t.end(say.T("这句已经撤回，不会再发。"), FeishuTurnStateUnsent)
+	} else {
+		t.end("", FeishuTurnStateCanceled)
+	}
+	t.wake(true)
+}
+
 // rename changes what the cards of running turns are called, and those that ask
 // for an approval.
 func (m *feishuLiveManager) rename(ctx context.Context, thread domain.ThreadID, title string) {

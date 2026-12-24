@@ -1337,8 +1337,8 @@ func (h *Hub) HandleFeishuRecall(ctx context.Context, externalMsgID string) (dom
 	if h.feishuLive.takeBack(externalMsgID) {
 		return domain.Message{ExternalMsgID: externalMsgID, Recalled: true}, nil
 	}
-	// A sentence Alex asked back about is not in any conversation yet.
-	forgot, err := h.store.ForgetWaiting(ctx, externalMsgID)
+	// A sentence that waits, or that Alex asked back about, stands in no conversation.
+	forgot, err := forgetWaiting(ctx, h, externalMsgID)
 	if err != nil {
 		return domain.Message{}, err
 	}
