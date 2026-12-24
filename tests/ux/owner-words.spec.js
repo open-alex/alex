@@ -261,7 +261,7 @@ test("命令行说的一句，本人替它挪走会说明原因，自己说一�
 });
 
 test("别的程序批不了、停不了，也改不了默认权限，本人在网页上照样能批", async ({ page, request, outsider, site }) => {
-  await say(page, "推送发布分支 [FAKE:APPROVAL]");
+  await hand(page, "推送发布分支 [FAKE:APPROVAL]");
   const card = page.locator("[data-approval-card]");
   await expect(card).toContainText("git push origin main");
   const [{ ID, ThreadID }] = (await read(request, "approvals?status=pending")).approvals;
