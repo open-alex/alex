@@ -883,7 +883,7 @@ export interface SendChatResult {
   offer_harness?: string;
 }
 
-/** 点一下就办的几样。等到这时候还没有回音，就写没收到，让本人去看清单，不一直转着。 */
+/** 等到这时候还没有回音，就不再等了，断网、合过盖子的连接会一直挂着。 */
 const soon = () => ({ signal: AbortSignal.timeout(25_000) });
 
 async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
@@ -1154,7 +1154,7 @@ export const api = {
     }),
   sendChat: (body: SendChatPayload) => say("/api/v1/chat/send", body),
   /** 按编号问一句话送到没有。没送到是 404；还在问归哪条时，thread_id 是空的。 */
-  whereSaid: (number: string) => reqJSON<{ thread_id: string }>("/api/v1/chat/said/" + number),
+  whereSaid: (number: string) => reqJSON<{ thread_id: string }>("/api/v1/chat/said/" + number, soon()),
   intakeSend: (body: SendChatPayload) => say("/api/v1/intake/send", body),
   classifier: () => reqJSON<ClassifierConfig>("/api/v1/classifier"),
   updateClassifier: (body: Pick<ClassifierConfig, "on" | "candidates"> & { keys?: Record<string, string> }) =>
