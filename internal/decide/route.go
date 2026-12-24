@@ -84,7 +84,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 		switch {
 		case t.ID == just.In && just.Stopped:
 			said.Before = before{cmp.Or(just.User, t.LastUser), "(stopped " + t.ID + " as the user ordered)", t.ID}
-			about += " (just stopped on the user's order, which settles it: only for words that name it, ask about it or want it resumed, as a mere go-on does"
+			about += " (just stopped on the user's order, which settles it: only for words that name it, ask about it, confirm that it alone was to stop, or want it resumed"
 			if !slices.ContainsFunc(talks, func(t Talk) bool { return t.Running }) {
 				about += ". Nothing runs now, so an order to go on that names nothing means this one"
 			}
@@ -105,13 +105,20 @@ func route(talks []Talk, just Just, open, message string) Question {
 	}
 	if len(stops) == 1 {
 		stops[0].Means += ". Nothing else runs, so an order to stop, pause or drop it that names nothing means this one. Not when the user asks whether or why it stopped"
+		if just.Stopped {
+			stops[0].Means += ". As " + just.In + " is stopped already, to drop another one too means this one"
+		}
 	} else if len(stops) > 1 {
 		stops = append(stops,
 			Option{StopAll, "user wants every running task stopped"},
 			Option{Unclear, "user wants something stopped but it is unclear which running task"})
 	}
 	if len(talks) > 1 {
-		says = append(says, Option{Which, "user asks about one piece of work (is it finished, why was it done so, where is it stuck, what comes next) or wants it taken further but does not say which one, and several listed conversations could be meant"})
+		several := "several listed conversations could be meant"
+		if just.Stopped {
+			several += ". Not for a mere go-on: that is about the one just stopped"
+		}
+		says = append(says, Option{Which, "user asks about one piece of work (is it finished, why was it done so, where is it stuck, what comes next) or wants it taken further but does not say which one, and " + several})
 	}
 	var also []Question
 	if len(stops) > 0 {
@@ -128,7 +135,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 		{Overall, "user asks what the assistant itself is working on, what waits for the user or how all of its work is going, and names no repository, project, person or topic. Not when the user wants work to go on"},
 		{Recap, "user asks to look back: what was done, finished or not finished over some time (today, yesterday, the last days, this week, lately), and names no repository, project, person or topic"},
 		{Chat, small},
-		{New, "a separate request unrelated to the listed conversations, including another piece of work in a repository that came up in one of them, asking what is going on in some repository, project or service, asking to stop some other service, program or schedule, or asking the assistant to take over and push forward everything unfinished"},
+		{New, "a separate request unrelated to the listed conversations, asking what is going on in some repository, project or service, asking to stop some other service, program or schedule, or asking the assistant to take over and push forward everything unfinished"},
 	})
 	return Question{
 		Ask:     "What should be done with new_message?",

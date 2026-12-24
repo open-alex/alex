@@ -150,6 +150,15 @@
    {"id": "T1", "title": "atlas 仓库里哪几个目录文件最多", "status": "16 分钟前答完", "last_user": "atlas 仓库里哪几个目录文件最多", "last_assistant": "前三：internal/api 212 个，web/src 187 个，docs 64 个。"},
    {"id": "T2", "title": "推荐一首适合开车听的歌", "status": "25 分钟前答完", "last_user": "推荐一首适合开车听的歌", "last_assistant": "《公路之歌》。"}
   ]},
+  "刚停掉一件，更早也停过一件": {"just": {"in": "T1", "stopped": true}, "open": "", "talks": [
+    {"id": "T1", "title": "把每个页面截一张图，拼成一本目录", "status": "刚刚被本人停下", "last_user": "算了 不拼了", "last_assistant": "(no answer: 刚刚被本人停下)"},
+    {"id": "T2", "title": "两台电脑的磁盘剩余空间", "status": "2 分钟前答完", "last_user": "两台电脑的磁盘各还剩多少", "last_assistant": "书房那台剩 212 GB，笔记本剩 48 GB。"},
+    {"id": "T3", "title": "12月23至24日事情回顾", "status": "3 分钟前答完", "last_user": "第一件再说细点", "last_assistant": "目录是按月份分的，十二月有 14 篇……没有动原来的文件。"},
+    {"id": "T4", "title": "12月24日事情回顾", "status": "5 分钟前答完", "last_user": "今天忙完哪些了", "last_assistant": "今天忙完 3 件，停了 1 件……目前没有等你的。"},
+    {"id": "T5", "title": "把每个接口的耗时画成一张图，每个都要实测", "status": "8 分钟前被本人停下", "last_user": "图先不要了，停", "last_assistant": "(no answer: 8 分钟前被本人停下)"},
+    {"id": "T6", "title": "按月份整理会议记录", "status": "9 分钟前答完", "last_user": "把会议记录按月份分到子目录里", "last_assistant": "分好了，一共 12 个月。"},
+    {"id": "T7", "title": "闲聊", "status": "11 分钟前答完", "last_user": "绿萝多久浇一次水", "last_assistant": "土干了再浇，冬天大概十天一次。"}
+  ]},
   "刚停掉仅有的一件，前面聊过好几样": {"just": {"in": "T1", "stopped": true}, "open": "", "talks": [
    {"id": "T1", "title": "写个脚本每 5 秒记一次温度，记 80 次", "status": "刚刚被本人停下", "last_user": "停一下", "last_assistant": "(no answer: 刚刚被本人停下)"},
    {"id": "T2", "title": "数一下 docs 目录里有多少篇文档", "status": "2 分钟前答完", "last_user": "不对，只数中文的", "last_assistant": "中文的有 31 篇。"},
@@ -521,6 +530,9 @@
   {"world": "刚停掉仅有的一件，前面聊过好几样", "say": "继续", "want": ["say_T1"]},
   {"world": "刚停掉仅有的一件，前面聊过好几样", "say": "接着跑吧", "want": ["say_T1"]},
   {"world": "刚停掉仅有的一件，前面聊过好几样", "say": "猫换成狗", "want": ["say_T4"]},
+  {"world": "刚停掉一件，更早也停过一件", "say": "继续", "want": ["say_T1"]},
+  {"world": "刚停掉一件，更早也停过一件", "say": "接着弄吧", "want": ["say_T1"]},
+  {"world": "刚停掉一件，更早也停过一件", "say": "画图那个接着画", "want": ["say_T5"]},
   {"world": "刚聊了一阵，没有在跑的", "say": "咱们聊到哪儿了", "want": ["say_T1"]},
   {"world": "刚聊了一阵，没有在跑的", "say": "上次说的那事办得咋样了", "want": ["which"]},
   {"world": "刚聊了一阵，没有在跑的", "say": "分页那个先别提交", "want": ["say_T2"]}
