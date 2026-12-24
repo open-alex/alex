@@ -655,11 +655,11 @@ test("只有一样读不到回音，一分钟后自己重读，不会一直转�
   test.setTimeout(120000);
   await chat(page, site, "先记一句");
   let asked = 0;
-  await page.route(site.origin + "/api/v1/projects", (r) => (asked++ ? r.continue() : undefined));
-  await page.getByRole("link", { name: /^项目/ }).first().click();
-  await expect.poll(() => asked).toBe(1);
-  await expect.poll(() => asked, { timeout: 75000 }).toBeGreaterThan(1);
-  await expect(page.locator("main")).toContainText("把相关工作放进一个项目");
+  await page.route(site.origin + "/api/v1/triggers", (r) => (asked++ ? r.continue() : undefined));
+  await page.getByRole("link", { name: /^自动化/ }).first().click();
+  await expect(page.getByText("加载触发器…")).toBeVisible();
+  await expect(page.getByText("暂无触发器")).toBeVisible({ timeout: 75000 });
+  expect(asked).toBeGreaterThan(1);
 });
 
 test("实时更新悄悄断了，叫停以后，写到一半的那段只有存下来的一份", async ({ page, site }) => {
