@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useSyncExternalStore, type KeyboardEvent, type SetStateAction } from "react";
 import { api, type HubStatus } from "@/api/client";
+import { subscribeToStream } from "@/api/useEvents";
 import { unreached } from "@/api/webAccess";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { WordsButton } from "@/components/chat/WaitingMessage";
@@ -29,12 +30,26 @@ export function SendHint() {
   );
 }
 
+// 在路上的那句的编号，和总台说的它在等哪台设备。同一时间只有一句在路上。
+const onItsWay = { number: "", waits: "" };
+const watchers = new Set<() => void>();
+function waitsFor(number: string, waits = "") {
+  Object.assign(onItsWay, { number, waits });
+  for (const notify of watchers) notify();
+}
+subscribeToStream((type, payload) => {
+  if (type === "send.waiting" && payload.message === onItsWay.number) waitsFor(onItsWay.number, String(payload.text));
+});
+/** 总台收下了这句，正在等一台刚断开的设备。没在等就是空的。 */
+export const useWaitsFor = () => useSyncExternalStore((notify) => { watchers.add(notify); return () => { watchers.delete(notify); }; }, () => onItsWay.waits);
+
 /** 发出去还没着落的一句。设备没连上时先留在这一页，能拿回去。 */
 export function Going({ words, waiting, doing, onTakeBack }: { words: string; waiting: boolean; doing: string; onTakeBack: () => void }) {
+  const waits = useWaitsFor();
   return (
     <div role="status" data-sending className="alex-fade-in flex min-w-0 items-center gap-2 px-1 text-[12.5px] text-[var(--ink-2)] max-md:flex-wrap">
       <Spinner size={12} />
-      <span className="shrink-0">{waiting ? t`设备没连上，连上就发，这一页先别关` : doing}</span>
+      <span className="shrink-0">{waiting ? t`设备没连上，连上就发，这一页先别关` : waits || doing}</span>
       <span className="min-w-0 truncate text-[var(--ink-3)]">「{words}」</span>
       {waiting && <span className="ml-auto shrink-0 text-[11.5px] text-[var(--ink-3)]"><WordsButton onClick={onTakeBack}>{t`放回输入框`}</WordsButton></span>}
     </div>
@@ -162,11 +177,13 @@ export async function sendDraft<T>(id: string, assets: string[], send: (number: 
   const number = numberOf(id, JSON.stringify([sent, ...assets]));
   await first;
   const leave = () => {
+    if (onItsWay.waits) return; // 还没交到设备手里，等不到就没发成。真送到了再发也还是同一句
     if ((sessionStorage.getItem(PREFIX + id) ?? "") !== sent) return;
     sessionStorage.removeItem(PREFIX + id);
     forgetAttachments(id);
   };
   window.addEventListener("beforeunload", leave);
+  waitsFor(number);
   try {
     const result = await send(number);
     sessionStorage.removeItem(NUMBER + id);
@@ -176,6 +193,7 @@ export async function sendDraft<T>(id: string, assets: string[], send: (number: 
     throw e;
   } finally {
     window.removeEventListener("beforeunload", leave);
+    waitsFor("");
   }
 }
 

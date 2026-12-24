@@ -35,7 +35,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "config.updated": ["tiers", "classifier", "config", "status"],
 };
 
-const STREAM_EVENTS = new Set(["ready", "assistant.delta", "tool.started", "tool.completed", "session.activity", "assistant.message", "session.completed", "session.error", "session.reconciled"]);
+const STREAM_EVENTS = new Set(["ready", "send.waiting", "assistant.delta", "tool.started", "tool.completed", "session.activity", "assistant.message", "session.completed", "session.error", "session.reconciled"]);
 const EVENT_NAMES = new Set([...Object.keys(EVENT_QUERY_KEYS), ...STREAM_EVENTS, "ping"]);
 type StreamHandler = (type: string, payload: Record<string, unknown>) => void;
 const subscribers = new Set<StreamHandler>();

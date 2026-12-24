@@ -94,6 +94,46 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
   });
 }
 
+for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
+  test.describe(() => {
+    test.use({ entry });
+
+    test(`这条对话的设备刚断开，写明在等哪台，回来就在那台接着做 ${entry} ${width}`, async ({ page, request, site }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const token = await pair(request, "laptop");
+      let laptop = await connect(site.hub, "laptop", token);
+      await listening(page, "/");
+      await box(page).fill("整理值班手册");
+      await button(page, "发送").click();
+      const first = await laptop.turn();
+      laptop.report(first, "session.started", {});
+      laptop.report(first, "assistant.message", { text: "手册理好了" });
+      laptop.report(first, "session.completed", {});
+      const desk = await connect(site.hub, "desk", await pair(request, "desk")); // 别处有空的设备，也先等它
+      await listening(page, "/c/" + first.thread_id);
+      await expect(page.getByText("手册理好了", { exact: true })).toBeVisible();
+
+      laptop.leave();
+      await box(page).fill("再补一页目录");
+      await button(page, "发送消息").click();
+      await expect(going(page)).toContainText("laptop 刚断开，先等它连回来，最多 30 秒");
+      await expect(going(page)).toBeInViewport({ ratio: 1 });
+      await expect(box(page)).toHaveValue("");
+      await capture(page, "waits-for-laptop-" + width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+      laptop = await connect(site.hub, "laptop", token, { seq: laptop.seq() });
+      const second = await laptop.turn();
+      expect(second.thread_id).toBe(first.thread_id);
+      await expect(going(page)).toHaveCount(0);
+      await expect(page.locator("[data-user-message]")).toHaveText(["整理值班手册", "再补一页目录"]);
+      await expect(page.locator("main")).not.toContainText("换到了");
+      laptop.leave();
+      desk.leave();
+    });
+  });
+}
+
 test("一台设备都还没接入，首页说去接入一台，不提示敲命令", async ({ page }) => {
   await page.goto("/");
   const notice = page.locator("[data-no-device]");
