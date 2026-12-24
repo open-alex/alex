@@ -90,7 +90,7 @@ func TestWhatIsPutBackIsCheckedAndCommitted(t *testing.T) {
 	head := r.git("rev-parse HEAD")
 	r.comesTo(res, "等你", "副本里的改动放回来了，answer.go、calc.go 还没有检查和提交。")
 	r.orders(res, "检查并提交")
-	r.comesTo(res, "等你", "calc.go 里可能有不是这件事改的内容")
+	r.comesTo(res, "等你", "动手之前，calc.go 里就有没提交的改动。")
 	if now := r.git("rev-parse HEAD"); now != head {
 		t.Fatalf("committed %s before he agreed", r.git("show --stat"))
 	}

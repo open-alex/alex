@@ -31,11 +31,22 @@ type Uncommitted struct {
 	Look     bool                   `json:"look,omitempty"`   // they may be different by now, so look first
 	Ask      []string               `json:"ask,omitempty"`    // files that are committed only if the owner says so
 	Raised   bool                   `json:"raised,omitempty"` // by the check, for what these files were then. It asks again if that still holds
-	Later    []string               `json:"later,omitempty"`  // of these, the ones that were written to while no turn ran
+	Doubts   map[string]Doubt       `json:"doubts,omitempty"` // why each of these is asked about, unless the check did
 	Agreed   []string               `json:"agreed,omitempty"` // he has
 
 	Permission domain.PermissionMode `json:"permission,omitempty"` // the least of the turns that changed them
 }
+
+// Doubt is why a file may hold something that is not of the goal. Without one that is
+// not on record.
+type Doubt string
+
+const (
+	DoubtFound  Doubt = "found"  // it was not as committed when the goal first wrote to it
+	DoubtStaged Doubt = "staged" // only part of it is staged, which the owner did
+	DoubtTaken  Doubt = "taken"  // what the goal did to it is committed by now, and there is more in it
+	DoubtLater  Doubt = "later"  // somebody wrote to it while no turn ran
+)
 
 // Fate is what became of files that are not left in the checkout: "restored",
 // "committed", or "checked" if that was after they passed.
@@ -196,7 +207,21 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport, unsur
 		asked, next.Raised, next.Why = nil, false, ""
 	}
 	next.Ask = without(union(doubt, asked), union(next.Agreed, back))
-	next.Later = without(within(union(was.Later, later), next.Ask), f.Taken)
+	next.Doubts = map[string]Doubt{}
+	for _, name := range next.Ask {
+		switch {
+		case slices.Contains(newer, name):
+			next.Doubts[name] = DoubtTaken
+		case slices.Contains(later, name):
+			next.Doubts[name] = DoubtLater
+		case !unsure && slices.Contains(mixed, name):
+			next.Doubts[name] = DoubtFound
+		case was.Doubts[name] != "":
+			next.Doubts[name] = was.Doubts[name]
+		case slices.Contains(f.Staged, name):
+			next.Doubts[name] = DoubtStaged
+		}
+	}
 	next.Marks = map[string]string{}
 	for _, name := range union(next.Files, next.Agreed) {
 		next.Marks[name] = f.LeftAs[name]
@@ -282,7 +307,7 @@ func (c *MissionControl) Rest(now, askAt time.Time) bool {
 	case "check":
 		c.Phase, c.Detail = "checking", say.T("正在独立检查候选改动")
 	case "integrate":
-		c.Detail = say.T("检查通过，准备把已验证的提交快进到目标分支")
+		c.Detail = say.T("检查通过，正在提交到 %s", cmp.Or(c.Job.Change.Branch, say.T("目标分支")))
 	case "release":
 		c.Detail = say.T("已核对集成分支，等待演练站切换和健康检查")
 	}

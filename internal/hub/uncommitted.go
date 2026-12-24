@@ -336,12 +336,23 @@ func askWhy(ctx context.Context, h *Hub, mid domain.MissionID, u *store.Uncommit
 	if len(u.Ask) == 0 {
 		return say.T("本轮开始前已有未提交的文件。请核对范围后决定如何处理。")
 	}
-	named := func(files []string) string { return namesWithOwner(ctx, h, mid, u, files) }
-	if len(u.Later) > 0 {
-		why = say.T("这件事改完以后，%s 又被改过，那部分不是这件事改的。", named(u.Later))
+	by := map[store.Doubt][]string{}
+	for _, name := range u.Ask {
+		by[u.Doubts[name]] = append(by[u.Doubts[name]], name)
 	}
-	if rest := slices.DeleteFunc(slices.Clone(u.Ask), func(f string) bool { return slices.Contains(u.Later, f) }); len(rest) > 0 {
-		why = then(why, say.T("%s 里可能有不是这件事改的内容：之前就有没提交的改动，只暂存了一部分，中间有人提交过，或者没有记清是谁改的。", named(rest)))
+	for _, one := range []struct {
+		store.Doubt
+		zh string
+	}{
+		{store.DoubtFound, say.Later("动手之前，%s 里就有没提交的改动。")},
+		{store.DoubtLater, say.Later("这件事改完以后，%s 又被改过，那部分不是这件事改的。")},
+		{store.DoubtTaken, say.Later("%s 中间被提交过，现在里面又有新的改动。")},
+		{store.DoubtStaged, say.Later("%s 只暂存了一部分。")},
+		{"", say.Later("没有记清 %s 是谁改的。")},
+	} {
+		if files := by[one.Doubt]; len(files) > 0 {
+			why = then(why, say.T(one.zh, namesWithOwner(ctx, h, mid, u, files)))
+		}
 	}
 	return why
 }

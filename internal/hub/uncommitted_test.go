@@ -615,7 +615,7 @@ func TestFilesOfOthersGoAlongOnlyWithTheOwnersWord(t *testing.T) {
 			tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
 			s.edit("notes.md", "接着本人的往下写")
 			s.ends(turn, "done")
-			return tid, mid, "notes.md 里可能有不是这件事改的内容"
+			return tid, mid, "动手之前，notes.md 里就有没提交的改动。"
 		},
 		"检查要用到": func(s *site) (domain.ThreadID, domain.MissionID, string) {
 			s.needs = "notes.md"
@@ -660,6 +660,19 @@ func TestFilesOfOthersGoAlongOnlyWithTheOwnersWord(t *testing.T) {
 			})
 		}
 	}
+}
+
+// The commit does not wait for the next round once the check has passed, though the
+// device first says that it has begun.
+func TestTheCommitFollowsTheCheckAtOnce(t *testing.T) {
+	s := newSite(t)
+	_, mid := underCheck(s)
+	s.checks("passed")
+	s.mu.Lock()
+	s.busy = 3
+	s.mu.Unlock()
+	s.h.tickControls(t.Context())
+	s.wants(mid, "等你", "confirm", "检查通过，已提交到 mac 的 main")
 }
 
 // A file is gone after a turn, and the owner is asked whether that is to be committed.
@@ -1139,11 +1152,11 @@ func TestTheRecordFollowsTheFiles(t *testing.T) {
 		s.settle()
 		s.checks("passed")
 		s.says(tid, "检查并提交", nil)
-		s.wants(mid, "等你", "review", "login.go 里可能有不是这件事改的内容")
+		s.wants(mid, "等你", "review", "login.go 中间被提交过，现在里面又有新的改动。")
 		turn := s.turn(tid, "接着做")
 		s.edit("title.go", "2")
 		s.ends(turn, "done")
-		s.wants(mid, "等你", "review", "login.go 里可能有不是这件事改的内容")
+		s.wants(mid, "等你", "review", "login.go 中间被提交过，现在里面又有新的改动。")
 		if left := s.left(); !slices.Equal(left, []string{"login.go", "title.go"}) {
 			t.Fatalf("没提交的 %v", left)
 		}
@@ -1499,7 +1512,7 @@ func TestARecordFromTheVersionBefore(t *testing.T) {
 			s.checks("passed")
 			st.next(s, tid)
 			s.settle()
-			s.wants(mid, "等你", "review", "login.go、notes.md 里可能有不是这件事改的内容")
+			s.wants(mid, "等你", "review", "没有记清 login.go、notes.md 是谁改的。")
 			if len(s.took) > 0 {
 				t.Fatalf("没问就提交了 %v", s.took)
 			}

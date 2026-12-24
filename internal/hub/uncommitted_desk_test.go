@@ -85,6 +85,7 @@ type site struct {
 	at        map[string]files  // what is in each commit
 	by        map[string]string // the job that committed a file last, or nothing if that was the owner
 	slow      bool              // so does a commit
+	busy      int               // how often it says so of one before it is done
 	mute      bool              // the next turn ends without a word of what it changed
 	dark      string            // why git cannot take a snapshot of the checkout
 	stuck     bool              // git fails when the device is asked
@@ -216,7 +217,8 @@ func (s *site) job(q protocol.ProjectJob) protocol.ProjectResult {
 		return keep(protocol.ProjectResult{Status: "moved", Summary: "提交检查前发现工作区已变化，保留现有改动"})
 	}
 	commit := domain.ComputeHash(q.ID)[:40]
-	if q.Step == "integrate" && s.slow {
+	if q.Step == "integrate" && (s.slow || s.busy > 0) {
+		s.busy = max(0, s.busy-1)
 		return protocol.ProjectResult{Status: "running"}
 	}
 	if q.Step == "integrate" {

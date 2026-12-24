@@ -194,7 +194,7 @@ func (w *world) look() {
 			if len(c.Unseen) > 0 {
 				known = true
 			}
-			if _, his := w.his[f]; !his && u != nil && len(w.goals) == 1 && len(controls) == 1 && slices.Contains(u.Later, f) {
+			if _, his := w.his[f]; !his && u != nil && len(w.goals) == 1 && len(controls) == 1 && u.Doubts[f] == store.DoubtLater {
 				w.fail("%s 只有这件事写过，却说又被改过", f)
 			}
 			if !u.Open() || !u.Unnamed && !slices.Contains(u.Files, f) {

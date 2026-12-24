@@ -231,7 +231,7 @@ test.describe("从域名", () => {
       await expect(commit).toBeVisible();
     });
     await commit.click();
-    await bothWidths(page, "back-and-mixed", card, () => expect(card).toContainText("calc.go 里可能有不是这件事改的内容", { timeout: 60_000 }));
+    await bothWidths(page, "back-and-mixed", card, () => expect(card).toContainText("动手之前，calc.go 里就有没提交的改动。", { timeout: 60_000 }));
     expect(repo.head()).toBe(before);
     await commit.click();
     await expect(page.getByText("检查通过，已提交到 local 的 main，没有推送（calc.go）。").first()).toBeVisible({ timeout: 180_000 });

@@ -54,7 +54,7 @@ func (h *Hub) observeProject(ctx context.Context, req SendRequest, th domain.Thr
 	if domain.NormalizePermissionMode(p.PermissionMode) == domain.PermBypass {
 		return project // what it did goes on record, and nothing is promised of it
 	}
-	p.LedgerBlock += "\n本项目由 Alex 托管。开工时简短说明本轮目标和下一步，换阶段时说清已确认的结果。完成改动和针对性测试后结束本轮，节点会独立运行 " + project.Check + " 并回读结果。浏览器和需要网络的测试由节点执行，补好断言即可，无需自行启动服务、请求外部权限或读取节点私有目录。不得自行提交、推送、部署、改权限或重启服务。"
+	p.LedgerBlock += "\n本项目由 Alex 托管。开工时简短说明本轮目标和下一步，换阶段时说清已确认的结果。完成改动和针对性测试后结束本轮，设备会独立运行 " + project.Check + " 并回读结果。浏览器和需要网络的测试由设备执行，补好断言即可，无需自行启动服务、请求外部权限或读取设备私有目录。不得自行提交、推送、部署、改权限或重启服务。"
 	if u != nil && u.Hold == store.HoldFailed && c.Phase != "repairing" {
 		for _, ev := range c.Evidence {
 			if ev.Step == "独立检查" && !ev.Passed {
@@ -110,35 +110,52 @@ func (h *Hub) projectScope(ctx context.Context, p store.HostedProject, mid domai
 }
 
 // pollProjectJob takes the next step with a change that nothing holds. That it
-// was asked about, because it took long, does not keep the answer away.
+// was asked about, because it took long, does not keep the answer away. A commit
+// follows its check at once: until then the files lie there as if nobody cared.
 func (h *Hub) pollProjectJob(ctx context.Context, mid domain.MissionID, c store.MissionControl) {
+	for until := time.Now().Add(commitPatience); ; {
+		r, ok := askJob(ctx, h, mid, c)
+		if !ok {
+			return
+		}
+		going := r.Status == "running" || r.Status == "switching"
+		if !going {
+			h.recordProjectResult(ctx, mid, c, r)
+		}
+		var err error
+		if c, err = h.store.Control(ctx, mid); err != nil || c.Job == nil || c.Job.Step != "integrate" || time.Now().After(until) {
+			return
+		}
+		if going {
+			time.Sleep(commitPatience / 20)
+		}
+	}
+}
+
+// commitPatience is how long one round waits for a commit. The next one asks again.
+const commitPatience = 3 * time.Second
+
+// askJob asks the device how far it is with a step, which starts it.
+func askJob(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (r protocol.ProjectResult, ok bool) {
 	u := c.Uncommitted
 	if !u.Open() || u.Hold != "" || u.Look || c.Job == nil || (c.Phase != "checking" && c.Phase != "closing") || !h.nodes.IsOnline(u.Node) {
-		return
+		return r, false
 	}
 	if paused, _ := h.IsBudgetPaused(ctx); paused {
-		return
+		return r, false
 	}
 	p, ok, err := h.projectAt(ctx, u.Node, u.Change.Repository)
 	if err != nil {
-		return
+		return r, false
 	}
 	if !ok || p.Check != c.Job.Check || p.Finish != c.Job.Finish || p.Finish != "verify" && p.Branch != c.Job.Change.Branch {
-		h.recordProjectResult(ctx, mid, c, protocol.ProjectResult{Status: "review", Summary: say.T("项目策略已变化，请核对收尾范围。")})
-		return
+		return protocol.ProjectResult{Status: "review", Summary: say.T("项目策略已变化，请核对收尾范围。")}, true
 	}
 	if checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository) {
-		return
+		return r, false
 	}
 	data, err := h.nodes.callRPC(ctx, u.Node, protocol.MethodProjectJob, *c.Job, 4*time.Second)
-	if err != nil {
-		return
-	}
-	var result protocol.ProjectResult
-	if json.Unmarshal(data, &result) != nil || result.Status == "running" || result.Status == "switching" {
-		return
-	}
-	h.recordProjectResult(ctx, mid, c, result)
+	return r, err == nil && json.Unmarshal(data, &r) == nil
 }
 
 // A queued owner direction, another active writer or an approval takes
