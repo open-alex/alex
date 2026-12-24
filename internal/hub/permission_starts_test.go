@@ -491,6 +491,7 @@ func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {
 							continue
 						}
 						at := fmt.Sprintf("settings %s, conversation %s, picked %q", settings, has, picked)
+						t.Log(at) // for when it is waited for in vain
 						settle(t, w.h, string(settings))
 						id, title := w.conversation(has)
 						words := fmt.Sprintf("把第 %d 份旧的都删了", w.made)
