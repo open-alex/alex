@@ -444,13 +444,15 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 	res := SendResult{RouteAction: "new_session"}
 	var err error
 	small := verb == decide.Chat || verb == decide.Recap
-	switch verb {
-	case decide.Recap:
-		why, verb = say.T("回顾做过的事"), decide.New
-		req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt) + recapPrompt(h.now())
-	case decide.Chat:
-		why, req.title = say.T("随口一问，放在闲聊里"), say.T("闲聊")
-		if tid, err = smallTalk(ctx, h, places); err != nil {
+	if small {
+		within := feishuWarmWindow
+		if verb == decide.Recap {
+			why, within = say.T("回顾做过的事"), time.Hour
+			req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt) + recapPrompt(h.now())
+		} else {
+			why, req.title = say.T("随口一问，放在闲聊里"), say.T("闲聊")
+		}
+		if tid, err = ongoing(ctx, h, places, verb, within); err != nil {
 			return res, err
 		}
 		if verb = decide.New; tid != "" {
@@ -512,16 +514,16 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 	return res, nil
 }
 
-// smallTalk is the conversation that small talk goes on in: one that began with
-// it, is not busy and was used within a day. What has become a goal of its own
-// is no longer small talk.
-func smallTalk(ctx context.Context, h *Hub, places []place) (domain.ThreadID, error) {
-	began, err := h.store.ThreadsBegunBy(ctx, decide.Chat)
+// ongoing is the conversation that small talk goes on in, or a look back: one that
+// began with it, is not busy and was used lately. What has become a goal of its own
+// is neither any longer.
+func ongoing(ctx context.Context, h *Hub, places []place, kind string, within time.Duration) (domain.ThreadID, error) {
+	began, err := h.store.ThreadsBegunBy(ctx, kind)
 	if err != nil {
 		return "", err
 	}
 	for _, p := range places {
-		if began[p.ID] && p.MissionID == "" && !p.running && !p.shared && h.now().Sub(p.UpdatedAt) <= feishuWarmWindow {
+		if began[p.ID] && p.MissionID == "" && !p.running && !p.shared && h.now().Sub(p.UpdatedAt) <= within {
 			return p.ID, nil
 		}
 	}

@@ -399,6 +399,7 @@
   "回顾做过的事": "A look back at what was done",
   "图片": "Image",
   "图片：%s `%s`": "Image: %s `%s`",
+  "在 %s 上做的文件还留在那边。": " The files made on %s are still there.",
   "在 Alex 里打开这条对话": "Open this chat in Alex",
   "在线的设备上都没有叫「%s」的仓库。告诉本人没有找到，问清楚在哪台设备的哪个目录": "No device that is online has a repository called “%s”. Tell the owner it was not found, and ask on which device and in which folder it is",
   "在线的设备都没有装 %s。装好后再发一次，或者换一个执行器": "No device online has %s installed. Install it and send it again, or pick another executor",

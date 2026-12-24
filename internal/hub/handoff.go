@@ -67,6 +67,10 @@ func handOver(ctx context.Context, h *Hub, m handoff) (note, notice string, file
 	if left > 0 {
 		notice += say.T("还有 %d 个没有带，用得上的话请重新发一次。", left)
 	}
+	// Files made by a command are on no list.
+	if m.from.NodeID != m.to.NodeID && (strings.Contains(note, `"改过的文件":[`) || strings.Contains(note, `"最近的命令":[`)) {
+		notice += say.T("在 %s 上做的文件还留在那边。", nameOfDevice(ctx, h, m.from.NodeID))
+	}
 	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: m.thread.ChatID, ThreadID: m.thread.ID, SessionID: m.to.ID,
 		SenderType: "system", SenderID: "hub", Direction: "internal", Content: notice})
 	return note, notice, files, err

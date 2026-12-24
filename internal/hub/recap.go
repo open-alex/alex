@@ -254,8 +254,22 @@ func recap(ctx context.Context, h *Hub, asking domain.Thread, from, to time.Time
 		}
 	}
 	for _, m := range by {
-		if m.said == 0 && m.answer == "" || m.question && m.said < 2 {
+		if m.said == 0 && m.answer == "" {
 			continue
+		}
+		if m.question {
+			routes, err := h.store.RoutesInThread(ctx, m.thread.ID)
+			if err != nil {
+				return nil, 0, err
+			}
+			for _, r := range routes {
+				if cmp.Or(r.Picked, r.Choice) == decide.Recap {
+					m.said--
+				}
+			}
+			if m.said < 1 {
+				continue
+			}
 		}
 		matters = append(matters, *m)
 	}

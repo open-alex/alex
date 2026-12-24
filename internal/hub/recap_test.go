@@ -106,9 +106,19 @@ func TestLookingBackIsAnsweredFromTheRecords(t *testing.T) {
 			if raw, _ := json.Marshal(one); refused != "" || !strings.Contains(string(raw), "退款没有入账") || !strings.Contains(string(raw), "已经按到期日排好") {
 				t.Fatalf("%s %v", refused, one)
 			}
-			// An earlier look back is nothing that was done.
-			tell(t, h, "", "昨晚忙出了什么")
-			if _, rows = looksBack(t, h, mac.dispatched(6), map[string]any{"from": h.now().Local().Format(time.DateOnly)}); len(rows) != 3 {
+			// The next one goes on there. Much later it begins anew, and an earlier look
+			// back is nothing that was done.
+			if again := tell(t, h, "", "昨晚忙出了什么"); again.ThreadID != asked.ThreadID {
+				t.Fatalf("%+v", again)
+			}
+			mac.answers(mac.dispatched(6), "还是那两件。")
+			if _, err := h.store.Writer().Exec(`UPDATE threads SET updated_at=? WHERE id=?`, h.now().Add(-2*time.Hour).UTC().Format(time.RFC3339Nano), asked.ThreadID); err != nil {
+				t.Fatal(err)
+			}
+			if again := tell(t, h, "", "昨晚忙出了什么"); again.ThreadID == asked.ThreadID {
+				t.Fatalf("%+v", again)
+			}
+			if _, rows = looksBack(t, h, mac.dispatched(7), map[string]any{"from": h.now().Local().Format(time.DateOnly)}); len(rows) != 3 {
 				t.Fatalf("%v", rows)
 			}
 		})

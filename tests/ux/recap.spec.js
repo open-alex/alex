@@ -45,15 +45,14 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]])
       expect(await tidy(page), "横向溢出").toBeLessThanOrEqual(1);
       await capture(page, "looked-back-" + width);
       const asking = threadOf(page);
-      await main.getByRole("link", { name: /浇水表/ }).click();
+      await main.getByRole("link", { name: "给阳台的花排一张浇水表", exact: true }).click();
       await expect(page).toHaveURL(new RegExp("/c/" + plants));
 
-      // 第二次问时，上一次的回顾不算一件做过的事。
+      // 再问一次接在上一次后面，上一次的回顾不算一件做过的事。
       await say(page, back);
-      await expect(main).toContainText("他停掉的");
-      expect(threadOf(page)).not.toBe(asking);
-      await expect(main.locator("ol > li, p").filter({ hasText: /^\d+\. .*都忙完了哪几样/ })).toHaveCount(0);
-      await expect(main.getByRole("link", { name: /都忙完了哪几样/ })).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp("/c/" + asking));
+      await expect(main.getByText("他停掉的")).toHaveCount(2);
+      await expect(main.getByText("回答完了")).toHaveCount(2);
 
       await say(page, "眼下手上有哪几件");
       await expect(page.locator("[data-route-banner]")).toContainText("没有在等你的");
@@ -107,6 +106,7 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]])
       await expect(menu.getByRole("checkbox")).toHaveCount(2);
       await expect(menu.getByRole("checkbox", { checked: true }), "跟不跟着走由本人定").toHaveCount(0);
       await menu.getByRole("checkbox", { name: "门牌号先空着" }).check();
+      await menu.evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)));
       await capture(page, "along-" + width);
       await menu.getByRole("button", { name: "新开一条" }).click();
       await expect(page).not.toHaveURL(wrong);

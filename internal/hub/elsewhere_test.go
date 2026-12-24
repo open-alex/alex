@@ -25,6 +25,8 @@ func TestAConversationDoesNotWaitForADeviceThatIsAway(t *testing.T) {
 	far.works(cmd, "cli-far")
 	far.answers(cmd, "最大的是 server.go。")
 	drawn := mustSend(t, h, map[string]any{"prompt": "画一张架构图", "harness": "cc", "node": "macbook-pro"})
+	cmd = far.dispatched(2)
+	far.event(cmd.SessionID, protocol.EventToolCompleted, ending(cmd, map[string]any{"id": "draw", "kind": "command", "tool": "Bash", "target": "dot -o map.svg", "status": "ok"}))
 	far.rest(2)
 	only := mustSend(t, h, map[string]any{"prompt": "查只在这台的目录", "harness": "cc", "node": "macbook-pro", "cwd": "/work/far"})
 	far.rest(3)
@@ -39,13 +41,17 @@ func TestAConversationDoesNotWaitForADeviceThatIsAway(t *testing.T) {
 	if res.ThreadID != big.ThreadID || cmd.CWD != "/work/both" || cmd.Harness != domain.HarnessCC || !strings.Contains(cmd.LedgerBlock, "最大的是 server.go") {
 		t.Fatalf("%+v\n%+v", res, cmd)
 	}
-	if said := openThread(t, h, big.ThreadID).said(); !strings.Contains(said, "macbook-pro 不在线，换到了 mac") {
+	const stay = "在 macbook-pro 上做的文件还留在那边"
+	if said := openThread(t, h, big.ThreadID).said(); !strings.Contains(said, "macbook-pro 不在线，换到了 mac") || strings.Contains(said, stay) {
 		t.Fatal(said)
 	}
 	mac.rest(1)
 	atHome(t, h, "图里标题放大", nil) // needs no directory at all
 	if cmd = mac.rest(2); cmd.ThreadID != drawn.ThreadID {
 		t.Fatalf("%+v", cmd)
+	}
+	if said := openThread(t, h, drawn.ThreadID).said(); !strings.Contains(said, stay) {
+		t.Fatal(said)
 	}
 	for text, c := range map[string]struct {
 		in   domain.ThreadID
