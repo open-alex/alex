@@ -233,7 +233,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	}
 	// The page gives its messages no id of their own.
 	req.ExternalMsgID = cmp.Or(req.ExternalMsgID, log.ID)
-	log.Message = req.ExternalMsgID
+	log.Message, log.Permission = req.ExternalMsgID, req.PermissionMode
 
 	choice, why := pointed(req, places)
 	mine := ownWords(ctx, h, req)
@@ -349,7 +349,9 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 					return SendResult{}, err
 				}
 			}
-		} else if !small { // small talk needs no project
+		}
+		req.PermissionMode = turnTier(ctx, h, req, log.At)
+		if verb == decide.New && !small { // small talk needs no project
 			if err = inDefaultProject(ctx, h, &req); err != nil {
 				return SendResult{}, err
 			}
@@ -362,11 +364,6 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 		err = fmt.Errorf("unknown choice %q", choice)
 	}
 	if err != nil {
-		if req.placed { // it is not there, so its tier has no business there either
-			if e := takeBackTier(context.WithoutCancel(ctx), h, req.ThreadID, req.ExternalMsgID); e != nil {
-				err = errors.Join(err, e)
-			}
-		}
 		return res, err
 	}
 	log.ThreadID = res.ThreadID

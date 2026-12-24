@@ -93,6 +93,10 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 	if err := inDefaultProject(r.Context(), h, &req); err != nil {
 		return SendResult{}, err
 	}
+	if req.ThreadID != "" && req.ownerBinding != webOwner { // from the command line, where nobody sees what the conversation is in
+		req.placed = true
+		req.PermissionMode = turnTier(r.Context(), h, req, h.now())
+	}
 	return h.Send(r.Context(), req)
 }
 

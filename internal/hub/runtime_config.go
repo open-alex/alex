@@ -83,6 +83,11 @@ func (h *Hub) UpdateRuntimeConfig(ctx context.Context, cfg domain.RuntimeConfig)
 	if err != nil {
 		return domain.RuntimeConfig{}, err
 	}
+	if narrower(domain.PermissionMode(cmp.Or(tier, string(domain.PermAuto))), h.defaultTier(ctx)) {
+		if err := noteNarrowed(ctx, h, ""); err != nil {
+			return domain.RuntimeConfig{}, err
+		}
+	}
 	if err := h.store.SetSystemState(ctx, runtimeConfigKey, string(b)); err != nil {
 		return domain.RuntimeConfig{}, err
 	}

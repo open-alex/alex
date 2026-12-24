@@ -335,7 +335,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		modelPrompt:    prompt,
 	}
 
-	if claimed.ThreadID != "" && webItem != claimed.ID { // what the owner says himself goes by the conversation
+	if claimed.ThreadID != "" && claimed.OwnerEntry == "" { // what the owner says himself goes by the conversation
 		if previous, e := h.store.GetLatestSessionByThread(ctx, claimed.ThreadID); e == nil && previous.PermissionMode == domain.PermPlan {
 			sendReq.PermissionMode = domain.PermPlan
 		}

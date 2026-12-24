@@ -190,6 +190,9 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 	if input.text == "" || len(input.words) == 0 || stoppedBefore(ctx, h, oldSess.ID) != nil {
 		return false, "" // the Hub restarted since, and nobody can say what to ask the other one
 	}
+	if narrowedSince(ctx, h, th.ID, input.words[0].CreatedAt) { // though this turn could not be stopped then
+		oldSess.PermissionMode = lesser(oldSess.PermissionMode, tierOf(ctx, h, SendRequest{ThreadID: th.ID}))
+	}
 	node, cand, dir, why, err := successor(ctx, h, th, oldSess, input)
 	if why != "" {
 		return false, aside(ctx, h, th, oldSess, say.T("没有自动换执行器：%s。", why))
@@ -225,6 +228,7 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		ownerBinding:         input.ownerBinding,
 		remoteWebOwner:       input.remoteWebOwner,
 		saidAt:               input.saidAt,
+		placed:               input.placed,
 		executorSwitchReason: limitReason(ctx, h, oldSess, node, cand.Harness),
 		switchedFrom:         oldSess.ID,
 	})
@@ -295,6 +299,14 @@ func (h *Hub) dispatchPromoted(ctx context.Context, next QueuedTurn) {
 		resumeTurn(ctx, h, next)
 		return
 	}
+	if d, tier := lessNow(ctx, h, next); tier != "" {
+		go startLess(ctx, h, next, d, tier)
+		return
+	}
+	h.sendPromoted(ctx, next)
+}
+
+func (h *Hub) sendPromoted(ctx context.Context, next QueuedTurn) {
 	_ = h.store.UpdateThreadState(ctx, next.SessionID, domain.SlotActive, "running")
 	_ = h.store.UpdateSessionStatus(ctx, next.SessionID, domain.SessionRunning, "", "", "")
 	if err := h.sendQueued(ctx, next.NodeID, next.Dispatch); err != nil {

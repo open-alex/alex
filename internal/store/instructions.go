@@ -555,7 +555,8 @@ func (s *Store) TurnFor(ctx context.Context, msg domain.MessageID) (d Delivery, 
 // stored already moves to the end, where its answer will be.
 func (s *Store) SayMessage(ctx context.Context, m domain.Message) (domain.Message, error) {
 	if m.ID != "" {
-		res, err := s.writer.ExecContext(ctx, `UPDATE messages SET rowid=(SELECT MAX(rowid)+1 FROM messages),created_at=? WHERE id=? AND thread_id=? AND recalled=0`, nowRFC3339(), m.ID, m.ThreadID)
+		m.CreatedAt = time.Now().UTC()
+		res, err := s.writer.ExecContext(ctx, `UPDATE messages SET rowid=(SELECT MAX(rowid)+1 FROM messages),created_at=? WHERE id=? AND thread_id=? AND recalled=0`, m.CreatedAt.Format(time.RFC3339Nano), m.ID, m.ThreadID)
 		if err != nil {
 			return m, err
 		}

@@ -1283,10 +1283,12 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				return
 			}
 			var lastPrompt, quoted string
+			var ran domain.PermissionMode
 			for i := len(msgs) - 1; i >= 0; i-- {
 				if msgs[i].SenderType == "user" && strings.TrimSpace(msgs[i].Content) != "" {
 					lastPrompt = msgs[i].Content
 					quoted = quoteForModel(bgCtx, h, routesIn(bgCtx, h, tid)[msgs[i].ID].Quoted)
+					ran = ranIn(bgCtx, h, msgs[i].ID)
 					break
 				}
 			}
@@ -1313,6 +1315,9 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 					return
 				}
 			}
+			again.placed = true
+			own := turnTier(bgCtx, h, again, h.now())
+			again.PermissionMode = lesser(cmp.Or(ran, own), own)
 			res, err := h.Send(bgCtx, again)
 			if res.Held {
 				waits = res.StatusText

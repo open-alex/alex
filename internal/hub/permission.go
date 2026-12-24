@@ -1,14 +1,16 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
 )
 
 func tierKey(id domain.ThreadID) string { return "permission:" + string(id) }
@@ -86,96 +88,185 @@ func widens(ctx context.Context, h *Hub, req SendRequest) error {
 }
 
 // keepTier has a conversation go on with its tier when the settings change. Only
-// a tier that the owner picked on his page with this very sentence turns it, and
-// that counts from the moment he says it: a sentence that waited has done so
-// already. picked is what the sentence brought, and req has what it gets.
+// a tier that the owner picks in the conversation itself turns it, and that counts
+// from the moment he says it: a sentence that waited has done so already. picked
+// is what the sentence brought, and req has what it gets.
 func keepTier(ctx context.Context, h *Hub, req SendRequest, picked domain.PermissionMode, id domain.ThreadID) error {
 	if req.switchedFrom != "" { // that turn goes on in the tier it began with
 		return nil
 	}
+	mine := picked != "" && req.ownerBinding == webOwner && !req.placed && req.followup == ""
+	if kept, err := keptTier(ctx, h, id); !mine && (err != nil || kept != "") {
+		return nil
+	}
 	tier := domain.NormalizePermissionMode(req.PermissionMode)
-	if picked == "" || req.ownerBinding != webOwner || req.followup != "" {
-		if kept, err := keptTier(ctx, h, id); err != nil || kept != "" {
-			return nil
+	if req.ThreadID != "" {
+		was := tierOf(ctx, h, SendRequest{ThreadID: id})
+		if !mine { // begun before conversations kept their tier
+			tier = was
+		} else if !narrower(was, tier) {
+			if err := noteNarrowed(ctx, h, id); err != nil {
+				return err
+			}
 		}
-		if req.ThreadID != "" { // begun before conversations kept their tier
-			tier = tierOf(ctx, h, SendRequest{ThreadID: id})
-		}
-	} else if err := noteBrought(ctx, h, req, id); err != nil {
-		return err
 	}
 	return h.store.SetSystemState(ctx, tierKey(id), string(tier))
 }
 
-// broughtTier is a tier that a sentence from the home page brought to the
-// conversation Alex put it in. The owner picked it for what he said, and may not
-// have thought of that conversation at all.
-type broughtTier struct {
-	Message string                `json:"message"` // its number, as in the record of where it went
-	Was     domain.PermissionMode `json:"was"`     // what it took the place of
+// narrowedKey is when the owner last allowed less in a conversation, or in the
+// settings if there is no name. What he said before that and has not begun yet
+// must not begin with more.
+func narrowedKey(id domain.ThreadID) string { return "permission-narrowed:" + string(id) }
+
+// noteNarrowed comes before the change itself. Should the Hub end in between, a
+// waiting sentence is held to what was allowed all along.
+func noteNarrowed(ctx context.Context, h *Hub, id domain.ThreadID) error {
+	return h.store.SetSystemState(ctx, narrowedKey(id), h.now().UTC().Format(time.RFC3339Nano))
 }
 
-func broughtKey(id domain.ThreadID) string { return "permission-brought:" + string(id) }
+func narrowedSince(ctx context.Context, h *Hub, id domain.ThreadID, said time.Time) bool {
+	raw, err := h.store.GetSystemState(ctx, narrowedKey(id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return false
+	}
+	at, e := time.Parse(time.RFC3339Nano, raw)
+	return err != nil || e != nil || !at.Before(said)
+}
 
-// broughtTiers lists them, oldest first, since the owner last picked a tier in
-// the conversation itself.
-func broughtTiers(ctx context.Context, h *Hub, id domain.ThreadID) (list []broughtTier, err error) {
-	raw, err := h.store.GetSystemState(ctx, broughtKey(id))
-	if errors.Is(err, sql.ErrNoRows) || err == nil && raw == "" {
-		return nil, nil
+// turnTier is the tier for one sentence that is about to begin, or to wait. Empty
+// means that it goes by its conversation, or a new one by the settings. said is
+// when the owner said it.
+//
+// One that Alex found the conversation for has a tier of its own and leaves the
+// one of the conversation alone. It is the one picked with it, and if there is
+// none, the narrower of the one the home page shows and the one there. Whatever a
+// sentence brought gives way where the owner has allowed less since.
+func turnTier(ctx context.Context, h *Hub, req SendRequest, said time.Time) domain.PermissionMode {
+	settings := req.placed || beganWith(ctx, h, req.ThreadID, req.message)
+	tier := req.PermissionMode
+	there := tierOf(ctx, h, SendRequest{ThreadID: req.ThreadID})
+	if req.placed && tier == "" {
+		tier = lesser(h.defaultTier(ctx), there)
+	}
+	if settings && narrowedSince(ctx, h, "", said) {
+		tier = lesser(cmp.Or(tier, there), h.defaultTier(ctx))
+	}
+	if tier != "" && narrowedSince(ctx, h, req.ThreadID, said) {
+		tier = lesser(tier, there)
+	}
+	return tier
+}
+
+// beganWith tells whether a conversation was begun with this sentence. Nothing has
+// been done there before it, so it goes by the settings as they are by then.
+func beganWith(ctx context.Context, h *Hub, id domain.ThreadID, message domain.MessageID) bool {
+	var first domain.MessageID
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT id FROM messages WHERE thread_id=? AND sender_type='user' ORDER BY rowid LIMIT 1`, id).Scan(&first)
+	// A sentence that waits does not stand in its conversation.
+	return message != "" && (first == message || errors.Is(err, sql.ErrNoRows))
+}
+
+// foundByAlex tells the same from the record of a sentence as SendRequest.placed.
+func foundByAlex(th domain.Thread, log store.Route) bool {
+	return log.ID != "" && th.CreatedAt.Before(log.At)
+}
+
+// lessNow is for a turn that has waited for a slot or for its device, and is the
+// tier it has to begin in if the owner allows less by now. Empty means that
+// nothing changed.
+func lessNow(ctx context.Context, h *Hub, next QueuedTurn) (d store.Delivery, tier domain.PermissionMode) {
+	sess, err := h.store.GetSession(ctx, next.SessionID)
+	turns, e := h.store.LiveTurns(ctx, next.ThreadID)
+	i := slices.IndexFunc(turns, func(d store.Delivery) bool { return d.Item.ID == next.Dispatch.CommandID })
+	if err != nil || e != nil || i < 0 {
+		return d, ""
+	}
+	d = turns[i]
+	msgs, err := h.store.ListMessages(ctx, next.ThreadID, 40)
+	k := slices.IndexFunc(msgs, func(m domain.Message) bool { return m.ID == d.Item.InputID })
+	if err != nil || k < 0 {
+		return d, ""
+	}
+	m := msgs[k]
+	h.mu.Lock()
+	req := SendRequest{ThreadID: next.ThreadID, PermissionMode: sess.PermissionMode, message: m.ID, placed: h.turnPrompt[sess.ID].placed}
+	h.mu.Unlock()
+	if th, err := h.store.GetThread(ctx, next.ThreadID); err == nil && !req.placed && m.ExternalMsgID != "" { // the Hub may have restarted
+		log, _ := h.store.RouteFor(ctx, m.ExternalMsgID)
+		req.placed = foundByAlex(th, log)
+	}
+	if tier = turnTier(ctx, h, req, m.CreatedAt); narrower(tier, sess.PermissionMode) {
+		return d, tier
+	}
+	return d, ""
+}
+
+// startLess has such a turn begin anew, so that everything about it goes by the
+// tier it gets. A step of a mission, and a turn from before a restart, cannot be
+// put together again. They are changed as they are, if nothing speaks against it.
+func startLess(ctx context.Context, h *Hub, next QueuedTurn, d store.Delivery, tier domain.PermissionMode) {
+	ctx = context.WithoutCancel(ctx)
+	for _, key := range []any{holding{}, nodeReadLoopKey{}} { // whatever made room for it is not about this conversation
+		ctx = context.WithValue(ctx, key, nil)
+	}
+	why := say.T("你收窄了权限，这一轮没有开始。还要它做，就再说一次。")
+	if takeBack(ctx, h, d.Item.ID, errors.New(why)) {
+		goOn(ctx, h, next.ThreadID, "")
+		return
+	}
+	node, err := h.store.GetNode(ctx, next.NodeID)
+	th, e := h.store.GetThread(ctx, next.ThreadID)
+	sess, e2 := h.store.GetSession(ctx, next.SessionID)
+	if err = cmp.Or(err, e, e2, asksThere(node, next.Dispatch.Harness, tier)); err == nil && next.Dispatch.ResumeRef != "" {
+		err = errors.New(why)
 	}
 	if err == nil {
-		err = json.Unmarshal([]byte(raw), &list)
+		err = h.store.NarrowSession(ctx, sess.ID, tier)
 	}
-	return list, err
-}
-
-func setBroughtTiers(ctx context.Context, h *Hub, id domain.ThreadID, list []broughtTier) error {
-	raw, err := json.Marshal(list)
+	if err == nil {
+		next.Dispatch.PermissionMode = tier
+		_, err = noteOwnTier(ctx, h, SendRequest{PermissionMode: tier}, th, sess, d.Item.InputID)
+	}
 	if err != nil {
-		return err
+		_ = endHere(ctx, h, d, map[string]any{"message": failureReason(ctx, h, err)})
+		return
 	}
-	return h.store.SetSystemState(ctx, broughtKey(id), string(raw))
+	h.sendPromoted(ctx, next)
 }
 
-// noteBrought is for a tier the owner just picked. It comes before the change:
-// if the Hub ends in between, nothing is taken back that was not brought.
-func noteBrought(ctx context.Context, h *Hub, req SendRequest, id domain.ThreadID) error {
-	list, err := broughtTiers(ctx, h, id)
+// ranIn is the tier that the turn of a sentence had, empty if there was none.
+func ranIn(ctx context.Context, h *Hub, message domain.MessageID) domain.PermissionMode {
+	d, _, err := h.store.TurnFor(ctx, message)
 	if err != nil {
-		return err
+		return ""
 	}
-	if n := len(list); req.placed && n > 0 && list[n-1].Message == req.ExternalMsgID {
-		return nil // the Hub went away while the sentence was on its way there
+	sess, err := h.store.GetSession(ctx, d.Item.SessionID)
+	if err != nil {
+		return ""
 	}
-	if req.placed {
-		return setBroughtTiers(ctx, h, id, append(list, broughtTier{req.ExternalMsgID, tierOf(ctx, h, SendRequest{ThreadID: id})}))
-	}
-	if len(list) == 0 {
-		return nil
-	}
-	return setBroughtTiers(ctx, h, id, nil) // from now on it is his choice for this conversation
+	return sess.PermissionMode
 }
 
-// takeBackTier leaves a conversation as if a sentence that Alex put there by
-// mistake had never brought its tier. What the owner picked there since stays.
-func takeBackTier(ctx context.Context, h *Hub, id domain.ThreadID, message string) error {
-	if ctx.Value(holding{}) != id {
-		var release func()
-		ctx, release = hold(ctx, h, id)
-		defer release()
+// ownTier tells when a turn works in another tier than its conversation, which is
+// the one the page shows next to the input box. Alex's own looks are no news, nor
+// is a turn that somebody else goes on with.
+func ownTier(ctx context.Context, h *Hub, req SendRequest, id domain.ThreadID) string {
+	there := tierOf(ctx, h, SendRequest{ThreadID: id})
+	if req.missionItemID != "" || req.switchedFrom != "" || req.PermissionMode == there {
+		return ""
 	}
-	list, err := broughtTiers(ctx, h, id)
-	k := slices.IndexFunc(list, func(b broughtTier) bool { return b.Message == message })
-	if err != nil || k < 0 {
-		return err
+	return say.T("这一轮按「%s」执行，这条对话仍是「%s」。", tierName(req.PermissionMode), tierName(there))
+}
+
+// noteOwnTier says so in the conversation, below the sentence. One that did not get
+// through goes out again, and then only the last of these lines holds.
+func noteOwnTier(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, sess domain.Session, said domain.MessageID) (string, error) {
+	id, text := said+"-tier", ownTier(ctx, h, req, th.ID)
+	if err := h.store.DropMessage(ctx, id); err != nil || text == "" {
+		return "", err
 	}
-	if k+1 < len(list) {
-		list[k+1].Was = list[k].Was // the next one brought its own, and that goes on
-	} else if err = h.store.SetSystemState(ctx, tierKey(id), string(list[k].Was)); err != nil {
-		return err
-	}
-	return setBroughtTiers(ctx, h, id, slices.Delete(list, k, k+1))
+	_, err := h.store.AppendMessage(ctx, domain.Message{ID: id, ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: text})
+	return text, err
 }
 
 // conversationTier is the one shown on the page.
@@ -190,11 +281,14 @@ func conversationTier(ctx context.Context, h *Hub, th domain.Thread) domain.Perm
 // not do itself. The answer is always a tier: should the other one be given more
 // room while the words wait, they do not get it.
 func noWider(ctx context.Context, h *Hub, from domain.Session, to domain.ThreadID) domain.PermissionMode {
-	tier := tierOf(ctx, h, SendRequest{ThreadID: to})
-	if narrower(from.PermissionMode, tier) {
-		tier = domain.NormalizePermissionMode(from.PermissionMode)
+	return lesser(from.PermissionMode, tierOf(ctx, h, SendRequest{ThreadID: to}))
+}
+
+func lesser(a, b domain.PermissionMode) domain.PermissionMode {
+	if narrower(a, b) {
+		b = a
 	}
-	return tier
+	return domain.NormalizePermissionMode(b)
 }
 
 // narrower tells whether a permission allows less than another one.

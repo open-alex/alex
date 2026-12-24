@@ -295,6 +295,12 @@ func (s *Store) UpdateSessionStatusOnly(ctx context.Context, id domain.SessionID
 	return err
 }
 
+// NarrowSession changes the permission of a session that has not begun.
+func (s *Store) NarrowSession(ctx context.Context, id domain.SessionID, mode domain.PermissionMode) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE sessions SET permission_mode=?, updated_at=? WHERE id=?`, mode, nowRFC3339(), id)
+	return err
+}
+
 func (s *Store) UpdateSessionStatus(ctx context.Context, id domain.SessionID, status domain.SessionStatus, cliRef, resumeCmd, worktreePath string) error {
 	_, err := s.writer.ExecContext(ctx,
 		`UPDATE sessions SET
@@ -380,6 +386,12 @@ type messageWriter interface {
 
 func (s *Store) AppendMessage(ctx context.Context, m domain.Message) (domain.Message, error) {
 	return appendMessage(ctx, s.writer, m)
+}
+
+// DropMessage takes back a line of Alex's own that does not hold any more.
+func (s *Store) DropMessage(ctx context.Context, id domain.MessageID) error {
+	_, err := s.writer.ExecContext(ctx, `DELETE FROM messages WHERE id=? AND sender_type='system'`, id)
+	return err
 }
 
 // AppendReceipt keeps a sentence together with what Alex answered by itself.

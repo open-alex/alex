@@ -26,14 +26,15 @@ type Route struct {
 	MovedTo  domain.ThreadID `json:"moved_to,omitempty"` // where the owner moved it afterwards
 	Waiting  string          `json:"-"`
 
-	Quoted domain.MessageID `json:"-"` // the message the owner quoted with this one
+	Quoted     domain.MessageID      `json:"-"` // the message the owner quoted with this one
+	Permission domain.PermissionMode `json:"-"` // picked for this one, empty if it goes by where it ends up
 }
 
-const routeColumns = `id,at,channel,message_key,decided_by,choice,sure,ms,skipped,thread_id,picked,moved_to,waiting,quoted`
+const routeColumns = `id,at,channel,message_key,decided_by,choice,sure,ms,skipped,thread_id,picked,moved_to,waiting,quoted,permission`
 
 func (s *Store) SaveRoute(ctx context.Context, r Route) error {
-	_, err := s.writer.ExecContext(ctx, `INSERT OR REPLACE INTO routes(`+routeColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		r.ID, r.At.UTC().Format(time.RFC3339Nano), r.Channel, r.Message, r.By, r.Choice, r.Sure, r.MS, r.Skipped, r.ThreadID, r.Picked, r.MovedTo, r.Waiting, r.Quoted)
+	_, err := s.writer.ExecContext(ctx, `INSERT OR REPLACE INTO routes(`+routeColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		r.ID, r.At.UTC().Format(time.RFC3339Nano), r.Channel, r.Message, r.By, r.Choice, r.Sure, r.MS, r.Skipped, r.ThreadID, r.Picked, r.MovedTo, r.Waiting, r.Quoted, r.Permission)
 	return err
 }
 
@@ -64,6 +65,11 @@ func (s *Store) WaitingRoutes(ctx context.Context) ([]Route, error) {
 
 func (s *Store) RouteByID(ctx context.Context, id string) (Route, error) {
 	return oneRoute(scanRoutes(s.reader.QueryContext(ctx, `SELECT `+routeColumns+` FROM routes WHERE id=?`, id)))
+}
+
+// RouteFor finds the latest record of a sentence by its own number.
+func (s *Store) RouteFor(ctx context.Context, message string) (Route, error) {
+	return oneRoute(scanRoutes(s.reader.QueryContext(ctx, `SELECT `+routeColumns+` FROM routes WHERE message_key=? AND message_key<>'' ORDER BY rowid DESC LIMIT 1`, message)))
 }
 
 func oneRoute(list []Route, err error) (Route, error) {
@@ -125,7 +131,7 @@ func scanRoutes(rows *sql.Rows, err error) ([]Route, error) {
 	for rows.Next() {
 		var r Route
 		var at string
-		if err = rows.Scan(&r.ID, &at, &r.Channel, &r.Message, &r.By, &r.Choice, &r.Sure, &r.MS, &r.Skipped, &r.ThreadID, &r.Picked, &r.MovedTo, &r.Waiting, &r.Quoted); err != nil {
+		if err = rows.Scan(&r.ID, &at, &r.Channel, &r.Message, &r.By, &r.Choice, &r.Sure, &r.MS, &r.Skipped, &r.ThreadID, &r.Picked, &r.MovedTo, &r.Waiting, &r.Quoted, &r.Permission); err != nil {
 			return nil, err
 		}
 		if r.At, err = time.Parse(time.RFC3339Nano, at); err != nil {

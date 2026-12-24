@@ -302,6 +302,8 @@ type turnInput struct {
 	ownerBinding   string
 	remoteWebOwner bool
 	saidAt         string
+	picked         domain.PermissionMode // what was said brought it along
+	placed         bool                  // see SendRequest
 	text           string
 	modelPrompt    string
 	unopened       bool // handed a native conversation that has not opened yet
@@ -315,7 +317,7 @@ type SendRequest struct {
 	controlNotice        string
 	coordinator          bool
 	title                string // for a conversation this begins, when its first sentence says little about it
-	placed               bool   // Alex found the conversation for it
+	placed               bool   // it was not said in the conversation itself, but Alex or the owner put it there. Its tier is its own
 	observedProject      store.HostedProject
 	coalesceKey          string
 	quoted               *quote                // what the owner replied to in Feishu
@@ -878,6 +880,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	// message echoes and unmodified personal data do not belong in a turn.
 	if external {
 		ledger, note = domain.WorkingStateLedger{}, ""
+	} else if own, err := noteOwnTier(ctx, h, req, th, sess, words[0].ID); err != nil {
+		h.releaseWorkdir(sess.ID)
+		return SendResult{}, err
+	} else if own != "" {
+		notice = strings.TrimSpace(notice + "\n\n" + own)
 	}
 	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
 	marks := map[string]string{}
@@ -947,7 +954,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, picked: picked, placed: req.placed, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}

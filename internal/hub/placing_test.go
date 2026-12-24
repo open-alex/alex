@@ -87,17 +87,21 @@ func TestSentenceReachesTheTurnThatRuns(t *testing.T) {
 	}
 }
 
-// Without approvals, a wrong guess would act before anybody sees it.
-func TestNoGuessLeadsWhereNothingIsApproved(t *testing.T) {
+// Without approvals, a wrong guess would act before anybody sees it. So what is
+// said on the home page gets no more there than the home page shows.
+func TestNoGuessLeadsToFullAccess(t *testing.T) {
 	h, mac := ownerDesk(t)
 	d := sorted(t, h)
 	chat(t, h, "整理值班手册", map[string]string{"harness": "cc", "permission_mode": "bypass"})
 	mac.rest(1)
 	d.says(decide.Say, "整理值班手册", 0.95)
-	w := webCall(t, h, "POST", "/api/v1/intake/send", map[string]string{"prompt": "把旧的都删了"}, viaLocal)
-	if w.Code == 200 || !strings.Contains(w.Body.String(), "「整理值班手册」设成了完全放开") || mac.count(protocol.MethodDispatchCommand) != 1 {
-		t.Fatalf("%d %s", w.Code, w.Body)
+	res := atHome(t, h, "把旧的都删了", nil)
+	wantTurn(t, mac.dispatched(2), "把旧的都删了", domain.PermAuto)
+	const line = "这一轮按「自动」执行，这条对话仍是「完全放开」。"
+	if v := openThread(t, h, res.ThreadID); !strings.Contains(v.said(), "system: "+line) || !strings.Contains(res.Notice, line) {
+		t.Errorf("nothing says so: %q\n%s", res.Notice, v.said())
 	}
+	wantTier(t, h, res.ThreadID, "bypass")
 }
 
 func TestClassifierNeverHearsOfGroups(t *testing.T) {

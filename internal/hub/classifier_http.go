@@ -182,7 +182,11 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		return SendResult{}, err
 	}
 	q := quote{Message: log.Quoted, text: quoteForModel(ctx, h, log.Quoted)}
-	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier}
+	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier, PermissionMode: log.Permission, placed: to != ""}
+	if log.Permission != "" { // it goes along, and opens nothing up there
+		req.PermissionMode = lesser(log.Permission, tierOf(ctx, h, SendRequest{ThreadID: to}))
+	}
+	req.PermissionMode = turnTier(ctx, h, req, log.At)
 	title := say.T("新对话")
 	if to != "" {
 		th, err := h.store.GetThread(ctx, to)
@@ -200,7 +204,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	for _, a := range msg.Attachments {
 		req.AssetIDs = append(req.AssetIDs, a.ID)
 	}
-	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1, Quoted: log.Quoted}
+	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1, Quoted: log.Quoted, Permission: log.Permission}
 	if req.remoteWebOwner {
 		next.Channel = entryRemote
 	}
@@ -214,7 +218,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		return res, err
 	}
 	next.ThreadID, log.MovedTo = res.ThreadID, res.ThreadID
-	if err = errors.Join(takeBackTier(ctx, h, msg.ThreadID, log.Message), h.store.SaveRoute(ctx, next), h.store.SaveRoute(ctx, log)); err != nil {
+	if err = errors.Join(h.store.SaveRoute(ctx, next), h.store.SaveRoute(ctx, log)); err != nil {
 		return res, err
 	}
 	note := say.T("这句话改到了「%s」。", title)

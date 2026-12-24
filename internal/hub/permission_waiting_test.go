@@ -280,7 +280,7 @@ func TestAMovedSentenceBeginsByTheSettings(t *testing.T) {
 			d.says(decide.Say, "整理值班手册", 0.9)
 			sayOnWeb(viaLocal)(t, h, "", "把旧的都删了")
 			wrong := mac.dispatched(2)
-			wantTurn(t, wrong, "把旧的都删了", domain.PermAuto)
+			wantTurn(t, wrong, "把旧的都删了", lesser(domain.PermissionMode(tier), domain.PermAuto))
 			mac.done(wrong)
 			code, res, body := move(t, h, routeOf(t, h, a.ThreadID, "把旧的都删了"), "")
 			if code != 200 {
