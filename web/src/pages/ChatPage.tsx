@@ -38,7 +38,7 @@ import {
   type ClipboardEvent,
   type DragEvent,
 } from "react";
-import { SendHint, sendDraft, sendOnEnter, settle, useTextDraft, useUnheard } from "@/lib/composer";
+import { SendHint, sendDraft, sendOnEnter, settle, useTextDraft, useUnheard, type Sent } from "@/lib/composer";
 import { useDraftById } from "@/lib/useDraftById";
 import { useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
@@ -439,15 +439,16 @@ export function ChatPage() {
 
   const sendMut = useMutation({
     ...SENDING,
-    onMutate: () => ({ threadId, draft, pendingFiles, setDraft, setPendingFiles }),
-    mutationFn: () => {
+    onMutate: (again?: Sent) => ({ threadId, draft: again?.text ?? draft, pendingFiles: again ? [] : pendingFiles, setDraft, setPendingFiles }),
+    mutationFn: (again?: Sent) => {
+      const { text, assets } = again ?? { text: draft, assets: uploadedAssetIds };
       const overridden = hasComposerOverride(override);
       const effectiveCwd = cwd.trim() || undefined;
-      const assetIds = uploadedAssetIds.length > 0 ? uploadedAssetIds : undefined;
-      const basePrompt = draft.trim() || (assetIds ? t`请查看附件内容并给出分析。` : "");
+      const assetIds = assets.length > 0 ? assets : undefined;
+      const basePrompt = text.trim() || (assetIds ? t`请查看附件内容并给出分析。` : "");
 
       if (activeId && sess && !overridden && !tierDirty && !forceNewOnDetached) {
-        return sendDraft(draftId, uploadedAssetIds, (external_msg_id) => api.sendChat({
+        return sendDraft(draftId, assets, (external_msg_id) => api.sendChat({
           external_msg_id,
           thread_id: activeId,
           prompt: basePrompt,
@@ -459,9 +460,9 @@ export function ChatPage() {
           cwd: effectiveCwd,
           permission_mode: permissionMode,
           write_intent: writeIntent || undefined,
-        }));
+        }), text);
       }
-      return sendDraft(draftId, uploadedAssetIds, (external_msg_id) => api.sendChat({
+      return sendDraft(draftId, assets, (external_msg_id) => api.sendChat({
         external_msg_id,
         thread_id: activeId,
         prompt: basePrompt,
@@ -475,7 +476,7 @@ export function ChatPage() {
         permission_mode: permissionMode,
         write_intent: writeIntent || undefined,
         force_new_session: forceNewOnDetached || undefined,
-      }));
+      }), text);
     },
     onSuccess: (res, _, sent) => {
       void qc.invalidateQueries({ queryKey: ["thread", res.thread_id] });
@@ -624,22 +625,21 @@ export function ChatPage() {
   const sending = useIsMutating(SENDING) > 0;
   // 没等到回音的话，对话里有了就是送到了，从输入框里收走。
   const lost = useUnheard(draftId, uploadedAssetIds);
-  const arrived = !sending && !past && lost.all.find((it) => msgs.some((m) => m.ExternalMsgID === it.number) || waiting.some((w) => w.text === it.text.trim()));
+  const arrived = !sending && !past && lost.all.find((it) => msgs.some((m) => m.ExternalMsgID === it.number));
   useEffect(() => {
     if (!arrived) return;
     settle(draftId, arrived);
+    setPendingFiles((files) => files.filter((f) => !f.assetId || !arrived.assets.includes(f.assetId)));
     setErrMsg(null);
-  }, [draftId, arrived]);
+  }, [draftId, arrived, setPendingFiles]);
+  const reachable = !noOnlineNodes && !composerBlockedByDetach && !threadUnavailable && !sending;
   const canSend =
-    !noOnlineNodes &&
-    !composerBlockedByDetach &&
-    !threadUnavailable &&
+    reachable &&
     attachmentsReady &&
-    !sending &&
     (draft.trim().length > 0 || uploadedAssetIds.length > 0);
   // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
-  const send = () => {
-    if (canSend && !qc.isMutating(SENDING)) sendMut.mutate();
+  const send = (again?: Sent) => {
+    if ((again ? reachable : canSend) && !qc.isMutating(SENDING)) sendMut.mutate(again);
   };
 
   const trackPopOpen = (open: boolean) =>
@@ -1171,7 +1171,7 @@ export function ChatPage() {
               />
             )}
 
-            {!sending && !arrived && <Unheard id={draftId} lost={lost.others} />}
+            {!sending && !arrived && <Unheard id={draftId} lost={lost.others} again={reachable ? send : undefined} />}
             <div
               className="alex-composer-card flex flex-col gap-2 rounded-[14px] bg-[var(--card)] px-3 pb-2 pt-2.5"
               data-bypass={permissionMode === "bypass" ? "true" : undefined}
@@ -1202,7 +1202,7 @@ export function ChatPage() {
                     }
                     minRows={composerExpanded ? 5 : 1}
                     maxRows={composerExpanded ? 12 : 5}
-                    onKeyDown={sendOnEnter(send)}
+                    onKeyDown={sendOnEnter(() => send())}
                   />
                 </div>
                 <Tooltip content={composerExpanded ? t`收起输入框高度` : t`展开输入框高度`} side="left">
@@ -1313,7 +1313,7 @@ export function ChatPage() {
                       type="button"
                       aria-label={t`发送消息`}
                       disabled={!canSend}
-                      onClick={send}
+                      onClick={() => send()}
                       className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] transition-transform hover:opacity-90 active:scale-95 disabled:opacity-35"
                     >
                       <ArrowUp className="size-4" strokeWidth={1.75} />

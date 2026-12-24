@@ -272,8 +272,42 @@ test("对话里的话送到了，没等到回音就刷新，读到对话里有�
   await expect(box(page)).toHaveValue("");
   await expect(page.locator("[data-unheard]")).toContainText("「没有送到」没等到回音，不知道送到没有");
   await capture(page, "unheard-chat");
+  await box(page).fill("接着写第二段");
+  await button(page, "再发一次").click();
+  await expect(answer(page, "没有送到")).toBeVisible();
+  await expect(page.locator("[data-unheard]")).toHaveCount(0);
+  await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
+  await expect(box(page)).toHaveValue("接着写第二段");
+  // 不想要了就放下，刷新也不再出来。
+  await page.route(SEND, (r) => r.abort("connectionreset"), { times: 1 });
+  await box(page).fill("这句算了");
+  await box(page).press("Enter");
+  await expect(page.getByText(FAILED)).toBeVisible();
+  await box(page).fill("换成这句");
+  await expect(page.locator("[data-unheard]")).toContainText("「这句算了」");
   await button(page, "不管它了").click();
   await expect(page.locator("[data-unheard]")).toHaveCount(0);
+  await page.reload();
+  await expect(box(page)).toHaveValue("换成这句");
+  await expect(page.locator("[data-unheard]")).toHaveCount(0);
+  const { messages } = await (await request.get("/api/v1/threads/" + id)).json();
+  expect(messages.filter((m) => m.SenderType === "user").map((m) => m.Content)).toEqual(["第一组", "已经送到", "没有送到"]);
+});
+
+test("对话里带着附件的话送到了，没等到回音，读到对话里有它，附件也一起收走", async ({ page, request }) => {
+  const id = await start(request, "第一组");
+  await page.goto("/c/" + id);
+  await expect(answer(page, "第一组")).toBeVisible();
+  await page.locator("input[type=file]").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("release 42") });
+  const chip = page.locator(".alex-composer-card").getByText("notes.txt");
+  await expect(chip).toBeVisible();
+  await box(page).fill("看看附件");
+  await expect(button(page, "发送消息")).toBeEnabled();
+  await page.route(SEND, async (r) => { await r.fetch(); await r.abort("connectionreset"); }, { times: 1 });
+  await box(page).press("Enter");
+  await expect(answer(page, "看看附件")).toBeVisible();
+  await expect(box(page)).toHaveValue("");
+  await expect(chip).toHaveCount(0);
   await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
 });
 

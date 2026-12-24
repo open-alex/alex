@@ -526,7 +526,7 @@ export function OverviewPage() {
               onDismiss={() => setBypassDismissed(true)}
             />
           )}
-          {!sending && <Unheard id="home" lost={lost.others} again={noOnlineNodes ? undefined : send} />}
+          {!sending && <Unheard id="home" lost={lost.others} again={noOnlineNodes ? undefined : (it) => send(it.text)} />}
           {going && (
             <div role="status" data-sending className="alex-fade-in flex min-w-0 items-center gap-2 px-1 text-[12.5px] text-[var(--ink-2)]">
               <Spinner size={12} />
