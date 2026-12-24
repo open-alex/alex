@@ -17,10 +17,11 @@ function tried(said, state) {
  * 一个判断服务的替身，讲 Jev 的协议。hears 是 {一句话: [动作, 对话标题, 把握]}，没写到的话都算一件新事。
  * places 是 {一句话: 它说的设备、项目或执行器叫什么}，在选项说明里找得到这个名字才算听懂，没写到的话都没有指定。
  * 写成 {name, sure} 就按这个把握答。
+ * earlier 是 {一句话: 它说的是更早的哪条对话}，没写到的话都不是。
  * 在跑的对话里说的每一句还会问一次是不是叫停，收在 halts 里。
  * 它一直收着每次收到的材料，用例能查有没有问过、问的时候带了什么。
  */
-export async function decider(hears = {}, trialAnswer = tried, places = {}) {
+export async function decider(hears = {}, trialAnswer = tried, places = {}, earlier = {}) {
   const asked = [], placed = [], halts = [];
   const server = http.createServer(async (req, res) => {
     let raw = "";
@@ -36,6 +37,11 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}) {
     if (questions.act?.criteria.none && !questions.act.criteria.say_new) {
       halts.push({ said, state });
       return res.end(JSON.stringify({ answers: { act: orders(0.98) } }));
+    }
+    if (questions.earlier) { // 最近几条都对不上时，再问是不是更早的哪一条
+      const options = questions.earlier.criteria;
+      const choice = Object.keys(options).find((id) => earlier[said] && options[id].includes(earlier[said])) ?? "none";
+      return res.end(JSON.stringify({ answers: { earlier: { choice, confidence: 0.96, probabilities: { [choice]: 0.96 } } } }));
     }
     if (!questions.act) {
       placed.push({ said, questions });

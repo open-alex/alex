@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -185,6 +186,14 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 	return nil
 }
 
+// sinceThen is what an executor that goes on in its own conversation cannot know
+// of it.
+func sinceThen(ctx context.Context, h *Hub, now domain.Session, words []domain.Message) (string, error) {
+	half, err := halfOfTheLast(ctx, h, now)
+	gone, e := movedAway(ctx, h, now.ThreadID, words)
+	return strings.TrimSpace(gone + "\n" + half), cmp.Or(err, e)
+}
+
 // halfOfTheLast is for an executor that goes on in its own conversation. It keeps
 // no record of an answer that it was cut off in, so it would write another one.
 func halfOfTheLast(ctx context.Context, h *Hub, now domain.Session) (string, error) {
@@ -204,13 +213,38 @@ func halfOfTheLast(ctx context.Context, h *Hub, now domain.Session) (string, err
 	}
 	for asked := i - 1; asked >= 0; asked-- {
 		if list[asked].SenderType == "user" {
-			if list[asked].Recalled {
-				return "", nil // the answer goes with the words he took back
+			if placed, err := h.store.RoutesInThread(ctx, now.ThreadID); err != nil || list[asked].Recalled || placed[list[asked].ID].MovedTo != "" {
+				return "", err // the answer goes with the words he took back or put elsewhere
 			}
 			break
 		}
 	}
 	return halfWritten(list[i].Content, "你上一次的回答写到一半断了。本人让你继续时，"), nil
+}
+
+// movedAway names what the owner put into another conversation since the executor
+// was last asked something. It heard that, and would do it here with the next words.
+func movedAway(ctx context.Context, h *Hub, tid domain.ThreadID, now []domain.Message) (string, error) {
+	placed, err := h.store.RoutesInThread(ctx, tid)
+	list, e := h.store.ListMessages(ctx, tid, 100)
+	if err = cmp.Or(err, e); err != nil {
+		return "", err
+	}
+	var gone []string
+	for _, m := range slices.Backward(list) {
+		if m.SenderType != "user" || slices.ContainsFunc(now, func(n domain.Message) bool { return n.ID == m.ID }) {
+			continue
+		}
+		if placed[m.ID].MovedTo == "" {
+			break
+		}
+		gone = append(gone, "「"+clip(strings.Join(strings.Fields(m.Content), " "), 300)+"」")
+	}
+	if len(gone) == 0 {
+		return "", nil
+	}
+	slices.Reverse(gone)
+	return "[已经挪走] 本人把这些话改到了别的对话，那边会做：" + strings.Join(gone, "、") + "。这里不要做它们，也不用提。", nil
 }
 
 // halfWritten shows an executor what it had written. A few words are not worth it.

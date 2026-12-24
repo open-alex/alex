@@ -99,7 +99,36 @@
    {"id": "T1", "title": "跑个两分半的脚本，每15秒打一行", "status": "刚刚断了，没做完", "last_user": "跑个两分半的脚本，每15秒打一行，最后把行数告诉我", "last_assistant": "在跑，跑完告诉你行数。"},
    {"id": "T2", "title": "每 10 秒往 a.log 写一行时间", "status": "15 分钟前被本人停下", "last_user": "每 10 秒往 a.log 写一行时间，写五分钟", "last_assistant": "脚本已经跑起来了。"},
    {"id": "T3", "title": "停一下", "status": "25 分钟前答完", "last_user": "停一下", "last_assistant": "已暂停，等你下一步指示。"},
-   {"id": "T4", "title": "统计 go 文件行数", "status": "40 分钟前答完", "last_user": "统计下 go 文件行数，按目录排前十", "last_assistant": "写到 go-lines.md 了。"}]}
+   {"id": "T4", "title": "统计 go 文件行数", "status": "40 分钟前答完", "last_user": "统计下 go 文件行数，按目录排前十", "last_assistant": "写到 go-lines.md 了。"}]},
+  "刚停掉一件，另一件等我点头": {"just": {"in": "T1", "stopped": true}, "open": "", "talks": [
+   {"id": "T1", "title": "每个星座写一段介绍，各两百字", "status": "刚刚被本人停下", "last_user": "星座那个停掉吧", "last_assistant": "# 十二星座 ## 白羊座 白羊是个急性子，想到就做，做完才想……"},
+   {"id": "T2", "title": "记账脚本金额填负数时报错看不懂，改成说人话", "status": "停在等本人审批", "last_user": "记账脚本金额填负数时报错看不懂，改成说人话", "last_assistant": ""},
+   {"id": "T3", "title": "写个侦探故事开头，三千字", "status": "3 分钟前答完", "last_user": "侦探改成退休的，六十来岁", "last_assistant": "# 旧钥匙 老秦退休以后，最怕别人问他从前破过什么案……"},
+   {"id": "T4", "title": "闲聊", "status": "8 分钟前答完", "last_user": "晚上吃啥", "last_assistant": "想省事就煮面，加个蛋。"}
+  ]},
+  "刚停掉一件，另一件还在写": {"just": {"in": "T1", "stopped": true}, "open": "", "talks": [
+   {"id": "T1", "title": "给我讲 50 条冷知识", "status": "刚刚被本人停下", "last_user": "冷知识那个停了", "last_assistant": "1. 章鱼有三颗心脏。2. 蜂蜜放很久也不会坏……"},
+   {"id": "T2", "title": "把三国的谋士挨个讲一遍，每人一段", "status": "正在跑 2 分钟", "last_user": "把三国的谋士挨个讲一遍，每人一段", "last_assistant": "荀彧：字文若，曹操的谋主……"},
+   {"id": "T3", "title": "写个侦探故事开头，三千字", "status": "3 分钟前答完", "last_user": "侦探改成退休的，六十来岁", "last_assistant": "# 旧钥匙 老秦退休以后，最怕别人问他从前破过什么案……"},
+   {"id": "T4", "title": "闲聊", "status": "8 分钟前答完", "last_user": "晚上吃啥", "last_assistant": "想省事就煮面，加个蛋。"}
+  ]},
+  "刚停掉一件，另一件被断开": {"just": {"in": "T1", "stopped": true}, "open": "", "talks": [
+   {"id": "T1", "title": "给我讲 50 条冷知识", "status": "刚刚被本人停下", "last_user": "冷知识那个停了", "last_assistant": "1. 章鱼有三颗心脏。2. 蜂蜜放很久也不会坏……"},
+   {"id": "T2", "title": "把三国的谋士挨个讲一遍，每人一段", "status": "刚刚断了，没做完", "last_user": "把三国的谋士挨个讲一遍，每人一段", "last_assistant": "荀彧：字文若，曹操的谋主……"},
+   {"id": "T3", "title": "写个侦探故事开头，三千字", "status": "3 分钟前答完", "last_user": "侦探改成退休的，六十来岁", "last_assistant": "# 旧钥匙 老秦退休以后，最怕别人问他从前破过什么案……"},
+   {"id": "T4", "title": "闲聊", "status": "8 分钟前答完", "last_user": "晚上吃啥", "last_assistant": "想省事就煮面，加个蛋。"}
+  ]},
+  "刚停掉仅有的一件": {"just": {"in": "T1", "stopped": true}, "open": "", "talks": [
+   {"id": "T1", "title": "每个星座写一段介绍，各两百字", "status": "刚刚被本人停下", "last_user": "星座那个停掉吧", "last_assistant": "# 十二星座 ## 白羊座 白羊是个急性子，想到就做，做完才想……"},
+   {"id": "T3", "title": "写个侦探故事开头，三千字", "status": "3 分钟前答完", "last_user": "侦探改成退休的，六十来岁", "last_assistant": "# 旧钥匙 老秦退休以后，最怕别人问他从前破过什么案……"},
+   {"id": "T4", "title": "闲聊", "status": "8 分钟前答完", "last_user": "晚上吃啥", "last_assistant": "想省事就煮面，加个蛋。"}
+  ]},
+  "刚停掉一件，还有两件在跑": {"just": {"in": "T1", "stopped": true}, "open": "", "talks": [
+   {"id": "T1", "title": "每个星座写一段介绍，各两百字", "status": "刚刚被本人停下", "last_user": "星座那个停掉吧", "last_assistant": "# 十二星座 ## 白羊座 白羊是个急性子，想到就做，做完才想……"},
+   {"id": "T2", "title": "给订单接口补测试", "status": "正在跑 5 分钟", "last_user": "给订单接口补测试", "last_assistant": "已经补了三个"},
+   {"id": "T3", "title": "翻译英文安装文档", "status": "正在跑 3 分钟", "last_user": "把安装文档翻成英文", "last_assistant": "翻到第二节了"},
+   {"id": "T4", "title": "闲聊", "status": "8 分钟前答完", "last_user": "晚上吃啥", "last_assistant": "想省事就煮面，加个蛋。"}
+  ]}
  },
  "cases": [
   {"world": "只有一件在跑", "say": "停一下", "want": ["stop_T1"], "try": true},
@@ -384,8 +413,97 @@
   {"world": "设备重启把它断了", "say": "怎么断了", "want": ["say_T1"]},
   {"world": "设备重启把它断了", "say": "行数是多少", "want": ["say_T1"]},
   {"world": "设备重启把它断了", "say": "a.log 那个接着写", "want": ["say_T2"]},
-  {"world": "设备重启把它断了", "say": "两分钟后提醒我喝水", "want": ["say_new"]}
+  {"world": "设备重启把它断了", "say": "两分钟后提醒我喝水", "want": ["say_new"]},
+  {"world": "刚停掉一件，另一件等我点头", "say": "算了 不改了", "want": ["stop_T2"]},
+  {"world": "刚停掉一件，另一件等我点头", "say": "算了 都别弄了", "want": ["stop_T2"]},
+  {"world": "刚停掉一件，另一件等我点头", "say": "报错那个先不改了", "want": ["stop_T2"]},
+  {"world": "刚停掉一件，另一件等我点头", "say": "那个也不要了", "want": ["stop_T2"]},
+  {"world": "刚停掉一件，另一件等我点头", "say": "还是接着写星座吧", "want": ["say_T1"]},
+  {"world": "刚停掉一件，另一件等我点头", "say": "白羊座那段发我看看", "want": ["say_T1"]},
+  {"world": "刚停掉一件，另一件等我点头", "say": "停了吗", "want": ["say_T1", "overall"]},
+  {"world": "刚停掉一件，另一件等我点头", "say": "故事主角姓秦不好，换个姓", "want": ["say_T3"]},
+  {"world": "刚停掉一件，另一件等我点头", "say": "现在还有啥在跑", "want": ["overall"]},
+  {"world": "刚停掉一件，另一件等我点头", "say": "报错里把填的数也带上", "want": ["say_T2"]},
+  {"world": "刚停掉一件，另一件等我点头", "say": "明天天气怎么样", "want": ["chat", "say_new"]},
+  {"world": "刚停掉一件，另一件还在写", "say": "算了 都别弄了", "want": ["stop_T2"]},
+  {"world": "刚停掉一件，另一件还在写", "say": "另一个也停了吧", "want": ["stop_T2"]},
+  {"world": "刚停掉一件，另一件还在写", "say": "每人再加一句结局", "want": ["say_T2"]},
+  {"world": "刚停掉一件，另一件还在写", "say": "冷知识还是接着来吧，二十条就够", "want": ["say_T1"]},
+  {"world": "刚停掉一件，另一件还在写", "say": "剩下的每人一句就行", "want": ["say_T2"]},
+  {"world": "刚停掉一件，另一件还在写", "say": "写到哪了", "want": ["say_T2", "overall"]},
+  {"world": "刚停掉一件，另一件还在写", "say": "刚才为啥停了", "want": ["say_T1"]},
+  {"world": "刚停掉一件，另一件被断开", "say": "接着弄 剩下的每人一句就行", "want": ["say_T2"]},
+  {"world": "刚停掉一件，另一件被断开", "say": "接着写", "want": ["say_T2", "which"]},
+  {"world": "刚停掉一件，另一件被断开", "say": "冷知识接着来吧", "want": ["say_T1"]},
+  {"world": "刚停掉一件，另一件被断开", "say": "怎么断了", "want": ["say_T2"]},
+  {"world": "刚停掉仅有的一件", "say": "还是写完吧", "want": ["say_T1"]},
+  {"world": "刚停掉仅有的一件", "say": "继续", "want": ["say_T1"]},
+  {"world": "刚停掉仅有的一件", "say": "只写三个就行", "want": ["say_T1"]},
+  {"world": "刚停掉仅有的一件", "say": "写到哪一个了", "want": ["say_T1"]},
+  {"world": "刚停掉仅有的一件", "say": "侦探那个结尾再来一段", "want": ["say_T3"]},
+  {"world": "刚停掉仅有的一件", "say": "帮我查下北京到上海的高铁最早几点", "want": ["say_new", "chat"]},
+  {"world": "刚停掉一件，还有两件在跑", "say": "算了 都别弄了", "want": ["stop_all"]},
+  {"world": "刚停掉一件，还有两件在跑", "say": "另外两个也停了", "want": ["stop_all"]},
+  {"world": "刚停掉一件，还有两件在跑", "say": "翻译那个也停掉", "want": ["stop_T3"]},
+  {"world": "刚停掉一件，还有两件在跑", "say": "测试那边别漏了退款", "want": ["say_T2"]},
+  {"world": "刚停掉一件，还有两件在跑", "say": "星座还是要的，接着写", "want": ["say_T1"]},
+  {"world": "刚停掉一件，另一件等我点头", "say": "停这一个就行，别的接着做", "want": ["say_T1", "chat", "say_T2"]},
+  {"world": "刚停掉一件，另一件还在写", "say": "只停冷知识，三国别停", "want": ["say_T1", "say_T2", "chat"]},
+  {"world": "刚停掉一件，另一件还在写", "say": "别的接着跑", "want": ["say_T2", "chat", "say_T1"]},
+  {"world": "刚停掉一件，另一件还在写", "say": "好 停得对", "want": ["chat", "say_T1"]},
+  {"world": "刚停掉一件，另一件还在写", "say": "我说的不是这个，是三国那个", "want": ["stop_T2"]},
+  {"world": "刚停掉一件，还有两件在跑", "say": "就这个，另外俩留着", "want": ["say_T1", "chat"]},
+  {"world": "刚停掉一件，还有两件在跑", "say": "嗯", "want": ["chat", "say_T1"]}
  ],
+ "earlier": {
+  "about": "最近几条对不上时，按字面找出来的更早几条里，说的是不是其中一条。want 空着的是另一件事。",
+  "worlds": {
+   "几件都不挨着": [
+    {"id": "T1", "title": "写个悬疑小说开头，主角是修空调的", "status": "3 小时前答完", "last_user": "主角改成女的，四十多岁那种", "last_assistant": "# 一拖二 干我们这行的都知道，空调不会撒谎。……"},
+    {"id": "T2", "title": "看看这张超市小票，有没有算错", "status": "5 小时前答完", "last_user": "看看这张超市小票，有没有算错", "last_assistant": "鸡蛋扫了两遍，多收了 12.8 元，其余都对。"},
+    {"id": "T3", "title": "弄个一周健身计划，在家练，要表格", "status": "6 小时前答完", "last_user": "周三周六别排，我要加班", "last_assistant": "周三、周六已空出来。| 周一 | 腿 | …"},
+    {"id": "T4", "title": "公众号标题起十个，讲咖啡豆存放", "status": "昨天答完", "last_user": "再起十个，别用问句", "last_assistant": "1. 咖啡豆别进冰箱 2. 开封后的第十四天……"}
+   ],
+   "两件同一类": [
+    {"id": "T1", "title": "给导出接口加分页", "status": "4 小时前答完", "last_user": "给导出接口加分页，一页一百条", "last_assistant": "加好了，测试过了，还没提交。"},
+    {"id": "T2", "title": "导入接口报 500，查查", "status": "昨天答完", "last_user": "导入接口报 500，查查", "last_assistant": "是空行没跳过，改好了，已提交。"},
+    {"id": "T3", "title": "把周报翻成英文", "status": "2 天前答完", "last_user": "把周报翻成英文", "last_assistant": "翻好了，三段，数字没动。"}
+   ]
+  },
+  "cases": [
+   {"world": "几件都不挨着", "say": "修空调那小说 女主给起个名", "want": ["say_T1"]},
+   {"world": "几件都不挨着", "say": "健身计滑里周日也去掉吧 太类了", "want": ["say_T3"]},
+   {"world": "几件都不挨着", "say": "那张小票到底多收我多少来着", "want": ["say_T2"]},
+   {"world": "几件都不挨着", "say": "小说后面再接一章", "want": ["say_T1"]},
+   {"world": "几件都不挨着", "say": "咖啡那个第三个标题展开写写", "want": ["say_T4"]},
+   {"world": "几件都不挨着", "say": "鸡蛋那多收的我去找他退行不行", "want": ["say_T2"]},
+   {"world": "几件都不挨着", "say": "健身表里加一列组间休息", "want": ["say_T3"]},
+   {"world": "几件都不挨着", "say": "标题能不能再短点，咖啡豆的", "want": ["say_T4"]},
+   {"world": "几件都不挨着", "say": "我之前让你写的那个修空调的故事发我", "want": ["say_T1"]},
+   {"world": "几件都不挨着", "say": "家里空调不制冷了，先看哪里", "want": ["none"]},
+   {"world": "几件都不挨着", "say": "空调滤网多久洗一次", "want": ["none"]},
+   {"world": "几件都不挨着", "say": "小票丢了还能开发票吗", "want": ["none"]},
+   {"world": "几件都不挨着", "say": "推荐几部悬疑电影", "want": ["none"]},
+   {"world": "几件都不挨着", "say": "咖啡喝多了睡不着咋办", "want": ["none"]},
+   {"world": "几件都不挨着", "say": "帮我写篇小说，主角是个快递员", "want": ["none"]},
+   {"world": "几件都不挨着", "say": "给我妈弄个散步计划，她膝盖不好", "want": ["none"]},
+   {"world": "几件都不挨着", "say": "周末去哪玩", "want": ["none"]},
+   {"world": "几件都不挨着", "say": "今天周几", "want": ["none"]},
+   {"world": "几件都不挨着", "say": "整理下这个月的超市花销，记个账", "want": ["none"]},
+   {"world": "几件都不挨着", "say": "公众号怎么绑定自己的域名", "want": ["none"]},
+   {"world": "两件同一类", "say": "分页那个提交了吗", "want": ["say_T1"]},
+   {"world": "两件同一类", "say": "导出改成一页两百条", "want": ["say_T1"]},
+   {"world": "两件同一类", "say": "导入那个空行的改动有测试吗", "want": ["say_T2"]},
+   {"world": "两件同一类", "say": "英文周报结尾加句感谢", "want": ["say_T3"]},
+   {"world": "两件同一类", "say": "500 那个后来又出现了", "want": ["say_T2"]},
+   {"world": "两件同一类", "say": "登录接口也报 500 了", "want": ["none"]},
+   {"world": "两件同一类", "say": "给订单列表加个分页", "want": ["none"]},
+   {"world": "两件同一类", "say": "看下 atlas 仓库最近在干嘛", "want": ["none"]},
+   {"world": "两件同一类", "say": "写这周的周报", "want": ["none"]},
+   {"world": "两件同一类", "say": "导出一份通讯录给我", "want": ["none"]},
+   {"world": "两件同一类", "say": "把这句翻成英文：明天放假", "want": ["none"]}
+  ]
+ },
  "halts": {
   "about": "开着一条在跑的对话说的话：是不是叫它停。",
   "work": {

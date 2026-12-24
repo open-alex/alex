@@ -5557,8 +5557,8 @@ msgid "有一项需要你决定"
 msgstr "One item needs your decision"
 
 #: src/components/models/ClassifierPanel.tsx
-msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。"
-msgstr "With two or more devices, or any project, what you say inside a chat goes there too, to find out where you want it done. No other chat goes along."
+msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。"
+msgstr "With two or more devices, or any project, what you say inside a chat goes there too, to find out where you want it done. No other chat goes along. When what you say on the home page fits none of those 8, up to 4 older chats that share words with it are sent along and asked about once more."
 
 #: src/pages/FeishuAccess.tsx
 msgid "有人私聊机器人，它没有回答"

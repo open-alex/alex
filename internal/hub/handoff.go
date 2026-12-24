@@ -395,7 +395,8 @@ func knownSessions(ctx context.Context, h *Hub, m handoff) (map[domain.SessionID
 // the user withdrew takes its answer and what was done for it along.
 func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.SessionID]bool) ([]noteRound, error) {
 	heardBy, err := inputSessions(ctx, h, m.thread.ID)
-	if err != nil {
+	placed, e := h.store.RoutesInThread(ctx, m.thread.ID)
+	if err = cmp.Or(err, e); err != nil {
 		return nil, err
 	}
 	list, err := h.store.ListMessages(ctx, m.thread.ID, math.MaxInt32)
@@ -426,7 +427,7 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 			for _, a := range msg.Attachments {
 				text += "（附件 " + a.Name + "）"
 			}
-			rounds = append(rounds, noteRound{Asked: text, files: msg.Attachments, from: msg.CreatedAt.UnixNano(), dropped: msg.Recalled || !known[sid]})
+			rounds = append(rounds, noteRound{Asked: text, files: msg.Attachments, from: msg.CreatedAt.UnixNano(), dropped: msg.Recalled || placed[msg.ID].MovedTo != "" || !known[sid]})
 		}
 	}
 	return rounds, nil

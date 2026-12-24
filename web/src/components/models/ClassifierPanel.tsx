@@ -41,7 +41,7 @@ function candidateName(c: ClassifierCandidate): string {
 function sentTo(c: ClassifierCandidate): string {
   const what = t`你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）`;
   if (!c.endpoint) return t`${what}，会发给 ${harnessDisplayName(c.harness)} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。`;
-  const chats = t`有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。`;
+  const chats = t`有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。`;
   switch (reach(c.endpoint)) {
     case "here":
       return t`只在 Alex 所在的这台机器上判断，原话不出去。`;

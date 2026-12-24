@@ -337,6 +337,8 @@
   "发起审批请求": "Request approval",
   "发送出错，%s": "Sending failed, %s",
   "受管 Hook %s 拒绝或未能完成检查": "The managed hook %s refused, or could not finish its check",
+  "另外还有 %d 件在等你批准，没有动。": " %d more waiting for your approval, left alone.",
+  "另外还有 %d 件在跑、%d 件在等你批准，没有动。": " %d more running and %d waiting for your approval, left alone.",
   "另外还有 %d 件在跑，没有动。": " %d more running, left alone.",
   "只在网页提醒": "Shown on the web page only",
   "只导入选中的一项 Claude JSON 或 Codex TOML。密钥请改为环境变量引用": "Only the selected Claude JSON or Codex TOML entry is imported. Turn secrets into environment variable references",
