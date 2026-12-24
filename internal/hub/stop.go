@@ -117,6 +117,12 @@ func reconcileStops(ctx context.Context, h *Hub, node domain.NodeID, active []do
 			stop(id)
 		}
 	}
+	left, _ := h.store.LeftTurns(ctx, node)
+	for _, it := range left {
+		if !slices.Contains(active, it.SessionID) {
+			_ = closeLeft(ctx, h, it)
+		}
+	}
 	list, err := h.store.OpenDeliveries(ctx)
 	if err != nil {
 		return

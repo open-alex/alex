@@ -381,8 +381,8 @@ func TestRunThatIsCutOffDoesNotHoldUpTheNext(t *testing.T) {
 }
 
 // Another device has begun the same work, so the one that is back ends its own, whether the
-// owner had told it to or not, and nothing of it is left for the owner to look into. What is
-// said there after that goes on as always.
+// owner had told it to or not, and nothing of it is left for the owner to look into. Nor is
+// there if it is back without that run. What is said there after that goes on as always.
 func TestRunThatIsCutOffIsStoppedOnceItsDeviceIsBack(t *testing.T) {
 	const why = "之前在 mac 上的那一轮已由 nas 接手，停下了。"
 	for name, c := range map[string]struct {
@@ -390,13 +390,18 @@ func TestRunThatIsCutOffIsStoppedOnceItsDeviceIsBack(t *testing.T) {
 		inTime bool // the owner stopped it before it gave way
 		asks   bool // it had come to a step that needs a yes
 		goal   bool // the task belongs to one
+		gone   bool // the device was restarted
 	}{
-		"in a new one":           {"new_session", false, false, false},
-		"it waits for a yes":     {"new_session", false, true, false},
-		"under a goal":           {"new_session", false, false, true},
-		"goes on":                {"enqueue", false, true, false},
-		"the owner stopped it":   {"new_session", true, false, false},
-		"stopped it, it goes on": {"enqueue", true, false, false},
+		"in a new one":               {"new_session", false, false, false, false},
+		"it waits for a yes":         {"new_session", false, true, false, false},
+		"under a goal":               {"new_session", false, false, true, false},
+		"goes on":                    {"enqueue", false, true, false, false},
+		"the owner stopped it":       {"new_session", true, false, false, false},
+		"stopped it, it goes on":     {"enqueue", true, false, false, false},
+		"gone":                       {"new_session", false, true, false, true},
+		"gone, under a goal":         {"new_session", false, false, true, true},
+		"gone, it goes on":           {"enqueue", false, false, false, true},
+		"gone, the owner stopped it": {"new_session", true, false, false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, mac := ownerDesk(t)
@@ -420,21 +425,32 @@ func TestRunThatIsCutOffIsStoppedOnceItsDeviceIsBack(t *testing.T) {
 			next := nas.dispatched(1)
 			nas.works(next, "cli-2")
 
+			there := []domain.SessionID{first.SessionID}
+			if c.gone {
+				there = nil
+			}
 			mac.back(func() {
-				mac.event(first.SessionID, protocol.EventToolStarted, ending(first, map[string]any{"id": "step-1", "kind": "command", "tool": "Bash", "target": "npm update"}))
+				if !c.gone {
+					mac.event(first.SessionID, protocol.EventToolStarted, ending(first, map[string]any{"id": "step-1", "kind": "command", "tool": "Bash", "target": "npm update"}))
+				}
 				mac.says(first, "p1", "正在更新第三个包，")
 				if c.asks {
 					mac.event(first.SessionID, protocol.EventApprovalRequested, map[string]any{"command_id": first.CommandID, "approval_id": "apr_1", "payload": `{"command":"git push origin main"}`})
 				}
-			}, first.SessionID)
-			if got := mac.stopped(1); got.SessionID != first.SessionID {
-				t.Fatalf("told to stop %s", got.SessionID)
+			}, there...)
+			if c.gone {
+				mac.heartbeat()
+				waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(openThread(t, h, first.ThreadID).said(), why) }, "the page to say so")
+			} else {
+				if got := mac.stopped(1); got.SessionID != first.SessionID {
+					t.Fatalf("told to stop %s", got.SessionID)
+				}
+				if said := openThread(t, h, first.ThreadID).said(); strings.Contains(said, why) {
+					t.Errorf("it has not stopped yet:\n%s", said)
+				}
+				mac.killed(first)
+				mac.killed(first)
 			}
-			if said := openThread(t, h, first.ThreadID).said(); strings.Contains(said, why) {
-				t.Errorf("it has not stopped yet:\n%s", said)
-			}
-			mac.killed(first)
-			mac.killed(first)
 			stands := map[string]string{"new_session": "interrupted", "enqueue": "running"}[c.mode]
 			if v := openThread(t, h, first.ThreadID); strings.Count(v.said(), why) != 1 || v.Thread.Status != stands {
 				t.Errorf("it stands as %s:\n%s", v.Thread.Status, v.said())
@@ -474,23 +490,51 @@ func TestRunThatIsCutOffIsStoppedOnceItsDeviceIsBack(t *testing.T) {
 	}
 }
 
-// Its device comes back only to say that it failed. Nothing got done there.
-func TestRunThatIsCutOffDoesNotReadAsDoneIfItFailed(t *testing.T) {
-	h, mac := ownerDesk(t)
-	setTestNow(h, evening(-60))
-	newTask(t, h, map[string]any{"name": "看日志", "kind": "cron", "schedule_expr": "0 * * * *", "prompt": "看看有没有报错"})
-	var hub awake
-	passes(t, h, &hub, 0, 0)
-	first := mac.dispatched(1)
-	mac.away()
-	lastSeen(t, h, mac.id, evening(5))
-	nas := newStopDevice(t, h, "nas")
-	passes(t, h, &hub, 45, 61)
-	nas.dispatched(1)
-	mac.connect()
-	mac.failed(first, domain.ErrAPI5xx)
-	if v := openThread(t, h, first.ThreadID); v.Thread.Status != "outcome_unknown" || v.Session.Status != domain.SessionOutcomeUnknown || strings.Contains(v.said(), "接手") {
-		t.Errorf("it stands as %s, %s:\n%s", v.Thread.Status, v.Session.Status, v.said())
+// Its end is heard of late, before the device reports that nothing runs there or after that.
+// What got done reads as done either way, and what failed does not.
+func TestRunThatIsCutOffEndsLate(t *testing.T) {
+	for name, c := range map[string]struct {
+		failed, reported bool
+		status           domain.SessionStatus
+		told             int
+	}{
+		"done, then reported":   {false, false, domain.SessionCompleted, 0},
+		"reported, then done":   {false, true, domain.SessionCompleted, 1},
+		"failed, then reported": {true, false, domain.SessionInterrupted, 1},
+		"reported, then failed": {true, true, domain.SessionInterrupted, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			setTestNow(h, evening(-60))
+			newTask(t, h, map[string]any{"name": "看日志", "kind": "cron", "schedule_expr": "0 * * * *", "prompt": "看看有没有报错"})
+			var hub awake
+			passes(t, h, &hub, 0, 0)
+			first := mac.dispatched(1)
+			mac.away()
+			lastSeen(t, h, mac.id, evening(5))
+			nas := newStopDevice(t, h, "nas")
+			passes(t, h, &hub, 45, 61)
+			nas.dispatched(1)
+			told := func() int { return strings.Count(openThread(t, h, first.ThreadID).said(), "已由 nas 接手") }
+			if c.reported {
+				mac.connect()
+				waitForCondition(t, 3*time.Second, func() bool { return told() == 1 }, "the page to say so")
+			} else {
+				mac.connect(first.SessionID)
+				mac.stopped(1)
+			}
+			if c.failed {
+				mac.failed(first, domain.ErrAPI5xx)
+			} else {
+				mac.answers(first, "有 3 处报错")
+			}
+			mac.heartbeat()
+			waitForCondition(t, 3*time.Second, func() bool { return h.nodes.confirmsIdle(mac.id, first.SessionID) }, "it to be idle")
+			mac.heartbeat()
+			if v := openThread(t, h, first.ThreadID); v.Thread.Status != string(c.status) || v.Session.Status != c.status || told() != c.told || strings.Contains(v.said(), "有 3 处报错") == c.failed {
+				t.Errorf("it stands as %s, %s:\n%s", v.Thread.Status, v.Session.Status, v.said())
+			}
+		})
 	}
 }
 

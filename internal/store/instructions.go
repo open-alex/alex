@@ -319,12 +319,24 @@ func (s *Store) StopState(ctx context.Context, sid domain.SessionID, id string) 
 // sql.ErrNoRows means that it is not so.
 func (s *Store) LeftTurn(ctx context.Context, sid domain.SessionID) (it MissionMailboxItem, err error) {
 	var raw string
-	err = s.reader.QueryRowContext(ctx, `SELECT item FROM instructions WHERE session_id=?1 AND delivery='left'
- AND rowid=(SELECT MAX(rowid) FROM instructions WHERE session_id=?1 AND delivery NOT IN ('','queued'))`, sid).Scan(&raw)
+	err = s.reader.QueryRowContext(ctx, `SELECT item FROM instructions i WHERE session_id=? AND `+isLeft, sid).Scan(&raw)
 	if err == nil {
 		err = json.Unmarshal([]byte(raw), &it)
 	}
 	return it, err
+}
+
+const isLeft = `delivery='left' AND rowid=(SELECT MAX(rowid) FROM instructions WHERE session_id=i.session_id AND delivery NOT IN ('','queued'))`
+
+// LeftTurns lists those of a device whose end nobody has seen yet.
+func (s *Store) LeftTurns(ctx context.Context, node domain.NodeID) (list []MissionMailboxItem, err error) {
+	var raw string
+	err = s.reader.QueryRowContext(ctx, `SELECT json_group_array(json(item)) FROM instructions i WHERE node_id=? AND `+isLeft+`
+ AND (SELECT status FROM sessions WHERE id=i.session_id)='outcome_unknown'`, node).Scan(&raw)
+	if err == nil {
+		err = json.Unmarshal([]byte(raw), &list)
+	}
+	return list, err
 }
 
 func (s *Store) SettleDelivery(ctx context.Context, id string, sid domain.SessionID, status string) error {

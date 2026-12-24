@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -508,38 +507,41 @@ func isDueAgain(ctx context.Context, h *Hub, it store.MissionMailboxItem) bool {
 	return err == nil && goesByClock(tr) && !tr.NextRunAt.After(h.now()) && canBegin(ctx, h, req)
 }
 
-// endLeft takes the end of a run that was no longer waited for. It says how that one came
-// out in its own conversation, and changes nothing else.
-func endLeft(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, id string) error {
-	if ev.EventType == protocol.EventSessionCompleted {
-		_, err := h.store.MoveTurn(ctx, sess.ID, domain.SessionCompleted, domain.SlotReleased, "completed", domain.SessionOutcomeUnknown)
-		return err
-	}
-	var p struct {
-		Stopped bool `json:"stopped"`
-	}
-	_ = json.Unmarshal(ev.Payload, &p)
-	it, err := h.store.LeftTurn(ctx, sess.ID)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && (!p.Stopped || it.ID != id) {
+// endLeft takes the end of a run that was no longer waited for, which may come after its
+// device was back without it.
+func endLeft(ctx context.Context, h *Hub, ev protocol.NodeEventParams, id string) error {
+	it, err := h.store.LeftTurn(ctx, ev.SessionID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows) || err == nil && it.ID != id:
 		return nil
-	}
-	if err != nil {
+	case err != nil:
+		return err
+	case ev.EventType == protocol.EventSessionCompleted:
+		_, err = h.store.MoveTurn(ctx, it.SessionID, domain.SessionCompleted, domain.SlotReleased, "completed", domain.SessionOutcomeUnknown, domain.SessionInterrupted)
 		return err
 	}
-	runs, err := h.store.TriggerRuns(ctx, it.Firing.Trigger)
-	if err != nil {
+	return closeLeft(ctx, h, it)
+}
+
+// closeLeft says in the conversation of such a run which device does it by now. Nothing else
+// is changed but what was still open there.
+func closeLeft(ctx context.Context, h *Hub, it store.MissionMailboxItem) error {
+	th, err := h.store.GetThread(ctx, it.ThreadID)
+	runs, e := h.store.TriggerRuns(ctx, it.Firing.Trigger)
+	if err = cmp.Or(err, e); err != nil {
 		return err
 	}
 	how := say.T("已停止。")
-	if i := slices.IndexFunc(runs, func(r store.TriggerRun) bool { return r.Message == it.Firing.Message }); i > 0 && runs[i-1].Node != sess.NodeID {
+	if i := slices.IndexFunc(runs, func(r store.TriggerRun) bool { return r.Message == it.Firing.Message }); i > 0 && runs[i-1].Node != it.NodeID {
 		how = say.T("已由 %s 接手，停下了。", nameOfDevice(ctx, h, runs[i-1].Node))
 	}
-	_, _ = h.store.MoveTurn(ctx, sess.ID, domain.SessionInterrupted, domain.SlotReleased, "interrupted", domain.SessionOutcomeUnknown, domain.SessionWaitingApproval)
-	retireApprovals(ctx, h, sess.ID, domain.SessionInterrupted)
-	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, "interrupted", h.now())
+	_, _ = h.store.MoveTurn(ctx, it.SessionID, domain.SessionInterrupted, domain.SlotReleased, "interrupted", domain.SessionOutcomeUnknown, domain.SessionWaitingApproval)
+	retireApprovals(ctx, h, it.SessionID, domain.SessionInterrupted)
+	_, _ = h.store.FinalizeRunningToolRuns(ctx, it.SessionID, "interrupted", h.now())
 	// Its number keeps it from being said twice.
-	_, _ = h.store.AppendMessage(ctx, domain.Message{ID: domain.MessageID("msg_left_" + id), ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
-		SenderType: "system", SenderID: "hub", Direction: "internal", Content: say.T("之前在 %s 上的那一轮%s", nameOfDevice(ctx, h, sess.NodeID), how)})
+	_, _ = h.store.AppendMessage(ctx, domain.Message{ID: domain.MessageID("msg_left_" + it.ID), ChatID: th.ChatID, ThreadID: th.ID, SessionID: it.SessionID,
+		SenderType: "system", SenderID: "hub", Direction: "internal", Content: say.T("之前在 %s 上的那一轮%s", nameOfDevice(ctx, h, it.NodeID), how)})
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
 	return nil
 }
 
