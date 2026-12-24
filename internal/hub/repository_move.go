@@ -193,9 +193,9 @@ func whoGoesOn(ctx context.Context, h *Hub, sess domain.Session, at []repoLocati
 	return node, runs, among[node.ID].dir, err
 }
 
-// goesOn reports whether a turn that has ended goes on elsewhere, because its
+// goesElsewhere reports whether a turn that has ended goes on elsewhere, because its
 // executor asked for that.
-func goesOn(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, command string, input turnInput) bool {
+func goesElsewhere(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, command string, input turnInput) bool {
 	raw, err := h.store.GetSystemState(ctx, goingKey(sess.ID))
 	if err != nil || raw == "" {
 		return false
