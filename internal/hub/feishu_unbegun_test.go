@@ -144,8 +144,12 @@ func TestStopsASentenceThatIsStillToBegin(t *testing.T) {
 		"在飞书发 /stop": func(d *refusedDesk) {
 			tellFeishu(d.T, d.h, "om_s", "/stop")
 			d.reads("om_s", "DONE", "已停止。")
-			if got := d.mock.under("om_s"); !strings.Contains(got, "停的是「") {
-				d.Error(got)
+			about := "停的是「" + waitingIn(d.T, d.h, d.thread)[0].Text // not what was done before
+			if about == "停的是「把标题改短" {
+				about = "停的是「整理值班手册 · 把标题改短"
+			}
+			if got := d.mock.under("om_s"); !strings.Contains(got, about) {
+				d.Errorf("not %s in %s", about, got)
 			}
 		},
 		"网页上的停止": func(d *refusedDesk) { mustStop(d.T, d.h, d.thread, "停止") },
@@ -187,6 +191,58 @@ func TestStopsAPageSentenceThatIsStillToBegin(t *testing.T) {
 	d.followup("POST", "/resend")
 	d.mac.answers(d.mac.taken(2), "改短了")
 	d.goesOnAfter(2)
+}
+
+// "继续" after a stop means what was stopped, also if no executor has heard of it.
+// A sentence that waits for a busy device and one that waits for a free place both
+// read "已停止，还没开始做。".
+func TestGoOnMeansWhatWasStoppedBeforeItBegan(t *testing.T) {
+	const pointed = "还没交给你就被他停下了"
+	goesOn := func(t *testing.T, d *refusedDesk, turns int, words string) {
+		t.Helper()
+		tellFeishu(t, d.h, "om_go", "继续")
+		cmd := d.mac.taken(turns + 1)
+		if !strings.HasPrefix(cmd.UserPrompt, "继续") || !strings.Contains(cmd.UserPrompt, "「"+words) || !strings.Contains(cmd.UserPrompt, pointed) {
+			t.Errorf("sent %q", cmd.UserPrompt)
+		}
+		if strings.Contains(cmd.LedgerBlock, "上一轮怎么结束") && !strings.Contains(cmd.LedgerBlock, words) {
+			t.Errorf("what it did before that was finished, but it reads %s", cmd.LedgerBlock)
+		}
+		d.mac.answers(cmd, "这就去做")
+		d.reads("om_go", "DONE", "这就去做")
+		if msgs, err := d.h.store.ListMessages(t.Context(), d.thread, 50); err != nil || slices.ContainsFunc(msgs, func(m domain.Message) bool { return strings.Contains(m.Content, pointed) }) {
+			t.Errorf("he reads the note himself: %+v %v", msgs, err)
+		}
+		d.says("om_after", "顺便看下日期") // it has heard of it now
+		after := d.mac.taken(turns + 2)
+		if strings.Contains(after.UserPrompt, pointed) {
+			t.Errorf("points at it once more: %q", after.UserPrompt)
+		}
+	}
+	t.Run("设备太忙", func(t *testing.T) {
+		eachDesk(t, func(t *testing.T, shows, first bool) {
+			d, _, turns := waitingDesk(t, shows, first)
+			words := waitingIn(t, d.h, d.thread)[0].Text
+			tellFeishu(t, d.h, "om_s", "/stop")
+			d.busy(false)
+			goesOn(t, d, turns, words)
+		})
+	})
+	t.Run("排着队", func(t *testing.T) {
+		eachView(t, func(t *testing.T, shows bool) {
+			d := newRefusedDesk(t, shows, false)
+			oneAtATime(t, d.h)
+			d.mac.answers(d.mac.taken(1), "手册分三章")
+			d.reads("om_a", "DONE", "手册分三章")
+			chat(t, d.h, "核对发布清单", map[string]string{"harness": "cc"})
+			other := d.mac.taken(2)
+			d.says("om_b", "把标题改短")
+			waitForCondition(t, 5*time.Second, func() bool { return d.mock.mark("om_b") == "OneSecond" }, "it to queue")
+			mustStop(t, d.h, d.thread, "已停止")
+			d.mac.answers(other, "核对完了")
+			goesOn(t, d, 2, "把标题改短")
+		})
+	})
 }
 
 // "重试" on its card means this sentence and not the one before it, which is the
@@ -303,6 +359,48 @@ func TestASentenceWaitsAlsoForWhoeverTakesItOver(t *testing.T) {
 			})
 		}
 	}
+}
+
+// "停" while it waits for the second executor said that nothing was running, and then
+// it went out.
+func TestStopsASentenceThatWaitsForWhoeverTakesItOver(t *testing.T) {
+	eachView(t, func(t *testing.T, shows bool) {
+		d := newRefusedDesk(t, shows, false)
+		if w := webCall(t, d.h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
+			t.Fatal(w.Body)
+		}
+		first := d.mac.taken(1)
+		d.mac.works(first, "cli-1")
+		d.busy(true)
+		d.mac.fails(first, domain.ErrRateLimit, "429")
+		if other := d.mac.dispatched(2); other.Harness == first.Harness {
+			t.Fatal("wrong fixture: nobody took it over")
+		}
+		waitForCondition(t, 3*time.Second, func() bool { return len(waitingIn(t, d.h, d.thread)) == 1 && d.h.AtRest(t.Context(), d.thread) }, "it to wait")
+		tellFeishu(t, d.h, "om_s", "/stop")
+		d.reads("om_s", "DONE", "停的是「整理值班手册」。已停止。")
+		d.staysPut()
+		d.goesOnAfter(1)
+	})
+}
+
+// Feishu may be connected anew while a card is open, and the row of its message is
+// then open anew too. The card has to close that one, or the next Hub says the answer
+// once more.
+func TestFeishuCardClosesTheRowThatIsOpenAnew(t *testing.T) {
+	eachView(t, func(t *testing.T, shows bool) {
+		d, _, turns := waitingDesk(t, shows, true)
+		d.begins()
+		if _, err := d.h.store.ReopenOutbox(t.Context(), d.row("om_a")); err != nil {
+			t.Fatal(err)
+		}
+		d.mac.answers(d.free(turns+1), "手册分三章")
+		d.reads("om_a", "DONE", "手册分三章")
+		waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, d.h)) == 0 }, "the row to be closed")
+		if n := timesTold(d.mock, "手册分三章"); n != 1 {
+			t.Fatalf("said %d times", n)
+		}
+	})
 }
 
 // slowlyUnsent has a sentence given back, and Feishu does not come to an end with

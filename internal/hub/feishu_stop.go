@@ -126,10 +126,15 @@ func (m *feishuLiveManager) stopSaid(thread domain.ThreadID) {
 // for it. A few words say little without the matter they were about.
 func nameOfWork(ctx context.Context, h *Hub, th domain.Thread) string {
 	title := cleanThreadTitle(th.Title)
+	_, waits, _ := toBegin(ctx, h, th.ID)
+	asked := []string{waits.Text}
 	turns, _ := currentTurns(ctx, h, th.ID)
 	for _, d := range turns {
 		var said string
-		_ = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND sender_type='user' AND sender_id<>'handoff' AND recalled=0`, d.Item.InputID).Scan(&said)
+		_ = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND sender_type='user' AND recalled=0`, beganBy(ctx, h, d.Item.InputID)).Scan(&said)
+		asked = append(asked, said)
+	}
+	for _, said := range asked {
 		if said = cleanThreadTitle(said); said == "" || said == say.T(feishuOnlyParts) {
 			continue
 		}
