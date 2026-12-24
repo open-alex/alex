@@ -278,12 +278,14 @@ test("发送还没返回就离开又回来，按钮是灰的，再按回车也�
   await expect.poll(() => Boolean(held)).toBe(true);
   await go(page, "/nodes");
   await page.goBack();
-  await expect(box(page)).toHaveValue("只要一次");
+  await expect(page.locator("[data-sending]")).toContainText("只要一次");
+  await expect(box(page)).toHaveValue("");
+  await box(page).fill("后来写的");
   await expect(button(page, "发送消息")).toBeDisabled();
   await box(page).press("Enter");
   await held.continue();
   await expect(answer(page, "只要一次")).toBeVisible();
-  await expect(box(page)).toHaveValue("");
+  await expect(box(page)).toHaveValue("后来写的");
   expect(prompts).toEqual(["只要一次"]);
 });
 
