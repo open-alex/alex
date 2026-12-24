@@ -1624,7 +1624,7 @@ func TestReleaseNeverTakesWhatIsKnownToFail(t *testing.T) {
 // and an impatient hand presses twice. Whenever the second one comes, the station is
 // brought back, the script ends, and the next one can begin.
 func TestReleaseSurvivesASignalThatComesTwice(t *testing.T) {
-	storm := strings.Repeat("3 ", 300)
+	storm := strings.Repeat("0.05 ", 5000)
 	for at, pauses := range map[string][]string{
 		"bootout node 1":  {"0.6", "5", "8", "12", storm},
 		"bootout hub 1":   {"0.6", "5", "8", "12", storm},
@@ -1654,6 +1654,33 @@ func TestReleaseSurvivesASignalThatComesTwice(t *testing.T) {
 			}
 			s.expectLive(built.next)
 		})
+	}
+}
+
+// Python runs a handler between any two steps: also when it holds a lock of its own,
+// or when the station is about to be brought back. If the handler raises just then,
+// the lock stays closed for good, or the station stays down. That moment is too short
+// to be hit from outside, so this looks at the handler that main puts in place.
+func TestReleaseOnlyNotesASignal(t *testing.T) {
+	out, err := exec.Command("python3", "-Bu", "-c", `
+import os, signal, sys
+sys.path.insert(0, sys.argv[1])
+import release
+sys.argv = ["release.py", "--site", "/nowhere/site.json", "--evidence", "/nowhere"]
+try:
+    release.main()
+except FileNotFoundError:
+    pass
+for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+    os.kill(os.getpid(), number)
+print("still here")
+with release.uninterrupted():
+    release.checkpoint()
+print("still here")
+release.checkpoint()
+`, filepath.Join(built.repo, "scripts")).CombinedOutput()
+	if err == nil || string(out) != "still here\nstill here\n收到信号 1\n" {
+		t.Errorf("%v\n%s", err, out)
 	}
 }
 
