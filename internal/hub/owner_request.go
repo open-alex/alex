@@ -551,7 +551,7 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 		if q.made = true; reminder {
 			goal, milestones = q.Instruction, nil
 		}
-		title := shorten(cmp.Or(cleanThreadTitle(c.turn.Text), goal), 48) // he finds it again by what he said
+		title := cmp.Or(titleFrom(c.turn.Text), titleFrom(goal)) // the conversation is called that too, see progress
 		m, err := c.h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: title}, goal, milestones, project.ID, c.th.ID)
 		if err != nil {
 			return none, err

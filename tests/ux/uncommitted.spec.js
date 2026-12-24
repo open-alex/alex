@@ -265,7 +265,8 @@ test.describe("从域名", () => {
       await expect(page.getByText("没提交的文件 ·")).toHaveCount(0);
     });
     await page.goto("/progress");
-    await expect(page.getByText("计算结果改对").first()).toBeVisible();
+    await page.getByText("待开始 · 1").click();
+    await expect(page.locator("[data-progress-state=idle] article")).toContainText("计算结果改对");
     await expect(page.getByText(/没有检查和提交|没提交/)).toHaveCount(0);
     await page.goto(goal);
     await expect(done).toBeEnabled();
