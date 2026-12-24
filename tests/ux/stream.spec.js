@@ -278,6 +278,33 @@ test.describe(() => {
   let service;
   test.afterEach(() => { service?.close(); service = undefined; });
 
+  test("写着的时候打开对话，读它的工夫又写出来的几句不会缺", async ({ page, request, site }) => {
+    const laptop = await connect(site.hub, "laptop", await pair(request, "laptop"));
+    const { thread_id } = await (await request.post("/api/v1/chat/send", { data: { prompt: "接着往下写", harness: "fake" } })).json();
+    const turn = await laptop.turn();
+    let n = 0;
+    const write = () => laptop.report(turn, "assistant.delta", { text: "第 " + ++n + " 段。\n\n" });
+    write();
+    const { promise: reading, resolve: release } = Promise.withResolvers();
+    let read = "";
+    await page.route("**/api/v1/threads/" + thread_id, async (route) => {
+      const response = await route.fetch();
+      read = (await response.json()).live_draft ?? "";
+      await reading;
+      await route.fulfill({ response }).catch(() => {});
+    });
+    await page.goto("/c/" + thread_id);
+    await expect.poll(() => read).toContain("第 1 段。");
+    write();
+    await expect.poll(() => read, "接不上的一句到了，就再读一遍").toContain("第 2 段。");
+    write();
+    await expect.poll(async () => (await (await request.get("/api/v1/threads/" + thread_id)).json()).live_draft).toContain("第 3 段。");
+    await page.waitForTimeout(300);
+    release();
+    for (const i of [1, 2, 3]) await expect(page.getByText("第 " + i + " 段。", { exact: true })).toBeVisible();
+    laptop.leave();
+  });
+
   for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
     test.describe(() => {
       test.use({ entry });

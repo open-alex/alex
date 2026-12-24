@@ -45,6 +45,7 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
     if (!thread) return;
     let frame = 0;
     let recovering = false;
+    let again = false;
     let closed = false;
     const show = () => {
       cancelAnimationFrame(frame);
@@ -67,11 +68,14 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
       });
       if (!closed) return qc.invalidateQueries({ queryKey });
     };
+    // Words that came while it was being read may not be in what was read.
     const recover = () => {
+      again = recovering;
       if (recovering) return;
       recovering = true;
       void refreshDetail().finally(() => {
         recovering = false;
+        if (again && !closed) recover();
       });
     };
     /** What comes next is another piece. The one on the page stays until it can be read. */
