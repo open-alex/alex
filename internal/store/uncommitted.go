@@ -3,7 +3,6 @@ package store
 import (
 	"cmp"
 	"encoding/json"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -29,7 +28,6 @@ type Uncommitted struct {
 	Hold     Hold                   `json:"hold,omitempty"`
 	Why      string                 `json:"why,omitempty"`    // the same for the owner
 	Look     bool                   `json:"look,omitempty"`   // they may be different by now, so look first
-	Status   string                 `json:"status,omitempty"` // the answer of git status that led to the last look
 	Ask      []string               `json:"ask,omitempty"`    // files that are committed only if the owner says so
 	Later    []string               `json:"later,omitempty"`  // of these, the ones that were written to while no turn ran
 	Agreed   []string               `json:"agreed,omitempty"` // he has
@@ -128,13 +126,9 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made
 		return false, ""
 	}
 	asked := was.Ask
-	if was.Unnamed { // by an earlier version, say. What the device cannot tell is for the owner to say
-		if was.Files, was.Marks = slices.Sorted(maps.Keys(f.KnownAs)), f.KnownAs; f.KnownAs == nil {
-			was.Files = without(f.Left, without(f.Made, f.Found))
-		}
-		if f.KnownAs == nil || was.Change.DirtyStart {
-			asked = was.Files
-		}
+	if was.Unnamed { // by an earlier version, say. Which of them are of the goal is for the owner to say
+		was.Files = without(f.Left, without(f.Made, f.Found))
+		asked = was.Files
 	}
 	next, base := was, cmp.Or(was.Change.Base, ch.Base)
 	checked := slices.ContainsFunc(c.Evidence, func(ev CheckResult) bool { return ev.Passed && ev.Commit == f.Head })
@@ -175,9 +169,7 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made
 	next.Later = without(within(union(was.Later, later), next.Ask), f.Taken)
 	next.Marks = map[string]string{}
 	for _, name := range union(next.Files, next.Agreed) {
-		if next.Marks[name] = f.LeftAs[name]; len(c.Unseen) > 0 && was.Marks[name] != "" {
-			next.Marks[name] = was.Marks[name] // from before the turn that is still to be told of
-		}
+		next.Marks[name] = f.LeftAs[name]
 	}
 	if next.Hold == HoldAsk && !slices.Equal(next.Ask, was.Ask) {
 		next.Why = "" // that was about other files

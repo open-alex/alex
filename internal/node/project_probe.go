@@ -38,7 +38,7 @@ func (d *Daemon) projectProbe(ctx context.Context, q protocol.ProjectProbe) (pro
 	defer cancel()
 	switch q.Kind {
 	case protocol.ProbeChanges:
-		if out.ProjectReport, err = d.lookAt(ctx, q); err != nil {
+		if out.ProjectReport, err = d.lookAt(ctx, root, q.Session, q.Since); err != nil {
 			err = errors.New(inGitsWords(err))
 		}
 		return out, err

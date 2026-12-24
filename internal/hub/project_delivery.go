@@ -66,9 +66,7 @@ func (h *Hub) observeProject(ctx context.Context, req SendRequest, th domain.Thr
 		if u = c.Uncommitted; err != nil || !u.Open() || !u.At(node, project.Repository) {
 			u = nil
 		} else {
-			if p.ObserveSince = u.Change.Base; u.Unnamed {
-				p.ObserveTree = u.Change.After
-			}
+			p.ObserveSince = u.Change.Base
 		}
 	}
 	if domain.NormalizePermissionMode(p.PermissionMode) == domain.PermBypass {

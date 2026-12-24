@@ -13,7 +13,6 @@ type ProjectProbe struct {
 	Name       string           `json:"name,omitempty"`
 	Session    domain.SessionID `json:"session_id,omitempty"` // whose last turn to name the files of
 	Since      string           `json:"since,omitempty"`      // the commit that the files on record are not in
-	Tree       string           `json:"tree,omitempty"`       // how they were last seen, if the record does not name them
 }
 type ProbeResult struct {
 	Subject string `json:"subject,omitempty"`

@@ -947,7 +947,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 				}
 			}
 			if worktreePath == "" && root == p.ObserveRepo && d.observedCheckout(p) {
-				observed, err = observe(ctx, protocol.ProjectProbe{Repository: root, Since: p.ObserveSince, Tree: p.ObserveTree}, snapshot, cut)
+				observed, err = observe(ctx, root, p.ObserveSince, snapshot, cut)
 				if err != nil {
 					fail(say.Errorf("看不清目录里有哪些改动，这一轮没有开始，原因是「%s」", inGitsWords(err)))
 					return

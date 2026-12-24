@@ -123,7 +123,7 @@ func TestATurnInTheMiddleOfAMerge(t *testing.T) {
 
 	r.d.grant.AcceptanceTests = ""
 	job := func() protocol.ProjectResult {
-		now, err := r.d.lookAt(t.Context(), protocol.ProjectProbe{Repository: r.repo})
+		now, err := r.d.lookAt(t.Context(), r.repo, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +149,7 @@ func TestAChangeThatCouldNotBeToldIsToldOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		was, err := observe(t.Context(), protocol.ProjectProbe{Repository: r.repo}, commit, "")
+		was, err := observe(t.Context(), r.repo, "", commit, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -263,7 +263,7 @@ func TestARepositoryInsideHasOneName(t *testing.T) {
 // is in it tells, even if git has long thrown away the snapshots.
 func TestTheDeviceSaysWhatIsInTheFiles(t *testing.T) {
 	t.Parallel()
-	r, git := newHostedRig(t)
+	r, _ := newHostedRig(t)
 	was := r.ends("echo two >> 账单.md; echo x > new.txt", protocol.EventSessionCompleted)
 	quiet := r.ends("true", protocol.EventSessionCompleted)
 	if !maps.Equal(quiet.Files.FoundAs, was.Files.LeftAs) || len(was.Files.LeftAs) != 2 || len(was.Files.FoundAs) != 0 {
@@ -274,23 +274,6 @@ func TestTheDeviceSaysWhatIsInTheFiles(t *testing.T) {
 	next := r.ends("echo three >> 账单.md", protocol.EventSessionCompleted).Files
 	if next.FoundAs["账单.md"] == was.Files.LeftAs["账单.md"] || next.FoundAs["new.txt"] != was.Files.LeftAs["new.txt"] || next.FoundAs["账单.md"] == next.LeftAs["账单.md"] {
 		t.Fatalf("found %v, left %v, and before %v", next.FoundAs, next.LeftAs, was.Files.LeftAs)
-	}
-
-	// An older record has only the tree that the first turn left.
-	ask := func(tree string) protocol.ProjectFiles {
-		t.Helper()
-		msg := r.reply(r.send(protocol.MethodProjectProbe, protocol.ProjectProbe{Repository: r.repo, Kind: protocol.ProbeChanges, Since: git("rev-parse", "HEAD"), Tree: tree}))
-		var out protocol.ProbeResult
-		if msg.Error != nil || json.Unmarshal(msg.Result, &out) != nil {
-			t.Fatalf("%v %s", msg.Error, msg.Result)
-		}
-		return *out.Files
-	}
-	if got := ask(was.Change.After); !maps.Equal(got.KnownAs, was.Files.LeftAs) || len(got.Left) != 3 {
-		t.Fatalf("%v", got)
-	}
-	if got := ask(strings.Repeat("1", 40)); got.KnownAs != nil || len(got.Left) != 3 {
-		t.Fatalf("%v", got)
 	}
 }
 
@@ -322,7 +305,7 @@ func TestTheDeviceSaysWhoCommittedAFile(t *testing.T) {
 	}
 	put(t, repo, "b.go", "package check\n\n// more\n")
 	git("commit", "-qam", "more of his")
-	got, err := d.lookAt(t.Context(), protocol.ProjectProbe{Repository: repo, Since: base})
+	got, err := d.lookAt(t.Context(), repo, "", base)
 	if want := map[string]string{"a.go": q.ID, "b.go": "", "c.go": ""}; err != nil || !maps.Equal(got.Files.Later, want) {
 		t.Fatalf("%v %v", got.Files, err)
 	}
@@ -354,7 +337,7 @@ func TestTheDeviceSaysWhyItCannotTell(t *testing.T) {
 // changeNow is a job for everything in the checkout as a turn leaves it.
 func changeNow(t *testing.T, d *Daemon, repo string, agreed ...string) protocol.ProjectJob {
 	t.Helper()
-	r, err := d.lookAt(t.Context(), protocol.ProjectProbe{Repository: repo})
+	r, err := d.lookAt(t.Context(), repo, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

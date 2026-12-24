@@ -143,41 +143,6 @@ func TestTwoTurnsThatNobodyToldOf(t *testing.T) {
 	s.refuses(mid, "login.go、title.go")
 }
 
-// What such a turn wrote was not somebody else, though the one after it, in another
-// conversation, finds the file different from how it was last seen.
-func TestAnUnheardTurnIsNotSomebodyElse(t *testing.T) {
-	s := newSite(t)
-	tid, mid := underCheck(s)
-	s.checks("review")
-	s.settle()
-	other := atHome(t, s.h, "登录页还差什么", nil).ThreadID
-	s.settle()
-	s.ends(s.running(), "done")
-	if code, body := s.onPage(mid, "threads", map[string]any{"thread_id": other}); code != 200 {
-		t.Fatalf("%d %s", code, body)
-	}
-	s.checks("")
-	turn := s.turn(tid, "接着做")
-	s.edit("login.go", "3")
-	s.stuck, s.mute = true, true
-	s.ends(turn, "failed")
-	turn = s.turn(other, "标题也改短")
-	s.edit("title.go", "短")
-	s.ends(turn, "done")
-	s.clears()
-	if u := s.control(mid).Uncommitted; !slices.Equal(u.Files, []string{"login.go", "title.go"}) || len(u.Ask) > 0 {
-		t.Fatalf("%+v", u)
-	}
-	if c := s.control(mid); c.Phase != "checking" { // for that one went well, so there is nothing left half done
-		t.Fatalf("停在 %s：%s", c.Phase, c.Detail)
-	}
-	s.checks("passed")
-	s.settle()
-	if left := s.left(); len(left) > 0 {
-		t.Fatalf("%v 还没提交", left)
-	}
-}
-
 // A device that starts again in the middle of a turn comes back without it, and
 // never says how it ended. What it had changed by then is still there.
 func TestATurnTheDeviceLost(t *testing.T) {
@@ -1281,31 +1246,6 @@ func TestACheckoutTheDeviceCannotMakeOut(t *testing.T) {
 	}
 }
 
-// Some turns are not to be followed by a check, however well they end. That is so too
-// when it is only known later what they changed.
-func TestAFinishedTurnThatIsNotCheckedLater(t *testing.T) {
-	for name, st := range map[string]struct{ mode, why string }{
-		"完全放开": {"bypass", "这一轮完全放开，改了 1 个文件，没有检查和提交：login.go"},
-		"目标变了": {"default", "login.go 改了还没有检查和提交"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newSite(t)
-			tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
-			s.ends(turn, "done")
-			_, turn = s.says(tid, "接着做", map[string]any{"permission_mode": st.mode})
-			s.edit("login.go", "2")
-			if name == "目标变了" {
-				s.revises(mid, "登录页上线，含找回密码")
-			}
-			s.dark = "Permission denied"
-			s.ends(turn, "done")
-			s.clears()
-			s.wants(mid, "等你", "review", st.why)
-		})
-	}
-}
-
 // Nor does he have to wait at all once he says something in the conversation, or
 // something else happens there.
 func TestTheDeviceIsAskedAgainRightAway(t *testing.T) {
@@ -1316,7 +1256,6 @@ func TestTheDeviceIsAskedAgainRightAway(t *testing.T) {
 			s.edit("login.go", "4")
 			s.ends(turn, "done")
 		},
-		"又丢了一轮": func(s *site, tid domain.ThreadID) { s.loses(s.turn(tid, "接着做")) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1337,33 +1276,6 @@ func TestTheDeviceIsAskedAgainRightAway(t *testing.T) {
 			s.wants(mid, "正在做", "checking", "正在独立检查")
 		})
 	}
-}
-
-// Git status may have been told to say nothing of a file that was changed. One full
-// look settles that, and not one every minute.
-func TestAFileThatGitStatusDoesNotName(t *testing.T) {
-	s := newSite(t)
-	_, mid := underCheck(s)
-	s.checks("review")
-	s.settle()
-	s.unlisted = "login.go"
-	before, was := s.looks(), s.control(mid).Generation
-	s.ticks(time.Hour)
-	if n := s.looks() - before; n > 1 {
-		t.Errorf("一小时里全量看了 %d 次", n)
-	}
-	settled := s.control(mid).Generation
-	s.ticks(time.Hour)
-	if now := s.control(mid).Generation; now != settled {
-		t.Errorf("什么都没发生，记录却从 %s 写到 %s、%s", was, settled, now)
-	}
-	s.edit("login.go", "1") // back as it was, which git status cannot say either
-	s.edit("notes.md", "本人另一份")
-	s.ticks(time.Minute)
-	if u := s.control(mid).Uncommitted; u != nil {
-		t.Errorf("%+v", u)
-	}
-	s.wants(mid, "待开始", "idle", "改动已经回到原样")
 }
 
 // A sentence without a goal has nothing to remember such a turn by. The owner is told
@@ -1407,79 +1319,34 @@ func (s *site) asBefore(mid domain.MissionID, dirty bool) {
 	}
 }
 
-// Such a record is of the files that were there then. What the owner has written
-// since is not of the goal, whatever Alex does next.
+// Such a record does not say which files were of the goal. They are all named to the
+// owner, and nothing is committed before he agrees to what he was told.
 func TestARecordFromTheVersionBefore(t *testing.T) {
 	for name, st := range map[string]struct {
+		dirty   bool
 		verdict string
 		next    func(s *site, tid domain.ThreadID)
 	}{
-		"正在检查":     {"", func(*site, domain.ThreadID) {}},
-		"没通过，让它再查": {"review", func(s *site, tid domain.ThreadID) { s.says(tid, "重新检查", nil) }},
-		"没通过，接着做": {"review", func(s *site, tid domain.ThreadID) {
+		"正在检查，本人又写了别的": {next: func(s *site, _ domain.ThreadID) { s.edit("notes.md", "本人又写了一段") }},
+		"没通过，让它再查":     {verdict: "review", next: func(s *site, tid domain.ThreadID) { s.says(tid, "重新检查", nil) }},
+		"没通过，接着做": {verdict: "review", next: func(s *site, tid domain.ThreadID) {
 			turn := s.turn(tid, "接着做")
 			s.edit("title.go", "短")
 			s.ends(turn, "done")
 		}},
-	} {
-		for _, wrote := range []string{"notes.md", "login.go", ""} {
-			t.Run(name+"/本人写了"+wrote, func(t *testing.T) {
-				t.Parallel()
-				s := newSite(t)
-				tid, mid := underCheck(s)
-				s.checks(st.verdict)
-				s.settle()
-				s.asBefore(mid, false)
-				if wrote != "" {
-					s.edit(wrote, "本人写到一半")
-				}
-				s.checks("passed")
-				st.next(s, tid)
-				s.settle()
-				if wrote == "login.go" {
-					s.wants(mid, "等你", "review", "这件事改完以后，login.go 又被改过")
-					if len(s.took) > 0 {
-						t.Fatalf("没问就提交了 %v", s.took)
-					}
-					return
-				}
-				s.wants(mid, "等你", "confirm", "检查通过，已提交")
-				if left := s.left(); strings.Join(left, "") != wrote {
-					t.Fatalf("没提交的 %v", left)
-				}
-			})
-		}
-	}
-}
-
-// Where not even the device can tell, or his own files lay there from the start,
-// they are all named to him first. Saying yes before that is not enough.
-func TestAnUnclearRecordFromTheVersionBefore(t *testing.T) {
-	for name, st := range map[string]struct{ dirty, early bool }{
-		"开工前就有没提交的":         {dirty: true},
-		"开工前就有没提交的，没看清就让它查": {dirty: true, early: true},
-		"那时的快照已经没了":         {early: true},
+		"开工前就有没提交的":         {verdict: "review", dirty: true, next: func(*site, domain.ThreadID) {}},
+		"开工前就有没提交的，没看清就让它查": {verdict: "review", dirty: true, next: func(s *site, tid domain.ThreadID) { s.says(tid, "检查并提交", nil) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newSite(t)
 			tid, mid := underCheck(s)
-			s.edit("notes.md", "本人另一份")
-			turn := s.turn(tid, "接着做")
-			s.edit("login.go", "3")
-			s.checks("review")
-			s.ends(turn, "done")
+			s.checks(st.verdict)
+			s.settle()
 			s.asBefore(mid, st.dirty)
-			if !st.dirty {
-				s.mu.Lock()
-				clear(s.seen)
-				s.mu.Unlock()
-				s.edit("notes.md", "本人又写了一段")
-			}
+			s.edit("notes.md", "本人写到一半")
 			s.checks("passed")
-			if st.early {
-				s.says(tid, "检查并提交", nil)
-			}
+			st.next(s, tid)
 			s.settle()
 			s.wants(mid, "等你", "review", "login.go、notes.md 里可能有不是这件事改的内容")
 			if len(s.took) > 0 {

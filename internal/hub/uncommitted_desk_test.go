@@ -86,7 +86,6 @@ type site struct {
 	by        map[string]string // the job that committed a file last, or nothing if that was the owner
 	slow      bool              // so does a commit
 	mute      bool              // the next turn ends without a word of what it changed
-	unlisted  string            // git status has been told to say nothing of this file
 	dark      string            // why git cannot take a snapshot of the checkout
 	stuck     bool              // git fails when the device is asked
 
@@ -121,7 +120,7 @@ func (s *site) commit() string {
 	return s.head
 }
 
-func (s *site) named(since, tree string) *protocol.ProjectFiles {
+func (s *site) named(since string) *protocol.ProjectFiles {
 	s.seen[s.now.tree()] = maps.Clone(s.now)
 	f := &protocol.ProjectFiles{Head: s.head, Branch: "main", Left: s.now.differs(s.committed)}
 	f.LeftAs = s.now.contents(f.Left)
@@ -132,15 +131,12 @@ func (s *site) named(since, tree string) *protocol.ProjectFiles {
 		}
 		f.Taken = within(f.Left, slices.Collect(maps.Keys(f.Later)))
 	}
-	if was := s.seen[tree]; was != nil {
-		f.KnownAs = was.contents(was.differs(s.at[since]))
-	}
 	return f
 }
 
 // report is what it says at the end of a turn.
 func (s *site) report(turn *aTurn, base files) protocol.ProjectReport {
-	r := protocol.ProjectReport{Files: s.named(turn.cmd.ObserveSince, turn.cmd.ObserveTree), Change: &protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: turn.head,
+	r := protocol.ProjectReport{Files: s.named(turn.cmd.ObserveSince), Change: &protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: turn.head,
 		Before: turn.before.tree(), After: turn.after.tree(), DirtyStart: len(turn.before.differs(base)) > 0}}
 	if turn.head != s.head {
 		r.Change.Conflict = "执行期间分支或提交已变化，请先核对实际产出"
@@ -168,10 +164,8 @@ func (s *site) answer(msg protocol.WireMessage) any {
 		if s.stuck {
 			return &protocol.WireError{Code: -32003, Message: "exit status 128"}
 		}
-		out := protocol.ProbeResult{ProjectReport: protocol.ProjectReport{Files: s.named(q.Since, q.Tree)}}
-		if q.Kind == protocol.ProbeStatus {
-			out.Files.Left = without(out.Files.Left, []string{s.unlisted})
-		} else {
+		out := protocol.ProbeResult{ProjectReport: protocol.ProjectReport{Files: s.named(q.Since)}}
+		if q.Kind != protocol.ProbeStatus {
 			now := s.now.tree()
 			out.Change = &protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: s.head, Before: now, After: now}
 			for _, turn := range s.turns {

@@ -134,7 +134,6 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		case r.Files == nil && r.Change.Conflict != "":
 			u.Hold, u.Why = store.HoldBlocked, say.T("%s。", r.Change.Conflict)
 		}
-		c.Loose = c.Loose && u.Hold != "" // a turn that ends well goes on from whatever broke off before it
 	} else if repair && outcome == "done" {
 		u.Why = say.T("返修没有产生新改动，已停止重复检查。")
 	} else if was != nil && !slices.Equal(u.Files, was.Files) {
@@ -173,9 +172,6 @@ func noteUnseen(ctx context.Context, h *Hub, goal domain.Mission, sess domain.Se
 			return nil
 		}
 		return tellUnseen(ctx, h, sess, say.T("%s 看不清这一轮改了哪些文件，原因是「%s」。没有检查，也没有提交，请自己看一眼。", nameOfDevice(ctx, h, sess.NodeID), p.Why))
-	}
-	if c.Blind != nil { // it is worth another look soon
-		c.Blind = &store.Blind{Why: c.Blind.Why, Since: h.now(), Told: c.Blind.Told}
 	}
 	c.Heard(sess.ID)
 	c.Revision, c.Loose, c.Unseen = goal.CurrentRevisionNo, c.Loose || !well, append(c.Unseen, sess.ID)
@@ -506,9 +502,7 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	}
 	q := protocol.ProjectProbe{Kind: protocol.ProbeChanges, Repository: repo, Session: turn.ID}
 	if was != nil {
-		if q.Since = was.Change.Base; was.Unnamed {
-			q.Tree = was.Change.After
-		}
+		q.Since = was.Change.Base
 	}
 	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodProjectProbe, q, h.nodes.patience)
 	var refused *protocol.WireError
@@ -549,9 +543,7 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 		u.Revision = m.CurrentRevisionNo
 	}
 	more := was == nil || !slices.Equal(u.Files, was.Files)
-	if made && half && free(turn) {
-		keepBack(u, store.HoldFree)
-	} else if made && half {
+	if made && half {
 		keepBack(u, store.HoldHalf)
 	} else if more {
 		keepBack(u, u.Hold)
@@ -645,14 +637,6 @@ func watchHeld(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	if c.Blind == nil && got.Files.Head == u.Change.Base && !missing(u.Files) && (u.Hold != store.HoldAsk || !missing(u.Ask)) {
 		return false
 	}
-	// Git may have been told to say nothing of a file. One look at what it does say
-	// is enough then.
-	seen := domain.ComputeHash(slices.Concat([]string{got.Files.Head}, got.Files.Left, []string{""}, u.Files, u.Ask)...)
-	if c.Blind == nil && seen == u.Status {
-		return false
-	}
-	next := *u // for the caller goes on with the old one if there was no look
-	next.Status, c.Uncommitted = seen, &next
 	return lookAgain(ctx, h, mid, c)
 }
 
