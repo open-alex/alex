@@ -8292,8 +8292,8 @@ msgstr "资源与配置"
 #. placeholder {0}: harnessDisplayName(namer.harness)
 #. placeholder {1}: resolveCandidateModelLabel(namer, nodes)
 #: src/pages/ModelsPage.tsx
-msgid "起标题时，你在新对话里说的话和回答的开头会发给 {0} · {1}"
-msgstr "起标题时，你在新对话里说的话和回答的开头会发给 {0} · {1}"
+msgid "起标题时，你在新对话里说的头三句和回答的开头会发给 {0} · {1}"
+msgstr "起标题时，你在新对话里说的头三句和回答的开头会发给 {0} · {1}"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "起点"

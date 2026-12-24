@@ -81,7 +81,7 @@ export function ModelsPage() {
   const titles = !tiersQ.data
     ? ""
     : namer
-      ? t`起标题时，你在新对话里说的话和回答的开头会发给 ${harnessDisplayName(namer.harness)} · ${resolveCandidateModelLabel(namer, nodes)}`
+      ? t`起标题时，你在新对话里说的头三句和回答的开头会发给 ${harnessDisplayName(namer.harness)} · ${resolveCandidateModelLabel(namer, nodes)}`
       : t`这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题`;
 
   // Overall AiBanner verdict
