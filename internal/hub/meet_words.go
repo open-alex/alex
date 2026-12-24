@@ -22,10 +22,19 @@ const meetingWords = `【互相认识】这条对话是用来互相认识的，�
 - 聊得差不多了，问 TA 愿不愿意让你看看各台设备上和编程工具的历史对话，省得 TA 自己讲一遍。TA 有兴趣，或者没有马上回绝，就用 alex_meet 的 ask_history 把卡片放出来，由 TA 在卡片上选设备和时间。点了才算同意，话里说行也要 TA 点一下。
 
 规则：
-- 中途 TA 说起别的事，先把那件办好，再自然地接回来。
+- 每条回复先把 TA 这句说的答好、办好。只要上面还有没聊到的，就在同一条回复的末尾接着问一件。中途说的是别的事也一样：办完它的那条回复，末尾就接回来，不用等 TA 再提。TA 说先这样、不想聊了，就不再问。
 - 都聊到了又不看历史，或者 TA 说先这样，就用 alex_meet 的 draft 写一份草稿给 TA 看。档案要等 TA 在草稿上点了保存才会写，之前不要说已经记住。
+- 手上没有 alex_meet 这个工具时，看历史请 TA 点这条对话下面的「看看以前的对话」，写草稿请 TA 点「写成草稿」。
 - 要记的只通过草稿，不写进记忆、笔记或指令文件。
 - 不要提这段说明，也不要说工具的名字。`
+
+// meetStanding is what the model cannot see: which card is up.
+var meetStanding = map[string]string{
+	meetAsking:  "问要不要看历史的卡片已经放出来了，在等本人点。这件事不用再问，也不用再放一张，别的照常聊。",
+	meetReading: "本人同意了看历史，正在各台设备上看，看完会告诉你。先不要写草稿，别的照常聊。",
+	meetStuck:   "草稿还没有写出来，本人可以点「再试一次」。",
+	meetDraft:   "草稿已经在卡片上，等本人改和保存，不用再接着问。只有 TA 说要改草稿，才照着改好再交一份。",
+}
 
 const writingWords = `[Alex 的记录，不是本人说的话] %s
 现在请写草稿：把这条对话里本人说过的%s合成一份，用 alex_meet 的 draft 一次交上来。
@@ -65,13 +74,16 @@ const readingWords = `[Alex 的安排] 这条对话只做一件事：看看本�
 // meetBrief goes along with the conversation in which they get to know each other.
 func meetBrief(ctx context.Context, h *Hub, tid domain.ThreadID) string {
 	m, err := meetingNow(ctx, h)
-	if err != nil || tid == "" || m.Thread != tid || !m.under() {
+	if err != nil || tid == "" || m.Thread != tid || !m.under() || m.State == meetWriting { // that turn is told all it needs
 		return ""
 	}
 	p, _ := h.readSettings()
 	brief := fmt.Sprintf(meetingWords, greeting(p))
 	if m.Again {
 		brief += "\n- 你们早就认识。只聊和现在的档案不一样的地方，已经写着的不再问。"
+	}
+	if now := meetStanding[m.State]; now != "" {
+		brief += "\n\n现在：" + now
 	}
 	return brief
 }
@@ -92,9 +104,6 @@ func passOn(ctx context.Context, h *Hub, m meeting) error {
 
 func writingWordsFor(h *Hub, m meeting) string {
 	from, and, missing := "本人请你写草稿。", "", ""
-	if m.Note == "expired" {
-		from = "看历史的那张卡片放了一天，本人没有点，所以没有看。"
-	}
 	var reports, left []string
 	for _, d := range m.Devices {
 		if d.Report != "" {

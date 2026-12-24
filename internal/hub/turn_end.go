@@ -178,6 +178,9 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		return false
 	}
 	node, cand, _, err := h.resolveTierCandidateExcluding(ctx, oldSess.Tier, "", "", input.labels, oldSess.NodeID, oldSess.Harness, domain.Session{}, among)
+	if input.onlyTool != "" {
+		node, cand, err = whoHolds(ctx, h, oldSess.NodeID, oldSess.Harness)
+	}
 	if err != nil {
 		return false
 	}
@@ -201,6 +204,8 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		Prompt:               input.text,
 		Labels:               input.labels,
 		modelPrompt:          input.modelPrompt,
+		controlNotice:        input.controlNotice,
+		onlyTool:             input.onlyTool,
 		ownerBinding:         input.ownerBinding,
 		remoteWebOwner:       input.remoteWebOwner,
 		saidAt:               input.saidAt,

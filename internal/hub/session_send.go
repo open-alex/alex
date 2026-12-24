@@ -18,8 +18,14 @@ const sessionSend = "session_send"
 func tellConversation(ctx context.Context, h *Hub, tid domain.ThreadID, channel, notice, words, only string) (SendResult, error) {
 	req := SendRequest{ThreadID: tid, Channel: channel, Prompt: notice, controlNotice: notice, modelPrompt: words, onlyTool: only}
 	req.ownerBinding, req.saidAt = ownersSeat(ctx, h, tid)
-	if last, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil {
+	last, err := h.store.GetLatestSessionByThread(ctx, tid)
+	if err == nil {
 		req.PermissionMode = last.PermissionMode
+	}
+	if only != "" && (!holdsToOne(last.Harness) || !h.nodes.oneTool(last.NodeID)) {
+		if on, who, err := whoHolds(ctx, h, last.NodeID, ""); err == nil {
+			req.NodeName, req.Harness, req.Model, req.Effort = string(on.ID), who.Harness, who.Model, who.Effort
+		}
 	}
 	return h.Send(ctx, req)
 }

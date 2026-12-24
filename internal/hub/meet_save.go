@@ -207,7 +207,7 @@ func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMes
 			return say.Errorf("和档案不一样的每一条，都要在 basis 里写上本人的原话")
 		case q.Action == "draft":
 			draft = slices.DeleteFunc(draft, func(l draftLine) bool { return l.Text != "" && slices.Contains(m.Out, l.Text) })
-			m.State, m.Draft, m.Note, m.Asked = meetDraft, draft, "", 0
+			m.State, m.Draft, m.Note = meetDraft, draft, ""
 		default:
 			return say.Errorf("没有「%s」这个动作", plainLabel(q.Action, 40))
 		}

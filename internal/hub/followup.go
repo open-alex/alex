@@ -204,7 +204,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 			return res, nil
 		}
 	}
-	if len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.Channel != "trigger" && req.onlyTool == "" {
+	if len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.Channel != "trigger" && req.onlyTool == "" && !heldToOne(h, last.ID) {
 		f.Turn = cur.ID
 		req.adding, req.followup, req.message = &f, f.ID, f.Message
 		if into, err := h.startTurn(ctx, req); err == nil {
@@ -219,6 +219,14 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	turns, _, _ = underWay(ctx, h, th.ID)
 	res.StatusText = followupNote(ctx, h, f, turns)
 	return res, nil
+}
+
+// heldToOne tells whether the running turn has a single tool. What the owner says
+// meanwhile could not be done in it.
+func heldToOne(h *Hub, id domain.SessionID) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.turnPrompt[id].onlyTool != ""
 }
 
 // asBefore leaves out settings that only repeat how the conversation is run.

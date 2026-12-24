@@ -664,6 +664,9 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 	if isDispatch && p.OnlyTool != "" && !nh.oneTool(nodeID) {
 		return errOldDevice
 	}
+	if isDispatch && p.OnlyTool != "" && !holdsToOne(p.Harness) {
+		return say.Errorf("这一步只能交给 Codex 或 Claude 来做")
+	}
 	if isDispatch && p.SkillDigest != "" && (!managed || !extended) {
 		return say.Errorf("这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次")
 	}

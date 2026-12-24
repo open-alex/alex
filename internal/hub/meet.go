@@ -47,9 +47,9 @@ type meeting struct {
 	Devices []meetDevice    `json:"devices,omitempty"`
 	Draft   []draftLine     `json:"draft,omitempty"`
 	Note    string          `json:"note,omitempty"` // Alex has to be told this once the conversation is at rest
-	Asked   int             `json:"asked,omitempty"`
 	Saved   time.Time       `json:"saved,omitzero"`
-	Out     []string        `json:"out,omitempty"` // lines he took out of a draft, kept so that they are not offered again
+	Tucked  string          `json:"tucked,omitempty"` // the home page does not show it as long as it is at this step
+	Out     []string        `json:"out,omitempty"`    // lines he took out of a draft, kept so that they are not offered again
 }
 
 type meetDevice struct {
@@ -129,7 +129,7 @@ type meetView struct {
 func (h *Hub) meetHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	m, err := meetingNow(ctx, h)
-	if r.Method == http.MethodGet && err == nil && m.State == "" {
+	if r.Method == http.MethodGet && err == nil && (m.State == "" || m.State == meetOffered) {
 		m, err = offerMeeting(ctx, h)
 	}
 	if r.Method == http.MethodPost && err == nil {
@@ -160,18 +160,23 @@ func (h *Hub) meetHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // offerMeeting greets somebody who is here for the first time, and nobody else.
+// Whoever goes to work without an answer has given one.
 func offerMeeting(ctx context.Context, h *Hub) (meeting, error) {
 	p, err := h.readSettings()
 	if err != nil {
 		return meeting{}, err
 	}
 	var used bool
-	if err = h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM threads)`).Scan(&used); err != nil || used || p.Revision != "new" {
+	err = h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages WHERE sender_type='user' AND sender_id<>'trigger')`).Scan(&used)
+	if err != nil {
 		return meeting{}, err
 	}
+	used = used || p.Revision != "new"
 	return changeMeeting(ctx, h, func(m *meeting) error {
-		if m.State == "" {
+		if m.State == "" && !used {
 			m.State = meetOffered
+		} else if m.State == meetOffered && used {
+			m.State = meetSkipped
 		}
 		return nil
 	})
@@ -207,8 +212,10 @@ func decideMeeting(ctx context.Context, h *Hub, q meetRequest) (meeting, error) 
 			m.State, m.Until, m.Note = meetTalking, time.Time{}, "declined"
 		case q.Action == "enough" && in(meetReading):
 			m.Until = h.now()
+		case q.Action == "tuck" && m.under():
+			m.Tucked = m.State
 		case q.Action == "write" && in(meetTalking, meetStuck):
-			m.State, m.Note, m.Asked = meetWriting, "write", 0
+			m.State, m.Note = meetWriting, "write"
 		default:
 			return errMeetMoved
 		}

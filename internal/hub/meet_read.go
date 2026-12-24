@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/history"
@@ -36,6 +37,36 @@ func meetChoices(ctx context.Context, h *Hub) ([]meetDevice, error) {
 	return out, nil
 }
 
+// holdsToOne tells whether a program can be held to a single tool. The others
+// would run the turn with everything they have.
+func holdsToOne(kind domain.HarnessKind) bool {
+	return kind == domain.HarnessCodex || kind == domain.HarnessCC || kind == domain.HarnessFake
+}
+
+// whoHolds finds an executor for a turn with a single tool, on the device where
+// the conversation is if there is one. not is one that has just failed there.
+func whoHolds(ctx context.Context, h *Hub, at domain.NodeID, not domain.HarnessKind) (on domain.Node, who domain.ModelCandidate, err error) {
+	nodes, err := h.nodes.byLoad(ctx)
+	if err != nil {
+		return on, who, err
+	}
+	for _, n := range nodes {
+		if !h.nodes.IsOnline(n.ID) || !h.nodes.oneTool(n.ID) || on.ID != "" && n.ID != at {
+			continue
+		}
+		for _, c := range readersOn(ctx, h, n) {
+			if n.ID != at || c.Harness != not {
+				on, who = n, c
+				break
+			}
+		}
+	}
+	if on.ID == "" {
+		return on, who, say.Errorf("没有能用的执行器")
+	}
+	return on, who, nil
+}
+
 // readersOn lists who can read on a device: the models the owner prefers first,
 // and only programs that can be held to a single tool.
 func readersOn(ctx context.Context, h *Hub, n domain.Node) (out []domain.ModelCandidate) {
@@ -49,8 +80,7 @@ func readersOn(ctx context.Context, h *Hub, n domain.Node) (out []domain.ModelCa
 		list = append(list, domain.ModelCandidate{Harness: kind})
 	}
 	for _, c := range list {
-		fits := c.Harness == domain.HarnessCodex || c.Harness == domain.HarnessCC || c.Harness == domain.HarnessFake
-		if fits && IsHarnessReady(n, c.Harness) && !slices.ContainsFunc(out, func(o domain.ModelCandidate) bool { return o.Harness == c.Harness }) {
+		if holdsToOne(c.Harness) && IsHarnessReady(n, c.Harness) && !slices.ContainsFunc(out, func(o domain.ModelCandidate) bool { return o.Harness == c.Harness }) {
 			out = append(out, c)
 		}
 	}
@@ -86,13 +116,16 @@ func meetGoesOn(ctx context.Context, h *Hub) {
 		return
 	}
 	switch {
-	case m.State == meetAsking && h.now().After(m.Until):
-		_, _ = changeMeeting(ctx, h, func(m *meeting) error {
-			if m.State == meetAsking {
-				m.State, m.Note, m.Asked = meetWriting, "expired", 0
+	case m.State == meetAsking && h.now().After(m.Until): // no answer is no consent
+		if _, err = changeMeeting(ctx, h, func(m *meeting) error {
+			if m.State != meetAsking {
+				return errMeetMoved
 			}
+			m.State, m.Until = meetTalking, time.Time{}
 			return nil
-		})
+		}); err == nil {
+			_ = noteIn(ctx, h, m.Thread, say.T("看以前对话的卡片放了一天没有点，已经收起，什么都没有看。想看的时候再点「看看以前的对话」。"))
+		}
 	case m.State == meetReading:
 		for _, d := range m.Devices {
 			if d.open() {
@@ -101,10 +134,8 @@ func meetGoesOn(ctx context.Context, h *Hub) {
 		}
 	case m.State == meetWriting && m.Note == "" && h.AtRest(ctx, m.Thread): // the turn is over and there is no draft
 		_, _ = changeMeeting(ctx, h, func(m *meeting) error {
-			if m.State == meetWriting && m.Asked < 2 {
-				m.Note = "write"
-			} else if m.State == meetWriting {
-				m.State = meetStuck
+			if m.State == meetWriting {
+				m.State = meetStuck // whether to ask again is up to him
 			}
 			return nil
 		})
@@ -114,10 +145,7 @@ func meetGoesOn(ctx context.Context, h *Hub) {
 	}
 	err = passOn(ctx, h, m)
 	_, _ = changeMeeting(ctx, h, func(now *meeting) error {
-		if now.Asked++; err == nil || now.Asked >= 2 {
-			now.Note = ""
-		}
-		if err != nil && now.Asked >= 2 && now.State == meetWriting {
+		if now.Note = ""; err != nil && now.State == meetWriting {
 			now.State = meetStuck
 		}
 		return nil
@@ -133,7 +161,7 @@ func changeDevice(ctx context.Context, h *Hub, id domain.NodeID, change func(*me
 		}
 		change(&m.Devices[i])
 		if !slices.ContainsFunc(m.Devices, meetDevice.open) {
-			m.State, m.Note, m.Asked = meetWriting, "write", 0
+			m.State, m.Note = meetWriting, "write"
 		}
 		return nil
 	})

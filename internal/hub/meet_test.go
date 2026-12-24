@@ -252,9 +252,15 @@ func TestMeetingRefusedSkippedOrLeftAlone(t *testing.T) {
 		f.talked()
 		f.passed.Store(int64(25 * time.Hour))
 		f.press(409, map[string]any{"action": "allow", "days": 30, "devices": []string{"nod_desk"}})
-		if p := f.desk.dispatched(2); p.OnlyTool != protocol.MeetTool || !strings.Contains(p.UserPrompt, "没有点") {
-			t.Fatalf("no draft of what was said: %+v", p)
+		// Nobody said yes and nobody said no, so they are back to talking.
+		m := f.reaches(meetTalking)
+		if v := openThread(t, f.h, m.Thread); !strings.Contains(v.said(), "没有看") {
+			t.Fatalf("he is not told what became of the card: %s", v.said())
 		}
+		if n := f.desk.count(protocol.MethodDispatchCommand); n != 1 {
+			t.Fatalf("Alex went on by itself: %d turns", n)
+		}
+		f.press(200, map[string]any{"action": "ask"})
 	})
 	t.Run("no more of it", func(t *testing.T) {
 		f := newMeeting(t)
@@ -302,12 +308,14 @@ func TestReadingGoesOnWhateverHappensToADevice(t *testing.T) {
 			t.Fatalf("the draft is asked for without %q:\n%s", want, draft.UserPrompt)
 		}
 	}
-	// Alex writes nothing, is asked once more, and then the owner is told.
+	// Alex writes nothing. The owner is told, and it is up to him to ask again.
 	f.desk.answers(draft, "好的。")
-	f.desk.answers(f.desk.dispatched(5), "好的。")
 	f.reaches(meetStuck)
+	if n := f.desk.count(protocol.MethodDispatchCommand); n != 4 {
+		t.Fatalf("Alex asked itself once more: %d turns", n)
+	}
 	f.press(200, map[string]any{"action": "write"})
-	f.desk.dispatched(6)
+	f.desk.dispatched(5)
 }
 
 // Getting to know each other again shows only what is new, and a line may take
