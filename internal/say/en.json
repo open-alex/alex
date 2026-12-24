@@ -1357,6 +1357,7 @@
   "还有 %d 条验收条件未勾选。\n\n": "Acceptance criteria not checked: %d.\n\n",
   "还没写出结果，上面是它边做边说的话。": "No result yet. The text above is what it said while working.",
   "还没填本人的飞书账号，请到网页「渠道」页填写": "Your Feishu account is not filled in yet. Enter it under Channels on the web page",
+  "还没改。它定在 %s。用 at 写明改到什么时刻：他说往后推多久，从这个时刻算起；他说从现在起多久，从现在 %s 算起": "Nothing moved yet. It is set for %s. Give the new time as at: count from that time if he puts it off by so much, and from now, %s, if he says how long from now",
   "还没有设备。先接入一台，再发一次": "There is no device yet. Connect one first, then send it again",
   "还没装备份工具 litestream。不装也不影响使用。": "The backup tool litestream is not installed. Everything works without it.",
   "这一步没有得到允许": "This step was not allowed",

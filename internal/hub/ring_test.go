@@ -471,6 +471,32 @@ func TestAReminderThatIsDueCanStillBeCalledOff(t *testing.T) {
 			t.Fatalf("%+v", wake)
 		}
 	})
+	// "半小时" after what? Taken from now it once made half past eight tomorrow into tonight.
+	t.Run("还没到点就推迟半小时", func(t *testing.T) {
+		k := newTimer(t)
+		first := k.send("明早八点提醒我交水费", nil, nil)
+		due := k.h.now().Add(23 * time.Hour).Truncate(time.Minute)
+		k.does(first, "好", func() {
+			k.later(first, map[string]any{"at": due.Format(time.RFC3339), "then": "交水费", "answer_only": true})
+		})
+		talk := k.send("改成八点半吧", nil, nil)
+		k.does(talk, "好", func() {
+			out, refused := calls(t, k.h, talk, ownerRequestTool, map[string]any{"action": "extend_wait", "seconds": 1800})
+			if k.wantIn(refused, "还没改", due.Local().Format(time.RFC3339), "at"); refused == "" {
+				t.Errorf("moved to %v", out)
+			}
+			at := due.Add(30 * time.Minute)
+			if got := asks(t, k.h, talk, map[string]any{"action": "extend_wait", "at": at.Format(time.RFC3339)})["receipt"].(string); !strings.Contains(got, at.Local().Format("15:04")) {
+				t.Errorf("says %q", got)
+			}
+		})
+		k.passes(23*time.Hour + 10*time.Minute)
+		if n := k.rung("交水费"); n != 0 {
+			t.Fatalf("rang %d times before it was due", n)
+		}
+		k.passes(25 * time.Minute)
+		k.wantIn(k.heard().UserPrompt, "「交水费」")
+	})
 	t.Run("Alex 已经说过一声", func(t *testing.T) {
 		k := newTimer(t)
 		k.second()
