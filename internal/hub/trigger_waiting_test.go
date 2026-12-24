@@ -396,3 +396,30 @@ func TestRunThatWaitsGetsNoMoreRightsThanAllowed(t *testing.T) {
 		}
 	}
 }
+
+// A run that was turned away waits in line, and the owner says something behind it. Alex
+// begins anew: what he said still goes out after the run, though the last turn on record is
+// the one that was turned away.
+func TestWordsBehindARunInLineOutliveARestart(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(0))
+	pressed(t, h, newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "0 21 * * *", "prompt": "看看仓库"}))
+	first := mac.dispatched(1)
+	busy(t, h, first)
+	oneAtATime(t, h)
+	chat(t, h, "先跑这个", nil)
+	hog := mac.dispatched(2)
+	sendWaiting(t.Context(), h)
+	tell(t, h, first.ThreadID, "顺便列一下这周做了什么", nil)
+	h = rebootHub(t, h, mac, hog.SessionID)
+	oneAtATime(t, h)
+	mac.done(hog)
+	run := mac.dispatched(3)
+	if run.UserPrompt != "看看仓库" {
+		t.Fatalf("first comes %q", run.UserPrompt)
+	}
+	mac.done(run)
+	if cmd := mac.dispatched(4); cmd.UserPrompt != "顺便列一下这周做了什么" || cmd.ThreadID != first.ThreadID {
+		t.Errorf("then comes %q", cmd.UserPrompt)
+	}
+}

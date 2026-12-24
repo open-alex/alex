@@ -700,8 +700,19 @@ func returnWords(ctx context.Context, h *Hub) error {
 	sessions, err := h.store.ReturnFollowups(ctx)
 	for _, sid := range sessions {
 		letSessionGo(ctx, h, sid)
+		if s, err := h.store.GetSession(ctx, sid); err == nil {
+			skipBack(ctx, h, s.ThreadID)
+		}
 	}
 	return err
+}
+
+// skipBack is for the words that were said behind a turn that is no more. The one before
+// it was over by then, and how it ended does not hold them back.
+func skipBack(ctx context.Context, h *Hub, tid domain.ThreadID) {
+	if last, _, err := h.store.LastTurn(ctx, tid); err == nil {
+		freeBehind(ctx, h, last.Item)
+	}
 }
 
 // letSessionGo frees a session whose turn was taken back unsent.
