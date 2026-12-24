@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -111,10 +112,7 @@ func TestAChangeNobodyToldOfIsAskedAbout(t *testing.T) {
 		s.settle()
 		s.refuses(mid, "还不知道它改了哪些文件")
 	}
-	s.mu.Lock()
-	s.stuck = false
-	s.mu.Unlock()
-	s.settle()
+	s.clears()
 	s.wants(mid, "等你", "review", "有一轮没做完，login.go 改了还没有检查和提交")
 	s.goesOn(tid, mid)
 }
@@ -141,10 +139,7 @@ func TestTwoTurnsThatNobodyToldOf(t *testing.T) {
 		s.ends(turn, "failed")
 	}
 	s.refuses(mid, "还不知道它改了哪些文件")
-	s.mu.Lock()
-	s.stuck = false
-	s.mu.Unlock()
-	s.settle()
+	s.clears()
 	s.refuses(mid, "login.go、title.go")
 }
 
@@ -212,7 +207,7 @@ func TestAReadOnlyQuestionTheDeviceLost(t *testing.T) {
 		"没做完":  {"failed", "", "login.go 改了还没有检查和提交"},
 		"没法检查": {"done", "review", "独立检查尚未通过"},
 		"正在检查": {"done", "", "正在独立检查"},
-		"等确认":  {"done", "passed", "执行结果待核对"},
+		"等确认":  {"done", "passed", "检查通过，已提交"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -233,6 +228,46 @@ func TestAReadOnlyQuestionTheDeviceLost(t *testing.T) {
 			}
 			s.goesOn(tid, mid)
 		})
+	}
+}
+
+// Nor does it get in the way of what he says next. "Check and commit" is followed by a
+// check, wherever the goal was when that turn was lost.
+func TestCheckAndCommitAfterALostTurn(t *testing.T) {
+	for name, get := range map[string]func(s *site, tid domain.ThreadID){
+		"没通过": func(s *site, _ domain.ThreadID) {
+			for range 3 {
+				s.checks("failed")
+				s.settle()
+				if turn := s.running(); turn != nil {
+					s.edit("login.go", s.time().String())
+					s.ends(turn, "done")
+				}
+			}
+		},
+		"没法检查":  func(s *site, _ domain.ThreadID) { s.checks("review"); s.settle() },
+		"停下了检查": func(s *site, tid domain.ThreadID) { pressStop(s.t, s.h, tid) },
+		"正在检查":  func(*site, domain.ThreadID) {},
+	} {
+		for _, mode := range []string{"plan", "default"} {
+			t.Run(name+"/"+mode, func(t *testing.T) {
+				t.Parallel()
+				s := newSite(t)
+				tid, mid := underCheck(s)
+				get(s, tid)
+				s.checks("")
+				_, turn := s.says(tid, "做到哪了", map[string]any{"permission_mode": mode})
+				s.loses(turn)
+				res, turn := s.says(tid, "检查并提交", nil)
+				if turn != nil { // it is being checked already, and the model may say so
+					s.ends(turn, "done")
+				} else if !strings.Contains(res.StatusText, "已安排重新检查") {
+					t.Fatalf("回答是 %q", res.StatusText)
+				}
+				s.wants(mid, "正在做", "checking", "正在独立检查")
+				s.passes(mid)
+			})
+		}
 	}
 }
 
@@ -261,6 +296,9 @@ func TestATurnOfNoGoalThatTheDeviceLost(t *testing.T) {
 	s.settle()
 	s.edit("title.go", "2")
 	s.loses(s.running())
+	if said := strings.Join(systemSays(t, s.h, tid, "hub-interrupted"), ""); !strings.Contains(said, "这一轮已经中断") || !strings.Contains(said, "它可能改过 repo 里的文件，没有检查也没有提交，请看一眼") {
+		t.Fatalf("说的是 %q", said)
+	}
 	s.ends(s.turn(tid, "接着做"), "done")
 	s.wants(mustThread(t, s.h, tid).MissionID, "正在做", "checking", "正在独立检查")
 	s.checks("passed")
@@ -319,7 +357,7 @@ func TestASmallThingWithStepsLeft(t *testing.T) {
 	s.settle()
 	s.wants(mid, "待开始", "idle", "改动已经回到原样，没有要提交的了。还有 1 个子任务未完成")
 	c := s.control(mid) // and not if the step was added while it was about to end
-	c.Gone = "restored"
+	c.Gone = &store.Fate{How: "restored"}
 	if _, err := s.h.store.ChangeControl(t.Context(), mid, store.ControlChange{State: c, Now: s.time()}); err != nil {
 		t.Fatal(err)
 	}
@@ -352,10 +390,7 @@ func TestASmallThingWaitsForEveryTurn(t *testing.T) {
 		s.ends(turn, "failed")
 	}
 	s.edit("title.go", "1")
-	s.mu.Lock()
-	s.stuck = false
-	s.mu.Unlock()
-	s.settle()
+	s.clears()
 	s.wants(mid, "等你", "failed", "还有 1 个文件改了没提交：login.go")
 }
 
@@ -967,8 +1002,374 @@ func TestTheRecordFollowsTheFiles(t *testing.T) {
 	})
 	t.Run("检查时又改了", func(t *testing.T) {
 		s := newSite(t)
-		_, mid := underCheck(s)
+		tid, mid := underCheck(s)
 		s.edit("login.go", "本人也改了")
+		s.checks("passed")
+		s.settle()
+		s.wants(mid, "等你", "review", "这件事改完以后，login.go 又被改过，那部分不是这件事改的")
+		s.says(tid, "检查并提交", nil)
 		s.passes(mid)
 	})
+}
+
+// No turn runs, and a file of the goal is another one all the same. Whoever wrote
+// to it, that was not the goal, so the owner is asked before it is committed.
+func TestAFileWrittenToWhileNoTurnRuns(t *testing.T) {
+	const asked = "这件事改完以后，login.go 又被改过"
+	for name, does := range map[string]func(s *site, tid domain.ThreadID) (said string){
+		"正在检查": func(s *site, _ domain.ThreadID) (said string) {
+			s.edit("login.go", "本人写到一半")
+			s.checks("passed")
+			s.settle()
+			return ""
+		},
+		"检查过了，还没提交": func(s *site, _ domain.ThreadID) (said string) {
+			s.checks("committing")
+			s.settle()
+			s.drop()
+			s.edit("login.go", "本人写到一半")
+			s.checks("passed")
+			s.back()
+			s.settle()
+			return ""
+		},
+		"没通过，接着做": func(s *site, tid domain.ThreadID) (said string) {
+			s.checks("review")
+			s.settle()
+			s.edit("login.go", "本人写到一半")
+			s.checks("passed")
+			turn := s.turn(tid, "接着做")
+			s.edit("title.go", "短")
+			s.ends(turn, "done")
+			return ""
+		},
+		"没通过，让它再查": func(s *site, tid domain.ThreadID) (said string) {
+			s.checks("review")
+			s.settle()
+			s.edit("login.go", "本人写到一半")
+			s.checks("passed")
+			res, _ := s.says(tid, "检查并提交", nil)
+			return res.StatusText
+		},
+		"问过一句再让它查": func(s *site, tid domain.ThreadID) (said string) {
+			s.checks("review")
+			s.settle()
+			s.edit("login.go", "本人写到一半")
+			s.checks("passed")
+			s.ends(s.turn(tid, "做到哪了"), "done")
+			res, _ := s.says(tid, "检查并提交", nil)
+			return res.StatusText
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid, mid := underCheck(s)
+			s.edit("notes.md", "本人另一份")
+			said := does(s, tid)
+			s.wants(mid, "等你", "review", asked)
+			if len(s.took) > 0 {
+				t.Fatalf("没问就提交了 %v", s.took)
+			}
+			if told := toldIn(t, s.h, tid); !strings.Contains(strings.Join(append(told, said), ""), asked) {
+				t.Errorf("对话里说的是 %q，回答是 %q", told, said)
+			}
+			// What he agrees to is what he has written by then.
+			s.checks("")
+			s.says(tid, "检查并提交", nil)
+			s.wants(mid, "正在做", "checking", "正在独立检查")
+			s.edit("login.go", "又写了一段")
+			s.checks("passed")
+			s.settle()
+			s.wants(mid, "等你", "review", asked)
+			s.says(tid, "检查并提交", nil)
+			s.wants(mid, "等你", "confirm", "检查通过，已提交")
+			if left := s.left(); !slices.Equal(left, []string{"notes.md"}) {
+				t.Errorf("没提交的 %v", left)
+			}
+		})
+	}
+}
+
+// What the owner takes back by the button changes the files as well, and is no
+// reason to ask who has written to them.
+func TestATurnTakenBackIsNotSomebodyElse(t *testing.T) {
+	s := newSite(t)
+	tid, mid := underCheck(s)
+	s.checks("review")
+	s.settle()
+	s.checks("")
+	turn := s.turn(tid, "接着做")
+	s.edit("login.go", "3")
+	s.ends(turn, "done")
+	s.undo(turn)
+	s.settle()
+	s.wants(mid, "正在做", "checking", "正在独立检查")
+	s.passes(mid)
+}
+
+// Two things have changed the same file, and he lets it go along with the second. The
+// first one is told how its files got committed, not that somebody else did it.
+func TestFilesCommittedWithSomethingElse(t *testing.T) {
+	const with = "login.go 已经随「按钮改大」检查并提交。"
+	for name, st := range map[string]struct {
+		small bool
+		more  func(s *site, btid domain.ThreadID)
+		want  string
+	}{
+		"目标": {want: with},
+		"小事": {small: true, want: with},
+		"那件事已经又做了别的": {want: with, more: func(s *site, btid domain.ThreadID) {
+			turn := s.turn(btid, "再把标题改短")
+			s.edit("title.go", "短")
+			s.ends(turn, "done")
+		}},
+		"另一个文件是本人提交的": {want: with + "title.go 也已经提交，不是 Alex 提交的，没有独立检查过。", more: func(s *site, _ domain.ThreadID) { s.commitsItself() }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			var tid domain.ThreadID
+			var turn *aTurn
+			if st.small {
+				tid = atHome(t, s.h, "把登录页标题改短", nil).ThreadID
+				s.settle()
+				turn = s.running()
+			} else {
+				tid, _, turn = s.goal("登录页你盯到上线", "登录页上线")
+			}
+			s.edit("login.go", "2")
+			if strings.Contains(st.want, "title.go") {
+				s.edit("title.go", "短")
+			}
+			s.checks("review")
+			s.ends(turn, "done")
+			mid := mustThread(t, s.h, tid).MissionID
+			s.wants(mid, "等你", "review", "独立检查尚未通过")
+			s.checks("passed")
+			btid, second, turn := s.goal("把登录按钮改大，盯到做完", "按钮改大")
+			s.edit("login.go", "3")
+			s.ends(turn, "done")
+			s.wants(second, "等你", "review", "留下的）")
+			s.stuck = st.more != nil // so the first one is only looked at after that
+			s.says(btid, "检查并提交", nil)
+			if st.more != nil {
+				st.more(s, btid)
+			}
+			s.clears()
+			if told := toldIn(t, s.h, tid); told[len(told)-1] != st.want {
+				t.Errorf("说的是 %q，应当是 %s", told, st.want)
+			}
+			if c := s.control(mid); c.Uncommitted != nil || !strings.Contains(c.Detail, with) {
+				t.Errorf("%+v", c)
+			}
+		})
+	}
+}
+
+// Git cannot take a snapshot of the checkout, for a file that nobody may read, say.
+// The owner hears why, and it goes on by itself once that is put right. Meanwhile the
+// device is asked less and less often, for each look costs it all the files.
+func TestACheckoutTheDeviceCannotMakeOut(t *testing.T) {
+	const why = `open("secret"): Permission denied`
+	for _, state := range []string{"这一轮刚做完", "正在检查", "停着时本人改了"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+			s.edit("login.go", "2")
+			if state != "这一轮刚做完" {
+				s.checks(map[string]string{"停着时本人改了": "review"}[state])
+				s.ends(turn, "done")
+			}
+			s.mu.Lock()
+			s.dark = why
+			s.mu.Unlock()
+			switch state {
+			case "这一轮刚做完":
+				s.ends(turn, "done")
+			case "停着时本人改了":
+				s.commitsItself()
+			}
+			before := s.looks()
+			s.ticks(10 * time.Minute)
+			if n := s.looks() - before; n > 12 {
+				t.Errorf("十分钟里全量看了 %d 次", n)
+			}
+			before = s.looks()
+			s.ticks(24 * time.Hour)
+			if n := s.looks() - before; n > 40 {
+				t.Errorf("一天里全量看了 %d 次", n)
+			}
+			s.wants(mid, "等你", "review", why)
+			s.refuses(mid, why)
+			told := toldIn(t, s.h, tid)
+			if n := strings.Count(strings.Join(told, ""), why); n != 1 {
+				t.Errorf("对话里说了 %d 次：%q", n, told)
+			}
+			s.clears()
+			if state == "停着时本人改了" {
+				s.wants(mid, "待开始", "idle", "不是 Alex 提交的")
+				return
+			}
+			if state == "这一轮刚做完" {
+				s.wants(mid, "等你", "review", "login.go 改了还没有检查和提交")
+				s.says(tid, "检查并提交", nil)
+			}
+			s.wants(mid, "正在做", "checking", "正在独立检查")
+			s.passes(mid)
+		})
+	}
+}
+
+// Git status may have been told to say nothing of a file that was changed. One full
+// look settles that, and not one every minute.
+func TestAFileThatGitStatusDoesNotName(t *testing.T) {
+	s := newSite(t)
+	_, mid := underCheck(s)
+	s.checks("review")
+	s.settle()
+	s.unlisted = "login.go"
+	before, was := s.looks(), s.control(mid).Generation
+	s.ticks(time.Hour)
+	if n := s.looks() - before; n > 1 {
+		t.Errorf("一小时里全量看了 %d 次", n)
+	}
+	settled := s.control(mid).Generation
+	s.ticks(time.Hour)
+	if now := s.control(mid).Generation; now != settled {
+		t.Errorf("什么都没发生，记录却从 %s 写到 %s、%s", was, settled, now)
+	}
+	s.edit("login.go", "1") // back as it was, which git status cannot say either
+	s.edit("notes.md", "本人另一份")
+	s.ticks(time.Minute)
+	if u := s.control(mid).Uncommitted; u != nil {
+		t.Errorf("%+v", u)
+	}
+	s.wants(mid, "待开始", "idle", "改动已经回到原样")
+}
+
+// A sentence without a goal has nothing to remember such a turn by. The owner is told
+// to look for himself, and the next turn of the same session tells of both.
+func TestASmallThingTheDeviceCannotMakeOut(t *testing.T) {
+	const why = "'sub/' does not have a commit checked out"
+	s := newSite(t)
+	tid := atHome(t, s.h, "把标题改短", nil).ThreadID
+	s.settle()
+	s.edit("title.go", "短")
+	s.dark = why
+	s.ends(s.running(), "done")
+	if told := toldIn(t, s.h, tid); len(told) != 1 || !strings.Contains(told[0], why) || !strings.Contains(told[0], "请自己看一眼") {
+		t.Fatalf("对话里说的是 %q", told)
+	}
+	if mid := mustThread(t, s.h, tid).MissionID; mid != "" {
+		t.Fatalf("另立了 %s", mid)
+	}
+	s.clears()
+	s.ends(s.turn(tid, "接着做"), "done")
+	s.wants(mustThread(t, s.h, tid).MissionID, "正在做", "checking", "正在独立检查")
+}
+
+// asBefore puts the record of a goal back to how the version before wrote it. That
+// had only the job, which says what the checkout was like and names no file.
+func (s *site) asBefore(mid domain.MissionID, dirty bool) {
+	s.t.Helper()
+	c := s.control(mid)
+	job := *c.Job
+	job.Paths, job.Agreed, job.Change = nil, nil, c.Uncommitted.Change
+	if job.Change.DirtyStart = dirty; dirty {
+		c.Phase, c.Detail, c.Evidence = "review", "本轮开始前已有未提交的文件。请核对范围后决定如何处理。", nil
+	}
+	c.Job, c.Uncommitted = &job, nil
+	raw, err := json.Marshal(c)
+	if err == nil {
+		_, err = s.h.store.Writer().ExecContext(s.t.Context(), `UPDATE mission_workspace SET control_json=? WHERE mission_id=?`, string(raw), mid)
+	}
+	if err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// Such a record is of the files that were there then. What the owner has written
+// since is not of the goal, whatever Alex does next.
+func TestARecordFromTheVersionBefore(t *testing.T) {
+	for name, st := range map[string]struct {
+		verdict string
+		next    func(s *site, tid domain.ThreadID)
+	}{
+		"正在检查":     {"", func(*site, domain.ThreadID) {}},
+		"没通过，让它再查": {"review", func(s *site, tid domain.ThreadID) { s.says(tid, "重新检查", nil) }},
+		"没通过，接着做": {"review", func(s *site, tid domain.ThreadID) {
+			turn := s.turn(tid, "接着做")
+			s.edit("title.go", "短")
+			s.ends(turn, "done")
+		}},
+	} {
+		for _, wrote := range []string{"notes.md", "login.go", ""} {
+			t.Run(name+"/本人写了"+wrote, func(t *testing.T) {
+				t.Parallel()
+				s := newSite(t)
+				tid, mid := underCheck(s)
+				s.checks(st.verdict)
+				s.settle()
+				s.asBefore(mid, false)
+				if wrote != "" {
+					s.edit(wrote, "本人写到一半")
+				}
+				s.checks("passed")
+				st.next(s, tid)
+				s.settle()
+				if wrote == "login.go" {
+					s.wants(mid, "等你", "review", "这件事改完以后，login.go 又被改过")
+					if len(s.took) > 0 {
+						t.Fatalf("没问就提交了 %v", s.took)
+					}
+					return
+				}
+				s.wants(mid, "等你", "confirm", "检查通过，已提交")
+				if left := s.left(); strings.Join(left, "") != wrote {
+					t.Fatalf("没提交的 %v", left)
+				}
+			})
+		}
+	}
+}
+
+// Where not even the device can tell, or his own files lay there from the start,
+// they are all named to him first. Saying yes before that is not enough.
+func TestAnUnclearRecordFromTheVersionBefore(t *testing.T) {
+	for name, st := range map[string]struct{ dirty, early bool }{
+		"开工前就有没提交的":         {dirty: true},
+		"开工前就有没提交的，没看清就让它查": {dirty: true, early: true},
+		"那时的快照已经没了":         {early: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid, mid := underCheck(s)
+			s.edit("notes.md", "本人另一份")
+			turn := s.turn(tid, "接着做")
+			s.edit("login.go", "3")
+			s.checks("review")
+			s.ends(turn, "done")
+			s.asBefore(mid, st.dirty)
+			if !st.dirty {
+				s.mu.Lock()
+				clear(s.seen)
+				s.mu.Unlock()
+				s.edit("notes.md", "本人又写了一段")
+			}
+			s.checks("passed")
+			if st.early {
+				s.says(tid, "检查并提交", nil)
+			}
+			s.settle()
+			s.wants(mid, "等你", "review", "login.go、notes.md 里可能有不是这件事改的内容")
+			if len(s.took) > 0 {
+				t.Fatalf("没问就提交了 %v", s.took)
+			}
+			s.says(tid, "检查并提交", nil)
+			s.passes(mid)
+		})
+	}
 }

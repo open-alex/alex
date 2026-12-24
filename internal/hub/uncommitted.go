@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -68,14 +70,15 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 	if mid != "" && c.Command == command {
 		return nil // told twice
 	}
-	was, told := c.Uncommitted, true
+	was, told, blind := c.Uncommitted, true, c.Blind != nil
+	c.Blind = nil
 	switch {
 	case c.Loose && !r.Changed() && !r.Change.DirtyStart: // nothing was left behind after all
 		c.Loose, c.Unseen = false, nil
 	case r.Files != nil && c.Heard(sess.ID): // the device tells of a turn that broke off together with the one after it
 		c.Loose = len(c.Unseen) > 0
 	default:
-		told = false
+		told = blind
 	}
 	if !r.Changed() && (was == nil || was.Hold == "") { // a check goes on, and would find out if somebody else changed something
 		if told {
@@ -106,7 +109,7 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 	}
 	u := c.Uncommitted
 	if u == nil {
-		return settleGone(ctx, h, mid, c, was, gone)
+		return settleGone(ctx, h, mid, c, was, fateOf(ctx, h, mid, was, gone, r.Files))
 	}
 	if project.Finish == "verify" { // nothing of anybody's is committed
 		u.Ask, u.Change.DirtyStart = nil, false
@@ -151,14 +154,24 @@ func noteUnseen(ctx context.Context, h *Hub, goal domain.Mission, sess domain.Se
 	var p struct {
 		Unsent bool              `json:"unsent"`
 		Class  domain.ErrorClass `json:"error_class"`
+		Why    string            `json:"project_error"`
 	}
 	_ = json.Unmarshal(raw, &p)
-	if goal.ID == "" || p.Unsent || p.Class == domain.ErrNotRun || p.Class == domain.ErrNoWorkdir {
+	if p.Unsent || p.Class == domain.ErrNotRun || p.Class == domain.ErrNoWorkdir {
 		return nil
 	}
 	c, err := h.store.Control(ctx, goal.ID)
-	if err != nil || c.WaitID != "" {
+	if err != nil {
 		return err
+	}
+	if goal.ID == "" || c.WaitID != "" { // there is nothing to remember it by, so he hears of it
+		if p.Why == "" {
+			return nil
+		}
+		return tellUnseen(ctx, h, sess, say.T("%s 看不清这一轮改了哪些文件，原因是「%s」。没有检查，也没有提交，请自己看一眼。", nameOfDevice(ctx, h, sess.NodeID), p.Why))
+	}
+	if c.Blind != nil { // it is worth another look soon
+		c.Blind = &store.Blind{Why: c.Blind.Why, Since: h.now(), Told: c.Blind.Told}
 	}
 	c.Heard(sess.ID)
 	c.Revision, c.Loose, c.Unseen = goal.CurrentRevisionNo, true, append(c.Unseen, sess.ID)
@@ -167,19 +180,38 @@ func noteUnseen(ctx context.Context, h *Hub, goal domain.Mission, sess domain.Se
 	return err
 }
 
+func tellUnseen(ctx context.Context, h *Hub, sess domain.Session, text string) error {
+	th, err := h.store.GetThread(ctx, sess.ThreadID)
+	if err != nil {
+		return err
+	}
+	m, err := h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SenderType: "system", SenderID: "hub-result", Direction: "internal", Content: text})
+	if err == nil {
+		followUpInFeishu(ctx, h, th.ID, "unseen-"+string(m.ID), text)
+	}
+	return err
+}
+
 // noteLost does so for a turn that its device came back without, or that nobody
-// waits for any more.
-func noteLost(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session) {
+// waits for any more. If there is nothing to remember it by, it says what to tell.
+func noteLost(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session) string {
 	var hosted bool
 	if err := h.store.Reader().QueryRowContext(ctx, `SELECT project_id<>'' FROM instructions WHERE session_id=? AND delivery IN ('sent','needs_review') ORDER BY rowid DESC LIMIT 1`, sess.ID).Scan(&hosted); err != nil || !hosted {
-		return
+		return ""
 	}
 	for range 5 { // a check may have ended at the same moment
 		goal, err := openGoal(ctx, h, th.MissionID)
-		if err != nil || !errors.Is(noteUnseen(ctx, h, goal, sess, nil), store.ErrStaleControl) {
-			return
+		if err != nil {
+			return ""
+		}
+		if c, err := h.store.Control(ctx, goal.ID); err == nil && (goal.ID == "" || c.WaitID != "") {
+			return say.T("它可能改过 %s 里的文件，没有检查也没有提交，请看一眼。", filepath.Base(sess.CWD))
+		}
+		if !errors.Is(noteUnseen(ctx, h, goal, sess, nil), store.ErrStaleControl) {
+			return ""
 		}
 	}
+	return ""
 }
 
 // ofItsOwn opens a small thing for a change that was made for no goal.
@@ -248,11 +280,18 @@ func keepBack(u *store.Uncommitted, why store.Hold) {
 }
 
 // askWhy says why the owner has to agree before anything is checked.
-func askWhy(ctx context.Context, h *Hub, mid domain.MissionID, u *store.Uncommitted) string {
+func askWhy(ctx context.Context, h *Hub, mid domain.MissionID, u *store.Uncommitted) (why string) {
 	if len(u.Ask) == 0 {
 		return say.T("本轮开始前已有未提交的文件。请核对范围后决定如何处理。")
 	}
-	return say.T("%s 里可能有不是这件事改的内容：之前就有没提交的改动，只暂存了一部分，或者中间有人提交过。", namesWithOwner(ctx, h, mid, u, u.Ask))
+	named := func(files []string) string { return namesWithOwner(ctx, h, mid, u, files) }
+	if len(u.Later) > 0 {
+		why = say.T("这件事改完以后，%s 又被改过，那部分不是这件事改的。", named(u.Later))
+	}
+	if rest := slices.DeleteFunc(slices.Clone(u.Ask), func(f string) bool { return slices.Contains(u.Later, f) }); len(rest) > 0 {
+		why = then(why, say.T("%s 里可能有不是这件事改的内容：之前就有没提交的改动，只暂存了一部分，中间有人提交过，或者没有记清是谁改的。", named(rest)))
+	}
+	return why
 }
 
 // namesWithOwner adds the other goal that left the files there, if that is on record.
@@ -297,7 +336,7 @@ func isRecheck(c store.MissionControl, text string) bool {
 
 // then puts one sentence after another, with a space where the language has one.
 func then(said, next string) string {
-	if strings.HasSuffix(said, "。") {
+	if said == "" || next == "" || strings.HasSuffix(said, "。") {
 		return said + next
 	}
 	return said + " " + next
@@ -313,19 +352,61 @@ func heldText(c store.MissionControl, m domain.Mission) string {
 	return text
 }
 
+// fateOf says what became of files that nobody has to check any more. Alex may have
+// committed them itself, together with something else the owner has agreed to.
+func fateOf(ctx context.Context, h *Hub, mid domain.MissionID, was *store.Uncommitted, how string, f *protocol.ProjectFiles) store.Fate {
+	switch {
+	case how == "restored":
+		return store.Fate{How: how, Text: say.T("改动已经回到原样，没有要提交的了。")}
+	case how == "checked":
+		return store.Fate{How: how, Text: say.T("改动已经提交，也通过了独立检查。")}
+	case was == nil || f == nil:
+		return store.Fate{How: how, Text: say.T("改动已经提交，不是 Alex 提交的，没有独立检查过。")}
+	}
+	with := map[string][]string{} // by the job that committed them, or nothing
+	for _, name := range was.Files {
+		if job, committed := f.Later[name]; committed {
+			with[job] = append(with[job], name)
+		}
+	}
+	text := ""
+	for _, job := range slices.Sorted(maps.Keys(with)) {
+		files := store.Names(with[job])
+		other, _ := h.store.GetSystemState(ctx, jobKey(job))
+		m, _, err := h.store.GetMission(ctx, domain.MissionID(other))
+		switch {
+		case job == "":
+		case other == string(mid):
+			text = then(text, say.T("%s 已经提交，也通过了独立检查。", files))
+		case err != nil:
+			text = then(text, say.T("%s 已经随另一件事检查并提交。", files))
+		default:
+			text = then(text, say.T("%s 已经随「%s」检查并提交。", files, plainLabel(m.Title, 48)))
+		}
+	}
+	switch rest := with[""]; {
+	case text == "":
+		text = say.T("改动已经提交，不是 Alex 提交的，没有独立检查过。")
+	case len(rest) > 0:
+		text = then(text, say.T("%s 也已经提交，不是 Alex 提交的，没有独立检查过。", store.Names(rest)))
+	}
+	return store.Fate{How: how, Text: text}
+}
+
+// jobKey is where a job is put on record that may commit something, so that what it
+// was for is known also when that has long gone on.
+func jobKey(job string) string { return "project_job:" + job }
+
 // settleGone ends the record of a change that is not in the checkout any more,
 // or not only there. A small thing is over then. A goal is where it was before.
-func settleGone(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl, was *store.Uncommitted, gone string) error {
+func settleGone(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl, was *store.Uncommitted, gone store.Fate) error {
 	m, revs, err := h.store.GetMission(ctx, mid)
 	if err != nil {
 		return err
 	}
-	text, status := say.T("改动已经提交，不是 Alex 提交的，没有独立检查过。"), domain.MissionCompleted
-	switch gone {
-	case "checked":
-		text = say.T("改动已经提交，也通过了独立检查。")
-	case "restored":
-		text, status = say.T("改动已经回到原样，没有要提交的了。"), domain.MissionArchived
+	text, status := gone.Text, domain.MissionCompleted
+	if gone.How == "restored" {
+		status = domain.MissionArchived
 	}
 	op := store.ControlChange{Now: h.now()}
 	if was != nil && !was.Open() { // they were checked, and no commit was wanted
@@ -351,14 +432,14 @@ func settleGone(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missi
 		if c.Apart {
 			op.Tell = "「" + plainLabel(m.Title, 48) + "」" + text
 		}
-		if err = tellResult(ctx, h, mid, op); !errors.Is(err, store.ErrStaleControl) || c.Gone != "" {
+		if err = tellResult(ctx, h, mid, op); !errors.Is(err, store.ErrStaleControl) || c.Gone != nil {
 			return err
 		}
 		op.Close, op.Tell = "", "" // its turn is still being wound up, so the next round does it
-		c.Gone = gone
+		c.Gone = &gone
 	} else {
-		op.Tell, c.Gone = text, ""
-		if gone == "committed" { // so what was checked before is not all there is
+		op.Tell, c.Gone = text, nil
+		if gone.How == "committed" { // so what was checked before is not all there is
 			c.Reached = nil
 		}
 		if !c.Return() {
@@ -387,6 +468,9 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 			node = sess.NodeID
 		}
 	}
+	if c.Blind != nil && !c.Blind.Due(h.now()) {
+		return false
+	}
 	if !h.nodes.IsOnline(node) || turn.ID != "" && turn.NodeID == node && !h.nodes.confirmsIdle(node, turn.ID) || checkoutBusy(ctx, h, mid, node, repo) {
 		return false
 	}
@@ -408,7 +492,9 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	}
 	q := protocol.ProjectProbe{Kind: protocol.ProbeChanges, Repository: repo, Session: turn.ID}
 	if was != nil {
-		q.Since = was.Change.Base
+		if q.Since = was.Change.Base; was.Unnamed {
+			q.Tree = was.Change.After
+		}
 	}
 	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodProjectProbe, q, h.nodes.patience)
 	var refused *protocol.WireError
@@ -417,13 +503,14 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 		err = json.Unmarshal(raw, &got)
 	}
 	if no := errors.As(err, &refused) && refused.Ours || errors.Is(err, errOldDevice); err != nil && !no {
-		return false // git did not get through with it, say. The next round asks again
+		return h.nodes.IsOnline(node) && cannotLook(ctx, h, mid, c, turn.ThreadID, refused) // git did not get through with it, say
 	}
 	m, _, err := h.store.GetMission(ctx, mid)
 	if err != nil {
 		return false
 	}
 	gone, made := "", false
+	c.Blind = nil
 	c.Heard(turn.ID)
 	if got.Change != nil {
 		c.Loose = len(c.Unseen) > 0
@@ -435,7 +522,7 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 		return save(store.ControlChange{})
 	}
 	if u == nil {
-		return settleGone(ctx, h, mid, c, was, gone) == nil
+		return settleGone(ctx, h, mid, c, was, fateOf(ctx, h, mid, was, gone, got.Files)) == nil
 	}
 	u.Look = false
 	if project.Finish == "verify" {
@@ -462,6 +549,37 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	return save(op)
 }
 
+// cannotLook keeps the reason why a device cannot tell what lies in the checkout, and
+// says so if it is not over in a minute.
+func cannotLook(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl, tid domain.ThreadID, refused *protocol.WireError) bool {
+	now, was := h.now(), c.Blind
+	why := say.T("设备没有按时回答")
+	if refused != nil {
+		why = refused.Message
+	}
+	next := store.Blind{Why: why, Since: now}
+	if was != nil {
+		next.Since, next.Told = was.Since, was.Told
+	}
+	op := store.ControlChange{Now: now, Also: []domain.ThreadID{tid}}
+	if c.Uncommitted != nil {
+		op.Also = append(op.Also, c.Uncommitted.Threads...)
+	}
+	c.Blind = &next
+	if now.Sub(next.Since) >= time.Minute && !slices.Contains(next.Told, why) {
+		next.Told = append(slices.Clone(next.Told), why)
+		op.Tell = blindText(ctx, h, c)
+	} else if was != nil && was.Why == why {
+		return false
+	}
+	op.State = c
+	return tellResult(ctx, h, mid, op) == nil
+}
+
+func blindText(ctx context.Context, h *Hub, c store.MissionControl) string {
+	return say.T("%s 看不清项目目录里有哪些改动，原因是「%s」。处理好以后会自动接着看，在那之前不检查，也不提交。", nameOfDevice(ctx, h, c.Node), c.Blind.Why)
+}
+
 // reviewRepair settles a repair of Alex's own that a device lost, once it is known
 // what that did to the files. There is nothing else about it to ask the owner.
 func reviewRepair(ctx context.Context, h *Hub, mid domain.MissionID, sid domain.SessionID) {
@@ -483,7 +601,7 @@ func lookAfterUndo(ctx context.Context, h *Hub, node domain.NodeID, dir string) 
 		if u == nil || u.Node != node || !strings.HasPrefix(dir+"/", u.Change.Repository+"/") {
 			continue
 		}
-		u.Look = true
+		u.Look, u.Marks = true, nil // for that was the owner by way of Alex
 		if c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()}); err == nil {
 			lookAgain(ctx, h, mid, c)
 		}
@@ -494,7 +612,7 @@ func lookAfterUndo(ctx context.Context, h *Hub, node domain.NodeID, dir string) 
 // else, or when what was in their way is gone. It costs the device a git status.
 func watchHeld(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) bool {
 	u := c.Uncommitted
-	if u.Unnamed || !h.nodes.IsOnline(u.Node) {
+	if u.Unnamed || c.Blind != nil && !c.Blind.Due(h.now()) || !h.nodes.IsOnline(u.Node) {
 		return false
 	}
 	raw, err := h.nodes.callRPC(ctx, u.Node, protocol.MethodProjectProbe, protocol.ProjectProbe{Kind: protocol.ProbeStatus, Repository: u.Change.Repository}, h.nodes.patience)
@@ -505,7 +623,17 @@ func watchHeld(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	missing := func(files []string) bool {
 		return slices.ContainsFunc(files, func(f string) bool { return !slices.Contains(got.Files.Left, f) })
 	}
-	return (got.Files.Head != u.Change.Base || missing(u.Files) || u.Hold == store.HoldAsk && missing(u.Ask)) && lookAgain(ctx, h, mid, c)
+	if c.Blind == nil && got.Files.Head == u.Change.Base && !missing(u.Files) && (u.Hold != store.HoldAsk || !missing(u.Ask)) {
+		return false
+	}
+	// Git may have been told to say nothing of a file. One look at what it does say
+	// is enough then.
+	seen := domain.ComputeHash(slices.Concat([]string{got.Files.Head}, got.Files.Left, []string{""}, u.Files, u.Ask)...)
+	if c.Blind == nil && seen == u.Status {
+		return false
+	}
+	u.Status = seen
+	return lookAgain(ctx, h, mid, c)
 }
 
 // checkNow has the files checked as they are, because the owner says so. What he
@@ -527,7 +655,7 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 		return "", err
 	}
 	u.Agree()
-	u.Hold, u.Why, c.Told, c.Rechecks = "", "", "", 0
+	u.Hold, u.Why, c.Told, c.Rechecks, c.Blind = "", "", "", 0, nil
 	now, working := h.now(), c.Phase == "working" || c.Phase == "repairing"
 	switch {
 	case u.Look:

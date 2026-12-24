@@ -66,7 +66,9 @@ func (h *Hub) observeProject(ctx context.Context, req SendRequest, th domain.Thr
 		if u = c.Uncommitted; err != nil || !u.Open() || !u.At(node, project.Repository) {
 			u = nil
 		} else {
-			p.ObserveSince = u.Change.Base
+			if p.ObserveSince = u.Change.Base; u.Unnamed {
+				p.ObserveTree = u.Change.After
+			}
 		}
 	}
 	if domain.NormalizePermissionMode(p.PermissionMode) == domain.PermBypass {
@@ -194,6 +196,9 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 	var next *store.MissionMailboxItem
 	switch {
 	case r.Status == "passed" && q.Step == "check" && q.Finish != "verify":
+		if h.store.SetSystemState(ctx, jobKey(q.ID), string(mid)) != nil {
+			return // and ask again
+		}
 		q.Step = "integrate"
 		c.Rest(now, fresh)
 		if r.BinaryHash != "" {

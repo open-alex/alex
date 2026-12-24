@@ -28,6 +28,15 @@ func (f files) tree() string {
 	return domain.ComputeHash(b.String())[:40]
 }
 
+// contents names what is in some of the files.
+func (f files) contents(names []string) map[string]string {
+	all := map[string]string{}
+	for _, name := range names {
+		all[name] = "=" + f[name]
+	}
+	return all
+}
+
 func (f files) differs(g files) (out []string) {
 	for name := range f {
 		if f[name] != g[name] {
@@ -69,14 +78,17 @@ type site struct {
 	now       files
 	turns     []*aTurn
 	jobs      map[string]protocol.ProjectResult
-	seen      map[string]files // the trees it has told of
-	verdict   string           // what checks come to; "" is that they still run
-	needs     string           // and only together with this file
-	took      []string         // files that Alex has committed
-	at        map[string]files // what is in each commit
-	slow      bool             // so does a commit
-	mute      bool             // the next turn ends without a word of what it changed
-	stuck     bool             // git fails when the device is asked
+	seen      map[string]files  // the trees it has told of
+	verdict   string            // what checks come to; "" is that they still run
+	needs     string            // and only together with this file
+	took      []string          // files that Alex has committed
+	at        map[string]files  // what is in each commit
+	by        map[string]string // the job that committed a file last, or nothing if that was the owner
+	slow      bool              // so does a commit
+	mute      bool              // the next turn ends without a word of what it changed
+	unlisted  string            // git status has been told to say nothing of this file
+	dark      string            // why git cannot take a snapshot of the checkout
+	stuck     bool              // git fails when the device is asked
 
 	up      bool
 	unheard []protocol.NodeEventParams // happened while it was away
@@ -86,7 +98,7 @@ type site struct {
 func newSite(t *testing.T) *site {
 	t.Helper()
 	h, mac := hostedDesk(t)
-	s := &site{t: t, h: h, mac: mac, head: strings.Repeat("0", 40), jobs: map[string]protocol.ProjectResult{}, seen: map[string]files{}, up: true, clock: time.Now().Truncate(time.Minute)}
+	s := &site{t: t, h: h, mac: mac, head: strings.Repeat("0", 40), jobs: map[string]protocol.ProjectResult{}, seen: map[string]files{}, by: map[string]string{}, up: true, clock: time.Now().Truncate(time.Minute)}
 	s.committed = files{"login.go": "1", "title.go": "1", "notes.md": "1"}
 	s.now, s.at = maps.Clone(s.committed), map[string]files{s.head: maps.Clone(s.committed)}
 	mac.mu.Lock()
@@ -109,24 +121,38 @@ func (s *site) commit() string {
 	return s.head
 }
 
-func (s *site) named(since string) *protocol.ProjectFiles {
+func (s *site) named(since, tree string) *protocol.ProjectFiles {
 	s.seen[s.now.tree()] = maps.Clone(s.now)
 	f := &protocol.ProjectFiles{Head: s.head, Branch: "main", Left: s.now.differs(s.committed)}
+	f.LeftAs = s.now.contents(f.Left)
 	if since != "" {
-		f.Taken = within(f.Left, s.at[since].differs(s.committed))
+		f.Later = map[string]string{}
+		for _, name := range s.at[since].differs(s.committed) {
+			f.Later[name] = s.by[name]
+		}
+		f.Taken = within(f.Left, slices.Collect(maps.Keys(f.Later)))
+	}
+	if was := s.seen[tree]; was != nil {
+		f.KnownAs = was.contents(was.differs(s.at[since]))
 	}
 	return f
 }
 
 // report is what it says at the end of a turn.
 func (s *site) report(turn *aTurn, base files) protocol.ProjectReport {
-	r := protocol.ProjectReport{Files: s.named(turn.cmd.ObserveSince), Change: &protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: turn.head,
+	r := protocol.ProjectReport{Files: s.named(turn.cmd.ObserveSince, turn.cmd.ObserveTree), Change: &protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: turn.head,
 		Before: turn.before.tree(), After: turn.after.tree(), DirtyStart: len(turn.before.differs(base)) > 0}}
 	if turn.head != s.head {
 		r.Change.Conflict = "执行期间分支或提交已变化，请先核对实际产出"
 	}
-	r.Files.Found, r.Files.Made = turn.before.differs(s.at[turn.from]), turn.before.differs(turn.after)
+	turn.names(s, r.Files, turn.after)
 	return r
+}
+
+// names adds what the turn found and what it made of that.
+func (turn *aTurn) names(s *site, f *protocol.ProjectFiles, after files) {
+	f.Found, f.Made = turn.before.differs(s.at[turn.from]), turn.before.differs(after)
+	f.FoundAs = turn.before.contents(f.Found)
 }
 
 func (s *site) answer(msg protocol.WireMessage) any {
@@ -136,11 +162,16 @@ func (s *site) answer(msg protocol.WireMessage) any {
 	case protocol.MethodProjectProbe:
 		var q protocol.ProjectProbe
 		_ = json.Unmarshal(msg.Params, &q)
+		if s.dark != "" && q.Kind == protocol.ProbeChanges {
+			return &protocol.WireError{Code: -32003, Message: s.dark}
+		}
 		if s.stuck {
 			return &protocol.WireError{Code: -32003, Message: "exit status 128"}
 		}
-		out := protocol.ProbeResult{ProjectReport: protocol.ProjectReport{Files: s.named(q.Since)}}
-		if q.Kind == protocol.ProbeChanges {
+		out := protocol.ProbeResult{ProjectReport: protocol.ProjectReport{Files: s.named(q.Since, q.Tree)}}
+		if q.Kind == protocol.ProbeStatus {
+			out.Files.Left = without(out.Files.Left, []string{s.unlisted})
+		} else {
 			now := s.now.tree()
 			out.Change = &protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: s.head, Before: now, After: now}
 			for _, turn := range s.turns {
@@ -151,7 +182,7 @@ func (s *site) answer(msg protocol.WireMessage) any {
 				if !turn.over {
 					after = s.now
 				}
-				out.Files.Found, out.Files.Made = turn.before.differs(s.at[turn.from]), turn.before.differs(after)
+				turn.names(s, out.Files, after)
 				turn.untold = false
 			}
 		}
@@ -180,7 +211,10 @@ func (s *site) job(q protocol.ProjectJob) protocol.ProjectResult {
 		return r
 	}
 	own, was := slices.Concat(q.Paths, q.Agreed), s.seen[q.Change.After]
-	if q.Change.Base != s.head || slices.ContainsFunc(own, func(name string) bool { return was[name] != s.now[name] }) {
+	if len(q.Paths) == 0 { // from an earlier version, and about all there is
+		own = slices.Concat(was.differs(s.committed), was.differs(s.now))
+	}
+	if s.dark != "" || q.Change.Base != s.head || slices.ContainsFunc(own, func(name string) bool { return was[name] != s.now[name] }) {
 		return keep(protocol.ProjectResult{Status: "moved", Summary: "提交检查前发现工作区已变化，保留现有改动"})
 	}
 	commit := domain.ComputeHash(q.ID)[:40]
@@ -191,7 +225,7 @@ func (s *site) job(q protocol.ProjectJob) protocol.ProjectResult {
 		s.commits++
 		s.head, s.took = commit, append(s.took, own...)
 		for _, name := range own {
-			if s.committed[name] = was[name]; was[name] == "" {
+			if s.committed[name], s.by[name] = was[name], q.ID; was[name] == "" {
 				delete(s.committed, name)
 			}
 		}
@@ -213,6 +247,55 @@ func (s *site) job(q protocol.ProjectJob) protocol.ProjectResult {
 		return keep(protocol.ProjectResult{Status: "passed", Summary: "检查通过", Commit: commit, BinaryHash: strings.Repeat("b", 64)})
 	}
 	return keep(protocol.ProjectResult{Status: s.verdict, Summary: wentWrong})
+}
+
+// looks counts how often it was asked for all the files.
+func (s *site) looks() (n int) {
+	s.mac.mu.Lock()
+	defer s.mac.mu.Unlock()
+	for _, m := range s.mac.got {
+		if m.Method == protocol.MethodProjectProbe && strings.Contains(string(m.Params), `"kind":"changes"`) {
+			n++
+		}
+	}
+	return n
+}
+
+// ticks is the clock of Alex going on while nobody does anything.
+func (s *site) ticks(d time.Duration) {
+	s.t.Helper()
+	for range d / (10 * time.Second) {
+		s.later(10 * time.Second)
+		s.h.tickControls(s.t.Context())
+	}
+}
+
+// clears has git work again, and lets time pass until Alex looks, which it does less
+// and less often.
+func (s *site) clears() {
+	s.t.Helper()
+	s.mu.Lock()
+	s.stuck, s.dark = false, ""
+	s.mu.Unlock()
+	for range 400 {
+		controls, err := s.h.store.Controls(s.t.Context())
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		blind, due := false, false
+		for _, c := range controls {
+			blind = blind || c.Blind != nil
+			due = due || c.Blind != nil && c.Blind.Due(s.time().Add(10*time.Second))
+		}
+		if !blind {
+			break
+		}
+		if s.later(10 * time.Second); due {
+			s.beat()
+			s.h.tickControls(s.t.Context())
+		}
+	}
+	s.settle()
 }
 
 // checks says what the check comes to from now on. "committing" is that it passes
@@ -241,6 +324,9 @@ func (s *site) edit(name, content string) {
 func (s *site) commitsItself() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, name := range s.now.differs(s.committed) {
+		s.by[name] = ""
+	}
 	s.committed = maps.Clone(s.now)
 	s.at[s.commit()] = maps.Clone(s.now)
 }
@@ -448,11 +534,13 @@ func (s *site) ends(turn *aTurn, how string) {
 	s.t.Helper()
 	s.mu.Lock()
 	turn.isOver(s)
-	r, mute := s.report(turn, s.committed), s.mute
+	r, mute, dark := s.report(turn, s.committed), s.mute || s.dark != "", s.dark
 	s.mute, turn.untold = false, mute
 	s.mu.Unlock()
 	end := map[string]any{}
-	if turn.cmd.ObserveRepo != "" && !mute {
+	if turn.cmd.ObserveRepo != "" && dark != "" {
+		end["project_error"] = dark
+	} else if turn.cmd.ObserveRepo != "" && !mute {
 		end["project_change"], end["project_files"] = r.Change, r.Files
 	}
 	kind := protocol.EventSessionError

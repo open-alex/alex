@@ -229,6 +229,10 @@ func (w *world) looksAt(mid domain.MissionID) {
 		if lane != "等你" || !strings.Contains(detail, "还不知道它改了哪些文件") {
 			w.fail("有一轮没了，却显示 %s · %s", lane, detail)
 		}
+	case (status == domain.MissionActive || status == MissionPausedStatus) && c.Blind != nil && len(c.Blind.Told) > 0:
+		if lane != "等你" || !strings.Contains(detail, c.Blind.Why) {
+			w.fail("设备看不清，却显示 %s · %s · %s", lane, phase, detail)
+		}
 	case status == MissionPausedStatus:
 		if lane != "等你" || phase != "paused" || !strings.Contains(detail, "已自动暂停") || !strings.Contains(detail, "接着做") {
 			w.fail("自动暂停了，却显示 %s · %s · %s", lane, phase, detail)
@@ -460,10 +464,9 @@ func (w *world) hears() {
 	w.t.Helper()
 	w.mu.Lock()
 	was := w.stuck
-	w.stuck = false
 	w.mu.Unlock()
 	if was {
-		w.settle()
+		w.clears()
 	}
 }
 

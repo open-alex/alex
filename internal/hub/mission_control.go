@@ -342,7 +342,7 @@ func firstProjectJobs(all map[domain.MissionID]store.MissionControl) map[domain.
 	first := make(map[domain.NodeID]domain.MissionID)
 	rank := func(id domain.MissionID) (int, string) {
 		j := all[id].Job
-		if j == nil {
+		if j == nil || all[id].Uncommitted.Look {
 			return 0, string(id) // it is still to be looked at
 		}
 		return map[string]int{"release": 3, "integrate": 2, "check": 1}[j.Step], j.ID
@@ -368,16 +368,16 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 	}
 	now, u := h.now(), c.Uncommitted
 	switch {
-	case c.Gone != "" && len(c.Unseen) == 0:
+	case c.Gone != nil && len(c.Unseen) == 0:
 		if !checkoutBusy(ctx, h, mid, c.Node, c.CWD) {
-			_ = settleGone(ctx, h, mid, c, nil, c.Gone)
+			_ = settleGone(ctx, h, mid, c, nil, *c.Gone)
 		}
 		return
 	case len(c.Unseen) > 0 || u.Open() && (u.Look || u.Hold == "" && c.Job == nil):
 		if lookAgain(ctx, h, mid, c) {
 			return
 		}
-	case u.Open() && u.Hold != "" && now.Second() < 10 && watchHeld(ctx, h, mid, c):
+	case u.Open() && u.Hold != "" && (now.Second() < 10 || c.Blind != nil) && watchHeld(ctx, h, mid, c):
 		return
 	}
 	if answerKept(ctx, h, c) != "" { // or it would be done with the answer and without it

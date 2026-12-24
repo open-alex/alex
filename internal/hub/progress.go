@@ -252,7 +252,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			}
 			r.Detail += left
 			p.Owner = append(p.Owner, r)
-		case uncertain[m.ID].ID != "" && !active && (uncertain[m.ID].Status != "outcome_unknown" || len(c.Unseen) > 0 || !c.Uncommitted.Open()): // the device has been asked, then
+		case uncertain[m.ID].ID != "" && !active && (uncertain[m.ID].Status != "outcome_unknown" || len(c.Unseen) > 0 || !c.Uncommitted.Open() && !awaitsWord(ctx, h, m, c)): // the device has been asked, then
 			t := uncertain[m.ID]
 			r.Thread, r.Phase, r.Generation = t.ID, t.Status, ""
 			r.Detail = unresolvedReason(t.Status) + left
@@ -268,6 +268,9 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Phase, r.Generation, r.AskAt = "offline", "", nil
 			r.Detail = say.T("已收到你的答复。%s，等它回来就做", kept)
 			p.Doing = append(p.Doing, r)
+		case c.Blind != nil && len(c.Blind.Told) > 0 && !active:
+			r.Phase, r.Detail = "review", blindText(ctx, h, c)
+			p.Owner = append(p.Owner, r)
 		case m.Status == MissionPausedStatus && !active:
 			r.Phase = "paused"
 			r.Detail = say.T("连续 %d 次没做完，已自动暂停。", MissionMaxConsecutiveFailures)

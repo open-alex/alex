@@ -3,6 +3,7 @@ package store
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -21,14 +22,43 @@ type Uncommitted struct {
 	Node     domain.NodeID          `json:"node_id"`
 	Change   protocol.ProjectChange `json:"change"` // the checkout as last seen; Before is from before the first change
 	Files    []string               `json:"files,omitempty"`
+	Marks    map[string]string      `json:"marks,omitempty"`   // what was in them when they were last seen
 	Unnamed  bool                   `json:"unnamed,omitempty"` // the device could not say which files
 	Threads  []domain.ThreadID      `json:"threads,omitempty"` // where they were changed, the last one last
 	Revision int                    `json:"revision"`          // the version of the goal they were changed for
 	Hold     Hold                   `json:"hold,omitempty"`
 	Why      string                 `json:"why,omitempty"`    // the same for the owner
 	Look     bool                   `json:"look,omitempty"`   // they may be different by now, so look first
+	Status   string                 `json:"status,omitempty"` // the answer of git status that led to the last look
 	Ask      []string               `json:"ask,omitempty"`    // files that are committed only if the owner says so
+	Later    []string               `json:"later,omitempty"`  // of these, the ones that were written to while no turn ran
 	Agreed   []string               `json:"agreed,omitempty"` // he has
+}
+
+// Fate is what became of files that are not left in the checkout: "restored",
+// "committed", or "checked" if that was after they passed.
+type Fate struct {
+	How  string `json:"how"`
+	Text string `json:"text"` // the same for the owner
+}
+
+// Blind is why a device cannot tell what lies in a checkout. Until it can, nothing is
+// checked there and nothing committed.
+type Blind struct {
+	Why   string    `json:"why"`
+	Since time.Time `json:"since"`
+	Told  []string  `json:"told,omitempty"` // the reasons the owner has heard
+}
+
+// Due spaces out the looks that come to nothing: the longer it has been, the longer
+// to the next one, up to three quarters of an hour.
+func (b *Blind) Due(now time.Time) bool {
+	const tick = 10 * time.Second
+	been, step := now.Sub(b.Since), tick
+	for step < 30*time.Minute && been >= 4*step {
+		step *= 2
+	}
+	return been%step < tick
 }
 
 // StallAfter is how long work goes on without a result before the owner is asked.
@@ -83,9 +113,8 @@ func union(lists ...[]string) []string {
 }
 
 // See compares the record with what the device found after a turn, or when it was
-// asked. made tells whether the turn changed files. gone says what became of the
-// goal's own files if none is left: "restored", "committed", or "checked" if that
-// was after they passed.
+// asked. made tells whether the turn changed files, and gone what became of the
+// goal's own if none is left.
 func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made bool, gone string) {
 	ch, f, was := *r.Change, r.Files, Uncommitted{}
 	if c.Uncommitted != nil {
@@ -98,15 +127,21 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made
 	if c.Uncommitted == nil && !made {
 		return false, ""
 	}
+	asked := was.Ask
+	if was.Unnamed { // by an earlier version, say. What the device cannot tell is for the owner to say
+		if was.Files, was.Marks = slices.Sorted(maps.Keys(f.KnownAs)), f.KnownAs; f.KnownAs == nil {
+			was.Files = without(f.Left, without(f.Made, f.Found))
+		}
+		if f.KnownAs == nil || was.Change.DirtyStart {
+			asked = was.Files
+		}
+	}
 	next, base := was, cmp.Or(was.Change.Base, ch.Base)
 	checked := slices.ContainsFunc(c.Evidence, func(ev CheckResult) bool { return ev.Passed && ev.Commit == f.Head })
 	next.Node, next.Unnamed, next.Look, next.Change = node, false, false, ch
 	next.Change.Base, next.Change.Branch, next.Change.Conflict, next.Change.DirtyStart = f.Head, f.Branch, "", false
 	next.Change.Before = cmp.Or(was.Change.Before, ch.Before)
 	next.Files = within(union(was.Files, f.Made), f.Left)
-	if was.Unnamed {
-		next.Files = f.Left
-	}
 	if len(next.Files) == 0 {
 		c.Uncommitted = nil
 		if f.Head != base {
@@ -122,7 +157,7 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made
 	// Somebody had changed these before the goal did, and one cannot go without
 	// the other. What else lies there stays there, unless a check needed it. If
 	// anything is different since, only another check can tell.
-	mixed, asked := without(within(f.Made, f.Found), was.Files), was.Ask
+	mixed := without(within(f.Made, f.Found), was.Files)
 	if made || len(within(asked, f.Left)) < len(asked) {
 		asked = within(asked, next.Files)
 	}
@@ -132,13 +167,35 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made
 	if !checked {
 		newer = without(within(was.Files, f.Taken), without(f.Made, f.Found))
 	}
-	next.Agreed = without(within(was.Agreed, f.Left), f.Taken)
-	next.Ask = without(union(mixed, within(f.Staged, next.Files), asked, newer), next.Agreed)
-	if !slices.Equal(next.Ask, was.Ask) {
+	later := c.since(was, f, made)
+	next.Agreed = without(within(was.Agreed, f.Left), union(f.Taken, later))
+	next.Ask = without(union(mixed, within(f.Staged, next.Files), asked, newer, later), next.Agreed)
+	next.Later = without(within(union(was.Later, later), next.Ask), f.Taken)
+	next.Marks = map[string]string{}
+	for _, name := range union(next.Files, next.Agreed) {
+		next.Marks[name] = f.LeftAs[name]
+	}
+	if next.Hold == HoldAsk && !slices.Equal(next.Ask, was.Ask) {
 		next.Why = "" // that was about other files
 	}
-	c.Uncommitted, c.Gone = &next, ""
+	c.Uncommitted, c.Gone = &next, nil
 	return made, ""
+}
+
+// since names the files that somebody wrote to after they were last seen and before
+// the turn that is told of, or before now. That was not the goal, for its turns are
+// told of one after another. If one of them never was, nobody can tell.
+func (c *MissionControl) since(was Uncommitted, f *protocol.ProjectFiles, made bool) (later []string) {
+	then := f.LeftAs
+	if made {
+		then = f.FoundAs
+	}
+	for _, name := range within(union(was.Files, was.Agreed), f.Left) {
+		if seen, now := was.Marks[name], then[name]; seen != "" && now != "" && now != seen && len(c.Unseen) == 0 {
+			later = append(later, name)
+		}
+	}
+	return later
 }
 
 // seeTrees does so for a device that cannot name files. What it finds is the
@@ -157,16 +214,17 @@ func (c *MissionControl) seeTrees(node domain.NodeID, ch protocol.ProjectChange,
 		ch.Before, ch.DirtyStart = was.Change.Before, was.Change.DirtyStart
 	}
 	next.Node, next.Change, next.Files, next.Unnamed, next.Ask, next.Agreed = node, ch, nil, true, nil, nil
-	c.Uncommitted, c.Gone = &next, ""
+	c.Uncommitted, c.Gone = &next, nil
 	return true, ""
 }
 
 // Mixed tells whether something would be committed that takes the owner's word.
 func (u *Uncommitted) Mixed() bool { return len(u.Ask) > 0 || u.Change.DirtyStart }
 
-// Agree takes the owner's word for what he was asked about.
+// Agree takes the owner's word for what he was asked about. An earlier version asked
+// without a name, and as long as nobody has looked he has not heard one.
 func (u *Uncommitted) Agree() {
-	if u.Hold == HoldAsk {
+	if u.Hold == HoldAsk && !(u.Unnamed && u.Look) {
 		u.Agreed, u.Ask, u.Change.DirtyStart = union(u.Agreed, u.Ask), nil, false
 	}
 }
@@ -209,7 +267,12 @@ func (c MissionControl) Leftover() string {
 	case u.Open():
 		all = append(all, say.T("还有 %d 个文件改了没提交：%s", len(u.Files), Names(u.Files)))
 	}
-	if len(c.Unseen) > 0 {
+	switch {
+	case len(c.Unseen) > 0 && c.Blind != nil:
+		all = append(all, say.T("有一轮，还不知道它改了哪些文件，因为设备看不清项目目录：%s", c.Blind.Why))
+	case c.Blind != nil:
+		all = append(all, say.T("设备看不清项目目录，不知道现在还有哪些改动：%s", c.Blind.Why))
+	case len(c.Unseen) > 0:
 		all = append(all, say.T("有一轮没做完，还不知道它改了哪些文件"))
 	}
 	return strings.Join(all, say.T("；"))
@@ -276,6 +339,7 @@ func ParseControl(raw string) (c MissionControl, err error) {
 	case c.Phase == "review":
 		u.Hold, u.Why, u.Look = HoldBlocked, c.Detail, true
 	}
+	u.Look = u.Look || u.Unnamed && u.Hold != "" // so that the page can name them
 	c.Uncommitted = u
 	return c, nil
 }
