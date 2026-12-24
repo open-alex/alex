@@ -124,7 +124,8 @@ test("先记着不开工：建成一件待开始的事，说都做掉时才开�
   await expect(page).toHaveURL(/\/missions\/mis_/);
   await expect(page.locator("main")).toContainText("month 加 --json");
   await page.goto("/progress");
-  await expect(page.locator("[data-progress-lane=idle]")).toContainText("month 加 --json");
+  await page.getByText("待开始 · 1").click();
+  await expect(page.locator("[data-progress-state=idle] article")).toContainText("month 加 --json");
   await page.goto("/c");
   await says(page, asks("把前面没做完的都做掉", "take_over"));
   await expect(receipt.first()).toContainText("还没开始");
