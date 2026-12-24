@@ -45,6 +45,8 @@ say("${steps ? firstStep : "声称全部通过"}");`;
 const goal = "负责到底：先修复计算结果，再给 README 写安装说明，然后写启动脚本，最后部署到演练机";
 const milestones = ["计算结果正确", "README 有安装说明", "有启动脚本", "已部署到演练机"];
 const firstStep = "计算结果已修好，README 和启动脚本还没写，部署也还没做";
+// A turn starts git, the executor and its tools, each a program of its own.
+const turn = { timeout: 25000 };
 
 test("托管项目自动挂事项，真实检查识别假成功，返修后提交并回读", async ({
   page,
@@ -223,7 +225,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     await page.goto(base + "/c");
     await page.locator("textarea:visible").fill(steps ? goal : "修复计算结果");
     await page.getByRole("button", { name: "发送消息" }).click();
-    await expect(page.getByText(steps ? firstStep : "声称全部通过", { exact: true })).toBeVisible();
+    await expect(page.getByText(steps ? firstStep : "声称全部通过", { exact: true })).toBeVisible(turn);
     const id = page.url().split("/").at(-1);
     const linked = async () => (await api("threads/" + id)).thread.MissionID;
     await expect.poll(linked).toBeTruthy();
@@ -398,7 +400,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     await page.locator("textarea:visible").fill("这个事项是完结了吗");
     await page.getByRole("button", { name: "发送消息" }).click();
     const reply = page.locator("[data-turn-answer]").last();
-    await expect(reply).toContainText("已核验完结");
+    await expect(reply).toContainText("已核验完结", turn);
     await expect(reply).toContainText("独立检查");
     await expect(reply).toContainText("分支集成");
     await expect(reply).toContainText(git("rev-parse", "HEAD").slice(0, 9));
