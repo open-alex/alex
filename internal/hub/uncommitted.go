@@ -134,6 +134,7 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		case r.Files == nil && r.Change.Conflict != "":
 			u.Hold, u.Why = store.HoldBlocked, say.T("%s。", r.Change.Conflict)
 		}
+		c.Loose = c.Loose && u.Hold != "" // a turn that ends well goes on from whatever broke off before it
 	} else if repair && outcome == "done" {
 		u.Why = say.T("返修没有产生新改动，已停止重复检查。")
 	} else if was != nil && !slices.Equal(u.Files, was.Files) {

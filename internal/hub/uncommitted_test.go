@@ -143,6 +143,35 @@ func TestTwoTurnsThatNobodyToldOf(t *testing.T) {
 	s.refuses(mid, "login.go、title.go")
 }
 
+// If the one after it ends well, in another conversation, nothing is left half done.
+func TestAGoodTurnAfterOneThatNobodyToldOf(t *testing.T) {
+	s := newSite(t)
+	_, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+	s.ends(turn, "done")
+	other := atHome(t, s.h, "登录页还差什么", nil).ThreadID
+	s.settle()
+	s.ends(s.running(), "done")
+	if code, body := s.onPage(mid, "threads", map[string]any{"thread_id": other}); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	turn = s.turn(turn.cmd.ThreadID, "接着做")
+	s.edit("login.go", "2")
+	s.stuck, s.mute = true, true
+	s.ends(turn, "failed")
+	turn = s.turn(other, "标题也改短")
+	s.edit("title.go", "短")
+	s.ends(turn, "done")
+	s.clears()
+	if c := s.control(mid); c.Phase != "checking" {
+		t.Fatalf("停在 %s：%s", c.Phase, c.Detail)
+	}
+	s.checks("passed")
+	s.settle()
+	if left := s.left(); len(left) > 0 {
+		t.Fatalf("%v 还没提交", left)
+	}
+}
+
 // A device that starts again in the middle of a turn comes back without it, and
 // never says how it ended. What it had changed by then is still there.
 func TestATurnTheDeviceLost(t *testing.T) {
