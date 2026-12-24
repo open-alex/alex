@@ -31,7 +31,7 @@ const recapNote = "回答他时像一个知情的同事在汇报，不要逐条�
 // recapPrompt adds what is needed for a look back
 // to the owner's words.
 func recapPrompt(now time.Time) string {
-	return "\n\n[Alex] 他想知道一段时间里做过什么，或者那时候的某件事后来怎么样。先用 " + recapTool + "（from、to）取那段时间的记录再答。问的是一件事、对得上的又只有一件，就直接说它；有好几件就列出来问他是哪件。现在是 " + dayAndTime(now) + "。"
+	return "\n\n[Alex] 他想知道一段时间里做过什么，或者那时候的某件事后来怎么样。先用 " + recapTool + "（from、to）取那段时间的记录再答。问的是一件事、对得上的又只有一件，就直接说它；有好几件就列出来问他是哪件。他问的如果是用量或花费，不要列做过的事，直接说这里没有，用量在「可观测」页看。现在是 " + dayAndTime(now) + "。"
 }
 
 func dayAndTime(t time.Time) string {
@@ -282,10 +282,11 @@ type skipped struct {
 
 func (s *skipped) skips(l store.SaidLine) bool {
 	said := l.Kind == "user"
-	if said {
-		s.asks = l.Choice == decide.Recap
+	asks := said && l.Choice == decide.Recap
+	if said && !l.MidTurn {
+		s.asks = asks
 	}
-	return (s.gone.covers(said, l.Recalled, l.Moved) || s.asks) && l.Kind != "system"
+	return (s.gone.covers(said, l.MidTurn, l.Recalled || l.Moved) || s.asks || asks) && l.Kind != "system"
 }
 
 // row describes a matter in about that many characters.
@@ -420,7 +421,7 @@ func threadCourse(ctx context.Context, h *Hub, asking domain.Thread, id domain.T
 	external := domain.IsExternalTrustDomain(chat.TrustDomain)
 	var gone takenBack
 	lines = slices.DeleteFunc(lines, func(l store.SaidLine) bool {
-		return gone.covers(l.Kind == "user", l.Recalled, l.Moved) && l.Kind != "system" && !l.Moved
+		return gone.covers(l.Kind == "user", l.MidTurn, l.Recalled || l.Moved) && l.Kind != "system" && !l.Moved
 	})
 	const most = 24
 	out := map[string]any{"thread_id": id, "title": plainLabel(cleanThreadTitle(th.Title), 60), "status": th.Status}

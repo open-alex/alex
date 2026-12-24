@@ -21,15 +21,41 @@ type SaidLine struct {
 	Choice   string // for a user: what it was taken for, see Route
 	Moved    bool   // the owner took it to another conversation
 	Recalled bool   // the owner withdrew it
+	MidTurn  bool   // see SaidMidTurn
 	At       time.Time
+}
+
+// SaidMidTurn returns the sentences, of all conversations or of one, that a turn
+// begun by another sentence took in. What came after them is the end of that turn.
+func (s *Store) SaidMidTurn(ctx context.Context, in domain.ThreadID) (map[domain.MessageID]bool, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT json_extract(f.item,'$.message') FROM instructions f JOIN instructions i ON i.id=json_extract(f.item,'$.turn')
+ WHERE f.source='followup' AND f.status='sent' AND (?1='' OR json_extract(f.item,'$.thread_id')=?1)
+ AND coalesce(json_extract(i.item,'$.input_message_id'),'')<>json_extract(f.item,'$.message')`, in)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	mid := map[domain.MessageID]bool{}
+	for rows.Next() {
+		var id domain.MessageID
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		mid[id] = true
+	}
+	return mid, rows.Err()
 }
 
 // SaidBetween returns what was said from one moment up to another, the earliest
 // first: in all conversations or in one. What an executor was only told again
 // when it took over is not said twice.
 func (s *Store) SaidBetween(ctx context.Context, from, to time.Time, in domain.ThreadID) ([]SaidLine, error) {
+	mid, err := s.SaidMidTurn(ctx, in)
+	if err != nil {
+		return nil, err
+	}
 	at := func(t time.Time) string { return strings.TrimSuffix(t.UTC().Format(time.RFC3339Nano), "Z") }
-	rows, err := s.reader.QueryContext(ctx, `SELECT thread_id,sender_type,sender_id,
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,thread_id,sender_type,sender_id,
   CASE WHEN length(content)>1600 THEN substr(content,1,1000)||char(10)||'…'||char(10)||substr(content,-600) ELSE content END,unfinished,
   CASE WHEN sender_type='user' AND external_msg_id<>'' THEN coalesce((SELECT CASE WHEN r.picked<>'' THEN r.picked ELSE r.choice END FROM routes r WHERE r.message_key=external_msg_id LIMIT 1),'') ELSE '' END,
   sender_type='user' AND external_msg_id<>'' AND EXISTS(SELECT 1 FROM routes r WHERE r.message_key=external_msg_id AND r.moved_to<>''),recalled,rtrim(created_at,'Z') AS at
@@ -42,14 +68,15 @@ func (s *Store) SaidBetween(ctx context.Context, from, to time.Time, in domain.T
 	var out []SaidLine
 	for rows.Next() {
 		var l SaidLine
+		var id domain.MessageID
 		var when string
-		if err = rows.Scan(&l.ThreadID, &l.Kind, &l.By, &l.Text, &l.Half, &l.Choice, &l.Moved, &l.Recalled, &when); err != nil {
+		if err = rows.Scan(&id, &l.ThreadID, &l.Kind, &l.By, &l.Text, &l.Half, &l.Choice, &l.Moved, &l.Recalled, &when); err != nil {
 			return nil, err
 		}
 		if l.Kind == "user" && l.By == "feishu" {
 			l.Text = publicMessageText(l.Text)
 		}
-		l.At = parseTime(when + "Z")
+		l.At, l.MidTurn = parseTime(when+"Z"), mid[id]
 		out = append(out, l)
 	}
 	return out, rows.Err()

@@ -53,15 +53,20 @@ func TestAConversationDoesNotWaitForADeviceThatIsAway(t *testing.T) {
 		t.Fatalf("%+v\n%+v", res, cmd)
 	}
 	const stay = "在 macbook-pro 上做的文件还留在那边"
-	if said := openThread(t, h, big.ThreadID).said(); !strings.Contains(said, "macbook-pro 不在线，换到了 mac") || strings.Contains(said+cmd.LedgerBlock, stay) || strings.Contains(cmd.LedgerBlock, "要等 macbook-pro 连上") {
+	if said := openThread(t, h, big.ThreadID).said(); !strings.Contains(said, "macbook-pro 不在线，换到了 mac") || strings.Contains(said+cmd.LedgerBlock, stay) {
 		t.Fatal(said)
+	}
+	// What a script or sed changed there is on no record, so the executor hears of it anyway.
+	const unseen = "那边没提交、没推送的改动和生成的文件，这里没有。他这句要接着那些做，就不要重做，也不要翻记录拼凑，马上告诉他要等 macbook-pro 连上"
+	if !strings.Contains(cmd.LedgerBlock, unseen) {
+		t.Fatal(cmd.LedgerBlock)
 	}
 	mac.rest(1)
 	atHome(t, h, "图里标题放大", nil) // needs no directory at all
 	if cmd = mac.rest(2); cmd.ThreadID != drawn.ThreadID {
 		t.Fatalf("%+v", cmd)
 	}
-	if !strings.Contains(cmd.LedgerBlock, "要等 macbook-pro 连上") {
+	if !strings.Contains(cmd.LedgerBlock, unseen) {
 		t.Fatal(cmd.LedgerBlock)
 	}
 	if said := openThread(t, h, drawn.ThreadID).said(); !strings.Contains(said, stay) {
