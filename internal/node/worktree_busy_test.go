@@ -504,8 +504,12 @@ func whereIs(dir string) string {
 // for the last time, and before it goes.
 func TestWhatIsSavedAtTheLastMomentIsLeft(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"late.txt", "main.txt"} {
-		t.Run(name, func(t *testing.T) {
+	for says, c := range map[string]struct{ name, text string }{
+		"another file":       {"late.txt", "late"},
+		"one that was there": {"main.txt", "late"},
+		"as long as it was":  {"main.txt", "late\n"},
+	} {
+		t.Run(says, func(t *testing.T) {
 			t.Parallel()
 			for range 20 {
 				o := newOwnDir(t, "")
@@ -529,7 +533,7 @@ func TestWhatIsSavedAtTheLastMomentIsLeft(t *testing.T) {
 						time.Sleep(100 * time.Microsecond)
 					}
 					time.Sleep(took / 2)
-					saved <- program.WriteFile(name, []byte("late"), 0o600) == nil
+					saved <- program.WriteFile(c.name, []byte(c.text), 0o600) == nil
 				}()
 				err = discard(t.Context(), o.WorktreeRecord, itsGit, seen)
 				end()
@@ -539,7 +543,7 @@ func TestWhatIsSavedAtTheLastMomentIsLeft(t *testing.T) {
 					continue // too late, or too early, and he is told of either
 				}
 				at := whereIs(own.root)
-				if got, e := os.ReadFile(filepath.Join(at, name)); string(got) != "late" || err == nil || !strings.Contains(err.Error(), at) { // #nosec G304 -- of the test
+				if got, e := os.ReadFile(filepath.Join(at, c.name)); string(got) != c.text || err == nil || !strings.Contains(err.Error(), at) { // #nosec G304 -- of the test
 					t.Fatalf("what he saved is gone, or nobody says where it is: %v, %v", err, e)
 				}
 				return
@@ -547,6 +551,39 @@ func TestWhatIsSavedAtTheLastMomentIsLeft(t *testing.T) {
 			t.Fatal("it was never at that moment")
 		})
 	}
+}
+
+// What has changed keeps the directory where it was. If there is something else by
+// then, he is told where to look.
+func TestADirectoryThatCannotComeBackIsNamed(t *testing.T) {
+	t.Parallel()
+	for range 20 {
+		o := newOwnDir(t, "")
+		itsGit, err := (gitDir{root: o.WorktreePath}).run(t.Context(), "rev-parse", "--absolute-git-dir")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sh(t, itsGit, "mkdir x; cd x; mkdir $(seq 1000)")
+		over, end := context.WithCancel(t.Context())
+		saved := make(chan bool)
+		go func() {
+			for isDir(o.WorktreePath) && over.Err() == nil {
+				time.Sleep(100 * time.Microsecond)
+			}
+			saved <- os.Mkdir(o.WorktreePath, 0o700) == nil && os.WriteFile(filepath.Join(o.WorktreePath, "late"), []byte("late"), 0o600) == nil
+		}()
+		err = discard(t.Context(), o.WorktreeRecord, itsGit, "what it was before")
+		end()
+		at := whereIs(o.WorktreePath)
+		if there := <-saved; !there || at == o.WorktreePath {
+			continue // it was back already
+		}
+		if err == nil || !strings.Contains(err.Error(), "它现在在 "+at) || fileSize(filepath.Join(at, "main.txt")) == 0 || fileSize(filepath.Join(o.WorktreePath, "late")) == 0 {
+			t.Fatalf("something is gone, or nobody says where it is: %v", err)
+		}
+		return
+	}
+	t.Fatal("it always came back")
 }
 
 // By force everything goes, but only what he was shown.

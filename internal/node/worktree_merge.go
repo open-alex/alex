@@ -597,10 +597,10 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 	if currentBranch(ctx, repo.root) == "" {
 		return res, say.Errorf("主仓库现在不在任何分支上，合进去的提交会没有着落。先切到一个分支再合并")
 	}
-	if dirty, err := isGitDirty(ctx, repo.root); err != nil {
+	if files, err := repo.uncommitted(ctx); err != nil {
 		return res, err
-	} else if dirty {
-		return res, say.Errorf("主仓库里还有没提交的改动，先提交好再合并")
+	} else if len(files) > 0 {
+		return res, say.Errorf("主仓库里还有没提交的改动：%s。是你自己的就先提交好再合并；是上次合并到一半断了留下的，先用 git -C %s stash -u 收起来再合并", someFiles(files), ShellQuote(repo.root))
 	}
 	if err := own.noticed(ctx); err != nil {
 		return res, err
@@ -965,7 +965,7 @@ func discard(ctx context.Context, rec WorktreeRecord, itsGit, seen string) error
 	if err := forget(ctx, rec); err != nil {
 		return err
 	} else if left != nil {
-		return say.Errorf("目录没能删干净，剩下的在 %s：%w", gone.root, left)
+		return say.Errorf("目录没能删干净，剩下的在 %s。里面可能有刚刚才存进去、没有合并的内容，看过再删：%w", gone.root, left)
 	}
 	return nil
 }

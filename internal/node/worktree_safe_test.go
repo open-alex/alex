@@ -593,6 +593,25 @@ func TestMergeSaysHowFarItGot(t *testing.T) {
 	wantOnly(t, nil, before, look(t, o.RepoRoot), nil)
 }
 
+// The program was stopped while it wrote, and nobody could say so at the time.
+func TestMergeAfterOneThatBrokeOff(t *testing.T) {
+	t.Parallel()
+	o := newOwnDir(t, "")
+	o.own("echo work > main.txt; echo new > new.txt")
+	want := look(t, o.WorktreePath)
+	o.repo("echo new > new.txt")
+	res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+	_, away, _ := strings.Cut(said(err), "是上次合并到一半断了留下的，先用 ")
+	if away, _, _ = strings.Cut(away, " 收起来"); away == "" || !strings.Contains(err.Error(), "new.txt") {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	o.own(away)
+	if res, err = MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || !res.Cleaned {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	wantOnly(t, nil, want, look(t, o.RepoRoot), nil)
+}
+
 // wantTold checks that the owner is told what a merge that failed has left in
 // his repository, and that he can put it away as it says.
 func wantTold(t *testing.T, o ownDir, err error) {
