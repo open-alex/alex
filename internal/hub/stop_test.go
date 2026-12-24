@@ -265,21 +265,21 @@ func (d *stopDevice) dispatched(n int) protocol.DispatchCommandParams {
 // what was turned away, so nobody can tell how many it is sent.
 func (d *stopDevice) taken(n int) protocol.DispatchCommandParams {
 	d.t.Helper()
-	var p protocol.DispatchCommandParams
-	waitForCondition(d.t, 3*time.Second, func() bool {
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		left := n
-		for _, m := range d.got {
-			if m.Method == protocol.MethodDispatchCommand && m.Error == nil {
-				if left--; left == 0 {
-					return json.Unmarshal(m.Params, &p) == nil
-				}
-			}
+	waitForCondition(d.t, 3*time.Second, func() bool { return len(d.begun()) >= n }, fmt.Sprintf("turn %d on %s", n, d.id))
+	return d.begun()[n-1]
+}
+
+// begun lists the turns that the device did not turn away.
+func (d *stopDevice) begun() (list []protocol.DispatchCommandParams) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, m := range d.got {
+		var p protocol.DispatchCommandParams
+		if m.Method == protocol.MethodDispatchCommand && m.Error == nil && json.Unmarshal(m.Params, &p) == nil {
+			list = append(list, p)
 		}
-		return false
-	}, fmt.Sprintf("turn %d on %s", n, d.id))
-	return p
+	}
+	return list
 }
 
 func (d *stopDevice) stopped(n int) protocol.InterruptTurnParams {

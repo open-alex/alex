@@ -334,6 +334,9 @@ func (t *feishuLiveTurn) saidBefore(m *feishuLiveManager) {
 	for _, one := range earlier {
 		<-one.Done()
 	}
+	if len(earlier) > 0 { // the last of them let go of the mark
+		m.reactions.keep(t.target.OriginMessageID, t.outboxID, feishuMark(t.ctx, m.hub, t.outboxID))
+	}
 }
 
 // letGo keeps the card of a message from taking what a session says from here on.

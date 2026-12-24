@@ -28,6 +28,17 @@ func waitingDesk(t *testing.T, shows, first bool) (d *refusedDesk, id string, tu
 	return d, id, turns
 }
 
+// free lets the device have room again, and Alex try as it does time and again,
+// until so many turns are taken.
+func (d *refusedDesk) free(turns int) protocol.DispatchCommandParams {
+	d.Helper()
+	d.busy(false)
+	for end := time.Now().Add(3 * time.Second); len(d.mac.begun()) < turns && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		flushAll(d.T, d.h)
+	}
+	return d.mac.taken(turns)
+}
+
 // staysPut lets the device have room again and finds that nothing more goes there.
 func (d *refusedDesk) staysPut() {
 	d.Helper()
@@ -94,9 +105,7 @@ func TestFeishuRecallsOneOfTwoSentencesThatWait(t *testing.T) {
 		if m, err := d.h.HandleFeishuRecall(t.Context(), "om_b"); err != nil || !m.Recalled {
 			t.Fatal(m, err)
 		}
-		d.busy(false)
-		flushAll(t, d.h)
-		cmd := d.mac.taken(turns + 1)
+		cmd := d.free(turns + 1)
 		if !strings.HasPrefix(cmd.UserPrompt, "再加一章") || strings.Contains(cmd.UserPrompt, "把标题改短") {
 			t.Fatalf("%q", cmd.UserPrompt)
 		}
@@ -263,28 +272,19 @@ func TestASentenceWaitsAlsoForWhoeverTakesItOver(t *testing.T) {
 				if w := webCall(t, d.h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
 					t.Fatal(w.Body)
 				}
-				sent := 1
 				if waited {
 					d.mac.dispatched(1)
 					d.waits("om_a")
-					d.busy(false)
-					flushAll(t, d.h)
-					sent = 2
 				}
-				first := d.mac.taken(1)
+				first := d.free(1)
 				d.mac.works(first, "cli-1")
 				d.busy(true)
 				d.mac.fails(first, domain.ErrRateLimit, "429")
-				if next := d.mac.dispatched(sent + 1); next.Harness == first.Harness {
-					t.Fatalf("nobody took over: %+v", next)
-				}
-				waitForCondition(t, 3*time.Second, func() bool { return len(waitingIn(t, d.h, d.thread)) == 1 && d.h.AtRest(t.Context(), d.thread) }, "the sentence to wait")
-				if w := waitingIn(t, d.h, d.thread)[0]; w.Text != "整理值班手册" || w.Status != "held" {
-					t.Fatalf("%+v", w)
-				}
-				d.busy(false)
-				flushAll(t, d.h)
-				d.mac.answers(d.mac.taken(2), "手册分三章")
+				waitForCondition(t, 3*time.Second, func() bool {
+					list, last := waitingIn(t, d.h, d.thread), d.mac.dispatched(d.mac.count(protocol.MethodDispatchCommand))
+					return len(list) == 1 && list[0].Text == "整理值班手册" && list[0].Status == "held" && last.Harness != first.Harness
+				}, "the sentence to wait for another executor")
+				d.mac.answers(d.free(2), "手册分三章")
 				d.reads("om_a", "DONE", "手册分三章")
 				if got := d.mock.under("om_a"); strings.Contains(got, "node stopping") || strings.Contains(got, "没做完") {
 					t.Errorf("%s", got)
@@ -375,13 +375,20 @@ func TestFeishuBeingSlowHoldsUpNoConversation(t *testing.T) {
 // also to the next Hub.
 func TestFeishuGetsTheAnswerAfterLateWords(t *testing.T) {
 	eachView(t, func(t *testing.T, shows bool) {
-		for _, restart := range []bool{false, true} {
+		for _, restart := range []string{"", "at once", "later"} {
 			d, told := slowlyUnsent(t, shows)
 			d.followup("POST", "/resend")
 			cmd := d.mac.taken(1)
 			told()
-			d.reads("om_a", "OnIt", "")
-			if restart {
+			if restart != "at once" { // the new card has its own mark by now, and the next Hub can take it off
+				waitForCondition(t, 5*time.Second, func() bool {
+					d.h.feishuLive.mu.Lock()
+					cards := len(d.h.feishuLive.turns)
+					d.h.feishuLive.mu.Unlock()
+					return cards == 1 && d.mock.mark("om_a") == "OnIt" && keepsMark(t, d.h, "om_a")
+				}, "the mark of the new card")
+			}
+			if restart != "" {
 				d.h = rebootHub(t, d.h, d.mac, cmd.SessionID)
 				d.h.StartOutboxWorker(t.Context())
 				t.Cleanup(d.h.StopOutboxWorker)
