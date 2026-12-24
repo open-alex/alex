@@ -16,10 +16,14 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
+// leave returns once the Hub has settled what the device left open.
 func (d *device) leave() {
 	d.r.Helper()
 	_ = d.conn.CloseNow()
-	waitForCondition(d.r.T, 3*time.Second, func() bool { return !d.r.h.nodes.IsOnline("nod_laptop") }, "device offline")
+	d.r.online.Wait()
+	if d.r.h.nodes.IsOnline("nod_laptop") {
+		d.r.Fatal("the device still counts as online")
+	}
 }
 
 func TestDecisionWaitsForDevice(t *testing.T) {
