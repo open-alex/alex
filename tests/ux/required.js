@@ -79,7 +79,7 @@ export default class RequiredFlows {
       "stop.spec.js": 11,
       "quiet.spec.js": 5,
       "own-words.spec.js": 2,
-      "seam.spec.js": 2,
+      "seam.spec.js": 3,
       "followup.spec.js": 7,
       "slots.spec.js": 3,
       "which-device.spec.js": 7,
