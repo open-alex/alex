@@ -57,7 +57,7 @@ type Daemon struct {
 	jobs           sync.WaitGroup
 	steering       sync.Map // a lock per session
 	moving         sync.Map // the same, for its changes
-	starting       sync.Mutex
+	starting       sync.Map // the same, for its next turn
 	cfg            DaemonConfig
 	journal        *Journal
 	closed         bool
@@ -537,13 +537,11 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		// The executor takes its time to answer, and a stop has to get past it.
 		// Asked twice, the second waits for what became of the first.
 		go func() {
-			line, _ := d.steering.LoadOrStore(p.SessionID, &sync.Mutex{})
-			line.(*sync.Mutex).Lock()
-			defer line.(*sync.Mutex).Unlock()
+			defer alone(&d.steering, p.SessionID)()
 			_ = d.report(ctx, c, msg.ID, d.journal.once(ctx, p.CommandID, p.SessionID, msg.Method, func() error {
-				d.starting.Lock() // words for a turn that is about to begin
+				begun := alone(&d.starting, p.SessionID) // words for a turn that is about to begin
 				ad := d.adapterForSession(p.SessionID)
-				d.starting.Unlock()
+				begun()
 				if ad == nil {
 					return errNotRunning
 				}
@@ -807,10 +805,16 @@ func (d *Daemon) calledOff(ctx context.Context, sid domain.SessionID, looked boo
 	return closed || stopped
 }
 
-// execDispatch begins one turn at a time. until is how long it may be put off.
+// alone waits for whoever else is at it for the session.
+func alone(m *sync.Map, sid domain.SessionID) (done func()) {
+	lock, _ := m.LoadOrStore(sid, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	return lock.(*sync.Mutex).Unlock
+}
+
+// execDispatch begins a turn. until is how long it may be put off.
 func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandParams, until time.Time) {
-	d.starting.Lock()
-	defer d.starting.Unlock()
+	defer alone(&d.starting, p.SessionID)()
 	if d.calledOff(ctx, p.SessionID, false) {
 		return
 	}

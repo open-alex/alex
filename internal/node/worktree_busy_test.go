@@ -299,6 +299,37 @@ func TestBeginningATurnHoldsUpNothing(t *testing.T) {
 	}
 }
 
+// A look at a big checkout takes a while, and concerns nobody but the conversation
+// that begins there: words for another one that is at work are taken in meanwhile,
+// and a third one begins.
+func TestBeginningATurnHoldsUpNoOther(t *testing.T) {
+	t.Parallel()
+	r, git := newChangesRig(t, func(d *Daemon) {
+		d.cfg.Adapters[domain.HarnessCC] = &listens{HarnessAdapter: d.cfg.Adapters[domain.HarnessCC]}
+	})
+	in := func(sid domain.SessionID, dir string) func(*protocol.DispatchCommandParams) {
+		return func(p *protocol.DispatchCommandParams) { p.SessionID, p.CWD = sid, dir }
+	}
+	elsewhere := t.TempDir()
+	r.begin("while [ ! -e go ]; do sleep .05; done", in("ses_running", elsewhere))
+	r.event(protocol.EventSessionStarted)
+	git("config", "filter.slow.clean", "touch '"+r.repo+"/.git/adding'; while [ ! -e '"+r.repo+"/.git/on' ]; do sleep .05; done; cat")
+	put(t, r.repo, ".gitattributes", "*.slow filter=slow\n")
+	put(t, r.repo, "a.slow", "x\n")
+	r.begin("echo x > new.txt", auto)
+	soon(t, "the turn never began", func() bool { _, err := os.Stat(filepath.Join(r.repo, ".git", "adding")); return err == nil })
+
+	if msg := r.reply(r.send(protocol.MethodSteerTurn, protocol.SteerTurnParams{CommandID: "words", SessionID: "ses_running", Prompt: "顺便"})); msg.Error != nil {
+		t.Fatalf("not taken in: %+v", msg.Error)
+	}
+	third := t.TempDir()
+	r.begin("echo x > third.txt", in("ses_third", third))
+	soon(t, "another conversation has to wait", written(third, "third.txt"))
+	put(t, r.repo, ".git/on", "")
+	put(t, elsewhere, "go", "")
+	soon(t, "the turn that took so long did nothing", written(r.own(), "new.txt"))
+}
+
 // listens takes words in from the moment its turn has begun.
 type listens struct {
 	protocol.HarnessAdapter
