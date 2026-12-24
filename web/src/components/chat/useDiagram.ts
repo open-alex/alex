@@ -30,6 +30,16 @@ function look() {
   };
 }
 
+/** The backgrounds a sequence diagram picks for itself suit one theme. As a tint, the words on them are read in both. */
+function tint(svg: string) {
+  const root = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
+  for (const area of root.querySelectorAll("rect.rect")) {
+    area.setAttribute("fill-opacity", ".15");
+    if (!area.hasAttribute("stroke")) area.setAttribute("stroke", "#8888");
+  }
+  return new XMLSerializer().serializeToString(root);
+}
+
 async function draw(key: string, code: string): Promise<Result> {
   const config = {
     securityLevel: "strict" as const,
@@ -42,7 +52,7 @@ async function draw(key: string, code: string): Promise<Result> {
     const { default: mermaid } = await import("mermaid");
     const { svg, width, height } = await mermaid.render("diagram", code, { config });
     // As an image it cannot run a script, follow a link or load anything, whatever its text says.
-    const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace(/max-width:[^;"]*;?/, ""));
+    const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(tint(svg).replace(/max-width:[^;"]*;?/, ""));
     const drawn = { src, width, height };
     known.set(key, drawn);
     return drawn;

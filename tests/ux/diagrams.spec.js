@@ -235,6 +235,67 @@ test("换成深色，图跟着换，图里写死的主题不作数，大小不�
   await capture(page, "dark");
 });
 
+const coloured = `sequenceDiagram
+  box rgb(240, 248, 255) 前台
+  participant 我
+  participant 页面
+  end
+  box rgb(20, 20, 30) 后台
+  participant Alex
+  end
+  我->>页面: 写一句话
+  rect rgb(240, 248, 255)
+  页面->>Alex: 交给它
+  rect rgb(255, 230, 150)
+  Alex-->>页面: 收到了
+  end
+  end
+  rect rgb(0, 0, 60)
+  Alex-->>页面: 办好了
+  end`;
+// How far a word stands out from what is behind it, as the picture shows it.
+const contrast = async (img, word) => {
+  await loaded(img);
+  return img.evaluate((img, word) => {
+    const svg = new DOMParser().parseFromString(decodeURIComponent(img.src.split(",").slice(1).join(",")), "image/svg+xml").documentElement;
+    const label = [...svg.querySelectorAll("text")].find((e) => e.textContent === word);
+    const [left, top, width] = svg.getAttribute("viewBox").split(" ").map(Number);
+    const scale = (3 * img.width) / width;
+    const at = Object.assign(document.createElement("canvas"), { width: 3 * img.width, height: 3 * img.height }).getContext("2d");
+    at.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--card");
+    at.fillRect(0, 0, 3 * img.width, 3 * img.height);
+    at.drawImage(img, 0, 0, 3 * img.width, 3 * img.height);
+    const { data } = at.getImageData((label.getAttribute("x") - left - 12) * scale, (label.getAttribute("y") - top - 10) * scale, 24 * scale, 12 * scale);
+    const light = (i) => [0.2126, 0.7152, 0.0722].reduce((sum, part, k) => {
+      const c = data[i + k] / 255;
+      return sum + part * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    }, 0);
+    const all = Array.from({ length: data.length / 4 }, (_, i) => light(4 * i));
+    const often = new Map();
+    for (const l of all) often.set(l, (often.get(l) ?? 0) + 1);
+    const [behind] = [...often].sort((a, b) => b[1] - a[1])[0];
+    return Math.max(...all.map((l) => (Math.max(l, behind) + 0.05) / (Math.min(l, behind) + 0.05)));
+  }, word);
+};
+
+for (const [entry, theme] of [["local", "light"], ["domain", "dark"]]) {
+  test.describe(() => {
+    test.use({ entry });
+
+    test(`时序图里自己配了底色的地方，字也看得清 ${entry} ${theme}`, async ({ page }) => {
+      await page.addInitScript((theme) => localStorage.setItem("alex-theme", theme), theme);
+      await told(page, fence(coloured), "图在上面");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(picture(page)).toBeVisible();
+      await capture(page, "coloured-" + theme);
+      const seen = {};
+      for (const word of ["前台", "后台", "写一句话", "交给它", "收到了", "办好了"]) seen[word] = Math.round(10 * (await contrast(picture(page), word))) / 10;
+      console.log(theme, JSON.stringify(seen));
+      for (const word in seen) expect(seen[word], word + " 和它的底色的对比度").toBeGreaterThan(4.5);
+    });
+  });
+}
+
 const tall = fence(flow + "\n  C --> E[(存下来)] --> F[回到页面] --> G[结束]");
 
 // Opens the conversation anew and holds the drawing back while the reader looks for a line. How far that line then moves.
