@@ -709,7 +709,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		case "error":
 			if retry, _ := params["willRetry"].(bool); retry {
 				retries++
-				c.emit(retrying(req.SessionID, retries))
+				c.emit(retrying(req.SessionID, retries, codexStatus(params["error"])))
 				continue
 			}
 			detail, _ := params["error"].(map[string]any)
@@ -995,4 +995,15 @@ func computeCodexUsageDelta(before *codexTotals, tu map[string]any) (inTok, cach
 
 func codexCount(m map[string]any) codexTotals {
 	return codexTotals{int64FromAny(m["inputTokens"]), int64FromAny(m["cachedInputTokens"]), int64FromAny(m["cacheWriteInputTokens"]), int64FromAny(m["outputTokens"])}
+}
+
+// codexStatus is what the model answered with instead of words, as httpStatus has it.
+func codexStatus(failure any) int64 {
+	f, _ := failure.(map[string]any)
+	info, _ := f["codexErrorInfo"].(map[string]any)
+	for _, about := range info {
+		about, _ := about.(map[string]any)
+		return httpStatus(about, "httpStatusCode")
+	}
+	return -1
 }

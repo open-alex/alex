@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -60,9 +61,23 @@ const ActivityNotice = "notice"
 const ActivityHelperFailed = "helper_failed"
 
 // ActivityRetry is the kind of an activity note that says the model has not
-// answered and is being asked again. Its text is how many times by now. The turn
-// goes on, so it is no error.
+// answered and is being asked again. Its text is how many times by now, and 0 once
+// it is heard. The turn goes on, so it is no error.
 const ActivityRetry = "retry"
+
+// Why it is asked again, given as the number of the note. Older devices give none.
+const (
+	RetryLimit = "limit" // it is asked too often
+	RetryLink  = "link"  // the connection to it broke, or none came about
+)
+
+// ActivityBackground is the kind of a note that names the commands an executor
+// has left running and waits for. It has said what it had to say.
+const ActivityBackground = "background"
+
+// ActivityThinking is the kind of a note that says the model is at it. It may
+// come without a word.
+const ActivityThinking = "thinking"
 
 // ActivityUnfetched is the kind of a note that names the earlier files a turn
 // begins without.
@@ -146,6 +161,8 @@ type NodeRegisterParams struct {
 	Harnesses        []domain.NodeHarness `json:"harnesses"`
 	LastNodeEventSeq int64                `json:"last_node_event_seq"`
 	ActiveSessionIDs []domain.SessionID   `json:"active_session_ids,omitempty"`
+	StartedAt        time.Time            `json:"started_at,omitzero"` // when this program was started
+	BootedAt         time.Time            `json:"booted_at,omitzero"`  // when the computer was, if that can be told
 }
 
 type NodeRegisterResult struct {
@@ -198,6 +215,7 @@ type DispatchCommandParams struct {
 	ScopeRoots     []string              `json:"scope_roots"`
 	WorktreeMode   string                `json:"worktree_mode,omitempty"` // "none", "auto"
 	ResumeRef      string                `json:"resume_ref,omitempty"`
+	EarlierSession domain.SessionID      `json:"earlier_session,omitempty"` // of this conversation on this device, if it is about no directory
 	PrefixBlock    string                `json:"prefix_block"`
 	LedgerBlock    string                `json:"ledger_block"`
 	UserPrompt     string                `json:"user_prompt"`

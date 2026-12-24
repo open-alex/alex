@@ -10,7 +10,11 @@ type Stream = {
   session?: string;
   paragraph?: Paragraph;
   tools: Record<string, ToolRunSummary>;
-  note: string;
+  /** Unknown until something is heard on the stream. What was read says it until then. */
+  note?: string;
+  /** What kind of note that is, and when something last came. Asking the model again is nothing that came. */
+  kind?: string;
+  heard?: number;
 };
 /**
  * `kept` was on the page when its turn ended, or when the connection was lost.
@@ -18,7 +22,7 @@ type Stream = {
  */
 type View = { thread?: string; now: Stream; kept?: { stream: Stream; at: number } };
 
-const empty = (): Stream => ({ tools: {}, note: "" });
+const empty = (): Stream => ({ tools: {} });
 
 function snapshot(detail?: Detail): Paragraph {
   return {
@@ -107,6 +111,11 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
       if (session) {
         if (stream.session && stream.session !== session) letGo();
         stream.session = session;
+        let kind = type === "session.activity" ? String(p.activity_kind ?? "") : "";
+        // No more tries to tell of: the model is heard, though it may only think for now.
+        if (kind === "retry" && !p.text) kind = "thinking";
+        if (kind !== "retry") stream.heard = Date.now();
+        stream.kind = kind;
       }
       if (type === "assistant.delta") {
         const id = String(p.draft_id ?? "");
@@ -159,8 +168,9 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
         if (run.progress_before)
           stream.paragraph = { id: "", revision: 0, text: "" };
         stream.tools = { ...stream.tools, [run.id]: merged };
-        stream.note =
-          type === "tool.started" && run.kind === "thinking" ? t`思考中` : "";
+        const thinks = type === "tool.started" && run.kind === "thinking";
+        stream.note = thinks ? t`思考中` : "";
+        if (thinks) stream.kind = "thinking";
       } else if (type === "session.activity") {
         const kind = String(p.activity_kind ?? "");
         if (kind === "thinking") {
@@ -211,5 +221,12 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
     last.SessionID === active.session &&
     // An executor that says a sentence once more is stored with the last of them only.
     (last.Content.startsWith(p.text) || p.text.endsWith(last.Content));
-  return { liveDraft: committed ? "" : p.text, liveTools: active.tools, activityNote: active.note };
+  // Before anything came on this page, what the Hub knows of the turn.
+  const known = detail?.where?.last;
+  const now = {
+    kind: (active.session ? active.kind : known?.kind) ?? "",
+    note: active.note ?? known?.text ?? detail?.asking_again ?? "",
+    heard: Math.max(active.heard ?? 0, known ? Date.parse(known.at) : 0),
+  };
+  return { liveDraft: committed ? "" : p.text, liveTools: active.tools, activity: now };
 }

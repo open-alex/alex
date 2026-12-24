@@ -14,16 +14,22 @@ type begun struct {
 	words  []domain.Message // as they stand in the conversation
 	assets []string
 	mark   int64 // the last step its session took before
+	goesOn bool  // it was taken over with something done already, which only that note tells
 }
 
 // noteBegun is called before a turn can go out. A turn that was taken over is
 // not handed on again.
 func noteBegun(ctx context.Context, h *Hub, id domain.SessionID, req SendRequest, words []domain.Message) {
 	mark, _ := h.store.LastStep(ctx, id)
+	goesOn := false
+	if req.taken != nil {
+		acts, err := h.store.ActsAfter(ctx, req.switchedFrom, req.taken.mark)
+		goesOn = err != nil || len(acts) > 0
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	turn := h.turnPrompt[id]
-	turn.begun = begun{words: words, assets: req.AssetIDs, mark: mark}
+	turn.begun = begun{words: words, assets: req.AssetIDs, mark: mark, goesOn: goesOn}
 	if req.taken != nil {
 		turn.proposalKey = req.taken.proposalKey
 		h.handoffDepth[id] = 1

@@ -198,13 +198,13 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		}
 	}
 	if decision.Action == protocol.ActionDeny {
-		recordRun("denied", decision.Reason)
+		recordRun("refused", decision.Reason) // nobody was asked
 		return protocol.MCPProxyResponse{Allowed: false, Reason: decision.Reason}
 	}
 	owner := g.hub.extensionOwner(sess)
 	if owner {
 		if e := g.hub.hooks(ctx, "PreToolUse", req.ToolName); e != nil {
-			recordRun("denied", e.Error())
+			recordRun("refused", e.Error())
 			return protocol.MCPProxyResponse{Reason: e.Error()}
 		}
 	}
@@ -390,7 +390,16 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		return map[string]any{"task_id": args.TaskID, "status": args.Status}, nil
 
 	case "alex_thread_list":
-		return threadList(ctx, g.store)
+		var args listArgs
+		if len(argsJSON) > 0 {
+			if err := json.Unmarshal(argsJSON, &args); err != nil {
+				return nil, err
+			}
+		}
+		return threadList(ctx, g.hub, th, args)
+
+	case "alex_device_list":
+		return deviceList(ctx, g.hub, sess)
 
 	case "alex_thread_search":
 		var args struct {

@@ -71,6 +71,7 @@ func (r *awayRig) restart() {
 		h.nodes.attachConn("nod_test", device)
 	}
 	h.feishuMgr.activeClient, h.feishuClient = r.h.feishuMgr.activeClient, r.h.feishuClient
+	r.h.feishuLive.Stop() // it would go on answering as well
 	r.h, r.n = h, &ownerNotices{hub: h}
 	takeUpReplies(r.Context(), h)
 	if _, err := h.DrainOutboxOnce(r.Context()); err != nil {
@@ -517,7 +518,7 @@ func TestFeishuRetryCutOffByRestart(t *testing.T) {
 		r.want(0)
 		resp, err := r.h.handleFeishuCardAction(t.Context(), &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
 			Operator: &callback.Operator{OpenID: "ou_owner"},
-			Action:   &callback.CallBackAction{Value: map[string]any{"action": "retry", "thread_id": string(first.ThreadID)}},
+			Action:   &callback.CallBackAction{Value: map[string]any{"action": "retry", "thread_id": string(first.ThreadID), "reply": string(must(r.h.store.ListOutbox(t.Context(), "sent"))[0].ID)}},
 			Context:  &callback.Context{OpenMessageID: "om_failed_card", OpenChatID: "oc_owner"},
 		}})
 		if err != nil || resp.Toast == nil || resp.Toast.Type != "success" {

@@ -9,13 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
-func feishuInbox(t *testing.T) (*Hub, *mockFeishuOpenAPI, *dispatcher.EventDispatcher, <-chan protocol.DispatchCommandParams) {
+func feishuInbox(t *testing.T) (*Hub, *mockFeishuOpenAPI, *feishuWire, <-chan protocol.DispatchCommandParams) {
 	t.Helper()
 	mock := newMockFeishuOpenAPI(t)
 	mock.groups = []map[string]any{{"chat_id": "oc_ops", "name": "发布值班"}}
@@ -30,7 +29,7 @@ func feishuInbox(t *testing.T) (*Hub, *mockFeishuOpenAPI, *dispatcher.EventDispa
 	})
 	h.assets = NewAssetStore(h.store, t.TempDir(), 1024)
 	openFeishuGroup(t, h, "oc_ops")
-	return h, mock, h.buildOpenLarkEventDispatcher(h.GetFeishuConfig(t.Context()), ""), cmds
+	return h, mock, connectFeishu(t, h), cmds
 }
 
 func turnOffDevices(h *Hub) {
@@ -114,7 +113,7 @@ func TestFeishuSaysWhyNothingWasDone(t *testing.T) {
 			if err := feishuDelivers(t, conn, "om_ask", "oc_dm", "p2p", "ou_owner", tc.msgType, tc.content); err != nil {
 				t.Fatalf("Feishu would deliver it again and again: %v", err)
 			}
-			cards, reactions := mock.repliesTo("om_ask")
+			cards, _ := mock.repliesTo("om_ask")
 			if len(cards) != 1 {
 				t.Fatalf("want one answer under the message, got %d", len(cards))
 			}
@@ -130,10 +129,10 @@ func TestFeishuSaysWhyNothingWasDone(t *testing.T) {
 			}
 			mark := "ERROR"
 			if running != "" {
-				mark = "DONE" // the stop is taken in and happens by itself
+				mark = "OnIt" // the card says so once the device is back and has stopped
 			}
-			if len(reactions) != 1 || !strings.Contains(reactions[0], mark) {
-				t.Errorf("reactions %q", reactions)
+			if got := mock.mark("om_ask"); got != mark {
+				t.Errorf("marked %q", got)
 			}
 			select {
 			case cmd := <-cmds:
@@ -160,7 +159,7 @@ func TestFeishuGroupFailureStaysNeutral(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"om_1", "om_2"} {
-		cards, reactions := mock.repliesTo(id)
+		cards, _ := mock.repliesTo(id)
 		if len(cards) != 1 || !strings.Contains(cards[0], "没有处理成功") || !strings.Contains(cards[0], "已转告本人") {
 			t.Fatalf("%s: %q", id, cards)
 		}
@@ -169,8 +168,8 @@ func TestFeishuGroupFailureStaysNeutral(t *testing.T) {
 				t.Errorf("%s shows %q to the group: %s", id, private, cards[0])
 			}
 		}
-		if len(reactions) != 1 || !strings.Contains(reactions[0], "ERROR") {
-			t.Errorf("%s: reactions %q", id, reactions)
+		if got := mock.mark(id); got != "ERROR" {
+			t.Errorf("%s: marked %q", id, got)
 		}
 	}
 	told := mock.toldOwner()
@@ -470,6 +469,10 @@ func TestFeishuMessageCutOffByRestartIsReturned(t *testing.T) {
 	h.SetFeishuClient(plain)
 	for id, age := range map[string]time.Duration{"om_cut": time.Minute, "om_working": time.Minute, "om_old": 72 * time.Hour, "om_review": time.Minute, "om_now": -time.Minute} {
 		reply := takenIn(t, h, FeishuInboundEvent{MessageID: id, ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner"}, age)
+		// Neither does the row of an earlier version say what the message was.
+		if _, err := h.store.PatchOutbox(ctx, reply.id, map[string]any{"kept": nil}); err != nil {
+			t.Fatal(err)
+		}
 		switch id {
 		case "om_working":
 			if err := h.store.LinkOutbox(ctx, reply.id, "cht_1", "thr_1"); err != nil {

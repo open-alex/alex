@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useSyncExternalStore, type KeyboardEvent, type SetStateAction } from "react";
 import { api, type HubStatus, type SendChatResult } from "@/api/client";
+import { subscribeToStream } from "@/api/useEvents";
 import { answered, HubError } from "@/api/webAccess";
 import type { PendingAttachment } from "@/components/chat/MediaAttachments";
 import type { Choice } from "./choice";
@@ -70,6 +71,8 @@ export type Sent = {
    * lost 肯定没送到，box 也没送到，回到了输入框里，可以再改。
    */
   at: "queue" | "device" | "out" | "unheard" | "lost" | "box";
+  /** 总台收下了，正在等一台刚断开的设备，写明是哪台。 */
+  waits?: string;
   /** 没送到的原因。 */
   why?: string;
   /** 没送到是因为前一句没送到，那一句的编号。 */
@@ -113,15 +116,20 @@ function readDraft(id: string): string {
   return text;
 }
 
-function writeDraft(id: string, text: string) {
+function writeDraft(id: string, text: string, kept = text) {
   if (text === readDraft(id)) return;
   drafts.set(id, text);
-  store(PREFIX + id, text);
+  store(PREFIX + id, kept);
 }
 
-const readChoice = (id: string) => JSON.parse(readDraft(CHOICE + id) || "{}") as Choice;
+export const readChoice = (id: string) => JSON.parse(readDraft(CHOICE + id) || "{}") as Choice;
 
-const writeChoice = (id: string, choice: Choice) => writeDraft(CHOICE + id, Object.keys(choice).length ? JSON.stringify(choice) : "");
+const packed = (choice: Choice) => (Object.keys(choice).length ? JSON.stringify(choice) : "");
+
+/** 离开或者刷新以后还算数的：完全放行不在里面。 */
+export const lasting = ({ permission, ...rest }: Choice): Choice => (permission && permission !== "bypass" ? { ...rest, permission } : rest);
+
+export const writeChoice = (id: string, choice: Choice) => writeDraft(CHOICE + id, packed(choice), packed(lasting(choice)));
 
 /** 按下以后又动过的那几项。 */
 const changed = (was: Choice | undefined, now: Choice) =>
@@ -138,7 +146,7 @@ export function readSent(id: string): Sent[] {
 
 export function writeSent(id: string, all: Sent[]) {
   sent.set(id, all);
-  store(SENT + id, all.length ? JSON.stringify(all.map((it) => ({ ...it, files: keep(it.files) }))) : "");
+  store(SENT + id, all.length ? JSON.stringify(all.map((it) => ({ ...it, files: keep(it.files), picked: it.picked && lasting(it.picked) }))) : "");
 }
 
 function subscribe(notify: () => void) {
@@ -215,6 +223,10 @@ const change = (number: string, how: Partial<Sent>) => {
   if (id) writeSent(id, readSent(id).map((s) => (s.number === number ? { ...s, ...how } : s)));
 };
 
+subscribeToStream((type, { message, text }) => {
+  if (type === "send.waiting") change(String(message), { waits: String(text) });
+});
+
 /** 不管它了。它要是还没交出去，就不交了。 */
 export function drop(number: string) {
   const { id } = find(number) ?? {};
@@ -243,7 +255,7 @@ function lose(number: string, why: string) {
     writeDraft(id, it.text);
     writeFiles(id, it.files);
   }
-  change(number, { at: empty ? "box" : "lost", why });
+  change(number, { at: empty ? "box" : "lost", why, waits: undefined });
 }
 
 /**
@@ -294,12 +306,15 @@ const nextTry = () =>
 
 /** 按编号问总台收到没有，问到为止。没收到是 null，本人说不管它了是 undefined。 */
 async function ask(number: string) {
-  for (; ; await nextTry()) {
+  for (let cut = false; ; await nextTry()) {
     if (find(number)?.it.at !== "unheard") return;
+    if (cut) change(number, { waits: undefined });
     try {
       return await api.whereSaid(number);
     } catch (e) {
       if (e instanceof HubError && e.status === 404) return null;
+      // 问得久是它还在等设备；连不上总台了，就不知道它还等不等。刷新也会掐断这一问，那不算，所以下一次再问时才改口。
+      cut = e instanceof HubError;
     }
   }
 }

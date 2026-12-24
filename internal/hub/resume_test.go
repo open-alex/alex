@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,7 +25,8 @@ import (
 // own, adds a sentence only to the conversation it was handed, and refuses a
 // number it does not know. The numbers contain a 429, as any of them may.
 // "opens" lists the number it was started with every time, "turns" the number
-// every sentence arrived with, "told" is all it was handed along with them, and
+// every sentence arrived with, "told" is all it was handed along with them and
+// keeps, unlike a system prompt, and
 // "mood" is how the model service behaves right now, for all of them or for one.
 const standInCLI = `#!/bin/sh
 cd 'DIR' || exit 9
@@ -77,6 +79,7 @@ codex)
 		last=$word
 	done
 	[ "$name" = pi ] && last=$(cat)
+	[ "$name" = claude ] && last=$(printf '%s\n' "$last"; cat)
 	printf '%s\n' "$last" >>told
 	open "$given" || { echo "No conversation found with session ID: $given" >&2; exit 1; }
 	case $name in
@@ -531,5 +534,63 @@ func TestContinueWhileTheDeviceIsAway(t *testing.T) {
 	v := s.ends(first.ThreadID, domain.SessionCompleted)
 	if got := s.turns(); len(got) != 3 || got[2] != got[0] || v.Session.ID != first.SessionID {
 		t.Fatalf("the executor was handed %v in %s", got, v.Session.ID)
+	}
+}
+
+// On a device with a grant Claude used to get the owner's profile and what they
+// had it remember with the first turn only, in a system prompt that it forgets
+// with that turn. A conversation from then is told once more.
+func TestClaudeKeepsWhatItIsToldUnderAGrant(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	s := newResumeSite(t, "本机", domain.HarnessCC)
+	s.leave()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := protocol.WorkspaceGrant{Work: filepath.Join(root, "work"), Scratch: filepath.Join(root, "scratch")}
+	for _, dir := range []string{grant.Work, grant.Scratch} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, _ := json.Marshal(grant)
+	if err := os.WriteFile(filepath.Join(s.dir, "node", "workspace-grant.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.hub.Load().cfg.HomeDir = t.TempDir()
+	s.arrive()
+	for _, c := range []struct {
+		method, path string
+		body         any
+	}{
+		{"PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "林舟", "web_enabled": true}},
+		{"POST", "/api/v1/settings/memories", map[string]string{"title": "蓝鸟", "content": "蓝鸟周五交付"}},
+	} {
+		if w := webCall(t, s.hub.Load(), c.method, c.path, c.body, nil); w.Code != 200 {
+			t.Fatalf("%s: %d %s", c.path, w.Code, w.Body)
+		}
+	}
+	var tid domain.ThreadID
+	told := func(text string, want int) {
+		t.Helper()
+		tid = s.say(tid, text).ThreadID
+		s.ends(tid, domain.SessionCompleted)
+		all, _ := os.ReadFile(filepath.Join(s.dir, "told"))
+		for _, what := range []string{"林舟", "蓝鸟周五交付"} {
+			if n := strings.Count(string(all), what); n != want {
+				t.Errorf("after %q Claude has %q %d times, want %d:\n%s", text, what, n, want, all)
+			}
+		}
+	}
+	told("蓝鸟的端口用 8080", 1)
+	told("蓝鸟再改一处", 1)
+	if _, err := s.hub.Load().store.Writer().Exec(`UPDATE system_state SET key=replace(key,'kept_context:','turn_context:')`); err != nil {
+		t.Fatal(err)
+	}
+	told("蓝鸟再改一处", 2)
+	told("蓝鸟再改一处", 2)
+	if n := slices.Compact(s.turns()); len(n) != 1 {
+		t.Errorf("not one conversation: %v", n)
 	}
 }

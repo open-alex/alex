@@ -56,6 +56,30 @@ func TestInstructionsMigrateOnceInFIFOOrder(t *testing.T) {
 	}
 }
 
+// What was taken back is not sent, whoever is just about to do that. On its way it
+// cannot be taken back.
+func TestAQueuedTurnCanBeTakenBackUntilItIsSent(t *testing.T) {
+	ctx := t.Context()
+	s, _ := openTestStore(t)
+	for _, id := range []string{"cmd_back", "cmd_sent"} {
+		if err := s.QueueDelivery(ctx, Delivery{Source: "chat", Payload: "{}", Item: MissionMailboxItem{ID: id, InputID: "msg_test", SessionID: "ses_test", NodeID: "nod_test", ThreadID: "thr_test"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if back, err := s.Unqueue(ctx, "cmd_back"); err != nil || !back {
+		t.Fatal(back, err)
+	}
+	if err := s.ClaimDelivery(ctx, "cmd_back"); !errors.Is(err, ErrStopped) {
+		t.Fatalf("sent all the same: %v", err)
+	}
+	if err := s.ClaimDelivery(ctx, "cmd_sent"); err != nil {
+		t.Fatal(err)
+	}
+	if back, err := s.Unqueue(ctx, "cmd_sent"); err != nil || back {
+		t.Fatal(back, err)
+	}
+}
+
 func TestTriggerOverlapSurvivesReopenAndSettlesOnce(t *testing.T) {
 	ctx := t.Context()
 	s, dir := openTestStore(t)

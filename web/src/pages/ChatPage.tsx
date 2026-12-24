@@ -303,6 +303,7 @@ export function ChatPage() {
     setShowScrollDown(!followTail.current);
   }, []);
 
+  const scrollToEnd = () => { if (streamRef.current) streamRef.current.scrollTop = streamRef.current.scrollHeight; };
   const scrollToBottom = useCallback(() => {
     const el = streamRef.current;
     if (!el) return;
@@ -397,6 +398,9 @@ export function ChatPage() {
       setSentPerm(picked.permission);
       void reread.then(() => setSentPerm(null));
     }
+    // Whoever reads further up and says something wants to see that it arrived. Nothing else pulls the page down.
+    followTail.current = true;
+    scrollToEnd();
     const offer: Offer | null = offered ? { harness: offered, said: text } : null;
     if (thread && (replyID || id !== thread)) navigate(`/c/${thread}`, { state: { offer } });
     else if (offer || jump?.offer) navigate(`/c/${thread}`, { replace: true, state: { offer } });
@@ -463,7 +467,7 @@ export function ChatPage() {
     });
     return ()=>cancelAnimationFrame(id);
   },[replyLoaded,replyID,jump,mainTab]);
-  const {liveDraft, liveTools, activityNote} = useChatStream(activeId, detailQ.data, detailQ.dataUpdatedAt);
+  const {liveDraft, liveTools, activity} = useChatStream(activeId, detailQ.data, detailQ.dataUpdatedAt);
   // The page stops before the latest message, so what is going on now has no place at its end.
   const past = detailQ.data?.newer_messages;
   const waiting = past ? [] : (detailQ.data?.followups ?? []);
@@ -524,7 +528,7 @@ export function ChatPage() {
   useLayoutEffect(() => {
     const el = streamRef.current;
     // 跟着正文往下滚，会把刚打开的选单一起带出屏幕。
-    if (el && followTail.current && !replyID && !el.querySelector(":popover-open:not([role=tooltip])")) el.scrollTop = el.scrollHeight;
+    if (el && followTail.current && !replyID && !el.querySelector(":popover-open:not([role=tooltip])")) scrollToEnd();
   }, [activeId, replyID, msgs.length, waiting.length, liveDraft, looseRuns.tail.length, aprs.length, mainTab]);
 
   const toApproval = () => {
@@ -599,6 +603,8 @@ export function ChatPage() {
   const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
     (m.SenderID === "hub-interrupted" || (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content)));
   const lastBreak = isOrphan ? msgs.filter(tellsOfBreak).at(-1) : undefined;
+  // Ends the turn that hears nothing and goes on from there. What was said meanwhile goes on by itself.
+  const askAgain = () => activeId && interruptMut.mutate(activeId, { onSuccess: () => { if (!waiting.length) send(t`继续`); } });
   const brokenOff = (told?: MessageInfo) => (
     <BrokenOff told={told} wrote={!!msgs.filter((m) => m.SenderType !== "system").at(-1)?.Unfinished}
       onGoOn={sending || composerBlockedByDetach ? undefined : () => send(t`继续`)} onNew={handleNewChat} />
@@ -962,6 +968,7 @@ export function ChatPage() {
               setMainTab("chat");
             }}
             session={sess}
+            workDir={detailQ.data?.work_dir}
             nodeName={sessNodeName}
             threadId={activeId}
             worktree={worktree}
@@ -1016,7 +1023,7 @@ export function ChatPage() {
                   {!past && (isRunning || held || liveDraft || looseRuns.tail.length > 0) && (
                     <TurnTimeline steps={looseRuns.tail} answer={liveDraft} expanded={expandedGroups}
                       onToggle={toggleGroup} active={atWork} held={held} asking={aprs.length > 0} onOpenDiff={handleOpenDiff}>
-                      <StillAtWork since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt} steps={looseRuns.tail} answer={liveDraft} note={activityNote} />
+                      <StillAtWork since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt} steps={looseRuns.tail} answer={liveDraft} activity={activity} onAgain={canStop && !stopNote && !sending && !composerBlockedByDetach ? askAgain : undefined} />
                     </TurnTimeline>
                   )}
                   </TurnOf>
@@ -1155,7 +1162,9 @@ export function ChatPage() {
                           ? t`先点「交还给 Alex」，再在这里说`
                           : canStop
                             ? asked.length > 0
-                              ? t`它在等你批准，现在说的要等你点过以后才送到…`
+                              ? detailQ.data?.hears_now
+                                ? t`它在等你批准，改了主意就直接说…`
+                                : t`它在等你批准，现在说的要等你点过以后才送到…`
                               : detailQ.data?.hears_now
                                 ? t`接着说，它马上就能听到…`
                                 : t`接着说，等它做完这一轮就交给它…`
@@ -1284,6 +1293,7 @@ export function ChatPage() {
                 )}
                 <WorkdirPicker
                   cwd={cwd}
+                  workDir={cwd === "." ? detailQ.data?.work_dir : ""}
                   onCwdChange={(next, device) => choose({
                     cwd: next,
                     // The directory brings its device along, and takes it away again.
@@ -1355,6 +1365,7 @@ export function ChatPage() {
         session={sess}
         stopping={stopping}
         permissionActual={detailQ.data?.permission_actual}
+        workDir={detailQ.data?.work_dir}
         nodeName={sessNodeName}
         threadId={activeId}
         worktree={worktree}

@@ -171,7 +171,19 @@ func takeActivity(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th d
 		keepNotice(ctx, h, ev, th, sess, meta, say.T("之前的附件 %s 没有取到，这一轮没有带。用得上的话请重新发一次。", p.Text))
 		p.Text = ""
 	case protocol.ActivityRetry:
-		p.Text = say.T("模型没有回应，正在重试（第 %s 次）", p.Text)
+		sign := store.Sign{At: h.now().UTC(), Kind: protocol.ActivityThinking}
+		if p.Text = askedAgain(ev); p.Text != "" {
+			sign.Kind, sign.Text = p.Kind, p.Text
+			if last, err := h.store.LastSign(ctx, th.ID, sess.ID); err == nil && !last.At.IsZero() {
+				sign.At = last.At // asking once more is no sign of the model
+			}
+		}
+		_ = h.store.NoteSign(ctx, sess.ID, sign)
+	case protocol.ActivityBackground:
+		p.Text = say.T("在等后台的「%s」跑完", p.Text)
+		_ = h.store.NoteSign(ctx, sess.ID, store.Sign{At: h.now().UTC(), Kind: p.Kind, Text: p.Text})
+	case protocol.ActivityThinking:
+		_ = h.store.NoteSign(ctx, sess.ID, store.Sign{At: h.now().UTC(), Kind: p.Kind})
 	}
 	bus["activity_id"], bus["activity_kind"], bus["text"] = p.ID, p.Kind, p.Text
 	if h.feishuLive != nil {

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -122,23 +123,65 @@ func (s *Store) ReviseMission(ctx context.Context, missionID domain.MissionID, g
 	}
 	defer func() { _ = tx.Rollback() }()
 	m, rev, err := reviseMission(ctx, tx, missionID, goal, constraints, milestones, authorID, reason)
+	if err == nil {
+		err = dropWait(ctx, tx, missionID)
+	}
+	if err == nil {
+		err = stopChainTx(ctx, tx, missionID, say.T("目标版本发生变化，请重新确认下一步"))
+	}
 	if err != nil {
 		return domain.Mission{}, rev, err
 	}
-	// A condition or old repair must never run against a revised goal.
-	if _, err := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0 WHERE mission_id=? AND kind='condition' AND enabled=1`, missionID); err != nil {
-		return domain.Mission{}, rev, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json='' WHERE mission_id=?`, missionID); err != nil {
-		return domain.Mission{}, rev, err
-	}
-	if err := stopPendingControl(ctx, tx, missionID, say.T("目标已修改，原自动步骤停止")); err != nil {
-		return domain.Mission{}, rev, err
-	}
-	if err := stopChainTx(ctx, tx, missionID, say.T("目标版本发生变化，请重新确认下一步")); err != nil {
-		return domain.Mission{}, rev, err
-	}
 	return m, rev, tx.Commit()
+}
+
+// A condition or old repair must never run against a revised goal.
+func dropWait(ctx context.Context, tx *sql.Tx, mid domain.MissionID) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0 WHERE mission_id=? AND kind='condition' AND enabled=1`, mid); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json='' WHERE mission_id=?`, mid); err != nil {
+		return err
+	}
+	return stopPendingControl(ctx, tx, mid, say.T("目标已修改，原自动步骤停止"))
+}
+
+// Something put off before there was a goal is not about it.
+func keepWait(ctx context.Context, tx *sql.Tx, mid domain.MissionID, revision int) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json=json_remove(json_set(control_json,'$.revision',?),'$.put_off','$.reminder') WHERE mission_id=? AND control_json<>''`, revision, mid); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.control_revision',?) WHERE mission_id=? AND source='mission' AND status='pending' AND json_extract(item,'$.author_id')='condition'`, revision, mid)
+	return err
+}
+
+// SetGoal gives a mission its first real goal. waits says that something the owner
+// had put off before is still to come.
+func (s *Store) SetGoal(ctx context.Context, id domain.MissionID, title, goal string, milestones []string, reason string, waits bool) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	m, _, err := reviseMission(ctx, tx, id, goal, nil, append([]string{}, milestones...), "owner", reason)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE missions SET title=? WHERE id=?`, cmp.Or(title, m.Title), id); err != nil {
+		return err
+	}
+	if waits {
+		err = keepWait(ctx, tx, id, m.CurrentRevisionNo)
+	} else {
+		err = dropWait(ctx, tx, id)
+	}
+	if err == nil {
+		err = stopChainTx(ctx, tx, id, say.T("目标版本发生变化，请重新确认下一步"))
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ClaimMission makes the owner's goal of what Alex had opened for one change.
@@ -224,8 +267,8 @@ func reviseMission(ctx context.Context, tx *sql.Tx, missionID domain.MissionID, 
 
 	renderedLedger, _ := ledger.RenderBounded()
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE missions SET current_revision_no=?, current_revision_id=?, ledger_json=?, updated_at=? WHERE id=?`,
-		rev.RevisionNo, string(rev.ID), renderedLedger, now.Format(time.RFC3339Nano), string(missionID),
+		`UPDATE missions SET title=?, current_revision_no=?, current_revision_id=?, ledger_json=?, updated_at=? WHERE id=?`,
+		title, rev.RevisionNo, string(rev.ID), renderedLedger, now.Format(time.RFC3339Nano), string(missionID),
 	); err != nil {
 		return domain.Mission{}, rev, err
 	}

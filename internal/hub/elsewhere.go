@@ -52,10 +52,16 @@ func start(ctx context.Context, h *Hub, req SendRequest) (res SendResult, err er
 	if req, err = asHis(ctx, h, req); err != nil {
 		return res, err
 	}
+	if err = noteReturn(ctx, h, &req); err != nil {
+		return res, err
+	}
 	err = firstFit(ctx, h, &req, func() error {
 		res, err = h.startTurn(ctx, req)
 		return err
 	})
+	if p := req.home; err == nil && p.last != nil && p.tried > 0 {
+		noteLeft(ctx, h, *p.last)
+	}
 	return res, err
 }
 
@@ -188,47 +194,87 @@ func sayAway(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, sid
 	return text
 }
 
-// goesOn is where a conversation goes on that was not told to go elsewhere. Its
-// device keeps it, even while it is away, if files it changed lie there or
-// nobody knows whether it is still at it. Any other conversation moves on.
+// goesOn is where a conversation goes on that was not told to go elsewhere. That
+// its device is there counts like any other condition: a sentence waits for it only
+// if what the conversation did there is nowhere else, or nobody knows whether it is
+// still at it.
 func goesOn(ctx context.Context, h *Hub, req *SendRequest, last domain.Session) (spots, error) {
 	same := asBefore(ctx, h, *req, last)
 	if to := nodeNamed(ctx, h, same.NodeName); to != "" && to != last.NodeID || req.switchedFrom != "" {
 		return nil, nil
 	}
-	if err := h.waitForWarmNode(ctx, last.NodeID); err != nil || h.nodes.IsOnline(last.NodeID) {
+	if err := waitForReturn(ctx, h, req, last.NodeID); err != nil || h.nodes.IsOnline(last.NodeID) {
 		return nil, err
 	}
-	own := anyOf([]domain.NodeID{last.NodeID})
-	named := same.NodeName != "" || len(req.Nodes) > 0
-	switch {
-	case named || !atRest(h, last) || req.home == nil:
+	own, dir := anyOf([]domain.NodeID{last.NodeID}), given(same.CWD)
+	if same.NodeName != "" || len(req.Nodes) > 0 || !atRest(h, last) || req.home == nil || dir != "" && dir != last.CWD {
 		return own, nil
-	case !movable(h, last):
-		others, err := copies(ctx, h, last.NodeID, last.CWD, "", nil)
-		if err != nil || len(others) == 0 {
-			return own, err
-		}
-		var names []string
-		for id := range others {
-			names = append(names, nameOfDevice(ctx, h, id))
-		}
-		way := say.T("也可以在网页上换到 %s 再发", slices.Min(names))
-		if hearsPlaces(ctx, h) {
-			way = say.T("也可以说「换到 %s 接着做」", slices.Min(names))
-		}
-		return nil, unfit{say.T("%s 不在线，这条对话的目录在它上面。等它连上后再发一次，%s", nameOfDevice(ctx, h, last.NodeID), way)}
-	case given(req.CWD) != "":
-		return own, nil
+	}
+	others, why, err := heirs(ctx, h, last)
+	if err == nil && why != "" {
+		err = unfit{why}
+	}
+	if err != nil {
+		return nil, err
 	}
 	req.home.last = &last
 	if req.home.tried == 0 {
 		return own, nil
 	}
 	*req = same
-	others, err := besides(ctx, h, last.NodeID, nil)
 	req.home.others = len(others) > 0
-	return others, err
+	if req.Harness == "" && req.Tier == "" && last.Tier == "" { // nobody else has to run the same program
+		if _, err := h.nodes.SelectNode(ctx, "", last.Harness, req.Labels, others); err != nil {
+			if n, err := h.nodes.SelectNode(ctx, "", "", req.Labels, others); err == nil {
+				req.Harness = chooseDefaultHarness(n.Harnesses)
+			}
+		}
+	}
+	return others, nil
+}
+
+// heirs are the devices a conversation may go on at while its own is away, or why it
+// waits for that one. What was changed there is nowhere else, unless somebody saw to
+// that: the same repository on another device would be worked on as if none of it was
+// done. The checks of a goal look at the device it was worked on.
+func heirs(ctx context.Context, h *Hub, last domain.Session) (others spots, why string, err error) {
+	th, err := h.store.GetThread(ctx, last.ThreadID)
+	kept, e := wroteThere(ctx, h, last)
+	dir := given(last.CWD) != ""
+	if err = cmp.Or(err, e); err != nil {
+		return nil, "", err
+	}
+	if dir {
+		others, err = copies(ctx, h, last.NodeID, last.CWD, "", nil)
+	} else {
+		others, err = besides(ctx, h, last.NodeID, nil)
+	}
+	title, away := plainLabel(cleanThreadTitle(th.Title), 24), nameOfDevice(ctx, h, last.NodeID)
+	switch {
+	case err != nil:
+		return nil, "", err
+	case last.WorktreePath != "":
+		why = say.T("「%s」改到一半的文件只在 %s 上，它现在不在线", title, away)
+	case kept:
+		why = say.T("「%s」改过的文件在 %s 上，它现在不在线", title, away)
+	case dir && len(others) == 0:
+		why = say.T("「%s」用的目录只在 %s 上，它现在不在线", title, away)
+	case dir && th.MissionID != "":
+		why = say.T("%s 不在线，这件事的检查要在它上面做", away)
+	default:
+		return others, "", nil
+	}
+	way := say.T("或者新开一条说")
+	if len(others) > 0 && dir {
+		var names []string
+		for id := range others {
+			names = append(names, nameOfDevice(ctx, h, id))
+		}
+		if way = say.T("也可以在网页上换到 %s 再发", slices.Min(names)); hearsPlaces(ctx, h) {
+			way = say.T("也可以说「换到 %s 接着做」", slices.Min(names))
+		}
+	}
+	return nil, say.T("%s。等它连上后再发一次，%s", why, way), nil
 }
 
 // hearsPlaces tells whether a device named in a sentence is understood.
@@ -237,20 +283,17 @@ func hearsPlaces(ctx context.Context, h *Hub) bool {
 	return c.On && slices.ContainsFunc(c.Candidates, func(c ClassifierCandidate) bool { return c.Endpoint != "" })
 }
 
-// movable tells whether a conversation leaves nothing behind that only its
-// device has.
-func movable(h *Hub, last domain.Session) bool {
-	return atRest(h, last) && given(last.CWD) == "" && last.WorktreePath == ""
-}
-
 // movesOn tells whether a conversation goes to another device by itself with
-// what is said next.
+// what is said next. One that dropped off just now gets the time to come back.
 func movesOn(ctx context.Context, h *Hub, last domain.Session) bool {
-	if h.nodes.IsOnline(last.NodeID) || time.Since(h.startedAt) < 10*time.Second || !movable(h, last) {
+	if h.nodes.IsOnline(last.NodeID) || time.Since(h.startedAt) < 10*time.Second || !atRest(h, last) {
 		return false
 	}
-	others, _ := besides(ctx, h, last.NodeID, nil)
-	return len(others) > 0
+	if n, err := h.store.GetNode(ctx, last.NodeID); err == nil && h.now().Sub(n.LastSeenAt) < waitsReturn {
+		return false
+	}
+	others, why, err := heirs(ctx, h, last)
+	return err == nil && why == "" && len(others) > 0
 }
 
 // whyElsewhere says why a conversation goes on on another device by itself.

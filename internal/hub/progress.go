@@ -253,6 +253,8 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Detail = ""
 		}
 		kept := answerKept(ctx, h, c)
+		// Alex has told him that the time had come, and nobody did the rest.
+		rung := current != nil && current.Status == "failed" && !active && c.WaitID == "" && !rang(ctx, h, current.WaitID).IsZero()
 		switch {
 		case box.Review != nil:
 			r.Thread, r.Phase, r.Generation = box.Review.ThreadID, "outcome_unknown", ""
@@ -282,7 +284,13 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Detail = say.T("已收到你的答复。%s，等它回来就做", kept)
 			p.Doing = append(p.Doing, r)
 		case stuck && last.waits && !active && m.Status == domain.MissionActive:
-			r.Thread, r.Phase, r.Detail, r.Since, r.Message = last.Thread, last.Phase, last.Detail, last.Since, last.Message
+			if !rung || last.limit {
+				r.Detail = last.Detail
+			}
+			r.Thread, r.Phase, r.Since, r.Message = last.Thread, last.Phase, last.Since, last.Message
+			p.Owner = append(p.Owner, r)
+		case rung && !stuck:
+			r.Phase, r.Generation = "review", ""
 			p.Owner = append(p.Owner, r)
 		case awaitsWord(ctx, h, m, c):
 			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, reached(ctx, h, c)))
@@ -484,12 +492,12 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, p)
 }
 
-func (h *Hub) progressSummary(ctx context.Context, web bool) string {
+func (h *Hub) progressSummary(ctx context.Context, web bool) (text string, about []domain.ThreadID) {
 	p, err := h.progress(ctx)
 	if err != nil {
-		return say.T("暂时无法读取任务进度，请稍后再试。")
+		return say.T("暂时无法读取任务进度，请稍后再试。"), nil
 	}
-	return summaryFor(ctx, h, p, web)
+	return summaryFor(ctx, h, p, web), p.about()
 }
 
 // summaryFor writes the summary for a page of ours or for Feishu, where links
@@ -514,6 +522,24 @@ func whatToApprove(ctx context.Context, h *Hub, a domain.Approval) string {
 		return say.T("批准或拒绝：%s", approvalStep(a))
 	}
 	return say.T("批准或拒绝：%s · %s", approvalStep(a), nameOfDevice(ctx, h, a.NodeID))
+}
+
+// about lists the conversations a summary is there for. Those that only ended
+// fill it up when there is nothing else to report.
+func (p Progress) about() (ids []domain.ThreadID) {
+	list := slices.Concat(p.Doing, p.Owner, p.Waiting, p.Done)
+	if open := slices.DeleteFunc(slices.Clone(list), func(it ProgressItem) bool { return it.Unassigned && it.Phase == "replied" }); len(open) > 0 {
+		list = open
+	} else {
+		list = slices.Concat(list, p.Interrupted, p.Replied)
+		list = list[:min(3, len(list))]
+	}
+	for _, it := range list {
+		if it.Thread != "" && !slices.Contains(ids, it.Thread) {
+			ids = append(ids, it.Thread)
+		}
+	}
+	return ids
 }
 
 // Keep the summary short without silently dropping a decision. Every row leads

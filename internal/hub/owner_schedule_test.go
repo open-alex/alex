@@ -684,7 +684,7 @@ func TestOwnerHearsWhenItIsDone(t *testing.T) {
 func TestProgressListsSchedules(t *testing.T) {
 	h, cmds := ownerSite(t)
 	setTestNow(h, evening(0))
-	if got := h.progressSummary(t.Context(), true); strings.Contains(got, "定时") {
+	if got := summaryOf(t, h, true); strings.Contains(got, "定时") {
 		t.Fatalf("speaks of what is not there: %q", got)
 	}
 	speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "每天提醒我"}, viaLocal)
@@ -692,7 +692,7 @@ func TestProgressListsSchedules(t *testing.T) {
 	for i, what := range []string{"吃药", "喝水", "站起来", "睡觉"} {
 		asks(t, h, cmd, map[string]any{"action": "schedule", "what": "remind", "then": what, "cron": fmt.Sprintf("0 %d * * *", 8+i)})
 	}
-	web, dm := h.progressSummary(t.Context(), true), h.progressSummary(t.Context(), false)
+	web, dm := summaryOf(t, h, true), summaryOf(t, h, false)
 	has(t, web, "**定时 · 4**", "[另有 1 个，查看全部](/automations)", "- 每天 08:00 · 吃药")
 	has(t, dm, "**定时 · 4**", "另有 1 个，可在自动化页查看")
 	if strings.Contains(dm, "](/") || strings.Contains(web, "睡觉") {

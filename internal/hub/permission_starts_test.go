@@ -14,8 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
-
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -318,7 +316,7 @@ func startsOfTurns() []startOfTurn {
 				tapRoute(w.T, w.h, "ou_owner", sayInFeishu(w.T, w.h, "", words).Asking.ID, decide.Say+"_"+string(id))
 				return w.next()
 			}},
-		{"the retry button in Feishu", put, []string{"handleFeishuCardActionWithBudget"}, nil,
+		{"the retry button in Feishu", put, []string{"sayAgain"}, nil,
 			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
 				tell(w.T, w.h, id, words, nil)
 				w.mac.done(w.next())
@@ -612,18 +610,18 @@ func (w *tierDesk) sendAgain(back string) {
 
 func (w *tierDesk) retry(id domain.ThreadID) {
 	w.Helper()
-	// The card is under a message of his, which is how Alex knows whom it answers.
-	card, _ := json.Marshal(OutboxPayload{ChatID: "oc_dm", ChatType: "p2p", ReplyTo: "om_card", OwnerScope: feishuOwnerBinding(w.h.GetFeishuConfig(w.Context()))})
-	if _, err := w.h.store.CreateOutbox(w.Context(), domain.OutboxEntry{Channel: "feishu", ThreadID: id, IdempotencyKey: "card of " + string(id), PayloadJSON: string(card), Status: "sent"}); err != nil {
+	// The card says which sentence it answers.
+	last, _, err := w.h.store.LastTurn(w.Context(), id)
+	if err != nil {
 		w.Fatal(err)
 	}
-	resp, err := w.h.handleFeishuCardAction(w.Context(), &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
-		Operator: &callback.Operator{OpenID: "ou_owner"},
-		Action:   &callback.CallBackAction{Value: map[string]any{"action": "retry", "thread_id": string(id)}},
-		Context:  &callback.Context{OpenMessageID: "om_card", OpenChatID: "oc_dm"},
-	}})
-	if err != nil || resp.Toast == nil || resp.Toast.Type != "success" {
-		w.Fatalf("%+v %v", resp, err)
+	card := "om_" + string(last.Item.InputID)
+	payload, _ := json.Marshal(OutboxPayload{ChatID: "oc_dm", ChatType: "p2p", ReplyTo: card, OwnerScope: feishuOwnerBinding(w.h.GetFeishuConfig(w.Context())), Shown: feishuShown{Turn: last.Item.InputID, Message: card}})
+	if _, err := w.h.store.CreateOutbox(w.Context(), domain.OutboxEntry{Channel: "feishu", ThreadID: id, IdempotencyKey: "feishu-reply-" + card, PayloadJSON: string(payload), Status: "sent"}); err != nil {
+		w.Fatal(err)
+	}
+	if resp := tap(w.T, w.h, card, map[string]any{"action": "retry", "thread_id": string(id)}); resp.Toast == nil || resp.Toast.Type != "success" {
+		w.Fatalf("%+v", resp.Toast)
 	}
 }
 

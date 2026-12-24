@@ -417,7 +417,7 @@ func TestLimitIsSettledOnceNobodyTakesOver(t *testing.T) {
 			ending := func(n int) {
 				h.mu.Lock()
 				defer h.mu.Unlock()
-				h.ending[first.ThreadID] += n
+				h.ending.now[first.ThreadID] += n
 			}
 			ending(1)
 			mac.failed(first, domain.ErrRateLimit)

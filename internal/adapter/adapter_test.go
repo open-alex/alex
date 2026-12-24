@@ -166,7 +166,7 @@ echo '{"type":"result","is_error":false,"result":"HI_STREAM","total_cost_usd":0.
 			case "error":
 				t.Fatalf("unexpected error: %s %s", ev.ErrorClass, ev.ErrorMessage)
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(stopLimit):
 			t.Fatal("timeout waiting for claude streaming events")
 		}
 	}

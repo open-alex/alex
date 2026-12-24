@@ -21,6 +21,7 @@ type feishuShown struct {
 	Turn     domain.MessageID `json:"turn,omitempty"`     // the message that began the turn which answers this one
 	Card     string           `json:"card,omitempty"`     // the card with the process, as CardKit numbers it
 	Message  string           `json:"message,omitempty"`  // the message that shows the card
+	Brief    bool             `json:"brief,omitempty"`    // that card is the small one, see feishu_brief.go
 	Reaction string           `json:"reaction,omitempty"` // Alex's mark on the message
 	State    FeishuTurnState  `json:"state,omitempty"`    // how it ended, unless it went well
 	Again    int              `json:"again,omitempty"`    // how often it was to be answered once more
@@ -70,8 +71,8 @@ func joinTurn(ctx context.Context, h *Hub, id domain.OutboxID, res SendResult) {
 }
 
 // keepCard notes where a turn is shown, also while the Hub is shutting down.
-func keepCard(ctx context.Context, h *Hub, id domain.OutboxID, card FeishuTurnCardSession) {
-	_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), id, OutboxPayload{Shown: feishuShown{Card: card.CardID(), Message: card.MessageID()}})
+func keepCard(ctx context.Context, h *Hub, id domain.OutboxID, card FeishuTurnCardSession, brief bool) {
+	_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), id, OutboxPayload{Shown: feishuShown{Card: card.CardID(), Message: card.MessageID(), Brief: brief}})
 }
 
 type waitingReply struct {
@@ -96,11 +97,47 @@ func waitingReplies(ctx context.Context, h *Hub, turn domain.MessageID, key stri
 	return list
 }
 
-// openTurn finds the turn a message began, if it has not ended yet.
+// takenOverAs finds the message with which another executor was asked to take a
+// turn over, or the last of them. If nobody was, the turn is still its own.
+func takenOverAs(ctx context.Context, h *Hub, turn domain.MessageID) domain.MessageID {
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT m.id FROM messages t JOIN messages m ON m.thread_id=t.thread_id AND m.rowid>t.rowid AND m.sender_id='handoff'
+ WHERE t.id=?1 AND EXISTS (SELECT 1 FROM instructions i WHERE json_extract(i.item,'$.input_message_id')=m.id)
+  AND NOT EXISTS (SELECT 1 FROM messages f JOIN instructions i ON json_extract(i.item,'$.input_message_id')=f.id
+   WHERE f.thread_id=t.thread_id AND f.rowid>t.rowid AND f.rowid<m.rowid AND f.sender_id<>'handoff')
+ ORDER BY m.rowid DESC LIMIT 1`, turn).Scan(&turn)
+	return turn
+}
+
+// beganBy goes the other way: from the message a turn was asked with to what the
+// owner said.
+func beganBy(ctx context.Context, h *Hub, turn domain.MessageID) domain.MessageID {
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT f.id FROM messages t JOIN messages f ON f.thread_id=t.thread_id AND f.rowid<=t.rowid AND f.sender_type='user' AND f.sender_id<>'handoff'
+	 WHERE t.id=? AND EXISTS (SELECT 1 FROM instructions i WHERE json_extract(i.item,'$.input_message_id')=f.id) ORDER BY f.rowid DESC LIMIT 1`, turn).Scan(&turn)
+	return turn
+}
+
+// openTurn finds the turn a message began, if it has not ended yet. Whoever took
+// it over has it now.
 func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) (d store.Delivery, open bool, err error) {
+	// While an end is being recorded, half of it reads like a turn that broke off,
+	// also when that began only after looking whether it did.
+	for i := 0; i < 250 && ctx.Err() == nil; i++ {
+		ending, before := endingsIn(h, thread)
+		if !ending {
+			d, open, err = liveTurn(ctx, h, thread, turn)
+			if ending, after := endingsIn(h, thread); open || err != nil || !ending && before == after {
+				return d, open, err
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return liveTurn(ctx, h, thread, turn)
+}
+
+func liveTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) (d store.Delivery, open bool, err error) {
 	// Between the two reads a sentence that waited may go out, or its turn may end.
 	for range 2 {
-		recorded(ctx, h, thread)
+		turn = takenOverAs(ctx, h, turn)
 		list, err := h.store.LiveTurns(ctx, thread)
 		for _, d := range slices.Backward(list) { // whoever took it over last has it now
 			if d.Item.InputID == turn {
@@ -122,10 +159,14 @@ func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.M
 // somebody else took the turn over by then, the card goes on with that one,
 // which may be over as well by the time it does.
 func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string, state FeishuTurnState) {
+	var turn, ended domain.MessageID
 	for {
-		told, turn := readRow(ctx, h, t.outboxID)
-		if told || turn == "" {
+		if told, turn = readRow(ctx, h, t.outboxID); told || turn == "" {
 			return told, "", ""
+		}
+		if turn == ended { // and that end has not been written into the row since
+			words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
+			return false, words, state
 		}
 		d, open, err := openTurn(ctx, h, t.threadID, turn)
 		if err != nil {
@@ -133,15 +174,21 @@ func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, wor
 		}
 		by := d.Item.SessionID
 		if !open {
-			_ = h.store.Reader().QueryRowContext(ctx, `SELECT session_id FROM instructions WHERE json_extract(item,'$.input_message_id')=? ORDER BY rowid DESC LIMIT 1`, turn).Scan(&by)
+			_ = h.store.Reader().QueryRowContext(ctx, `SELECT session_id FROM instructions WHERE json_extract(item,'$.input_message_id')=? ORDER BY rowid DESC LIMIT 1`, takenOverAs(ctx, h, turn)).Scan(&by)
 		}
 		if sess, err := h.store.GetSession(ctx, by); err == nil && h.feishuLive.move(t, SendResult{SessionID: sess.ID, ThreadID: t.threadID, NodeName: nodeLabel(ctx, h, sess.NodeID), Harness: sess.Harness, Model: sess.Model, Notice: whyNew(ctx, h, sess.ID)}) {
 			continue
 		}
 		if !open {
-			words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
+			ended = turn
+			continue
 		}
-		return false, words, state
+		t.mu.Lock()
+		if d.Item.InputID != "" && t.finalText == "" && t.snap.Markdown == "" { // it may have answered before its card was there, or waits to be sent again
+			t.hearSoFar(h, d.Item.InputID)
+		}
+		t.mu.Unlock()
+		return false, "", ""
 	}
 }
 
@@ -165,6 +212,7 @@ func readRow(ctx context.Context, h *Hub, id domain.OutboxID) (told bool, turn d
 // howItEnded is what a message gets to read when its turn ended while no one was
 // there to pass that on.
 func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (text string, state FeishuTurnState) {
+	turn.ID = takenOverAs(ctx, h, turn.ID)
 	var status, message string
 	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status, coalesce((SELECT e.content FROM messages e WHERE e.thread_id=m.thread_id AND e.rowid>m.rowid AND e.session_id=i.session_id AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'')
  FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') WHERE m.id=? ORDER BY i.rowid DESC LIMIT 1`, turn.ID).Scan(&status, &message)
@@ -213,7 +261,8 @@ func takeUpReplies(ctx context.Context, h *Hub) {
 	}
 	for _, row := range rows {
 		var p OutboxPayload
-		if row.Channel != "feishu" || json.Unmarshal([]byte(row.PayloadJSON), &p) != nil || !p.Inbound || p.Text != "" || h.feishuLive.holds(row.ID) {
+		// A message that is being taken up now has its turn before it is let go of.
+		if row.Channel != "feishu" || json.Unmarshal([]byte(row.PayloadJSON), &p) != nil || !p.Inbound || p.Text != "" || h.feishuLive.knows(strings.TrimPrefix(row.IdempotencyKey, "feishu-reply-")) || h.feishuLive.holds(row.ID) {
 			continue
 		}
 		if err := takeUpReply(ctx, h, row, p); err != nil {
@@ -223,10 +272,13 @@ func takeUpReplies(ctx context.Context, h *Hub) {
 }
 
 func takeUpReply(ctx context.Context, h *Hub, row domain.OutboxEntry, p OutboxPayload) error {
+	if len(p.Stops) > 0 {
+		return nil // the outbox worker sees to it, see followStop
+	}
 	text, state := say.T(feishuNeverStarted), FeishuTurnStateFailed
 	if p.Shown.Turn == "" {
 		age := h.startedAt.Sub(row.CreatedAt)
-		if row.ThreadID != "" || age <= 0 || age > 24*time.Hour {
+		if p.Kept == nil && (row.ThreadID != "" || age <= 0 || age > 24*time.Hour) {
 			return nil // an earlier version left it, and what it waits for is not known
 		}
 		msg, err := h.store.GetMessageByExternalID(ctx, strings.TrimPrefix(row.IdempotencyKey, "feishu-reply-"))
@@ -238,6 +290,9 @@ func takeUpReply(ctx context.Context, h *Hub, row domain.OutboxEntry, p OutboxPa
 		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		if err != nil && p.Kept != nil && age <= 24*time.Hour {
+			return takeUpKept(ctx, h, row, p)
 		}
 	}
 	if turn := (domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID}); turn.ID != "" {
@@ -268,7 +323,7 @@ func (m *feishuLiveManager) reopen(ctx context.Context, client FeishuRichClient,
 	r := replyTo(ctx, m.hub, p)
 	r.target.ThreadID = string(row.ThreadID)
 	res.ThreadID = row.ThreadID
-	t := m.newTurn(ctx, client, res, r.target, p.Shown.Message != "", row.ID)
+	t := m.newTurn(ctx, client, res, r.target, p.Shown.Message != "" && !p.Shown.Brief, row.ID)
 	if t.startedAt = row.CreatedAt; p.Shown.Message != "" {
 		t.target.ChainAnchorID = p.Shown.Message
 		t.cardSess = client.ReopenTurnCard(p.Shown.Card, p.Shown.Message, m.hub.now().Sub(row.CreatedAt))
@@ -284,15 +339,19 @@ func (m *feishuLiveManager) resume(ctx context.Context, client FeishuRichClient,
 		return
 	}
 	t := m.reopen(ctx, client, row, p, SendResult{SessionID: sess.ID, NodeName: nodeLabel(ctx, m.hub, sess.NodeID), Harness: sess.Harness, Model: sess.Model})
+	if p.Shown.Message == "" {
+		// The last Hub may have gone before it could note its card. Feishu would
+		// take the next one under that number for the same, and not show it.
+		t.opts.Again = -int(m.hub.now().UnixMilli())
+	}
 	m.mu.Lock()
 	m.turns = append(m.turns, t)
 	t.mu.Lock() // it hears everything from here on, but after what is read now
-	defer t.mu.Unlock()
 	m.wg.Go(func() { m.runTurn(t) })
 	m.mu.Unlock()
-	t.said, t.finalText, _, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID})
-	saying, _ := m.hub.store.OpenDraft(ctx, row.ThreadID, session)
-	t.draft, t.revision, t.snap.Markdown = saying.ID, saying.Revision, strings.TrimSpace(t.finalText+"\n\n"+saying.Text)
+	t.hearSoFar(m.hub, p.Shown.Turn)
+	t.mu.Unlock()
+	t.wake(true)
 }
 
 // settle writes the last words of a turn where the owner saw it going on. When

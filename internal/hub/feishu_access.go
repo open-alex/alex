@@ -141,7 +141,7 @@ func noteClosedGroup(ctx context.Context, h *Hub, cfg domain.FeishuConfig, chatI
 		return nil
 	}
 	in := FeishuReplyCardInput{ChatType: "p2p", Markdown: say.T("%s里有人 @ 我。这个群没打开，我没有回答。\n\n要我在这个群里回答，请到网页「渠道」页打开它。同一个群只提醒这一次。", feishuGroupLabel(ctx, h, chatID, 0))}
-	link := FeishuCardLinkOptions{WebBaseURL: h.getPublicHubURL(), Brand: cfg.Brand, LinkOpenMode: feishuLinkOpenSidebarSemi}
+	link := FeishuCardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand, LinkOpenMode: feishuLinkOpenSidebarSemi}
 	if link.WebBaseURL != "" {
 		in.WebURL = link.WebBaseURL + "/channels"
 	}

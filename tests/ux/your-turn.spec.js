@@ -254,3 +254,24 @@ for (const [harness, words, hint] of [["cc", "写一段再打标记 [LONG] [WAIT
     await say(page, words + join(hubHome, "hint"));
     await expect(box(page)).toHaveAttribute("placeholder", hint);
   });
+
+for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
+  test.describe(() => {
+    test.use({ entry });
+
+    test(`被规则挡下的一步写不允许，没问过你就不说你没批准 ${entry} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await open(page, "fake");
+      await say(page, '看一眼 [FAKE:MCP:alex_read_file_scoped:{"path":"/etc/hosts"}]');
+      for (const again of [false, true]) {
+        if (again) await page.reload();
+        await expect(trace(page)).toContainText("不允许", { timeout: 15000 });
+        await expect(trace(page)).not.toContainText(/没批准|失败|执行了/);
+      }
+      await trace(page).getByRole("button").first().click();
+      await expect(page.locator("[data-trace-tool]").filter({ hasText: "不允许" })).toHaveCount(1);
+      await expect(trace(page)).not.toContainText("没批准");
+      await capture(page, "not-allowed");
+    });
+  });
+}

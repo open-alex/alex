@@ -50,7 +50,7 @@ func TestHistoryWrapsExternalGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, err := threadList(ctx, h.store)
+	listed, err := threadList(ctx, h, domain.Thread{}, listArgs{})
 	if err != nil {
 		t.Fatal(err)
 	}

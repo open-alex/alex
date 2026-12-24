@@ -67,7 +67,7 @@ func TestReplayClaudeSuccessAndRateLimit(t *testing.T) {
 			case "error":
 				t.Fatalf("unexpected error: %s %s", ev.ErrorClass, ev.ErrorMessage)
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(stopLimit):
 			t.Fatal("timeout waiting for claude replay")
 		}
 	}
@@ -95,7 +95,7 @@ func TestReplayClaudeSuccessAndRateLimit(t *testing.T) {
 				}
 				gotRL = true
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(stopLimit):
 			t.Fatal("timeout waiting for claude 429 replay")
 		}
 	}
@@ -177,7 +177,7 @@ func TestReplayCodexSuccessAndRateLimit(t *testing.T) {
 			case "error":
 				t.Fatalf("unexpected error: %s %s", ev.ErrorClass, ev.ErrorMessage)
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(stopLimit):
 			t.Fatal("timeout waiting for codex replay")
 		}
 	}
@@ -207,7 +207,7 @@ func TestReplayCodexSuccessAndRateLimit(t *testing.T) {
 				}
 				gotRL = true
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(stopLimit):
 			t.Fatal("timeout waiting for codex 429 replay")
 		}
 	}
@@ -235,7 +235,7 @@ func TestReplayAModelTheAccountCannotUse(t *testing.T) {
 						t.Fatalf("%s: %s", ev.ErrorClass, ev.ErrorMessage)
 					}
 					return
-				case <-time.After(5 * time.Second):
+				case <-time.After(stopLimit):
 					t.Fatal("no end")
 				}
 			}
@@ -285,7 +285,7 @@ func TestReplayAgySuccessAndRateLimitAndFlagsOrder(t *testing.T) {
 			case "error":
 				t.Fatalf("unexpected error: %s %s", ev.ErrorClass, ev.ErrorMessage)
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(stopLimit):
 			t.Fatal("timeout waiting for agy replay")
 		}
 	}
@@ -329,7 +329,7 @@ func TestReplayAgySuccessAndRateLimitAndFlagsOrder(t *testing.T) {
 				}
 				gotRL = true
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(stopLimit):
 			t.Fatal("timeout waiting for agy 429 replay")
 		}
 	}
@@ -371,7 +371,7 @@ func TestReplayAgyShowsWhatItDid(t *testing.T) {
 			case "completed":
 				done = true
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(stopLimit):
 			t.Fatal("timeout")
 		}
 	}
@@ -448,7 +448,7 @@ func TestReplayPiSuccessAndRateLimit(t *testing.T) {
 			case "error":
 				t.Fatalf("unexpected error: %s %s", ev.ErrorClass, ev.ErrorMessage)
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(stopLimit):
 			t.Fatal("timeout waiting for pi replay")
 		}
 	}
@@ -490,7 +490,7 @@ func TestReplayPiSuccessAndRateLimit(t *testing.T) {
 				}
 				gotRL = true
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(stopLimit):
 			t.Fatal("timeout waiting for pi 429 replay")
 		}
 	}

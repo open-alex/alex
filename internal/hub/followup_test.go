@@ -708,7 +708,7 @@ func TestWordsSaidWhileAStopIsWrittenDownGoOut(t *testing.T) {
 	mustStop(t, h, res.ThreadID, "正在停止")
 	writing := func(n int) {
 		h.mu.Lock()
-		h.ending[res.ThreadID] += n
+		h.ending.now[res.ThreadID] += n
 		h.mu.Unlock()
 	}
 	writing(1)
@@ -737,7 +737,7 @@ func TestWordsSaidWhileTheStopIsRecordedGoOut(t *testing.T) {
 	waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to be over")
 	recording := func(n int) {
 		h.mu.Lock()
-		h.ending[res.ThreadID] = n
+		h.ending.now[res.ThreadID] = n
 		h.mu.Unlock()
 	}
 	recording(1)

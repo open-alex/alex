@@ -61,6 +61,8 @@ type feishuLiveTurn struct {
 	said        domain.MessageID // the last message in finalText
 	receipts    []string         // what Alex did on request in this turn
 	delivered   bool
+	stopSaid    bool // the owner reads elsewhere that it was stopped
+	again       int  // how often its message was to be answered once more by then
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -90,7 +92,12 @@ type feishuLiveManager struct {
 	mu        sync.Mutex
 	turns     []*feishuLiveTurn // in the order they were asked for, which is the order a session goes through its own
 	approvals map[domain.ApprovalID]*feishuApprovalCardRef
-	wg        *sync.WaitGroup // what Stop waits for, added to under mu
+	taken     map[string]*feishuTaken // messages nothing has come of yet, see feishu_line.go
+	last      map[string]*feishuTaken // the latest one of each private chat
+	patience  time.Duration
+	slow      time.Duration   // after this long, a turn says what it is at
+	working   *sync.WaitGroup // on what is in taken
+	wg        *sync.WaitGroup // everything else Stop waits for, both added to under mu
 }
 
 func newFeishuLiveManager(h *Hub) *feishuLiveManager {
@@ -100,20 +107,32 @@ func newFeishuLiveManager(h *Hub) *feishuLiveManager {
 			_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), row, map[string]any{"shown": map[string]string{"reaction": id}})
 		}),
 		approvals: make(map[domain.ApprovalID]*feishuApprovalCardRef),
+		taken:     map[string]*feishuTaken{},
+		last:      map[string]*feishuTaken{},
+		patience:  feishuPatience,
+		slow:      feishuSlow,
+		working:   new(sync.WaitGroup),
 		wg:        new(sync.WaitGroup),
 	}
 }
 
 // Stop cancels all active live turn goroutines and waits for them to exit cleanly.
 func (m *feishuLiveManager) Stop() {
+	// What begins from here on is for the next Stop. Added to the ones that are
+	// waited for, it could bring the Hub down.
+	m.mu.Lock()
+	for _, t := range m.taken {
+		t.cancel()
+	}
+	begun := m.working
+	m.working = new(sync.WaitGroup)
+	m.mu.Unlock()
+	begun.Wait() // each of them may still open a turn
 	m.mu.Lock()
 	for _, t := range m.turns {
 		t.cancel()
 	}
-	// What begins from here on is for the next Stop. Added to the ones that are
-	// waited for, it could bring the Hub down.
-	begun := m.wg
-	m.wg = new(sync.WaitGroup)
+	begun, m.wg = m.wg, new(sync.WaitGroup)
 	m.mu.Unlock()
 	begun.Wait()
 }
@@ -125,14 +144,30 @@ func (m *feishuLiveManager) background(work func()) {
 }
 
 // DeliverInstantReply sends a static Schema 2.0 reply card immediately (e.g. status_reply)
-// and marks the original message as done or failed. Returns nil only when confirmed delivered.
-func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client FeishuRichClient, target FeishuReplyTarget, state FeishuTurnState, markdown, idemKey string, buttons ...map[string]any) error {
+// and marks the original message accordingly. It returns the message that shows the card, and no error only when
+// that is confirmed.
+func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client FeishuRichClient, target FeishuReplyTarget, state FeishuTurnState, markdown, idemKey string, buttons ...map[string]any) (string, error) {
 	defer m.reactions.Forget(target.OriginMessageID)
+	id, err := client.SendReplyCards(ctx, target, instantCards(client, target, state, markdown, buttons...), idemKey)
+	reaction := FeishuReactionDone
+	switch {
+	case err != nil || state == FeishuTurnStateFailed:
+		reaction = FeishuReactionFailed
+	case len(buttons) > 0:
+		reaction = FeishuReactionWaitingHuman // nothing is done before the owner has chosen
+	case state == FeishuTurnStateRunning:
+		reaction = FeishuReactionProcessing
+	}
+	m.reactions.SetState(ctx, client, target.OriginMessageID, reaction)
+	return id, err
+}
+
+func instantCards(client FeishuRichClient, target FeishuReplyTarget, state FeishuTurnState, markdown string, buttons ...map[string]any) []map[string]any {
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" && target.ThreadID != "" {
 		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + target.ThreadID
 	}
-	cards := BuildFeishuReplyCards(FeishuReplyCardInput{
+	return BuildFeishuReplyCards(FeishuReplyCardInput{
 		Markdown:   markdown,
 		State:      state,
 		WebURL:     webURL,
@@ -144,13 +179,6 @@ func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client Feis
 		Brand:        client.Brand(),
 		LinkOpenMode: target.LinkOpenMode,
 	})
-	_, err := client.SendReplyCards(ctx, target, cards, idemKey)
-	reaction := FeishuReactionDone
-	if err != nil || state == FeishuTurnStateFailed {
-		reaction = FeishuReactionFailed
-	}
-	m.reactions.SetState(ctx, client, target.OriginMessageID, reaction)
-	return err
 }
 
 // StartTurn registers an active Feishu live turn and launches its background lifecycle goroutine.
@@ -164,6 +192,12 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 	}
 	t := m.newTurn(ctx, client, res, target, showProcess, outboxID)
 	m.mu.Lock()
+	if other := m.unfinished(func(t *feishuLiveTurn) bool { return outboxID != "" && t.outboxID == outboxID }); other != nil {
+		m.mu.Unlock() // it is being sent again already
+		t.cancel()
+		m.showAgain(ctx, other, res)
+		return
+	}
 	if prev := m.open(res.SessionID); prev != nil && res.Steered {
 		prev.handOn(t)
 	}
@@ -173,10 +207,8 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 }
 
 func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient, res SendResult, target FeishuReplyTarget, showProcess bool, outboxID domain.OutboxID) *feishuLiveTurn {
-	var mark string // left there when the message was first answered with a question
-	var again int
-	_ = m.hub.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.shown.reaction'),''), coalesce(json_extract(payload_json,'$.shown.again'),0) FROM outbox WHERE id=?`, outboxID).Scan(&mark, &again)
-	m.reactions.keep(target.OriginMessageID, outboxID, mark)
+	again := feishuAgain(ctx, m.hub, outboxID)
+	m.reactions.keep(target.OriginMessageID, outboxID, feishuMark(ctx, m.hub, outboxID))
 	seed := cmp.Or(string(outboxID), domain.NewID("fsh"))
 	if again > 0 {
 		seed += fmt.Sprint(":", again)
@@ -203,6 +235,7 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 		startedAt:   m.hub.now(),
 		snap: FeishuTurnCardSnapshot{
 			ThreadID:   string(res.ThreadID),
+			Reply:      string(outboxID),
 			SessionID:  string(res.SessionID),
 			NodeName:   res.NodeName,
 			Harness:    string(res.Harness),
@@ -220,6 +253,7 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 			LinkOpenMode: target.LinkOpenMode,
 			Again:        again,
 		},
+		again:    again,
 		openDone: make(chan struct{}),
 		ctx:      turnCtx,
 		cancel:   cancel,
@@ -227,12 +261,25 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 	}
 }
 
+// feishuMark is Alex's mark on a message, left there for instance when it was
+// first answered with a question.
+func feishuMark(ctx context.Context, h *Hub, row domain.OutboxID) (id string) {
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.shown.reaction'),'') FROM outbox WHERE id=?`, row).Scan(&id)
+	return id
+}
+
+// feishuAgain is how often a message was to be answered once more.
+func feishuAgain(ctx context.Context, h *Hub, row domain.OutboxID) (again int) {
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.shown.again'),0) FROM outbox WHERE id=?`, row).Scan(&again)
+	return again
+}
+
 // handOn passes everything a turn has shown on to the message that was added to
 // it, which gets the answer.
 func (t *feishuLiveTurn) handOn(next *feishuLiveTurn) {
 	t.mu.Lock()
 	shown := cloneTurnSnapshot(t.snap)
-	shown.Notice = strings.TrimSpace(shown.Notice + "\n\n" + next.snap.Notice)
+	shown.Notice, shown.Reply = strings.TrimSpace(shown.Notice+"\n\n"+next.snap.Notice), next.snap.Reply
 	next.snap, next.finalText, next.receipts, next.startedAt = shown, t.finalText, t.receipts, t.startedAt
 	t.snap.State, t.snap.Notice, t.snap.Tier, t.snap.Tools, t.snap.Thinking = FeishuTurnStateMerged, "", "", nil, nil
 	t.finalText, t.finished = say.T(feishuMerged), true
@@ -260,6 +307,12 @@ func (t *feishuLiveTurn) over() bool {
 	return t.finished
 }
 
+// hasCard tells whether something is there, or about to be, that has to say how it
+// ended. The caller holds the lock.
+func (t *feishuLiveTurn) hasCard() bool {
+	return t.showProcess || t.cardSess != nil || t.openingCard
+}
+
 // cardOf finds what still shows for the message a row answers.
 func (m *feishuLiveManager) cardOf(row domain.OutboxID) *feishuLiveTurn {
 	m.mu.Lock()
@@ -267,20 +320,25 @@ func (m *feishuLiveManager) cardOf(row domain.OutboxID) *feishuLiveTurn {
 	return m.unfinished(func(t *feishuLiveTurn) bool { return row != "" && t.outboxID == row })
 }
 
-// lastWords waits until the card of a message that is over has said so. It would
-// otherwise close the row for whatever comes next.
-func (m *feishuLiveManager) lastWords(ctx context.Context, row domain.OutboxID) {
+// saidBefore waits until earlier cards of the same message have said their last
+// words. What this one will say must not come above them.
+func (t *feishuLiveTurn) saidBefore(m *feishuLiveManager) {
 	m.mu.Lock()
-	i := slices.IndexFunc(m.turns, func(t *feishuLiveTurn) bool { return t.outboxID == row && t.over() })
-	if i < 0 {
-		m.mu.Unlock()
-		return
+	var earlier []context.Context
+	for _, other := range m.turns {
+		if other == t {
+			break
+		}
+		if other.outboxID == t.outboxID && t.outboxID != "" {
+			earlier = append(earlier, other.ctx)
+		}
 	}
-	said := m.turns[i].ctx
 	m.mu.Unlock()
-	select {
-	case <-said.Done():
-	case <-ctx.Done():
+	for _, one := range earlier {
+		<-one.Done()
+	}
+	if len(earlier) > 0 { // the last of them let go of the mark
+		m.reactions.keep(t.target.OriginMessageID, t.outboxID, feishuMark(t.ctx, m.hub, t.outboxID))
 	}
 }
 
@@ -304,6 +362,7 @@ func (m *feishuLiveManager) showAgain(ctx context.Context, t *feishuLiveTurn, re
 	}
 	m.turns = append(slices.DeleteFunc(m.turns, func(other *feishuLiveTurn) bool { return other == t }), t)
 	t.mu.Lock()
+	t.again = feishuAgain(ctx, m.hub, t.outboxID) // or it could not close its row
 	t.goesTo(res)
 	t.mu.Unlock()
 	t.wake(true)
@@ -350,10 +409,7 @@ func (m *feishuLiveManager) removeTurn(t *feishuLiveTurn) {
 
 // carryOn keeps the card open for the executor that takes over at a limit.
 func (m *feishuLiveManager) carryOn(from domain.SessionID, res SendResult) {
-	m.mu.Lock()
-	t := m.open(from)
-	m.mu.Unlock()
-	if t != nil {
+	if t := m.running(from); t != nil {
 		m.move(t, res)
 	}
 }
@@ -365,7 +421,7 @@ func (m *feishuLiveManager) move(t *feishuLiveTurn, res SendResult) bool {
 	tier := tierNote(t.ctx, m.hub, res.SessionID)
 	m.mu.Lock()
 	first := m.open(res.SessionID)
-	t.mu.Lock()
+	t.mu.Lock() // it hears the new one from here on, but after what is read now
 	moves := !t.finished && t.sessionID != res.SessionID
 	if moves {
 		t.goesTo(res)
@@ -376,13 +432,9 @@ func (m *feishuLiveManager) move(t *feishuLiveTurn, res SendResult) bool {
 		}
 	}
 	m.mu.Unlock()
-	if moves && first == nil { // it hears everything from here on, but after what is read now
+	if moves && first == nil {
 		_, turn := readRow(t.ctx, m.hub, t.outboxID)
-		said, _ := saidIn(t.ctx, m.hub, domain.Message{ID: turn, ThreadID: t.threadID})
-		if t.finalText = wholeAnswer(said); len(said) > 0 {
-			t.said = said[len(said)-1].ID
-		}
-		t.snap.Markdown = t.finalText
+		t.hearSoFar(m.hub, turn)
 	}
 	t.mu.Unlock()
 	if moves {
@@ -390,6 +442,19 @@ func (m *feishuLiveManager) move(t *feishuLiveTurn, res SendResult) bool {
 		t.wake(true)
 	}
 	return moves
+}
+
+// hearSoFar gives a card what its turn has said until now. Somebody else who goes
+// on after half an answer says it anew. The caller holds its lock.
+func (t *feishuLiveTurn) hearSoFar(h *Hub, turn domain.MessageID) {
+	said, _ := saidIn(t.ctx, h, domain.Message{ID: turn, ThreadID: t.threadID})
+	if n := len(said); n > 0 {
+		t.said = said[n-1].ID
+		said[n-1].Unfinished = said[n-1].Unfinished && said[n-1].SessionID != t.sessionID
+	}
+	t.finalText = wholeAnswer(said)
+	saying, _ := h.store.OpenDraft(t.ctx, t.threadID, t.sessionID)
+	t.draft, t.revision, t.snap.Markdown = saying.ID, saying.Revision, strings.TrimSpace(t.finalText+"\n\n"+saying.Text)
 }
 
 // missed ends a turn that was over before its card could hear of it. It reports
@@ -427,7 +492,7 @@ func (m *feishuLiveManager) openCard(ctx context.Context, t *feishuLiveTurn, sna
 	defer done()
 	sess, err := t.client.OpenTurnCard(ctx, t.target, snap, opts)
 	if err == nil && sess != nil {
-		keepCard(ctx, m.hub, t.outboxID, sess)
+		keepCard(ctx, m.hub, t.outboxID, sess, !t.showProcess)
 	}
 	return sess, err
 }
@@ -435,6 +500,7 @@ func (m *feishuLiveManager) openCard(ctx context.Context, t *feishuLiveTurn, sna
 func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 	defer t.cancel()
 	defer m.removeTurn(t)
+	t.saidBefore(m)
 
 	if m.missed(t) {
 		close(t.openDone)
@@ -491,6 +557,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 	} else {
 		close(t.openDone)
 	}
+	slow := m.whenSlow(t)
 
 	var debounce *time.Timer
 	var debounceCh <-chan time.Time
@@ -513,7 +580,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 
 	flush := func() {
 		t.mu.Lock()
-		if !t.showProcess || t.cardSess == nil {
+		if t.cardSess == nil {
 			t.dirty = false
 			t.immediate = false
 			t.mu.Unlock()
@@ -521,6 +588,9 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 		}
 		snap := cloneTurnSnapshot(t.snap)
 		snap.Elapsed = m.hub.now().Sub(t.startedAt)
+		if !t.showProcess {
+			snap = briefly(snap)
+		}
 		opts := t.opts
 		sess := t.cardSess
 		t.dirty = false
@@ -570,6 +640,8 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 		case <-ticker.C:
 			m.showPlace(t)
 			flush()
+		case <-slow:
+			slow = m.openBrief(t)
 		}
 	}
 }
@@ -584,6 +656,9 @@ func (m *feishuLiveManager) showPlace(t *feishuLiveTurn) {
 	th, err := m.hub.store.GetThread(t.ctx, t.threadID)
 	if last, lastErr := m.hub.store.GetLatestSessionByThread(t.ctx, t.threadID); err == nil && lastErr == nil && last.ID == session {
 		if last.Status == domain.SessionWaitingApproval {
+			t.mu.Lock()
+			t.where, t.snap.Phase = "approval", say.T("在等你批准，见另一张卡片。")
+			t.mu.Unlock()
 			return // the approval card and its mark say more
 		}
 		if state, text = whereAt(t.ctx, m.hub, th); state != "running" && (th.Status == "queued" || state == "in_terminal") {
@@ -632,7 +707,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	sess := t.cardSess
 	target := t.target
 	outboxID := t.outboxID
-	showProcess := t.showProcess
+	showProcess, again := t.showProcess, t.again
 	t.delivered = true
 	t.mu.Unlock()
 
@@ -647,9 +722,26 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		finalText, snap.Markdown = words, words
 	}
 
+	files := ""
+	if !target.Restricted {
+		files = whereFiles(bgCtx, m.hub, t.threadID, finalText)
+	}
+	if files != "" {
+		finalText += "\n\n> " + files
+		snap.Markdown = finalText
+	}
+
+	if !showProcess && sess != nil {
+		snap = briefly(snap)
+		if answersAnew(snap) {
+			_ = sess.Update(bgCtx, answeredBelow(snap), opts)
+			sess = nil
+		}
+	}
+
 	var deliveryErr error
 	anew := true
-	if showProcess && sess != nil {
+	if sess != nil {
 		cardBytes := 0
 		if tmpCard := BuildFeishuTurnCard(snap, opts); tmpCard != nil {
 			cardBytes, _ = FeishuCardMetrics(tmpCard)
@@ -681,8 +773,8 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		} else {
 			anew, deliveryErr = false, sess.Update(bgCtx, snap, opts)
 		}
-	} else if snap.State != FeishuTurnStateMerged { // without a card there is nothing to close
-		// Quiet mode (show_process=false) or OpenTurnCard failed: deliver via static Schema 2.0 reply card(s).
+	} else if snap.State != FeishuTurnStateMerged && (snap.State != FeishuTurnStateCanceled || finalText != "") { // without a card there is nothing to close
+		// No card, or one that only said what went on: deliver via static Schema 2.0 reply card(s).
 		if finalText == "" && snap.State == FeishuTurnStateFailed {
 			finalText = snap.ErrorMessage
 		}
@@ -690,7 +782,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			finalText = strings.TrimSpace(finalText + "\n\n> " + strings.ReplaceAll(aside, "\n", "\n> ")) // the phone previews the beginning
 		}
 		replyWebURL := snap.WebURL
-		if snap.State == FeishuTurnStateCompleted && utf8.RuneCountInString(finalText) <= replyFlatThresholdRunes {
+		if snap.State == FeishuTurnStateCompleted && files == "" && utf8.RuneCountInString(finalText) <= replyFlatThresholdRunes {
 			replyWebURL = ""
 		}
 		cards := BuildFeishuReplyCards(FeishuReplyCardInput{
@@ -698,6 +790,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			State:        snap.State,
 			ErrorMessage: snap.ErrorMessage,
 			ThreadID:     string(t.threadID),
+			Reply:        snap.Reply,
 			AllowRetry:   snap.State == FeishuTurnStateFailed && !target.Restricted,
 			WebURL:       replyWebURL,
 			ChatType:     target.ChatType,
@@ -722,10 +815,10 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		}
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, reaction)
 		if outboxID != "" {
-			if anew {
+			if anew && feishuAgain(bgCtx, m.hub, outboxID) == again {
 				_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Shown: feishuShown{Anew: true}})
 			}
-			_, _ = m.hub.store.UpdateOutboxStatus(bgCtx, outboxID, status, 0)
+			_ = m.hub.store.CloseOutbox(bgCtx, outboxID, status, again)
 		}
 	} else {
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, FeishuReactionFailed)
@@ -733,7 +826,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		if fallback == "" || snap.State == FeishuTurnStateFailed { // the new card has the answer from the conversation
 			fallback = cmp.Or(snap.ErrorMessage, fallback)
 		}
-		if fallback != "" {
+		if fallback != "" && feishuAgain(bgCtx, m.hub, outboxID) == again {
 			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback, Shown: feishuShown{State: snap.State}})
 		}
 	}
@@ -772,7 +865,7 @@ func (m *feishuLiveManager) OnAssistantDelta(sessionID domain.SessionID, draft s
 	}
 	t.draft, t.revision = draft, revision
 	t.snap.Markdown += delta
-	t.snap.Retrying = ""
+	t.snap.Phase, t.snap.Retrying = say.T("正在写回答…"), ""
 	t.mu.Unlock()
 	t.wake(false)
 }
@@ -806,6 +899,12 @@ func (m *feishuLiveManager) OnToolStarted(_ domain.ThreadID, sessionID domain.Se
 		t.snap.Tools = append(t.snap.Tools, step)
 	}
 	t.snap.Phase, t.snap.Retrying = say.T("正在%s…", lbl.DisplayName), ""
+	if lbl.DisplayName == tr.Tool {
+		t.snap.Phase = say.T("正在使用工具 %s…", tr.Tool)
+	}
+	if !t.showProcess {
+		t.snap.Phase = say.T("%s（第 %d 步）", t.snap.Phase, len(t.snap.Tools))
+	}
 	t.mu.Unlock()
 	t.wake(true)
 }
@@ -819,8 +918,12 @@ func (m *feishuLiveManager) OnToolCompleted(_ domain.ThreadID, sessionID domain.
 	lbl := protocol.HumanizeTool(tr.Tool)
 	st := "done"
 	switch strings.ToLower(strings.TrimSpace(tr.Status)) {
-	case "failed", "error", "denied":
+	case "failed", "error", "refused":
 		st = "error"
+	case "denied":
+		st = "denied"
+	case "interrupted":
+		st = "stopped"
 	case "running", "blocked", unclear:
 		st = tr.Status
 	}
@@ -871,10 +974,13 @@ func (m *feishuLiveManager) OnTier(ctx context.Context, id domain.SessionID) {
 	}
 }
 
-// OnActivityNote records a short status/thinking note and nudges an immediate refresh.
+// OnActivityNote records a thought, why the turn is still running, or that the model
+// does not answer and is asked again, and nudges an immediate refresh. The other notes
+// are what a command prints, which comes with its step.
 func (m *feishuLiveManager) OnActivityNote(_ domain.ThreadID, sessionID domain.SessionID, kind, text string) {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	thought := strings.EqualFold(kind, "reasoning") || strings.EqualFold(kind, "thinking")
+	if kind != protocol.ActivityRetry && (text == "" || !thought && kind != protocol.ActivityNotice) {
 		return
 	}
 	t := m.running(sessionID)
@@ -882,23 +988,20 @@ func (m *feishuLiveManager) OnActivityNote(_ domain.ThreadID, sessionID domain.S
 		return
 	}
 	t.mu.Lock()
-	t.snap.Retrying = ""
-	switch {
-	case strings.EqualFold(kind, "reasoning") || strings.EqualFold(kind, "thinking"):
-		t.snap.Thinking = append(t.snap.Thinking, text)
-	case kind == protocol.ActivityNotice:
-		t.snap.Waits = text
-	case kind == protocol.ActivityRetry:
+	switch t.snap.Retrying = ""; kind {
+	case protocol.ActivityRetry:
 		t.snap.Retrying = text
+	case protocol.ActivityNotice:
+		t.snap.Waits = text
 	default:
-		t.snap.Phase = text
+		t.snap.Thinking = append(t.snap.Thinking, text)
 	}
 	t.mu.Unlock()
 	t.wake(true)
 }
 
-// OnUsageReported accumulates token usage, cost, and backfills resolved model on the active turn snapshot.
-func (m *feishuLiveManager) OnUsageReported(_ domain.ThreadID, sessionID domain.SessionID, model string, inTok, outTok int64, costUSD float64) {
+// OnUsageReported names the model that did the work. What it used is on the page.
+func (m *feishuLiveManager) OnUsageReported(_ domain.ThreadID, sessionID domain.SessionID, model string, _, _ int64, _ float64) {
 	t := m.running(sessionID)
 	if t == nil {
 		return
@@ -907,9 +1010,6 @@ func (m *feishuLiveManager) OnUsageReported(_ domain.ThreadID, sessionID domain.
 	if t.snap.Model == "" && strings.TrimSpace(model) != "" {
 		t.snap.Model = strings.TrimSpace(model)
 	}
-	t.snap.TokensIn += inTok
-	t.snap.TokensOut += outTok
-	t.snap.CostUSD += costUSD
 	t.mu.Unlock()
 	t.wake(false)
 }
@@ -957,6 +1057,8 @@ func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.Thre
 		// Without them half an answer looks like a whole one.
 		if text := cmp.Or(strings.TrimSpace(t.finalText), strings.TrimSpace(t.snap.Markdown)); text != "" {
 			words = closeMarkdownFences(text) + "\n\n> " + words
+		} else if t.stopSaid && !t.hasCard() {
+			words = ""
 		}
 		t.finalText = words
 	case words != "":
@@ -1011,30 +1113,55 @@ func (m *feishuLiveManager) trackApproval(apr domain.Approval, client FeishuRich
 }
 
 func (m *feishuLiveManager) sendApprovalCard(ctx context.Context, ref *feishuApprovalCardRef, title string) (string, error) {
-	apr, client, target := ref.approval, ref.client, ref.target
-	webURL := ""
-	if !target.Restricted && target.WebBaseURL != "" {
-		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(apr.ThreadID)
-	}
-	opts := FeishuCardLinkOptions{
-		WebBaseURL:   target.WebBaseURL,
-		Brand:        client.Brand(),
-		LinkOpenMode: target.LinkOpenMode,
-	}
-	card := BuildFeishuApprovalCard(FeishuApprovalCardInput{
-		Approval:    apr,
-		NodeName:    nodeLabel(ctx, m.hub, apr.NodeID),
-		ThreadTitle: cleanThreadTitle(title),
-		WebURL:      webURL,
-		Restricted:  target.Restricted,
-	}, opts)
-	msgID, err := client.SendInteractiveCard(ctx, target, card, "feishu-apr-"+string(apr.ID))
+	card, _ := requestCard(ctx, m.hub, ref.approval, ref.target, ref.client.Brand(), title)
+	msgID, err := ref.client.SendInteractiveCard(ctx, ref.target, card, "feishu-apr-"+string(ref.approval.ID))
 
 	ref.mu.Lock()
 	ref.messageID = msgID
 	ref.mu.Unlock()
 	ref.showNext(ctx) // it may have been answered while it was on its way
 	return msgID, err
+}
+
+// requestCard is the card of a request, and whether it shows all that is asked for.
+func requestCard(ctx context.Context, h *Hub, apr domain.Approval, target FeishuReplyTarget, brand, title string) (card map[string]any, whole bool) {
+	webURL := ""
+	if !target.Restricted && target.WebBaseURL != "" {
+		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(apr.ThreadID)
+	}
+	return buildFeishuApprovalCard(FeishuApprovalCardInput{
+		Approval:    apr,
+		NodeName:    nodeLabel(ctx, h, apr.NodeID),
+		ThreadTitle: cleanThreadTitle(title),
+		WebURL:      webURL,
+		Restricted:  target.Restricted,
+	}, FeishuCardLinkOptions{
+		WebBaseURL:   target.WebBaseURL,
+		Brand:        brand,
+		LinkOpenMode: target.LinkOpenMode,
+	})
+}
+
+// notAllShown returns the card of a request that leaves some of it out. Alex
+// takes no yes from there: a card that was sent before an update may still have
+// the button for it.
+func (m *feishuLiveManager) notAllShown(ctx context.Context, apr domain.Approval) map[string]any {
+	m.mu.Lock()
+	ref := m.approvals[apr.ID]
+	m.mu.Unlock()
+	var target FeishuReplyTarget
+	if ref != nil {
+		target = ref.target
+	} else if route, ok := m.lookupThreadTarget(ctx, apr.ThreadID); ok {
+		target = route
+	} else { // asked for on the page, so its card went to the owner alone
+		target = FeishuReplyTarget{WebBaseURL: webBase(m.hub), LinkOpenMode: feishuLinkOpenSidebarSemi}
+	}
+	th, _ := m.hub.store.GetThread(ctx, apr.ThreadID)
+	if card, whole := requestCard(ctx, m.hub, apr, target, m.hub.GetFeishuConfig(ctx).Brand, th.Title); !whole {
+		return card
+	}
+	return nil
 }
 
 // showNext updates a card until it shows the newest state. The caller has set busy.
@@ -1144,7 +1271,7 @@ func (m *feishuLiveManager) goesOn(ctx context.Context, message string) bool {
 	})
 }
 
-func (m *feishuLiveManager) patchApprovalCardIfKnown(ctx context.Context, id domain.ApprovalID, card map[string]any) {
+func (m *feishuLiveManager) patchApprovalCardIfKnown(ctx context.Context, id domain.ApprovalID, card map[string]any, settled bool) {
 	m.mu.Lock()
 	ref := m.approvals[id]
 	m.mu.Unlock()
@@ -1154,7 +1281,7 @@ func (m *feishuLiveManager) patchApprovalCardIfKnown(ctx context.Context, id dom
 	ref.mu.Lock()
 	msgID := ref.messageID
 	client := ref.client
-	ref.settled = true
+	ref.settled = ref.settled || settled
 	ref.mu.Unlock()
 	if msgID != "" && client != nil {
 		_ = client.PatchCard(ctx, msgID, card)
@@ -1195,7 +1322,7 @@ func (m *feishuLiveManager) lookupThreadTarget(ctx context.Context, tid domain.T
 		OriginMessageID: p.ReplyTo,
 		ChatType:        ct,
 		ThreadID:        string(tid),
-		WebBaseURL:      m.hub.getPublicHubURL(),
+		WebBaseURL:      webBase(m.hub),
 		LinkOpenMode:    feishuLinkOpenSidebarSemi,
 		Restricted:      ct != "p2p",
 	}, true
@@ -1215,7 +1342,7 @@ func feishuRoute(ctx context.Context, h *Hub, tid domain.ThreadID) (OutboxPayloa
 				continue
 			}
 			var p OutboxPayload
-			if json.Unmarshal([]byte(e.PayloadJSON), &p) == nil && (p.ChatID != "" || p.ReplyTo != "" || p.ChatType != "") {
+			if json.Unmarshal([]byte(e.PayloadJSON), &p) == nil && p.Recalled == "" && (p.ChatID != "" || p.ReplyTo != "" || p.ChatType != "") {
 				return p, !former(ctx, h, &p)
 			}
 		}

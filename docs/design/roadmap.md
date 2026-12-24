@@ -137,7 +137,7 @@ flowchart LR
 1. **回合级 Git Undo 机制（目标 `v0.3` / `v0.4`）**：
    - **已拍板 — 轻量 snapshot `ref`**：每轮前通过临时 `GIT_INDEX_FILE` + `write-tree` + `commit-tree` 写入 `refs/alex/turns/<session_id>/<turn_no>`（绝不使用 `git stash`，全程禁用 hooks/fsmonitor）。当工作区存在外部未提交冲突时默认拒绝回滚并展示差异，仅在显式 `force=true` 时覆盖。
 2. **飞书语音消息 ASR 处理链路（目标 `v0.2` / `v0.3`）**：
-   - **已拍板 — 暂缓（deferred）**：本阶段不接入本地 Whisper/SenseVoice 或云端 ASR；入站飞书 `audio`/`media` 消息返回诚实占位提示 `[飞书语音消息暂未启用 ASR 转写，请发送文字]`。
+   - **已拍板 — 暂缓（deferred）**：本阶段不接入本地 Whisper/SenseVoice 或云端 ASR；入站飞书 `audio`/`media` 消息当场回一句听不了、看不了，不派给执行器。
 3. **费用硬上限与 `usage_unknown` 回合策略（目标 `v0.2` / `v0.4`）**：
    - **已拍板（2026-12-23 改定）— 只有每日上限会停自动任务**：花到 `daily_cost_limit_usd` 时暂停后台 `Trigger` 与 `Mission` Mailbox 派发并推送 `budget.paused`，首页和自动化页写明原因并给恢复入口；恢复后再花满一个上限才会再停，第二天自动恢复。连续 `max_consecutive_usage_unknown`（默认 `3`）轮拿不到用量只提醒，不停。人工交互 Owner 回合始终放行。
 4. **Web ADE 前端交互原型门禁（`v0.1`、`v0.2.1` 与 `v0.4` 均适用）**：

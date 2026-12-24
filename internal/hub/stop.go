@@ -29,37 +29,56 @@ const (
 // the device that runs it, and returns what to tell the owner. Nothing is
 // called stopped before its device reports the end.
 func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason string) (string, error) {
+	text, rest, err := interrupt(ctx, h, tid, reason)
+	return andThen(text, rest), err
+}
+
+// interrupt keeps apart what is to be said of the turn and what of the reminders
+// that come after it.
+func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) (text, rest string, err error) {
 	// A page that closes right after the button must not stop the stop.
 	ctx = context.WithoutCancel(ctx)
 	if _, err := h.store.GetThread(ctx, tid); err != nil {
-		return "", err
+		return "", "", err
 	}
-	stopped, noMore, asked := false, false, map[string]bool{}
+	stopped, waited, asked := false, false, map[string]bool{}
 	for {
 		turns, err := h.store.LiveTurns(ctx, tid)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		// Another executor may have taken the turn over since the last look.
 		next := slices.IndexFunc(turns, func(d store.Delivery) bool { return !asked[d.Item.ID] })
+		if next < 0 && !waited && ctx.Value(holding{}) == nil {
+			waited = true
+			if again, _ := yetToBegin(ctx, h, tid); len(again) > 0 {
+				held, release := hold(ctx, h, tid)
+				back := keepBack(held, h, tid)
+				if release(); back && !stopped {
+					return say.T("已停止，还没开始做。"), "", nil
+				}
+				continue // it went out in the meantime
+			}
+		}
 		if next < 0 && !stopped {
 			if left, err := endLeftover(ctx, h, tid, reason); err != nil || left {
-				return say.T("已停止。"), err
+				return say.T("已停止。"), "", err
 			}
-			return say.T("这条对话现在没有在跑的任务。"), nil
+			return say.T("这条对话现在没有在跑的任务。"), "", nil
 		}
 		if next < 0 {
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
-			return andNoMore(cmp.Or(stopStands(ctx, h, turns), say.T("已停止。")), noMore), nil
+			return cmp.Or(stopStands(ctx, h, turns), say.T("已停止。")), rest, nil
 		}
 		it := turns[next].Item
 		asked[it.ID] = true
 		reached, err := stopTurn(ctx, h, turns[next], reason)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
-		stopped = stopped || reached
-		noMore = reached && endRepeats(ctx, h, tid, it.SessionID, it.ID) || noMore
+		if reached {
+			stopped, rest = true, cmp.Or(afterStop(ctx, h, tid, it.SessionID, it.ID), rest)
+		}
 	}
 }
 
@@ -271,9 +290,11 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 		return res, false, nil
 	}
 	running, err := h.store.LiveTurns(ctx, req.ThreadID)
-	if err != nil {
+	again, e := yetToBegin(ctx, h, req.ThreadID)
+	if err = cmp.Or(err, e); err != nil {
 		return res, true, err
 	}
+	running = append(running, again...)
 	var threads []domain.ThreadID
 	for _, d := range running {
 		if !slices.Contains(threads, d.Item.ThreadID) {
@@ -375,15 +396,18 @@ func stopOne(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, 
 	if err != nil {
 		return SendResult{}, err
 	}
+	name := nameOfWork(ctx, h, th)
 	said, err := h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: tid, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: req.Prompt, ExternalMsgID: req.ExternalMsgID})
 	if err != nil {
 		return SendResult{}, err
 	}
 	noteSpeaker(ctx, h, req, said.ID)
 	res := SendResult{ChatID: th.ChatID, ThreadID: tid, RouteAction: "stopped"}
-	res.StatusText, err = h.InterruptThread(ctx, tid, "said")
+	if req.feishuRoute != nil {
+		h.feishuLive.stopSaid(tid)
+	}
+	text, rest, err := interrupt(ctx, h, tid, "said")
 	if err != nil {
-		res.StatusText = ""
 		return res, err
 	}
 	if req.ExternalMsgID != "" {
@@ -393,13 +417,18 @@ func stopOne(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, 
 	}
 	// The page of the conversation shows by itself how it stands. The end may have
 	// come since the answer was put together.
-	if (req.ThreadID == "" || req.feishuRoute != nil) && res.StatusText != say.T("这条对话现在没有在跑的任务。") && stopsSoon(ctx, h, tid) {
-		res.StatusText = andNoMore(say.T("已停止。"), strings.HasSuffix(res.StatusText, say.T("后面的提醒也不再响。")))
+	if (req.ThreadID == "" || req.feishuRoute != nil) && text != say.T("这条对话现在没有在跑的任务。") && stopsSoon(ctx, h, tid) {
+		text = say.T("已停止。")
 	}
+	res.StatusText = andThen(text, rest)
 	if req.ThreadID == "" {
-		res.StatusText = say.T("停的是「%s」。%s", plainLabel(cleanThreadTitle(th.Title), 48), res.StatusText)
+		res.StatusText = say.T("停的是「%s」。%s", name, res.StatusText)
 	}
-	res.StatusText += leftAlone(ctx, h, others)
+	alone := leftAlone(ctx, h, others)
+	res.StatusText += alone
+	if req.feishuRoute != nil && req.ThreadID == "" {
+		req.feishuRoute.Stops = append(req.feishuRoute.Stops, feishuStop{tid, name, rest, alone})
+	}
 	return res, nil
 }
 
@@ -411,7 +440,7 @@ func askWhichToStop(ctx context.Context, h *Hub, threads []domain.ThreadID) (str
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&text, "\n- [%s](%s/c/%s)", plainLabel(cleanThreadTitle(th.Title), 48), webBase(h), id)
+		fmt.Fprintf(&text, "\n- [%s](%s/c/%s)", nameOfWork(ctx, h, th), webBase(h), id)
 	}
 	return text.String(), nil
 }
@@ -452,11 +481,12 @@ func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta,
 func howItStopped(ctx context.Context, h *Hub, sess domain.Session, ev protocol.NodeEventParams) string {
 	var p struct {
 		turnMeta
-		Unsent bool   `json:"unsent"`
-		Closed string `json:"closed_goal"` // see calledOff
+		Unsent bool                `json:"unsent"`
+		Closed string              `json:"closed_goal"` // see calledOff
+		Cut    []protocol.CutShort `json:"cut"`
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
-	text := say.T("已停止。")
+	text := say.T("已停止。") + cutShort(p.Cut)
 	switch {
 	case p.Closed != "":
 		text = say.T("「%s」已经结束，这一轮没有做。", p.Closed)
@@ -466,7 +496,27 @@ func howItStopped(ctx context.Context, h *Hub, sess domain.Session, ev protocol.
 	if ev.EventType == protocol.EventSessionCompleted {
 		text = ""
 	}
-	return andNoMore(text, endRepeats(ctx, h, sess.ThreadID, sess.ID, commandID(p.ID, p.Command)))
+	return andThen(text, afterStop(ctx, h, sess.ThreadID, sess.ID, commandID(p.ID, p.Command)))
+}
+
+// stoppedAsking begins the number of a line that says a turn was stopped and
+// what it was still asking for.
+const stoppedAsking = "msg_stopped_"
+
+// saysStopped reports whether the conversation ends with that line. "Stopped"
+// once more tells nothing new.
+func saysStopped(ctx context.Context, h *Hub, tid domain.ThreadID, notice string) bool {
+	var last string
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT id FROM messages WHERE thread_id=? ORDER BY rowid DESC LIMIT 1`, tid).Scan(&last)
+	return err == nil && strings.HasPrefix(last, stoppedAsking) && notice == say.T("已停止。")
+}
+
+// stepEnded is how a step came to its end. One the owner cut off has not failed.
+func stepEnded(ctx context.Context, h *Hub, sid domain.SessionID, status string) string {
+	if status == "error" && errors.Is(stoppedBefore(ctx, h, sid), store.ErrStopped) {
+		return "interrupted"
+	}
+	return cmp.Or(status, "ok")
 }
 
 // stoppedBefore returns store.ErrStopped if the owner stopped a session's turn

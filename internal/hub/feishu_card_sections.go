@@ -85,7 +85,7 @@ func planFeishuMarkdownSections(md string, hasExplicitTitle bool) feishuSectionP
 	totalRunes := utf8.RuneCountInString(body)
 	lead, subsections := parseFeishuStructuredSubsections(body)
 
-	if len(subsections) > 0 && totalRunes > replyFlatThresholdRunes {
+	if len(subsections) > 1 && totalRunes > replyFlatThresholdRunes {
 		sections := make([]feishuPlannedSection, 0, len(subsections)+2)
 		if lead != "" {
 			sections = append(sections, extractFeishuInlineAppendices(lead)...)
@@ -424,7 +424,9 @@ func extractFeishuInlineAppendices(md string) []feishuPlannedSection {
 	}
 
 	blocks := append(findFeishuOversizedCodeBlocks(trimmed), findFeishuLargeTableBlocks(trimmed)...)
-	if len(blocks) == 0 {
+	// What little is left around a single block says that the block is the answer.
+	alone := len(blocks) == 1 && utf8.RuneCountInString(trimmed[:blocks[0].start]+trimmed[blocks[0].stop:]) <= replyLeadShortRunes
+	if len(blocks) == 0 || alone {
 		return []feishuPlannedSection{{
 			Kind:        feishuSectionKindLead,
 			Content:     trimmed,
@@ -444,7 +446,13 @@ func extractFeishuInlineAppendices(md string) []feishuPlannedSection {
 		if blk.start < cursor || blk.stop > len(trimmed) || blk.start >= blk.stop {
 			continue
 		}
-		if before := strings.TrimSpace(trimmed[cursor:blk.start]); before != "" {
+		before := strings.TrimSpace(trimmed[cursor:blk.start])
+		above := before[strings.LastIndexByte(before, '\n')+1:]
+		if _, heads := parseFeishuAnyATXHeadingLevel(above); heads {
+			before = strings.TrimSpace(strings.TrimSuffix(before, above))
+			blk.title = stripFeishuInlineMarkdown(strings.Trim(above, "# "))
+		}
+		if before != "" {
 			sections = append(sections, feishuPlannedSection{
 				Kind:        feishuSectionKindLead,
 				Content:     before,
@@ -507,7 +515,7 @@ func findFeishuOversizedCodeBlocks(md string) []feishuAppendixBlock {
 					blocks = append(blocks, feishuAppendixBlock{
 						start: openStart,
 						stop:  lineEnd,
-						title: say.T("代码附录"),
+						title: say.T("代码"),
 						hint:  hint,
 					})
 				}
@@ -531,7 +539,7 @@ func findFeishuOversizedCodeBlocks(md string) []feishuAppendixBlock {
 			blocks = append(blocks, feishuAppendixBlock{
 				start: openStart,
 				stop:  len(md),
-				title: say.T("代码附录"),
+				title: say.T("代码"),
 				hint:  hint,
 			})
 		}
@@ -579,7 +587,7 @@ func findFeishuLargeTableBlocks(md string) []feishuAppendixBlock {
 		blocks = append(blocks, feishuAppendixBlock{
 			start: start,
 			stop:  stop,
-			title: say.T("数据表格附录"),
+			title: say.T("表格"),
 			hint:  say.T("%d 行", rowCount),
 		})
 		return gast.WalkSkipChildren, nil
@@ -599,7 +607,7 @@ func buildFeishuSectionHint(body string) string {
 }
 
 func stripFeishuInlineMarkdown(s string) string {
-	s = feishuMDLinkPattern.ReplaceAllString(s, "$1")
+	s = feishuAnyLink.ReplaceAllString(s, "$1")
 	s = strings.NewReplacer("**", "", "__", "", "`", "", "~~", "").Replace(s)
 	return strings.TrimSpace(s)
 }

@@ -682,7 +682,7 @@ func (c *OpenLarkFeishuClient) OpenTurnCard(ctx context.Context, target FeishuRe
 		originOrFreshID = domain.NewID("trn")
 	}
 	baseSeed := fmt.Sprintf("%s:%s:%s", originOrFreshID, snap.ThreadID, snap.SessionID)
-	if opts.Again > 0 {
+	if opts.Again != 0 {
 		baseSeed += fmt.Sprint(":", opts.Again)
 	}
 	ckKey := normalizeFeishuUUID("turn:" + baseSeed)
@@ -1210,7 +1210,7 @@ func stopFromCard(ctx context.Context, h *Hub, tid domain.ThreadID) *callback.Ca
 
 const (
 	defaultFeishuCardActionSyncBudget = 2500 * time.Millisecond
-	feishuCardActionAsyncTimeout      = 30 * time.Second
+	feishuCardActionAsyncTimeout      = time.Minute // what was picked may wait for a device, see waitForReturn
 )
 
 func (h *Hub) handleFeishuCardAction(ctx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
@@ -1262,7 +1262,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				Toast: &callback.Toast{Type: "warning", Content: say.T("缺少会话标识")},
 			}, nil
 		}
-		return stopFromCard(ctx, h, tid), nil
+		return stopRecalled(ctx, h, event, tid), nil
 
 	case "route":
 		return routeFromCard(ctx, h, event, cfg, syncBudget), nil
@@ -1280,95 +1280,8 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		go func() {
 			bgCtx, bgCancel := context.WithTimeout(asyncBase, feishuCardActionAsyncTimeout)
 			defer bgCancel()
-			msgs, err := h.store.ListMessages(bgCtx, tid, 40)
-			if err != nil {
-				errCh <- err
-				return
-			}
-			var lastPrompt, quoted string
-			var ran domain.PermissionMode
-			for i := len(msgs) - 1; i >= 0; i-- {
-				if msgs[i].SenderType == "user" && strings.TrimSpace(msgs[i].Content) != "" {
-					lastPrompt = msgs[i].Content
-					quoted = quoteForModel(bgCtx, h, routesIn(bgCtx, h, tid)[msgs[i].ID].Quoted)
-					ran = ranIn(bgCtx, h, msgs[i].ID)
-					break
-				}
-			}
-			if lastPrompt == "" {
-				errCh <- say.Errorf("未找到可重试的用户指令")
-				return
-			}
-			route, routed := feishuRoute(bgCtx, h, tid)
-			retryID := domain.NewID("retry")
-			again := SendRequest{
-				by:             fromFeishu(""),
-				ThreadID:       tid,
-				Channel:        "feishu",
-				ExternalChatID: "main",
-				ExternalMsgID:  retryID,
-				Tier:           cfg.DefaultTier,
-				Prompt:         lastPrompt,
-				modelPrompt:    lastPrompt + quoted,
-			}
-			if routed && route.ChatType == "p2p" {
-				from := route
-				again.feishuRoute, again.by, again.ownerBinding = &from, fromFeishu(from.OwnerScope), from.OwnerScope
-				if err := asItWas(bgCtx, h, &again); err != nil {
-					errCh <- err
-					return
-				}
-			}
-			again.placed = true
-			own := turnTier(bgCtx, h, again, h.now())
-			again.PermissionMode = lesser(cmp.Or(ran, own), own)
-			res, err := h.Send(bgCtx, again)
-			if res.Held {
-				waits = res.StatusText
-				errCh <- err
-				return
-			}
-			var reply domain.OutboxEntry
-			if err == nil && routed {
-				// As for a message, so that a restart does not lose the answer.
-				route.Text, route.Shown = "", feishuShown{}
-				if event.Event.Context != nil && event.Event.Context.OpenMessageID != "" {
-					route.ReplyTo = event.Event.Context.OpenMessageID
-				}
-				payload, _ := json.Marshal(route)
-				reply, _ = h.store.CreateOutbox(bgCtx, domain.OutboxEntry{Channel: "feishu", ChatID: res.ChatID, ThreadID: tid, IdempotencyKey: "feishu-reply-" + retryID, PayloadJSON: string(payload)})
-				joinTurn(bgCtx, h, reply.ID, res)
-			}
-			if err == nil && h.feishuLive != nil {
-				if richCli, ok := h.getFeishuClient(bgCtx).(FeishuRichClient); ok {
-					// Fail closed to restricted group audience if prior target cannot be determined.
-					target := FeishuReplyTarget{
-						ChatType:     "group",
-						ThreadID:     string(tid),
-						WebBaseURL:   h.getPublicHubURL(),
-						LinkOpenMode: feishuLinkOpenSidebarSemi,
-						Restricted:   true,
-					}
-					if prev, found := h.feishuLive.lookupThreadTarget(bgCtx, tid); found {
-						target = prev
-						if target.WebBaseURL == "" {
-							target.WebBaseURL = h.getPublicHubURL()
-						}
-						if target.LinkOpenMode == "" {
-							target.LinkOpenMode = feishuLinkOpenSidebarSemi
-						}
-					}
-					if event.Event.Context != nil {
-						if event.Event.Context.OpenMessageID != "" {
-							target.OriginMessageID = event.Event.Context.OpenMessageID
-						}
-						if event.Event.Context.OpenChatID != "" {
-							target.ChatID = event.Event.Context.OpenChatID
-						}
-					}
-					h.feishuLive.StartTurn(bgCtx, richCli, res, target, cfg.ShowProcessEnabled(), reply.ID)
-				}
-			}
+			var err error
+			waits, err = sayAgain(bgCtx, h, event.Event, cfg, tid)
 			errCh <- err
 		}()
 		syncTimer := time.NewTimer(syncBudget)
@@ -1406,6 +1319,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		type aprResult struct {
 			card            map[string]any
 			alreadyResolved bool
+			unseen          bool
 			void            error
 			saved           string
 			err             error
@@ -1428,6 +1342,12 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				}
 				resCh <- out
 				return
+			}
+			if approved && h.feishuLive != nil {
+				if card := h.feishuLive.notAllShown(bgCtx, apr); card != nil {
+					resCh <- aprResult{card: card, unseen: true}
+					return
+				}
 			}
 			saved, err := h.resolveApprovalWithSource(bgCtx, aid, approved, operatorOpenID, "feishu", "", true)
 			if err != nil {
@@ -1458,6 +1378,8 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				if out.void != nil {
 					msg = out.void.Error()
 				}
+			} else if out.unseen {
+				toastType, msg = "warning", say.T("这张卡片没显示全，不能在这里批准。请在网页上看全文，或者直接拒绝。")
 			} else if !approved {
 				msg = say.T("已拒绝该操作")
 			}
@@ -1476,7 +1398,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				if out.err == nil && out.card != nil && h.feishuLive != nil {
 					pCtx, pCancel := context.WithTimeout(asyncBase, 10*time.Second)
 					defer pCancel()
-					h.feishuLive.patchApprovalCardIfKnown(pCtx, aid, out.card)
+					h.feishuLive.patchApprovalCardIfKnown(pCtx, aid, out.card, !out.unseen)
 				}
 			}()
 			return &callback.CardActionTriggerResponse{
@@ -1585,7 +1507,7 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 			msgType := derefStrPtr(msg.MessageType)
 			text := extractFeishuContentText(msgType, derefStrPtr(msg.Content))
 			// An error here makes Feishu deliver the message again.
-			_, err := h.HandleFeishuInbound(evCtx, FeishuInboundEvent{bot: bot, resources: messageResources(msgType, derefStrPtr(msg.Content)),
+			_, _, err := hearFeishu(evCtx, h, FeishuInboundEvent{bot: bot, resources: messageResources(derefStrPtr(msg.MessageId), msgType, derefStrPtr(msg.Content)),
 				ownerBinding: feishuOwnerBinding(owned),
 				MessageID:    derefStrPtr(msg.MessageId),
 				ChatID:       derefStrPtr(msg.ChatId),

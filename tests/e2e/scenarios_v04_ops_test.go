@@ -171,7 +171,7 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 		}
 	})
 
-	t.Run("P1_FeishuAudioDeferredPlaceholder", func(t *testing.T) {
+	t.Run("P1_FeishuSaysItCannotHear", func(t *testing.T) {
 		sb := NewSandbox(t, 2, false)
 		if _, err := sb.Hub.UpdateFeishuConfig(sb.Ctx, domain.FeishuConfig{Mode: "lark_cli", OwnerOpenID: "ou_owner"}); err != nil {
 			t.Fatal(err)
@@ -186,10 +186,9 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 		if err != nil {
 			t.Fatalf("HandleFeishuInbound audio: %v", err)
 		}
-		sb.WaitThreadStatus(res.ThreadID, "completed")
-		msgs, _ := sb.Store.ListMessages(sb.Ctx, res.ThreadID, 5)
-		if len(msgs) == 0 || !strings.Contains(msgs[0].Content, "飞书语音消息暂未启用 ASR 转写") {
-			t.Fatalf("expected deferred ASR placeholder message, got %+v", msgs)
+		// No executor has to spend a turn on a message nobody can hear.
+		if res.ThreadID != "" || !strings.Contains(res.StatusText, "听不了语音") {
+			t.Fatalf("%+v", res)
 		}
 	})
 

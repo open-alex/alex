@@ -418,7 +418,7 @@ func (h *Hub) getFeishuClient(ctx context.Context) FeishuClient {
 	if cfg.Mode == "ws" && cfg.AppID != "" && h.vault != nil {
 		if sec, _, err := h.vault.GetSecret(ctx, feishuAppSecretVaultKey); err == nil && strings.TrimSpace(sec) != "" {
 			cli := NewOpenLarkFeishuClientWithBaseURL(cfg.Brand, cfg.AppID, sec, openBase)
-			cli.SetWebBaseURL(h.getPublicHubURL())
+			cli.SetWebBaseURL(webBase(h))
 			if cfg.BotOpenID != "" {
 				cli.SetBotOpenID(cfg.BotOpenID)
 			}
@@ -666,7 +666,7 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 		}
 		openBase := h.feishuMgr.openBaseURL
 		activeCli := NewOpenLarkFeishuClientWithBaseURL(cfg.Brand, cfg.AppID, secret, openBase)
-		activeCli.SetWebBaseURL(h.getPublicHubURL())
+		activeCli.SetWebBaseURL(webBase(h))
 		if cfg.BotOpenID != "" {
 			activeCli.SetBotOpenID(cfg.BotOpenID)
 		}
@@ -789,7 +789,7 @@ func (h *Hub) consumeLarkEvents(ctx context.Context, eventKey string) {
 				}
 			}
 			ev.settleMention(botID)
-			_, _ = h.HandleFeishuInbound(ctx, ev)
+			_, _, _ = hearFeishu(ctx, h, ev)
 		}
 	}
 	waitErr := cmd.Wait()
@@ -1063,7 +1063,7 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 				if cfg.ShowProcessEnabled() {
 					replyMD = say.T("当前过程显示状态：**开启（显示思考与工具过程）**\n使用 `/process on` 或 `/process off` 切换。")
 				} else {
-					replyMD = say.T("当前过程显示状态：**关闭（仅直接回复最终结果）**\n使用 `/process on` 或 `/process off` 切换。")
+					replyMD = say.T("当前过程显示状态：**关闭（只回结果，做得久时先说一声在做什么）**\n使用 `/process on` 或 `/process off` 切换。")
 				}
 			case "on", "true", "1", "yes", "开", "开启":
 				on := true
@@ -1145,13 +1145,25 @@ func collectPostText(node any) []string {
 	return out
 }
 
-// HandleFeishuInbound takes a message in and answers under it, whatever comes of
-// it. It fails only when the message could not be taken in, so that Feishu
-// delivers it again.
+// HandleFeishuInbound takes a message in, waits for what comes of it and has
+// answered under it by then.
 func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (SendResult, error) {
+	t, refused, err := hearFeishu(ctx, h, ev)
+	if t == nil {
+		return refused, err
+	}
+	<-t.done
+	return t.res, ctx.Err()
+}
+
+// hearFeishu takes a message in. Feishu sends it again when it hears nothing for
+// three seconds, so whatever may take longer happens afterwards. It fails only
+// when the message could not be kept, so that Feishu delivers it again. A message
+// that is not for Alex, or a second copy, comes to nothing.
+func hearFeishu(ctx context.Context, h *Hub, ev FeishuInboundEvent) (*feishuTaken, SendResult, error) {
 	bot := ev.bot
 	if bot != nil && (!h.checkBot(bot.scope, bot) || ev.MessageID == "" || ev.ChatID == "" || ev.SenderID == "" || ev.ChatType != "p2p" && ev.ChatType != "group" || ev.ChatType == "p2p" && bot.cfg.OwnerOpenID != ev.SenderID || ev.ChatType == "group" && (!ev.IsMention || !slices.Contains(bot.cfg.AllowedChatIDs, ev.ChatID))) {
-		return SendResult{RouteReason: "bot scope mismatch"}, nil
+		return nil, SendResult{RouteReason: "bot scope mismatch"}, nil
 	}
 	cfg, err := readFeishuConfig(ctx, h)
 	if bot != nil {
@@ -1159,34 +1171,29 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 	}
 	if err != nil {
 		feishuLog("没读到飞书配置，消息 %s 没有处理: %v", ev.MessageID, err)
-		return SendResult{}, err
+		return nil, SendResult{}, err
 	}
 	ev.ChatType = strings.ToLower(strings.TrimSpace(ev.ChatType))
 	ev.ChatID = strings.TrimSpace(ev.ChatID)
 	ev.ThreadID = strings.TrimSpace(ev.ThreadID)
 	if reason := refuseFeishu(ctx, h, cfg, ev); reason != "" {
-		return SendResult{RouteReason: reason}, nil
+		return nil, SendResult{RouteReason: reason}, nil
 	}
-	reply, err := takeFeishuReply(ctx, h, cfg, ev)
-	if errors.Is(err, store.ErrOutboxTaken) {
-		return SendResult{RouteReason: "duplicate external_msg_id ignored"}, nil
+	again := SendResult{RouteReason: "duplicate external_msg_id ignored"}
+	t := newFeishuTaken(cfg, ev)
+	if !h.feishuLive.announce(t) {
+		return nil, again, nil
 	}
-	if err != nil {
+	if t.reply, err = takeFeishuReply(ctx, h, cfg, ev); err != nil {
+		h.feishuLive.forget(t)
+		if errors.Is(err, store.ErrOutboxTaken) {
+			return nil, again, nil
+		}
 		feishuLog("消息 %s 没登记上，没有处理: %v", ev.MessageID, err)
-		return SendResult{}, err
+		return nil, SendResult{}, err
 	}
-	res, err := h.startFromFeishu(ctx, cfg, ev, reply)
-	if err != nil {
-		res = reply.fail(ctx, cfg, ev, res, err)
-	} else {
-		reply.answer(ctx, cfg, res)
-	}
-	h.bus.Publish("feishu.inbound", map[string]any{
-		"message_id": ev.MessageID,
-		"chat_id":    ev.ChatID,
-		"thread_id":  res.ThreadID,
-	})
-	return res, nil
+	h.feishuLive.begin(ctx, t, "")
+	return t, SendResult{}, nil
 }
 
 // startFromFeishu does what the message asks for, with everything around it that
@@ -1199,6 +1206,9 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	bot, client, binding := ev.bot, reply.client, reply.route.OwnerScope
 	if client == nil {
 		return SendResult{}, say.Errorf("机器人正在重新连接，请稍后再发一次")
+	}
+	if text := cannotRead(ev.MsgType); text != "" {
+		return SendResult{StatusText: text}, errors.New(text)
 	}
 	persona := ""
 	if bot != nil {
@@ -1234,18 +1244,24 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 			return SendResult{RouteAction: "status_reply", StatusText: say.T("好，你的下一句话会新开一条对话。")}, nil
 		}
 	}
-	if ev.MsgType == "audio" || ev.MsgType == "media" {
-		userText = say.T("[飞书语音消息暂未启用 ASR 转写，请发送文字]")
-	}
 	var assets []string
-	var wordless bool
+	title := ""
 	if len(ev.resources) > 0 || ev.MsgType == "image" || ev.MsgType == "file" {
 		var err error
 		if assets, err = readFeishuAttachments(ctx, h, client, ev); err != nil {
 			return SendResult{}, err
 		}
-		if userText == "" || ev.MsgType == "image" || ev.MsgType == "file" {
-			userText, wordless = say.T("请查看随消息提交的附件。"), true
+		parts := map[string]string{}
+		for i, part := range ev.resources {
+			if part.From != ev.MessageID {
+				parts[assets[i]] = bot.key(part.From)
+			}
+		}
+		if len(parts) > 0 {
+			_, _ = h.store.PatchOutbox(ctx, reply.id, OutboxPayload{Parts: parts})
+		}
+		if ev.wordless() {
+			title, userText = pictureTitle(h, ev.resources), say.T(feishuOnlyParts)
 		}
 	}
 	var extParts []string
@@ -1310,12 +1326,13 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	if bot != nil {
 		chatKey = domain.ExternalTrustDomain(bot.key(ev.ChatID))
 	}
-	return h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets, wordless: wordless,
+	return h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets, wordless: ev.wordless(),
 		by:             fromFeishu(binding),
 		ownerBinding:   binding,
 		feishuRoute:    &reply.route,
 		quoted:         quoted,
 		newTopic:       fresh,
+		title:          title,
 		Channel:        "feishu",
 		ExternalChatID: chatKey,
 		Tier:           cfg.DefaultTier,
@@ -1327,8 +1344,20 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 
 // HandleFeishuRecall masks recalled message text in SQLite & FTS5 and broadcasts "message.recalled".
 func (h *Hub) HandleFeishuRecall(ctx context.Context, externalMsgID string) (domain.Message, error) {
-	// A sentence Alex asked back about is not in any conversation yet.
-	forgot, err := h.store.ForgetWaiting(ctx, externalMsgID)
+	if h.feishuLive.takeBack(externalMsgID) {
+		return domain.Message{ExternalMsgID: externalMsgID, Recalled: true}, nil
+	}
+	done := domain.Message{ExternalMsgID: externalMsgID, Recalled: true}
+	if words := sentenceWith(ctx, h, externalMsgID); words != externalMsgID { // a picture, which stands in no conversation of its own
+		if err := takeOff(ctx, h, externalMsgID, words); errors.Is(err, sql.ErrNoRows) {
+			return done, notTakenBack(ctx, h, externalMsgID)
+		} else if err != nil {
+			return done, err
+		}
+		return done, settleRecalled(ctx, h, externalMsgID)
+	}
+	// A sentence that waits, or that Alex asked back about, stands in no conversation.
+	forgot, err := forgetWaiting(ctx, h, externalMsgID)
 	if err != nil {
 		return domain.Message{}, err
 	}
@@ -1337,13 +1366,13 @@ func (h *Hub) HandleFeishuRecall(ctx context.Context, externalMsgID string) (dom
 	if forgot {
 		h.bus.Publish("intake.asked", map[string]any{})
 		if errors.Is(err, sql.ErrNoRows) {
-			return domain.Message{ExternalMsgID: externalMsgID, Recalled: true}, nil
+			return done, nil
 		}
 	}
 	if err != nil {
 		return domain.Message{}, err
 	}
-	if err := unsay(ctx, h, msg, said.Content); err != nil {
+	if err := errors.Join(unsay(ctx, h, msg, said.Content), settleRecalled(ctx, h, externalMsgID)); err != nil {
 		feishuLog("消息 %s 撤回了，但没有收拾干净: %v", externalMsgID, err)
 	}
 	h.bus.Publish("message.recalled", map[string]any{

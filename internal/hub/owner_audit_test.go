@@ -187,7 +187,7 @@ func TestDeliveryRequiresCurrentDistinctChecks(t *testing.T) {
 		if err != nil || d.Verified != (tc.missing == 0) || d.Unchecked != tc.missing || d.Passed != 1 || d.Checklist != nil {
 			t.Fatalf("workspace %+v: %+v %v", tc, d, err)
 		}
-		if tc.missing > 0 && !strings.Contains(h.progressSummary(ctx, true), "条验收条件未勾选") {
+		if tc.missing > 0 && !strings.Contains(progressText(t, h), "条验收条件未勾选") {
 			t.Errorf("missing acceptance gap for %+v", tc)
 		}
 	}
@@ -222,7 +222,8 @@ func TestDoneSaysHowFarItGot(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					for name, text := range map[string]string{"audit": audit, "progress": h.progressSummary(ctx, false)} {
+					progress, _ := h.progressSummary(ctx, false)
+					for name, text := range map[string]string{"audit": audit, "progress": progress} {
 						for _, part := range append(parts, want) {
 							if !strings.Contains(text, part) {
 								t.Errorf("%s %s lacks %q: %s", when, name, part, text)
@@ -459,7 +460,7 @@ func TestVerifiedDMProgressMatchesWebWithoutModel(t *testing.T) {
 	if _, _, err = h.store.CreateMission(ctx, domain.Mission{Title: marker, AgentID: ag.ID}, "核对进度", nil, nil, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	expect := h.progressSummary(ctx, false)
+	expect := summaryOf(t, h, false)
 	if !strings.Contains(expect, marker) {
 		t.Fatalf("web missing goal: %s", expect)
 	}

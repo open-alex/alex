@@ -74,7 +74,7 @@ extra = {
     "TestScenariosV04Ops/SchemaV1ToV6Idempotent": "V04_Schema",
     "TestScenariosV04Ops/WireAndRESTStability": "V04_WireREST",
     "TestScenariosV04Ops/P1_BudgetDailyCapPausesAutomaticWork": "V04_Budget",
-    "TestScenariosV04Ops/P1_FeishuAudioDeferredPlaceholder": "V04_AudioPlaceholder",
+    "TestScenariosV04Ops/P1_FeishuSaysItCannotHear": "V04_VoiceAnswer",
     "TestScenariosV04Ops/V04_RSIPatrolAsksForNothing": "V04_RSI",
     "TestOldPatrolRequestsAreWithdrawn": "V04_RSIWithdrawn",
     "TestScenariosV04Ops/V04_LitestreamConfigExcludesSAG2": "V04_LitestreamConfig",
@@ -222,7 +222,7 @@ if not any("three_failure" in n for n in required["G06"]):
 if not any(n.startswith("TestScenariosS/") for n in required["G06"]):
     missing.append("G06_watchdog")
 # These need a real model or executor; tests/live runs them on purpose.
-live = {"TestScenariosLive", "TestLive", "TestLiveEarlier", "TestLivePlaces", "TestLiveOpenConversation", "TestAskOnceLive"}
+live = {"TestScenariosLive", "TestLive", "TestLiveEarlier", "TestLiveExecutors", "TestLiveStoppingForAnotherExecutor", "TestLivePlaces", "TestLiveOpenConversation", "TestLiveRepositories", "TestLiveChanged", "TestAskOnceLive"}
 unexpected = sorted(n for n in set(skipped) if n.split("/")[0] not in live)
 report = dict(scope="offline", milestones=milestones, passed=required, skipped=skipped, unexpected=unexpected, missing=missing, failed=failed)
 (out / "gates.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))

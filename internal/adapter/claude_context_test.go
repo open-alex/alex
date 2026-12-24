@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 func TestClaudeContextSeparateAndPrivate(t *testing.T) {
@@ -53,5 +55,30 @@ func TestClaudeContextSeparateAndPrivate(t *testing.T) {
 	clean()
 	if _, err := os.Stat(filepath.Join(dir, f.Name())); !os.IsNotExist(err) {
 		t.Fatal("left private context on disk")
+	}
+}
+
+// Under a grant no hook runs. The context comes after the question then, and other
+// users of the device do not see it among the arguments either.
+func TestClaudeContextUnderAGrant(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	bin := filepath.Join(dir, "claude")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\ncd '"+dir+"'\nprintf '%s\\n' \"$@\" >args\ncat >read\necho '{\"type\":\"result\",\"result\":\"ok\"}'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := NewClaudeAdapter(bin, "")
+	defer func() { _ = a.Close(t.Context()) }()
+	if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "test", CWD: dir, Grant: &protocol.WorkspaceGrant{Work: dir}, PrefixBlock: "prefix", UserPrompt: "question", LedgerBlock: "private-canary"}); err != nil {
+		t.Fatal(err)
+	}
+	for ev := range a.Events() {
+		if ev.Kind == "completed" || ev.Kind == "error" {
+			break
+		}
+	}
+	args, _ := os.ReadFile(filepath.Join(dir, "args"))
+	if read, err := os.ReadFile(filepath.Join(dir, "read")); err != nil || string(read) != "\nprivate-canary" || !strings.HasSuffix(string(args), "--\nquestion\n") || strings.Contains(string(args), "canary") {
+		t.Fatalf("%q %q %v", args, read, err)
 	}
 }

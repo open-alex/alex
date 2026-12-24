@@ -117,6 +117,8 @@ interface Props {
   onClose: () => void;
   session: SessionInfo | null;
   permissionActual?: TierInEffect | null;
+  /** 没绑目录的对话，设备把它的文件放在哪。 */
+  workDir?: string;
   nodeName?: string;
   /** Set while the turn that ran at the takeover has not stopped yet. */
   stopping?: string;
@@ -136,6 +138,7 @@ export function WorktreeDrawer({
   onClose,
   session,
   permissionActual,
+  workDir,
   nodeName,
   stopping,
   threadId,
@@ -643,7 +646,7 @@ export function WorktreeDrawer({
                 <KvRow label={t`推理强度`} value={session.Effort || t`默认`} />
                 <KvRow label={t`权限`} value={nameInEffect(session.PermissionMode, permissionActual)} />
                 <KvRow label={t`状态`} value={statusLabelZh(session.Status)} />
-                <KvRow label={t`目录`} value={session.CWD === "." ? t`默认目录` : session.CWD || t`未绑定`} />
+                <KvRow label={t`目录`} value={(session.CWD === "." ? workDir : session.CWD) || t`未绑定`} />
                 {worktree?.worktree_path && <KvRow label={t`工作树`} value={worktree.worktree_path} />}
               </div>
             ) : (

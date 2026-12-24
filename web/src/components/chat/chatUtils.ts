@@ -120,7 +120,7 @@ export function withDecisions(runs: ToolRunSummary[], approvals: ApprovalInfo[])
     if (!step) continue;
     step.waited = [...(step.waited ?? []), [asked, settled]];
     if (a.Status === "pending") step.status = "asking";
-    else if (a.Status === "denied") step.status = "denied";
+    else if (a.Status === "denied") step.status = a.Resolver === "changed_mind" ? "given_up" : "denied";
     // Void is not a no: nobody answered in time, the turn ended, or the device never took the yes.
     else if (a.Status !== "approved" && step.status !== "ok") step.status = "interrupted";
   }
@@ -237,6 +237,7 @@ const HUMAN_TOOL_MAP: Record<string, LocalToolMeta> = {
   alex_mission_revise: { displayName: t`修订事项记录`, category: "mission", isInternal: true },
   alex_mission_instruct: { displayName: t`下发事项指令`, category: "mission", isInternal: true },
   alex_task_update: { displayName: t`更新任务进展`, category: "mission", isInternal: true },
+  alex_device_list: { displayName: t`查看设备`, category: "tool", isInternal: true },
   alex_ping: { displayName: t`连通性探测`, category: "tool", isInternal: true },
   // Native CLI tools
   commandexecution: { displayName: t`运行命令`, category: "command" },

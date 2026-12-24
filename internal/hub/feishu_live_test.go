@@ -126,11 +126,11 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			Query:  r.URL.RawQuery,
 			Body:   bodyStr,
 		})
-		slow, until := m.slow != "" && strings.HasSuffix(r.URL.Path, m.slow), m.until
 		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reactions") {
-			m.rxSeq++ // in the order of the calls, which is how mark counts them
+			m.rxSeq++ // counted along with the calls, see mark
 		}
-		rx, call := m.rxSeq, len(m.calls)-1
+		reaction, call := m.rxSeq, len(m.calls)-1
+		slow, until := m.slow != "" && strings.HasSuffix(r.URL.Path, m.slow), m.until
 		m.mu.Unlock()
 		if slow && until != nil {
 			<-until
@@ -251,7 +251,9 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":%q}}`, id)
 
 		case strings.Contains(r.URL.Path, "/resources/") && m.resourceStatus != 0:
+			w.Header().Set("Content-Type", "image/png")
 			w.WriteHeader(m.resourceStatus)
+			_, _ = io.WriteString(w, "\x89PNG "+r.URL.Path)
 
 		case strings.Contains(r.URL.Path, "/resources/") && m.picture != nil:
 			w.Header().Set("Content-Type", "image/png")
@@ -319,8 +321,7 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
 
 		case strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages/") && strings.HasSuffix(r.URL.Path, "/reactions") && r.Method == http.MethodPost:
-			rid := fmt.Sprintf("rx_%d", rx)
-			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"reaction_id":%q}}`, rid)
+			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"reaction_id":"rx_%d"}}`, reaction)
 
 		case strings.Contains(r.URL.Path, "/reactions/") && r.Method == http.MethodDelete:
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
@@ -404,8 +405,16 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 			}
 			var msg protocol.WireMessage
 			known := json.Unmarshal(raw, &msg) == nil
+			var answer any
 			if known && (msg.Method == protocol.MethodSteerTurn || msg.Method == protocol.MethodNodeGitListRefs) { // the page waits for these
-				reply, _ := json.Marshal(protocol.WireMessage{JSONRPC: "2.0", ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)})
+				answer = map[string]bool{"ok": true}
+			} else if known && msg.Method == protocol.MethodNodeRefreshCatalog { // nothing has changed
+				as, _ := h.store.GetNode(r.Context(), "nod_test")
+				answer = protocol.RefreshCatalogResult{Harnesses: as.Harnesses}
+			}
+			if answer != nil {
+				result, _ := json.Marshal(answer)
+				reply, _ := json.Marshal(protocol.WireMessage{JSONRPC: "2.0", ID: msg.ID, Result: result})
 				_ = c.Write(r.Context(), websocket.MessageText, reply)
 			}
 			if dispatch != nil {
@@ -474,6 +483,7 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 	cli.SetWebBaseURL("https://alex.example.com")
 	h.SetFeishuClient(cli)
 	h.publicHubURL = "https://alex.example.com"
+	h.feishuLive.patience = 0
 	return h, cli
 }
 

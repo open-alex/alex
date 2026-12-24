@@ -247,13 +247,14 @@ func belongsTo(ctx context.Context, tx *sql.Tx, d Delivery, it *MissionMailboxIt
 func (s *Store) ClaimDelivery(ctx context.Context, id string) error {
 	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=?1,
  item=CASE source WHEN 'chat' THEN json_set(item,'$.started_at',?1) ELSE item END WHERE id=?2 AND delivery='queued' AND status='in_flight'
+ AND json_extract(item,'$.unqueued') IS NULL
  AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id=session_id AND s.status='detached_external')`, nowRFC3339(), id)
 	if err != nil {
 		return err
 	}
 	if n, _ := r.RowsAffected(); n != 1 {
 		var stopped, taken bool
-		if err = s.reader.QueryRowContext(ctx, `SELECT json_extract(item,'$.stop_requested_at') IS NOT NULL,
+		if err = s.reader.QueryRowContext(ctx, `SELECT coalesce(json_extract(item,'$.stop_requested_at'),json_extract(item,'$.unqueued')) IS NOT NULL,
  delivery='queued' AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=session_id AND s.status='detached_external') FROM instructions WHERE id=?`, id).Scan(&stopped, &taken); err == nil && stopped {
 			return ErrStopped
 		}
@@ -265,7 +266,18 @@ func (s *Store) ClaimDelivery(ctx context.Context, id string) error {
 	return nil
 }
 
-// ErrStopped means the owner's stop reached a queued turn before its dispatch.
+// Unqueue keeps a queued turn from being sent, and reports false if it was not
+// queued any more. The caller closes it.
+func (s *Store) Unqueue(ctx context.Context, id string) (bool, error) {
+	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET updated_at=?,item=json_set(item,'$.unqueued',json('true')) WHERE id=? AND delivery='queued' AND status='in_flight'`, nowRFC3339(), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n == 1, err
+}
+
+// ErrStopped means a queued turn was taken back before its dispatch.
 var ErrStopped = say.Errorf("已停止，这一轮没有开始")
 
 // ErrTakenOver means the same of a terminal that has the conversation now.
@@ -504,6 +516,7 @@ type Followup struct {
 	Past     string           `json:"past,omitempty"`     // the turn whose bad end does not hold it back
 	Narrower bool             `json:"narrower,omitempty"` // Past is being stopped because this takes rights away
 	Again    string           `json:"again,omitempty"`    // the turn that has these very words already, only with more rights
+	Instead  bool             `json:"instead,omitempty"`  // of a step that waits for approval, which is given up for this
 	Request  string           `json:"-"`                  // all it takes to send it
 }
 
@@ -606,6 +619,12 @@ func (s *Store) FollowupBy(ctx context.Context, id, key string) (Followup, error
 // FollowupsOf lists what a turn was made of.
 func (s *Store) FollowupsOf(ctx context.Context, turn string) ([]Followup, error) {
 	return s.followups(ctx, `status='sent' AND json_extract(item,'$.turn')=? ORDER BY rowid`, turn)
+}
+
+// SaidWith lists what went into the turns a message began. Whoever takes one over
+// begins with the same message, and the rest stays with the first.
+func (s *Store) SaidWith(ctx context.Context, msg domain.MessageID) ([]Followup, error) {
+	return s.followups(ctx, `status='sent' AND json_extract(item,'$.turn') IN (SELECT id FROM instructions WHERE json_extract(item,'$.input_message_id')=? AND delivery<>'') ORDER BY rowid`, msg)
 }
 
 func (s *Store) followups(ctx context.Context, where string, args ...any) ([]Followup, error) {

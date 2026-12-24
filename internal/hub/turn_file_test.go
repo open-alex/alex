@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,15 @@ func TestTheOwnerCanHaveTheFileATurnMade(t *testing.T) {
 			t.Errorf("%s: %d %s", path, w.Code, w.Body)
 		}
 	}
+	which := func(paths []string, edit func(*http.Request)) *httptest.ResponseRecorder {
+		return webCall(t, h, "POST", "/api/v1/sessions/"+string(sid)+"/files", map[string]any{"paths": paths}, edit)
+	}
+	if w := which([]string{"从零装修手册.html", "npm run build", "/etc/hosts", "没有.html"}, nil); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"there":["从零装修手册.html"]}` {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	if w := which(slices.Repeat([]string{"a"}, 201), nil); w.Code != http.StatusBadRequest {
+		t.Errorf("too many at once: %d", w.Code)
+	}
 	if w := getFile(t, h, "ses_none", "./从零装修手册.html", nil); w.Code != http.StatusNotFound {
 		t.Errorf("no such turn: %d", w.Code)
 	}
@@ -62,6 +72,9 @@ func TestTheOwnerCanHaveTheFileATurnMade(t *testing.T) {
 	} {
 		if w := getFile(t, h, sid, "./从零装修手册.html", edit); w.Code != http.StatusForbidden {
 			t.Errorf("%s: %d", who, w.Code)
+		}
+		if w := which([]string{"从零装修手册.html"}, edit); w.Code != http.StatusForbidden {
+			t.Errorf("%s, which are there: %d", who, w.Code)
 		}
 	}
 }
@@ -125,21 +138,24 @@ func TestATurnAboutNoDirectoryHasAPlaceForWhatItMakes(t *testing.T) {
 	var tid domain.ThreadID
 	for _, at := range []string{filepath.Join(home, "knowledge"), "/"} {
 		t.Chdir(at)
-		if tid, req = turn("", "one"); req.CWD != filepath.Join(own, "work") || req.ScopeRoots[0] != req.CWD {
+		if tid, req = turn("", "one"); req.CWD != filepath.Join(own, "work", string(tid)) || req.ScopeRoots[0] != req.CWD {
 			t.Fatalf("started in %s, it worked in %s %v", at, req.CWD, req.ScopeRoots)
 		}
 	}
-	// One that goes on in the executor's own conversation stays where that began.
-	if _, req = turn(chosen, "one"); req.ResumeRef == "" || req.CWD != was {
-		t.Errorf("went on with %q in %s", req.ResumeRef, req.CWD)
+	// A conversation stays where it began, with the executor's own one or another.
+	for _, model := range []string{"one", "two"} {
+		if _, req = turn(chosen, model); (req.ResumeRef != "") != (model == "one") || req.CWD != was {
+			t.Errorf("%s went on with %q in %s", model, req.ResumeRef, req.CWD)
+		}
 	}
 	t.Chdir(was)
-	_, req = turn(tid, "one")
-	if req.ResumeRef == "" || req.CWD != filepath.Join(own, "work") {
-		t.Errorf("went on with %q in %s", req.ResumeRef, req.CWD)
+	for _, model := range []string{"one", "two"} {
+		if _, req = turn(tid, model); (req.ResumeRef != "") != (model == "one") || req.CWD != filepath.Join(own, "work", string(tid)) {
+			t.Errorf("%s went on with %q in %s", model, req.ResumeRef, req.CWD)
+		}
 	}
 
-	made := filepath.Join(own, "work", "手册.html")
+	made := filepath.Join(req.CWD, "手册.html")
 	write := func(b byte) {
 		if err := os.WriteFile(made, bytes.Repeat([]byte{b}, 5<<20), 0o600); err != nil {
 			t.Fatal(err)

@@ -629,7 +629,7 @@ func TestHandingBackMeetsTheEndOfTheTurn(t *testing.T) {
 			ending := func(n int) {
 				h.mu.Lock()
 				defer h.mu.Unlock()
-				h.ending[tid] += n
+				h.ending.now[tid] += n
 			}
 			ending(1)
 			press()

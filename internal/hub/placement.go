@@ -158,7 +158,7 @@ func moveAlong(ctx context.Context, h *Hub, req *SendRequest, last domain.Sessio
 }
 
 // sameRepository finds a directory of one device on another one, if a project
-// links both to the same repository.
+// links both to the same repository or both were found to have a copy of it.
 func sameRepository(ctx context.Context, h *Hub, from domain.NodeID, dir string, to domain.NodeID) (string, error) {
 	projects, err := h.store.ListProjects(ctx)
 	for _, p := range projects {
@@ -170,6 +170,23 @@ func sameRepository(ctx context.Context, h *Hub, from domain.NodeID, dir string,
 			for _, g := range p.Folders {
 				if g.NodeID == to && g.RepositoryID == f.RepositoryID {
 					return strings.TrimSuffix(g.Path+"/"+rest, "/"), nil
+				}
+			}
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	known, err := h.repoState(ctx)
+	for _, g := range known.groups() {
+		for _, f := range g.Locations {
+			rest, inside := strings.CutPrefix(dir+"/", f.Path+"/")
+			if f.Node != from || !inside {
+				continue
+			}
+			for _, c := range g.Locations {
+				if c.Node == to && !c.DiscoveryOnly {
+					return strings.TrimSuffix(c.Path+"/"+rest, "/"), nil
 				}
 			}
 		}

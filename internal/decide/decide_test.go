@@ -156,7 +156,7 @@ func TestCasesAreSound(t *testing.T) {
 			t.Errorf("%s in %s: %v is not offered", c.Say, c.World, c.Want)
 		}
 	}
-	if len(EarlierCases()) < 31 || len(Cases()) < 323 || try != 20 || stops < 5 || stops > 10 {
+	if len(EarlierCases()) < 31 || len(Cases()) < 377 || try != 20 || stops < 5 || stops > 10 {
 		t.Fatalf("%d cases, %d to try, %d of them stop", len(Cases()), try, stops)
 	}
 }
@@ -444,6 +444,36 @@ func exams(t *testing.T) map[string][]byte {
 	return out
 }
 
+// Another executor to go on is named in all of these. The work is only stopped
+// for it when the sentence says so.
+func TestStoppingForAnotherExecutor(t *testing.T) {
+	for sure, want := range map[float64]bool{.70: true, .77: true, .69: false, .02: false} {
+		if got := PassesOn(Answer{Choice: Stop, Sure: sure}); got != want {
+			t.Errorf("%v of a stop: %v", sure, got)
+		}
+	}
+	if PassesOn(Answer{Choice: none, Sure: 1}) {
+		t.Error("no stop at all")
+	}
+}
+
+func TestLiveStoppingForAnotherExecutor(t *testing.T) {
+	e := live(t)
+	for _, c := range PassingCases() {
+		a, err := e.Ask(t.Context(), c.Question)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Say, err)
+		}
+		does := none
+		if PassesOn(a) {
+			does = Stop
+		}
+		if t.Logf("%s → %s %.2f", c.Say, a.Choice, a.Sure); !slices.Contains(c.Want, does) {
+			t.Errorf("%s: %s，应为 %v", c.Say, does, c.Want)
+		}
+	}
+}
+
 func middle(took []time.Duration) string {
 	slices.Sort(took)
 	return fmt.Sprintf("中位 %s，最慢一成 %s", took[len(took)/2].Round(time.Millisecond), took[len(took)*9/10].Round(time.Millisecond))
@@ -640,7 +670,7 @@ func TestQuestionShape(t *testing.T) {
 	for _, o := range q.Options {
 		ids = append(ids, o.ID)
 	}
-	if got := strings.Join(ids, " "); got != "stop_T1 say_T1 say_T2 which overall chat say_new" {
+	if got := strings.Join(ids, " "); got != "stop_T1 say_T1 say_T2 which overall recap chat say_new" {
 		t.Fatal(got)
 	}
 	if v, id := Target("say_T2"); v != Say || id != "T2" {

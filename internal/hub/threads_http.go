@@ -97,14 +97,16 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				"newer_messages":      newer,
 				"session":             latestSess,
 				"approvals":           approvalViews(h, allAprs, tid),
+				"asking_again":        askingAgain(h, latestSess),
 				"live_draft":          draft.Text,
 				"live_draft_id":       draft.ID,
 				"live_draft_revision": draft.Revision,
 				"stop_note":           stopNote(r.Context(), h, tid),
 				"where":               placeOf(r.Context(), h, th),
+				"work_dir":            workDirOf(r.Context(), h, latestSess),
 				"routes":              routesIn(r.Context(), h, tid),
 				"followups":           followupsIn(r.Context(), h, tid),
-				"hears_now":           latestSess != nil && latestSess.Status == domain.SessionRunning && hearsMidTurn(latestSess.Harness),
+				"hears_now":           latestSess != nil && hearsNow(r.Context(), h, *latestSess),
 				"permission_mode":     conversationTier(r.Context(), h, th),
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {

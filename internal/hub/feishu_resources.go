@@ -15,9 +15,17 @@ import (
 	"time"
 )
 
-type messageResource struct{ key, kind, name string }
+// feishuMaxParts is how many attachments one sentence takes along.
+const feishuMaxParts = 6
 
-func messageResources(kind, raw string) []messageResource {
+type messageResource struct {
+	Key  string `json:"key"`
+	Kind string `json:"kind"`
+	Name string `json:"name,omitempty"`
+	From string `json:"from"` // the message it came in, which Feishu asks for
+}
+
+func messageResources(from, kind, raw string) []messageResource {
 	if len(raw) > 1<<20 {
 		return nil
 	}
@@ -37,18 +45,18 @@ func messageResources(kind, raw string) []messageResource {
 	switch kind {
 	case "file":
 		if part.File != "" {
-			items = append(items, messageResource{part.File, "file", part.Name})
+			items = append(items, messageResource{part.File, "file", part.Name, from})
 		}
 	case "image":
 		if part.Image != "" {
-			items = append(items, messageResource{part.Image, "image", "image-1"})
+			items = append(items, messageResource{part.Image, "image", "image-1", from})
 		}
 	case "post":
 		for _, line := range part.Content {
 			for _, block := range line {
 				if block.Tag == "img" && block.Key != "" {
-					items = append(items, messageResource{block.Key, "image", fmt.Sprintf("image-%d", len(items)+1)})
-					if len(items) > 6 {
+					items = append(items, messageResource{block.Key, "image", fmt.Sprintf("image-%d", len(items)+1), from})
+					if len(items) > feishuMaxParts {
 						return items
 					}
 				}
@@ -64,7 +72,7 @@ var resourceID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,256}$")
 // of it would make the model work on the wrong thing.
 func readFeishuAttachments(ctx context.Context, h *Hub, client FeishuClient, ev FeishuInboundEvent) ([]string, error) {
 	next := say.T("。请到网页上传，再说要做什么")
-	if len(ev.resources) > 6 {
+	if len(ev.resources) > feishuMaxParts {
 		return nil, say.Errorf("一条消息最多带六个附件，请分几次发")
 	}
 	cli, ok := client.(*OpenLarkFeishuClient)
@@ -73,11 +81,11 @@ func readFeishuAttachments(ctx context.Context, h *Hub, client FeishuClient, ev 
 	}
 	var assets []string
 	for _, part := range ev.resources {
-		id, err := cli.download(ctx, h.assets, ev.MessageID, part)
+		id, err := cli.download(ctx, h.assets, part)
 		if err != nil {
 			name := say.T("图片")
-			if part.kind != "image" {
-				name = say.T("附件「%s」", feishuPlainInMD(part.name))
+			if part.Kind != "image" {
+				name = say.T("附件「%s」", feishuPlainInMD(part.Name))
 			}
 			return nil, say.Errorf("%s没读到，%w%s", name, err, next)
 		}
@@ -86,16 +94,16 @@ func readFeishuAttachments(ctx context.Context, h *Hub, client FeishuClient, ev 
 	return assets, nil
 }
 
-func (c *OpenLarkFeishuClient) download(ctx context.Context, assets *AssetStore, id string, part messageResource) (string, error) {
+func (c *OpenLarkFeishuClient) download(ctx context.Context, assets *AssetStore, part messageResource) (string, error) {
 	failed := say.Errorf("没能连上飞书")
-	if !resourceID.MatchString(id) || !resourceID.MatchString(part.key) || assets == nil {
+	if !resourceID.MatchString(part.From) || !resourceID.MatchString(part.Key) || assets == nil {
 		return "", say.Errorf("它的编号不对")
 	}
 	token, e := c.getTenantToken(ctx)
 	if e != nil {
 		return "", failed
 	}
-	addr := c.baseURL + "/open-apis/im/v1/messages/" + id + "/resources/" + part.key + "?type=" + part.kind
+	addr := c.baseURL + "/open-apis/im/v1/messages/" + part.From + "/resources/" + part.Key + "?type=" + part.Kind
 	req, e := http.NewRequestWithContext(ctx, http.MethodGet, addr, nil)
 	if e != nil {
 		return "", failed
@@ -119,8 +127,8 @@ func (c *OpenLarkFeishuClient) download(ctx context.Context, assets *AssetStore,
 	default:
 		return "", say.Errorf("这种格式我还读不了")
 	}
-	name := part.name
-	if part.kind == "image" {
+	name := part.Name
+	if part.Kind == "image" {
 		if !strings.HasPrefix(mime, "image/") {
 			return "", say.Errorf("它不是图片")
 		}

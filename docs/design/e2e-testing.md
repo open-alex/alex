@@ -111,7 +111,7 @@ assertions:
 | 证据 | 验收内容 |
 |---|---|
 | `V04_SAG2`、`V04_SAG2Pipeline` | 经网关核对密级与链接可见性，覆盖检索、降级与治理 |
-| `V04_Budget`、`V04_AudioPlaceholder` | 花到每日上限后自动任务暂停和人工恢复，拿不到用量不停，语音消息按暂缓决策返回占位 |
+| `V04_Budget`、`V04_VoiceAnswer` | 花到每日上限后自动任务暂停和人工恢复，拿不到用量不停，语音消息当场说听不了，不起执行器 |
 | `V04_RSI`、`V04_RSIWithdrawn` | 巡检只列结果，不发起审批。旧版本留下的提案自动作废 |
 | `V04_LitestreamConfig`、`V04_PortableBackup` | 复制配置排除派生索引，便携包另验个人数据。真实 WAL 复制恢复用 `make litestream-check` |
 | `V04_Schema`、`V04_WireREST` | schema 1 样例升级到 6 后重开并保留会话入口和节点，核对关键方法名、版本及状态端点 |

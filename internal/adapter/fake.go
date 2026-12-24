@@ -39,7 +39,7 @@ type fakeSessionState struct {
 //   - [FAKE:RECALL]         -> repeats every prompt this native session has heard
 //   - [FAKE:NOTE]           -> repeats what the Hub handed over along with this prompt
 //   - [FAKE:OVERSIZE]       -> emits >4000-token output (tests bounded report truncation)
-//   - [FAKE:SLOW]           -> waits for Steer or Interrupt or short timeout
+//   - [FAKE:SLOW]           -> waits for Steer or Interrupt or short timeout, after the tools if it is said behind them
 //   - [FAKE:ECHO_ENV]       -> returns CleanEnv keys back as output (tests Zero ENV secret isolation)
 //   - [FAKE:PICK:<option>:<sure>] -> answers a one-shot question with that option
 //   - [FAKE:TITLE:<title>]  -> answers a one-shot question with that title
@@ -177,13 +177,18 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 		}
 	}
 
-	if strings.Contains(p, "[FAKE:SLOW]") {
+	slow, tool := strings.Index(p, "[FAKE:SLOW]"), strings.Index(p, "[FAKE:TOOL:")
+	lingers := func() (done bool) {
 		select {
 		case <-time.After(10 * time.Second):
+			return true
 		case <-ctx.Done():
 			f.fail(req.SessionID, domain.ErrProtocol, "interrupted")
-			return
+			return false
 		}
+	}
+	if slow >= 0 && (tool < 0 || slow < tool) && !lingers() {
+		return
 	}
 
 	var outText string
@@ -221,6 +226,9 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 
 	case strings.Contains(p, "[FAKE:TOOL:"):
 		outText = f.useTools(ctx, req, p)
+		if slow > tool && !lingers() {
+			return
+		}
 
 	default:
 		outText = fmt.Sprintf("[fake turn=%d cwd=%s] ack: %s", turnNum, req.CWD, p)
@@ -284,6 +292,15 @@ func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartReq
 		var out struct {
 			Receipt, Report, Handover, Reason string
 			Analysis                          string `json:"profile_analysis"`
+			Matters                           []struct {
+				Title, Link, State string
+				Answer             string `json:"last_answer"`
+			}
+			Devices []struct {
+				Name    string
+				Online  bool
+				Started string `json:"program_started"`
+			}
 		}
 		if err := json.Unmarshal([]byte(reply.Result.Content[0].Text), &out); err != nil {
 			said = append(said, reply.Result.Content[0].Text)
@@ -296,6 +313,13 @@ func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartReq
 			said = append(said, strings.TrimSpace(out.Handover+"\n\n"+out.Report+"\n\n"+out.Analysis))
 		case out.Receipt != "":
 			said = append(said, "已经照办。")
+		case out.Matters != nil || out.Devices != nil:
+			for i, m := range out.Matters {
+				said = append(said, fmt.Sprintf("%d. [%s](%s)，%s。%s", i+1, m.Title, m.Link, m.State, m.Answer))
+			}
+			for _, d := range out.Devices {
+				said = append(said, fmt.Sprintf("%s，在线 %t，Alex 程序 %s启动", d.Name, d.Online, d.Started))
+			}
 		default:
 			said = append(said, reply.Result.Content[0].Text)
 		}

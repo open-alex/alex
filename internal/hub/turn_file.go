@@ -20,6 +20,7 @@ import (
 // the device of that turn, which decides whether to hand it out, and nothing of
 // it stays here.
 func fileHandlers(h *Hub, mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/sessions/{id}/files", func(w http.ResponseWriter, r *http.Request) { whichFiles(h, w, r) })
 	mux.HandleFunc("GET /api/v1/sessions/{id}/file", func(w http.ResponseWriter, r *http.Request) {
 		if !h.ownerWorkspace(r) {
 			http.Error(w, say.T("请在本人网页取文件"), http.StatusForbidden)
@@ -55,6 +56,33 @@ func fileHandlers(h *Hub, mux *http.ServeMux) {
 			}
 		}
 	})
+}
+
+// whichFiles tells which of the things an answer puts in code are files that the
+// owner can have. Only the device knows, nobody goes by what they look like.
+func whichFiles(h *Hub, w http.ResponseWriter, r *http.Request) {
+	if !h.ownerWorkspace(r) {
+		http.Error(w, say.T("请在本人网页取文件"), http.StatusForbidden)
+		return
+	}
+	var ask struct {
+		Paths []string `json:"paths"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<18)).Decode(&ask); err != nil || len(ask.Paths) == 0 || len(ask.Paths) > 200 {
+		http.Error(w, say.T("请求格式无效"), http.StatusBadRequest)
+		return
+	}
+	sess, err := h.store.GetSession(r.Context(), domain.SessionID(r.PathValue("id")))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	got, err := turnFile(r.Context(), h, sess.NodeID, protocol.TurnFileParams{SessionID: sess.ID, Among: ask.Paths})
+	if err != nil {
+		http.Error(w, whyNoFile(r.Context(), h, sess.NodeID, err), http.StatusConflict)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"there": got.There})
 }
 
 func turnFile(ctx context.Context, h *Hub, node domain.NodeID, ask protocol.TurnFileParams) (out protocol.TurnFileResult, err error) {

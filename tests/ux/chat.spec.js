@@ -83,6 +83,23 @@ for (const width of [1440, 1066, 390]) {
   });
 }
 
+test("第一次读这条对话读得慢，读的时候才来的审批卡照样出来", async ({ page }) => {
+  const asked = page.waitForResponse(async (r) => r.url().endsWith("/api/v1/status") && (await r.json()).pending_approvals > 0);
+  let first = true;
+  await page.route(/\/api\/v1\/threads\/thr_[^/?]+(\?|$)/, async (route) => {
+    if (!first) return route.continue();
+    first = false;
+    // It is answered with what stood there before the executor asked, after the news of that.
+    const response = await route.fetch();
+    const before = { ...(await response.json()), approvals: null };
+    await asked;
+    await route.fulfill({ response, json: before });
+  });
+  await send(page, "检查提交 [FAKE:APPROVAL]");
+  await expect(page.locator("[data-approval-card]")).toContainText("git push origin main");
+  expect(first).toBe(false);
+});
+
 for (const width of [1440, 390]) {
   test("审批写明有效到几点，叫停后收走并说明没有执行 " + width, async ({ page, request }) => {
     await page.setViewportSize({ width, height: 844 });

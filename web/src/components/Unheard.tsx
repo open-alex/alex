@@ -63,6 +63,7 @@ function Line({ it, behind, doing, slowly, again }: Omit<Props, "lost"> & { it: 
       <span className="shrink-0">
         {it.at === "device" ? t`设备没连上，连上就发，这一页先别关`
           : it.at === "queue" && behind ? t`等前一句有了着落就发`
+          : it.waits ? it.waits
           : it.at === "unheard" ? t`没等到回音，不知道送到没有`
           : (doing ?? t`正在交出去`)}
       </span>

@@ -71,9 +71,10 @@ type Hub struct {
 	startedAt            time.Time
 	activeWorkdirs       map[string]map[domain.SessionID]struct{} // key: nodeID + "|" + cwd -> active session IDs
 	alerts               []string
-	ending               map[domain.ThreadID]int // turns being settled right now, see underWay
+	ending               endings // turns being settled right now, see underWay
 	turnPrompt           map[domain.SessionID]turnInput
 	handoffDepth         map[domain.SessionID]int
+	askedAgain           map[domain.SessionID]string
 	feishuClient         FeishuClient
 	feishuMgr            feishuManager
 	feishuLive           *feishuLiveManager
@@ -115,7 +116,8 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		activeWorkdirs:      make(map[string]map[domain.SessionID]struct{}),
 		turnPrompt:          make(map[domain.SessionID]turnInput),
 		handoffDepth:        make(map[domain.SessionID]int),
-		ending:              map[domain.ThreadID]int{},
+		askedAgain:          make(map[domain.SessionID]string),
+		ending:              endings{now: map[domain.ThreadID]int{}},
 		pairExchangeLimiter: newRateLimiter(),
 		pairBootLimiter:     newRateLimiter(),
 		artifactCache:       make(map[string]cachedArtifact),
@@ -927,6 +929,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		ScopeRoots:     scopes,
 		WorktreeMode:   wtMode,
 		ResumeRef:      sess.CLISessionRef,
+		EarlierSession: earlierHere(ctx, h, sess),
 		PrefixBlock:    snap.SystemText,
 		LedgerBlock:    deltaBlock,
 		UserPrompt:     req.modelPrompt,
@@ -1081,6 +1084,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		"session_id": sess.ID,
 		"node_id":    sess.NodeID,
 	}
+	noteAskedAgain(h, ev)
 
 	switch ev.EventType {
 	case "session.environment":
@@ -1097,28 +1101,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		}
 		return h.store.SetSystemState(ctx, "node-environment:"+string(sess.NodeID), string(receipt))
 	case protocol.EventSessionStarted:
-		var p struct {
-			CLISessionRef  string                 `json:"cli_session_ref"`
-			Checkpoint     bool                   `json:"checkpoint_ready"`
-			CLIResumeCmd   string                 `json:"cli_resume_cmd"`
-			WorktreePath   string                 `json:"worktree_path"`
-			PermissionMode *domain.PermissionMode `json:"permission_mode"`
-		}
-		_ = json.Unmarshal(ev.Payload, &p)
-		if err := h.store.SessionOpened(ctx, sess.ID, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
+		if err := takeOpening(ctx, h, ev, sess, meta); err != nil {
 			return err
-		}
-		if p.CLISessionRef != "" {
-			noteOpened(h, sess.ID)
-			if err := noteTier(ctx, h, sess, p.PermissionMode); err != nil {
-				return err
-			}
-			h.feishuLive.OnTier(ctx, sess.ID)
-		}
-		if p.Checkpoint && p.CLISessionRef != "" && meta.Command != "" {
-			if err := h.store.EnableContinuation(ctx, meta.Command, sess.ID); err != nil {
-				return err
-			}
 		}
 
 	case protocol.EventAssistantDelta:
@@ -1185,9 +1169,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if p.ID == "" {
 			p.ID = domain.NewID("trn")
 		}
-		if p.Status == "" {
-			p.Status = "ok"
-		}
+		p.Status = stepEnded(ctx, h, sess.ID, p.Status)
 		doneAt := h.now()
 		tr, err := h.store.UpsertToolRun(ctx, domain.ToolRun{
 			ID:            p.ID,

@@ -36,10 +36,15 @@ func TestProgressSummaryAccountsForEveryLane(t *testing.T) {
 	}
 }
 
+func summaryOf(t *testing.T, h *Hub, web bool) string {
+	text, _ := h.progressSummary(t.Context(), web)
+	return text
+}
+
 // "What got done lately" is answered with what did, and not with four zeros.
 func TestProgressSummaryLeavesOutWhatIsEmpty(t *testing.T) {
 	h, mac := ownerDesk(t)
-	progress := func(web bool) string { return h.progressSummary(t.Context(), web) }
+	progress := func(web bool) string { return summaryOf(t, h, web) }
 	id := map[int]domain.ThreadID{}
 	for i := range 6 {
 		id[i+1] = chat(t, h, fmt.Sprintf("第 %d 件", i+1), map[string]string{"harness": "cc"}).ThreadID
@@ -78,7 +83,7 @@ func TestProgressSummaryCountsAllThatGotDone(t *testing.T) {
 		chat(t, h, fmt.Sprintf("第 %d 件", i+1), map[string]string{"harness": "cc"})
 		mac.answers(mac.dispatched(i+1), "好了")
 	}
-	if got := h.progressSummary(t.Context(), true); !strings.Contains(got, "**刚完成 · 18** · [另有 14 项，查看全部](/progress?show=done)") {
+	if got := summaryOf(t, h, true); !strings.Contains(got, "**刚完成 · 18** · [另有 14 项，查看全部](/progress?show=done)") {
 		t.Errorf("%s", got)
 	}
 	agent, _, err := h.EnsureDefaults(t.Context())
@@ -97,10 +102,10 @@ func TestProgressSummaryCountsAllThatGotDone(t *testing.T) {
 	for _, title := range []string{"写周报", "核对合同", "跑全量备份", "清理旧日志"} {
 		chat(t, h, title, map[string]string{"harness": "cc"})
 	}
-	if got := h.progressSummary(t.Context(), true); !strings.Contains(got, "**刚完成 · 18** · [另有 16 项，查看全部](/progress?show=done)") || strings.Contains(got, "上个月") {
+	if got := summaryOf(t, h, true); !strings.Contains(got, "**刚完成 · 18** · [另有 16 项，查看全部](/progress?show=done)") || strings.Contains(got, "上个月") {
 		t.Errorf("%s", got)
 	}
-	if got := h.progressSummary(t.Context(), false); !strings.Contains(got, "**刚完成 · 18** · [另有 16 项，查看全部](https://alex.example.com/progress?show=done)") {
+	if got := summaryOf(t, h, false); !strings.Contains(got, "**刚完成 · 18** · [另有 16 项，查看全部](https://alex.example.com/progress?show=done)") {
 		t.Errorf("%s", got)
 	}
 }
@@ -147,7 +152,7 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			if _, _, err := h.store.EnqueueMissionMailbox(ctx, mid, item); err != nil {
 				t.Fatal(err)
 			}
-			if summary := h.progressSummary(ctx, true); !strings.Contains(summary, want) {
+			if summary := progressText(t, h); !strings.Contains(summary, want) {
 				t.Fatalf("missing original progress: %s", summary)
 			}
 			cover := handsOver(t, h)

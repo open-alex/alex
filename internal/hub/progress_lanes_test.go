@@ -460,7 +460,7 @@ func TestJustDoneIsTheLastDay(t *testing.T) {
 	if len(p.Done) != 3 || p.Done[2].Thread != id || p.Done[2].Phase != "replied" || p.Done[2].Detail != "已回复" || p.Done[1].Mission != mid || p.Done[0].Title != "定时任务「巡检」" {
 		t.Fatalf("%+v", p.Done)
 	}
-	text := h.progressSummary(t.Context(), false)
+	text := summaryOf(t, h, false)
 	if !strings.Contains(text, "刚完成 · 3") || !strings.Contains(text, "已回复") || strings.Contains(text, "最近结束") {
 		t.Errorf("%s", text)
 	}
@@ -479,7 +479,7 @@ func TestSummarySaysWhatThereIsToDecide(t *testing.T) {
 	node := nameOfDevice(t.Context(), r.h, res.NodeID)
 	at := r.h.cfg.PrivateWeb
 	r.h.cfg.PrivateWeb = nil // no address was ever set
-	plain := r.h.progressSummary(t.Context(), false)
+	plain := summaryOf(t, r.h, false)
 	for _, part := range []string{"把发布分支推上去", "批准或拒绝：git push origin release-4 · " + node, "批准按钮在", "发你的那张卡上"} {
 		if !strings.Contains(plain, part) {
 			t.Errorf("lacks %q: %s", part, plain)
@@ -489,10 +489,10 @@ func TestSummarySaysWhatThereIsToDecide(t *testing.T) {
 		t.Errorf("a link that leads nowhere: %s", plain)
 	}
 	r.h.cfg.PrivateWeb = at
-	if text := r.h.progressSummary(t.Context(), false); !strings.Contains(text, "[把发布分支推上去](https://alex.example.org/c/"+string(res.ThreadID)+")") {
+	if text := summaryOf(t, r.h, false); !strings.Contains(text, "[把发布分支推上去](https://alex.example.org/c/"+string(res.ThreadID)+")") {
 		t.Errorf("no way to it: %s", text)
 	}
-	if text := r.h.progressSummary(t.Context(), true); !strings.Contains(text, "[把发布分支推上去](/c/"+string(res.ThreadID)+")") || !strings.Contains(text, "git push origin release-4") {
+	if text := summaryOf(t, r.h, true); !strings.Contains(text, "[把发布分支推上去](/c/"+string(res.ThreadID)+")") || !strings.Contains(text, "git push origin release-4") {
 		t.Errorf("on the page: %s", text)
 	}
 	var page Progress

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -73,17 +74,13 @@ func newStopDevice(t *testing.T, h *Hub, name string, with ...func(*stopDevice, 
 }
 
 func (d *stopDevice) serve(h *Hub) {
-	// The Hub writes down that a device is gone. The database has to be there until then.
-	var open sync.WaitGroup
+	var online sync.WaitGroup // the Hub still writes down that a device has left when its files are to go
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		open.Add(1)
-		defer open.Done()
+		online.Add(1)
+		defer online.Done()
 		h.nodes.ServeWS(w, r)
 	}))
-	d.t.Cleanup(func() {
-		srv.Close()
-		open.Wait()
-	})
+	d.t.Cleanup(func() { srv.Close(); online.Wait() })
 	d.h, d.url = h, "ws"+strings.TrimPrefix(srv.URL, "http")
 }
 
@@ -306,21 +303,21 @@ func (d *stopDevice) dispatched(n int) protocol.DispatchCommandParams {
 // what was turned away, so nobody can tell how many it is sent.
 func (d *stopDevice) taken(n int) protocol.DispatchCommandParams {
 	d.t.Helper()
-	var p protocol.DispatchCommandParams
-	waitForCondition(d.t, 3*time.Second, func() bool {
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		left := n
-		for _, m := range d.got {
-			if m.Method == protocol.MethodDispatchCommand && m.Error == nil {
-				if left--; left == 0 {
-					return json.Unmarshal(m.Params, &p) == nil
-				}
-			}
+	waitForCondition(d.t, 3*time.Second, func() bool { return len(d.begun()) >= n }, fmt.Sprintf("turn %d on %s", n, d.id))
+	return d.begun()[n-1]
+}
+
+// begun lists the turns that the device did not turn away.
+func (d *stopDevice) begun() (list []protocol.DispatchCommandParams) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, m := range d.got {
+		var p protocol.DispatchCommandParams
+		if m.Method == protocol.MethodDispatchCommand && m.Error == nil && json.Unmarshal(m.Params, &p) == nil {
+			list = append(list, p)
 		}
-		return false
-	}, fmt.Sprintf("turn %d on %s", n, d.id))
-	return p
+	}
+	return list
 }
 
 func (d *stopDevice) stopped(n int) protocol.InterruptTurnParams {
@@ -598,6 +595,29 @@ func TestStopWaitsForOfflineDevice(t *testing.T) {
 			t.Fatalf("%d turns sent\n%s", mac.count(protocol.MethodDispatchCommand), v.said())
 		}
 	})
+	// It is off the list of what runs a moment before its end is recorded.
+	t.Run("刚停下、还没记完的时候说话，也一样", func(t *testing.T) {
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac")
+		res := chat(t, h, "跑一个长任务", map[string]string{"harness": "cc"})
+		cmd := mac.dispatched(1)
+		mac.works(cmd, "cli-1")
+		mustStop(t, h, res.ThreadID, "停止")
+		mac.killed(cmd)
+		waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "it to stop")
+		recording := func(n int) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.ending.now[res.ThreadID] += n
+		}
+		recording(1)
+		tell(t, h, res.ThreadID, "换个做法", nil)
+		recording(-1)
+		goOn(t.Context(), h, res.ThreadID, "")
+		if next := mac.dispatched(2); next.UserPrompt != "换个做法" {
+			t.Fatalf("%+v", next)
+		}
+	})
 	t.Run("等停的时候说话，先存着，停好就发", func(t *testing.T) {
 		h, mac, res, cmd := setup(t)
 		tell(t, h, res.ThreadID, "换个做法", nil)
@@ -866,7 +886,8 @@ func TestFeishuWordsMidTurnAreAnswered(t *testing.T) {
 	mock := newMockFeishuOpenAPI(t)
 	h, _ := setupFeishuLiveHub(t, mock, false)
 	defer h.StopFeishu(context.Background())
-	h.StartOutboxWorker(t.Context()) // sends the answer of a turn that ends before its card is up
+	h.StartOutboxWorker(t.Context()) // sends what is done before its card is there
+	defer h.StopOutboxWorker()
 	mac := newStopDevice(t, h, "mac")
 	h.nodes.DisconnectNode("nod_test")
 	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}}, "is_default": true}, nil); w.Code != 200 {
@@ -1116,31 +1137,186 @@ func rebootHub(t *testing.T, h *Hub, mac *stopDevice, active ...domain.SessionID
 }
 
 // The first executor is out of quota and the second does the work. Its answer
-// used to stay on the page, under a card in Feishu that says it failed.
+// used to stay on the page, under a card in Feishu that says it failed: always
+// when the card was there only after the second one had begun.
 func TestFeishuGetsTheAnswerOfWhoeverTookOver(t *testing.T) {
-	h, mac, mock := feishuDesk(t)
-	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
-		t.Fatalf("%d %s", w.Code, w.Body)
+	const early, late, answered, done, restarted = "卡片先在", "接手后才有卡片", "回答后才有卡片", "做完后才有卡片", "接手时总台重启"
+	for _, when := range []string{early, late, answered, done, restarted} {
+		t.Run(when, func(t *testing.T) {
+			h, mac, mock := feishuDesk(t)
+			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			ev := FeishuInboundEvent{MessageID: "om_work", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "统计支付服务的慢查询"}
+			var res SendResult
+			if when == early {
+				tellFeishu(t, h, ev.MessageID, ev.Text)
+			} else {
+				res = chat(t, h, ev.Text, map[string]string{"harness": "", "tier": "workhorse"})
+			}
+			first := mac.dispatched(1)
+			mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+			second := mac.dispatched(2)
+			if second.Harness == first.Harness {
+				t.Fatalf("nobody took over: %+v", second)
+			}
+			waitForCondition(t, 5*time.Second, func() bool { return !isEnding(h, first.ThreadID) }, "the first one to be settled")
+			all := func() string {
+				var b strings.Builder
+				for _, c := range mock.snapshotCalls() {
+					b.WriteString(c.Body)
+				}
+				return b.String()
+			}
+			answer := func() {
+				mac.event(second.SessionID, protocol.EventAssistantMessage, ending(second, map[string]any{"text": "慢查询有三条"}))
+				waitForCondition(t, 5*time.Second, func() bool {
+					list, _ := h.store.ListMessages(t.Context(), first.ThreadID, 50)
+					return slices.ContainsFunc(list, func(m domain.Message) bool { return m.Content == "慢查询有三条" })
+				}, "the answer to be kept")
+			}
+			finish := func() {
+				mac.event(second.SessionID, protocol.EventSessionCompleted, ending(second, map[string]any{}))
+				waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), first.ThreadID) }, "the second one to be done")
+			}
+			if when == answered || when == done {
+				answer()
+			}
+			if when == done {
+				finish()
+			}
+			if when != early { // the first one hit its limit before Alex got to show anything
+				cfg := h.GetFeishuConfig(t.Context())
+				r, err := takeFeishuReply(t.Context(), h, cfg, ev)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if when == restarted {
+					r.link(t.Context(), res)
+					joinTurn(t.Context(), h, r.id, res)
+					h = rebootHub(t, h, mac, second.SessionID)
+					h.StartOutboxWorker(t.Context())
+				} else {
+					r.follow(t.Context(), cfg, res)
+				}
+				if when != done {
+					waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(all(), "OnIt") }, "the message to be marked as taken up")
+				}
+			}
+			if when != answered && when != done {
+				answer()
+			}
+			if when != done {
+				finish()
+			}
+			waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(all(), "慢查询有三条") }, "the answer to reach Feishu")
+			if text := all(); strings.Contains(text, "ERROR") || strings.Contains(text, "没做完") {
+				t.Error("the message was marked as failed on the way")
+			}
+		})
 	}
-	tellFeishu(t, h, "om_work", "统计支付服务的慢查询")
-	first := mac.dispatched(1)
-	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
-	second := mac.dispatched(2)
-	if second.Harness == first.Harness {
-		t.Fatalf("nobody took over: %+v", second)
+}
+
+// The card has read which turn it shows, and waits because the end of that turn is
+// being recorded. If another executor has it by the time that is done, the turn has
+// not failed. If nobody took it over, it has.
+func TestFeishuCardLooksAgainWhoHasItsTurn(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		candidates []map[string]string
+		mark, says string
+	}{
+		{"别的执行器接手", []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "DONE", "慢查询有三条"},
+		{"没人能接手", []map[string]string{{"harness": "cc"}}, "ERROR", "执行失败"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, mac, mock := feishuDesk(t)
+			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": tc.candidates, "is_default": true}, nil); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			ev := FeishuInboundEvent{MessageID: "om_work", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "统计支付服务的慢查询"}
+			res := chat(t, h, ev.Text, map[string]string{"harness": "", "tier": "workhorse"})
+			first := mac.dispatched(1)
+			recording := func(n int) {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				h.ending.now[res.ThreadID] += n
+			}
+			recording(1)
+			cfg := h.GetFeishuConfig(t.Context())
+			r, err := takeFeishuReply(t.Context(), h, cfg, ev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.follow(t.Context(), cfg, res)
+			waitForCondition(t, 5*time.Second, func() bool { // what it has read of its turn is old from here on
+				stacks := make([]byte, 1<<22)
+				stacks = stacks[:runtime.Stack(stacks, true)]
+				return slices.ContainsFunc(strings.Split(string(stacks), "\n\n"), func(one string) bool {
+					return strings.Contains(one, "runTurn(") && strings.Contains(one, "hub.openTurn(")
+				})
+			}, "the card to wait for the end of its turn")
+			mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+			if len(tc.candidates) == 1 {
+				waitForCondition(t, 5*time.Second, func() bool {
+					live, err := h.store.LiveTurns(t.Context(), res.ThreadID)
+					return err == nil && len(live) == 0
+				}, "the turn to fail")
+				recording(-1)
+			} else {
+				second := mac.dispatched(2)
+				waitForCondition(t, 5*time.Second, func() bool { return h.feishuLive.running(second.SessionID) != nil }, "the card to go with the turn")
+				recording(-1)
+				mac.answers(second, tc.says)
+			}
+			waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_work") == tc.mark }, "the message to be marked "+tc.mark)
+			waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_work"), tc.says) }, "the card to say it")
+			if got := mock.under("om_work"); tc.mark == "DONE" && (strings.Contains(got, "执行失败") || strings.Contains(got, "没做完")) {
+				t.Errorf("%q", got)
+			}
+		})
 	}
-	mac.event(second.SessionID, protocol.EventAssistantMessage, ending(second, map[string]any{"text": "慢查询有三条"}))
-	mac.event(second.SessionID, protocol.EventSessionCompleted, ending(second, map[string]any{}))
-	all := func() string {
-		var b strings.Builder
-		for _, c := range mock.snapshotCalls() {
-			b.WriteString(c.Body)
-		}
-		return b.String()
+}
+
+// It looks whether its turn ended just while that end is written down and the
+// next executor takes over. The message was marked as failed, for good if the
+// answer came quickly.
+func TestATurnTakenOverMeanwhileHasNotEnded(t *testing.T) {
+	h, mac, _ := feishuDesk(t)
+	res := tellFeishu(t, h, "om_work", "统计支付服务的慢查询")
+	mac.dispatched(1)
+	live, _, err := turnOf(t.Context(), h, res.SessionID, false)
+	if err != nil {
+		t.Fatal(err)
 	}
-	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(all(), "慢查询有三条") }, "the answer to reach Feishu")
-	if strings.Contains(all(), "ERROR") {
-		t.Error("the message was marked as failed on the way")
+	var row domain.OutboxID
+	if err := h.store.Reader().QueryRowContext(t.Context(), `SELECT id FROM outbox WHERE idempotency_key='feishu-reply-om_work'`).Scan(&row); err != nil {
+		t.Fatal(err)
+	}
+	before, err := h.store.AppendMessage(t.Context(), domain.Message{ChatID: res.ChatID, ThreadID: res.ThreadID, SenderType: "user", Direction: "inbound", Content: "前一个执行器那一轮"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.PatchOutbox(t.Context(), row, OutboxPayload{Shown: feishuShown{Turn: before.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	h.ending.now[res.ThreadID]++
+	h.mu.Unlock()
+	looked := make(chan string, 1)
+	go func() {
+		_, words, _ := endedUnseen(t.Context(), h, &feishuLiveTurn{ctx: t.Context(), outboxID: row, threadID: res.ThreadID})
+		looked <- words
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if _, err := h.store.PatchOutbox(t.Context(), row, OutboxPayload{Shown: feishuShown{Turn: live.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	delete(h.ending.now, res.ThreadID)
+	h.mu.Unlock()
+	if words := <-looked; words != "" {
+		t.Fatalf("the message is told that it ended: %q", words)
 	}
 }
 
@@ -1156,7 +1332,7 @@ func TestFeishuCardWaitsForWhoeverTookOver(t *testing.T) {
 	card := h.feishuLive.findTurn(res.ThreadID, first.SessionID)
 	recording := func(n int) {
 		h.mu.Lock()
-		h.ending[res.ThreadID] += n
+		h.ending.now[res.ThreadID] += n
 		h.mu.Unlock()
 	}
 	recording(1)
@@ -1201,7 +1377,7 @@ func TestFeishuSaysThatItFailedOnlyIfNobodyTookOver(t *testing.T) {
 			winding := func(n int) {
 				h.mu.Lock()
 				defer h.mu.Unlock()
-				h.ending[res.ThreadID] += n
+				h.ending.now[res.ThreadID] += n
 			}
 			mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
 			now := first.SessionID
@@ -1269,6 +1445,8 @@ func TestFeishuAnswersTheRightMessageAfterRestarts(t *testing.T) {
 // permission, and what was said before.
 func TestRetryFromFeishuKeepsThePageSettings(t *testing.T) {
 	h, mac, _ := feishuDesk(t)
+	h.StartOutboxWorker(t.Context()) // follows the stop to its end
+	t.Cleanup(h.StopOutboxWorker)
 	res := chat(t, h, "看看支付服务的慢查询", map[string]string{"harness": "cc", "model": "opus", "permission_mode": "plan"})
 	first := mac.dispatched(1)
 	mac.event(first.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": first.CommandID, "cli_session_ref": "cli-1"})
@@ -1282,7 +1460,7 @@ func TestRetryFromFeishuKeepsThePageSettings(t *testing.T) {
 	mac.event(second.SessionID, protocol.EventSessionError, ending(second, map[string]any{"error_class": domain.ErrAPI5xx, "message": "503"}))
 	resp, err := h.handleFeishuCardAction(t.Context(), &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
 		Operator: &callback.Operator{OpenID: "ou_owner"},
-		Action:   &callback.CallBackAction{Value: map[string]any{"action": "retry", "thread_id": string(res.ThreadID)}},
+		Action:   &callback.CallBackAction{Value: map[string]any{"action": "retry", "thread_id": string(res.ThreadID), "reply": string(must(h.store.OutboxByKey(t.Context(), "feishu-reply-om_go")).ID)}},
 		Context:  &callback.Context{OpenMessageID: "om_card", OpenChatID: "oc_dm"},
 	}})
 	if err != nil || resp.Toast == nil || resp.Toast.Type != "success" {

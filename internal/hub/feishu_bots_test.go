@@ -82,7 +82,7 @@ func TestFeishuTwoBotsBoundaries(t *testing.T) {
 func TestFeishuAttachmentsUseOriginatingApplication(t *testing.T) {
 	h := newTestHub(t)
 	assets := NewAssetStore(h.store, t.TempDir(), 1024)
-	parts := messageResources("post", `{"content":[[{"tag":"img","image_key":"img_a"},{"tag":"img","image_key":"img_b"}]]}`)
+	parts := messageResources("om_same", "post", `{"content":[[{"tag":"img","image_key":"img_a"},{"tag":"img","image_key":"img_b"}]]}`)
 	if len(parts) != 2 {
 		t.Fatal(parts)
 	}
@@ -101,7 +101,7 @@ func TestFeishuAttachmentsUseOriginatingApplication(t *testing.T) {
 		}))
 		cli := NewOpenLarkFeishuClientWithBaseURL("feishu", id, "mock", srv.URL)
 		for _, part := range parts {
-			aid, e := cli.download(t.Context(), assets, "om_same", part)
+			aid, e := cli.download(t.Context(), assets, part)
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -111,11 +111,13 @@ func TestFeishuAttachmentsUseOriginatingApplication(t *testing.T) {
 			}
 			data, e := io.ReadAll(f)
 			_ = f.Close()
-			if e != nil || !strings.HasPrefix(string(data), id+":") || !strings.HasSuffix(string(data), part.key) {
+			if e != nil || !strings.HasPrefix(string(data), id+":") || !strings.HasSuffix(string(data), part.Key) {
 				t.Fatal("mixed resource")
 			}
 		}
-		if _, e := cli.download(t.Context(), assets, "../bad", parts[0]); e == nil {
+		elsewhere := parts[0]
+		elsewhere.From = "../bad"
+		if _, e := cli.download(t.Context(), assets, elsewhere); e == nil {
 			t.Fatal("accepted path")
 		}
 		srv.Close()

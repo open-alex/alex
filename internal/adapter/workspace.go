@@ -155,14 +155,11 @@ func buildEnvironment(g *protocol.WorkspaceGrant) []string {
 // Only an explicitly authorized checkout may edit. Native Bash, network and
 // arbitrary command tools are omitted; checks are run by the node separately.
 func claudePermissionArgs(req protocol.AdapterStartRequest) []string {
-	mode := NormalizePermissionMode(req.PermissionMode)
 	if req.Grant == nil {
-		return TranslatePermission(domain.HarnessCC, mode).NativeArgs
+		return TranslatePermission(domain.HarnessCC, NormalizePermissionMode(req.PermissionMode)).NativeArgs
 	}
-	dir := req.Grant.ClaudeEdits()
-	editable := dir != "" && req.CWD == dir && mode != domain.PermPlan && mode != domain.PermBypass
 	tools, native := "Read,Glob,Grep", "plan"
-	if editable {
+	if claudeEdits(req) {
 		tools += ",Edit,Write"
 		native = "acceptEdits"
 	}
@@ -170,4 +167,26 @@ func claudePermissionArgs(req protocol.AdapterStartRequest) []string {
 		tools = ""
 	}
 	return []string{"--restricted", "--tools", tools, "--permission-mode", native}
+}
+
+// claudeEdits tells whether Claude may change files under a grant.
+func claudeEdits(req protocol.AdapterStartRequest) bool {
+	mode := NormalizePermissionMode(req.PermissionMode)
+	dir := req.Grant.ClaudeEdits()
+	return dir != "" && req.CWD == dir && mode != domain.PermPlan && mode != domain.PermBypass
+}
+
+// claudeOnlyReads tells Claude why it can change nothing here, and what the owner
+// can do about it. Else it finds itself in its plan mode, and asks them to leave a
+// mode they did not choose and cannot see.
+func claudeOnlyReads(req protocol.AdapterStartRequest) string {
+	if req.Grant == nil || req.OneShot || claudeEdits(req) || NormalizePermissionMode(req.PermissionMode) == domain.PermPlan {
+		return ""
+	}
+	text := "\n[这里只能读] 在这台设备上你只能读当前目录和附件里的文件，看不到别处，不能新建或改文件，也不能跑命令。这是设备给 Alex 定的范围，不是谁打开的模式：用户那边没有「计划模式」可以退出，也没有计划等着批准，不要这样说，也不要说等他一句话你就动手。" +
+		"他要的事得改文件或跑命令时，先把能读的读完，给出结论和具体怎么改，再用平常的话告诉他：你在这里只能看，所以没有动手；"
+	if dir := req.Grant.ClaudeEdits(); dir != "" {
+		text += "要你改仓库 " + dir + " 里的文件，请他新开一条对话，目录选这个仓库；"
+	}
+	return text + "只是要你看别处的文件，请他新开一条对话，目录选那里；其他要动手的事，请他换一个执行器或换一台设备来做。"
 }

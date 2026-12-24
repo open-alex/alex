@@ -109,7 +109,7 @@ func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, 
 	}
 	_ = h.store.SettleDelivery(ctx, d.Item.ID, sess.ID, state)
 	if c, err := h.store.Control(ctx, d.Item.MissionID); err == nil && c.Reminder {
-		settleReminder(ctx, h, d.Item.MissionID, c) // or it would keep the owner from talking
+		h.settleIdleTurn(ctx, d.Item.MissionID, c) // or it would keep the owner from talking
 	}
 	return done
 }

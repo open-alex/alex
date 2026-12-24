@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -197,6 +198,34 @@ func (s *Store) SetNodeProgram(ctx context.Context, nodeID domain.NodeID, versio
 	return s.SetSystemState(ctx, nodeProgramKey+string(nodeID), version+" "+commit)
 }
 
+const nodeSinceKey = "node-since:"
+
+// NodeSince is when the program of a device was started and when the computer
+// was, as the device said when it came last. Either may be unknown.
+type NodeSince struct {
+	Program  time.Time `json:"program,omitzero"`
+	Computer time.Time `json:"computer,omitzero"`
+}
+
+func (s *Store) SetNodeSince(ctx context.Context, nodeID domain.NodeID, since NodeSince) error {
+	raw, err := json.Marshal(since)
+	if err != nil {
+		return err
+	}
+	return s.SetSystemState(ctx, nodeSinceKey+string(nodeID), string(raw))
+}
+
+func (s *Store) GetNodeSince(ctx context.Context, nodeID domain.NodeID) (since NodeSince, err error) {
+	raw, err := s.GetSystemState(ctx, nodeSinceKey+string(nodeID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return since, nil
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(raw), &since)
+	}
+	return since, err
+}
+
 func (s *Store) SetNodeStatus(ctx context.Context, nodeID domain.NodeID, status domain.NodeStatus) error {
 	_, err := s.writer.ExecContext(ctx,
 		`UPDATE nodes SET status=?, last_seen_at=? WHERE id=?`,
@@ -263,7 +292,7 @@ func (s *Store) DeleteNode(ctx context.Context, nodeID domain.NodeID) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM node_harnesses WHERE node_id=?`, string(nodeID)); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM system_state WHERE key=?`, nodeProgramKey+string(nodeID)); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM system_state WHERE key IN (?,?)`, nodeProgramKey+string(nodeID), nodeSinceKey+string(nodeID)); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM nodes WHERE id=?`, string(nodeID))

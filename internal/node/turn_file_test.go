@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -66,6 +67,15 @@ func TestTheOwnerGetsAFileFromWhereTheTurnWorked(t *testing.T) {
 			t.Errorf("%s: %q %s", path, res.Data, why)
 		}
 	}
+	// Which of the things it puts in code are files the owner can have.
+	if err := os.Truncate(filepath.Join(work, "a:12"), maxTurnFile+1); err != nil {
+		t.Fatal(err)
+	}
+	said := []string{"从零装修手册.html", "从零装修手册.html:3", filepath.Join(opened, "单子.txt"), "npm run build", "表", "a:12", "没有.txt", "link.txt", ".ssh/id", "/etc/hosts", filepath.Join(other, "私事.txt"), ""}
+	if res, err := d.turnFile(t.Context(), protocol.TurnFileParams{SessionID: "ses_a", Among: said}); err != nil || !slices.Equal(res.There, said[:3]) {
+		t.Errorf("%q %v", res.There, err)
+	}
+
 	first, why := get("a", "表/预算.xlsx", 0)
 	rest, why2 := get("a", "表/预算.xlsx", int64(len(first.Data)))
 	if why+why2 != "" || !bytes.Equal(append(first.Data, rest.Data...), big) || first.Size != int64(len(big)) {
@@ -85,21 +95,20 @@ func TestTheOwnerGetsAFileFromWhereTheTurnWorked(t *testing.T) {
 			t.Errorf("%s: %q, %q", path, why, res.Data)
 		}
 	}
-	// A session that worked in Alex's own directory, or in a hidden one.
+	// A session that worked in Alex's own directory.
 	tree := filepath.Join(d.cfg.NodeDir, "worktrees", "ses_t")
-	hidden := filepath.Join(work, ".ssh")
 	if err := os.MkdirAll(tree, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(tree, "报告.md"), []byte("好了"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for sid, dir := range map[string]string{"n": d.cfg.NodeDir, "h": hidden, "t": tree} {
+	for sid, dir := range map[string]string{"n": d.cfg.NodeDir, "t": tree} {
 		if err := d.journal.recordDirs(t.Context(), domain.SessionID("ses_"+sid), []string{dir}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, c := range [][2]string{{"n", "node.txt"}, {"n", "worktrees/ses_t/报告.md"}, {"h", "id"}} {
+	for _, c := range [][2]string{{"n", "node.txt"}, {"n", "worktrees/ses_t/报告.md"}} {
 		if _, why := get(c[0], c[1], 0); !strings.Contains(why, "不在允许取用的目录里") {
 			t.Errorf("%v: %q", c, why)
 		}
@@ -115,6 +124,38 @@ func TestTheOwnerGetsAFileFromWhereTheTurnWorked(t *testing.T) {
 	}
 	if _, why := get("", "从零装修手册.html", 0); !strings.Contains(why, "没有记下") {
 		t.Error(why)
+	}
+}
+
+// The way to the directory a device was given to work in is no reason to keep what
+// was made there. What counts is what lies hidden below it.
+func TestADirectoryMayLieBelowAHiddenOne(t *testing.T) {
+	t.Parallel()
+	d, _ := connectStandIn(t, t.Context(), hello+"\n"+result)
+	site := filepath.Join(t.TempDir(), ".site")
+	work, opened := filepath.Join(site, "work"), filepath.Join(site, "opened")
+	for _, path := range []string{filepath.Join(work, "手册.html"), filepath.Join(work, ".env"), filepath.Join(work, "a", ".git", "config"), filepath.Join(opened, "单子.txt"), filepath.Join(opened, ".env"), filepath.Join(site, "node.key")} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	roots, _ := json.Marshal([]string{opened})
+	if err := os.WriteFile(filepath.Join(d.cfg.NodeDir, "project-roots.json"), roots, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.journal.recordDirs(t.Context(), "ses_a", []string{work}); err != nil {
+		t.Fatal(err)
+	}
+	for path, allowed := range map[string]bool{
+		"手册.html": true, filepath.Join(work, "手册.html"): true, filepath.Join(opened, "单子.txt"): true,
+		".env": false, "a/.git/config": false, filepath.Join(opened, ".env"): false, "../node.key": false,
+	} {
+		if _, err := d.turnFile(t.Context(), protocol.TurnFileParams{SessionID: "ses_a", Path: path}); (err == nil) != allowed {
+			t.Errorf("%s: %v", path, err)
+		}
 	}
 }
 

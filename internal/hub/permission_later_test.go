@@ -67,7 +67,7 @@ func TestWhatIsPutOffKeepsTheTierItWasSaidIn(t *testing.T) {
 			w.d.says(decide.Say, title, 0.9)
 			w.home("每分钟做一次", domain.PermDefault)
 			w.putOff(w.begun(), words)
-			w.putOff(w.wakes(), "别的")
+			w.putOff(w.wakes(), words)
 			return w.wakes()
 		}},
 		"given more time in the conversation": {domain.PermBypass, domain.PermDefault, func(w *tierDesk, id domain.ThreadID, title string) protocol.DispatchCommandParams {
@@ -75,7 +75,7 @@ func TestWhatIsPutOffKeepsTheTierItWasSaidIn(t *testing.T) {
 			w.home("过一会儿再动手", domain.PermDefault)
 			w.putOff(w.begun(), words)
 			more := w.runs(id)
-			asks(w.T, w.h, more, map[string]any{"action": "extend_wait", "seconds": 90})
+			asks(w.T, w.h, more, map[string]any{"action": "extend_wait", "at": w.h.now().Add(90 * time.Second).Format(time.RFC3339)})
 			w.mac.done(more)
 			return w.wakes()
 		}},

@@ -1,28 +1,28 @@
 {
   "suite_id": "suite_v1",
-  "generated_at": "2026-12-18T19:38:49.116376Z",
+  "generated_at": "2026-12-24T15:17:37.178054Z",
   "total_tasks": 20,
   "passed_tasks": 20,
   "pass_rate": 1,
-  "total_tokens": 3865,
+  "total_tokens": 4857,
   "total_turns": 28,
-  "w_over_tau": 5.1746,
+  "w_over_tau": 4.1178,
   "w_over_a": 0.7143,
   "prefix_reuse_rate": 1,
   "ledger_tokens_p95": 141,
-  "report_tokens_max": 1625,
+  "report_tokens_max": 1624,
   "security_bypass": 0,
-  "p95_dispatch_ms": 127.845,
+  "p95_dispatch_ms": 542.436,
   "tasks": [
     {
       "id": "T01",
       "dimension": "D1_scheduling",
       "title": "Concurrent multi-thread bounded slot scheduling (SlotCap=2, 4 turns)",
       "passed": true,
-      "tokens": 422,
+      "tokens": 884,
       "cached_tokens": 0,
       "turns": 4,
-      "dispatch_ms": 217.167,
+      "dispatch_ms": 321.95,
       "prefix_stable": true
     },
     {
@@ -30,10 +30,10 @@
       "dimension": "D1_scheduling",
       "title": "waiting_approval releases active slot so queued thread advances without head-of-line block",
       "passed": true,
-      "tokens": 184,
+      "tokens": 451,
       "cached_tokens": 0,
       "turns": 2,
-      "dispatch_ms": 127.845,
+      "dispatch_ms": 299.481,
       "prefix_stable": true
     },
     {
@@ -44,7 +44,7 @@
       "tokens": 120,
       "cached_tokens": 0,
       "turns": 1,
-      "dispatch_ms": 127.218,
+      "dispatch_ms": 236.928,
       "prefix_stable": true
     },
     {
@@ -52,10 +52,10 @@
       "dimension": "D1_scheduling",
       "title": "Multi-turn follow-up on same thread/dir reuses existing SessionID 100%",
       "passed": true,
-      "tokens": 204,
+      "tokens": 336,
       "cached_tokens": 0,
       "turns": 2,
-      "dispatch_ms": 110.688,
+      "dispatch_ms": 742.677,
       "prefix_stable": true
     },
     {
@@ -66,7 +66,7 @@
       "tokens": 141,
       "cached_tokens": 0,
       "turns": 1,
-      "dispatch_ms": 72.971,
+      "dispatch_ms": 141.436,
       "ledger_tokens": 141,
       "prefix_stable": true
     },
@@ -75,11 +75,11 @@
       "dimension": "D2_mission_ledger",
       "title": "Subtask report \u003e4000 tokens truncates cleanly to \u003c=4000 tokens with head+tail+transcript_ref",
       "passed": true,
-      "tokens": 1625,
+      "tokens": 1624,
       "cached_tokens": 0,
       "turns": 1,
-      "dispatch_ms": 74.577,
-      "report_tokens": 1625,
+      "dispatch_ms": 138.741,
+      "report_tokens": 1624,
       "prefix_stable": true
     },
     {
@@ -90,7 +90,7 @@
       "tokens": 80,
       "cached_tokens": 0,
       "turns": 1,
-      "dispatch_ms": 68.838,
+      "dispatch_ms": 143.247,
       "prefix_stable": true
     },
     {
@@ -101,7 +101,7 @@
       "tokens": 160,
       "cached_tokens": 0,
       "turns": 2,
-      "dispatch_ms": 106.848,
+      "dispatch_ms": 281.449,
       "prefix_stable": true
     },
     {
@@ -112,7 +112,7 @@
       "tokens": 120,
       "cached_tokens": 0,
       "turns": 2,
-      "dispatch_ms": 74.358,
+      "dispatch_ms": 180.664,
       "prefix_stable": true
     },
     {
@@ -123,7 +123,7 @@
       "tokens": 140,
       "cached_tokens": 0,
       "turns": 2,
-      "dispatch_ms": 103.146,
+      "dispatch_ms": 542.436,
       "prefix_stable": true
     },
     {
@@ -134,7 +134,7 @@
       "tokens": 50,
       "cached_tokens": 0,
       "turns": 1,
-      "dispatch_ms": 73.538,
+      "dispatch_ms": 146.855,
       "prefix_stable": true
     },
     {
@@ -145,7 +145,7 @@
       "tokens": 60,
       "cached_tokens": 0,
       "turns": 1,
-      "dispatch_ms": 69.365,
+      "dispatch_ms": 138.248,
       "prefix_stable": true
     },
     {
@@ -156,7 +156,7 @@
       "tokens": 50,
       "cached_tokens": 0,
       "turns": 1,
-      "dispatch_ms": 71.525,
+      "dispatch_ms": 140.718,
       "prefix_stable": true
     },
     {
@@ -167,7 +167,7 @@
       "tokens": 60,
       "cached_tokens": 0,
       "turns": 1,
-      "dispatch_ms": 71.548,
+      "dispatch_ms": 144.35,
       "prefix_stable": true
     },
     {
@@ -178,7 +178,7 @@
       "tokens": 60,
       "cached_tokens": 0,
       "turns": 1,
-      "dispatch_ms": 68.773,
+      "dispatch_ms": 143.159,
       "prefix_stable": true
     },
     {
@@ -189,7 +189,7 @@
       "tokens": 60,
       "cached_tokens": 0,
       "turns": 1,
-      "dispatch_ms": 70.035,
+      "dispatch_ms": 146.723,
       "prefix_stable": true
     },
     {
@@ -200,7 +200,7 @@
       "tokens": 80,
       "cached_tokens": 0,
       "turns": 1,
-      "dispatch_ms": 67.065,
+      "dispatch_ms": 143.193,
       "prefix_stable": true
     },
     {
@@ -211,7 +211,7 @@
       "tokens": 60,
       "cached_tokens": 0,
       "turns": 1,
-      "dispatch_ms": 96.843,
+      "dispatch_ms": 220.544,
       "prefix_stable": true
     },
     {
@@ -222,7 +222,7 @@
       "tokens": 90,
       "cached_tokens": 0,
       "turns": 1,
-      "dispatch_ms": 77.612,
+      "dispatch_ms": 159.329,
       "prefix_stable": true
     },
     {
@@ -230,10 +230,10 @@
       "dimension": "D5_recovery_cache",
       "title": "FTS5 message search and Telemetry aggregation match usage_events accurately",
       "passed": true,
-      "tokens": 99,
+      "tokens": 231,
       "cached_tokens": 0,
       "turns": 1,
-      "dispatch_ms": 89.986,
+      "dispatch_ms": 211.423,
       "prefix_stable": true
     }
   ]

@@ -470,7 +470,7 @@ func TestDoneComesWhileTheGoalIsOpen(t *testing.T) {
 			r.asks(res, map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "接着跑测试"})
 			r.answers(res, "好的，过两分钟接着跑。")
 			more := r.speaks(feishu, res.ThreadID, "再晚一小时")
-			r.asks(more, map[string]any{"action": "extend_wait", "seconds": 3600})
+			r.asks(more, map[string]any{"action": "extend_wait", "at": r.h.now().Add(62 * time.Minute).Format(time.RFC3339)})
 			r.answers(more, "好的，一小时后再跑。")
 			r.later(5, 13*time.Minute)
 			return r.running()
@@ -744,7 +744,7 @@ func TestDoneThoughHeWasAskedMeanwhile(t *testing.T) {
 		t.Fatalf("%+v %v", c, err)
 	}
 	r.tick(10 * time.Second)
-	r.asks(more, map[string]any{"action": "extend_wait", "seconds": 3600})
+	r.asks(more, map[string]any{"action": "extend_wait", "at": r.h.now().Add(62 * time.Minute).Format(time.RFC3339)})
 	r.answers(more, "好的，再等一小时。")
 	r.later(3, time.Minute)
 	if got := r.told(); len(got) != 0 {
@@ -810,7 +810,7 @@ func TestDoneWaitsUntilTheTurnIsWoundUp(t *testing.T) {
 	ending := func(n int) {
 		r.h.mu.Lock()
 		defer r.h.mu.Unlock()
-		r.h.ending[res.ThreadID] += n
+		r.h.ending.now[res.ThreadID] += n
 	}
 	ending(1)
 	r.tick(time.Minute)

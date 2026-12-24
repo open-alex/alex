@@ -48,7 +48,7 @@ func (j *Journal) dirs(ctx context.Context, sid domain.SessionID) (dirs []string
 func (d *Daemon) serveTurnFile(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
 	var p protocol.TurnFileParams
 	reply := protocol.WireMessage{ID: msg.ID}
-	if err := json.Unmarshal(msg.Params, &p); err != nil || p.Path == "" || p.Offset < 0 {
+	if err := json.Unmarshal(msg.Params, &p); err != nil || p.Path == "" && len(p.Among) == 0 || p.Offset < 0 {
 		reply.Error = &protocol.WireError{Code: -32602, Message: "path required"}
 	} else if res, err := d.turnFile(ctx, p); err != nil {
 		reply.Error = wireError(-32003, err)
@@ -60,6 +60,18 @@ func (d *Daemon) serveTurnFile(ctx context.Context, c *websocket.Conn, msg proto
 
 func (d *Daemon) turnFile(ctx context.Context, p protocol.TurnFileParams) (protocol.TurnFileResult, error) {
 	var out protocol.TurnFileResult
+	if len(p.Among) > 0 {
+		for _, name := range p.Among {
+			path, err := d.fileForOwner(ctx, p.SessionID, name)
+			if err != nil {
+				continue
+			}
+			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() <= maxTurnFile {
+				out.There = append(out.There, name)
+			}
+		}
+		return out, nil
+	}
 	path, err := d.fileForOwner(ctx, p.SessionID, p.Path)
 	if err != nil {
 		return out, err
@@ -97,8 +109,8 @@ var fileLine = regexp.MustCompile(`(:\d+){1,2}$|#L\d+(-L?\d+)?$`)
 
 // fileForOwner finds a file an answer names. It has to be where that session
 // worked, or in a directory the owner opened on this device. Links that lead out
-// of there, anything hidden and Alex's own data stay here: that is where keys
-// and settings live.
+// of there, anything hidden below it and Alex's own data stay here: that is where
+// keys and settings live.
 func (d *Daemon) fileForOwner(ctx context.Context, sid domain.SessionID, name string) (string, error) {
 	dirs := d.journal.dirs(ctx, sid)
 	name = inHome(name)
@@ -127,15 +139,11 @@ func (d *Daemon) fileForOwner(ctx context.Context, sid domain.SessionID, name st
 			root = real
 		}
 		rel := inside(root, found)
-		if root == "/" || rel == "" {
+		if root == "/" || rel == "" || rel != "." && strings.Contains("/"+rel, "/.") {
 			continue
 		}
-		// Alex's own data is no place to take from, but a worktree it made there is.
-		if at := inside(d.cfg.NodeDir, root); at != "" && at != "." {
-			if strings.Contains("/"+rel, "/.") {
-				continue
-			}
-		} else if alex != "" || strings.Contains(found, "/.") {
+		// Alex's own data is no place to take from, but a directory it made there for a turn is.
+		if at := inside(d.cfg.NodeDir, root); alex != "" && (at == "" || at == ".") {
 			continue
 		}
 		if err != nil {

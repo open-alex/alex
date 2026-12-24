@@ -128,7 +128,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 
 // sendInto is for a conversation that the caller holds.
 func sendInto(ctx context.Context, h *Hub, req SendRequest) (SendResult, error) {
-	if err := widens(ctx, h, req); err != nil {
+	if err := cmp.Or(widens(ctx, h, req), nameAgain(ctx, h, req)); err != nil {
 		return SendResult{}, err
 	}
 	last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
@@ -167,14 +167,26 @@ func underWay(ctx context.Context, h *Hub, tid domain.ThreadID) (turns []store.D
 	turns, err = currentTurns(ctx, h, tid)
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return turns, len(turns) > 0 || h.ending[tid] > 0, err
+	return turns, len(turns) > 0 || h.ending.now[tid] > 0, err
+}
+
+type endings struct {
+	now   map[domain.ThreadID]int
+	begun uint64 // in any conversation
 }
 
 // isEnding tells whether the end of a turn is being recorded right now.
 func isEnding(h *Hub, tid domain.ThreadID) bool {
+	now, _ := endingsIn(h, tid)
+	return now
+}
+
+// endingsIn also tells how many ever began to be recorded. What was read while
+// neither changed is whole.
+func endingsIn(h *Hub, tid domain.ThreadID) (now bool, begun uint64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.ending[tid] > 0
+	return h.ending.now[tid] > 0, h.ending.begun
 }
 
 // AtRest tells whether nothing is under way in a conversation. Its status says
@@ -233,7 +245,8 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 			return res, nil
 		}
 	}
-	if len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && joins(ctx, h, req, last) {
+	f.Instead = changedMind(ctx, h, req, f, last)
+	if f.Instead || len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && joins(ctx, h, req, last) {
 		f.Turn = cur.ID
 		req.adding, req.followup, req.message = &f, f.ID, f.Message
 		if into, err := h.startTurn(ctx, req); err == nil {
@@ -338,8 +351,12 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 	if err != nil {
 		return SendResult{}, err
 	}
-	if said := halfWritten(d.Text, "你正在写的回答到这里停下了，先回应本人刚说的。原来那篇要是还得写，"); said != "" {
+	broken := seamOf(strings.TrimSpace(d.Text))
+	if said := halfWritten(broken, "你正在写的回答到这里停下了，先回应本人刚说的。原来那篇要是还得写，"); said != "" {
 		words += "\n\n" + said
+		if err := expectAgain(ctx, h, sess.ID, domain.MessageID("msg_"+strings.TrimPrefix(d.ID, "part_"))); err != nil {
+			return SendResult{}, err
+		}
 	}
 	f.Status = store.FollowupSending
 	if ok, err := h.store.MoveFollowup(ctx, f, store.FollowupHeld); err != nil || !ok {
@@ -387,11 +404,14 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 				f.Status = store.FollowupUnsent
 				return f
 			case missed:
-				f.Status, f.Turn = store.FollowupHeld, ""
+				f.Status, f.Turn, f.Instead = store.FollowupHeld, "", false
 			}
 		}
+		if f.Instead {
+			defer giveUpSteps(ctx, h, sid) // once the words are known to be there
+		}
 	case errors.As(err, &refused) || errors.Is(err, errNodeOffline) || errors.Is(err, errOldDevice):
-		f.Status, f.Turn = store.FollowupHeld, ""
+		f.Status, f.Turn, f.Instead = store.FollowupHeld, "", false
 	default:
 		return f
 	}
@@ -576,6 +596,7 @@ func sendTogether(ctx context.Context, h *Hub, list []store.Followup, tier domai
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": req.ThreadID})
 	for _, f := range before {
 		endWait(ctx, h, unpack(f), say.T(feishuMerged), FeishuTurnStateMerged)
+		noLonger(ctx, h, f, say.T(feishuMerged))
 	}
 	if card != nil && res.RouteAction != "status_reply" {
 		joinTurn(ctx, h, card.outboxID, res)
@@ -632,6 +653,13 @@ func endWait(ctx context.Context, h *Hub, req SendRequest, words string, state F
 	return open
 }
 
+// noLonger takes back that a sentence from Feishu waits, where that was said.
+func noLonger(ctx context.Context, h *Hub, f store.Followup, words string) {
+	if row, err := h.store.OutboxByKey(ctx, "feishu-reply-"+f.Key); err == nil && f.Key != "" {
+		correct(ctx, h, row, words)
+	}
+}
+
 // answerLater goes on answering a Feishu message that was first told to wait.
 func answerLater(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
 	if req.feishuRoute == nil || former(ctx, h, req.feishuRoute) || ctx.Value(answering{}) == req.followup {
@@ -647,7 +675,6 @@ func answerLater(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
 		payload, _ := json.Marshal(req.feishuRoute)
 		row, err = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: key, PayloadJSON: string(payload)})
 	} else if err == nil {
-		h.feishuLive.lastWords(ctx, row.ID)
 		again, err = h.store.ReopenOutbox(ctx, row.ID)
 	}
 	cfg, e := readFeishuConfig(ctx, h)
@@ -730,7 +757,7 @@ func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.D
 		_, _, words := whatFor(ctx, h, f)
 		return words
 	}
-	if sess, err := h.store.GetSession(ctx, cur.SessionID); err == nil && sess.Status == domain.SessionWaitingApproval {
+	if len(stepsAsked(ctx, h, cur.SessionID)) > 0 {
 		return say.T("它在等你批准，请先点那张批准卡片，这句随后送到")
 	}
 	return say.T("等它做完就发")
@@ -772,8 +799,11 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 	ending := func(n int) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		if h.ending[th.ID] += n; h.ending[th.ID] == 0 {
-			delete(h.ending, th.ID)
+		if n > 0 {
+			h.ending.begun++
+		}
+		if h.ending.now[th.ID] += n; h.ending.now[th.ID] == 0 {
+			delete(h.ending.now, th.ID)
 		}
 	}
 	ending(1)
@@ -804,7 +834,7 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 	turns, _ := h.store.LiveTurns(ctx, "")
 	if i := slices.IndexFunc(turns, func(d store.Delivery) bool { return d.Item.ID == id }); i >= 0 {
 		freeBehind(ctx, h, turns[i].Item)
-		_ = endHere(ctx, h, turns[i], map[string]any{"message": refused.Message})
+		_ = endHere(ctx, h, turns[i], map[string]any{"message": say.T("设备正忙或正在重启，没能开始")})
 	}
 }
 
@@ -830,8 +860,14 @@ func backInLine(ctx context.Context, h *Hub, id string, why error) bool {
 	if err != nil {
 		return false
 	}
-	waitAgain(ctx, h, it, words)
+	gone := waitAgain(ctx, h, it, words)
 	closeUnsent(ctx, h, QueuedTurn{ThreadID: it.ThreadID, SessionID: it.SessionID, NodeID: it.NodeID, Dispatch: protocol.DispatchCommandParams{CommandID: id}}, why)
+	if last, _, err := h.store.LastTurn(ctx, it.ThreadID); err == nil && last.Item.ID == id && last.Item.StopAt != nil {
+		keepBack(ctx, h, it.ThreadID) // the owner stopped it while it was on its way
+	}
+	for _, f := range gone {
+		goneBefore(ctx, h, f)
+	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": it.ThreadID})
 	return true
 }
@@ -862,8 +898,9 @@ func begunWith(ctx context.Context, h *Hub, it store.MissionMailboxItem, req *Se
 }
 
 // waitAgain puts the words of a turn that never began back among those that wait.
-// It failed nobody, the words behind it included. A task may say something else by now.
-func waitAgain(ctx context.Context, h *Hub, it store.MissionMailboxItem, words []store.Followup) {
+// It failed nobody, the words behind it included. A task may say something else by
+// now. It returns those that were taken back while they were on their way.
+func waitAgain(ctx context.Context, h *Hub, it store.MissionMailboxItem, words []store.Followup) (gone []store.Followup) {
 	freeBehind(ctx, h, it)
 	for _, f := range words {
 		if run := unpack(f).firing; run != nil {
@@ -871,9 +908,16 @@ func waitAgain(ctx context.Context, h *Hub, it store.MissionMailboxItem, words [
 				f = reworded(ctx, h, tr, f)
 			}
 		}
-		f.Status, f.Turn, f.Past, f.Why = store.FollowupHeld, "", it.ID, ""
-		_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSent)
+		recalled := isRecalled(ctx, h, f.Message)
+		if f.Status, f.Turn, f.Past, f.Why = store.FollowupHeld, "", it.ID, ""; recalled {
+			f.Status = store.FollowupDropped
+		}
+		if _, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSent); recalled {
+			h.feishuLive.endRecalled(ctx, f.Key)
+			gone = append(gone, f)
+		}
 	}
+	return gone
 }
 
 // waitsAgain tells whether the message that began a turn waits because the turn did
@@ -891,10 +935,95 @@ func waitsAgain(ctx context.Context, h *Hub, tid domain.ThreadID, m domain.Messa
 func freeBehind(ctx context.Context, h *Hub, it store.MissionMailboxItem) {
 	behind, _ := h.store.Followups(ctx, it.ThreadID)
 	for _, f := range behind {
-		if f.Status == store.FollowupHeld {
+		if f.Status == store.FollowupHeld && f.Message != it.InputID {
 			f.Past = it.ID
 			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
 		}
+	}
+}
+
+// toBegin returns the last turn of a conversation, and the sentence that Alex sends
+// there by itself: the one it was begun with if a device had no room for it, or else
+// the first that waits for a device to come back.
+func toBegin(ctx context.Context, h *Hub, tid domain.ThreadID) (last store.Delivery, f store.Followup, err error) {
+	last, _, err = h.store.LastTurn(ctx, tid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return last, f, nil
+	}
+	waiting, e := h.store.Followups(ctx, tid)
+	i := slices.IndexFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupHeld && f.Message == last.Item.InputID })
+	if i < 0 {
+		i = slices.IndexFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupHeld && awaits(ctx, h, f) != "" })
+	}
+	if i >= 0 {
+		f = waiting[i]
+	}
+	return last, f, cmp.Or(err, e)
+}
+
+// yetToBegin lists the last turns of conversations where Alex sends something by
+// itself, see toBegin. Without a conversation it lists all of them.
+func yetToBegin(ctx context.Context, h *Hub, tid domain.ThreadID) (list []store.Delivery, err error) {
+	threads, err := h.store.WaitingThreads(ctx)
+	for _, id := range threads {
+		if tid != "" && id != tid {
+			continue
+		}
+		last, f, e := toBegin(ctx, h, id)
+		if err = cmp.Or(err, e); f.ID != "" {
+			list = append(list, last)
+		}
+	}
+	return list, err
+}
+
+// keepBack keeps what is still to begin from going out, and reports whether there
+// was anything. As after any stop, only the owner sends what waited there. The caller
+// holds the conversation.
+func keepBack(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
+	last, begins, _ := toBegin(ctx, h, tid)
+	if begins.ID == "" {
+		return false
+	}
+	it, stopped := last.Item, say.T("已停止，还没开始做。")
+	refused := begins.Message == it.InputID // or its device is away, and that turn is another matter
+	if refused {
+		notFailed(ctx, h, it)
+	}
+	waiting, _ := h.store.Followups(ctx, tid)
+	for _, f := range waiting {
+		switch {
+		case f.Status != store.FollowupHeld:
+		case unpack(f).firing != nil && begins.ID == f.ID:
+			_, _ = dropKept(ctx, h, f, say.T("你让它停了")) // it comes round again
+		case refused && f.Message != it.InputID:
+			giveBack(ctx, h, f, say.Later("你停止了上一轮"))
+		default:
+			// First, or its card finds no turn and says that it failed.
+			if refused {
+				h.feishuLive.OnSessionTerminal(ctx, tid, it.SessionID, FeishuTurnStateCanceled, stopped)
+			}
+			endWait(ctx, h, unpack(f), stopped, FeishuTurnStateCanceled) // a restart may have left no card to say so
+			noLonger(ctx, h, f, say.T("已停止，这句不会再发。"))
+			f.Status, f.Why = store.FollowupUnsent, say.Later("你让它停了")
+			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
+		}
+	}
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
+	return true
+}
+
+// notFailed closes a turn no device had room for and that Alex will not begin again.
+func notFailed(ctx context.Context, h *Hub, it store.MissionMailboxItem) {
+	_ = h.store.UpdateSessionStatus(ctx, it.SessionID, domain.SessionInterrupted, "", "", "")
+	_ = h.store.UpdateThreadState(ctx, it.SessionID, domain.SlotReleased, "interrupted")
+}
+
+// goneBefore closes the turn of a sentence that was taken back before a device had
+// room for it.
+func goneBefore(ctx context.Context, h *Hub, f store.Followup) {
+	if last, session, err := h.store.LastTurn(ctx, f.ThreadID); err == nil && last.Item.InputID == f.Message && session != string(domain.SessionDetachedExternal) {
+		notFailed(ctx, h, last.Item)
 	}
 }
 
@@ -913,12 +1042,13 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 		return store.Followup{}, err
 	}
 	h.mu.Lock()
-	turn, takenOver := h.turnPrompt[it.SessionID], h.handoffDepth[it.SessionID] > 0
+	turn := h.turnPrompt[it.SessionID]
 	h.mu.Unlock()
-	i := slices.IndexFunc(msgs, func(m domain.Message) bool {
-		return m.ID == it.InputID && m.SenderType == "user" && m.SenderID != "handoff" && m.SenderID != "mission"
-	})
-	if i < 0 || turn.text == "" || takenOver {
+	i := slices.IndexFunc(msgs, func(m domain.Message) bool { return m.ID == it.InputID })
+	for i >= 0 && (msgs[i].SenderType != "user" || msgs[i].SenderID == "handoff") {
+		i-- // another executor was asked with a copy of what the owner said
+	}
+	if i < 0 || msgs[i].SenderID == "mission" || turn.text == "" && !msgs[i].Recalled || turn.goesOn {
 		return store.Followup{}, errFollowupGone
 	}
 	m := msgs[i]
@@ -936,6 +1066,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 		return store.Followup{}, err
 	}
 	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: m.ExternalMsgID, Text: turn.text, Status: store.FollowupHeld, At: turn.asked, Message: m.ID, Request: pack(req)}
+	_, _ = h.store.PatchOutbox(ctx, replyRow(ctx, h, req), OutboxPayload{Shown: feishuShown{Turn: m.ID}}) // not the copy, which is gone for good
 	return f, h.store.AddFollowup(ctx, f)
 }
 
@@ -1315,12 +1446,18 @@ func drop(ctx context.Context, h *Hub, id, _ string) error {
 		var release func()
 		ctx, release = hold(context.WithoutCancel(ctx), h, f.ThreadID)
 		defer release()
+		if f, err = h.store.FollowupBy(ctx, id, ""); err == nil && (f.Status == store.FollowupHeld || f.Status == store.FollowupUnsent) {
+			// First, or its card finds no turn and says that it failed.
+			endWait(ctx, h, unpack(f), say.T("这句已经在网页上删掉，不会再发。"), FeishuTurnStateUnsent)
+			noLonger(ctx, h, f, say.T("这句已经在网页上删掉，不会再发。"))
+		}
 	}
-	f, err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) { f.Status = store.FollowupDropped })
+	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) { f.Status = store.FollowupDropped }); err == nil {
+		goneBefore(ctx, h, f)
+	}
 	if err != nil {
 		return err
 	}
-	endWait(ctx, h, unpack(f), say.T("这句已经在网页上删掉，不会再发。"), FeishuTurnStateUnsent)
 	if empty, e := saysNothing(ctx, h, f.ThreadID, ""); unpack(f).firing != nil || e == nil && empty {
 		neverBegan(ctx, h, f, say.T("你删掉了这句话"))
 	}

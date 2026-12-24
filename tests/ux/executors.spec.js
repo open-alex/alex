@@ -25,6 +25,13 @@ const asked = args.at(-1);
     require("node:fs").writeFileSync("从零装修手册.html", "<h1>从零装修</h1>");
     text = "做好了：[手册](./" + encodeURIComponent("从零装修手册.html") + ")，参照了 [系统文件](/tmp/别处/没有.txt)，全路径 [手册](file://" + process.cwd() + "/从零装修手册.html)";
   }
+  if (asked.includes("先说说清单")) text = "清单会放进 ^清单.md^ 里。".replaceAll("^", String.fromCharCode(96));
+  if (asked.includes("写一份清单")) {
+    require("node:fs").writeFileSync("清单.md", "- 灯");
+    const full = process.cwd() + "/清单.md";
+    text = ("写在 ^清单.md^ 里，第一行是 ^清单.md:1^。全路径 ^" + full + "^，单独一行也行：||^^^|./清单.md|^^^||" +
+      "再说一遍 ^清单.md^。用 ^npm run build^ 看，参照了 ^/etc/hosts^，^没有.md^ 没有写。").replaceAll("^", String.fromCharCode(96)).replaceAll("|", String.fromCharCode(10));
+  }
   if (asked.includes("写报告")) {
     require("node:fs").mkdirSync("src", { recursive: true });
     for (const name of ["report.md", "my report.md"]) require("node:fs").writeFileSync("src/" + name, "# 报告");
@@ -230,6 +237,54 @@ function flows(entry, width) {
       await expect(home).toContainText("Fake");
     });
 
+    test(name("完全放开离开就退回默认，写好的话和别的选择还在"), async ({ page }) => {
+      const asks = page.locator("[data-perm-trigger]");
+      const allow = async (mode) => {
+        await asks.click();
+        await page.locator(`[data-perm-option="${mode}"]`).click();
+      };
+      for (const path of ["/", "/c"]) {
+        await page.goto(path);
+        await expect(box(page)).toBeEnabled();
+        await allow("default");
+        await go(page, "/nodes");
+        await go(page, path);
+        await expect(asks).toContainText("询问");
+        await box(page).fill("看看有哪些旧文件");
+        for (const leave of [
+          async () => {
+            await go(page, "/nodes");
+            await go(page, path);
+          },
+          () => page.reload(),
+        ]) {
+          await allow("bypass");
+          await expect(page.locator("[data-bypass-banner]")).toBeVisible();
+          await leave();
+          await expect(box(page)).toHaveValue("看看有哪些旧文件");
+          await expect(asks).toContainText("自动");
+          await expect(page.locator("[data-bypass-banner]")).toHaveCount(0);
+        }
+      }
+      await capture(page, "asks-again");
+      // 另一条对话里也不会跟过去。
+      const first = await say(page, "看看有哪些旧文件");
+      expect(first.permission_mode, "没选过的由设置定").toBeUndefined();
+      // 没送到的那句还是照它再发，刷新以后就不是了。
+      await allow("bypass");
+      await page.route(/\/chat\/send$/, (r) => r.fulfill({ status: 400, contentType: "text/plain", body: "磁盘满了" }), { times: 1 });
+      await box(page).fill("都删掉");
+      await box(page).press("Enter");
+      await expect(box(page)).toHaveValue("都删掉");
+      await expect(asks).toContainText("完全放开");
+      await page.reload();
+      await expect(box(page)).toHaveValue("都删掉");
+      await expect(asks).toContainText("询问"); // 做这条的执行器没有自动这一档，照询问来
+      await expect(page.locator("[data-bypass-banner]")).toHaveCount(0);
+      await allow("bypass");
+      expect((await say(page, "都删掉")).permission_mode).toBe("bypass");
+    });
+
     test(name("它做好的文件显示中文名，点一下就拿到；不给的说为什么"), async ({ page }) => {
       await page.goto("/c");
       await say(page, "写一份手册");
@@ -247,6 +302,33 @@ function flows(entry, width) {
       await button(other, "下载").click();
       await expect(other.getByRole("alert")).toHaveText("这个文件不在允许取用的目录里，请到设备上拿。");
       await capture(page, "files");
+    });
+
+    test(name("写成代码的文件名也能取；不是文件的、不给的、说第二遍的没有按钮"), async ({ page }) => {
+      await page.goto("/c");
+      const asked = page.waitForResponse((r) => /\/sessions\/[^/]+\/files$/.test(r.url()));
+      await say(page, "先说说清单"); // 这时文件还没有，做出来以后再提到就能取
+      await expect(page.locator("[data-turn-answer]").filter({ hasText: "清单会放进" })).toBeVisible();
+      expect((await asked).status()).toBe(200);
+      await expect(page.locator("[data-file-in-code]")).toHaveCount(0);
+      await say(page, "写一份清单");
+      const answer = page.locator("[data-turn-answer]").filter({ hasText: "写在" });
+      const files = answer.locator("[data-file-in-code]");
+      const check = async () => {
+        await expect(files).toHaveCount(4);
+        await expect(answer.locator("code:has(+ [data-file-in-code])")).toHaveText(["清单.md", "清单.md:1", /^\/.+\/清单\.md$/, /^\.\/清单\.md\s*$/]);
+        for (const i of [0, 1, 2, 3]) {
+          const download = page.waitForEvent("download");
+          await files.nth(i).click();
+          const file = await download;
+          expect(file.suggestedFilename()).toBe("清单.md");
+          expect(await readFile(await file.path(), "utf8")).toBe("- 灯");
+        }
+      };
+      await check();
+      await capture(page, "file-in-code");
+      await page.reload();
+      await check();
     });
 
     test(name("带行号的英文名文件，存下来还是原来的名字"), async ({ page }) => {

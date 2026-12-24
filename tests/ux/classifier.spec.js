@@ -242,7 +242,7 @@ for (const entry of ["local", "domain"]) {
       await expect(page).toHaveURL(right);
       await expect(reply(page, "把日期补全")).toBeVisible();
       await page.goto(wrong);
-      await expect(page.getByText(/这句话改到了「核对发布清单/)).toBeVisible();
+      await expect(page.getByText(/「把日期补全」这句改到了「核对发布清单/)).toBeVisible();
       await page.getByRole("link", { name: "已改到另一条对话" }).click();
       await expect(page).toHaveURL(right);
     });

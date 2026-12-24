@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 	"time"
 
@@ -13,7 +12,7 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-// A reminder that nobody said this long after its time is said by Alex himself,
+// If nobody has said a reminder this long after its time, Alex does himself,
 // and one that comes later than this owns up to it.
 const remindGrace = 2 * time.Minute
 
@@ -69,18 +68,24 @@ func waitSpec(ctx context.Context, h *Hub, id domain.TriggerID) (q waitRequest, 
 		return q, err
 	}
 	err = json.Unmarshal([]byte(tr.ScheduleExpr), &q)
-	q.Instruction = tr.Prompt
+	q.Instruction, q.id, q.name = tr.Prompt, tr.ID, tr.Name
 	return q, err
 }
 
-// dueText tells the model that the time is up.
-func dueText(now time.Time, q waitRequest) string {
+// dueText tells the model that the time is up. told says that the owner knows already.
+func dueText(now time.Time, q waitRequest, told bool) string {
 	text := "[Alex 的记录] 到点了。本人之前让你到时候接着做「" + q.Instruction + "」。从停下的地方继续，做过的不重复。"
 	if q.AnswerOnly {
-		text = "[Alex 的记录] 到点了。本人之前让你到时候告诉他「" + q.Instruction + "」。现在就说，像平时聊天那样，一两句就够。"
+		text = "[Alex 的记录] 到点了。本人之前让你到时候告诉他「" + q.Instruction + "」。"
+		if !told {
+			text += "现在就说，像平时聊天那样，一两句就够。"
+		}
 	}
 	if now.Sub(q.At) > remindGrace {
-		text += "原定 " + clock(now, q.At) + "，现在已经 " + clock(now, now) + "，晚了，先说明。"
+		text += "原定 " + clock(now, q.At) + "，现在已经 " + clock(now, now) + "。"
+		if !told {
+			text += "晚了，先说明。"
+		}
 	}
 	if n := q.count(); n != "" {
 		text += "这是" + n + "，说到次数以这个为准。"
@@ -89,9 +94,9 @@ func dueText(now time.Time, q waitRequest) string {
 	case q.last():
 		text += "这是最后一次，不再登记。"
 	case q.Times > 0:
-		text += "先用 " + ownerRequestTool + " 的 wait 登记下一次，" + renewAllowed + "。"
+		text += "先用 " + ownerRequestTool + " 的 wait 登记下一次，then 不用填，" + renewAllowed + "。"
 	default:
-		text += "他要的是反复做的（比如每两分钟一次，直到他说停），就先用 " + ownerRequestTool + " 的 wait 登记下一次，" + renewAllowed + "；只要一次的不登记。"
+		text += "他要的是反复做的（比如每两分钟一次，直到他说停），就先用 " + ownerRequestTool + " 的 wait 登记下一次，then 不用填，" + renewAllowed + "；只要一次的不登记。"
 	}
 	return text + "不提登记、等待、条件、权限模式这些内部的说法。"
 }
@@ -137,6 +142,9 @@ func (c *ownerCall) renew(ctx context.Context, q waitRequest) (store.OwnerReques
 	if q.Nth > maxRenewals {
 		return store.OwnerRequest{}, say.Errorf("这件事已经连着自动登记了 %d 次。要继续得本人再说一声，请现在问他还要不要。", maxRenewals)
 	}
+	if then := strings.TrimSpace(c.q.Then); then != "" && then != q.Instruction {
+		return store.OwnerRequest{}, say.Errorf("没有登记。这一轮只能把「%s」再登记一次，then 不用填。要是想登记的是别的事，它在这里登记不了：不要说已经安排好，如实告诉本人，请他在新对话里再说那一件（飞书里发 /new 加上要说的话）。", inFull(q.Instruction))
+	}
 	c.q.Then, c.q.AnswerOnly, c.q.Times, c.nth, c.tier = q.Instruction, q.AnswerOnly, q.Times, max(q.Nth, 1)+1, q.Permission
 	return c.wait(ctx)
 }
@@ -169,14 +177,45 @@ func endRepeats(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.Ses
 	return err == nil
 }
 
-func andNoMore(text string, over bool) string {
+// afterStop says what becomes of the reminder that a stopped turn was about: the
+// one it was saying does not come again, and the one it had put down still does.
+func afterStop(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.SessionID, turn string) string {
+	if endRepeats(ctx, h, tid, sid, turn) {
+		return say.T("后面的提醒也不再响。")
+	}
+	th, err := h.store.GetThread(ctx, tid)
+	if err != nil || th.MissionID == "" {
+		return ""
+	}
+	c, err := h.store.Control(ctx, th.MissionID)
+	if err != nil || c.WaitID == "" {
+		return ""
+	}
+	if his, err := h.store.WaitSetIn(ctx, c.WaitID, turn); err != nil || !his {
+		return ""
+	}
+	return stillComes(ctx, h, c.WaitID)
+}
+
+// stillComes says that something he asked for earlier has not gone away.
+func stillComes(ctx context.Context, h *Hub, wait domain.TriggerID) string {
+	q, err := waitSpec(ctx, h, wait)
 	switch {
-	case !over:
-		return text
-	case text == say.T("已停止。"):
+	case err != nil:
+		return ""
+	case q.tellsHim():
+		return say.T("%s 的提醒还在，不要了就说一声。", clock(h.now(), q.At))
+	case q.Kind == "time":
+		return say.T("%s 还会接着做，不要了就说一声。", clock(h.now(), q.At))
+	}
+	return say.T("还在等的「%s」没有取消，不要了就说一声。", q.name)
+}
+
+func andThen(text, rest string) string {
+	if text == say.T("已停止。") && rest == say.T("后面的提醒也不再响。") {
 		return say.T("已停止，后面的提醒也不再响。")
 	}
-	return strings.TrimSpace(text + say.T("后面的提醒也不再响。"))
+	return strings.TrimSpace(text + rest)
 }
 
 // moreThanAReminder keeps a mission open once the owner wants more of it.
@@ -190,29 +229,12 @@ func moreThanAReminder(ctx context.Context, h *Hub, mid domain.MissionID) error 
 	return err
 }
 
-// settleReminder closes what was only there to tell the owner something, once
-// that has been said or he does not want it any more. His conversation is as free
-// as before. One that comes again stays, but each time is seen to by itself.
-func settleReminder(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) bool {
-	busy, err := h.store.MissionBusy(ctx, mid)
-	if err != nil || busy {
-		return false
-	}
-	items, err := h.store.ListMissionMailbox(ctx, mid)
-	items = slices.DeleteFunc(items, func(it store.MissionMailboxItem) bool { return it.Others })
-	if err != nil || len(items) > 0 && !reminded(ctx, h, c, items[len(items)-1]) || c.WaitID != "" {
-		return false
-	}
-	_, met, err := h.store.LastWait(ctx, mid)
+// reminderIsOver closes what was only there to tell the owner something. His
+// conversation is as free as before.
+func reminderIsOver(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl, how string) bool {
+	c.Phase, c.Detail, c.Asked, c.AskAt = "review", how, false, time.Time{} // also where nobody could begin with it
+	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
 	if err != nil {
-		return false
-	}
-	c.Detail = say.T("已取消提醒")
-	if met && len(items) > 0 {
-		c.Detail = say.T("已提醒")
-	}
-	c.Phase, c.Asked, c.AskAt = "review", false, time.Time{} // also where nobody could begin with it
-	if c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()}); err != nil {
 		return false
 	}
 	if err = h.store.ChangeMission(ctx, mid, store.MissionChange{Revision: c.Revision, Checked: &[]int{}, Action: "complete", Leave: c.Thread}); err != nil {
@@ -220,42 +242,4 @@ func settleReminder(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 	}
 	h.publishControl(mid)
 	return true
-}
-
-// reminded makes sure that the owner has heard what the last wake was to tell him.
-// If no executor got to say it, Alex does. It reports false as long as one may.
-func reminded(ctx context.Context, h *Hub, c store.MissionControl, last store.MissionMailboxItem) bool {
-	open := last.Status == "pending" || last.Status == "needs_review"
-	if last.Status == "pending" && h.now().Sub(last.EnqueuedAt) < remindGrace {
-		return false // its device may be about to come back
-	}
-	if open && h.store.GiveUpRun(ctx, last.MissionID, last.ID) != nil {
-		return false
-	}
-	if open || last.Status == "failed" {
-		sayReminder(ctx, h, c, last)
-	}
-	return true
-}
-
-// sayReminder tells the owner in his own conversation what an executor was to
-// tell him. Trying again does not say it twice.
-func sayReminder(ctx context.Context, h *Hub, c store.MissionControl, item store.MissionMailboxItem) {
-	th, err := h.store.GetThread(ctx, c.Thread)
-	if err != nil {
-		return
-	}
-	text := say.T("到点了，提醒你：%s", inFull(item.Instruction))
-	if q, err := waitSpec(ctx, h, item.WaitID); err == nil && q.count() != "" {
-		text += say.T("（%s）", q.count())
-		if !q.last() && c.WaitID == "" {
-			text += "\n\n" + say.T("后面的几次先停了，要接着提醒就说一声。")
-		}
-	}
-	_, err = h.store.AppendMessage(ctx, domain.Message{ID: domain.MessageID("msg_remind_" + item.ID), ChatID: th.ChatID, ThreadID: th.ID,
-		SenderType: "system", SenderID: receiptSender, Direction: "internal", Content: text})
-	followUpInFeishu(ctx, h, th.ID, "remind-"+item.ID, text)
-	if err == nil {
-		letSessionGo(ctx, h, item.SessionID) // how that turn ended is of no use to him
-	}
 }

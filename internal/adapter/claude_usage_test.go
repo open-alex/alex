@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/open-alex/alex/internal/protocol"
@@ -35,7 +36,7 @@ func TestClaudeKilledTurnSaysWhatItTookIn(t *testing.T) {
 	} {
 		used := claudeUsed(t, "cat <<'EOF'\n"+turns[i]+"EOF\nkill -9 $$")
 		want.SessionID, want.Kind, want.Model, want.PrefixReused = "ses", "usage", "claude-model-replay", true
-		if len(used) != 1 || used[0] != want {
+		if len(used) != 1 || !reflect.DeepEqual(used[0], want) {
 			t.Errorf("turn %d: %+v\nwant one report: %+v", i+1, used, want)
 		}
 	}

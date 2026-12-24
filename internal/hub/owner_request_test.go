@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -786,17 +787,24 @@ func TestFeishuCardSaysWhatWasDone(t *testing.T) {
 	}, "the receipt to reach Feishu")
 }
 
-func sentToFeishu(mock *mockFeishuOpenAPI, texts ...string) (n int) {
-	for _, c := range mock.snapshotCalls() {
-		all := true
-		for _, text := range texts {
-			all = all && strings.Contains(c.Body, text)
+// sentToFeishu counts the messages with all the texts in them. A card counts
+// once: one that was opened with the words has them again when it is closed.
+func sentToFeishu(mock *mockFeishuOpenAPI, texts ...string) int {
+	const cards = "/open-apis/cardkit/v1/cards"
+	sent, opened := map[string]bool{}, 0
+	for i, c := range mock.snapshotCalls() {
+		where := fmt.Sprint(i)
+		if c.Path == cards {
+			opened++
+			where = fmt.Sprintf("card_ck_%d", opened)
+		} else if card, ok := strings.CutPrefix(c.Path, cards+"/"); ok {
+			where, _, _ = strings.Cut(card, "/")
 		}
-		if all {
-			n++
+		if !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(c.Body, text) }) {
+			sent[where] = true
 		}
 	}
-	return n
+	return len(sent)
 }
 
 // Nobody writes a message when a condition comes true or fails to, so nothing
@@ -812,15 +820,20 @@ func TestWhatAWaitLeadsToReachesFeishu(t *testing.T) {
 		asks(t, h, cmd, args)
 		mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "好的"}))
 		mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
-		waitForCondition(t, 5*time.Second, func() bool { return mustThread(t, h, cmd.ThreadID).Status == "completed" }, "the first turn to end")
+		waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), cmd.ThreadID) }, "the first turn to end")
 		return cmd.ThreadID
 	}
 	arrives := func(t *testing.T, h *Hub, mock *mockFeishuOpenAPI, texts ...string) {
 		t.Helper()
-		for range 3 { // sending again must not repeat it
+		drain := func() {
 			if _, err := h.DrainOutboxOnce(t.Context()); err != nil {
 				t.Fatal(err)
 			}
+		}
+		// The end of the first turn may be what takes the next step, at its own pace.
+		waitForCondition(t, 5*time.Second, func() bool { drain(); return sentToFeishu(mock, texts...) > 0 }, texts[0])
+		for range 3 { // sending again must not repeat it
+			drain()
 		}
 		if n := sentToFeishu(mock, texts...); n != 1 {
 			t.Fatalf("%q reached Feishu %d times", texts, n)
@@ -843,9 +856,41 @@ func TestWhatAWaitLeadsToReachesFeishu(t *testing.T) {
 		h.tickControls(t.Context())
 		wake := mac.dispatched(2)
 		mac.event(wake.SessionID, protocol.EventSessionError, ending(wake, map[string]any{"error_class": "quota_exhausted", "message": "usage limit reached"}))
-		waitForCondition(t, 5*time.Second, func() bool { return mustThread(t, h, wake.ThreadID).MissionID == "" }, "the reminder to be over")
-		arrives(t, h, mock, "到点了，提醒你：继续整理日志")
+		waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), wake.ThreadID) }, "the turn to end")
+		h.tickControls(t.Context())
+		arrives(t, h, mock, "到点了：继续整理日志", "这次没跑成")
 	})
+	for name, stuck := range map[string]bool{"执行器卡住时的提醒": true, "对话正忙时的提醒": false} {
+		t.Run(name, func(t *testing.T) {
+			h, mac, mock := feishuDesk(t)
+			setup(t, h, mac, map[string]any{"until": "time", "seconds": 120, "answer_only": true})
+			if !stuck {
+				tellFeishu(t, h, "om_2", "先讲个故事")
+			}
+			for range 2 {
+				setTestNow(h, h.now().Add(130*time.Second))
+				h.tickControls(t.Context())
+			}
+			answers := func(cmd protocol.DispatchCommandParams, text string) {
+				mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": text}))
+				mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+				waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), cmd.ThreadID) }, "the turn to end")
+			}
+			cmd := mac.dispatched(2)
+			arrives(t, h, mock, "到点了：继续整理日志")
+			if !stuck {
+				answers(cmd, "从前有座山")
+				arrives(t, h, mock, "从前有座山")
+				h.tickControls(t.Context())
+				cmd = mac.dispatched(3)
+			}
+			answers(cmd, "日志整理好了")
+			arrives(t, h, mock, "日志整理好了")
+			setTestNow(h, h.now().Add(time.Hour))
+			h.tickControls(t.Context())
+			arrives(t, h, mock, "到点了：继续整理日志")
+		})
+	}
 	t.Run("没能开始的活", func(t *testing.T) {
 		h, mac, mock := feishuDesk(t)
 		setup(t, h, mac, map[string]any{"until": "time", "seconds": 120})

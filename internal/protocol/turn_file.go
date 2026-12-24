@@ -16,6 +16,9 @@ type TurnFileParams struct {
 	SessionID domain.SessionID `json:"session_id"`
 	Path      string           `json:"path"`
 	Offset    int64            `json:"offset,omitempty"`
+	// Among asks which of these name a file that can be fetched, instead of
+	// fetching one. A device with an older Alex refuses it: there is no path.
+	Among []string `json:"among,omitempty"`
 }
 
 type TurnFileResult struct {
@@ -23,4 +26,5 @@ type TurnFileResult struct {
 	Size     int64     `json:"size"`
 	Modified time.Time `json:"modified"`
 	Data     []byte    `json:"data,omitempty"`
+	There    []string  `json:"there,omitempty"`
 }

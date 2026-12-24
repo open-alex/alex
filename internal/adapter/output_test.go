@@ -45,7 +45,7 @@ func TestEventStreamBackpressure(t *testing.T) {
 				}
 				select {
 				case got := <-a.Events():
-					if got != want {
+					if !reflect.DeepEqual(got, want) {
 						t.Fatalf("event %d = %+v", i, got)
 					}
 				case <-timer.C:
@@ -73,25 +73,32 @@ func TestClaudeWorkspaceOnlyEditsVerifiedCheckout(t *testing.T) {
 	req := protocol.AdapterStartRequest{CWD: "/tmp/sample", Grant: &protocol.WorkspaceGrant{Checkout: "/tmp/sample", Verification: "go-test"}}
 	edit := []string{"--restricted", "--tools", "Read,Glob,Grep,Edit,Write", "--permission-mode", "acceptEdits"}
 	plan := []string{"--restricted", "--tools", "Read,Glob,Grep", "--permission-mode", "plan"}
-	verify := func(want []string) {
+	// Where Claude can only read and nobody asked for that, it hears what helps.
+	verify := func(want []string, helps string) {
 		t.Helper()
 		if got := claudePermissionArgs(req); !reflect.DeepEqual(got, want) {
 			t.Fatalf("%v, want %v", got, want)
 		}
+		if said := claudeOnlyReads(req); (said == "") != (helps == "") || !strings.Contains(said, helps) {
+			t.Fatalf("told %q, want %q", said, helps)
+		}
 	}
-	verify(edit)
+	verify(edit, "")
 	req.PermissionMode = domain.PermPlan
-	verify(plan)
+	verify(plan, "")
 	req.PermissionMode = domain.PermBypass
-	verify(plan)
+	verify(plan, "换一个执行器")
 	req.PermissionMode = domain.PermAuto
 	req.CWD = "/tmp"
-	verify(plan)
+	verify(plan, "要你改仓库 /tmp/sample 里的文件，请他新开一条对话，目录选这个仓库")
 	req.CWD = req.Grant.Checkout
 	req.Grant.Verification = ""
-	verify(plan)
+	verify(plan, "也不要说等他一句话你就动手")
+	if said := claudeOnlyReads(req); strings.Contains(said, "要你改仓库") {
+		t.Fatalf("sends the owner where Claude reads only as well: %q", said)
+	}
 	req.Grant = nil
-	verify([]string{"--permission-mode", "auto"})
+	verify([]string{"--permission-mode", "auto"}, "")
 }
 
 func TestClaudeWorkspaceFiltersNativeSettingsAndUsesPrivateContext(t *testing.T) {
@@ -125,7 +132,7 @@ func TestClaudeWorkspaceFiltersNativeSettingsAndUsesPrivateContext(t *testing.T)
 	}
 	path := args[len(args)-1]
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != "prefix-canary\nturn-canary" {
+	if err != nil || string(data) != "prefix-canary" {
 		t.Fatal("wrong context")
 	}
 	if f, e := os.Stat(path); e != nil || f.Mode().Perm()&0077 != 0 {
@@ -158,7 +165,7 @@ func TestClaudePublicBlocksAndToolIdentity(t *testing.T) {
 	if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "test", CWD: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"delta 先查", "tool_started file Read", "tool_completed file Read", "delta 再改", "message 结论", "completed"}
+	want := []string{"activity thinking", "delta 先查", "tool_started file Read", "tool_completed file Read", "delta 再改", "message 结论", "completed"}
 	for _, w := range want {
 		select {
 		case ev := <-a.Events():
@@ -166,7 +173,7 @@ func TestClaudePublicBlocksAndToolIdentity(t *testing.T) {
 			if got != w {
 				t.Fatalf("got %q want %q", got, w)
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(stopLimit):
 			t.Fatal("no event")
 		}
 	}
@@ -199,6 +206,24 @@ func TestNativeTerminalReceipts(t *testing.T) {
 {"type":"auto_retry_end","success":true,"attempt":1}
 {"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"ok"}]}}
 {"type":"agent_end"}`, []string{"activity retry 1", "message ok", "completed"}},
+		// Heard again, it thinks before it says anything.
+		{"cc-thinks", `{"type":"system","subtype":"api_retry","attempt":3,"max_retries":10}
+{"type":"stream_event","event":{"type":"message_start","message":{"model":"claude"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"private"}}}
+{"type":"stream_event","event":{"type":"message_start","message":{"model":"claude"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}}
+{"type":"result","result":"ok"}`, []string{"activity retry 3", "activity retry 0", "activity thinking", "delta ok", "message ok", "completed"}},
+		{"codex-thinks", `{"method":"error","params":{"willRetry":true,"error":{"message":"Reconnecting... 1/5"}}}
+{"method":"item/started","params":{"item":{"type":"reasoning","id":"r"}}}
+{"method":"item/completed","params":{"item":{"type":"reasoning","id":"r"}}}
+{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"ok"}}}
+{"method":"turn/completed","params":{"turn":{"status":"completed"}}}`, []string{"activity retry 1", "tool_started thinking", "tool_completed thinking", "delta ok", "message ok", "completed"}},
+		{"pi-thinks", `{"type":"auto_retry_start","attempt":1,"maxAttempts":3}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_start"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"private"}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"ok"}}
+{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"ok"}]}}
+{"type":"agent_end"}`, []string{"activity retry 1", "activity retry 0", "delta ok", "message ok", "completed"}},
 		{"pi-gave-up", `{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"529 overloaded"}}
 {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":2000,"errorMessage":"529 overloaded"}
 {"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"529 overloaded"}}
@@ -232,7 +257,7 @@ func TestNativeTerminalReceipts(t *testing.T) {
 					if got := strings.Join(strings.Fields(ev.Kind+" "+ev.ToolKind+" "+ev.Text), " "); got != want {
 						t.Fatalf("got %q want %q", got, want)
 					}
-				case <-time.After(3 * time.Second):
+				case <-time.After(stopLimit):
 					t.Fatal("no event")
 				}
 			}

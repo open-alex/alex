@@ -73,9 +73,11 @@ type place struct {
 // reachable lists the latest conversations a sentence may go to, latest first.
 func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place, error) {
 	live, err := h.store.LiveTurns(ctx, "")
-	if err != nil {
+	again, e := yetToBegin(ctx, h, "")
+	if err = cmp.Or(err, e); err != nil {
 		return nil, err
 	}
+	live = append(live, again...)
 	route := req.feishuRoute
 	var threads, here []domain.Thread // here is what was said in this Feishu chat before
 	if route == nil {
@@ -157,7 +159,7 @@ func saidHere(ctx context.Context, h *Hub, route *OutboxPayload, limit int) ([]d
 // and what he points at.
 func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Thread, live []store.Delivery, most int) ([]domain.Thread, error) {
 	threads := slices.Clone(here)
-	pointed := []domain.ThreadID{domain.ThreadID(threadIDRe.FindString(req.Prompt)), req.quoted.thread()}
+	pointed := append(req.quoted.about(), domain.ThreadID(threadIDRe.FindString(req.Prompt)), req.quoted.thread())
 	more := slices.Clone(pointed)
 	if req.feishuRoute.ChatType == "p2p" && h.verifiedOwner(ctx, req.ownerBinding) {
 		page, err := h.store.ListPageThreads(ctx, most)
@@ -319,6 +321,8 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	log.Message, log.Permission = req.ExternalMsgID, req.PermissionMode
 
 	choice, why := pointed(req, places)
+	var asked store.Route // what Alex had just asked
+	var question RouteQuestion
 	mine := ownWords(ctx, h, req)
 	if q := req.quoted; q != nil && (mine || choice != "") {
 		q.text = quoteForModel(ctx, h, q.Message)
@@ -336,7 +340,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		// What others can read is no place for a guess, and what they wrote
 		// there is not for the classifier to go by.
 		near := nearest(slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared || p.aside && !p.running }), 8)
-		if ask := whichQuoted(req, near); ask != nil && mine {
+		if ask := whichQuoted(req, places); ask != nil && mine {
 			log.By, log.Choice, log.Sure = byRule, "quote", 0
 			return askWhere(ctx, h, req, log, places, *ask)
 		}
@@ -406,6 +410,10 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 					log.Choice = decide.Say + "_" + string(near[k].ID)
 				}
 				choice, why = log.Choice, say.T("按意思判断")
+				if just.In == decide.Which {
+					asked, question = lastUnanswered(ctx, h)
+					req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt) + askedBefore(question)
+				}
 			}
 		}
 	}
@@ -414,7 +422,11 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		log.By, log.Sure = byRule, 0
 	}
 	log.Choice = choice
-	return carryOut(ctx, h, req, log, places, why)
+	res, err := carryOut(ctx, h, req, log, places, why)
+	if verb, _ := decide.Target(choice); err == nil && verb == decide.Say && question.ID != "" {
+		answeredInWords(ctx, h, asked, question, choice)
+	}
+	return res, err
 }
 
 // carryOut does what was chosen and keeps a record of it.
@@ -430,10 +442,16 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 	}
 	res := SendResult{RouteAction: "new_session"}
 	var err error
-	small := verb == decide.Chat
+	small := verb == decide.Chat || verb == decide.Recap
 	if small {
-		why, req.title = say.T("随口一问，放在闲聊里"), say.T("闲聊")
-		if tid, err = smallTalk(ctx, h, places); err != nil {
+		within := feishuWarmWindow
+		if verb == decide.Recap {
+			why, within = say.T("回顾做过的事"), time.Hour
+			req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt) + recapPrompt(h.now())
+		} else {
+			why, req.title = say.T("随口一问，放在闲聊里"), say.T("闲聊")
+		}
+		if tid, err = ongoing(ctx, h, places, verb, within); err != nil {
 			return res, err
 		}
 		if verb = decide.New; tid != "" {
@@ -454,6 +472,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 	case decide.Overall:
 		res, err = answerProgress(ctx, h, req, "", nil)
 	case decide.Say, decide.New:
+		req.modelPrompt += quotedFrom(ctx, h, req, tid)
 		action := "new_session"
 		if verb == decide.Say {
 			action = "append_warm"
@@ -470,7 +489,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			}
 		}
 		req.PermissionMode = turnTier(ctx, h, req, log.At)
-		if verb == decide.New && !small { // small talk needs no project
+		if verb == decide.New && !small { // neither small talk nor a look back is work in a project
 			if err = inDefaultProject(ctx, h, &req); err != nil {
 				return SendResult{}, err
 			}
@@ -500,16 +519,16 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 	return res, nil
 }
 
-// smallTalk is the conversation that small talk goes on in: one that began with
-// it, is not busy and was used within a day. What has become a goal of its own
-// is no longer small talk.
-func smallTalk(ctx context.Context, h *Hub, places []place) (domain.ThreadID, error) {
-	began, err := h.store.ThreadsBegunBy(ctx, decide.Chat)
+// ongoing is the conversation that small talk goes on in, or a look back: one that
+// began with it, is not busy and was used lately. What has become a goal of its own
+// is neither any longer.
+func ongoing(ctx context.Context, h *Hub, places []place, kind string, within time.Duration) (domain.ThreadID, error) {
+	began, err := h.store.ThreadsBegunBy(ctx, kind)
 	if err != nil {
 		return "", err
 	}
 	for _, p := range places {
-		if began[p.ID] && p.MissionID == "" && !p.running && !p.shared && h.now().Sub(p.UpdatedAt) <= feishuWarmWindow {
+		if began[p.ID] && p.MissionID == "" && !p.running && !p.shared && h.now().Sub(p.UpdatedAt) <= within {
 			return p.ID, nil
 		}
 	}
@@ -523,9 +542,14 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 	}
 	res := SendResult{RouteAction: "stopped", StatusText: say.T("现在没有在跑的任务。")}
 	said, failures := make([]string, len(running)), make([]error, len(running))
+	routes := make([]OutboxPayload, len(running))
 	var all sync.WaitGroup // none of them waits for another to end
 	for i, id := range running {
 		copied := req
+		if req.feishuRoute != nil {
+			routes[i] = *req.feishuRoute
+			copied.feishuRoute = &routes[i]
+		}
 		all.Go(func() {
 			one, err := stopOne(ctx, h, copied, id, nil)
 			if failures[i] = err; err != nil {
@@ -536,6 +560,11 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 		req.ExternalMsgID = "" // the message is one, its copies are not it
 	}
 	all.Wait()
+	if route := req.feishuRoute; route != nil {
+		for _, r := range routes {
+			route.Stops = append(route.Stops, r.Stops...)
+		}
+	}
 	failed := cmp.Or(failures...)
 	if len(said) > 0 {
 		th, err := h.store.GetThread(ctx, running[len(running)-1])
@@ -556,6 +585,7 @@ type RouteQuestion struct {
 	Said    string        `json:"said"`
 	Text    string        `json:"text"`
 	Options []RouteOption `json:"options"`
+	Passed  bool          `json:"passed,omitempty"` // the owner has said something else since
 }
 
 type RouteOption struct {
@@ -613,7 +643,7 @@ func asking(a decide.Answer, real func(string) string, places, near []place, las
 		verb, id := decide.Target(choice)
 		label := map[string]string{
 			decide.Say: say.T("接着说「%s」", title[id]), decide.Stop: say.T("停掉「%s」", title[id]), decide.StopAll: say.T("%d 件全部停下", all),
-			decide.Overall: say.T("看全部进度"), decide.Chat: say.T("只是随口一问"), decide.New: say.T("当成一件新的事"),
+			decide.Overall: say.T("看全部进度"), decide.Recap: say.T("说说做过哪些事"), decide.Chat: say.T("只是随口一问"), decide.New: say.T("当成一件新的事"),
 		}[verb]
 		if label != "" && (verb != decide.Say || !aside[id]) && len(q.Options) < 6 && !slices.ContainsFunc(q.Options, func(o RouteOption) bool { return o.Choice == choice }) {
 			q.Options = append(q.Options, RouteOption{choice, label})
@@ -677,6 +707,11 @@ func asking(a decide.Answer, real func(string) string, places, near []place, las
 		if slices.Contains(keep, choice) {
 			add(choice)
 		}
+	}
+	if verb == decide.Which && slices.ContainsFunc(places, func(p place) bool {
+		return !p.shared && !p.aside && !slices.ContainsFunc(near, func(n place) bool { return n.ID == p.ID })
+	}) {
+		q.Options = append(q.Options, RouteOption{decide.Recap, say.T("不在这里面，找找更早的")})
 	}
 	add(decide.New)
 	return q
@@ -818,10 +853,11 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 	}
 	if verb, _ := decide.Target(choice); verb == decide.Stop || verb == decide.StopAll {
 		live, err := h.store.LiveTurns(ctx, "")
-		if err != nil {
+		again, e := yetToBegin(ctx, h, "")
+		if err = cmp.Or(err, e); err != nil {
 			return SendResult{}, req, err
 		}
-		left := meant(ctx, h, w, log.At, live)
+		left := meant(ctx, h, w, log.At, append(live, again...))
 		for i := range places {
 			places[i].running = slices.ContainsFunc(left, func(d store.Delivery) bool { return d.Item.ThreadID == places[i].ID })
 		}

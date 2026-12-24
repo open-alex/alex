@@ -26,7 +26,7 @@ func replyTo(ctx context.Context, h *Hub, route OutboxPayload) *feishuReply {
 		OriginMessageID: route.ReplyTo,
 		ChatType:        route.ChatType,
 		FeishuThreadID:  route.FeishuThreadID,
-		WebBaseURL:      h.getPublicHubURL(),
+		WebBaseURL:      webBase(h),
 		LinkOpenMode:    feishuLinkOpenSidebarSemi,
 		Restricted:      route.BotScope != "" || route.ChatType != "p2p",
 	}}
@@ -37,7 +37,12 @@ func (r *feishuReply) answer(ctx context.Context, cfg domain.FeishuConfig, res S
 	switch res.RouteAction {
 	case "ask":
 		r.ask(ctx, res.Asking)
-	case "stopped", "held":
+	case "dropped":
+		r.leave(ctx)
+	case "stopped":
+		r.link(ctx, res)
+		r.showStop(ctx, res)
+	case "held":
 		// "继续" picks its conversation from these rows, and what was just
 		// stopped is one. An answer about progress is not.
 		r.link(ctx, res)
@@ -47,6 +52,16 @@ func (r *feishuReply) answer(ctx context.Context, cfg domain.FeishuConfig, res S
 	default:
 		r.follow(ctx, cfg, res)
 	}
+}
+
+// leave takes the mark off a message that gets no answer of its own.
+func (r *feishuReply) leave(ctx context.Context) {
+	ctx = context.WithoutCancel(ctx)
+	if rich, ok := r.client.(FeishuRichClient); ok {
+		r.mark(ctx, rich, FeishuReactionStopped)
+	}
+	_, _ = r.h.store.PatchOutbox(ctx, r.id, map[string]any{"kept": nil})
+	_, _ = r.h.store.UpdateOutboxStatus(ctx, r.id, "canceled", 0)
 }
 
 func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) (*feishuReply, error) {
@@ -59,7 +74,9 @@ func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev Fe
 	if ev.bot == nil && ev.ChatType == "p2p" && ev.SenderID != "" && ev.SenderID == cfg.OwnerOpenID && ev.ownerBinding == feishuOwnerBinding(cfg) {
 		r.route.OwnerScope = ev.ownerBinding
 	}
-	payload, err := json.Marshal(r.route)
+	kept := r.route
+	kept.Kept = keepEvent(ev)
+	payload, err := json.Marshal(kept)
 	if err != nil {
 		return nil, err
 	}
@@ -92,14 +109,15 @@ func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread dom
 	err := say.Errorf("机器人没有连上")
 	if rich, ok := r.client.(FeishuRichClient); ok {
 		r.target.ThreadID = string(thread)
-		r.h.feishuLive.reactions.keep(r.route.ReplyTo, r.id, "")
-		err = r.h.feishuLive.DeliverInstantReply(ctx, rich, r.target, state, text, r.key, buttons...)
+		r.h.feishuLive.reactions.keep(r.route.ReplyTo, r.id, feishuMark(ctx, r.h, r.id))
+		r.route.Card, err = r.h.feishuLive.DeliverInstantReply(ctx, rich, r.target, state, text, r.key, buttons...)
 	} else if r.client != nil {
 		err = r.client.ReplyMessage(ctx, r.route.ChatID, r.route.ReplyTo, text)
 	}
 	if err == nil {
-		_, err = r.h.store.UpdateOutboxStatus(ctx, r.id, "sent", 0)
+		err = r.said(ctx, state == FeishuTurnStateRunning)
 	} else {
+		r.route.Stops = nil // the words sent later are the last ones
 		feishuLog("消息 %s 的回复没有送到，稍后再送: %v", r.route.ReplyTo, err)
 		if len(buttons) > 0 { // what is sent later is plain text
 			text += say.T("\n\n到网页首页点选：%s", webBase(r.h))
@@ -111,6 +129,16 @@ func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread dom
 	if err != nil {
 		feishuLog("消息 %s 的回复没记下来: %v", r.route.ReplyTo, err)
 	}
+}
+
+// said notes which card answers the message. The row stays open while there is
+// more to come on that card.
+func (r *feishuReply) said(ctx context.Context, more bool) error {
+	_, err := r.h.store.PatchOutbox(ctx, r.id, OutboxPayload{Card: r.route.Card, Stops: r.route.Stops, About: r.route.About})
+	if err == nil && !more {
+		_, err = r.h.store.UpdateOutboxStatus(ctx, r.id, "sent", 0)
+	}
+	return err
 }
 
 // fail answers a message that started nothing. A group only learns that; the

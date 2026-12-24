@@ -56,7 +56,8 @@ type Daemon struct {
 	activeCommands map[domain.SessionID]string
 	dirSlots       chan struct{}
 	jobs           sync.WaitGroup
-	steering       sync.Map // a lock per session
+	lines          sync.Map      // a lock for each kind of request to a session
+	files          chan struct{} // closed when the last request about files is done
 	cfg            DaemonConfig
 	journal        *Journal
 	closed         bool
@@ -64,6 +65,8 @@ type Daemon struct {
 	beat, silence  time.Duration
 	startLimit     time.Duration
 	recheck        time.Duration
+
+	git gitSeen
 
 	mu         sync.Mutex
 	runCtx     context.Context
@@ -123,7 +126,7 @@ func (d *Daemon) Watchdog() *Watchdog { return d.watchdog }
 func (d *Daemon) SocketPath(sid domain.SessionID) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if a, ok := d.access[sid]; ok {
+	if a := d.access[sid]; a.socket != nil {
 		return a.socket.Path()
 	}
 	return ""
@@ -131,13 +134,23 @@ func (d *Daemon) SocketPath(sid domain.SessionID) string {
 
 type sessionAccess struct {
 	harness    domain.HarnessKind
-	socket     *UDSServer
+	begun      chan struct{}      // closed once the executor has the turn, or nobody ever will
+	giveUp     context.CancelFunc // ends the wait for its files
+	socket     *UDSServer         // from when it is about to begin
 	roots      []string
+	dir        string // where it works, if the Hub did not say
 	readOnly   bool
 	stopped    bool // the owner asked for this turn to end
 	stuck      bool // its CLI never got going and is being ended
 	checkpoint bool
 	change     *protocol.ProjectChange
+}
+
+func (a sessionAccess) end() {
+	a.giveUp()
+	if a.socket != nil {
+		_ = a.socket.Close()
+	}
 }
 
 func (d *Daemon) checkFileAccess(sid domain.SessionID, path string, roots []string, write bool) error {
@@ -163,7 +176,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 	d.mu.Lock()
 	d.closed = true
 	for id, a := range d.access {
-		_ = a.socket.Close()
+		a.end()
 		delete(d.access, id)
 	}
 	ads := make([]protocol.HarnessAdapter, 0, len(d.cfg.Adapters))
@@ -388,6 +401,8 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Harnesses:        d.availableHarnesses(harnesses),
 		LastNodeEventSeq: lastSeq,
 		ActiveSessionIDs: activeAtRegister,
+		StartedAt:        programStarted,
+		BootedAt:         bootedAt(),
 	})
 	if err := d.writeWire(ctx, c, protocol.WireMessage{
 		ID:     regID,
@@ -524,26 +539,13 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		}
 		// Dispatches are single-flight per session. Never acknowledge another
 		// command as accepted or replace a running turn's listener or receipt.
-		d.mu.Lock()
-		_, running := d.access[p.SessionID]
-		closed := d.closed
-		d.mu.Unlock()
-		if running || closed {
+		busy, err := d.accept(ctx, p)
+		if busy {
 			return d.writeWire(ctx, c, protocol.WireMessage{
-				ID: msg.ID, Error: &protocol.WireError{Code: -32003, Message: "session busy or node stopping"},
+				ID: msg.ID, Error: &protocol.WireError{Code: protocol.CodeBusy, Message: "session busy or node stopping"},
 			})
 		}
-		dup, err := d.journal.TryRecordInboundCommand(ctx, p.CommandID, string(p.SessionID), protocol.MethodDispatchCommand)
-		if err != nil {
-			return err
-		}
-		if dup {
-			return nil
-		}
-		d.mu.Lock()
-		d.activeCommands[p.SessionID] = p.CommandID
-		d.mu.Unlock()
-		d.execDispatch(ctx, p)
+		return err
 
 	case protocol.MethodSteerTurn:
 		var p protocol.SteerTurnParams
@@ -552,18 +554,15 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		}
 		// The executor takes its time to answer, and a stop has to get past it.
 		// Asked twice, the second waits for what became of the first.
-		go func() {
-			line, _ := d.steering.LoadOrStore(p.SessionID, &sync.Mutex{})
-			line.(*sync.Mutex).Lock()
-			defer line.(*sync.Mutex).Unlock()
+		go d.oneAtATime("words "+string(p.SessionID), func() {
 			_ = d.report(ctx, c, msg.ID, d.journal.once(ctx, p.CommandID, p.SessionID, msg.Method, func() error {
-				ad := d.adapterForSession(p.SessionID)
+				ad := d.begunTurn(ctx, p.SessionID)
 				if ad == nil {
 					return errNotRunning
 				}
 				return ad.Steer(ctx, p.SessionID, p.Prompt)
 			}))
-		}()
+		})
 
 	case protocol.MethodInterruptTurn:
 		var p protocol.InterruptTurnParams
@@ -579,9 +578,19 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
 			return nil
 		}
-		return d.report(ctx, c, msg.ID, d.journal.once(ctx, string(p.ApprovalID), p.SessionID, msg.Method, func() error {
-			return d.resolveApproval(ctx, p)
-		}))
+		// It goes before a stop that comes right behind it. But an executor that hangs
+		// may never take it, and that is no reason to keep the stop waiting.
+		done := make(chan struct{})
+		go d.oneAtATime("approval "+string(p.SessionID), func() {
+			defer close(done)
+			_ = d.report(ctx, c, msg.ID, d.journal.once(ctx, string(p.ApprovalID), p.SessionID, msg.Method, func() error {
+				return d.resolveApproval(ctx, p)
+			}))
+		})
+		select {
+		case <-done:
+		case <-time.After(approvalWait):
+		}
 
 	case protocol.MethodAckEvents:
 		var p protocol.AckEventsParams
@@ -624,107 +633,17 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	case protocol.MethodTurnFile:
 		go d.serveTurnFile(ctx, c, msg)
 	case protocol.MethodNodeFSRead:
-		var p protocol.NodeFSReadParams
-		if err := json.Unmarshal(msg.Params, &p); err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: &protocol.WireError{Code: -32602, Message: "invalid fs_read params: " + err.Error()},
-			})
-			return nil
-		}
-		if err := d.checkFileAccess(p.SessionID, p.Path, p.ScopeRoots, false); err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: wireError(-32001, err),
-			})
-			return nil
-		}
-		res, err := ReadFileScoped(p.Path, p.ScopeRoots, p.MaxBytes)
-		if err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: wireError(-32002, err),
-			})
-			return nil
-		}
-		resBytes, _ := json.Marshal(res)
-		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
-
+		aside(ctx, d, c, msg, d.readFile)
 	case protocol.MethodNodeFSWrite:
-		var p protocol.NodeFSWriteParams
-		if err := json.Unmarshal(msg.Params, &p); err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: &protocol.WireError{Code: -32602, Message: "invalid fs_write params: " + err.Error()},
-			})
-			return nil
-		}
-		if err := d.checkFileAccess(p.SessionID, p.Path, p.ScopeRoots, true); err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: wireError(-32001, err),
-			})
-			return nil
-		}
-		res, err := WriteFileScoped(p.Path, p.Content, p.ScopeRoots)
-		if err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: wireError(-32002, err),
-			})
-			return nil
-		}
-		resBytes, _ := json.Marshal(res)
-		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
-
+		aside(ctx, d, c, msg, d.writeFile)
 	case protocol.MethodNodeGitSnapshot:
-		var p protocol.NodeGitSnapshotParams
-		if err := json.Unmarshal(msg.Params, &p); err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: &protocol.WireError{Code: -32602, Message: "invalid git_snapshot params: " + err.Error()},
-			})
-			return nil
-		}
-		ref, commit, err := SnapshotTurnRef(ctx, p.Dir, string(p.SessionID), p.TurnNo)
-		if err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: wireError(-32003, err),
-			})
-			return nil
-		}
-		resBytes, _ := json.Marshal(protocol.NodeGitSnapshotResult{Ref: ref, Commit: commit})
-		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
-
+		aside(ctx, d, c, msg, snapshotFiles(ctx))
 	case protocol.MethodNodeGitUndo:
-		var p protocol.NodeGitUndoParams
-		if err := json.Unmarshal(msg.Params, &p); err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: &protocol.WireError{Code: -32602, Message: "invalid git_undo params: " + err.Error()},
-			})
-			return nil
-		}
-		res, err := UndoTurn(ctx, p.Dir, string(p.SessionID), p.Ref, p.Force)
-		if err != nil {
-			code := -32003
-			if errors.Is(err, ErrUndoDirtyWorktree) {
-				code = -32009
-			}
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: wireError(code, err),
-			})
-			return nil
-		}
-		resBytes, _ := json.Marshal(protocol.NodeGitUndoResult{
-			RestoredRef: res.RestoredRef,
-			TurnIndex:   res.TurnIndex,
-			Summary:     res.Summary,
-		})
-		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
-
+		aside(ctx, d, c, msg, undoFiles(ctx))
+	case protocol.MethodNodeGitListRefs:
+		aside(ctx, d, c, msg, turnRefs(ctx))
+	case protocol.MethodNodeWorkdirInfo:
+		go answer(ctx, d, c, msg, lookAtDir(ctx))
 	case protocol.MethodAskOnce:
 		go d.serveAskOnce(ctx, c, msg)
 	case collab.Method, collab.ModelMethod:
@@ -748,45 +667,6 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		default:
 			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(-32003, say.Errorf("目录查询繁忙，请稍后重试"))})
 		}
-	case protocol.MethodNodeWorkdirInfo:
-		var info protocol.WorkdirInfo
-		if err := json.Unmarshal(msg.Params, &info); err != nil || info.Dir == "" {
-			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32602, Message: "directory required"}})
-		}
-		dir, err := filepath.Abs(inHome(info.Dir))
-		if err != nil {
-			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32602, Message: "invalid directory"}})
-		}
-		if canonical, e := filepath.EvalSymlinks(dir); e == nil {
-			dir = canonical
-		}
-		info.Dir = dir
-		info.GitRoot, _ = ProbeGitRoot(ctx, dir)
-		there := isDir(dir)
-		info.Exists = &there
-		result, _ := json.Marshal(info)
-		return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: result})
-
-	case protocol.MethodNodeGitListRefs:
-		var p protocol.NodeGitListRefsParams
-		if err := json.Unmarshal(msg.Params, &p); err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: &protocol.WireError{Code: -32602, Message: "invalid git_list_refs params: " + err.Error()},
-			})
-			return nil
-		}
-		refs, err := ListTurnRefs(ctx, p.Dir, string(p.SessionID))
-		if err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: wireError(-32003, err),
-			})
-			return nil
-		}
-		resBytes, _ := json.Marshal(protocol.NodeGitListRefsResult{Refs: refs})
-		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
-
 	case protocol.MethodNodeRefreshCatalog:
 		go func() { // a CLI that does not answer takes its time
 			d.refreshHarnesses(ctx)
@@ -837,11 +717,23 @@ func (d *Daemon) interrupt(ctx context.Context, sid domain.SessionID) error {
 	}
 	ad := d.cfg.Adapters[a.harness]
 	d.mu.Unlock()
-	if !running || ad == nil {
+	if !running {
+		return errNotRunning
+	}
+	select {
+	case <-a.begun:
+	default: // there is nothing to end yet, and now there will not be
+		a.giveUp()
+		return nil
+	}
+	if ad == nil {
 		return errNotRunning
 	}
 	return ad.Interrupt(ctx, sid)
 }
+
+// approvalWait is how long everything else waits for an executor to take an answer.
+const approvalWait = time.Second
 
 // resolveApproval passes the owner's answer on. After a stop it is no longer
 // wanted: the turn still runs for a moment, and an approval would get its step
@@ -864,26 +756,35 @@ func (d *Daemon) resolveApproval(ctx context.Context, p protocol.ResolveApproval
 	return nil
 }
 
-func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandParams) {
+// execDispatch gets a turn to its executor. Nothing else about files is done until
+// looked, and fetching ends early when the turn is stopped.
+func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.DispatchCommandParams, looked func()) {
 	if d.grant != nil && p.Harness == domain.HarnessAgy {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
 			"error_class": domain.ErrPolicyBlocked, "message": say.T("当前 agy 不支持设备要求的目录隔离，请使用可限制工作区的执行器。"),
 		})
 		return
 	}
+	unsent := func(class domain.ErrorClass, why string) {
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": class, "message": why, "unsent": true})
+	}
+	fail := func(err error) { unsent(domain.ErrNotReady, protocol.Scrub(err.Error())) }
+	stopped := func() bool {
+		if fetching.Err() == nil || ctx.Err() != nil {
+			return false
+		}
+		fail(errors.New("stopped before it began"))
+		return true
+	}
+	if stopped() {
+		return
+	}
 	d.mu.Lock()
 	ad, ok := d.cfg.Adapters[p.Harness]
 	d.mu.Unlock()
 	if !ok {
-		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
-			"error_class": domain.ErrNotRun,
-			"message":     fmt.Sprintf("unsupported harness %q on node %s", p.Harness, d.cfg.NodeName),
-		})
+		unsent(domain.ErrNotRun, protocol.ScrubReport(fmt.Sprintf("unsupported harness %q on node %s", p.Harness, d.cfg.NodeName)))
 		return
-	}
-
-	fail := func(err error) {
-		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotReady, "message": protocol.Scrub(err.Error())})
 	}
 	cwd, err := d.workDir(ctx, p)
 	if err != nil {
@@ -978,9 +879,13 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		}
 	}
 
+	d.opens(p, scopes)
+	looked()
+	p.LedgerBlock += d.aboutOwnDir(p, cwd)
+
 	var stagedAttachments []protocol.StagedAttachment
 	if len(p.Attachments) > 0 {
-		staged, stageDir, sErr := d.stageFiles(ctx, &p, earlierFilesWait)
+		staged, stageDir, sErr := d.stageFiles(fetching, &p, earlierFilesWait)
 		if sErr != nil {
 			fail(say.Errorf("附件没有取到，这一轮没有开始：%w", sErr))
 			return
@@ -991,6 +896,11 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		}
 	}
 
+	soon, enough := context.WithTimeout(ctx, gitHereWait)
+	at := d.gitHere(soon, p, cwd)
+	if enough(); at != "" {
+		p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n" + at)
+	}
 	if err := d.journal.recordDirs(ctx, p.SessionID, append([]string{cwd}, scopes...)); err != nil {
 		Log.Printf("%q did not note where %s works: %v", d.cfg.NodeName, p.SessionID, err)
 	}
@@ -1019,10 +929,13 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		_ = socket.Close()
 		return
 	}
-	d.access[p.SessionID] = sessionAccess{
-		harness: p.Harness, socket: socket, checkpoint: checkpoint != "", change: observed,
-		roots: append([]string(nil), scopes...), readOnly: p.PermissionMode == domain.PermPlan,
+	a := d.access[p.SessionID]
+	a.socket, a.checkpoint, a.change = socket, checkpoint != "", observed
+	a.roots = append([]string(nil), scopes...)
+	if p.CWD == "" || p.CWD == "." {
+		a.dir = cwd
 	}
+	d.access[p.SessionID] = a
 	d.mu.Unlock()
 	d.watchdog.Track(p.SessionID, d.cfg.WatchdogIdle)
 
@@ -1048,6 +961,10 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		}
 		d.recordAndSend(ctx, p.SessionID, "session.environment", map[string]any{"digest": p.SkillDigest, "names": names, "harness": p.Harness, "command_id": p.CommandID})
 	}
+	if stopped() {
+		d.watchdog.Untrack(p.SessionID)
+		return
+	}
 	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant,
 		ChatNetwork:    d.chatNetwork(p),
 		SessionID:      p.SessionID,
@@ -1067,10 +984,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	})
 	if err != nil {
 		d.watchdog.Untrack(p.SessionID)
-		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
-			"error_class": domain.ErrNotRun,
-			"message":     protocol.ScrubReport(err.Error()),
-		})
+		unsent(domain.ErrNotRun, protocol.ScrubReport(err.Error()))
 	}
 }
 
@@ -1101,15 +1015,20 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 	}
 	switch ev.Kind {
 	case "started":
+		d.mu.Lock()
+		dir := d.access[ev.SessionID].dir
+		d.mu.Unlock()
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionStarted, map[string]any{
 			"cli_session_ref": ev.CLISessionID,
 			"cli_resume_cmd":  ev.CLIResumeCmd,
 			// Without it the Hub takes the device for one that does not know auto.
 			"permission_mode": ev.PermissionMode,
+			"work_dir":        dir,
 		})
 	case "delta":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantDelta, map[string]any{"text": ev.Text, "part": ev.Part})
 	case "tool_started":
+		d.git.edits(ev)
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventToolStarted, map[string]any{
 			"id":            ev.ToolCallID,
 			"kind":          ev.ToolKind,
@@ -1119,6 +1038,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"status":        "running",
 		})
 	case "tool_completed":
+		d.git.edits(ev)
 		status := ev.ToolStatus
 		if status == "" {
 			status = "ok"
@@ -1192,6 +1112,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		payload := map[string]any{
 			"error_class": ev.ErrorClass,
 			"message":     protocol.ScrubReport(ev.ErrorMessage),
+			"cut":         ev.Cut,
 		}
 		if ev.ResetsAt != 0 {
 			payload["resets_at"] = ev.ResetsAt
@@ -1210,7 +1131,7 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 	if eventType == protocol.EventSessionCompleted || eventType == protocol.EventSessionError {
 		if a, ok := d.access[sessionID]; ok {
 			stopped = a.stopped
-			_ = a.socket.Close()
+			a.end()
 			delete(d.access, sessionID)
 		}
 		delete(d.activeCommands, sessionID)

@@ -44,13 +44,15 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	outcome, toolFinal, cardState := "done", "ok", FeishuTurnStateCompleted
 	var missionErrMsg string
 	var broke trouble
+	// The words of the turn come after the line that says it was stopped.
+	told := stopNotice == "" || saysStopped(ctx, h, th.ID, stopNotice)
 	if err := keepDraft(ctx, h, th, sess, ev.EventType != protocol.EventSessionCompleted, whyFailed(ev)); err != nil {
 		return err
 	}
 	if err := h.store.ForgetTurn(ctx, sess.ID); err != nil {
 		return err
 	}
-	if stopNotice != "" {
+	if !told {
 		_, _ = h.store.AppendMessage(ctx, domain.Message{
 			ID:     domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
 			ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,

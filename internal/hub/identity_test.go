@@ -50,11 +50,11 @@ func TestFeishuOwnerIdentityDispatch(t *testing.T) {
 		t.Fatal("SAG2 unavailable")
 	}
 	defer func() { _ = h.gateway.sag2().Close() }()
-	dispatcher := h.buildOpenLarkEventDispatcher(cfg, "")
+	conn := connectFeishu(t, h)
 	deliver := func(id, chat, kind, sender, text string) {
 		t.Helper()
 		msg := fmt.Sprintf(`{"schema":"2.0","header":{"event_id":"evt_%s","event_type":"im.message.receive_v1","create_time":"1766130000000","app_id":"cli_test","tenant_key":"tk"},"event":{"sender":{"sender_type":"user","sender_id":{"open_id":%q}},"message":{"message_id":%q,"chat_id":%q,"chat_type":%q,"message_type":"text","content":%q,"mentions":[{"key":"@_user_1","id":{"open_id":"ou_bot_1"}}]}}}`, id, sender, id, chat, kind, `{"text":"`+text+`"}`)
-		if _, err := dispatcher.Do(ctx, []byte(msg)); err != nil {
+		if err := conn.deliver(t, msg); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -202,12 +202,12 @@ func TestFeishuOwnerProfileBinding(t *testing.T) {
 
 func TestDefaultStyleBudget(t *testing.T) {
 	style := personaStyle(domain.Persona{Name: "chief-of-staff", StylePrompt: defaultStyle})
-	for _, word := range []string{"工程参谋", "独立核验", "档案", "提醒、进度、等待用 alex", "外部内容", "kind=memory", "AGENTS.md", "要改先问", "只提不改"} {
+	for _, word := range []string{"工程参谋", "独立核验", "档案", "回顾、设备、提醒、进度、等待用 alex", "外部内容", "kind=memory", "AGENTS.md", "要改先问", "只提不改"} {
 		if !strings.Contains(style, word) {
 			t.Errorf("missing instruction %s", word)
 		}
 	}
-	if got := domain.EstimateTokens(style); got > 125 {
+	if got := domain.EstimateTokens(style); got > 130 {
 		t.Fatalf("default style budget exceeded: %d", got)
 	}
 }

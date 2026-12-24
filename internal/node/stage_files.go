@@ -37,6 +37,9 @@ func (d *Daemon) stageFiles(ctx context.Context, p *protocol.DispatchCommandPara
 			continue
 		}
 		one, at, err := stage(in, ref)
+		if ctx.Err() != nil { // the turn was stopped
+			return nil, dir, ctx.Err()
+		}
 		if err != nil {
 			Log.Printf("%q did not get the earlier file %s: %v", d.cfg.NodeName, ref.ID, err)
 			missing = append(missing, ref.Name)

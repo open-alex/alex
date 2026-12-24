@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -29,4 +30,13 @@ func (s *Store) Unsay(ctx context.Context, id domain.ThreadID, words, title, nex
 		}
 	}
 	return tx.Commit()
+}
+
+// SetAttachments leaves only these files on a message.
+func (s *Store) SetAttachments(ctx context.Context, id domain.MessageID, files []domain.MessageAttachment) error {
+	raw, err := json.Marshal(files)
+	if err == nil {
+		_, err = s.writer.ExecContext(ctx, `UPDATE messages SET attachments_json=? WHERE id=?`, string(raw), id)
+	}
+	return err
 }

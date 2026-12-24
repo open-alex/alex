@@ -67,7 +67,7 @@ func TestTriggerCommandsWorkForTheOwner(t *testing.T) {
 	}
 
 	fake := domain.ModelTier{Candidates: []domain.ModelCandidate{{Harness: "fake"}}}
-	if err := httpDoJSON(t.Context(), http.MethodPatch, url+"/api/v1/tiers/fast", fake, nil); err != nil {
+	if err := requestJSON(t.Context(), http.MethodPatch, url+"/api/v1/tiers/fast", fake, nil, true); err != nil {
 		t.Fatal(err)
 	}
 

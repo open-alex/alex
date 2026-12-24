@@ -34,7 +34,7 @@ func (d *Daemon) checkpoint(ctx context.Context, p protocol.DispatchCommandParam
 		return ""
 	}
 	repo := real
-	if d.grant != nil && d.grant.Checkout != "" && real == d.grant.Work {
+	if d.grant != nil && d.grant.Checkout != "" && (real == d.grant.Work || filepath.Dir(real) == d.ownRoot()) {
 		repo = d.grant.Checkout
 	}
 	root, git := ProbeGitRoot(ctx, repo)

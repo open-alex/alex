@@ -150,6 +150,9 @@ func programCalls() []programCall {
 			return w.calls("PATCH", "/api/v1/nodes/mac", map[string]any{"name": "mac", "turns": 3})
 		})},
 		{"webhook", "as if it came from Feishu", true, false, fromFeishu},
+		{"recall", "as if Feishu took something back", true, false, frees(func(w *tierDesk, _ protocol.DispatchCommandParams) (int, string) {
+			return w.calls("POST", "/api/v1/channels/feishu/recall", map[string]any{"message_id": "om_x"})
+		})},
 		{"webhook", "as if it came from Feishu, which is not set up", true, false, func(w *tierDesk, id domain.ThreadID, title, words string) (int, string) {
 			if err := w.h.UnbindFeishu(w.Context()); err != nil {
 				w.Fatal(err)
@@ -219,7 +222,7 @@ func TestEveryAddressThatBeginsTurnsIsTried(t *testing.T) {
 			case *ast.SelectorExpr:
 				if on, ok := x.X.(*ast.Ident); ok && on.Name == "h" {
 					list = append(list, x.Sel.Name)
-				} else if through, ok := x.X.(*ast.SelectorExpr); ok && through.Sel.Name == "nodes" {
+				} else if through, ok := x.X.(*ast.SelectorExpr); ok && (through.Sel.Name == "nodes" || through.Sel.Name == "feishuLive") {
 					list = append(list, x.Sel.Name)
 				}
 			}

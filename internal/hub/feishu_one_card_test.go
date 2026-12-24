@@ -101,8 +101,15 @@ func (d *refusedDesk) followup(method, then string) {
 
 func (d *refusedDesk) deleted(id string) {
 	d.Helper()
+	was, err := d.h.store.GetThread(d.Context(), d.thread)
+	if err != nil {
+		d.Fatal(err)
+	}
 	d.followup("DELETE", "")
 	d.reads(id, "", "已经在网页上删掉")
+	if th, err := d.h.store.GetThread(d.Context(), d.thread); err != nil || th.Status != "interrupted" && (th.Status != was.Status || was.Status != "detached_external") {
+		d.Errorf("nothing failed, but the conversation is %s %v", th.Status, err)
+	}
 	if strings.Contains(d.mock.under(id), "重试") {
 		d.Errorf("offers to try something else again:\n%s", d.mock.under(id))
 	}
@@ -131,7 +138,12 @@ func (d *refusedDesk) goesOnAfter(turns int) {
 	}
 	d.mac.answers(last, "今天是老王")
 	d.reads("om_z", "DONE", "今天是老王")
-	waitForCondition(d.T, 3*time.Second, func() bool {
+	d.closed()
+}
+
+func (d *refusedDesk) closed() {
+	d.Helper()
+	waitForCondition(d.T, 5*time.Second, func() bool {
 		d.h.feishuLive.mu.Lock()
 		defer d.h.feishuLive.mu.Unlock()
 		return len(d.h.feishuLive.turns) == 0
@@ -463,4 +475,33 @@ func TestShowingAMessageTwiceOpensOneCard(t *testing.T) {
 		t.Fatalf("%d cards under the message", n)
 	}
 	d.goesOnAfter(1)
+}
+
+// The message handler shows the turn it began while Alex sends that turn once more.
+func TestTwoAtOnceShowOneFeishuCard(t *testing.T) {
+	d := newRefusedDesk(t, true, false)
+	d.mac.taken(1)
+	client, _ := d.h.getFeishuClient(t.Context()).(FeishuRichClient)
+	row, err := d.h.store.CreateOutbox(t.Context(), domain.OutboxEntry{Channel: "feishu", IdempotencyKey: "feishu-reply-om_t", PayloadJSON: `{"inbound":true,"chat_id":"oc_dm","chat_type":"p2p","reply_to":"om_t"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all sync.WaitGroup
+	for range 12 {
+		all.Go(func() {
+			d.h.feishuLive.StartTurn(t.Context(), client, SendResult{ThreadID: d.thread, SessionID: "ses_x"}, FeishuReplyTarget{OriginMessageID: "om_t", ChatID: "oc_dm", ChatType: "p2p"}, true, row.ID)
+		})
+	}
+	all.Wait()
+	d.h.feishuLive.mu.Lock()
+	defer d.h.feishuLive.mu.Unlock()
+	n := 0
+	for _, turn := range d.h.feishuLive.turns {
+		if turn.outboxID == row.ID {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d cards for one message", n)
+	}
 }

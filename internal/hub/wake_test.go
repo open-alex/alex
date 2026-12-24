@@ -14,7 +14,8 @@ import (
 // timer is a conversation in which the owner has something done later.
 type timer struct {
 	*talk
-	native string // the executor's own conversation
+	native string    // the executor's own conversation
+	gone   *nodeConn // of the device that is away
 }
 
 // newTimer has a profile for the page and for Feishu, as the owner has.

@@ -43,6 +43,8 @@ test("说过同一句话的对话再多也都找得到；打字时上次的结�
   const lead = "把这一页的措辞理顺，看看有没有重复的段落，数字和日期都对照原稿核一遍，改完告诉我动了哪几处，";
   const prompts = Array.from({ length: 25 }, (_, i) => `第 ${i + 1} 篇：${lead}还有青瓦台阶那一张图`);
   for (const prompt of [...prompts, "另一件事"]) expect((await request.post("/api/v1/chat/send", { data: { prompt } })).ok()).toBeTruthy();
+  // 还在跑的，名字前面写着运行中。
+  await expect.poll(async () => (await (await request.get("/api/v1/threads")).json()).threads.filter((t) => t.Status !== "completed").length).toBe(0);
   await page.goto("/c");
   const search = page.getByLabel("搜索对话").filter({ visible: true });
   const found = page.getByRole("link", { name: /^第 \d+ 篇/ });

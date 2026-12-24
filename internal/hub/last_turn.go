@@ -167,6 +167,7 @@ func didNotGetDone(why, next string, inARow int) string {
 type failedTurn struct {
 	ProgressItem
 	waits bool
+	limit bool // it ran out of quota, and that he has to know
 }
 
 // failedTurns lists what did not get done, the latest first. He stopped none of
@@ -196,7 +197,8 @@ func failedTurns(ctx context.Context, h *Hub) (out []failedTurn, err error) {
 			}
 			times = n
 		}
-		out = append(out, failedTurn{failedItem(c, times), !c.seen && !c.deleted && (c.status == string(domain.SessionPausedQuota) || !c.ended.Before(since))})
+		paused := c.status == string(domain.SessionPausedQuota)
+		out = append(out, failedTurn{failedItem(c, times), !c.seen && !c.deleted && (paused || !c.ended.Before(since)), paused || atLimit(store.TriggerRun{Status: c.status, Failure: c.failure})})
 	}
 	return out, nil
 }
@@ -275,7 +277,7 @@ func neverSent(ctx context.Context, h *Hub, step store.MissionMailboxItem) faile
 	why, next, _ := stopWords(string(domain.SessionFailed), "")
 	it := ProgressItem{Mission: step.MissionID, Thread: step.ThreadID, Message: step.ID, Phase: "failed", Since: settledAt(step)}
 	it.Detail = didNotGetDone(cmp.Or(strings.TrimRight(plainLabel(step.Error, 160), "。."), why), next, 1)
-	return failedTurn{it, !hasSeen(ctx, h, step.ID) && !it.Since.Before(failuresSince(ctx, h))}
+	return failedTurn{it, !hasSeen(ctx, h, step.ID) && !it.Since.Before(failuresSince(ctx, h)), false}
 }
 
 // hasSeen is for what no message stands for: a step no device took and a scheduled

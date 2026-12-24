@@ -2,6 +2,7 @@ package hub
 
 import (
 	"cmp"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -108,9 +109,11 @@ func TestStoppingInFavourOfAnotherGoesOnWithIt(t *testing.T) {
 		sure float64
 		stop float64 // how sure it is of the stop, 1 if not set
 		goes bool
+		ends bool // the turn that ran is not stopped, Pi waits for its end
 	}{
 		"in its conversation":   {text: said, sure: 1, goes: true},
-		"less sure of the stop": {text: said, sure: 1, stop: .84, goes: true},
+		"less sure of the stop": {text: said, sure: 1, stop: .70, goes: true},
+		"not sure of the stop":  {text: said, sure: 1, stop: .69, goes: true, ends: true},
 		"in the private chat": {text: said, sure: 1, goes: true, say: func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
 			return tellFeishu(t, h, "om_1", text)
 		}},
@@ -133,13 +136,20 @@ func TestStoppingInFavourOfAnotherGoesOnWithIt(t *testing.T) {
 			} else {
 				res = inPage(t, h, a.ThreadID, tc.text, tc.body)
 			}
-			mac.stopped(1)
-			mac.killed(first)
+			if tc.ends {
+				if n := mac.count(protocol.MethodInterruptTurn); n != 0 {
+					t.Errorf("the turn was stopped %d times", n)
+				}
+				mac.done(first)
+			} else {
+				mac.stopped(1)
+				mac.killed(first)
+			}
 			if res.ThreadID != a.ThreadID || res.Held != tc.goes || (res.OfferHarness == domain.HarnessPi) != (tc.sure < 1) {
 				t.Errorf("%+v", res)
 			}
 			if tc.goes {
-				if next := mac.dispatched(2); next.ThreadID != a.ThreadID || next.Harness != domain.HarnessPi || !strings.HasPrefix(next.UserPrompt, said) || !strings.Contains(next.LedgerBlock, "迁移用户表") || !strings.Contains(next.LedgerBlock, "接着做完") {
+				if next := mac.dispatched(2); next.ThreadID != a.ThreadID || next.Harness != domain.HarnessPi || !strings.HasPrefix(next.UserPrompt, said) || !strings.Contains(next.LedgerBlock, "迁移用户表") || !tc.ends && !strings.Contains(next.LedgerBlock, "接着做完") {
 					t.Errorf("%+v", next)
 				}
 				return
@@ -149,6 +159,68 @@ func TestStoppingInFavourOfAnotherGoesOnWithIt(t *testing.T) {
 				t.Errorf("%d turns were begun, %+v", n, res)
 			}
 		})
+	}
+}
+
+// The device is away and only it has Pi. It stops the turn when it is back, and
+// Pi goes on there.
+func TestStoppingInFavourOfAnotherWhileTheDeviceIsAway(t *testing.T) {
+	const said = "停，换 Pi 来做"
+	for name, tc := range map[string]struct {
+		stop float64
+		home bool
+	}{"stops": {stop: 1}, "at home": {stop: 1, home: true}, "goes on after the turn": {}} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			d := sorted(t, h)
+			a := inPage(t, h, "", "迁移用户表", nil)
+			first := mac.dispatched(1)
+			mac.works(first, "cli-1")
+			d.says(decide.Stop, "迁移用户表", tc.stop)
+			d.names(said, 1)
+			mac.drop()
+			waitForCondition(t, 5*time.Second, func() bool { return !h.nodes.IsOnline(mac.id) }, "the device to be away")
+			var res SendResult
+			if tc.home {
+				res = atHome(t, h, said, nil)
+			} else {
+				res = inPage(t, h, a.ThreadID, said, nil)
+			}
+			if !res.Held || res.ThreadID != a.ThreadID {
+				t.Fatalf("%+v", res)
+			}
+			mac.connect(first.SessionID)
+			if tc.stop == 1 {
+				mac.stopped(1)
+				mac.killed(first)
+			} else {
+				mac.done(first)
+			}
+			if next := mac.dispatched(2); next.ThreadID != a.ThreadID || next.Harness != domain.HarnessPi || !strings.HasPrefix(next.UserPrompt, said) {
+				t.Errorf("%+v", next)
+			}
+		})
+	}
+}
+
+// New work for an executor that only an absent device has is not given to
+// another one without a word.
+func TestTheNamedExecutorIsAway(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	inPage(t, h, "", "迁移用户表", nil)
+	mac.works(mac.dispatched(1), "cli-1")
+	mac.drop()
+	waitForCondition(t, 5*time.Second, func() bool { return !h.nodes.IsOnline(mac.id) }, "the device to be away")
+	air := newStopDevice(t, h, "air", func(d *stopDevice, _ *domain.Node) {
+		d.runs = []domain.HarnessKind{domain.HarnessCC, domain.HarnessCodex}
+	})
+	const said = "用 Pi 查一下天气"
+	d.says(decide.New, "", 1)
+	d.names(said, 1)
+	w := webCall(t, h, "POST", "/api/v1/intake/send", map[string]any{"prompt": said, "tier": "workhorse", "permission_mode": "default"}, nil)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "air 上没有装 Pi") || air.count(protocol.MethodDispatchCommand) != 0 {
+		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
 

@@ -18,8 +18,10 @@ type contextStamp struct {
 	Named    string `json:"named,omitempty"`
 }
 
+// The stamps were called turn_context as long as Claude forgot on a device with a
+// grant what it had been told, see claudeWorkspaceContext. Those count no more.
 func contextKey(sess domain.Session) string {
-	return "turn_context:" + string(sess.ID) + ":" + domain.ComputeHash(sess.CLISessionRef)
+	return "kept_context:" + string(sess.ID) + ":" + domain.ComputeHash(sess.CLISessionRef)
 }
 
 func (h *Hub) turnDelta(ctx context.Context, sess domain.Session, resume bool, owner ownerContext, ledger domain.WorkingStateLedger, note string) (string, string) {
