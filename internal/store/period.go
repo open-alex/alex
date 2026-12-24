@@ -17,8 +17,10 @@ type SaidLine struct {
 	Kind     string // user, assistant or system
 	By       string // for a user: the entry it came through
 	Text     string
-	Half     bool // an answer that broke off
-	Moved    bool // the owner took it to another conversation
+	Half     bool   // an answer that broke off
+	Choice   string // for a user: what it was taken for, see Route
+	Moved    bool   // the owner took it to another conversation
+	Recalled bool   // the owner withdrew it
 	At       time.Time
 }
 
@@ -29,8 +31,9 @@ func (s *Store) SaidBetween(ctx context.Context, from, to time.Time, in domain.T
 	at := func(t time.Time) string { return strings.TrimSuffix(t.UTC().Format(time.RFC3339Nano), "Z") }
 	rows, err := s.reader.QueryContext(ctx, `SELECT thread_id,sender_type,sender_id,
   CASE WHEN length(content)>1600 THEN substr(content,1,1000)||char(10)||'…'||char(10)||substr(content,-600) ELSE content END,unfinished,
-  sender_type='user' AND external_msg_id<>'' AND EXISTS(SELECT 1 FROM routes r WHERE r.message_key=external_msg_id AND r.moved_to<>''),rtrim(created_at,'Z') AS at
- FROM messages WHERE recalled=0 AND at>=@from AND at<@to AND (@in='' OR thread_id=@in) AND sender_type IN ('user','assistant','system') AND sender_id<>'handoff'
+  CASE WHEN sender_type='user' AND external_msg_id<>'' THEN coalesce((SELECT CASE WHEN r.picked<>'' THEN r.picked ELSE r.choice END FROM routes r WHERE r.message_key=external_msg_id LIMIT 1),'') ELSE '' END,
+  sender_type='user' AND external_msg_id<>'' AND EXISTS(SELECT 1 FROM routes r WHERE r.message_key=external_msg_id AND r.moved_to<>''),recalled,rtrim(created_at,'Z') AS at
+ FROM messages WHERE at>=@from AND at<@to AND (@in='' OR thread_id=@in) AND sender_type IN ('user','assistant','system') AND sender_id<>'handoff'
  ORDER BY at,rowid`, sql.Named("from", at(from)), sql.Named("to", at(to)), sql.Named("in", in))
 	if err != nil {
 		return nil, err
@@ -40,7 +43,7 @@ func (s *Store) SaidBetween(ctx context.Context, from, to time.Time, in domain.T
 	for rows.Next() {
 		var l SaidLine
 		var when string
-		if err = rows.Scan(&l.ThreadID, &l.Kind, &l.By, &l.Text, &l.Half, &l.Moved, &when); err != nil {
+		if err = rows.Scan(&l.ThreadID, &l.Kind, &l.By, &l.Text, &l.Half, &l.Choice, &l.Moved, &l.Recalled, &when); err != nil {
 			return nil, err
 		}
 		if l.Kind == "user" && l.By == "feishu" {

@@ -402,6 +402,18 @@ func knownSessions(ctx context.Context, h *Hub, m handoff) (map[domain.SessionID
 	return known, rows.Err()
 }
 
+// takenBack goes along a conversation, the earliest first, and tells what does not
+// count there any more: a sentence the owner withdrew or took elsewhere, and what
+// came back for it.
+type takenBack bool
+
+func (t *takenBack) covers(said, recalled, moved bool) bool {
+	if said {
+		*t = takenBack(recalled || moved)
+	}
+	return bool(*t)
+}
+
 // knownRounds is what the user said and what came back, oldest first. A sentence
 // the user withdrew takes its answer and what was done for it along.
 func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.SessionID]bool) ([]noteRound, error) {
@@ -416,6 +428,7 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 	}
 	var rounds []noteRound
 	var sid domain.SessionID
+	var gone takenBack
 	for _, msg := range list {
 		if msg.ID == m.said {
 			break
@@ -438,7 +451,7 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 			for _, a := range msg.Attachments {
 				text += "（附件 " + a.Name + "）"
 			}
-			rounds = append(rounds, noteRound{Asked: text, files: msg.Attachments, from: msg.CreatedAt.UnixNano(), dropped: msg.Recalled || placed[msg.ID].MovedTo != "" || !known[sid]})
+			rounds = append(rounds, noteRound{Asked: text, files: msg.Attachments, from: msg.CreatedAt.UnixNano(), dropped: gone.covers(true, msg.Recalled, placed[msg.ID].MovedTo != "") || !known[sid]})
 		}
 	}
 	return rounds, nil
@@ -475,6 +488,14 @@ func changedFiles(run domain.ToolRun) (paths []string) {
 		paths = append(paths, run.Target)
 	}
 	return paths
+}
+
+// wrote are the files a finished step changed on the device itself.
+func wrote(run domain.ToolRun) []string {
+	if run.Status != "ok" || run.Kind == "mcp" || !changesFiles.MatchString(run.Tool) {
+		return nil
+	}
+	return changedFiles(run)
 }
 
 func whereabouts(ctx context.Context, h *Hub, sess domain.Session) string {

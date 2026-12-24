@@ -207,6 +207,89 @@ func TestLookingBackKeepsToThePeriod(t *testing.T) {
 	}
 }
 
+// What was taken back has no part in what was done, nor has its answer, and neither
+// has the question itself. What was done after a look back has one.
+func TestLookingBackCountsWhatStillStands(t *testing.T) {
+	const ask = "今天忙出了什么"
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	d.knows(map[string][2]string{"给物业写封信": {decide.Say, "核对八月的账单"}, ask: {decide.Recap}, "把第二件接着做完": {decide.Say, ask}})
+	say := sayOnWeb(viaLocal)
+	past := func(sql string, tid domain.ThreadID, back time.Duration) {
+		t.Helper()
+		if _, err := h.store.Writer().Exec(sql, h.now().Add(-back).UTC().Format(time.RFC3339Nano), tid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	long := say(t, h, "", "通宵把测试都修好")
+	mac.dispatched(1)
+	past(`UPDATE messages SET created_at=? WHERE thread_id=?`, long.ThreadID, 26*time.Hour)
+	bill := say(t, h, "", "核对八月的账单")
+	mac.answers(mac.dispatched(2), "账单核对完了，差 12.5 元。")
+	say(t, h, "", "给物业写封信")
+	mac.answers(mac.dispatched(3), "给物业的信写好了。")
+	code, letter, body := move(t, h, routeOf(t, h, bill.ThreadID, "给物业写封信"), "")
+	if code != 200 {
+		t.Fatal(code, body)
+	}
+	mac.answers(mac.dispatched(4), "信写好了。")
+
+	asked := say(t, h, "", ask)
+	today := map[string]any{"from": h.now().Local().Format(time.DateOnly)}
+	out, rows := looksBack(t, h, mac.dispatched(5), today)
+	if r := matter(t, rows, "核对八月的账单"); len(rows) != 2 || r["last_answer"] != "账单核对完了，差 12.5 元。" || r["he_said_last"] != nil || r["sentences"] != nil {
+		t.Fatalf("%v", rows)
+	}
+	matter(t, rows, "给物业写封信")
+	if running, _ := json.Marshal(out["also_still_running"]); !strings.Contains(string(running), "通宵把测试都修好") || strings.Contains(string(running), ask) {
+		t.Fatalf("%s", running)
+	}
+	one, _ := calls(t, h, mac.dispatched(5), recapTool, map[string]any{"thread_id": bill.ThreadID})
+	if raw, _ := json.Marshal(one); strings.Contains(string(raw), "给物业的信写好了") || !strings.Contains(string(raw), "这句后来挪到别的对话去了") {
+		t.Fatalf("%s", raw)
+	}
+	mac.answers(mac.dispatched(5), "两件。")
+
+	// The next day it goes on right there.
+	past(`UPDATE messages SET created_at=? WHERE thread_id=?`, asked.ThreadID, 26*time.Hour)
+	if res := say(t, h, "", "把第二件接着做完"); res.ThreadID != asked.ThreadID {
+		t.Fatalf("%+v", res)
+	}
+	mac.answers(mac.dispatched(6), "第二件做完了，已经提交。")
+	past(`UPDATE threads SET updated_at=? WHERE id=?`, asked.ThreadID, 2*time.Hour)
+	say(t, h, "", ask)
+	_, rows = looksBack(t, h, mac.dispatched(7), today)
+	if r := matter(t, rows, ask); len(rows) != 3 || r["he_said"] != "把第二件接着做完" || r["last_answer"] != "第二件做完了，已经提交。" {
+		t.Fatalf("%v", rows)
+	}
+	mac.answers(mac.dispatched(7), "三件。")
+
+	// Asked in the middle of a conversation, that one is not on the list.
+	chat(t, h, "今天还做了别的吗", map[string]string{"thread_id": string(letter.ThreadID)})
+	out, rows = looksBack(t, h, mac.dispatched(8), today)
+	if len(rows) != 2 || out["this_conversation"] == nil {
+		t.Fatalf("%v", out)
+	}
+	for _, r := range rows {
+		if r["thread_id"] == string(letter.ThreadID) {
+			t.Fatalf("%v", r)
+		}
+	}
+}
+
+func TestLookingBackLeavesOutWhatWasRecalled(t *testing.T) {
+	h, mac, _ := feishuDesk(t)
+	tellFeishu(t, h, "om_a", "查一下体检报告里的指标")
+	mac.answers(mac.dispatched(1), "三项偏高。")
+	if _, err := h.HandleFeishuRecall(t.Context(), "om_a"); err != nil {
+		t.Fatal(err)
+	}
+	chat(t, h, "随便问问", nil)
+	if out, rows := looksBack(t, h, mac.dispatched(2), map[string]any{"from": h.now().Local().Format(time.DateOnly)}); len(rows) != 0 {
+		t.Fatalf("%v", out)
+	}
+}
+
 func TestDevicesTellSinceWhenTheyAreUp(t *testing.T) {
 	h, mac := ownerDesk(t)
 	old := newStopDevice(t, h, "旧笔记本")

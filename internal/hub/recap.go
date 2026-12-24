@@ -12,6 +12,7 @@ import (
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
 )
 
 const (
@@ -23,7 +24,7 @@ const (
 // recapNote goes with the list, so that it also reaches a conversation in which
 // the owner asks in passing.
 const recapNote = "回答他时像一个知情的同事在汇报，不要逐条念标题。先说清算的是哪几天、到几点。" +
-	"按事情说，几条记录是同一件事就并成一件：做了什么，结果是什么；停了、失败或没做完的说停在哪、为什么；还在等他的单独放最后。闲聊一句带过，不算一件事。" +
+	"按事情说，几条记录是同一件事就并成一件：做了什么，结果是什么；停了、失败或没做完的说停在哪、为什么；also_still_running 是更早开始、现在还在做的，提一句；还在等他的单独放最后。闲聊一句带过，不算一件事。" +
 	"每件编号，用 link 做成 Markdown 链接，他会接着问「第二个」，那时用 thread_id 取那条的经过再答。" +
 	"last_answer 只是摘录，这里没有的不要猜。他说的是哪段时间，按最可能的算；确实两种都说得通才问他。"
 
@@ -139,22 +140,24 @@ func threadList(ctx context.Context, h *Hub, asking domain.Thread, args listArgs
 	if own > 1 {
 		out["this_conversation"] = "现在这条对话没有列进去，在这段时间里他还在这里说过别的，你自己知道"
 	}
-	// What waits for him may have begun long before.
-	var waits []map[string]any
-	for _, it := range p.Owner {
-		if slices.ContainsFunc(matters, func(m recapped) bool {
-			return it.Mission != "" && m.thread.MissionID == it.Mission || slices.Contains(m.threads, it.Thread)
-		}) || len(waits) == 10 {
-			continue
+	// What waits for him may have begun long before, and what is still at work too.
+	for name, items := range map[string][]ProgressItem{"also_waiting_for_him": p.Owner, "also_still_running": p.Doing} {
+		var rows []map[string]any
+		for _, it := range items {
+			if it.Thread == asking.ID || len(rows) == 10 || slices.ContainsFunc(matters, func(m recapped) bool {
+				return it.Mission != "" && m.thread.MissionID == it.Mission || slices.Contains(m.threads, it.Thread)
+			}) {
+				continue
+			}
+			row := map[string]any{"title": plainLabel(it.Title, 60), "detail": plainLabel(it.Detail, 80), "since": dayAndTime(it.Since)}
+			if at := link(it.Thread, it.Mission); at != "" {
+				row["link"] = at
+			}
+			rows = append(rows, row)
 		}
-		row := map[string]any{"title": plainLabel(it.Title, 60), "detail": plainLabel(it.Detail, 80), "since": dayAndTime(it.Since)}
-		if at := link(it.Thread, it.Mission); at != "" {
-			row["link"] = at
+		if rows != nil && page == 1 {
+			out[name] = rows
 		}
-		waits = append(waits, row)
-	}
-	if waits != nil && page == 1 {
-		out["also_waiting_for_him"] = waits
 	}
 	return out, nil
 }
@@ -181,7 +184,8 @@ func linkFor(ctx context.Context, h *Hub, asking domain.Thread) func(domain.Thre
 
 // recap puts together what belongs to one matter, the latest first. Left out are
 // the conversation that asks, of which it counts what the owner said there, what
-// Alex answered without anybody working on it, and a mere look back.
+// Alex answered without anybody working on it, what he took back, and each look
+// back, with what came of these.
 func recap(ctx context.Context, h *Hub, asking domain.Thread, from, to time.Time) (matters []recapped, own int, err error) {
 	lines, err := h.store.SaidBetween(ctx, from, to, "")
 	if err != nil {
@@ -207,12 +211,19 @@ func recap(ctx context.Context, h *Hub, asking domain.Thread, from, to time.Time
 	}
 	chats := map[domain.ChatID]domain.Chat{}
 	by := map[string]*recapped{}
+	gone := map[domain.ThreadID]*skipped{}
 	for _, l := range lines {
 		th, known := threads[l.ThreadID]
-		if l.ThreadID == asking.ID && l.Kind == "user" {
+		if l.ThreadID == asking.ID && l.Kind == "user" && !l.Recalled {
 			own++
 		}
 		if !known || l.ThreadID == asking.ID {
+			continue
+		}
+		if gone[th.ID] == nil {
+			gone[th.ID] = &skipped{}
+		}
+		if gone[th.ID].skips(l) {
 			continue
 		}
 		chat, known := chats[th.ChatID]
@@ -237,9 +248,8 @@ func recap(ctx context.Context, h *Hub, asking domain.Thread, from, to time.Time
 		m.thread, m.chat, m.to = th, chat, l.At
 		m.external = m.external || domain.IsExternalTrustDomain(chat.TrustDomain)
 		m.question, m.small = m.question || back[th.ID], m.small || small[th.ID]
-		switch {
-		case l.Moved:
-		case l.Kind == "user":
+		switch l.Kind {
+		case "user":
 			if m.said++; m.asked == "" {
 				m.asked = l.Text
 			}
@@ -247,7 +257,7 @@ func recap(ctx context.Context, h *Hub, asking domain.Thread, from, to time.Time
 			if l.By == "trigger" {
 				m.runs++
 			}
-		case l.Kind == "assistant":
+		case "assistant":
 			m.answer, m.half, m.notice = l.Text, l.Half, ""
 		default:
 			m.notice = l.Text
@@ -257,24 +267,25 @@ func recap(ctx context.Context, h *Hub, asking domain.Thread, from, to time.Time
 		if m.said == 0 && m.answer == "" {
 			continue
 		}
-		if m.question {
-			routes, err := h.store.RoutesInThread(ctx, m.thread.ID)
-			if err != nil {
-				return nil, 0, err
-			}
-			for _, r := range routes {
-				if cmp.Or(r.Picked, r.Choice) == decide.Recap {
-					m.said--
-				}
-			}
-			if m.said < 1 {
-				continue
-			}
-		}
 		matters = append(matters, *m)
 	}
 	slices.SortFunc(matters, func(a, b recapped) int { return cmp.Or(b.to.Compare(a.to), cmp.Compare(b.thread.ID, a.thread.ID)) })
 	return matters, own, nil
+}
+
+// skipped tells what of a conversation is nothing that was done: what was taken
+// back, and a look back with its answer. What Alex noted there still explains it.
+type skipped struct {
+	gone takenBack
+	asks bool
+}
+
+func (s *skipped) skips(l store.SaidLine) bool {
+	said := l.Kind == "user"
+	if said {
+		s.asks = l.Choice == decide.Recap
+	}
+	return (s.gone.covers(said, l.Recalled, l.Moved) || s.asks) && l.Kind != "system"
 }
 
 // row describes a matter in about that many characters.
@@ -407,6 +418,10 @@ func threadCourse(ctx context.Context, h *Hub, asking domain.Thread, id domain.T
 	}
 	chat, _ := h.store.GetChat(ctx, th.ChatID)
 	external := domain.IsExternalTrustDomain(chat.TrustDomain)
+	var gone takenBack
+	lines = slices.DeleteFunc(lines, func(l store.SaidLine) bool {
+		return gone.covers(l.Kind == "user", l.Recalled, l.Moved) && l.Kind != "system" && !l.Moved
+	})
 	const most = 24
 	out := map[string]any{"thread_id": id, "title": plainLabel(cleanThreadTitle(th.Title), 60), "status": th.Status}
 	if left := len(lines) - most; left > 0 {
@@ -446,8 +461,8 @@ func threadCourse(ctx context.Context, h *Hub, asking domain.Thread, id domain.T
 	}
 	var files []string
 	for _, run := range runs {
-		if run.Status == "ok" && run.Kind != "mcp" && changesFiles.MatchString(run.Tool) && !run.StartedAt.Before(from) {
-			for _, path := range changedFiles(run) {
+		if !run.StartedAt.Before(from) {
+			for _, path := range wrote(run) {
 				files = uniqueAppend(files, path)
 			}
 		}
