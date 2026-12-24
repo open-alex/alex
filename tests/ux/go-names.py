@@ -1,8 +1,10 @@
 """Which Go tests there are, and whether each of them came to an end.
 
   go-names.py list                          names them, one event each
-  go-names.py missing LISTED PART HUB       reads the events of a run and adds a
-                                            failure for each one without a result
+  go-names.py missing LISTED PART HUB [NAMES]
+                                            reads the events of a run and adds a
+                                            failure for each one without a result,
+                                            of those in NAMES if only they were to run
 """
 import json
 import re
@@ -26,9 +28,13 @@ def listed():
                     print(json.dumps({"Action": "listed", "Package": package, "Test": name}))
 
 
-def missing(names, part, hub):
+def missing(names, part, hub, share=None):
     with open(names) as source:
         mine = {(one["Package"], one["Test"]) for one in map(json.loads, source) if part == "all" or (one["Package"] == hub) == (part == "hub")}
+    if share:
+        with open(share) as source:
+            dealt = set(source.read().split())
+        mine = {one for one in mine if one[1] in dealt}
     ended, unread = set(), 0
     sys.stdin.reconfigure(errors="replace")
     for line in sys.stdin:
