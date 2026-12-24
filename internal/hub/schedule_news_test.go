@@ -159,9 +159,6 @@ func TestTheSameTroubleIsToldOnce(t *testing.T) {
 				r.tick(time.Minute)
 				limit(0, 3, 3)
 			}
-			if private {
-				return // of the card, see oldNews
-			}
 			limit(2, 4, 4)
 			// What he did not know when he changed it is worth a word.
 			run := r.run()

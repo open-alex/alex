@@ -522,18 +522,19 @@ ORDER BY t.updated_at`, strings.TrimSuffix(since.Format(time.RFC3339Nano), "Z"))
 
 // oldNews reports a stop that must not ring: a scheduled task that has worked
 // again since, or a repeat of what the owner was told about and has not seen
-// succeed. A repeat is the same scheduled task, or the same words said again in
-// the same conversation.
+// succeed. A repeat is the same scheduled task, unless he has changed it since, or
+// the same words said again in the same conversation.
 func oldNews(ctx context.Context, h *Hub, id string) (known bool, err error) {
 	err = h.store.Reader().QueryRowContext(ctx, `
 WITH me AS (SELECT m.rowid AS n, m.thread_id, m.content, json_extract(i.item, '$.firing.trigger') AS job
   FROM messages m JOIN instructions i ON json_extract(i.item, '$.input_message_id')=m.id WHERE m.id=? ORDER BY i.rowid DESC LIMIT 1),
 same AS (SELECT x.rowid AS n, x.id, x.content, i.status FROM me, instructions i JOIN messages x ON x.id=json_extract(i.item, '$.input_message_id')
   WHERE CASE WHEN me.job IS NULL THEN x.thread_id=me.thread_id ELSE json_extract(i.item, '$.firing.trigger')=me.job END),
-worked AS (SELECT COALESCE(MAX(n), 0) AS n FROM same WHERE status='done')
+worked AS (SELECT COALESCE(MAX(n), 0) AS n FROM same WHERE status='done'),
+changed AS (SELECT COALESCE((SELECT json_extract(NULLIF(state_json, ''), '$.counted') FROM me JOIN triggers t ON t.id=me.job), 0) AS n)
 SELECT me.job IS NOT NULL AND worked.n>me.n OR EXISTS(SELECT 1 FROM same x JOIN outbox o ON o.idempotency_key='notice-'||x.id
-  WHERE x.n>worked.n AND x.n<me.n AND o.status IN ('pending', 'sent') AND (me.job IS NOT NULL OR x.content=me.content))
-FROM me, worked`, id).Scan(&known)
+  WHERE x.n>worked.n AND x.n>changed.n AND x.n<me.n AND o.status IN ('pending', 'sent') AND (me.job IS NOT NULL OR x.content=me.content))
+FROM me, worked, changed`, id).Scan(&known)
 	return known, err
 }
 
