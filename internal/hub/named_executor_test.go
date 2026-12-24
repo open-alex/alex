@@ -97,6 +97,58 @@ func TestTheNamedExecutorWaitsForTheTurnThatRuns(t *testing.T) {
 	}
 }
 
+// "Stop, let Pi do it" is one sentence. The turn ends and Pi goes on.
+func TestStoppingInFavourOfAnotherGoesOnWithIt(t *testing.T) {
+	const said = "停，换 Pi 来做"
+	for name, tc := range map[string]struct {
+		say  func(t *testing.T, h *Hub, tid domain.ThreadID, text string) SendResult
+		text string
+		body map[string]any
+		sure float64
+		goes bool
+	}{
+		"in its conversation": {text: said, sure: 1, goes: true},
+		"in the private chat": {text: said, sure: 1, goes: true, say: func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
+			return tellFeishu(t, h, "om_1", text)
+		}},
+		"at home":                        {text: said, sure: 1, goes: true, say: func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult { return atHome(t, h, text, nil) }},
+		"nobody named":                   {text: "停", sure: 1},
+		"perhaps":                        {text: said, sure: 0.8},
+		"another one picked on the page": {text: "停", sure: 1, body: map[string]any{"harness": "pi", "model": "", "effort": ""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			d := sorted(t, h)
+			a := inPage(t, h, "", "迁移用户表", nil)
+			first := mac.dispatched(1)
+			mac.works(first, "cli-1")
+			d.says(decide.Stop, "迁移用户表", 1)
+			d.names(said, tc.sure)
+			var res SendResult
+			if tc.say != nil {
+				res = tc.say(t, h, a.ThreadID, tc.text)
+			} else {
+				res = inPage(t, h, a.ThreadID, tc.text, tc.body)
+			}
+			mac.stopped(1)
+			mac.killed(first)
+			if res.ThreadID != a.ThreadID || res.Held != tc.goes || (res.OfferHarness == domain.HarnessPi) != (tc.sure < 1) {
+				t.Errorf("%+v", res)
+			}
+			if tc.goes {
+				if next := mac.dispatched(2); next.ThreadID != a.ThreadID || next.Harness != domain.HarnessPi || !strings.HasPrefix(next.UserPrompt, said) || !strings.Contains(next.LedgerBlock, "迁移用户表") {
+					t.Errorf("%+v", next)
+				}
+				return
+			}
+			waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), a.ThreadID) }, "the turn to be over")
+			if n := mac.count(protocol.MethodDispatchCommand); n != 1 || res.RouteAction != "stopped" {
+				t.Errorf("%d turns were begun, %+v", n, res)
+			}
+		})
+	}
+}
+
 func TestNobodyWaitsForTheNameOfAnExecutor(t *testing.T) {
 	h, mac := ownerDesk(t)
 	d := newDecider(t)
@@ -121,6 +173,21 @@ func TestNobodyWaitsForTheNameOfAnExecutor(t *testing.T) {
 	began = time.Now()
 	if res = inPage(t, h, a.ThreadID, "让 Pi 去改", nil); !res.Held && !res.Steered || time.Since(began) > placePatience+time.Second {
 		t.Fatalf("%+v after %s", res, time.Since(began))
+	}
+}
+
+// Whoever answers first may be one that was never tried, with a proven one behind
+// it. What that one takes a name for moves nothing.
+func TestOnlyAProvenJudgeHandsASentenceOver(t *testing.T) {
+	h, mac := ownerDesk(t)
+	untried, proven := newDecider(t), newDecider(t)
+	v := setClassifier(t, h, true, nil, untried.candidate(), proven.candidate())
+	tried(t, h, v.Candidates[1].ID)
+	a := inPage(t, h, "", "查一下登录为什么慢", nil)
+	mac.rest(1)
+	untried.names("让 Pi 去改", 1)
+	if res := inPage(t, h, a.ThreadID, "让 Pi 去改", nil); res.Harness != domain.HarnessCC || untried.heardOfExecutors() != 1 {
+		t.Fatalf("%+v, asked %d times", res, untried.heardOfExecutors())
 	}
 }
 

@@ -369,7 +369,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 			log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
 			if err == nil {
 				where.heed(&req, v.Also)
-				goWith(ctx, h, &req, "", v.by, v.Also[decide.Executor])
+				named := goWith(ctx, h, &req, "", v.by, v.Also[decide.Executor])
 				at := func(talk string) int { return slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk }) }
 				real := func(choice string) string {
 					verb, talk := decide.Target(choice)
@@ -402,6 +402,9 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 				}
 				if !settled {
 					return askWhere(ctx, h, req, log, places, asking(v.Answer, real, places, near, at(just.In)))
+				}
+				if verb == decide.Stop && k >= 0 && named && passedOn(ctx, h, req, near[k].ID) {
+					log.Choice = decide.Say + "_" + string(near[k].ID)
 				}
 				choice, why = log.Choice, say.T("按意思判断")
 			}
@@ -446,6 +449,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			break
 		}
 		res, err = stopNamed(ctx, h, req, tid, slices.DeleteFunc(running, func(r domain.ThreadID) bool { return r == tid }))
+		res = offerOther(ctx, h, req, res)
 	case decide.StopAll:
 		res, err = stopEach(ctx, h, req, running)
 	case decide.Overall:

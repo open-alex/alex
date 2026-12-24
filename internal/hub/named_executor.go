@@ -55,15 +55,15 @@ func whoToName(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 // goWith hands a sentence to the executor it names. The settings that came along
 // belong to the one before, so it gets what the tier the owner picked has for it,
 // or else the default one. Less than sure, it stays where it is and the owner is
-// offered the other one.
-func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, by ClassifierCandidate, a decide.Answer) {
+// offered the other one. It tells whether the sentence was handed to one.
+func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, by ClassifierCandidate, a decide.Answer) bool {
 	id, sure := decide.Switch(a)
 	if id == "" || !by.mayStop() {
-		return
+		return false
 	}
 	if !sure {
 		req.maybe = domain.HarnessKind(id)
-		return
+		return false
 	}
 	picked, found := req.Tier, false
 	req.Harness, req.Model, req.Effort, req.Tier = domain.HarnessKind(id), "", "", ""
@@ -80,6 +80,19 @@ func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, 
 	if last, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil && nodeNamed(ctx, h, req.NodeName) == last.NodeID {
 		req.NodeName = "" // the page repeats where the conversation is
 	}
+	return true
+}
+
+// passedOn stops a conversation for a sentence that says in the same breath who
+// goes on with it. The stop is not all of it: "stop, let Codex do this" then goes
+// to the one it names, like any other sentence that waits for a turn to end.
+func passedOn(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID) bool {
+	last, err := h.store.GetLatestSessionByThread(ctx, tid)
+	if err != nil || last.Harness == req.Harness {
+		return false
+	}
+	_, err = h.InterruptThread(ctx, tid, "said")
+	return err == nil
 }
 
 // offerOther tells the owner how to get the executor they may have meant, and

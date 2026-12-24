@@ -377,8 +377,8 @@ func hearPlace(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadI
 	}
 }
 
-// saysStop tells whether a sentence said to work under way orders it to stop. In
-// the same breath it asks who is to do it if not.
+// saysStop tells whether a sentence said to work under way orders it to stop, and
+// nothing more. In the same breath it asks who is to do it if not, or from now on.
 // Without a sure answer in time the sentence goes to that work like any other.
 func saysStop(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID) bool {
 	if !ownWords(ctx, h, *req) || len(req.AssetIDs) > 0 {
@@ -393,11 +393,8 @@ func saysStop(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID
 	q := decide.Halt(bothEnds(req.Prompt, 200), work[0])
 	q.Also = whoToName(ctx, h, *req, tid)
 	v, ok := inPassing(ctx, h, q, ClassifierCandidate.mayStop, placePatience)
-	if ok && v.Choice == decide.Stop && decide.Settled(v.Answer, true) {
-		return true
-	}
-	goWith(ctx, h, req, tid, v.by, v.Also[decide.Executor])
-	return false
+	named := goWith(ctx, h, req, tid, v.by, v.Also[decide.Executor])
+	return ok && v.Choice == decide.Stop && decide.Settled(v.Answer, true) && (!named || !passedOn(ctx, h, *req, tid))
 }
 
 // inPassing asks something that a sentence can do without.
