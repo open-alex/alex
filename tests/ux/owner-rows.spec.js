@@ -25,10 +25,13 @@ const ready = async (request, title) => {
   await expect.poll(async () => (await progress(request)).owner.find((i) => i.mission_id === mission.ID)?.phase).toBe("confirm");
   return mission.ID;
 };
-/** 这句话交到那件事里几次。 */
+/** 这句话交到那件事里几次。排着的、存着的、对话里已经有的，都看。 */
 const heard = async (request, mission, words) => {
-  const { mailbox } = await (await request.get("/api/v1/missions/" + mission, { headers })).json();
-  return mailbox.filter((it) => it.instruction === words).length;
+  const read = async (path) => (await request.get("/api/v1/" + path, { headers })).json();
+  const { mailbox, threads } = await read("missions/" + mission);
+  const { messages, followups } = await read("threads/" + threads[0].ID);
+  const said = messages.filter((m) => m.SenderType === "user" && m.Content.includes(words)).length + (followups ?? []).filter((w) => w.text === words).length;
+  return Math.max(mailbox?.filter((it) => it.instruction === words).length ?? 0, said);
 };
 /** 改一改接口的回答。换页时还没答完的那次就不管了。 */
 const amend = (page, url, change) =>
