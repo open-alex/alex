@@ -404,8 +404,9 @@ func waitTrigger(ctx context.Context, h *Hub, tr domain.Trigger, why string) {
 
 // heldUp is for a task that is due while its last run goes on. That time keeps its
 // turn until then, or the latest one if there were several. An interval counts
-// from the last run, so it only begins to count anew. After a few times in a row and
-// an hour that run may well hang, and the owner has to hear of it.
+// from the last run, so it only begins to count anew, but not from one that the owner
+// tried out. After a few times in a row and an hour that run may well hang, and the owner
+// has to hear of it.
 func heldUp(ctx context.Context, h *Hub, tr domain.Trigger, past store.TriggerPast, now time.Time) {
 	due, waits := tr.NextRunAt, tr.State.Waits
 	why, held := say.T("上一轮还没跑完"), time.Duration(0)
@@ -433,7 +434,7 @@ func heldUp(ctx context.Context, h *Hub, tr domain.Trigger, past store.TriggerPa
 		}
 		tr.NextRunAt = next
 	}
-	if keepsItsTurn(tr) {
+	if keepsItsTurn(tr, past.Runs) {
 		for tr.Kind != "once" {
 			next, err := computeInitialNextRun(tr.Kind, tr.ScheduleExpr, tr.NextRunAt)
 			if err != nil || next.After(now) {
@@ -476,9 +477,11 @@ func inTheWay(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigg
 	return other, "", err
 }
 
-// keepsItsTurn tells the tasks that go off late rather than not at all.
-func keepsItsTurn(tr domain.Trigger) bool {
-	return tr.Kind == "once" || strings.TrimSpace(tr.CoalesceKey) != "" || followsClock(tr.Kind, tr.ScheduleExpr)
+// keepsItsTurn tells the tasks that go off late rather than not at all: those with a time
+// of their own, and any that only a run the owner tried out is in the way of.
+func keepsItsTurn(tr domain.Trigger, runs []store.TriggerRun) bool {
+	return tr.Kind == "once" || strings.TrimSpace(tr.CoalesceKey) != "" || followsClock(tr.Kind, tr.ScheduleExpr) ||
+		slices.ContainsFunc(runs, func(r store.TriggerRun) bool { return r.Trial && r.Live })
 }
 
 // refuseTrigger is for a task that cannot run the way it is.
@@ -608,7 +611,8 @@ func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (tr doma
 // runsAgain tells whether a task goes off by itself once what is in its way is over.
 func runsAgain(ctx context.Context, h *Hub, tr domain.Trigger) bool {
 	in, err := h.store.InLine(ctx, "", tr.ID)
-	return err == nil && in || goesByClock(tr) && !tr.NextRunAt.After(h.now()) && keepsItsTurn(tr)
+	runs, e := h.store.TriggerRuns(ctx, tr.ID)
+	return err == nil && in || e == nil && goesByClock(tr) && !tr.NextRunAt.After(h.now()) && keepsItsTurn(tr, runs)
 }
 
 // drainReadyTriggers is for a button that was pressed during a run.
