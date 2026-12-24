@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -36,6 +37,8 @@ type decider struct {
 	wards []map[string]string // the devices and projects it was asked about
 	order string              // whether a sentence is an order to stop, asked beside the choice
 	seen  []string            // what it was shown for that
+	back  []map[string]string // the conversations from further back it was asked about
+	sure  float64             // of what where says, 0.9 if not set
 }
 
 func newDecider(t *testing.T) *decider {
@@ -63,6 +66,8 @@ func newDecider(t *testing.T) *decider {
 			for name, one := range q.Questions {
 				if name == decide.Device || name == decide.Project {
 					d.wards = append(d.wards, one.Criteria)
+				} else if name == "earlier" {
+					d.back = append(d.back, one.Criteria)
 				} else {
 					d.seen = append(d.seen, q.State)
 				}
@@ -84,8 +89,8 @@ func newDecider(t *testing.T) *decider {
 						}
 					}
 				}
-				sure := 0.9
-				if d.order != "" && name != decide.Device && name != decide.Project {
+				sure := cmp.Or(d.sure, 0.9)
+				if d.order != "" && name == "order" {
 					choice, sure = d.order, 0.99
 				}
 				answers[name] = map[string]any{"choice": choice, "confidence": sure, "probabilities": map[string]float64{choice: sure}}

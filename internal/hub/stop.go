@@ -231,7 +231,7 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 			threads = append(threads, d.Item.ThreadID)
 		}
 	}
-	others := 0
+	var others []domain.ThreadID
 	if route := req.feishuRoute; route != nil {
 		here, err := h.store.ListFeishuBotThreads(ctx, route.ChatID, route.ChatType, route.FeishuThreadID, route.OwnerScope, route.BotScope, 20)
 		if err != nil {
@@ -242,7 +242,7 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 		})
 		// In a chat it is about what was started there, if anything was.
 		if len(local) == 1 || !h.verifiedOwner(ctx, req.ownerBinding) {
-			others = len(threads) - len(local)
+			others = slices.DeleteFunc(slices.Clone(threads), func(id domain.ThreadID) bool { return slices.Contains(local, id) })
 			threads = local
 		}
 	}
@@ -275,8 +275,45 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 // sender may not have heard so and send it again.
 const saidToStop = "stop:"
 
+// stopSoon is how long a receipt waits to say that it has stopped. Nothing
+// changes the receipt afterwards, and most programs end within two seconds.
+var stopSoon = 3 * time.Second
+
+// stopsSoon tells whether what was told to stop did so in that time.
+func stopsSoon(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
+	for until := time.Now().Add(stopSoon); time.Now().Before(until); time.Sleep(50 * time.Millisecond) {
+		turns, err := h.store.LiveTurns(ctx, tid)
+		if err != nil || ctx.Err() != nil || slices.ContainsFunc(turns, func(d store.Delivery) bool { return !h.nodes.IsOnline(d.Item.NodeID) }) {
+			return false
+		}
+		if len(turns) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// leftAlone says what else goes on. What waits for the owner does not run.
+func leftAlone(ctx context.Context, h *Hub, others []domain.ThreadID) string {
+	waits := 0
+	for _, id := range others {
+		if th, err := h.store.GetThread(ctx, id); err == nil && th.Status == "waiting_approval" {
+			waits++
+		}
+	}
+	switch runs := len(others) - waits; {
+	case runs > 0 && waits > 0:
+		return say.T("另外还有 %d 件在跑、%d 件在等你批准，没有动。", runs, waits)
+	case runs > 0:
+		return say.T("另外还有 %d 件在跑，没有动。", runs)
+	case waits > 0:
+		return say.T("另外还有 %d 件在等你批准，没有动。", waits)
+	}
+	return ""
+}
+
 // stopNamed keeps the command in the conversation it stops.
-func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, others int) (SendResult, error) {
+func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, others []domain.ThreadID) (SendResult, error) {
 	th, err := h.store.GetThread(ctx, tid)
 	if err != nil {
 		return SendResult{}, err
@@ -295,12 +332,14 @@ func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 			return res, err
 		}
 	}
+	// The page of the conversation shows by itself how it stands.
+	if (req.ThreadID == "" || req.feishuRoute != nil) && stopNote(ctx, h, tid) != "" && stopsSoon(ctx, h, tid) {
+		res.StatusText = say.T("已停止。")
+	}
 	if req.ThreadID == "" {
 		res.StatusText = say.T("停的是「%s」。%s", plainLabel(cleanThreadTitle(th.Title), 48), res.StatusText)
 	}
-	if others > 0 {
-		res.StatusText += say.T("另外还有 %d 件在跑，没有动。", others)
-	}
+	res.StatusText += leftAlone(ctx, h, others)
 	return res, nil
 }
 

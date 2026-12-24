@@ -139,6 +139,7 @@ for (const entry of ["local", "domain"]) {
       const work = page.url();
       await say(page, "停一下");
       await expect(banner(page)).toContainText("停的是「整理值班手册");
+      await expect(banner(page)).toContainText("已停止。");
       await expect(banner(page)).toContainText("你说：停一下");
       await expect(banner(page)).not.toContainText(/test-model|%/);
       await expect(page.locator("main")).toContainText("现在没有要你批准的操作");
@@ -148,6 +149,28 @@ for (const entry of ["local", "domain"]) {
       await page.goto(work);
       await expect(button(page, "中断执行")).toHaveCount(0);
       await expect(page.locator("main").getByText("停一下", { exact: true })).toBeVisible();
+    });
+
+    test("隔了十条对话再说起以前那件，回到那条接着答", async ({ page, request }) => {
+      const said = "修空调那小说 女主给起个名";
+      service = await decider({}, undefined, {}, { [said]: "写个悬疑小说开头" });
+      await say(page, "写个悬疑小说开头，主角是修空调的");
+      await expect(reply(page, "写个悬疑小说开头，主角是修空调的")).toBeVisible();
+      const story = page.url();
+      const headers = { "X-Alex-Web": "1" };
+      for (let i = 1; i <= 10; i++) {
+        const sent = await request.post("/api/v1/chat/send", { headers, data: { prompt: `帮我查一下第 ${i} 件`, harness: "fake" } });
+        expect(sent.ok()).toBeTruthy();
+      }
+      await useDecider(request, service);
+      await say(page, said);
+      await expect(page).toHaveURL(story);
+      await expect(reply(page, said)).toBeVisible();
+      await capture(page, "back-to-an-old-one");
+      // 只是用了几个一样的字，仍是另一件事。
+      await say(page, "空调滤网多久洗一次");
+      await expect(reply(page, "空调滤网多久洗一次")).toBeVisible();
+      expect(page.url()).not.toBe(story);
     });
 
     test("开着在跑的对话说“停一下”就停下，说别的照常排着", async ({ page, request }) => {

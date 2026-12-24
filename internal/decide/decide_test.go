@@ -151,7 +151,12 @@ func TestCasesAreSound(t *testing.T) {
 			}
 		}
 	}
-	if len(Cases()) < 283 || try != 20 || stops < 5 || stops > 10 {
+	for _, c := range EarlierCases() {
+		if !slices.ContainsFunc(c.Options, func(o Option) bool { return slices.Contains(c.Want, o.ID) }) {
+			t.Errorf("%s in %s: %v is not offered", c.Say, c.World, c.Want)
+		}
+	}
+	if len(EarlierCases()) < 31 || len(Cases()) < 323 || try != 20 || stops < 5 || stops > 10 {
 		t.Fatalf("%d cases, %d to try, %d of them stop", len(Cases()), try, stops)
 	}
 }
@@ -518,6 +523,41 @@ func liveHalts(t *testing.T, cases []Case) {
 	t.Logf("%s：办对 %d/%d，误停 %d；%s\n%s", e.Model, len(took)-len(off), len(took), stopped, middle(took), strings.Join(off, "\n"))
 	if stopped > 0 {
 		t.Error("误停不为 0")
+	}
+}
+
+func TestLiveEarlier(t *testing.T) {
+	e := live(t)
+	var took []time.Duration
+	var off []string
+	found, all, wrong := 0, 0, 0
+	for _, c := range EarlierCases() {
+		from := time.Now()
+		a, err := e.Ask(t.Context(), c.Question)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Say, err)
+		}
+		took = append(took, time.Since(from))
+		choice := a.Choice
+		if a.Sure < SureEnough {
+			choice = none
+		}
+		if c.Want[0] != none {
+			all++
+		}
+		switch {
+		case choice != c.Want[0]:
+			if choice != none {
+				wrong++
+			}
+			off = append(off, fmt.Sprintf("[%s] %s → %s %.2f，应为 %v", c.World, c.Say, a.Choice, a.Sure, c.Want))
+		case choice != none:
+			found++
+		}
+	}
+	t.Logf("%s：认出来 %d/%d，放错地方 %d/%d；%s\n%s", e.Model, found, all, wrong, len(took), middle(took), strings.Join(off, "\n"))
+	if wrong > 0 {
+		t.Error("放错地方不为 0")
 	}
 }
 

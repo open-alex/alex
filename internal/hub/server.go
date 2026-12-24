@@ -882,16 +882,18 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	// A resumed CLI already has the transcript, but for what it was saying when it
 	// was cut off. Queue state, global alerts, message echoes and unmodified personal
 	// data do not belong in a turn.
-	half := ""
 	if external {
 		ledger, note = domain.WorkingStateLedger{}, ""
 	} else if sess.CLISessionRef != "" {
-		if half, err = halfOfTheLast(ctx, h, sess); err != nil {
+		half, err := halfOfTheLast(ctx, h, sess)
+		gone, e := movedAway(ctx, h, th.ID, words)
+		if err = cmp.Or(err, e); err != nil {
 			h.releaseWorkdir(sess.ID)
 			return SendResult{}, err
 		}
+		note = strings.TrimSpace(gone + "\n" + half)
 	}
-	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, cmp.Or(note, half))
+	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
 	if privateContext != "" {
 		if err := h.store.SetSystemState(ctx, "personalized:"+string(sess.ID), "1"); err != nil {
 			h.releaseWorkdir(sess.ID)

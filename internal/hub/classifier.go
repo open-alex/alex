@@ -95,7 +95,10 @@ const (
 	// however many candidates there are. The local 8B model needs 0.3 s with
 	// four devices, a second question beside it included 0.6 s.
 	placePatience = 1500 * time.Millisecond
-	placeKey      = "place" // in classifierState.slow, where the others are candidates
+	// A new conversation knows nothing of the one that was meant. That costs the
+	// owner more than this.
+	earlierPatience = 3 * time.Second
+	placeKey        = "place" // in classifierState.slow, where the others are candidates
 )
 
 // id names what answers. A trial counts for that and not for its successor.
@@ -363,7 +366,7 @@ func hearPlace(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadI
 	}
 	q := p.asked[0]
 	q.Also = p.asked[1:]
-	if v, ok := inPassing(ctx, h, q, func(ClassifierCandidate) bool { return true }); ok {
+	if v, ok := inPassing(ctx, h, q, func(ClassifierCandidate) bool { return true }, placePatience); ok {
 		all := map[string]decide.Answer{q.Name: v.Answer}
 		maps.Copy(all, v.Also)
 		p.heed(req, all)
@@ -382,18 +385,18 @@ func saysStop(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID)
 		return false
 	}
 	work, _ := talks(ctx, h, []place{{Thread: th, running: true}})
-	v, ok := inPassing(ctx, h, decide.Halt(bothEnds(req.Prompt, 200), work[0]), ClassifierCandidate.mayStop)
+	v, ok := inPassing(ctx, h, decide.Halt(bothEnds(req.Prompt, 200), work[0]), ClassifierCandidate.mayStop, placePatience)
 	return ok && v.Choice == decide.Stop && decide.Settled(v.Answer, true)
 }
 
 // inPassing asks something that a sentence can do without.
-func inPassing(ctx context.Context, h *Hub, q decide.Question, whom func(ClassifierCandidate) bool) (verdict, bool) {
+func inPassing(ctx context.Context, h *Hub, q decide.Question, whom func(ClassifierCandidate) bool, patience time.Duration) (verdict, bool) {
 	c := readClassifier(ctx, h)
 	c.Candidates = slices.DeleteFunc(c.Candidates, func(c ClassifierCandidate) bool { return c.Endpoint == "" || !whom(c) })
 	if !c.On || len(c.Candidates) == 0 || h.classifier.rests(placeKey, h.now()) {
 		return verdict{}, false
 	}
-	within, cancel := context.WithTimeout(ctx, placePatience)
+	within, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
 	v, err := choose(within, h, c, q)
 	if h.classifier.tooLate(err != nil && within.Err() != nil && ctx.Err() == nil) {
@@ -565,6 +568,9 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 				t.LastUser, said = text(), m.CreatedAt
 				if m.CreatedAt.After(last) && slices.Contains([]string{"web", entryFeishu, "cli"}, m.SenderID) {
 					last, just = m.CreatedAt, decide.Just{In: t.ID, Assistant: answer}
+					if _, err := h.store.GetSystemState(ctx, saidToStop+m.ExternalMsgID); err == nil && (!p.running || p.ending) {
+						just.Stopped = true
+					}
 				}
 			case m.SenderType == "assistant" && t.LastAssistant == "":
 				t.LastAssistant, answer = text(), bothEnds(strings.Join(strings.Fields(store.RedactAndBoundPreview(m.Content, 1<<20)), " "), 200)
@@ -586,6 +592,9 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 			}
 		}
 		out = append(out, t)
+	}
+	if k := slices.IndexFunc(out, func(t decide.Talk) bool { return t.ID == just.In }); just.Stopped {
+		out[k].Running, out[k].Status = false, "刚刚被本人停下" // however long its device takes
 	}
 	// A look at the progress is in none of them. Only the owner gets one.
 	routes, _ := h.store.RecentRoutes(ctx, 10)
