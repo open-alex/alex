@@ -7,33 +7,23 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/protocol"
 )
 
 const (
-	pageSize = 16_000 // characters
-	listed   = 96_000 // characters in all pages together
+	pageSize = 36_000  // bytes; Codex cuts the middle out of a tool result past 40,000
+	listed   = 216_000 // bytes in all pages together
 	oneLine  = 500
 	nearby   = 8
 )
-
-// fixedSecret covers formats that protocol.MaskText leaves alone: keys of other
-// services, and whatever stands behind "password:" and the like.
-var fixedSecret = regexp.MustCompile(`(?i)(AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|xox[abeprs]-[0-9A-Za-z-]{10,}|gh[ousr]_[0-9A-Za-z]{16,}|github_pat_\w{20,}|glpat-[\w-]{16,}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)|((?:password|passwd|secret|token|api[_-]?key|密码|口令|密钥|令牌)["']?\s*[:=：]\s*)["']?[^\s"',，。]{4,}|((?:密码|口令|密钥|令牌)\s*[是为]\s*)[!-~]{4,})`)
 
 // contact is how a person is reached or registered: phone, ID card, mail.
 var contact = regexp.MustCompile(`\b1[3-9]\d[ -]?\d{4}[ -]?\d{4}\b|\b\d{17}[\dXx]\b|\+\d[\d -]{7,}\d\b|\b[\w.%+-]+@[\w-]+(\.[\w-]+)+`)
 
 // Mask covers keys and contact details before anybody gets to see them.
 func Mask(text string) string {
-	text = protocol.MaskText(text, len(text)+1)
-	text = fixedSecret.ReplaceAllStringFunc(text, func(s string) string {
-		m := fixedSecret.FindStringSubmatch(s)
-		return m[3] + m[4] + "[REDACTED]"
-	})
-	return contact.ReplaceAllStringFunc(text, func(s string) string {
+	return contact.ReplaceAllStringFunc(protocol.Scrub(text), func(s string) string {
 		if strings.HasPrefix(s, "git@") { // the address of a repository
 			return s
 		}
@@ -80,18 +70,17 @@ func (f Found) Page(n int) (string, Seen) {
 	for i := len(f.Lines) - 1; i >= 0; i-- {
 		s := f.Lines[i]
 		line := fmt.Sprintf("#%d · %s · 对话 %d · %s\n%s\n", i+1, s.At.Local().Format("01-02 15:04"), s.Talk, place(s.Dir), short(s.Text, oneLine))
-		width := utf8.RuneCountInString(line)
-		if total+width > listed {
+		if total+len(line) > listed {
 			seen.From = f.Lines[i+1].At.Unix()
 			break
 		}
-		if size+width > pageSize && size > 0 {
+		if size+len(line) > pageSize && size > 0 {
 			pages = append(pages, page.String())
 			page.Reset()
 			size = 0
 		}
 		page.WriteString(line)
-		size, total, given = size+width, total+width, given+1
+		size, total, given = size+len(line), total+len(line), given+1
 		if len(pages) < max(1, n) {
 			seen.Lines = given
 		}

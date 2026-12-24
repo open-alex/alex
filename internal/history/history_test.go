@@ -133,6 +133,43 @@ func TestOnlyWhatTheOwnerTypedInEitherToolByTime(t *testing.T) {
 	}
 }
 
+// Claude Code writes down what was typed while it worked in two ways of its own:
+// taken in at once it is an attachment, and what waited for the next turn has
+// another source than a word typed at rest.
+func TestWordsTypedWhileClaudeWorksCount(t *testing.T) {
+	claude, _ := home(t)
+	at := func(m int) time.Time { return noon.Add(time.Duration(m) * time.Minute) }
+	put := func(id, text string, m int, changes map[string]any) map[string]any {
+		return but(typed("a", id, "", at(m)), map[string]any{"type": "attachment", "promptSource": nil, "origin": nil, "message": nil, "attachment": but(map[string]any{
+			"type": "queued_command", "prompt": text, "commandMode": "prompt", "origin": map[string]any{"kind": "human"}, "humanTurn": true}, changes)})
+	}
+	queue := func(text string) map[string]any {
+		return map[string]any{"type": "queue-operation", "operation": "enqueue", "sessionId": "a", "timestamp": at(2).Format(time.RFC3339Nano), "content": text}
+	}
+	write(t, filepath.Join(claude, "-shop", "a.jsonl"),
+		typed("a", "1", "帮我跑一下检查", at(1)),
+		queue("回答先给结论再说理由"), put("2", "回答先给结论再说理由", 2, nil),
+		put("3", "后台任务跑完了", 3, map[string]any{"commandMode": "task-notification", "origin": map[string]any{"kind": "task-notification"}, "humanTurn": nil}),
+		put("4", "", 4, map[string]any{"type": "date"}),
+		put("5", "", 5, map[string]any{"prompt": []any{map[string]any{"type": "text", "text": "照这张图的配色来"}, map[string]any{"type": "image"}}}),
+		queue("周报写短一点"), but(typed("a", "6", "周报写短一点", at(6)), map[string]any{"promptSource": "queued"}),
+		but(typed("a", "7", "点了建议的那句", at(7)), map[string]any{"promptSource": "suggestion_accepted"}),
+	)
+	got := Read(t.Context(), noon.Add(-time.Hour))
+	if want := "帮我跑一下检查|回答先给结论再说理由|照这张图的配色来|周报写短一点"; texts(got) != want {
+		t.Fatalf("lines = %s", texts(got))
+	}
+	if got.Unsure != 1 {
+		t.Errorf("a human's sentence of a new kind was passed over without a word: %+v", got)
+	}
+	if near := got.Around(t.Context(), 1); !strings.Contains(near, "本人：回答先给结论再说理由") || !strings.Contains(near, "本人：周报写短一点") {
+		t.Errorf("around the first:\n%s", near)
+	}
+	if near := got.Around(t.Context(), 2); !strings.Contains(near, "→ ") || !strings.Contains(near, "本人：帮我跑一下检查") {
+		t.Errorf("around the one said meanwhile:\n%s", near)
+	}
+}
+
 func TestAroundShowsBothSides(t *testing.T) {
 	claude, codex := home(t)
 	answer := func(text string) map[string]any {
@@ -164,6 +201,10 @@ func TestSaysHowFarItGot(t *testing.T) {
 	first, seen := found.Page(1)
 	if seen.Total != 400 || seen.Lines >= 60 || !strings.Contains(first, "只列到 ") || !strings.Contains(first, "第 399 句") {
 		t.Fatalf("first page: %+v\n%.300s", seen, first)
+	}
+	// Codex cuts a tool result that is longer, right through the middle.
+	if len(first) > 40<<10 || len(first) < 30<<10 {
+		t.Errorf("a page of Chinese is %d bytes long", len(first))
 	}
 	if _, last := found.Page(99); last.Lines < 150 || last.Lines >= 400 || last.From == 0 {
 		t.Fatalf("all pages: %+v", last)
@@ -222,7 +263,9 @@ func TestAMonthInSeconds(t *testing.T) {
 }
 
 func TestKeysAndContactsNeverLeaveTheDevice(t *testing.T) {
-	for _, text := range []string{"口令是 QpLmXz81Vt2n", "密码为QpLmXz81Vt2n，别外传", "李敏的电话 13900001234", "打 139 0000 1234", "+44 20 7946 0958", "证件号 11010519491231002X", "发到 limin.qa@example.com"} {
+	for _, text := range []string{"口令是 QpLmXz81Vt2n", "密码为QpLmXz81Vt2n，别外传", "李敏的电话 13900001234", "打 139 0000 1234", "+44 20 7946 0958", "证件号 11010519491231002X", "发到 limin.qa@example.com",
+		"root 密码 QpLmXz81Vt2n", "密码就是 QpLmXz81Vt2n", "密码是：QpLmXz81Vt2n", "pwd=QpLmXz81Vt2n", "pass: QpLmXz81Vt2n", "DB_PASSWORD=QpLmXz81Vt2n", "AWS_SECRET_ACCESS_KEY=QpLmXz81Vt2nK7MDENGbPx",
+		"mysql -u root -pQpLmXz81Vt2n", "Authorization: Basic QpLmXz81Vt2nQWJjMTIz", "postgres://admin:QpLmXz81Vt2n@db.local:5432/x", "登录 limin.qa@example.com 密码QpLmXz81Vt2n"} {
 		got := Mask(text)
 		if !strings.Contains(got, "[REDACTED]") {
 			t.Errorf("%q is handed out as it is", text)
