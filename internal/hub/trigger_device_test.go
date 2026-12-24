@@ -288,10 +288,16 @@ func TestRunStaysInTheDirectoryOfItsConversation(t *testing.T) {
 // passes does what the Hub does while time goes by, and returns the runs that began.
 func passes(t *testing.T, h *Hub, hub *awake, from, to int) (began int) {
 	t.Helper()
+	return passesFrom(t, h, hub, evening(0), from, to)
+}
+
+func passesFrom(t *testing.T, h *Hub, hub *awake, base time.Time, from, to int) (began int) {
+	t.Helper()
 	for minute := from; minute <= to; minute++ {
-		began += clocked(t, h, evening(minute)) // several times a minute
+		now := base.Add(time.Duration(minute) * time.Minute)
+		began += clocked(t, h, now) // several times a minute
 		hub.settle(t.Context(), h)
-		began += clocked(t, h, evening(minute))
+		began += clocked(t, h, now)
 	}
 	return began
 }
@@ -341,16 +347,18 @@ func TestRunThatIsCutOffDoesNotHoldUpTheNext(t *testing.T) {
 			if said := openThread(t, h, first.ThreadID).said(); strings.Count(said, "设备 mac 不在线，这一轮已中断，还不知道做到哪了") != 1 {
 				t.Errorf("the first one says:\n%s", said)
 			}
-			nas.answers(next, "没有报错")
-			settled(t, h, next.ThreadID)
-
 			mac.connect(first.SessionID)
 			mac.answers(first, "有 3 处报错")
+			if v := openThread(t, h, next.ThreadID); v.Thread.Status != "running" {
+				t.Errorf("the one at work stands as %s", v.Thread.Status)
+			}
+			nas.answers(next, "没有报错")
+			settled(t, h, next.ThreadID)
 			passes(t, h, &hub, 62, 66)
 			sendWaiting(t.Context(), h)
 			mac.noMore(1)
 			nas.noMore(1)
-			if v := openThread(t, h, first.ThreadID); strings.Count(v.said(), "有 3 处报错") != 1 || name != "goes on" && v.Thread.Status != "outcome_unknown" {
+			if v := openThread(t, h, first.ThreadID); strings.Count(v.said(), "有 3 处报错") != 1 || v.Thread.Status != "completed" {
 				t.Errorf("the first one stands as %s:\n%s", v.Thread.Status, v.said())
 			}
 			if got := listed(t, h, id); got.RunCount != 2 || got.LastRun.Status != "done" || got.LastRun.Thread != next.ThreadID || got.LastError != "" {
@@ -365,6 +373,26 @@ func TestRunThatIsCutOffDoesNotHoldUpTheNext(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The owner is not asked to go on with a run that another one has taken the place of.
+func TestRunThatIsCutOffIsNoNewsWhileTheNextIsAtWork(t *testing.T) {
+	h, mac := ownerDesk(t)
+	now := time.Now()
+	setTestNow(h, now.Add(-time.Hour))
+	newTask(t, h, map[string]any{"name": "看日志", "kind": "interval", "schedule_expr": "30m", "prompt": "看看有没有报错"})
+	var hub awake
+	passesFrom(t, h, &hub, now, -30, -30)
+	mac.dispatched(1)
+	mac.away()
+	lastSeen(t, h, mac.id, now.Add(-19*time.Minute))
+	nas := newStopDevice(t, h, "nas")
+	passesFrom(t, h, &hub, now, -15, 1)
+	nas.dispatched(1)
+	setTestNow(h, now.Add(20*time.Minute))
+	if out := must(stoppedTurns(t.Context(), h, now.Add(-time.Hour).UTC())); len(out) != 0 {
+		t.Errorf("the owner is told %+v", out)
 	}
 }
 
@@ -391,36 +419,51 @@ func TestRunThatIsCutOffHasTenMinutes(t *testing.T) {
 	if n := passes(t, h, &hub, 65, 66); n != 1 {
 		t.Errorf("%d runs once it is over", n)
 	}
-	if a, b := mac.count(protocol.MethodDispatchCommand), nas.count(protocol.MethodDispatchCommand); a+b != 2 {
-		t.Errorf("%d and %d turns: %+v", a, b, listed(t, h, id))
+	turns := func() int {
+		return mac.count(protocol.MethodDispatchCommand) + nas.count(protocol.MethodDispatchCommand)
+	}
+	waitForCondition(t, 3*time.Second, func() bool { return turns() > 1 }, "the next run")
+	if n := turns(); n != 2 {
+		t.Errorf("%d turns: %+v", n, listed(t, h, id))
 	}
 }
 
-// The owner wants it on that device. No other one does it, and the page says why it is not done.
-func TestRunThatIsCutOffStaysWithTheDeviceThatWasPicked(t *testing.T) {
-	h, mac := ownerDesk(t)
-	setTestNow(h, evening(-60))
-	id := newTask(t, h, map[string]any{"name": "看日志", "kind": "cron", "schedule_expr": "0 * * * *", "prompt": "看看有没有报错", "target_node": "mac"})
-	var hub awake
-	passes(t, h, &hub, 0, 0)
-	first := mac.dispatched(1)
-	mac.away()
-	lastSeen(t, h, mac.id, evening(5))
-	nas := newStopDevice(t, h, "nas")
-	if n := passes(t, h, &hub, 45, 70); n != 0 {
-		t.Fatalf("%d runs", n)
-	}
-	nas.noMore(0)
-	if got := listed(t, h, id); got.LastRun.Status != "unknown" || got.LastRun.Thread != first.ThreadID || !strings.Contains(got.Waiting, "先等着：mac 不在线") {
-		t.Errorf("the page says %q, and of the last run %+v", got.Waiting, got.LastRun)
-	}
-	mac.connect(first.SessionID)
-	mac.answers(first, "没有报错")
-	if n := passes(t, h, &hub, 71, 73); n != 1 {
-		t.Errorf("%d runs to make up for it", n)
-	}
-	if got := listed(t, h, id); got.RunCount != 2 || got.LastRun.Status != "running" {
-		t.Errorf("%d runs, the last one %+v", got.RunCount, got.LastRun)
+// Nobody else can do it, or the owner wants it on that device. The run may still be at work
+// there when the device is back, so the next one waits for its end as always.
+func TestRunThatIsCutOffIsWaitedForIfNobodyElseCanDoIt(t *testing.T) {
+	for name, node := range map[string]string{"no other device": "", "the owner picked it": "mac"} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			setTestNow(h, evening(-60))
+			id := newTask(t, h, map[string]any{"name": "看日志", "kind": "cron", "schedule_expr": "0 * * * *", "prompt": "看看有没有报错", "target_node": node})
+			var hub awake
+			passes(t, h, &hub, 0, 0)
+			first := mac.dispatched(1)
+			mac.away()
+			lastSeen(t, h, mac.id, evening(5))
+			if node != "" {
+				newStopDevice(t, h, "nas")
+			}
+			if n := passes(t, h, &hub, 45, 70); n != 0 {
+				t.Fatalf("%d runs while it is away", n)
+			}
+			if got := listed(t, h, id); got.LastRun.Status != "offline" || got.LastRun.Thread != first.ThreadID || !strings.Contains(got.Waiting, "上一轮还没跑完") {
+				t.Errorf("the page says %q, and of the last run %+v", got.Waiting, got.LastRun)
+			}
+			mac.connect(first.SessionID)
+			if n := passes(t, h, &hub, 71, 73); n != 0 {
+				t.Fatalf("%d runs beside the one that is still at work", n)
+			}
+			mac.answers(first, "没有报错")
+			settled(t, h, first.ThreadID)
+			if n := passes(t, h, &hub, 74, 75); n != 1 {
+				t.Errorf("%d runs to make up for it", n)
+			}
+			mac.dispatched(2)
+			if got := listed(t, h, id); got.RunCount != 2 || got.LastRun.Status != "running" {
+				t.Errorf("%d runs, the last one %+v", got.RunCount, got.LastRun)
+			}
+		})
 	}
 }
 

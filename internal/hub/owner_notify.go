@@ -428,7 +428,7 @@ WHERE o.status='pending'`, voidPrefix)
 
 // stoppedTurns lists conversations whose last request ended without a result.
 // Steps a mission runs on its own are left out, and so are runs of a task the owner
-// has deleted and every turn already dealt with.
+// has deleted or that another one has taken the place of, and every turn already dealt with.
 func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
 	rows, err := h.store.Reader().QueryContext(ctx, `
 SELECT m.id, m.rowid, t.id, t.status, t.updated_at, t.title, COALESCE(n.name, i.node_id), COALESCE(j.name, ''), COALESCE(j.kind, ''), COALESCE(json_extract(i.item, '$.firing.trial'), 0), o.id IS NOT NULL,
@@ -442,7 +442,7 @@ JOIN messages m ON m.id=json_extract(i.item, '$.input_message_id')
 LEFT JOIN triggers j ON j.id=json_extract(i.item, '$.firing.trigger')
 LEFT JOIN nodes n ON n.id=i.node_id
 LEFT JOIN outbox o ON o.idempotency_key='notice-'||m.id
-WHERE t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND (j.id IS NOT NULL OR json_extract(i.item, '$.firing') IS NULL) AND rtrim(t.updated_at, 'Z')>=? AND COALESCE(o.status, 'pending')='pending'
+WHERE t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND i.delivery<>'left' AND (j.id IS NOT NULL OR json_extract(i.item, '$.firing') IS NULL) AND rtrim(t.updated_at, 'Z')>=? AND COALESCE(o.status, 'pending')='pending'
 ORDER BY t.updated_at`, strings.TrimSuffix(since.Format(time.RFC3339Nano), "Z"))
 	if err != nil {
 		return nil, err

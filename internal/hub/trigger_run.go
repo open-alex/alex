@@ -492,13 +492,14 @@ func keepsItsTurn(h *Hub, tr domain.Trigger, runs []store.TriggerRun) bool {
 		slices.ContainsFunc(runs, func(r store.TriggerRun) bool { return r.Live && (r.Trial || !r.Queued && !h.nodes.IsOnline(r.Node)) })
 }
 
-// isDueAgain tells whether the task that began a turn is due once more.
+// isDueAgain tells whether the task that began a turn is due once more while a device is
+// there that can do it.
 func isDueAgain(ctx context.Context, h *Hub, run *store.Firing) bool {
 	if run == nil {
 		return false
 	}
 	tr, err := h.store.GetTrigger(ctx, run.Trigger)
-	return err == nil && goesByClock(tr) && !tr.NextRunAt.After(h.now())
+	return err == nil && goesByClock(tr) && !tr.NextRunAt.After(h.now()) && canBegin(ctx, h, taskSays(tr, nil))
 }
 
 // refuseTrigger is for a task that cannot run the way it is.
