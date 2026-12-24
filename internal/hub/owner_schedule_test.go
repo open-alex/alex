@@ -2,6 +2,7 @@ package hub
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -168,6 +169,113 @@ func TestRemindsEveryTwoMinutes(t *testing.T) {
 			t.Fatalf("after %d minutes he heard %q", 2*i, got)
 		}
 	}
+}
+
+// The same sentence sets something up once, however the time is written. If it was turned
+// off in between, the same words mean a new one, and the owner is not told of one that is
+// not there.
+func TestScheduleIsSetUpAnewAfterItWasTurnedOff(t *testing.T) {
+	_, offset := evening(0).Zone()
+	zoned := evening(13 * 60).In(time.FixedZone("", offset)).Format(time.RFC3339)
+	for name, c := range map[string]struct{ first, again map[string]any }{
+		"a reminder":           {map[string]any{"at": "2026-12-24T09:00"}, map[string]any{"at": "2026-12-24T09:00:00"}},
+		"with its zone":        {map[string]any{"at": "2026-12-24 09:00"}, map[string]any{"at": zoned}},
+		"every day":            {map[string]any{"cron": "0 9 * * *"}, map[string]any{"cron": " 0 9  * * *"}},
+		"something to look at": {map[string]any{"cron": "0 9 * * *", "what": "do"}, map[string]any{"cron": "0 9 * * *", "what": "do", "news_only": true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			setTestNow(h, evening(0))
+			speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "明早九点叫我"}, viaLocal)
+			cmd := nextDispatch(t, cmds)
+			defer finishReply(t, h, cmd)
+			on := func() (n int) {
+				for _, tr := range must(h.store.ListTriggers(t.Context())) {
+					if tr.Enabled {
+						n++
+					}
+				}
+				return n
+			}
+			ask := func(more map[string]any) map[string]any {
+				t.Helper()
+				args := map[string]any{"action": "schedule", "what": "remind", "then": "交周报", "today": "2026-12-23"}
+				maps.Copy(args, more)
+				return asks(t, h, cmd, args)
+			}
+			one := ask(c.first)
+			if again := ask(c.again); again["repeated"] != true || again["schedule_id"] != one["schedule_id"] || on() != 1 {
+				t.Fatalf("%v, %d are on", again, on())
+			}
+			for range 2 {
+				asks(t, h, cmd, map[string]any{"action": "cancel_schedule", "schedule_id": one["schedule_id"]})
+				two := ask(c.again)
+				if two["repeated"] == true || two["schedule_id"] == one["schedule_id"] || on() != 1 {
+					t.Fatalf("%v, %d are on", two, on())
+				}
+				if tr := must(h.store.GetTrigger(t.Context(), domain.TriggerID(two["schedule_id"].(string)))); tr.NewsOnly != (c.again["news_only"] == true) {
+					t.Errorf("%+v", tr)
+				}
+				one = two
+			}
+			if again := ask(c.first); again["repeated"] != true || on() != 1 {
+				t.Errorf("%v, %d are on", again, on())
+			}
+		})
+	}
+	t.Run("one that has gone off", func(t *testing.T) {
+		h, cmds := ownerSite(t)
+		setTestNow(h, evening(0))
+		speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "一分钟后叫我，然后把手册理一遍"}, viaLocal)
+		cmd := nextDispatch(t, cmds)
+		defer finishReply(t, h, cmd)
+		args := map[string]any{"action": "schedule", "what": "remind", "then": "看火", "seconds": 60}
+		asks(t, h, cmd, args)
+		clocked(t, h, evening(2))
+		again := asks(t, h, cmd, args)
+		if tr := only(t, h); tr.Enabled || again["repeated"] != true {
+			t.Fatalf("%+v %v", tr, again)
+		}
+		has(t, again["note"].(string), "时间已经过了")
+	})
+}
+
+// However many there have been, he can hear of all that will still go off, and cancel them.
+func TestListShowsAllThatWillGoOff(t *testing.T) {
+	h, cmds := ownerSite(t)
+	setTestNow(h, evening(0))
+	add := func(name string, on bool, at time.Time, kind string) {
+		t.Helper()
+		tr := domain.Trigger{Name: name, Kind: kind, ScheduleExpr: map[string]string{"once": at.Format("2006-01-02 15:04"), "cron": "0 8 * * *"}[kind], Prompt: name, Action: domain.Remind, Report: domain.ReportBack, NextRunAt: at, Enabled: on}
+		if _, err := h.store.CreateTrigger(t.Context(), tr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 70 {
+		add(fmt.Sprint("提醒过 ", i), false, evening(-60*24*(70-i)), "once")
+	}
+	add("早就停了的", false, evening(-60*24*200), "cron")
+	add("停着的", false, evening(12*60), "cron")
+	for i := range 70 {
+		add(fmt.Sprint("开着的 ", i), true, evening(60*(70-i)), "once")
+	}
+	speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "我定了哪些提醒"}, viaLocal)
+	cmd := nextDispatch(t, cmds)
+	defer finishReply(t, h, cmd)
+	out := asks(t, h, cmd, map[string]any{"action": "list_schedules"})
+	var names []string
+	var first string
+	for i, row := range out["schedules"].([]any) {
+		row := row.(map[string]any)
+		if names = append(names, row["name"].(string)); i == 0 {
+			first = row["schedule_id"].(string)
+		}
+	}
+	if len(names) != 110 || names[0] != "开着的 69" || names[69] != "开着的 0" || names[70] != "停着的" || names[71] != "早就停了的" || names[72] != "提醒过 69" {
+		t.Fatalf("%d: %q", len(names), names)
+	}
+	has(t, out["note"].(string), "还有 32 个没列")
+	has(t, asks(t, h, cmd, map[string]any{"action": "cancel_schedule", "schedule_id": first})["receipt"].(string), "已停用定时「开着的 69」")
 }
 
 // He names a clock time. It stays that one when the clocks there change, and "today"

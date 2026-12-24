@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,11 +27,19 @@ const (
 )
 
 // claim is what a sentence can lead to only once. One sentence may well ask for
-// several schedules.
+// several schedules. The same time written in another way is the same one.
 func (c *ownerCall) claim() string {
 	switch q := c.q; q.Action {
 	case "schedule":
-		return q.Action + ":" + domain.ComputeHash(q.What, q.At, strconv.FormatInt(q.Seconds, 10), q.Cron, q.Zone, strings.TrimSpace(q.Then))[:16]
+		if loc, err := c.zone(); err == nil {
+			if sameClock(loc, c.h.now()) {
+				q.Zone = ""
+			}
+			if at, err := clockTime(q.At, loc); err == nil {
+				q.At, q.Zone = at.UTC().Format(time.RFC3339), ""
+			}
+		}
+		return q.Action + ":" + domain.ComputeHash(q.What, q.At, strconv.FormatInt(q.Seconds, 10), strings.Join(strings.Fields(q.Cron), " "), q.Zone, strings.TrimSpace(q.Then))[:16]
 	case "cancel_schedule":
 		return q.Action + ":" + string(q.Schedule)
 	}
@@ -94,12 +103,22 @@ func (c *ownerCall) place(ctx context.Context, tr *domain.Trigger) error {
 	return checkTrigger(ctx, c.h, *tr)
 }
 
-func (c *ownerCall) setTime(tr *domain.Trigger, gap time.Duration, now time.Time) (err error) {
-	loc := time.Local
-	if c.q.Zone != "" {
-		if loc, err = time.LoadLocation(c.q.Zone); err != nil {
-			return say.Errorf("不认得时区「%s」，要写成 America/New_York 这样的名字。本人没提别的地方就不要写", plainLabel(c.q.Zone, 40))
-		}
+// zone is where the clock hangs that the owner means.
+func (c *ownerCall) zone() (*time.Location, error) {
+	if c.q.Zone == "" {
+		return time.Local, nil
+	}
+	loc, err := time.LoadLocation(c.q.Zone)
+	if err != nil {
+		return nil, say.Errorf("不认得时区「%s」，要写成 America/New_York 这样的名字。本人没提别的地方就不要写", plainLabel(c.q.Zone, 40))
+	}
+	return loc, nil
+}
+
+func (c *ownerCall) setTime(tr *domain.Trigger, gap time.Duration, now time.Time) error {
+	loc, err := c.zone()
+	if err != nil {
+		return err
 	}
 	if c.q.Cron == "" {
 		tr.Kind = "once"
@@ -167,26 +186,30 @@ func (c *ownerCall) once(loc *time.Location, now time.Time) (time.Time, error) {
 	if today := strings.TrimSpace(c.q.Today); today != here.Format(time.DateOnly) && today != now.Local().Format(time.DateOnly) {
 		return now, say.Errorf("today 要写今天的日期。现在是 %s，周%s，按这个把 at 重新算一遍", clock, dayOfWeek(int(here.Weekday())))
 	}
-	at, err := time.Parse(time.RFC3339, c.q.At)
-	if err == nil {
-		_, offset := at.Zone()
-		if _, want := at.In(loc).Zone(); offset != want {
-			return now, say.Errorf("at 的时区和本人这里不一样。写成本人这里的钟点，不带时区；说的是别处的时间就写上 zone。现在是 %s", clock)
-		}
-	} else {
-		for _, layout := range []string{"2006-01-02T15:04", "2006-01-02T15:04:05", "2006-01-02 15:04"} {
-			if at, err = time.ParseInLocation(layout, c.q.At, loc); err == nil {
-				break
-			}
-		}
-	}
+	at, err := clockTime(c.q.At, loc)
 	if err != nil {
 		return now, say.Errorf("at 要写成 2026-12-25T09:00 这样，现在是 %s", clock)
+	}
+	_, offset := at.Zone()
+	if _, want := at.In(loc).Zone(); offset != want {
+		return now, say.Errorf("at 的时区和本人这里不一样。写成本人这里的钟点，不带时区；说的是别处的时间就写上 zone。现在是 %s", clock)
 	}
 	if !at.After(now) {
 		return now, say.Errorf("%s 已经过了，现在是 %s", at.Format("2006-01-02 15:04"), clock)
 	}
 	return at, nil
+}
+
+// clockTime reads a time that is written with its zone or else is one at loc.
+func clockTime(at string, loc *time.Location) (time.Time, error) {
+	t, err := time.Parse(time.RFC3339, at)
+	for _, layout := range []string{"2006-01-02T15:04", "2006-01-02T15:04:05", "2006-01-02 15:04"} {
+		if err == nil {
+			break
+		}
+		t, err = time.ParseInLocation(layout, at, loc)
+	}
+	return t, err
 }
 
 // setUp tells the owner what he can count on: what, when next, where he hears of it
@@ -229,6 +252,21 @@ func (c *ownerCall) whereTold(ctx context.Context, reminder bool) string {
 		return say.T("%s会写在这条对话里，同时发到你的飞书私聊。", what)
 	}
 	return say.T("%s会写在这条对话里。飞书私聊通知没开，不打开网页就看不到。", what)
+}
+
+// hasRun tells a schedule for one time that has passed.
+func hasRun(h *Hub, tr domain.Trigger) bool {
+	return tr.Kind == "once" && !tr.NextRunAt.After(h.now())
+}
+
+// turnedOff tells whether what a sentence set up is gone again before its time came:
+// turned off or deleted. If the sentence wants the same once more, it gets a new one.
+func (c *ownerCall) turnedOff(ctx context.Context, done store.OwnerRequest) bool {
+	if c.q.Action != "schedule" || done.Schedule == "" {
+		return false
+	}
+	tr, err := c.h.store.GetTrigger(ctx, done.Schedule)
+	return errors.Is(err, sql.ErrNoRows) || err == nil && !tr.Enabled && !hasRun(c.h, tr)
 }
 
 // cancelSchedule turns it off. It stays on the page, where he can turn it on again.
@@ -319,16 +357,38 @@ func scheduleLines(ctx context.Context, h *Hub, web bool) string {
 }
 
 // schedules is what the model needs to answer which there are, and to cancel one.
+// Whatever can still go off is there, the next one first. Of the rest the latest are,
+// after that those that have done what they were for.
 func schedules(ctx context.Context, h *Hub) (any, error) {
 	list, err := h.store.ListTriggers(ctx)
 	if err != nil {
 		return nil, err
 	}
+	var on, off, over []domain.Trigger
+	for _, tr := range list {
+		switch {
+		case !byClock(tr.Kind):
+		case tr.Enabled || tr.PausedByRestore:
+			on = append(on, tr)
+		case !hasRun(h, tr):
+			off = append(off, tr)
+		default:
+			over = append(over, tr)
+		}
+	}
+	soonest := func(a, b domain.Trigger) int { return a.NextRunAt.Compare(b.NextRunAt) }
+	latest := func(a, b domain.Trigger) int { return soonest(b, a) }
+	slices.SortFunc(on, soonest)
+	slices.SortFunc(off, latest)
+	slices.SortFunc(over, latest)
+	rest, note := append(off, over...), "Alex 的定时都在这里，本人在「自动化」页（/automations）能看和改。"
+	if more := len(rest) - 40; more > 0 {
+		rest = rest[:40]
+		note = fmt.Sprintf("开着的都在这里。停用的和已经到过点的还有 %d 个没列，本人在「自动化」页（/automations）能看和改。", more)
+	}
+	list = append(on, rest...)
 	now, out := h.now(), []map[string]any{}
 	for _, tr := range list {
-		if !byClock(tr.Kind) || len(out) == 60 {
-			continue
-		}
 		v, err := showTrigger(ctx, h, tr)
 		if err != nil {
 			return nil, err
@@ -345,5 +405,5 @@ func schedules(ctx context.Context, h *Hub) (any, error) {
 		}
 		out = append(out, row)
 	}
-	return map[string]any{"now": now.Local().Format(time.RFC3339), "schedules": out, "note": "Alex 的定时都在这里，本人在「自动化」页（/automations）能看和改。"}, nil
+	return map[string]any{"now": now.Local().Format(time.RFC3339), "schedules": out, "note": note}, nil
 }

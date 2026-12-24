@@ -188,6 +188,9 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	defer cancel()
 	claim := c.claim()
 	done, err := h.store.ClaimOwnerRequest(ctx, c.turn.Message, claim)
+	if errors.Is(err, store.ErrOwnerRequestDone) && c.turnedOff(ctx, done) {
+		err = h.store.ReclaimOwnerRequest(ctx, c.turn.Message, claim, done.Schedule)
+	}
 	if errors.Is(err, store.ErrOwnerRequestDone) {
 		return c.repeated(ctx, done), nil
 	}
@@ -226,6 +229,9 @@ func (c *ownerCall) repeated(ctx context.Context, done store.OwnerRequest) owner
 		if control, err := c.h.store.Control(ctx, done.Mission); err != nil || control.WaitID != done.Wait {
 			out.Note += "当时登记的等待已经结束、取消或改过，用 alex_mission_status 看现状。"
 		}
+	}
+	if tr, err := c.h.store.GetTrigger(ctx, done.Schedule); done.Schedule != "" && err == nil && !tr.Enabled && hasRun(c.h, tr) {
+		out.Note += "那个定时的时间已经过了，不会再到点。"
 	}
 	return out
 }
