@@ -439,7 +439,7 @@ export function ChatPage() {
 
   const sendMut = useMutation({
     ...SENDING,
-    onMutate: (again?: Sent) => ({ threadId, draft: again?.text ?? draft, pendingFiles: again ? [] : pendingFiles, setDraft, setPendingFiles }),
+    onMutate: (again?: Sent) => ({ threadId, draft: again ? undefined : draft, pendingFiles: again ? [] : pendingFiles, setDraft, setPendingFiles }),
     mutationFn: (again?: Sent) => {
       const { text, assets } = again ?? { text: draft, assets: uploadedAssetIds };
       const overridden = hasComposerOverride(override);
@@ -499,7 +499,8 @@ export function ChatPage() {
       }
       if (replyID || !threadId || threadId !== res.thread_id) navigate(`/c/${res.thread_id}`);
     },
-    onError: (e: Error) => setErrMsg(e.message),
+    // 人已经在别的对话里了，就不写在那边。回到这一条，没等到回音的那句自己会写。
+    onError: (e: Error, _, sent) => sent?.threadId === threadId && setErrMsg(e.message),
   });
 
   const interruptMut = useMutation({

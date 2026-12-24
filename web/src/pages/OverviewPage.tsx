@@ -28,7 +28,7 @@ import { RouteQuestions } from "@/components/RouteQuestions";
 import { Unheard } from "@/components/Unheard";
 import { routedBy } from "@/lib/routes";
 import { useOwnerRows } from "@/lib/useOwnerRows";
-import { SendHint, sendDraft, sendOnEnter, useTextDraft, useUnheard } from "@/lib/composer";
+import { putBack, SendHint, sendDraft, sendOnEnter, useTextDraft, useUnheard } from "@/lib/composer";
 import { useFailure } from "@/lib/useFailure";
 import { NodeState } from "@/components/nodes/NodeVersion";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
@@ -152,7 +152,6 @@ export function OverviewPage() {
       return sendDraft("home", [], (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, external_msg_id }), said);
     },
     onSuccess: (res, sent) => {
-      setPrompt((current) => (current === sent ? "" : current));
       setOverride(EMPTY_OVERRIDE);
       since.current = "";
       setLastRoute(res.asking ? null : { res, said: sent, at: Date.now() });
@@ -161,9 +160,7 @@ export function OverviewPage() {
       void qc.invalidateQueries({ queryKey: ["progress"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
     },
-    // 不知道送到没有的，不能跟后来写的并成一句，见 Unheard。
-    onError: (e: Error, sent) =>
-      setPrompt((current) => (current === sent || !current ? sent : answered(e) ? sent + "\n" + current : current)),
+    onError: (_: Error, sent) => putBack("home", sent),
   });
 
   const threads = threadsQ.data ?? [];
@@ -183,11 +180,14 @@ export function OverviewPage() {
   const nodesOnline = st?.nodes_online ?? 0;
   const noOnlineNodes = !!st && nodesOnline === 0;
   const channels = [feishuStQ, triggersQ, classifierQ];
-  const text = prompt === going ? "" : prompt;
   // 连按两下时，第二下赶在页面重画之前，sending 还是旧的，所以发的那一刻再查一次。
-  const send = (said = text) => {
-    if (sending) setEarly(text.trim() && going);
-    else if (!noOnlineNodes && said.trim() && !qc.isMutating(SENDING)) sendMut.mutate(said);
+  const send = (again?: string) => {
+    const said = again ?? prompt;
+    if (sending) return setEarly(prompt.trim() && going);
+    if (noOnlineNodes || !said.trim() || qc.isMutating(SENDING)) return;
+    // 一发出就离开输入框，后面打的都是下一句，不管写的是什么。
+    if (again === undefined) setPrompt("");
+    sendMut.mutate(said);
   };
   const reusePct = ((st?.telemetry.prefix_reuse_rate ?? 0) * 100).toFixed(1);
   const enabledTriggers = triggers.filter((t) => t.enabled && !t.paused_by_restore).length;
@@ -542,7 +542,7 @@ export function OverviewPage() {
             }`}
           >
           <TextArea
-            value={text}
+            value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             disabled={noOnlineNodes}
             placeholder={
@@ -598,7 +598,7 @@ export function OverviewPage() {
               size="sm"
               className="ml-auto shrink-0 whitespace-nowrap aria-disabled:opacity-40"
               iconRight={<ArrowUp className="size-3.5" strokeWidth={1.75} />}
-              disabled={noOnlineNodes || !text.trim()}
+              disabled={noOnlineNodes || !prompt.trim()}
               aria-disabled={sending || undefined}
               onClick={() => send()}
             >{t`发送`}</Button>

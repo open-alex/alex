@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useCallback, useSyncExternalStore, type KeyboardEvent, type SetStateAction } from "react";
+import { useCallback, useLayoutEffect, useSyncExternalStore, type KeyboardEvent, type SetStateAction } from "react";
 import { answered } from "@/api/webAccess";
 
 /** 首页和对话页共用：回车发送；Shift+回车，或触屏上的回车换行；⌘/Ctrl+回车总是发送。 */
@@ -92,6 +92,12 @@ export function useUnheard(id: string, assets: string[] = []) {
   const [text] = useTextDraft(id);
   const all = useSyncExternalStore(subscribe, () => readSent(id)).filter((s) => !s.refused);
   const here = all.find((s) => same(s, text, assets));
+  // 附件离开这一页就没了，光剩下的字再发就是另一句。这样的只留单独列着的那一行，附件还跟着它。
+  useLayoutEffect(() => {
+    if (!here && all.some((s) => s.assets.length && s.text === text)) writeDraft(id, "");
+    // 只看刚打开的时候，本人后来自己拿掉附件的不算。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
   return { all, here, others: all.filter((s) => s !== here) };
 }
 
@@ -102,6 +108,13 @@ export const forget = (id: string) => writeSent(id, []);
 export function settle(id: string, it: Sent) {
   writeSent(id, readSent(id).filter((s) => s.number !== it.number));
   if (readDraft(id) === it.text) writeDraft(id, "");
+}
+
+/** 没发成的放回输入框。框里已经有新打的字，两份都留：不知道送到没有的单独列着，没送到的接在新打的前面。 */
+export function putBack(id: string, text: string) {
+  const now = readDraft(id);
+  if (!now) writeDraft(id, text);
+  else if (!readSent(id).some((s) => !s.refused && s.text === text)) writeDraft(id, text + "\n" + now);
 }
 
 const newNumber = () => "web_" + Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");

@@ -591,6 +591,27 @@ for (const width of [1440, 390])
       expect(await said(request, "整理值班手册")).toBe(1);
     });
 
+    test(width + "px 首页那句刚发出，页面就被系统收掉了，再打开写在输入框上面，再发一次只做一次", async ({ page, request }) => {
+      await page.goto("/");
+      // 页面自己什么都来不及做，发送的结果它永远收不到。
+      await page.evaluate(() => {
+        const real = window.fetch;
+        window.fetch = (url, how) => (String(url).endsWith("/intake/send") ? (real(url, { ...how, signal: undefined, keepalive: true }).catch(() => {}), new Promise(() => {})) : real(url, how));
+      });
+      await box(page).fill("核对发布清单");
+      await button(page, "发送").click();
+      await expect(box(page)).toHaveValue("");
+      await expect.poll(() => said(request, "核对发布清单")).toBe(1);
+      await page.reload();
+      const lost = page.locator("[data-unheard]");
+      await expect(lost).toContainText("「核对发布清单」没等到回音，不知道送到没有");
+      await expect(box(page)).toHaveValue("");
+      await button(lost, "再发一次").click();
+      await expect(banner(page)).toContainText("「核对发布清单」");
+      await expect(lost).toHaveCount(0);
+      expect(await said(request, "核对发布清单")).toBe(1);
+    });
+
     test(width + "px 第一句还在安排时发第二句会说一声；第一句没有回音，两句都留着，各发各的", async ({ page, request }) => {
       test.setTimeout(60_000);
       await page.goto("/");
@@ -626,6 +647,46 @@ for (const width of [1440, 390])
       await button(page, "发送").click();
       await expect(banner(page)).toContainText("「整理值班手册」");
       for (const words of ["核对发布清单", "整理值班手册"]) expect(await said(request, words)).toBe(1);
+    });
+
+    test(width + "px 第一句还在安排，接着打的一个字都不少，跟第一句开头一样、整句一样也留着", async ({ page, request }) => {
+      await page.goto("/");
+      let go;
+      const hold = () => {
+        const held = new Promise((done) => (go = done));
+        return page.route("**/api/v1/intake/send", async (r) => { await held; await r.continue(); }, { times: 1 });
+      };
+      await hold();
+      await box(page).fill("继续");
+      await button(page, "发送").click();
+      await expect(going(page)).toContainText("「继续」");
+      await box(page).pressSequentially("继续做第二个", { delay: 20 });
+      await expect(box(page)).toHaveValue("继续做第二个");
+      go();
+      await expect(banner(page)).toContainText("「继续」");
+      await expect(box(page)).toHaveValue("继续做第二个");
+      await hold();
+      await button(page, "发送").click();
+      await expect(going(page)).toContainText("「继续做第二个」");
+      await box(page).fill("继续做第二个");
+      await expect(box(page)).toHaveValue("继续做第二个");
+      go();
+      await expect(banner(page)).toContainText("「继续做第二个」");
+      await expect(box(page)).toHaveValue("继续做第二个");
+      await button(page, "发送").click();
+      await expect(box(page)).toHaveValue("");
+      await expect.poll(() => said(request, "继续做第二个")).toBe(2);
+      expect(await said(request, "继续")).toBe(1);
+      // Alex 说没办的那句，接在新打的前面。
+      await page.route("**/api/v1/intake/send", async (r) => { await new Promise((done) => (go = done)); await r.fulfill({ status: 503, contentType: "text/plain", body: "设备都不在线" }); }, { times: 1 });
+      await expect(going(page)).toHaveCount(0);
+      await box(page).fill("核对发布清单");
+      await button(page, "发送").click();
+      await expect(going(page)).toContainText("「核对发布清单」");
+      await box(page).fill("整理值班手册");
+      go();
+      await expect(page.locator("main").getByRole("alert")).toHaveText("设备都不在线");
+      await expect(box(page)).toHaveValue("核对发布清单\n整理值班手册");
     });
 
     test(width + "px 切到别的页时没发成，回来写着为什么；再发的时候旧的那句收起来", async ({ page, request }) => {

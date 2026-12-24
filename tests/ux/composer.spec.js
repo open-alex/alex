@@ -311,6 +311,77 @@ test("对话里带着附件的话送到了，没等到回音，读到对话里�
   await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
 });
 
+for (const width of [1440, 390])
+  test.describe("域名入口 " + width, () => {
+    test.use({ entry: "domain", viewport: { width, height: 844 } });
+
+    test(width + "px 新对话里带附件的话送到了没等到回音，刷新或走开再回来只留上面那一行，再发一次附件还在，只做一次", async ({ page, request }) => {
+      const users = async () => {
+        const { threads } = await (await request.get("/api/v1/threads")).json();
+        const all = await Promise.all((threads ?? []).map(async ({ ID }) => (await (await request.get("/api/v1/threads/" + ID)).json()).messages ?? []));
+        return all.flat().filter((m) => m.SenderType === "user").map((m) => [m.Content, m.Attachments?.length]);
+      };
+      const lost = page.locator("[data-unheard]");
+      const alone = async () => {
+        await expect(lost).toContainText("「看看附件」");
+        await expect(box(page)).toHaveValue("");
+        await box(page).press("ControlOrMeta+Enter");
+        await page.waitForTimeout(500);
+        expect(await users()).toEqual([["看看附件", 1]]);
+      };
+      await page.goto("/c");
+      await page.locator("input[type=file]").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("release 42") });
+      await box(page).fill("看看附件");
+      await expect(button(page, "发送消息")).toBeEnabled();
+      await page.route(SEND, async (r) => { await r.fetch(); await r.abort("connectionreset"); }, { times: 1 });
+      await button(page, "发送消息").click();
+      await expect(page.getByText(FAILED)).toBeVisible();
+      await expect(box(page)).toHaveValue("看看附件"); // 附件还在，就还是输入框里那一句
+      await expect(lost).toHaveCount(0);
+      const nav = page.locator("nav:visible, aside:visible");
+      await nav.getByRole("link", { name: "总台", exact: true }).click();
+      await expect(page).toHaveURL("/");
+      await page.goBack();
+      await alone();
+      await page.reload();
+      await alone();
+      await capture(page, "unheard-file");
+      // 自己又写了一样的字，不带附件，那是另一句。
+      await box(page).fill("看看附件");
+      await expect(lost).toContainText("「看看附件」");
+      await button(page, "再发一次").click();
+      await expect(answer(page, "看看附件")).toBeVisible();
+      expect(await users()).toEqual([["看看附件", 1]]);
+      await page.goBack();
+      await expect(page).toHaveURL("/c");
+      await expect(box(page)).toHaveValue("看看附件");
+      await expect(lost).toHaveCount(0);
+    });
+
+    test(width + "px 甲的话没等到回音时人在乙，乙那边不写，回到甲写着", async ({ page, request }) => {
+      const [a, b] = [await start(request, "甲对话"), await start(request, "乙对话")];
+      await page.goto("/c/" + b);
+      await expect(answer(page, "乙对话")).toBeVisible();
+      await page.evaluate((to) => history.pushState(null, "", to), "/c/" + a);
+      await expect(answer(page, "甲对话")).toBeVisible();
+      let cut;
+      const held = new Promise((done) => (cut = done));
+      await page.route(SEND, async (r) => { await held; await r.abort("connectionreset"); }, { times: 1 });
+      await box(page).fill("只说给甲");
+      await button(page, "发送消息").click();
+      await page.goBack();
+      await expect(answer(page, "乙对话")).toBeVisible();
+      cut();
+      await page.waitForTimeout(800);
+      await expect(page.locator("main").getByText(FAILED)).toHaveCount(0);
+      await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
+      await expect(box(page)).toHaveValue("");
+      await page.goForward();
+      await expect(box(page)).toHaveValue("只说给甲");
+      await expect(page.locator("main").getByRole("alert")).toHaveText(UNHEARD);
+    });
+  });
+
 test("对话里已经存着一样的一句，这次的没送到，字还留着，再发就是第二句", async ({ page, request }) => {
   const id = await start(request, "推送发布分支 [FAKE:APPROVAL]");
   await page.goto("/c/" + id);
