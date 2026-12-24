@@ -128,6 +128,27 @@ func TestTheWakeGoesWhereTheOwnerWent(t *testing.T) {
 	}
 }
 
+// What he writes on the page of a matter was not put off, and the page shows there
+// how it went.
+func TestAnInstructionThatFailsWasNotPutOff(t *testing.T) {
+	k := newTimer(t)
+	cmd := k.send("灰度报告你负责到底", nil, nil)
+	k.does(cmd, "好", func() { asks(t, k.h, cmd, map[string]any{"action": "goal", "goal": "写完灰度报告"}) })
+	k.h.missionDispatchFn = func(context.Context, SendRequest) (SendResult, error) {
+		return SendResult{}, say.Errorf("这台设备上没有这个目录")
+	}
+	mid := mustThread(t, k.h, k.tid).MissionID
+	k.call("POST", "/api/v1/missions/"+string(mid)+"/instruct", map[string]any{"instruction": "写第二节", "thread_id": k.tid})
+	k.h.tickControls(t.Context())
+	items, err := k.h.store.ListMissionMailbox(t.Context(), mid)
+	if err != nil || len(items) != 1 || items[0].Status != "failed" {
+		t.Fatalf("%+v %v", items, err)
+	}
+	if got := k.lastWords(); strings.Contains(got, "没能开始") {
+		t.Errorf("told as if it had been put off: %q", got)
+	}
+}
+
 // Nobody can begin with what he had put off. He hears of it where he asked.
 func TestWorkPutOffIsNotDroppedInSilence(t *testing.T) {
 	for name, reminder := range map[string]bool{"提醒": true, "接着做": false} {

@@ -223,6 +223,15 @@ func (s *Store) ProgressThreads(ctx context.Context) ([]domain.Thread, error) {
 		ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC`)
 }
 
+// EndedSince counts the finished conversations ProgressThreads lists the last of.
+func (s *Store) EndedSince(ctx context.Context, since time.Time) (n int, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM threads t WHERE mission_id='' AND status IN ('completed','failed','interrupted')
+		AND (status<>'completed' OR EXISTS(SELECT 1 FROM sessions WHERE thread_id=t.id))
+		AND id NOT IN (SELECT thread_id FROM approvals WHERE status='pending') AND rtrim(updated_at,'Z')>=?`,
+		strings.TrimSuffix(since.UTC().Format(time.RFC3339Nano), "Z")).Scan(&n)
+	return n, err
+}
+
 // ListFeishuThreads uses the original reply destinations, including records from
 // before this release. Filter before limiting: unrelated CLI turns must not evict
 // a warm DM. Don't resume a legacy thread shared between different audiences.

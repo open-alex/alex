@@ -187,7 +187,7 @@ test("查进度的事项到点接着做只读汇报，不获得托管写权限",
   test.setTimeout(40000);
   await page.goto("/c");
   const question = looks("现在在做什么，哪些做了，哪些还没做", { all: true });
-  await expect(await ask(page, question)).toContainText("正在做");
+  await expect(await ask(page, question)).toContainText("现在没有在做的事");
   const tid = page.url().split("/").at(-1);
   const m = await post(request, baseURL, "missions", {
     title: "查看任务进度",

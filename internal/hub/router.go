@@ -399,7 +399,11 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 					}
 				}
 				if !settled {
-					return askWhere(ctx, h, req, log, places, asking(v.Answer, real, places, near, at(just.In)))
+					ask := asking(v.Answer, real, places, near, at(just.In))
+					if ends && !v.by.mayStop() {
+						ask.Text = say.T("分类器还没通过试用，停任务前都会先问你；在「模型」页点「存下并试一下」，通过后就直接停。") + ask.Text
+					}
+					return askWhere(ctx, h, req, log, places, ask)
 				}
 				if verb == decide.Stop && k >= 0 && named && passedOn(ctx, h, req, near[k].ID) {
 					log.Choice = decide.Say + "_" + string(near[k].ID)
@@ -566,6 +570,7 @@ type waiting struct {
 	Quoted      *quote         `json:"quote,omitempty"`
 	Question    RouteQuestion  `json:"question"`
 	Turns       []string       `json:"turns,omitempty"` // what was running, and all a stop is about
+	All         int            `json:"all,omitempty"`   // in how many conversations
 }
 
 // asking turns an unsure answer into the few options worth showing. The
@@ -637,7 +642,7 @@ func asking(a decide.Answer, real func(string) string, places, near []place, las
 			add(decide.StopAll)
 		}
 		if listed > 0 && all > listed {
-			q.Text = say.T("你是要停下在跑的事吗？现在都没有停。有 %d 件在跑，这里只列了 %d 件，别的要点开它再停：", all, listed)
+			q.Text = fewListed(all, listed)
 		}
 		if verb == decide.Stop && len(running) < 3 {
 			add(decide.Say + "_" + id)
@@ -675,14 +680,89 @@ func asking(a decide.Answer, real func(string) string, places, near []place, las
 	return q
 }
 
+// meant is what still runs of all that ran when a question was asked: the same
+// turn, that turn taken up again after its device restarted, and what had been
+// said by then and went out since.
+func meant(ctx context.Context, h *Hub, w waiting, asked time.Time, live []store.Delivery) []store.Delivery {
+	return slices.DeleteFunc(slices.Clone(live), func(d store.Delivery) bool {
+		if slices.Contains(w.Turns, d.Item.ID) || d.PriorID != "" && slices.Contains(w.Turns, d.PriorID) {
+			return false
+		}
+		words, err := h.store.FollowupsOf(ctx, d.Item.ID)
+		return err != nil || len(words) == 0 || slices.ContainsFunc(words, func(f store.Followup) bool { return f.At.After(asked) })
+	})
+}
+
+// fewListed says that there is more to stop than there are choices for.
+func fewListed(all, listed int) string {
+	return say.T("你是要停下在跑的事吗？现在都没有停。有 %d 件在跑，这里只列了 %d 件，别的要点开它再停：", all, listed)
+}
+
+// asOfNow is a question as it stands now: without the stops that have nothing
+// left to stop. left is what it is about and still runs, live all that runs.
+func asOfNow(w waiting, left, live []store.Delivery, title func(domain.ThreadID) string) RouteQuestion {
+	threads := func(list []store.Delivery) (ids []domain.ThreadID) {
+		for _, d := range list {
+			if !slices.Contains(ids, d.Item.ThreadID) {
+				ids = append(ids, d.Item.ThreadID)
+			}
+		}
+		return ids
+	}
+	runs, busy := threads(left), threads(live)
+	q := w.Question
+	q.Options = nil
+	asks, had, listed, again := false, 0, 0, ""
+	for _, o := range w.Question.Options {
+		verb, id := decide.Target(o.Choice)
+		switch tid := domain.ThreadID(id); verb {
+		case decide.Stop:
+			asks = true
+			if had++; !slices.Contains(runs, tid) {
+				if again == "" && slices.Contains(busy, tid) {
+					again = title(tid)
+				}
+				continue
+			}
+			listed++
+		case decide.StopAll: // comes after those it is made of
+			asks = true
+			if len(runs) == 0 || len(runs) == 1 && listed > 0 {
+				continue
+			}
+			if o.Label = say.T("%d 件全部停下", len(runs)); len(runs) == 1 {
+				o.Label = say.T("停掉「%s」", title(runs[0]))
+			}
+		}
+		q.Options = append(q.Options, o)
+	}
+	switch {
+	case !asks:
+	case len(runs) == 0 && again != "":
+		q.Text = say.T("当时在跑的那一轮已经结束，不用停了。「%s」后来又在做别的，要停它就直接说。要是说的不是这个，点一下：", again)
+	case len(runs) == 0:
+		q.Text = say.T("当时在跑的事都已经结束，不用停了。要是说的不是这个，点一下：")
+	case w.All > had:
+		now := say.T("你是要停下在跑的事吗？现在都没有停，点一下：")
+		if listed > 0 && len(runs) > listed {
+			now = fewListed(len(runs), listed)
+		}
+		q.Text = strings.Replace(q.Text, fewListed(w.All, had), now, 1)
+	}
+	return q
+}
+
 // askWhere keeps the sentence and returns the question.
 func askWhere(ctx context.Context, h *Hub, req SendRequest, log store.Route, places []place, q RouteQuestion) (SendResult, error) {
 	q.ID, q.Said = log.ID, req.Prompt
 	var turns []string
+	all := 0
 	for _, p := range places {
-		turns = append(turns, p.turns...)
+		if turns = append(turns, p.turns...); p.running {
+			all++
+		}
 	}
-	raw, err := json.Marshal(waiting{req, req.modelPrompt, req.feishuRoute, req.quoted, q, turns})
+	raw, err := json.Marshal(waiting{req, req.modelPrompt, req.feishuRoute, req.quoted, q, turns, all})
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -743,8 +823,13 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 		}
 	}
 	if verb, _ := decide.Target(choice); verb == decide.Stop || verb == decide.StopAll {
+		live, err := h.store.LiveTurns(ctx, "")
+		if err != nil {
+			return SendResult{}, req, err
+		}
+		left := meant(ctx, h, w, log.At, live)
 		for i := range places {
-			places[i].running = slices.ContainsFunc(places[i].turns, func(turn string) bool { return slices.Contains(w.Turns, turn) })
+			places[i].running = slices.ContainsFunc(left, func(d store.Delivery) bool { return d.Item.ThreadID == places[i].ID })
 		}
 	}
 	// It stays until it has arrived, so that nothing said gets lost.
