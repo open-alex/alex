@@ -397,7 +397,7 @@ func (g gitDir) now(ctx context.Context) (string, error) {
 	if _, err := g.run(ctx, "add", "-A"); err != nil {
 		return "", err
 	}
-	return g.run(ctx, "write-tree")
+	return g.run(ctx, "write-tree", "--missing-ok") // a partial clone does not have them all
 }
 
 // live looks at a checkout without leaving anything in its repository. An

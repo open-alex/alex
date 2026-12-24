@@ -41,7 +41,7 @@ func beginChange(ctx context.Context, repo, commit string) (*protocol.ProjectCha
 	if err != nil {
 		return nil, err
 	}
-	index, err := gitRun(ctx, repo, "write-tree")
+	index, err := gitRun(ctx, repo, "write-tree", "--missing-ok")
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +83,7 @@ func cleanIndex(ctx context.Context, c protocol.ProjectChange) error {
 	if err != nil {
 		return err
 	}
-	tree, err := gitRun(ctx, c.Repository, "write-tree")
+	tree, err := gitRun(ctx, c.Repository, "write-tree", "--missing-ok")
 	if err != nil || strings.TrimSpace(tree) != base {
 		return say.Errorf("暂存区已有改动，不自动纳入")
 	}
