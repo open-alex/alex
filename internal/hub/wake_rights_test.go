@@ -76,6 +76,13 @@ func TestAReminderTakesNoRightsFromTheOwner(t *testing.T) {
 			t.Fatalf("the page goes on with %q: %v", v.Session.PermissionMode, err)
 		}
 	})
+	t.Run("首页", func(t *testing.T) {
+		k := rung(t)
+		req := SendRequest{ThreadID: k.tid, ownerBinding: webOwner}
+		if err := asItWas(t.Context(), k.h, &req); err != nil || req.PermissionMode != domain.PermDefault {
+			t.Fatalf("the home page goes on with %q: %v", req.PermissionMode, err)
+		}
+	})
 	t.Run("事项后面的一步", func(t *testing.T) {
 		k := newTimer(t)
 		first := k.send("照顾好年糕", nil, nil)
@@ -171,18 +178,22 @@ func TestAWakeKeepsToTheEntryItWasAskedAt(t *testing.T) {
 // The bot belongs to somebody else by the time the reminder is due. He is not the
 // one who asked, and the chat is not his.
 func TestAWakeIsNotForWhoeverHasTheBotNow(t *testing.T) {
-	k := newTimer(t)
-	sayInFeishu(t, k.h, "", "两分钟后提醒我给猫喂药")
-	first := k.heard()
-	k.does(first, "好", func() { k.later(first, map[string]any{"then": "给猫喂药", "answer_only": true}) })
-	cfg := k.h.GetFeishuConfig(t.Context())
-	cfg.OwnerOpenID = "ou_other"
-	if _, err := k.h.SaveFeishuConfigWithSecret(t.Context(), cfg, "", false); err != nil {
-		t.Fatal(err)
+	for name, only := range map[string]bool{"提醒": true, "接着做": false} {
+		t.Run(name, func(t *testing.T) {
+			k := newTimer(t)
+			sayInFeishu(t, k.h, "", "两分钟后提醒我给猫喂药")
+			first := k.heard()
+			k.does(first, "好", func() { k.later(first, map[string]any{"then": "给猫喂药", "answer_only": only}) })
+			cfg := k.h.GetFeishuConfig(t.Context())
+			cfg.OwnerOpenID = "ou_other"
+			if _, err := k.h.SaveFeishuConfigWithSecret(t.Context(), cfg, "", false); err != nil {
+				t.Fatal(err)
+			}
+			wake := k.due()
+			if wake.ResumeRef != "" || wake.SessionID == first.SessionID || wake.ChatNetwork {
+				t.Fatalf("goes on in the conversation of the one before: %+v", wake)
+			}
+			k.wantOut(wake.PrefixBlock+wake.LedgerBlock, "林舟", "先说结论")
+		})
 	}
-	wake := k.due()
-	if wake.ResumeRef != "" || wake.SessionID == first.SessionID {
-		t.Fatalf("goes on in the conversation of the one before: %+v", wake)
-	}
-	k.wantOut(wake.PrefixBlock+wake.LedgerBlock, "林舟", "先说结论")
 }
