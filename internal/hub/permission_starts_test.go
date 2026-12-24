@@ -372,6 +372,26 @@ func startsOfTurns() []startOfTurn {
 				}
 				return w.next()
 			}},
+		{"a schedule that goes on in its own conversation", there, nil, nil,
+			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				settings := w.h.defaultTier(w.Context())
+				has, _ := shownTier(w.T, w.h, id)
+				daily := domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), Name: "日报", Prompt: words, Tier: "workhorse", Mode: "enqueue"}
+				fires := func(settings string) protocol.DispatchCommandParams {
+					settle(w.T, w.h, settings)
+					if _, err := w.h.fireTrigger(w.Context(), daily, "schedule"); err != nil {
+						w.Fatal(err)
+					}
+					return w.next()
+				}
+				first := fires(has) // which that conversation has from then on
+				w.mac.done(first)
+				again := fires(string(settings))
+				if again.ThreadID != first.ThreadID {
+					w.Fatalf("not the same conversation: %+v", again)
+				}
+				return again
+			}},
 		{"moved to a new conversation", toNew, nil, anyTier,
 			func(w *tierDesk, _ domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
 				w.moved(w.misplaced(words, picked), "")
