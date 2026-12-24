@@ -120,7 +120,8 @@ func whatFor(ctx context.Context, h *Hub, f store.Followup) (status, why, words 
 	case f.Why != "": // the last try
 		why = f.Why
 	default:
-		why = say.T("设备 %s 正忙", nameOfDevice(ctx, h, domain.NodeID(req.NodeName)))
+		last, _ := h.store.GetLatestSessionByThread(ctx, f.ThreadID)
+		why = say.T("设备 %s 正忙", nameOfDevice(ctx, h, last.NodeID))
 	}
 	return "queued", why, say.T("%s，之后自动开始", why)
 }
@@ -154,6 +155,150 @@ func itsTurn(ctx context.Context, h *Hub, f store.Followup) (release func(), ok 
 		_ = h.store.ReleaseUnsentTrigger(context.WithoutCancel(ctx), run.Key) // unless its turn has it now
 		line.Unlock()
 	}, true
+}
+
+// keptRun is the run a turn was to begin as words that wait. Its task tells what it says and
+// who may do it, as sayAnew has it, but it gets no more rights than it had.
+func keptRun(ctx context.Context, h *Hub, it store.MissionMailboxItem) (f store.Followup, err error) {
+	tr, err := h.store.GetTrigger(ctx, it.Firing.Trigger)
+	sess, e := h.store.GetSession(ctx, it.SessionID)
+	th, e2 := h.store.GetThread(ctx, it.ThreadID)
+	if err = cmp.Or(err, e, e2); err != nil {
+		return f, err
+	}
+	if it.InputID != it.Firing.Message {
+		return f, errFollowupGone // another executor was to go on with it
+	}
+	h.mu.Lock()
+	asked := h.turnPrompt[it.SessionID].asked
+	h.mu.Unlock()
+	if asked.IsZero() {
+		asked = it.EnqueuedAt
+	}
+	req := taskSays(tr, it.Firing)
+	req.ThreadID, req.MissionID, req.PermissionMode = it.ThreadID, th.MissionID, sess.PermissionMode
+	return store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Text: req.Prompt, Status: store.FollowupHeld, At: asked, Message: it.InputID, Request: pack(req)}, nil
+}
+
+// sayAnew has the words of a run that waits say what its task says now.
+func sayAnew(tr domain.Trigger, f store.Followup) store.Followup {
+	was := unpack(f)
+	req := taskSays(tr, was.firing)
+	req.ThreadID, req.MissionID, req.PermissionMode = f.ThreadID, was.MissionID, was.PermissionMode
+	if req.ProjectID == "" && was.ProjectID != "" {
+		req.CWD = "." // not where that was
+	}
+	f.Text, f.Request = req.Prompt, pack(req)
+	return f
+}
+
+// askAnew is for a task that says something else now, or wants it done elsewhere.
+func askAnew(ctx context.Context, h *Hub, tr domain.Trigger) error {
+	past, err := h.store.TriggerPast(ctx, tr.ID)
+	if err != nil {
+		return err
+	}
+	w, err := waitsToBegin(ctx, h, tr, past)
+	if err != nil || w == nil {
+		return err
+	}
+	return beginAnew(ctx, h, tr, w.Thread)
+}
+
+// beginAnew has the run of a task that has not begun in a conversation say what the task
+// says now, and lets it begin wherever that is possible now. A run whose turn is on its way
+// already stays as it is. The caller owns the task.
+func beginAnew(ctx context.Context, h *Hub, tr domain.Trigger, tid domain.ThreadID) error {
+	ctx, release := hold(ctx, h, tid)
+	defer release()
+	defer sendHeld(ctx, h, tid)
+	turns, err := h.store.LiveTurns(ctx, tid)
+	if err != nil {
+		return err
+	}
+	for _, d := range turns {
+		if d.State == "queued" && d.Item.Firing != nil && d.Item.Firing.Trigger == tr.ID {
+			if err := keepInstead(ctx, h, d.Item); err != nil {
+				return err
+			}
+		}
+	}
+	kept, err := h.store.KeptRuns(ctx, tr.ID)
+	for _, f := range kept {
+		if err == nil && f.ThreadID == tid {
+			_, err = h.store.MoveFollowup(ctx, sayAnew(tr, f), store.FollowupHeld)
+		}
+	}
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
+	return err
+}
+
+// keepInstead takes the turn of a run out of the line at its device and keeps its words. The
+// device was never asked, so nothing of it can run there. The caller holds the conversation.
+func keepInstead(ctx context.Context, h *Hub, it store.MissionMailboxItem) error {
+	words, err := h.store.FollowupsOf(ctx, it.ID)
+	if err == nil && len(words) == 0 {
+		var f store.Followup
+		f, err = keptRun(ctx, h, it)
+		words = append(words, f)
+	}
+	if err != nil {
+		return err
+	}
+	turn, queued := h.slots.Withdraw(it.NodeID, it.ID)
+	h.mu.Lock()
+	_, waits := h.recoveries[it.ID] // since Alex began anew, until its device is back
+	h.mu.Unlock()
+	if !queued && !waits {
+		return nil
+	}
+	f := words[0]
+	f.Status, f.Turn, f.Why = store.FollowupHeld, "", ""
+	ok, err := h.store.KeepInstead(ctx, it.ID, f)
+	if err != nil && queued {
+		if now, _ := h.slots.TryAcquire(turn); now {
+			h.dispatchPromoted(ctx, turn)
+		}
+	}
+	if err != nil || !ok {
+		return err
+	}
+	h.releaseWorkdir(it.SessionID)
+	h.mu.Lock()
+	delete(h.recoveries, it.ID)
+	delete(h.turnPrompt, it.SessionID)
+	h.mu.Unlock()
+	letSessionGo(ctx, h, it.SessionID)
+	skipBack(ctx, h, it.ThreadID)
+	return nil
+}
+
+// canBegin tells whether a device that is there now could do what is asked, in a new
+// conversation.
+func canBegin(ctx context.Context, h *Hub, req SendRequest) bool {
+	req.ThreadID = ""
+	among, err := placeTurn(ctx, h, &req)
+	if err == nil {
+		_, _, _, err = h.resolveTierCandidate(ctx, req.Tier, string(nodeNamed(ctx, h, req.NodeName)), "", nil, domain.Session{}, among)
+	}
+	return err == nil
+}
+
+// leftDevice is why a run goes on in a new session: because of its device, or else what m
+// says. alone tells that nothing else was said in its conversation, so that nothing is left
+// behind either.
+func leftDevice(ctx context.Context, h *Hub, m handoff) (why string, alone bool, err error) {
+	alone, err = saysNothing(ctx, h, m.thread.ID, m.said)
+	moved, away := m.from.NodeID != m.to.NodeID, offline(ctx, h, m.from.NodeID)
+	switch {
+	case moved && away != "":
+		return say.T("%s，改在 %s 上做", away, nameOfDevice(ctx, h, m.to.NodeID)), alone, err
+	case !alone:
+		return m.why, false, err
+	case moved:
+		return say.T("改在 %s 上做", nameOfDevice(ctx, h, m.to.NodeID)), true, err
+	}
+	return "", true, err
 }
 
 // saysNothing tells whether nobody has said anything in a conversation, but for one message.

@@ -104,6 +104,9 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 		if tr, past, err = stopWaiting(ctx, h, tr, w, now); err != nil {
 			return false
 		}
+	} else if w != nil && w.queued && w.Status == "offline" && canBegin(ctx, h, taskSays(tr, nil)) {
+		_ = beginAnew(ctx, h, tr, w.Thread)
+		return false
 	}
 	was := tr
 	if tr, err = triedAgain(ctx, h, tr, past.Runs); err != nil {
@@ -255,18 +258,8 @@ func beginRun(ctx context.Context, h *Hub, tr *domain.Trigger, past store.Trigge
 			}
 		}()
 	}
-	req := SendRequest{
-		firing:         &f,
-		message:        traces.Message,
-		title:          fmt.Sprintf("%s · %s", tr.Name, now.Local().Format("01-02 15:04")),
-		Channel:        "trigger",
-		ExternalChatID: "trigger:" + string(tr.ID),
-		MissionID:      tr.MissionID,
-		NodeName:       tr.TargetNode,
-		ProjectID:      tr.ProjectID,
-		Tier:           cmp.Or(tr.Tier, defaultTaskTier),
-		Prompt:         cmp.Or(strings.TrimSpace(tr.Prompt), tr.Name),
-	}
+	req := taskSays(*tr, &f)
+	req.message, req.title = traces.Message, fmt.Sprintf("%s · %s", tr.Name, now.Local().Format("01-02 15:04"))
 	if tr.State.Left = traces; !traces.New {
 		req.ThreadID = traces.Thread
 	}
@@ -282,6 +275,20 @@ func beginRun(ctx context.Context, h *Hub, tr *domain.Trigger, past store.Trigge
 	_ = h.store.LeaveLine(context.WithoutCancel(ctx), tr.ID) // this is the run it stood in line for
 	h.bus.Publish("trigger.fired", map[string]any{"trigger_id": tr.ID, "thread_id": traces.Thread})
 	return true, err
+}
+
+// taskSays is what a task says when it runs, the way it is now.
+func taskSays(tr domain.Trigger, run *store.Firing) SendRequest {
+	return SendRequest{
+		firing:         run,
+		Channel:        "trigger",
+		ExternalChatID: "trigger:" + string(tr.ID),
+		MissionID:      tr.MissionID,
+		NodeName:       tr.TargetNode,
+		ProjectID:      tr.ProjectID,
+		Tier:           cmp.Or(tr.Tier, defaultTaskTier),
+		Prompt:         cmp.Or(strings.TrimSpace(tr.Prompt), tr.Name),
+	}
 }
 
 // occupy picks the conversation a run goes on in, or names a new one, and keeps

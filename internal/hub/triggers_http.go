@@ -78,6 +78,9 @@ func showTrigger(ctx context.Context, h *Hub, tr domain.Trigger) (v taskView, er
 			return v, err
 		}
 		v.LastRun.Status, v.LastRun.Words = whereAt(ctx, h, th)
+		if r.Said != taskSays(tr, nil).Prompt {
+			v.LastRun.Words = say.T("%s，这次按原来的内容跑", v.LastRun.Words)
+		}
 	case r.Status == "done":
 		v.LastRun.Words = say.T("做完了")
 	case r.Status == "interrupted":
@@ -250,6 +253,8 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		}
 		if err == nil && over != "" {
 			_, err = callOff(context.WithoutCancel(r.Context()), h, tr.ID, over)
+		} else if err == nil && pack(taskSays(tr, nil)) != pack(taskSays(was, nil)) {
+			err = askAnew(context.WithoutCancel(r.Context()), h, tr)
 		}
 		if err != nil {
 			refuseWith(w, err, http.StatusInternalServerError)

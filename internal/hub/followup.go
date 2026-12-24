@@ -510,11 +510,15 @@ func badEnd(last store.Delivery, status domain.SessionStatus) string {
 	return say.Later("上一轮没有做完")
 }
 
-// awaits names the device a sentence has to go to if that one is away.
+// awaits names the device a sentence has to go to if that one is away. A scheduled task
+// goes to whichever can do it, unless the owner has picked one.
 func awaits(ctx context.Context, h *Hub, f store.Followup) string {
 	req := unpack(f)
 	if name := strings.TrimSpace(req.NodeName); name != "" && !strings.EqualFold(name, "auto") {
 		return offline(ctx, h, deviceCalled(ctx, h, name))
+	}
+	if req.firing != nil && canBegin(ctx, h, req) {
+		return ""
 	}
 	last, err := h.store.GetLatestSessionByThread(ctx, f.ThreadID)
 	if err != nil {
@@ -646,6 +650,11 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 		words = append(words, f)
 	}
 	for _, f := range words {
+		if it.Firing != nil {
+			if tr, err := h.store.GetTrigger(ctx, it.Firing.Trigger); err == nil {
+				f = sayAnew(tr, f)
+			}
+		}
 		f.Status, f.Turn, f.Past, f.Why = store.FollowupHeld, "", id, ""
 		_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSent)
 	}
@@ -666,6 +675,13 @@ func freeBehind(ctx context.Context, h *Hub, it store.MissionMailboxItem) {
 
 // asFollowup stores the sentence a turn was begun with as one that waits.
 func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store.Followup, error) {
+	if it.Firing != nil {
+		f, err := keptRun(ctx, h, it)
+		if err == nil {
+			err = h.store.AddFollowup(ctx, f)
+		}
+		return f, err
+	}
 	sess, err := h.store.GetSession(ctx, it.SessionID)
 	msgs, e := h.store.ListMessages(ctx, it.ThreadID, 40)
 	if err = cmp.Or(err, e); err != nil {
@@ -683,7 +699,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	m := msgs[i]
 	req := SendRequest{Channel: m.SenderID, ThreadID: it.ThreadID, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness, Model: cmp.Or(sess.Model, "default"),
 		Effort: cmp.Or(sess.Effort, "default"), PermissionMode: sess.PermissionMode, CWD: sess.CWD, Labels: turn.labels, Prompt: turn.text, ExternalMsgID: m.ExternalMsgID,
-		modelPrompt: turn.modelPrompt, ownerBinding: turn.ownerBinding, remoteWebOwner: turn.remoteWebOwner, firing: it.Firing}
+		modelPrompt: turn.modelPrompt, ownerBinding: turn.ownerBinding, remoteWebOwner: turn.remoteWebOwner}
 	if !slices.Equal(sess.ScopeRoots, []string{sess.CWD}) {
 		req.ScopeRoots = sess.ScopeRoots
 	}

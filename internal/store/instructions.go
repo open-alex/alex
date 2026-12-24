@@ -473,7 +473,7 @@ func (s *Store) MoveFollowup(ctx context.Context, f Followup, from ...string) (b
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=?,updated_at=? WHERE id=? AND source='followup' AND status IN (SELECT value FROM json_each(?))`, string(raw), nowRFC3339(), f.ID, string(states))
+	res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=?,queue_json=?,updated_at=? WHERE id=? AND source='followup' AND status IN (SELECT value FROM json_each(?))`, string(raw), f.Request, nowRFC3339(), f.ID, string(states))
 	if err != nil {
 		return false, err
 	}
@@ -484,6 +484,39 @@ func (s *Store) MoveFollowup(ctx context.Context, f Followup, from ...string) (b
 		if _, err = tx.ExecContext(ctx, `DELETE FROM messages WHERE id=?`, f.Message); err != nil {
 			return false, err
 		}
+	}
+	return true, tx.Commit()
+}
+
+// KeepInstead forgets a turn that has not left for its device and has the words it was
+// made of wait in its place. It does nothing if the turn is on its way.
+func (s *Store) KeepInstead(ctx context.Context, turn string, f Followup) (bool, error) {
+	raw, err := json.Marshal(f)
+	if err != nil {
+		return false, err
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var sid domain.SessionID
+	err = tx.QueryRowContext(ctx, `DELETE FROM instructions WHERE id=? AND delivery='queued' AND status='in_flight' RETURNING session_id`, turn).Scan(&sid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err == nil {
+		err = releaseTriggerTx(ctx, tx, "", sid)
+	}
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `INSERT INTO instructions(id,source,item,queue_json,updated_at) VALUES(?1,'followup',?2,?3,?4)
+ ON CONFLICT(id) DO UPDATE SET item=?2,queue_json=?3,updated_at=?4`, f.ID, string(raw), f.Request, nowRFC3339())
+	}
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `DELETE FROM messages WHERE id=?`, f.Message)
+	}
+	if err != nil {
+		return false, err
 	}
 	return true, tx.Commit()
 }

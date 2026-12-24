@@ -393,7 +393,10 @@ type TriggerRun struct {
 	Thread  domain.ThreadID
 	Status  string // of its instruction: in_flight, done, failed, interrupted, needs_review
 	Live    bool
-	Queued  bool   // it has not left for its device yet
+	Queued  bool // it has not left for its device yet
+	Node    domain.NodeID
+	Stopped bool   // and told to end
+	Said    string // the words that began it, while it is live
 	Key     string // it holds
 	Trial   bool   // begun by hand, ahead of its time
 	Reply   domain.MessageID
@@ -412,7 +415,7 @@ func (s *Store) TriggerRuns(ctx context.Context, id domain.TriggerID) ([]Trigger
 func readRuns(ctx context.Context, r instructionReader, id domain.TriggerID) ([]TriggerRun, error) {
 	rows, err := r.QueryContext(ctx, `WITH talk AS (SELECT t.id FROM `+triggerThreads+`?1 ORDER BY t.rowid DESC LIMIT 50),
 latest AS (SELECT i.rowid AS n FROM talk JOIN sessions s ON s.thread_id=talk.id JOIN instructions i ON i.session_id=s.id WHERE json_extract(i.item,'$.firing.trigger')=?1 ORDER BY i.rowid DESC LIMIT 100)
-SELECT m.id,m.rowid,talk.id,i.status,i.status='in_flight' AND (`+turnIsLive+`),i.status='in_flight' AND i.delivery='queued',i.coalesce_key,COALESCE(json_extract(i.item,'$.firing.trial'),0),COALESCE(json_extract(i.item,'$.reply_message_id'),''),
+SELECT m.id,m.rowid,talk.id,i.status,i.status='in_flight' AND (`+turnIsLive+`),i.status='in_flight' AND i.delivery='queued',i.node_id,json_extract(i.item,'$.stop_requested_at') IS NOT NULL,CASE WHEN i.status='in_flight' THEN m.content ELSE '' END,i.coalesce_key,COALESCE(json_extract(i.item,'$.firing.trial'),0),COALESCE(json_extract(i.item,'$.reply_message_id'),''),
  CASE WHEN i.status='failed' THEN COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=talk.id AND e.session_id=s.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'') ELSE '' END,
  COALESCE(json_extract(i.item,'$.processed_at'),json_extract(i.item,'$.enqueued_at'),m.created_at)
 FROM latest JOIN instructions i ON i.rowid=latest.n JOIN sessions s ON s.id=i.session_id JOIN talk ON talk.id=s.thread_id
@@ -427,7 +430,7 @@ ORDER BY i.rowid DESC`, id)
 	for rows.Next() {
 		var r TriggerRun
 		var at string
-		if err := rows.Scan(&r.Message, &r.Row, &r.Thread, &r.Status, &r.Live, &r.Queued, &r.Key, &r.Trial, &r.Reply, &r.Failure, &at); err != nil {
+		if err := rows.Scan(&r.Message, &r.Row, &r.Thread, &r.Status, &r.Live, &r.Queued, &r.Node, &r.Stopped, &r.Said, &r.Key, &r.Trial, &r.Reply, &r.Failure, &at); err != nil {
 			return nil, err
 		}
 		if r.At = parseTime(at); !seen[r.Message] {

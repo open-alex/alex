@@ -45,7 +45,8 @@ func changeTask(t *testing.T, h *Hub, method string, id domain.TriggerID, fields
 }
 
 // besideARun is a run that waits to begin while the owner goes on in its conversation: he
-// takes another device, or the run waits for its key and he for nothing.
+// takes another device than the one he picked for the run, or the run waits for its key and
+// he for nothing.
 func besideARun(t *testing.T, how string) (h *Hub, at *stopDevice, id domain.TriggerID, his protocol.DispatchCommandParams) {
 	t.Helper()
 	h, mac := ownerDesk(t)
@@ -53,6 +54,8 @@ func besideARun(t *testing.T, how string) (h *Hub, at *stopDevice, id domain.Tri
 	fields := map[string]any{"name": "交周报", "kind": "once", "schedule_expr": "2026-12-24 20:00", "prompt": "提醒我交周报"}
 	if how == "the key is taken" {
 		fields["coalesce_key"] = "nightly"
+	} else {
+		fields["target_node"] = "mac"
 	}
 	id = newTask(t, h, fields)
 	pressed(t, h, id)
@@ -196,18 +199,19 @@ func TestOwnerIsNotHeldUpByWhatCannotBeSent(t *testing.T) {
 	}
 }
 
-// A run that was begun by hand waits for a device that never comes back. It does not keep
-// the task from running elsewhere when that is due, and is let go after a day at most.
+// A run that was begun by hand waits for a device, and none comes. It makes room for the one
+// that is due, which runs as soon as another device is there, and is let go after a day at most.
 func TestTrialThatNeverBeginsIsLetGo(t *testing.T) {
 	for name, c := range map[string]struct {
 		fields map[string]any
-		runs   int    // within a week, on the other device and all in time
-		next   string // what the owner reads, if he has to hear of it
+		comes  time.Time // when the other device does
+		runs   int       // within a week, on that one and all in time
+		next   string    // what the owner reads, if he has to hear of it
 	}{
-		"every day":  {map[string]any{"kind": "cron", "schedule_expr": "15 20 * * *"}, 7, ""}, // it runs right then
-		"once":       {map[string]any{"kind": "once", "schedule_expr": "2026-12-23 20:30"}, 1, ""},
-		"every week": {map[string]any{"kind": "cron", "schedule_expr": "15 20 * * 1"}, 1, "下一次照常"},
-		"off":        {map[string]any{"kind": "cron", "schedule_expr": "15 20 * * *", "enabled": false}, 0, "还要做的话"},
+		"every day":  {map[string]any{"kind": "cron", "schedule_expr": "15 20 * * *"}, evening(15), 7, ""},
+		"once":       {map[string]any{"kind": "once", "schedule_expr": "2026-12-23 20:30"}, evening(30), 1, ""},
+		"every week": {map[string]any{"kind": "cron", "schedule_expr": "15 20 * * 1"}, evening(1).AddDate(0, 0, 1), 1, "下一次照常"},
+		"off":        {map[string]any{"kind": "cron", "schedule_expr": "15 20 * * *", "enabled": false}, evening(1).AddDate(0, 0, 1), 0, "还要做的话"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, mac := ownerDesk(t)
@@ -217,18 +221,22 @@ func TestTrialThatNeverBeginsIsLetGo(t *testing.T) {
 			cmd := mac.dispatched(1)
 			busy(t, h, cmd)
 			mac.away()
-			nas := newStopDevice(t, h, "nas")
+			var nas *stopDevice
 			runs, told := 0, ""
 			for day := range 7 {
 				for _, minute := range []int{1, 2, 15, 16, 30, 31, 12 * 60} {
-					n := clocked(t, h, evening(minute).AddDate(0, 0, day))
+					now := evening(minute).AddDate(0, 0, day)
+					n := clocked(t, h, now)
+					if now.Equal(c.comes) {
+						nas = newStopDevice(t, h, "nas")
+					}
 					for _, m := range must(missedRuns(t.Context(), h, time.Time{})) {
 						if strings.Contains(m.why, "12-23 20:00") {
 							told = m.why + m.next
 						}
 					}
 					if runs += n; n > 0 {
-						if minute != 15 && minute != 30 {
+						if since := now.Sub(c.comes); minute != 15 && since != time.Minute {
 							t.Errorf("runs on day %d at minute %d", day, minute)
 						}
 						cmd := nas.dispatched(runs)
@@ -238,7 +246,7 @@ func TestTrialThatNeverBeginsIsLetGo(t *testing.T) {
 				}
 			}
 			if runs != c.runs {
-				t.Errorf("%d runs in a week, though the other device was there", runs)
+				t.Errorf("%d runs in a week", runs)
 			}
 			if (told != "") != (c.next != "") || told != "" && !strings.Contains(told, "mac 不在线") || !strings.Contains(told, c.next) {
 				t.Errorf("the owner reads %q", told)

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // A reminder that is over is off only because its time is used up. The owner is told to give
@@ -106,6 +108,198 @@ func TestReminderThatCannotRunIsNotGivenAnotherTime(t *testing.T) {
 	}
 }
 
+// He mends what a task says while its run waits. Whatever has not begun says the new words,
+// in the same conversation and once. A run that is at work goes on, and the page says that it
+// is about the old ones.
+func TestRunThatHasNotBegunSaysTheNewWords(t *testing.T) {
+	const was, now = "提醒我交周报", "提醒我交月报，不是周报"
+	for _, how := range []string{"kept", "in line", "in line again", "turned away since", "turned away twice since", "not begun", "at work"} {
+		for name, fields := range map[string]map[string]any{
+			"once":     {"kind": "once", "schedule_expr": "2026-12-23 20:00"},
+			"cron":     {"kind": "cron", "schedule_expr": "0 20 * * *"},
+			"with key": {"kind": "once", "schedule_expr": "2026-12-23 20:00", "coalesce_key": "nightly"},
+		} {
+			t.Run(name+", "+how, func(t *testing.T) {
+				h, mac := ownerDesk(t)
+				setTestNow(h, evening(-30))
+				fields["name"], fields["prompt"] = "交周报", was
+				id := newTask(t, h, fields)
+				turns := 0
+				var hog, first protocol.DispatchCommandParams
+				full := func() {
+					oneAtATime(t, h)
+					chat(t, h, "先跑这个", nil)
+					turns++
+					hog = mac.dispatched(turns)
+				}
+				switch how {
+				case "in line":
+					full()
+				case "not begun":
+					mac.away()
+				}
+				clocked(t, h, evening(0))
+				if how != "in line" && how != "not begun" {
+					turns++
+					first = mac.dispatched(turns)
+				}
+				switch how {
+				case "kept":
+					busy(t, h, first)
+				case "in line again":
+					busy(t, h, first)
+					full()
+					sendWaiting(t.Context(), h)
+				case "turned away twice since":
+					busy(t, h, first)
+					sendWaiting(t.Context(), h)
+					turns++
+					first = mac.dispatched(turns)
+				}
+				changeTask(t, h, "PATCH", id, map[string]any{"prompt": now})
+				got := listed(t, h, id)
+				if old := got.LastRun != nil && strings.HasSuffix(got.LastRun.Words, "，这次按原来的内容跑"); old != (how == "at work" || strings.HasPrefix(how, "turned away")) {
+					t.Errorf("the page says %+v", got.LastRun)
+				}
+				if how == "at work" {
+					mac.done(first)
+					settled(t, h, first.ThreadID)
+					if got := listed(t, h, id); got.LastRun.Words != "做完了" {
+						t.Errorf("then it says %q", got.LastRun.Words)
+					}
+					mac.noMore(turns)
+					return
+				}
+				if strings.HasPrefix(how, "turned away") {
+					busy(t, h, first)
+				}
+				if got.LastRun != nil {
+					if said := openThread(t, h, got.LastRun.Thread).said(); strings.Contains(said, "没有开始") {
+						t.Errorf("the conversation says:\n%s", said)
+					}
+				}
+				if hog.CommandID != "" {
+					mac.done(hog)
+				} else if how == "not begun" {
+					mac.connect()
+				}
+				clocked(t, h, evening(5))
+				sendWaiting(t.Context(), h)
+				cmd := mac.dispatched(turns + 1)
+				if cmd.UserPrompt != now || got.LastRun != nil && cmd.ThreadID != got.LastRun.Thread {
+					t.Errorf("the device gets %q in %s", cmd.UserPrompt, cmd.ThreadID)
+				}
+				if v := openThread(t, h, cmd.ThreadID); strings.Contains(v.said(), was) || !strings.Contains(v.said(), now) {
+					t.Errorf("the conversation has:\n%s", v.said())
+				}
+				mac.done(cmd)
+				settled(t, h, cmd.ThreadID)
+				clocked(t, h, evening(6))
+				sendWaiting(t.Context(), h)
+				mac.noMore(turns + 1)
+				if got := listed(t, h, id); got.RunCount != 1 || got.LastRun.Status != "done" {
+					t.Errorf("%d runs, the last one %+v", got.RunCount, got.LastRun)
+				}
+			})
+		}
+	}
+}
+
+// A run that goes on in the conversation of the last one still does so in its session.
+func TestRunThatGoesOnStaysInItsSessionWithNewWords(t *testing.T) {
+	h, mac := ownerDesk(t)
+	oneAtATime(t, h)
+	setTestNow(h, evening(-30))
+	id := newTask(t, h, map[string]any{"name": "交周报", "kind": "once", "schedule_expr": "2026-12-23 20:00", "prompt": "提醒我交周报", "mode": "enqueue"})
+	pressed(t, h, id)
+	first := mac.dispatched(1)
+	mac.done(first)
+	settled(t, h, first.ThreadID)
+	chat(t, h, "先跑这个", nil)
+	hog := mac.dispatched(2)
+	clocked(t, h, evening(0))
+	changeTask(t, h, "PATCH", id, map[string]any{"prompt": "提醒我交月报"})
+	mac.done(hog)
+	settled(t, h, hog.ThreadID)
+	cmd := mac.dispatched(3)
+	if cmd.UserPrompt != "提醒我交月报" || cmd.ThreadID != first.ThreadID || cmd.ResumeRef != "cli-"+string(first.SessionID) {
+		t.Errorf("the device gets %q in %s, session %q", cmd.UserPrompt, cmd.ThreadID, cmd.ResumeRef)
+	}
+	if said := openThread(t, h, cmd.ThreadID).said(); strings.Contains(said, "已换新会话") {
+		t.Errorf("the conversation says:\n%s", said)
+	}
+}
+
+// Nothing of it is left behind if he turns the task off after all.
+func TestRunThatGoesOnIsCalledOffAfterNewWords(t *testing.T) {
+	h, mac, nas, id, thread, turns := waitsOnMac(t, "in line", map[string]any{"mode": "enqueue", "target_node": "mac", "coalesce_key": "nightly"})
+	changeTask(t, h, "PATCH", id, map[string]any{"prompt": "提醒我交月报"})
+	if v := openThread(t, h, thread); v.Thread.Status != "completed" || strings.Count(v.said(), "user: 提醒我交周报") != 1 { // that of its last run
+		t.Errorf("while it waits it stands as %s:\n%s", v.Thread.Status, v.said())
+	}
+	changeTask(t, h, "PATCH", id, map[string]any{"enabled": false})
+	if v := openThread(t, h, thread); !h.AtRest(t.Context(), thread) || !strings.Contains(v.said(), "没有开始：你停用了这个任务") {
+		t.Errorf("it stands as %s:\n%s", v.Thread.Status, v.said())
+	}
+	pressed(t, h, newTask(t, h, map[string]any{"name": "巡检", "kind": "cron", "schedule_expr": "0 3 * * *", "prompt": "看看仓库", "coalesce_key": "nightly"}))
+	nas.dispatched(1) // the key is free
+	mac.connect()
+	mac.noMore(turns)
+}
+
+// The last run in a conversation failed, the next one is in line there, and the owner says
+// something behind it. New words for the run do not leave his to the one that failed.
+func TestWordsBehindARunThatBeginsAnew(t *testing.T) {
+	h, mac := ownerDesk(t)
+	oneAtATime(t, h)
+	setTestNow(h, evening(-30))
+	id := newTask(t, h, map[string]any{"name": "交周报", "kind": "cron", "schedule_expr": "0 20 * * *", "prompt": "提醒我交周报", "mode": "enqueue"})
+	pressed(t, h, id)
+	first := mac.dispatched(1)
+	mac.failed(first, domain.ErrAPI5xx)
+	settled(t, h, first.ThreadID)
+	chat(t, h, "先跑这个", nil)
+	hog := mac.dispatched(2)
+	clocked(t, h, evening(0))
+	setTestNow(h, evening(1))
+	chat(t, h, "再列一下这周做了什么", map[string]string{"thread_id": string(first.ThreadID)})
+	changeTask(t, h, "PATCH", id, map[string]any{"prompt": "提醒我交月报"})
+	mac.done(hog)
+	for i, want := range []string{"提醒我交月报", "再列一下这周做了什么"} {
+		cmd := mac.dispatched(3 + i)
+		if cmd.UserPrompt != want || cmd.ThreadID != first.ThreadID {
+			t.Fatalf("the device gets %q in %s", cmd.UserPrompt, cmd.ThreadID)
+		}
+		mac.done(cmd)
+	}
+}
+
+// The same holds for where it is done: he sees that the run waits for a device, and picks
+// another one, or another project.
+func TestRunThatHasNotBegunGoesWhereItsTaskSays(t *testing.T) {
+	for _, how := range []string{"kept", "in line"} {
+		t.Run(how, func(t *testing.T) {
+			h, mac, nas, id, thread, turns := waitsOnMac(t, how, map[string]any{"target_node": "mac"})
+			nas.noMore(0)
+			changeTask(t, h, "PATCH", id, map[string]any{"name": "周报"}) // nothing to do with it
+			nas.noMore(0)
+			changeTask(t, h, "PATCH", id, map[string]any{"target_node": "nas", "project_id": project(t, h, "值班", store.ProjectFolder{NodeID: nas.id, Path: "/srv/oncall"})})
+			cmd := nas.dispatched(1)
+			if cmd.ThreadID != thread || cmd.CWD != "/srv/oncall" {
+				t.Errorf("it runs in %s at %q", cmd.ThreadID, cmd.CWD)
+			}
+			busy(t, h, cmd)
+			changeTask(t, h, "PATCH", id, map[string]any{"project_id": ""})
+			if cmd := nas.dispatched(2); cmd.CWD != "." {
+				t.Errorf("without its project it runs at %q", cmd.CWD)
+			}
+			mac.connect()
+			sendWaiting(t.Context(), h)
+			mac.noMore(turns)
+		})
+	}
+}
+
 // The owner deletes the words of a run that waits right in its conversation. That does not
 // stand there empty, and it is no failure.
 func TestDeletingTheWordsOfARunSaysThatItNeverBegan(t *testing.T) {
@@ -150,6 +344,22 @@ func TestDeletingTheWordsOfARunSaysThatItNeverBegan(t *testing.T) {
 			})
 		}
 	}
+}
+
+// In a conversation that has more in it, a run that never was still says so.
+func TestDeletingTheWordsOfARunThatGoesOn(t *testing.T) {
+	h, mac, _, id, thread, turns := waitsOnMac(t, "kept", map[string]any{"mode": "enqueue", "target_node": "mac"})
+	if w := webCall(t, h, "DELETE", "/api/v1/followups/"+waitingIn(t, h, thread)[0].ID, nil, nil); w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if said := openThread(t, h, thread).said(); !strings.HasSuffix(strings.TrimSpace(said), "没有开始：你删掉了这句话。") {
+		t.Errorf("it says:\n%s", said)
+	}
+	if got := listed(t, h, id); got.Enabled || got.LastRun.Status == "failed" || got.LastError != "" {
+		t.Errorf("the task: on %v, %+v, %q", got.Enabled, got.LastRun, got.LastError)
+	}
+	mac.connect()
+	mac.noMore(turns)
 }
 
 // The same goes for his own first words, which a busy device turned away. In a conversation

@@ -865,7 +865,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	var note, notice string
 	if priorSess != nil && sess.CLISessionRef == "" {
 		note, notice, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, why: fresh, clean: clean,
-			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext})
+			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext, task: req.firing != nil})
 		if err != nil {
 			h.releaseWorkdir(sess.ID)
 			return SendResult{}, err

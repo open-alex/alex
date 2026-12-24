@@ -27,6 +27,7 @@ type handoff struct {
 	clean   bool             // the owner wants what was said so far left behind
 	allowed bool             // whoever asks may see this conversation
 	private string           // what the turn is told from the owner's own profile
+	task    bool             // a scheduled task asks
 }
 
 // A new session tells nothing about the ones before a session marked like this.
@@ -44,10 +45,19 @@ func handOver(ctx context.Context, h *Hub, m handoff) (note, notice string, err 
 			return "", "", err
 		}
 	}
+	alone := false
+	if m.task {
+		if m.why, alone, err = leftDevice(ctx, h, m); err != nil {
+			return "", "", err
+		}
+	}
 	if m.why == "" {
 		return note, "", nil
 	}
 	notice = say.T("已换新会话，原因是%s。之前的内容没有带过去。", m.why)
+	if alone {
+		notice = say.T("%s。", m.why)
+	}
 	if note != "" {
 		notice = say.T("已换新会话，原因是%s。最初的要求、改过的文件和最近几轮对话已经带过去。", m.why)
 	}
