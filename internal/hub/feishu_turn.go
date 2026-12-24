@@ -114,11 +114,14 @@ func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.M
 // it. The words are in the row for the outbox worker, or else returned.
 func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string, state FeishuTurnState) {
 	var turn domain.MessageID
-	if err := h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.text'),'')<>'', coalesce(json_extract(payload_json,'$.shown.turn'),'') FROM outbox WHERE id=?`, t.outboxID).Scan(&told, &turn); err != nil || told || turn == "" {
-		return told, "", ""
-	}
-	if _, open, err := openTurn(ctx, h, t.threadID, turn); err != nil || open {
-		return false, "", ""
+	for was := domain.MessageID("-"); turn != was; { // another executor may take over meanwhile
+		was = turn
+		if err := h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.text'),'')<>'', coalesce(json_extract(payload_json,'$.shown.turn'),'') FROM outbox WHERE id=?`, t.outboxID).Scan(&told, &turn); err != nil || told || turn == "" {
+			return told, "", ""
+		}
+		if _, open, err := openTurn(ctx, h, t.threadID, turn); err != nil || open {
+			return false, "", ""
+		}
 	}
 	words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
 	return false, words, state
