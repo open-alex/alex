@@ -205,7 +205,9 @@ test("真跑时带上代理和登录目录，不带正式站和外层会话的�
   for (const env of seen) {
     assert.match(env, /^HTTPS_PROXY=http:\/\/127\.0\.0\.1:9$/m);
     assert.match(env, /^CLAUDE_CONFIG_DIR=/m);
-    assert.doesNotMatch(env, /ALEX_HUB=|CLAUDE_CODE_SESSION_ID=/, "正式站的地址、外层会话的编号都不能带进来");
+    assert.doesNotMatch(env, /CLAUDE_CODE_SESSION_ID=/, "外层会话的编号不能带进来");
+    // 设备会把自己那个 Hub 的地址交给执行器，不能是外面带来的那个。
+    assert.doesNotMatch(env, /^ALEX_HUB=http:\/\/127\.0\.0\.1:9$/m, "正式站的地址不能带进来");
   }
   clean(dir);
 });

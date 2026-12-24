@@ -336,7 +336,7 @@ say end
 `;
 const furnish = dir => `set -e; mkdir -p ${dir}/repo ${dir}/work ${dir}/tmp; cd ${dir}/repo; echo 账单 > README.md
 for n in long-1 long-2 long-3 long-4 half-1 try-1 try-2 try-3 try-4 try-5 edit-1 edit-2; do printf %s ${q(job)} > $n.sh; done
-cp *.sh ../work/; git init -q; git add -A; git -c user.name=t -c user.email=t@example.com commit -qm init`;
+mkdir -p ../bin; cp *.sh ../work/; cp *.sh ../bin/; git init -q; git add -A; git -c user.name=t -c user.email=t@example.com commit -qm init`;
 // 只在一台机器上试时，两边都看不到对方的目录，和真的两台一样。
 const fence = (dir, program) => (mbp || !existsSync("/usr/bin/sandbox-exec") ? q(program) : `/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny file-read* file-write* (subpath "${dir}"))' ${q(program)}`);
 

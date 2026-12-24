@@ -72,7 +72,9 @@ for (const width of [1440, 390])
       const asks = await send(request, "推送发布分支 [FAKE:APPROVAL]");
       const broke = await send(request, "同步账单 [FAKE:503]");
       const tidy = await send(request, "整理发布说明");
-      const { approvals } = await (await request.get("/api/v1/approvals?status=pending")).json();
+      const pending = async () => (await (await request.get("/api/v1/approvals?status=pending")).json()).approvals ?? [];
+      await expect.poll(pending).toHaveLength(1);
+      const approvals = await pending();
       await given(page, () => ({
         owner: [
           { thread_id: asks, approval_id: approvals[0].ID, title: "推送发布分支", phase: "approval", detail: "批准或拒绝：git push origin main · local", since: ago(130), unassigned: true },

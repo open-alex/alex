@@ -154,11 +154,13 @@ export function onceShown(then: () => void) {
   };
 }
 
-type Place = { top: number; said: boolean };
+/** row 是这一行的上沿，top 是它的按钮。 */
+type Place = { row: number; top: number; said: boolean };
 
 /**
  * 哪一行的按钮刚在屏幕上挪过、刚出来或者刚拿回来，就先不收点击，免得按到的不是看着的那一样。
- * 有一行挪了，整份清单都先不收。看的是排好以后的位置：对话页内容变长、随后自己滚到底，按钮在屏幕上没动，不算；
+ * 有一行挪了，整份清单都先不收；只是自己变高的那一行，比如刚来的一件读到了要批准什么，只管它自己。
+ * 看的是排好以后的位置：对话页内容变长、随后自己滚到底，按钮在屏幕上没动，不算；
  * 滚到底时页面变短，浏览器自己往回滚，行在内容里没动，在手指底下却换了一条，算。本人自己滚的不算。
  */
 export function useStill(box: RefObject<HTMLDivElement | null>) {
@@ -178,17 +180,21 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
     const was = places.current;
     const now = new Map([...box.current.querySelectorAll<HTMLElement>("[data-row]")].map((el) => [
       el.dataset.row!,
-      { top: (el.querySelector("[data-choices]") ?? el).getBoundingClientRect().top, said: el.dataset.said !== undefined },
+      { row: el.getBoundingClientRect().top, top: (el.querySelector("[data-choices]") ?? el).getBoundingClientRect().top, said: el.dataset.said !== undefined },
     ]));
     const from = pane.getBoundingClientRect().top;
     const shape = [from, pane.clientHeight, pane.scrollHeight, ...[...now.values()].map((p) => p.top - from + pane.scrollTop)];
     // 排版没变只是滚了，那是本人在滚。排版刚变过的一两帧不算，浏览器自己改滚动位置要晚一拍才报。
     if (shape.length !== layout.current.length || shape.some((n, i) => Math.abs(n - layout.current[i]) > 1)) settle();
     layout.current = shape;
-    const off = (key: string) => Math.abs(now.get(key)!.top - (was.get(key) ?? now.get(key)!).top) > 2;
-    const moved = !!settling.current && [...now.keys()].some(off);
-    const fresh = [...now].filter(([key, { said }]) => moved || !was.has(key) || (was.get(key)!.said && !said)).map(([key]) => key);
-    places.current = new Map([...now].map(([key, place]) => [key, off(key) ? place : { ...place, top: (was.get(key) ?? place).top }]));
+    const off = (key: string, at: "row" | "top") => Math.abs(now.get(key)![at] - (was.get(key) ?? now.get(key)!)[at]) > 2;
+    const shifted = settling.current ? [...now.keys()].filter((key) => off(key, "top")) : [];
+    const moved = shifted.some((key) => off(key, "row"));
+    const fresh = [...now].filter(([key, { said }]) => moved || shifted.includes(key) || !was.has(key) || (was.get(key)!.said && !said)).map(([key]) => key);
+    places.current = new Map([...now].map(([key, place]) => {
+      const old = was.get(key) ?? place;
+      return [key, { ...place, row: (off(key, "row") ? place : old).row, top: (off(key, "top") ? place : old).top }];
+    }));
     if (!fresh.length) return;
     const at = performance.now();
     lock.current = { keys: new Set([...(at < lock.current.till ? lock.current.keys : []), ...fresh]), till: at + STILL_MS };

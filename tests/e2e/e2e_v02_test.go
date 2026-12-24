@@ -227,6 +227,7 @@ func TestScenariosV02(t *testing.T) {
 		if len(first) != 1 {
 			t.Fatalf("%d runs side by side", len(first))
 		}
+		sb.WaitThreadStatus(first[0].Thread, "running") // one that is stopped before it begins does not count
 		if _, err := sb.Hub.InterruptThread(sb.Ctx, first[0].Thread, "test"); err != nil {
 			t.Fatal(err)
 		}
@@ -237,6 +238,7 @@ func TestScenariosV02(t *testing.T) {
 			}
 			time.Sleep(30 * time.Millisecond)
 		}
+		sb.WaitThreadStatus(after[0].Thread, "running")
 		if _, err := sb.Hub.InterruptThread(sb.Ctx, after[0].Thread, "test"); err != nil {
 			t.Fatal(err)
 		}

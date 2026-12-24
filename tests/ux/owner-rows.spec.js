@@ -535,6 +535,47 @@ for (const width of [1440, 390])
       expect(seen).toEqual({ soon: true, off: [null, null, "true", "true"] });
     });
 
+    test(width + "px 刚来的一件晚一点才读到要批准什么，变高的只是它，原来那件一按就办", async ({ page, request }) => {
+      await send(request, "乙：删掉旧的发布分支 [FAKE:APPROVAL]");
+      await page.goto("/progress");
+      const rows = page.locator("[data-approval-row]");
+      await expect(button(rows, "批准")).toBeEnabled();
+      let go;
+      const held = new Promise((done) => (go = done));
+      await page.route("**/api/v1/approvals?*", async (r) => {
+        await held;
+        await r.fallback();
+      });
+      await send(request, "甲：后来的一件 [FAKE:APPROVAL]");
+      await expect(rows).toHaveCount(2);
+      await page.waitForTimeout(900);
+      // 先盯上，再放行。
+      await page.evaluate(() => {
+        const [first, last] = document.querySelectorAll("[data-approval-row]");
+        const yes = (row) => [...row.querySelectorAll("[data-choices] button")].at(-1);
+        const top = () => Math.round(yes(first).getBoundingClientRect().top);
+        const [from, height] = [top(), last.offsetHeight];
+        window.pressed = new Promise((done) => {
+          const step = () => {
+            if (last.offsetHeight - height < 20) return requestAnimationFrame(step);
+            // 两帧以后，不收点击的已经看得出来。
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              const off = [first, last].map((row) => yes(row).getAttribute("aria-disabled"));
+              const moved = top() - from;
+              yes(first).click();
+              done({ off, moved });
+            }));
+          };
+          step();
+        });
+      });
+      go();
+      expect(await page.evaluate(() => window.pressed)).toEqual({ off: [null, "true"], moved: 0 });
+      await expect(rows.first()).toContainText("已批准");
+      await expect.poll(() => waiting(request)).toBe("甲");
+      await capture(page, "newcomer-grew-" + width);
+    });
+
     test(width + "px 英文的按钮都写得全", async ({ page, request }) => {
       const config = await (await request.get("/api/v1/config", { headers })).json();
       expect((await request.patch("/api/v1/config", { headers, data: { ...config, language: "en" } })).ok()).toBeTruthy();

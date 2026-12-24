@@ -106,7 +106,7 @@ export default class RequiredFlows {
       "next-executor.spec.js": 14,
       "permission.spec.js": 29,
       "owner-lane.spec.js": 16,
-      "owner-rows.spec.js": 84,
+      "owner-rows.spec.js": 86,
       "owner-notice.spec.js": 4,
       "answer-stays.spec.js": 12,
       "markdown.spec.js": 7,
