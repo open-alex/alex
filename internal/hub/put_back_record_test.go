@@ -73,12 +73,14 @@ func (r *copyRig) orders(res SendResult, text string) {
 	}
 }
 
-func (r *copyRig) shows(res SendResult, lane, detail string) {
+// comesTo waits for what the page shows of the conversation once Alex has looked.
+func (r *copyRig) comesTo(res SendResult, lane, detail string) {
 	r.t.Helper()
-	lanes, it := placed(r.t, r.h, inThread(res.ThreadID))
-	if strings.Join(lanes, "+") != lane || !strings.Contains(it.Detail, detail) {
-		r.t.Fatalf("%v %q, want %s %q", lanes, it.Detail, lane, detail)
-	}
+	waitForCondition(r.t, time.Minute, func() bool {
+		r.h.tickControls(r.t.Context())
+		lanes, it := placed(r.t, r.h, inThread(res.ThreadID))
+		return strings.Join(lanes, "+") == lane && strings.Contains(it.Detail, detail)
+	}, lane+" "+detail)
 }
 
 // What comes back from a copy is checked and committed when the owner says so, and
@@ -86,17 +88,14 @@ func (r *copyRig) shows(res SendResult, lane, detail string) {
 func TestWhatIsPutBackIsCheckedAndCommitted(t *testing.T) {
 	r, res := hostedCopy(t)
 	head := r.git("rev-parse HEAD")
-	r.shows(res, "等你", "副本里的改动放回来了，answer.go、calc.go 还没有检查和提交。")
+	r.comesTo(res, "等你", "副本里的改动放回来了，answer.go、calc.go 还没有检查和提交。")
 	r.orders(res, "检查并提交")
-	r.shows(res, "等你", "calc.go 里可能有不是这件事改的内容")
+	r.comesTo(res, "等你", "calc.go 里可能有不是这件事改的内容")
 	if now := r.git("rev-parse HEAD"); now != head {
 		t.Fatalf("committed %s before he agreed", r.git("show --stat"))
 	}
 	r.orders(res, "检查并提交")
-	waitForCondition(t, time.Minute, func() bool {
-		r.h.tickControls(t.Context())
-		return r.record(res).Uncommitted == nil
-	}, "the check and the commit")
+	r.comesTo(res, "刚完成", "没有推送（answer.go、calc.go）")
 	if files := r.git("show --name-only --format="); files != "answer.go\ncalc.go" || r.git("rev-parse HEAD^") != head {
 		t.Fatalf("committed %q", files)
 	}
