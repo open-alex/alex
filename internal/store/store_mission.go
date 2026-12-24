@@ -353,6 +353,7 @@ type MissionMailboxItem struct {
 	ControlRevision int              `json:"control_revision,omitempty"`
 	Advance         *MissionAdvance  `json:"advance,omitempty"`
 	Restored        bool             `json:"restored,omitempty"`
+	Firing          *Firing          `json:"firing,omitempty"` // the run of a scheduled task it belongs to
 	RequestID       string           `json:"request_id,omitempty"`
 	RequestHash     string           `json:"request_hash,omitempty"`
 	CommandID       string           `json:"command_id,omitempty"`

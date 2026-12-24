@@ -180,6 +180,9 @@ func turnTier(ctx context.Context, h *Hub, req SendRequest, said time.Time) doma
 	settings := req.placed || beganWith(ctx, h, req.ThreadID, req.message)
 	tier := req.PermissionMode
 	there := tierOf(ctx, h, SendRequest{ThreadID: req.ThreadID})
+	if req.firing != nil { // a program can write a schedule and set it off, whatever its conversation has
+		return least(tier, h.defaultTier(ctx), there)
+	}
 	if req.placed && tier == "" {
 		tier = lesser(h.defaultTier(ctx), there)
 	}
@@ -224,7 +227,7 @@ func lessNow(ctx context.Context, h *Hub, next QueuedTurn) (d store.Delivery, ti
 	}
 	m := msgs[k]
 	h.mu.Lock()
-	req := SendRequest{ThreadID: next.ThreadID, PermissionMode: sess.PermissionMode, message: m.ID, placed: h.turnPrompt[sess.ID].placed}
+	req := SendRequest{ThreadID: next.ThreadID, PermissionMode: sess.PermissionMode, message: m.ID, placed: h.turnPrompt[sess.ID].placed, firing: d.Item.Firing}
 	h.mu.Unlock()
 	if th, err := h.store.GetThread(ctx, next.ThreadID); err == nil && !req.placed && m.ExternalMsgID != "" { // the Hub may have restarted
 		log, _ := h.store.RouteFor(ctx, m.ExternalMsgID)

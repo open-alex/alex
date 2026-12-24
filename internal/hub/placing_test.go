@@ -614,7 +614,11 @@ func TestAScheduledTaskStoppedInLineDoesNotCount(t *testing.T) {
 		}
 		if ran == 0 {
 			mac.done(busy)
-			busy = mac.dispatched(2) // the first run is under way and stays counted
+			first := mac.dispatched(2) // which stays counted
+			mac.done(first)
+			settled(t, h, first.ThreadID)
+			chat(t, h, "又有别的事占着", map[string]string{"harness": "cc"})
+			mac.dispatched(3)
 			continue
 		}
 		run := runs[1].Item.ThreadID
@@ -626,7 +630,7 @@ func TestAScheduledTaskStoppedInLineDoesNotCount(t *testing.T) {
 		}
 		mustStop(t, h, run, "")
 		counts(1)
-		mac.noMore(2)
+		mac.noMore(3)
 	}
 }
 

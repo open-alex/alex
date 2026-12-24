@@ -33,9 +33,7 @@ func TestAskPassesOverWhoWouldNotAsk(t *testing.T) {
 		"home":   func(t *testing.T, h *Hub) { atHome(t, h, "整理值班手册", nil) },
 		"feishu": func(t *testing.T, h *Hub) { tellFeishu(t, h, "om_1", "整理值班手册") },
 		"schedule": func(t *testing.T, h *Hub) {
-			if _, err := h.fireTrigger(t.Context(), domain.Trigger{ID: "tr", Name: "日报", Prompt: "写日报", Tier: "workhorse"}, "schedule"); err != nil {
-				t.Fatal(err)
-			}
+			comesDue(t, h, newTask(t, h, nil))
 		},
 	} {
 		for tier, want := range map[string]domain.HarnessKind{"default": domain.HarnessCC, "auto": domain.HarnessAgy} {

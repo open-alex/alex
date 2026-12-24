@@ -20,7 +20,7 @@ import (
 // chat reloads its user message by ID, only if it is still available.
 func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.MissionID, input domain.Message, req SendRequest, hasPrivate bool) error {
 	p := turn.Dispatch
-	d := store.Delivery{Source: "chat", ProjectID: req.observedProject.ID, ExclusiveKey: turn.ExclusiveKey, CoalesceKey: req.coalesceKey,
+	d := store.Delivery{Source: "chat", ProjectID: req.observedProject.ID, ExclusiveKey: turn.ExclusiveKey, CoalesceKey: req.firing.Holds(), Firing: req.firing, From: req.switchedFrom,
 
 		Item: store.MissionMailboxItem{ID: p.CommandID, CommandID: p.CommandID, ThreadID: turn.ThreadID, SessionID: turn.SessionID, NodeID: turn.NodeID, InputID: input.ID, MissionID: mid, Others: byOthers(ctx, h, req)}}
 	for _, f := range req.together {
@@ -175,8 +175,7 @@ func (h *Hub) rehydrateQueue(ctx context.Context, d store.Delivery, th domain.Th
 	if !h.restoreObservation(ctx, d, th, &p) {
 		return QueuedTurn{}, say.Errorf("排队期间项目范围已变化，请核对")
 	}
-	chat, _ := h.store.GetChat(ctx, th.ChatID)
-	return QueuedTurn{Background: d.Source == "mission" || chat.Channel == "trigger", AgentID: ag.ID, NodeID: it.NodeID, ThreadID: it.ThreadID, SessionID: it.SessionID, ExclusiveKey: d.ExclusiveKey, Dispatch: p}, nil
+	return QueuedTurn{Background: d.Source == "mission" || it.Firing != nil, AgentID: ag.ID, NodeID: it.NodeID, ThreadID: it.ThreadID, SessionID: it.SessionID, ExclusiveKey: d.ExclusiveKey, Dispatch: p}, nil
 }
 
 func (h *Hub) restoreObservation(ctx context.Context, d store.Delivery, th domain.Thread, p *protocol.DispatchCommandParams) bool {

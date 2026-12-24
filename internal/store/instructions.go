@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -67,8 +68,26 @@ func (s *Store) migrateInstructions(ctx context.Context) error {
 	if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO system_state(key,value) VALUES('instructions_migrated','1')"); err != nil {
 		return err
 	}
+	if _, err = tx.ExecContext(ctx, markOldRuns); err != nil {
+		return fmt.Errorf("mark the runs of scheduled tasks: %w", err)
+	}
 	return tx.Commit()
 }
+
+// Until turns carried their Firing, a run was told by who had spoken. An executor
+// that took over repeated the words, as "handoff".
+const markOldRuns = `
+UPDATE instructions SET item=json_set(item,'$.firing',json_object('trigger',old.task,'message',old.first)) FROM (
+ SELECT i.rowid AS n,substr(c.external_chat_id,9) AS task,(SELECT CASE WHEN p.sender_id='trigger' THEN p.id END FROM messages p
+   WHERE p.thread_id=m.thread_id AND p.sender_type='user' AND p.sender_id<>'handoff' AND p.rowid<=m.rowid ORDER BY p.rowid DESC LIMIT 1) AS first
+ FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') AND m.sender_id IN ('trigger','handoff')
+ JOIN threads t ON t.id=m.thread_id JOIN chats c ON c.id=t.chat_id AND c.channel='trigger' AND c.external_chat_id LIKE 'trigger:%') AS old
+WHERE instructions.rowid=old.n AND old.first IS NOT NULL AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='task_runs_marked');
+UPDATE instructions SET queue_json=json_set(queue_json,'$.firing',json_object('trigger',old.task,'key',json_extract(queue_json,'$.coalesce'))) FROM (
+ SELECT t.id AS thread,substr(c.external_chat_id,9) AS task FROM threads t JOIN chats c ON c.id=t.chat_id AND c.channel='trigger' AND c.external_chat_id LIKE 'trigger:%') AS old
+WHERE source='followup' AND status IN ('held','sending','unsent') AND json_extract(item,'$.thread_id')=old.thread AND json_extract(queue_json,'$.request.channel')='trigger'
+ AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='task_runs_marked');
+INSERT OR IGNORE INTO system_state(key,value) VALUES('task_runs_marked','1');`
 
 type instructionReader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
@@ -130,7 +149,9 @@ type Delivery struct {
 	Reversible   bool
 	PriorID      string
 	CoalesceKey  string
-	Followups    []string // the waiting words this turn is made of
+	Followups    []string         // the waiting words this turn is made of
+	Firing       *Firing          // of the scheduled task that begins it
+	From         domain.SessionID // whose turn it goes on with
 }
 
 func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
@@ -144,6 +165,9 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	if d.Source == "chat" {
+		if err = belongsTo(ctx, tx, d, &it); err != nil {
+			return err
+		}
 		it.Status = "in_flight"
 		it.EnqueuedAt = time.Now().UTC()
 		raw, err := json.Marshal(it)
@@ -151,6 +175,12 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO instructions(id,source,mission_id,item,updated_at) VALUES(?,'chat',?,?,?)`, it.ID, it.MissionID, string(raw), nowRFC3339()); err != nil {
+			return err
+		}
+	}
+	if d.From != "" { // a scheduled task still runs, so the key stays taken
+		err = tx.QueryRowContext(ctx, `UPDATE trigger_runs SET session_id=? WHERE session_id=? AND state='active' RETURNING key`, it.SessionID, d.From).Scan(&d.CoalesceKey)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 	}
@@ -163,7 +193,7 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 	if n, _ := res.RowsAffected(); n != 1 {
 		return fmt.Errorf("instruction already dispatched or not bound")
 	}
-	if d.CoalesceKey != "" {
+	if d.CoalesceKey != "" && d.From == "" {
 		if err = bindTrigger(ctx, tx, d.CoalesceKey, it.SessionID); err != nil {
 			return err
 		}
@@ -175,6 +205,9 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
  ON CONFLICT(key) DO UPDATE SET value=excluded.value`, it.SessionID, takenUp(), it.ThreadID); err != nil {
 		return err
 	}
+	if err = d.Firing.save(ctx, tx); err != nil {
+		return err
+	}
 	for _, id := range d.Followups { // with the turn itself, so that they go out once
 		res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.status','sent','$.turn',?),updated_at=? WHERE id=? AND source='followup' AND status='held'`, it.ID, nowRFC3339(), id)
 		if err != nil {
@@ -184,7 +217,29 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 			return fmt.Errorf("the words %s are no longer waiting", id)
 		}
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err == nil && d.Firing != nil {
+		d.Firing.Saved = true
+	}
+	return err
+}
+
+// belongsTo notes whose run a turn is part of. One that goes on with another turn
+// is part of the same.
+func belongsTo(ctx context.Context, tx *sql.Tx, d Delivery, it *MissionMailboxItem) error {
+	if d.Firing != nil {
+		run := *d.Firing
+		run.Message = it.InputID
+		it.Firing = &run
+	}
+	if d.From == "" {
+		return nil
+	}
+	var raw string
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(item,'$.firing'),'null') FROM instructions WHERE session_id=? ORDER BY rowid DESC LIMIT 1`, d.From).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	return cmp.Or(err, json.Unmarshal([]byte(raw), &it.Firing))
 }
 
 // Claim before send. After this transition the original command must never
@@ -295,8 +350,32 @@ func (s *Store) LiveTurns(ctx context.Context, tid domain.ThreadID) ([]Delivery,
 // and whether that ending was settled before.
 func (s *Store) StopState(ctx context.Context, sid domain.SessionID, id string) (requested, settled bool, err error) {
 	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE session_id=? AND delivery='sent' AND json_extract(item,'$.stop_requested_at') IS NOT NULL),
- EXISTS(SELECT 1 FROM instructions WHERE id=? AND delivery='interrupted')`, sid, id).Scan(&requested, &settled)
+ EXISTS(SELECT 1 FROM instructions WHERE id=? AND delivery IN ('interrupted','left'))`, sid, id).Scan(&requested, &settled)
 	return requested, settled, err
+}
+
+// LeftTurn is what a session last got to do, if another device does that by now.
+// sql.ErrNoRows means that it is not so.
+func (s *Store) LeftTurn(ctx context.Context, sid domain.SessionID) (it MissionMailboxItem, err error) {
+	var raw string
+	err = s.reader.QueryRowContext(ctx, `SELECT item FROM instructions i WHERE session_id=? AND `+isLeft, sid).Scan(&raw)
+	if err == nil {
+		err = json.Unmarshal([]byte(raw), &it)
+	}
+	return it, err
+}
+
+const isLeft = `delivery='left' AND rowid=(SELECT MAX(rowid) FROM instructions WHERE session_id=i.session_id AND delivery NOT IN ('','queued'))`
+
+// LeftTurns lists those of a device whose end nobody has seen yet.
+func (s *Store) LeftTurns(ctx context.Context, node domain.NodeID) (list []MissionMailboxItem, err error) {
+	var raw string
+	err = s.reader.QueryRowContext(ctx, `SELECT json_group_array(json(item)) FROM instructions i WHERE node_id=? AND `+isLeft+`
+ AND (SELECT status FROM sessions WHERE id=i.session_id)='outcome_unknown'`, node).Scan(&raw)
+	if err == nil {
+		err = json.Unmarshal([]byte(raw), &list)
+	}
+	return list, err
 }
 
 func (s *Store) SettleDelivery(ctx context.Context, id string, sid domain.SessionID, status string) error {
@@ -472,6 +551,39 @@ func (s *Store) MoveFollowup(ctx context.Context, f Followup, from ...string) (b
 	return true, tx.Commit()
 }
 
+// KeepInstead forgets a turn that has not left for its device and has the words it was
+// made of wait in its place. It does nothing if the turn is on its way.
+func (s *Store) KeepInstead(ctx context.Context, turn string, f Followup) (bool, error) {
+	raw, err := json.Marshal(f)
+	if err != nil {
+		return false, err
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var sid domain.SessionID
+	err = tx.QueryRowContext(ctx, `DELETE FROM instructions WHERE id=? AND delivery='queued' AND status='in_flight' RETURNING session_id`, turn).Scan(&sid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err == nil {
+		err = releaseTriggerTx(ctx, tx, "", sid)
+	}
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `INSERT INTO instructions(id,source,item,queue_json,updated_at) VALUES(?1,'followup',?2,?3,?4)
+ ON CONFLICT(id) DO UPDATE SET item=?2,queue_json=?3,updated_at=?4`, f.ID, string(raw), f.Request, nowRFC3339())
+	}
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `DELETE FROM messages WHERE id=?`, f.Message)
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
 // Followups lists what a conversation still has to say, in the order it was said.
 func (s *Store) Followups(ctx context.Context, tid domain.ThreadID) ([]Followup, error) {
 	list, err := s.followups(ctx, `json_extract(item,'$.thread_id')=? AND status IN ('held','sending','unsent') ORDER BY rowid`, tid)
@@ -497,7 +609,11 @@ func (s *Store) FollowupsOf(ctx context.Context, turn string) ([]Followup, error
 }
 
 func (s *Store) followups(ctx context.Context, where string, args ...any) ([]Followup, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT item,queue_json FROM instructions WHERE source='followup' AND `+where, args...)
+	return readFollowups(ctx, s.reader, where, args...)
+}
+
+func readFollowups(ctx context.Context, r instructionReader, where string, args ...any) ([]Followup, error) {
+	rows, err := r.QueryContext(ctx, `SELECT item,queue_json FROM instructions WHERE source='followup' AND `+where, args...)
 	if err != nil {
 		return nil, err
 	}

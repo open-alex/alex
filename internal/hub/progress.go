@@ -21,6 +21,9 @@ type ProgressItem struct {
 	WaitID     domain.TriggerID    `json:"wait_id,omitempty"`
 	Thread     domain.ThreadID     `json:"thread_id,omitempty"`
 	Approval   domain.ApprovalID   `json:"approval_id,omitempty"`
+	Trigger    domain.TriggerID    `json:"trigger_id,omitempty"` // the scheduled task it is about
+	Name       string              `json:"trigger_name,omitempty"`
+	Path       string              `json:"path,omitempty"` // where the owner sees to that task
 	Title      string              `json:"title"`
 	Detail     string              `json:"detail"`
 	Generation string              `json:"generation,omitempty"`
@@ -77,6 +80,19 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 	if e != nil {
 		return p, e
 	}
+	missed, e := missedItems(ctx, h)
+	if e != nil {
+		return p, e
+	}
+	for _, it := range missed {
+		if !hasSeen(ctx, h, it.Message) {
+			p.Owner = append(p.Owner, it)
+		}
+	}
+	waits, waiting, e := runsThatWait(ctx, h)
+	if e != nil {
+		return p, e
+	}
 	p.Conditions, e = h.waitInfo(ctx, missions, controls)
 	if e != nil {
 		return p, e
@@ -97,13 +113,20 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 	if e != nil {
 		return p, e
 	}
+	failed = slices.DeleteFunc(failed, func(f failedTurn) bool { // the row of the task says it all, also when it was put away
+		return f.Trigger != "" && slices.ContainsFunc(missed, func(it ProgressItem) bool { return it.Trigger == f.Trigger })
+	})
 	open := make(map[domain.MissionID]bool, len(missions))
 	for _, m := range missions {
 		open[m.ID] = m.Status != domain.MissionCompleted
 	}
 	tm := map[domain.ThreadID]domain.Thread{}
 	running := map[domain.MissionID]domain.Thread{}
-	waiting := map[domain.ThreadID]bool{}
+	for _, r := range waits {
+		if r.Mission == "" { // or the card of the goal says how that goes
+			p.Waiting = append(p.Waiting, r)
+		}
+	}
 	needs := map[domain.MissionID]bool{}
 	uncertain := map[domain.MissionID]domain.Thread{}
 	broken := map[domain.MissionID][]failedTurn{}
@@ -112,7 +135,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			t.MissionID, threads[i].MissionID = "", ""
 		}
 		tm[t.ID] = t
-		if t.MissionID != "" && (t.Status == "outcome_unknown" || t.Status == "waiting_approval") {
+		if t.MissionID != "" && !waiting[t.ID] && (t.Status == "outcome_unknown" || t.Status == "waiting_approval") {
 			uncertain[t.MissionID] = t
 		}
 		if t.MissionID != "" && (t.Status == "running" || t.Status == "queued" || t.Status == "starting") {

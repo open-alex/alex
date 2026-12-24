@@ -66,9 +66,10 @@ func given(cwd string) string {
 // placeTurn goes by what is certain about where a turn runs. A conversation
 // stays where it is, unless it was told to move. New work goes to a device that
 // has the directory it was given, or to one that holds the project it belongs
-// to. If there is none it says so here, before anything is sent.
+// to. If there is none it says so here, before anything is sent. What a scheduled
+// task says is new work, whatever conversation it goes on in.
 func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
-	if req.ThreadID != "" {
+	if req.ThreadID != "" && req.firing == nil {
 		if last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID); err == nil {
 			if last, err = goesOnIn(ctx, h, *req, last); err == nil {
 				err = moveAlong(ctx, h, req, last)
@@ -100,8 +101,21 @@ func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
 	if id == "" && req.Repository != nil && may == nil {
 		return req.Repository.among(ctx, h)
 	}
-	if id == "" {
+	if id == "" && (req.firing == nil || req.ThreadID == "" || req.CWD != "") {
 		return may, nil
+	}
+	if id == "" {
+		last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
+		if err == nil {
+			last, err = goesOnIn(ctx, h, *req, last)
+		}
+		if err == nil {
+			err = moveAlong(ctx, h, req, last)
+		}
+		if err != nil || may != nil {
+			return may, err
+		}
+		return successors(ctx, h, last)
 	}
 	hosted, err := h.store.HostedProjects(ctx)
 	if err != nil {

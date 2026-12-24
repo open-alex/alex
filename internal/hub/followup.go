@@ -32,12 +32,12 @@ type keptWords struct {
 	Owner       string         `json:"owner,omitempty"`
 	By          speaker        `json:"by"`
 	Placed      bool           `json:"placed,omitempty"`
-	Coalesce    string         `json:"coalesce,omitempty"`
+	Firing      *store.Firing  `json:"firing,omitempty"`
 	Said        string         `json:"said,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.coalesceKey, req.saidAt})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.firing, req.saidAt})
 	return string(raw)
 }
 
@@ -45,7 +45,10 @@ func unpack(f store.Followup) SendRequest {
 	var k keptWords
 	_ = json.Unmarshal([]byte(f.Request), &k)
 	req := k.Request
-	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.coalesceKey = k.ModelPrompt, k.Feishu, k.Owner, k.By, k.Placed, k.Coalesce
+	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed = k.ModelPrompt, k.Feishu, k.Owner, k.By, k.Placed
+	if req.firing = k.Firing; req.firing != nil {
+		req.firing.Saved = true // the task counted this run when it was kept
+	}
 	req.saidAt, req.followup, req.message = k.Said, f.ID, f.Message
 	return req
 }
@@ -194,9 +197,6 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt)
 	tier := tierOf(ctx, h, req) // as things stand. What it goes out with is decided then
 	res := SendResult{ChatID: th.ChatID, ThreadID: th.ID, Held: true}
-	if req.Channel == "trigger" && slices.ContainsFunc(waiting, func(f store.Followup) bool { return alike(unpack(f), req) && f.Text == req.Prompt }) {
-		return res, nil // a schedule that comes round faster than its work gets done
-	}
 	f := store.Followup{ID: domain.NewID("flw"), ThreadID: th.ID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld,
 		At: h.now(), Message: cmp.Or(req.message, domain.MessageID(domain.NewID("msg"))), Again: req.again, Request: pack(asBefore(ctx, h, req, last))}
 	var cur store.MissionMailboxItem
@@ -233,7 +233,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 			return res, nil
 		}
 	}
-	if len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.Channel != "trigger" && joins(ctx, h, req, last) {
+	if len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && joins(ctx, h, req, last) {
 		f.Turn = cur.ID
 		req.adding, req.followup, req.message = &f, f.ID, f.Message
 		if into, err := h.startTurn(ctx, req); err == nil {
@@ -420,8 +420,9 @@ func recorded(ctx context.Context, h *Hub, tid domain.ThreadID) {
 }
 
 // sendHeld makes the next turn of what waits in a conversation, once its last
-// one is over. It returns whose words went out. The caller holds the conversation.
-func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []string) {
+// one is over. It returns whose words went out. tried are those that could not be sent
+// just now and hold up nobody. The caller holds the conversation.
+func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID, tried ...string) (SendResult, []string) {
 	list, err := h.store.Followups(ctx, tid)
 	turns, busy, e := underWay(ctx, h, tid)
 	last, status, e2 := h.store.LastTurn(ctx, tid)
@@ -448,7 +449,9 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 			giveBack(ctx, h, f, say.Later("不确定设备有没有收到"))
 		}
 	}
-	held := slices.DeleteFunc(list, func(f store.Followup) bool { return f.Status != store.FollowupHeld })
+	held := slices.DeleteFunc(list, func(f store.Followup) bool {
+		return f.Status != store.FollowupHeld || slices.Contains(tried, f.ID)
+	})
 	if now, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil && now.Status == domain.SessionDetachedExternal {
 		held = slices.DeleteFunc(held, func(f store.Followup) bool {
 			anew := unpack(f).ForceNewSession
@@ -486,7 +489,8 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 			}
 			held = slices.DeleteFunc(held, func(f store.Followup) bool {
 				// How it went with what others asked is nothing to the owner.
-				if f.Past == last.Item.ID || last.Item.Others && !byOthers(ctx, h, unpack(f)) {
+				// A task does not go by what came before it.
+				if req := unpack(f); f.Past == last.Item.ID || req.firing != nil || last.Item.Others && !byOthers(ctx, h, req) {
 					return false
 				}
 				giveBack(ctx, h, f, why)
@@ -500,10 +504,10 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 			n++
 		}
 		if awaits(ctx, h, held[0]) == "" {
-			if paused, _ := h.IsBudgetPaused(ctx); !paused || req.Channel != "trigger" {
+			if release, ok := itsTurn(ctx, h, held[0]); ok {
 				res, ids, err := sendTogether(ctx, h, held[:n], req.PermissionMode)
-				if err != nil {
-					return sendHeld(ctx, h, tid)
+				if release(); err != nil {
+					return sendHeld(ctx, h, tid, append(tried, held[0].ID)...)
 				}
 				return res, ids
 			}
@@ -558,8 +562,12 @@ func sendTogether(ctx context.Context, h *Hub, list []store.Followup, tier domai
 	case errors.Is(err, store.ErrStopped): // it stands in the conversation as any other turn that was stopped
 		res = SendResult{ThreadID: req.ThreadID, RouteAction: "status_reply", StatusText: err.Error()}
 	case err != nil:
+		why := failureReason(ctx, h, err)
+		if req.firing != nil {
+			why = whyNot(domain.Trigger{ID: req.firing.Trigger, LastError: list[0].Why}, err)
+		}
 		for _, f := range list {
-			giveBack(ctx, h, f, failureReason(ctx, h, err))
+			giveBack(ctx, h, f, why)
 		}
 		return res, nil, err
 	default:
@@ -580,6 +588,13 @@ func sendTogether(ctx context.Context, h *Hub, list []store.Followup, tier domai
 
 // giveBack leaves it to whoever said it whether it is sent after all.
 func giveBack(ctx context.Context, h *Hub, f store.Followup, why string) {
+	if unpack(f).firing != nil { // nobody is there to say it again
+		if f.Status == store.FollowupHeld { // or its turn is on record and tells how that went
+			f.Why = why
+			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld) // tried again until stopWaiting
+		}
+		return
+	}
 	f.Status, f.Why, f.Turn = store.FollowupUnsent, why, ""
 	if ok, err := h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSending, store.FollowupSent); err != nil || !ok {
 		return
@@ -661,11 +676,15 @@ func badEnd(last store.Delivery, status domain.SessionStatus) string {
 	return say.Later("上一轮没有做完")
 }
 
-// awaits names the device a sentence has to go to if that one is away.
+// awaits names the device a sentence has to go to if that one is away. A scheduled task
+// goes to whichever can do it, unless the owner has picked one.
 func awaits(ctx context.Context, h *Hub, f store.Followup) string {
 	req := unpack(f)
 	if name := strings.TrimSpace(req.NodeName); name != "" && !strings.EqualFold(name, "auto") {
 		return offline(ctx, h, deviceCalled(ctx, h, name))
+	}
+	if req.ThreadID = ""; req.firing != nil && canBegin(ctx, h, req) { // in a new conversation
+		return ""
 	}
 	last, err := h.store.GetLatestSessionByThread(ctx, f.ThreadID)
 	if err == nil {
@@ -707,6 +726,9 @@ func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.D
 		return say.T("正在停下这一轮，停好后按新的权限继续")
 	case cur.StopAt != nil && f.Past == cur.ID:
 		return say.T("等它停下就发")
+	case cur.ID == "" && unpack(f).firing != nil:
+		_, _, words := whatFor(ctx, h, f)
+		return words
 	}
 	if sess, err := h.store.GetSession(ctx, cur.SessionID); err == nil && sess.Status == domain.SessionWaitingApproval {
 		return say.T("它在等你批准，请先点那张批准卡片，这句随后送到")
@@ -781,6 +803,7 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 	}
 	turns, _ := h.store.LiveTurns(ctx, "")
 	if i := slices.IndexFunc(turns, func(d store.Delivery) bool { return d.Item.ID == id }); i >= 0 {
+		freeBehind(ctx, h, turns[i].Item)
 		_ = endHere(ctx, h, turns[i], map[string]any{"message": refused.Message})
 	}
 }
@@ -796,6 +819,13 @@ func backInLine(ctx context.Context, h *Hub, id string, why error) bool {
 	it := turns[i].Item
 	ctx, release := hold(ctx, h, it.ThreadID)
 	defer release()
+	// A turn that never began failed nobody, the words behind it included.
+	if offSince(ctx, h, it.Firing) {
+		freeBehind(ctx, h, it)
+		_ = endStopped(ctx, h, turns[i], true)
+		sendHeld(ctx, h, it.ThreadID)
+		return true
+	}
 	words, err := begunWith(ctx, h, it, nil)
 	if err != nil {
 		return false
@@ -810,12 +840,13 @@ func backInLine(ctx context.Context, h *Hub, id string, why error) bool {
 // Alex's own step or cannot be put together again. req is what asked for it, if
 // the caller still has that.
 func begunWith(ctx context.Context, h *Hub, it store.MissionMailboxItem, req *SendRequest) ([]store.Followup, error) {
-	if words, err := h.store.FollowupsOf(ctx, it.ID); err != nil || len(words) > 0 {
+	words, err := h.store.FollowupsOf(ctx, it.ID)
+	if err != nil || len(words) > 0 && (it.Firing == nil || unpack(words[0]).firing != nil) {
 		return words, err
 	}
-	if req == nil {
+	if req == nil || it.Firing != nil { // what the owner has said into the run of a task did not begin it
 		f, err := asFollowup(ctx, h, it)
-		return []store.Followup{f}, err
+		return append([]store.Followup{f}, words...), err
 	}
 	sess, err := h.store.GetSession(ctx, it.SessionID)
 	if req.switchedFrom != "" || req.missionItemID != "" {
@@ -831,14 +862,17 @@ func begunWith(ctx context.Context, h *Hub, it store.MissionMailboxItem, req *Se
 }
 
 // waitAgain puts the words of a turn that never began back among those that wait.
-// It failed nobody, the words behind it included.
+// It failed nobody, the words behind it included. A task may say something else by now.
 func waitAgain(ctx context.Context, h *Hub, it store.MissionMailboxItem, words []store.Followup) {
-	behind, _ := h.store.Followups(ctx, it.ThreadID)
-	for _, f := range append(words, behind...) {
-		if f.Status != store.FollowupUnsent {
-			f.Status, f.Turn, f.Past = store.FollowupHeld, "", it.ID
-			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSent)
+	freeBehind(ctx, h, it)
+	for _, f := range words {
+		if run := unpack(f).firing; run != nil {
+			if tr, err := h.store.GetTrigger(ctx, run.Trigger); err == nil {
+				f = reworded(tr, f)
+			}
 		}
+		f.Status, f.Turn, f.Past, f.Why = store.FollowupHeld, "", it.ID, ""
+		_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSent)
 	}
 }
 
@@ -853,8 +887,26 @@ func waitsAgain(ctx context.Context, h *Hub, tid domain.ThreadID, m domain.Messa
 	return last.ID, err
 }
 
+// freeBehind lets the words behind a turn go out however that ends.
+func freeBehind(ctx context.Context, h *Hub, it store.MissionMailboxItem) {
+	behind, _ := h.store.Followups(ctx, it.ThreadID)
+	for _, f := range behind {
+		if f.Status == store.FollowupHeld {
+			f.Past = it.ID
+			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
+		}
+	}
+}
+
 // asFollowup stores the sentence a turn was begun with as one that waits.
 func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store.Followup, error) {
+	if it.Firing != nil {
+		f, err := keptRun(ctx, h, it)
+		if err == nil {
+			err = h.store.AddFollowup(ctx, f)
+		}
+		return f, err
+	}
 	sess, err := h.store.GetSession(ctx, it.SessionID)
 	msgs, e := h.store.ListMessages(ctx, it.ThreadID, 40)
 	if err = cmp.Or(err, e); err != nil {
@@ -883,7 +935,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	if err = answersInFeishu(ctx, h, &req, m); err != nil {
 		return store.Followup{}, err
 	}
-	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: m.ExternalMsgID, Text: turn.text, Status: store.FollowupHeld, At: m.CreatedAt, Message: m.ID, Request: pack(req)}
+	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: m.ExternalMsgID, Text: turn.text, Status: store.FollowupHeld, At: turn.asked, Message: m.ID, Request: pack(req)}
 	return f, h.store.AddFollowup(ctx, f)
 }
 
@@ -908,8 +960,19 @@ func returnWords(ctx context.Context, h *Hub) error {
 	sessions, err := h.store.ReturnFollowups(ctx)
 	for _, sid := range sessions {
 		letSessionGo(ctx, h, sid)
+		if s, err := h.store.GetSession(ctx, sid); err == nil {
+			skipBack(ctx, h, s.ThreadID)
+		}
 	}
 	return err
+}
+
+// skipBack is for the words that were said behind a turn that is no more. The one before
+// it was over by then, and how it ended does not hold them back.
+func skipBack(ctx context.Context, h *Hub, tid domain.ThreadID) {
+	if last, _, err := h.store.LastTurn(ctx, tid); err == nil {
+		freeBehind(ctx, h, last.Item)
+	}
 }
 
 // letSessionGo frees a session whose turn was taken back unsent.
@@ -1245,7 +1308,7 @@ func resend(ctx context.Context, h *Hub, id, by string) error {
 	return err
 }
 
-// drop takes a sentence back that has not gone out.
+// drop takes a sentence back that has not gone out. A conversation it leaves empty says so.
 func drop(ctx context.Context, h *Hub, id, _ string) error {
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if err == nil {
@@ -1253,10 +1316,15 @@ func drop(ctx context.Context, h *Hub, id, _ string) error {
 		ctx, release = hold(context.WithoutCancel(ctx), h, f.ThreadID)
 		defer release()
 	}
-	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) { f.Status = store.FollowupDropped }); err == nil {
-		endWait(ctx, h, unpack(f), say.T("这句已经在网页上删掉，不会再发。"), FeishuTurnStateUnsent)
+	f, err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) { f.Status = store.FollowupDropped })
+	if err != nil {
+		return err
 	}
-	return err
+	endWait(ctx, h, unpack(f), say.T("这句已经在网页上删掉，不会再发。"), FeishuTurnStateUnsent)
+	if empty, e := saysNothing(ctx, h, f.ThreadID, ""); unpack(f).firing != nil || e == nil && empty {
+		neverBegan(ctx, h, f, say.T("你删掉了这句话"))
+	}
+	return nil
 }
 
 // whereSaid is for a page that lost its connection while it was sending, and has

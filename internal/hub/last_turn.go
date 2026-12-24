@@ -26,10 +26,16 @@ type lastTurn struct {
 	node    string
 	began   time.Time
 	ended   time.Time
-	job     string // the scheduled task behind it
-	jobChat domain.ChatID
 	failure string // what the executor said when it broke off
 	seen    bool   // the owner has read that it failed
+
+	job     string // the scheduled task behind it
+	jobID   domain.TriggerID
+	kind    string           // of schedule
+	trial   bool             // the owner only tried that task out
+	deleted bool             // or he has deleted it since
+	run     domain.MessageID // what the task said
+	row     int64            // of the message
 }
 
 // lastTurns reads the latest turn of every conversation that where picks. Those
@@ -37,7 +43,8 @@ type lastTurn struct {
 // mission is closed is not for that mission any more.
 func lastTurns(ctx context.Context, h *Hub, where string, args ...any) (out []lastTurn, err error) {
 	rows, err := h.store.Reader().QueryContext(ctx, `
-SELECT m.id, t.id, t.mission_id, COALESCE(g.updated_at, ''), t.status, t.title, COALESCE(n.name, i.node_id), t.updated_at, COALESCE(j.name, ''), c.id,
+SELECT m.id, t.id, t.mission_id, COALESCE(g.updated_at, ''), t.status, t.title, COALESCE(n.name, i.node_id), t.updated_at,
+  COALESCE(j.name, ''), COALESCE(j.id, ''), COALESCE(j.kind, ''), COALESCE(json_extract(i.item, '$.firing.trial'), 0), json_extract(i.item, '$.firing') IS NOT NULL AND j.id IS NULL, COALESCE(json_extract(i.item, '$.firing.message'), ''), m.rowid,
   COALESCE((SELECT MIN(COALESCE(json_extract(b.item, '$.started_at'), json_extract(b.item, '$.enqueued_at'))) FROM instructions b
     WHERE b.session_id=i.session_id AND json_extract(b.item, '$.input_message_id')=m.id), ''),
   CASE WHEN t.status IN ('failed', 'paused_quota') THEN COALESCE((SELECT e.content FROM messages e
@@ -47,8 +54,7 @@ FROM threads t
 JOIN chats home ON home.id=t.chat_id AND home.trust_domain NOT LIKE 'ext:%'
 JOIN instructions i ON i.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id)
 JOIN messages m ON m.id=json_extract(i.item, '$.input_message_id')
-JOIN chats c ON c.id=m.chat_id
-LEFT JOIN triggers j ON m.sender_id='trigger' AND c.external_chat_id='trigger:'||j.id
+LEFT JOIN triggers j ON j.id=json_extract(i.item, '$.firing.trigger')
 LEFT JOIN nodes n ON n.id=i.node_id
 LEFT JOIN missions g ON g.id=t.mission_id AND g.status IN ('completed', 'archived')
 WHERE `+where+`
@@ -60,7 +66,7 @@ ORDER BY rtrim(t.updated_at, 'Z')`, args...)
 	for rows.Next() {
 		var c lastTurn
 		var began, ended, closed string
-		if err := rows.Scan(&c.ask, &c.thread, &c.mission, &closed, &c.status, &c.title, &c.node, &ended, &c.job, &c.jobChat, &began, &c.failure, &c.seen); err != nil {
+		if err := rows.Scan(&c.ask, &c.thread, &c.mission, &closed, &c.status, &c.title, &c.node, &ended, &c.job, &c.jobID, &c.kind, &c.trial, &c.deleted, &c.run, &c.row, &began, &c.failure, &c.seen); err != nil {
 			return nil, err
 		}
 		c.title = cleanThreadTitle(c.title)
@@ -83,33 +89,22 @@ func sqlTime(at time.Time) string {
 // jobRuns tells how a run of a scheduled task stands among the others: whether a
 // later one has ended since, and how many failed in a row up to it.
 func jobRuns(ctx context.Context, h *Hub, c lastTurn) (over bool, failed int, err error) {
-	rows, err := h.store.Reader().QueryContext(ctx, `
-SELECT m.id, i.status FROM threads t JOIN sessions s ON s.thread_id=t.id JOIN instructions i ON i.session_id=s.id
-JOIN messages m ON m.id=json_extract(i.item, '$.input_message_id') AND m.sender_id='trigger'
-WHERE t.chat_id=? ORDER BY i.rowid DESC LIMIT 500`, c.jobChat)
-	if err != nil {
-		return false, 0, err
+	runs, err := h.store.TriggerRuns(ctx, c.jobID)
+	this := slices.IndexFunc(runs, func(r store.TriggerRun) bool { return r.Message == c.run })
+	if err != nil || this < 0 {
+		return false, 1, err
 	}
-	defer func() { _ = rows.Close() }()
-	counted := map[string]bool{}
-	for reached := false; rows.Next(); {
-		var ask, status string
-		if err := rows.Scan(&ask, &status); err != nil {
-			return false, 0, err
-		}
-		reached = reached || ask == c.ask
+	for i, r := range runs {
 		switch {
-		case counted[ask]: // an earlier try at the same run
-		case !reached: // a later one that he stopped shows nothing
-			over = over || status != "in_flight" && status != "interrupted"
-		case status == "done":
-			return over, failed, rows.Err()
-		case ask == c.ask || status != "interrupted": // stopping one does not make it work
+		case i < this: // one that he stopped shows nothing, and neither does one that goes on
+			over = over || !slices.Contains([]string{"in_flight", "interrupted", "left"}, r.Status)
+		case r.Status == "done":
+			return over, failed, nil
+		case i == this || r.Status != "interrupted": // stopping one does not make it work
 			failed++
 		}
-		counted[ask] = true
 	}
-	return over, failed, rows.Err()
+	return over, failed, nil
 }
 
 const (
@@ -138,7 +133,18 @@ func failuresSince(ctx context.Context, h *Hub) time.Time {
 // failedItem is what the owner reads about a turn that did not get done.
 func failedItem(c lastTurn, inARow int) ProgressItem {
 	why, next, _ := stopWords(c.status, c.failure)
-	return ProgressItem{Mission: c.mission, Thread: c.thread, Message: c.ask, Title: c.name(), Detail: didNotGetDone(why, next, inARow), Phase: "failed", Since: c.ended, Unassigned: c.mission == ""}
+	return ProgressItem{Mission: c.mission, Thread: c.thread, Message: c.ask, Trigger: c.jobID, Title: c.name(), Detail: didNotGetDone(why, next, inARow), Phase: "failed", Since: c.ended, Unassigned: c.mission == ""}
+}
+
+// again tells whether a reminder that met a limit is tried again by itself. That is
+// over as soon as anything else is said there, see triedAgain.
+func (c lastTurn) again(ctx context.Context, h *Hub) (bool, error) {
+	run := store.TriggerRun{Message: c.run, Row: c.row, Thread: c.thread, Status: "failed", Failure: c.failure}
+	if c.kind != "once" || c.trial || !atLimit(run) {
+		return false, nil
+	}
+	more, err := h.store.SaidSince(ctx, run)
+	return !more, err
 }
 
 func (c lastTurn) name() string {
@@ -174,7 +180,9 @@ func failedTurns(ctx context.Context, h *Hub) (out []failedTurn, err error) {
 	}
 	slices.Reverse(turns)
 	for _, c := range turns {
-		if c.settled {
+		if again, err := c.again(ctx, h); err != nil {
+			return nil, err
+		} else if again || c.settled {
 			continue
 		}
 		times := 1
@@ -188,7 +196,7 @@ func failedTurns(ctx context.Context, h *Hub) (out []failedTurn, err error) {
 			}
 			times = n
 		}
-		out = append(out, failedTurn{failedItem(c, times), !c.seen && (c.status == string(domain.SessionPausedQuota) || !c.ended.Before(since))})
+		out = append(out, failedTurn{failedItem(c, times), !c.seen && !c.deleted && (c.status == string(domain.SessionPausedQuota) || !c.ended.Before(since))})
 	}
 	return out, nil
 }
@@ -248,13 +256,13 @@ func answeredTurns(ctx context.Context, h *Hub, since time.Time) (out []Progress
 		return nil, err
 	}
 	slices.Reverse(turns)
-	jobs := map[domain.ChatID]bool{}
+	jobs := map[domain.TriggerID]bool{}
 	for _, c := range turns {
-		if c.mission != "" || c.job != "" && jobs[c.jobChat] {
+		if c.mission != "" || jobs[c.jobID] {
 			continue
 		}
-		if c.job != "" {
-			jobs[c.jobChat] = true
+		if c.jobID != "" {
+			jobs[c.jobID] = true
 		}
 		out = append(out, ProgressItem{Thread: c.thread, Title: c.name(), Detail: say.T("已回复"), Phase: "replied", Since: c.ended, Unassigned: true})
 	}
@@ -267,8 +275,14 @@ func neverSent(ctx context.Context, h *Hub, step store.MissionMailboxItem) faile
 	why, next, _ := stopWords(string(domain.SessionFailed), "")
 	it := ProgressItem{Mission: step.MissionID, Thread: step.ThreadID, Message: step.ID, Phase: "failed", Since: settledAt(step)}
 	it.Detail = didNotGetDone(cmp.Or(strings.TrimRight(plainLabel(step.Error, 160), "。."), why), next, 1)
-	_, err := h.store.GetSystemState(ctx, seenKey+step.ID)
-	return failedTurn{it, err != nil && !it.Since.Before(failuresSince(ctx, h))}
+	return failedTurn{it, !hasSeen(ctx, h, step.ID) && !it.Since.Before(failuresSince(ctx, h))}
+}
+
+// hasSeen is for what no message stands for: a step no device took and a scheduled
+// task that did not run.
+func hasSeen(ctx context.Context, h *Hub, id string) bool {
+	_, err := h.store.GetSystemState(ctx, seenKey+id)
+	return err == nil
 }
 
 // markSeen puts away one failure. The next one is another message.
@@ -290,7 +304,8 @@ func (h *Hub) markSeen(w http.ResponseWriter, r *http.Request) {
 	}
 	var thread domain.ThreadID
 	err := h.store.Reader().QueryRowContext(r.Context(), `SELECT thread_id FROM messages WHERE id=?1
-UNION ALL SELECT COALESCE(json_extract(item, '$.thread_id'), '') FROM instructions WHERE id=?1 LIMIT 1`, body.Message).Scan(&thread)
+UNION ALL SELECT COALESCE(json_extract(item, '$.thread_id'), '') FROM instructions WHERE id=?1
+UNION ALL SELECT '' FROM triggers WHERE ?1 LIKE 'trigger:'||id||':%' LIMIT 1`, body.Message).Scan(&thread)
 	if err != nil {
 		http.Error(w, say.T("没有找到这一条"), http.StatusNotFound)
 		return

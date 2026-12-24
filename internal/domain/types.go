@@ -564,6 +564,8 @@ type Trigger struct {
 	TargetNode      string     `json:"target_node,omitempty"`
 	Mode            string     `json:"mode,omitempty"` // "new_session" | "enqueue"
 	CoalesceKey     string     `json:"coalesce_key,omitempty"`
+	ProjectID       string     `json:"project_id,omitempty"` // where it works, if it matters
+	Report          string     `json:"report,omitempty"`     // where its answer goes: "web" (or empty) | "feishu"
 	Enabled         bool       `json:"enabled"`
 	PausedByRestore bool       `json:"paused_by_restore"`
 	LastError       string     `json:"last_error,omitempty"`
@@ -571,6 +573,54 @@ type Trigger struct {
 	CoalescedCount  int        `json:"coalesced_count"`
 	NextRunAt       time.Time  `json:"next_run_at"`
 	LastRunAt       *time.Time `json:"last_run_at,omitempty"`
+
+	State TriggerState `json:"-"`
+}
+
+// TriggerState is what Alex keeps about a scheduled task between its runs. It
+// marks a point in time by the row of the message the last run began with, which
+// no clock can move.
+type TriggerState struct {
+	Counted int64 `json:"counted,omitempty"` // failures up to here are over and done with
+	Anew    int64 `json:"anew,omitempty"`    // conversations from before are not gone on with
+	Told    int64 `json:"told,omitempty"`    // answers from before do not go to Feishu
+
+	Waits   string        `json:"waits,omitempty"`   // why it has not begun yet although it is time
+	Skipped int           `json:"skipped,omitempty"` // times in a row that it was due while a run was in its way
+	Held    time.Time     `json:"held,omitzero"`     // since when another task has been in its way
+	Fault   *TriggerFault `json:"fault,omitempty"`
+
+	Retry TriggerRetry  `json:"retry,omitzero"`
+	Left  TriggerTraces `json:"left,omitzero"`
+}
+
+// TriggerRetry is what was settled about trying one run again. A reminder whose run met
+// a limit is on again for that run and nothing else. Once that is over it stays so,
+// whatever becomes of the conversation.
+type TriggerRetry struct {
+	Run  MessageID `json:"run,omitempty"` // the message it began with
+	Over bool      `json:"over,omitempty"`
+}
+
+// TriggerTraces is what a run puts into a conversation until it is on record there. If
+// it does not get that far, this is taken out again, and nothing else is.
+type TriggerTraces struct {
+	Thread  ThreadID  `json:"thread"`
+	New     bool      `json:"new,omitempty"`
+	Session SessionID `json:"session"` // if it does not go on in the last one
+	Message MessageID `json:"message"`
+}
+
+// TriggerFault is a time a task came due for and did not run. There is no
+// conversation that says so. It lasts until the task runs or is changed; that a
+// task was stopped lasts until it is turned on again.
+type TriggerFault struct {
+	Kind  string    `json:"kind"`  // "missed": nothing could take it for a day; "refused": it cannot run like this; "stopped": it failed too often
+	Why   string    `json:"why"`   // in words
+	First time.Time `json:"first"` // the first such time of several in a row
+	At    time.Time `json:"at"`    // when Alex gave up on the last one
+	Times int       `json:"times"`
+	Ran   bool      `json:"ran,omitempty"` // it did run, and a conversation says how that went
 }
 
 // FeishuConfig configures the Feishu IM Connector.

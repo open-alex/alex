@@ -81,19 +81,24 @@ export function formatRelativeTime(iso?: string): string {
 }
 
 /** Names the day and clock time in the offset the Hub sent, which may differ from the browser's zone. */
-export function formatRunTime(iso: string, now: number): string {
+export function formatDayTime(iso: string, now: number): string {
   const clock = new Date(iso.slice(0, 19) + "Z");
   const today = new Date(now + clock.getTime() - Date.parse(iso));
   const days = Math.floor(clock.getTime() / 864e5) - Math.floor(today.getTime() / 864e5);
-  const day = [t`今天`, t`明天`, t`后天`][days] ?? clock.toLocaleDateString(locale, {
+  const day = [t`昨天`, t`今天`, t`明天`, t`后天`][days + 1] ?? clock.toLocaleDateString(locale, {
     timeZone: "UTC",
     year: clock.getUTCFullYear() === today.getUTCFullYear() ? undefined : "numeric",
     month: "long",
     day: "numeric",
     weekday: "short",
   });
+  return `${day} ${iso.slice(11, 16)}`;
+}
+
+export function formatRunTime(iso: string, now: number): string {
   const zone = iso.endsWith("+08:00") ? t`北京时间` : iso.endsWith("Z") ? "UTC" : `UTC${iso.slice(-6)}`;
-  return `${day} ${iso.slice(11, 16)}（${zone}）`;
+  const at = formatDayTime(iso, now);
+  return t`${at}（${zone}）`;
 }
 
 export function healthBadgeMeta(

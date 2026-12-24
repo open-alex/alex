@@ -52,11 +52,13 @@ func (h *Hub) ReconcileOrphanSessions(ctx context.Context, nodeID domain.NodeID,
 const (
 	orphanOnReturn = "node reconnected without this active session"
 	orphanLost     = "node did not come back"
+	orphanGaveWay  = "node did not come back before the task was due again"
 	orphanUnsaved  = "the ending could not be stored"
 )
 
 // ReconcileOfflineOrphans gives up the turns of devices nothing was heard from
-// for longer than minAge. What never left the Hub waits on: it can still be done
+// for longer than minAge, or than a device needs to return if the task that began
+// the turn is due again. What never left the Hub waits on: it can still be done
 // once the device is back, and a result that arrives late still counts.
 func (h *Hub) ReconcileOfflineOrphans(ctx context.Context, minAge time.Duration) (int, error) {
 	if minAge <= 0 {
@@ -73,8 +75,11 @@ func (h *Hub) ReconcileOfflineOrphans(ctx context.Context, minAge time.Duration)
 			return reconciled, err
 		}
 		for _, sess := range sessions {
-			d := turns[sess.ID]
-			if d.State != "queued" && lost(ctx, h, sess.NodeID, sess.UpdatedAt, minAge) && giveUp(ctx, h, sess, d, orphanLost) {
+			d, age, reason := turns[sess.ID], minAge, orphanLost
+			if isDueAgain(ctx, h, d.Item) {
+				age, reason = timeToReturn, orphanGaveWay
+			}
+			if d.State != "queued" && lost(ctx, h, sess.NodeID, sess.UpdatedAt, age) && giveUp(ctx, h, sess, d, reason) {
 				reconciled++
 			}
 		}
@@ -98,7 +103,11 @@ func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, 
 		_ = h.store.MarkMissionUnknown(ctx, d.Item.MissionID, d.Item.ID)
 	}
 	done := h.reconcileSingleOrphan(ctx, sess, reason)
-	_ = h.store.SettleDelivery(ctx, d.Item.ID, sess.ID, "needs_review")
+	state := "needs_review"
+	if reason == orphanGaveWay {
+		state = "left" // it is done again, so its end changes nothing any more
+	}
+	_ = h.store.SettleDelivery(ctx, d.Item.ID, sess.ID, state)
 	if c, err := h.store.Control(ctx, d.Item.MissionID); err == nil && c.Reminder {
 		settleReminder(ctx, h, d.Item.MissionID, c) // or it would keep the owner from talking
 	}
@@ -110,6 +119,8 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 	switch reason {
 	case orphanUnsaved:
 		content = say.T("这一轮在设备上已经结束，但它的收尾没能存下来，所以结果标成未确认。核对后可以接着说。")
+	case orphanGaveWay:
+		content = say.T("%s，这一轮已中断，还不知道做到哪了。又到点了，不再等它。它回来后要是有结果，会补在这里。", offline(ctx, h, sess.NodeID))
 	case orphanLost:
 		content = say.T("设备一天没有回来，不再等它了，还不知道这一轮做到哪了。可以接着说，或者换一台设备做。它回来后要是有结果，会补在这里。")
 	}

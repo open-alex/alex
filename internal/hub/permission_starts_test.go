@@ -430,27 +430,30 @@ func startsOfTurns() []startOfTurn {
 				w.commandLine(words, "", picked)
 				return w.next()
 			}},
-		{"a schedule", anew, []string{"fireTrigger"}, nil,
+		{"a schedule", anew, []string{"beginRun"}, nil,
 			func(w *tierDesk, _ domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
-				if _, err := w.h.fireTrigger(w.Context(), domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), Name: "日报", Prompt: words, Tier: "workhorse"}, "schedule"); err != nil {
-					w.Fatal(err)
-				}
+				comesDue(w.T, w.h, newTask(w.T, w.h, map[string]any{"prompt": words}))
+				return w.next()
+			}},
+		{"a schedule, and the device was too busy at first", anew, nil, nil,
+			func(w *tierDesk, _ domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				comesDue(w.T, w.h, newTask(w.T, w.h, map[string]any{"prompt": words}))
+				w.busy(w.next())
 				return w.next()
 			}},
 		{"a schedule that goes on in its own conversation", put, nil, nil,
 			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
 				settings := w.h.defaultTier(w.Context())
 				has, _ := shownTier(w.T, w.h, id)
-				daily := domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), Name: "日报", Prompt: words, Tier: "workhorse", Mode: "enqueue"}
+				daily := newTask(w.T, w.h, map[string]any{"prompt": words, "mode": "enqueue"})
 				fires := func(settings string) protocol.DispatchCommandParams {
 					inSettings(w.T, w.h, settings)
-					if _, err := w.h.fireTrigger(w.Context(), daily, "schedule"); err != nil {
-						w.Fatal(err)
-					}
+					comesDue(w.T, w.h, daily)
 					return w.next()
 				}
 				first := fires(has) // which that conversation has from then on
 				w.mac.done(first)
+				settled(w.T, w.h, first.ThreadID)
 				again := fires(string(settings))
 				if again.ThreadID != first.ThreadID {
 					w.Fatalf("not the same conversation: %+v", again)
@@ -462,6 +465,19 @@ func startsOfTurns() []startOfTurn {
 				w.moved(w.misplaced(words, picked), "")
 				return w.next()
 			}},
+	}
+}
+
+// comesDue has a scheduled task run because it is time.
+func comesDue(t *testing.T, h *Hub, id domain.TriggerID) {
+	t.Helper()
+	tr := must(h.store.GetTrigger(t.Context(), id))
+	tr.NextRunAt = h.now()
+	if err := h.store.UpdateTrigger(t.Context(), tr); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.TickTriggers(t.Context()); n != 1 {
+		t.Fatalf("%d runs: %s", n, must(h.store.GetTrigger(t.Context(), id)).LastError)
 	}
 }
 

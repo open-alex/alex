@@ -75,11 +75,20 @@ type notice struct {
 	next     string
 	detail   string
 	approval *domain.Approval
+	answer   string // of a scheduled task. It is the message, and no case for the owner
 	old      bool   // was already waiting when notices were first switched on
 	known    string // why the owner needs no card
 	recorded bool
 	row      domain.OutboxEntry
 	state    noticeState
+}
+
+// path is the page that shows it. A task that never ran has no conversation.
+func (c notice) path() string {
+	if c.thread == "" {
+		return "/automations"
+	}
+	return "/c/" + string(c.thread)
 }
 
 func (c notice) save(ctx context.Context, h *Hub) {
@@ -134,8 +143,16 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	missed, err := missedRuns(ctx, h, since)
+	if err != nil {
+		return
+	}
+	answers, err := taskAnswers(ctx, h, since)
+	if err != nil {
+		return
+	}
 	cases := make(map[string]notice)
-	for _, c := range slices.Concat(waiting, stopped, voided) {
+	for _, c := range slices.Concat(waiting, stopped, voided, missed, answers) {
 		cases[c.id] = c
 		if c.recorded {
 			continue
@@ -255,7 +272,7 @@ func groupNotices(due []notice) (out []noticeGroup) {
 			held[i].cases = append(held[i].cases, c)
 		} else if c.state.Card != "" {
 			held = append(held, noticeGroup{c.state.Card, single.cases})
-		} else if !c.state.Retry.IsZero() {
+		} else if !c.state.Retry.IsZero() || c.answer != "" {
 			held = append(held, single)
 		} else {
 			fresh = append(fresh, single)
@@ -272,14 +289,18 @@ func groupNotices(due []notice) (out []noticeGroup) {
 func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, target FeishuReplyTarget, card noticeGroup) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if c := card.cases[0]; card.id == c.id && c.approval != nil {
+	c := card.cases[0]
+	if c.answer != "" {
+		return sendFinding(ctx, client, target, c)
+	}
+	if card.id == c.id && c.approval != nil {
 		return h.feishuLive.sendApprovalCard(ctx, h.feishuLive.trackApproval(*c.approval, client, target), c.title)
 	}
 	link := func(c notice, label string) string {
 		if target.WebBaseURL == "" {
 			return ""
 		}
-		url := strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(c.thread)
+		url := strings.TrimRight(target.WebBaseURL, "/") + c.path()
 		return fmt.Sprintf("[%s](%s)", label, wrapFeishuAppLink(url, target.WebBaseURL, client.Brand(), target.LinkOpenMode))
 	}
 	return client.SendInteractiveCard(ctx, target, noticeCard(card, link), noticePrefix+card.id)
@@ -292,15 +313,27 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 		elements = append(elements, map[string]any{"tag": "markdown", "content": text, "text_size": size, "margin": "2px 0px 2px 0px"})
 	}
 	summary := say.T("%s：%s", cases[0].label, feishuTruncatePlain(cases[0].title, 64))
+	open := func(c notice) string {
+		if c.thread == "" {
+			return link(c, say.T("打开「自动化」页"))
+		}
+		return link(c, say.T("打开对话"))
+	}
 	if c := cases[0]; card.id == c.id {
-		next := strings.Replace(c.next, "%s", cmp.Or(link(c, say.T("打开对话")), say.T("在 Alex 里打开这条对话")), 1)
+		page := say.T("在 Alex 里打开这条对话")
+		if c.thread == "" {
+			page = say.T("在「自动化」页")
+		}
+		next := strings.Replace(c.next, "%s", cmp.Or(open(c), page), 1)
 		add("normal_v2", fmt.Sprintf("**%s**  <text_tag color='neutral'>%s</text_tag>", feishuEscapeInlineMD(feishuTruncatePlain(c.title, 72)), c.label))
 		add("normal_v2", say.T("原因：%s\n下一步：%s", c.why, next))
 		foot := c.node
 		if c.detail != "" {
 			foot += " · " + c.detail
 		}
-		add("x-small", "<font color='grey'>"+feishuEscapeInlineMD(foot)+"</font>")
+		if foot != "" {
+			add("x-small", "<font color='grey'>"+feishuEscapeInlineMD(foot)+"</font>")
+		}
 	} else {
 		summary = say.T("有 %d 件事在等你", len(cases))
 		add("normal_v2", "**"+summary+"**")
@@ -309,11 +342,11 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 				add("normal_v2", say.T("还有 %d 件，在 Alex 里看。", len(cases)-i))
 				break
 			}
-			title, about := c.title, c.node+" · "+c.why
+			title, about := c.title, strings.TrimPrefix(c.node+" · "+c.why, " · ")
 			if c.approval != nil {
 				title, about = approvalStep(*c.approval), about+" · "+feishuTruncatePlain(c.title, 40)
 			}
-			add("normal_v2", fmt.Sprintf("**%s**\n%s  %s", feishuEscapeInlineMD(feishuTruncatePlain(title, 72)), feishuEscapeInlineMD(about), link(c, say.T("打开对话"))))
+			add("normal_v2", fmt.Sprintf("**%s**\n%s  %s", feishuEscapeInlineMD(feishuTruncatePlain(title, 72)), feishuEscapeInlineMD(about), open(c)))
 		}
 		add("x-small", say.T("<font color='grey'>要批准的，在对话里点批准。停下的，在对话里说「继续」。</font>"))
 	}
@@ -394,9 +427,10 @@ WHERE o.status='pending'`, voidPrefix)
 }
 
 // stoppedTurns lists conversations whose last request ended without a result.
-// Steps a mission runs on its own are left out; so is every turn already dealt with.
+// Steps a mission runs on its own are left out, and so are runs of a task the owner
+// has deleted or that another one has taken the place of, and every turn already dealt with.
 func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
-	turns, err := lastTurns(ctx, h, `i.source='chat' AND t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND rtrim(t.updated_at, 'Z')>=?`, sqlTime(since))
+	turns, err := lastTurns(ctx, h, `i.source='chat' AND i.delivery<>'left' AND t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND rtrim(t.updated_at, 'Z')>=?`, sqlTime(since))
 	if err != nil {
 		return nil, err
 	}
@@ -413,6 +447,13 @@ FROM messages m WHERE m.id=?`, c.id).Scan(&status, &shown); err != nil {
 		if c.recorded = status != ""; c.recorded && status != "pending" || turn.seen {
 			continue
 		}
+		// It is tried again, see triedAgain, and missedRuns says so if that takes too
+		// long. Unless the owner said something it did not get to.
+		if again, err := turn.again(ctx, h); err != nil {
+			return nil, err
+		} else if again || turn.deleted {
+			continue
+		}
 		if h.now().Sub(turn.ended) < noticeDelay || shown == "text pending" {
 			continue // may still be picked up again, or the reply worker is about to say it
 		}
@@ -424,7 +465,7 @@ FROM messages m WHERE m.id=?`, c.id).Scan(&status, &shown); err != nil {
 			c.known = say.Later("同一件事，没有再发飞书")
 		}
 		c.why, c.next, c.detail = stopWords(turn.status, turn.failure)
-		if turn.job != "" {
+		if turn.job != "" && turn.kind != "once" {
 			c.next += say.T("。这个任务跑成功之前，再失败不再重复提醒")
 		}
 		out = append(out, c)
@@ -438,12 +479,13 @@ FROM messages m WHERE m.id=?`, c.id).Scan(&status, &shown); err != nil {
 // the same conversation.
 func oldNews(ctx context.Context, h *Hub, id string) (known bool, err error) {
 	err = h.store.Reader().QueryRowContext(ctx, `
-WITH me AS (SELECT rowid AS n, chat_id, thread_id, content, sender_id='trigger' AS job FROM messages WHERE id=?),
-worked AS (SELECT COALESCE(MAX(x.rowid), 0) AS n FROM me, instructions i JOIN messages x ON x.id=json_extract(i.item, '$.input_message_id')
-  WHERE i.status='done' AND CASE WHEN me.job THEN x.chat_id=me.chat_id ELSE x.thread_id=me.thread_id END)
-SELECT me.job AND worked.n>me.n OR EXISTS(SELECT 1 FROM messages x JOIN outbox o ON o.idempotency_key='notice-'||x.id
-  WHERE x.rowid>worked.n AND x.rowid<me.n AND o.status IN ('pending', 'sent')
-  AND CASE WHEN me.job THEN x.chat_id=me.chat_id ELSE x.thread_id=me.thread_id AND x.content=me.content END)
+WITH me AS (SELECT m.rowid AS n, m.thread_id, m.content, json_extract(i.item, '$.firing.trigger') AS job
+  FROM messages m JOIN instructions i ON json_extract(i.item, '$.input_message_id')=m.id WHERE m.id=? ORDER BY i.rowid DESC LIMIT 1),
+same AS (SELECT x.rowid AS n, x.id, x.content, i.status FROM me, instructions i JOIN messages x ON x.id=json_extract(i.item, '$.input_message_id')
+  WHERE CASE WHEN me.job IS NULL THEN x.thread_id=me.thread_id ELSE json_extract(i.item, '$.firing.trigger')=me.job END),
+worked AS (SELECT COALESCE(MAX(n), 0) AS n FROM same WHERE status='done')
+SELECT me.job IS NOT NULL AND worked.n>me.n OR EXISTS(SELECT 1 FROM same x JOIN outbox o ON o.idempotency_key='notice-'||x.id
+  WHERE x.n>worked.n AND x.n<me.n AND o.status IN ('pending', 'sent') AND (me.job IS NOT NULL OR x.content=me.content))
 FROM me, worked`, id).Scan(&known)
 	return known, err
 }

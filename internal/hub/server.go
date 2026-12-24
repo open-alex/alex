@@ -297,11 +297,11 @@ type turnInput struct {
 	labels         map[string]string
 	by             speaker
 	ownerBinding   string
-	saidAt         string
+	saidAt, text   string
 	picked         domain.PermissionMode // what was said brought it along
 	placed         bool                  // see SendRequest
-	text           string
 	modelPrompt    string
+	asked          time.Time
 	unopened       bool // handed a native conversation that has not opened yet
 	begun
 }
@@ -317,7 +317,7 @@ type SendRequest struct {
 	program              bool   // it came over HTTP, and not from the owner's page
 	placed               bool   // it was not said in the conversation itself, but Alex or the owner put it there. Its tier is its own
 	observedProject      store.HostedProject
-	coalesceKey          string
+	firing               *store.Firing         // of the scheduled task that says this
 	quoted               *quote                // what the owner replied to in Feishu
 	newTopic             bool                  // "/new"
 	wordless             bool                  // Prompt is Alex's own, for files that came without a word
@@ -639,7 +639,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	fresh = cmp.Or(fresh, req.reading.first(priorSess))
 	if req.ThreadID == "" {
 		th, err = h.store.CreateThread(ctx, domain.Thread{
-			ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: req.MissionID, TargetNodeID: node.ID,
+			ID: req.firing.NewThread(), ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: req.MissionID, TargetNodeID: node.ID,
 			Title: titleFrom(cmp.Or(req.title, req.Prompt)), Status: "open", SlotState: domain.SlotIdle,
 		})
 		if err != nil {
@@ -812,7 +812,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		sess = *priorSess
 		snap = FreezePrefix(sess.ID, ag.SystemPrompt, per)
 	} else {
-		snap = FreezePrefix(domain.SessionID(domain.NewID("ses")), ag.SystemPrompt, per)
+		snap = FreezePrefix(req.firing.NewSession(), ag.SystemPrompt, per)
 	}
 
 	wdKey := WorkdirLockKey(node.ID, workdir)
@@ -868,7 +868,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	var before []protocol.AttachmentRef
 	if priorSess != nil && sess.CLISessionRef == "" {
 		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, with: req.AssetIDs, why: fresh, clean: clean, taken: req.taken,
-			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext})
+			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext, task: req.firing != nil})
 	} else if reuseExisting {
 		note = meanwhile(ctx, h, handoff{thread: th, to: sess, said: words[0].ID, private: privateContext})
 	}
@@ -945,7 +945,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	req.observedProject = h.observeProject(ctx, req, th, &dispatch, node.ID)
 	turn := QueuedTurn{
 		ExclusiveKey: exclusiveKey,
-		Background:   req.Channel == "mission" || req.Channel == "trigger",
+		Background:   req.Channel == "mission" || req.firing != nil,
 		AgentID:      ag.ID,
 		ThreadID:     th.ID,
 		SessionID:    sess.ID,
@@ -953,18 +953,21 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		Dispatch:     dispatch,
 	}
 	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || note != "" || rules != "" || skills.text != "" || len(skills.list) > 0); err != nil {
-		closeUnsent(ctx, h, turn, err)
+		if h.releaseWorkdir(sess.ID); req.firing == nil || req.firing.Saved { // or whoever began it takes out what is there
+			closeUnsent(ctx, h, turn, err)
+		}
 		return SendResult{}, err
 	}
 	letGo(ctx, h, priorSess, sess.ID)
 	follow(ctx, h, req, th, sess)
 	// Publish before enqueue so a fast promotion cannot be overwritten.
 	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotQueued, "queued")
+	asked := h.now()
 	h.mu.Lock()
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, picked: picked, placed: req.placed, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}
@@ -985,8 +988,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		PrefixHash:   snap.PrefixHash,
 		Notice:       strings.TrimSpace(notice + "\n\n" + aside),
 	}
-	acquired, qPos := h.slots.TryAcquire(turn)
-	if !acquired {
+	if acquired, qPos := h.slots.TryAcquire(turn); !acquired {
 		res.Queued, res.QueuePos = true, qPos
 		return res, nil
 	}

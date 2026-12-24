@@ -1,16 +1,17 @@
 import { t } from "@lingui/core/macro";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Trans } from "@lingui/react/macro";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "wouter";
 import { api, type TriggerInfo } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
 import { Select } from "@/components/affect/select-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { TextField } from "@/components/affect/text-field-clean";
-
-/** 每种类型打开时先填好一个能用的时间。 */
-const EXAMPLE: Record<string, string> = { cron: "0 9 * * *", once: "+10m", interval: "15m" };
+import { formatRunTime } from "@/components/models/modelUtils";
+import { dayName, newPlan, readPlan, WEEK, writePlan, type Plan } from "@/lib/schedule";
 
 const LABEL = "text-[12px] font-medium text-[var(--ink-2)]";
 
@@ -22,19 +23,48 @@ export interface TriggerEdit {
   problem?: string;
 }
 
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className={LABEL}>{label}</span>
+      {children}
+    </div>
+  );
+}
+
 export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved }: TriggerEdit & {
   tiers: { value: string; label: string; description?: string }[];
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
   const qc = useQueryClient();
+  const [first] = useState(() => (trigger ? readPlan(trigger) : newPlan()));
   const [name, setName] = useState(trigger?.name ?? "");
-  const [kind, setKind] = useState(trigger?.kind ?? "cron");
-  const [expr, setExpr] = useState(trigger?.schedule_expr ?? EXAMPLE.cron);
-  const [coalesce, setCoalesce] = useState(trigger?.coalesce_key ?? "");
+  const [plan, setPlan] = useState<Plan>(first);
+  const [project, setProject] = useState(trigger?.project_id ?? "");
   const [tier, setTier] = useState(trigger?.tier || "fast");
   const [mode, setMode] = useState(trigger?.mode ?? "new_session");
   const [prompt, setPrompt] = useState(trigger?.prompt ?? "");
+  // 没选过就跟着时间走：只跑一次的多半是提醒，要发到手机上。
+  const [report, setReport] = useState(trigger ? trigger.report || "web" : "");
+  const goesTo = report || (plan.every === "once" ? "feishu" : "web");
+  const change = (p: Partial<Plan>) => setPlan((was) => ({ ...was, ...p }));
+
+  const projectsQ = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  const feishuQ = useQuery({ queryKey: ["feishu"], queryFn: api.feishuConfig });
+  const feishu = feishuQ.data;
+  const unreachable = goesTo === "feishu" && feishu && !(feishu.enabled && feishu.mode === "ws" && feishu.owner_open_id && feishu.private_notices !== false);
+
+  const { kind, expr } = writePlan(plan);
+  // 没动过时间就不重存，它还在等的那一次也就不变。
+  const same = !!trigger && !then && JSON.stringify(plan) === JSON.stringify(first);
+  const nextQ = useQuery({
+    queryKey: ["next-run", kind, expr],
+    queryFn: () => api.nextRun(kind, expr),
+    enabled: !!expr && !same,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -47,10 +77,10 @@ export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved 
   const save = useMutation({
     mutationFn: async () => {
       const body = {
-        name: name.trim() || `${kind}:${expr.trim()}`,
-        kind,
-        schedule_expr: expr.trim(),
-        coalesce_key: coalesce.trim(),
+        name: name.trim() || prompt.trim().split("\n")[0].slice(0, 24),
+        ...(same ? {} : { kind, schedule_expr: expr }),
+        project_id: project,
+        report: goesTo,
         tier,
         mode,
         prompt: prompt.trim(),
@@ -61,12 +91,13 @@ export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved 
     },
     onSuccess: (saved) => {
       onClose();
-      onSaved(!trigger ? t`已创建触发器` : saved.enabled ? t`已保存` : t`已保存，启用后才会运行`);
+      onSaved(!trigger ? t`已创建定时任务` : saved.enabled ? t`已保存` : t`已保存，启用后才会运行`);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["triggers"] }),
   });
   const wrong = save.error?.message ?? (save.isPending ? undefined : problem);
-  const title = trigger ? t`编辑触发器` : t`新建触发器`;
+  const title = trigger ? t`编辑定时任务` : t`新建定时任务`;
+  const next = same ? (trigger.enabled && Date.parse(trigger.next_run_at) > Date.now() ? trigger.next_run_at : undefined) : nextQ.data;
 
   return (
     <div
@@ -85,52 +116,118 @@ export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved 
         </div>
 
         <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-5 py-4">
-          <div className="flex flex-col gap-1">
-            <label className={LABEL}>{t`名称`}</label>
-            <TextField value={name} onChange={(e) => setName(e.target.value)} placeholder={t`例如：每日工程晨报`} aria-label={t`触发器名称`} />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1">
-              <label className={LABEL}>{t`类型`}</label>
+          <Field label={t`名称`}>
+            <TextField value={name} onChange={(e) => setName(e.target.value)} placeholder={t`例如：每日工程晨报`} aria-label={t`任务名称`} />
+          </Field>
+
+          <Field label={t`提示词`}>
+            <TextArea
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              minRows={4}
+              maxRows={8}
+              aria-label={t`提示词`}
+              placeholder={t`到点后交给 Alex 做的事…`}
+            />
+          </Field>
+
+          <Field label={t`什么时候跑`}>
+            <div className="grid grid-cols-2 gap-3">
               <Select
                 size="sm"
-                value={kind}
-                aria-label={t`触发器类型`}
+                value={plan.every}
+                aria-label={t`什么时候跑`}
                 options={[
-                  { value: "cron", label: t`cron（定时）` },
-                  { value: "once", label: t`once（单次）` },
-                  { value: "interval", label: t`interval（间隔）` },
+                  { value: "day", label: t`每天` },
+                  { value: "workday", label: t`工作日`, description: t`周一到周五` },
+                  { value: "week", label: t`每周几` },
+                  { value: "span", label: t`每隔多久` },
+                  { value: "once", label: t`只跑一次` },
+                  { value: "own", label: t`自己写表达式` },
                 ]}
-                onChange={(next) => {
-                  setKind(next);
-                  setExpr(next === trigger?.kind ? trigger.schedule_expr : EXAMPLE[next]);
+                onChange={(every) => {
+                  // 从选好的时间改成自己写，就从它接着写。
+                  if (every === "own" && expr && kind !== "once") change({ every: "own", kind, expr });
+                  else change({ every: every as Plan["every"], ...(every === "own" ? { kind: "cron", expr: "0 9 * * *" } : {}) });
                 }}
               />
+              {(plan.every === "day" || plan.every === "workday" || plan.every === "week") && (
+                <TextField size="sm" type="time" value={plan.time} aria-label={t`几点`} onChange={(e) => change({ time: e.target.value })} />
+              )}
+              {plan.every === "span" && (
+                <div className="grid grid-cols-2 gap-2">
+                  <TextField size="sm" inputMode="numeric" value={plan.amount} aria-label={t`隔多久`} onChange={(e) => change({ amount: e.target.value })} />
+                  <Select
+                    size="sm"
+                    align="end"
+                    value={plan.unit}
+                    aria-label={t`时间单位`}
+                    options={[
+                      { value: "m", label: t`分钟` },
+                      { value: "h", label: t`小时` },
+                      { value: "d", label: t`天` },
+                    ]}
+                    onChange={(unit) => change({ unit: unit as Plan["unit"] })}
+                  />
+                </div>
+              )}
+              {plan.every === "own" && (
+                <TextField size="sm" value={plan.expr} aria-label={t`调度表达式`} placeholder="0 9 * * 1-5" inputClassName="font-mono" onChange={(e) => change({ expr: e.target.value })} />
+              )}
             </div>
-            <div className="flex flex-col gap-1">
-              <label className={LABEL}>{t`执行档位`}</label>
-              <Select size="sm" value={tier} aria-label={t`触发器档位`} options={tiers} onChange={setTier} />
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label className={LABEL}>{t`调度表达式`}</label>
-            <TextField
-              value={expr}
-              autoFocus={!!problem}
-              onChange={(e) => setExpr(e.target.value)}
-              placeholder={kind === "once" ? "2026-12-23 20:00 / +10m" : "0 9 * * * / @every 5m"}
-              aria-label={t`调度表达式`}
-            />
-          </div>
+            {plan.every === "once" && (
+              <div className="mt-2 grid grid-cols-2 gap-3">
+                <TextField size="sm" type="date" value={plan.date} autoFocus={!!problem} aria-label={t`哪一天`} onChange={(e) => change({ date: e.target.value })} />
+                <TextField size="sm" type="time" value={plan.time} aria-label={t`几点`} onChange={(e) => change({ time: e.target.value })} />
+              </div>
+            )}
+            {plan.every === "week" && (
+              <div role="group" aria-label={t`周几`} className="mt-2 grid grid-cols-7 gap-1.5">
+                {WEEK.map((day) => {
+                  const on = plan.days.includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      aria-label={t`周${dayName(day)}`}
+                      aria-pressed={on}
+                      onClick={() => change({ days: on ? plan.days.filter((d) => d !== day) : [...plan.days, day] })}
+                      className={`h-7 cursor-pointer rounded-lg border text-[12px] transition-colors ${on ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--card)]" : "border-[var(--border)] bg-transparent text-[var(--ink-2)] hover:bg-[var(--sunken)]"}`}
+                    >
+                      {dayName(day)}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <p aria-live="polite" data-next-run className={`m-0 mt-1 min-h-4 text-[11.5px] ${nextQ.isError && !same ? "text-[var(--danger-fg)]" : "text-[var(--ink-3)]"}`}>
+              {!expr && !same
+                ? t`还没填完`
+                : nextQ.isError && !same
+                  ? wrong !== nextQ.error.message && nextQ.error.message
+                  : next
+                    ? t`下次 ${formatRunTime(next, Date.now())}`
+                    : ""}
+            </p>
+          </Field>
 
           <div className="grid grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1">
-              <label className={LABEL}>{t`coalesce_key（可选）`}</label>
-              <TextField value={coalesce} onChange={(e) => setCoalesce(e.target.value)} placeholder={t`例如：ci-main`} aria-label={t`合并键`} />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label className={LABEL}>{t`每次运行`}</label>
+            <Field label={t({ message: "项目", context: "表单" })}>
+              <Select
+                size="sm"
+                value={project}
+                aria-label={t({ message: "项目", context: "表单" })}
+                options={[
+                  { value: "", label: t`不指定` },
+                  ...(projectsQ.data ?? []).map((p) => ({ value: p.id, label: p.name })),
+                ]}
+                onChange={setProject}
+              />
+            </Field>
+            <Field label={t`执行档位`}>
+              <Select size="sm" align="end" value={tier} aria-label={t`执行档位`} options={tiers} onChange={setTier} />
+            </Field>
+            <Field label={t`每次运行`}>
               <Select
                 size="sm"
                 value={mode}
@@ -141,19 +238,26 @@ export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved 
                 ]}
                 onChange={setMode}
               />
-            </div>
+            </Field>
+            <Field label={t`做完后`}>
+              <Select
+                size="sm"
+                align="end"
+                value={goesTo}
+                aria-label={t`做完后`}
+                options={[
+                  { value: "web", label: t`只在网页看` },
+                  { value: "feishu", label: t`发到飞书私聊` },
+                ]}
+                onChange={setReport}
+              />
+            </Field>
           </div>
-
-          <div className="flex flex-col gap-1">
-            <label className={LABEL}>{t`提示词`}</label>
-            <TextArea
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              minRows={4}
-              maxRows={8}
-              placeholder={t`触发后自动派发给 Alex 的指令…`}
-            />
-          </div>
+          {unreachable && (
+            <p className="m-0 text-[11.5px] text-[var(--attention-fg)]">
+              <Trans>飞书私聊还没接通，接通前只在网页看得到。到<Link href="/channels" className="text-inherit underline underline-offset-2">「渠道」页</Link>接上。</Trans>
+            </p>
+          )}
 
           {wrong && (
             <div role="alert" className="rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-3 py-2 text-[12px] text-[var(--danger-fg)]">
@@ -164,8 +268,8 @@ export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved 
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--hairline)] px-5 py-3">
           <Button variant="secondary" size="sm" onClick={onClose}>{t`取消`}</Button>
-          <Button variant="primary" size="sm" disabled={!prompt.trim() || save.isPending} onClick={() => save.mutate()}>
-            {!trigger ? (save.isPending ? t`创建中…` : t`创建触发器`) : then === "enable" ? t`保存并启用` : then === "resume" ? t`保存并恢复` : t`保存`}
+          <Button variant="primary" size="sm" disabled={!prompt.trim() || !expr || save.isPending} onClick={() => save.mutate()}>
+            {!trigger ? (save.isPending ? t`创建中…` : t`创建`) : then === "enable" ? t`保存并启用` : then === "resume" ? t`保存并恢复` : t`保存`}
           </Button>
         </div>
       </aside>

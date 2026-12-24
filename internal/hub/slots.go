@@ -168,6 +168,20 @@ func (m *SlotManager) Complete(node domain.NodeID, sid domain.SessionID) []Queue
 	return m.startable(node)
 }
 
+// Withdraw takes a turn out of the queue, unless it has left that already.
+func (m *SlotManager) Withdraw(node domain.NodeID, id string) (turn QueuedTurn, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(node)
+	i := slices.IndexFunc(d.queue, func(turn QueuedTurn) bool { return turn.Dispatch.CommandID == id })
+	if i < 0 {
+		return turn, false
+	}
+	turn = d.queue[i]
+	d.queue = slices.Delete(d.queue, i, i+1)
+	return turn, true
+}
+
 // GiveBack frees the slot an answered turn was given although it had ended. The
 // next turn of its session may be queued by now and keeps its place.
 func (m *SlotManager) GiveBack(node domain.NodeID, sid domain.SessionID) []QueuedTurn {

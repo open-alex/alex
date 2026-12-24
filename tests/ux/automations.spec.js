@@ -4,7 +4,16 @@ import { test, expect, capture } from "./fixture.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const row = (page, name) => page.locator(`[data-trigger-row="${name}"]`);
-const drawer = (page) => page.getByRole("dialog", { name: /触发器$/ });
+const drawer = (page) => page.getByRole("dialog", { name: /定时任务$/ });
+
+const sure = (page) => page.getByRole("alertdialog");
+
+async function pick(page, label, name) {
+  await drawer(page).getByRole("combobox", { name: label, exact: true }).click();
+  await page.getByRole("option", { name }).click();
+}
+
+const saved = async (request, name) => (await (await request.get("/api/v1/triggers")).json()).triggers.find((t) => t.name === name);
 
 // Rows an earlier version left behind, which this one no longer lets anybody make.
 function change(home, sql, ...values) {
@@ -53,8 +62,8 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await task(request, { name: "巡检", kind: "interval", schedule_expr: "2s", prompt: "巡检服务" });
       await page.goto("/automations");
       await expect(paused).toContainText("每天的上限是 $0.002");
-      await button(row(page, "巡检"), "触发").click();
-      await expect(page.getByText(/触发失败: 自动任务先停着：今天已经花了/)).toBeVisible();
+      await button(row(page, "巡检"), "立即运行").click();
+      await expect(page.getByText(/没跑成：自动任务先停着：今天已经花了/)).toBeVisible();
       await expect(row(page, "巡检")).toContainText("已运行 0 次");
       await fits(page);
       await capture(page, "automations-paused");
@@ -76,29 +85,73 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await capture(page, "list");
 
       await button(page, "编辑 晨报").click();
-      const time = drawer(page).getByLabel("调度表达式");
-      await expect(time).toHaveValue("0 9 * * *");
-      await drawer(page).getByLabel("触发器名称").fill("早报");
-      await time.fill("每天九点");
+      const own = drawer(page).getByLabel("调度表达式");
+      await expect(drawer(page).getByLabel("几点")).toHaveValue("09:00");
+      await pick(page, "什么时候跑", "自己写表达式");
+      await expect(own).toHaveValue("0 9 * * *");
+      await drawer(page).getByLabel("任务名称").fill("早报");
+      await own.fill("每天九点");
+      await expect(drawer(page).locator("[data-next-run]")).toContainText("看不懂时间 \"每天九点\"");
       await button(drawer(page), "保存").click();
       await expect(drawer(page).getByRole("alert")).toContainText("看不懂时间 \"每天九点\"");
       await capture(page, "wrong-time");
       await page.reload();
-      await expect(row(page, "晨报")).toContainText("0 9 * * *");
+      await expect(row(page, "晨报")).toContainText("每天 09:00");
       await expect(row(page, "晨报")).toContainText(/下次 (今天|明天) 09:00/);
 
       await button(page, "编辑 晨报").click();
-      await time.fill("30 8 * * *");
+      await drawer(page).getByLabel("几点").fill("08:30");
+      await expect(drawer(page).locator("[data-next-run]")).toContainText(/下次 (今天|明天) 08:30/);
       await button(drawer(page), "保存").click();
       await expect(drawer(page)).toHaveCount(0);
       await expect(row(page, "晨报")).toContainText(/下次 (今天|明天) 08:30/);
 
       await button(row(page, "交周报"), "启用").click();
       await expect(drawer(page).getByRole("alert")).toContainText("2026-01-02 20:00 已经过了");
-      await time.fill("2037-01-03 20:00");
+      await drawer(page).getByLabel("哪一天").fill("2037-01-03");
+      await expect(drawer(page).getByLabel("几点")).toHaveValue("20:00");
       await button(drawer(page), "保存并启用").click();
       await expect(row(page, "交周报")).toContainText("下次 2037年1月3日");
       await expect(button(row(page, "交周报"), "停用")).toBeVisible();
+    });
+
+    test(width + "px 错过的和跑完的单次任务，照提示重新定个时间就会再响", async ({ page, request, hubHome }) => {
+      test.setTimeout(90_000);
+      await page.setViewportSize({ width, height: 844 });
+      const { id } = await task(request, { name: "交周报", kind: "once", schedule_expr: "2037-01-02 20:00", prompt: "提醒我交周报" });
+      const due = (hours) => change(hubHome, "UPDATE triggers SET next_run_at=? WHERE id=?", new Date(Date.now() - hours * 36e5 - 1000).toISOString(), id);
+      const again = async (day, next) => {
+        await button(page, "编辑 交周报").click();
+        await drawer(page).getByLabel("哪一天").fill(day);
+        await button(drawer(page), "保存").click();
+        await expect(drawer(page)).toHaveCount(0);
+        await expect(row(page, "交周报")).toContainText("下次 " + next);
+        await expect(button(row(page, "交周报"), "停用")).toBeVisible();
+      };
+
+      due(25); // the Hub looks every ten seconds
+      await page.goto("/progress");
+      const card = page.locator("[data-progress-card]", { hasText: "交周报" });
+      await expect(card).toContainText("重新定个时间", { timeout: 25_000 });
+      await page.goto("/automations");
+      await expect(button(row(page, "交周报"), "启用")).toBeVisible();
+      await expect(row(page, "交周报")).toContainText("没跑成");
+      await capture(page, "missed");
+      await again("2037-01-03", "2037年1月3日");
+      await expect(row(page, "交周报")).not.toContainText("没跑成");
+      await capture(page, "given-another-time");
+      await page.goto("/progress");
+      await expect(page.locator("main")).toBeVisible();
+      await expect(card).toHaveCount(0);
+
+      due(0);
+      await page.goto("/automations");
+      await expect(row(page, "交周报")).toContainText("做完了", { timeout: 25_000 });
+      await expect(row(page, "交周报")).toContainText("已运行 1 次");
+      await expect(button(row(page, "交周报"), "启用")).toBeVisible();
+      await again("2037-01-04", "2037年1月4日");
+      await page.reload();
+      await expect(row(page, "交周报")).toContainText("下次 2037年1月4日");
     });
   });
 
@@ -108,7 +161,7 @@ test("连续几轮拿不到用量只提醒，任务照样能跑", async ({ page,
   await page.goto("/automations");
   await expect(page.locator("[data-usage-missing]")).toContainText("最近连续 3 轮没有报告用量");
   await capture(page, "usage-missing");
-  await button(row(page, "晨报"), "触发").click();
+  await button(row(page, "晨报"), "立即运行").click();
   await expect(row(page, "晨报")).toContainText("已运行 1 次");
   await expect(page.locator("[data-usage-missing]")).toHaveCount(0); // this turn did report
 });
@@ -124,14 +177,15 @@ test("新建里没有事件，早先建的写明不会自动运行，只能手�
   await expect(event).toContainText("ci.failed");
   for (const name of ["启用", "停用", "编辑 构建失败时"]) await expect(button(event, name)).toHaveCount(0);
   await capture(page, "old-event");
-  await button(event, "触发").click();
+  await button(event, "立即运行").click();
   await expect(event).toContainText("已运行 1 次");
   await button(event, "删除 构建失败时").click();
+  await button(sure(page), "删掉").click();
   await expect(event).toHaveCount(0);
 
-  await button(page, "新建触发器").first().click();
-  await drawer(page).getByRole("combobox", { name: "触发器类型" }).click();
-  await expect(page.getByRole("option")).toHaveText([/cron/, /once/, /interval/]);
+  await button(page, "新建定时任务").first().click();
+  await drawer(page).getByRole("combobox", { name: "什么时候跑" }).click();
+  await expect(page.getByRole("option")).toHaveText(["每天", /工作日/, "每周几", "每隔多久", "只跑一次", "自己写表达式"]);
   const refused = await request.post("/api/v1/triggers", { data: { kind: "event", prompt: "x" } });
   expect(refused.status()).toBe(400);
   expect(await refused.text()).toContain("只能按时间运行");
@@ -160,4 +214,171 @@ test("接着上次对话的任务只进自己那条，正在聊的不受影响",
   await page.getByText("巡检服务", { exact: true }).first().hover();
   await expect(button(page, "改到别的对话")).toHaveCount(0);
   await capture(page, "own-chat");
+});
+
+test.describe("从页面交代一件定时的事", () => {
+  test.use({ entry: "domain" });
+
+  for (const width of [1440, 1066, 390])
+    test(width + "px 选工作日九点、项目和发到飞书私聊，刷新后还在，做完能点到结果", async ({ page, request }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await post(request, "projects", { name: "值班", description: "", folders: [] });
+      await page.goto("/automations");
+      await button(page, "新建定时任务").first().click();
+      await drawer(page).getByLabel("任务名称").fill("晨报");
+      await drawer(page).getByLabel("提示词").fill("看一遍昨晚的告警，写成三句话");
+      await pick(page, "什么时候跑", /工作日/);
+      await drawer(page).getByLabel("几点").fill("09:00");
+      await expect(drawer(page).locator("[data-next-run]")).toContainText(/下次 .*09:00/);
+      await expect(drawer(page).getByRole("combobox", { name: "做完后" })).toHaveText("只在网页看");
+      await pick(page, "项目", "值班");
+      await pick(page, "执行档位", /日常主力/);
+      await pick(page, "做完后", "发到飞书私聊");
+      await expect(drawer(page)).toContainText("飞书私聊还没接通");
+      await expect(page.locator("body")).not.toContainText(/触发器|coalesce|cron（|interval（|once（/);
+      await capture(page, "drawer");
+      await button(drawer(page), "创建").click();
+      await expect(row(page, "晨报")).toContainText("工作日 09:00");
+      const made = await saved(request, "晨报");
+      expect(made).toMatchObject({ kind: "cron", schedule_expr: "0 9 * * 1-5", report: "feishu", tier: "workhorse" });
+
+      await page.reload();
+      await expect(row(page, "晨报")).toContainText("值班");
+      await expect(row(page, "晨报")).toContainText("做完发到飞书私聊");
+      await button(page, "编辑 晨报").click();
+      await expect(drawer(page).getByRole("combobox", { name: "项目" })).toHaveText("值班");
+      await expect(drawer(page).getByRole("combobox", { name: "做完后" })).toHaveText("发到飞书私聊");
+      await expect(drawer(page).getByRole("combobox", { name: "什么时候跑" })).toHaveText(/工作日/);
+      await button(drawer(page), "取消").click();
+
+      await button(row(page, "晨报"), "立即运行").click();
+      await expect(row(page, "晨报")).toContainText(/上次 今天 \d\d:\d\d做完了/);
+      await expect(row(page, "晨报")).toContainText("已运行 1 次");
+      await fits(page);
+      for (const name of ["立即运行", "停用"]) // a button that wraps reads as two
+        expect((await button(row(page, "晨报"), name).boundingBox()).height).toBeLessThan(36);
+      await capture(page, "row");
+      await row(page, "晨报").getByRole("link", { name: "看结果" }).click();
+      await expect(page).toHaveURL(/\/c\/thr_/);
+      await expect(page.getByText("ack: 看一遍昨晚的告警，写成三句话")).toBeVisible();
+      await expect(page.getByText(/^晨报 · \d\d-\d\d \d\d:\d\d$/).first()).toBeAttached(); // which of the many runs it is
+    });
+
+  test("删除先问一句，删不掉时说明，删掉后刷新也没有", async ({ page, request }) => {
+    await task(request);
+    await page.goto("/automations");
+    await button(page, "删除 晨报").click();
+    await expect(sure(page)).toContainText("删掉「晨报」？");
+    await expect(sure(page)).toContainText("它跑过的对话都还在");
+    await capture(page, "sure");
+    await button(sure(page), "取消").click();
+    await expect(sure(page)).toBeHidden();
+    await expect(row(page, "晨报")).toBeVisible();
+
+    await page.route("**/api/v1/triggers/trg_*", (route) =>
+      route.request().method() === "DELETE" ? route.fulfill({ status: 500, body: "磁盘写不进去" }) : route.fallback());
+    await button(page, "删除 晨报").click();
+    await button(sure(page), "删掉").click();
+    await expect(sure(page).getByRole("alert")).toContainText("没删掉：磁盘写不进去");
+    await capture(page, "not-deleted");
+    expect(await saved(request, "晨报")).toBeTruthy();
+    await page.unrouteAll();
+    await button(sure(page), "删掉").click();
+    await expect(row(page, "晨报")).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText("还没有定时任务")).toBeVisible();
+  });
+
+  test("带合并键的任务不和自己并排跑：再点一次等着，停用后等着的那次不再跑", async ({ page, request }) => {
+    test.setTimeout(90_000);
+    await task(request, { name: "巡检", prompt: "巡检服务 [FAKE:SLOW]", coalesce_key: "nightly" });
+    await page.goto("/automations");
+    await button(row(page, "巡检"), "立即运行").click();
+    await expect(page.getByText("开始运行「巡检」")).toBeVisible();
+    await button(row(page, "巡检"), "立即运行").click();
+    await expect(page.getByText("上一轮还没跑完，等它做完再跑一次")).toBeVisible();
+    await expect(row(page, "巡检")).toContainText("正在执行");
+    await expect(row(page, "巡检")).not.toContainText("跳过");
+    await capture(page, "in-line");
+    await button(page, "编辑 巡检").click();
+    await drawer(page).getByLabel("任务名称").fill("勤巡检");
+    await button(drawer(page), "保存").click();
+    await expect(row(page, "勤巡检")).toContainText("已运行 1 次");
+    expect((await saved(request, "勤巡检")).coalesce_key).toBe("nightly"); // the page does not show it and must not drop it
+    await expect(row(page, "勤巡检")).toContainText("已运行 2 次", { timeout: 35_000 });
+
+    await button(row(page, "勤巡检"), "立即运行").click();
+    await expect(page.getByText("上一轮还没跑完，等它做完再跑一次")).toBeVisible();
+    await button(row(page, "勤巡检"), "停用").click();
+    await expect(button(row(page, "勤巡检"), "启用")).toBeVisible();
+    await expect(row(page, "勤巡检")).toContainText("做完了", { timeout: 20_000 }); // the one at work was not cut off
+    await page.waitForTimeout(12_000); // the Hub looks every ten seconds
+    await expect(row(page, "勤巡检")).toContainText("已运行 2 次");
+  });
+
+  test("到点时设备不在，写明在等什么，不停用", async ({ page, request }) => {
+    await post(request, "nodes/pair", { name: "mini" }).catch(() => {});
+    await task(request, { name: "交周报", kind: "once", schedule_expr: "+1s", prompt: "提醒我交周报", target_node: "mini" });
+    await page.goto("/automations");
+    await expect(row(page, "交周报")).toContainText(/该在 \d\d:\d\d 跑，先等着：.*24 小时内会补上/, { timeout: 25_000 });
+    await expect(row(page, "交周报")).toContainText("启用");
+    await expect(row(page, "交周报")).toContainText("已运行 0 次");
+    await capture(page, "waiting");
+  });
+
+  test("单次提醒碰到限流自己等着再试，不来问本人；本人接着说了就不再跑", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    await task(request, { name: "交周报", kind: "once", schedule_expr: "+1s", prompt: "提醒我交周报 [FAKE:429]" });
+    await page.goto("/automations");
+    await expect(row(page, "交周报")).toContainText("限流", { timeout: 30_000 });
+    await expect(row(page, "交周报")).toContainText("启用");
+    await capture(page, "limit");
+    await page.goto("/progress?show=waiting");
+    const card = page.locator("[data-progress-card]", { hasText: "交周报" });
+    await expect(card).toContainText("恢复后自动再试");
+    await expect(page.locator("main")).not.toContainText("等待恢复或切换执行器");
+    await capture(page, "limit-progress");
+
+    const { last_run, run_count } = await saved(request, "交周报");
+    await page.goto("/c/" + last_run.thread_id);
+    await page.locator("textarea:visible").fill("算了，不用再提醒了 [FAKE:429]");
+    await button(page, "发送消息").click();
+    await expect(page.getByText("算了，不用再提醒了 [FAKE:429]")).toBeVisible();
+    await page.goto("/automations");
+    await expect(row(page, "交周报")).toContainText("已跑完");
+    await page.waitForTimeout(75_000); // it would be tried again within a minute or so
+    await expect(row(page, "交周报")).toContainText(`已运行 ${run_count} 次`);
+    expect((await saved(request, "交周报")).enabled).toBe(false);
+  });
+});
+
+test("页面选不出来的时间照原样显示，改别的不动它；几种选择各写成对的时间", async ({ page, request }) => {
+  await task(request, { name: "巡检", schedule_expr: "*/7 * * * *" });
+  await task(request, { name: "周会", schedule_expr: "30 8 * * 1,3" });
+  await page.goto("/automations");
+  await expect(row(page, "周会")).toContainText("每周一、三 08:30");
+  await button(page, "编辑 巡检").click();
+  await expect(drawer(page).getByRole("combobox", { name: "什么时候跑" })).toHaveText("自己写表达式");
+  await expect(drawer(page).getByLabel("调度表达式")).toHaveValue("*/7 * * * *");
+  await drawer(page).getByLabel("任务名称").fill("勤巡检");
+  await button(drawer(page), "保存").click();
+  await expect(row(page, "勤巡检")).toContainText("*/7 * * * *");
+
+  await button(page, "编辑 周会").click();
+  for (const [every, set, kind, expr] of [
+    ["每周几", async () => { await button(drawer(page), "周五").click(); await button(drawer(page), "周一").click(); }, "cron", "30 8 * * 3,5"],
+    ["每天", async () => {}, "cron", "30 8 * * *"],
+    ["每隔多久", async () => { await drawer(page).getByLabel("隔多久").fill("2"); await pick(page, "时间单位", "天"); }, "interval", "48h"],
+    ["只跑一次", async () => { await drawer(page).getByLabel("哪一天").fill("2037-01-02"); }, "once", "2037-01-02 09:00"],
+  ]) {
+    await pick(page, "什么时候跑", every);
+    await set();
+    await expect(drawer(page).locator("[data-next-run]")).toContainText("下次");
+    if (every === "每周几") await capture(page, "week");
+    await button(drawer(page), "保存").click();
+    await expect(drawer(page)).toHaveCount(0);
+    expect(await saved(request, "周会")).toMatchObject({ kind, schedule_expr: expr });
+    await button(page, "编辑 周会").click();
+    await expect(drawer(page).getByRole("combobox", { name: "什么时候跑" })).toHaveText(every);
+  }
 });

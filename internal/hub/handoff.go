@@ -31,6 +31,7 @@ type handoff struct {
 	allowed bool             // whoever asks may see this conversation
 	private string           // what the turn is told from the owner's own profile
 	taken   *turnInput       // set if "from" broke off in the middle of this very turn
+	task    bool             // a scheduled task asks
 }
 
 // A new session tells nothing about the ones before a session marked like this.
@@ -57,6 +58,12 @@ func handOver(ctx context.Context, h *Hub, m handoff) (note, notice string, file
 	if len(files) > 0 {
 		note += "\n之前的附件已经随这次一起给你，不用再去找。"
 	}
+	alone := false
+	if m.task && m.taken == nil {
+		if m.why, alone, err = leftDevice(ctx, h, m); err != nil {
+			return "", "", nil, err
+		}
+	}
 	if m.why == "" {
 		return note, "", files, nil
 	}
@@ -66,6 +73,8 @@ func handOver(ctx context.Context, h *Hub, m handoff) (note, notice string, file
 		notice = say.T("已换新会话，原因是%s。最初的要求、改过的文件、最近几轮对话和 %d 个附件已经带过去。", m.why, len(files))
 	case note != "":
 		notice = say.T("已换新会话，原因是%s。最初的要求、改过的文件和最近几轮对话已经带过去。", m.why)
+	case alone:
+		notice = say.T("%s。", m.why)
 	}
 	if left > 0 {
 		notice += say.T("还有 %d 个没有带，用得上的话请重新发一次。", left)

@@ -19,25 +19,35 @@ import (
 // what to do next. An error of ours was written for the owner and has to say
 // both itself.
 func failureReason(_ context.Context, _ *Hub, err error) string {
+	reason, known := knownReason(err)
+	if !known {
+		reason = say.T("Alex 内部出错了（%s）。请再发一次，还不行就到网页看看", protocol.ScrubReport(reason))
+	}
+	return say.T("%s。", strings.TrimRight(reason, "。."))
+}
+
+// knownReason tells whether the words it returns are for the owner.
+func knownReason(err error) (string, bool) {
 	reason := err.Error()
 	var refused refusal
 	var none unfit
 	var remote *protocol.WireError
-	ours := say.Ours(err) || errors.As(err, &refused) || errors.As(err, &remote) && remote.Ours
 	switch {
 	case errors.Is(err, context.Canceled):
-		reason = say.T("处理到一半被打断了。请再发一次")
+		return say.T("处理到一半被打断了。请再发一次"), true
 	case errors.As(err, &none):
-		reason = none.why
+		return none.why, true
 	case errors.Is(err, ErrNoCapable):
-		reason = say.T("现在没有在线的设备能做这件事。换个条件再发一次")
+		return say.T("现在没有在线的设备能做这件事。换个条件再发一次"), true
 	case errors.Is(err, errNodeOffline):
-		reason = say.T("设备刚刚断开了。等它重新连上后再发一次")
-	// A device from before 2026-12-23 cannot say whose words it sends, only that they are Chinese.
-	case !ours && !strings.ContainsFunc(reason, func(r rune) bool { return unicode.Is(unicode.Han, r) }):
-		reason = say.T("Alex 内部出错了（%s）。请再发一次，还不行就到网页看看", protocol.ScrubReport(reason))
+		return say.T("设备刚刚断开了。等它重新连上后再发一次"), true
+	case errors.Is(err, errNoReply):
+		return say.T("设备没有回应。过一会儿再发一次"), true
+	case say.Ours(err) || errors.As(err, &refused) || errors.As(err, &remote) && remote.Ours:
+		return reason, true
 	}
-	return say.T("%s。", strings.TrimRight(reason, "。."))
+	// A device from before 2026-12-23 cannot say whose words it sends, only that they are Chinese.
+	return reason, strings.ContainsFunc(reason, func(r rune) bool { return unicode.Is(unicode.Han, r) })
 }
 
 // inWords leaves the code for programs out of what the owner reads.

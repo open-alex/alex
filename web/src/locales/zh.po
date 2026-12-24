@@ -87,14 +87,13 @@ msgstr "---\n"
 "---\n"
 "先核对验收记录。"
 
+#: src/lib/schedule.ts
+msgid "、"
+msgstr "、"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "（只读引导下载令牌已同步作废）"
 msgstr "（只读引导下载令牌已同步作废）"
-
-#. placeholder {0}: tr.coalesced_count
-#: src/pages/AutomationsPage.tsx
-msgid "（已合并 {0}）"
-msgstr "（已合并 {0}）"
 
 #: src/components/telemetry/BudgetCard.tsx
 msgid "（无上限）"
@@ -240,6 +239,11 @@ msgstr "{0} 个可用目录"
 #: src/pages/MissionsPage.tsx
 msgid "{0} 个子任务未完成"
 msgstr "{0} 个子任务未完成"
+
+#. placeholder {0}: triggers.length
+#: src/pages/AutomationsPage.tsx
+msgid "{0} 个定时任务"
+msgstr "{0} 个定时任务"
 
 #. placeholder {0}: info.Roots
 #. placeholder {1}: info.Skipped
@@ -394,11 +398,6 @@ msgstr "{0} 秒"
 msgid "{0} 组待核实"
 msgstr "{0} 组待核实"
 
-#. placeholder {0}: triggers.length
-#: src/pages/AutomationsPage.tsx
-msgid "{0} 触发器"
-msgstr "{0} 触发器"
-
 #. placeholder {0}: v.Result.Input
 #. placeholder {1}: v.Result.Output
 #: src/pages/ProfileSources.tsx
@@ -481,6 +480,10 @@ msgstr "{0}只返回名称、来源和可导入状态。不会连接服务或执
 #: src/pages/TransitionCard.tsx
 msgid "{0}技能 · {1}"
 msgstr "{0}技能 · {1}"
+
+#: src/components/models/modelUtils.ts
+msgid "{at}（{zone}）"
+msgstr "{at}（{zone}）"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "{authorized} 个已授权"
@@ -609,8 +612,8 @@ msgid "{onlineInstalled}/{0} 台设备在线可用 · {1} 个模型"
 msgstr "{onlineInstalled}/{0} 台设备在线可用 · {1} 个模型"
 
 #: src/pages/AutomationsPage.tsx
-msgid "{pausedRestoreCount} 个触发器因备份恢复处于暂停态（paused_by_restore）"
-msgstr "{pausedRestoreCount} 个触发器因备份恢复处于暂停态（paused_by_restore）"
+msgid "{pausedRestoreCount} 个定时任务是从备份恢复的，先停着"
+msgstr "{pausedRestoreCount} 个定时任务是从备份恢复的，先停着"
 
 #: src/components/telemetry/UsageChart.tsx
 msgid "{rangeLabel}内暂无 Token 用量数据。"
@@ -830,17 +833,9 @@ msgstr "CLI 默认"
 msgid "CLI 默认: {0}"
 msgstr "CLI 默认: {0}"
 
-#: src/components/TriggerDrawer.tsx
-msgid "coalesce_key（可选）"
-msgstr "coalesce_key（可选）"
-
 #: src/pages/SkillCard.tsx
 msgid "Codex 能用带资源文件的技能"
 msgstr "Codex 能用带资源文件的技能"
-
-#: src/components/TriggerDrawer.tsx
-msgid "cron（定时）"
-msgstr "cron（定时）"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "Git 仓库"
@@ -858,10 +853,6 @@ msgstr "http（Mock / OpenAPI 沙箱）"
 #: src/pages/MissionsPage.tsx
 msgid "Hub 未返回交付记录。"
 msgstr "Hub 未返回交付记录。"
-
-#: src/components/TriggerDrawer.tsx
-msgid "interval（间隔）"
-msgstr "interval（间隔）"
 
 #: src/pages/ChannelsPage.tsx
 msgid "Lark 国际版"
@@ -899,10 +890,6 @@ msgstr "MCP 调用后 · 记录"
 msgid "MCP 配置"
 msgstr "MCP 配置"
 
-#: src/components/TriggerDrawer.tsx
-msgid "once（单次）"
-msgstr "once（单次）"
-
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "OS、架构、主机名以及已安装的 CLI（Codex / Claude / agy）会在设备连接后自动探测，无需手填标签。点击「生成配对命令」后将返回 10 分钟一次性令牌与可用的安装方式。"
 msgstr "OS、架构、主机名以及已安装的 CLI（Codex / Claude / agy）会在设备连接后自动探测，无需手填标签。点击「生成配对命令」后将返回 10 分钟一次性令牌与可用的安装方式。"
@@ -931,6 +918,10 @@ msgstr "ws（推荐：原生 OpenLark 长连接）"
 msgid "ZIP 超过 1 MiB"
 msgstr "ZIP 超过 1 MiB"
 
+#: src/lib/schedule.ts
+msgid "一"
+msgstr "一"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "一次性令牌"
 msgstr "一次性令牌"
@@ -939,6 +930,10 @@ msgstr "一次性令牌"
 msgid "一键扫码接入"
 msgstr "一键扫码接入"
 
+#: src/lib/schedule.ts
+msgid "三"
+msgstr "三"
+
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "上一级"
 msgstr "上一级"
@@ -946,6 +941,19 @@ msgstr "上一级"
 #: src/pages/ChatPage.tsx
 msgid "上一轮没做完就断了"
 msgstr "上一轮没做完就断了"
+
+#. placeholder {0}: tr.coalesced_count
+#: src/pages/AutomationsPage.tsx
+msgid "上一轮没跑完，跳过 {0} 次"
+msgstr "上一轮没跑完，跳过 {0} 次"
+
+#: src/pages/AutomationsPage.tsx
+msgid "上一轮还没跑完，没有再开一轮"
+msgstr "上一轮还没跑完，没有再开一轮"
+
+#: src/pages/AutomationsPage.tsx
+msgid "上一轮还没跑完，等它做完再跑一次"
+msgstr "上一轮还没跑完，等它做完再跑一次"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "上一页"
@@ -966,6 +974,11 @@ msgstr "上传中…"
 #: src/lib/attachments.ts
 msgid "上传失败"
 msgstr "上传失败"
+
+#. placeholder {0}: formatDayTime(last.at, now)
+#: src/pages/AutomationsPage.tsx
+msgid "上次 {0}"
+msgstr "上次 {0}"
 
 #. placeholder {0}: w.note
 #: src/components/WaitContext.tsx
@@ -1016,7 +1029,9 @@ msgstr "下列同名记忆内容不同，已暂停自动引用。请核对后纠
 msgid "下发事项指令"
 msgstr "下发事项指令"
 
+#. placeholder {0}: formatRunTime(next, Date.now())
 #. placeholder {0}: formatRunTime(tr.next_run_at, triggersQ.dataUpdatedAt)
+#: src/components/TriggerDrawer.tsx
 #: src/pages/AutomationsPage.tsx
 msgid "下次 {0}"
 msgstr "下次 {0}"
@@ -1070,6 +1085,10 @@ msgstr "不可用"
 #: src/pages/ChannelsPage.tsx
 msgid "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 msgstr "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
+
+#: src/components/TriggerDrawer.tsx
+msgid "不指定"
+msgstr "不指定"
 
 #: src/pages/CapabilityList.tsx
 msgid "不支持"
@@ -1247,6 +1266,14 @@ msgstr "事项等待暂时无法读取，请刷新重试。"
 msgid "事项详情"
 msgstr "事项详情"
 
+#: src/lib/schedule.ts
+msgid "二"
+msgstr "二"
+
+#: src/lib/schedule.ts
+msgid "五"
+msgstr "五"
+
 #: src/pages/MissionsPage.tsx
 msgid "交付核验"
 msgstr "交付核验"
@@ -1274,6 +1301,10 @@ msgstr "人格"
 #: src/pages/ChatPage.tsx
 msgid "什么文件都行，单个不超过 32 MB"
 msgstr "什么文件都行，单个不超过 32 MB"
+
+#: src/components/TriggerDrawer.tsx
+msgid "什么时候跑"
+msgstr "什么时候跑"
 
 #: src/lib/permission.ts
 msgid "什么都不问，也不检查"
@@ -1423,9 +1454,17 @@ msgstr "代码改动"
 msgid "代码改动统一 Diff"
 msgstr "代码改动统一 Diff"
 
+#: src/pages/AutomationsPage.tsx
+msgid "以后不再运行。它跑过的对话都还在。"
+msgstr "以后不再运行。它跑过的对话都还在。"
+
 #: src/pages/MissionsPage.tsx
 msgid "任务"
 msgstr "任务"
+
+#: src/components/TriggerDrawer.tsx
+msgid "任务名称"
+msgstr "任务名称"
 
 #: src/pages/ExtensionCard.tsx
 msgid "任务结束 · 记录"
@@ -1646,10 +1685,6 @@ msgstr "例如，改用已发布的版本核对，先把差异告诉我。"
 msgid "例如，验证新版本的手机界面并回报结果。"
 msgstr "例如，验证新版本的手机界面并回报结果。"
 
-#: src/components/TriggerDrawer.tsx
-msgid "例如：ci-main"
-msgstr "例如：ci-main"
-
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "例如：Mac mini 或 devbox-gpu"
 msgstr "例如：Mac mini 或 devbox-gpu"
@@ -1855,6 +1890,14 @@ msgstr "偏好"
 msgid "偏好识别 · {0}"
 msgstr "偏好识别 · {0}"
 
+#: src/pages/AutomationsPage.tsx
+msgid "做完发到飞书私聊"
+msgstr "做完发到飞书私聊"
+
+#: src/components/TriggerDrawer.tsx
+msgid "做完后"
+msgstr "做完后"
+
 #: src/pages/ChannelsPage.tsx
 msgid "做的时候用表情示意，做完发一张卡片"
 msgstr "做的时候用表情示意，做完发一张卡片"
@@ -1976,6 +2019,10 @@ msgstr "全部设备刷新"
 #: src/pages/ProjectsPage.tsx
 msgid "全部项目"
 msgstr "全部项目"
+
+#: src/lib/schedule.ts
+msgid "六"
+msgstr "六"
 
 #. placeholder {0}: data.total
 #: src/components/ProjectDirectoryBrowser.tsx
@@ -2234,6 +2281,10 @@ msgstr "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾�
 msgid "准备项目关联建议"
 msgstr "准备项目关联建议"
 
+#: src/components/TriggerDrawer.tsx
+msgid "几点"
+msgstr "几点"
+
 #: src/pages/SkillCard.tsx
 msgid "出现不支持的目录"
 msgstr "出现不支持的目录"
@@ -2244,6 +2295,7 @@ msgid "分类器"
 msgstr "分类器"
 
 #: src/components/OwnerAsk.tsx
+#: src/components/TriggerDrawer.tsx
 msgid "分钟"
 msgstr "分钟"
 
@@ -2311,6 +2363,10 @@ msgid "刚才那句没有换执行器。是想让 {name} 来做吗？"
 msgstr "刚才那句没有换执行器。是想让 {name} 来做吗？"
 
 #: src/components/TriggerDrawer.tsx
+msgid "创建"
+msgstr "创建"
+
+#: src/components/TriggerDrawer.tsx
 msgid "创建中…"
 msgstr "创建中…"
 
@@ -2327,10 +2383,6 @@ msgstr "创建第一个项目"
 msgid "创建第一篇知识页面"
 msgstr "创建第一篇知识页面"
 
-#: src/components/TriggerDrawer.tsx
-msgid "创建触发器"
-msgstr "创建触发器"
-
 #: src/pages/ProfileSources.tsx
 msgid "初判"
 msgstr "初判"
@@ -2338,6 +2390,15 @@ msgstr "初判"
 #: src/components/MissionActions.tsx
 msgid "初始目标描述"
 msgstr "初始目标描述"
+
+#: src/pages/AutomationsPage.tsx
+msgid "删掉"
+msgstr "删掉"
+
+#. placeholder {0}: deleting?.name ?? ""
+#: src/pages/AutomationsPage.tsx
+msgid "删掉「{0}」？"
+msgstr "删掉「{0}」？"
 
 #: src/components/chat/WaitingMessage.tsx
 msgid "删除"
@@ -2385,6 +2446,10 @@ msgstr "到指定时间"
 #: src/components/chat/ModelRefused.tsx
 msgid "到模型页改"
 msgstr "到模型页改"
+
+#: src/components/TriggerDrawer.tsx
+msgid "到点后交给 Alex 做的事…"
+msgstr "到点后交给 Alex 做的事…"
 
 #: src/components/TriggerDrawer.tsx
 msgid "到点后由 Alex 自动运行。"
@@ -2438,10 +2503,6 @@ msgstr "前一句没送到，先停在这里"
 msgid "前往手动/高级配置"
 msgstr "前往手动/高级配置"
 
-#: src/pages/AutomationsPage.tsx
-msgid "前往渠道接入与管理"
-msgstr "前往渠道接入与管理"
-
 #: src/pages/ChannelsPage.tsx
 msgid "前往渠道管理"
 msgstr "前往渠道管理"
@@ -2475,10 +2536,6 @@ msgstr "加载中…"
 #: src/pages/ChatPage.tsx
 msgid "加载对话…"
 msgstr "加载对话…"
-
-#: src/pages/AutomationsPage.tsx
-msgid "加载触发器…"
-msgstr "加载触发器…"
 
 #: src/pages/NodesPage.tsx
 msgid "加载设备列表…"
@@ -2579,6 +2636,10 @@ msgstr "原计划"
 msgid "原设备"
 msgstr "原设备"
 
+#: src/pages/AutomationsPage.tsx
+msgid "去「渠道」页"
+msgstr "去「渠道」页"
+
 #: src/pages/SettingsPage.tsx
 msgid "去知识库管理"
 msgstr "去知识库管理"
@@ -2598,6 +2659,10 @@ msgstr "双模型摘要和已固定项优先写入档案。其余主题仅供核
 #: src/pages/ProfileSources.tsx
 msgid "反对"
 msgstr "反对"
+
+#: src/components/TriggerDrawer.tsx
+msgid "发到飞书私聊"
+msgstr "发到飞书私聊"
 
 #: src/pages/InstructionCard.tsx
 msgid "发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。"
@@ -2646,6 +2711,7 @@ msgstr "发送消息"
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/telemetry/BudgetCard.tsx
 #: src/components/TriggerDrawer.tsx
+#: src/pages/AutomationsPage.tsx
 #: src/pages/CapabilityList.tsx
 #: src/pages/ChannelsPage.tsx
 #: src/pages/InstructionCard.tsx
@@ -2710,6 +2776,10 @@ msgstr "只在 Alex 所在的这台机器上判断，原话不出去。"
 msgid "只在支持的私有上下文请求中按需加载，不会读取个人 Hooks。"
 msgstr "只在支持的私有上下文请求中按需加载，不会读取个人 Hooks。"
 
+#: src/components/TriggerDrawer.tsx
+msgid "只在网页看"
+msgstr "只在网页看"
+
 #: src/pages/AppearanceCard.tsx
 msgid "只影响这个浏览器，手机和电脑可以不一样。"
 msgstr "只影响这个浏览器，手机和电脑可以不一样。"
@@ -2745,6 +2815,11 @@ msgstr "只读扫描所选设备的已授权目录，更新共用清单。保留
 #: src/pages/MissionsPage.tsx
 msgid "只调整归属，不会启动任务或发送消息。"
 msgstr "只调整归属，不会启动任务或发送消息。"
+
+#: src/components/TriggerDrawer.tsx
+#: src/lib/schedule.ts
+msgid "只跑一次"
+msgstr "只跑一次"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "只需目标设备已安装 git 与 Go 1.27+，无需 Node.js："
@@ -2834,16 +2909,6 @@ msgstr "合并到 {0}"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "合并失败：{0}"
 msgstr "合并失败：{0}"
-
-#: src/components/TriggerDrawer.tsx
-msgid "合并键"
-msgstr "合并键"
-
-#. placeholder {0}: tr.coalesce_key
-#. placeholder {1}: tr.coalesced_count > 0 ? t`（已合并 ${tr.coalesced_count}）` : ""
-#: src/pages/AutomationsPage.tsx
-msgid "合并键 {0}{1}"
-msgstr "合并键 {0}{1}"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
@@ -2949,6 +3014,19 @@ msgstr "启用技能"
 msgid "启用配置"
 msgstr "启用配置"
 
+#. placeholder {0}: dayName(day)
+#: src/components/TriggerDrawer.tsx
+msgid "周{0}"
+msgstr "周{0}"
+
+#: src/components/TriggerDrawer.tsx
+msgid "周一到周五"
+msgstr "周一到周五"
+
+#: src/components/TriggerDrawer.tsx
+msgid "周几"
+msgstr "周几"
+
 #: src/components/telemetry/UsageKpis.tsx
 msgid "命中率按缓存读取量除以总输入量计算。首条按会话首次上报区分，单轮可能上报多次。"
 msgstr "命中率按缓存读取量除以总输入量计算。首条按会话首次上报区分，单轮可能上报多次。"
@@ -2991,9 +3069,17 @@ msgstr "和这次动手之前比"
 msgid "和选的不完全一样"
 msgstr "和选的不完全一样"
 
+#: src/components/TriggerDrawer.tsx
+msgid "哪一天"
+msgstr "哪一天"
+
 #: src/pages/ModelsPage.tsx
 msgid "哪台设备上的哪个执行器出了问题，就只停用那一个，别的照常用。点任意一格看详情和它有哪些模型。"
 msgstr "哪台设备上的哪个执行器出了问题，就只停用那一个，别的照常用。点任意一格看详情和它有哪些模型。"
+
+#: src/lib/schedule.ts
+msgid "四"
+msgstr "四"
 
 #: src/pages/MissionsPage.tsx
 msgid "回到对话"
@@ -3059,6 +3145,10 @@ msgstr "在「{0}」那台设备的终端里运行，会回到原来的目录接
 #: src/pages/ChannelsPage.tsx
 msgid "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"
 msgstr "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"
+
+#: src/pages/AutomationsPage.tsx
+msgid "在「渠道」页连接和管理飞书。"
+msgstr "在「渠道」页连接和管理飞书。"
 
 #: src/pages/OverviewPage.tsx
 msgid "在下方交代新目标，或点开一栏查看具体进展。"
@@ -3261,6 +3351,7 @@ msgid "多层模型档位"
 msgstr "多层模型档位"
 
 #: src/components/OwnerAsk.tsx
+#: src/components/TriggerDrawer.tsx
 msgid "天"
 msgstr "天"
 
@@ -3350,7 +3441,6 @@ msgstr "完整模型目录"
 msgid "定位回复"
 msgstr "定位回复"
 
-#: src/pages/AutomationsPage.tsx
 #: src/pages/OverviewPage.tsx
 msgid "定时与触发器"
 msgstr "定时与触发器"
@@ -3483,6 +3573,7 @@ msgid "将这段对话归入一个已有事项，或转为新事项。关联不�
 msgstr "将这段对话归入一个已有事项，或转为新事项。关联不会启动执行。"
 
 #: src/components/OwnerAsk.tsx
+#: src/components/TriggerDrawer.tsx
 msgid "小时"
 msgstr "小时"
 
@@ -3583,6 +3674,15 @@ msgstr "展开输入框高度"
 #: src/shell/Shell.tsx
 msgid "工作"
 msgstr "工作"
+
+#: src/components/TriggerDrawer.tsx
+msgid "工作日"
+msgstr "工作日"
+
+#. placeholder {0}: p.time
+#: src/lib/schedule.ts
+msgid "工作日 {0}"
+msgstr "工作日 {0}"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "工作树"
@@ -3744,16 +3844,17 @@ msgid "已创建"
 msgstr "已创建"
 
 #: src/components/TriggerDrawer.tsx
-msgid "已创建触发器"
-msgstr "已创建触发器"
+msgid "已创建定时任务"
+msgstr "已创建定时任务"
 
 #: src/pages/OverviewPage.tsx
 msgid "已删掉，没有发出"
 msgstr "已删掉，没有发出"
 
+#. placeholder {0}: tr.name
 #: src/pages/AutomationsPage.tsx
-msgid "已删除触发器"
-msgstr "已删除触发器"
+msgid "已删掉「{0}」"
+msgstr "已删掉「{0}」"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "已到复核日期，请核对当前偏好"
@@ -3883,13 +3984,13 @@ msgstr "已开启自动导入，只添加此后新发现的仓库。"
 msgid "已归档"
 msgstr "已归档"
 
+#: src/pages/AutomationsPage.tsx
+msgid "已恢复"
+msgstr "已恢复"
+
 #: src/pages/KnowledgePage.tsx
 msgid "已恢复原记录"
 msgstr "已恢复原记录"
-
-#: src/pages/AutomationsPage.tsx
-msgid "已恢复触发器"
-msgstr "已恢复触发器"
 
 #: src/pages/CapabilityList.tsx
 msgid "已手动导入"
@@ -3922,10 +4023,6 @@ msgstr "已拒绝"
 #: src/components/OwnerList.tsx
 msgid "已拒绝「{0}」"
 msgstr "已拒绝「{0}」"
-
-#: src/pages/AutomationsPage.tsx
-msgid "已按 coalesce_key 合并本次触发"
-msgstr "已按 coalesce_key 合并本次触发"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "已换行"
@@ -4150,6 +4247,10 @@ msgstr "已触发预算护栏自动暂停"
 msgid "已识别 Bot："
 msgstr "已识别 Bot："
 
+#: src/pages/AutomationsPage.tsx
+msgid "已跑完"
+msgstr "已跑完"
+
 #: src/components/chat/threadActivity.ts
 #: src/pages/OverviewPage.tsx
 msgid "已转交终端"
@@ -4243,6 +4344,11 @@ msgstr "开始执行"
 msgid "开始扫描"
 msgstr "开始扫描"
 
+#. placeholder {0}: res.trigger.name
+#: src/pages/AutomationsPage.tsx
+msgid "开始运行「{0}」"
+msgstr "开始运行「{0}」"
+
 #: src/pages/AutomationsPage.tsx
 #: src/pages/OverviewPage.tsx
 #: src/shell/Shell.tsx
@@ -4328,11 +4434,6 @@ msgstr "当前工作目录: {displayLabel}"
 #: src/components/models/CatalogDialog.tsx
 msgid "当前执行器暂未上报模型目录。"
 msgstr "当前执行器暂未上报模型目录。"
-
-#. placeholder {0}: feishuStQ.data?.mode || "ws"
-#: src/pages/AutomationsPage.tsx
-msgid "当前模式：<0>{0}</0>"
-msgstr "当前模式：<0>{0}</0>"
 
 #: src/pages/NodesPage.tsx
 msgid "当前没有在线设备"
@@ -4839,10 +4940,6 @@ msgstr "扫描设置"
 msgid "扫码 / 一键创建（推荐）"
 msgstr "扫码 / 一键创建（推荐）"
 
-#: src/pages/AutomationsPage.tsx
-msgid "扫码一键创建、OpenLark WebSocket 长连接与 Vault 凭证管理已收口至独立「渠道」页面。"
-msgstr "扫码一键创建、OpenLark WebSocket 长连接与 Vault 凭证管理已收口至独立「渠道」页面。"
-
 #: src/pages/ChannelsPage.tsx
 msgid "扫码后若租户所属区域不同，会自动切换对应域名。"
 msgstr "扫码后若租户所属区域不同，会自动切换对应域名。"
@@ -5342,10 +5439,6 @@ msgstr "支持单一 Alex JSON 清单、只含 alex-extension.json 的 ZIP、受
 msgid "支持工具挂载"
 msgstr "支持工具挂载"
 
-#: src/pages/AutomationsPage.tsx
-msgid "支持手机扫码一键建应用、手动 3 步引导及连通性测试；外部文本自动以随机 nonce 包裹防注入。"
-msgstr "支持手机扫码一键建应用、手动 3 步引导及连通性测试；外部文本自动以随机 nonce 包裹防注入。"
-
 #: src/components/models/ExecSheet.tsx
 msgid "支持的推理强度 (Effort)"
 msgstr "支持的推理强度 (Effort)"
@@ -5525,15 +5618,15 @@ msgstr "新建企业自建应用并开启「机器人」能力"
 msgid "新建会话"
 msgstr "新建会话"
 
+#: src/components/TriggerDrawer.tsx
+#: src/pages/AutomationsPage.tsx
+msgid "新建定时任务"
+msgstr "新建定时任务"
+
 #: src/components/chat/ThreadListRail.tsx
 #: src/pages/ChatPage.tsx
 msgid "新建对话"
 msgstr "新建对话"
-
-#: src/components/TriggerDrawer.tsx
-#: src/pages/AutomationsPage.tsx
-msgid "新建触发器"
-msgstr "新建触发器"
 
 #: src/pages/KnowledgePage.tsx
 msgid "新建页面"
@@ -5602,6 +5695,10 @@ msgstr "无法加载能力矩阵：{0}"
 msgid "无自定义技能"
 msgstr "无自定义技能"
 
+#: src/lib/schedule.ts
+msgid "日"
+msgstr "日"
+
 #: src/pages/AutomationsPage.tsx
 msgid "日常主力"
 msgstr "日常主力"
@@ -5618,6 +5715,10 @@ msgstr "时序图"
 msgid "时长"
 msgstr "时长"
 
+#: src/components/TriggerDrawer.tsx
+msgid "时间单位"
+msgstr "时间单位"
+
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/ThreadListRail.tsx
 msgid "时间线"
@@ -5629,6 +5730,7 @@ msgid "明天"
 msgstr "明天"
 
 #: src/components/chat/chatUtils.ts
+#: src/components/models/modelUtils.ts
 msgid "昨天"
 msgstr "昨天"
 
@@ -5708,10 +5810,6 @@ msgstr "暂无空闲且未关联的对话"
 #: src/pages/ProfileSources.tsx
 msgid "暂无符合条件的会话内容。"
 msgstr "暂无符合条件的会话内容。"
-
-#: src/pages/AutomationsPage.tsx
-msgid "暂无触发器"
-msgstr "暂无触发器"
 
 #: src/components/telemetry/UsageKpis.tsx
 msgid "暂无记录"
@@ -6374,7 +6472,7 @@ msgstr "根目录 /"
 msgid "档位"
 msgstr "档位"
 
-#. placeholder {0}: tr.tier || "fast"
+#. placeholder {0}: tiers.find((x) => x.id === (tr.tier || "fast"))?.name ?? (tr.tier || "fast")
 #: src/pages/AutomationsPage.tsx
 msgid "档位 {0}"
 msgstr "档位 {0}"
@@ -6548,6 +6646,7 @@ msgstr "正在停止。"
 msgid "正在写"
 msgstr "正在写"
 
+#: src/pages/AutomationsPage.tsx
 #: src/pages/MissionsPage.tsx
 msgid "正在加载…"
 msgstr "正在加载…"
@@ -6713,9 +6812,28 @@ msgstr "每 60 秒检查一次。一小时仍未满足时询问你，条件先�
 msgid "每一档权限和推理强度，各执行器实际用什么、会怎么做。做不到的标着降级。"
 msgstr "每一档权限和推理强度，各执行器实际用什么、会怎么做。做不到的标着降级。"
 
+#. placeholder {0}: WEEK.filter((d) => p.days.includes(d)).map(dayName).join(t`、`)
+#. placeholder {1}: p.time
+#: src/lib/schedule.ts
+msgid "每周{0} {1}"
+msgstr "每周{0} {1}"
+
+#: src/components/TriggerDrawer.tsx
+msgid "每周几"
+msgstr "每周几"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "每周复查"
 msgstr "每周复查"
+
+#: src/components/TriggerDrawer.tsx
+msgid "每天"
+msgstr "每天"
+
+#. placeholder {0}: p.time
+#: src/lib/schedule.ts
+msgid "每天 {0}"
+msgstr "每天 {0}"
 
 #. placeholder {0}: data.meter.limit
 #: src/pages/KnowledgePatrol.tsx
@@ -6778,6 +6896,25 @@ msgstr "每次新开一条"
 msgid "每次运行"
 msgstr "每次运行"
 
+#. placeholder {0}: p.amount
+#: src/lib/schedule.ts
+msgid "每隔 {0} 分钟"
+msgstr "每隔 {0} 分钟"
+
+#. placeholder {0}: p.amount
+#: src/lib/schedule.ts
+msgid "每隔 {0} 天"
+msgstr "每隔 {0} 天"
+
+#. placeholder {0}: p.amount
+#: src/lib/schedule.ts
+msgid "每隔 {0} 小时"
+msgstr "每隔 {0} 小时"
+
+#: src/components/TriggerDrawer.tsx
+msgid "每隔多久"
+msgstr "每隔多久"
+
 #: src/components/nodes/NodeVersion.tsx
 msgid "比 Alex 新"
 msgstr "比 Alex 新"
@@ -6823,6 +6960,16 @@ msgstr "没做完：{0}。{1}。"
 #: src/pages/ProgressPage.tsx
 msgid "没做完就断了，可以接着说"
 msgstr "没做完就断了，可以接着说"
+
+#. placeholder {0}: last.words
+#: src/pages/AutomationsPage.tsx
+msgid "没做成：{0}"
+msgstr "没做成：{0}"
+
+#. placeholder {0}: deleteMut.error.message
+#: src/pages/AutomationsPage.tsx
+msgid "没删掉：{0}"
+msgstr "没删掉：{0}"
 
 #: src/pages/OverviewPage.tsx
 msgid "没发出"
@@ -7025,6 +7172,11 @@ msgstr "没读到模型"
 msgid "没读到群列表：{0}"
 msgstr "没读到群列表：{0}"
 
+#. placeholder {0}: e.message
+#: src/pages/AutomationsPage.tsx
+msgid "没跑成：{0}"
+msgstr "没跑成：{0}"
+
 #: src/components/Unheard.tsx
 msgid "没送到：{why}"
 msgstr "没送到：{why}"
@@ -7216,10 +7368,6 @@ msgstr "滚动到最新消息"
 #: src/components/telemetry/OpsCards.tsx
 msgid "点「立即巡检」看一遍，结果列在这里。"
 msgstr "点「立即巡检」看一遍，结果列在这里。"
-
-#: src/pages/AutomationsPage.tsx
-msgid "点击下方按钮配置定时巡检或单次任务。"
-msgstr "点击下方按钮配置定时巡检或单次任务。"
 
 #: src/components/TierComposerBar.tsx
 msgid "点击为当前消息做单次覆盖（不改动全局档位）"
@@ -7472,6 +7620,10 @@ msgstr "看全部进度"
 msgid "看图"
 msgstr "看图"
 
+#: src/pages/AutomationsPage.tsx
+msgid "看对话"
+msgstr "看对话"
+
 #: src/components/chat/MarkdownMessage.tsx
 msgid "看整张"
 msgstr "看整张"
@@ -7483,6 +7635,10 @@ msgstr "看源码"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "看细节"
 msgstr "看细节"
+
+#: src/pages/AutomationsPage.tsx
+msgid "看结果"
+msgstr "看结果"
 
 #: src/components/OwnerAsk.tsx
 msgid "看过以后再按一次，这句就交给现在这一版。"
@@ -7541,6 +7697,10 @@ msgstr "确认删除设备「{0}」？"
 #: src/pages/KnowledgePatrol.tsx
 msgid "确认加入画像"
 msgstr "确认加入画像"
+
+#: src/pages/AutomationsPage.tsx
+msgid "确认原来那台电脑不再运行它们，再逐个点「恢复」，免得同一件事做两遍。"
+msgstr "确认原来那台电脑不再运行它们，再逐个点「恢复」，免得同一件事做两遍。"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "确认发起分析"
@@ -7612,10 +7772,6 @@ msgstr "确认清理"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "确认清理隔离工作树？"
 msgstr "确认清理隔离工作树？"
-
-#: src/pages/AutomationsPage.tsx
-msgid "确认目标环境安全后，请手动点击「恢复」才会重新按时间运行。"
-msgstr "确认目标环境安全后，请手动点击「恢复」才会重新按时间运行。"
 
 #. placeholder {0}: regSession.user_code
 #: src/pages/ChannelsPage.tsx
@@ -7703,6 +7859,10 @@ msgstr "立即检查"
 #: src/components/telemetry/OpsCards.tsx
 msgid "立即巡检"
 msgstr "立即巡检"
+
+#: src/pages/AutomationsPage.tsx
+msgid "立即运行"
+msgstr "立即运行"
 
 #: src/pages/ChannelsPage.tsx
 msgid "立即重连"
@@ -7877,10 +8037,6 @@ msgstr "管理项目与目录 ↗"
 msgid "类图"
 msgstr "类图"
 
-#: src/components/TriggerDrawer.tsx
-msgid "类型"
-msgstr "类型"
-
 #: src/pages/ConnectorCard.tsx
 msgid "粘贴一个 Claude JSON 或 Codex TOML 服务。请移除密钥和请求头，改用环境变量名。只保存名称、类型和配置摘要。"
 msgstr "粘贴一个 Claude JSON 或 Codex TOML 服务。请移除密钥和请求头，改用环境变量名。只保存名称、类型和配置摘要。"
@@ -8034,6 +8190,10 @@ msgstr "编辑了文件"
 msgid "编辑关联"
 msgstr "编辑关联"
 
+#: src/components/TriggerDrawer.tsx
+msgid "编辑定时任务"
+msgstr "编辑定时任务"
+
 #: src/pages/NodeDetailPage.tsx
 msgid "编辑标签"
 msgstr "编辑标签"
@@ -8047,10 +8207,6 @@ msgstr "编辑档位 {0}"
 #: src/components/models/TierSheet.tsx
 msgid "编辑档位：{0}"
 msgstr "编辑档位：{0}"
-
-#: src/components/TriggerDrawer.tsx
-msgid "编辑触发器"
-msgstr "编辑触发器"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "编辑设备能力标签"
@@ -8198,6 +8354,10 @@ msgstr "自定义 Workdir 路径"
 msgid "自定义地址"
 msgstr "自定义地址"
 
+#: src/components/TriggerDrawer.tsx
+msgid "自己写表达式"
+msgstr "自己写表达式"
+
 #: src/components/telemetry/OpsCards.tsx
 msgid "自检"
 msgstr "自检"
@@ -8261,38 +8421,13 @@ msgstr "解绑"
 msgid "解除关联"
 msgstr "解除关联"
 
-#: src/pages/AutomationsPage.tsx
-msgid "触发"
-msgstr "触发"
-
-#: src/components/TriggerDrawer.tsx
-msgid "触发后自动派发给 Alex 的指令…"
-msgstr "触发后自动派发给 Alex 的指令…"
-
-#: src/components/TriggerDrawer.tsx
-msgid "触发器名称"
-msgstr "触发器名称"
-
-#: src/pages/AutomationsPage.tsx
-msgid "触发器已执行"
-msgstr "触发器已执行"
-
-#: src/components/TriggerDrawer.tsx
-msgid "触发器档位"
-msgstr "触发器档位"
-
-#: src/components/TriggerDrawer.tsx
-msgid "触发器类型"
-msgstr "触发器类型"
-
-#. placeholder {0}: e.message
-#: src/pages/AutomationsPage.tsx
-msgid "触发失败: {0}"
-msgstr "触发失败: {0}"
-
 #: src/pages/ProjectRepositories.tsx
 msgid "让 Agent 归纳"
 msgstr "让 Agent 归纳"
+
+#: src/pages/AutomationsPage.tsx
+msgid "让 Alex 每天早上写份晨报，或者到点提醒你一次。"
+msgstr "让 Alex 每天早上写份晨报，或者到点提醒你一次。"
 
 #: src/components/telemetry/Breakdown.tsx
 msgid "记录"
@@ -8916,6 +9051,10 @@ msgstr "还有话就到对话里说。"
 msgid "还没做完"
 msgstr "还没做完"
 
+#: src/components/TriggerDrawer.tsx
+msgid "还没填完"
+msgstr "还没填完"
+
 #: src/pages/ProjectsPage.tsx
 msgid "还没有事项。可以直接关联已有事项，原对话会一起显示。"
 msgstr "还没有事项。可以直接关联已有事项，原对话会一起显示。"
@@ -8939,6 +9078,10 @@ msgstr "还没有关联对话。可关联本人已有讨论，也可在推进时
 #: src/pages/RepositoriesPage.tsx
 msgid "还没有发现仓库"
 msgstr "还没有发现仓库"
+
+#: src/pages/AutomationsPage.tsx
+msgid "还没有定时任务"
+msgstr "还没有定时任务"
 
 #: src/pages/OverviewPage.tsx
 msgid "还没有对话"
@@ -9500,6 +9643,10 @@ msgstr "限流恢复中"
 msgid "限流暂停"
 msgstr "限流暂停"
 
+#: src/components/TriggerDrawer.tsx
+msgid "隔多久"
+msgstr "隔多久"
+
 #: src/pages/InstructionCard.tsx
 msgid "需先配置飞书本人身份。"
 msgstr "需先配置飞书本人身份。"
@@ -9528,9 +9675,15 @@ msgstr "需要我时发私聊"
 msgid "页面刷新时还没传完，请重新添加"
 msgstr "页面刷新时还没传完，请重新添加"
 
+#: src/pages/AutomationsPage.tsx
 #: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
 #: src/shell/Shell.tsx
+msgid "项目"
+msgstr "项目"
+
+#: src/components/TriggerDrawer.tsx
+msgctxt "表单"
 msgid "项目"
 msgstr "项目"
 
@@ -9650,6 +9803,10 @@ msgstr "飞书机器人"
 #: src/pages/SettingsPage.tsx
 msgid "飞书私聊 · {0} · 群聊不披露"
 msgstr "飞书私聊 · {0} · 群聊不披露"
+
+#: src/components/TriggerDrawer.tsx
+msgid "飞书私聊还没接通，接通前只在网页看得到。到<0>「渠道」页</0>接上。"
+msgstr "飞书私聊还没接通，接通前只在网页看得到。到<0>「渠道」页</0>接上。"
 
 #: src/pages/OverviewPage.tsx
 msgid "飞书运行中"

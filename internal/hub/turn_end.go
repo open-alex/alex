@@ -37,7 +37,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		return err
 	}
 	if settled {
-		return nil
+		return endLeft(ctx, h, ev, commandID(meta.ID, meta.Command))
 	}
 	st := domain.SessionCompleted
 	thStatus := "completed"

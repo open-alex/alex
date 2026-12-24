@@ -173,9 +173,7 @@ func TestEveryEntranceFollowsTheSettings(t *testing.T) {
 			}
 		},
 		"schedule": func(t *testing.T, h *Hub) {
-			if _, err := h.fireTrigger(t.Context(), domain.Trigger{ID: "tr", Name: "日报", Prompt: "写日报", Tier: "workhorse"}, "schedule"); err != nil {
-				t.Fatal(err)
-			}
+			comesDue(t, h, newTask(t, h, nil))
 		},
 	}
 	for name, say := range entrances {

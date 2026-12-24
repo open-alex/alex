@@ -137,8 +137,23 @@ func endHere(ctx context.Context, h *Hub, d store.Delivery, p map[string]any) er
 }
 
 // reconcileStops runs on every device report, before anything else decides
-// about its turns: what the owner stopped is neither continued nor unknown.
+// about its turns: what the owner stopped is neither continued nor unknown, and
+// what another device does by now is not done twice.
 func reconcileStops(ctx context.Context, h *Hub, node domain.NodeID, active []domain.SessionID) {
+	stop := func(id domain.SessionID) {
+		_ = h.nodes.SendInterrupt(ctx, node, protocol.InterruptTurnParams{CommandID: domain.NewID("cmd"), SessionID: id, Reason: "repeat"})
+	}
+	for _, id := range active {
+		if _, err := h.store.LeftTurn(ctx, id); err == nil {
+			stop(id)
+		}
+	}
+	left, _ := h.store.LeftTurns(ctx, node)
+	for _, it := range left {
+		if !slices.Contains(active, it.SessionID) {
+			_ = closeLeft(ctx, h, it)
+		}
+	}
 	list, err := h.store.OpenDeliveries(ctx)
 	if err != nil {
 		return
@@ -149,7 +164,7 @@ func reconcileStops(ctx context.Context, h *Hub, node domain.NodeID, active []do
 			continue
 		}
 		if slices.Contains(active, it.SessionID) {
-			_ = h.nodes.SendInterrupt(ctx, node, protocol.InterruptTurnParams{CommandID: domain.NewID("cmd"), SessionID: it.SessionID, Reason: "repeat"})
+			stop(it.SessionID)
 			continue
 		}
 		h.mu.Lock()

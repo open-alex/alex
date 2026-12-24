@@ -85,7 +85,7 @@ for (const width of [1440, 390])
       await expect(list).not.toContainText(
         /0001-01-01|thread_id|mis_|thr_|condition/,
       );
-      for (const n of ["启用", "触发", "停用", "删除"])
+      for (const n of ["启用", "立即运行", "停用", "删除"])
         await expect(list.getByRole("button", { name: n })).toHaveCount(0);
       await capture(page, "automatic-wait");
       await page.goto("/progress?show=waiting");
