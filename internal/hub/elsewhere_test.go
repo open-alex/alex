@@ -42,13 +42,16 @@ func TestAConversationDoesNotWaitForADeviceThatIsAway(t *testing.T) {
 		t.Fatalf("%+v\n%+v", res, cmd)
 	}
 	const stay = "在 macbook-pro 上做的文件还留在那边"
-	if said := openThread(t, h, big.ThreadID).said(); !strings.Contains(said, "macbook-pro 不在线，换到了 mac") || strings.Contains(said, stay) {
+	if said := openThread(t, h, big.ThreadID).said(); !strings.Contains(said, "macbook-pro 不在线，换到了 mac") || strings.Contains(said+cmd.LedgerBlock, stay) || strings.Contains(cmd.LedgerBlock, "要等 macbook-pro 连上") {
 		t.Fatal(said)
 	}
 	mac.rest(1)
 	atHome(t, h, "图里标题放大", nil) // needs no directory at all
 	if cmd = mac.rest(2); cmd.ThreadID != drawn.ThreadID {
 		t.Fatalf("%+v", cmd)
+	}
+	if !strings.Contains(cmd.LedgerBlock, "要等 macbook-pro 连上") {
+		t.Fatal(cmd.LedgerBlock)
 	}
 	if said := openThread(t, h, drawn.ThreadID).said(); !strings.Contains(said, stay) {
 		t.Fatal(said)
