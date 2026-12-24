@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -22,11 +23,13 @@ func (h *Hub) Speak(ctx context.Context) {
 // is not the same as the owner having chosen to be asked.
 func (h *Hub) GetRuntimeConfig(ctx context.Context) domain.RuntimeConfig {
 	raw, err := h.store.GetSystemState(ctx, runtimeConfigKey)
-	if err != nil || strings.TrimSpace(raw) == "" {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && strings.TrimSpace(raw) == "" {
 		return domain.RuntimeConfig{}
 	}
 	var cfg domain.RuntimeConfig
-	_ = json.Unmarshal([]byte(raw), &cfg)
+	if err != nil || json.Unmarshal([]byte(raw), &cfg) != nil {
+		cfg.DefaultPermission = string(domain.PermDefault) // nobody knows what he chose, so Alex asks
+	}
 	if cfg.DefaultPermission != "" {
 		tier := domain.NormalizePermissionMode(domain.PermissionMode(cfg.DefaultPermission))
 		if tier == domain.PermPlan { // Alex uses it by itself, nobody can choose it for everything
