@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 
@@ -704,7 +704,7 @@ for (const width of [1440, 390])
       const online = async () => (await (await request.get("/api/v1/status", { headers })).json()).nodes_online;
       const own = join(hubHome, "laptop");
       await mkdir(own);
-      const laptop = spawn(process.env.UX_BIN, ["node", "up", "--hub-url", site.hub, "--name", "laptop", "--harnesses", "fake", "--token", await pair(request, "laptop")],
+      const laptop = spawn(resolve(process.env.UX_BIN || "./bin/alex"), ["node", "up", "--hub-url", site.hub, "--name", "laptop", "--harnesses", "fake", "--token", await pair(request, "laptop")],
         { cwd: own, env: { PATH: process.env.PATH, HOME: own, ALEX_HOME: own, TMPDIR: tmpdir() }, stdio: "ignore" });
       let id;
       try {
