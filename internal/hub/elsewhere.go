@@ -42,6 +42,9 @@ func firstFit(ctx context.Context, h *Hub, req *SendRequest, try func() error) e
 		return err
 	}
 	if p.others && !p.named && !h.nodes.IsOnline(p.first()) {
+		if _, err := h.nodes.SelectNode(ctx, domain.NodeID(req.NodeName), "", req.Labels, nil); errors.As(err, &short) {
+			return err // to wait for the first would lead nowhere, it has no such label either
+		}
 		return unfit{say.T("%s，别的在线设备也做不了。等它连上后再发一次", p.why)}
 	}
 	return first

@@ -208,7 +208,7 @@ func TestOtherConditionsStillHold(t *testing.T) {
 	}
 	air.rest(1)
 	body := map[string]any{"prompt": "截图", "tier": "workhorse", "harness": "agy", "labels": map[string]string{"display": "no"}}
-	if got := refusedAt(t, h, body); !strings.Contains(got, "mac 不在线，别的在线设备也做不了") {
+	if got := refusedAt(t, h, body); !strings.Contains(got, "没有带「display=no」标签的设备") { // mac has no such label either
 		t.Error(got)
 	}
 	for _, more := range []map[string]any{{"labels": map[string]string{"display": "yes"}}, {"isolation": "L1"}} {
@@ -731,6 +731,26 @@ func TestTheOtherDeviceCannotDoItEither(t *testing.T) {
 			mac.drop()
 			if got := toldNo(t, h, name, "", "把日志采样率调低"); !strings.Contains(got, "mac 不在线，别的在线设备也做不了。等它连上后再发一次") {
 				t.Fatal(got)
+			}
+		})
+	}
+}
+
+// The device of the project is away and lacks the label too, so to wait for it would
+// lead nowhere. Only one that has it is waited for.
+func TestALabelTheFirstDeviceLacksIsNotWaitedFor(t *testing.T) {
+	for name, tc := range map[string]struct {
+		label, want string
+	}{
+		"只有 air 有，它也不在线": {"yes", "带「gpu=yes」标签的 air 不在线。等它连上后再发一次"},
+		"谁都没有":           {"no", "没有带「gpu=no」标签的设备"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, mac, _ := twoDesks(t)
+			newStopDevice(t, h, "air", func(_ *stopDevice, n *domain.Node) { n.Labels = map[string]string{"gpu": "yes"} }).drop()
+			mac.drop()
+			if got := refusedAt(t, h, map[string]any{"prompt": "跑一下评测", "tier": "workhorse", "labels": map[string]string{"gpu": tc.label}}); !strings.Contains(got, tc.want) {
+				t.Error(got)
 			}
 		})
 	}
