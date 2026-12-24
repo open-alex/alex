@@ -655,7 +655,7 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 		AND NOT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND (status IN ('pending','in_flight') OR source='mission' AND status='needs_review' OR delivery IN ('queued','sent')))
 		AND NOT EXISTS(SELECT 1 FROM threads WHERE mission_id=? AND status IN ('starting','running','queued','waiting_approval'))
 		ORDER BY i.rowid DESC LIMIT 1`, mid, c.Thread, mid, mid).Scan(&status, &delivery, &author, &reply)
-	over := []string{"done", "failed", "interrupted"}
+	over := []string{"done", "failed", "interrupted", "needs_review"} // the last if its device lost it
 	if err != nil || !slices.Contains(over, status) || (delivery != "" && !slices.Contains(over, delivery)) {
 		return false
 	}

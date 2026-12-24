@@ -205,6 +205,54 @@ func TestAQuestionTheDeviceLost(t *testing.T) {
 	s.goesOn(tid, mid)
 }
 
+// A turn that may only read is not even asked about. The goal is back where it was
+// right away, and does not look as if something still ran.
+func TestAReadOnlyQuestionTheDeviceLost(t *testing.T) {
+	for name, st := range map[string]struct{ end, verdict, text string }{
+		"没做完":  {"failed", "", "login.go 改了还没有检查和提交"},
+		"没法检查": {"done", "review", "独立检查尚未通过"},
+		"正在检查": {"done", "", "正在独立检查"},
+		"等确认":  {"done", "passed", "执行结果待核对"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+			s.edit("login.go", "2")
+			s.checks(st.verdict)
+			s.ends(turn, st.end)
+			s.checks("")
+			before := s.control(mid)
+			_, turn = s.says(tid, "做到哪了", map[string]any{"permission_mode": "plan"})
+			s.loses(turn)
+			if c := s.control(mid); c.Phase != before.Phase || c.Asked != before.Asked || c.Detail != before.Detail {
+				t.Errorf("停在 %s（%s），之前是 %s（%s）", c.Phase, c.Detail, before.Phase, before.Detail)
+			}
+			if _, _, detail, _ := s.shows(mid); !strings.Contains(detail, st.text) {
+				t.Errorf("显示的是 %s", detail)
+			}
+			s.goesOn(tid, mid)
+		})
+	}
+}
+
+// A conversation without a goal has nothing to remember such a turn by. It says
+// that it broke off, and the next turn of the same session tells of both.
+func TestATurnOfNoGoalThatTheDeviceLost(t *testing.T) {
+	s := newSite(t)
+	tid := atHome(t, s.h, "把标题改短", nil).ThreadID
+	s.settle()
+	s.edit("title.go", "2")
+	s.loses(s.running())
+	s.ends(s.turn(tid, "接着做"), "done")
+	s.wants(mustThread(t, s.h, tid).MissionID, "正在做", "checking", "正在独立检查")
+	s.checks("passed")
+	s.settle()
+	if left := s.left(); len(left) > 0 {
+		t.Fatalf("%v 还没提交", left)
+	}
+}
+
 // Such a turn is over for a small thing as well, which ends with its files
 // although nobody ever learns how the turn did.
 func TestASmallThingEndsAfterALostTurn(t *testing.T) {

@@ -393,16 +393,21 @@ func (w *world) works(turn *aTurn) {
 	if edits {
 		w.touches()
 	}
+	// Without a goal there is nothing to ask the device for. The next turn of the
+	// session says it then.
+	mid := mustThread(w.t, w.h, turn.cmd.ThreadID).MissionID
+	open := mid != "" && missionStatus(w.t, w.h, mid) == domain.MissionActive
 	if w.up && how == "done" && w.chance(8) {
 		w.note("设备重启，那一轮没了，改了东西=%v", edits)
 		w.loses(turn)
-		w.enters(turn)
+		if open {
+			w.enters(turn)
+		} else {
+			w.look()
+		}
 		return
 	}
-	// Without a goal there is nothing to ask it for. The next turn of the
-	// conversation says it then.
-	mid := mustThread(w.t, w.h, turn.cmd.ThreadID).MissionID
-	mute := mid != "" && missionStatus(w.t, w.h, mid) == domain.MissionActive && w.chance(10)
+	mute := open && w.chance(10)
 	stuck := mute && w.chance(50)
 	w.note("那一轮%s，改了东西=%v，没上报=%v，问也问不到=%v", how, edits, mute, stuck)
 	w.mu.Lock()
