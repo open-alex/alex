@@ -213,7 +213,7 @@ test("飞书里派不出去时，原消息下写明原因和下一步，弄好�
     expect(replies("om_lost")).toHaveLength(1);
     expect((await (await request.get("/api/v1/threads")).json()).threads).toHaveLength(1);
     await page.goto("/c/" + done.thread_id);
-    await expect(page.locator("main").getByText(task, { exact: true })).toBeVisible();
+    await expect(page.locator("[data-user-message]").last()).toHaveText(task);
   } finally {
     mock.close();
   }
