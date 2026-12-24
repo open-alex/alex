@@ -242,19 +242,26 @@ func TestOwnerHearsOfARunThatHoldsUpItsTask(t *testing.T) {
 	}
 }
 
-// A press of the button is still going when eight o'clock comes. The device drops
+// A press of the button, or its last time, is still going when eight o'clock comes. The device drops
 // off as that one ends. Eight o'clock is not lost with it.
 func TestTimeThatCameDuringARunIsNotLost(t *testing.T) {
 	for name, tc := range map[string]struct {
-		key  string
-		away bool
-	}{"plain": {}, "with a key": {key: "nightly"}, "plain, device away": {away: true}, "with a key, device away": {"nightly", true}} {
+		key    string
+		away   bool
+		itself bool // it began by itself, not by hand
+	}{"plain": {}, "with a key": {key: "nightly"}, "plain, device away": {away: true}, "with a key, device away": {key: "nightly", away: true}, "its last time": {itself: true}} {
 		t.Run(name, func(t *testing.T) {
 			h, mac := ownerDesk(t)
-			setTestNow(h, evening(-5))
-			id := newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "0 20 * * *", "coalesce_key": tc.key})
-			if _, _, err := h.FireTriggerByID(t.Context(), id); err != nil {
-				t.Fatal(err)
+			setTestNow(h, evening(-65))
+			when, next := "0 20 * * *", evening(0).AddDate(0, 0, 1)
+			if tc.itself {
+				when, next = "0 * * * *", evening(60)
+			}
+			id := newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": when, "coalesce_key": tc.key})
+			if tc.itself {
+				clocked(t, h, evening(-60))
+			} else {
+				pressed(t, h, id)
 			}
 			cmd := mac.dispatched(1)
 			for minute := range 3 {
@@ -282,7 +289,7 @@ func TestTimeThatCameDuringARunIsNotLost(t *testing.T) {
 			settled(t, h, mac.dispatched(2).ThreadID)
 			clocked(t, h, evening(6))
 			mac.noMore(2)
-			if got := listed(t, h, id); got.RunCount != 2 || !got.NextRunAt.Equal(evening(0).AddDate(0, 0, 1)) {
+			if got := listed(t, h, id); got.RunCount != 2 || !got.NextRunAt.Equal(next) {
 				t.Errorf("runs=%d next=%s", got.RunCount, got.NextRunAt)
 			}
 		})
