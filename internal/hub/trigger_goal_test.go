@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/protocol"
 )
 
 func dutyGoal(t *testing.T, h *Hub) domain.MissionID {
@@ -163,7 +162,7 @@ func TestRunThatWaitsEndsWithItsGoal(t *testing.T) {
 				clocked(t, h, evening(0))
 			}
 			cmd := mac.dispatched(1)
-			turnedAway(t.Context(), h, cmd.CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "busy"})
+			busy(t, h, cmd)
 			setGoal(t, h, goal, domain.MissionCompleted)
 			sendWaiting(t.Context(), h)
 			mac.noMore(1)

@@ -119,7 +119,7 @@ func TestRunThatADeviceTurnedAwayStaysOne(t *testing.T) {
 		setTestNow(h, evening(0))
 		id := newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "15,30 20 * * *", "coalesce_key": key})
 		clocked(t, h, evening(15))
-		turnedAway(t.Context(), h, mac.dispatched(1).CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "session busy or node stopping"})
+		busy(t, h, mac.dispatched(1))
 		if n := clocked(t, h, evening(30)); n != 0 {
 			t.Fatalf("key %q: %d beside the one that waits", key, n)
 		}

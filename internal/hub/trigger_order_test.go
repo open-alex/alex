@@ -189,7 +189,7 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 						d.killed(c)
 					})
 				case op == 10:
-					end("turned away", func(_ *stopDevice, c protocol.DispatchCommandParams) { busy(t, h, c) })
+					end("turned away", func(_ *stopDevice, c protocol.DispatchCommandParams) { noRoom(t, h, c) })
 				case op == 11 && thread != "" && rnd.Intn(3) == 0:
 					words := fmt.Sprintf("第 %d 句", len(said)+1)
 					to := map[string]any{"prompt": words, "thread_id": thread}

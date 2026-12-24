@@ -192,7 +192,7 @@ func TestReminderIsTriedAgainOnlyWhileNothingElseHappens(t *testing.T) {
 		}},
 		"his words wait for the device": {do: func(r *reminder) {
 			r.limit(r.first)
-			turnedAway(r.Context(), r.h, r.say("算了，不用再提醒了").CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "busy"})
+			noRoom(r.T, r.h, r.say("算了，不用再提醒了"))
 			r.awake = nil
 			if n := r.pass(time.Hour); n != 0 {
 				r.Errorf("%d runs before his words", n)
@@ -616,7 +616,7 @@ func keptWaiting(t *testing.T, kind string) (h *Hub, mac *stopDevice, id domain.
 		t.Fatalf("%d runs", n)
 	}
 	cmd := mac.dispatched(1)
-	turnedAway(t.Context(), h, cmd.CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "busy"})
+	busy(t, h, cmd)
 	return h, mac, id, cmd.ThreadID
 }
 
@@ -669,7 +669,7 @@ func TestTaskTurnedOffBeforeTheDeviceTurnsItAway(t *testing.T) {
 				if w := webCall(t, h, method, "/api/v1/triggers/"+string(id), map[string]any{"enabled": false}, nil); w.Code != http.StatusOK {
 					t.Fatalf("%d %s", w.Code, w.Body)
 				}
-				turnedAway(t.Context(), h, cmd.CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "busy"})
+				busy(t, h, cmd)
 				sendWaiting(t.Context(), h)
 				clocked(t, h, evening(1))
 				mac.noMore(1)
@@ -838,7 +838,7 @@ func TestRunThatWaitedStillMindsItsKey(t *testing.T) {
 		newTask(t, h, map[string]any{"name": fmt.Sprintf("任务 %d", i+1), "kind": "cron", "schedule_expr": at, "coalesce_key": "nightly", "prompt": fmt.Sprintf("做第 %d 件", i+1)})
 	}
 	clocked(t, h, evening(0))
-	turnedAway(t.Context(), h, mac.dispatched(1).CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "busy"})
+	busy(t, h, mac.dispatched(1))
 	if n := clocked(t, h, evening(5)); n != 1 {
 		t.Fatalf("%d runs of the other one", n)
 	}

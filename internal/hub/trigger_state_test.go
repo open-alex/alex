@@ -372,10 +372,10 @@ func TestWordsFromBeforeARunDoNotEndIt(t *testing.T) {
 	first := mac.dispatched(1)
 	tell(t, h, first.ThreadID, "顺便列一下这周做了什么", nil)
 	mac.failed(first, domain.ErrAPI5xx)
-	settled(t, h, first.ThreadID)
-	if list := must(h.store.Followups(t.Context(), first.ThreadID)); len(list) != 1 || list[0].Status != store.FollowupUnsent {
-		t.Fatalf("%+v", list)
-	}
+	waitForCondition(t, 3*time.Second, func() bool {
+		list := must(h.store.Followups(t.Context(), first.ThreadID))
+		return len(list) == 1 && list[0].Status == store.FollowupUnsent
+	}, "his words to come back")
 	if n := clocked(t, h, evening(0)); n != 1 {
 		t.Fatalf("%d runs", n)
 	}
