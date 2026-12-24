@@ -496,7 +496,6 @@ func answerLater(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
 		payload, _ := json.Marshal(req.feishuRoute)
 		row, err = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: key, PayloadJSON: string(payload)})
 	} else if err == nil {
-		h.feishuLive.lastWords(ctx, row.ID)
 		again, err = h.store.ReopenOutbox(ctx, row.ID)
 	}
 	cfg, e := readFeishuConfig(ctx, h)

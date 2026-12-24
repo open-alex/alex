@@ -61,6 +61,7 @@ type feishuLiveTurn struct {
 	receipts    []string         // what Alex did on request in this turn
 	delivered   bool
 	stopSaid    bool // the owner reads elsewhere that it was stopped
+	again       int  // how often its message was to be answered once more by then
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -199,8 +200,7 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 }
 
 func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient, res SendResult, target FeishuReplyTarget, showProcess bool, outboxID domain.OutboxID) *feishuLiveTurn {
-	var again int
-	_ = m.hub.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.shown.again'),0) FROM outbox WHERE id=?`, outboxID).Scan(&again)
+	again := feishuAgain(ctx, m.hub, outboxID)
 	m.reactions.keep(target.OriginMessageID, outboxID, feishuMark(ctx, m.hub, outboxID))
 	seed := cmp.Or(string(outboxID), domain.NewID("fsh"))
 	if again > 0 {
@@ -244,6 +244,7 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 			LinkOpenMode: target.LinkOpenMode,
 			Again:        again,
 		},
+		again:    again,
 		openDone: make(chan struct{}),
 		ctx:      turnCtx,
 		cancel:   cancel,
@@ -256,6 +257,12 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 func feishuMark(ctx context.Context, h *Hub, row domain.OutboxID) (id string) {
 	_ = h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.shown.reaction'),'') FROM outbox WHERE id=?`, row).Scan(&id)
 	return id
+}
+
+// feishuAgain is how often a message was to be answered once more.
+func feishuAgain(ctx context.Context, h *Hub, row domain.OutboxID) (again int) {
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.shown.again'),0) FROM outbox WHERE id=?`, row).Scan(&again)
+	return again
 }
 
 // handOn passes everything a turn has shown on to the message that was added to
@@ -304,20 +311,22 @@ func (m *feishuLiveManager) cardOf(row domain.OutboxID) *feishuLiveTurn {
 	return m.unfinished(func(t *feishuLiveTurn) bool { return row != "" && t.outboxID == row })
 }
 
-// lastWords waits until the card of a message that is over has said so. It would
-// otherwise close the row for whatever comes next.
-func (m *feishuLiveManager) lastWords(ctx context.Context, row domain.OutboxID) {
+// saidBefore waits until earlier cards of the same message have said their last
+// words. What this one will say must not come above them.
+func (t *feishuLiveTurn) saidBefore(m *feishuLiveManager) {
 	m.mu.Lock()
-	i := slices.IndexFunc(m.turns, func(t *feishuLiveTurn) bool { return t.outboxID == row && t.over() })
-	if i < 0 {
-		m.mu.Unlock()
-		return
+	var earlier []context.Context
+	for _, other := range m.turns {
+		if other == t {
+			break
+		}
+		if other.outboxID == t.outboxID && t.outboxID != "" {
+			earlier = append(earlier, other.ctx)
+		}
 	}
-	said := m.turns[i].ctx
 	m.mu.Unlock()
-	select {
-	case <-said.Done():
-	case <-ctx.Done():
+	for _, one := range earlier {
+		<-one.Done()
 	}
 }
 
@@ -453,6 +462,7 @@ func (m *feishuLiveManager) openCard(ctx context.Context, t *feishuLiveTurn, sna
 func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 	defer t.cancel()
 	defer m.removeTurn(t)
+	t.saidBefore(m)
 
 	if told, words, state := endedUnseen(t.ctx, m.hub, t); told {
 		close(t.openDone)
@@ -756,7 +766,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		}
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, reaction)
 		if outboxID != "" {
-			_, _ = m.hub.store.UpdateOutboxStatus(bgCtx, outboxID, status, 0)
+			_ = m.hub.store.CloseOutbox(bgCtx, outboxID, status, t.again)
 		}
 	} else {
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, FeishuReactionFailed)
@@ -764,7 +774,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		if fallback == "" || snap.State == FeishuTurnStateFailed { // the new card has the answer from the conversation
 			fallback = cmp.Or(snap.ErrorMessage, fallback)
 		}
-		if fallback != "" {
+		if fallback != "" && feishuAgain(bgCtx, m.hub, outboxID) == t.again {
 			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback, Shown: feishuShown{State: snap.State}})
 		}
 	}

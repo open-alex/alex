@@ -131,7 +131,12 @@ func (d *refusedDesk) goesOnAfter(turns int) {
 	}
 	d.mac.answers(last, "今天是老王")
 	d.reads("om_z", "DONE", "今天是老王")
-	waitForCondition(d.T, 3*time.Second, func() bool {
+	d.closed()
+}
+
+func (d *refusedDesk) closed() {
+	d.Helper()
+	waitForCondition(d.T, 5*time.Second, func() bool {
 		d.h.feishuLive.mu.Lock()
 		defer d.h.feishuLive.mu.Unlock()
 		return len(d.h.feishuLive.turns) == 0

@@ -215,3 +215,86 @@ func TestASentenceWaitsAlsoForWhoeverTakesItOver(t *testing.T) {
 		}
 	}
 }
+
+// slowlyUnsent has a sentence given back, and Feishu does not come to an end with
+// saying so until told is called.
+func slowlyUnsent(t *testing.T, shows bool) (d *refusedDesk, told func()) {
+	t.Helper()
+	d, _, _ = waitingDesk(t, shows, true)
+	if shows {
+		waitForCondition(t, 3*time.Second, func() bool { return keepsCard(t, d.h, "om_a") }, "the card")
+	}
+	d.busy(false)
+	back, open := d.withoutClaude(), make(chan struct{})
+	d.mock.mu.Lock()
+	d.mock.until, d.mock.slow = open, map[bool]string{true: "/cards/card_ck_1", false: "/om_a/reply"}[shows]
+	d.mock.mu.Unlock()
+	flushAll(t, d.h)
+	waitForCondition(t, 3*time.Second, func() bool {
+		list := waitingIn(t, d.h, d.thread)
+		return len(list) == 1 && list[0].Status == "unsent" && d.h.feishuLive.holds(d.row("om_a"))
+	}, "it to be given back")
+	back()
+	return d, func() {
+		d.mock.mu.Lock()
+		d.mock.slow = ""
+		d.mock.mu.Unlock()
+		close(open)
+	}
+}
+
+func eachView(t *testing.T, run func(t *testing.T, shows bool)) {
+	for _, shows := range []bool{true, false} {
+		t.Run(map[bool]string{true: "显示过程", false: "只看结果"}[shows], func(t *testing.T) { run(t, shows) })
+	}
+}
+
+// Nobody waits for Feishu: not the button that sends it after all, nor what is said
+// next in that conversation.
+func TestFeishuBeingSlowHoldsUpNoConversation(t *testing.T) {
+	eachView(t, func(t *testing.T, shows bool) {
+		d, told := slowlyUnsent(t, shows)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			d.followup("POST", "/resend")
+			tell(t, d.h, d.thread, "顺便看下日期", nil)
+		}()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Error("the page waits for Feishu")
+		}
+		<-done
+		d.mac.answers(d.mac.taken(1), "手册分三章")
+		next := d.mac.taken(2)
+		time.Sleep(300 * time.Millisecond) // the answer could overtake "it was not sent"
+		told()
+		d.closed()
+		d.reads("om_a", "DONE", "手册分三章")
+		d.mac.answers(next, "今天是周四")
+		d.goesOnAfter(2)
+	})
+}
+
+// "It was not sent" closes the row of a message late. The answer comes later still,
+// also to the next Hub.
+func TestFeishuGetsTheAnswerAfterLateWords(t *testing.T) {
+	eachView(t, func(t *testing.T, shows bool) {
+		for _, restart := range []bool{false, true} {
+			d, told := slowlyUnsent(t, shows)
+			d.followup("POST", "/resend")
+			cmd := d.mac.taken(1)
+			told()
+			d.reads("om_a", "OnIt", "")
+			if restart {
+				d.h = rebootHub(t, d.h, d.mac, cmd.SessionID)
+				d.h.StartOutboxWorker(t.Context())
+				t.Cleanup(d.h.StopOutboxWorker)
+			}
+			d.mac.answers(cmd, "手册分三章")
+			d.reads("om_a", "DONE", "手册分三章")
+			d.goesOnAfter(1)
+		}
+	})
+}

@@ -147,6 +147,14 @@ func (s *Store) ReopenOutbox(ctx context.Context, id domain.OutboxID) (again int
 	return again, err
 }
 
+// CloseOutbox settles a row with what one of its answers came to, unless it was
+// opened again since for another one.
+func (s *Store) CloseOutbox(ctx context.Context, id domain.OutboxID, status string, again int) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE outbox SET status=?, retry_count=0, updated_at=?
+ WHERE id=? AND status='pending' AND coalesce(json_extract(payload_json,'$.shown.again'),0)=?`, status, nowRFC3339(), string(id), again)
+	return err
+}
+
 // ThreadOfNotice finds the conversation of a card Alex sent by itself. A card
 // about several of them names none.
 func (s *Store) ThreadOfNotice(ctx context.Context, card string) (id domain.ThreadID, err error) {
