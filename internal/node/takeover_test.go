@@ -73,7 +73,7 @@ func TestFindTakeover(t *testing.T) {
 			var env []string
 			var err error
 			if kind == domain.HarnessCodex {
-				env, _, err = d.managedCodex(p, work, nil)
+				env, _, err = d.managedCodex(t.Context(), p, work, nil)
 			} else {
 				env, err = d.managedText(&p, nil)
 			}

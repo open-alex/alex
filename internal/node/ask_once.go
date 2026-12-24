@@ -66,7 +66,7 @@ func (d *Daemon) askOnce(ctx context.Context, q protocol.AskOnceParams) (out pro
 			env, err = alone.managedText(&p, env)
 			ad = adapter.NewClaudeAdapter("", "")
 		case domain.HarnessCodex:
-			env, grant, err = alone.managedCodex(p, grant.Work, env)
+			env, grant, err = alone.managedCodex(ctx, p, grant.Work, env)
 			ad = adapter.NewCodexAdapter("", "")
 		default:
 			err = say.Errorf("这种执行器不能只回答一次，请用 Claude 或 Codex")

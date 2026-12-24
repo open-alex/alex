@@ -19,6 +19,7 @@ type WorkspaceGrant struct {
 	ReadOnly        []string            `json:"read_only,omitempty"`
 	ChatNetwork     bool                `json:"chat_network,omitempty"`
 	Loopback        bool                `json:"loopback,omitempty"`
+	GitConfig       string              `json:"-"` // says whose commits they are, written by the device for one session
 }
 
 // ClaudeEdits is the one directory in which Claude may change files under this

@@ -944,7 +944,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 	if p.SkillDigest != "" || len(p.Skills) > 0 {
 		var setupErr error
 		if p.Harness == domain.HarnessCodex {
-			cleanEnv, grant, setupErr = d.managedCodex(p, cwd, cleanEnv)
+			cleanEnv, grant, setupErr = d.managedCodex(ctx, p, cwd, cleanEnv)
 		} else {
 			cleanEnv, setupErr = d.managedText(&p, cleanEnv)
 		}

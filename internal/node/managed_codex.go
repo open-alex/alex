@@ -1,11 +1,13 @@
 package node
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -29,7 +31,7 @@ func codexConnection(source string) ([]byte, error) {
 	// not to, and has goals and a sleep of its own. What the owner asks for then ends
 	// up there, and Alex never hears of it. A Codex that does not know a name skips it.
 	out := map[string]any{"check_for_update_on_startup": false, "features": map[string]any{"apps": false, "plugins": false, "remote_plugin": false, "goals": false, "sleep_tool": false}}
-	for _, k := range []string{"model", "model_provider", "forced_login_method", "forced_chatgpt_workspace_id", "chatgpt_base_url", "openai_base_url", "cli_auth_credentials_store"} {
+	for _, k := range []string{"model", "model_provider", "forced_login_method", "forced_chatgpt_workspace_id", "chatgpt_base_url", "openai_base_url", "cli_auth_credentials_store", "service_tier"} {
 		if v, ok := config[k].(string); ok {
 			out[k] = v
 		}
@@ -76,7 +78,26 @@ func managedFile(name string, content []byte) error {
 	return os.Rename(tmp.Name(), name)
 }
 
-func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env []string) ([]string, *protocol.WorkspaceGrant, error) {
+// gitIdentity is the name and address that the owner's commits in dir carry. A managed
+// executor has another HOME, where git finds neither and makes them up out of the
+// account and the name of the computer.
+func gitIdentity(ctx context.Context, dir string) string {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var who string
+	for _, key := range []string{"name", "email"} {
+		value, err := gitRun(ctx, dir, "config", "--get", "user."+key)
+		if value = strings.TrimSpace(value); err == nil && value != "" && !strings.ContainsAny(value, "\r\n") {
+			who += "\t" + key + ` = "` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(value) + "\"\n"
+		}
+	}
+	if who == "" {
+		return ""
+	}
+	return "[user]\n" + who
+}
+
+func (d *Daemon) managedCodex(ctx context.Context, p protocol.DispatchCommandParams, cwd string, env []string) ([]string, *protocol.WorkspaceGrant, error) {
 	if d.grant == nil || p.Harness != domain.HarnessCodex || p.SessionID == "" || p.SkillDigest != protocol.SkillDigest(p.Skills) {
 		return nil, nil, say.Errorf("设备无法核对托管能力版本")
 	}
@@ -142,6 +163,13 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 	}
 	grant := *d.grant
 	grant.ReadOnly = slices.Clone(grant.ReadOnly)
+	if who := gitIdentity(ctx, cwd); who != "" {
+		grant.GitConfig = filepath.Join(root, "gitconfig")
+		if err = managedFile(grant.GitConfig, []byte(who)); err != nil {
+			return nil, nil, err
+		}
+		grant.ReadOnly = append(grant.ReadOnly, grant.GitConfig)
+	}
 	skills := filepath.Join(root, "skills")
 	if err = managedDir(skills); err != nil {
 		return nil, nil, err
