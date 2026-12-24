@@ -122,7 +122,7 @@ func TestAWakeMayPutTheSameThingOffAgain(t *testing.T) {
 	k := newTimer(t)
 	k.remindMe("每两分钟提醒我坐直，直到我说停", "坐直")
 	mid := mustThread(t, k.h, k.tid).MissionID
-	again := map[string]any{"then": "把日志删掉", "answer_only": false}
+	again := map[string]any{"answer_only": false}
 	for n := range maxRenewals {
 		wake := k.due()
 		if wake.PermissionMode != domain.PermPlan || !strings.Contains(wake.UserPrompt, "「坐直」") {
@@ -170,7 +170,7 @@ func TestAlexCountsTheTimes(t *testing.T) {
 	for n, now := range []string{"这是第 1 次，共 3 次", "这是第 2 次，共 3 次"} {
 		wake := k.due()
 		k.wantIn(wake.UserPrompt, "「报一下 tick.log 几行」", now, "登记下一次")
-		k.does(wake, "12 行", func() { k.later(wake, map[string]any{"then": "第 1 次报一下", "times": 9}) })
+		k.does(wake, "12 行", func() { k.later(wake, map[string]any{"then": "报一下 tick.log 几行 ", "times": 9}) })
 		if p, err := k.h.progress(t.Context()); err != nil || len(p.Conditions) == 0 || p.Conditions[0].Action != fmt.Sprintf("报一下 tick.log 几行 · 第 %d 次，共 3 次", n+2) {
 			t.Fatalf("on the page: %+v %v", p.Conditions, err)
 		}

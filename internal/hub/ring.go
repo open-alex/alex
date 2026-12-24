@@ -147,3 +147,43 @@ func sayReminder(ctx context.Context, h *Hub, c store.MissionControl, q waitRequ
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
 	return true
 }
+
+// toCome is what a mission waits for, also if its time has come but the wake has
+// not gone out yet.
+func toCome(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (domain.TriggerID, error) {
+	if c.WaitID != "" {
+		return c.WaitID, nil
+	}
+	items, err := h.store.ListMissionMailbox(ctx, mid)
+	if n := len(items); err == nil && n > 0 && items[n-1].Status == "pending" && items[n-1].AuthorID == "condition" {
+		return items[n-1].WaitID, nil
+	}
+	return "", err
+}
+
+// takeBack calls off what is due but has not reached an executor, because its device
+// is away.
+func takeBack(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (store.MissionControl, error) {
+	begun := say.Errorf("等待的条件已经满足，没有还在等的事")
+	if id, err := toCome(ctx, h, mid, c); err != nil || id == "" {
+		return c, cmp.Or(err, begun)
+	}
+	c.Phase, c.Detail, c.Asked, c.AskAt = "review", say.T("等待已取消。可以直接交代下一步。"), true, time.Time{}
+	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Override: true, Now: h.now()})
+	if err != nil {
+		return c, err
+	}
+	h.publishControl(mid)
+	items, err := h.store.ListMissionMailbox(ctx, mid)
+	if err != nil || items[len(items)-1].Status != "cancelled" {
+		return c, cmp.Or(err, begun) // it went out this moment
+	}
+	return c, nil
+}
+
+// onlyPutOff tells whether a mission is there for nothing but what the owner put
+// off in a conversation.
+func onlyPutOff(ctx context.Context, h *Hub, c store.MissionControl, mid domain.MissionID, goal string) bool {
+	tr, _, err := h.store.LastWait(ctx, mid)
+	return c.PutOff && err == nil && tr.Prompt == goal
+}

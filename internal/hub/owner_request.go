@@ -206,7 +206,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	}
 	note := "Alex 已把这条回执显示给本人，不用照抄。"
 	if done.Wait != "" {
-		note += "到时候由 Alex 叫你。现在就结束这一轮，不要在这里等。"
+		note += "登记的只有这一件，到时候由 Alex 叫你。现在就结束这一轮，不要在这里等。"
 	}
 	return ownerRequestResult{OwnerRequest: done, Note: note}, nil
 }
@@ -224,6 +224,8 @@ func (c *ownerCall) repeated(ctx context.Context, done store.OwnerRequest) owner
 	if done.Wait != "" {
 		if control, err := c.h.store.Control(ctx, done.Mission); err != nil || control.WaitID != done.Wait {
 			out.Note += "当时登记的等待已经结束、取消或改过，用 alex_mission_status 看现状。"
+		} else {
+			out.Note = "这句话已经登记过一件在等的事。要是这是第二件，它没有登记上：" + oneWait
 		}
 	}
 	return out
@@ -328,24 +330,35 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 	if c.th.MissionID == "" && c.q.Mission != "" {
 		return c.joinMission(ctx, current)
 	}
-	milestones := c.milestones(project, hosted, []string{say.T("目标已落实"), say.T("交付结果已核验")})
+	milestones, still := c.milestones(project, hosted, []string{say.T("目标已落实"), say.T("交付结果已核验")}), ""
 	if c.th.MissionID != "" {
-		m, _, err := h.store.GetMission(ctx, c.th.MissionID)
+		m, revs, err := h.store.GetMission(ctx, c.th.MissionID)
 		if err != nil {
 			return none, err
 		}
 		if err := openMission(m); err != nil {
 			return none, err
 		}
-		if !say.Is(m.Ledger.Objective, projectSetupGoal) {
+		control, err := h.store.Control(ctx, m.ID)
+		waits, e := toCome(ctx, h, m.ID, control)
+		if err = cmp.Or(err, e); err != nil {
+			return none, err
+		}
+		// What is only there for a project or for something put off has no goal yet.
+		title := m.Title
+		if onlyPutOff(ctx, h, control, m.ID, revs[len(revs)-1].Goal) {
+			title = shorten(goal, 48)
+		} else if !say.Is(m.Ledger.Objective, projectSetupGoal) {
 			if err := moreThanAReminder(ctx, h, m.ID); err != nil {
 				return none, err
 			}
 			return store.OwnerRequest{Mission: m.ID, Receipt: say.T("这条对话已经在推进事项「%s」，继续按它的目标做。查看或调整在%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
 		}
-		// A project starts with a placeholder. The first goal takes its place.
-		if _, _, err := h.store.ReviseMission(ctx, m.ID, goal, nil, milestones, "owner", say.T("本人定下项目的第一个目标")); err != nil {
+		if err = h.store.SetGoal(ctx, m.ID, title, goal, milestones, say.T("本人定下目标"), waits != ""); err != nil {
 			return none, err
+		}
+		if waits != "" {
+			still = stillComes(ctx, h, waits)
 		}
 	} else {
 		m, err := h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, milestones, project.ID, c.th.ID)
@@ -359,7 +372,8 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 		return none, err
 	}
 	h.trackMissionTurn(ctx, c.th, c.sess)
-	return store.OwnerRequest{Mission: mid, Receipt: say.T("已接手目标「%s」。完成标准是：%s。进度记在%s，可以在那里修改或归档。", inFull(goal), inFull(strings.Join(milestones, say.T("；"))), missionLink(mid))}, nil
+	receipt := say.T("已接手目标「%s」。完成标准是：%s。进度记在%s，可以在那里修改或归档。", inFull(goal), inFull(strings.Join(milestones, say.T("；"))), missionLink(mid))
+	return store.OwnerRequest{Mission: mid, Receipt: andThen(receipt, still)}, nil
 }
 
 func openMission(m domain.Mission) error {
@@ -451,8 +465,17 @@ func (c *ownerCall) condition(p store.HostedProject, hosted bool) (waitRequest, 
 	return q, nil
 }
 
+// oneWait is for the model. A mission waits for one thing, and so does the
+// conversation it has.
+var oneWait = say.Later("一条对话一次只能等一件。原来那件照常，不要为了这件去取消它，也不要跟本人说这件已经登记好。如实告诉他这件没登记上，两件都要的话，请他在新对话里再说这一件（飞书里发 /new 加上要说的话）。他要是其实想改原来那件的时间，用 extend_wait。")
+
 func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 	var none store.OwnerRequest
+	if control, err := c.h.store.Control(ctx, c.th.MissionID); c.th.MissionID != "" && err == nil && control.WaitID != "" {
+		if first, err := waitSpec(ctx, c.h, control.WaitID); err == nil {
+			return none, say.Errorf("没有登记。这条对话里已经有一件事在等：%s。%s", c.waitsFor(first), say.T(oneWait))
+		}
+	}
 	current := c.stampIsCurrent(ctx)
 	reminder := c.q.Until == "time" && c.q.AnswerOnly
 	project, hosted, err := c.project(ctx, !reminder)
@@ -497,6 +520,17 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 // to be able to see all of it, or something they never said could hide in the end.
 func inFull(text string) string { return plainLabel(text, len(text)) }
 
+// waitsFor puts into words what waits already.
+func (c *ownerCall) waitsFor(q waitRequest) string {
+	switch {
+	case q.tellsHim():
+		return say.T("%s 提醒「%s」", clock(c.h.now(), q.At), inFull(q.Instruction))
+	case q.Kind == "time":
+		return say.T("%s 接着做「%s」", clock(c.h.now(), q.At), inFull(q.Instruction))
+	}
+	return say.T("%s，然后做「%s」", q.name, inFull(q.Instruction))
+}
+
 func (c *ownerCall) waiting(ctx context.Context, receipt string, q waitRequest) (store.OwnerRequest, error) {
 	control, err := c.h.store.Control(ctx, c.th.MissionID)
 	if err != nil {
@@ -527,12 +561,14 @@ func (c *ownerCall) lastCondition(ctx context.Context) (control store.MissionCon
 		return
 	}
 	met := false
-	if tr, met, err = c.h.store.LastWait(ctx, c.th.MissionID); errors.Is(err, sql.ErrNoRows) || met {
+	if tr, met, err = c.h.store.LastWait(ctx, c.th.MissionID); errors.Is(err, sql.ErrNoRows) {
 		err = missing
-		if met {
-			err = say.Errorf("等待的条件已经满足，没有还在等的事")
-		}
 		return
+	}
+	if err == nil && met { // nobody may have begun with it yet
+		if control, err = takeBack(ctx, c.h, c.th.MissionID, control); err != nil {
+			return
+		}
 	}
 	if err == nil {
 		err = json.Unmarshal([]byte(tr.ScheduleExpr), &q)

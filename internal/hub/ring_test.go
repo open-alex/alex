@@ -429,6 +429,220 @@ func TestStoppingTheTurnThatPutItOff(t *testing.T) {
 	})
 }
 
+// The time comes while his device is away. From another one he says never mind, or
+// not yet.
+func TestAReminderThatIsDueCanStillBeCalledOff(t *testing.T) {
+	begins := func(t *testing.T, reminder bool) (k *timer, talk protocol.DispatchCommandParams, mid domain.MissionID, back func()) {
+		k = newTimer(t)
+		k.second()
+		first := k.send("两分钟后提醒我喝水", nil, nil)
+		k.does(first, "好", func() { k.later(first, map[string]any{"then": "喝水", "answer_only": reminder}) })
+		mid = mustThread(t, k.h, k.tid).MissionID
+		back = k.away()
+		k.passes(2 * time.Minute)
+		return k, k.send("算了，那边关机了", map[string]any{"node": "Second"}, nil), mid, back
+	}
+	for name, reminder := range map[string]bool{"提醒": true, "接着做": false} {
+		t.Run("不要了"+name, func(t *testing.T) {
+			k, talk, mid, back := begins(t, reminder)
+			k.does(talk, "好", func() {
+				got := asks(t, k.h, talk, map[string]any{"action": "cancel_wait"})["receipt"].(string)
+				if reminder && got != "已取消 09:02 的提醒。" || !reminder && !strings.HasPrefix(got, "已取消等待「") {
+					t.Errorf("says %q", got)
+				}
+			})
+			back()
+			k.passes(20 * time.Minute)
+			k.quiet()
+			if n := k.told("到点了，提醒你：喝水"); n != 0 {
+				t.Errorf("rang %d times", n)
+			}
+			if lane, it := k.board(mid); reminder && (lane != "刚完成" || it.Detail != "已取消提醒") || !reminder && lane != "等你" {
+				t.Errorf("filed under %q: %q", lane, it.Detail)
+			}
+		})
+	}
+	t.Run("再等十分钟", func(t *testing.T) {
+		k, talk, _, _ := begins(t, true)
+		k.does(talk, "好", func() {
+			if got := asks(t, k.h, talk, map[string]any{"action": "extend_wait", "seconds": 600})["receipt"]; got != "09:12 提醒你：喝水" {
+				t.Errorf("says %q", got)
+			}
+		})
+		k.passes(8 * time.Minute)
+		k.quiet()
+		k.passes(3 * time.Minute)
+		if wake := k.heard(); !k.device2(wake) || !strings.Contains(wake.UserPrompt, "「喝水」") {
+			t.Fatalf("%+v", wake)
+		}
+	})
+	t.Run("已经在说了", func(t *testing.T) {
+		k := newTimer(t)
+		k.remindMe("两分钟后提醒我喝水", "喝水")
+		k.does(k.due(), "喝水啦", nil)
+		cmd := k.send("不用提醒了", nil, nil)
+		if out, refused := calls(t, k.h, cmd, ownerRequestTool, map[string]any{"action": "cancel_wait"}); refused == "" {
+			t.Errorf("claims to have called it off: %v", out)
+		}
+	})
+}
+
+// A goal that he sets while something waits is taken on, and what waits still comes.
+func TestAGoalSetWhileAReminderWaits(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		wait  map[string]any
+		late  time.Duration // how long the reminder is due when he sets the goal
+		still string
+	}{
+		{"提醒", map[string]any{"answer_only": true}, -time.Minute, "09:02 的提醒还在，不要了就说一声。"},
+		{"接着做", nil, -time.Minute, "09:02 还会接着做，不要了就说一声。"},
+		{"刚好到点", map[string]any{"answer_only": true}, 10 * time.Second, "09:02 的提醒还在，不要了就说一声。"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k := newTimer(t)
+			first := k.send("两分钟后提醒我喝水", nil, nil)
+			args := map[string]any{"then": "喝水"}
+			for key, v := range tc.wait {
+				args[key] = v
+			}
+			k.does(first, "好", func() { k.later(first, args) })
+			mid := mustThread(t, k.h, k.tid).MissionID
+			cmd := k.send("灰度报告你负责到底", nil, nil)
+			setTestNow(k.h, k.h.now().Add(2*time.Minute+tc.late))
+			k.does(cmd, "开始写", func() {
+				out := asks(t, k.h, cmd, map[string]any{"action": "goal", "goal": "写完灰度报告", "milestones": []string{"报告发出"}})
+				k.wantIn(out["receipt"].(string), "已接手目标「写完灰度报告」", "报告发出", tc.still)
+				if out["mission_id"] != string(mid) {
+					t.Errorf("taken on elsewhere: %v", out)
+				}
+			})
+			m, _, err := k.h.store.GetMission(t.Context(), mid)
+			if err != nil || m.Ledger.Objective != "写完灰度报告" || m.Title != "写完灰度报告" {
+				t.Fatalf("%+v %v", m, err)
+			}
+			if tc.late > 0 {
+				k.h.tickControls(t.Context())
+			} else {
+				k.passes(time.Minute)
+			}
+			wake := k.heard()
+			k.wantIn(wake.UserPrompt, "「喝水」")
+			if (wake.PermissionMode == domain.PermPlan) != (tc.wait != nil) || wake.ResumeRef != k.native {
+				t.Errorf("woke up as somebody else: %+v", wake)
+			}
+			k.does(wake, "喝水啦", nil)
+			k.passes(time.Minute)
+			if lane, _ := k.board(mid); lane == "" || lane == "刚完成" {
+				t.Errorf("the goal went with the reminder: %q", lane)
+			}
+			if next := k.send("接着写", nil, nil); next.ChatNetwork {
+				t.Error("work got the network of a chat")
+			}
+		})
+	}
+}
+
+// What he put off has been done by then. Nothing of it is still to come.
+func TestAGoalSetAfterWhatWasPutOff(t *testing.T) {
+	k := newTimer(t)
+	first := k.send("两分钟后接着整理日志", nil, nil)
+	k.does(first, "好", func() { k.later(first, map[string]any{"then": "整理日志"}) })
+	mid := mustThread(t, k.h, k.tid).MissionID
+	k.does(k.due(), "整理好了", nil)
+	k.passes(time.Minute)
+	cmd := k.send("灰度报告你负责到底", nil, nil)
+	k.does(cmd, "开始写", func() {
+		if out, refused := calls(t, k.h, cmd, ownerRequestTool, map[string]any{"action": "cancel_wait"}); refused == "" {
+			t.Errorf("claims to have called it off: %v", out)
+		}
+		out := asks(t, k.h, cmd, map[string]any{"action": "goal", "goal": "写完灰度报告"})
+		k.wantIn(out["receipt"].(string), "已接手目标「写完灰度报告」")
+		k.wantOut(out["receipt"].(string), "还会接着做")
+	})
+	if m, _, err := k.h.store.GetMission(t.Context(), mid); err != nil || m.Title != "写完灰度报告" {
+		t.Errorf("%+v %v", m, err)
+	}
+}
+
+// It is due and its device is away when he sets the goal at another one.
+func TestAGoalSetWhileAReminderIsDue(t *testing.T) {
+	k := newTimer(t)
+	k.second()
+	k.remindMe("两分钟后提醒我喝水", "喝水")
+	k.away()
+	k.passes(2 * time.Minute)
+	k.quiet()
+	cmd := k.send("灰度报告你负责到底", map[string]any{"node": "Second"}, nil)
+	k.does(cmd, "好", func() {
+		k.wantIn(asks(t, k.h, cmd, map[string]any{"action": "goal", "goal": "写完灰度报告"})["receipt"].(string), "已接手目标「写完灰度报告」", "09:02 的提醒还在")
+	})
+	if wake := k.heard(); !strings.Contains(wake.UserPrompt, "「喝水」") || wake.PermissionMode != domain.PermPlan {
+		t.Fatalf("%+v", wake)
+	}
+}
+
+// The first goal of a project does not take the reminder away either.
+func TestTheFirstGoalOfAProjectBesideAReminder(t *testing.T) {
+	k := newTimer(t)
+	first := k.send("新建一个项目叫蓝鲸", nil, nil)
+	k.does(first, "好", func() { asks(t, k.h, first, map[string]any{"action": "create_project", "name": "蓝鲸"}) })
+	k.remindMe("两分钟后提醒我喝水", "喝水")
+	mid := mustThread(t, k.h, k.tid).MissionID
+	cmd := k.send("灰度报告你负责到底", nil, nil)
+	k.does(cmd, "好", func() {
+		k.wantIn(asks(t, k.h, cmd, map[string]any{"action": "goal", "goal": "写完灰度报告"})["receipt"].(string), "已接手目标「写完灰度报告」", "09:02 的提醒还在")
+	})
+	if m, _, err := k.h.store.GetMission(t.Context(), mid); err != nil || m.Title != "蓝鲸 · 启动" || m.Ledger.Objective != "写完灰度报告" {
+		t.Errorf("%+v %v", m, err)
+	}
+	k.passes(2 * time.Minute)
+	k.wantIn(k.heard().UserPrompt, "「喝水」")
+}
+
+// Only one thing at a time can wait in a conversation. The model must not say that
+// it has put down the second, nor give up the first for it.
+func TestASecondReminderIsRefusedInPlainWords(t *testing.T) {
+	k := newTimer(t)
+	first := k.send("两分钟后提醒我喝水，十分钟后提醒我收衣服", nil, nil)
+	k.does(first, "好", func() {
+		k.later(first, map[string]any{"then": "喝水", "answer_only": true})
+		again := k.later(first, map[string]any{"then": "收衣服", "answer_only": true, "seconds": 600})
+		k.wantIn(again["note"].(string), "一次只能等一件", "新对话")
+		k.wantOut(again["note"].(string), "请本人再说一句")
+	})
+	cmd := k.send("十分钟后再提醒我收衣服", nil, nil)
+	k.does(cmd, "这条对话里登记不了", func() {
+		_, refused := calls(t, k.h, cmd, ownerRequestTool, map[string]any{"action": "wait", "until": "time", "seconds": 600, "then": "收衣服", "answer_only": true})
+		k.wantIn(refused, "没有登记", "09:02 提醒「喝水」", "不要", "取消", "新对话", "extend_wait")
+	})
+	k.passes(2 * time.Minute)
+	k.wantIn(k.heard().UserPrompt, "「喝水」")
+}
+
+// A model that puts the second one down later instead has it refused as well. It
+// would otherwise tell him that it will come, and he would hear the first one again.
+func TestAWakeCannotPutDownAnotherReminder(t *testing.T) {
+	k := newTimer(t)
+	first := k.send("两分钟后提醒我喝水，十分钟后提醒我收衣服", nil, nil)
+	k.does(first, "好", func() { k.later(first, map[string]any{"then": "喝水", "answer_only": true}) })
+	mid := mustThread(t, k.h, k.tid).MissionID
+	wake := k.due()
+	k.wantIn(wake.UserPrompt, "then 不用填")
+	k.does(wake, "该喝水了。收衣服的那件这里登记不了", func() {
+		out, refused := calls(t, k.h, wake, ownerRequestTool, map[string]any{"action": "wait", "until": "time", "seconds": 480, "then": "收衣服", "answer_only": true})
+		k.wantIn(refused, "没有登记", "只能把「喝水」再登记一次", "新对话")
+		if refused == "" {
+			t.Errorf("he would hear of something else: %v", out)
+		}
+	})
+	k.passes(20 * time.Minute)
+	k.quiet()
+	if lane, it := k.board(mid); lane != "刚完成" || it.Detail != "已提醒" {
+		t.Errorf("filed under %q: %q", lane, it.Detail)
+	}
+}
+
 // The model is told to end its turn. If it waited there all the same and has said
 // something since, whether that was the reminder is for it to know.
 func TestAWakeKnowsThatItMayHaveToldHim(t *testing.T) {
@@ -451,5 +665,28 @@ func TestAWakeKnowsThatItMayHaveToldHim(t *testing.T) {
 				t.Errorf("%q", wake.UserPrompt)
 			}
 		})
+	}
+}
+
+// Changing the goal of what was put off makes it work like any other.
+func TestAChangedGoalIsNoChat(t *testing.T) {
+	k := newTimer(t)
+	first := k.send("两分钟后接着整理日志", nil, nil)
+	k.does(first, "好", func() { k.later(first, map[string]any{"then": "整理日志"}) })
+	mid := mustThread(t, k.h, k.tid).MissionID
+	if c, err := k.h.store.Control(t.Context(), mid); err != nil || !c.PutOff {
+		t.Fatalf("%+v %v", c, err)
+	}
+	k.call("POST", "/api/v1/missions/"+string(mid)+"/revise", map[string]any{"goal": "写完灰度报告", "reason": "先做这个"})
+	next := k.send("按新的来", nil, nil)
+	if next.ChatNetwork {
+		t.Error("work got the network of a chat")
+	}
+	k.does(next, "好", nil)
+	if c, err := k.h.store.Control(t.Context(), mid); err != nil || c.PutOff || c.Reminder {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if next = k.send("接着写", nil, nil); next.ChatNetwork {
+		t.Error("work got the network of a chat")
 	}
 }

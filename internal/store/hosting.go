@@ -312,13 +312,13 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 			c.WaitID = ""
 		}
 	}
+	if op.Override {
+		if err = stopPendingControl(ctx, tx, mid, say.T("本人已给出新指令")); err != nil {
+			return c, err
+		}
+	}
 	var enqueued MissionMailboxItem
 	if item := op.Enqueue; item != nil {
-		if op.Override {
-			if err = stopPendingControl(ctx, tx, mid, say.T("本人已给出新指令")); err != nil {
-				return c, err
-			}
-		}
 		items, e := loadMailboxTx(ctx, tx, mid)
 		if e != nil {
 			return c, e

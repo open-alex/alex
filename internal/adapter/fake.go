@@ -35,7 +35,7 @@ type fakeSessionState struct {
 //   - [FAKE:RECALL]         -> repeats every prompt this native session has heard
 //   - [FAKE:NOTE]           -> repeats what the Hub handed over along with this prompt
 //   - [FAKE:OVERSIZE]       -> emits >4000-token output (tests bounded report truncation)
-//   - [FAKE:SLOW]           -> waits for Steer or Interrupt or short timeout
+//   - [FAKE:SLOW]           -> waits for Steer or Interrupt or short timeout, after the tools if it is said behind them
 //   - [FAKE:ECHO_ENV]       -> returns CleanEnv keys back as output (tests Zero ENV secret isolation)
 //   - [FAKE:PICK:<option>:<sure>] -> answers a one-shot question with that option
 //   - [FAKE:MCP:<tool>:<j>] -> calls UDS mcp-shim socket directly if present (or ShimBinPath subprocess)
@@ -152,13 +152,18 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 		}
 	}
 
-	if strings.Contains(p, "[FAKE:SLOW]") {
+	slow, tool := strings.Index(p, "[FAKE:SLOW]"), strings.Index(p, "[FAKE:TOOL:")
+	lingers := func() (done bool) {
 		select {
 		case <-time.After(10 * time.Second):
+			return true
 		case <-ctx.Done():
 			f.fail(req.SessionID, domain.ErrProtocol, "interrupted")
-			return
+			return false
 		}
+	}
+	if slow >= 0 && (tool < 0 || slow < tool) && !lingers() {
+		return
 	}
 
 	var outText string
@@ -183,6 +188,9 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 
 	case strings.Contains(p, "[FAKE:TOOL:"):
 		outText = f.useTools(ctx, req, p)
+		if slow > tool && !lingers() {
+			return
+		}
 
 	default:
 		outText = fmt.Sprintf("[fake turn=%d cwd=%s] ack: %s", turnNum, req.CWD, p)

@@ -88,9 +88,9 @@ func dueText(now time.Time, q waitRequest) string {
 	case q.last():
 		text += "这是最后一次，不再登记。"
 	case q.Times > 0:
-		text += "先用 " + ownerRequestTool + " 的 wait 登记下一次，" + renewAllowed + "。"
+		text += "先用 " + ownerRequestTool + " 的 wait 登记下一次，then 不用填，" + renewAllowed + "。"
 	default:
-		text += "他要的是反复做的（比如每两分钟一次，直到他说停），就先用 " + ownerRequestTool + " 的 wait 登记下一次，" + renewAllowed + "；只要一次的不登记。"
+		text += "他要的是反复做的（比如每两分钟一次，直到他说停），就先用 " + ownerRequestTool + " 的 wait 登记下一次，then 不用填，" + renewAllowed + "；只要一次的不登记。"
 	}
 	return text + "不提登记、等待、条件、权限模式这些内部的说法。"
 }
@@ -136,6 +136,9 @@ func (c *ownerCall) renew(ctx context.Context, q waitRequest) (store.OwnerReques
 	}
 	if q.Nth > maxRenewals {
 		return store.OwnerRequest{}, say.Errorf("这件事已经连着自动登记了 %d 次。要继续得本人再说一声，请现在问他还要不要。", maxRenewals)
+	}
+	if then := strings.TrimSpace(c.q.Then); then != "" && then != q.Instruction {
+		return store.OwnerRequest{}, say.Errorf("没有登记。这一轮只能把「%s」再登记一次，then 不用填。要是想登记的是别的事，它在这里登记不了：不要说已经安排好，如实告诉本人，请他在新对话里再说那一件（飞书里发 /new 加上要说的话）。", inFull(q.Instruction))
 	}
 	c.q.Then, c.q.AnswerOnly, c.q.Times, c.nth = q.Instruction, q.AnswerOnly, q.Times, max(q.Nth, 1)+1
 	return c.wait(ctx)
@@ -242,7 +245,7 @@ func settleReminder(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 		return false
 	}
 	c.Detail = say.T("已取消提醒")
-	if met {
+	if met && last.Status != "cancelled" {
 		c.Detail = say.T("已提醒")
 	}
 	c.Asked, c.AskAt = false, time.Time{}

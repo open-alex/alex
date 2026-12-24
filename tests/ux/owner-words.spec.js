@@ -168,6 +168,29 @@ test("过一会儿提醒我：到点说一句就算办完，再问还记得前�
   await capture(page, "reminded");
 });
 
+test("提醒还没到点：停掉这一轮、又说一件要负责到底的事，提醒都还在；第二条提醒登记不上就明说", async ({ page, request }) => {
+  const receipts = page.locator("[data-owner-receipt]");
+  await say(page, asks("一小时后提醒我喂药，再把日志整理了", "wait", { until: "time", seconds: 3600, then: "给猫喂药", answer_only: true }) + " [FAKE:SLOW]");
+  await expect(receipts).toHaveText(/^\d\d:\d\d 提醒你：给猫喂药/);
+  await button(page, "中断执行").click();
+  const still = /\d\d:\d\d 的提醒还在，不要了就说一声。/;
+  await expect(page.getByText(/^已停止。/).filter({ hasText: still })).toBeVisible();
+  await capture(page, "still-comes");
+
+  await follow(page, asks("再过两小时提醒我收衣服", "wait", { until: "time", seconds: 7200, then: "收衣服", answer_only: true }));
+  await expect(page.getByText(/没有登记。这条对话里已经有一件事在等：\d\d:\d\d 提醒「给猫喂药」/)).toBeVisible();
+  await expect(receipts).toHaveCount(1);
+
+  await follow(page, asks("灰度报告你负责到底", "goal", { goal: "写完灰度报告" }));
+  await expect(receipts.last()).toContainText("已接手目标「写完灰度报告」");
+  await expect(receipts.last()).toContainText(still);
+  await capture(page, "goal-beside");
+  const { waiting } = await read(request, "progress");
+  expect(waiting).toHaveLength(1);
+  await page.goto("/progress?show=waiting");
+  await expect(page.locator("[data-progress-lane=waiting]")).toContainText("写完灰度报告");
+});
+
 for (const [what, second] of [
   ["点了停止", "开始写代码 [FAKE:SLOW]"],
   ["报了 503", "开始写代码 [FAKE:503]"],
