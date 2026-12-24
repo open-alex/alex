@@ -87,7 +87,7 @@ func TestAskOnceLive(t *testing.T) {
 			} else {
 				off = append(off, fmt.Sprintf("%s → %s %.2f，应为 %v", c.Say, a.Choice, a.Sure, c.Want))
 			}
-			if decide.Settled(a) {
+			if c.Settled(a) {
 				did++
 				if !c.Right(a) {
 					wrong++

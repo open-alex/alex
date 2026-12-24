@@ -36,13 +36,10 @@ type ToolRunSummary struct {
 	CompletedAt    string `json:"completed_at,omitempty"`
 }
 
-// WorktreeStatus matches the Web ADE WorktreeBar REST contract.
+// WorktreeStatus names the directory of its own a conversation works in.
 type WorktreeStatus struct {
 	Branch       string `json:"branch"`
-	BaseRef      string `json:"base_ref,omitempty"`
 	NodeName     string `json:"node_name,omitempty"`
-	DirtyCount   int    `json:"dirty_count"`
-	AheadCount   int    `json:"ahead_count"`
 	WorktreePath string `json:"worktree_path"`
 	RepoRoot     string `json:"repo_root"`
 }
@@ -201,23 +198,17 @@ func (h *Hub) BuildThreadExtras(ctx context.Context, sess domain.Session) Thread
 		ToolRuns: runs,
 		UndoRefs: []string{},
 	}
+	// The page shows an answer once this is back. What changed is asked for on
+	// its own, as reading that takes seconds in a large repository.
 	if rec, err := h.findWorktreeForSession(ctx, sess); err == nil {
-		if diff, dErr := node.DiffWorktree(ctx, rec); dErr == nil {
-			nodeName := rec.Node
-			if nodeName == "" {
-				if n, nErr := h.store.GetNode(ctx, sess.NodeID); nErr == nil {
-					nodeName = n.Name
-				}
+		branch, nodeName := node.WorktreeBranch(ctx, rec.WorktreePath), rec.Node
+		if nodeName == "" {
+			if n, nErr := h.store.GetNode(ctx, sess.NodeID); nErr == nil {
+				nodeName = n.Name
 			}
-			extras.Worktree = &WorktreeStatus{
-				Branch:       diff.Branch,
-				BaseRef:      diff.BaseRef,
-				NodeName:     nodeName,
-				DirtyCount:   len(diff.Files),
-				AheadCount:   diff.AheadCommits,
-				WorktreePath: diff.WorktreePath,
-				RepoRoot:     diff.RepoRoot,
-			}
+		}
+		if branch != "" {
+			extras.Worktree = &WorktreeStatus{Branch: branch, NodeName: nodeName, WorktreePath: rec.WorktreePath, RepoRoot: rec.RepoRoot}
 		}
 	}
 	targetDir := sess.WorktreePath
@@ -297,19 +288,19 @@ func (h *Hub) HandleSessionWorktreeMerge(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "worktree not found for session", http.StatusNotFound)
 		return
 	}
-	diffBefore, _ := node.DiffWorktree(r.Context(), rec)
+	branch := node.WorktreeBranch(r.Context(), rec.WorktreePath)
 	res, err := node.MergeWorktree(r.Context(), rec, body.Keep)
 	if err != nil {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"merged":  false,
-			"branch":  diffBefore.Branch,
+			"branch":  branch,
 			"message": err.Error(),
 		})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"merged":        true,
-		"branch":        diffBefore.Branch,
+		"branch":        branch,
 		"merged_commit": res.MergedCommit,
 		"cleaned":       res.Cleaned,
 	})
@@ -335,7 +326,7 @@ func (h *Hub) HandleSessionWorktreeClean(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "worktree not found for session", http.StatusNotFound)
 		return
 	}
-	diffBefore, _ := node.DiffWorktree(r.Context(), rec)
+	branch := node.WorktreeBranch(r.Context(), rec.WorktreePath)
 	if err := node.CleanWorktree(r.Context(), rec, body.Force); err != nil {
 		status := http.StatusInternalServerError
 		if strings.Contains(err.Error(), "uncommitted changes") {
@@ -343,14 +334,14 @@ func (h *Hub) HandleSessionWorktreeClean(w http.ResponseWriter, r *http.Request,
 		}
 		writeJSON(w, status, map[string]any{
 			"cleaned": false,
-			"branch":  diffBefore.Branch,
+			"branch":  branch,
 			"message": err.Error(),
 		})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"cleaned": true,
-		"branch":  diffBefore.Branch,
+		"branch":  branch,
 	})
 }
 

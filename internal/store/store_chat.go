@@ -98,15 +98,40 @@ func (s *Store) DailyThread(ctx context.Context, th domain.Thread, day time.Time
 	return domain.ThreadID(id), tx.Commit()
 }
 
+const setThreadState = `UPDATE threads SET slot_state=?, status=COALESCE(NULLIF(?, ''), status), updated_at=?
+		 WHERE id=(SELECT thread_id FROM sessions WHERE id=?4) AND ?4=(SELECT id FROM sessions WHERE thread_id=threads.id` + lastBegun + `)`
+
 // UpdateThreadState shows how a session stands on its conversation. Once that
 // has gone on in a newer session, the older one has no say in it any more.
 func (s *Store) UpdateThreadState(ctx context.Context, id domain.SessionID, slotState domain.SlotState, status string) error {
-	_, err := s.writer.ExecContext(ctx,
-		`UPDATE threads SET slot_state=?, status=COALESCE(NULLIF(?, ''), status), updated_at=?
-		 WHERE id=(SELECT thread_id FROM sessions WHERE id=?4) AND ?4=(SELECT id FROM sessions WHERE thread_id=threads.id`+lastBegun+`)`,
-		string(slotState), status, nowRFC3339(), string(id),
-	)
+	_, err := s.writer.ExecContext(ctx, setThreadState, string(slotState), status, nowRFC3339(), string(id))
 	return err
+}
+
+// MoveTurn shows how a turn goes on, on its session and its conversation, if it
+// still stands as one of from. Whoever looked before may be late: a turn that has
+// ended meanwhile stays as it ended, and MoveTurn reports false.
+func (s *Store) MoveTurn(ctx context.Context, id domain.SessionID, to domain.SessionStatus, slotState domain.SlotState, status string, from ...domain.SessionStatus) (bool, error) {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	args := []any{string(to), nowRFC3339(), string(id)}
+	for _, st := range from {
+		args = append(args, string(st))
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE sessions SET status=?, updated_at=? WHERE id=? AND status IN (NULL`+strings.Repeat(",?", len(from))+`)`, args...)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, setThreadState, string(slotState), status, nowRFC3339(), string(id)); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
 func (s *Store) GetThread(ctx context.Context, id domain.ThreadID) (domain.Thread, error) {
@@ -287,6 +312,29 @@ func (s *Store) CreateSession(ctx context.Context, sess domain.Session) (domain.
 	return sess, err
 }
 
+// SessionOpened keeps where a device runs a session. The report may come after the
+// turn has asked for something, or has ended: then it still stands like that.
+func (s *Store) SessionOpened(ctx context.Context, id domain.SessionID, cliRef, resumeCmd, worktreePath string) error {
+	_, err := s.writer.ExecContext(ctx,
+		`UPDATE sessions SET
+			status = CASE WHEN status IN (?, ?) THEN ? ELSE status END,
+			cli_session_ref = COALESCE(NULLIF(?, ''), cli_session_ref),
+			cli_resume_cmd = COALESCE(NULLIF(?, ''), cli_resume_cmd),
+			worktree_path = COALESCE(NULLIF(?, ''), worktree_path),
+			updated_at = ?
+		 WHERE id = ?`,
+		string(domain.SessionStarting), string(domain.SessionOutcomeUnknown), string(domain.SessionRunning),
+		cliRef, resumeCmd, worktreePath, nowRFC3339(), string(id),
+	)
+	return err
+}
+
+// SetPermission is for a session whose next turn may do something else.
+func (s *Store) SetPermission(ctx context.Context, id domain.SessionID, mode domain.PermissionMode) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE sessions SET permission_mode=? WHERE id=?`, string(mode), string(id))
+	return err
+}
+
 func (s *Store) UpdateSessionStatusOnly(ctx context.Context, id domain.SessionID, status domain.SessionStatus) error {
 	_, err := s.writer.ExecContext(ctx,
 		`UPDATE sessions SET status=?, updated_at=? WHERE id=?`,
@@ -295,6 +343,8 @@ func (s *Store) UpdateSessionStatusOnly(ctx context.Context, id domain.SessionID
 	return err
 }
 
+// UpdateSessionStatus is for a turn that begins or ends. One that goes on is
+// moved with MoveTurn, which leaves an ended turn alone.
 func (s *Store) UpdateSessionStatus(ctx context.Context, id domain.SessionID, status domain.SessionStatus, cliRef, resumeCmd, worktreePath string) error {
 	_, err := s.writer.ExecContext(ctx,
 		`UPDATE sessions SET
@@ -413,14 +463,8 @@ func appendMessage(ctx context.Context, db messageWriter, m domain.Message) (dom
 	if m.CreatedAt.IsZero() {
 		m.CreatedAt = time.Now().UTC()
 	}
-	toks := domain.EstimateTokens(m.Content)
-	if m.SenderType != "user" { // what a person said is kept whole, however long
-		var cut bool
-		m.Content, cut, toks = domain.BoundTaskReport(m.Content, m.TranscriptRef)
-		m.Truncated = m.Truncated || cut
-	}
 	if m.TokenEstimate == 0 {
-		m.TokenEstimate = toks
+		m.TokenEstimate = domain.EstimateTokens(m.Content)
 	}
 	trInt, recInt := 0, 0
 	if m.Truncated {
@@ -436,11 +480,11 @@ func appendMessage(ctx context.Context, db messageWriter, m domain.Message) (dom
 		}
 	}
 	_, err := db.ExecContext(ctx,
-		`INSERT INTO messages(id, chat_id, thread_id, session_id, sender_type, sender_id, direction, content, attachments_json, external_msg_id, recalled, truncated, transcript_ref, token_estimate, created_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO messages(id, chat_id, thread_id, session_id, sender_type, sender_id, direction, content, attachments_json, external_msg_id, recalled, truncated, transcript_ref, token_estimate, created_at, unfinished)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		string(m.ID), string(m.ChatID), string(m.ThreadID), string(m.SessionID),
 		m.SenderType, m.SenderID, m.Direction, m.Content, string(attBytes), m.ExternalMsgID, recInt, trInt, m.TranscriptRef, m.TokenEstimate,
-		m.CreatedAt.UTC().Format(time.RFC3339Nano),
+		m.CreatedAt.UTC().Format(time.RFC3339Nano), m.Unfinished,
 	)
 	return m, err
 }
@@ -483,6 +527,13 @@ func (s *Store) GetMessageByExternalID(ctx context.Context, externalMsgID string
 	return m, nil
 }
 
+// RestoreMessage puts back the text of a message that had lost its middle. Without
+// one there is nothing left to look into.
+func (s *Store) RestoreMessage(ctx context.Context, id domain.MessageID, text string) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE messages SET content=coalesce(nullif(?1,''),content),truncated=(?1=''),transcript_ref='' WHERE id=?2 AND recalled=0`, text, id)
+	return err
+}
+
 // RecallMessageByExternalID hides recalled message content in DB & Web ADE and removes it from FTS5.
 func (s *Store) RecallMessageByExternalID(ctx context.Context, externalMsgID string) (domain.Message, error) {
 	m, err := s.GetMessageByExternalID(ctx, externalMsgID)
@@ -522,7 +573,7 @@ func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, lim
 	rows, err := s.reader.QueryContext(ctx,
 		`WITH t AS (SELECT rowid AS rid,row_number() OVER (ORDER BY rowid) AS n,count(*) OVER () AS total FROM messages WHERE thread_id=?),
  w AS (SELECT * FROM t ORDER BY abs(n-COALESCE((SELECT n FROM t WHERE rid=(SELECT rowid FROM messages WHERE id=?)),total)) LIMIT ?)
- SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,created_at,
+ SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,created_at,unfinished,
   (SELECT min(n)>1 FROM w),(SELECT max(n)<total FROM w)
   FROM messages WHERE rowid IN (SELECT rid FROM w)
   ORDER BY rtrim(created_at,'Z'),rowid`, threadID, target, limit)
@@ -534,7 +585,7 @@ func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, lim
 		var m domain.Message
 		var mid, cid, tid, sid, attJSON, cAt string
 		var trInt, recInt int
-		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &attJSON, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt, &older, &newer); err != nil {
+		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &attJSON, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt, &m.Unfinished, &older, &newer); err != nil {
 			return nil, false, false, err
 		}
 		m.ID = domain.MessageID(mid)

@@ -18,7 +18,7 @@ import (
 // began, so the total they went on from comes off, see usageBaseline; Codex and Pi
 // report every request by itself. input_tokens includes cache reads and writes, which
 // Claude and Antigravity report apart. Sources and versions: TestEachTurnCountsOnce.
-const turnUsage = `(SELECT rowid AS n,id,session_id,thread_id,node_id,harness,model,prefix_reused,created_at,context_window,restarted,
+const turnUsage = `(SELECT rowid AS n,id,session_id,thread_id,node_id,harness,model,prefix_reused,created_at,context_tokens,context_window,restarted,
   input_tokens-was_input+IIF(harness IN ('cc','agy'),cached_input_tokens,0)-was_cached+IIF(harness='cc',cache_write_tokens,0) AS input_tokens,
   cached_input_tokens-was_cached AS cached_input_tokens,cache_write_tokens,
   output_tokens-was_output AS output_tokens,cost_usd-was_cost AS cost_usd
@@ -318,7 +318,7 @@ func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.Threa
 	if of == "" {
 		return sum, nil
 	}
-	rows, err := s.reader.QueryContext(ctx, `SELECT session_id,harness,input_tokens,cached_input_tokens,output_tokens,cost_usd,context_window
+	rows, err := s.reader.QueryContext(ctx, `SELECT session_id,harness,input_tokens,cached_input_tokens,output_tokens,cost_usd,context_tokens+context_window
     FROM `+turnUsage+` WHERE `+by+`=? ORDER BY session_id,n`, of)
 	if err != nil {
 		return sum, err
@@ -329,15 +329,15 @@ func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.Threa
 		var sid, harness string
 		var u tokenCount
 		var cost float64
-		var window int64
-		if err := rows.Scan(&sid, &harness, &u.in, &u.cached, &u.out, &cost, &window); err != nil {
+		var context int64
+		if err := rows.Scan(&sid, &harness, &u.in, &u.cached, &u.out, &cost, &context); err != nil {
 			return sum, err
 		}
 		if sid != old.session {
 			old.settle(&sum)
 			old = oldCodex{session: sid}
 		}
-		old.note(u, harness == string(domain.HarnessCodex) && window == 0)
+		old.note(u, harness == string(domain.HarnessCodex) && context == 0)
 		sum.Turns++
 		sum.CostUSD += cost
 	}
@@ -367,7 +367,7 @@ type tokenCount struct{ in, cached, out int64 }
 
 // oldCodex adds up one session. Early versions recorded Codex's running totals. A
 // session like that only ever rises, beyond what a request could hold, and its last
-// row is the sum. Rows that come with a context window are single requests.
+// row is the sum. Rows that say how full the context was are single requests.
 type oldCodex struct {
 	session        string
 	rows           int

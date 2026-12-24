@@ -51,7 +51,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 					Harness:        sess.Harness,
 					Model:          sess.Model,
 					Effort:         sess.Effort,
-					PermissionMode: sess.PermissionMode,
+					PermissionMode: asLeft(r.Context(), h, sess),
 					CWD:            sess.CWD,
 					WorktreePath:   sess.WorktreePath,
 					Status:         sess.Status,
@@ -81,14 +81,14 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			// turn marked finished after, so finished always comes with it.
 			var latestSess *domain.Session
 			if s, sErr := h.store.GetLatestSessionByThread(r.Context(), tid); sErr == nil {
+				s.PermissionMode = asLeft(r.Context(), h, s)
 				latestSess = &s
 			}
 			msgs, older, newer, _ := h.store.MessageWindow(r.Context(), tid, 100, r.URL.Query().Get("reply"))
+			restoreAnswers(r.Context(), h, msgs)
 			h.labelPriorControlMessages(r.Context(), th, msgs)
 			allAprs, _ := h.store.ListApprovals(r.Context(), "")
-			h.draftMu.Lock()
-			draft := h.liveDraft[tid]
-			h.draftMu.Unlock()
+			draft, _ := h.store.OpenDraft(r.Context(), tid, "")
 			payload := map[string]any{
 				"thread":              th,
 				"messages":            msgs,
@@ -103,6 +103,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				"where":               placeOf(r.Context(), h, th),
 				"routes":              routesIn(r.Context(), h, tid),
 				"followups":           followupsIn(r.Context(), h, tid),
+				"hears_now":           latestSess != nil && latestSess.Status == domain.SessionRunning && hearsMidTurn(latestSess.Harness),
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {

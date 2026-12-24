@@ -458,6 +458,7 @@ type Message struct {
 	ExternalMsgID string
 	Recalled      bool
 	Truncated     bool
+	Unfinished    bool // the turn ended before the executor had said all of it
 	TranscriptRef string
 	TokenEstimate int
 	CreatedAt     time.Time

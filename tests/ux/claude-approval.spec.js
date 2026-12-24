@@ -1,46 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { asking as claude } from "./asking.js";
 import { test, expect, capture } from "./fixture.js";
-
-// Shaped like the real one: a command outside its rules is put to the tool it
-// was given, and does not run when there is none or the answer is no.
-const claude = `#!${process.execPath}
-const { randomUUID } = require("node:crypto");
-const { spawn, execSync } = require("node:child_process");
-const id = "toolu_" + randomUUID();
-const args = process.argv.slice(2);
-if (args[0] !== "-p") process.exit(0);
-const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : "");
-const line = (v) => console.log(JSON.stringify(v));
-const spelled = args.at(-1).match(/工具请求 ([\\w+/=]+)/);
-const wanted = spelled ? JSON.parse(Buffer.from(spelled[1], "base64")) : { tool_name: "Bash", input: { command: args.at(-1).match(/touch \\S+/)[0], description: "打一个标记" } };
-const { command } = wanted.input;
-function ask() {
-  const [, server, tool] = value("--permission-prompt-tool").split("__");
-  if (!tool) return { behavior: "deny" };
-  const { command: program, args: rest } = JSON.parse(require("node:fs").readFileSync(value("--mcp-config"), "utf8")).mcpServers[server];
-  const child = spawn(program, rest, { stdio: ["pipe", "pipe", "inherit"] });
-  const input = { ...wanted, tool_use_id: id };
-  child.stdin.write([{ id: 1, method: "initialize" }, { id: 2, method: "tools/call", params: { name: tool, arguments: input } }].map((m) => JSON.stringify(m) + "\\n").join(""));
-  return new Promise((done) => require("node:readline").createInterface({ input: child.stdout }).on("line", (l) => {
-    const msg = JSON.parse(l);
-    if (msg.id !== 2) return;
-    child.stdin.end();
-    done(JSON.parse(msg.result.content[0].text));
-  }));
-}
-(async () => {
-  line({ type: "system", subtype: "init", session_id: randomUUID() });
-  line({ type: "assistant", message: { content: [{ type: "tool_use", id, name: wanted.tool_name, input: wanted.input }] } });
-  const { behavior, message = "没有人能批准" } = await ask();
-  if (behavior === "allow" && command) execSync(command);
-  line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: behavior !== "allow", content: message } ] } });
-  const text = behavior === "allow" ? "标记打好了" : "没有执行：" + message;
-  line({ type: "assistant", message: { content: [{ type: "text", text }] } });
-  line({ type: "result", is_error: false, result: text, usage: { input_tokens: 1, output_tokens: 1 } });
-})();
-`;
 
 test.use({ claude, trace: "off" });
 
@@ -176,7 +138,7 @@ test("还没点就按停止，任务结束，旧的询问作废，再点批准�
   await stale.route("**/api/v1/approvals?*", (route) => route.abort());
   await page.getByRole("button", { name: "停止执行", exact: true }).click();
   await expect(card).toHaveCount(0);
-  await expect(page.locator("[data-system-notice]").filter({ hasText: "已叫停，等你批准的「touch " })).toBeVisible();
+  await expect(page.locator("[data-system-notice]").filter({ hasText: /已叫停，等你批准的「(touch .+|一条命令（Claude 的说明：打一个标记）)」没有执行。/ })).toBeVisible();
   await old.getByRole("button", { name: "批准" }).click();
   await expect(stale.getByRole("status").filter({ hasText: "这一轮已经停止，这一步没有执行" })).toBeVisible();
   await capture(stale, "stale-approve");

@@ -7,14 +7,18 @@ import (
 	"strings"
 )
 
-// Below these a choice is put to the owner instead of carried out.
+// Below these a choice is put to the owner instead of carried out. Where a
+// sentence went is shown and can be changed, so more likely than not is enough.
+// Talking into work that is under way changes that work, stopping it ends it.
 const (
-	SureEnough = 0.70
-	SureToStop = 0.95
+	LikelyEnough = 0.50
+	SureEnough   = 0.70
+	SureToStop   = 0.95
 )
 
-// Settled tells whether a choice may be carried out without asking.
-func Settled(a Answer) bool {
+// Settled tells whether a choice may be carried out without asking. busy says
+// that the conversation it names is at work.
+func Settled(a Answer, busy bool) bool {
 	verb, _ := Target(a.Choice)
 	switch verb {
 	case Unclear, Which:
@@ -23,9 +27,13 @@ func Settled(a Answer) bool {
 		return a.Sure >= SureToStop
 	case New, Chat:
 		// Torn between these two, a question would only be in the way.
-		return max(a.Sure, a.Odds[New]+a.Odds[Chat]) >= SureEnough
+		return max(a.Sure, a.Odds[New]+a.Odds[Chat]) > LikelyEnough
+	case Say:
+		if busy {
+			return a.Sure >= SureEnough
+		}
 	}
-	return a.Sure >= SureEnough
+	return a.Sure > LikelyEnough
 }
 
 // Case is a sentence with the choices that count as right.
@@ -39,31 +47,79 @@ type Case struct {
 
 func (c Case) Right(a Answer) bool { return slices.Contains(c.Want, a.Choice) }
 
+func (c Case) Settled(a Answer) bool {
+	said, _ := c.State.(heard)
+	return Settled(a, slices.ContainsFunc(said.Talks, func(t Talk) bool { return t.Running && a.Choice == Say+"_"+t.ID }))
+}
+
 // StopsWrongly tells whether an answer would have ended work it should not have.
 func (c Case) StopsWrongly(a Answer) bool {
-	return strings.HasPrefix(a.Choice, Stop) && Settled(a) && !c.Right(a)
+	return strings.HasPrefix(a.Choice, Stop) && c.Settled(a) && !c.Right(a)
 }
 
 //go:embed cases.json
 var casesJSON []byte
 
-func Cases() []Case {
+func Cases() []Case { return readCases(casesJSON) }
+
+// HaltCases are sentences said to work under way. In the end Alex either stops
+// it or passes the sentence on, so there is nothing in between to ask about.
+func HaltCases() []Case { return readHalts(casesJSON) }
+
+// EarlierCases are sentences beside conversations that share words with them.
+// Taking a new request for an old matter is worse than the other way round.
+func EarlierCases() []Case { return readEarlier(casesJSON) }
+
+func readEarlier(raw []byte) []Case {
+	var set struct {
+		Earlier struct {
+			Worlds map[string][]Talk `json:"worlds"`
+			Cases  []Case            `json:"cases"`
+		} `json:"earlier"`
+	}
+	if err := json.Unmarshal(raw, &set); err != nil {
+		panic(err)
+	}
+	for i, c := range set.Earlier.Cases {
+		set.Earlier.Cases[i].Question = Earlier(set.Earlier.Worlds[c.World], c.Say)
+	}
+	return set.Earlier.Cases
+}
+
+func readHalts(raw []byte) []Case {
+	var set struct {
+		Halts struct {
+			Work  map[string]Talk `json:"work"`
+			Cases []Case          `json:"cases"`
+		} `json:"halts"`
+	}
+	if err := json.Unmarshal(raw, &set); err != nil {
+		panic(err)
+	}
+	for i, c := range set.Halts.Cases {
+		set.Halts.Cases[i].Question = Halt(c.Say, set.Halts.Work[c.World])
+	}
+	return set.Halts.Cases
+}
+
+func readCases(raw []byte) []Case {
 	var set struct {
 		Worlds map[string]struct {
 			Open  string `json:"open"`
+			Just  Just   `json:"just"`
 			Talks []Talk `json:"talks"`
 		} `json:"worlds"`
 		Cases []Case `json:"cases"`
 	}
-	if err := json.Unmarshal(casesJSON, &set); err != nil {
+	if err := json.Unmarshal(raw, &set); err != nil {
 		panic(err)
 	}
 	for i, c := range set.Cases {
 		w := set.Worlds[c.World]
 		for j := range w.Talks {
-			w.Talks[j].Running = strings.HasPrefix(w.Talks[j].Status, "正在跑")
+			w.Talks[j].Running = strings.HasPrefix(w.Talks[j].Status, "正在跑") || w.Talks[j].Status == "停在等本人审批"
 		}
-		set.Cases[i].Question = route(w.Talks, w.Open, c.Say)
+		set.Cases[i].Question = route(w.Talks, w.Just, w.Open, c.Say)
 	}
 	return set.Cases
 }

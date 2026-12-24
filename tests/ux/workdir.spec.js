@@ -1,0 +1,108 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { connect, pair } from "./device.js";
+import { test, expect, capture } from "./fixture.js";
+
+// Where to work is picked from the folders Alex knows, not typed from memory.
+const headers = { "X-Alex-Web": "1" };
+for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
+  test.describe(() => {
+    test.use({ entry });
+
+    test(`选工作目录时列出最近用过和已知仓库，打字能筛，选了就用上 ${entry} ${width}`, async ({ page, request, hubHome }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const repos = ["cloud-saas", "steve"].map((name) => join(hubHome, "code", name));
+      for (const dir of repos) execFileSync("git", ["init", "-q", "-b", "main", dir]);
+      const used = join(hubHome, "scratch");
+      mkdirSync(used);
+      await page.goto("/repositories");
+      await page.getByRole("button", { name: "扫描设备", exact: true }).click();
+      await page.getByRole("button", { name: "扫描并更新清单", exact: true }).click();
+      await expect(page.getByText(/^2 个仓库 · /)).toBeVisible();
+      const sent = await request.post("/api/v1/chat/send", { headers, data: { prompt: "先记一句", tier: "workhorse", cwd: used } });
+      expect(sent.ok(), await sent.text()).toBeTruthy();
+
+      await page.goto("/c");
+      await page.locator("[data-workdir-trigger]:visible").click();
+      const list = page.locator("[data-workdir-popover]");
+      await expect(list.getByRole("group", { name: "最近用过" }).getByRole("button")).toHaveText([/^scratch/]);
+      await expect(list.getByRole("group", { name: "已知仓库" }).getByRole("button")).toHaveText([/^cloud-saas/, /^steve/]);
+      await expect(list.getByRole("button", { name: /^steve/ })).toBeInViewport({ ratio: 1 });
+      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+      await capture(page, "picker");
+      await list.getByLabel("自定义 Workdir 路径").fill("steve");
+      await expect(list.getByRole("button", { name: /^cloud-saas/ })).toHaveCount(0);
+      await list.getByRole("button", { name: /^steve/ }).click();
+      await expect(list).toHaveCount(0);
+
+      await page.locator("main textarea:visible").fill("看看项目");
+      const said = page.waitForRequest("**/api/v1/chat/send");
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
+      expect((await said).postDataJSON().cwd).toBe(repos[1]);
+    });
+
+    test(`两台设备上有同一个目录，选了哪台的就在哪台做，再打开只有它打着勾 ${entry} ${width}`, async ({ page, request, site, hubHome }) => {
+      test.setTimeout(60000);
+      await page.setViewportSize({ width, height: 844 });
+      const laptop = await connect(site.hub, "laptop", await pair(request, "laptop"));
+      const dir = join(hubHome, "scratch");
+      mkdirSync(dir);
+      for (const node of ["local", "laptop"]) {
+        const sent = await request.post("/api/v1/chat/send", { headers, data: { prompt: "先记一句", harness: "fake", cwd: dir, node } });
+        expect(sent.ok(), await sent.text()).toBeTruthy();
+      }
+      const list = page.locator("[data-workdir-popover]");
+      const open = () => page.locator("[data-workdir-trigger]:visible").click();
+      const ticked = list.getByRole("button").filter({ has: page.locator("svg.lucide-check") });
+      const send = async () => {
+        await page.locator("main textarea:visible").fill("看看项目");
+        const said = page.waitForRequest("**/api/v1/chat/send");
+        await page.getByRole("button", { name: "发送消息", exact: true }).click();
+        const { cwd, node } = (await said).postDataJSON();
+        return { cwd, node };
+      };
+      for (const device of ["laptop", "local"]) {
+        await page.goto("/c");
+        await open();
+        const there = list.getByRole("button", { name: new RegExp("^scratch.*" + device + "$") });
+        await there.click();
+        await open();
+        await expect(ticked).toHaveCount(1);
+        await expect(ticked).toHaveText(await there.innerText().then((t) => t.replace(/\s+/g, "")), { useInnerText: false });
+        await capture(page, "on-" + device);
+        await page.keyboard.press("Escape");
+        expect(await send()).toEqual({ cwd: dir, node: device });
+      }
+      // Without the directory the device it brought along goes as well.
+      await page.goto("/c");
+      await open();
+      await list.getByRole("button", { name: /^scratch.*laptop$/ }).click();
+      await open();
+      await list.getByRole("button", { name: "不绑定目录" }).click();
+      expect(await send()).toEqual({ cwd: undefined, node: undefined });
+      laptop.leave();
+    });
+
+    test(`没绑目录的对话写默认目录，不露出一个点 ${entry} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/c");
+      await page.locator("main textarea:visible").fill("看看项目");
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
+      await expect(page.locator("[data-turn-answer]")).toBeVisible();
+      await page.locator("[data-workdir-trigger]:visible").click();
+      const list = page.locator("[data-workdir-popover]");
+      const path = list.getByLabel("自定义 Workdir 路径");
+      await expect(path).toHaveValue("");
+      await expect(path).toHaveAttribute("placeholder", "默认目录");
+      await expect(list.getByRole("button", { name: "默认目录" })).toHaveText("默认目录");
+      expect((await list.innerText()).split(/\s+/)).not.toContain(".");
+      await capture(page, "usual-directory");
+      // Enter on what was not changed changes nothing.
+      await path.press("Enter");
+      await expect(list).toHaveCount(0);
+      await expect(page.locator("[data-workdir-trigger]:visible")).toHaveText("默认目录");
+      await expect(page.getByText("配置已变更")).toHaveCount(0);
+    });
+  });
+}

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -32,14 +33,20 @@ type approvalRig struct {
 	seq  int64
 	late *protocol.NodeEventParams // journaled while cut off, replayed by the next connect
 	deaf *protocol.WireError       // what the next device says to an answer, if it does not take it
+
+	online sync.WaitGroup // the Hub still settles what a device left open after it counts as offline
 }
 
 func newApprovalRig(t *testing.T) *approvalRig {
 	t.Helper()
 	r := &approvalRig{T: t, h: newTestHub(t), now: time.Now().UTC()}
 	r.h.SetClock(func() time.Time { return r.now })
-	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { r.h.nodes.ServeWS(w, req) }))
-	t.Cleanup(r.srv.Close)
+	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r.online.Add(1)
+		defer r.online.Done()
+		r.h.nodes.ServeWS(w, req)
+	}))
+	t.Cleanup(func() { r.srv.Close(); r.online.Wait() })
 	ctx := t.Context()
 	if err := r.h.store.UpsertNode(ctx, domain.Node{ID: "nod_laptop", Name: "笔记本", AuthTokenHash: store.HashToken(deviceToken), Status: domain.NodeOffline}); err != nil {
 		t.Fatal(err)
