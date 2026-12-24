@@ -434,11 +434,12 @@ func inPassing(ctx context.Context, h *Hub, q decide.Question, whom func(Classif
 	return v, err == nil
 }
 
-// ownWords tells whether the owner said it, and not to others. Only that is
+// ownWords tells whether the owner said it, and not to others. What Alex or
+// another conversation says in his place is not on the list either. Only that is
 // sorted: what others say in a group is neither theirs to send elsewhere nor a
 // reason to stop the owner's work.
 func ownWords(ctx context.Context, h *Hub, req SendRequest) bool {
-	return h.verifiedOwner(ctx, req.ownerBinding) && (req.feishuRoute == nil || req.feishuRoute.ChatType == "p2p")
+	return req.controlNotice == "" && h.verifiedOwner(ctx, req.ownerBinding) && (req.feishuRoute == nil || req.feishuRoute.ChatType == "p2p")
 }
 
 // askRoute asks what to do with a sentence, and which work to stop once more if

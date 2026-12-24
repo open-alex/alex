@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/open-alex/alex/internal/collab"
+	"github.com/open-alex/alex/internal/history"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -163,7 +163,7 @@ func repoInfo(root *os.Root, base, path string) (protocol.RepositoryIdentity, bo
 	}
 	return info, true
 }
-func repositoryMap(ctx context.Context, dir string, queries []collab.Query) protocol.RepositoryInventory {
+func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDirs) protocol.RepositoryInventory {
 	var out protocol.RepositoryInventory
 	roots, e := projectRoots(dir)
 	if e != nil {
@@ -178,7 +178,7 @@ func repositoryMap(ctx context.Context, dir string, queries []collab.Query) prot
 	refs := map[string]int{}
 	extras := map[string]protocol.RepositoryIdentity{}
 	for _, q := range queries {
-		for cwd, n := range collab.WorkingDirs(ctx, q, time.Now()) {
+		for cwd, n := range history.Dirs(ctx, time.Now().AddDate(0, 0, -q.Days)) {
 			if withinProjectRoot(roots, cwd) == "" {
 				out.Outside += n
 				if q.DiscoveryOnce && len(extras) < 500 && ctx.Err() == nil {
@@ -277,8 +277,8 @@ func (d *Daemon) serveRepositoryMap(ctx context.Context, c *websocket.Conn, msg 
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	reply := protocol.WireMessage{ID: msg.ID}
-	var q []collab.Query
-	if json.Unmarshal(msg.Params, &q) != nil || len(q) > 2 {
+	var q []protocol.SessionDirs
+	if json.Unmarshal(msg.Params, &q) != nil || len(q) > 1 {
 		reply.Error = wireError(-32602, say.Errorf("范围无效"))
 	} else {
 		reply.Result, _ = json.Marshal(repositoryMap(ctx, d.cfg.NodeDir, q))

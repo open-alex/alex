@@ -83,6 +83,7 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 	if off, err := calledOff(ctx, h, p); err != nil || off {
 		return cmp.Or(err, store.ErrStopped)
 	}
+	p.OnlyTool, p.HistoryDays = readersLimit(ctx, h, p)
 	if err := h.store.ClaimDelivery(ctx, p.CommandID); err != nil {
 		return err
 	}

@@ -143,6 +143,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				"hears_now":           latestSess != nil && hearsNow(r.Context(), h, *latestSess),
 				"permission_mode":     conversationTier(r.Context(), h, th),
 			}
+			showCarried(msgs)
 			if from := cameFrom(r.Context(), h, th, originsOf(r.Context(), h, []domain.Thread{th})[tid]); from != nil {
 				payload["came_from"] = from
 			}

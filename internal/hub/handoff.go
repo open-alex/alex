@@ -224,7 +224,7 @@ func profileLoses(before, after personalSettings) bool {
 		}
 		return n
 	}
-	for _, field := range [][2]string{{before.Name, after.Name}, {before.Preferences, after.Preferences}, {before.Style, after.Style}, {before.Focus, after.Focus}, {before.Tools, after.Tools}} {
+	for _, field := range [][2]string{{before.Name, after.Name}, {before.Preferences, after.Preferences}, {before.Style, after.Style}, {before.Focus, after.Focus}, {before.Tools, after.Tools}, {before.Assistant, after.Assistant}, {before.Projects, after.Projects}} {
 		if missing(field[0], field[1]) > missing(field[1], field[0]) {
 			return true
 		}

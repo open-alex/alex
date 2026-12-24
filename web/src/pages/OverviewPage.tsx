@@ -22,6 +22,8 @@ import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/Permis
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { harnessDisplayName, healthBadgeMeta, healthNote, tiersIn, whoRuns } from "@/components/models/modelUtils";
 import { BudgetNotice } from "@/components/BudgetNotice";
+import { MeetGreeting } from "@/components/Meet";
+import { useAlex } from "@/api/meet";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
 import { useOwnerRows } from "@/lib/useOwnerRows";
@@ -85,6 +87,7 @@ const SHORT = 5;
 
 export function OverviewPage() {
   const qc = useQueryClient();
+  const alex = useAlex();
   const [prompt, setPrompt] = useTextDraft("home");
   const files = useAttachments("home");
   const { choice, choose, override } = useChoice("home");
@@ -207,6 +210,7 @@ export function OverviewPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 max-md:px-4 max-md:py-4">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
+          <MeetGreeting />
           <div>
             <h1 className="m-0 text-[21px] font-semibold tracking-tight">{t`现在的进度`}</h1>
             <p className="mt-1 mb-3 text-[13px] text-[var(--ink-2)]">{t`在下方交代新目标，或点开一栏查看具体进展。`}</p>
@@ -224,7 +228,7 @@ export function OverviewPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-[var(--working-fg)]" title={routedBy(lastRoute.res.route_backend)}>
-                    {sent ? handedOver(lastRoute.res, sentTo?.Status, fresh ? sentNow : undefined, itemOf(sent), dropped ? "dropped" : words) : t`Alex 的回答`}
+                    {sent ? handedOver(lastRoute.res, sentTo?.Status, fresh ? sentNow : undefined, itemOf(sent), dropped ? "dropped" : words) : t`${alex.name} 的回答`}
                   </span>
                   {!sent && <span className="min-w-0 truncate text-[12.5px] text-[var(--ink-2)]" title={lastRoute.said}>{t`你说：${lastRoute.said}`}</span>}
                   {words?.status === "unsent" && (
@@ -519,7 +523,7 @@ export function OverviewPage() {
                 ? t`设备没连上，话照样写，连上就发…`
                 : autoRoute
                   ? t`直接问进度、追问运行中任务，或派发新任务…`
-                  : t`问 Alex，或直接派发新任务…`
+                  : t`问 ${alex.name}，或直接派发新任务…`
             }
             minRows={1}
             maxRows={4}

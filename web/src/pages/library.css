@@ -145,9 +145,6 @@
   font-size: 15px;
   font-weight: 600;
 }
-.owner-name + section {
-  margin-bottom: 20px;
-}
 .save-profile:not([hidden]) {
   position: sticky;
   bottom: 8px;
@@ -564,19 +561,6 @@ details[open] > .cap-grid .cap-name svg {
   font-size: 13px;
   pointer-events: none;
 }
-.owner-name + section > div:first-child {
-  gap: 8px 16px;
-}
-.owner-name + section > div:first-child :is(a, button:not(.ui-buttonc)) {
-  text-decoration: none;
-  color: var(--working-fg);
-  min-height: 34px;
-}
-.owner-name + section > div:first-child .ui-buttonc__label {
-  animation: none !important;
-  filter: none;
-  opacity: 1;
-}
 .wiki-view > details:not([open]) {
   padding-block: 3px 12px;
   font-size: 12px;
@@ -598,18 +582,5 @@ details[open] > .cap-grid .cap-name svg {
   .cap-grid .cap-last button,
   .cap-list > .flex button {
     min-height: 34px;
-  }
-}
-.owner-name + section > div:first-child > .ui-buttonc {
-  min-width: 106px;
-  min-height: 34px;
-  flex-shrink: 0;
-}
-@media (max-width: 767px) {
-  .owner-name + section > div:first-child {
-    gap: 4px 14px;
-  }
-  .owner-name + section > div:first-child > .ui-buttonc {
-    min-height: 38px;
   }
 }

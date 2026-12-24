@@ -48,6 +48,8 @@ var internalToolLabels = map[string]ToolLabel{
 	"alex_mission_revise":    {DisplayName: say.Later("修订事项记录"), Category: "mission", IsInternal: true},
 	"alex_mission_instruct":  {DisplayName: say.Later("下发事项指令"), Category: "mission", IsInternal: true},
 	"alex_task_update":       {DisplayName: say.Later("更新任务进展"), Category: "mission", IsInternal: true},
+	HistoryTool:              {DisplayName: say.Later("翻看你说过的话"), Category: "history", IsInternal: true},
+	MeetTool:                 {DisplayName: say.Later("准备卡片"), Category: "history", IsInternal: true},
 	"alex_ping":              {DisplayName: say.Later("连通性探测"), Category: "tool", IsInternal: true},
 }
 

@@ -25,10 +25,11 @@ const (
 type codexRights struct {
 	granted, reads, online bool
 	tier                   domain.PermissionMode
+	only                   string // which tools there are is settled when it starts
 }
 
 func rightsOf(req protocol.AdapterStartRequest) codexRights {
-	r := codexRights{granted: req.Grant != nil, tier: domain.NormalizePermissionMode(req.PermissionMode)}
+	r := codexRights{granted: req.Grant != nil, tier: domain.NormalizePermissionMode(req.PermissionMode), only: req.OnlyTool}
 	if r.reads = r.tier == domain.PermPlan; r.granted {
 		r.online, r.tier = req.ChatNetwork, ""
 	}
@@ -39,7 +40,7 @@ func rightsOf(req protocol.AdapterStartRequest) codexRights {
 // has to be a new one, and with the old one goes every command it still runs.
 func (r codexRights) allow(req protocol.AdapterStartRequest) bool {
 	next := rightsOf(req)
-	return next.reads || r == next || !next.granted && domain.Narrower(next.tier, r.tier) == next.tier
+	return next.only == r.only && (next.reads || r == next || !next.granted && domain.Narrower(next.tier, r.tier) == next.tier)
 }
 
 func codexProfile(req protocol.AdapterStartRequest) string {
@@ -158,6 +159,11 @@ func buildEnvironment(g *protocol.WorkspaceGrant) []string {
 // Only an explicitly authorized checkout may edit. Native Bash, network and
 // arbitrary command tools are omitted; checks are run by the node separately.
 func claudePermissionArgs(req protocol.AdapterStartRequest) []string {
+	if req.OnlyTool != "" {
+		// There is no other tool to hold back. In plan mode Claude takes even this
+		// one for a change, and only says what it would have done.
+		return append([]string{"--restricted", "--tools", ""}, TranslatePermission(domain.HarnessCC, domain.PermDefault).NativeArgs...)
+	}
 	if req.Grant == nil {
 		return TranslatePermission(domain.HarnessCC, NormalizePermissionMode(req.PermissionMode)).NativeArgs
 	}

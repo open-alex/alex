@@ -72,6 +72,7 @@ import {
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
 import { MoveMessage } from "@/components/chat/MoveMessage";
+import { MeetPanel } from "@/components/Meet";
 import { StoppedNotice } from "@/components/chat/StoppedNotice";
 import { WaitingMessage, WordsButton } from "@/components/chat/WaitingMessage";
 import { FoldedText } from "@/components/chat/FoldedText";
@@ -544,7 +545,9 @@ export function ChatPage() {
   useLayoutEffect(() => {
     const el = streamRef.current;
     // 跟着正文往下滚，会把刚打开的选单一起带出屏幕。
-    if (el && followTail.current && !replyID && !el.querySelector(":popover-open:not([role=tooltip])")) scrollToEnd();
+    if (!el || !followTail.current || replyID || el.querySelector(":popover-open:not([role=tooltip])")) return;
+    scrollToEnd();
+    el.querySelector("[data-meet=draft] h3")?.scrollIntoView({ block: "nearest" }); // 草稿从头看起
   }, [activeId, replyID, msgs.length, waiting.length, liveDraft, looseRuns.tail.length, aprs.length, handover, mainTab]);
 
   const toApproval = () => {
@@ -1067,6 +1070,7 @@ export function ChatPage() {
                     <HandoverCard key={"handover-" + activeId} id={activeId!} list={handover} repeated={!!coverageInReply}
                       stopping={!!stopNote} onStop={() => interruptMut.mutate(activeId!)} onError={setErrMsg} />
                   )}
+                  {!past && <MeetPanel thread={activeId} />}
                   {!past && <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />}
                   {!past && (
                     <ThreadApprovals

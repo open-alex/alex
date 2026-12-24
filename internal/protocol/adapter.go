@@ -32,7 +32,8 @@ func (g *WorkspaceGrant) ClaudeEdits() string {
 }
 
 type AdapterStartRequest struct {
-	OneShot        bool // answers once from the prompt alone: no tools, nothing kept
+	OneShot        bool   // answers once from the prompt alone: no tools, nothing kept
+	OnlyTool       string // the turn may use this tool of Alex and nothing else
 	ChatNetwork    bool
 	Grant          *WorkspaceGrant
 	SessionID      domain.SessionID

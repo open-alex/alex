@@ -51,7 +51,7 @@ func markOwnerWord(ctx context.Context, h *Hub, req SendRequest, id domain.Messa
 // work waits for him is the answer. The wait is over then, or the work could run
 // twice, and the model is told what was answered.
 func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, msg domain.Message, owner bool, said string) (aside string) {
-	if msg.SenderType != "user" || !markOwnerWord(ctx, h, req, msg.ID, owner, said) {
+	if msg.SenderType != "user" || req.controlNotice != "" || !markOwnerWord(ctx, h, req, msg.ID, owner, said) {
 		return ""
 	}
 	aside = heardMeanwhile(ctx, h, th.ID, msg.ID)
@@ -884,9 +884,6 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 	chat, err := h.store.GetChat(ctx, th.ChatID)
 	out["report"] = summaryFor(ctx, h, p, err == nil && chat.Channel != "feishu")
 	out["list"] = p.rows(40)
-	if state := profileAnalysis(ctx, h); state != "" && h.localProfileAllowed(ctx, th) {
-		out["profile_analysis"] = state
-	}
 	return out, nil
 }
 

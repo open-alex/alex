@@ -93,7 +93,10 @@ func claudeProviderConfig(req protocol.AdapterStartRequest) ([]byte, error) {
 // is told does not belong in it: Claude forgets the file once the turn is over, and
 // Alex tells it nothing twice.
 func claudeWorkspaceContext(req protocol.AdapterStartRequest) ([]string, func(), error) {
-	args := []string{"--safe-mode", "--strict-mcp-config", "--system-prompt-snapshot=off"}
+	args := []string{"--strict-mcp-config", "--system-prompt-snapshot=off"}
+	if req.OnlyTool == "" { // it would switch that tool off too
+		args = append(args, "--safe-mode")
+	}
 	config, err := claudeProviderConfig(req)
 	if err != nil {
 		return nil, nil, err

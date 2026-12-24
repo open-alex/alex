@@ -4,7 +4,6 @@ import (
 	"errors"
 
 	"github.com/open-alex/alex/internal/capability"
-	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -13,7 +12,7 @@ import (
 // silence is all the Hub gets. managed_version came with the first of them: a
 // device that does not report it knows none.
 var addedLater = []string{
-	protocol.MethodSkillSource, protocol.MethodRepoScan, collab.Method, collab.ModelMethod, protocol.MethodRepositoryMap, capability.Method,
+	protocol.MethodSkillSource, protocol.MethodRepoScan, protocol.MethodRepositoryMap, capability.Method,
 	protocol.MethodAskOnce, protocol.MethodTurnChanges, protocol.MethodTurnFile, protocol.MethodTurnUndo, protocol.MethodPutBack, protocol.MethodDropCopy,
 }
 

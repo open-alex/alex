@@ -2,7 +2,7 @@ package node
 
 import (
 	"encoding/json"
-	"github.com/open-alex/alex/internal/collab"
+	"github.com/open-alex/alex/internal/protocol"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,11 +41,7 @@ func TestRepositoryIdentityWorktreeAndNativeUsage(t *testing.T) {
 	if e := os.WriteFile(filepath.Join(conf, "project-roots.json"), grant, 0600); e != nil {
 		t.Fatal(e)
 	}
-	baseCC, e := collab.Location("cc")
-	if e != nil {
-		t.Fatal(e)
-	}
-	sub := filepath.Join(baseCC, "unit")
+	sub := filepath.Join(home, ".claude", "projects", "unit")
 	if e := os.MkdirAll(sub, 0700); e != nil {
 		t.Fatal(e)
 	}
@@ -54,11 +50,7 @@ func TestRepositoryIdentityWorktreeAndNativeUsage(t *testing.T) {
 	if e := os.WriteFile(filepath.Join(sub, "test.jsonl"), payload, 0600); e != nil {
 		t.Fatal(e)
 	}
-	q := collab.Query{Source: "cc", Days: 90}
-	inv := collab.Read(ctx, baseCC, "", q, time.Now())
-	q.Account = inv.Account
-	q.Projects = []string{collab.ID(repo)}
-	r := repositoryMap(ctx, conf, []collab.Query{q})
+	r := repositoryMap(ctx, conf, []protocol.SessionDirs{{Days: 90}})
 	if len(r.Copies) != 2 || r.Copies[0].Sessions != 1 || r.Copies[1].Main != repo || r.Copies[1].Branch != "release" {
 		t.Fatal(r)
 	}

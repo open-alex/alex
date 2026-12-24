@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -39,7 +38,7 @@ type repoGroup struct {
 	Sessions         int
 }
 type repositoryState struct {
-	SourceScope            string
+	SourceScope            string // set by an earlier version, which asked about single sources
 	Revision               int
 	At                     time.Time
 	Automatic, UseSessions bool
@@ -65,22 +64,18 @@ func (h *Hub) repoState(ctx context.Context) (repositoryState, error) {
 		return s, e
 	}
 	e = json.Unmarshal([]byte(raw), &s)
-	if e == nil && s.UseSessions {
-		profile, err := h.nativeState(ctx)
-		if err != nil || mapScope(profile) != s.SourceScope {
-			s.Nodes = nil
-			s.Automatic = false
-			s.UseSessions = false
-			s.SourceScope = ""
-		}
+	// That was a narrower yes than the switch of today, so he is asked again.
+	if s.SourceScope != "" {
+		s.UseSessions, s.SourceScope = false, ""
 	}
 	return s, e
 }
+func repoID(parts ...string) string { return domain.ComputeHash(parts...)[:24] }
 func repoIdentity(n domain.NodeID, c protocol.RepositoryIdentity) string {
 	if c.Remote != "" {
-		return collab.ID("origin", c.Remote)
+		return repoID("origin", c.Remote)
 	}
-	return collab.ID("local", string(n), c.Main)
+	return repoID("local", string(n), c.Main)
 }
 func (s repositoryState) groups() []repoGroup {
 	found := map[string]int{}
@@ -114,7 +109,7 @@ func (s repositoryState) groups() []repoGroup {
 	})
 	return list
 }
-func (h *Hub) loadRepositoryNode(ctx context.Context, id domain.NodeID, queries []collab.Query) repositoryNode {
+func (h *Hub) loadRepositoryNode(ctx context.Context, id domain.NodeID, dirs []protocol.SessionDirs) repositoryNode {
 	row := repositoryNode{Node: id}
 	n, e := h.store.GetNode(ctx, id)
 	if e != nil {
@@ -126,7 +121,7 @@ func (h *Hub) loadRepositoryNode(ctx context.Context, id domain.NodeID, queries 
 		row.Data.Problem = say.T("设备离线")
 		return row
 	}
-	raw, e := h.nodes.callRPC(ctx, id, protocol.MethodRepositoryMap, queries, 45*time.Second)
+	raw, e := h.nodes.callRPC(ctx, id, protocol.MethodRepositoryMap, dirs, 45*time.Second)
 	if e != nil || json.Unmarshal(raw, &row.Data) != nil || len(row.Data.Copies) > 500 {
 		row.Data = protocol.RepositoryInventory{Problem: reasonOr(e, say.T("未获得设备回执"))}
 		return row
@@ -139,27 +134,18 @@ func (h *Hub) loadRepositoryNode(ctx context.Context, id domain.NodeID, queries 
 	}
 	return row
 }
-func mapScope(profile nativeJob) string {
-	var parts []string
-	for _, s := range profile.Sources {
-		if s.Inventory.Problem == "" {
-			parts = append(parts, s.key(), s.Query.Account)
-			parts = append(parts, s.Query.Projects...)
-		}
+
+// sessionDirs is what the owner agreed to with the switch in the scan dialog.
+func (s repositoryState) sessionDirs(once bool) []protocol.SessionDirs {
+	if !s.UseSessions {
+		return nil
 	}
-	return domain.ComputeHash(parts...)
+	return []protocol.SessionDirs{{Days: 90, DiscoveryOnce: once}}
 }
+
 func (h *Hub) discover(ctx context.Context, s repositoryState, nodes []domain.NodeID, once bool) (repositoryState, error) {
 	if len(nodes) == 0 || len(nodes) > 32 {
 		return s, say.Errorf("请选择 1 至 32 个设备")
-	}
-	var profile nativeJob
-	var err error
-	if s.UseSessions {
-		profile, err = h.nativeState(ctx)
-		if err != nil || len(profile.Sources) == 0 || profile.Status == "running" {
-			return s, say.Errorf("请先授权并完成原生会话清点")
-		}
 	}
 	list := make([]repositoryNode, len(nodes))
 	var wg sync.WaitGroup
@@ -172,15 +158,7 @@ func (h *Hub) discover(ctx context.Context, s repositoryState, nodes []domain.No
 		wg.Go(func() {
 			pool <- struct{}{}
 			defer func() { <-pool }()
-			var queries []collab.Query
-			for _, src := range profile.Sources {
-				if src.Node == id && src.Inventory.Problem == "" {
-					q := src.Query
-					q.DiscoveryOnce = once
-					queries = append(queries, q)
-				}
-			}
-			list[i] = h.loadRepositoryNode(ctx, id, queries)
+			list[i] = h.loadRepositoryNode(ctx, id, s.sessionDirs(once))
 			// Nothing was read, so the last list still stands.
 			if k := slices.IndexFunc(s.Nodes, func(r repositoryNode) bool { return r.Node == id }); k >= 0 && strings.HasSuffix(list[i].Data.Problem, errOldDevice.Error()) {
 				list[i].Data.Copies = s.Nodes[k].Data.Copies
@@ -188,16 +166,6 @@ func (h *Hub) discover(ctx context.Context, s repositoryState, nodes []domain.No
 		})
 	}
 	wg.Wait()
-	if s.UseSessions {
-		latest, e := h.nativeState(ctx)
-		if e != nil || latest.Revision != profile.Revision {
-			return s, say.Errorf("画像来源已变化，请重试")
-		}
-	}
-	s.SourceScope = ""
-	if s.UseSessions {
-		s.SourceScope = mapScope(profile)
-	}
 	s.At = h.now()
 	s.Nodes = list
 	return s, nil
@@ -231,19 +199,7 @@ func (h *Hub) linkRepositories(ctx context.Context, s repositoryState, in mapReq
 	for n, repos := range need {
 		// Revalidate authorization, identity and worktree relationships immediately
 		// before committing. Never accept a client-provided directory or remote.
-		var queries []collab.Query
-		if s.UseSessions {
-			profile, e := h.nativeState(ctx)
-			if e != nil {
-				return "", invalid
-			}
-			for _, src := range profile.Sources {
-				if src.Node == n && src.Inventory.Problem == "" {
-					queries = append(queries, src.Query)
-				}
-			}
-		}
-		row := h.loadRepositoryNode(ctx, n, queries)
+		row := h.loadRepositoryNode(ctx, n, s.sessionDirs(false))
 		if row.Data.Problem != "" {
 			return "", errors.New(row.Data.Problem)
 		}
@@ -265,7 +221,7 @@ func (h *Hub) linkRepositories(ctx context.Context, s repositoryState, in mapReq
 	h.scanMu.Lock()
 	defer h.scanMu.Unlock()
 	current, e := h.repoState(ctx)
-	if e != nil || current.Revision != s.Revision || s.UseSessions && current.SourceScope != s.SourceScope {
+	if e != nil || current.Revision != s.Revision {
 		return "", invalid
 	}
 	return h.store.LinkRepositoryFolders(ctx, in.Project, in.Name, folders)

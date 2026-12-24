@@ -132,10 +132,6 @@ test("会话仓库只读识别需逐次授权，不能直接转为项目执行�
   );
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).click();
-  await page.goto("/settings");
-  await click("生成画像");
-  await click("确认并更新档案");
-  await expect(page.getByText("已汇总", { exact: true })).toBeVisible();
   await page.goto("/repositories");
   await click("扫描设备");
   await page.getByText("参考原生会话工作目录", { exact: true }).click();

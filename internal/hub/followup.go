@@ -34,10 +34,12 @@ type keptWords struct {
 	Placed      bool           `json:"placed,omitempty"`
 	Firing      *store.Firing  `json:"firing,omitempty"`
 	Said        string         `json:"said,omitempty"`
+	Notice      string         `json:"notice,omitempty"`
+	OnlyTool    string         `json:"only_tool,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.firing, req.saidAt})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.firing, req.saidAt, req.controlNotice, req.onlyTool})
 	return string(raw)
 }
 
@@ -49,7 +51,8 @@ func unpack(f store.Followup) SendRequest {
 	if req.firing = k.Firing; req.firing != nil {
 		req.firing.Saved = true // the task counted this run when it was kept
 	}
-	req.saidAt, req.followup, req.message = k.Said, f.ID, f.Message
+	req.saidAt, req.controlNotice, req.onlyTool = k.Said, k.Notice, k.OnlyTool
+	req.followup, req.message = f.ID, f.Message
 	return req
 }
 
@@ -214,7 +217,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	var cur store.MissionMailboxItem
 	if len(turns) > 0 {
 		cur = turns[len(turns)-1].Item
-		f.Narrower = cur.StopAt == nil && (!req.placed || req.again != "") && h.verifiedOwner(ctx, req.ownerBinding) && narrower(tier, last.PermissionMode) &&
+		f.Narrower = cur.StopAt == nil && req.controlNotice == "" && (!req.placed || req.again != "") && h.verifiedOwner(ctx, req.ownerBinding) && narrower(tier, last.PermissionMode) &&
 			(req.PermissionMode != "" || !ownTerms(ctx, h, last, cur)) // full access he gave one sentence is not taken back by the next
 		if f.Narrower || cur.StopAt != nil || cutOff(h, cur) {
 			f.Past = cur.ID // said knowing that this turn is as good as over
@@ -246,7 +249,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		}
 	}
 	f.Instead = changedMind(ctx, h, req, f, last)
-	if f.Instead || len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && joins(ctx, h, req, last) {
+	if f.Instead || len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.onlyTool == "" && !heldToOne(h, last.ID) && joins(ctx, h, req, last) {
 		f.Turn = cur.ID
 		req.adding, req.followup, req.message = &f, f.ID, f.Message
 		if into, err := h.startTurn(ctx, req); err == nil {
@@ -264,6 +267,14 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	turns, _, _ = underWay(ctx, h, th.ID)
 	res.StatusText = followupNote(ctx, h, f, turns)
 	return res, nil
+}
+
+// heldToOne tells whether the running turn has a single tool. What the owner says
+// meanwhile could not be done in it.
+func heldToOne(h *Hub, id domain.SessionID) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.turnPrompt[id].onlyTool != ""
 }
 
 // asBefore leaves out settings that only repeat how the conversation is run.
@@ -342,7 +353,7 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 			return SendResult{}, err
 		}
 	}
-	if owner.render() != "" || owner.Named != "" {
+	if owner.render() != "" || owner.Named != "" || owner.Whose != "" {
 		if extra, _ := h.turnDelta(ctx, sess, true, owner, domain.WorkingStateLedger{}, ""); extra != "" {
 			words += "\n\n" + extra
 		}
@@ -380,7 +391,7 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 	case err == nil:
 		req := unpack(f)
 		th, e := h.store.GetThread(ctx, f.ThreadID)
-		if _, e2 := sayWords(ctx, h, req, domain.Message{ChatID: th.ChatID, ThreadID: f.ThreadID, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: f.Text, ExternalMsgID: f.Key, CreatedAt: asked}); cmp.Or(e, e2) != nil {
+		if _, e2 := sayWords(ctx, h, req, asNotice(domain.Message{ChatID: th.ChatID, ThreadID: f.ThreadID, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: f.Text, ExternalMsgID: f.Key, CreatedAt: asked}, req)); cmp.Or(e, e2) != nil {
 			return f // asked about again
 		}
 		f.Status = store.FollowupSent
@@ -861,6 +872,7 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 	}
 	if err == nil {
 		goOn(ctx, h, th.ID, th.MissionID)
+		go watchMeeting(context.WithoutCancel(ctx), h)
 	}
 	return err
 }
@@ -1085,7 +1097,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	turn := h.turnPrompt[it.SessionID]
 	h.mu.Unlock()
 	i := slices.IndexFunc(msgs, func(m domain.Message) bool { return m.ID == it.InputID })
-	for i >= 0 && (msgs[i].SenderType != "user" || msgs[i].SenderID == "handoff") {
+	for i >= 0 && turn.controlNotice == "" && (msgs[i].SenderType != "user" || msgs[i].SenderID == "handoff") {
 		i-- // another executor was asked with a copy of what the owner said
 	}
 	if i < 0 || msgs[i].SenderID == "mission" || turn.text == "" && !msgs[i].Recalled || turn.goesOn {
@@ -1095,7 +1107,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	// Without a tier of its own it goes by the conversation, whose tier may change until it goes out.
 	req := SendRequest{Channel: m.SenderID, ThreadID: it.ThreadID, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness, Model: cmp.Or(sess.Model, "default"),
 		Effort: cmp.Or(sess.Effort, "default"), PermissionMode: turn.picked, CWD: sess.CWD, Labels: turn.labels, Prompt: turn.text, ExternalMsgID: m.ExternalMsgID,
-		modelPrompt: turn.modelPrompt, by: turn.by, ownerBinding: turn.ownerBinding, placed: turn.placed, saidAt: turn.saidAt}
+		modelPrompt: turn.modelPrompt, by: turn.by, ownerBinding: turn.ownerBinding, placed: turn.placed, saidAt: turn.saidAt, controlNotice: turn.controlNotice, onlyTool: turn.onlyTool}
 	if !slices.Equal(sess.ScopeRoots, []string{sess.CWD}) {
 		req.ScopeRoots = sess.ScopeRoots
 	}
@@ -1360,7 +1372,7 @@ func sayWords(ctx context.Context, h *Hub, req SendRequest, m domain.Message) ([
 			return nil, err
 		}
 		m.ID, m.Content, m.ExternalMsgID, m.Attachments = f.Message, f.Text, f.Key, files
-		put, err := h.store.SayMessage(ctx, m)
+		put, err := h.store.SayMessage(ctx, asNotice(m, one))
 		if err != nil {
 			return nil, err
 		}

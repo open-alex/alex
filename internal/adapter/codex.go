@@ -130,6 +130,9 @@ func NewCodexAdapter(binPath, shimBinPath string) *CodexAdapter {
 func (c *CodexAdapter) Kind() domain.HarnessKind { return domain.HarnessCodex }
 
 func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterStartRequest) error {
+	if req.OnlyTool != "" {
+		req.PermissionMode = domain.PermPlan
+	}
 	c.mu.Lock()
 	cs := c.sessions[req.SessionID]
 	ready := cs != nil && cs.threadID != "" && !cs.stopping && cs.began.allow(req)
@@ -160,11 +163,21 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	if err != nil {
 		return fmt.Errorf("prepare Codex profile: %w", err)
 	}
-	if req.OneShot {
-		args = append(args, "-c", "features.shell_tool=false", "-c", "web_search=\"disabled\"")
+	if req.OneShot { // in a home of its own, where the owner has set up nothing
+		args = append(args, codexToolless()...)
+	} else if req.OnlyTool != "" {
+		others, err := codexWithoutOthers(ctx, binary, req)
+		if err != nil {
+			return err
+		}
+		args = append(args, others...)
 	}
 	if c.offersAlex(req) {
-		argsJSON, _ := json.Marshal([]string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)})
+		shim := []string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)}
+		if req.OnlyTool != "" {
+			shim = append(shim, "--only", req.OnlyTool)
+		}
+		argsJSON, _ := json.Marshal(shim)
 		args = append(args,
 			"-c", fmt.Sprintf("mcp_servers.alex.command=%q", c.ShimBinPath),
 			"-c", fmt.Sprintf("mcp_servers.alex.args=%s", string(argsJSON)),
@@ -259,6 +272,9 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 		params["permissions"] = codexProfile(req)
 		params["approvalPolicy"] = "on-request"
 		params["approvalsReviewer"] = "user"
+	}
+	if req.OnlyTool != "" { // there is nothing it could ask for
+		params["approvalPolicy"] = "never"
 	}
 	if req.ResumeRef != "" {
 		resParams := maps.Clone(params)
@@ -362,6 +378,9 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 			"writableRoots": req.ScopeRoots,
 			"networkAccess": req.ChatNetwork,
 		}
+	}
+	if req.OnlyTool != "" {
+		params["approvalPolicy"] = "never"
 	}
 	return cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",

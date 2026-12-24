@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -88,18 +87,6 @@ func everyRequest(h *Hub, t *testing.T) []map[string]any {
 	}
 }
 
-// learnsAboutOwner switches on what the two profile actions need.
-func learnsAboutOwner(t *testing.T, h *Hub) {
-	t.Helper()
-	if w := webCall(t, h, "PUT", "/api/v1/settings/session-profile", map[string]bool{"enabled": true}, nil); w.Code != 200 {
-		t.Fatal(w.Code, w.Body)
-	}
-	job := nativeJob{ID: "done", Status: "done", Days: 90, Sources: []nativeSource{{Node: "nod_test", Query: collab.Query{Source: "cc"}, Inventory: collab.Inventory{Revision: "1"}}}}
-	if err := h.saveNative(t.Context(), job); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func hubTrace(t *testing.T, h *Hub) string {
 	t.Helper()
 	triggers, err := h.store.ListTriggers(t.Context())
@@ -111,8 +98,8 @@ func hubTrace(t *testing.T, h *Hub) string {
 		t.Fatal(err)
 	}
 	profile, _ := h.readSettings()
-	job, _ := h.nativeState(t.Context())
-	raw, _ := json.Marshal([]any{ownerTrace(t, h), len(triggers), coverage, profile, job.Revision})
+	m, _ := meetingNow(t.Context(), h)
+	raw, _ := json.Marshal([]any{ownerTrace(t, h), len(triggers), coverage, profile, m})
 	return string(raw)
 }
 
@@ -324,7 +311,7 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
-			learnsAboutOwner(t, h)
+			learns(t, h, true) // update_profile needs it
 			cmd := tc.begin(t, h, cmds)
 			before := hubTrace(t, h)
 			// A wake may put the same thing off once more, see TestAWakeMayPutTheSameThingOffAgain.
