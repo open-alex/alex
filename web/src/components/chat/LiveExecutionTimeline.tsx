@@ -17,17 +17,19 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { ToolRunSummary } from "@/api/client";
 import { Spinner } from "@/components/affect/spinner-clean";
 import {
   cleanFileBasename,
   computeTurnDurationMs,
+  computeWaitedMs,
   extractCommandText,
   extractOutputText,
   formatDurationMs,
   formatTurnDuration,
   humanizeToolRun,
+  isJson,
   parseDiffStats,
   sanitizeDisplayText,
   type ToolCategory,
@@ -37,10 +39,20 @@ import { MarkdownMessage, WrappableCodeBlock } from "./MarkdownMessage";
 
 function isFailedStatus(status?: string): boolean {
   const s = (status ?? "").toLowerCase();
-  return s === "fail" || s === "failed" || s === "error" || s === "denied";
+  return s === "fail" || s === "failed" || s === "error";
 }
 
-function isRunningStatus(status?: string): boolean {
+/** Not run, because the owner said no. */
+function isDeniedStatus(status?: string): boolean {
+  return (status ?? "").toLowerCase() === "denied";
+}
+
+/** Not run yet: it waits for a yes or a no. */
+function isAskingStatus(status?: string): boolean {
+  return status === "asking";
+}
+
+export function isRunningStatus(status?: string): boolean {
   const s = (status ?? "").toLowerCase();
   return s === "running" || s === "pending" || s === "started";
 }
@@ -99,6 +111,7 @@ export function ShellCard({
 }) {
   const [copied, setCopied] = useState(false);
   const failed = isFailedStatus(status);
+  const unasked = isAskingStatus(status) ? t`等你批准` : isDeniedStatus(status) ? t`你没批准，没有执行` : "";
   const running = sessionActive && isRunningStatus(status);
   const interrupted = isInterruptedStatus(status) || (!sessionActive && isRunningStatus(status));
   const dur = formatDurationMs(durationMs);
@@ -149,14 +162,16 @@ export function ShellCard({
       </div>
 
       <div className="alex-shell-foot">
-        {running ? (
+        {unasked ? (
+          <span className="text-[var(--shell-muted)]">{unasked}</span>
+        ) : running ? (
           <span className="inline-flex items-center gap-1.5 text-[var(--shell-muted)]">
             <Spinner size={10} />{t`运行中`}</span>
         ) : interrupted ? (
           <span className="inline-flex items-center gap-1 text-[var(--shell-muted)]">{t`已中断`}</span>
         ) : failed ? (
           <span className="inline-flex items-center gap-1 text-[var(--shell-muted)]">
-            <X className="size-3" strokeWidth={1.75} />{t`失败`}</span>
+            <X className="size-3" strokeWidth={1.75} />{t`退出码非 0`}</span>
         ) : (
           <span className="inline-flex items-center gap-1 text-[var(--shell-muted)]">
             <Check className="size-3" strokeWidth={1.75} />{t`成功`}</span>
@@ -167,18 +182,8 @@ export function ShellCard({
 }
 
 function formatExpandedToolBody(step: ToolRunSummary): { code: string; lang: string } | null {
-  const out = extractOutputText(step);
-  if (out) {
-    const trimmed = out.trim();
-    const isJson = trimmed.startsWith("{") || trimmed.startsWith("[");
-    return { code: trimmed, lang: isJson ? "json" : "text" };
-  }
-  const input = (step.input_preview ?? "").trim();
-  if (input) {
-    const isJson = input.startsWith("{") || input.startsWith("[");
-    return { code: input, lang: isJson ? "json" : "text" };
-  }
-  return null;
+  const code = extractOutputText(step).trim() || (step.input_preview ?? "").trim();
+  return code ? { code, lang: isJson(code) ? "json" : "text" } : null;
 }
 
 export function StepTimelineList({
@@ -220,6 +225,8 @@ export function StepTimelineList({
         const key = step.id ?? `step-${idx}`;
         const info = humanizeToolRun(step);
         const failed = isFailedStatus(step.status);
+        const denied = isDeniedStatus(step.status);
+        const asking = isAskingStatus(step.status);
         const running = sessionActive && isRunningStatus(step.status);
         const interrupted =
           isInterruptedStatus(step.status) || (!sessionActive && isRunningStatus(step.status));
@@ -248,8 +255,10 @@ export function StepTimelineList({
           const cmd = extractCommandText(step) || info.target;
           const out = extractOutputText(step);
           const hasDetails = Boolean(cmd || out);
-          const headline = failed
-            ? t`命令执行失败${cmd ? ` (${cmd})` : ""}`
+          const headline = denied
+            ? t`你没批准 ${cmd || t`命令`}`
+            : asking
+              ? t`等你批准 ${cmd || t`命令`}`
             : interrupted
               ? t`已中断 ${cmd || t`命令`}`
               : running
@@ -263,7 +272,7 @@ export function StepTimelineList({
                 disabled={!hasDetails}
                 data-trace-cmd
                 aria-expanded={open}
-                data-trace-status={failed ? "failed" : interrupted ? "interrupted" : running ? "running" : "ok"}
+                data-trace-status={denied ? "denied" : asking ? "asking" : failed ? "failed" : interrupted ? "interrupted" : running ? "running" : "ok"}
                 onClick={() => setOpenMap((prev) => ({ ...prev, [key]: !open }))}
                 className={`group -ml-1.5 inline-flex max-w-full self-start items-center gap-1.5 rounded-[7px] px-1.5 py-1 text-left text-[12.5px] text-[var(--ink-3)] transition-colors ${
                   hasDetails ? "hover:bg-[var(--fill)] hover:text-[var(--ink-2)]" : "cursor-default"
@@ -276,6 +285,7 @@ export function StepTimelineList({
                   />
                 </span>
                 <span className="min-w-0 truncate font-mono text-[12px]">{headline}</span>
+                {failed && <span className="shrink-0 text-[11px] opacity-75">{t`退出码非 0`}</span>}
                 {dur && (
                   <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-65">
                     {dur}
@@ -344,6 +354,9 @@ export function StepTimelineList({
                 )}
                 {!interrupted && failed && (
                   <span className="shrink-0 text-[11px] opacity-75">{t`未通过`}</span>
+                )}
+                {(denied || asking) && (
+                  <span className="shrink-0 text-[11px] opacity-75">{denied ? t`你没批准` : t`等你批准`}</span>
                 )}
                 {dur && (
                   <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-65">
@@ -424,6 +437,9 @@ export function StepTimelineList({
               {!interrupted && failed && (
                 <span className="shrink-0 text-[11px] opacity-75">{t`未通过`}</span>
               )}
+              {(denied || asking) && (
+                <span className="shrink-0 text-[11px] opacity-75">{denied ? t`你没批准` : t`等你批准`}</span>
+              )}
               {dur && (
                 <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-65">
                   {dur}
@@ -479,9 +495,12 @@ interface TurnProps {
   steps: ToolRunSummary[];
   answer?: string;
   active?: boolean;
-  note?: string;
   /** Why an active turn is not going on, or not known to. */
   held?: string;
+  /** It goes on once the owner has decided. */
+  asking?: boolean;
+  /** The turn goes on further down, where it says how it stands. */
+  earlier?: boolean;
   expanded: Record<string, boolean>;
   onToggle: (id: string) => void;
   onOpenDiff?: (path?: string) => void;
@@ -492,10 +511,16 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
   const open = expanded[id] ?? false;
   const running = active && !held && steps.some((s) => isRunningStatus(s.status));
   const commands = steps.every((s) => humanizeToolRun(s).isCommand);
-  const failed = steps.filter((s) => isFailedStatus(s.status)).length;
+  // A command that ends in something other than 0 mostly just had nothing to
+  // find or something to tell apart. It says so where it is unfolded.
+  const failed = commands ? 0 : steps.filter((s) => isFailedStatus(s.status)).length;
+  const denied = steps.filter((s) => isDeniedStatus(s.status)).length;
+  const asking = steps.some((s) => isAskingStatus(s.status));
+  const done = steps.filter((s) => !isDeniedStatus(s.status) && !isAskingStatus(s.status)).length;
   const incomplete = steps.some(s => isInterruptedStatus(s.status) || (!active && isRunningStatus(s.status)));
   const Icon = commands ? Terminal : Wrench;
-  const duration = formatTurnDuration(computeTurnDurationMs(steps));
+  const duration = done > 0 && formatTurnDuration(computeTurnDurationMs(steps));
+  const waited = computeWaitedMs(steps);
   return (
     <>
       {text && <div className="min-w-0" data-turn-progress><MarkdownMessage content={text} /></div>}
@@ -504,13 +529,16 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
           type="button"
           aria-expanded={open}
           onClick={() => onToggle(id)}
-          className="group/trace -ml-1.5 inline-flex min-h-7 max-w-full items-center gap-2 self-start rounded-md px-1.5 text-left text-[13px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
+          className="group/trace -ml-1.5 inline-flex min-h-7 max-w-full flex-wrap items-center gap-x-2 self-start rounded-md px-1.5 text-left text-[13px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
         >
           {running ? <Spinner size={14} /> : <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />}
-          <span className="tabular-nums">{running ? t`正在执行` : t`执行了`} {steps.length} {commands ? t`条命令` : t`次操作`}</span>
-          {!!failed && <span className="text-[var(--danger-fg)]">{t`${failed} 次失败`}</span>}
+          <span className="tabular-nums">{running ? t`正在执行` : done ? t`执行了` : ""} {done || steps.length} {commands ? t`条命令` : t`次操作`}</span>
+          {!!failed && <span>{t`${failed} 次失败`}</span>}
+          {!!denied && <span>{done ? t`${denied} 次你没批准` : t`你没批准`}</span>}
+          {asking && <span className="text-[var(--attention-fg)]">{t`等你批准`}</span>}
           {incomplete && <span>{t`已中断`}</span>}
           {!running && duration && <span className="text-[11.5px] tabular-nums">{duration}</span>}
+          {!!done && waited >= 1000 && <span className="text-[11.5px] tabular-nums">{t`另等你批准 ${formatTurnDuration(waited)}`}</span>}
           {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
         </button>
         {open && (
@@ -523,13 +551,14 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
   );
 }
 
-export function TurnTimeline({ steps, answer, active, note, held, ...props }: TurnProps) {
+export function TurnTimeline({ steps, answer, active, held, asking, earlier, children, ...props }: TurnProps & { children?: ReactNode }) {
   const groups = consecutiveCalls(steps);
+  const writing = active && !earlier;
   // Some adapters return the entire transcript at completion, others only
   // return the final answer. Only strip a complete, exact repeated prefix.
   let final = answer ?? "";
   const preface = groups.map(g => g.text).filter(Boolean);
-  if (!active && preface.length) {
+  if (!writing && preface.length) {
     for (const joiner of ["\n\n", "\n", ""]) {
       const prefix = preface.join(joiner);
       if (final.startsWith(prefix)) {
@@ -538,19 +567,13 @@ export function TurnTimeline({ steps, answer, active, note, held, ...props }: Tu
       }
     }
   }
-  const running = steps.some(s => s.kind !== "thinking" && isRunningStatus(s.status));
-  if (!active && !groups.length && !final) return null;
+  if (!writing && !groups.length && !final) return null;
   return (
-    <div className="flex min-w-0 flex-col gap-2.5" data-live-activity={active || undefined}>
+    <div className="flex min-w-0 flex-col gap-2.5" data-live-activity={writing || undefined}>
       {groups.map(group => <ActionGroup key={group.id} group={group} active={active} held={held} {...props} />)}
-      {final && <div data-turn-answer className="min-w-0"><MarkdownMessage content={final} /></div>}
-      {active && held && <div role="status" className="text-[12.5px] text-[var(--ink-2)]">{held}</div>}
-      {active && !held && !running && !final && (
-        <div data-live-activity-header className="flex min-w-0 items-center gap-2 text-[12.5px] text-[var(--ink-3)]">
-          <Spinner size={12} />
-          <span className="min-w-0 truncate">{sanitizeDisplayText(note || t`思考中`)}</span>
-        </div>
-      )}
+      {final && <div data-turn-answer className="min-w-0"><MarkdownMessage content={final} live={writing} /></div>}
+      {writing && held && <div role="status" className="text-[12.5px] text-[var(--ink-2)]">{held}</div>}
+      {writing && !held && !asking && children}
     </div>
   );
 }

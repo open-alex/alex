@@ -34,6 +34,7 @@ function ApprovalCard({ own, nodeName }: { own: RowProps<ApprovalInfo>; nodeName
       <Button
         {...act(own, said)}
         variant={approved ? "primary" : "secondary"}
+        data-approve={approved || undefined}
         // 没看全要批准什么，不让按。
         disabled={approved && !whole}
         onClick={() => own.run(own.row, said, () => api.resolveApproval(a.ID, approved).then(({ saved }) => saved))}

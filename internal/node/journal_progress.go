@@ -10,6 +10,11 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 )
 
+func openToRead(path string) (*sql.DB, error) {
+	file := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
+	return sql.Open("sqlite", file.String())
+}
+
 // ReadJournalProgress reconstructs public text for old, local tool records.
 // Reading is bounded to sessions and tool IDs already present in the thread.
 // No command output, reasoning activity or instruction is read or re-sent.
@@ -17,8 +22,7 @@ func ReadJournalProgress(ctx context.Context, path string, wanted map[domain.Ses
 	if len(wanted) == 0 {
 		return nil
 	}
-	file := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
-	db, err := sql.Open("sqlite", file.String())
+	db, err := openToRead(path)
 	if err != nil {
 		return err
 	}
@@ -48,7 +52,7 @@ func ReadJournalProgress(ctx context.Context, path string, wanted map[domain.Ses
 		}
 		switch event {
 		case protocol.EventAssistantDelta:
-			if len(pending[sid]) < 16384 {
+			if len(pending[sid]) < domain.MaxMessageBytes {
 				pending[sid] += value.String
 			}
 		case protocol.EventToolStarted:

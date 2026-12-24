@@ -99,10 +99,16 @@ func pageConversation(ctx context.Context, h *Hub, req SendRequest, th domain.Th
 func asItWas(ctx context.Context, h *Hub, req *SendRequest) error {
 	th, err := h.store.GetThread(ctx, req.ThreadID)
 	home := req.feishuRoute == nil && req.ownerBinding == webOwner
-	if err != nil || !home && !pageConversation(ctx, h, *req, th) {
+	if err != nil {
 		return err
 	}
 	last, err := h.store.GetLatestSessionByThread(ctx, th.ID)
+	if !home && !pageConversation(ctx, h, *req, th) {
+		if err == nil && last.Tier == "" { // the owner asked for this executor
+			req.Tier = ""
+		}
+		return nil
+	}
 	if home && errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -115,9 +121,10 @@ func asItWas(ctx context.Context, h *Hub, req *SendRequest) error {
 	if home && req.PermissionMode != "" && req.PermissionMode != domain.PermDefault {
 		return nil
 	}
-	if last.PermissionMode == domain.PermBypass {
+	left := asLeft(ctx, h, last)
+	if left == domain.PermBypass {
 		return refusal(say.T("「%s」设成了不用审批，请在网页上打开它再说", plainLabel(cleanThreadTitle(th.Title), 48)))
 	}
-	req.PermissionMode = last.PermissionMode
+	req.PermissionMode = left
 	return nil
 }

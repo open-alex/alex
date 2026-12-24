@@ -98,23 +98,35 @@ func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, 
 	}
 	done := h.reconcileSingleOrphan(ctx, sess, reason)
 	_ = h.store.SettleDelivery(ctx, d.Item.ID, sess.ID, "needs_review")
+	if c, err := h.store.Control(ctx, d.Item.MissionID); err == nil && c.Reminder {
+		settleReminder(ctx, h, d.Item.MissionID, c) // or it would keep the owner from talking
+	}
 	return done
 }
 
 func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, reason string) bool {
-	content := say.T("设备重新连上时，这一轮已经中断，不在它上面跑了，做到哪了还不清楚。核对后可以接着说。")
+	content := say.T("设备重新连上时，这一轮已经中断，不在它上面跑了。")
 	switch reason {
 	case orphanUnsaved:
 		content = say.T("这一轮在设备上已经结束，但它的收尾没能存下来，所以结果标成未确认。核对后可以接着说。")
 	case orphanLost:
 		content = say.T("设备一天没有回来，不再等它了，还不知道这一轮做到哪了。可以接着说，或者换一台设备做。它回来后要是有结果，会补在这里。")
 	}
+	// Once the turn reads as over, a Feishu card may be closed with what is there.
+	th, err := h.store.GetThread(ctx, sess.ThreadID)
+	if err == nil {
+		if err := keepDraft(ctx, h, th, sess, true, ""); err != nil {
+			deviceLog.Printf("the last words of %s are not kept yet: %v", sess.ID, err)
+		}
+	}
 	if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionOutcomeUnknown, "", "", ""); err != nil {
 		return false
 	}
 	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, "interrupted", h.now())
 	h.releaseWorkdir(sess.ID)
-	th, err := h.store.GetThread(ctx, sess.ThreadID)
+	h.mu.Lock()
+	delete(h.missionInFlight, sess.ID) // the next turn there is another one, and must not end in its name
+	h.mu.Unlock()
 	if err == nil {
 		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "outcome_unknown")
 		for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {

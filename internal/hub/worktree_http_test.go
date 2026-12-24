@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -27,7 +28,7 @@ func TestEnrichNodePreservesNeedsAuthAndDegraded(t *testing.T) {
 			{Harness: domain.HarnessCodex, Status: "ready"},
 		},
 	}
-	h.enrichNode(&n)
+	h.enrichNode(t.Context(), &n)
 	if n.Harnesses[0].Health == nil || n.Harnesses[0].Health.State != domain.HealthNeedsAuth {
 		t.Fatalf("expected agy HealthNeedsAuth preserved, got %+v", n.Harnesses[0].Health)
 	}
@@ -40,7 +41,7 @@ func TestEnrichNodePreservesNeedsAuthAndDegraded(t *testing.T) {
 
 	// Simulate sign-in refresh turning Status -> "ready".
 	n.Harnesses[0].Status = "ready"
-	h.enrichNode(&n)
+	h.enrichNode(t.Context(), &n)
 	if n.Harnesses[0].Health.State != domain.HealthHealthy {
 		t.Fatalf("expected agy HealthHealthy after ready transition, got %+v", n.Harnesses[0].Health)
 	}
@@ -106,10 +107,23 @@ func TestWorktreeAndUndoHTTPContract(t *testing.T) {
 	}
 	RecordToolRun(sess.ID, ToolRunSummary{ID: "tr1", Tool: "read", Path: "f.txt", Status: "ok", DurationMS: 12})
 
-	// BuildThreadExtras returns tool_runs, worktree (ahead_count=1), undo_refs.
+	// The conversation waits for this. It says where the work is without looking
+	// at what changed there, which only the next request does.
+	bin, ran := t.TempDir(), filepath.Join(t.TempDir(), "ran")
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho \"$@\" >> '"+ran+"'\nexec '"+git+"' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	extras := h.BuildThreadExtras(ctx, sess)
-	if len(extras.ToolRuns) != 1 || extras.Worktree == nil || extras.Worktree.AheadCount != 1 || len(extras.UndoRefs) != 1 {
+	if len(extras.ToolRuns) != 1 || extras.Worktree == nil || !strings.HasPrefix(extras.Worktree.Branch, "detached@") || len(extras.UndoRefs) != 1 {
 		t.Fatalf("unexpected BuildThreadExtras: %+v", extras)
+	}
+	if log, _ := os.ReadFile(ran); regexp.MustCompile(` (diff|add|ls-files|status|write-tree|rev-list)\b`).Match(log) {
+		t.Errorf("the conversation waited for\n%s", log)
 	}
 
 	// GET worktree/diff returns committed diff even when working tree is clean!
@@ -117,7 +131,7 @@ func TestWorktreeAndUndoHTTPContract(t *testing.T) {
 	dRec := httptest.NewRecorder()
 	h.Handler() // ensure mux unused directly
 	h.HandleSessionWorktreeDiff(dRec, dReq, sess.ID)
-	if dRec.Code != http.StatusOK || !strings.Contains(dRec.Body.String(), "+committed") {
+	if dRec.Code != http.StatusOK || !strings.Contains(dRec.Body.String(), "+committed") || !strings.Contains(dRec.Body.String(), `"ahead_count":1`) {
 		t.Fatalf("unexpected worktree diff response: %d %s", dRec.Code, dRec.Body.String())
 	}
 

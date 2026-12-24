@@ -1,6 +1,7 @@
 package node
 
 import (
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -70,6 +71,22 @@ func BuildCleanEnv(baseEnv []string, extra map[string]string) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// executorEnv is what an executor of this device runs with. If it calls the alex
+// command by itself, that has to reach the Hub this work came from. Left to its
+// default, the command would talk to whichever Alex listens on this machine.
+func (d *Daemon) executorEnv(baseEnv []string) []string {
+	env := BuildCleanEnv(baseEnv, nil)
+	u, err := url.Parse(d.cfg.HubWSURL)
+	if err != nil || u.Host == "" {
+		return env
+	}
+	hub := url.URL{Scheme: "http", Host: u.Host}
+	if u.Scheme == "wss" {
+		hub.Scheme = "https"
+	}
+	return append(env, "ALEX_HUB="+hub.String())
 }
 
 func isForbiddenKey(k string) bool {

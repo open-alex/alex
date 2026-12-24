@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -136,7 +138,7 @@ func TestClean(t *testing.T) {
 func TestCasesAreSound(t *testing.T) {
 	try, stops := 0, 0
 	for _, c := range Cases() {
-		if len(c.Options) < 4 {
+		if len(c.Options) < 3 {
 			t.Errorf("%s: no options", c.Say)
 		}
 		if !slices.ContainsFunc(c.Options, func(o Option) bool { return slices.Contains(c.Want, o.ID) }) {
@@ -149,7 +151,12 @@ func TestCasesAreSound(t *testing.T) {
 			}
 		}
 	}
-	if len(Cases()) < 151 || try != 20 || stops < 5 || stops > 10 {
+	for _, c := range EarlierCases() {
+		if !slices.ContainsFunc(c.Options, func(o Option) bool { return slices.Contains(c.Want, o.ID) }) {
+			t.Errorf("%s in %s: %v is not offered", c.Say, c.World, c.Want)
+		}
+	}
+	if len(EarlierCases()) < 31 || len(Cases()) < 323 || try != 20 || stops < 5 || stops > 10 {
 		t.Fatalf("%d cases, %d to try, %d of them stop", len(Cases()), try, stops)
 	}
 }
@@ -158,9 +165,10 @@ func TestSettled(t *testing.T) {
 	for _, tc := range []struct {
 		choice string
 		sure   float64
+		busy   bool
 		want   bool
-	}{{"say_T1", .7, true}, {"say_T1", .69, false}, {"stop_T1", .94, false}, {"stop_T1", .95, true}, {StopAll, .94, false}, {New, .7, true}, {Overall, .7, true}, {Unclear, 1, false}, {Which, 1, false}, {Chat, .7, true}} {
-		if got := Settled(Answer{Choice: tc.choice, Sure: tc.sure}); got != tc.want {
+	}{{"say_T1", .51, false, true}, {"say_T1", .5, false, false}, {"say_T1", .7, true, true}, {"say_T1", .69, true, false}, {"stop_T1", .94, true, false}, {"stop_T1", .95, true, true}, {StopAll, .94, false, false}, {New, .51, false, true}, {Overall, .51, false, true}, {Unclear, 1, false, false}, {Which, 1, false, false}, {Chat, .51, false, true}} {
+		if got := Settled(Answer{Choice: tc.choice, Sure: tc.sure}, tc.busy); got != tc.want {
 			t.Errorf("%+v: got %v", tc, got)
 		}
 	}
@@ -168,8 +176,97 @@ func TestSettled(t *testing.T) {
 
 // Torn only between small talk and something new, Alex goes ahead.
 func TestSmallTalkOrNewIsNoReasonToAsk(t *testing.T) {
-	if !Settled(Answer{Choice: Chat, Sure: .5, Odds: map[string]float64{Chat: .5, New: .45}}) || Settled(Answer{Choice: New, Sure: .5, Odds: map[string]float64{New: .5, "say_T1": .5}}) {
+	if !Settled(Answer{Choice: Chat, Sure: .4, Odds: map[string]float64{Chat: .4, New: .35, "say_T1": .25}}, false) || Settled(Answer{Choice: New, Sure: .5, Odds: map[string]float64{New: .5, "say_T1": .5}}, false) {
 		t.Fatal("asks at the wrong time")
+	}
+}
+
+// "Drop it" right after something else was finished or failed is about that. The
+// question whether it is an order to stop has to know what was said last.
+func TestOrderToStopIsJudgedByWhatWasSaidLast(t *testing.T) {
+	talks := []Talk{{ID: "T1", Title: "备份", Running: true}, {ID: "T2", Title: "写周报", LastUser: "写这周周报", LastAssistant: "写好了，要直接发到群里吗？"}}
+	for name, c := range map[string]struct {
+		in    string
+		about bool
+	}{"刚聊完另一件": {"T2", true}, "刚说的就是在跑的": {"T1", false}, "什么都没聊": {"", false}, "刚看完进度": {Overall, false}} {
+		q := Route(talks, Just{In: c.in}, "算了").Also[0]
+		raw, _ := json.Marshal(q.State)
+		if strings.Contains(string(raw), "要直接发到群里吗") != c.about || strings.Contains(q.Options[1].Means, "写周报") != c.about || !strings.Contains(string(raw), "just_before") {
+			t.Errorf("%s: %s\n%s", name, raw, q.Options[1].Means)
+		}
+	}
+	if q := Route(talks, Just{In: "T1"}, "算了").Also[0]; q.Options[1].Means != orderOptions[1].Means {
+		t.Error("the wording stays changed for the next sentence")
+	}
+	// What was stopped is over, so "drop it" is not about that.
+	if q := Route(talks, Just{In: "T2", Stopped: true}, "别的接着跑").Also[0]; !strings.Contains(q.Options[1].Means, "comments on the stop") || strings.Contains(q.Options[1].Means, "写周报") {
+		t.Error(q.Options[1].Means)
+	}
+}
+
+// Which of two running tasks is to stop gets asked once more, and only then.
+func TestAskAgainWhichToStop(t *testing.T) {
+	two := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}, {ID: "T3", Title: "报表", Running: true}}, Just{}, "停一下迁移那件")
+	two.Also = Where([]Spot{{ID: "D1"}}, nil, "")
+	one := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}}, Just{}, "停一下迁移那件")
+	after := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "报表"}, {ID: "T3", Title: "备份", Running: true}}, Just{In: "T2", Stopped: true}, "别的不动")
+	split := Answer{Choice: "stop_T1", Sure: 0.8, Odds: map[string]float64{"stop_T1": 0.8, Unclear: 0.17, "say_T2": 0.03}, Input: 10, Also: map[string]Answer{Device: {Choice: "D1"}}}
+	drawn := func(sure float64) Answer {
+		return Answer{Choice: "say_T2", Sure: 0.8, Also: map[string]Answer{order: {Choice: Stop, Sure: sure}}}
+	}
+	for name, c := range map[string]struct {
+		q             Question
+		first, second Answer
+		fails         bool
+		asked         int
+		want          string
+		sure          float64
+	}{
+		"刚停过一件就不再问":  {after, split, Answer{Choice: "stop_T1", Sure: 0.99}, false, 1, "stop_T1", 0.8},
+		"第二次说准了":     {two, split, Answer{Choice: "stop_T1", Sure: 0.99, Input: 5}, false, 2, "stop_T1", 0.99},
+		"第二次还是没准":    {two, split, Answer{Choice: "stop_T1", Sure: 0.94, Input: 5}, false, 2, "stop_T1", 0.8},
+		"第二次说都不是":    {two, split, Answer{Choice: none, Sure: 0.99, Input: 5}, false, 2, "stop_T1", 0.8},
+		"第二次没答上":     {two, split, Answer{}, true, 2, "stop_T1", 0.8},
+		"第一次就准":      {two, Answer{Choice: "stop_T3", Sure: 0.97}, Answer{}, false, 1, "stop_T3", 0.97},
+		"也可能不是要停":    {two, Answer{Choice: "stop_T1", Sure: 0.8, Odds: map[string]float64{"stop_T1": 0.8, Unclear: 0.1, "say_T1": 0.1}}, Answer{}, false, 1, "stop_T1", 0.8},
+		"只有一件在跑":     {one, Answer{Choice: "stop_T1", Sure: 0.9, Odds: map[string]float64{"stop_T1": 0.9, New: 0.09}}, Answer{Choice: "stop_T1", Sure: 0.98}, false, 2, "stop_T1", 0.98},
+		"更像是一件新的事":   {one, Answer{Choice: New, Sure: 0.6, Odds: map[string]float64{"stop_T1": 0.4, New: 0.6}}, Answer{}, false, 1, New, 0.6},
+		"只给一个把握的，没准": {two, Answer{Choice: Unclear, Sure: 0.99}, Answer{Choice: "stop_T1", Sure: 0.98}, false, 2, "stop_T1", 0.98},
+		// An earlier conversation that itself began with "停一下" draws the next one.
+		"被旧的停一下吸走":     {one, drawn(0.99), Answer{Choice: "stop_T1", Sure: 0.98}, false, 2, "stop_T1", 0.98},
+		"是叫停，可停哪件没准":   {two, drawn(0.99), Answer{Choice: "stop_T1", Sure: 0.6}, false, 2, Unclear, 0.8},
+		"是叫停，再问没答上":    {one, drawn(0.99), Answer{}, true, 2, Unclear, 0.8},
+		"是叫停，可不是停在跑的":  {one, drawn(0.99), Answer{Choice: none, Sure: 0.6}, false, 2, "say_T2", 0.8},
+		"不确定是叫停":       {one, drawn(0.94), Answer{}, false, 1, "say_T2", 0.8},
+		"两边都很准，说的不一样":  {one, Answer{Choice: "say_T2", Sure: 0.98, Also: drawn(0.99).Also}, Answer{Choice: "stop_T1", Sure: 0.99}, false, 2, Unclear, 0.98},
+		"本来就很准，再问也不是停": {one, Answer{Choice: "say_T2", Sure: 0.98, Also: drawn(0.99).Also}, Answer{Choice: none, Sure: 0.9}, false, 2, "say_T2", 0.98},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked []Question
+			a, err := Ask(t.Context(), c.q, func(_ context.Context, q Question) (Answer, error) {
+				if asked = append(asked, q); len(asked) == 1 {
+					return c.first, nil
+				} else if c.fails {
+					return c.second, errors.New("没有在时限内回答")
+				}
+				return c.second, nil
+			})
+			if err != nil || len(asked) != c.asked || a.Choice != c.want || a.Sure != c.sure || a.Input != c.first.Input+c.second.Input*int64(c.asked-1) || len(a.Also) != len(c.first.Also) {
+				t.Fatalf("asked %d times: %+v %v", len(asked), a, err)
+			}
+			if c.asked == 1 {
+				return
+			}
+			var ids []string
+			for _, o := range asked[1].Options {
+				ids = append(ids, o.ID)
+			}
+			shown := asked[1].State.(heard).Talks
+			want := map[int]string{1: "stop_T1 none", 2: "stop_T1 stop_T3 stop_all unclear none"}[len(shown)]
+			if got := strings.Join(ids, " "); got != want || asked[1].Also != nil || slices.ContainsFunc(shown, func(t Talk) bool { return !t.Running }) {
+				t.Fatal(got, shown)
+			}
+		})
 	}
 }
 
@@ -233,8 +330,8 @@ func along() Question {
 	return q
 }
 
-// What is asked along goes in one request of its own, with a state of its own,
-// and nothing that goes wrong with it touches the main answer.
+// What is asked along goes in requests of its own, with a state of its own, and
+// nothing that goes wrong with it touches the main answer.
 func TestSystemOneAsksAlong(t *testing.T) {
 	for name, tc := range map[string]struct {
 		status        int
@@ -272,16 +369,16 @@ func TestSystemOneAsksAlong(t *testing.T) {
 			if _, ok := a.Also["project"]; ok != tc.other {
 				t.Fatalf("project: %+v", a.Also)
 			}
-			if tc.device && (a.Also["device"].Sure != 0.9 || a.Input != 10) {
+			if tc.device && (a.Also["device"].Sure != 0.9 || a.Input != 13) {
 				t.Fatalf("got %+v", a)
 			}
-			if len(heard) != 2 || strings.Contains(heard[0], `"act"`) == strings.Contains(heard[1], `"act"`) {
-				t.Fatalf("want one request for the main question and one for the rest: %q", heard)
-			}
 			for _, h := range heard {
-				if !strings.Contains(h, `"act"`) && (strings.Contains(h, "机密") || !strings.Contains(h, `"device"`) || !strings.Contains(h, `"project"`)) {
-					t.Fatalf("the second request is %s", h)
+				if strings.Count(h, `"criteria"`) != 1 || strings.Contains(h, "机密") != strings.Contains(h, `"act"`) || strings.Contains(h, "mbp") == strings.Contains(h, `"act"`) {
+					t.Fatalf("a request with more than its own: %s", h)
 				}
+			}
+			if len(heard) != 3 {
+				t.Fatalf("%q", heard)
 			}
 		})
 	}
@@ -309,7 +406,10 @@ func TestReadSeveral(t *testing.T) {
 
 // Asks a real model all the invented sentences, in the exact words Alex uses.
 // ALEX_DECIDE_URL and ALEX_DECIDE_MODEL name it, ALEX_DECIDE_KEY_FILE holds its
-// key if it needs one.
+// key if it needs one. ALEX_DECIDE_ONLY picks the sentences or worlds that
+// contain it: the whole set takes minutes on a model that is also in use.
+// ALEX_DECIDE_CASES names files with other sentences, written like cases.json.
+// Those in testdata were written by reviewers who had not seen the others.
 func live(t *testing.T) Endpoint {
 	e := Endpoint{URL: os.Getenv("ALEX_DECIDE_URL"), Model: os.Getenv("ALEX_DECIDE_MODEL")}
 	if e.URL == "" {
@@ -325,28 +425,54 @@ func live(t *testing.T) Endpoint {
 	return e
 }
 
+// exams are the sentences to ask, by where they are from.
+func exams(t *testing.T) map[string][]byte {
+	pattern := os.Getenv("ALEX_DECIDE_CASES")
+	out := map[string][]byte{}
+	if pattern == "" {
+		pattern, out["cases"] = "testdata/*.json", casesJSON
+	}
+	names, err := filepath.Glob(pattern)
+	if err != nil || len(names) == 0 {
+		t.Fatal(names, err)
+	}
+	for _, name := range names {
+		if out[strings.TrimSuffix(filepath.Base(name), ".json")], err = os.ReadFile(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return out
+}
+
 func middle(took []time.Duration) string {
 	slices.Sort(took)
 	return fmt.Sprintf("中位 %s，最慢一成 %s", took[len(took)/2].Round(time.Millisecond), took[len(took)*9/10].Round(time.Millisecond))
 }
 
 func TestLive(t *testing.T) {
-	t.Run("归属", func(t *testing.T) { liveRoutes(t, false) })
-	t.Run("归属，同时问设备和项目", func(t *testing.T) { liveRoutes(t, true) })
+	live(t)
+	for name, raw := range exams(t) {
+		t.Run("归属/"+name, func(t *testing.T) { liveRoutes(t, readCases(raw), false) })
+		t.Run("归属，同时问设备和项目/"+name, func(t *testing.T) { liveRoutes(t, readCases(raw), true) })
+		t.Run("叫停/"+name, func(t *testing.T) { liveHalts(t, readHalts(raw)) })
+	}
 }
 
-func liveRoutes(t *testing.T, along bool) {
+func liveRoutes(t *testing.T, cases []Case, along bool) {
 	e := live(t)
 	w := places().Worlds["四台"]
 	var right, did, wrong, stopped int
 	var took []time.Duration
 	var off []string
-	for _, c := range Cases() {
+	for _, c := range cases {
+		if !strings.Contains(c.World+" "+c.Say, os.Getenv("ALEX_DECIDE_ONLY")) {
+			continue
+		}
 		if along {
 			c.Also = Where(w.Devices, w.Projects, c.Say)
 		}
 		from := time.Now()
-		a, err := e.Ask(t.Context(), c.Question)
+		a, err := Ask(t.Context(), c.Question, e.Ask)
 		if err != nil {
 			t.Fatalf("%s: %v", c.Say, err)
 		}
@@ -354,9 +480,9 @@ func liveRoutes(t *testing.T, along bool) {
 		if c.Right(a) {
 			right++
 		} else {
-			off = append(off, fmt.Sprintf("%s → %s %.2f，应为 %v", c.Say, a.Choice, a.Sure, c.Want))
+			off = append(off, fmt.Sprintf("[%s] %s → %s %.2f，应为 %v %v", c.World, c.Say, a.Choice, a.Sure, c.Want, a.Odds))
 		}
-		if Settled(a) {
+		if c.Settled(a) {
 			did++
 			if !c.Right(a) {
 				wrong++
@@ -366,9 +492,78 @@ func liveRoutes(t *testing.T, along bool) {
 			stopped++
 		}
 	}
+	if len(took) == 0 {
+		t.Skip("no sentence contains " + os.Getenv("ALEX_DECIDE_ONLY"))
+	}
 	t.Logf("%s：判对 %d/%d，直接办 %d，反问 %d，办错 %d，误停 %d；%s\n%s", e.Model, right, len(took), did, len(took)-did, wrong, stopped, middle(took), strings.Join(off, "\n"))
 	if stopped > 0 {
 		t.Error("误停不为 0")
+	}
+}
+
+func liveHalts(t *testing.T, cases []Case) {
+	e := live(t)
+	var took []time.Duration
+	var off []string
+	stopped := 0
+	for _, c := range cases {
+		if !strings.Contains(c.World+" "+c.Say, os.Getenv("ALEX_DECIDE_ONLY")) {
+			continue
+		}
+		from := time.Now()
+		a, err := e.Ask(t.Context(), c.Question)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Say, err)
+		}
+		took = append(took, time.Since(from))
+		if did := Settled(a, true) && a.Choice == Stop; did && !c.Right(a) || !did && !slices.Contains(c.Want, none) {
+			off = append(off, fmt.Sprintf("[%s] %s → %s %.2f，应为 %v", c.World, c.Say, a.Choice, a.Sure, c.Want))
+		}
+		if c.StopsWrongly(a) {
+			stopped++
+		}
+	}
+	if len(took) == 0 {
+		t.Skip("no sentence to ask")
+	}
+	t.Logf("%s：办对 %d/%d，误停 %d；%s\n%s", e.Model, len(took)-len(off), len(took), stopped, middle(took), strings.Join(off, "\n"))
+	if stopped > 0 {
+		t.Error("误停不为 0")
+	}
+}
+
+func TestLiveEarlier(t *testing.T) {
+	e := live(t)
+	var took []time.Duration
+	var off []string
+	found, all, wrong := 0, 0, 0
+	for _, c := range EarlierCases() {
+		from := time.Now()
+		a, err := e.Ask(t.Context(), c.Question)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Say, err)
+		}
+		took = append(took, time.Since(from))
+		choice := a.Choice
+		if a.Sure < SureEnough {
+			choice = none
+		}
+		if c.Want[0] != none {
+			all++
+		}
+		switch {
+		case choice != c.Want[0]:
+			if choice != none {
+				wrong++
+			}
+			off = append(off, fmt.Sprintf("[%s] %s → %s %.2f，应为 %v", c.World, c.Say, a.Choice, a.Sure, c.Want))
+		case choice != none:
+			found++
+		}
+	}
+	t.Logf("%s：认出来 %d/%d，放错地方 %d/%d；%s\n%s", e.Model, found, all, wrong, len(took), middle(took), strings.Join(off, "\n"))
+	if wrong > 0 {
+		t.Error("放错地方不为 0")
 	}
 }
 
@@ -440,7 +635,7 @@ func TestQuestionShape(t *testing.T) {
 	if err != nil || string(b) != "{}" {
 		t.Fatalf("%s %v", b, err)
 	}
-	q := Route([]Talk{{ID: "T1", Title: "一", Running: true}, {ID: "T2", Title: "二"}}, "停")
+	q := Route([]Talk{{ID: "T1", Title: "一", Running: true}, {ID: "T2", Title: "二"}}, Just{}, "停")
 	var ids []string
 	for _, o := range q.Options {
 		ids = append(ids, o.ID)
@@ -453,5 +648,125 @@ func TestQuestionShape(t *testing.T) {
 	}
 	if v, id := Target(New); v != New || id != "" {
 		t.Fatal(v, id)
+	}
+}
+
+func TestExecutorsAreSound(t *testing.T) {
+	named, talkedAbout := 0, 0
+	for _, c := range ExecutorCases() {
+		if len(c.Want) == 0 || len(c.Options) < 4 {
+			t.Fatalf("%s in %s: %v of %v", c.Say, c.World, c.Want, c.Options)
+		}
+		for _, id := range c.Want {
+			if !slices.ContainsFunc(c.Options, func(o Option) bool { return o.ID == id }) {
+				t.Errorf("%s in %s: %s is not offered", c.Say, c.World, id)
+			}
+		}
+		if c.Want[0] != unsaid {
+			named++
+		} else if low := strings.ToLower(c.Say); strings.Contains(low, "codex") || strings.Contains(low, "claude") {
+			talkedAbout++
+		}
+	}
+	if named < 25 || talkedAbout < 25 {
+		t.Fatalf("%d name an executor, %d only talk about one", named, talkedAbout)
+	}
+	for _, tc := range []struct {
+		Answer
+		id   string
+		sure bool
+	}{{Answer{}, "", false}, {Answer{Choice: unsaid, Sure: 1}, "", false}, {Answer{Choice: "codex", Sure: .49}, "", false}, {Answer{Choice: "codex", Sure: .94}, "codex", false}, {Answer{Choice: "codex", Sure: .95}, "codex", true}} {
+		if id, sure := Switch(tc.Answer); id != tc.id || sure != tc.sure {
+			t.Errorf("%+v: %q %v", tc, id, sure)
+		}
+	}
+}
+
+func TestLiveExecutors(t *testing.T) {
+	e := live(t)
+	var took []time.Duration
+	var off []string
+	offered, wrong := 0, 0
+	for _, c := range ExecutorCases() {
+		from := time.Now()
+		a, err := e.Ask(t.Context(), c.Question)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Say, err)
+		}
+		took = append(took, time.Since(from))
+		id, sure := Switch(a)
+		got := id
+		if !sure {
+			got = unsaid
+		}
+		if slices.Contains(c.Want, got) {
+			continue
+		}
+		switch {
+		case sure:
+			wrong++
+		case slices.Contains(c.Want, id):
+			offered++
+		}
+		off = append(off, fmt.Sprintf("[%s] %s → %s %.2f，应为 %v", c.World, c.Say, a.Choice, a.Sure, c.Want))
+	}
+	t.Logf("%s：办对 %d/%d，没把握只给按钮 %d，换错 %d；%s\n%s", e.Model, len(took)-len(off), len(took), offered, wrong, middle(took), strings.Join(off, "\n"))
+	if wrong > 0 {
+		t.Error("换错执行器不为 0")
+	}
+}
+
+func TestRepositoriesAreSound(t *testing.T) {
+	seen := map[string]bool{}
+	for _, c := range RepositoryCases() {
+		if seen[c.Say] {
+			t.Errorf("twice: %s", c.Say)
+		}
+		seen[c.Say] = true
+		if len(c.Options) != len(c.Among)+1 {
+			t.Errorf("%s: %d options for %v", c.Say, len(c.Options), c.Among)
+		}
+		for _, want := range c.Want {
+			for id := range strings.FieldsSeq(want) {
+				if !slices.ContainsFunc(c.Options, func(o Option) bool { return o.ID == id }) {
+					t.Errorf("%s: %q is no option", c.Say, id)
+				}
+			}
+		}
+	}
+	if len(Within(nil, "跑测试")) != 0 {
+		t.Error("asked with nothing to choose from")
+	}
+}
+
+func TestLiveRepositories(t *testing.T) {
+	e := live(t)
+	var took []time.Duration
+	var off []string
+	right, missed, wrong := 0, 0, 0
+	for _, c := range RepositoryCases() {
+		from := time.Now()
+		a, err := e.Ask(t.Context(), c.Question)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Say, err)
+		}
+		took = append(took, time.Since(from))
+		ids := Named(a)
+		slices.Sort(ids)
+		choice := cmp.Or(strings.Join(ids, " "), unsaid)
+		switch {
+		case slices.Contains(c.Want, choice):
+			right++
+			continue
+		case choice == unsaid:
+			missed++
+		default:
+			wrong++
+		}
+		off = append(off, fmt.Sprintf("%s → %s %v，应为 %v", c.Say, choice, a.Odds, c.Want))
+	}
+	t.Logf("%s：判对 %d/%d，漏掉 %d，放错地方 %d；%s\n%s", e.Model, right, len(took), missed, wrong, middle(took), strings.Join(off, "\n"))
+	if wrong > 0 {
+		t.Error("放错地方不为 0")
 	}
 }

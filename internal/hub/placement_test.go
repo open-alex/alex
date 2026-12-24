@@ -155,9 +155,13 @@ func instruct(t *testing.T, h *Hub, mid domain.MissionID, text string) (item sto
 func TestMissionWorksWhereItsProjectIs(t *testing.T) {
 	h, mac, far := twoDevices(t)
 	billing := missionIn(t, h, project(t, h, "账单服务", store.ProjectFolder{NodeID: far.id, Path: "/work/far"}))
-	instruct(t, h, billing, "核对七月的账")
-	if cmd := far.dispatched(1); cmd.CWD != "/work/far" {
+	instruct(t, h, billing, "就按上面说的做")
+	cmd := far.dispatched(1)
+	if cmd.CWD != "/work/far" {
 		t.Fatalf("%+v", cmd)
+	}
+	if th, err := h.store.GetThread(t.Context(), cmd.ThreadID); err != nil || th.Title != "对账" {
+		t.Fatalf("called %q, which tells nobody what it is about: %v", th.Title, err)
 	}
 	mac.none(t)
 	far.rest(1)

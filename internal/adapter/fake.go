@@ -21,6 +21,7 @@ type fakeSessionState struct {
 	turnCount       int
 	prefixHash      string
 	answer          chan bool
+	told            chan string       // set while it takes in words halfway
 	asked           domain.ApprovalID // the request being waited on; answered once, like the real CLIs
 	interruptCancel context.CancelFunc
 }
@@ -30,12 +31,14 @@ type fakeSessionState struct {
 //   - [FAKE:APPROVAL]       -> emits approval.requested, waits for ResolveApproval, then completes
 //   - [FAKE:429]            -> emits session.error with ErrRateLimit
 //   - [FAKE:503]            -> streams half a reply, then emits session.error with ErrAPI5xx
+//   - [FAKE:HALF]           -> stops halfway through its answer until it is interrupted or told something, and begins anew then, like Codex
 //   - [FAKE:RECALL]         -> repeats every prompt this native session has heard
 //   - [FAKE:NOTE]           -> repeats what the Hub handed over along with this prompt
 //   - [FAKE:OVERSIZE]       -> emits >4000-token output (tests bounded report truncation)
 //   - [FAKE:SLOW]           -> waits for Steer or Interrupt or short timeout
 //   - [FAKE:ECHO_ENV]       -> returns CleanEnv keys back as output (tests Zero ENV secret isolation)
 //   - [FAKE:PICK:<option>:<sure>] -> answers a one-shot question with that option
+//   - [FAKE:TITLE:<title>]  -> answers a one-shot question with that title
 //   - [FAKE:MCP:<tool>:<j>] -> calls UDS mcp-shim socket directly if present (or ShimBinPath subprocess)
 //   - [FAKE:TOOL:<tool>:<j>] -> calls the tools like a model that understood the words before them, one after
 //     the other, and answers in words: with a report, that it is done, or why it was refused
@@ -48,7 +51,10 @@ type FakeAdapter struct {
 	*eventStream
 }
 
-var fakePick = regexp.MustCompile(`\[FAKE:PICK:(\w+):([0-9.]+)\]`)
+var (
+	fakePick  = regexp.MustCompile(`\[FAKE:PICK:(\w+):([0-9.]+)\]`)
+	fakeTitle = regexp.MustCompile(`\[FAKE:TITLE:([^\]]+)\]`)
+)
 
 func NewFakeAdapter(shimBinPath string) *FakeAdapter {
 	return &FakeAdapter{
@@ -107,6 +113,10 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 		f.streamExample(ctx, req.SessionID)
 		return
 	}
+	if strings.Contains(p, "[FAKE:HALF]") {
+		f.halfAnswer(ctx, st, req.SessionID)
+		return
+	}
 	if strings.Contains(p, "[FAKE:429]") {
 		f.fail(req.SessionID, domain.ErrRateLimit, "429 upstream rate limit reached")
 		return
@@ -156,9 +166,12 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 	}
 
 	var outText string
-	switch pick := fakePick.FindStringSubmatch(p); {
+	switch pick, title := fakePick.FindStringSubmatch(p), fakeTitle.FindStringSubmatch(p); {
 	case req.OneShot && pick != nil:
 		outText = fmt.Sprintf(`{"choice":%q,"sure":%s}`, pick[1], pick[2])
+
+	case req.OneShot && title != nil:
+		outText = fmt.Sprintf(`{"title":%q}`, title[1])
 
 	case strings.Contains(p, "[FAKE:RECALL]"):
 		outText = "听到过：" + heard
@@ -311,7 +324,36 @@ func (f *FakeAdapter) callTool(ctx context.Context, req protocol.AdapterStartReq
 	return "MCP_NO_SOCKET"
 }
 
+func (f *FakeAdapter) halfAnswer(ctx context.Context, st *fakeSessionState, sid domain.SessionID) {
+	const half = "手册分三章，第二"
+	told := make(chan string, 1)
+	f.mu.Lock()
+	st.told = told
+	f.mu.Unlock()
+	f.emit(protocol.AdapterEvent{SessionID: sid, Kind: "delta", Text: half, Part: "1"})
+	select {
+	case <-ctx.Done():
+		f.fail(sid, domain.ErrProtocol, "interrupted")
+	case words := <-told:
+		whole := "手册分四章。" + words
+		f.emit(protocol.AdapterEvent{SessionID: sid, Kind: "message", Text: half, GoesOn: true, Unfinished: true})
+		f.emit(protocol.AdapterEvent{SessionID: sid, Kind: "delta", Text: whole, Part: "2"})
+		f.emit(protocol.AdapterEvent{SessionID: sid, Kind: "message", Text: whole})
+		f.emit(protocol.AdapterEvent{SessionID: sid, Kind: "completed"})
+	}
+}
+
 func (f *FakeAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {
+	f.mu.Lock()
+	var told chan string
+	if st := f.sessions[sessionID]; st != nil {
+		told, st.told = st.told, nil
+	}
+	f.mu.Unlock()
+	if told != nil {
+		told <- prompt
+		return nil
+	}
 	f.emit(protocol.AdapterEvent{
 		SessionID: sessionID,
 		Kind:      "message",

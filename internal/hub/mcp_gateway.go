@@ -176,7 +176,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		allow,
 		sess.ScopeRoots,
 		protocol.ToolPolicyContext{
-			ReadOnly:         sess.PermissionMode == domain.PermPlan,
+			ReadOnly:         sess.PermissionMode == domain.PermPlan && (req.ToolName != ownerRequestTool || !mayRenew(ctx, g.hub, sess)),
 			TrustDomain:      trustDomain,
 			ChatPersonaAllow: chatPersonaAllow,
 		},
@@ -320,6 +320,8 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 	switch tool {
 	case ownerRequestTool:
 		return ownerRequest(ctx, g.hub, sess, th, argsJSON)
+	case goToRepositoryTool:
+		return goToRepository(ctx, g.hub, sess, th, argsJSON)
 	case "alex_extension_list", "alex_extension_call":
 		return g.hub.extension(ctx, sess, tool == "alex_extension_list", argsJSON)
 	case "alex_ping":

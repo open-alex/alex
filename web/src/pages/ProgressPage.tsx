@@ -82,6 +82,7 @@ export function ProgressStrip() {
   return (
     <div
       data-progress-strip
+      data-now
       className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4"
     >
       {lanes.map(({ id, name, icon: Icon, color }) => (
@@ -238,7 +239,7 @@ export function ProgressPage() {
                 },
                 {
                   key: "replied",
-                  name: t`已回复 · 未核实交付`,
+                  name: t`有结果，等你看`,
                   items: data.replied,
                 },
                 { key: "idle", name: t`待开始`, items: data.idle },

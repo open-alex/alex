@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // AgyAdapter runs the official `agy` binary in structured stream-json mode
@@ -111,7 +113,8 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	var streamed strings.Builder
+	var streamed, paragraphs strings.Builder // agy itself runs them together
+	var spoken numbering
 	var finalText string
 	var gotResult bool
 	var failedClass domain.ErrorClass
@@ -125,7 +128,11 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 		ev, isDone, isErr, errClass, errMsg := ParseAgyStreamLine(req.SessionID, req.Model, line)
 		if ev != nil {
 			if ev.Kind == "delta" {
-				streamed.WriteString(ev.Text)
+				if streamed.WriteString(ev.Text); spoken.cut && paragraphs.Len() > 0 {
+					paragraphs.WriteString("\n\n")
+				}
+				paragraphs.WriteString(ev.Text)
+				ev.Part = spoken.now()
 			} else if isDone && !isErr && ev.Text != "" {
 				finalText = ev.Text
 				ev.Text = ""
@@ -134,10 +141,14 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 				a.emit(*ev)
 			}
 		}
+		spoken.cut = spoken.cut || ev == nil || ev.Kind != "delta"
 		if isDone {
 			gotResult = true
 			if isErr {
 				failedClass, failedMsg = errClass, errMsg
+				if failedMsg == strings.TrimRight(streamed.String(), "\n") { // half an answer is no reason
+					failedMsg = say.T("agy 没说原因就结束了")
+				}
 			}
 		}
 	}
@@ -163,8 +174,8 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 		a.emitError(req.SessionID, classifyAgyError(strings.ReplaceAll(errMsg, req.ResumeRef, "")), errMsg)
 		return
 	}
-	if finalText == "" {
-		finalText = strings.TrimRight(streamed.String(), "\n")
+	if finalText == "" || finalText == strings.TrimRight(streamed.String(), "\n") {
+		finalText = strings.TrimRight(paragraphs.String(), "\n")
 	}
 	if finalText == "" {
 		a.emitError(req.SessionID, domain.ErrProtocol, "agy returned no assistant response")
@@ -207,48 +218,8 @@ func ParseAgyStreamLine(sid domain.SessionID, model, line string) (ev *protocol.
 				Text:      delta,
 			}, false, false, "", ""
 		}
-		if stepType == "tool_call" || stepType == "tool_use" {
-			name, _ := su["tool_name"].(string)
-			if name == "" {
-				name, _ = su["name"].(string)
-			}
-			callID, _ := su["call_id"].(string)
-			if callID == "" {
-				callID, _ = su["id"].(string)
-			}
-			inBytes, _ := json.Marshal(su["input"])
-			return &protocol.AdapterEvent{
-				SessionID:  sid,
-				Kind:       "tool_started",
-				ToolCallID: callID,
-				ToolKind:   claudeToolKind(name),
-				ToolName:   name,
-				ToolTarget: extractToolTarget(su["input"]),
-				ToolInput:  string(inBytes),
-				ToolStatus: "running",
-			}, false, false, "", ""
-		}
-		if stepType == "tool_result" {
-			name, _ := su["tool_name"].(string)
-			callID, _ := su["call_id"].(string)
-			if callID == "" {
-				callID, _ = su["id"].(string)
-			}
-			isErr, _ := su["is_error"].(bool)
-			status := "ok"
-			if isErr {
-				status = "error"
-			}
-			return &protocol.AdapterEvent{
-				SessionID:  sid,
-				Kind:       "tool_completed",
-				ToolCallID: callID,
-				ToolKind:   claudeToolKind(name),
-				ToolName:   name,
-				ToolOutput: extractToolResultContent(su["output"]),
-				ToolStatus: status,
-				DurationMS: int64FromAny(su["duration_ms"]),
-			}, false, false, "", ""
+		if stepType == "tool" {
+			return agyTool(sid, su), false, false, "", ""
 		}
 	case "result":
 		res, ok := raw["result"].(map[string]any)
@@ -301,6 +272,64 @@ func ParseAgyStreamLine(sid domain.SessionID, model, line string) (ev *protocol.
 	return nil, false, false, "", ""
 }
 
+// What agy 1.6 puts in front of the output of every command.
+var agyExit = regexp.MustCompile(`^Command exited with code (-?\d+)\.\n\n(?:Command output:\n)?`)
+
+// agyTool reads a step agy takes. It is reported once as ACTIVE and once as DONE
+// or ERROR, see tests/fixtures/replay/agy/turn_tools.ndjson. Steps are numbered
+// through the whole conversation, also after --resume.
+func agyTool(sid domain.SessionID, su map[string]any) *protocol.AdapterEvent {
+	info, _ := su["tool_info"].(map[string]any)
+	name, _ := su["tool_name"].(string)
+	conversation, _ := su["conversation_id"].(string)
+	params, _ := info["parameters"].(map[string]any)
+	ev := &protocol.AdapterEvent{
+		SessionID:  sid,
+		ToolCallID: fmt.Sprintf("agy_%s_%d", conversation, int64FromAny(su["step_index"])),
+		ToolKind:   claudeToolKind(name),
+		ToolName:   name,
+	}
+	if ev.ToolKind == "mcp" && (strings.Contains(name, "file") || strings.HasSuffix(name, "_dir")) {
+		ev.ToolKind = "file"
+	}
+	for _, key := range []string{"CommandLine", "Path", "query", "Url", "url"} {
+		if v, _ := params[key].(string); v != "" {
+			ev.ToolTarget = v
+			break
+		}
+	}
+	if ev.ToolKind == "command" {
+		ev.ToolInput = ev.ToolTarget
+	} else if len(params) > 0 {
+		input, _ := json.Marshal(params)
+		ev.ToolInput = string(input)
+	}
+	seconds, _ := su["duration_seconds"].(float64)
+	ev.DurationMS = int64(seconds * 1000)
+	output, _ := info["output"].(string)
+	ev.ToolOutput = strings.ReplaceAll(output, "\r\n", "\n")
+	switch su["state"] {
+	case "ACTIVE":
+		ev.Kind, ev.ToolStatus = "tool_started", "running"
+	case "DONE":
+		ev.Kind, ev.ToolStatus = "tool_completed", "ok"
+		if exit := agyExit.FindStringSubmatch(ev.ToolOutput); ev.ToolKind == "command" && exit != nil {
+			ev.ToolOutput = ev.ToolOutput[len(exit[0]):]
+			if exit[1] != "0" {
+				ev.ToolStatus = "error"
+			}
+		}
+	case "ERROR":
+		ev.Kind, ev.ToolStatus = "tool_completed", "error"
+		if failure, _ := info["error"].(map[string]any); failure != nil {
+			ev.ToolOutput, _ = failure["message"].(string)
+		}
+	default:
+		return nil
+	}
+	return ev
+}
+
 func (a *AgyAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {
 	return fmt.Errorf("agy -p mid-turn steer queued for next turn (%s: %s)", sessionID, prompt)
 }
@@ -324,6 +353,8 @@ func (a *AgyAdapter) emitError(sid domain.SessionID, cls domain.ErrorClass, msg 
 func classifyAgyError(msg string) domain.ErrorClass {
 	low := strings.ToLower(msg)
 	switch {
+	case strings.Contains(low, "is not recognized as a known model"):
+		return domain.ErrModel
 	case strings.Contains(low, "429") || strings.Contains(low, "rate_limit") || strings.Contains(low, "quota") || strings.Contains(low, "exhausted"):
 		return domain.ErrRateLimit
 	case strings.Contains(low, "401") || strings.Contains(low, "unauthorized") || strings.Contains(low, "not logged in") || strings.Contains(low, "auth"):

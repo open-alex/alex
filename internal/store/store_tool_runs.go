@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -63,6 +64,12 @@ CREATE TABLE IF NOT EXISTS consumed_grants (
 
 // UpsertToolRun inserts or merges a bounded, redacted tool execution record.
 func (s *Store) UpsertToolRun(ctx context.Context, tr domain.ToolRun) (domain.ToolRun, error) {
+	return upsertToolRun(ctx, s.writer, tr)
+}
+
+func upsertToolRun(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, tr domain.ToolRun) (domain.ToolRun, error) {
 	if tr.ID == "" {
 		tr.ID = domain.NewID("trn")
 	}
@@ -79,13 +86,13 @@ func (s *Store) UpsertToolRun(ctx context.Context, tr domain.ToolRun) (domain.To
 	tr.InputPreview = RedactAndBoundPreview(tr.InputPreview, defaultToolPreviewMaxBytes)
 	tr.OutputPreview = RedactAndBoundPreview(tr.OutputPreview, defaultToolPreviewMaxBytes)
 	tr.Target = RedactAndBoundPreview(tr.Target, 512)
-	tr.ProgressBefore = RedactAndBoundPreview(tr.ProgressBefore, 16384)
+	tr.ProgressBefore = RedactAndBoundPreview(tr.ProgressBefore, domain.MaxMessageBytes)
 	completedStr := ""
 	if tr.CompletedAt != nil && !tr.CompletedAt.IsZero() {
 		completedStr = tr.CompletedAt.UTC().Format(time.RFC3339Nano)
 	}
 	var started string
-	err := s.writer.QueryRowContext(ctx,
+	err := db.QueryRowContext(ctx,
 		`INSERT INTO tool_runs(
 			id, session_id, thread_id, message_id, kind, tool, target,
 			input_preview, output_preview, status, duration_ms, started_at, completed_at, progress_before

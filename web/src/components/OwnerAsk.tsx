@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useMutation } from "@tanstack/react-query";
+import { useIsMutating, useMutation } from "@tanstack/react-query";
 import { MoveUpRight } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "wouter";
@@ -13,7 +13,7 @@ import { TextField } from "@/components/affect/text-field-clean";
 import { Issue, small, stack, useRefreshWork } from "@/components/MissionActions";
 import { askTitle, linkClass, ownerPhase } from "@/components/OwnerList";
 import { Reading } from "@/components/Unread";
-import { forget, sendDraft, settle, useTextDraft, useUnheard } from "@/lib/composer";
+import { useInstruct } from "@/lib/instruct";
 import { onceShown, type OwnerRows } from "@/lib/useOwnerRows";
 import { useSince } from "@/lib/useSince";
 
@@ -113,12 +113,10 @@ function Decide(asking: Asking) {
  */
 function Instruct(asking: Asking) {
   const { item, open, data } = asking;
-  const draft = "mission:" + item.mission_id;
-  const [words, setWords] = useTextDraft(draft);
-  const lost = useUnheard(draft);
+  const { words, setWords, lost, say: tell, settle, forget } = useInstruct(item.mission_id!);
   const refresh = useRefreshWork();
   // 上次交出去没等到回音的，从交出去的那一版看起。
-  const [from] = useState(lost.all[0]?.number ?? item.generation!);
+  const [from] = useState(lost[0]?.number ?? item.generation!);
   const [seen, setSeen] = useState(from);
   const [there, setThere] = useState("");
 
@@ -126,34 +124,35 @@ function Instruct(asking: Asking) {
   const asks = !!live && data.owner.includes(live);
   const say = useMutation({
     mutationKey: ["say", item.mission_id],
-    mutationFn: () => sendDraft(draft, [], (generation) => api.controlMission(item.mission_id!, "answer", { generation, instruction: words }), words, seen),
-    onSuccess: ({ receipt }) => {
-      setWords("");
-      done(asking, t`已交给原事项`, receipt);
-    },
+    mutationFn: () => tell(seen, () => api.controlMission(item.mission_id!, "answer", { generation: seen, instruction: words })),
+    onSuccess: ({ receipt }) => done(asking, t`已交给原事项`, receipt),
     onSettled: () => refresh(),
   });
+  // 关了又打开的，前一次交的可能还在路上。
+  const sending = useIsMutating({ mutationKey: ["say", item.mission_id] }) > 0;
 
   // 自己这句正在交出去，交到了它就会变，那不算。
-  const changed = open && !say.isPending && live?.generation !== from;
+  const changed = open && !sending && live?.generation !== from;
   const thread = (live ?? item).thread_id;
   const { news, told, reply, fresh } = useSince({ ...(live ?? item), generation: live?.generation }, from, changed);
-  const arrived = fresh && lost.all.find((it) => told.includes(it.text.trim()));
+  const arrived = fresh && lost.find((it) => told.includes(it.text.trim()));
   useEffect(() => {
     if (!arrived) return;
     setThere(arrived.text.trim());
-    settle(draft, arrived);
-  }, [draft, arrived]);
+    settle(arrived);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrived]);
   const got = !!there || !!arrived;
   const version = fresh && asks && !arrived ? live.generation : undefined;
   useEffect(() => {
     if (!version || version === seen) return;
     return onceShown(() => {
       // 对话里没有，那一次就是没交到，再交是对新的一版说的。
-      forget(draft);
+      forget();
       setSeen(version);
     });
-  }, [draft, version, seen]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version, seen]);
 
   const ready = asks && live.generation === seen;
   const refused = say.error instanceof HubError && say.error.status === 409;
@@ -166,10 +165,10 @@ function Instruct(asking: Asking) {
       action={
         <Button
           className="aria-disabled:cursor-default aria-disabled:opacity-40"
-          loading={say.isPending}
+          loading={sending}
           disabled={!words.trim()}
-          aria-disabled={!ready || say.isPending || undefined}
-          onClick={() => ready && say.mutate()}
+          aria-disabled={!ready || sending || undefined}
+          onClick={() => ready && !sending && say.mutate()}
         >{t`交给原事项`}</Button>
       }
     >
@@ -187,7 +186,7 @@ function Instruct(asking: Asking) {
               {live && !told.length && !reply && live.detail === item.detail && <p>{t`没有新的话，只是进度更新过。`}</p>}
             </>
           ) : <Reading of={news} />}
-          {!asks ? (fresh || !lost.all.length) && (
+          {!asks ? (fresh || !lost.length) && (
             <p className="flex flex-wrap items-center gap-x-2">
               {got
                 ? live ? t`它会接着做。还有话就等它再问你，或者到对话里说。` : t`还有话就到对话里说。`
@@ -200,11 +199,12 @@ function Instruct(asking: Asking) {
       <TextArea
         label={t`你希望怎么做`}
         value={words}
+        readOnly={sending}
         onChange={(e) => setWords(e.target.value)}
         placeholder={t`例如，改用已发布的版本核对，先把差异告诉我。`}
       />
       {wait?.state === "waiting" && <p className={small}>{t`将原样交给这个事项，替代未触发的等待。`}</p>}
-      {!say.isPending && <Issue error={ready && lost.here && !lost.here.refused ? new Error(t`没等到回音，还不知道交到没有。再按一次还是这一句，不会说两遍。`) : problem} />}
+      {!sending && <Issue error={ready && lost.some((it) => it.text === words) ? new Error(t`没等到回音，还不知道交到没有。再按一次还是这一句，不会说两遍。`) : problem} />}
     </Frame>
   );
 }

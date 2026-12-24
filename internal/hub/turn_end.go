@@ -21,9 +21,17 @@ type turnMeta struct {
 	Command string `json:"command_id"`
 }
 
+func whyFailed(ev protocol.NodeEventParams) string {
+	var p struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(ev.Payload, &p)
+	return p.Message
+}
+
 // finishTurn settles everything a terminal event touches.
 func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
-	stopNotice, settled, err := settleStop(ctx, h, sess, meta, ev)
+	stopNotice, stopped, settled, err := settleStop(ctx, h, sess, meta, ev)
 	if err != nil {
 		return err
 	}
@@ -35,19 +43,24 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	outcome, toolFinal, cardState := "done", "ok", FeishuTurnStateCompleted
 	var missionErrMsg string
 	var class domain.ErrorClass
-	h.draftMu.Lock()
-	delete(h.liveDraft, th.ID)
-	h.draftMu.Unlock()
-	switch {
-	case stopNotice != "":
-		// The owner's own stop is no fault of the executor or the goal.
-		st, thStatus = domain.SessionInterrupted, "interrupted"
-		outcome, toolFinal, cardState = "interrupted", "interrupted", FeishuTurnStateCanceled
+	if err := keepDraft(ctx, h, th, sess, ev.EventType != protocol.EventSessionCompleted, whyFailed(ev)); err != nil {
+		return err
+	}
+	if err := h.store.ForgetTurn(ctx, sess.ID); err != nil {
+		return err
+	}
+	if stopNotice != "" {
 		_, _ = h.store.AppendMessage(ctx, domain.Message{
 			ID:     domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
 			ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
 			SenderType: "system", SenderID: "hub", Direction: "internal", Content: stopNotice,
 		})
+	}
+	switch {
+	case stopped && ev.EventType != protocol.EventSessionCompleted:
+		// The owner's own stop is no fault of the executor or the goal.
+		st, thStatus = domain.SessionInterrupted, "interrupted"
+		outcome, toolFinal, cardState = "interrupted", "interrupted", FeishuTurnStateCanceled
 	case ev.EventType == protocol.EventSessionError:
 		outcome, toolFinal, cardState = "failed", "failed", FeishuTurnStateFailed
 		var p struct {
@@ -57,6 +70,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		_ = json.Unmarshal(ev.Payload, &p)
 		missionErrMsg, class = p.Message, domain.ErrorClass(p.ErrorClass)
 		h.circuit.RecordFailure(sess.NodeID, sess.Harness, class, p.Message)
+		if class == domain.ErrModel {
+			noteModel(ctx, h, sess, true)
+		}
 		h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
 		if class == domain.ErrRateLimit || class == domain.ErrQuotaExhaust {
 			st = domain.SessionPausedQuota
@@ -69,6 +85,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		if p.ErrorClass == "" {
 			errContent = fmt.Sprintf("[error] %s", p.Message)
 		}
+		errContent, _, _ = domain.BoundTaskReport(errContent, "") // it can be all a program ever printed
 		_, _ = h.store.AppendMessage(ctx, domain.Message{
 			ID:         domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
 			ChatID:     th.ChatID,
@@ -86,6 +103,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		}
 		h.mu.Unlock()
 	default:
+		noteModel(ctx, h, sess, false)
 		if h.circuit.RecordSuccess(sess.NodeID, sess.Harness) {
 			h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
 		}
@@ -114,6 +132,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	if st == domain.SessionCompleted && savedPrompt.extensionOwner && savedPrompt.recognition != nil {
 		go h.finishRecognition(context.WithoutCancel(ctx), th, *savedPrompt.recognition, savedPrompt.proposalKey)
 	}
+	if st == domain.SessionCompleted && h.verifiedOwner(ctx, savedPrompt.ownerBinding) {
+		go nameThread(context.WithoutCancel(ctx), h, th.ID)
+	}
 	if savedPrompt.extensionOwner {
 		_ = h.hooks(ctx, "Stop", toolFinal)
 	}
@@ -121,7 +142,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		h.dispatchPromoted(ctx, next)
 	}
 	// G27: automatic cross-candidate handoff when a tiered session hits rate limit / quota exhaustion.
-	takenOver := st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == "" && h.attemptQuotaHandoff(ctx, th, sess, savedPrompt)
+	takenOver := goesElsewhere(ctx, h, ev, th, sess, commandID(meta.ID, meta.Command), savedPrompt) || st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == "" && h.attemptQuotaHandoff(ctx, th, sess, savedPrompt)
 	if st == domain.SessionPausedQuota && !takenOver {
 		if stopNotice, err = stoppedAtLimit(ctx, h, th, sess, ev); err != nil {
 			return err
@@ -141,7 +162,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			return err
 		}
 	}
-	if outcome == "done" {
+	if outcome == "done" && !stopped {
 		if err := h.acceptChange(ctx, th, sess, meta.Command, ev.Payload); err != nil && !errors.Is(err, store.ErrStaleControl) {
 			return err
 		}
@@ -155,14 +176,14 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		}
 	}
 	words := missionErrMsg
-	if stopNotice != "" {
-		words = howItStopped(ev)
+	if outcome == "interrupted" {
+		words = howItStopped(ctx, h, sess, ev)
 	}
 	switch {
 	case h.feishuLive == nil || takenOver:
 	case st == domain.SessionCompleted || h.feishuLive.findTurn(th.ID, sess.ID) != nil:
 		h.feishuLive.OnSessionTerminal(ctx, th.ID, sess.ID, cardState, words)
-	case stopNotice != "":
+	case outcome == "interrupted":
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words, words)
 	default:
 		why, next, _ := stopWords(thStatus, fmt.Sprintf("[error: %s] %s", class, missionErrMsg))
@@ -188,46 +209,56 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 	if slices.Equal(scopes, []string{oldSess.CWD}) {
 		scopes = nil // what Send adds by itself; given explicitly it means a narrower task
 	}
-	res, sendErr := h.Send(ctx, SendRequest{
-		Channel:              "handoff",
-		ExternalChatID:       "main",
-		ThreadID:             th.ID,
-		MissionID:            th.MissionID,
-		NodeName:             node.Name,
-		Tier:                 oldSess.Tier,
-		Harness:              cand.Harness,
-		Model:                cand.Model,
-		Effort:               cand.Effort,
-		PermissionMode:       oldSess.PermissionMode,
-		CWD:                  cmp.Or(among[node.ID].dir, oldSess.CWD),
-		ScopeRoots:           scopes,
-		Prompt:               input.text,
-		Labels:               input.labels,
-		modelPrompt:          input.modelPrompt,
-		ownerBinding:         input.ownerBinding,
-		remoteWebOwner:       input.remoteWebOwner,
-		saidAt:               input.saidAt,
-		executorSwitchReason: limitReason(ctx, h, oldSess, node, cand.Harness),
-		switchedFrom:         oldSess.ID,
-	})
-	if sendErr != nil {
+	res, err := handOn(ctx, h, th, oldSess, input, scopes, going{Node: node.Name, Dir: cmp.Or(among[node.ID].dir, oldSess.CWD), ModelCandidate: cand, Why: limitReason(ctx, h, oldSess, node, cand.Harness)})
+	if err != nil {
 		return false
 	}
 	h.mu.Lock()
 	h.handoffDepth[res.SessionID] = 1
 	h.mu.Unlock()
+	return true
+}
+
+// handOn has another executor or device go on with what a turn was asked to do.
+func handOn(ctx context.Context, h *Hub, th domain.Thread, from domain.Session, input turnInput, scopes []string, to going) (SendResult, error) {
+	res, err := h.Send(ctx, SendRequest{
+		Channel:              "handoff",
+		ExternalChatID:       "main",
+		ThreadID:             th.ID,
+		MissionID:            th.MissionID,
+		NodeName:             to.Node,
+		Tier:                 from.Tier,
+		Harness:              to.Harness,
+		Model:                to.Model,
+		Effort:               to.Effort,
+		PermissionMode:       from.PermissionMode,
+		CWD:                  to.Dir,
+		ScopeRoots:           scopes,
+		Prompt:               input.text,
+		AssetIDs:             input.assets,
+		Labels:               input.labels,
+		modelPrompt:          input.modelPrompt,
+		ownerBinding:         input.ownerBinding,
+		remoteWebOwner:       input.remoteWebOwner,
+		saidAt:               input.saidAt,
+		executorSwitchReason: to.Why,
+		switchedFrom:         from.ID,
+	})
+	if err != nil {
+		return res, err
+	}
 	if h.feishuLive != nil {
-		h.feishuLive.carryOn(oldSess.ID, res)
+		h.feishuLive.carryOn(from.ID, res)
 	}
 	h.bus.Publish("session.handoff", map[string]any{
 		"thread_id":       th.ID,
-		"from_session_id": oldSess.ID,
+		"from_session_id": from.ID,
 		"to_session_id":   res.SessionID,
-		"from_harness":    oldSess.Harness,
+		"from_harness":    from.Harness,
 		"to_harness":      res.Harness,
-		"tier":            oldSess.Tier,
+		"tier":            from.Tier,
 	})
-	return true
+	return res, nil
 }
 
 // DetachSession marks a session as detached_external (owner took over CLI locally)
@@ -239,6 +270,9 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 	}
 	th, err := h.store.GetThread(ctx, sess.ThreadID)
 	if err != nil {
+		return domain.Session{}, err
+	}
+	if err := keepDraft(ctx, h, th, sess, true, ""); err != nil {
 		return domain.Session{}, err
 	}
 	if err := h.store.UpdateSessionStatusOnly(ctx, sess.ID, domain.SessionDetachedExternal); err != nil {

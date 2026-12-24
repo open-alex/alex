@@ -211,10 +211,11 @@ func (s *Store) MissionWorkspace(ctx context.Context, mid domain.MissionID, revi
 }
 
 type MissionChange struct {
-	Revision  int     `json:"revision"`
-	ProjectID *string `json:"project_id"`
-	Checked   *[]int  `json:"checked"`
-	Action    string  `json:"action"`
+	Revision  int             `json:"revision"`
+	ProjectID *string         `json:"project_id"`
+	Checked   *[]int          `json:"checked"`
+	Action    string          `json:"action"`
+	Leave     domain.ThreadID `json:"-"` // a conversation that had to do with it only until now
 }
 
 func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c MissionChange) error {
@@ -283,6 +284,9 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 				return say.Errorf("有对话正在执行或等待审批")
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0 WHERE mission_id=? AND kind='condition'`, mid); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE threads SET mission_id='' WHERE id=? AND mission_id=?`, string(c.Leave), mid); err != nil {
 				return err
 			}
 			status = domain.MissionCompleted

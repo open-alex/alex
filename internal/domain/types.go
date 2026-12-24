@@ -148,6 +148,7 @@ const (
 	ErrQuotaExhaust  ErrorClass = "quota_exhausted"
 	ErrAuthInvalid   ErrorClass = "auth_invalid"
 	ErrAPI5xx        ErrorClass = "api_5xx"
+	ErrModel         ErrorClass = "model_unavailable" // this account cannot use the model
 	ErrProtocol      ErrorClass = "protocol_error"
 	ErrNotRun        ErrorClass = "not_run"    // the executor's program never got to run
 	ErrNoWorkdir     ErrorClass = "no_workdir" // the directory it was to work in is not there
@@ -265,7 +266,7 @@ type ModelOption struct {
 	Description      string   `json:"description,omitempty"`
 	IsDefault        bool     `json:"is_default,omitempty"`
 	DefaultEffort    string   `json:"default_effort,omitempty"`
-	SupportedEfforts []string `json:"supported_efforts,omitempty"`
+	SupportedEfforts []string `json:"supported_efforts"` // null if unknown, empty if it has no choice of them
 }
 
 type HarnessCatalog struct {
@@ -458,6 +459,7 @@ type Message struct {
 	ExternalMsgID string
 	Recalled      bool
 	Truncated     bool
+	Unfinished    bool // the turn ended before the executor had said all of it
 	TranscriptRef string
 	TokenEstimate int
 	CreatedAt     time.Time
@@ -613,6 +615,8 @@ type UsageEvent struct {
 	CachedInputTokens int64
 	CacheWriteTokens  int64
 	OutputTokens      int64
+	ContextTokens     int64 // what the last call had to read, 0 if not known; the others are sums
+	ContextWindow     int64 // the most the model takes, 0 if not known
 	CostUSD           float64
 	PrefixReused      bool
 	CreatedAt         time.Time

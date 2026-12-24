@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
+import { FileButton } from "@/components/FileButton";
 import { Card, CardHeader, CardContent } from "@/components/affect/card-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 
@@ -34,6 +35,7 @@ export function ExtensionCard() {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("alex_ping");
   const [file, setFile] = useState<{ Zip?: string; Config?: string }>({});
+  const [tooBig, setTooBig] = useState(false);
   const save = useMutation({
     mutationFn: api.changeExtension,
     onSuccess: (d, q) => {
@@ -69,6 +71,7 @@ export function ExtensionCard() {
             onClick={() => {
               setOpen(!open);
               setFile({});
+              setTooBig(false);
               setSpec(blank);
               setNode("");
             }}
@@ -126,19 +129,15 @@ export function ExtensionCard() {
               onChange={(e) => setSpec({ ...spec, Script: e.target.value })}
             />
             <p>{t`text 为工具名、执行器名、结束状态或插件输入。Hook 只能返回 pass 或 deny。插件返回文本。每次变更后需重新试运行和授权。`}</p>
-            <label>{t`也可选择清单替代以上表达式`}<input
-                type="file"
-                className="block w-full"
+            <div className="flex flex-col gap-1.5">
+              <span>{t`也可选择清单替代以上表达式`}</span>
+              <FileButton
+                label={t`选择扩展清单`}
                 accept=".json,.zip,.star"
-                onChange={async (e) => {
-                  const f = e.target.files?.[0];
+                onPick={async ([f]) => {
                   setFile({});
-                  if (!f) return;
-                  if (f.size > 512 * 1024) {
-                    alert(t`文件超过 512 KiB`);
-                    e.target.value = "";
-                    return;
-                  }
+                  setTooBig(f.size > 512 * 1024);
+                  if (f.size > 512 * 1024) return;
                   if (f.name.endsWith(".star")) {
                     setSpec({ ...spec, Script: await f.text() });
                   } else if (f.name.endsWith(".zip")) {
@@ -149,7 +148,8 @@ export function ExtensionCard() {
                   } else setFile({ Config: await f.text() });
                 }}
               />
-            </label>
+              {tooBig && <p role="alert" className="m-0">{t`文件超过 512 KB，没有用上`}</p>}
+            </div>
             <p className="text-[var(--ink-3)]">{t`支持单一 Alex JSON 清单、只含 alex-extension.json 的 ZIP、受限 .star 和 Claude 的 starlark 事件。原生命令不会执行。`}</p>
             <Button
               size="sm"

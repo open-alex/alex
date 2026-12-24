@@ -381,6 +381,8 @@ export interface ToolRunSummary {
   completed_at?: string;
   created_at?: string;
   calls?: ToolCallDetail[];
+  /** From when to when it waited for the owner, in milliseconds. Worked out on the page. */
+  waited?: [number, number][];
 }
 
 export interface MessageAttachment {
@@ -433,13 +435,8 @@ export interface LitestreamStatus {
 
 export interface WorktreeStatus {
   branch: string;
-  base_ref?: string;
   worktree_path?: string;
   repo_root?: string;
-  node_id?: string;
-  dirty_count: number;
-  ahead_count: number;
-  status?: string;
 }
 
 export interface WorktreeDiffFile {
@@ -511,6 +508,7 @@ export interface NodeHarness {
   Health?: HarnessHealth | null;
   Capabilities?: {
     catalog?: HarnessCatalog;
+    refused_models?: string[];
     [key: string]: unknown;
   } | null;
 }
@@ -546,6 +544,8 @@ export interface PairNodeResponse {
 export interface TiersResponse {
   tiers: ModelTier[];
   harness_usage: HarnessUsage[] | null;
+  /** Who names conversations just now. Nobody does without it. */
+  titles_by?: ModelCandidate;
 }
 
 export interface ThreadLatestSession {
@@ -624,6 +624,8 @@ export interface MessageInfo {
   ExternalMsgID?: string;
   Recalled?: boolean;
   Truncated: boolean;
+  /** The words broke off here: stopped, failed or cut off. */
+  Unfinished?: boolean;
   TranscriptRef: string;
   TokenEstimate: number;
   Attachments?: MessageAttachment[] | null;
@@ -647,6 +649,7 @@ export interface ApprovalInfo {
   Resolver: string;
   ExpiresAt: string;
   CreatedAt: string;
+  ResolvedAt?: string | null;
   Behind?: number;
   Shown: ApprovalShown; // only while it is pending
 }
@@ -877,6 +880,7 @@ export interface SendChatResult {
   route_confidence?: number;
   status_text?: string;
   asking?: RouteQuestion;
+  offer_harness?: string;
 }
 
 /** 点一下就办的几样。等到这时候还没有回音，就写没收到，让本人去看清单，不一直转着。 */
@@ -893,17 +897,15 @@ async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
   });
 }
 
-/** 发一句话。带着编号，Alex 认得是同一句，所以没等到回音可以直接再发。 */
+/** 发一句话。半分钟里没有回音就不等了，按编号去问送到没有，见 composer.tsx。 */
 async function say(path: string, body: SendChatPayload) {
   const { signal } = soon();
   try {
     return await reqJSON<SendChatResult>(path, { method: "POST", headers: webHeaders, body: JSON.stringify(body), signal });
   } catch (e) {
-    throw signal.aborted ? new HubError(unheard(), 0) : e;
+    throw signal.aborted ? new HubError(t`没有连上 Alex，请稍后再试`, 0) : e;
   }
 }
-/** 一句话发出去没有下文时写的。 */
-export const unheard = () => t`没等到回音，还不知道送到没有。再按一次发送还是这一句，不会做两遍。`;
 
 const unclear = (status: number) =>
   new HubError([502, 503, 504].includes(status) ? t`没有连上 Alex，请稍后再试` : t`Alex 没有正常回应（${status}），请稍后再试`, status);
@@ -1104,11 +1106,15 @@ export const api = {
       body: JSON.stringify(tier),
     }),
   threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads").then((r) => r.threads ?? []),
+  findThreads: (words: string, signal?: AbortSignal) =>
+    reqJSON<{ threads: ThreadInfo[] | null }>(`/api/v1/threads?find=${encodeURIComponent(words)}`, { signal }).then((r) => r.threads ?? []),
   threadDetail: (id: string, reply = "", signal?: AbortSignal) =>
     reqJSON<{
       thread: ThreadInfo;
       messages: MessageInfo[] | null;
       followups?: WaitingWords[];
+      /** What is said now reaches it at once. Otherwise it waits for the end of the turn. */
+      hears_now?: boolean;
       /** Messages left out before and after the ones above. */
       older_messages?: boolean;
       newer_messages?: boolean;
@@ -1147,6 +1153,8 @@ export const api = {
       body: JSON.stringify({ ref, force }),
     }),
   sendChat: (body: SendChatPayload) => say("/api/v1/chat/send", body),
+  /** 按编号问一句话送到没有。没送到是 404；还在问归哪条时，thread_id 是空的。 */
+  whereSaid: (number: string) => reqJSON<{ thread_id: string }>("/api/v1/chat/said/" + number),
   intakeSend: (body: SendChatPayload) => say("/api/v1/intake/send", body),
   classifier: () => reqJSON<ClassifierConfig>("/api/v1/classifier"),
   updateClassifier: (body: Pick<ClassifierConfig, "on" | "candidates"> & { keys?: Record<string, string> }) =>

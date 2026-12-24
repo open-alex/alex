@@ -15,8 +15,8 @@ test("拓扑折叠、在线筛选、刷新目录、进入执行器与技术细�
   for (const node of listed) {
     expect(Object.keys(node).filter((key) => /^auth_?token_?hash$/i.test(key))).toEqual([]);
   }
-  await page.getByRole("button", { name: /拓扑.*收起/ }).click();
-  await page.getByRole("button", { name: /拓扑.*展开/ }).click();
+  await page.getByRole("button", { name: /入口和设备怎么连着.*收起/ }).click();
+  await page.getByRole("button", { name: /入口和设备怎么连着.*展开/ }).click();
   await page.getByRole("radio", { name: /离线/ }).click();
   await expect(page.getByText("当前筛选下没有设备")).toBeVisible();
   await page.getByRole("radio", { name: /在线/ }).click();

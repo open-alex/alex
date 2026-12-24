@@ -109,17 +109,30 @@ export function healthBadgeMeta(
   const st = (health?.state ?? "healthy").toLowerCase();
   if (status === "stuck") return { label: t`启动没反应`, tone: "danger" };
   if (st === "needs_auth" || status === "needs_auth") return { label: t`待认证`, tone: "warning" };
-  if (st === "degraded" || status === "degraded") return { label: t`降级`, tone: "warning" };
+  if (st === "degraded" || status === "degraded") return { label: t`没读到模型`, tone: "warning" };
   if (st === "unavailable" || status === "unavailable" || status === "missing") return { label: t`不可用`, tone: "danger" };
-  if (st === "half_open") return { label: t`探测恢复中`, tone: "warning" };
   if (st === "rate_limited") return { label: t`限流冷却`, tone: "warning" };
-  if (st === "healthy") return { label: t`就绪`, tone: "success" };
+  // half_open：停用的时间过了，下一句照常派给它。
+  if (st === "healthy" || st === "half_open") return { label: t`就绪`, tone: "success" };
   return { label: t`不可用`, tone: "danger" };
 }
 
-/** 不能用的执行器，原因和怎么变回可用。 */
+/** 有毛病的执行器，原因和怎么变好。 */
 export function healthNote(h: NodeHarness): string {
-  return h.Status === "stuck" ? t`装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。` : (h.Health?.note ?? "");
+  switch (h.Status) {
+    case "stuck":
+      return t`装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。`;
+    case "degraded":
+      return t`没读到它的模型列表，照样能用。Alex 会自己再试，也可以点「刷新目录」现在就试。`;
+    case "needs_auth":
+      return t`还没有登录。在这台设备上登录后，直接发一句就行。`;
+  }
+  return h.Health?.state === "half_open" ? "" : (h.Health?.note ?? "");
+}
+
+/** 能不能派活。没读到模型列表的也能；停用时间过了的，下一句就派给它。 */
+export function harnessUsable(h: NodeHarness): boolean {
+  return ["", "ready", "degraded"].includes(h.Status ?? "") && ["healthy", "half_open", "degraded"].includes(h.Health?.state || "healthy");
 }
 
 /** 干活途中碰到要批准的步骤却没法来问你的执行器，说明原因；能问的返回空。asks 只有新版设备的 Claude 会报。 */
@@ -131,44 +144,36 @@ export function cannotAsk(h: NodeHarness): string {
     : t`这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。`;
 }
 
+/** 在线设备上现在能接活、默认模型也没被拒过的执行器。 */
+export function workingHarnesses(nodes: NodeInfo[]): string[] {
+  const all = nodes.filter((n) => n.Status === "online").flatMap((n) => n.Harnesses ?? []);
+  return [...new Set(all.filter((h) => harnessUsable(h) && !h.Capabilities?.refused_models?.includes("")).map((h) => h.Harness))];
+}
+
 export function pickDefaultHarness(hs: NodeHarness[]): NodeHarness | undefined {
-  for (const want of ["codex", "cc", "agy", "fake"]) {
-    const m = hs.find((h) => h.Harness === want && (!h.Status || h.Status === "ready"));
-    if (m) return m;
-  }
-  return hs.find((h) => !h.Status || h.Status === "ready") ?? hs[0];
+  const order = ["codex", "cc", "agy", "fake"];
+  const rank = (h: NodeHarness) => (harnessUsable(h) ? 0 : 100) + (h.Status === "degraded" ? 10 : 0) + (order.indexOf(h.Harness) + 1 || 9);
+  return [...hs].sort((a, b) => rank(a) - rank(b))[0];
 }
 
 export function resolveCatalog(nodes: NodeInfo[], nodeRef: string, harness: string): HarnessCatalog | undefined {
+  return resolveHarness(nodes, nodeRef, harness)?.Capabilities?.catalog;
+}
+
+export function resolveHarness(nodes: NodeInfo[], nodeRef: string, harness: string): NodeHarness | undefined {
   const online = nodes.filter((n) => n.Status === "online");
-  const pool = online.length > 0 ? online : nodes;
-  if (nodeRef) {
-    const n = nodes.find((x) => x.Name === nodeRef || x.ID === nodeRef);
-    if (n) {
-      const hs = n.Harnesses ?? [];
-      const h = harness ? hs.find((x) => x.Harness === harness) : pickDefaultHarness(hs);
-      return h?.Capabilities?.catalog;
-    }
-    return undefined;
-  }
-  if (harness) {
-    for (const n of pool) {
-      const h = (n.Harnesses ?? []).find((x) => x.Harness === harness);
-      if (h?.Capabilities?.catalog) return h.Capabilities.catalog;
-    }
-    return undefined;
-  }
-  for (const n of pool) {
-    const h = pickDefaultHarness(n.Harnesses ?? []);
-    if (h?.Capabilities?.catalog) return h.Capabilities.catalog;
-  }
-  return undefined;
+  const pool = nodeRef ? nodes.filter((n) => n.Name === nodeRef || n.ID === nodeRef) : online.length > 0 ? online : nodes;
+  const found = pool.flatMap((n) => {
+    const h = harness ? n.Harnesses?.find((x) => x.Harness === harness) : pickDefaultHarness(n.Harnesses ?? []);
+    return h ? [h] : [];
+  });
+  return found.find((h) => h.Capabilities?.catalog) ?? found[0];
 }
 
 export function effortsForSelection(cat: HarnessCatalog | undefined, modelId: string): string[] {
   if (modelId && cat?.models) {
     const found = cat.models.find((m) => m.id === modelId);
-    if (found?.supported_efforts?.length) return found.supported_efforts;
+    if (found?.supported_efforts) return found.supported_efforts;
   }
   if (cat?.supported_efforts?.length) return cat.supported_efforts;
   return ["low", "medium", "high", "xhigh", "max"];
@@ -229,9 +234,7 @@ export function computeTierAvailability(tier: ModelTier, nodes: NodeInfo[]): Tie
     const cand = tier.candidates[i]!;
     const matches = candidateMatchesNodes(cand, nodes);
     for (const { node, harness } of matches) {
-      const hStatus = (harness.Status ?? "").toLowerCase();
-      const st = (harness.Health?.state ?? "healthy").toLowerCase();
-      if (st === "healthy" && hStatus !== "needs_auth" && hStatus !== "degraded" && hStatus !== "unavailable") {
+      if (harnessUsable(harness)) {
         if (i === 0) {
           return {
             state: "primary_usable",
@@ -245,7 +248,7 @@ export function computeTierAvailability(tier: ModelTier, nodes: NodeInfo[]): Tie
         if (!fallbackHit) {
           fallbackHit = { cand, node, idx: i };
         }
-      } else if (st === "half_open" || st === "rate_limited" || st === "degraded" || hStatus === "degraded") {
+      } else if (harness.Health?.state === "rate_limited") {
         if (!recoveringHit) {
           recoveringHit = { cand, node, idx: i };
         }

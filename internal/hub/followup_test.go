@@ -2,12 +2,14 @@ package hub
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -140,9 +142,17 @@ func TestWordsWaitWhateverTheTurnIsAt(t *testing.T) {
 		if s := openThread(t, h, res.ThreadID).Session.Status; s != domain.SessionWaitingApproval {
 			t.Fatalf("the turn is %s", s)
 		}
-		tell(t, h, res.ThreadID, "顺便把标题改短", nil)
-		wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "顺便把标题改短")
+		// The page and the answer to a chat message say the same.
+		const note = "它在等你批准，请先点那张批准卡片，这句随后送到"
+		if said := tell(t, h, res.ThreadID, "顺便把标题改短", nil).StatusText; said != note {
+			t.Fatalf("answered %q", said)
+		}
+		wantWaiting(t, h, res.ThreadID, "held", note, "顺便把标题改短")
 		mac.noMore(1)
+		if w := webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"approved": true, "resolver": "owner-web"}, nil); w.Code != 200 {
+			t.Fatalf("approve: %d %s", w.Code, w.Body)
+		}
+		wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "顺便把标题改短")
 		mac.done(first)
 		if next := mac.dispatched(2); next.SessionID != first.SessionID || next.UserPrompt != "顺便把标题改短" {
 			t.Fatalf("%+v", next)
@@ -257,6 +267,29 @@ func TestAttachmentsWaitWithTheirSentence(t *testing.T) {
 	msgs := openThread(t, h, res.ThreadID).Messages
 	if last := msgs[len(msgs)-1]; len(last.Attachments) != 1 {
 		t.Fatalf("shown as %+v", last)
+	}
+}
+
+// What could not be sent stays with whoever wrote it. An empty conversation
+// nobody can delete would be all that is left of it here.
+func TestNothingStaysOfWhatCouldNotBeSent(t *testing.T) {
+	h := newTestHub(t)
+	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+	mac := newStopDevice(t, h, "mac")
+	if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "看看这张图", "harness": "fake", "asset_ids": []string{"ast_gone"}}, nil); w.Code == 200 {
+		t.Fatal("sent without its picture")
+	}
+	if list, err := h.store.ListThreads(t.Context(), 10); err != nil || len(list) != 0 {
+		t.Fatalf("left behind: %+v %v", list, err)
+	}
+	// One that has been spoken in stays, whatever happens to the next sentence.
+	res := chat(t, h, "整理值班手册", nil)
+	mac.done(mac.dispatched(1))
+	if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": res.ThreadID, "prompt": "看看这张图", "harness": "fake", "asset_ids": []string{"ast_gone"}}, nil); w.Code == 200 {
+		t.Fatal("sent without its picture")
+	}
+	if len(openThread(t, h, res.ThreadID).Messages) == 0 {
+		t.Fatal("the conversation is gone")
 	}
 }
 
@@ -394,6 +427,10 @@ func TestWordsAreNotSentAfterATurnThatEndedBadly(t *testing.T) {
 		"stopped": func(t *testing.T, h *Hub, d *stopDevice, cmd protocol.DispatchCommandParams) {
 			mustStop(t, h, cmd.ThreadID, "正在停止")
 			d.killed(cmd)
+		},
+		"stopped when it was just done": func(t *testing.T, h *Hub, d *stopDevice, cmd protocol.DispatchCommandParams) {
+			mustStop(t, h, cmd.ThreadID, "正在停止")
+			d.done(cmd)
 		},
 		"failed": func(_ *testing.T, _ *Hub, d *stopDevice, cmd protocol.DispatchCommandParams) {
 			d.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrProtocol, "message": "exit 1"}))
@@ -600,6 +637,48 @@ func TestTheSameSentenceTwiceIsOne(t *testing.T) {
 		send(200, "顺便把标题改短", "web_3", first.ThreadID)
 	}
 	wantWaiting(t, h, first.ThreadID, "held", "", "顺便把标题改短")
+}
+
+// A page that was cut off while it was sending has only the number of the
+// sentence to ask by. It clears the box if the answer is yes.
+func TestAskingWhetherASentenceArrived(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	where := func(number string) string {
+		t.Helper()
+		w := webCall(t, h, "GET", "/api/v1/chat/said/"+number, nil, viaDomain)
+		var at struct {
+			ThreadID *string `json:"thread_id"`
+		}
+		if w.Code != 200 {
+			return fmt.Sprint(w.Code)
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &at); err != nil || at.ThreadID == nil {
+			t.Fatalf("%s: %s", number, w.Body)
+		}
+		return *at.ThreadID
+	}
+	first := string(chat(t, h, "整理值班手册", map[string]string{"harness": "cc", "external_msg_id": "web_said"}).ThreadID)
+	cmd := mac.dispatched(1)
+	mac.works(cmd, "cli-x")
+	chat(t, h, "顺便把标题改短", map[string]string{"harness": "cc", "thread_id": first, "external_msg_id": "web_waits"})
+	chat(t, h, "这句不要了", map[string]string{"harness": "cc", "thread_id": first, "external_msg_id": "web_dropped"})
+	for _, f := range waitingIn(t, h, domain.ThreadID(first)) {
+		if f.Text == "这句不要了" {
+			if w := webCall(t, h, "DELETE", "/api/v1/followups/"+f.ID, nil, nil); w.Code != 200 {
+				t.Fatal(w.Body)
+			}
+		}
+	}
+	d.says(decide.Say, "整理值班手册", 0.4)
+	if res := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "再加一节交接", "external_msg_id": "web_asked"}, viaDomain); res.Asking == nil {
+		t.Fatalf("%+v", res)
+	}
+	for number, want := range map[string]string{"web_said": first, "web_waits": first, "web_dropped": "404", "web_asked": "", "web_never": "404"} {
+		if got := where(number); got != want {
+			t.Errorf("%s: %q, not %q", number, got, want)
+		}
+	}
 }
 
 func breakSessions(t *testing.T, h *Hub, on bool) {

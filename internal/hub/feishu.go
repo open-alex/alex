@@ -1238,13 +1238,14 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 		userText = say.T("[飞书语音消息暂未启用 ASR 转写，请发送文字]")
 	}
 	var assets []string
+	var wordless bool
 	if len(ev.resources) > 0 || ev.MsgType == "image" || ev.MsgType == "file" {
 		var err error
 		if assets, err = readFeishuAttachments(ctx, h, client, cfg, ev); err != nil {
 			return SendResult{}, err
 		}
 		if userText == "" || ev.MsgType == "image" || ev.MsgType == "file" {
-			userText = say.T("请查看随消息提交的附件。")
+			userText, wordless = say.T("请查看随消息提交的附件。"), true
 		}
 	}
 	var extParts []string
@@ -1309,7 +1310,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	if bot != nil {
 		chatKey = domain.ExternalTrustDomain(bot.key(ev.ChatID))
 	}
-	return h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets,
+	return h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets, wordless: wordless,
 		ownerBinding:   binding,
 		feishuRoute:    &reply.route,
 		quoted:         quoted,
@@ -1330,6 +1331,7 @@ func (h *Hub) HandleFeishuRecall(ctx context.Context, externalMsgID string) (dom
 	if err != nil {
 		return domain.Message{}, err
 	}
+	said, _ := h.store.GetMessageByExternalID(ctx, externalMsgID)
 	msg, err := h.store.RecallMessageByExternalID(ctx, externalMsgID)
 	if forgot {
 		h.bus.Publish("intake.asked", map[string]any{})
@@ -1339,6 +1341,9 @@ func (h *Hub) HandleFeishuRecall(ctx context.Context, externalMsgID string) (dom
 	}
 	if err != nil {
 		return domain.Message{}, err
+	}
+	if err := unsay(ctx, h, msg, said.Content); err != nil {
+		feishuLog("消息 %s 撤回了，但没有收拾干净: %v", externalMsgID, err)
 	}
 	h.bus.Publish("message.recalled", map[string]any{
 		"message_id":      msg.ID,

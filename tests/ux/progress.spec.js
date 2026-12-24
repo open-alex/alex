@@ -223,9 +223,9 @@ test("从对话一句话启动目标并回到执行记录，等待实际有回�
   expect(m).toBeTruthy();
   await input.fill(asks("等 2 小时后再检查进度", "wait", { until: "time", seconds: 7200, then: "检查进度" }));
   await button(page, "发送消息").click();
-  await expect(receipt).toContainText("已登记等待");
+  await expect(receipt).toContainText("接着做：检查进度");
   await page.reload();
-  await expect(page.getByText(/到点自动继续/)).toBeVisible();
+  await expect(receipt).toContainText("接着做：检查进度");
   const state = await current(request);
   expect(state.waiting[0].mission_id).toBe(m);
   expect(state.waiting[0].thread_id).toBe(thread);
@@ -244,7 +244,7 @@ test("原对话提问可直接回复中文时长，过期后再发自然语言�
     await expect(input).toHaveValue("");
   };
   await send(asks("等 2 小时后再确认交付物", "wait", { until: "time", seconds: 7200, then: "确认交付物" }));
-  await expect(page.getByText(/已登记等待/)).toBeVisible();
+  await expect(page.getByText(/接着做：确认交付物/)).toBeVisible();
   const item = (await current(request)).waiting[0];
   askNow(hubHome, item.mission_id);
   await page.reload();
@@ -252,7 +252,7 @@ test("原对话提问可直接回复中文时长，过期后再发自然语言�
     page.getByRole("region", { name: "这件事等你决定" }),
   ).toBeVisible();
   await send(asks("再等半小时", "extend_wait", { seconds: 1800 }));
-  await expect(page.getByText(/已延长等待/)).toBeVisible();
+  await expect(page.getByText(/\d\d:\d\d 接着做：确认交付物/)).toHaveCount(2);
   const { waiting, conditions } = await current(request);
   expect(waiting.map((w) => w.mission_id)).toEqual([item.mission_id]);
   const again = conditions.find((w) => w.mission_id === item.mission_id && w.next_at);
@@ -412,7 +412,8 @@ const banner = (page) => page.locator("[data-route-banner]");
 const box = (page) => page.locator("main textarea:visible");
 /** 输入框上方那一行：发出去、还没有下文的那句。 */
 const going = (page) => page.locator("[data-sending]");
-const UNHEARD = "没等到回音，还不知道送到没有。再按一次发送还是这一句，不会做两遍。";
+const SAID = "**/api/v1/chat/said/**";
+const FAILED = "没送到：刚才断开了一会儿";
 /** 从导航切到事项页，再切回首页。 */
 const away = async (page) => {
   const nav = page.locator("nav:visible, aside:visible");
@@ -558,22 +559,21 @@ for (const width of [1440, 390])
       expect(service.asked.map((one) => one.said)).toEqual(["核对发布清单 [FAKE:SLOW]", "整理值班手册 [FAKE:SLOW]"]);
     });
 
-    test(width + "px 首页的话一直没有回音，半分钟内写出来；刷新字也还在，再发还是那一句，不做两遍", async ({ page, request }) => {
+    test(width + "px 首页的话一直没有回音，半分钟内写出来，自己问清楚：送到了就写交代得怎样，没送到就回到框里，不做两遍", async ({ page, request }) => {
       test.setTimeout(120_000);
       await page.goto("/");
-      const says = (text) => expect(page.locator("main").getByRole("alert")).toHaveText(text);
-      // 送到了，回音一直不来。
+      // 送到了，回音一直不来，一时也问不到。
+      await page.route(SAID, (r) => r.abort("connectionreset"));
       await page.route("**/api/v1/intake/send", async (r) => { await r.fetch(); }, { times: 1 });
       await box(page).fill("核对发布清单");
       await button(page, "发送").click();
-      await expect(going(page)).toBeVisible();
-      await expect(going(page)).toHaveCount(0, { timeout: 32_000 });
-      await says(UNHEARD);
-      await expect(box(page)).toHaveValue("核对发布清单");
+      await expect(going(page)).toContainText("在想这句放哪儿");
+      await expect(going(page)).toContainText("没等到回音，不知道送到没有「核对发布清单」", { timeout: 32_000 });
+      await expect(box(page)).toHaveValue("");
       await capture(page, "no-reply");
-      await button(page, "发送").click();
+      await page.unroute(SAID);
       await expect(banner(page)).toContainText("「核对发布清单」");
-      await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
+      await expect(going(page)).toHaveCount(0);
       await expect(box(page)).toHaveValue("");
       expect(await said(request, "核对发布清单")).toBe(1);
       // 没送到就刷新了。
@@ -583,7 +583,7 @@ for (const width of [1440, 390])
       await expect(going(page)).toBeVisible();
       await page.reload();
       await expect(box(page)).toHaveValue("整理值班手册");
-      await says(UNHEARD);
+      await expect(page.locator("main").getByRole("alert")).toHaveText(FAILED);
       await capture(page, "reloaded");
       expect(await said(request, "整理值班手册")).toBe(0);
       await button(page, "发送").click();
@@ -591,7 +591,7 @@ for (const width of [1440, 390])
       expect(await said(request, "整理值班手册")).toBe(1);
     });
 
-    test(width + "px 首页那句刚发出，页面就被系统收掉了，再打开写在输入框上面，再发一次只做一次", async ({ page, request }) => {
+    test(width + "px 首页那句刚发出，页面就被系统收掉了，再打开自己问到送到了哪儿，只做一次", async ({ page, request }) => {
       await page.goto("/");
       // 页面自己什么都来不及做，发送的结果它永远收不到。
       await page.evaluate(() => {
@@ -603,46 +603,44 @@ for (const width of [1440, 390])
       await expect(box(page)).toHaveValue("");
       await expect.poll(() => said(request, "核对发布清单")).toBe(1);
       await page.reload();
-      const lost = page.locator("[data-unheard]");
-      await expect(lost).toContainText("「核对发布清单」没等到回音，不知道送到没有");
-      await expect(box(page)).toHaveValue("");
-      await button(lost, "再发一次").click();
       await expect(banner(page)).toContainText("「核对发布清单」");
-      await expect(lost).toHaveCount(0);
+      await expect(banner(page)).toContainText("已回复");
+      await expect(going(page)).toHaveCount(0);
+      await expect(page.locator("[data-unheard]")).toHaveCount(0);
+      await expect(box(page)).toHaveValue("");
       expect(await said(request, "核对发布清单")).toBe(1);
     });
 
-    test(width + "px 第一句还在安排时发第二句会说一声；第一句没有回音，两句都留着，各发各的", async ({ page, request }) => {
+    test(width + "px 第一句还在安排时发第二句就排上；第一句没有回音又刷新，两句都留着，各做一次", async ({ page, request }) => {
       test.setTimeout(60_000);
       await page.goto("/");
       let cut;
       const held = new Promise((done) => (cut = done));
+      await page.route(SAID, (r) => r.abort("connectionreset"));
       await page.route("**/api/v1/intake/send", async (r) => { await r.fetch(); await held; await r.abort("connectionreset"); }, { times: 1 });
       await box(page).fill("核对发布清单");
       await button(page, "发送").click();
       await expect(going(page)).toBeVisible();
       await box(page).fill("整理值班手册");
-      const early = page.getByText("上一句还在安排，安排好再发这句。");
-      await expect(early).toHaveCount(0);
       if (width === 1440) await box(page).press("Enter");
-      else await button(page, "发送").click({ force: true });
-      await expect(early).toBeVisible();
-      await expect(box(page)).toHaveValue("整理值班手册");
+      else await button(page, "发送").click();
+      await expect(going(page)).toHaveText([/^在想这句放哪儿「核对发布清单」/, /^等前一句有了着落就发「整理值班手册」/]);
+      await expect(box(page)).toHaveValue("");
+      await fits(page);
       await capture(page, "early");
       cut();
-      const first = page.locator("[data-unheard]");
-      await expect(first).toContainText("「核对发布清单」没等到回音，不知道送到没有");
-      expect(await first.locator("span").first().evaluate((el) => el.scrollWidth - el.clientWidth), "哪一句要看得全").toBeLessThanOrEqual(1);
-      await expect(early).toHaveCount(0);
-      await expect(box(page)).toHaveValue("整理值班手册");
+      await expect(going(page)).toHaveText([/^没等到回音，不知道送到没有「核对发布清单」/, /^等前一句有了着落就发「整理值班手册」/]);
+      expect(await going(page).getByText("「核对发布清单」").evaluate((el) => el.scrollWidth - el.clientWidth), "哪一句要看得全").toBeLessThanOrEqual(1);
       await fits(page);
       await capture(page, "unheard");
+      expect(await said(request, "整理值班手册")).toBe(0);
       await page.reload();
-      await expect(first).toContainText("「核对发布清单」没等到回音");
+      await expect(going(page)).toHaveText(/^没等到回音，不知道送到没有「核对发布清单」/);
       await expect(box(page)).toHaveValue("整理值班手册");
-      await button(first, "再发一次").click();
+      await expect(page.locator("main").getByRole("alert")).toHaveText("没送到：刷新页面时还没发出去");
+      await page.unroute(SAID);
       await expect(banner(page)).toContainText("「核对发布清单」");
-      await expect(first).toHaveCount(0);
+      await expect(going(page)).toHaveCount(0);
       await expect(box(page)).toHaveValue("整理值班手册");
       await button(page, "发送").click();
       await expect(banner(page)).toContainText("「整理值班手册」");
@@ -702,7 +700,7 @@ for (const width of [1440, 390])
       for (const words of ["核对发布清单", "整理值班手册"]) expect(await said(request, words)).toBe(1);
     });
 
-    test(width + "px 第一句被说没办时正在改第二句，光标不动，打到一半的拼音不断；写的是一样的一句就只留一份", async ({ page }) => {
+    test(width + "px 第一句被说没办时正在改第二句，光标不动，打到一半的拼音不断；写的是一样的一句也各是各的，框里不变成两行", async ({ page }) => {
       await page.goto("/");
       const lost = page.locator("[data-unheard]");
       const first = async (words) => {
@@ -738,9 +736,12 @@ for (const width of [1440, 390])
       refuse = await first("继续");
       await box(page).fill("继续");
       await refuse();
-      await expect(page.locator("main").getByRole("alert")).toHaveText("设备都不在线");
+      await expect(lost).toContainText("「继续」没送到：设备都不在线");
       await expect(box(page)).toHaveValue("继续");
+      await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
+      await button(lost, "不管它了").click();
       await expect(lost).toHaveCount(0);
+      await expect(box(page)).toHaveValue("继续");
       // 列在上面的那句，打字路过一样的字也还在。
       refuse = await first("继续");
       await box(page).fill("整理");
@@ -769,7 +770,7 @@ for (const width of [1440, 390])
       await page.waitForTimeout(500);
       await page.locator("nav:visible, aside:visible").getByRole("link", { name: "总台", exact: true }).click();
       const why = page.locator("main").getByRole("alert");
-      await expect(why).toHaveText("设备都不在线");
+      await expect(why).toHaveText("没送到：设备都不在线");
       await expect(box(page)).toHaveValue("核对发布清单");
       await capture(page, "failed-away");
       await page.route("**/api/v1/intake/send", async (r) => { await new Promise((done) => setTimeout(done, 1500)); await r.continue(); }, { times: 1 });
@@ -873,7 +874,7 @@ for (const width of [1440, 390])
       await expect(banner(page)).not.toContainText("回复");
     });
 
-    test(width + "px 没等到回音的那句再发一次，正好轮到它发了出去，不写成已删掉", async ({ page, request }) => {
+    test(width + "px 没等到回音、问到其实存着的，写已存着；回音还在路上就轮到它发了出去的，不写成已删掉", async ({ page, request }) => {
       test.setTimeout(60_000);
       const id = await send(request, "推送发布分支 [FAKE:APPROVAL]");
       const there = async (r) => {
@@ -884,29 +885,25 @@ for (const width of [1440, 390])
       await page.route("**/api/v1/intake/send", async (r) => { await there(r); await r.abort("connectionreset"); }, { times: 1 });
       await box(page).fill("顺便写个说明");
       await button(page, "发送").click();
-      await expect(page.locator("main").getByRole("alert")).toBeVisible();
-      const { followups } = await (await request.get("/api/v1/threads/" + id, { headers })).json();
-      await page.route("**/api/v1/intake/send", async (r) => r.fulfill({ response: await there(r) }), { times: 1 });
-      await box(page).fill("再列个清单");
-      await button(page, "发送").click();
-      await expect(banner(page)).toContainText("「再列个清单」");
+      await expect(banner(page)).toContainText("「顺便写个说明」");
       await expect(banner(page)).toContainText("已存着，还没发出");
-      await page.waitForTimeout(500);
-      // 再发的回音还在路上，前一轮就做完了，存着的两句都发了出去。
+      const { followups } = await (await request.get("/api/v1/threads/" + id, { headers })).json();
+      // 后一句的回音还在路上，前一轮就做完了，存着的两句都发了出去。
       await page.route("**/api/v1/intake/send", async (r) => {
         const response = await there(r);
         const { approvals } = await (await request.get("/api/v1/approvals?status=pending", { headers })).json();
         await request.post("/api/v1/approvals/" + approvals[0].ID + "/resolve", { headers, data: { approved: true } });
-        await expect.poll(() => said(request, "顺便写个说明")).toBe(1);
-        // 对话里记的是交给设备的那一刻，比后来那句存下的时候早（约定的数据）。
+        await expect.poll(() => said(request, "再列个清单")).toBe(1);
+        // 对话里记的是交给设备的那一刻，比前一句存下的时候早（约定的数据）。
         await page.route("**/api/v1/threads/" + id, async (r) => {
           const json = await (await r.fetch()).json();
-          await r.fulfill({ json: { ...json, messages: json.messages.map((m) => (m.Content === "顺便写个说明" ? { ...m, CreatedAt: followups[0].at } : m)) } });
+          await r.fulfill({ json: { ...json, messages: json.messages.map((m) => (m.Content === "再列个清单" ? { ...m, CreatedAt: new Date(Date.parse(followups[0].at) - 1000).toISOString() } : m)) } });
         });
         await r.fulfill({ response });
       }, { times: 1 });
-      await button(page.locator("[data-unheard]"), "再发一次").click();
-      await expect(banner(page)).toContainText("「顺便写个说明」");
+      await box(page).fill("再列个清单");
+      await button(page, "发送").click();
+      await expect(banner(page)).toContainText("「再列个清单」");
       await expect(banner(page)).toContainText("已回复");
       await page.waitForTimeout(1000);
       await expect(banner(page)).toContainText("已回复");

@@ -95,7 +95,10 @@ const (
 	// however many candidates there are. The local 8B model needs 0.3 s with
 	// four devices, a second question beside it included 0.6 s.
 	placePatience = 1500 * time.Millisecond
-	placeKey      = "place" // in classifierState.slow, where the others are candidates
+	// A new conversation knows nothing of the one that was meant. That costs the
+	// owner more than this.
+	earlierPatience = 3 * time.Second
+	placeKey        = "place" // in classifierState.slow, where the others are candidates
 )
 
 // id names what answers. A trial counts for that and not for its successor.
@@ -109,6 +112,8 @@ func (c ClassifierCandidate) label() string {
 
 // mayStop tells whether a candidate has shown that it understands sentences and
 // does not take other ones for a stop. One that never picks a stop shows neither.
+// What another one takes for a stop is asked of the owner. If it were kept from
+// saying so, "stop" would go to an executor, who says it has stopped and has not.
 func (c ClassifierCandidate) mayStop() bool {
 	return c.Trial != nil && c.Trial.Problem == "" && c.Trial.WrongStops == 0 && c.Trial.Right*5 >= c.Trial.Of*4
 }
@@ -226,8 +231,8 @@ type verdict struct {
 }
 
 // choose goes through the candidates until one answers. Its answer counts,
-// however unsure. ask gets whether that candidate may be offered stops.
-func choose(ctx context.Context, h *Hub, c Classifier, ask func(stops bool) decide.Question) (verdict, error) {
+// however unsure.
+func choose(ctx context.Context, h *Hub, c Classifier, q decide.Question) (verdict, error) {
 	from := h.now()
 	var skipped []string
 	for _, cand := range c.Candidates {
@@ -236,7 +241,7 @@ func choose(ctx context.Context, h *Hub, c Classifier, ask func(stops bool) deci
 			continue
 		}
 		began := time.Now()
-		a, err := askCandidate(ctx, h, cand, ask(cand.mayStop()))
+		a, err := askRoute(ctx, h, cand, q)
 		if err == nil {
 			return verdict{a, cand, h.now().Sub(from), strings.Join(skipped, say.T("；"))}, nil
 		}
@@ -252,11 +257,13 @@ func choose(ctx context.Context, h *Hub, c Classifier, ask func(stops bool) deci
 	return verdict{skipped: strings.Join(skipped, say.T("；")), took: h.now().Sub(from)}, errors.New(strings.Join(skipped, say.T("；")))
 }
 
-// nameable are the devices and projects the owner may name in a sentence.
+// nameable are the devices, projects and repositories the owner may name in a
+// sentence.
 type nameable struct {
-	asked    []decide.Question
-	devices  map[string]domain.NodeID
-	projects map[string]string
+	asked        []decide.Question
+	devices      map[string]domain.NodeID
+	projects     map[string]string
+	repositories repositoryChoice
 }
 
 // placesToName leaves out what is certain already, and a question with nothing
@@ -265,12 +272,14 @@ type nameable struct {
 func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID) (p nameable) {
 	open := nodeNamed(ctx, h, req.NodeName) == "" && len(req.Labels) == 0
 	begins := given(req.CWD) == "" && req.MissionID == "" && req.ProjectID == ""
+	loose, here := open && begins, domain.NodeID("") // nothing ties it to a directory yet
 	if tid != "" {
 		last, err := h.store.GetLatestSessionByThread(ctx, tid)
 		if err == nil {
 			// The page sends along where the conversation is. That is no choice.
 			open = open || nodeNamed(ctx, h, req.NodeName) == last.NodeID
 			open, begins = open && atRest(h, last), false
+			loose, here = open && given(last.CWD) == "" && given(req.CWD) == "", last.NodeID
 		}
 	}
 	const most = 40
@@ -311,6 +320,13 @@ func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.Threa
 		}
 	}
 	p.asked = decide.Where(devices, projects, bothEnds(req.Prompt, 200))
+	if loose {
+		p.repositories = repositoriesToName(ctx, h, bothEnds(req.Prompt, 200), here, slices.Collect(maps.Values(p.projects)))
+		p.asked = append(p.asked, p.repositories.asked...)
+	}
+	if last, err := h.store.GetLatestSessionByThread(ctx, tid); err != nil || atRest(h, last) || len(req.AssetIDs) > 0 { // else saysStop asks
+		p.asked = append(p.asked, whoToName(ctx, h, req, tid)...)
+	}
 	return p
 }
 
@@ -344,6 +360,7 @@ func (p nameable) heed(req *SendRequest, a map[string]decide.Answer) {
 	if ids := decide.Named(a[decide.Project]); len(ids) == 1 {
 		req.ProjectID = p.projects[ids[0]]
 	}
+	req.Repository = p.repositories.meant(decide.Named(a[decide.Repository]))
 }
 
 // hearPlace is for a sentence whose conversation is certain: only the place is
@@ -352,28 +369,63 @@ func (p nameable) heed(req *SendRequest, a map[string]decide.Answer) {
 // within placePatience the owner named nothing, and the sentence goes where it
 // would have gone. After two such sentences in a row the next ones do not wait.
 func hearPlace(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID) {
-	c := readClassifier(ctx, h)
-	c.Candidates = slices.DeleteFunc(c.Candidates, func(c ClassifierCandidate) bool { return c.Endpoint == "" })
-	if !c.On || len(c.Candidates) == 0 || !ownWords(ctx, h, *req) {
+	if !ownWords(ctx, h, *req) {
 		return
 	}
 	p := placesToName(ctx, h, *req, tid)
-	if len(p.asked) == 0 || h.classifier.rests(placeKey, h.now()) {
+	if len(p.asked) == 0 {
 		return
 	}
 	q := p.asked[0]
 	q.Also = p.asked[1:]
-	within, cancel := context.WithTimeout(ctx, placePatience)
-	defer cancel()
-	v, err := choose(within, h, c, func(bool) decide.Question { return q })
-	if err == nil {
+	if v, ok := inPassing(ctx, h, q, func(ClassifierCandidate) bool { return true }, placePatience); ok {
 		all := map[string]decide.Answer{q.Name: v.Answer}
 		maps.Copy(all, v.Also)
 		p.heed(req, all)
+		goWith(ctx, h, req, tid, v.by, all[decide.Executor])
 	}
+}
+
+// saysStop tells whether a sentence said to work under way orders it to stop, and
+// nothing more. In the same breath it asks who is to do it if not, or from now on.
+// Without a sure answer in time the sentence goes to that work like any other.
+func saysStop(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID) bool {
+	if !ownWords(ctx, h, *req) || len(req.AssetIDs) > 0 {
+		return false
+	}
+	live, err := h.store.LiveTurns(ctx, tid)
+	th, e := h.store.GetThread(ctx, tid)
+	if cmp.Or(err, e) != nil || len(live) == 0 {
+		return false
+	}
+	work, _ := talks(ctx, h, []place{{Thread: th, running: true}})
+	q := decide.Halt(bothEnds(req.Prompt, 200), work[0])
+	q.Also = whoToName(ctx, h, *req, tid)
+	v, ok := inPassing(ctx, h, q, ClassifierCandidate.mayStop, placePatience)
+	named := goWith(ctx, h, req, tid, v.by, v.Also[decide.Executor])
+	if !ok || v.Choice != decide.Stop {
+		return false
+	}
+	if named { // the two answers bear each other out, so the first may be less sure
+		return !passedOn(ctx, h, *req, tid)
+	}
+	return decide.Settled(v.Answer, true)
+}
+
+// inPassing asks something that a sentence can do without.
+func inPassing(ctx context.Context, h *Hub, q decide.Question, whom func(ClassifierCandidate) bool, patience time.Duration) (verdict, bool) {
+	c := readClassifier(ctx, h)
+	c.Candidates = slices.DeleteFunc(c.Candidates, func(c ClassifierCandidate) bool { return c.Endpoint == "" || !whom(c) })
+	if !c.On || len(c.Candidates) == 0 || h.classifier.rests(placeKey, h.now()) {
+		return verdict{}, false
+	}
+	within, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
+	v, err := choose(within, h, c, q)
 	if h.classifier.tooLate(err != nil && within.Err() != nil && ctx.Err() == nil) {
 		h.classifier.rest(placeKey, h.now())
 	}
+	return v, err == nil
 }
 
 // ownWords tells whether the owner said it, and not to others. Only that is
@@ -383,10 +435,20 @@ func ownWords(ctx context.Context, h *Hub, req SendRequest) bool {
 	return h.verifiedOwner(ctx, req.ownerBinding) && (req.feishuRoute == nil || req.feishuRoute.ChatType == "p2p")
 }
 
+// askRoute asks what to do with a sentence, and which work to stop once more if
+// that is all that is left open. Both together get the time of one.
+func askRoute(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Question) (decide.Answer, error) {
+	patience := executorPatience
+	if c.Endpoint != "" {
+		patience = addressPatience
+	}
+	ctx, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
+	return decide.Ask(ctx, q, func(ctx context.Context, q decide.Question) (decide.Answer, error) { return askCandidate(ctx, h, c, q) })
+}
+
 func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Question) (decide.Answer, error) {
 	if c.Endpoint != "" {
-		ctx, cancel := context.WithTimeout(ctx, addressPatience)
-		defer cancel()
 		e := decide.Endpoint{URL: c.Endpoint, Model: c.Model}
 		if c.HasKey {
 			key, _, err := h.vault.GetSecret(ctx, keyName(c.Endpoint))
@@ -401,23 +463,39 @@ func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Q
 	if err != nil {
 		return decide.Answer{}, err
 	}
-	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: c.Effort, Prompt: decide.Prompt(q)}, executorPatience)
+	got, err := askExecutor(ctx, h, node, c, classifierKey, decide.Prompt(q), executorPatience)
 	if err != nil {
+		return decide.Answer{}, err
+	}
+	a, err := decide.Read(q, got.Text)
+	a.Input, a.Cached, a.Output = got.Input, got.Cached, got.Output
+	return a, err
+}
+
+// askExecutor puts one question to an executor outside of any conversation. The
+// use goes on record under what it was for, also when no answer came of it. What
+// the executor did not tell of that is estimated.
+func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCandidate, purpose domain.SessionID, prompt string, patience time.Duration) (got protocol.AskOnceResult, err error) {
+	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: c.Effort, Prompt: prompt}, patience)
+	if err != nil && !errors.Is(err, errNoReply) && ctx.Err() == nil {
 		var said *protocol.WireError
 		if errors.As(err, &said) {
 			err = errors.New(said.Message)
 		}
-		return decide.Answer{}, err
+		return got, err
 	}
-	var got protocol.AskOnceResult
-	if err = json.Unmarshal(raw, &got); err != nil {
-		return decide.Answer{}, err
+	if err == nil {
+		err = json.Unmarshal(raw, &got)
 	}
-	_ = h.store.RecordUsage(ctx, domain.UsageEvent{SessionID: classifierKey, NodeID: node, Harness: c.Harness, Model: cmp.Or(got.Model, c.Model),
+	if got.Failed != "" {
+		err = errors.New(got.Failed)
+	}
+	if err != nil && got.Input+got.Cached == 0 {
+		got.Input = int64(domain.EstimateTokens(prompt) + askOverhead[c.Harness])
+	}
+	_ = h.store.RecordUsage(context.WithoutCancel(ctx), domain.UsageEvent{SessionID: purpose, NodeID: node, Harness: c.Harness, Model: cmp.Or(got.Model, c.Model),
 		InputTokens: got.Input, CachedInputTokens: got.Cached, OutputTokens: got.Output})
-	a, err := decide.Read(q, got.Text)
-	a.Input, a.Cached, a.Output = got.Input, got.Cached, got.Output
-	return a, err
+	return got, err
 }
 
 func nodeForQuestion(ctx context.Context, h *Hub, c ClassifierCandidate) (domain.NodeID, error) {
@@ -475,7 +553,7 @@ func tryClassifier(ctx context.Context, h *Hub, id string) (Classifier, error) {
 					return
 				}
 				from := time.Now()
-				a, err := askCandidate(ctx, h, cand, one.Question)
+				a, err := askRoute(ctx, h, cand, one.Question)
 				mu.Lock()
 				took = append(took, time.Since(from).Milliseconds())
 				switch {
@@ -509,27 +587,78 @@ func tryClassifier(ctx context.Context, h *Hub, id string) (Classifier, error) {
 	return c, say.Errorf("这个候选刚才被改掉了，结果没有保存")
 }
 
-// talks puts conversations into the words the sentences were measured with.
-func talks(ctx context.Context, h *Hub, places []place) []decide.Talk {
-	out := make([]decide.Talk, 0, len(places))
+// talks puts conversations into the words the sentences were measured with, and
+// finds the one the owner just said something in.
+func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just decide.Just) {
+	last := h.now().Add(-time.Hour) // what was said longer ago is not what a "go on" is about
 	for i, p := range places {
-		t := decide.Talk{ID: fmt.Sprintf("T%d", i+1), Title: plainLabel(cleanThreadTitle(p.Title), 60), Status: standing(h.now(), p), Running: p.running}
+		t := decide.Talk{ID: fmt.Sprintf("T%d", i+1), Title: plainLabel(cleanThreadTitle(p.Title), 30), Status: standing(h.now(), p), Running: p.running}
 		msgs, _ := h.store.ListMessages(ctx, p.ID, 12)
+		var said time.Time
+		answer := "(still working on it)"
+		if !p.running {
+			answer = "(no answer: " + t.Status + ")"
+		}
 		for _, m := range slices.Backward(msgs) {
-			text := func() string {
-				return shorten(strings.Join(strings.Fields(store.RedactAndBoundPreview(cleanThreadTitle(m.Content), 1200)), " "), 160)
-			}
+			text := func() string { return forClassifier(cleanThreadTitle(m.Content), i) }
 			switch {
 			case m.Recalled:
 			case m.SenderType == "user" && t.LastUser == "":
-				t.LastUser = text()
+				t.LastUser, said = text(), m.CreatedAt
+				if m.CreatedAt.After(last) && slices.Contains([]string{"web", entryFeishu, "cli"}, m.SenderID) {
+					last, just = m.CreatedAt, decide.Just{In: t.ID, Assistant: answer}
+					if _, err := h.store.GetSystemState(ctx, saidToStop+m.ExternalMsgID); err == nil {
+						just.Stopped = true
+					}
+				}
 			case m.SenderType == "assistant" && t.LastAssistant == "":
-				t.LastAssistant = text()
+				t.LastAssistant, answer = text(), bothEnds(strings.Join(strings.Fields(store.RedactAndBoundPreview(m.Content, 1<<20)), " "), 200)
+			}
+		}
+		// What still waits for its turn is not among the messages, but was said
+		// last. What could not be sent stays there whatever was said since.
+		waits, _ := h.store.Followups(ctx, p.ID)
+		for _, f := range slices.Backward(waits) {
+			waiting := f.Status != store.FollowupUnsent
+			if channel := unpack(f).Channel; (waiting || f.At.After(said)) && slices.Contains([]string{"web", entryFeishu, "cli"}, channel) {
+				t.LastUser = forClassifier(cleanThreadTitle(f.Text), i)
+				if f.At.After(last) || waiting && just.In == t.ID { // the one before it may have gone out later than this was said
+					if just = (decide.Just{In: t.ID, Assistant: "(has not got to it yet)"}); f.At.After(last) {
+						last = f.At
+					}
+				}
+				break
 			}
 		}
 		out = append(out, t)
 	}
-	return out
+	if k := slices.IndexFunc(out, func(t decide.Talk) bool { return t.ID == just.In }); just.Stopped {
+		out[k].Running, out[k].Status = false, "刚刚被本人停下" // however long its device takes
+	}
+	// A look at the progress is in none of them. Only the owner gets one.
+	routes, _ := h.store.RecentRoutes(ctx, 10)
+	for _, r := range routes {
+		if cmp.Or(r.Picked, r.Choice) != decide.Overall || !r.At.After(last) {
+			continue
+		}
+		msgs, _ := h.store.ListMessages(ctx, r.ThreadID, 12)
+		if k := slices.IndexFunc(msgs, func(m domain.Message) bool { return m.ExternalMsgID == r.Message && !m.Recalled }); k >= 0 {
+			just = decide.Just{In: decide.Overall, User: forClassifier(msgs[k].Content, 0)}
+			break
+		}
+	}
+	return out, just
+}
+
+// forClassifier cuts a message down to about what the invented conversations
+// have, and less for the older ones. Eight conversations with 160 characters a
+// message took the local model over 5 s, when nobody waits for it any more.
+func forClassifier(text string, nth int) string {
+	most := 60
+	if nth >= 4 {
+		most = 24
+	}
+	return shorten(strings.Join(strings.Fields(store.RedactAndBoundPreview(text, 1200)), " "), most)
 }
 
 func standing(now time.Time, p place) string {
@@ -552,6 +681,10 @@ func standing(now time.Time, p place) string {
 		return ago + "失败"
 	case "interrupted":
 		return ago + "被本人停下"
+	case "outcome_unknown":
+		return ago + "断了，没做完"
+	case "paused_quota":
+		return ago + "因为额度用完停下"
 	}
 	if p.running {
 		if since < time.Minute {

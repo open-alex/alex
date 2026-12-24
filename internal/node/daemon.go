@@ -353,6 +353,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	regParams, _ := json.Marshal(protocol.NodeRegisterParams{
 		ManagedVersion: 2, ManagedCodex: d.grant != nil,
 		WorkdirProbe:     true,
+		TurnRights:       true,
 		ProjectDirs:      true,
 		ProtocolVersion:  version.ProtocolVersion,
 		Version:          version.Version,
@@ -591,6 +592,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go d.serveJob(ctx, c, msg)
 	case protocol.MethodProjectProbe:
 		go d.serveProbe(ctx, c, msg)
+	case protocol.MethodTurnFile:
+		go d.serveTurnFile(ctx, c, msg)
 	case protocol.MethodNodeFSRead:
 		var p protocol.NodeFSReadParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
@@ -850,15 +853,13 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		return
 	}
 
-	cwd := p.CWD
-	if cwd == "" || cwd == "." {
-		if wd, err := os.Getwd(); err == nil && wd != "" {
-			cwd = wd
-		} else {
-			cwd = d.cfg.NodeDir
-		}
-	} else if abs, err := filepath.Abs(cwd); err == nil {
-		cwd = abs
+	fail := func(err error) {
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotRun, "message": err.Error()})
+	}
+	cwd, err := d.workDir(ctx, p)
+	if err != nil {
+		fail(err)
+		return
 	}
 	scopes := make([]string, 0, len(p.ScopeRoots))
 	for _, sc := range p.ScopeRoots {
@@ -872,9 +873,6 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	}
 	var worktreePath string
 	var observed *protocol.ProjectChange
-	fail := func(err error) {
-		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotRun, "message": err.Error()})
-	}
 	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
 		fail(err)
 		return
@@ -953,11 +951,11 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 
 	var stagedAttachments []protocol.StagedAttachment
 	if len(p.Attachments) > 0 {
-		staged, stageDir, sErr := stageAttachments(ctx, d.cfg.HubWSURL, d.cfg.NodeDir, d.cfg.NodeID, d.cfg.NodeName, d.cfg.BearerToken, p.SessionID, p.Attachments)
+		staged, stageDir, sErr := d.stageFiles(ctx, &p, earlierFilesWait)
 		if sErr != nil {
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
 				"error_class": domain.ErrNotRun,
-				"message":     "stage attachments failed: " + sErr.Error(),
+				"message":     say.T("附件没有取到，这一轮没有开始：%s", sErr),
 			})
 			return
 		}
@@ -967,6 +965,9 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		}
 	}
 
+	if err := d.journal.recordDirs(ctx, p.SessionID, append([]string{cwd}, scopes...)); err != nil {
+		Log.Printf("%q did not note where %s works: %v", d.cfg.NodeName, p.SessionID, err)
+	}
 	path, err := ShortSocketPath(d.cfg.ShimSocketSeed + "|" + string(p.SessionID))
 	if err != nil {
 		fail(err)
@@ -999,7 +1000,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	d.mu.Unlock()
 	d.watchdog.Track(p.SessionID, d.cfg.WatchdogIdle)
 
-	cleanEnv := BuildCleanEnv(os.Environ(), nil)
+	cleanEnv := d.executorEnv(os.Environ())
 	grant := d.grant
 	if p.SkillDigest != "" || len(p.Skills) > 0 {
 		var setupErr error
@@ -1079,7 +1080,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"cli_resume_cmd":  ev.CLIResumeCmd,
 		})
 	case "delta":
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantDelta, map[string]any{"text": ev.Text})
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantDelta, map[string]any{"text": ev.Text, "part": ev.Part})
 	case "tool_started":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventToolStarted, map[string]any{
 			"id":            ev.ToolCallID,
@@ -1111,19 +1112,15 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"text": protocol.MaskText(ev.Text, protocol.MaxToolEventFieldBytes),
 		})
 	case "message":
-		ref := ""
-		if domain.EstimateTokens(ev.Text) > domain.MaxReportTokens {
-			trDir := filepath.Join(d.cfg.NodeDir, "transcripts")
-			_ = os.MkdirAll(trDir, 0o700)
-			ref = filepath.Join(trDir, string(ev.SessionID)+".log")
-			_ = os.WriteFile(ref, []byte(ev.Text), 0o600)
+		if len(ev.Text) > domain.MaxSpokenBytes {
+			ev.Text = strings.ToValidUTF8(ev.Text[:domain.MaxSpokenBytes], "") + say.T("\n\n……（后面太长，没有再存）")
+			ev.LastAnswer = 0
 		}
-		bounded, truncated, _ := domain.BoundTaskReport(ev.Text, ref)
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantMessage, map[string]any{
-			"text":           bounded,
-			"truncated":      truncated,
-			"transcript_ref": ref,
-		})
+		said := map[string]any{"text": ev.Text, "last_answer": ev.LastAnswer}
+		if ev.GoesOn {
+			said["goes_on"], said["unfinished"] = true, ev.Unfinished
+		}
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantMessage, said)
 	case "approval":
 		if d.approveInspection(ctx, ev) {
 			return
@@ -1136,13 +1133,15 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		})
 	case "usage":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventUsageReported, map[string]any{
-			"model":         ev.Model,
-			"input_tokens":  ev.InputTokens,
-			"cached_tokens": ev.CachedTokens,
-			"cache_write":   ev.CacheWrite,
-			"output_tokens": ev.OutputTokens,
-			"cost_usd":      ev.CostUSD,
-			"prefix_reused": ev.PrefixReused,
+			"model":          ev.Model,
+			"input_tokens":   ev.InputTokens,
+			"cached_tokens":  ev.CachedTokens,
+			"cache_write":    ev.CacheWrite,
+			"output_tokens":  ev.OutputTokens,
+			"context_tokens": ev.ContextTokens,
+			"context_window": ev.ContextWindow,
+			"cost_usd":       ev.CostUSD,
+			"prefix_reused":  ev.PrefixReused,
 		})
 	case "compacted":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{})
@@ -1382,7 +1381,12 @@ func stageAttachments(
 		}
 
 		safeName := sanitizeAttachmentSegment(ref.Name, ref.ID)
-		destPath := filepath.Join(stageDir, safeName)
+		own := filepath.Join(stageDir, ref.ID) // many files are called image.png
+		if err := os.MkdirAll(own, 0o700); err != nil {
+			_ = resp.Body.Close()
+			return nil, stageDir, err
+		}
+		destPath := filepath.Join(own, safeName)
 		if !protocol.IsWithinScopeRoots(destPath, []string{stageDir}) {
 			_ = resp.Body.Close()
 			return nil, stageDir, fmt.Errorf("attachment path escapes stage dir")

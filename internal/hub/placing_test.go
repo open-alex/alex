@@ -154,6 +154,37 @@ func TestMoveHappensOnce(t *testing.T) {
 	}
 }
 
+// Taking one sentence away ends the turn it began, not what was said after it.
+func TestMoveLeavesWhatWaitsBehindIt(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	a := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	mac.rest(1)
+	d.says(decide.Say, "整理值班手册", 0.95)
+	atHome(t, h, "起草发布说明", nil)
+	mac.dispatched(2)
+	d.says(decide.New, "", 1) // no order to stop
+	chat(t, h, "再加一节交接", map[string]string{"thread_id": string(a.ThreadID)})
+	code, res, body := move(t, h, routeOf(t, h, a.ThreadID, "起草发布说明"), "")
+	if code != 200 || res.ThreadID == a.ThreadID {
+		t.Fatalf("%d %s", code, body)
+	}
+	mac.stopped(1)
+	mac.killed(mac.dispatched(2))
+	mac.dispatched(4)
+	where := map[domain.ThreadID]string{}
+	for n := 3; n <= 4; n++ {
+		cmd := mac.dispatched(n)
+		where[cmd.ThreadID] = cmd.UserPrompt
+	}
+	if !strings.Contains(where[a.ThreadID], "再加一节交接") || !strings.Contains(where[res.ThreadID], "起草发布说明") {
+		t.Fatalf("%q", where)
+	}
+	if v := openThread(t, h, a.ThreadID); strings.Contains(v.said(), "没有送到") {
+		t.Fatal(v.said())
+	}
+}
+
 func TestMoveNeverSendsHalfASentence(t *testing.T) {
 	h, mac := ownerDesk(t)
 	d := sorted(t, h)
@@ -211,13 +242,12 @@ func TestLongWordsStayWhole(t *testing.T) {
 		t.Fatalf("sent %d of %d bytes", len(cmd.UserPrompt), len(long))
 	}
 	mac.answers(cmd, long)
-	said, answered := false, false
+	whole := map[string]bool{}
 	for _, m := range messagesIn(t, h, a.ThreadID) {
-		said = said || m.SenderType == "user" && m.Content == long && !m.Truncated
-		answered = answered || m.SenderType == "assistant" && m.Truncated && len(m.Content) < len(long)
+		whole[m.SenderType] = whole[m.SenderType] || m.Content == long && !m.Truncated
 	}
-	if !said || !answered {
-		t.Fatalf("the owner's words are whole: %v, the answer is bounded: %v", said, answered)
+	if !whole["user"] || !whole["assistant"] {
+		t.Fatalf("whole: %v", whole)
 	}
 }
 
@@ -235,6 +265,23 @@ func TestTaskTakenForAQuestionCanBeMoved(t *testing.T) {
 		t.Fatalf("%d %s", code, body)
 	}
 	if cmd := mac.dispatched(1); cmd.UserPrompt != said {
+		t.Fatalf("%+v", cmd)
+	}
+}
+
+// A search also finds conversations in which nothing ever ran.
+func TestSentenceMovesToWhereAlexAnsweredItself(t *testing.T) {
+	h, mac := ownerDesk(t)
+	const asked = "所有工作现在到哪了"
+	progressAsked(t, h, asked)
+	talk := atHome(t, h, asked, nil)
+	work := atHome(t, h, "整理值班手册", nil)
+	mac.rest(1)
+	code, moved, body := move(t, h, routeOf(t, h, work.ThreadID, "整理值班手册"), talk.ThreadID)
+	if code != 200 || moved.ThreadID != talk.ThreadID {
+		t.Fatalf("%d %s", code, body)
+	}
+	if cmd := mac.dispatched(2); cmd.ThreadID != talk.ThreadID || cmd.UserPrompt != "整理值班手册" {
 		t.Fatalf("%+v", cmd)
 	}
 }

@@ -1,19 +1,19 @@
 import { t } from "@lingui/core/macro";
 import { useIsMutating, useQuery } from "@tanstack/react-query";
-import { Check, ChevronRight, MoveUpRight, Stamp } from "lucide-react";
+import { Check, ChevronRight, MoveUpRight, Stamp, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type ApprovalInfo, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
+import { IconButton } from "@/components/affect/icon-button-clean";
 import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { small } from "@/components/MissionActions";
 import { OwnerNotice } from "@/components/OwnerNotice";
-import { Unheard } from "@/components/Unheard";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
-import { useUnheard } from "@/lib/composer";
+import { useInstruct } from "@/lib/instruct";
 import { useSince } from "@/lib/useSince";
 import { useStill, type Ask, type KeptRow, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
 import { elapsed, waitTime, workCode } from "@/lib/workStatus";
@@ -269,8 +269,7 @@ export function ProgressCard({
   const phase = lane === "owner" && ownerPhase(item);
   const chat = item.path?.startsWith("/c/") || (!item.path && item.thread_id);
   // 说过一句、没等到回音就关了对话框的，在这一行上写着。这件事已经不是那一版了，就先看那句是不是交到了。
-  const draft = "mission:" + item.mission_id;
-  const lost = useUnheard(draft).all.at(-1);
+  const { lost: [lost], settle } = useInstruct(item.mission_id!);
   const moved = !!lost && item.generation !== lost.number;
   const { news, told } = useSince(item, lost?.number ?? "", !!own && moved);
   const unsure = lost && (!moved || ((news.data || news.isError) && !told.includes(lost.text.trim())));
@@ -303,7 +302,13 @@ export function ProgressCard({
           )
         )}
         <Holds item={item} />
-        {own && unsure && !saying && <div className="-mx-1"><Unheard id={draft} lost={[lost]} /></div>}
+        {own && unsure && !saying && (
+          <div role="status" data-unheard className="alex-fade-in flex min-w-0 items-center gap-x-2 text-[12.5px] max-md:flex-wrap">
+            <span className="shrink-0 text-[var(--attention-fg)]">{t`没等到回音，不知道送到没有`}</span>
+            <span className="min-w-0 truncate text-[var(--ink-3)]">「{lost.text}」</span>
+            <IconButton size="sm" className="ml-auto" label={t`不管它了`} onClick={() => settle(lost)} icon={<X className="size-3.5" strokeWidth={1.75} />} />
+          </div>
+        )}
         {item.notice && (
           <p className={small}>
             <OwnerNotice notice={item.notice} />

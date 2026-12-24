@@ -5,14 +5,18 @@ import { Link, useLocation } from "wouter";
 import { api, type RouteRecord } from "@/api/client";
 import { Popover } from "@/components/affect/popover-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
+import { TextField } from "@/components/affect/text-field-clean";
 import { routedBy } from "@/lib/routes";
+import { useThreadSearch } from "@/lib/threadSearch";
 
 /** 首页或飞书说的话由 Alex 放进了这条对话。放错了，从这里挪走。 */
 export function MoveMessage({ route, threadId }: { route: RouteRecord; threadId: string }) {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const threads = useQuery({ queryKey: ["threads"], queryFn: api.threads, enabled: open });
+  const { found, activities, searching, failed } = useThreadSearch((open && threads.data) || [], open ? query : "");
   const move = useMutation({
     mutationFn: (to: string) => api.moveRoute(route.id, to),
     onSuccess: (res) => {
@@ -24,21 +28,26 @@ export function MoveMessage({ route, threadId }: { route: RouteRecord; threadId:
   if (route.moved_to)
     return <Link href={`/c/${route.moved_to}`} className="text-[11.5px] text-[var(--ink-3)] hover:text-[var(--ink)]">{t`已改到另一条对话`}</Link>;
 
-  // 分类器放的一直看得见；按规则放的，指到这句话时才出现。
-  const guessed = route.by !== "rule" && route.by !== "owner";
-  const others = (threads.data ?? []).filter((th) => th.ID !== threadId).slice(0, 8);
-  const item = "w-full truncate rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-[var(--fill)] disabled:opacity-60";
+  // 分类器放的一直看得见；按规则放的，指到这句话时才出现。反问时你点过的，就是你定的。
+  const by = route.picked ? "owner" : route.by;
+  const guessed = by !== "rule" && by !== "owner";
+  const others = found.filter((th) => th.ID !== threadId).slice(0, query.trim() ? undefined : 8);
+  const item = "w-full shrink-0 truncate rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-[var(--fill)] disabled:opacity-60";
   return (
-    <div className={`relative flex items-center gap-1.5 text-[11.5px] text-[var(--ink-3)] ${guessed || open ? "" : "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"}`}>
-      {guessed && <span>{t`${routedBy(route.by)}放在这里`}</span>}
-      <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} className="rounded px-1 py-0.5 underline-offset-2 hover:text-[var(--ink)] hover:underline pointer-coarse:py-2">{t`改到别的对话`}</button>
+    <div className={`relative flex items-center gap-1.5 text-[11.5px] text-[var(--ink-3)] ${guessed || route.picked || open ? "" : "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"}`}>
+      {guessed && <span title={routedBy(by)}>{t`Alex 放在这里`}</span>}
+      {route.picked && <span>{routedBy(by)}</span>}
+      <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => (setQuery(""), setOpen(true))} className="rounded px-1 py-0.5 underline-offset-2 hover:text-[var(--ink)] hover:underline pointer-coarse:py-2">{t`改到别的对话`}</button>
       <Popover open={open} onClose={() => setOpen(false)} side="bottom" align="end" title={t`这句话该去哪儿`} description={t`会在那边重新说一遍，因它在这里开始的事会停下。`} width={300}>
+        <TextField size="sm" clearable placeholder={t`按标题或说过的话找`} value={query} onChange={(e) => setQuery(e.target.value)} labels={{ clear: t`清除搜索` }} className="mb-1.5" />
+        {failed && <p role="alert" className="m-0 pb-1.5 text-[12px] text-[var(--ink-3)]">{t`说过的话现在搜不了，只按标题找了`}</p>}
         <div className="flex max-h-[300px] flex-col overflow-y-auto">
           <button type="button" className={item} disabled={move.isPending} onClick={() => move.mutate("")}>{t`新开一条`}</button>
           {others.map((th) => (
-            <button key={th.ID} type="button" className={item} disabled={move.isPending} onClick={() => move.mutate(th.ID)}>{th.Title || t`没有标题的对话`}</button>
+            <button key={th.ID} type="button" className={item} disabled={move.isPending} onClick={() => move.mutate(th.ID)}>{activities.get(th.ID)?.title}</button>
           ))}
-          {(threads.isLoading || move.isPending) && <Spinner size={14} />}
+          {query.trim() && !others.length && !searching && !failed && <span className="px-2 py-1.5 text-[12px] text-[var(--ink-3)]">{t`没有匹配的对话`}</span>}
+          {(threads.isLoading || searching || move.isPending) && <Spinner size={14} />}
         </div>
         {move.isError && <p role="alert" className="m-0 pt-2 text-[12px] text-[var(--danger-fg)]">{move.error.message}</p>}
       </Popover>

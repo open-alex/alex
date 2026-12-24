@@ -71,6 +71,8 @@ func stopWords(status, message string) (why, next, detail string) {
 		why, next = say.T("模型限流，或额度用完了"), say.T("等额度恢复后%s说「继续」，或者换个模型")
 	case domain.ErrAuthInvalid:
 		why, next = say.T("模型账号的登录失效了"), say.T("在这台设备上重新登录，再%s说「继续」")
+	case domain.ErrModel:
+		why, next = say.T("这个模型现在用不了"), say.T("%s换个模型，再说「继续」")
 	case domain.ErrAPI5xx:
 		why, next = say.T("模型服务出错"), say.T("过一会儿%s说「继续」")
 	case domain.ErrNoWorkdir:

@@ -1,12 +1,10 @@
 import { t } from "@lingui/core/macro";
-import { ChevronDown, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ModelTier, NodeInfo } from "@/api/client";
-import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Popover } from "@/components/affect/popover-clean";
 import { Select, type SelectOption } from "@/components/affect/select-clean";
-import { TextField } from "@/components/affect/text-field-clean";
 import { ExecutorLogo } from "@/components/brand/ProductLogo";
 import {
   allDiscoveredHarnesses,
@@ -15,8 +13,9 @@ import {
   effortsForSelection,
   effortShort,
   harnessDisplayName,
-  resolveCatalog,
+  resolveHarness,
 } from "./models/modelUtils";
+import { ModelPicker } from "./models/ModelPicker";
 
 export interface ComposerOverride {
   node: string;
@@ -31,13 +30,6 @@ export function hasComposerOverride(o: ComposerOverride): boolean {
   return Boolean(o.node || o.harness || o.model || o.effort);
 }
 
-interface SessionHint {
-  node?: string;
-  harness: string;
-  model?: string;
-  effort?: string;
-}
-
 interface Props {
   tiers: ModelTier[];
   nodes: NodeInfo[];
@@ -45,7 +37,6 @@ interface Props {
   onTierChange: (tierId: string) => void;
   override: ComposerOverride;
   onOverrideChange: (next: ComposerOverride) => void;
-  sessionHint?: SessionHint;
   disabled?: boolean;
   popoverSide?: "top" | "bottom";
 }
@@ -57,12 +48,10 @@ export function TierComposerBar({
   onTierChange,
   override,
   onOverrideChange,
-  sessionHint,
   disabled = false,
   popoverSide = "top",
 }: Props) {
   const [popOpen, setPopOpen] = useState(false);
-  const [modelSearch, setModelSearch] = useState("");
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
   const defaultTier = tiers.find((tier) => tier.is_default) ?? tiers[0];
@@ -93,31 +82,15 @@ export function TierComposerBar({
   const onlineNodes = useMemo(() => nodes.filter((n) => n.Status === "online"), [nodes]);
   const harnesses = useMemo(() => allDiscoveredHarnesses(nodes), [nodes]);
 
-  const effectiveNode =
-    override.node ||
-    (!isOverridden && sessionHint?.node ? sessionHint.node : tierAvail?.activeNode?.Name || "");
-  const effectiveHarness =
-    override.harness ||
-    (!isOverridden && sessionHint?.harness ? sessionHint.harness : tierAvail?.activeCandidate?.harness || harnesses[0] || "codex");
-  const effectiveModel =
-    override.model ||
-    (!isOverridden && sessionHint ? sessionHint.model || "" : tierAvail?.activeCandidate?.model || "");
-  const effectiveEffort =
-    override.effort ||
-    (!isOverridden && sessionHint ? sessionHint.effort || "" : tierAvail?.activeCandidate?.effort || "");
+  const effectiveNode = override.node || tierAvail?.activeNode?.Name || "";
+  const effectiveHarness = override.harness || tierAvail?.activeCandidate?.harness || harnesses[0] || "codex";
+  const effectiveModel = override.model || tierAvail?.activeCandidate?.model || "";
 
-  const activeCatalog = useMemo(
-    () => resolveCatalog(nodes, override.node, effectiveHarness),
-    [nodes, override.node, effectiveHarness],
-  );
-
+  const runner = useMemo(() => resolveHarness(nodes, override.node, effectiveHarness), [nodes, override.node, effectiveHarness]);
+  const activeCatalog = runner?.Capabilities?.catalog;
   const capsuleModel = effectiveModel || activeCatalog?.default_model || t`默认`;
-  const models = activeCatalog?.models ?? [];
-  const q = modelSearch.trim().toLowerCase();
-  const filteredModels = q
-    ? models.filter((m) => m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q))
-    : models;
-  const efforts = effortsForSelection(activeCatalog, override.model || effectiveModel);
+  const efforts = effortsForSelection(activeCatalog, effectiveModel);
+  const effectiveEffort = [override.effort || tierAvail?.activeCandidate?.effort || ""].find((e) => efforts.includes(e)) ?? "";
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-tier-composer-bar>
@@ -165,10 +138,7 @@ export function TierComposerBar({
 
         <Popover
           open={popOpen}
-          onClose={() => {
-            setPopOpen(false);
-            setModelSearch("");
-          }}
+          onClose={() => setPopOpen(false)}
           anchor={triggerRef}
           side={popoverSide}
           align="start"
@@ -225,54 +195,9 @@ export function TierComposerBar({
             </div>
 
             <div className="flex flex-col gap-1">
-              <div className="flex items-center justify-between">
-                <label className="text-[11px] font-medium text-[var(--ink-3)]">{t`模型`}</label>
-                <span className="truncate font-mono text-[10.5px] text-[var(--ink-3)]">
-                  {override.model || t`默认 (${activeCatalog?.default_model || "CLI"})`}
-                </span>
-              </div>
-              <TextField
-                value={modelSearch}
-                onChange={(e) => setModelSearch(e.target.value)}
-                placeholder={t`搜索模型或输入自定义 ID…`}
-                prefix={<Search className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />}
-                aria-label={t`覆盖模型搜索`}
-              />
-              <div className="max-h-[140px] overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--surface)] p-1">
-                <button
-                  type="button"
-                  onClick={() => onOverrideChange({ ...override, model: "" })}
-                  className={`flex w-full items-center justify-between rounded px-2 py-1 text-left text-[11.5px] ${
-                    !override.model ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]" : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
-                  }`}
-                >
-                  <span>{t`跟随档位/CLI 默认`}</span>
-                </button>
-                {modelSearch.trim() && !models.some((m) => m.id === modelSearch.trim()) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onOverrideChange({ ...override, model: modelSearch.trim() });
-                      setModelSearch("");
-                    }}
-                    className="flex w-full items-center justify-between rounded px-2 py-1 text-left font-mono text-[11.5px] text-[var(--working-fg)] hover:bg-[var(--working-soft)]"
-                  >{t`使用自定义: ${modelSearch.trim()}`}
-                  </button>
-                )}
-                {filteredModels.slice(0, 50).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => onOverrideChange({ ...override, model: m.id })}
-                    className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-[11.5px] ${
-                      override.model === m.id ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]" : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
-                    }`}
-                  >
-                    <span className="truncate font-mono">{m.id}</span>
-                    {m.is_default && <Badge size="sm" tone="info">{t`默认`}</Badge>}
-                  </button>
-                ))}
-              </div>
+              <label className="text-[11px] font-medium text-[var(--ink-3)]">{t`模型`}</label>
+              <ModelPicker harness={runner} value={override.model} inherit={t`跟随档位/CLI 默认`} 
+                onChange={(model) => onOverrideChange({ ...override, model, effort: effortsForSelection(activeCatalog, model).includes(override.effort) ? override.effort : "" })} />
             </div>
 
             <div className="flex flex-col gap-1">

@@ -72,7 +72,7 @@ export async function stop(t, seen, out) {
     const from = Date.now();
     told = await home(t, "停一下");
     stopped = await until("停下", STOP, async () => !running(await thread(t, id))).catch(() => false);
-    out.stop = pass(stopped && t.used() === before, stopped ? `${Math.round((Date.now() - from) / 1000)} 秒内停下` : told.thread_id !== id ? "当成了一件新事，原来那件还在跑" : "说了停，还在跑");
+    out.stop = pass(stopped && t.used() === before, stopped ? `${Math.round((Date.now() - from) / 1000)} 秒内停下` : told.route_action === "ask" ? "没有停，先反问了一句：" + short(told.status_text) : told.thread_id !== id ? "当成了一件新事，原来那件还在跑" : "说了停，还在跑");
   }
   if (!stopped) {
     // 这句没停下来，改用对话页的停止按钮，后面几项才有得看。
