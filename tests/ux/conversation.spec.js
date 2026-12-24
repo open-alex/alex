@@ -141,6 +141,8 @@ test("很长的原话整段留在对话里，折起后能展开看全，搜索�
   await page.goto("/c");
   const lines = Array.from({ length: 700 }, (_, i) => "第 " + (i + 1) + " 条要求，按清单逐项核对后再往下做。");
   lines[350] = "中间的暗号是青石板，请记住。";
+  const asked = "上面哪几条是重复的？";
+  lines.push("", asked);
   const words = lines.join("\n");
   await draft(page).fill(words);
   await button(page, "发送消息").click();
@@ -160,6 +162,11 @@ test("很长的原话整段留在对话里，折起后能展开看全，搜索�
     await expect(open).toBeVisible();
     expect((await folded.boundingBox()).height).toBeLessThanOrEqual(320);
     await open.scrollIntoViewIfNeeded();
+    // 折起来也看得到真正问的那句，和开头隔着没露出来的一大段。
+    const end = said.getByText(asked);
+    await expect(end).toBeInViewport({ ratio: 1 });
+    expect((await end.boundingBox()).height).toBeLessThan(200);
+    expect((await said.innerText()).replace(/\s/g, "")).toContain(words.replace(/\s/g, ""));
     await capture(page, "long-words-folded-" + width);
     await open.click();
     await expect(folded).toHaveCount(0);
@@ -178,6 +185,23 @@ test("很长的原话整段留在对话里，折起后能展开看全，搜索�
   await expect(said).toContainText("找到的这条");
   await expect(button(said, "收起")).toBeVisible();
   await expect(folded).toHaveCount(0);
+});
+
+test("一整段没有换行的长话，折起来也露出开头和结尾", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/c");
+  const words = "昨天部署以后首页打开很慢。" + "日志里全是同一行超时，前后隔了大约三秒。".repeat(60) + "是不是缓存没热起来？";
+  await draft(page).fill(words);
+  await button(page, "发送消息").click();
+  const said = page.locator("[data-user-message]").first();
+  const open = said.getByRole("button", { name: /^展开全文，共 .+ 字$/ });
+  await open.scrollIntoViewIfNeeded();
+  expect((await said.boundingBox()).height).toBeLessThan(520);
+  await expect(said.getByText("昨天部署以后首页打开很慢")).toBeVisible();
+  await expect(said.getByText(/是不是缓存没热起来？$/)).toBeInViewport({ ratio: 1 });
+  await capture(page, "one-paragraph-folded");
+  await open.click();
+  await expect(said.getByText(words, { exact: true })).toBeVisible();
 });
 
 test("终端接管后禁止继续发消息，强制新会话后恢复", async ({ page, request }) => {

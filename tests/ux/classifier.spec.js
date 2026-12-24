@@ -43,6 +43,8 @@ for (const width of [390, 1440]) {
     await sheet.getByRole("button", { name: "存下并试一下" }).click();
     await expect(sheet.getByText(/20 句对 \d+ 句 · 误停 0/)).toBeVisible();
     expect(service.asked).toHaveLength(20);
+    // 有几件事在做时说停一下，先问一遍是不是停，再单独问一遍停的是哪件，所以多一次。
+    expect(service.halts.map((one) => one.said)).toEqual(["停一下"]);
     expect(service.asked[0].key).toBe("Bearer k-only-once");
     await sheet.getByRole("switch", { name: /开启分类器/ }).click();
     await capture(page, "tried");
@@ -179,6 +181,7 @@ for (const entry of ["local", "domain"]) {
       await say(page, "整理值班手册 [FAKE:SLOW]");
       await expect(button(page, "中断执行")).toBeVisible();
       const type = async (words) => {
+        await expect(box(page), "上一句还没送到时，框里还是它，回车不会再发").toHaveValue("");
         await box(page).fill(words);
         await expect(button(page, "发送消息")).toBeEnabled(); // the one before is out
         await page.keyboard.press("Enter");

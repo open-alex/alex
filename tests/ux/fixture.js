@@ -74,11 +74,14 @@ export const test = base.extend({
   codex: [undefined, { option: true }],
   // Two months of made-up conversations and four devices, instead of an empty library.
   volume: [false, { option: true }],
+  // Whether the computer the Hub runs on takes work as well. Without it a test has
+  // only the devices it connects itself, and none once they have left.
+  here: [true, { option: true }],
   hubHome: async ({}, use) => {
     const home = await realpath(await mkdtemp(join(tmpdir(), "alex-ux-")));
     try { await use(home); } finally { await rm(home, { recursive: true, force: true }); }
   },
-  site: async ({ hubHome: home, entry, hubZone, claude, codex, volume }, use, info) => {
+  site: async ({ hubHome: home, entry, hubZone, claude, codex, volume, here }, use, info) => {
     const binary = resolve(process.env.UX_BIN || "./bin/alex");
     const programs = Object.entries({ claude, codex }).filter(([, script]) => script);
     for (const [name, script] of programs) await writeFile(join(home, name), script, { mode: 0o700 });
@@ -91,7 +94,7 @@ export const test = base.extend({
       await mkdir(join(home,"nodes","local"),{recursive:true});
       await writeFile(join(home,"nodes","local","project-roots.json"),JSON.stringify([home]));
       if (entry === "domain") hop = await ownerHTTPS(home, options);
-      child = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", ["fake", claude && "cc", codex && "codex"].filter(Boolean).join(),
+      child = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", ["fake", claude && "cc", codex && "codex"].filter(Boolean).join(), "--local-node=" + here,
         ...(hop ? ["--owner-origin", hop.origin, "--trusted-proxy", "127.0.0.1/32"] : [])], options);
       child.stderr.on("data", chunk => { log += chunk; });
       const address = () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
@@ -103,7 +106,7 @@ export const test = base.extend({
         others.push(spawn(binary, ["node", "up", "--hub-url", url, "--node-id", id, "--name", name, "--harnesses", "fake", "--token", tokenOf({ id })],
           { cwd: own, env: { ...options.env, HOME: own, ALEX_HOME: own }, stdio: "ignore" }));
       }
-      await expect.poll(async () => (await (await fetch(url + "/api/v1/status")).json()).nodes_online).toBe(1 + others.length);
+      await expect.poll(async () => (await (await fetch(url + "/api/v1/status")).json()).nodes_online).toBe(Number(here) + others.length);
       const setup = await fetch(url + "/api/v1/tiers/workhorse", {
         method: "PUT", body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
       });

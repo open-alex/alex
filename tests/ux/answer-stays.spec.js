@@ -145,8 +145,11 @@ for (const [how, words] of [["点了停止", "讲一段"], ["中途出错", "讲
     await expect(page.locator("[data-system-notice]")).toHaveCount(1, { timeout: 15000 });
     await page.waitForTimeout(600);
     const all = await frames(page);
-    expect(all.some((f) => f.notice)).toBe(true);
-    expect(shrunk(all)).toEqual([]);
+    const told = all.findIndex((f) => f.notice);
+    expect(told).toBeGreaterThan(-1);
+    expect(shrunk(all), "写出来的字一个都不少").toEqual([]);
+    // Whatever is kept of it is settled in one go, too.
+    expect(new Set(all.slice(told).map((f) => f.said)).size).toBe(1);
   });
 }
 

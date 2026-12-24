@@ -9,6 +9,8 @@ export interface Choice extends Partial<ComposerOverride> {
   tier?: string;
   permission?: string;
   cwd?: string;
+  /** 跟着目录一起选上的设备，清掉目录时一起清掉。 */
+  cwdNode?: string;
   /** 首页：不让 Alex 判断这句归哪件事，直接新开一条。 */
   direct?: boolean;
 }

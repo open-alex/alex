@@ -136,13 +136,57 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(more).toHaveCount(1);
       await more.scrollIntoViewIfNeeded();
       await capture(page, "folded");
+      // What is folded away fades out, and does not scroll inside while it is folded.
+      const lines = answer.locator("figure").last().locator("[class$=scroll]");
+      expect(await lines.evaluate((e) => getComputedStyle(e).maskImage)).toContain("linear-gradient");
+      await lines.hover();
+      await page.mouse.wheel(0, 200);
+      await page.waitForTimeout(300);
+      expect(await lines.evaluate((e) => e.scrollTop)).toBe(0);
       const cut = () => answer.locator("figure").last().evaluate((e) => { const s = e.querySelector("[class$=scroll]"); return s.scrollHeight - s.clientHeight; });
       expect(await cut()).toBeGreaterThan(100);
       await more.click();
       await expect.poll(cut).toBeLessThanOrEqual(1);
+      expect(await lines.evaluate((e) => getComputedStyle(e).maskImage)).toBe("none");
       await answer.getByRole("button", { name: "收起" }).click();
       await expect(more).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    });
+  });
+}
+
+const cells = `| 菜 | 备注 |
+|---|---|
+| 面 | 汤底：骨汤<br>加料：**葱**<br/>辣度：微 |
+
+先煮面，<br>再下菜。<BR />最后 <b>关火</b>，<img src=x onerror="window.ran=1">，\`写成 <br> 就是换行\`。
+
+价格（5）*3，数量（2）*4，一共 5*3，2*4；2**10 是 1024，2**20 是 1048576。这句*照旧*是斜的，这句**照旧**是粗的。`;
+
+for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
+  test.describe(() => {
+    test.use({ entry });
+
+    test(`写成 <br> 的换行就是换行，别的 HTML 还是字；乘号不当成斜体 ${entry} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/c");
+      await page.locator("main textarea:visible").fill("照着说：\n\n" + cells);
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
+      const answer = page.locator("[data-turn-answer]").last();
+      await expect(answer).toContainText("1048576");
+      const cell = answer.locator("td").last();
+      expect((await cell.innerText()).trim()).toBe("汤底：骨汤\n加料：葱\n辣度：微");
+      await expect(cell.locator("strong")).toHaveText("葱");
+      const said = await answer.innerText();
+      expect(said).toContain("先煮面，\n再下菜。\n最后 <b>关火</b>，<img src=x onerror=\"window.ran=1\">，");
+      await expect(answer.locator("code")).toHaveText("写成 <br> 就是换行");
+      await expect(answer.locator("img, b")).toHaveCount(0);
+      expect(await page.evaluate(() => window.ran)).toBeUndefined();
+      expect(said).toContain("价格（5）*3，数量（2）*4，一共 5*3，2*4；2**10 是 1024，2**20 是 1048576。");
+      await expect(answer.locator("em")).toHaveText(["照旧"]);
+      await expect(answer.locator("strong")).toHaveText(["葱", "照旧"]);
+      await answer.locator("table").scrollIntoViewIfNeeded();
+      await capture(page, "breaks");
     });
   });
 }
