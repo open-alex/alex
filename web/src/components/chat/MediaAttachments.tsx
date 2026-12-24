@@ -42,6 +42,8 @@ export interface PendingAttachment {
   previewUrl?: string;
   assetId?: string;
   uploading: boolean;
+  /** 这个文件本身不能传的原因，再传一次也一样。 */
+  unfit?: string;
   error?: string;
 }
 
