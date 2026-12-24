@@ -21,54 +21,44 @@ function fileName(disposition: string | null): string | undefined {
   return coded ? readablePath(coded) : (quoted?.replace(/\\(.)/g, "$1") ?? plain);
 }
 
-// 回答里写成代码的那些，哪些是设备上取得到的文件：轮次 → 原文 → 是不是。问到一半的是 undefined。
-const known = new Map<string, Map<string, boolean | undefined>>();
+// 每一轮的回答里写成代码的那些，设备说取得到的。没有的不记：后来做出来了，再提到时要再问。
+const there = new Map<string, Set<string>>();
 const watching = new Set<() => void>();
 const watch = (changed: () => void) => {
   watching.add(changed);
   return () => void watching.delete(changed);
 };
-const toAsk = new Map<string, string[]>();
+const toAsk = new Map<string, Set<string>>();
 
-/** 同一轮的攒在一起问。没问成的不记，下次画到再问。 */
+/** 同一轮的攒在一起问。没问成就当没有，下次画到再问。 */
 async function askDevice(turn: string) {
-  const paths = toAsk.get(turn) ?? [];
+  const paths = [...(toAsk.get(turn) ?? [])];
   toAsk.delete(turn);
-  const told = known.get(turn)!;
   for (let i = 0; i < paths.length; i += 200) {
-    const some = paths.slice(i, i + 200);
-    try {
-      const res = await hubRequest(`/api/v1/sessions/${turn}/files`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Alex-Web": "1" },
-        body: JSON.stringify({ paths: some }),
-      });
-      if (!res.ok) throw new Error();
-      const there = new Set(((await res.json()) as { there: string[] | null }).there);
-      for (const path of some) told.set(path, there.has(path));
-    } catch {
-      for (const path of some) told.delete(path);
-    }
+    const res = await hubRequest(`/api/v1/sessions/${turn}/files`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Alex-Web": "1" },
+      body: JSON.stringify({ paths: paths.slice(i, i + 200) }),
+    }).catch(() => undefined);
+    if (!res?.ok) return;
+    const found = ((await res.json()) as { there: string[] | null }).there ?? [];
+    there.set(turn, new Set([...(there.get(turn) ?? []), ...found]));
+    for (const changed of watching) changed();
   }
-  for (const changed of watching) changed();
 }
 
 /** 写成代码的一段如果是设备上取得到的文件，后面给一个下载。是不是由设备说，不看它长什么样。 */
 export function FileInCode({ text }: { text: string }) {
   const turn = use(TurnOf);
-  const there = useSyncExternalStore(watch, () => known.get(turn)?.get(text));
+  const had = useSyncExternalStore(watch, () => !!there.get(turn)?.has(text));
   useEffect(() => {
-    if (!turn) return;
-    const told = known.get(turn) ?? new Map<string, boolean | undefined>();
-    known.set(turn, told);
-    if (told.has(text)) return;
-    told.set(text, undefined);
+    if (!turn || there.get(turn)?.has(text)) return;
     const waiting = toAsk.get(turn);
-    if (waiting) return void waiting.push(text);
-    toAsk.set(turn, [text]);
+    if (waiting) return void waiting.add(text);
+    toAsk.set(turn, new Set([text]));
     window.setTimeout(() => void askDevice(turn), 50);
   }, [turn, text]);
-  return there ? <DeviceFile path={text} small /> : null;
+  return had ? <DeviceFile path={text} small /> : null;
 }
 
 /** 把回答里提到的文件从那台设备取回来。能不能给由设备决定，不给时原样说原因。 */

@@ -25,6 +25,7 @@ const asked = args.at(-1);
     require("node:fs").writeFileSync("从零装修手册.html", "<h1>从零装修</h1>");
     text = "做好了：[手册](./" + encodeURIComponent("从零装修手册.html") + ")，参照了 [系统文件](/tmp/别处/没有.txt)，全路径 [手册](file://" + process.cwd() + "/从零装修手册.html)";
   }
+  if (asked.includes("先说说清单")) text = "清单会放进 ^清单.md^ 里。".replaceAll("^", String.fromCharCode(96));
   if (asked.includes("写一份清单")) {
     require("node:fs").writeFileSync("清单.md", "- 灯");
     const full = process.cwd() + "/清单.md";
@@ -294,6 +295,11 @@ function flows(entry, width) {
 
     test(name("写成代码的文件名也能取；不是文件的、不给的、说第二遍的没有按钮"), async ({ page }) => {
       await page.goto("/c");
+      const asked = page.waitForResponse((r) => /\/sessions\/[^/]+\/files$/.test(r.url()));
+      await say(page, "先说说清单"); // 这时文件还没有，做出来以后再提到就能取
+      await expect(page.locator("[data-turn-answer]").filter({ hasText: "清单会放进" })).toBeVisible();
+      expect((await asked).status()).toBe(200);
+      await expect(page.locator("[data-file-in-code]")).toHaveCount(0);
       await say(page, "写一份清单");
       const answer = page.locator("[data-turn-answer]").filter({ hasText: "写在" });
       const files = answer.locator("[data-file-in-code]");
