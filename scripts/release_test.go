@@ -159,7 +159,7 @@ type station struct {
 	*testing.T
 	dir, home, program, records, services, url string
 	python                                     string
-	interrupt                                  string // INTERRUPT_AT for the next runs
+	interrupt, with                            string // INTERRUPT_AT for the next runs, and which signal
 	remotes                                    []map[string]string
 }
 
@@ -242,8 +242,9 @@ func newStation(t *testing.T) *station {
 
 // Like launchd, bootout returns before the service is gone, and a name that is
 // still there cannot be bootstrapped again. KILL_AT="bootout hub 1" kills the
-// caller on that call, as a crash or a closed laptop would. INTERRUPT_AT sends
-// what Ctrl-C sends: a signal to everything in the caller's process group.
+// caller on that call, as a crash or a closed laptop would. INTERRUPT_AT sends a
+// signal to everything in the caller's process group, as Ctrl-C and closing the
+// terminal do: once the call is accepted, or before that ("before bootout hub 1").
 const fakeLaunchctl = `#!/bin/sh
 cd "$FAKE_SERVICES" || exit 1
 name=${2##*/}
@@ -253,10 +254,12 @@ if [ "$1" != print ]; then
 	echo "$1 ${name##*.}" >>calls
 	call="$1 ${name##*.} $(grep -c "^$1 ${name##*.}\$" calls)"
 fi
-if [ -n "$call" ] && [ "$call" = "$INTERRUPT_AT" ]; then
-	kill -s INT -- "-$(ps -o pgid= -p $PPID | tr -d ' ')"
+interrupt() {
+	[ -n "$call" ] && [ "$1$call" = "$INTERRUPT_AT" ] || return 0
+	kill -s "${INTERRUPT_WITH:-INT}" -- "-$(ps -o pgid= -p $PPID | tr -d ' ')"
 	sleep 0.5
-fi
+}
+interrupt "before "
 case $1 in
 print)
 	[ -e "$name.pid" ] || exit 113
@@ -276,16 +279,19 @@ kickstart)
 	;;
 bootout)
 	[ -e "$name.pid" ] || exit 3
-	mkdir "$name.stopping" 2>/dev/null && (
-		pid=$(cat "$name.pid")
-		kill "$pid"
-		while kill -0 "$pid"; do sleep 0.1; done
-		sleep 0.3
-		rm "$name.pid"
-		rmdir "$name.stopping"
-	) >/dev/null 2>&1 &
+	{
+		mkdir "$name.stopping" && {
+			pid=$(cat "$name.pid")
+			kill "$pid"
+			while kill -0 "$pid"; do sleep 0.1; done
+			sleep 0.3
+			rm "$name.pid"
+			rmdir "$name.stopping"
+		}
+	} >/dev/null 2>&1 &
 	;;
 esac
+interrupt ""
 if [ -n "$call" ] && [ "$call" = "$KILL_AT" ]; then
 	kill -9 $PPID
 fi
@@ -360,7 +366,7 @@ func (s *station) command(name string, args ...string) *exec.Cmd {
 		name = filepath.Join(s.dir, "fake", name)
 	}
 	cmd := exec.Command(name, args...)
-	cmd.Env = []string{"PATH=" + path, "HOME=" + filepath.Join(s.dir, "user"), "ALEX_HOME=" + s.home, "FAKE_SERVICES=" + s.services, "FAKE_RECORDS=" + s.records, "FAKE_LAUNCH=" + filepath.Join(s.dir, "fake", "launch")}
+	cmd.Env = []string{"PATH=" + path, "HOME=" + filepath.Join(s.dir, "user"), "ALEX_HOME=" + s.home, "FAKE_SERVICES=" + s.services, "FAKE_RECORDS=" + s.records, "FAKE_LAUNCH=" + filepath.Join(s.dir, "fake", "launch"), "PYTHONPATH=" + filepath.Join(s.dir, "python")}
 	return cmd
 }
 
@@ -400,7 +406,7 @@ func (s *station) script(wait int, args ...string) []string {
 func (s *station) run(kill string, command ...string) (string, error) {
 	s.Helper()
 	cmd := s.command(command[0], command[1:]...)
-	cmd.Env = append(cmd.Env, "KILL_AT="+kill, "INTERRUPT_AT="+s.interrupt)
+	cmd.Env = append(cmd.Env, "KILL_AT="+kill, "INTERRUPT_AT="+s.interrupt, "INTERRUPT_WITH="+s.with)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	out, err := cmd.CombinedOutput()
 	s.Logf("%v (kill %q): %v\n%s", command, kill, err, out)
@@ -802,6 +808,14 @@ func TestReleaseFinishesAfterBeingKilled(t *testing.T) {
 			if _, err := s.release(kill, 30, "--evidence", evidence, "apply"); err == nil {
 				t.Fatal("the script was not killed")
 			}
+			if kill != "bootstrap node 1" { // that one had only not noted that it was done
+				calls := s.calls()
+				out, err := s.release("", 30, "--evidence", evidence)
+				if err != nil || s.calls() != calls || strings.Contains(out, "正式站没有动") {
+					t.Errorf("a look touched the services (%v), or hides that the station is halfway: %v", s.calls() != calls, err)
+				}
+				s.expect(out, "只做了检查和试装", "上一次换到一半就断了", "加 apply", "接着换完")
+			}
 			if _, err := s.release("", 30, "--evidence", evidence, "apply"); err != nil {
 				t.Fatal(err)
 			}
@@ -826,7 +840,9 @@ func TestReleaseComesBackFromBeingKilledWithoutWhatFailed(t *testing.T) {
 		{"bootout hub 1", "GitHub, and its name takes a while to go", built.old},
 		{"bootout hub 1", "GitHub, and somebody presses Ctrl-C again", built.old},
 		{"bootout hub 1", "GitHub, its name takes a while to go, and somebody presses Ctrl-C again", built.old},
+		{"bootout hub 1", "GitHub, and Ctrl-C comes right then", built.old},
 		{"bootout hub 1", "Ctrl-C", built.old},
+		{"bootout hub 1", "disk", built.old},
 		{"bootstrap hub 1", "GitHub", built.next},
 		{"bootstrap node 1", "GitHub", built.next},
 	} {
@@ -845,6 +861,15 @@ func TestReleaseComesBackFromBeingKilledWithoutWhatFailed(t *testing.T) {
 			}
 			says := "GitHub 上的检查没有通过"
 			switch tc.fails {
+			case "disk":
+				says = "磁盘剩余空间不够"
+				s.write("python/sitecustomize.py", "import shutil\nshutil.disk_usage = lambda path: shutil._ntuple_diskusage(0, 0, 0)\n")
+			case "GitHub, and Ctrl-C comes right then": // the first thing it does then is ask the program for its version
+				s.onGitHub("completed", "failure")
+				told := filepath.Join(s.dir, "told")
+				s.write("fake/gh", strings.Replace(fakeGitHub, "[ -s ", `[ "$2" = view ] && touch "`+told+`"`+"\n[ -s ", 1))
+				s.write("bin/the-program", s.read("bin/alex"))
+				s.write("bin/alex", fmt.Sprintf("#!/bin/sh\n[ \"$1\" = version ] && rm '%s' 2>/dev/null && kill -s INT $PPID && sleep 0.3\nexec '%s/bin/the-program' \"$@\"\n", told, s.dir))
 			case "Ctrl-C":
 				says = "收到信号 2"
 				s.write("fake/gh", "#!/bin/sh\nkill -s INT $PPID\nsleep 5\n")
@@ -859,7 +884,10 @@ func TestReleaseComesBackFromBeingKilledWithoutWhatFailed(t *testing.T) {
 			// A look only says so.
 			out, _ := s.release("", 30, "--evidence", evidence)
 			if !complete {
-				s.expect(out, says, "上一次换到一半就断了", "加 apply")
+				s.expect(out, "上一次换到一半就断了", "加 apply")
+			}
+			if !complete && tc.fails != "disk" { // it only counts for a switch
+				s.expect(out, says)
 			}
 			if strings.Contains(tc.fails, "presses Ctrl-C") {
 				s.interrupt = "bootstrap hub 1"
@@ -876,7 +904,8 @@ func TestReleaseComesBackFromBeingKilledWithoutWhatFailed(t *testing.T) {
 			if complete {
 				s.expect(out, "正式站已经换好，带着这个问题在运行")
 			} else {
-				s.expect(out, "上一次换到一半就断了", "已经拉起来", "运行的是 "+tc.running[:8])
+				which := map[string]string{built.old: "还是换之前的那一版", built.next: "就是要换的那一版"}[tc.running]
+				s.expect(out, "上一次换到一半就断了", "已经拉起来", "运行的是 "+tc.running[:8]+"，"+which)
 			}
 			if strings.Contains(out, "正式站没有动") {
 				t.Error("says that nothing was done to the station")
@@ -885,8 +914,7 @@ func TestReleaseComesBackFromBeingKilledWithoutWhatFailed(t *testing.T) {
 				t.Errorf("%s messages left", messages)
 			}
 
-			// That was it. From now on there is nothing half done, and a station that
-			// somebody stops by hand stays so.
+			// That was it. From now on there is nothing half done.
 			if _, record := s.record(); record["phase"] == "switching" {
 				t.Error("the record still says halfway")
 			}
@@ -920,25 +948,205 @@ func TestReleaseLeavesAStationAloneThatCameBackByHand(t *testing.T) {
 	if err == nil || s.calls() != calls || strings.Contains(out, "换到一半") {
 		t.Errorf("%v, and the services were touched: %v", err, s.calls() != calls)
 	}
-	s.expect(out, "正式站没有动")
+	s.expect(out, "正式站没有动，运行的是 "+built.old[:8])
 	if _, record := s.record(); record["phase"] == "switching" {
 		t.Error("the record still says halfway")
 	}
+
+	// Nothing is half done any more. Whoever stops it by hand now has a reason.
+	for _, name := range []string{"node", "hub"} {
+		s.must("launchctl", "bootout", "gui/0/"+label+name)
+		s.eventually(name+" is down", func() bool { _, err := os.Stat(filepath.Join(s.services, label+name+".pid")); return err != nil })
+	}
+	calls = s.calls()
+	if out, err = s.release("", 30, "--evidence", evidence, "apply"); err == nil || s.calls() != calls {
+		t.Errorf("%v, and what somebody stopped was started: %v", err, s.calls() != calls)
+	}
+	s.expect(out, "正式站没有动，现在不正常：Hub 没有响应")
 }
 
-// Ctrl-C reaches the whole process group. The station must not stay down.
-func TestReleaseInterruptedLeavesTheStationUp(t *testing.T) {
+// It is back only once its device is. Until then it stays halfway, and the next run tries again.
+func TestReleaseWaitsForTheDeviceToComeBack(t *testing.T) {
 	s := newStation(t)
+	evidence := s.evidence(built.update, built.next)
+	right := s.read("agents/" + label + "node.plist")
+	s.agent("node", s.home, s.program, "node", "up", "--name", "workstation", "--harnesses", "fake", "--hub-url", "http://127.0.0.1:9")
 	s.interrupt = "bootout hub 1"
-	if _, err := s.release("", 30, "--evidence", s.evidence(built.update, built.next), "apply"); err == nil {
+	out, err := s.release("", 5, "--evidence", evidence, "apply")
+	if err == nil {
 		t.Fatal("the script was not interrupted")
 	}
-	s.expectLive(built.old)
+	s.expect(out, "换到一半断了", "新程序还没放上去", "还没有完全恢复", "设备 workstation 没有连回来")
+	if _, record := s.record(); record["phase"] != "switching" {
+		t.Errorf("interrupted, the device is away, and the record says %v", record["phase"])
+	}
 	s.interrupt = ""
-	if _, err := s.release("", 30, "--evidence", s.evidence(built.update, built.next), "apply"); err != nil {
+	s.onGitHub("completed", "failure")
+	if out, err = s.release("", 5, "--evidence", evidence, "apply"); err == nil {
+		t.Error("reported as done")
+	}
+	s.expect(out, "GitHub 上的检查没有通过", "还没有完全恢复", "设备 workstation 没有连回来")
+	if _, record := s.record(); record["phase"] != "switching" {
+		t.Errorf("the device is away, and the record says %v", record["phase"])
+	}
+	s.must("launchctl", "bootout", "gui/0/"+label+"node")
+	s.eventually("the device is down", func() bool { _, err := os.Stat(filepath.Join(s.services, label+"node.pid")); return err != nil })
+	s.write("agents/"+label+"node.plist", right)
+	out, _ = s.release("", 30, "--evidence", evidence, "apply")
+	s.expect(out, "正式站已经拉起来", "运行的是 "+built.old[:8])
+	s.expectLive(built.old)
+}
+
+// Without the record nobody knows how far the last release got. That must not keep
+// the station down, and it takes one step to go on.
+func TestReleaseWithARecordThatCannotBeRead(t *testing.T) {
+	for name, spoiled := range map[string]string{"cut off": `{"phase": "swit`, "of another shape": `["switching"]`} {
+		for _, down := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, down %v", name, down), func(t *testing.T) {
+				s := newStation(t)
+				evidence := s.evidence(built.update, built.next)
+				if down {
+					if _, err := s.release("bootout hub 1", 30, "--evidence", evidence, "apply"); err == nil {
+						t.Fatal("the script was not killed")
+					}
+					s.eventually("the Hub is down", func() bool { _, err := os.Stat(filepath.Join(s.services, label+"hub.pid")); return err != nil })
+				} else if _, err := s.release("", 30, "--evidence", evidence); err != nil {
+					t.Fatal(err)
+				}
+				folder, _ := s.record()
+				s.write(filepath.Join("records", filepath.Base(folder), "record.json"), spoiled)
+
+				calls := s.calls()
+				out, err := s.release("", 30, "--evidence", evidence)
+				if err == nil || s.calls() != calls {
+					t.Errorf("%v, and a look touched the services: %v", err, s.calls() != calls)
+				}
+				help := []string{filepath.Join(folder, "record.json"), "坏了", "把文件夹 " + folder + " 整个移到", "先别删"}
+				s.expect(out, help...)
+				if down {
+					s.expect(out, "不知道上一次换到了哪里，正式站停在半路，现在不正常", "加 apply")
+				} else {
+					s.expect(out, "正式站没有动，运行的是 "+built.old[:8])
+				}
+
+				if out, err = s.release("", 30, "--evidence", evidence, "apply"); err == nil {
+					t.Error("switched without knowing how far the last one got")
+				}
+				s.expect(out, help...)
+				if down {
+					s.expect(out, "正式站已经拉起来，运行的是 "+built.old[:8])
+				} else {
+					s.expect(out, "正式站没有动，运行的是 "+built.old[:8])
+				}
+				s.expectLive(built.old)
+				if (s.calls() != calls) != down {
+					t.Errorf("down %v, and the services were touched: %v", down, s.calls() != calls)
+				}
+
+				if err := os.Rename(folder, filepath.Join(s.dir, "set-aside")); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.release("", 30, "--evidence", evidence, "apply"); err != nil {
+					t.Fatal(err)
+				}
+				s.expectLive(built.next)
+			})
+		}
+	}
+}
+
+// A folder for the records that cannot be written keeps it from switching, not from
+// telling how the station is and bringing it back.
+func TestReleaseWithoutAPlaceForItsRecords(t *testing.T) {
+	s := newStation(t)
+	evidence := s.evidence(built.update, built.next)
+	s.write("records", "somebody's notes")
+	out, err := s.release("", 30, "--evidence", evidence, "apply")
+	if err == nil {
+		t.Error("switched without a record")
+	}
+	s.expect(out, "记录目录写不进去", s.records, "正式站没有动，运行的是 "+built.old[:8])
+	if err := os.Remove(s.records); err != nil {
 		t.Fatal(err)
 	}
-	s.expectLive(built.next)
+
+	if _, err := s.release("bootout hub 1", 30, "--evidence", evidence, "apply"); err == nil {
+		t.Fatal("the script was not killed")
+	}
+	folder, _ := s.record()
+	for _, one := range []string{folder, s.records} {
+		if err := os.Chmod(one, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(one, 0o700) })
+	}
+	if out, err = s.release("", 30, "--evidence", evidence, "apply"); err == nil {
+		t.Error("switched without a record")
+	}
+	s.expect(out, "记录目录写不进去", s.records, "正式站已经拉起来，运行的是 "+built.old[:8])
+	s.expectLive(built.old)
+}
+
+// How long a service takes that was told to stop. The Hub goes on answering while
+// it tells Feishu its last words, so it looks well until the moment it is gone.
+const (
+	goneAtOnce    = ""
+	answersFirst  = `kill "$pid"` + "\n"
+	registeredYet = "sleep 0.3\n"
+)
+
+func (s *station) stopsSlowly(where string, seconds int) {
+	s.Helper()
+	if where != goneAtOnce {
+		s.write("fake/launchctl", strings.Replace(fakeLaunchctl, "\t\t\t"+where, fmt.Sprintf("\t\t\tsleep %d\n\t\t\t", seconds)+where, 1))
+	}
+}
+
+// Ctrl-C reaches the whole process group, and launchd has taken the order by then.
+// The station must not stay down, however long a service takes to go.
+func TestReleaseInterruptedLeavesTheStationUp(t *testing.T) {
+	const kept, taken = "还是换之前的那一版", "就是要换的那一版"
+	for _, tc := range []struct {
+		at, with, slow string
+		wait, seconds  int // what the site allows for coming up, and how long a stop takes
+		running, which string
+	}{
+		{"before bootout hub 1", "INT", goneAtOnce, 30, 0, built.old, kept},
+		{"bootout node 1", "INT", answersFirst, 30, 4, built.old, kept},
+		{"bootout node 1", "HUP", registeredYet, 30, 4, built.old, kept},
+		{"bootout hub 1", "INT", goneAtOnce, 30, 0, built.old, kept},
+		{"bootout hub 1", "INT", answersFirst, 30, 4, built.old, kept},
+		{"bootout hub 1", "TERM", registeredYet, 5, 12, built.old, kept},
+		{"bootstrap hub 1", "INT", goneAtOnce, 30, 0, built.next, taken},
+		{"bootstrap node 1", "HUP", goneAtOnce, 30, 0, built.next, taken},
+	} {
+		t.Run(tc.at+" "+tc.with+" "+strings.TrimSpace(tc.slow), func(t *testing.T) {
+			s := newStation(t)
+			s.interrupt, s.with = tc.at, tc.with
+			s.stopsSlowly(tc.slow, tc.seconds)
+			evidence := s.evidence(built.newer, built.next)
+			out, err := s.release("", tc.wait, "--evidence", evidence, "apply")
+			if err == nil {
+				t.Fatal("the script was not interrupted")
+			}
+			s.expect(out, "换到一半断了：收到信号", "运行的是 "+tc.running[:8])
+			if strings.Contains(s.calls(), "bootstrap") {
+				s.expect(out, "正式站已经拉起来", tc.which)
+			} else {
+				s.expect(out, "正式站没有动")
+			}
+			time.Sleep(time.Duration(tc.seconds+1) * time.Second) // whatever was on its way down is down by now
+			s.expectLive(tc.running)
+			if _, record := s.record(); record["phase"] != "failed" {
+				t.Errorf("the station is up, and the record says %v", record["phase"])
+			}
+			s.interrupt = ""
+			if _, err := s.release("", 30, "--evidence", evidence, "apply"); err != nil {
+				t.Fatal(err)
+			}
+			s.expectLive(built.next)
+		})
+	}
 }
 
 func TestReleaseWaitsForWork(t *testing.T) {
