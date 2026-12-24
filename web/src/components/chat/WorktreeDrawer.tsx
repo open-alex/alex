@@ -347,6 +347,7 @@ export function WorktreeDrawer({
         {!nothingFits && !!diff?.ahead_count && <div>{t`副本里有 ${diff.ahead_count} 个提交，只带回内容，不带提交记录。`}</div>}
         {less.length > 0 && <Names label={t`会从你的目录里删掉这 ${less.length} 个：`} names={less} />}
         {!!diff?.both?.length && <Names label={t`你的目录里也改过，改的不是同一处，会合到一起：`} names={diff.both} />}
+        {!!diff?.merged?.length && <Names label={t`你的目录里也改了同一处，这条对话已经和你的版本合过，会换成合好的样子：`} names={diff.merged} />}
         {clash.length > 0 && <Names label={t`这些不放，你的文件不动，副本也先留着：`} names={clash.map((name) => diff?.why?.[name] ? t`${name}：${diff.why[name]}` : name)} />}
         {clash.length > 0 && <div>{t`可以在这条对话里让它处理好，再放一次。`}</div>}
         {copyGoes && !keepDir && goesWithIt}

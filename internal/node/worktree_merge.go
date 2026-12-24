@@ -295,6 +295,7 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, seen stri
 			return res, err
 		}
 		res.Files, res.Both, res.Less = s.going()
+		res.Merged = s.merged()
 	}
 	if !keep {
 		rec.done(ctx, s, commits, itsGit, before, &res)

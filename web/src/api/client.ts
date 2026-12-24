@@ -482,6 +482,8 @@ export interface WorktreeDiffResponse {
   goes?: number;
   /** Changed in both places, and both changes can stay. */
   both?: string[];
+  /** Changed in the same place, and the conversation has put the two together: that takes the place of the owner's. */
+  merged?: string[];
   /** Do not go: the owner's directory has something else there. */
   clash?: string[];
   /** Why, by file. */

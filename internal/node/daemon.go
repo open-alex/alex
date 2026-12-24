@@ -845,6 +845,8 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		}
 		wt := cmp.Or(own.WorktreePath, filepath.Join(d.cfg.NodeDir, "worktrees", string(p.SessionID)))
 		var places []string
+		var stuck []string
+		var theirs []Change
 		if p.ResumeRef != "" || own.WorktreePath != "" {
 			places = append(places, wt)
 		}
@@ -895,6 +897,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			owners = cwd
 			cwd = own.inside(ctx, cwd)
 			scopes, inCopy = own.apart(scopes)
+			scopes = append(scopes, d.theirs(p.SessionID)) // for good: a program that runs on only knows those it began with
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath})
 		}
 		where = tellWhere(p, cwd, owners, since)
@@ -902,7 +905,17 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			if err := d.changesEnd(ctx, p.SessionID, true); err != nil {
 				Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, p.SessionID, err)
 			}
-			if err := d.changesBegin(ctx, p.SessionID, cmp.Or(worktreePath, root)); err != nil {
+			if worktreePath != "" {
+				dir := d.theirs(p.SessionID)
+				if err = errors.Join(os.RemoveAll(dir), os.MkdirAll(dir, 0o700)); err == nil && place == wt {
+					stuck, theirs, err = own.shows(ctx, dir)
+				}
+				if err != nil {
+					Log.Printf("%q cannot show %s what does not go back: %v", d.cfg.NodeName, p.SessionID, err)
+				}
+				where += tellTheirs(stuck, dir)
+			}
+			if err := d.changesBegin(ctx, p.SessionID, cmp.Or(worktreePath, root), theirs...); err != nil {
 				fail(say.Errorf("看不清目录里有哪些改动，这一轮没有开始，原因是「%s」", inGitsWords(err)))
 				return
 			}

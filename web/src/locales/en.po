@@ -1699,8 +1699,12 @@ msgid "你的目录"
 msgstr "Your directory"
 
 #: src/components/chat/WorktreeDrawer.tsx
+msgid "你的目录里也改了同一处，这条对话已经和你的版本合过，会换成合好的样子："
+msgstr "The same place has changed in your directory too. This conversation has merged your version in, and the merged file takes its place:"
+
+#: src/components/chat/WorktreeDrawer.tsx
 msgid "你的目录里也改过，改的不是同一处，会合到一起："
-msgstr "You changed these in your directory too, but in other places. Both changes are kept:"
+msgstr "These have changed in your directory too, but in other places. Both changes are kept:"
 
 #: src/components/chat/ModelRefused.tsx
 msgid "你的账号在 {name} 里用不了「{model}」这个模型，这一轮没有做。"

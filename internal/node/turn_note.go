@@ -43,6 +43,8 @@ type turnNote struct {
 	Ignored []string               // files, and directories with all that is in them, Git did not look at
 	Dirs    []string               // directories with no file Git would keep
 	Left    map[string]fs.FileMode // as Modes, of the changed files after the turn
+	Theirs  []Change               // what the owner had made of his files when it began, if some did not go back, see theirs
+	Met     bool                   // the turn has put some of them together with its own
 }
 
 type why string

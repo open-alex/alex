@@ -77,12 +77,13 @@ type WorktreeDiff struct {
 	Shared       bool               `json:"shared,omitempty"`    // others worked in the same directory meanwhile
 
 	// Of a copy, and what putting it back does.
-	Goes  int               `json:"goes"`            // so many files
-	Both  []string          `json:"both,omitempty"`  // the owner has changed them as well, and both changes stay
-	Clash []string          `json:"clash,omitempty"` // they do not go
-	Why   map[string]string `json:"why,omitempty"`   // each of those, in words
-	Less  []string          `json:"less,omitempty"`  // files of the owner's that are gone then
-	Key   string            `json:"key,omitempty"`   // to agree to all this
+	Goes   int               `json:"goes"`             // so many files
+	Both   []string          `json:"both,omitempty"`   // the owner has changed them as well, and both changes stay
+	Merged []string          `json:"merged,omitempty"` // he had changed them in the same place, and the conversation has put the two together
+	Clash  []string          `json:"clash,omitempty"`  // they do not go
+	Why    map[string]string `json:"why,omitempty"`    // each of those, in words
+	Less   []string          `json:"less,omitempty"`   // files of the owner's that are gone then
+	Key    string            `json:"key,omitempty"`    // to agree to all this
 
 	left   *remains // for AddLosses
 	unsure error
@@ -93,12 +94,13 @@ type WorktreeMergeResult struct {
 	SessionID    string            `json:"session_id"`
 	WorktreePath string            `json:"worktree_path"`
 	RepoRoot     string            `json:"repo_root"`
-	Files        []string          `json:"files,omitempty"` // put back
-	Both         []string          `json:"both,omitempty"`  // of these, changed on both sides
-	Less         []string          `json:"less,omitempty"`  // of these, the owner has them no more
-	Aside        string            `json:"aside,omitempty"` // where the ones they took the place of are
-	Left         []string          `json:"left,omitempty"`  // not put back
-	Why          map[string]string `json:"why,omitempty"`   // each of those, in words
+	Files        []string          `json:"files,omitempty"`  // put back
+	Both         []string          `json:"both,omitempty"`   // of these, changed on both sides
+	Merged       []string          `json:"merged,omitempty"` // of these, changed in the same place and put together by the conversation
+	Less         []string          `json:"less,omitempty"`   // of these, the owner has them no more
+	Aside        string            `json:"aside,omitempty"`  // where the ones they took the place of are
+	Left         []string          `json:"left,omitempty"`   // not put back
+	Why          map[string]string `json:"why,omitempty"`    // each of those, in words
 	Commits      int               `json:"commits,omitempty"`
 	Cleaned      bool              `json:"cleaned"`
 	Problem      string            `json:"problem,omitempty"` // why the directory is still there
