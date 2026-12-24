@@ -1144,6 +1144,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"cache_write":    ev.CacheWrite,
 			"output_tokens":  ev.OutputTokens,
 			"context_tokens": ev.ContextTokens,
+			"context_window": ev.ContextWindow,
 			"cost_usd":       ev.CostUSD,
 			"prefix_reused":  ev.PrefixReused,
 		})

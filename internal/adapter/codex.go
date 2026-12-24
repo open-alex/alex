@@ -502,6 +502,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 						OutputTokens:  outTok,
 						PrefixReused:  cached > 0,
 						ContextTokens: inTok,
+						ContextWindow: int64FromAny(tu["modelContextWindow"]),
 					})
 				}
 			}

@@ -616,6 +616,7 @@ type UsageEvent struct {
 	CacheWriteTokens  int64
 	OutputTokens      int64
 	ContextTokens     int64 // what the last call had to read, 0 if not known; the others are sums
+	ContextWindow     int64 // the most the model takes, 0 if not known
 	CostUSD           float64
 	PrefixReused      bool
 	CreatedAt         time.Time

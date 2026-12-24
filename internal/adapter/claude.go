@@ -180,6 +180,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var gotResult, noModel bool
 	var spoken numbering
 	var given int64             // what the last call had to read
+	var answered string         // the model that did
 	var answers []string        // Claude speaks again once a command in the background is done
 	behind := map[string]bool{} // those commands
 	var again bool              // it has begun to
@@ -267,7 +268,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			}
 			if msg, ok := raw["message"].(map[string]any); ok {
 				if usage, ok := msg["usage"].(map[string]any); ok && parent == "" {
-					given = cmp.Or(int64FromAny(usage["input_tokens"])+int64FromAny(usage["cache_creation_input_tokens"])+int64FromAny(usage["cache_read_input_tokens"]), given)
+					if n := int64FromAny(usage["input_tokens"]) + int64FromAny(usage["cache_creation_input_tokens"]) + int64FromAny(usage["cache_read_input_tokens"]); n > 0 {
+						given = n
+						answered, _ = msg["model"].(string)
+					}
 				}
 				if arr, ok := msg["content"].([]any); ok {
 					for _, item := range arr {
@@ -364,6 +368,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					OutputTokens: outTok,
 					// Without calls of its own to go by, it was one call.
 					ContextTokens: cmp.Or(given, inTok+ccTok+crTok),
+					ContextWindow: claudeWindow(raw, answered),
 					CostUSD:       cost,
 					PrefixReused:  crTok > 0,
 				})

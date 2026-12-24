@@ -295,7 +295,7 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 }
 
 // GetThreadUsageSummary aggregates usage_events for a session (falling back to thread_id if sessionID is empty)
-// and computes context occupancy against an inferred model context window.
+// and computes context occupancy against the context window the executor reported, or an inferred one.
 func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.ThreadID, sessionID domain.SessionID, model string) (SessionUsageSummary, error) {
 	sum := SessionUsageSummary{
 		ContextWindow: inferContextWindow(model),
@@ -305,10 +305,10 @@ func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.Threa
 		arg   string
 	)
 	if sessionID != "" {
-		query = `SELECT harness, ` + inclusiveInputSQL + `, cached_input_tokens, output_tokens, cost_usd, context_tokens FROM usage_events WHERE session_id = ? ORDER BY created_at ASC`
+		query = `SELECT harness, ` + inclusiveInputSQL + `, cached_input_tokens, output_tokens, cost_usd, context_tokens, context_window, model FROM usage_events WHERE session_id = ? ORDER BY created_at ASC`
 		arg = string(sessionID)
 	} else if threadID != "" {
-		query = `SELECT harness, ` + inclusiveInputSQL + `, cached_input_tokens, output_tokens, cost_usd, context_tokens FROM usage_events WHERE thread_id = ? ORDER BY created_at ASC`
+		query = `SELECT harness, ` + inclusiveInputSQL + `, cached_input_tokens, output_tokens, cost_usd, context_tokens, context_window, model FROM usage_events WHERE thread_id = ? ORDER BY created_at ASC`
 		arg = string(threadID)
 	} else {
 		return sum, nil
@@ -323,14 +323,17 @@ func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.Threa
 	allCodex := true
 	monotonic := true
 	var prevIn, lastIn, lastCached, lastOut, given int64
+	windows := map[string]int64{} // by model
+	var used string
 
 	for rows.Next() {
 		var harness string
-		var inTok, cached, outTok int64
+		var inTok, cached, outTok, window int64
 		var cost float64
-		if err := rows.Scan(&harness, &inTok, &cached, &outTok, &cost, &given); err != nil {
+		if err := rows.Scan(&harness, &inTok, &cached, &outTok, &cost, &given, &window, &used); err != nil {
 			return sum, err
 		}
+		windows[used] = cmp.Or(window, windows[used])
 		if harness != string(domain.HarnessCodex) {
 			allCodex = false
 		}
@@ -370,6 +373,7 @@ func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.Threa
 	if sum.InputTokens > 0 {
 		sum.CacheHitRate = clamp01(float64(sum.CachedInputTokens) / float64(sum.InputTokens))
 	}
+	sum.ContextWindow = cmp.Or(windows[used], sum.ContextWindow)
 	if sum.ContextWindow > 0 {
 		sum.ContextRatio = clamp01(float64(sum.LatestInputTokens) / float64(sum.ContextWindow))
 	}
