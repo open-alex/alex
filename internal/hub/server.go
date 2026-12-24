@@ -315,6 +315,7 @@ type SendRequest struct {
 	controlNotice        string
 	coordinator          bool
 	title                string // for a conversation this begins, when its first sentence says little about it
+	program              bool   // it came over HTTP, and not from the owner's page
 	placed               bool   // it was not said in the conversation itself, but Alex or the owner put it there. Its tier is its own
 	observedProject      store.HostedProject
 	coalesceKey          string
@@ -547,10 +548,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			if reqHarness == "" && rtCfg.DefaultHarness != "" {
 				reqHarness = domain.HarnessKind(rtCfg.DefaultHarness)
 			}
-			if reqNodeName == "" && len(req.Labels) == 0 {
 			if reqNodeName == "" {
 				among = whereWilling(ctx, h, among, reqHarness, req.PermissionMode)
 			}
+			if reqNodeName == "" && len(req.Labels) == 0 {
 				reqNodeName = string(defaultNode(ctx, h, req.CWD, reqHarness, among))
 			}
 		}
@@ -587,10 +588,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		}
 	}
 	effort = canonicalEffort(effort)
-
 	if tierUsed == "" && priorSess != nil && harness == priorSess.Harness && model == priorSess.Model && effort == priorSess.Effort {
 		tierUsed = priorSess.Tier // the others there can still take over, though it goes on in a new session
 	}
+
 	var th domain.Thread
 	if req.ThreadID != "" {
 		th, err = h.store.GetThread(ctx, req.ThreadID)

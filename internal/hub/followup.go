@@ -791,7 +791,7 @@ func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool
 			return res, done, err
 		}
 		if f.Status == store.FollowupUnsent {
-			if err = resend(ctx, h, f.ID); err == nil {
+			if err = resend(ctx, h, f.ID, h.verifiedOwner(ctx, req.ownerBinding)); err == nil {
 				f, err = h.store.FollowupBy(ctx, f.ID, "")
 			}
 		}
@@ -850,6 +850,7 @@ func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool
 		return SendResult{}, false, err
 	}
 	req.ThreadID, req.message = m.ThreadID, m.ID
+	fromOutside(ctx, h, req)
 	return SendResult{}, false, nil
 }
 
@@ -1046,7 +1047,8 @@ func changeFollowup(ctx context.Context, h *Hub, id string, from []string, chang
 }
 
 // resend sends what was given back. How the last turn ended does not matter now.
-func resend(ctx context.Context, h *Hub, id string) error {
+// A program that does so gets no more for it than for words of its own.
+func resend(ctx context.Context, h *Hub, id string, page bool) error {
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if errors.Is(err, sql.ErrNoRows) {
 		return errFollowupGone
@@ -1066,6 +1068,10 @@ func resend(ctx context.Context, h *Hub, id string) error {
 	}
 	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupUnsent}, func(f *store.Followup) {
 		f.Status, f.Why, f.Past, f.Narrower = store.FollowupHeld, "", "", false
+		if req := unpack(*f); !page {
+			req.placed, req.PermissionMode = true, stepTier(ctx, h, store.MissionMailboxItem{ThreadID: f.ThreadID, Permission: least(req.PermissionMode, h.defaultTier(ctx))})
+			f.Request = pack(req)
+		}
 		if !busy {
 			f.Past = last.Item.ID
 		}
@@ -1076,7 +1082,7 @@ func resend(ctx context.Context, h *Hub, id string) error {
 }
 
 // drop takes a sentence back that has not gone out.
-func drop(ctx context.Context, h *Hub, id string) error {
+func drop(ctx context.Context, h *Hub, id string, _ bool) error {
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if err == nil {
 		var release func()
@@ -1106,9 +1112,9 @@ func whereSaid(ctx context.Context, h *Hub, number string) (domain.ThreadID, err
 }
 
 func followupHandlers(h *Hub, mux *http.ServeMux) {
-	answer := func(do func(context.Context, *Hub, string) error) http.HandlerFunc {
+	answer := func(do func(context.Context, *Hub, string, bool) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			if err := do(r.Context(), h, r.PathValue("id")); err != nil {
+			if err := do(r.Context(), h, r.PathValue("id"), h.ownerWorkspace(r)); err != nil {
 				http.Error(w, failureReason(r.Context(), h, err), http.StatusConflict)
 				return
 			}

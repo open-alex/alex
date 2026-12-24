@@ -63,37 +63,56 @@ func keptTier(ctx context.Context, h *Hub, id domain.ThreadID) (domain.Permissio
 
 // widens refuses a sentence that brings a wider tier than it would get without,
 // unless it comes from the owner's page. A program can send one too, in the
-// middle of its own turn. It has to be known by then which conversation it is for.
+// middle of its own turn, so that what a conversation is in is not enough. It has
+// to be known by then which conversation it is for.
 func widens(ctx context.Context, h *Hub, req SendRequest) error {
 	asked := req.PermissionMode
 	req.PermissionMode = ""
-	if asked == "" || req.ownerBinding == webOwner || req.missionItemID != "" || !narrower(tierOf(ctx, h, req), asked) {
+	without := tierOf(ctx, h, req)
+	if req.program {
+		without = lesser(without, h.defaultTier(ctx))
+	}
+	if asked == "" || req.ownerBinding == webOwner || req.missionItemID != "" || !narrower(without, asked) {
 		return nil
 	}
 	return refusal(say.T("放宽权限只能在网页上选：新对话看设置，已有的对话看它的输入框旁边"))
+}
+
+// fromOutside is for what a program says in a conversation. Nobody sees there what
+// that one is in, so it has no more than the settings either.
+func fromOutside(ctx context.Context, h *Hub, req *SendRequest) {
+	if req.program && req.ThreadID != "" {
+		req.placed = true
+		req.PermissionMode = turnTier(ctx, h, *req, h.now())
+	}
 }
 
 // keepTier has a conversation go on with its tier when the settings change. Only
 // a tier that the owner picks in the conversation itself turns it, and that counts
 // from the moment he says it: a sentence that waited has done so already. picked
 // is what the sentence brought, and req has what it gets.
+//
+// Full access for the sentence that a conversation begins with is for that one
+// alone. What comes after it goes by the settings.
 func keepTier(ctx context.Context, h *Hub, req SendRequest, picked domain.PermissionMode, id domain.ThreadID) error {
 	if req.switchedFrom != "" { // that turn goes on in the tier it began with
 		return nil
 	}
-	mine := picked != "" && req.ownerBinding == webOwner && !req.placed && req.followup == "" && req.missionItemID == ""
+	tier := domain.NormalizePermissionMode(req.PermissionMode)
+	once := tier == domain.PermBypass && (req.ThreadID == "" || beganWith(ctx, h, id, req.message))
+	mine := picked != "" && req.ownerBinding == webOwner && !req.placed && req.followup == "" && req.missionItemID == "" && !once
 	if kept, err := keptTier(ctx, h, id); !mine && (err != nil || kept != "") {
 		return nil
 	}
-	tier := domain.NormalizePermissionMode(req.PermissionMode)
-	if req.ThreadID != "" {
-		was := tierOf(ctx, h, SendRequest{ThreadID: id})
-		if !mine { // begun before conversations kept their tier
-			tier = was
-		} else if !narrower(was, tier) {
-			if err := noteNarrowed(ctx, h, id); err != nil {
-				return err
-			}
+	switch was := tierOf(ctx, h, SendRequest{ThreadID: id}); {
+	case once:
+		tier = h.defaultTier(ctx)
+	case req.ThreadID == "":
+	case !mine: // begun before conversations kept their tier
+		tier = was
+	case !narrower(was, tier):
+		if err := noteNarrowed(ctx, h, id); err != nil {
+			return err
 		}
 	}
 	return h.store.SetSystemState(ctx, tierKey(id), string(tier))
@@ -277,25 +296,6 @@ func noWider(ctx context.Context, h *Hub, from domain.Session, to domain.ThreadI
 	return lesser(from.PermissionMode, tierOf(ctx, h, SendRequest{ThreadID: to}))
 }
 
-func lesser(a, b domain.PermissionMode) domain.PermissionMode { return domain.Narrower(a, b) }
-
-// narrower tells whether a permission allows less than another one.
-func narrower(a, b domain.PermissionMode) bool {
-	return domain.Narrower(a, b) != domain.NormalizePermissionMode(b)
-}
-
-// These stand in the place of a tier when a session does not work by one.
-const (
-	tierGranted = "granted" // the device goes by its own grant
-	tierUnknown = "unknown" // its Alex is too old to know auto and takes it for ask
-)
-
-// noteTier keeps what a program really works with where that is not the tier it
-// was asked for. says is nil when the device does not report it.
-func noteTier(ctx context.Context, h *Hub, sess domain.Session, says *domain.PermissionMode) error {
-	now := ""
-	switch {
-	case says == nil && sess.PermissionMode == domain.PermAuto:
 // stepTier is the tier for a step that Alex takes by itself: a wait is over, a check
 // has failed, the next piece of a goal is due. It has no more than the sentence that
 // led to it had, nor than the conversation has by now. What it was last at there does
@@ -318,6 +318,25 @@ func least(tiers ...domain.PermissionMode) (least domain.PermissionMode) {
 	return least
 }
 
+func lesser(a, b domain.PermissionMode) domain.PermissionMode { return domain.Narrower(a, b) }
+
+// narrower tells whether a permission allows less than another one.
+func narrower(a, b domain.PermissionMode) bool {
+	return domain.Narrower(a, b) != domain.NormalizePermissionMode(b)
+}
+
+// These stand in the place of a tier when a session does not work by one.
+const (
+	tierGranted = "granted" // the device goes by its own grant
+	tierUnknown = "unknown" // its Alex is too old to know auto and takes it for ask
+)
+
+// noteTier keeps what a program really works with where that is not the tier it
+// was asked for. says is nil when the device does not report it.
+func noteTier(ctx context.Context, h *Hub, sess domain.Session, says *domain.PermissionMode) error {
+	now := ""
+	switch {
+	case says == nil && sess.PermissionMode == domain.PermAuto:
 		now = tierUnknown
 	case says != nil && *says == "":
 		now = tierGranted
