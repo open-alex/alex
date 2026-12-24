@@ -17,7 +17,8 @@ import (
 )
 
 const (
-	lateAfter  = 2 * time.Minute // before that nobody notices
+	lateAfter  = 2 * time.Minute  // before that nobody notices
+	sayAnew    = 10 * time.Minute // after he stopped something, for saying it in other words
 	newsWords  = 3000
 	nothingNew = "没有新情况" // what a run answers if the owner need not be told
 )
@@ -323,7 +324,7 @@ func tellAwaited(ctx context.Context, h *Hub) {
 			continue
 		}
 		stopped := a.Status == "interrupted"
-		if stopped && !a.Closed { // he may say it anew
+		if stopped && h.now().Sub(a.Ended) < sayAnew {
 			continue
 		}
 		entry, err := h.store.OwnerWord(ctx, a.Message)
@@ -360,28 +361,23 @@ func tellAwaited(ctx context.Context, h *Hub) {
 	}
 }
 
-// moreToCome tells whether something that came of his words goes on by itself after
-// their last turn: a wait, a step in line, or the check and the repair of what they
-// changed. That the mission is open does not matter, for he closes it once he has
-// heard of it. since is that some of this ended after the last answer.
+// moreToCome tells whether the check and the repair of what his words changed go on by
+// themselves after their last turn. since is that something ended after its answer.
 func moreToCome(ctx context.Context, h *Hub, a store.Awaited) (more, since bool, err error) {
-	if since = a.Later.After(a.Ended); a.Ahead || a.Mission == "" {
-		return a.Ahead, since, nil
+	since = a.Later.After(a.Ended)
+	if a.Mission == "" {
+		return false, since, nil
 	}
 	m, _, err := h.store.GetMission(ctx, a.Mission)
 	if err != nil {
 		return false, false, err
 	}
 	c, err := h.store.Control(ctx, a.Mission)
-	if err != nil || c.Thread != a.Thread || c.Revision != m.CurrentRevisionNo {
+	if err != nil || c.Command != a.Turn || c.Revision != m.CurrentRevisionNo {
 		return false, since, err
 	}
-	active := m.Status == domain.MissionActive
-	if active && !controlHeld(c, h.now()) && (c.Job != nil && c.Phase == "working" || slices.Contains([]string{"checking", "repairing", "closing"}, c.Phase)) {
-		return true, since, nil
-	}
-	// A new turn does away with what was checked before.
-	return false, since || len(c.Evidence) > 0 && (active || c.Command == "" || c.Command == a.Turn), nil
+	more = m.Status == domain.MissionActive && !controlHeld(c, h.now()) && (c.Job != nil && c.Phase == "working" || slices.Contains([]string{"checking", "repairing", "closing"}, c.Phase))
+	return more, since || len(c.Evidence) > 0, nil
 }
 
 // overWords says that it is over. The answer is where he asked, and on the page.

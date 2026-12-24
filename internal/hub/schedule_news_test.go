@@ -323,17 +323,12 @@ func eachOfHisWords(t *testing.T, goal bool) {
 	second := mac.dispatched(2)
 	asks(t, h, second, await)
 	told("测试都通过") // although something else goes on there
-	if goal {     // then all he says belongs to it, see AwaitedTurns
-		answers(second, "手册理好了")
-		waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), domain.ThreadID(tid)) }, "all of it to be over")
-		told("测试都通过", "手册理好了")
-		return
-	}
-	say("顺便看看磁盘", tid)
+	say("三天后把日志整理一下", tid)
 	answers(second, "手册理好了")
 	third := mac.dispatched(3)
 	told("测试都通过", "手册理好了")
-	answers(third, "磁盘还够")
+	asks(t, h, third, map[string]any{"action": "wait", "until": "time", "seconds": 3 * 24 * 3600, "then": "整理日志"})
+	answers(third, "好，三天后整理")
 	waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), domain.ThreadID(tid)) }, "all of it to be over")
 	tick()
 	told("测试都通过", "手册理好了")
@@ -454,6 +449,17 @@ func TestDoneComesWhileTheGoalIsOpen(t *testing.T) {
 			r.later(3, 50*time.Second)
 			return r.running()
 		}},
+		{"it waits longer", func(r *awayRig, feishu bool) SendResult {
+			res := r.speaks(feishu, "", "过两分钟接着跑测试，跑完告诉我")
+			r.asks(res, tell)
+			r.asks(res, map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "接着跑测试"})
+			r.answers(res, "好的，过两分钟接着跑。")
+			more := r.speaks(feishu, res.ThreadID, "再晚一小时")
+			r.asks(more, map[string]any{"action": "extend_wait", "seconds": 3600})
+			r.answers(more, "好的，一小时后再跑。")
+			r.later(5, 13*time.Minute)
+			return r.running()
+		}},
 		{"with a goal", func(r *awayRig, feishu bool) SendResult {
 			res := r.speaks(feishu, "", "把登录页的测试修好，做完告诉我")
 			r.asks(res, map[string]any{"action": "goal", "goal": "登录页的测试全部通过"})
@@ -509,6 +515,58 @@ func TestDoneComesWhileTheGoalIsOpen(t *testing.T) {
 	}
 }
 
+// told lists what he wanted to hear of and what became of that.
+func (r *awayRig) told() (out []string) {
+	r.Helper()
+	rows, err := r.h.store.Reader().Query(`SELECT o.status||' '||COALESCE(m.content,'') FROM outbox o LEFT JOIN messages m ON m.id=json_extract(o.payload_json,'$.say') WHERE o.idempotency_key LIKE 'notice-job-%' ORDER BY o.rowid`)
+	if err != nil {
+		r.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			r.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// He goes on talking right after the answer. What he hears of is that answer, and what he
+// says next does not hold it up, though that lasts for days.
+func TestDoneIsAboutThoseWords(t *testing.T) {
+	for _, goal := range []bool{false, true} {
+		for _, feishu := range []bool{false, true} {
+			t.Run(fmt.Sprintf("goal %v/Feishu %v", goal, feishu), func(t *testing.T) {
+				r := started(t)
+				r.private(!feishu)
+				res := r.speaks(feishu, "", "把登录页负责到底")
+				if goal {
+					r.asks(res, map[string]any{"action": "goal", "goal": "登录页上线"})
+				}
+				r.answers(res, "先做到这里。")
+				r.later(2, time.Minute)
+				res = r.speaks(feishu, res.ThreadID, "把测试跑一遍，跑完告诉我")
+				r.asks(res, map[string]any{"action": "tell_when_done"})
+				r.answers(res, "测试跑完了，都通过。")
+				next := r.speaks(feishu, res.ThreadID, "看看磁盘，三天后再看一次")
+				want := []string{"sent 测试跑完了，都通过。"}
+				r.later(3, time.Minute)
+				if got := r.told(); !slices.Equal(got, want) {
+					t.Fatalf("%q", got)
+				}
+				r.asks(next, map[string]any{"action": "wait", "until": "time", "seconds": 3 * 24 * 3600, "then": "看看磁盘"})
+				r.answers(next, "磁盘还剩 40%。")
+				r.later(3, time.Hour)
+				if got := r.told(); !slices.Equal(got, want) {
+					t.Errorf("%q", got)
+				}
+			})
+		}
+	}
+}
+
 // hosted makes the folder of the device a project whose changes are checked and
 // committed.
 func (r *awayRig) hosted() {
@@ -525,20 +583,30 @@ func (r *awayRig) hosted() {
 // What he changed is checked, repaired, checked again and committed, all by itself. It
 // is over after that, and the last answer does not say so.
 func TestDoneWaitsForTheCheck(t *testing.T) {
-	for _, feishu := range []bool{false, true} {
+	for _, from := range []string{"the page", "Feishu", "Feishu, where the answer rings"} {
+		feishu, card := from != "the page", from == "Feishu"
 		for _, passes := range []bool{true, false} {
-			t.Run(fmt.Sprintf("Feishu %v/passes %v", feishu, passes), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/passes %v", from, passes), func(t *testing.T) {
 				r := started(t)
 				r.hosted()
+				cfg := r.h.GetFeishuConfig(t.Context())
+				cfg.ShowProcess = &card
+				if _, err := r.h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
+					t.Fatal(err)
+				}
 				var res SendResult
 				if feishu {
-					res = r.speaks(true, "", "把登录页的测试修好，做完告诉我")
+					res = r.dm("om_ask", "把登录页的测试修好，做完告诉我")
 				} else {
 					res = speak(t, r.h, "/api/v1/intake/send", map[string]string{"prompt": "把登录页的测试修好，做完告诉我"}, viaLocal)
 				}
 				r.asks(res, map[string]any{"action": "goal", "goal": "登录页的测试全部通过"})
 				r.asks(res, map[string]any{"action": "tell_when_done"})
 				mid := mustThread(t, r.h, res.ThreadID).MissionID
+				turn, err := r.h.store.SpokenTurn(t.Context(), res.SessionID)
+				if err != nil {
+					t.Fatal(err)
+				}
 				changed := func(res SendResult, before, after, text string) {
 					t.Helper()
 					r.device(res, protocol.EventAssistantMessage, map[string]any{"text": text})
@@ -563,12 +631,12 @@ func TestDoneWaitsForTheCheck(t *testing.T) {
 				}
 				changed(res, "b", "c", "改好了。")
 				if feishu {
-					r.settled("om_把登录页的测试修好，做完告诉我", "改好了。")
+					r.settled("om_ask", "改好了。")
 					c, err := r.h.store.Control(t.Context(), mid) // what he says there is not checked yet
 					if err != nil {
 						t.Fatal(err)
 					}
-					c.Phase, c.CWD, c.AskAt = "checking", hostedRepo, r.now().Add(stallInterval)
+					c.Command, c.Phase, c.CWD, c.AskAt = turn.Command, "checking", hostedRepo, r.now().Add(stallInterval)
 					c.Job = &protocol.ProjectJob{ID: "job", Step: "check", Check: "go-test", Finish: "commit", Change: protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: "b", After: "c"}}
 					if _, err = r.h.store.ChangeControl(t.Context(), mid, store.ControlChange{State: c, Now: r.now()}); err != nil {
 						t.Fatal(err)
@@ -730,6 +798,76 @@ func TestNothingRingsForWhatHeStopped(t *testing.T) {
 	}
 	if got := r.rings(since); len(got) != 0 {
 		t.Errorf("%q", got)
+	}
+}
+
+// He has done away with it before anything came of it, or has set it as a task, which tells
+// what it finds by itself. What he asks afterwards is another matter.
+func TestNothingRingsForWhatHeCalledOff(t *testing.T) {
+	tell, wait := map[string]any{"action": "tell_when_done"}, map[string]any{"action": "wait", "until": "time", "seconds": 7200, "then": "跑测试"}
+	schedule := map[string]any{"action": "schedule", "what": "do", "seconds": 7200, "name": "跑测试", "then": "跑测试"}
+	onPage := func(action string, body func(c store.MissionControl) map[string]any) func(r *awayRig, feishu bool, res SendResult) {
+		return func(r *awayRig, _ bool, res SendResult) {
+			r.asks(res, wait)
+			r.answers(res, "好的，过两小时跑。")
+			r.later(3, time.Minute)
+			mid := mustThread(r.T, r.h, res.ThreadID).MissionID
+			c, err := r.h.store.Control(r.Context(), mid)
+			if err != nil {
+				r.Fatal(err)
+			}
+			if w := r.web("POST", "/api/v1/missions/"+string(mid)+"/"+action, body(c)); w.Code != http.StatusOK {
+				r.Fatal(w.Code, w.Body)
+			}
+		}
+	}
+	for _, c := range []struct {
+		name string
+		off  func(r *awayRig, feishu bool, res SendResult)
+	}{
+		{"stopped", func(r *awayRig, _ bool, res SendResult) { r.stops(res) }},
+		{"cancelled in words", func(r *awayRig, feishu bool, res SendResult) {
+			r.asks(res, wait)
+			r.answers(res, "好的，过两小时跑。")
+			r.later(3, time.Minute)
+			no := r.speaks(feishu, res.ThreadID, "不用了")
+			r.asks(no, map[string]any{"action": "cancel_wait"})
+			r.answers(no, "好，不跑了。")
+		}},
+		{"cancelled on the page", onPage("cancel-wait", func(c store.MissionControl) map[string]any { return map[string]any{"generation": c.Generation} })},
+		{"closed on the page", onPage("workspace", func(c store.MissionControl) map[string]any {
+			return map[string]any{"revision": c.Revision, "action": "complete", "checked": []int{}}
+		})},
+		{"it is a task", func(r *awayRig, _ bool, res SendResult) {
+			r.asks(res, schedule)
+			r.answers(res, "定好了。")
+		}},
+		{"stopped, and then it is a task", func(r *awayRig, feishu bool, res SendResult) {
+			r.stops(res)
+			r.later(1, time.Minute)
+			res = r.speaks(feishu, res.ThreadID, "先别做，过两小时再做")
+			r.asks(res, schedule)
+			r.answers(res, "好，过两小时再做。")
+		}},
+	} {
+		for _, feishu := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/Feishu %v", c.name, feishu), func(t *testing.T) {
+				r := started(t)
+				res := r.speaks(feishu, "", "把测试跑一遍，跑完告诉我")
+				r.asks(res, tell)
+				since := r.calls()
+				c.off(r, feishu, res)
+				r.later(12, time.Minute)
+				r.answers(r.speaks(feishu, res.ThreadID, "现在几点"), "八点。")
+				r.later(12, time.Minute)
+				if got := r.told(); len(got) != 1 || !strings.HasPrefix(got[0], "canceled ") || r.unread(res.ThreadID) {
+					t.Errorf("%q", got)
+				}
+				if got := r.rings(since); !feishu && len(got) != 0 || strings.Contains(strings.Join(got, ""), "有结果了") {
+					t.Errorf("%q", got)
+				}
+			})
+		}
 	}
 }
 
