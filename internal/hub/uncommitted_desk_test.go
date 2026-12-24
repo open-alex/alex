@@ -200,8 +200,15 @@ func (s *site) answer(msg protocol.WireMessage) any {
 	case protocol.MethodAskOnce:
 		var q protocol.AskOnceParams
 		_ = json.Unmarshal(msg.Params, &q)
+		text := ""
 		if s.small != nil {
-			return protocol.AskOnceResult{Text: s.small(q.Prompt)}
+			text = s.small(q.Prompt)
+		}
+		if text == "" && strings.Contains(q.Prompt, "messages_in_order") {
+			text = `{"choice":"commit","sure":0.99}` // he has said nothing against it
+		}
+		if text != "" {
+			return protocol.AskOnceResult{Text: text}
 		}
 	case protocol.MethodTurnUndo:
 		var q protocol.TurnUndoRequest

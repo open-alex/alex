@@ -91,7 +91,7 @@ test("模型页写明起标题时话会发给谁，没有合适的也说清", as
   await expect(row).toContainText("新对话会用它起标题");
   await cheap({ harness: "codex", model: "gpt-big" }, { harness: "fake", model: "small-one" });
   await page.reload();
-  await expect(row.getByText(/^起标题时，你在新对话里说的头三句和回答的开头会发给 .+ · small-one$/)).toBeVisible();
+  await expect(row.getByText(/^起标题时，你在新对话里说的头三句和回答的开头会发给 .+ · small-one。Alex 替项目提交前，你就那处改动说过的话、回答的开头.+也会发给它/)).toBeVisible();
   await capture(page, "who-names");
   await cheap({ harness: "codex", model: "gpt-big" });
   await page.reload();

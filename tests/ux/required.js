@@ -62,7 +62,7 @@ export default class RequiredFlows {
       "mission-recovery.spec.js": 2,
       "delivery.spec.js": 4,
       "hosted.spec.js": 5,
-      "uncommitted.spec.js": 10,
+      "uncommitted.spec.js": 11,
       "audit.spec.js": 5,
       "activity.spec.js": 6,
       "discovery.spec.js": 4,

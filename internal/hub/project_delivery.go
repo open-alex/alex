@@ -55,6 +55,9 @@ func (h *Hub) observeProject(ctx context.Context, req SendRequest, th domain.Thr
 		return project // what it did goes on record, and nothing is promised of it
 	}
 	p.LedgerBlock += "\n本项目由 Alex 托管。开工时简短说明本轮目标和下一步，换阶段时说清已确认的结果。完成改动和针对性测试后结束本轮，设备会独立运行 " + project.Check + " 并回读结果。浏览器和需要网络的测试由设备执行，补好断言即可，无需自行启动服务、请求外部权限或读取设备私有目录。不得自行提交、推送、部署、改权限或重启服务。"
+	if project.Finish != "verify" {
+		p.LedgerBlock += "检查通过后由 Alex 提交。本人说了先别提交的，会留着等他开口，你照常收尾。"
+	}
 	if u != nil && u.Hold == store.HoldFailed && c.Phase != "repairing" {
 		for _, ev := range c.Evidence {
 			if ev.Step == "独立检查" && !ev.Passed {
@@ -116,7 +119,8 @@ func (h *Hub) pollProjectJob(ctx context.Context, mid domain.MissionID, c store.
 	for until := time.Now().Add(commitPatience); ; {
 		r, ok := jobDue(ctx, h, mid, c)
 		if ok && r.Status == "" {
-			if c, ok = titled(ctx, h, mid, c); ok {
+			c, ok = titled(ctx, h, mid, c)
+			if ok = ok && (c.Job.Step != "integrate" || letCommit(ctx, h, mid, c)); ok {
 				r, ok = askJob(ctx, h, c)
 			}
 		}
@@ -233,16 +237,21 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 	var next *store.MissionMailboxItem
 	switch {
 	case r.Status == "passed" && q.Step == "check" && q.Finish != "verify":
-		if h.store.SetSystemState(ctx, jobKey(q.ID), string(mid)) != nil {
-			return // and ask again
-		}
-		q.Step = "integrate"
-		c.Rest(now, fresh)
 		if r.BinaryHash != "" {
 			build := r
 			build.Summary = r.Commit + " · " + r.BinaryHash
 			recordEvidence(&c, "构建", build, now)
 		}
+		g, last, ok := mayCommit(ctx, h, c)
+		if !ok {
+			return // and ask again
+		}
+		if g.kept || g.lost {
+			awaitWord(ctx, h, mid, c, g, last)
+			return
+		}
+		q.Step = "integrate"
+		c.Rest(now, fresh)
 	case r.Status == "passed" && q.Step == "integrate" && q.Finish == "staging":
 		q.Step = "release"
 		u.Files = nil // they are committed, and go on from there

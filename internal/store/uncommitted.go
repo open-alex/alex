@@ -27,14 +27,16 @@ type Uncommitted struct {
 	Threads  []domain.ThreadID      `json:"threads,omitempty"` // where they were changed, the last one last
 	Revision int                    `json:"revision"`          // the version of the goal they were changed for
 	Hold     Hold                   `json:"hold,omitempty"`
-	Why      string                 `json:"why,omitempty"`    // the same for the owner
-	Look     bool                   `json:"look,omitempty"`   // they may be different by now, so look first
-	Ask      []string               `json:"ask,omitempty"`    // files that are committed only if the owner says so
-	Raised   bool                   `json:"raised,omitempty"` // by the check, for what these files were then. It asks again if that still holds
-	Doubts   map[string]Doubt       `json:"doubts,omitempty"` // why each of these is asked about, unless the check did
-	Agreed   []string               `json:"agreed,omitempty"` // he has
-	Said     domain.MessageID       `json:"said,omitempty"`   // what the first turn that changed them carried out
-	Title    string                 `json:"title,omitempty"`  // what the change does, for its commit
+	Why      string                 `json:"why,omitempty"`     // the same for the owner
+	Look     bool                   `json:"look,omitempty"`    // they may be different by now, so look first
+	Ask      []string               `json:"ask,omitempty"`     // files that are committed only if the owner says so
+	Raised   bool                   `json:"raised,omitempty"`  // by the check, for what these files were then. It asks again if that still holds
+	Doubts   map[string]Doubt       `json:"doubts,omitempty"`  // why each of these is asked about, unless the check did
+	Agreed   []string               `json:"agreed,omitempty"`  // he has
+	Said     domain.MessageID       `json:"said,omitempty"`    // what the first turn that changed them carried out
+	Ordered  domain.MessageID       `json:"ordered,omitempty"` // the last thing he had said when he ordered the commit
+	Read     domain.MessageID       `json:"read,omitempty"`    // the last thing he had said when it was kept back
+	Title    string                 `json:"title,omitempty"`   // what the change does, for its commit
 
 	Permission domain.PermissionMode `json:"permission,omitempty"` // the least of the turns that changed them
 }
@@ -90,6 +92,7 @@ const (
 	HoldAsk     Hold = "ask"     // it cannot be committed without something that is not of this goal
 	HoldBack    Hold = "back"    // the owner had it put back out of a copy
 	HoldUndone  Hold = "undone"  // the owner undid what is in a commit, so it is as before that
+	HoldKept    Hold = "kept"    // checked, but he has said that he wants to see it first
 	HoldFree    Hold = "free"    // made in a turn without limits, which nothing is checked after
 	HoldRevised Hold = "revised" // the goal or the project changed while it was made
 	HoldPassed  Hold = "passed"  // checked, and the project wants no commit

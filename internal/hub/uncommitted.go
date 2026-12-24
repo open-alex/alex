@@ -461,9 +461,11 @@ func recheckWord(c store.MissionControl) string {
 }
 
 // isRecheck knows them.
-func isRecheck(c store.MissionControl, text string) bool {
+func isRecheck(c store.MissionControl, text string) bool { return c.Held() && ordersCheck(text) }
+
+func ordersCheck(text string) bool {
 	text = strings.TrimRight(strings.TrimSpace(text), "。！!.")
-	return c.Held() && (say.Is(text, checkAndCommit) || say.Is(text, checkAgain))
+	return say.Is(text, checkAndCommit) || say.Is(text, checkAgain)
 }
 
 // then puts one sentence after another, with a space where the language has one.
@@ -777,12 +779,14 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 		return say.T("已经在检查了，结果出来会告诉你。"), nil
 	}
 	u.Agree()
+	u.Ordered, _ = h.store.LastSaid(ctx, u.Threads)
+	passed := passedCheck(c) && c.Blind == nil
 	if h.nodes.IsOnline(u.Node) && !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository) {
 		u.Marks = nil // he means what lies there now
 	}
-	u.Look, u.Hold, u.Why, c.Told, c.Rechecks, c.Blind = true, "", "", "", 0, nil
+	u.Look, u.Hold, u.Why, c.Told, c.Rechecks, c.Blind = !passed, "", "", "", 0, nil
 	now, working := h.now(), c.Phase == "working" || c.Phase == "repairing"
-	if c.Job != nil { // so the page shows what is to be checked until the device was asked
+	if c.Job != nil && !passed { // so the page shows what is to be checked until the device was asked
 		resetCheck(&c)
 		c.Job.Step = "check"
 	}
@@ -803,6 +807,9 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 	h.publishControl(mid)
 	if away := offline(ctx, h, u.Node); away != "" {
 		return say.T("已记下。%s，等它回来就检查，不重复执行之前的对话。", away), nil
+	}
+	if passed && !working { // the device looks once more whether it is still that
+		return say.T("检查已经通过，这就提交。提交完会告诉你。"), nil
 	}
 	return say.T("已安排重新检查，不重复执行之前的对话。结果出来会告诉你。"), nil
 }
@@ -837,7 +844,7 @@ func stopCheck(ctx context.Context, h *Hub, tid domain.ThreadID) (string, error)
 		return "", err
 	}
 	u, now := c.Uncommitted, h.now()
-	if c.Job != nil && c.Job.Step != "check" {
+	if c.Job != nil && c.Job.Step != "check" && commitBegun(ctx, h, c.Job) {
 		return say.T("检查已经通过，正在提交，停不下来。提交完会告诉你。"), nil
 	}
 	job := c.Job
