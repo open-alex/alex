@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"strings"
 	"testing"
 	"time"
@@ -105,9 +106,11 @@ func TestStoppingInFavourOfAnotherGoesOnWithIt(t *testing.T) {
 		text string
 		body map[string]any
 		sure float64
+		stop float64 // how sure it is of the stop, 1 if not set
 		goes bool
 	}{
-		"in its conversation": {text: said, sure: 1, goes: true},
+		"in its conversation":   {text: said, sure: 1, goes: true},
+		"less sure of the stop": {text: said, sure: 1, stop: .84, goes: true},
 		"in the private chat": {text: said, sure: 1, goes: true, say: func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
 			return tellFeishu(t, h, "om_1", text)
 		}},
@@ -122,7 +125,7 @@ func TestStoppingInFavourOfAnotherGoesOnWithIt(t *testing.T) {
 			a := inPage(t, h, "", "迁移用户表", nil)
 			first := mac.dispatched(1)
 			mac.works(first, "cli-1")
-			d.says(decide.Stop, "迁移用户表", 1)
+			d.says(decide.Stop, "迁移用户表", cmp.Or(tc.stop, 1))
 			d.names(said, tc.sure)
 			var res SendResult
 			if tc.say != nil {

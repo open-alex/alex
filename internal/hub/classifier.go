@@ -394,7 +394,13 @@ func saysStop(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID
 	q.Also = whoToName(ctx, h, *req, tid)
 	v, ok := inPassing(ctx, h, q, ClassifierCandidate.mayStop, placePatience)
 	named := goWith(ctx, h, req, tid, v.by, v.Also[decide.Executor])
-	return ok && v.Choice == decide.Stop && decide.Settled(v.Answer, true) && (!named || !passedOn(ctx, h, *req, tid))
+	if !ok || v.Choice != decide.Stop {
+		return false
+	}
+	if named { // the two answers bear each other out, so the first may be less sure
+		return !passedOn(ctx, h, *req, tid)
+	}
+	return decide.Settled(v.Answer, true)
 }
 
 // inPassing asks something that a sentence can do without.

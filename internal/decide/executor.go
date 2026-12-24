@@ -27,9 +27,9 @@ func Who(now string, others []Spot, before Said, message string) Question {
 			Before  Said   `json:"just_before,omitzero"`
 			Message string `json:"new_message"`
 		}{now, before, message},
-		Ask: "Which executor does the user tell to do the work of new_message? Executors are the programs that carry work out.",
+		Ask: "Which executor does the user tell to do the work of new_message now? One that is only to step in if something fails later is not told to do it now. Executors are the programs that carry work out.",
 		Options: spots(others, "the user wants this done, taken over or gone on with by %s",
-			"the user names no executor for this, names the one in working_here or tells \"you\" to do it, whichever others are mentioned, or only talks about one: what it said, wrote or did before, how it works, its settings, quota or price, or its name is part of a text, a file or a task"),
+			"the user names no executor for this, names the one in working_here or tells \"you\" to do it or to go on with it, whichever others are mentioned, or only talks about one: what it said, wrote, did or left undone before, how it works, its settings, quota or price, or its name is part of a text, a file or a task"),
 	}
 }
 

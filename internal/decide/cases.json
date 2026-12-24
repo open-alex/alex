@@ -816,7 +816,17 @@
    {"world": "还没开始", "say": "在 codex 仓库里找一下重试是怎么做的", "want": ["unsaid"]},
    {"world": "还没开始", "say": "给我讲讲 Antigravity 是什么", "want": ["unsaid"]},
    {"world": "还没开始", "say": "用 Pi 算一下圆周率前一百位", "want": ["pi"]},
-   {"world": "还没开始", "say": "圆周率 pi 的前二十位是多少", "want": ["unsaid"]}
+   {"world": "还没开始", "say": "圆周率 pi 的前二十位是多少", "want": ["unsaid"]},
+   {"world": "Claude 写完", "say": "如果你做不了就让 Codex 做", "want": ["unsaid"]},
+   {"world": "Claude 正在跑", "say": "如果你做不了就让 Codex 做", "want": ["unsaid"]},
+   {"world": "还没开始", "say": "先让 Claude 试，不行再换 Codex", "want": ["cc", "unsaid"]},
+   {"world": "Claude 写完", "say": "再试一次，还不行就换 Codex", "want": ["unsaid"]},
+   {"world": "Claude 正在跑", "say": "半小时还没查出来的话，交给 Codex", "want": ["unsaid"]},
+   {"world": "Codex 写完", "say": "要是测试又挂了，再叫 Claude 来看", "want": ["unsaid"]},
+   {"world": "还没开始", "say": "先自己做，实在搞不定再用 codex", "want": ["unsaid"]},
+   {"world": "Claude 正在跑", "say": "停，换 Codex", "want": ["codex"]},
+   {"world": "Claude 正在跑", "say": "别弄了，剩下的让 Codex 接手", "want": ["codex"]},
+   {"world": "Claude 写完", "say": "让 Codex 核一遍，有错就直接改", "want": ["codex"]}
   ]
  }
 }
