@@ -3,7 +3,6 @@ package hub
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -30,12 +29,16 @@ func takeNote(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domai
 		default:
 			p.Text = say.T("模型没有回应，正在重试（第 %s 次）", p.Text)
 		}
-		noteSign(ctx, h, sess.ID, p.Kind, p.Text)
+		sign := store.Sign{At: h.now().UTC(), Kind: p.Kind, Text: p.Text}
+		if last, err := h.store.LastSign(ctx, th.ID, sess.ID); err == nil && !last.At.IsZero() {
+			sign.At = last.At // asking once more is no sign of the model
+		}
+		_ = h.store.NoteSign(ctx, sess.ID, sign)
 	case protocol.ActivityBackground:
 		p.Text = say.T("在等后台的「%s」跑完", p.Text)
-		noteSign(ctx, h, sess.ID, p.Kind, p.Text)
+		_ = h.store.NoteSign(ctx, sess.ID, store.Sign{At: h.now().UTC(), Kind: p.Kind, Text: p.Text})
 	case protocol.ActivityThinking:
-		noteSign(ctx, h, sess.ID, p.Kind, "")
+		_ = h.store.NoteSign(ctx, sess.ID, store.Sign{At: h.now().UTC(), Kind: p.Kind})
 	case protocol.ActivityUnfetched:
 		_, _ = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal",
 			Content: say.T("之前的附件 %s 没有取到，这一轮没有带。用得上的话请重新发一次。", p.Text)})
@@ -46,10 +49,4 @@ func takeNote(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domai
 	if h.feishuLive != nil {
 		h.feishuLive.OnActivityNote(th.ID, sess.ID, p.Kind, p.Text)
 	}
-}
-
-// noteSign keeps what a page opened now has to know of a turn: what it is at, and
-// since when nothing has come.
-func noteSign(ctx context.Context, h *Hub, sid domain.SessionID, kind, text string) {
-	_ = h.store.NoteSign(ctx, sid, store.Sign{At: time.Now().UTC(), Kind: kind, Text: text})
 }

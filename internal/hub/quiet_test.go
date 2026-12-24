@@ -45,7 +45,11 @@ func TestWhatATurnWaitsForIsThereAfterAReload(t *testing.T) {
 			t.Fatalf("%s is kept as %+v", c.kind, s)
 		}
 	}
+	thought := last().At
 	mac.event(cmd.SessionID, protocol.EventActivityNote, map[string]any{"kind": protocol.ActivityRetry, "text": "5"})
+	if s := last(); !s.At.Equal(thought) || s.Text != "模型没有回应，正在重试（第 5 次）" {
+		t.Fatalf("asked again after %s, and it says %+v", thought, s)
+	}
 	for _, came := range []func(){
 		func() { mac.event(cmd.SessionID, protocol.EventAssistantDelta, map[string]any{"text": "一共"}) },
 		func() {

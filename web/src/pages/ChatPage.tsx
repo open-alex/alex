@@ -473,7 +473,7 @@ export function ChatPage() {
     });
     return ()=>cancelAnimationFrame(id);
   },[replyLoaded,replyID,jump,mainTab]);
-  const {liveDraft, liveTools, activityNote} = useChatStream(activeId, detailQ.data, detailQ.dataUpdatedAt);
+  const {liveDraft, liveTools, activity} = useChatStream(activeId, detailQ.data, detailQ.dataUpdatedAt);
   // The page stops before the latest message, so what is going on now has no place at its end.
   const past = detailQ.data?.newer_messages;
   const waiting = past ? [] : (detailQ.data?.followups ?? []);
@@ -607,6 +607,8 @@ export function ChatPage() {
   const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
     (m.SenderID === "hub-interrupted" || (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content)));
   const lastBreak = isOrphan ? msgs.filter(tellsOfBreak).at(-1) : undefined;
+  // Ends the turn that hears nothing and goes on from there. What was said meanwhile goes on by itself.
+  const askAgain = () => activeId && interruptMut.mutate(activeId, { onSuccess: () => { if (!waiting.length) send(t`继续`); } });
   const brokenOff = (told?: MessageInfo) => (
     <BrokenOff told={told} wrote={!!msgs.filter((m) => m.SenderType !== "system").at(-1)?.Unfinished}
       onGoOn={sending || composerBlockedByDetach ? undefined : () => send(t`继续`)} onNew={handleNewChat} />
@@ -1040,7 +1042,7 @@ export function ChatPage() {
                   {!past && (isRunning || held || liveDraft || looseRuns.tail.length > 0) && (
                     <TurnTimeline steps={looseRuns.tail} answer={liveDraft} expanded={expandedGroups}
                       onToggle={toggleGroup} active={atWork} held={held} asking={aprs.length > 0} onOpenDiff={handleOpenDiff}>
-                      <StillAtWork since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt} steps={looseRuns.tail} answer={liveDraft} note={activityNote} />
+                      <StillAtWork since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt} steps={looseRuns.tail} answer={liveDraft} activity={activity} onAgain={canStop && !stopNote && !sending && !composerBlockedByDetach ? askAgain : undefined} />
                     </TurnTimeline>
                   )}
                   </TurnOf>
