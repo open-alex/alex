@@ -17,7 +17,7 @@ export function StillAtWork({ since, steps, answer, note }: { since?: string; st
   const doing = tool ? t`正在用：${tool}` : note ? sanitizeDisplayText(note) : answer ? t`正在写` : t`思考中`;
   const took = since ? formatTurnDuration(now - Date.parse(since)) : "";
   return (
-    <div data-live-activity-header className="flex min-w-0 items-center gap-2 text-[12.5px] text-[var(--ink-3)]">
+    <div data-live-activity-header data-now className="flex min-w-0 items-center gap-2 text-[12.5px] text-[var(--ink-3)]">
       <Spinner size={12} />
       <span className="min-w-0 truncate">{doing}</span>
       {took && <span className="shrink-0 tabular-nums">· {took}</span>}

@@ -39,14 +39,16 @@ import {
   type ClipboardEvent,
   type DragEvent,
 } from "react";
-import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
+import { SendHint, sendDraft, sendOnEnter, tierToSend, useTextDraft } from "@/lib/composer";
 import { goOn, useChoice, type Offer } from "@/lib/choice";
 import { useDraftById } from "@/lib/useDraftById";
+import { useFailure } from "@/lib/useFailure";
 import { useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import {
   api,
   normalizePermissionMode,
+  type MessageAttachment,
   type MessageInfo,
   type PermissionMode,
   type ToolRunSummary,
@@ -65,10 +67,11 @@ import {
   harnessShortFromSender,
   placeLooseRuns,
   sanitizeDisplayText,
+  withDecisions,
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
 import { MoveMessage } from "@/components/chat/MoveMessage";
-import { WaitingMessage } from "@/components/chat/WaitingMessage";
+import { WaitingMessage, WordsButton } from "@/components/chat/WaitingMessage";
 import { FoldedText } from "@/components/chat/FoldedText";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
@@ -134,7 +137,7 @@ function UserMessageBubble({ content, jumpedTo }: { content: string; jumpedTo: b
   );
 }
 
-function AssistantCopyButton({ text }: { text: string }) {
+function AssistantCopyButton({ text, label = t`复制回复内容` }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -145,7 +148,7 @@ function AssistantCopyButton({ text }: { text: string }) {
           window.setTimeout(() => setCopied(false), 1400);
         });
       }}
-      aria-label={t`复制回复内容`}
+      aria-label={label}
       className="inline-flex size-6 items-center justify-center rounded-md text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)]"
     >
       {copied ? (
@@ -174,15 +177,13 @@ export function ChatPage() {
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [bypassDismissed, setBypassDismissed] = useState(false);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
-  const [expandedTrunc, setExpandedTrunc] = useState<Record<string, boolean>>({});
   const draftId = threadId ?? "new";
   const [draft, setDraft] = useTextDraft(draftId);
   const { choice, choose, override } = useChoice(draftId);
   const [writeIntent, setWriteIntent] = useState(false);
   const [popoverOpenCount, setPopoverOpenCount] = useState(0);
   const [forceNewOnDetached, setForceNewOnDetached] = useState(false);
-  const [errMsg, setErrMsg] = useState<string | null>(null);
-  const [recentDirs, setRecentDirs] = useState<string[]>([]);
+  const [errMsg, setErrMsg] = useFailure();
   const [showScrollDown, setShowScrollDown] = useState(false);
 
   // Multimedia upload state
@@ -191,6 +192,7 @@ export function ChatPage() {
   const [dragActive, setDragActive] = useState(false);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const streamRef = useRef<HTMLDivElement | null>(null);
 
   const followTail = useRef(true);
@@ -223,7 +225,6 @@ export function ChatPage() {
   const sess = detailQ.data?.session ?? null;
   const worktree = detailQ.data?.worktree ?? null;
   const undoRefs = detailQ.data?.undo_refs ?? [];
-  const persistedToolRuns = detailQ.data?.tool_runs ?? [];
   const sessionUsage = detailQ.data?.session_usage ?? null;
 
   const diffSummaryQ = useQuery({
@@ -274,10 +275,6 @@ export function ChatPage() {
     setShowScrollDown(false);
     setWriteIntent(false);
   }, [activeId]);
-
-  useEffect(() => {
-    if (sess?.CWD) setRecentDirs((prev) => (prev.includes(sess.CWD) ? prev : [sess.CWD, ...prev].slice(0, 8)));
-  }, [sess]);
 
   // Reset dismissed state whenever leaving bypass mode
   useEffect(() => {
@@ -363,15 +360,21 @@ export function ChatPage() {
     setPendingFiles(prev => prev.filter(item => item.localId !== localId));
   };
 
-  /** What a stopped turn was asked goes back to where it was typed, below what is there now. */
+  /** Words said before go back to where they were typed, below what is there now. */
+  const fillIn = (text: string, attachments?: MessageAttachment[] | null) => {
+    setDraft((typed) => [typed.trimEnd(), extractDeltaBlock(text).clean].filter(Boolean).join("\n"));
+    setPendingFiles((prev) => [...prev, ...(attachments ?? []).filter((a) => !prev.some((p) => p.assetId === a.id))
+      .map((a) => ({ localId: a.id, assetId: a.id, uploading: false, previewUrl: isSafeInlineImage(a.content_type) ? a.url : undefined,
+        file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
+    inputRef.current?.focus();
+  };
+  /** So does all that a stopped turn was asked. */
   const putBack = (stopped: MessageInfo) => {
     const before = msgs.slice(0, msgs.indexOf(stopped)).reverse();
     const asked = before.slice(before.findIndex((m) => m.SenderType === "user"));
     const answered = asked.findIndex((m) => m.SenderType !== "user");
     const said = asked.slice(0, answered < 0 ? undefined : answered).reverse().filter((m) => !m.Recalled);
-    setDraft((typed) => [typed.trimEnd(), ...said.map((m) => m.Content)].filter(Boolean).join("\n"));
-    setPendingFiles((prev) => [...prev, ...said.flatMap((m) => m.Attachments ?? []).filter((a) => !prev.some((p) => p.assetId === a.id))
-      .map((a) => ({ localId: a.id, assetId: a.id, previewUrl: a.url, uploading: false, file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
+    fillIn(said.map((m) => m.Content).join("\n"), said.flatMap((m) => m.Attachments ?? []));
   };
 
   const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -426,7 +429,7 @@ export function ChatPage() {
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
     },
-    onError: (e: Error) => setErrMsg(e.message),
+    onError: (e: Error) => setErrMsg(e),
   });
 
   const uploadedAssetIds = useMemo(
@@ -445,23 +448,24 @@ export function ChatPage() {
         // 换了执行器又没选设备：总台留在原设备，那里没有它才去别的设备找。
         ? { ...goOn(running, override, nodes, tiers.find((t) => t.id === selectedTierId)), ...(override.harness && !override.node && { node: undefined }) }
         : {
-            tier: selectedTierId || undefined,
             node: override.node || undefined,
             harness: override.harness || undefined,
             model: override.model || undefined,
             effort: override.effort || undefined,
           };
-      return sendDraft(draftId, uploadedAssetIds, (external_msg_id) => api.sendChat({
+      const tier = running ? undefined : tierToSend(qc, selectedTierId);
+      return sendDraft(draftId, uploadedAssetIds, async (external_msg_id) => api.sendChat({
         external_msg_id,
         thread_id: activeId,
         prompt: draft.trim() || (assetIds ? t`请查看附件内容并给出分析。` : ""),
         asset_ids: assetIds,
+        tier: await tier,
         ...runs,
         cwd: cwd.trim() || undefined,
         permission_mode: permissionMode,
         write_intent: writeIntent || undefined,
         force_new_session: forceNewOnDetached || undefined,
-      }));
+      }), tier);
     },
     onSuccess: (res, _, sent) => {
       void qc.invalidateQueries({ queryKey: ["thread", res.thread_id] });
@@ -475,21 +479,17 @@ export function ChatPage() {
       if (sent.threadId !== threadId) return;
       setErrMsg(null);
       setForceNewOnDetached(false);
-      if (cwd.trim()) {
-        const saved = cwd.trim();
-        setRecentDirs((prev) => (prev.includes(saved) ? prev : [saved, ...prev].slice(0, 8)));
-      }
       const offer: Offer | null = res.offer_harness ? { harness: res.offer_harness, said: sent.draft } : null;
       if (replyID || threadId !== res.thread_id) navigate(`/c/${res.thread_id}`, { state: { offer } });
       else if (offer || jump?.offer) navigate(`/c/${res.thread_id}`, { replace: true, state: { offer } });
     },
-    onError: (e: Error) => setErrMsg(e.message),
+    onError: (e: Error) => setErrMsg(e),
   });
 
   const interruptMut = useMutation({
     mutationFn: api.interruptThread,
     onMutate: () => setErrMsg(null),
-    onError: (e: Error, id) => id === activeId && setErrMsg(e.message),
+    onError: (e: Error, id) => id === activeId && setErrMsg(e),
     onSettled: (_res, _err, id) => qc.invalidateQueries({ queryKey: ["thread", id] }),
   });
   const canStop = ["starting", "queued", "running", "waiting_approval"].includes(
@@ -510,7 +510,7 @@ export function ChatPage() {
       void qc.invalidateQueries({ queryKey: ["approvals"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
     },
-    onError: (e: Error) => setErrMsg(e.message),
+    onError: (e: Error) => setErrMsg(e),
   });
 
   const msgs = detailQ.data?.messages ?? [];
@@ -531,12 +531,16 @@ export function ChatPage() {
     });
     return ()=>cancelAnimationFrame(id);
   },[replyLoaded,replyID,jump,mainTab]);
-  const {liveDraft, liveTools, activityNote} = useChatStream(activeId, detailQ.data);
+  const {liveDraft, liveTools, activityNote} = useChatStream(activeId, detailQ.data, detailQ.dataUpdatedAt);
   // The page stops before the latest message, so what is going on now has no place at its end.
   const past = detailQ.data?.newer_messages;
   const waiting = past ? [] : (detailQ.data?.followups ?? []);
-  const aprs = past ? [] : (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
+  const asked = (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
+  const aprs = past ? [] : asked;
   const isRunning = sess?.Status === "running" || detailQ.data?.thread.Status === "running";
+  const atWork = isRunning || !!held || sess?.Status === "waiting_approval";
+  // What the owner says, and what it says to that, can come in between while a step still runs.
+  const stillGoing = (steps: ToolRunSummary[]) => atWork && steps.some((r) => r.status === "running");
   const isOrphan =
     sess?.Status === "outcome_unknown" || detailQ.data?.thread.Status === "outcome_unknown";
   const isDetached = sess?.Status === "detached_external";
@@ -557,10 +561,18 @@ export function ChatPage() {
     override.harness ||
     (!tierDirty && sess?.Harness ? sess.Harness : activeTierAvail?.activeCandidate?.harness);
 
-  const { toolRunsByMsgId, unattachedPersistedRuns } = useMemo(() => {
+  const allTraceRuns = useMemo(() => {
+    const runs = new Map((detailQ.data?.tool_runs ?? []).map((r) => [r.id, r]));
+    for (const [id, live] of Object.entries(liveTools)) {
+      if (!runs.get(id)?.message_id) runs.set(id, live);
+    }
+    return withDecisions([...runs.values()], detailQ.data?.approvals ?? []);
+  }, [detailQ.data, liveTools]);
+
+  const { toolRunsByMsgId, unattachedRuns } = useMemo(() => {
     const byMsg = new Map<string, ToolRunSummary[]>();
     const loose: ToolRunSummary[] = [];
-    for (const run of persistedToolRuns) {
+    for (const run of allTraceRuns) {
       if (run.message_id) {
         const list = byMsg.get(run.message_id) ?? [];
         list.push(run);
@@ -569,25 +581,13 @@ export function ChatPage() {
         loose.push(run);
       }
     }
-    return { toolRunsByMsgId: byMsg, unattachedPersistedRuns: loose };
-  }, [persistedToolRuns]);
+    return { toolRunsByMsgId: byMsg, unattachedRuns: loose };
+  }, [allTraceRuns]);
 
   const looseRuns = useMemo(
-    () => placeLooseRuns(unattachedPersistedRuns, msgs, detailQ.data?.older_messages),
-    [unattachedPersistedRuns, msgs, detailQ.data?.older_messages],
+    () => placeLooseRuns(unattachedRuns, msgs, detailQ.data?.older_messages),
+    [unattachedRuns, msgs, detailQ.data?.older_messages],
   );
-
-  const activeLiveSteps = useMemo(() => {
-    const placed = new Set([...looseRuns.before.values()].flat().map((r) => r.id));
-    const merged = new Map<string, ToolRunSummary>();
-    for (const r of looseRuns.tail) {
-      merged.set(r.id ?? `${r.tool}-${r.started_at}`, r);
-    }
-    for (const [k, v] of Object.entries(liveTools)) {
-      if (!placed.has(k) && !persistedToolRuns.some(t => t.id === k && t.message_id)) merged.set(k, v);
-    }
-    return Array.from(merged.values());
-  }, [looseRuns, liveTools, persistedToolRuns]);
 
   useLayoutEffect(() => {
     followTail.current = !replyID;
@@ -595,15 +595,35 @@ export function ChatPage() {
   useLayoutEffect(() => {
     const el = streamRef.current;
     if (el && followTail.current && !replyID) el.scrollTop = el.scrollHeight;
-  }, [activeId, replyID, msgs.length, waiting.length, liveDraft, activeLiveSteps.length, mainTab]);
+  }, [activeId, replyID, msgs.length, waiting.length, liveDraft, looseRuns.tail.length, aprs.length, mainTab]);
 
-  const allTraceRuns = useMemo(() => {
-    const list = [...persistedToolRuns];
-    for (const v of Object.values(liveTools)) {
-      if (!list.some((x) => x.id && x.id === v.id)) list.push(v);
-    }
-    return list;
-  }, [persistedToolRuns, liveTools]);
+  const toApproval = () => {
+    if (past) navigate("/c/" + activeId);
+    else streamRef.current?.querySelector("[data-approval-card]")?.scrollIntoView({ behavior: "smooth", block: "end" });
+  };
+  // ⌘↵ says yes to the first request. One that is out of sight is only brought into it.
+  const firstAsked = mainTab === "chat" ? aprs[0]?.ID : undefined;
+  const hasWords = !!draft.trim() || pendingFiles.length > 0;
+  const [yesInSight, setYesInSight] = useState(true);
+  useEffect(() => {
+    const yes = streamRef.current?.querySelector("[data-approve]");
+    if (!firstAsked || !yes) return setYesInSight(true);
+    const seen = new IntersectionObserver((all) => setYesInSight(all.at(-1)!.isIntersecting), { root: streamRef.current, threshold: 0.9 });
+    seen.observe(yes);
+    return () => seen.disconnect();
+  }, [firstAsked]);
+  useEffect(() => {
+    if (!firstAsked) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.isComposing || e.repeat || resolveMut.isPending) return;
+      const at = e.target as HTMLElement;
+      if (at.closest("[role=dialog]") || (at.matches("input,textarea,select") && (at !== inputRef.current || hasWords))) return;
+      if (!yesInSight) return toApproval();
+      resolveMut.mutate({ id: firstAsked, approved: true });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const willHandoff = !!sess && !!activeId && (tierDirty || hasComposerOverride(override));
 
@@ -668,7 +688,15 @@ export function ChatPage() {
             <MessageAttachments attachments={m.Attachments} align="end" />
           )}
           {m.Content && <UserMessageBubble content={m.Content} jumpedTo={m.ID === replyID} />}
-          {activeId && detailQ.data?.routes?.[m.ID] && <MoveMessage route={detailQ.data.routes[m.ID]!} threadId={activeId} />}
+          <div className="-mb-3 -mt-1 flex flex-wrap items-center justify-end gap-x-1.5">
+            {activeId && detailQ.data?.routes?.[m.ID] && <MoveMessage route={detailQ.data.routes[m.ID]!} threadId={activeId} />}
+            {extractDeltaBlock(m.Content).clean && (
+              <div className="flex items-center text-[11.5px] text-[var(--ink-3)] opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+                <WordsButton onClick={() => fillIn(m.Content, m.Attachments)}>{t`改了重发`}</WordsButton>
+                <AssistantCopyButton text={extractDeltaBlock(m.Content).clean} label={t`复制这句话`} />
+              </div>
+            )}
+          </div>
         </div>
       );
     }
@@ -743,9 +771,6 @@ export function ChatPage() {
         <div className="flex items-center gap-2 text-[12px] text-[var(--ink-3)]">
           <ExecutorLogo executor={senderHarness} size="xs" variant="glyph" />
           <span className="font-medium text-[var(--ink-2)]" data-turn-executor>{senderLabel}</span>
-          {m.Truncated && (
-            <Badge size="sm" tone="warning">{t`报告已截断 ≤4000 tok`}</Badge>
-          )}
           {m.Content && (
             <div className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
               <AssistantCopyButton text={m.Content} />
@@ -755,39 +780,15 @@ export function ChatPage() {
 
         <TurnOf value={m.SessionID}>
           <TurnTimeline steps={stepRuns} answer={m.Content} expanded={expandedGroups}
-            onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
+            earlier active={stillGoing(stepRuns)} held={held} onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
         </TurnOf>
 
         {m.Attachments && m.Attachments.length > 0 && (
           <MessageAttachments attachments={m.Attachments} align="start" />
         )}
 
-        {m.Truncated && m.TranscriptRef && (
-          <div>
-            <button
-              type="button"
-              onClick={() =>
-                setExpandedTrunc((prev) => ({ ...prev, [m.ID]: !prev[m.ID] }))
-              }
-              className="flex w-full items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[12px] text-[var(--ink-2)] hover:bg-[var(--fill)]"
-            >
-              <span className="truncate font-mono text-[11px]">{t`完整记录引用: ${m.TranscriptRef}`}
-              </span>
-              {expandedTrunc[m.ID] ? (
-                <ChevronUp className="size-3.5" strokeWidth={1.75} />
-              ) : (
-                <ChevronDown className="size-3.5" strokeWidth={1.75} />
-              )}
-            </button>
-            {expandedTrunc[m.ID] && (
-              <WrappableCodeBlock
-                code={m.TranscriptRef}
-                language="bash"
-                filename="transcript_ref"
-                defaultWrap
-              />
-            )}
-          </div>
+        {m.Unfinished && (
+          <div data-unfinished className="text-[12px] text-[var(--ink-3)]">{t`停在半截`}</div>
         )}
       </div>
     );
@@ -953,6 +954,7 @@ export function ChatPage() {
             >
               <MessagesSquare className="size-3.5 shrink-0" strokeWidth={1.75} />
               <span>{t`对话`}</span>
+              {mainTab === "diff" && asked.length > 0 && <Badge size="sm" tone="warning">{t`等你批准`}</Badge>}
             </button>
 
             {diffTabOpen && (
@@ -1076,10 +1078,10 @@ export function ChatPage() {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 font-semibold text-[var(--ink)]">
                             <Terminal className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
-                            <span>{t`已进入终端接管态`}</span>
+                            <span>{t`这条对话转到终端里继续了`}</span>
                           </div>
                           <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-3)]">
-                            {sess?.CLIResumeCmd || t`Hub 已停止继续写入此会话，避免覆盖终端操作。`}
+                            {sess?.CLIResumeCmd || t`Alex 不再往里写，免得盖掉终端里做的。`}
                           </div>
                         </div>
                         <Button
@@ -1097,7 +1099,8 @@ export function ChatPage() {
                     <Fragment key={m.ID}>
                       {looseRuns.before.has(m.ID) && (
                         <TurnTimeline steps={looseRuns.before.get(m.ID)!} answer="" expanded={expandedGroups}
-                          onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
+                          earlier active={stillGoing(looseRuns.before.get(m.ID)!)}
+                          held={held} onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
                       )}
                       <div id={"reply-"+m.ID} className={m.ID===replyID?"flex flex-col gap-2 rounded-lg bg-[var(--working-soft)] p-3":"contents"}>
                         {m.ID===replyID&&<span className="text-[12px] text-[var(--working-fg)]">{t`找到的这条`}</span>}
@@ -1110,13 +1113,10 @@ export function ChatPage() {
                     <button type="button" className="self-center py-2 text-[12px] text-[var(--working-fg)]" onClick={() => navigate("/c/" + activeId)}>{t`后面还有更新的消息，返回最新对话`}</button>
                   )}
                   <TurnOf value={sess?.ID ?? ""}>
-                  {!past && (isRunning || held || liveDraft || activeLiveSteps.length > 0) && (
-                    <TurnTimeline steps={activeLiveSteps} answer={liveDraft} expanded={expandedGroups}
-                      onToggle={toggleGroup} active={isRunning || !!held || sess?.Status === "waiting_approval"}
-                      held={held} onOpenDiff={handleOpenDiff}>
-                      {isRunning && !held && aprs.length === 0 && (
-                        <StillAtWork since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt} steps={activeLiveSteps} answer={liveDraft} note={activityNote} />
-                      )}
+                  {!past && (isRunning || held || liveDraft || looseRuns.tail.length > 0) && (
+                    <TurnTimeline steps={looseRuns.tail} answer={liveDraft} expanded={expandedGroups}
+                      onToggle={toggleGroup} active={atWork} held={held} asking={aprs.length > 0} onOpenDiff={handleOpenDiff}>
+                      <StillAtWork since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt} steps={looseRuns.tail} answer={liveDraft} note={activityNote} />
                     </TurnTimeline>
                   )}
                   </TurnOf>
@@ -1128,7 +1128,7 @@ export function ChatPage() {
                     </Card>
                   )}
                   {!past && <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />}
-                  {aprs.map((a) => {
+                  {aprs.map((a, i) => {
                     return (
                       <Card key={a.ID} className="p-4" data-approval-card>
                         <div className="flex flex-col gap-3">
@@ -1162,8 +1162,10 @@ export function ChatPage() {
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[var(--ink-3)]">
                               <span data-approval-deadline>{approvalDeadline(a)}</span>
-                              <span className="inline-flex items-center gap-1.5">{t`快捷键`}{" "}<Kbd keys={["mod", "enter"]} />
-                              </span>
+                              {i === 0 && (
+                                <span className="inline-flex items-center gap-1.5 pointer-coarse:hidden">{t`批准`}{" "}<Kbd keys={["mod", "enter"]} />
+                                </span>
+                              )}
                             </span>
                             <div className="flex gap-2">
                               <Button
@@ -1174,6 +1176,7 @@ export function ChatPage() {
                               <Button
                                 variant="primary"
                                 size="sm"
+                                data-approve
                                 onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}
                               >{t`批准`}</Button>
                             </div>
@@ -1183,7 +1186,7 @@ export function ChatPage() {
                     );
                   })}
                   {waiting.map((w) => (
-                    <WaitingMessage key={w.id} words={w}>
+                    <WaitingMessage key={w.id} words={w} onDropped={() => fillIn(w.text, w.attachments)}>
                       <UserMessageBubble content={w.text} jumpedTo={false} />
                     </WaitingMessage>
                   ))}
@@ -1192,7 +1195,18 @@ export function ChatPage() {
             </div>
           </div>
 
-          {showScrollDown && (
+          {asked.length > 0 && (past || !yesInSight) ? (
+            <button
+              type="button"
+              onClick={toApproval}
+              data-to-approval
+              className="alex-float-down absolute bottom-3 left-1/2 z-10 inline-flex h-8 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--card)] pl-3 pr-2.5 text-[12.5px] font-medium text-[var(--ink)] pointer-coarse:h-10"
+            >
+              <Stamp className="size-3.5 text-[var(--attention-fg)]" strokeWidth={1.75} />
+              {t`有 ${asked.length} 件等你批准`}
+              <ArrowDown className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
+            </button>
+          ) : showScrollDown && (
             <button
               type="button"
               onClick={scrollToBottom}
@@ -1243,6 +1257,7 @@ export function ChatPage() {
               <div className="flex items-start gap-1.5">
                 <div className="min-w-0 flex-1">
                   <TextArea
+                    ref={inputRef}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onPaste={handlePaste}
@@ -1251,9 +1266,13 @@ export function ChatPage() {
                       noOnlineNodes
                         ? t`请先上线至少一个设备后再发送消息…`
                         : composerBlockedByDetach
-                          ? t`当前会话已脱离接管，请先点击上方「强制开启新会话」…`
+                          ? t`这条对话在终端里继续着，要在这里接着说，先点上方「强制开启新会话」…`
                           : canStop
-                            ? t`接着说，Alex 会记下来交给它…`
+                            ? asked.length > 0
+                              ? t`它在等你批准，现在说的要等你点过以后才送到…`
+                              : detailQ.data?.hears_now
+                                ? t`接着说，它马上就能听到…`
+                                : t`接着说，等它做完这一轮就交给它…`
                             : activeId
                               ? t`继续对话，或拖入/粘贴图片与文件…`
                               : t`描述任务，或拖入/粘贴图片与文件…`
@@ -1388,7 +1407,6 @@ export function ChatPage() {
                   onCwdChange={(cwd) => choose({ cwd })}
                   writeIntent={writeIntent}
                   onWriteIntentChange={setWriteIntent}
-                  recentDirs={recentDirs}
                   nodeName={sessNodeName || override.node}
                   worktreeBranch={worktree?.branch}
                   disabled={noOnlineNodes}

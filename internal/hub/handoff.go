@@ -411,6 +411,9 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 		text := msg.Content
 		switch {
 		case msg.SenderType != "user":
+			if msg.Unfinished {
+				text += "……（写到这里断了）"
+			}
 			if n := len(rounds); n > 0 && known[sid] {
 				rounds[n-1].Answered = strings.TrimSpace(rounds[n-1].Answered + "\n" + text)
 			}

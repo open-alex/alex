@@ -59,6 +59,9 @@ type mockFeishuOpenAPI struct {
 	groups            []map[string]any // what the bot sees under im/v1/chats
 	createFailures    int              // refuse this many direct messages first
 	resourceStatus    int              // answer to downloading an attachment
+	picture           []byte           // or the picture there is
+	slow              string           // paths that end like this are answered only after a while
+	until             chan struct{}    // or, if it is set, once it is closed
 }
 
 var (
@@ -122,7 +125,13 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			Query:  r.URL.RawQuery,
 			Body:   bodyStr,
 		})
+		slow, until := m.slow != "" && strings.HasSuffix(r.URL.Path, m.slow), m.until
 		m.mu.Unlock()
+		if slow && until != nil {
+			<-until
+		} else if slow {
+			time.Sleep(200 * time.Millisecond)
+		}
 
 		w.Header().Set("Content-Type", "application/json")
 		if isMsg := strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages") || strings.HasPrefix(r.URL.Path, "/open-apis/cardkit/v1/cards"); isMsg && m.refuses(bodyStr) {
@@ -237,6 +246,10 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 
 		case strings.Contains(r.URL.Path, "/resources/") && m.resourceStatus != 0:
 			w.WriteHeader(m.resourceStatus)
+
+		case strings.Contains(r.URL.Path, "/resources/") && m.picture != nil:
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(m.picture)
 
 		case r.URL.Path == "/open-apis/im/v1/chats":
 			respBytes, _ := json.Marshal(map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"items": m.groups}})

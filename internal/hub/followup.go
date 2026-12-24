@@ -168,7 +168,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		return SendResult{}, err
 	}
 	req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt)
-	req.PermissionMode = cmp.Or(req.PermissionMode, last.PermissionMode)
+	req.PermissionMode = cmp.Or(req.PermissionMode, asLeft(ctx, h, last))
 	res := SendResult{ChatID: th.ChatID, ThreadID: th.ID, Held: true}
 	if req.Channel == "trigger" && slices.ContainsFunc(waiting, func(f store.Followup) bool { return alike(unpack(f), req) && f.Text == req.Prompt }) {
 		return res, nil // a schedule that comes round faster than its work gets done
@@ -303,13 +303,14 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 // Without an answer it stays "sending". Asked again under the same number, the
 // device says what became of it and does not take it in twice.
 func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.SessionID, node domain.NodeID, words string) store.Followup {
+	asked := time.Now().UTC() // the answer may be here before the device says that it took them in
 	err := h.nodes.SendSteer(ctx, node, protocol.SteerTurnParams{CommandID: f.ID, SessionID: sid, Prompt: words})
 	var refused *protocol.WireError
 	switch {
 	case err == nil:
 		req := unpack(f)
 		th, e := h.store.GetThread(ctx, f.ThreadID)
-		if _, e2 := sayWords(ctx, h, req, domain.Message{ChatID: th.ChatID, ThreadID: f.ThreadID, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: f.Text, ExternalMsgID: f.Key}); cmp.Or(e, e2) != nil {
+		if _, e2 := sayWords(ctx, h, req, domain.Message{ChatID: th.ChatID, ThreadID: f.ThreadID, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: f.Text, ExternalMsgID: f.Key, CreatedAt: asked}); cmp.Or(e, e2) != nil {
 			return f // asked about again
 		}
 		f.Status = store.FollowupSent
@@ -364,7 +365,7 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 		}
 		return SendResult{}, nil
 	}
-	if !never && last.State != "done" && status != string(domain.SessionCompleted) {
+	if !never && (last.Item.StopAt != nil || last.State != "done" && status != string(domain.SessionCompleted)) {
 		held = slices.DeleteFunc(held, func(f store.Followup) bool {
 			if f.Past == last.Item.ID {
 				return false
@@ -507,6 +508,9 @@ func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.D
 	case cur.StopAt != nil && f.Past == cur.ID:
 		return say.T("等它停下就发")
 	}
+	if sess, err := h.store.GetSession(ctx, cur.SessionID); err == nil && sess.Status == domain.SessionWaitingApproval {
+		return say.T("它在等你批准，请先点那张批准卡片，这句随后送到")
+	}
 	return say.T("等它做完就发")
 }
 
@@ -553,6 +557,16 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 	ending(1)
 	err := h.finishTurn(ctx, ev, th, sess, meta)
 	ending(-1)
+	if err == nil && ev.EventType != protocol.EventSessionCompleted {
+		id := commandID(meta.ID, meta.Command)
+		heard, _ := h.store.FollowupsOf(ctx, id)
+		for _, f := range heard {
+			if f.Past == id { // see leave
+				f.Status, f.Turn = store.FollowupHeld, ""
+				_, _ = h.store.MoveFollowup(ctx, f, store.FollowupSent)
+			}
+		}
+	}
 	if err == nil {
 		goOn(ctx, h, th.ID, th.MissionID)
 	}
@@ -629,12 +643,17 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 func returnWords(ctx context.Context, h *Hub) error {
 	sessions, err := h.store.ReturnFollowups(ctx)
 	for _, sid := range sessions {
-		if s, e := h.store.GetSession(ctx, sid); e == nil && s.Status == domain.SessionStarting {
-			_ = h.store.UpdateSessionStatusOnly(ctx, sid, domain.SessionInterrupted)
-		}
-		_ = h.store.UpdateThreadState(ctx, sid, domain.SlotReleased, "completed")
+		letSessionGo(ctx, h, sid)
 	}
 	return err
+}
+
+// letSessionGo frees a session whose turn was taken back unsent.
+func letSessionGo(ctx context.Context, h *Hub, sid domain.SessionID) {
+	if s, e := h.store.GetSession(ctx, sid); e == nil && s.Status == domain.SessionStarting {
+		_ = h.store.UpdateSessionStatusOnly(ctx, sid, domain.SessionInterrupted)
+	}
+	_ = h.store.UpdateThreadState(ctx, sid, domain.SlotReleased, "completed")
 }
 
 // saidBefore finds out what became of a sentence that comes again under the
@@ -678,6 +697,10 @@ func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool
 	}
 	if err != nil {
 		return SendResult{}, false, err
+	}
+	if _, err = h.store.GetSystemState(ctx, saidToStop+req.ExternalMsgID); err == nil { // by now it might stop something else
+		turns, err := h.store.LiveTurns(ctx, m.ThreadID)
+		return SendResult{ChatID: m.ChatID, ThreadID: m.ThreadID, RouteAction: "stopped", StatusText: cmp.Or(stopStands(ctx, h, turns), say.T("已停止。"))}, true, err
 	}
 	d, status, err := h.store.TurnFor(ctx, m.ID)
 	if err == nil && (d.State != "needs_review" || status != string(domain.SessionFailed)) {

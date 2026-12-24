@@ -227,9 +227,9 @@ test("从对话一句话启动目标并回到执行记录，等待实际有回�
   expect(m).toBeTruthy();
   await input.fill(asks("等 2 小时后再检查进度", "wait", { until: "time", seconds: 7200, then: "检查进度" }));
   await button(page, "发送消息").click();
-  await expect(receipt).toContainText("已登记等待");
+  await expect(receipt).toContainText("接着做：检查进度");
   await page.reload();
-  await expect(page.getByText(/到点自动继续/)).toBeVisible();
+  await expect(receipt).toContainText("接着做：检查进度");
   const state = await current(request);
   expect(state.waiting[0].mission_id).toBe(m);
   expect(state.waiting[0].thread_id).toBe(thread);
@@ -248,7 +248,7 @@ test("原对话提问可直接回复中文时长，过期后再发自然语言�
     await expect(input).toHaveValue("");
   };
   await send(asks("等 2 小时后再确认交付物", "wait", { until: "time", seconds: 7200, then: "确认交付物" }));
-  await expect(page.getByText(/已登记等待/)).toBeVisible();
+  await expect(page.getByText(/接着做：确认交付物/)).toBeVisible();
   const item = (await current(request)).waiting[0];
   askNow(hubHome, item.mission_id);
   await page.reload();
@@ -256,7 +256,7 @@ test("原对话提问可直接回复中文时长，过期后再发自然语言�
     page.getByRole("region", { name: "这件事等你决定" }),
   ).toBeVisible();
   await send(asks("再等半小时", "extend_wait", { seconds: 1800 }));
-  await expect(page.getByText(/已延长等待/)).toBeVisible();
+  await expect(page.getByText(/\d\d:\d\d 接着做：确认交付物/)).toHaveCount(2);
   const { waiting, conditions } = await current(request);
   expect(waiting.map((w) => w.mission_id)).toEqual([item.mission_id]);
   const again = conditions.find((w) => w.mission_id === item.mission_id && w.next_at);

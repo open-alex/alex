@@ -50,7 +50,7 @@ test("已有对话转为项目事项，执行、验收、刷新与回到原对�
   await expect(button(page, "验收并完成")).toBeDisabled();
   await field(page, "下一步指令").fill("核对构建状态");
   await button(page, "开始执行").click();
-  await expect(page.getByText("最近执行 · 已回复")).toBeVisible();
+  await expect(page.getByText("最近执行 · 有结果")).toBeVisible();
   await expect(page.getByText(/ack:.*核对构建状态/s)).toBeVisible();
   expect(await messages()).toHaveLength(4);
   await page.reload();
@@ -94,7 +94,7 @@ test("项目指定目录启动对话，手机入口可追到原事项", async ({
     await field(page, "执行目录").selectOption({ index: 1 });
     await field(page, "下一步指令").fill("检查指定目录");
     await button(page, "开始执行").click();
-    await expect(page.getByText("最近执行 · 已回复")).toBeVisible();
+    await expect(page.getByText("最近执行 · 有结果")).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await capture(page, "mobile-mission");
     await link(page, /查看原对话/).click();

@@ -338,7 +338,8 @@ type MissionMailboxItem struct {
 	NodeID          domain.NodeID    `json:"node_id,omitempty"`
 	InputID         domain.MessageID `json:"input_message_id,omitempty"`
 	ReplyID         domain.MessageID `json:"reply_message_id,omitempty"`
-	Result          string           `json:"result,omitempty"` // populated on authorized reads only
+	LastAnswer      int              `json:"last_answer,omitempty"` // its length, at the end of the reply
+	Result          string           `json:"result,omitempty"`      // populated on authorized reads only
 
 	ID          string           `json:"id"`
 	MissionID   domain.MissionID `json:"mission_id"`
@@ -962,11 +963,11 @@ func (s *Store) RecordUsage(ctx context.Context, u domain.UsageEvent) error {
 		pr = 1
 	}
 	_, err := s.writer.ExecContext(ctx,
-		`INSERT INTO usage_events(id, session_id, thread_id, mission_id, node_id, harness, model, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, cost_usd, prefix_reused, created_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO usage_events(id, session_id, thread_id, mission_id, node_id, harness, model, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, cost_usd, prefix_reused, created_at, context_tokens)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		u.ID, string(u.SessionID), string(u.ThreadID), string(u.MissionID), string(u.NodeID),
 		string(u.Harness), u.Model, u.InputTokens, u.CachedInputTokens, u.CacheWriteTokens, u.OutputTokens, u.CostUSD, pr,
-		u.CreatedAt.UTC().Format(time.RFC3339Nano),
+		u.CreatedAt.UTC().Format(time.RFC3339Nano), u.ContextTokens,
 	)
 	return err
 }

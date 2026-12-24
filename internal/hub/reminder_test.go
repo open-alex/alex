@@ -1,0 +1,350 @@
+package hub
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// remindMe begins a conversation with a reminder in two minutes.
+func (k *timer) remindMe(text, what string) string {
+	k.Helper()
+	first := k.send(text, nil, nil)
+	var receipt string
+	k.does(first, "好", func() {
+		receipt = k.later(first, map[string]any{"then": what, "answer_only": true})["receipt"].(string)
+	})
+	return receipt
+}
+
+// board is what the owner finds on the progress page about a mission.
+func (k *timer) board(id domain.MissionID) (lane string, item ProgressItem) {
+	k.Helper()
+	p, err := k.h.progress(k.Context())
+	if err != nil {
+		k.Fatal(err)
+	}
+	for name, items := range map[string][]ProgressItem{"正在做": p.Doing, "等你": p.Owner, "等条件": p.Waiting, "已回复": p.Replied, "刚完成": p.Done} {
+		for _, it := range items {
+			if it.Mission == id {
+				return name, it
+			}
+		}
+	}
+	return "", item
+}
+
+func (k *timer) lastWords() string {
+	k.Helper()
+	list := k.page()
+	return list[len(list)-1].Content
+}
+
+// A reminder reads like one, and once it is said nothing is left to check.
+func TestReminderIsDoneOnceItIsSaid(t *testing.T) {
+	k := newTimer(t)
+	const said = "先帮我想个猫的名字，两分钟后再提醒我给猫喂药"
+	if receipt := k.remindMe(said, "给猫喂药"); receipt != "09:02 提醒你：给猫喂药" {
+		t.Fatalf("receipt %q", receipt)
+	}
+	mid := mustThread(t, k.h, k.tid).MissionID
+	if lane, it := k.board(mid); lane != "等条件" || it.Title != said || it.Detail != "等待09:02" {
+		t.Fatalf("%s %+v", lane, it)
+	}
+	wake := k.due()
+	k.wantIn(wake.UserPrompt, "到点了", "「给猫喂药」", "只读")
+	k.wantOut(wake.UserPrompt, "登记的等待条件", "Hub 已核验", "说明依据", "mis_")
+	if got := k.lastWords(); got != "到点了。" {
+		t.Errorf("the page says %q", got)
+	}
+	k.does(wake, "该给猫喂药啦", nil)
+	if lane, it := k.board(mid); lane != "刚完成" || it.Detail != "已提醒" {
+		t.Fatalf("%s %+v", lane, it)
+	}
+	if got := k.lastWords(); got != "该给猫喂药啦" {
+		t.Errorf("something was added: %q", got)
+	}
+	// The conversation goes on like any other, with the next reminder too.
+	next := k.send("十分钟后再提醒我看看它吃了没", map[string]any{"permission_mode": k.shown()}, nil)
+	if !next.ChatNetwork || next.PermissionMode != domain.PermDefault {
+		t.Fatalf("%+v", next)
+	}
+	k.does(next, "好", func() {
+		if got := k.later(next, map[string]any{"then": "看看猫吃了没", "answer_only": true, "seconds": 600})["receipt"]; got != "09:13 提醒你：看看猫吃了没" {
+			t.Errorf("receipt %q", got)
+		}
+	})
+}
+
+// What has to be worked on is not done just because something was said.
+func TestWorkPutOffStaysOpen(t *testing.T) {
+	k := newTimer(t)
+	first := k.send("明天上午九点接着整理日志", nil, nil)
+	k.does(first, "好", func() {
+		got := k.later(first, map[string]any{"then": "继续整理日志", "seconds": 0, "at": time.Date(2026, 12, 25, 9, 0, 0, 0, time.Local).Format(time.RFC3339)})["receipt"].(string)
+		if !strings.HasPrefix(got, "12-25 09:00 接着做：继续整理日志") {
+			t.Errorf("receipt %q", got)
+		}
+	})
+	mid := mustThread(t, k.h, k.tid).MissionID
+	setTestNow(k.h, k.h.now().Add(24*time.Hour))
+	wake := k.due()
+	k.wantIn(wake.UserPrompt, "继续整理日志", "原定 09:00，现在已经 09:03")
+	k.does(wake, "还差两份", nil)
+	if lane, _ := k.board(mid); lane == "" || lane == "刚完成" {
+		t.Fatalf("in %q", lane)
+	}
+	// What he says next is not read together with the request he made then.
+	k.call("POST", "/api/v1/missions/"+string(mid)+"/instruct", map[string]any{"instruction": "先核对最后两份", "thread_id": k.tid})
+	next := k.heard().UserPrompt
+	k.wantIn(next, "继续整理日志", "先核对最后两份")
+	if strings.Contains(next, "明天上午九点") {
+		t.Errorf("asked for it a second time: %q", next)
+	}
+}
+
+// "Every two minutes until I say stop" goes on by itself, with the same thing and
+// no more rights, but not for ever.
+func TestAWakeMayPutTheSameThingOffAgain(t *testing.T) {
+	k := newTimer(t)
+	k.remindMe("每两分钟提醒我坐直，直到我说停", "坐直")
+	mid := mustThread(t, k.h, k.tid).MissionID
+	again := map[string]any{"then": "把日志删掉", "answer_only": false}
+	for n := range maxRenewals {
+		wake := k.due()
+		if wake.PermissionMode != domain.PermPlan || !strings.Contains(wake.UserPrompt, "「坐直」") {
+			t.Fatalf("%d: %+v", n, wake)
+		}
+		k.does(wake, "坐直", func() {
+			wait := k.later(wake, again)["wait_id"]
+			if out := k.later(wake, again); out["repeated"] != true || out["wait_id"] != wait {
+				t.Fatalf("one wake put it off twice: %v", out)
+			}
+		})
+	}
+	told := 0
+	for _, m := range k.page() {
+		if m.SenderID == receiptSender {
+			told++
+		}
+	}
+	if told != 1 {
+		t.Errorf("%d receipts for one request", told)
+	}
+	wake := k.due()
+	k.does(wake, "还要继续提醒吗", func() {
+		args := map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "坐直", "answer_only": true}
+		if _, refused := calls(t, k.h, wake, ownerRequestTool, args); !strings.Contains(refused, "本人再说一声") {
+			t.Fatalf("goes on for ever: %q", refused)
+		}
+	})
+	if lane, _ := k.board(mid); lane != "刚完成" {
+		t.Fatalf("in %q", lane)
+	}
+}
+
+func TestOwnerEndsARepeatedReminder(t *testing.T) {
+	k := newTimer(t)
+	k.remindMe("每两分钟提醒我坐直，直到我说停", "坐直")
+	mid := mustThread(t, k.h, k.tid).MissionID
+	wake := k.due()
+	k.does(wake, "坐直", func() { k.later(wake, nil) })
+	stop := k.send("好了不用提醒了", nil, nil)
+	k.does(stop, "好，不提醒了", func() {
+		if got := asks(t, k.h, stop, map[string]any{"action": "cancel_wait"})["receipt"]; got != "已取消 09:05 的提醒。" {
+			t.Errorf("receipt %q", got)
+		}
+	})
+	if lane, it := k.board(mid); lane != "刚完成" || it.Detail != "已取消提醒" {
+		t.Fatalf("%s %+v", lane, it)
+	}
+	setTestNow(k.h, k.h.now().Add(time.Hour))
+	k.h.tickControls(t.Context())
+	k.quiet()
+}
+
+// quiet fails if Alex asks anything of the device.
+func (k *timer) quiet() {
+	k.Helper()
+	select {
+	case cmd := <-k.cmds:
+		k.Fatalf("not expected: %+v", cmd)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// Telling him needs no executor. If none got to say it, he hears it anyway, once.
+func TestReminderIsSaidWithoutAnExecutor(t *testing.T) {
+	const words = "到点了，提醒你：给猫喂药"
+	for _, tc := range []struct {
+		name string
+		goes func(k *timer)
+	}{
+		{"额度用完", func(k *timer) {
+			k.fails(k.due(), "quota_exhausted", "usage limit reached")
+		}},
+		{"设备不在线", func(k *timer) {
+			k.h.nodes.DisconnectNode("nod_test")
+			setTestNow(k.h, k.h.now().Add(2*time.Minute))
+			k.h.tickControls(k.Context())
+			if strings.Contains(k.lastWords(), words) {
+				k.Fatal("did not wait for the device at all")
+			}
+			setTestNow(k.h, k.h.now().Add(remindGrace))
+			k.h.tickControls(k.Context())
+		}},
+		{"说到一半设备重启", func(k *timer) {
+			wake := k.due()
+			k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
+			open, err := k.h.store.OpenDeliveries(k.Context())
+			if err != nil || len(open) != 1 {
+				k.Fatal(open, err)
+			}
+			sess, err := k.h.store.GetSession(k.Context(), wake.SessionID)
+			if err != nil || !giveUp(k.Context(), k.h, sess, open[0], orphanOnReturn) {
+				k.Fatal(err)
+			}
+			k.h.tickControls(k.Context())
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k := newTimer(t)
+			k.remindMe("先帮我想个猫的名字，两分钟后再提醒我给猫喂药", "给猫喂药")
+			mid := mustThread(t, k.h, k.tid).MissionID
+			tc.goes(k)
+			setTestNow(k.h, k.h.now().Add(time.Hour))
+			k.h.tickControls(t.Context())
+			k.quiet()
+			told := 0
+			for _, m := range k.page() {
+				if m.Content == words {
+					told++
+				}
+			}
+			if told != 1 {
+				t.Fatalf("told %d times: %q", told, k.lastWords())
+			}
+			if lane, _ := k.board(mid); lane != "刚完成" {
+				t.Fatalf("in %q", lane)
+			}
+			if th := mustThread(t, k.h, k.tid); th.MissionID != "" || th.Status != "completed" {
+				t.Fatalf("the conversation is still held by it: %+v", th)
+			}
+		})
+	}
+}
+
+// He is talking when the time comes. What he says then is no answer to a question
+// nobody asked, and the reminder follows when he is done.
+func TestReminderOutlastsATalk(t *testing.T) {
+	k := newTimer(t)
+	first := k.send("两小时后提醒我给猫喂药", nil, nil)
+	k.does(first, "好", func() {
+		k.later(first, map[string]any{"then": "给猫喂药", "answer_only": true, "seconds": 7200})
+	})
+	talking := k.send("先讲个故事", nil, nil)
+	setTestNow(k.h, k.h.now().Add(2*time.Hour+time.Second))
+	k.h.tickControls(t.Context())
+	k.quiet()
+	k.does(talking, "从前有座山", nil)
+	next := k.send("再讲一个", nil, nil)
+	k.wantOut(next.UserPrompt, "没等到的条件")
+	k.does(next, "山里有座庙", nil)
+	k.h.tickControls(t.Context())
+	if wake := k.heard(); !strings.Contains(wake.UserPrompt, "给猫喂药") {
+		t.Fatalf("%+v", wake)
+	}
+}
+
+// The owner went on with Claude after asking Codex. The reminder comes where the
+// conversation is now.
+func TestReminderFollowsTheConversation(t *testing.T) {
+	k := newTimer(t)
+	k.remindMe("每两分钟提醒我坐直，直到我说停", "坐直")
+	wake := k.due()
+	k.does(wake, "坐直", func() { k.later(wake, nil) })
+	taken := k.send("换 Claude 接着聊", map[string]any{"harness": "cc"}, nil)
+	k.does(taken, "好", nil)
+	if wake = k.due(); wake.Harness != domain.HarnessCC || wake.ResumeRef != k.native {
+		t.Fatalf("went back to the other one: %+v", wake)
+	}
+}
+
+// The Hub was away when the time came. It says so once, and says that it is late.
+func TestReminderAfterTheHubWasAway(t *testing.T) {
+	k := newTimer(t)
+	k.remindMe("两分钟后提醒我给猫喂药", "给猫喂药")
+	mid := mustThread(t, k.h, k.tid).MissionID
+	after := New(k.h.store, nil, k.h.cfg)
+	after.SetClock(func() time.Time { return time.Date(2026, 12, 24, 12, 0, 0, 0, time.Local) })
+	var sent []SendRequest
+	after.missionDispatchFn = func(_ context.Context, req SendRequest) (SendResult, error) {
+		sent = append(sent, req)
+		return SendResult{ThreadID: k.tid, SessionID: "native"}, nil
+	}
+	for range 3 {
+		after.tickControls(t.Context())
+		if _, _, err := after.DispatchNextMissionItem(t.Context(), mid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(sent) != 1 || sent[0].ownerBinding != webOwner {
+		t.Fatalf("%d wakes: %+v", len(sent), sent)
+	}
+	k.wantIn(sent[0].modelPrompt, "原定 09:02，现在已经 12:00")
+}
+
+func missionItem(t *testing.T, h *Hub, mid domain.MissionID) store.MissionMailboxItem {
+	t.Helper()
+	items, err := h.store.ListMissionMailbox(t.Context(), mid)
+	if err != nil || len(items) == 0 {
+		t.Fatal(items, err)
+	}
+	return items[len(items)-1]
+}
+
+// The Hub restarts while a wake still waits for a free slot on the device. It is
+// sent afterwards, once, with what the owner had said.
+func TestWakeInTheQueueOutlivesARestart(t *testing.T) {
+	k := newTimer(t)
+	first := k.send("先帮我想个猫的名字，两分钟后接着整理日志", nil, nil)
+	k.does(first, "叫年糕吧", func() { k.later(first, map[string]any{"then": "继续整理日志"}) })
+	native, mid := k.native, mustThread(t, k.h, k.tid).MissionID
+	k.h.slots.SetCaps(map[domain.NodeID]int{"nod_test": 1})
+	talk := k.tid
+	k.tid = ""
+	busy := k.send("另一件事", nil, nil)
+	k.tid = talk
+	setTestNow(k.h, k.h.now().Add(3*time.Minute))
+	k.h.tickControls(t.Context())
+	k.quiet()
+	if it := missionItem(t, k.h, mid); it.Status != "in_flight" {
+		t.Fatalf("not in the queue: %+v", it)
+	}
+	if _, err := k.h.RecoverMissionMailboxes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if it := missionItem(t, k.h, mid); it.Status != "pending" {
+		t.Fatalf("%+v", it)
+	}
+	k.does(busy, "好了", nil)
+	k.h.drainPendingMissions(t.Context())
+	wake := k.heard()
+	if wake.ResumeRef != native || !strings.Contains(wake.UserPrompt, "继续整理日志") {
+		t.Fatalf("%+v", wake)
+	}
+	due := 0
+	for _, m := range k.page() {
+		if m.Content == "到点了。" {
+			due++
+		}
+	}
+	if due != 1 {
+		t.Errorf("the page says it is time %d times", due)
+	}
+}

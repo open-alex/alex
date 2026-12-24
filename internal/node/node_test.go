@@ -3,6 +3,7 @@ package node
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,6 +43,28 @@ func TestBuildCleanEnvZeroSecretExposure(t *testing.T) {
 	for _, wanted := range []string{"HOME=/Users/example", "ANTHROPIC_API_KEY=sk-ant-ok", "OPENAI_API_KEY=sk-oai-ok", "TERM=xterm-256color"} {
 		if !strings.Contains(joined, wanted) {
 			t.Fatalf("expected %q preserved in clean env:\n%s", wanted, joined)
+		}
+	}
+}
+
+// An executor that runs the alex command by itself once wrote a schedule into the
+// owner's Hub, though its work came from another one on the same machine.
+func TestExecutorsReachTheHubTheirWorkCameFrom(t *testing.T) {
+	for hub, want := range map[string]string{
+		"ws://127.0.0.1:19761/ws/node":           "ALEX_HUB=http://127.0.0.1:19761",
+		"wss://alex.example.org/ws/node":         "ALEX_HUB=https://alex.example.org",
+		"wss://someone:secret@alex.example.org/": "ALEX_HUB=https://alex.example.org",
+		"":                                       "",
+	} {
+		d := &Daemon{cfg: DaemonConfig{HubWSURL: hub}}
+		var got []string
+		for _, kv := range d.executorEnv([]string{"HOME=/Users/example", "ALEX_HUB=http://127.0.0.1:9740", "ALEX_HOME=/Users/example/.alex", "ALEX_HUB_TOKEN=x"}) {
+			if strings.HasPrefix(kv, "ALEX_") {
+				got = append(got, kv)
+			}
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%q: got %q, want %q", hub, got, want)
 		}
 	}
 }
@@ -178,6 +201,23 @@ func TestUDSAndMCPShimProtocolHandshakeAndProxy(t *testing.T) {
 	}
 	if !strings.Contains(lines[2], "alex_mission_revise") || !strings.Contains(lines[3], "OK") {
 		t.Fatalf("unexpected tools/list or tools/call output:\n%s", res)
+	}
+	// Claude goes by this in its plan mode.
+	var list struct {
+		Result struct {
+			Tools []struct {
+				Name        string
+				Annotations struct{ ReadOnlyHint bool }
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(lines[2]), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Result.Tools {
+		if tool.Annotations.ReadOnlyHint != (protocol.DefaultToolPolicies()[tool.Name].Tier == protocol.TierRead || tool.Name == "alex_owner_request") {
+			t.Errorf("%s: only reads %v", tool.Name, tool.Annotations.ReadOnlyHint)
+		}
 	}
 	if !strings.Contains(lines[4], `\"error\":\"ALEX_POLICY_DENIED\"`) || !strings.Contains(lines[4], `\"reason\":\"denied in test\"`) {
 		t.Fatalf("expected structured JSON ALEX_POLICY_DENIED denial, got:\n%s", lines[4])

@@ -121,9 +121,10 @@ func asItWas(ctx context.Context, h *Hub, req *SendRequest) error {
 	if home && req.PermissionMode != "" && req.PermissionMode != domain.PermDefault {
 		return nil
 	}
-	if last.PermissionMode == domain.PermBypass {
+	left := asLeft(ctx, h, last)
+	if left == domain.PermBypass {
 		return refusal(say.T("「%s」设成了不用审批，请在网页上打开它再说", plainLabel(cleanThreadTitle(th.Title), 48)))
 	}
-	req.PermissionMode = last.PermissionMode
+	req.PermissionMode = left
 	return nil
 }

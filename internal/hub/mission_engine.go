@@ -297,21 +297,34 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	defer cancel()
 	prompt := claimed.Instruction
 	var wakeMode domain.PermissionMode
-	if m.Ledger.Objective != "" {
-		prompt = fmt.Sprintf("[Mission %s rev.%d] %s\n\n%s", m.ID, m.CurrentRevisionNo, m.Title, claimed.Instruction)
+	timed := false
+	if m.Ledger.Objective != "" { // the title may be what he once asked for, which reads like asking again
+		prompt = fmt.Sprintf("[Mission %s rev.%d] %s\n\n%s", m.ID, m.CurrentRevisionNo, shorten(m.Ledger.Objective, 48), claimed.Instruction)
 	}
 	if claimed.AuthorID == "condition" && claimed.ControlRevision > 0 {
 		prompt = resumeText(claimed.Instruction)
+		wait, _ := waitSpec(ctx, h, claimed.WaitID)
+		if timed = wait.Kind == "time"; timed {
+			prompt = dueText(h.now(), wait)
+		}
 		if len(revs) > 0 {
 			rev := revs[len(revs)-1]
-			if rev.RevisionNo == claimed.ControlRevision && answerOnly(ctx, h, claimed.WaitID) {
+			if rev.RevisionNo == claimed.ControlRevision && wait.AnswerOnly {
 				// The native permission also prevents this turn from opening
 				// a project delivery job, even on the default hosted repo.
 				wakeMode = domain.PermPlan
-				prompt += "\n本轮只读。核对后回答问题并说明依据，不改文件，不提交或部署。事项目标为「" + plainLabel(rev.Goal, 300) + "」。"
+				switch {
+				case !timed:
+					prompt += "\n本轮只读。核对后回答问题并说明依据，不改文件，不提交或部署。事项目标为「" + plainLabel(rev.Goal, 300) + "」。"
+				case rev.Goal != wait.Instruction:
+					prompt += "事项目标为「" + plainLabel(rev.Goal, 300) + "」。"
+					fallthrough
+				default:
+					prompt += "这一轮只读，可以查看，不改文件，不提交或部署。"
+				}
 			}
 		}
-		if claimed.Reason != "" {
+		if claimed.Reason != "" && !timed {
 			prompt += "\nHub 已核验以下条件。回执仅供参考，无需去节点私有目录查日志。\n" + claimed.Reason
 		}
 	}
@@ -337,7 +350,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	}
 
 	if claimed.ThreadID != "" {
-		if previous, e := h.store.GetLatestSessionByThread(ctx, claimed.ThreadID); e == nil && previous.PermissionMode == domain.PermPlan {
+		if previous, e := h.store.GetLatestSessionByThread(ctx, claimed.ThreadID); e == nil && asLeft(ctx, h, previous) == domain.PermPlan {
 			sendReq.PermissionMode = domain.PermPlan
 		}
 	}
@@ -346,6 +359,12 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		// its changes stay out of delivery like the rest of that chat.
 		sendReq.coordinator = claimed.AuthorID != "condition" || !c.RemoteWait
 		sendReq.controlNotice = controlNotice(*claimed)
+		if timed {
+			sendReq.controlNotice = say.T("到点了。")
+		}
+		if claimed.AuthorID == "condition" {
+			inHisName(ctx, h, &sendReq, claimed.WaitID)
+		}
 	}
 	sendReq.ownerEntry = claimed.OwnerEntry
 	if webItem == claimed.ID {
@@ -455,7 +474,11 @@ func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domai
 	if id == "" {
 		return nil
 	}
-	if status == "interrupted" {
+	stopped, _, err := h.store.StopState(ctx, sid, id)
+	if err != nil {
+		return err
+	}
+	if stopped || status == "interrupted" {
 		if err := holdAfterStop(ctx, h, mid); err != nil {
 			return err
 		}
@@ -497,6 +520,9 @@ func (h *Hub) RecoverMissionMailboxes(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	if err := returnWords(ctx, h); err != nil {
+		return 0, err
+	}
+	if err := returnWakes(ctx, h); err != nil {
 		return 0, err
 	}
 	known, err := h.prepareDeliveries(ctx)

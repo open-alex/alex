@@ -285,6 +285,23 @@ func TestRequestLeavesTheDeviceMasked(t *testing.T) {
 	}
 }
 
+// Where the last answer begins reaches the Hub. Once the text is cut, it is gone.
+func TestTheLastAnswerIsTold(t *testing.T) {
+	t.Parallel()
+	d, hub := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native"}'; sleep 60`)
+	hub.say("cmd")
+	hub.event(protocol.EventSessionStarted)
+	for _, c := range []struct {
+		before string
+		want   int
+	}{{"测试在跑。", len("好了")}, {strings.Repeat("a", domain.MaxSpokenBytes), 0}} {
+		d.handleAdapterEvent(t.Context(), protocol.AdapterEvent{SessionID: "ses", Kind: "message", Text: c.before + "好了", LastAnswer: len("好了")})
+		if _, said := hub.event(protocol.EventAssistantMessage); said["last_answer"] != float64(c.want) {
+			t.Errorf("after %d bytes the last answer has %v, want %d", len(c.before), said["last_answer"], c.want)
+		}
+	}
+}
+
 func paused(d *Daemon) bool {
 	d.watchdog.mu.Lock()
 	defer d.watchdog.mu.Unlock()

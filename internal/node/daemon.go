@@ -353,6 +353,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	regParams, _ := json.Marshal(protocol.NodeRegisterParams{
 		ManagedVersion: 2, ManagedCodex: d.grant != nil,
 		WorkdirProbe:     true,
+		Takeover:         true,
 		ProjectDirs:      true,
 		ProtocolVersion:  version.ProtocolVersion,
 		Version:          version.Version,
@@ -1004,7 +1005,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	d.mu.Unlock()
 	d.watchdog.Track(p.SessionID, d.cfg.WatchdogIdle)
 
-	cleanEnv := BuildCleanEnv(os.Environ(), nil)
+	cleanEnv := d.executorEnv(os.Environ())
 	grant := d.grant
 	if p.SkillDigest != "" || len(p.Skills) > 0 {
 		var setupErr error
@@ -1084,7 +1085,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"cli_resume_cmd":  ev.CLIResumeCmd,
 		})
 	case "delta":
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantDelta, map[string]any{"text": ev.Text})
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantDelta, map[string]any{"text": ev.Text, "part": ev.Part})
 	case "tool_started":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventToolStarted, map[string]any{
 			"id":            ev.ToolCallID,
@@ -1116,19 +1117,15 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"text": protocol.MaskText(ev.Text, protocol.MaxToolEventFieldBytes),
 		})
 	case "message":
-		ref := ""
-		if domain.EstimateTokens(ev.Text) > domain.MaxReportTokens {
-			trDir := filepath.Join(d.cfg.NodeDir, "transcripts")
-			_ = os.MkdirAll(trDir, 0o700)
-			ref = filepath.Join(trDir, string(ev.SessionID)+".log")
-			_ = os.WriteFile(ref, []byte(ev.Text), 0o600)
+		if len(ev.Text) > domain.MaxSpokenBytes {
+			ev.Text = strings.ToValidUTF8(ev.Text[:domain.MaxSpokenBytes], "") + say.T("\n\n……（后面太长，没有再存）")
+			ev.LastAnswer = 0
 		}
-		bounded, truncated, _ := domain.BoundTaskReport(ev.Text, ref)
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantMessage, map[string]any{
-			"text":           bounded,
-			"truncated":      truncated,
-			"transcript_ref": ref,
-		})
+		said := map[string]any{"text": ev.Text, "last_answer": ev.LastAnswer}
+		if ev.GoesOn {
+			said["goes_on"], said["unfinished"] = true, ev.Unfinished
+		}
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantMessage, said)
 	case "approval":
 		if d.approveInspection(ctx, ev) {
 			return
@@ -1141,13 +1138,14 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		})
 	case "usage":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventUsageReported, map[string]any{
-			"model":         ev.Model,
-			"input_tokens":  ev.InputTokens,
-			"cached_tokens": ev.CachedTokens,
-			"cache_write":   ev.CacheWrite,
-			"output_tokens": ev.OutputTokens,
-			"cost_usd":      ev.CostUSD,
-			"prefix_reused": ev.PrefixReused,
+			"model":          ev.Model,
+			"input_tokens":   ev.InputTokens,
+			"cached_tokens":  ev.CachedTokens,
+			"cache_write":    ev.CacheWrite,
+			"output_tokens":  ev.OutputTokens,
+			"context_tokens": ev.ContextTokens,
+			"cost_usd":       ev.CostUSD,
+			"prefix_reused":  ev.PrefixReused,
 		})
 	case "compacted":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{})

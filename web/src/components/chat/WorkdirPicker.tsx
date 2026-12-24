@@ -1,6 +1,8 @@
 import { t } from "@lingui/core/macro";
 import { Check, ChevronDown, Folder, GitBranch, X } from "lucide-react";
 import { useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/api/client";
 import { Popover } from "@/components/affect/popover-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 
@@ -9,7 +11,6 @@ interface Props {
   onCwdChange: (next: string) => void;
   writeIntent: boolean;
   onWriteIntentChange: (next: boolean) => void;
-  recentDirs?: string[];
   nodeName?: string;
   worktreeBranch?: string;
   disabled?: boolean;
@@ -18,12 +19,32 @@ interface Props {
   onOpenChange?: (open: boolean) => void;
 }
 
+function Choice({ dir, device, selected, onPick }: { dir: string; device?: string; selected: boolean; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      title={dir}
+      onClick={onPick}
+      className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors pointer-coarse:py-2.5 ${
+        selected ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]" : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
+      }`}
+    >
+      <Folder className="size-3 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
+      <span className="shrink-0">{dir.split("/").at(-1) || dir}</span>
+      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--ink-3)] [direction:rtl]">
+        <bdi>{dir}</bdi>
+      </span>
+      {device && <span className="shrink-0 text-[11px] text-[var(--ink-3)]">{device}</span>}
+      {selected && <Check className="size-3.5 shrink-0" strokeWidth={1.75} />}
+    </button>
+  );
+}
+
 export function WorkdirPicker({
   cwd,
   onCwdChange,
   writeIntent,
   onWriteIntentChange,
-  recentDirs = [],
   nodeName,
   worktreeBranch,
   disabled = false,
@@ -40,9 +61,16 @@ export function WorkdirPicker({
     onOpenChange?.(next);
   };
 
-  const uniqueDirs = Array.from(
-    new Set([...(cwd ? [cwd] : []), ...recentDirs].map((d) => d.trim()).filter(Boolean)),
-  );
+  const threads = useQuery({ queryKey: ["threads"], queryFn: api.threads, enabled: open }).data ?? [];
+  const map = useQuery({ queryKey: ["repositoryMap"], queryFn: api.repositoryMap, enabled: open, retry: false }).data;
+  const dirs = [
+    ...threads.map(({ latest_session: s }) => ({ from: "used", dir: s?.cwd ?? "", device: s?.node_name ?? "" })),
+    ...(map?.Groups ?? []).flatMap((g) => (g.Locations ?? []).map((l) => ({ from: "known", dir: l.Path, device: l.Name }))),
+  ].filter((d, i, all) => d.dir && d.dir !== "." && (!nodeName || d.device === nodeName) && all.findIndex((o) => o.dir === d.dir && o.device === d.device) === i);
+  const devices = new Set(dirs.map((d) => d.device)).size;
+  // What is typed narrows the list down, too.
+  const typed = customInput === cwd ? "" : customInput.trim().toLowerCase();
+  const found = dirs.filter((d) => d.dir.toLowerCase().includes(typed));
   const friendlyCwd = cwd === "." ? t`默认目录` : cwd;
   const displayLabel = friendlyCwd
     ? nodeName && nodeName !== "local"
@@ -69,7 +97,7 @@ export function WorkdirPicker({
         data-workdir-trigger="true"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={cwd ? t`当前工作目录: ${displayLabel}` : t`可选绑定工作目录或隔离 Git Worktree`}
+        title={cwd ? t`当前工作目录: ${displayLabel}` : t`选它在哪个目录里做`}
         className={
           compact
             ? `inline-flex h-5 max-w-[200px] items-center gap-1 rounded px-1 text-[11px] transition-colors disabled:opacity-45 ${
@@ -126,7 +154,7 @@ export function WorkdirPicker({
             }}
           />
 
-          <div className="flex max-h-[190px] flex-col gap-0.5 overflow-y-auto">
+          <div className="flex max-h-[260px] flex-col gap-0.5 overflow-y-auto">
             <button
               type="button"
               onClick={() => {
@@ -141,33 +169,26 @@ export function WorkdirPicker({
             >
               <span className="flex min-w-0 items-center gap-1.5">
                 <X className="size-3 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
-                <span className="truncate">{t`未绑定目录（通用对话 / 运维 / 飞书）`}</span>
+                <span className="truncate">{t`不绑定目录`}</span>
               </span>
               {!cwd && <Check className="size-3.5 shrink-0" strokeWidth={1.75} />}
             </button>
 
-            {uniqueDirs.map((dir) => {
-              const selected = dir === cwd;
-              return (
-                <button
-                  key={dir}
-                  type="button"
-                  onClick={() => {
-                    onCwdChange(dir);
-                    setPopOpen(false);
-                  }}
-                  className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors ${
-                    selected
-                      ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
-                      : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <Folder className="size-3 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
-                    <span className="truncate font-mono text-[11.5px]">{dir}</span>
-                  </span>
-                  {selected && <Check className="size-3.5 shrink-0" strokeWidth={1.75} />}
-                </button>
+            {cwd && !dirs.some((d) => d.dir === cwd) && <Choice dir={cwd} selected onPick={() => setPopOpen(false)} />}
+            {([["used", t`最近用过`], ["known", t`已知仓库`]] as const).map(([from, title]) => {
+              const list = found.filter((d) => d.from === from).slice(0, from === "used" ? 5 : 40);
+              return list.length > 0 && (
+                <div key={from} role="group" aria-label={title}>
+                  <div className="px-2 pt-2 pb-1 text-[11px] text-[var(--ink-3)]">{title}</div>
+                  {list.map((d) => (
+                    <Choice key={d.device + d.dir} {...d} device={devices > 1 ? d.device : ""} selected={d.dir === cwd}
+                      onPick={() => {
+                        onCwdChange(d.dir);
+                        setPopOpen(false);
+                      }}
+                    />
+                  ))}
+                </div>
               );
             })}
           </div>

@@ -110,7 +110,7 @@ test("说“负责到底”“等 2 小时后”“新建一个项目”，三�
   await say(page, asks("帮我跟进支付告警降噪，负责到底", "goal", { goal: "支付告警降噪" }));
   await expect(receipt).toContainText("已接手目标「支付告警降噪」");
   await say(page, asks("等 2 小时后再检查灰度结果", "wait", { until: "time", seconds: 7200, then: "检查灰度结果" }));
-  await expect(receipt).toContainText("已登记等待");
+  await expect(receipt).toContainText("接着做：检查灰度结果");
   await say(page, asks("新建一个项目叫 蓝鲸", "create_project", { name: "蓝鲸" }));
   await expect(receipt).toContainText("已创建项目 蓝鲸");
   const missions = ((await read(request, "missions")).missions ?? []).length;
@@ -140,13 +140,32 @@ for (const width of [390, 1440]) {
     await expect(page.getByRole("heading", { name: "支付改造" })).toBeVisible();
 
     await ask(asks("等一小时后再继续整理日志", "wait", { until: "time", seconds: 3600, then: "继续整理日志" }));
-    await expect(page.getByText(/已登记等待，条件是/)).toBeVisible();
+    await expect(page.getByText(/\d\d:\d\d 接着做：继续整理日志/)).toBeVisible();
     await capture(page, "wait");
     await page.goto("/progress?show=waiting");
     await expect(page.locator("[data-progress-lane=waiting]")).toContainText("整理日志");
     await capture(page, "waiting");
   });
 }
+
+test("过一会儿提醒我：到点说一句就算办完，再问还记得前面说的", async ({ page, request }) => {
+  const words = "先帮猫起名叫年糕，过一会儿再提醒我喂药";
+  await say(page, asks(words, "wait", { until: "time", seconds: 1, then: "给猫喂药", answer_only: true }));
+  await expect(page.locator("[data-owner-receipt]")).toHaveText(/^\d\d:\d\d 提醒你：给猫喂药/);
+  await expect(page.getByText(/^到点了。/)).toBeVisible({ timeout: 25000 });
+  const progress = () => read(request, "progress");
+  await expect.poll(async () => (await progress()).done?.map((done) => done.title.startsWith(words))).toEqual([true]);
+  for (const lane of ["working", "owner", "waiting"]) expect((await progress())[lane] ?? [], lane).toHaveLength(0);
+  const id = page.url().split("/").pop();
+  const { thread, session } = await read(request, "threads/" + id);
+  expect([thread.MissionID, session.PermissionMode]).toEqual(["", "default"]);
+  await page.reload();
+  await expect(page.locator("[data-perm-trigger]")).toContainText("默认询问");
+  await follow(page, "你刚给它起的啥名来着 [FAKE:RECALL]");
+  await expect(page.getByText(/^听到过：/)).toContainText("年糕");
+  await expect(page.getByText(/已换新会话|没有带过去/)).toHaveCount(0);
+  await capture(page, "reminded");
+});
 
 for (const [what, second] of [
   ["点了停止", "开始写代码 [FAKE:SLOW]"],

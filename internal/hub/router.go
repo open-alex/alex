@@ -77,6 +77,13 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest) ([]place, error) {
 	var threads, here []domain.Thread // here is what was said in this Feishu chat before
 	if route == nil {
 		threads, err = h.store.ListThreads(ctx, 20)
+		for _, d := range live { // however long ago it was begun
+			if err == nil && !slices.ContainsFunc(threads, func(th domain.Thread) bool { return th.ID == d.Item.ThreadID }) {
+				var th domain.Thread
+				th, err = h.store.GetThread(ctx, d.Item.ThreadID)
+				threads = append(threads, th)
+			}
+		}
 	} else {
 		if req.ExternalChatID == "" {
 			req.ExternalChatID = "main"
@@ -182,6 +189,23 @@ func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Th
 	return slices.CompactFunc(threads, func(a, b domain.Thread) bool { return a.ID == b.ID }), nil
 }
 
+// nearest picks what the classifier gets to see. What runs is always there: it
+// cannot be stopped otherwise, and "nothing else runs" would not be true.
+func nearest(places []place, most int) []place {
+	for _, p := range places {
+		if p.running && most > 3 {
+			most--
+		}
+	}
+	return slices.DeleteFunc(places, func(p place) bool {
+		if p.running {
+			return false
+		}
+		most--
+		return most < 0
+	})
+}
+
 // pointed is where the owner put a sentence without leaving anything to guess.
 func pointed(req SendRequest, places []place) (choice, why string) {
 	at := func(id domain.ThreadID) bool {
@@ -252,8 +276,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		c := readClassifier(ctx, h)
 		// What others can read is no place for a guess, and what they wrote
 		// there is not for the classifier to go by.
-		near := slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared || p.aside && !p.running })
-		near = near[:min(len(near), 8)]
+		near := nearest(slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared || p.aside && !p.running }), 8)
 		if ask := whichQuoted(req, near); ask != nil && mine {
 			log.By, log.Choice, log.Sure = byRule, "quote", 0
 			return askWhere(ctx, h, req, log, places, *ask)
@@ -261,9 +284,12 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		if c.On && mine {
 			said, just := talks(ctx, h, near)
 			where := placesToName(ctx, h, req, "")
-			words := req.Prompt
+			words := bothEnds(req.Prompt, 200)
+			if req.wordless {
+				words = ""
+			}
 			if n := len(req.AssetIDs); n > 0 {
-				words += fmt.Sprintf(" (with %d attached files)", n)
+				words = strings.TrimSpace(fmt.Sprintf("%s (with %d attached files)", words, n))
 			}
 			q := decide.Route(said, just, words)
 			q.Also = append(q.Also, where.asked...)
@@ -296,7 +322,9 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 				if !settled && !ends && len(req.AssetIDs) > 0 {
 					// Someone who sends a picture wants it looked at. Where that was done
 					// is shown and can be changed.
-					log.Choice, settled = decide.New, true
+					if settled = true; verb != decide.Say || k < 0 || near[k].running {
+						log.Choice = decide.New
+					}
 				}
 				if !settled {
 					return askWhere(ctx, h, req, log, places, asking(v.Answer, real, places, near, at(just.In)))
@@ -514,19 +542,25 @@ func asking(a decide.Answer, real func(string) string, places, near []place, las
 		}
 	}
 	if verb == decide.Stop || verb == decide.StopAll || verb == decide.Unclear {
-		sure = nil
 		q.Text = say.T("你是要停下在跑的事吗？现在都没有停，点一下：")
-		if verb != decide.Unclear {
-			add(real(a.Choice))
+		if verb == decide.Stop {
+			running = slices.Insert(slices.DeleteFunc(running, func(r string) bool { return r == id }), 0, id)
 		}
-		for _, r := range running {
+		listed := min(len(running), 3)
+		for _, r := range running[:listed] {
 			add(decide.Stop + "_" + r)
 		}
 		if all > 1 {
 			add(decide.StopAll)
 		}
-		if verb == decide.Stop {
+		if listed > 0 && all > listed {
+			q.Text = say.T("你是要停下在跑的事吗？现在都没有停。有 %d 件在跑，这里只列了 %d 件，别的要点开它再停：", all, listed)
+		}
+		if verb == decide.Stop && len(running) < 3 {
 			add(decide.Say + "_" + id)
+		}
+		if sure = nil; last >= 0 && !near[last].running { // it may be that which is to be dropped
+			add(decide.Say + "_" + string(near[last].ID))
 		}
 	}
 	if verb == decide.Which {

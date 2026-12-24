@@ -151,6 +151,7 @@ func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th doma
 		CachedTokens int64   `json:"cached_tokens"`
 		CacheWrite   int64   `json:"cache_write"`
 		OutputTokens int64   `json:"output_tokens"`
+		Context      int64   `json:"context_tokens"`
 		CostUSD      float64 `json:"cost_usd"`
 		PrefixReused bool    `json:"prefix_reused"`
 	}
@@ -170,6 +171,7 @@ func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th doma
 		CachedInputTokens: p.CachedTokens,
 		CacheWriteTokens:  p.CacheWrite,
 		OutputTokens:      p.OutputTokens,
+		ContextTokens:     p.Context,
 		CostUSD:           p.CostUSD,
 		PrefixReused:      p.PrefixReused,
 	})
