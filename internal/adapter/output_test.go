@@ -125,7 +125,7 @@ func TestClaudeWorkspaceFiltersNativeSettingsAndUsesPrivateContext(t *testing.T)
 	}
 	path := args[len(args)-1]
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != "prefix-canary\nturn-canary" {
+	if err != nil || string(data) != "prefix-canary" {
 		t.Fatal("wrong context")
 	}
 	if f, e := os.Stat(path); e != nil || f.Mode().Perm()&0077 != 0 {

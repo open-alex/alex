@@ -160,6 +160,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	// Profile materials must never appear in process arguments.
 	if req.OneShot {
 		cmd.Stdin = strings.NewReader(prompt)
+	} else if req.Grant != nil && req.LedgerBlock != "" {
+		// No hook runs under a grant. What Claude reads here it adds to the question,
+		// and there it stays for the turns to come.
+		cmd.Stdin = strings.NewReader("\n" + req.LedgerBlock)
 	} else if devNull, err := os.Open(os.DevNull); err == nil {
 		cmd.Stdin = devNull
 		defer func() { _ = devNull.Close() }()

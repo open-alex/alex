@@ -89,8 +89,9 @@ func claudeProviderConfig(req protocol.AdapterStartRequest) ([]byte, error) {
 	return json.Marshal(cfg)
 }
 
-// With hooks disabled, pass this turn's context through a private file
-// and never reuse a stale snapshot on native resume.
+// The standing instructions go through a private file, each time anew. What a turn
+// is told does not belong in it: Claude forgets the file once the turn is over, and
+// Alex tells it nothing twice.
 func claudeWorkspaceContext(req protocol.AdapterStartRequest) ([]string, func(), error) {
 	args := []string{"--safe-mode", "--strict-mcp-config", "--system-prompt-snapshot=off"}
 	config, err := claudeProviderConfig(req)
@@ -121,8 +122,8 @@ func claudeWorkspaceContext(req protocol.AdapterStartRequest) ([]string, func(),
 	if len(config) > 0 {
 		err = stage("--settings", "alex-provider-*.json", config)
 	}
-	if err == nil && (req.PrefixBlock != "" || req.LedgerBlock != "") {
-		err = stage("--append-system-prompt-file", "alex-workspace-*.txt", []byte(req.PrefixBlock+"\n"+req.LedgerBlock))
+	if err == nil && req.PrefixBlock != "" {
+		err = stage("--append-system-prompt-file", "alex-workspace-*.txt", []byte(req.PrefixBlock))
 	}
 	if err != nil {
 		cleanup()
