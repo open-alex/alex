@@ -125,7 +125,7 @@ function Failure({ row, onGoOn }: { row: TimelineRow; onGoOn: (thread: string) =
       acts={(row.open || row.thread.mission_id) && (
         <>
           {row.open && <button type="button" className="btn sm primary" onClick={() => onGoOn(row.thread.id)}>{t`接着做`}</button>}
-          {row.open && <button type="button" className="btn sm" disabled={away.isPending} onClick={() => away.mutate()}>{t`知道了`}</button>}
+          {row.open && <button type="button" className="btn sm" disabled={away.isPending} onClick={() => away.mutate()}>{t`先放着`}</button>}
           {!row.open && <Link href={`/missions/${row.thread.mission_id}`} data-to-mission className="btn sm">{t`事项详情`}</Link>}
         </>
       )}>

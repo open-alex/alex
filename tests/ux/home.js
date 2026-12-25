@@ -133,7 +133,7 @@ export const talked = (home, many) => within(home, (db) => {
   db.exec("COMMIT");
 });
 
-/** 等他几件、没做完几件、在做几件。桌面写在右边那一栏每一块的头上，手机是输入框上面那一条。一件都没有就都不写。 */
+/** 等他几件（没做完的也算）、在做几件。桌面写在右边那一栏每一块的头上，手机是输入框上面那一条。一件都没有就都不写。 */
 export const bar = (page) => page.locator(".rb [data-bar], [data-work-bar]");
 export const count = (page, name) => page.locator(`.rb [data-bar="${name}"], [data-work-bar] [data-bar="${name}"]`);
 export const tally = (words, n) => new RegExp(`^${words} ${n}( 件)?$`);

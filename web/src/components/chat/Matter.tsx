@@ -33,7 +33,7 @@ export function Matter({ id, thread }: { id?: string; thread: string }) {
       {asks ? (
         <div data-line="matter" className="companion-vrow">
           <section role="region" aria-label={t`这件事等你决定`} className="companion-panel-card is-attention hm-card">
-            <Rows rows={owner}>{(own) => <WorkRow key={own.row.key} own={own} now={now} data={data} ask={owner.ask} lane="owner" />}</Rows>
+            <Rows rows={owner}>{(own) => <WorkRow key={own.row.key} own={own} now={now} data={data} ask={owner.ask} />}</Rows>
             <Receipt of={owner} />
           </section>
         </div>

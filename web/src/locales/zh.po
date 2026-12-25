@@ -2407,6 +2407,11 @@ msgstr "先安装再配对"
 msgid "先审查脚本再运行 / 代理与证书说明"
 msgstr "先审查脚本再运行 / 代理与证书说明"
 
+#: src/components/home/AnswerRow.tsx
+#: src/components/OwnerList.tsx
+msgid "先放着"
+msgstr "先放着"
+
 #: src/components/chat/Composer.tsx
 msgid "先放着，连上就发"
 msgstr "先放着，连上就发"
@@ -8029,19 +8034,11 @@ msgstr "没保存成功：{0}"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
-#: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
 #: src/lib/workStatus.ts
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
 msgstr "没做完"
-
-#. placeholder {0}: away.failed
-#. placeholder {0}: broken.length
-#: src/components/home/AwayLine.tsx
-#: src/components/home/Side.tsx
-msgid "没做完 {0} 件"
-msgstr "没做完 {0} 件"
 
 #. placeholder {0}: stop.why
 #: src/components/chat/Talk.tsx
@@ -8909,8 +8906,6 @@ msgid "知识目录"
 msgstr "知识目录"
 
 #: src/components/chat/ThreadListRail.tsx
-#: src/components/home/AnswerRow.tsx
-#: src/components/OwnerList.tsx
 msgid "知道了"
 msgstr "知道了"
 
@@ -9143,12 +9138,22 @@ msgstr "等什么"
 msgid "等你"
 msgstr "等你"
 
-#. placeholder {0}: away.owner
 #. placeholder {0}: waits.length
-#: src/components/home/AwayLine.tsx
 #: src/components/home/Side.tsx
 msgid "等你 {0} 件"
 msgstr "等你 {0} 件"
+
+#: src/components/home/AwayLine.tsx
+msgid "等你 {waits} 件"
+msgstr "等你 {waits} 件"
+
+#: src/components/home/AwayLine.tsx
+msgid "等你 {waits} 件，其中 {broken} 件没做完"
+msgstr "等你 {waits} 件，其中 {broken} 件没做完"
+
+#: src/components/home/AwayLine.tsx
+msgid "等你 1 件，没做完"
+msgstr "等你 1 件，没做完"
 
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
@@ -9176,6 +9181,10 @@ msgstr "等你批准，点开看"
 #: src/components/home/Need.tsx
 msgid "等你批准：{0}"
 msgstr "等你批准：{0}"
+
+#: src/components/home/AwayLine.tsx
+msgid "等你的都处理了"
+msgstr "等你的都处理了"
 
 #: src/components/chat/CopyNotice.tsx
 msgid "等你目录里的另一条对话做完，就自动放回去"

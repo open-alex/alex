@@ -64,14 +64,11 @@
   .look :is(.hm-sw, .hm-sr):focus { outline: none; }
   .look .hm-sw-main { font: inherit; }
   .look .hm-sr-stop[aria-disabled=true] { opacity: .45; cursor: default; }
-  /* What broke off half way is the owner's to decide, and it is not an alarm. */
-  .look [data-broken-card] .hm-sw + .hm-sw { border-top-color: var(--hairline); }
 
   /* The drawer keeps its height while a row is being pressed, see Capped. */
   .look .hm-capped { overflow-y: auto; overscroll-behavior: contain; }
   /* Over the list, not under it: room made for it would push the rows up. */
   .look .hm-came { position: absolute; bottom: 14px; left: 50%; translate: -50% 0; box-shadow: 0 4px 16px #0002; }
-  .look .hm-strip-b { color: var(--secondary); }
 
   /* More than one thing can be wrong above the line. */
   .look .hm-banner { display: flex; flex-direction: column; flex: none; gap: 0; }
@@ -130,11 +127,15 @@
   .look .hm-bar > .hm-toks { flex-shrink: 4; }
   .look .hm-on { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; font-size: var(--text-caption); color: var(--secondary); }
   .look a.hm-mission { max-width: 200px; }
-  /* The same measures as the row that filters the conversations on the left. Its colours come with that row, until then they are written here. */
   /* What came of the steps. One thing after another goes to the next line, none of them breaks in two. */
   .look .hm-bits { flex-wrap: wrap; row-gap: 0; text-align: left; }
   .look .hm-bits > span { white-space: nowrap; }
 
+  /* A phone names who is at work in the bar at the top, so in a conversation the row has all its room for what is going on. Why nothing moves is never cut off. */
+  .look .companion-talk-stage[data-phone-talk][data-view=thread] .hm-runhead :is(.work-dur, .work-digest::before) { display: none; }
+  .look .companion-talk-stage[data-phone-talk] .work-digest[role=status] { flex-basis: 60%; white-space: normal; }
+
+  /* The same measures as the row that filters the conversations on the left. Its colours come with that row, until then they are written here. */
   .look .hm-tabs { display: flex; flex: none; gap: 1px; margin: 0; padding: 2px; border-radius: var(--radius-pill); background: var(--chrome-track, color-mix(in oklab, var(--text) 5%, transparent)); box-shadow: inset 0 1px 2px color-mix(in oklab, var(--text) 4%, transparent); }
   .look .hm-tabs > button { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 26px; padding: 0 12px; border-radius: var(--radius-pill); font-size: var(--text-caption); font-weight: 500; color: var(--secondary); transition: color .15s, background .15s; }
   .look .hm-tabs > button:hover { color: var(--text); }

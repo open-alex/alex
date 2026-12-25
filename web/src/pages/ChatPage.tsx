@@ -392,7 +392,7 @@ export function ChatPage() {
       )}
 
       {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
-      <Look title={title} side={roomy && !paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length + work.broken.length}>
+      <Look title={title} side={roomy && !paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length}>
         <div className="hm-cols" {...handlers}>
           <section className="companion-talk-stage hm-talk" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !listFirst && !lost.others.length) || undefined}
             data-has-banner={!!replyID || (phone && diffTabOpen) || undefined} data-has-views={(phone && diffTabOpen) || undefined}>

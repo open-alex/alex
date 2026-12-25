@@ -26,10 +26,12 @@ async function say(page, text) {
 }
 const fits = async (page) =>
   expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-/** 他说过的话都往前挪这么久。先后不变。 */
+/** 他说过的话都往前挪这么久，也就都排在结果前面：第一件的结果可能在他说第二件之前就回来了。 */
 const earlier = (home, ms) => within(home, (db) => {
   for (const { id, at } of db.prepare("SELECT id, created_at AS at FROM messages WHERE sender_type='user'").all())
     db.prepare("UPDATE messages SET created_at=? WHERE id=?").run(new Date(Date.parse(at) - ms).toISOString(), id);
+  for (const { id } of db.prepare("SELECT id FROM messages WHERE sender_type<>'user' ORDER BY rowid").all())
+    db.prepare("UPDATE messages SET rowid=(SELECT MAX(rowid)+1 FROM messages) WHERE id=?").run(id);
 });
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
 
@@ -231,7 +233,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       device.leave();
     });
 
-    test("断了的一句给接着做和知道了：接着做就回到那件里说「继续」，知道了就不再提；自己停下的写你停下了", async ({ page, request, site }) => {
+    test("断了的一句给接着做和先放着：接着做就回到那件里说「继续」，先放着就不再提；自己停下的写你停下了", async ({ page, request, site }) => {
       const device = await laptop(request, site);
       await page.goto("/");
       for (const words of ["生成压测报表", "整理发布说明"]) {
@@ -248,7 +250,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(page.locator("[data-doing]")).toHaveCount(0);
       await fits(page);
       await capture(page, "broken");
-      await button(broken.filter({ hasText: "整理发布说明" }), "知道了").click();
+      await button(broken.filter({ hasText: "整理发布说明" }), "先放着").click();
       await expect(button(broken.filter({ hasText: "整理发布说明" }), "接着做")).toHaveCount(0);
       expect((await read(request, "progress")).interrupted.map((it) => it.title)).toEqual(["生成压测报表"]);
       await box(page).fill("写了一半的下一句");
@@ -346,13 +348,13 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       await expect.poll(async () => { const p = await read(request, "progress"); return [p.done.length, p.owner.length, p.doing.length]; }).toEqual([2, 2, 0]);
     };
 
-    test("离开两小时回来，先看到一行：做完两件、没做完一件、等你一件，点开是清单，刷新还在；下面从离开那一刻起往下看", async ({ page, request, hubHome }) => {
+    test("离开两小时回来，先看到一行：做完两件、等你两件（其中一件没做完），点开是清单，刷新还在；下面从离开那一刻起往下看", async ({ page, request, hubHome }) => {
       await jobs(request);
       earlier(hubHome, 2 * HOUR + 5 * MINUTE);
       lastLooked(hubHome, 2 * HOUR);
       await page.goto("/");
       const line = page.locator("[data-away]");
-      await expect(line).toHaveText("你离开的 2 小时：做完 2 件，没做完 1 件，等你 1 件");
+      await expect(line).toHaveText("你离开的 2 小时：做完 2 件，等你 2 件，其中 1 件没做完");
       await expect(line).toBeInViewport({ ratio: 1 });
       await fits(page);
       await capture(page, "back");
@@ -365,11 +367,70 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       expect(new Set(order.slice(0, order.indexOf("away")))).toEqual(new Set(["said", "doing"]));
       expect(order.slice(order.indexOf("away") + 1)).toContain("answer");
       await page.reload();
-      await expect(line, "看过了也还是这一段，换设备、刷新都一样").toHaveText("你离开的 2 小时：做完 2 件，没做完 1 件，等你 1 件");
+      await expect(line, "看过了也还是这一段，换设备、刷新都一样").toHaveText("你离开的 2 小时：做完 2 件，等你 2 件，其中 1 件没做完");
       await line.getByRole("button").click();
       await line.locator("[data-away-item=failed] a").click();
       await expect(page).toHaveURL(/\/c\/thr_/);
       await expect(page.locator("[data-user-message]")).toContainText("同步账单");
+    });
+
+    test("停在那一行以后，上面才冒出一条提示、长出一截，那一行还露全", async ({ page, request, hubHome }) => {
+      await jobs(request);
+      earlier(hubHome, 2 * HOUR + 5 * MINUTE);
+      lastLooked(hubHome, 2 * HOUR);
+      let go;
+      const held = new Promise((r) => (go = r));
+      await page.route(/\/api\/v1\/(nodes|threads\/thr_\w+)$/, async (route) => { await held; await route.continue(); });
+      await page.goto("/");
+      const line = page.locator("[data-away]"), notice = page.locator("[data-trouble]");
+      const down = () => line.evaluate((el) => {
+        const pane = el.closest("[data-timeline]");
+        return Math.round(el.getBoundingClientRect().top - pane.getBoundingClientRect().top - (parseFloat(getComputedStyle(pane).scrollPaddingTop) || 0));
+      });
+      await expect(line).toBeInViewport({ ratio: 1 });
+      await expect(notice).toHaveCount(0);
+      const was = await down();
+      go();
+      await expect(notice).toBeVisible();
+      await expect(page.locator("[data-doing] [data-approval-card]")).toContainText("git push origin main");
+      await page.waitForTimeout(300);
+      await expect(line, "提示不盖住它").toBeInViewport({ ratio: 1 });
+      expect(Math.abs((await down()) - was), "还在离上沿那么远的地方").toBeLessThanOrEqual(2);
+      await capture(page, "pushed");
+      // 他自己动了，就由他。
+      await pane(page).hover();
+      await page.mouse.wheel(0, 5000);
+      await expect.poll(() => pane(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(2);
+    });
+
+    test("等你几件，那一行和清单是同一个数，办完一件一起少，都办完了就写都处理了", async ({ page, request, hubHome }) => {
+      await jobs(request);
+      earlier(hubHome, 2 * HOUR + 5 * MINUTE);
+      lastLooked(hubHome, 2 * HOUR);
+      await page.goto("/");
+      const line = page.locator("[data-away]"), listed = page.locator("[data-owner-card] [data-progress-card]");
+      const both = async (words, n) => {
+        await expect(line).toHaveText("你离开的 2 小时：做完 2 件，" + words);
+        await expect(count(page, "owner")).toHaveText(n ? tally("等你", n) : []);
+      };
+      await both("等你 2 件，其中 1 件没做完", 2);
+      // 看到最下面，这一段就记下了；没看到以前，离开的时间还在往后算。
+      await pane(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      await expect.poll(async () => Date.now() - Date.parse((await read(request, "timeline?limit=1")).seen.at)).toBeLessThan(MINUTE);
+      await openBar(page);
+      await expect(listed).toHaveCount(2);
+      const broken = listed.filter({ hasText: "同步账单" });
+      await expect(broken).toContainText("没做完");
+      await expect(broken.locator("[data-choices] button")).toHaveText(["接着做", "先放着"]);
+      await capture(page, "one-card");
+      await button(broken, "先放着").click();
+      await both("等你 1 件", 1);
+      await button(listed.filter({ hasText: "git push origin main" }), "批准").click();
+      await both("等你的都处理了", 0);
+      await page.reload();
+      await both("等你的都处理了", 0);
+      await line.getByRole("button").click();
+      await expect(line.locator("[data-away-item]"), "清单里只剩做完的").toHaveText([/整理值班手册|核对发布清单/, /整理值班手册|核对发布清单/]);
     });
 
     test("只离开十分钟，不写那一行", async ({ page, request, hubHome }) => {

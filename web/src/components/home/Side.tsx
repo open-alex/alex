@@ -14,22 +14,21 @@ import { OwnerNotice } from "@/components/OwnerNotice";
 import { approvalActs, askedWhat, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, useToApprove, useUnheardWord, waited, type OwnerAct, type RowProps } from "@/components/OwnerList";
 import { WaitContext } from "@/components/WaitContext";
 import { ownerKey, useKeptRows, useOwnerRows, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
-import { useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
+import { brokeOff, forOwner, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
 
 const SHORT = 5;
 const TOLD_MS = 8000;
 
-/** 等他的、断在半路的、在做的、还没开始的。同一份清单，桌面放右栏，手机放抽屉。 */
+/** 等他的（没做完的也在里面）、在做的、还没开始的。同一份清单，桌面放右栏，手机放抽屉。 */
 export function useWork(onGoOn: (thread: string) => void) {
   const progress = useWorkStatus();
   const data = progress.data, now = progress.dataUpdatedAt;
   const titleOf = useWorkTitle();
   const named = (items: ProgressItem[] = []) => items.map((item) => ({ ...item, title: titleOf(item) }));
-  const waits = data?.owner ?? [], broken = data?.interrupted ?? [], doing = data?.doing ?? [], idle = data?.idle ?? [];
+  const waits = forOwner(data), doing = data?.doing ?? [], idle = data?.idle ?? [];
   return {
-    data, now, waits, broken, doing, idle, onGoOn,
+    data, now, waits, doing, idle, onGoOn,
     owner: useOwnerRows(named(waits.slice(0, SHORT)), now),
-    undone: useKeptRows(named(broken.slice(0, SHORT)), ownerKey, now),
     runs: useKeptRows(named(doing.slice(0, SHORT)), runKey, now),
     parked: named(idle.slice(0, SHORT)),
   };
@@ -67,32 +66,23 @@ export function Receipt({ of }: { of: Pick<KeptRows<unknown>, "receipt" | "setRe
 }
 
 export function Side({ work }: { work: Work }) {
-  const { data, now, waits, broken, doing, idle, owner, undone, runs, parked, onGoOn } = work;
+  const { data, now, waits, doing, idle, owner, runs, parked, onGoOn } = work;
   const { info, unread, nodeName } = useToApprove(owner);
   if (!data) return null;
   const goOn = (it: ProgressItem) => onGoOn(it.thread_id!);
   // 事项里没做完的，用「直接干预」接着说。
-  const goesOn = (it: ProgressItem) => it.phase === "failed" && !!it.thread_id && !it.mission_id;
-  const listed = (list: KeptRows<ProgressItem>) => list.rows.length > 0 || !!list.receipt || !!list.problem;
+  const goesOn = (it: ProgressItem) => brokeOff(it) && !!it.thread_id && !it.mission_id;
   return (
     <div className="hm-side" data-work-panel data-now>
-      <Card name={t`等你`} bar="owner" dot="wait" count={waits.length} attention all="owner" data-owner-card>
+      <Card name={t`等你`} bar="owner" dot="wait" count={waits.length} attention all={data.owner.length ? "owner" : "outcome_unknown"} data-owner-card>
         <Rows rows={owner}>
           {(own) => own.row.item.approval_id ? <ApprovalRow key={own.row.key} own={own} now={now} info={info(own.row.item)} unread={unread} nodeName={nodeName} />
             : own.row.item.group_ask ? <GroupAskRow key={own.row.key} own={own} now={now} onWrite={() => owner.ask(own.row.item, "reply")} />
-            : <WorkRow key={own.row.key} own={own} now={now} data={data} ask={owner.ask} lane="owner" onGoOn={goesOn(own.row.item) ? goOn : undefined} />}
+            : <WorkRow key={own.row.key} own={own} now={now} data={data} ask={owner.ask} onGoOn={goesOn(own.row.item) ? goOn : undefined} />}
         </Rows>
         {!waits.length && !owner.rows.length && <p className="companion-quiet-note">{t`没有要你定的`}</p>}
         <Receipt of={owner} />
       </Card>
-      {(broken.length > 0 || listed(undone)) && (
-        <Card name={t`没做完`} bar="broken" dot="" count={broken.length} all="outcome_unknown" data-broken-card>
-          <Rows rows={undone}>
-            {(own) => <WorkRow key={own.row.key} own={own} now={now} data={data} ask={owner.ask} lane="broken" onGoOn={goOn} />}
-          </Rows>
-          <Receipt of={undone} />
-        </Card>
-      )}
       <Card name={t`正在做`} bar="doing" dot="run" count={doing.length} all="doing" data-doing-card>
         <Rows rows={runs}>{(own) => <RunRow key={own.row.key} own={own} />}</Rows>
         {!doing.length && !runs.rows.length && <p className="companion-quiet-note">{t`没有在做的`}</p>}
@@ -170,22 +160,22 @@ function GroupAskRow({ own, now, onWrite }: { own: RowProps<ProgressItem>; now: 
   );
 }
 
-/** 没做完、等你确认、等得太久、做到一半断了的。 */
-export function WorkRow({ own, now, data, ask, lane, onGoOn }: { own: RowProps<ProgressItem>; now: number; data: ProgressSnapshot; ask: OwnerRows["ask"]; lane: "owner" | "broken"; onGoOn?: (item: ProgressItem) => void }) {
+/** 没做完、等你确认、等得太久的。 */
+export function WorkRow({ own, now, data, ask, onGoOn }: { own: RowProps<ProgressItem>; now: number; data: ProgressSnapshot; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void }) {
   const { item } = own.row;
   const wait = data.conditions?.find((w) => w.id === item.wait_id);
-  const stuck = lane === "owner" && wait?.state === "waiting" && item.phase === "waiting" ? wait : undefined;
-  const phase = lane === "owner" && ownerPhase(item);
+  const stuck = wait?.state === "waiting" && item.phase === "waiting" ? wait : undefined;
+  const phase = ownerPhase(item);
   const { lost, settle } = useUnheardWord(item, true);
   const to = pathOf(item);
   return (
-    <Row own={own} icon={item.phase === "failed" || lane === "broken" ? "x" : item.phase === "confirm" ? "check" : "hourglass"} tone={lane === "broken" ? undefined : item.phase === "failed" ? "error" : "attention"}
-      title={item.title} to={to} acts={progressActs(item, own, { lane, canAnswer: data.can_answer, ask, onGoOn })}
+    <Row own={own} icon={brokeOff(item) ? "x" : item.phase === "confirm" ? "check" : "hourglass"} tone={brokeOff(item) ? "error" : "attention"}
+      title={item.title} to={to} acts={progressActs(item, own, { canAnswer: data.can_answer, ask, onGoOn })}
       sub={
         <>
           {item.trigger_id && <>{t`定时任务`} · </>}
           {phase && !item.detail.includes(phase) && <>{phase} · </>}
-          {lane === "owner" ? <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span> : <time dateTime={item.since}>{waitTime(item.since)}</time>}
+          <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span>
           {!stuck && item.detail && <> · {item.detail}</>}
         </>
       }
@@ -245,10 +235,10 @@ function ParkedRow({ item }: { item: ProgressItem }) {
 
 /** 手机没有右栏：输入框上面一条写几件，点开是同一份清单。 */
 export function Strip({ work, open, onOpen }: { work: Work; open: boolean; onOpen: (open: boolean) => void }) {
-  const { waits, broken, doing, owner, undone, runs } = work;
+  const { waits, doing, owner, runs } = work;
   const button = useRef<HTMLButtonElement>(null);
-  const count = waits.length + broken.length + doing.length;
-  const lists = [owner, undone, runs];
+  const count = waits.length + doing.length;
+  const lists = [owner, runs];
   // 都办完了，办好的那句看得清了就自己收起来。
   const over = open && !count && !lists.some((list) => list.rows.length || list.problem), told = lists.some((list) => list.receipt);
   const close = useRef(onOpen);
@@ -263,7 +253,6 @@ export function Strip({ work, open, onOpen }: { work: Work; open: boolean; onOpe
       {count > 0 && (
         <button ref={button} type="button" className="hm-strip" data-work-bar aria-haspopup="dialog" aria-expanded={open} onClick={() => onOpen(true)}>
           {waits.length > 0 && <span className="hm-strip-w" data-bar="owner"><span className="companion-panel-dot" data-s="wait" />{t`等你 ${waits.length} 件`}</span>}
-          {broken.length > 0 && <span className="hm-strip-b" data-bar="broken"><span className="companion-panel-dot" />{t`没做完 ${broken.length} 件`}</span>}
           {doing.length > 0 && <span className="hm-strip-r" data-bar="doing"><Spin />{t`正在做 ${doing.length} 件`}</span>}
           <span className="hm-strip-go"><Icon name="up" className="xs" /></span>
         </button>
@@ -275,14 +264,14 @@ export function Strip({ work, open, onOpen }: { work: Work; open: boolean; onOpe
 
 /** 抽屉停在底部，长高就把每一条往上顶。摊开以后来了新的、刚按过哪一条，都先不长高，正要按的那一条还在原处。新来的点了才让它长。 */
 function Capped({ work, children }: { work: Work; children: ReactNode }) {
-  const { waits, broken, doing, owner, undone, runs } = work;
+  const { waits, doing, owner, runs } = work;
   const box = useRef<HTMLDivElement>(null);
   const [cap, setCap] = useState<number>();
   const tall = useRef(0);
-  const ids = [...waits.map(ownerKey), ...broken.map(ownerKey), ...doing.map((i) => "doing " + runKey(i))];
+  const ids = [...waits.map(ownerKey), ...doing.map((i) => "doing " + runKey(i))];
   const known = useRef(ids);
   const came = ids.filter((id) => !known.current.includes(id)).length;
-  const pressed = [owner, undone, runs].some((list) => !!list.receipt || !!list.problem || list.rows.some((r) => r.doing || r.said));
+  const pressed = [owner, runs].some((list) => !!list.receipt || !!list.problem || list.rows.some((r) => r.doing || r.said));
   useLayoutEffect(() => {
     if (!came && !pressed) setCap(undefined);
     else if (cap === undefined && tall.current) setCap(tall.current);

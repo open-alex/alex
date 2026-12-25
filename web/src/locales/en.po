@@ -2407,6 +2407,11 @@ msgstr "Install first, then pair"
 msgid "先审查脚本再运行 / 代理与证书说明"
 msgstr "Review the script before running / proxy and certificate notes"
 
+#: src/components/home/AnswerRow.tsx
+#: src/components/OwnerList.tsx
+msgid "先放着"
+msgstr "Leave it for now"
+
 #: src/components/chat/Composer.tsx
 msgid "先放着，连上就发"
 msgstr "Keep it here, it goes out once connected"
@@ -8029,19 +8034,11 @@ msgstr "Could not save: {0}"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
-#: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
 #: src/lib/workStatus.ts
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
 msgstr "Not done"
-
-#. placeholder {0}: away.failed
-#. placeholder {0}: broken.length
-#: src/components/home/AwayLine.tsx
-#: src/components/home/Side.tsx
-msgid "没做完 {0} 件"
-msgstr "{0} not finished"
 
 #. placeholder {0}: stop.why
 #: src/components/chat/Talk.tsx
@@ -8909,8 +8906,6 @@ msgid "知识目录"
 msgstr "Knowledge index"
 
 #: src/components/chat/ThreadListRail.tsx
-#: src/components/home/AnswerRow.tsx
-#: src/components/OwnerList.tsx
 msgid "知道了"
 msgstr "Got it"
 
@@ -9143,12 +9138,22 @@ msgstr "What to wait for"
 msgid "等你"
 msgstr "Waiting for you"
 
-#. placeholder {0}: away.owner
 #. placeholder {0}: waits.length
-#: src/components/home/AwayLine.tsx
 #: src/components/home/Side.tsx
 msgid "等你 {0} 件"
 msgstr "{0} waiting for you"
+
+#: src/components/home/AwayLine.tsx
+msgid "等你 {waits} 件"
+msgstr "{waits} waiting for you"
+
+#: src/components/home/AwayLine.tsx
+msgid "等你 {waits} 件，其中 {broken} 件没做完"
+msgstr "{waits} waiting for you, {broken} of them not finished"
+
+#: src/components/home/AwayLine.tsx
+msgid "等你 1 件，没做完"
+msgstr "1 waiting for you, not finished"
 
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
@@ -9176,6 +9181,10 @@ msgstr "Waiting for your approval, take a look"
 #: src/components/home/Need.tsx
 msgid "等你批准：{0}"
 msgstr "Waiting for your approval: {0}"
+
+#: src/components/home/AwayLine.tsx
+msgid "等你的都处理了"
+msgstr "All dealt with"
 
 #: src/components/chat/CopyNotice.tsx
 msgid "等你目录里的另一条对话做完，就自动放回去"

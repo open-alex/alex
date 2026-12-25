@@ -5,7 +5,7 @@ import { Icon } from "@/components/look/Icon";
 import { Reading } from "@/components/Unread";
 import type { Quoted } from "@/lib/choice";
 import { AnswerRow } from "./AnswerRow";
-import { AwayLine, awayWords } from "./AwayLine";
+import { AwayLine, useAwayWords } from "./AwayLine";
 import { DoingRow } from "./DoingRow";
 import { left } from "./left";
 import { SaidRow, Stopped } from "./SaidRow";
@@ -74,6 +74,7 @@ export function Timeline({ line, onPutBack, onGoOn, onOwner, onQuote, notices, c
 
   const away = newest?.away;
   const { row: awayAt, due, hint, toAway } = useAway({ away, line, pane, older, place, spoke });
+  const { words } = useAwayWords(away);
 
   // 不够一屏就接着往上接，不等他去翻。
   useLayoutEffect(() => {
@@ -123,7 +124,7 @@ export function Timeline({ line, onPutBack, onGoOn, onOwner, onQuote, notices, c
       data-timeline
       hint={hint && (
         <button type="button" data-away-hint className="companion-talk-capsule hm-hint" onClick={toAway}>
-          <span className="ell">{awayWords(away!)}</span><Icon name={hint} className="xs" />
+          <span className="ell">{words}</span><Icon name={hint} className="xs" />
         </button>
       )}
       jump={{ on: more, name: fresh > 0 ? t`有 ${fresh} 条新的，滚动到最新消息` : t`滚动到最新消息`, caption: fresh > 0 ? t`${fresh} 条新的` : t`回到最新`, lit: fresh > 0, go: () => toEnd() }}

@@ -112,7 +112,7 @@ for (const width of [1440, 390])
       await page.goto("/");
       await openBar(page);
       const row = homeCards(page).filter({ hasText: "同步账单" });
-      await expect(button(row, "知道了")).toBeVisible();
+      await expect(button(row, "先放着")).toBeVisible();
       await capture(page, "go-on");
       await button(row, "接着做").click();
       await expect(mine(page)).toContainText("继续");
@@ -216,7 +216,7 @@ for (const width of [1440, 390])
       await capture(page, "confirmed");
     });
 
-    test(width + "px 没做完的写原因，点知道了就收走，再失败又出现", async ({ page, request }) => {
+    test(width + "px 没做完的写原因，点先放着就收走，再失败又出现", async ({ page, request }) => {
       const thread = await send(request, "同步账单 [FAKE:503]");
       await page.goto("/");
       await openBar(page);
@@ -226,7 +226,7 @@ for (const width of [1440, 390])
       await expect(place(page, "同步账单")).toHaveAttribute("href", "/c/" + thread);
       await expect(page.locator("main")).not.toContainText(/执行失败|已中断/);
       await capture(page, "failed");
-      await button(mine, "知道了").click();
+      await button(mine, "先放着").click();
       await expect(mine).toHaveCount(0);
       await expect(page.locator("[data-owner-card]").getByRole("status")).toContainText("「同步账单");
       await expect(page).toHaveTitle("Alex");
@@ -239,7 +239,7 @@ for (const width of [1440, 390])
       await expect(mine).toContainText("没做完");
       await page.goto("/progress");
       await expect(cards(page, "owner")).toContainText("没做完");
-      await expect(button(cards(page, "owner"), "知道了")).toBeVisible();
+      await expect(button(cards(page, "owner"), "先放着")).toBeVisible();
     });
   });
 

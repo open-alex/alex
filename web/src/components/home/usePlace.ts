@@ -18,6 +18,14 @@ function blockAt(row: Element, from: number): Block | undefined {
     same.set(text, (same.get(text) ?? 0) + 1);
   }
 }
+/** 看得见的从哪儿开始。手机的顶栏浮在上面，它占着的那一截不算。 */
+const clear = (box: HTMLElement) => box.getBoundingClientRect().top + (parseFloat(getComputedStyle(box).scrollPaddingTop) || 0);
+/** 滚到哪儿，这一行就离上沿 space 那么远。 */
+function goalOf(box: HTMLElement, row: HTMLElement, space: number | "middle") {
+  const top = box.getBoundingClientRect().top, under = clear(box) - top;
+  const off = space === "middle" ? Math.max(56, under, (box.clientHeight - row.offsetHeight) / 3) : space + under;
+  return Math.max(0, Math.min(box.scrollTop + row.getBoundingClientRect().top - top - off, box.scrollHeight - box.clientHeight));
+}
 const find = (row: Element, { text, nth }: Block) => [...blocksOf(row)].filter((el) => el.textContent === text)[nth];
 
 /**
@@ -40,6 +48,8 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
   const pinned = useRef<{ at: Element; top: number; until: number }>(undefined);
   /** 正在写的换成了回答，读到的那一段还没画出来，画出来了再对上。 */
   const seek = useRef<{ part: string; block: Block; until: number }>(undefined);
+  /** 带他去的那一行，和它离上沿多远。他自己动之前，上面冒出一条提示、长出一截，它都还在这儿。 */
+  const landed = useRef<{ id: string; space: number }>(undefined);
   /** 正在自己滚过去，这时谁都不能去改滚动位置，也不能收走上面的。 */
   const gliding = useRef(0);
   /** 他来了以后自己翻过、点开过。 */
@@ -113,7 +123,11 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
       const off = el.getBoundingClientRect().top - from - top;
       if (Math.abs(off) > 0.5) box.scrollTop += off;
     };
-    if (follow.current) box.scrollTop = box.scrollHeight;
+    const led = landed.current && lineOf(flow.current, landed.current.id);
+    if (led) {
+      box.scrollTop = goalOf(box, led, landed.current!.space);
+      follow.current = gap() <= 2;
+    } else if (follow.current) box.scrollTop = box.scrollHeight;
     else if (pinned.current?.at.isConnected && performance.now() < pinned.current.until) shift(pinned.current.at, pinned.current.top - from);
     else {
       const rowOf = ({ id, part }: Pick<Place, "id" | "part">) =>
@@ -172,7 +186,7 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
   /** 他自己动了。 */
   const mine = () => {
     touched.current = true;
-    pinned.current = seek.current = undefined;
+    pinned.current = seek.current = landed.current = undefined;
     stop();
   };
   /** 是他在翻就是 true。 */
@@ -191,8 +205,10 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
     if (gliding.current || (by < -1 && rest > 2)) {
       mine();
       follow.current = false;
-    } else if (rest <= 2 || (by > 1 && rest <= 40)) follow.current = true;
-    else if (by > 1 && !follow.current) mine();
+    } else if (rest <= 2 || (by > 1 && rest <= 40)) {
+      if (by > 1) landed.current = undefined;
+      follow.current = true;
+    } else if (by > 1 && !follow.current) mine();
     look();
     if (box.scrollTop < 600) onTop();
     return Math.abs(by) > 1;
@@ -241,15 +257,10 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
       const row = flow.current && lineOf(flow.current, id);
       const box = pane.current;
       if (!row || !box) return undefined;
-      // 手机的顶栏浮在上面，它占着的那一截不算。
-      const under = parseFloat(getComputedStyle(box).scrollPaddingTop) || 0;
-      const goal = () => {
-        const off = space === "middle" ? Math.max(56, under, (box.clientHeight - row.offsetHeight) / 3) : space + under;
-        const at = box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - off;
-        return Math.max(0, Math.min(at, box.scrollHeight - box.clientHeight));
-      };
+      const goal = () => goalOf(box, row, space);
       stop();
       pinned.current = seek.current = undefined;
+      landed.current = space === "middle" ? undefined : { id, space };
       follow.current = false;
       if (smooth) glide(goal);
       else {

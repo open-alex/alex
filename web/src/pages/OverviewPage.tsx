@@ -153,7 +153,7 @@ export function OverviewPage() {
     <>
       {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
       <Look title={<><span className="companion-tab-av"><AlexFace {...alex} size={16} tile /></span><span className="tt">{t`总台`}</span></>} top={top}
-        side={<Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length + work.broken.length} open={panel} onOpened={() => setPanel(false)}>
+        side={<Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
         <section className="companion-talk-stage" data-phone-talk={phone || undefined} data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={empty || undefined} data-has-banner={!!notices || undefined} {...handlers}>
           {phone && <PhoneTop alex={alex} conn={conn} online={online} cut={cut} />}
           <Timeline

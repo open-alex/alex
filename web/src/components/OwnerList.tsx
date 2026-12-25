@@ -17,7 +17,7 @@ import { WaitContext } from "@/components/WaitContext";
 import { useInstruct } from "@/lib/instruct";
 import { useSince } from "@/lib/useSince";
 import { useStill, type Ask, type KeptRow, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
-import { elapsed, waitTime, workCode } from "@/lib/workStatus";
+import { brokeOff, elapsed, waitTime, workCode } from "@/lib/workStatus";
 
 export const linkClass =
   "inline-flex items-center gap-1 text-[12px] font-medium text-[var(--working-fg)] no-underline hover:underline";
@@ -38,7 +38,7 @@ export const waited = (item: ProgressItem, now: number) =>
 
 /** 等你的每一件都要能看出要你做什么，失败和等确认的先说清是哪种。 */
 export const ownerPhase = (item: ProgressItem) =>
-  item.phase === "failed" ? t`没做完` : item.phase === "confirm" ? t`等你确认` : undefined;
+  brokeOff(item) ? t`没做完` : item.phase === "confirm" ? t`等你确认` : undefined;
 
 /** 几行一按就生效的东西。没办成的写在上面，刚动过的先不收点击，收走一行时焦点到下一行。 */
 export function Rows<T>({ rows: list, className, children }: { rows: KeptRows<T>; className?: string; children: (own: RowProps<T>) => ReactNode }) {
@@ -339,8 +339,8 @@ export function useUnheardWord(item: ProgressItem, on: boolean) {
 const answers = (item: ProgressItem, canAnswer: boolean) => canAnswer && item.mission_id && item.generation;
 
 /** 没做完、等你确认、做到一半断了的，能按哪几样。 */
-export function progressActs(item: ProgressItem, own: RowProps<ProgressItem>, { lane, canAnswer, ask, onGoOn }: {
-  lane: string; canAnswer: boolean; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void;
+export function progressActs(item: ProgressItem, own: RowProps<ProgressItem>, { canAnswer, ask, onGoOn }: {
+  canAnswer: boolean; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void;
 }): OwnerAct[] {
   const allow = answers(item, canAnswer), confirm = item.phase === "confirm";
   if (!canAnswer) return [];
@@ -349,8 +349,8 @@ export function progressActs(item: ProgressItem, own: RowProps<ProgressItem>, { 
     api.changeMission(item.mission_id!, item.revision!, { action: "complete", checked: (item.criteria ?? []).map((_, i) => i) }).then(() => t`已确认做完「${item.title}」`);
   const recheck = () => api.controlMission(item.mission_id!, "answer", { generation: item.generation, instruction: item.recheck }).then((res) => res.receipt);
   const all: (OwnerAct | false | undefined | "" | 0)[] = [
-    (item.phase === "failed" || lane === "broken") && item.message_id && { label: t`知道了`, said: t`已收起`, run: () => own.run(own.row, t`已收起`, seen) },
-    onGoOn && item.message_id && { label: t`接着做`, said: t`在接着做`, primary: lane === "owner", run: () => own.run(own.row, t`在接着做`, async () => { onGoOn(item); return ""; }) },
+    brokeOff(item) && item.message_id && { label: t`先放着`, said: t`已收起`, run: () => own.run(own.row, t`已收起`, seen) },
+    onGoOn && item.message_id && { label: t`接着做`, said: t`在接着做`, primary: true, run: () => own.run(own.row, t`在接着做`, async () => { onGoOn(item); return ""; }) },
     allow && !confirm && item.ask_at && { label: askTitle("extend", item), run: () => ask(item, "extend") },
     allow && { label: askTitle("instruction", item), primary: !confirm && !item.recheck, run: () => ask(item, "instruction") },
     allow && item.recheck && { label: item.recheck, said: t`已安排检查`, primary: true, run: () => own.run(own.row, t`已安排检查`, recheck) },
@@ -393,7 +393,7 @@ export function ProgressCard({
   const phase = lane === "owner" && ownerPhase(item);
   const chat = item.path?.startsWith("/c/") || (!item.path && item.thread_id);
   const { lost, settle } = useUnheardWord(item, !!own);
-  const acts = own ? progressActs(item, own, { lane, canAnswer, ask, onGoOn }) : [];
+  const acts = own ? progressActs(item, own, { canAnswer, ask, onGoOn }) : [];
   return (
     <article data-progress-card {...(own && rowProps(own))} className={row}>
       <div className="min-w-0 flex-[1_1_335px]">
