@@ -368,7 +368,7 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
               <Card as="section" aria-label={t`回答的时候`}>
                 <CardHeader titleAs="h2" title={t`回答的时候`} />
                 <CardContent className="flex flex-col gap-5">
-                  <Switch placement="end" size="sm" label={t`可以讲代码细节`} description={t`关着的时候，它在群里不说代码、文件名和内部实现。`} checked={v.code_details} onChange={(e) => set({ code_details: e.target.checked })} />
+                  <Switch placement="end" size="sm" label={t`可以讲代码细节`} description={t`关着的时候只讲用的人自己会碰到的：页面、命令、结果和规则。源码、函数、表和内部地址不讲，问到了先来问你。`} checked={v.code_details} onChange={(e) => set({ code_details: e.target.checked })} />
                   <TextField
                     label={t`多久没人回答就接`} hint={t`先存着。没人 @ 它也自己接，这一步还没做。`} suffix={t`分钟`} type="number" inputMode="numeric" min={1} max={1440} fieldStyle={{ maxWidth: 220 }}
                     error={wait ? undefined : t`填 1 到 1440`} value={Number.isNaN(v.wait_minutes) ? "" : v.wait_minutes} onChange={(e) => set({ wait_minutes: e.target.valueAsNumber })}

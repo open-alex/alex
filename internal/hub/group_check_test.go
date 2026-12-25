@@ -157,6 +157,39 @@ func TestAnAnswerIsRewrittenAtMostTwice(t *testing.T) {
 	}
 }
 
+// The same words would be judged the same, so that is not asked again. Whoever
+// rewrites is told so.
+func TestAnAnswerThatComesBackUnchangedIsNotCheckedAgain(t *testing.T) {
+	h := newTestHub(t)
+	judges(t, h, &watcher{private: []string{"产检"}})
+	const draft = "秦悠去产检了"
+	for name, tc := range map[string]struct {
+		says   []string
+		posted string
+		checks int
+	}{
+		"changed when told": {[]string{draft, "找秦悠"}, "找秦悠", 2},
+		"never changed":     {[]string{draft, " " + draft + "\n"}, "", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			next := 0
+			v := clearForGroup(t.Context(), h, decide.Draft{Room: "g", Text: draft}, "这个找谁", ownNames(t, h), func(_ context.Context, prompt string) (string, error) {
+				if told := strings.Contains(prompt, "一字不差"); told != (next > 0) {
+					t.Errorf("prompt %d: %s", next, prompt)
+				}
+				next++
+				return tc.says[next-1], nil
+			})
+			if v.Err != nil || v.Cleared.In("g") != tc.posted || next != len(tc.says) || len(v.Checks) != tc.checks {
+				t.Fatalf("got %+v after %d rewritings", v, next)
+			}
+			if tc.posted == "" && (v.Draft != draft || len(v.Found) != 1) {
+				t.Fatalf("the owner sees %q %v", v.Draft, v.Found)
+			}
+		})
+	}
+}
+
 // Whatever fails, the draft stays out of the group and the owner can see it.
 func TestWhatCannotBeCheckedIsNotPosted(t *testing.T) {
 	draft := decide.Draft{Room: "g", Text: "秦悠去产检了"}

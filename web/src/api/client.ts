@@ -866,6 +866,8 @@ export interface GroupAsk {
   group?: string;
   /** What the bot is called. */
   by: string;
+  /** Its profile. The main bot has none. */
+  profile?: string;
   question: string;
   why?: string;
   draft?: string;

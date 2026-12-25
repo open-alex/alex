@@ -335,6 +335,9 @@ func named(text, name string) bool {
 	}
 }
 
+// Unchanged follows on Rewrite if the draft came back as it was.
+const Unchanged = "\n\n上一次交回来的和原来一字不差，要改的还在里面。这次要真的改掉。"
+
 // Rewrite asks for the draft once more without what was found. Whoever answers
 // has no tools and sees nothing but this.
 func (d Draft) Rewrite(question string, found []Finding) string {

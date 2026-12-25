@@ -2388,8 +2388,8 @@ msgid "关着"
 msgstr "Closed"
 
 #: src/pages/ProfileEditor.tsx
-msgid "关着的时候，它在群里不说代码、文件名和内部实现。"
-msgstr "While this is off, it says nothing of code, file names and internals in groups."
+msgid "关着的时候只讲用的人自己会碰到的：页面、命令、结果和规则。源码、函数、表和内部地址不讲，问到了先来问你。"
+msgstr "While this is off, it only talks about what users deal with themselves: pages, commands, results and rules. Source code, functions, tables and internal addresses stay out; it asks you first when they come up."
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "关系图"
@@ -10227,6 +10227,10 @@ msgstr "These are not put back. Your files stay as they are, and so does the cop
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这些只在副本里，会一起丢掉："
 msgstr "These are only in the copy and go with it:"
+
+#: src/components/OwnerList.tsx
+msgid "这些要是可以说，到<0>它的 profile</0> 里打开「可以讲代码细节」，以后就直接答。"
+msgstr " If that may be said, turn on “May explain code details” in <0>its profile</0> and it will answer right away from then on."
 
 #: src/pages/ProgressPage.tsx
 msgid "这件事等你决定"

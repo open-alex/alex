@@ -312,7 +312,7 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
   await page.setViewportSize({ width: 390, height: 844 });
   const site = await alex(page);
   const { town } = site;
-  const judge = await decider({}, undefined, {}, {}, [], ["住院"]);
+  const judge = await decider({}, undefined, {}, {}, [], ["住院"], ["refund.go"]);
   const under = (id) => town.posts.filter((p) => p.path.endsWith(`/messages/${id}/reply`)).map((p) => p.body).join();
   const toGroup = () => town.posts.filter((p) => p.body.includes('"receive_id":"oc_ops"'));
   try {
@@ -397,6 +397,28 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     await expect.poll(() => under(where), { timeout: 20000 }).toContain("请本人看一下");
     expect(under(where)).toContain("ou_me_dev1");
     expect(under(where)).not.toContain("10.77.3.9");
+
+    // 只因为讲到代码才没发的，“等你”里带着去打开开关的路。打开以后同一句就直接答。
+    const inside = "怎么算的 [FAKE:SAY:在 refund.go 里按天算]";
+    const kept = town.asks(app, inside);
+    await expect.poll(() => under(kept), { timeout: 20000 }).toContain("请本人看一下");
+    await page.goto(site.url + "/progress?show=owner");
+    const held = page.locator("[data-progress-lane=owner] [data-group-ask]");
+    await expect(held).toHaveCount(2);
+    await expect(held.filter({ hasText: "网关在哪" })).not.toContainText("可以讲代码细节");
+    const why = held.filter({ hasText: "怎么算的" });
+    await expect(why).toContainText("里面可能带出程序内部的细节。这些要是可以说，到它的 profile 里打开「可以讲代码细节」，以后就直接答。");
+    expect(await wide(page), "横向溢出").toBeLessThanOrEqual(0);
+    await capture(page, "held-for-code");
+    await why.getByRole("link", { name: "它的 profile" }).click();
+    await expect(page).toHaveURL(site.url + "/profiles/" + id);
+    await page.getByRole("switch", { name: "可以讲代码细节" }).check();
+    await button(page, "保存").click();
+    await expect(button(page, "保存")).toBeDisabled();
+    const told = town.asks(app, inside);
+    await expect.poll(() => under(told), { timeout: 20000 }).toContain("在 refund.go 里按天算");
+    await page.goto(site.url + "/channels");
+    await expect(row).toContainText("支付值班", { timeout: 15000 });
 
     town.happens(app, "im.chat.member.bot.deleted_v1", { chat_id: "oc_ops", name: "支付值班", operator_id: { open_id: "ou_colleague" } });
     await expect(row).toHaveCount(0, { timeout: 15000 });

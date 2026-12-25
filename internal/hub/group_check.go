@@ -176,7 +176,7 @@ func clearForGroup(ctx context.Context, h *Hub, d decide.Draft, question string,
 		v.Draft, v.Err = known.WithoutLogins(ctx, d.Text), err
 		return v
 	}
-	for again := 0; ; again++ {
+	for rewritten := 0; ; {
 		look := egressCheck{Sure: map[string]float64{}, Found: []string{}}
 		from := time.Now()
 		v.Cleared, v.Found, v.Err = d.Check(ctx, known, func(ctx context.Context, asked []decide.Question) (decide.Answer, error) {
@@ -196,20 +196,27 @@ func clearForGroup(ctx context.Context, h *Hub, d decide.Draft, question string,
 			look.Problem = v.Err.Error()
 		}
 		v.Checks = append(v.Checks, look)
-		if v.Err != nil || len(v.Found) == 0 || again == maxRewrites {
+		if v.Err != nil || len(v.Found) == 0 || rewritten == maxRewrites {
 			return v
 		}
 		// A credential has gone far enough already.
 		told := d
 		told.Text = known.Scrub(d.Text)
-		text, err := rewrite(ctx, told.Rewrite(known.WithoutLogins(ctx, question), v.Found))
-		if err == nil && strings.TrimSpace(text) == "" {
-			err = say.Errorf("没有回答")
+		prompt := told.Rewrite(known.WithoutLogins(ctx, question), v.Found)
+		before := strings.TrimSpace(d.Text)
+		for d.Text = before; d.Text == before; rewritten++ { // the same words would be judged the same
+			if rewritten == maxRewrites {
+				return v
+			}
+			text, err := rewrite(ctx, prompt)
+			if d.Text = strings.TrimSpace(text); err == nil && d.Text == "" {
+				err = say.Errorf("没有回答")
+			}
+			if err != nil {
+				v.Err = err
+				return v
+			}
+			prompt += decide.Unchanged
 		}
-		if err != nil {
-			v.Err = err
-			return v
-		}
-		d.Text = strings.TrimSpace(text)
 	}
 }

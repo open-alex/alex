@@ -31,7 +31,8 @@ type groupAskView struct {
 	ID       string              `json:"id"`
 	State    domain.AskState     `json:"state"`
 	Group    string              `json:"group,omitempty"`
-	By       string              `json:"by"` // what the bot is called
+	By       string              `json:"by"`                // what the bot is called
+	Profile  string              `json:"profile,omitempty"` // which says what it may talk about; the main bot has none
 	Question string              `json:"question"`
 	Why      string              `json:"why,omitempty"`
 	Draft    string              `json:"draft,omitempty"`
@@ -55,7 +56,7 @@ func asksOnPage(ctx context.Context, h *Hub) (list []ProgressItem, err error) {
 	for _, a := range asks {
 		v := groupAskView{ID: a.ID, State: a.State, By: named(""), Question: a.Question, Why: a.Why, Draft: a.Draft, Found: a.Found}
 		if i := slices.IndexFunc(groups, func(g domain.Group) bool { return g.Bot == a.Bot && g.ChatID == a.ChatID }); i >= 0 {
-			v.Group, v.By = groups[i].Name, named(groups[i].ProfileID)
+			v.Group, v.By, v.Profile = groups[i].Name, named(groups[i].ProfileID), groups[i].ProfileID
 		}
 		it := ProgressItem{Phase: "group_ask", Since: a.EndedAt, GroupAsk: &v,
 			Title: say.T("「%s」在群里有一问等你看", v.By), Detail: say.T("它没有把握，草稿没有发出去")}

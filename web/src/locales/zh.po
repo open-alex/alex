@@ -2388,8 +2388,8 @@ msgid "关着"
 msgstr "关着"
 
 #: src/pages/ProfileEditor.tsx
-msgid "关着的时候，它在群里不说代码、文件名和内部实现。"
-msgstr "关着的时候，它在群里不说代码、文件名和内部实现。"
+msgid "关着的时候只讲用的人自己会碰到的：页面、命令、结果和规则。源码、函数、表和内部地址不讲，问到了先来问你。"
+msgstr "关着的时候只讲用的人自己会碰到的：页面、命令、结果和规则。源码、函数、表和内部地址不讲，问到了先来问你。"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "关系图"
@@ -10227,6 +10227,10 @@ msgstr "这些不放，你的文件不动，副本也先留着："
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这些只在副本里，会一起丢掉："
 msgstr "这些只在副本里，会一起丢掉："
+
+#: src/components/OwnerList.tsx
+msgid "这些要是可以说，到<0>它的 profile</0> 里打开「可以讲代码细节」，以后就直接答。"
+msgstr "这些要是可以说，到<0>它的 profile</0> 里打开「可以讲代码细节」，以后就直接答。"
 
 #: src/pages/ProgressPage.tsx
 msgid "这件事等你决定"

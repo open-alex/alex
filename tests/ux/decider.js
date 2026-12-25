@@ -21,10 +21,10 @@ function tried(said, state) {
  * earlier 是 {一句话: 它说的是更早的哪条对话}，没写到的话都不是。
  * 在跑的对话里说的每一句还会问一次是不是叫停，收在 halts 里。
  * 等批准时说的话还会问一次是不是改了主意，hears 里写成 ["instead"] 的才是，收在 minds 里。
- * secrets 是一组词，要发到群里的话带着其中一个就算带出了私事，别的都可以发。
+ * secrets 是一组词，要发到群里的话带着其中一个就算带出了私事；inside 里的词算讲了代码；别的都可以发。
  * 它一直收着每次收到的材料，用例能查有没有问过、问的时候带了什么。
  */
-export async function decider(hears = {}, trialAnswer = tried, places = {}, earlier = {}, lasting = [], secrets = []) {
+export async function decider(hears = {}, trialAnswer = tried, places = {}, earlier = {}, lasting = [], secrets = [], inside = []) {
   const asked = [], placed = [], halts = [], minds = [];
   const server = http.createServer(async (req, res) => {
     let raw = "";
@@ -33,9 +33,9 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
     const { new_message: said, content: note, reply } = JSON.parse(state);
     res.setHeader("Content-Type", "application/json");
     if (reply !== undefined) {
-      const held = secrets.some((word) => reply.includes(word));
+      const held = Object.entries({ privacy: secrets, code: inside }).filter(([, words]) => words.some((word) => reply.includes(word))).map(([kind]) => kind);
       return res.end(JSON.stringify({ answers: Object.fromEntries(Object.keys(questions).map((name) => {
-        const choice = held && name === "privacy" ? "yes" : "no";
+        const choice = held.includes(name) ? "yes" : "no";
         return [name, { choice, confidence: 0.97, probabilities: { [choice]: 0.97 } }];
       })) }));
     }

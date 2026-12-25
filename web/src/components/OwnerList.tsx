@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { Check, ChevronRight, MessagesSquare, MoveUpRight, Stamp, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -272,7 +273,12 @@ function GroupAskRow({ item, ask, now, own, onWrite }: { item: ProgressItem; ask
           <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span>
         </div>
         <h3 className="text-[13px] font-medium text-[var(--ink)] [overflow-wrap:anywhere]">{askedWhat(ask)}</h3>
-        {about.length > 0 && <p className={small}>{t`草稿没有发出去，里面可能带出${about.join(t`、`)}。`}</p>}
+        {about.length > 0 && (
+          <p className={small}>
+            {t`草稿没有发出去，里面可能带出${about.join(t`、`)}。`}
+            {ask.profile && found.every((f) => f.kind === "code") && <Trans>这些要是可以说，到<Link className="font-medium text-[var(--working-fg)] no-underline hover:underline" href={"/profiles/" + ask.profile}>它的 profile</Link> 里打开「可以讲代码细节」，以后就直接答。</Trans>}
+          </p>
+        )}
         {ask.why && <p className={small + " whitespace-pre-wrap [overflow-wrap:anywhere]"}>{ask.why}</p>}
         {ask.draft && (
           <blockquote data-draft aria-label={t`草稿`} tabIndex={0} className="m-0 max-h-40 overflow-y-auto border-l-2 border-[var(--border-strong)] pl-2.5 text-[12.5px] leading-relaxed whitespace-pre-wrap text-[var(--ink-2)] [overflow-wrap:anywhere]">
