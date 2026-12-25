@@ -63,7 +63,7 @@ func (h *Hub) turnDelta(ctx context.Context, sess domain.Session, resume bool, o
 	if note != "" {
 		parts = append(parts, note)
 	}
-	for _, text := range []string{owner.Whose, owner.Asked} {
+	for _, text := range []string{owner.Whose, owner.Asked, owner.Lately} {
 		if text != "" {
 			parts = append(parts, text)
 		}
