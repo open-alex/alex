@@ -239,7 +239,7 @@ func (d *openDesk) over(id domain.ThreadID) string {
 // Each piece of work gets one turn in its own conversation, and then it is the
 // owner's again. Nothing is closed for him, and nothing gets a second turn.
 func TestWhatIsHandedOverIsDoneOnceEach(t *testing.T) {
-	for name, tell := range ownerEntries {
+	for name, tell := range newEntries {
 		t.Run(name, func(t *testing.T) {
 			d := newOpenDesk(t)
 			failed, replied := d.broken("整理值班手册", nil), d.answered("核对发布清单", nil)

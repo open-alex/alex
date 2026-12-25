@@ -204,7 +204,7 @@ var standings = []struct {
 }{
 	{"刚交代没开始", func(c *aCase) {
 		c.over(c.given(), "done")
-		atHome(c.t, c.h, c.text("另一件事，先占着目录"), nil)
+		another(c.t, c.h, c.text("另一件事，先占着目录"), nil)
 		c.settle()
 		c.speaks(c.tid, c.text("开始做"), "default")
 	}},

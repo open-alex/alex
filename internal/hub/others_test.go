@@ -273,13 +273,13 @@ func TestOnlyTheOwnersOwnWordsAreMoved(t *testing.T) {
 		{"命令行", home(noOwner), false},
 		{"协作者", home(asPrincipal("ops", "ops-token")), false},
 		{"换绑以前的私聊", func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
-			res := fromPhone(t, h, "oc_old", "om_old", text)
+			res := fromPhone(t, h, "oc_old", "om_old", "/new "+text)
 			bindTo(t, h, "ou_new")
 			return res
 		}, false},
-		{"本机", home(viaLocal), true},
-		{"域名", home(viaDomain), true},
-		{"飞书", sayInFeishu, true},
+		{"本机", newEntries["本机"], true},
+		{"域名", newEntries["域名"], true},
+		{"飞书", newEntries["飞书"], true},
 	} {
 		for _, into := range []string{"新对话", "本人的对话"} {
 			t.Run(tc.name+"/"+into, func(t *testing.T) {

@@ -494,7 +494,7 @@ func TestReminderGoesBackToWhereHeAsked(t *testing.T) {
 	if said := newsIn(t, r.h, web.ThreadID); len(said) != 1 {
 		t.Fatalf("%q", said)
 	}
-	dm := r.dm("om_ask", "提醒我一小时后交周报")
+	dm := r.dm("om_ask", "/new 提醒我一小时后交周报")
 	out := r.asks(dm, map[string]any{"action": "schedule", "what": "remind", "then": "交周报", "seconds": 3600})
 	has(t, out["receipt"].(string), "发到飞书这里")
 	r.device(dm, protocol.EventAssistantMessage, map[string]any{"text": "好的"})

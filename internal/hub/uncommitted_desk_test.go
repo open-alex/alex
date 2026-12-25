@@ -713,7 +713,7 @@ func (s *site) says(tid domain.ThreadID, text string, more map[string]any) (res 
 // goal is the owner giving a goal in some words, and the model starting on it.
 func (s *site) goal(text, goal string) (domain.ThreadID, domain.MissionID, *aTurn) {
 	s.t.Helper()
-	tid := atHome(s.t, s.h, text, nil).ThreadID
+	tid := another(s.t, s.h, text, nil).ThreadID
 	s.settle()
 	turn := s.running()
 	if turn == nil {

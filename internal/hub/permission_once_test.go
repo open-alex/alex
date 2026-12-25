@@ -178,7 +178,7 @@ func TestFullAccessPassesOverALimitedDevice(t *testing.T) {
 	const words, refused = "整理值班手册", "限定的 限定了目录，不能用「完全放开」。换一台设备，或者改用「询问」或「自动」"
 	sends := map[string]func(t *testing.T, h *Hub, tier string) (int, string){
 		"the home page": func(t *testing.T, h *Hub, tier string) (int, string) {
-			w := webCall(t, h, "POST", "/api/v1/intake/send", map[string]any{"prompt": words, "tier": "workhorse", "permission_mode": tier}, nil)
+			w := webCall(t, h, "POST", "/api/v1/intake/send", map[string]any{"prompt": words, "tier": "workhorse", "permission_mode": tier, "force_new_session": true}, nil)
 			return w.Code, w.Body.String()
 		},
 		"a named executor": func(t *testing.T, h *Hub, tier string) (int, string) {
