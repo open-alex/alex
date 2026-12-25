@@ -175,6 +175,33 @@ export async function capture(page, name) {
   await test.info().attach(name, { path, contentType: "image/png" });
 }
 
+/** 桌面左栏菜单里的一项，写名字或者地址。收在「更多」里的先打开。 */
+export async function inMenu(page, to) {
+  const nav = page.locator(".hm-nav"), link = to.startsWith("/") ? nav.locator(`a[href="${to}"]`) : nav.locator("a").filter({ hasText: new RegExp(`^${to}\\d*$`) });
+  if (await link.evaluate((el) => !!el.closest("[inert]"))) {
+    await nav.locator(".hm-nav-more").click();
+    await expect(nav.locator(".hm-nav-more")).toHaveAttribute("aria-expanded", "true");
+  }
+  return link;
+}
+/** 从菜单去一页。桌面在左栏里，归在设置里的从设置进；手机在底栏和「更多」里。 */
+export async function visit(page, name) {
+  const exact = { name, exact: true };
+  if (page.viewportSize().width < 768) {
+    await page.locator("nav:visible").last().waitFor();
+    if (!(await page.locator("nav:visible").last().getByRole("link", exact).count())) await page.getByRole("button", { name: "更多页面", exact: true }).click();
+    return page.getByRole("link", exact).click();
+  }
+  if (!["渠道", "Profile", "模型", "可观测"].includes(name)) return (await inMenu(page, name)).click();
+  await visit(page, "设置");
+  await page.getByRole("navigation", { name: "设置分类" }).getByRole("link", exact).click();
+}
+/** 桌面左栏最下面换深浅色。 */
+export async function wear(page, name) {
+  await page.getByRole("button", { name: "外观", exact: true }).click();
+  await page.getByRole("menuitemradio", { name, exact: true }).click();
+}
+
 export async function settingsSection(page,key,label){
  const select=page.getByRole("combobox",{name:"设置分类"})
  if((page.viewportSize()?.width??1280)<768)await select.selectOption(key)

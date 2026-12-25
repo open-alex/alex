@@ -1,0 +1,203 @@
+import { test, expect, capture } from "./fixture.js";
+import { frames, NOW, projects, sample, still, thread, threads } from "./sidebar.js";
+
+// 左栏下面那棵树：项目，一件事，再是对话。数据是约定好的一批，归在哪个项目、哪件事由服务端定，这里只看怎么摆、怎么点。
+const tree = (page) => page.getByRole("tree", { name: "对话" });
+const node = (page, key) => page.locator(`#hm-threads [data-node="${key}"]`);
+const project = (page, name) => tree(page).getByRole("treeitem", { level: 1, name: new RegExp("^" + name + "，") });
+const filter = (page, name) => page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: new RegExp("^" + name) });
+const hue = (page, name) => project(page, name).locator(".hm-pd").first().getAttribute("data-c");
+/** 现在看得见的那些行，一层一个点。 */
+const seen = async (page) => {
+  await still(page);
+  return page.evaluate(() => [...document.querySelectorAll("#hm-threads [role=treeitem]")].filter((el) => !el.closest("[inert]")).map((el) => "·".repeat(el.ariaLevel - 1) + el.querySelector(".n, .t").textContent).join(" "));
+};
+const OPEN = "阅读小站 ·每周书单 ·阅读小站 家里 ·照片备份 ·搬家清单 ·阳台浇水提醒 ·菜谱整理 工作 ·周报模板 ·值班手册 账本 没归项目 ·整理收件箱 ··写三封回信草稿 ··整理收件箱 ··按要不要回分成三类";
+async function start(page, how) {
+  await page.clock.install({ time: new Date(NOW) });
+  const kept = await sample(page, how);
+  await page.goto("/");
+  await expect(project(page, "家里")).toBeVisible();
+  return kept;
+}
+const group = async (page, way) => {
+  await page.getByRole("button", { name: /^分组/ }).click();
+  await page.getByRole("menuitemradio", { name: way }).click();
+};
+
+for (const theme of ["light", "dark"])
+  test.describe("域名入口 " + theme, () => {
+    test.use({ entry: "domain", colorScheme: theme });
+
+    test("项目、一件事、对话三层，只有一条的不多一层；按状态筛，按设备和状态分组", async ({ page }) => {
+      const kept = await start(page);
+      expect((await seen(page)).split(" ").sort(), "放久了的项目收着，在做的那件自己展开").toEqual(OPEN.split(" ").sort());
+      await expect(tree(page).locator("[data-topic]"), "只有一条的没有这一层").toHaveCount(1);
+      await expect(filter(page, "等你")).toHaveText("等你2");
+      await expect(filter(page, "进行中")).toHaveText("进行中1");
+      await expect(node(page, "thr_read")).toContainText("等你");
+      await expect(node(page, "thr_photo")).toContainText("没做完");
+      await expect(node(page, "thr_mail3").locator("[data-s=running]")).toBeVisible();
+      await expect(node(page, "thr_list").locator(".hm-newdot")).toBeVisible();
+      await capture(page, "tree");
+
+      await filter(page, "等你").click();
+      await expect.poll(() => seen(page)).toBe("阅读小站 ·阅读小站 家里 ·照片备份");
+      await capture(page, "waiting");
+      await filter(page, "进行中").click();
+      await expect.poll(() => seen(page), "一件事里只有一条合得上，就不多一层").toBe("没归项目 ·写三封回信草稿");
+      await filter(page, "已完成").click();
+      await expect.poll(() => seen(page), "收着的项目也列出来").toContain("旧账本导入");
+      expect(await seen(page)).not.toMatch(/照片备份|写三封回信草稿/);
+      await filter(page, "全部").click();
+      await expect(node(page, "thr_photo")).toBeVisible();
+      const usual = await seen(page);
+
+      await group(page, "按状态");
+      await expect.poll(() => seen(page)).toMatch(/^等你 ·阅读小站 没做完 ·照片备份 进行中 ·写三封回信草稿 有新结果 ·每周书单 已完成 /);
+      await capture(page, "by-state");
+      await group(page, "按设备");
+      await expect.poll(() => seen(page)).toMatch(/^书房主机 .* 客厅小主机 ·每周书单 ·阅读小站 ·照片备份$/);
+      await expect(node(page, "thr_photo"), "不按项目分的时候写着是哪个项目的").toContainText("家里");
+      await capture(page, "by-device");
+      await group(page, "按项目");
+      await expect.poll(() => seen(page), "换回来和原来一样").toBe(usual);
+      expect(kept.saved.map((one) => one.tree.by)).toEqual(["state", "device", "project"]);
+      expect(await page.locator(".sbb").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    });
+  });
+
+test("收起来的项目写着有几件等你，收放换一次打开还记得", async ({ page }) => {
+  const kept = await start(page);
+  await project(page, "家里").click();
+  await expect.poll(() => seen(page)).not.toContain("搬家清单");
+  await expect(project(page, "家里")).toContainText("等你 1");
+  await node(page, "t:thr_mail").click();
+  await expect.poll(() => seen(page), "一件事也能收起来").not.toContain("写三封回信草稿");
+  await expect(page, "收放不会打开对话").toHaveURL(/\/$/);
+  await expect(node(page, "t:thr_mail").locator("[data-s=running]"), "里面有在做的，收起来也看得到").toBeVisible();
+  await capture(page, "fold");
+  await page.reload();
+  await expect(project(page, "家里")).toBeVisible();
+  const again = await seen(page);
+  expect(again).not.toMatch(/搬家清单|写三封回信草稿/);
+  expect(kept.saved.at(-1).tree.shut).toEqual({ "p:prj_02": true, "t:thr_mail": true });
+  await page.getByRole("button", { name: "全部收起" }).click();
+  await expect.poll(() => seen(page)).not.toContain("·");
+  await page.getByRole("button", { name: "全部展开" }).click();
+  await expect.poll(() => seen(page)).toMatch(/搬家清单.*旧账本导入/);
+});
+
+test("项目的小圆点各不相同，能换，键盘也能换，存在 Alex 那里", async ({ page }) => {
+  const kept = await start(page);
+  const all = await Promise.all(projects.map((p) => hue(page, p.name)));
+  expect(new Set(all).size).toBe(4);
+  for (const c of all) expect(["red", "orange"], "红和橙不自动给").not.toContain(c);
+  expect(await hue(page, "没归项目")).toBe("none");
+  const before = await seen(page);
+  await project(page, "账本").getByRole("button", { name: /^换「账本」的颜色/ }).click();
+  await expect(page.getByRole("menuitemradio")).toHaveCount(8);
+  await expect(page.getByRole("menuitemradio", { checked: true })).toHaveCount(1);
+  await capture(page, "hues");
+  await page.getByRole("menuitemradio", { name: "红色" }).click();
+  await expect.poll(() => hue(page, "账本")).toBe("red");
+  expect(await seen(page), "点圆点不会把项目展开").toBe(before);
+  await project(page, "工作").click({ button: "right" });
+  await page.getByRole("menuitemradio", { name: "无颜色" }).click();
+  await expect.poll(() => hue(page, "工作")).toBe("none");
+  await project(page, "家里").focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(page.getByRole("menuitemradio", { checked: true })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => kept.saved.length).toBe(3);
+  await expect(page.getByRole("menuitemradio")).toHaveCount(0);
+  const now = await Promise.all(projects.map((p) => hue(page, p.name)));
+  await page.reload();
+  await expect(project(page, "家里")).toBeVisible();
+  expect(await Promise.all(projects.map((p) => hue(page, p.name)))).toEqual(now);
+});
+
+test("点一条就打开，连着它的线加深；整棵树键盘只占一站", async ({ page }) => {
+  await start(page);
+  await node(page, "thr_move").click();
+  await expect(page).toHaveURL(/\/c\/thr_move$/);
+  await expect(node(page, "thr_move")).toHaveAttribute("aria-current", "true");
+  await expect(project(page, "家里").locator(":scope > .guide.stem[data-path]")).toHaveCount(1);
+  await capture(page, "current");
+  await page.getByRole("tab", { name: "总台" }).click();
+  await filter(page, "已完成").focus();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#hm-threads [role=treeitem]:focus"), "Tab 一次进树").toHaveCount(1);
+  await page.keyboard.press("Home");
+  const first = page.locator("#hm-threads [role=treeitem]:focus");
+  const key = await first.getAttribute("data-node");
+  await page.keyboard.press("ArrowDown");
+  await expect(first).not.toHaveAttribute("data-node", key);
+  await page.keyboard.press("ArrowLeft");
+  await expect(first, "← 回到项目").toHaveAttribute("data-node", key);
+  await page.keyboard.press("ArrowLeft");
+  await expect(first, "再按收起来，焦点不丢").toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("ArrowRight");
+  await expect(first).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/c\/thr_/);
+});
+
+test("项目上的加号回到总台，选好在这个项目里做，光标在输入框里", async ({ page }) => {
+  await start(page);
+  await page.goto("/settings");
+  await project(page, "家里").hover();
+  await project(page, "家里").getByRole("button", { name: "在「家里」里说一件事" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator(".composer")).toContainText("家里");
+  await expect(page.locator("main textarea")).toBeFocused();
+  await capture(page, "begin");
+});
+
+test("一个项目里很多条时先露最近几条，要紧的不藏；更早的点了再取", async ({ page }) => {
+  const many = Array.from({ length: 20 }, (_, i) => thread("old" + i, "旧事 " + i, "codex", "工作", -1, "07:" + String(59 - i).padStart(2, "0"), i === 15 ? { Unread: true } : {}));
+  await start(page, { rows: [...threads, ...many], total: 90 });
+  const more = node(page, "p:prj_01+");
+  await expect(more).toHaveText("还有 13 条");
+  await expect(node(page, "thr_old15"), "没看过的不藏").toBeVisible();
+  await expect(node(page, "thr_old14")).toHaveCount(0);
+  await more.click();
+  await expect(node(page, "thr_old14")).toBeVisible();
+  await expect(more).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "更早的 58 条" })).toBeVisible();
+});
+
+test("批准以后等你跟着少一件，做完的跟着换位置", async ({ page }) => {
+  const kept = await start(page);
+  await expect(filter(page, "等你")).toHaveText("等你2");
+  const top = (id) => node(page, id).evaluate((el) => el.getBoundingClientRect().top);
+  expect(await top("thr_move")).toBeGreaterThan(await top("thr_photo"));
+  kept.rows = [{ ...threads.find((t) => t.ID === "thr_move"), UpdatedAt: new Date(NOW).toISOString(), Unread: true }, ...threads.filter((t) => t.ID !== "thr_move")];
+  await page.route(/\/api\/v1\/progress$/, (r) => r.fulfill({ json: { summary: "", can_answer: true, waiting: [], done: [], idle: [], replied: [], conditions: [], owner: [], interrupted: [], doing: [] } }));
+  await page.clock.fastForward(30_000);
+  await expect(filter(page, "等你")).toHaveText("等你");
+  await expect.poll(async () => (await top("thr_move")) < (await top("thr_photo"))).toBe(true);
+});
+
+for (const calm of [false, true])
+  test(calm ? "减弱动效时收放直接到终态" : "展开一个项目，下面的慢慢让开；收起来慢慢上来", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: calm ? "reduce" : "no-preference" });
+    await sample(page);
+    await page.goto("/");
+    await expect(project(page, "家里")).toBeVisible();
+    await still(page);
+    const turn = (rate) => frames(page, "#hm-threads [data-node='p:prj_01']", "y", () => project(page, "家里").click(), rate);
+    // 收起来的里面过四分之一秒就撤走，放得太慢会看到它撤走的那一下。
+    const rose = await turn(0.4), fell = await turn(0.2);
+    expect(rose[0] - rose.at(-1), "收走了四行的地方").toBeGreaterThan(100);
+    expect(fell.at(-1), "又回到原来的地方").toBe(rose[0]);
+    if (calm) expect([rose.length, fell.length]).toEqual([2, 2]);
+    else {
+      expect(rose.length, "收起来不是一下子没了").toBeGreaterThan(2);
+      expect(fell.length, "展开时中间有好几帧").toBeGreaterThan(3);
+      expect(rose, "一路往上，不来回跳").toEqual([...rose].sort((a, b) => b - a));
+      expect(fell, "一路往下").toEqual([...fell].sort((a, b) => a - b));
+    }
+  });
