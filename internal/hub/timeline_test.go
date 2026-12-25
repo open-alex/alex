@@ -628,3 +628,23 @@ func TestTimelineShowsTheLatestOfWhatAlexWentOnWith(t *testing.T) {
 		t.Fatal(strings.Join(got, "\n"))
 	}
 }
+
+// What Alex says when a time has come takes nothing from the answers he was given,
+// and is for none of the sentences since.
+func TestTimelineShowsAWakeBesideTheAnswers(t *testing.T) {
+	k := newTimer(t)
+	first := k.send("先帮我想个猫的名字，两分钟后再提醒我给猫喂药", nil, nil)
+	k.does(first, "叫年糕吧", func() { k.later(first, map[string]any{"then": "给猫喂药", "answer_only": true}) })
+	k.does(k.send("年糕几岁算老", nil, nil), "十岁以后", nil)
+	wake := k.due()
+	rows := timelineOf(t, k.h, "").Rows
+	if len(rows) != 5 || rows[3].State != "done" || rows[4].Text != "十岁以后" {
+		t.Fatalf("while it says so:\n%s", reads(rows))
+	}
+	k.does(wake, "该给年糕喂药了", nil)
+	rows = wantTimeline(t, k.h, "网页：先帮我想个猫的名字，两分钟后再提醒我给猫喂药 [done]", "回执："+rows[1].Text, "答：叫年糕吧 ← 先帮我想个猫的名字，两分钟后再提醒我给猫喂药",
+		"网页：年糕几岁算老 [done]", "答：十岁以后 ← 年糕几岁算老", "答：该给年糕喂药了 ← ")
+	if rows[5].Turn == rows[3].Turn {
+		t.Fatalf("%+v", rows[5])
+	}
+}

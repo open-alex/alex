@@ -50,7 +50,8 @@ type saidFrom struct {
 }
 
 // timelineRow is one line of what the owner and Alex said to each other, wherever
-// that was. Of each thing he said there is one result, and that is the latest.
+// that was. What he said has one result, and so has all that Alex went on with by
+// itself after that: the latest.
 type timelineRow struct {
 	ID          string                     `json:"id"`
 	Kind        string                     `json:"kind"` // said, answer, failed, receipt or news
@@ -76,8 +77,8 @@ type timelineRow struct {
 	Open    domain.MessageID `json:"open,omitempty"`  // still stands there; what puts it away
 
 	line store.TalkLine
-	part *talkPart
 	step *talkStep
+	said []store.TalkLine // what it is for
 }
 
 type timelinePageView struct {
@@ -91,7 +92,6 @@ type timelinePageView struct {
 // talkPart is what the owner said until Alex answered, and all that Alex did on
 // its own after that until he spoke again.
 type talkPart struct {
-	his   bool
 	said  []store.TalkLine
 	steps []*talkStep
 }
@@ -133,7 +133,7 @@ func partsOf(talk *store.Talk) (parts []*talkPart, aside []store.TalkLine) {
 					step.from = ended
 				}
 				if own := !his && (l.By == "hub-control" || l.Who == itself) && l.By != sessionSend; !own || cur == nil {
-					cur = &talkPart{his: his}
+					cur = &talkPart{}
 					parts = append(parts, cur)
 				}
 				cur.steps = append(cur.steps, step)
@@ -142,8 +142,15 @@ func partsOf(talk *store.Talk) (parts []*talkPart, aside []store.TalkLine) {
 					run = step
 				}
 			}
-			if his && !l.Gone && in[input].his {
-				in[input].said = append(in[input].said, l)
+			if p := in[input]; his {
+				if p.steps[0] != step { // he had his say while Alex went on by itself
+					p.steps = slices.DeleteFunc(p.steps, func(s *talkStep) bool { return s == step })
+					p = &talkPart{steps: []*talkStep{step}}
+					parts, in[input], cur = append(parts, p), p, p
+				}
+				if !l.Gone {
+					p.said = append(p.said, l)
+				}
 			}
 		case l.By == receiptSender || l.By == store.NewsSender:
 			if !l.Gone {
@@ -270,16 +277,33 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 	if len(p.said) == 0 {
 		return
 	}
-	last := p.steps[len(p.steps)-1]
-	state, note := howItStands(b, talk, last)
-	number, goesOn := p.steps[0].input, false
-	for _, l := range p.said {
-		b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: "said", At: l.At, Turn: number, State: state, Note: note, line: l, part: p}, talk)
+	asked, own := p.steps[:1], p.steps[1:]
+	state, note := howItStands(b, talk, asked[0])
+	if state == "failed" && len(own) > 0 { // Alex makes up for it
+		asked, own = p.steps, nil
+		state, note = howItStands(b, talk, asked[len(asked)-1])
 	}
-	for i := len(p.steps) - 1; i >= 0; i-- {
-		step := p.steps[i]
+	for _, l := range p.said {
+		b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: "said", At: l.At, Turn: asked[0].input, State: state, Note: note, line: l}, talk)
+	}
+	b.ends(talk, asked, p.said)
+	b.ends(talk, own, nil)
+}
+
+// ends lays the latest result there is of some steps.
+func (b *timeline) ends(talk *store.Talk, steps []*talkStep, said []store.TalkLine) {
+	goesOn := false
+	for i := len(steps) - 1; i >= 0; i-- {
+		step := steps[i]
 		state, _ := howItStands(b, talk, step)
-		row := &timelineRow{Kind: "answer", Turn: number, part: p, step: step}
+		row := &timelineRow{Kind: "answer", Turn: steps[0].input, step: step, said: said}
+		if len(said) > 0 { // unless there is a message for it
+			row.line = said[len(said)-1]
+			row.ID = string(row.line.ID) + endOf
+		}
+		if step.answer != nil {
+			row.line, row.ID, row.Half = *step.answer, string(step.answer.ID), step.answer.Half
+		}
 		switch {
 		case state == "queued" || state == "running" || state == "owner":
 			goesOn = true
@@ -287,11 +311,8 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 		case state == "failed" && goesOn: // which is being made up for
 			return
 		case state == "failed":
-			row.Kind = "failed"
-			row.line = p.said[len(p.said)-1]
-			row.ID = string(row.line.ID) + endOf
-			if a := step.answer; a != nil {
-				row.line, row.ID, row.Wrote = *a, string(a.ID), a.ID
+			if row.Kind = "failed"; step.answer != nil {
+				row.Wrote = step.answer.ID
 			}
 			if step.broke != nil {
 				row.line, row.ID = *step.broke, string(step.broke.ID)
@@ -299,15 +320,13 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 			if b.open[step.input] {
 				row.Open = step.input
 			}
-		case step.answer != nil:
-			row.line, row.ID, row.Half = *step.answer, string(step.answer.ID), step.answer.Half
-		case step.turn == nil && step.told != "":
-			row.line = p.said[len(p.said)-1]
-			row.ID = string(row.line.ID) + endOf
-		default:
+		case step.answer == nil && (step.turn != nil || step.told == ""):
 			continue
 		}
-		if row.At = row.line.At; step.turn != nil || step.answer != nil {
+		if row.ID == "" {
+			continue
+		}
+		if row.At = row.line.At; !strings.HasSuffix(row.ID, endOf) {
 			row.Session = row.line.Session
 		}
 		b.put(row.line.ID, row, talk)
@@ -401,10 +420,8 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 	var work []store.Stretch
 	for _, r := range rows {
 		ids = append(ids, r.line.ID, r.Wrote)
-		if r.step != nil {
-			for _, l := range r.part.said {
-				ids = append(ids, l.ID)
-			}
+		for _, l := range r.said {
+			ids = append(ids, l.ID)
 		}
 		if r.Kind == "said" && r.line.By == "feishu" {
 			keys = append(keys, r.line.Key)
@@ -460,12 +477,10 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 		default:
 			fits(r, text)
 		}
-		if r.part != nil {
-			r.Steps = steps[r.line.ID]
-			for _, l := range r.part.said {
-				short, _ := firstLetters(strings.Join(strings.Fields(texts[l.ID].Content), " "), 40)
-				r.To = append(r.To, saidShort{l.ID, short})
-			}
+		r.Steps = steps[r.line.ID]
+		for _, l := range r.said {
+			short, _ := firstLetters(strings.Join(strings.Fields(texts[l.ID].Content), " "), 40)
+			r.To = append(r.To, saidShort{l.ID, short})
 		}
 	}
 	return nil

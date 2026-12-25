@@ -130,7 +130,7 @@ Project           = optional_group(name, description, tags, default_memory_scope
 Project : Workdir = m : n    # 横向聚合多节点、多 VCS 目录（canonical_key 归组），不强迫包裹短任务
 
 Chat              = logical_conversation(agent_id, persona_id, [v0.3 trust_domain: owner|ext:<chat_id>]) + mailbox_queue
-Chat : ChannelBinding = 1 : n  # [v0.1] Owner 私有端共绑默认总台；[v0.2] 飞书私聊可入总台；[v0.3] 外部群死守 1:1
+Chat : ChannelBinding = 1 : 1  # 网页、飞书私聊、每个群各记各的；Owner 各端说的由时间线合起来显示；外部群死守 1:1
 Chat : Message    = 1 : n    # 人类视角时间线；带 trust_origin(owner|external)；进入 messages_fts (alex_history_*)
 Message : Asset   = m : n    # 附件与产物走 Hub 不可变 Asset；[v0.3] /p/{id} 独立 Origin 沙箱预览
 
@@ -318,6 +318,6 @@ Session : Client  = 1 : n    # 多端实时同步同一 Session（含后台 Task
 |---|---|---|---|
 | **OD-1** | **原生对等与 Adapter 能力矩阵（`cc` / `codex` `[v0.1]`，`agy` `[v0.2]`、`pi` `[v0.3]`）** | **框架已定，待实测填表**：Adapter 优先级 `SDK/Service > ACP > Headless stream`；单元格限 `原生` / `Adapter 模拟（写明方式）` / `终止并开新会话` / `不支持`，新增订阅条款合规核实 | 见 [runtime-and-permissions.md#七原生对等与-harness-adapter](runtime-and-permissions.md#七原生对等与-harness-adapter) |
 | **OD-2** | **Project/Workdir 入口层级与直开原生 `Session` 上下文** | **已结案**：一级入口永远是默认总台（严禁强迫先选目录）；`Project/Workdir` 降为二级视图/抽屉；总台胶囊一键全屏接管原生 `Session`，仅二级手动直开默认零额外记忆注入 | 已写入 [runtime-and-permissions.md](runtime-and-permissions.md) |
-| **OD-3** | **多端默认总台 `Chat` 归属与同步流向** | **已结案**：`Chat : ChannelBinding = 1 : n`；Owner 各私有端绑定同一个默认总台 `Chat` 共用上下文与槽位；非 Web 端单向全量汇聚 Web，Web 普通对话绝不反推各端（异步 `Approval`/`Trigger` 通知独立按配置推）；外部群死守 `1 : 1` | 已写入 [runtime-and-permissions.md](runtime-and-permissions.md) |
+| **OD-3** | **多端默认总台 `Chat` 归属与同步流向** | **已结案，做法改过（2026-12-25）**：Owner 各私有端各自记录、一起显示。网页、域名、飞书私聊各有自己的 `Chat`，三处说的话由 `GET /api/v1/timeline` 按时间合成一条线；不指明时接他最后说过话的那条对话，从哪说都一样；槽位按设备算，各端共用。Web 普通对话绝不反推各端（异步 `Approval`/`Trigger` 通知独立按配置推）；外部群死守 `1 : 1`，不进时间线 | 已写入 [runtime-and-permissions.md](runtime-and-permissions.md) |
 | **OD-4** | **单 `Session` 目录范围** | **已结案**：不锁死单 `Workdir`，采用 `cwd(可选) + scope_roots ⊆ NodePolicy.allowed_roots` 原生支持跨目录；`git worktree` 仅作用于主仓库 | 已写入 [runtime-and-permissions.md](runtime-and-permissions.md) |
 | **OD-5** | **真实日常 Cases 基线与 `L` 层实测标定** | **已填入（2026-12-20）**：从 Owner 的历史对话整理出 27 条真实用例（T 托管、D 日常、P 身份、E 入口），定义在实验室 Wiki 的需求基线方案页，执行顺序见 [execution-plan.md](execution-plan.md)。演练实例上的首次记分为通过 4、部分 3、失败 7、未跑 13 | 用例只输入 Owner 原话，由 `~/.alex-staging/cases/` 的运行器驱动，结果记入记分牌 |
