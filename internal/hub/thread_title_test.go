@@ -305,6 +305,48 @@ func TestWhatComesOutOfALookBackIsNotNamedAfterIt(t *testing.T) {
 	}
 }
 
+// Neither is what comes out of small talk called that.
+func TestWhatComesOutOfSmallTalkIsNotCalledThat(t *testing.T) {
+	const work, name = "那把发版说明也写了吧", "写发版说明"
+	s := newSite(t)
+	asked := make(chan string, 9)
+	s.mu.Lock()
+	s.small = func(prompt string) string {
+		if !strings.Contains(prompt, "起个标题") {
+			return ""
+		}
+		asked <- prompt
+		return `{"title":"` + name + `"}`
+	}
+	s.mu.Unlock()
+	sorted(t, s.h).knows(map[string][2]string{"周五适合发版吗": {decide.Chat}, work: {decide.Say, "闲聊"}})
+	tid := atHome(t, s.h, "周五适合发版吗", nil).ThreadID
+	s.settle()
+	s.ends(s.running(), "done")
+	if got := atHome(t, s.h, work, nil); got.ThreadID != tid {
+		t.Fatalf("%+v", got)
+	}
+	s.settle()
+	turn := s.running()
+	s.edit("release.md", "说明")
+	s.ends(turn, "done")
+	var goal string
+	waitForCondition(t, 5*time.Second, func() bool {
+		th := mustThread(t, s.h, tid)
+		m, r, err := s.h.store.GetMission(t.Context(), th.MissionID)
+		if len(r) == 1 {
+			goal = r[0].Goal
+		}
+		return err == nil && th.Title == name && m.Title == name
+	}, "both names")
+	if goal != work {
+		t.Errorf("what is to be done is %q", goal)
+	}
+	if prompt := <-asked; len(asked) > 0 || !strings.Contains(prompt, work) || strings.Contains(prompt, "周五") {
+		t.Errorf("asked %d times more, first with\n%s", len(asked), prompt)
+	}
+}
+
 // He pastes a log and asks at the end of it. What is asked must reach whoever
 // makes the title, whichever of his sentences it stands in. The name of a file
 // must not, for it tells more than a title needs.

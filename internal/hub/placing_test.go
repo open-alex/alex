@@ -888,7 +888,11 @@ func TestALookBackThatIsSentAgainStaysOutOfTheProject(t *testing.T) {
 func TestWorkOutOfALookBackGoesWhereTheySay(t *testing.T) {
 	const there, other = "/far/repo", "/work/billing"
 	const billing, onMBP, plain = "账单服务里那个也改了吧", "在 mbp 上把那个也改了吧", "那个也改了吧"
-	for _, on := range []string{"首页", "对话里"} {
+	for _, on := range []string{"首页", "对话里", "闲聊以后"} {
+		began, title := decide.Recap, "今天做了什么"
+		if on == "闲聊以后" {
+			began, title = decide.Chat, "闲聊"
+		}
 		for _, c := range []struct {
 			words, picked, dir string
 			far                bool
@@ -918,7 +922,7 @@ func TestWorkOutOfALookBackGoesWhereTheySay(t *testing.T) {
 				}
 				d := sorted(t, h)
 				d.where = map[string]string{billing: "账单服务", onMBP: "mbp"}
-				d.knows(map[string][2]string{"今天做了什么": {decide.Recap}, c.words: {decide.Say, "今天做了什么"}})
+				d.knows(map[string][2]string{"今天做了什么": {began}, c.words: {decide.Say, title}})
 				looks, does := mac, mac
 				if c.far {
 					does = far
@@ -1025,6 +1029,45 @@ func TestOnlyALookBackFindsANewPlace(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Work that is said at home or in Feishu and goes on with small talk is done in the
+// project as well. Small talk itself stays out of it, and so does what they say or put
+// into that conversation themselves.
+func TestWorkThatComesOutOfSmallTalk(t *testing.T) {
+	const talk, work = "你觉得周五适合发版吗", "那把发版说明也写了吧"
+	for name, tell := range map[string]sayFunc{"首页": sayOnWeb(viaLocal), "域名": sayOnWeb(viaDomain), "飞书": sayInFeishu} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := hostedDesk(t)
+			sorted(t, h).knows(map[string][2]string{talk: {decide.Chat}, "哈哈有道理": {decide.Chat}, work: {decide.Say, "闲聊"}})
+			asked := tell(t, h, "", talk)
+			mac.rest(1)
+			if again := tell(t, h, "", "哈哈有道理"); again.ThreadID != asked.ThreadID {
+				t.Fatalf("%+v", again)
+			}
+			if cmd := mac.rest(2); cmd.CWD != "." || cmd.ObserveRepo != "" {
+				t.Fatalf("%+v", cmd)
+			}
+			res := tell(t, h, "", work)
+			if cmd := mac.dispatched(3); res.ThreadID != asked.ThreadID || cmd.CWD != hostedRepo || cmd.ObserveRepo != hostedRepo {
+				t.Fatalf("%+v\n%+v", res, cmd)
+			}
+		})
+	}
+	t.Run("挪过去的", func(t *testing.T) {
+		h, mac := hostedDesk(t)
+		sorted(t, h).knows(map[string][2]string{talk: {decide.Chat}, "哈哈有道理": {decide.New}})
+		asked := sayOnWeb(viaDomain)(t, h, "", talk)
+		mac.rest(1)
+		wrong := sayOnWeb(viaDomain)(t, h, "", "哈哈有道理")
+		mac.rest(2)
+		if code, _, said := move(t, h, routeOf(t, h, wrong.ThreadID, "哈哈有道理"), asked.ThreadID); code != 200 {
+			t.Fatal(said)
+		}
+		if cmd := mac.dispatched(3); cmd.ThreadID != asked.ThreadID || cmd.CWD != "." {
+			t.Fatalf("%+v", cmd)
+		}
+	})
 }
 
 // So does what was said elsewhere and is moved there.

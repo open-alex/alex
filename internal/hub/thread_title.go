@@ -7,7 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 const (
@@ -75,7 +77,7 @@ func tiersPage(ctx context.Context, h *Hub) map[string]any {
 // a title that did not come from them. A conversation he has said more in keeps its
 // title too: what he said long ago is not sent anywhere just for that. A goal of his
 // has the name he gave it, and so have the conversations about it. One that began with
-// a look back is named after the first change that comes out of it.
+// a look back or with small talk is named after the first change that comes out of it.
 func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 	th, err := h.store.GetThread(ctx, id)
 	if err != nil {
@@ -85,9 +87,12 @@ func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 	if err != nil {
 		return
 	}
-	back, err := lookedBack(ctx, h, id)
-	if err != nil || back && th.MissionID == "" {
+	aside, err := beganAside(ctx, h, id)
+	if err != nil || aside != "" && th.MissionID == "" {
 		return
+	}
+	untouched := func(first string) bool {
+		return th.Title == titleFrom(first) || aside == decide.Chat && th.Title == say.T("闲聊")
 	}
 	var said []string
 	var of []domain.MessageID
@@ -99,7 +104,7 @@ func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 		case m.SenderType == "assistant":
 			answer = m
 		case m.SenderType != "user" || m.SenderID == "handoff": // that one only repeats the sentence before it
-		case len(of) == titleWords && !back || len(of) == 0 && titleFrom(m.Content) != th.Title:
+		case len(of) == titleWords && aside == "" || len(of) == 0 && !untouched(m.Content):
 			return
 		default: // what he asks may come after all he pasted
 			of, said = append(of, m.ID), append(said, bothEnds(m.Content, 500))
@@ -108,7 +113,7 @@ func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 	if len(of) == 0 || answer.Content == "" {
 		return
 	}
-	if back {
+	if aside != "" {
 		of, said = of[len(of)-1:], said[len(said)-1:]
 	}
 	c, node, ok := titleCandidate(ctx, h)

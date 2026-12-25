@@ -116,16 +116,16 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 
 // inDefaultProject opens a new conversation of the owner's in the default
 // project, unless they said where. A conversation that goes on stays where it is,
-// except for one that only looked back so far: what comes out of that is work in a
-// project like any other, which is checked and committed, and it finds its place as if
-// it was new. See placing for when the project's device cannot take it.
+// except for one that only looked back so far, or was small talk that this comes out of:
+// it is work in a project like any other, which is checked and committed, and it finds
+// its place as if it was new. See placing for when the project's device cannot take it.
 func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 	if req.small || !ownWords(ctx, h, *req) || req.missionItemID != "" || asksAnother(*req) {
 		return nil
 	}
 	var last *domain.Session
 	if req.ThreadID != "" {
-		sess, only, err := onlyLookedBack(ctx, h, req.ThreadID)
+		sess, only, err := nowhereYet(ctx, h, req.ThreadID, req.placed && !req.moved)
 		if err != nil || !only {
 			return err
 		}
@@ -173,9 +173,11 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 	return nil
 }
 
-// onlyLookedBack tells whether a conversation began with a look back, belongs to no goal
-// and has been in no directory yet. last is the session it is in.
-func onlyLookedBack(ctx context.Context, h *Hub, tid domain.ThreadID) (last domain.Session, only bool, err error) {
+// nowhereYet tells whether a conversation began with a look back, belongs to no goal
+// and has been in no directory yet. One that began with small talk counts only for what
+// Alex found to go on with it: they say and put more small talk there. last is the
+// session it is in.
+func nowhereYet(ctx context.Context, h *Hub, tid domain.ThreadID, found bool) (last domain.Session, only bool, err error) {
 	last, err = h.store.GetLatestSessionByThread(ctx, tid)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && given(last.CWD) != "" {
 		return last, false, nil
@@ -183,17 +185,22 @@ func onlyLookedBack(ctx context.Context, h *Hub, tid domain.ThreadID) (last doma
 	if err != nil {
 		return last, false, err
 	}
-	if back, err := lookedBack(ctx, h, tid); err != nil || !back {
+	if aside, err := beganAside(ctx, h, tid); err != nil || aside == "" || aside == decide.Chat && !found {
 		return last, false, err
 	}
 	th, err := h.store.GetThread(ctx, tid)
 	return last, th.MissionID == "", err
 }
 
-// lookedBack tells whether a conversation began with a question about what was done.
-func lookedBack(ctx context.Context, h *Hub, tid domain.ThreadID) (bool, error) {
-	began, err := h.store.ThreadsBegunBy(ctx, decide.Recap)
-	return began[tid], err
+// beganAside is what a conversation began with if that was no work: a question about
+// what was done, or small talk.
+func beganAside(ctx context.Context, h *Hub, tid domain.ThreadID) (string, error) {
+	for _, kind := range []string{decide.Recap, decide.Chat} {
+		if began, err := h.store.ThreadsBegunBy(ctx, kind); err != nil || began[tid] {
+			return kind, err
+		}
+	}
+	return "", nil
 }
 
 func (h *Hub) boundProject(ctx context.Context, mid domain.MissionID, all []store.HostedProject) (store.HostedProject, bool) {
