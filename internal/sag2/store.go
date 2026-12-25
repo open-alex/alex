@@ -469,6 +469,12 @@ func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold fl
 			return doc, "", say.Errorf("知识有效期格式错误")
 		}
 	}
+	for _, lk := range doc.Links {
+		// They stand in the front matter of the file, one to a line.
+		if strings.ContainsAny(lk.Target+lk.Rel, "\n\r") {
+			return doc, "", errors.New("invalid link")
+		}
+	}
 	doc.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	doc.Body = strings.TrimSpace(doc.Body)
 	extractDeterministicLinks(&doc)

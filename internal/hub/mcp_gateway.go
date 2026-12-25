@@ -525,28 +525,40 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		if args.VisibilityRank != nil {
 			vis = domain.NormalizeVisibilityRank(*args.VisibilityRank)
 		}
+		// Others find what is marked for them, in every group. A model asks for the
+		// mark, only the owner gives it, also for new text in place of one that has it.
+		trust := trustOf(ctx, g.hub, sess)
+		asks := vis == domain.VisibilityExternalSafe && trust == domain.TrustDomainOwner
+		if vis == domain.VisibilityExternalSafe {
+			vis = domain.VisibilityPrivate
+		}
 		if idx := g.sag2(); idx != nil {
 			doc, supersededID, err := idx.WriteDoc(ctx, sag2.Document{
+				AsksPublic:     asks,
 				ID:             args.ID,
 				AgentID:        string(th.AgentID),
 				Title:          args.Title,
 				Body:           args.Content,
 				Kind:           args.Kind,
 				VisibilityRank: vis,
-				TrustOrigin:    trustOf(ctx, g.hub, sess),
+				TrustOrigin:    trust,
 				SourceRef:      args.SourceRef,
 				Links:          args.Links,
 			}, 0.72)
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{
+			out := map[string]any{
 				"id":              doc.ID,
 				"path":            doc.Path,
 				"visibility_rank": doc.VisibilityRank,
 				"title":           doc.Title,
 				"superseded_id":   supersededID,
-			}, nil
+			}
+			if asks {
+				out["note"] = "Saved as private. Whether others may read it waits for the owner's answer on the knowledge page. Tell him so."
+			}
+			return out, nil
 		}
 		saved, err := g.store.UpsertKnowledgeItem(ctx, domain.KnowledgeItem{
 			ID:             args.ID,
@@ -554,7 +566,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 			Title:          args.Title,
 			Content:        args.Content,
 			VisibilityRank: vis,
-			TrustOrigin:    trustOf(ctx, g.hub, sess),
+			TrustOrigin:    trust,
 			SourceRef:      args.SourceRef,
 		})
 		if err != nil {

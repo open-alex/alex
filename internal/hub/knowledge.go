@@ -48,6 +48,8 @@ func (h *Hub) knowledgeHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			_, err = idx.Revise(ctx, agent, in.ID, in.Revision, in.Content, in.ValidUntil)
+		case "publish", "keep":
+			err = idx.Publish(ctx, agent, in.ID, in.Revision, in.Action == "publish")
 		case "purge":
 			if in.Confirm != say.T("彻底清理") {
 				http.Error(w, say.T("请输入确认文字"), http.StatusBadRequest)

@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { notes } from "./tools.js";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 for (const width of [390, 1440]) {
   test(
@@ -114,3 +115,49 @@ test("知识到期隔离，清理需要明确确认且撤销入口消失", async
   await button(page, "回收区").click();
   await expect(page.getByText("暂无可恢复的记录")).toBeVisible();
 });
+
+// A model may write things down for others, but only the owner lets them out.
+for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
+  test.describe(() => {
+    test.use({ entry });
+
+    test(`Alex 想标成可对外的，等我点了同意才算 ${entry} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 860 });
+      const writes = async (title, content) => {
+        await page.goto("/c");
+        await page.locator("main textarea:visible").fill(notes(title + "记下来，同事也会问", { title, content, visibility_rank: 0 }));
+        await button(page, "发送消息").click();
+        await expect(page).toHaveURL(/\/c\/thr_/);
+        await expect.poll(async () => (await (await page.request.get("/api/v1/settings/knowledge", { headers: { "X-Alex-Web": "1" } })).json()).map((d) => d.title)).toContain(title);
+      };
+      const article = page.locator("[data-wiki-article]");
+      const question = page.getByRole("group", { name: "能不能对外" });
+
+      await writes("退款规则", "原路退回，三个工作日到账");
+      await page.goto("/");
+      if (width === 390) await button(page, "更多页面").click();
+      await page.getByRole("link", { name: "知识库", exact: true }).click();
+      await expect(article).toContainText("退款规则");
+      await expect(article.getByText("私密", { exact: true })).toBeVisible();
+      await expect(question).toContainText("现在只有你查得到");
+      expect(await page.locator("main").evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+      await capture(page, "asks-public");
+      await button(page, "同意对外").click();
+      await expect(page.getByRole("status")).toContainText("已设为可对外");
+      await expect(question).toHaveCount(0);
+      await page.reload();
+      await expect(article.getByText("可对外", { exact: true })).toBeVisible();
+
+      await writes("值班表", "周三换班");
+      await page.goto("/knowledge");
+      if (await button(page, "去看看").isVisible()) await button(page, "去看看").click();
+      await expect(article).toContainText("值班表");
+      await button(page, "保持私密").click();
+      await expect(question).toHaveCount(0);
+      await page.reload();
+      await expect(article).toContainText("值班表");
+      await expect(article.getByText("私密", { exact: true })).toBeVisible();
+      await expect(button(page, "同意对外")).toHaveCount(0);
+    });
+  });
+}

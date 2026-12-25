@@ -859,6 +859,10 @@ msgstr "Alex · HTTP only"
 msgid "Alex 助理"
 msgstr "Alex assistant"
 
+#: src/pages/KnowledgePage.tsx
+msgid "Alex 想把这一条设为可对外。同意以后，群里的同事问到时，它可以拿这段内容回答。现在只有你查得到。"
+msgstr "Alex would like to make this public. If you agree, it may use this text when colleagues in a group ask. For now only you can find it."
+
 #: src/components/chat/MoveMessage.tsx
 msgid "Alex 放在这里"
 msgstr "Alex put it here"
@@ -1538,6 +1542,10 @@ msgstr "Usage today {compactUsageLine}"
 msgid "今日花费"
 msgstr "Today’s spend"
 
+#: src/pages/KnowledgePage.tsx
+msgid "仍是私密，只有你查得到"
+msgstr "Still private; only you can find it"
+
 #: src/pages/MissionsPage.tsx
 msgid "从对话中关联"
 msgstr "Link from a chat"
@@ -1980,6 +1988,10 @@ msgstr "Save project"
 #: src/pages/KnowledgePage.tsx
 msgid "保存项目约定、日常流程或参考资料。你的称呼和偏好在个人档案中单独管理。"
 msgstr "Save project conventions, routines or reference material. How you like to be addressed and your preferences are managed separately in your profile."
+
+#: src/pages/KnowledgePage.tsx
+msgid "保持私密"
+msgstr "Keep private"
 
 #: src/components/MissionActions.tsx
 msgid "保留原对话。保存后可从事项继续执行，不会自动发送消息。"
@@ -2960,6 +2972,10 @@ msgstr "Go and scan"
 msgid "去掉 {0}"
 msgstr "Remove {0}"
 
+#: src/pages/KnowledgePage.tsx
+msgid "去看看"
+msgstr "Take a look"
+
 #: src/pages/SettingsPage.tsx
 msgid "去知识库管理"
 msgstr "Manage in knowledge base"
@@ -3256,6 +3272,10 @@ msgstr "What is installed on each device, and what is paused after failures"
 #: src/pages/ProjectRepositories.tsx
 msgid "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
 msgstr "Copies of the same remote are grouped as one repository. The main repository marks the project’s entry point; it does not turn on hosting or widen execution permissions. Unlinking keeps the local files."
+
+#: src/pages/KnowledgePage.tsx
+msgid "同意对外"
+msgstr "Make public"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "同时最多"
@@ -4709,6 +4729,10 @@ msgstr "New session unlocked"
 #: src/components/telemetry/BudgetCard.tsx
 msgid "已触发预算护栏自动暂停"
 msgstr "Paused automatically by the budget guard"
+
+#: src/pages/KnowledgePage.tsx
+msgid "已设为可对外，群里问到时 Alex 可以用它"
+msgstr "Public now; Alex may use it when a group asks"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已识别 Bot："
@@ -6462,6 +6486,11 @@ msgstr "Replace version"
 #: src/pages/ChatPage.tsx
 msgid "有 {0} 件等你批准"
 msgstr "{0} waiting for your approval"
+
+#. placeholder {0}: asking.length
+#: src/pages/KnowledgePage.tsx
+msgid "有 {0} 条 Alex 想设为可对外，等你确认。"
+msgstr "Alex would like to make {0} public and waits for you."
 
 #. placeholder {0}: data.missing_sources
 #: src/pages/KnowledgePatrol.tsx
@@ -8589,6 +8618,10 @@ msgstr "Waiting for you: {0}"
 msgid "等你确认"
 msgstr "Waiting for your OK"
 
+#: src/pages/KnowledgePage.tsx
+msgid "等你确认能不能对外"
+msgstr "Waiting for you: may others see it?"
+
 #: src/components/Unheard.tsx
 msgid "等前一句有了着落就发"
 msgstr "Goes out once the message before it has arrived"
@@ -8941,6 +8974,10 @@ msgstr "Once answering in groups is on, it uses these two fields to decide wheth
 #: src/pages/ProfilesPage.tsx
 msgid "群里答疑还没开。"
 msgstr "Answering in groups is not available yet. "
+
+#: src/pages/KnowledgePage.tsx
+msgid "能不能对外"
+msgstr "May others see it?"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "能力标签"

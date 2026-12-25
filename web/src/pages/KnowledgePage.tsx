@@ -106,7 +106,7 @@ export function KnowledgePage() {
       (filter === t`全部`
         ? d.status !== "forgotten"
         : filter === t`待核实`
-          ? d.status === "expired"
+          ? d.status === "expired" || !!d.asks_public
           : category(d) === filter) &&
       [d.title, d.content, source(d)]
         .join(" ")
@@ -116,6 +116,7 @@ export function KnowledgePage() {
   const row = list.find((d) => d.id === chosen) ?? list[0];
   const mobileDetail = !!row && !directory;
   const used = !!row && inProfile(row);
+  const asking = data.filter((d) => d.asks_public);
   const settings = useQuery({
     queryKey: ["personalSettings"],
     queryFn: api.settings,
@@ -133,6 +134,16 @@ export function KnowledgePage() {
       }),
     onSuccess: (state) => qc.setQueryData(["knowledgePatrol"], state),
     onError: () => void patrol.refetch(),
+  });
+  const publish = useMutation({
+    mutationFn: ({ entry, action }: { entry: KnowledgeEntry; action: "publish" | "keep" }) =>
+      api.changeKnowledge({ id: entry.id, revision: entry.revision, content: "", action }),
+    onSuccess: (rows, { entry, action }) => {
+      qc.setQueryData(["knowledge"], rows);
+      choose(entry.id);
+      setNotice(action === "publish" ? t`已设为可对外，群里问到时 Alex 可以用它` : t`仍是私密，只有你查得到`);
+    },
+    onError: () => void query.refetch(),
   });
   function reset(category = t`全部`) {
     choose("");
@@ -246,6 +257,19 @@ export function KnowledgePage() {
               }}
             />
           )}
+          {asking.length > 0 && !row?.asks_public && (
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--hairline)] p-4 text-[13px]">
+              <span className="min-w-0 flex-1">{t`有 ${asking.length} 条 Alex 想设为可对外，等你确认。`}</span>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  reset();
+                  choose(asking[0].id);
+                }}
+              >{t`去看看`}</Button>
+            </div>
+          )}
           {notice && (
             <p role="status" className="wiki-toast">
               {notice}
@@ -317,6 +341,9 @@ export function KnowledgePage() {
                               {d.title}
                               {d.status === "expired" && (
                                 <span className="block text-[var(--attention-fg)]">{t`已过期`}</span>
+                              )}
+                              {d.asks_public && (
+                                <span className="block text-[var(--attention-fg)]">{t`等你确认能不能对外`}</span>
                               )}
                             </span>
                           </button>
@@ -414,6 +441,33 @@ export function KnowledgePage() {
                     </>
                   ) : (
                     <>
+                      {row.asks_public && (
+                        <div
+                          role="group"
+                          aria-label={t`能不能对外`}
+                          className="my-4 rounded-xl border border-[var(--hairline)] p-4 text-[13px]"
+                        >
+                          <p>{t`Alex 想把这一条设为可对外。同意以后，群里的同事问到时，它可以拿这段内容回答。现在只有你查得到。`}</p>
+                          {publish.isError && publish.variables.entry.id === row.id && (
+                            <p role="alert" className="mt-2 text-[var(--danger-fg)]">
+                              {publish.error.message}
+                            </p>
+                          )}
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              disabled={publish.isPending}
+                              onClick={() => publish.mutate({ entry: row, action: "publish" })}
+                            >{t`同意对外`}</Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={publish.isPending}
+                              onClick={() => publish.mutate({ entry: row, action: "keep" })}
+                            >{t`保持私密`}</Button>
+                          </div>
+                        </div>
+                      )}
                       <div className="wiki-body">
                         <ReactMarkdown
                           remarkPlugins={[remarkGfm]}

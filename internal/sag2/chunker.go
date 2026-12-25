@@ -39,6 +39,8 @@ type Document struct {
 	ValidUntil     string    `json:"valid_until,omitempty"`
 	UpdatedAt      string    `json:"updated_at"`
 	Body           string    `json:"body"`
+	// AsksPublic says that a model would have others read it. The owner decides, see Publish.
+	AsksPublic bool `json:"asks_public,omitempty"`
 }
 
 // Chunk is a heading-aware, UTF-8 rune-safe slice of a Document.
@@ -206,6 +208,8 @@ func parseFrontmatter(doc *Document, fm string) {
 			doc.Tags = parseInlineList(val)
 		case "valid_until":
 			doc.ValidUntil = unquoteYAML(val)
+		case "asks_public":
+			doc.AsksPublic = val == "true"
 		case "updated_at":
 			doc.UpdatedAt = unquoteYAML(val)
 		case "links":
@@ -302,6 +306,9 @@ func RenderMarkdown(doc Document) string {
 	}
 	if doc.ValidUntil != "" {
 		fmt.Fprintf(&sb, "valid_until: %s\n", doc.ValidUntil)
+	}
+	if doc.AsksPublic {
+		sb.WriteString("asks_public: true\n")
 	}
 	fmt.Fprintf(&sb, "updated_at: %s\n", doc.UpdatedAt)
 	sb.WriteString("---\n\n")

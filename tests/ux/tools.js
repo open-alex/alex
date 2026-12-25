@@ -7,3 +7,6 @@ export const asks = (text, action, args = {}) => uses("alex_owner_request", text
 
 // looks has the model read how the work stands and say it.
 export const looks = (text, args = {}) => uses("alex_mission_status", text, args);
+
+// notes has the model write something down.
+export const notes = (text, args) => uses("alex_kb_write", text, args);

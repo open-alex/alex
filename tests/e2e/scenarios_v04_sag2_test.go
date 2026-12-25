@@ -68,6 +68,13 @@ func TestScenariosV04SAG2(t *testing.T) {
 	if !rPub.Allowed {
 		t.Fatalf("owner kb_write public failed: %+v", rPub)
 	}
+	// A model does not make anything public. What is, the owner has agreed to.
+	if doc, err := idx.ReadDoc(ctx, "doc_open", domain.VisibilityPrivate); err != nil || doc.VisibilityRank != domain.VisibilityPrivate {
+		t.Fatalf("%+v %v", doc, err)
+	}
+	if _, _, err := idx.WriteDoc(ctx, sag2.Document{ID: "doc_public", AgentID: string(ag.ID), Title: "运维总览", Body: "关于数据库备份恢复约定，详见 [[doc_sec]]", VisibilityRank: domain.VisibilityExternalSafe}, 0.72); err != nil {
+		t.Fatal(err)
+	}
 
 	// External chat MUST NOT see doc_sec via kb_search, kb_read, or kb_links!
 	rExtSearch := h.Gateway().Handle(ctx, protocol.MCPProxyRequest{
@@ -79,7 +86,7 @@ func TestScenariosV04SAG2(t *testing.T) {
 	if !rExtSearch.Allowed {
 		t.Fatalf("external kb_search failed: %+v", rExtSearch)
 	}
-	if strings.Contains(string(rExtSearch.Result), "private_secret_xyz") || !strings.Contains(string(rExtSearch.Result), "doc_open") {
+	if strings.Contains(string(rExtSearch.Result), "private_secret_xyz") || strings.Contains(string(rExtSearch.Result), "doc_open") || !strings.Contains(string(rExtSearch.Result), "doc_public") {
 		t.Fatalf("external kb_search leaked private doc or missed public: %s", string(rExtSearch.Result))
 	}
 	rExtRead := h.Gateway().Handle(ctx, protocol.MCPProxyRequest{
@@ -95,7 +102,7 @@ func TestScenariosV04SAG2(t *testing.T) {
 		SessionID: extSess.ID,
 		NodeID:    extSess.NodeID,
 		ToolName:  "alex_kb_links",
-		Arguments: json.RawMessage(`{"doc_id":"doc_open","max_hops":2}`),
+		Arguments: json.RawMessage(`{"doc_id":"doc_public","max_hops":2}`),
 	})
 	if !rExtLinks.Allowed || strings.Contains(string(rExtLinks.Result), "doc_sec") {
 		t.Fatalf("external kb_links leaked private target: %+v %s", rExtLinks, string(rExtLinks.Result))
@@ -106,7 +113,7 @@ func TestScenariosV04SAG2(t *testing.T) {
 		SessionID: extSess.ID,
 		NodeID:    extSess.NodeID,
 		ToolName:  "alex_kb_forget",
-		Arguments: json.RawMessage(`{"doc_id":"doc_open"}`),
+		Arguments: json.RawMessage(`{"doc_id":"doc_public"}`),
 	})
 	if rExtForget.Allowed || rExtForget.NeedsAsk {
 		t.Fatalf("G31 failed: external chat allowed/asked kb_forget: %+v", rExtForget)

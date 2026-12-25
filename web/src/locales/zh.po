@@ -859,6 +859,10 @@ msgstr "Alex · 仅 HTTP"
 msgid "Alex 助理"
 msgstr "Alex 助理"
 
+#: src/pages/KnowledgePage.tsx
+msgid "Alex 想把这一条设为可对外。同意以后，群里的同事问到时，它可以拿这段内容回答。现在只有你查得到。"
+msgstr "Alex 想把这一条设为可对外。同意以后，群里的同事问到时，它可以拿这段内容回答。现在只有你查得到。"
+
 #: src/components/chat/MoveMessage.tsx
 msgid "Alex 放在这里"
 msgstr "Alex 放在这里"
@@ -1538,6 +1542,10 @@ msgstr "今日用量 {compactUsageLine}"
 msgid "今日花费"
 msgstr "今日花费"
 
+#: src/pages/KnowledgePage.tsx
+msgid "仍是私密，只有你查得到"
+msgstr "仍是私密，只有你查得到"
+
 #: src/pages/MissionsPage.tsx
 msgid "从对话中关联"
 msgstr "从对话中关联"
@@ -1980,6 +1988,10 @@ msgstr "保存项目"
 #: src/pages/KnowledgePage.tsx
 msgid "保存项目约定、日常流程或参考资料。你的称呼和偏好在个人档案中单独管理。"
 msgstr "保存项目约定、日常流程或参考资料。你的称呼和偏好在个人档案中单独管理。"
+
+#: src/pages/KnowledgePage.tsx
+msgid "保持私密"
+msgstr "保持私密"
 
 #: src/components/MissionActions.tsx
 msgid "保留原对话。保存后可从事项继续执行，不会自动发送消息。"
@@ -2960,6 +2972,10 @@ msgstr "去扫码"
 msgid "去掉 {0}"
 msgstr "去掉 {0}"
 
+#: src/pages/KnowledgePage.tsx
+msgid "去看看"
+msgstr "去看看"
+
 #: src/pages/SettingsPage.tsx
 msgid "去知识库管理"
 msgstr "去知识库管理"
@@ -3256,6 +3272,10 @@ msgstr "各设备安装与熔断状态"
 #: src/pages/ProjectRepositories.tsx
 msgid "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
 msgstr "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
+
+#: src/pages/KnowledgePage.tsx
+msgid "同意对外"
+msgstr "同意对外"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "同时最多"
@@ -4709,6 +4729,10 @@ msgstr "已解锁新会话"
 #: src/components/telemetry/BudgetCard.tsx
 msgid "已触发预算护栏自动暂停"
 msgstr "已触发预算护栏自动暂停"
+
+#: src/pages/KnowledgePage.tsx
+msgid "已设为可对外，群里问到时 Alex 可以用它"
+msgstr "已设为可对外，群里问到时 Alex 可以用它"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已识别 Bot："
@@ -6462,6 +6486,11 @@ msgstr "替换版本"
 #: src/pages/ChatPage.tsx
 msgid "有 {0} 件等你批准"
 msgstr "有 {0} 件等你批准"
+
+#. placeholder {0}: asking.length
+#: src/pages/KnowledgePage.tsx
+msgid "有 {0} 条 Alex 想设为可对外，等你确认。"
+msgstr "有 {0} 条 Alex 想设为可对外，等你确认。"
 
 #. placeholder {0}: data.missing_sources
 #: src/pages/KnowledgePatrol.tsx
@@ -8589,6 +8618,10 @@ msgstr "等你批准 {0}"
 msgid "等你确认"
 msgstr "等你确认"
 
+#: src/pages/KnowledgePage.tsx
+msgid "等你确认能不能对外"
+msgstr "等你确认能不能对外"
+
 #: src/components/Unheard.tsx
 msgid "等前一句有了着落就发"
 msgstr "等前一句有了着落就发"
@@ -8941,6 +8974,10 @@ msgstr "群里答疑开了以后，它照这两栏判断该不该回答。"
 #: src/pages/ProfilesPage.tsx
 msgid "群里答疑还没开。"
 msgstr "群里答疑还没开。"
+
+#: src/pages/KnowledgePage.tsx
+msgid "能不能对外"
+msgstr "能不能对外"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "能力标签"

@@ -181,7 +181,7 @@ func RegisteredMCPTools() []ToolPolicy {
 			Tier:               TierWrite,
 			DefaultAction:      ActionAllow,
 			RequiresScopeCheck: false,
-			Description:        "Create or update a knowledge item with explicit visibility_rank (disabled in external ext:* chats).",
+			Description:        "Create or update a knowledge item (disabled in external ext:* chats).",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"title", "content"},
@@ -190,7 +190,7 @@ func RegisteredMCPTools() []ToolPolicy {
 					"title":           map[string]any{"type": "string"},
 					"kind":            map[string]any{"type": "string", "enum": []string{"doc", "memory", "archive"}, "description": "Use memory for explicitly requested long-term facts or preferences."},
 					"content":         map[string]any{"type": "string"},
-					"visibility_rank": map[string]any{"type": "integer"},
+					"visibility_rank": map[string]any{"type": "integer", "description": "2 private (default), 1 internal, 0 asks the owner to let others read it. It stays private until he agrees."},
 					"source_ref":      map[string]any{"type": "string"},
 				},
 			},

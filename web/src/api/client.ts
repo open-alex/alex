@@ -1135,6 +1135,8 @@ export interface KnowledgeEntry {
   visibility: number;
   editable: boolean;
   shared: boolean;
+  /** Alex 想让别人也查得到它，还没有答复。 */
+  asks_public?: boolean;
 }
 
 export interface MemoryEntry {
