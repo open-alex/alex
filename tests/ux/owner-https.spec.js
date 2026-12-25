@@ -5,6 +5,7 @@ import { test, expect, settingsSection } from "./fixture.js";
 test.use({ entry: "domain", hubZone: "Asia/Shanghai", timezoneId: "America/New_York", storageState: { cookies: [], origins: [] }, trace: "off", video: "off" });
 for (const width of [390, 1440]) {
   test(width + "px HTTPS 本人从知识库直达登录，恢复原页并管理本人资料", async ({ page, site: { url: origin, token } }, info) => {
+    test.setTimeout(60_000); // some sixty steps
     await page.setViewportSize({ width, height: 844 });
     const click = (name) =>
       page.getByRole("button", { name, exact: true }).click();

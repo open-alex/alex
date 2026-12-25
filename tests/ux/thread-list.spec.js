@@ -30,6 +30,7 @@ async function toTheEnd(page) {
 
 for (const width of [390, 1066, 1440])
   it(width + "px 三百条对话都在：数字是总数，拉到底能打开两个月前那条，新来一条也不会漏掉别的", async ({ page, request, titles }) => {
+    it.setTimeout(60_000); // it goes through all of them twice
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/c");
     await expect(rail(page).locator("[data-thread-total]")).toHaveText("300");
