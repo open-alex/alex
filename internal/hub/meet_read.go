@@ -183,8 +183,9 @@ func lookAt(ctx context.Context, h *Hub, m meeting, d meetDevice) {
 		startReading(ctx, h, m, d)
 	case !h.AtRest(ctx, d.Thread):
 		if late {
-			_, _ = h.InterruptThread(ctx, d.Thread, "meeting goes on")
+			// First the reason: whoever sees the turn stopped takes it for the owner's doing.
 			end("late", say.T("到时间还没看完"))
+			_, _ = h.InterruptThread(ctx, d.Thread, "meeting goes on")
 		}
 	default:
 		sess, err := h.store.GetLatestSessionByThread(ctx, d.Thread)
