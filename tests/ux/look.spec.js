@@ -162,6 +162,8 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
 const column = {
   ".sb": { width: "304px", "background-color": "rgba(0, 0, 0, 0)", "border-right-width": "0px" },
   ".app-name": { "font-size": "13.5px", "font-weight": "600" },
+  ".app-name [data-alex-face] svg": { width: "12.75px", height: "12.75px" }, // the letter in the mark, as large as the prototype's
+  ".strip [data-tid=home] [data-alex-face] svg": { width: "10.5px", height: "10.5px" },
   ".sb .hm-find": { height: "32px", "font-size": "14px", "border-radius": "999px", padding: "0px 6px 0px 11px" },
   ".hm-find .kbd-k": { height: "20px", "min-width": "20px", "border-radius": "5.5px", "font-size": "12px" },
   ".hm-nav .act[aria-current=page]": { height: "32px", "font-size": "13.5px", "border-radius": "12px", padding: "0px 8px 0px 6px" },

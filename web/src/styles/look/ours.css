@@ -20,7 +20,8 @@
   /* Codex's mark is drawn to the edge of its box, the others have air around them. */
   .look .amark .logo[data-brand=codex] > img { padding: 13%; }
   /* At the head of the side column his Alex stands as the prototype's mark does: dark on light, light on dark. */
-  .look .app-name > span[data-alex-face] { border: 0; background: var(--button) !important; color: var(--button-text) !important; }
+  .look .app-name > span[data-alex-face] { border: 0 !important; background: var(--button) !important; color: var(--button-text) !important; }
+  .look :is(.app-name, .strip .companion-tab-av) > span[data-alex-face=letter] > svg { width: 75%; height: 75%; transform: translateY(-3%); }
   .look .hm-hid { color: var(--secondary); }
   .look .hm-earlier { margin: 6px 0 0 22px; }
   .look .hm-earlier:disabled { opacity: .5; }
