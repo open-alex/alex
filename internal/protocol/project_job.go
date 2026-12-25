@@ -1,6 +1,24 @@
 package protocol
 
+import (
+	"strings"
+	"unicode"
+)
+
 const MethodProjectJob = "hub.project_job"
+
+// AnyCheck in the grant of a device lets the owner say on his page how the checkout is
+// checked. Otherwise the grant names the one check there is.
+const AnyCheck = "command"
+
+// OwnCheck tells whether a check is a command line of the owner's, and not one that
+// Alex knows by its name.
+func OwnCheck(check string) bool { return check != "go-test" && check != "regression" }
+
+// ValidCheck keeps out what is no single command line. AnyCheck would do nothing, and pass.
+func ValidCheck(check string) bool {
+	return check != "" && check != AnyCheck && len(check) <= 500 && strings.TrimSpace(check) == check && !strings.ContainsFunc(check, unicode.IsControl)
+}
 
 type ProjectChange struct {
 	Repository string `json:"repository"`
@@ -48,7 +66,8 @@ func (r ProjectReport) Changed() bool {
 	return r.Change.Before != r.Change.After
 }
 
-// Jobs accept content addresses and named actions, never shell fragments.
+// ProjectJob is one step with a change. Its check may be a command line, which a device
+// runs only if its own grant says so.
 type ProjectJob struct {
 	ID     string        `json:"id"`
 	Step   string        `json:"step"` // check, integrate, release; or stop, for a check that is running
@@ -71,4 +90,5 @@ type ProjectResult struct {
 	BinaryHash string   `json:"binary_hash,omitempty"`
 	Ask        []string `json:"ask,omitempty"`   // files the owner has to agree to first
 	Named      bool     `json:"named,omitempty"` // and the summary says which
+	Exam       []string `json:"exam,omitempty"`  // files that the owner's check goes by and the change has touched too
 }

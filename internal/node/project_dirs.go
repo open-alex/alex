@@ -203,6 +203,9 @@ func (d *Daemon) serveProjectDir(ctx context.Context, c *websocket.Conn, msg pro
 	} else if res, err := browseProjectDir(ctx, d.cfg.NodeDir, q); err != nil {
 		reply.Error = wireError(-32003, err)
 	} else {
+		if g := d.grant; g != nil && q.InspectOnly && res.Path == g.Checkout {
+			res.Check, res.Branch = g.Verification, g.TargetBranch
+		}
 		reply.Result, _ = json.Marshal(res)
 	}
 	_ = d.writeWire(ctx, c, reply)

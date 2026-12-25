@@ -190,6 +190,7 @@ func recordEvidence(c *store.MissionControl, step string, r protocol.ProjectResu
 	if item.Passed {
 		item.Commit = r.Commit
 		item.BinaryHash = r.BinaryHash
+		item.Exam = r.Exam
 	}
 	for i, v := range c.Evidence {
 		if v.Step == step {
@@ -235,7 +236,11 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 	if err != nil || len(revs) == 0 {
 		return
 	}
-	notYet := say.T("%s尚未通过，请核对。%s", say.T(step), shorten(summary, 180))
+	brief := shorten(summary, 180)
+	if said := []rune(summary); r.Status == "failed" && protocol.OwnCheck(q.Check) && len(said) > 180 { // a command comes to the point at the end
+		brief = "…" + string(said[len(said)-180:])
+	}
+	notYet := say.T("%s尚未通过，请核对。%s", say.T(step), brief)
 	op := store.ControlChange{Now: now, Also: u.Threads}
 	var next *store.MissionMailboxItem
 	switch {

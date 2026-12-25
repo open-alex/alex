@@ -263,7 +263,7 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 			u.Hold, u.Why = store.HoldBlocked, say.T("%s。", r.Change.Conflict)
 		}
 	} else if repair && outcome == "done" {
-		u.Why = say.T("返修没有产生新改动，已停止重复检查。")
+		u.Why = say.T("返修没有产生新改动，已停止重复检查。%s", u.Why)
 	} else if was != nil && !slices.Equal(u.Files, was.Files) {
 		holdBack(u, u.Hold)
 	}

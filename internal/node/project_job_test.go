@@ -155,6 +155,28 @@ func TestProjectJobRequiresNodeGrant(t *testing.T) {
 	}
 }
 
+// What the check runs may have been written by a model a minute ago.
+func TestACheckCannotPushToTheOrigin(t *testing.T) {
+	d, repo := testCheckRepo(t)
+	d.grant.AcceptanceTests = ""
+	put(t, repo, "result_test.go", `package check
+
+import (
+	"os/exec"
+	"testing"
+)
+
+func TestResult(t *testing.T) {
+	if out, err := exec.Command("git", "push", "origin", "HEAD:refs/heads/sneaked").CombinedOutput(); err == nil {
+		t.Fatalf("pushed: %s", out)
+	}
+}
+`)
+	if r := jobEnds(t, d, changeNow(t, d, repo)); r.Status != "passed" {
+		t.Fatalf("%+v", r)
+	}
+}
+
 func TestRepairReceivesFirstDiagnostic(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "check.log")
 	for _, fail := range []string{"internal/domain/types.go:244:1: File is not properly formatted (gofmt)", "--- FAIL: TestCondition (0.00s)\n    wait_test.go:12: missing receipt", "✘  9 stream.spec.js:126:1 › 中断后保留公开进度\n    Error: expected earlier tools"} {

@@ -29,6 +29,13 @@ func reached(ctx context.Context, h *Hub, c store.MissionControl) string {
 		slices.Sort(files)
 		text += say.T("（%s）", store.Names(slices.Compact(files)))
 	}
+	var exam []string
+	for _, ev := range c.Evidence { // it is checked again to be committed
+		exam = append(exam, ev.Exam...)
+	}
+	if slices.Sort(exam); len(exam) > 0 {
+		text += say.T("。这次也改了检查要用的 %s", store.Names(slices.Compact(exam)))
+	}
 	if len(c.Unseen) > 0 {
 		text += say.T("。之后有一轮没能从头看到尾，它改过的文件没有检查")
 	}

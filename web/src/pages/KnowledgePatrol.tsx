@@ -255,7 +255,7 @@ export function KnowledgePatrol({
             )}
             {conflicts.length > 0 && (
               <div className="mt-4">
-                <p>{t`下列同名记忆内容不同，已暂停自动引用。请核对后纠正或忘记旧记录，再检查一次。`}</p>
+                <p>{t`下列同名记忆内容不同，现在以最新的一条为准。请核对后纠正或忘记旧记录，再检查一次。`}</p>
                 {conflicts.map((name) => (
                   <Button
                     key={name}

@@ -135,6 +135,8 @@ type ProjectDirResult struct {
 	Parent   string              `json:"parent,omitempty"`
 	VCS      string              `json:"vcs"`
 	GitRoot  string              `json:"git_root,omitempty"`
+	Check    string              `json:"check,omitempty"`  // the check that the device allows there, or AnyCheck
+	Branch   string              `json:"branch,omitempty"` // and the branch it may be committed to
 	Entries  []ProjectDirEntry   `json:"entries"`
 	Total    int                 `json:"total"`
 }

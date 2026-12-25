@@ -896,6 +896,16 @@ func TestTimeAwayDoesNotCount(t *testing.T) {
 	}
 }
 
+func TestARepairThatChangesNothingStillSaysWhatDidNotPass(t *testing.T) {
+	s := newSite(t)
+	_, mid := underCheck(s)
+	s.checks("failed")
+	s.settle()
+	s.ends(s.running(), "done")
+	s.settle()
+	s.wants(mid, "等你", "review", "返修没有产生新改动，已停止重复检查。独立检查尚未通过，请核对。"+wentWrong)
+}
+
 // Alex stops by itself after three failures. The page says so and why, whatever
 // else is on record, and one sentence gets it going again.
 func TestAPausedGoalSaysSo(t *testing.T) {

@@ -2,6 +2,7 @@ package node
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -33,7 +34,7 @@ func reviewJob(summary string) protocol.ProjectResult {
 func (d *Daemon) validateJob(q protocol.ProjectJob) error {
 	c := q.Change
 	g := d.grant
-	if g == nil || g.Checkout == "" || c.Repository != g.Checkout || g.Verification == "" || q.Check != g.Verification {
+	if g == nil || g.Checkout == "" || c.Repository != g.Checkout || q.Check != g.Verification && (g.Verification != protocol.AnyCheck || q.Check == "regression") {
 		return say.Errorf("设备尚未授权本项目的独立检查")
 	}
 	if real, err := filepath.EvalSymlinks(c.Repository); err != nil || real != c.Repository {
@@ -42,7 +43,7 @@ func (d *Daemon) validateJob(q protocol.ProjectJob) error {
 	if !jobID.MatchString(q.ID) || !gitID.MatchString(c.Base) || !gitID.MatchString(c.Before) || !gitID.MatchString(c.After) || c.Conflict != "" {
 		return say.Errorf("无法确认本轮工作区快照")
 	}
-	if q.Check != "go-test" && q.Check != "regression" {
+	if !protocol.ValidCheck(q.Check) {
 		return say.Errorf("未知检查")
 	}
 	if q.Finish != "verify" && q.Finish != "commit" && q.Finish != "staging" {
@@ -234,6 +235,9 @@ func (d *Daemon) runCheck(ctx context.Context, q protocol.ProjectJob) protocol.P
 		return reviewJob(say.T("无法保留候选快照"))
 	}
 	r := d.tryOut(ctx, q, commit, dir, "")
+	if r.Status == "passed" {
+		r.Exam = examChanged(ctx, q, tree)
+	}
 	if r.Status != "failed" {
 		return r
 	}
@@ -256,13 +260,17 @@ func (d *Daemon) runCheck(ctx context.Context, q protocol.ProjectJob) protocol.P
 
 // tryOut runs the check on a commit in a checkout of its own.
 func (d *Daemon) tryOut(ctx context.Context, q protocol.ProjectJob, commit, dir, kind string) protocol.ProjectResult {
-	// Both checks need Go. Missing tools require a node fix, not a new
+	// The checks that Alex knows need Go. Missing tools require a node fix, not a new
 	// model turn. Keep the candidate so the owner can recheck it in place.
-	if _, err := exec.LookPath("go"); err != nil {
+	if _, err := exec.LookPath("go"); err != nil && !protocol.OwnCheck(q.Check) {
 		return reviewJob(say.T("设备找不到 go，请检查 Go 安装及 PATH，恢复后在原对话发送「重新检查」。"))
 	}
 	checkout := filepath.Join(dir, "repo"+kind)
 	if _, err := gitRun(ctx, dir, "clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", "--", q.Change.Repository, checkout); err != nil {
+		return reviewJob(say.T("无法建立独立仓库"))
+	}
+	// Nothing the check pushes gets to the owner. It may still compare with origin/main.
+	if _, err := gitRun(ctx, checkout, "config", "--remove-section", "remote.origin"); err != nil {
 		return reviewJob(say.T("无法建立独立仓库"))
 	}
 	if _, err := gitRun(ctx, checkout, "checkout", "--quiet", "--detach", commit); err != nil {
@@ -279,18 +287,24 @@ func (d *Daemon) tryOut(ctx context.Context, q protocol.ProjectJob, commit, dir,
 		return reviewJob(say.T("无法记录检查输出"))
 	}
 	var cmd *exec.Cmd
+	env := d.checkEnv(filepath.Join(dir, "home"))
 	switch q.Check {
 	case "go-test":
 		cmd = exec.CommandContext(ctx, "go", "test", "-count=1", "./...")
 	case "regression":
 		cmd = exec.CommandContext(ctx, "make", "regression")
 	default:
-		_ = f.Close()
-		return reviewJob(say.T("未知检查类型"))
+		if cmd, err = d.ownCheck(ctx, q.Check, dir); err != nil {
+			_ = f.Close()
+			return reviewJob(err.Error())
+		}
+		// The copy has yet to fetch what the project needs, and nothing of that goes to the owner's caches.
+		env = append(env, "CI=true", "GOPROXY=", "GOWORK=", "npm_config_offline=false", "GOMODCACHE="+filepath.Join(d.grant.Scratch, "go-mod"))
+		defer func() { _ = os.RemoveAll(checkout) }()
 	}
 	adapter.StopWithTree(ctx, cmd)
 	cmd.Dir = checkout
-	cmd.Env = d.checkEnv(filepath.Join(dir, "home"))
+	cmd.Env = env
 	cmd.Stdout = f
 	cmd.Stderr = f
 	err = cmd.Run()
@@ -305,6 +319,9 @@ func (d *Daemon) tryOut(ctx context.Context, q protocol.ProjectJob, commit, dir,
 		if cmd.Process == nil {
 			tool := filepath.Base(cmd.Args[0])
 			return reviewJob(say.T("设备无法启动 %s，请检查安装和执行权限，恢复后在原对话发送「重新检查」。", tool))
+		}
+		if protocol.OwnCheck(q.Check) {
+			return ownCheckFailed(cmd.ProcessState.ExitCode(), commit, logPath)
 		}
 		return protocol.ProjectResult{Status: "failed", Commit: commit, Summary: boundedCheckLog(logPath)}
 	}
@@ -346,7 +363,6 @@ func boundedCheckLog(name string) string {
 	sc := bufio.NewScanner(io.LimitReader(f, 32<<20))
 	sc.Buffer(make([]byte, 4096), 256<<10)
 	var diagnostic strings.Builder
-	var sawContent bool
 	var preview string
 	lines := 0
 	for sc.Scan() {
@@ -354,7 +370,6 @@ func boundedCheckLog(name string) string {
 		if line == "" {
 			continue
 		}
-		sawContent = true
 		if lines == 0 {
 			// Playwright prints a short listing before the assertion report.
 			// Save the title for interrupted runs and inline errors.
@@ -383,14 +398,15 @@ func boundedCheckLog(name string) string {
 	if preview != "" {
 		return preview
 	}
-	if !sawContent && sc.Err() == nil {
-		return say.T("检查未通过，日志没有诊断信息")
-	}
-	if _, err = f.Seek(-1600, io.SeekEnd); err != nil {
+	return lastOutput(f)
+}
+
+func lastOutput(f *os.File) string {
+	if _, err := f.Seek(-1600, io.SeekEnd); err != nil {
 		_, _ = f.Seek(0, io.SeekStart)
 	}
 	b, _ := io.ReadAll(io.LimitReader(f, 1600))
-	return strings.ToValidUTF8(strings.TrimSpace(string(b)), "")
+	return cmp.Or(strings.ToValidUTF8(strings.TrimSpace(string(b)), ""), say.T("检查未通过，日志没有诊断信息"))
 }
 
 // Check the independent gates as well as the process exit code. Keep a

@@ -86,6 +86,39 @@ func alexsOwn(t *testing.T, h *Hub) domain.MissionID {
 	return m.ID
 }
 
+func TestWhatHeReadsOfHisOwnCheck(t *testing.T) {
+	commit := strings.Repeat("a", 40)
+	after := func(t *testing.T, results ...protocol.ProjectResult) store.MissionControl {
+		t.Helper()
+		h, _, _, now := controlPair(t)
+		mid := alexsOwn(t, h)
+		_, err := h.store.ChangeControl(t.Context(), mid, store.ControlChange{Now: *now, State: store.MissionControl{Revision: 1, Phase: "checking", Job: &protocol.ProjectJob{ID: "job_test", Step: "check", Check: "npm test", Finish: "commit"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := func() store.MissionControl {
+			c, err := h.store.Control(t.Context(), mid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return c
+		}
+		for _, r := range results {
+			h.recordProjectResult(t.Context(), mid, read(), r)
+		}
+		return read()
+	}
+	pass := protocol.ProjectResult{Status: "passed", Summary: "npm test 通过", Commit: commit, Exam: []string{"package.json"}} // once in a copy, once more to commit it
+	c := after(t, pass, pass)
+	if c.Phase != "done" || strings.Count(c.Detail, "这次也改了检查要用的 package.json。") != 1 {
+		t.Errorf("he is not told that the change touched its own check: %q", c.Detail)
+	}
+	c = after(t, protocol.ProjectResult{Status: "failed", Summary: strings.Repeat("ok 1 - something else\n", 40) + "not ok 41 - expected 42, got 41"})
+	if u := c.Uncommitted; u == nil || !strings.HasSuffix(u.Why, "expected 42, got 41") || len(u.Why) > 400 {
+		t.Errorf("he does not read why it failed: %+v", u)
+	}
+}
+
 func TestProjectDeliveryReceipts(t *testing.T) {
 	commit, hash := strings.Repeat("a", 40), strings.Repeat("b", 64)
 	pass := protocol.ProjectResult{Status: "passed", Summary: "检查通过", Commit: commit, BinaryHash: hash}
@@ -105,6 +138,7 @@ func TestProjectDeliveryReceipts(t *testing.T) {
 		{"regression-verify", "regression", "verify", []protocol.ProjectResult{pass}, true},
 		{"regression-commit", "regression", "commit", []protocol.ProjectResult{pass, pass}, true},
 		{"staging", "regression", "staging", []protocol.ProjectResult{pass, pass, pass}, true},
+		{"own-command", "npm ci && npm test", "commit", []protocol.ProjectResult{plain, plain}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _, _, now := controlPair(t)

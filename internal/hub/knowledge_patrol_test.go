@@ -3,6 +3,7 @@ package hub
 import (
 	"encoding/json"
 	"github.com/open-alex/alex/internal/domain"
+	"slices"
 	"testing"
 	"time"
 )
@@ -48,8 +49,8 @@ func TestIncrementalKnowledgePatrol(t *testing.T) {
 	if len(first.Reports) != 1 || first.Reports[0].Archived != 1 || !first.Reports[0].Monthly || len(first.Conflicts) != 1 {
 		t.Fatalf("patrol %+v", first)
 	}
-	if hits, e := idx.OwnerMemories(ctx, string(ag.ID), "例会"); e != nil || len(hits) > 0 {
-		t.Fatal("conflict used", e)
+	if hits, e := idx.OwnerMemories(ctx, string(ag.ID), "例会"); e != nil || !slices.Equal(hits, []string{"周五开会"}) {
+		t.Fatal("not the latest word", hits, e)
 	}
 	second := call()
 	if second.Reports[0].Archived != 0 || second.Reports[0].Changes != 0 || second.Reports[0].Weekly {

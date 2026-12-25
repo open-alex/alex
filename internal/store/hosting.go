@@ -17,8 +17,8 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
-// ProjectPolicy selects a named check and a node-approved checkout. It never
-// contains executable source, credentials or unrestricted shell arguments.
+// ProjectPolicy says how a project is checked and what follows. The work of a model is
+// judged by the check in here, so only the owner's own page writes it.
 type ProjectPolicy struct {
 	NodeID     domain.NodeID `json:"node_id"`
 	Repository string        `json:"repository"`
@@ -46,7 +46,7 @@ func (s *Store) SetProjectPolicy(ctx context.Context, id string, p *ProjectPolic
 	}
 	value := ""
 	if p != nil {
-		if !filepath.IsAbs(p.Repository) || filepath.Clean(p.Repository) != p.Repository || p.NodeID == "" || (p.Check != "go-test" && p.Check != "regression") || (p.Finish != "verify" && p.Finish != "commit" && p.Finish != "staging") {
+		if !filepath.IsAbs(p.Repository) || filepath.Clean(p.Repository) != p.Repository || p.NodeID == "" || !protocol.ValidCheck(p.Check) || (p.Finish != "verify" && p.Finish != "commit" && p.Finish != "staging") {
 			return say.Errorf("项目工作位置或收尾策略无效")
 		}
 		var entries []ProjectFolder
@@ -206,6 +206,7 @@ type CheckResult struct {
 	Step       string    `json:"step"`
 	Passed     bool      `json:"passed"`
 	Detail     string    `json:"detail"`
+	Exam       []string  `json:"exam,omitempty"` // see protocol.ProjectResult
 	At         time.Time `json:"at"`
 }
 
