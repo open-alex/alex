@@ -76,11 +76,14 @@ func ClaudeOutsider(req protocol.AdapterStartRequest, b protocol.Boundary, shim 
 
 // claudeExceeds holds what Claude reports at its start against what it was to
 // get. A switch that another version takes otherwise shows here, before anything
-// of its answer gets out.
+// of its answer gets out. What it does not report counts as too much.
 func claudeExceeds(b protocol.Boundary, init map[string]any) error {
-	var more []string
+	var more, untold []string
 	list := func(key string) (names []string) {
-		items, _ := init[key].([]any)
+		items, told := init[key].([]any)
+		if !told && (key == "tools" || key == "mcp_servers" || key == "skills") {
+			untold = append(untold, key)
+		}
 		for _, item := range items {
 			name, _ := item.(string)
 			if object, ok := item.(map[string]any); ok {
@@ -105,10 +108,17 @@ func claudeExceeds(b protocol.Boundary, init map[string]any) error {
 	if mode := init["permissionMode"]; mode != "default" {
 		more = append(more, fmt.Sprint(mode))
 	}
-	if len(more) > 0 {
+	switch {
+	case len(more) > 0:
 		return exceeds("Claude", strings.Join(more, "、"))
+	case len(untold) > 0:
+		return tellsNothing(untold...)
 	}
 	return nil
+}
+
+func tellsNothing(of ...string) error {
+	return say.Errorf("Claude 启动时没有报自己带着什么（%s），没法核对，这一轮没有进行", strings.Join(of, "、"))
 }
 
 // codexExceeds does it for the answer to thread/start and thread/resume. Of its

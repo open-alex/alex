@@ -182,6 +182,11 @@ func TestOutsiderStartsWithMore(t *testing.T) {
 		"more rights":           {`"default"`, `"bypassPermissions"`},
 		"nothing about rights":  {`"permissionMode"`, `"mode"`},
 		"no tools of Alex":      {`"connected"`, `"failed"`},
+		"tools told otherwise":  {`"tools":["Read"`, `"tools":[{"name":"Bash"}`},
+		"nothing about tools":   {`"tools"`, `"tools_by_name"`},
+		"nothing about servers": {`"mcp_servers"`, `"servers"`},
+		"nothing about skills":  {`"skills":[]`, `"skills":null`},
+		"no report":             {`{`, `{"subtype":"status",`},
 	} {
 		init := strings.TrimPrefix(strings.Replace(good, c.from, c.to, 1), "{")
 		script := filepath.Join(filepath.Dir(b.Home), "claude")

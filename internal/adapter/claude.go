@@ -235,6 +235,12 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			c.emit(ev)
 		}
 	}
+	vetted := req.Outsider == nil // for somebody else nothing is heard before Claude has told what it got
+	tooMuch := func(err error) {
+		r.stop()
+		_ = cmd.Wait()
+		c.emitError(req.SessionID, domain.ErrPolicyBlocked, err.Error())
+	}
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
@@ -248,6 +254,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		parent, _ := raw["parent_tool_use_id"].(string) // set for what a helper of Claude's does
 		trouble.hear(raw)
 		used.hear(raw)
+		if !vetted && slices.Contains([]string{"stream_event", "assistant", "user", "result"}, typ) {
+			tooMuch(tellsNothing("init"))
+			return
+		}
 		switch typ {
 		case "stream_event":
 			if ev, ok := raw["event"].(map[string]any); ok {
@@ -309,11 +319,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			case "init":
 				if req.Outsider != nil {
 					if err := claudeExceeds(*req.Outsider, raw); err != nil {
-						r.stop()
-						_ = cmd.Wait()
-						c.emitError(req.SessionID, domain.ErrPolicyBlocked, err.Error())
+						tooMuch(err)
 						return
 					}
+					vetted = true
 				}
 				again = gotResult
 				sid, _ := raw["session_id"].(string)
