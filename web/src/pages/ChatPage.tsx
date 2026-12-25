@@ -12,9 +12,6 @@ import {
   ArrowDown,
   Ban,
   Check,
-  ChevronDown,
-  ChevronUp,
-  Copy,
   FileDiff,
   Menu,
   MessagesSquare,
@@ -67,11 +64,12 @@ import { MoveMessage } from "@/components/chat/MoveMessage";
 import { MeetPanel } from "@/components/Meet";
 import { StoppedNotice } from "@/components/chat/StoppedNotice";
 import { WaitingMessage, WordsButton } from "@/components/chat/WaitingMessage";
-import { FoldedText } from "@/components/chat/FoldedText";
+import { UserMessageBubble } from "@/components/chat/UserMessageBubble";
+import { CopyButton } from "@/components/chat/CopyButton";
 import { HandoverCard } from "@/components/chat/HandoverCard";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
-import { MarkdownMessage, WrappableCodeBlock } from "@/components/chat/MarkdownMessage";
+import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { MessageAttachments } from "@/components/chat/MediaAttachments";
 import { Composer } from "@/components/chat/Composer";
 import { DropFiles } from "@/components/chat/DropFiles";
@@ -86,67 +84,6 @@ import { CopyNotice } from "@/components/chat/CopyNotice";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
 import { formatTokens, workingHarnesses } from "@/components/models/modelUtils";
-
-function UserMessageBubble({ content, jumpedTo }: { content: string; jumpedTo: boolean }) {
-  const [showDelta, setShowDelta] = useState(false);
-  const { clean, delta } = useMemo(() => extractDeltaBlock(content), [content]);
-
-  if (!clean && !delta) return null;
-
-  return (
-    <div data-user-message className="flex max-w-[82%] flex-col items-end gap-1 max-md:max-w-[92%]">
-      {clean && (
-        <div className="min-w-0 max-w-full rounded-[16px] bg-[var(--fill-strong)] px-3.5 py-2.5 text-[13.5px] leading-[1.6] text-[var(--ink)]">
-          <FoldedText text={clean} jumpedTo={jumpedTo} />
-        </div>
-      )}
-      {delta && (
-        <div className="flex w-full flex-col items-end gap-1">
-          <button
-            type="button"
-            onClick={() => setShowDelta((v) => !v)}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
-          >
-            <span>{t`系统上下文`}</span>
-            {showDelta ? (
-              <ChevronUp className="size-3" strokeWidth={1.75} />
-            ) : (
-              <ChevronDown className="size-3" strokeWidth={1.75} />
-            )}
-          </button>
-          {showDelta && (
-            <div className="w-full min-w-0 text-left">
-              <WrappableCodeBlock code={delta} language="json" filename="context" defaultWrap maxHeight={180} />
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function AssistantCopyButton({ text, label = t`复制回复内容` }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        void navigator.clipboard?.writeText(text).then(() => {
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1400);
-        });
-      }}
-      aria-label={label}
-      className="inline-flex size-6 items-center justify-center rounded-md text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)]"
-    >
-      {copied ? (
-        <Check className="size-3.5 text-[var(--success-fg)]" strokeWidth={1.75} />
-      ) : (
-        <Copy className="size-3.5" strokeWidth={1.75} />
-      )}
-    </button>
-  );
-}
 
 export function ChatPage() {
   const { threadId } = useParams<{ threadId?: string }>();
@@ -572,7 +509,7 @@ export function ChatPage() {
             {extractDeltaBlock(m.Content).clean && (
               <div className="flex items-center text-[11.5px] text-[var(--ink-3)] opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
                 <WordsButton onClick={() => fillIn(m.Content, m.Attachments)}>{t`改了重发`}</WordsButton>
-                <AssistantCopyButton text={extractDeltaBlock(m.Content).clean} label={t`复制这句话`} />
+                <CopyButton text={extractDeltaBlock(m.Content).clean} label={t`复制这句话`} />
               </div>
             )}
           </div>
@@ -655,7 +592,7 @@ export function ChatPage() {
           <span className="font-medium text-[var(--ink-2)]" data-turn-executor>{senderLabel}</span>
           {m.Content && (
             <div className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
-              <AssistantCopyButton text={m.Content} />
+              <CopyButton text={m.Content} />
             </div>
           )}
         </div>

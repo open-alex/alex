@@ -3906,7 +3906,7 @@ msgstr "复制"
 msgid "复制命令与输出"
 msgstr "复制命令与输出"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/CopyButton.tsx
 msgid "复制回复内容"
 msgstr "复制回复内容"
 
@@ -8997,7 +8997,7 @@ msgstr "粘贴的长文字"
 msgid "系统"
 msgstr "系统"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/UserMessageBubble.tsx
 msgid "系统上下文"
 msgstr "系统上下文"
 
