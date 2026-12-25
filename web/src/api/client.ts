@@ -653,6 +653,21 @@ export interface ThreadInfo {
   latest_session?: ThreadLatestSession | null;
   /** 群里的对话：在哪个群，哪个机器人答的。 */
   group?: { name?: string; by?: string };
+  /** 目标挂着的项目，没有就看它在哪个项目的目录里做。 */
+  project?: { id: string; name: string };
+  /** 和它是一件事的不止它一条。n 是一共几条，归档的也算。 */
+  topic?: { id: string; title: string; n: number };
+}
+
+export type DotColor = "none" | "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "gray";
+/** 左栏他摆成什么样，换一个浏览器也一样。没摆过的不在里面。 */
+export interface PageLayout {
+  /** 页面按地址写，照他排的先后。more 是收进「更多」的 */
+  menu?: { order: string[]; more: string[]; open: boolean };
+  /** shut 是他自己收起或摊开过的那些 */
+  tree?: { by: "project" | "device" | "state"; shut: Record<string, boolean> };
+  /** 项目的颜色，按项目的编号记 */
+  colors?: Record<string, DotColor>;
 }
 
 /** What the list of conversations is narrowed to. q is looked for in titles only. */
@@ -1367,6 +1382,9 @@ export const api = {
   threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads").then((r) => r.threads ?? []),
   threadPage: ({ q = "", node = "", archived, groups }: ThreadFilter, limit: number, before: string, signal?: AbortSignal) =>
     reqJSON<ThreadPage>(`/api/v1/threads?${new URLSearchParams({ limit: String(limit), before, q, node, archived: archived ? "1" : "", groups: groups ?? "" })}`, { headers: webHeaders, signal }),
+  layout: () => reqJSON<PageLayout>("/api/v1/settings/layout", { headers: webHeaders }),
+  /** 只写变了的那几样，别的不动。 */
+  saveLayout: (change: PageLayout) => reqJSON<PageLayout>("/api/v1/settings/layout", { method: "PUT", headers: webHeaders, body: JSON.stringify(change) }),
   changeThread: (id: string, change: { title?: string; archived?: boolean }) =>
     reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }),
   threadDetail: (id: string, reply = "", signal?: AbortSignal) =>
