@@ -1502,6 +1502,7 @@
   "由备份恢复，执行结果需人工核对": "Restored from a backup. Check the result by hand",
   "画像最多引用 8 条偏好，请先撤销旧引用": "The profile takes at most 8 preferences. Withdraw an old one first",
   "画像来源已变化": "The profile’s source has changed",
+  "界面的摆法没有存下来，请刷新后再试": "The layout was not saved. Reload the page and try again",
   "留存文件的目录建不起来（%s）。一个文件都没有动": "The directory to keep the files in could not be created (%s). No file was touched",
   "登录": "Sign in",
   "登录 Alex": "Sign in to Alex",
