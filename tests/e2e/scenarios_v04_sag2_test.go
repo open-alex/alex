@@ -76,46 +76,30 @@ func TestScenariosV04SAG2(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// External chat MUST NOT see doc_sec via kb_search, kb_read, or kb_links!
-	rExtSearch := h.Gateway().Handle(ctx, protocol.MCPProxyRequest{
-		SessionID: extSess.ID,
-		NodeID:    extSess.NodeID,
-		ToolName:  "alex_kb_search",
-		Arguments: json.RawMessage(`{"query":"备份恢复","max_visibility_rank":2}`),
-	})
-	if !rExtSearch.Allowed {
-		t.Fatalf("external kb_search failed: %+v", rExtSearch)
+	// What is looked up for others MUST NOT show doc_sec, neither by search nor by
+	// reading or following links.
+	found, err := idx.Search(ctx, sag2.SearchRequest{AgentID: string(ag.ID), Query: "备份恢复"})
+	if raw, _ := json.Marshal(found); err != nil || strings.Contains(string(raw), "private_secret_xyz") || strings.Contains(string(raw), "doc_open") || !strings.Contains(string(raw), "doc_public") {
+		t.Fatalf("search for others leaked a private doc or missed the public one: %s %v", raw, err)
 	}
-	if strings.Contains(string(rExtSearch.Result), "private_secret_xyz") || strings.Contains(string(rExtSearch.Result), "doc_open") || !strings.Contains(string(rExtSearch.Result), "doc_public") {
-		t.Fatalf("external kb_search leaked private doc or missed public: %s", string(rExtSearch.Result))
+	if doc, err := idx.ReadDoc(ctx, "doc_sec", domain.VisibilityExternalSafe); err == nil {
+		t.Fatalf("others may read a private doc: %+v", doc)
 	}
-	rExtRead := h.Gateway().Handle(ctx, protocol.MCPProxyRequest{
-		SessionID: extSess.ID,
-		NodeID:    extSess.NodeID,
-		ToolName:  "alex_kb_read",
-		Arguments: json.RawMessage(`{"doc_id":"doc_sec"}`),
-	})
-	if rExtRead.Allowed {
-		t.Fatalf("external kb_read MUST block private doc: %+v", rExtRead)
-	}
-	rExtLinks := h.Gateway().Handle(ctx, protocol.MCPProxyRequest{
-		SessionID: extSess.ID,
-		NodeID:    extSess.NodeID,
-		ToolName:  "alex_kb_links",
-		Arguments: json.RawMessage(`{"doc_id":"doc_public","max_hops":2}`),
-	})
-	if !rExtLinks.Allowed || strings.Contains(string(rExtLinks.Result), "doc_sec") {
-		t.Fatalf("external kb_links leaked private target: %+v %s", rExtLinks, string(rExtLinks.Result))
+	links, err := idx.LinksForAgent(ctx, string(ag.ID), "doc_public", 2, domain.VisibilityExternalSafe)
+	if raw, _ := json.Marshal(links); err != nil || strings.Contains(string(raw), "doc_sec") {
+		t.Fatalf("links for others leaked a private target: %s %v", raw, err)
 	}
 
-	// External chat MUST be blocked from alex_kb_forget (G31).
-	rExtForget := h.Gateway().Handle(ctx, protocol.MCPProxyRequest{
-		SessionID: extSess.ID,
-		NodeID:    extSess.NodeID,
-		ToolName:  "alex_kb_forget",
-		Arguments: json.RawMessage(`{"doc_id":"doc_public"}`),
-	})
-	if rExtForget.Allowed || rExtForget.NeedsAsk {
-		t.Fatalf("G31 failed: external chat allowed/asked kb_forget: %+v", rExtForget)
+	// An external chat gets none of the tools itself: they are there only while a
+	// question from it is being worked on, and never one that changes something.
+	for tool, args := range map[string]string{
+		"alex_kb_search": `{"query":"备份恢复","max_visibility_rank":2}`,
+		"alex_kb_read":   `{"doc_id":"doc_sec"}`,
+		"alex_kb_links":  `{"doc_id":"doc_public","max_hops":2}`,
+		"alex_kb_forget": `{"doc_id":"doc_public"}`,
+	} {
+		if got := h.Gateway().Handle(ctx, protocol.MCPProxyRequest{SessionID: extSess.ID, NodeID: extSess.NodeID, ToolName: tool, Arguments: json.RawMessage(args)}); got.Allowed || got.NeedsAsk {
+			t.Fatalf("external chat allowed/asked %s: %+v", tool, got)
+		}
 	}
 }

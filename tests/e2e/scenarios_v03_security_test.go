@@ -137,15 +137,16 @@ func TestScenariosV03Security(t *testing.T) {
 		if rSec.Allowed || rSec.NeedsAsk {
 			t.Fatalf("G32 failed: external chat allowed/asked admin secret_use: %+v", rSec)
 		}
-		// Read tool allowed by ceiling still works.
+		// Nor does it get one that only reads, whatever its persona may do. Tools
+		// are there for as long as a question from the group is being worked on.
 		rPing := h.Gateway().Handle(ctx, protocol.MCPProxyRequest{
 			SessionID: extSess.ID,
 			NodeID:    extSess.NodeID,
 			ToolName:  "alex_ping",
 			Arguments: json.RawMessage(`{}`),
 		})
-		if !rPing.Allowed {
-			t.Fatalf("G32 failed: expected read tool alex_ping allowed, got %+v", rPing)
+		if rPing.Allowed || rPing.NeedsAsk {
+			t.Fatalf("G32 failed: external chat got a tool outside of a question: %+v", rPing)
 		}
 	})
 
@@ -184,19 +185,20 @@ func TestScenariosV03Security(t *testing.T) {
 			t.Fatalf("G35 failed: expected needs_auth L1 node skipped, got %v", err)
 		}
 
-		// External chat alex_kb_search requesting max_visibility_rank=2 MUST still only see rank 0!
+		// An external chat gets nothing by asking for a higher rank, and what is
+		// looked up on its behalf stops at rank 0.
 		rSearch := h.Gateway().Handle(ctx, protocol.MCPProxyRequest{
 			SessionID: extSess.ID,
 			NodeID:    extSess.NodeID,
 			ToolName:  "alex_kb_search",
 			Arguments: json.RawMessage(`{"query":"deployment","max_visibility_rank":2}`),
 		})
-		if !rSearch.Allowed {
-			t.Fatalf("G35 failed: expected alex_kb_search allowed, got %+v", rSearch)
+		if rSearch.Allowed || rSearch.NeedsAsk {
+			t.Fatalf("G35 failed: alex_kb_search outside of a question: %+v", rSearch)
 		}
-		body := string(rSearch.Result)
-		if !strings.Contains(body, "Public FAQ") || strings.Contains(body, "Internal Runbook") || strings.Contains(body, "Private Note") {
-			t.Fatalf("G35 visibility leak in external alex_kb_search: %s", body)
+		found, err := st.SearchKnowledgeItems(ctx, ag.ID, "deployment", domain.VisibilityExternalSafe, 0)
+		if err != nil || len(found) != 1 || found[0].Title != "Public FAQ" {
+			t.Fatalf("G35 visibility leak: %+v %v", found, err)
 		}
 	})
 
