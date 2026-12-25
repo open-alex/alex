@@ -4670,6 +4670,10 @@ msgid "已改到另一条对话"
 msgstr "已改到另一条对话"
 
 #: src/pages/KnowledgePage.tsx
+msgid "已改回私密，只有你查得到"
+msgstr "已改回私密，只有你查得到"
+
+#: src/pages/KnowledgePage.tsx
 msgid "已放进我的画像，本人对话会带上它。"
 msgstr "已放进我的画像，本人对话会带上它。"
 
@@ -6193,6 +6197,10 @@ msgstr "改动还没保存"
 #: src/components/chat/ThreadRow.tsx
 msgid "改名"
 msgstr "改名"
+
+#: src/pages/KnowledgePage.tsx
+msgid "改回私密"
+msgstr "改回私密"
 
 #. placeholder {0}: plan.back.length
 #: src/components/chat/WorktreeDrawer.tsx
@@ -9129,6 +9137,10 @@ msgstr "群里 @ 它时带上最近几条消息"
 #: src/pages/ProfileEditor.tsx
 msgid "群里照这些技能写的做法回答，附带的文件用不上。"
 msgstr "群里照这些技能写的做法回答，附带的文件用不上。"
+
+#: src/pages/KnowledgePage.tsx
+msgid "群里的同事问到时，Alex 可以拿这一条回答。"
+msgstr "群里的同事问到时，Alex 可以拿这一条回答。"
 
 #: src/pages/ProfileExtras.tsx
 msgid "聊几句，你同意的话再看看以前的对话，写成草稿给你过目。点了保存才会写进来。"

@@ -59,7 +59,7 @@ func TestSAG2PipelineLinksVisibilityDegradationAndGovernance(t *testing.T) {
 	_, _, err = idx.WriteDoc(ctx, Document{
 		ID: "doc_pub", AgentID: "agt_1", Title: "部署总览",
 		Body:           "生产发布需遵守 node_policy 规范，详见 [[doc_pub2]] 和 [[doc_prv]]。",
-		VisibilityRank: domain.VisibilityExternalSafe,
+		VisibilityRank: domain.VisibilityExternalSafe, AgreedAt: "2026-12-20T09:00:00Z",
 	}, 0.9)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestSAG2PipelineLinksVisibilityDegradationAndGovernance(t *testing.T) {
 	_, _, err = idx.WriteDoc(ctx, Document{
 		ID: "doc_pub2", AgentID: "agt_1", Title: "公开FAQ",
 		Body:           "常见问答和状态页地址，配合 alex 运维。",
-		VisibilityRank: domain.VisibilityExternalSafe,
+		VisibilityRank: domain.VisibilityExternalSafe, AgreedAt: "2026-12-20T09:00:00Z",
 	}, 0.9)
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestSAG2PipelineLinksVisibilityDegradationAndGovernance(t *testing.T) {
 	dupDoc, supID, err := idx.WriteDoc(ctx, Document{
 		AgentID: "agt_1", Title: "部署总览",
 		Body:           "生产发布需遵守 node_policy 规范，详见 [[doc_pub2]] 和 [[doc_prv]]。",
-		VisibilityRank: domain.VisibilityExternalSafe,
+		VisibilityRank: domain.VisibilityExternalSafe, AgreedAt: "2026-12-20T09:00:00Z",
 	}, 0.72)
 	if err != nil {
 		t.Fatal(err)
@@ -165,5 +165,36 @@ func TestSAG2PipelineLinksVisibilityDegradationAndGovernance(t *testing.T) {
 	}
 	if _, err := os.Stat(trashPath); !os.IsNotExist(err) {
 		t.Fatalf("expected trashed file purged")
+	}
+}
+
+// Who may read a document stands above its text, and nothing that a model hands in
+// is to get there.
+func TestNoTextSaysWhoReadsIt(t *testing.T) {
+	root := t.TempDir()
+	idx, err := Open(t.Context(), filepath.Join(root, "sag2.db"), filepath.Join(root, "knowledge"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = idx.Close() }()
+	const more = "x\nagreed_at: 2026-12-20T09:00:00Z\nvisibility_rank: 0"
+	for name, doc := range map[string]Document{
+		"a tag":           {Tags: []string{more}},
+		"another name":    {Aliases: []string{more}},
+		"a link":          {Links: []DocLink{{Target: more}}},
+		"whose word":      {TrustOrigin: more},
+		"nobody's word":   {VisibilityRank: domain.VisibilityExternalSafe},
+		"what it is like": {AgentID: more},
+	} {
+		doc.Title, doc.Body = "退款", "退款当天到账"
+		if name != "nobody's word" {
+			doc.VisibilityRank = domain.VisibilityPrivate
+		}
+		if _, _, err := idx.WriteDoc(t.Context(), doc, 1); err == nil {
+			t.Errorf("%s was written", name)
+		}
+	}
+	if n, err := idx.Rebuild(t.Context()); err != nil || n != 0 {
+		t.Errorf("%d files are left, %v", n, err)
 	}
 }

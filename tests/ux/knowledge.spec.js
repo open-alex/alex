@@ -148,6 +148,15 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await page.reload();
       await expect(article.getByText("可对外", { exact: true })).toBeVisible();
 
+      // 同意过的也能收回。
+      await capture(page, "public");
+      await button(page, "改回私密").click();
+      await expect(page.getByRole("status")).toContainText("已改回私密");
+      await page.reload();
+      await expect(article).toContainText("退款规则");
+      await expect(article.getByText("私密", { exact: true })).toBeVisible();
+      await expect(button(page, "改回私密")).toHaveCount(0);
+
       await writes("值班表", "周三换班");
       await page.goto("/knowledge");
       if (await button(page, "去看看").isVisible()) await button(page, "去看看").click();

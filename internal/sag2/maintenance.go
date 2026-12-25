@@ -190,6 +190,12 @@ func owned(doc Document, agent string) bool {
 	return agent != "" && agent != "shared" && doc.AgentID == agent && doc.TrustOrigin == domain.TrustDomainOwner
 }
 
+// answers tells whether it is up to the owner who reads a document. What all his
+// agents share he cannot edit on the page, but this he can say.
+func answers(doc Document, agent string) bool {
+	return doc.Status == "active" && (owned(doc, agent) || doc.AgentID == "shared" && doc.TrustOrigin == domain.TrustDomainOwner)
+}
+
 func revision(d Document) string {
 	rank := fmt.Sprint(d.VisibilityRank)
 	if d.AsksPublic {
@@ -198,18 +204,21 @@ func revision(d Document) string {
 	return domain.ComputeHash(d.ID, d.AgentID, d.Kind, d.Status, d.Title, d.Body, d.UpdatedAt, d.ValidUntil, d.SourceRef, rank)
 }
 
-// Publish answers a model that asked to let others read what it wrote down.
-// Only the owner does this, and only for the very text that he has seen.
+// Publish answers a model that asked to let others read what it wrote down, or
+// takes back that they may. Only the owner does this, and only for the very text
+// that he has seen.
 func (idx *Index) Publish(ctx context.Context, agent, id, version string, public bool) error {
 	idx.mutate.Lock()
 	defer idx.mutate.Unlock()
 	doc, err := idx.ReadDoc(ctx, id, domain.VisibilityPrivate)
-	if err != nil || !owned(doc, agent) || !doc.AsksPublic || doc.Status != "active" || revision(doc) != version {
+	if err != nil || !answers(doc, agent) || !doc.AsksPublic && (public || doc.AgreedAt == "") || revision(doc) != version {
 		return say.Errorf("记录已变化，请重新加载")
 	}
-	doc.AsksPublic = false
+	doc.AsksPublic, doc.AgreedAt = false, ""
 	if public {
-		doc.VisibilityRank = domain.VisibilityExternalSafe
+		doc.VisibilityRank, doc.AgreedAt = domain.VisibilityExternalSafe, time.Now().UTC().Format(time.RFC3339)
+	} else if doc.VisibilityRank == domain.VisibilityExternalSafe {
+		doc.VisibilityRank = domain.VisibilityPrivate
 	}
 	_, _, err = idx.writeDoc(ctx, doc, 1, "")
 	return err
@@ -235,7 +244,7 @@ type Entry struct {
 }
 
 func entry(d Document, agent string) Entry {
-	return Entry{ValidUntil: d.ValidUntil, Links: d.Links, ID: d.ID, Title: d.Title, Kind: d.Kind, Content: d.Body, Source: d.SourceRef, Updated: d.UpdatedAt, Status: d.Status, Version: revision(d), ReplacedBy: d.SupersededBy, Visibility: d.VisibilityRank, Editable: owned(d, agent) && (d.Status == "active" || d.Status == "expired"), Shared: d.AgentID == "shared", AsksPublic: d.AsksPublic && owned(d, agent) && d.Status == "active"}
+	return Entry{ValidUntil: d.ValidUntil, Links: d.Links, ID: d.ID, Title: d.Title, Kind: d.Kind, Content: d.Body, Source: d.SourceRef, Updated: d.UpdatedAt, Status: d.Status, Version: revision(d), ReplacedBy: d.SupersededBy, Visibility: d.VisibilityRank, Editable: owned(d, agent) && (d.Status == "active" || d.Status == "expired"), Shared: d.AgentID == "shared", AsksPublic: d.AsksPublic && answers(d, agent)}
 }
 
 // Inventory is for the direct local owner only. Trash exposes title and expiry

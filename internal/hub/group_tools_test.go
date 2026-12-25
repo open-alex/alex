@@ -33,7 +33,11 @@ func (g *groupTown) shelf() (private, picked, public string) {
 	}
 	g.h.gateway.SetSAG2(idx) // newProfilePage closes it
 	put := func(title, body string, rank int) string {
-		doc, _, err := idx.WriteDoc(g.t.Context(), sag2.Document{AgentID: "shared", Kind: "doc", Title: title, Body: body, VisibilityRank: rank, TrustOrigin: "owner"}, 0)
+		one := sag2.Document{AgentID: "shared", Kind: "doc", Title: title, Body: body, VisibilityRank: rank, TrustOrigin: "owner"}
+		if rank == domain.VisibilityExternalSafe {
+			one.AgreedAt = "2026-12-20T09:00:00Z"
+		}
+		doc, _, err := idx.WriteDoc(g.t.Context(), one, 0)
 		if err != nil {
 			g.t.Fatal(err)
 		}

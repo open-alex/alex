@@ -41,6 +41,13 @@ type Document struct {
 	Body           string    `json:"body"`
 	// AsksPublic says that a model would have others read it. The owner decides, see Publish.
 	AsksPublic bool `json:"asks_public,omitempty"`
+	// AgreedAt is when he agreed. Without it nobody else reads it, whatever its rank says.
+	AgreedAt string `json:"agreed_at,omitempty"`
+}
+
+// about is what a text must not say about itself.
+func (d Document) about() [10]any {
+	return [...]any{d.ID, d.AgentID, d.Kind, d.VisibilityRank, d.AgreedAt, d.AsksPublic, d.TrustOrigin, d.Status, d.SupersededBy, d.ValidUntil}
 }
 
 // Chunk is a heading-aware, UTF-8 rune-safe slice of a Document.
@@ -49,7 +56,7 @@ type Chunk struct {
 	Content string
 }
 
-var wikiLinkRe = regexp.MustCompile(`\[\[([^\]|]+)(?:\|[^\]]+)?\]\]`)
+var wikiLinkRe = regexp.MustCompile(`\[\[([^\]|\r\n]+)(?:\|[^\]]+)?\]\]`)
 
 // ParseMarkdown splits optional YAML frontmatter from Markdown body and extracts
 // deterministic metadata plus [[wikilink]] references.
@@ -77,6 +84,9 @@ func ParseMarkdown(raw string, fallbackID, fallbackAgent string) Document {
 	}
 	doc.Body = strings.TrimSpace(body)
 	doc.VisibilityRank = domain.NormalizeVisibilityRank(doc.VisibilityRank)
+	if doc.VisibilityRank == domain.VisibilityExternalSafe && doc.AgreedAt == "" { // an earlier version let a model say so
+		doc.VisibilityRank, doc.AsksPublic = domain.VisibilityPrivate, true
+	}
 	if doc.Title == "" {
 		for _, line := range strings.Split(doc.Body, "\n") {
 			t := strings.TrimSpace(line)
@@ -117,7 +127,7 @@ func extractDeterministicLinks(doc *Document) {
 		parts := strings.SplitN(doc.SourceRef, ":", 2)
 		if len(parts) == 2 {
 			target := strings.TrimSpace(strings.Split(parts[1], "#")[0])
-			if target != "" && !seen[target+"|source_ref"] {
+			if target != "" && !strings.ContainsAny(target, "\r\n") && !seen[target+"|source_ref"] {
 				doc.Links = append(doc.Links, DocLink{Target: target, Rel: "source_ref"})
 			}
 		}
@@ -210,6 +220,8 @@ func parseFrontmatter(doc *Document, fm string) {
 			doc.ValidUntil = unquoteYAML(val)
 		case "asks_public":
 			doc.AsksPublic = val == "true"
+		case "agreed_at":
+			doc.AgreedAt = unquoteYAML(val)
 		case "updated_at":
 			doc.UpdatedAt = unquoteYAML(val)
 		case "links":
@@ -309,6 +321,9 @@ func RenderMarkdown(doc Document) string {
 	}
 	if doc.AsksPublic {
 		sb.WriteString("asks_public: true\n")
+	}
+	if doc.AgreedAt != "" {
+		fmt.Fprintf(&sb, "agreed_at: %s\n", doc.AgreedAt)
 	}
 	fmt.Fprintf(&sb, "updated_at: %s\n", doc.UpdatedAt)
 	sb.WriteString("---\n\n")

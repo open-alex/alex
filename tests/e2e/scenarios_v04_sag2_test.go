@@ -72,7 +72,7 @@ func TestScenariosV04SAG2(t *testing.T) {
 	if doc, err := idx.ReadDoc(ctx, "doc_open", domain.VisibilityPrivate); err != nil || doc.VisibilityRank != domain.VisibilityPrivate {
 		t.Fatalf("%+v %v", doc, err)
 	}
-	if _, _, err := idx.WriteDoc(ctx, sag2.Document{ID: "doc_public", AgentID: string(ag.ID), Title: "运维总览", Body: "关于数据库备份恢复约定，详见 [[doc_sec]]", VisibilityRank: domain.VisibilityExternalSafe}, 0.72); err != nil {
+	if _, _, err := idx.WriteDoc(ctx, sag2.Document{ID: "doc_public", AgentID: string(ag.ID), Title: "运维总览", Body: "关于数据库备份恢复约定，详见 [[doc_sec]]", VisibilityRank: domain.VisibilityExternalSafe, AgreedAt: "2026-12-20T09:00:00Z"}, 0.72); err != nil {
 		t.Fatal(err)
 	}
 

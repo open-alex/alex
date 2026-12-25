@@ -26,6 +26,7 @@ func TestHubKnowledgeSearchBoundary(t *testing.T) {
 	defer func() { _ = idx.Close() }()
 	id := string(ag.ID)
 	put := func(doc sag2.Document) sag2.Document {
+		doc.AgreedAt = "2026-12-20T09:00:00Z"
 		saved, _, err := idx.WriteDoc(ctx, doc, 1)
 		if err != nil {
 			t.Fatal(err)

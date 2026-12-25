@@ -141,7 +141,7 @@ export function KnowledgePage() {
     onSuccess: (rows, { entry, action }) => {
       qc.setQueryData(["knowledge"], rows);
       choose(entry.id);
-      setNotice(action === "publish" ? t`已设为可对外，群里问到时 Alex 可以用它` : t`仍是私密，只有你查得到`);
+      setNotice(action === "publish" ? t`已设为可对外，群里问到时 Alex 可以用它` : entry.asks_public ? t`仍是私密，只有你查得到` : t`已改回私密，只有你查得到`);
     },
     onError: () => void query.refetch(),
   });
@@ -466,6 +466,22 @@ export function KnowledgePage() {
                               onClick={() => publish.mutate({ entry: row, action: "keep" })}
                             >{t`保持私密`}</Button>
                           </div>
+                        </div>
+                      )}
+                      {row.status === "active" && row.visibility === 0 && (
+                        <div
+                          className="my-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-[var(--ink-2)]"
+                        >
+                          <span>{t`群里的同事问到时，Alex 可以拿这一条回答。`}</span>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={publish.isPending}
+                            onClick={() => publish.mutate({ entry: row, action: "keep" })}
+                          >{t`改回私密`}</Button>
+                          {publish.isError && publish.variables.entry.id === row.id && (
+                            <p role="alert" className="m-0 w-full text-[var(--danger-fg)]">{publish.error.message}</p>
+                          )}
                         </div>
                       )}
                       <div className="wiki-body">

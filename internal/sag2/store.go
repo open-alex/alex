@@ -187,11 +187,49 @@ func Open(ctx context.Context, dbPath, knowledgeDir string) (*Index, error) {
 		writer:       writer,
 		reader:       reader,
 	}
-	if err := idx.recoverReplacement(ctx); err != nil {
+	err = idx.recoverReplacement(ctx)
+	if err == nil {
+		err = idx.askAgain(ctx)
+	}
+	if err != nil {
 		_ = idx.Close()
 		return nil, err
 	}
 	return idx, nil
+}
+
+// askAgain has the index agree that what a model let others read in an earlier
+// version waits for the owner now, see ParseMarkdown.
+func (idx *Index) askAgain(ctx context.Context) error {
+	rows, err := idx.reader.QueryContext(ctx, "SELECT id FROM sag2_docs WHERE visibility_rank=?", domain.VisibilityExternalSafe)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		doc, err := idx.ReadDoc(ctx, id, domain.VisibilityPrivate)
+		if err != nil || doc.VisibilityRank == domain.VisibilityExternalSafe {
+			continue // without its file nobody can read it
+		}
+		if _, err = idx.writer.ExecContext(ctx, `UPDATE sag2_docs SET visibility_rank=?1 WHERE id=?2; UPDATE sag2_chunks SET visibility_rank=?1 WHERE doc_id=?2; UPDATE sag2_links SET visibility_rank=?1 WHERE src_doc_id=?2`, doc.VisibilityRank, id); err != nil {
+			return err
+		}
+		if err = idx.record(ctx, id, "ask", revision(doc)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Generation changes when historical model context can no longer be reused.
@@ -526,6 +564,9 @@ func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold fl
 	}
 	if _, err := os.Lstat(filepath.Join(idx.knowledgeDir, ".trash", doc.ID+".md")); !errors.Is(err, os.ErrNotExist) {
 		return doc, "", errors.New("document unavailable")
+	}
+	if ParseMarkdown(RenderMarkdown(doc), "", "").about() != doc.about() {
+		return doc, "", errors.New("the text would change what is kept about it, such as who may read it")
 	}
 	fullPath := filepath.Join(idx.knowledgeDir, doc.Path)
 	if supersededID != "" {

@@ -1,8 +1,13 @@
 package hub
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,10 +111,102 @@ func TestAModelAsksBeforeOthersMayRead(t *testing.T) {
 	if _, refused := calls(t, h, cmd, "alex_kb_write", map[string]any{"title": "退款", "content": "退款次日到账", "links": []map[string]string{{"target": "x\nvisibility_rank: 0"}}}); refused == "" {
 		t.Fatal("a link went into the front matter")
 	}
+	// Nor can the text itself, which is searched for links, or its source.
+	for _, more := range []map[string]any{
+		{"title": "退款时间一", "content": "退款隔天到账 [[x\nvisibility_rank: 0]]"},
+		{"title": "退款时间二", "content": "退款下周到账", "source_ref": "doc:x\nvisibility_rank: 0"},
+		{"title": "退款时间三", "content": "退款月底到账 [[x\nagreed_at: 2026-01-01T00:00:00Z\nvisibility_rank: 0]]", "visibility_rank": 0},
+	} {
+		out, refused := calls(t, h, cmd, "alex_kb_write", more)
+		if refused != "" {
+			t.Fatal(refused)
+		}
+		if more["visibility_rank"] == nil {
+			continue
+		}
+		answer(entry(out["id"].(string)), "keep", http.StatusOK) // he writes it once more by that
+	}
 	if _, err = h.gateway.sag2().Rebuild(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if got := found(); strings.Contains(got, "到账") {
 		t.Fatalf("after reading it anew: %s", got)
+	}
+}
+
+// Before the owner was asked, a model made public what it liked. He is asked now,
+// and nobody reads it until he agrees. What he agreed to he can take back.
+func TestWhatAModelMadePublicEarlierWaitsForTheOwner(t *testing.T) {
+	g := newGroupTown(t, repeats)
+	h := g.h
+	idx := h.gateway.sag2()
+	doc, _, err := idx.WriteDoc(t.Context(), sag2.Document{AgentID: "shared", Kind: "doc", Title: "调薪口径", Body: "MARK-OLD 今年调薪推迟", TrustOrigin: "owner", VisibilityRank: domain.VisibilityPrivate}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The way an earlier version left it, in the file and in the index.
+	file := filepath.Join(idx.KnowledgeDir(), doc.Path)
+	raw, err := os.ReadFile(file)
+	if err == nil {
+		err = os.WriteFile(file, []byte(strings.NewReplacer("visibility: private", "visibility: external_safe", "visibility_rank: 2", "visibility_rank: 0").Replace(string(raw))), 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", idx.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"sag2_docs", "sag2_chunks", "sag2_links"} {
+		if _, err = db.Exec("UPDATE " + table + " SET visibility_rank=0"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+	if err = idx.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if idx, err = sag2.Open(t.Context(), idx.DBPath(), idx.KnowledgeDir()); err != nil {
+		t.Fatal(err)
+	}
+	h.gateway.SetSAG2(idx)
+	public := func() bool {
+		t.Helper()
+		res, err := idx.Search(t.Context(), sag2.SearchRequest{AgentID: "shared", Query: "调薪 推迟"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = idx.ReadDoc(t.Context(), doc.ID, domain.VisibilityExternalSafe)
+		if (err == nil) != (len(res.Hits) > 0) {
+			t.Fatalf("found %+v, read %v", res.Hits, err)
+		}
+		return err == nil
+	}
+	answer := func(action string) sag2.Entry {
+		t.Helper()
+		read := func(w *httptest.ResponseRecorder) sag2.Entry {
+			var list []sag2.Entry
+			if err := json.Unmarshal(w.Body.Bytes(), &list); w.Code != http.StatusOK || err != nil {
+				t.Fatalf("%s: %d %s", action, w.Code, w.Body)
+			}
+			return list[slices.IndexFunc(list, func(e sag2.Entry) bool { return e.ID == doc.ID })]
+		}
+		now := read(webCall(t, h, "GET", "/api/v1/settings/knowledge", nil, nil))
+		if action != "" {
+			now = read(webCall(t, h, "POST", "/api/v1/settings/knowledge", map[string]string{"action": action, "id": now.ID, "revision": now.Version}, nil))
+		}
+		return now
+	}
+	if now := answer(""); public() || !now.AsksPublic || now.Visibility != domain.VisibilityPrivate {
+		t.Fatalf("nobody agreed to it: %+v", now)
+	}
+	if err := idx.CheckRebuild(t.Context(), "shared"); err != nil {
+		t.Fatal(err)
+	}
+	if now := answer("publish"); !public() || now.AsksPublic || now.Visibility != domain.VisibilityExternalSafe {
+		t.Fatalf("%+v", now)
+	}
+	if now := answer("keep"); public() || now.AsksPublic || now.Visibility != domain.VisibilityPrivate {
+		t.Fatalf("he cannot take it back: %+v", now)
 	}
 }
