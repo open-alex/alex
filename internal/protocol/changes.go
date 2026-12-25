@@ -57,3 +57,11 @@ type TurnUndone struct {
 	AsideFiles int    `json:"aside_files,omitempty"`
 	AsideBytes int64  `json:"aside_bytes,omitempty"`
 }
+
+// TurnFile is a file that a turn left different from how it found it. Where nobody
+// can count lines, as in a picture, there is only its name.
+type TurnFile struct {
+	Path    string `json:"path"`
+	Added   int    `json:"added,omitempty"`
+	Removed int    `json:"removed,omitempty"`
+}

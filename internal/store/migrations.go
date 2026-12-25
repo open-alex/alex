@@ -423,6 +423,7 @@ UPDATE threads SET begun_by='schedule' WHERE chat_id IN (SELECT id FROM chats WH
 		{"usage_events", "context_tokens", `ALTER TABLE usage_events ADD COLUMN context_tokens INTEGER NOT NULL DEFAULT 0`},
 		{"usage_events", "context_window", `ALTER TABLE usage_events ADD COLUMN context_window INTEGER NOT NULL DEFAULT 0`},
 		{"usage_events", "restarted", usageBaseline},
+		{"usage_events", "command_id", `ALTER TABLE usage_events ADD COLUMN command_id TEXT NOT NULL DEFAULT ''`}, // the turn that reported it
 		{"triggers", "name", `ALTER TABLE triggers ADD COLUMN name TEXT NOT NULL DEFAULT ''`},
 		{"triggers", "prompt", `ALTER TABLE triggers ADD COLUMN prompt TEXT NOT NULL DEFAULT ''`},
 		{"triggers", "tier", `ALTER TABLE triggers ADD COLUMN tier TEXT NOT NULL DEFAULT ''`},
@@ -525,7 +526,10 @@ END`); err != nil {
 	if err := s.migrateGroups(ctx); err != nil {
 		return err
 	}
-	return s.migrateInstructions(ctx)
+	if err := s.migrateInstructions(ctx); err != nil {
+		return err
+	}
+	return s.ensureColumn(ctx, "instructions", "files", `ALTER TABLE instructions ADD COLUMN files TEXT NOT NULL DEFAULT ''`) // what the turn changed
 }
 
 // migrateV6 adds additive multimedia attachments metadata on messages.
