@@ -88,6 +88,9 @@
   .look .companion-talk-capsule.hm-hint { position: absolute; top: 10px; left: 50%; z-index: 6; translate: -50% 0; margin: 0; min-height: 32px; padding: 1px 12px 1px 14px; gap: 6px; max-width: min(86%, 520px); }
   .look .companion-talk-stage[data-phone-talk] .companion-talk-capsule.hm-hint { top: calc(var(--talk-top) + 4px); min-height: 40px; }
 
+  /* The row that opens the day comes into view just where the floating name of it stands. The two would show through each other while one fades. */
+  .look .hm-date[data-here] { transition: none; }
+
   /* Getting to know each other, at the end of the line. */
   .look .hm-meet { flex-direction: row; align-items: center; gap: 12px; margin: 10px 0; padding: 12px 14px; }
   .look .hm-meet > .hm-acts { display: flex; flex: none; gap: 6px; }

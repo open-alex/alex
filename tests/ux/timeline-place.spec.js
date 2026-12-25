@@ -105,6 +105,53 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
           device.leave();
         });
 
+    test("往上翻过一天的开头，浮着的日期和那一行的日期不叠在一起", async ({ page, request, site, hubHome }) => {
+      test.setTimeout(90_000);
+      const device = await laptop(request, site);
+      await page.goto("/");
+      await say(page, "整理值班手册");
+      (await device.turn()).ends("手册理好了。");
+      await expect(answers(page)).toContainText("手册理好了。");
+      talked(hubHome, 160); // 一共 26 个多小时，中间至少隔着一天
+      await page.reload();
+      await expect(mine(page)).toContainText("问第 160 件事");
+      await page.evaluate(() => {
+        const label = document.querySelector(".hm-date"), film = (window.film = { floats: 0, over: [] });
+        const step = () => {
+          if (Number(getComputedStyle(label).opacity) > 0.02) {
+            film.floats++;
+            const a = label.getBoundingClientRect();
+            for (const row of document.querySelectorAll(".companion-date-marker")) {
+              const b = row.getBoundingClientRect(), from = document.querySelector("[data-timeline]").getBoundingClientRect().top;
+              // 手机上面那一截是顶栏，滚进去就淡没了。
+              if (b.top < a.bottom && b.bottom > Math.max(a.top, from)) film.over.push([row.innerText, Math.round(b.top - a.top)]);
+            }
+          }
+          requestAnimationFrame(step);
+        };
+        step();
+      });
+      await pane(page).hover();
+      // 翻到有一天的开头在屏幕中间。刚过零点那一阵，最近的一个离最下面太近，就再往上一天。
+      const opens = () => pane(page).evaluate((box) => box.scrollHeight - box.scrollTop - box.clientHeight > 900 && [...box.querySelectorAll(".companion-date-marker")]
+        .some((el) => ((top) => top > 250 && top < 560)(el.getBoundingClientRect().top - box.getBoundingClientRect().top)));
+      await expect(async () => {
+        await page.mouse.wheel(0, -260);
+        await page.waitForTimeout(60);
+        expect(await opens()).toBe(true);
+      }).toPass({ timeout: 40_000, intervals: [30] });
+      await capture(page, "up");
+      for (let i = 0; i < 45; i++) {
+        await page.mouse.wheel(0, 12);
+        await page.waitForTimeout(30);
+      }
+      await page.waitForTimeout(400);
+      const film = await page.evaluate(() => window.film);
+      expect(film.floats, "翻的时候写着是哪一天").toBeGreaterThan(5);
+      expect(film.over).toEqual([]);
+      device.leave();
+    });
+
     test("点一下就到底：翻过几页以后点「几条新的」，正快速往外写时点它，都停在最下面接着跟", async ({ page, request, site, hubHome }) => {
       test.setTimeout(90_000);
       const device = await laptop(request, site);

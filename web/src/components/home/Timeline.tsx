@@ -1,6 +1,7 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type Ref, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import type { TimelineAway, TimelineRow } from "@/api/client";
 import { Icon } from "@/components/look/Icon";
 import { usePhone } from "@/components/look/Look";
@@ -144,7 +145,7 @@ export function Timeline({ line, onPutBack, onGoOn, onOwner, onQuote, notices, c
   return (
     <div className="companion-stream-host">
       {notices}
-      <div className="companion-talk-capsule hm-date" data-on={!!day.on} aria-hidden="true"><span>{day.name}</span></div>
+      <div className="companion-talk-capsule hm-date" data-on={day.on} data-here={day.here || undefined} aria-hidden="true"><span>{day.name}</span></div>
       {hint && (
         <button type="button" data-away-hint className="companion-talk-capsule hm-hint" onClick={toAway}>
           <span className="ell">{awayWords(away!)}</span><Icon name={hint} className="xs" />
@@ -201,18 +202,22 @@ export function Timeline({ line, onPutBack, onGoOn, onOwner, onQuote, notices, c
   );
 }
 
-/** 他往上翻的时候，上面浮着写翻到了哪一天，停下来就收走。 */
+/** 他往上翻的时候，上面浮着写翻到了哪一天，停下来就收走。那一天开头的一行就在眼前时不写，两个会叠在一起。 */
 function useFloatingDay(pane: RefObject<HTMLDivElement | null>, gap: () => number) {
-  const [day, setDay] = useState({ name: "", on: false });
+  const [day, setDay] = useState({ name: "", on: false, here: false });
   const still = useRef(0);
   useEffect(() => () => window.clearTimeout(still.current), []);
   const onHand = () => {
-    const box = pane.current!, line = box.getBoundingClientRect().top + 40 + (parseFloat(getComputedStyle(box).scrollPaddingTop) || 0);
+    const box = pane.current!, from = box.getBoundingClientRect().top + (parseFloat(getComputedStyle(box).scrollPaddingTop) || 0);
     window.clearTimeout(still.current);
-    const off = () => setDay((was) => (was.on ? { ...was, on: false } : was));
+    const off = (here = false) => setDay((was) => (was.on || was.here !== here ? { ...was, on: false, here } : was));
     if (gap() <= 500 || box.scrollTop <= 40) return off();
-    const name = [...box.querySelectorAll<HTMLElement>("[data-day]")].filter((el) => el.getBoundingClientRect().top <= line).at(-1)?.dataset.day;
-    setDay((was) => (!name ? { ...was, on: false } : was.on && was.name === name ? was : { name, on: true }));
+    const at = [...box.querySelectorAll<HTMLElement>("[data-day]")].filter((el) => el.getBoundingClientRect().top <= from + 40).at(-1);
+    if (!at) return off();
+    // 这一帧就收走，等下一帧就已经叠上了。
+    if (at.lastElementChild!.getBoundingClientRect().bottom > from) return flushSync(() => off(true));
+    const name = at.dataset.day!;
+    setDay((was) => (was.on && was.name === name ? was : { name, on: true, here: false }));
     still.current = window.setTimeout(off, 1100);
   };
   return { day, onHand };
