@@ -132,7 +132,7 @@ func TestMCPGatewayEnforcesScopeAndPersona(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = h.store.UpsertNode(ctx, domain.Node{ID: "nod_1", Name: "host-a", AuthTokenHash: "abc"})
-	per := domain.Persona{ID: "per_ro", AgentID: ag.ID, Name: "ro", ToolAllow: []string{"read"}}
+	per := domain.Persona{ID: "per_ro", Name: "ro", ToolAllow: []string{"read"}}
 	_ = h.store.CreatePersona(ctx, per)
 	th := ownerToolThread(t, h, ag, per)
 	_, _ = h.store.CreateSession(ctx, domain.Session{ID: "ses_1", ThreadID: th.ID, NodeID: "nod_1", Harness: domain.HarnessFake, ScopeRoots: []string{"/tmp/allowed"}})

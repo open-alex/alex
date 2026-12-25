@@ -1020,22 +1020,17 @@ func TestVerifiedOwnerBinding(t *testing.T) {
 	}
 }
 
-// Group chats, other people and other bots are not the owner. The owner's own DM
-// is, like the page.
+// Whichever bot he writes to in private, he is the owner, like on the page. Group
+// chats and other people are not.
 func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 	h, cmds := ownerSite(t)
 	ctx := t.Context()
 	openFeishuGroup(t, h, "oc_group")
 	cfg := h.GetFeishuConfig(ctx)
 	dm := feishuOwnerBinding(cfg)
-	_, per, err := h.EnsureDefaults(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
 	botCfg := cfg
 	botCfg.AppID, botCfg.AllowedChatIDs = "another_bot", []string{"oc_group"}
-	bot := &botConnection{spec: botSpec{Persona: per.Name}, scope: domain.ComputeHash(feishuOwnerBinding(botCfg), string(per.ID)), cfg: botCfg, client: &fakeFeishuSender{}}
-	h.feishuMgr.bots = map[string]*botConnection{bot.scope: bot}
+	bot := secondBot(t, h, botCfg, &fakeFeishuSender{})
 	progressAsked(t, h, "怎么样了")
 	finish := func() protocol.DispatchCommandParams {
 		cmd := nextDispatch(t, cmds)
@@ -1051,7 +1046,8 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 		{"群聊", FeishuInboundEvent{ChatID: "oc_group", ChatType: "group", SenderID: "ou_owner", ownerBinding: dm, IsMention: true}, false},
 		{"别人的私聊", FeishuInboundEvent{ChatID: "oc_other", ChatType: "p2p", SenderID: "ou_other", ownerBinding: dm}, false},
 		{"没有核验过的私聊", FeishuInboundEvent{ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner"}, false},
-		{"别的机器人的私聊", FeishuInboundEvent{ChatID: "oc_bot", ChatType: "p2p", SenderID: "ou_owner", ownerBinding: feishuOwnerBinding(botCfg), bot: bot}, false},
+		{"别的机器人的私聊", FeishuInboundEvent{ChatID: "oc_bot", ChatType: "p2p", SenderID: "ou_owner", ownerBinding: feishuOwnerBinding(botCfg), bot: bot}, true},
+		{"别的机器人没有核验过的私聊", FeishuInboundEvent{ChatID: "oc_bot", ChatType: "p2p", SenderID: "ou_owner", bot: bot}, false},
 		{"别的机器人的群", FeishuInboundEvent{ChatID: "oc_group", ChatType: "group", SenderID: "ou_owner", ownerBinding: dm, IsMention: true, bot: bot}, false},
 	} {
 		at := ""

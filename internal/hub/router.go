@@ -444,7 +444,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 		} else {
 			why, req.title = say.T("随口一问，放在闲聊里"), say.T("闲聊")
 		}
-		if tid, err = ongoing(ctx, h, places, verb, within); err != nil {
+		if tid, err = ongoing(ctx, h, req, places, verb, within); err != nil {
 			return res, err
 		}
 		if verb = decide.New; tid != "" {
@@ -514,14 +514,18 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 
 // ongoing is the conversation that small talk goes on in, or a look back: one that
 // began with it, is not busy and was used lately. What has become a goal of its own
-// is neither any longer.
-func ongoing(ctx context.Context, h *Hub, places []place, kind string, within time.Duration) (domain.ThreadID, error) {
+// is neither any longer. Each bot has its own, as each talks its own way.
+func ongoing(ctx context.Context, h *Hub, req SendRequest, places []place, kind string, within time.Duration) (domain.ThreadID, error) {
 	began, err := h.store.ThreadsBegunBy(ctx, kind)
 	if err != nil {
 		return "", err
 	}
+	_, voice, err := h.resolveAgentAndPersona(ctx, req.AgentName, req.PersonaName)
+	if err != nil {
+		return "", err
+	}
 	for _, p := range places {
-		if began[p.ID] && p.MissionID == "" && !p.running && !p.shared && h.now().Sub(p.UpdatedAt) <= within {
+		if began[p.ID] && p.PersonaID == voice.ID && p.MissionID == "" && !p.running && !p.shared && h.now().Sub(p.UpdatedAt) <= within {
 			return p.ID, nil
 		}
 	}

@@ -69,6 +69,7 @@ type OutboxWorker struct {
 	nextAttempt map[domain.OutboxID]time.Time
 	lastError   string
 	running     bool
+	runCtx      context.Context
 	cancel      context.CancelFunc
 	done        chan struct{}
 }
@@ -121,14 +122,22 @@ func (w *OutboxWorker) backoffDuration(retryCount int) time.Duration {
 	return d
 }
 
-// Start launches the polling loop bound to ctx (idempotent if already running).
+// Start launches the polling loop bound to ctx, in place of one that is on its
+// way out already.
 func (w *OutboxWorker) Start(ctx context.Context) {
 	w.mu.Lock()
-	if w.running {
+	for w.running {
+		if w.runCtx.Err() == nil {
+			w.mu.Unlock()
+			return
+		}
+		done := w.done
 		w.mu.Unlock()
-		return
+		<-done
+		w.mu.Lock()
 	}
 	subCtx, cancel := context.WithCancel(ctx)
+	w.runCtx = subCtx
 	done := make(chan struct{})
 	w.cancel = cancel
 	w.done = done

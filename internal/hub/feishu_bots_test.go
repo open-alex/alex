@@ -11,7 +11,23 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
+
+// secondBot is the bot of a new profile, as if it had just connected.
+func secondBot(t *testing.T, h *Hub, cfg domain.FeishuConfig, client FeishuClient) *botConnection {
+	t.Helper()
+	p, err := h.store.CreateProfile(t.Context(), store.ProfileSave{ProfileContent: domain.ProfileContent{Name: "第二个", WaitMinutes: 3}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = h.store.SetProfileBot(t.Context(), p.ID, domain.ProfileBot{AppID: cfg.AppID, Brand: cfg.Brand, Owner: cfg.OwnerOpenID}); err != nil {
+		t.Fatal(err)
+	}
+	b := &botConnection{profile: p.ID, scope: feishuOwnerBinding(cfg), cfg: cfg, client: client, state: botConnected}
+	h.feishuMgr.bots = map[string]*botConnection{b.scope: b}
+	return b
+}
 
 func TestFeishuTwoBotsBoundaries(t *testing.T) {
 	ctx := t.Context()
@@ -20,13 +36,8 @@ func TestFeishuTwoBotsBoundaries(t *testing.T) {
 	first, second := &fakeFeishuSender{}, &fakeFeishuSender{}
 	h.SetFeishuClient(first)
 	openFeishuGroup(t, h, "same")
-	_, p, e := h.EnsureDefaults(ctx)
-	if e != nil {
-		t.Fatal(e)
-	}
 	cfg := domain.FeishuConfig{Mode: "ws", Brand: "feishu", AppID: "secondary", OwnerOpenID: "owner-two", DefaultTier: "workhorse", AllowedChatIDs: []string{"same"}}
-	b := &botConnection{spec: botSpec{Persona: p.Name}, scope: domain.ComputeHash(feishuOwnerBinding(cfg), string(p.ID)), cfg: cfg, client: second}
-	h.feishuMgr.bots = map[string]*botConnection{b.scope: b}
+	b := secondBot(t, h, cfg, second)
 	ev := FeishuInboundEvent{MessageID: "shared", ChatID: "same", ChatType: "group", SenderID: "ou_owner", MsgType: "text", IsMention: true, Text: "分别处理构建报告"}
 	a, e := h.HandleFeishuInbound(ctx, ev)
 	if e != nil {

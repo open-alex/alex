@@ -142,6 +142,11 @@ func (s *Store) MoveTurn(ctx context.Context, id domain.SessionID, to domain.Ses
 	return true, tx.Commit()
 }
 
+func (s *Store) SetThreadPersona(ctx context.Context, id domain.ThreadID, persona domain.PersonaID) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE threads SET persona_id=? WHERE id=?`, persona, id)
+	return err
+}
+
 func (s *Store) GetThread(ctx context.Context, id domain.ThreadID) (domain.Thread, error) {
 	var th domain.Thread
 	var tid, cid, aid, pid, mid, nid, wid, ss, cAt, uAt string

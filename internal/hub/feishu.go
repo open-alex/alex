@@ -374,7 +374,8 @@ type FeishuRuntimeStatus struct {
 
 type feishuManager struct {
 	bots          map[string]*botConnection
-	botProblem    string
+	syncBots      func() // nil while the main bot is not connected
+	botSync       sync.Mutex
 	mu            sync.Mutex
 	cancel        context.CancelFunc
 	running       bool
@@ -508,6 +509,11 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 	if cfg.PrivateNotices == nil { // saved by something that does not know the switch
 		cfg.PrivateNotices = prev.PrivateNotices
 	}
+	if cfg.AppID != prev.AppID {
+		if err := mainBotFree(ctx, h, cfg.AppID); err != nil {
+			return domain.FeishuConfig{}, err
+		}
+	}
 	secretChanged := false
 	if sec := strings.TrimSpace(appSecret); sec != "" {
 		if h.vault == nil {
@@ -531,8 +537,6 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 	connChanged := secretChanged || prev.Mode != cfg.Mode || prev.Brand != cfg.Brand || prev.AppID != cfg.AppID || prev.BaseURL != cfg.BaseURL
 	if startNow || connChanged {
 		h.feishuMgr.mu.Lock()
-		h.feishuMgr.bots = nil
-		h.feishuMgr.botProblem = ""
 		h.feishuMgr.activeClient = nil
 		h.feishuMgr.mu.Unlock()
 	}
@@ -568,8 +572,6 @@ func (h *Hub) UnbindFeishu(ctx context.Context) error {
 	h.feishuMgr.mu.Lock()
 	h.feishuMgr.lastError = ""
 	h.feishuMgr.startedAt = ""
-	h.feishuMgr.bots = nil
-	h.feishuMgr.botProblem = ""
 	h.feishuMgr.activeClient = nil
 	h.feishuMgr.mu.Unlock()
 	if h.gateway != nil {
@@ -675,8 +677,6 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 		h.feishuMgr.running = true
 		h.feishuMgr.lastError = ""
 		h.feishuMgr.startedAt = h.now().Format(time.RFC3339)
-		h.feishuMgr.bots = nil
-		h.feishuMgr.botProblem = ""
 		h.feishuMgr.activeClient = activeCli
 		h.feishuMgr.mu.Unlock()
 		if h.gateway != nil {
@@ -685,7 +685,7 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 
 		h.StartOutboxWorker(subCtx)
 		go h.runBotWS(subCtx, cfg, secret, activeCli, nil)
-		h.startExtraBots(subCtx, cfg)
+		openBots(subCtx, h)
 		h.bus.Publish("feishu.status", h.FeishuStatus(ctx))
 		return nil
 	}
@@ -701,6 +701,7 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 		h.feishuMgr.startedAt = h.now().Format(time.RFC3339)
 		h.feishuMgr.mu.Unlock()
 		h.StartOutboxWorker(subCtx)
+		openBots(subCtx, h)
 		h.bus.Publish("feishu.status", h.FeishuStatus(ctx))
 		return nil
 	}
@@ -719,6 +720,7 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 	h.StartOutboxWorker(subCtx)
 	go h.consumeLarkEvents(subCtx, "im.message.receive_v1")
 	go h.consumeLarkEvents(subCtx, "im.message.recalled_v1")
+	openBots(subCtx, h)
 	h.bus.Publish("feishu.status", h.FeishuStatus(ctx))
 	return nil
 }
@@ -730,8 +732,7 @@ func (h *Hub) StopFeishu(ctx context.Context) {
 		h.feishuMgr.cancel = nil
 	}
 	h.feishuMgr.running = false
-	h.feishuMgr.bots = nil
-	h.feishuMgr.botProblem = ""
+	h.feishuMgr.bots, h.feishuMgr.syncBots = nil, nil
 	h.feishuMgr.activeClient = nil
 	h.feishuMgr.mu.Unlock()
 	if h.feishuLive != nil {
@@ -1052,6 +1053,11 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 	}
 	chatType := strings.ToLower(strings.TrimSpace(ev.ChatType))
 	isP2P := chatType == "p2p" && feishuFromOwner(cfg, ev.SenderID)
+	if ev.bot != nil { // what he sets holds for all of his bots
+		if cfg, failure = readFeishuConfig(ctx, h); failure != nil {
+			return say.T("没读到设置，这次没有处理，请再发一次"), failure
+		}
+	}
 
 	switch cmd {
 	case "/process", "/thinking":
@@ -1165,10 +1171,8 @@ func hearFeishu(ctx context.Context, h *Hub, ev FeishuInboundEvent) (*feishuTake
 	if bot != nil && (!h.checkBot(bot.scope, bot) || ev.MessageID == "" || ev.ChatID == "" || ev.SenderID == "" || ev.ChatType != "p2p" && ev.ChatType != "group" || ev.ChatType == "p2p" && bot.cfg.OwnerOpenID != ev.SenderID || ev.ChatType == "group" && (!ev.IsMention || !slices.Contains(bot.cfg.AllowedChatIDs, ev.ChatID))) {
 		return nil, SendResult{RouteReason: "bot scope mismatch"}, nil
 	}
-	cfg, err := readFeishuConfig(ctx, h)
-	if bot != nil {
-		cfg, err = bot.cfg, nil
-	}
+	main, err := readFeishuConfig(ctx, h)
+	cfg := bot.settings(main)
 	if err != nil {
 		feishuLog("没读到飞书配置，消息 %s 没有处理: %v", ev.MessageID, err)
 		return nil, SendResult{}, err
@@ -1184,7 +1188,7 @@ func hearFeishu(ctx context.Context, h *Hub, ev FeishuInboundEvent) (*feishuTake
 	if !h.feishuLive.announce(t) {
 		return nil, again, nil
 	}
-	if t.reply, err = takeFeishuReply(ctx, h, cfg, ev); err != nil {
+	if t.reply, err = takeFeishuReply(ctx, h, cfg, feishuOwnerBinding(main), ev); err != nil {
 		h.feishuLive.forget(t)
 		if errors.Is(err, store.ErrOutboxTaken) {
 			return nil, again, nil
@@ -1212,16 +1216,18 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	}
 	persona := ""
 	if bot != nil {
-		persona = bot.spec.Persona
-		if _, p, e := h.resolveAgentAndPersona(ctx, "", persona); e != nil || p.Name != persona || domain.ComputeHash(feishuOwnerBinding(bot.cfg), string(p.ID)) != bot.scope {
-			return SendResult{}, say.Errorf("这个机器人用的角色改过或不在了，请到网页核对后再发一次")
+		var err error
+		if persona, err = bot.persona(ctx, h); err != nil {
+			return SendResult{}, err
 		}
-	} else if ev.ChatType == "p2p" && ev.MsgType == "text" {
+	}
+	stranger := bot != nil && binding == ""
+	if !stranger && ev.ChatType == "p2p" && ev.MsgType == "text" {
 		if res, handled, err := stopCommand(ctx, h, SendRequest{Channel: "feishu", Prompt: ev.Text, ExternalMsgID: ev.MessageID, by: fromFeishu(binding), ownerBinding: binding, feishuRoute: &reply.route}); handled {
 			return res, err
 		}
 	}
-	if bot == nil {
+	if !stranger {
 		if text, err := h.tryHandleFeishuSlashCommand(ctx, ev, cfg); text != "" {
 			return SendResult{RouteAction: "status_reply", RouteReason: "feishu slash command handled", StatusText: text}, err
 		}
@@ -1323,7 +1329,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	if ev.ChatType != "p2p" || (cfg.Mode == "ws" && binding == "") {
 		chatKey = domain.ExternalTrustDomain(ev.ChatID)
 	}
-	if bot != nil {
+	if stranger {
 		chatKey = domain.ExternalTrustDomain(bot.key(ev.ChatID))
 	}
 	return h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets, wordless: ev.wordless(),

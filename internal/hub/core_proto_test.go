@@ -189,7 +189,7 @@ func TestMCPGatewayRemoteFSAndDaemonEndToEnd(t *testing.T) {
 		t.Fatalf("daemon did not connect: %v", err)
 	}
 
-	per := domain.Persona{ID: "per_rw", AgentID: ag.ID, Name: "rw", ToolAllow: []string{"*"}}
+	per := domain.Persona{ID: "per_rw", Name: "rw", ToolAllow: []string{"*"}}
 	_ = h.store.CreatePersona(ctx, per)
 	th := ownerToolThread(t, h, ag, per)
 	sess, err := h.store.CreateSession(ctx, domain.Session{
@@ -307,7 +307,7 @@ func TestMCPGatewaySecretUseNeverLeaksAndSessionSend(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	per := domain.Persona{ID: "per_sec", AgentID: ag.ID, Name: "sec", ToolAllow: []string{"*"}}
+	per := domain.Persona{ID: "per_sec", Name: "sec", ToolAllow: []string{"*"}}
 	_ = h.store.CreatePersona(ctx, per)
 	th := ownerToolThread(t, h, ag, per)
 	sess, _ := h.store.CreateSession(ctx, domain.Session{
@@ -427,7 +427,7 @@ func TestMCPGatewayApprovedGrantOneShot(t *testing.T) {
 	if err := h.vault.SetSecret(ctx, "api_tok", "prod", "sk-never-leak-this-secret-12345"); err != nil {
 		t.Fatal(err)
 	}
-	per := domain.Persona{ID: "per_gr", AgentID: ag.ID, Name: "gr", ToolAllow: []string{"*"}}
+	per := domain.Persona{ID: "per_gr", Name: "gr", ToolAllow: []string{"*"}}
 	_ = h.store.CreatePersona(ctx, per)
 	th := ownerToolThread(t, h, ag, per)
 	sess, _ := h.store.CreateSession(ctx, domain.Session{
@@ -510,7 +510,7 @@ func TestNodeHubWSRemoteFSReadNoDeadlock(t *testing.T) {
 	}
 	scopeDir := t.TempDir()
 	targetFile := filepath.Join(scopeDir, "proof.txt")
-	per := domain.Persona{ID: "per_ws_rw", AgentID: ag.ID, Name: "ws_rw", ToolAllow: []string{"*"}}
+	per := domain.Persona{ID: "per_ws_rw", Name: "ws_rw", ToolAllow: []string{"*"}}
 	_ = h.store.CreatePersona(ctx, per)
 	th := ownerToolThread(t, h, ag, per)
 	sess, err := h.store.CreateSession(ctx, domain.Session{

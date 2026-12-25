@@ -28,7 +28,7 @@ func replyTo(ctx context.Context, h *Hub, route OutboxPayload) *feishuReply {
 		FeishuThreadID:  route.FeishuThreadID,
 		WebBaseURL:      webBase(h),
 		LinkOpenMode:    feishuLinkOpenSidebarSemi,
-		Restricted:      route.BotScope != "" || route.ChatType != "p2p",
+		Restricted:      route.BotScope != "" && route.OwnerScope == "" || route.ChatType != "p2p",
 	}}
 }
 
@@ -64,16 +64,19 @@ func (r *feishuReply) leave(ctx context.Context) {
 	_, _ = r.h.store.UpdateOutboxStatus(ctx, r.id, "canceled", 0)
 }
 
-func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) (*feishuReply, error) {
+// takeFeishuReply takes cfg, the settings of the bot that was written to, and
+// owner, who the owner is to Alex whichever bot he writes to.
+func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, owner string, ev FeishuInboundEvent) (*feishuReply, error) {
 	if ev.MessageID == "" || ev.ChatID == "" {
 		return nil, say.Errorf("飞书消息没有编号")
 	}
-	r := replyTo(ctx, h, OutboxPayload{Inbound: true, BotScope: ev.bot.scopeID(), ChatID: ev.ChatID, ChatType: ev.ChatType, FeishuThreadID: ev.ThreadID, ReplyTo: ev.MessageID})
-	r.key = "feishu-reply-" + ev.bot.key(ev.MessageID)
+	route := OutboxPayload{Inbound: true, BotScope: ev.bot.scopeID(), ChatID: ev.ChatID, ChatType: ev.ChatType, FeishuThreadID: ev.ThreadID, ReplyTo: ev.MessageID}
 	// An unverified event cannot resume a CLI that has seen a private profile.
-	if ev.bot == nil && ev.ChatType == "p2p" && ev.SenderID != "" && ev.SenderID == cfg.OwnerOpenID && ev.ownerBinding == feishuOwnerBinding(cfg) {
-		r.route.OwnerScope = ev.ownerBinding
+	if ev.ChatType == "p2p" && ev.SenderID != "" && ev.SenderID == cfg.OwnerOpenID && ev.ownerBinding == feishuOwnerBinding(cfg) {
+		route.OwnerScope = owner
 	}
+	r := replyTo(ctx, h, route)
+	r.key = "feishu-reply-" + ev.bot.key(ev.MessageID)
 	kept := r.route
 	kept.Kept = keepEvent(ev)
 	payload, err := json.Marshal(kept)

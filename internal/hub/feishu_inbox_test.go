@@ -450,7 +450,7 @@ func TestFeishuSaysWhenQueuedWorkCouldNotStart(t *testing.T) {
 // takenIn is the row a message leaves before any work begins.
 func takenIn(t *testing.T, h *Hub, ev FeishuInboundEvent, age time.Duration) *feishuReply {
 	t.Helper()
-	reply, err := takeFeishuReply(t.Context(), h, h.GetFeishuConfig(t.Context()), ev)
+	reply, err := takeFeishuReply(t.Context(), h, h.GetFeishuConfig(t.Context()), feishuOwnerBinding(h.GetFeishuConfig(t.Context())), ev)
 	if err != nil {
 		t.Fatal(err)
 	}

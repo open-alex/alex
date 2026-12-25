@@ -4,12 +4,6 @@ import { api } from "@/api/client";
 import { Card, CardHeader, CardContent } from "@/components/affect/card-clean";
 
 export function TransitionCard() {
-  const bots = useQuery({
-    queryKey: ["botScopes"],
-    queryFn: api.scopedBots,
-    retry: false,
-    gcTime: 0,
-  });
   const skills = useQuery({
     queryKey: ["managedSkills"],
     queryFn: api.managedSkills,
@@ -28,7 +22,7 @@ export function TransitionCard() {
   return (
     <Card>
       <CardHeader
-        title={t`迁移与机器人范围`}
+        title={t`迁移核对`}
         description={t`核对已授权内容。此预览不会修改个人 CLI、登录、项目或自动化。`}
       />
       <CardContent className="flex flex-col gap-3 text-[13px]">
@@ -70,21 +64,6 @@ export function TransitionCard() {
           ) : (
             <p>{t`未取得完整配置`}</p>
           )}
-        </details>
-        <details>
-          <summary className="cursor-pointer font-medium">{t`附加飞书机器人`}</summary>
-          <p className="my-2">{t`独立应用使用指定角色和只读会话。群聊须在允许列表内并提及机器人。审批请回本人网页处理。`}</p>
-          {bots.data?.bots.map((b, i) => (
-            <p key={i}>
-              {b.name} · {b.persona}
-            </p>
-          ))}
-          {bots.data?.problem && <p role="alert">{bots.data.problem}</p>}
-          {bots.data && !bots.data.problem && bots.data.bots.length === 0 && (
-            <p>{t`未配置附加机器人。`}</p>
-          )}
-          {bots.error && <p role="alert">{bots.error.message}</p>}
-          <p className="text-[var(--ink-3)]">{t`从 Hub 的 feishu-bots.json 读取应用与角色，使用独立保险库引用。保存后重新启动飞书连接。`}</p>
         </details>
       </CardContent>
     </Card>

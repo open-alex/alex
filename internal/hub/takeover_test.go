@@ -292,7 +292,7 @@ func TestTheOwnersNewConversationInFeishuMovesOn(t *testing.T) {
 			}
 			ctx, cfg := t.Context(), h.GetFeishuConfig(t.Context())
 			ev := FeishuInboundEvent{MessageID: "om_a", ChatID: "oc_dm", ChatType: "p2p", SenderID: who, MsgType: "text", Text: "看看值班表", ownerBinding: feishuOwnerBinding(cfg)}
-			reply, err := takeFeishuReply(ctx, h, cfg, ev)
+			reply, err := takeFeishuReply(ctx, h, cfg, feishuOwnerBinding(cfg), ev)
 			if err != nil {
 				t.Fatal(err)
 			}

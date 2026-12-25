@@ -2,7 +2,7 @@ import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Command, defaultFilter } from "cmdk";
-import { Activity, BookOpen, BarChart3, Clock, FolderKanban, BookMarked, Layers, LayoutGrid, Link2, MessagesSquare, Monitor, Moon, PanelLeft, Search, Settings, Sun, Target } from "lucide-react";
+import { Activity, BookOpen, Bot, BarChart3, Clock, FolderKanban, BookMarked, Layers, LayoutGrid, Link2, MessagesSquare, Monitor, Moon, PanelLeft, Search, Settings, Sun, Target } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { api, type MessageHit, type ProgressItem } from "@/api/client";
@@ -185,6 +185,10 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
             <Command.Item onSelect={() => go("/channels")} className="alex-cmdk-item">
               <span className="flex items-center gap-2"><Link2 className="size-4" strokeWidth={1.75} />{" "}{t`渠道`}</span>
               <Badge size="sm">/channels</Badge>
+            </Command.Item>
+            <Command.Item keywords={[t`飞书机器人`]} onSelect={() => go("/profiles")} className="alex-cmdk-item">
+              <span className="flex items-center gap-2"><Bot className="size-4" strokeWidth={1.75} />{" "}{t({ message: "Profile", context: "导航" })}</span>
+              <Badge size="sm">/profiles</Badge>
             </Command.Item>
             <Command.Item onSelect={() => go("/nodes")} className="alex-cmdk-item">
               <span className="flex items-center gap-2"><Monitor className="size-4" strokeWidth={1.75} />{" "}{t({ message: "设备", context: "导航" })}</span>

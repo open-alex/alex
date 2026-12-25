@@ -128,7 +128,16 @@ func workOn(ctx context.Context, m *feishuLiveManager, t *feishuTaken) {
 	h := m.hub
 	defer t.cancel()
 	defer close(t.done)
-	defer m.forget(t)
+	defer func() {
+		m.forget(t)
+		if t.ev.bot == nil {
+			return
+		}
+		// It may have been switched off while the message was on its way.
+		if err := silenceBots(ctx, h); err != nil {
+			feishuLog("消息 %s 的机器人停用了，没收好尾: %v", t.ev.MessageID, err)
+		}
+	}()
 	if t.before != nil {
 		select {
 		case <-t.before.done:
@@ -212,25 +221,25 @@ func (t *feishuTaken) goesWith(picture *feishuTaken) bool {
 // takeUpKept goes on with a message that nothing had come of when the Hub went
 // away.
 func takeUpKept(ctx context.Context, h *Hub, row domain.OutboxEntry, p OutboxPayload) error {
-	cfg, err := readFeishuConfig(ctx, h)
+	main, err := readFeishuConfig(ctx, h)
+	if err != nil {
+		return err
+	}
 	var bot *botConnection
 	if p.BotScope != "" {
 		h.feishuMgr.mu.Lock()
 		bot = h.feishuMgr.bots[p.BotScope]
 		h.feishuMgr.mu.Unlock()
-		if bot == nil {
-			return nil // it may still be connecting, see startExtraBots
+		if bot == nil || bot.client == nil {
+			return nil // it may still be connecting, see openBots
 		}
-		cfg, err = bot.cfg, nil
 	}
-	if err != nil {
-		return err
-	}
+	cfg := bot.settings(main)
 	kept, mark := p.Kept, p.Shown.Reaction
 	p.Kept, p.Shown = nil, feishuShown{}
 	t := newFeishuTaken(cfg, kept.event(bot))
 	t.late = true
-	if p.OwnerScope != "" && p.OwnerScope != feishuOwnerBinding(cfg) || refuseFeishu(ctx, h, cfg, t.ev) != "" {
+	if p.OwnerScope != "" && p.OwnerScope != feishuOwnerBinding(main) || refuseFeishu(ctx, h, cfg, t.ev) != "" {
 		_, err = h.store.UpdateOutboxStatus(ctx, row.ID, "canceled", 0) // somebody else is the owner now
 		return err
 	}

@@ -265,7 +265,6 @@ func (h *Hub) EnsureDefaults(ctx context.Context) (domain.Agent, domain.Persona,
 	}
 	per := domain.Persona{
 		ID:          domain.PersonaID(domain.NewID("per")),
-		AgentID:     ag.ID,
 		Name:        "chief-of-staff",
 		StylePrompt: defaultStyle,
 		ToolAllow:   []string{"read", "write"},
@@ -477,6 +476,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 
 	ag, per, err := h.resolveAgentAndPersona(ctx, req.AgentName, req.PersonaName)
+	if err == nil {
+		per, err = voiceOf(ctx, h, req, per)
+	}
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -705,7 +707,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			}
 		}
 	}
-	mainAssistant := ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID
+	mainAssistant := ag.Name == h.cfg.DefaultAgent && (per.ID == ag.DefaultPersonaID || store.ProfileVoice(per))
 	extensionOwner := mainAssistant && ownerBrowser
 	skills, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (ownerDM || ownerBrowser), said)
 	if err != nil {
@@ -1044,7 +1046,7 @@ func (h *Hub) resolveAgentAndPersona(ctx context.Context, agentName, personaName
 			return ag, per, err
 		}
 		if personaName != "" {
-			if custom, err := h.store.GetPersonaByName(ctx, ag.ID, personaName); err == nil {
+			if custom, err := h.store.GetPersonaByName(ctx, personaName); err == nil {
 				return ag, custom, nil
 			}
 		}
@@ -1055,7 +1057,7 @@ func (h *Hub) resolveAgentAndPersona(ctx context.Context, agentName, personaName
 		return domain.Agent{}, domain.Persona{}, err
 	}
 	if personaName != "" {
-		per, err := h.store.GetPersonaByName(ctx, ag.ID, personaName)
+		per, err := h.store.GetPersonaByName(ctx, personaName)
 		if err == nil {
 			return ag, per, nil
 		}
@@ -1286,7 +1288,6 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/instructions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge", h.settingsHandler)
-	mux.HandleFunc("/api/v1/settings/bots", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/extensions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/discovery", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/connectors", h.settingsHandler)
@@ -1583,6 +1584,7 @@ func routes(h *Hub) *http.ServeMux {
 	terminalRoutes(h, mux)
 	triggerRoutes(h, mux)
 	feishuRoutes(h, mux)
+	profileRoutes(h, mux)
 
 	threadHandlers(h, mux)
 

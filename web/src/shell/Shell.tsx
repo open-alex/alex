@@ -5,6 +5,7 @@ import {
   Activity,
   BarChart3,
   BookOpen,
+  Bot,
   Clock,
   FolderKanban,
   BookMarked,
@@ -45,6 +46,7 @@ const NAV_WORK = [
 const NAV_RES = [
   { href: "/repositories", label: t`仓库`, icon: BookMarked },
   { href: "/channels", label: t`渠道`, icon: Link2 },
+  { href: "/profiles", label: t({ message: "Profile", context: "导航" }), icon: Bot },
   { href: "/nodes", label: t({ message: "设备", context: "导航" }), icon: Monitor },
   { href: "/models", label: t({ message: "模型", context: "导航" }), icon: Layers },
   { href: "/telemetry", label: t`可观测`, icon: BarChart3 },
@@ -63,6 +65,7 @@ const MOBILE_NAV = [
 const MOBILE_MORE = [
   { href: "/models", label: t({ message: "模型", context: "导航" }), icon: Layers },
   { href: "/channels", label: t`渠道`, icon: Link2 },
+  { href: "/profiles", label: t({ message: "Profile", context: "导航" }), icon: Bot },
   { href: "/projects", label: t`项目`, icon: FolderKanban },
   { href: "/repositories", label: t`仓库`, icon: BookMarked },
   { href: "/telemetry", label: t`可观测`, icon: BarChart3 },

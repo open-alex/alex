@@ -109,7 +109,7 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 // project, unless they said where. A conversation that goes on stays where it is.
 // See placing for when the project's device cannot take it.
 func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
-	if req.ThreadID != "" || !ownWords(ctx, h, *req) || req.missionItemID != "" || req.AgentName != "" || req.PersonaName != "" {
+	if req.ThreadID != "" || !ownWords(ctx, h, *req) || req.missionItemID != "" || asksAnother(*req) {
 		return nil
 	}
 	if tier := tierOf(ctx, h, *req); tier == domain.PermPlan || tier == domain.PermBypass || req.CWD != "" && req.CWD != "." || req.ProjectID != "" {

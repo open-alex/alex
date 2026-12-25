@@ -126,7 +126,7 @@ func answeredWait(ctx context.Context, h *Hub, id domain.TriggerID) string {
 // model, except for the one command that Alex told him to send. done means that
 // there is nothing left for a model to do.
 func answerAsked(ctx context.Context, h *Hub, req *SendRequest, last domain.Session, busy bool) (res SendResult, done bool, err error) {
-	if req.missionItemID != "" || req.AgentName != "" || req.PersonaName != "" || !ownWords(ctx, h, *req) {
+	if req.missionItemID != "" || asksAnother(*req) || !ownWords(ctx, h, *req) {
 		return res, false, nil
 	}
 	// Not if the owner has the conversation only read. Alex may have done so by

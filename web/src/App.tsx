@@ -12,6 +12,8 @@ import { NodeDetailPage } from "@/pages/NodeDetailPage";
 import { NodesPage } from "@/pages/NodesPage";
 import { ProgressPage } from "@/pages/ProgressPage";
 import { OverviewPage } from "@/pages/OverviewPage";
+import { ProfileEditor } from "@/pages/ProfileEditor";
+import { ProfilesPage } from "@/pages/ProfilesPage";
 import { KnowledgePage } from "@/pages/KnowledgePage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { TelemetryPage } from "@/pages/TelemetryPage";
@@ -42,6 +44,8 @@ export function App() {
           <Route path="/missions/:missionId" component={MissionsPage} />
           <Route path="/automations" component={AutomationsPage} />
           <Route path="/channels" component={ChannelsPage} />
+          <Route path="/profiles" component={ProfilesPage} />
+          <Route path="/profiles/:profileId" component={ProfileEditor} />
           <Route path="/nodes" component={NodesPage} />
           <Route path="/nodes/:nodeId" component={NodeDetailPage} />
           <Route path="/models" component={ModelsPage} />

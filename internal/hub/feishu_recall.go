@@ -306,7 +306,7 @@ func settleRecalled(ctx context.Context, h *Hub, message string) error {
 	}
 	var p OutboxPayload
 	_ = json.Unmarshal([]byte(row.PayloadJSON), &p)
-	return followOffer(ctx, h, d.Item.ThreadID, OutboxPayload{ChatID: p.ChatID, ChatType: p.ChatType, Card: card, Recalled: message})
+	return followOffer(ctx, h, d.Item.ThreadID, OutboxPayload{BotScope: p.BotScope, OwnerScope: p.OwnerScope, ChatID: p.ChatID, ChatType: p.ChatType, Card: card, Recalled: message})
 }
 
 // notTakenBack is for what went out together with other words. Whether these are
@@ -335,8 +335,9 @@ func followOffer(ctx context.Context, h *Hub, tid domain.ThreadID, p OutboxPaylo
 }
 
 // stopRecalled stops the work of a message that was taken back, and nothing else
-// in its conversation. The card that offered it goes on to say how the stop goes.
-func stopRecalled(ctx context.Context, h *Hub, event *callback.CardActionTriggerEvent, tid domain.ThreadID) *callback.CardActionTriggerResponse {
+// in its conversation. The card that offered it, in the chat of route, goes on to
+// say how the stop goes.
+func stopRecalled(ctx context.Context, h *Hub, route OutboxPayload, event *callback.CardActionTriggerEvent, tid domain.ThreadID) *callback.CardActionTriggerResponse {
 	message, _ := event.Event.Action.Value["recalled"].(string)
 	if message == "" || event.Event.Context == nil {
 		return stopFromCard(ctx, h, tid)
@@ -350,7 +351,9 @@ func stopRecalled(ctx context.Context, h *Hub, event *callback.CardActionTrigger
 		stops := []feishuStop{{Thread: tid}} // the card says already which one, and its words are gone
 		if now, going := howStopsGo(ctx, h, stops); err == nil && going {
 			text = now
-			err = followOffer(ctx, h, tid, OutboxPayload{ChatID: event.Event.Context.OpenChatID, ChatType: "p2p", Card: event.Event.Context.OpenMessageID, Recalled: message, Stops: stops})
+			offer := route
+			offer.ChatID, offer.Card, offer.Recalled, offer.Stops = event.Event.Context.OpenChatID, event.Event.Context.OpenMessageID, message, stops
+			err = followOffer(ctx, h, tid, offer)
 		}
 		text = cmp.Or(text, say.T("已停止。")) // it ended at this moment
 	}
@@ -358,7 +361,7 @@ func stopRecalled(ctx context.Context, h *Hub, event *callback.CardActionTrigger
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: failureReason(ctx, h, err)}}
 	}
 	resp := &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "info", Content: text}}
-	r := replyTo(ctx, h, OutboxPayload{ChatType: "p2p"})
+	r := replyTo(ctx, h, route)
 	if rich, ok := r.client.(FeishuRichClient); ok {
 		r.target.ThreadID = string(tid)
 		resp.Card = &callback.Card{Type: "raw", Data: feishuTextCard(rich, r.target, text)}

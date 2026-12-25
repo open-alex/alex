@@ -197,10 +197,6 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		h.nativeHandler(w, r)
 		return
 	}
-	if r.URL.Path == "/api/v1/settings/bots" {
-		h.botStatus(w, r)
-		return
-	}
 	if r.URL.Path == "/api/v1/settings/extensions" {
 		h.expressionSettings(w, r)
 		return

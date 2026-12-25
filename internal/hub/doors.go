@@ -48,6 +48,7 @@ var (
 	approvalIsHis   = say.Later("只有本人能批准或拒绝，请在网页或飞书里批")
 	feishuIsHis     = say.Later("飞书渠道只有本人能管理")
 	settingsAreHis  = say.Later("设置只有本人能改，请在网页的设置里改")
+	profilesAreHis  = say.Later("请使用本人账号登录 Alex 正式站后管理 profile")
 	ownerOnly       = say.Later("这件事只有本人能做。请用本人网页，或在装着 Alex 的那台设备上用 alex 命令")
 )
 
@@ -75,6 +76,13 @@ var doors = map[string]door{
 	"PUT /api/v1/settings/session-profile":       {who: onlyTheOwner},
 	"POST /api/v1/settings/memories":             {who: onlyTheOwner},
 	"DELETE /api/v1/settings/memories":           {who: onlyTheOwner},
+	"POST /api/v1/profiles":                      {who: onlyTheOwner, say: profilesAreHis},
+	"PUT /api/v1/profiles/{profile}":             {who: onlyTheOwner, say: profilesAreHis},
+	"DELETE /api/v1/profiles/{profile}":          {who: onlyTheOwner, say: profilesAreHis},
+	"POST /api/v1/profiles/{profile}/return":     {who: onlyTheOwner, say: profilesAreHis},
+	"PUT /api/v1/profiles/{profile}/enabled":     {who: onlyTheOwner, say: profilesAreHis},
+	"POST /api/v1/profiles/{profile}/bot":        {who: onlyTheOwner, say: profilesAreHis},
+	"POST /api/v1/profiles/{profile}/bot/{scan}": {who: onlyTheOwner, say: profilesAreHis},
 	"POST /api/v1/progress/seen":                 {who: onlyTheOwner},
 	"POST /api/v1/sessions/{session}/files":      {who: onlyTheOwner, say: say.Later("请在本人网页取文件")}, // it changes nothing, and says which files of an answer are there
 	"POST /api/v1/threads/{thread}/seen":         {who: onlyTheOwner, say: say.Later("只有本人看过才算看过")},

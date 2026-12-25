@@ -64,6 +64,33 @@ func sameInstructions(hash, tools, agentPrompt string, per domain.Persona) bool 
 	})
 }
 
+// voiceOf is how a conversation is talked in. It keeps its own wherever the
+// owner goes on with it, or it would have to begin again each time. One that
+// began with a bot takes on what the profile of that bot has become since.
+// Whom he asks for by name on the page is for that one sentence.
+func voiceOf(ctx context.Context, h *Hub, req SendRequest, asked domain.Persona) (domain.Persona, error) {
+	if req.ThreadID == "" {
+		return asked, nil
+	}
+	th, err := h.store.GetThread(ctx, req.ThreadID)
+	if err != nil || th.PersonaID == "" || th.PersonaID == asked.ID {
+		return asked, err
+	}
+	switch {
+	case req.PersonaName == "" || pageConversation(ctx, h, req, th):
+		return h.store.GetPersona(ctx, th.PersonaID)
+	case req.feishuRoute != nil:
+		return asked, h.store.SetThreadPersona(ctx, th.ID, asked.ID)
+	}
+	return asked, nil
+}
+
+// asksAnother tells whether a request is for somebody else than the owner's own
+// Alex. A bot he writes to is that one too, and only lends it a voice.
+func asksAnother(req SendRequest) bool {
+	return req.AgentName != "" || req.PersonaName != "" && req.feishuRoute == nil
+}
+
 // A connector establishes the binding from the SDK sender, never from message
 // text, a public webhook payload, or the name shown in the Feishu UI.
 func feishuOwnerBinding(cfg domain.FeishuConfig) string {

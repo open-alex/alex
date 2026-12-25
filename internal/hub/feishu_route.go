@@ -344,7 +344,7 @@ func routeFromCard(ctx context.Context, h *Hub, event *callback.CardActionTrigge
 		if err := <-done; err != nil {
 			card = says(say.T("「%s」没办成：%s", label, failureReason(ctx, h, err)))
 		}
-		if rich, ok := h.getFeishuClient(ctx).(FeishuRichClient); ok && question != "" {
+		if rich, ok := h.botClient(ctx, w.Feishu.BotScope).(FeishuRichClient); ok && question != "" {
 			_ = rich.PatchCard(ctx, question, card)
 		}
 	}()

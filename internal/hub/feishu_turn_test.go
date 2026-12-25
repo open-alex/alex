@@ -182,7 +182,7 @@ func TestFeishuShowsAnAnswerThatCameBeforeItsCard(t *testing.T) {
 			showProcess(t, h, card)
 			ctx, cfg := t.Context(), h.GetFeishuConfig(t.Context())
 			ev := FeishuInboundEvent{MessageID: "om_a", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "整理值班手册", ownerBinding: feishuOwnerBinding(cfg)}
-			reply, err := takeFeishuReply(ctx, h, cfg, ev)
+			reply, err := takeFeishuReply(ctx, h, cfg, feishuOwnerBinding(cfg), ev)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -240,7 +240,7 @@ func TestFeishuCardFindsWhoeverTookOver(t *testing.T) {
 				}
 				ctx, cfg := t.Context(), h.GetFeishuConfig(t.Context())
 				ev := FeishuInboundEvent{MessageID: "om_a", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "整理值班手册", ownerBinding: feishuOwnerBinding(cfg)}
-				reply, err := takeFeishuReply(ctx, h, cfg, ev)
+				reply, err := takeFeishuReply(ctx, h, cfg, feishuOwnerBinding(cfg), ev)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -340,7 +340,7 @@ func TestFeishuCardOfAnAddedWordFindsWhoeverTookOver(t *testing.T) {
 	first := mac.dispatched(1)
 	mac.works(first, "cli-1")
 	ev := FeishuInboundEvent{MessageID: "om_b", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "顺便把日期补全", ownerBinding: feishuOwnerBinding(cfg)}
-	reply, err := takeFeishuReply(ctx, h, cfg, ev)
+	reply, err := takeFeishuReply(ctx, h, cfg, feishuOwnerBinding(cfg), ev)
 	if err != nil {
 		t.Fatal(err)
 	}

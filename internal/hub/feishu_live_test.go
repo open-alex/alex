@@ -28,7 +28,8 @@ type mockFeishuCall struct {
 	Path   string
 	Query  string
 	Body   string
-	Known  bool // sent before under this number, so it does not show again
+	Known  bool   // sent before under this number, so it does not show again
+	App    string // whose message it is
 }
 
 type mockFeishuOpenAPI struct {
@@ -155,6 +156,7 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			Path:   r.URL.Path,
 			Query:  r.URL.RawQuery,
 			Body:   bodyStr,
+			App:    strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer t_"),
 		})
 		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reactions") {
 			m.rxSeq++ // counted along with the calls, see mark
@@ -176,7 +178,11 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 		}
 		switch {
 		case r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal":
-			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","tenant_access_token":"t_mock_tok","expire":7200}`))
+			var in struct {
+				App string `json:"app_id"`
+			}
+			_ = json.Unmarshal(raw, &in)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "msg": "ok", "tenant_access_token": "t_" + in.App, "expire": 7200})
 
 		case r.URL.Path == "/open-apis/bot/v3/info" && m.botInfoFail:
 			w.WriteHeader(http.StatusBadGateway)
@@ -423,6 +429,11 @@ func openFeishuGroup(t *testing.T, h *Hub, chatID string) {
 func setupFeishuLiveHub(t *testing.T, mock *mockFeishuOpenAPI, showProcess bool) (*Hub, *OpenLarkFeishuClient) {
 	t.Helper()
 	return setupFeishuHubWithDispatch(t, mock, showProcess, nil)
+}
+
+// handleFeishuCardAction is a tap on a card of the main bot.
+func (h *Hub) handleFeishuCardAction(ctx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
+	return h.handleFeishuCardActionWithBudget(ctx, nil, event, defaultFeishuCardActionSyncBudget)
 }
 
 func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProcess bool, dispatch chan<- protocol.DispatchCommandParams) (*Hub, *OpenLarkFeishuClient) {
@@ -966,7 +977,7 @@ func TestFeishuLiveSlowApprovalCallbackDoesNotCancelAsyncPatch(t *testing.T) {
 		t.Fatal("expected attached nod_test connection")
 	}
 	nc.wmu.Lock()
-	resp, err := h.handleFeishuCardActionWithBudget(ctx, &callback.CardActionTriggerEvent{
+	resp, err := h.handleFeishuCardActionWithBudget(ctx, nil, &callback.CardActionTriggerEvent{
 		Event: &callback.CardActionTriggerRequest{
 			Operator: &callback.Operator{OpenID: "ou_owner"},
 			Action:   &callback.CallBackAction{Value: map[string]any{"action": "approval_resolve", "approval_id": "apr_slow_1", "decision": "approve"}},
