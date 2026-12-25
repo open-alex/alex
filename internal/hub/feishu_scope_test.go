@@ -420,7 +420,7 @@ func TestFeishuSettingsAreForTheOwnerAlone(t *testing.T) {
 				{"POST", "start", ""},
 				{"POST", "stop", ""},
 				{"POST", "register/start", "{}"},
-				{"GET", "register/sess_x", ""},
+				{"POST", "register/sess_x", "{}"},
 				{"POST", "test", "{}"},
 				{"POST", "test-message", ""},
 				{"POST", "webhook", `{"message_id":"om_x","chat_id":"oc_dm","chat_type":"p2p","sender_id":"ou_me","msg_type":"text","text":"/process on"}`},
