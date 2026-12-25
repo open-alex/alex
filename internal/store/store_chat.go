@@ -45,10 +45,14 @@ func (s *Store) UpsertChat(ctx context.Context, c domain.Chat) (domain.Chat, err
 }
 
 func (s *Store) CreateThread(ctx context.Context, th domain.Thread, from Origin) (domain.Thread, error) {
-	return createThread(ctx, s.writer, th, from)
+	err := s.inOneGo(ctx, func(tx *sql.Tx) (err error) {
+		th, err = createThread(ctx, tx, th, from)
+		return err
+	})
+	return th, err
 }
 
-func createThread(ctx context.Context, db messageWriter, th domain.Thread, from Origin) (domain.Thread, error) {
+func createThread(ctx context.Context, db topicWriter, th domain.Thread, from Origin) (domain.Thread, error) {
 	if from.By == "" {
 		return th, errNoOrigin
 	}
@@ -68,12 +72,16 @@ func createThread(ctx context.Context, db messageWriter, th domain.Thread, from 
 	if th.SlotState == "" {
 		th.SlotState = domain.SlotIdle
 	}
-	_, err := db.ExecContext(ctx,
-		`INSERT INTO threads(id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at, begun_by, came_from)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	topic, by, err := home(ctx, db, th, from.From)
+	if err != nil {
+		return th, err
+	}
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO threads(id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at, begun_by, came_from, topic_id, topic_by)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		string(th.ID), string(th.ChatID), string(th.AgentID), string(th.PersonaID), string(th.MissionID),
 		string(th.TargetNodeID), string(th.WorkdirID), th.Title, th.Status, string(th.SlotState), th.QueueRank,
-		th.CreatedAt.UTC().Format(time.RFC3339Nano), th.UpdatedAt.UTC().Format(time.RFC3339Nano), from.By, from.From,
+		th.CreatedAt.UTC().Format(time.RFC3339Nano), th.UpdatedAt.UTC().Format(time.RFC3339Nano), from.By, from.From, topic, by,
 	)
 	return th, err
 }
@@ -693,10 +701,18 @@ func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, lim
 
 // LinkMissionThread changes organization only. Never take a thread from an open
 // mission or update its recency (Feishu uses that to select a warm thread).
-func (s *Store) LinkMissionThread(ctx context.Context, mid domain.MissionID, tid domain.ThreadID) (bool, error) {
-	return linkMissionThread(ctx, s.writer, mid, tid)
+func (s *Store) LinkMissionThread(ctx context.Context, mid domain.MissionID, tid domain.ThreadID) (ok bool, err error) {
+	err = s.inOneGo(ctx, func(tx *sql.Tx) error {
+		ok, err = linkMissionThread(ctx, tx, mid, tid)
+		return err
+	})
+	return ok, err
 }
-func linkMissionThread(ctx context.Context, db messageWriter, mid domain.MissionID, tid domain.ThreadID) (bool, error) {
+func linkMissionThread(ctx context.Context, db topicWriter, mid domain.MissionID, tid domain.ThreadID) (bool, error) {
+	was, err := goalOf(ctx, db, tid)
+	if err != nil {
+		return false, err
+	}
 	r, err := db.ExecContext(ctx, `UPDATE threads SET mission_id=?
  WHERE id=? AND (mission_id=? OR (slot_state IN ('idle','released') AND (mission_id='' OR EXISTS(SELECT 1 FROM missions WHERE id=threads.mission_id AND status IN ('archived','completed')))))
  AND EXISTS(SELECT 1 FROM missions WHERE id=? AND agent_id=threads.agent_id AND status NOT IN ('archived','completed'))
@@ -704,8 +720,10 @@ func linkMissionThread(ctx context.Context, db messageWriter, mid domain.Mission
 	if err != nil {
 		return false, err
 	}
-	n, err := r.RowsAffected()
-	return n == 1, err
+	if n, err := r.RowsAffected(); n != 1 {
+		return false, err
+	}
+	return true, joinGoal(ctx, db, was, mid, tid)
 }
 
 // ListMissionThreads includes the conversations that went on to something else

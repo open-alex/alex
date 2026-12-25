@@ -313,6 +313,20 @@ CREATE TABLE IF NOT EXISTS routes (
 	waiting TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS topic_moves (
+	change TEXT NOT NULL,
+	at TEXT NOT NULL,
+	thread_id TEXT NOT NULL,
+	from_topic TEXT NOT NULL,
+	from_by TEXT NOT NULL,
+	to_topic TEXT NOT NULL,
+	to_by TEXT NOT NULL,
+	sure REAL NOT NULL DEFAULT 0,
+	among TEXT NOT NULL DEFAULT '',
+	undone_at TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (change, thread_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_routes_message ON routes(message_key);
 CREATE INDEX IF NOT EXISTS idx_threads_chat ON threads(chat_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_thread ON sessions(thread_id, updated_at DESC);
@@ -450,6 +464,9 @@ UPDATE approvals SET heard_at=resolved_at WHERE resolved_at IS NOT NULL AND NOT 
  EXISTS (SELECT 1 FROM sessions s WHERE s.id=approvals.session_id AND s.status='waiting_approval')
  AND resolved_at>=(SELECT max(n.created_at) FROM approvals n WHERE n.session_id=approvals.session_id))`},
 		{"threads", "archived_at", `ALTER TABLE threads ADD COLUMN archived_at TEXT NOT NULL DEFAULT ''`},
+		{"threads", "topic_id", `ALTER TABLE threads ADD COLUMN topic_id TEXT NOT NULL DEFAULT '';
+CREATE INDEX idx_threads_topic ON threads(topic_id)`},
+		{"threads", "topic_by", `ALTER TABLE threads ADD COLUMN topic_by TEXT NOT NULL DEFAULT ''`},
 	}
 	for _, m := range migrations {
 		if err := s.ensureColumn(ctx, m.table, m.col, m.ddl); err != nil {
@@ -524,6 +541,9 @@ END`); err != nil {
 	}
 	if err := s.migrateGroups(ctx); err != nil {
 		return err
+	}
+	if err := s.settleTopics(ctx); err != nil {
+		return fmt.Errorf("sort conversations by topic: %w", err)
 	}
 	return s.migrateInstructions(ctx)
 }

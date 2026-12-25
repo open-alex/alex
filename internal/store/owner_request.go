@@ -230,6 +230,10 @@ func (s *Store) LinkRunningTurn(ctx context.Context, mid domain.MissionID, tid d
 }
 
 func linkRunningTurn(ctx context.Context, tx *sql.Tx, mid domain.MissionID, tid domain.ThreadID, command, scope string) error {
+	was, err := goalOf(ctx, tx, tid)
+	if err != nil {
+		return err
+	}
 	r, err := tx.ExecContext(ctx, `UPDATE threads SET mission_id=?1 WHERE id=?2 AND (mission_id IN ('',?1) OR EXISTS(SELECT 1 FROM missions WHERE id=threads.mission_id AND status IN ('archived','completed')))
  AND EXISTS(SELECT 1 FROM missions WHERE id=?1 AND agent_id=threads.agent_id AND status NOT IN ('archived','completed'))
  AND EXISTS(SELECT 1 FROM chats WHERE id=threads.chat_id AND trust_domain='owner')`, string(mid), string(tid))
@@ -238,6 +242,9 @@ func linkRunningTurn(ctx context.Context, tx *sql.Tx, mid domain.MissionID, tid 
 	}
 	if n, _ := r.RowsAffected(); n != 1 {
 		return say.Errorf("这条对话已经属于另一个事项")
+	}
+	if err := joinGoal(ctx, tx, was, mid, tid); err != nil {
+		return err
 	}
 	if command == "" {
 		return nil
