@@ -3,10 +3,13 @@ package hub
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 
@@ -112,11 +115,23 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 }
 
 // inDefaultProject opens a new conversation of the owner's in the default
-// project, unless they said where. A conversation that goes on stays where it is.
+// project, unless they said where. A conversation that goes on stays where it is,
+// except for one that only looked back so far: what comes out of that is work in a
+// project like any other, which is checked and committed.
 // See placing for when the project's device cannot take it.
 func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
-	if req.ThreadID != "" || !ownWords(ctx, h, *req) || req.missionItemID != "" || asksAnother(*req) {
+	if !ownWords(ctx, h, *req) || req.missionItemID != "" || asksAnother(*req) {
 		return nil
+	}
+	goesOn := req.ThreadID != ""
+	if goesOn {
+		last, only, err := onlyLookedBack(ctx, h, req.ThreadID)
+		if err != nil || !only {
+			return err
+		}
+		if nodeNamed(ctx, h, req.NodeName) == last { // the page says it with every sentence
+			req.NodeName = ""
+		}
 	}
 	if tier := tierOf(ctx, h, *req); tier == domain.PermPlan || tier == domain.PermBypass || req.CWD != "" && req.CWD != "." || req.ProjectID != "" {
 		return nil
@@ -141,10 +156,24 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 		return nil
 	} else if anyOf(req.Nodes).has(project.NodeID) {
 		req.home = &placing{project: project, named: len(req.ScopeRoots) > 0}
-	} else if holds(ctx, h, project.ID, req.Nodes) { // the device they named has it too
+	} else if !goesOn && holds(ctx, h, project.ID, req.Nodes) { // the device they named has it too
 		req.ProjectID = project.ID
 	}
 	return nil
+}
+
+// onlyLookedBack tells whether a conversation began with a look back, is at rest and has
+// been in no directory yet, and on which device that was.
+func onlyLookedBack(ctx context.Context, h *Hub, tid domain.ThreadID) (on domain.NodeID, only bool, err error) {
+	last, err := h.store.GetLatestSessionByThread(ctx, tid)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (given(last.CWD) != "" || !atRest(h, last)) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	began, err := h.store.ThreadsBegunBy(ctx, decide.Recap)
+	return last.NodeID, began[tid], err
 }
 
 func (h *Hub) boundProject(ctx context.Context, mid domain.MissionID, all []store.HostedProject) (store.HostedProject, bool) {

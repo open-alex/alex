@@ -295,6 +295,14 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     await row.scrollIntoViewIfNeeded();
     expect(await wide(page), "横向溢出").toBeLessThanOrEqual(0);
     await capture(page, "groups");
+    // 发出去才想起来 @，编辑补上：按补上以后的话答一次，再改也不重答。
+    const late = town.asks(app, "退款走哪条", false);
+    town.edits("退款到底走哪条路");
+    await expect.poll(() => under(late), { timeout: 20000 }).toContain("退款到底走哪条路");
+    town.edits("退款究竟走哪条路");
+    const next = town.asks(app, "退款能撤吗");
+    await expect.poll(() => under(next), { timeout: 20000 }).toContain("退款能撤吗");
+    expect(town.posts.filter((p) => p.path.endsWith(`/messages/${late}/reply`))).toHaveLength(1);
     await page.getByText("你的网段 · 没有登记").click();
     await page.getByLabel("一行一个").fill("10.77.0.0/16");
     await button(page, "保存网段").click();

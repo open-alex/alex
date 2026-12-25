@@ -691,7 +691,8 @@ for (const width of [1440, 390])
       await page.unroute("**/api/v1/progress");
       await reread(page);
       await expect(words.or(row)).not.toHaveCount(0);
-      if (await dialog.count()) await expect(words).toHaveValue("");
+      // 窗口关掉了，或者还开着但字已经清空。
+      await expect.poll(() => words.evaluateAll((all) => all.map((one) => one.value).join(""))).toBe("");
       await page.waitForTimeout(1000);
       expect(await heard(request, id, "目录也更新一下")).toBe(1);
       // 没等到回音就刷新了，回来再点开。

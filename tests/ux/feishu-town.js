@@ -9,7 +9,7 @@ import { expect } from "@playwright/test";
 // line of each bot open, as the real one does.
 export async function feishuTown() {
   let ids = 0;
-  const town = { waiting: new Set(), lines: new Map(), refused: new Set(), told: "", posts: [] };
+  const town = { waiting: new Set(), lines: new Map(), refused: new Set(), told: "", posts: [], said: [] };
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const part of req) body += part;
@@ -33,7 +33,7 @@ export async function feishuTown() {
     }
     if (at.pathname.endsWith("/tenant_access_token/internal")) return answer({ code: 0, tenant_access_token: "made-up", expire: 7200 });
     if (at.pathname.endsWith("/bot/v3/info")) return answer({ code: 0, bot: { open_id: "ou_bot" } });
-    if (req.method === "GET") return answer({ code: 0, data: { items: [] } });
+    if (req.method === "GET") return answer({ code: 0, data: { items: at.pathname.endsWith("/im/v1/messages") ? town.said : [] } });
     town.told += body + "\n";
     if (at.pathname.includes("/messages")) town.posts.push({ path: at.pathname, body });
     const id = "new_" + ++ids;
@@ -59,15 +59,19 @@ export async function feishuTown() {
     });
   };
   // Somebody mentions the bot in the group. It answers the number of the message.
-  town.asks = (app, text) => {
-    const message_id = "om_" + ++ids;
+  // Without the mention it is just something said there.
+  town.asks = (app, text, mentions = true) => {
+    const message_id = "om_" + ++ids, create_time = String(Date.now());
+    town.said.unshift({ message_id, create_time, chat_id: "oc_ops", msg_type: "text", sender: { id: "ou_colleague", id_type: "open_id", sender_type: "user" }, body: { content: JSON.stringify({ text }) } });
     town.happens(app, "im.message.receive_v1", {
       sender: { sender_type: "user", sender_id: { open_id: "ou_colleague" } },
-      message: { message_id, chat_id: "oc_ops", chat_type: "group", message_type: "text", content: JSON.stringify({ text: "@_user_1 " + text }),
-        mentions: [{ key: "@_user_1", name: "bot", id: { open_id: "ou_bot" } }] },
+      message: { message_id, create_time, chat_id: "oc_ops", chat_type: "group", message_type: "text", content: JSON.stringify({ text: (mentions ? "@_user_1 " : "") + text }),
+        mentions: mentions ? [{ key: "@_user_1", name: "bot", id: { open_id: "ou_bot" } }] : [] },
     });
     return message_id;
   };
+  // Somebody puts the mention into the message he sent last. Feishu tells nobody.
+  town.edits = (text) => Object.assign(town.said[0], { updated: true, body: { content: JSON.stringify({ text: "@_user_1 " + text }) }, mentions: [{ key: "@_user_1", name: "bot", id: "ou_bot", id_type: "open_id" }] });
   // Puts an event on the line of one bot: a protobuf frame around it, in one websocket frame.
   town.happens = (app, event_type, what) => {
     const id = "ev_" + ++ids;

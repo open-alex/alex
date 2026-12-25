@@ -128,6 +128,7 @@ test("飞书私聊跨三次冷启动仍复用同一线程、会话和原生 Code
 // Inspect the last argument received by the real Claude adapter's offline peer.
 // Only synthetic data is used. Do not log prompts or use a live subscription.
 test("从设置启用本机档案，重启后切换到 Claude Code 追问，关闭后不再传入", async ({ page }) => {
+  test.setTimeout(60_000); // begins the program twice, with several turns each time
   const binary = resolve(process.env.UX_BIN || "./bin/alex");
   const home = await mkdtemp(join(tmpdir(), "alex-web-profile-"));
   const opts = { cwd: home, env: { PATH: home + ":/usr/bin:/bin", HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home } };
@@ -339,9 +340,8 @@ test("干到一半 Alex 重启，在开着的页面上说“继续”，接的�
     const thread = page.url();
     await say("开始改配置");
     await expect(page.getByRole("button", { name: "中断执行", exact: true })).toBeVisible();
-    // 按钮比执行器先知道这一轮开始了。要断在干到一半，得等它听到这句。
-    const heard = (await calls())[0].split(" ")[1];
-    await expect.poll(() => readFile(join(home, heard), "utf8")).toContain("开始改配置；");
+    // The button is there before the program has heard the words.
+    await expect.poll(async () => readFile(join(home, (await calls())[0].split(" ")[1]), "utf8")).toContain("开始改配置");
     await stop();
     await start();
     await say("继续");

@@ -37,6 +37,7 @@ type saying struct {
 	id, chat, kind, who, text  string
 	root, topic, quotes, type_ string
 	silent                     bool // mentions nobody
+	sent                       time.Time
 }
 
 func newGroupTown(t *testing.T, answer func(protocol.OutsiderParams) protocol.OutsiderResult) *groupTown {
@@ -75,7 +76,7 @@ func (g *groupTown) ask(a saying) string {
 	a.id, a.who, a.kind = cmp.Or(a.id, fmt.Sprint("om_q", g.n)), cmp.Or(a.who, "ou_colleague"), cmp.Or(a.kind, "group")
 	content, _ := json.Marshal(map[string]string{"text": "@_user_1 " + a.text})
 	said := map[string]any{"message_id": a.id, "chat_id": cmp.Or(a.chat, "oc_release"), "chat_type": a.kind, "message_type": cmp.Or(a.type_, "text"), "content": string(content),
-		"root_id": a.root, "parent_id": cmp.Or(a.quotes, a.root), "thread_id": a.topic}
+		"root_id": a.root, "parent_id": cmp.Or(a.quotes, a.root), "thread_id": a.topic, "create_time": fmt.Sprint(cmp.Or(a.sent, time.Now()).UnixMilli())}
 	if !a.silent {
 		said["mentions"] = []any{map[string]any{"key": "@_user_1", "name": "bot", "id": map[string]any{"open_id": "ou_bot_1"}}}
 	}
