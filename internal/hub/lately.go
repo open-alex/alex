@@ -40,7 +40,7 @@ func lately(ctx context.Context, h *Hub, th domain.Thread, limit int) string {
 	}
 	var said []sentence
 	for _, m := range matters {
-		if m.chat.Channel == "trigger" || slices.ContainsFunc(m.threads, func(in recappedThread) bool { return !onlyHis(ctx, h, in.ID) }) {
+		if slices.ContainsFunc(m.threads, func(in recappedThread) bool { return !onlyHis(ctx, h, in.ID) }) {
 			continue
 		}
 		for i, l := range m.words {

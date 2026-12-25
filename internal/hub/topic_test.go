@@ -347,3 +347,75 @@ func TestLookingBackGoesByMatters(t *testing.T) {
 		t.Fatalf("%v", rows)
 	}
 }
+
+// Nothing of a matter that failed, still goes on or waits for him is left out, how
+// many conversations it may have. What came to its end is counted.
+func TestLookingBackLeavesOutNothingUnfinished(t *testing.T) {
+	h, mac := ownerDesk(t)
+	broke := chat(t, h, "整理手册", withCC(nil)).ThreadID
+	mac.fails(mac.dispatched(1), domain.ErrProtocol, "exit 1")
+	waits := chat(t, h, "要批准的", withCC(nil)).ThreadID
+	mac.asksLate(mac.dispatched(2).SessionID, "apr_1")
+	list := []domain.ThreadID{broke, waits}
+	for i := 3; i <= 9; i++ {
+		list = append(list, chat(t, h, fmt.Sprintf("第%d条", i), withCC(nil)).ThreadID)
+		mac.answers(mac.dispatched(i), "好了。")
+	}
+	chat(t, h, "随便问问", withCC(nil))
+	for _, id := range list[1:] {
+		puts(t, h, "PUT", "threads/"+string(id)+"/topic", map[string]any{"with": broke})
+	}
+	_, rows := looksBack(t, h, mac.dispatched(10), map[string]any{"from": h.now().Local().Format(time.DateOnly)})
+	if len(rows) != 1 {
+		t.Fatalf("%v", rows)
+	}
+	others, _ := rows[0]["same_matter"].([]any)
+	if len(others) != 5 || rows[0]["same_matter_left_out"] != "同一件事还有 3 条更早的对话没有列出，都已经结束" {
+		t.Fatalf("%d of them and %v", len(others), rows[0]["same_matter_left_out"])
+	}
+	first, second := others[0].(map[string]any), others[1].(map[string]any)
+	if first["thread_id"] != string(broke) || first["state"] != "等你" || !strings.Contains(fmt.Sprint(first["why"]), "exit 1") || second["thread_id"] != string(waits) || second["state"] != "等你" {
+		t.Errorf("%v\n%v", first, second)
+	}
+}
+
+// A matter is small talk only if all of it is. One that began so may belong to more by
+// now, as what came out of it does.
+func TestAMatterThatBeganWithSmallTalk(t *testing.T) {
+	h, mac := ownerDesk(t)
+	talk := chat(t, h, "今天好累", withCC(nil)).ThreadID
+	mac.answers(mac.dispatched(1), "歇会儿。")
+	book := opened(t, h, mac, 2, "整理手册", talk)
+	chat(t, h, "随便问问", withCC(nil))
+	cmd, today := mac.dispatched(3), map[string]any{"from": h.now().Local().Format(time.DateOnly)}
+	if err := h.store.SaveRoute(t.Context(), store.Route{ID: "rte_talk", At: h.now(), Channel: "web", Message: "x", By: "jev", Choice: decide.Chat, ThreadID: talk}); err != nil {
+		t.Fatal(err)
+	}
+	if _, rows := looksBack(t, h, cmd, today); len(rows) != 1 || rows[0]["about"] != nil {
+		t.Fatalf("%v", rows)
+	}
+	puts(t, h, "DELETE", "threads/"+string(book)+"/topic", nil)
+	if _, rows := looksBack(t, h, cmd, today); len(rows) != 2 || matter(t, rows, "今天好累")["about"] != "闲聊" || matter(t, rows, "整理手册")["about"] != nil {
+		t.Fatalf("%v", rows)
+	}
+}
+
+// What he said is told to a new conversation though a schedule was the last to speak in
+// the same matter. What he said to the schedule itself is not, as before.
+func TestAMatterIsNotJudgedByOneOfItsConversations(t *testing.T) {
+	h, mac := ownerDesk(t)
+	a := chat(t, h, "整理手册", withCC(nil)).ThreadID
+	mac.answers(mac.dispatched(1), "好了。")
+	tr := scheduled(t, h, "interval", "1h")
+	pressed(t, h, tr.ID)
+	mac.answers(mac.dispatched(2), "服务都正常。")
+	list, _ := h.store.ListThreads(t.Context(), 20)
+	run := list[slices.IndexFunc(list, func(th domain.Thread) bool { return strings.Contains(th.Title, "巡检") })].ID
+	puts(t, h, "PUT", "threads/"+string(a)+"/topic", map[string]any{"with": run})
+	chat(t, h, "磁盘也看一眼", withCC(map[string]string{"thread_id": string(run)}))
+	mac.answers(mac.dispatched(3), "磁盘还有一半。")
+	fresh := chat(t, h, "随便问问", withCC(nil))
+	if heard := lately(t.Context(), h, mustThread(t, h, fresh.ThreadID), latelyLimit); !strings.Contains(heard, "整理手册") || strings.Contains(heard, "磁盘") {
+		t.Errorf("he hears\n%s", heard)
+	}
+}
