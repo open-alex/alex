@@ -189,9 +189,22 @@ func (e Endpoint) askSystemOne(ctx context.Context, q Question) (Answer, error) 
 }
 
 func (e Endpoint) systemOne(ctx context.Context, q Question) (Answer, error) {
-	state, err := json.MarshalIndent(q.State, "", " ")
+	all, err := e.systemOneAll(ctx, []Question{q})
+	a := all.Also[q.name()]
+	a.Input, a.Output = all.Input, all.Output
+	return a, err
+}
+
+// systemOneAll asks questions about one and the same state in one request. The
+// answers are in Also.
+func (e Endpoint) systemOneAll(ctx context.Context, asked []Question) (Answer, error) {
+	state, err := json.MarshalIndent(asked[0].State, "", " ")
 	if err != nil {
 		return Answer{}, err
+	}
+	questions := map[string]any{}
+	for _, q := range asked {
+		questions[q.name()] = map[string]any{"type": "choice", "instructions": q.Ask, "criteria": criteria(q.Options)}
 	}
 	var out struct {
 		Answers map[string]struct {
@@ -204,14 +217,16 @@ func (e Endpoint) systemOne(ctx context.Context, q Question) (Answer, error) {
 			Output int64 `json:"output_tokens"`
 		} `json:"usage"`
 	}
-	questions := map[string]any{q.name(): map[string]any{"type": "choice", "instructions": q.Ask, "criteria": criteria(q.Options)}}
 	if err = e.post(ctx, map[string]any{"model": e.Model, "state": string(state), "questions": questions}, &out); err != nil {
 		return Answer{}, err
 	}
-	got := out.Answers[q.name()]
-	a := Answer{Choice: got.Choice, Sure: got.Confidence, Odds: got.Odds, Input: out.Usage.Input, Output: out.Usage.Output}
-	if p, ok := got.Odds[got.Choice]; ok {
-		a.Sure = p
+	a := Answer{Also: map[string]Answer{}, Input: out.Usage.Input, Output: out.Usage.Output}
+	for name, got := range out.Answers {
+		one := Answer{Choice: got.Choice, Sure: got.Confidence, Odds: got.Odds}
+		if p, ok := got.Odds[got.Choice]; ok {
+			one.Sure = p
+		}
+		a.Also[name] = one
 	}
 	return a, nil
 }
