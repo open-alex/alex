@@ -786,6 +786,9 @@ func TestWorkThatComesOutOfALookBack(t *testing.T) {
 			if res.ThreadID != asked.ThreadID || cmd.CWD != hostedRepo || cmd.ObserveRepo != hostedRepo || !strings.Contains(cmd.LedgerBlock+cmd.UserPrompt, "今天做了什么") {
 				t.Fatalf("%+v\n%+v", res, cmd)
 			}
+			if said := openThread(t, h, asked.ThreadID).said(); !strings.Contains(said, "原因是这件事要到「app」的目录里做") {
+				t.Fatal(said)
+			}
 			mac.answers(cmd, "改好了。")
 			if res = tell(t, h, in, "再加个用例"); res.ThreadID != asked.ThreadID {
 				t.Fatalf("%+v", res)

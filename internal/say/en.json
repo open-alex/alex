@@ -1967,6 +1967,7 @@
   "这件事只有本人能做。请用本人网页，或在装着 Alex 的那台设备上用 alex 命令": "Only the owner can do this. Use your own web page, or the alex command on the device where Alex is installed",
   "这件事已经连着自动登记了 %d 次。要继续得本人再说一声，请现在问他还要不要。": "This has been put off again by itself %d times in a row. To go on, the owner has to ask once more. Ask him now whether he wants to.",
   "这件事改完以后，%s 又被改过，那部分不是这件事改的。": "After this goal was done with it, somebody wrote to %s again. That part is not from this goal.",
+  "这件事要到「%s」的目录里做": "this has to be done in the directory of “%s”",
   "这份 profile 刚刚在别处改过，请看过最新的内容再保存": "This profile was just changed somewhere else. Look at the latest version before you save.",
   "这份 profile 只许用选好的那几台设备，它们都不在了。": "This profile may only use the devices picked for it, and none of them is there any more.",
   "这份 profile 或这一版不在了，请刷新": "This profile or version is gone. Reload the page.",

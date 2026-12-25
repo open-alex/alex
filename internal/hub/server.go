@@ -458,6 +458,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		req.Labels["isolation"] = iso
 	}
 	fresh = cmp.Or(fresh, onToOneThatAsks(ctx, h, &req, priorSess))
+	if p := req.home; priorSess != nil && given(priorSess.CWD) == "" && p != nil && p.project.ID != "" && p.tried == 0 {
+		fresh = cmp.Or(fresh, say.T("这件事要到「%s」的目录里做", p.project.Name))
+	}
 	reqNodeName := strings.TrimSpace(req.NodeName)
 	if strings.EqualFold(reqNodeName, "auto") {
 		reqNodeName = ""
