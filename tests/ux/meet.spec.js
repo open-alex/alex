@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, handedOver } from "./fixture.js";
 import { pair } from "./device.js";
 
 // 互相认识：Alex 先开口，本人点了同意才去看各台设备上的历史对话，本人点了保存才写进档案。
@@ -171,7 +171,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       await page.goto("/c");
       await send(page, "我是谁？[FAKE:NOTE]");
       await expect(page.getByText(/^带来的记录：[^]*我的称呼是小林[^]*改数据库和发消息之前先问我/)).toBeVisible({ timeout: 20_000 });
-      const got = await page.getByText(/^带来的记录：/).innerText();
+      const got = await handedOver(page).innerText();
       expect(got).toContain("阿福");
       expect(got).not.toMatch(/报告一律用中文写|QpLmXz81Vt|13900001234/);
 

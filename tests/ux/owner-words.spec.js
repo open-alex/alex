@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, handedOver } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { asks, looks } from "./tools.js";
 
@@ -222,7 +222,7 @@ test("定好方案后改成询问再问，新会话接得上，对话里写明�
   await page.locator("[data-perm-trigger]").click();
   await page.locator('[data-perm-option="default"]').click();
   await follow(page, "现在到哪了 [FAKE:NOTE]");
-  const answer = page.getByText(/^带来的记录：/);
+  const answer = handedOver(page);
   await expect(answer).toContainText("方案定为 A");
   await expect(answer).not.toContainText("blue-whale");
   await expect(notice).toHaveText("已换新会话，原因是换了权限。最初的要求、改过的文件和最近几轮对话已经带过去。");
@@ -233,7 +233,7 @@ test("定好方案后改成询问再问，新会话接得上，对话里写明�
     await capture(page, "moved-" + width);
   }
   await follow(page, "接着说 [FAKE:NOTE]");
-  await expect(page.getByText(/^带来的记录：/).last()).not.toContainText("方案定为 A");
+  await expect(handedOver(page).last()).not.toContainText("方案定为 A");
   await expect(notice).toHaveCount(1);
 });
 

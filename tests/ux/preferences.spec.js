@@ -1,4 +1,4 @@
-import {settingsSection} from "./fixture.js";
+import {handedOver, settingsSection} from "./fixture.js";
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 
@@ -88,7 +88,7 @@ test.describe("从域名进来", () => {
       await page.goto("/c");
       await page.locator("main textarea").fill("今天做什么？[FAKE:NOTE]");
       await click(page, "发送消息");
-      const heard = page.getByText(/^带来的记录：/);
+      const heard = handedOver(page);
       await expect(heard).toBeVisible();
       return heard;
     };

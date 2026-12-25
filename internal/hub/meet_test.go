@@ -291,8 +291,12 @@ func TestReadingGoesOnWhateverHappensToADevice(t *testing.T) {
 	}
 	mustStop(t, f.h, other.ThreadID, "")
 	f.laptop.killed(other)
+	waitForCondition(t, 5*time.Second, func() bool {
+		return slices.ContainsFunc(f.look().Devices, func(d meetDevice) bool { return d.Thread == other.ThreadID && d.State == "stopped" })
+	}, "the stop to be on record")
 
 	// The Hub is restarted in the middle. The meeting is on record.
+	meetTurn(f.h, "steps") // for good: a program that is gone takes no more steps
 	h := New(f.h.store, f.h.vault, f.h.cfg)
 	f.h = h
 	f.desk.serve(h)

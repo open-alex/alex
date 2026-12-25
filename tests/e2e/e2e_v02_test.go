@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -227,7 +228,16 @@ func TestScenariosV02(t *testing.T) {
 		if len(first) != 1 {
 			t.Fatalf("%d runs side by side", len(first))
 		}
-		sb.WaitThreadStatus(first[0].Thread, "running") // one that is stopped before it begins does not count
+		// One that is stopped before it leaves for its device does not count.
+		left := func(id domain.ThreadID) {
+			t.Helper()
+			for deadline := time.Now().Add(20 * time.Second); !slices.ContainsFunc(runs(), func(r store.TriggerRun) bool { return r.Thread == id && r.Live && !r.Queued }); time.Sleep(30 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("it never left for its device: %+v", runs())
+				}
+			}
+		}
+		left(first[0].Thread)
 		if _, err := sb.Hub.InterruptThread(sb.Ctx, first[0].Thread, "test"); err != nil {
 			t.Fatal(err)
 		}
@@ -238,7 +248,7 @@ func TestScenariosV02(t *testing.T) {
 			}
 			time.Sleep(30 * time.Millisecond)
 		}
-		sb.WaitThreadStatus(after[0].Thread, "running")
+		left(after[0].Thread)
 		if _, err := sb.Hub.InterruptThread(sb.Ctx, after[0].Thread, "test"); err != nil {
 			t.Fatal(err)
 		}
