@@ -2499,6 +2499,10 @@ msgstr "其他机器无法连接 <0>{0}</0>。"
 msgid "其他设置"
 msgstr "其他设置"
 
+#: src/pages/ProfileEditor.tsx
+msgid "内容变了，重新勾一次"
+msgstr "内容变了，重新勾一次"
+
 #. placeholder {0}: profile.revision
 #: src/pages/ProfileEditor.tsx
 msgid "内容和 {0} 版改动记录一起删掉。"
@@ -4793,6 +4797,7 @@ msgstr "已等到"
 msgid "已纠正，旧版仅供追溯"
 msgstr "已纠正，旧版仅供追溯"
 
+#: src/pages/ProfileEditor.tsx
 #: src/pages/ProfilePicks.tsx
 msgid "已经不在了"
 msgstr "已经不在了"
@@ -6408,6 +6413,10 @@ msgstr "新目标"
 #: src/pages/NodeDetailPage.tsx
 msgid "新设备名称"
 msgstr "新设备名称"
+
+#: src/pages/ProfileEditor.tsx
+msgid "新选的先算「会改」，群里用不上。确定它只查，选好后把它标成「只查」。"
+msgstr "新选的先算「会改」，群里用不上。确定它只查，选好后把它标成「只查」。"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "旅程图"
@@ -10641,6 +10650,19 @@ msgstr "重新加载"
 #: src/pages/InstructionCard.tsx
 msgid "重新加载指令"
 msgstr "重新加载指令"
+
+#: src/pages/ProfileEditor.tsx
+msgid "重新勾上"
+msgstr "重新勾上"
+
+#. placeholder {0}: one.name
+#: src/pages/ProfileEditor.tsx
+msgid "重新勾上 {0}"
+msgstr "重新勾上 {0}"
+
+#: src/pages/ProfileEditor.tsx
+msgid "重新勾了变过的资料"
+msgstr "重新勾了变过的资料"
 
 #: src/pages/ProfileBot.tsx
 msgid "重新取二维码"

@@ -169,7 +169,11 @@ async function pick(page, list, names) {
   const dialog = page.getByRole("dialog", { name: list, exact: true });
   for (const name of names) await dialog.getByRole("checkbox", { name }).check();
   await expect(dialog).toBeVisible();
-  if (list === "工具") await expect(dialog.getByRole("checkbox", { name: "drop" })).toHaveCount(0);
+  if (list === "工具") {
+    await expect(dialog.getByRole("checkbox", { name: "drop" })).toHaveCount(0);
+    await expect(dialog).toContainText("新选的先算「会改」，群里用不上");
+    await capture(page, "pick-tools");
+  }
   await button(dialog, "选好了").click();
   await expect(dialog).toHaveCount(0);
 }
@@ -255,14 +259,24 @@ for (const width of [390, 1440]) {
       const tools = page.getByRole("region", { name: "工具", exact: true }).getByRole("listitem");
       await expect(tools.filter({ hasText: "tail" })).toContainText("服务改过它，去掉再选一次");
       await expect(tools.filter({ hasText: "search" })).not.toContainText("服务改过它");
-      await expect(page.getByRole("region", { name: "资料", exact: true })).not.toContainText("已经不在了");
+      // What he picked was the old text. The new one is for the group once he has said so.
+      const docs = page.getByRole("region", { name: "资料", exact: true });
+      await expect(docs).toContainText("内容变了，重新勾一次");
+      await docs.scrollIntoViewIfNeeded();
+      await capture(page, "changed-document");
+      await button(docs, "重新勾上 退款说明").click();
+      await expect(docs).not.toContainText("内容变了");
+      await expect(docs).toContainText("退款说明");
 
       await page.getByLabel("说话方式和规矩").fill("只说一句");
       await page.getByLabel("名字").fill("支付和退款答疑");
       await button(page, "保存").click();
       const history = page.getByRole("region", { name: "改动记录", exact: true });
       await expect(history).toContainText("第 2 版");
-      await expect(history).toContainText("名字、说话方式和规矩");
+      await expect(history).toContainText("名字、说话方式和规矩、重新勾了变过的资料");
+      await page.reload();
+      await expect(docs).toContainText("退款说明");
+      await expect(docs).not.toContainText("内容变了");
       await button(history, "退回第 1 版").click();
       const ask = page.getByRole("alertdialog");
       await expect(ask).toContainText("支付和退款答疑");
@@ -274,6 +288,7 @@ for (const width of [390, 1440]) {
       await expect(history).toContainText("第 3 版");
       await page.reload();
       await whole();
+      await expect(docs).toContainText("内容变了，重新勾一次");
       await expect(card).toContainText("机器人已连上");
       expect(town.scans).toBe(1);
 

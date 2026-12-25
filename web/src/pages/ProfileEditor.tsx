@@ -53,11 +53,13 @@ function inWords(c: ProfileContent): [string, string][] {
 /** 说话方式、工具和资料，不管共用的是哪一半，和谁共用只说一遍。 */
 const sharers = (...both: { style_with: ProfileItem[]; sources_with: ProfileItem[] }[]) => [...new Map(both.flatMap((one) => [...one.style_with, ...one.sources_with]).map((p) => [p.id, p])).values()];
 
-/** 这一版改了和谁共用的话，写成一句。 */
-function sharingChanged(v: ProfileVersion, before: ProfileVersion): string[] {
+/** 改了和谁共用，或者重新勾了变过的资料，各写成一句。 */
+function otherChanges(v: ProfileVersion, before: ProfileVersion): string[] {
+  const names = (one: ProfileVersion) => one.docs.map(byName).join();
   const same = (a: ProfileItem[], b: ProfileItem[]) => a.map(byId).join() === b.map(byId).join();
   return [
     same(v.style_with, before.style_with) ? "" : v.style_with.length ? t`和${quote(v.style_with)}共用说话方式` : t`说话方式不再共用`,
+    names(v) === names(before) && v.docs.map((d) => d.digest).join() !== before.docs.map((d) => d.digest).join() ? t`重新勾了变过的资料` : "",
     same(v.sources_with, before.sources_with) ? "" : v.sources_with.length ? t`和${quote(v.sources_with)}共用工具和资料` : t`工具和资料不再共用`,
   ].filter(Boolean);
 }
@@ -105,7 +107,7 @@ function useChoices() {
     repos: { error: repos.error?.message, choices: repos.data && (repos.data.Groups ?? []).map((g): Choice<ProfileItem> => ({ key: g.ID, label: g.Name, note: g.Remote, value: { id: g.ID, name: g.Name } })) },
     docs: {
       error: docs.error?.message,
-      choices: docs.data?.filter((d) => d.status === "active").map((d): Choice<ProfileItem> => ({ key: d.id, label: d.title, group: d.shared ? t`共享` : (kinds[d.kind] ?? t`文档`), value: { id: d.id, name: d.title } })),
+      choices: docs.data?.filter((d) => d.status === "active").map((d): Choice<ProfileItem> => ({ key: d.id, label: d.title, group: d.shared ? t`共享` : (kinds[d.kind] ?? t`文档`), value: { id: d.id, name: d.title, digest: d.digest } })),
     },
     devices: { error: nodes.error?.message, choices: nodes.data?.map((n): Choice<ProfileItem> => ({ key: n.ID, label: n.Name, note: n.Status === "online" ? t`在线` : t`离线`, value: { id: n.ID, name: n.Name } })) },
     models: { error: nodes.error?.message, choices: nodes.data && [...models.values()] },
@@ -153,7 +155,7 @@ function Versions({ profile, locked }: { profile: ProfileInfo; locked: boolean }
         {versions.error && <p role="alert" className="m-0 text-[12.5px] text-[var(--danger-fg)]">{versions.error.message}</p>}
         <ol className="m-0 flex max-h-[340px] list-none flex-col divide-y divide-[var(--hairline)] overflow-y-auto p-0">
           {list.map((v, i) => {
-            const changed = list[i + 1] ? join([...differs(v, list[i + 1]).map((x) => x.name), ...sharingChanged(v, list[i + 1])]) : t`新建`;
+            const changed = list[i + 1] ? join([...differs(v, list[i + 1]).map((x) => x.name), ...otherChanges(v, list[i + 1])]) : t`新建`;
             return (
               <li key={v.revision} className="flex items-center gap-2 py-2 text-[12.5px]">
                 <div className="min-w-0 flex-1">
@@ -264,8 +266,9 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
   const set = (patch: Partial<ProfileDraft>) => { save.reset(); setEdit({ ...v, ...patch }); };
   const save = useMutation({
     mutationFn: async () => {
-      const docs = there.entries ? v.docs.map((d) => ({ ...d, id: current(there.entries!, d.id) })) : v.docs;
-      const draft = { ...v, docs };
+      const now = new Map(there.docs.choices?.map((c) => [c.key, c.value]));
+      const same = (d: ProfileItem) => { const one = there.entries && now.get(current(there.entries, d.id)); return one?.digest === d.digest ? one : undefined; };
+      const draft = { ...v, docs: v.docs.map((d) => same(d) ?? d) };
       if (profile) return qc.setQueryData(["profiles"], await profilesApi.save(profile.id, draft));
       const { id } = await profilesApi.create(draft);
       await qc.invalidateQueries({ queryKey: ["profiles"] });
@@ -333,6 +336,7 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
                   {sourcesWith.length > 0 && <p className={quiet}>{t`和${quote(sourcesWith)}共用，这里一改，对方也变。`}</p>}
                   <Picks
                     {...there.tools} title={t({ message: "工具", context: "几个" })} hint={t`只能从你已经允许的里面选。在群里只用得上标成只查的。`}
+                    note={t`新选的先算「会改」，群里用不上。确定它只查，选好后把它标成「只查」。`}
                     picked={sources.tools} readOnly={!!sourcesFrom} keyOf={toolKey} nameOf={toolName}
                     nothing={<Trans>还没有允许过的工具，先到<Link href="/settings?section=mcp">设置</Link>里接上服务。</Trans>}
                     stale={(one, now) => (!now ? t`已经不能用了` : now.digest !== one.digest ? t`服务改过它，去掉再选一次` : "")}
@@ -354,6 +358,8 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
                   <Picks
                     {...there.docs} title={t`资料`} picked={sources.docs} readOnly={!!sourcesFrom} nameOf={byName}
                     keyOf={(d) => (there.entries ? current(there.entries, d.id) : d.id)}
+                    stale={(one, now) => (!now ? t`已经不在了` : now.digest !== one.digest ? t`内容变了，重新勾一次` : "")}
+                    extra={(one, put, now) => now && now.digest !== one.digest && <Button size="sm" variant="secondary" aria-label={t`重新勾上 ${one.name}`} onClick={() => put(now)}>{t`重新勾上`}</Button>}
                     nothing={<Trans>还没有资料，先到<Link href="/knowledge">知识库</Link>里添。</Trans>}
                     onChange={(docs) => set({ docs })}
                   />

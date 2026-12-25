@@ -26,6 +26,21 @@ func groupTools(ctx context.Context, h *Hub, p domain.Profile) (tools []string) 
 	return tools
 }
 
+// groupShelf is what an answer in a group may be looked up in, as sag2.Shelf
+// tells it. A document that was changed after the owner had picked it is out
+// until he picks it again.
+func groupShelf(ctx context.Context, h *Hub, agent domain.AgentID, p domain.Profile) (docs []string, state string, err error) {
+	idx := h.gateway.sag2()
+	if idx == nil {
+		return nil, "", nil
+	}
+	picked := map[string]string{}
+	for _, d := range p.Docs {
+		picked[d.ID] = d.Digest
+	}
+	return idx.Shelf(ctx, string(agent), picked)
+}
+
 // picked finds what the owner picked for a profile, if it only looks things up,
 // has not changed since, and he still allows it.
 func (v connections) picked(t domain.ProfileTool) *connector.Tool {
@@ -48,9 +63,9 @@ func groupTool(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 	if j == nil || !slices.Contains(groupTools(ctx, h, j.profile), tool) || len(raw) > 32768 || scrub(string(raw)) != string(raw) {
 		return nil, refused
 	}
-	var docs []string
-	for _, d := range j.profile.Docs {
-		docs = append(docs, d.ID)
+	docs, _, err := groupShelf(ctx, h, th.AgentID, j.profile)
+	if err != nil {
+		return nil, err
 	}
 	idx := h.gateway.sag2()
 	switch tool {

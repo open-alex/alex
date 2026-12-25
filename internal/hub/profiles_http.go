@@ -109,7 +109,7 @@ func checkProfile(ctx context.Context, h *Hub, id string, in *store.ProfileSave)
 	if err = checkPicks(in.Skills, before.Skills, there.Skills, self, self); err != nil {
 		return err
 	}
-	itemKey, itemName := func(i domain.ProfileItem) string { return i.ID }, func(i domain.ProfileItem) string { return i.Name }
+	itemKey, itemName := func(i domain.ProfileItem) string { return i.ID + "\x00" + i.Digest }, func(i domain.ProfileItem) string { return i.Name }
 	for _, l := range [][3][]domain.ProfileItem{{in.Repos, before.Repos, there.Repos}, {in.Docs, before.Docs, there.Docs}, {in.Devices, before.Devices, there.Devices}} {
 		if err = checkPicks(l[0], l[1], l[2], itemKey, itemName); err != nil {
 			return err
@@ -171,7 +171,7 @@ func profileChoices(ctx context.Context, h *Hub) (domain.ProfileContent, error) 
 		}
 		for _, d := range docs {
 			if d.Status == "active" {
-				c.Docs = append(c.Docs, domain.ProfileItem{ID: d.ID, Name: d.Title})
+				c.Docs = append(c.Docs, domain.ProfileItem{ID: d.ID, Name: d.Title, Digest: d.Digest})
 			}
 		}
 	}

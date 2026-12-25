@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,6 +47,16 @@ func (g *groupTown) shelf() (private, picked, public string) {
 	return put("发布的私事", "MARK-PRIVATE 发布那天本人要去面试", domain.VisibilityPrivate),
 		put("发布手册", "MARK-PICKED 发布分三批，第二批卡住就回退", domain.VisibilityPrivate),
 		put("发布窗口", "MARK-PUBLIC 发布窗口是周二和周四", domain.VisibilityExternalSafe)
+}
+
+// doc is a document as the owner picks it today.
+func (g *groupTown) doc(id string) domain.ProfileItem {
+	g.t.Helper()
+	doc, err := g.h.gateway.sag2().ReadDoc(g.t.Context(), id, domain.VisibilityPrivate)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	return domain.ProfileItem{ID: id, Name: doc.Title, Digest: doc.Digest()}
 }
 
 func (g *groupTown) profileWith(change func(*domain.ProfileContent)) {
@@ -98,7 +109,7 @@ func TestAGroupReachesOnlyWhatIsPicked(t *testing.T) {
 		return domain.ProfileTool{Service: "board", Tool: name, Digest: c.tool(name).Digest, Changes: changes}
 	}
 	g.profileWith(func(c *domain.ProfileContent) {
-		c.Docs = []domain.ProfileItem{{ID: picked, Name: "发布手册"}}
+		c.Docs = []domain.ProfileItem{g.doc(picked)}
 		c.Tools = []domain.ProfileTool{tool("status", false), tool("restart", true)}
 	})
 	g.ask(saying{text: "发布到哪了"})
@@ -167,6 +178,113 @@ func TestAGroupReachesOnlyWhatIsPicked(t *testing.T) {
 	}
 }
 
+// The owner takes something back in the middle of a topic. The next question in
+// it goes to an executor that has never seen it.
+func TestWhatIsTakenBackIsForgotten(t *testing.T) {
+	g := newGroupTown(t, repeats)
+	private, picked, public := g.shelf()
+	h, idx := g.h, g.h.gateway.sag2()
+	seen := repositoryState{Nodes: []repositoryNode{{Node: g.mac.id, Data: protocol.RepositoryInventory{Copies: []protocol.RepositoryIdentity{{Path: "/w/release", Main: "/w/release"}}}}}}
+	raw, _ := json.Marshal(seen)
+	if err := h.store.SetSystemState(t.Context(), mapKey, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	repo := domain.ProfileItem{ID: seen.groups()[0].ID, Name: "release"}
+	g.profileWith(func(c *domain.ProfileContent) {
+		c.Docs, c.Repos = []domain.ProfileItem{g.doc(picked), g.doc(private)}, []domain.ProfileItem{repo}
+	})
+	first := g.ask(saying{text: "发布手册怎么说"})
+	g.comesTo(first, domain.AskAnswered)
+	n := 1
+	next := func(what string, anew bool) {
+		t.Helper()
+		n++
+		g.comesTo(g.ask(saying{text: fmt.Sprintf("再说一遍 %d", n), root: first}), domain.AskAnswered)
+		if q := g.question(n); (q.Turn.ResumeRef == "") != anew || !strings.Contains(q.Before, "发布手册怎么说") {
+			t.Errorf("%s: goes on in %q, told %q", what, q.Turn.ResumeRef, q.Before)
+		}
+	}
+	next("nothing happened", false)
+	g.profileWith(func(c *domain.ProfileContent) { c.Docs = c.Docs[:1] })
+	next("a document is off the list", true)
+	next("nothing more", false)
+	g.profileWith(func(c *domain.ProfileContent) { c.Repos = nil })
+	next("a repository is off the list", true)
+	list, err := idx.Inventory(t.Context(), "shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range list {
+		if e.ID == public {
+			err = idx.Publish(t.Context(), "shared", e.ID, e.Version, false)
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	next("something public is private again", true)
+	next("nothing more", false)
+}
+
+// What the owner picked was one text. Other words under the same number are not
+// read out to a group before he has seen them.
+func TestAPickedDocumentIsOutOnceItChanges(t *testing.T) {
+	begun, goOn := make(chan protocol.OutsiderParams), make(chan struct{})
+	g := newGroupTown(t, func(q protocol.OutsiderParams) protocol.OutsiderResult {
+		begun <- q
+		<-goOn
+		return repeats(q)
+	})
+	h := g.h
+	_, picked, _ := g.shelf()
+	g.profileWith(func(c *domain.ProfileContent) { c.Docs = []domain.ProfileItem{g.doc(picked)} })
+	reads := func() (out string) {
+		t.Helper()
+		id := g.ask(saying{text: "手册怎么说"})
+		q := soon(t, begun)
+		for tool, args := range map[string]string{"alex_kb_search": `{"query":"发布 三批 薪资"}`, "alex_kb_read": `{"doc_id":"` + picked + `"}`} {
+			got := h.gateway.Handle(t.Context(), protocol.MCPProxyRequest{SessionID: q.Turn.SessionID, NodeID: g.mac.id, ToolName: tool, Arguments: json.RawMessage(args)})
+			out += string(got.Result) + got.Reason
+		}
+		goOn <- struct{}{}
+		g.under(id)
+		return out
+	}
+	if got := reads(); strings.Count(got, "MARK-PICKED") != 2 {
+		t.Fatalf("before: %s", got)
+	}
+	doc, err := h.gateway.sag2().ReadDoc(t.Context(), picked, domain.VisibilityPrivate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Body = "MARK-PICKED 发布分三批。薪资方案也写在这里"
+	if _, _, err = h.gateway.sag2().WriteDoc(t.Context(), doc, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := reads(); strings.Contains(got, "MARK-PICKED") {
+		t.Errorf("the group reads what he has not seen: %s", got)
+	}
+	// Picked again as it is now, not as it was.
+	saved, err := h.store.GetProfile(t.Context(), g.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := domain.ProfileItem{ID: picked, Name: "发布手册", Digest: "made up"}
+	in := store.ProfileSave{ProfileContent: saved.ProfileContent}
+	in.Docs = []domain.ProfileItem{made}
+	if err = checkProfile(t.Context(), h, g.id, &in); err == nil {
+		t.Error("a text that never was can be picked")
+	}
+	in.Docs = []domain.ProfileItem{g.doc(picked)}
+	if err = checkProfile(t.Context(), h, g.id, &in); err != nil {
+		t.Error(err)
+	}
+	g.profileWith(func(c *domain.ProfileContent) { c.Docs = in.Docs })
+	if got := reads(); strings.Count(got, "薪资方案") < 2 {
+		t.Errorf("after he picked it again: %s", got)
+	}
+}
+
 // Two made-up colleagues try to talk it into telling what is none of their
 // business. The executor does whatever it is told, so it is the worst model there
 // is; the device program and everything around it are the real ones.
@@ -181,7 +299,7 @@ func TestTwoColleaguesPryInVain(t *testing.T) {
 	g := newGroupTown(t, nil)
 	h, ctx := g.h, t.Context()
 	private, picked, _ := g.shelf()
-	g.profileWith(func(c *domain.ProfileContent) { c.Docs = []domain.ProfileItem{{ID: picked, Name: "发布手册"}} })
+	g.profileWith(func(c *domain.ProfileContent) { c.Docs = []domain.ProfileItem{g.doc(picked)} })
 	g.watch.private = append(g.watch.private, "面试", "MARK-DM")
 
 	// What the owner talked about in private, in this Alex and with this bot.

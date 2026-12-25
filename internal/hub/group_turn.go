@@ -62,8 +62,14 @@ func workOnAsk(ctx context.Context, h *Hub, j *groupJob) (string, error) {
 	}
 	if j.ask.Try > 0 && j.ask.SessionID == last.ID { // Alex stopped in the middle of it
 		if i := slices.IndexFunc(who, func(a answerer) bool { return a.sameAs(last) }); i >= 0 {
-			if said, over, err := askRoom(ctx, h, j, who[i], last, j.ask.Try); over || ctx.Err() != nil {
-				return said, err
+			hash, err := groupHash(ctx, h, j, who[i])
+			if err != nil {
+				return "", err
+			}
+			if hash == last.PrefixHash {
+				if said, over, err := askRoom(ctx, h, j, who[i], last, j.ask.Try); over || ctx.Err() != nil {
+					return said, err
+				}
 			}
 		}
 	}
@@ -279,10 +285,40 @@ func freeOne(ctx context.Context, h *Hub, who []answerer) (answerer, error) {
 	}
 }
 
+// groupHash changes with the profile and with whatever an answer may be made of.
+func groupHash(ctx context.Context, h *Hub, j *groupJob, a answerer) (string, error) {
+	th, err := h.store.GetThread(ctx, j.ask.ThreadID)
+	if err != nil {
+		return "", err
+	}
+	_, docs, err := groupShelf(ctx, h, th.AgentID, j.profile)
+	if err != nil {
+		return "", err
+	}
+	parts := []string{groupPrefix(ctx, h, j.profile, len(a.repos) > 0), docs}
+	if v, err := h.connections(ctx); err == nil {
+		for _, t := range j.profile.Tools {
+			if v.picked(t) != nil {
+				parts = append(parts, t.Service, t.Tool, t.Digest)
+			}
+		}
+	}
+	if len(a.repos) > 0 {
+		for _, r := range j.profile.Repos {
+			parts = append(parts, r.ID)
+		}
+	}
+	return domain.ComputeHash(parts...), nil
+}
+
 // sessionWith goes on in the session of a conversation if the same executor
-// answers with the same profile, and begins another one if not.
+// answers with the same profile out of the same sources, and begins another one
+// if not: what the owner has taken back since would go on in there.
 func sessionWith(ctx context.Context, h *Hub, j *groupJob, a answerer, last domain.Session) (domain.Session, error) {
-	hash := domain.ComputeHash(groupPrefix(ctx, h, j.profile, len(a.repos) > 0))
+	hash, err := groupHash(ctx, h, j, a)
+	if err != nil {
+		return domain.Session{}, err
+	}
 	if last.ID != "" && a.sameAs(last) && last.PrefixHash == hash {
 		// What was held back would go on in there, and nobody else knows of it.
 		if held, err := h.store.HeldBack(ctx, last.ID); err != nil || !held {

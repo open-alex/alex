@@ -1,7 +1,8 @@
 import { reqJSON, webHeaders, type FeishuRegisterPollResponse, type FeishuRegisterStartResponse } from "./client";
 
 export interface ProfileTool { service: string; tool: string; digest: string; changes: boolean }
-export interface ProfileItem { id: string; name: string }
+/** digest 只有资料才有，是勾上那时内容的指纹。 */
+export interface ProfileItem { id: string; name: string; digest?: string }
 export interface ProfileModel { harness: string; model: string }
 
 /** 有版本、能退回的那些内容。 */

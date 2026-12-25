@@ -12,6 +12,8 @@ export interface Choice<T> { key: string; label: string; note?: string; group?: 
 export interface PicksProps<T> {
   title: string;
   hint?: string;
+  /** 打开挑的时候要先知道的一句。 */
+  note?: string;
   picked: T[];
   /** 现在能选的。还没读到就是 undefined。 */
   choices?: Choice<T>[];
@@ -23,12 +25,12 @@ export interface PicksProps<T> {
   onChange: (next: T[]) => void;
   readOnly?: boolean;
   /** 选过的那一行右边再放点什么，比如「只查」还是「会改」。 */
-  extra?: (one: T, set: (next: T) => void) => ReactNode;
+  extra?: (one: T, set: (next: T) => void, now?: T) => ReactNode;
   /** 选过的东西和现在的对不上时说一句。 */
   stale?: (one: T, now?: T) => string;
 }
 
-export function Picks<T>({ title, hint, picked, choices, error, nothing, keyOf, nameOf, onChange, readOnly, extra, stale }: PicksProps<T>) {
+export function Picks<T>({ title, hint, note, picked, choices, error, nothing, keyOf, nameOf, onChange, readOnly, extra, stale }: PicksProps<T>) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const now = new Map(choices?.map((c) => [c.key, c]));
@@ -56,7 +58,7 @@ export function Picks<T>({ title, hint, picked, choices, error, nothing, keyOf, 
               <li key={key} className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 text-[12.5px]">
                 <span className="min-w-0 flex-1 basis-32 break-words">{nameOf(one)}</span>
                 {problem && <span className="text-[12px] text-[var(--attention-fg)]">{problem}</span>}
-                {!readOnly && extra?.(one, (next) => onChange(picked.map((old) => (old === one ? next : old))))}
+                {!readOnly && extra?.(one, (next) => onChange(picked.map((old) => (old === one ? next : old))), now.get(key)?.value)}
                 {!readOnly && <IconButton size="sm" label={t`去掉 ${nameOf(one)}`} icon={<X className="size-3.5" strokeWidth={1.75} />} onClick={() => onChange(picked.filter((old) => old !== one))} />}
               </li>
             );
@@ -73,6 +75,7 @@ export function Picks<T>({ title, hint, picked, choices, error, nothing, keyOf, 
             <div className="text-[12.5px] leading-relaxed text-[var(--ink-2)]">{nothing}</div>
           ) : (
             <>
+              {note && <p className="m-0 text-[12px] leading-relaxed text-[var(--ink-2)]">{note}</p>}
               {choices.length > 7 && <TextField size="sm" aria-label={t`搜索`} placeholder={t`搜索`} prefix={<Search className="size-3.5" strokeWidth={1.75} />} value={text} onChange={(e) => setText(e.target.value)} />}
               {shown.length === 0 && <p className="m-0 text-[12.5px] text-[var(--ink-3)]">{t`没有对得上的`}</p>}
               {groups.map((group) => (

@@ -2499,6 +2499,10 @@ msgstr "Other machines cannot reach <0>{0}</0>."
 msgid "其他设置"
 msgstr "Other settings"
 
+#: src/pages/ProfileEditor.tsx
+msgid "内容变了，重新勾一次"
+msgstr "The text has changed, pick it again"
+
 #. placeholder {0}: profile.revision
 #: src/pages/ProfileEditor.tsx
 msgid "内容和 {0} 版改动记录一起删掉。"
@@ -4793,6 +4797,7 @@ msgstr "Condition met"
 msgid "已纠正，旧版仅供追溯"
 msgstr "Corrected; the old version is kept for reference only"
 
+#: src/pages/ProfileEditor.tsx
 #: src/pages/ProfilePicks.tsx
 msgid "已经不在了"
 msgstr "No longer there"
@@ -6408,6 +6413,10 @@ msgstr "New goal"
 #: src/pages/NodeDetailPage.tsx
 msgid "新设备名称"
 msgstr "New device name"
+
+#: src/pages/ProfileEditor.tsx
+msgid "新选的先算「会改」，群里用不上。确定它只查，选好后把它标成「只查」。"
+msgstr "What you pick counts as “Changes things” at first and is not used in groups. If it only reads, mark it “Only reads” after picking."
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "旅程图"
@@ -10641,6 +10650,19 @@ msgstr "Reload"
 #: src/pages/InstructionCard.tsx
 msgid "重新加载指令"
 msgstr "Reload instructions"
+
+#: src/pages/ProfileEditor.tsx
+msgid "重新勾上"
+msgstr "Pick again"
+
+#. placeholder {0}: one.name
+#: src/pages/ProfileEditor.tsx
+msgid "重新勾上 {0}"
+msgstr "Pick {0} again"
+
+#: src/pages/ProfileEditor.tsx
+msgid "重新勾了变过的资料"
+msgstr "picked changed documents again"
 
 #: src/pages/ProfileBot.tsx
 msgid "重新取二维码"

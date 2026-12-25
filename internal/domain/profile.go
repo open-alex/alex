@@ -32,8 +32,9 @@ type ProfileTool struct {
 // ProfileItem keeps the name next to the ID, so a picked thing that is gone
 // can still be told apart.
 type ProfileItem struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Digest string `json:"digest,omitempty"` // of a document as the owner picked it
 }
 
 type ModelRef struct {

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -204,6 +205,30 @@ func revision(d Document) string {
 	return domain.ComputeHash(d.ID, d.AgentID, d.Kind, d.Status, d.Title, d.Body, d.UpdatedAt, d.ValidUntil, d.SourceRef, rank)
 }
 
+// Digest changes with what a document says, and with nothing else.
+func (d Document) Digest() string { return domain.ComputeHash(d.Title, d.Body) }
+
+// Shelf is what others get to read: whatever the owner made public and, of the
+// documents that he picked for them, those that still say what they said then.
+// picked has the digest of each. state changes with any of it.
+func (idx *Index) Shelf(ctx context.Context, agent string, picked map[string]string) (also []string, state string, err error) {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	for id, digest := range picked {
+		if doc, err := idx.ReadDoc(ctx, id, domain.VisibilityPrivate); err == nil && doc.Status == "active" && doc.Digest() == digest && (doc.AgentID == agent || doc.AgentID == "shared") {
+			also = append(also, id)
+		}
+	}
+	slices.Sort(also)
+	var public string
+	err = idx.reader.QueryRowContext(ctx, `SELECT coalesce(group_concat(id||' '||body_hash,char(10) ORDER BY id),'') FROM sag2_docs d WHERE agent_id IN (?,'shared') AND status='active' AND visibility_rank=?
+ AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=d.id AND x.until_unix<=unixepoch())`, agent, domain.VisibilityExternalSafe).Scan(&public)
+	for _, id := range also {
+		public += "\n" + id + " " + picked[id]
+	}
+	return also, domain.ComputeHash(public), err
+}
+
 // Publish answers a model that asked to let others read what it wrote down, or
 // takes back that they may. Only the owner does this, and only for the very text
 // that he has seen.
@@ -241,10 +266,11 @@ type Entry struct {
 	Editable   bool      `json:"editable"`
 	Shared     bool      `json:"shared"`
 	AsksPublic bool      `json:"asks_public,omitempty"`
+	Digest     string    `json:"digest"` // of what it says
 }
 
 func entry(d Document, agent string) Entry {
-	return Entry{ValidUntil: d.ValidUntil, Links: d.Links, ID: d.ID, Title: d.Title, Kind: d.Kind, Content: d.Body, Source: d.SourceRef, Updated: d.UpdatedAt, Status: d.Status, Version: revision(d), ReplacedBy: d.SupersededBy, Visibility: d.VisibilityRank, Editable: owned(d, agent) && (d.Status == "active" || d.Status == "expired"), Shared: d.AgentID == "shared", AsksPublic: d.AsksPublic && answers(d, agent)}
+	return Entry{Digest: d.Digest(), ValidUntil: d.ValidUntil, Links: d.Links, ID: d.ID, Title: d.Title, Kind: d.Kind, Content: d.Body, Source: d.SourceRef, Updated: d.UpdatedAt, Status: d.Status, Version: revision(d), ReplacedBy: d.SupersededBy, Visibility: d.VisibilityRank, Editable: owned(d, agent) && (d.Status == "active" || d.Status == "expired"), Shared: d.AgentID == "shared", AsksPublic: d.AsksPublic && answers(d, agent)}
 }
 
 // Inventory is for the direct local owner only. Trash exposes title and expiry
