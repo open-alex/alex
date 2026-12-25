@@ -74,20 +74,17 @@ func TestNamedRepositoriesSayWhereTheyAre(t *testing.T) {
 // The list is the owner's, and so are the folders on it.
 func TestOnlyTheOwnerIsToldWhereRepositoriesAre(t *testing.T) {
 	h, mac := ownerDesk(t)
-	openFeishuGroup(t, h, "oc_ops")
+	mac.answersOthers(repeats)
 	onRecord(t, h, map[*stopDevice][]protocol.RepositoryIdentity{mac: {checkout("/work/ledger", "")}})
-	group, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_ops", ChatType: "group", IsMention: true, SenderID: "ou_colleague", MsgType: "text", Text: "ledger 怎么跑"})
-	if err != nil {
-		t.Fatal(err)
+	if group, q := inGroup(t, h, "ou_colleague", "ledger 怎么跑"); group.State != domain.AskAnswered {
+		t.Fatalf("%+v", group)
+	} else if given, _ := json.Marshal(q); strings.Contains(string(given), "/work/ledger") {
+		t.Errorf("a colleague's question: %s", given)
 	}
-	mac.rest(1)
-	chat(t, h, "ledger 怎么跑", map[string]string{"thread_id": string(group.ThreadID)})
-	mac.rest(2)
+	setClassifier(t, h, false, nil)
 	mine := chat(t, h, "看看 ledger", nil)
-	for n, want := range []bool{false, false, true} {
-		if cmd := mac.dispatched(n + 1); strings.Contains(cmd.UserPrompt+cmd.LedgerBlock, "/work/ledger") != want {
-			t.Errorf("sentence %d: %s\n%s", n+1, cmd.UserPrompt, cmd.LedgerBlock)
-		}
+	if cmd := mac.dispatched(1); !strings.Contains(cmd.UserPrompt+cmd.LedgerBlock, "/work/ledger") {
+		t.Errorf("%s\n%s", cmd.UserPrompt, cmd.LedgerBlock)
 	}
 	// He names another one while it works.
 	onRecord(t, h, map[*stopDevice][]protocol.RepositoryIdentity{mac: {checkout("/work/ledger", ""), checkout("/work/diary", "")}})

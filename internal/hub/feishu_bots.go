@@ -124,6 +124,7 @@ func openBots(ctx context.Context, h *Hub) {
 		feishuLog("停用的机器人还有没收尾的: %v", err)
 	}
 	takeUpReplies(ctx, h) // theirs could not be answered before
+	h.groups.resume(ctx, h)
 }
 
 // profilesChanged brings the bots in line, if the main one is connected at all,
@@ -305,6 +306,9 @@ func silenceBots(ctx context.Context, h *Hub) error {
 			there[feishuOwnerBinding(botConfig(p))] = true
 		}
 	}
+	if err = silenceGroups(ctx, h, there); err != nil {
+		return err
+	}
 	waiting, err := h.store.ListOutbox(ctx, "pending")
 	if err != nil {
 		return err
@@ -361,6 +365,9 @@ func (h *Hub) checkBot(scope string, b *botConnection) bool {
 // botOwnsThread keeps a button to what its bot has a part in. What is between
 // the owner and Alex alone he settles from any of his bots.
 func (h *Hub) botOwnsThread(ctx context.Context, b *botConnection, tid domain.ThreadID) bool {
+	if notOfAGroup(ctx, h.store, tid) != nil { // which has no buttons
+		return false
+	}
 	var total, matched int
 	e := h.store.Reader().QueryRowContext(ctx, `SELECT count(*),coalesce(sum(CASE WHEN coalesce(json_extract(payload_json,'$.bot_scope'),'')=? THEN 1 ELSE 0 END),0)
  FROM outbox WHERE thread_id=? AND channel='feishu'`, b.scopeID(), tid).Scan(&total, &matched)

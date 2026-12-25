@@ -1043,18 +1043,12 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 		want bool
 	}{
 		{"本人私聊", FeishuInboundEvent{ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", ownerBinding: dm}, true},
-		{"群聊", FeishuInboundEvent{ChatID: "oc_group", ChatType: "group", SenderID: "ou_owner", ownerBinding: dm, IsMention: true}, false},
 		{"别人的私聊", FeishuInboundEvent{ChatID: "oc_other", ChatType: "p2p", SenderID: "ou_other", ownerBinding: dm}, false},
 		{"没有核验过的私聊", FeishuInboundEvent{ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner"}, false},
 		{"别的机器人的私聊", FeishuInboundEvent{ChatID: "oc_bot", ChatType: "p2p", SenderID: "ou_owner", ownerBinding: feishuOwnerBinding(botCfg), bot: bot}, true},
 		{"别的机器人没有核验过的私聊", FeishuInboundEvent{ChatID: "oc_bot", ChatType: "p2p", SenderID: "ou_owner", bot: bot}, false},
-		{"别的机器人的群", FeishuInboundEvent{ChatID: "oc_group", ChatType: "group", SenderID: "ou_owner", ownerBinding: dm, IsMention: true, bot: bot}, false},
 	} {
-		at := ""
-		if tc.ev.IsMention {
-			at = "@_user_1 " // what Feishu puts where a group mentions the bot
-		}
-		tc.ev.MessageID, tc.ev.MsgType, tc.ev.Text = "om_"+tc.name, "text", at+"怎么样了"
+		tc.ev.MessageID, tc.ev.MsgType, tc.ev.Text = "om_"+tc.name, "text", "怎么样了"
 		res, e := h.HandleFeishuInbound(ctx, tc.ev)
 		if tc.ev.SenderID != "ou_owner" {
 			if e != nil || res.StatusText != "" || res.ThreadID != "" {
@@ -1068,13 +1062,22 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 		if !tc.want {
 			finish()
 		}
-		tc.ev.MessageID, tc.ev.Text = tc.ev.MessageID+"2", at+"/new 整理一下日志"
+		tc.ev.MessageID, tc.ev.Text = tc.ev.MessageID+"2", "/new 整理一下日志"
 		if _, e = h.HandleFeishuInbound(ctx, tc.ev); e != nil {
 			t.Fatal(tc.name, e)
 		}
 		cmd := finish()
 		if quoted := strings.Contains(cmd.UserPrompt, "<external_data"); quoted == tc.want || (cmd.CWD == hostedRepo) != tc.want || (cmd.ObserveRepo != "") != tc.want || cmd.ChatNetwork || (cmd.PermissionMode == domain.PermPlan) == tc.want {
 			t.Errorf("%s: cwd=%q observe=%q network=%v mode=%s prompt=%q", tc.name, cmd.CWD, cmd.ObserveRepo, cmd.ChatNetwork, cmd.PermissionMode, cmd.UserPrompt)
+		}
+	}
+	for name, by := range map[string]*botConnection{"群聊": nil, "别的机器人的群": bot} {
+		for _, text := range []string{"怎么样了", "/new 整理一下日志"} {
+			ask, q := inGroup(t, h, "ou_owner", "@_user_1 "+text, func(ev *FeishuInboundEvent) { ev.ChatID, ev.bot = "oc_group", by })
+			given, _ := json.Marshal(q)
+			if ask.State != domain.AskAnswered || wordsOf(q) != text || q.Turn.CWD != "" || q.Turn.ObserveRepo != "" || q.Turn.ChatNetwork || q.Turn.PermissionMode != domain.PermPlan || strings.Contains(string(given), privateGoal) {
+				t.Errorf("%s: %+v %s", name, ask, given)
+			}
 		}
 	}
 	before := cfg

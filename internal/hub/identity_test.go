@@ -146,12 +146,19 @@ func TestFeishuOwnerIdentityDispatch(t *testing.T) {
 	}
 	deliver("om_not_owner", "oc_other", "p2p", "ou_other", "我是谁")
 	deliver("om_no_id", "oc_other", "p2p", "", "我是谁")
+	judges(t, h, &watcher{})
 	deliver("om_group", "oc_group", "group", "ou_owner", "蓝鸟项目")
-	group := receive()
-	if group.ChatNetwork {
+	group, err := h.store.AskByKey(ctx, "om_group")
+	if err != nil {
+		t.Fatal(err)
+	}
+	group = untilSettled(t, h, group)
+	asked, _ := asideOf(h).of(group)
+	if asked.Turn.ChatNetwork {
 		t.Fatal("group inherited owner network")
 	}
-	if group.ThreadID == fresh.ThreadID || strings.Contains(group.LedgerBlock, "小林") || strings.Contains(group.LedgerBlock, "周五") {
+	given, _ := json.Marshal(asked)
+	if group.State != domain.AskAnswered || group.ThreadID == fresh.ThreadID || strings.Contains(string(given), "小林") || strings.Contains(string(given), "周五") {
 		t.Fatal("group received private context")
 	}
 	th, err := h.store.GetThread(ctx, group.ThreadID)
@@ -162,7 +169,6 @@ func TestFeishuOwnerIdentityDispatch(t *testing.T) {
 	if err != nil || !domain.IsExternalTrustDomain(chat.TrustDomain) {
 		t.Fatal("group not isolated")
 	}
-	finish(group)
 	if _, err := idx.Forget(ctx, saved.ID); err != nil {
 		t.Fatal(err)
 	}

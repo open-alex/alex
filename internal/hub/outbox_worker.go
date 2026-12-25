@@ -344,6 +344,7 @@ func (w *OutboxWorker) LastError() string {
 func (h *Hub) StartOutboxWorker(ctx context.Context) {
 	takeUpReplies(ctx, h)
 	h.ensureOutboxWorker().Start(ctx)
+	h.groups.resume(ctx, h)
 }
 
 // StopOutboxWorker gracefully stops the Hub's Feishu outbox reply worker.

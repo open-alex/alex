@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -317,22 +318,28 @@ func TestAnAnswerThatOvertakesTheBookkeepingIsToldOnce(t *testing.T) {
 	})
 }
 
-// What Alex sends again is still said in the chat it came from.
-func TestASentenceFromAGroupThatWasTurnedAwayIsAnsweredThere(t *testing.T) {
+// While a device has no place left, a question from a group waits for it. The
+// answer is said where the question came from.
+func TestAQuestionFromAGroupWaitsForTheDevice(t *testing.T) {
 	h, mac, mock, _ := ownerPhone(t)
-	openFeishuGroup(t, h, "oc_ops")
+	mac.answersOthers(func(protocol.OutsiderParams) protocol.OutsiderResult {
+		return protocol.OutsiderResult{Text: "下午三点"}
+	})
 	d := &refusedDesk{T: t, h: h, mac: mac, mock: mock}
-	d.busy(true)
-	res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_g", ChatID: "oc_ops", ChatType: "group", SenderID: "ou_colleague", MsgType: "text", Text: "明天几点开会", IsMention: true})
-	if err != nil {
-		t.Fatal(err)
+	var work []protocol.DispatchCommandParams
+	for h.slots.spare(mac.id) {
+		chat(t, h, fmt.Sprint("整理第", len(work)+1, "份手册"), map[string]string{"harness": "cc"})
+		work = append(work, mac.dispatched(len(work)+1))
 	}
-	d.thread = res.ThreadID
-	mac.dispatched(1)
-	waitForCondition(t, 5*time.Second, func() bool { return len(waitingIn(t, h, d.thread)) == 1 }, "the sentence to wait")
-	d.busy(false)
-	flushAll(t, h)
-	mac.answers(mac.taken(1), "下午三点")
+	ask := sayInGroup(t, h, "ou_colleague", "明天几点开会", func(ev *FeishuInboundEvent) { ev.MessageID = "om_g" })
+	time.Sleep(100 * time.Millisecond)
+	if q, asked := asideOf(h).of(ask); asked {
+		t.Fatalf("a full device was asked: %+v", q)
+	}
+	mac.answers(work[0], "好了")
+	if ask = untilSettled(t, h, ask); ask.State != domain.AskAnswered {
+		t.Fatalf("%+v", ask)
+	}
 	d.reads("om_g", "DONE", "下午三点")
 }
 

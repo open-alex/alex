@@ -36,71 +36,43 @@ func TestFeishuScopedGroupDispatch(t *testing.T) {
 	if _, err := h.UpdateFeishuConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	send := func(id string) SendResult {
-		r, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{MessageID: "om_" + id, ChatType: "group", ChatID: id, MsgType: "text", SenderID: "ou_owner", Text: "构建日志", IsMention: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return r
+	if r, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{MessageID: "om_oc_other", ChatType: "group", ChatID: "oc_other", MsgType: "text", SenderID: "ou_owner", Text: "构建日志", IsMention: true}); err != nil || r.RouteReason != "group outside Feishu allowlist" {
+		t.Fatal("group allowlist ignored", r, err)
 	}
-	if r := send("oc_other"); r.ThreadID != "" {
-		t.Fatal("group allowlist ignored")
+	ask, q, letGo := inTheMiddle(t, h, "ou_owner", "构建日志", func(ev *FeishuInboundEvent) { ev.ChatID = "oc_public" })
+	if !strings.HasPrefix(q.Turn.UserPrompt, "一位同事在群里问你：\n<external_data nonce=") || wordsOf(q) != "构建日志" {
+		t.Fatalf("untrusted group text must be inside the envelope: %s", q.Turn.UserPrompt)
 	}
-	r := send("oc_public")
-	if r.ThreadID == "" {
-		t.Fatal("allowed group ignored")
+	if around := q.Turn.LedgerBlock; !strings.Contains(around, "Release note") || strings.Index(around, "<external_data nonce=") > strings.Index(around, "Release note") {
+		t.Fatalf("what was said there must be inside the envelope: %s", around)
 	}
-	select {
-	case cmd := <-commands:
-		if !strings.HasPrefix(cmd.UserPrompt, "<external_data nonce=") || !strings.Contains(cmd.UserPrompt, "构建日志") || !strings.Contains(cmd.UserPrompt, "Release note") {
-			t.Fatal("untrusted group text and context must be inside the envelope")
-		}
-		if strings.Contains(cmd.LedgerBlock, "private-alert-canary") || strings.Contains(cmd.LedgerBlock, "[SLOTS]") {
-			t.Fatal("external dispatch includes private Hub state")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("missing group dispatch")
+	if given, _ := json.Marshal(q); strings.Contains(string(given), "private-alert-canary") || strings.Contains(string(given), "[SLOTS]") {
+		t.Fatal("external dispatch includes private Hub state")
 	}
-	sess, err := h.store.GetSession(ctx, r.SessionID)
-	if err != nil || sess.PermissionMode != domain.PermPlan {
-		t.Fatalf("group session permission %s: %v", sess.PermissionMode, err)
+	sess, err := h.store.GetSession(ctx, ask.SessionID)
+	if err != nil || sess.PermissionMode != domain.PermPlan || q.Turn.PermissionMode != domain.PermPlan {
+		t.Fatalf("group session permission %s %s: %v", sess.PermissionMode, q.Turn.PermissionMode, err)
 	}
-	call := func(tool, args string) protocol.MCPProxyResponse {
-		return h.gateway.Handle(ctx, protocol.MCPProxyRequest{NodeID: r.NodeID, SessionID: r.SessionID, ToolName: tool, Arguments: json.RawMessage(args)})
-	}
-	for _, tool := range []string{"alex_thread_list", "alex_secret_list", "alex_task_update", "alex_session_send", "alex_kb_write"} {
-		if got := call(tool, "{}"); got.Allowed || got.NeedsAsk {
-			t.Errorf("%s exceeded group ceiling", tool)
+	for _, tool := range []string{"alex_thread_list", "alex_secret_list", "alex_task_update", "alex_session_send", "alex_kb_write", "alex_im_search", "alex_im_history"} {
+		for _, args := range []string{`{}`, `{"query":"release"}`, `{"query":"release","chat_id":"oc_other"}`} {
+			if got := toolOf(t, h, q, tool, args); got.Allowed || got.NeedsAsk {
+				t.Errorf("%s exceeded group ceiling", tool)
+			}
 		}
 	}
-	if got := call("alex_im_history", `{"chat_id":"oc_other"}`); got.Allowed {
-		t.Fatal("unrelated chat history allowed")
-	}
-	got := call("alex_im_search", `{"query":"release"}`)
-	if !got.Allowed || !strings.Contains(string(got.Result), "Release note") || strings.Contains(string(got.Result), "unrelated") || !strings.Contains(string(got.Result), "recent") {
-		t.Fatalf("scoped search: %s %s", got.Result, got.Reason)
-	}
-
-	if got := call("alex_im_search", `{"query":"release","chat_id":"oc_other"}`); got.Allowed {
-		t.Fatal("cross-chat search")
-	}
-	runs, err := h.store.ListToolRunsBySession(ctx, r.SessionID, 50)
+	runs, err := h.store.ListToolRunsBySession(ctx, ask.SessionID, 50)
 	if err != nil || len(runs) == 0 {
 		t.Fatalf("tool audit: %v", err)
 	}
 	for _, run := range runs {
-		if run.Tool == "alex_im_search" && (run.InputPreview != "" || run.OutputPreview != "" || run.Target != "") {
+		if strings.HasPrefix(run.Tool, "alex_im_") && (run.InputPreview != "" || run.OutputPreview != "" || run.Target != "") {
 			t.Fatal("IM audit retained sensitive content")
 		}
 	}
-	if err := h.store.SetChatTrustDomain(ctx, r.ChatID, "ext:oc_public", []string{"alex_ping"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{MessageID: "om_2", ChatType: "group", ChatID: "oc_public", MsgType: "text", SenderID: "ou_owner", Text: "/new 新话题", IsMention: true}); err != nil {
-		t.Fatal(err)
-	}
-	if got := call("alex_im_search", `{"query":"release"}`); got.Allowed {
-		t.Fatal("new turn reset narrower ceiling")
+	letGo()
+	untilSettled(t, h, ask)
+	if got := toolOf(t, h, q, "alex_kb_search", `{"query":"release"}`); got.Allowed {
+		t.Fatal("a tool still works after the answer")
 	}
 }
 
@@ -192,12 +164,16 @@ func TestFeishuClosedGroupTellsOnlyTheOwnerOnce(t *testing.T) {
 	if _, err := h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}
+	judges(t, h, &watcher{})
 	feishuSays(t, conn, "om_open", "oc_ops", "group", "ou_colleague", "发布到哪一步了")
-	list, err := h.store.ListThreads(t.Context(), 10)
-	if err != nil || len(list) != 1 {
-		t.Fatalf("an open group must be answered, got %d: %v", len(list), err)
+	ask, err := h.store.AskByKey(t.Context(), "om_open")
+	if err != nil {
+		t.Fatalf("an open group must be answered: %v", err)
 	}
-	if chat, err := h.store.GetChat(t.Context(), list[0].ChatID); err != nil || chat.TrustDomain != "ext:oc_ops" {
+	if ask = untilSettled(t, h, ask); ask.State != domain.AskAnswered {
+		t.Fatalf("an open group must be answered: %+v", ask)
+	}
+	if chat, err := h.store.GetChat(t.Context(), chatOf(t.Context(), h, ask.ThreadID)); err != nil || chat.TrustDomain != "ext:oc_ops" {
 		t.Fatalf("an open group is still an outside chat: %+v %v", chat, err)
 	}
 }
@@ -570,8 +546,12 @@ func TestFeishuGroupAnswersOnlyWhenItIsMentioned(t *testing.T) {
 			if _, err := h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
 				t.Fatal(err)
 			}
+			judges(t, h, &watcher{})
 			if _, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_ops", ChatType: "group", SenderID: "ou_colleague", MsgType: "text", Text: "明天几点开会"}); err != nil {
 				t.Fatal(err)
+			}
+			if asked, err := h.store.OpenAsks(t.Context()); err != nil || len(asked) != 0 {
+				t.Fatalf("broke into a conversation: %+v %v", asked, err)
 			}
 			if got := started(t, h); len(got) != 0 {
 				t.Fatalf("broke into a conversation: %q", got)
@@ -605,6 +585,7 @@ func TestFeishuGroupAnswersOnlyWhenItIsMentioned(t *testing.T) {
 			if _, err := h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
 				t.Fatal(err)
 			}
+			judges(t, h, &watcher{})
 			if err := h.StartFeishu(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -647,21 +628,13 @@ func TestFeishuGroupListShowsWhatCanBeSwitched(t *testing.T) {
 	if got := list(); got != `{"groups":[]}` {
 		t.Fatal(got)
 	}
-	// Before the upgrade every group and every private chat was answered.
-	for _, was := range []struct{ id, kind string }{{"oc_used", "group"}, {"oc_stranger", "p2p"}} {
-		if _, err := h.IntakeSend(ctx, SendRequest{Channel: "feishu", ExternalChatID: domain.ExternalTrustDomain(was.id), Tier: "workhorse", Prompt: "你好", ExternalMsgID: "om_" + was.id, feishuRoute: &OutboxPayload{ChatID: was.id, ChatType: was.kind}}); err != nil {
-			t.Fatal(err)
-		}
-		msg, err := h.store.GetMessageByExternalID(ctx, "om_"+was.id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", ThreadID: msg.ThreadID, IdempotencyKey: was.id, Status: "sent", PayloadJSON: fmt.Sprintf(`{"chat_id":%q,"chat_type":%q}`, was.id, was.kind)}); err != nil {
+	// A group of a profile's bot has its own switch.
+	for _, g := range []domain.Group{{ChatID: "oc_used", JoinedAt: h.now()}, {ChatID: "oc_left", JoinedAt: h.now()}, {Bot: "scope", ChatID: "oc_bot", JoinedAt: h.now()}} {
+		if _, err := h.store.JoinGroup(ctx, g); err != nil {
 			t.Fatal(err)
 		}
 	}
-	// Other bots take their groups from their own file, so no switch here.
-	if _, err := h.store.UpsertChat(ctx, domain.Chat{Channel: "feishu", ExternalChatID: domain.ExternalTrustDomain("bot:scope:oc_bot")}); err != nil {
+	if err := h.store.LeaveGroup(ctx, "", "oc_left", h.now()); err != nil {
 		t.Fatal(err)
 	}
 	openFeishuGroup(t, h, "oc_by_hand")
@@ -683,15 +656,16 @@ func TestFeishuOpenedChatOfUnknownTypeIsStillOutside(t *testing.T) {
 	if _, err := h.UpdateFeishuConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{MessageID: "om_topic", ChatID: "oc_topic", ChatType: "topic_group", SenderID: "ou_colleague", MsgType: "text", Text: "列一下仓库", IsMention: true})
-	if err != nil || res.ThreadID == "" {
-		t.Fatal(res, err)
+	h.SetFeishuClient(&fakeFeishuSender{})
+	ask, q := inGroup(t, h, "ou_colleague", "列一下仓库", func(ev *FeishuInboundEvent) { ev.ChatID, ev.ChatType = "oc_topic", "topic_group" })
+	if ask.State != domain.AskAnswered || q.Turn.PermissionMode != domain.PermPlan {
+		t.Fatalf("%+v %+v", ask, q)
 	}
-	chat, err := h.store.GetChat(ctx, res.ChatID)
+	chat, err := h.store.GetChat(ctx, chatOf(ctx, h, ask.ThreadID))
 	if err != nil || chat.TrustDomain != "ext:oc_topic" {
 		t.Fatalf("treated as the owner's own chat: %+v %v", chat, err)
 	}
-	if sess, err := h.store.GetSession(ctx, res.SessionID); err != nil || sess.PermissionMode != domain.PermPlan {
+	if sess, err := h.store.GetSession(ctx, ask.SessionID); err != nil || sess.PermissionMode != domain.PermPlan {
 		t.Fatalf("got the owner's permissions: %s %v", sess.PermissionMode, err)
 	}
 }

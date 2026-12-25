@@ -149,41 +149,42 @@ func TestFeishuSaysWhyNothingWasDone(t *testing.T) {
 	}
 }
 
-// People in a group learn that nothing happened, and only the owner learns why.
+// People in a group learn that there is no answer now, and only the owner learns
+// why.
 func TestFeishuGroupFailureStaysNeutral(t *testing.T) {
 	h, mock, conn, _ := feishuInbox(t)
+	judges(t, h, &watcher{})
 	turnOffDevices(h)
-	mock.resourceStatus = 403
+	settles := func(id string) {
+		t.Helper()
+		ask, err := h.store.AskByKey(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ask = untilSettled(t, h, ask); ask.State != domain.AskFailed || !strings.Contains(ask.Why, "不在线") {
+			t.Fatalf("%+v", ask)
+		}
+	}
 	feishuSays(t, conn, "om_1", "oc_ops", "group", "ou_colleague", "发布到哪一步了")
 	if err := feishuDelivers(t, conn, "om_2", "oc_ops", "group", "ou_colleague", "file", `{"file_key":"file_a","file_name":"清单.csv"}`); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"om_1", "om_2"} {
+		settles(id)
 		cards, _ := mock.repliesTo(id)
-		if len(cards) != 1 || !strings.Contains(cards[0], "没有处理成功") || !strings.Contains(cards[0], "已转告本人") {
+		if len(cards) != 1 || !strings.Contains(cards[0], "现在答不了，请稍后再问。") {
 			t.Fatalf("%s: %q", id, cards)
 		}
-		for _, private := range []string{"设备", "没发出去", "附件", "清单", "alex.example.com"} {
+		for _, private := range []string{"设备", "没发出去", "附件", "清单", "alex.example.com", "转告"} {
 			if strings.Contains(cards[0], private) {
 				t.Errorf("%s shows %q to the group: %s", id, private, cards[0])
 			}
 		}
-		if got := mock.mark(id); got != "ERROR" {
-			t.Errorf("%s: marked %q", id, got)
-		}
+		waitForCondition(t, 3*time.Second, func() bool { return mock.mark(id) == "ERROR" }, id+" to be marked")
 	}
-	told := mock.toldOwner()
-	if len(told) != 2 || !strings.Contains(told[0], "发布值班") || !strings.Contains(told[0], "发布到哪一步了") || !strings.Contains(told[0], "TestNode 不在线") || !strings.Contains(told[1], "附件") {
+	waitForCondition(t, 3*time.Second, func() bool { return len(mock.toldOwner()) == 2 }, "the owner to be told")
+	if told := mock.toldOwner(); !strings.Contains(told[0], "发布值班") || !strings.Contains(told[0], "发布到哪一步了") || !strings.Contains(told[0], "不在线") || !strings.Contains(told[1], "图片或文件") {
 		t.Fatalf("the owner was told %q", told)
-	}
-
-	// Do not claim to have passed it on when that failed too.
-	mock.mu.Lock()
-	mock.createFailures = 1
-	mock.mu.Unlock()
-	feishuSays(t, conn, "om_3", "oc_ops", "group", "ou_colleague", "再看一眼")
-	if cards, _ := mock.repliesTo("om_3"); len(cards) != 1 || !strings.Contains(cards[0], "没有处理成功") || strings.Contains(cards[0], "转告") {
-		t.Fatalf("%q", cards)
 	}
 }
 
@@ -311,18 +312,15 @@ func TestFeishuAnswerThatDidNotArriveIsSentAgain(t *testing.T) {
 // feishuEntry sends messages in one of the ways a bot can be connected and reads
 // back what appeared under them.
 type feishuEntry struct {
-	name, mode, chat, kind string
-	restarted              bool
+	name, mode string
+	restarted  bool
 }
 
 var feishuEntries = []feishuEntry{
-	{name: "长连接", mode: "ws", chat: "oc_dm", kind: "p2p"},
-	{name: "长连接，服务重启过", mode: "ws", chat: "oc_dm", kind: "p2p", restarted: true},
-	{name: "长连接的群", mode: "ws", chat: "oc_ops", kind: "group"},
-	{name: "长连接的群，服务重启过", mode: "ws", chat: "oc_ops", kind: "group", restarted: true},
-	{name: "lark-cli", mode: "lark_cli", chat: "oc_dm", kind: "p2p"},
-	{name: "lark-cli，服务重启过", mode: "lark_cli", chat: "oc_dm", kind: "p2p", restarted: true},
-	{name: "沙箱的群", mode: "http", chat: "oc_ops", kind: "group"},
+	{name: "长连接", mode: "ws"},
+	{name: "长连接，服务重启过", mode: "ws", restarted: true},
+	{name: "lark-cli", mode: "lark_cli"},
+	{name: "lark-cli，服务重启过", mode: "lark_cli", restarted: true},
 }
 
 func (e feishuEntry) open(t *testing.T) (h *Hub, cmds <-chan protocol.DispatchCommandParams, say func(id, text string) SendResult, under func(id string) []string) {
@@ -339,7 +337,7 @@ func (e feishuEntry) open(t *testing.T) (h *Hub, cmds <-chan protocol.DispatchCo
 	}
 	say = func(id, text string) SendResult {
 		t.Helper()
-		res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: id, ChatID: e.chat, ChatType: e.kind, SenderID: "ou_owner", MsgType: "text", Text: text, IsMention: e.kind == "group",
+		res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: id, ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: text,
 			ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))})
 		if err != nil {
 			t.Fatal(err)
@@ -406,7 +404,7 @@ func TestFeishuSaysWhenTheResultIsUnknown(t *testing.T) {
 			entry.restart(t, h)
 			h.reconcileDeliveries(t.Context(), "nod_test", nil)
 			got := oneAnswer(t, h, under, "om_work")
-			if !strings.Contains(got, "执行结果未确认") || !strings.Contains(got, "不会自动重做") || entry.kind == "group" && strings.Contains(got, "设备") {
+			if !strings.Contains(got, "执行结果未确认") || !strings.Contains(got, "不会自动重做") {
 				t.Fatal(got)
 			}
 		})
@@ -436,11 +434,7 @@ func TestFeishuSaysWhenQueuedWorkCouldNotStart(t *testing.T) {
 			h.slots.away = nil
 			finishReply(t, h, first)
 			got := oneAnswer(t, h, under, "om_queued")
-			if entry.kind == "group" {
-				if !strings.Contains(got, "没有处理成功") || strings.Contains(got, "设备") {
-					t.Fatal(got)
-				}
-			} else if !strings.Contains(got, "没发出去") || !strings.Contains(got, "设备刚刚断开") || !strings.Contains(got, "再发一次") {
+			if !strings.Contains(got, "没发出去") || !strings.Contains(got, "设备刚刚断开") || !strings.Contains(got, "再发一次") {
 				t.Fatal(got)
 			}
 		})
@@ -544,7 +538,7 @@ func TestFeishuWorkHandedOverBeforeACrashStillAnswers(t *testing.T) {
 				t.Run(tc.name+"/"+entry.name+"/"+crash, func(t *testing.T) {
 					h, cmds, _, under := entry.open(t)
 					t.Cleanup(h.StopOutboxWorker)
-					ev := FeishuInboundEvent{MessageID: "om_work", ChatID: entry.chat, ChatType: entry.kind, SenderID: "ou_owner", MsgType: "text", Text: "把发布说明写好", IsMention: true}
+					ev := FeishuInboundEvent{MessageID: "om_work", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "把发布说明写好"}
 					reply := takenIn(t, h, ev, time.Second)
 					res, err := h.startFromFeishu(t.Context(), h.GetFeishuConfig(t.Context()), ev, reply)
 					if err != nil {

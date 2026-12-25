@@ -106,6 +106,10 @@ func newFeishuLiveManager(h *Hub) *feishuLiveManager {
 		hub:  h,
 		tick: feishuLiveTickInterval,
 		reactions: newFeishuReactionTracker(func(ctx context.Context, row domain.OutboxID, id string) {
+			if strings.HasPrefix(string(row), "ask_") { // a question from a group has no such row
+				_ = h.store.MarkAsk(context.WithoutCancel(ctx), string(row), id)
+				return
+			}
 			_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), row, map[string]any{"shown": map[string]string{"reaction": id}})
 		}),
 		approvals: make(map[domain.ApprovalID]*feishuApprovalCardRef),

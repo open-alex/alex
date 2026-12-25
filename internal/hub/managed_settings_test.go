@@ -36,15 +36,15 @@ func TestWhoAmIReachesTheModelWithTheFacts(t *testing.T) {
 		}
 		return protocol.DispatchCommandParams{}
 	}
-	dm := func(id, kind, key, want string) protocol.DispatchCommandParams {
+	dm := func(id, key, want string) protocol.DispatchCommandParams {
 		t.Helper()
-		r, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{ChatID: "oc_identity", MessageID: id, SenderID: "ou_owner", ChatType: kind, ownerBinding: key, MsgType: "text", Text: "新话题：我是谁？", IsMention: true})
+		r, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{ChatID: "oc_identity", MessageID: id, SenderID: "ou_owner", ChatType: "p2p", ownerBinding: key, MsgType: "text", Text: "新话题：我是谁？"})
 		if err != nil || r.SessionID == "" {
 			t.Fatalf("%s: %+v %v", id, r, err)
 		}
 		return sent(id, "我是谁？", want)
 	}
-	dm("missing", "p2p", binding, "尚未设置个人档案")
+	dm("missing", binding, "尚未设置个人档案")
 	profile := personalSettings{Name: "小林", Preferences: "机密", binding: binding}
 	save := func() {
 		t.Helper()
@@ -53,17 +53,22 @@ func TestWhoAmIReachesTheModelWithTheFacts(t *testing.T) {
 		}
 	}
 	save()
-	dm("ok", "p2p", binding, "小林")
-	dm("group", "group", binding, "这是群聊")
-	dm("someone-else", "p2p", "other", "未验证为本人")
+	dm("ok", binding, "小林")
+	if ask, q := inGroup(t, h, "ou_owner", "新话题：我是谁？", func(ev *FeishuInboundEvent) { ev.ChatID = "oc_identity" }); ask.State != domain.AskAnswered || !strings.Contains(q.Turn.PrefixBlock, "群里每个人都看得到你的回答") {
+		t.Errorf("group: %+v %q", ask, q.Turn.PrefixBlock)
+	} else if given, _ := json.Marshal(q); strings.Contains(string(given), "小林") || strings.Contains(string(given), "机密") {
+		t.Errorf("group: the profile was passed on: %q", given)
+	}
+	setClassifier(t, h, false, nil)
+	dm("someone-else", "other", "未验证为本人")
 	profile.Name = ""
 	save()
-	if cmd := dm("nameless", "p2p", binding, "没有填写称呼"); !strings.Contains(cmd.LedgerBlock, "机密") {
+	if cmd := dm("nameless", binding, "没有填写称呼"); !strings.Contains(cmd.LedgerBlock, "机密") {
 		t.Error("the rest of the profile was lost with the name")
 	}
 	profile.Name, profile.binding = "小林", ""
 	save()
-	dm("unbound", "p2p", binding, "未绑定个人档案，本人可以在「设置 → 使用范围」绑定")
+	dm("unbound", binding, "未绑定个人档案，本人可以在「设置 → 使用范围」绑定")
 }
 
 func TestWhoAmIFromTheWeb(t *testing.T) {

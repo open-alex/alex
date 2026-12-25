@@ -2,6 +2,7 @@ package hub
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -114,6 +115,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		allow            []string
 		trustDomain      = domain.TrustDomainOwner
 		chatPersonaAllow []string
+		external         string // the chat outside, if there is one
 	)
 	if th.ChatID != "" {
 		if ch, cErr := g.store.GetChat(ctx, th.ChatID); cErr == nil {
@@ -121,6 +123,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 				trustDomain = ch.TrustDomain
 			}
 			chatPersonaAllow = ch.PersonaTools
+			external = cmp.Or(outside(ch.ExternalChatID), outside(ch.TrustDomain))
 		} else {
 			return protocol.MCPProxyResponse{Reason: "session chat unavailable"}
 		}
@@ -174,6 +177,16 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		}
 	}
 
+	if domain.InGroup(external) {
+		res, err := groupTool(ctx, g.hub, sess, th, req.ToolName, req.Arguments)
+		if err != nil {
+			recordRun("refused", err.Error())
+			return protocol.MCPProxyResponse{Reason: err.Error()}
+		}
+		raw, _ := json.Marshal(res)
+		recordRun("ok", string(raw))
+		return protocol.MCPProxyResponse{Allowed: true, Result: raw}
+	}
 	decision := protocol.EvaluateToolPolicyWithContext(
 		req.ToolName,
 		req.Arguments,
@@ -245,6 +258,13 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 	raw, _ := json.Marshal(res)
 	recordRun("ok", string(raw))
 	return protocol.MCPProxyResponse{Allowed: true, Result: raw}
+}
+
+func outside(name string) string {
+	if domain.IsExternalTrustDomain(name) {
+		return name
+	}
+	return ""
 }
 
 // consumeApprovedGrant checks whether an approved, unconsumed one-shot tool_perm
@@ -747,7 +767,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		}
 		args.ChatID = strings.TrimSpace(args.ChatID)
 		if domain.IsExternalTrustDomain(trustDomain) {
-			own := strings.TrimPrefix(trustDomain, "ext:")
+			own := strings.TrimPrefix(strings.TrimPrefix(trustDomain, "ext:"), "dm:")
 			if strings.HasPrefix(own, "bot:") {
 				return nil, fmt.Errorf("secondary bot history unavailable")
 			}

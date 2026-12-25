@@ -463,10 +463,21 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 				as, _ := h.store.GetNode(r.Context(), "nod_test")
 				answer = protocol.RefreshCatalogResult{Harnesses: as.Harnesses}
 			}
-			if answer != nil {
+			say := func(ctx context.Context, answer any) {
 				result, _ := json.Marshal(answer)
 				reply, _ := json.Marshal(protocol.WireMessage{JSONRPC: "2.0", ID: msg.ID, Result: result})
-				_ = c.Write(r.Context(), websocket.MessageText, reply)
+				_ = c.Write(ctx, websocket.MessageText, reply)
+			}
+			if answer != nil {
+				say(r.Context(), answer)
+			}
+			if known && msg.Method == protocol.MethodAnswerOutsider {
+				var q protocol.OutsiderParams
+				_ = json.Unmarshal(msg.Params, &q)
+				go func(ctx context.Context) {
+					asideOf(h).hears(q)
+					say(ctx, repeats(q))
+				}(r.Context())
 			}
 			if dispatch != nil {
 				if known && msg.Method == protocol.MethodDispatchCommand {
@@ -501,7 +512,7 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 	}); err != nil {
 		t.Fatalf("UpsertNode: %v", err)
 	}
-	device := &nodeConn{nodeID: "nod_test", conn: wsConn}
+	device := &nodeConn{nodeID: "nod_test", conn: wsConn, outsiders: true}
 	h.nodes.attachConn("nod_test", device)
 	go func() {
 		for {
@@ -891,16 +902,14 @@ func TestFeishuLiveDeliveryFailureFallsBackToOutbox(t *testing.T) {
 	mock.replyErrByMsgID["om_origin_outbox"] = 230002 // fail initial reply (and perm denied prevents create fallback)
 	h, _ := setupFeishuLiveHub(t, mock, false)
 	defer h.StopFeishu(ctx)
-	openFeishuGroup(t, h, "oc_chat_ob")
 
 	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
 		MessageID: "om_origin_outbox",
 		ChatID:    "oc_chat_ob",
-		ChatType:  "group",
+		ChatType:  "p2p",
 		SenderID:  "ou_owner",
 		MsgType:   "text",
 		Text:      "投递失败回退",
-		IsMention: true,
 	})
 	if err != nil {
 		t.Fatalf("HandleFeishuInbound: %v", err)
@@ -915,7 +924,7 @@ func TestFeishuLiveDeliveryFailureFallsBackToOutbox(t *testing.T) {
 		}
 		var pl OutboxPayload
 		_ = json.Unmarshal([]byte(pending[0].PayloadJSON), &pl)
-		return pl.Text == "需要补发的内容" && pl.ChatType == "group"
+		return pl.Text == "需要补发的内容" && pl.ChatType == "p2p"
 	}, "outbox populated with final text for retry")
 
 	// Clear fault and drain outbox -> delivers rich card and marks sent.
@@ -1049,53 +1058,6 @@ func TestFeishuLiveDuplicateApprovalClickIdempotent(t *testing.T) {
 	cardJSON, _ := json.Marshal(second.Card.Data)
 	if !strings.Contains(string(cardJSON), "已批准") {
 		t.Fatalf("expected locked card to preserve original approved state, got %s", string(cardJSON))
-	}
-}
-
-func TestFeishuLiveGroupApprovalCallbackScrubsWebURL(t *testing.T) {
-	ctx := context.Background()
-	mock := newMockFeishuOpenAPI(t)
-	h, _ := setupFeishuLiveHub(t, mock, true)
-	defer h.StopFeishu(ctx)
-	openFeishuGroup(t, h, "oc_chat_grp")
-
-	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
-		MessageID: "om_origin_grp",
-		ChatID:    "oc_chat_grp",
-		ChatType:  "group",
-		SenderID:  "ou_owner",
-		MsgType:   "text",
-		Text:      "群聊审批隔离测试",
-		IsMention: true,
-	})
-	if err != nil {
-		t.Fatalf("HandleFeishuInbound: %v", err)
-	}
-	aprPayload, _ := json.Marshal(map[string]any{
-		"approval_id": "apr_grp_1",
-		"kind":        "tool_permission",
-		"payload":     `{"command":"echo group"}`,
-	})
-	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventApprovalRequested, Payload: aprPayload})
-	waitForCondition(t, 3*time.Second, func() bool {
-		h.feishuLive.mu.Lock()
-		ref := h.feishuLive.approvals["apr_grp_1"]
-		h.feishuLive.mu.Unlock()
-		return ref != nil
-	}, "group approval ref registered")
-
-	resp, err := h.handleFeishuCardAction(ctx, &callback.CardActionTriggerEvent{
-		Event: &callback.CardActionTriggerRequest{
-			Operator: &callback.Operator{OpenID: "ou_owner"},
-			Action:   &callback.CallBackAction{Value: map[string]any{"action": "approval_resolve", "approval_id": "apr_grp_1", "decision": "approve"}},
-		},
-	})
-	if err != nil || resp.Card == nil {
-		t.Fatalf("expected resolved card for group approval, got %+v err=%v", resp, err)
-	}
-	cardJSON, _ := json.Marshal(resp.Card.Data)
-	if strings.Contains(string(cardJSON), "alex.example.com") || strings.Contains(string(cardJSON), "查看详情") {
-		t.Fatalf("group approval resolved card leaked internal WebURL: %s", string(cardJSON))
 	}
 }
 
@@ -1257,7 +1219,6 @@ func TestFeishuSlashCommandsProcessToggle(t *testing.T) {
 	mock := newMockFeishuOpenAPI(t)
 	h, cli := setupFeishuLiveHub(t, mock, false)
 	defer h.StopFeishu(ctx)
-	openFeishuGroup(t, h, "oc_slash")
 
 	// Default ShowProcessEnabled() must be false when ShowProcess is nil.
 	var nilCfg domain.FeishuConfig
@@ -1270,16 +1231,15 @@ func TestFeishuSlashCommandsProcessToggle(t *testing.T) {
 	h.feishuMgr.activeClient = cli
 	h.feishuMgr.mu.Unlock()
 
-	sendSlash := func(msgID, chatType, text string) {
+	sendSlash := func(msgID, text string) {
 		t.Helper()
 		res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
 			MessageID: msgID,
 			ChatID:    "oc_slash",
-			ChatType:  chatType,
+			ChatType:  "p2p",
 			SenderID:  "ou_owner",
 			MsgType:   "text",
 			Text:      text,
-			IsMention: true,
 		})
 		if err != nil {
 			t.Fatalf("slash %q err: %v", text, err)
@@ -1290,9 +1250,9 @@ func TestFeishuSlashCommandsProcessToggle(t *testing.T) {
 	}
 
 	// 1. /process (status = off)
-	sendSlash("om_sl_1", "p2p", "/process")
+	sendSlash("om_sl_1", "/process")
 	// 2. /process on (with mention prefix)
-	sendSlash("om_sl_2", "p2p", "@_user_1 /process on")
+	sendSlash("om_sl_2", "@_user_1 /process on")
 	if !h.GetFeishuConfig(ctx).ShowProcessEnabled() {
 		t.Fatal("expected ShowProcessEnabled() == true after /process on")
 	}
@@ -1303,25 +1263,26 @@ func TestFeishuSlashCommandsProcessToggle(t *testing.T) {
 		t.Fatal("/process on must NOT clear activeClient cache")
 	}
 	// 3. /process off
-	sendSlash("om_sl_3", "p2p", "/process off")
+	sendSlash("om_sl_3", "/process off")
 	if h.GetFeishuConfig(ctx).ShowProcessEnabled() {
 		t.Fatal("expected ShowProcessEnabled() == false after /process off")
 	}
 	// 4. /status, /help, /stop
-	sendSlash("om_sl_4", "p2p", "/status")
-	sendSlash("om_sl_5", "p2p", "/help")
-	sendSlash("om_sl_6", "p2p", "/stop")
-	// 5. Group chat locked off even if /process on is sent
-	sendSlash("om_sl_7", "group", "@_user_1 /process on")
-	if h.GetFeishuConfig(ctx).ShowProcessEnabled() {
-		t.Fatal("group /process on must remain locked off")
-	}
-
-	if got := mock.countPathContains("/reply", http.MethodPost); got != 7 {
-		t.Fatalf("expected 7 immediate slash reply cards, got %d", got)
+	sendSlash("om_sl_4", "/status")
+	sendSlash("om_sl_5", "/help")
+	sendSlash("om_sl_6", "/stop")
+	if got := mock.countPathContains("/reply", http.MethodPost); got != 6 {
+		t.Fatalf("expected 6 immediate slash reply cards, got %d", got)
 	}
 	if threads, _ := h.store.ListThreads(ctx, 10); len(threads) != 0 {
 		t.Fatalf("expected 0 threads created by slash commands, got %d", len(threads))
+	}
+	// 5. In a group it is a sentence like any other
+	if ask, q := inGroup(t, h, "ou_owner", "@_user_1 /process on"); ask.State != domain.AskAnswered || wordsOf(q) != "/process on" {
+		t.Fatalf("%+v %q", ask, wordsOf(q))
+	}
+	if h.GetFeishuConfig(ctx).ShowProcessEnabled() {
+		t.Fatal("group /process on must remain locked off")
 	}
 }
 

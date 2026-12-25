@@ -545,26 +545,18 @@ func TestFeishuRetryCutOffByRestart(t *testing.T) {
 	}
 }
 
+// What goes on in a group rings nowhere else. Only a question that got no answer
+// does, see TestFeishuGroupFailureStaysNeutral.
 func TestFeishuGroupsStayOutOfPrivateChat(t *testing.T) {
 	r := started(t)
-	cfg := r.h.GetFeishuConfig(t.Context())
-	cfg.AllowedChatIDs = []string{"oc_team"}
-	if _, err := r.h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
-		t.Fatal(err)
-	}
-	for i, sender := range []string{"ou_owner", "ou_colleague"} {
-		ev := FeishuInboundEvent{ChatType: "group", ChatID: "oc_team", SenderID: sender, IsMention: true, MessageID: fmt.Sprintf("om_ext_%d", i), MsgType: "text", Text: "帮我推一下"}
-		res, err := r.h.HandleFeishuInbound(t.Context(), ev)
-		if err != nil {
-			t.Fatal(err)
+	for _, sender := range []string{"ou_owner", "ou_colleague"} {
+		if ask, _ := inGroup(t, r.h, sender, "帮我推一下"); ask.State != domain.AskAnswered {
+			t.Fatalf("%+v", ask)
 		}
-		r.restart()
-		r.ask(res, fmt.Sprintf("apr_ext_%d", i), "git push origin main")
-		r.wait(2 * time.Minute)
-		r.web("POST", fmt.Sprintf("/api/v1/approvals/apr_ext_%d/resolve", i), map[string]any{"approved": true})
-		r.fail(res, domain.ErrAPI5xx, "503")
-		r.wait(2 * time.Minute)
 	}
+	r.wait(2 * time.Minute)
+	r.restart()
+	r.wait(2 * time.Minute)
 	r.want(0)
 }
 

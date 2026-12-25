@@ -47,6 +47,8 @@ type stopDevice struct {
 	repos   []protocol.RepositoryIdentity
 	answer  func(protocol.WireMessage) any // what it says to anything else it knows
 	runs    []domain.HarnessKind
+	// rooms answers what is asked for others. Without it the device is too old for that.
+	rooms func(protocol.OutsiderParams) protocol.OutsiderResult
 	// what it says about its executors when it connects, and when asked again
 	state, stateNow string
 	version         string // an older device program does not say
@@ -114,7 +116,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
 		Version:         build,
 		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil,
-		Harnesses: harnesses,
+		Harnesses: harnesses, Outsiders: d.rooms != nil,
 	})
 	<-ready
 }
@@ -141,6 +143,7 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			msg.Error = d.full
 		}
 		d.got = append(d.got, msg)
+		rooms := d.rooms
 		d.mu.Unlock()
 		reply := protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)}
 		if d.answer != nil {
@@ -155,6 +158,16 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			}
 		}
 		switch {
+		case msg.Method == protocol.MethodAnswerOutsider && rooms != nil:
+			var asked protocol.OutsiderParams
+			_ = json.Unmarshal(msg.Params, &asked)
+			go func() {
+				asideOf(d.h).hears(asked)
+				reply.Result, _ = json.Marshal(rooms(asked))
+				d.send(reply, nil)
+			}()
+			continue
+		case msg.Method == protocol.MethodLeaveOutsider && rooms != nil:
 		case msg.Method == protocol.MethodNodeWorkdirInfo && d.dirs != nil:
 			var asked struct {
 				Dir string `json:"dir"`
@@ -1502,16 +1515,15 @@ func TestFeishuSaysThatAnAnswerWasStopped(t *testing.T) {
 	const half, whole = "已停止。", "手册分三章，第二章是值班表"
 	for _, shows := range []bool{false, true} {
 		for _, tc := range []struct {
-			name, chat, want string
-			end              func(mac *stopDevice, cmd protocol.DispatchCommandParams)
+			name, want string
+			end        func(mac *stopDevice, cmd protocol.DispatchCommandParams)
 		}{
-			{"停在代码里", "p2p", "```\n\n> " + half, func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
+			{"停在代码里", "```\n\n> " + half, func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
 				mac.event(cmd.SessionID, protocol.EventAssistantDelta, map[string]any{"command_id": cmd.CommandID, "text": "章这样查：\n```sh\ncat rota"})
 				mac.killed(cmd)
 			}},
-			{"停在半截", "p2p", half, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.killed(cmd) }},
-			{"群里停在半截", "group", half, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.killed(cmd) }},
-			{"停止撞上做完", "p2p", whole, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.answers(cmd, whole) }},
+			{"停在半截", half, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.killed(cmd) }},
+			{"停止撞上做完", whole, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.answers(cmd, whole) }},
 		} {
 			t.Run(tc.name+map[bool]string{true: "，显示过程", false: "，只回结果"}[shows], func(t *testing.T) {
 				mock := newMockFeishuOpenAPI(t)
@@ -1520,17 +1532,8 @@ func TestFeishuSaysThatAnAnswerWasStopped(t *testing.T) {
 				if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}}, "is_default": true}, nil); w.Code != 200 {
 					t.Fatalf("%d %s", w.Code, w.Body)
 				}
-				cfg := h.GetFeishuConfig(t.Context())
-				cfg.AllowedChatIDs = []string{"oc_group"}
-				if _, err := h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
-					t.Fatal(err)
-				}
 				mac := newStopDevice(t, h, "mac")
-				res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_ask", ChatID: "oc_" + tc.chat, ChatType: tc.chat, SenderID: "ou_owner", MsgType: "text",
-					Text: "新任务，整理值班手册", IsMention: true, ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))})
-				if err != nil {
-					t.Fatal(err)
-				}
+				res := tellFeishu(t, h, "om_ask", "新任务，整理值班手册")
 				cmd := mac.dispatched(1)
 				mac.works(cmd, "cli-mac")
 				mac.event(cmd.SessionID, protocol.EventAssistantDelta, map[string]any{"command_id": cmd.CommandID, "text": "手册分三章，第二"})

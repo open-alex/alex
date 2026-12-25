@@ -322,23 +322,14 @@ func TestNothingIsCalledByWhatHeTookBack(t *testing.T) {
 	}
 }
 
-// What was said in a group is not sent anywhere for the sake of a title, neither
-// from there nor when the owner goes on with it on the page.
+// What was said in a group is not sent anywhere for the sake of a title, either.
 func TestOnlyTheOwnersOwnConversationsAskForATitle(t *testing.T) {
 	h, old := ownerDesk(t)
 	old.drop()
 	mac := newStopDevice(t, h, "study", func(d *stopDevice, _ *domain.Node) { d.repos = []protocol.RepositoryIdentity{} })
-	openFeishuGroup(t, h, "oc_ops")
-	inbound := func(chat, kind string) SendResult {
-		res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_" + chat, MsgType: "text", Text: "税单怎么退回来了", ChatID: chat, ChatType: kind,
-			IsMention: true, SenderID: "ou_owner", ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return res
-	}
+	mac.answersOthers(repeats)
 	n := 0
-	asks := func(where string, res SendResult, want bool) {
+	asks := func(where string, res SendResult) {
 		t.Helper()
 		before := mac.count(protocol.MethodAskOnce)
 		if _, err := h.store.AppendMessage(t.Context(), domain.Message{ThreadID: res.ThreadID, SenderType: "assistant", Direction: "outbound", Content: "看过了。"}); err != nil {
@@ -348,20 +339,17 @@ func TestOnlyTheOwnersOwnConversationsAskForATitle(t *testing.T) {
 		if cmd := mac.rest(n); cmd.ThreadID != res.ThreadID {
 			t.Fatalf("%s: %+v", where, res)
 		}
-		if want {
-			waitForCondition(t, 3*time.Second, func() bool { return mac.count(protocol.MethodAskOnce) == before+1 }, "a title for what he said "+where)
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
-		if mac.count(protocol.MethodAskOnce) != before {
-			t.Errorf("asked %s", where)
-		}
+		waitForCondition(t, 3*time.Second, func() bool { return mac.count(protocol.MethodAskOnce) == before+1 }, "a title for what he said "+where)
 	}
-	asks("on the page", chat(t, h, "税单怎么退回来了", nil), true)
-	asks("in Feishu", inbound("oc_dm", "p2p"), true)
-	group := inbound("oc_ops", "group")
-	asks("in a group", group, false)
-	asks("on the page, in the group's conversation", chat(t, h, "那怎么改", map[string]string{"thread_id": string(group.ThreadID)}), false)
+	asks("on the page", chat(t, h, "税单怎么退回来了", nil))
+	asks("in Feishu", tellFeishu(t, h, "om_dm", "/new 税单怎么退回来了"))
+	if group, _ := inGroup(t, h, "ou_owner", "税单怎么退回来了"); group.State != domain.AskAnswered {
+		t.Fatalf("%+v", group)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := mac.count(protocol.MethodAskOnce); got != n {
+		t.Errorf("asked in a group, %d times in all", got)
+	}
 }
 
 // An executor that thinks past its time has spent as much as one that answers.

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 )
 
@@ -47,6 +48,10 @@ func (f *fakeFeishuSender) ReplyMessage(_ context.Context, chatID, replyToMsgID,
 		return fn(attempt, call)
 	}
 	return nil
+}
+
+func (f *fakeFeishuSender) postGroup(ctx context.Context, at groupPlace, text decide.Cleared, whom, _ string) (groupPost, error) {
+	return "", f.ReplyMessage(ctx, at.Chat, at.Under, called(whom)+text.In(at.room()))
 }
 
 func (f *fakeFeishuSender) getCalls() []fakeReplyCall {

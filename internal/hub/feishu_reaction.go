@@ -75,12 +75,13 @@ func newFeishuReactionTracker(save func(ctx context.Context, row domain.OutboxID
 	}
 }
 
-// keep names the row of a message, and the reaction another process left on it.
+// keep names the row of a message, and the reaction another process left on it,
+// which matters until this one has put its own there.
 func (t *feishuReactionTracker) keep(originMessageID string, row domain.OutboxID, reactionID string) {
 	s := t.slot(originMessageID)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if s.row = row; reactionID != "" {
+	if s.row = row; reactionID != "" && s.state == "" {
 		s.reactionID = reactionID
 	}
 }

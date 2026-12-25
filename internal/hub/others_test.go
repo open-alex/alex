@@ -259,18 +259,6 @@ func routed(t *testing.T, h *Hub, tid domain.ThreadID, words string) string {
 // Only what the owner said himself can be moved as his word.
 func TestOnlyTheOwnersOwnWordsAreMoved(t *testing.T) {
 	const words = "登录页你盯到上线"
-	in := func(change func(*Hub, *FeishuInboundEvent)) sayFunc {
-		return func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
-			t.Helper()
-			ev := FeishuInboundEvent{MessageID: domain.NewID("om"), ChatID: "oc_ops", ChatType: "group", SenderID: "ou_colleague", MsgType: "text", Text: text, IsMention: true, ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))}
-			change(h, &ev)
-			res, err := h.HandleFeishuInbound(t.Context(), ev)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return res
-		}
-	}
 	home := func(edit func(*http.Request)) sayFunc {
 		return func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
 			t.Helper()
@@ -282,8 +270,6 @@ func TestOnlyTheOwnersOwnWordsAreMoved(t *testing.T) {
 		say  sayFunc
 		his  bool
 	}{
-		{"群里的别人", in(func(*Hub, *FeishuInboundEvent) {}), false},
-		{"群里的本人", in(func(_ *Hub, ev *FeishuInboundEvent) { ev.SenderID = "ou_owner" }), false},
 		{"命令行", home(noOwner), false},
 		{"协作者", home(asPrincipal("ops", "ops-token")), false},
 		{"换绑以前的私聊", func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
@@ -299,7 +285,6 @@ func TestOnlyTheOwnersOwnWordsAreMoved(t *testing.T) {
 			t.Run(tc.name+"/"+into, func(t *testing.T) {
 				h, cmds := ownerSite(t)
 				addTestCollaborator(t, h)
-				openFeishuGroup(t, h, "oc_ops")
 				var to domain.ThreadID
 				if into == "本人的对话" {
 					to = speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理值班手册"}, viaLocal).ThreadID
@@ -324,6 +309,19 @@ func TestOnlyTheOwnersOwnWordsAreMoved(t *testing.T) {
 			})
 		}
 	}
+}
+
+// What was asked in a group stays there, also if the owner asked it: nothing was
+// chosen for it that could be chosen otherwise.
+func TestWordsFromAGroupAreNotMoved(t *testing.T) {
+	h, cmds := ownerSite(t)
+	for _, who := range []string{"ou_colleague", "ou_owner"} {
+		ask, _ := inGroup(t, h, who, "登录页你盯到上线")
+		if chosen := routesIn(t.Context(), h, ask.ThreadID); ask.State != domain.AskAnswered || len(chosen) != 0 {
+			t.Errorf("%s: %+v %+v", who, ask, chosen)
+		}
+	}
+	nothingMore(t, cmds)
 }
 
 // What Alex answered by itself never went to a model, and is the owner's word all

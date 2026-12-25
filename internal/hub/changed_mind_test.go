@@ -90,32 +90,25 @@ func TestWordsInsteadOfApprovingGoStraightThrough(t *testing.T) {
 	}
 }
 
-// Said in a group, by others or by the owner, it is not what a step is given up for.
+// Said in a group, by others or by the owner, it is not what a step of his own
+// work is given up for.
 func TestWordsInAGroupGiveNothingUp(t *testing.T) {
 	const words = "不用数了，说个大概就行"
 	h, mac := ownerDesk(t)
+	mac.answersOthers(repeats)
 	judge := sorted(t, h)
 	judge.mind(words, .99)
-	openFeishuGroup(t, h, "oc_ops")
-	say := func(id, under, by, text, bound string) SendResult {
-		t.Helper()
-		out, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{ChatID: "oc_ops", ChatType: "group", MsgType: "text", IsMention: true, MessageID: id, ParentID: under, SenderID: by, Text: text, ownerBinding: bound})
-		if err != nil {
-			t.Fatal(err)
+	res, _ := counting(t, h, mac, domain.HarnessCC)
+	for _, who := range []string{"ou_colleague", "ou_owner"} {
+		if ask, q := inGroup(t, h, who, words); ask.State != domain.AskAnswered || wordsOf(q) != words || ask.ThreadID == res.ThreadID {
+			t.Fatalf("%s: %+v", who, ask)
 		}
-		return out
 	}
-	first := say("om_a", "", "ou_colleague", "看看导出目录里的表一共多少行", "")
-	cmd := mac.dispatched(1)
-	mac.works(cmd, "cli-1")
-	mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"command_id": cmd.CommandID, "approval_id": "apr_1", "payload": `{"command":"wc -l export/*.csv"}`})
-	say("om_b", "om_a", "ou_colleague", words, "")
-	say("om_c", "om_a", "ou_owner", words, feishuOwnerBinding(h.GetFeishuConfig(t.Context())))
 	approvalIs(t, h, "apr_1", domain.ApprovalPending, "")
-	if asked := judge.questions(); len(asked) != 0 || mac.count(protocol.MethodSteerTurn)+mac.count(protocol.MethodResolveApproval) != 0 {
+	if asked := judge.questions(); len(asked) != 0 || mac.count(protocol.MethodSteerTurn)+mac.count(protocol.MethodResolveApproval) != 0 || mac.count(protocol.MethodDispatchCommand) != 1 {
 		t.Fatalf("it was taken for a change of mind: %v", asked)
 	}
-	wantWaiting(t, h, first.ThreadID, store.FollowupHeld, "请先点那张批准卡片，这句随后送到", words, words)
+	wantWaiting(t, h, res.ThreadID, "", "")
 }
 
 func (d *decider) judgedBy() string {

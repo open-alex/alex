@@ -35,6 +35,7 @@ type nodeConn struct {
 	projectDirs    bool
 	workdirProbe   bool // protected by NodeHub.mu
 	turnRights     bool
+	outsiders      bool
 	version        string
 	nodeID         domain.NodeID
 	key            string // hash of the credentials it was let in with
@@ -349,6 +350,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nc.workdirProbe = p.WorkdirProbe
 		nc.turnRights = p.TurnRights
 		nc.projectDirs = p.ProjectDirs
+		nc.outsiders = p.Outsiders
 		nc.version = p.Version
 		nc.registered = true
 		nc.reportedActive = p.ActiveSessionIDs
@@ -492,9 +494,22 @@ func (nh *NodeHub) managedCodex(id domain.NodeID) bool {
 	return c != nil && c.registered && c.managedCodex
 }
 
+// takesOutsiders tells whether a device can answer others in a room of its own.
+func (nh *NodeHub) takesOutsiders(id domain.NodeID) bool {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	c := nh.conns[id]
+	return c != nil && c.outsiders
+}
+
 // SendDispatch does not wait. A device that cannot begin the turn answers under
-// the turn's own ID, see turnedAway.
+// the turn's own ID, see turnedAway. It is for the owner's own conversations: a
+// turn of a group runs in a room of its own and never comes by here, whether it
+// is said again, was queued or goes on with somebody else.
 func (nh *NodeHub) SendDispatch(ctx context.Context, nodeID domain.NodeID, p protocol.DispatchCommandParams) error {
+	if err := notOfAGroup(ctx, nh.store, p.ThreadID); err != nil {
+		return err
+	}
 	return nh.sendMethod(ctx, nodeID, p.CommandID, protocol.MethodDispatchCommand, p)
 }
 

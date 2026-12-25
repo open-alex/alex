@@ -179,18 +179,18 @@ func TestEverySentenceIsSigned(t *testing.T) {
 		}
 	})
 	t.Run("群里", func(t *testing.T) {
-		h, cmds := ownerSite(t)
-		openFeishuGroup(t, h, "oc_group")
-		if _, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_group", ChatType: "group", SenderID: "ou_owner", MsgType: "text", Text: "@_user_1 看看日志", IsMention: true}); err != nil {
-			t.Fatal(err)
+		h, _ := ownerSite(t)
+		_, q, _ := inTheMiddle(t, h, "ou_owner", "@_user_1 看看日志")
+		signed := signedBy(t, h, q.Turn.ThreadID)
+		if _, said := signed["看看日志"]; !said {
+			t.Errorf("only this was said: %v", signed)
 		}
-		cmd := nextDispatch(t, cmds)
-		for words, by := range signedBy(t, h, cmd.ThreadID) {
+		for words, by := range signed {
 			if by != "" {
 				t.Errorf("%q is by %q, though anybody there may have said it", words, by)
 			}
 		}
-		if by := worksFor(t.Context(), h, sessionOf(t, h, cmd)); by != (speaker{}) {
+		if by := worksFor(t.Context(), h, sessionOf(t, h, q.Turn)); by != (speaker{}) {
 			t.Errorf("it works for %+v", by)
 		}
 	})

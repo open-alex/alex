@@ -325,23 +325,22 @@ func TestQuoteWaitsInLineAcrossARestart(t *testing.T) {
 func TestQuoteInAGroupStaysInTheGroup(t *testing.T) {
 	h, mock, conn, cmds := feishuInbox(t)
 	mock.byID = map[string]map[string]any{}
-	for card, of := range map[string]string{"om_card_mine": "om_mine", "om_card_ops": "om_ops"} {
-		mock.byID[card] = map[string]any{"message_id": card, "parent_id": of, "chat_id": "oc_ops", "msg_type": "interactive", "body": map[string]any{"content": `{"title":"","elements":[[]]}`}}
+	for id, m := range map[string][2]string{"om_card_mine": {"oc_dm", "血脂偏高"}, "om_card_ops": {"oc_ops", "发布到第三步了"}} {
+		mock.byID[id] = map[string]any{"message_id": id, "chat_id": m[0], "msg_type": "text", "body": map[string]any{"content": `{"text":"` + m[1] + `"}`}}
 	}
 	feishuSays(t, conn, "om_mine", "oc_dm", "p2p", "ou_owner", "整理我的体检报告")
 	private := nextDispatch(t, cmds)
 	finishReply(t, h, private)
-	feishuSays(t, conn, "om_ops", "oc_ops", "group", "ou_colleague", "发布到哪一步了")
-	group := nextDispatch(t, cmds)
-	finishReply(t, h, group)
-	for parent, want := range map[string]string{"om_mine": "", "om_card_mine": "", "om_ops": "[quoted user]: 发布到哪一步了", "om_card_ops": "[quoted assistant]: 好的"} {
-		if _, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_q_" + parent, ParentID: parent, ChatID: "oc_ops", ChatType: "group", IsMention: true, SenderID: "ou_colleague", MsgType: "text", Text: "说细一点"}); err != nil {
-			t.Fatal(err)
+	for parent, want := range map[string]string{"om_mine": "", "om_card_mine": "", "om_card_ops": "发布到第三步了"} {
+		ask, q := inGroup(t, h, "ou_colleague", "说细一点", func(ev *FeishuInboundEvent) { ev.ParentID = parent })
+		given, _ := json.Marshal(q)
+		if ask.State != domain.AskAnswered || ask.ThreadID == private.ThreadID || !strings.Contains(q.Turn.LedgerBlock, want) || strings.Contains(q.Turn.LedgerBlock, "他引用的这句") != (want != "") {
+			t.Fatalf("%s: %+v %s", parent, ask, given)
 		}
-		cmd := nextDispatch(t, cmds)
-		if (cmd.ThreadID == group.ThreadID) != (want != "") || cmd.ThreadID == private.ThreadID || !strings.Contains(cmd.UserPrompt, want) || strings.Contains(cmd.UserPrompt, "[quoted ") != (want != "") {
-			t.Fatalf("%s: %s", parent, cmd.UserPrompt)
+		for _, secret := range []string{"血脂", "体检"} {
+			if strings.Contains(string(given), secret) {
+				t.Errorf("%s: %s", parent, given)
+			}
 		}
-		finishReply(t, h, cmd)
 	}
 }

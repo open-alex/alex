@@ -223,13 +223,11 @@ func TestRefreshingTheProfileFromAConversation(t *testing.T) {
 	// Others who read along learn nothing of it.
 	h, cmds := ownerSite(t)
 	learnsAboutOwner(t, h)
-	openFeishuGroup(t, h, "oc_ops")
-	if _, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_ops", ChatType: "group", SenderID: "ou_owner", MsgType: "text", Text: "现在怎么样", IsMention: true, ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))}); err != nil {
-		t.Fatal(err)
+	_, q, _ := inTheMiddle(t, h, "ou_owner", "现在怎么样")
+	if out, refused := calls(t, h, q.Turn, "alex_mission_status", map[string]any{"all": true}); refused == "" {
+		t.Fatal(out)
 	}
-	if out, _ := calls(t, h, nextDispatch(t, cmds), "alex_mission_status", map[string]any{"all": true}); out["profile_analysis"] != nil {
-		t.Fatal(out["profile_analysis"])
-	}
+	nothingMore(t, cmds)
 }
 
 // What the owner said does not wait for an analysis, and an analysis under way

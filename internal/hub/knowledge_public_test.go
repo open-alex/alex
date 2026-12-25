@@ -37,6 +37,8 @@ func TestAModelAsksBeforeOthersMayRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.groups.jobs = map[string]*groupJob{"asked": {ask: domain.GroupAsk{ID: "asked", ChatID: "oc_team", SessionID: colleague.ID}}}
+	defer func() { h.groups.jobs = nil }()
 	found := func() string {
 		t.Helper()
 		out := h.gateway.Handle(t.Context(), protocol.MCPProxyRequest{SessionID: colleague.ID, NodeID: colleague.NodeID, ToolName: "alex_kb_search", Arguments: json.RawMessage(`{"query":"退款 到账"}`)})

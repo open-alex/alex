@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +50,20 @@ func seedWarmDM(t *testing.T, h *Hub, status domain.SessionStatus, age time.Dura
 	return th, sess
 }
 
+// What is meant for a group begins nothing in the owner's own environment.
+func TestFeishuGroupStartsNothingOfTheOwners(t *testing.T) {
+	h, _ := setupFeishuLiveHub(t, newMockFeishuOpenAPI(t), false)
+	defer h.StopFeishu(context.Background())
+	seedWarmDM(t, h, domain.SessionCompleted, time.Minute)
+	before := threadCount(t, h)
+	for _, kind := range []string{"group", "topic_group", ""} {
+		res, err := h.IntakeSend(t.Context(), SendRequest{Channel: "feishu", Tier: "workhorse", Prompt: "hi", feishuRoute: &OutboxPayload{ChatID: "oc_previous", ChatType: kind}})
+		if !errors.Is(err, errOfAGroup) || res.SessionID != "" || threadCount(t, h) != before {
+			t.Errorf("%s: %+v %v", kind, res, err)
+		}
+	}
+}
+
 // Without a classifier nobody guesses from the words. A private chat goes on
 // with its latest conversation for a day, and everything else starts anew.
 func TestFeishuWarmDMContinuity(t *testing.T) {
@@ -68,7 +83,6 @@ func TestFeishuWarmDMContinuity(t *testing.T) {
 		{"another_chat", domain.SessionCompleted, time.Minute, "oc_other", "p2p", "", "接着说，刚才网页给的新回执是什么？", "new_session"},
 		{"error_in_another_chat", domain.SessionFailed, time.Minute, "oc_other", "p2p", "", "继续", "new_session"},
 		{"same_title_another_chat", domain.SessionCompleted, time.Minute, "oc_other", "p2p", "", "hi", "new_session"},
-		{"group", domain.SessionCompleted, time.Minute, here, "group", "", "hi", "new_session"},
 		{"another_topic", domain.SessionCompleted, time.Minute, here, "p2p", "omt_2", "hi", "new_session"},
 		{"expired_same_title", domain.SessionCompleted, 25 * time.Hour, here, "p2p", "", "hi", "new_session"},
 		{"expired", domain.SessionCompleted, 25 * time.Hour, here, "p2p", "", "你好", "new_session"},

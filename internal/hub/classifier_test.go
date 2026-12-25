@@ -60,6 +60,14 @@ func newDecider(t *testing.T) *decider {
 		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
 			t.Error(err)
 		}
+		if _, ok := q.Questions[decide.Privacy]; ok { // about an answer for a group, in which it finds nothing
+			answers := map[string]any{}
+			for name := range q.Questions {
+				answers[name] = map[string]any{"choice": "no", "probabilities": map[string]float64{"no": 0.96}}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+			return
+		}
 		if _, ok := q.Questions["act"]; !ok {
 			answers := map[string]any{}
 			d.mu.Lock()

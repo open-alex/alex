@@ -110,12 +110,11 @@ func TestNoGuessLeadsToFullAccess(t *testing.T) {
 func TestClassifierNeverHearsOfGroups(t *testing.T) {
 	h, mac := ownerDesk(t)
 	d := sorted(t, h)
-	openFeishuGroup(t, h, "oc_ops")
-	group, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_g", ChatID: "oc_ops", ChatType: "group", SenderID: "ou_colleague", MsgType: "text", Text: "工资条里的税怎么算", IsMention: true})
-	if err != nil || group.ThreadID == "" {
-		t.Fatalf("%+v %v", group, err)
+	mac.answersOthers(repeats)
+	group, _ := inGroup(t, h, "ou_colleague", "工资条里的税怎么算")
+	if group.State != domain.AskAnswered {
+		t.Fatalf("%+v", group)
 	}
-	mac.dispatched(1)
 	chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	d.says(decide.Say, "工资条里的税怎么算", 0.99)
 	mine := atHome(t, h, "我的底薪是三万，帮我算税", nil)

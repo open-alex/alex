@@ -866,14 +866,13 @@ func onlyCodex(d *stopDevice, _ *domain.Node) { d.runs = []domain.HarnessKind{do
 // What others say never went to the default project, so nothing changes there.
 func TestNobodyElseReadsOfTheDefaultProject(t *testing.T) {
 	h, mac, mbp := twoDesks(t)
-	openFeishuGroup(t, h, "oc_ops")
+	mbp.answersOthers(repeats)
 	mac.drop()
-	res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_g", ChatID: "oc_ops", ChatType: "group", SenderID: "ou_colleague", MsgType: "text", Text: "看下构建", IsMention: true})
-	if err != nil || res.Notice != "" {
-		t.Fatalf("%+v %v", res, err)
+	ask, q := inGroup(t, h, "ou_colleague", "看下构建")
+	if given, _ := json.Marshal(q); ask.State != domain.AskAnswered || strings.Contains(string(given), "app") {
+		t.Fatalf("%+v %s", ask, given)
 	}
-	mbp.dispatched(1)
-	if said := openThread(t, h, res.ThreadID).said(); strings.Contains(said, "app") {
+	if said := openThread(t, h, ask.ThreadID).said(); strings.Contains(said, "app") {
 		t.Fatal(said)
 	}
 }

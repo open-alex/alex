@@ -256,28 +256,23 @@ func TestFeishuSaysWhichStepIsUnclear(t *testing.T) {
 	}
 }
 
-// Someone else in a group is no reason to spend another of the owner's quotas,
-// or to give his words to one more program.
+// Whoever is not known to be the owner is no reason to spend another of his
+// quotas, or to give the words to one more program.
 func TestOnlyTheOwnersConversationMovesOn(t *testing.T) {
-	for _, who := range []string{"ou_colleague", "ou_owner"} {
-		t.Run(who, func(t *testing.T) {
-			h, mac, _ := feishuDesk(t)
-			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
-				t.Fatalf("%d %s", w.Code, w.Body)
-			}
-			openFeishuGroup(t, h, "oc_team")
-			res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_team", ChatType: "group", SenderID: who, MsgType: "text", Text: "看看值班表", IsMention: true})
-			if err != nil {
-				t.Fatal(err)
-			}
-			cmd := mac.dispatched(1)
-			mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
-			waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to end")
-			mac.noMore(1)
-			if v := openThread(t, h, res.ThreadID); v.Thread.Status != "paused_quota" || !strings.Contains(v.said(), "没有自动换执行器：这段对话不是你本人发起的") {
-				t.Fatalf("%s\n%s", v.Thread.Status, v.said())
-			}
-		})
+	h, mac, _ := feishuDesk(t)
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "看看值班表"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := mac.dispatched(1)
+	mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+	waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to end")
+	mac.noMore(1)
+	if v := openThread(t, h, res.ThreadID); v.Thread.Status != "paused_quota" || !strings.Contains(v.said(), "没有自动换执行器：这段对话不是你本人发起的") {
+		t.Fatalf("%s\n%s", v.Thread.Status, v.said())
 	}
 }
 

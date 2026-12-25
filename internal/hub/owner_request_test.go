@@ -229,19 +229,13 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 		name  string
 		begin func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams) protocol.DispatchCommandParams
 	}{
-		{"群聊里的别人", func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams) protocol.DispatchCommandParams {
-			openFeishuGroup(t, h, "oc_ops")
-			if _, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_ops", ChatType: "group", SenderID: "ou_colleague", MsgType: "text", Text: words, IsMention: true}); err != nil {
-				t.Fatal(err)
-			}
-			return nextDispatch(t, cmds)
+		{"群聊里的别人", func(t *testing.T, h *Hub, _ <-chan protocol.DispatchCommandParams) protocol.DispatchCommandParams {
+			_, q, _ := inTheMiddle(t, h, "ou_colleague", words)
+			return q.Turn
 		}},
-		{"群聊里的本人", func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams) protocol.DispatchCommandParams {
-			openFeishuGroup(t, h, "oc_ops")
-			if _, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_ops", ChatType: "group", SenderID: "ou_owner", MsgType: "text", Text: words, IsMention: true, ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))}); err != nil {
-				t.Fatal(err)
-			}
-			return nextDispatch(t, cmds)
+		{"群聊里的本人", func(t *testing.T, h *Hub, _ <-chan protocol.DispatchCommandParams) protocol.DispatchCommandParams {
+			_, q, _ := inTheMiddle(t, h, "ou_owner", words)
+			return q.Turn
 		}},
 		{"没核验身份的私聊", func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams) protocol.DispatchCommandParams {
 			if _, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: words}); err != nil {
@@ -332,7 +326,7 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 				if refused == "" {
 					t.Errorf("%v was carried out: %v", args, out)
 				}
-				if refused != errNotOwner.Error() && refused != accountChanged && !strings.Contains(refused, "external chat") && !strings.Contains(refused, "plan mode") && !strings.Contains(refused, "persona policy") {
+				if refused != errNotOwner.Error() && refused != accountChanged && !strings.Contains(refused, "external chat") && refused != "在群里用不了这个工具" && !strings.Contains(refused, "plan mode") && !strings.Contains(refused, "persona policy") {
 					t.Errorf("%v was refused for another reason: %s", args, refused)
 				}
 			}

@@ -273,7 +273,7 @@ func (h *Hub) extension(ctx context.Context, s domain.Session, list bool, raw js
 		for name, c := range v.Items {
 			for _, t := range c.Tools {
 				if !c.Paused && c.Allowed[t.Name] {
-					t.Digest = domain.ComputeHash(c.Ref.Pin, string(c.Node), t.Digest, fmt.Sprint(v.Revision))
+					t.Digest = v.pin(c, &t)
 					out[name] = append(out[name], t)
 				}
 			}
@@ -308,10 +308,19 @@ func (h *Hub) extension(ctx context.Context, s domain.Session, list bool, raw js
 		}
 		return map[string]string{"untrusted_text": result, "receipt": key}, nil
 	}
+	return h.callConnection(ctx, s, v, a)
+}
+
+// pin is a tool of a service exactly as it is offered now.
+func (v connections) pin(c connection, t *connector.Tool) string {
+	return domain.ComputeHash(c.Ref.Pin, string(c.Node), t.Digest, fmt.Sprint(v.Revision))
+}
+
+func (h *Hub) callConnection(ctx context.Context, s domain.Session, v connections, a connectorArgs) (any, error) {
 	c := v.Items[a.Service]
 	t := c.tool(a.Tool)
-	if c.Paused || t == nil || !c.Allowed[a.Tool] || a.Digest != domain.ComputeHash(c.Ref.Pin, string(c.Node), t.Digest, fmt.Sprint(v.Revision)) {
-		return nil, denied
+	if a.RequestID == "" || len(a.RequestID) > 96 || c.Paused || t == nil || !c.Allowed[a.Tool] || a.Digest != v.pin(c, t) {
+		return nil, say.Errorf("连接未授权、参数不符或版本已变化")
 	}
 	key := "connector-run:" + domain.ComputeHash(string(s.ID), a.RequestID)
 	if !h.store.ClaimAction(ctx, key) {

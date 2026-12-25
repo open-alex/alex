@@ -25,7 +25,7 @@ func feishuLog(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "alex feishu: "+format+"\n", args...)
 }
 
-// refuseFeishu is the gate for every message, whichever way it came in. It
+// refuseFeishu is the gate for every private message, whichever way it came in. It
 // returns why the bot stays silent, or "" to go on.
 func refuseFeishu(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) string {
 	if ev.ChatType == "p2p" {
@@ -41,19 +41,7 @@ func refuseFeishu(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev Feish
 		noteRefusedDM(ctx, h, cfg, ev)
 		return "private message not from the owner"
 	}
-	// Topic groups, and any chat type Feishu adds later, follow the group rule.
-	if !ev.IsMention {
-		return "group message without a mention"
-	}
-	if ev.ChatID != "" && slices.Contains(cfg.AllowedChatIDs, ev.ChatID) {
-		return ""
-	}
-	if ev.ChatID != "" {
-		if err := noteClosedGroup(ctx, h, cfg, ev.ChatID); err != nil {
-			feishuLog("群 %s 有人 @ 机器人，没能提醒本人: %v", ev.ChatID, err)
-		}
-	}
-	return "group outside Feishu allowlist"
+	return "not a private message" // see hearGroup
 }
 
 // FeishuRefusedDM lets the owner recognize their own message on the channel
@@ -117,30 +105,18 @@ func (ev FeishuInboundEvent) preview() string {
 	return feishuTruncatePlain(feishuMentionPrefixRe.ReplaceAllString(ev.Text, ""), 40)
 }
 
-// noteClosedGroup keeps the group for the channel page and tells the owner
-// about it once. A reminder that did not get through is sent again next time.
+// noteClosedGroup tells the owner about a group once that somebody wants an
+// answer in. A reminder that did not get through is sent again next time.
 func noteClosedGroup(ctx context.Context, h *Hub, cfg domain.FeishuConfig, chatID string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	feishuLog("群 %s 没打开，没有回答里面的 @", chatID)
-	ag, per, err := h.resolveAgentAndPersona(ctx, "", "")
-	if err != nil {
-		return err
-	}
-	scope := domain.ExternalTrustDomain(chatID)
-	chat, err := h.store.UpsertChat(ctx, domain.Chat{Channel: "feishu", ExternalChatID: scope, AgentID: ag.ID, PersonaID: per.ID})
-	if err != nil {
-		return err
-	}
-	if err := h.store.SetChatTrustDomain(ctx, chat.ID, scope, nil); err != nil {
-		return err
-	}
 	key := "feishu-closed-group:" + chatID
 	client, ok := h.getFeishuClient(ctx).(FeishuRichClient)
 	if told, _ := h.store.GetSystemState(ctx, key); told != "" || !ok || cfg.OwnerOpenID == "" {
 		return nil
 	}
-	in := FeishuReplyCardInput{ChatType: "p2p", Markdown: say.T("%s里有人 @ 我。这个群没打开，我没有回答。\n\n要我在这个群里回答，请到网页「渠道」页打开它。同一个群只提醒这一次。", feishuGroupLabel(ctx, h, chatID, 0))}
+	in := FeishuReplyCardInput{ChatType: "p2p", Markdown: say.T("%s里有人 @ 我。这个群没打开，我没有回答。\n\n要我在这个群里回答，请到网页「渠道」页打开它。同一个群只提醒这一次。", feishuGroupLabel(ctx, h, "", chatID, 0))}
 	link := FeishuCardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand, LinkOpenMode: feishuLinkOpenSidebarSemi}
 	if link.WebBaseURL != "" {
 		in.WebURL = link.WebBaseURL + "/channels"
@@ -160,9 +136,15 @@ type feishuGroup struct {
 // feishuGroups lists what the owner can switch: every group that mentioned the
 // bot, plus any that were written into the settings by hand.
 func feishuGroups(ctx context.Context, h *Hub) ([]feishuGroup, error) {
-	ids, err := h.store.ListFeishuGroups(ctx)
+	list, err := h.store.ListGroups(ctx)
 	if err != nil {
 		return nil, err
+	}
+	var ids []string
+	for _, g := range list {
+		if g.Bot == "" && g.LeftAt.IsZero() {
+			ids = append(ids, g.ChatID)
+		}
 	}
 	open := h.GetFeishuConfig(ctx).AllowedChatIDs
 	for _, id := range open {
@@ -174,15 +156,15 @@ func feishuGroups(ctx context.Context, h *Hub) ([]feishuGroup, error) {
 	if len(ids) == 0 {
 		return groups, nil
 	}
-	names := feishuGroupNames(ctx, h, time.Minute)
+	names := feishuGroupNames(ctx, h, "", time.Minute)
 	for _, id := range ids {
 		groups = append(groups, feishuGroup{ChatID: id, Name: names[id], Open: slices.Contains(open, id)})
 	}
 	return groups, nil
 }
 
-func feishuGroupLabel(ctx context.Context, h *Hub, chatID string, maxAge time.Duration) string {
-	name := feishuGroupNames(ctx, h, maxAge)[chatID]
+func feishuGroupLabel(ctx context.Context, h *Hub, bot, chatID string, maxAge time.Duration) string {
+	name := feishuGroupNames(ctx, h, bot, maxAge)[chatID]
 	if name == "" {
 		return say.T("一个群")
 	}
@@ -195,16 +177,22 @@ func feishuPlainInMD(s string) string {
 	return feishuEscapeInlineMD(stripFeishuInlineMarkdown(feishuTruncatePlain(s, 40)))
 }
 
+type groupNames struct {
+	names map[string]string
+	at    time.Time
+}
+
 // feishuGroupNames keeps the last answer when Feishu cannot be asked; a group
 // the bot has left simply has no name.
-func feishuGroupNames(ctx context.Context, h *Hub, maxAge time.Duration) map[string]string {
+func feishuGroupNames(ctx context.Context, h *Hub, bot string, maxAge time.Duration) map[string]string {
 	h.feishuMgr.mu.Lock()
-	names, at := h.feishuMgr.groupNames, h.feishuMgr.groupNamesAt
+	last := h.feishuMgr.groupNames[bot]
 	h.feishuMgr.mu.Unlock()
-	client, ok := h.getFeishuClient(ctx).(interface {
+	names := last.names
+	client, ok := h.botClient(ctx, bot).(interface {
 		GroupNames(context.Context) (map[string]string, error)
 	})
-	if !ok || h.now().Sub(at) < maxAge {
+	if !ok || h.now().Sub(last.at) < maxAge {
 		return names
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -215,7 +203,10 @@ func feishuGroupNames(ctx context.Context, h *Hub, maxAge time.Duration) map[str
 		feishuLog("没取到群名: %v", err)
 	}
 	h.feishuMgr.mu.Lock()
-	h.feishuMgr.groupNames, h.feishuMgr.groupNamesAt = names, h.now()
+	if h.feishuMgr.groupNames == nil {
+		h.feishuMgr.groupNames = map[string]groupNames{}
+	}
+	h.feishuMgr.groupNames[bot] = groupNames{names, h.now()}
 	h.feishuMgr.mu.Unlock()
 	return names
 }

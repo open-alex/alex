@@ -225,29 +225,6 @@ func (s *Store) ListFeishuBotThreads(ctx context.Context, chatID, chatType, topi
 	) ORDER BY rtrim(updated_at,'Z') DESC, rowid DESC LIMIT ?6`, chatID, chatType, topicID, ownerScope, botScope, limit)
 }
 
-// ListFeishuGroups returns the groups the main bot was mentioned in, latest
-// first. Private chats of unknown senders used to be stored alike; skip them.
-func (s *Store) ListFeishuGroups(ctx context.Context) ([]string, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT substr(external_chat_id,5) FROM chats
-	WHERE channel='feishu' AND external_chat_id LIKE 'ext:%' AND external_chat_id NOT LIKE 'ext:bot:%'
-	AND id NOT IN (SELECT t.chat_id FROM outbox o JOIN threads t ON t.id=o.thread_id
-		WHERE o.channel='feishu' AND json_extract(o.payload_json,'$.chat_type')='p2p')
-	ORDER BY created_at DESC, rowid DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
 func (s *Store) queryThreads(ctx context.Context, query string, args ...any) ([]domain.Thread, error) {
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {

@@ -152,7 +152,7 @@ func (r *feishuReply) fail(ctx context.Context, cfg domain.FeishuConfig, ev Feis
 		res.StatusText = say.T("没发出去：%s", failureReason(ctx, r.h, cause))
 	}
 	if ev.ChatType != "p2p" {
-		reason := say.T("%s里 @ 我的一条消息没有处理成功：「%s」\n\n%s", feishuGroupLabel(ctx, r.h, ev.ChatID, time.Minute), feishuPlainInMD(ev.preview()), res.StatusText)
+		reason := say.T("%s里 @ 我的一条消息没有处理成功：「%s」\n\n%s", feishuGroupLabel(ctx, r.h, "", ev.ChatID, time.Minute), feishuPlainInMD(ev.preview()), res.StatusText)
 		res.StatusText = say.T("这条没有处理成功，请稍后再试。")
 		if err := r.tellOwner(ctx, cfg, reason); err == nil {
 			res.StatusText = say.T("这条没有处理成功，已转告本人。")

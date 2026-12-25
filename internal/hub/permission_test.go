@@ -352,18 +352,15 @@ func TestFullAccessStopsWhereReadingIsAllThereIs(t *testing.T) {
 	t.Run("groups", func(t *testing.T) {
 		h, mac := ownerDesk(t)
 		inSettings(t, h, "bypass")
-		openFeishuGroup(t, h, "oc_ops")
-		res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_g", ChatID: "oc_ops", ChatType: "group", SenderID: "ou_colleague", MsgType: "text", Text: "把旧的都删了", IsMention: true})
-		if err != nil {
-			t.Fatal(err)
+		mac.answersOthers(repeats)
+		ask, q := inGroup(t, h, "ou_colleague", "把旧的都删了")
+		if q.Turn.PermissionMode != domain.PermPlan || mac.count(protocol.MethodDispatchCommand) != 0 {
+			t.Fatalf("a group works in %s", q.Turn.PermissionMode)
 		}
-		if cmd := mac.dispatched(1); cmd.PermissionMode != domain.PermPlan {
-			t.Fatalf("a group works in %s", cmd.PermissionMode)
-		}
-		if tier, _ := shownTier(t, h, res.ThreadID); tier != "plan" {
+		if tier, _ := shownTier(t, h, ask.ThreadID); tier != "plan" {
 			t.Errorf("shown as %s", tier)
 		}
-		if kept, _ := keptTier(t.Context(), h, res.ThreadID); kept != "" {
+		if kept, _ := keptTier(t.Context(), h, ask.ThreadID); kept != "" {
 			t.Errorf("a group keeps %s", kept)
 		}
 	})

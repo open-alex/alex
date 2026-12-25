@@ -514,6 +514,9 @@ END`); err != nil {
 	if err := s.migrateProfiles(ctx); err != nil {
 		return err
 	}
+	if err := s.migrateGroups(ctx); err != nil {
+		return err
+	}
 	return s.migrateInstructions(ctx)
 }
 

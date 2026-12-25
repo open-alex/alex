@@ -15,6 +15,10 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
+// commitForOthers picks what others get to see of a repository. The owner has not
+// decided yet, so for now it is what he has committed where he is.
+func commitForOthers(string) string { return "HEAD" }
+
 // enterRoom gets the place ready in which a turn for an outsider runs, and
 // returns the environment to start the executor with. repos are the ones the
 // boundary was decided for. The executor finds its own earlier conversation
@@ -50,7 +54,7 @@ func (d *Daemon) enterRoom(ctx context.Context, b protocol.Boundary, harness dom
 		if err = os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
 			return nil, err
 		}
-		if _, err = copyRepo(ctx, repo, "HEAD", dest, d.grantRoots()); err != nil {
+		if _, err = copyRepo(ctx, repo, commitForOthers(repo), dest, d.grantRoots()); err != nil {
 			return nil, err
 		}
 	}

@@ -78,6 +78,7 @@ type Hub struct {
 	feishuMgr            feishuManager
 	feishuLive           *feishuLiveManager
 	outboxWorker         *OutboxWorker
+	groups               groupDesk
 	missionMu            sync.Mutex
 	missionInFlight      map[domain.SessionID]missionFlightRef
 	recoveries           map[string]store.Delivery
@@ -405,6 +406,12 @@ type SendResult struct {
 // the one under way. Send decides which.
 func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, failed error) {
 	req.modelPrompt, req.Channel, req.ExternalChatID = cmp.Or(req.modelPrompt, req.Prompt), cmp.Or(req.Channel, "cli"), cmp.Or(req.ExternalChatID, "main")
+	if domain.InGroup(req.ExternalChatID) || req.feishuRoute != nil && req.feishuRoute.ChatType != "p2p" {
+		return SendResult{}, errOfAGroup
+	}
+	if err := notOfAGroup(ctx, h.store, req.ThreadID); err != nil {
+		return SendResult{}, err
+	}
 	rtCfg := h.GetRuntimeConfig(ctx)
 	picked := req.PermissionMode
 	req.PermissionMode = tierOf(ctx, h, req)
@@ -635,7 +642,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		req.PermissionMode = domain.PermPlan
 		req.by, req.ownerBinding = speaker{}, ""
 		if priorSess != nil && priorSess.PermissionMode != domain.PermPlan {
-			fresh = cmp.Or(fresh, say.T("群聊里只能用只读权限"))
+			fresh = cmp.Or(fresh, say.T("认不出是不是本人，只能用只读权限"))
 		}
 	}
 	if err := cmp.Or(notThere(node, harness, req.PermissionMode), runsFor(ctx, h, req, th.MissionID)); err != nil {

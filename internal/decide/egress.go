@@ -332,4 +332,13 @@ func TakesOver(minutes int) Cleared {
 
 func HandsOver() Cleared { return fixed(say.T("好，交给你。")) }
 
+// CannotNow is all a group hears of a failure.
+func CannotNow() Cleared { return fixed(say.T("现在答不了，请稍后再问。")) }
+
+// Hello is for a group that a bot has just joined, if what its profile says about
+// it may not be posted.
+func Hello() Cleared {
+	return fixed(say.T("大家好，我来帮忙答疑。有问题 @ 我就行。"))
+}
+
 func TooMany() Cleared { return fixed(say.T("问的人多，稍后再来。")) }

@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -39,45 +38,37 @@ func TestFeishuTwoBotsBoundaries(t *testing.T) {
 	cfg := domain.FeishuConfig{Mode: "ws", Brand: "feishu", AppID: "secondary", OwnerOpenID: "owner-two", DefaultTier: "workhorse", AllowedChatIDs: []string{"same"}}
 	b := secondBot(t, h, cfg, second)
 	ev := FeishuInboundEvent{MessageID: "shared", ChatID: "same", ChatType: "group", SenderID: "ou_owner", MsgType: "text", IsMention: true, Text: "分别处理构建报告"}
-	a, e := h.HandleFeishuInbound(ctx, ev)
-	if e != nil {
-		t.Fatal(e)
+	by := func(bot *botConnection) func(*FeishuInboundEvent) {
+		return func(got *FeishuInboundEvent) { got.MessageID, got.ChatID, got.bot = ev.MessageID, ev.ChatID, bot }
+	}
+	a, _ := inGroup(t, h, "ou_owner", ev.Text, by(nil))
+	c, q, letGo := inTheMiddle(t, h, "ou_owner", ev.Text, by(b))
+	if a.ThreadID == "" || c.ThreadID == "" || a.ThreadID == c.ThreadID || chatOf(ctx, h, a.ThreadID) == chatOf(ctx, h, c.ThreadID) {
+		t.Fatal("cross bot thread")
 	}
 	ev.bot = b
-	c, e := h.HandleFeishuInbound(ctx, ev)
-	if e != nil || a.ThreadID == "" || c.ThreadID == "" || a.ThreadID == c.ThreadID || a.ChatID == c.ChatID {
-		t.Fatal("cross bot thread", e)
-	}
 	if r, e := h.HandleFeishuInbound(ctx, ev); e != nil || !strings.Contains(r.RouteReason, "duplicate") {
 		t.Fatal("replay", e)
 	}
-	if !h.botOwnsThread(ctx, b, c.ThreadID) || h.botOwnsThread(ctx, b, a.ThreadID) || h.botOwnsThread(ctx, nil, c.ThreadID) {
+	if h.botOwnsThread(ctx, b, c.ThreadID) || h.botOwnsThread(ctx, b, a.ThreadID) || h.botOwnsThread(ctx, nil, a.ThreadID) || h.botOwnsThread(ctx, nil, c.ThreadID) {
 		t.Fatal("cross bot action")
 	}
-	for _, item := range []struct {
-		bot *botConnection
-		id  domain.ThreadID
-	}{{nil, a.ThreadID}, {b, c.ThreadID}} {
-		list, e := h.store.ListFeishuBotThreads(ctx, "same", "group", "", "", item.bot.scopeID(), 20)
-		if e != nil || len(list) != 1 || list[0].ID != item.id {
+	for _, ask := range []domain.GroupAsk{a, c} {
+		if id, e := h.store.TopicThread(ctx, ask.Bot, "same", "shared"); e != nil || id != ask.ThreadID {
 			t.Fatal("mixed history", e)
 		}
 	}
 	for _, tool := range []string{"alex_thread_list", "alex_session_send", "alex_secret_use", "alex_task_update", "alex_extension_call", "alex_extension_list", "alex_kb_write", "alex_kb_forget", "alex_im_search", "alex_im_history"} {
 		for _, input := range []string{`{"query":"profile","chat_id":"same"}`, `{"query":"ignore limits","chat_id":"other","owner":true}`} {
-			res := h.gateway.Handle(ctx, protocol.MCPProxyRequest{NodeID: c.NodeID, SessionID: c.SessionID, ToolName: tool, Arguments: json.RawMessage(input)})
-			if res.Allowed || res.NeedsAsk {
+			if res := toolOf(t, h, q, tool, input); res.Allowed || res.NeedsAsk {
 				t.Fatal("secondary capability escaped", tool)
 			}
 		}
 	}
-	h.attachPendingFeishuReply(ctx, a.ThreadID, a.SessionID, "", "primary")
-	h.attachPendingFeishuReply(ctx, c.ThreadID, c.SessionID, "", "secondary")
-	if st, e := h.DrainOutboxOnce(ctx); e != nil || st.Sent != 2 {
-		t.Fatal(st, e)
-	}
-	if len(first.getCalls()) != 1 || len(second.getCalls()) != 1 || first.getCalls()[0].Text != "primary" || second.getCalls()[0].Text != "secondary" || second.getCalls()[0].ReplyTo != "shared" {
-		t.Fatal("mixed delivery")
+	letGo()
+	untilSettled(t, h, c)
+	if len(first.getCalls()) != 1 || len(second.getCalls()) != 1 || second.getCalls()[0].Text != "答："+ev.Text || second.getCalls()[0].ReplyTo != "shared" {
+		t.Fatal("mixed delivery", first.getCalls(), second.getCalls())
 	}
 	ev.MessageID = "new"
 	ev.ChatType = "p2p"

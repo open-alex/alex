@@ -190,6 +190,10 @@ func (c *HTTPFeishuClient) SearchMessages(ctx context.Context, query string, lim
 }
 
 func (c *HTTPFeishuClient) ReplyMessage(ctx context.Context, chatID, replyToMsgID, text string) error {
+	return c.send(ctx, chatID, replyToMsgID, text)
+}
+
+func (c *HTTPFeishuClient) send(ctx context.Context, chatID, replyToMsgID, text string) error {
 	url := strings.TrimRight(c.BaseURL, "/") + "/im/v1/messages/reply"
 	b, _ := json.Marshal(map[string]any{
 		"chat_id":         chatID,
@@ -313,6 +317,10 @@ func (c *LarkCLIClient) SearchMessages(ctx context.Context, query string, limit 
 }
 
 func (c *LarkCLIClient) ReplyMessage(ctx context.Context, chatID, replyToMsgID, text string) error {
+	return c.send(ctx, chatID, replyToMsgID, text)
+}
+
+func (c *LarkCLIClient) send(ctx context.Context, chatID, replyToMsgID, text string) error {
 	args := []string{"im", "+send", "--text", text}
 	if replyToMsgID != "" {
 		args = append(args, "--reply-to", replyToMsgID)
@@ -385,9 +393,8 @@ type feishuManager struct {
 	regSessions   map[string]*feishuRegSession
 	activeClient  *OpenLarkFeishuClient
 	refusedDM     *FeishuRefusedDM
-	groupNames    map[string]string
-	groupNamesAt  time.Time
-	nameless      map[string]string // by the scope of the bot, see ownNumber
+	groupNames    map[string]groupNames // by bot
+	nameless      map[string]string     // by the scope of the bot, see ownNumber
 }
 
 func (h *Hub) SetFeishuClient(c FeishuClient) {
@@ -734,6 +741,7 @@ func (h *Hub) StopFeishu(ctx context.Context) {
 	h.feishuMgr.bots, h.feishuMgr.syncBots = nil, nil
 	h.feishuMgr.activeClient = nil
 	h.feishuMgr.mu.Unlock()
+	h.groups.halt()
 	if h.feishuLive != nil {
 		h.feishuLive.Stop()
 	}
@@ -1163,18 +1171,26 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 // that is not for Alex, or a second copy, comes to nothing.
 func hearFeishu(ctx context.Context, h *Hub, ev FeishuInboundEvent) (*feishuTaken, SendResult, error) {
 	bot := ev.bot
-	if bot != nil && (!h.checkBot(bot.scope, bot) || ev.MessageID == "" || ev.ChatID == "" || ev.SenderID == "" || ev.ChatType != "p2p" && ev.ChatType != "group" || ev.ChatType == "p2p" && bot.cfg.OwnerOpenID != ev.SenderID || ev.ChatType == "group" && (!ev.IsMention || !slices.Contains(bot.cfg.AllowedChatIDs, ev.ChatID))) {
-		return nil, SendResult{RouteReason: "bot scope mismatch"}, nil
-	}
+	ev.ChatType = strings.ToLower(strings.TrimSpace(ev.ChatType))
+	ev.ChatID = strings.TrimSpace(ev.ChatID)
+	ev.ThreadID = strings.TrimSpace(ev.ThreadID)
 	main, err := readFeishuConfig(ctx, h)
 	cfg := bot.settings(main)
 	if err != nil {
 		feishuLog("没读到飞书配置，消息 %s 没有处理: %v", ev.MessageID, err)
 		return nil, SendResult{}, err
 	}
-	ev.ChatType = strings.ToLower(strings.TrimSpace(ev.ChatType))
-	ev.ChatID = strings.TrimSpace(ev.ChatID)
-	ev.ThreadID = strings.TrimSpace(ev.ThreadID)
+	// Topic groups, and any chat type Feishu adds later, follow the group rule.
+	if ev.ChatType != "p2p" {
+		silent, err := hearGroup(ctx, h, main, ev)
+		if err != nil {
+			feishuLog("群 %s 里的消息 %s 没登记上，没有处理: %v", ev.ChatID, ev.MessageID, err)
+		}
+		return nil, SendResult{RouteAction: "group", RouteReason: silent}, err
+	}
+	if bot != nil && (!h.checkBot(bot.scope, bot) || ev.MessageID == "" || ev.ChatID == "" || bot.cfg.OwnerOpenID != ev.SenderID) {
+		return nil, SendResult{RouteReason: "bot scope mismatch"}, nil
+	}
 	if reason := refuseFeishu(ctx, h, cfg, ev); reason != "" {
 		return nil, SendResult{RouteReason: reason}, nil
 	}
@@ -1321,11 +1337,8 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	}
 
 	chatKey := "main"
-	if ev.ChatType != "p2p" || (cfg.Mode == "ws" && binding == "") {
-		chatKey = domain.ExternalTrustDomain(ev.ChatID)
-	}
-	if stranger {
-		chatKey = domain.ExternalTrustDomain(bot.key(ev.ChatID))
+	if stranger || cfg.Mode == "ws" && binding == "" {
+		chatKey = domain.PrivateTrustDomain(bot.key(ev.ChatID))
 	}
 	return h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets, wordless: ev.wordless(),
 		by:             fromFeishu(binding),
@@ -1345,6 +1358,9 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 
 // HandleFeishuRecall masks recalled message text in SQLite & FTS5 and broadcasts "message.recalled".
 func (h *Hub) HandleFeishuRecall(ctx context.Context, externalMsgID string) (domain.Message, error) {
+	if m, ours, err := recallAsk(ctx, h, externalMsgID); ours {
+		return m, err
+	}
 	if h.feishuLive.takeBack(externalMsgID) {
 		return domain.Message{ExternalMsgID: externalMsgID, Recalled: true}, nil
 	}

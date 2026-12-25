@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -209,12 +210,6 @@ func TestNobodyElseGetsWhatTheOwnerGets(t *testing.T) {
 		say  sayFunc
 		into bool // can name the owner's conversation
 	}{
-		{"群里的别人", inFeishu(func(_ *Hub, ev *FeishuInboundEvent) {
-			ev.ChatID, ev.ChatType, ev.SenderID, ev.IsMention, ev.ownerBinding = "oc_ops", "group", "ou_colleague", true, ""
-		}), false},
-		{"群里的本人", inFeishu(func(_ *Hub, ev *FeishuInboundEvent) {
-			ev.ChatID, ev.ChatType, ev.IsMention = "oc_ops", "group", true
-		}), false},
 		{"没核验过的私聊", inFeishu(func(_ *Hub, ev *FeishuInboundEvent) { ev.ownerBinding = "" }), false},
 		{"换绑以前的私聊", inFeishu(func(h *Hub, ev *FeishuInboundEvent) {
 			before := h.GetFeishuConfig(t.Context())
@@ -231,7 +226,6 @@ func TestNobodyElseGetsWhatTheOwnerGets(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
 			addTestCollaborator(t, h)
-			openFeishuGroup(t, h, "oc_ops")
 			tc.say(t, h, "", "把日志采样率调低")
 			if cmd := nextDispatch(t, cmds); cmd.CWD == hostedRepo || cmd.ObserveRepo != "" {
 				t.Fatalf("cwd=%q observe=%q", cmd.CWD, cmd.ObserveRepo)
@@ -256,27 +250,33 @@ func TestNobodyElseGetsWhatTheOwnerGets(t *testing.T) {
 	}
 }
 
+// The same goes for a group, no matter who asks there.
+func TestAGroupGetsNothingOfWhatTheOwnerGets(t *testing.T) {
+	h, cmds := ownerSite(t)
+	for _, who := range []string{"ou_colleague", "ou_owner"} {
+		ask, q := inGroup(t, h, who, "把日志采样率调低")
+		if given, _ := json.Marshal(q); ask.State != domain.AskAnswered || q.Turn.CWD != "" || q.Turn.ObserveRepo != "" || len(q.Asked.Repos) != 0 || strings.Contains(string(given), hostedRepo) {
+			t.Errorf("%s: %+v %s", who, ask, given)
+		}
+	}
+	nothingMore(t, cmds)
+}
+
 // A conversation that others read as well is nobody's private place, not even
 // when the owner goes on with it by himself.
 func TestSharedConversationIsNotTheOwnersAlone(t *testing.T) {
-	inGroup := func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams) domain.ThreadID {
-		t.Helper()
-		openFeishuGroup(t, h, "oc_ops")
-		res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_group", ChatID: "oc_ops", ChatType: "group", SenderID: "ou_colleague", MsgType: "text", Text: "看下构建", IsMention: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		finishReply(t, h, nextDispatch(t, cmds))
-		return res.ThreadID
-	}
 	for name, via := range map[string]func(*http.Request){"本机": viaLocal, "域名": viaDomain} {
 		t.Run("群里的对话在"+name+"接着说", func(t *testing.T) {
 			h, cmds := ownerSite(t)
-			tid := inGroup(t, h, cmds)
-			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "接着改", "thread_id": string(tid), "cwd": hostedRepo}, via)
-			if cmd := nextDispatch(t, cmds); cmd.ObserveRepo != "" || cmd.PermissionMode != domain.PermPlan {
-				t.Fatalf("observe=%q mode=%s", cmd.ObserveRepo, cmd.PermissionMode)
+			ask, _ := inGroup(t, h, "ou_colleague", "看下构建")
+			w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]string{"prompt": "接着改", "thread_id": string(ask.ThreadID), "cwd": hostedRepo}, via)
+			if w.Code < 400 || !strings.Contains(w.Body.String(), "这是群里的对话") {
+				t.Fatalf("%d %s", w.Code, w.Body)
 			}
+			if v := openThread(t, h, ask.ThreadID); strings.Contains(v.said(), "接着改") {
+				t.Fatalf("it is in the group's conversation now:\n%s", v.said())
+			}
+			nothingMore(t, cmds)
 		})
 	}
 	// Older versions kept every Feishu chat under one name.

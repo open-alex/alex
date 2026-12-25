@@ -5,12 +5,14 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -95,6 +97,7 @@ type SearchRequest struct {
 	AgentID           string
 	Query             string
 	MaxVisibilityRank int
+	Also              []string // documents that count whatever their rank
 	IncludeArchive    bool
 	Limit             int
 	MaxHops           int // clamped <= 2
@@ -623,7 +626,7 @@ func (idx *Index) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 	scorerOK := false
 
 	// Hop 1: pure local BM25.
-	hits, err := idx.searchBM25(ctx, agentID, req.Query, maxVis, req.IncludeArchive, limit*2)
+	hits, err := idx.searchBM25(ctx, agentID, req.Query, maxVis, req.IncludeArchive, limit*2, req.Also...)
 	if err != nil {
 		return res, err
 	}
@@ -636,7 +639,7 @@ func (idx *Index) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 				terms = terms[:4]
 			}
 			res.RewrittenTerms = terms
-			extra, eErr := idx.searchBM25(ctx, agentID, strings.Join(terms, " "), maxVis, req.IncludeArchive, limit)
+			extra, eErr := idx.searchBM25(ctx, agentID, strings.Join(terms, " "), maxVis, req.IncludeArchive, limit, req.Also...)
 			if eErr == nil {
 				hits = mergeHits(hits, extra)
 			}
@@ -650,7 +653,11 @@ func (idx *Index) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 	if maxVis < domain.VisibilityPrivate {
 		visible := hits[:0]
 		for _, hit := range hits {
-			if _, err := idx.ReadDoc(ctx, hit.DocID, maxVis); err == nil {
+			most := maxVis
+			if slices.Contains(req.Also, hit.DocID) {
+				most = domain.VisibilityPrivate
+			}
+			if _, err := idx.ReadDoc(ctx, hit.DocID, most); err == nil {
 				visible = append(visible, hit)
 			}
 		}
@@ -734,13 +741,17 @@ func (idx *Index) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 	return res, nil
 }
 
-func (idx *Index) searchBM25(ctx context.Context, agentID, query string, maxVis int, includeArchive bool, limit int) ([]SearchHit, error) {
+func (idx *Index) searchBM25(ctx context.Context, agentID, query string, maxVis int, includeArchive bool, limit int, also ...string) ([]SearchHit, error) {
 	ftsExpr := BuildFTSQuery(query)
 	if ftsExpr == "" {
 		return nil, nil
 	}
 	if limit <= 0 {
 		limit = 8
+	}
+	more, err := json.Marshal(append([]string{}, also...))
+	if err != nil {
+		return nil, err
 	}
 	rows, err := idx.reader.QueryContext(ctx,
 		`SELECT d.id, d.title, d.path, c.heading, c.content, d.visibility_rank, d.trust_origin, d.source_ref, d.kind, bm25(sag2_chunks_fts) AS rank
@@ -750,7 +761,7 @@ func (idx *Index) searchBM25(ctx context.Context, agentID, query string, maxVis 
 		 WHERE sag2_chunks_fts MATCH ?
 		   AND (d.agent_id = ? OR d.agent_id = 'shared')
 		   AND d.status = 'active'
-		   AND d.visibility_rank <= ?
+		   AND (d.visibility_rank <= ? OR d.id IN (SELECT value FROM json_each(?)))
      AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=d.id AND x.until_unix<=unixepoch())
      AND (d.kind <> 'memory' OR NOT EXISTS(SELECT 1 FROM sag2_docs other
       WHERE other.agent_id=d.agent_id AND other.kind='memory' AND other.status='active'
@@ -758,7 +769,7 @@ func (idx *Index) searchBM25(ctx context.Context, agentID, query string, maxVis 
       AND other.visibility_rank<=d.visibility_rank AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=other.id AND x.until_unix<=unixepoch()) AND other.body_hash<>d.body_hash))
    ORDER BY rank ASC,d.id,c.id
 		 LIMIT ?`,
-		ftsExpr, agentID, maxVis, limit*2,
+		ftsExpr, agentID, maxVis, string(more), limit*2,
 	)
 	if err != nil {
 		return nil, err
@@ -775,7 +786,7 @@ func (idx *Index) searchBM25(ctx context.Context, agentID, query string, maxVis 
 		if !includeArchive && kind == "archive" {
 			continue
 		}
-		if h.VisibilityRank > maxVis {
+		if h.VisibilityRank > maxVis && !slices.Contains(also, h.DocID) {
 			continue
 		}
 		h.Snippet = truncateRunes(h.Snippet, 360)
