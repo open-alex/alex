@@ -333,11 +333,22 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     await expect.poll(() => under(first), { timeout: 20000 }).toContain("退款几天到账");
     expect(toGroup()).toHaveLength(1);
 
+    // 答到一半发布新版：等设备连回来接着答，群里不会先听到一句“现在答不了”。
+    const cut = town.asks(app, "[FAKE:SLOW] 退款慢不慢");
+    await expect.poll(() => town.posts.some((p) => p.path.endsWith(`/messages/${cut}/reactions`))).toBe(true);
+    await site.stop();
+    await site.start();
+    await expect.poll(() => under(cut), { timeout: 40000 }).not.toBe("");
+    expect(under(cut)).toContain("退款慢不慢");
+    expect(under(cut)).not.toContain("答不了");
+    await expect.poll(() => town.lines.has(app), { timeout: 20000 }).toBe(true);
+    await page.reload();
+
     await page.getByRole("link", { name: "看它在哪些群里" }).click();
     const row = page.locator("[data-group=oc_ops]");
     await expect(row).toContainText("支付值班");
     await expect(row).toContainText("支付答疑 · 同事拉进去的");
-    await expect(row).toContainText(/今天1 次/);
+    await expect(row).toContainText(/今天2 次/);
     await row.scrollIntoViewIfNeeded();
     expect(await wide(page), "横向溢出").toBeLessThanOrEqual(0);
     await capture(page, "groups");

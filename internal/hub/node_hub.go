@@ -514,6 +514,14 @@ func (nh *NodeHub) takesOutsiders(id domain.NodeID) bool {
 	return c != nil && c.outsiders
 }
 
+// isRegistered tells whether a device is there and has said what it can do.
+func (nh *NodeHub) isRegistered(id domain.NodeID) bool {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	c := nh.conns[id]
+	return c != nil && c.registered
+}
+
 // SendDispatch does not wait. A device that cannot begin the turn answers under
 // the turn's own ID, see turnedAway. It is for the owner's own conversations: a
 // turn of a group runs in a room of its own and never comes by here, whether it

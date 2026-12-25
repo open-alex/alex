@@ -2,6 +2,7 @@ package hub
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -392,6 +393,58 @@ func TestAQuestionSurvivesARestart(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if n := g.count(id); n != 1 || g.mac.count(protocol.MethodAnswerOutsider) != 2 {
 		t.Fatalf("%d answers", n)
+	}
+}
+
+// Alex is started anew in the middle of an answer, as every release does it. The
+// device takes some seconds to notice.
+func TestARestartGivesTheDeviceTimeToComeBack(t *testing.T) {
+	begun, goOn := make(chan string, 8), make(chan struct{})
+	g := newGroupTown(t, func(q protocol.OutsiderParams) protocol.OutsiderResult {
+		begun <- q.Turn.CommandID
+		<-goOn
+		return repeats(q)
+	})
+	id := g.ask(saying{text: "怎么继续发布"})
+	before := soon(t, begun)
+	behind := g.ask(saying{text: "那第二批呢"})
+	g.comesTo(behind, domain.AskWaiting)
+	g.h.StopFeishu(t.Context())
+	g.mac.drop()
+
+	next := restarted(t, g.h)
+	next.feishuMgr.openBaseURL = g.mock.srv.URL
+	next.gateway.SetSAG2(g.h.gateway.sag2())
+	t.Cleanup(func() { next.StopFeishu(context.WithoutCancel(t.Context())) })
+	if err := next.StartFeishu(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	g.h = next
+	g.waits("发布答疑", botConnected)
+	time.Sleep(1500 * time.Millisecond)
+	if a, b := g.states(id), g.states(behind); a.State != domain.AskWorking || b.State != domain.AskWaiting || g.count(id)+g.count(behind) != 0 {
+		t.Fatalf("while the device is away: %s (%s), %s", a.State, a.Why, b.State)
+	}
+	g.mac.serve(next)
+	g.mac.connect()
+	if after := soon(t, begun); after != before {
+		t.Fatalf("the device takes it for another question: %s, before %s", after, before)
+	}
+	close(goOn)
+	g.hears(id, "答：怎么继续发布")
+	g.hears(behind, "答：那第二批呢")
+	if g.count(id) != 1 || g.count(behind) != 1 {
+		t.Error("answered more than once")
+	}
+}
+
+func TestADeviceThatIsLongGoneIsNotWaitedFor(t *testing.T) {
+	g := newGroupTown(t, repeats)
+	g.mac.drop()
+	g.h.SetClock(func() time.Time { return time.Now().Add(2 * askReconnect) })
+	id := g.ask(saying{text: "怎么继续发布"})
+	if a := g.comesTo(id, domain.AskFailed); a.Why != "能用的设备都不在线。" {
+		t.Fatal(a.Why)
 	}
 }
 

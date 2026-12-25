@@ -56,7 +56,7 @@ func workOnAsk(ctx context.Context, h *Hub, j *groupJob) (string, error) {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	who, err := whoAnswers(ctx, h, j.profile, last)
+	who, err := whoIsBack(ctx, h, j, last)
 	if err != nil {
 		return "", err
 	}
@@ -146,10 +146,29 @@ func beginTalk(ctx context.Context, h *Hub, j *groupJob) error {
 	return err
 }
 
+// whoIsBack is whoAnswers, and gives a device that is away only just now, or
+// because Alex itself was, the time to come back. The one that was at work on
+// the question when Alex stopped is waited for even if another one is there.
+func whoIsBack(ctx context.Context, h *Hub, j *groupJob, last domain.Session) ([]answerer, error) {
+	begun := j.ask.Try > 0 && j.ask.SessionID == last.ID
+	for {
+		who, away, err := whoAnswers(ctx, h, j.profile, last)
+		if len(away) == 0 || len(who) > 0 && !(begun && slices.Contains(away, last.NodeID)) {
+			return who, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(askBusyWait):
+		}
+	}
+}
+
 // whoAnswers lists who may answer for a profile, the one that knows the
-// conversation first. What the owner ticked in the profile holds. A classifier
-// that sorts the owner's own sentences has no part in it.
-func whoAnswers(ctx context.Context, h *Hub, p domain.Profile, last domain.Session) ([]answerer, error) {
+// conversation first, and the devices that could if they were back. What the
+// owner ticked in the profile holds. A classifier that sorts the owner's own
+// sentences has no part in it.
+func whoAnswers(ctx context.Context, h *Hub, p domain.Profile, last domain.Session) (out []answerer, away []domain.NodeID, err error) {
 	var by []domain.ModelCandidate
 	for _, m := range p.Models {
 		by = append(by, domain.ModelCandidate{Harness: domain.HarnessKind(m.Harness), Model: m.Model})
@@ -166,7 +185,7 @@ func whoAnswers(ctx context.Context, h *Hub, p domain.Profile, last domain.Sessi
 	by = slices.DeleteFunc(by, func(c domain.ModelCandidate) bool { return !slices.Contains(runs, c.Harness) })
 	where, err := reposOf(ctx, h, p)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// Codex cannot be kept from everything else on the disk while it reads a
 	// repository. If the owner wants nobody but Codex, it does without them.
@@ -176,30 +195,38 @@ func whoAnswers(ctx context.Context, h *Hub, p domain.Profile, last domain.Sessi
 	}
 	nodes, err := h.nodes.byLoad(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	slices.SortStableFunc(nodes, func(a, b domain.Node) int { return cmp.Compare(a.ActiveSlots, b.ActiveSlots) })
+	notPicked := func(n domain.Node) bool {
+		return len(p.Devices) > 0 && !slices.ContainsFunc(p.Devices, func(d domain.ProfileItem) bool { return d.ID == string(n.ID) })
+	}
+	noRepos := func(n domain.Node) bool { return where != nil && len(where[n.ID]) < len(p.Repos) }
+	noExecutor := func(n domain.Node) bool {
+		return !slices.ContainsFunc(by, func(c domain.ModelCandidate) bool { return allowed(c, n) && IsHarnessReady(n, c.Harness) })
+	}
+	for _, n := range nodes {
+		justNow := h.now().Sub(n.LastSeenAt) < askReconnect || h.now().Sub(h.startedAt) < askReconnect
+		if justNow && !h.nodes.isRegistered(n.ID) && !h.nodes.takesOutsiders(n.ID) && !notPicked(n) && !noRepos(n) && !noExecutor(n) {
+			away = append(away, n.ID)
+		}
+	}
 	why := say.T("还没有接入设备。")
 	for _, drop := range []struct {
 		why string
 		is  func(domain.Node) bool
 	}{
-		{say.T("这份 profile 只许用选好的那几台设备，它们都不在了。"), func(n domain.Node) bool {
-			return len(p.Devices) > 0 && !slices.ContainsFunc(p.Devices, func(d domain.ProfileItem) bool { return d.ID == string(n.ID) })
-		}},
+		{say.T("这份 profile 只许用选好的那几台设备，它们都不在了。"), notPicked},
 		{say.T("能用的设备都不在线。"), func(n domain.Node) bool { return !h.nodes.IsOnline(n.ID) }},
 		{say.T("在线的设备上 Alex 版本太旧，不能把同事的提问隔开来跑。更新设备后就能回答。"), func(n domain.Node) bool { return !h.nodes.takesOutsiders(n.ID) }},
-		{say.T("在线的设备上没有这份 profile 要看的全部仓库。"), func(n domain.Node) bool { return where != nil && len(where[n.ID]) < len(p.Repos) }},
-		{say.T("在线的设备上没有能用的执行器。群里只能用 Claude 或 Codex，看仓库只能用 Claude。"), func(n domain.Node) bool {
-			return !slices.ContainsFunc(by, func(c domain.ModelCandidate) bool { return allowed(c, n) && IsHarnessReady(n, c.Harness) })
-		}},
+		{say.T("在线的设备上没有这份 profile 要看的全部仓库。"), noRepos},
+		{say.T("在线的设备上没有能用的执行器。群里只能用 Claude 或 Codex，看仓库只能用 Claude。"), noExecutor},
 	} {
 		if len(nodes) > 0 {
 			nodes = slices.DeleteFunc(nodes, drop.is)
 			why = drop.why
 		}
 	}
-	var out []answerer
 	for _, resting := range []bool{false, true} {
 		for _, c := range by {
 			for _, n := range nodes {
@@ -215,7 +242,7 @@ func whoAnswers(ctx context.Context, h *Hub, p domain.Profile, last domain.Sessi
 		}
 	}
 	if len(out) == 0 {
-		return nil, errors.New(why)
+		return nil, away, errors.New(why)
 	}
 	slices.SortStableFunc(out, func(a, b answerer) int {
 		knows := func(a answerer) int {
@@ -226,7 +253,7 @@ func whoAnswers(ctx context.Context, h *Hub, p domain.Profile, last domain.Sessi
 		}
 		return cmp.Compare(knows(a), knows(b))
 	})
-	return out, nil
+	return out, away, nil
 }
 
 // reposOf finds the checkouts of what a profile may read, by device. It is nil
