@@ -153,6 +153,7 @@ type ownerContext struct {
 	Named    string   `json:"-"` // where the repositories he names are
 	Whose    string   `json:"-"` // which conversation says it in his place
 	Revised  string   `json:"-"` // what he put right since the conversation went on elsewhere
+	Asked    string   `json:"-"` // what he said in this one, if it may have been lost
 }
 
 // revisedSince tells an executor that goes on what the owner's memories say by now

@@ -890,7 +890,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, with: req.AssetIDs, why: fresh, clean: clean, taken: req.taken,
 			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext, task: req.firing != nil})
 	} else if reuseExisting {
-		note = meanwhile(ctx, h, handoff{thread: th, to: sess, said: words[0].ID, private: privateContext})
+		m := handoff{thread: th, to: sess, said: words[0].ID, private: privateContext}
+		note = meanwhile(ctx, h, m)
+		if told, n := lastTold(ctx, h, sess); n > told.Compacted && owner && req.firing == nil {
+			ownerData.Asked, err = inHisWords(ctx, h, m)
+		}
 	}
 	aside, e := tellAside(ctx, h, th, sess.ID, skills.aside)
 	if err = cmp.Or(err, e); err != nil {
