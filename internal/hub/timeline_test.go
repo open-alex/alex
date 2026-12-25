@@ -471,10 +471,12 @@ func TestTimelineKeepsWhatIsAboutNoConversation(t *testing.T) {
 // How it all stands is a long answer. Its row says in one sentence what there is.
 func TestTimelineSaysHowItAllStands(t *testing.T) {
 	h, mac := ownerDesk(t)
+	turns := 0
 	begin := func(words ...string) (cmds []protocol.DispatchCommandParams) {
 		for _, w := range words {
 			another(t, h, w, nil)
-			cmd := mac.dispatched(mac.count(protocol.MethodDispatchCommand))
+			turns++
+			cmd := mac.dispatched(turns)
 			mac.works(cmd, "cli-"+w)
 			cmds = append(cmds, cmd)
 		}
