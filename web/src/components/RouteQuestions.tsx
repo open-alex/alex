@@ -43,7 +43,7 @@ function Question({ q, onPicked }: { q: RouteQuestion; onPicked: (res: SendChatR
     },
   });
   return (
-    <section ref={box} aria-label={t`没听准：${q.said}`} data-route-question className="flex items-start gap-2.5 rounded-xl border border-[var(--attention)]/35 bg-[var(--attention-soft)] px-4 py-3 text-[13px]">
+    <section ref={box} aria-label={t`没听准：${q.said}`} data-route-question className="flex items-start gap-2.5 rounded-xl border border-[var(--border-strong)] bg-[var(--card)] px-4 py-3 text-[13px]">
       <CircleHelp className="mt-0.5 size-4 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
       <div className="min-w-0 flex-1">
         <p className="m-0 line-clamp-3 break-words font-medium text-[var(--ink)]">「{q.said}」</p>

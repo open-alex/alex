@@ -25,10 +25,6 @@ msgstr " · {cachePct}% cache hits"
 msgid " · {count} 模型"
 msgstr " · {count, plural, one {{count} model} other {{count} models}}"
 
-#: src/pages/OverviewPage.tsx
-msgid " · {pausedRestoreTriggers} 待恢复"
-msgstr " · {pausedRestoreTriggers} waiting to resume"
-
 #: src/pages/ProjectsPage.tsx
 msgid " · 仅资料关联，未授权执行"
 msgstr " · reference link only, not authorized to run"
@@ -65,6 +61,10 @@ msgstr "---\n"
 "description: Review the day’s deliveries\n"
 "---\n"
 "Check the acceptance records first."
+
+#: src/components/home/AwayLine.tsx
+msgid "，"
+msgstr ", "
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/OwnerList.tsx
@@ -111,13 +111,6 @@ msgstr "{0} · {1, plural, one {{1} resource file} other {{1} resource files}}"
 #: src/shell/Shell.tsx
 msgid "{0} · {1} 次"
 msgstr "{0} · {1, plural, one {{1} run} other {{1} runs}}"
-
-#. placeholder {0}: !feishuStQ.data ? t`飞书 —` : feishuStQ.data.configured ? (feishuRunning ? t`飞书运行中` : feishuStQ.data?.last_error ? t`飞书异常` : t`飞书已停止`) : t`飞书未接入`
-#. placeholder {1}: st.nodes_online
-#. placeholder {2}: st.nodes_total
-#: src/pages/OverviewPage.tsx
-msgid "{0} · {1}/{2} 设备在线"
-msgstr "{0} · {1}/{2} devices online"
 
 #. placeholder {0}: nh.Version || "ready"
 #: src/components/models/ExecSheet.tsx
@@ -179,6 +172,13 @@ msgstr "{0} · group “{1}”"
 #: src/pages/AutomationsPage.tsx
 msgid "{0} · 默认"
 msgstr "{0} · default"
+
+#. placeholder {0}: n.Name
+#. placeholder {1}: HARNESS_DISPLAY[h.Harness]?.label ?? harnessDisplayName(h.Harness)
+#. placeholder {2}: healthBadgeMeta(h.Health, true, h.Status).label
+#: src/components/home/HomeNotices.tsx
+msgid "{0} 上的 {1}：{2}"
+msgstr "{1} on {0}: {2}"
 
 #. placeholder {0}: repos.length
 #: src/pages/RepositoryTreeView.tsx
@@ -353,11 +353,6 @@ msgstr "{0} ms"
 msgid "{0} 的副本"
 msgstr "Copy of {0}"
 
-#. placeholder {0}: alex.name
-#: src/pages/OverviewPage.tsx
-msgid "{0} 的回答"
-msgstr "{0}'s answer"
-
 #. placeholder {0}: new Date(dm.at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
 #. placeholder {1}: maskSecretId(dm.sender_id)
 #: src/pages/FeishuAccess.tsx
@@ -409,6 +404,12 @@ msgstr "{0} (click to view diff)"
 #: src/components/models/modelUtils.ts
 msgid "{0}（默认）"
 msgstr "{0} (default)"
+
+#. placeholder {0}: st.nodes_online
+#. placeholder {1}: st.nodes_total
+#: src/pages/OverviewPage.tsx
+msgid "{0}/{1} 设备在线"
+msgstr "{0}/{1} devices online"
 
 #. placeholder {0}: (sample.read / sample.input * 100).toFixed(1)
 #. placeholder {1}: sample.records
@@ -516,11 +517,6 @@ msgstr "{diffSec}s ago"
 msgid "{disp} 会话"
 msgstr "{disp, plural, one {{disp} session} other {{disp} sessions}}"
 
-#. placeholder {0}: pausedRestoreTriggers > 0 ? t` · ${pausedRestoreTriggers} 待恢复` : ""
-#: src/pages/OverviewPage.tsx
-msgid "{enabledTriggers} 启用{0}"
-msgstr "{enabledTriggers} enabled{0}"
-
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
 msgid "{failed} 次失败"
@@ -529,6 +525,10 @@ msgstr "{failed} failed"
 #: src/components/chat/CopyNotice.tsx
 msgid "{files} 个文件"
 msgstr "{files} changed"
+
+#: src/components/home/Timeline.tsx
+msgid "{fresh} 条新的"
+msgstr "{fresh} new"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "{host} (局域网)"
@@ -686,6 +686,10 @@ msgstr "“{0}” is no longer listed here"
 #: src/pages/ChannelsPage.tsx
 msgid "「{0}」已创建并接入"
 msgstr "“{0}” was created and connected"
+
+#: src/components/home/AnswerRow.tsx
+msgid "「{text}」"
+msgstr "“{text}”"
 
 #: src/components/OwnerAsk.tsx
 msgid "「{there}」刚才已经交到了，没有再说一遍。"
@@ -1531,6 +1535,7 @@ msgstr "Your Feishu direct message only"
 
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/chat/chatUtils.ts
+#: src/components/home/Timeline.tsx
 #: src/components/models/modelUtils.ts
 #: src/pages/Groups.tsx
 msgid "今天"
@@ -1720,6 +1725,14 @@ msgstr "Low"
 msgid "低 (low)"
 msgstr "Low (low)"
 
+#: src/pages/OverviewPage.tsx
+msgid "你一天内最后说的是这条，现在说的会接着它。点一下改成新开一件，只管这一句"
+msgstr "This is where you spoke last today, and what you say now goes on there. Click to start something new instead, for this message only"
+
+#: src/components/home/SaidRow.tsx
+msgid "你停下了"
+msgstr "You stopped it"
+
 #: src/components/OwnerList.tsx
 msgid "你写的完成标准"
 msgstr "What you said counts as done"
@@ -1861,14 +1874,18 @@ msgstr "Your account cannot use the default model of {name}. Nothing was done th
 msgid "你的飞书账号（OpenID）"
 msgstr "Your Feishu account (OpenID)"
 
+#. placeholder {0}: elapsed(away.from, Date.parse(away.to))
+#: src/components/home/AwayLine.tsx
+msgid "你离开的 {0}：{counts}"
+msgstr "While you were away for {0}: {counts}"
+
+#: src/components/home/AwayLine.tsx
+msgid "你离开的时候"
+msgstr "While you were away"
+
 #: src/pages/ProfilesPage.tsx
 msgid "你自己的 Alex 不在这里：称呼和沟通偏好在<0>设置</0>里写，它的飞书机器人在<1>渠道</1>里连。"
 msgstr "Your own Alex is not listed here. Set what it calls you and how it talks to you in <0>Settings</0>, and connect its Feishu bot under <1>Channels</1>."
-
-#. placeholder {0}: lastRoute.said
-#: src/pages/OverviewPage.tsx
-msgid "你说：{0}"
-msgstr "You said: {0}"
 
 #. placeholder {0}: tr.said
 #: src/pages/AutomationsPage.tsx
@@ -2180,6 +2197,11 @@ msgstr "Preferences"
 msgid "偏好识别 · {0}"
 msgstr "Spotting preferences · {0}"
 
+#. placeholder {0}: away.done
+#: src/components/home/AwayLine.tsx
+msgid "做完 {0} 件"
+msgstr "{0} done"
+
 #: src/pages/AutomationsPage.tsx
 msgid "做完发到飞书私聊"
 msgstr "Result sent to your Feishu chat"
@@ -2196,6 +2218,10 @@ msgstr "Tells you when done"
 msgid "做的时候用表情示意，做完发一张卡片"
 msgstr "An emoji shows that it is working, and a card arrives when it is done"
 
+#: src/components/home/DoingRow.tsx
+msgid "停下"
+msgstr "Stop"
+
 #: src/components/chat/HandoverCard.tsx
 msgid "停下这一件，其余照旧"
 msgstr "Stop this one, the rest goes on"
@@ -2204,6 +2230,7 @@ msgstr "Stop this one, the rest goes on"
 msgid "停下重试"
 msgstr "Stop and try again"
 
+#: src/components/home/AnswerRow.tsx
 #: src/pages/ChatPage.tsx
 msgid "停在半截"
 msgstr "Broke off here"
@@ -2334,10 +2361,6 @@ msgstr "Stop all"
 #: src/pages/Groups.tsx
 msgid "全部关掉"
 msgstr "Close all"
-
-#: src/pages/OverviewPage.tsx
-msgid "全部对话"
-msgstr "All chats"
 
 #: src/pages/CapabilityList.tsx
 msgid "全部来源"
@@ -2473,10 +2496,6 @@ msgstr "Off (none)"
 msgid "关闭代码改动标签"
 msgstr "Close the code changes tab"
 
-#: src/pages/OverviewPage.tsx
-msgid "关闭分流提示"
-msgstr "Dismiss sorting notice"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "关闭右侧面板"
 msgstr "Close right panel"
@@ -2501,8 +2520,8 @@ msgid "关闭提示"
 msgstr "Dismiss"
 
 #: src/components/models/ClassifierPanel.tsx
-msgid "关闭时：飞书私聊接着最近一条对话，网页首页每次新开；说了派到哪台也不会照着派；要停任务请点停止或发 /stop，要新开请发 /new。"
-msgstr "When off: Feishu direct messages continue the latest chat and the web home starts a new one each time. Naming a device has no effect. To stop a task, click Stop or send /stop; to start a new chat, send /new."
+msgid "关闭时：在哪儿说都接着你一天内最后说过的那条，没有就新开；说了派到哪台也不会照着派；要停任务请点停止或发 /stop，要新开请在首页点「新开一件」，或发 /new。"
+msgstr "When it is off: whatever you say, wherever you say it, goes on with the conversation you last spoke in within a day, or starts a new one; naming a device does not send the work there; to stop a task press Stop or send /stop, and to start afresh press “Start something new” on the front page or send /new."
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "关闭目录浏览"
@@ -2628,10 +2647,6 @@ msgstr "Recently used"
 msgid "最近的判断"
 msgstr "Recent decisions"
 
-#: src/pages/OverviewPage.tsx
-msgid "最近的对话"
-msgstr "Recent conversations"
-
 #: src/pages/ProjectsPage.tsx
 msgid "最近的项目对话"
 msgstr "Recent project chats"
@@ -2700,7 +2715,6 @@ msgid "分开，改成自己的"
 msgstr "Stop sharing, use its own"
 
 #: src/components/models/ClassifierPanel.tsx
-#: src/pages/OverviewPage.tsx
 msgid "分类器"
 msgstr "Classifier"
 
@@ -3119,6 +3133,10 @@ msgstr "Manage in knowledge base"
 msgid "参考原生会话工作目录"
 msgstr "Refer to native session working directories"
 
+#: src/components/home/WorkBar.tsx
+msgid "又来了 {came} 件"
+msgstr "{came} more came in"
+
 #: src/components/OwnerAsk.tsx
 msgid "发到群里"
 msgstr "Post to the group"
@@ -3480,6 +3498,10 @@ msgstr "{names} wait for this one"
 msgid "后面说的，要一起挪走就勾上"
 msgstr "Said after it. Tick what should go along"
 
+#: src/components/home/AnswerRow.tsx
+msgid "后面还有，打开对话看完"
+msgstr "There is more, open the conversation to read on"
+
 #: src/pages/ChatPage.tsx
 msgid "后面还有更新的消息，返回最新对话"
 msgstr "There are newer messages below. Back to the latest"
@@ -3656,6 +3678,10 @@ msgstr "Back to the chat"
 msgid "回到群里"
 msgstr "Answer in the group"
 
+#: src/components/home/AnswerRow.tsx
+msgid "回到这句话"
+msgstr "Back to this message"
+
 #: src/pages/KnowledgePage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "回收区"
@@ -3729,14 +3755,6 @@ msgstr "Under “Permission management → Bulk import/export”, paste the JSON
 #: src/pages/AutomationsPage.tsx
 msgid "在「渠道」页连接和管理飞书。"
 msgstr "Connect and manage Feishu on the Channels page."
-
-#: src/pages/OverviewPage.tsx
-msgid "在下方交代新目标，或点开一栏查看具体进展。"
-msgstr "Give a new goal below, or open a column to see the details."
-
-#: src/pages/OverviewPage.tsx
-msgid "在下方输入框发送第一条任务，或先启动设备。"
-msgstr "Send your first task in the box below, or bring a device online first."
 
 #: src/pages/ProjectsPage.tsx
 msgid "在事项中发起新对话时可指定这些目录。"
@@ -3851,6 +3869,10 @@ msgstr "Send the bot any direct message in Feishu. A few seconds later it shows 
 msgid "地址"
 msgstr "URL"
 
+#: src/components/home/SaidRow.tsx
+msgid "域名"
+msgstr "Domain"
+
 #: src/pages/ProfileEditor.tsx
 msgid "填 1 到 1440"
 msgstr "Enter 1 to 1440"
@@ -3922,6 +3944,7 @@ msgstr "Copy model ID"
 msgid "复制路径"
 msgstr "Copy path"
 
+#: src/components/home/SaidRow.tsx
 #: src/pages/ChatPage.tsx
 msgid "复制这句话"
 msgstr "Copy these words"
@@ -4069,13 +4092,16 @@ msgstr "Full model catalog"
 msgid "定位回复"
 msgstr "Go to reply"
 
+#: src/components/home/AnswerRow.tsx
+msgid "定时"
+msgstr "Scheduled"
+
 #: src/components/chat/AlexNews.tsx
 msgid "定时 · {at}"
 msgstr "Scheduled · {at}"
 
 #: src/components/OwnerList.tsx
 #: src/pages/AutomationsPage.tsx
-#: src/pages/OverviewPage.tsx
 msgid "定时任务"
 msgstr "Scheduled tasks"
 
@@ -4250,10 +4276,6 @@ msgstr "No CLI executor detected yet."
 msgid "尚未配对任何设备"
 msgstr "No device is paired yet"
 
-#: src/pages/OverviewPage.tsx
-msgid "尚未配对任何设备。"
-msgstr "No device is paired yet."
-
 #: src/components/nodes/TopologyStage.tsx
 msgid "尚未配对设备"
 msgstr "No devices paired yet"
@@ -4341,40 +4363,12 @@ msgstr "Technical IDs"
 #: src/components/chat/threadActivity.ts
 #: src/components/chat/ThreadRow.tsx
 #: src/lib/workStatus.ts
-#: src/pages/OverviewPage.tsx
-#: src/pages/ProgressPage.tsx
 msgid "已中断"
 msgstr "Interrupted"
 
 #: src/pages/ProgressPage.tsx
 msgid "已中断 · 结果待核对"
 msgstr "Interrupted · result needs checking"
-
-#: src/pages/OverviewPage.tsx
-msgid "已中断，结果未确认"
-msgstr "Interrupted, result not confirmed"
-
-#. placeholder {0}: (item && ownerPhase(item)) ?? t`现在等你`
-#. placeholder {0}: activity.note
-#: src/pages/OverviewPage.tsx
-msgid "已交代，{0}"
-msgstr "Handed over. {0}"
-
-#: src/pages/OverviewPage.tsx
-msgid "已交代，排队中"
-msgstr "Handed over, in the queue"
-
-#: src/pages/OverviewPage.tsx
-msgid "已交代，正在做"
-msgstr "Handed over, in progress"
-
-#: src/pages/OverviewPage.tsx
-msgid "已交代，正在等条件"
-msgstr "Handed over, waiting for a condition"
-
-#: src/pages/OverviewPage.tsx
-msgid "已交代，没做完"
-msgstr "Handed over, did not get done"
 
 #: src/components/OwnerAsk.tsx
 msgid "已交给原事项"
@@ -4428,7 +4422,6 @@ msgstr "Saved. Used in Feishu direct messages from the next turn, not on the web
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 #: src/pages/NodeDetailPage.tsx
-#: src/pages/OverviewPage.tsx
 #: src/shell/Shell.tsx
 msgid "已停止"
 msgstr "Stopped"
@@ -4478,10 +4471,6 @@ msgstr "Created"
 #: src/components/TriggerDrawer.tsx
 msgid "已创建定时任务"
 msgstr "Scheduled task created"
-
-#: src/pages/OverviewPage.tsx
-msgid "已删掉，没有发出"
-msgstr "Deleted before it was sent"
 
 #. placeholder {0}: tr.name
 #: src/pages/AutomationsPage.tsx
@@ -4541,7 +4530,6 @@ msgid "已启用 {count}"
 msgstr "{count} on"
 
 #: src/components/chat/threadActivity.ts
-#: src/pages/OverviewPage.tsx
 msgid "已回复"
 msgstr "Replied"
 
@@ -4567,10 +4555,6 @@ msgstr "Link copied"
 #: src/components/models/ClassifierPanel.tsx
 msgid "已存，留空就用原来的"
 msgstr "Saved; leave blank to keep the current one"
-
-#: src/pages/OverviewPage.tsx
-msgid "已存着，还没发出"
-msgstr "Kept, not sent yet"
 
 #: src/components/OwnerList.tsx
 msgid "已安排检查"
@@ -4606,7 +4590,6 @@ msgid "已延长等待"
 msgstr "Waiting longer"
 
 #: src/components/models/ClassifierPanel.tsx
-#: src/pages/OverviewPage.tsx
 msgid "已开启"
 msgstr "On"
 
@@ -4880,7 +4863,6 @@ msgid "已绑定私聊"
 msgstr "Direct message bound"
 
 #: src/components/chat/threadActivity.ts
-#: src/pages/OverviewPage.tsx
 msgid "已结束"
 msgstr "Ended"
 
@@ -4922,7 +4904,6 @@ msgid "已跑完"
 msgstr "Finished"
 
 #: src/components/chat/threadActivity.ts
-#: src/pages/OverviewPage.tsx
 msgid "已转交终端"
 msgstr "Handed to terminal"
 
@@ -5009,10 +4990,6 @@ msgstr "Turn on classifier"
 msgid "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
 msgstr "When on, the local model reads the short notes you wrote and suggests those that look like lasting preferences. What goes into your profile is up to you. When the budget is paused, the calls are used up or the model gives no answer, the rest waits for the next check. It also works without this: open a note and choose “Add to my profile”."
 
-#: src/pages/OverviewPage.tsx
-msgid "开启时由 Alex 判断这句是接着哪件事，还是一件新事；关闭时每次都新开一条"
-msgstr "When on, Alex decides whether this line continues something or is a new matter. When off, every line starts a new one"
-
 #: src/components/Meet.tsx
 #: src/pages/ProfileExtras.tsx
 msgid "开始"
@@ -5037,7 +5014,6 @@ msgid "开着"
 msgstr "Open"
 
 #: src/pages/AutomationsPage.tsx
-#: src/pages/OverviewPage.tsx
 #: src/shell/Shell.tsx
 msgid "异常"
 msgstr "Error"
@@ -5049,6 +5025,10 @@ msgstr "References and run records"
 #: src/pages/ChatPage.tsx
 msgid "强制开启新会话"
 msgstr "Force a new session"
+
+#: src/components/home/SaidRow.tsx
+msgid "归到"
+msgstr "In"
 
 #: src/components/chat/ThreadRow.tsx
 #: src/pages/KnowledgePage.tsx
@@ -5406,7 +5386,6 @@ msgstr "Scan with your phone or use the desktop button. This page moves on by it
 
 #: src/components/Meet.tsx
 #: src/pages/Groups.tsx
-#: src/pages/OverviewPage.tsx
 msgid "打开"
 msgstr "Open"
 
@@ -5858,6 +5837,10 @@ msgstr "Set the first choice and the fallback candidates in order. If the first 
 msgid "挑一个头像"
 msgstr "Choose a picture"
 
+#: src/components/chat/MoveMessage.tsx
+msgid "换"
+msgstr "Move"
+
 #: src/pages/ProfileBot.tsx
 msgid "换一个机器人"
 msgstr "Use another bot"
@@ -5928,9 +5911,18 @@ msgstr "Connect Feishu / Lark"
 msgid "接入飞书 / Lark 机器人"
 msgstr "Connect a Feishu / Lark bot"
 
+#. placeholder {0}: goesOn.title
+#: src/pages/OverviewPage.tsx
+msgid "接着《{0}》"
+msgstr "Goes on: {0}"
+
 #: src/components/TriggerDrawer.tsx
 msgid "接着上次的对话"
 msgstr "Same chat each time"
+
+#: src/components/home/AnswerRow.tsx
+msgid "接着做"
+msgstr "Go on"
 
 #: src/pages/ProfileExtras.tsx
 msgid "接着聊"
@@ -6176,6 +6168,7 @@ msgstr "Supported effort levels (Effort)"
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/chat/FoldedText.tsx
 #: src/components/chat/MarkdownMessage.tsx
+#: src/components/home/AnswerRow.tsx
 #: src/components/Meet.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/PairNodeDialog.tsx
@@ -6210,10 +6203,16 @@ msgstr "Hide result"
 msgid "收起输入框高度"
 msgstr "Make the input shorter"
 
+#: src/components/home/AnswerRow.tsx
+#: src/components/home/DoingRow.tsx
+msgid "收起过程"
+msgstr "Hide steps"
+
 #: src/components/OwnerList.tsx
 msgid "改了再发"
 msgstr "Edit and post"
 
+#: src/components/home/SaidRow.tsx
 #: src/pages/ChatPage.tsx
 msgid "改了重发"
 msgstr "Edit and resend"
@@ -6439,6 +6438,14 @@ msgstr "New page"
 msgid "新建项目"
 msgstr "New project"
 
+#: src/components/home/SaidRow.tsx
+msgid "新开"
+msgstr "New:"
+
+#: src/pages/OverviewPage.tsx
+msgid "新开一件"
+msgstr "Start something new"
+
 #: src/components/chat/MoveMessage.tsx
 #: src/components/models/ClassifierPanel.tsx
 msgid "新开一条"
@@ -6540,6 +6547,7 @@ msgid "明天"
 msgstr "Tomorrow"
 
 #: src/components/chat/chatUtils.ts
+#: src/components/home/Timeline.tsx
 #: src/components/models/modelUtils.ts
 msgid "昨天"
 msgstr "Yesterday"
@@ -6559,10 +6567,6 @@ msgstr "Show hidden directories"
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "普通目录"
 msgstr "Plain directory"
-
-#: src/pages/ProgressPage.tsx
-msgid "暂无"
-msgstr "None yet"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "暂无关联会话。"
@@ -6699,6 +6703,14 @@ msgstr "{0, plural, one {{0} record has} other {{0} records have}} no source."
 #: src/components/RouteQuestions.tsx
 msgid "有 {folded} 句没听准"
 msgstr "{folded} I was not sure about"
+
+#: src/components/home/Timeline.tsx
+msgid "有 {fresh} 条新的，滚动到最新消息"
+msgstr "{fresh} new, scroll to the latest"
+
+#: src/components/home/HomeNotices.tsx
+msgid "有 {paused} 个定时任务等你恢复"
+msgstr "{paused} scheduled tasks wait for you to resume them"
 
 #: src/components/RouteQuestions.tsx
 msgid "有一句没听准：「{said}」"
@@ -6849,12 +6861,7 @@ msgstr "Not installed"
 msgid "未完成"
 msgstr "Incomplete"
 
-#: src/pages/OverviewPage.tsx
-msgid "未完结的事项"
-msgstr "Unfinished missions"
-
 #: src/components/models/ClassifierPanel.tsx
-#: src/pages/OverviewPage.tsx
 msgid "未开启"
 msgstr "Off"
 
@@ -6877,7 +6884,6 @@ msgstr "This CLI wasn’t detected"
 #: src/components/nodes/TopologyStage.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
-#: src/pages/OverviewPage.tsx
 #: src/shell/Shell.tsx
 msgid "未接入"
 msgstr "Not connected"
@@ -7111,8 +7117,9 @@ msgid "查看仓库详情"
 msgstr "View repository details"
 
 #. placeholder {0}: data[id].length
+#. placeholder {0}: doing.length
 #. placeholder {0}: waits.length
-#: src/pages/OverviewPage.tsx
+#: src/components/home/WorkBar.tsx
 #: src/pages/ProgressPage.tsx
 msgid "查看全部 · {0}"
 msgstr "Show all · {0}"
@@ -7188,12 +7195,8 @@ msgstr "View wait"
 msgid "查看结果"
 msgstr "View result"
 
-#: src/pages/OverviewPage.tsx
-msgid "查看记录"
-msgstr "View records"
-
 #: src/components/chat/chatUtils.ts
-#: src/pages/OverviewPage.tsx
+#: src/components/home/HomeNotices.tsx
 msgid "查看设备"
 msgstr "View devices"
 
@@ -7288,7 +7291,6 @@ msgid "检查未完成"
 msgstr "Check did not finish"
 
 #: src/pages/MissionsPage.tsx
-#: src/pages/OverviewPage.tsx
 msgid "检查通过"
 msgstr "Checks passed"
 
@@ -7392,23 +7394,24 @@ msgid "正在保存…"
 msgstr "Saving…"
 
 #: src/components/chat/threadActivity.ts
+#: src/components/home/WorkBar.tsx
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
-#: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "正在做"
 msgstr "In progress"
 
-#: src/pages/OverviewPage.tsx
-msgid "正在做 —"
-msgstr "In progress —"
-
 #: src/components/OwnerList.tsx
 msgid "正在做 · {going}"
 msgstr "In progress · {going}"
+
+#. placeholder {0}: doing.length
+#: src/components/home/WorkBar.tsx
+msgid "正在做 {0}"
+msgstr "Working on {0}"
 
 #. placeholder {0}: node.ActiveSlots ?? 0
 #. placeholder {1}: node.SlotCap ?? 2
@@ -7423,14 +7426,11 @@ msgstr "In progress {0}/{1}"
 msgid "正在做 {0}/{1} · {2}"
 msgstr "In progress {0}/{1} · {2}"
 
-#: src/pages/OverviewPage.tsx
-msgid "正在做 {activeSlots}/{slotCap}"
-msgstr "In progress {activeSlots}/{slotCap}"
-
 #: src/components/nodes/TopologyStage.tsx
 msgid "正在做 {slotActive}/{slotCap}"
 msgstr "In progress {slotActive}/{slotCap}"
 
+#: src/components/home/DoingRow.tsx
 #: src/pages/ChatPage.tsx
 msgid "正在停止。"
 msgstr "Stopping."
@@ -7595,7 +7595,6 @@ msgstr "Trying 20 sentences"
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProfilePicks.tsx
 #: src/pages/ProfilesPage.tsx
-#: src/pages/ProgressPage.tsx
 msgid "正在读取…"
 msgstr "Reading…"
 
@@ -7701,10 +7700,6 @@ msgstr "Daily budget"
 msgid "每次改动前的样子，留最近 5 版。退回以后，现在这一版也留着。"
 msgstr "How it was before each change, for the last 5 changes. Going back keeps the current one too."
 
-#: src/pages/OverviewPage.tsx
-msgid "每次新开"
-msgstr "Always new"
-
 #: src/components/TriggerDrawer.tsx
 msgid "每次新开一条"
 msgstr "New chat each time"
@@ -7744,10 +7739,14 @@ msgstr "Could not save: {0}"
 #: src/components/chat/threadActivity.ts
 #: src/components/OwnerList.tsx
 #: src/lib/workStatus.ts
-#: src/pages/OverviewPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
 msgstr "Not done"
+
+#. placeholder {0}: away.failed
+#: src/components/home/AwayLine.tsx
+msgid "没做完 {0} 件"
+msgstr "{0} not finished"
 
 #. placeholder {0}: stop.why
 #: src/components/chat/StoppedNotice.tsx
@@ -7759,10 +7758,6 @@ msgstr "Not finished: {0}."
 #: src/components/chat/StoppedNotice.tsx
 msgid "没做完：{0}。{1}。"
 msgstr "Not finished: {0}. {1}."
-
-#: src/pages/ProgressPage.tsx
-msgid "没做完就断了，可以接着说"
-msgstr "Not finished, you can pick it up again"
 
 #. placeholder {0}: last.words
 #: src/pages/AutomationsPage.tsx
@@ -7778,10 +7773,6 @@ msgstr "Not closed: {0}"
 #: src/pages/AutomationsPage.tsx
 msgid "没删掉：{0}"
 msgstr "Not deleted: {0}"
-
-#: src/pages/OverviewPage.tsx
-msgid "没发出"
-msgstr "Not sent"
 
 #: src/pages/Groups.tsx
 msgid "没取到群名"
@@ -7846,6 +7837,10 @@ msgstr "Drop the changes that were not put back, too"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "没有丢掉：{0}"
 msgstr "Not discarded: {0}"
+
+#: src/components/home/AnswerRow.tsx
+msgid "没有写明原因"
+msgstr "no reason was given"
 
 #: src/pages/MissionsPage.tsx
 msgid "没有匹配的事项。"
@@ -7948,10 +7943,6 @@ msgstr "Nothing new was said. Only its progress was updated."
 msgid "没有新进展 · 请决定再等多久或直接干预"
 msgstr "No new progress · decide how much longer to wait, or step in"
 
-#: src/pages/OverviewPage.tsx
-msgid "没有未完结的事项。"
-msgstr "No unfinished missions."
-
 #: src/pages/MissionsPage.tsx
 msgid "没有独立检查记录，是你看过以后点的完成。"
 msgstr "No independent check on record. You looked at it and marked it done."
@@ -7984,7 +7975,6 @@ msgstr "Could not reach Alex. Try again later"
 msgid "没有选"
 msgstr "Nothing chosen"
 
-#: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
 msgid "没有需要你决定的事"
 msgstr "Nothing needs your decision"
@@ -8019,9 +8009,9 @@ msgstr "Trial failed: {0}"
 msgid "没说是哪件"
 msgstr "Did not say which one"
 
+#: src/components/home/AnswerRow.tsx
 #: src/components/Unread.tsx
 #: src/pages/OverviewPage.tsx
-#: src/pages/ProgressPage.tsx
 msgid "没读到"
 msgstr "Could not load"
 
@@ -8052,7 +8042,7 @@ msgstr "Not delivered: {why}"
 msgid "沿用「{0}」"
 msgstr "Share with “{0}”"
 
-#: src/pages/OverviewPage.tsx
+#: src/components/home/HomeNotices.tsx
 msgid "活是在设备上做的，先到设备页接入一台。"
 msgstr "Work is done on devices. Connect one on the Devices page first."
 
@@ -8191,10 +8181,6 @@ msgstr "Clear list"
 msgid "渠道"
 msgstr "Channels"
 
-#: src/pages/OverviewPage.tsx
-msgid "渠道与自动化状态"
-msgstr "Channel and automation status"
-
 #: src/pages/ChannelsPage.tsx
 msgid "渠道配置已保存，监听已启动。"
 msgstr "Channel settings saved and listening started."
@@ -8211,6 +8197,7 @@ msgstr "When met"
 msgid "满足后做什么"
 msgstr "What to do once met"
 
+#: src/components/home/Timeline.tsx
 #: src/pages/ChatPage.tsx
 msgid "滚动到最新消息"
 msgstr "Scroll to the latest message"
@@ -8306,10 +8293,6 @@ msgstr "Remind me now"
 msgid "现在没有能放回去的"
 msgstr "Nothing can be put back right now"
 
-#: src/pages/OverviewPage.tsx
-msgid "现在的进度"
-msgstr "Progress right now"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "现在看不到改动"
 msgstr "The changes cannot be shown now"
@@ -8322,10 +8305,6 @@ msgstr "The changes cannot be shown now: {0}"
 #: src/pages/ProfileEditor.tsx
 msgid "现在离开，这些改动就没了。"
 msgstr "If you leave now, these changes are gone."
-
-#: src/pages/OverviewPage.tsx
-msgid "现在等你"
-msgstr "Waiting for you now"
 
 #: src/pages/ProfileBot.tsx
 msgid "现在能私聊它，但它认不出你：不带你的记忆，只能看，不能替你改东西。到「渠道」页把主机器人接成长连接，并填上你的飞书账号，它就认得你了。"
@@ -8386,6 +8365,10 @@ msgstr "Could not load the usage report."
 #: src/components/telemetry/UsageKpis.tsx
 msgid "用量记录"
 msgstr "Usage records"
+
+#: src/pages/OverviewPage.tsx
+msgid "由 Alex 判断这句是接着哪件事，还是一件新事。点一下改成新开一件，只管这一句"
+msgstr "Alex works out whether this goes on with something or is a new matter. Press to start something new, for this sentence only"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "画像候选"
@@ -8499,10 +8482,6 @@ msgstr "Ask a question, paste a screenshot or drop in a file to start. Pick a di
 msgid "直接改在你的目录里"
 msgstr "Changed right in your directory"
 
-#: src/pages/OverviewPage.tsx
-msgid "直接问进度、追问运行中任务，或派发新任务…"
-msgstr "Ask about progress, follow up on a running task, or dispatch a new one…"
-
 #: src/pages/MissionsPage.tsx
 msgid "相关对话"
 msgstr "Related chats"
@@ -8516,6 +8495,10 @@ msgstr "Looks at the cache, executors, spending and recent failures. No model is
 #: src/components/Meet.tsx
 msgid "看了 {0} 句，共 {1} 句"
 msgstr "{0} of {1} sentences read"
+
+#: src/components/home/AnswerRow.tsx
+msgid "看全文"
+msgstr "Read all"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "看全部进度"
@@ -8552,6 +8535,10 @@ msgstr "See changes"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "看整张"
 msgstr "Show all of it"
+
+#: src/components/home/AnswerRow.tsx
+msgid "看断之前写的"
+msgstr "What it wrote before"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "看源码"
@@ -8822,12 +8809,22 @@ msgid "等什么"
 msgstr "What to wait for"
 
 #: src/components/chat/threadActivity.ts
+#: src/components/home/WorkBar.tsx
 #: src/lib/workStatus.ts
-#: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "等你"
 msgstr "Waiting for you"
+
+#. placeholder {0}: waits.length
+#: src/components/home/WorkBar.tsx
+msgid "等你 {0}"
+msgstr "{0} for you"
+
+#. placeholder {0}: away.owner
+#: src/components/home/AwayLine.tsx
+msgid "等你 {0} 件"
+msgstr "{0} waiting for you"
 
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/pages/ChatPage.tsx
@@ -8838,6 +8835,10 @@ msgstr "Waiting for you"
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "等你批准 {0}"
 msgstr "Waiting for you: {0}"
+
+#: src/components/home/DoingRow.tsx
+msgid "等你批准，点开看"
+msgstr "Waiting for your approval, take a look"
 
 #: src/components/chat/CopyNotice.tsx
 msgid "等你目录里的另一条对话做完，就自动放回去"
@@ -8910,7 +8911,6 @@ msgstr "Waiting for me"
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
-#: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "等条件"
@@ -8923,6 +8923,15 @@ msgstr "Wait for a condition, then start"
 #: src/components/Meet.tsx
 msgid "等着开始"
 msgstr "waiting to start"
+
+#: src/components/home/AnswerRow.tsx
+msgid "答：{words}"
+msgstr "To {words}"
+
+#. placeholder {0}: to.length
+#: src/components/home/AnswerRow.tsx
+msgid "答这 {0} 句：{words}"
+msgstr "To these {0}: {words}"
 
 #: src/pages/MissionsPage.tsx
 msgid "筛选事项状态"
@@ -8952,7 +8961,6 @@ msgstr "Short result card"
 msgid "简述项目用途（可选）"
 msgstr "Describe what the project is for (optional)"
 
-#: src/pages/OverviewPage.tsx
 #: src/pages/SettingsPage.tsx
 msgid "管理"
 msgstr "Manage"
@@ -9071,6 +9079,7 @@ msgstr "Permission × effort translation matrix"
 
 #: src/components/chat/BrokenOff.tsx
 #: src/pages/ChatPage.tsx
+#: src/pages/OverviewPage.tsx
 msgid "继续"
 msgstr "Continue"
 
@@ -9168,6 +9177,7 @@ msgstr "Edit project"
 msgid "网络检索"
 msgstr "Web search"
 
+#: src/components/home/SaidRow.tsx
 #: src/components/nodes/TopologyStage.tsx
 msgid "网页"
 msgstr "Web"
@@ -9175,10 +9185,6 @@ msgstr "Web"
 #: src/pages/LanguageCard.tsx
 msgid "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语言不受影响。"
 msgstr "The page, notices and Feishu cards use this language. The language you use with Alex is not affected."
-
-#: src/pages/OverviewPage.tsx
-msgid "网页、飞书和自动化里的都在这里"
-msgstr "Everything from the web, Feishu and automations is here"
 
 #. placeholder {0}: group.name
 #: src/components/chat/ThreadRow.tsx
@@ -9293,10 +9299,6 @@ msgstr "Automations and routing"
 msgid "自动导入新仓库"
 msgstr "Import new repositories automatically"
 
-#: src/pages/OverviewPage.tsx
-msgid "自动执行"
-msgstr "Run automatically"
-
 #. placeholder {0}: watch.root
 #: src/pages/RepositoryImport.tsx
 msgid "自动扫描范围 · {0}"
@@ -9325,10 +9327,6 @@ msgstr "Auto stopped <0>{what}</0>"
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "自动模式拦下了 <0>{what}</0>：{why}"
 msgstr "Auto stopped <0>{what}</0>: {why}"
-
-#: src/pages/OverviewPage.tsx
-msgid "自动设备"
-msgstr "Auto device"
 
 #: src/components/models/TierSheet.tsx
 msgid "自动选择设备"
@@ -9415,10 +9413,6 @@ msgstr "May I read your past conversations? Waiting for your answer."
 msgid "要不要让我看看你以前和编程工具的对话？"
 msgstr "May I read your past conversations with coding tools?"
 
-#: src/pages/OverviewPage.tsx
-msgid "要你批准、确认或决定的事"
-msgstr "What needs your approval, OK or decision"
-
 #: src/components/chat/ModelNodePopover.tsx
 msgid "覆盖执行器"
 msgstr "Override executor"
@@ -9504,7 +9498,7 @@ msgid "设备 {0}"
 msgstr "Device {0}"
 
 #. placeholder {0}: nodes[0]?.Name ?? ""
-#: src/pages/OverviewPage.tsx
+#: src/components/home/HomeNotices.tsx
 msgid "设备 {0} 断开了，正在等它回来"
 msgstr "Device {0} is disconnected, waiting for it to come back"
 
@@ -9526,10 +9520,6 @@ msgstr "Device: {effectiveNode} · Executor: {0}{1}"
 #: src/pages/ProjectsPage.tsx
 msgid "设备不可用"
 msgstr "Device unavailable"
-
-#: src/pages/OverviewPage.tsx
-msgid "设备与执行器"
-msgstr "Devices and executors"
 
 #: src/components/chat/ModelNodePopover.tsx
 msgid "设备与模型"
@@ -9582,7 +9572,7 @@ msgstr "Device is offline. Switch devices or wait for it to reconnect."
 msgid "设备能力标签"
 msgstr "Device capability labels"
 
-#: src/pages/OverviewPage.tsx
+#: src/components/home/HomeNotices.tsx
 msgid "设备都断开了，正在等它们回来"
 msgstr "All devices are disconnected, waiting for them to come back"
 
@@ -9613,7 +9603,7 @@ msgstr "Identify related repositories"
 msgid "试运行 Hook"
 msgstr "Trial run hook"
 
-#: src/pages/OverviewPage.tsx
+#: src/components/home/HomeNotices.tsx
 msgid "话照样可以写。现在发的先留在这一页，有设备连上就交给它。"
 msgstr "You can write as usual. What you send now stays on this page and goes to a device as soon as one connects."
 
@@ -9634,12 +9624,16 @@ msgid "该飞书消息已撤回 · 正文已隐藏"
 msgstr "This Feishu message was recalled · text hidden"
 
 #: src/pages/OverviewPage.tsx
-msgid "详情"
-msgstr "Details"
+msgid "说一件要做的事，或者问一句。飞书里说的也会出现在这里。"
+msgstr "Say what you want done, or ask something. What you say in Feishu shows up here, too."
 
 #: src/components/OwnerList.tsx
 msgid "说下一步"
 msgstr "Say what is next"
+
+#: src/components/home/SaidRow.tsx
+msgid "说在"
+msgstr "In"
 
 #: src/components/models/TierSheet.tsx
 msgid "说明适合哪类任务"
@@ -9869,6 +9863,11 @@ msgstr "Ultra"
 msgid "超高 (ultra)"
 msgstr "Ultra (ultra)"
 
+#. placeholder {0}: alex.name
+#: src/pages/OverviewPage.tsx
+msgid "跟 {0} 说一件事，或者问问进度…"
+msgstr "Tell {0} what to do, or ask how things stand…"
+
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/TierSheet.tsx
 msgid "跟随 CLI 默认"
@@ -9966,6 +9965,11 @@ msgstr "Checkup failed: {0}"
 msgid "迁移核对"
 msgstr "Migration check"
 
+#: src/components/home/AnswerRow.tsx
+#: src/components/home/DoingRow.tsx
+msgid "过程"
+msgstr "Steps"
+
 #: src/pages/ModelsPage.tsx
 msgid "运行"
 msgstr "Runs"
@@ -9976,7 +9980,6 @@ msgstr "Runs"
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 #: src/pages/NodeDetailPage.tsx
-#: src/pages/OverviewPage.tsx
 #: src/shell/Shell.tsx
 msgid "运行中"
 msgstr "Running"
@@ -10059,6 +10062,11 @@ msgstr "Not known how far it got"
 msgid "还在想，{silence} 没有新内容"
 msgstr "Still thinking, nothing new for {silence}"
 
+#. placeholder {0}: troubles.length - 1
+#: src/components/home/HomeNotices.tsx
+msgid "还有 {0} 处"
+msgstr "{0} more"
+
 #. placeholder {0}: part.hidden
 #: src/components/approvals/ApprovalContent.tsx
 msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。"
@@ -10128,15 +10136,11 @@ msgstr "No repositories found yet"
 msgid "还没有定时任务"
 msgstr "No scheduled tasks yet"
 
-#: src/pages/OverviewPage.tsx
-msgid "还没有对话"
-msgstr "No conversations yet"
-
 #: src/pages/ProfileEditor.tsx
 msgid "还没有技能，先到<0>设置</0>里添。"
 msgstr "No skills yet. Add some in <0>Settings</0> first."
 
-#: src/pages/OverviewPage.tsx
+#: src/components/home/HomeNotices.tsx
 msgid "还没有接入设备"
 msgstr "No device connected yet"
 
@@ -10159,6 +10163,10 @@ msgstr "No devices yet."
 #: src/pages/ProfileEditor.tsx
 msgid "还没有设备报来模型。"
 msgstr "No device has reported its models yet."
+
+#: src/pages/OverviewPage.tsx
+msgid "还没有说过话"
+msgstr "Nothing said yet"
 
 #: src/pages/ProfileEditor.tsx
 msgid "还没有资料，先到<0>知识库</0>里添。"
@@ -10188,10 +10196,6 @@ msgstr "No executor in this tier can name conversations right now, so new ones k
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这一轮之前 Git 就忽略的 {0} 个文件，不删："
 msgstr "{0, plural, one {{0} file Git already ignored before this turn is not deleted:} other {{0} files Git already ignored before this turn are not deleted:}}"
-
-#: src/pages/OverviewPage.tsx
-msgid "这一轮已结束"
-msgstr "This turn has ended"
 
 #. placeholder {0}: plan.removed.length
 #: src/components/chat/WorktreeDrawer.tsx
@@ -10703,7 +10707,6 @@ msgid "配置已变更，发送后将开启新会话并继承工作状态"
 msgstr "Settings changed. Sending will start a new session that carries over the working state"
 
 #: src/components/chat/WaitingMessage.tsx
-#: src/pages/OverviewPage.tsx
 msgid "重发"
 msgstr "Send again"
 
@@ -10778,6 +10781,7 @@ msgid "重置"
 msgstr "Reset"
 
 #: src/components/chat/ThreadListRail.tsx
+#: src/components/home/AnswerRow.tsx
 #: src/components/telemetry/BudgetCard.tsx
 #: src/components/telemetry/OpsCards.tsx
 #: src/components/Unread.tsx
@@ -10793,11 +10797,6 @@ msgstr "Retry"
 #: src/shell/CommandPalette.tsx
 msgid "长期记忆"
 msgstr "Long-term memory"
-
-#. placeholder {0}: alex.name
-#: src/pages/OverviewPage.tsx
-msgid "问 {0}，或直接派发新任务…"
-msgstr "Ask {0}, or hand over a new task…"
 
 #: src/components/chat/MediaAttachments.tsx
 msgid "附件传完就能发送。"
@@ -10927,6 +10926,7 @@ msgstr "Out of quota, waiting"
 msgid "额度暂停"
 msgstr "Paused: quota"
 
+#: src/components/home/SaidRow.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 msgid "飞书"
@@ -10936,9 +10936,10 @@ msgstr "Feishu"
 msgid "飞书 —"
 msgstr "Feishu —"
 
-#: src/pages/OverviewPage.tsx
-msgid "飞书 / Lark"
-msgstr "Feishu / Lark"
+#. placeholder {0}: from.bot
+#: src/components/home/SaidRow.tsx
+msgid "飞书 · {0}"
+msgstr "Feishu · {0}"
 
 #: src/pages/ChannelsPage.tsx
 msgid "飞书 / Lark 机器人"
@@ -10987,6 +10988,11 @@ msgstr "Your Feishu direct messages"
 #: src/shell/CommandPalette.tsx
 msgid "飞书机器人"
 msgstr "Feishu bot"
+
+#. placeholder {0}: feishu.last_error
+#: src/components/home/HomeNotices.tsx
+msgid "飞书没连上：{0}"
+msgstr "Feishu is not connected: {0}"
 
 #. placeholder {0}: (draft.bind_feishu ?? saved.feishu_bound) ? draft.name.trim() || t`尚未填写称呼` : t`未绑定档案`
 #: src/pages/SettingsPage.tsx
@@ -11111,7 +11117,6 @@ msgstr "Default tier “{0}” goes first to {1} · {2} · {3}."
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
 #: src/pages/NodeDetailPage.tsx
-#: src/pages/OverviewPage.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "默认模型"
 msgstr "Default model"

@@ -1047,6 +1047,59 @@ export interface SendChatResult {
   offer_harness?: string;
 }
 
+/** 本人说的话、Alex 的回答、回执和提醒排成的一条线里的一行。 */
+export interface TimelineRow {
+  id: string;
+  kind: "said" | "answer" | "failed" | "receipt" | "news";
+  at: string;
+  text: string;
+  /** text 不是全部，点开再取。 */
+  more?: boolean;
+  /** 那份回答所在的会话，取它提到的文件用。 */
+  session_id?: string;
+  thread: { id: string; title: string; mission_id?: string };
+  /** 那一轮的编号，只用来把他的话和结果对上。跑的途中补的话也是同一个。 */
+  turn?: string;
+  attachments?: MessageAttachment[];
+  /** 以下只有本人说的才有。bot 只在不是主机器人时给。 */
+  from?: { entry: "web" | "domain" | "feishu"; bot?: string };
+  state?: "unsent" | "queued" | "running" | "owner" | "done" | "failed" | "stopped";
+  /** state 的补充：排第几、为什么没发出、转到哪儿去了。 */
+  note?: string;
+  /** 还没进对话时的编号，重发、删掉用它。 */
+  words?: string;
+  route?: RouteRecord & { why: string; movable: boolean };
+  /** 以下只有回答和没做完的才有。答的是哪几句。 */
+  to?: { id: string; text: string }[];
+  half?: boolean;
+  /** 那一轮做了几步，没有就不给。 */
+  steps?: number;
+  stop?: Stopping;
+  /** 断之前写出来的那份回答的编号。 */
+  wrote?: string;
+  /** 这件事还停在这里，值是收起它时要带的编号。 */
+  open?: string;
+}
+
+export interface TimelineAway {
+  from: string;
+  to: string;
+  done: number;
+  failed: number;
+  owner: number;
+  items: { thread: TimelineRow["thread"]; state: "done" | "failed" | "owner"; note: string }[];
+}
+
+/** 从早到晚。seen、away、goes_on 只有最新的一页才有。 */
+export interface TimelinePage {
+  rows: TimelineRow[] | null;
+  before: string;
+  seen?: { id: string; at: string };
+  away?: TimelineAway;
+  /** 没有分类器时，现在说的会接着哪条。 */
+  goes_on?: { id: string; title: string };
+}
+
 /** 等到这时候还没有回音，就不再等了，断网、合过盖子的连接会一直挂着。 */
 const soon = () => ({ signal: AbortSignal.timeout(25_000) });
 
@@ -1278,6 +1331,13 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(tier),
     }),
+  timeline: (before: string, signal?: AbortSignal) =>
+    reqJSON<TimelinePage>(`/api/v1/timeline?${new URLSearchParams({ limit: "60", ...(before && { before }) })}`, { headers: webHeaders, cache: "no-store", signal }),
+  timelineRow: (id: string, signal?: AbortSignal) =>
+    reqJSON<{ id: string; text: string; truncated?: boolean; session_id?: string; tool_runs?: ToolRunSummary[] | null }>(`/api/v1/timeline/${encodeURIComponent(id)}`, { headers: webHeaders, cache: "no-store", signal }),
+  /** 本人看到了最下面这一行。 */
+  timelineSeen: (id: string) =>
+    reqJSON<unknown>("/api/v1/timeline/seen", { method: "POST", headers: webHeaders, body: JSON.stringify({ id }) }),
   threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads").then((r) => r.threads ?? []),
   threadPage: ({ q = "", node = "", archived, groups }: ThreadFilter, limit: number, before: string, signal?: AbortSignal) =>
     reqJSON<ThreadPage>(`/api/v1/threads?${new URLSearchParams({ limit: String(limit), before, q, node, archived: archived ? "1" : "", groups: groups ?? "" })}`, { headers: webHeaders, signal }),

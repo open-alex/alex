@@ -1,6 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { asks, looks } from "./tools.js";
+import { anew, answers, enter } from "./home.js";
 
 // The owner's own sentences, said the way the owner says them. Every case runs
 // on localhost and again through the signed-in HTTPS entry.
@@ -8,18 +9,19 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 const box = (page) => page.locator("main textarea:visible");
 const reply = (page, text) => page.getByText("ack: " + text);
 
-async function say(page, text) {
+async function say(page, text, first) {
   await page.goto("/");
+  await first?.(page);
   await box(page).fill(text);
   const sent = page.waitForResponse("**/api/v1/intake/send");
   await button(page, "发送").click();
   expect((await sent).ok()).toBeTruthy();
 }
 
-/** 首页发完留在首页，点横幅上的“打开”才进那条对话。 */
-async function hand(page, text) {
-  await say(page, text);
-  await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
+/** 首页发完留在首页，点那句话归到的对话才进去。 */
+async function hand(page, text, first) {
+  await say(page, text, first);
+  await enter(page, text);
 }
 
 async function follow(page, text) {
@@ -48,7 +50,7 @@ for (const width of [390, 1440]) {
       "看一下 status 接口为什么返回 500",
       "登录页修好了吗？另外看下支付页的报错",
     ]) {
-      await hand(page, text);
+      await hand(page, text, text.startsWith("写一份") ? undefined : anew);
       await expect(reply(page, text)).toBeVisible();
     }
     const here = page.url();
@@ -60,19 +62,18 @@ for (const width of [390, 1440]) {
     const service = await decider({ "现在在做什么": ["overall"], "进度怎么样了？": ["overall"] });
     await useDecider(request, service);
     await say(page, "现在在做什么");
-    const banner = page.locator("[data-route-banner]");
-    await expect(banner).toContainText("现在没有在做的事，也没有在等你的。");
-    await expect(banner).toContainText("刚完成 · 3");
-    await expect(banner, "没有的就不列").not.toContainText("· 0");
+    const told = answers(page, "现在没有在做的事，也没有在等你的。");
+    await expect(told).toContainText("刚完成 · 3");
+    await expect(told, "没有的就不列").not.toContainText("· 0");
     await capture(page, "answer");
-    await banner.getByRole("link", { name: "查看记录" }).click();
+    await enter(page, "现在在做什么");
     await page.reload();
     await expect(page.locator("main").getByText("现在在做什么", { exact: true })).toBeVisible();
     await expect(page.getByText(/^截至 \d\d-\d\d \d\d:\d\d$/)).toBeVisible();
     await expect(page.getByText("现在没有在做的事，也没有在等你的。")).toBeVisible();
     await capture(page, "record");
     await say(page, "进度怎么样了？");
-    await expect(banner).toBeVisible();
+    await expect(page.locator("[data-answer]").filter({ hasText: "现在没有在做的事" })).toHaveCount(2);
     expect(await threads(request), "一天的问答放在一条对话里").toHaveLength(4);
     service.close();
   });
@@ -82,7 +83,7 @@ test("长任务在跑时回首页发 /stop，停下的是那件任务", async ({
   await hand(page, "整理值班手册 [FAKE:SLOW]");
   await expect(button(page, "中断执行")).toBeVisible();
   await say(page, "/stop");
-  await expect(page.locator("[data-route-banner]")).toContainText("停的是「整理值班手册");
+  await expect(answers(page)).toContainText("停的是「整理值班手册");
   await capture(page, "stopped");
   const list = await threads(request);
   expect(list).toHaveLength(1);
@@ -91,14 +92,14 @@ test("长任务在跑时回首页发 /stop，停下的是那件任务", async ({
   await expect(page.locator("main").getByText("/stop", { exact: true })).toBeVisible();
   await expect(button(page, "中断执行")).toHaveCount(0);
   await say(page, "/stop");
-  await expect(page.locator("[data-route-banner]")).toContainText("现在没有在跑的任务。");
+  await expect(answers(page)).toContainText("现在没有在跑的任务。");
 });
 
 test("没有分类器时，“停一下”只是一句普通的话，不会停掉在跑的任务", async ({ page, request }) => {
   await hand(page, "整理值班手册 [FAKE:SLOW]");
   await expect(button(page, "中断执行")).toBeVisible();
   const [work] = await threads(request);
-  await hand(page, "停一下");
+  await hand(page, "停一下", anew);
   await expect(reply(page, "停一下")).toBeVisible();
   expect((await threads(request)).find((one) => one.ID === work.ID).Status).toBe("running");
 });
@@ -107,7 +108,7 @@ test("登录页和支付页是两件事，分在两条对话里", async ({ page 
   await hand(page, "把登录页的超时错误改成中文提示");
   await expect(reply(page, "把登录页的超时错误改成中文提示")).toBeVisible();
   const first = page.url();
-  await hand(page, "给支付页的超时错误改成英文提示");
+  await hand(page, "给支付页的超时错误改成英文提示", anew);
   await expect(reply(page, "给支付页的超时错误改成英文提示")).toBeVisible();
   expect(page.url()).not.toBe(first);
 });
@@ -116,9 +117,9 @@ test("说“负责到底”“等 2 小时后”“新建一个项目”，三�
   const receipt = page.locator("[data-owner-receipt]").last();
   await hand(page, asks("帮我跟进支付告警降噪，负责到底", "goal", { goal: "支付告警降噪" }));
   await expect(receipt).toContainText("已接手目标「支付告警降噪」");
-  await hand(page, asks("等 2 小时后再检查灰度结果", "wait", { until: "time", seconds: 7200, then: "检查灰度结果" }));
+  await hand(page, asks("等 2 小时后再检查灰度结果", "wait", { until: "time", seconds: 7200, then: "检查灰度结果" }), anew);
   await expect(receipt).toContainText("接着做：检查灰度结果");
-  await hand(page, asks("新建一个项目叫 蓝鲸", "create_project", { name: "蓝鲸" }));
+  await hand(page, asks("新建一个项目叫 蓝鲸", "create_project", { name: "蓝鲸" }), anew);
   await expect(receipt).toContainText("已创建项目 蓝鲸");
   const missions = ((await read(request, "missions")).missions ?? []).length;
   expect({

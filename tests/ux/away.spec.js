@@ -2,6 +2,7 @@ import { test, expect, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { count, mine, openBar } from "./home.js";
 
 // A device that is gone, as the owner meets it: what ran there says so wherever it
 // is shown, other work goes on, and its result still arrives.
@@ -36,10 +37,13 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await capture(page, "chat");
 
       await page.goto("/");
-      const row = page.locator(`main a[href="/c/${thread_id}"]`).filter({ hasText: "生成压测报表" });
-      await expect(row.last()).toContainText(lost);
+      await expect(mine(page)).toContainText("生成压测报表");
+      await expect(page.locator(`[data-doing-thread="${thread_id}"]`)).toContainText(lost);
       await capture(page, "home");
-      await page.locator("[data-progress-strip]").getByRole("link", { name: /正在做/ }).click();
+      await expect(count(page, "doing")).toHaveText("正在做 1");
+      await openBar(page);
+      await expect(page.locator("[data-doing-card] article")).toContainText(lost);
+      await page.goto("/progress");
       await expect(page.locator("[data-progress-lane=doing] article").filter({ hasText: "生成压测报表" })).toContainText(lost);
       await capture(page, "progress");
       await goto("设备");

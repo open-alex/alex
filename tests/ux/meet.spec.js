@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, expect, capture } from "./fixture.js";
 import { pair } from "./device.js";
+import { enter } from "./home.js";
 
 // 互相认识：Alex 先开口，本人点了同意才去看各台设备上的历史对话，本人点了保存才写进档案。
 // 历史对话都是现编的，按 Claude Code 和 Codex 写文件的样子放进临时主目录。
@@ -256,7 +257,7 @@ test.describe("首页的招呼让得开", () => {
     await expect(button(page, "先不用")).toBeVisible();
     await send(page, "帮我整理下载目录");
     await expect(page.getByText("你好，我是 Alex。"), "派了活，招呼就让开").toHaveCount(0);
-    await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
+    await enter(page, "帮我整理下载目录");
     await expect(page.getByText("ack: 帮我整理下载目录")).toBeVisible();
     await home.click();
     await expect(box(page)).toBeVisible();

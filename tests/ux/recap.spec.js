@@ -1,5 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
+import { anew, answers, enter } from "./home.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const box = (page) => page.locator("main textarea:visible");
@@ -7,18 +8,17 @@ const reply = (page, text) => page.getByText("ack: " + text);
 const uses = (tool, text, args = {}) => `${text} [FAKE:TOOL:${tool}:${JSON.stringify(args)}]`;
 const threadOf = (page) => page.url().match(/\/c\/(thr_\w+)/)[1];
 
-async function say(page, text) {
+async function say(page, text, first) {
   await page.goto("/");
+  await first?.(page);
   await box(page).fill(text);
   const sent = page.waitForResponse("**/api/v1/intake/send");
   await button(page, "发送").click();
   expect((await sent).ok()).toBeTruthy();
 }
-/** 首页发完留在首页，点横幅上的“打开”才进那条对话。 */
-const enter = (page) => page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
-async function hand(page, text) {
-  await say(page, text);
-  await enter(page);
+async function hand(page, text, first) {
+  await say(page, text, first);
+  await enter(page, text);
 }
 const tidy = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -36,7 +36,7 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]])
       await hand(page, "给阳台的花排一张浇水表");
       await expect(reply(page, "给阳台的花排一张浇水表")).toBeVisible();
       const plants = threadOf(page);
-      await hand(page, "整理值班手册 [FAKE:SLOW]");
+      await hand(page, "整理值班手册 [FAKE:SLOW]", anew);
       await button(page, "中断执行").click();
       await expect(button(page, "中断执行")).toBeHidden();
       await useDecider(request, service);
@@ -73,7 +73,7 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]])
       await expect(asked).not.toContainText("量一量窗帘要多长");
       await capture(page, "look-further-" + width);
       await asked.getByRole("button", { name: "不在这里面，找找更早的" }).click();
-      await enter(page);
+      await enter(page, "早些时候托你的那件怎么样了");
       await expect(page).toHaveURL(/\/c\//);
       await expect(page.locator("main")).toContainText("ack: 量一量窗帘要多长");
       await page.locator("main").getByRole("link", { name: "量一量窗帘要多长", exact: true }).click();
@@ -84,7 +84,7 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]])
       service = await decider({ "眼下手上有哪几件": ["overall"] });
       await useDecider(request, service);
       await say(page, "眼下手上有哪几件");
-      await expect(page.locator("[data-route-banner]")).toContainText("没有在等你的");
+      await expect(answers(page)).toContainText("没有在等你的");
       await expect(page).not.toHaveURL(/\/c\//);
     });
 
@@ -108,7 +108,7 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]])
       await expect(asked).toHaveCount(1);
       await capture(page, "unfolded-" + width);
       await asked.getByRole("button", { name: "当成一件新的事" }).click();
-      await enter(page);
+      await enter(page, "弄好了吗那个");
       await expect(reply(page, "弄好了吗那个")).toBeVisible();
       await page.goto("/");
       await expect(box(page)).toBeEnabled();

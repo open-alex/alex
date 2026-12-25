@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { enter } from "./home.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const nodes = async (request) => (await (await request.get("/api/v1/nodes")).json()).nodes ?? [];
@@ -171,6 +172,6 @@ test("改变默认档位、切换执行器后总台跟随新选择", async ({ pa
   await page.keyboard.press("Escape");
   await page.locator("main textarea").fill("回归出站检查");
   await page.locator("main textarea").press("Control+Enter");
-  await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
+  await enter(page, "回归出站检查");
   await expect(page.getByText(/ack: 回归出站检查/)).toBeVisible();
 });

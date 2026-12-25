@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { bar, count, openBar, place } from "./home.js";
 
 // 首页、导航、进度页和对话列表说的是同一份“等你”。
 // 名字带“约定的数据”的拦下 /progress 给定内容，只看网页怎么显示。其余走真实 Hub，归到哪一栏由服务端定。
@@ -48,7 +49,8 @@ async function agree(page, width, names) {
     for (const name of names) await expect(list.filter({ hasText: name })).toHaveCount(1);
   };
   await page.goto("/");
-  await expect(page.locator("[data-progress-strip]").getByRole("link", { name: /等你/ }).locator("strong")).toHaveText(n);
+  await expect(count(page, "owner")).toHaveText("等你 " + n);
+  await openBar(page);
   await same(homeCards(page));
   await expect(page.locator("[data-owner-count]:visible")).toHaveText(n);
   await expect(page).toHaveTitle(`(${n}) Alex`);
@@ -127,7 +129,9 @@ for (const width of [1440, 390])
         ],
       }));
       await page.goto("/");
-      const recent = (text) => page.locator('main a[href^="/c/thr_"]').filter({ hasText: text });
+      await expect(bar(page)).toContainText("跑一遍全部测试 · 12 分钟 · 运行 go test ./...");
+      await openBar(page);
+      const recent = (text) => page.locator("[data-doing-card] article").filter({ hasText: text });
       await expect(recent("跑一遍全部测试")).toContainText("12 分钟 · 运行 go test ./...");
       await expect(recent("生成月报")).toContainText("排队中，第 1 个");
       await expect(recent("生成月报")).not.toContainText(/小时|分钟/);
@@ -149,6 +153,7 @@ for (const width of [1440, 390])
         recent: undefined,
       }));
       await page.goto("/");
+      await openBar(page);
       await expect(homeCards(page)).toHaveCount(5);
       await page.locator("[data-owner-card]").getByRole("link", { name: "查看全部 · 6" }).click();
       await expect(page).toHaveURL("/progress?show=owner");
@@ -185,6 +190,7 @@ for (const width of [1440, 390])
       await button(dialog, "交给原事项").click();
       await expect(page.getByRole("status")).toContainText("已把这句话交给原事项。");
       await page.goto("/");
+      await openBar(page);
       await button(homeCards(page), "确认做完").click();
       await expect(page.getByRole("status").filter({ hasText: "已确认做完「整理接口文档」" })).toBeVisible();
       await expect(homeCards(page)).toHaveCount(0);
@@ -198,9 +204,11 @@ for (const width of [1440, 390])
     test(width + "px 没做完的写原因，点知道了就收走，再失败又出现", async ({ page, request }) => {
       const thread = await send(request, "同步账单 [FAKE:503]");
       await page.goto("/");
+      await openBar(page);
       const mine = homeCards(page).filter({ hasText: "同步账单" });
       await expect(mine).toContainText("没做完");
-      await expect(page.locator(`main a[href="/c/${thread}"]`).filter({ hasText: "没做完" }).first()).toBeVisible();
+      await expect(page.locator("[data-answer][data-kind=failed]")).toContainText("没做完");
+      await expect(place(page, "同步账单")).toHaveAttribute("href", "/c/" + thread);
       await expect(page.locator("main")).not.toContainText(/执行失败|已中断/);
       await capture(page, "failed");
       await button(mine, "知道了").click();
@@ -208,8 +216,11 @@ for (const width of [1440, 390])
       await expect(page.locator("[data-owner-card]").getByRole("status")).toContainText("「同步账单");
       await expect(page).toHaveTitle("Alex");
       await page.reload();
-      await expect(page.locator("[data-owner-card]")).toContainText("没有需要你决定的事");
+      await expect(place(page, "同步账单")).toBeVisible();
+      await expect(count(page, "owner")).toHaveCount(0);
       await send(request, "再同步一次 [FAKE:503]", { thread_id: thread });
+      await expect(count(page, "owner")).toHaveText("等你 1");
+      await openBar(page);
       await expect(mine).toContainText("没做完");
       await page.goto("/progress");
       await expect(cards(page, "owner")).toContainText("没做完");

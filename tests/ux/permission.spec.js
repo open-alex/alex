@@ -7,6 +7,7 @@ import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture, settingsSection } from "./fixture.js";
 import { asks } from "./tools.js";
+import { anew, enter } from "./home.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const trigger = (page) => page.locator("[data-perm-trigger]:visible");
@@ -26,9 +27,6 @@ async function say(page, text) {
   await page.locator("main textarea:visible").fill(text);
   await page.getByRole("button", { name: /^(发送消息|发送)$/ }).click();
 }
-
-/** 首页发完留在首页，点横幅上的“打开”才进那条对话。 */
-const enter = (page) => page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
 
 async function settle(page, mode) {
   await page.goto("/settings?section=permission");
@@ -175,6 +173,7 @@ test("在对话里换一档只影响这一条，刷新后还在，放开一条�
 
   // On the home page it is for one sentence.
   await page.goto("/");
+  await anew(page);
   await pick(page, "default");
   await say(page, "起草发布说明 [FAKE:TIER]");
   await enter(page);
@@ -389,6 +388,7 @@ test("选了询问就不交给不会问的执行器，原来归它的对话换�
     await tierOf(page, "agy");
     for (const path of ["/c", "/"]) {
       await page.goto(path);
+      if (path === "/") await anew(page);
       await pick(page, "default");
       await say(page, "把旧的都删了");
       await expect(why).toBeVisible();
@@ -557,7 +557,7 @@ test.describe("没等到结果，换成询问再发同一句", () => {
       // This page asks until it knows and never sends the sentence twice. One that was
       // open since before does, under the same number, and with what is picked by then.
       const unsure = page.locator("[data-sending]");
-      await expect(unsure).toContainText("没等到回音，不知道送到没有「把旧的都删了」");
+      await expect(unsure).toContainText(from === "首页" ? /把旧的都删了\s*没等到回音，不知道送到没有/ : "没等到回音，不知道送到没有「把旧的都删了」");
       await expect(page.locator("main textarea:visible")).toHaveValue("");
       const again = await page.request.post(sent.url(), { headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin }, data: { ...sent.postDataJSON(), permission_mode: "default" } });
       expect(again.ok(), await again.text()).toBeTruthy();

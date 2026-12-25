@@ -1,6 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { count } from "./home.js";
 
 // How much a device does at once: what waits says so, and the owner can change it.
 // The stand-in works until the file "go" exists, and ends with the case that wrote it.
@@ -32,7 +33,8 @@ for (const [entry, width] of [["local", 390], ["local", 1440], ["domain", 1440]]
       };
       const doing = page.locator("[data-progress-lane=doing] article");
       await page.goto("/");
-      await page.locator("[data-progress-strip]").getByRole("link", { name: /正在做/ }).click();
+      await expect(count(page, "doing")).toHaveText("正在做 5");
+      await page.goto("/progress");
       await expect(doing).toHaveCount(5);
       await expect(doing.last()).toContainText("整理资料五");
       await expect(doing.last()).toContainText("排队中，第 1 个");

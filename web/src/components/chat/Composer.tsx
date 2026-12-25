@@ -23,10 +23,10 @@ interface Props {
   onSend: (again?: Sent) => void;
   sendLabel?: string;
   placeholder: string;
-  /** 正交出去的时候写什么。不写的，等久了才说在交。 */
-  doing?: string;
   /** 现在说不了：在终端里，或者对话没读到。 */
   shut?: boolean;
+  /** 没送到的话列在框上面。首页把它们排在对话里，这里就不列。 */
+  listsLost?: boolean;
   /** 没送到的现在也不能再发。 */
   stuck?: boolean;
   permission: {
@@ -68,7 +68,7 @@ const round = "inline-flex size-[30px] shrink-0 items-center justify-center roun
 
 /** 首页和对话页是同一个输入框。这句话发去哪儿、怎么发，由页面定。 */
 export function Composer({
-  id, onSend, sendLabel = t`发送消息`, placeholder, doing, shut = false, stuck = false, permission, session, sessionNode, workDir, inCopy = false,
+  id, onSend, sendLabel = t`发送消息`, placeholder, shut = false, listsLost = true, stuck = false, permission, session, sessionNode, workDir, inCopy = false,
   offer, onOfferDone, stop, above, lead, gauge, note, problem, foot, inputRef,
 }: Props) {
   const [text, setText] = useTextDraft(id);
@@ -115,7 +115,7 @@ export function Composer({
           <BypassRiskBanner once={permission.once} onReset={() => choose({ permission: undefined })} onDismiss={() => setWarned(true)} />
         )}
         {above}
-        <Unheard lost={lost.others} doing={doing} slowly={!doing} again={stuck ? undefined : onSend} />
+        {listsLost && <Unheard lost={lost.others} slowly again={stuck ? undefined : onSend} />}
         <div className="alex-composer-card flex flex-col gap-2 rounded-[14px] bg-[var(--card)] px-3 pb-2 pt-2.5" data-bypass={mode === "bypass" ? "true" : undefined}>
           {offer && offer.harness !== runs.harness && (
             <OfferedExecutor

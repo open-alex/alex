@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
+import { answers, enter, openBar } from "./home.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const tab = (p, name) => p.getByRole("tab", { name });
@@ -45,8 +46,7 @@ test("总台查询进度只留一条问答，不开任务也不调用模型，�
   await page.goto("/");
   await input(page).fill("当前任务进度");
   await button(page, "发送").click();
-  await expect(page.getByText("Alex 的回答", { exact: true })).toBeVisible();
-  await button(page, "关闭分流提示").click();
+  await expect(answers(page)).toContainText("现在没有在做的事，也没有在等你的。");
   const kept = (await (await request.get("/api/v1/threads")).json()).threads ?? [];
   expect(kept).toHaveLength(1);
   const record = await (await request.get("/api/v1/threads/" + kept[0].ID)).json();
@@ -57,10 +57,11 @@ test("总台查询进度只留一条问答，不开任务也不调用模型，�
   await button(page, "自动接上").click();
   await input(page).fill("验证权限 [FAKE:APPROVAL]");
   await button(page, "发送").click();
-  await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
+  await enter(page, "验证权限");
   await expect(page.locator("[data-approval-card]")).toBeVisible();
   const url = page.url();
   await page.goto("/");
+  await openBar(page);
   await expect(page.getByText(/git push origin main/).first()).toBeVisible();
   await button(page, "拒绝").click();
   await expect(button(page, "拒绝")).toHaveCount(0);

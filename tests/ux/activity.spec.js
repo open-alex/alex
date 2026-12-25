@@ -72,10 +72,9 @@ for (const width of [1440, 390])
       await expect(
         context.getByRole("link", { name: /修复移动端目录选择/ }),
       ).toHaveAttribute("href", "/missions/" + dep);
-      await page.goto("/");
-      const row = page
-        .locator('a[href="/c/' + waiting.thread_id + '"]')
-        .first();
+      // 首页只列等他的和在做的。等条件的在「进度概览」，那一栏写着在等哪件。
+      await page.goto("/progress");
+      const row = page.locator("[data-progress-lane=waiting]");
       await expect(row).toContainText("等条件");
       await expect(row).toContainText("修复移动端目录选择");
       await page.goto("/automations");

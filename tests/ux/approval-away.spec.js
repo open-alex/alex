@@ -5,6 +5,7 @@ import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, expect, capture } from "./fixture.js";
+import { count, openBar } from "./home.js";
 
 test.use({ trace: "off" }); // the pairing credential must not end up in a report
 
@@ -62,6 +63,7 @@ for (const [width, lid] of [[390, "gone"], [1440, "gone"], [1440, "asleep"]]) {
       await expect.poll(async () => (await thread()).session.Status).toBe("waiting_approval");
       expect((await thread()).session.NodeID).toBe("laptop");
       await page.goto("/");
+      await openBar(page);
       const row = page.locator("[data-approval-row]");
       await expect(row).toContainText("git push origin main");
       wire.lid(lid);
@@ -71,7 +73,7 @@ for (const [width, lid] of [[390, "gone"], [1440, "gone"], [1440, "asleep"]]) {
       await expect(row).toHaveCount(0);
       if (lid === "gone") {
         await expect(page.getByRole("status").filter({ hasText: "已记下，设备回来后执行" })).toBeVisible();
-        await expect(page.locator("[data-progress-strip]").getByRole("link", { name: /等你/ }).locator("strong")).toHaveText("0");
+        await expect(count(page, "owner")).toHaveCount(0);
         await capture(page, "saved-overview");
         await page.goto("/c/" + thread_id);
         await expect(page.locator("[data-system-notice]")).toHaveText("已记下，设备回来后执行「git push origin main」。");
@@ -112,6 +114,7 @@ for (const width of [390, 1440])
       for (const [path, verdict] of [["/", "批准"], ["/progress", "拒绝"]]) {
         await ask("推送发布分支");
         await page.goto(path);
+        if (path === "/") await openBar(page);
         const row = page.locator("[data-approval-row]");
         await expect(row).toContainText("git push origin main");
         const [no, yes] = await Promise.all(["拒绝", "批准"].map((name) => row.getByRole("button", { name, exact: true }).boundingBox()));

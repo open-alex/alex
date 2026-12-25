@@ -3,6 +3,7 @@ import { decider, useDecider } from "./decider.js";
 import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { enter } from "./home.js";
 
 // 有量的那个库里有三台在线的设备。哪台做的，看对话里写的设备，再向它要目录核对。
 test.use({ volume: true });
@@ -20,7 +21,7 @@ async function open(page, width, name) {
 async function say(page, text) {
   await box(page).fill(text);
   await box(page).press("Enter");
-  if (new URL(page.url()).pathname === "/") await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
+  if (new URL(page.url()).pathname === "/") await enter(page, text);
   await expect(page.getByText("ack: " + text)).toBeVisible();
 }
 

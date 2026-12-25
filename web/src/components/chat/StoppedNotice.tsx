@@ -1,14 +1,15 @@
 import { t } from "@lingui/core/macro";
 import { AlertCircle } from "lucide-react";
+import type { ReactNode } from "react";
 import type { Stopping } from "@/api/client";
 import { Card } from "@/components/affect/card-clean";
 import { WordsButton } from "@/components/chat/WaitingMessage";
 
 /** Why a turn was not finished, what to do now, and what the executor itself said. */
-export function StoppedNotice({ stop, onPutBack }: { stop: Stopping; onPutBack?: () => void }) {
+export function StoppedNotice({ stop, onPutBack, actions }: { stop: Stopping; onPutBack?: () => void; actions?: ReactNode }) {
   return (
     <Card className="p-3" data-stopped>
-      <div className="flex items-start gap-2.5 text-[12.5px] text-[var(--ink-2)]">
+      <div className={"flex items-start gap-2.5 text-[12.5px] text-[var(--ink-2)] " + (actions ? "max-sm:flex-wrap" : "")}>
         <AlertCircle className="mt-0.5 size-4 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
         <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <div>{stop.next ? t`没做完：${stop.why}。${stop.next}。` : t`没做完：${stop.why}。`}</div>
@@ -22,6 +23,7 @@ export function StoppedNotice({ stop, onPutBack }: { stop: Stopping; onPutBack?:
             {stop.next && onPutBack && <WordsButton onClick={onPutBack}>{t`放回输入框`}</WordsButton>}
           </div>
         </div>
+        {actions && <div className="flex shrink-0 items-center gap-1.5 max-sm:w-full max-sm:justify-end">{actions}</div>}
       </div>
     </Card>
   );

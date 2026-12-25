@@ -49,7 +49,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await page.setViewportSize({ width, height: 844 });
       await limit(request, 0.002);
       await page.goto("/");
-      await expect(page.getByText("现在的进度")).toBeVisible();
+      await expect(page.getByText("还没有说过话")).toBeVisible();
       const paused = page.locator("[data-budget-paused]");
       await expect(paused).toHaveCount(0);
       // Each turn of the stand-in costs $0.001. The page hears of it without a reload.
@@ -169,12 +169,11 @@ test("连续几轮拿不到用量只提醒，任务照样能跑", async ({ page,
 test("新建里没有事件，早先建的写明不会自动运行，只能手动触发和删除", async ({ page, request, hubHome }) => {
   const old = await task(request, { name: "构建失败时" });
   change(hubHome, "UPDATE triggers SET kind='event', event_topic='ci.failed', schedule_expr='', enabled=1 WHERE id=?", old.id);
-  await page.goto("/");
-  await expect(page.getByText("0 启用")).toBeVisible();
   await page.goto("/automations");
   const event = row(page, "构建失败时");
   await expect(event).toContainText("不会自动运行");
   await expect(event).toContainText("ci.failed");
+  await expect(event.getByText("启用", { exact: true }), "不算启用着的").toHaveCount(0);
   for (const name of ["启用", "停用", "编辑 构建失败时"]) await expect(button(event, name)).toHaveCount(0);
   await capture(page, "old-event");
   await button(event, "现在跑一次").click();

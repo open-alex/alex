@@ -1,6 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
+import { enter } from "./home.js";
 
 // 本人平时就是从域名进来的。
 test.use({ entry: "domain" });
@@ -98,7 +99,7 @@ for (const [from, send] of [["/", "发送"], ["/c", "发送消息"]]) {
     await expect(draft(page)).toHaveValue("先看短的");
     await capture(page, "long-paste");
     await button(page, send).click();
-    if (from === "/") await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
+    if (from === "/") await enter(page, "先看短的");
     await expect(page.locator("[data-message-attachments]")).toContainText("粘贴的长文字.txt");
     expect(await downloaded(page, "粘贴的长文字.txt")).toBe(LEDGER);
     await page.goto(from);

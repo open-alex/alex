@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, expect, capture, settingsSection } from "./fixture.js";
 import { asks } from "./tools.js";
+import { bar, openBar } from "./home.js";
 
 const pages = ["/", "/progress", "/c", "/repositories", "/projects", "/missions", "/automations", "/channels", "/profiles", "/profiles/new", "/nodes", "/nodes/local",
   "/models", "/knowledge", "/telemetry", ...["profile", "scope", "permission", "instructions", "skills", "mcp", "hooks", "migration", "appearance", "language", "more"].map((s) => "/settings?section=" + s)];
@@ -140,6 +141,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         for (const path of [chat, "/", "/progress", chat]) {
           await page.goto(path);
           await page.waitForLoadState("networkidle").catch(() => {});
+          if (path === "/" && (await bar(page).count())) await openBar(page);
           expect.soft((await chinese(page)).filter((s) => s !== "已经照办。" && !s.includes("［FAKE:TOOL")), name + " " + path).toEqual([]);
           await capture(page, name + (path === chat ? "-chat" : path === "/" ? "-home" : "-progress"));
         }

@@ -26,14 +26,14 @@ export type Ask = "extend" | "instruction" | "cancel-wait" | "reply";
 export type OwnerRows = ReturnType<typeof useOwnerRows>;
 
 /** 同一件事换了版本，或者又失败了一次，要看的就不是刚才那一条了。 */
-const keyOf = (i: ProgressItem) =>
+export const ownerKey = (i: ProgressItem) =>
   i.approval_id ?? [i.group_ask?.id ?? i.trigger_id ?? i.mission_id ?? i.thread_id, i.phase, i.message_id ?? (i.group_ask && i.since), i.revision].join(" ");
 
 /** “等你”的各行，和从一行里打开的那个对话框，见 OwnerAsk。 */
 export function useOwnerRows(items: ProgressItem[], readAt: number) {
   const [asking, setAsking] = useState<{ item: ProgressItem; mode: Ask; open: boolean; at: number }>();
   return {
-    ...useKeptRows(items, keyOf, readAt),
+    ...useKeptRows(items, ownerKey, readAt),
     asking,
     ask: (item: ProgressItem, mode: Ask) => setAsking({ item, mode, open: true, at: Date.now() }),
     // 关上的那一会儿还要写着原来的字。
@@ -221,7 +221,8 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
     const seen = new ResizeObserver(look);
     let el: HTMLElement | null = box.current;
     for (; el && !el.matches(".overflow-y-auto"); el = el.parentElement) seen.observe(el);
-    if (el) seen.observe(el);
+    // 清单停在页面底部的，外面的输入框长高了，也会把它往上顶。
+    for (let out = el; out && out !== document.body; out = out.parentElement) seen.observe(out);
     el?.addEventListener("scroll", look, { passive: true });
     document.addEventListener("visibilitychange", look);
     return () => {

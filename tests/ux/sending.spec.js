@@ -1,5 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
+import { mine } from "./home.js";
 
 // 一按发送，字和附件就离开输入框，另外记着。框里的都是后面写的，不管前一句怎么样，一个字都不能动。
 test.describe.configure({ timeout: 60000 });
@@ -92,7 +93,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
           await expect(box(page)).toHaveValue(second);
           if (where === "首页") {
             await expect(page).toHaveURL("/");
-            await expect(page.locator("[data-route-banner]")).toContainText("「" + first + "」");
+            await expect(mine(page)).toContainText(first);
           }
           await press(page);
           await expect.poll(async () => (await told(request)).flat().sort()).toEqual([first, second, ...(where === "首页" ? [] : ["先开一条"])].sort());
@@ -114,7 +115,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         await ime.send("Input.insertText", { text: "继续" });
         await spell("bari");
         release();
-        await expect(unsent(page)).toContainText("「继续」");
+        await expect(unsent(page)).toContainText(where === "首页" ? "继续" : "「继续」");
         await expect(unsent(page)).toContainText("没送到：这台设备上没有装 Codex");
         await ime.send("Input.imeSetComposition", { text: "bariqi", selectionStart: 6, selectionEnd: 6 });
         await ime.send("Input.insertText", { text: "把日期补全" });
@@ -163,14 +164,14 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         await box(page).fill("把发布说明发出去");
         await press(page);
         const { external_msg_id } = (await sent).postDataJSON();
-        await expect(going(page)).toContainText(where === "首页" ? "「把发布说明发出去」" : "正在交出去「把发布说明发出去」");
-        await expect(going(page)).toContainText("没等到回音，不知道送到没有「把发布说明发出去」");
+        await expect(going(page)).toContainText(where === "首页" ? "把发布说明发出去" : "正在交出去「把发布说明发出去」");
+        await expect(going(page)).toContainText(where === "首页" ? /把发布说明发出去\s*没等到回音，不知道送到没有/ : "没等到回音，不知道送到没有「把发布说明发出去」");
         await expect(box(page)).toHaveValue("");
         await expect(going(page)).toHaveCount(0);
         await expect(box(page)).toHaveValue("");
         await expect(page.getByText("没送到：")).toHaveCount(0);
         expect(new Set(asked)).toEqual(new Set([external_msg_id]));
-        if (where === "首页") await expect(page.locator("[data-route-banner]")).toContainText("「把发布说明发出去」");
+        if (where === "首页") await expect(mine(page)).toContainText("把发布说明发出去");
         else await expect(said(page)).toHaveText(["先开一条", "把发布说明发出去"]);
         expect((await told(request)).flat().sort()).toEqual(["把发布说明发出去", ...(where === "首页" ? [] : ["先开一条"])].sort());
       });
@@ -267,7 +268,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await press(page);
       await box(page).fill("普通的一句");
       release();
-      await expect(unsent(page)).toContainText("「动手前先问的一句」");
+      await expect(unsent(page)).toContainText("动手前先问的一句");
       await permission(page, "auto");
       const back = await hold(page, pass);
       await press(page);

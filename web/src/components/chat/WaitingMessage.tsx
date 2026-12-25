@@ -17,10 +17,10 @@ export function WaitingMessage({ words, onDropped, children }: { words: WaitingW
   const qc = useQueryClient();
   const change = useMutation({
     mutationFn: (act: (id: string) => Promise<unknown>) => act(words.id),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["thread"] }), // 被拒就是页面上的已经过时
+    onSettled: () => Promise.all(["thread", "timeline"].map((key) => qc.invalidateQueries({ queryKey: [key] }))), // 被拒就是页面上的已经过时
   });
   return (
-    <div data-waiting={words.status} className="flex flex-col items-end gap-2">
+    <div data-waiting={words.status} className="flex w-full flex-col items-end gap-2">
       <MessageAttachments attachments={words.attachments} align="end" />
       {children}
       <div className="flex max-w-[82%] flex-wrap items-center justify-end gap-x-1.5 text-right text-[11.5px] text-[var(--ink-3)] max-md:max-w-[92%]">

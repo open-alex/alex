@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
+import { openBar } from "./home.js";
 
 const config = "/api/v1/channels/feishu/config";
 
@@ -58,6 +59,7 @@ for (const width of [390, 1440]) {
     await expect(card).toContainText("推送发布分支");
     await expect(notice).toHaveCount(0);
     await page.goto("/");
+    await openBar(page);
     await expect(row.locator("[data-approval-deadline]")).toHaveText(/^有效到(今天|明天) \d{2}:\d{2}$/);
     await expect(row.locator("[data-approval-deadline]")).toBeInViewport();
     await expect(notice).toHaveCount(0);
@@ -74,6 +76,7 @@ for (const width of [390, 1440]) {
     await capture(page, "not-sent-progress");
     await fits(page);
     await page.goto("/");
+    await openBar(page);
     await expect(row.locator("[data-owner-notice]")).toHaveText(offline);
     await expect(row.locator("[data-approval-deadline]")).toHaveText(/^有效到/);
     await capture(page, "not-sent-overview");
@@ -88,6 +91,7 @@ for (const width of [390, 1440]) {
     await expect(card.locator("[data-owner-notice]")).toHaveText(/^已发到飞书 \d{2}:\d{2}$/);
     await capture(page, "sent-progress");
     await page.goto("/");
+    await openBar(page);
     await expect(row.locator("[data-owner-notice]")).toHaveText(/^已发到飞书 \d{2}:\d{2}$/);
     await capture(page, "sent-overview");
     await fits(page);

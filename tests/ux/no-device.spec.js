@@ -36,7 +36,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await capture(page, "home-can-write");
       await button(page, "发送").click();
       await expect(going(page)).toContainText(waits);
-      await expect(going(page)).toContainText("「整理值班手册」");
+      await expect(going(page)).toContainText("整理值班手册");
       await expect(going(page)).toBeInViewport({ ratio: 1 });
       await expect(box(page)).toHaveValue("");
       await capture(page, "home-held");

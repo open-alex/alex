@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import http from "node:http";
 import { test, expect, capture } from "./fixture.js";
+import { enter, mine } from "./home.js";
 
 // 首页和对话页的输入框是同一套规则，同一组动作各走一遍。
 const boxes = [
@@ -14,9 +15,9 @@ const SAID = "**/api/v1/chat/said/**";
 const box = (page) => page.locator("main textarea:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const answer = (page, text) => page.locator("[data-turn-answer]").filter({ hasText: "ack: " + text });
-/** 首页发完留在首页，点横幅上的“打开”才看到回答。 */
+/** 首页发完留在首页，点那句话归到的对话去看。 */
 async function replied(page, text) {
-  if (new URL(page.url()).pathname === "/") await page.locator("[data-route-banner]").filter({ hasText: text }).getByRole("link", { name: "打开" }).click();
+  if (new URL(page.url()).pathname === "/") await enter(page, text);
   await expect(answer(page, text)).toBeVisible();
 }
 
@@ -611,12 +612,12 @@ test("首页还在挑哪条对话接着做，就刷新了页面，自己问到�
     await expect.poll(() => asked).toBe(1);
     await page.reload();
     // 刷新前那句还没有着落，写在上面，不回到框里让人再发一遍。
-    await expect(page.locator("[data-sending]")).toContainText("「刚发就刷新」");
+    await expect(page.locator("[data-sending]")).toContainText("刚发就刷新");
     await expect(box(page)).toHaveValue("");
-    await expect(page.locator("[data-route-banner]")).toContainText("刚发就刷新");
+    await expect(mine(page)).toContainText("刚发就刷新");
     await expect(page.locator("[data-sending]")).toHaveCount(0);
     expect(await titles(request)).toEqual(["刚发就刷新"]);
-    await page.locator('main a[href^="/c/thr_"]').filter({ hasText: "刚发就刷新" }).click();
+    await enter(page, "刚发就刷新");
     await expect(answer(page, "刚发就刷新")).toBeVisible();
   } finally {
     slow.closeAllConnections();

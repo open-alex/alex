@@ -2,6 +2,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
+import { openBar } from "./home.js";
 
 // Looks around, and then its account is at the limit, if need be after a while.
 const claude = `#!${process.execPath}
@@ -110,6 +111,7 @@ function asksFirst(entry, width) {
     await say("再加一行");
     await expect(card).toContainText("日期：周三");
     await page.goto("/");
+    await openBar(page);
     const row = page.locator("[data-approval-row]", { hasText: "日期：周三" }); // Alex's own proposals after the limit may stand there too
     await expect(row).toBeVisible();
     await capture(page, "takeover-home");
@@ -198,6 +200,7 @@ function saysWhatItWants(entry, width) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await capture(page, "wants-more");
     await page.goto("/");
+    await openBar(page);
     await expect(page.locator("[data-approval-row]", { hasText: "请求在这一轮里放开权限：联网" })).toBeVisible();
     await capture(page, "wants-more-home");
     await page.goBack();

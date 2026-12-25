@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
 import { asks } from "./tools.js";
+import { answers, enter } from "./home.js";
 
 // The owner says when he wants something, and hears of it when it is time.
 const button = (p, name) => p.getByRole("button", { name, exact: true });
@@ -19,9 +20,6 @@ async function say(page, text) {
   await button(page, "发送").click();
   expect((await sent).ok()).toBeTruthy();
 }
-
-/** 首页发完留在首页，点横幅上的“打开”才进那条对话。 */
-const enter = (page) => page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
 
 async function follow(page, text) {
   await box(page).fill(text);
@@ -145,7 +143,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await follow(page, "整理值班手册 [FAKE:SLOW]");
       await expect(page).toHaveURL(/\/c\/thr_/);
       await say(page, "/stop");
-      await expect(page.locator("[data-route-banner]")).toContainText("定时没有动。");
+      await expect(answers(page)).toContainText("定时没有动。");
       await capture(page, "stopped");
       expect((await saved(request, "看新提交")).enabled).toBe(true);
 

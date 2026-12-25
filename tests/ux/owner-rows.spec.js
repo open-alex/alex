@@ -4,8 +4,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
+import { openBar } from "./home.js";
 
 // “等你”里一按就生效，所以按下去的必须是看着的那一条。
+/** 首页的清单收在输入框上面那一行里，先摊开。 */
+const visit = async (page, path) => {
+  await page.goto(path);
+  if (path === "/") await openBar(page);
+};
 const headers = { "X-Alex-Web": "1" };
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const post = async (request, path, data) => {
@@ -142,7 +148,7 @@ for (const [path, width] of [["/", 1440], ["/progress", 1440], ["/", 390], ["/pr
       test.setTimeout(60_000);
       await asks(request, "甲乙丙");
       await expect.poll(() => waiting(request)).toHaveLength(3);
-      await page.goto(path);
+      await visit(page, path);
       await expect(rows(page)).toHaveCount(3);
       expect(await names(page)).toBe("甲乙丙");
       await twice(page, rows(page).nth(0), "批准", "已批准", [120, 120, 300]);
@@ -174,24 +180,32 @@ for (const [path, width] of [["/", 1440], ["/progress", 1440], ["/", 390], ["/pr
 
     test(where + "瞄准一条时来了新的批准，新的排在后面，按下去的还是看着的那条", async ({ page, request }) => {
       await send(request, "乙：删掉旧的发布分支 [FAKE:APPROVAL]");
-      await page.goto(path);
+      await visit(page, path);
       await expect(button(rows(page), "批准")).toBeEnabled();
       const spot = await middle(button(rows(page), "批准"));
       const [top] = await tops(page);
       await send(request, "甲：后来的一件 [FAKE:APPROVAL]");
       await expect(rows(page)).toHaveCount(2);
+      // 首页的清单停在底部，长高会把看着的那条往上顶，所以先只写来了一件，点了才让出地方。
+      const came = page.locator("[data-more-came]");
+      if (path === "/") await expect(came).toHaveText("又来了 1 件");
       await press(page, spot);
       await expect.poll(() => waiting(request)).toBe("甲");
       expect((await tops(page))[0]).toBe(top);
       await expect(rows(page).first()).toContainText("已批准");
       await capture(page, "aimed");
+      if (path !== "/") return;
+      await expect(came).toHaveText("又来了 1 件");
+      await came.click();
+      await expect(came).toHaveCount(0);
+      await expect(button(rows(page).filter({ hasText: "甲" }), "批准")).toBeInViewport({ ratio: 1 });
     });
 
     test(where + "的知道了和确认做完，连点几下也只收一条", async ({ page, request }) => {
       test.setTimeout(90_000);
       for (const name of "丁丙") await fail(request, name + "同步账单");
       for (const name of "乙甲") await ready(request, name + "整理接口文档");
-      await page.goto(path);
+      await visit(page, path);
       await expect(rows(page)).toHaveCount(4);
       expect(await names(page)).toBe("甲乙丙丁");
       await twice(page, rows(page).nth(0), "确认做完", "已确认做完", [300, 450]);
@@ -209,7 +223,7 @@ for (const [path, width] of [["/", 1440], ["/progress", 1440], ["/", 390], ["/pr
     test(where + "说完下一步，很快又等确认的那件还看得见，还能接着办", async ({ page, request }) => {
       test.setTimeout(60_000);
       const id = await ready(request, "甲整理接口文档");
-      await page.goto(path);
+      await visit(page, path);
       const row = rows(page);
       const dialog = page.getByRole("dialog", { name: "说下一步" });
       for (const words of ["补一段示例", "再补一段"]) {
@@ -244,7 +258,7 @@ for (const [path, width] of [["/", 1440], ["/progress", 1440], ["/", 390], ["/pr
       const id = await ready(request, "丁整理接口文档");
       let change = (own) => [made(1), made(2), made(3), made(4), ...own];
       await amend(page, "**/api/v1/progress", (json) => ({ ...json, owner: change(json.owner) }));
-      await page.goto(path);
+      await visit(page, path);
       const row = rows(page).filter({ hasText: "丁整理接口文档" });
       const dialog = page.getByRole("dialog", { name: "说下一步" });
       const words = dialog.getByLabel("你希望怎么做");
@@ -281,7 +295,7 @@ for (const [path, width] of [["/", 1440], ["/progress", 1440], ["/", 390], ["/pr
     test(where + "回音很慢的时候接着按，只办一次，按钮上看得出正在办", async ({ page, request }) => {
       await send(request, "甲：推送发布分支 [FAKE:APPROVAL]");
       const { sent, go } = await hold(page);
-      await page.goto(path);
+      await visit(page, path);
       await expect(button(rows(page), "批准")).toBeEnabled();
       const spot = await middle(button(rows(page), "批准"));
       await press(page, spot);
@@ -308,7 +322,7 @@ for (const [path, width] of [["/progress", 1440], ["/progress", 390], ["/", 390]
 
     test(where + "滚到底时最后一条在别处批掉，顶到手指下面的那条先不收点击", async ({ page, request }) => {
       await asks(request, "甲乙丙丁");
-      await page.goto(path);
+      await visit(page, path);
       await expect(rows(page)).toHaveCount(4);
       // 批掉的那件后来做完了，会列到下面去；只留“等你”，页面才正好短一行。
       await page.addStyleTag({ content: path === "/" ? "main .grid > :last-child, main .grid > :first-child > :not(:first-child) {display:none}" : "[data-progress-lane]:not([data-progress-lane=owner]), [data-progress-state] {display:none}" });
@@ -338,7 +352,7 @@ for (const [path, width] of [["/progress", 1440], ["/progress", 390], ["/", 390]
         // 先看不到丙；第一步下面几栏没了，第二步读到丙。
         const doing = [1, 2, 3].map((n) => made(n, { phase: "running", detail: "正在执行" }));
         await feed(page, [{ owner: 2, doing }, { owner: 2, doing: [] }, { owner: 3, doing: [] }]);
-        await page.goto(path);
+        await visit(page, path);
         await expect(rows(page)).toHaveCount(2);
         const pane = bottom(page);
         const end = () => pane.evaluate((el) => (el.scrollTop = el.scrollHeight));
@@ -396,7 +410,7 @@ for (const width of [1440, 390])
       const thread = await send(request, "清理磁盘 [FAKE:APPROVAL]");
       await long(page);
       for (const [path, card] of [["/", "[data-approval-row]"], ["/progress", "[data-approval-row]"], ["/c/" + thread, "[data-approval-card]"]]) {
-        await page.goto(path);
+        await visit(page, path);
         const row = page.locator(card);
         await expect(row).toContainText(/还有 \d+ 行没显示/);
         const hidden = Number((await row.innerText()).match(/还有 (\d+) 行没显示/)[1]);
@@ -480,7 +494,7 @@ for (const width of [1440, 390])
         return json;
       });
       for (const [path, card] of [["/", "[data-approval-row]"], ["/progress", "[data-approval-row]"], ["/c/" + thread, "[data-approval-card]"]]) {
-        await page.goto(path);
+        await visit(page, path);
         const row = page.locator(card);
         await button(row, "展开").click();
         await expect(row.getByText("第 60 行")).toBeVisible();
@@ -497,22 +511,23 @@ for (const width of [1440, 390])
     test(width + "px 上面的东西自己变高把清单推下去，按钮马上看得出按不了，停稳后头一下就按得动", async ({ page, request }) => {
       await send(request, "甲：推送发布分支 [FAKE:APPROVAL]");
       for (const path of ["/progress", "/"]) {
-        await page.goto(path);
+        await visit(page, path);
         const row = page.locator("[data-approval-row]");
         await expect(button(row, "批准")).toBeEnabled();
         await page.waitForTimeout(900);
         const [, y] = await centre(button(row, "批准"));
-        // 清单自己没有重画，只是排在它前面的变高了。
+        // 清单自己没有重画，只是挨着它的变高了：事项页是上面的，首页的清单停在底部，是下面的。
         const off = await row.evaluate((el) => new Promise((done) => {
-          let above = el.closest("[data-owner-card], [data-progress-lane]");
-          while (!above.previousElementSibling?.offsetHeight) above = above.parentElement;
-          above.previousElementSibling.style.paddingBottom = "60px";
+          let above = el.closest("[data-work-bar], [data-progress-lane]");
+          const beside = above.matches("[data-work-bar]") ? "nextElementSibling" : "previousElementSibling";
+          while (!above[beside]?.offsetHeight) above = above.parentElement;
+          above[beside].style.paddingBottom = "60px";
           setTimeout(() => done([...el.querySelectorAll("[data-choices] button")].map((b) => b.getAttribute("aria-disabled"))), 150);
         }));
         expect(off).toEqual(["true", "true"]);
         await page.waitForTimeout(900);
         const spot = await centre(button(row, "批准"));
-        expect(spot[1] - y).toBeGreaterThan(20);
+        expect(Math.abs(spot[1] - y)).toBeGreaterThan(20);
         if (path === "/progress") continue;
         await page.mouse.click(...spot);
         await expect(row).toContainText("已批准");
@@ -592,10 +607,10 @@ for (const width of [1440, 390])
       const at = new Date(Date.now() + 3_600_000).toISOString();
       const goal = (n, more) => ({ mission_id: "mis_" + n, thread_id: "thr_" + n, generation: "g" + n, revision: 1, title: "Item " + n, detail: "Waiting", since: at, ...more });
       await amend(page, "**/api/v1/progress", (json) => ({ ...json, can_answer: true, owner: [goal(1, { phase: "waiting", ask_at: at }), goal(2, { phase: "confirm" }), goal(3, { phase: "failed", message_id: "msg_3", ask_at: at })] }));
-      await page.goto("/");
+      await visit(page, "/");
       await expect(page.locator("html")).toHaveAttribute("lang", "en-GB");
       for (const path of ["/", "/progress"]) {
-        await page.goto(path);
+        await visit(page, path);
         const all = page.locator("[data-choices] button");
         await expect(all).toHaveCount(7);
         expect(await all.evaluateAll((list) => list.flatMap((b) => [b, ...b.querySelectorAll("*")].filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible").map(() => b.textContent)))).toEqual([]);
@@ -606,7 +621,7 @@ for (const width of [1440, 390])
     test(width + "px 批准没办成的说法和事实一致：代理连不上、回音丢了，都不给看网页代码", async ({ page, request }) => {
       test.setTimeout(120_000);
       await send(request, "推送发布分支 [FAKE:APPROVAL]");
-      await page.goto("/");
+      await visit(page, "/");
       const card = page.locator("[data-owner-card]");
       const row = page.locator("[data-approval-row]");
       await expect(button(row, "批准")).toBeEnabled();
@@ -689,7 +704,7 @@ for (const width of [1440, 390])
 
     test(width + "px 写的时候别处又交代了，变的那一刻按下去不算；先写出变成了什么，停一下，再按才交给新的一版", async ({ page, request }) => {
       const id = await ready(request, "甲整理接口文档");
-      await page.goto("/");
+      await visit(page, "/");
       await button(page.locator("[data-row]").filter({ hasText: "甲整理接口文档" }), "说下一步").click();
       const dialog = page.getByRole("dialog", { name: "说下一步" });
       await dialog.getByLabel("你希望怎么做").fill("可以，就按这个发布");
@@ -919,7 +934,7 @@ for (const width of [1440, 390])
 
     test(width + "px 写的时候别处已经确认做完，写明不在等你了，不能再交，字还在", async ({ page, request }) => {
       const id = await ready(request, "甲整理接口文档");
-      await page.goto("/");
+      await visit(page, "/");
       await button(page.locator("[data-row]").filter({ hasText: "甲整理接口文档" }), "说下一步").click();
       const dialog = page.getByRole("dialog", { name: "说下一步" });
       await dialog.getByLabel("你希望怎么做").fill("再补一段");
@@ -993,7 +1008,7 @@ for (const width of [1440, 390])
       await asks(request, "甲乙丙丁");
       await expect.poll(() => waiting(request)).toHaveLength(4);
       for (const path of ["/progress", "/"]) {
-        await page.goto(path);
+        await visit(page, path);
         const rows = page.locator("[data-approval-row]");
         const names = async () => (await rows.allInnerTexts()).map((text) => text.match(/[甲乙丙丁]：/)[0][0]);
         await expect(button(rows.first(), "批准")).toBeEnabled();
@@ -1081,21 +1096,28 @@ for (const width of [1440, 390])
       expect(await waiting(request)).toBe("甲");
     });
 
-    test(width + "px 整页上面多出一条，把清单推下去，按钮也先按不了", async ({ page, request }) => {
+    test(width + "px 整页上面多出一条，把清单推下去，按钮也先按不了；首页的清单停在底部，上面多什么都推不动它", async ({ page, request }) => {
       await send(request, "甲：推送发布分支 [FAKE:APPROVAL]");
-      await page.goto("/");
-      const row = page.locator("[data-approval-row]");
-      await expect(button(row, "批准")).toBeEnabled();
-      await page.waitForTimeout(900);
-      const [before, after, off] = await row.evaluate((el) => new Promise((done) => {
-        const yes = [...el.querySelectorAll("[data-choices] button")].at(-1), pane = el.closest(".overflow-y-auto");
-        const from = yes.getBoundingClientRect().top;
-        pane.previousElementSibling.style.height = pane.previousElementSibling.offsetHeight + 44 + "px";
-        setTimeout(() => done([from, yes.getBoundingClientRect().top, yes.getAttribute("aria-disabled")]), 150);
-      }));
-      expect(after - before).toBeGreaterThan(40);
-      expect(off).toBe("true");
-      await expect(button(row, "批准")).toBeEnabled();
+      for (const path of ["/progress", "/"]) {
+        await visit(page, path);
+        const row = page.locator("[data-approval-row]");
+        await expect(button(row, "批准")).toBeEnabled();
+        await page.waitForTimeout(900);
+        const [before, after, off] = await row.evaluate((el) => new Promise((done) => {
+          const yes = [...el.querySelectorAll("[data-choices] button")].at(-1), above = document.querySelector("main header, main .ws-title");
+          const from = yes.getBoundingClientRect().top;
+          above.style.height = above.offsetHeight + 44 + "px";
+          setTimeout(() => done([from, yes.getBoundingClientRect().top, yes.getAttribute("aria-disabled")]), 150);
+        }));
+        if (path === "/") {
+          expect(Math.abs(after - before)).toBeLessThan(1);
+          expect(off).toBe(null);
+        } else {
+          expect(after - before).toBeGreaterThan(40);
+          expect(off).toBe("true");
+        }
+        await expect(button(row, "批准")).toBeEnabled();
+      }
     });
 
     test(width + "px 刚批完就换到别的对话，那边不出现这边的“已批准”", async ({ page, request }) => {
@@ -1176,7 +1198,7 @@ test.describe("域名入口", () => {
   test("按下去一直没有回音，半分钟内就说没收到回音，清单接着能用", async ({ page, request }) => {
     test.setTimeout(90_000);
     await send(request, "甲：推送发布分支 [FAKE:APPROVAL]");
-    await page.goto("/");
+    await visit(page, "/");
     const row = page.locator("[data-approval-row]");
     await expect(button(row, "批准")).toBeEnabled();
     await page.route("**/resolve", () => {}, { times: 1 });
@@ -1217,7 +1239,7 @@ test.describe("域名入口", () => {
 
   test("第一条收走时第二条还在办，办好以后也留在原来的位置", async ({ page, request }) => {
     await asks(request, "甲乙丙");
-    await page.goto("/");
+    await visit(page, "/");
     const rows = page.locator("[data-approval-row]");
     await expect(rows).toHaveCount(3);
     const names = async () => (await rows.allInnerTexts()).map((text) => text.match(/[甲乙丙]/)[0]).join("");
@@ -1272,7 +1294,7 @@ test.describe("域名入口", () => {
       { thread_id: "thr_y", message_id: "msg_y", title: "同步账单", phase: "failed", detail: "没做完：模型服务暂时不可用。稍后再说一次就会接着做。", since, unassigned: true },
     ] }));
     for (const path of ["/", "/progress"]) {
-      await page.goto(path);
+      await visit(page, path);
       const rows = page.locator(path === "/" ? "[data-owner-card] [data-progress-card]" : "[data-progress-lane=owner] [data-progress-card]");
       await expect(rows).toHaveCount(3);
       for (const [i, to, name] of [[0, "/automations", "打开自动化"], [1, "/c/thr_x", "打开对话"]]) {

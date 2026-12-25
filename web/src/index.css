@@ -161,6 +161,11 @@ body,
 .alex-fade-in {
   animation: alex-fade-in 200ms var(--aui-ease);
 }
+@media (prefers-reduced-motion: reduce) {
+  .alex-fade-in {
+    animation: none;
+  }
+}
 
 /* What tells how things are right now is only a memory while Alex is out of reach. */
 [data-now] {
@@ -356,18 +361,6 @@ body,
   margin: 1rem 0;
   border: 0;
   border-top: 1px solid var(--border);
-}
-[data-route-banner] .alex-codex-prose {
-  font-size: calc(13px * var(--type-scale-text, 1));
-  line-height: 1.5;
-}
-[data-route-banner] .alex-codex-prose :is(p, ul, ol) {
-  margin: 0 0 0.35rem;
-}
-[data-route-banner] .alex-codex-prose a {
-  color: var(--working-fg);
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 .alex-codex-prose code:not(.ui-codec__code) {
   font-family: var(--aui-font-mono);

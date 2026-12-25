@@ -1,5 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { group } from "./groups.js";
+import { enter, mine, openBar } from "./home.js";
 
 const waiting = async (request) => (await (await request.get("/api/v1/progress")).json()).owner.filter((it) => it.group_ask);
 const fits = async (page) =>
@@ -17,6 +18,7 @@ for (const width of [390, 1440]) {
 
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/");
+      await openBar(page);
       const row = page.locator("[data-owner-card] [data-group-ask]");
       await expect(row).toContainText("发布值班");
       await expect(row).toContainText("这个找谁");
@@ -83,6 +85,7 @@ test("回答里带着他登录用的邮箱就不进群，草稿里也没有；�
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/");
+      await openBar(page);
       const row = page.locator("[data-owner-card] [data-group-ask]");
       await expect(row).toContainText("里面可能带出你登录用的邮箱");
       await expect(row.locator("[data-draft]")).toHaveText("写给 〔邮箱〕 就行");
@@ -127,7 +130,7 @@ test("群里问了二十句，首页的话还接得上自己的对话，列表�
     await page.goto("/");
     await page.locator("main textarea:visible").fill(text);
     await page.getByRole("button", { name: "发送", exact: true }).click();
-    await expect(page.locator("[data-route-banner]").first()).toBeVisible({ timeout: 15_000 });
+    await expect(mine(page, text)).toBeVisible({ timeout: 15_000 });
   };
   const total = async (groups) => (await (await request.get("/api/v1/threads?groups=" + groups)).json()).total;
   try {
@@ -138,7 +141,7 @@ test("群里问了二十句，首页的话还接得上自己的对话，列表�
 
     await say("网关迁移接着做");
     expect(await total("")).toBe(1);
-    await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
+    await enter(page, "网关迁移接着做");
     await expect(page.locator("main")).toContainText("网关迁移接着做");
     await expect(page.locator("main")).toContainText("网关迁到新机器");
 

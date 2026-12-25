@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { asking as claude } from "./asking.js";
 import { test, expect, capture } from "./fixture.js";
+import { bar, mine as said, openBar } from "./home.js";
 
 test.use({ claude, trace: "off" });
 
@@ -33,6 +34,7 @@ function asks(entry, width) {
     expect(existsSync(yes)).toBe(false);
 
     await page.goto("/");
+    await openBar(page);
     const row = page.locator("[data-approval-row]");
     await expect(row).toContainText("touch " + yes);
     await capture(page, "asked-home");
@@ -96,6 +98,7 @@ function reads(entry, width) {
     await expect(card.getByRole("button", { name: "展开", exact: true })).toBeVisible();
     await capture(page, "edit-chat");
     await page.goto("/");
+    await openBar(page);
     await expect(row).toContainText(/改动前\s*port := 80[\s\S]*改动后\s*新的第 1 行/);
     const more = row.getByRole("button", { name: "展开", exact: true });
     await expect(more).toBeInViewport();
@@ -111,7 +114,7 @@ function reads(entry, width) {
     await ask(page, request, wants("Write", { file_path: hubHome + "/long.txt", content: "长".repeat(20000) }));
     await expect(card).toContainText("写入内容");
     for (const [where, name] of [[card, "chat"], [row, "home"]]) {
-      if (name === "home") await page.goto("/");
+      if (name === "home") { await page.goto("/"); await openBar(page); }
       expect((await where.getByText(/^长+$/).textContent()).length, "一个字都没少").toBe(20000);
       await expect(where).toContainText(/还有 \d+ 行没显示/);
       await expect(where.getByRole("button", { name: "批准" })).toBeDisabled();
@@ -129,7 +132,7 @@ function reads(entry, width) {
     await expect(card).toContainText("请求执行终端命令");
     await expect(card).toContainText("Claude 的说明：看一眼状态");
     for (const [where, name] of [[card, "chat"], [row, "home"]]) {
-      if (name === "home") await page.goto("/");
+      if (name === "home") { await page.goto("/"); await openBar(page); }
       await expect(where).toContainText("$ printf %s [REDACTED] > " + file);
       await expect(where.getByText("绕开沙箱", { exact: true })).toBeVisible();
       await expect(where.getByText("后台运行", { exact: true })).toBeVisible();
@@ -165,6 +168,7 @@ test("还没点就按停止，任务结束，旧的询问作废，再点批准�
   // A page left open elsewhere that has not heard of the stop.
   const stale = await context.newPage();
   await stale.goto("/");
+  await openBar(stale);
   const old = stale.locator("[data-approval-row]");
   await expect(old).toContainText("touch " + file);
   await stale.route(/\/api\/v1\/(approvals\?|progress)/, (route) => route.abort());
@@ -179,7 +183,8 @@ test("还没点就按停止，任务结束，旧的询问作废，再点批准�
   expect(mine()).toEqual([]);
   expect(existsSync(file)).toBe(false);
   await page.goto("/");
-  await expect(page.locator("[data-approval-row]")).toHaveCount(0);
+  await expect(said(page)).toContainText("打个标记");
+  await expect(bar(page), "没有在等他的").toHaveCount(0);
 });
 
 // Speaks just enough of the device protocol to be online with these executors.

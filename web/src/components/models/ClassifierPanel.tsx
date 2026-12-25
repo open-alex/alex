@@ -162,7 +162,7 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
               placement="end"
               size="sm"
               label={t`开启分类器`}
-              description={t`关闭时：飞书私聊接着最近一条对话，网页首页每次新开；说了派到哪台也不会照着派；要停任务请点停止或发 /stop，要新开请发 /new。`}
+              description={t`关闭时：在哪儿说都接着你一天内最后说过的那条，没有就新开；说了派到哪台也不会照着派；要停任务请点停止或发 /stop，要新开请在首页点「新开一件」，或发 /new。`}
               checked={on}
               onChange={(e) => setOn(e.target.checked)}
             />

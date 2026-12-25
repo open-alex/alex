@@ -25,7 +25,7 @@
 
 | 路由 | 名称 | 核心职责 | 对应真实 API |
 |---|---|---|---|
-| `/` | **总台** | 问候语 + 脉冲状态条 + `等我处理` 审批卡片（可直接批准/拒绝，实时释放并发槽位）+ `正在推进` 会话进度 + 右侧 360px 态势栏（`节点连接拓扑` / `90天蓝色点阵活动` / `活跃 Mission`）+ 底部全局输入框（自动分派或指定 Node/Harness） | `GET /api/v1/approvals`、`GET /api/v1/threads`、`GET /api/v1/nodes`、`POST /api/v1/chat/send` |
+| `/` | **总台** | 一条线：各入口说的话、回答、没做完的和 Alex 自己来说的，按时间排，往上翻接着加载；离开满 1 小时又有事发生，画一行「你离开的 …」；输入框在底部，上面一行 `等你 N · 正在做 N`，点开就在原地批准和查看；顶上只在没有设备、额度将尽、设备或渠道出问题时写一行 | `GET /api/v1/timeline`、`POST /api/v1/timeline/seen`、`GET /api/v1/progress`、`POST /api/v1/intake/send` |
 | `/c/:threadId?` | **对话** | Steve 紧凑 `Hero` 状态头 + 干净的 Markdown 阅读流 + 折叠的工具过程条（如 `42 次工具调用`）+ `≤4000 tok` 截断报告卡 + 内嵌审批卡 + 输入框（运行中也能接着说，还没交出去的话排在末尾，写「等它做完就发」或「没有送到」，可以重发和删除 / 支持硬打断）+ 默认收起的右侧 **`Inspector` 工程抽屉**（`SessionID`、`cli_resume_cmd` 复制、`PrefixHash`/`ToolsHash`、UDS Socket、`worktree_path`、`journal.db` ack 游标） | `GET /api/v1/threads/{id}`、`POST /api/v1/chat/send`、`POST /api/v1/followups/{id}/resend`、`DELETE /api/v1/followups/{id}`、`POST /api/v1/threads/{id}/interrupt`、`POST /api/v1/approvals/{id}/resolve` |
 | `/missions/:id?` | **事项（Mission）** | 只追加不可删除的长程目标管理：**无删除按钮**；展示 `rev.1 → rev.N` 修订时间线、受限 `WorkingStateLedger`（`≤500 tok`）、关联 Task 列表，以及「追加修订（Revise）」表单 | `POST /api/v1/missions`、`GET /api/v1/missions/{id}`、`POST /api/v1/missions/{id}/revise`（待补 `GET /api/v1/missions` 列表接口） |
 | `/nodes` | **节点** | 双节点/多节点连接拓扑、`host-a`/`devbox` 在线状态、标签（`role`/`os`/`gpu`）、支持 Harness（`cc`/`codex`/`fake`）、并发槽位占用、`journal.db` 同步游标与配对指引（`alex node pair/up`） | `GET /api/v1/nodes`、`POST /api/v1/nodes/pair` |

@@ -1,25 +1,24 @@
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
+import { anew, answers, count, enter, mine } from "./home.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const box = (page) => page.locator("main textarea:visible");
 const reply = (page, text) => page.getByText("ack: " + text);
-const banner = (page) => page.locator("[data-route-banner]");
 const question = (page, said) => page.getByRole("region", { name: "没听准：" + said });
 
-async function say(page, text) {
+async function say(page, text, first) {
   await page.goto("/");
+  await first?.(page);
   await box(page).fill(text);
   const sent = page.waitForResponse("**/api/v1/intake/send");
   await button(page, "发送").click();
   expect((await sent).ok()).toBeTruthy();
 }
 
-/** 首页发完留在首页，点横幅上的“打开”才进那条对话。 */
-const enter = (page) => page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
-async function hand(page, text) {
-  await say(page, text);
-  await enter(page);
+async function hand(page, text, first) {
+  await say(page, text, first);
+  await enter(page, text);
 }
 
 let service;
@@ -67,7 +66,7 @@ for (const width of [390, 1440]) {
     await capture(page, "after-reload");
     await page.keyboard.press("Escape");
     await page.goto("/");
-    await expect(page.locator('main a[href="/models"]').getByTitle("my-local-model")).toHaveText("已开启");
+    await expect(page.locator("[data-auto-route-toggle]")).toHaveText("自动接上");
     await expect(page.locator("main")).not.toContainText(/my-local-model|缓存/);
   });
 }
@@ -104,7 +103,7 @@ for (const entry of ["local", "domain"]) {
       await capture(page, "asking");
       await page.reload();
       await ask.getByRole("button", { name: "接着说「整理值班手册」" }).click();
-      await enter(page);
+      await enter(page, "再加一节交接");
       await expect(page).toHaveURL(work);
       await expect(reply(page, "再加一节交接")).toBeVisible();
       await expect(page.locator("main").getByText("你指定的", { exact: true })).toBeVisible();
@@ -118,7 +117,7 @@ for (const entry of ["local", "domain"]) {
       await hand(page, "整理值班手册");
       await expect(reply(page, "整理值班手册")).toBeVisible();
       const work = page.url();
-      await hand(page, "核对发布清单");
+      await hand(page, "核对发布清单", anew);
       await expect(reply(page, "核对发布清单")).toBeVisible();
       await useDecider(request, service);
       await say(page, "这件事弄完了吗");
@@ -127,7 +126,7 @@ for (const entry of ["local", "domain"]) {
       await expect(ask.getByRole("button", { name: "接着说「核对发布清单」" })).toBeVisible();
       await capture(page, "which-one");
       await ask.getByRole("button", { name: "接着说「整理值班手册」" }).click();
-      await enter(page);
+      await enter(page, "这件事弄完了吗");
       await expect(page).toHaveURL(work);
       await expect(reply(page, "这件事弄完了吗")).toBeVisible();
 
@@ -149,13 +148,14 @@ for (const entry of ["local", "domain"]) {
       await expect(button(page, "中断执行")).toBeVisible();
       const work = page.url();
       await say(page, "停一下");
-      await expect(banner(page)).toContainText("停的是「整理值班手册");
-      await expect(banner(page)).toContainText("已停止。");
-      await expect(banner(page)).toContainText("你说：停一下");
-      await expect(banner(page)).not.toContainText(/test-model|%/);
-      await expect(page.locator("main")).toContainText("没有需要你决定的事");
+      const told = answers(page, "停的是「整理值班手册");
+      await expect(told).toContainText("已停止。");
+      await expect(mine(page)).toContainText("停一下");
+      await expect(told).not.toContainText(/test-model|%/);
+      await expect(count(page, "owner")).toHaveCount(0); // 没有事在等他，也没有在做的
+      await expect(count(page, "doing")).toHaveCount(0);
       await expect(page.locator("main")).not.toContainText(/test-model|缓存|工具审批|Trigger/);
-      await expect(page.locator('main a[href="/models"]').getByTitle("test-model")).toHaveText("已开启");
+      await expect(page.locator("[data-auto-route-toggle]")).toHaveText("自动接上");
       await capture(page, "stopped");
       await page.goto(work);
       await expect(button(page, "中断执行")).toHaveCount(0);
@@ -225,7 +225,7 @@ for (const entry of ["local", "domain"]) {
       await hand(page, "核对发布清单");
       await expect(reply(page, "核对发布清单")).toBeVisible();
       const right = page.url();
-      await hand(page, "整理值班手册");
+      await hand(page, "整理值班手册", anew);
       await expect(reply(page, "整理值班手册")).toBeVisible();
       const wrong = page.url();
       await useDecider(request, service);
@@ -255,7 +255,7 @@ for (const entry of ["local", "domain"]) {
       await expect(page.getByText(/ack: 核对发布清单/)).toBeVisible();
       const right = page.url();
       for (let i = 1; i <= 12; i++) expect((await request.post("/api/v1/chat/send", { data: { prompt: `第 ${i} 件小事，${lead}没有别的了` } })).ok()).toBeTruthy();
-      await hand(page, "整理值班手册");
+      await hand(page, "整理值班手册", anew);
       await expect(reply(page, "整理值班手册")).toBeVisible();
       await useDecider(request, service);
       await hand(page, "把日期补全");

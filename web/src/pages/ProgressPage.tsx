@@ -1,4 +1,3 @@
-import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { WorkHeader } from "./WorkHeader";
 import { OwnerAsk } from "@/components/OwnerAsk";
@@ -24,7 +23,6 @@ import {
   MoveUpRight,
   PauseCircle,
   RefreshCw,
-  Unplug,
 } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
@@ -72,54 +70,6 @@ const lanes = [
   },
 ] as const;
 const SHORT = 5;
-const cell = "flex min-w-0 flex-col gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 no-underline hover:bg-[var(--fill)]";
-
-export function ProgressStrip() {
-  const query = useProgress();
-  const data = query.data;
-  const titleOf = useWorkTitle();
-  const broken = data?.interrupted ?? [];
-  return (
-    <div
-      data-progress-strip
-      data-now
-      className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4"
-    >
-      {lanes.map(({ id, name, icon: Icon, color }) => (
-        <Link
-          key={id}
-          href={"/progress?show=" + id}
-          className={cell}
-        >
-          <span className="flex items-center gap-2 text-[13px] font-medium text-[var(--ink-2)]">
-            <Icon size={15} style={{ color }} />
-            {name}
-            <strong className="ml-auto text-base tabular-nums text-[var(--ink)]">
-              {data?.[id].length ?? "—"}
-            </strong>
-          </span>
-          <span className={"truncate " + small}>
-            {data
-              ? data[id].length ? titleOf(data[id][0]) : t`暂无`
-              : isUnread(query) ? t`没读到` : t`正在读取…`}
-          </span>
-        </Link>
-      ))}
-      {/* 断掉的不在上面四栏里，有才写，免得四栏全是 0 像什么都没发生。 */}
-      {broken.length > 0 && (
-        <Link href="/progress?show=outcome_unknown" className={"alex-fade-in col-span-full " + cell}>
-          <span className="flex items-center gap-2 text-[13px] font-medium text-[var(--ink-2)]">
-            <Unplug size={15} style={{ color: "var(--danger-fg)" }} />
-            {t`已中断`}
-            <span className={small}>{t`没做完就断了，可以接着说`}</span>
-            <strong className="ml-auto text-base tabular-nums text-[var(--ink)]">{broken.length}</strong>
-          </span>
-          <span className={"truncate " + small}>{titleOf(broken[0])}</span>
-        </Link>
-      )}
-    </div>
-  );
-}
 
 export function ProgressPage() {
   const query = useProgress();

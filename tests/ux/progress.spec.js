@@ -4,6 +4,7 @@ import { connect, pair } from "./device.js";
 import { asks } from "./tools.js";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
+import { anew, answers, bar, count, enter, mine, place, threadOf } from "./home.js";
 async function settle(dialog) {
   await dialog.evaluate(async (el) => {
     await new Promise(requestAnimationFrame);
@@ -62,14 +63,13 @@ for (const mobile of [false, true]) {
       await expect(page.getByText(/已登记等待，条件是/)).toBeVisible();
       expect((await current(request)).waiting[0].mission_id).toBe(b);
       await page.goto("/");
-      const strip = page.locator("[data-progress-strip]");
-      await expect(strip.getByRole("link", { name: /等条件/ })).toContainText(
-        "发版后的检查",
-      );
+      await expect(page.locator("[data-timeline]")).toBeVisible();
+      await expect(bar(page), "在等条件的不用他管，也没有在做").toHaveCount(0);
       await page.getByRole("link", { name: "事项", exact: true }).click();
       await expect(page).toHaveURL(/\/progress/);
       const waiting = page.locator("[data-progress-lane=waiting]");
       await expect(waiting).toContainText("构建通过后发版");
+      await expect(waiting).toContainText("发版后的检查");
       await capture(page, "wait");
       askNow(hubHome, b);
       await page.reload();
@@ -139,8 +139,7 @@ test("总台一句话建项目并绑定原会话，查全局进度无需模型",
   const input = page.locator("main textarea:visible");
   await input.fill(asks("开始做一个新任务，先帮我创建一个项目", "create_project"));
   await button(page, "发送").click();
-  const banner = page.locator("[data-route-banner]");
-  await banner.getByRole("link", { name: "打开" }).click();
+  await enter(page, "开始做一个新任务");
   await expect(page).toHaveURL(/\/c\/thr_/);
   await expect(page.getByText(/已创建项目/)).toBeVisible();
   const thread = page.url().split("/").at(-1);
@@ -161,11 +160,11 @@ test("总台一句话建项目并绑定原会话，查全局进度无需模型",
   const start = Date.now();
   await input.fill("现在在做什么，哪些做了，哪些还没做");
   await button(page, "发送").click();
-  await expect(banner).toContainText(project.name);
-  await expect(banner).toContainText(/截至 \d\d-\d\d \d\d:\d\d/);
-  await expect(banner).toContainText("也没有在等你的。");
+  const told = answers(page, "也没有在等你的。");
+  await expect(told).toContainText(project.name);
+  await expect(told).toContainText(/截至 \d\d-\d\d \d\d:\d\d/);
   await expect(
-    banner.getByRole("link", { name: "待开始 · 1" }),
+    told.getByRole("link", { name: "待开始 · 1" }),
   ).toHaveAttribute("href", "/progress?show=idle");
   expect(Date.now() - start).toBeLessThan(10000);
   // The project's own conversation, and the one that keeps this answer.
@@ -174,7 +173,7 @@ test("总台一句话建项目并绑定原会话，查全局进度无需模型",
   ).toHaveLength(2);
   expect(await events()).toBe(spent);
   await capture(page, "status");
-  await banner.getByRole("link", { name: "待开始 · 1" }).click();
+  await told.getByRole("link", { name: "待开始 · 1" }).click();
   const idle = page.locator("[data-progress-state=idle]");
   await expect(idle.locator("article")).toBeInViewport();
   await expect(idle.locator("article")).toContainText(project.name);
@@ -324,7 +323,7 @@ for (const mobile of [false, true]) {
       await input.fill(prompt);
       const start = Date.now();
       await button(page, "发送").click();
-      const reply = page.locator("[data-route-banner]");
+      const reply = answers(page);
       await expect(reply).toContainText("等你 · 5");
       const more = reply.getByRole("link", { name: "另有 1 项，查看全部" });
       await expect(more).toHaveAttribute("href", "/progress?show=owner");
@@ -386,14 +385,11 @@ for (const width of [1440, 390]) {
       const service = await decider({ "现在在做什么，哪些做了，哪些还没做": ["overall"] });
       await useDecider(request, service);
       await page.goto("/");
-      await page
-        .locator("[data-progress-strip]")
-        .getByRole("link", { name: /等你/ })
-        .waitFor();
+      await expect(count(page, "owner")).toHaveText("等你 5");
       const input = page.locator("main textarea:visible");
       await input.fill("现在在做什么，哪些做了，哪些还没做");
       await button(page, "发送").click();
-      const block = page.locator("[data-route-banner]");
+      const block = answers(page);
       await expect(block.locator("strong")).toHaveText([
         "等你 · 5",
         "刚完成 · 3",
@@ -411,10 +407,12 @@ for (const width of [1440, 390]) {
   );
 }
 
-const banner = (page) => page.locator("[data-route-banner]");
 const box = (page) => page.locator("main textarea:visible");
-/** 输入框上方那一行：发出去、还没有下文的那句。 */
+/** 线上最后一行：发出去、还没有下文的那句。 */
 const going = (page) => page.locator("[data-sending]");
+/** 那一行先是他的话，下面写着到哪一步了。 */
+const line = (at, words) => new RegExp("^" + words.replace(/[[\]]/g, "\\$&") + "\\s*" + at);
+const THINKING = "在想这句放哪儿", BEHIND = "等前一句有了着落就发", UNHEARD = "没等到回音，不知道送到没有";
 const SAID = "**/api/v1/chat/said/**";
 const FAILED = "没送到：刚才断开了一会儿";
 /** 从导航切到事项页，再切回首页。 */
@@ -430,7 +428,6 @@ const said = async (request, words) => {
   const all = await Promise.all((threads ?? []).map(async ({ ID }) => (await (await request.get("/api/v1/threads/" + ID, { headers })).json()).messages ?? []));
   return all.flat().filter((m) => m.SenderType === "user" && m.Content === words).length;
 };
-const lane = (page, name) => page.locator("[data-progress-strip]").getByRole("link", { name: new RegExp(name) }).locator("strong");
 const fits = async (page) =>
   expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 const send = async (request, prompt, more) => {
@@ -443,24 +440,24 @@ for (const width of [1440, 390])
   test.describe("域名入口 " + width, () => {
     test.use({ entry: "domain", viewport: { width, height: 844 } });
 
-    test(width + "px 在首页连着交代三件，一直留在首页，三件都在正在做，点打开才进对话", async ({ page }) => {
+    test(width + "px 在首页连着交代三件，一直留在首页，三件都在正在做，点开才进对话", async ({ page }) => {
       await page.goto("/");
       for (const words of ["整理值班手册", "核对发布清单", "清点备用钥匙"]) {
+        if (words !== "整理值班手册") await anew(page);
         await box(page).fill(words + " [FAKE:SLOW]");
         await box(page).press("Enter");
         await expect(box(page)).toHaveValue("");
-        await expect(banner(page)).toContainText("已交代");
-        await expect(banner(page)).toContainText(words);
-        await expect(banner(page)).toBeInViewport({ ratio: 1 });
+        await expect(mine(page)).toContainText(words);
+        await expect(mine(page)).toHaveAttribute("data-state", "running");
+        await expect(mine(page)).toBeInViewport({ ratio: 1 });
         await expect(page).toHaveURL("/");
       }
-      await expect(lane(page, "正在做")).toHaveText("3");
-      await expect(banner(page)).toContainText("已交代，正在做");
+      await expect(count(page, "doing")).toHaveText("正在做 3");
+      await expect(page.locator("[data-doing]")).toHaveCount(3);
       await fits(page);
       await capture(page, "three-sent");
-      const recent = page.locator('main a[href^="/c/thr_"]').filter({ hasText: "正在做" });
-      await expect(recent).toHaveText([/清点备用钥匙/, /核对发布清单/, /整理值班手册/]);
-      await banner(page).getByRole("link", { name: "打开" }).click();
+      await expect(page.locator("[data-mine]")).toHaveText([/整理值班手册/, /核对发布清单/, /清点备用钥匙/]);
+      await enter(page);
       await expect(page).toHaveURL(/\/c\/thr_/);
       await expect(page.locator("[data-user-message]")).toContainText("清点备用钥匙");
     });
@@ -468,33 +465,33 @@ for (const width of [1440, 390])
     test(width + "px 首页那句话后来停止、中断、转交终端还是答完了，各写各的", async ({ page, request }) => {
       await page.goto("/");
       const say = async (words) => {
+        if (await page.locator("[data-mine]").count()) await anew(page);
         await box(page).fill(words);
         await button(page, "发送").click();
-        await expect(banner(page)).toContainText(words);
-        return (await banner(page).getByRole("link", { name: "打开" }).getAttribute("href")).split("/").pop();
+        return threadOf(page, words);
       };
       const id = await say("跑一遍全部测试 [FAKE:SLOW]");
-      await expect(banner(page)).toContainText("已交代，正在做");
+      await expect(page.locator(`[data-doing-thread="${id}"]`)).toBeVisible();
       const res = await request.post(`/api/v1/threads/${id}/interrupt`, { headers, data: {} });
       expect(res.ok()).toBeTruthy();
-      await expect(banner(page)).toContainText("已停止");
-      await expect(banner(page)).not.toContainText("回复");
+      await expect(mine(page)).toContainText("你停下了");
+      await expect(page.locator("[data-doing]")).toHaveCount(0);
+      await expect(page.locator("[data-answer]"), "停下的不算回答").toHaveCount(0);
       await fits(page);
       await capture(page, "stopped");
-      for (const [status, words] of [["outcome_unknown", "已中断，结果未确认"], ["failed", "没做完"], ["detached_external", "已转交终端"]]) {
-        await page.route("**/api/v1/threads", async (r) => {
-          const json = await (await r.fetch()).json();
-          for (const th of json.threads ?? json) if (th.ID === id) th.Status = status;
-          await r.fulfill({ json });
-        });
-        await page.evaluate(() => window.dispatchEvent(new Event("online"))); // 重读一遍
-        await expect(banner(page)).toContainText(words);
-        await expect(banner(page)).not.toContainText("回复");
-        await capture(page, status);
-        await page.unroute("**/api/v1/threads");
-      }
+      await say("查慢查询 [FAKE:503]");
+      await expect(answers(page)).toHaveAttribute("data-kind", "failed");
+      await expect(answers(page)).toContainText("没做完");
+      await capture(page, "failed");
+      const taken = await say("查一下日志 [FAKE:SLOW]");
+      const { session } = await (await request.get("/api/v1/threads/" + taken, { headers })).json();
+      expect((await request.post(`/api/v1/sessions/${session.ID}/detach`, { headers, data: {} })).ok()).toBeTruthy();
+      await expect(page.locator("[data-doing]")).toHaveCount(0);
+      await expect(page.locator("[data-answer]"), "转到终端去的没有失败，也没有回答").toHaveCount(1);
+      await expect(mine(page)).toContainText("已转交终端");
+      await capture(page, "detached");
       await say("珠峰有多高");
-      await expect(banner(page)).toContainText("已回复");
+      await expect(answers(page)).toContainText("ack: 珠峰有多高");
     });
 
     test(width + "px 先存着的那句没发出去就写没发出，原话还在，点重发就发", async ({ page, request }) => {
@@ -506,19 +503,20 @@ for (const width of [1440, 390])
       await page.goto("/");
       await box(page).fill("顺便写个说明");
       await button(page, "发送").click();
-      await expect(banner(page)).toContainText("已存着，还没发出");
-      await expect(banner(page)).toContainText("「顺便写个说明」");
-      await expect(banner(page)).not.toContainText("现在等你");
+      await expect(mine(page)).toContainText("顺便写个说明");
+      await expect(mine(page)).toHaveAttribute("data-state", "queued");
+      await expect(mine(page).getByRole("status")).toBeVisible();
       await capture(page, "held");
       const res = await request.post(`/api/v1/threads/${id}/interrupt`, { headers, data: {} });
       expect(res.ok()).toBeTruthy();
-      await expect(banner(page)).toContainText("没发出");
-      await expect(banner(page)).toContainText("「顺便写个说明」");
-      await expect(banner(page)).not.toContainText(/已存着|回复|做完就发/);
+      await expect(mine(page)).toHaveAttribute("data-state", "unsent");
+      await expect(mine(page)).toContainText("没有送到：你停止了上一轮。");
+      await expect(mine(page)).toContainText("顺便写个说明");
+      await expect(mine(page)).not.toContainText(/已存着|回复|做完就发/);
       await fits(page);
       await capture(page, "unsent");
-      await button(banner(page), "重发").click();
-      await expect(banner(page)).toContainText("已回复");
+      await button(mine(page), "重发").click();
+      await expect(answers(page)).toContainText("ack: 顺便写个说明");
       await page.goto("/c/" + id);
       await expect(page.getByText("ack: 顺便写个说明")).toBeVisible();
     });
@@ -533,18 +531,18 @@ for (const width of [1440, 390])
       await box(page).fill("核对发布清单 [FAKE:SLOW]");
       await page.locator("main .overflow-y-auto").first().evaluate((el) => el.scrollTo(0, el.scrollHeight));
       await button(page, "发送").click();
-      await expect(going(page)).toHaveText("在想这句放哪儿「核对发布清单 [FAKE:SLOW]」", { timeout: 1000 });
+      await expect(going(page)).toHaveText(line(THINKING, "核对发布清单 [FAKE:SLOW]"), { timeout: 1000 });
       await expect(box(page)).toHaveValue("");
       await expect(going(page)).toBeInViewport({ ratio: 1 });
-      await expect(banner(page)).toHaveCount(0); // 还没判断完，不写已交代
+      await expect(page.locator("[data-mine]")).toHaveCount(0); // 还没判断完，不写归到了哪儿
       await fits(page);
       await capture(page, "sorting");
-      await expect(banner(page)).toContainText("已交代，正在做");
+      await expect(mine(page)).toHaveAttribute("data-state", "running");
       await expect(going(page)).toHaveCount(0);
-      await expect(banner(page)).toContainText("「核对发布清单 [FAKE:SLOW]」");
-      await expect(banner(page)).toBeInViewport({ ratio: 1 });
-      await expect(banner(page).getByRole("link", { name: "打开" })).toBeVisible();
-      await expect(lane(page, "正在做")).toHaveText("1");
+      await expect(mine(page)).toContainText("核对发布清单 [FAKE:SLOW]");
+      await expect(mine(page)).toBeInViewport({ ratio: 1 });
+      await expect(place(page)).toBeVisible();
+      await expect(count(page, "doing")).toHaveText("正在做 1");
       await capture(page, "sorted");
       // 离开再回来，还在安排的那句也看得到。
       let answer;
@@ -552,12 +550,12 @@ for (const width of [1440, 390])
       await page.route("**/api/v1/intake/send", async (r) => { await held; await r.continue(); });
       await box(page).fill("整理值班手册 [FAKE:SLOW]");
       await button(page, "发送").click();
-      await expect(going(page)).toContainText("「整理值班手册 [FAKE:SLOW]」", { timeout: 1000 });
+      await expect(going(page)).toContainText("整理值班手册 [FAKE:SLOW]", { timeout: 1000 });
       await away(page);
-      await expect(going(page)).toContainText("「整理值班手册 [FAKE:SLOW]」");
+      await expect(going(page)).toContainText("整理值班手册 [FAKE:SLOW]");
       await expect(box(page)).toHaveValue("");
       answer();
-      await expect(lane(page, "正在做")).toHaveText("2");
+      await expect(count(page, "doing")).toHaveText("正在做 2");
       await expect(going(page)).toHaveCount(0);
       expect(service.asked.map((one) => one.said)).toEqual(["核对发布清单 [FAKE:SLOW]", "整理值班手册 [FAKE:SLOW]"]);
     });
@@ -571,11 +569,11 @@ for (const width of [1440, 390])
       await box(page).fill("核对发布清单");
       await button(page, "发送").click();
       await expect(going(page)).toContainText("在想这句放哪儿");
-      await expect(going(page)).toContainText("没等到回音，不知道送到没有「核对发布清单」", { timeout: 32_000 });
+      await expect(going(page)).toContainText(line(UNHEARD, "核对发布清单"), { timeout: 32_000 });
       await expect(box(page)).toHaveValue("");
       await capture(page, "no-reply");
       await page.unroute(SAID);
-      await expect(banner(page)).toContainText("「核对发布清单」");
+      await expect(mine(page)).toContainText("核对发布清单");
       await expect(going(page)).toHaveCount(0);
       await expect(box(page)).toHaveValue("");
       expect(await said(request, "核对发布清单")).toBe(1);
@@ -590,7 +588,7 @@ for (const width of [1440, 390])
       await capture(page, "reloaded");
       expect(await said(request, "整理值班手册")).toBe(0);
       await button(page, "发送").click();
-      await expect(banner(page)).toContainText("「整理值班手册」");
+      await expect(mine(page)).toContainText("整理值班手册");
       expect(await said(request, "整理值班手册")).toBe(1);
     });
 
@@ -606,8 +604,8 @@ for (const width of [1440, 390])
       await expect(box(page)).toHaveValue("");
       await expect.poll(() => said(request, "核对发布清单")).toBe(1);
       await page.reload();
-      await expect(banner(page)).toContainText("「核对发布清单」");
-      await expect(banner(page)).toContainText("已回复");
+      await expect(mine(page)).toContainText("核对发布清单");
+      await expect(answers(page)).toContainText("ack: 核对发布清单");
       await expect(going(page)).toHaveCount(0);
       await expect(page.locator("[data-unheard]")).toHaveCount(0);
       await expect(box(page)).toHaveValue("");
@@ -627,26 +625,26 @@ for (const width of [1440, 390])
       await box(page).fill("整理值班手册");
       if (width === 1440) await box(page).press("Enter");
       else await button(page, "发送").click();
-      await expect(going(page)).toHaveText([/^在想这句放哪儿「核对发布清单」/, /^等前一句有了着落就发「整理值班手册」/]);
+      await expect(going(page)).toHaveText([line(THINKING, "核对发布清单"), line(BEHIND, "整理值班手册")]);
       await expect(box(page)).toHaveValue("");
       await fits(page);
       await capture(page, "early");
       cut();
-      await expect(going(page)).toHaveText([/^没等到回音，不知道送到没有「核对发布清单」/, /^等前一句有了着落就发「整理值班手册」/]);
-      expect(await going(page).getByText("「核对发布清单」").evaluate((el) => el.scrollWidth - el.clientWidth), "哪一句要看得全").toBeLessThanOrEqual(1);
+      await expect(going(page)).toHaveText([line(UNHEARD, "核对发布清单"), line(BEHIND, "整理值班手册")]);
+      expect(await going(page).getByText("核对发布清单", { exact: true }).evaluate((el) => el.scrollWidth - el.clientWidth), "哪一句要看得全").toBeLessThanOrEqual(1);
       await fits(page);
       await capture(page, "unheard");
       expect(await said(request, "整理值班手册")).toBe(0);
       await page.reload();
-      await expect(going(page)).toHaveText(/^没等到回音，不知道送到没有「核对发布清单」/);
+      await expect(going(page)).toHaveText(line(UNHEARD, "核对发布清单"));
       await expect(box(page)).toHaveValue("整理值班手册");
       await expect(page.locator("main").getByRole("alert")).toHaveText("没送到：刷新页面时还没发出去");
       await page.unroute(SAID);
-      await expect(banner(page)).toContainText("「核对发布清单」");
+      await expect(mine(page)).toContainText("核对发布清单");
       await expect(going(page)).toHaveCount(0);
       await expect(box(page)).toHaveValue("整理值班手册");
       await button(page, "发送").click();
-      await expect(banner(page)).toContainText("「整理值班手册」");
+      await expect(mine(page)).toContainText("整理值班手册");
       for (const words of ["核对发布清单", "整理值班手册"]) expect(await said(request, words)).toBe(1);
     });
 
@@ -660,19 +658,19 @@ for (const width of [1440, 390])
       await hold();
       await box(page).fill("继续");
       await button(page, "发送").click();
-      await expect(going(page)).toContainText("「继续」");
+      await expect(going(page)).toContainText("继续");
       await box(page).pressSequentially("继续做第二个", { delay: 20 });
       await expect(box(page)).toHaveValue("继续做第二个");
       go();
-      await expect(banner(page)).toContainText("「继续」");
+      await expect(mine(page)).toContainText("继续");
       await expect(box(page)).toHaveValue("继续做第二个");
       await hold();
       await button(page, "发送").click();
-      await expect(going(page)).toContainText("「继续做第二个」");
+      await expect(going(page)).toContainText("继续做第二个");
       await box(page).fill("继续做第二个");
       await expect(box(page)).toHaveValue("继续做第二个");
       go();
-      await expect(banner(page)).toContainText("「继续做第二个」");
+      await expect(mine(page)).toContainText("继续做第二个");
       await expect(box(page)).toHaveValue("继续做第二个");
       await button(page, "发送").click();
       await expect(box(page)).toHaveValue("");
@@ -683,22 +681,22 @@ for (const width of [1440, 390])
       await expect(going(page)).toHaveCount(0);
       await box(page).fill("核对发布清单");
       await button(page, "发送").click();
-      await expect(going(page)).toContainText("「核对发布清单」");
+      await expect(going(page)).toContainText("核对发布清单");
       await box(page).fill("整理值班手册");
       go();
       const lost = page.locator("[data-unheard]");
-      await expect(lost).toContainText("「核对发布清单」没送到：设备都不在线");
+      await expect(lost).toContainText(/核对发布清单\s*没送到：设备都不在线/);
       await expect(box(page)).toHaveValue("整理值班手册");
       await expect(page.locator("main").getByRole("alert")).toHaveCount(0); // 原因只写一处
       await fits(page);
       await capture(page, "refused-line");
       await page.reload();
-      await expect(lost).toContainText("「核对发布清单」没送到：设备都不在线");
+      await expect(lost).toContainText(/核对发布清单\s*没送到：设备都不在线/);
       await expect(box(page)).toHaveValue("整理值班手册");
       await button(page, "发送").click();
-      await expect(banner(page)).toContainText("「整理值班手册」");
+      await expect(mine(page)).toContainText("整理值班手册");
       await button(lost, "再发一次").click();
-      await expect(banner(page)).toContainText("「核对发布清单」");
+      await expect(mine(page)).toContainText("核对发布清单");
       await expect(lost).toHaveCount(0);
       for (const words of ["核对发布清单", "整理值班手册"]) expect(await said(request, words)).toBe(1);
     });
@@ -720,7 +718,7 @@ for (const width of [1440, 390])
       await box(page).evaluate((el) => el.setSelectionRange(2, 2));
       await box(page).pressSequentially("值");
       await refuse();
-      await expect(lost).toContainText("「核对发布清单」没送到：设备都不在线");
+      await expect(lost).toContainText(/核对发布清单\s*没送到：设备都不在线/);
       await box(page).pressSequentially("班");
       await expect(box(page)).toHaveValue("整理值班手册");
       await button(lost, "不管它了").click();
@@ -731,7 +729,7 @@ for (const width of [1440, 390])
       const spell = (text) => cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
       for (const text of ["z", "zh", "zhen", "zheng"]) await spell(text);
       await refuse();
-      await expect(lost).toContainText("「清点备用钥匙」");
+      await expect(lost).toContainText("清点备用钥匙");
       await spell("zhengl");
       await cdp.send("Input.insertText", { text: "整理" });
       await expect(box(page)).toHaveValue("整理");
@@ -739,7 +737,7 @@ for (const width of [1440, 390])
       refuse = await first("继续");
       await box(page).fill("继续");
       await refuse();
-      await expect(lost).toContainText("「继续」没送到：设备都不在线");
+      await expect(lost).toContainText(/继续\s*没送到：设备都不在线/);
       await expect(box(page)).toHaveValue("继续");
       await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
       await button(lost, "不管它了").click();
@@ -749,13 +747,13 @@ for (const width of [1440, 390])
       refuse = await first("继续");
       await box(page).fill("整理");
       await refuse();
-      await expect(lost).toContainText("「继续」");
+      await expect(lost).toContainText("继续");
       await box(page).fill("");
       await box(page).pressSequentially("继续");
-      await expect(lost).toContainText("「继续」没送到：设备都不在线");
+      await expect(lost).toContainText(/继续\s*没送到：设备都不在线/);
       await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
       await box(page).pressSequentially("做第二个");
-      await expect(lost).toContainText("「继续」没送到：设备都不在线");
+      await expect(lost).toContainText(/继续\s*没送到：设备都不在线/);
       await expect(box(page)).toHaveValue("继续做第二个");
     });
 
@@ -781,12 +779,12 @@ for (const width of [1440, 390])
       await expect(going(page)).toBeVisible();
       await expect(why).toHaveCount(0);
       await expect(going(page)).toBeVisible(); // 还在安排的时候就已经收起来了
-      await expect(banner(page)).toContainText("「核对发布清单」");
+      await expect(mine(page)).toContainText("核对发布清单");
       expect(await said(request, "核对发布清单")).toBe(1);
     });
 
-    test(width + "px 设备重启打断的两件，首页写着已中断，和进展页数得一样，点进去接着说完就少一件", async ({ page, request, site }) => {
-      const broken = page.locator("[data-progress-strip]").getByRole("link", { name: /^已中断/ });
+    test(width + "px 设备重启打断的两件，首页写着没做完、给接着做，和进展页数得一样，点进去接着说完就少一件", async ({ page, request, site }) => {
+      const broken = page.locator("[data-answer][data-kind=failed]").filter({ has: button(page, "接着做") });
       const listed = page.locator("[data-progress-state=outcome_unknown]");
       const token = await pair(request, "laptop");
       const before = await connect(site.hub, "laptop", token);
@@ -795,17 +793,17 @@ for (const width of [1440, 390])
         before.report(await before.turn(), "session.started", {});
       }
       await page.goto("/");
-      await expect(lane(page, "正在做")).toHaveText("2");
+      await expect(count(page, "doing")).toHaveText("正在做 2");
       await expect(broken).toHaveCount(0);
       // 设备重启，回来时手上已经没有这两轮。页面没有重开。
       before.leave();
       const laptop = await connect(site.hub, "laptop", token, { seq: before.seq() });
-      await expect(broken).toContainText("没做完就断了，可以接着说");
-      await expect(broken.locator("strong")).toHaveText("2");
-      for (const name of ["正在做", "等你", "等条件", "刚完成"]) await expect(lane(page, name)).toHaveText("0");
+      await expect(broken).toHaveText([/生成压测报表[^]*没做完/, /整理发布说明[^]*没做完/]);
+      await expect(bar(page), "没有在做的，也没有等他的").toHaveCount(0);
+      await expect(page.locator("[data-doing]")).toHaveCount(0);
       await fits(page);
       await capture(page, "broken-home");
-      await broken.click();
+      await page.goto("/progress?show=outcome_unknown");
       await expect(listed.locator("summary")).toHaveText("已中断 · 结果待核对 · 2");
       await expect(page.locator("main")).not.toContainText("暂时没有进行中或需要处理的任务");
       await expect(listed).toBeInViewport({ ratio: 1 });
@@ -819,13 +817,13 @@ for (const width of [1440, 390])
       for (const [kind, payload] of [["session.started", {}], ["assistant.message", { text: "报表做好了" }], ["session.completed", {}]]) laptop.report(turn, kind, payload);
       await expect(page.getByText("报表做好了", { exact: true })).toBeVisible();
       await page.goto("/");
-      await expect(broken.locator("strong")).toHaveText("1");
+      await expect(broken).toHaveCount(1);
       await expect(broken).toContainText("整理发布说明");
       await expect(broken).not.toContainText("生成压测报表");
       laptop.leave();
     });
 
-    test(width + "px 断掉的事项和对话，首页、进展页、对话列表、事项列表都放在已中断；看过的失败不算", async ({ page, request, site }) => {
+    test(width + "px 断掉的事项和对话，首页写没做完，进展页、对话列表、事项列表都放在已中断；看过的失败不算", async ({ page, request, site }) => {
       const { mission } = await (await request.post("/api/v1/missions", { data: { title: "登录页上线", goal: "登录页上线" } })).json();
       const failed = await send(request, "查慢查询 [FAKE:503]");
       await expect.poll(async () => (await current(request)).owner.map((it) => it.thread_id)).toEqual([failed]);
@@ -841,8 +839,11 @@ for (const width of [1440, 390])
       await button(page.locator("[data-progress-lane=owner]"), "知道了").click();
       await expect.poll(async () => (await current(request)).owner).toEqual([]);
       await page.goto("/");
-      await expect(page.locator("[data-progress-strip]").getByRole("link", { name: /^已中断/ }).locator("strong")).toHaveText("2");
-      await expect(lane(page, "等你")).toHaveText("0");
+      const broken = page.locator("[data-answer][data-kind=failed]");
+      for (const words of ["登录页改好", "整理发布说明"]) await expect(broken.filter({ hasText: words })).toContainText("没做完");
+      await expect(button(broken.filter({ hasText: "整理发布说明" }), "收起")).toBeVisible();
+      await expect(button(broken.filter({ hasText: "查慢查询" }), "收起"), "看过的失败不再提").toHaveCount(0);
+      await expect(count(page, "owner")).toHaveCount(0);
       await page.goto("/progress?show=outcome_unknown");
       const listed = page.locator("[data-progress-state=outcome_unknown]");
       await expect(listed.locator("article")).toHaveCount(2);
@@ -868,26 +869,28 @@ for (const width of [1440, 390])
         await r.fulfill({ response: await r.fetch({ url, postData: JSON.stringify({ ...r.request().postDataJSON(), thread_id: id }) }) });
       });
       await page.goto("/");
-      await expect(page.locator('main a[href="/c/' + id + '"]')).toContainText("已结束");
+      await expect(answers(page)).toContainText("ack: 珠峰有多高");
       // 发出去以后，新的一次读取先都压着。
       let go;
       const held = new Promise((done) => (go = done));
-      for (const url of ["**/api/v1/threads", "**/api/v1/progress"]) await page.route(url, async (r) => { await held; await r.fallback().catch(() => {}); });
+      for (const url of ["**/api/v1/timeline?*", "**/api/v1/threads", "**/api/v1/progress"]) await page.route(url, async (r) => { await held; await r.fallback().catch(() => {}); });
       await box(page).fill("那第二高呢 [FAKE:503]");
       await button(page, "发送").click();
-      await expect(banner(page)).toContainText("那第二高呢");
+      const there = page.locator("[data-landed]");
+      await expect(there).toContainText("那第二高呢");
       for (let i = 0; i < 5; i++) {
-        expect(await banner(page).innerText()).toContain("已交代，正在做");
+        expect(await there.innerText()).toContain("那第二高呢");
+        await expect(page.locator("[data-answer]"), "前一句的回答不算它的").toHaveCount(1);
         await page.waitForTimeout(100);
       }
       go();
-      await expect(banner(page)).toContainText("已交代，没做完");
-      await expect(banner(page)).not.toContainText("等你");
+      await expect(answers(page)).toContainText("没做完");
+      await expect(answers(page)).not.toContainText("等你");
       await fits(page);
       await capture(page, "not-done");
     });
 
-    test(width + "px 先存着的那句在另一个窗口删掉了，首页单独写明，不写成回复", async ({ page, request }) => {
+    test(width + "px 先存着的那句在另一个窗口删掉了，首页上也没有了，前一句的回答不写成它的", async ({ page, request }) => {
       test.setTimeout(60_000);
       const id = await send(request, "推送发布分支 [FAKE:APPROVAL]");
       await page.route("**/api/v1/intake/send", async (r) => {
@@ -897,18 +900,17 @@ for (const width of [1440, 390])
       await page.goto("/");
       await box(page).fill("顺便写个说明");
       await button(page, "发送").click();
-      await expect(banner(page)).toContainText("已存着，还没发出");
+      await expect(mine(page, "顺便写个说明")).toHaveAttribute("data-state", "queued");
       const { followups } = await (await request.get("/api/v1/threads/" + id, { headers })).json();
       expect((await request.delete("/api/v1/followups/" + followups[0].id, { headers })).ok()).toBeTruthy();
-      await expect(banner(page)).toContainText("已删掉，没有发出");
-      await expect(banner(page)).toContainText("「顺便写个说明」");
+      await expect(page.locator("[data-mine]")).toHaveCount(1);
+      await expect(page.locator("main")).not.toContainText("顺便写个说明");
       await capture(page, "dropped");
       // 前一轮后来答完了，跟这一句没关系。
       const { approvals } = await (await request.get("/api/v1/approvals?status=pending", { headers })).json();
       expect((await request.post("/api/v1/approvals/" + approvals[0].ID + "/resolve", { headers, data: { approved: true } })).ok()).toBeTruthy();
-      await expect(page.locator('main a[href="/c/' + id + '"]').last()).toContainText("已结束");
-      await expect(banner(page)).toContainText("已删掉，没有发出");
-      await expect(banner(page)).not.toContainText("回复");
+      await expect(answers(page)).toContainText("ack: 推送发布分支");
+      await expect(page.locator("main")).not.toContainText("顺便写个说明");
     });
 
     test(width + "px 没等到回音、问到其实存着的，写已存着；回音还在路上就轮到它发了出去的，不写成已删掉", async ({ page, request }) => {
@@ -922,8 +924,8 @@ for (const width of [1440, 390])
       await page.route("**/api/v1/intake/send", async (r) => { await there(r); await r.abort("connectionreset"); }, { times: 1 });
       await box(page).fill("顺便写个说明");
       await button(page, "发送").click();
-      await expect(banner(page)).toContainText("「顺便写个说明」");
-      await expect(banner(page)).toContainText("已存着，还没发出");
+      await expect(mine(page)).toContainText("顺便写个说明");
+      await expect(mine(page)).toHaveAttribute("data-state", "queued");
       const { followups } = await (await request.get("/api/v1/threads/" + id, { headers })).json();
       // 后一句的回音还在路上，前一轮就做完了，存着的两句都发了出去。
       await page.route("**/api/v1/intake/send", async (r) => {
@@ -940,10 +942,11 @@ for (const width of [1440, 390])
       }, { times: 1 });
       await box(page).fill("再列个清单");
       await button(page, "发送").click();
-      await expect(banner(page)).toContainText("「再列个清单」");
-      await expect(banner(page)).toContainText("已回复");
+      await expect(mine(page)).toContainText("再列个清单");
+      await expect(answers(page), "两句一起交过去的，一个回答").toContainText("答这 2 句：「顺便写个说明」「再列个清单」");
+      await expect(answers(page)).toContainText(/ack: 顺便写个说明\s*再列个清单/);
       await page.waitForTimeout(1000);
-      await expect(banner(page)).toContainText("已回复");
+      await expect(mine(page)).toHaveAttribute("data-state", "done");
       for (const words of ["顺便写个说明", "再列个清单"]) expect(await said(request, words)).toBe(1);
     });
 

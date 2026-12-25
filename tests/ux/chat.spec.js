@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { openBar } from "./home.js";
 
 async function send(page, prompt) {
   const input = page.locator("textarea:visible");
@@ -111,6 +112,7 @@ for (const width of [1440, 390]) {
     expect(new Date(approval.ExpiresAt) - new Date(approval.CreatedAt)).toBe(12 * 3600 * 1000);
     await capture(page, "deadline");
     await page.goto("/");
+    await openBar(page);
     await expect(page.locator("[data-approval-row] [data-approval-deadline]")).toHaveText(/^有效到/);
     await capture(page, "deadline-overview");
 

@@ -10,8 +10,8 @@ import { TextField } from "@/components/affect/text-field-clean";
 import { routedBy } from "@/lib/routes";
 import { useThreadList } from "./useThreadPages";
 
-/** 首页或飞书说的话由 Alex 放进了这条对话。放错了，从这里挪走。 */
-export function MoveMessage({ route, threadId }: { route: RouteRecord; threadId: string }) {
+/** 首页或飞书说的话由 Alex 放进了这条对话。放错了，从这里挪走。short 是首页那一行里的：去向已经写在旁边，挪完人也留在首页。 */
+export function MoveMessage({ route, threadId, short }: { route: RouteRecord; threadId: string; short?: boolean }) {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
   const [open, setOpen] = useState(false);
@@ -23,8 +23,8 @@ export function MoveMessage({ route, threadId }: { route: RouteRecord; threadId:
     mutationFn: (to: string) => api.moveRoute(route.id, to, along),
     onSuccess: (res) => {
       setOpen(false);
-      for (const key of ["threads", "thread"]) void qc.invalidateQueries({ queryKey: [key] });
-      navigate(`/c/${res.thread_id}`);
+      for (const key of ["timeline", "threads", "thread"]) void qc.invalidateQueries({ queryKey: [key] });
+      if (!short) navigate(`/c/${res.thread_id}`);
     },
   });
   if (route.moved_to)
@@ -36,10 +36,10 @@ export function MoveMessage({ route, threadId }: { route: RouteRecord; threadId:
   const others = list.rows.filter((th) => th.ID !== threadId).slice(0, list.words ? undefined : 8);
   const item = "w-full shrink-0 truncate rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-[var(--fill)] disabled:opacity-60";
   return (
-    <div className={`relative flex items-center gap-1.5 text-[11.5px] text-[var(--ink-3)] ${guessed || route.picked || open ? "" : "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"}`}>
-      {guessed && <span title={routedBy(by)}>{t`Alex 放在这里`}</span>}
-      {route.picked && <span>{routedBy(by)}</span>}
-      <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => (setQuery(""), setOpen(true))} className="rounded px-1 py-0.5 underline-offset-2 hover:text-[var(--ink)] hover:underline pointer-coarse:py-2">{t`改到别的对话`}</button>
+    <div className={`relative flex items-center gap-1.5 text-[11.5px] text-[var(--ink-3)] ${short || guessed || route.picked || open ? "" : "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"}`}>
+      {!short && guessed && <span title={routedBy(by)}>{t`Alex 放在这里`}</span>}
+      {!short && route.picked && <span>{routedBy(by)}</span>}
+      <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => (setQuery(""), setOpen(true))} className="rounded px-1 py-0.5 underline-offset-2 hover:text-[var(--ink)] hover:underline pointer-coarse:py-2" title={short ? t`改到别的对话` : undefined}>{short ? t`换` : t`改到别的对话`}</button>
       <Popover open={open} onClose={() => setOpen(false)} side="bottom" align="end" title={t`这句话该去哪儿`} description={t`会在那边重新说一遍，因它在这里开始的事会停下。`} width={300}>
         {after.length > 0 && (
           <fieldset className="m-0 mb-1.5 flex min-w-0 flex-col gap-1 border-0 border-b border-solid border-[var(--hairline)] p-0 pb-2">
