@@ -1333,6 +1333,10 @@ msgstr "All new conversations will work this way until you switch back."
 msgid "也叫 {v}"
 msgstr "also {v}"
 
+#: src/pages/ProfileExtras.tsx
+msgid "也可以在对话里直接说，比如「以后叫我小林」「以后回答先给结论」。Alex 照你的原话改这里，并当场告诉你改了什么。"
+msgstr "You can also just say it in a conversation, such as “call me Lin from now on” or “answer with the conclusion first from now on”. Alex changes it here in your own words and tells you at once what it changed."
+
 #: src/pages/ChannelsPage.tsx
 msgid "也可在飞书私聊发送 <0>/process on</0> 或 <1>/process off</1> 随时切换"
 msgstr "You can also switch at any time by sending <0>/process on</0> or <1>/process off</1> in a Feishu direct message"
@@ -4964,10 +4968,6 @@ msgstr "The project this suggestion was for no longer exists."
 msgid "开启分类器"
 msgstr "Turn on classifier"
 
-#: src/pages/ProfileExtras.tsx
-msgid "开启后，你说到称呼或长期偏好，Alex 照你的原话记进档案，并当场告诉你。关闭后移除这样记下的内容，保留手动修改。"
-msgstr "When on, Alex writes what you say about names and lasting preferences into your profile in your own words, and tells you right away. Turning it off removes what was noted this way and keeps your own edits."
-
 #: src/pages/KnowledgePatrol.tsx
 msgid "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
 msgstr "When on, the local model reads the short notes you wrote and suggests those that look like lasting preferences. What goes into your profile is up to you. When the budget is paused, the calls are used up or the model gives no answer, the rest waits for the next check. It also works without this: open a note and choose “Add to my profile”."
@@ -6943,10 +6943,6 @@ msgstr "Your web assistant · separate process, 2 second limit. It handles only 
 msgid "本人网页包括本机直连和已登录的正式站。群聊不自动引用个人档案。"
 msgstr "Your web page includes the direct local connection and the signed-in production site. Group chats do not cite the profile automatically."
 
-#: src/pages/ProfileExtras.tsx
-msgid "本人自述来源"
-msgstr "Sources you stated yourself"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "本会话产物汇总"
 msgstr "Artifacts from this session"
@@ -7109,10 +7105,6 @@ msgstr "View raw diagnostics"
 #: src/components/approvals/ThreadApprovals.tsx
 msgid "查看原始请求数据"
 msgstr "View raw request data"
-
-#: src/pages/ProfileExtras.tsx
-msgid "查看原对话"
-msgstr "View original chat"
 
 #: src/pages/MissionsPage.tsx
 msgid "查看原对话 ↗"
@@ -9420,10 +9412,6 @@ msgstr "Unlink"
 #: src/pages/ProjectRepositories.tsx
 msgid "让 Agent 归纳"
 msgstr "Let an agent summarize"
-
-#: src/pages/ProfileExtras.tsx
-msgid "记下你在对话里说的长期偏好"
-msgstr "Note lasting preferences you mention"
 
 #: src/components/telemetry/Breakdown.tsx
 msgid "记录"

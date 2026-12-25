@@ -75,8 +75,6 @@ var doors = map[string]door{
 	"POST /api/v1/settings/meet":                 {who: onlyTheOwner}, // his click on a card, see decideMeeting
 	"PUT /api/v1/settings/look":                  {who: onlyTheOwner},
 	"POST /api/v1/settings/versions":             {who: onlyTheOwner},
-	"POST /api/v1/settings/session-profile":      {who: onlyTheOwner},
-	"PUT /api/v1/settings/session-profile":       {who: onlyTheOwner},
 	"POST /api/v1/settings/memories":             {who: onlyTheOwner},
 	"DELETE /api/v1/settings/memories":           {who: onlyTheOwner},
 	"POST /api/v1/profiles":                      {who: onlyTheOwner, say: profilesAreHis},

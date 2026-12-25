@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"path"
 	"slices"
 	"strings"
@@ -242,7 +241,7 @@ func saveDraft(ctx context.Context, h *Hub, q meetRequest) (meeting, error) {
 	if err != nil || m.State != meetDraft {
 		return m, cmp.Or(err, errMeetMoved)
 	}
-	before, err := h.syncProfileLocked(ctx)
+	before, err := h.readSettings()
 	if err != nil {
 		return m, err
 	}
@@ -254,18 +253,8 @@ func saveDraft(ctx context.Context, h *Hub, q meetRequest) (meeting, error) {
 		}
 		p.put(l)
 	}
-	if !p.fits() {
-		return m, say.Errorf("加上这些，档案就放不下了。请去掉几条，或者先到「设置 → 个人档案」里删掉不用的")
-	}
-	if before.Revision == "new" {
-		p.Web, p.binding = true, feishuOwnerBinding(h.GetFeishuConfig(ctx))
-	}
-	p.retainManualEdits(before)
-	if profileLoses(before, p) {
-		err = noteForgotten(ctx, h)
-	}
-	if err = errors.Join(err, h.writeSettings(p)); err != nil {
-		return m, say.Errorf("保存失败，请检查档案目录")
+	if err := h.saveProfile(ctx, before, &p); err != nil {
+		return m, err
 	}
 	m, err = changeMeeting(ctx, h, func(m *meeting) error {
 		m.refuse(q.Out)
@@ -277,7 +266,7 @@ func saveDraft(ctx context.Context, h *Hub, q meetRequest) (meeting, error) {
 	}
 	told := say.T("已存进个人档案，共 %d 条。随时可以在[个人档案](/settings)里改，也能退回上一版。", len(q.Lines))
 	if !p.Web {
-		told += say.T("网页现在没有共用档案，要在网页的对话里生效，请在[使用范围](/settings?section=scope)打开「在本人网页共用档案」。")
+		told += notShared()
 	}
 	return m, noteIn(ctx, h, m.Thread, told)
 }

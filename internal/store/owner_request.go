@@ -101,50 +101,8 @@ type OwnerRequest struct {
 	Mission domain.MissionID `json:"mission_id,omitempty"`
 	Wait    domain.TriggerID `json:"wait_id,omitempty"`
 	Project string           `json:"project_id,omitempty"`
-	Profile *ProfileWords    `json:"profile,omitempty"`
 
 	Schedule domain.TriggerID `json:"schedule_id,omitempty"`
-}
-
-// ProfileWords is what the owner said about himself, in his own words.
-type ProfileWords struct {
-	Name        string   `json:"name,omitempty"`
-	Preferences []string `json:"preferences,omitempty"`
-	At          string   `json:"at"` // when they were taken down
-}
-
-// SaidWords is where such words come from.
-type SaidWords struct {
-	Words    ProfileWords
-	Thread   domain.ThreadID
-	Recalled bool
-}
-
-// SaidAboutOwner lists what an action recorded about the owner, latest first.
-func (s *Store) SaidAboutOwner(ctx context.Context, action string) ([]SaidWords, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT json_extract(r.value,'$.profile'), m.thread_id, m.recalled
- FROM system_state r JOIN messages m ON m.id=substr(r.key, 15, length(r.key)-15-length(?1))
- WHERE r.key GLOB 'owner-request:*:'||?1 AND r.value<>'' ORDER BY m.rowid DESC LIMIT 500`, action)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []SaidWords
-	for rows.Next() {
-		var w SaidWords
-		var raw sql.NullString
-		if err := rows.Scan(&raw, &w.Thread, &w.Recalled); err != nil {
-			return nil, err
-		}
-		if raw.String == "" {
-			continue
-		}
-		if err := json.Unmarshal([]byte(raw.String), &w.Words); err != nil {
-			return nil, err
-		}
-		out = append(out, w)
-	}
-	return out, rows.Err()
 }
 
 // OwnerSaid tells whether the owner said exactly this in a conversation.

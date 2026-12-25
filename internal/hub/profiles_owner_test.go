@@ -91,7 +91,6 @@ func TestEveryBotIsTheOwnersOwnAlexInPrivate(t *testing.T) {
 	if w := webCall(t, p.h, "PUT", "/api/v1/settings", personalSettings{Name: "林舟", Style: "独立判断", Revision: "new", BindFeishu: &yes}, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
-	learns(t, p.h, true)
 	app := p.scan(p.create("支付答疑"))
 	p.waits("支付答疑", botConnected)
 	main := p.h.GetFeishuConfig(t.Context())

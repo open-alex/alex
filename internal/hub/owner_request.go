@@ -207,7 +207,9 @@ type ownerRequestArgs struct {
 	Goal        string           `json:"goal"`
 	Milestones  []string         `json:"milestones"`
 	Name        string           `json:"name"`
+	Assistant   string           `json:"assistant"`
 	Preferences []string         `json:"preferences"`
+	Replaces    []string         `json:"replaces"`
 	Until       string           `json:"until"`
 	Seconds     int64            `json:"seconds"`
 	At          string           `json:"at"`

@@ -372,7 +372,6 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
-			learns(t, h, true) // update_profile needs it
 			cmd := tc.begin(t, h, cmds)
 			before := hubTrace(t, h)
 			// A wake may put the same thing off once more, see TestAWakeMayPutTheSameThingOffAgain.

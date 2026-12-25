@@ -96,7 +96,6 @@ func (h *Hub) profileVersionsHandler(w http.ResponseWriter, r *http.Request) {
 	p, old := now, kept[i].Profile
 	p.Name, p.Assistant, p.Preferences, p.Style = old.Name, old.Assistant, old.Preferences, old.Style
 	p.Focus, p.Tools, p.Projects = old.Focus, old.Tools, old.Projects
-	p.retainManualEdits(now)
 	if profileLoses(now, p) {
 		err = noteForgotten(r.Context(), h)
 	}

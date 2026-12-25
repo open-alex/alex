@@ -8,7 +8,6 @@ import { api, type PersonalSettings } from "@/api/client";
 import { meetApi, useAlex, useMeeting } from "@/api/meet";
 import { AlexFace, DRAWN } from "@/components/AlexFace";
 import { Button } from "@/components/affect/button-clean";
-import { Switch } from "@/components/affect/switch-clean";
 import { useBeginMeeting } from "@/components/Meet";
 
 const hint = "text-[12px] text-[var(--ink-3)] leading-relaxed";
@@ -118,34 +117,10 @@ export function MeetAgain({ saved, dirty }: { saved: PersonalSettings; dirty: bo
 }
 
 export function ProfileExtras({ saved, dirty }: { saved: PersonalSettings; dirty: boolean }) {
-  const qc = useQueryClient();
-  const said = useQuery({ queryKey: ["sessionProfile"], queryFn: api.sessionProfile, retry: false, gcTime: 0 });
-  const include = useMutation({
-    mutationFn: (on: boolean) => api.generateProfile(on),
-    onSuccess: () => {
-      for (const key of ["sessionProfile", "personalSettings"]) void qc.invalidateQueries({ queryKey: [key] });
-    },
-  });
   return (
     <>
       <section className={block}>
-        <Switch
-          label={t`记下你在对话里说的长期偏好`}
-          placement="end"
-          checked={!!said.data?.enabled}
-          disabled={!said.data || include.isPending || dirty}
-          description={t`开启后，你说到称呼或长期偏好，Alex 照你的原话记进档案，并当场告诉你。关闭后移除这样记下的内容，保留手动修改。`}
-          onChange={(e) => include.mutate(e.target.checked)}
-        />
-        {(include.error ?? said.error) && <p role="alert" className={alert}>{(include.error ?? said.error)?.message}</p>}
-        {said.data?.enabled && !!said.data.facts.length && (
-          <details className={hint}>
-            <summary className="cursor-pointer">{t`本人自述来源`}</summary>
-            {said.data.facts.map((f, i) => (
-              <p key={i} className="m-0 mt-1 break-all">{f.text} · <Link href={"/c/" + f.thread}>{t`查看原对话`}</Link></p>
-            ))}
-          </details>
-        )}
+        <p className={hint + " m-0"}>{t`也可以在对话里直接说，比如「以后叫我小林」「以后回答先给结论」。Alex 照你的原话改这里，并当场告诉你改了什么。`}</p>
         <Link className={hint + " underline underline-offset-4"} href="/knowledge">{t`管理知识库中的偏好候选`}</Link>
       </section>
       <Versions saved={saved} dirty={dirty} />

@@ -1080,10 +1080,6 @@ async function refused(res: Response) {
   return !text || text.startsWith("<") ? unclear(res.status) : new HubError(text, res.status);
 }
 
-export interface SessionFacts {
- enabled:boolean; scanned:number;
- facts:{field:"name"|"preferences"|"style";text:string;thread:string;count:number;at:string}[];
-}
 export interface RepositoryMapData {
  State:{Revision:number;At:string;Automatic:boolean;UseSessions:boolean;Nodes:{Node:string;Name:string;Data:{Problem:string;Roots:number;Skipped:number;Outside:number;Limited:boolean}}[]|null}
  Groups:{ID:string;Name:string;Remote:string;Sessions:number;Locations:{DiscoveryOnly:boolean;Node:string;Name:string;Path:string;Main:string;Remote:string;Branch:string;Tools:string[]|null;Sessions:number}[]}[]|null
@@ -1193,8 +1189,6 @@ export const api = {
   instructions: () => reqJSON<InstructionHistory>("/api/v1/settings/instructions", { headers: webHeaders, cache: "no-store" }),
   publishInstructions: (version: InstructionVersion) =>
     reqJSON<InstructionHistory>("/api/v1/settings/instructions", {method:"PUT", headers:webHeaders, body:JSON.stringify(version)}),
-  sessionProfile: () => reqJSON<SessionFacts>("/api/v1/settings/session-profile",{headers:webHeaders,cache:"no-store"}),
-  generateProfile: (enabled:boolean|null) => reqJSON<SessionFacts>("/api/v1/settings/session-profile",{headers:webHeaders,method:enabled===null?"POST":"PUT",body:enabled===null?undefined:JSON.stringify({enabled})}),
   projectDraft:(id:string)=>reqJSON<ProjectDraft>("/api/v1/projects/draft?id="+encodeURIComponent(id),{headers:webHeaders,cache:"no-store"}),
   suggestRepositories:(input:Record<string,unknown>)=>reqJSON<{Candidates:{ID:string;Alias:string;Reasons:string[];Primary:boolean}[]|null}>("/api/v1/projects/map",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   repositoryMap: () => reqJSON<RepositoryMapData>("/api/v1/projects/map",{headers:webHeaders,cache:"no-store"}),

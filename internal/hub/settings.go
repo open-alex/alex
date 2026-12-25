@@ -81,20 +81,18 @@ func (h *Hub) ownerBrowserRequest(r *http.Request) bool {
 const maxProfileBytes = 32768
 
 type personalSettings struct {
-	Focus           string            `json:"focus" yaml:"focus,omitempty"`
-	Tools           string            `json:"tools" yaml:"tools,omitempty"`
-	Generated       map[string]string `json:"-" yaml:"generated,omitempty"`
-	Excluded        []string          `json:"-" yaml:"excluded,omitempty"`
-	Name            string            `json:"name" yaml:"name"`
-	Preferences     string            `json:"preferences" yaml:"-"`
-	Style           string            `json:"style" yaml:"style"`
-	Assistant       string            `json:"assistant" yaml:"assistant,omitempty"` // what the owner calls Alex
-	Projects        string            `json:"projects" yaml:"projects,omitempty"`   // what holds in one project only
-	Web             bool              `json:"web_enabled" yaml:"web_enabled"`
-	Revision        string            `json:"revision" yaml:"-"`
-	Feishu          bool              `json:"feishu_bound" yaml:"-"`
-	FeishuAvailable bool              `json:"feishu_available" yaml:"-"`
-	BindFeishu      *bool             `json:"bind_feishu,omitempty" yaml:"-"`
+	Focus           string `json:"focus" yaml:"focus,omitempty"`
+	Tools           string `json:"tools" yaml:"tools,omitempty"`
+	Name            string `json:"name" yaml:"name"`
+	Preferences     string `json:"preferences" yaml:"-"`
+	Style           string `json:"style" yaml:"style"`
+	Assistant       string `json:"assistant" yaml:"assistant,omitempty"` // what the owner calls Alex
+	Projects        string `json:"projects" yaml:"projects,omitempty"`   // what holds in one project only
+	Web             bool   `json:"web_enabled" yaml:"web_enabled"`
+	Revision        string `json:"revision" yaml:"-"`
+	Feishu          bool   `json:"feishu_bound" yaml:"-"`
+	FeishuAvailable bool   `json:"feishu_available" yaml:"-"`
+	BindFeishu      *bool  `json:"bind_feishu,omitempty" yaml:"-"`
 	binding         string
 }
 
@@ -239,10 +237,6 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		h.profileVersionsHandler(w, r)
 		return
 	}
-	if r.URL.Path == "/api/v1/settings/session-profile" {
-		h.sessionProfileHandler(w, r)
-		return
-	}
 	if r.URL.Path == "/api/v1/settings/skills" {
 		h.skillSettings(w, r)
 		return
@@ -259,7 +253,7 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		h.memoryHandler(ctx, w, r)
 		return
 	}
-	current, err := h.syncProfileLocked(ctx)
+	current, err := h.readSettings()
 	if err != nil {
 		http.Error(w, errProfile.Error(), http.StatusInternalServerError)
 		return
@@ -277,9 +271,7 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, say.T("设置已在其他位置更新，请刷新后再保存"), http.StatusConflict)
 			return
 		}
-		fits := p.fits()
-		p.retainManualEdits(current)
-		if !fits {
+		if !p.fits() {
 			http.Error(w, say.T("称呼、偏好或助理风格超出长度限制"), http.StatusBadRequest)
 			return
 		}
