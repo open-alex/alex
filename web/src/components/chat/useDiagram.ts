@@ -72,14 +72,17 @@ function inTurn<T>(work: () => T) {
 }
 
 /** Changes the height of a block where it stands. What is being read stays: the text below it when the block
-    begins above the screen or the page is at its end, the text above it otherwise. */
+    begins above the screen, the text above it otherwise. At its end the page stays there, since the words that
+    were about to show come along with the change. */
 function inPlace(block: HTMLElement, change: () => void) {
   let page = block.parentElement!;
   while (page.parentElement && !/auto|scroll/.test(getComputedStyle(page).overflowY)) page = page.parentElement;
   const { top, bottom } = block.getBoundingClientRect();
-  const below = top < page.getBoundingClientRect().top || page.scrollHeight - page.scrollTop - page.clientHeight <= 100;
+  const above = top < page.getBoundingClientRect().top;
+  const rest = page.scrollHeight - page.scrollTop - page.clientHeight;
   flushSync(change);
-  if (below) page.scrollTop += block.getBoundingClientRect().bottom - bottom;
+  if (rest <= 100) page.scrollTop = page.scrollHeight - page.clientHeight - rest;
+  else if (above) page.scrollTop += block.getBoundingClientRect().bottom - bottom;
 }
 
 /** The diagram a piece of Mermaid stands for, in the colours of the page. Nothing while there is only its code to show. */
