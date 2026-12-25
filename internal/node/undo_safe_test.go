@@ -401,7 +401,7 @@ func (r *changesRig) onDisk(size, kind, script string) {
 // The disk has no room left for what is to be written.
 func TestUndoOnAFullDisk(t *testing.T) {
 	if runtime.GOOS != "darwin" {
-		t.Skip("needs a small disk")
+		t.Skip("only on darwin: needs a small disk")
 	}
 	t.Parallel()
 	r, _ := newChangesRig(t)

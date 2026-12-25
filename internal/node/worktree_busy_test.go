@@ -627,7 +627,7 @@ func TestCleanLeavesWhatIsLocked(t *testing.T) {
 func TestCleanSaysWhatIsLeft(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "darwin" {
-		t.Skip("needs a file nobody may delete")
+		t.Skip("only on darwin: needs a file nobody may delete")
 	}
 	o := newOwnDir(t, "")
 	o.own("chflags uchg main.txt")
