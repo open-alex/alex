@@ -777,6 +777,13 @@ func (u *undo) index(ctx context.Context) error {
 		return err
 	}
 	own := gitDir{root: u.c.root}
+	itsGit, err := own.run(ctx, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return err
+	}
+	if info, err := os.Lstat(filepath.Join(itsGit, "index")); err == nil && !info.Mode().IsRegular() { // Git writes to where a link leads, and an executor can make one of that of its copy
+		return fmt.Errorf("%s/index is not a file", itsGit)
+	}
 	files, err := own.list(ctx, "ls-files", "-s", "-z")
 	if err != nil {
 		return err

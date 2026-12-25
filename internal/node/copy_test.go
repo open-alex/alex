@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -373,7 +374,7 @@ func TestACopyIsAllAnExecutorMayWriteTo(t *testing.T) {
 		})
 		own := filepath.Join(r.d.cfg.NodeDir, "worktrees", "ses_two")
 		req := at()
-		if req.CWD != own || req.Copy == nil || *req.Copy != (protocol.OwnCopy{Dir: own, Of: r.repo}) || !slices.Contains(req.ScopeRoots, own) {
+		if req.CWD != own || req.Copy == nil || *req.Copy != (protocol.OwnCopy{Dir: own, Of: r.repo, Index: filepath.Join(r.repo, ".git", "worktrees", "ses_two", "index")}) || !slices.Contains(req.ScopeRoots, own) {
 			t.Fatalf("%s: works in %s, a copy %+v, with %q", mode, req.CWD, req.Copy, req.ScopeRoots)
 		}
 		for _, dir := range req.ScopeRoots {
@@ -385,4 +386,49 @@ func TestACopyIsAllAnExecutorMayWriteTo(t *testing.T) {
 			t.Errorf("%s: the owner cannot open his own file from there: %v", mode, err)
 		}
 	}
+}
+
+// Who works in a copy can put something else in its place. The device follows no link
+// from there.
+func TestALinkInThePlaceOfACopy(t *testing.T) {
+	t.Parallel()
+	elsewhere := t.TempDir()
+	link := func(at, to string) string { return "mv " + at + " " + at + ".away; ln -s " + to + " " + at }
+	t.Run("of the directory", func(t *testing.T) {
+		t.Parallel()
+		r, _, ear := newCopyRig(t)
+		r.turn("echo x > new.txt", auto)
+		r.turn("cd /; "+link(r.own(), elsewhere), resumed)
+		if _, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{}); !strings.Contains(refused, "没有自己的副本") {
+			t.Fatalf("puts back what is somewhere else: %q", refused)
+		}
+		r.turn("true", resumed)
+		ear.mu.Lock()
+		defer ear.mu.Unlock()
+		if ear.last.Copy != nil || ear.last.CWD != r.repo {
+			t.Fatalf("works in %s, a copy %+v", ear.last.CWD, ear.last.Copy)
+		}
+	})
+	t.Run("of its index", func(t *testing.T) {
+		t.Parallel()
+		r, _, ear := newCopyRig(t)
+		index := filepath.Join(r.repo, ".git", "worktrees", "ses", "index")
+		victim := filepath.Join(t.TempDir(), "victim")
+		r.turn("true", auto)
+		r.turn("echo x > new.txt; git add new.txt; cp "+index+" "+victim+"; "+link(index, victim), resumed)
+		was, err := os.ReadFile(victim)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = r.undo()
+		if now, err := os.ReadFile(victim); err != nil || !bytes.Equal(was, now) {
+			t.Fatalf("writes to where the link leads: %v", err)
+		}
+		r.turn("true", resumed)
+		ear.mu.Lock()
+		defer ear.mu.Unlock()
+		if ear.last.Copy == nil || ear.last.Copy.Index != "" {
+			t.Fatalf("opens it to the executor: %+v", ear.last.Copy)
+		}
+	})
 }

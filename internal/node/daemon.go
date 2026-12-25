@@ -896,7 +896,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		if worktreePath != "" {
 			owners = cwd
 			cwd = own.inside(ctx, cwd)
-			scopes, inCopy = own.apart(scopes)
+			scopes, inCopy = own.apart(ctx, scopes)
 			scopes = append(scopes, d.theirs(p.SessionID)) // for good: a program that runs on only knows those it began with
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath})
 		}
@@ -950,7 +950,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		owners := ""
 		if own.WorktreePath != "" { // it only looks, but at its own work
 			owners, cwd = cwd, own.inside(ctx, cwd)
-			scopes, inCopy = own.apart(scopes)
+			scopes, inCopy = own.apart(ctx, scopes)
 		}
 		where = tellWhere(p, cwd, owners, since)
 	}

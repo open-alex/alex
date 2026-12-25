@@ -119,6 +119,12 @@ func ShellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+// isOwnDir is for one the device has made: a link in its place leads anywhere.
+func isOwnDir(path string) bool {
+	st, err := os.Lstat(path)
+	return err == nil && st.IsDir()
+}
+
 // inHome spells out a path the owner wrote with a ~. Whose home that is only
 // the device knows.
 func inHome(path string) string {
