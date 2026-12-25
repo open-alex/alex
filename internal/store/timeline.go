@@ -74,6 +74,7 @@ type TalkLine struct {
 // TalkTurn is one time an executor was asked, the earliest first.
 type TalkTurn struct {
 	ID       string
+	Session  domain.SessionID
 	Input    domain.MessageID // the sentence that began it
 	Reply    domain.MessageID
 	Delivery string
@@ -158,7 +159,7 @@ func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.Th
 }
 
 func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.ThreadID]*Talk) error {
-	rows, err := s.reader.QueryContext(ctx, `SELECT i.id,s.thread_id,coalesce(json_extract(i.item,'$.input_message_id'),''),coalesce(json_extract(i.item,'$.reply_message_id'),''),i.delivery,i.updated_at
+	rows, err := s.reader.QueryContext(ctx, `SELECT i.id,i.session_id,s.thread_id,coalesce(json_extract(i.item,'$.input_message_id'),''),coalesce(json_extract(i.item,'$.reply_message_id'),''),i.delivery,i.updated_at
  FROM sessions s JOIN instructions i ON i.session_id=s.id WHERE s.thread_id IN (SELECT value FROM json_each(?)) ORDER BY i.rowid`, list)
 	if err != nil {
 		return err
@@ -169,7 +170,7 @@ func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.Threa
 		var t TalkTurn
 		var tid domain.ThreadID
 		var at string
-		if err = rows.Scan(&t.ID, &tid, &t.Input, &t.Reply, &t.Delivery, &at); err != nil {
+		if err = rows.Scan(&t.ID, &t.Session, &tid, &t.Input, &t.Reply, &t.Delivery, &at); err != nil {
 			return err
 		}
 		t.Ended = parseTime(at)

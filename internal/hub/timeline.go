@@ -76,9 +76,10 @@ type timelineRow struct {
 	Wrote   domain.MessageID `json:"wrote,omitempty"` // what it had written before it broke off
 	Open    domain.MessageID `json:"open,omitempty"`  // still stands there; what puts it away
 
-	line store.TalkLine
-	step *talkStep
-	said []store.TalkLine // what it is for
+	line   store.TalkLine
+	step   *talkStep
+	said   []store.TalkLine   // what it is for
+	before []domain.MessageID // what the same turn had answered until then
 }
 
 type timelinePageView struct {
@@ -99,27 +100,61 @@ type talkPart struct {
 // talkStep is one sentence that made an executor, or Alex itself, answer.
 type talkStep struct {
 	input  domain.MessageID
-	from   time.Time       // when it could begin
-	told   string          // see store.MarkTold
-	turn   *store.TalkTurn // the last executor that had it, if any did
+	from   time.Time        // when it could begin
+	told   string           // see store.MarkTold
+	turn   *store.TalkTurn  // the last executor that had it, if any did
+	wrote  []store.TalkLine // all that it answered, the last of which is the answer
 	answer *store.TalkLine
 	broke  *store.TalkLine
+}
+
+// since is from when a turn was about these sentences, if what began it is not on
+// the line: he took it back or put it elsewhere, or somebody else had said it.
+func (s *talkStep) since(said []store.TalkLine) (at time.Time) {
+	if len(said) > 0 && said[0].ID != s.input {
+		at = said[0].At
+	}
+	return at
+}
+
+// before is what a turn had answered when he cut in or somebody else took over, up
+// to the words that stand for it.
+func (s *talkStep) before(said []store.TalkLine) (ids []domain.MessageID) {
+	for _, l := range s.wrote[:len(s.wrote)-1] {
+		if !l.At.Before(s.since(said)) {
+			ids = append(ids, l.ID)
+		}
+	}
+	return ids
 }
 
 // partsOf reads a conversation as such parts, and returns the receipts and news
 // that stand between them.
 func partsOf(talk *store.Talk) (parts []*talkPart, aside []store.TalkLine) {
 	turns, wrote, heard := map[domain.MessageID]*store.TalkTurn{}, map[domain.MessageID]domain.MessageID{}, map[domain.MessageID]domain.MessageID{}
+	by := map[domain.MessageID][]domain.SessionID{}
 	for i, t := range talk.Turns {
-		turns[t.Input], wrote[t.Reply] = &talk.Turns[i], t.Input
+		turns[t.Input], wrote[t.Reply], by[t.Input] = &talk.Turns[i], t.Input, append(by[t.Input], t.Session)
 		for _, m := range t.Heard {
 			heard[m] = t.Input
 		}
 	}
 	at, in := map[domain.MessageID]*talkStep{}, map[domain.MessageID]*talkPart{}
 	var cur *talkPart
-	var run *talkStep // the last one that an executor had
+	var runs []*talkStep // those that an executor had
 	var ended time.Time
+	// A lost device may still say something when the next turn has begun elsewhere.
+	of := func(l store.TalkLine) *talkStep {
+		for _, s := range slices.Backward(runs) {
+			if slices.Contains(by[s.input], l.Session) && !s.from.After(l.At) {
+				return s
+			}
+		}
+		if len(runs) == 0 {
+			return nil
+		}
+		return runs[len(runs)-1]
+	}
 	for i := range talk.Lines {
 		l := talk.Lines[i]
 		switch {
@@ -139,7 +174,7 @@ func partsOf(talk *store.Talk) (parts []*talkPart, aside []store.TalkLine) {
 				cur.steps = append(cur.steps, step)
 				at[input], in[input] = step, cur
 				if step.turn != nil {
-					run = step
+					runs = append(runs, step)
 				}
 			}
 			if p := in[input]; his {
@@ -159,7 +194,7 @@ func partsOf(talk *store.Talk) (parts []*talkPart, aside []store.TalkLine) {
 		default:
 			step := at[wrote[l.ID]]
 			if step == nil && l.Session != "" {
-				step = run
+				step = of(l)
 			}
 			if step == nil && cur != nil {
 				step = cur.steps[len(cur.steps)-1]
@@ -170,6 +205,7 @@ func partsOf(talk *store.Talk) (parts []*talkPart, aside []store.TalkLine) {
 			switch {
 			case step == nil || l.Gone:
 			case l.Kind == "assistant":
+				step.wrote = append(step.wrote, l)
 				step.answer, step.broke = &talk.Lines[i], nil
 			default:
 				step.broke = &talk.Lines[i]
@@ -302,7 +338,7 @@ func (b *timeline) ends(talk *store.Talk, steps []*talkStep, said []store.TalkLi
 			row.ID = string(row.line.ID) + endOf
 		}
 		if step.answer != nil {
-			row.line, row.ID, row.Half = *step.answer, string(step.answer.ID), step.answer.Half
+			row.line, row.ID, row.Half, row.before = *step.answer, string(step.answer.ID), step.answer.Half, step.before(said)
 		}
 		switch {
 		case state == "queued" || state == "running" || state == "owner":
@@ -459,6 +495,7 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 		case "answer":
 			if r.step.answer != nil {
 				fits(r, text)
+				r.More = r.More || len(r.before) > 0
 			} else {
 				r.Text = r.step.told
 			}
@@ -488,11 +525,14 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 
 // took is when a turn was at work on what it ended with.
 func (r *timelineRow) took() store.Stretch {
-	to := r.At
+	from, to := r.step.from, r.At
+	if since := r.step.since(r.said); since.After(from) {
+		from = since
+	}
 	if (r.Half || r.Kind == "failed") && r.step.turn.Ended.After(to) {
 		to = r.step.turn.Ended // the words of an answer that broke off are older
 	}
-	return store.NewStretch(r.line.ID, r.Thread.ID, r.step.from, to)
+	return store.NewStretch(r.line.ID, r.Thread.ID, from, to)
 }
 
 // fits shows a message as far as there is room for it.
@@ -750,6 +790,7 @@ var errNotOnTimeline = errors.New("not on the timeline")
 type timelineWholeView struct {
 	ID        domain.MessageID `json:"id"`
 	Session   domain.SessionID `json:"session_id,omitempty"`
+	Before    []saidShort      `json:"before,omitempty"` // what the same turn had answered until then
 	Text      string           `json:"text"`
 	Truncated bool             `json:"truncated"`
 	ToolRuns  []ToolRunSummary `json:"tool_runs"`
@@ -771,31 +812,46 @@ func timelineWhole(ctx context.Context, h *Hub, id string) (timelineWholeView, e
 	if err != nil {
 		return view, err
 	}
-	talk := b.talks[m.ThreadID]
-	if !ok || m.Recalled || talk == nil {
+	row := b.row(m.ThreadID, id)
+	if !ok || m.Recalled || row == nil {
 		return view, errNotOnTimeline
 	}
 	if string(at) == id {
+		if words, err = h.store.Words(ctx, row.before, 0); err != nil {
+			return view, err
+		}
 		whole := []domain.Message{m}
+		for _, id := range row.before {
+			if m := words[id]; strings.TrimSpace(m.Content) != "" {
+				whole = append(whole, m)
+			}
+		}
 		restoreAnswers(ctx, h, whole)
 		view.Session, view.Text, view.Truncated = m.SessionID, whole[0].Content, whole[0].Truncated
-	}
-	for _, r := range b.rows[talk.ID] {
-		for _, r := range r {
-			if r.step == nil || r.ID != id && r.Wrote != at {
-				continue
-			}
-			if r.step.turn == nil {
-				return view, nil
-			}
-			runs, err := h.store.StepsFor(ctx, r.took(), 200)
-			if err != nil {
-				return view, err
-			}
-			h.restorePublicProgress(ctx, runs)
-			view.ToolRuns = toolRunsShown(runs)
-			return view, nil
+		for _, m := range whole[1:] {
+			view.Before, view.Truncated = append(view.Before, saidShort{m.ID, m.Content}), view.Truncated || m.Truncated
 		}
 	}
+	if row.step == nil || row.step.turn == nil {
+		return view, nil
+	}
+	runs, err := h.store.StepsFor(ctx, row.took(), 200)
+	if err != nil {
+		return view, err
+	}
+	h.restorePublicProgress(ctx, runs)
+	view.ToolRuns = toolRunsShown(runs)
 	return view, nil
+}
+
+// row finds one by its number, or by that of what was written before it broke off.
+func (b *timeline) row(in domain.ThreadID, id string) *timelineRow {
+	for _, here := range b.rows[in] {
+		for _, r := range here {
+			if r.ID == id || r.Wrote != "" && string(r.Wrote) == id {
+				return r
+			}
+		}
+	}
+	return nil
 }

@@ -112,6 +112,23 @@ func TestTimelineHasEveryEntry(t *testing.T) {
 	if first.Route == nil || first.Route.Why != "新开一条对话" || !first.Route.Movable || later.Route.Why != "接着最近一条对话" || later.Thread.ID != res.ThreadID || later.Thread.Title != rows[2].Thread.Title {
 		t.Errorf("%+v %+v", first.Route, later)
 	}
+	// The others are not to be had one by one either.
+	on, elsewhere := len(rows)/2, 0
+	for _, th := range everyThread(t, h) {
+		for _, m := range messagesIn(t, h, th.ID) {
+			if m.SenderType == "assistant" && !slices.ContainsFunc(rows, func(r *timelineRow) bool { return r.ID == string(m.ID) }) {
+				elsewhere++
+				if w := webCall(t, h, "GET", "/api/v1/timeline/"+string(m.ID), nil, viaLocal); w.Code != http.StatusNotFound {
+					t.Errorf("%q is there: %d %s", m.Content, w.Code, w.Body)
+				}
+			} else if m.SenderType == "assistant" {
+				on--
+			}
+		}
+	}
+	if on != 0 || elsewhere < 3 {
+		t.Errorf("looked at %d others, %d are missing", elsewhere, on)
+	}
 	if w := webCall(t, h, "GET", "/api/v1/timeline", nil, noOwner); w.Code != http.StatusForbidden {
 		t.Errorf("anybody reads it: %d %s", w.Code, w.Body)
 	}
@@ -197,6 +214,9 @@ func TestTimelineFollowsWhatHeTakesBackAndMoves(t *testing.T) {
 	_, moved, body := move(t, h, routeOf(t, h, letter.ThreadID, "另写一封给物业"), "")
 	if moved.ThreadID == "" {
 		t.Fatal(body)
+	}
+	if w := webCall(t, h, "GET", "/api/v1/timeline/"+rows[len(rows)-1].ID, nil, viaLocal); w.Code != http.StatusNotFound {
+		t.Errorf("what was answered here to a sentence he moved: %d %s", w.Code, w.Body)
 	}
 	mac.answers(mac.dispatched(5), "单独写了一封")
 	rows = wantTimeline(t, h, "飞书：整理手册 [done]", "答：手册分三章 ← 整理手册", "网页：给邻居写封信 [done]", "答：信写好了 ← 给邻居写封信",
