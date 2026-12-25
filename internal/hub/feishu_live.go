@@ -522,7 +522,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 	if t.showProcess {
 		t.mu.Lock()
 		t.openingCard = true
-		initSnap := t.snap
+		initSnap := cloneTurnSnapshot(t.snap)
 		initSnap.Elapsed = m.hub.now().Sub(t.startedAt)
 		initOpts := t.opts
 		sess := t.cardSess
