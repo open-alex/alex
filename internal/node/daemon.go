@@ -900,7 +900,9 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			scopes = append(scopes, d.theirs(p.SessionID)) // for good: a program that runs on only knows those it began with
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath})
 		}
-		where = tellWhere(p, cwd, owners, since)
+		if where = tellWhere(p, cwd, owners, since); worktreePath != "" {
+			where += d.tellChecked(own)
+		}
 		if isGit || worktreePath != "" {
 			if err := d.changesEnd(ctx, p.SessionID, true); err != nil {
 				Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, p.SessionID, err)
