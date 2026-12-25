@@ -23,8 +23,8 @@ type question struct {
 	answer  chan bool
 }
 
-// claudeAsks reports whether a turn can put its steps to the owner. A granted
-// device starts Claude in --safe-mode, which loads no server to ask through.
+// claudeAsks reports whether a turn can put its steps to the owner. On a granted
+// device Claude has only tools that it may use without asking.
 func claudeAsks(req protocol.AdapterStartRequest) bool {
 	mode := NormalizePermissionMode(req.PermissionMode)
 	return req.Grant == nil && !req.OneShot && (mode == domain.PermDefault || mode == domain.PermAuto)

@@ -175,10 +175,13 @@ func claudePermissionArgs(req protocol.AdapterStartRequest) []string {
 	if req.Grant == nil {
 		return TranslatePermission(domain.HarnessCC, NormalizePermissionMode(req.PermissionMode)).NativeArgs
 	}
-	tools, native := "Read,Glob,Grep", "plan"
-	if claudeEdits(req) {
+	tools, native := "Read,Glob,Grep", "default" // it refuses what is not named, and there is nobody to ask
+	switch {
+	case claudeEdits(req):
 		tools += ",Edit,Write"
 		native = "acceptEdits"
+	case req.OneShot || NormalizePermissionMode(req.PermissionMode) == domain.PermPlan:
+		native = "plan"
 	}
 	if req.OneShot {
 		tools = ""
