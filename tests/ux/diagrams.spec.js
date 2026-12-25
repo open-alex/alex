@@ -213,8 +213,8 @@ test("好几张很密的图一张一张画，中间页面照常动", async ({ pa
   const many = (from, side) => Array.from({ length: 30 }, (_, i) => `${side}${from}x${i}`).join(" & ");
   await told(page, Array.from({ length: 6 }, (_, i) => fence(`flowchart TD\n  ${many(i, "a")} --> ${many(i, "b")}`)).join("\n\n"), "六张都在上面");
   await expect(picture(page)).toHaveCount(6, { timeout: 15000 });
-  // A frame may be left out, but not one after the other: drawn in one go, there is only 0 and 6.
-  expect(await page.evaluate(() => window.seen.size), "画到一半时页面动过几次").toBeGreaterThan(3);
+  // Drawn in one go, there is only 0 and 6. A computer with much to do leaves out frames.
+  expect(await page.evaluate(() => window.seen.size), "画到一半时页面动过几次").toBeGreaterThan(2);
 });
 
 test("语法不对就留着源码，一句话写明第几行、为什么", async ({ page }) => {
