@@ -834,6 +834,22 @@ export interface ProgressItem {
   checking?: boolean;
   /** Whether Feishu has it too. Only for what waits for the owner, and only with Feishu set up. */
   notice?: { text: string; at?: string; failed?: boolean };
+  /** A question from a group that is up to the owner. */
+  group_ask?: GroupAsk;
+}
+
+export interface GroupAsk {
+  id: string;
+  /** "unsure" would not post its draft, "failed" could not answer. */
+  state: "unsure" | "failed";
+  group?: string;
+  /** What the bot is called. */
+  by: string;
+  question: string;
+  why?: string;
+  draft?: string;
+  /** What kept the draft out of the group. */
+  found?: { kind: "secret" | "privacy" | "runtime" | "context" | "code"; text: string }[];
 }
 
 /** 批准先来的在上，新来的排在后面，不挤到正要按的那一条上面。 */
@@ -1374,6 +1390,11 @@ export const api = {
   /** 没做完的那一轮已经看过了，不再列在“等你”里。之后再失败会重新出现。 */
   seen: (message_id: string) =>
     reqJSON<unknown>("/api/v1/progress/seen", { method: "POST", headers: webHeaders, body: JSON.stringify({ message_id }), ...soon() }),
+  /** 本人定下来往群里发的话，发到了才算。 */
+  answerAsk: (id: string, text: string) =>
+    reqJSON<unknown>(`/api/v1/groups/asks/${encodeURIComponent(id)}/answer`, { method: "POST", headers: webHeaders, body: JSON.stringify({ text }) }),
+  settleAsk: (id: string, how: "dismiss" | "retry") =>
+    reqJSON<unknown>(`/api/v1/groups/asks/${encodeURIComponent(id)}/${how}`, { method: "POST", headers: webHeaders, ...soon() }),
   missions: () => api.missionPage("", "").then((r) => r.missions ?? []),
   /** q is looked for in titles, goals and numbers. */
   missionPage: (q: string, before: string, signal?: AbortSignal) =>

@@ -1,0 +1,130 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { decider, useDecider } from "./decider.js";
+import { test, expect, capture } from "./fixture.js";
+
+const feishu = "/api/v1/channels/feishu/";
+
+/** 飞书的替身，机器人往群里说的话都收在 said 里。 */
+async function group(request) {
+  const said = [];
+  const mock = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    if (req.method === "POST") said.push(raw);
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(req.url.startsWith("/im/v1/chats") ? { items: [{ chat_id: "oc_ops", name: "发布值班" }] } : { messages: [] }));
+  }).listen(0, "127.0.0.1");
+  await once(mock, "listening");
+  const judge = await decider({}, undefined, {}, {}, [], ["住院"]);
+  await useDecider(request, judge);
+  const saved = await request.put(feishu + "config", {
+    data: { mode: "http", base_url: "http://127.0.0.1:" + mock.address().port, default_tier: "workhorse", display_name: "回归机器人", allowed_chat_ids: ["oc_ops"] },
+  });
+  expect(saved.ok()).toBeTruthy();
+  let n = 0;
+  return {
+    said,
+    asks: async (text) => {
+      const res = await request.post(feishu + "webhook", {
+        data: { chat_id: "oc_ops", chat_type: "group", sender_id: "ou_colleague", is_mention: true, msg_type: "text", message_id: "om_" + ++n, text },
+      });
+      expect(res.ok()).toBeTruthy();
+    },
+    close: () => { mock.closeAllConnections(); mock.close(); judge.close(); },
+  };
+}
+
+const waiting = async (request) => (await (await request.get("/api/v1/progress")).json()).owner.filter((it) => it.group_ask);
+const fits = async (page) =>
+  expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+
+for (const width of [390, 1440]) {
+  test(width + "px 没把握的草稿不进群，在“等你”里照着发、改了再发、不回", async ({ page, request }) => {
+    test.setTimeout(60_000);
+    const g = await group(request);
+    try {
+      await g.asks("这个找谁 [FAKE:SAY:秦悠住院了，先找林岚]");
+      await expect.poll(async () => (await waiting(request)).length, { timeout: 20_000 }).toBe(1);
+      await expect.poll(() => g.said.join()).toContain("请本人看一下");
+      expect(g.said.join()).not.toContain("住院");
+
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/");
+      const row = page.locator("[data-owner-card] [data-group-ask]");
+      await expect(row).toContainText("发布值班");
+      await expect(row).toContainText("这个找谁");
+      await expect(row).toContainText("个人的事");
+      await expect(row.locator("[data-draft]")).toHaveText("秦悠住院了，先找林岚");
+      await capture(page, "unsure-home");
+      await fits(page);
+      await page.goto("/progress?show=owner");
+      const card = page.locator("[data-progress-lane=owner] [data-group-ask]");
+      await expect(card).toBeVisible();
+      await capture(page, "unsure-progress");
+      await fits(page);
+
+      // 写了一半关掉，再打开还在，刷新也在。
+      await card.getByRole("button", { name: "改了再发" }).click();
+      const words = page.getByLabel("发到群里的话");
+      await expect(words).toHaveValue("秦悠住院了，先找林岚");
+      await words.fill("先找林岚");
+      await page.getByRole("button", { name: "返回" }).click();
+      await page.reload();
+      await card.getByRole("button", { name: "改了再发" }).click();
+      await expect(words).toHaveValue("先找林岚");
+      await expect(words).toBeInViewport();
+      await expect(page.getByRole("dialog")).toHaveCSS("opacity", "1");
+      await capture(page, "unsure-dialog");
+      await page.getByRole("button", { name: "发到群里" }).click();
+      await expect(page.getByText("已发到「发布值班」")).toBeVisible();
+      await expect(card).toHaveCount(0);
+      expect(g.said.filter((raw) => raw.includes("先找林岚"))).toHaveLength(1);
+      expect(g.said.join()).not.toContain("住院");
+
+      await g.asks("他什么时候回来 [FAKE:SAY:住院的人下周回来]");
+      await expect(card).toContainText("他什么时候回来", { timeout: 20_000 });
+      await card.getByRole("button", { name: "照这个发" }).click();
+      await expect(card).toHaveCount(0);
+      expect(g.said.filter((raw) => raw.includes("住院的人下周回来"))).toHaveLength(1);
+
+      await g.asks("还有谁 [FAKE:SAY:还有一位也住院了]");
+      await expect(card).toContainText("还有谁", { timeout: 20_000 });
+      const before = g.said.length;
+      await card.getByRole("button", { name: "不回" }).click();
+      await expect(card).toHaveCount(0);
+      await page.reload();
+      await expect(page.locator("[data-progress-board]")).toBeVisible();
+      await expect(card).toHaveCount(0);
+      expect(g.said).toHaveLength(before);
+    } finally {
+      g.close();
+    }
+  });
+}
+
+test("没答上的在“等你”里写着原因，再试一次就答到群里", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const g = await group(request);
+  try {
+    await g.asks("发到哪一步了 [FAKE:FAIL:auth_invalid:0:本机没有登录]");
+    await expect.poll(() => g.said.join(), { timeout: 20_000 }).toContain("现在答不了");
+    expect(g.said.join()).not.toContain("没有登录");
+    await page.goto("/progress?show=owner");
+    const card = page.locator("[data-progress-lane=owner] [data-group-ask]");
+    await expect(card).toContainText("没答上");
+    await expect(card).toContainText("本机没有登录");
+    await expect(card.getByRole("button", { name: "照这个发" })).toHaveCount(0);
+    await capture(page, "failed");
+    await card.getByRole("button", { name: "再试一次" }).click();
+    await expect.poll(() => g.said.filter((raw) => raw.includes("现在答不了")).length, { timeout: 20_000 }).toBe(2);
+    await expect(card).toHaveCount(1); // 又没答上，重新列出来
+    await card.getByRole("button", { name: "我来回" }).click();
+    await page.getByLabel("发到群里的话").fill("发到第二批了");
+    await page.getByRole("button", { name: "发到群里" }).click();
+    await expect(card).toHaveCount(0);
+    expect(g.said.filter((raw) => raw.includes("发到第二批了"))).toHaveLength(1);
+  } finally {
+    g.close();
+  }
+});

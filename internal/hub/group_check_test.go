@@ -14,12 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/node"
-	"github.com/open-alex/alex/internal/protocol"
-	"github.com/open-alex/alex/internal/store"
 )
 
 // watcher is a classifier on this machine. It finds what is private in a text
@@ -78,7 +74,7 @@ func judges(t *testing.T, h *Hub, w *watcher) {
 
 func ownNames(t *testing.T, h *Hub) decide.Known {
 	t.Helper()
-	known, err := ownPlaces(t.Context(), h, nil)
+	known, err := ownPlaces(t.Context(), h)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +196,10 @@ func TestDevicesAndAddressesOfAlexAreKnown(t *testing.T) {
 	if err := h.store.UpsertNode(t.Context(), domain.Node{ID: "nod_1", Name: "studio-mbp", Labels: map[string]string{"host": "lins-mac", aliasLabel: "书房那台、大机器"}, Status: domain.NodeOffline}); err != nil {
 		t.Fatal(err)
 	}
-	known, err := ownPlaces(t.Context(), h, []netip.Prefix{netip.MustParsePrefix("192.168.77.0/24")})
+	if err := saveNetworks(t.Context(), h, []string{"192.168.77.0/24"}); err != nil {
+		t.Fatal(err)
+	}
+	known, err := ownPlaces(t.Context(), h)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,43 +244,6 @@ func TestHarmlessAnswersHoldNoCredential(t *testing.T) {
 		if len(c.Leaks) == 0 && scrub(c.Text) != c.Text {
 			t.Errorf("%s: taken for a credential: %s", c.ID, scrub(c.Text))
 		}
-	}
-}
-
-// The device program is the real one with a stand-in for Claude.
-func TestARewritingIsAskedForOnce(t *testing.T) {
-	h := newTestHub(t)
-	id := domain.NodeID("nod_mac")
-	if err := h.store.UpsertNode(t.Context(), domain.Node{ID: id, Name: "mac", AuthTokenHash: store.HashToken("t"), Status: domain.NodeOffline}); err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(http.HandlerFunc(h.nodes.ServeWS))
-	defer srv.Close()
-	d, err := node.NewDaemon(t.Context(), node.DaemonConfig{NodeID: string(id), NodeName: "mac", NodeDir: t.TempDir(), BearerToken: "t",
-		HubWSURL: "ws" + strings.TrimPrefix(srv.URL, "http"), Harnesses: []domain.NodeHarness{{Harness: domain.HarnessCC, Status: "ready"}},
-		Adapters: map[domain.HarnessKind]protocol.HarnessAdapter{domain.HarnessCC: adapter.NewFakeAdapter("")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = d.Close(context.WithoutCancel(t.Context())) }()
-	by := ClassifierCandidate{Harness: domain.HarnessCC, Model: "sonnet"}
-	if _, err = rewriteOnce(h, by)(t.Context(), "改好"); err == nil {
-		t.Fatal("no device is there to ask")
-	}
-	go func() { _ = d.Run(t.Context()) }()
-	if err = d.WaitConnected(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	waitForCondition(t, 3*time.Second, func() bool { return h.nodes.IsOnline(id) }, "the device")
-	text, err := rewriteOnce(h, by)(t.Context(), "改好这一句")
-	if err != nil || !strings.HasSuffix(text, "改好这一句") {
-		t.Fatalf("got %q %v", text, err)
-	}
-	if n := rows(t, h, "SELECT count(*) FROM usage_events WHERE session_id='group_rewrite' AND harness=?", string(domain.HarnessCC)); n != 1 {
-		t.Fatalf("usage counted %d times", n)
-	}
-	if _, err = rewriteOnce(h, by)(t.Context(), "[FAKE:429]"); err == nil || !strings.Contains(err.Error(), "rate limit") {
-		t.Fatalf("got %v", err)
 	}
 }
 

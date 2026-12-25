@@ -105,6 +105,16 @@ func (s *Store) JoinGroup(ctx context.Context, g domain.Group) (domain.Group, er
 	return s.GetGroup(ctx, g.Bot, g.ChatID)
 }
 
+// NameGroups keeps what groups are called now.
+func (s *Store) NameGroups(ctx context.Context, bot string, names map[string]string) error {
+	for chat, name := range names {
+		if _, err := s.writer.ExecContext(ctx, `UPDATE feishu_groups SET name=?1 WHERE bot=?2 AND chat_id=?3 AND name<>?1 AND ?1<>''`, name, bot, chat); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // GreetGroup reports false if the group has been greeted already.
 func (s *Store) GreetGroup(ctx context.Context, bot, chat string, at time.Time) (bool, error) {
 	return changed(s.writer.ExecContext(ctx, `UPDATE feishu_groups SET greeted_at=? WHERE bot=? AND chat_id=? AND greeted_at=''`, timeText(at), bot, chat))
@@ -198,9 +208,17 @@ func (s *Store) OpenAsks(ctx context.Context) ([]domain.GroupAsk, error) {
 	return s.readAsks(ctx, `WHERE state IN ('waiting','working') ORDER BY created_at, rowid`)
 }
 
-// AsksForOwner lists what he has to see to, the newest first.
-func (s *Store) AsksForOwner(ctx context.Context) ([]domain.GroupAsk, error) {
-	return s.readAsks(ctx, `WHERE state IN ('unsure','failed') ORDER BY ended_at DESC, rowid DESC`)
+// AsksForOwner lists what he has to see to since a time, the newest first.
+func (s *Store) AsksForOwner(ctx context.Context, since time.Time) ([]domain.GroupAsk, error) {
+	return s.readAsks(ctx, `WHERE state IN ('unsure','failed') AND ended_at>=? ORDER BY ended_at DESC, rowid DESC`, timeText(since))
+}
+
+// HeldBack tells whether a session knows of an answer that the group did not get
+// as it was written, or of a question that was taken back.
+func (s *Store) HeldBack(ctx context.Context, session domain.SessionID) (held bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM group_asks a WHERE a.session_id=? AND a.state NOT IN ('waiting','working')
+ AND (a.state<>'answered' OR EXISTS(SELECT 1 FROM egress_checks c WHERE c.ask_id=a.id AND c.came_to<>'cleared')))`, session).Scan(&held)
+	return held, err
 }
 
 // AsksIn lists what was asked in a group last, the newest first.

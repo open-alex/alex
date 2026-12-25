@@ -182,6 +182,29 @@ func profileChoices(ctx context.Context, h *Hub) (domain.ProfileContent, error) 
 	return c, err
 }
 
+// answerPage writes what came of a request of the owner's page. gone is for what
+// it was about and what is not there any more.
+func answerPage(w http.ResponseWriter, out any, err error, gone string) {
+	var bad *json.SyntaxError
+	var tooBig *http.MaxBytesError
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, out)
+	case errors.Is(err, sql.ErrNoRows):
+		http.Error(w, gone, http.StatusNotFound)
+	case errors.Is(err, store.ErrProfileChanged):
+		http.Error(w, err.Error(), http.StatusConflict)
+	case say.Ours(err):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.As(err, &tooBig):
+		http.Error(w, errTooLong.Error(), http.StatusBadRequest)
+	case errors.As(err, &bad):
+		http.Error(w, "invalid json", http.StatusBadRequest)
+	default:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
 func profileRoutes(h *Hub, mux *http.ServeMux) {
 	// Whatever a request did, the answer is the list as it is now.
 	handle := func(pattern string, do func(r *http.Request, id string) (any, error)) {
@@ -197,24 +220,7 @@ func profileRoutes(h *Hub, mux *http.ServeMux) {
 				out, err = viewProfiles(r.Context(), h)
 				h.bus.Publish("profile.updated", map[string]any{"profile_id": r.PathValue("id")})
 			}
-			var bad *json.SyntaxError
-			var tooBig *http.MaxBytesError
-			switch {
-			case err == nil:
-				writeJSON(w, http.StatusOK, out)
-			case errors.Is(err, sql.ErrNoRows):
-				http.Error(w, say.T("这份 profile 或这一版不在了，请刷新"), http.StatusNotFound)
-			case errors.Is(err, store.ErrProfileChanged):
-				http.Error(w, err.Error(), http.StatusConflict)
-			case say.Ours(err):
-				http.Error(w, err.Error(), http.StatusBadRequest)
-			case errors.As(err, &tooBig):
-				http.Error(w, errTooLong.Error(), http.StatusBadRequest)
-			case errors.As(err, &bad):
-				http.Error(w, "invalid json", http.StatusBadRequest)
-			default:
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-			}
+			answerPage(w, out, err, say.T("这份 profile 或这一版不在了，请刷新"))
 		})
 	}
 	handle("GET /api/v1/profiles", func(r *http.Request, _ string) (any, error) {

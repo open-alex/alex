@@ -1592,6 +1592,7 @@ func routes(h *Hub) *http.ServeMux {
 	triggerRoutes(h, mux)
 	feishuRoutes(h, mux)
 	profileRoutes(h, mux)
+	groupRoutes(h, mux)
 
 	threadHandlers(h, mux)
 

@@ -7,6 +7,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "feishu.updated": ["feishu", "feishuStatus", "status", "threads", "profiles"],
   "feishu.status": ["feishu", "feishuStatus", "status", "threads", "profiles"],
   "profile.updated": ["profiles"],
+  "group.updated": ["progress", "groups", "status"],
   "feishu.inbound": ["feishu", "feishuStatus", "status", "threads"],
   "thread.updated": ["threads", "thread", "status", "triggers"],
   "session.started": ["threads", "thread", "status", "triggers"],

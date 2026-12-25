@@ -75,7 +75,7 @@ func TestAQuestionMovesOnlyFromWhereItStands(t *testing.T) {
 	if moved, err := st.MoveAsk(ctx, first, domain.AskWaiting, domain.AskWorking); !moved || err != nil {
 		t.Fatal(err)
 	}
-	if mine, err := st.AsksForOwner(ctx); err != nil || len(mine) != 1 || mine[0].Draft != "稿" || mine[0].Found[0].Text != "句" || mine[0].Tokens != 7 || !mine[0].EndedAt.Equal(now) {
+	if mine, err := st.AsksForOwner(ctx, now); err != nil || len(mine) != 1 || mine[0].Draft != "稿" || mine[0].Found[0].Text != "句" || mine[0].Tokens != 7 || !mine[0].EndedAt.Equal(now) {
 		t.Fatalf("%+v %v", mine, err)
 	}
 	if open, err := st.WithdrawAsk(ctx, first.ID, now); !open || err != nil {

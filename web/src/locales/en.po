@@ -88,6 +88,7 @@ msgstr "---\n"
 "Check the acceptance records first."
 
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/OwnerList.tsx
 msgid "、"
 msgstr ", "
 
@@ -216,6 +217,12 @@ msgstr "{0} · view directories and branches"
 #: src/pages/ProfileSources.tsx
 msgid "{0} · 第 {1} 行 · {2} · {3}"
 msgstr "{0} · line {1} · {2} · {3}"
+
+#. placeholder {0}: ask.by
+#. placeholder {1}: ask.group
+#: src/components/OwnerList.tsx
+msgid "{0} · 群「{1}」"
+msgstr "{0} · group “{1}”"
 
 #. placeholder {0}: tier.name
 #: src/components/chat/ModelNodePopover.tsx
@@ -1188,6 +1195,14 @@ msgstr "This cannot be undone. It removes only this version from the trash and f
 msgid "不可用"
 msgstr "Unavailable"
 
+#: src/components/OwnerList.tsx
+msgid "不回"
+msgstr "Do not answer"
+
+#: src/components/OwnerList.tsx
+msgid "不回了"
+msgstr "Not answered"
+
 #: src/pages/ChannelsPage.tsx
 msgid "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 msgstr "If you leave this empty, the bot ignores everyone. If you don’t know your ID, save first, send the bot a direct message, then come back to the Channels page and select “This is me”."
@@ -1257,6 +1272,10 @@ msgstr "Personal"
 #: src/pages/SettingsPage.tsx
 msgid "个人档案"
 msgstr "Profile"
+
+#: src/components/OwnerList.tsx
+msgid "个人的事"
+msgstr "somebody’s private matters"
 
 #: src/pages/SettingsPage.tsx
 msgid "个人设置暂不可用"
@@ -1599,6 +1618,10 @@ msgstr "Code details"
 msgid "以后不再运行。它跑过的对话都还在。"
 msgstr "It will not run again. Its chats are kept."
 
+#: src/components/OwnerAsk.tsx
+msgid "以机器人的名义发在他那句下面。你定的不再检查，只拦密钥和口令。"
+msgstr "Posted by the bot below the question. What you decide is not checked again, only credentials are held back."
+
 #: src/pages/MissionsPage.tsx
 msgid "任务"
 msgstr "Tasks"
@@ -1707,6 +1730,10 @@ msgstr "While you were writing, this stopped waiting for you."
 msgid "你写的时候这件事有了变化。"
 msgstr "This changed while you were writing."
 
+#: src/components/OwnerList.tsx
+msgid "你在别处说的、打算的事"
+msgstr "what you said or plan elsewhere"
+
 #: src/pages/ProfileBot.tsx
 msgid "你在飞书里取消了。"
 msgstr "You cancelled in Feishu."
@@ -1773,6 +1800,10 @@ msgstr "The same place has changed in your directory too. This conversation has 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "你的目录里也改过，改的不是同一处，会合到一起："
 msgstr "These have changed in your directory too, but in other places. Both changes are kept:"
+
+#: src/components/OwnerList.tsx
+msgid "你的设备和 Alex 怎么跑的"
+msgstr "your devices and how Alex runs"
 
 #: src/components/chat/ModelRefused.tsx
 msgid "你的账号在 {name} 里用不了「{model}」这个模型，这一轮没有做。"
@@ -2456,6 +2487,10 @@ msgstr "Confirm again"
 msgid "再等多久"
 msgstr "Extend wait"
 
+#: src/components/OwnerList.tsx
+msgid "再试一次"
+msgstr "Try again"
+
 #: src/pages/AutomationsPage.tsx
 msgid "最强推理"
 msgstr "Strongest"
@@ -2996,6 +3031,14 @@ msgstr "Two-model summaries and pinned items are written to the profile first. O
 msgid "反对"
 msgstr "Against"
 
+#: src/components/OwnerAsk.tsx
+msgid "发到群里"
+msgstr "Post to the group"
+
+#: src/components/OwnerAsk.tsx
+msgid "发到群里的话"
+msgstr "What to post"
+
 #: src/components/TriggerDrawer.tsx
 msgid "发到飞书私聊"
 msgstr "My Feishu chat"
@@ -3507,6 +3550,10 @@ msgstr "Back to the list"
 msgid "回到对话"
 msgstr "Back to the chat"
 
+#: src/components/OwnerList.tsx
+msgid "回到群里"
+msgstr "Answer in the group"
+
 #: src/pages/KnowledgePage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "回收区"
@@ -3933,6 +3980,10 @@ msgstr "Keys are stored encrypted on the computer Alex runs on"
 msgid "密钥已加密保存，正在连接飞书。"
 msgstr "The keys are stored encrypted. Connecting to Feishu."
 
+#: src/components/OwnerList.tsx
+msgid "密钥或口令"
+msgstr "a credential"
+
 #. placeholder {0}: maskSecretId(status.owner_open_id)
 #: src/pages/FeishuAccess.tsx
 msgid "对方的账号和填着的 <0>{0}</0> 对不上。换过机器人或接法以后，你的账号编号也会变。"
@@ -4334,6 +4385,16 @@ msgstr "Refreshed the catalogs of {ok}/{total} online devices"
 #: src/pages/ChannelsPage.tsx
 msgid "已加密保存，留空就不改"
 msgstr "Stored encrypted. Leave empty to keep it"
+
+#. placeholder {0}: ask.group
+#: src/components/OwnerList.tsx
+msgid "已发到「{0}」"
+msgstr "Posted to “{0}”"
+
+#: src/components/OwnerAsk.tsx
+#: src/components/OwnerList.tsx
+msgid "已发到群里"
+msgstr "Posted to the group"
 
 #: src/components/WaitContext.tsx
 msgid "已取消"
@@ -4774,6 +4835,14 @@ msgstr "Paired · connecting"
 msgid "已配置"
 msgstr "Configured"
 
+#: src/components/OwnerList.tsx
+msgid "已重新去答"
+msgstr "Trying again"
+
+#: src/components/OwnerList.tsx
+msgid "已重新去答，答好会直接发到群里"
+msgstr "Trying again. The answer goes straight to the group"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "已驳回，原记忆保留"
 msgstr "Dismissed; the original memory is kept"
@@ -5142,6 +5211,10 @@ msgstr "Success"
 #: src/shell/CommandPalette.tsx
 msgid "我"
 msgstr "Me"
+
+#: src/components/OwnerList.tsx
+msgid "我来回"
+msgstr "Write an answer"
 
 #: src/pages/SettingsPage.tsx
 msgid "我的称呼"
@@ -5552,6 +5625,10 @@ msgstr "Guard OK"
 #: src/pages/ProfileSources.tsx
 msgid "拒绝"
 msgstr "Deny"
+
+#: src/components/OwnerList.tsx
+msgid "拿不准"
+msgstr "Not sure"
 
 #: src/components/models/modelUtils.ts
 msgid "持久"
@@ -6018,6 +6095,10 @@ msgstr "Hide result"
 #: src/pages/ChatPage.tsx
 msgid "收起输入框高度"
 msgstr "Make the input shorter"
+
+#: src/components/OwnerList.tsx
+msgid "改了再发"
+msgstr "Edit and post"
 
 #: src/pages/ChatPage.tsx
 msgid "改了重发"
@@ -6513,9 +6594,18 @@ msgstr "One item needs your decision"
 msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。"
 msgstr "With two or more devices, or any project, what you say inside a chat goes there too, to find out where you want it done. No other chat goes along. When what you say on the home page fits none of those 8, up to 4 older chats that share words with it are sent along and asked about once more."
 
+#: src/components/OwnerList.tsx
+msgid "有人只 @ 了它，没写别的"
+msgstr "Somebody only mentioned it"
+
 #: src/pages/FeishuAccess.tsx
 msgid "有人私聊机器人，它没有回答"
 msgstr "Someone sent the bot a direct message and it didn’t answer"
+
+#. placeholder {0}: ask.question
+#: src/components/OwnerList.tsx
+msgid "有人问：「{0}」"
+msgstr "Somebody asks: “{0}”"
 
 #: src/pages/ProfileSources.tsx
 msgid "有分歧"
@@ -7811,6 +7901,10 @@ msgstr "No reply yet, so it may not have arrived"
 msgid "没等到回音，还不知道交到没有。再按一次还是这一句，不会说两遍。"
 msgstr "No reply yet, so it may not have arrived. Pressing again sends the same message, never a second one."
 
+#: src/components/OwnerList.tsx
+msgid "没答上"
+msgstr "Not answered"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "没认出引用的是哪件"
 msgstr "Couldn’t tell what was quoted"
@@ -8051,6 +8145,10 @@ msgstr "Click a card to see whether it is paused after failures, and its full mo
 #: src/pages/NodesPage.tsx
 msgid "点击右上角「配对设备」生成 token 与接入命令。"
 msgstr "Click “Pair device” at the top right to generate a token and the connect command."
+
+#: src/components/OwnerList.tsx
+msgid "照这个发"
+msgstr "Post as it is"
 
 #: src/pages/SkillCard.tsx
 msgid "版本"
@@ -8545,6 +8643,10 @@ msgstr "Remove connection"
 #: src/pages/ConnectorCard.tsx
 msgid "移除连接并清除该连接的知识快照？"
 msgstr "Remove the connection and clear its knowledge snapshot?"
+
+#: src/components/OwnerList.tsx
+msgid "程序内部的细节"
+msgstr "details of the code"
 
 #: src/pages/InstructionCard.tsx
 msgid "空指令"
@@ -9108,6 +9210,15 @@ msgstr "Self-check"
 #: src/components/telemetry/BudgetCard.tsx
 msgid "花到每日上限时停下自动任务。Codex 和 Antigravity 不报价格，用多少都不计入花费，上限管不到它们。拿不到用量只提醒，不停"
 msgstr "Stops automatic work at the daily limit. Codex and Antigravity do not report prices, so what they use is not in the cost and the limit does not hold them back. Missing usage numbers are only pointed out"
+
+#: src/components/OwnerList.tsx
+msgid "草稿"
+msgstr "Draft"
+
+#. placeholder {0}: about.join(t`、`)
+#: src/components/OwnerList.tsx
+msgid "草稿没有发出去，里面可能带出{0}。"
+msgstr "The draft was not posted. It may give away {0}."
 
 #: src/pages/AppearanceCard.tsx
 msgid "菜单和按钮的字用浏览器的缩放来调。"
@@ -9949,6 +10060,10 @@ msgstr "The changes of this turn had been committed. That commit is still there,
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。"
 msgstr "Files you changed yourself while this turn ran are included, so please check. Files Git ignores are not recorded and will not be put back."
+
+#: src/components/OwnerList.tsx
+msgid "这一问不回了"
+msgstr "This question stays unanswered"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "这个安装包{packageHint}。在 Alex 那台电脑上运行 <0>make build-releases</0> 重新生成，再点「刷新令牌」就会换成新的。"

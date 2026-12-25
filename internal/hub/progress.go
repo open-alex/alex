@@ -37,6 +37,7 @@ type ProgressItem struct {
 	Unassigned bool                `json:"unassigned,omitempty"`
 	Notice     *PageNotice         `json:"notice,omitempty"`
 	Message    string              `json:"message_id,omitempty"` // whose failure it is, to say that the owner has seen it
+	GroupAsk   *groupAskView       `json:"group_ask,omitempty"`
 
 	// What it takes to close a goal that waits for the owner's word: the version
 	// of it he saw, and what he named as proof that it is done.
@@ -424,6 +425,11 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			p.Owner = append(p.Owner, f.ProgressItem)
 		}
 	}
+	asks, e := asksOnPage(ctx, h)
+	if e != nil {
+		return p, e
+	}
+	p.Owner = append(p.Owner, asks...)
 	sayWhatHolds(&p, missions)
 	// A request to go ahead holds up a turn right now, so it comes first.
 	slices.SortStableFunc(p.Owner, func(a, b ProgressItem) int {
@@ -670,6 +676,8 @@ func (p Progress) summaryText(link func(path string) string) string {
 					title = fmt.Sprintf("[%s](%s)", title, link("/missions/"+string(it.Mission)))
 				case it.Thread != "":
 					title = fmt.Sprintf("[%s](%s)", title, link("/c/"+string(it.Thread)))
+				case it.GroupAsk != nil:
+					title = fmt.Sprintf("[%s](%s)", title, link("/progress?show=owner"))
 				}
 			}
 			width := 52

@@ -37,6 +37,7 @@ var (
 // groupDesk answers what is asked in groups. The questions are in the database,
 // so that none is lost; this knows what is being worked on right now.
 type groupDesk struct {
+	his     sync.Mutex // while the owner decides about one of them
 	mu      sync.Mutex
 	stopped bool
 	jobs    map[string]*groupJob
@@ -112,8 +113,18 @@ func hearGroup(ctx context.Context, h *Hub, main domain.FeishuConfig, ev FeishuI
 		})
 		return "", nil
 	}
+	if group.Name == "" {
+		h.groups.aside(func() { nameGroups(context.WithoutCancel(ctx), h, a.Bot, time.Minute) })
+	}
 	h.groups.nextAsk(ctx, h)
 	return "", nil
+}
+
+// nameGroups asks Feishu what the groups of a bot are called now.
+func nameGroups(ctx context.Context, h *Hub, bot string, maxAge time.Duration) {
+	if err := h.store.NameGroups(ctx, bot, feishuGroupNames(ctx, h, bot, maxAge)); err != nil {
+		feishuLog("群名没存下来: %v", err)
+	}
 }
 
 // groupQuestion is what was said without the mention. Feishu puts a placeholder
@@ -163,7 +174,7 @@ func (d *groupDesk) nextAsk(ctx context.Context, h *Hub) {
 		if d.jobs[a.ID] != nil {
 			continue
 		}
-		if h.now().Sub(a.CreatedAt) > askTooOld {
+		if h.now().Sub(a.CreatedAt) > askTooOld && h.now().Sub(a.StartedAt) > askTooOld { // the owner may have had it tried again
 			a.State, a.Why, a.EndedAt = domain.AskFailed, say.T("Alex 没有开着，这条过了半天才看到，没有再回。"), h.now()
 			_, _ = h.store.MoveAsk(ctx, a, domain.AskWaiting, domain.AskWorking)
 			continue
@@ -312,7 +323,7 @@ func answerGroup(ctx context.Context, h *Hub, j *groupJob) {
 		a.State, a.Why = domain.AskFailed, err.Error()
 	case words == (decide.Cleared{}):
 		words, whom, mark = decide.NotSure(), j.cfg.OwnerOpenID, FeishuReactionStopped
-		a.State, a.Why, a.Draft, a.Found = domain.AskUnsure, errText(v.Err), v.Draft, findings(v.Found)
+		a.State, a.Why, a.Draft, a.Found = domain.AskUnsure, errText(v.Err), scrub(v.Draft), findings(v.Found)
 	}
 	post, err := postToGroup(ctx, j.client, whereAsked(a), words, whom, fmt.Sprint(a.ID, "-", a.Try))
 	switch {
@@ -322,7 +333,7 @@ func answerGroup(ctx context.Context, h *Hub, j *groupJob) {
 		a.State, a.Why = domain.AskStopped, say.T("飞书不让它在这个群里说话了，多半是已经不在群里。")
 	case err != nil:
 		mark = FeishuReactionFailed
-		a.State, a.Why, a.Draft = domain.AskFailed, say.T("答案没有送到群里：%s", err.Error()), cmp.Or(a.Draft, v.Draft)
+		a.State, a.Why, a.Draft = domain.AskFailed, say.T("答案没有送到群里：%s", err.Error()), scrub(v.Draft)
 	}
 	a.Posted = string(post)
 	moved, err := h.store.MoveAsk(context.WithoutCancel(ctx), a, domain.AskWorking)
@@ -352,7 +363,7 @@ func errText(err error) string {
 
 func findings(found []decide.Finding) (out []domain.AskFinding) {
 	for _, f := range found {
-		out = append(out, domain.AskFinding{Kind: f.Kind, Text: f.Text})
+		out = append(out, domain.AskFinding{Kind: f.Kind, Text: scrub(f.Text)})
 	}
 	return out
 }
@@ -397,7 +408,7 @@ func markAsk(ctx context.Context, h *Hub, a domain.GroupAsk, state FeishuReactio
 
 // clearForGroup and what comes of it, in the words of the job.
 func checkForGroup(ctx context.Context, h *Hub, j *groupJob, said string) (groupVerdict, error) {
-	known, err := ownPlaces(ctx, h, nil)
+	known, err := ownPlaces(ctx, h)
 	if err != nil {
 		return groupVerdict{}, err
 	}

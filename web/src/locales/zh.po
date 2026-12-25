@@ -88,6 +88,7 @@ msgstr "---\n"
 "先核对验收记录。"
 
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/OwnerList.tsx
 msgid "、"
 msgstr "、"
 
@@ -216,6 +217,12 @@ msgstr "{0} · 查看目录和分支"
 #: src/pages/ProfileSources.tsx
 msgid "{0} · 第 {1} 行 · {2} · {3}"
 msgstr "{0} · 第 {1} 行 · {2} · {3}"
+
+#. placeholder {0}: ask.by
+#. placeholder {1}: ask.group
+#: src/components/OwnerList.tsx
+msgid "{0} · 群「{1}」"
+msgstr "{0} · 群「{1}」"
 
 #. placeholder {0}: tier.name
 #: src/components/chat/ModelNodePopover.tsx
@@ -1188,6 +1195,14 @@ msgstr "不可撤销。只清理回收区里的这个版本，之后也搜不到
 msgid "不可用"
 msgstr "不可用"
 
+#: src/components/OwnerList.tsx
+msgid "不回"
+msgstr "不回"
+
+#: src/components/OwnerList.tsx
+msgid "不回了"
+msgstr "不回了"
+
 #: src/pages/ChannelsPage.tsx
 msgid "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 msgstr "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
@@ -1257,6 +1272,10 @@ msgstr "个人"
 #: src/pages/SettingsPage.tsx
 msgid "个人档案"
 msgstr "个人档案"
+
+#: src/components/OwnerList.tsx
+msgid "个人的事"
+msgstr "个人的事"
 
 #: src/pages/SettingsPage.tsx
 msgid "个人设置暂不可用"
@@ -1599,6 +1618,10 @@ msgstr "代码细节"
 msgid "以后不再运行。它跑过的对话都还在。"
 msgstr "以后不再运行。它跑过的对话都还在。"
 
+#: src/components/OwnerAsk.tsx
+msgid "以机器人的名义发在他那句下面。你定的不再检查，只拦密钥和口令。"
+msgstr "以机器人的名义发在他那句下面。你定的不再检查，只拦密钥和口令。"
+
 #: src/pages/MissionsPage.tsx
 msgid "任务"
 msgstr "任务"
@@ -1707,6 +1730,10 @@ msgstr "你写的时候这件事已经不在等你了。"
 msgid "你写的时候这件事有了变化。"
 msgstr "你写的时候这件事有了变化。"
 
+#: src/components/OwnerList.tsx
+msgid "你在别处说的、打算的事"
+msgstr "你在别处说的、打算的事"
+
 #: src/pages/ProfileBot.tsx
 msgid "你在飞书里取消了。"
 msgstr "你在飞书里取消了。"
@@ -1773,6 +1800,10 @@ msgstr "你的目录里也改了同一处，这条对话已经和你的版本合
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "你的目录里也改过，改的不是同一处，会合到一起："
 msgstr "你的目录里也改过，改的不是同一处，会合到一起："
+
+#: src/components/OwnerList.tsx
+msgid "你的设备和 Alex 怎么跑的"
+msgstr "你的设备和 Alex 怎么跑的"
 
 #: src/components/chat/ModelRefused.tsx
 msgid "你的账号在 {name} 里用不了「{model}」这个模型，这一轮没有做。"
@@ -2456,6 +2487,10 @@ msgstr "再次确认"
 msgid "再等多久"
 msgstr "再等多久"
 
+#: src/components/OwnerList.tsx
+msgid "再试一次"
+msgstr "再试一次"
+
 #: src/pages/AutomationsPage.tsx
 msgid "最强推理"
 msgstr "最强推理"
@@ -2996,6 +3031,14 @@ msgstr "双模型摘要和已固定项优先写入档案。其余主题仅供核
 msgid "反对"
 msgstr "反对"
 
+#: src/components/OwnerAsk.tsx
+msgid "发到群里"
+msgstr "发到群里"
+
+#: src/components/OwnerAsk.tsx
+msgid "发到群里的话"
+msgstr "发到群里的话"
+
 #: src/components/TriggerDrawer.tsx
 msgid "发到飞书私聊"
 msgstr "发到飞书私聊"
@@ -3507,6 +3550,10 @@ msgstr "回到列表"
 msgid "回到对话"
 msgstr "回到对话"
 
+#: src/components/OwnerList.tsx
+msgid "回到群里"
+msgstr "回到群里"
+
 #: src/pages/KnowledgePage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "回收区"
@@ -3933,6 +3980,10 @@ msgstr "密钥加密保存在 Alex 所在的电脑上"
 msgid "密钥已加密保存，正在连接飞书。"
 msgstr "密钥已加密保存，正在连接飞书。"
 
+#: src/components/OwnerList.tsx
+msgid "密钥或口令"
+msgstr "密钥或口令"
+
 #. placeholder {0}: maskSecretId(status.owner_open_id)
 #: src/pages/FeishuAccess.tsx
 msgid "对方的账号和填着的 <0>{0}</0> 对不上。换过机器人或接法以后，你的账号编号也会变。"
@@ -4334,6 +4385,16 @@ msgstr "已刷新 {ok}/{total} 台在线设备目录"
 #: src/pages/ChannelsPage.tsx
 msgid "已加密保存，留空就不改"
 msgstr "已加密保存，留空就不改"
+
+#. placeholder {0}: ask.group
+#: src/components/OwnerList.tsx
+msgid "已发到「{0}」"
+msgstr "已发到「{0}」"
+
+#: src/components/OwnerAsk.tsx
+#: src/components/OwnerList.tsx
+msgid "已发到群里"
+msgstr "已发到群里"
 
 #: src/components/WaitContext.tsx
 msgid "已取消"
@@ -4774,6 +4835,14 @@ msgstr "已配对 · 连接中"
 msgid "已配置"
 msgstr "已配置"
 
+#: src/components/OwnerList.tsx
+msgid "已重新去答"
+msgstr "已重新去答"
+
+#: src/components/OwnerList.tsx
+msgid "已重新去答，答好会直接发到群里"
+msgstr "已重新去答，答好会直接发到群里"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "已驳回，原记忆保留"
 msgstr "已驳回，原记忆保留"
@@ -5142,6 +5211,10 @@ msgstr "成功"
 #: src/shell/CommandPalette.tsx
 msgid "我"
 msgstr "我"
+
+#: src/components/OwnerList.tsx
+msgid "我来回"
+msgstr "我来回"
 
 #: src/pages/SettingsPage.tsx
 msgid "我的称呼"
@@ -5552,6 +5625,10 @@ msgstr "护栏正常"
 #: src/pages/ProfileSources.tsx
 msgid "拒绝"
 msgstr "拒绝"
+
+#: src/components/OwnerList.tsx
+msgid "拿不准"
+msgstr "拿不准"
 
 #: src/components/models/modelUtils.ts
 msgid "持久"
@@ -6018,6 +6095,10 @@ msgstr "收起结果"
 #: src/pages/ChatPage.tsx
 msgid "收起输入框高度"
 msgstr "收起输入框高度"
+
+#: src/components/OwnerList.tsx
+msgid "改了再发"
+msgstr "改了再发"
 
 #: src/pages/ChatPage.tsx
 msgid "改了重发"
@@ -6513,9 +6594,18 @@ msgstr "有一项需要你决定"
 msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。"
 msgstr "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。"
 
+#: src/components/OwnerList.tsx
+msgid "有人只 @ 了它，没写别的"
+msgstr "有人只 @ 了它，没写别的"
+
 #: src/pages/FeishuAccess.tsx
 msgid "有人私聊机器人，它没有回答"
 msgstr "有人私聊机器人，它没有回答"
+
+#. placeholder {0}: ask.question
+#: src/components/OwnerList.tsx
+msgid "有人问：「{0}」"
+msgstr "有人问：「{0}」"
 
 #: src/pages/ProfileSources.tsx
 msgid "有分歧"
@@ -7811,6 +7901,10 @@ msgstr "没等到回音，不知道送到没有"
 msgid "没等到回音，还不知道交到没有。再按一次还是这一句，不会说两遍。"
 msgstr "没等到回音，还不知道交到没有。再按一次还是这一句，不会说两遍。"
 
+#: src/components/OwnerList.tsx
+msgid "没答上"
+msgstr "没答上"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "没认出引用的是哪件"
 msgstr "没认出引用的是哪件"
@@ -8051,6 +8145,10 @@ msgstr "点击卡片查看熔断状态与完整模型目录。"
 #: src/pages/NodesPage.tsx
 msgid "点击右上角「配对设备」生成 token 与接入命令。"
 msgstr "点击右上角「配对设备」生成 token 与接入命令。"
+
+#: src/components/OwnerList.tsx
+msgid "照这个发"
+msgstr "照这个发"
 
 #: src/pages/SkillCard.tsx
 msgid "版本"
@@ -8545,6 +8643,10 @@ msgstr "移除连接"
 #: src/pages/ConnectorCard.tsx
 msgid "移除连接并清除该连接的知识快照？"
 msgstr "移除连接并清除该连接的知识快照？"
+
+#: src/components/OwnerList.tsx
+msgid "程序内部的细节"
+msgstr "程序内部的细节"
 
 #: src/pages/InstructionCard.tsx
 msgid "空指令"
@@ -9108,6 +9210,15 @@ msgstr "自检"
 #: src/components/telemetry/BudgetCard.tsx
 msgid "花到每日上限时停下自动任务。Codex 和 Antigravity 不报价格，用多少都不计入花费，上限管不到它们。拿不到用量只提醒，不停"
 msgstr "花到每日上限时停下自动任务。Codex 和 Antigravity 不报价格，用多少都不计入花费，上限管不到它们。拿不到用量只提醒，不停"
+
+#: src/components/OwnerList.tsx
+msgid "草稿"
+msgstr "草稿"
+
+#. placeholder {0}: about.join(t`、`)
+#: src/components/OwnerList.tsx
+msgid "草稿没有发出去，里面可能带出{0}。"
+msgstr "草稿没有发出去，里面可能带出{0}。"
 
 #: src/pages/AppearanceCard.tsx
 msgid "菜单和按钮的字用浏览器的缩放来调。"
@@ -9949,6 +10060,10 @@ msgstr "这一轮的改动已经提交过，那次提交还在，改回来的内
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。"
 msgstr "这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。"
+
+#: src/components/OwnerList.tsx
+msgid "这一问不回了"
+msgstr "这一问不回了"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "这个安装包{packageHint}。在 Alex 那台电脑上运行 <0>make build-releases</0> 重新生成，再点「刷新令牌」就会换成新的。"

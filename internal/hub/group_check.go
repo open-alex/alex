@@ -18,8 +18,8 @@ const (
 	// 1.3 s to look at 300 characters, more if it is busy with something else.
 	judgePatience = 15 * time.Second
 
-	// rewritePatience is what a rewriting may take. The device gives up after
-	// askOnceLimit, 30 s, until AskOnceParams can ask for more.
+	// rewritePatience is what a rewriting may take, as long as an answer of a few
+	// paragraphs takes to be written.
 	rewritePatience = 2 * time.Minute
 	maxRewrites     = 2
 )
@@ -54,8 +54,12 @@ func groupJudge(ctx context.Context, h *Hub, patience time.Duration) (decide.Ask
 }
 
 // ownPlaces collects how the owner's devices and Alex itself are called and
-// where they are. networks are those the owner registered.
-func ownPlaces(ctx context.Context, h *Hub, networks []netip.Prefix) (decide.Known, error) {
+// where they are.
+func ownPlaces(ctx context.Context, h *Hub) (decide.Known, error) {
+	networks, err := ownNetworks(ctx, h)
+	if err != nil {
+		return decide.Known{}, err
+	}
 	known := decide.Known{Scrub: scrub, Networks: networks}
 	host := func(name string) {
 		name = strings.TrimSpace(name)
@@ -159,17 +163,5 @@ func clearForGroup(ctx context.Context, h *Hub, d decide.Draft, question string,
 			return v
 		}
 		d.Text = strings.TrimSpace(text)
-	}
-}
-
-// rewriteOnce has an executor answer once, without tools and in an empty folder.
-func rewriteOnce(h *Hub, by ClassifierCandidate) func(context.Context, string) (string, error) {
-	return func(ctx context.Context, prompt string) (string, error) {
-		node, err := nodeForQuestion(ctx, h, by)
-		if err != nil {
-			return "", err
-		}
-		got, err := askExecutor(ctx, h, node, by, "group_rewrite", prompt, rewritePatience)
-		return got.Text, err
 	}
 }

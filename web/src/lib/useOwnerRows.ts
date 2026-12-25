@@ -21,13 +21,13 @@ export type KeptRow<T> = {
   said?: string;
 };
 export type KeptRows<T> = ReturnType<typeof useKeptRows<T>>;
-/** 再等多久、说下一步、取消等待，都要先写点什么或者再确认一次。 */
-export type Ask = "extend" | "instruction" | "cancel-wait";
+/** 再等多久、说下一步、取消等待、回群里的一问，都要先写点什么或者再确认一次。 */
+export type Ask = "extend" | "instruction" | "cancel-wait" | "reply";
 export type OwnerRows = ReturnType<typeof useOwnerRows>;
 
 /** 同一件事换了版本，或者又失败了一次，要看的就不是刚才那一条了。 */
 const keyOf = (i: ProgressItem) =>
-  i.approval_id ?? [i.trigger_id ?? i.mission_id ?? i.thread_id, i.phase, i.message_id, i.revision].join(" ");
+  i.approval_id ?? [i.group_ask?.id ?? i.trigger_id ?? i.mission_id ?? i.thread_id, i.phase, i.message_id ?? (i.group_ask && i.since), i.revision].join(" ");
 
 /** “等你”的各行，和从一行里打开的那个对话框，见 OwnerAsk。 */
 export function useOwnerRows(items: ProgressItem[], readAt: number) {

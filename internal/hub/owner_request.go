@@ -905,7 +905,7 @@ func (p Progress) rows(limit int) []map[string]string {
 			row := map[string]string{"state": lane.state, "title": plainLabel(it.Title, 60), "detail": plainLabel(it.Detail, 80)}
 			if it.Mission != "" {
 				row["mission_id"] = string(it.Mission)
-			} else {
+			} else if it.Thread != "" {
 				row["thread_id"] = string(it.Thread)
 			}
 			list = append(list, row)

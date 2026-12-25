@@ -284,7 +284,10 @@ func freeOne(ctx context.Context, h *Hub, who []answerer) (answerer, error) {
 func sessionWith(ctx context.Context, h *Hub, j *groupJob, a answerer, last domain.Session) (domain.Session, error) {
 	hash := domain.ComputeHash(groupPrefix(ctx, h, j.profile, len(a.repos) > 0))
 	if last.ID != "" && a.sameAs(last) && last.PrefixHash == hash {
-		return last, nil
+		// What was held back would go on in there, and nobody else knows of it.
+		if held, err := h.store.HeldBack(ctx, last.ID); err != nil || !held {
+			return last, err
+		}
 	}
 	return h.store.CreateSession(ctx, domain.Session{ThreadID: j.ask.ThreadID, NodeID: a.node.ID, Harness: a.by.Harness, Model: a.by.Model, Effort: canonicalEffort(a.by.Effort),
 		HandoffFromSessionID: last.ID, PermissionMode: domain.PermPlan, Status: domain.SessionCompleted, PrefixHash: hash})

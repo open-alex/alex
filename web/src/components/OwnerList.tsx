@@ -1,9 +1,9 @@
 import { t } from "@lingui/core/macro";
 import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
-import { Check, ChevronRight, MoveUpRight, Stamp, X } from "lucide-react";
+import { Check, ChevronRight, MessagesSquare, MoveUpRight, Stamp, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import { api, type ApprovalInfo, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
+import { api, type ApprovalInfo, type GroupAsk, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
@@ -99,6 +99,8 @@ export function OwnerList({ owner, data, now, className }: { owner: OwnerRows; d
             unread={isUnread(approvals) && <Unread of={approvals} />}
             nodeName={(id) => nodes?.find((n) => n.ID === id)?.Name ?? id}
           />
+        ) : item.group_ask ? (
+          <GroupAskRow key={key} item={item} ask={item.group_ask} now={now} own={own} onWrite={() => owner.ask(item, "reply")} />
         ) : (
           <ProgressCard
             key={key}
@@ -236,8 +238,62 @@ function ApprovalRow({
   );
 }
 
+export const askedWhat = (ask: GroupAsk) => (ask.question ? t`有人问：「${ask.question}」` : t`有人只 @ 了它，没写别的`);
+export const postedTo = (ask: GroupAsk) => (ask.group ? t`已发到「${ask.group}」` : t`已发到群里`);
+
+/** 草稿里没过检查的那几段标出来。整篇都没过就不标。 */
+const marked = (draft: string, parts: string[]) => {
+  const held = parts.filter((p) => p && p.length < draft.length).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!held.length) return draft;
+  return draft.split(new RegExp(`(${held.join("|")})`)).map((text, i) =>
+    i % 2 ? <mark key={i} className="rounded-sm bg-[var(--attention-soft)] text-[var(--ink)]">{text}</mark> : text);
+};
+
+/** 群里的一问，机器人拿不准，或者没答上。 */
+function GroupAskRow({ item, ask, now, own, onWrite }: { item: ProgressItem; ask: GroupAsk; now: number; own: RowProps<ProgressItem>; onWrite: () => void }) {
+  const failed = ask.state === "failed";
+  const kinds = {
+    secret: t`密钥或口令`,
+    privacy: t`个人的事`,
+    runtime: t`你的设备和 Alex 怎么跑的`,
+    context: t`你在别处说的、打算的事`,
+    code: t`程序内部的细节`,
+  };
+  const found = ask.found ?? [];
+  const about = [...new Set(found.map((f) => kinds[f.kind] ?? f.kind))];
+  const settle = (how: "dismiss" | "retry", said: string, receipt: string) => () => own.run(own.row, said, () => api.settleAsk(ask.id, how).then(() => receipt));
+  return (
+    <article data-progress-card data-group-ask {...rowProps(own)} className={row}>
+      <div className="flex min-w-0 flex-[1_1_335px] flex-col gap-1.5">
+        <div className={"flex flex-wrap items-center gap-2 " + small}>
+          <Badge size="sm" tone={failed ? "danger" : "warning"} icon={<MessagesSquare strokeWidth={1.75} />}>{failed ? t`没答上` : t`拿不准`}</Badge>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{ask.group ? t`${ask.by} · 群「${ask.group}」` : ask.by}</span>
+          <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span>
+        </div>
+        <h3 className="text-[13px] font-medium text-[var(--ink)] [overflow-wrap:anywhere]">{askedWhat(ask)}</h3>
+        {about.length > 0 && <p className={small}>{t`草稿没有发出去，里面可能带出${about.join(t`、`)}。`}</p>}
+        {ask.why && <p className={small + " whitespace-pre-wrap [overflow-wrap:anywhere]"}>{ask.why}</p>}
+        {ask.draft && (
+          <blockquote data-draft aria-label={t`草稿`} tabIndex={0} className="m-0 max-h-40 overflow-y-auto border-l-2 border-[var(--border-strong)] pl-2.5 text-[12.5px] leading-relaxed whitespace-pre-wrap text-[var(--ink-2)] [overflow-wrap:anywhere]">
+            {marked(ask.draft, found.map((f) => f.text))}
+          </blockquote>
+        )}
+      </div>
+      <Choices own={own}>
+        <Button {...act(own, t`不回了`)} variant="secondary" onClick={settle("dismiss", t`不回了`, t`这一问不回了`)}>{t`不回`}</Button>
+        <Button {...act(own)} variant="secondary" onClick={onWrite}>{ask.draft ? t`改了再发` : t`我来回`}</Button>
+        {ask.draft ? (
+          <Button {...act(own, t`已发到群里`)} onClick={() => own.run(own.row, t`已发到群里`, () => api.answerAsk(ask.id, ask.draft!).then(() => postedTo(ask)))}>{t`照这个发`}</Button>
+        ) : (
+          <Button {...act(own, t`已重新去答`)} onClick={settle("retry", t`已重新去答`, t`已重新去答，答好会直接发到群里`)}>{t`再试一次`}</Button>
+        )}
+      </Choices>
+    </article>
+  );
+}
+
 export const askTitle = (mode: Ask, item: ProgressItem) =>
-  mode === "extend" ? t`再等多久` : mode === "cancel-wait" ? t`取消等待` : item.phase === "confirm" ? t`说下一步` : t`直接干预`;
+  mode === "reply" ? t`回到群里` : mode === "extend" ? t`再等多久` : mode === "cancel-wait" ? t`取消等待` : item.phase === "confirm" ? t`说下一步` : t`直接干预`;
 
 export function ProgressCard({
   item,

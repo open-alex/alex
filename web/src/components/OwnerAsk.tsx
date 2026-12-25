@@ -11,8 +11,9 @@ import { Select } from "@/components/affect/select-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { Issue, small, stack, useRefreshWork } from "@/components/MissionActions";
-import { askTitle, linkClass, ownerPhase } from "@/components/OwnerList";
+import { askedWhat, askTitle, linkClass, ownerPhase, postedTo } from "@/components/OwnerList";
 import { Reading } from "@/components/Unread";
+import { useTextDraft } from "@/lib/composer";
 import { useInstruct } from "@/lib/instruct";
 import { onceShown, type OwnerRows } from "@/lib/useOwnerRows";
 import { useSince } from "@/lib/useSince";
@@ -23,14 +24,14 @@ type Asking = NonNullable<OwnerRows["asking"]> & { owner: OwnerRows; data: Progr
 export function OwnerAsk({ owner, data }: { owner: OwnerRows; data: ProgressSnapshot }) {
   const { asking } = owner;
   if (!asking) return null;
-  const Ask = asking.mode === "instruction" ? Instruct : Decide;
+  const Ask = asking.mode === "instruction" ? Instruct : asking.mode === "reply" ? Reply : Decide;
   return <Ask key={asking.at} {...asking} owner={owner} data={data} />;
 }
 
 /** 办好了：关上对话框，那一行还在就写在那一行上。 */
 function done({ owner, item }: Asking, said: string, receipt: string) {
   owner.asked();
-  const row = owner.rows.find((r) => r.item.mission_id === item.mission_id);
+  const row = owner.rows.find((r) => r.item.mission_id === item.mission_id && r.item.group_ask?.id === item.group_ask?.id);
   if (row) owner.run(row, said, async () => receipt);
   else owner.setReceipt(receipt);
 }
@@ -54,6 +55,33 @@ function Frame({ asking, action, children }: { asking: Asking; action: ReactNode
     >
       <div className={stack}>{children}</div>
     </Dialog>
+  );
+}
+
+/** 自己写一句发到群里。写着的字关了再开还在。 */
+function Reply(asking: Asking) {
+  const ask = asking.item.group_ask!;
+  const [words, setWords] = useTextDraft("ask:" + ask.id);
+  const refresh = useRefreshWork();
+  useEffect(() => {
+    if (!words) setWords(ask.draft ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const post = useMutation({
+    mutationFn: () => api.answerAsk(ask.id, words),
+    onSuccess: () => {
+      setWords("");
+      done(asking, t`已发到群里`, postedTo(ask));
+    },
+    onSettled: () => refresh(),
+  });
+  return (
+    <Frame asking={asking} action={<Button loading={post.isPending} disabled={!words.trim()} onClick={() => post.mutate()}>{t`发到群里`}</Button>}>
+      <p className={small + " [overflow-wrap:anywhere]"}>{askedWhat(ask)}</p>
+      <TextArea label={t`发到群里的话`} value={words} readOnly={post.isPending} onChange={(e) => setWords(e.target.value)} />
+      <p className={small}>{t`以机器人的名义发在他那句下面。你定的不再检查，只拦密钥和口令。`}</p>
+      <Issue error={post.error} />
+    </Frame>
   );
 }
 
