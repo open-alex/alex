@@ -329,7 +329,7 @@ func TestGrantedDevicesStayAsTheyWere(t *testing.T) {
 		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &opened); err != nil {
 			t.Fatal(err)
 		}
-		if want := (map[string]any{"cwd": checkout, "developerInstructions": "", "permissions": profile, "approvalPolicy": "on-request", "approvalsReviewer": reviewer}); !reflect.DeepEqual(opened.Params, want) {
+		if want := (map[string]any{"cwd": checkout, "developerInstructions": "", "permissions": profile, "approvalPolicy": "on-request", "approvalsReviewer": reviewer, "config": map[string]any{"tools.experimental_request_user_input.enabled": false}}); !reflect.DeepEqual(opened.Params, want) {
 			t.Errorf("Codex in %s opens with %v", mode, opened.Params)
 		}
 		buf.Reset()
