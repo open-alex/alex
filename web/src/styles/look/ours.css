@@ -1,0 +1,6 @@
+/* What the new pages need and the prototype does not have. Say why for each. */
+@layer look {
+  /* The prototype fills the window. Here it stands beside the old menu until the new one comes. */
+  .look.look { position: relative; flex: 1; min-width: 0; min-height: 0; height: auto; --vp-h: 100%; --text-scale: var(--type-scale-text, 1); }
+  .look > .app { position: absolute; inset: 0; }
+}
