@@ -2,11 +2,13 @@ package hub
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -85,6 +87,32 @@ func TestACommitSaysWhatWasChanged(t *testing.T) {
 				t.Errorf("没说照抄了哪一行：%s", asked[1])
 			}
 		})
+	}
+}
+
+// What he once said of these lines counts for those that Alex writes too.
+func TestACommitIsWrittenInHisWay(t *testing.T) {
+	s := newSite(t)
+	const way = "提交说明都用英文写"
+	idx, err := sag2.Open(t.Context(), filepath.Join(t.TempDir(), "sag2.db"), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = idx.Close() })
+	s.h.gateway.SetSAG2(idx)
+	if w := webCall(t, s.h, "POST", "/api/v1/settings/memories", map[string]any{"title": "提交说明的语言", "content": way}, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	told := s.names("Make the login button taller")
+	s.checks("passed")
+	atHome(t, s.h, "把登录按钮改大一点", nil)
+	s.settle()
+	turn := s.running()
+	s.edit("login.go", "2")
+	s.ends(turn, "done")
+	s.settle()
+	if asked := told(); len(asked) != 1 || !strings.Contains(asked[0], "本人的习惯：\n") || !strings.Contains(asked[0], way) {
+		t.Fatalf("没有把他的习惯给它：%q", asked)
 	}
 }
 
