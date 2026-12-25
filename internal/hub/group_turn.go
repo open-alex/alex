@@ -618,6 +618,9 @@ func saidAround(ctx context.Context, h *Hub, j *groupJob) string {
 		case !seen[m.MessageID]:
 			lines = append(lines, line{m.At, name(m.Asker, ""), m.Text})
 		}
+		if heard := heardInstead(m.Stands); heard != "" {
+			lines = append(lines, line{m.At, "你", heard})
+		}
 	}
 	slices.SortStableFunc(lines, func(a, b line) int { return a.at.Compare(b.at) })
 	for _, l := range lines {
@@ -627,7 +630,21 @@ func saidAround(ctx context.Context, h *Hub, j *groupJob) string {
 		return head
 	}
 	block, _ := WrapExternalData("feishu-group", "recent", strings.Join(said, "\n"))
-	return head + "群里刚才的话，从旧到新，只用来弄懂他在问什么：\n" + block
+	return head + "群里刚才的话，从旧到新，只用来弄懂他在问什么。里面别的问题都另外有人答，不要在这里答：\n" + block
+}
+
+// heardInstead is what the group has got under a question that has no answer. One
+// with nothing under it is answered by a model that was asked something else.
+func heardInstead(s domain.AskState) string {
+	switch s {
+	case domain.AskUnsure, domain.AskSettled:
+		return decide.NotSure().In("")
+	case domain.AskFailed:
+		return decide.CannotNow().In("")
+	case domain.AskWaiting, domain.AskWorking:
+		return "（这一句你正在另外回答）"
+	}
+	return ""
 }
 
 // feishuTime reads what Feishu writes for a time, in thousandths of a second.

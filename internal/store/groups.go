@@ -265,13 +265,14 @@ func (s *Store) AnswerPosted(ctx context.Context, bot, message string) (text str
 type GroupLine struct {
 	Asker, MessageID, Text string
 	At                     time.Time
+	Stands                 domain.AskState // of a question
 }
 
 // SaidInGroup lists what a bot was asked in a group last and what it said to
 // that, the newest first, but for one conversation. What was put away when the
 // bot left does not count.
 func (s *Store) SaidInGroup(ctx context.Context, bot, chat string, but domain.ThreadID, since time.Time, limit int) ([]GroupLine, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT coalesce(a.asker,''),coalesce(a.message_id,''),m.content,m.created_at FROM messages m LEFT JOIN group_asks a ON a.ask_key=m.external_msg_id
+	rows, err := s.reader.QueryContext(ctx, `SELECT coalesce(a.asker,''),coalesce(a.message_id,''),coalesce(a.state,''),m.content,m.created_at FROM messages m LEFT JOIN group_asks a ON a.ask_key=m.external_msg_id
  WHERE m.thread_id IN (SELECT thread_id FROM group_asks WHERE bot=?1 AND chat_id=?2 AND thread_id NOT IN ('',?3) AND created_at>=coalesce((SELECT joined_at FROM feishu_groups WHERE bot=?1 AND chat_id=?2),''))
   AND m.sender_type IN ('user','assistant') AND m.recalled=0 AND rtrim(m.created_at,'Z')>=rtrim(?4,'Z') ORDER BY m.rowid DESC LIMIT ?5`, bot, chat, but, timeText(since), limit)
 	if err != nil {
@@ -282,7 +283,7 @@ func (s *Store) SaidInGroup(ctx context.Context, bot, chat string, but domain.Th
 	for rows.Next() {
 		var l GroupLine
 		var at string
-		if err = rows.Scan(&l.Asker, &l.MessageID, &l.Text, &at); err != nil {
+		if err = rows.Scan(&l.Asker, &l.MessageID, &l.Stands, &l.Text, &at); err != nil {
 			return nil, err
 		}
 		l.At = parseTime(at)

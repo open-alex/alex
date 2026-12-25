@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -68,6 +69,30 @@ func TestTheBotKnowsWhatItSaidLast(t *testing.T) {
 		if quoted := strings.Contains(q.Turn.LedgerBlock, "[他引用的这句，你说的]: 分三步"); quoted != (said.quotes == posted) {
 			t.Errorf("%s: it is told %s", what, q.Turn.LedgerBlock)
 		}
+	}
+}
+
+// A question that nothing stands under looks open, and a model answered that one
+// instead of the one it was asked.
+func TestAQuestionLeftToTheOwnerDoesNotLookOpen(t *testing.T) {
+	g := newGroupTown(t, func(q protocol.OutsiderParams) protocol.OutsiderResult {
+		switch wordsOf(q) {
+		case "秦悠呢":
+			return protocol.OutsiderResult{Text: "秦悠住院了"}
+		case "没登录":
+			return protocol.OutsiderResult{Failed: "not signed in", Class: domain.ErrAuthInvalid}
+		}
+		return repeats(q)
+	})
+	g.comesTo(g.ask(saying{text: "没登录", who: "ou_b"}), domain.AskFailed)
+	g.comesTo(g.ask(saying{text: "秦悠呢"}), domain.AskUnsure)
+	g.under(g.ask(saying{text: "怎么发版"}))
+	told := g.lastQuestion().Turn.LedgerBlock
+	if !inOrder(told, "不要在这里答", "[同事1]: 没登录", "[你]: "+decide.CannotNow().In(""), "[提问的人]: 秦悠呢", "[你]: "+decide.NotSure().In("")) {
+		t.Errorf("it is told %s", told)
+	}
+	if strings.Contains(told, "住院") {
+		t.Errorf("it is told what was kept back: %s", told)
 	}
 }
 
