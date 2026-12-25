@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/open-alex/alex/internal/adapter"
@@ -175,6 +176,41 @@ func TestAGroupReachesOnlyWhatIsPicked(t *testing.T) {
 	g.under("om_q1")
 	if got := use("alex_kb_search", `{"query":"发布"}`); !strings.HasPrefix(got, "refused: ") {
 		t.Errorf("the tools go on working after the answer: %s", got)
+	}
+}
+
+// What the program of an answer left running gets nothing more: the question is
+// still being worked on, as the answer is being checked, but it has answered.
+func TestTheToolsEndWithTheAnswer(t *testing.T) {
+	begun, goOn := make(chan protocol.OutsiderParams, 1), make(chan struct{})
+	g := newGroupTown(t, func(q protocol.OutsiderParams) protocol.OutsiderResult {
+		begun <- q
+		<-goOn
+		return repeats(q)
+	})
+	g.shelf()
+	hang := make(chan struct{})
+	defer close(hang)
+	g.ask(saying{text: "发布到哪了"})
+	q := soon(t, begun)
+	search := func() protocol.MCPProxyResponse {
+		return g.h.gateway.Handle(t.Context(), protocol.MCPProxyRequest{SessionID: q.Turn.SessionID, NodeID: g.mac.id, ToolName: "alex_kb_search", Arguments: json.RawMessage(`{"query":"发布"}`)})
+	}
+	if out := search(); !out.Allowed {
+		t.Fatalf("refused while it answers: %s", out.Reason)
+	}
+	g.watch.mu.Lock()
+	g.watch.hang = hang
+	asked := len(g.watch.keys)
+	g.watch.mu.Unlock()
+	close(goOn)
+	waitForCondition(t, 5*time.Second, func() bool {
+		g.watch.mu.Lock()
+		defer g.watch.mu.Unlock()
+		return len(g.watch.keys) > asked
+	}, "the answer to be looked at")
+	if out := search(); out.Allowed {
+		t.Fatal("the tools go on working after the answer")
 	}
 }
 

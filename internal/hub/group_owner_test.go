@@ -314,3 +314,42 @@ func TestTheOwnerReadsWhyInWords(t *testing.T) {
 		t.Fatalf("he is told %s", word.body)
 	}
 }
+
+// Where his bots are, what was asked there and what they would have said is
+// for nobody but him, whatever else others may see and do here.
+func TestNobodyElseSeesToTheGroups(t *testing.T) {
+	g := newGroupTown(t, func(protocol.OutsiderParams) protocol.OutsiderResult {
+		return protocol.OutsiderResult{Text: "秦悠住院了"}
+	})
+	addTestCollaborator(t, g.h)
+	g.isPut(putIn, "oc_release", "ou_colleague")
+	id := g.ask(saying{text: "这个找谁"})
+	a := g.comesTo(id, domain.AskUnsure)
+	for name, as := range map[string]func(*http.Request){
+		"one who may work here":  asPrincipal("ops", "ops-token"),
+		"one who may only watch": asPrincipal("watcher", "watch-token"),
+		"a stranger":             func(r *http.Request) { r.RemoteAddr = "10.0.0.9:1"; r.Header.Del("X-Alex-Web") },
+	} {
+		if w := webCall(t, g.h, "GET", "/api/v1/groups", nil, as); w.Code < 400 || strings.Contains(w.Body.String(), "oc_release") || strings.Contains(w.Body.String(), "发布值班") {
+			t.Errorf("%s reads the groups: %d %s", name, w.Code, w.Body)
+		}
+		thread := "/api/v1/threads/" + string(a.ThreadID)
+		for _, at := range []string{"/api/v1/progress", "/api/v1/progress/summary", "/api/v1/threads?groups=only", thread, thread + "/messages", "/api/v1/sessions/" + string(a.SessionID), "/api/v1/search?q=住院", "/api/v1/outbox"} {
+			if w := webCall(t, g.h, "GET", at, nil, as); strings.Contains(w.Body.String(), "住院了") {
+				t.Errorf("%s reads the draft at %s: %s", name, at, w.Body)
+			}
+		}
+		for at, body := range map[string]any{"asks/" + a.ID + "/answer": map[string]string{"text": "照发"}, "asks/" + a.ID + "/dismiss": nil, "asks/" + a.ID + "/retry": nil, "close-all": nil,
+			"switch": map[string]any{"profile_id": g.id, "chat_id": "oc_release", "open": false}} {
+			if w := webCall(t, g.h, "POST", "/api/v1/groups/"+at, body, as); w.Code < 400 {
+				t.Errorf("%s may %s", name, at)
+			}
+		}
+		if w := webCall(t, g.h, "PUT", "/api/v1/groups/networks", []string{}, as); w.Code < 400 {
+			t.Errorf("%s changes his networks", name)
+		}
+	}
+	if got := g.states(id); got.State != domain.AskUnsure || got.Draft != "秦悠住院了" {
+		t.Errorf("it came to %+v", got)
+	}
+}

@@ -47,6 +47,7 @@ var sendsToFeishu = map[string][]string{
 	"groupPoster":                     {"postToGroup"},
 	"address of messages":             {"GetMessage", "ListRecentMessages", "SearchMessages", "sendText", "download"},
 	"command of lark-cli that writes": {"sendText"},
+	"Draft.ByOwner":                   {"answerAsk"}, // goes out unchecked, so he has to have written it
 }
 
 // refusesGroups are the ones on the list that private senders go to.
@@ -98,6 +99,9 @@ func waysToFeishu(name string, src any) (wrong []string, used map[string]bool, e
 						}
 						return false
 					}
+				}
+				if n.Sel.Name == "ByOwner" && chain(n) != "store.ByOwner" && chain(n) != "protocol.ByOwner" {
+					does["Draft.ByOwner"] = true
 				}
 				if private = private || n.Sel.Name == "private"; sendsToFeishu[n.Sel.Name] != nil {
 					does[n.Sel.Name] = true
@@ -192,6 +196,7 @@ func TestOnlyOneWayIntoAGroup(t *testing.T) {
 		"by hand":                   `func tell() { http.Post(base+"/open-apis/im/v1/messages", "", body) }`,
 		"the poster itself":         `func tell(c FeishuClient) { c.(groupPoster).postGroup(ctx, at, text, "", "") }`,
 		"a private chat, it says":   `func tell(c *C) { c.SendInteractiveCard(ctx, FeishuReplyTarget{ChatID: chat, ChatType: "p2p"}, card, "") }`,
+		"as if he had written it":   `func tell(d decide.Draft) { words, _ := d.ByOwner(known); postToGroup(ctx, c, at, words, "", key) }`,
 		"without asking":            `func (c *C) PatchCard() { c.patchCardJSON(ctx, id, raw) }`,
 	} {
 		if wrong, _, err := waysToFeishu("made_up.go", "package hub\n"+src); err != nil || len(wrong) == 0 {
@@ -200,6 +205,7 @@ func TestOnlyOneWayIntoAGroup(t *testing.T) {
 	}
 	for name, src := range map[string]string{
 		"to the owner": `func tell(c *C) { c.SendInteractiveCard(ctx, FeishuReplyTarget{ChatID: "open_id:" + owner, ChatType: "p2p"}, card, "") }`,
+		"his idea":     `func tell() { begin(store.ByOwner, protocol.ByOwner) }`,
 		"reading":      `func tell(c *C) { c.client.Im.Message.List(ctx, req) }`,
 		"a group":      `func tell(c FeishuClient) { postToGroup(ctx, c, at, decide.CannotNow(), "", key) }`,
 	} {
