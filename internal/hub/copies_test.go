@@ -205,11 +205,16 @@ func TestCopyIsReachedThroughItsDevice(t *testing.T) {
 	if len(diff.Files) != 1 || diff.Files[0].Path != "周报.md" || diff.RepoRoot != r.repo || !diff.Whole || r.path(second) == "" {
 		t.Fatalf("shows %+v", diff)
 	}
-	r.calls(second, http.MethodPost, "merge", nil, http.StatusConflict, "还有另一条对话没做完")
+	for range 2 { // he presses it twice
+		r.calls(second, http.MethodPost, "merge", nil, http.StatusOK, "等它做完就自动放回去")
+	}
+	putBackWaiting(t.Context(), r.h)
+	if n := r.lines(second, "等它做完就自动放回去"); n != 1 || r.holds(r.repo, "周报.md") || !copiesOf(t.Context(), r.h, second.ThreadID)[0].Waits {
+		t.Fatalf("says so %d times", n)
+	}
 	r.put(r.repo, "台账.md", "写好了\n")
 	r.ends(first)
-
-	r.calls(second, http.MethodPost, "merge", nil, http.StatusOK, "放回去了 1 个文件")
+	putBackWaiting(t.Context(), r.h)
 	if status := r.git("-c core.quotepath=off status --porcelain -uall"); status != "?? draft.txt\n?? 台账.md\n?? 周报.md" || r.path(second) != "" {
 		t.Fatalf("left %q, still thinks it is in %q", status, r.path(second))
 	}

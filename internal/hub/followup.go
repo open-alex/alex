@@ -189,6 +189,19 @@ func endingsIn(h *Hub, tid domain.ThreadID) (now bool, begun uint64) {
 	return h.ending.now[tid] > 0, h.ending.begun
 }
 
+// windingUp counts what still goes on in a conversation after a turn of it. What is
+// said meanwhile waits.
+func windingUp(h *Hub, tid domain.ThreadID, n int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if n > 0 {
+		h.ending.begun++
+	}
+	if h.ending.now[tid] += n; h.ending.now[tid] == 0 {
+		delete(h.ending.now, tid)
+	}
+}
+
 // AtRest tells whether nothing is under way in a conversation. Its status says
 // so a moment before the last turn is wound up, and what is said in between waits.
 func (h *Hub) AtRest(ctx context.Context, tid domain.ThreadID) bool {
@@ -836,19 +849,9 @@ func sendWaiting(ctx context.Context, h *Hub) {
 
 // endTurn settles a turn and goes on with what waited for it.
 func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
-	ending := func(n int) {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		if n > 0 {
-			h.ending.begun++
-		}
-		if h.ending.now[th.ID] += n; h.ending.now[th.ID] == 0 {
-			delete(h.ending.now, th.ID)
-		}
-	}
-	ending(1)
+	windingUp(h, th.ID, 1)
 	err := h.finishTurn(ctx, ev, th, sess, meta)
-	ending(-1)
+	windingUp(h, th.ID, -1)
 	if err == nil && ev.EventType != protocol.EventSessionCompleted {
 		id := commandID(meta.ID, meta.Command)
 		heard, _ := h.store.FollowupsOf(ctx, id)
@@ -863,13 +866,7 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 		return err
 	}
 	if back, asked := backAsked(ctx, h, th.ID); asked {
-		ending(1) // what he says meanwhile waits
-		go func() {
-			ctx := context.WithValue(context.WithoutCancel(ctx), nodeReadLoopKey{}, nil)
-			back.happen(ctx, h, ev.EventType == protocol.EventSessionCompleted)
-			ending(-1)
-			goOn(ctx, h, th.ID, th.MissionID)
-		}()
+		go back.happen(context.WithValue(context.WithoutCancel(ctx), nodeReadLoopKey{}, nil), h, th, ev.EventType == protocol.EventSessionCompleted)
 		return nil
 	}
 	goOn(ctx, h, th.ID, th.MissionID)

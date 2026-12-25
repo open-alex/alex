@@ -215,7 +215,7 @@ export function WorktreeDrawer({
     mutationFn: () => api.worktreeMerge(session!.ID, keepDir, agreesTo(diff)),
     onSuccess: (res) => {
       setConfirmAction(null);
-      setFeedback({ tone: res.merged ? "success" : "danger", text: res.message });
+      setFeedback({ tone: res.merged || res.waits ? "success" : "danger", text: res.message });
       if (res.cleaned) copyIsGone({});
       invalidateThread();
     },

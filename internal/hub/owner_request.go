@@ -330,7 +330,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 // onceItIsOver tells the model what Alex does when the turn has ended.
 func onceItIsOver(action string) string {
 	if action == "put_back" {
-		return "已记下，还没有放。这一轮结束时由 Alex 放回本人的目录并告诉本人放了哪些。不要自己动本人的目录，也不要说已经放回去了。本人这句话里别的事照常做完。"
+		return "已记下，还没有放。这一轮结束时由 Alex 放回本人的目录并告诉本人放了哪些；那里还有别的对话没做完的话，等它做完就放。他改主意说先不放，用 cancel_wait。不要自己动本人的目录，也不要说已经放回去了。本人这句话里别的事照常做完。"
 	}
 	return "已记下，还没有关。这一轮结束时由 Alex 来关并告诉本人。这一轮里改过文件的话，先检查提交，再请本人确认。不要说已经关了。"
 }
@@ -850,6 +850,11 @@ func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) 
 		return done, err
 	}
 	control, tr, q, err := c.lastCondition(ctx)
+	if err != nil || control.WaitID == "" {
+		if done, meant, e := c.leavesCopy(ctx); meant || e != nil {
+			return done, e
+		}
+	}
 	if err != nil {
 		return store.OwnerRequest{}, err
 	}

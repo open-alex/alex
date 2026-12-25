@@ -46,13 +46,14 @@ type copyView struct {
 	NodeName     string           `json:"node_name"`
 	CWD          string           `json:"cwd"`
 	WorktreePath string           `json:"worktree_path"`
+	Waits        bool             `json:"waits,omitempty"` // it is put back once others are done there
 }
 
 func copiesOf(ctx context.Context, h *Hub, tid domain.ThreadID) []copyView {
 	out := []copyView{}
 	list, _ := h.store.CopiesOfThread(ctx, tid)
 	for _, c := range list {
-		out = append(out, copyView{SessionID: c.ID, NodeID: c.NodeID, NodeName: nameOfDevice(ctx, h, c.NodeID), CWD: c.CWD, WorktreePath: c.WorktreePath})
+		out = append(out, copyView{SessionID: c.ID, NodeID: c.NodeID, NodeName: nameOfDevice(ctx, h, c.NodeID), CWD: c.CWD, WorktreePath: c.WorktreePath, Waits: backWaits(ctx, h, c)})
 	}
 	return out
 }

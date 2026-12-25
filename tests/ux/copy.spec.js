@@ -115,7 +115,7 @@ const withClaude = async (page) => {
 const noScroll = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 
 for (const width of [390, 1440])
-  test(width + "px 同一个目录里另一条对话没做完时再改：页面写明改在副本里，点放回去才到你的目录，你没提交的不动", async ({ page, api, repo, told }) => {
+  test(width + "px 同一个目录里另一条对话没做完时再改：页面写明改在副本里，点了放回去就等它做完，到时候自己放，你没提交的不动", async ({ page, api, repo, told }) => {
     await page.setViewportSize({ width, height: 900 });
     const other = await guard(api, repo.path);
     const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
@@ -133,12 +133,13 @@ for (const width of [390, 1440])
 
     // The other one's work would be mixed up with it.
     await button(inCopy(page), "放回去").click();
-    await expect(inCopy(page).getByRole("alert")).toContainText("没有放回去：你的目录里还有另一条对话没做完，也可能在等你批准");
+    await expect(page.getByText("还有别的对话在你的目录里没做完，也可能在等你批准。等它做完就自动放回去，不用再说一次；先不放了，说一声就行。")).toBeVisible();
+    await expect(inCopy(page)).toContainText("等你目录里的另一条对话做完，就自动放回去");
+    await noScroll(page);
     expect(await repo.read("package.json")).toBe(text("0.3.0"));
     await capture(page, "not-yet-" + width);
     await leaves(api, other);
-    await button(inCopy(page), "放回去").click();
-    await expect(cameBack(page)).toContainText("放回去了 1 个文件");
+    await expect(cameBack(page).last()).toContainText("放回去了 1 个文件", { timeout: 40_000 });
     await expect(inCopy(page)).toHaveCount(0);
     await expect(place(page)).toHaveText("…/work/todo-cli");
     await expect(place(page)).toHaveAttribute("title", "当前工作目录: " + repo.path);
@@ -153,7 +154,7 @@ for (const width of [390, 1440])
     await page.reload();
     await expect(page.getByText("做完了").first()).toBeVisible();
     await expect(inCopy(page)).toHaveCount(0);
-    await expect(cameBack(page)).toHaveText(/^放回去了 1 个文件。你的文件原来的样子留在设备上的 \S+\/undone\/\S+ 里$/); // the answer above it says the opposite
+    await expect(cameBack(page).last()).toHaveText(/^放回去了 1 个文件。你的文件原来的样子留在设备上的 \S+\/undone\/\S+ 里$/); // the answer above it says the opposite
     await say(page, "再写一份说明");
     await expect.poll(() => repo.read("说明.md").catch(() => "")).toBe("用法\n");
     expect((await told()).places).toEqual([cwd, repo.path]);

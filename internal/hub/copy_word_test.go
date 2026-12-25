@@ -90,7 +90,7 @@ func TestACopyThatStaysSaysWhy(t *testing.T) {
 			if refused := r.asksBack(res); refused != "" {
 				t.Fatal(refused)
 			}
-			if _, err := r.h.store.Writer().ExecContext(t.Context(), `UPDATE system_state SET value=json_set(value,'$.entry','feishu') WHERE key=?`, backKey(res.ThreadID)); err != nil {
+			if _, err := r.h.store.Writer().ExecContext(t.Context(), `UPDATE system_state SET value=json_set(value,'$.entry','feishu') WHERE key=?`, backWords+string(res.ThreadID)); err != nil {
 				t.Fatal(err)
 			}
 			r.hand.events <- protocol.AdapterEvent{SessionID: res.SessionID, Kind: c.kind, Text: "broke"}
@@ -102,6 +102,49 @@ func TestACopyThatStaysSaysWhy(t *testing.T) {
 			news, err := r.h.store.UnsentNews(t.Context())
 			if err != nil || len(news) != 1 || !strings.Contains(news[0].Text, c.want) {
 				t.Fatalf("Feishu gets %+v %v", news, err)
+			}
+		})
+	}
+}
+
+// Somebody else is at work in his directory, which is what the copy is for. It waits for
+// them, unless he calls that off or does it by hand meanwhile.
+func TestACopyWaitsForOthersInHisDirectory(t *testing.T) {
+	for name, meanwhile := range map[string]func(r *copyRig, res SendResult){
+		"等到了": func(*copyRig, SendResult) {},
+		"先不放了": func(r *copyRig, res SendResult) {
+			res, _ = r.say("先别放了", map[string]any{"thread_id": string(res.ThreadID)})
+			out := asks(r.t, r.h, protocol.DispatchCommandParams{SessionID: res.SessionID}, map[string]any{"action": "cancel_wait"})
+			if out["receipt"] != "先不放回去了，改动还在副本里。" {
+				r.t.Fatalf("%+v", out)
+			}
+			r.ends(res)
+		},
+		"自己丢掉了": func(r *copyRig, res SendResult) {
+			r.calls(res, http.MethodPost, "clean", map[string]any{"force": true, "agreed": "*"}, http.StatusOK, "")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newCopyRig(t)
+			other, _ := r.say("整理台账", nil)
+			res, req := r.say("写周报，写完放回去", nil)
+			r.put(req.CWD, "周报.md", "写好了\n")
+			if refused := r.asksBack(res); refused != "" {
+				t.Fatal(refused)
+			}
+			r.ends(res)
+			waitForCondition(t, 30*time.Second, func() bool { return r.lines(res, "等它做完就自动放回去") == 1 }, "to be told")
+			waitForCondition(t, 30*time.Second, func() bool { return r.h.AtRest(t.Context(), res.ThreadID) }, "rest")
+			putBackWaiting(t.Context(), r.h)
+			meanwhile(r, res)
+			r.ends(other)
+			putBackWaiting(t.Context(), r.h)
+			back := r.lines(res, "放回去了 1 个文件") == 1
+			if said := r.lines(res, "放回去"); back != (name == "等到了") || r.holds(r.repo, "周报.md") != back || back && said != 2 {
+				t.Fatalf("put back: %v, %d lines", back, said)
+			}
+			if all, err := r.h.store.SystemStates(t.Context(), backWords); err != nil || len(all) != 0 {
+				t.Fatalf("still waits: %v %v", all, err)
 			}
 		})
 	}

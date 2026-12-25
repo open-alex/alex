@@ -8260,6 +8260,10 @@ msgstr "等你批准"
 msgid "等你批准 {0}"
 msgstr "等你批准 {0}"
 
+#: src/components/chat/CopyNotice.tsx
+msgid "等你目录里的另一条对话做完，就自动放回去"
+msgstr "等你目录里的另一条对话做完，就自动放回去"
+
 #: src/components/OwnerList.tsx
 msgid "等你确认"
 msgstr "等你确认"

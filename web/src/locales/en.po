@@ -8260,6 +8260,10 @@ msgstr "Waiting for you"
 msgid "等你批准 {0}"
 msgstr "Waiting for you: {0}"
 
+#: src/components/chat/CopyNotice.tsx
+msgid "等你目录里的另一条对话做完，就自动放回去"
+msgstr "Put back by itself once the other conversation in your folder is done"
+
 #: src/components/OwnerList.tsx
 msgid "等你确认"
 msgstr "Waiting for your OK"

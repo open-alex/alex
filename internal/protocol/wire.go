@@ -112,6 +112,10 @@ func (e *WireError) Error() string { return e.Message }
 // is on the way, or the device lost it and the next report will show that.
 const CodeNotRunning = -32004
 
+// CodeInUse answers what has to leave a directory alone while others are at work
+// there. It can be asked again once they are done.
+const CodeInUse = -32005
+
 type ProjectDirRequest struct {
 	Path        string `json:"path"`
 	InspectOnly bool   `json:"inspect_only,omitempty"`

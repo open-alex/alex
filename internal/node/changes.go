@@ -349,7 +349,11 @@ func (d *Daemon) serveChanges(ctx context.Context, c *websocket.Conn, msg protoc
 		if ctx.Err() != nil && q.Turn == "" && !say.Ours(err) { // an undo goes on for longer, and says itself how it went
 			err = say.Errorf("改动太多，设备没来得及算完")
 		}
-		reply.Error = wireError(-32003, err)
+		code := -32003
+		if errors.As(err, new(inUse)) {
+			code = protocol.CodeInUse
+		}
+		reply.Error = wireError(code, err)
 	} else {
 		reply.Result, _ = json.Marshal(result)
 	}

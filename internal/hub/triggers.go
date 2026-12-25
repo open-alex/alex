@@ -214,6 +214,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 				return
 			case <-tick.C:
 				sendWaiting(ctx, h)
+				putBackWaiting(ctx, h)
 			}
 		}
 	}()

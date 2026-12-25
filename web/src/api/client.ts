@@ -515,9 +515,13 @@ export interface CopyInfo {
   node_name: string;
   cwd: string;
   worktree_path: string;
+  /** It is put back by itself once others are done in the owner's directory. */
+  waits?: boolean;
 }
 
 export interface WorktreeMergeResponse {
+  /** Not now, but once others are done there. */
+  waits?: boolean;
   /** All of it is in the owner's directory. */
   merged: boolean;
   /** The copy is gone. */

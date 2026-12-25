@@ -13,22 +13,15 @@ import (
 // Handovers returns every list of work that was handed over, by the conversation
 // it was handed over in.
 func (s *Store) Handovers(ctx context.Context) (map[domain.ThreadID]json.RawMessage, error) {
-	prefix := coverageKey("")
-	rows, err := s.reader.QueryContext(ctx, `SELECT substr(key, ?), value FROM system_state WHERE key>=? AND key<?`, len(prefix)+1, prefix, coverageKey("~"))
+	kept, err := s.SystemStates(ctx, coverageKey(""))
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
 	all := map[domain.ThreadID]json.RawMessage{}
-	for rows.Next() {
-		var id domain.ThreadID
-		var raw string
-		if err := rows.Scan(&id, &raw); err != nil {
-			return nil, err
-		}
-		all[id] = json.RawMessage(raw)
+	for id, raw := range kept {
+		all[domain.ThreadID(id)] = json.RawMessage(raw)
 	}
-	return all, rows.Err()
+	return all, nil
 }
 
 // LastMessage is the latest one there is, to tell later what was said since.

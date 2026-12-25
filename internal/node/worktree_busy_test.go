@@ -95,7 +95,9 @@ func TestNothingIsMergedWhereAnotherIsAtWork(t *testing.T) {
 	const busy = "你的目录里还有另一条对话没做完，也可能在等你批准。等它做完或者停下它，再放回去"
 	r.begin(until(".git/go") + "; rm .git/go; echo mine > new.txt")
 	r.event(protocol.EventSessionStarted)
-	refused("a turn", busy)
+	release := taken(t, r.repo, syscall.LOCK_SH)
+	refused("a turn", busy) // without trying to have the directory to itself
+	release()
 	put(t, r.repo, ".git/go", "")
 	r.event(protocol.EventSessionCompleted)
 

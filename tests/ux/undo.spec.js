@@ -80,7 +80,6 @@ async function leaves(onMachine, { thread_id }) {
   await onMachine("approvals/" + approvals[0].ID + "/resolve", { approved: true });
   await expect.poll(async () => (await onMachine("threads/" + thread_id)).session.Status).toBe("completed");
 }
-const busy = "没有放回去：你的目录里还有另一条对话没做完，也可能在等你批准。等它做完或者停下它，再放回去";
 
 const ownDir = (repo) => repo.git("worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree "))[1].slice(9);
 const changed = (repo) => repo.git("status", "--porcelain").split("\n").map((l) => l.trim());
@@ -213,11 +212,7 @@ for (const width of [390, 1066])
     await expect(going).toHaveCount(0);
     await panel.getByLabel("放回去以后留着副本").uncheck();
     await capture(page, "merge-ignored-" + width);
-    // What it brings over now would be the other one's to undo.
-    await button(panel, "确认放回去").click();
-    await expect(panel).toContainText(busy);
-    expect(await repo.read("calc.go")).toBe(before);
-    await capture(page, "merge-busy-" + width);
+    await button(panel, "取消").click();
     await leaves(onMachine, other);
     await button(panel, "放回去").click();
     await expect(going).toContainText("out/");

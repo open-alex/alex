@@ -265,13 +265,16 @@ func TestNothingIsMergedWhereAnotherConversationIsAtWork(t *testing.T) {
 	put(own, "周报.md", "写好了\n")
 	ends(besideSid, beside.ThreadID)
 
-	post(besideSid, "worktree/merge", nil, http.StatusConflict, "你的目录里还有另一条对话没做完")
+	post(besideSid, "worktree/merge", nil, http.StatusOK, `"waits":true`)
 	if _, err := os.Stat(filepath.Join(repo, "周报.md")); err == nil {
 		t.Fatal("brought over all the same")
 	}
 	put(repo, "台账.md", "写好了\n")
 	ends(mainSid, main.ThreadID)
-	post(besideSid, "worktree/merge", nil, http.StatusOK, `"cleaned":true`)
+	putBackWaiting(t.Context(), h)
+	if _, err := os.Stat(own); err == nil {
+		t.Fatal("the copy is still there")
+	}
 
 	w := webCall(t, h, http.MethodGet, "/api/v1/sessions/"+string(mainSid)+"/undo", nil, nil)
 	var plan protocol.TurnUndone
