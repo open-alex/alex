@@ -121,7 +121,11 @@ func (d *Daemon) availableHarnesses(list []domain.NodeHarness) []domain.NodeHarn
 				caps["edits"] = d.grant.ClaudeEdits()
 			}
 			// He should know of it before somebody else asks, see enterRoom.
-			if adapter.ClaudeLoginForOthers(BuildCleanEnv(os.Environ(), nil)) != nil {
+			own, err := natives[domain.HarnessCC].own()
+			if err == nil {
+				_, err = adapter.ClaudeLoginForOthers(BuildCleanEnv(os.Environ(), nil), own)
+			}
+			if err != nil {
 				caps["his_alone"] = true
 			}
 			maps.Copy(caps, candidate.Capabilities)

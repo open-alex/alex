@@ -287,7 +287,8 @@ func TestRoomThatCannotBe(t *testing.T) {
 	}
 }
 
-// A login that would tell his address is no better than none.
+// Of a subscription the room is given the token of these hours, and nothing of it
+// is left lying there.
 func TestClaudeLoginForOthers(t *testing.T) {
 	l := newLab(t)
 	d := &Daemon{}
@@ -302,30 +303,40 @@ func TestClaudeLoginForOthers(t *testing.T) {
 	}
 	for name, c := range map[string]struct {
 		settings string
+		kept     bool // the subscription, in a file
 		env      []string
-		ok       bool
+		gets     string // the token it is given, "" for what comes along by itself, or none
 	}{
-		"a helper":                       {string(helper), nil, true},
-		"nothing but the subscription":   {`{}`, nil, false},
-		"no settings at all":             {"", nil, false},
-		"a key among settings of his":    {`{"env":{"ANTHROPIC_AUTH_TOKEN":"MARK-KEY"}}`, nil, false}, // it is left behind, so the room has none
-		"a key in the environment":       {`{}`, []string{"ANTHROPIC_API_KEY=MARK-KEY"}, true},
-		"a token in the environment":     {`{}`, []string{"ANTHROPIC_AUTH_TOKEN=MARK-KEY"}, true},
-		"one made for programs":          {`{}`, []string{"CLAUDE_CODE_OAUTH_TOKEN=MARK-KEY"}, true},
-		"an empty one":                   {`{}`, []string{"ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN="}, false},
-		"one that does not reach Claude": {`{}`, []string{"CLAUDE_CODE_USE_BEDROCK=1", "OPENAI_API_KEY=MARK-KEY"}, false},
+		"a helper":                       {string(helper), true, nil, ""},
+		"nothing but the subscription":   {`{}`, true, nil, "MARK-TOKEN"},
+		"no settings at all":             {"", true, nil, "MARK-TOKEN"},
+		"it is in the keychain":          {`{}`, false, nil, "none"},
+		"a key among settings of his":    {`{"env":{"ANTHROPIC_AUTH_TOKEN":"MARK-KEY"}}`, false, nil, "none"}, // it is left behind, so the room has none
+		"a key in the environment":       {`{}`, true, []string{"ANTHROPIC_API_KEY=MARK-KEY"}, ""},
+		"a token in the environment":     {`{}`, false, []string{"ANTHROPIC_AUTH_TOKEN=MARK-KEY"}, ""},
+		"one made for programs":          {`{}`, false, []string{"CLAUDE_CODE_OAUTH_TOKEN=MARK-KEY"}, ""},
+		"an empty one":                   {`{}`, false, []string{"ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN="}, "none"},
+		"one that does not reach Claude": {`{}`, false, []string{"CLAUDE_CODE_USE_BEDROCK=1", "OPENAI_API_KEY=MARK-KEY"}, "none"},
 	} {
-		if err := os.WriteFile(settings, []byte(c.settings), 0600); err != nil {
+		if err := errors.Join(os.WriteFile(settings, []byte(c.settings), 0600), os.RemoveAll(filepath.Join(l.claude, ".credentials.json"))); err != nil {
 			t.Fatal(err)
+		}
+		if c.kept {
+			if err := os.WriteFile(filepath.Join(l.claude, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"MARK-TOKEN","refreshToken":"MARK-REFRESH","expiresAt":4102444800000}}`), 0600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if c.settings == "" {
 			if err := os.Remove(settings); err != nil {
 				t.Fatal(err)
 			}
 		}
-		_, err := d.enterRoom(t.Context(), b, domain.HarnessCC, nil, c.env)
-		if (err == nil) != c.ok || err != nil && (!strings.Contains(err.Error(), "邮箱") || len(marks(err.Error())) > 0) {
+		env, err := d.enterRoom(t.Context(), b, domain.HarnessCC, nil, c.env)
+		if (err != nil) != (c.gets == "none") || err != nil && (!strings.Contains(err.Error(), "claude setup-token") || len(marks(err.Error())) > 0) {
 			t.Errorf("%s: %v", name, err)
+		}
+		if err == nil && (slices.Contains(env, "CLAUDE_CODE_OAUTH_TOKEN="+c.gets) != (c.gets != "") || strings.Contains(strings.Join(env, " "), "MARK-REFRESH")) {
+			t.Errorf("%s: it is given %v", name, env)
 		}
 		if _, err := os.Lstat(filepath.Join(b.Config, ".credentials.json")); err == nil {
 			t.Errorf("%s: the subscription is in the room", name)

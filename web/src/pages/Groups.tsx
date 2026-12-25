@@ -30,7 +30,7 @@ export function CannotAnswer({ groups: { problem, his_alone } }: { groups: Group
         <p role="alert" className={notice}>{t`现在哪个群都不回答：${problem}`} <Link href="/models" className={linkClass}>{t`去开分类器`}</Link></p>
       )}
       {where && (
-        <p role="status" className={notice}>{t`${where} 上的 Claude 是订阅登录的，不能回答群里的人：它每次都会把你的邮箱告诉模型。给它配一个 API 密钥就行。没配之前由 Codex 来答，选了仓库的 profile 答不了。`}</p>
+        <p role="status" className={notice}>{t`${where} 上的 Claude 没有能用来回答别人的登录，存在系统钥匙串里的读不到。在那台设备上运行 claude setup-token，把得到的 token 设成设备程序的环境变量 CLAUDE_CODE_OAUTH_TOKEN。没设之前由 Codex 来答，选了仓库的 profile 答不了。`}</p>
       )}
     </>
   );
