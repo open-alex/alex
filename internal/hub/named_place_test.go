@@ -128,7 +128,7 @@ func TestOwnerNamesTheProject(t *testing.T) {
 	d.mu.Lock()
 	d.wards = nil
 	d.mu.Unlock()
-	if res = atHome(t, h, "账单服务项目里跑一下测试", nil); res.NodeID != mac.id || res.Asking != nil {
+	if res = another(t, h, "账单服务项目里跑一下测试", nil); res.NodeID != mac.id || res.Asking != nil {
 		t.Fatalf("%+v", res)
 	}
 	d.mu.Lock()

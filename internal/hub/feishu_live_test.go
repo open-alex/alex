@@ -1246,8 +1246,8 @@ func TestFeishuSlashCommandsProcessToggle(t *testing.T) {
 		if err != nil {
 			t.Fatalf("slash %q err: %v", text, err)
 		}
-		if res.ThreadID != "" {
-			t.Fatalf("slash %q must not trigger LLM thread, got %s", text, res.ThreadID)
+		if res.SessionID != "" || res.ThreadID != "" && text != "/stop" {
+			t.Fatalf("slash %q must not trigger LLM thread, got %+v", text, res)
 		}
 	}
 
@@ -1276,8 +1276,9 @@ func TestFeishuSlashCommandsProcessToggle(t *testing.T) {
 	if got := mock.countPathContains("/reply", http.MethodPost); got != 6 {
 		t.Fatalf("expected 6 immediate slash reply cards, got %d", got)
 	}
-	if n := threadCount(t, h); n != 0 {
-		t.Fatalf("expected 0 threads created by slash commands, got %d", n)
+	// Only "/stop" with nothing to stop is kept, where questions about progress are.
+	if kept := everyThread(t, h); len(kept) != 1 || !strings.HasPrefix(kept[0].Title, "问进度") {
+		t.Fatalf("threads left by slash commands: %+v", kept)
 	}
 	// 5. In a group it is a sentence like any other
 	if ask, q := inGroup(t, h, "ou_owner", "@_user_1 /process on"); ask.State != domain.AskAnswered || wordsOf(q) != "/process on" {

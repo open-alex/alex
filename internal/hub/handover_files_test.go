@@ -127,7 +127,7 @@ func TestAHandoverSaysWhatIsInACopy(t *testing.T) {
 			}
 			tid := d.broken("整理值班手册", map[string]string{"cwd": "/work/repo"})
 			d.sets(`UPDATE sessions SET worktree_path='/copies/1' WHERE thread_id=?`, tid)
-			id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+			id, _ := d.handOver("", newOnWeb(viaDomain), nil)
 			step := d.carries()
 			if step.Copy != "/copies/1" || !strings.Contains(step.UserPrompt, tc.first) || tc.first == "" && strings.Contains(step.UserPrompt, "副本") {
 				t.Fatalf("%+v", step)

@@ -91,7 +91,7 @@ func TestFeishuPageSaysWhetherTheCardArrived(t *testing.T) {
 	r.sees("把发布分支推上去", "已发到飞书", false)
 
 	// This one shows in the Feishu conversation it was asked in.
-	r.ask(r.dm("om_cache", "清理缓存"), "apr_cache", "rm -rf build")
+	r.ask(r.dm("om_cache", "/new 清理缓存"), "apr_cache", "rm -rf build")
 	waitForCondition(t, 3*time.Second, func() bool { return len(r.rows()) == 2 }, "the request is shown in the conversation")
 	r.sees("清理缓存", "已发到飞书", false)
 	r.want(1)
@@ -212,7 +212,7 @@ func TestFeishuPageSaysWhyThereIsNoCard(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	shown := r.dm("om_quota", "整理这周的账单")
+	shown := r.dm("om_quota", "/new 整理这周的账单")
 	r.fail(shown, domain.ErrQuotaExhaust, "usage limit reached")
 	waitForCondition(t, 3*time.Second, func() bool {
 		for _, o := range must(r.h.store.ListOutbox(t.Context(), "sent")) {

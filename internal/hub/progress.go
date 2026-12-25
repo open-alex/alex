@@ -68,9 +68,13 @@ type Progress struct {
 const doneShown = 24 * time.Hour
 
 func (h *Hub) progress(ctx context.Context) (Progress, error) {
+	return progressSince(ctx, h, h.now().Add(-doneShown))
+}
+
+// progressSince counts as just done what was done since then.
+func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, error) {
 	p := Progress{Replied: []ProgressItem{}, Idle: []ProgressItem{}, Interrupted: []ProgressItem{}, Doing: []ProgressItem{}, Owner: []ProgressItem{}, Waiting: []ProgressItem{}, Done: []ProgressItem{}, Recent: []ProgressItem{}}
-	now := h.now()
-	missions, e := h.store.ProgressMissions(ctx, now.Add(-doneShown))
+	missions, e := h.store.ProgressMissions(ctx, since)
 	if e != nil {
 		return p, e
 	}
@@ -387,6 +391,10 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			p.Owner = append(p.Owner, r)
 		}
 	}
+	broke, e := openEnds(ctx, h)
+	if e != nil {
+		return p, e
+	}
 	for _, t := range threads {
 		if t.MissionID != "" || waiting[t.ID] {
 			continue
@@ -396,8 +404,10 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		case "queued", "running", "starting":
 			p.Doing = append(p.Doing, r)
 		case "outcome_unknown":
-			r.Detail = say.T("会话已中断，执行结果未确认。不会自动重发。")
-			p.Interrupted = append(p.Interrupted, r)
+			r.Detail, r.Message = say.T("会话已中断，执行结果未确认。不会自动重发。"), broke[t.ID].ask
+			if !broke[t.ID].seen {
+				p.Interrupted = append(p.Interrupted, r)
+			}
 		case "waiting_approval":
 			r.Detail = say.T("未关联事项 · %s", unresolvedReason(t.Status))
 			p.Owner = append(p.Owner, r)
@@ -406,7 +416,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 	if e = showWhereAt(ctx, h, p.Doing, tm); e != nil {
 		return p, e
 	}
-	answered, e := answeredTurns(ctx, h, now.Add(-doneShown))
+	answered, e := answeredTurns(ctx, h, since)
 	if e != nil {
 		return p, e
 	}

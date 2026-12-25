@@ -85,9 +85,9 @@ func (s *Store) DropEmptyThread(ctx context.Context, id domain.ThreadID) error {
 	return err
 }
 
-// DailyThread reuses the thread its chat has kept since day began, or creates
-// th. One that has since run a task or joined a mission is left to that work.
-func (s *Store) DailyThread(ctx context.Context, th domain.Thread, from Origin, day time.Time) (domain.ThreadID, error) {
+// AnswersThread reuses the thread of that name its chat has, or creates th. One
+// that has since run a task or joined a mission is left to that work.
+func (s *Store) AnswersThread(ctx context.Context, th domain.Thread, from Origin) (domain.ThreadID, error) {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
@@ -95,9 +95,9 @@ func (s *Store) DailyThread(ctx context.Context, th domain.Thread, from Origin, 
 	defer func() { _ = tx.Rollback() }()
 	var id string
 	err = tx.QueryRowContext(ctx, `UPDATE threads SET updated_at=? WHERE id=(
-		SELECT id FROM threads t WHERE chat_id=? AND mission_id='' AND rtrim(created_at,'Z')>=?
+		SELECT id FROM threads t WHERE chat_id=? AND mission_id='' AND title=?
 		AND NOT EXISTS(SELECT 1 FROM sessions WHERE thread_id=t.id) ORDER BY rowid DESC LIMIT 1) RETURNING id`,
-		th.UpdatedAt.UTC().Format(time.RFC3339Nano), th.ChatID, strings.TrimSuffix(day.UTC().Format(time.RFC3339Nano), "Z")).Scan(&id)
+		th.UpdatedAt.UTC().Format(time.RFC3339Nano), th.ChatID, th.Title).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		th, err = createThread(ctx, tx, th, from)
 		id = string(th.ID)

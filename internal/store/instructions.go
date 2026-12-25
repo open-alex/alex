@@ -661,8 +661,9 @@ func readFollowups(ctx context.Context, r instructionReader, where string, args 
 }
 
 // WaitingThreads lists the conversations with words that go out by themselves.
-func (s *Store) WaitingThreads(ctx context.Context) ([]domain.ThreadID, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT DISTINCT json_extract(item,'$.thread_id') FROM instructions WHERE source='followup' AND status IN ('held','sending')`)
+func (s *Store) WaitingThreads(ctx context.Context, also ...string) ([]domain.ThreadID, error) {
+	states, _ := json.Marshal(append(also, FollowupHeld, FollowupSending))
+	rows, err := s.reader.QueryContext(ctx, `SELECT DISTINCT json_extract(item,'$.thread_id') FROM instructions WHERE mission_id='' AND source='followup' AND status IN (SELECT value FROM json_each(?))`, string(states))
 	if err != nil {
 		return nil, err
 	}
