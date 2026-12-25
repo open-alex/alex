@@ -464,8 +464,9 @@ test("返修一直出错就写已自动暂停，没通过时确认做完先说�
   await card.getByRole("link", { name: "事项详情" }).click();
   await expect(page).toHaveURL(/\/missions\/mis_/);
   const done = page.getByRole("button", { name: "验收并完成" }), leave = page.getByRole("button", { name: "留下这些文件，算做完" });
-  await done.click();
   await bothWidths(page, "leftover", leave, async () => {
+    await page.reload();
+    await done.click(); // the button to confirm with is where he has just pressed
     await expect(page.getByText("还有 1 个文件改了没提交：calc.go。算做完以后它们留在设备上不动，不会检查也不会提交。")).toBeVisible();
     await expect(leave).toBeInViewport();
   });
