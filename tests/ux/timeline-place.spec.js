@@ -186,6 +186,21 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await dock(0);
       await page.waitForTimeout(300);
       expect(await gap(page), "他翻上去了，不拉回来").toBeGreaterThan(100);
+      await pill(page).click();
+      await expect(pill(page)).toHaveCount(0);
+      await settled(page);
+      // 输入框正在不停地变高变矮，他这时往上翻，也算数。
+      await pane(page).hover();
+      await page.evaluate(() => {
+        const dock = document.querySelector(".companion-composer-dock");
+        let n = 0;
+        window.moving = setInterval(() => (dock.style.marginTop = (n++ % 30) + "px"), 5);
+      });
+      await page.mouse.wheel(0, -200);
+      await expect(pill(page)).toBeVisible();
+      await page.waitForTimeout(300);
+      await page.evaluate(() => clearInterval(window.moving));
+      expect(await gap(page), "正变着高矮时翻的，也不拉回来").toBeGreaterThan(100);
       device.leave();
     });
 

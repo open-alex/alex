@@ -336,7 +336,7 @@ for (const width of [390, 1440])
     await expect.poll(async () => (await api("threads/" + thread_id)).session.Status).toBe("completed");
     await open(page, thread_id);
     await expect(place(page)).toHaveText("todo-cli 的副本");
-    await expect(page.getByTitle("打开代码改动标签页")).toBeVisible();
+    await expect(page.getByText("代码改动", { exact: true })).toBeVisible();
     await page.waitForTimeout(1000);
     expect(await page.evaluate(() => window.noticed), "一帧都没出现过").toBe(0);
     await noScroll(page);
@@ -362,7 +362,7 @@ for (const width of [390, 1440])
     await repo.write("package.json", text("0.4.0"));
     await page.reload();
     await expect(place(page), "还在副本里做，页脚写着").toHaveText("todo-cli 的副本");
-    await page.getByTitle("打开代码改动标签页").click();
+    await page.getByText("代码改动", { exact: true }).click();
     await expect(panelOf(page)).toContainText("没有要放回去的改动");
     await expect(inCopy(page)).toHaveCount(0);
     await noScroll(page);

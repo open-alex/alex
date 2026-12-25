@@ -43,6 +43,8 @@ export function usePlace(onTop: () => void) {
   const gliding = useRef(0);
   /** 他来了以后自己翻过、点开过。 */
   const touched = useRef(false);
+  /** 他的滚轮、手指上一次在这一块上动是什么时候。 */
+  const hand = useRef(-Infinity);
   const below = useRef(false);
   const [more, setMore] = useState(false);
   const [resting, setResting] = useState(left.follow);
@@ -151,10 +153,14 @@ export function usePlace(onTop: () => void) {
     if (flow.current) changed.observe(flow.current, { childList: true, characterData: true, subtree: true });
     // 选单开着的时候没有跟，关上了补一次。
     box?.addEventListener("toggle", settle, true);
+    const moved = () => void (hand.current = performance.now());
+    const ways = ["wheel", "touchmove", "keydown"];
+    for (const way of ways) box?.addEventListener(way, moved, { passive: true });
     return () => {
       seen.disconnect();
       changed.disconnect();
       box?.removeEventListener("toggle", settle, true);
+      for (const way of ways) box?.removeEventListener(way, moved);
       stop();
       Object.assign(left, { follow: follow.current, places: places.current });
     };
@@ -169,8 +175,8 @@ export function usePlace(onTop: () => void) {
   /** 是他在翻就是 true。 */
   const onScroll = () => {
     const box = pane.current!;
-    // 输入框收起来、上面又多出一条，挤在同一下里：位置是被浏览器收回来的，不是他往上翻。
-    if (follow.current && box.clientHeight !== tall.current) {
+    // 输入框收起来、上面又多出一条，挤在同一下里：他没动手，位置是被浏览器收回来的，不是他往上翻。
+    if (follow.current && box.clientHeight !== tall.current && performance.now() - hand.current > 500) {
       settle();
       [top.current, tall.current] = [box.scrollTop, box.clientHeight];
       return false;
