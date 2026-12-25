@@ -215,7 +215,7 @@ export function WorktreeDrawer({
     mutationFn: () => api.worktreeMerge(session!.ID, keepDir, agreesTo(diff)),
     onSuccess: (res) => {
       setConfirmAction(null);
-      setFeedback({ tone: res.merged ? "success" : "danger", text: res.message });
+      setFeedback({ tone: res.merged || res.waits ? "success" : "danger", text: res.message });
       if (res.cleaned) copyIsGone({});
       invalidateThread();
     },
@@ -326,6 +326,8 @@ export function WorktreeDrawer({
   const aside = plan?.aside ?? "";
   const cancel = () => setConfirmAction(null);
   const clash = diff?.clash ?? [], less = diff?.less ?? [];
+  const anew = (diff?.merged ?? []).filter((name) => diff?.files.some((f) => f.path === name && f.status === "added"));
+  const merged = (diff?.merged ?? []).filter((name) => !anew.includes(name));
   const nothingFits = clash.length > 0 && (diff?.goes ?? (diff?.files.length ?? 0) - clash.length) === 0;
   const copyGoes = clash.length === 0;
   const goesWithIt = !!diff?.ignored?.length && <Names label={t`Git 忽略的这些不在改动里，会跟着副本一起删掉：`} names={diff.ignored} />;
@@ -347,7 +349,8 @@ export function WorktreeDrawer({
         {!nothingFits && !!diff?.ahead_count && <div>{t`副本里有 ${diff.ahead_count} 个提交，只带回内容，不带提交记录。`}</div>}
         {less.length > 0 && <Names label={t`会从你的目录里删掉这 ${less.length} 个：`} names={less} />}
         {!!diff?.both?.length && <Names label={t`你的目录里也改过，改的不是同一处，会合到一起：`} names={diff.both} />}
-        {!!diff?.merged?.length && <Names label={t`你的目录里也改了同一处，这条对话已经和你的版本合过，会换成合好的样子：`} names={diff.merged} />}
+        {merged.length > 0 && <Names label={t`你的目录里也改了同一处，会换成这条对话处理好的版本：`} names={merged} />}
+        {anew.length > 0 && <Names label={t`你的目录里已经删掉了，会重新放一个：`} names={anew} />}
         {clash.length > 0 && <Names label={t`这些不放，你的文件不动，副本也先留着：`} names={clash.map((name) => diff?.why?.[name] ? t`${name}：${diff.why[name]}` : name)} />}
         {clash.length > 0 && <div>{t`可以在这条对话里让它处理好，再放一次。`}</div>}
         {copyGoes && !keepDir && goesWithIt}

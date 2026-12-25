@@ -24,10 +24,6 @@ import (
 
 var jobID = regexp.MustCompile(`^job_[0-9A-HJKMNP-TV-Z]{26}$`)
 
-// How a commit of Alex's own is found again, and which job made it.
-const ownAddress = "alex@local"
-
-var jobInside = regexp.MustCompile(`job_[0-9A-HJKMNP-TV-Z]{26}`)
 var gitID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 func reviewJob(summary string) protocol.ProjectResult {
@@ -95,9 +91,15 @@ func (d *Daemon) serveJob(ctx context.Context, c *websocket.Conn, msg protocol.W
 	_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: body})
 }
 
-func (d *Daemon) startOrPollJob(ctx context.Context, q protocol.ProjectJob) protocol.ProjectResult {
+// digestOf is what a job is known by. What others write meanwhile makes it no other one.
+func digestOf(q protocol.ProjectJob) string {
+	q.Over = nil
 	raw, _ := json.Marshal(q)
-	digest := domain.ComputeHash(string(raw))
+	return domain.ComputeHash(string(raw))
+}
+
+func (d *Daemon) startOrPollJob(ctx context.Context, q protocol.ProjectJob) protocol.ProjectResult {
+	digest := digestOf(q)
 	id := q.ID + ":" + q.Step
 	dupe, err := d.journal.TryRecordInboundCommand(ctx, id, digest, protocol.MethodProjectJob)
 	if err != nil {
@@ -115,9 +117,8 @@ func (d *Daemon) startOrPollJob(ctx context.Context, q protocol.ProjectJob) prot
 		if state == "interrupted" && q.Step == "release" {
 			prior := q
 			prior.Step = "integrate"
-			old, _ := json.Marshal(prior)
 			var saved string
-			if e := d.journal.db.QueryRowContext(ctx, `SELECT result_json FROM inbound_commands WHERE command_id=? AND session_id=? AND status='done'`, q.ID+":integrate", domain.ComputeHash(string(old))).Scan(&saved); e == nil && json.Unmarshal([]byte(saved), &r) == nil && r.Status == "passed" {
+			if e := d.journal.db.QueryRowContext(ctx, `SELECT result_json FROM inbound_commands WHERE command_id=? AND session_id=? AND status='done'`, q.ID+":integrate", digestOf(prior)).Scan(&saved); e == nil && json.Unmarshal([]byte(saved), &r) == nil && r.Status == "passed" {
 				r.Status = "switching"
 				if _, err := os.Stat(filepath.Join(d.grant.StagingRoot, "upgrades", q.ID, "intent.json")); err == nil {
 					return d.upgradeResult(q, r)
@@ -188,9 +189,8 @@ func (d *Daemon) executeProjectJob(ctx context.Context, q protocol.ProjectJob) p
 	if q.Step == "release" {
 		previous.Step = "integrate"
 	}
-	raw, _ := json.Marshal(previous)
 	var data string
-	err := d.journal.db.QueryRowContext(ctx, `SELECT result_json FROM inbound_commands WHERE command_id=? AND session_id=? AND status='done' AND kind=?`, q.ID+":"+previous.Step, domain.ComputeHash(string(raw)), protocol.MethodProjectJob).Scan(&data)
+	err := d.journal.db.QueryRowContext(ctx, `SELECT result_json FROM inbound_commands WHERE command_id=? AND session_id=? AND status='done' AND kind=?`, q.ID+":"+previous.Step, digestOf(previous), protocol.MethodProjectJob).Scan(&data)
 	var passed protocol.ProjectResult
 	if err != nil || json.Unmarshal([]byte(data), &passed) != nil || passed.Status != "passed" || !gitID.MatchString(passed.Commit) {
 		return reviewJob(say.T("缺少同一快照的前置成功回执"))
@@ -252,15 +252,6 @@ func (d *Daemon) runCheck(ctx context.Context, q protocol.ProjectJob) protocol.P
 	r = reviewJob(say.T("只检查这件事改的文件没通过，和目录里另外这些没提交的文件一起就能通过"))
 	r.Ask = others
 	return r
-}
-
-func commitTree(ctx context.Context, q protocol.ProjectJob, tree, home string) (string, error) {
-	name := "Alex"
-	msg := "Apply verified project changes (" + q.ID + ")"
-	child := exec.CommandContext(ctx, "git", SafeGitArgs("-C", q.Change.Repository, "commit-tree", tree, "-p", q.Change.Base, "-m", msg)...)
-	child.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=" + ownAddress, "GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=" + ownAddress}
-	b, err := child.Output()
-	return strings.TrimSpace(string(b)), err
 }
 
 // tryOut runs the check on a commit in a checkout of its own.

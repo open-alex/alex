@@ -30,17 +30,31 @@ var askOverhead = map[domain.HarnessKind]int{
 // that adds little to a question and has a device. Whoever had the conversation, the
 // owner reads in the settings who gets what he said.
 func titleCandidate(ctx context.Context, h *Hub) (c ClassifierCandidate, node domain.NodeID, ok bool) {
-	tiers := h.GetModelTiers(ctx)
-	for _, m := range tiers[slices.IndexFunc(tiers, func(t domain.ModelTier) bool { return t.ID == "fast" })].Candidates {
-		if n, known := askOverhead[m.Harness]; !known || n > titleOverhead {
-			continue
-		}
-		c.ModelCandidate = m
+	for _, c.ModelCandidate = range smallWork(ctx, h) {
 		if node, err := nodeForQuestion(ctx, h, c); err == nil {
 			return c, node, true
 		}
 	}
 	return c, "", false
+}
+
+// smallWork are those of that tier that add little to a question.
+func smallWork(ctx context.Context, h *Hub) []domain.ModelCandidate {
+	tiers := h.GetModelTiers(ctx)
+	all := tiers[slices.IndexFunc(tiers, func(t domain.ModelTier) bool { return t.ID == "fast" })].Candidates
+	return slices.DeleteFunc(slices.Clone(all), func(m domain.ModelCandidate) bool {
+		n, known := askOverhead[m.Harness]
+		return !known || n > titleOverhead
+	})
+}
+
+// mayNameLater tells whether one of them could, were its device there, or had it not
+// just failed.
+func mayNameLater(ctx context.Context, h *Hub) bool {
+	nodes, err := h.store.ListNodes(ctx)
+	return err != nil || slices.ContainsFunc(smallWork(ctx, h), func(m domain.ModelCandidate) bool {
+		return slices.ContainsFunc(nodes, func(n domain.Node) bool { return allowed(m, n) && IsHarnessReady(n, m.Harness) })
+	})
 }
 
 // tiersPage also tells who names conversations just now, for whoever that is gets
@@ -59,10 +73,11 @@ func tiersPage(ctx context.Context, h *Hub) map[string]any {
 // first line. When it is about nothing yet, which the model tells, the next answer
 // is another chance. The first words stay when no title comes of that, and so does
 // a title that did not come from them. A conversation he has said more in keeps its
-// title too: what he said long ago is not sent anywhere just for that.
+// title too: what he said long ago is not sent anywhere just for that. A goal of his
+// has the name he gave it, and so have the conversations about it.
 func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 	th, err := h.store.GetThread(ctx, id)
-	if err != nil || th.MissionID != "" {
+	if err != nil {
 		return
 	}
 	msgs, err := h.store.ListMessages(ctx, id, 100)
@@ -102,6 +117,7 @@ func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 	}
 	if ok, _ := h.store.NameThread(ctx, id, of, th.Title, title); ok {
 		h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
+		h.bus.Publish("mission.updated", map[string]any{"thread_id": id})
 	}
 }
 
@@ -122,12 +138,20 @@ func titlePrompt(said, answer string) string {
 // readTitle is empty when the conversation is about nothing yet, and when the
 // answer is not a title.
 func readTitle(reply string) string {
+	title := titleIn(reply)
+	if len([]rune(title)) > 48 {
+		return ""
+	}
+	return plainLabel(title, 48)
+}
+
+func titleIn(reply string) string {
 	from, to := strings.IndexByte(reply, '{'), strings.LastIndexByte(reply, '}')
 	var got struct {
 		Title string `json:"title"`
 	}
-	if from < 0 || to < from || json.Unmarshal([]byte(reply[from:to+1]), &got) != nil || len([]rune(got.Title)) > 48 {
+	if from < 0 || to < from || json.Unmarshal([]byte(reply[from:to+1]), &got) != nil {
 		return ""
 	}
-	return plainLabel(got.Title, 48)
+	return got.Title
 }

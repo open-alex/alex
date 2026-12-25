@@ -29,10 +29,10 @@ export function CopyNotice({ copy, now, busy, onLook }: {
   const nothing = diff && !pending;
   const working = now && busy; // 做到一半，之前看到的改动已经不准了
   const commits = onlyCommits(diff) && diff!.ahead_count;
-  const title = working ? t`正在一份副本里做，做完再放回你的目录` : commits ? t`文件都在你的目录里了，副本里还有 ${commits} 个提交` : now
+  const title = working ? t`正在一份副本里做，做完再放回你的目录` : copy.waits ? t`等你目录里的另一条对话做完，就自动放回去` : commits ? t`文件都在你的目录里了，副本里还有 ${commits} 个提交` : now
     ? nothing ? isFetching ? t`这条对话在一份副本里做` : t`这条对话在一份副本里做，现在没有要放回去的改动` : t`改在一份副本里，还没放回你的目录`
     : nothing ? t`之前用的那份副本还在，没有要放回去的改动` : t`之前改在另一份副本里，还没放回你的目录`;
-  // 会少掉文件、换成合好的样子、有放不了的、副本留不留得下、只剩提交，都先看过再放。
+  // 会少掉文件、换成这条对话处理好的版本、有放不了的、副本留不留得下、只剩提交，都先看过再放。
   const look = !!commits || clash.length > 0 || !!diff?.less?.length || !!diff?.merged?.length || !!diff?.ignored?.length;
   const some = clash.slice(0, 2);
   return (

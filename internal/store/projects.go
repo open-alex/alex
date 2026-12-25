@@ -193,14 +193,16 @@ func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
 }
 
 type MissionWorkspace struct {
-	ProjectID string `json:"project_id"`
-	Checked   []int  `json:"checked"`
+	ProjectID string        `json:"project_id"`
+	Checked   []int         `json:"checked"`
+	Node      domain.NodeID `json:"node_id,omitempty"` // with the directory in which it is to be done, if its project does not say so
+	CWD       string        `json:"cwd,omitempty"`
 }
 
 func (s *Store) MissionWorkspace(ctx context.Context, mid domain.MissionID, revision int) (MissionWorkspace, error) {
 	w := MissionWorkspace{Checked: []int{}}
 	var raw string
-	err := s.reader.QueryRowContext(ctx, `SELECT COALESCE(project_id,''),CASE WHEN revision=? THEN checked_json ELSE '[]' END FROM mission_workspace WHERE mission_id=?`, revision, mid).Scan(&w.ProjectID, &raw)
+	err := s.reader.QueryRowContext(ctx, `SELECT COALESCE(project_id,''),CASE WHEN revision=? THEN checked_json ELSE '[]' END,node_id,cwd FROM mission_workspace WHERE mission_id=?`, revision, mid).Scan(&w.ProjectID, &raw, &w.Node, &w.CWD)
 	if errors.Is(err, sql.ErrNoRows) {
 		return w, nil
 	}
@@ -252,7 +254,8 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 		return err
 	}
 	if c.ProjectID != nil {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO mission_workspace(mission_id,project_id) VALUES(?,NULLIF(?,'')) ON CONFLICT(mission_id) DO UPDATE SET project_id=excluded.project_id`, mid, *c.ProjectID); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO mission_workspace(mission_id,project_id) VALUES(?1,NULLIF(?2,'')) ON CONFLICT(mission_id) DO UPDATE SET project_id=excluded.project_id,
+ node_id=iif(project_id IS excluded.project_id,node_id,''),cwd=iif(project_id IS excluded.project_id,cwd,'')`, mid, *c.ProjectID); err != nil {
 			return say.Errorf("无法关联，请确认项目仍存在")
 		}
 	}

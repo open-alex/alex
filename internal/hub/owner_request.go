@@ -32,10 +32,11 @@ const entryFeishu = "feishu"
 
 // markOwnerWord keeps that the owner said a message, and where, to look it up.
 // Where never decides what he may do. It goes by what the connector proved; a
-// prompt, a channel name or a tool can never reach it.
+// prompt, a channel name or a tool can never reach it. A step that Alex takes in
+// his conversation knows who he is, and is still not something he said.
 func markOwnerWord(ctx context.Context, h *Hub, req SendRequest, id domain.MessageID, owner bool, said string) bool {
 	entry, account := req.ownerEntry, ""
-	if entry == "" && owner {
+	if entry == "" && owner && req.missionItemID == "" {
 		if entry = cmp.Or(said, "web"); req.ownerBinding != webOwner {
 			account = req.ownerBinding
 		}
@@ -50,7 +51,7 @@ func markOwnerWord(ctx context.Context, h *Hub, req SendRequest, id domain.Messa
 // work waits for him is the answer. The wait is over then, or the work could run
 // twice, and the model is told what was answered.
 func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, msg domain.Message, owner bool, said string) (aside string) {
-	if msg.SenderType != "user" || !markOwnerWord(ctx, h, req, msg.ID, owner, said) {
+	if msg.SenderType != "user" || req.controlNotice != "" || !markOwnerWord(ctx, h, req, msg.ID, owner, said) {
 		return ""
 	}
 	aside = heardMeanwhile(ctx, h, th.ID, msg.ID)
@@ -70,7 +71,7 @@ func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Threa
 		}
 		return aside
 	}
-	if u := c.Uncommitted; u.Open() && u.Hold == "" {
+	if u := c.Uncommitted; u.GoesOn() {
 		hearsOwner(&c, h.now()) // what it made is still to be checked
 	} else {
 		resumeState(&c, th.ID, h.now(), false)
@@ -146,14 +147,11 @@ func answerAsked(ctx context.Context, h *Hub, req *SendRequest, last domain.Sess
 	if isRecheck(held, req.Prompt) && len(req.AssetIDs) == 0 {
 		if req.PermissionMode != "" && !req.placed { // every step goes by the conversation, so he picked it for that too
 			err = keepTier(ctx, h, SendRequest{ThreadID: th.ID, PermissionMode: req.PermissionMode, ownerBinding: webOwner}, req.PermissionMode, th.ID)
-			if err == nil {
-				held, err = h.store.Control(ctx, mid) // the goal may do more by now
-			}
 			if err != nil {
 				return res, true, err
 			}
 		}
-		answer, err := checkNow(ctx, h, mid, held)
+		answer, err := checkNow(ctx, h, mid, ordersCommit(req.Prompt))
 		if err != nil {
 			return res, true, err
 		}
@@ -221,6 +219,7 @@ type ownerRequestArgs struct {
 	Then        string           `json:"then"`
 	AnswerOnly  bool             `json:"answer_only"`
 	Times       int              `json:"times"`
+	Everything  bool             `json:"everything"`
 
 	What       string           `json:"what"`
 	Cron       string           `json:"cron"`
@@ -251,7 +250,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, say.Errorf("参数不对：%w", err)
 	}
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
-		"goal": c.goal, "check": c.check, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
+		"goal": c.goal, "later": c.later, "check": c.check, "recheck": c.recheck, "put_back": c.putBack, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
 		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
 		"schedule": c.schedule, "cancel_schedule": c.cancelSchedule, tellWhenDone: c.tellDone,
 	}[c.q.Action]
@@ -272,7 +271,10 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		c.turn, claim = turn, "wait."+turn.Command
 		act = func(ctx context.Context) (store.OwnerRequest, error) { return c.renew(ctx, due) }
 	}
-	if c.turn.Entry == "" || formerAccounts(ctx, h, c.turn) || !again && sess.PermissionMode == domain.PermPlan {
+	if c.turn.Entry != "" { // it may read only this once, and what he sets up is not for this once
+		c.sess.PermissionMode = asLeft(ctx, h, sess)
+	}
+	if c.turn.Entry == "" || formerAccounts(ctx, h, c.turn) || !again && c.sess.PermissionMode == domain.PermPlan {
 		return nil, errNotOwner
 	}
 	if act == nil {
@@ -316,13 +318,21 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, err
 	}
 	if done.Receipt == "" {
-		return ownerRequestResult{OwnerRequest: done, Note: "已记下，还没有关。这一轮结束时由 Alex 来关并告诉本人。这一轮里改过文件的话，先检查提交，再请本人确认。不要说已经关了。"}, nil
+		return ownerRequestResult{OwnerRequest: done, Note: onceItIsOver(c.q.Action)}, nil
 	}
 	note := "Alex 已把这条回执显示给本人，不用照抄。"
 	if done.Wait != "" {
 		note += "登记的只有这一件，到时候由 Alex 叫你。他这句话里别的事照常做完，然后结束这一轮，不要在这里等。"
 	}
-	return ownerRequestResult{OwnerRequest: done, Note: note}, nil
+	return ownerRequestResult{OwnerRequest: done, Note: note + whatFollows(c.q.Action)}, nil
+}
+
+// onceItIsOver tells the model what Alex does when the turn has ended.
+func onceItIsOver(action string) string {
+	if action == "put_back" {
+		return "已记下，还没有放。这一轮结束时由 Alex 放回本人的目录并告诉本人放了哪些；那里还有别的对话没做完的话，等它做完就放。他改主意说先不放，用 cancel_wait。不要自己动本人的目录，也不要说已经放回去了。本人这句话里别的事照常做完。"
+	}
+	return "已记下，还没有关。这一轮结束时由 Alex 来关并告诉本人。这一轮里改过文件的话，先检查提交，再请本人确认。不要说已经关了。"
 }
 
 type ownerRequestResult struct {
@@ -506,6 +516,59 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 		c.th.MissionID = m.ID
 	}
 	return c.taken(ctx, goal, milestones, current, still)
+}
+
+// later writes down what he wants done another time, as the page does for a goal that he
+// adds there. It is a goal of its own even where this conversation has one, and nobody
+// begins with it until he says so.
+func (c *ownerCall) later(ctx context.Context) (store.OwnerRequest, error) {
+	var none store.OwnerRequest
+	goal := strings.TrimSpace(c.q.Goal)
+	if goal == "" || len(goal) > 6000 {
+		return none, say.Errorf("请用 goal 写明要做到什么")
+	}
+	project, hosted, err := c.project(ctx, true)
+	if err != nil {
+		return none, err
+	}
+	var at store.ProjectFolder
+	var where []string
+	if dir := c.sess.CWD; !hosted && filepath.IsAbs(dir) {
+		var leads bool
+		if project.ID, leads, err = projectAt(ctx, c.h, c.sess.NodeID, dir); err != nil {
+			return none, err
+		}
+		if !leads { // nothing else tells later which directory he meant
+			at = store.ProjectFolder{NodeID: c.sess.NodeID, Path: dir}
+			where = []string{say.T("在设备 %s 的目录 %s 里做", nameOfDevice(ctx, c.h, at.NodeID), dir)}
+		}
+	}
+	m, rev, err := c.h.store.CreateMissionAt(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, where, c.milestones(), project.ID, at)
+	if err != nil {
+		return none, err
+	}
+	c.h.bus.Publish("mission.updated", map[string]any{"mission_id": m.ID, "revision_no": rev.RevisionNo})
+	return store.OwnerRequest{Mission: m.ID, Receipt: say.T("记下了，还没开工：「%s」。要开始时说一声，或者打开%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
+}
+
+// projectAt is the project a directory belongs to, hosted or not, and whether work for
+// it is done there without anybody saying so. It is not if there is more than one
+// repository to choose from.
+func projectAt(ctx context.Context, h *Hub, node domain.NodeID, dir string) (id string, leads bool, err error) {
+	projects, err := h.store.ListProjects(ctx)
+	var all []store.HostedProject
+	for _, p := range projects {
+		for _, f := range p.Folders {
+			all = append(all, store.HostedProject{ID: p.ID, ProjectPolicy: store.ProjectPolicy{NodeID: f.NodeID, Repository: f.Path}})
+		}
+	}
+	at, found := store.MatchProject(all, node, []string{dir})
+	if !found {
+		return "", false, err
+	}
+	p := projects[slices.IndexFunc(projects, func(p store.Project) bool { return p.ID == at.ID })]
+	one := p.Folders[0]
+	return p.ID, !slices.ContainsFunc(p.Folders[1:], func(f store.ProjectFolder) bool { return f.RepositoryID == "" || f.RepositoryID != one.RepositoryID }), nil
 }
 
 // taken has the running turn work for the goal of its conversation from now on.
@@ -783,7 +846,15 @@ func (c *ownerCall) extendWait(ctx context.Context) (store.OwnerRequest, error) 
 }
 
 func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) {
+	if done, meant, err := cancelsHandover(ctx, c); meant || err != nil {
+		return done, err
+	}
 	control, tr, q, err := c.lastCondition(ctx)
+	if err != nil || control.WaitID == "" {
+		if done, meant, e := c.leavesCopy(ctx); meant || e != nil {
+			return done, e
+		}
+	}
 	if err != nil {
 		return store.OwnerRequest{}, err
 	}
@@ -800,7 +871,7 @@ func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) 
 }
 
 func (c *ownerCall) takeOver(ctx context.Context) (store.OwnerRequest, error) {
-	msg, err := takeOver(ctx, c.h, c.th.ID)
+	msg, err := askedToTakeOver(ctx, c)
 	if err != nil {
 		return store.OwnerRequest{}, err
 	}
@@ -876,12 +947,10 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 	}
 	// The conversation that asks is running because it asks.
 	p.Doing = slices.DeleteFunc(p.Doing, func(it ProgressItem) bool { return it.Unassigned && it.Thread == th.ID })
+	p = withHandover(ctx, h, p)
 	chat, err := h.store.GetChat(ctx, th.ChatID)
 	out["report"] = summaryFor(ctx, h, p, err == nil && chat.Channel != "feishu")
 	out["list"] = p.rows(40)
-	if state := profileAnalysis(ctx, h); state != "" && h.localProfileAllowed(ctx, th) {
-		out["profile_analysis"] = state
-	}
 	return out, nil
 }
 

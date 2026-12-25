@@ -74,6 +74,10 @@ func (p *piece) reason() string {
 	return say.T(reasons[p.why])
 }
 
+// stuck tells whether it does not go for what the owner has made of it, which the
+// conversation can put together with its own.
+func (p *piece) stuck() bool { return p.why == changed || p.why == gone || p.why == occupied }
+
 func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(), err error) {
 	s := &standing{root: rec.RepoRoot, has: map[string]entry{}, names: spelling{}, modes: map[string]fs.FileMode{}}
 	copied := gitDir{root: rec.WorktreePath}
@@ -575,10 +579,10 @@ func (s *standing) going() (all, both, less []string) {
 }
 
 // merged names those of them that come in the place of what the owner has made in the
-// same place.
+// same place. One that is gone then is named as such.
 func (s *standing) merged() (names []string) {
 	for _, p := range s.pieces {
-		if p.goes() && p.met {
+		if p.goes() && p.met && p.to.Blob != "" {
 			names = append(names, p.Path)
 		}
 	}
@@ -621,7 +625,7 @@ func (s *standing) agree(seen string, keep bool) error {
 		said = append(said, say.T("副本里还有 Git 忽略的 %s，会跟着副本一起删掉", someFiles(ignored)))
 	}
 	if met := s.merged(); len(met) > 0 && seen == "" {
-		said = append(said, say.T("%s 会换成和你的版本合好的样子", someFiles(met)))
+		said = append(said, say.T("%s 会换成这条对话处理好的版本", someFiles(met)))
 	}
 	list := strings.Join(said, say.T("；"))
 	if seen == "" || seen == AnyIgnored {

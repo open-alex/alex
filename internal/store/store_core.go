@@ -35,6 +35,36 @@ func (s *Store) SetSystemState(ctx context.Context, key, value string) error {
 	return err
 }
 
+// TakeSystemState removes what is kept under a key, and tells whether it was still
+// that. Of several that want it, one gets it.
+func (s *Store) TakeSystemState(ctx context.Context, key, value string) (bool, error) {
+	res, err := s.writer.ExecContext(ctx, `DELETE FROM system_state WHERE key=? AND value=?`, key, value)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// SystemStates lists what is kept under the keys that begin with prefix, by what
+// comes after it.
+func (s *Store) SystemStates(ctx context.Context, prefix string) (map[string]string, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT substr(key, ?), value FROM system_state WHERE key>=? AND key<?`, len(prefix)+1, prefix, prefix+"~")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	all := map[string]string{}
+	for rows.Next() {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
+			return nil, err
+		}
+		all[key] = value
+	}
+	return all, rows.Err()
+}
+
 func (s *Store) CreateAgent(ctx context.Context, a domain.Agent) error {
 	if a.ID == "" {
 		a.ID = domain.AgentID(domain.NewID("agt"))

@@ -54,7 +54,10 @@ func (h *Hub) observeProject(ctx context.Context, req SendRequest, th domain.Thr
 	if domain.NormalizePermissionMode(p.PermissionMode) == domain.PermBypass {
 		return project // what it did goes on record, and nothing is promised of it
 	}
-	p.LedgerBlock += "\n本项目由 Alex 托管。开工时简短说明本轮目标和下一步，换阶段时说清已确认的结果。完成改动和针对性测试后结束本轮，节点会独立运行 " + project.Check + " 并回读结果。浏览器和需要网络的测试由节点执行，补好断言即可，无需自行启动服务、请求外部权限或读取节点私有目录。不得自行提交、推送、部署、改权限或重启服务。"
+	p.LedgerBlock += "\n本项目由 Alex 托管。开工时简短说明本轮目标和下一步，换阶段时说清已确认的结果。完成改动和针对性测试后结束本轮，设备会独立运行 " + project.Check + " 并回读结果。浏览器和需要网络的测试由设备执行，补好断言即可，无需自行启动服务、请求外部权限或读取设备私有目录。不得自行提交、推送、部署、改权限或重启服务。"
+	if project.Finish != "verify" {
+		p.LedgerBlock += "检查通过后提不提交、要不要等本人先看，都由 Alex 判断，也由 Alex 告诉他。收尾时不要谈提交：不说还没有提交、在等谁检查或确认，也不说会不会提交。"
+	}
 	if u != nil && u.Hold == store.HoldFailed && c.Phase != "repairing" {
 		for _, ev := range c.Evidence {
 			if ev.Step == "独立检查" && !ev.Passed {
@@ -110,35 +113,64 @@ func (h *Hub) projectScope(ctx context.Context, p store.HostedProject, mid domai
 }
 
 // pollProjectJob takes the next step with a change that nothing holds. That it
-// was asked about, because it took long, does not keep the answer away.
+// was asked about, because it took long, does not keep the answer away. A commit
+// follows its check at once: until then the files lie there as if nobody cared.
 func (h *Hub) pollProjectJob(ctx context.Context, mid domain.MissionID, c store.MissionControl) {
+	for until := time.Now().Add(commitPatience); ; {
+		r, ok := jobDue(ctx, h, mid, c)
+		if ok && r.Status == "" {
+			c, ok = titled(ctx, h, mid, c)
+			if ok = ok && (c.Job.Step != "integrate" || letCommit(ctx, h, mid, c)); ok {
+				r, ok = askJob(ctx, h, mid, c)
+			}
+		}
+		if !ok {
+			return
+		}
+		going := r.Status == "running" || r.Status == "switching"
+		if !going {
+			h.recordProjectResult(ctx, mid, c, r)
+		}
+		var err error
+		if c, err = h.store.Control(ctx, mid); err != nil || c.Job == nil || c.Job.Step != "integrate" || time.Now().After(until) {
+			return
+		}
+		if going {
+			time.Sleep(commitPatience / 20)
+		}
+	}
+}
+
+// commitPatience is how long one round waits for a commit. The next one asks again.
+const commitPatience = 3 * time.Second
+
+// jobDue tells whether the next step can be taken now, or why it never can.
+func jobDue(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (r protocol.ProjectResult, ok bool) {
 	u := c.Uncommitted
 	if !u.Open() || u.Hold != "" || u.Look || c.Job == nil || (c.Phase != "checking" && c.Phase != "closing") || !h.nodes.IsOnline(u.Node) {
-		return
+		return r, false
 	}
 	if paused, _ := h.IsBudgetPaused(ctx); paused {
-		return
+		return r, false
 	}
 	p, ok, err := h.projectAt(ctx, u.Node, u.Change.Repository)
 	if err != nil {
-		return
+		return r, false
 	}
 	if !ok || p.Check != c.Job.Check || p.Finish != c.Job.Finish || p.Finish != "verify" && p.Branch != c.Job.Change.Branch {
-		h.recordProjectResult(ctx, mid, c, protocol.ProjectResult{Status: "review", Summary: say.T("项目策略已变化，请核对收尾范围。")})
-		return
+		return protocol.ProjectResult{Status: "review", Summary: say.T("项目策略已变化，请核对收尾范围。")}, true
 	}
-	if checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository) {
-		return
-	}
-	data, err := h.nodes.callRPC(ctx, u.Node, protocol.MethodProjectJob, *c.Job, 4*time.Second)
-	if err != nil {
-		return
-	}
-	var result protocol.ProjectResult
-	if json.Unmarshal(data, &result) != nil || result.Status == "running" || result.Status == "switching" {
-		return
-	}
-	h.recordProjectResult(ctx, mid, c, result)
+	return r, !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository)
+}
+
+// askJob asks the device how far it is with a step, which starts it. It is about the files
+// as they were when they were seen, though others may have gone on from there.
+func askJob(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (r protocol.ProjectResult, ok bool) {
+	u, q := c.Uncommitted, *c.Job
+	q.Over = u.WrittenOver(beside(ctx, h, mid, u.Node, u.Change.Repository))
+	data, err := h.nodes.callRPC(ctx, u.Node, protocol.MethodProjectJob, q, 4*time.Second)
+	ok = err == nil && json.Unmarshal(data, &r) == nil
+	return r, ok
 }
 
 // A queued owner direction, another active writer or an approval takes
@@ -177,7 +209,7 @@ func resetCheck(c *store.MissionControl) {
 	c.Job = &job
 	c.Phase = "checking"
 	c.Evidence = nil
-	c.Detail = say.T("正在重新检查原快照，不重复执行之前的对话")
+	c.Detail = say.T("正在重新检查")
 }
 
 func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c store.MissionControl, r protocol.ProjectResult) {
@@ -208,16 +240,25 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 	var next *store.MissionMailboxItem
 	switch {
 	case r.Status == "passed" && q.Step == "check" && q.Finish != "verify":
-		if h.store.SetSystemState(ctx, jobKey(q.ID), string(mid)) != nil {
-			return // and ask again
-		}
-		q.Step = "integrate"
-		c.Rest(now, fresh)
 		if r.BinaryHash != "" {
 			build := r
 			build.Summary = r.Commit + " · " + r.BinaryHash
 			recordEvidence(&c, "构建", build, now)
 		}
+		g, last, ok := mayCommit(ctx, h, mid, u)
+		if !ok {
+			return // and ask again
+		}
+		if g.kept || g.lost {
+			awaitWord(ctx, h, mid, c, g, last)
+			return
+		}
+		if u.Read != "" { // he has let it go, so what kept it is not read again
+			h.placing.Delete(heardUpTo{mid, last})
+			u.LetGo(soFar(u, last))
+		}
+		q.Step = "integrate"
+		c.Rest(now, fresh)
 	case r.Status == "passed" && q.Step == "integrate" && q.Finish == "staging":
 		q.Step = "release"
 		u.Files = nil // they are committed, and go on from there
@@ -246,7 +287,7 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 		c.Evidence, u.Look = nil, true
 		q.Step = "check"
 		c.Rest(now, fresh)
-	case r.Status == "failed" && q.Step == "check" && c.Attempt < 2 && !c.Apart && u.Revision == m.CurrentRevisionNo: // otherwise the conversation belongs to something else
+	case r.Status == "failed" && q.Step == "check" && c.Attempt < 2 && !c.Apart && u.Revision == m.CurrentRevisionNo && mends(ctx, h, mid): // otherwise the conversation belongs to something else
 		c.Attempt++
 		u.Hold, u.Why = store.HoldFailed, notYet
 		c.Phase = "repairing"
@@ -267,8 +308,10 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 		case r.Status == "moved":
 			u.Why, u.Look = say.T("检查期间文件一直在变，先不再自动检查。"), true
 		case len(r.Ask) > 0:
-			u.Hold, u.Ask = store.HoldAsk, r.Ask
-			u.Why = say.T("%s：%s。", summary, namesWithOwner(ctx, h, mid, u, r.Ask))
+			u.Hold, u.Ask, u.Raised = store.HoldAsk, r.Ask, true
+			if u.Why = say.T("%s。", summary); !r.Named {
+				u.Why = say.T("%s：%s。", summary, namesWithOwner(ctx, h, mid, u, r.Ask))
+			}
 		}
 		q.Step = "check"
 		c.Rest(now, fresh)

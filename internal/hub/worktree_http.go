@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -275,7 +276,15 @@ func (h *Hub) HandleSessionWorktreeMerge(w http.ResponseWriter, r *http.Request,
 		http.Error(w, say.T("这条对话还在做，先停下它再放回去"), http.StatusConflict)
 		return
 	}
-	res, err := putBack(r.Context(), h, sess, protocol.TurnUndoRequest{SessionID: sess.ID, Keep: body.Keep, Agreed: body.Agreed})
+	res, _, err := putBack(r.Context(), h, sess, protocol.TurnUndoRequest{SessionID: sess.ID, Keep: body.Keep, Agreed: body.Agreed})
+	var refused *protocol.WireError
+	if errors.As(err, &refused) && refused.Code == protocol.CodeInUse {
+		word := backWord{Session: sess.ID, Keep: body.Keep, Agreed: body.Agreed, Waits: backWaits(r.Context(), h, sess)}
+		if _, err = word.wait(context.WithoutCancel(r.Context()), h, sess); err == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"waits": true, "message": say.T(waitsForOthers)})
+			return
+		}
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

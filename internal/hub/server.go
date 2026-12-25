@@ -47,7 +47,6 @@ type Config struct {
 // Hub coordinates routing, slot scheduling, sessions, approvals, mission revisions,
 // MCPGateway enforcement, and WSS control plane for registered Nodes.
 type Hub struct {
-	native     nativeControl
 	classifier classifierState
 	lines      sync.Map // a lock for each conversation and each scheduled task, see hold and inLine
 	placing    sync.Map // sentences being placed right now, see holdRoute
@@ -158,28 +157,8 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	})
 	h.nodes.onLeftOut = func(ctx context.Context, ev protocol.NodeEventParams) { tellLeftOut(ctx, h, ev) }
 	h.gateway.hub = h
-	h.gateway.SetSessionSender(func(ctx context.Context, from domain.Session, targetID domain.SessionID, message string) (map[string]any, error) {
-		target, err := h.store.GetSession(ctx, targetID)
-		if err != nil {
-			return nil, fmt.Errorf("target session %q not found: %w", targetID, err)
-		}
-		res, err := h.Send(ctx, SendRequest{
-			by:       aModel(ctx, h, from),
-			ThreadID: target.ThreadID,
-			Prompt:   message,
-			Channel:  "session_send", PermissionMode: noWider(ctx, h, from, target.ThreadID),
-		})
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{
-			"target_session_id": res.SessionID,
-			"thread_id":         res.ThreadID,
-			"steered":           res.Steered,
-			"waits":             res.StatusText,
-			"queued":            res.Queued,
-			"queue_pos":         res.QueuePos,
-		}, nil
+	h.gateway.SetSessionSender(func(ctx context.Context, from domain.Session, to domain.SessionID, message string) (map[string]any, error) {
+		return carryWords(ctx, h, from, to, message)
 	})
 	if cfg.HomeDir != "" {
 		h.assets = NewAssetStore(st, filepath.Join(cfg.HomeDir, "hub", "blobs", "assets"), 0)
@@ -312,6 +291,8 @@ type turnInput struct {
 	picked         domain.PermissionMode // what was said brought it along
 	placed         bool                  // see SendRequest
 	modelPrompt    string
+	controlNotice  string
+	onlyTool       string
 	asked          time.Time
 	unopened       bool // handed a native conversation that has not opened yet
 	begun
@@ -321,12 +302,14 @@ type SendRequest struct {
 	Recognition          *projectRecognition `json:"project_recognition,omitempty"`
 	saidAt               string              // where the owner said what is now handed to another executor
 	controlNotice        string
+	onlyTool             string // the turn has this tool and no other
 	coordinator          bool
 	by                   speaker
 	reading              *reading
-	title                string // for a conversation this begins, when its first sentence says little about it
-	program              bool   // it came over HTTP, and not from the owner's page
-	placed               bool   // it was not said in the conversation itself, but Alex or the owner put it there. Its tier is its own
+	begun                store.Origin // of a conversation this begins, when the request itself does not tell
+	title                string       // for a conversation this begins, when its first sentence says little about it
+	program              bool         // it came over HTTP, and not from the owner's page
+	placed               bool         // it was not said in the conversation itself, but Alex or the owner put it there. Its tier is its own
 	observedProject      store.HostedProject
 	firing               *store.Firing         // of the scheduled task that says this
 	quoted               *quote                // what the owner replied to in Feishu
@@ -669,7 +652,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		th, err = h.store.CreateThread(ctx, domain.Thread{
 			ID: req.firing.NewThread(), ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: req.MissionID, TargetNodeID: node.ID,
 			Title: titleFrom(cmp.Or(req.title, req.Prompt)), Status: "open", SlotState: domain.SlotIdle,
-		})
+		}, originOf(ctx, h, req))
 		if err != nil {
 			return SendResult{}, err
 		}
@@ -690,6 +673,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 	}
 	owner := !external && h.verifiedOwner(ctx, req.ownerBinding)
+	if owner && priorSess != nil && place == (ownPlace{}) && readsMeanwhile(ctx, h, &req, *priorSess, node.ID, cmp.Or(exclusiveKey, WorkdirLockKey(node.ID, workdir))) {
+		exclusiveKey = ""
+	}
 	said := saidAt(req)
 	ownerDM := owner && said == "feishu"
 	ownerBrowser := owner && said == "web"
@@ -745,12 +731,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		return SendResult{}, err
 	}
 	if priorSess != nil && !clean {
-		why, forget, e := whyOutdated(ctx, h, *priorSess, knowledgeRevision)
+		forget, e := mustForget(ctx, h, *priorSess, knowledgeRevision)
 		if e != nil {
 			return SendResult{}, e
 		}
-		if fresh = cmp.Or(fresh, why); forget {
-			fresh, clean = why, true
+		if forget {
+			fresh, clean = say.T("你改过记忆或个人档案，旧会话里可能还留着删掉的内容"), true
 		}
 	}
 	if extensionOwner && (priorSess == nil || fresh != "") && req.adding == nil {
@@ -793,6 +779,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 		return addToTurn(ctx, h, req, chat.ID, *priorSess, ownerData)
 	}
+	if privateContext != "" && priorSess != nil && !clean {
+		ownerData.Revised = revisedSince(ctx, h, ag.ID, priorSess.CreatedAt)
+	}
 	input := domain.Message{
 		ChatID:        chat.ID,
 		ThreadID:      th.ID,
@@ -803,10 +792,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		Attachments:   msgAttachments,
 		ExternalMsgID: req.ExternalMsgID,
 	}
-	if req.controlNotice != "" {
-		input.SenderType, input.SenderID, input.Direction, input.Content = "system", "hub-control", "internal", req.controlNotice
-	}
-	words, err := sayWords(ctx, h, req, input)
+	words, err := sayWords(ctx, h, req, asNotice(input, req))
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -970,6 +956,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		Attachments:    append(dispatchAttachments, before...),
 		ToolsHash:      snap.ToolsHash,
 		PrefixHash:     snap.PrefixHash,
+		OnlyTool:       req.onlyTool,
 	}
 
 	if req.missionItemID != "" {
@@ -1004,7 +991,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}
@@ -1293,6 +1280,9 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/progress", h.progressHTTP)
 	mux.HandleFunc("/api/v1/projects/policy", h.projectPolicy)
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/meet", h.meetHandler)
+	mux.HandleFunc("/api/v1/settings/look", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/versions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/instructions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/extensions", h.settingsHandler)
@@ -1300,7 +1290,6 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/settings/connectors", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills/preview", h.settingsHandler)
-	mux.HandleFunc("/api/v1/settings/native-profile", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/session-profile", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge/patrol", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/memories", h.settingsHandler)

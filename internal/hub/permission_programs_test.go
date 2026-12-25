@@ -149,6 +149,9 @@ func programCalls() []programCall {
 		{"/api/v1/nodes/", "has the device do more at once", true, false, frees(func(w *tierDesk, _ protocol.DispatchCommandParams) (int, string) {
 			return w.calls("PATCH", "/api/v1/nodes/mac", map[string]any{"name": "mac", "turns": 3})
 		})},
+		{"/api/v1/settings/meet", "gets to know the owner", true, false, func(w *tierDesk, _ domain.ThreadID, _, _ string) (int, string) {
+			return w.calls("POST", "/api/v1/settings/meet", map[string]any{"action": "begin"})
+		}},
 		{"webhook", "as if it came from Feishu", true, false, fromFeishu},
 		{"recall", "as if Feishu took something back", true, false, frees(func(w *tierDesk, _ protocol.DispatchCommandParams) (int, string) {
 			return w.calls("POST", "/api/v1/channels/feishu/recall", map[string]any{"message_id": "om_x"})

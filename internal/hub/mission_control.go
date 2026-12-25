@@ -397,10 +397,12 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 			_ = settleGone(ctx, h, mid, c, nil, *c.Gone)
 		}
 		return
-	case len(c.Unseen) > 0 || u.Open() && (u.Look || u.Hold == "" && c.Job == nil):
+	case len(c.Unseen) > 0 || u.Open() && (u.Look || u.Hold == "" && c.Job == nil || u.Hold == store.HoldAfter && !u.ComesAfter(beside(ctx, h, mid, u.Node, u.Change.Repository))):
 		if seeAgain(ctx, h, mid, c) {
 			return
 		}
+	case u.Open() && u.Hold == store.HoldKept && saidMore(ctx, h, mid, c):
+		return
 	case u.Open() && u.Hold != "" && (now.Second() < 10 || c.Blind != nil) && watchHeld(ctx, h, mid, c):
 		return
 	}
@@ -583,7 +585,7 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 		return whereItWent(res), err
 	}
 	if isRecheck(c, q.Instruction) {
-		return checkNow(ctx, h, mid, c)
+		return checkNow(ctx, h, mid, ordersCommit(q.Instruction))
 	}
 	if err = h.resumeControlled(ctx, mid, c, q, false, ""); err != nil {
 		return "", err
@@ -730,7 +732,7 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	}
 	op, repair := store.ControlChange{Now: h.now()}, c.Phase == "repairing"
 	if c.Rest(op.Now, op.Now.Add(stallInterval)) { // nothing was changed since
-		if u := c.Uncommitted; repair && u.Open() && u.Hold != "" { // he was not told yet that it had to be repaired
+		if u := c.Uncommitted; repair && u.Open() && !u.GoesOn() { // he was not told yet that it had to be repaired
 			m, _, e := h.store.GetMission(ctx, mid)
 			if e != nil {
 				return false

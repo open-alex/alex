@@ -15,6 +15,7 @@ import (
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func TestAskOnce(t *testing.T) {
@@ -45,6 +46,42 @@ func TestAskOnce(t *testing.T) {
 		t.Fatal("an executor that cannot do without tools was asked")
 	} else if got.Failed != "" {
 		t.Fatal("it was never asked, so it costs nothing")
+	}
+}
+
+// What is sorted was often written by somebody else. Codex reads it without its
+// own tools, and in a home that has nothing of what the owner connected.
+func TestAskOnceLeavesTheOwnersToolsOut(t *testing.T) {
+	dir, home, log := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "log")
+	t.Setenv("CODEX_HOME", home)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for name, text := range map[string]string{
+		filepath.Join(home, "config.toml"): "model = \"gpt\"\n[mcp_servers.notes]\ncommand = \"notes\"\n[plugins.\"mail@shop\"]\nenabled = true\n",
+		filepath.Join(dir, "codex"): `#!/bin/sh
+echo "$*" >>"` + log + `"; cat "$CODEX_HOME/config.toml" >>"` + log + `"
+while read -r line; do case "$line" in
+*thread/start*) echo '{"id":2,"result":{"thread":{"id":"native"}}}' ;;
+*turn/start*) echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
+	echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"好"}}}'
+	echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed"}}}' ;;
+esac; done
+`} {
+		if err := testprog.WriteFile(name, []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := (&Daemon{}).askOnce(t.Context(), protocol.AskOnceParams{Harness: domain.HarnessCodex, Prompt: "归哪类"}); err != nil || got.Text != "好" {
+		t.Fatalf("got %+v %v", got, err)
+	}
+	raw, _ := os.ReadFile(log)
+	got := string(raw)
+	for _, off := range []string{"shell_tool", "view_image", "multi_agent", "goals", "apps", "plugins", "remote_plugin", "hooks", "image_generation"} {
+		if !strings.Contains(got, "features."+off+"=false") {
+			t.Errorf("Codex keeps %s:\n%s", off, got)
+		}
+	}
+	if !strings.Contains(got, `web_search="disabled"`) || !strings.Contains(got, `model = 'gpt'`) || strings.Contains(got, "notes") || strings.Contains(got, "mail@shop") {
+		t.Errorf("Codex starts with\n%s", got)
 	}
 }
 

@@ -78,6 +78,7 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 		return nil, err
 	}
 	live = append(live, again...)
+	going, handed, on := goingOn(ctx, h)
 	route := req.feishuRoute
 	var threads, here []domain.Thread // here is what was said in this Feishu chat before
 	if route == nil {
@@ -115,6 +116,9 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 			if d.Item.ThreadID == th.ID {
 				p.running, p.turns = true, append(p.turns, d.Item.ID)
 			}
+		}
+		if on && th.ID == going && !handed.Run.Stopped {
+			p.running, p.turns = true, append(p.turns, handed.Run.ID)
 		}
 		if route != nil {
 			ch, err := h.store.GetChat(ctx, th.ChatID)
@@ -166,6 +170,9 @@ func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Th
 		threads = append(threads, page...)
 		for _, d := range live {
 			more = append(more, d.Item.ThreadID)
+		}
+		if at, _, on := goingOn(ctx, h); on {
+			more = append(more, at)
 		}
 	}
 	for _, id := range more {
@@ -372,7 +379,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 				k := at(talk)
 				ends := verb == decide.Stop || verb == decide.StopAll || verb == decide.Unclear
 				settled := decide.Settled(v.Answer, k >= 0 && near[k].running) && (!ends || v.by.mayStop())
-				if verb == decide.New || verb == decide.Chat || !settled && !ends {
+				if verb == decide.New && !decide.SaysNew(v.Answer) || verb == decide.Chat || !settled && !ends {
 					from := h.now()
 					old, sure, ok := takesUpAgain(ctx, h, req, words, near)
 					if log.MS += h.now().Sub(from).Milliseconds(); ok {
@@ -455,10 +462,10 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			res, err = SendResult{RouteAction: "stopped", ChatID: th.ChatID, ThreadID: tid, StatusText: say.T("「%s」当时在跑的那一轮已经结束了，没有停别的。", plainLabel(cleanThreadTitle(th.Title), 48))}, e
 			break
 		}
-		res, err = stopNamed(ctx, h, req, tid, slices.DeleteFunc(running, func(r domain.ThreadID) bool { return r == tid }))
+		res, err = stopNamed(ctx, h, req, tid, slices.DeleteFunc(inHand(ctx, h, running), func(r domain.ThreadID) bool { return r == tid }))
 		res = offerOther(ctx, h, req, res)
 	case decide.StopAll:
-		res, err = stopEach(ctx, h, req, running)
+		res, err = stopEach(ctx, h, req, inHand(ctx, h, running))
 	case decide.Overall:
 		res, err = answerProgress(ctx, h, req, "", nil)
 	case decide.Say, decide.New:
@@ -466,7 +473,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 		action := "new_session"
 		if verb == decide.Say {
 			action = "append_warm"
-			if k := slices.IndexFunc(places, func(p place) bool { return p.ID == tid }); k >= 0 && places[k].running {
+			if k := slices.IndexFunc(places, func(p place) bool { return p.ID == tid }); k >= 0 && places[k].running && !h.AtRest(ctx, tid) {
 				action = "steer_running"
 			} else if k < 0 && req.feishuRoute != nil {
 				return SendResult{}, refusal(say.T("这条对话现在接不上，请到网页打开它再说"))

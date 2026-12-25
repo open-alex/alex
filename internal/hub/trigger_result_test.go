@@ -448,7 +448,7 @@ func TestFailuresCountThoughAMessageIsGone(t *testing.T) {
 	h, mac := ownerDesk(t)
 	setTestNow(h, evening(0))
 	id := newTask(t, h, nil)
-	stray, err := h.store.CreateThread(t.Context(), domain.Thread{Title: "别的事"})
+	stray, err := h.store.CreateThread(t.Context(), domain.Thread{Title: "别的事"}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

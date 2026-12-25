@@ -9,6 +9,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // What others may read is up to the owner. A model that marks something for them
@@ -29,7 +30,7 @@ func TestAModelAsksBeforeOthersMayRead(t *testing.T) {
 	if err = h.store.SetChatTrustDomain(t.Context(), group.ID, domain.ExternalTrustDomain("oc_team"), []string{"read"}); err != nil {
 		t.Fatal(err)
 	}
-	outside, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: group.ID, AgentID: thr.AgentID, PersonaID: thr.PersonaID})
+	outside, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: group.ID, AgentID: thr.AgentID, PersonaID: thr.PersonaID}, store.ByOther)
 	if err != nil {
 		t.Fatal(err)
 	}

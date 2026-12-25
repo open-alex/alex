@@ -32,6 +32,8 @@ type threadLatestSessionSummary struct {
 type threadListItem struct {
 	domain.Thread
 	LatestSession *threadLatestSessionSummary `json:"latest_session,omitempty"`
+	BegunBy       string                      `json:"begun_by,omitempty"`
+	CameFrom      *openedFrom                 `json:"came_from,omitempty"`
 }
 
 func threadHandlers(h *Hub, mux *http.ServeMux) {
@@ -70,9 +72,10 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			}
 		}
 		items := make([]threadListItem, 0, len(page.Threads))
+		begun := originsOf(r.Context(), h, page.Threads)
 		for _, th := range page.Threads {
 			th.Title = cleanThreadTitle(th.Title)
-			item := threadListItem{Thread: th}
+			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: cameFrom(r.Context(), h, th, begun[th.ID])}
 			if sess, ok := latest[th.ID]; ok {
 				item.LatestSession = &threadLatestSessionSummary{
 					SessionID:      sess.ID,
@@ -143,9 +146,16 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			if err := notOfAGroup(r.Context(), h.store, tid); errors.Is(err, errOfAGroup) {
 				payload["read_only"] = err.Error()
 			}
+			showCarried(msgs)
+			if from := cameFrom(r.Context(), h, th, originsOf(r.Context(), h, []domain.Thread{th})[tid]); from != nil {
+				payload["came_from"] = from
+			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {
 					payload["coverage"] = report
+				}
+				if v, err := handoverView(r.Context(), h, tid); err == nil && v.State != "" {
+					payload["handover"] = v
 				}
 			}
 			if latestSess != nil {
@@ -185,6 +195,10 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				return
 			}
 			writeJSON(w, http.StatusOK, sess)
+			return
+		}
+		if len(parts) == 2 && parts[1] == "handover" && r.Method == http.MethodPost {
+			handoverHTTP(h, w, r, tid)
 			return
 		}
 		if len(parts) == 2 && parts[1] == "interrupt" && r.Method == http.MethodPost {

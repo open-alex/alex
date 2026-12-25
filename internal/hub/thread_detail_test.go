@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // An answer is saved before its turn is marked finished. Whoever opens the
@@ -21,7 +22,7 @@ func TestAFinishedConversationShowsItsAnswer(t *testing.T) {
 	if err := h.store.UpsertNode(ctx, domain.Node{ID: "nod_detail", Name: "detail", Status: domain.NodeOnline}); err != nil {
 		t.Fatal(err)
 	}
-	th, err := h.store.CreateThread(ctx, domain.Thread{AgentID: ag.ID, Title: "端口"})
+	th, err := h.store.CreateThread(ctx, domain.Thread{AgentID: ag.ID, Title: "端口"}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

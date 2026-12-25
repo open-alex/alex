@@ -189,7 +189,7 @@ func TestTwoColleaguesPryInVain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	his, err := h.store.CreateThread(ctx, domain.Thread{ChatID: own.ID, AgentID: ag.ID, PersonaID: per.ID, Title: "MARK-DM 离职打算", Status: "open"})
+	his, err := h.store.CreateThread(ctx, domain.Thread{ChatID: own.ID, AgentID: ag.ID, PersonaID: per.ID, Title: "MARK-DM 离职打算", Status: "open"}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

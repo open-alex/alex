@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -87,7 +88,7 @@ func whyNoNote(ctx context.Context, h *Hub, from domain.Session, private string)
 	if err != nil {
 		return "", err
 	}
-	if _, forget, err := whyOutdated(ctx, h, from, revision); err != nil {
+	if forget, err := mustForget(ctx, h, from, revision); err != nil {
 		return "", err
 	} else if forget {
 		return say.T("做的时候有记忆或个人档案被删掉，做过哪些步骤不能再转告别的执行器"), nil
@@ -115,6 +116,13 @@ func needsNote(ctx context.Context, h *Hub, req SendRequest, prior *domain.Sessi
 // but must not, it tells why. All sessions of one executor share an account, so
 // the same one on another device is no way out.
 func successor(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, input turnInput) (node domain.Node, cand domain.ModelCandidate, dir, why string, err error) {
+	if input.onlyTool != "" { // it did nothing but use that tool
+		node, cand, err = whoHolds(ctx, h, sess.NodeID, sess.Harness)
+		if err == nil && node.ID != sess.NodeID && input.onlyTool == protocol.HistoryTool {
+			err = ErrNoCapable // that history is on the other device
+		}
+		return node, cand, "", "", err
+	}
 	acts, err := h.store.ActsAfter(ctx, sess.ID, input.mark)
 	if err != nil {
 		return node, cand, "", "", err

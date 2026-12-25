@@ -23,6 +23,11 @@ import (
 // AnyIgnored agrees to lose what Git ignores without having seen the list.
 const AnyIgnored = "*"
 
+// inUseError is why a directory has to be left alone for now: others are at work there.
+type inUseError struct{ error }
+
+func (e inUseError) Unwrap() error { return e.error }
+
 // hold keeps an undo, a merge, a clean-up and the beginning of a turn out of
 // each other's way; only turns may begin together. They may be at work in
 // different programs; the lock goes with the one that has it.
@@ -42,7 +47,7 @@ func (g gitDir) hold(ctx context.Context, how int) (release func(), err error) {
 	if err = syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB); err != nil { // #nosec G115 -- a small number
 		release()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			err = say.Errorf("%s 里正在撤销、合并、清理或开始新的一轮，等它做完再来", g.root)
+			err = inUseError{say.Errorf("%s 里正在撤销、合并、清理或开始新的一轮，等它做完再来", g.root)}
 		}
 		return nil, err
 	}
@@ -88,11 +93,11 @@ func (rec WorktreeRecord) quietIn(ctx context.Context, journal, dir string) erro
 	case err != nil:
 		return err
 	case slices.Contains(busy, domain.SessionID(rec.SessionID)):
-		return say.Errorf("这条对话还在做，先停下它")
+		return inUseError{say.Errorf("这条对话还在做，先停下它")}
 	case len(busy) > 0 && dir == rec.RepoRoot:
-		return say.Errorf("你的目录里还有另一条对话没做完，也可能在等你批准。等它做完或者停下它，再放回去")
+		return inUseError{say.Errorf("你的目录里还有另一条对话没做完，也可能在等你批准。等它做完或者停下它，再放回去")}
 	case len(busy) > 0:
-		return say.Errorf("另一条对话正在这条对话的目录里做，等它做完再来")
+		return inUseError{say.Errorf("另一条对话正在这条对话的目录里做，等它做完再来")}
 	}
 	return nil
 }
@@ -247,6 +252,11 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, seen stri
 		return res, say.Errorf("这条对话自己的目录已经不在了")
 	}
 	if err := repo.brokeOff(ctx); err != nil {
+		return res, err
+	}
+	// Alex tries again and again while others are at work there. No turn can begin in a
+	// directory that is held, so this is asked before it is.
+	if err := rec.quiet(ctx, repo.root); err != nil {
 		return res, err
 	}
 	for _, g := range []gitDir{repo, own} {

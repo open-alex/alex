@@ -22,7 +22,7 @@ func TestProjectLinkAndAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, err := s.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: "agent"})
+	th, err := s.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: "agent"}, ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +75,37 @@ func TestProjectLinkAndAcceptance(t *testing.T) {
 	}
 	if w, err := s.MissionWorkspace(ctx, m.ID, 2); err != nil || len(w.Checked) != 0 || w.ProjectID != p {
 		t.Fatal("revision did not reset checks")
+	}
+}
+
+// A goal is done where it was written down, until he gives it to another project.
+func TestAGoalIsDoneWhereItWasWrittenDown(t *testing.T) {
+	ctx := t.Context()
+	s, _ := openTestStore(t)
+	if err := s.UpsertNode(ctx, domain.Node{ID: "nod_mac", Name: "mac"}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.SaveProject(ctx, Project{Name: "日历", Folders: []ProjectFolder{{NodeID: "nod_mac", Path: "/work/calendar"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, project := range []string{"", p} {
+		m, _, err := s.CreateMissionAt(ctx, domain.Mission{Title: "month", AgentID: "a"}, "month 加 --json", nil, nil, project, ProjectFolder{NodeID: "nod_mac", Path: "/work/notes"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w, err := s.MissionWorkspace(ctx, m.ID, 1); err != nil || w.ProjectID != project || w.Node != "nod_mac" || w.CWD != "/work/notes" {
+			t.Fatalf("%+v %v", w, err)
+		}
+		for _, to := range []string{p, project} { // to the one it has already is no change
+			if err = s.ChangeMission(ctx, m.ID, MissionChange{Revision: 1, ProjectID: &to}); err != nil {
+				t.Fatal(err)
+			}
+			w, err := s.MissionWorkspace(ctx, m.ID, 1)
+			if stays := to == project && project == p; err != nil || w.ProjectID != to || (w.CWD != "") != stays || (w.Node != "") != stays {
+				t.Fatalf("%+v %v", w, err)
+			}
+		}
 	}
 }
 

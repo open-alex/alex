@@ -72,6 +72,10 @@ func newDecider(t *testing.T) *decider {
 			answers := map[string]any{}
 			d.mu.Lock()
 			defer d.mu.Unlock()
+			if _, commit := q.Questions[decide.Kept]; commit && d.down {
+				http.Error(w, q.State, http.StatusBadGateway)
+				return
+			}
 			for name, one := range q.Questions {
 				switch name {
 				case decide.Device, decide.Project, decide.Repository:
@@ -80,6 +84,7 @@ func newDecider(t *testing.T) *decider {
 					d.runs = append(d.runs, q.State)
 				case "earlier":
 					d.back = append(d.back, one.Criteria)
+				case "where": // comes at the same time as the one below, with nothing but the sentence
 				default:
 					d.seen = append(d.seen, q.State)
 				}

@@ -63,6 +63,7 @@ func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.Mission
 }
 
 func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.DispatchCommandParams) error {
+	afterLooks(ctx, h, node, p)
 	if err := stillHis(ctx, h, p.CommandID); err != nil {
 		return err
 	}
@@ -70,9 +71,13 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 	if err != nil {
 		return err
 	}
-	if stale, e := h.staleKnowledge(ctx, p.SessionID, revision); e != nil || stale {
+	sess, err := h.store.GetSession(ctx, p.SessionID)
+	if err != nil {
+		return err
+	}
+	if forget, e := mustForget(ctx, h, sess, revision); e != nil || forget {
 		_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
-		return say.Errorf("排队期间知识已变更，请核对后重新发送")
+		return say.Errorf("等的时候有记忆或个人档案被删掉，这句没有发出去，请重新发送")
 	}
 	if len(p.Skills) > 0 {
 		if now, e := h.selectSkills(ctx, node, p.Harness, true, p.SkillScope); e != nil || now.digest != p.SkillDigest {
@@ -83,15 +88,34 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 	if off, err := calledOff(ctx, h, p); err != nil || off {
 		return cmp.Or(err, store.ErrStopped)
 	}
+	p.OnlyTool, p.HistoryDays = readersLimit(ctx, h, p)
 	if err := h.store.ClaimDelivery(ctx, p.CommandID); err != nil {
 		return err
 	}
-	p.UserPrompt += alreadyTold(ctx, h, p.CommandID)
+	p.UserPrompt += alreadyTold(ctx, h, p.CommandID) + revisedInLine(ctx, h, p)
 	if err := h.nodes.SendDispatch(ctx, node, p); err != nil {
 		_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
 		return err
 	}
 	return nil
+}
+
+// revisedInLine is what the owner put right while a turn that knows about him waited for
+// its device.
+func revisedInLine(ctx context.Context, h *Hub, p protocol.DispatchCommandParams) string {
+	if known, err := h.store.GetSystemState(ctx, "personalized:"+string(p.SessionID)); err != nil || known == "" {
+		return ""
+	}
+	th, err := h.store.GetThread(ctx, p.ThreadID)
+	turns, e := h.store.LiveTurns(ctx, p.ThreadID)
+	i := slices.IndexFunc(turns, func(d store.Delivery) bool { return d.Item.ID == p.CommandID })
+	if err != nil || e != nil || i < 0 {
+		return ""
+	}
+	if said := revisedSince(ctx, h, th.AgentID, turns[i].Item.EnqueuedAt); said != "" {
+		return "\n\n" + said
+	}
+	return ""
 }
 
 // closedGoal gives the title of a goal if it is closed.
@@ -341,7 +365,7 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	if err != nil {
 		return false
 	}
-	if changed, e := h.staleKnowledge(ctx, sess.ID, revision); e != nil || changed {
+	if forget, e := mustForget(ctx, h, sess, revision); e != nil || forget {
 		return false
 	}
 	if paused, _ := h.IsBudgetPaused(ctx); paused {
@@ -379,7 +403,9 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	p := protocol.DispatchCommandParams{SkillDigest: skills.digest, CommandID: next, PriorCommandID: d.Item.ID, SessionID: sess.ID, ThreadID: th.ID,
 		Harness: sess.Harness, Model: sess.Model, Effort: sess.Effort, PermissionMode: sess.PermissionMode, CWD: sess.CWD,
 		ScopeRoots: sess.ScopeRoots, ResumeRef: sess.CLISessionRef, PrefixBlock: prefix.SystemText, ToolsHash: prefix.ToolsHash, PrefixHash: prefix.PrefixHash,
-		UserPrompt: "执行节点重启，已重新接入原会话。先核对上次进度，只续做同一目标中尚未完成的部分。不得重复已发生的操作，结果不确定就停下说明。"}
+		UserPrompt: "这台设备重启过，已重新接入原会话。先核对上次进度，只续做同一目标中尚未完成的部分。不得重复已发生的操作，结果不确定就停下说明。"}
+	p.OnlyTool = singleTool(ctx, h, th.ID, sess.ID)
+	p.OnlyTool, p.HistoryDays = readersLimit(ctx, h, p)
 	if !h.restoreObservation(ctx, d, th, &p) {
 		return false
 	}

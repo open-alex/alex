@@ -346,7 +346,7 @@ func TestWhatIsStillInUseOutlivesItsProfile(t *testing.T) {
 			return err
 		}, true, true},
 		"话题": {func(t *testing.T, s *Store, p domain.Profile) error {
-			_, err := s.CreateThread(t.Context(), domain.Thread{ChatID: "cht_1", AgentID: p.AgentID, PersonaID: p.PersonaID})
+			_, err := s.CreateThread(t.Context(), domain.Thread{ChatID: "cht_1", AgentID: p.AgentID, PersonaID: p.PersonaID}, ByOwner)
 			return err
 		}, true, true},
 		"任务": {func(t *testing.T, s *Store, p domain.Profile) error {

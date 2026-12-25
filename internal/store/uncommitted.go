@@ -30,11 +30,30 @@ type Uncommitted struct {
 	Why      string                 `json:"why,omitempty"`    // the same for the owner
 	Look     bool                   `json:"look,omitempty"`   // they may be different by now, so look first
 	Ask      []string               `json:"ask,omitempty"`    // files that are committed only if the owner says so
-	Later    []string               `json:"later,omitempty"`  // of these, the ones that were written to while no turn ran
+	Raised   bool                   `json:"raised,omitempty"` // by the check, for what these files were then. It asks again if that still holds
+	Doubts   map[string]Doubt       `json:"doubts,omitempty"` // why each of these is asked about, unless the check did
 	Agreed   []string               `json:"agreed,omitempty"` // he has
+	Said     domain.MessageID       `json:"said,omitempty"`   // what the first turn that changed them carried out
+	Read     domain.MessageID       `json:"read,omitempty"`   // while it waits for him to let it go: the last thing of his that was read
+	Title    string                 `json:"title,omitempty"`  // what the change does, for its commit
+
+	// Past is the last message in each of the conversations that does not count any more.
+	// It is about something else, or he has let this go since.
+	Past map[domain.ThreadID]domain.MessageID `json:"past,omitempty"`
 
 	Permission domain.PermissionMode `json:"permission,omitempty"` // the least of the turns that changed them
 }
+
+// Doubt is why a file may hold something that is not of the goal. Without one that is
+// not on record.
+type Doubt string
+
+const (
+	DoubtFound  Doubt = "found"  // it was not as committed when the goal first wrote to it
+	DoubtStaged Doubt = "staged" // only part of it is staged, which the owner did
+	DoubtTaken  Doubt = "taken"  // what the goal did to it is committed by now, and there is more in it
+	DoubtLater  Doubt = "later"  // somebody wrote to it while no turn ran
+)
 
 // Fate is what became of files that are not left in the checkout: "restored",
 // "committed", or "checked" if that was after they passed.
@@ -75,13 +94,19 @@ const (
 	HoldBlocked Hold = "blocked" // the device cannot check or commit it
 	HoldAsk     Hold = "ask"     // it cannot be committed without something that is not of this goal
 	HoldBack    Hold = "back"    // the owner had it put back out of a copy
+	HoldUndone  Hold = "undone"  // the owner undid what is in a commit, so it is as before that
+	HoldKept    Hold = "kept"    // checked, but he has said that he wants to see it first
 	HoldFree    Hold = "free"    // made in a turn without limits, which nothing is checked after
 	HoldRevised Hold = "revised" // the goal or the project changed while it was made
 	HoldPassed  Hold = "passed"  // checked, and the project wants no commit
+	HoldAfter   Hold = "after"   // another change of the same files is committed first, which goes on by itself
 )
 
 // Open tells whether something is still to be done about the files.
 func (u *Uncommitted) Open() bool { return u != nil && u.Hold != HoldPassed }
+
+// GoesOn tells whether that is done without the owner.
+func (u *Uncommitted) GoesOn() bool { return u.Open() && (u.Hold == "" || u.Hold == HoldAfter) }
 
 // At tells whether the files lie in this checkout.
 func (u *Uncommitted) At(node domain.NodeID, repo string) bool {
@@ -96,6 +121,9 @@ func Names(files []string) string {
 	}
 	return text
 }
+
+// LetGo notes that he wants it committed, whatever he has said up to there.
+func (u *Uncommitted) LetGo(upTo map[domain.ThreadID]domain.MessageID) { u.Read, u.Past = "", upTo }
 
 // What names the files at the start of a sentence.
 func (u *Uncommitted) What() string { return cmp.Or(Names(u.Files), say.T("有些文件")) }
@@ -116,9 +144,9 @@ func union(lists ...[]string) []string {
 
 // See compares the record with what the device found after a turn, or when it was
 // asked. unsure is for a turn that nobody saw from start to end, so the owner may have
-// written there meanwhile. made tells whether the turn changed files, and gone what
-// became of the goal's own if none is left.
-func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport, unsure bool) (made bool, gone string) {
+// written there meanwhile. others are the other changes in the checkout. made tells
+// whether the turn changed files, and gone what became of the goal's own if none is left.
+func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport, unsure bool, others ...*Uncommitted) (made bool, gone string) {
 	ch, f, was := *r.Change, r.Files, Uncommitted{}
 	if c.Uncommitted != nil {
 		was = *c.Uncommitted
@@ -143,8 +171,24 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport, unsur
 	own := union(was.Files, f.Made)
 	next.Theirs = map[string]string{}
 	var back []string // as the owner had them, so there is nothing of the goal's in them any more
+	// Where others have gone on from what the goal left, its own is what it was, and is
+	// still in the tree it was seen in.
+	aside := !made && !unsure && was.writtenOver(f, others)
+	if aside {
+		next.Change.After = was.Change.After
+	}
+	var settled, partly []string // all, or more, of what the goal found in them is committed by now, and nothing else
 	for _, name := range within(own, f.Left) {
 		theirs, now := was.Theirs[name], f.LeftAs[name]
+		switch base := f.BaseAs[name]; {
+		case aside && base != "" && base == was.Marks[name]: // so is what it made of them
+			back = append(back, name)
+			continue
+		case theirs != "" && theirs == base:
+			settled = append(settled, name)
+		case theirs != "" && leads(others, name, base, theirs):
+			partly = append(partly, name)
+		}
 		if !slices.Contains(was.Files, name) {
 			if theirs = f.FoundAs[name]; unsure || theirs == now { // that may be what a turn nobody saw has left
 				theirs = ""
@@ -177,23 +221,51 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport, unsur
 	if made || len(within(asked, f.Left)) < len(asked) {
 		asked = within(asked, next.Files)
 	}
+	asked = slices.DeleteFunc(slices.Clone(asked), func(name string) bool {
+		return was.Doubts[name] == DoubtFound && slices.Contains(settled, name)
+	})
 	// What the goal did to these may be committed, and what is there now newer. A
 	// turn that found them clean made all of it.
 	var newer []string
+	taken := without(f.Taken, union(settled, partly))
 	if !checked {
-		newer = without(within(was.Files, f.Taken), without(f.Made, f.Found))
+		newer = without(within(was.Files, taken), without(f.Made, f.Found))
 	}
-	later := since(was, f, made)
+	var later []string
+	if !aside {
+		later = since(was, f, made)
+	}
 	if unsure {
 		mixed, later = union(within(f.Made, next.Files), later), nil
 		was.Agreed = without(was.Agreed, mixed)
 	}
-	next.Agreed = without(within(was.Agreed, f.Left), union(f.Taken, later, back))
-	next.Ask = without(union(mixed, within(f.Staged, next.Files), asked, newer, later), union(next.Agreed, back))
-	next.Later = without(within(union(was.Later, later), next.Ask), f.Taken)
+	next.Agreed = without(within(was.Agreed, f.Left), union(taken, later, back))
+	doubt := without(union(mixed, within(f.Staged, next.Files), newer, later), union(next.Agreed, back))
+	other := func(name string) bool { seen := was.Marks[name]; return seen != "" && f.LeftAs[name] != seen }
+	if was.Raised && (len(doubt) > 0 || len(asked) < len(was.Ask) || slices.ContainsFunc(asked, other)) {
+		asked, next.Raised, next.Why = nil, false, ""
+	}
+	next.Ask = without(union(doubt, asked), union(next.Agreed, back))
+	next.Doubts = map[string]Doubt{}
+	for _, name := range next.Ask {
+		switch {
+		case slices.Contains(newer, name):
+			next.Doubts[name] = DoubtTaken
+		case slices.Contains(later, name):
+			next.Doubts[name] = DoubtLater
+		case !unsure && slices.Contains(mixed, name):
+			next.Doubts[name] = DoubtFound
+		case was.Doubts[name] != "":
+			next.Doubts[name] = was.Doubts[name]
+		case slices.Contains(f.Staged, name):
+			next.Doubts[name] = DoubtStaged
+		}
+	}
 	next.Marks = map[string]string{}
 	for _, name := range union(next.Files, next.Agreed) {
-		next.Marks[name] = f.LeftAs[name]
+		if next.Marks[name] = f.LeftAs[name]; aside {
+			next.Marks[name] = was.Marks[name]
+		}
 	}
 	if next.Hold == HoldAsk && !slices.Equal(next.Ask, was.Ask) {
 		next.Why = "" // that was about other files
@@ -241,7 +313,7 @@ func (c *MissionControl) seeTrees(node domain.NodeID, ch protocol.ProjectChange,
 // Held tells whether the files stay unchecked until the owner says something, or until
 // their device can tell again what they are.
 func (c MissionControl) Held() bool {
-	return c.Uncommitted.Open() && (c.Uncommitted.Hold != "" || c.Blind != nil)
+	return c.Uncommitted.Open() && (!c.Uncommitted.GoesOn() || c.Blind != nil)
 }
 
 // Mixed tells whether something would be committed that takes the owner's word.
@@ -251,7 +323,7 @@ func (u *Uncommitted) Mixed() bool { return len(u.Ask) > 0 || u.Change.DirtyStar
 // without a name, and as long as nobody has looked he has not heard one.
 func (u *Uncommitted) Agree() {
 	if u.Hold == HoldAsk && (!u.Unnamed || !u.Look) {
-		u.Agreed, u.Ask, u.Change.DirtyStart = union(u.Agreed, u.Ask), nil, false
+		u.Agreed, u.Ask, u.Raised, u.Change.DirtyStart = union(u.Agreed, u.Ask), nil, false, false
 	}
 }
 
@@ -263,6 +335,10 @@ func (c *MissionControl) Rest(now, askAt time.Time) bool {
 		return c.Return()
 	}
 	c.Node, c.CWD = u.Node, u.Change.Repository
+	if u.Hold == HoldAfter {
+		c.Phase, c.Detail, c.Asked, c.Since, c.AskAt = "checking", u.Why, false, now, time.Time{}
+		return true
+	}
 	if u.Hold != "" {
 		c.Phase, c.Detail, c.Asked, c.AskAt = "review", u.Why, true, time.Time{}
 		return true
@@ -276,7 +352,7 @@ func (c *MissionControl) Rest(now, askAt time.Time) bool {
 	case "check":
 		c.Phase, c.Detail = "checking", say.T("正在独立检查候选改动")
 	case "integrate":
-		c.Detail = say.T("检查通过，准备把已验证的提交快进到目标分支")
+		c.Detail = say.T("检查通过，正在提交到 %s", cmp.Or(c.Job.Change.Branch, say.T("目标分支")))
 	case "release":
 		c.Detail = say.T("已核对集成分支，等待演练站切换和健康检查")
 	}

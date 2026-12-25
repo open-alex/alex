@@ -36,6 +36,7 @@ type nodeConn struct {
 	workdirProbe   bool // protected by NodeHub.mu
 	turnRights     bool
 	outsiders      bool
+	oneTool        bool
 	version        string
 	nodeID         domain.NodeID
 	key            string // hash of the credentials it was let in with
@@ -351,6 +352,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nc.turnRights = p.TurnRights
 		nc.projectDirs = p.ProjectDirs
 		nc.outsiders = p.Outsiders
+		nc.oneTool = p.OneTool
 		nc.version = p.Version
 		nc.registered = true
 		nc.reportedActive = p.ActiveSessionIDs
@@ -487,6 +489,16 @@ func (nh *NodeHub) managedVersion(id domain.NodeID) int {
 	}
 	return c.managedVersion
 }
+
+// oneTool tells whether a device can hold a turn to a single tool. An older one
+// would run it with everything.
+func (nh *NodeHub) oneTool(id domain.NodeID) bool {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	c := nh.conns[id]
+	return c != nil && c.oneTool
+}
+
 func (nh *NodeHub) managedCodex(id domain.NodeID) bool {
 	nh.mu.RLock()
 	defer nh.mu.RUnlock()
@@ -684,7 +696,14 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 	if !ok {
 		return fmt.Errorf("node %q %w", nodeID, errNodeOffline)
 	}
-	if p, isDispatch := payload.(protocol.DispatchCommandParams); isDispatch && p.SkillDigest != "" && (!managed || !extended) {
+	p, isDispatch := payload.(protocol.DispatchCommandParams)
+	if isDispatch && p.OnlyTool != "" && !nh.oneTool(nodeID) {
+		return errOldDevice
+	}
+	if isDispatch && p.OnlyTool != "" && !holdsToOne(p.Harness) {
+		return say.Errorf("这一步只能交给 Codex 或 Claude 来做")
+	}
+	if isDispatch && p.SkillDigest != "" && (!managed || !extended) {
 		return say.Errorf("这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次")
 	}
 	b, err := json.Marshal(payload)

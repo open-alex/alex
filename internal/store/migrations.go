@@ -403,10 +403,18 @@ func (s *Store) migrate(ctx context.Context) error {
 		col   string
 		ddl   string
 	}{
+		// Whose idea a conversation was, see Origin. Of the older ones only those
+		// of a scheduled task are certain.
+		{"threads", "begun_by", `ALTER TABLE threads ADD COLUMN begun_by TEXT NOT NULL DEFAULT '';
+UPDATE threads SET begun_by='schedule' WHERE chat_id IN (SELECT id FROM chats WHERE channel='trigger')`},
+		{"threads", "came_from", `ALTER TABLE threads ADD COLUMN came_from TEXT NOT NULL DEFAULT ''`},
 		{"routes", "quoted", `ALTER TABLE routes ADD COLUMN quoted TEXT NOT NULL DEFAULT ''`},
 		{"routes", "permission", `ALTER TABLE routes ADD COLUMN permission TEXT NOT NULL DEFAULT ''`},
 		{"projects", "policy_json", `ALTER TABLE projects ADD COLUMN policy_json TEXT NOT NULL DEFAULT ''`},
 		{"mission_workspace", "control_json", `ALTER TABLE mission_workspace ADD COLUMN control_json TEXT NOT NULL DEFAULT ''`},
+		// Where a goal is to be done that was written down in a directory, if its project does not say so.
+		{"mission_workspace", "node_id", `ALTER TABLE mission_workspace ADD COLUMN node_id TEXT NOT NULL DEFAULT ''`},
+		{"mission_workspace", "cwd", `ALTER TABLE mission_workspace ADD COLUMN cwd TEXT NOT NULL DEFAULT ''`},
 		{"sessions", "tier", `ALTER TABLE sessions ADD COLUMN tier TEXT NOT NULL DEFAULT ''`},
 		{"sessions", "handoff_from_session_id", `ALTER TABLE sessions ADD COLUMN handoff_from_session_id TEXT NOT NULL DEFAULT ''`},
 		{"messages", "external_msg_id", `ALTER TABLE messages ADD COLUMN external_msg_id TEXT NOT NULL DEFAULT ''`},

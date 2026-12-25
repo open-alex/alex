@@ -112,6 +112,10 @@ func (e *WireError) Error() string { return e.Message }
 // is on the way, or the device lost it and the next report will show that.
 const CodeNotRunning = -32004
 
+// CodeInUse answers what has to leave a directory alone while others are at work
+// there. It can be asked again once they are done.
+const CodeInUse = -32005
+
 type ProjectDirRequest struct {
 	Path        string `json:"path"`
 	InspectOnly bool   `json:"inspect_only,omitempty"`
@@ -153,6 +157,7 @@ type NodeRegisterParams struct {
 	WorkdirProbe     bool                 `json:"workdir_probe,omitempty"`
 	Outsiders        bool                 `json:"outsiders,omitempty"`   // knows MethodAnswerOutsider
 	TurnRights       bool                 `json:"turn_rights,omitempty"` // a turn may do less, or more again, than the one before it in its session
+	OneTool          bool                 `json:"one_tool,omitempty"`    // keeps to DispatchCommandParams.OnlyTool
 	ProtocolVersion  int                  `json:"protocol_version"`
 	NodeName         string               `json:"node_name"`
 	Labels           map[string]string    `json:"labels"`
@@ -223,6 +228,8 @@ type DispatchCommandParams struct {
 	Attachments    []AttachmentRef       `json:"attachments,omitempty"`
 	ToolsHash      string                `json:"tools_hash"`
 	PrefixHash     string                `json:"prefix_hash"`
+	OnlyTool       string                `json:"only_tool,omitempty"`    // this turn has no other tool, not even files or commands
+	HistoryDays    int                   `json:"history_days,omitempty"` // how far back HistoryTool may look
 }
 
 type SteerTurnParams struct {

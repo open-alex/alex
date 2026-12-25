@@ -45,6 +45,9 @@ func (d *Daemon) projectProbe(ctx context.Context, q protocol.ProjectProbe) (pro
 	case protocol.ProbeStatus:
 		out.Files, err = statusOf(ctx, root)
 		return out, err
+	case protocol.ProbeRecent:
+		out.Recent, err = recentCommits(ctx, root)
+		return out, err
 	case "git":
 		if !commitID.MatchString(q.Commit) || !strings.HasPrefix(q.Branch, "refs/") {
 			return out, say.Errorf("提交或分支无效")

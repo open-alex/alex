@@ -31,6 +31,19 @@ func (s *Store) IsOwnerWord(ctx context.Context, id domain.MessageID) (bool, err
 	return v != "", err
 }
 
+// LastOwnerWord is where the owner last said something in a conversation, and the
+// Feishu account that proved it.
+func (s *Store) LastOwnerWord(ctx context.Context, id domain.ThreadID) (entry, account string, err error) {
+	var word string
+	err = s.reader.QueryRowContext(ctx, `SELECT o.value FROM messages m JOIN system_state o ON o.key='owner-word:'||m.id
+ WHERE m.thread_id=? ORDER BY m.rowid DESC LIMIT 1`, string(id)).Scan(&word)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	entry, account, _ = strings.Cut(word, " ")
+	return entry, account, err
+}
+
 // AskedBy is the Feishu account that proved a turn to be the owner's. It is empty
 // for what he says on a page, for others and for what Alex does by itself.
 func (s *Store) AskedBy(ctx context.Context, turn string) (string, error) {

@@ -62,7 +62,10 @@ func undoTurn(ctx context.Context, h *Hub, sess domain.Session, turn string) (ou
 	}
 	if err == nil && out.Done {
 		sayFiles(ctx, h, sess, tookBack(out))
-		lookAfterUndo(ctx, h, sess.NodeID, cmp.Or(out.Dir, sess.CWD))
+		there := out
+		there.Dir = cmp.Or(out.Dir, sess.CWD) // an older device does not say
+		lookAfterUndo(ctx, h, sess, there.Dir)
+		noteUndone(ctx, h, sess, there)
 	}
 	return out, err
 }

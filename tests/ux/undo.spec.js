@@ -9,6 +9,8 @@ const after = before.replace("return 1 ", "return 42 ");
 // Edits the checkout itself, the way Claude does, and commits nothing.
 const claude = `#!/bin/sh
 [ "$1" = --version ] && exit 0
+# Small questions: nothing is kept back from being committed, and there is no name for it.
+case "$*" in *--no-session-persistence*) echo '{"type":"result","subtype":"success","result":"{\\"choice\\":\\"commit\\",\\"sure\\":0.95}"}'; exit 0 ;; esac
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
 case "$*" in *改第一行*) sed 's/return 1 /return 42 /' calc.go > calc.tmp && mv calc.tmp calc.go; echo 说明 > 说明.md ;;
 *出报告*) mkdir -p out && echo 日志 > out/log.txt; echo 报告 > 报告.md ;; esac
@@ -78,7 +80,6 @@ async function leaves(onMachine, { thread_id }) {
   await onMachine("approvals/" + approvals[0].ID + "/resolve", { approved: true });
   await expect.poll(async () => (await onMachine("threads/" + thread_id)).session.Status).toBe("completed");
 }
-const busy = "没有放回去：你的目录里还有另一条对话没做完，也可能在等你批准。等它做完或者停下它，再放回去";
 
 const ownDir = (repo) => repo.git("worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree "))[1].slice(9);
 const changed = (repo) => repo.git("status", "--porcelain").split("\n").map((l) => l.trim());
@@ -211,11 +212,7 @@ for (const width of [390, 1066])
     await expect(going).toHaveCount(0);
     await panel.getByLabel("放回去以后留着副本").uncheck();
     await capture(page, "merge-ignored-" + width);
-    // What it brings over now would be the other one's to undo.
-    await button(panel, "确认放回去").click();
-    await expect(panel).toContainText(busy);
-    expect(await repo.read("calc.go")).toBe(before);
-    await capture(page, "merge-busy-" + width);
+    await button(panel, "取消").click();
     await leaves(onMachine, other);
     await button(panel, "放回去").click();
     await expect(going).toContainText("out/");
@@ -313,5 +310,13 @@ test.describe("项目绑定的仓库", () => {
     expect(await repo.read("calc.go")).toBe(before);
     await expect(panel).toContainText("那次提交还在");
     expect(repo.git("rev-parse", "HEAD")).toBe(committed);
+    await page.getByRole("tab", { name: "对话", exact: true }).click();
+    const card = page.getByRole("region", { name: "这件事等你决定" });
+    await expect(card).toContainText("撤销改回来的 calc.go、说明.md 还没有检查和提交。", { timeout: 30_000 });
+    await expect(card.getByText("没提交的文件 · 2")).toBeVisible();
+    await capture(page, "undone-to-commit");
+    await button(card, "检查并提交").click();
+    await expect.poll(() => repo.git("rev-parse", "HEAD"), { timeout: 60_000 }).not.toBe(committed);
+    expect(repo.git("diff", "--stat", start, "HEAD")).toBe("");
   });
 });

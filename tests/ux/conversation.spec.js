@@ -340,19 +340,15 @@ for (const action of ["放回去", "丢掉"]) {
       await button(page, "关闭代码改动标签").click();
       await button(page, "打开代码改动标签").click();
       if (action === "放回去") {
-        const putBack = async () => {
-          await button(page, "放回去").click();
-          await button(page, "确认放回去").click();
-        };
-        await putBack();
-        await expect(page.getByText("没有放回去：你的目录里还有另一条对话没做完，也可能在等你批准。等它做完或者停下它，再放回去")).toBeVisible();
+        await button(page, "放回去").click();
+        await button(page, "确认放回去").click();
+        await expect(page.getByText("还有别的对话在你的目录里没做完").last()).toBeVisible();
         expect(await readFile(join(repo, "task.txt"), "utf8")).toBe("original\n");
         const path = "/api/v1/threads/" + guard.thread_id;
         const { approvals } = await (await request.get(path)).json();
         await request.post("/api/v1/approvals/" + approvals[0].ID + "/resolve", { data: { approved: true } });
         await expect.poll(async () => (await (await request.get(path)).json()).session.Status).toBe("completed");
-        await putBack();
-        await expect.poll(() => readFile(join(repo, "task.txt"), "utf8")).toBe("after-review\n");
+        await expect.poll(() => readFile(join(repo, "task.txt"), "utf8"), { timeout: 40_000 }).toBe("after-review\n");
       } else {
         await button(page, "丢掉副本").click();
         const force = page.getByLabel(/没放回去的改动也不要了/);

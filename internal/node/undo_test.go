@@ -95,7 +95,7 @@ func TestUndoPutsTheFilesBack(t *testing.T) {
 		files         []string
 		left          map[string]string
 		status        string
-		committed     bool
+		committed     []string
 	}{
 		"edited, added and deleted": {
 			script: "echo 口径二 > 账单.md; echo '<p>' > report.html; rm mine.txt",
@@ -114,7 +114,14 @@ func TestUndoPutsTheFilesBack(t *testing.T) {
 			files:     []string{"long.txt"},
 			left:      map[string]string{"long.txt": long},
 			status:    "M long.txt",
-			committed: true,
+			committed: []string{"long.txt"},
+		},
+		"committed in part": {
+			script:    "sed s/2/two/ long.txt > x && mv x long.txt; git -c user.name=t -c user.email=t@t commit -qam done; echo two >> mine.txt",
+			files:     []string{"long.txt", "mine.txt"},
+			left:      map[string]string{"long.txt": long, "mine.txt": "one\n"},
+			status:    "M long.txt",
+			committed: []string{"long.txt"},
 		},
 		"not text, not a plain name, and executable": {
 			script: `printf 'a\0b' > 'a b [1].bin'; chmod +x long.txt; mkdir -p deep/er; echo x > deep/er/x`,
@@ -140,8 +147,8 @@ func TestUndoPutsTheFilesBack(t *testing.T) {
 			if got := git("status", "--porcelain"); got != c.status {
 				t.Fatalf("leaves %q, want %q", got, c.status)
 			}
-			if done.Committed != c.committed || git("rev-parse", "HEAD") != head {
-				t.Fatalf("committed %v", done.Committed)
+			if done.Committed != (len(c.committed) > 0) || !slices.Equal(done.InCommit, c.committed) || git("rev-parse", "HEAD") != head {
+				t.Fatalf("committed %v %q", done.Committed, done.InCommit)
 			}
 			r.wantRefused("没有可以撤销的改动")
 		})

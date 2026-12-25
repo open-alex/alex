@@ -24,8 +24,8 @@ const (
 // what that one waits for.
 func waitForReturn(ctx context.Context, h *Hub, req *SendRequest, id domain.NodeID) error {
 	n, err := h.store.GetNode(ctx, id)
-	// The end of a turn and the loop of goals, schedules and words that wait have more to do than that.
-	if err != nil || h.now().Sub(n.LastSeenAt) > justGone || req.switchedFrom != "" || req.MissionID != "" || req.firing != nil || len(req.together) > 0 {
+	// The end of a turn and the loop of goals, schedules, work handed over and words that wait have more to do than that.
+	if err != nil || h.now().Sub(n.LastSeenAt) > justGone || req.switchedFrom != "" || req.MissionID != "" || req.by.Name == itself || req.firing != nil || len(req.together) > 0 {
 		return h.waitForWarmNode(ctx, id)
 	}
 	tick := time.NewTicker(100 * time.Millisecond)

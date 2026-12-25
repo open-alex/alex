@@ -34,6 +34,18 @@ func (s *Store) CreateLinkedMission(ctx context.Context, m domain.Mission, initi
 	})
 }
 
+// CreateMissionAt is CreateLinkedMission for a goal that nobody works on yet. at is the
+// directory in which it is to be done, if its project does not say so.
+func (s *Store) CreateMissionAt(ctx context.Context, m domain.Mission, goal string, constraints, milestones []string, projectID string, at ProjectFolder) (domain.Mission, domain.MissionRevision, error) {
+	return s.createMission(ctx, m, goal, constraints, milestones, "owner", projectID, func(tx *sql.Tx, mid domain.MissionID) error {
+		if at.Path == "" {
+			return nil
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO mission_workspace(mission_id,node_id,cwd) VALUES(?1,?2,?3) ON CONFLICT(mission_id) DO UPDATE SET node_id=?2,cwd=?3`, mid, at.NodeID, at.Path)
+		return err
+	})
+}
+
 // CreateRunningMission is CreateLinkedMission for what the owner says in the
 // turn that is running in the conversation.
 func (s *Store) CreateRunningMission(ctx context.Context, m domain.Mission, goal string, milestones []string, projectID string, threadID domain.ThreadID) (domain.Mission, error) {

@@ -165,7 +165,7 @@ func (h *Hub) receipt(ctx context.Context, req SendRequest, mid domain.MissionID
 		if e != nil {
 			return out, e
 		}
-		th, err = h.store.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: mid, Title: titleFrom(req.Prompt), Status: "completed", SlotState: domain.SlotReleased})
+		th, err = h.store.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: mid, Title: titleFrom(req.Prompt), Status: "completed", SlotState: domain.SlotReleased}, originOf(ctx, h, req))
 	} else {
 		th, err = h.store.GetThread(ctx, req.ThreadID)
 	}
@@ -175,6 +175,9 @@ func (h *Hub) receipt(ctx context.Context, req SendRequest, mid domain.MissionID
 	question := domain.Message{ID: domain.MessageID(domain.NewID("msg")), ThreadID: th.ID, ChatID: th.ChatID, SenderID: cmp.Or(req.Channel, "web"), Content: req.Prompt, ExternalMsgID: req.ExternalMsgID}
 	if err = h.store.AppendReceipt(ctx, question, text); err != nil {
 		return out, err
+	}
+	if ordersCheck(req.Prompt) {
+		_ = h.store.MarkOrder(ctx, question.ID)
 	}
 	markOwnerWord(ctx, h, req, question.ID, ownWords(ctx, h, req), saidAt(req))
 	noteSpeaker(ctx, h, req, question.ID)

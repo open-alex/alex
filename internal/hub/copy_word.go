@@ -1,0 +1,147 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/node"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// backWord is that the owner has said to put back what a conversation did in its copy.
+// The turn that he said it to still works there, and may have to bring the two together
+// first, so it is done when that is over. While others are at work in his directory it
+// waits for them too.
+type backWord struct {
+	Session domain.SessionID `json:"session_id"` // has the copy
+	Entry   string           `json:"entry"`
+	Keep    bool             `json:"keep,omitempty"`   // the copy stays
+	Agreed  string           `json:"agreed,omitempty"` // the key of what he saw, which may be out of date by then
+	Waits   bool             `json:"waits,omitempty"`  // for others, and he has been told
+}
+
+const backWords = "put-back:"
+
+var waitsForOthers = say.Later("还有别的对话在你的目录里没做完，也可能在等你批准。等它做完就自动放回去，不用再说一次；先不放了，说一声就行。")
+
+func (w backWord) keep(ctx context.Context, h *Hub, tid domain.ThreadID) error {
+	raw, _ := json.Marshal(w)
+	return h.store.SetSystemState(ctx, backWords+string(tid), string(raw))
+}
+
+func (c *ownerCall) putBack(ctx context.Context) (store.OwnerRequest, error) {
+	var none store.OwnerRequest
+	copies, err := c.h.store.CopiesOfThread(ctx, c.th.ID)
+	if err != nil {
+		return none, err
+	}
+	i := slices.IndexFunc(copies, func(s domain.Session) bool {
+		return s.NodeID == c.sess.NodeID && s.WorktreePath == c.sess.WorktreePath
+	})
+	switch {
+	case len(copies) == 0:
+		return none, say.Errorf("这条对话没有副本，它改的文件本来就在用户的目录里。说的是别的对话，请本人到那条对话里说")
+	case i < 0 && len(copies) > 1:
+		return none, say.Errorf("这条对话有几份副本，请本人在网页上打开它，选一份放回去")
+	}
+	return none, backWord{Session: copies[max(i, 0)].ID, Entry: c.turn.Entry}.keep(ctx, c.h, c.th.ID)
+}
+
+// leavesCopy is that he would rather not have it put back after all.
+func (c *ownerCall) leavesCopy(ctx context.Context) (done store.OwnerRequest, meant bool, err error) {
+	raw, err := c.h.store.GetSystemState(ctx, backWords+string(c.th.ID))
+	if err != nil {
+		return done, false, nil // there is none
+	}
+	if meant, err = c.h.store.TakeSystemState(ctx, backWords+string(c.th.ID), raw); meant {
+		done = store.OwnerRequest{Mission: c.th.MissionID, Receipt: say.T("先不放回去了，改动还在副本里。")}
+	}
+	return done, meant, err
+}
+
+// backAsked takes the word once the conversation is at rest: another executor may go on
+// with the turn.
+func backAsked(ctx context.Context, h *Hub, tid domain.ThreadID) (w backWord, asked bool) {
+	raw, err := h.store.GetSystemState(ctx, backWords+string(tid))
+	if err != nil || !h.AtRest(ctx, tid) {
+		return w, false
+	}
+	mine, err := h.store.TakeSystemState(ctx, backWords+string(tid), raw)
+	return w, err == nil && mine && json.Unmarshal([]byte(raw), &w) == nil
+}
+
+// backWaits tells whether a copy is put back as soon as others are done.
+func backWaits(ctx context.Context, h *Hub, sess domain.Session) bool {
+	var w backWord
+	raw, err := h.store.GetSystemState(ctx, backWords+string(sess.ThreadID))
+	return err == nil && json.Unmarshal([]byte(raw), &w) == nil && w.Waits && w.Session == sess.ID
+}
+
+// putBackWaiting tries again what waits for others to be done in his directory.
+func putBackWaiting(ctx context.Context, h *Hub) {
+	all, _ := h.store.SystemStates(ctx, backWords)
+	for id, raw := range all {
+		var w backWord
+		if json.Unmarshal([]byte(raw), &w) != nil || !w.Waits {
+			continue // its turn is not over
+		}
+		th, err := h.store.GetThread(ctx, domain.ThreadID(id))
+		sess, gone := h.store.GetSession(ctx, w.Session)
+		if err != nil || gone != nil || sess.WorktreePath == "" { // put back or dropped by hand
+			_, _ = h.store.TakeSystemState(ctx, backWords+id, raw)
+			continue
+		}
+		if !h.nodes.IsOnline(sess.NodeID) {
+			continue
+		}
+		if w, asked := backAsked(ctx, h, th.ID); asked {
+			w.happen(ctx, h, th, true)
+		}
+	}
+}
+
+func (w backWord) happen(ctx context.Context, h *Hub, th domain.Thread, done bool) {
+	windingUp(h, th.ID, 1)
+	defer func() {
+		windingUp(h, th.ID, -1)
+		goOn(ctx, h, th.ID, th.MissionID)
+	}()
+	sess, err := h.store.GetSession(ctx, w.Session)
+	if err != nil {
+		return
+	}
+	var res node.WorktreeMergeResult
+	var said domain.MessageID
+	if err = say.Errorf("这一轮没有做完"); done {
+		res, said, err = putBack(ctx, h, sess, protocol.TurnUndoRequest{SessionID: sess.ID, Keep: w.Keep, Agreed: w.Agreed})
+	}
+	var refused *protocol.WireError
+	switch {
+	case errors.As(err, &refused) && refused.Code == protocol.CodeInUse:
+		if said, err = w.wait(ctx, h, sess); err != nil {
+			return
+		}
+	case err != nil:
+		said = sayFiles(ctx, h, sess, say.T("没有放回去：%s。改动还在副本里，要放的话再说一次。", err))
+	case said == "": // nothing has gone, and a page would have said why
+		said = sayFiles(ctx, h, sess, cameBack(res))
+	}
+	if w.Entry == entryFeishu && said != "" { // the card of the turn is closed by now
+		_, _ = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: noticePrefix + string(said), Status: "pending", PayloadJSON: noticeState{Say: said, Back: true}.String(), CreatedAt: h.now()})
+	}
+}
+
+// wait has it tried again later, and says so once.
+func (w backWord) wait(ctx context.Context, h *Hub, sess domain.Session) (said domain.MessageID, err error) {
+	told := w.Waits
+	w.Waits = true
+	if err = w.keep(ctx, h, sess.ThreadID); err == nil && !told {
+		said = sayFiles(ctx, h, sess, say.T(waitsForOthers))
+	}
+	return said, err
+}

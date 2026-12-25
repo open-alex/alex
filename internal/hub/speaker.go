@@ -102,7 +102,7 @@ func worksFor(ctx context.Context, h *Hub, sess domain.Session) speaker {
 // noteSpeaker keeps with a message who said it.
 func noteSpeaker(ctx context.Context, h *Hub, req SendRequest, id domain.MessageID) {
 	by := whoSays(ctx, h, req)
-	if req.controlNotice != "" { // goes on in the owner's name, but he says nothing now, see inHisName
+	if req.controlNotice != "" || req.missionItemID != "" { // goes on in the owner's name, but he says nothing now, see inHisName
 		by = req.by
 	}
 	_ = h.store.MarkSaidBy(ctx, id, by.Name)
@@ -122,7 +122,7 @@ func ofStep(it store.MissionMailboxItem) speaker {
 	switch {
 	case it.OwnerEntry != "":
 		return speaker{Name: theOwner}
-	case it.Advance != nil || it.ControlRevision != 0:
+	case it.Advance != nil || it.ControlRevision != 0 || it.AuthorID == handoverAuthor:
 		return speaker{Name: itself}
 	}
 	author := it.AuthorID

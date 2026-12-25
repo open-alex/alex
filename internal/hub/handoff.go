@@ -184,24 +184,17 @@ func whyOther(last, next domain.Session) string {
 	return strings.Join(why, say.T("、"))
 }
 
-// whyOutdated compares what a session was told about the owner with what holds
-// now. A session that may still know something the owner has removed since is
-// left behind for good. After an addition or a correction nothing is lost.
-func whyOutdated(ctx context.Context, h *Hub, last domain.Session, revision string) (why string, forget bool, err error) {
+// mustForget reports whether a session may still know something the owner has removed
+// since. That one is left behind for good. What was added or put right only has to be
+// told, see revisedSince.
+func mustForget(ctx context.Context, h *Hub, last domain.Session, revision string) (bool, error) {
 	stale, err := h.staleKnowledge(ctx, last.ID, revision)
-	if err != nil || !stale {
-		return "", false, err
+	idx := h.gateway.sag2()
+	if err != nil || !stale || idx == nil {
+		return false, err
 	}
-	if idx := h.gateway.sag2(); idx != nil {
-		at, err := idx.ForgottenAt(ctx)
-		if err != nil {
-			return "", false, err
-		}
-		if last.CreatedAt.Before(at) {
-			return say.T("你改过记忆或个人档案，旧会话里可能还留着删掉的内容"), true, nil
-		}
-	}
-	return say.T("记忆或个人档案有更新"), false, nil
+	at, err := idx.ForgottenAt(ctx)
+	return err == nil && last.CreatedAt.Before(at), err
 }
 
 // noteForgotten is for what the owner removes outside the knowledge base.
@@ -224,7 +217,7 @@ func profileLoses(before, after personalSettings) bool {
 		}
 		return n
 	}
-	for _, field := range [][2]string{{before.Name, after.Name}, {before.Preferences, after.Preferences}, {before.Style, after.Style}, {before.Focus, after.Focus}, {before.Tools, after.Tools}} {
+	for _, field := range [][2]string{{before.Name, after.Name}, {before.Preferences, after.Preferences}, {before.Style, after.Style}, {before.Focus, after.Focus}, {before.Tools, after.Tools}, {before.Assistant, after.Assistant}, {before.Projects, after.Projects}} {
 		if missing(field[0], field[1]) > missing(field[1], field[0]) {
 			return true
 		}

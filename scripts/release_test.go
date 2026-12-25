@@ -263,7 +263,7 @@ func newStation(t *testing.T) *station {
 	if err != nil {
 		t.Fatal(err)
 	}
-	thread, err := db.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: "a", Title: "周报"})
+	thread, err := db.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: "a", Title: "周报"}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

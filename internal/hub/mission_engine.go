@@ -31,6 +31,7 @@ type MissionInstructRequest struct {
 	RequestID   string             `json:"request_id,omitempty"`
 	ownerEntry  string             // where the owner said it, if they did
 	others      bool               // somebody else says it under a goal of the owner's
+	afterCut    bool               // the last turn broke off with its device
 	Instruction string             `json:"instruction"`
 	Goal        string             `json:"goal,omitempty"`
 	Constraints []string           `json:"constraints,omitempty"`
@@ -177,9 +178,9 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		h.missionMu.Unlock()
 		return MissionInstructResult{}, err
 	}
-	if req.ownerEntry != "" && controlHeld(h, c) {
+	if (req.ownerEntry != "" || req.AuthorID == handoverAuthor && brokeOff(c, req.afterCut)) && controlHeld(h, c) {
 		// An explicit owner instruction supersedes a wait or a stalled
-		// attempt. Cancel the old condition and queue its replacement in
+		// attempt, and what he handed over goes on where it broke off. Cancel the old condition and queue its replacement in
 		// one transaction, retaining the caller's idempotency key.
 		if c.Revision != m.CurrentRevisionNo {
 			h.missionMu.Unlock()
@@ -190,7 +191,9 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 			own := controlItem(c, "")
 			thread, item.ThreadID, item.NodeName, item.CWD = c.Thread, own.ThreadID, own.NodeName, own.CWD
 		}
-		item.AuthorID = "owner"
+		if req.ownerEntry != "" {
+			item.AuthorID = "owner"
+		}
 		now := h.now()
 		resumeState(&c, thread, now, false)
 		_, err = h.store.ChangeControl(ctx, missionID, store.ControlChange{State: c, FinishWait: c.WaitID, Enqueue: &item, Override: true, Now: now})
@@ -263,8 +266,6 @@ func (h *Hub) DispatchNextMissionItem(ctx context.Context, missionID domain.Miss
 	return h.dispatchNextMissionItemLocked(ctx, missionID, "", nil)
 }
 
-// Local profile authority applies only to an immediately dispatched Web request.
-// Queued or recovered instructions never inherit another request's identity.
 // unfit are instructions no device can take now.
 // Called with missionMu held. Releases it on all paths before any network I/O.
 func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domain.MissionID, webItem string, unfit []string) (*store.MissionMailboxItem, *SendResult, error) {
@@ -281,6 +282,10 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	if h.held(ctx, missionID) || m.Status == MissionPausedStatus || m.Status == domain.MissionArchived || m.Status == domain.MissionCompleted {
 		h.missionMu.Unlock()
 		return nil, nil, nil
+	}
+	if err := dropStep(ctx, h, missionID); err != nil {
+		h.missionMu.Unlock()
+		return nil, nil, err
 	}
 	// Claiming marks the item 'in_flight' atomically in SQLite, preserving single-flight
 	// even after missionMu is released around h.Send.
@@ -341,7 +346,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 			prompt += inTier(mode)
 		}
 		if claimed.Reason != "" && !timed {
-			prompt += "\nHub 已核验以下条件。回执仅供参考，无需去节点私有目录查日志。\n" + claimed.Reason
+			prompt += "\nHub 已核验以下条件。回执仅供参考，无需去设备私有目录查日志。\n" + claimed.Reason
 		}
 	}
 	if claimed.OwnerEntry != "" && claimed.WaitID != "" {
@@ -376,9 +381,17 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 			inHisName(ctx, h, &sendReq, claimed.WaitID)
 		}
 	}
+	if claimed.AuthorID == handoverAuthor {
+		sendReq.coordinator, sendReq.controlNotice = true, controlNotice(*claimed)
+		sendReq.begun.From, _, _ = goingOn(ctx, h)
+	}
 	sendReq.ownerEntry = claimed.OwnerEntry
-	if webItem == claimed.ID {
-		sendReq.ownerBinding = webOwner
+	switch {
+	case webItem == claimed.ID:
+		sendReq.ownerBinding, sendReq.saidAt = webOwner, "web"
+	case claimed.AuthorID == "condition": // see inHisName
+	case claimed.OwnerEntry != "" || sendReq.by.Name == itself && claimed.Advance == nil:
+		sendReq.ownerBinding, sendReq.saidAt = whoseConversation(ctx, h, claimed.ThreadID)
 	}
 	var sendRes SendResult
 	var sendErr error
@@ -524,6 +537,9 @@ func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domai
 	if err != nil {
 		return err
 	}
+	if status == "done" {
+		markForOwner(ctx, h, mid, id)
+	}
 	h.publishMissionOutcome(mid, id, status == "failed", count, paused, reason)
 	return nil
 }
@@ -590,6 +606,37 @@ func (h *Hub) RecoverMissionMailboxes(ctx context.Context) (int, error) {
 	return count, nil
 }
 
+// canTake tells why no device can take a step of a goal right now.
+func canTake(ctx context.Context, h *Hub, it store.MissionMailboxItem) error {
+	req := SendRequest{MissionID: it.MissionID, ThreadID: it.ThreadID, NodeName: it.NodeName, Tier: it.Tier, Harness: domain.HarnessKind(it.Harness), CWD: it.CWD, by: ofStep(it)}
+	if it.NodeName == "" && it.Tier == "" { // it goes on wherever its conversation is by now
+		if last, err := h.store.GetLatestSessionByThread(ctx, it.ThreadID); err == nil {
+			if last, err = goesOnIn(ctx, h, req, last); err == nil {
+				req.Harness = cmp.Or(req.Harness, last.Harness)
+			}
+		}
+	}
+	mode := domain.PermPlan
+	if it.OwnerEntry != "" {
+		mode = tierOf(ctx, h, SendRequest{ThreadID: it.ThreadID})
+	} else if it.Advance == nil || it.Advance.Phase == "work" {
+		mode = stepTier(ctx, h, it)
+	}
+	return firstFit(ctx, h, &req, func() error {
+		among, err := placeTurn(ctx, h, &req)
+		switch {
+		case errors.Is(err, ErrNoCapable):
+		case it.Tier != "":
+			if _, _, _, err = h.resolveTierCandidate(ctx, it.Tier, req.NodeName, req.Harness, nil, domain.Session{PermissionMode: mode}, among); nobodyWouldAsk(ctx, h, it, mode, err) {
+				err = nil // it has to go out to say so
+			}
+		default:
+			_, err = h.nodes.SelectNode(ctx, domain.NodeID(req.NodeName), req.Harness, nil, among)
+		}
+		return err
+	})
+}
+
 // Scan only unfinished mailboxes. Wait for a capable node instead of charging
 // a missing node during startup against the mission failure limit.
 func (h *Hub) drainPendingMissions(ctx context.Context) {
@@ -611,33 +658,7 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 			if it.Status != "pending" {
 				continue
 			}
-			req := SendRequest{MissionID: mid, ThreadID: it.ThreadID, NodeName: it.NodeName, Tier: it.Tier, Harness: domain.HarnessKind(it.Harness), CWD: it.CWD, by: ofStep(it)}
-			if it.NodeName == "" && it.Tier == "" { // it goes on wherever its conversation is by now
-				if last, err := h.store.GetLatestSessionByThread(ctx, it.ThreadID); err == nil {
-					if last, err = goesOnIn(ctx, h, req, last); err == nil {
-						req.Harness = cmp.Or(req.Harness, last.Harness)
-					}
-				}
-			}
-			mode := domain.PermPlan
-			if it.OwnerEntry != "" {
-				mode = tierOf(ctx, h, SendRequest{ThreadID: it.ThreadID})
-			} else if it.Advance == nil || it.Advance.Phase == "work" {
-				mode = stepTier(ctx, h, it)
-			}
-			if err := firstFit(ctx, h, &req, func() error {
-				among, err := placeTurn(ctx, h, &req)
-				switch {
-				case errors.Is(err, ErrNoCapable):
-				case it.Tier != "":
-					if _, _, _, err = h.resolveTierCandidate(ctx, it.Tier, req.NodeName, req.Harness, nil, domain.Session{PermissionMode: mode}, among); nobodyWouldAsk(ctx, h, it, mode, err) {
-						err = nil // it has to go out to say so
-					}
-				default:
-					_, err = h.nodes.SelectNode(ctx, domain.NodeID(req.NodeName), req.Harness, nil, among)
-				}
-				return err
-			}); err != nil {
+			if canTake(ctx, h, it) != nil {
 				unfit = append(unfit, it.ID)
 			} else {
 				ready = true
@@ -662,28 +683,40 @@ func (h *Hub) reviewRun(ctx context.Context, mid domain.MissionID, id string) er
 		if it.ID != id || it.Status != "needs_review" {
 			continue
 		}
-		if !it.Restored && it.NodeID != "" && it.SessionID != "" {
-			if !h.nodes.confirmsIdle(it.NodeID, it.SessionID) && !lost(ctx, h, it.NodeID, time.Time{}, deviceGone) {
-				return say.Errorf("设备仍在执行或尚未重连，请等待设备对账")
-			}
-			sess, e := h.store.GetSession(ctx, it.SessionID)
-			if e != nil {
-				return e
-			}
-			if sess.Status == domain.SessionRunning || sess.Status == domain.SessionStarting || sess.Status == domain.SessionWaitingApproval {
-				if !h.reconcileSingleOrphan(ctx, sess, orphanOnReturn) {
-					return say.Errorf("无法释放原会话")
-				}
-			}
+		if err := surelyOver(ctx, h, it); err != nil {
+			return err
 		}
 		return h.store.ReviewMissionRun(ctx, mid, id)
 	}
 	return say.Errorf("该执行已处理或不需要核对")
 }
 
+// surelyOver tells why a run nobody knows the outcome of may still be going on.
+func surelyOver(ctx context.Context, h *Hub, it store.MissionMailboxItem) error {
+	if it.Restored || it.NodeID == "" || it.SessionID == "" {
+		return nil
+	}
+	if !h.nodes.confirmsIdle(it.NodeID, it.SessionID) && !lost(ctx, h, it.NodeID, time.Time{}, deviceGone) {
+		return say.Errorf("设备仍在执行或尚未重连，请等待设备对账")
+	}
+	sess, err := h.store.GetSession(ctx, it.SessionID)
+	if err != nil {
+		return err
+	}
+	if sess.Status == domain.SessionRunning || sess.Status == domain.SessionStarting || sess.Status == domain.SessionWaitingApproval {
+		if !h.reconcileSingleOrphan(ctx, sess, orphanOnReturn) {
+			return say.Errorf("无法释放原会话")
+		}
+	}
+	return nil
+}
+
 // The user owns the instruction once. Later wakeups and automatic repairs
 // belong to the Hub. Only internally enqueued control items carry a revision.
 func controlNotice(item store.MissionMailboxItem) string {
+	if item.AuthorID == handoverAuthor {
+		return say.T("Alex 接着做这一件，只做一轮，做完等你看。")
+	}
 	if item.ControlRevision <= 0 {
 		return ""
 	}

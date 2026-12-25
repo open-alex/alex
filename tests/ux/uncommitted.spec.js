@@ -1,4 +1,5 @@
 import { test as fixture, expect, capture } from "./fixture.js";
+import { commitLine, small } from "./small.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -9,7 +10,7 @@ import { join } from "node:path";
 const claude = `#!${process.execPath}
 if(!process.argv.includes("-p")) {console.log("qa");process.exit(0);}
 const fs=require("node:fs"),after=n=>process.argv[process.argv.indexOf(n)+1];
-const plan=JSON.parse(fs.readFileSync(__dirname+"/plan.json","utf8"));
+const plan=JSON.parse(fs.readFileSync(__dirname+"/plan.json","utf8"));${small("plan.turn.wait","plan.turn.title")}
 const act=process.argv.at(-1).includes("独立检查 go-test 未通过")?plan.repair:plan.turn;
 const ask=args=>{
   const alex=JSON.parse(fs.readFileSync(after("--mcp-config"),"utf8")).mcpServers.alex;
@@ -20,6 +21,8 @@ console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}
 if(act.goal) ask({action:"goal",goal:act.goal});
 if(act.confirm) ask({action:"confirm_done",generation:fs.readFileSync(0,"utf8").match(/confirm_done，generation 填 (\\w+)/)[1]});
 if(act.write) fs.writeFileSync("calc.go",act.write);
+if(act.drops) fs.rmSync(act.drops);
+if(act.back) fs.writeFileSync(act.back,"package qa\\n\\n// 重写过\\n");
 if(act.secret) {fs.writeFileSync(act.secret,"x");fs.chmodSync(act.secret,0);}
 if(act.fails) {console.log(JSON.stringify({type:"result",is_error:true,api_error_status:500,terminal_reason:"api_error",result:"API Error: 500 upstream"}));process.exit(1);}
 if(act.hangs) setTimeout(()=>{},120000);
@@ -229,7 +232,7 @@ test.describe("从域名", () => {
       await expect(commit).toBeVisible();
     });
     await commit.click();
-    await bothWidths(page, "back-and-mixed", card, () => expect(card).toContainText("calc.go 里可能有不是这件事改的内容", { timeout: 60_000 }));
+    await bothWidths(page, "back-and-mixed", card, () => expect(card).toContainText("动手之前，calc.go 里就有没提交的改动。", { timeout: 60_000 }));
     expect(repo.head()).toBe(before);
     await commit.click();
     await expect(page.getByText("检查通过，已提交到 local 的 main，没有推送（calc.go）。").first()).toBeVisible({ timeout: 180_000 });
@@ -275,6 +278,73 @@ test.describe("从域名", () => {
     await expect(page.getByRole("button", { name: "重新打开事项" })).toBeVisible();
   });
 
+  test("说了先别提交就留着等他看，他说可以了或者点了才提交，提交是他的名字，写清改了什么", async ({ page, repo }) => {
+    test.setTimeout(240_000);
+    await host(page, repo);
+    repo.git("config", "user.name", "QA");
+    repo.git("config", "user.email", "qa@local");
+    const before = repo.head(), card = waiting(page), first = "把计算结果改对，先别提交，我看过再说", again = "加一行说明，这处也先放着";
+    await repo.plan({ write: calc(42), says: "改好了", wait: first, title: "得数不对" });
+    await say(page, first);
+    await bothWidths(page, "kept-back", card, async () => {
+      await expect(card).toContainText("检查通过了，你说过先别提交，等你看。", { timeout: 90_000 });
+      await expect(card.getByText("没提交的文件 · 1")).toBeVisible();
+      await expect(card.getByRole("button", { name: "检查并提交" })).toBeVisible();
+    });
+    // What Alex opened for it goes by the name of the conversation.
+    await expect(card.getByRole("heading")).toHaveText("得数不对");
+    await expect(page.getByRole("link", { name: /^得数不对/ }).first()).toBeVisible();
+    await page.waitForTimeout(12_000); // a round of looking at everything passes, and it still waits
+    expect(repo.head()).toBe(before);
+    // Neither a question nor another check lets it go, and he hears so.
+    await repo.plan({ says: "一处", wait: "改了几处" });
+    await say(page, "改了几处");
+    await expect(page.getByText("还没提交。要提交，回「检查并提交」。", { exact: true })).toBeVisible({ timeout: 60_000 });
+    await say(page, "重新检查");
+    await expect(page.getByText("好，再查一遍。", { exact: true })).toBeVisible();
+    await expect(page.getByText("检查通过了，你说过先别提交，等你看。想接着做")).toHaveCount(2, { timeout: 90_000 });
+    expect(repo.head()).toBe(before);
+    await repo.plan({ says: "好" });
+    await say(page, "看过了，没问题");
+    await expect.poll(repo.head, { timeout: 60_000 }).not.toBe(before);
+    expect(repo.git("log", "-1", "--format=%an <%ae>|%cn <%ce>|%s")).toBe("QA <qa@local>|Alex <alex@local>|" + commitLine);
+    expect(repo.git("log", "-1", "--format=%b")).toMatch(/^Alex-Job: job_\w+$/);
+    await expect(page.getByText("没有推送（calc.go）").first()).toBeVisible({ timeout: 20_000 });
+
+    const once = repo.head();
+    await repo.plan({ write: calc(42) + "\n// 得数\n", says: "加好了", wait: again });
+    await say(page, again);
+    await expect(card).toContainText("检查通过了，你说过先别提交，等你看。", { timeout: 90_000 });
+    expect(repo.head()).toBe(once);
+    await expect(card.getByRole("heading")).toHaveText(commitLine); // and what comes later by its commit
+    await card.getByRole("button", { name: "检查并提交" }).click();
+    await expect(page.getByText("检查已经通过，这就提交。").first()).toBeVisible();
+    await expect.poll(repo.head, { timeout: 60_000 }).not.toBe(once);
+    await expect(card).toHaveCount(0, { timeout: 20_000 });
+  });
+
+  test("他说检查并提交以后马上在另一条对话里接着改同一个文件，两次提交各是各的，不问要不要一起提交", async ({ page, repo }) => {
+    test.setTimeout(300_000);
+    await host(page, repo);
+    const before = repo.head(), his = calc(42, 6), more = his + "\n// 另一条对话加的\n";
+    await repo.plan({ write: his, fails: true });
+    await say(page, "把计算结果改对");
+    await expect(waiting(page)).toContainText("还有 1 个文件改了没提交：calc.go", { timeout: 60_000 });
+    await repo.plan({ write: more, says: "加好了" });
+    await say(page, "检查并提交");
+    await expect(page.getByText("好，检查通过就提交。", { exact: true })).toBeVisible();
+    await page.goto("/c");
+    await say(page, "给计算结果加一行说明");
+    const after = page.getByText("里前面的改动还在检查和提交，那边提交完就接着检查这一处。").first();
+    await expect(after).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => repo.git("rev-list", "--count", before + "..HEAD"), { timeout: 180_000 }).toBe("2");
+    expect(repo.git("show", "HEAD^:calc.go")).toBe(his.trim());
+    expect(repo.git("show", "HEAD:calc.go")).toBe(more.trim());
+    expect(repo.git("status", "--porcelain")).toBe("");
+    await expect(page.getByText("没有推送（calc.go）").first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("要一起提交")).toHaveCount(0);
+  });
+
   test("模型出错中断后让它检查并提交，页面跟着检查结果走", async ({ page, repo }) => {
     test.setTimeout(240_000);
     await host(page, repo);
@@ -312,6 +382,25 @@ test("检查时本人又改了同一个文件，先问一声再提交", async ({
   expect(repo.git("show", "HEAD:calc.go")).toContain("本人写的");
 });
 
+test("删掉的文件先问一声，写回来以后不再问，照常提交", async ({ page, repo }) => {
+  test.setTimeout(240_000);
+  await writeFile(join(repo.path, "help.go"), "package qa\n");
+  repo.git("add", "help.go");
+  repo.git("commit", "-qm", "help");
+  await host(page, repo);
+  const before = repo.head(), card = waiting(page);
+  await repo.plan({ write: calc(42), drops: "help.go", says: "改好了" });
+  await say(page, "把计算结果改对");
+  await expect(card).toContainText("删掉了 help.go。", { timeout: 90_000 });
+  await expect(page.getByText("删掉了 help.go。要一起提交，回「检查并提交」；不要的话，说说怎么处理它们。").first()).toBeVisible();
+  expect(repo.head()).toBe(before);
+  await repo.plan({ back: "help.go", says: "写回来了" });
+  await say(page, "help.go 还要用，重写一个");
+  await expect.poll(repo.head, { timeout: 90_000 }).not.toBe(before);
+  expect(repo.git("diff", "--name-status", before, "HEAD")).toBe("M\tcalc.go\nM\thelp.go");
+  await expect(card).toHaveCount(0, { timeout: 20_000 });
+});
+
 test("分支移不动时本人的暂存区不变，下次提交只有他自己的文件", async ({ page, repo }) => {
   test.setTimeout(480_000);
   await host(page, repo);
@@ -347,7 +436,7 @@ test("改动随另一件事一起提交，写明是随哪一件", async ({ page,
   await card.getByRole("button", { name: "检查并提交" }).click();
   await expect(card).toContainText("没有推送（calc.go）", { timeout: 180_000 });
   await page.goto(first);
-  await expect(page.getByText("calc.go 已经随「计算结果写成常量」检查并提交。").first()).toBeVisible({ timeout: 180_000 });
+  await expect(page.getByText("calc.go 的改动已经在「计算结果写成常量」那次提交里了。").first()).toBeVisible({ timeout: 180_000 });
   await expect(page.getByText("不是 Alex 提交的")).toHaveCount(0);
 });
 

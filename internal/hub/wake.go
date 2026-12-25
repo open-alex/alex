@@ -113,7 +113,7 @@ func sameTalk(ctx context.Context, h *Hub, req SendRequest, last *domain.Session
 		why = say.T("联网权限变了")
 	}
 	less := next.PermissionMode == last.PermissionMode || next.PermissionMode == asLeft(ctx, h, *last) ||
-		req.controlNotice != "" && narrower(next.PermissionMode, last.PermissionMode)
+		(req.controlNotice != "" || req.reading != nil && req.reading.busy) && narrower(next.PermissionMode, last.PermissionMode)
 	like := *last
 	like.PermissionMode = next.PermissionMode
 	if !his || !less || network && !had || !setsRights(h, next, had == network) || othersIn(ctx, h, *last) || whyMoved(ctx, h, &like, next) != "" {

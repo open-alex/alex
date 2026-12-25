@@ -290,11 +290,14 @@ func ranIn(ctx context.Context, h *Hub, message domain.MessageID) domain.Permiss
 
 // ownTier tells when a turn works in another tier than its conversation, which is
 // the one the page shows next to the input box. Alex's own looks are no news, nor
-// is a turn that somebody else goes on with.
+// are its steps in getting to know him or a turn that somebody else goes on with.
 func ownTier(ctx context.Context, h *Hub, req SendRequest, id domain.ThreadID) string {
 	there := tierOf(ctx, h, SendRequest{ThreadID: id})
-	if req.missionItemID != "" && req.PermissionMode == domain.PermPlan && req.reading == nil || req.switchedFrom != "" || req.PermissionMode == there {
+	if req.missionItemID != "" && req.PermissionMode == domain.PermPlan && req.reading == nil || req.onlyTool != "" || req.switchedFrom != "" || req.PermissionMode == there {
 		return ""
+	}
+	if req.reading != nil && req.reading.busy {
+		return say.T("名单里有一件正在这个目录里做。这一轮不等它，只看不改，这条对话仍是「%s」。", tierName(there))
 	}
 	return say.T("这一轮按「%s」执行，这条对话仍是「%s」。", tierName(req.PermissionMode), tierName(there))
 }
@@ -330,8 +333,12 @@ func noWider(ctx context.Context, h *Hub, from domain.Session, to domain.ThreadI
 // led to it had, nor than the conversation has by now. What it was last at there does
 // not count, that may have been a look at something or one sentence with more room.
 // Where the sentence is not on record, or a program sent the step, the settings stand
-// in for it.
+// in for it. What he handed over goes on in the tier of its conversation like any other
+// turn, but never without all limits: he is not there to look.
 func stepTier(ctx context.Context, h *Hub, step store.MissionMailboxItem) domain.PermissionMode {
+	if step.AuthorID == handoverAuthor {
+		step.Permission = domain.PermAuto
+	}
 	return lesser(cmp.Or(step.Permission, h.defaultTier(ctx)), tierOf(ctx, h, SendRequest{ThreadID: step.ThreadID}))
 }
 

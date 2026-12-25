@@ -164,7 +164,7 @@ type FeishuRegistrationStartView struct {
 	Domain      string `json:"domain"`
 }
 
-// FeishuRegistrationPollView is returned by GET /api/v1/channels/feishu/register/{sessionId}.
+// FeishuRegistrationPollView is returned by POST /api/v1/channels/feishu/register/{sessionId}.
 // It NEVER exposes the bot App Secret.
 type FeishuRegistrationPollView struct {
 	Status      string `json:"status"` // "pending" | "completed" | "expired" | "denied"

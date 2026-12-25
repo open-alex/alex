@@ -36,10 +36,13 @@ func (g *WorkspaceGrant) ClaudeEdits() string {
 type OwnCopy struct {
 	Dir string
 	Of  string // the owner's checkout, which is not to be written to from there
+
+	Index string // of the copy alone, if it is known, though it is among what is Git's in Of
 }
 
 type AdapterStartRequest struct {
-	OneShot        bool // answers once from the prompt alone: no tools, nothing kept
+	OneShot        bool   // answers once from the prompt alone: no tools, nothing kept
+	OnlyTool       string // the turn may use this tool of Alex and nothing else
 	ChatNetwork    bool
 	Grant          *WorkspaceGrant
 	Copy           *OwnCopy  // what the turn works in, if it is one

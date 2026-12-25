@@ -44,7 +44,7 @@ import { contents, isGoing, NEW, noDevice, readSent, send as handOver, SendHint,
 import { useAttachments } from "@/lib/attachments";
 import { goOn, overrideOf, useChoice, type Choice, type Offer } from "@/lib/choice";
 import { useFailure } from "@/lib/useFailure";
-import { useLocation, useParams, useSearch } from "wouter";
+import { Link, useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import {
   api,
@@ -72,9 +72,11 @@ import {
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
 import { MoveMessage } from "@/components/chat/MoveMessage";
+import { MeetPanel } from "@/components/Meet";
 import { StoppedNotice } from "@/components/chat/StoppedNotice";
 import { WaitingMessage, WordsButton } from "@/components/chat/WaitingMessage";
 import { FoldedText } from "@/components/chat/FoldedText";
+import { HandoverCard } from "@/components/chat/HandoverCard";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { MarkdownMessage, WrappableCodeBlock } from "@/components/chat/MarkdownMessage";
@@ -225,7 +227,10 @@ export function ChatPage() {
     queryKey: ["thread", activeId, replyID],
     queryFn: ({ signal }) => api.threadDetail(activeId!,replyID,signal),
     enabled: !!activeId,
-    refetchInterval: (q) => q.state.data?.coverage ? 20000 : false,
+    refetchInterval: (q) => {
+      const state = q.state.data?.handover?.state;
+      return state === "going" || state === "ending" ? 5000 : state ? 20000 : false;
+    },
   });
 
   useSeen(activeId, !!detailQ.data?.thread?.Unread, detailQ.dataUpdatedAt);
@@ -450,9 +455,9 @@ export function ChatPage() {
     onError: (e: Error, id) => id === activeId && setErrMsg(e),
     onSettled: (_res, _err, id) => qc.invalidateQueries({ queryKey: ["thread", id] }),
   });
-  const canStop = ["starting", "queued", "running", "waiting_approval"].includes(
-    detailQ.data?.thread.Status ?? "",
-  );
+  const handover = detailQ.data?.handover;
+  const turnOn = ["starting", "queued", "running", "waiting_approval"].includes(detailQ.data?.thread.Status ?? "");
+  const canStop = handover?.state === "going" || turnOn;
   const stopNote =
     interruptMut.isPending && interruptMut.variables === activeId
       ? t`正在停止。`
@@ -463,8 +468,8 @@ export function ChatPage() {
   const msgs = detailQ.data?.messages ?? [];
   const coverage = detailQ.data?.coverage;
   const lastMessage = msgs.at(-1);
-  // When a direct status reply already contains the current checklist,
-  // show it just once. The live card returns as soon as a result changes.
+  // When a direct status reply already contains the current checklist, the card
+  // stays folded. It opens as soon as a result changes.
   const coverageInReply = coverage && lastMessage?.SenderType === "assistant" &&
     lastMessage.Content.endsWith(coverage.slice(coverage.indexOf("\n\n")));
   const replyLoaded=!!replyID&&msgs.some(m=>m.ID===replyID);
@@ -539,8 +544,10 @@ export function ChatPage() {
   useLayoutEffect(() => {
     const el = streamRef.current;
     // 跟着正文往下滚，会把刚打开的选单一起带出屏幕。
-    if (el && followTail.current && !replyID && !el.querySelector(":popover-open:not([role=tooltip])")) scrollToEnd();
-  }, [activeId, replyID, msgs.length, waiting.length, liveDraft, looseRuns.tail.length, aprs.length, mainTab]);
+    if (!el || !followTail.current || replyID || el.querySelector(":popover-open:not([role=tooltip])")) return;
+    scrollToEnd();
+    el.querySelector("[data-meet=draft] h3")?.scrollIntoView({ block: "nearest" }); // 草稿从头看起
+  }, [activeId, replyID, msgs.length, waiting.length, liveDraft, looseRuns.tail.length, aprs.length, handover, mainTab]);
 
   const toApproval = () => {
     if (past) navigate("/c/" + activeId);
@@ -1025,6 +1032,12 @@ export function ChatPage() {
                   <Spinner size={14} />{" "}{t`加载对话…`}</div>
               ) : (
                 <>
+                  {detailQ.data?.came_from && (
+                    <Link href={"/c/" + detailQ.data.came_from.id} data-came-from className="self-start text-[12px] text-[var(--ink-3)] underline-offset-2 hover:text-[var(--ink)] hover:underline">
+                      {t`从「${detailQ.data.came_from.title}」开出来的`}
+                    </Link>
+                  )}
+
                   {msgs.map((m) => (
                     <Fragment key={m.ID}>
                       {looseRuns.before.has(m.ID) && (
@@ -1052,12 +1065,11 @@ export function ChatPage() {
                   )}
                   </TurnOf>
 
-                  {!past && coverage && !coverageInReply && (
-                    <Card className="min-w-0 p-3 [&_a]:underline [&_a]:underline-offset-2" data-coverage>
-                      <h3 className="mb-2 text-[13px] font-semibold">{t`交接清单 · 最新进度`}</h3>
-                      <MarkdownMessage content={coverage} />
-                    </Card>
+                  {!past && handover && (
+                    <HandoverCard key={"handover-" + activeId} id={activeId!} list={handover} repeated={!!coverageInReply}
+                      stopping={!!stopNote} onStop={() => interruptMut.mutate(activeId!)} onError={setErrMsg} />
                   )}
+                  {!past && <MeetPanel thread={activeId} />}
                   {!past && <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />}
                   {!past && (
                     <ThreadApprovals
@@ -1203,6 +1215,8 @@ export function ChatPage() {
                         ? t`设备没连上，话照样写，连上就发…`
                         : composerBlockedByDetach
                           ? t`先点「交还给 Alex」，再在这里说`
+                          : canStop && !turnOn
+                            ? t`接着说，不用等这些做完…`
                           : canStop
                             ? asked.length > 0
                               ? detailQ.data?.hears_now

@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -70,8 +69,10 @@ func everyRequest(h *Hub, t *testing.T) []map[string]any {
 	}
 	return []map[string]any{
 		{"action": "goal", "goal": "把登录页交付上线"},
+		{"action": "later", "goal": "month 加 --json"},
 		{"action": "confirm_done", "generation": "gen_1"},
 		{"action": "check"},
+		{"action": "recheck"},
 		{"action": "wait", "until": "time", "seconds": 120, "then": "继续整理日志"},
 		{"action": "wait", "until": "mission", "mission_id": missions[0].ID, "then": "继续整理日志"},
 		{"action": "extend_wait", "seconds": 60},
@@ -88,18 +89,6 @@ func everyRequest(h *Hub, t *testing.T) []map[string]any {
 	}
 }
 
-// learnsAboutOwner switches on what the two profile actions need.
-func learnsAboutOwner(t *testing.T, h *Hub) {
-	t.Helper()
-	if w := webCall(t, h, "PUT", "/api/v1/settings/session-profile", map[string]bool{"enabled": true}, nil); w.Code != 200 {
-		t.Fatal(w.Code, w.Body)
-	}
-	job := nativeJob{ID: "done", Status: "done", Days: 90, Sources: []nativeSource{{Node: "nod_test", Query: collab.Query{Source: "cc"}, Inventory: collab.Inventory{Revision: "1"}}}}
-	if err := h.saveNative(t.Context(), job); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func hubTrace(t *testing.T, h *Hub) string {
 	t.Helper()
 	triggers, err := h.store.ListTriggers(t.Context())
@@ -111,9 +100,78 @@ func hubTrace(t *testing.T, h *Hub) string {
 		t.Fatal(err)
 	}
 	profile, _ := h.readSettings()
-	job, _ := h.nativeState(t.Context())
-	raw, _ := json.Marshal([]any{ownerTrace(t, h), len(triggers), coverage, profile, job.Revision})
+	m, _ := meetingNow(t.Context(), h)
+	raw, _ := json.Marshal([]any{ownerTrace(t, h), len(triggers), coverage, profile, m})
 	return string(raw)
+}
+
+// What he wants done another time is written down as work, wherever he says it. Nobody
+// begins with it, and the goal that his conversation has goes on as it was.
+func TestOwnerWritesWorkDownForAnotherTime(t *testing.T) {
+	for name, tell := range ownerEntries {
+		t.Run(name, func(t *testing.T) {
+			d := newOpenDesk(t)
+			project := d.hosts()
+			first := tell(t, d.h, "", "记一件事，先别开工：month 加 --json").ThreadID
+			cmd := d.next()
+			d.mac.works(cmd, "a")
+			notes := func(goal string) domain.MissionID {
+				t.Helper()
+				out := asks(t, d.h, cmd, map[string]any{"action": "later", "goal": goal})
+				id, _ := out["mission_id"].(string)
+				if receipt := out["receipt"].(string); !strings.HasPrefix(receipt, "记下了，还没开工：「"+goal+"」") || !strings.Contains(receipt, "](/missions/"+id+")") || !strings.Contains(out["note"].(string), "不要动手") {
+					t.Fatal(out)
+				}
+				return domain.MissionID(id)
+			}
+			json := notes("month 加 --json")
+			if again := asks(t, d.h, cmd, map[string]any{"action": "later", "goal": "month 加 --json"}); again["repeated"] != true || again["mission_id"] != string(json) {
+				t.Fatal(again)
+			}
+			if two := notes("week 加 --csv"); two == json {
+				t.Fatal("one sentence can name two things")
+			}
+			d.finishes(cmd, "记下了。")
+			if th := mustThread(t, d.h, first); th.MissionID != "" {
+				t.Fatalf("the conversation became %s", th.MissionID)
+			}
+
+			// In a conversation with a goal of its own, and in a directory.
+			at := func(cwd string) (domain.MissionID, domain.MissionID) {
+				t.Helper()
+				id := chat(t, d.h, "给 "+cwd+" 写文档", withCC(map[string]string{"cwd": cwd})).ThreadID
+				cmd = d.next()
+				d.mac.works(cmd, "b")
+				own, _ := asks(t, d.h, cmd, map[string]any{"action": "goal", "goal": "文档写完"})["mission_id"].(string)
+				other := notes("以后给 " + cwd + " 补测试")
+				if th := mustThread(t, d.h, id); string(th.MissionID) != own || string(other) == own {
+					t.Fatalf("%s works for %s, not %s", id, th.MissionID, own)
+				}
+				d.finishes(cmd, "写了两页。")
+				return domain.MissionID(own), other
+			}
+			_, hosted := at(hostedRepo)
+			_, elsewhere := at("/work/calendar")
+			for id, want := range map[domain.MissionID]string{hosted: project, elsewhere: ""} {
+				w, err := d.h.store.MissionWorkspace(t.Context(), id, 0)
+				_, revs, e := d.h.store.GetMission(t.Context(), id)
+				if err != nil || e != nil || w.ProjectID != want || (want == "") != strings.Contains(strings.Join(revs[0].Constraints, ""), "mac 的目录 /work/calendar") {
+					t.Fatalf("%s: %+v %+v %v %v", id, w, revs, err, e)
+				}
+			}
+
+			d.rests()
+			idle := board(t, d.h).Idle
+			for _, id := range []domain.MissionID{json, hosted, elsewhere} {
+				if !slices.ContainsFunc(idle, func(it ProgressItem) bool { return it.Mission == id }) {
+					t.Fatalf("%s does not wait to be begun: %+v", id, idle)
+				}
+				if items, err := d.h.store.ListMissionMailbox(t.Context(), id); err != nil || len(items) != 0 {
+					t.Fatal(items, err)
+				}
+			}
+		})
+	}
 }
 
 func TestOwnerSetsAGoalFromEveryEntry(t *testing.T) {
@@ -314,7 +372,7 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
-			learnsAboutOwner(t, h)
+			learns(t, h, true) // update_profile needs it
 			cmd := tc.begin(t, h, cmds)
 			before := hubTrace(t, h)
 			// A wake may put the same thing off once more, see TestAWakeMayPutTheSameThingOffAgain.
@@ -698,7 +756,7 @@ func handsOver(t *testing.T, h *Hub) SendResult {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.StatusText, err = takeOver(t.Context(), h, res.ThreadID); err != nil {
+	if res.StatusText, err = takeOver(t.Context(), h, res.ThreadID, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	return res
@@ -713,7 +771,7 @@ func TestTakingOverAndAskingHowItGoes(t *testing.T) {
 		t.Fatalf("%v %s", report, refused)
 	}
 	out := asks(t, h, cmd, map[string]any{"action": "take_over"})
-	if !strings.Contains(out["receipt"].(string), "共 1 个未完成事项和 0 个未关联对话") {
+	if !strings.Contains(out["receipt"].(string), "没完成的有 1 件") {
 		t.Fatalf("the conversation that asks is no work: %v", out)
 	}
 	report, _ = calls(t, h, cmd, "alex_mission_status", nil)

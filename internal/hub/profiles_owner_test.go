@@ -91,7 +91,7 @@ func TestEveryBotIsTheOwnersOwnAlexInPrivate(t *testing.T) {
 	if w := webCall(t, p.h, "PUT", "/api/v1/settings", personalSettings{Name: "林舟", Style: "独立判断", Revision: "new", BindFeishu: &yes}, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
-	learnsAboutOwner(t, p.h)
+	learns(t, p.h, true)
 	app := p.scan(p.create("支付答疑"))
 	p.waits("支付答疑", botConnected)
 	main := p.h.GetFeishuConfig(t.Context())
@@ -199,6 +199,7 @@ func TestASecondBotHasTheFilesCheckedAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.nodes.patience = 20 * time.Millisecond // nobody is there to look at the files
 	d := sorted(t, h)
 	d.says(decide.Say, "整理值班手册", 0.95)
 	p.town.says(t, app, "om_2", "ou_me_dev1", "p2p", "重新检查")
@@ -398,7 +399,10 @@ func TestASecondBotSaysHowTheStopWent(t *testing.T) {
 func TestASecondBotThatCannotTellTheOwnerKnowsNothingOfHis(t *testing.T) {
 	cmds := make(chan protocol.DispatchCommandParams, 4)
 	p := newProfilePage(t, cmds)
-	learnsAboutOwner(t, p.h)
+	yes := true
+	if w := webCall(t, p.h, "PUT", "/api/v1/settings", personalSettings{Name: "林舟", Revision: "new", BindFeishu: &yes}, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
 	app := p.scan(p.create("支付答疑"))
 	p.waits("支付答疑", botConnected)
 	if bot := p.list()["支付答疑"].Bot; bot.Stranger {

@@ -129,7 +129,7 @@ export function RepositoryScanDialog({
             setSessions(e.target.checked);
             setOnce(false);
           }}
-          description={t`统计已选会话使用的目录，默认仅检查已授权范围。`}
+          description={t`只看你和编程工具的对话在哪些目录里进行，不读内容。默认只列已授权目录里的仓库。`}
         />
         {sessions && (
           <Switch

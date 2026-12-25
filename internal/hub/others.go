@@ -19,6 +19,7 @@ import (
 // reading is what a turn of theirs leaves the owner's conversation with when he
 // goes on, and why it may only read, where it may not do more.
 type reading struct {
+	busy bool // for this sentence alone, see readsMeanwhile
 	why  string
 	left domain.PermissionMode // what he left it with
 	his  domain.SessionID      // the session he goes on in
@@ -137,6 +138,9 @@ func inATerminal(ctx context.Context, h *Hub, req SendRequest, last domain.Sessi
 // joins tells whether a sentence may go into the turn that a session is at. What
 // the owner says does not go into one of theirs, but to his own session after it.
 func joins(ctx context.Context, h *Hub, req SendRequest, last domain.Session) bool {
+	if req.controlNotice != "" && !req.by.Helps { // Alex's own steps wait for the end of his turn
+		return false
+	}
 	his, err := h.store.AsideFrom(ctx, last.ID)
 	return err == nil && (his == "" || byOthers(ctx, h, req))
 }

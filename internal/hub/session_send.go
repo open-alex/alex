@@ -1,0 +1,98 @@
+package hub
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
+)
+
+const sessionSend = "session_send" // channel of what one conversation tells another
+
+// tellConversation goes on with a conversation of the owner's although nobody
+// typed anything. The page shows notice, the model gets words. The executor keeps
+// what it knows, but these are not his words, and nothing he alone may ask for
+// comes of them. With only, the turn has that one tool and no other, and leaves
+// the permission of the conversation as it is.
+func tellConversation(ctx context.Context, h *Hub, tid domain.ThreadID, notice, words, only string) (SendResult, error) {
+	req := SendRequest{by: speaker{Name: itself}, ThreadID: tid, Channel: "web", Prompt: notice, controlNotice: notice, modelPrompt: words, onlyTool: only}
+	req.ownerBinding, req.saidAt = whoseConversation(ctx, h, tid)
+	if only == "" {
+		return h.Send(ctx, req)
+	}
+	req.PermissionMode, req.placed = domain.PermPlan, true
+	last, err := h.store.GetLatestSessionByThread(ctx, tid)
+	if err != nil || !holdsToOne(last.Harness) || !h.nodes.oneTool(last.NodeID) {
+		if on, who, err := whoHolds(ctx, h, last.NodeID, ""); err == nil {
+			req.NodeName, req.Harness, req.Model, req.Effort = string(on.ID), who.Harness, who.Model, who.Effort
+		}
+	}
+	return h.Send(ctx, req)
+}
+
+// asNotice is how a message looks that nobody typed.
+func asNotice(m domain.Message, req SendRequest) domain.Message {
+	if req.controlNotice != "" && req.Channel != sessionSend && req.switchedFrom == "" {
+		m.SenderType, m.SenderID, m.Direction, m.Content = "system", "hub-control", "internal", req.controlNotice
+	}
+	return m
+}
+
+// carryWords takes what the model of one conversation wants another one to know.
+// While it works for the owner, they go into the session that is there. Where
+// Alex looks after the project, that session writes, and nothing but his own
+// words may begin a turn of it, see workplaceFor.
+func carryWords(ctx context.Context, h *Hub, from domain.Session, to domain.SessionID, message string) (map[string]any, error) {
+	target, err := h.store.GetSession(ctx, to)
+	if err != nil {
+		return nil, fmt.Errorf("target session %q not found: %w", to, err)
+	}
+	title := string(from.ThreadID)
+	if th, err := h.store.GetThread(ctx, from.ThreadID); err == nil && th.Title != "" {
+		title = th.Title
+	}
+	whose := say.T("《%s》带来的话，不是本人说的：", plainLabel(title, 60))
+	req := SendRequest{by: aModel(ctx, h, from), ThreadID: target.ThreadID, Channel: sessionSend, controlNotice: whose, Prompt: whose + "\n\n" + message, modelPrompt: message,
+		PermissionMode: noWider(ctx, h, from, target.ThreadID), placed: true}
+	if works := worksFor(ctx, h, from); (works.Name == theOwner || works.Name == itself) && !inHostedProject(ctx, h, target.ThreadID) {
+		if entry, _, err := h.store.LastOwnerWord(ctx, target.ThreadID); err == nil && entry != "" {
+			req.ownerBinding, req.saidAt = whoseConversation(ctx, h, target.ThreadID)
+		}
+	}
+	res, err := h.Send(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"target_session_id": res.SessionID,
+		"thread_id":         res.ThreadID,
+		"steered":           res.Steered,
+		"waits":             res.StatusText,
+		"queued":            res.Queued,
+		"queue_pos":         res.QueuePos,
+	}, nil
+}
+
+// inHostedProject tells whether a conversation works where Alex checks and commits.
+// What cannot be read counts as such.
+func inHostedProject(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
+	last, err := h.store.GetLatestSessionByThread(ctx, tid)
+	projects, e := h.store.HostedProjects(ctx)
+	if err != nil || e != nil {
+		return true
+	}
+	_, hosted := store.MatchProject(projects, last.NodeID, append([]string{last.CWD}, last.ScopeRoots...))
+	return hosted
+}
+
+// showCarried has the page show what another conversation passed on as a note, and
+// not as something the owner typed.
+func showCarried(msgs []domain.Message) {
+	for i := range msgs {
+		if msgs[i].SenderID == sessionSend {
+			msgs[i].SenderType = "system"
+		}
+	}
+}

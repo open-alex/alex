@@ -140,7 +140,7 @@ func TestTriggerOverlapSurvivesReopenAndSettlesOnce(t *testing.T) {
 func TestATurnThatCannotLeaveIsTakenOverOnlyByATerminal(t *testing.T) {
 	ctx := t.Context()
 	s, _ := openTestStore(t)
-	if _, err := s.CreateThread(ctx, domain.Thread{ID: "thr_test"}); err != nil {
+	if _, err := s.CreateThread(ctx, domain.Thread{ID: "thr_test"}, ByOwner); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CreateSession(ctx, domain.Session{ID: "ses_test", ThreadID: "thr_test", NodeID: "nod_test", Harness: domain.HarnessCC, Status: domain.SessionRunning}); err != nil {

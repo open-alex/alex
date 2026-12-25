@@ -264,7 +264,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		// Alex has told him that the time had come, and nobody did the rest.
 		rung := current != nil && current.Status == "failed" && !active && c.WaitID == "" && !rang(ctx, h, current.WaitID).IsZero()
 		left := "" // to be told together with what else happened
-		if text := c.Leftover(); text != "" && c.Uncommitted.Open() && c.Uncommitted.Hold == "" && len(c.Unseen) == 0 {
+		if text := c.Leftover(); text != "" && c.Uncommitted.GoesOn() && len(c.Unseen) == 0 {
 			left = say.T(" · 之前的改动照常检查和提交")
 		} else if text != "" {
 			left = say.T(" · %s", text)
@@ -554,8 +554,10 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if p.CanAnswer = h.ownerWorkspace(r); p.CanAnswer {
+		p = withHandover(r.Context(), h, p)
+	}
 	p.Summary = summaryFor(r.Context(), h, p, false) // preview of the owner DM
-	p.CanAnswer = h.ownerWorkspace(r)
 	for i := range p.Owner {
 		if !p.CanAnswer { // what was held back from a group is not for whoever else reads along here
 			p.Owner[i].GroupAsk = nil
@@ -569,6 +571,7 @@ func (h *Hub) progressSummary(ctx context.Context, web bool) (text string, about
 	if err != nil {
 		return say.T("暂时无法读取任务进度，请稍后再试。"), nil
 	}
+	p = withHandover(ctx, h, p)
 	return summaryFor(ctx, h, p, web), p.about()
 }
 

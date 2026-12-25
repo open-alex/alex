@@ -38,13 +38,15 @@ for (const width of [1440, 390]) {
       });
       await page.goto("/c");
       await ask(page, asks("帮我 cover 现在所有没完成的任务吧，我要睡觉了", "take_over"));
-      await expect(page.locator("[data-owner-receipt]")).toContainText("2 个未完成事项");
-      const card = page.locator("[data-coverage]");
-      await expect(card).toContainText("等条件");
-      // Nobody has begun it, so there is nothing the owner has to do about it.
-      await expect(card).toContainText("核对附件");
-      await expect(card).toContainText("待开始");
-      await expect(card).not.toContainText("等你");
+      // Nobody has begun it, so Alex takes it on. What waits is left to wait.
+      const taken = page.locator("[data-owner-receipt]").first();
+      await expect(taken).toContainText("没完成的有 2 件");
+      await expect(taken).toContainText(/接着做 · 1.*核对附件.*先不动 · 1.*等发布完成.*等条件/s);
+      const card = page.locator("[data-handover]");
+      await expect(card.locator("[data-handover-group=left]")).toContainText("等条件");
+      const over = page.locator("[data-owner-receipt]").filter({ hasText: "交给我的 2 件过了一遍，接着做了 1 件" });
+      await expect(over).toContainText("核对附件", { timeout: 20_000 });
+      await expect(card).toHaveCount(0); // what came of it is written there
       const saved = page.url();
       await capture(page, "handover");
       await create("次日新增");
@@ -54,10 +56,7 @@ for (const width of [1440, 390]) {
         revision: 1,
       });
       await page.reload();
-      await expect(card).toContainText("已标记完成，未核实独立交付");
-      await expect(card).not.toContainText("次日新增");
-      await expect(card).toContainText("等发布完成");
-      await expect(card).not.toContainText("已核验完结");
+      await expect(over).toBeVisible();
       expect(
         await page
           .locator("main")
@@ -65,8 +64,10 @@ for (const width of [1440, 390]) {
       ).toBeLessThanOrEqual(1);
       const now = await ask(page, looks("现在在做什么，哪些做了，哪些还没做"));
       await expect(now).toContainText("核对附件");
+      await expect(now).toContainText("等发布完成");
+      await expect(now).toContainText("已标记完成，未核实独立交付");
       await expect(now).not.toContainText("次日新增");
-      await expect(card).toHaveCount(0);
+      await expect(now).not.toContainText("已核验完结");
       await expect(page).toHaveURL(saved);
       const detail = await (
         await request.get("/api/v1/threads/" + saved.split("/").at(-1), {
@@ -75,8 +76,9 @@ for (const width of [1440, 390]) {
       ).json();
       expect(detail.messages.map((m) => m.SenderType)).toEqual([
         "user",
-        "system",
+        "system", // what Alex takes on
         "assistant",
+        "system", // what came of it
         "user",
         "assistant",
       ]);

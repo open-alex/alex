@@ -511,9 +511,13 @@ export interface CopyInfo {
   node_name: string;
   cwd: string;
   worktree_path: string;
+  /** It is put back by itself once others are done in the owner's directory. */
+  waits?: boolean;
 }
 
 export interface WorktreeMergeResponse {
+  /** Not now, but once others are done there. */
+  waits?: boolean;
   /** All of it is in the owner's directory. */
   merged: boolean;
   /** The copy is gone. */
@@ -658,6 +662,25 @@ export interface ThreadPage {
   total?: number;
   /** Where the next page starts, empty on the last one. */
   next: string;
+}
+
+/** One piece of work the owner handed over. */
+export interface HandoverRow {
+  mission_id?: string;
+  thread_id?: string;
+  title: string;
+  state: string;
+  /** The state in words. */
+  label?: string;
+  note?: string;
+  to: string;
+}
+
+export interface Handover {
+  state: "going" | "ending" | "ended" | "moved" | "list";
+  note?: string;
+  moved_to?: { id: string; title: string };
+  items: HandoverRow[];
 }
 
 export interface WorkingStateLedger {
@@ -1053,9 +1076,6 @@ async function refused(res: Response) {
   return !text || text.startsWith("<") ? unclear(res.status) : new HubError(text, res.status);
 }
 
-export type NativeSource={Node:string; Name:string; Query:{Source:string;Days:number;Account:string;Projects:string[]|null}; Inventory:{Source:string;Account:string;Problem:string;Files:number;Sessions:number;Skipped:number;Unreadable:number;Reused:number;Turns:number;Projects:{ID:string;Name:string;Sessions:number}[]|null}}
-export type ProfileSession={ID:string;Source:string;Project:string;At:number;Turns:number;Matches:{Key:string;Label:string;At:number;Line:number;Against:boolean;Cited:boolean}[]|null}
-export type NativeJob={LastVerified:{Node:string;Harness:string}[]|null;Reviewers:{Node:string;Harness:string}[]|null;ThreadID:string;MaterialCount:number;Summaries:{Key:string;Label:string}[]|null;Corrections:Record<string,string>|null;ID:string;Revision:number;Status:string;Days:number;Automatic:boolean;Reviewed:boolean;At:string;Sources:NativeSource[]|null;Receipts:{Node:string;Harness:string;Result:{Model:string;Accepted:string[]|null;Problem:string;Input:number;Output:number;Cached:number};Reused:boolean}[]|null;Findings:{Key:string;Kind:string;Label:string;Grade:string;Sessions:number;Support:number;Against:number;Conflict:boolean;Sources:string[];Samples:{Scope:string;Session:string;Line:number;At:number;Against:boolean}[]}[]|null; Decisions:Record<string,string>|null;Changed:string[]|null}
 export interface SessionFacts {
  enabled:boolean; scanned:number;
  facts:{field:"name"|"preferences"|"style";text:string;thread:string;count:number;at:string}[];
@@ -1075,6 +1095,8 @@ export interface PersonalSettings {
   name: string;
   preferences: string;
   style: string;
+  assistant: string;
+  projects: string;
   web_enabled: boolean;
   revision: string;
   feishu_bound: boolean;
@@ -1165,10 +1187,6 @@ export const api = {
   instructions: () => reqJSON<InstructionHistory>("/api/v1/settings/instructions", { headers: webHeaders, cache: "no-store" }),
   publishInstructions: (version: InstructionVersion) =>
     reqJSON<InstructionHistory>("/api/v1/settings/instructions", {method:"PUT", headers:webHeaders, body:JSON.stringify(version)}),
-  profileSessions: (Revision:number) => reqJSON<ProfileSession[]>("/api/v1/settings/native-profile",{method:"POST",headers:webHeaders,body:JSON.stringify({Action:"sessions",Revision}),cache:"no-store"}),
-  nativeProfile: () => reqJSON<NativeJob>("/api/v1/settings/native-profile",{headers:webHeaders,cache:"no-store"}),
-  previewNative: (Days:number)=>reqJSON<{Sources:NativeSource[]}>("/api/v1/settings/native-profile",{method:"POST",headers:webHeaders,body:JSON.stringify({Action:"preview",Days})}),
-  updateNative: (input:Record<string,unknown>)=>reqJSON<NativeJob>("/api/v1/settings/native-profile",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   sessionProfile: () => reqJSON<SessionFacts>("/api/v1/settings/session-profile",{headers:webHeaders,cache:"no-store"}),
   generateProfile: (enabled:boolean|null) => reqJSON<SessionFacts>("/api/v1/settings/session-profile",{headers:webHeaders,method:enabled===null?"POST":"PUT",body:enabled===null?undefined:JSON.stringify({enabled})}),
   projectDraft:(id:string)=>reqJSON<ProjectDraft>("/api/v1/projects/draft?id="+encodeURIComponent(id),{headers:webHeaders,cache:"no-store"}),
@@ -1272,7 +1290,11 @@ export const api = {
       live_draft?: string;
       live_draft_id?: string;
       live_draft_revision?: number;
+      /** The handover below, as an answer about the progress puts it. */
       coverage?: string;
+      handover?: Handover;
+      /** The conversation this one was opened from. */
+      came_from?: { id: string; title: string };
       stop_note?: string;
       /** Where the turn that has not ended is, as in ProgressItem. */
       where?: { state: string; text: string; last?: { at: string; kind?: string; text?: string } } | null;
@@ -1359,7 +1381,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
   pollFeishuRegister: (sessionId: string) =>
-    reqJSON<FeishuRegisterPollResponse>(`/api/v1/channels/feishu/register/${encodeURIComponent(sessionId)}`),
+    reqJSON<FeishuRegisterPollResponse>(`/api/v1/channels/feishu/register/${encodeURIComponent(sessionId)}`, { method: "POST" }),
   testFeishuConnection: (body?: { brand?: string; app_id?: string; app_secret?: string }) =>
     reqJSON<FeishuTestResponse>("/api/v1/channels/feishu/test", {
       method: "POST",
@@ -1374,6 +1396,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ reason: "web operator interrupt" }),
     }),
+  changeHandover: (threadId: string, body: { action: "drop" | "take"; mission_id?: string; thread_id?: string; days?: number }) =>
+    reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/handover`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   progress: () =>
     reqJSON<ProgressSnapshot>("/api/v1/progress", { headers: webHeaders, cache: "no-store" }).then((p) => ({ ...p, owner: inTurn(p.owner) })),
   controlMission: (id:string,action:"wait"|"answer"|"cancel-wait",body: Record<string, unknown>) =>

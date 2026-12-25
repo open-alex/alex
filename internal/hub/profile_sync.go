@@ -4,33 +4,21 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
-	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/domain"
 )
 
-// Keep just the fingerprint of each generated line in the owner's file.
-// Ownership of an edited line passes to the owner, including a deletion.
+// Only the fingerprint of a line that Alex wrote down is kept in the owner's
+// file. A line he changed is his own from then on, and so is one he removed.
 func (p *personalSettings) fieldFor(key string) (*string, int) {
-	if key == "chat-name" {
+	switch {
+	case key == "chat-name":
 		return &p.Name, 64
-	}
-	if strings.HasPrefix(key, "chat-style-") {
+	case strings.HasPrefix(key, "chat-style-"):
 		return &p.Style, 1000
 	}
-	t, _ := collab.Lookup(key)
-	switch t.Kind {
-	case "协作":
-		return &p.Style, 1000
-	case "关注":
-		return &p.Focus, 1000
-	case "工具":
-		return &p.Tools, 1000
-	default:
-		return &p.Preferences, 2000
-	}
+	return &p.Preferences, 2000
 }
 func lineID(line string) string { return domain.ComputeHash(strings.TrimSpace(line))[:24] }
 func findLine(lines []string, hash string) int {
@@ -51,68 +39,11 @@ func (p *personalSettings) retainManualEdits(previous personalSettings) {
 	slices.Sort(p.Excluded)
 }
 
-func (s nativeJob) included(f collab.Finding, now time.Time) (string, bool) {
-	if f.Last < now.Add(-time.Duration(s.Days)*24*time.Hour).Unix() {
-		return "", false
-	}
-	switch s.Decisions[f.Key] {
-	case "reject", "forget":
-		return "", false
-	case "pin":
-		if v := s.Corrections[f.Key]; v != "" {
-			return v, true
-		}
-		return f.Label, !f.Conflict && f.Support > 0
-	}
-	if f.Conflict || f.Support == 0 || f.Grade != "长期偏好" && f.Grade != "近期关注" {
-		return "", false
-	}
-	if len(s.Summaries) > 0 {
-		return f.Label, s.isSummary(f.Key)
-	}
-	if len(s.Reviewers) > 0 && !s.Reviewed {
-		return "", false
-	}
-	if len(s.Receipts) > 0 && !s.agree(f.Key) {
-		return "", false
-	}
-	return f.Label, true
-}
-func (p *personalSettings) mergeFindings(job nativeJob, chat sessionDraft, now time.Time) bool {
-	// An analysis under way says nothing yet. What the owner said does not wait
-	// for it.
-	settled := job.Status != "running" && job.Status != "interrupted" && (job.Status != "partial" || len(job.Reviewers) == 0 || job.Reviewed)
+// mergeFacts brings the profile in line with what the owner said about himself.
+func (p *personalSettings) mergeFacts(chat sessionDraft) bool {
 	desired := map[string]string{}
-	var focus []collab.Finding
-	for _, f := range job.Findings {
-		if !settled {
-			break
-		}
-		if f.Kind == "关注" && job.Decisions[f.Key] != "pin" {
-			if _, ok := job.included(f, now); ok {
-				focus = append(focus, f)
-			}
-			continue
-		}
-		if value, ok := job.included(f, now); ok {
-			desired[f.Key] = value
-		}
-	}
-	slices.SortStableFunc(focus, func(a, b collab.Finding) int {
-		if a.Sessions != b.Sessions {
-			return b.Sessions - a.Sessions
-		}
-		return int(b.Last - a.Last)
-	})
-	for _, f := range focus[:min(4, len(focus))] {
-		desired[f.Key] = f.Label
-	}
-	keys := make([]string, 0, len(collab.Topics)+len(chat.Facts))
-	for _, t := range collab.Topics {
-		keys = append(keys, t.Key)
-	}
-	// The latest name counts.
-	for _, f := range chat.Facts {
+	var keys []string
+	for _, f := range chat.Facts { // the latest name comes first and counts
 		key := "chat-" + f.Field + "-" + lineID(f.Text)
 		if f.Field == "name" {
 			key = "chat-name"
@@ -124,8 +55,9 @@ func (p *personalSettings) mergeFindings(job nativeJob, chat sessionDraft, now t
 	}
 	changed := false
 	for key, hash := range p.Generated {
-		fromChat := strings.HasPrefix(key, "chat-")
-		if !settled && !fromChat {
+		if !strings.HasPrefix(key, "chat-") { // an earlier version worked it out. The line stays and is the owner's.
+			delete(p.Generated, key)
+			changed = true
 			continue
 		}
 		value, _ := p.fieldFor(key)
@@ -140,7 +72,7 @@ func (p *personalSettings) mergeFindings(job nativeJob, chat sessionDraft, now t
 				continue
 			}
 			// The line stays and is the owner's from now on.
-			if fromChat && desired[key] == "" && !chat.known[hash] {
+			if desired[key] == "" && !chat.known[hash] {
 				delete(p.Generated, key)
 				changed = true
 				continue
@@ -151,25 +83,13 @@ func (p *personalSettings) mergeFindings(job nativeJob, chat sessionDraft, now t
 		changed = true
 	}
 	for _, key := range keys {
-		t, _ := collab.Lookup(key)
 		text := desired[key]
-		if text == "" || slices.Contains(p.Excluded, key) || p.Generated[key] != "" {
+		if slices.Contains(p.Excluded, key) || p.Generated[key] != "" {
 			continue
 		}
 		field, limit := p.fieldFor(key)
-		if key == "chat-name" && *field != "" {
+		if key == "chat-name" && *field != "" || findLine(strings.Split(*field, "\n"), lineID(text)) >= 0 {
 			continue
-		}
-		if findLine(strings.Split(*field, "\n"), lineID(text)) >= 0 {
-			continue
-		}
-		// Do not introduce an inference which opposes an explicit manual instruction.
-		if t.Opposite != "" {
-			opposite, _ := collab.Lookup(t.Opposite)
-			manual := strings.ToLower(p.Style + "\n" + p.Preferences)
-			if slices.ContainsFunc(opposite.Terms, func(x string) bool { return strings.Contains(manual, x) }) {
-				continue
-			}
 		}
 		next := strings.TrimSpace(*field + "\n" + text)
 		if utf8.RuneCountInString(next) > limit {
@@ -186,14 +106,10 @@ func (p *personalSettings) mergeFindings(job nativeJob, chat sessionDraft, now t
 	return changed
 }
 
-// The durable evidence job is the recovery record for an interrupted file
-// write. Reconcile on startup, after a completed run, and on settings reads.
+// What he said is the record. An interrupted write is made up for on startup and
+// whenever the settings are read.
 func (h *Hub) syncProfileLocked(ctx context.Context) (personalSettings, error) {
 	current, e := h.readSettings()
-	if e != nil {
-		return current, e
-	}
-	job, e := h.nativeState(ctx)
 	if e != nil {
 		return current, e
 	}
@@ -201,10 +117,10 @@ func (h *Hub) syncProfileLocked(ctx context.Context) (personalSettings, error) {
 	if e != nil {
 		return current, e
 	}
-	if job.ID == "" && len(current.Generated) == 0 && len(chat.Facts) == 0 {
+	if len(current.Generated) == 0 && len(chat.Facts) == 0 {
 		return current, nil
 	}
-	if !current.mergeFindings(job, chat, h.now()) {
+	if !current.mergeFacts(chat) {
 		return current, nil
 	}
 	if err := h.writeSettings(current); err != nil {

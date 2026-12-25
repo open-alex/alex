@@ -231,7 +231,7 @@ func TestRunOfATaskIsOneWhoeverEndedIt(t *testing.T) {
 	}
 	thread := func() domain.Thread {
 		t.Helper()
-		th, err := s.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: "巡检"})
+		th, err := s.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: "巡检"}, ByOwner)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -285,7 +285,7 @@ func TestTriggerPastMissesNothingOnItsWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, err := s.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: "巡检"})
+	th, err := s.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: "巡检"}, ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ func TestPutAwayLeavesWhatIsOnRecord(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			th, err := s.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: "巡检"})
+			th, err := s.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: "巡检"}, ByOwner)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -305,7 +305,9 @@ func TestFeishuCardHearsOfATakeoverThatIsOver(t *testing.T) {
 	card := h.feishuLive.findTurn(res.ThreadID, first.SessionID)
 	belongs := func(to domain.SessionID) {
 		h.feishuLive.mu.Lock()
+		card.mu.Lock()
 		card.sessionID = to
+		card.mu.Unlock()
 		h.feishuLive.mu.Unlock()
 	}
 	belongs("ses_late")

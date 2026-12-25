@@ -10,6 +10,7 @@ import (
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // ownerPhone is the desk with the owner's private chat connected the way it
@@ -111,7 +112,7 @@ func TestFeishuGoesOnWithWhatBeganOnThePage(t *testing.T) {
 		if i%2 == 0 {
 			th.ChatID, th.MissionID, th.Title = page0.ChatID, mission, fmt.Sprintf("迁移第 %d 步", i)
 		}
-		if th, err = h.store.CreateThread(t.Context(), th); err != nil {
+		if th, err = h.store.CreateThread(t.Context(), th, store.ByOwner); err != nil {
 			t.Fatal(err)
 		}
 		if _, err = h.store.CreateSession(t.Context(), domain.Session{ThreadID: th.ID, NodeID: mac.id, Harness: domain.HarnessCC, Status: domain.SessionCompleted}); err != nil {

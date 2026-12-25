@@ -10,6 +10,7 @@ import (
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // Devices in these tests report no end by themselves.
@@ -242,6 +243,48 @@ func TestAConversationFromFurtherBackIsFound(t *testing.T) {
 			if res := tell(t, h, "", "空调的滤网多久换一次"); res.RouteAction != "new_session" || len(d.back) != 1 {
 				t.Fatalf("%+v %v", res, d.back)
 			}
+			// Nor is one looked for when he asks for a new one.
+			own := "新开一个对话，修空调那小说换个写法"
+			d.mu.Lock()
+			d.back, d.where, d.sure = nil, map[string]string{own: "into a conversation of its own"}, 0.97
+			d.mu.Unlock()
+			if res := tell(t, h, "", own); res.RouteAction != "new_session" || len(d.back) != 0 {
+				t.Fatalf("%+v %v", res, d.back)
+			}
+		})
+	}
+}
+
+// "Open a new conversation: ..." is taken at its word, however much an earlier one
+// is like it, and is not looked for further back either.
+func TestAConversationOfItsOwnWhenHeAsksForOne(t *testing.T) {
+	for name, tell := range ownerEntries {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			d := sorted(t, h)
+			d.says(decide.New, "", 1)
+			before := "新开一个对话：加一个 total 命令，要有测试"
+			first := tell(t, h, "", before).ThreadID
+			mac.answers(mac.dispatched(1), "加好了")
+			again := "新开一个对话：加一个 del 命令，要有测试"
+			d.mu.Lock()
+			d.where, d.sure = map[string]string{again: "into a conversation of its own"}, 0.94
+			d.mu.Unlock()
+			d.says(decide.Say, plainLabel(before, 30), 0.99)
+			if res := tell(t, h, "", again); res.ThreadID != first {
+				t.Fatalf("not sure enough: %+v", res)
+			}
+			mac.answers(mac.dispatched(2), "也加好了")
+			d.mu.Lock()
+			d.sure, d.back = 0.99, nil
+			d.mu.Unlock()
+			for _, choice := range []string{decide.Say, decide.New} { // and when the choice itself says so
+				d.says(choice, map[string]string{decide.Say: plainLabel(before, 30)}[choice], 0.99)
+				res := tell(t, h, "", again)
+				if res.ThreadID == first || res.RouteAction != "new_session" || len(d.back) != 0 {
+					t.Fatalf("%s: %+v %v", choice, res, d.back)
+				}
+			}
 		})
 	}
 }
@@ -255,7 +298,7 @@ func TestLookingFurtherBackLeavesGroupsOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, err := h.store.CreateThread(t.Context(), domain.Thread{ID: domain.ThreadID(domain.NewID("thr")), ChatID: chat.ID, Title: "修空调的小说", Status: "completed", CreatedAt: now, UpdatedAt: now})
+	th, err := h.store.CreateThread(t.Context(), domain.Thread{ID: domain.ThreadID(domain.NewID("thr")), ChatID: chat.ID, Title: "修空调的小说", Status: "completed", CreatedAt: now, UpdatedAt: now}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

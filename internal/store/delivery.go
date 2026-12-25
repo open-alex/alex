@@ -175,11 +175,11 @@ func (c MissionControl) Unfinished() string {
 		return say.T("刚交代的事还没开始做")
 	case c.Phase == "repairing":
 		return say.T("有改动没通过检查，正在返修，还没有提交")
-	case u.Open() && u.Hold == "" && c.Blind != nil:
+	case u.GoesOn() && c.Blind != nil:
 		return say.T("有改动还没有检查，设备看不清项目目录：%s", c.Blind.Why)
-	case u.Open() && u.Hold == "" && c.Job != nil && c.Job.Step != "check":
+	case u.GoesOn() && c.Job != nil && c.Job.Step != "check":
 		return say.T("有改动正在提交")
-	case u.Open() && u.Hold == "":
+	case u.GoesOn():
 		return say.T("有改动正在检查，还没有提交")
 	}
 	return ""

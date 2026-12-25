@@ -25,8 +25,6 @@ func ClaudeOutsider(req protocol.AdapterStartRequest, b protocol.Boundary, shim 
 	if err != nil {
 		return nil, nil, err
 	}
-	// Safe mode starts no server at all, not even the one with Alex's tools.
-	args = slices.DeleteFunc(args, func(a string) bool { return a == "--safe-mode" })
 	args = append(args, "--restricted", "--disable-slash-commands", "--permission-prompts", "none", "--permission-mode", "default",
 		"--tools", strings.Join(b.Tools, ","))
 	for _, dir := range b.Read {

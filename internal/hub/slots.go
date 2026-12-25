@@ -206,6 +206,18 @@ func (m *SlotManager) place(node domain.NodeID, sid domain.SessionID) (n int, he
 	return i + 1, m.hasRoom(node, m.on(node).queue[i].Background)
 }
 
+// taken tells whether a turn that wants a directory to itself would wait for another.
+func (m *SlotManager) taken(node domain.NodeID, key string, sid domain.SessionID) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, held := range m.on(node).writers {
+		if held == key && id != sid {
+			return true
+		}
+	}
+	return false
+}
+
 // behind counts the tasks that cannot start because sid still owns their directory.
 func (m *SlotManager) behind(node domain.NodeID, sid domain.SessionID) (n int) {
 	m.mu.Lock()
@@ -313,16 +325,4 @@ func (m *SlotManager) restore(node domain.NodeID, sid domain.SessionID, key stri
 	if key != "" {
 		d.writers[sid] = key
 	}
-}
-
-// Reviews yield to user work rather than entering the chat dispatch queue.
-func (m *SlotManager) reserveReview(node domain.NodeID, sid domain.SessionID) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	d := m.on(node)
-	if len(d.queue) > 0 || !m.hasRoom(node, true) {
-		return false
-	}
-	d.active[sid] = struct{}{}
-	return true
 }

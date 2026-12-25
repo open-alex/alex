@@ -74,6 +74,8 @@ func TestClaudeWorkspaceOnlyEditsVerifiedCheckout(t *testing.T) {
 	req := protocol.AdapterStartRequest{CWD: "/tmp/sample", Grant: &protocol.WorkspaceGrant{Checkout: "/tmp/sample", Verification: "go-test"}}
 	edit := []string{"--restricted", "--tools", "Read,Glob,Grep,Edit,Write", "--permission-mode", "acceptEdits"}
 	plan := []string{"--restricted", "--tools", "Read,Glob,Grep", "--permission-mode", "plan"}
+	// Nobody chose to have it only read. Its plan mode would keep the tools of Alex from it too.
+	reads := []string{"--restricted", "--tools", "Read,Glob,Grep", "--permission-mode", "default"}
 	// Where Claude can only read and nobody asked for that, it hears what helps.
 	verify := func(want []string, helps string) {
 		t.Helper()
@@ -88,15 +90,15 @@ func TestClaudeWorkspaceOnlyEditsVerifiedCheckout(t *testing.T) {
 	req.PermissionMode = domain.PermPlan
 	verify(plan, "")
 	req.PermissionMode = domain.PermBypass
-	verify(plan, "换一个执行器")
+	verify(reads, "换一个执行器")
 	req.PermissionMode = domain.PermAuto
 	req.CWD = "/tmp"
-	verify(plan, "要你改仓库 /tmp/sample 里的文件，请他新开一条对话，目录选这个仓库")
+	verify(reads, "要你改仓库 /tmp/sample 里的文件，请他新开一条对话，目录选这个仓库")
 	// A copy of that repository is as good, if the device says that it is one.
 	const own = "/tmp/nodes/one/worktrees/ses_1"
 	req.CWD = own
-	verify(plan, "也不能跑命令")
-	for of, want := range map[string][]string{"/tmp/sample": edit, "/tmp/other": plan} {
+	verify(reads, "也不能跑命令")
+	for of, want := range map[string][]string{"/tmp/sample": edit, "/tmp/other": reads} {
 		req.Copy = &protocol.OwnCopy{Dir: own, Of: of}
 		if got := claudePermissionArgs(req); !reflect.DeepEqual(got, want) {
 			t.Fatalf("in a copy of %s: %v, want %v", of, got, want)
@@ -107,10 +109,10 @@ func TestClaudeWorkspaceOnlyEditsVerifiedCheckout(t *testing.T) {
 	req.PermissionMode = domain.PermPlan
 	verify(plan, "")
 	req.PermissionMode, req.CWD = domain.PermAuto, filepath.Join(own, "sub") // as in the repository itself
-	verify(plan, "目录选这个仓库")
+	verify(reads, "目录选这个仓库")
 	req.CWD, req.Copy = req.Grant.Checkout, nil
 	req.Grant.Verification = ""
-	verify(plan, "也不要说等他一句话你就动手")
+	verify(reads, "也不要说等他一句话你就动手")
 	if said := claudeOnlyReads(req); strings.Contains(said, "要你改仓库") {
 		t.Fatalf("sends the owner where Claude reads only as well: %q", said)
 	}
@@ -131,7 +133,7 @@ func TestClaudeWorkspaceFiltersNativeSettingsAndUsesPrivateContext(t *testing.T)
 	}
 	defer cleanup()
 	s := strings.Join(args, " ")
-	if strings.Contains(s, "canary") || strings.Contains(s, settings) || !strings.Contains(s, "--settings ") || !strings.Contains(s, "--strict-mcp-config") || !strings.Contains(s, "--safe-mode") {
+	if strings.Contains(s, "canary") || strings.Contains(s, settings) || !strings.Contains(s, "--settings ") || !strings.Contains(s, "--strict-mcp-config") || strings.Contains(s, "--safe-mode") { // which would leave it without the tools of Alex
 		t.Fatal("workspace context was not isolated")
 	}
 	var provider string
@@ -155,6 +157,11 @@ func TestClaudeWorkspaceFiltersNativeSettingsAndUsesPrivateContext(t *testing.T)
 	if f, e := os.Stat(path); e != nil || f.Mode().Perm()&0077 != 0 {
 		t.Fatal("context must be private")
 	}
+	once, done, err := claudeWorkspaceContext(protocol.AdapterStartRequest{OneShot: true})
+	if err != nil || !strings.Contains(strings.Join(once, " "), "--safe-mode") {
+		t.Fatalf("a small question drags along what it has no use for: %v %v", once, err)
+	}
+	done()
 	cleanup()
 	if _, e := os.Stat(provider); !os.IsNotExist(e) {
 		t.Fatal("provider file remained")
