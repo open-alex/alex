@@ -339,6 +339,9 @@ test("干到一半 Alex 重启，在开着的页面上说“继续”，接的�
     const thread = page.url();
     await say("开始改配置");
     await expect(page.getByRole("button", { name: "中断执行", exact: true })).toBeVisible();
+    // 按钮比执行器先知道这一轮开始了。要断在干到一半，得等它听到这句。
+    const heard = (await calls())[0].split(" ")[1];
+    await expect.poll(() => readFile(join(home, heard), "utf8")).toContain("开始改配置；");
     await stop();
     await start();
     await say("继续");

@@ -1013,7 +1013,9 @@ for (const width of [1440, 390])
         const names = async () => (await rows.allInnerTexts()).map((text) => text.match(/[甲乙丙丁]：/)[0][0]);
         await expect(button(rows.first(), "批准")).toBeEnabled();
         await page.waitForTimeout(900);
-        const [first, , third] = await names();
+        const [first, second, third] = await names();
+        // 首页的清单停在底部，放得下的时候少了上面一条，别的都不动，少了下面一条才会落下来；别处是少了上面一条，下面的顶上来。
+        const [gone, next] = path === "/" && width === 1440 ? [third, second] : [first, third];
         const see = (to) => page.evaluate((to) => {
           Object.defineProperty(document, "visibilityState", { configurable: true, get: () => to });
           Object.defineProperty(document, "hidden", { configurable: true, get: () => to === "hidden" });
@@ -1025,12 +1027,13 @@ for (const width of [1440, 390])
         await see("visible");
         await expect(button(rows.nth(1), "批准")).toBeEnabled({ timeout: 100 });
         await see("hidden");
-        const it = (await progress(request)).owner.find((i) => i.title.startsWith(first));
+        const it = (await progress(request)).owner.find((i) => i.title.startsWith(gone));
         await post(request, `approvals/${it.approval_id}/resolve`, { approved: true });
-        await expect.poll(async () => (await names())[1]).toBe(third);
+        await expect.poll(names).not.toContain(gone);
+        expect((await names())[1]).toBe(next);
         await page.waitForTimeout(1500);
         const left = await waiting(request);
-        // 原来那里是第二条，现在第三条顶了上来。
+        // 他走开以后，这一条挪了地方。
         await button(rows.nth(1), "批准").scrollIntoViewIfNeeded();
         const spot = await centre(button(rows.nth(1), "批准"));
         await see("visible");
@@ -1044,7 +1047,7 @@ for (const width of [1440, 390])
         if (path === "/") {
           await page.mouse.click(...spot);
           await expect(rows.nth(1)).toContainText("已批准");
-          expect(await waiting(request)).toBe(left.replace(third, ""));
+          expect(await waiting(request)).toBe(left.replace(next, ""));
         }
       }
     });
