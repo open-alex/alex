@@ -1,5 +1,10 @@
+/* The look sits below the utilities, so that a class written on an element still wins. */
+@layer theme, base, components, look, utilities;
 @import "tailwindcss";
 @import "./styles/tokens.css";
+@import "./styles/look/wide.css";
+@import "./styles/look/phone.css";
+@import "./styles/look/ours.css";
 
 * {
   box-sizing: border-box;
