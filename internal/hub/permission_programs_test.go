@@ -207,6 +207,7 @@ func TestEveryAddressThatBeginsTurnsIsTried(t *testing.T) {
 	elsewhere := map[string]string{
 		"config": connects, "register/": connects, "start": connects, "test": connects,
 		"PUT /api/v1/profiles/{id}/enabled": connects, "DELETE /api/v1/profiles/{id}": connects, "POST /api/v1/profiles/{id}/bot/{scan}": connects,
+		"POST /api/v1/groups/switch": connects, "POST /api/v1/groups/close-all": connects,
 		"/api/v1/approvals/": "the turn it is about goes on. If that one is over, it gives back a slot as the others above do",
 	}
 	names, err := filepath.Glob("*.go")

@@ -314,7 +314,9 @@ func askRoom(ctx context.Context, h *Hub, j *groupJob, a answerer, sess domain.S
 		},
 		Before: before, Limit: askLimit,
 	}
+	h.groups.asking(j, sess.ID)
 	got, err := inOutsideRoom(ctx, h, a.node.ID, q)
+	h.groups.asking(j, "")
 	if ctx.Err() != nil {
 		return "", true, ctx.Err()
 	}

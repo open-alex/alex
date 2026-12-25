@@ -52,6 +52,7 @@ type groupJob struct {
 	client  FeishuClient
 	cfg     domain.FeishuConfig // of the bot
 	stop    context.CancelCauseFunc
+	asked   domain.SessionID // an executor is at work on it right now, and may use the tools
 }
 
 // hearGroup takes a question from a group in and does the rest afterwards. It
@@ -237,16 +238,23 @@ func jobFor(ctx context.Context, h *Hub, a domain.GroupAsk) (*groupJob, error) {
 	return j, err
 }
 
-// at finds the question that a session works on now.
+// at finds the question that an executor works on now in a session.
 func (d *groupDesk) at(session domain.SessionID) *groupJob {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, j := range d.jobs {
-		if session != "" && j.ask.SessionID == session {
+		if session != "" && j.asked == session {
 			return j
 		}
 	}
 	return nil
+}
+
+// asking says which session may use the tools from now on, if any.
+func (d *groupDesk) asking(j *groupJob, session domain.SessionID) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	j.asked = session
 }
 
 // working keeps who works on a question.
