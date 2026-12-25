@@ -2,10 +2,14 @@ import { defineConfig } from "@playwright/test";
 import { resolve } from "node:path";
 
 const results = resolve(process.env.UX_RESULTS || "../../.alex-test/ux");
+// UX_SHARD=1/2 runs one half, for two computers at the same time. A half proves nothing by
+// itself: merge-reports puts them together and hands all of them to required.js.
+const [part, parts] = (process.env.UX_SHARD || "").split("/").map(Number);
 export default defineConfig({
   outputDir: results + "/artifacts",
   forbidOnly: !!process.env.ALEX_UX_STRICT,
-  reporter: [
+  shard: parts ? { current: part, total: parts } : null,
+  reporter: parts ? [["list"], ["blob", { outputDir: results + "/blob" }]] : [
     ["list"],
     ["html", { outputFolder: results + "/report", open: "never" }],
     ["./required.js", { results, strict: !!process.env.ALEX_UX_STRICT }],
