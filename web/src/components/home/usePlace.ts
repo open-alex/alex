@@ -29,6 +29,8 @@ export function usePlace(onTop: () => void) {
   const flow = useRef<HTMLDivElement>(null);
   const follow = useRef(left.follow);
   const top = useRef(0);
+  /** 上次看的时候这一块有多高。 */
+  const tall = useRef(0);
   /** 上次看的时候这一块的上沿在屏幕上哪儿。上面多出一条提示把它往下推了，字还留在原处。 */
   const edge = useRef<number>(undefined);
   /** 眼前的几行各在哪儿。第一行没了，就照第二行对。 */
@@ -69,6 +71,7 @@ export function usePlace(onTop: () => void) {
     places.current = now;
     edge.current = from;
     top.current = box.scrollTop;
+    tall.current = box.clientHeight;
     below.current = !follow.current && gap() > 2;
     setMore(below.current);
     setResting(follow.current && !gliding.current);
@@ -166,6 +169,12 @@ export function usePlace(onTop: () => void) {
   /** 是他在翻就是 true。 */
   const onScroll = () => {
     const box = pane.current!;
+    // 输入框收起来、上面又多出一条，挤在同一下里：位置是被浏览器收回来的，不是他往上翻。
+    if (follow.current && box.clientHeight !== tall.current) {
+      settle();
+      [top.current, tall.current] = [box.scrollTop, box.clientHeight];
+      return false;
+    }
     const by = box.scrollTop - top.current;
     const rest = gap();
     // 正在滑过去，或者内容变短被浏览器收回来的，都不是他在翻。

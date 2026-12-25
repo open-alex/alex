@@ -158,6 +158,37 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       device.leave();
     });
 
+    test("输入框收成一行、上面又多出一条，挤在同一下里，还跟着最新的一行；自己往上翻的才不跟", async ({ page, request, site }) => {
+      const device = await laptop(request, site);
+      await page.goto("/");
+      await say(page, "写一份长的");
+      const job = await device.turn();
+      for (const line of lines(60)) job.writes(line + "\n\n");
+      await expect(doing(page)).toContainText("第 60 条已经理好。");
+      const dock = (...heights) => page.evaluate((heights) => {
+        const dock = document.querySelector(".companion-composer-dock"), pane = document.querySelector("[data-timeline]");
+        for (const height of heights) {
+          dock.style.marginTop = height + "px";
+          void pane.scrollTop; // 排一次版，位置这时就被浏览器收回来了
+        }
+      }, heights);
+      await dock(80);
+      await page.waitForTimeout(300);
+      expect(await gap(page)).toBeLessThanOrEqual(2);
+      await dock(0, 30);
+      await page.waitForTimeout(300);
+      expect(await gap(page), "还在最下面").toBeLessThanOrEqual(2);
+      job.writes("第 61 条已经理好。");
+      await expect(doing(page).getByText("第 61 条已经理好。")).toBeInViewport({ ratio: 1 });
+      await pane(page).hover();
+      await page.mouse.wheel(0, -200);
+      await expect(pill(page)).toBeVisible();
+      await dock(0);
+      await page.waitForTimeout(300);
+      expect(await gap(page), "他翻上去了，不拉回来").toBeGreaterThan(100);
+      device.leave();
+    });
+
     test("途中补一句，已经写出来的一帧都不没，展开的过程也不收起来；答完以后看全文，补话之前写的也在", async ({ page, request, site }) => {
       const device = await laptop(request, site, { answers: { "hub.steer_turn": () => ({}) } });
       await page.goto("/");
@@ -327,8 +358,9 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
           await expect(page.locator("[data-away-hint]")).toHaveCount(0);
           await capture(page, "back");
           // 看过这一次就不再把他带走。
-          await pane(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
-          await page.waitForTimeout(200);
+          await pane(page).hover();
+          await page.mouse.wheel(0, 9000);
+          await expect.poll(() => gap(page)).toBeLessThanOrEqual(2);
           await hides(page, "hidden");
           await hides(page, "visible");
           await page.waitForTimeout(500);
