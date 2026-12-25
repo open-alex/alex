@@ -316,7 +316,6 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
   const under = (id) => town.posts.filter((p) => p.path.endsWith(`/messages/${id}/reply`)).map((p) => p.body).join();
   const toGroup = () => town.posts.filter((p) => p.body.includes('"receive_id":"oc_ops"'));
   try {
-    await site.call("PUT", "classifier", { on: true, candidates: [{ endpoint: judge.url, model: "test-model" }] });
     const { id } = await site.call("POST", "profiles", { name: "支付答疑", solves: "退款多久到账、怎么查订单", not_for: "", style: "先说结论", skills: [], tools: [], repos: [], docs: [], code_details: false, wait_minutes: 3, devices: [], models: [] });
     await page.goto(site.url + "/profiles/" + id);
     const card = page.getByRole("region", { name: "飞书机器人", exact: true });
@@ -327,7 +326,29 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     const app = "cli_dev10000000000";
     await expect.poll(() => town.lines.has(app)).toBe(true);
 
+    // 分类器没开，群里不出声，私聊告诉本人一次，这一页也写着。开了才去打招呼。
     town.happens(app, "im.chat.member.bot.added_v1", { chat_id: "oc_ops", name: "支付值班", operator_id: { open_id: "ou_colleague" } });
+    const toOwner = () => town.posts.filter((p) => p.body.includes('"receive_id":"ou_me_dev1"')).map((p) => p.body);
+    await expect.poll(toOwner).toHaveLength(1);
+    expect(toOwner()[0]).toContain("我在群「支付值班」里，但是不会回答：本机的分类器没有开");
+    const mute = town.asks(app, "有人吗");
+    await expect(page.getByRole("alert").filter({ hasText: "现在哪个群都不回答：本机的分类器没有开" })).toBeVisible({ timeout: 15000 });
+    await capture(page, "no-classifier");
+    // 订阅登录的 Claude 只在这种设备上才有，这里借一份答复看页面。
+    await page.route("**/api/v1/groups", async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), his_alone: ["书房"] } }));
+    await page.reload();
+    await expect(page.getByText("书房 上的 Claude 是订阅登录的，不能回答群里的人")).toBeVisible();
+    expect(await wide(page), "横向溢出").toBeLessThanOrEqual(0);
+    await capture(page, "his-alone");
+    await page.unroute("**/api/v1/groups");
+    await page.getByRole("link", { name: "去开分类器" }).click();
+    await expect(page).toHaveURL(/\/models$/);
+    await page.goBack();
+    expect(toGroup()).toHaveLength(0);
+    expect(under(mute)).toBe("");
+    expect(toOwner()).toHaveLength(1);
+    await site.call("PUT", "classifier", { on: true, candidates: [{ endpoint: judge.url, model: "test-model" }] });
+    await expect(page.getByRole("alert")).toHaveCount(0, { timeout: 15000 });
     await expect.poll(() => toGroup().map((p) => p.body).join()).toContain("管这些：退款多久到账、怎么查订单");
     const first = town.asks(app, "退款几天到账");
     await expect.poll(() => under(first), { timeout: 20000 }).toContain("退款几天到账");

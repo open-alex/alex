@@ -113,6 +113,72 @@ func TestAnIntroductionGivesNothingAway(t *testing.T) {
 	}
 }
 
+// A bot that cannot answer keeps silent in its groups, where nobody knows why.
+// The owner is told how to change that, once, and then the groups hear from it.
+func TestTheOwnerIsToldThatNoGroupIsAnswered(t *testing.T) {
+	g := newGroupTown(t, repeats)
+	g.under(g.ask(saying{text: "以前就问过", chat: "oc_before"}))
+	setClassifier(t, g.h, false, nil)
+	g.isPut(putIn, "oc_release", "ou_colleague")
+	told := func() (list []posted) {
+		for _, p := range g.mock.posted() {
+			if p.to == "ou_me_dev1" {
+				list = append(list, p)
+			}
+		}
+		return list
+	}
+	waitForCondition(t, 10*time.Second, func() bool { return len(told()) == 1 }, "a word to the owner")
+	word := told()[0]
+	if !strings.Contains(word.text, "我在群「发布值班」里，但是不会回答：本机的分类器没有开") || !strings.Contains(word.body, "%2Fmodels") {
+		t.Fatalf("he is told %s", word.body)
+	}
+	off := g.ask(saying{text: "怎么继续发布"})
+	g.isPut(putIn, "oc_more", "ou_me_dev1")
+	g.isPut(putIn, "oc_shut", "ou_me_dev1")
+	g.isPut(putIn, "oc_left", "ou_me_dev1")
+	waitForCondition(t, 5*time.Second, func() bool { return len(g.groups().Groups) == 5 }, "all the groups")
+	g.isPut(putOut, "oc_left", "ou_me_dev1")
+	g.posts("switch", map[string]any{"profile_id": g.id, "chat_id": "oc_shut", "open": false})
+	time.Sleep(200 * time.Millisecond)
+	if n := len(told()); n != 1 || g.count(off) != 0 {
+		t.Fatalf("he is told %d times, and the group %d times", n, g.count(off))
+	}
+
+	judges(t, g.h, g.watch)
+	for _, chat := range []string{"oc_release", "oc_more"} {
+		waitForCondition(t, 10*time.Second, func() bool { return len(g.saidTo(chat)) == 1 }, "a word to "+chat)
+	}
+	judges(t, g.h, g.watch)
+	time.Sleep(200 * time.Millisecond)
+	for chat, n := range map[string]int{"oc_release": 1, "oc_more": 1, "oc_shut": 0, "oc_left": 0, "oc_before": 0} {
+		if said := g.saidTo(chat); len(said) != n {
+			t.Fatalf("%s hears %q", chat, said)
+		}
+	}
+	g.under(g.ask(saying{text: "现在呢"}))
+
+	// Off again, it is worth another word.
+	setClassifier(t, g.h, false, nil)
+	g.ask(saying{text: "还在吗"})
+	waitForCondition(t, 10*time.Second, func() bool { return len(told()) == 2 }, "another word to the owner")
+	g.quiet()
+}
+
+func TestThePageTellsWhoseClaudeIsForHimAlone(t *testing.T) {
+	g := newGroupTown(t, repeats)
+	newStopDevice(t, g.h, "书房", func(d *stopDevice, _ *domain.Node) {
+		d.runs, d.rooms, d.alone = []domain.HarnessKind{domain.HarnessCC, domain.HarnessCodex}, repeats, true
+	})
+	if got := g.groups().HisAlone; !slices.Equal(got, []string{"书房"}) {
+		t.Fatalf("it names %v", got)
+	}
+	g.h.nodes.DisconnectNode("nod_书房")
+	if got := g.groups().HisAlone; len(got) != 0 {
+		t.Fatalf("it names %v", got)
+	}
+}
+
 // The main bot is the owner's own. It only speaks where he has let it.
 func TestTheMainBotWaitsForItsOwner(t *testing.T) {
 	g := newGroupTown(t, repeats)

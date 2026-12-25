@@ -657,6 +657,10 @@ msgstr "{what}，会发到外部服务 {0}。{chats}"
 msgid "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。{commits}"
 msgstr "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。{commits}"
 
+#: src/pages/Groups.tsx
+msgid "{where} 上的 Claude 是订阅登录的，不能回答群里的人：它每次都会把你的邮箱告诉模型。给它配一个 API 密钥就行。没配之前由 Codex 来答，选了仓库的 profile 答不了。"
+msgstr "{where} 上的 Claude 是订阅登录的，不能回答群里的人：它每次都会把你的邮箱告诉模型。给它配一个 API 密钥就行。没配之前由 Codex 来答，选了仓库的 profile 答不了。"
+
 #. placeholder {0}: p.name
 #: src/pages/ProfilesPage.tsx
 msgid "「{0}」"
@@ -1286,6 +1290,10 @@ msgstr "主助理 · 默认人格。群聊不可用。"
 #: src/pages/ChatPage.tsx
 msgid "主区视图标签"
 msgstr "主区视图标签"
+
+#: src/pages/Groups.tsx
+msgid "主机器人进了群，这里却没有？"
+msgstr "主机器人进了群，这里却没有？"
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/pages/ModelsPage.tsx
@@ -3190,6 +3198,10 @@ msgstr "另有 {extraCount} 台设备未在图内展开"
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "另等你批准 {0}"
 msgstr "另等你批准 {0}"
+
+#: src/pages/Groups.tsx
+msgid "只关现在列着的"
+msgstr "只关现在列着的"
 
 #: src/pages/ProjectsPage.tsx
 msgid "只列出未归类的事项，关联时不会自动执行。"
@@ -6470,6 +6482,10 @@ msgstr "日常主力"
 msgid "日常主力 (workhorse)"
 msgstr "日常主力 (workhorse)"
 
+#: src/pages/Groups.tsx
+msgid "早先建的主机器人收不到进群、退群的消息。到飞书开放平台打开这个应用，在「事件与回调」里加上这三个事件，再发布一个版本："
+msgstr "早先建的主机器人收不到进群、退群的消息。到飞书开放平台打开这个应用，在「事件与回调」里加上这三个事件，再发布一个版本："
+
 #: src/components/chat/MarkdownMessage.tsx
 msgid "时序图"
 msgstr "时序图"
@@ -8240,10 +8256,9 @@ msgstr "独立把关"
 msgid "现在"
 msgstr "现在"
 
-#. placeholder {0}: data.problem
 #: src/pages/Groups.tsx
-msgid "现在哪个群都不回答：{0}"
-msgstr "现在哪个群都不回答：{0}"
+msgid "现在哪个群都不回答：{problem}"
+msgstr "现在哪个群都不回答：{problem}"
 
 #: src/pages/ProfileBot.tsx
 msgid "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
@@ -9131,6 +9146,11 @@ msgstr "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语
 msgid "网页、飞书和自动化里的都在这里"
 msgstr "网页、飞书和自动化里的都在这里"
 
+#. placeholder {0}: group.name
+#: src/components/chat/ThreadRow.tsx
+msgid "群「{0}」"
+msgstr "群「{0}」"
+
 #: src/pages/ChannelsPage.tsx
 msgid "群聊与私聊里展示的名称，之后可在开放平台修改。"
 msgstr "群聊与私聊里展示的名称，之后可在开放平台修改。"
@@ -9138,6 +9158,10 @@ msgstr "群聊与私聊里展示的名称，之后可在开放平台修改。"
 #: src/pages/PermissionCard.tsx
 msgid "群聊和外人始终只读。限定了目录的设备按它自己的规则来，不能用「完全放开」。"
 msgstr "群聊和外人始终只读。限定了目录的设备按它自己的规则来，不能用「完全放开」。"
+
+#: src/components/chat/ThreadRow.tsx
+msgid "群里"
+msgstr "群里"
 
 #: src/pages/ChannelsPage.tsx
 msgid "群里 @ 它时带上最近几条消息"
@@ -9147,9 +9171,17 @@ msgstr "群里 @ 它时带上最近几条消息"
 msgid "群里照这些技能写的做法回答，附带的文件用不上。"
 msgstr "群里照这些技能写的做法回答，附带的文件用不上。"
 
+#: src/components/chat/ThreadListRail.tsx
+msgid "群里的"
+msgstr "群里的"
+
 #: src/pages/KnowledgePage.tsx
 msgid "群里的同事问到时，Alex 可以拿这一条回答。"
 msgstr "群里的同事问到时，Alex 可以拿这一条回答。"
+
+#: src/components/chat/ThreadListRail.tsx
+msgid "群里还没有人问过"
+msgstr "群里还没有人问过"
 
 #: src/pages/ProfileExtras.tsx
 msgid "聊几句，你同意的话再看看以前的对话，写成草稿给你过目。点了保存才会写进来。"

@@ -541,7 +541,7 @@ func TestAGroupIsAnsweredOnlyIfTheAnswerCanBeChecked(t *testing.T) {
 	setClassifier(t, g.h, false, nil)
 	off := g.ask(saying{text: "分类器关着"})
 	time.Sleep(200 * time.Millisecond)
-	if len(g.mock.posted()) != 0 || g.mac.count(protocol.MethodAnswerOutsider) != 0 || g.states(off).ID != "" {
+	if g.count(off) != 0 || len(g.saidTo("oc_release")) != 0 || g.mac.count(protocol.MethodAnswerOutsider) != 0 || g.states(off).ID != "" {
 		t.Fatalf("it spoke: %+v", g.mock.posted())
 	}
 	// Turned off in between, the draft stays with the owner.
@@ -551,7 +551,7 @@ func TestAGroupIsAnsweredOnlyIfTheAnswerCanBeChecked(t *testing.T) {
 		return repeats(q)
 	})
 	id := g.ask(saying{text: "MARK 答到一半"})
-	if said := g.under(id); !strings.Contains(said, "这个我没有把握，请本人看一下。") || strings.Contains(said, "MARK") {
+	if said := g.under(id); !strings.Contains(said, "这个我没有把握，请本人看一下，草稿在 Alex 的「等你」里。") || strings.Contains(said, "MARK") {
 		t.Fatalf("it says %q", said)
 	}
 	if a := g.comesTo(id, domain.AskUnsure); a.Draft != "答：MARK 答到一半" || a.Why == "" {

@@ -34,12 +34,15 @@ const (
 var (
 	errHubStops = errors.New("alex stops")
 	errAskOver  = errors.New("the question is settled")
+
+	errNobodyToTell = errors.New("nobody to tell")
 )
 
 // groupDesk answers what is asked in groups. The questions are in the database,
 // so that none is lost; this knows what is being worked on right now.
 type groupDesk struct {
 	his     sync.Mutex // while the owner decides about one of them
+	mute    sync.Mutex // while he is told that nothing is answered
 	mu      sync.Mutex
 	stopped bool
 	jobs    map[string]*groupJob
@@ -85,6 +88,7 @@ func hearGroup(ctx context.Context, h *Hub, main domain.FeishuConfig, ev FeishuI
 	}
 	if _, err := groupJudge(ctx, h, judgePatience); err != nil {
 		feishuLog("群 %s 里有人 @，没有回答: %v", ev.ChatID, err)
+		tellMute(ctx, h, bot, ev.ChatID, err)
 		return "nothing here can check an answer", nil
 	}
 	topic, err := h.store.TopicOf(ctx, bot.scopeID(), ev.ChatID, ev.ThreadID, ev.RootID, ev.ParentID)
@@ -356,7 +360,7 @@ func answerGroup(ctx context.Context, h *Hub, j *groupJob) {
 		return
 	case err != nil:
 		mark = FeishuReactionFailed
-		a.State, a.Why, a.Draft = domain.AskFailed, say.T("答案没有送到群里：%s", err.Error()), scrub(v.Draft)
+		a.State, a.Why, a.Draft = domain.AskFailed, say.T("答案没有送到群里。")+"\n\n"+scrub(err.Error()), scrub(v.Draft)
 	}
 	a.Posted = string(post)
 	moved, err := h.store.MoveAsk(context.WithoutCancel(ctx), a, domain.AskWorking)
@@ -399,17 +403,28 @@ func chatOf(ctx context.Context, h *Hub, thread domain.ThreadID) domain.ChatID {
 // tellWhy gives the owner the reason in private, where he can do something about
 // it. The group only heard that there is no answer now.
 func tellWhy(ctx context.Context, h *Hub, j *groupJob, a domain.GroupAsk) {
-	rich, ok := j.client.(FeishuRichClient)
-	if !ok || j.cfg.OwnerOpenID == "" {
-		return
+	why, _, _ := strings.Cut(a.Why, "\n\n") // what follows is in the executor's own words
+	text := say.T("%s里有人 @ 我，我没能回答：「%s」\n\n%s\n\n到网页「等你」里可以再试一次，或者自己写一句。", feishuGroupLabel(ctx, h, a.Bot, a.ChatID, time.Minute), feishuPlainInMD(a.Question), why)
+	if err := tellPrivately(ctx, h, j.client, j.cfg, text, "/progress?show=owner", a.ID+":owner"); err != nil {
+		feishuLog("没能转告本人: %v", err)
+	}
+}
+
+// tellPrivately says something about a group to the owner alone, with a way to the
+// page where he can see to it.
+func tellPrivately(ctx context.Context, h *Hub, client FeishuClient, cfg domain.FeishuConfig, text, page, key string) error {
+	rich, ok := client.(FeishuRichClient)
+	if !ok || cfg.OwnerOpenID == "" {
+		return errNobodyToTell
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	text := say.T("%s里有人 @ 我，我没能回答：「%s」\n\n%s", feishuGroupLabel(ctx, h, a.Bot, a.ChatID, time.Minute), feishuPlainInMD(a.Question), a.Why)
-	card := BuildFeishuReplyCards(FeishuReplyCardInput{ChatType: "p2p", Markdown: text}, FeishuCardLinkOptions{WebBaseURL: webBase(h), Brand: j.cfg.Brand})[0]
-	if _, err := rich.SendInteractiveCard(ctx, FeishuReplyTarget{ChatID: "open_id:" + j.cfg.OwnerOpenID, ChatType: "p2p"}, card, a.ID+":owner"); err != nil {
-		feishuLog("没能转告本人: %v", err)
+	in, link := FeishuReplyCardInput{ChatType: "p2p", Markdown: text}, FeishuCardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand, LinkOpenMode: feishuLinkOpenSidebarSemi}
+	if link.WebBaseURL != "" {
+		in.WebURL = link.WebBaseURL + page
 	}
+	_, err := rich.SendInteractiveCard(ctx, FeishuReplyTarget{ChatID: "open_id:" + cfg.OwnerOpenID, ChatType: "p2p"}, BuildFeishuReplyCards(in, link)[0], key)
+	return err
 }
 
 // markAsk puts an emoji under a question in place of the last one.

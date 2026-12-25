@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -118,6 +119,10 @@ func (d *Daemon) availableHarnesses(list []domain.NodeHarness) []domain.NodeHarn
 			caps := map[string]any{"asks": d.grant == nil}
 			if d.grant != nil {
 				caps["edits"] = d.grant.ClaudeEdits()
+			}
+			// He should know of it before somebody else asks, see enterRoom.
+			if adapter.ClaudeLoginForOthers(BuildCleanEnv(os.Environ(), nil)) != nil {
+				caps["his_alone"] = true
 			}
 			maps.Copy(caps, candidate.Capabilities)
 			candidate.Capabilities = caps

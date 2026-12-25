@@ -43,6 +43,7 @@ type stopDevice struct {
 	old     bool                // it cannot have Codex ask first, nor hold a turn to a single tool
 	rights  bool                // it gives each turn of Codex rights of its own
 	unasked bool                // its Claude does not come back with a question
+	alone   bool                // its Claude has a login that is only for the owner
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
 	git     bool                // they are repositories
@@ -112,6 +113,9 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	var harnesses []domain.NodeHarness
 	for _, kind := range d.runs {
 		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: cmp.Or(d.state, "ready"), Capabilities: map[string]any{"asks": kind == domain.HarnessCC && !d.unasked || kind == domain.HarnessCodex && !d.old}})
+		if d.alone && kind == domain.HarnessCC {
+			harnesses[len(harnesses)-1].Capabilities["his_alone"] = true
+		}
 	}
 	build := d.version
 	if d.repos != nil { // it is new enough to be asked

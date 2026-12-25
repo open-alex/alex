@@ -19,6 +19,8 @@ export interface GroupInfo {
 export interface GroupsInfo {
   /** 现在哪个群都不回答，写的是原因。 */
   problem?: string;
+  /** 这几台设备上的 Claude 是订阅登录的，只能给本人用。 */
+  his_alone: string[];
   groups: GroupInfo[];
   /** 本人登记的网段。 */
   networks: string[];

@@ -68,13 +68,13 @@ func workOnAsk(ctx context.Context, h *Hub, j *groupJob) (string, error) {
 				return "", err
 			}
 			if hash == last.PrefixHash {
-				if said, over, err := askRoom(ctx, h, j, who[i], last, j.ask.Try); over || ctx.Err() != nil {
+				if said, over, _, err := askRoom(ctx, h, j, who[i], last, j.ask.Try); over || ctx.Err() != nil {
 					return said, err
 				}
 			}
 		}
 	}
-	var why []string
+	var why, theirs []string
 	for n := 0; n < askTries && len(who) > 0; n++ {
 		a, err := freeOne(ctx, h, who)
 		if err != nil {
@@ -87,16 +87,33 @@ func workOnAsk(ctx context.Context, h *Hub, j *groupJob) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		said, over, err := askRoom(ctx, h, j, a, sess, j.ask.Try)
+		said, over, class, err := askRoom(ctx, h, j, a, sess, j.ask.Try)
 		if over || ctx.Err() != nil {
 			return said, err
 		}
-		why = append(why, say.T("%s 上的 %s：%s", a.node.Name, a.by.Harness, err.Error()))
+		reason, raw := whyNoAnswer(class, err)
+		why = append(why, say.T("%s 上的 %s：%s", a.node.Name, feishuFriendlyHarnessName(string(a.by.Harness)), reason))
+		if raw != "" && !slices.Contains(theirs, raw) {
+			theirs = append(theirs, raw)
+		}
 		last, who = sess, slices.DeleteFunc(who, func(o answerer) bool {
 			return o.node.ID == a.node.ID && o.by.Harness == a.by.Harness && o.by.Model == a.by.Model
 		})
 	}
-	return "", errors.New(strings.Join(why, "\n"))
+	return "", errors.New(strings.TrimSpace(strings.Join(why, "\n") + "\n\n" + strings.Join(theirs, "\n")))
+}
+
+// whyNoAnswer puts into words for the owner why an executor did not answer. What
+// it reported itself comes with that where the words do not tell enough.
+func whyNoAnswer(class domain.ErrorClass, err error) (reason, raw string) {
+	if reason, known := knownReason(err); known {
+		return strings.TrimRight(reason, "。"), ""
+	}
+	s := whyStopped("", trouble{class: class, report: err.Error()}.String(), time.Now())
+	if s.Open {
+		raw = s.Detail
+	}
+	return s.Why, raw
 }
 
 func (a answerer) sameAs(s domain.Session) bool {
@@ -116,11 +133,7 @@ func beginTalk(ctx context.Context, h *Hub, j *groupJob) error {
 			if err != nil {
 				return err
 			}
-			key := a.ChatID
-			if a.Bot != "" {
-				key = (&botConnection{scope: a.Bot}).key(key)
-			}
-			key = domain.ExternalTrustDomain(key)
+			key := domain.ExternalTrustDomain(botKey(a.Bot, a.ChatID))
 			chat, err := h.store.UpsertChat(ctx, domain.Chat{Channel: "feishu", ExternalChatID: key, AgentID: ag.ID, PersonaID: per.ID})
 			if err == nil {
 				err = h.store.SetChatTrustDomain(ctx, chat.ID, key, nil)
@@ -357,8 +370,9 @@ func sessionWith(ctx context.Context, h *Hub, j *groupJob, a answerer, last doma
 		HandoffFromSessionID: last.ID, PermissionMode: domain.PermPlan, Status: domain.SessionCompleted, PrefixHash: hash})
 }
 
-// askRoom asks one executor. over is false if another one should be asked.
-func askRoom(ctx context.Context, h *Hub, j *groupJob, a answerer, sess domain.Session, try int) (said string, over bool, err error) {
+// askRoom asks one executor. over is false if another one should be asked,
+// and class is what kind of failure it was.
+func askRoom(ctx context.Context, h *Hub, j *groupJob, a answerer, sess domain.Session, try int) (said string, over bool, class domain.ErrorClass, err error) {
 	h.slots.restore(a.node.ID, sess.ID, "", false)
 	defer func() {
 		for _, turn := range h.slots.Complete(a.node.ID, sess.ID) {
@@ -367,7 +381,7 @@ func askRoom(ctx context.Context, h *Hub, j *groupJob, a answerer, sess domain.S
 	}()
 	before, err := topicSoFar(ctx, h, j.ask)
 	if err != nil {
-		return "", true, err
+		return "", true, "", err
 	}
 	q := protocol.OutsiderParams{
 		Asked: protocol.Asked{By: protocol.ByOutsider, Repos: a.repos, Tools: groupTools(ctx, h, j.profile)},
@@ -382,7 +396,7 @@ func askRoom(ctx context.Context, h *Hub, j *groupJob, a answerer, sess domain.S
 	got, err := inOutsideRoom(ctx, h, a.node.ID, q)
 	h.groups.asking(j, "")
 	if ctx.Err() != nil {
-		return "", true, ctx.Err()
+		return "", true, "", ctx.Err()
 	}
 	costOf(ctx, h, j, sess, got)
 	if err != nil {
@@ -390,13 +404,13 @@ func askRoom(ctx context.Context, h *Hub, j *groupJob, a answerer, sess domain.S
 		if got.Class == domain.ErrModel {
 			noteModel(ctx, h, sess, true)
 		}
-		return "", false, err
+		return "", false, got.Class, err
 	}
 	h.circuit.RecordSuccess(a.node.ID, sess.Harness)
 	if err = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionCompleted, got.Ref, "", ""); err != nil {
-		return "", true, err
+		return "", true, "", err
 	}
-	return got.Text, true, nil
+	return got.Text, true, "", nil
 }
 
 // costOf puts what an answer cost on the question and on the bill.
@@ -458,7 +472,11 @@ func rewriteApart(ctx context.Context, h *Hub, j *groupJob, prompt string) (stri
 	got, err := inOutsideRoom(ctx, h, sess.NodeID, q)
 	leaveRoom(ctx, h, domain.GroupAsk{SessionID: sess.ID, ThreadID: apart}, true)
 	costOf(ctx, h, j, sess, got)
-	return got.Text, err
+	if err != nil {
+		reason, raw := whyNoAnswer(got.Class, err)
+		return "", errors.New(strings.TrimSpace(say.T("没能换个说法：%s", reason) + "\n\n" + raw))
+	}
+	return got.Text, nil
 }
 
 // groupPrefix is all that an executor is told about its task. It holds nothing

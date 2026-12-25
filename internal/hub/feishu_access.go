@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -107,20 +108,16 @@ func (ev FeishuInboundEvent) preview() string {
 // noteClosedGroup tells the owner about a group once that somebody wants an
 // answer in. A reminder that did not get through is sent again next time.
 func noteClosedGroup(ctx context.Context, h *Hub, cfg domain.FeishuConfig, chatID string) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
 	feishuLog("群 %s 没打开，没有回答里面的 @", chatID)
 	key := "feishu-closed-group:" + chatID
-	client, ok := h.getFeishuClient(ctx).(FeishuRichClient)
-	if told, _ := h.store.GetSystemState(ctx, key); told != "" || !ok || cfg.OwnerOpenID == "" {
+	if told, _ := h.store.GetSystemState(ctx, key); told != "" {
 		return nil
 	}
-	in := FeishuReplyCardInput{ChatType: "p2p", Markdown: say.T("%s里有人 @ 我。这个群没打开，我没有回答。\n\n要我在这个群里回答，请到网页「渠道」页打开它。同一个群只提醒这一次。", feishuGroupLabel(ctx, h, "", chatID, 0))}
-	link := FeishuCardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand, LinkOpenMode: feishuLinkOpenSidebarSemi}
-	if link.WebBaseURL != "" {
-		in.WebURL = link.WebBaseURL + "/channels"
-	}
-	if _, err := client.SendInteractiveCard(ctx, FeishuReplyTarget{ChatID: "open_id:" + cfg.OwnerOpenID, ChatType: "p2p"}, BuildFeishuReplyCards(in, link)[0], key); err != nil {
+	text := say.T("%s里有人 @ 我。这个群没打开，我没有回答。\n\n要我在这个群里回答，请到网页「渠道」页打开它。同一个群只提醒这一次。", feishuGroupLabel(ctx, h, "", chatID, 0))
+	if err := tellPrivately(ctx, h, h.getFeishuClient(ctx), cfg, text, "/channels", key); err != nil {
+		if errors.Is(err, errNobodyToTell) {
+			return nil
+		}
 		return err
 	}
 	return h.store.SetSystemState(ctx, key, "told")
@@ -128,6 +125,10 @@ func noteClosedGroup(ctx context.Context, h *Hub, cfg domain.FeishuConfig, chatI
 
 func feishuGroupLabel(ctx context.Context, h *Hub, bot, chatID string, maxAge time.Duration) string {
 	name := feishuGroupNames(ctx, h, bot, maxAge)[chatID]
+	if name == "" {
+		known, _ := h.store.GetGroup(ctx, bot, chatID)
+		name = known.Name
+	}
 	if name == "" {
 		return say.T("一个群")
 	}

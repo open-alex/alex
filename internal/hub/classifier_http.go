@@ -82,6 +82,7 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		unmuteGroups(r.Context(), h)
 		writeJSON(w, http.StatusOK, viewClassifier(r.Context(), h, saved))
 	})
 	mux.HandleFunc("POST /api/v1/classifier/{id}/try", func(w http.ResponseWriter, r *http.Request) {

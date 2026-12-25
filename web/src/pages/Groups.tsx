@@ -10,10 +10,31 @@ import { AlertDialog } from "@/components/affect/dialog-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { formatTokens } from "@/components/models/modelUtils";
 import { linkClass } from "@/components/OwnerList";
+import { language } from "@/i18n";
 
 const quiet = "m-0 text-[12px] leading-relaxed text-[var(--ink-3)]";
 const alarm = "m-0 text-[12px] text-[var(--danger-fg)]";
 const notice = "m-0 rounded-lg bg-[var(--attention-soft)] px-3 py-2 text-[12px] leading-relaxed text-[var(--attention-fg)]";
+
+/** 旧的主机器人要去飞书后台补的，见 feishu_registration.go。 */
+const goings = ["im.chat.member.bot.added_v1", "im.chat.member.bot.deleted_v1", "im.chat.disbanded_v1"];
+
+export const useGroups = () => useQuery({ queryKey: ["groups"], queryFn: groupsApi.list, refetchInterval: 10_000 });
+
+/** 群里现在答不了的原因，本人动手才能好。 */
+export function CannotAnswer({ groups: { problem, his_alone } }: { groups: GroupsInfo }) {
+  const where = his_alone.join(language === "en" ? ", " : "、");
+  return (
+    <>
+      {problem && (
+        <p role="alert" className={notice}>{t`现在哪个群都不回答：${problem}`} <Link href="/models" className={linkClass}>{t`去开分类器`}</Link></p>
+      )}
+      {where && (
+        <p role="status" className={notice}>{t`${where} 上的 Claude 是订阅登录的，不能回答群里的人：它每次都会把你的邮箱告诉模型。给它配一个 API 密钥就行。没配之前由 Codex 来答，选了仓库的 profile 答不了。`}</p>
+      )}
+    </>
+  );
+}
 
 /** 改完以后，答复里就是新的清单。主机器人的群记在飞书配置里，那份也要重读。 */
 function useChange<T>(change: (arg: T) => Promise<GroupsInfo>) {
@@ -85,24 +106,27 @@ function Networks({ saved }: { saved: string[] }) {
 
 /** 机器人都在哪些群里，各答了多少，在这里关掉。 */
 export function Groups({ nameless }: { nameless?: string }) {
-  const { data, error } = useQuery({ queryKey: ["groups"], queryFn: groupsApi.list, refetchInterval: 10_000 });
+  const { data, error } = useGroups();
   const [asking, setAsking] = useState(false);
   const closeAll = useChange(groupsApi.closeAll);
   const open = data?.groups.filter((g) => g.open).length ?? 0;
   return (
     <section aria-label={t`在哪些群里回答`} className="flex flex-col gap-2 border-t border-[var(--hairline)] pt-3">
       <div className="flex min-h-7 items-center justify-between gap-3">
-        <h2 className="m-0 text-[13px] font-semibold">{t`在哪些群里回答`}</h2>
-        {open > 0 && <Button size="sm" variant="secondary" loading={closeAll.isPending} onClick={() => setAsking(true)}>{t`全部关掉`}</Button>}
+        <h2 className="m-0 shrink-0 text-[13px] font-semibold">{t`在哪些群里回答`}</h2>
+        {open > 0 && (
+          <div className="flex items-center gap-2.5">
+            <span className={quiet}>{t`只关现在列着的`}</span>
+            <Button size="sm" variant="secondary" className="shrink-0" loading={closeAll.isPending} onClick={() => setAsking(true)}>{t`全部关掉`}</Button>
+          </div>
+        )}
       </div>
       <p className={quiet}>
         <Trans>
           @ 它才回答，只查不改。发之前先在本机检查，没有把握的不进群，放到<Link href="/progress?show=owner" className={linkClass}>等你</Link>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。
         </Trans>
       </p>
-      {data?.problem && (
-        <p role="alert" className={notice}>{t`现在哪个群都不回答：${data.problem}`} <Link href="/models" className={linkClass}>{t`去开分类器`}</Link></p>
-      )}
+      {data && <CannotAnswer groups={data} />}
       {nameless && <p role="alert" className={notice}>{nameless}</p>}
       {error && <p role="alert" className={alarm}>{t`没读到群列表：${error.message}`}</p>}
       {closeAll.error && <p role="alert" className={alarm}>{t`没关成：${closeAll.error.message}`}</p>}
@@ -114,6 +138,15 @@ export function Groups({ nameless }: { nameless?: string }) {
           {data.groups.map((g) => <Group key={g.profile_id + g.chat_id} group={g} mute={!!data.problem} />)}
         </ul>
       )}
+      <details className="rounded-lg border border-[var(--hairline)] px-3.5 py-2.5">
+        <summary className="cursor-pointer text-[12.5px] text-[var(--ink-2)]">{t`主机器人进了群，这里却没有？`}</summary>
+        <div className="mt-2 flex flex-col gap-1.5">
+          <p className={quiet}>{t`早先建的主机器人收不到进群、退群的消息。到飞书开放平台打开这个应用，在「事件与回调」里加上这三个事件，再发布一个版本：`}</p>
+          <ul className="m-0 list-none p-0 font-mono text-[11.5px] leading-relaxed text-[var(--ink-2)]">
+            {goings.map((name) => <li key={name} className="[overflow-wrap:anywhere]">{name}</li>)}
+          </ul>
+        </div>
+      </details>
       {data && <Networks saved={data.networks} />}
       <AlertDialog
         open={asking}

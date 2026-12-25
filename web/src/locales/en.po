@@ -657,6 +657,10 @@ msgstr "{what}, sent to the external service {0}. {chats}"
 msgid "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。{commits}"
 msgstr "{what}, sent to {0}’s model service and counted against your subscription quota. About 2 to 5 seconds per sentence. {commits}"
 
+#: src/pages/Groups.tsx
+msgid "{where} 上的 Claude 是订阅登录的，不能回答群里的人：它每次都会把你的邮箱告诉模型。给它配一个 API 密钥就行。没配之前由 Codex 来答，选了仓库的 profile 答不了。"
+msgstr "Claude on {where} is signed in with a subscription and cannot answer people in groups: it tells the model your email address every time. Give it an API key and it can. Until then Codex answers, and a profile with repositories picked cannot."
+
 #. placeholder {0}: p.name
 #: src/pages/ProfilesPage.tsx
 msgid "「{0}」"
@@ -1286,6 +1290,10 @@ msgstr "Main assistant · default persona. Not available in group chats."
 #: src/pages/ChatPage.tsx
 msgid "主区视图标签"
 msgstr "Main view tabs"
+
+#: src/pages/Groups.tsx
+msgid "主机器人进了群，这里却没有？"
+msgstr "The main bot is in a group that is not listed here?"
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/pages/ModelsPage.tsx
@@ -3190,6 +3198,10 @@ msgstr "Devices not shown in the diagram: {extraCount}"
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "另等你批准 {0}"
 msgstr "plus {0} waiting for you"
+
+#: src/pages/Groups.tsx
+msgid "只关现在列着的"
+msgstr "Only the ones listed now"
 
 #: src/pages/ProjectsPage.tsx
 msgid "只列出未归类的事项，关联时不会自动执行。"
@@ -6470,6 +6482,10 @@ msgstr "Everyday"
 msgid "日常主力 (workhorse)"
 msgstr "Everyday (workhorse)"
 
+#: src/pages/Groups.tsx
+msgid "早先建的主机器人收不到进群、退群的消息。到飞书开放平台打开这个应用，在「事件与回调」里加上这三个事件，再发布一个版本："
+msgstr "A main bot from some time ago is not told when it joins or leaves a group. Open its app in the Feishu developer console, add these three events under Events & Callbacks and publish a version:"
+
 #: src/components/chat/MarkdownMessage.tsx
 msgid "时序图"
 msgstr "Sequence diagram"
@@ -8240,10 +8256,9 @@ msgstr "Second opinion"
 msgid "现在"
 msgstr "Now"
 
-#. placeholder {0}: data.problem
 #: src/pages/Groups.tsx
-msgid "现在哪个群都不回答：{0}"
-msgstr "No group is answered now: {0}"
+msgid "现在哪个群都不回答：{problem}"
+msgstr "No group is answered at the moment: {problem}"
 
 #: src/pages/ProfileBot.tsx
 msgid "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
@@ -9131,6 +9146,11 @@ msgstr "The page, notices and Feishu cards use this language. The language you u
 msgid "网页、飞书和自动化里的都在这里"
 msgstr "Everything from the web, Feishu and automations is here"
 
+#. placeholder {0}: group.name
+#: src/components/chat/ThreadRow.tsx
+msgid "群「{0}」"
+msgstr "Group \"{0}\""
+
 #: src/pages/ChannelsPage.tsx
 msgid "群聊与私聊里展示的名称，之后可在开放平台修改。"
 msgstr "The name shown in group chats and direct messages. You can change it later on the developer platform."
@@ -9138,6 +9158,10 @@ msgstr "The name shown in group chats and direct messages. You can change it lat
 #: src/pages/PermissionCard.tsx
 msgid "群聊和外人始终只读。限定了目录的设备按它自己的规则来，不能用「完全放开」。"
 msgstr "Groups and other people are always read-only. A device limited to certain directories works by its own rules and cannot use Full access."
+
+#: src/components/chat/ThreadRow.tsx
+msgid "群里"
+msgstr "In a group"
 
 #: src/pages/ChannelsPage.tsx
 msgid "群里 @ 它时带上最近几条消息"
@@ -9147,9 +9171,17 @@ msgstr "Recent messages to include when it is @-mentioned in a group"
 msgid "群里照这些技能写的做法回答，附带的文件用不上。"
 msgstr "In groups it follows what these skills say. Files that come with them are not used."
 
+#: src/components/chat/ThreadListRail.tsx
+msgid "群里的"
+msgstr "In groups"
+
 #: src/pages/KnowledgePage.tsx
 msgid "群里的同事问到时，Alex 可以拿这一条回答。"
 msgstr "When colleagues ask in a group, Alex may answer with this."
+
+#: src/components/chat/ThreadListRail.tsx
+msgid "群里还没有人问过"
+msgstr "Nobody has asked in a group yet"
 
 #: src/pages/ProfileExtras.tsx
 msgid "聊几句，你同意的话再看看以前的对话，写成草稿给你过目。点了保存才会写进来。"

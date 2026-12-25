@@ -34,6 +34,7 @@ func joinGroup(ctx context.Context, h *Hub, bot *botConnection, chat, name, by s
 	}
 	if _, err := groupJudge(ctx, h, judgePatience); err != nil { // it could not keep its word
 		feishuLog("进了群 %s，没有打招呼: %v", chat, err)
+		tellMute(ctx, h, bot, chat, err)
 		return nil
 	}
 	h.groups.aside(func() {
@@ -42,6 +43,57 @@ func joinGroup(ctx context.Context, h *Hub, bot *botConnection, chat, name, by s
 		}
 	})
 	return nil
+}
+
+const muteKey = "feishu-groups-mute"
+
+// tellMute tells the owner in private that his bots answer in no group, once
+// until they do. Nobody else would: the group sees a bot that keeps silent.
+func tellMute(ctx context.Context, h *Hub, bot *botConnection, chat string, why error) {
+	h.groups.aside(func() {
+		h.groups.mute.Lock()
+		defer h.groups.mute.Unlock()
+		ctx := context.WithoutCancel(ctx)
+		if told, err := h.store.GetSystemState(ctx, muteKey); told != "" || err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return
+		}
+		key := bot.scopeID()
+		text := say.T("我在%s里，但是不会回答：%s。\n\n回答发出去之前要先在本机检查一遍。到网页「模型」页打开本机的分类器，我就去群里打招呼，@ 我就回答。这件事只提醒这一次。", feishuGroupLabel(ctx, h, key, chat, 0), why.Error())
+		at := h.now().UTC().Format(time.RFC3339Nano)
+		err := tellPrivately(ctx, h, h.botClient(ctx, key), bot.settings(h.GetFeishuConfig(ctx)), text, "/models", muteKey+at)
+		if err == nil {
+			err = h.store.SetSystemState(ctx, muteKey, at)
+		}
+		if err != nil {
+			feishuLog("没能告诉本人群里不回答: %v", err)
+		}
+	})
+}
+
+// unmuteGroups greets the groups that a bot was put into while nothing could be
+// checked. ctx may end before that is done.
+func unmuteGroups(ctx context.Context, h *Hub) {
+	ctx = context.WithoutCancel(ctx)
+	if _, err := groupJudge(ctx, h, judgePatience); err != nil {
+		return
+	}
+	h.groups.aside(func() {
+		groups, err := h.store.ListGroups(ctx)
+		if err == nil {
+			err = h.store.SetSystemState(ctx, muteKey, "")
+		}
+		main := h.GetFeishuConfig(ctx).AllowedChatIDs
+		for _, g := range groups {
+			open := g.ClosedAt.IsZero() && (g.Bot != "" || slices.Contains(main, g.ChatID))
+			// Without AddedBy it was there before Alex kept that, or is only known from a question.
+			if open && g.AddedBy != "" && g.GreetedAt.IsZero() && g.LeftAt.IsZero() && h.botClient(ctx, g.Bot) != nil {
+				err = errors.Join(err, greetGroup(ctx, h, g))
+			}
+		}
+		if err != nil {
+			feishuLog("分类器开了，没能到每个群里打招呼: %v", err)
+		}
+	})
 }
 
 func greetGroup(ctx context.Context, h *Hub, g domain.Group) error {
@@ -113,6 +165,7 @@ func silenceGroup(ctx context.Context, h *Hub, bot, chat string) error {
 // groupsView is what the page shows of all groups together.
 type groupsView struct {
 	Problem  string      `json:"problem,omitempty"` // why nothing is answered in any of them
+	HisAlone []string    `json:"his_alone"`         // devices whose Claude answers nobody but the owner
 	Groups   []groupView `json:"groups"`
 	Networks []string    `json:"networks"`
 }
@@ -132,9 +185,21 @@ type groupView struct {
 }
 
 func viewGroups(ctx context.Context, h *Hub) (v groupsView, err error) {
-	v = groupsView{Groups: []groupView{}, Networks: []string{}}
+	v = groupsView{HisAlone: []string{}, Groups: []groupView{}, Networks: []string{}}
 	if _, err := groupJudge(ctx, h, judgePatience); err != nil {
 		v.Problem = err.Error()
+	}
+	nodes, err := h.store.ListNodes(ctx)
+	if err != nil {
+		return v, err
+	}
+	for _, n := range nodes {
+		alone := func(on domain.NodeHarness) bool {
+			return on.Harness == domain.HarnessCC && on.Capabilities["his_alone"] == true
+		}
+		if h.nodes.IsOnline(n.ID) && slices.ContainsFunc(n.Harnesses, alone) {
+			v.HisAlone = append(v.HisAlone, n.Name)
+		}
 	}
 	nets, err := ownNetworks(ctx, h)
 	if err != nil {

@@ -10,6 +10,7 @@ import { Button } from "@/components/affect/button-clean";
 import { EmptyState } from "@/components/affect/empty-state-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { formatRelativeTime } from "@/components/models/modelUtils";
+import { CannotAnswer, useGroups } from "./Groups";
 
 export const useProfiles = () => useQuery({ queryKey: ["profiles"], queryFn: profilesApi.list, retry: false });
 
@@ -34,11 +35,15 @@ export function ProfileState({ profile }: { profile: ProfileInfo }) {
 
 /** 建好以后它在群里会做什么、到哪里看。 */
 export function InGroups() {
+  const { data } = useGroups();
   return (
-    <p className="m-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-[12.5px] leading-relaxed text-[var(--ink-2)]">
-      {t`谁把机器人拉进群都行，@ 它才回答，只用这份 profile 里选好的资料，只查不改。没有把握的留给你。`}{" "}
-      <Link href="/channels" className="font-medium text-[var(--working-fg)] no-underline hover:underline">{t`看它在哪些群里`}</Link>
-    </p>
+    <div className="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5">
+      <p className="m-0 text-[12.5px] leading-relaxed text-[var(--ink-2)]">
+        {t`谁把机器人拉进群都行，@ 它才回答，只用这份 profile 里选好的资料，只查不改。没有把握的留给你。`}{" "}
+        <Link href="/channels" className="font-medium text-[var(--working-fg)] no-underline hover:underline">{t`看它在哪些群里`}</Link>
+      </p>
+      {data && <CannotAnswer groups={data} />}
+    </div>
   );
 }
 

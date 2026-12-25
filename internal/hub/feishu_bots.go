@@ -34,11 +34,16 @@ const (
 )
 
 func (b *botConnection) key(id string) string {
-	if b == nil {
+	return botKey(b.scopeID(), id)
+}
+
+func botKey(bot, id string) string {
+	if bot == "" {
 		return id
 	}
-	return "bot:" + b.scope + ":" + id
+	return "bot:" + bot + ":" + id
 }
+
 func (b *botConnection) scopeID() string {
 	if b == nil {
 		return ""
@@ -93,7 +98,7 @@ func (b *botConnection) settings(main domain.FeishuConfig) domain.FeishuConfig {
 	return cfg
 }
 
-// botConfig has no group in it: a profile does not answer in groups yet.
+// botConfig has no group in it: which of them the owner closed is in the store.
 func botConfig(p domain.Profile) domain.FeishuConfig {
 	return domain.FeishuConfig{Enabled: true, Mode: "ws", Brand: p.Bot.Brand, AppID: p.Bot.AppID, OwnerOpenID: p.Bot.Owner}
 }

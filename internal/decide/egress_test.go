@@ -283,8 +283,8 @@ func TestTheOwnerDecidesOnEverythingButCredentials(t *testing.T) {
 
 func TestTheFixedSentencesFitEveryRoom(t *testing.T) {
 	for text, c := range map[string]Cleared{
-		"这个我没有把握，请本人看一下。":          NotSure(),
-		"这个 3 分钟没人接，我先看。有同事接手我就停。": TakesOver(3),
+		"这个我没有把握，请本人看一下，草稿在 Alex 的「等你」里。": NotSure(),
+		"这个 3 分钟没人接，我先看。有同事接手我就停。":        TakesOver(3),
 		"好，交给你。":     HandsOver(),
 		"问的人多，稍后再来。": TooMany(),
 	} {

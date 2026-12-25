@@ -338,7 +338,9 @@ var mend = map[string]string{
 func fixed(text string) Cleared { return Cleared{text: text, fixed: true} }
 
 // NotSure is for a draft that did not pass, or that nobody could look at.
-func NotSure() Cleared { return fixed(say.T("这个我没有把握，请本人看一下。")) }
+func NotSure() Cleared {
+	return fixed(say.T("这个我没有把握，请本人看一下，草稿在 Alex 的「等你」里。"))
+}
 
 func TakesOver(minutes int) Cleared {
 	return fixed(say.T("这个 %d 分钟没人接，我先看。有同事接手我就停。", minutes))

@@ -186,6 +186,19 @@ func TestLimitedDeviceTellsWhereFilesAreChanged(t *testing.T) {
 	}
 }
 
+func TestDeviceTellsThatClaudeAnswersNobodyElse(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	for key, alone := range map[string]any{"": true, "sk-stand-in": nil} {
+		t.Setenv("ANTHROPIC_API_KEY", key)
+		t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
+		t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+		got := (&Daemon{}).availableHarnesses([]domain.NodeHarness{{Harness: domain.HarnessCC}, {Harness: domain.HarnessCodex}})
+		if got[0].Capabilities["his_alone"] != alone || got[1].Capabilities["his_alone"] != nil {
+			t.Errorf("with key %q it says %+v", key, got)
+		}
+	}
+}
+
 // Without this the Hub takes the device for an old one that cannot do auto.
 func TestDeviceTellsWhichTierTheProgramWorksIn(t *testing.T) {
 	_, h := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native","permissionMode":"auto"}'; echo '{"type":"result","result":"完成"}'`)

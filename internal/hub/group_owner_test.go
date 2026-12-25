@@ -285,3 +285,32 @@ func TestADraftThatNobodyRewritesIsLeftToTheOwner(t *testing.T) {
 		t.Fatalf("he sees %+v", a)
 	}
 }
+
+// He is told in words what was wrong, and where he can do something about it.
+func TestTheOwnerReadsWhyInWords(t *testing.T) {
+	g := newGroupTown(t, func(q protocol.OutsiderParams) protocol.OutsiderResult {
+		if q.Turn.Harness == domain.HarnessCC {
+			return protocol.OutsiderResult{Failed: "You've hit your limit", Class: domain.ErrQuotaExhaust}
+		}
+		return protocol.OutsiderResult{Failed: "exit status 7: MARK-RAW"}
+	})
+	id := g.ask(saying{text: "怎么继续发布"})
+	g.under(id)
+	a := g.comesTo(id, domain.AskFailed)
+	said, raw, _ := strings.Cut(a.Why, "\n\n")
+	if want := []string{"mac 上的 Claude Code：额度用完了", "mac 上的 Codex：执行器报了错"}; !slices.Equal(slices.Sorted(strings.SplitSeq(said, "\n")), want) || raw != "exit status 7: MARK-RAW" {
+		t.Fatalf("the page says %q", a.Why)
+	}
+	var word posted
+	waitForCondition(t, 5*time.Second, func() bool {
+		for _, p := range g.mock.posted() {
+			if p.to == "ou_me_dev1" {
+				word = p
+			}
+		}
+		return word.to != ""
+	}, "the owner to be told in private")
+	if !strings.Contains(word.text, "额度用完了") || !strings.Contains(word.text, "再试一次") || strings.Contains(word.body, "MARK-RAW") || !strings.Contains(word.body, "%2Fprogress%3Fshow%3Downer") {
+		t.Fatalf("he is told %s", word.body)
+	}
+}
