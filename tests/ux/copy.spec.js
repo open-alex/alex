@@ -2,6 +2,7 @@ import { test as base, expect as soon, capture } from "./fixture.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { asks } from "./tools.js";
 
 // Edits files where it was started, the way Claude does, and writes down what it was told.
 const claude = `#!/bin/sh
@@ -247,6 +248,23 @@ for (const width of [390, 1440])
     expect(await repo.read("说明.md")).toBe("用法\n");
     expect(repo.git("worktree", "list").split("\n")).toHaveLength(1);
   });
+
+test("390px 说一声放回去：它答完就到你的目录，写明放了几个，不用再去点按钮", async ({ page, api, repo }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const other = await guard(api, repo.path);
+  const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
+  await open(page, thread_id);
+  await expect(inCopy(page)).toContainText("改在一份副本里，还没放回你的目录");
+  await leaves(api, other);
+  await api("chat/send", { prompt: asks("放回去吧", "put_back"), harness: "fake", thread_id });
+  await expect(cameBack(page).last()).toContainText("放回去了 1 个文件");
+  await expect(inCopy(page)).toHaveCount(0);
+  await expect(place(page)).toHaveText("…/work/todo-cli");
+  expect(await repo.read("package.json")).toBe(text("0.4.0"));
+  expect(await repo.read("list.js")).toBe(half);
+  await noScroll(page);
+  await capture(page, "back-on-his-word-390");
+});
 
 test("你的目录里已经删掉的文件，让这条对话处理以后再放：确认时写明会重新放一个", async ({ page, api, repo }) => {
   const other = await guard(api, repo.path);

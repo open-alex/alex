@@ -250,7 +250,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, say.Errorf("参数不对：%w", err)
 	}
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
-		"goal": c.goal, "later": c.later, "check": c.check, "recheck": c.recheck, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
+		"goal": c.goal, "later": c.later, "check": c.check, "recheck": c.recheck, "put_back": c.putBack, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
 		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
 		"schedule": c.schedule, "cancel_schedule": c.cancelSchedule, tellWhenDone: c.tellDone,
 	}[c.q.Action]
@@ -318,13 +318,21 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, err
 	}
 	if done.Receipt == "" {
-		return ownerRequestResult{OwnerRequest: done, Note: "已记下，还没有关。这一轮结束时由 Alex 来关并告诉本人。这一轮里改过文件的话，先检查提交，再请本人确认。不要说已经关了。"}, nil
+		return ownerRequestResult{OwnerRequest: done, Note: onceItIsOver(c.q.Action)}, nil
 	}
 	note := "Alex 已把这条回执显示给本人，不用照抄。"
 	if done.Wait != "" {
 		note += "登记的只有这一件，到时候由 Alex 叫你。他这句话里别的事照常做完，然后结束这一轮，不要在这里等。"
 	}
 	return ownerRequestResult{OwnerRequest: done, Note: note + whatFollows(c.q.Action)}, nil
+}
+
+// onceItIsOver tells the model what Alex does when the turn has ended.
+func onceItIsOver(action string) string {
+	if action == "put_back" {
+		return "已记下，还没有放。这一轮结束时由 Alex 放回本人的目录并告诉本人放了哪些。不要自己动本人的目录，也不要说已经放回去了。本人这句话里别的事照常做完。"
+	}
+	return "已记下，还没有关。这一轮结束时由 Alex 来关并告诉本人。这一轮里改过文件的话，先检查提交，再请本人确认。不要说已经关了。"
 }
 
 type ownerRequestResult struct {

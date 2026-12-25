@@ -60,7 +60,7 @@ func copiesOf(ctx context.Context, h *Hub, tid domain.ThreadID) []copyView {
 // putBack brings what a conversation did in its copy to the owner's directory.
 // The files are the device's; only one that is not there leaves it to the Hub,
 // if they are on the same disk.
-func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUndoRequest) (res node.WorktreeMergeResult, err error) {
+func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUndoRequest) (res node.WorktreeMergeResult, said domain.MessageID, err error) {
 	ctx = context.WithoutCancel(ctx) // the device goes on, even if nobody waits for the answer
 	err = askChanges(ctx, h, sess, protocol.MethodPutBack, q, &res)
 	rec, here := h.within(ctx, sess, err)
@@ -69,17 +69,17 @@ func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUn
 	}
 	switch {
 	case err != nil:
-		return res, h.sayCopy(ctx, sess, err, say.Later("没能确认放回去了（%w），请先看看文件"))
+		return res, "", h.sayCopy(ctx, sess, err, say.Later("没能确认放回去了（%w），请先看看文件"))
 	case res.Cleaned:
 		err = h.store.ForgetWorktree(ctx, sess)
 	}
 	if res.Cleaned || len(res.Files) > 0 {
-		sayFiles(ctx, h, sess, cameBack(res))
+		said = sayFiles(ctx, h, sess, cameBack(res))
 	}
 	if len(res.Files) > 0 && !here {
 		noteBack(ctx, h, sess)
 	}
-	return res, err
+	return res, said, err
 }
 
 func dropCopy(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUndoRequest) error {
@@ -102,11 +102,14 @@ func dropCopy(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnU
 
 // sayFiles leaves a line in the conversation about what became of its files. The
 // answer above it goes on speaking of them as they were.
-func sayFiles(ctx context.Context, h *Hub, sess domain.Session, text string) {
-	if th, err := h.store.GetThread(ctx, sess.ThreadID); err == nil {
-		_, _ = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: text})
-		h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID}) // also a page that has not asked for it
+func sayFiles(ctx context.Context, h *Hub, sess domain.Session, text string) domain.MessageID {
+	th, err := h.store.GetThread(ctx, sess.ThreadID)
+	if err != nil {
+		return ""
 	}
+	msg, _ := h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: text})
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID}) // also a page that has not asked for it
+	return msg.ID
 }
 
 // within finds the copy on this disk, for a device that cannot be asked.

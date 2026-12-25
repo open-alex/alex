@@ -76,7 +76,7 @@ export default class RequiredFlows {
       "usage.spec.js": 3,
       "changes.spec.js": 4,
       "undo.spec.js": 12,
-      "copy.spec.js": 30,
+      "copy.spec.js": 31,
       "thread-list.spec.js": 10,
       "progress.spec.js": 47,
       "mission-autonomy.spec.js": 1,

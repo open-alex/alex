@@ -859,10 +859,21 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 			}
 		}
 	}
-	if err == nil {
-		goOn(ctx, h, th.ID, th.MissionID)
+	if err != nil {
+		return err
 	}
-	return err
+	if back, asked := backAsked(ctx, h, th.ID); asked {
+		ending(1) // what he says meanwhile waits
+		go func() {
+			ctx := context.WithValue(context.WithoutCancel(ctx), nodeReadLoopKey{}, nil)
+			back.happen(ctx, h, ev.EventType == protocol.EventSessionCompleted)
+			ending(-1)
+			goOn(ctx, h, th.ID, th.MissionID)
+		}()
+		return nil
+	}
+	goOn(ctx, h, th.ID, th.MissionID)
+	return nil
 }
 
 // turnedAway keeps the words of a turn that a device was too busy to begin, or

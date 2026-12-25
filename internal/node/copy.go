@@ -531,7 +531,7 @@ func tellWhere(p protocol.DispatchCommandParams, dir, owners, since string) stri
 	}
 	switch {
 	case owners != "":
-		said = append(said, fmt.Sprintf("[工作目录] 你在一份副本里：%s。用户选的目录是 %s，你的改动还没有到那里。副本从那个目录当时的样子开始，包括没提交的改动，里面可能有别的对话做到一半的东西，不是你改的不要动。只改副本，不要动用户的目录，用户要你把两边合起来时也一样：合好的样子写在副本里，由设备放过去。改了文件的话，答案里要说明改在一份副本里、还没有放回 %s，不要说已经改好了用户的目录。没跑过测试就如实说没跑过。要放回去，用户在网页上打开这条对话点「%s」就行。", dir, owners, owners, say.T("放回去")))
+		said = append(said, fmt.Sprintf("[工作目录] 你在一份副本里：%s。用户选的目录是 %s，你的改动还没有到那里。副本从那个目录当时的样子开始，包括没提交的改动，里面可能有别的对话做到一半的东西，不是你改的不要动。只改副本，不要动用户的目录，用户要你把两边合起来时也一样：合好的样子写在副本里，由设备放过去。改了文件的话，答案里要说明改在一份副本里、还没有放回 %s，不要说已经改好了用户的目录。没跑过测试就如实说没跑过。要放回去，用户说一声就行，也可以在网页上打开这条对话点「%s」。他说了，就用 alex_owner_request 的 put_back。", dir, owners, owners, say.T("放回去")))
 	case since == copyBack:
 		said = append(said, fmt.Sprintf("[工作目录] 你之前那份副本里的改动已经放回用户的目录，副本删了。从现在起直接在用户的目录里做：%s。先看文件现在的样子，再接着做。", dir))
 	case since == copyDropped:
