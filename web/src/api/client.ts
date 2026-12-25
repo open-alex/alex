@@ -160,6 +160,8 @@ export interface FeishuRuntimeStatus {
   needs_owner?: boolean;
   /** 分不清群里 @ 的是不是它，所以群里不回答。写的是原因。 */
   nameless?: string;
+  /** 主机器人比现在新建的少了哪些权限和事件。 */
+  lacks?: string[];
   refused_dm?: { sender_id: string; text: string; at: string };
 }
 
@@ -184,6 +186,8 @@ export interface FeishuRegisterPollResponse {
   display_name?: string;
   running?: boolean;
   last_error?: string;
+  /** 确认以后飞书还没给的。 */
+  lacks?: string[];
   error?: string;
 }
 
@@ -1452,7 +1456,7 @@ export const api = {
   feishuStatus: () => reqJSON<FeishuRuntimeStatus>("/api/v1/channels/feishu/status"),
   startFeishu: () => reqJSON<FeishuRuntimeStatus>("/api/v1/channels/feishu/start", { method: "POST" }),
   stopFeishu: () => reqJSON<FeishuRuntimeStatus>("/api/v1/channels/feishu/stop", { method: "POST" }),
-  startFeishuRegister: (body: { bot_name: string; brand: "feishu" | "lark" }) =>
+  startFeishuRegister: (body: { bot_name: string; brand: "feishu" | "lark" } | { again: true }) =>
     reqJSON<FeishuRegisterStartResponse>("/api/v1/channels/feishu/register/start", {
       method: "POST",
       body: JSON.stringify(body),

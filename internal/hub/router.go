@@ -449,8 +449,8 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 	}
 	res := SendResult{RouteAction: "new_session"}
 	var err error
-	small := verb == decide.Chat || verb == decide.Recap
-	if small {
+	req.small = verb == decide.Chat || verb == decide.Recap
+	if req.small {
 		if verb == decide.Recap {
 			why = say.T("回顾做过的事")
 			req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt) + recapPrompt(h.now())
@@ -499,10 +499,8 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			}
 		}
 		req.PermissionMode = turnTier(ctx, h, req, log.At)
-		if verb == decide.New && !small { // neither small talk nor a look back is work in a project
-			if err = inDefaultProject(ctx, h, &req); err != nil {
-				return SendResult{}, err
-			}
+		if err = inDefaultProject(ctx, h, &req); err != nil {
+			return SendResult{}, err
 		}
 		res, err = h.Send(ctx, req)
 		if res.RouteAction == "receipt" { // Alex answered it by itself

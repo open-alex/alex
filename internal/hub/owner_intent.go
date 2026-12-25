@@ -3,10 +3,13 @@ package hub
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 
@@ -112,11 +115,27 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 }
 
 // inDefaultProject opens a new conversation of the owner's in the default
-// project, unless they said where. A conversation that goes on stays where it is.
-// See placing for when the project's device cannot take it.
+// project, unless they said where. A conversation that goes on stays where it is,
+// except for one that only looked back so far: what comes out of that is work in a
+// project like any other, which is checked and committed, and it finds its place as if
+// it was new. See placing for when the project's device cannot take it.
 func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
-	if req.ThreadID != "" || !ownWords(ctx, h, *req) || req.missionItemID != "" || asksAnother(*req) {
+	if req.small || !ownWords(ctx, h, *req) || req.missionItemID != "" || asksAnother(*req) {
 		return nil
+	}
+	var last *domain.Session
+	if req.ThreadID != "" {
+		sess, only, err := onlyLookedBack(ctx, h, req.ThreadID)
+		if err != nil || !only {
+			return err
+		}
+		if last = &sess; !req.placed && nodeNamed(ctx, h, req.NodeName) == last.NodeID { // its page says it with every sentence
+			req.NodeName = ""
+		}
+		if req.ProjectID != "" && given(req.CWD) == "" {
+			req.home = &placing{begins: true}
+			return nil
+		}
 	}
 	if tier := tierOf(ctx, h, *req); tier == domain.PermPlan || tier == domain.PermBypass || req.CWD != "" && req.CWD != "." || req.ProjectID != "" {
 		return nil
@@ -140,11 +159,41 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 	if project, ok := store.MatchProject(projects, selected, req.ScopeRoots); !ok || !req.Repository.mayBeOn(h, project.NodeID) {
 		return nil
 	} else if anyOf(req.Nodes).has(project.NodeID) {
-		req.home = &placing{project: project, named: len(req.ScopeRoots) > 0}
+		if last != nil && last.NodeID != project.NodeID { // that one was away, and there are files on this one now
+			if wrote, err := wroteThere(ctx, h, *last); err != nil || wrote {
+				return err
+			}
+		}
+		req.home = &placing{project: project, named: len(req.ScopeRoots) > 0, begins: last != nil}
 	} else if holds(ctx, h, project.ID, req.Nodes) { // the device they named has it too
-		req.ProjectID = project.ID
+		if req.ProjectID = project.ID; last != nil {
+			req.home = &placing{begins: true}
+		}
 	}
 	return nil
+}
+
+// onlyLookedBack tells whether a conversation began with a look back, belongs to no goal
+// and has been in no directory yet. last is the session it is in.
+func onlyLookedBack(ctx context.Context, h *Hub, tid domain.ThreadID) (last domain.Session, only bool, err error) {
+	last, err = h.store.GetLatestSessionByThread(ctx, tid)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && given(last.CWD) != "" {
+		return last, false, nil
+	}
+	if err != nil {
+		return last, false, err
+	}
+	if back, err := lookedBack(ctx, h, tid); err != nil || !back {
+		return last, false, err
+	}
+	th, err := h.store.GetThread(ctx, tid)
+	return last, th.MissionID == "", err
+}
+
+// lookedBack tells whether a conversation began with a question about what was done.
+func lookedBack(ctx context.Context, h *Hub, tid domain.ThreadID) (bool, error) {
+	began, err := h.store.ThreadsBegunBy(ctx, decide.Recap)
+	return began[tid], err
 }
 
 func (h *Hub) boundProject(ctx context.Context, mid domain.MissionID, all []store.HostedProject) (store.HostedProject, bool) {

@@ -68,6 +68,7 @@ test("对话底部每一轮只算一次，换了执行器两家都在；上下�
 });
 
 test("预算按真花掉的停，恢复后再花满一份才停；用量页先看 token 和缓存，累计变小过会写明", async ({ page }) => {
+  test.setTimeout(60_000); // five turns, and to and fro between them
   await page.goto("/telemetry");
   await expect(page.getByText(/Codex 和 Antigravity 不报价格/)).toBeVisible(); // so nobody counts on the limit there
   await button(page, "调整上限").click();

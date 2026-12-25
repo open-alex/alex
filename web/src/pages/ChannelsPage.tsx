@@ -20,6 +20,7 @@ import { isUnread, Unread } from "@/components/Unread";
 import {
   api,
   type FeishuConfig,
+  type FeishuRegisterPollResponse,
   type FeishuRegisterStartResponse,
   type FeishuTestResponse,
 } from "@/api/client";
@@ -33,6 +34,7 @@ import { Spinner } from "@/components/affect/spinner-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
 import { OwnerMissing, maskSecretId } from "./FeishuAccess";
+import { FeishuScan } from "./FeishuScan";
 import { Groups } from "./Groups";
 import { useProfiles } from "./ProfilesPage";
 
@@ -160,6 +162,14 @@ export function ChannelsPage() {
   const invalidateAll = () => {
     void qc.invalidateQueries({ queryKey: ["feishu"] });
   };
+  const [adding, setAdding] = useState(false);
+  const [added] = useState(() => (done?: FeishuRegisterPollResponse) => {
+    setAdding(false);
+    if (!done) return;
+    const left = done.lacks?.join(" ");
+    setNotice(left ? { tone: "err", text: t`你确认了，但飞书还没给这些：${left}。过一会儿再看，还缺就到飞书开发者后台加。` } : { tone: "ok", text: t`补好了，机器人还是这一个。` });
+    invalidateAll();
+  });
 
   const startRegMut = useMutation({
     mutationFn: () => api.startFeishuRegister({ bot_name: regBotName.trim() || t`Alex 助理`, brand: regBrand }),
@@ -1065,6 +1075,21 @@ export function ChannelsPage() {
                   </div>
 
                   <PrivateNoticesSwitch />
+
+                  {(adding || !!status.lacks?.length) && (
+                    <section aria-label={t`补权限`} className="flex flex-col gap-3 border-t border-[var(--hairline)] pt-3">
+                      {adding ? (
+                        <FeishuScan again begin={() => api.startFeishuRegister({ again: true })} ask={api.pollFeishuRegister} onEnd={added} />
+                      ) : (
+                        <>
+                          <p className="m-0 text-[12.5px] leading-relaxed text-[var(--ink-2)]" title={status.lacks?.join("\n")}>
+                            {t`这个机器人建得早，比现在新建的少 ${status.lacks?.length ?? 0} 项权限。群里后来才补上的 @、有人撤回消息、它被拉进群，这些它可能收不到。`}
+                          </p>
+                          <Button className="self-start" size="sm" variant="secondary" onClick={() => setAdding(true)}>{t`补权限`}</Button>
+                        </>
+                      )}
+                    </section>
+                  )}
 
                   <div className="flex flex-col gap-2 border-t border-[var(--hairline)] pt-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">

@@ -171,7 +171,7 @@ test("写到一半又说了一句，写完时不退回说那句话时的半截�
   expect(shrunk(await frames(page))).toEqual([]);
 });
 
-for (const [how, words] of [["点了停止", "讲一段"], ["中途出错", "讲一段短的 [SHORT] [BROKEN]"]]) {
+for (const [how, words] of [["点了停止", "讲一段 [PAUSE]"], ["中途出错", "讲一段短的 [SHORT] [BROKEN]"]]) {
   test(how + "，写出来的字留到写明结果为止，不先变空、不退回半截", async ({ page }) => {
     await open(page);
     await say(page, words);

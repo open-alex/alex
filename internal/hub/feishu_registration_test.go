@@ -11,9 +11,11 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/store"
@@ -44,6 +46,9 @@ func newTestFeishuHub(t *testing.T) (*Hub, *store.Vault) {
 func TestFeishuRegistrationAndVaultAndUnbind(t *testing.T) {
 	var pollStep atomic.Int32
 	var larkSwitched atomic.Bool
+	var confirmed, granted atomic.Value
+	confirmed.Store("cli_test_app_123")
+	granted.Store([]string{"im:message", "im.message.receive_v1"})
 
 	feishuMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != feishuRegEndpointPath {
@@ -80,10 +85,14 @@ func TestFeishuRegistrationAndVaultAndUnbind(t *testing.T) {
 
 	larkMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
+		if r.Form.Get("action") == "begin" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"device_code": "dev-code-123", "verification_uri_complete": "https://open.larksuite.com/page/launcher?user_code=ALEX-9Y"})
+			return
+		}
 		if r.Form.Get("action") == "poll" && r.Form.Get("device_code") == "dev-code-123" {
 			larkSwitched.Store(true)
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"client_id":     "cli_test_app_123",
+				"client_id":     confirmed.Load(),
 				"client_secret": "super-secret-never-leak",
 				"user_info": map[string]any{
 					"open_id":      "ou_owner_abc",
@@ -96,8 +105,30 @@ func TestFeishuRegistrationAndVaultAndUnbind(t *testing.T) {
 	}))
 	defer larkMock.Close()
 
+	apps := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		has := []map[string]string{}
+		for _, one := range granted.Load().([]string) {
+			has = append(has, map[string]string{"scope": one, "event_type": one})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/open-apis/auth/v3/tenant_access_token/internal":
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "tenant_access_token": "made-up", "expire": 7200})
+		case "/open-apis/application/v6/applications/cli_test_app_123/app_versions":
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": map[string]any{"items": []any{
+				map[string]any{"version": "1.0.2", "status": 4, "scopes": []any{}}, // a draft
+				map[string]any{"version": "1.0.1", "status": 1, "publish_time": "200", "scopes": has, "event_infos": has},
+				map[string]any{"version": "1.0.0", "status": 1, "publish_time": "100", "scopes": []any{}},
+			}}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer apps.Close()
+
 	h, vault := newTestFeishuHub(t)
 	h.feishuMgr.mu.Lock()
+	h.feishuMgr.openBaseURL = apps.URL
 	h.feishuMgr.regBaseURL = feishuMock.URL
 	h.feishuMgr.regLarkURL = larkMock.URL
 	h.feishuMgr.regHTTPClient = feishuMock.Client()
@@ -108,7 +139,7 @@ func TestFeishuRegistrationAndVaultAndUnbind(t *testing.T) {
 	if _, err := h.UpdateFeishuConfig(ctx, domain.FeishuConfig{AppID: "cli_before", BotOpenID: "ou_bot_before"}); err != nil {
 		t.Fatal(err)
 	}
-	start, err := h.StartFeishuRegistration(ctx, "Alex Bot", "feishu")
+	start, err := startRegistration(ctx, h, "Alex Bot", "feishu", "", "")
 	if err != nil {
 		t.Fatalf("start registration: %v", err)
 	}
@@ -160,6 +191,38 @@ func TestFeishuRegistrationAndVaultAndUnbind(t *testing.T) {
 	sec, _, err := vault.GetSecret(ctx, feishuAppSecretVaultKey)
 	if err != nil || sec != "super-secret-never-leak" {
 		t.Fatalf("expected AppSecret encrypted in Vault, got %q err=%v", sec, err)
+	}
+
+	// A bot made before lacks what one made today asks for. Confirming once more
+	// adds it to the same bot and leaves its name alone.
+	asks := DefaultALEXBotAddons()
+	all := slices.Concat(asks.Scopes.Tenant, asks.Events.Items.Tenant)
+	again := func() (FeishuRegistrationPollView, error) {
+		t.Helper()
+		var start FeishuRegistrationStartView
+		w := webCall(t, h, http.MethodPost, "/api/v1/channels/feishu/register/start", map[string]bool{"again": true}, nil)
+		if err := json.Unmarshal(w.Body.Bytes(), &start); w.Code != http.StatusOK || err != nil {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		if u, _ := url.Parse(start.CreateURL); u.Query().Get("clientID") != "cli_test_app_123" || u.Query().Has("createOnly") {
+			t.Fatalf("Feishu would make another application: %s", start.CreateURL)
+		}
+		return h.PollFeishuRegistration(ctx, start.SessionID)
+	}
+	waitForCondition(t, 10*time.Second, func() bool { return len(h.FeishuStatus(ctx).Lacks) == len(all)-2 }, "the page to know what is lacking")
+	if p, err := again(); err != nil || p.Status != "completed" || !slices.Contains(p.Lacks, "im:message.group_msg") || slices.Contains(p.Lacks, "im:message") {
+		t.Fatalf("Feishu gave nothing, and it is not said: %+v %v", p, err)
+	}
+	granted.Store(all)
+	if p, err := again(); err != nil || p.Status != "completed" || p.DisplayName != "Alex Bot" || len(p.Lacks) != 0 {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if left := h.FeishuStatus(ctx).Lacks; len(left) != 0 {
+		t.Fatalf("still lacking %v", left)
+	}
+	confirmed.Store("cli_other")
+	if _, err := again(); err == nil || !strings.Contains(err.Error(), "另一个应用") || h.GetFeishuConfig(ctx).AppID != "cli_test_app_123" {
+		t.Fatalf("another bot was taken for this one: %v", err)
 	}
 
 	// Unbind erases secret from Vault

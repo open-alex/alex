@@ -19,6 +19,7 @@ import (
 type placing struct {
 	project store.HostedProject // whose device comes first
 	named   bool                // by the owner, so the work stays within its directories
+	begins  bool                // in a conversation that has had no place so far, see onlyLookedBack
 	last    *domain.Session     // or what goes on
 	tried   int                 // how many kinds of devices fell short: the first, then others with the directory
 	why     string              // the first did not take it
@@ -181,7 +182,7 @@ func inSameProject(ctx context.Context, h *Hub, from domain.NodeID, dir string, 
 }
 
 // sayAway tells in a new conversation that it does not run where Alex checks and
-// commits.
+// commits. One that began with a look back is told once.
 func sayAway(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, sid domain.SessionID, node string) string {
 	p := req.home
 	if p == nil || p.tried == 0 || p.project.ID == "" {
@@ -190,6 +191,13 @@ func sayAway(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, sid
 	text := say.T("%s，这条对话改在 %s 上做，不在项目「%s」的目录里，也没有独立检查。", p.why, node, p.project.Name)
 	if p.tried == 1 {
 		text = say.T("%s，这条对话改在 %s 上的项目「%s」目录里做，没有独立检查，也不会自动提交。", p.why, node, p.project.Name)
+	}
+	if p.begins {
+		if told, err := h.store.ListMessages(ctx, th.ID, 100); err == nil && slices.ContainsFunc(told, func(m domain.Message) bool {
+			return m.SessionID == sid && m.SenderType == "system" && m.Content == text
+		}) {
+			return ""
+		}
 	}
 	_, _ = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sid, SenderType: "system", SenderID: "hub", Direction: "internal", Content: text})
 	return text

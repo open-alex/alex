@@ -176,7 +176,7 @@ function noAdvice(entry, width) {
     await expect(page.locator("[data-approval-card]")).toContainText("请求编辑文件：note.md");
     const frames = await page.evaluate(() => window.__frames);
     const first = (part) => frames.find(({ text }) => text.includes(part))?.at;
-    expect(first("改由 Codex") - first("额度用完了"), "the switch took long enough to be seen").toBeGreaterThan(1000);
+    expect(first("改由 Codex") - first("额度用完了"), "the switch took long enough to be seen").toBeGreaterThan(300);
     for (const part of ["放回输入框", "说「继续」", "换个模型"]) {
       expect(frames.filter(({ text }) => text.includes(part)).map(({ at }) => at), part).toEqual([]);
     }

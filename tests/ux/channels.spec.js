@@ -226,6 +226,37 @@ test.describe("域名入口", () => {
     await page.getByRole("button", { name: "生成扫码与确认链接" }).click();
     expect((await answer).status()).toBe(200);
   });
+  test("建得早的机器人缺权限：说清少了什么，补一次；飞书没给就照实说，都有了就不再提", async ({ page }) => {
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    // 长连接要连真的飞书，这里只借一份接好了的状态看页面。
+    let lacks = ["im:message.group_msg", "im.chat.member.bot.added_v1"];
+    for (const what of ["status", "config"])
+      await page.route("**/api/v1/channels/feishu/" + what, async (route) =>
+        route.fulfill({ json: { ...(await (await route.fetch()).json()), configured: true, running: true, mode: "ws", brand: "feishu", app_id: "cli_main00000001", display_name: "我的 Alex", lacks } }));
+    let done = false;
+    await page.route("**/api/v1/channels/feishu/register/*", async (route) => {
+      if (!route.request().url().endsWith("/start")) return route.fulfill({ json: done ? { status: "completed", app_id: "cli_main00000001", lacks } : { status: "pending", interval_sec: 1 } });
+      expect(route.request().postDataJSON()).toEqual({ again: true });
+      return route.fulfill({ json: { session_id: "again", brand: "feishu", expires_at: new Date(Date.now() + 60000).toISOString(), interval_sec: 1, create_url: "https://example.invalid/", qr_svg: "<svg></svg>" } });
+    });
+    await page.goto("/channels");
+    const box = page.getByRole("region", { name: "补权限", exact: true });
+    await expect(box).toContainText("比现在新建的少 2 项权限");
+    await button("补权限").click();
+    await expect(box).toContainText("机器人不换，群也不用重拉");
+    await expect(box.getByRole("img", { name: "补权限的二维码" })).toBeVisible();
+    await reads(page, "补权限");
+    await button("取消").click();
+    await expect(box).toContainText("比现在新建的少 2 项权限");
+    done = true;
+    await button("补权限").click();
+    await expect(page.getByText("你确认了，但飞书还没给这些：im:message.group_msg im.chat.member.bot.added_v1")).toBeVisible({ timeout: 10000 });
+    lacks = [];
+    await button("补权限").click();
+    await expect(page.getByText("补好了，机器人还是这一个。")).toBeVisible({ timeout: 10000 });
+    await expect(box).toHaveCount(0);
+    await expect(page.getByText("我的 Alex")).toBeVisible();
+  });
   test("渠道、设置和知识库说的是人话，没有实现里的名词", async ({ page, request }) => {
     test.setTimeout(60000);
     await page.goto("/channels");
