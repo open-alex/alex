@@ -719,12 +719,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		return SendResult{}, err
 	}
 	if priorSess != nil && !clean {
-		why, forget, e := whyOutdated(ctx, h, *priorSess, knowledgeRevision)
+		forget, e := mustForget(ctx, h, *priorSess, knowledgeRevision)
 		if e != nil {
 			return SendResult{}, e
 		}
-		if fresh = cmp.Or(fresh, why); forget {
-			fresh, clean = why, true
+		if forget {
+			fresh, clean = say.T("你改过记忆或个人档案，旧会话里可能还留着删掉的内容"), true
 		}
 	}
 	if extensionOwner && (priorSess == nil || fresh != "") && req.adding == nil {
@@ -766,6 +766,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			req.modelPrompt += noteOwnerWord(ctx, h, req, th, domain.Message{ID: req.message, SenderType: "user"}, owner, said)
 		}
 		return addToTurn(ctx, h, req, chat.ID, *priorSess, ownerData)
+	}
+	if privateContext != "" && priorSess != nil && !clean {
+		ownerData.Revised = revisedSince(ctx, h, ag.ID, priorSess.CreatedAt)
 	}
 	input := domain.Message{
 		ChatID:        chat.ID,

@@ -469,8 +469,8 @@ func watched(k *talk) {
 
 // Learning something new about the owner, or correcting it, takes nothing away.
 func TestLearningSomethingNewKeepsTheContext(t *testing.T) {
-	for name, learn := range map[string]func(*talk){
-		"档案加了一行": func(k *talk) {
+	for told, learn := range map[string]func(*talk){
+		"多用表格": func(k *talk) {
 			p, err := k.h.readSettings()
 			if err != nil {
 				k.Fatal(err)
@@ -478,7 +478,7 @@ func TestLearningSomethingNewKeepsTheContext(t *testing.T) {
 			p.Style += "\n多用表格"
 			k.call("PUT", "/api/v1/settings", p)
 		},
-		"改写了一行": func(k *talk) {
+		"林小舟": func(k *talk) {
 			p, err := k.h.readSettings()
 			if err != nil {
 				k.Fatal(err)
@@ -486,28 +486,54 @@ func TestLearningSomethingNewKeepsTheContext(t *testing.T) {
 			p.Name = "林小舟"
 			k.call("PUT", "/api/v1/settings", p)
 		},
-		"更正了一条记忆": func(k *talk) {
-			var list []struct{ ID, Revision string }
-			if err := json.Unmarshal(k.call("GET", "/api/v1/settings/knowledge", nil), &list); err != nil || len(list) != 1 {
-				k.Fatal(list, err)
-			}
-			k.call("POST", "/api/v1/settings/knowledge", map[string]string{"action": "correct", "id": list[0].ID, "revision": list[0].Revision, "content": "蓝鸟周四交付"})
+		"蓝鸟周四交付": func(k *talk) { // which the next sentence has nothing to do with
+			putRight(k, "蓝鸟周四交付")
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(told, func(t *testing.T) {
 			k := newTalk(t)
 			k.call("POST", "/api/v1/settings/memories", map[string]string{"title": "蓝鸟", "content": "蓝鸟周五交付"})
 			watched(k)
 			k.answers(k.send("先定下端口用 8080", nil, nil), "端口 8080 记下了")
 			learn(k)
 			cmd := k.send("接着刚才的", nil, nil)
-			if cmd.ResumeRef != "" {
-				return // nothing was lost in the first place
+			if cmd.ResumeRef == "" {
+				t.Fatal("began a new session")
 			}
-			k.wantIn(cmd.LedgerBlock, "先定下端口用 8080", "端口 8080 记下了")
-			k.wantTold("已换新会话，原因是记忆或个人档案有更新" + carried)
+			k.wantTold()
+			k.wantIn(cmd.LedgerBlock, told)
+			k.answers(cmd, "好")
+			if again := k.send("再接着", nil, nil); strings.Contains(again.LedgerBlock, told) {
+				t.Fatalf("told twice: %q", again.LedgerBlock)
+			}
 		})
 	}
+}
+
+// Alex puts a memory right while another conversation waits for its device.
+func TestAMemoryPutRightDoesNotTurnAwayWhatWaits(t *testing.T) {
+	k := newTalk(t)
+	k.h.slots.SetCaps(map[domain.NodeID]int{"nod_test": 1})
+	k.call("POST", "/api/v1/settings/memories", map[string]string{"title": "蓝鸟", "content": "蓝鸟周五交付"})
+	first := k.send("蓝鸟改到周四了，记一下", nil, nil)
+	k.starts(first)
+	if w := webCall(t, k.h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "蓝鸟哪天交付", "node": "TestNode", "harness": "codex", "new_thread": true}, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	putRight(k, "蓝鸟周四交付")
+	k.answers(first, "记下了")
+	next := nextDispatch(t, k.cmds)
+	k.wantIn(next.UserPrompt, "蓝鸟哪天交付", "蓝鸟周四交付")
+}
+
+// putRight is the owner putting the only memory right.
+func putRight(k *talk, content string) {
+	k.Helper()
+	var list []struct{ ID, Revision string }
+	if err := json.Unmarshal(k.call("GET", "/api/v1/settings/knowledge", nil), &list); err != nil || len(list) != 1 {
+		k.Fatal(list, err)
+	}
+	k.call("POST", "/api/v1/settings/knowledge", map[string]string{"action": "correct", "id": list[0].ID, "revision": list[0].Revision, "content": content})
 }
 
 func TestEveryMoveHasAReason(t *testing.T) {

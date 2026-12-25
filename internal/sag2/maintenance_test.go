@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -127,6 +128,42 @@ func TestForgettingIsNotCorrecting(t *testing.T) {
 		reopen()
 	}) {
 		t.Fatal("an upgraded database claims that nothing was forgotten before")
+	}
+}
+
+// A conversation that goes on is told what holds now, and only of what it may have
+// heard otherwise.
+func TestWhatWasPutRightOrRanOutSince(t *testing.T) {
+	ctx, root := t.Context(), t.TempDir()
+	idx, err := Open(ctx, filepath.Join(root, "cache.db"), filepath.Join(root, "knowledge"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = idx.Close() }()
+	began := time.Now().Add(-time.Hour)
+	write := func(title, body, until string) Document {
+		d, _, err := idx.WriteDoc(ctx, Document{AgentID: "sample", Kind: "memory", TrustOrigin: domain.TrustDomainOwner, Title: title, Body: body, VisibilityRank: domain.VisibilityPrivate, ValidUntil: until}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	write("新的", "刚记下的", "")
+	write("出差", "在杭州", time.Now().Add(-time.Minute).Format(time.RFC3339))
+	write("旧假期", "早就过了", began.Add(-time.Hour).Format(time.RFC3339))
+	d := write("交付", "周五交付", "")
+	if _, err = idx.Correct(ctx, "sample", d.ID, revision(d), "周四交付"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := idx.Revised(ctx, "sample", began)
+	if want := []string{"交付：现在是 周四交付", "出差：已经过期，不再作数"}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if got, err = idx.Revised(ctx, "sample", time.Now()); err != nil || len(got) != 0 {
+		t.Fatalf("told what it has heard: %q, %v", got, err)
+	}
+	if got, err = idx.Revised(ctx, "other", began); err != nil || len(got) != 0 {
+		t.Fatalf("told somebody else: %q, %v", got, err)
 	}
 }
 
