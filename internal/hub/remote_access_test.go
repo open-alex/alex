@@ -90,7 +90,7 @@ func TestRemotePeerReadsButCannotWriteWithoutToken(t *testing.T) {
 		{"PUT", "/api/v1/channels/feishu/config"},
 		{"DELETE", "/api/v1/channels/feishu/config"},
 		{"POST", "/api/v1/channels/feishu/register/start"},
-		{"GET", "/api/v1/channels/feishu/register/sess_x"},
+		{"POST", "/api/v1/channels/feishu/register/sess_x"},
 		{"POST", "/api/v1/channels/feishu/start"},
 		{"POST", "/api/v1/channels/feishu/stop"},
 		{"POST", "/api/v1/channels/feishu/webhook"},
