@@ -206,6 +206,16 @@ func failedTurns(ctx context.Context, h *Hub) (out []failedTurn, err error) {
 	return out, nil
 }
 
+// openEnds is the turn in each conversation of which nobody knows how it ended.
+func openEnds(ctx context.Context, h *Hub) (map[domain.ThreadID]lastTurn, error) {
+	turns, err := lastTurns(ctx, h, `t.status='outcome_unknown'`)
+	out := make(map[domain.ThreadID]lastTurn, len(turns))
+	for _, c := range turns {
+		out[c.thread] = c
+	}
+	return out, err
+}
+
 // showWhereAt adds to what is being done since when, and what it is at.
 func showWhereAt(ctx context.Context, h *Hub, items []ProgressItem, threads map[domain.ThreadID]domain.Thread) error {
 	turns, err := lastTurns(ctx, h, `t.status IN ('running', 'starting', 'queued')`)
