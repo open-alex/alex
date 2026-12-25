@@ -116,8 +116,8 @@ func feishuDelivers(t *testing.T, conn *feishuWire, id, chat, kind, sender, msgT
 
 func startedNothing(t *testing.T, h *Hub, mock *mockFeishuOpenAPI) {
 	t.Helper()
-	if list, err := h.store.ListThreads(t.Context(), 10); err != nil || len(list) != 0 {
-		t.Fatalf("started %d conversations: %v", len(list), err)
+	if n := threadCount(t, h); n != 0 {
+		t.Fatalf("started %d conversations", n)
 	}
 	for _, c := range mock.snapshotCalls() {
 		if strings.HasSuffix(c.Path, "/reply") || strings.HasSuffix(c.Path, "/reactions") {
@@ -191,8 +191,8 @@ func TestFeishuDoesNotGuessWhoWasMentioned(t *testing.T) {
 	if told := mock.toldOwner(); len(told) != 0 {
 		t.Fatalf("told the owner about a guess: %q", told)
 	}
-	if list, err := h.store.ListThreads(t.Context(), 10); err != nil || len(list) != 0 {
-		t.Fatalf("answered what may have been for somebody else: %+v %v", list, err)
+	if list := everyThread(t, h); len(list) != 0 {
+		t.Fatalf("answered what may have been for somebody else: %+v", list)
 	}
 	if why := h.FeishuStatus(t.Context()).Nameless; !strings.Contains(why, "分不清群里 @ 的是不是它") {
 		t.Fatalf("the page says %q", why)
@@ -527,11 +527,7 @@ func larkEvent(id, chat, kind, sender, text, mentioned, name string) string {
 func TestFeishuGroupAnswersOnlyWhenItIsMentioned(t *testing.T) {
 	started := func(t *testing.T, h *Hub) (prompts []string) {
 		t.Helper()
-		threads, err := h.store.ListThreads(t.Context(), 10)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, th := range threads {
+		for _, th := range everyThread(t, h) {
 			for _, m := range messagesIn(t, h, th.ID) {
 				if m.SenderType == "user" {
 					prompts = append(prompts, m.Content)

@@ -998,13 +998,16 @@ func ownerDesk(t *testing.T) (*Hub, *stopDevice) {
 	return h, mac
 }
 
-func threadCount(t *testing.T, h *Hub) int {
+func threadCount(t *testing.T, h *Hub) int { t.Helper(); return len(everyThread(t, h)) }
+
+// everyThread has those of groups among them, which nobody sees unless he asks.
+func everyThread(t *testing.T, h *Hub) []domain.Thread {
 	t.Helper()
-	list, err := h.store.ListThreads(t.Context(), 100)
+	page, err := h.store.ListThreadPage(t.Context(), store.ThreadFilter{Groups: store.GroupsToo, Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return len(list)
+	return page.Threads
 }
 
 func TestStopCommandStopsTheWork(t *testing.T) {
