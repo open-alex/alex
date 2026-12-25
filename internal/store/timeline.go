@@ -1,0 +1,316 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// Spot is where a message stands among all of them: Row grows in the order they came.
+type Spot struct {
+	Row      int64
+	ID       domain.MessageID
+	ThreadID domain.ThreadID
+	At       time.Time
+}
+
+// shownKinds are the senders whose messages the timeline may show. What an
+// executor was told, and what it did in between, are not among them.
+const shownKinds = `(m.sender_type='user' AND m.sender_id<>'handoff' OR m.sender_type='assistant'
+ OR m.sender_type='system' AND (m.sender_id IN ('hub-receipt','hub-news','hub-interrupted') OR m.content LIKE '[error%'))`
+
+// SpotsBefore goes back from one message to the ones that came before it, the latest
+// first. Zero stands for the end. Those of other people are left out.
+func (s *Store) SpotsBefore(ctx context.Context, row int64, limit int) ([]Spot, error) {
+	if row == 0 {
+		row = math.MaxInt64
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT m.rowid,m.id,m.thread_id,m.created_at FROM messages m CROSS JOIN threads t ON t.id=m.thread_id CROSS JOIN chats c ON c.id=t.chat_id
+ WHERE m.rowid<? AND m.recalled=0 AND `+shownKinds+` AND c.trust_domain NOT LIKE 'ext:%' ORDER BY m.rowid DESC LIMIT ?`, row, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Spot
+	for rows.Next() {
+		var one Spot
+		var at string
+		if err = rows.Scan(&one.Row, &one.ID, &one.ThreadID, &at); err != nil {
+			return nil, err
+		}
+		one.At = parseTime(at)
+		out = append(out, one)
+	}
+	return out, rows.Err()
+}
+
+// Talk is a conversation as the timeline goes through it.
+type Talk struct {
+	domain.Thread
+	Lines []TalkLine
+	Turns []TalkTurn
+}
+
+// TalkLine is a message without its text.
+type TalkLine struct {
+	Spot
+	Session  domain.SessionID
+	Kind, By string
+	Key      string // what its sender calls it
+	Half     bool   // the answer broke off
+	Broke    bool   // it tells what went wrong
+	Gone     bool   // taken back, taken elsewhere by the owner, or shown in another conversation
+	Word     string // the entry, if the owner is proved to have said it
+	Who      string // said it, see noteSpeaker
+	Domain   bool   // on the page he opens from outside
+	Told     string // what Alex answered that is no message of the conversation
+}
+
+// TalkTurn is one time an executor was asked, the earliest first.
+type TalkTurn struct {
+	ID       string
+	Input    domain.MessageID // the sentence that began it
+	Reply    domain.MessageID
+	Delivery string
+	Ended    time.Time          // unless it still goes on
+	Heard    []domain.MessageID // what else it was told
+}
+
+const fromDomainKey = "from-domain:"
+
+// MarkFromDomain keeps that a sentence came from the owner's page opened from outside.
+func (s *Store) MarkFromDomain(ctx context.Context, id domain.MessageID) error {
+	return s.SetSystemState(ctx, fromDomainKey+string(id), "1")
+}
+
+const toldKey = "told:"
+
+// MarkTold keeps what the owner was told about a sentence, where his conversation
+// says it in another way: that it stopped something, or that he took its turn over
+// in a terminal.
+func (s *Store) MarkTold(ctx context.Context, id domain.MessageID, text string) error {
+	return s.SetSystemState(ctx, toldKey+string(id), text)
+}
+
+const repeatedKey = "repeats:"
+
+// MarkRepeated is for a sentence that stands in several conversations because it
+// was about all of them. The timeline shows it once, with the one answer it got.
+func (s *Store) MarkRepeated(ctx context.Context, id domain.MessageID) error {
+	if id == "" {
+		return nil
+	}
+	return s.SetSystemState(ctx, repeatedKey+string(id), "1")
+}
+
+// Talks reads the conversations a page of the timeline touches. A run of a schedule
+// is only one of them if the owner said something there.
+func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.ThreadID]*Talk, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	threads, err := s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads WHERE id IN (SELECT value FROM json_each(?))
+ AND (chat_id NOT IN (SELECT id FROM chats WHERE channel='trigger') OR EXISTS(SELECT 1 FROM messages WHERE thread_id=threads.id AND sender_type='user' AND sender_id IN ('web','feishu')))`, string(list))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[domain.ThreadID]*Talk, len(threads))
+	ids = ids[:0:0]
+	for _, th := range threads {
+		out[th.ID], ids = &Talk{Thread: th}, append(ids, th.ID)
+	}
+	if list, err = json.Marshal(ids); err != nil || len(ids) == 0 {
+		return out, err
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT m.rowid,m.id,m.thread_id,m.created_at,m.session_id,m.sender_type,m.sender_id,m.external_msg_id,m.unfinished,m.sender_type='system' AND m.content LIKE '[error%',
+ m.recalled OR m.sender_type='user' AND m.external_msg_id<>'' AND EXISTS(SELECT 1 FROM routes r WHERE r.message_key=m.external_msg_id AND r.moved_to<>'')
+  OR m.sender_type='user' AND EXISTS(SELECT 1 FROM system_state WHERE key='`+repeatedKey+`'||m.id),
+ CASE m.sender_type WHEN 'user' THEN coalesce((SELECT value FROM system_state WHERE key='owner-word:'||m.id),'') ELSE '' END,
+ CASE m.sender_type WHEN 'user' THEN coalesce((SELECT value FROM system_state WHERE key='said-by:'||m.id),'') ELSE '' END,
+ m.sender_type='user' AND EXISTS(SELECT 1 FROM system_state WHERE key='`+fromDomainKey+`'||m.id),
+ CASE m.sender_type WHEN 'user' THEN coalesce((SELECT value FROM system_state WHERE key='`+toldKey+`'||m.id),'') ELSE '' END
+ FROM messages m WHERE m.thread_id IN (SELECT value FROM json_each(?)) AND (`+shownKinds+` OR m.sender_id='hub-control') ORDER BY m.rowid`, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var l TalkLine
+		var at string
+		if err = rows.Scan(&l.Row, &l.ID, &l.ThreadID, &at, &l.Session, &l.Kind, &l.By, &l.Key, &l.Half, &l.Broke, &l.Gone, &l.Word, &l.Who, &l.Domain, &l.Told); err != nil {
+			return nil, err
+		}
+		l.At = parseTime(at)
+		l.Word, _, _ = strings.Cut(l.Word, " ") // his account goes with it
+		talk := out[l.ThreadID]
+		talk.Lines = append(talk.Lines, l)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, s.talkTurns(ctx, string(list), out)
+}
+
+func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.ThreadID]*Talk) error {
+	rows, err := s.reader.QueryContext(ctx, `SELECT i.id,s.thread_id,coalesce(json_extract(i.item,'$.input_message_id'),''),coalesce(json_extract(i.item,'$.reply_message_id'),''),i.delivery,i.updated_at
+ FROM sessions s JOIN instructions i ON i.session_id=s.id WHERE s.thread_id IN (SELECT value FROM json_each(?)) ORDER BY i.rowid`, list)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	at := map[string]*TalkTurn{}
+	for rows.Next() {
+		var t TalkTurn
+		var tid domain.ThreadID
+		var at string
+		if err = rows.Scan(&t.ID, &tid, &t.Input, &t.Reply, &t.Delivery, &at); err != nil {
+			return err
+		}
+		t.Ended = parseTime(at)
+		talk := out[tid]
+		talk.Turns = append(talk.Turns, t)
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for _, talk := range out {
+		for i := range talk.Turns {
+			at[talk.Turns[i].ID] = &talk.Turns[i]
+		}
+	}
+	heard, err := s.reader.QueryContext(ctx, `SELECT json_extract(item,'$.turn'),json_extract(item,'$.message') FROM instructions
+ WHERE mission_id='' AND source='followup' AND status='sent' AND json_extract(item,'$.thread_id') IN (SELECT value FROM json_each(?)) ORDER BY rowid`, list)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = heard.Close() }()
+	for heard.Next() {
+		var turn string
+		var msg domain.MessageID
+		if err = heard.Scan(&turn, &msg); err != nil {
+			return err
+		}
+		if t := at[turn]; t != nil && t.Input != msg {
+			t.Heard = append(t.Heard, msg)
+		}
+	}
+	return heard.Err()
+}
+
+// TimeOfRow is when the message at a place of the timeline came.
+func (s *Store) TimeOfRow(ctx context.Context, row int64) (time.Time, error) {
+	var at string
+	err := s.reader.QueryRowContext(ctx, `SELECT coalesce((SELECT created_at FROM messages WHERE rowid>=? ORDER BY rowid LIMIT 1),'')`, row).Scan(&at)
+	return parseTime(at), err
+}
+
+// Words reads what messages say, of each up to so many letters. Zero is all of it.
+func (s *Store) Words(ctx context.Context, ids []domain.MessageID, most int) (map[domain.MessageID]domain.Message, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,thread_id,session_id,sender_type,CASE ?2 WHEN 0 THEN content ELSE substr(content,1,?2) END,coalesce(attachments_json,'[]'),recalled,truncated,transcript_ref,created_at
+ FROM messages WHERE id IN (SELECT value FROM json_each(?1))`, string(list), most)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make(map[domain.MessageID]domain.Message, len(ids))
+	for rows.Next() {
+		var m domain.Message
+		var files, at string
+		if err = rows.Scan(&m.ID, &m.ThreadID, &m.SessionID, &m.SenderType, &m.Content, &files, &m.Recalled, &m.Truncated, &m.TranscriptRef, &at); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(files), &m.Attachments)
+		if m.CreatedAt = parseTime(at); m.SenderType == "user" {
+			m.Content = publicMessageText(m.Content)
+		}
+		out[m.ID] = m
+	}
+	return out, rows.Err()
+}
+
+// BotsOf tells which bot took in the sentences of these numbers, if it was not
+// Alex itself.
+func (s *Store) BotsOf(ctx context.Context, keys []string) (map[string]string, error) {
+	list, err := json.Marshal(keys)
+	if err != nil || len(keys) == 0 {
+		return nil, err
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT k.value,json_extract(o.payload_json,'$.bot_scope') FROM json_each(?) k JOIN outbox o ON o.idempotency_key='feishu-reply-'||k.value
+ WHERE json_extract(o.payload_json,'$.bot_scope')<>''`, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]string{}
+	for rows.Next() {
+		var key, scope string
+		if err = rows.Scan(&key, &scope); err != nil {
+			return nil, err
+		}
+		out[key] = scope
+	}
+	return out, rows.Err()
+}
+
+// Stretch is when something was done for an answer in a conversation.
+type Stretch struct {
+	Answer domain.MessageID `json:"answer"`
+	Thread domain.ThreadID  `json:"thread"`
+	From   string           `json:"from"`
+	To     string           `json:"to"`
+}
+
+func NewStretch(answer domain.MessageID, thread domain.ThreadID, from, to time.Time) Stretch {
+	return Stretch{answer, thread, strings.TrimSuffix(dueTime(from), "Z"), strings.TrimSuffix(dueTime(to), "Z")}
+}
+
+// startedWithin compares times that are written with more or fewer digits, and
+// lets the index do most of it.
+const startedWithin = `(started_at>=%[1]s AND started_at<=%[2]s||'~' AND rtrim(started_at,'Z')>=%[1]s AND rtrim(started_at,'Z')<=%[2]s)`
+
+// StepsIn counts what was done in each stretch.
+func (s *Store) StepsIn(ctx context.Context, list []Stretch) (map[domain.MessageID]int, error) {
+	raw, err := json.Marshal(list)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT value->>'$.answer',(SELECT count(*) FROM tool_runs WHERE thread_id=k.value->>'$.thread' AND `+
+		fmt.Sprintf(startedWithin, `(k.value->>'$.from')`, `(k.value->>'$.to')`)+`) FROM json_each(?) k`, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[domain.MessageID]int{}
+	for rows.Next() {
+		var id domain.MessageID
+		var n int
+		if err = rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
+// StepsFor lists what was done in a stretch, and what helpers still did for the
+// answer after that.
+func (s *Store) StepsFor(ctx context.Context, in Stretch, most int) ([]domain.ToolRun, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,session_id,thread_id,message_id,kind,tool,target,input_preview,output_preview,status,duration_ms,started_at,completed_at,COALESCE(progress_before,''),progress_before IS NULL
+ FROM (SELECT rowid AS ordinal,* FROM tool_runs WHERE thread_id=?3 AND (message_id=?4 OR `+fmt.Sprintf(startedWithin, "?1", "?2")+`) ORDER BY rtrim(started_at,'Z') DESC,rowid DESC LIMIT ?5) ORDER BY rtrim(started_at,'Z'),ordinal`,
+		in.From, in.To, in.Thread, in.Answer, most)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanToolRuns(rows)
+}

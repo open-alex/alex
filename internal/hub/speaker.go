@@ -19,6 +19,7 @@ type speaker struct {
 	Name  string `json:"name,omitempty"`  // theOwner, itself, or somebody else: "cli", "principal:ops", "feishu", "model"
 	Helps bool   `json:"helps,omitempty"` // a model that is carrying out what the owner said
 	Token bool   `json:"token,omitempty"` // showed a token of his own, which no model has
+	Away  bool   `json:"away,omitempty"`  // the owner, on the page he opens from outside
 
 	unsure string // what to tell the owner where it could be him and nobody can say
 }
@@ -106,6 +107,9 @@ func noteSpeaker(ctx context.Context, h *Hub, req SendRequest, id domain.Message
 		by = req.by
 	}
 	_ = h.store.MarkSaidBy(ctx, id, by.Name)
+	if req.by.Away && req.feishuRoute == nil {
+		_ = h.store.MarkFromDomain(ctx, id)
+	}
 }
 
 // fromFeishu is who writes there. binding is empty unless it is the owner in his

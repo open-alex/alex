@@ -414,9 +414,10 @@ func leftAlone(ctx context.Context, h *Hub, others []domain.ThreadID) string {
 
 // stopNamed keeps the command in the conversation it stops.
 func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, others []domain.ThreadID) (SendResult, error) {
-	res, _, err := stopOne(ctx, h, req, tid, others)
+	res, words, err := stopOne(ctx, h, req, tid, others)
 	if err == nil {
 		res.StatusText += schedulesStand(ctx, h)
+		err = h.store.MarkTold(ctx, words, res.StatusText)
 	}
 	return res, err
 }

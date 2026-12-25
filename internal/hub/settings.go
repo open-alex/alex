@@ -368,6 +368,7 @@ func (h *Hub) identifyWebRequest(r *http.Request, req *SendRequest) {
 		}
 	}
 	req.by = fromRequest(h, r, req.ownerBinding)
+	req.by.Away = req.ownerBinding == webOwner && !localWeb(r)
 }
 
 func (h *Hub) localProfileAllowed(ctx context.Context, th domain.Thread) bool {

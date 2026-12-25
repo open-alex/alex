@@ -169,38 +169,43 @@ func (h *Hub) BuildThreadExtras(ctx context.Context, sess domain.Session) Thread
 	var runs []ToolRunSummary
 	if dbRuns, err := h.store.ListToolRunsByThread(ctx, sess.ThreadID, 200); err == nil && len(dbRuns) > 0 {
 		h.restorePublicProgress(ctx, dbRuns)
-		runs = make([]ToolRunSummary, 0, len(dbRuns))
-		for _, r := range dbRuns {
-			lbl := protocol.HumanizeTool(r.Tool)
-			s := ToolRunSummary{
-				SessionID:      string(r.SessionID),
-				ProgressBefore: r.ProgressBefore,
-				ID:             r.ID,
-				MessageID:      string(r.MessageID),
-				Kind:           r.Kind,
-				Tool:           r.Tool,
-				DisplayName:    lbl.DisplayName,
-				IsInternal:     lbl.IsInternal,
-				Target:         r.Target,
-				Path:           r.Target,
-				InputPreview:   r.InputPreview,
-				OutputPreview:  r.OutputPreview,
-				Output:         r.OutputPreview,
-				Status:         r.Status,
-				DurationMS:     r.DurationMS,
-			}
-			if !r.StartedAt.IsZero() {
-				s.StartedAt = r.StartedAt.UTC().Format("2006-01-02T15:04:05.000Z07:00")
-			}
-			if r.CompletedAt != nil && !r.CompletedAt.IsZero() {
-				s.CompletedAt = r.CompletedAt.UTC().Format("2006-01-02T15:04:05.000Z07:00")
-			}
-			runs = append(runs, s)
-		}
+		runs = toolRunsShown(dbRuns)
 	} else {
 		runs = listToolRuns(sess.ID)
 	}
 	return ThreadExtras{ToolRuns: runs}
+}
+
+func toolRunsShown(list []domain.ToolRun) []ToolRunSummary {
+	runs := make([]ToolRunSummary, 0, len(list))
+	for _, r := range list {
+		lbl := protocol.HumanizeTool(r.Tool)
+		s := ToolRunSummary{
+			SessionID:      string(r.SessionID),
+			ProgressBefore: r.ProgressBefore,
+			ID:             r.ID,
+			MessageID:      string(r.MessageID),
+			Kind:           r.Kind,
+			Tool:           r.Tool,
+			DisplayName:    lbl.DisplayName,
+			IsInternal:     lbl.IsInternal,
+			Target:         r.Target,
+			Path:           r.Target,
+			InputPreview:   r.InputPreview,
+			OutputPreview:  r.OutputPreview,
+			Output:         r.OutputPreview,
+			Status:         r.Status,
+			DurationMS:     r.DurationMS,
+		}
+		if !r.StartedAt.IsZero() {
+			s.StartedAt = r.StartedAt.UTC().Format("2006-01-02T15:04:05.000Z07:00")
+		}
+		if r.CompletedAt != nil && !r.CompletedAt.IsZero() {
+			s.CompletedAt = r.CompletedAt.UTC().Format("2006-01-02T15:04:05.000Z07:00")
+		}
+		runs = append(runs, s)
+	}
+	return runs
 }
 
 // HandleSessionWorktreeDiff serves GET /api/v1/sessions/{id}/worktree/diff.

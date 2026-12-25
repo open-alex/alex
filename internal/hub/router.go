@@ -545,7 +545,8 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 			copied.feishuRoute = &routes[i]
 		}
 		all.Go(func() {
-			one, _, err := stopOne(ctx, h, copied, id, nil)
+			one, words, err := stopOne(ctx, h, copied, id, nil)
+			_ = h.store.MarkRepeated(ctx, words)
 			if failures[i] = err; err != nil {
 				one.StatusText = say.T("有一件%s", err.Error())
 			}
