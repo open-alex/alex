@@ -27,7 +27,8 @@ const (
 )
 
 // claim is what a sentence can lead to only once. One sentence may well ask for
-// several schedules. The same time written in another way is the same one.
+// several schedules, write down or call off several pieces of work. The same time written in
+// another way is the same one.
 func (c *ownerCall) claim() string {
 	switch q := c.q; q.Action {
 	case "schedule":
@@ -42,6 +43,15 @@ func (c *ownerCall) claim() string {
 		return q.Action + ":" + domain.ComputeHash(q.What, q.At, strconv.FormatInt(q.Seconds, 10), strings.Join(strings.Fields(q.Cron), " "), q.Zone, strings.TrimSpace(q.Then))[:16]
 	case "cancel_schedule":
 		return q.Action + ":" + string(q.Schedule)
+	case "later":
+		return q.Action + ":" + domain.ComputeHash(strings.TrimSpace(q.Goal))[:16]
+	case "cancel_wait", "take_over":
+		if q.Everything {
+			return q.Action + ":all"
+		}
+		if q.Mission != "" {
+			return q.Action + ":" + string(q.Mission)
+		}
 	}
 	return c.q.Action
 }

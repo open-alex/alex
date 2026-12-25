@@ -308,6 +308,27 @@ func (s *Store) LastSaidSession(ctx context.Context, threadID domain.ThreadID) (
 	return s.GetSession(ctx, id)
 }
 
+// ThreadsWithCopies are the conversations that still have a directory of their own, the
+// one he used last first. What he has put away stays away.
+func (s *Store) ThreadsWithCopies(ctx context.Context) (out []domain.Thread, err error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,title,updated_at FROM threads t WHERE archived_at='' AND EXISTS(SELECT 1 FROM sessions WHERE thread_id=t.id AND worktree_path<>'')
+ ORDER BY rtrim(updated_at,'Z') DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var th domain.Thread
+		var at string
+		if err = rows.Scan(&th.ID, &th.Title, &at); err != nil {
+			return nil, err
+		}
+		th.UpdatedAt, _ = time.Parse(time.RFC3339Nano, at)
+		out = append(out, th)
+	}
+	return out, rows.Err()
+}
+
 // CopiesOfThread returns, for each directory of its own that a conversation still
 // has, the last session that worked there, the latest one first.
 func (s *Store) CopiesOfThread(ctx context.Context, threadID domain.ThreadID) (out []domain.Session, err error) {

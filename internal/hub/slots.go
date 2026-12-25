@@ -206,6 +206,18 @@ func (m *SlotManager) place(node domain.NodeID, sid domain.SessionID) (n int, he
 	return i + 1, m.hasRoom(node, m.on(node).queue[i].Background)
 }
 
+// taken tells whether a turn that wants a directory to itself would wait for another.
+func (m *SlotManager) taken(node domain.NodeID, key string, sid domain.SessionID) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, held := range m.on(node).writers {
+		if held == key && id != sid {
+			return true
+		}
+	}
+	return false
+}
+
 // behind counts the tasks that cannot start because sid still owns their directory.
 func (m *SlotManager) behind(node domain.NodeID, sid domain.SessionID) (n int) {
 	m.mu.Lock()

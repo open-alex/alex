@@ -222,6 +222,7 @@ type ownerRequestArgs struct {
 	Then        string           `json:"then"`
 	AnswerOnly  bool             `json:"answer_only"`
 	Times       int              `json:"times"`
+	Everything  bool             `json:"everything"`
 
 	What       string           `json:"what"`
 	Cron       string           `json:"cron"`
@@ -252,7 +253,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, say.Errorf("参数不对：%w", err)
 	}
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
-		"goal": c.goal, "check": c.check, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
+		"goal": c.goal, "later": c.later, "check": c.check, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
 		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
 		"schedule": c.schedule, "cancel_schedule": c.cancelSchedule, tellWhenDone: c.tellDone,
 	}[c.q.Action]
@@ -273,7 +274,10 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		c.turn, claim = turn, "wait."+turn.Command
 		act = func(ctx context.Context) (store.OwnerRequest, error) { return c.renew(ctx, due) }
 	}
-	if c.turn.Entry == "" || formerAccounts(ctx, h, c.turn) || !again && sess.PermissionMode == domain.PermPlan {
+	if c.turn.Entry != "" { // it may read only this once, and what he sets up is not for this once
+		c.sess.PermissionMode = asLeft(ctx, h, sess)
+	}
+	if c.turn.Entry == "" || formerAccounts(ctx, h, c.turn) || !again && c.sess.PermissionMode == domain.PermPlan {
 		return nil, errNotOwner
 	}
 	if act == nil {
@@ -507,6 +511,59 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 		c.th.MissionID = m.ID
 	}
 	return c.taken(ctx, goal, milestones, current, still)
+}
+
+// later writes down what he wants done another time, as the page does for a goal that he
+// adds there. It is a goal of its own even where this conversation has one, and nobody
+// begins with it until he says so.
+func (c *ownerCall) later(ctx context.Context) (store.OwnerRequest, error) {
+	var none store.OwnerRequest
+	goal := strings.TrimSpace(c.q.Goal)
+	if goal == "" || len(goal) > 6000 {
+		return none, say.Errorf("请用 goal 写明要做到什么")
+	}
+	project, hosted, err := c.project(ctx, true)
+	if err != nil {
+		return none, err
+	}
+	var at store.ProjectFolder
+	var where []string
+	if dir := c.sess.CWD; !hosted && filepath.IsAbs(dir) {
+		var leads bool
+		if project.ID, leads, err = projectAt(ctx, c.h, c.sess.NodeID, dir); err != nil {
+			return none, err
+		}
+		if !leads { // nothing else tells later which directory he meant
+			at = store.ProjectFolder{NodeID: c.sess.NodeID, Path: dir}
+			where = []string{say.T("在设备 %s 的目录 %s 里做", nameOfDevice(ctx, c.h, at.NodeID), dir)}
+		}
+	}
+	m, rev, err := c.h.store.CreateMissionAt(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, where, c.milestones(), project.ID, at)
+	if err != nil {
+		return none, err
+	}
+	c.h.bus.Publish("mission.updated", map[string]any{"mission_id": m.ID, "revision_no": rev.RevisionNo})
+	return store.OwnerRequest{Mission: m.ID, Receipt: say.T("记下了，还没开工：「%s」。要开始时说一声，或者打开%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
+}
+
+// projectAt is the project a directory belongs to, hosted or not, and whether work for
+// it is done there without anybody saying so. It is not if there is more than one
+// repository to choose from.
+func projectAt(ctx context.Context, h *Hub, node domain.NodeID, dir string) (id string, leads bool, err error) {
+	projects, err := h.store.ListProjects(ctx)
+	var all []store.HostedProject
+	for _, p := range projects {
+		for _, f := range p.Folders {
+			all = append(all, store.HostedProject{ID: p.ID, ProjectPolicy: store.ProjectPolicy{NodeID: f.NodeID, Repository: f.Path}})
+		}
+	}
+	at, found := store.MatchProject(all, node, []string{dir})
+	if !found {
+		return "", false, err
+	}
+	p := projects[slices.IndexFunc(projects, func(p store.Project) bool { return p.ID == at.ID })]
+	one := p.Folders[0]
+	return p.ID, !slices.ContainsFunc(p.Folders[1:], func(f store.ProjectFolder) bool { return f.RepositoryID == "" || f.RepositoryID != one.RepositoryID }), nil
 }
 
 // taken has the running turn work for the goal of its conversation from now on.

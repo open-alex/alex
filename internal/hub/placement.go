@@ -96,6 +96,9 @@ func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
 		if err != nil {
 			return nil, err
 		}
+		if w.CWD != "" && may.has(w.Node) {
+			return whoHas(ctx, h, anyOf([]domain.NodeID{w.Node}), w.CWD)
+		}
 		id = w.ProjectID
 	}
 	if id == "" && req.Repository != nil && may == nil {

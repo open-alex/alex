@@ -31,6 +31,7 @@ type MissionInstructRequest struct {
 	RequestID   string             `json:"request_id,omitempty"`
 	ownerEntry  string             // where the owner said it, if they did
 	others      bool               // somebody else says it under a goal of the owner's
+	afterCut    bool               // the last turn broke off with its device
 	Instruction string             `json:"instruction"`
 	Goal        string             `json:"goal,omitempty"`
 	Constraints []string           `json:"constraints,omitempty"`
@@ -177,7 +178,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		h.missionMu.Unlock()
 		return MissionInstructResult{}, err
 	}
-	if (req.ownerEntry != "" || req.AuthorID == handoverAuthor && brokeOff(c)) && controlHeld(h, c) {
+	if (req.ownerEntry != "" || req.AuthorID == handoverAuthor && brokeOff(c, req.afterCut)) && controlHeld(h, c) {
 		// An explicit owner instruction supersedes a wait or a stalled
 		// attempt, and what he handed over goes on where it broke off. Cancel the old condition and queue its replacement in
 		// one transaction, retaining the caller's idempotency key.
@@ -536,6 +537,9 @@ func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domai
 	if err != nil {
 		return err
 	}
+	if status == "done" {
+		markForOwner(ctx, h, mid, id)
+	}
 	h.publishMissionOutcome(mid, id, status == "failed", count, paused, reason)
 	return nil
 }
@@ -679,23 +683,32 @@ func (h *Hub) reviewRun(ctx context.Context, mid domain.MissionID, id string) er
 		if it.ID != id || it.Status != "needs_review" {
 			continue
 		}
-		if !it.Restored && it.NodeID != "" && it.SessionID != "" {
-			if !h.nodes.confirmsIdle(it.NodeID, it.SessionID) && !lost(ctx, h, it.NodeID, time.Time{}, deviceGone) {
-				return say.Errorf("设备仍在执行或尚未重连，请等待设备对账")
-			}
-			sess, e := h.store.GetSession(ctx, it.SessionID)
-			if e != nil {
-				return e
-			}
-			if sess.Status == domain.SessionRunning || sess.Status == domain.SessionStarting || sess.Status == domain.SessionWaitingApproval {
-				if !h.reconcileSingleOrphan(ctx, sess, orphanOnReturn) {
-					return say.Errorf("无法释放原会话")
-				}
-			}
+		if err := surelyOver(ctx, h, it); err != nil {
+			return err
 		}
 		return h.store.ReviewMissionRun(ctx, mid, id)
 	}
 	return say.Errorf("该执行已处理或不需要核对")
+}
+
+// surelyOver tells why a run nobody knows the outcome of may still be going on.
+func surelyOver(ctx context.Context, h *Hub, it store.MissionMailboxItem) error {
+	if it.Restored || it.NodeID == "" || it.SessionID == "" {
+		return nil
+	}
+	if !h.nodes.confirmsIdle(it.NodeID, it.SessionID) && !lost(ctx, h, it.NodeID, time.Time{}, deviceGone) {
+		return say.Errorf("设备仍在执行或尚未重连，请等待设备对账")
+	}
+	sess, err := h.store.GetSession(ctx, it.SessionID)
+	if err != nil {
+		return err
+	}
+	if sess.Status == domain.SessionRunning || sess.Status == domain.SessionStarting || sess.Status == domain.SessionWaitingApproval {
+		if !h.reconcileSingleOrphan(ctx, sess, orphanOnReturn) {
+			return say.Errorf("无法释放原会话")
+		}
+	}
+	return nil
 }
 
 // The user owns the instruction once. Later wakeups and automatic repairs

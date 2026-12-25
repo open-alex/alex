@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 // handsOver is the owner handing over all that is open, and Alex beginning with it.
@@ -48,11 +49,11 @@ func TestWhatIsHandedOverGoesOnInItsFiles(t *testing.T) {
 			tid, mid, turn := s.goal("把标题改短", "标题改短")
 			s.edit("title.go", "2")
 			s.ends(turn, "failed")
-			if c := s.control(mid); !brokeOff(c) || !controlHeld(s.h, c) {
+			if c := s.control(mid); !brokeOff(c, false) || !controlHeld(s.h, c) {
 				t.Fatalf("%+v", c)
 			}
 			id, step := s.handsOver()
-			if step == nil || threadOf(t, s.h, step.cmd) != tid || step.cmd.PermissionMode != domain.PermDefault || step.cmd.ObserveRepo != hostedRepo || !strings.Contains(step.cmd.UserPrompt, "还有 1 个文件改了没提交：title.go。") {
+			if step == nil || threadOf(t, s.h, step.cmd) != tid || step.cmd.PermissionMode != domain.PermAuto || step.cmd.ObserveRepo != hostedRepo || !strings.Contains(step.cmd.UserPrompt, "还有 1 个文件改了没提交：title.go。") {
 				t.Fatalf("%+v", step)
 			}
 			s.edit("title.go", "3")
@@ -105,20 +106,68 @@ func TestASmallThingThatWasHandedOverIsNotClosedByHim(t *testing.T) {
 	}
 }
 
-// What was made in a copy is not in his directory.
+// What was made in a copy is not in his directory. A copy in which nothing was changed is
+// not worth a word, neither to him nor to the model.
 func TestAHandoverSaysWhatIsInACopy(t *testing.T) {
-	d := newOpenDesk(t)
-	tid := d.broken("整理值班手册", map[string]string{"cwd": "/work/repo"})
-	if _, err := d.h.store.Writer().ExecContext(t.Context(), `UPDATE sessions SET worktree_path='/copies/1' WHERE thread_id=?`, tid); err != nil {
-		t.Fatal(err)
+	const there, unsure = "改动在副本里，还没放回你的目录", "在副本里做的"
+	for _, tc := range []struct {
+		how           string
+		before, after []string
+		first, last   string // what the model is told, and he
+	}{
+		{"改了", []string{}, []string{"/copies/1"}, "", there},
+		{"没有改", []string{}, []string{}, "", ""},
+		{"上一轮就改了", []string{"/copies/1"}, []string{"/copies/1"}, there, there},
+		{"设备看不了", nil, nil, "在副本里做的，现在看不到有没有改动", "在副本里做的，现在看不到有没有改动"},
+	} {
+		t.Run(tc.how, func(t *testing.T) {
+			d := newOpenDesk(t)
+			if tc.before != nil {
+				d.finds(tc.before...)
+			}
+			tid := d.broken("整理值班手册", map[string]string{"cwd": "/work/repo"})
+			d.sets(`UPDATE sessions SET worktree_path='/copies/1' WHERE thread_id=?`, tid)
+			id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+			step := d.carries()
+			if step.Copy != "/copies/1" || !strings.Contains(step.UserPrompt, tc.first) || tc.first == "" && strings.Contains(step.UserPrompt, "副本") {
+				t.Fatalf("%+v", step)
+			}
+			if tc.after != nil {
+				d.finds(tc.after...)
+			}
+			d.finishes(step, "写好了。")
+			receipt := d.over(id)
+			if !strings.Contains(receipt, "写好了。") || !strings.Contains(receipt, tc.last) || tc.last == "" && (strings.Contains(receipt, there) || strings.Contains(receipt, unsure)) {
+				t.Fatal(receipt)
+			}
+			d.stands(id, "整理值班手册", "answered", tc.last)
+			// It is asked about once. The page and whatever else looks at the list go by that.
+			asked := d.mac.count(protocol.MethodTurnChanges)
+			d.list(id)
+			d.rests()
+			if n := d.mac.count(protocol.MethodTurnChanges); n != asked {
+				t.Fatalf("the device was asked %d times more", n-asked)
+			}
+		})
 	}
-	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
-	step := d.carries()
-	if step.Copy != "/copies/1" {
+}
+
+// So does what broke off with its device. Nobody saw who changed what there, so the
+// files stay for him to look at, however well it goes on.
+func TestWhatBrokeOffWithItsDeviceGoesOnInItsFiles(t *testing.T) {
+	s := newSite(t)
+	tid, mid, turn := s.goal("把标题改短", "标题改短")
+	s.edit("title.go", "2")
+	s.loses(turn)
+	s.wants(mid, "等你", "review", "分不清 title.go 是谁改的")
+	id, step := s.handsOver()
+	if step == nil || threadOf(t, s.h, step.cmd) != tid || !strings.Contains(step.cmd.UserPrompt, "设备断开或者重启了") || !strings.Contains(step.cmd.UserPrompt, "title.go") {
 		t.Fatalf("%+v", step)
 	}
-	d.finishes(step, "写好了。")
-	if receipt := d.over(id); !strings.Contains(receipt, "写好了。 · 改动在副本里，还没放回你的目录") {
-		t.Fatal(receipt)
+	s.edit("title.go", "3")
+	s.checks("passed")
+	s.ends(step, "done")
+	if text := s.receipt(id); !strings.Contains(text, "title.go") || len(s.left()) == 0 {
+		t.Fatal(text, s.left())
 	}
 }

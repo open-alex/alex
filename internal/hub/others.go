@@ -19,6 +19,7 @@ import (
 // reading is what a turn of theirs leaves the owner's conversation with when he
 // goes on, and why it may only read, where it may not do more.
 type reading struct {
+	busy bool // for this sentence alone, see readsMeanwhile
 	why  string
 	left domain.PermissionMode // what he left it with
 	his  domain.SessionID      // the session he goes on in

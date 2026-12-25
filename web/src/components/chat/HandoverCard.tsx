@@ -17,7 +17,8 @@ const color: Record<string, string> = {
   unknown: "var(--danger)",
 };
 
-/** Everything the owner handed over, how it stands by now, and the way to stop it. */
+/** Everything the owner handed over, how it stands by now, and the way to stop it. Once it is
+ *  over the receipt says it all, and only what he is still asked about stays. */
 export function HandoverCard({ id, list, repeated, stopping, onStop, onError }: {
   id: string;
   list: Handover;
@@ -34,15 +35,18 @@ export function HandoverCard({ id, list, repeated, stopping, onStop, onError }: 
     onSettled: () => qc.invalidateQueries({ queryKey: ["thread", id] }),
   });
   const going = list.state === "going";
+  const over = list.state === "ended";
+  const items = over ? list.items.filter((row) => row.state === "ask") : list.items;
+  if (over && items.length === 0) return null;
   const groups: HandoverRow[][] = [];
-  for (const row of list.items) {
+  for (const row of items) {
     if (groups.at(-1)?.[0].state === row.state) groups.at(-1)!.push(row);
     else groups.push([row]);
   }
   const title = {
     going: t`正在接着做没完成的`,
     ending: t`正在收尾`,
-    ended: list.note ? t`已经收尾` : t`没完成的过了一遍`,
+    ended: t`放了很久的这些，还做不做`,
     moved: t`换到另一条对话接着做`,
     list: t`交接清单 · 最新进度`,
   }[list.state];
@@ -55,7 +59,7 @@ export function HandoverCard({ id, list, repeated, stopping, onStop, onError }: 
             <Link href={"/c/" + list.moved_to.id} className="text-[12px] text-[var(--working-fg)] underline underline-offset-2">
               {list.moved_to.title}
             </Link>
-          ) : list.note && (
+          ) : list.note && !over && (
             <p role="status" className="mt-0.5 text-[12px] tabular-nums text-[var(--ink-2)]">{list.note}</p>
           )}
         </div>
@@ -65,8 +69,7 @@ export function HandoverCard({ id, list, repeated, stopping, onStop, onError }: 
         )}
       </div>
       {groups.length > 0 && (
-        // What came of it is in the receipt above. This says how it stands by now.
-        <details className="group/list mt-2" open={list.state !== "ended" && !repeated}>
+        <details className="group/list mt-2" open={over || !repeated}>
           <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[var(--ink-2)] [&::-webkit-details-marker]:hidden">
             <ChevronRight className="size-3.5 shrink-0 text-[var(--ink-3)] transition-transform group-open/list:rotate-90" strokeWidth={1.75} />
             {groups.map(([first, ...more]) => (

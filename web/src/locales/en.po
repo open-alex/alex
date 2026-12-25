@@ -4408,10 +4408,6 @@ msgstr "Condition met"
 msgid "已纠正，旧版仅供追溯"
 msgstr "Corrected; the old version is kept for reference only"
 
-#: src/components/chat/HandoverCard.tsx
-msgid "已经收尾"
-msgstr "Wrapped up"
-
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "已经有一台叫「{name}」的设备在线，换个名字"
 msgstr "A device called “{name}” is already online. Choose another name"
@@ -5448,6 +5444,10 @@ msgid "接着说"
 msgstr "Continue in chat"
 
 #: src/pages/ChatPage.tsx
+msgid "接着说，不用等这些做完…"
+msgstr "Go on, no need to wait for these…"
+
+#: src/pages/ChatPage.tsx
 msgid "接着说，它马上就能听到…"
 msgstr "Go on, it hears you right away…"
 
@@ -5775,6 +5775,10 @@ msgstr "Enter manually instead"
 #: src/components/Meet.tsx
 msgid "改这一条：{0}"
 msgstr "Edit: {0}"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "放了很久的这些，还做不做"
+msgstr "Left for a long time. Still wanted?"
 
 #: src/components/chat/CopyNotice.tsx
 #: src/components/chat/WorktreeDrawer.tsx
@@ -7210,10 +7214,6 @@ msgstr "No model set"
 #: src/shell/Shell.tsx
 msgid "没填账号"
 msgstr "No account entered"
-
-#: src/components/chat/HandoverCard.tsx
-msgid "没完成的过了一遍"
-msgstr "Went through what was unfinished"
 
 #: src/pages/FeishuAccess.tsx
 msgid "没打开，@ 它没有反应"
