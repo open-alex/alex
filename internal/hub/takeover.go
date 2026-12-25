@@ -87,7 +87,7 @@ func whyNoNote(ctx context.Context, h *Hub, from domain.Session, private string)
 	if err != nil {
 		return "", err
 	}
-	if _, forget, err := whyOutdated(ctx, h, from, revision); err != nil {
+	if forget, err := mustForget(ctx, h, from, revision); err != nil {
 		return "", err
 	} else if forget {
 		return say.T("做的时候有记忆或个人档案被删掉，做过哪些步骤不能再转告别的执行器"), nil
