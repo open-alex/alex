@@ -224,7 +224,7 @@ func (idx *Index) ForgottenAt(ctx context.Context) (time.Time, error) {
 
 // NoteForgotten counts what was removed elsewhere as forgotten here too.
 func (idx *Index) NoteForgotten(ctx context.Context) error {
-	_, err := idx.writer.ExecContext(ctx, "INSERT OR REPLACE INTO sag2_generation VALUES (2,strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
+	_, err := idx.writer.ExecContext(ctx, "INSERT OR REPLACE INTO sag2_generation VALUES (1,hex(randomblob(16))),(2,strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
 	return err
 }
 
