@@ -82,7 +82,7 @@ func RegisteredMCPTools() []ToolPolicy {
 			Tier:               TierRead,
 			DefaultAction:      ActionAllow,
 			RequiresScopeCheck: false,
-			Description:        "Fetch recent external IM messages live (never persisted to Hub DB) with trust_origin=external and coverage.",
+			Description:        "Fetch recent external IM messages live (never persisted to Hub DB) with trust_origin=external and coverage. What colleagues ask in groups and what was answered there is kept from you. When he asks for it (今天群里问了什么, 有没有没答上的), tell him where he reads it on the web: 对话 → 群里的, and what waits for his word under 等你 on the first page.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"chat_id"},
