@@ -366,7 +366,8 @@ func TestHeSaysSoWhileTheModelIsAsked(t *testing.T) {
 			s.checks("passed")
 			s.settle()
 			s.wants(mid, "等你", "review", why)
-			if asked != 2 || s.begins() != 0 {
+			times := map[string]int{"wait": 3, "breaks": 2}[verdict] // kept back, and more was said: did he let it go?
+			if asked != times || s.begins() != 0 {
 				t.Fatalf("问了 %d 次，让设备提交了 %d 次", asked, s.begins())
 			}
 		})
