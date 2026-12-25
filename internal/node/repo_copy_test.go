@@ -307,7 +307,7 @@ func revision(t *testing.T, repo string) string {
 }
 
 // ALEX_COPY_REPO=/path/to/checkout tells how long a real one takes.
-func TestRepoCopyTime(t *testing.T) {
+func TestLiveRepoCopyTime(t *testing.T) {
 	repo := os.Getenv("ALEX_COPY_REPO")
 	if repo == "" {
 		t.Skip("needs a repository")
