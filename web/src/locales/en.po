@@ -10812,10 +10812,6 @@ msgstr "Other conversations worked in this directory meanwhile. Some of the file
 msgid "这条对话在一份副本里做"
 msgstr "This conversation works in a copy"
 
-#: src/components/chat/CopyNotice.tsx
-msgid "这条对话在一份副本里做，现在没有要放回去的改动"
-msgstr "This conversation works in a copy. There is nothing to put back now"
-
 #: src/pages/ChatPage.tsx
 msgid "这条对话在终端里继续"
 msgstr "This conversation goes on in a terminal"

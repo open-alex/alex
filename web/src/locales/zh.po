@@ -10812,10 +10812,6 @@ msgstr "这期间别的对话也在这个目录里做事，下面可能混着它
 msgid "这条对话在一份副本里做"
 msgstr "这条对话在一份副本里做"
 
-#: src/components/chat/CopyNotice.tsx
-msgid "这条对话在一份副本里做，现在没有要放回去的改动"
-msgstr "这条对话在一份副本里做，现在没有要放回去的改动"
-
 #: src/pages/ChatPage.tsx
 msgid "这条对话在终端里继续"
 msgstr "这条对话在终端里继续"

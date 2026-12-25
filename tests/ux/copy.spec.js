@@ -325,7 +325,35 @@ test("放回去过一次、有一个没放成：让它接着改完再放一次�
 });
 
 for (const width of [390, 1440])
-  test(width + "px 副本里的改动你的目录里都有了：写明没有要放回去的，旁边就能把副本丢掉", async ({ page, api, repo }) => {
+  test(width + "px 在副本里只问了一句，输入框上面不写副本的事，打开时也不闪一下；接着改了文件才写", async ({ page, api, repo }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await guard(api, repo.path);
+    const { thread_id } = await api("chat/send", { prompt: "这个项目是做什么的", harness: "cc", cwd: repo.path });
+    await page.addInitScript(() => {
+      window.noticed = 0;
+      new MutationObserver(() => { if (document.querySelector("[data-copy-notice]")) window.noticed++; }).observe(document, { childList: true, subtree: true });
+    });
+    await expect.poll(async () => (await api("threads/" + thread_id)).session.Status).toBe("completed");
+    await open(page, thread_id);
+    await expect(place(page)).toHaveText("todo-cli 的副本");
+    await expect(page.getByTitle("打开代码改动标签页")).toBeVisible();
+    await page.waitForTimeout(1000);
+    expect(await page.evaluate(() => window.noticed), "一帧都没出现过").toBe(0);
+    await noScroll(page);
+    await capture(page, "asked-only-" + width);
+    await say(page, "版本号改到 0.4.0");
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(2);
+    await expect(inCopy(page)).toContainText("改在一份副本里，还没放回你的目录");
+    await expect(inCopy(page)).toContainText("1 个文件 · 你的目录 " + repo.path);
+    await expect(button(inCopy(page), "放回去")).toBeEnabled();
+    await capture(page, "then-changed-" + width);
+    await say(page, "这样改有什么影响");
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(3);
+    await expect(inCopy(page), "没放回去之前，再问一句也还写着").toContainText("改在一份副本里，还没放回你的目录");
+  });
+
+for (const width of [390, 1440])
+  test(width + "px 副本里的改动你的目录里都有了：输入框上面不再写，打开代码改动就能把副本丢掉", async ({ page, api, repo }) => {
     await page.setViewportSize({ width, height: 900 });
     const other = await guard(api, repo.path);
     const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
@@ -333,12 +361,13 @@ for (const width of [390, 1440])
     await leaves(api, other);
     await repo.write("package.json", text("0.4.0"));
     await page.reload();
-    await expect(inCopy(page)).toContainText("这条对话在一份副本里做，现在没有要放回去的改动");
-    await expect(button(inCopy(page), "放回去")).toHaveCount(0);
+    await expect(place(page), "还在副本里做，页脚写着").toHaveText("todo-cli 的副本");
+    await page.getByTitle("打开代码改动标签页").click();
+    await expect(panelOf(page)).toContainText("没有要放回去的改动");
+    await expect(inCopy(page)).toHaveCount(0);
     await noScroll(page);
     await capture(page, "nothing-left-" + width);
-    await button(inCopy(page), "丢掉副本").click();
-    await expect(panelOf(page)).toContainText("没有要放回去的改动");
+    await button(panelOf(page), "丢掉副本").click();
     await expect(button(panelOf(page), "放回去")).toHaveCount(0);
     await capture(page, "nothing-left-discard-" + width);
     await button(panelOf(page), "确认丢掉").click();
