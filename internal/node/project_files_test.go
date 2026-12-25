@@ -298,7 +298,7 @@ func TestTheDeviceSaysWhoCommittedAFile(t *testing.T) {
 	git("add", "c.go")
 	git("commit", "-qm", "his own")
 	q := changeNow(t, d, repo)
-	q.Paths = []string{"a.go", "b.go"}
+	q.Paths, q.Title = []string{"a.go", "b.go"}, "把计算挪到自己的文件，不是 job_00000000000000000000000000\n第二行"
 	for _, q.Step = range []string{"check", "integrate"} {
 		if r := jobEnds(t, d, q); r.Status != "passed" {
 			t.Fatalf("%+v", r)
@@ -309,6 +309,59 @@ func TestTheDeviceSaysWhoCommittedAFile(t *testing.T) {
 	got, err := d.lookAt(t.Context(), repo, "", base)
 	if want := map[string]string{"a.go": q.ID, "b.go": "", "c.go": ""}; err != nil || !maps.Equal(got.Files.Later, want) {
 		t.Fatalf("%v %v", got.Files, err)
+	}
+	// Before 2026-12-25 the job was in the first line and nothing else was said.
+	put(t, repo, "d.go", "package check\n\n// more\n")
+	const old = "job_01MAMZMAVG3GYS075XKX0F7VDC"
+	git("add", "d.go")
+	git("-c", "user.name=Alex", "-c", "user.email="+ownAddress, "commit", "-qm", "Apply verified project changes ("+old+")")
+	if got, err = d.lookAt(t.Context(), repo, "", base); err != nil || got.Files.Later["d.go"] != old || got.Files.Later["a.go"] != q.ID {
+		t.Fatalf("%v %v", got.Files, err)
+	}
+	recent, err := d.projectProbe(t.Context(), protocol.ProjectProbe{Repository: repo, Kind: protocol.ProbeRecent})
+	if want := []string{"more of his", "把计算挪到自己的文件，不是 job_00000000000000000000000000 第二行", "his own", "baseline"}; err != nil || !slices.Equal(recent.Recent, want) {
+		t.Fatalf("%q %v", recent.Recent, err)
+	}
+}
+
+// A commit is the owner's, made by Alex. It says what was changed, and which job that
+// was comes last. Without a name of his Alex signs for both.
+func TestACommitSaysWhoseItIsAndWhatFor(t *testing.T) {
+	const alex = "Alex <" + ownAddress + ">"
+	for name, c := range map[string]struct {
+		user, email, title string
+		author, subject    string
+	}{
+		"他有署名":    {"Qi Fan", "qi@home.example", "按钮改大", "Qi Fan <qi@home.example>", "按钮改大"},
+		"只有名字":    {"Qi Fan", "", "按钮改大", alex, "按钮改大"},
+		"没有署名":    {"", "", "按钮改大", alex, "按钮改大"},
+		"旧版的 Hub": {"Qi Fan", "qi@home.example", "", "Qi Fan <qi@home.example>", "Apply verified project changes"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			none := filepath.Join(t.TempDir(), "none") // what this machine is set to is not his here
+			t.Setenv("GIT_CONFIG_GLOBAL", none)
+			t.Setenv("GIT_CONFIG_SYSTEM", none)
+			d, repo := testCheckRepo(t)
+			d.grant.AcceptanceTests = ""
+			for key, value := range map[string]string{"user.name": c.user, "user.email": c.email} {
+				_, _ = gitRun(t.Context(), repo, "config", "--unset", key)
+				if value != "" {
+					sh(t, repo, "git config "+key+" '"+value+"'")
+				}
+			}
+			put(t, repo, "a.go", "package check\n")
+			q := changeNow(t, d, repo)
+			q.Title = c.title
+			for _, q.Step = range []string{"check", "integrate"} {
+				if r := jobEnds(t, d, q); r.Status != "passed" {
+					t.Fatalf("%+v", r)
+				}
+			}
+			got, err := gitRun(t.Context(), repo, "log", "-1", "--format=%an <%ae>%n%cn <%ce>%n%B")
+			if want := c.author + "\n" + alex + "\n" + c.subject + "\n\nAlex-Job: " + q.ID; err != nil || strings.TrimSpace(got) != want {
+				t.Fatalf("%q, want %q (%v)", got, want, err)
+			}
+		})
 	}
 }
 
@@ -390,9 +443,18 @@ func TestACheckAsksBeforeItTakesMoreThanAnEdit(t *testing.T) {
 	git("add", "keep.go")
 	put(t, repo, "keep.go", "package check\n\n// first\n// second\n")
 
+	if err := os.Symlink("result.go", filepath.Join(repo, "also.go")); err != nil {
+		t.Fatal(err)
+	}
 	r := jobEnds(t, d, changeNow(t, d, repo))
-	if r.Status != "review" || !slices.Equal(r.Ask, []string{"old.go"}) {
-		t.Fatalf("a deletion went by: %+v", r)
+	if r.Status != "review" || !slices.Equal(r.Ask, []string{"old.go", "also.go"}) || !r.Named || r.Summary != "删掉了 old.go；also.go 是个链接，不是普通文件" {
+		t.Fatalf("a deletion and a link went by: %+v", r)
+	}
+	if err := os.Remove(filepath.Join(repo, "also.go")); err != nil {
+		t.Fatal(err)
+	}
+	if r = jobEnds(t, d, changeNow(t, d, repo)); r.Summary != "删掉了 old.go" {
+		t.Fatalf("it says %q", r.Summary)
 	}
 	r = jobEnds(t, d, changeNow(t, d, repo, "old.go"))
 	if r.Status != "review" || !slices.Equal(r.Ask, []string{"keep.go"}) {

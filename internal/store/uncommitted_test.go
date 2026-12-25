@@ -82,6 +82,43 @@ func TestSeeingWhatLiesInACheckout(t *testing.T) {
 	}
 }
 
+// Each file is asked about for a reason of its own, and it keeps that as long as he has
+// not answered.
+func TestWhyAFileIsAskedAbout(t *testing.T) {
+	type files = protocol.ProjectFiles
+	is := func(pairs string) map[string]string {
+		m := map[string]string{}
+		for _, p := range list(pairs) {
+			name, what, _ := strings.Cut(p, "=")
+			m[name] = what
+		}
+		return m
+	}
+	var c MissionControl
+	for _, step := range []struct {
+		name   string
+		found  files
+		unsure bool
+		want   string
+	}{
+		{"动手之前就有", files{Head: "c0", Found: list("a"), FoundAs: is("a=0"), Made: list("a b"), Left: list("a b"), LeftAs: is("a=1 b=1")}, false, "a=found"},
+		{"没人在跑时又写了", files{Head: "c0", Found: list("a b"), Left: list("a b"), LeftAs: is("a=1 b=2")}, false, "a=found b=later"},
+		{"没从头看到尾", files{Head: "c0", Found: list("a b"), Made: list("d"), Left: list("a b d"), LeftAs: is("a=1 b=2 d=1"), FoundAs: is("a=1 b=2")}, true, "a=found b=later d="},
+		{"自己提交了又写", files{Head: "c1", Found: list("a"), Left: list("a b d"), LeftAs: is("a=1 b=2 d=1"), Taken: list("d")}, false, "a=found b=later d=taken"},
+		{"还只暂存了一部分", files{Head: "c1", Found: list("a b"), Made: list("e"), Left: list("a b d e"), LeftAs: is("a=1 b=2 d=1 e=1"), FoundAs: is("a=1 b=2 d=1"), Staged: list("e")}, false, "a=found b=later d=taken e=staged"},
+	} {
+		step.found.Branch = "main"
+		c.See("mac", protocol.ProjectReport{Files: &step.found, Change: &protocol.ProjectChange{Repository: "/r", Branch: "main", Base: "c0", Before: "t0", After: "t2"}}, step.unsure)
+		var got []string
+		for _, name := range c.Uncommitted.Ask {
+			got = append(got, name+"="+string(c.Uncommitted.Doubts[name]))
+		}
+		if strings.Join(got, " ") != step.want {
+			t.Fatalf("%s: %v, want %s", step.name, got, step.want)
+		}
+	}
+}
+
 // An older device only names trees. A change of the goal's own is told from
 // somebody else's by the tree its last turn left behind.
 func TestSeeingOnlyTrees(t *testing.T) {

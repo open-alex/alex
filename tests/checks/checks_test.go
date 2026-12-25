@@ -109,6 +109,38 @@ func TestGoTestsReportWhatDidNotEnd(t *testing.T) {
 	}
 }
 
+// What is dealt out over several machines is run by one of them, and by no other.
+func TestGoTestsAreDealtOutOnce(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "go.mod"), "module example.test/m\n\ngo 1.24\n")
+	write(t, filepath.Join(dir, "internal/hub/a_test.go"), "package hub\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\nfunc TestB(t *testing.T) { t.Fail() }\nfunc TestC(t *testing.T) {}\nfunc TestD(t *testing.T) {}\nfunc TestE(t *testing.T) {}\n")
+	write(t, filepath.Join(dir, "internal/other/a_test.go"), "package other\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {}\n")
+	flow := read(t, "../../.github/workflows/ci.yml")
+	parts := regexp.MustCompile(`part: \[(.+)\]`).FindStringSubmatch(flow)
+	if parts == nil {
+		t.Fatal("the workflow deals out nothing")
+	}
+	ran := map[string]int{}
+	for part := range strings.SplitSeq(parts[1], ", ") {
+		out := t.TempDir()
+		said, _ := bash(t, dir, `bash "$TESTS" $PART | python3 "$GATES" "$OUT" --part`,
+			"TESTS="+script(t, "ux/go-tests.sh"), "GATES="+script(t, "ux/gates.py"), "OUT="+out, "PART="+part, "ALEX_HUB_PROCESSES=2")
+		events, bad := read(t, out, "go-events.jsonl"), false
+		for _, one := range regexp.MustCompile(`"Action": ?"(?:pass|fail)".*"Test": ?"(Test[A-F])"`).FindAllStringSubmatch(events, -1) {
+			ran[one[1]]++
+			bad = bad || one[1] == "TestB"
+		}
+		if failed := receiptIn(t, out).Failed; slices.Contains(failed, "TestB") != bad || !bad && len(failed) > 0 {
+			t.Errorf("%s failed with %v\n%s", part, failed, said)
+		}
+	}
+	for _, name := range []string{"TestA", "TestB", "TestC", "TestD", "TestE", "TestF"} {
+		if ran[name] != 1 {
+			t.Errorf("%s ran %d times", name, ran[name])
+		}
+	}
+}
+
 // Whatever comes in between the events, there is a receipt, and it says so.
 func TestGatesReportWhatTheyCannotRead(t *testing.T) {
 	for _, line := range []string{"go: no space left on device", `"Action"`, `{"Action":"listed"}`, "cut off \xe4\xb8"} {

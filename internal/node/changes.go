@@ -67,12 +67,12 @@ func (j *Journal) worktree(ctx context.Context, sid domain.SessionID) (rec Workt
 // with. It fails if somebody is at that already.
 func enter(ctx context.Context, dirs ...string) (string, func(), error) {
 	for _, dir := range dirs {
-		if !isDir(dir) {
+		if !isOwnDir(dir) {
 			continue
 		}
 		release, err := gitDir{root: dir}.hold(ctx, syscall.LOCK_SH)
 		switch {
-		case err == nil && isDir(dir):
+		case err == nil && isOwnDir(dir):
 			return dir, release, nil
 		case err == nil: // it went just now
 			release()
@@ -86,12 +86,12 @@ func enter(ctx context.Context, dirs ...string) (string, func(), error) {
 }
 
 // changesBegin remembers what the checkout looked like before a turn.
-func (d *Daemon) changesBegin(ctx context.Context, sid domain.SessionID, root string) error {
+func (d *Daemon) changesBegin(ctx context.Context, sid domain.SessionID, root string, theirs ...Change) error {
 	if err := d.arrive(ctx, sid, root); err != nil {
 		return err
 	}
 	g, n := asTheyAre(ctx, root)
-	n.Why = cmp.Or(n.Why, g.unfinished(ctx))
+	n.Why, n.Theirs = cmp.Or(n.Why, g.unfinished(ctx)), theirs
 	g.index = d.turnIndex(sid)
 	if err := os.MkdirAll(filepath.Dir(g.index), 0o700); err != nil {
 		return err
@@ -145,6 +145,10 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID, late bool
 	if err != nil {
 		return err
 	}
+	if n.Met, err = d.meets(ctx, sid, n.Theirs); err != nil {
+		Log.Printf("%q still takes for apart what %s has put together: %v", d.cfg.NodeName, sid, err)
+	}
+	_ = os.RemoveAll(d.theirs(sid))
 	was, err := g.run(ctx, "rev-parse", c.running+"^{tree}")
 	if err != nil {
 		return err
@@ -192,7 +196,7 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID, late bool
 // lastTurn finds what is noted of a conversation's work on this device, and the
 // directory of its own if it still has one.
 func (d *Daemon) lastTurn(ctx context.Context, sid domain.SessionID) (c turnChanges, own WorktreeRecord, running bool, err error) {
-	if rec, err := d.journal.worktree(ctx, sid); err == nil && isDir(rec.WorktreePath) {
+	if rec, err := d.journal.worktree(ctx, sid); err == nil && isOwnDir(rec.WorktreePath) {
 		own = rec
 	}
 	d.mu.Lock()
@@ -202,7 +206,7 @@ func (d *Daemon) lastTurn(ctx context.Context, sid domain.SessionID) (c turnChan
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return c, own, running, err
 	}
-	if own.WorktreePath == "" && !isDir(c.root) && protocol.IsWithinScopeRoots(c.root, []string{d.cfg.NodeDir}) {
+	if own.WorktreePath == "" && !isOwnDir(c.root) && protocol.IsWithinScopeRoots(c.root, []string{d.cfg.NodeDir}) {
 		c = turnChanges{} // merged or cleaned away since
 	}
 	where := cmp.Or(own.RepoRoot, c.root)

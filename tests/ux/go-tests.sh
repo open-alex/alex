@@ -6,12 +6,13 @@
 #                      tests are dealt out over a few processes. Even so a small
 #                      machine needs more than go test's ten minutes, which are there
 #                      to end a test that hangs, not to say how many there may be.
+#   go-tests.sh hub 1/2    every second test of it, for one of two machines
 #   go-tests.sh rest   all other packages
 # It first names every test there is, whichever part runs, so that gates.py finds
 # out about one that nobody ran.
 set -uo pipefail
-part=${1:-all}
-case $part in all | hub | rest) ;; *) echo "usage: go-tests.sh [hub|rest]" >&2; exit 2 ;; esac
+part=${1:-all} share=${2:-1/1}
+case $part:$share in all:1/1 | rest:1/1 | hub:[1-9]/[1-9]) ;; *) echo "usage: go-tests.sh [hub [1/2]|rest]" >&2; exit 2 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 hub=$(go list ./internal/hub)
 work=$(mktemp -d "${TMPDIR:-/tmp}/alex-go.XXXXXXXX")
@@ -32,7 +33,8 @@ if [[ $part != rest ]]; then
   parts=${ALEX_HUB_PROCESSES:-$(($(getconf _NPROCESSORS_ONLN) + 1))}
   ((parts <= 5)) || parts=5
   cd internal/hub || exit 1
-  "$work/hub.test" -test.list . | grep -E '^(Test|Example|Fuzz)' >"$work/names"
+  "$work/hub.test" -test.list . | grep -E '^(Test|Example|Fuzz)' |
+    awk -v n="${share#*/}" -v i="${share%/*}" 'NR % n == i % n' >"$work/names"
   [[ -s "$work/names" ]] || broken "$hub"
   for ((i = 0; i < parts; i++)); do
     names=$(awk -v n="$parts" -v i="$i" 'NR % n == i' "$work/names" | paste -sd'|' -)
@@ -45,5 +47,5 @@ for pid in "${running[@]}"; do wait "$pid" || status=1; done
 cat "$work"/out.*
 # A test of this part without a result counts as failed: its process died, or
 # nobody started it.
-cat "$work"/out.* | python3 "$here/go-names.py" missing "$work/listed" "$part" "$hub" || status=1
+cat "$work"/out.* | python3 "$here/go-names.py" missing "$work/listed" "$part" "$hub" ${2:+"$work/names"} || status=1
 exit "$status"

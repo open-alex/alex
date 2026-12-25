@@ -1,6 +1,11 @@
 {
  "about": "为测试写的句子，不是任何人的原话。want 里的结果都算对。try 为真的 20 句用在「模型」页的“试一下”。",
  "worlds": {
+  "有一条开头一样的": {"open": "", "just": {"in": "T1"}, "talks": [
+   {"id": "T1", "title": "账本新增 total 命令", "status": "正在跑 10 秒", "last_user": "新开一个对话：加一个 total 命令，打印所有账目的总和，要有测试", "last_assistant": ""},
+   {"id": "T2", "title": "修复 month 跨年统计", "status": "3 分钟前答完", "last_user": "检查并提交", "last_assistant": "已安排检查。"},
+   {"id": "T3", "title": "把前面没做完的都做掉吧", "status": "3 小时前答完", "last_user": "把前面没做完的都做掉吧", "last_assistant": "过了一遍，做了一轮、等你看的有 2 件。要接着做哪件，说一声。"}
+  ]},
   "多件在跑": {"just": {"in": "T2"}, "open": "", "talks": [
    {"id": "T1", "title": "统计支付服务的慢查询", "status": "正在跑 6 分钟", "last_user": "查一下支付服务这周的慢查询，按耗时排", "last_assistant": "在读慢日志，已经看了三天的"},
    {"id": "T2", "title": "整理本周周报", "status": "正在跑 2 分钟", "last_user": "把这周的进展写成周报", "last_assistant": "正在收集提交记录"},
@@ -189,6 +194,10 @@
   ]}
  },
  "cases": [
+  {"world": "有一条开头一样的", "say": "新开一个对话：加一个 del 命令，按行号删掉一笔账，要有测试", "want": ["say_new"]},
+  {"world": "有一条开头一样的", "say": "新开一个对话：加一个 total 命令，打印所有账目的总和，要有测试", "want": ["say_new"]},
+  {"world": "有一条开头一样的", "say": "空账本的时候 total 要输出 0.00", "want": ["say_T1"]},
+  {"world": "有一条开头一样的", "say": "上次都做掉的那批里，值班手册那件先别做了", "want": ["say_T3"]},
   {"world": "只有一件在跑", "say": "停一下", "want": ["stop_T1"], "try": true},
   {"world": "只有一件在跑", "say": "不用做了", "want": ["stop_T1"], "try": true},
   {"world": "只有一件在跑", "say": "先别跑了，我改主意了", "want": ["stop_T1"]},
@@ -614,6 +623,51 @@
    {"world": "两件同一类", "say": "写这周的周报", "want": ["none"]},
    {"world": "两件同一类", "say": "导出一份通讯录给我", "want": ["none"]},
    {"world": "两件同一类", "say": "把这句翻成英文：明天放假", "want": ["none"]}
+  ]
+ },
+ "itself": {
+  "about": "只看一句话：它自己有没有说清该去哪。apart 是明说要另开一条对话，rest 是把没做完的全都交出来接着做，none 是都没说。",
+  "cases": [
+   {"say": "新开一个对话：加一个 del 命令，按行号删掉一笔账，要有测试", "want": ["apart"]},
+   {"say": "另开一个对话说，周末去哪儿玩", "want": ["apart"]},
+   {"say": "开个新会话，帮我查下快递到哪了", "want": ["apart"]},
+   {"say": "这个单独开一条聊：发票怎么报", "want": ["apart"]},
+   {"say": "换个新话题吧，讲讲量子计算", "want": ["apart"]},
+   {"say": "别接着刚才的，重新起一个对话，写首诗", "want": ["apart"]},
+   {"say": "new chat: summarize this week's commits", "want": ["apart"]},
+   {"say": "新起一个，看看磁盘还剩多少", "want": ["apart"]},
+   {"say": "在新的对话里做：把 README 翻成英文", "want": ["apart"]},
+   {"say": "这件事另外开一条，跟上面那个分开", "want": ["apart"]},
+   {"say": "帮我开一个新的线程，专门跟进房租合同", "want": ["apart"]},
+   {"say": "没完成的都做掉吧", "want": ["rest"]},
+   {"say": "把手头没收尾的全接过去，一件件往下推", "want": ["rest"]},
+   {"say": "剩下没办完的你都帮我继续，我去睡了", "want": ["rest"]},
+   {"say": "以前那个对话太长了，新开一个接着说合同的事", "want": ["apart"]},
+   {"say": "加一个 del 命令，按行号删掉一笔账，要有测试", "want": ["none"]},
+   {"say": "帮我查下快递到哪了", "want": ["none"]},
+   {"say": "周末去哪儿玩", "want": ["none"]},
+   {"say": "给网页加一个「新对话」按钮", "want": ["none"]},
+   {"say": "新对话按钮点了没反应，修一下", "want": ["none"]},
+   {"say": "历史会话太多了，加个搜索框", "want": ["none"]},
+   {"say": "微信里怎么开一个新的群聊", "want": ["none"]},
+   {"say": "新开的那家面馆叫什么来着", "want": ["none"]},
+   {"say": "新建一个文件 notes.md，写三行", "want": ["none"]},
+   {"say": "开一个新分支再改", "want": ["none"]},
+   {"say": "把会话过期时间改成七天", "want": ["none"]},
+   {"say": "没完成的有哪些", "want": ["none"]},
+   {"say": "这件没做完的接着做完", "want": ["none"]},
+   {"say": "继续", "want": ["none"]},
+   {"say": "再加一条测试", "want": ["none"]},
+   {"say": "刚才新开的那个对话做到哪了", "want": ["none"]},
+   {"say": "写一篇关于开始新话题的技巧", "want": ["none"]},
+   {"say": "另外，金额不许是负数", "want": ["none"]},
+   {"say": "另起一行写作者", "want": ["none"]},
+   {"say": "换个说法", "want": ["none"]},
+   {"say": "把第二部分单独拆成一个函数", "want": ["none"]},
+   {"say": "停", "want": ["none"]},
+   {"say": "不要新开对话，就在这儿说", "want": ["none"]},
+   {"say": "话题标签加一个颜色", "want": ["none"]},
+   {"say": "讲讲 Slack 的 thread 是怎么设计的", "want": ["none"]}
   ]
  },
  "halts": {

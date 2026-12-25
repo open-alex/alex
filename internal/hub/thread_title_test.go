@@ -196,6 +196,67 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 	}
 }
 
+// What Alex opened for a change in a conversation goes by the first words there, and
+// gets the name of the conversation with it. What comes later there is about something
+// else, and goes by its commit. A goal that he set keeps its own.
+func TestASmallThingGoesByTheNameOfItsConversation(t *testing.T) {
+	const said, name = "新开一个对话：把登录按钮改大一点", "登录按钮加高"
+	s := newSite(t)
+	asked := make(chan string, 9)
+	s.mu.Lock()
+	s.small = func(prompt string) string {
+		if strings.Contains(prompt, "git 提交说明") {
+			return `{"title":"标题收成一行"}`
+		}
+		if !strings.Contains(prompt, "起个标题") {
+			return ""
+		}
+		asked <- prompt
+		return `{"title":"` + name + `"}`
+	}
+	s.mu.Unlock()
+	called := func(tid domain.ThreadID) (string, string) {
+		th, err := s.h.store.GetThread(t.Context(), tid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _, _ := s.h.store.GetMission(t.Context(), th.MissionID)
+		return th.Title, m.Title
+	}
+	tid, _, his := s.goal(said, said)
+	s.edit("title.go", "2")
+	s.ends(his, "done")
+	small := atHome(t, s.h, said, nil).ThreadID
+	s.settle()
+	turn := s.running()
+	s.edit("login.go", "2")
+	s.ends(turn, "done")
+	for range 100 {
+		if a, b := called(small); a == name && b == name {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if a, b := called(small); a != name || b != name {
+		t.Errorf("对话叫「%s」，事项叫「%s」", a, b)
+	}
+	s.checks("passed")
+	s.settle()
+	_, turn = s.says(small, "再把标题改短一点", nil)
+	s.edit("title.go", "短")
+	s.ends(turn, "done")
+	s.settle()
+	if a, b := called(small); a != name || b != "标题收成一行" {
+		t.Errorf("接着改的：对话叫「%s」，事项叫「%s」", a, b)
+	}
+	if a, b := called(tid); a != said || b != said {
+		t.Errorf("他定的目标：对话叫「%s」，事项叫「%s」", a, b)
+	}
+	if len(asked) != 1 {
+		t.Errorf("问了 %d 次", len(asked))
+	}
+}
+
 // He pastes a log and asks at the end of it. What is asked must reach whoever
 // makes the title, whichever of his sentences it stands in. The name of a file
 // must not, for it tells more than a title needs.

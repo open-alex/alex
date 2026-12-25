@@ -50,6 +50,7 @@ type TurnUndone struct {
 	Removed   []string `json:"removed,omitempty"`   // were not there before it
 	Kept      []string `json:"kept,omitempty"`      // neither, but Git was not to see them
 	Committed bool     `json:"committed,omitempty"` // the changes are in a commit, which stays
+	InCommit  []string `json:"in_commit,omitempty"` // which of them
 	Done      bool     `json:"done,omitempty"`
 
 	Aside      string `json:"aside,omitempty"`

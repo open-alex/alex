@@ -148,6 +148,9 @@ func cameBack(res node.WorktreeMergeResult) string {
 	if len(res.Both) > 0 {
 		said = append(said, say.T("%s 两边都改过，改的不是同一处，已经合到一起", namesOf(res.Both)))
 	}
+	if len(res.Merged) > 0 {
+		said = append(said, say.T("%s 两边改过同一处，放进去的是这条对话处理好的版本", namesOf(res.Merged)))
+	}
 	said = append(said, stayed(res)...)
 	if res.Commits > 0 {
 		said = append(said, say.T("副本里的 %d 个提交只带回了内容，没有带提交记录", res.Commits))

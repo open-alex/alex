@@ -9,6 +9,8 @@ const after = before.replace("return 1 ", "return 42 ");
 // Edits the checkout itself, the way Claude does, and commits nothing.
 const claude = `#!/bin/sh
 [ "$1" = --version ] && exit 0
+# Small questions: nothing is kept back from being committed, and there is no name for it.
+case "$*" in *--no-session-persistence*) echo '{"type":"result","subtype":"success","result":"{\\"choice\\":\\"commit\\",\\"sure\\":0.95}"}'; exit 0 ;; esac
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
 case "$*" in *改第一行*) sed 's/return 1 /return 42 /' calc.go > calc.tmp && mv calc.tmp calc.go; echo 说明 > 说明.md ;;
 *出报告*) mkdir -p out && echo 日志 > out/log.txt; echo 报告 > 报告.md ;; esac
@@ -313,5 +315,13 @@ test.describe("项目绑定的仓库", () => {
     expect(await repo.read("calc.go")).toBe(before);
     await expect(panel).toContainText("那次提交还在");
     expect(repo.git("rev-parse", "HEAD")).toBe(committed);
+    await page.getByRole("tab", { name: "对话", exact: true }).click();
+    const card = page.getByRole("region", { name: "这件事等你决定" });
+    await expect(card).toContainText("撤销改回来的 calc.go、说明.md 还没有检查和提交。", { timeout: 30_000 });
+    await expect(card.getByText("没提交的文件 · 2")).toBeVisible();
+    await capture(page, "undone-to-commit");
+    await button(card, "检查并提交").click();
+    await expect.poll(() => repo.git("rev-parse", "HEAD"), { timeout: 60_000 }).not.toBe(committed);
+    expect(repo.git("diff", "--stat", start, "HEAD")).toBe("");
   });
 });

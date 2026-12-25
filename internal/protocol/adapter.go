@@ -31,11 +31,21 @@ func (g *WorkspaceGrant) ClaudeEdits() string {
 	return g.Checkout
 }
 
+// OwnCopy is a copy of a repository that Alex has made for one conversation, by the
+// records of the device: no path tells it by its looks.
+type OwnCopy struct {
+	Dir string
+	Of  string // the owner's checkout, which is not to be written to from there
+
+	Index string // of the copy alone, if it is known, though it is among what is Git's in Of
+}
+
 type AdapterStartRequest struct {
 	OneShot        bool   // answers once from the prompt alone: no tools, nothing kept
 	OnlyTool       string // the turn may use this tool of Alex and nothing else
 	ChatNetwork    bool
 	Grant          *WorkspaceGrant
+	Copy           *OwnCopy // what the turn works in, if it is one
 	SessionID      domain.SessionID
 	Harness        domain.HarnessKind
 	Model          string
@@ -52,6 +62,10 @@ type AdapterStartRequest struct {
 	CleanEnv       []string
 }
 
+// TierUnreviewed is why a turn asks the owner although it was to go by itself:
+// nothing answered for the reviewer of the program's auto mode.
+const TierUnreviewed = "unreviewed"
+
 type AdapterEvent struct {
 	SessionID      domain.SessionID
 	Kind           string // "started", "delta", "message", "tool_started", "tool_completed", "activity", "approval", "usage", "compacted", "completed", "error"
@@ -63,6 +77,7 @@ type AdapterEvent struct {
 	CLISessionID   string
 	CLIResumeCmd   string
 	PermissionMode domain.PermissionMode // of "started": what the program says it works with, empty if it does not say
+	PermissionWhy  string                // and why it is not the tier asked for, if the device knows
 	ToolCallID     string
 	ToolKind       string // "command", "file", "mcp", "search", "thinking"
 	ToolName       string

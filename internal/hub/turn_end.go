@@ -150,9 +150,6 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	if st == domain.SessionCompleted && savedPrompt.extensionOwner && savedPrompt.recognition != nil {
 		go h.finishRecognition(context.WithoutCancel(ctx), th, *savedPrompt.recognition, savedPrompt.proposalKey)
 	}
-	if st == domain.SessionCompleted && h.verifiedOwner(ctx, savedPrompt.ownerBinding) {
-		go nameThread(context.WithoutCancel(ctx), h, th.ID)
-	}
 	if savedPrompt.extensionOwner {
 		_ = h.hooks(ctx, "Stop", toolFinal)
 	}
@@ -192,6 +189,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	}
 	if err := noteChange(ctx, h, th, sess, command, how, ev.Payload); err != nil {
 		return err
+	}
+	if st == domain.SessionCompleted && h.verifiedOwner(ctx, savedPrompt.ownerBinding) { // what was opened for the change goes by the same name
+		go nameThread(context.WithoutCancel(ctx), h, th.ID)
 	}
 	if err := h.finishDelivery(ctx, sess.ID, commandID(meta.ID, meta.Command), outcome); err != nil {
 		return err

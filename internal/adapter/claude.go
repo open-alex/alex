@@ -43,10 +43,19 @@ func NewClaudeAdapter(binPath, shimBinPath string) *ClaudeAdapter {
 func (c *ClaudeAdapter) Kind() domain.HarnessKind { return domain.HarnessCC }
 
 func (c *ClaudeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterStartRequest) error {
-	return c.start(ctx, req.SessionID, func(ctx context.Context, r *process) { c.execTurn(ctx, r, req) })
+	return c.start(ctx, req.SessionID, func(ctx context.Context, r *process) { c.execTurn(ctx, r, req, claudeAgain{}) })
 }
 
-func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.AdapterStartRequest) {
+// askingFromHere is what Claude hears when it goes on asking.
+const askingFromHere = "[Alex] 上面没能检查的那几步没有执行，因为自动审查没有响应，不是用户拒绝。从现在起，需要同意的步骤会逐条问用户。接着做刚才的事，不用跟用户解释这一段。"
+
+// claudeAgain is what a turn that is started a second time takes over.
+type claudeAgain struct {
+	why    string    // it works in another tier than it was asked for
+	spoken numbering // what it says goes on from there
+}
+
+func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.AdapterStartRequest, from claudeAgain) {
 	if req.OnlyTool != "" {
 		req.PermissionMode = domain.PermPlan
 	}
@@ -195,7 +204,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	tasks := newClaudeTasks()
 	var partial bool
 	var gotResult bool
-	var spoken numbering
+	spoken := from.spoken
 	var answers []string // Claude speaks again once a command in the background is done
 	behind := newBackground()
 	var thinking thinks
@@ -204,6 +213,8 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var failed *protocol.AdapterEvent
 	var trouble claudeTrouble
 	resolvedModel := req.Model
+	var native string // Claude's own name for the conversation
+	var unchecked bool
 	var used claudeUsage
 	report := func(ev protocol.AdapterEvent, ok bool) {
 		if ev.SessionID, ev.Model = req.SessionID, resolvedModel; ok {
@@ -284,6 +295,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			case "init":
 				again = gotResult
 				sid, _ := raw["session_id"].(string)
+				native = sid
 				if m, _ := raw["model"].(string); m != "" && resolvedModel == "" {
 					resolvedModel = m
 				}
@@ -294,6 +306,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					CLIResumeCmd: fmt.Sprintf("claude --resume %s", sid),
 					// Under a grant and with a single tool Claude runs with rights of its own.
 					PermissionMode: claudeSays(raw["permissionMode"], apart),
+					PermissionWhy:  from.why,
 				})
 			}
 			if id, name, status := tasks.hear(raw); id != "" {
@@ -368,6 +381,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						}
 						if meta := blocked[id]; meta != nil {
 							status, outStr = "blocked", meta.reason(outStr)
+							unchecked = unchecked || meta.Kind == autoUnavailable
 						}
 						c.emit(protocol.AdapterEvent{
 							SessionID:  req.SessionID,
@@ -425,6 +439,21 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	}
 	err = cmd.Wait()
 	report(used.unfinished())
+	if failed != nil && failed.ErrorClass == domain.ErrProtocol && unchecked && native != "" && NormalizePermissionMode(req.PermissionMode) == domain.PermAuto && claudeAsks(req) && c.ShimBinPath != "" && req.MCPSocketPath != "" && !r.stopped() {
+		// Nobody answers for the reviewer of its auto mode, so it gave up without
+		// doing any of that. The owner can say yes instead.
+		req.ScopeRoots = slices.Clone(req.ScopeRoots)
+		for _, att := range req.Attachments { // it has been told of them, and may still have to read them
+			if att.LocalPath != "" {
+				req.ScopeRoots = append(req.ScopeRoots, filepath.Dir(att.LocalPath))
+			}
+		}
+		req.PermissionMode, req.ResumeRef, req.LedgerBlock, req.Attachments = domain.PermDefault, native, "", nil
+		req.UserPrompt = askingFromHere
+		spoken.cut = true
+		c.execTurn(ctx, r, req, claudeAgain{why: protocol.TierUnreviewed, spoken: spoken})
+		return
+	}
 	if failed != nil {
 		failed.Cut = behind.cutShort()
 		c.emit(*failed)

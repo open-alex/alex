@@ -623,8 +623,8 @@ msgstr "{what}, sent to the external service {0}. {chats}"
 
 #. placeholder {0}: harnessDisplayName(c.harness)
 #: src/components/models/ClassifierPanel.tsx
-msgid "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。"
-msgstr "{what}, sent to {0}’s model service and counted against your subscription quota. About 2 to 5 seconds per sentence."
+msgid "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。{commits}"
+msgstr "{what}, sent to {0}’s model service and counted against your subscription quota. About 2 to 5 seconds per sentence. {commits}"
 
 #. placeholder {0}: item.title
 #: src/components/OwnerList.tsx
@@ -763,6 +763,10 @@ msgstr "Alex assistant"
 #: src/components/chat/MoveMessage.tsx
 msgid "Alex 放在这里"
 msgstr "Alex put it here"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "Alex 替项目提交前，你就那处改动说过的话、你说之前那段回答的末尾和改到的文件名也会发去，看你是不是要先别提交。"
+msgstr "Before Alex commits for a project, what you said about that change, the end of the answer you said it after and the names of the changed files go there too, to tell whether you want it held back."
 
 #: src/api/client.ts
 msgid "Alex 没有正常回应（{status}），请稍后再试"
@@ -1670,8 +1674,16 @@ msgid "你的目录"
 msgstr "Your directory"
 
 #: src/components/chat/WorktreeDrawer.tsx
+msgid "你的目录里也改了同一处，会换成这条对话处理好的版本："
+msgstr "The same place has changed in your directory too. The version this conversation settled on takes its place:"
+
+#: src/components/chat/WorktreeDrawer.tsx
 msgid "你的目录里也改过，改的不是同一处，会合到一起："
-msgstr "You changed these in your directory too, but in other places. Both changes are kept:"
+msgstr "These have changed in your directory too, but in other places. Both changes are kept:"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "你的目录里已经删掉了，会重新放一个："
+msgstr "No longer in your directory; these are put there again:"
 
 #: src/components/chat/ModelRefused.tsx
 msgid "你的账号在 {name} 里用不了「{model}」这个模型，这一轮没有做。"
@@ -6156,8 +6168,8 @@ msgid "有一项需要你决定"
 msgstr "One item needs your decision"
 
 #: src/components/models/ClassifierPanel.tsx
-msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。"
-msgstr "With two or more devices, or any project, what you say inside a chat goes there too, to find out where you want it done. No other chat goes along. When what you say on the home page fits none of those 8, up to 4 older chats that share words with it are sent along and asked about once more."
+msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。{commits}"
+msgstr "With two or more devices, or any project, what you say inside a chat goes there too, to find out where you want it done. No other chat goes along. When what you say on the home page fits none of those 8, up to 4 older chats that share words with it are sent along and asked about once more. {commits}"
 
 #: src/pages/FeishuAccess.tsx
 msgid "有人私聊机器人，它没有回答"
@@ -9081,8 +9093,8 @@ msgstr "Resources and settings"
 #. placeholder {0}: harnessDisplayName(namer.harness)
 #. placeholder {1}: resolveCandidateModelLabel(namer, nodes)
 #: src/pages/ModelsPage.tsx
-msgid "起标题时，你在新对话里说的头三句和回答的开头会发给 {0} · {1}"
-msgstr "To name a new conversation, the first three things you said in it and the start of the answer go to {0} · {1}"
+msgid "起标题时，你在新对话里说的头三句和回答的开头会发给 {0} · {1}。Alex 替项目提交前，你就那处改动说过的话、回答的开头、改到的文件名和仓库最近几条提交说明也会发给它，用来写提交说明；没开分类器时，还用来看你是不是要先别提交。"
+msgstr "To name a new conversation, the first three things you said in it and the start of the answer go to {0} · {1}. Before Alex commits for a project, what you said about that change, the start of the answer, the names of the changed files and the last few commit messages of the repository go there too, to write the commit message. With the classifier off, they are also used to tell whether you want it held back."
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "起点"

@@ -120,7 +120,7 @@ func (d *Daemon) undoTurn(ctx context.Context, q protocol.TurnUndoRequest) (out 
 	if out.Kept, err = u.plan(ctx); err != nil {
 		return out, err
 	}
-	out.Committed = u.committed
+	out.Committed, out.InCommit = len(u.committed) > 0, u.committed
 	for _, f := range u.Files {
 		if f.Was.Blob == "" {
 			out.Removed = append(out.Removed, f.Path)
@@ -138,6 +138,11 @@ func (d *Daemon) undoTurn(ctx context.Context, q protocol.TurnUndoRequest) (out 
 	// From here on it goes through, even if nobody waits for the answer.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
+	if n.Met && own.WorktreePath == c.root { // or the copy would go over what they were put together with
+		if _, err := own.takesBack(ctx, u.Files); err != nil {
+			return out, err
+		}
+	}
 	inCopy := false // all of it, still
 	if err := u.files(ctx); err != nil {
 		return out, err
@@ -171,7 +176,7 @@ type undo struct {
 	c         turnChanges
 	n         turnNote
 	g         gitDir
-	committed bool // the turn's changes are in a commit, which stays
+	committed []string // files whose change is in a commit, which stays
 
 	puts bool // it brings back a copy and undoes no turn
 	hook func(step string, i int) error
@@ -507,7 +512,7 @@ func (u *undo) staged(ctx context.Context, own gitDir, index string, refused ref
 	for _, f := range u.Files {
 		s, differs := moved[f.Path]
 		if _, ok := committed[f.Path]; ok { // the commit stays, so that is what the index goes back to
-			u.committed = true
+			u.committed = append(u.committed, f.Path)
 			s, differs = uncommitted[f.Path]
 		}
 		_, notLeft := since[f.Path]
@@ -772,6 +777,13 @@ func (u *undo) index(ctx context.Context) error {
 		return err
 	}
 	own := gitDir{root: u.c.root}
+	itsGit, err := own.run(ctx, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return err
+	}
+	if info, err := os.Lstat(filepath.Join(itsGit, "index")); err == nil && !info.Mode().IsRegular() { // Git writes to where a link leads, and an executor can make one of that of its copy
+		return fmt.Errorf("%s/index is not a file", itsGit)
+	}
 	files, err := own.list(ctx, "ls-files", "-s", "-z")
 	if err != nil {
 		return err

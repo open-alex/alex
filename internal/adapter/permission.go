@@ -65,6 +65,9 @@ type claudeDenial struct {
 	} `json:"denial_words"`
 }
 
+// autoUnavailable is a step that nobody has judged.
+const autoUnavailable = "automode-unavailable"
+
 func claudeBlocked(meta any) map[string]*claudeDenial {
 	raw, _ := json.Marshal(meta)
 	var list []claudeDenial

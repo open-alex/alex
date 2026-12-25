@@ -120,7 +120,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 		}
 		says = append(says, Option{Which, "user asks about one piece of work (is it finished, why was it done so, where is it stuck, what comes next) or wants it taken further but does not say which one, and " + several})
 	}
-	var also []Question
+	also := []Question{Itself(message)}
 	if len(stops) > 0 {
 		also = append(also, isOrder(talks, just, said))
 	}
@@ -182,6 +182,42 @@ func isOrder(talks []Talk, just Just, said heard) Question {
 	return q
 }
 
+// where is asked beside the choice, too: whether the sentence says itself where it
+// is to go. It is shown alone. An earlier conversation that began with the same
+// words would otherwise draw it to itself.
+const (
+	where = "where"
+	apart = "apart"
+	rest  = "rest"
+
+	// SureOfWhere is high because the choice beside it has seen more. Taken wrongly
+	// the sentence only starts afresh, which is shown and can be changed.
+	SureOfWhere = 0.95
+)
+
+// Itself asks about one sentence. The wording is measured with the sentences under
+// "itself" in cases.json: change one only together with the other.
+func Itself(message string) Question {
+	return Question{Name: where,
+		State: struct {
+			Message string `json:"new_message"`
+		}{message},
+		Ask: "Does new_message itself say where it is to go?",
+		Options: []Option{
+			{apart, "into a conversation of its own: the user says outright to open, start or use a new, another or a separate conversation, thread or topic for this"},
+			{rest, "to all the unfinished work: the user wants everything that is left undone, no particular piece of it, carried on or finished by the assistant"},
+			{none, "it does not say: a request that is merely new, more or something else to do for the work at hand, going on with one piece of work, asking what is unfinished, opening something else that is new, such as a branch, a file or a page, or work on a program that has conversations of its own"},
+		}}
+}
+
+// SaysNew tells whether a sentence said for sure that it starts a conversation of
+// its own, whatever the others are about. Handing over the unfinished work is only
+// told apart from that here: "do the rest of it" sounds the same, and is mostly
+// about the work at hand.
+func SaysNew(a Answer) bool {
+	return a.Also[where].Choice == apart && a.Also[where].Sure >= SureOfWhere
+}
+
 // Ask puts a question to a model. It may ask twice: that something is to stop
 // can be certain while what is not, because the odds were split between two
 // conversations of the same name, or between the running work and some other
@@ -194,6 +230,10 @@ func Ask(ctx context.Context, q Question, put func(context.Context, Question) (A
 	stopping := verb == Stop || verb == StopAll || verb == Unclear
 	if err != nil || stopping && Settled(a, false) {
 		return a, err
+	}
+	if !stopping && SaysNew(a) {
+		a.Choice, a.Sure = New, a.Also[where].Sure
+		return a, nil
 	}
 	said, ok := q.State.(heard)
 	again, sum := q, a.oddsOf(New) // which stands for stopping something else, too

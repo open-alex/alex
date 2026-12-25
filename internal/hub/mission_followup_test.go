@@ -20,6 +20,8 @@ import (
 // builder answers as claude in a checkout. What it is told decides what it does.
 const builder = `#!/bin/sh
 case " $* " in *" -p "*) ;; *) echo qa; exit 0 ;; esac
+# A small question: he has said nothing against a commit, and there is no name for it.
+case " $* " in *" --no-session-persistence "*) echo '{"type":"result","is_error":false,"result":"{\"choice\":\"commit\",\"sure\":0.95}"}'; exit 0 ;; esac
 dir=$(dirname "$0")
 for word; do :; done
 case $word in *修复计算结果*)
@@ -43,6 +45,7 @@ func newHostedSite(t *testing.T) *hostedSite {
 	t.Helper()
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	s := &hostedSite{resumeSite: newResumeSite(t, "本机", domain.HarnessCC)}
+	t.Setenv("PATH", s.dir+string(os.PathListSeparator)+os.Getenv("PATH")) // small questions go to the claude found there
 	s.leave()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

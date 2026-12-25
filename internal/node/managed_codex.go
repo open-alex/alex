@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -82,13 +81,10 @@ func managedFile(name string, content []byte) error {
 // executor has another HOME, where git finds neither and makes them up out of the
 // account and the name of the computer.
 func gitIdentity(ctx context.Context, dir string) string {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	var who string
-	for _, key := range []string{"name", "email"} {
-		value, err := gitRun(ctx, dir, "config", "--get", "user."+key)
-		if value = strings.TrimSpace(value); err == nil && value != "" && !strings.ContainsAny(value, "\r\n") {
-			who += "\t" + key + ` = "` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(value) + "\"\n"
+	who := ""
+	for i, value := range gitUser(ctx, dir) {
+		if value != "" {
+			who += "\t" + []string{"name", "email"}[i] + ` = "` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(value) + "\"\n"
 		}
 	}
 	if who == "" {
