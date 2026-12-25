@@ -78,7 +78,7 @@ func (h *Hub) ownerBrowserRequest(r *http.Request) bool {
 	return (r.Method == http.MethodGet && origin == "") || origin == h.cfg.PrivateWeb.origin
 }
 
-const maxProfileBytes = 16384
+const maxProfileBytes = 32768
 
 type personalSettings struct {
 	Focus           string            `json:"focus" yaml:"focus,omitempty"`
@@ -88,6 +88,8 @@ type personalSettings struct {
 	Name            string            `json:"name" yaml:"name"`
 	Preferences     string            `json:"preferences" yaml:"-"`
 	Style           string            `json:"style" yaml:"style"`
+	Assistant       string            `json:"assistant" yaml:"assistant,omitempty"` // what the owner calls Alex
+	Projects        string            `json:"projects" yaml:"projects,omitempty"`   // what holds in one project only
 	Web             bool              `json:"web_enabled" yaml:"web_enabled"`
 	Revision        string            `json:"revision" yaml:"-"`
 	Feishu          bool              `json:"feishu_bound" yaml:"-"`
@@ -103,11 +105,14 @@ func (h *Hub) profilePath() string {
 var errProfile = say.Errorf("个人档案不可用，请检查 owner.md 的格式和访问权限")
 
 func (h *Hub) readSettings() (personalSettings, error) {
-	var p personalSettings
 	if h.cfg.HomeDir == "" {
-		return p, errProfile
+		return personalSettings{}, errProfile
 	}
-	path := h.profilePath()
+	return readProfile(h.profilePath())
+}
+
+func readProfile(path string) (personalSettings, error) {
+	var p personalSettings
 	if dir, err := os.Lstat(filepath.Dir(path)); err == nil && !dir.IsDir() {
 		return p, errProfile
 	}
@@ -184,17 +189,27 @@ func (h *Hub) writeSettings(p personalSettings) error {
 	if closeErr != nil {
 		return closeErr
 	}
+	if err := keepProfile(h); err != nil {
+		return err
+	}
 	return os.Rename(f.Name(), path)
 }
 
-func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
+func opensSettings(h *Hub, w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.ownerBrowserRequest(r) {
 		http.Error(w, say.T("请使用本人账号登录 Alex 正式站后访问设置和知识库"), http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
+	if !opensSettings(h, w, r) {
 		return
 	}
-	if r.URL.Path == "/api/v1/settings/native-profile" {
-		h.nativeHandler(w, r)
+	if r.URL.Path == "/api/v1/settings/look" {
+		h.lookHandler(w, r)
 		return
 	}
 	if r.URL.Path == "/api/v1/settings/bots" {
@@ -224,6 +239,10 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	h.settingsMu.Lock()
 	defer h.settingsMu.Unlock()
 	ctx := r.Context()
+	if r.URL.Path == "/api/v1/settings/versions" {
+		h.profileVersionsHandler(w, r)
+		return
+	}
 	if r.URL.Path == "/api/v1/settings/session-profile" {
 		h.sessionProfileHandler(w, r)
 		return
@@ -262,13 +281,9 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, say.T("设置已在其他位置更新，请刷新后再保存"), http.StatusConflict)
 			return
 		}
-		p.Name = strings.TrimSpace(p.Name)
-		p.Preferences = strings.TrimSpace(p.Preferences)
-		p.Style = strings.TrimSpace(p.Style)
-		p.Focus = strings.TrimSpace(p.Focus)
-		p.Tools = strings.TrimSpace(p.Tools)
+		fits := p.fits()
 		p.retainManualEdits(current)
-		if strings.ContainsAny(p.Name, "\r\n") || utf8.RuneCountInString(p.Name) > 64 || utf8.RuneCountInString(p.Preferences) > 2000 || utf8.RuneCountInString(p.Style) > 1000 || utf8.RuneCountInString(p.Focus) > 1000 || utf8.RuneCountInString(p.Tools) > 1000 {
+		if !fits {
 			http.Error(w, say.T("称呼、偏好或助理风格超出长度限制"), http.StatusBadRequest)
 			return
 		}

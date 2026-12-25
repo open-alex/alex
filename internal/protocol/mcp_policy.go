@@ -365,7 +365,7 @@ func RegisteredMCPTools() []ToolPolicy {
 			},
 		},
 	}
-	tools = append(tools, repositoryTools()...)
+	tools = append(append(tools, repositoryTools()...), meetTool())
 	for i := range tools {
 		// In its plan mode Claude refuses a tool that does not say this, before the
 		// Hub is asked. In such a turn the Hub lets a request of the owner's do no
@@ -381,7 +381,7 @@ func RegisteredMCPTools() []ToolPolicy {
 // DefaultToolPolicies maps tool name -> ToolPolicy.
 func DefaultToolPolicies() map[string]ToolPolicy {
 	out := make(map[string]ToolPolicy)
-	for _, t := range RegisteredMCPTools() {
+	for _, t := range append(RegisteredMCPTools(), HistoryTools()...) {
 		out[t.Name] = t
 	}
 	return out
@@ -482,7 +482,7 @@ func ownerRequestTool() ToolPolicy {
 			"goal: own something until it is done (负责到底), then keep working. later: he wants work written down and not begun yet (记一件事，先别开工, 先记着回头做). It becomes a goal of its own that waits until he says so, also where this conversation has one; one call for each. That is no knowledge or memory, so do not write it there; and what is due at a time is a schedule. confirm_done: he says that the goal of this conversation is done, after its state told you that it waits for his word; never your own conclusion. check: he wants the files that wait in this conversation, by its state, checked now and committed if they pass (检查并提交, 那就提交吧), as they are. recheck: he only wants them checked once more (再查一遍). put_back: he wants what this conversation changed in its copy brought to his directory (放回去). Alex does it when this turn has ended, or once no other conversation is at work there. If he would rather not after all: cancel_wait. " +
 			"schedule: tell the owner something at a time (提醒我明天早上 9 点交周报), or do something then or regularly and tell him the result (每天早上 8 点看看有没有新的 PR). Whatever is due at a time, even in a minute, or repeats belongs here. Never sleep until then, and never use a command line, cron, launchd, CronCreate, a scheduler of your own (automations), a calendar or Feishu tasks. If it is refused, tell him that nothing was set up, and why. To change one, cancel it and schedule it anew. list_schedules: which there are. cancel_schedule: only if he means a schedule; stopping the work under way is not that. tell_when_done: he says to let him know once it is done (跑完告诉我, 好了叫我). Call it before you start on the work: he will not be looking here, and your answer alone does not reach him. If he stops that work, this ends with it: when he then says it in other words or puts it off, call it again. " +
 			"wait: go on with the work at hand later (等 10 分钟再继续, 等 CI 过了再发); Alex wakes this conversation after a time, commit, CI run or another mission. Always use it instead of sleeping, a timer or polling, however short, and end the turn. One conversation waits for one thing at a time, and the turn that it wakes cannot set up another. Never promise a second one: what is due at a time is a schedule, anything else is not set up, and he has to know that. For something said a number of times (每两分钟报一次，报三次就行) register the next time only, with times; the turn it wakes registers the same thing for the time after. extend_wait, cancel_wait. take_over: he wants whatever is unfinished everywhere gone on with (把前面没做完的都做掉), or, with mission_id, one piece of that list that was left alone. create_project: a new project in Alex (新建项目叫…), no repository or folder needed. " +
-			"update_profile: what to call the owner, or a lasting preference he states. refresh_profile: analyse his sessions again.",
+			"update_profile: what to call the owner, or a lasting preference he states. refresh_profile: get to know him again (重新认识一下); it opens a conversation for that.",
 		InputSchema: map[string]any{
 			"type": "object", "required": []string{"action"}, "additionalProperties": false,
 			"properties": map[string]any{

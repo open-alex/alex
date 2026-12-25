@@ -94,9 +94,9 @@ export const test = base.extend({
       await mkdir(join(home,"nodes","local"),{recursive:true});
       await writeFile(join(home,"nodes","local","project-roots.json"),JSON.stringify([home]));
       if (entry === "domain") hop = await ownerHTTPS(home, options);
-      const start = async () => {
+      const start = async (addr) => {
         const before = log.length;
-        child = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", ["fake", claude && "cc", codex && "codex"].filter(Boolean).join(","), "--local-node=" + here,
+        child = spawn(binary, ["hub", "serve", "--addr", addr, "--local-harnesses", ["fake", claude && "cc", codex && "codex"].filter(Boolean).join(","), "--local-node=" + here,
           ...(hop ? ["--owner-origin", hop.origin, "--trusted-proxy", "127.0.0.1/32"] : [])], options);
         child.stderr.on("data", chunk => { log += chunk; });
         const address = () => log.slice(before).match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
@@ -104,7 +104,13 @@ export const test = base.extend({
         return address();
       };
       const online = async (at) => (await (await fetch(at + "/api/v1/status")).json()).nodes_online;
-      const url = await start();
+      const url = await start("127.0.0.1:0");
+      // The same data at the same address, as after an update.
+      const restart = async () => {
+        await stop(child);
+        await start(new URL(url).host);
+        await expect.poll(() => online(url)).toBeGreaterThanOrEqual(Number(here));
+      };
       if (volume) for (const { id, name } of devices.filter((d) => d.name !== "local" && !d.away)) {
         const own = join(home, "devices", id);
         await mkdir(own, { recursive: true });
@@ -117,12 +123,6 @@ export const test = base.extend({
       });
       expect(setup.ok).toBeTruthy();
       if (hop) hop.hub = url;
-      // Behind the domain, a Hub that starts again is still at the same address.
-      const restart = hop && (async () => {
-        await stop(child);
-        hop.hub = await start();
-        await expect.poll(() => online(hop.hub)).toBe(Number(here));
-      });
       await use({ url: hop?.origin ?? url, token: hop?.token, hub: url, leave: (id) => stop(others.get(id)), restart }); // devices connect to hub
     } finally {
       hop?.close();

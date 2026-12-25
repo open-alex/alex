@@ -398,6 +398,9 @@ func openWork(ctx context.Context, h *Hub, self domain.ThreadID, since time.Time
 			return nil
 		}
 		seen[it.key()], seen[string(it.Thread)] = true, true
+		if own, err := ofMeeting(ctx, h, p); err != nil || own {
+			return err
+		}
 		if it.Todo, err = whatIsOpen(ctx, h, p); err != nil {
 			return err
 		}

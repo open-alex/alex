@@ -3,11 +3,12 @@
 # regression and GitHub run this same script.
 #   go-tests.sh        all of them
 #   go-tests.sh hub    internal/hub. It takes longer than the others together, so its
-#                      tests are dealt out over a few processes. Even so a small
-#                      machine needs more than go test's ten minutes, which are there
-#                      to end a test that hangs, not to say how many there may be.
+#                      tests are dealt out over a few processes.
 #   go-tests.sh hub 1/2    every second test of it, for one of two machines
-#   go-tests.sh rest   all other packages. internal/node alone takes eight minutes.
+#   go-tests.sh rest   all other packages
+# Both have more than go test's ten minutes a package, which are there to end a test
+# that hangs, not to say how many there may be: a busy machine needs longer for
+# internal/hub, and for internal/node.
 # It first names every test there is, whichever part runs, so that gates.py finds
 # out about one that nobody ran.
 set -uo pipefail
@@ -25,7 +26,7 @@ cat "$work/listed"
 running=()
 [[ $part == rest ]] || go test -race -c -o "$work/hub.test" ./internal/hub >&2 || broken "$hub"
 if [[ $part != hub ]]; then
-  go list ./... | grep -vx "$hub" | xargs go test -race -count=1 -timeout=20m -json >"$work/out.rest" &
+  go list ./... | grep -vx "$hub" | xargs go test -race -count=1 -timeout=30m -json >"$work/out.rest" &
   running+=($!)
 fi
 if [[ $part != rest ]]; then

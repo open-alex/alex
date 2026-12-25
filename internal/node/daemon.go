@@ -20,7 +20,6 @@ import (
 
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/capability"
-	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/extension"
@@ -403,6 +402,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	regID := domain.NewID("reg")
 	regParams, _ := json.Marshal(protocol.NodeRegisterParams{
 		ManagedVersion: 2, ManagedCodex: d.grant != nil,
+		OneTool:          true,
 		WorkdirProbe:     true,
 		TurnRights:       true,
 		ProjectDirs:      true,
@@ -653,13 +653,6 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go answer(ctx, d, c, msg, lookAtDir(ctx))
 	case protocol.MethodAskOnce:
 		go d.serveAskOnce(ctx, c, msg)
-	case collab.Method, collab.ModelMethod:
-		select {
-		case d.dirSlots <- struct{}{}:
-			go d.serveNative(ctx, c, msg)
-		default:
-			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(-32003, say.Errorf("设备正在处理其他请求"))})
-		}
 	case protocol.MethodProjectDir, protocol.MethodRepoScan, protocol.MethodRepositoryMap:
 		select {
 		case d.dirSlots <- struct{}{}:
@@ -796,6 +789,14 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		unsent(domain.ErrNotRun, protocol.ScrubReport(fmt.Sprintf("unsupported harness %q on node %s", p.Harness, d.cfg.NodeName)))
 		return
 	}
+	box := d // whose limits hold for this turn
+	if p.OnlyTool == protocol.HistoryTool {
+		var err error
+		if box, err = d.apart(&p); err != nil {
+			fail(err)
+			return
+		}
+	}
 	cwd, err := d.workDir(ctx, p)
 	if err != nil {
 		fail(err)
@@ -814,7 +815,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 	var worktreePath, where string
 	var inCopy *protocol.OwnCopy
 	var observed *observation
-	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
+	if err := checkWorkspace(box.grant, cwd, scopes, p.PermissionMode); err != nil {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrPolicyBlocked, "message": err.Error()})
 		return
 	}
@@ -993,9 +994,16 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		return
 	}
 	sid := p.SessionID
+	var past pastWords
 	socket, err := StartUDSServer(ctx, path, func(ctx context.Context, r protocol.MCPProxyRequest) protocol.MCPProxyResponse {
 		if r.SessionID != sid {
 			return protocol.MCPProxyResponse{Reason: "socket session mismatch"}
+		}
+		if p.OnlyTool != "" && r.ToolName != p.OnlyTool {
+			return protocol.MCPProxyResponse{Reason: "this turn may only use " + p.OnlyTool}
+		}
+		if r.ToolName == protocol.HistoryTool {
+			return past.answer(ctx, d, r, p.HistoryDays)
 		}
 		if claude, ok := ad.(*adapter.ClaudeAdapter); ok && r.ToolName == protocol.AskOwnerTool {
 			return protocol.MCPProxyResponse{Allowed: true, Result: claude.Ask(sid, cwd, r.Arguments)}
@@ -1023,13 +1031,13 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 	d.watchdog.Track(p.SessionID, d.cfg.WatchdogIdle)
 
 	cleanEnv := d.executorEnv(os.Environ())
-	grant := d.grant
+	grant := box.grant
 	if p.SkillDigest != "" || len(p.Skills) > 0 {
 		var setupErr error
 		if p.Harness == domain.HarnessCodex {
-			cleanEnv, grant, setupErr = d.managedCodex(ctx, p, cwd, cleanEnv)
+			cleanEnv, grant, setupErr = box.managedCodex(ctx, p, cwd, cleanEnv)
 		} else {
-			cleanEnv, setupErr = d.managedText(&p, cleanEnv)
+			cleanEnv, setupErr = box.managedText(&p, cleanEnv)
 		}
 		if setupErr != nil {
 			d.watchdog.Untrack(p.SessionID)
@@ -1037,7 +1045,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			return
 		}
 	}
-	if p.SkillDigest != "" {
+	if p.SkillDigest != "" && box == d {
 		names := []string{}
 		for _, s := range p.Skills {
 			names = append(names, s.Name)
@@ -1055,7 +1063,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			return
 		}
 	}
-	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant, Copy: inCopy,
+	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant, OnlyTool: p.OnlyTool, Copy: inCopy,
 		ChatNetwork:    d.chatNetwork(p),
 		SessionID:      p.SessionID,
 		Harness:        p.Harness,

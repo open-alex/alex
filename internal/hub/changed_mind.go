@@ -63,6 +63,9 @@ func saidUpTo(ctx context.Context, h *Hub, last domain.Session) (before decide.S
 // hearsNow tells whether words get to a turn before it is over. One that asks about
 // a step takes those that say to do something else, if there is a judge of that.
 func hearsNow(ctx context.Context, h *Hub, sess domain.Session) bool {
+	if heldToOne(h, sess.ID) {
+		return false
+	}
 	if sess.Status == domain.SessionRunning && hearsMidTurn(sess.Harness) {
 		return true
 	}

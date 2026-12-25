@@ -239,6 +239,7 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 			ThreadID:   string(res.ThreadID),
 			Reply:      string(outboxID),
 			SessionID:  string(res.SessionID),
+			Title:      nameOnCard(ctx, m.hub, target),
 			NodeName:   res.NodeName,
 			Harness:    string(res.Harness),
 			Model:      model,
@@ -348,7 +349,9 @@ func (m *feishuLiveManager) letGo(row domain.OutboxID) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if t := m.unfinished(func(t *feishuLiveTurn) bool { return row != "" && t.outboxID == row }); t != nil {
+		t.mu.Lock()
 		t.sessionID = ""
+		t.mu.Unlock()
 	}
 }
 

@@ -8,7 +8,6 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
-	"github.com/open-alex/alex/internal/store"
 )
 
 func learns(t *testing.T, h *Hub, on bool) sessionDraft {
@@ -168,18 +167,27 @@ func TestGeneratedProfileSources(t *testing.T) {
 	}
 }
 
-// Earlier versions picked lines out of conversations by their wording. Nothing
-// says where those came from, so they stay and belong to the owner.
+// Earlier versions picked lines out of conversations by their wording, and by an
+// analysis of all sessions. Nothing says where those came from any more, so they
+// stay and belong to the owner.
 func TestLinesFoundByAnEarlierVersionStay(t *testing.T) {
 	h, _ := ownerSite(t)
 	learns(t, h, true)
 	const line = "我习惯看表格"
-	if err := h.writeSettings(personalSettings{Name: "小林", Preferences: line, Generated: map[string]string{"chat-name": lineID("小林"), "chat-preferences-" + lineID(line): lineID(line)}}); err != nil {
+	before := personalSettings{Name: "小林", Preferences: line + "\n先给结论，再解释依据", Style: "先对齐方案和验收范围\n手填的", Focus: "界面设计与交互体验", Tools: "Python 开发",
+		Excluded: []string{"visual"}, Generated: map[string]string{
+			"chat-name": lineID("小林"), "chat-preferences-" + lineID(line): lineID(line),
+			"conclusion": lineID("先给结论，再解释依据"), "plan": lineID("先对齐方案和验收范围"), "frontend": lineID("界面设计与交互体验"), "python": lineID("Python 开发")}}
+	if err := h.writeSettings(before); err != nil {
+		t.Fatal(err)
+	}
+	// What the analysis left behind is not looked at again.
+	if err := h.store.SetSystemState(t.Context(), "native-profile-v1", `{"ID":"old","Status":"done","Days":90,"Decisions":{"plan":"forget"}}`); err != nil {
 		t.Fatal(err)
 	}
 	for _, on := range []bool{true, false} {
 		learns(t, h, on)
-		if p := profileNow(t, h); p.Name != "小林" || p.Preferences != line {
+		if p := profileNow(t, h); p.Name != before.Name || p.Preferences != before.Preferences || p.Style != before.Style || p.Focus != before.Focus || p.Tools != before.Tools {
 			t.Fatalf("on=%v: %+v", on, p)
 		}
 	}
@@ -188,56 +196,19 @@ func TestLinesFoundByAnEarlierVersionStay(t *testing.T) {
 	}
 }
 
-func TestRefreshingTheProfileFromAConversation(t *testing.T) {
-	again := map[string]any{"action": "refresh_profile"}
-	for name, tell := range ownerEntries {
-		t.Run(name, func(t *testing.T) {
-			h, cmds := ownerSite(t)
-			id := tell(t, h, "", "重新生成我的画像").ThreadID
-			cmd := nextDispatch(t, cmds)
-			if _, refused := calls(t, h, cmd, "alex_owner_request", again); !strings.Contains(refused, "先在个人档案中选择会话来源") {
-				t.Fatal(refused)
-			}
-			learnsAboutOwner(t, h)
-			if out, _ := calls(t, h, cmd, "alex_mission_status", map[string]any{"all": true}); out["profile_analysis"] != "最近一次分析，1/1 个来源已完成。" {
-				t.Fatal(out["profile_analysis"])
-			}
-			if out := asks(t, h, cmd, again); !strings.Contains(out["receipt"].(string), "正在按已授权的会话更新个人档案") {
-				t.Fatal(out)
-			}
-			if job, err := h.nativeState(t.Context()); err != nil || job.Status != "running" && job.Status != "partial" || len(job.Sources) != 1 || len(job.Reviewers) != 0 {
-				t.Fatalf("%+v %v", job, err)
-			}
-			finishReply(t, h, cmd)
-			job, _ := h.nativeState(t.Context())
-			if w := webCall(t, h, "POST", "/api/v1/settings/native-profile", map[string]any{"Action": "revoke", "Key": "other/codex", "Revision": job.Revision}, nil); w.Code != 200 {
-				t.Fatal(w.Code, w.Body)
-			}
-			tell(t, h, id, "重新生成我的画像")
-			cmd = nextDispatch(t, cmds)
-			if _, refused := calls(t, h, cmd, "alex_owner_request", again); !strings.Contains(refused, "分析已停止") {
-				t.Fatal(refused)
-			}
-		})
-	}
-	// Others who read along learn nothing of it.
+func TestGettingToKnowEachOtherAgainFromAConversation(t *testing.T) {
 	h, cmds := ownerSite(t)
-	learnsAboutOwner(t, h)
-	openFeishuGroup(t, h, "oc_ops")
-	if _, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_ops", ChatType: "group", SenderID: "ou_owner", MsgType: "text", Text: "现在怎么样", IsMention: true, ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))}); err != nil {
-		t.Fatal(err)
-	}
-	if out, _ := calls(t, h, nextDispatch(t, cmds), "alex_mission_status", map[string]any{"all": true}); out["profile_analysis"] != nil {
-		t.Fatal(out["profile_analysis"])
-	}
-}
-
-// What the owner said does not wait for an analysis, and an analysis under way
-// takes nothing away.
-func TestWordsAreKeptWhileSessionsAreAnalysed(t *testing.T) {
-	p := personalSettings{Style: "先对齐方案和验收范围", Generated: map[string]string{"plan": lineID("先对齐方案和验收范围")}}
-	draft := sessionDraft{Facts: profileFacts(store.ProfileWords{Name: "小林"}, "")}
-	if !p.mergeFindings(nativeJob{Status: "running"}, draft, time.Now()) || p.Name != "小林" || p.Style == "" || p.Generated["plan"] == "" {
-		t.Fatalf("%+v", p)
+	for name, tell := range ownerEntries {
+		tell(t, h, "", "重新认识一下")
+		cmd := nextDispatch(t, cmds)
+		out := asks(t, h, cmd, map[string]any{"action": "refresh_profile"})
+		m, err := meetingNow(t.Context(), h)
+		if err != nil || m.State != meetTalking || !strings.Contains(out["receipt"].(string), "(/c/"+string(m.Thread)+")") || m.Thread == cmd.ThreadID {
+			t.Fatalf("%s: %v, meeting %+v %v", name, out, m, err)
+		}
+		if said := messagesIn(t, h, m.Thread); len(said) != 1 {
+			t.Fatalf("%s: opened twice or said nothing: %+v", name, said)
+		}
+		finishReply(t, h, cmd)
 	}
 }

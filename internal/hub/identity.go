@@ -92,6 +92,9 @@ func (h *Hub) ownerProfile(binding string) string {
 	if p.Name != "" {
 		lines = append(lines, "我的称呼是"+p.Name+"。")
 	}
+	if p.Assistant != "" {
+		lines = append(lines, "我给你起的名字是"+p.Assistant+"，自我介绍和提到自己时用它。")
+	}
 	if p.Preferences != "" {
 		lines = append(lines, p.Preferences)
 	}
@@ -103,6 +106,9 @@ func (h *Hub) ownerProfile(binding string) string {
 	}
 	if p.Tools != "" {
 		lines = append(lines, "常用工具："+p.Tools)
+	}
+	if p.Projects != "" {
+		lines = append(lines, "各项目的约定，只在做那个项目时用：\n"+p.Projects)
 	}
 	if p.Name == "" && (len(lines) > 0 || p.Web) {
 		lines = append(lines, "档案里没有填写称呼，上文没写就不要猜。")
@@ -116,6 +122,7 @@ type ownerContext struct {
 	Memories []string `json:"memory_excerpts,omitempty"`
 	Missing  string   `json:"-"` // why this turn has no profile, nothing private in it
 	Named    string   `json:"-"` // where the repositories he names are
+	Whose    string   `json:"-"` // which conversation says it in his place
 	Revised  string   `json:"-"` // what he put right since the conversation went on elsewhere
 }
 
@@ -185,6 +192,9 @@ func whyNoProfile(h *Hub, binding string) string {
 // askedBy says why a sentence carries no profile. Work that Alex starts by itself
 // has nobody to answer, and a group is told apart from an unknown sender.
 func askedBy(req SendRequest, owner ownerContext) ownerContext {
+	if req.Channel == sessionSend {
+		owner.Whose = "[来源] " + req.controlNotice + "就是这一次的消息。"
+	}
 	switch {
 	case owner.Missing == "":
 	case req.feishuRoute != nil && req.feishuRoute.ChatType != "p2p":

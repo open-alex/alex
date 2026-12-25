@@ -41,6 +41,7 @@ type fakeSessionState struct {
 //   - [FAKE:NOTE]           -> repeats what the Hub handed over along with this prompt
 //   - [FAKE:OVERSIZE]       -> emits >4000-token output (tests bounded report truncation)
 //   - [FAKE:SLOW]           -> waits for Steer or Interrupt or short timeout, after the tools if it is said behind them
+//   - [FAKE:SLOW DRAFT]     -> takes some seconds once it is asked for a draft of the profile
 //   - [FAKE:ECHO_ENV]       -> returns CleanEnv keys back as output (tests Zero ENV secret isolation)
 //   - [FAKE:PICK:<option>:<sure>] -> answers a one-shot question with that option
 //   - [FAKE:TITLE:<title>]  -> answers a one-shot question with that title
@@ -235,6 +236,13 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 			return
 		}
 
+	case req.OnlyTool != "":
+		outText = f.meet(ctx, req, heard)
+		if ctx.Err() != nil {
+			f.fail(req.SessionID, domain.ErrProtocol, "interrupted")
+			return
+		}
+
 	default:
 		outText = fmt.Sprintf("[fake turn=%d cwd=%s] ack: %s", turnNum, req.CWD, p)
 	}
@@ -276,27 +284,9 @@ func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartReq
 			said = append(said, "参数写错了："+err.Error())
 			continue
 		}
-		raw := f.callTool(ctx, req, tool, string(args))
-		var reply struct {
-			ID     int `json:"id"`
-			Result struct {
-				Content []struct {
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"result"`
-		}
-		for _, line := range strings.Split(raw, "\n") {
-			if json.Unmarshal([]byte(strings.TrimPrefix(line, "MCP_SHIM_OUT: ")), &reply) == nil && reply.ID == 2 {
-				break
-			}
-		}
-		if len(reply.Result.Content) == 0 {
-			said = append(said, "没用上工具："+raw)
-			continue
-		}
+		text := f.toolText(ctx, req, tool, string(args))
 		var out struct {
 			Receipt, Report, Handover, Reason string
-			Analysis                          string `json:"profile_analysis"`
 			Matters                           []struct {
 				Title, Link, State string
 				Answer             string `json:"last_answer"`
@@ -307,15 +297,15 @@ func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartReq
 				Started string `json:"program_started"`
 			}
 		}
-		if err := json.Unmarshal([]byte(reply.Result.Content[0].Text), &out); err != nil {
-			said = append(said, reply.Result.Content[0].Text)
+		if err := json.Unmarshal([]byte(text), &out); err != nil {
+			said = append(said, text)
 			continue
 		}
 		switch {
 		case out.Reason != "":
 			said = append(said, "没有办成："+out.Reason)
 		case out.Report != "" || out.Handover != "":
-			said = append(said, strings.TrimSpace(out.Handover+"\n\n"+out.Report+"\n\n"+out.Analysis))
+			said = append(said, strings.TrimSpace(out.Handover+"\n\n"+out.Report))
 		case out.Receipt != "":
 			said = append(said, "已经照办。")
 		case out.Matters != nil || out.Devices != nil:
@@ -326,10 +316,32 @@ func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartReq
 				said = append(said, fmt.Sprintf("%s，在线 %t，Alex 程序 %s启动", d.Name, d.Online, d.Started))
 			}
 		default:
-			said = append(said, reply.Result.Content[0].Text)
+			said = append(said, text)
 		}
 	}
 	return strings.Join(said, "\n\n")
+}
+
+// toolText is what a model would read of a tool's answer.
+func (f *FakeAdapter) toolText(ctx context.Context, req protocol.AdapterStartRequest, tool, args string) string {
+	raw := f.callTool(ctx, req, tool, args)
+	var reply struct {
+		ID     int `json:"id"`
+		Result struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	for _, line := range strings.Split(raw, "\n") {
+		if json.Unmarshal([]byte(strings.TrimPrefix(line, "MCP_SHIM_OUT: ")), &reply) == nil && reply.ID == 2 {
+			break
+		}
+	}
+	if len(reply.Result.Content) == 0 {
+		return "没用上工具：" + raw
+	}
+	return reply.Result.Content[0].Text
 }
 
 func (f *FakeAdapter) invokeMCPDirective(ctx context.Context, req protocol.AdapterStartRequest, prompt string) string {

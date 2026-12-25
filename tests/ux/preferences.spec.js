@@ -73,7 +73,6 @@ for (const width of [390, 1440]) {
       await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue(
         "",
       );
-      await click(page, "来源与更新记录");
       await page.getByRole("link", { name: "管理知识库中的偏好候选" }).click();
       await open(page);
       await click(page, "撤销画像引用");

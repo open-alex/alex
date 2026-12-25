@@ -1017,7 +1017,7 @@ export interface SendChatResult {
 /** 等到这时候还没有回音，就不再等了，断网、合过盖子的连接会一直挂着。 */
 const soon = () => ({ signal: AbortSignal.timeout(25_000) });
 
-async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
+export async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await hubRequest(path, {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     ...init,
@@ -1064,9 +1064,6 @@ async function refused(res: Response) {
   return !text || text.startsWith("<") ? unclear(res.status) : new HubError(text, res.status);
 }
 
-export type NativeSource={Node:string; Name:string; Query:{Source:string;Days:number;Account:string;Projects:string[]|null}; Inventory:{Source:string;Account:string;Problem:string;Files:number;Sessions:number;Skipped:number;Unreadable:number;Reused:number;Turns:number;Projects:{ID:string;Name:string;Sessions:number}[]|null}}
-export type ProfileSession={ID:string;Source:string;Project:string;At:number;Turns:number;Matches:{Key:string;Label:string;At:number;Line:number;Against:boolean;Cited:boolean}[]|null}
-export type NativeJob={LastVerified:{Node:string;Harness:string}[]|null;Reviewers:{Node:string;Harness:string}[]|null;ThreadID:string;MaterialCount:number;Summaries:{Key:string;Label:string}[]|null;Corrections:Record<string,string>|null;ID:string;Revision:number;Status:string;Days:number;Automatic:boolean;Reviewed:boolean;At:string;Sources:NativeSource[]|null;Receipts:{Node:string;Harness:string;Result:{Model:string;Accepted:string[]|null;Problem:string;Input:number;Output:number;Cached:number};Reused:boolean}[]|null;Findings:{Key:string;Kind:string;Label:string;Grade:string;Sessions:number;Support:number;Against:number;Conflict:boolean;Sources:string[];Samples:{Scope:string;Session:string;Line:number;At:number;Against:boolean}[]}[]|null; Decisions:Record<string,string>|null;Changed:string[]|null}
 export interface SessionFacts {
  enabled:boolean; scanned:number;
  facts:{field:"name"|"preferences"|"style";text:string;thread:string;count:number;at:string}[];
@@ -1086,6 +1083,8 @@ export interface PersonalSettings {
   name: string;
   preferences: string;
   style: string;
+  assistant: string;
+  projects: string;
   web_enabled: boolean;
   revision: string;
   feishu_bound: boolean;
@@ -1166,7 +1165,7 @@ export interface MemoryEntry {
   content: string;
 }
 
-const webHeaders = { "Content-Type": "application/json", "X-Alex-Web": "1" };
+export const webHeaders = { "Content-Type": "application/json", "X-Alex-Web": "1" };
 
 export type DiscoveryEntry={ID:string;Name:string;Source:string;File:string;Kind:string;Reason:string};
 export const api = {
@@ -1174,10 +1173,6 @@ export const api = {
   instructions: () => reqJSON<InstructionHistory>("/api/v1/settings/instructions", { headers: webHeaders, cache: "no-store" }),
   publishInstructions: (version: InstructionVersion) =>
     reqJSON<InstructionHistory>("/api/v1/settings/instructions", {method:"PUT", headers:webHeaders, body:JSON.stringify(version)}),
-  profileSessions: (Revision:number) => reqJSON<ProfileSession[]>("/api/v1/settings/native-profile",{method:"POST",headers:webHeaders,body:JSON.stringify({Action:"sessions",Revision}),cache:"no-store"}),
-  nativeProfile: () => reqJSON<NativeJob>("/api/v1/settings/native-profile",{headers:webHeaders,cache:"no-store"}),
-  previewNative: (Days:number)=>reqJSON<{Sources:NativeSource[]}>("/api/v1/settings/native-profile",{method:"POST",headers:webHeaders,body:JSON.stringify({Action:"preview",Days})}),
-  updateNative: (input:Record<string,unknown>)=>reqJSON<NativeJob>("/api/v1/settings/native-profile",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   sessionProfile: () => reqJSON<SessionFacts>("/api/v1/settings/session-profile",{headers:webHeaders,cache:"no-store"}),
   generateProfile: (enabled:boolean|null) => reqJSON<SessionFacts>("/api/v1/settings/session-profile",{headers:webHeaders,method:enabled===null?"POST":"PUT",body:enabled===null?undefined:JSON.stringify({enabled})}),
   projectDraft:(id:string)=>reqJSON<ProjectDraft>("/api/v1/projects/draft?id="+encodeURIComponent(id),{headers:webHeaders,cache:"no-store"}),

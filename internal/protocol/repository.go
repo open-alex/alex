@@ -26,6 +26,14 @@ type RepositoryIdentity struct {
 	Tools                      []string
 	Sessions                   int
 }
+
+// SessionDirs asks for the directories in which the owner talked to his coding
+// tools too. DiscoveryOnce also looks outside of the granted ones, this one time.
+type SessionDirs struct {
+	Days          int
+	DiscoveryOnce bool
+}
+
 type RepositoryInventory struct {
 	Copies                  []RepositoryIdentity
 	Roots, Skipped, Outside int

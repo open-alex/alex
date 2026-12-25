@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -98,7 +97,6 @@ func TestTimedOutLookupAnswersAndKeepsDeviceOnline(t *testing.T) {
 		{protocol.MethodRepoScan, `{}`, "目录太大", d.serveRepoScan},
 		{protocol.MethodProjectDir, `{}`, "目录太大", d.serveProjectDir},
 		{protocol.MethodRepositoryMap, `[{}]`, "扫描超时", d.serveRepositoryMap},
-		{collab.Method, `{}`, "无法执行", d.serveNative},
 	} {
 		for range 10 {
 			d.dirSlots <- struct{}{}

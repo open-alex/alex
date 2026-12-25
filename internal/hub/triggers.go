@@ -215,6 +215,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 			case <-tick.C:
 				sendWaiting(ctx, h)
 				putBackWaiting(ctx, h)
+				watchMeeting(ctx, h)
 			}
 		}
 	}()
@@ -227,7 +228,6 @@ func (h *Hub) StartBackground(ctx context.Context) {
 				if e := h.syncProfile(ctx); e != nil {
 					h.bus.Publish("profile.update.failed", map[string]string{"status": "needs_review"})
 				}
-				h.refreshNative(ctx)
 				if _, err := h.patrolKnowledge(ctx, false); err != nil && ctx.Err() == nil {
 					h.bus.Publish("knowledge.patrol.failed", map[string]any{"status": "needs_review"})
 				}

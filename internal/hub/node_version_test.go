@@ -13,7 +13,6 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/open-alex/alex/internal/capability"
-	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
@@ -140,7 +139,6 @@ func TestNewHubTellsOwnerToUpdateAnOldDevice(t *testing.T) {
 		{"join a repository to a project", "/api/v1/projects/map", map[string]any{"Action": "link", "Revision": 1, "Name": "app", "Repos": []string{last.groups()[0].ID}}},
 		{"scan repositories", "/api/v1/projects/map", map[string]any{"Action": "scan", "Revision": 1, "Nodes": []string{string(id)}}},
 		{"import repositories", "/api/v1/projects/repositories", map[string]any{"action": "scan", "node": id}},
-		{"find sessions for the profile", "/api/v1/settings/native-profile", map[string]any{"Action": "preview", "Days": 30}},
 		{"find skills", "/api/v1/settings/skills/preview", map[string]any{"Node": id}},
 		{"find connections", "/api/v1/settings/discovery", map[string]any{"Node": id, "Kind": "mcp"}},
 	} {
@@ -179,7 +177,6 @@ func TestDeviceWithoutAVersionStillDoesWhatItKnows(t *testing.T) {
 		protocol.MethodRepoScan:      `{"root":"/work","paths":["/work/app"]}`,
 		protocol.MethodRepositoryMap: `{"Copies":[{"Path":"/work/app","Main":"/work/app"}]}`,
 		protocol.MethodSkillSource:   `[{"Skill":"weekly"}]`,
-		collab.ModelMethod:           `{"Model":"sonnet","Problem":"","Accepted":["tests"]}`,
 	})
 	if row := deviceInList(t, h, id); row.Status != "online" || row.Version != "" {
 		t.Fatalf("this device reports a version: %+v", row)
@@ -198,16 +195,9 @@ func TestDeviceWithoutAVersionStillDoesWhatItKnows(t *testing.T) {
 			t.Errorf("%s: %d %s", tc.name, w.Code, w.Body)
 		}
 	}
-	// The daily profile needs a second device to review what the first one wrote.
-	if _, _, err := h.EnsureDefaults(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got := h.judgeNative(t.Context(), "profile", nativeReviewer{Node: id, Harness: "cc"}, collab.VerdictRequest{}); got.Result.Problem != "" || got.Result.Model != "sonnet" {
-		t.Errorf("review for the profile: %+v", got.Result)
-	}
 
 	// Only silence makes its version the likely reason.
-	if _, err := h.nodes.callRPC(t.Context(), id, collab.Method, nil, 50*time.Millisecond); err == nil || !strings.Contains(err.Error(), "没有回应") || !strings.Contains(err.Error(), "版本太旧，更新后再试") {
+	if _, err := h.nodes.callRPC(t.Context(), id, protocol.MethodTurnChanges, nil, 50*time.Millisecond); err == nil || !strings.Contains(err.Error(), "没有回应") || !strings.Contains(err.Error(), "版本太旧，更新后再试") {
 		t.Errorf("no answer to a later request: %v", err)
 	}
 	if _, err := h.nodes.callRPC(t.Context(), id, protocol.MethodNodeFSRead, nil, 50*time.Millisecond); err == nil || strings.Contains(err.Error(), "版本") {

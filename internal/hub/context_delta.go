@@ -46,6 +46,9 @@ func (h *Hub) turnDelta(ctx context.Context, sess domain.Session, resume bool, o
 	if note != "" {
 		parts = append(parts, note)
 	}
+	if owner.Whose != "" {
+		parts = append(parts, owner.Whose)
+	}
 	if owner.Named != "" {
 		if next.Named = domain.ComputeHash(owner.Named); next.Named != previous.Named {
 			parts = append(parts, owner.Named)
@@ -76,6 +79,9 @@ func (h *Hub) turnDelta(ctx context.Context, sess domain.Session, resume bool, o
 	}
 	if extra := owner.render(); extra != "" {
 		parts = append(parts, extra)
+	}
+	if brief := meetBrief(ctx, h, sess.ThreadID); brief != "" {
+		parts = append(parts, brief) // each time: Claude Code keeps no trace of the last one
 	}
 	if len(parts) == 0 {
 		return "", ""

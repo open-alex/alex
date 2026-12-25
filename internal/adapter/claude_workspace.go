@@ -94,7 +94,7 @@ func claudeProviderConfig(req protocol.AdapterStartRequest) ([]byte, error) {
 // Alex tells it nothing twice.
 func claudeWorkspaceContext(req protocol.AdapterStartRequest) ([]string, func(), error) {
 	args := []string{"--strict-mcp-config", "--system-prompt-snapshot=off"}
-	if req.OneShot { // which has no use for a tool of Alex, and safe mode starts no server at all
+	if req.OneShot && req.OnlyTool == "" { // which has no use for a tool of Alex, and safe mode starts no server at all
 		args = append(args, "--safe-mode")
 	}
 	config, err := claudeProviderConfig(req)

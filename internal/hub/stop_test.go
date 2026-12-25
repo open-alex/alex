@@ -40,7 +40,8 @@ type stopDevice struct {
 	quick   func()              // what its executor does before it can say that it took them in
 	slow    chan struct{}       // holds back that it took such words
 	full    *protocol.WireError // what it says to a turn it cannot begin
-	old     bool                // it cannot have Codex ask first
+	old     bool                // it cannot have Codex ask first, nor hold a turn to a single tool
+	rights  bool                // it gives each turn of Codex rights of its own
 	unasked bool                // its Claude does not come back with a question
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
@@ -116,7 +117,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	}
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
 		Version:         build,
-		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil,
+		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil, OneTool: !d.old, TurnRights: d.rights,
 		Harnesses: harnesses,
 	})
 	<-ready
@@ -1393,6 +1394,8 @@ func TestFeishuSaysThatItFailedOnlyIfNobodyTookOver(t *testing.T) {
 			goesBy := func(id domain.SessionID) domain.SessionID {
 				h.feishuLive.mu.Lock()
 				defer h.feishuLive.mu.Unlock()
+				card.mu.Lock()
+				defer card.mu.Unlock()
 				card.sessionID = cmp.Or(id, card.sessionID)
 				return card.sessionID
 			}

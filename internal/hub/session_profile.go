@@ -136,14 +136,10 @@ func (c *ownerCall) updateProfile(ctx context.Context) (store.OwnerRequest, erro
 		return none, err
 	}
 	if !draft.Enabled {
-		return none, say.Errorf("本人没有打开「同时整理 Alex 本人对话」，所以没有写进档案。请如实告诉本人：可以在「设置 → 个人档案」自己填，或者在那里打开这个开关再说一次")
-	}
-	job, err := h.nativeState(ctx)
-	if err != nil {
-		return none, err
+		return none, say.Errorf("本人没有打开「记下你在对话里说的长期偏好」，所以没有写进档案。请如实告诉本人：可以在「设置 → 个人档案」自己填，或者在那里打开这个开关再说一次")
 	}
 	draft.Facts = append(facts, draft.Facts...)
-	changed := p.mergeFindings(job, draft, h.now())
+	changed := p.mergeFacts(draft)
 	var kept, refused []string
 	for _, f := range facts {
 		switch {
