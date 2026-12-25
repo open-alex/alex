@@ -2,7 +2,7 @@
  "about": "为测试写的句子，不是任何人的原话。want 里的结果都算对。try 为真的 20 句用在「模型」页的“试一下”。",
  "worlds": {
   "有一条开头一样的": {"open": "", "just": {"in": "T1"}, "talks": [
-   {"id": "T1", "title": "账本新增 total 命令", "status": "正在跑 10 秒", "last_user": "新开一个对话：加一个 total 命令，打印所有账目的总和，要有测试", "last_assistant": ""},
+   {"id": "T1", "title": "账本新增 total 命令", "status": "正在跑", "last_user": "新开一个对话：加一个 total 命令，打印所有账目的总和，要有测试", "last_assistant": ""},
    {"id": "T2", "title": "修复 month 跨年统计", "status": "3 分钟前答完", "last_user": "检查并提交", "last_assistant": "已安排检查。"},
    {"id": "T3", "title": "把前面没做完的都做掉吧", "status": "3 小时前答完", "last_user": "把前面没做完的都做掉吧", "last_assistant": "过了一遍，做了一轮、等你看的有 2 件。要接着做哪件，说一声。"}
   ]},
