@@ -56,10 +56,10 @@ type FeishuRichClient interface {
 	Brand() string
 	EnsureLoadingImageKey(ctx context.Context) string
 	OpenTurnCard(ctx context.Context, target FeishuReplyTarget, snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) (FeishuTurnCardSession, error)
-	ReopenTurnCard(cardID, messageID string, age time.Duration) FeishuTurnCardSession
+	ReopenTurnCard(target FeishuReplyTarget, cardID, messageID string, age time.Duration) FeishuTurnCardSession
 	SendReplyCards(ctx context.Context, target FeishuReplyTarget, cards []map[string]any, idemKey string) (lastMsgID string, err error)
 	SendInteractiveCard(ctx context.Context, target FeishuReplyTarget, card map[string]any, idemKey string) (msgID string, err error)
-	PatchCard(ctx context.Context, messageID string, card map[string]any) error
+	PatchCard(ctx context.Context, target FeishuReplyTarget, messageID string, card map[string]any) error
 	AddStatusReaction(ctx context.Context, messageID string, state FeishuReactionState) (reactionID string, err error)
 	RemoveReaction(ctx context.Context, messageID, reactionID string) error
 	ReplyRichText(ctx context.Context, chatID, replyToMsgID, chatType, text, idemKey string) error
@@ -450,8 +450,8 @@ func (c *OpenLarkFeishuClient) SearchMessages(_ context.Context, _ string, _ int
 	return nil, "live_search_requires_chat_id", nil
 }
 
-func (c *OpenLarkFeishuClient) ReplyMessage(ctx context.Context, chatID, replyToMsgID, text string) error {
-	return c.ReplyRichText(ctx, chatID, replyToMsgID, "", text, "")
+func (c *OpenLarkFeishuClient) ReplyMessage(ctx context.Context, to FeishuReplyTarget, text string) error {
+	return c.ReplyRichText(ctx, to.ChatID, to.OriginMessageID, to.ChatType, text, "")
 }
 
 // ReplyRichText renders text as Schema 2.0 reply card(s) with non-p2p fail-closed scrubbing.
@@ -567,6 +567,9 @@ func (c *OpenLarkFeishuClient) createMessageWithRetry(ctx context.Context, idTyp
 // 3. Fallback Create(chat_id / open_id) on non-permission rejection
 // Permission denied codes (230002, 230006, 230027, 230035, 230050) NEVER degrade to Create.
 func (c *OpenLarkFeishuClient) sendMessageWithChain(ctx context.Context, target FeishuReplyTarget, msgType, contentJSON, idemKey string) (string, error) {
+	if err := target.private(); err != nil {
+		return "", err
+	}
 	baseKey := strings.TrimSpace(idemKey)
 	replyInThread := strings.TrimSpace(target.FeishuThreadID) != ""
 	var lastErr error
@@ -659,6 +662,9 @@ func (c *OpenLarkFeishuClient) EnsureLoadingImageKey(ctx context.Context) string
 // OpenTurnCard creates a streaming CardKit v1 card and replies with a card ref; if CardKit is unavailable
 // (e.g. missing cardkit:card:write scope), it seamlessly falls back to IM Message Reply + Patch.
 func (c *OpenLarkFeishuClient) OpenTurnCard(ctx context.Context, target FeishuReplyTarget, snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) (FeishuTurnCardSession, error) {
+	if err := target.private(); err != nil {
+		return nil, err
+	}
 	if opts.LoadingImageKey == "" && snap.State == FeishuTurnStateRunning {
 		opts.LoadingImageKey = c.EnsureLoadingImageKey(ctx)
 	}
@@ -706,6 +712,7 @@ func (c *OpenLarkFeishuClient) OpenTurnCard(ctx context.Context, target FeishuRe
 			if replyErr == nil {
 				return &cardKitTurnSession{
 					client:        c,
+					target:        target,
 					cardID:        cardID,
 					messageID:     msgID,
 					lastStructSig: FeishuTurnSnapshotStructSig(snap),
@@ -722,6 +729,7 @@ func (c *OpenLarkFeishuClient) OpenTurnCard(ctx context.Context, target FeishuRe
 	}
 	return &patchTurnCardSession{
 		client:    c,
+		target:    target,
 		messageID: msgID,
 		lastJSON:  cardJSON,
 	}, nil
@@ -730,11 +738,11 @@ func (c *OpenLarkFeishuClient) OpenTurnCard(ctx context.Context, target FeishuRe
 // ReopenTurnCard goes on with a card that another process opened. Feishu takes
 // an update only if its number is higher than the last one, which is not known
 // here. The age in hundredths of a second is, as a card changes less often.
-func (c *OpenLarkFeishuClient) ReopenTurnCard(cardID, messageID string, age time.Duration) FeishuTurnCardSession {
+func (c *OpenLarkFeishuClient) ReopenTurnCard(target FeishuReplyTarget, cardID, messageID string, age time.Duration) FeishuTurnCardSession {
 	if cardID == "" {
-		return &patchTurnCardSession{client: c, messageID: messageID}
+		return &patchTurnCardSession{client: c, target: target, messageID: messageID}
 	}
-	return &cardKitTurnSession{client: c, cardID: cardID, messageID: messageID, seq: int(age / (10 * time.Millisecond))}
+	return &cardKitTurnSession{client: c, target: target, cardID: cardID, messageID: messageID, seq: int(age / (10 * time.Millisecond))}
 }
 
 func (c *OpenLarkFeishuClient) updateCardElementContent(ctx context.Context, cardID, elementID, content string, seq int, uuid string) error {
@@ -791,6 +799,7 @@ func (c *OpenLarkFeishuClient) updateCardFull(ctx context.Context, cardID, cardJ
 
 type cardKitTurnSession struct {
 	client    *OpenLarkFeishuClient
+	target    FeishuReplyTarget
 	cardID    string
 	messageID string
 
@@ -804,6 +813,9 @@ func (s *cardKitTurnSession) MessageID() string { return s.messageID }
 func (s *cardKitTurnSession) CardID() string    { return s.cardID }
 
 func (s *cardKitTurnSession) Update(ctx context.Context, snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) error {
+	if err := s.target.private(); err != nil {
+		return err
+	}
 	sig := FeishuTurnSnapshotStructSig(snap)
 	bodyMD := BuildFeishuTurnBodyMarkdown(snap, opts)
 
@@ -851,6 +863,7 @@ func (s *cardKitTurnSession) Update(ctx context.Context, snap FeishuTurnCardSnap
 
 type patchTurnCardSession struct {
 	client    *OpenLarkFeishuClient
+	target    FeishuReplyTarget
 	messageID string
 
 	mu       sync.Mutex
@@ -861,6 +874,9 @@ func (s *patchTurnCardSession) MessageID() string { return s.messageID }
 func (s *patchTurnCardSession) CardID() string    { return "" }
 
 func (s *patchTurnCardSession) Update(ctx context.Context, snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) error {
+	if err := s.target.private(); err != nil {
+		return err
+	}
 	card := BuildFeishuTurnCard(snap, opts)
 	cardJSON, err := FeishuCardJSON(card)
 	if err != nil {
@@ -923,7 +939,10 @@ func (c *OpenLarkFeishuClient) SendInteractiveCard(ctx context.Context, target F
 }
 
 // PatchCard replaces an existing interactive card message payload in place.
-func (c *OpenLarkFeishuClient) PatchCard(ctx context.Context, messageID string, card map[string]any) error {
+func (c *OpenLarkFeishuClient) PatchCard(ctx context.Context, target FeishuReplyTarget, messageID string, card map[string]any) error {
+	if err := target.private(); err != nil {
+		return err
+	}
 	cardJSON, err := FeishuCardJSON(card)
 	if err != nil {
 		return err

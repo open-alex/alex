@@ -387,7 +387,7 @@ func TestAWokenConversationHearsTheAnswerAndTheEnd(t *testing.T) {
 			}
 			if last := tc.words[len(tc.words)-1]; last != answer {
 				mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
-				closeFeishuTurn(ctx, h, res.ThreadID, cmd.SessionID, cmd.CommandID, last, last)
+				closeFeishuTurn(ctx, h, res.ThreadID, cmd.SessionID, cmd.CommandID, last)
 			} else {
 				mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
 			}

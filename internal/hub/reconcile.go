@@ -161,7 +161,7 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 			Direction:  "internal",
 			Content:    content,
 		})
-		closeFeishuTurn(ctx, h, th.ID, sess.ID, "", say.T(feishuResultUnknown), say.T(feishuGroupResultUnknown))
+		closeFeishuTurn(ctx, h, th.ID, sess.ID, "", say.T(feishuResultUnknown))
 		noteLost(ctx, h, th, sess)
 	}
 	voidApprovals(ctx, h, sess.ID, domain.SessionOutcomeUnknown, void)

@@ -213,10 +213,10 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	case st == domain.SessionCompleted || outcome == "interrupted" && h.feishuLive.findTurn(th.ID, sess.ID) != nil:
 		h.feishuLive.OnSessionTerminal(ctx, th.ID, sess.ID, cardState, words)
 	case outcome == "interrupted":
-		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words, words)
+		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words)
 	default:
 		words = strings.TrimSpace(stopLine(thStatus, broke.String()) + "\n\n" + alone)
-		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words, say.T("这条没有做完，请稍后再试。"))
+		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words)
 	}
 	return nil
 }
@@ -413,7 +413,7 @@ func notBegun(ctx context.Context, h *Hub, turn QueuedTurn, why error) {
 		why = setAside(ctx, h, turn.ThreadID, turn.Dispatch.CommandID, nil)
 	}
 	if !errors.Is(why, store.ErrStopped) {
-		closeFeishuTurn(ctx, h, turn.ThreadID, turn.SessionID, turn.Dispatch.CommandID, say.T("没发出去：%s", failureReason(ctx, h, why)), say.T("这条没有处理成功，请稍后再试。"))
+		closeFeishuTurn(ctx, h, turn.ThreadID, turn.SessionID, turn.Dispatch.CommandID, say.T("没发出去：%s", failureReason(ctx, h, why)))
 	}
 	closeUnsent(ctx, h, turn, why)
 }

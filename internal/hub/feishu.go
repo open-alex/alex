@@ -102,7 +102,8 @@ type FeishuClient interface {
 	GetMessage(ctx context.Context, msgID string) (FeishuMessage, error)
 	ListRecentMessages(ctx context.Context, chatID string, limit int) (msgs []FeishuMessage, coverage string, err error)
 	SearchMessages(ctx context.Context, query string, limit int) (msgs []FeishuMessage, coverage string, err error)
-	ReplyMessage(ctx context.Context, chatID, replyToMsgID, text string) error
+	// ReplyMessage is for private messages, like all that sends but postGroup.
+	ReplyMessage(ctx context.Context, to FeishuReplyTarget, text string) error
 }
 
 // HTTPFeishuClient talks to a Feishu-compatible HTTP endpoint (or deterministic Mock Feishu server in G23-G25).
@@ -189,11 +190,14 @@ func (c *HTTPFeishuClient) SearchMessages(ctx context.Context, query string, lim
 	return resp.Messages, cov, nil
 }
 
-func (c *HTTPFeishuClient) ReplyMessage(ctx context.Context, chatID, replyToMsgID, text string) error {
-	return c.send(ctx, chatID, replyToMsgID, text)
+func (c *HTTPFeishuClient) ReplyMessage(ctx context.Context, to FeishuReplyTarget, text string) error {
+	if err := to.private(); err != nil {
+		return err
+	}
+	return c.sendText(ctx, to.ChatID, to.OriginMessageID, text)
 }
 
-func (c *HTTPFeishuClient) send(ctx context.Context, chatID, replyToMsgID, text string) error {
+func (c *HTTPFeishuClient) sendText(ctx context.Context, chatID, replyToMsgID, text string) error {
 	url := strings.TrimRight(c.BaseURL, "/") + "/im/v1/messages/reply"
 	b, _ := json.Marshal(map[string]any{
 		"chat_id":         chatID,
@@ -316,11 +320,14 @@ func (c *LarkCLIClient) SearchMessages(ctx context.Context, query string, limit 
 	return []FeishuMessage{{Content: strings.TrimSpace(string(out))}}, "live_lark_cli_search", nil
 }
 
-func (c *LarkCLIClient) ReplyMessage(ctx context.Context, chatID, replyToMsgID, text string) error {
-	return c.send(ctx, chatID, replyToMsgID, text)
+func (c *LarkCLIClient) ReplyMessage(ctx context.Context, to FeishuReplyTarget, text string) error {
+	if err := to.private(); err != nil {
+		return err
+	}
+	return c.sendText(ctx, to.ChatID, to.OriginMessageID, text)
 }
 
-func (c *LarkCLIClient) send(ctx context.Context, chatID, replyToMsgID, text string) error {
+func (c *LarkCLIClient) sendText(ctx context.Context, chatID, replyToMsgID, text string) error {
 	args := []string{"im", "+send", "--text", text}
 	if replyToMsgID != "" {
 		args = append(args, "--reply-to", replyToMsgID)
@@ -1054,8 +1061,6 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 	if len(fields) > 1 {
 		arg = strings.ToLower(strings.TrimSpace(fields[1]))
 	}
-	chatType := strings.ToLower(strings.TrimSpace(ev.ChatType))
-	isP2P := chatType == "p2p" && feishuFromOwner(cfg, ev.SenderID)
 	if ev.bot != nil { // what he sets holds for all of his bots
 		if cfg, failure = readFeishuConfig(ctx, h); failure != nil {
 			return say.T("没读到设置，这次没有处理，请再发一次"), failure
@@ -1064,45 +1069,37 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 
 	switch cmd {
 	case "/process", "/thinking":
-		if !isP2P {
-			replyMD = say.T("群聊已锁定关闭过程展示，仅回复最终结论。")
-		} else {
-			switch arg {
-			case "":
-				if cfg.ShowProcessEnabled() {
-					replyMD = say.T("当前过程显示状态：**开启（显示思考与工具过程）**\n使用 `/process on` 或 `/process off` 切换。")
-				} else {
-					replyMD = say.T("当前过程显示状态：**关闭（只回结果，做得久时先说一声在做什么）**\n使用 `/process on` 或 `/process off` 切换。")
-				}
-			case "on", "true", "1", "yes", "开", "开启":
-				on := true
-				cfg.ShowProcess = &on
-				if _, err := h.SaveFeishuConfigWithSecret(ctx, cfg, "", false); err != nil {
-					replyMD, failure = say.T("没保存成：%s", failureReason(ctx, h, err)), err
-				} else {
-					replyMD = say.T("已**开启**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。")
-				}
-			case "off", "false", "0", "no", "关", "关闭":
-				off := false
-				cfg.ShowProcess = &off
-				if _, err := h.SaveFeishuConfigWithSecret(ctx, cfg, "", false); err != nil {
-					replyMD, failure = say.T("没保存成：%s", failureReason(ctx, h, err)), err
-				} else {
-					replyMD = say.T("已**关闭**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。")
-				}
-			default:
-				replyMD = say.T("未识别的参数。请使用 `/process`、`/process on` 或 `/process off`。")
+		switch arg {
+		case "":
+			if cfg.ShowProcessEnabled() {
+				replyMD = say.T("当前过程显示状态：**开启（显示思考与工具过程）**\n使用 `/process on` 或 `/process off` 切换。")
+			} else {
+				replyMD = say.T("当前过程显示状态：**关闭（只回结果，做得久时先说一声在做什么）**\n使用 `/process on` 或 `/process off` 切换。")
 			}
+		case "on", "true", "1", "yes", "开", "开启":
+			on := true
+			cfg.ShowProcess = &on
+			if _, err := h.SaveFeishuConfigWithSecret(ctx, cfg, "", false); err != nil {
+				replyMD, failure = say.T("没保存成：%s", failureReason(ctx, h, err)), err
+			} else {
+				replyMD = say.T("已**开启**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。")
+			}
+		case "off", "false", "0", "no", "关", "关闭":
+			off := false
+			cfg.ShowProcess = &off
+			if _, err := h.SaveFeishuConfigWithSecret(ctx, cfg, "", false); err != nil {
+				replyMD, failure = say.T("没保存成：%s", failureReason(ctx, h, err)), err
+			} else {
+				replyMD = say.T("已**关闭**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。")
+			}
+		default:
+			replyMD = say.T("未识别的参数。请使用 `/process`、`/process on` 或 `/process off`。")
 		}
 
 	case "/stop": // the owner's own goes to stopCommand
 		replyMD = say.T("请在本人私聊中控制任务。")
 
 	case "/status":
-		if !isP2P {
-			replyMD = say.T("Alex 在线。")
-			break
-		}
 		st := h.FeishuStatus(ctx)
 		nodes, _ := h.store.ListNodes(ctx)
 		online := 0
@@ -1122,10 +1119,6 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 		replyMD = say.T("**Alex 飞书状态**\n- 连接状态：%s\n- 过程显示：%s\n- 在线设备：%d/%d\n- 默认档位：`%s`", wsText, procText, online, len(nodes), cfg.DefaultTier)
 
 	case "/help":
-		if !isP2P {
-			replyMD = say.T("可用指令：/status、/help。管理指令请在本人私聊中使用。")
-			break
-		}
 		replyMD = say.T("**可用指令**\n- `/process [on|off]`：查看或切换过程卡片显示\n- `/status`：查看连接、设备与默认档位状态\n- `/stop`：停止当前正在执行的任务\n- `/new`：新开一条对话，后面可以直接写要做的事\n- `/help`：显示本帮助信息")
 	}
 	return replyMD, failure

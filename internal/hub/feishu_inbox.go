@@ -115,7 +115,7 @@ func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread dom
 		r.h.feishuLive.reactions.keep(r.route.ReplyTo, r.id, feishuMark(ctx, r.h, r.id))
 		r.route.Card, err = r.h.feishuLive.DeliverInstantReply(ctx, rich, r.target, state, text, r.key, buttons...)
 	} else if r.client != nil {
-		err = r.client.ReplyMessage(ctx, r.route.ChatID, r.route.ReplyTo, text)
+		err = r.client.ReplyMessage(ctx, r.target, text)
 	}
 	if err == nil {
 		err = r.said(ctx, state == FeishuTurnStateRunning)
@@ -144,50 +144,22 @@ func (r *feishuReply) said(ctx context.Context, more bool) error {
 	return err
 }
 
-// fail answers a message that started nothing. A group only learns that; the
-// reason goes to the owner in private.
+// fail answers a message that started nothing.
 func (r *feishuReply) fail(ctx context.Context, cfg domain.FeishuConfig, ev FeishuInboundEvent, res SendResult, cause error) SendResult {
 	feishuLog("消息 %s 没有处理成功: %v", ev.MessageID, cause)
 	if res.StatusText == "" {
 		res.StatusText = say.T("没发出去：%s", failureReason(ctx, r.h, cause))
-	}
-	if ev.ChatType != "p2p" {
-		reason := say.T("%s里 @ 我的一条消息没有处理成功：「%s」\n\n%s", feishuGroupLabel(ctx, r.h, "", ev.ChatID, time.Minute), feishuPlainInMD(ev.preview()), res.StatusText)
-		res.StatusText = say.T("这条没有处理成功，请稍后再试。")
-		if err := r.tellOwner(ctx, cfg, reason); err == nil {
-			res.StatusText = say.T("这条没有处理成功，已转告本人。")
-		} else {
-			feishuLog("没能转告本人: %v", err)
-		}
 	}
 	res.RouteAction = "not_started"
 	r.say(ctx, FeishuTurnStateFailed, res.ThreadID, res.StatusText)
 	return res
 }
 
-func (r *feishuReply) tellOwner(ctx context.Context, cfg domain.FeishuConfig, text string) error {
-	rich, ok := r.client.(FeishuRichClient)
-	if !ok || cfg.OwnerOpenID == "" {
-		return say.Errorf("没有能私聊本人的机器人")
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	card := BuildFeishuReplyCards(FeishuReplyCardInput{ChatType: "p2p", Markdown: text}, FeishuCardLinkOptions{WebBaseURL: r.target.WebBaseURL, Brand: cfg.Brand})[0]
-	_, err := rich.SendInteractiveCard(ctx, FeishuReplyTarget{ChatID: "open_id:" + cfg.OwnerOpenID, ChatType: "p2p"}, card, r.key+":owner")
-	return err
-}
-
 // closeFeishuTurn answers a message whose work ended without an answer. A live
 // turn does not outlast a restart, and lark-cli and the sandbox never have one.
 // The words then go into the row for the outbox worker.
-func closeFeishuTurn(ctx context.Context, h *Hub, thread domain.ThreadID, session domain.SessionID, command, private, group string) {
+func closeFeishuTurn(ctx context.Context, h *Hub, thread domain.ThreadID, session domain.SessionID, command, text string) {
 	ctx = context.WithoutCancel(ctx)
-	text := group
-	if th, err := h.store.GetThread(ctx, thread); err == nil {
-		if chat, err := h.store.GetChat(ctx, th.ChatID); err == nil && !domain.IsExternalTrustDomain(chat.ExternalChatID) {
-			text = private
-		}
-	}
 	if h.feishuLive.running(session) != nil {
 		h.feishuLive.OnSessionTerminal(ctx, thread, session, FeishuTurnStateFailed, text)
 		return
@@ -200,7 +172,6 @@ func closeFeishuTurn(ctx context.Context, h *Hub, thread domain.ThreadID, sessio
 }
 
 var (
-	feishuNeverStarted       = say.Later("Alex 刚才重启，这条没处理完。请再发一次。")
-	feishuResultUnknown      = say.Later("没做完就断了，执行结果未确认，不会自动重做。先核对做到了哪一步，要接着做就说「继续」。")
-	feishuGroupResultUnknown = say.Later("没做完就断了，执行结果未确认，不会自动重做。要接着做，请再 @ 我说一次。")
+	feishuNeverStarted  = say.Later("Alex 刚才重启，这条没处理完。请再发一次。")
+	feishuResultUnknown = say.Later("没做完就断了，执行结果未确认，不会自动重做。先核对做到了哪一步，要接着做就说「继续」。")
 )

@@ -52,11 +52,11 @@ func tellWaiting(ctx context.Context, h *Hub, req *SendRequest, text string) {
 		h.bus.Publish("send.waiting", map[string]any{"message": req.ExternalMsgID, "text": text})
 		return
 	}
-	if client := h.botClient(ctx, route.BotScope); client != nil && route.ChatType == "p2p" {
+	if client := h.botClient(ctx, route.BotScope); client != nil {
 		h.feishuLive.background(func() {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
-			if err := client.ReplyMessage(ctx, route.ChatID, route.ReplyTo, text); err != nil {
+			if err := client.ReplyMessage(ctx, replyTo(ctx, h, *route).target, text); err != nil {
 				feishuLog("消息 %s 在等设备，没能说一声: %v", route.ReplyTo, err)
 			}
 		})

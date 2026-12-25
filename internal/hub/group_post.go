@@ -18,6 +18,17 @@ import (
 // else that sends to Feishu refuses a group, and TestOnlyOneWayIntoAGroup is red
 // if another way is added.
 
+var errForAGroup = errors.New("only what was cleared for a group may go there, see postToGroup")
+
+// private is for everything else that sends or changes a message. What is not
+// known to go to one person alone is taken for a group.
+func (t FeishuReplyTarget) private() error {
+	if t.ChatType != "p2p" {
+		return errForAGroup
+	}
+	return nil
+}
+
 // groupPlace is where in a group something goes.
 type groupPlace struct {
 	Bot     string
@@ -104,11 +115,11 @@ func (c *OpenLarkFeishuClient) postGroup(ctx context.Context, at groupPlace, tex
 }
 
 func (c *HTTPFeishuClient) postGroup(ctx context.Context, at groupPlace, text decide.Cleared, whom, _ string) (groupPost, error) {
-	return "", c.send(ctx, at.Chat, at.Under, called(whom)+text.In(at.room()))
+	return "", c.sendText(ctx, at.Chat, at.Under, called(whom)+text.In(at.room()))
 }
 
 func (c *LarkCLIClient) postGroup(ctx context.Context, at groupPlace, text decide.Cleared, whom, _ string) (groupPost, error) {
-	return "", c.send(ctx, at.Chat, at.Under, called(whom)+text.In(at.room()))
+	return "", c.sendText(ctx, at.Chat, at.Under, called(whom)+text.In(at.room()))
 }
 
 func called(whom string) string {

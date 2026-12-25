@@ -39,7 +39,7 @@ func TestAcceleratedSoak72hSimulated(t *testing.T) {
 		Channel:        "feishu",
 		ChatID:         "cht_soak",
 		IdempotencyKey: "soak-review-1",
-		PayloadJSON:    `{"chat_id":"oc_soak","reply_to":"om_soak","text":"must never send"}`,
+		PayloadJSON:    `{"chat_id":"oc_soak","chat_type":"p2p","reply_to":"om_soak","text":"must never send"}`,
 		Status:         "needs_review",
 	}); err != nil {
 		t.Fatal(err)
@@ -109,7 +109,7 @@ func TestAcceleratedSoak72hSimulated(t *testing.T) {
 			Channel:        "feishu",
 			ChatID:         "cht_soak",
 			IdempotencyKey: fmt.Sprintf("soak-ok-%d", hour),
-			PayloadJSON:    fmt.Sprintf(`{"chat_id":"oc_soak","reply_to":"om_%d","text":"ok-%d"}`, hour, hour),
+			PayloadJSON:    fmt.Sprintf(`{"chat_id":"oc_soak","chat_type":"p2p","reply_to":"om_%d","text":"ok-%d"}`, hour, hour),
 			Status:         "pending",
 		}); err != nil {
 			t.Fatal(err)

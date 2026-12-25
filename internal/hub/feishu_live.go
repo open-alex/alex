@@ -1182,7 +1182,7 @@ func (ref *feishuApprovalCardRef) showNext(ctx context.Context) {
 			return
 		}
 		ref.mu.Unlock()
-		_ = ref.client.PatchCard(ctx, ref.messageID, BuildFeishuResolvedApprovalCard(*res, FeishuCardLinkOptions{
+		_ = ref.client.PatchCard(ctx, ref.target, ref.messageID, BuildFeishuResolvedApprovalCard(*res, FeishuCardLinkOptions{
 			WebBaseURL:   ref.target.WebBaseURL,
 			Brand:        ref.client.Brand(),
 			LinkOpenMode: ref.target.LinkOpenMode,
@@ -1286,11 +1286,11 @@ func (m *feishuLiveManager) patchApprovalCardIfKnown(ctx context.Context, id dom
 	}
 	ref.mu.Lock()
 	msgID := ref.messageID
-	client := ref.client
+	client, target := ref.client, ref.target
 	ref.settled = ref.settled || settled
 	ref.mu.Unlock()
 	if msgID != "" && client != nil {
-		_ = client.PatchCard(ctx, msgID, card)
+		_ = client.PatchCard(ctx, target, msgID, card)
 	}
 }
 

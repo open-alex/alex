@@ -37,9 +37,15 @@ func (f *fakeFeishuSender) SearchMessages(_ context.Context, _ string, _ int) ([
 	return nil, "fake", nil
 }
 
-func (f *fakeFeishuSender) ReplyMessage(_ context.Context, chatID, replyToMsgID, text string) error {
+func (f *fakeFeishuSender) ReplyMessage(_ context.Context, to FeishuReplyTarget, text string) error {
+	if err := to.private(); err != nil {
+		return err
+	}
+	return f.sent(fakeReplyCall{ChatID: to.ChatID, ReplyTo: to.OriginMessageID, Text: text})
+}
+
+func (f *fakeFeishuSender) sent(call fakeReplyCall) error {
 	f.mu.Lock()
-	call := fakeReplyCall{ChatID: chatID, ReplyTo: replyToMsgID, Text: text}
 	attempt := len(f.calls) + 1
 	f.calls = append(f.calls, call)
 	fn := f.errFn
@@ -50,8 +56,8 @@ func (f *fakeFeishuSender) ReplyMessage(_ context.Context, chatID, replyToMsgID,
 	return nil
 }
 
-func (f *fakeFeishuSender) postGroup(ctx context.Context, at groupPlace, text decide.Cleared, whom, _ string) (groupPost, error) {
-	return "", f.ReplyMessage(ctx, at.Chat, at.Under, called(whom)+text.In(at.room()))
+func (f *fakeFeishuSender) postGroup(_ context.Context, at groupPlace, text decide.Cleared, whom, _ string) (groupPost, error) {
+	return "", f.sent(fakeReplyCall{ChatID: at.Chat, ReplyTo: at.Under, Text: called(whom) + text.In(at.room())})
 }
 
 func (f *fakeFeishuSender) getCalls() []fakeReplyCall {
@@ -76,7 +82,7 @@ func TestOutboxWorkerDrainsPendingAndSkipsNeedsReview(t *testing.T) {
 		ChatID:         "cht_1",
 		ThreadID:       "thr_1",
 		IdempotencyKey: "feishu-reply-ok",
-		PayloadJSON:    `{"chat_id":"oc_1","reply_to":"om_1","text":"hello owner"}`,
+		PayloadJSON:    `{"chat_id":"oc_1","chat_type":"p2p","reply_to":"om_1","text":"hello owner"}`,
 		Status:         "pending",
 	})
 	if err != nil {
@@ -88,7 +94,7 @@ func TestOutboxWorkerDrainsPendingAndSkipsNeedsReview(t *testing.T) {
 		ChatID:         "cht_1",
 		ThreadID:       "thr_1",
 		IdempotencyKey: "feishu-reply-review",
-		PayloadJSON:    `{"chat_id":"oc_1","reply_to":"om_2","text":"do not send"}`,
+		PayloadJSON:    `{"chat_id":"oc_1","chat_type":"p2p","reply_to":"om_2","text":"do not send"}`,
 		Status:         "needs_review",
 	})
 	if err != nil {
@@ -100,7 +106,7 @@ func TestOutboxWorkerDrainsPendingAndSkipsNeedsReview(t *testing.T) {
 		ChatID:         "cht_1",
 		ThreadID:       "thr_2",
 		IdempotencyKey: "feishu-reply-awaiting",
-		PayloadJSON:    `{"chat_id":"oc_1","reply_to":"om_3"}`,
+		PayloadJSON:    `{"chat_id":"oc_1","chat_type":"p2p","reply_to":"om_3"}`,
 		Status:         "pending",
 	})
 	if err != nil {
@@ -166,7 +172,7 @@ func TestOutboxWorkerRetryBackoffAndMaxRetries(t *testing.T) {
 		Channel:        "feishu",
 		ChatID:         "cht_r",
 		IdempotencyKey: "feishu-retry-1",
-		PayloadJSON:    `{"chat_id":"oc_r","reply_to":"om_r","text":"retry me"}`,
+		PayloadJSON:    `{"chat_id":"oc_r","chat_type":"p2p","reply_to":"om_r","text":"retry me"}`,
 		Status:         "pending",
 	})
 	if err != nil {
@@ -214,7 +220,7 @@ func TestOutboxWorkerRetryBackoffAndMaxRetries(t *testing.T) {
 		Channel:        "feishu",
 		ChatID:         "cht_f",
 		IdempotencyKey: "feishu-fail-1",
-		PayloadJSON:    `{"chat_id":"oc_f","reply_to":"om_f","text":"fail me"}`,
+		PayloadJSON:    `{"chat_id":"oc_f","chat_type":"p2p","reply_to":"om_f","text":"fail me"}`,
 		Status:         "pending",
 	})
 	_, _ = wFail.DrainOnce(ctx)
@@ -241,14 +247,14 @@ func TestOutboxWorkerIdempotencyAndGracefulShutdown(t *testing.T) {
 		Channel:        "feishu",
 		ChatID:         "cht_i",
 		IdempotencyKey: "idem-dup-1",
-		PayloadJSON:    `{"chat_id":"oc_i","reply_to":"om_i","text":"already sent"}`,
+		PayloadJSON:    `{"chat_id":"oc_i","chat_type":"p2p","reply_to":"om_i","text":"already sent"}`,
 		Status:         "sent",
 	})
 	_, _ = h.Store().CreateOutbox(ctx, domain.OutboxEntry{
 		Channel:        "feishu",
 		ChatID:         "cht_i",
 		IdempotencyKey: "idem-dup-1-alt",
-		PayloadJSON:    `{"chat_id":"oc_i","reply_to":"om_i2","text":"fresh send"}`,
+		PayloadJSON:    `{"chat_id":"oc_i","chat_type":"p2p","reply_to":"om_i2","text":"fresh send"}`,
 		Status:         "pending",
 	})
 	// Pre-seed idempotency key already known as sent inside worker memory.
@@ -257,7 +263,7 @@ func TestOutboxWorkerIdempotencyAndGracefulShutdown(t *testing.T) {
 		Channel:        "feishu",
 		ChatID:         "cht_i",
 		IdempotencyKey: "idem-dup-mem",
-		PayloadJSON:    `{"chat_id":"oc_i","reply_to":"om_i3","text":"should dedupe"}`,
+		PayloadJSON:    `{"chat_id":"oc_i","chat_type":"p2p","reply_to":"om_i3","text":"should dedupe"}`,
 		Status:         "pending",
 	})
 

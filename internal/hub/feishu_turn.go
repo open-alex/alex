@@ -78,7 +78,6 @@ func keepCard(ctx context.Context, h *Hub, id domain.OutboxID, card FeishuTurnCa
 type waitingReply struct {
 	domain.OutboxEntry
 	shown feishuShown
-	group bool
 }
 
 // waitingReplies lists the messages from Feishu that a turn has yet to answer,
@@ -91,7 +90,7 @@ func waitingReplies(ctx context.Context, h *Hub, turn domain.MessageID, key stri
 	for _, row := range rows {
 		var p OutboxPayload
 		if row.Channel == "feishu" && json.Unmarshal([]byte(row.PayloadJSON), &p) == nil && strings.TrimSpace(p.Text) == "" && (p.Shown.Turn == turn || key != "" && row.IdempotencyKey == key) && !h.feishuLive.holds(row.ID) {
-			list = append(list, waitingReply{row, p.Shown, p.ChatType != "p2p"})
+			list = append(list, waitingReply{row, p.Shown})
 		}
 	}
 	return list
@@ -165,7 +164,7 @@ func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, wor
 			return told, "", ""
 		}
 		if turn == ended { // and that end has not been written into the row since
-			words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
+			words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID})
 			return false, words, state
 		}
 		d, open, err := openTurn(ctx, h, t.threadID, turn)
@@ -211,7 +210,7 @@ func readRow(ctx context.Context, h *Hub, id domain.OutboxID) (told bool, turn d
 
 // howItEnded is what a message gets to read when its turn ended while no one was
 // there to pass that on.
-func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (text string, state FeishuTurnState) {
+func howItEnded(ctx context.Context, h *Hub, turn domain.Message) (text string, state FeishuTurnState) {
 	turn.ID = takenOverAs(ctx, h, turn.ID)
 	var status, message string
 	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status, coalesce((SELECT e.content FROM messages e WHERE e.thread_id=m.thread_id AND e.rowid>m.rowid AND e.session_id=i.session_id AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'')
@@ -225,16 +224,12 @@ func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (t
 		return closeMarkdownFences(answer) + "\n\n> " + say.T("已停止。"), FeishuTurnStateCanceled
 	case status == "interrupted":
 		return say.T("已停止。"), FeishuTurnStateCanceled
-	case status == "failed" && group:
-		return say.T("这条没有做完，请稍后再试。"), FeishuTurnStateFailed
 	case status == "failed":
 		return stopLine(status, message), FeishuTurnStateFailed
 	case answer != "" && !half:
 		return answer, ""
 	case status == "done":
 		return say.T("已完成。"), ""
-	case group:
-		return say.T(feishuGroupResultUnknown), FeishuTurnStateFailed
 	}
 	return say.T(feishuResultUnknown), FeishuTurnStateFailed
 }
@@ -247,7 +242,7 @@ func closeUntold(ctx context.Context, h *Hub, session domain.SessionID) {
 		return
 	}
 	for _, row := range waitingReplies(ctx, h, turn.ID, key) {
-		text, state := howItEnded(ctx, h, turn, row.group)
+		text, state := howItEnded(ctx, h, turn)
 		_, _ = h.store.PatchOutbox(ctx, row.ID, OutboxPayload{Text: text, Shown: feishuShown{State: state}})
 	}
 }
@@ -263,6 +258,10 @@ func takeUpReplies(ctx context.Context, h *Hub) {
 		var p OutboxPayload
 		// A message that is being taken up now has its turn before it is let go of.
 		if row.Channel != "feishu" || json.Unmarshal([]byte(row.PayloadJSON), &p) != nil || !p.Inbound || p.Text != "" || h.feishuLive.knows(strings.TrimPrefix(row.IdempotencyKey, "feishu-reply-")) || h.feishuLive.holds(row.ID) {
+			continue
+		}
+		if p.ChatType != "p2p" { // an earlier version answered groups like this
+			_, _ = h.store.UpdateOutboxStatus(ctx, row.ID, "canceled", row.RetryCount)
 			continue
 		}
 		if err := takeUpReply(ctx, h, row, p); err != nil {
@@ -306,7 +305,7 @@ func takeUpReply(ctx context.Context, h *Hub, row domain.OutboxEntry, p OutboxPa
 			}
 			return nil
 		}
-		text, state = howItEnded(ctx, h, turn, p.ChatType != "p2p")
+		text, state = howItEnded(ctx, h, turn)
 	}
 	_, err := h.store.PatchOutbox(ctx, row.ID, OutboxPayload{Text: text, Shown: feishuShown{State: state}})
 	return err
@@ -326,7 +325,7 @@ func (m *feishuLiveManager) reopen(ctx context.Context, client FeishuRichClient,
 	t := m.newTurn(ctx, client, res, r.target, p.Shown.Message != "" && !p.Shown.Brief, row.ID)
 	if t.startedAt = row.CreatedAt; p.Shown.Message != "" {
 		t.target.ChainAnchorID = p.Shown.Message
-		t.cardSess = client.ReopenTurnCard(p.Shown.Card, p.Shown.Message, m.hub.now().Sub(row.CreatedAt))
+		t.cardSess = client.ReopenTurnCard(r.target, p.Shown.Card, p.Shown.Message, m.hub.now().Sub(row.CreatedAt))
 	}
 	return t
 }

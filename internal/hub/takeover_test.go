@@ -425,7 +425,7 @@ func TestTheSecondEndingCounts(t *testing.T) {
 	r.mac.event(took.SessionID, protocol.EventSessionError, ending(took, map[string]any{"error_class": domain.ErrAPI5xx, "message": "503"}))
 	waitForCondition(t, 3*time.Second, func() bool { return r.h.AtRest(t.Context(), r.res.ThreadID) }, "the turn to end")
 	msgs := openThread(t, r.h, r.res.ThreadID).Messages
-	if text, _ := howItEnded(t.Context(), r.h, msgs[0], false); !strings.Contains(text, "模型服务出错") {
+	if text, _ := howItEnded(t.Context(), r.h, msgs[0]); !strings.Contains(text, "模型服务出错") {
 		t.Error(text)
 	}
 	stops := explainStops(msgs, false)

@@ -82,7 +82,7 @@ func followStop(ctx context.Context, h *Hub, client FeishuRichClient, row domain
 	r := replyTo(ctx, h, p)
 	r.id, r.key = row.ID, row.IdempotencyKey
 	r.target.ThreadID = string(row.ThreadID)
-	err := client.PatchCard(ctx, p.Card, feishuTextCard(client, r.target, text))
+	err := client.PatchCard(ctx, r.target, p.Card, feishuTextCard(client, r.target, text))
 	if err != nil && offer { // not worth another message: its button finds out as well
 		_, _ = h.store.UpdateOutboxStatus(ctx, row.ID, "failed", row.RetryCount+1)
 		return

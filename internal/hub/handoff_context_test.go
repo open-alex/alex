@@ -670,16 +670,15 @@ func TestHandoffNoteIsNotKept(t *testing.T) {
 // where the owner is alone.
 func TestFeishuReplySaysWhyThereIsANewSession(t *testing.T) {
 	for _, tc := range []struct {
-		name, kind string
-		live       bool
-		want       bool
-	}{{"私聊", "p2p", false, true}, {"私聊看过程", "p2p", true, true}, {"群聊", "group", false, false}} {
+		name       string
+		live, want bool
+	}{{"私聊", false, true}, {"私聊看过程", true, true}, {"没核验过的私聊", false, false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			mock := newMockFeishuOpenAPI(t)
 			h, client := setupFeishuLiveHub(t, mock, tc.live)
 			defer h.StopFeishu(context.Background())
 			th, sess := seedWarmDM(t, h, domain.SessionCompleted, time.Minute)
-			target := FeishuReplyTarget{ChatID: "oc_dm", OriginMessageID: "om_1", ChatType: tc.kind, Restricted: tc.kind != "p2p"}
+			target := FeishuReplyTarget{ChatID: "oc_dm", OriginMessageID: "om_1", ChatType: "p2p", Restricted: !tc.want}
 			h.feishuLive.StartTurn(t.Context(), client, SendResult{ThreadID: th.ID, SessionID: sess.ID, Harness: domain.HarnessCC, Notice: "已换新会话，原因是换了权限" + carried}, target, tc.live, "")
 			h.feishuLive.OnAssistantMessage(sess.ID, "msg_1", "接着改完了", "")
 			h.feishuLive.OnSessionTerminal(t.Context(), th.ID, sess.ID, FeishuTurnStateCompleted, "")

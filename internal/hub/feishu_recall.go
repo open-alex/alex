@@ -140,15 +140,14 @@ func correct(ctx context.Context, h *Hub, row domain.OutboxEntry, words string) 
 	}
 	r.target.ThreadID = string(row.ThreadID)
 	h.feishuLive.wg.Go(func() { // nobody has to wait for Feishu
-		if err := rich.PatchCard(context.WithoutCancel(ctx), p.Card, feishuTextCard(rich, r.target, words)); err != nil {
+		if err := rich.PatchCard(context.WithoutCancel(ctx), r.target, p.Card, feishuTextCard(rich, r.target, words)); err != nil {
 			feishuLog("消息 %s 下面的话过时了，但没改成: %v", p.ReplyTo, err)
 		}
 	})
 	return true
 }
 
-// sayInChat tells the owner something about a message he took back. Groups do not
-// hear of it.
+// sayInChat tells the owner something about a message he took back.
 func sayInChat(ctx context.Context, h *Hub, row domain.OutboxEntry, text, key string, buttons ...map[string]any) (card string, err error) {
 	var p OutboxPayload
 	if err = json.Unmarshal([]byte(row.PayloadJSON), &p); err != nil {
@@ -217,7 +216,7 @@ func (m *feishuLiveManager) rename(ctx context.Context, thread domain.ThreadID, 
 		ref.mu.Unlock()
 		if shown {
 			card, _ := requestCard(ctx, m.hub, ref.approval, ref.target, ref.client.Brand(), title)
-			_ = ref.client.PatchCard(ctx, ref.messageID, card)
+			_ = ref.client.PatchCard(ctx, ref.target, ref.messageID, card)
 			ref.showNext(ctx) // it may have been answered meanwhile
 		}
 	}

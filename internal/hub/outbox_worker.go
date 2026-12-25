@@ -238,6 +238,13 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			stats.Skipped++
 			continue
 		}
+		// An earlier version answered groups from here, see postToGroup.
+		if payload.ChatType != "p2p" {
+			_, _ = w.store.UpdateOutboxStatus(ctx, entry.ID, "canceled", entry.RetryCount)
+			stats.Skipped++
+			w.setLastError(fmt.Sprintf("outbox %s is not known to be private", entry.ID))
+			continue
+		}
 		if payload.ChatID == "" && payload.ReplyTo == "" {
 			_, _ = w.store.UpdateOutboxStatus(ctx, entry.ID, "failed", entry.RetryCount+1)
 			stats.Failed++
@@ -278,10 +285,10 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 		settles := ok && w.settle != nil && payload.Shown.visible()
 		if settles {
 			sendErr = w.settle(ctx, richCli, entry, payload)
-		} else if ok && strings.TrimSpace(payload.ChatType) != "" {
+		} else if ok {
 			sendErr = richCli.ReplyRichText(ctx, payload.ChatID, payload.ReplyTo, payload.ChatType, payload.Text, key)
 		} else {
-			sendErr = client.ReplyMessage(ctx, payload.ChatID, payload.ReplyTo, payload.Text)
+			sendErr = client.ReplyMessage(ctx, FeishuReplyTarget{ChatID: payload.ChatID, OriginMessageID: payload.ReplyTo, ChatType: payload.ChatType}, payload.Text)
 		}
 
 		w.mu.Lock()

@@ -93,9 +93,6 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 		if req.ExternalChatID == "" {
 			req.ExternalChatID = "main"
 		}
-		if route.BotScope == "" && (route.ChatType == "group" || route.ChatType == "topic") {
-			req.ExternalChatID = domain.ExternalTrustDomain(route.ChatID)
-		}
 		if here, err = saidHere(ctx, h, route, most); err == nil {
 			threads, err = andElsewhere(ctx, h, *req, here, live, most)
 		}

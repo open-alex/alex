@@ -283,7 +283,7 @@ func followPicked(ctx context.Context, h *Hub, req SendRequest, res SendResult) 
 	text := cmp.Or(picked(ctx, h, req, res, p.Card), say.T("已经在网页上选好了。"))
 	r := replyTo(ctx, h, *req.feishuRoute)
 	if rich, ok := r.client.(FeishuRichClient); ok && p.Card != "" {
-		if err := rich.PatchCard(context.WithoutCancel(ctx), p.Card, feishuTextCard(rich, r.target, text)); err != nil {
+		if err := rich.PatchCard(context.WithoutCancel(ctx), r.target, p.Card, feishuTextCard(rich, r.target, text)); err != nil {
 			feishuLog("在网页上选好了，但飞书里那张反问没改成: %v", err)
 		}
 	}
@@ -345,7 +345,7 @@ func routeFromCard(ctx context.Context, h *Hub, event *callback.CardActionTrigge
 			card = says(say.T("「%s」没办成：%s", label, failureReason(ctx, h, err)))
 		}
 		if rich, ok := h.botClient(ctx, w.Feishu.BotScope).(FeishuRichClient); ok && question != "" {
-			_ = rich.PatchCard(ctx, question, card)
+			_ = rich.PatchCard(ctx, replyTo(ctx, h, *w.Feishu).target, question, card)
 		}
 	}()
 	return toast("info", say.T("正在处理，稍等"))

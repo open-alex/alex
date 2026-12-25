@@ -622,7 +622,7 @@ func TestFeishuStopsWhileSomethingBegins(t *testing.T) {
 	mock.slow = "/om_card"
 	mock.mu.Unlock()
 	apr := domain.Approval{ID: "apr_1", Status: domain.ApprovalApproved}
-	ref := h.feishuLive.trackApproval(apr, h.getFeishuClient(t.Context()).(FeishuRichClient), FeishuReplyTarget{OriginMessageID: "om_a"})
+	ref := h.feishuLive.trackApproval(apr, h.getFeishuClient(t.Context()).(FeishuRichClient), FeishuReplyTarget{OriginMessageID: "om_a", ChatType: "p2p"})
 	ref.messageID, ref.busy = "om_card", false
 	go h.feishuLive.OnApprovalResolved(t.Context(), apr, true, "web", "owner", "", false)
 	time.Sleep(50 * time.Millisecond) // waiting for it would keep the two in order and hide the race
