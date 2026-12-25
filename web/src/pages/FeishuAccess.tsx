@@ -107,7 +107,7 @@ function GroupSwitch({ group }: { group: FeishuGroup }) {
   );
 }
 
-export function FeishuGroups() {
+export function FeishuGroups({ nameless }: { nameless?: string }) {
   const groups = useQuery({ queryKey: ["feishu", "groups"], queryFn: api.feishuGroups, refetchInterval: 10000 });
   return (
     <section aria-label={t`在哪些群里回答`} className="flex flex-col gap-2 border-t border-[var(--hairline)] pt-3">
@@ -115,6 +115,7 @@ export function FeishuGroups() {
       <p className="m-0 text-[12px] text-[var(--ink-3)]">{t`默认一个群都不回答。有人在群里 @ 过它，那个群就会列在这里。`}</p>
       <p className="m-0 flex items-start gap-2 rounded-lg bg-[var(--attention-soft)] px-3 py-2 text-[12px] text-[var(--attention-fg)]">
         <AlertTriangle className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.75} />{t`打开后，群里别人的提问会在你本人的命令行环境里跑，隔离还没做好，先别给有外人的群打开。`}</p>
+      {nameless && <p role="alert" className="m-0 rounded-lg bg-[var(--attention-soft)] px-3 py-2 text-[12px] text-[var(--attention-fg)]">{nameless}</p>}
       {groups.error && <p className="m-0 text-[12px] text-[var(--danger-fg)]">{t`没读到群列表：${groups.error.message}`}</p>}
       {groups.data?.length === 0 && (
         <p className="m-0 rounded-lg border border-[var(--hairline)] px-3.5 py-3 text-[12.5px] text-[var(--ink-3)]">{t`还没有人在群里 @ 过它。`}</p>

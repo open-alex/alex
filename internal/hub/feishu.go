@@ -61,9 +61,8 @@ type FeishuInboundEvent struct {
 	IsMention    bool   `json:"is_mention"`
 
 	// mentions is everyone a connector says was mentioned. Whether that includes
-	// the bot is only a guess until its own number is known.
-	mentions       []feishuMention
-	mentionGuessed bool
+	// the bot takes its own number, see ownNumber.
+	mentions []feishuMention
 }
 
 type feishuMention struct {
@@ -89,11 +88,7 @@ func (ev *FeishuInboundEvent) settleMention(bot string) {
 	if len(ev.mentions) == 0 {
 		return
 	}
-	ev.mentionGuessed = bot == ""
-	if ev.mentionGuessed {
-		return
-	}
-	i := slices.IndexFunc(ev.mentions, func(m feishuMention) bool { return m.openID() == bot })
+	i := slices.IndexFunc(ev.mentions, func(m feishuMention) bool { return bot != "" && m.openID() == bot })
 	ev.IsMention = i >= 0
 	if i >= 0 {
 		if said, ok := strings.CutPrefix(strings.TrimSpace(ev.Text), "@"+ev.mentions[i].Name+" "); ok {
@@ -368,6 +363,8 @@ type FeishuRuntimeStatus struct {
 	ScopesJSON   string `json:"scopes_json,omitempty"`
 	// Without the owner's account nobody gets a private answer, the owner included.
 	NeedsOwner bool `json:"needs_owner,omitempty"`
+	// Nameless is why the bot does not know whether it was mentioned in a group.
+	Nameless string `json:"nameless,omitempty"`
 	// RefusedDM is filled in only for the owner's own page.
 	RefusedDM *FeishuRefusedDM `json:"refused_dm,omitempty"`
 }
@@ -390,6 +387,7 @@ type feishuManager struct {
 	refusedDM     *FeishuRefusedDM
 	groupNames    map[string]string
 	groupNamesAt  time.Time
+	nameless      map[string]string // by the scope of the bot, see ownNumber
 }
 
 func (h *Hub) SetFeishuClient(c FeishuClient) {
@@ -609,6 +607,7 @@ func (h *Hub) FeishuStatus(ctx context.Context) FeishuRuntimeStatus {
 		StartedAt:    h.feishuMgr.startedAt,
 		ScopesJSON:   RecommendedFeishuScopesJSON(),
 		NeedsOwner:   needsOwner,
+		Nameless:     h.feishuMgr.nameless[""],
 	}
 }
 
@@ -785,9 +784,7 @@ func (h *Hub) consumeLarkEvents(ctx context.Context, eventKey string) {
 		}
 		if ev, ok := ParseFeishuInboundLine(line); ok {
 			if len(ev.mentions) > 0 && botID == "" {
-				if botID, err = (&LarkCLIClient{}).GetBotOpenID(ctx); err != nil {
-					feishuLog("没查到机器人自己的编号，分不清 @ 的是不是它: %v", err)
-				}
+				botID = ownNumber(ctx, h, nil, "", (&LarkCLIClient{}).GetBotOpenID)
 			}
 			ev.settleMention(botID)
 			_, _, _ = hearFeishu(ctx, h, ev)
@@ -901,7 +898,6 @@ func ParseFeishuInboundLine(line string) (FeishuInboundEvent, bool) {
 			SenderID:  senderID,
 			MsgType:   msgType,
 			Text:      extractFeishuContentText(msgType, m.Content),
-			IsMention: len(m.Mentions) > 0,
 			mentions:  m.Mentions,
 		}, true
 	}
@@ -928,7 +924,6 @@ func ParseFeishuInboundLine(line string) (FeishuInboundEvent, bool) {
 	if text == "" && raw.Content != "" {
 		text = extractFeishuContentText(msgType, raw.Content)
 	}
-	isMention := raw.IsMention || len(raw.Mentions) > 0
 	return FeishuInboundEvent{
 		MessageID: msgID,
 		ChatID:    raw.ChatID,
@@ -939,7 +934,7 @@ func ParseFeishuInboundLine(line string) (FeishuInboundEvent, bool) {
 		SenderID:  raw.SenderID,
 		MsgType:   msgType,
 		Text:      text,
-		IsMention: isMention,
+		IsMention: raw.IsMention,
 		mentions:  raw.Mentions,
 	}, true
 }

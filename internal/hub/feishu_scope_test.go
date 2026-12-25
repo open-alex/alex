@@ -203,15 +203,23 @@ func TestFeishuClosedGroupTellsOnlyTheOwnerOnce(t *testing.T) {
 }
 
 // The long connection may open before Feishu can say which number the bot has.
-func TestFeishuDoesNotGuessInAReminder(t *testing.T) {
+func TestFeishuDoesNotGuessWhoWasMentioned(t *testing.T) {
 	mock := newMockFeishuOpenAPI(t)
 	mock.botInfoFail = true
 	h, _ := setupFeishuHubWithDispatch(t, mock, false, nil)
 	defer h.StopFeishu(context.Background())
+	openFeishuGroup(t, h, "oc_open")
 	conn := connectFeishu(t, h)
 	feishuSays(t, conn, "om_1", "oc_ops", "group", "ou_colleague", "你好")
+	feishuSays(t, conn, "om_0", "oc_open", "group", "ou_colleague", "你好")
 	if told := mock.toldOwner(); len(told) != 0 {
 		t.Fatalf("told the owner about a guess: %q", told)
+	}
+	if list, err := h.store.ListThreads(t.Context(), 10); err != nil || len(list) != 0 {
+		t.Fatalf("answered what may have been for somebody else: %+v %v", list, err)
+	}
+	if why := h.FeishuStatus(t.Context()).Nameless; !strings.Contains(why, "分不清群里 @ 的是不是它") {
+		t.Fatalf("the page says %q", why)
 	}
 	mock.mu.Lock()
 	mock.botInfoFail = false
@@ -219,6 +227,9 @@ func TestFeishuDoesNotGuessInAReminder(t *testing.T) {
 	feishuSays(t, conn, "om_2", "oc_ops", "group", "ou_colleague", "在吗")
 	if told := mock.toldOwner(); len(told) != 1 {
 		t.Fatalf("the number came back, but the owner was told %q", told)
+	}
+	if why := h.FeishuStatus(t.Context()).Nameless; why != "" {
+		t.Fatalf("the page still says %q", why)
 	}
 }
 
@@ -573,9 +584,8 @@ func TestFeishuGroupAnswersOnlyWhenItIsMentioned(t *testing.T) {
 		listed []string
 		told   int
 	}{
-		"知道自己的编号": {"ou_bot", []string{"列一下仓库", "帮我看下告警"}, []string{"oc_new", "oc_ops"}, 1},
-		// Nobody is bothered over a guess, but the owner can still open the group.
-		"查不到自己的编号": {"", []string{"@Alex 列一下仓库", "@张三 明天几点开会", "帮我看下告警"}, []string{"oc_closed", "oc_new", "oc_ops"}, 0},
+		"知道自己的编号":  {"ou_bot", []string{"列一下仓库", "帮我看下告警"}, []string{"oc_new", "oc_ops"}, 1},
+		"查不到自己的编号": {"", []string{"帮我看下告警"}, []string{"oc_ops"}, 0},
 	} {
 		t.Run("lark-cli "+name, func(t *testing.T) {
 			larkCLI(t, tc.bot,
@@ -612,6 +622,9 @@ func TestFeishuGroupAnswersOnlyWhenItIsMentioned(t *testing.T) {
 			}
 			if told := mock.toldOwner(); len(told) != tc.told {
 				t.Errorf("told the owner %q", told)
+			}
+			if why := h.FeishuStatus(t.Context()).Nameless; (why == "") != (tc.bot != "") {
+				t.Errorf("the page says %q", why)
 			}
 		})
 	}

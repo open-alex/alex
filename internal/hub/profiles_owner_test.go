@@ -392,3 +392,27 @@ func TestASecondBotSaysHowTheStopWent(t *testing.T) {
 		}
 	}
 }
+
+// Whose Alex it is, a second bot knows from the main one only. As long as that one
+// does not say, it has nothing of his and changes nothing, and his page says so.
+func TestASecondBotThatCannotTellTheOwnerKnowsNothingOfHis(t *testing.T) {
+	cmds := make(chan protocol.DispatchCommandParams, 4)
+	p := newProfilePage(t, cmds)
+	learnsAboutOwner(t, p.h)
+	app := p.scan(p.create("支付答疑"))
+	p.waits("支付答疑", botConnected)
+	if bot := p.list()["支付答疑"].Bot; bot.Stranger {
+		t.Fatalf("%+v", bot)
+	}
+	main := p.h.GetFeishuConfig(t.Context())
+	main.OwnerOpenID = ""
+	if _, err := p.h.UpdateFeishuConfig(t.Context(), main); err != nil {
+		t.Fatal(err)
+	}
+	if bot := p.list()["支付答疑"].Bot; !bot.Stranger {
+		t.Fatalf("%+v", bot)
+	}
+	if cmd := p.ask(cmds, app, "om_mine", "我昨天交代的事怎么样了"); cmd.PermissionMode != domain.PermPlan || !strings.Contains(cmd.LedgerBlock, "当前来源未验证为本人") || strings.Contains(cmd.LedgerBlock, "林舟") {
+		t.Fatalf("%+v", cmd)
+	}
+}

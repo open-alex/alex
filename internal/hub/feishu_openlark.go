@@ -1188,11 +1188,8 @@ func feishuMentionsBot(mentions []*larkim.MentionEvent, botOpenID string) bool {
 	if len(mentions) == 0 {
 		return false
 	}
-	if botOpenID == "" {
-		return true
-	}
 	for _, m := range mentions {
-		if m != nil && m.Id != nil && strings.TrimSpace(derefStrPtr(m.Id.OpenId)) == botOpenID {
+		if m != nil && m.Id != nil && botOpenID != "" && strings.TrimSpace(derefStrPtr(m.Id.OpenId)) == botOpenID {
 			return true
 		}
 	}
@@ -1483,12 +1480,10 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 			msg := event.Event.Message
 			chatType := strings.ToLower(derefStrPtr(msg.ChatType))
 			botID := botOpenID
-			if botID == "" && chatType != "p2p" {
+			if botID == "" && chatType != "p2p" && len(msg.Mentions) > 0 {
 				// Feishu could not be asked when the connection opened.
-				if client, ok := h.botClient(evCtx, bot.scopeID()).(interface {
-					GetBotOpenID(context.Context) (string, error)
-				}); ok {
-					botID, _ = client.GetBotOpenID(evCtx)
+				if client, ok := h.botClient(evCtx, bot.scopeID()).(FeishuRichClient); ok {
+					botID = ownNumber(evCtx, h, bot, "", client.GetBotOpenID)
 				}
 			}
 			isMention := feishuMentionsBot(msg.Mentions, botID)
@@ -1519,8 +1514,6 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 				MsgType:      msgType,
 				Text:         text,
 				IsMention:    isMention,
-
-				mentionGuessed: botID == "",
 			})
 			return err
 		}).
@@ -1557,10 +1550,7 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 }
 
 func (h *Hub) runBotWS(ctx context.Context, cfg domain.FeishuConfig, appSecret string, activeCli *OpenLarkFeishuClient, bot *botConnection) {
-	botOpenID := strings.TrimSpace(cfg.BotOpenID)
-	if fetched, err := activeCli.GetBotOpenID(ctx); err == nil && fetched != "" {
-		botOpenID = fetched
-	}
+	botOpenID := ownNumber(ctx, h, bot, strings.TrimSpace(cfg.BotOpenID), activeCli.GetBotOpenID)
 
 	opts := []ws.ClientOption{
 		ws.WithEventHandler(h.botDispatcher(cfg, botOpenID, bot)),

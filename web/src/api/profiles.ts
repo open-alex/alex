@@ -30,6 +30,10 @@ export interface ProfileBotState {
   brand: string;
   state: "off" | "waiting" | "connecting" | "connected" | "failed";
   problem?: string;
+  /** 分不清群里 @ 的是不是它，所以群里不回答。写的是原因。 */
+  nameless?: string;
+  /** 主机器人没接好，它在私聊里认不出本人。 */
+  stranger?: boolean;
 }
 
 export interface ProfileInfo extends ProfileContent {

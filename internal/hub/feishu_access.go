@@ -49,7 +49,7 @@ func refuseFeishu(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev Feish
 		return ""
 	}
 	if ev.ChatID != "" {
-		if err := noteClosedGroup(ctx, h, cfg, ev.ChatID, !ev.mentionGuessed); err != nil {
+		if err := noteClosedGroup(ctx, h, cfg, ev.ChatID); err != nil {
 			feishuLog("群 %s 有人 @ 机器人，没能提醒本人: %v", ev.ChatID, err)
 		}
 	}
@@ -119,7 +119,7 @@ func (ev FeishuInboundEvent) preview() string {
 
 // noteClosedGroup keeps the group for the channel page and tells the owner
 // about it once. A reminder that did not get through is sent again next time.
-func noteClosedGroup(ctx context.Context, h *Hub, cfg domain.FeishuConfig, chatID string, remind bool) error {
+func noteClosedGroup(ctx context.Context, h *Hub, cfg domain.FeishuConfig, chatID string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	feishuLog("群 %s 没打开，没有回答里面的 @", chatID)
@@ -137,7 +137,7 @@ func noteClosedGroup(ctx context.Context, h *Hub, cfg domain.FeishuConfig, chatI
 	}
 	key := "feishu-closed-group:" + chatID
 	client, ok := h.getFeishuClient(ctx).(FeishuRichClient)
-	if told, _ := h.store.GetSystemState(ctx, key); !remind || told != "" || !ok || cfg.OwnerOpenID == "" {
+	if told, _ := h.store.GetSystemState(ctx, key); told != "" || !ok || cfg.OwnerOpenID == "" {
 		return nil
 	}
 	in := FeishuReplyCardInput{ChatType: "p2p", Markdown: say.T("%s里有人 @ 我。这个群没打开，我没有回答。\n\n要我在这个群里回答，请到网页「渠道」页打开它。同一个群只提醒这一次。", feishuGroupLabel(ctx, h, chatID, 0))}

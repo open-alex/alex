@@ -8132,6 +8132,10 @@ msgstr "If you leave now, these changes are gone."
 msgid "现在等你"
 msgstr "Waiting for you now"
 
+#: src/pages/ProfileBot.tsx
+msgid "现在能私聊它，但它认不出你：不带你的记忆，只能看，不能替你改东西。到「渠道」页把主机器人接成长连接，并填上你的飞书账号，它就认得你了。"
+msgstr "You can message it, but it cannot recognize you: it has none of your memory and may only look, not change anything for you. On the Channels page, connect the main bot over the long connection and fill in your Feishu account; then it knows you."
+
 #: src/pages/AutomationsPage.tsx
 msgid "现在跑一次"
 msgstr "Run now"

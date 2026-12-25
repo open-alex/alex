@@ -34,6 +34,11 @@ type profileBotView struct {
 	// State is off, waiting for the main bot, connecting, connected or failed.
 	State   string `json:"state"`
 	Problem string `json:"problem,omitempty"`
+	// Nameless is why it does not know whether it was mentioned in a group.
+	Nameless string `json:"nameless,omitempty"`
+	// Stranger tells that it does not take the owner for himself in a private
+	// chat, since the main bot is not set up to say who he is.
+	Stranger bool `json:"stranger,omitempty"`
 }
 
 func viewProfiles(ctx context.Context, h *Hub) ([]profileView, error) {
@@ -41,6 +46,7 @@ func viewProfiles(ctx context.Context, h *Hub) ([]profileView, error) {
 	if err != nil {
 		return nil, err
 	}
+	stranger := feishuOwnerBinding(h.GetFeishuConfig(ctx)) == ""
 	h.feishuMgr.mu.Lock()
 	defer h.feishuMgr.mu.Unlock()
 	out := []profileView{}
@@ -56,11 +62,11 @@ func viewProfiles(ctx context.Context, h *Hub) ([]profileView, error) {
 			}
 		}
 		if p.Bot.AppID != "" {
-			v.Bot = &profileBotView{AppID: p.Bot.AppID, Brand: p.Bot.Brand, State: "waiting"}
+			v.Bot = &profileBotView{AppID: p.Bot.AppID, Brand: p.Bot.Brand, State: "waiting", Stranger: stranger}
 			if !p.Enabled {
 				v.Bot.State = "off"
 			} else if b := h.feishuMgr.bots[feishuOwnerBinding(botConfig(p))]; b != nil {
-				v.Bot.State, v.Bot.Problem = b.state, b.problem
+				v.Bot.State, v.Bot.Problem, v.Bot.Nameless = b.state, b.problem, h.feishuMgr.nameless[b.scope]
 			}
 		}
 		out = append(out, v)

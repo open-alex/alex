@@ -158,6 +158,8 @@ export interface FeishuRuntimeStatus {
   scopes_json?: string;
   /** Private messages, commands and card buttons get no answer, not even the owner's. */
   needs_owner?: boolean;
+  /** 分不清群里 @ 的是不是它，所以群里不回答。写的是原因。 */
+  nameless?: string;
   refused_dm?: { sender_id: string; text: string; at: string };
 }
 

@@ -56,8 +56,14 @@ func TestParseFeishuInboundLineNestedV2Envelope(t *testing.T) {
 	if ev.Text != "@_user_1 check build status" {
 		t.Fatalf("Text=%q", ev.Text)
 	}
-	if !ev.IsMention {
-		t.Fatal("expected IsMention=true when mentions array is non-empty")
+	if ev.IsMention {
+		t.Fatal("somebody is mentioned, but nobody has looked who")
+	}
+	if ev.settleMention("ou_bot_999"); !ev.IsMention {
+		t.Fatal("it was the bot")
+	}
+	if ev.settleMention(""); ev.IsMention {
+		t.Fatal("a guess")
 	}
 }
 
@@ -116,7 +122,7 @@ func TestParseFeishuInboundLineLarkCLIFlattenedAndLegacyFlat(t *testing.T) {
 	if !ok {
 		t.Fatal("expected flattened lark-cli line to parse")
 	}
-	if ev.MessageID != "om_cli_001" || ev.ChatID != "oc_cli_group" || ev.ParentID != "om_cli_parent" || ev.SenderID != "ou_cli_user" || ev.MsgType != "text" || ev.Text != "hello from lark-cli" || !ev.IsMention {
+	if ev.MessageID != "om_cli_001" || ev.ChatID != "oc_cli_group" || ev.ParentID != "om_cli_parent" || ev.SenderID != "ou_cli_user" || ev.MsgType != "text" || ev.Text != "hello from lark-cli" {
 		t.Fatalf("unexpected lark-cli parse: %+v", ev)
 	}
 

@@ -2032,6 +2032,7 @@
   "飞书创建失败: %s (%s)": "The Feishu bot was not created: %s (%s)",
   "飞书原对话里已经说过": "Already said in the original Feishu chat",
   "飞书已经不再绑定说这句话的账号": "Feishu is no longer bound to the account that said this",
+  "飞书没告诉它自己的编号，分不清群里 @ 的是不是它，所以现在在群里不回答。下次有人 @ 时会再查一次": "Feishu has not told the bot its own number, so it cannot tell whether a mention in a group is meant for it and does not answer there. It asks again at the next mention",
   "飞书没有让我读（HTTP %d），可能没给机器人读取文件的权限": "Feishu did not let me read it (HTTP %d). The bot may lack permission to read files",
   "飞书没说是谁扫的码，请重新扫一次": "Feishu did not say who scanned the code. Please scan again.",
   "飞书没连上": "No connection to Feishu",

@@ -1008,7 +1008,7 @@ export function ChannelsPage() {
                     </div>
                   </div>
 
-                  <FeishuGroups />
+                  <FeishuGroups nameless={status.nameless} />
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="flex flex-col gap-1">

@@ -370,3 +370,34 @@ func (h *Hub) botOwnsThread(ctx context.Context, b *botConnection, tid domain.Th
 	th, e := h.store.GetThread(ctx, tid)
 	return e == nil && h.localProfileAllowed(ctx, th)
 }
+
+// ownNumber asks which of those mentioned in a group is the bot itself. known is
+// what an earlier answer said, for when Feishu does not say. Without either a
+// mention counts for somebody else, and the pages tell the owner why the bot is
+// silent.
+func ownNumber(ctx context.Context, h *Hub, bot *botConnection, known string, ask func(context.Context) (string, error)) string {
+	id, err := ask(ctx)
+	if id = strings.TrimSpace(id); err != nil || id == "" {
+		id = known
+	}
+	why := ""
+	if id == "" {
+		why = say.T("飞书没告诉它自己的编号，分不清群里 @ 的是不是它，所以现在在群里不回答。下次有人 @ 时会再查一次")
+		feishuLog("没查到机器人自己的编号，分不清 @ 的是不是它: %v", err)
+	}
+	h.feishuMgr.mu.Lock()
+	was := h.feishuMgr.nameless[bot.scopeID()]
+	if h.feishuMgr.nameless == nil {
+		h.feishuMgr.nameless = map[string]string{}
+	}
+	h.feishuMgr.nameless[bot.scopeID()] = why
+	h.feishuMgr.mu.Unlock()
+	switch {
+	case was == why || ctx.Err() != nil:
+	case bot != nil:
+		h.bus.Publish("profile.updated", map[string]any{"profile_id": bot.profile})
+	default:
+		h.bus.Publish("feishu.status", h.FeishuStatus(ctx))
+	}
+	return id
+}

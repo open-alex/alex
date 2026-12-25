@@ -417,7 +417,9 @@ test("和第二个机器人说的话，换到网页接着说、再回飞书，�
     await button(card, "扫码建机器人").click();
     await expect(card.getByRole("img", { name: "建机器人的二维码" })).toBeVisible();
     town.scan();
-    await expect(card).toContainText("现在就能私聊它。它记得你的事", { timeout: 15000 });
+    // The main bot of this test talks to a stand-in, so nobody tells the second one who the owner is.
+    await expect(card).toContainText("它认不出你：不带你的记忆", { timeout: 15000 });
+    await expect(card).not.toContainText("它记得你的事");
     await capture(page, "bot-connected");
 
     const [app] = town.lines.keys();
