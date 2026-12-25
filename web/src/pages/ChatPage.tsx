@@ -290,8 +290,6 @@ export function ChatPage() {
     const it = typeof what === "string" ? sentence(what) : (what ?? take(draftId));
     if (!it) return;
     setErrMsg(null);
-    // 引用只管这一句，跟着它走了；没送到会一起回来。
-    if (!what) choose({ quote: undefined });
     // 他刚说的那句排在最后，不管正翻到哪儿都看得见。别的都不会把页面拉下去。
     requestAnimationFrame(() => talk.current?.toEnd());
     void handOver(draftId, it, {
@@ -303,6 +301,8 @@ export function ChatPage() {
         return (external_msg_id) => api.sendChat({ ...how, ...contents(it), external_msg_id });
       },
     });
+    // 引用只管这一句，已经跟着它走了；没送到会一起回来。
+    if (!what) choose({ quote: undefined });
   };
 
   const handleOpenDiff = useCallback((path?: string) => {

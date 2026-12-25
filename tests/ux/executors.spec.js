@@ -77,13 +77,13 @@ async function say(page, text) {
 
 const answered = (page, n) => expect(page.locator("[data-turn-answer]").filter({ hasText: "Claude 记下了" })).toHaveCount(n);
 
-const efforts = ["low", "medium", "high"];
+const levels = ["low", "medium", "high"];
 const laptopOf = async (site, request) =>
   connect(site.hub, "laptop", await pair(request, "laptop"), {
     harnesses: ["cc", "fake", "agy"].map((h) => ({
       Harness: h,
       Status: "ready",
-      Capabilities: { catalog: { supported_efforts: efforts, models: [{ id: h + "-low", label: h, supported_efforts: h === "agy" ? [] : efforts }] } },
+      Capabilities: { catalog: { supported_efforts: levels, models: [{ id: h + "-low", label: h, supported_efforts: h === "agy" ? [] : levels }] } },
     })),
   });
 

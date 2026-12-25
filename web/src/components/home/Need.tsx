@@ -52,7 +52,7 @@ export function Asked({ shown, fold, onWhole }: { shown: ApprovalShown; fold: nu
           <button type="button" className="companion-msg-foot-btn is-trace" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t`收起` : t`展开`}</button>
         </div>
       )}
-      {shown.dir && <div className="approval-meta-row"><span className="hm-hit">{shown.dir}</span></div>}
+      {shown.dir && <div className="approval-meta-row"><span className="hm-hit" data-dir>{shown.dir}</span></div>}
       {shown.says && <div className="approval-meta-row"><span className="hm-hit">{shown.says}</span></div>}
     </div>
   );
