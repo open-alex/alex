@@ -794,6 +794,9 @@ export interface DirectoryListing {
   vcs: string;
   entries: { name: string; path: string }[];
   total: number;
+  /** What the device allows there, if one has looked at just this directory. */
+  check?: string;
+  branch?: string;
 }
 
 export type RepoSelection={reason?:string;metadata_only?:boolean;id:string;alias:string;primary:boolean;name?:string;remote?:string}
@@ -806,6 +809,18 @@ export interface Project {
   description: string;
   folders: { node_id: string; path: string; repository_id?:string;remote?:string;workdir_id?:string; git_root?:string; vcs?:string }[];
   mission_ids: string[];
+}
+
+/** Go names the project in capitals, the rest as it is sent back. */
+export interface ProjectPolicy {
+  ID: string;
+  node_id: string;
+  repository: string;
+  check: string;
+  finish: string;
+  branch?: string;
+  ci_probe?: string;
+  default?: boolean;
 }
 
 export interface DeliveryCheck {
@@ -1398,6 +1413,11 @@ export const api = {
       method: "POST", headers: webHeaders, signal,
       body: JSON.stringify({node_id,path,filter,hidden,offset}),
     }),
+  projectFolder: (node_id: string, path: string) =>
+    reqJSON<DirectoryListing>("/api/v1/projects/browse", { method: "POST", headers: webHeaders, body: JSON.stringify({ node_id, path, inspect_only: true }) }),
+  projectPolicies: () => reqJSON<ProjectPolicy[]|null>("/api/v1/projects/policy", { headers: webHeaders }).then((r) => r ?? []),
+  saveProjectPolicy: (project_id: string, policy: Omit<ProjectPolicy, "ID"> | null) =>
+    reqJSON<unknown>("/api/v1/projects/policy", { method: "PUT", headers: webHeaders, body: JSON.stringify(policy ? { project_id, policy } : { project_id, disable: true }) }),
   projects: () => reqJSON<Project[]>("/api/v1/projects", { headers: webHeaders }),
   saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number}) =>
     reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify(p) }),

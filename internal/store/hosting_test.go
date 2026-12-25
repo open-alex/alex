@@ -25,6 +25,21 @@ func TestProjectPolicyRequiresRegisteredRepoAndRejectsAmbiguity(t *testing.T) {
 	if e = s.SetProjectPolicy(ctx, id, &p); e != nil {
 		t.Fatal(e)
 	}
+	own := p
+	own.Check = "npm ci\nnpm test"
+	if e = s.SetProjectPolicy(ctx, id, &own); e == nil {
+		t.Fatal("more than one line accepted")
+	}
+	own.Check = "npm ci && npm test"
+	if e = s.SetProjectPolicy(ctx, id, &own); e != nil {
+		t.Fatal(e)
+	}
+	if saved, e := s.HostedProjects(ctx); e != nil || len(saved) != 1 || saved[0].Check != own.Check {
+		t.Fatalf("%+v %v", saved, e)
+	}
+	if e = s.SetProjectPolicy(ctx, id, &p); e != nil {
+		t.Fatal(e)
+	}
 	all, e := s.HostedProjects(ctx)
 	if e != nil || len(all) != 1 {
 		t.Fatalf("%+v %v", all, e)

@@ -62,7 +62,7 @@ func (c MissionControl) ReceiptProblem(r protocol.ProjectResult) string {
 	if (q.Check == "regression" || r.BinaryHash != "") && !deliveryHash.MatchString(r.BinaryHash) {
 		return say.T("回执缺少有效的构建 SHA-256")
 	}
-	if (q.Check != "go-test" && q.Check != "regression") || (q.Finish != "verify" && q.Finish != "commit" && q.Finish != "staging") || (q.Finish == "staging" && q.Check != "regression") {
+	if !protocol.ValidCheck(q.Check) || (q.Finish != "verify" && q.Finish != "commit" && q.Finish != "staging") || (q.Finish == "staging" && q.Check != "regression") {
 		return say.T("检查与收尾策略不匹配")
 	}
 	switch q.Step {

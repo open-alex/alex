@@ -534,6 +534,14 @@ msgstr "{min} 分钟"
 msgid "{minutes} 分钟"
 msgstr "{minutes} 分钟"
 
+#: src/pages/ProjectCheck.tsx
+msgid "{name} 不在线，连上以后才能改。"
+msgstr "{name} 不在线，连上以后才能改。"
+
+#: src/pages/ProjectCheck.tsx
+msgid "{name} 只登记了这一种检查。要填自己的命令，把那台设备 workspace-grant.json 里的 verification 改成 command，再重启那台设备上的 Alex。"
+msgstr "{name} 只登记了这一种检查。要填自己的命令，把那台设备 workspace-grant.json 里的 verification 改成 command，再重启那台设备上的 Alex。"
+
 #: src/components/chat/CopyNotice.tsx
 msgid "{name} 放不回去"
 msgstr "{name} 放不回去"
@@ -542,6 +550,10 @@ msgstr "{name} 放不回去"
 #: src/components/chat/CopyNotice.tsx
 msgid "{name} 放不回去：{0}"
 msgstr "{name} 放不回去：{0}"
+
+#: src/pages/ProjectCheck.tsx
+msgid "{name} 没有登记这个目录，不能自动检查。登记写在那台设备的 workspace-grant.json 里，会同时限定 Alex 在那台设备上能用哪些目录。"
+msgstr "{name} 没有登记这个目录，不能自动检查。登记写在那台设备的 workspace-grant.json 里，会同时限定 Alex 在那台设备上能用哪些目录。"
 
 #. placeholder {0}: diff.why[name]
 #. placeholder {0}: image.words
@@ -759,6 +771,10 @@ msgstr "Alex · 仅 HTTP"
 #: src/pages/ChannelsPage.tsx
 msgid "Alex 助理"
 msgstr "Alex 助理"
+
+#: src/pages/ProjectCheck.tsx
+msgid "Alex 在项目目录里改完文件后，另拿一份干净的副本跑一遍检查，不通过就接着修。"
+msgstr "Alex 在项目目录里改完文件后，另拿一份干净的副本跑一遍检查，不通过就接着修。"
 
 #: src/components/chat/MoveMessage.tsx
 msgid "Alex 放在这里"
@@ -1753,6 +1769,10 @@ msgstr "使用范围"
 msgid "例如 main 或 origin/main"
 msgstr "例如 main 或 origin/main"
 
+#: src/pages/ProjectCheck.tsx
+msgid "例如 npm ci && npm test"
+msgstr "例如 npm ci && npm test"
+
 #: src/pages/ProjectsPage.tsx
 msgid "例如，Alex"
 msgstr "例如，Alex"
@@ -1863,6 +1883,10 @@ msgstr "保存标签"
 #: src/components/models/TierSheet.tsx
 msgid "保存档位"
 msgstr "保存档位"
+
+#: src/pages/ProjectCheck.tsx
+msgid "保存检查"
+msgstr "保存检查"
 
 #: src/pages/KnowledgePage.tsx
 msgid "保存纠正"
@@ -2283,6 +2307,10 @@ msgstr "关闭时：飞书私聊接着最近一条对话，网页首页每次新
 msgid "关闭目录浏览"
 msgstr "关闭目录浏览"
 
+#: src/pages/ProjectCheck.tsx
+msgid "关闭自动检查"
+msgstr "关闭自动检查"
+
 #: src/pages/RepositoryTreeView.tsx
 msgid "关闭详情"
 msgstr "关闭详情"
@@ -2699,6 +2727,10 @@ msgstr "副本"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "副本已经丢掉。你的目录没有动。"
 msgstr "副本已经丢掉。你的目录没有动。"
+
+#: src/pages/ProjectCheck.tsx
+msgid "副本里只有仓库里的文件，要装依赖就写进命令。命令能联网，改不了你的目录，也不能推送。要登录的私有源用不了。"
+msgstr "副本里只有仓库里的文件，要装依赖就写进命令。命令能联网，改不了你的目录，也不能推送。要登录的私有源用不了。"
 
 #. placeholder {0}: diff.ahead_count
 #: src/components/chat/WorktreeDrawer.tsx
@@ -4207,6 +4239,17 @@ msgstr "已手动导入"
 #: src/pages/FeishuAccess.tsx
 msgid "已打开，@ 它就会回答"
 msgstr "已打开，@ 它就会回答"
+
+#. placeholder {0}: saved.check
+#: src/pages/ProjectCheck.tsx
+msgid "已打开：跑「{0}」，通过后不提交。"
+msgstr "已打开：跑「{0}」，通过后不提交。"
+
+#. placeholder {0}: saved.check
+#. placeholder {1}: saved.branch ?? ""
+#: src/pages/ProjectCheck.tsx
+msgid "已打开：跑「{0}」，通过后提交到 {1}。"
+msgstr "已打开：跑「{0}」，通过后提交到 {1}。"
 
 #: src/components/chat/ToolRunSummaryBar.tsx
 msgid "已执行 {total} 次工具"
@@ -6701,6 +6744,14 @@ msgstr "检查 Codex config.toml、Claude Code .claude.json 与 settings.json �
 msgid "检查原对话 ↗"
 msgstr "检查原对话 ↗"
 
+#: src/pages/ProjectCheck.tsx
+msgid "检查命令"
+msgstr "检查命令"
+
+#: src/pages/ProjectCheck.tsx
+msgid "检查哪个目录"
+msgstr "检查哪个目录"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "检查未完成"
 msgstr "检查未完成"
@@ -6709,6 +6760,10 @@ msgstr "检查未完成"
 #: src/pages/OverviewPage.tsx
 msgid "检查通过"
 msgstr "检查通过"
+
+#: src/pages/ProjectCheck.tsx
+msgid "检查通过后"
+msgstr "检查通过后"
 
 #: src/components/chat/chatUtils.ts
 msgid "检索"
@@ -7293,6 +7348,10 @@ msgstr "没有归档的对话"
 #: src/pages/KnowledgePage.tsx
 msgid "没有待核实的记录"
 msgstr "没有待核实的记录"
+
+#: src/pages/ProjectCheck.tsx
+msgid "没有打开。"
+msgstr "没有打开。"
 
 #. placeholder {0}: cmd || t`命令`
 #: src/components/chat/LiveExecutionTimeline.tsx
@@ -8585,6 +8644,10 @@ msgstr "自动探测到的执行器："
 msgid "自动接上"
 msgstr "自动接上"
 
+#: src/pages/ProjectCheck.tsx
+msgid "自动检查"
+msgstr "自动检查"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "自动检测 uname -s / uname -m（macOS Rosetta 2 自动优先 arm64），原子替换并执行 alex version 自检。"
 msgstr "自动检测 uname -s / uname -m（macOS Rosetta 2 自动优先 arm64），原子替换并执行 alex version 自检。"
@@ -9447,6 +9510,10 @@ msgstr "这个文件改了什么没有列出来。"
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "这个身份只有查看权限。请使用可操作的身份登录。"
 
+#: src/pages/ProjectCheck.tsx
+msgid "这个项目用 Alex 自己的完整回归检查，在设备上登记，不在这里改。"
+msgstr "这个项目用 Alex 自己的完整回归检查，在设备上登记，不在这里改。"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这些不放，你的文件不动，副本也先留着："
 msgstr "这些不放，你的文件不动，副本也先留着："
@@ -9475,6 +9542,10 @@ msgstr "这句没有地方交了，想接着说就到对话里说。"
 #: src/components/chat/MoveMessage.tsx
 msgid "这句话该去哪儿"
 msgstr "这句话该去哪儿"
+
+#: src/pages/ProjectCheck.tsx
+msgid "这台设备"
+msgstr "这台设备"
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。"
@@ -9791,6 +9862,18 @@ msgstr "选择设备"
 #: src/pages/ChannelsPage.tsx
 msgid "通用 Webhook / 自定义渠道"
 msgstr "通用 Webhook / 自定义渠道"
+
+#: src/pages/ProjectCheck.tsx
+msgid "通过后不提交，留给我看"
+msgstr "通过后不提交，留给我看"
+
+#: src/pages/ProjectCheck.tsx
+msgid "通过后提交（设备没有登记分支）"
+msgstr "通过后提交（设备没有登记分支）"
+
+#: src/pages/ProjectCheck.tsx
+msgid "通过后提交到 {branch}，不推送"
+msgstr "通过后提交到 {branch}，不推送"
 
 #: src/components/chat/chatUtils.ts
 msgid "遗忘知识文档"

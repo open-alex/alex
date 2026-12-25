@@ -534,6 +534,14 @@ msgstr "{min} min"
 msgid "{minutes} 分钟"
 msgstr "{minutes} min"
 
+#: src/pages/ProjectCheck.tsx
+msgid "{name} 不在线，连上以后才能改。"
+msgstr "{name} is offline. You can change this once it is back."
+
+#: src/pages/ProjectCheck.tsx
+msgid "{name} 只登记了这一种检查。要填自己的命令，把那台设备 workspace-grant.json 里的 verification 改成 command，再重启那台设备上的 Alex。"
+msgstr "{name} allows only this check. To use a command of your own, set verification to command in workspace-grant.json on that device, then restart Alex there."
+
 #: src/components/chat/CopyNotice.tsx
 msgid "{name} 放不回去"
 msgstr "{name} cannot be put back"
@@ -542,6 +550,10 @@ msgstr "{name} cannot be put back"
 #: src/components/chat/CopyNotice.tsx
 msgid "{name} 放不回去：{0}"
 msgstr "{name} cannot be put back: {0}"
+
+#: src/pages/ProjectCheck.tsx
+msgid "{name} 没有登记这个目录，不能自动检查。登记写在那台设备的 workspace-grant.json 里，会同时限定 Alex 在那台设备上能用哪些目录。"
+msgstr "{name} has not registered this directory, so nothing can be checked there. It is registered in workspace-grant.json on that device, which also limits the directories Alex may use on it."
 
 #. placeholder {0}: diff.why[name]
 #. placeholder {0}: image.words
@@ -759,6 +771,10 @@ msgstr "Alex · HTTP only"
 #: src/pages/ChannelsPage.tsx
 msgid "Alex 助理"
 msgstr "Alex assistant"
+
+#: src/pages/ProjectCheck.tsx
+msgid "Alex 在项目目录里改完文件后，另拿一份干净的副本跑一遍检查，不通过就接着修。"
+msgstr "After Alex has changed files in the project directory, the check runs in a clean copy. If it fails, Alex goes on fixing."
 
 #: src/components/chat/MoveMessage.tsx
 msgid "Alex 放在这里"
@@ -1753,6 +1769,10 @@ msgstr "Where it applies"
 msgid "例如 main 或 origin/main"
 msgstr "For example, main or origin/main"
 
+#: src/pages/ProjectCheck.tsx
+msgid "例如 npm ci && npm test"
+msgstr "For example npm ci && npm test"
+
 #: src/pages/ProjectsPage.tsx
 msgid "例如，Alex"
 msgstr "For example, Alex"
@@ -1863,6 +1883,10 @@ msgstr "Save labels"
 #: src/components/models/TierSheet.tsx
 msgid "保存档位"
 msgstr "Save tier"
+
+#: src/pages/ProjectCheck.tsx
+msgid "保存检查"
+msgstr "Save check"
 
 #: src/pages/KnowledgePage.tsx
 msgid "保存纠正"
@@ -2283,6 +2307,10 @@ msgstr "When off: Feishu direct messages continue the latest chat and the web ho
 msgid "关闭目录浏览"
 msgstr "Close directory browser"
 
+#: src/pages/ProjectCheck.tsx
+msgid "关闭自动检查"
+msgstr "Turn off checks"
+
 #: src/pages/RepositoryTreeView.tsx
 msgid "关闭详情"
 msgstr "Close details"
@@ -2699,6 +2727,10 @@ msgstr "Copy"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "副本已经丢掉。你的目录没有动。"
 msgstr "The copy is gone. Your directory was not touched."
+
+#: src/pages/ProjectCheck.tsx
+msgid "副本里只有仓库里的文件，要装依赖就写进命令。命令能联网，改不了你的目录，也不能推送。要登录的私有源用不了。"
+msgstr "The copy holds only what is in the repository, so let the command install what it needs. It can go online, but cannot change your directory or push. Private sources that need a login do not work."
 
 #. placeholder {0}: diff.ahead_count
 #: src/components/chat/WorktreeDrawer.tsx
@@ -4207,6 +4239,17 @@ msgstr "Imported manually"
 #: src/pages/FeishuAccess.tsx
 msgid "已打开，@ 它就会回答"
 msgstr "On: it answers when @mentioned"
+
+#. placeholder {0}: saved.check
+#: src/pages/ProjectCheck.tsx
+msgid "已打开：跑「{0}」，通过后不提交。"
+msgstr "On: runs “{0}”, commits nothing."
+
+#. placeholder {0}: saved.check
+#. placeholder {1}: saved.branch ?? ""
+#: src/pages/ProjectCheck.tsx
+msgid "已打开：跑「{0}」，通过后提交到 {1}。"
+msgstr "On: runs “{0}”, then commits to {1}."
 
 #: src/components/chat/ToolRunSummaryBar.tsx
 msgid "已执行 {total} 次工具"
@@ -6701,6 +6744,14 @@ msgstr "Checks MCP settings in Codex config.toml, Claude Code .claude.json and s
 msgid "检查原对话 ↗"
 msgstr "Check original chat ↗"
 
+#: src/pages/ProjectCheck.tsx
+msgid "检查命令"
+msgstr "Check command"
+
+#: src/pages/ProjectCheck.tsx
+msgid "检查哪个目录"
+msgstr "Directory to check"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "检查未完成"
 msgstr "Check did not finish"
@@ -6709,6 +6760,10 @@ msgstr "Check did not finish"
 #: src/pages/OverviewPage.tsx
 msgid "检查通过"
 msgstr "Checks passed"
+
+#: src/pages/ProjectCheck.tsx
+msgid "检查通过后"
+msgstr "Once the check passes"
 
 #: src/components/chat/chatUtils.ts
 msgid "检索"
@@ -7293,6 +7348,10 @@ msgstr "No archived conversations"
 #: src/pages/KnowledgePage.tsx
 msgid "没有待核实的记录"
 msgstr "No records to verify"
+
+#: src/pages/ProjectCheck.tsx
+msgid "没有打开。"
+msgstr "Off."
 
 #. placeholder {0}: cmd || t`命令`
 #: src/components/chat/LiveExecutionTimeline.tsx
@@ -8585,6 +8644,10 @@ msgstr "Executors detected automatically:"
 msgid "自动接上"
 msgstr "Pick up"
 
+#: src/pages/ProjectCheck.tsx
+msgid "自动检查"
+msgstr "Automatic check"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "自动检测 uname -s / uname -m（macOS Rosetta 2 自动优先 arm64），原子替换并执行 alex version 自检。"
 msgstr "Detects uname -s / uname -m automatically (arm64 first under macOS Rosetta 2), replaces the binary atomically and self-checks with alex version."
@@ -9447,6 +9510,10 @@ msgstr "What changed in this file is not listed."
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "This identity can only view. Sign in with one that can make changes."
 
+#: src/pages/ProjectCheck.tsx
+msgid "这个项目用 Alex 自己的完整回归检查，在设备上登记，不在这里改。"
+msgstr "This project is checked by the full regression of Alex itself. That is registered on the device and not changed here."
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这些不放，你的文件不动，副本也先留着："
 msgstr "These are not put back. Your files stay as they are, and so does the copy:"
@@ -9475,6 +9542,10 @@ msgstr "There is nothing left to pass this on to. Go to the conversation to say 
 #: src/components/chat/MoveMessage.tsx
 msgid "这句话该去哪儿"
 msgstr "Where should this go?"
+
+#: src/pages/ProjectCheck.tsx
+msgid "这台设备"
+msgstr "This device"
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。"
@@ -9791,6 +9862,18 @@ msgstr "Choose a device"
 #: src/pages/ChannelsPage.tsx
 msgid "通用 Webhook / 自定义渠道"
 msgstr "Generic webhook / custom channel"
+
+#: src/pages/ProjectCheck.tsx
+msgid "通过后不提交，留给我看"
+msgstr "Do not commit, leave it for me to see"
+
+#: src/pages/ProjectCheck.tsx
+msgid "通过后提交（设备没有登记分支）"
+msgstr "Commit (the device has registered no branch)"
+
+#: src/pages/ProjectCheck.tsx
+msgid "通过后提交到 {branch}，不推送"
+msgstr "Commit to {branch}, without a push"
 
 #: src/components/chat/chatUtils.ts
 msgid "遗忘知识文档"

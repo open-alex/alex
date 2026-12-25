@@ -1,0 +1,139 @@
+import { test as fixture, expect, capture } from "./fixture.js";
+import { small } from "./small.js";
+import { execFileSync } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+// A real device with a real checkout and the owner's own check. Only claude is a
+// stand-in: it writes the files that the test put down for the next turn.
+const claude = `#!${process.execPath}
+if(!process.argv.includes("-p")) {console.log("qa");process.exit(0);}
+const fs=require("node:fs");${small()}
+for(const [name,text] of Object.entries(JSON.parse(fs.readFileSync(__dirname+"/next.json","utf8")))) fs.writeFileSync(name,text);
+console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}));
+console.log(JSON.stringify({type:"result",result:"改好了",usage:{input_tokens:8,output_tokens:6}}));`;
+
+const test = fixture.extend({
+  claude,
+  verification: ["command", { option: true }],
+  repo: async ({ hubHome, verification }, use) => {
+    const work = join(hubHome, "work"), path = join(work, "shop"), scratch = join(hubHome, "scratch"), device = join(hubHome, "nodes", "local");
+    await Promise.all([path, scratch, device].map((dir) => mkdir(dir, { recursive: true })));
+    const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=QA", "-c", "user.email=qa@local", "-C", path, ...args], { encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "main");
+    await writeFile(join(path, "price.txt"), "0\n");
+    await writeFile(join(path, "check.sh"), 'p=$(cat price.txt)\n[ "$p" = 42 ] || { echo "价格应为 42，现在是 $p"; exit 1; }\n');
+    git("add", ".");
+    git("commit", "-qm", "initial");
+    await writeFile(join(device, "workspace-grant.json"), JSON.stringify({ work_root: work, scratch_root: scratch, checkout: path, verification, target_branch: "main" }));
+    await use({ git, path, next: (files) => writeFile(join(hubHome, "next.json"), JSON.stringify(files)) });
+  },
+  // The device reads what it may do when it starts, so the checkout comes first.
+  site: async ({ repo, site }, use) => {
+    void repo;
+    await use(site);
+  },
+});
+
+async function project(page, folder) {
+  await page.goto("/c");
+  const id = await page.evaluate(async (path) => {
+    const call = async (method, at, body) => (await fetch("/api/v1/" + at, { method, body: body && JSON.stringify(body), headers: { "Content-Type": "application/json", "X-Alex-Web": "1" } })).json();
+    const node_id = (await call("GET", "nodes")).nodes[0].ID;
+    await call("PUT", "tiers/workhorse", { candidates: [{ harness: "cc" }], is_default: true });
+    return (await call("POST", "projects", { name: "小店", folders: [{ node_id, path }] })).id;
+  }, folder);
+  await page.goto("/projects/" + id);
+  return id;
+}
+
+const command = (page) => page.getByLabel("检查命令");
+const say = async (page, text) => {
+  await page.locator("textarea:visible").fill(text);
+  await page.getByRole("button", { name: "发送消息" }).click();
+};
+
+test.describe("从域名", () => {
+  test.use({ entry: "domain" });
+  test.skip(process.platform !== "darwin", "自己填的命令只在 Mac 上跑");
+
+  test("项目页填检查命令，刷新和重启后还在；写错了改对再查，没通过说出原因，通过后提交", async ({ page, repo, site }) => {
+    test.setTimeout(240_000);
+    const at = "/projects/" + (await project(page, repo.path)), before = repo.git("rev-parse", "HEAD");
+    await expect(page.getByText("没有打开。")).toBeVisible();
+    await command(page).fill("sh chek.sh");
+    await page.getByLabel("检查通过后").selectOption({ label: "通过后提交到 main，不推送" });
+    await page.getByRole("button", { name: "保存检查" }).click();
+    const on = page.getByText("已打开：跑「sh chek.sh」，通过后提交到 main。");
+    await expect(on).toBeVisible();
+    await page.reload();
+    await expect(on).toBeVisible();
+    await site.restart();
+    await page.reload();
+    await expect(on).toBeVisible();
+    await expect(command(page)).toHaveValue("sh chek.sh");
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await command(page).scrollIntoViewIfNeeded();
+      await capture(page, "check-" + width);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await page.goto("/c");
+    await page.locator("[data-workdir-trigger]:visible").click();
+    const dir = page.getByLabel("自定义 Workdir 路径");
+    await dir.fill(repo.path);
+    await dir.press("Enter");
+    await repo.next({ "price.txt": "41\n" });
+    await say(page, "把价格改成 42");
+    await expect(page.getByText(/检查命令没能跑起来.*chek\.sh/).first()).toBeVisible({ timeout: 60_000 });
+    const talk = page.url();
+
+    await page.goto(at);
+    await command(page).fill("sh check.sh");
+    await page.getByRole("button", { name: "保存检查" }).click();
+    await expect(page.getByText("已打开：跑「sh check.sh」，通过后提交到 main。")).toBeVisible();
+    await page.goto(talk);
+    await say(page, "重新检查");
+    await expect(page.getByText(/返修没有产生新改动.*价格应为 42，现在是 41/).first()).toBeVisible({ timeout: 90_000 });
+    await capture(page, "failed");
+    expect(repo.git("rev-parse", "HEAD")).toBe(before);
+
+    await repo.next({ "price.txt": "42\n", "check.sh": '[ "$(cat price.txt)" = 42 ]\n' });
+    await say(page, "价格还是不对，再改一次");
+    await expect.poll(() => repo.git("rev-parse", "HEAD"), { timeout: 90_000 }).not.toBe(before);
+    expect(repo.git("show", "HEAD:price.txt")).toBe("42");
+    await expect(page.getByText(/已提交到 .* 的 main，没有推送（check\.sh、price\.txt）。这次也改了检查要用的 check\.sh。$/).first()).toBeVisible({ timeout: 30_000 });
+    await capture(page, "committed");
+
+    await page.goto(at);
+    await page.getByRole("button", { name: "关闭自动检查" }).click();
+    await expect(page.getByText("没有打开。")).toBeVisible();
+  });
+});
+
+test.describe("设备只登记了一种检查", () => {
+  test.use({ verification: "go-test" });
+
+  test("项目页照设备登记的来，说明怎么放开；没登记的目录说明不能检查", async ({ page, repo, hubHome }) => {
+    await project(page, repo.path);
+    await expect(command(page)).toHaveValue("go-test");
+    await expect(command(page)).toHaveJSProperty("readOnly", true);
+    await expect(page.getByText("把那台设备 workspace-grant.json 里的 verification 改成 command")).toBeVisible();
+    await page.getByRole("button", { name: "保存检查" }).click();
+    await expect(page.getByText("已打开：跑「go-test」，通过后不提交。")).toBeVisible();
+
+    const other = join(hubHome, "work", "other");
+    await mkdir(other);
+    execFileSync("git", ["init", "-q", other]);
+    await page.evaluate(async (path) => {
+      const node_id = (await (await fetch("/api/v1/nodes")).json()).nodes[0].ID;
+      await fetch("/api/v1/projects", { method: "POST", headers: { "Content-Type": "application/json", "X-Alex-Web": "1" }, body: JSON.stringify({ name: "别的", folders: [{ node_id, path }] }) });
+    }, other);
+    await page.reload();
+    await page.getByRole("link", { name: /^别的/ }).click();
+    await expect(page.getByText("没有登记这个目录，不能自动检查")).toBeVisible();
+    await expect(command(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "保存检查" })).toHaveCount(0);
+  });
+});

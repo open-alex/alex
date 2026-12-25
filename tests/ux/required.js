@@ -63,6 +63,7 @@ export default class RequiredFlows {
       "delivery.spec.js": 4,
       "hosted.spec.js": 5,
       "uncommitted.spec.js": 12,
+      "project-check.spec.js": 2,
       "audit.spec.js": 5,
       "activity.spec.js": 6,
       "discovery.spec.js": 4,

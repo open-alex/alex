@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { ProjectCheck } from "./ProjectCheck";
 import { ProjectRepositories } from "./ProjectRepositories";
 import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "@/components/chat/threadActivity";
@@ -549,6 +550,7 @@ export function ProjectsPage() {
                     )}
                   </CardContent>
                 </Card>
+                <ProjectCheck project={p} />
               </div>
             ) : (
               <p>{t`找不到此项目，请选择其他项目。`}</p>
