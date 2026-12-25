@@ -52,7 +52,7 @@ func TestSettingsOnlyDirectLocalWeb(t *testing.T) {
 		"cross site":             func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") },
 	} {
 		t.Run(name, func(t *testing.T) {
-			for _, path := range []string{"/api/v1/settings", "/api/v1/settings/memories", "/api/v1/settings/instructions", "/api/v1/settings/knowledge", "/api/v1/settings/knowledge/patrol", "/api/v1/settings/skills", "/api/v1/settings/skills/preview", "/api/v1/settings/connectors", "/api/v1/settings/extensions", "/api/v1/settings/bots", "/api/v1/settings/session-profile", "/api/v1/settings/meet", "/api/v1/settings/look", "/api/v1/settings/versions"} {
+			for _, path := range []string{"/api/v1/settings", "/api/v1/settings/memories", "/api/v1/settings/instructions", "/api/v1/settings/knowledge", "/api/v1/settings/knowledge/patrol", "/api/v1/settings/skills", "/api/v1/settings/skills/preview", "/api/v1/settings/connectors", "/api/v1/settings/extensions", "/api/v1/settings/bots", "/api/v1/settings/meet", "/api/v1/settings/look", "/api/v1/settings/versions"} {
 				for _, method := range []string{"GET", "PUT", "POST", "DELETE"} {
 					want := http.StatusForbidden
 					if _, listed := doors[method+" "+path]; !listed && method != "GET" {

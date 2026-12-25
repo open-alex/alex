@@ -248,10 +248,6 @@ web_enabled: true
 	if m := f.look(); m.State != "" {
 		t.Fatalf("greeted like a stranger: %+v", m)
 	}
-	if err := f.h.syncProfile(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	whole("after a while", kept)
 	p.Preferences += "\n周末别打扰"
 	if w := webCall(t, f.h, "PUT", "/api/v1/settings", p, nil); w.Code != http.StatusOK {
 		t.Fatal(w.Body)

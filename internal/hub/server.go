@@ -1282,7 +1282,6 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/settings/connectors", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills/preview", h.settingsHandler)
-	mux.HandleFunc("/api/v1/settings/session-profile", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge/patrol", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/memories", h.settingsHandler)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {

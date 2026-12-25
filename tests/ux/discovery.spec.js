@@ -5,62 +5,42 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 const btn = (page, name) => page.getByRole("button", { name, exact: true });
 for (const width of [390, 1440]) {
-  test(
-    width + "px 照原话记下长期偏好并找得到出处，保存不扩大共用范围",
-    async ({ page }) => {
-      await page.setViewportSize({ width, height: 860 });
-      await page.goto("/settings");
-      await page.getByText("记下你在对话里说的长期偏好", { exact: true }).click();
-      await expect(
-        page.getByRole("switch", { name: "记下你在对话里说的长期偏好" }),
-      ).toBeChecked();
-      await page.goto("/c");
-      await page
-        .getByPlaceholder(/描述任务/)
-        .fill(
-          "以后叫我小林。我负责客户端开发。我习惯先听结论再看数据。" +
-            '[FAKE:TOOL:alex_owner_request:{"action":"update_profile","name":"小林","preferences":["我负责客户端开发","我习惯先听结论再看数据"]}]',
-        );
-      await btn(page, "发送消息").click();
-      await expect(page.locator("[data-owner-receipt]")).toContainText(
-        "已照你的原话记进个人档案：称呼「小林」",
-      );
-      const origin = page.url();
-      await page.goto("/settings");
-      await expect(page.getByLabel("我的称呼")).toHaveValue("小林");
-      await page.getByText("本人自述来源").click();
-      await expect(
-        page.getByRole("link", { name: "查看原对话" }).first(),
-      ).toHaveAttribute("href", new URL(origin).pathname);
+  for (const entry of ["local", "domain"])
+    test.describe(entry + " " + width, () => {
+      test.use({ entry, viewport: { width, height: 860 } });
+      test("说一句以后怎么称呼、怎么回答，档案当场照改，写明换掉了什么，还能退回", async ({ page }) => {
+        const says = async (words, call) => {
+          await page.getByPlaceholder(/描述任务|继续对话/).fill(words + "[FAKE:TOOL:alex_owner_request:" + JSON.stringify({ action: "update_profile", ...call }) + "]");
+          await btn(page, "发送消息").click();
+        };
+        const receipts = page.locator("[data-owner-receipt]");
+        await page.goto("/c");
+        await says("以后叫我老周。回答先给结论。", { name: "老周", preferences: ["回答先给结论"] });
+        await expect(receipts).toHaveText(/已照你的原话记进个人档案：称呼「老周」、「回答先给结论」。/);
+        const talk = page.url();
 
-      await expect(page.getByLabel("我的称呼")).toHaveValue("小林");
-      await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue(
-        /客户端开发/,
-      );
-      await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue(
-        /先听结论/,
-      );
-      await page.getByLabel("沟通偏好", { exact: true }).fill("本人手填的偏好");
-      await btn(page, "保存设置").click();
-      await expect(page.getByRole("status")).toContainText("已保存");
-      await page.reload();
-      await expect(page.getByLabel("我的称呼")).toHaveValue("小林");
-      await settingsSection(page,"scope","使用范围");
-      await expect(
-        page.getByRole("switch", { name: "在本人网页共用档案" }),
-      ).not.toBeChecked();
-      await settingsSection(page,"profile","个人档案");
-      await page.getByText("记下你在对话里说的长期偏好", { exact: true }).click();
-      await expect(
-        page.getByRole("switch", { name: "记下你在对话里说的长期偏好" }),
-      ).not.toBeChecked();
-      await expect(page.getByLabel("我的称呼")).toHaveValue("");
-      await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue(
-        "本人手填的偏好",
-      );
-      await capture(page, "session-profile");
-    },
-  );
+        await page.goto("/settings");
+        await expect(page.getByLabel("我的称呼")).toHaveValue("老周");
+        await expect(page.getByText("也可以在对话里直接说")).toBeVisible();
+        await page.getByLabel("沟通偏好", { exact: true }).fill("回答先给结论\n用中文");
+        await btn(page, "保存设置").click();
+        await expect(page.getByRole("status")).toContainText("已保存");
+
+        await page.goto(talk);
+        await says("别叫我老周了，叫周工。说话可以稍微详细一点", { name: "周工", preferences: ["说话可以稍微详细一点"], replaces: ["回答先给结论"] });
+        await expect(receipts.last()).toHaveText(/称呼「周工」、「说话可以稍微详细一点」。从个人档案里拿掉了「回答先给结论」。/);
+        await capture(page, "profile-said");
+
+        await page.goto("/settings");
+        await expect(page.getByLabel("我的称呼")).toHaveValue("周工");
+        await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue("用中文\n说话可以稍微详细一点");
+        await capture(page, "profile-page");
+        await page.getByText("以前的版本").click();
+        await btn(page, "退回这一版").first().click();
+        await expect(page.getByLabel("我的称呼")).toHaveValue("老周");
+        await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue("回答先给结论\n用中文");
+      });
+    });
   test(
     width + "px 扫描授权根目录并批量导入仓库，重复扫描不新增项目",
     async ({ page, hubHome, request }) => {

@@ -384,7 +384,6 @@ func TestNothingIsHandedOverWithoutTheRightToSeeIt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			k := newTalk(t)
 			k.call("POST", "/api/v1/settings/memories", map[string]string{"title": "蓝鸟", "content": "蓝鸟周五交付"})
-			watched(k)
 			k.answers(k.send("先定下端口用 8080", nil, nil), "端口 8080 记下了")
 			if tc.cut != nil {
 				tc.cut(k)
@@ -453,20 +452,6 @@ func TestTheNoteIsOnlyForTheOwner(t *testing.T) {
 	}
 }
 
-// watched is a profile Alex keeps up to date itself. Any change of such a
-// profile starts new sessions.
-func watched(k *talk) {
-	k.Helper()
-	p, err := k.h.readSettings()
-	if err != nil {
-		k.Fatal(err)
-	}
-	p.Excluded = []string{"visual"}
-	if err = k.h.writeSettings(p); err != nil {
-		k.Fatal(err)
-	}
-}
-
 // Learning something new about the owner, or correcting it, takes nothing away.
 func TestLearningSomethingNewKeepsTheContext(t *testing.T) {
 	for told, learn := range map[string]func(*talk){
@@ -493,7 +478,6 @@ func TestLearningSomethingNewKeepsTheContext(t *testing.T) {
 		t.Run(told, func(t *testing.T) {
 			k := newTalk(t)
 			k.call("POST", "/api/v1/settings/memories", map[string]string{"title": "蓝鸟", "content": "蓝鸟周五交付"})
-			watched(k)
 			k.answers(k.send("先定下端口用 8080", nil, nil), "端口 8080 记下了")
 			learn(k)
 			cmd := k.send("接着刚才的", nil, nil)

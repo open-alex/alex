@@ -1234,6 +1234,10 @@ msgstr "之后的新对话都这样做，直到你换回来。"
 msgid "也叫 {v}"
 msgstr "也叫 {v}"
 
+#: src/pages/ProfileExtras.tsx
+msgid "也可以在对话里直接说，比如「以后叫我小林」「以后回答先给结论」。Alex 照你的原话改这里，并当场告诉你改了什么。"
+msgstr "也可以在对话里直接说，比如「以后叫我小林」「以后回答先给结论」。Alex 照你的原话改这里，并当场告诉你改了什么。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "也可在飞书私聊发送 <0>/process on</0> 或 <1>/process off</1> 随时切换"
 msgstr "也可在飞书私聊发送 <0>/process on</0> 或 <1>/process off</1> 随时切换"
@@ -4534,10 +4538,6 @@ msgstr "建议所对应的项目已不存在。"
 msgid "开启分类器"
 msgstr "开启分类器"
 
-#: src/pages/ProfileExtras.tsx
-msgid "开启后，你说到称呼或长期偏好，Alex 照你的原话记进档案，并当场告诉你。关闭后移除这样记下的内容，保留手动修改。"
-msgstr "开启后，你说到称呼或长期偏好，Alex 照你的原话记进档案，并当场告诉你。关闭后移除这样记下的内容，保留手动修改。"
-
 #: src/pages/KnowledgePatrol.tsx
 msgid "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
 msgstr "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
@@ -6420,10 +6420,6 @@ msgstr "本人网页主助理 · 独立进程限时 2 秒。仅处理指定文�
 msgid "本人网页包括本机直连和已登录的正式站。群聊不自动引用个人档案。"
 msgstr "本人网页包括本机直连和已登录的正式站。群聊不自动引用个人档案。"
 
-#: src/pages/ProfileExtras.tsx
-msgid "本人自述来源"
-msgstr "本人自述来源"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "本会话产物汇总"
 msgstr "本会话产物汇总"
@@ -6566,10 +6562,6 @@ msgstr "查看原始诊断"
 #: src/components/approvals/ThreadApprovals.tsx
 msgid "查看原始请求数据"
 msgstr "查看原始请求数据"
-
-#: src/pages/ProfileExtras.tsx
-msgid "查看原对话"
-msgstr "查看原对话"
 
 #: src/pages/MissionsPage.tsx
 msgid "查看原对话 ↗"
@@ -8715,10 +8707,6 @@ msgstr "解除关联"
 #: src/pages/ProjectRepositories.tsx
 msgid "让 Agent 归纳"
 msgstr "让 Agent 归纳"
-
-#: src/pages/ProfileExtras.tsx
-msgid "记下你在对话里说的长期偏好"
-msgstr "记下你在对话里说的长期偏好"
 
 #: src/components/telemetry/Breakdown.tsx
 msgid "记录"

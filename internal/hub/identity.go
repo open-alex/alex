@@ -99,13 +99,13 @@ func (h *Hub) ownerProfile(binding string) string {
 		lines = append(lines, p.Preferences)
 	}
 	if p.Style != "" {
-		lines = append(lines, "助理风格："+p.Style)
+		lines = append(lines, "助理风格：\n"+p.Style)
 	}
 	if p.Focus != "" {
-		lines = append(lines, "近期关注："+p.Focus)
+		lines = append(lines, "近期关注：\n"+p.Focus)
 	}
 	if p.Tools != "" {
-		lines = append(lines, "常用工具："+p.Tools)
+		lines = append(lines, "常用工具：\n"+p.Tools)
 	}
 	if p.Projects != "" {
 		lines = append(lines, "各项目的约定，只在做那个项目时用：\n"+p.Projects)
@@ -180,13 +180,13 @@ func whyNoProfile(h *Hub, binding string) string {
 	case err != nil:
 		return "暂时无法读取个人档案，请本人在网页检查「设置 → 个人档案」。"
 	case s.Revision == "new":
-		return "本人尚未设置个人档案，可以在「设置 → 个人档案」填写称呼。"
+		return "本人尚未设置个人档案。他说了怎么称呼就用 update_profile 记下，也可以在「设置 → 个人档案」填写。"
 	case binding == webOwner && !s.Web:
 		return "本人网页没有共用档案，可以在「设置 → 使用范围」打开。"
 	case binding != webOwner && binding != s.binding:
 		return "当前飞书私聊未绑定个人档案，本人可以在「设置 → 使用范围」绑定。"
 	}
-	return "个人档案还是空的，可以在「设置 → 个人档案」填写称呼。"
+	return "个人档案还是空的。他说了怎么称呼就用 update_profile 记下，也可以在「设置 → 个人档案」填写。"
 }
 
 // askedBy says why a sentence carries no profile. Work that Alex starts by itself
