@@ -2,8 +2,10 @@ package hub
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -66,5 +68,28 @@ func TestHubKnowledgeSearchBoundary(t *testing.T) {
 	}
 	if _, _, err := idx.WriteDoc(ctx, sag2.Document{ID: "../invalid", AgentID: id, Title: "bad"}, 1); err == nil {
 		t.Fatal("accepted invalid document id")
+	}
+}
+
+// With the latest word forgotten the one before it counts again. He would not expect
+// that, so he has to hear of it.
+func TestForgettingTheLatestWordTellsWhatCountsNow(t *testing.T) {
+	r := newNoteRig(t)
+	first, second := r.add("每周例会", "周一开会"), r.add("每周例会", "周五开会")
+	r.add("月度复盘", "月底最后一天")
+	forget := func(d sag2.Entry, purge bool) string {
+		t.Helper()
+		out, err := r.h.gateway.execute(t.Context(), domain.Session{}, domain.Thread{AgentID: r.agent.ID}, domain.TrustDomainOwner, "alex_kb_forget", json.RawMessage(fmt.Sprintf(`{"doc_id":%q,"purge":%t}`, d.ID, purge)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(out)
+		return string(raw)
+	}
+	if said := forget(second, false); !strings.Contains(said, first.ID) || !strings.Contains(said, "周一开会") || !strings.Contains(said, "告诉本人") {
+		t.Errorf("he does not hear what counts now: %s", said)
+	}
+	if said := forget(first, true); strings.Contains(said, "counts_now") || !strings.Contains(said, "removed_files") {
+		t.Errorf("nothing is left under this title: %s", said)
 	}
 }

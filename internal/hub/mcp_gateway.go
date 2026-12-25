@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -710,18 +711,26 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		if err != nil || doc.AgentID != string(th.AgentID) {
 			return nil, fmt.Errorf("document unavailable")
 		}
+		out := map[string]any{"doc_id": docID}
 		if args.Purge {
-			rep, err := idx.Purge(ctx, docID)
-			if err != nil {
+			if out["purged"], err = idx.Purge(ctx, docID); err != nil {
 				return nil, err
 			}
-			return rep, nil
+		} else {
+			if out["trashed_to"], err = idx.Forget(ctx, docID); err != nil {
+				return nil, err
+			}
+			out["recovery_window_hours"] = 24
 		}
-		trashPath, err := idx.Forget(ctx, docID)
-		if err != nil {
-			return nil, err
+		// What he said before under the same title counts again.
+		left, err := idx.ListOwnerMemories(ctx, doc.AgentID)
+		if i := slices.IndexFunc(left, func(m sag2.MemoryEntry) bool {
+			return strings.EqualFold(strings.TrimSpace(m.Title), strings.TrimSpace(doc.Title))
+		}); err == nil && doc.Kind == "memory" && i >= 0 {
+			out["counts_now"] = left[i]
+			out["note"] = "同一个标题下还有 counts_now 这一条，现在以它为准。把它的内容告诉本人，由他决定要不要也忘掉"
 		}
-		return map[string]any{"doc_id": docID, "trashed_to": trashPath, "recovery_window_hours": 24}, nil
+		return out, nil
 
 	case "alex_im_history", "alex_im_search":
 		var args struct {

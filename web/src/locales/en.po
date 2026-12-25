@@ -1018,8 +1018,8 @@ msgid "下一页"
 msgstr "Next page"
 
 #: src/pages/KnowledgePatrol.tsx
-msgid "下列同名记忆内容不同，已暂停自动引用。请核对后纠正或忘记旧记录，再检查一次。"
-msgstr "These notes share a title but say different things, so they are not used for now. Correct or forget the old ones, then check again."
+msgid "下列同名记忆内容不同，现在以最新的一条为准。请核对后纠正或忘记旧记录，再检查一次。"
+msgstr "These notes share a title but say different things. The latest one counts for now. Correct or forget the old ones, then check again."
 
 #: src/components/chat/chatUtils.ts
 msgid "下发事项指令"

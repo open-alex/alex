@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, settingsSection } from "./fixture.js";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 for (const width of [390, 1440]) {
   test(
@@ -113,4 +113,47 @@ test("知识到期隔离，清理需要明确确认且撤销入口消失", async
   await expect(page.getByRole("status")).toContainText("已清理回收区");
   await button(page, "回收区").click();
   await expect(page.getByText("暂无可恢复的记录")).toBeVisible();
+});
+
+test.describe("从域名进来", () => {
+  test.use({ entry: "domain" });
+  test("同名记了两条，对话里用最新的一条；忘记它以后用回上一条", async ({ page }) => {
+    const write = async (text) => {
+      await button(page, "新建页面").click();
+      await page.getByRole("textbox", { name: "标题" }).fill("团队例会");
+      await page.getByRole("textbox", { name: "知识内容" }).fill(text);
+      await button(page, "保存记忆").click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    };
+    const brought = async (yes, no) => {
+      await page.goto("/c");
+      await page.locator("main textarea").fill("团队例会是什么时候？[FAKE:NOTE]");
+      await button(page, "发送消息").click();
+      const notes = page.getByText(/^带来的记录：/);
+      await expect(notes).toContainText(yes);
+      await expect(notes).not.toContainText(no);
+    };
+    await page.goto("/settings");
+    await page.getByLabel("我的称呼").fill("小舟");
+    await settingsSection(page, "scope", "使用范围");
+    await page.getByText("在本人网页共用档案", { exact: true }).click();
+    await button(page, "保存设置").click();
+    await expect(page.getByRole("status")).toContainText("已保存");
+
+    await page.goto("/knowledge");
+    await write("每周五上午十点");
+    await write("每周一上午十点");
+    await brought("每周一上午十点", "每周五上午十点");
+
+    await page.goto("/knowledge");
+    await page.getByText("维护记录", { exact: true }).click();
+    await button(page, "立即检查").click();
+    await expect(page.getByText("下列同名记忆内容不同，现在以最新的一条为准。")).toBeVisible();
+    await capture(page, "same-title");
+    await expect(page.getByText("每周一上午十点", { exact: true })).toBeVisible(); // the latest is the one that is open
+    await button(page, "忘记").click();
+    await button(page, "确认忘记").click();
+    await expect(button(page, "撤销忘记")).toBeVisible();
+    await brought("每周五上午十点", "每周一上午十点");
+  });
 });

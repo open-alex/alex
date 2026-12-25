@@ -36,7 +36,7 @@ export default class RequiredFlows {
       "settings.spec.js": 13,
       "appearance.spec.js": 5,
       "language.spec.js": 8,
-      "knowledge.spec.js": 4,
+      "knowledge.spec.js": 5,
       "known.spec.js": 1,
       "preferences.spec.js": 3,
       "meet.spec.js": 10,

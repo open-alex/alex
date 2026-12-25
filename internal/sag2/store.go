@@ -728,6 +728,13 @@ func (idx *Index) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 	return res, nil
 }
 
+// saidSince finds a memory n under the title of d that was written later and still
+// holds. The latest word on a matter counts.
+const saidSince = `SELECT 1 FROM sag2_docs n WHERE n.agent_id=d.agent_id AND n.kind='memory' AND n.status='active'
+   AND n.trust_origin=d.trust_origin AND lower(trim(n.title))=lower(trim(d.title))
+   AND (rtrim(n.updated_at,'Z'),n.id)>(rtrim(d.updated_at,'Z'),d.id)
+   AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=n.id AND x.until_unix<=unixepoch())`
+
 func (idx *Index) searchBM25(ctx context.Context, agentID, query string, maxVis int, includeArchive bool, limit int) ([]SearchHit, error) {
 	ftsExpr := BuildFTSQuery(query)
 	if ftsExpr == "" {
@@ -746,13 +753,10 @@ func (idx *Index) searchBM25(ctx context.Context, agentID, query string, maxVis 
 		   AND d.status = 'active'
 		   AND d.visibility_rank <= ?
      AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=d.id AND x.until_unix<=unixepoch())
-     AND (d.kind <> 'memory' OR NOT EXISTS(SELECT 1 FROM sag2_docs other
-      WHERE other.agent_id=d.agent_id AND other.kind='memory' AND other.status='active'
-      AND other.trust_origin=d.trust_origin AND lower(trim(other.title))=lower(trim(d.title))
-      AND other.visibility_rank<=d.visibility_rank AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=other.id AND x.until_unix<=unixepoch()) AND other.body_hash<>d.body_hash))
+     AND (d.kind <> 'memory' OR NOT EXISTS(`+saidSince+` AND n.visibility_rank<=?))
    ORDER BY rank ASC,d.id,c.id
 		 LIMIT ?`,
-		ftsExpr, agentID, maxVis, limit*2,
+		ftsExpr, agentID, maxVis, maxVis, limit*2,
 	)
 	if err != nil {
 		return nil, err
@@ -1110,10 +1114,7 @@ func (idx *Index) OwnerMemories(ctx context.Context, agentID, prompt string) ([]
 		WHERE sag2_chunks_fts MATCH ? AND d.agent_id=? AND d.kind='memory'
 		AND d.status='active' AND c.status='active' AND d.trust_origin=?
   AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=d.id AND x.until_unix<=unixepoch())
-  AND NOT EXISTS(SELECT 1 FROM sag2_docs other
-   WHERE other.agent_id=d.agent_id AND other.kind='memory' AND other.status='active'
-   AND other.trust_origin=d.trust_origin AND lower(trim(other.title))=lower(trim(d.title))
-   AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=other.id AND x.until_unix<=unixepoch()) AND other.body_hash<>d.body_hash)
+  AND NOT EXISTS(`+saidSince+`)
   ORDER BY bm25(sag2_chunks_fts), d.updated_at DESC LIMIT 12`, query, agentID, domain.TrustDomainOwner)
 	if err != nil {
 		return nil, err
