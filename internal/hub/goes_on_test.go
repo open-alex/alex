@@ -63,6 +63,26 @@ func TestGoesOnWhereHeSpokeNotWhereSomethingHappened(t *testing.T) {
 	}
 }
 
+// What waited goes out while he is busy with something else. He said it before.
+func TestWhatGoesOutLaterWasSaidBefore(t *testing.T) {
+	h, mac := ownerDesk(t)
+	slow := newOnWeb(viaLocal)(t, h, "", "核对账单")
+	cmd := mac.dispatched(1)
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再对一下去年的", "thread_id": string(slow.ThreadID), "effort": "high"}, viaLocal)
+	quick := newOnWeb(viaLocal)(t, h, "", "整理手册")
+	mac.rest(2)
+	mac.answers(cmd, "账单对上了")
+	if later := mac.dispatched(3); later.ThreadID != slow.ThreadID {
+		t.Fatalf("%+v", later)
+	}
+	if on := timelineOf(t, h, "").GoesOn; on == nil || on.ID != quick.ThreadID {
+		t.Errorf("the page changes under his hands to %+v", on)
+	}
+	if res := sayOnWeb(viaDomain)(t, h, "", "再加一节"); res.ThreadID != quick.ThreadID {
+		t.Errorf("goes on in %s, he spoke in %s last", res.ThreadID, quick.ThreadID)
+	}
+}
+
 // What he has put away, or goes on with in a terminal, is over here. What comes
 // next is neither put into it nor into one from before it.
 func TestAfterWhatHePutAwayANewMatterBegins(t *testing.T) {
