@@ -56,7 +56,7 @@ func (h *Hub) observeProject(ctx context.Context, req SendRequest, th domain.Thr
 	}
 	p.LedgerBlock += "\n本项目由 Alex 托管。开工时简短说明本轮目标和下一步，换阶段时说清已确认的结果。完成改动和针对性测试后结束本轮，设备会独立运行 " + project.Check + " 并回读结果。浏览器和需要网络的测试由设备执行，补好断言即可，无需自行启动服务、请求外部权限或读取设备私有目录。不得自行提交、推送、部署、改权限或重启服务。"
 	if project.Finish != "verify" {
-		p.LedgerBlock += "检查通过后由 Alex 提交。本人说了先别提交的，会留着等他开口，你照常收尾。"
+		p.LedgerBlock += "检查通过后提不提交、要不要等本人先看，都由 Alex 判断，也由 Alex 告诉他。收尾时不要谈提交：不说还没有提交、在等谁检查或确认，也不说会不会提交。"
 	}
 	if u != nil && u.Hold == store.HoldFailed && c.Phase != "repairing" {
 		for _, ev := range c.Evidence {

@@ -331,3 +331,26 @@ func TestAnOrderIsRecognised(t *testing.T) {
 		t.Errorf("%v %v", words, err)
 	}
 }
+
+// Whoever does the work says nothing about the commit. It once answered "looked at it, no
+// problem" with "it waits for you to say that it may be committed", and seconds later Alex
+// committed it. Where nothing is committed there is nothing to say of it either.
+func TestWhoeverWorksDoesNotSpeakOfTheCommit(t *testing.T) {
+	const rule = "收尾时不要谈提交：不说还没有提交、在等谁检查或确认，也不说会不会提交。"
+	for finish, want := range map[string]bool{"commit": true, "verify": false} {
+		s := newSite(t)
+		all, err := s.h.store.HostedProjects(t.Context())
+		if err != nil || len(all) != 1 {
+			t.Fatal(all, err)
+		}
+		policy := all[0].ProjectPolicy
+		policy.Finish = finish
+		if err = s.h.store.SetProjectPolicy(t.Context(), all[0].ID, &policy); err != nil {
+			t.Fatal(err)
+		}
+		_, _, turn := s.goal("登录页你盯到上线", "登录页上线")
+		if text := turn.cmd.LedgerBlock; !strings.Contains(text, "本项目由 Alex 托管") || strings.Contains(text, rule) != want {
+			t.Errorf("%s: %s", finish, text)
+		}
+	}
+}
