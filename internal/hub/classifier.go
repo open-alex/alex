@@ -283,7 +283,8 @@ func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.Threa
 				return p
 			}
 			open = open || nodeNamed(ctx, h, req.NodeName) == last.NodeID
-			open, begins = open && atRest(h, last), false
+			_, only, _ := onlyLookedBack(ctx, h, tid)
+			open, begins = open && atRest(h, last), begins && only
 			loose, here = open && given(last.CWD) == "" && given(req.CWD) == "", last.NodeID
 		}
 	}

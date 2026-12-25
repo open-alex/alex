@@ -19,6 +19,7 @@ import (
 type placing struct {
 	project store.HostedProject // whose device comes first
 	named   bool                // by the owner, so the work stays within its directories
+	begins  bool                // in a conversation that has had no place so far, see onlyLookedBack
 	last    *domain.Session     // or what goes on
 	tried   int                 // how many kinds of devices fell short: the first, then others with the directory
 	why     string              // the first did not take it

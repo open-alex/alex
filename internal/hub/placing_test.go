@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"slices"
@@ -749,20 +750,23 @@ func TestAScheduledTaskCountsAlthoughNobodyFinishesIt(t *testing.T) {
 	}
 }
 
+// sayOnItsPage goes on in a conversation, whose page says each time what that runs on.
+func sayOnItsPage(t *testing.T, h *Hub, in domain.ThreadID, text string) SendResult {
+	t.Helper()
+	if in == "" {
+		return sayOnWeb(viaDomain)(t, h, "", text)
+	}
+	last, err := h.store.GetLatestSessionByThread(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": text, "thread_id": string(in), "node": string(last.NodeID), "harness": string(last.Harness), "cwd": last.CWD}, viaDomain)
+}
+
 // What comes out of a look back is work in the project, wherever it is said, and goes on
 // in the same conversation. The look back itself and another one are not.
 func TestWorkThatComesOutOfALookBack(t *testing.T) {
-	for name, tell := range map[string]sayFunc{"首页": sayOnWeb(viaLocal), "域名": sayOnWeb(viaDomain), "飞书": sayInFeishu, "对话里": func(t *testing.T, h *Hub, in domain.ThreadID, text string) SendResult {
-		if in == "" {
-			return sayOnWeb(viaDomain)(t, h, "", text)
-		}
-		last, err := h.store.GetLatestSessionByThread(t.Context(), in)
-		if err != nil {
-			t.Fatal(err)
-		}
-		// The page says each time what the conversation runs on.
-		return speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": text, "thread_id": string(in), "node": string(last.NodeID), "harness": string(last.Harness), "cwd": last.CWD}, viaDomain)
-	}} {
+	for name, tell := range map[string]sayFunc{"首页": sayOnWeb(viaLocal), "域名": sayOnWeb(viaDomain), "飞书": sayInFeishu, "对话里": sayOnItsPage} {
 		t.Run(name, func(t *testing.T) {
 			h, mac := hostedDesk(t)
 			d := sorted(t, h)
@@ -786,7 +790,7 @@ func TestWorkThatComesOutOfALookBack(t *testing.T) {
 			if res.ThreadID != asked.ThreadID || cmd.CWD != hostedRepo || cmd.ObserveRepo != hostedRepo || !strings.Contains(cmd.LedgerBlock+cmd.UserPrompt, "今天做了什么") {
 				t.Fatalf("%+v\n%+v", res, cmd)
 			}
-			if said := openThread(t, h, asked.ThreadID).said(); !strings.Contains(said, "原因是这件事要到「app」的目录里做") {
+			if said := openThread(t, h, asked.ThreadID).said(); !strings.Contains(said, "原因是从这句起在「app」的目录里做") {
 				t.Fatal(said)
 			}
 			mac.answers(cmd, "改好了。")
@@ -808,6 +812,210 @@ func TestWorkOutOfALookBackGoesToTheProjectsDevice(t *testing.T) {
 	far.rest(1)
 	chat(t, h, "那个也改了吧", map[string]string{"thread_id": string(asked.ThreadID), "node": string(far.id), "harness": "cc", "cwd": "."})
 	if cmd := mac.dispatched(1); cmd.CWD != hostedRepo || cmd.ObserveRepo != hostedRepo {
+		t.Fatalf("%+v", cmd)
+	}
+}
+
+// What is said while it still looks back waits for that, also with a program that would
+// have heard it.
+func TestWorkSaidDuringALookBackIsDoneInTheProject(t *testing.T) {
+	for name, tell := range map[string]sayFunc{"首页": sayOnWeb(viaLocal), "域名": sayOnWeb(viaDomain), "飞书": sayInFeishu, "对话里": sayOnItsPage} {
+		for _, by := range []string{"cc", "fake"} {
+			t.Run(name+" "+by, func(t *testing.T) {
+				h, mac := hostedDesk(t)
+				if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": by}}, "is_default": true}, nil); w.Code != 200 {
+					t.Fatal(w.Body)
+				}
+				d := sorted(t, h)
+				d.knows(map[string][2]string{"今天做了什么": {decide.Recap}, "输出顺序那个也改了吧": {decide.Say, "今天做了什么"}})
+				var asked SendResult
+				if name == "飞书" {
+					asked = tell(t, h, "", "今天做了什么")
+				} else {
+					asked = atHome(t, h, "今天做了什么", nil)
+				}
+				looks := mac.dispatched(1)
+				if mac.works(looks, "cli-1"); string(looks.Harness) != by {
+					t.Fatalf("%+v", looks)
+				}
+				in := domain.ThreadID("")
+				if name == "对话里" {
+					in = asked.ThreadID
+				}
+				if res := tell(t, h, in, "输出顺序那个也改了吧"); res.ThreadID != asked.ThreadID || !res.Held || res.Steered {
+					t.Fatalf("%+v", res)
+				}
+				mac.answers(looks, "输出顺序修了一半。")
+				if cmd := mac.dispatched(2); cmd.ThreadID != asked.ThreadID || cmd.CWD != hostedRepo || cmd.ObserveRepo != hostedRepo || cmd.UserPrompt != "输出顺序那个也改了吧" {
+					t.Fatalf("%+v", cmd)
+				}
+			})
+		}
+	}
+}
+
+// A look back that has to be sent again is still no work in the project.
+func TestALookBackThatIsSentAgainStaysOutOfTheProject(t *testing.T) {
+	h, mac := hostedDesk(t)
+	sorted(t, h).says(decide.Recap, "", 0.99)
+	sayOnWeb(viaDomain)(t, h, "", "今天做了什么")
+	turnedAway(t.Context(), h, mac.dispatched(1).CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "busy"})
+	flushAll(t, h)
+	if again := mac.dispatched(2); again.CWD != "." || again.ObserveRepo != "" {
+		t.Fatalf("%+v", again)
+	}
+}
+
+// Where it goes is up to the owner, as with work that is new.
+func TestWorkOutOfALookBackGoesWhereTheySay(t *testing.T) {
+	const there, other = "/far/repo", "/work/billing"
+	const billing, onMBP, plain = "账单服务里那个也改了吧", "在 mbp 上把那个也改了吧", "那个也改了吧"
+	for _, on := range []string{"首页", "对话里"} {
+		for _, c := range []struct {
+			words, picked, dir string
+			far                bool
+		}{
+			{words: billing, dir: other},
+			{words: onMBP, dir: there, far: true},
+			{words: plain, picked: "macbook-pro", dir: ".", far: true}, // next to which the page has the directory
+			{words: plain, dir: hostedRepo},
+		} {
+			if on == "对话里" && c.picked != "" { // its page always says one
+				continue
+			}
+			t.Run(on+" "+c.words+c.picked, func(t *testing.T) {
+				h, mac := ownerDesk(t)
+				far := newStopDevice(t, h, "macbook-pro", func(_ *stopDevice, n *domain.Node) { n.Labels = map[string]string{"alias": "mbp"} })
+				for name, folders := range map[string][]store.ProjectFolder{
+					"app":  {{NodeID: mac.id, Path: hostedRepo, VCS: "git"}, {NodeID: far.id, Path: there, VCS: "git"}},
+					"账单服务": {{NodeID: mac.id, Path: other, VCS: "git"}},
+				} {
+					id, err := h.store.SaveProject(t.Context(), store.Project{Name: name, Folders: folders})
+					if err == nil {
+						err = h.store.SetProjectPolicy(t.Context(), id, &store.ProjectPolicy{NodeID: mac.id, Repository: folders[0].Path, Check: "regression", Finish: "commit", Branch: "main", Default: name == "app"})
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				d := sorted(t, h)
+				d.where = map[string]string{billing: "账单服务", onMBP: "mbp"}
+				d.knows(map[string][2]string{"今天做了什么": {decide.Recap}, c.words: {decide.Say, "今天做了什么"}})
+				looks, does := mac, mac
+				if c.far {
+					does = far
+				}
+				if c.picked != "" { // the one that it looked back on already
+					looks = far
+				}
+				asked := atHome(t, h, "今天做了什么", map[string]string{"node": string(looks.id)})
+				looks.rest(1)
+				n := 1
+				if looks == does {
+					n = 2
+				}
+				var res SendResult
+				if on == "对话里" {
+					res = sayOnItsPage(t, h, asked.ThreadID, c.words)
+				} else if c.picked != "" {
+					res = atHome(t, h, c.words, map[string]string{"node": c.picked})
+				} else {
+					res = atHome(t, h, c.words, nil)
+				}
+				if cmd := does.dispatched(n); res.ThreadID != asked.ThreadID || cmd.CWD != c.dir {
+					t.Fatalf("%+v\n%+v", res, cmd)
+				}
+			})
+		}
+	}
+}
+
+// The project's device was away, and a file was written on another one meanwhile. That
+// is where it goes on. A look back only read, and is left behind.
+func TestWorkOutOfALookBackStaysWithItsFiles(t *testing.T) {
+	for _, wrote := range []bool{true, false} {
+		t.Run(fmt.Sprint(wrote), func(t *testing.T) {
+			h, mac := hostedDesk(t)
+			h.startedAt = time.Now().Add(-time.Minute)
+			far := newStopDevice(t, h, "macbook-pro")
+			sorted(t, h).says(decide.Recap, "", 0.99)
+			mac.away()
+			asked := atHome(t, h, "今天做了什么", nil)
+			looks := far.rest(1)
+			sayOnItsPage(t, h, asked.ThreadID, "把结论写成一份周报")
+			work := far.dispatched(2)
+			if work.SessionID != looks.SessionID || work.CWD != "." { // nothing changes until the project's device is there
+				t.Fatalf("%+v", work)
+			}
+			if wrote {
+				far.event(work.SessionID, protocol.EventToolCompleted, ending(work, map[string]any{"id": "edit", "kind": "tool", "tool": "Write", "target": "/home/x/weekly.md", "status": "ok"}))
+			}
+			far.answers(work, "好了。")
+			mac.connect()
+			sayOnItsPage(t, h, asked.ThreadID, "标题短一点")
+			if !wrote {
+				if cmd := mac.dispatched(1); cmd.CWD != hostedRepo {
+					t.Fatalf("%+v", cmd)
+				}
+			} else if cmd := far.dispatched(3); cmd.CWD != "." || cmd.SessionID != work.SessionID {
+				t.Fatalf("%+v", cmd)
+			}
+		})
+	}
+}
+
+// Only what did nothing but look back finds a new place.
+func TestOnlyALookBackFindsANewPlace(t *testing.T) {
+	const work = "那个也改了吧"
+	for name, c := range map[string]struct {
+		first [2]string
+		cwd   string
+		goal  bool
+		stays string
+	}{
+		"看过以后":  {first: [2]string{decide.Recap}, stays: ""},
+		"闲聊以后":  {first: [2]string{decide.Chat}, stays: "."},
+		"有目录":   {first: [2]string{decide.Recap}, cwd: "/work/notes", stays: "/work/notes"},
+		"在一件事里": {first: [2]string{decide.Recap}, goal: true, stays: "."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := hostedDesk(t)
+			sorted(t, h).knows(map[string][2]string{"今天做了什么": c.first})
+			more := map[string]string{}
+			if c.cwd != "" {
+				more["cwd"] = c.cwd
+			}
+			asked := atHome(t, h, "今天做了什么", more)
+			before := mac.rest(1)
+			if c.goal {
+				th, err := h.store.GetThread(t.Context(), asked.ThreadID)
+				if err == nil {
+					_, err = h.store.CreateRunningMission(t.Context(), domain.Mission{AgentID: th.AgentID, Title: "修账单"}, "修账单", nil, "", th.ID)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			sayOnItsPage(t, h, asked.ThreadID, work)
+			if cmd := mac.dispatched(2); cmd.CWD != cmp.Or(c.stays, hostedRepo) || (cmd.SessionID == before.SessionID) != (c.stays != "") {
+				t.Fatalf("%+v", cmd)
+			}
+		})
+	}
+}
+
+// So does what was said elsewhere and is moved there.
+func TestWorkMovedToALookBackIsDoneInTheProject(t *testing.T) {
+	h, mac := hostedDesk(t)
+	sorted(t, h).knows(map[string][2]string{"今天做了什么": {decide.Recap}, "输出顺序那个也改了吧": {decide.New}})
+	asked := sayOnWeb(viaDomain)(t, h, "", "今天做了什么")
+	mac.rest(1)
+	wrong := sayOnWeb(viaDomain)(t, h, "", "输出顺序那个也改了吧")
+	mac.rest(2)
+	if code, _, said := move(t, h, routeOf(t, h, wrong.ThreadID, "输出顺序那个也改了吧"), asked.ThreadID); code != 200 {
+		t.Fatal(said)
+	}
+	if cmd := mac.dispatched(3); cmd.ThreadID != asked.ThreadID || cmd.CWD != hostedRepo {
 		t.Fatalf("%+v", cmd)
 	}
 }

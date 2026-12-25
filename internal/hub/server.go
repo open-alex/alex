@@ -290,7 +290,7 @@ type turnInput struct {
 	ownerBinding   string
 	saidAt, text   string
 	picked         domain.PermissionMode // what was said brought it along
-	placed         bool                  // see SendRequest
+	placed, small  bool                  // see SendRequest
 	modelPrompt    string
 	controlNotice  string
 	onlyTool       string
@@ -311,6 +311,7 @@ type SendRequest struct {
 	title                string       // for a conversation this begins, when its first sentence says little about it
 	program              bool         // it came over HTTP, and not from the owner's page
 	placed               bool         // it was not said in the conversation itself, but Alex or the owner put it there. Its tier is its own
+	small                bool         // small talk or a look back, which are no work in a project
 	moved                bool         // the owner took it out of another conversation, together with what came before it
 	observedProject      store.HostedProject
 	firing               *store.Firing         // of the scheduled task that says this
@@ -458,8 +459,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		req.Labels["isolation"] = iso
 	}
 	fresh = cmp.Or(fresh, onToOneThatAsks(ctx, h, &req, priorSess))
-	if p := req.home; priorSess != nil && given(priorSess.CWD) == "" && p != nil && p.project.ID != "" && p.tried == 0 {
-		fresh = cmp.Or(fresh, say.T("这件事要到「%s」的目录里做", p.project.Name))
+	if p := req.home; priorSess != nil && p != nil && p.begins && p.project.ID != "" && p.tried == 0 {
+		fresh = cmp.Or(fresh, say.T("从这句起在「%s」的目录里做", p.project.Name))
 	}
 	reqNodeName := strings.TrimSpace(req.NodeName)
 	if strings.EqualFold(reqNodeName, "auto") {
@@ -1003,7 +1004,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, small: req.small, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}

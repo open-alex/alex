@@ -32,6 +32,7 @@ type keptWords struct {
 	Owner       string         `json:"owner,omitempty"`
 	By          speaker        `json:"by"`
 	Placed      bool           `json:"placed,omitempty"`
+	Small       bool           `json:"small,omitempty"`
 	Firing      *store.Firing  `json:"firing,omitempty"`
 	Said        string         `json:"said,omitempty"`
 	Notice      string         `json:"notice,omitempty"`
@@ -39,7 +40,7 @@ type keptWords struct {
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.firing, req.saidAt, req.controlNotice, req.onlyTool})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool})
 	return string(raw)
 }
 
@@ -47,7 +48,7 @@ func unpack(f store.Followup) SendRequest {
 	var k keptWords
 	_ = json.Unmarshal([]byte(f.Request), &k)
 	req := k.Request
-	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed = k.ModelPrompt, k.Feishu, k.Owner, k.By, k.Placed
+	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small = k.ModelPrompt, k.Feishu, k.Owner, k.By, k.Placed, k.Small
 	if req.firing = k.Firing; req.firing != nil {
 		req.firing.Saved = true // the task counted this run when it was kept
 	}
@@ -601,7 +602,11 @@ func sendTogether(ctx context.Context, h *Hub, list []store.Followup, tier domai
 	for _, f := range before {
 		h.feishuLive.letGo(replyRow(ctx, h, unpack(f)))
 	}
-	res, err := start(ctx, h, req)
+	var res SendResult
+	err := inDefaultProject(ctx, h, &req) // the look back that it waited for is over
+	if err == nil {
+		res, err = start(ctx, h, req)
+	}
 	switch {
 	case errors.Is(err, store.ErrStopped): // it stands in the conversation as any other turn that was stopped
 		res = SendResult{ThreadID: req.ThreadID, RouteAction: "status_reply", StatusText: err.Error()}
@@ -1115,7 +1120,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	// Without a tier of its own it goes by the conversation, whose tier may change until it goes out.
 	req := SendRequest{Channel: m.SenderID, ThreadID: it.ThreadID, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness, Model: cmp.Or(sess.Model, "default"),
 		Effort: cmp.Or(sess.Effort, "default"), PermissionMode: turn.picked, CWD: sess.CWD, Labels: turn.labels, Prompt: turn.text, ExternalMsgID: m.ExternalMsgID,
-		modelPrompt: turn.modelPrompt, by: turn.by, ownerBinding: turn.ownerBinding, placed: turn.placed, saidAt: turn.saidAt, controlNotice: turn.controlNotice, onlyTool: turn.onlyTool}
+		modelPrompt: turn.modelPrompt, by: turn.by, ownerBinding: turn.ownerBinding, placed: turn.placed, small: turn.small, saidAt: turn.saidAt, controlNotice: turn.controlNotice, onlyTool: turn.onlyTool}
 	if !slices.Equal(sess.ScopeRoots, []string{sess.CWD}) {
 		req.ScopeRoots = sess.ScopeRoots
 	}
