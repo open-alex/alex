@@ -43,6 +43,7 @@ type stopDevice struct {
 	unasked bool                // its Claude does not come back with a question
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
+	git     bool                // they are repositories
 	leaves  bool                // it goes as soon as it has told of a directory
 	repos   []protocol.RepositoryIdentity
 	answer  func(protocol.WireMessage) any // what it says to anything else it knows
@@ -163,7 +164,11 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			if rest, ok := strings.CutPrefix(asked.Dir, "~"); ok {
 				asked.Dir = "/home/" + deviceName(d.id) + rest
 			}
-			reply.Result = json.RawMessage(fmt.Sprintf(`{"dir":%q,"exists":%t}`, asked.Dir, slices.Contains(d.dirs, asked.Dir)))
+			root := ""
+			if d.git {
+				root = asked.Dir
+			}
+			reply.Result = json.RawMessage(fmt.Sprintf(`{"dir":%q,"exists":%t,"git_root":%q}`, asked.Dir, slices.Contains(d.dirs, asked.Dir), root))
 			if d.leaves {
 				d.send(reply, nil)
 				_ = c.CloseNow()

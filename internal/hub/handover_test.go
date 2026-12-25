@@ -449,6 +449,87 @@ func TestAHandoverWorksInADirectoryOnce(t *testing.T) {
 	d.over(id)
 }
 
+// What he had written down for another time is done where he said it: on that device and in
+// that directory, also if it belongs to no project that Alex commits for, and one after
+// the other.
+func TestWhatHeWroteDownIsDoneWhereHeSaidIt(t *testing.T) {
+	const repo, other = "/work/calendar", "/work/notes"
+	folder := func(path, id string) store.ProjectFolder {
+		return store.ProjectFolder{NodeID: "nod_desk", Path: path, VCS: "git", RepositoryID: id}
+	}
+	for _, tc := range []struct {
+		how     string
+		folders []store.ProjectFolder
+		pinned  bool // nothing but what he said leads there
+	}{
+		{"没有项目的目录", nil, true},
+		{"没托管的项目", []store.ProjectFolder{folder(repo, "calendar")}, false},
+		{"项目里的第二个仓库", []store.ProjectFolder{folder(other, "notes"), folder(repo, "calendar")}, true},
+	} {
+		t.Run(tc.how, func(t *testing.T) {
+			d := newOpenDesk(t)
+			mac := d.mac
+			d.mac = newStopDevice(t, d.h, "desk", func(s *stopDevice, _ *domain.Node) { s.dirs, s.git = []string{repo, other}, true })
+			project := ""
+			if tc.folders != nil {
+				var err error
+				if project, err = d.h.store.SaveProject(t.Context(), store.Project{Name: "日历", Folders: tc.folders}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			chat(t, d.h, "记三件事，先别开工", withCC(map[string]string{"node": "desk", "cwd": repo}))
+			cmd := d.next()
+			d.mac.works(cmd, "a")
+			var noted []domain.MissionID
+			for _, goal := range []string{"month 加 --json", "week 加 --csv", "day 加 --text"} {
+				id := domain.MissionID(asks(t, d.h, cmd, map[string]any{"action": "later", "goal": goal})["mission_id"].(string))
+				w, err := d.h.store.MissionWorkspace(t.Context(), id, 0)
+				_, revs, e := d.h.store.GetMission(t.Context(), id)
+				if err != nil || e != nil || w.ProjectID != project || (w.CWD == repo && w.Node == d.mac.id) != tc.pinned || (len(revs[0].Constraints) == 1) != tc.pinned {
+					t.Fatalf("%+v %+v %v %v", w, revs, err, e)
+				}
+				noted = append(noted, id)
+			}
+			d.finishes(cmd, "记下了。")
+
+			there := func(cmd protocol.DispatchCommandParams, goal string) {
+				t.Helper()
+				if cmd.CWD != repo || cmd.WorktreeMode != "none" || !strings.Contains(cmd.UserPrompt, goal) {
+					t.Fatalf("%q in %q, %s", cmd.UserPrompt, cmd.CWD, cmd.WorktreeMode)
+				}
+			}
+			// He can begin with one on its page, where he need not say it again either.
+			if w := webCall(t, d.h, "POST", "/api/v1/missions/"+string(noted[2])+"/instruct", map[string]any{"request_id": "a", "instruction": "开始吧：day 加 --text", "tier": "default"}, viaDomain); w.Code != 200 {
+				t.Fatal(w.Code, w.Body)
+			}
+			begun := d.next()
+			there(begun, "day 加 --text")
+			d.finishes(begun, "加好了。")
+
+			id, _ := d.handOver("", func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
+				return chat(t, h, text, withCC(map[string]string{"node": "desk"}))
+			}, nil)
+			for _, goal := range []string{"day 加 --text", "month 加 --json"} {
+				first := d.carries()
+				there(first, goal)
+				d.rests()
+				d.stands(id, "week 加 --csv", "queued", "等同一目录里的另一件做完")
+				d.finishes(first, "加好了。")
+			}
+			d.mac.drop()
+			d.rests()
+			if d.stands(id, "week 加 --csv", "queued", ""); mac.count(protocol.MethodDispatchCommand) != 0 {
+				t.Fatal("it went to another device, which does not have the directory")
+			}
+			d.mac.connect()
+			last := d.carries()
+			there(last, "week 加 --csv")
+			d.finishes(last, "加好了。")
+			d.over(id)
+		})
+	}
+}
+
 // The owner can call the whole thing off, wherever he says so. What runs is
 // stopped and nothing else begins, not even after a restart.
 func TestAHandoverIsCalledOff(t *testing.T) {

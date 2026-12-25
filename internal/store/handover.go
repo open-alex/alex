@@ -3,6 +3,9 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -86,4 +89,30 @@ func (s *Store) DirectoryHolder(ctx context.Context, tid domain.ThreadID) (statu
   SELECT x.exclusive_key FROM sessions z JOIN instructions x ON x.session_id=z.id WHERE z.thread_id=?1 ORDER BY x.rowid DESC LIMIT 1)
  ORDER BY i.delivery='sent' DESC, i.rowid LIMIT 1), '')`, string(tid)).Scan(&status)
 	return status, err
+}
+
+// HolderIn is the same for work that has no conversation yet: whoever works in one of
+// the directories in which it may be done.
+func (s *Store) HolderIn(ctx context.Context, at []ProjectFolder) (domain.SessionStatus, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT i.exclusive_key,s.status FROM instructions i JOIN sessions s ON s.id=i.session_id
+ WHERE i.status='in_flight' AND i.delivery IN ('queued','sent') AND i.exclusive_key<>'' ORDER BY i.delivery='sent' DESC, i.rowid`)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var key string
+		var status domain.SessionStatus
+		if err = rows.Scan(&key, &status); err != nil {
+			return "", err
+		}
+		node, root, _ := strings.Cut(key, "|") // see hub.WorkdirLockKey
+		if slices.ContainsFunc(at, func(f ProjectFolder) bool {
+			rel, err := filepath.Rel(root, f.Path)
+			return string(f.NodeID) == node && err == nil && filepath.IsLocal(rel)
+		}) {
+			return status, nil
+		}
+	}
+	return "", rows.Err()
 }

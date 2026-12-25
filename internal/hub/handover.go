@@ -209,7 +209,7 @@ func nextPiece(ctx context.Context, h *Hub, run coverageRun, rows []HandoverRow)
 			_, e := h.store.StepFor(ctx, it.Mission, it.Step)
 			given = !errors.Is(e, sql.ErrNoRows)
 		}
-		holder, e := h.store.DirectoryHolder(ctx, it.Thread)
+		holder, e := holderOf(ctx, h, it)
 		project, e2 := projectOf(ctx, h, it)
 		if err := cmp.Or(err, e, e2); err != nil {
 			waits[it.key()], stuck = it.Wait, false
@@ -230,6 +230,27 @@ func nextPiece(ctx context.Context, h *Hub, run coverageRun, rows []HandoverRow)
 		}
 	}
 	return -1, waits, stuck
+}
+
+// holderOf is the state of the turn that works in the directory in which a piece is done,
+// if another conversation does.
+func holderOf(ctx context.Context, h *Hub, it coverageItem) (domain.SessionStatus, error) {
+	if it.Thread != "" {
+		return h.store.DirectoryHolder(ctx, it.Thread)
+	}
+	w, err := h.store.MissionWorkspace(ctx, it.Mission, 0)
+	at := []store.ProjectFolder{{NodeID: w.Node, Path: w.CWD}}
+	if err == nil && w.CWD == "" {
+		var projects []store.Project
+		projects, err = h.store.ListProjects(ctx)
+		if i := slices.IndexFunc(projects, func(p store.Project) bool { return p.ID == w.ProjectID }); i >= 0 {
+			at = projects[i].Folders
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	return h.store.HolderIn(ctx, at)
 }
 
 // projectsAtWork are the hosted projects in which something is being done or

@@ -526,16 +526,44 @@ func (c *ownerCall) later(ctx context.Context) (store.OwnerRequest, error) {
 	if err != nil {
 		return none, err
 	}
+	var at store.ProjectFolder
 	var where []string
-	if dir := c.sess.CWD; !hosted && filepath.IsAbs(dir) { // nothing else tells later which directory he meant
-		where = []string{say.T("在设备 %s 的目录 %s 里做", nameOfDevice(ctx, c.h, c.sess.NodeID), dir)}
+	if dir := c.sess.CWD; !hosted && filepath.IsAbs(dir) {
+		var leads bool
+		if project.ID, leads, err = projectAt(ctx, c.h, c.sess.NodeID, dir); err != nil {
+			return none, err
+		}
+		if !leads { // nothing else tells later which directory he meant
+			at = store.ProjectFolder{NodeID: c.sess.NodeID, Path: dir}
+			where = []string{say.T("在设备 %s 的目录 %s 里做", nameOfDevice(ctx, c.h, at.NodeID), dir)}
+		}
 	}
-	m, rev, err := c.h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, where, c.milestones(), "owner", project.ID, "")
+	m, rev, err := c.h.store.CreateMissionAt(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, where, c.milestones(), project.ID, at)
 	if err != nil {
 		return none, err
 	}
 	c.h.bus.Publish("mission.updated", map[string]any{"mission_id": m.ID, "revision_no": rev.RevisionNo})
 	return store.OwnerRequest{Mission: m.ID, Receipt: say.T("记下了，还没开工：「%s」。要开始时说一声，或者打开%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
+}
+
+// projectAt is the project a directory belongs to, hosted or not, and whether work for
+// it is done there without anybody saying so. It is not if there is more than one
+// repository to choose from.
+func projectAt(ctx context.Context, h *Hub, node domain.NodeID, dir string) (id string, leads bool, err error) {
+	projects, err := h.store.ListProjects(ctx)
+	var all []store.HostedProject
+	for _, p := range projects {
+		for _, f := range p.Folders {
+			all = append(all, store.HostedProject{ID: p.ID, ProjectPolicy: store.ProjectPolicy{NodeID: f.NodeID, Repository: f.Path}})
+		}
+	}
+	at, found := store.MatchProject(all, node, []string{dir})
+	if !found {
+		return "", false, err
+	}
+	p := projects[slices.IndexFunc(projects, func(p store.Project) bool { return p.ID == at.ID })]
+	one := p.Folders[0]
+	return p.ID, !slices.ContainsFunc(p.Folders[1:], func(f store.ProjectFolder) bool { return f.RepositoryID == "" || f.RepositoryID != one.RepositoryID }), nil
 }
 
 // taken has the running turn work for the goal of its conversation from now on.
