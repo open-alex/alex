@@ -346,11 +346,12 @@ func TestHeSaysSoWhileTheModelIsAsked(t *testing.T) {
 // Without an answer nothing is committed. Without anybody to ask, it goes as before.
 func TestWhoJudgesWhetherItMayBeCommitted(t *testing.T) {
 	type world struct {
-		classifier string // off, up or down
+		classifier string // off, up, unsure or down
 		executor   string // wait, commit, fails or none
 	}
 	for at, want := range map[world]string{
 		{"up", "commit"}:          keptWhy, // the executor is not asked
+		{"unsure", "commit"}:      lostWhy, // and nobody says of him what may not be so
 		{"down", "wait"}:          keptWhy,
 		{"down", "commit"}:        "",
 		{"down", "fails"}:         lostWhy,
@@ -369,7 +370,10 @@ func TestWhoJudgesWhetherItMayBeCommitted(t *testing.T) {
 				d = sorted(t, s.h)
 			}
 			d.mu.Lock()
-			d.where, d.sure, d.down = map[string]string{showFirst: "yes: in some message"}, .95, at.classifier == "down"
+			d.where, d.sure, d.down = map[string]string{showFirst: "yes: in the user's own words"}, .95, at.classifier == "down"
+			if at.classifier == "unsure" {
+				d.sure = .6
+			}
 			d.mu.Unlock()
 			asked := s.understands(map[string]string{showFirst: at.executor})
 			names := domain.ModelCandidate{Harness: domain.HarnessPi}
@@ -392,7 +396,7 @@ func TestWhoJudgesWhetherItMayBeCommitted(t *testing.T) {
 			} else {
 				s.wants(mid, "等你", "review", want)
 			}
-			if n := len(asked()); (n == 0) != (at.classifier == "up" || nobody) {
+			if n := len(asked()); (n == 0) != (at.classifier == "up" || at.classifier == "unsure" || nobody) {
 				t.Errorf("问了执行器 %d 次", n)
 			}
 			if want == lostWhy { // the button is the way on

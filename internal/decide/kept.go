@@ -1,5 +1,7 @@
 package decide
 
+import "slices"
+
 const (
 	Kept     = "kept"
 	wait     = "wait"
@@ -9,6 +11,9 @@ const (
 	// to stay uncommitted. It is low on purpose: kept back by mistake, it takes him one
 	// press of a button. Committed by mistake, it cannot be taken back.
 	LikelyKept = 0.3
+	// SurelyKept is how likely it has to be to tell him that he has said so. Below that he
+	// hears that it is not clear, for he may never have said anything of the kind.
+	SurelyKept = 0.9
 
 	Let      = "let_go"
 	approved = "approved"
@@ -25,6 +30,23 @@ type Told struct {
 	Text   string `json:"user"`
 }
 
+// shortAnswer is how long a sentence may be that cannot be understood without what came
+// before it: ten characters, or half a dozen words.
+const shortAnswer = 30 // bytes
+
+// onlyForShort leaves out what he had been told where his own words speak for themselves.
+// An assistant ends most of its work by saying that nothing is committed yet, and that is
+// easily taken for his wish.
+func onlyForShort(said []Told) []Told {
+	said = slices.Clone(said)
+	for i := range said {
+		if len(said[i].Text) > shortAnswer {
+			said[i].Before = ""
+		}
+	}
+	return said
+}
+
 // KeepBack asks whether the owner, who had something changed, wants to see it before it
 // is committed, going by all that he has said since. The wording is measured with
 // kept_cases.json: change one only together with the other.
@@ -33,16 +55,21 @@ func KeepBack(files []string, said []Told) Question {
 		State: struct {
 			Files []string `json:"changed_files,omitempty"`
 			Said  []Told   `json:"messages_in_order"`
-		}{files, said},
-		Ask: "The assistant did what the user asked for in messages_in_order. The changed files are ready to be committed to git, which is done now unless the user wants it to wait. Did the user say to hold this commit back, and not let it go since?",
+		}{files, onlyForShort(said)},
+		Ask: "The assistant did what the user asked for in messages_in_order. The changed files are ready to be committed to git, which is done now unless the user wants it to wait. Did the user say to hold this commit back, and not let it go since? " +
+			"Go by the user's own words. assistant_had_said only tells what a short answer refers to: that the assistant has not committed, or that a check is still to come, is what it says after every change, and nobody asked it to.",
 		Options: []Option{
-			{wait, "yes: in some message the user tells the assistant not to commit or check in yet, to leave the change as it is, local or in the working tree for now, to stop once it is done, or says that they, or somebody else, want to look at it, try it or think about it first, and in no later message do they say that it is fine or may be committed. Asking for one more change does not let it go"},
-			{goesAway, "no: the user says nothing of the kind, or has let it go in a later message. It does not count when submitting, committing, waiting or reviewing is what the software, its users, a text or a document is about, or when something else is put off, such as tests or documentation"},
+			{wait, "yes: in the user's own words, in some message the user tells the assistant not to commit or check in yet, to leave the change as it is, local or in the working tree for now, to stop once it is done, or says that they, or somebody else, want to look at it, try it or think about it first, or that they are about to try, run, read or compare it themselves and the rest comes after that, for example: let me check the numbers, if they add up you can wrap it up, and in no later message do they say that it is fine or may be committed. Asking for one more change does not let it go"},
+			{goesAway, "no: the user says nothing of the kind, or has let it go in a later message. It does not count when only the assistant said that nothing is committed yet, when submitting, committing, waiting or reviewing is what the software, its users, a text or a document is about, or when something else is put off, such as tests or documentation"},
 		}}
 }
 
-// Keeps tells whether a change stays uncommitted after an answer.
-func Keeps(a Answer) bool { return likely(a, wait) >= LikelyKept }
+// Keeps tells whether a change stays uncommitted after an answer, and whether it is sure
+// that he has said so.
+func Keeps(a Answer) (keeps, sure bool) {
+	p := likely(a, wait)
+	return p >= LikelyKept, p >= SurelyKept
+}
 
 // likely is how likely one of two options is, by an answer.
 func likely(a Answer, option string) float64 {

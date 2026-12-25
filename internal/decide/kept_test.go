@@ -61,21 +61,42 @@ func TestWordCasesAreSound(t *testing.T) {
 	}
 }
 
+// An assistant says after every change that nothing is committed yet. That is there only
+// for an answer that means nothing without it.
+func TestWhatHeHadBeenTold(t *testing.T) {
+	const told = "改好了，还没有提交。"
+	said := []Told{{told, "嗯"}, {told, "表头也加粗，再把合计那一行放到最上面"}}
+	for name, tc := range map[string]struct {
+		Question
+		want int
+	}{"kept": {KeepBack(nil, said), 1}, "let go": {LetGo(nil, said), 2}} {
+		if state, err := json.Marshal(tc.State); err != nil || strings.Count(string(state), told) != tc.want {
+			t.Errorf("%s: %s %v", name, state, err)
+		}
+	}
+	if said[1].Before == "" {
+		t.Error("the caller's own were changed")
+	}
+}
+
 func TestHowSureItHasToBe(t *testing.T) {
 	odds := func(option string, p float64) Answer {
 		return Answer{Choice: option, Sure: max(p, 1-p), Odds: map[string]float64{option: p}}
 	}
 	for _, tc := range []struct {
 		Answer
-		keeps bool
+		keeps, sure bool
 	}{
-		{odds(wait, .1), false},
-		{odds(wait, .35), true},                      // not sure enough to commit
-		{Answer{Choice: goesAway, Sure: .95}, false}, // from a model that tells only how sure it is
-		{Answer{Choice: goesAway, Sure: .5}, true},
-		{Answer{Choice: wait, Sure: .5}, true},
+		{odds(wait, .1), false, false},
+		{odds(wait, .35), true, false}, // not sure enough to commit, and not to say that he said so
+		{odds(wait, .85), true, false},
+		{odds(wait, .95), true, true},
+		{Answer{Choice: goesAway, Sure: .95}, false, false}, // from a model that tells only how sure it is
+		{Answer{Choice: goesAway, Sure: .5}, true, false},
+		{Answer{Choice: wait, Sure: .5}, true, false},
+		{Answer{Choice: wait, Sure: .95}, true, true},
 	} {
-		if Keeps(tc.Answer) != tc.keeps {
+		if keeps, sure := Keeps(tc.Answer); keeps != tc.keeps || sure != tc.sure {
 			t.Errorf("%+v", tc)
 		}
 	}
@@ -119,7 +140,8 @@ func TestLiveWords(t *testing.T) {
 				took = append(took, time.Since(from))
 				commits, sure := LetsGo(a)
 				if exam.yes == wait {
-					commits, sure = !Keeps(a), true
+					commits, sure = Keeps(a)
+					commits = !commits
 				}
 				line := fmt.Sprintf("%.2f %v %s %v", likely(a, exam.yes), sure, c.Want, c.Said)
 				all = append(all, line)

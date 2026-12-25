@@ -108,7 +108,7 @@ func readWords(ctx context.Context, h *Hub, files []string, words []store.Saying
 	if err != nil {
 		return goAhead{lost: true}
 	}
-	kept, sure := decide.Keeps(a), true
+	kept, sure := decide.Keeps(a)
 	if waits {
 		kept, sure = decide.LetsGo(a)
 		kept = !kept
