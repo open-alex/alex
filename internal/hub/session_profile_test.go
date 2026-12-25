@@ -70,7 +70,7 @@ func TestOwnerWordsReachTheProfile(t *testing.T) {
 			tell(t, h, res.ThreadID, "别叫我林舟了，叫周工。解释可以详细一点")
 			cmd = nextDispatch(t, cmds)
 			next := about("周工", "解释可以详细一点")
-			next["replaces"] = []string{"回答先给结论"}
+			next["replaces"] = []string{"我的称呼是林舟。", "回答先给结论"}
 			receipt := asks(t, h, cmd, next)["receipt"].(string)
 			if !strings.Contains(receipt, "从个人档案里拿掉了「回答先给结论」") || strings.Contains(receipt, "使用范围") == p.Web {
 				t.Fatal(receipt)
@@ -84,10 +84,15 @@ func TestOwnerWordsReachTheProfile(t *testing.T) {
 			if w := webCall(t, h, "GET", "/api/v1/settings/versions", nil, nil); json.Unmarshal(w.Body.Bytes(), &kept) != nil || len(kept) == 0 || kept[0].Profile.Name != "林舟" || kept[0].Profile.Preferences != "回答先给结论\n用中文" {
 				t.Fatalf("no way back: %+v", kept)
 			}
-			// The next turn goes by the new profile.
-			tell(t, h, res.ThreadID, "看看天气站")
-			if cmd = nextDispatch(t, cmds); !strings.Contains(cmd.LedgerBlock+cmd.UserPrompt, "周工") {
+			// The next turn goes by the new profile. A name may also just go.
+			tell(t, h, res.ThreadID, "算了，别叫我周工了")
+			if cmd = nextDispatch(t, cmds); !strings.Contains(cmd.LedgerBlock+cmd.UserPrompt, "我的称呼是周工。") {
 				t.Fatalf("still the old name: %q %q", cmd.LedgerBlock, cmd.UserPrompt)
+			}
+			gone := about("")
+			gone["replaces"] = []string{"我的称呼是周工。"}
+			if out := asks(t, h, cmd, gone); profileNow(t, h).Name != "" || !strings.HasPrefix(out["receipt"].(string), "从个人档案里拿掉了「我的称呼是周工。」。") {
+				t.Fatal(out)
 			}
 		})
 	}

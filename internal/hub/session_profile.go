@@ -69,10 +69,17 @@ func (c *ownerCall) updateProfile(ctx context.Context) (store.OwnerRequest, erro
 	}
 	p, gone := before, []string{}
 	for _, line := range out {
-		if line = strings.TrimSpace(line); !p.has(line) {
+		line = strings.TrimSpace(line)
+		switch {
+		case p.Name != "" && line == calledHim+p.Name+"。": // as the profile puts it to the model
+			if p.Name = ""; name != "" {
+				continue
+			}
+		case p.has(line):
+			p.put(draftLine{Section: "working", Replaces: line})
+		default:
 			return none, say.Errorf("档案里没有「%s」这一行。replaces 要照抄档案里的整行", plainLabel(line, 60))
 		}
-		p.put(draftLine{Section: "working", Replaces: line})
 		gone = append(gone, say.T("「%s」", line))
 	}
 	for _, l := range lines {

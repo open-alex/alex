@@ -73,6 +73,8 @@ func feishuOwnerBinding(cfg domain.FeishuConfig) string {
 	return domain.ComputeHash("feishu-owner-v1", normalizeFeishuBrand(cfg.Brand), cfg.AppID, cfg.OwnerOpenID)
 }
 
+const calledHim = "我的称呼是"
+
 func (h *Hub) ownerProfile(binding string) string {
 	if binding == "" {
 		return ""
@@ -90,7 +92,7 @@ func (h *Hub) ownerProfile(binding string) string {
 	}
 	var lines []string
 	if p.Name != "" {
-		lines = append(lines, "我的称呼是"+p.Name+"。")
+		lines = append(lines, calledHim+p.Name+"。")
 	}
 	if p.Assistant != "" {
 		lines = append(lines, "我给你起的名字是"+p.Assistant+"，自我介绍和提到自己时用它。")
