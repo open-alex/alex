@@ -37,6 +37,7 @@ type threadListItem struct {
 	CameFrom      *openedFrom                 `json:"came_from,omitempty"`
 	Group         *whichGroup                 `json:"group,omitempty"`
 	Project       *whichProject               `json:"project,omitempty"`
+	Topic         *store.Topic                `json:"topic,omitempty"`
 }
 
 // whichGroup is where a conversation takes place that is not the owner's own.
@@ -118,9 +119,13 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		begun := originsOf(r.Context(), h, page.Threads)
 		var groups map[domain.ThreadID]*whichGroup
 		var projects map[domain.ThreadID]*whichProject
+		var topics map[domain.ThreadID]*store.Topic
 		if h.ownerWorkspace(r) { // as in groupRoutes
 			if groups, err = groupsOf(r.Context(), h, page.Threads); err == nil {
 				projects, err = projectsOf(r.Context(), h, page.Threads, latest)
+			}
+			if err == nil {
+				topics, err = topicsOf(r.Context(), h, numbersOf(page.Threads)...)
 			}
 		}
 		if err != nil {
@@ -129,7 +134,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		for _, th := range page.Threads {
 			th.Title = cleanThreadTitle(th.Title)
-			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: cameFrom(r.Context(), h, th, begun[th.ID]), Group: groups[th.ID], Project: projects[th.ID]}
+			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: cameFrom(r.Context(), h, th, begun[th.ID]), Group: groups[th.ID], Project: projects[th.ID], Topic: topics[th.ID]}
 			if sess, ok := latest[th.ID]; ok {
 				item.LatestSession = &threadLatestSessionSummary{
 					SessionID:      sess.ID,
@@ -210,6 +215,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				}
 				if v, err := handoverView(r.Context(), h, tid); err == nil && v.State != "" {
 					payload["handover"] = v
+				}
+				if topics, err := topicsOf(r.Context(), h, tid); err == nil && topics[tid] != nil {
+					payload["topic"] = topics[tid]
 				}
 			}
 			if latestSess != nil {

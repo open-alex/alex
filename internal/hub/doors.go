@@ -50,6 +50,7 @@ var (
 	settingsAreHis  = say.Later("设置只有本人能改，请在网页的设置里改")
 	profilesAreHis  = say.Later("请使用本人账号登录 Alex 正式站后管理 profile")
 	groupsAreHis    = say.Later("群里的事只有本人能管。请用本人网页")
+	topicsAreHis    = say.Later("哪几条对话是一件事，只有本人能改")
 	ownerOnly       = say.Later("这件事只有本人能做。请用本人网页，或在装着 Alex 的那台设备上用 alex 命令")
 )
 
@@ -96,6 +97,10 @@ var doors = map[string]door{
 	"POST /api/v1/sessions/{session}/files":      {who: onlyTheOwner, say: say.Later("请在本人网页取文件")}, // it changes nothing, and says which files of an answer are there
 	"POST /api/v1/threads/{thread}/seen":         {who: onlyTheOwner, say: say.Later("只有本人看过才算看过")},
 	"POST /api/v1/threads/{thread}/handover":     {who: theOwnersHand, say: say.Later("请在本人网页处理")},
+	"PUT /api/v1/threads/{thread}/topic":         {who: onlyTheOwner, say: topicsAreHis},
+	"DELETE /api/v1/threads/{thread}/topic":      {who: onlyTheOwner, say: topicsAreHis},
+	"POST /api/v1/topics/{topic}/merge":          {who: onlyTheOwner, say: topicsAreHis},
+	"POST /api/v1/topics/changes/{change}/undo":  {who: onlyTheOwner, say: topicsAreHis},
 	"POST /api/v1/routes/{route}/pick":           {who: onlyTheOwner, say: say.Later("只有本人能选")},
 	"POST /api/v1/routes/{route}/move":           {who: onlyTheOwner, say: say.Later("只有本人能改")},
 	"POST /api/v1/missions/{goal}/wait":          {who: onlyTheOwner},

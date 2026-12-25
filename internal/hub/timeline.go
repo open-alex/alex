@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -31,6 +32,7 @@ type timelineThread struct {
 	ID      domain.ThreadID  `json:"id"`
 	Title   string           `json:"title"`
 	Mission domain.MissionID `json:"mission_id,omitempty"`
+	Topic   *store.Topic     `json:"topic,omitempty"`
 }
 
 type timelineRoute struct {
@@ -226,11 +228,12 @@ type timeline struct {
 	live   map[string]livePlace                                    // by turn
 	open   map[domain.MessageID]bool                               // what still stands there, by the sentence behind it
 	routes map[domain.ThreadID]map[domain.MessageID]store.Route
+	topics map[domain.ThreadID]*store.Topic
 }
 
 func newTimeline(ctx context.Context, h *Hub) (*timeline, error) {
 	b := &timeline{h: h, talks: map[domain.ThreadID]*store.Talk{}, rows: map[domain.ThreadID]map[domain.MessageID][]*timelineRow{},
-		live: map[string]livePlace{}, open: map[domain.MessageID]bool{}, routes: map[domain.ThreadID]map[domain.MessageID]store.Route{}}
+		live: map[string]livePlace{}, open: map[domain.MessageID]bool{}, routes: map[domain.ThreadID]map[domain.MessageID]store.Route{}, topics: map[domain.ThreadID]*store.Topic{}}
 	live, err := h.store.LiveTurns(ctx, "")
 	again, e := yetToBegin(ctx, h, "")
 	if err = cmp.Or(err, e); err != nil {
@@ -283,6 +286,9 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 		return nil
 	}
 	talks, err := b.h.store.Talks(ctx, ids)
+	if err == nil {
+		err = b.sort(ctx, ids)
+	}
 	for id, talk := range talks {
 		if !b.h.localProfileAllowed(ctx, talk.Thread) {
 			continue
@@ -303,8 +309,19 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 	return err
 }
 
+// sort finds out which matters conversations belong to.
+func (b *timeline) sort(ctx context.Context, ids []domain.ThreadID) error {
+	topics, err := topicsOf(ctx, b.h, ids...)
+	maps.Copy(b.topics, topics)
+	return err
+}
+
+func (b *timeline) thread(th domain.Thread) timelineThread {
+	return timelineThread{th.ID, cleanThreadTitle(th.Title), th.MissionID, b.topics[th.ID]}
+}
+
 func (b *timeline) put(at domain.MessageID, row *timelineRow, talk *store.Talk) {
-	row.Thread = timelineThread{talk.ID, cleanThreadTitle(talk.Title), talk.MissionID}
+	row.Thread = b.thread(talk.Thread)
 	b.rows[talk.ID][at] = append(b.rows[talk.ID][at], row)
 }
 
@@ -394,8 +411,9 @@ func howItStands(b *timeline, talk *store.Talk, step *talkStep) (state, note str
 	return "failed", ""
 }
 
-// timelineRows returns one page and where the one before it ends.
-func timelineRows(ctx context.Context, h *Hub, before int64, limit int) (rows []*timelineRow, next int64, err error) {
+// timelineRows returns one page, of some conversations only if that is asked for,
+// and where the one before it ends.
+func timelineRows(ctx context.Context, h *Hub, before int64, limit int, only []domain.ThreadID) (rows []*timelineRow, next int64, err error) {
 	b, err := newTimeline(ctx, h)
 	if err != nil {
 		return nil, 0, err
@@ -408,7 +426,7 @@ func timelineRows(ctx context.Context, h *Hub, before int64, limit int) (rows []
 	}
 	var since time.Time
 	for batch := limit * 3; len(rows) < limit; batch = min(batch*2, 5000) {
-		spots, err := h.store.SpotsBefore(ctx, from, batch)
+		spots, err := h.store.SpotsBefore(ctx, from, batch, only)
 		if err == nil {
 			err = b.learn(ctx, spots)
 		}
@@ -438,7 +456,7 @@ func timelineRows(ctx context.Context, h *Hub, before int64, limit int) (rows []
 	if err = b.fill(ctx, rows); err != nil {
 		return nil, 0, err
 	}
-	waiting, err := b.waiting(ctx, since, until)
+	waiting, err := b.waiting(ctx, since, until, only)
 	for _, w := range waiting {
 		k := len(rows)
 		for k > 0 && rows[k-1].At.After(w.At) {
@@ -594,12 +612,18 @@ func (b *timeline) botsOf(ctx context.Context, keys []string) (map[string]string
 }
 
 // waiting lists what the owner said in a stretch of time and has not gone out yet.
-func (b *timeline) waiting(ctx context.Context, since, until time.Time) (out []*timelineRow, err error) {
+func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []domain.ThreadID) (out []*timelineRow, err error) {
 	threads, err := b.h.store.WaitingThreads(ctx, store.FollowupUnsent)
+	if err == nil {
+		err = b.sort(ctx, threads)
+	}
 	if err != nil {
 		return nil, err
 	}
 	for _, tid := range threads {
+		if only != nil && !slices.Contains(only, tid) {
+			continue
+		}
 		th, err := b.h.store.GetThread(ctx, tid)
 		if err != nil || !b.h.localProfileAllowed(ctx, th) {
 			continue
@@ -618,7 +642,7 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time) (out []*
 			if !shown || by.by.Name != theOwner && by.ownerBinding == "" || f.At.Before(since) || !until.IsZero() && !f.At.Before(until) {
 				continue
 			}
-			r := &timelineRow{ID: string(f.Message), Kind: "said", At: f.At, Thread: timelineThread{th.ID, cleanThreadTitle(th.Title), th.MissionID},
+			r := &timelineRow{ID: string(f.Message), Kind: "said", At: f.At, Thread: b.thread(th),
 				State: "queued", Note: v.Note, Words: f.ID, Attachments: v.Attachments, From: &saidFrom{Entry: "web"}}
 			if r.Text, r.More = firstLetters(f.Text, saidShown); f.Status == store.FollowupUnsent {
 				r.State = "unsent"
@@ -720,7 +744,17 @@ func timelineHandlers(h *Hub, mux *http.ServeMux) {
 			http.Error(w, say.T("列表里没有这个位置，请从头再看"), http.StatusBadRequest)
 			return
 		}
-		view, err := readTimeline(r.Context(), h, before, min(limit, timelineMost))
+		var only []domain.ThreadID
+		if topic := domain.ThreadID(r.URL.Query().Get("topic")); topic != "" {
+			if only, err = h.store.SameTopic(r.Context(), topic); err == nil && only == nil {
+				http.Error(w, say.T("没有找到，请刷新后再试"), http.StatusNotFound)
+				return
+			}
+		}
+		var view timelinePageView
+		if err == nil {
+			view, err = readTimeline(r.Context(), h, before, min(limit, timelineMost), only)
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -754,15 +788,15 @@ func mayReadTimeline(h *Hub, w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-func readTimeline(ctx context.Context, h *Hub, before int64, limit int) (view timelinePageView, err error) {
-	rows, next, err := timelineRows(ctx, h, before, limit)
+func readTimeline(ctx context.Context, h *Hub, before int64, limit int, only []domain.ThreadID) (view timelinePageView, err error) {
+	rows, next, err := timelineRows(ctx, h, before, limit, only)
 	if view.Rows = append([]*timelineRow{}, rows...); err != nil {
 		return view, err
 	}
 	if next > 0 {
 		view.Before = strconv.FormatInt(next, 10)
 	}
-	if before > 0 {
+	if before > 0 || only != nil {
 		return view, nil
 	}
 	if view.Seen, view.Away, err = seenAndAway(ctx, h); err != nil {
@@ -780,7 +814,8 @@ func wouldGoOn(ctx context.Context, h *Hub) (*timelineThread, error) {
 	}
 	places, err := reachable(ctx, h, &SendRequest{Channel: "web", by: speaker{Name: theOwner}, ownerBinding: webOwner}, 20)
 	if k := slices.IndexFunc(places, func(p place) bool { return p.latest }); err == nil && k >= 0 {
-		return &timelineThread{places[k].ID, cleanThreadTitle(places[k].Title), places[k].MissionID}, nil
+		topics, err := topicsOf(ctx, h, places[k].ID)
+		return &timelineThread{places[k].ID, cleanThreadTitle(places[k].Title), places[k].MissionID, topics[places[k].ID]}, err
 	}
 	return nil, err
 }

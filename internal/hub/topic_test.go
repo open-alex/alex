@@ -1,0 +1,253 @@
+package hub
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/open-alex/alex/internal/decide"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// topicsInList is what the list says about topics: each with its name, how many
+// conversations it has and which of them are listed, the latest first.
+func topicsInList(t *testing.T, h *Hub, query string) string {
+	t.Helper()
+	w := webCall(t, h, "GET", "/api/v1/threads"+query, nil, viaDomain)
+	var v struct{ Threads []threadListItem }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil {
+		t.Fatal(w.Code, w.Body)
+	}
+	var out []string
+	for _, th := range v.Threads {
+		out = append(out, inTopic(th.Title, th.Topic))
+	}
+	return strings.Join(out, " ")
+}
+
+func inTopic(title string, in *store.Topic) string {
+	if in == nil {
+		return title
+	}
+	return fmt.Sprintf("%s(%s·%d)", title, in.Title, in.N)
+}
+
+func topicsOnTimeline(rows []*timelineRow) string {
+	var out []string
+	for _, r := range rows {
+		if r.Kind == "said" {
+			out = append(out, inTopic(r.Text, r.Thread.Topic))
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func puts(t *testing.T, h *Hub, method, path string, body any) (out regrouped) {
+	t.Helper()
+	w := webCall(t, h, method, "/api/v1/"+path, body, viaDomain)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Change == "" || len(out.Moved) == 0 {
+		t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+	}
+	return out
+}
+
+// opened is a conversation that was opened from another one and has been answered.
+func opened(t *testing.T, h *Hub, mac *stopDevice, turn int, text string, from domain.ThreadID) domain.ThreadID {
+	t.Helper()
+	th, err := openConversation(t.Context(), h, "web", text, store.Origin{By: store.ByOwner.By, From: from})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat(t, h, text, map[string]string{"thread_id": string(th.ID), "harness": "cc"})
+	mac.answers(mac.dispatched(turn), text+"，好了。")
+	return th.ID
+}
+
+func TestTheOwnerSaysWhatBelongsTogether(t *testing.T) {
+	h, mac := ownerDesk(t)
+	a := chat(t, h, "整理手册", withCC(nil)).ThreadID
+	mac.answers(mac.dispatched(1), "手册整理好了。")
+	b := opened(t, h, mac, 2, "核对联系人", a)
+	c := opened(t, h, mac, 3, "补上电话", b)
+	d := opened(t, h, mac, 4, "写周报", "")
+	topicOf := func(id domain.ThreadID) string { return "threads/" + string(id) + "/topic" }
+	const three = "写周报 补上电话(整理手册·3) 核对联系人(整理手册·3) 整理手册(整理手册·3)"
+	is := func(list, line string) {
+		t.Helper()
+		if got := topicsInList(t, h, ""); got != list {
+			t.Fatalf("listed as %s\nnot as %s", got, list)
+		}
+		if got := topicsOnTimeline(timelineOf(t, h, "").Rows); got != line {
+			t.Fatalf("on the timeline as %s\nnot as %s", got, line)
+		}
+	}
+	is(three, "整理手册(整理手册·3) 核对联系人(整理手册·3) 补上电话(整理手册·3) 写周报")
+
+	// The timeline of one matter, asked for by any of its conversations, page by page.
+	only := func(id domain.ThreadID) (out []string) {
+		for before := ""; ; {
+			page := timelineOf(t, h, "?limit=2&topic="+string(id)+before)
+			if page.Seen != nil || page.Away != nil || page.GoesOn != nil {
+				t.Fatalf("%+v", page)
+			}
+			for _, r := range slices.Backward(page.Rows) {
+				out = append(out, r.Text)
+			}
+			if page.Before == "" {
+				return out
+			}
+			before = "&before=" + page.Before
+		}
+	}
+	busy := chat(t, h, "再加一节", map[string]string{"thread_id": string(d), "harness": "cc"})
+	mac.dispatched(5)
+	chat(t, h, "还有结尾", map[string]string{"thread_id": string(busy.ThreadID), "harness": "cc"})
+	for _, id := range []domain.ThreadID{a, c} {
+		if got := only(id); !slices.Equal(got, []string{"补上电话，好了。", "补上电话", "核对联系人，好了。", "核对联系人", "手册整理好了。", "整理手册"}) {
+			t.Fatal(got)
+		}
+	}
+	if got := only(d); !slices.Contains(got, "还有结尾") || slices.Contains(got, "整理手册") || slices.Contains(got, "补上电话") {
+		t.Fatal(got)
+	}
+	mac.answers(mac.dispatched(5), "加好了。")
+	mac.answers(mac.dispatched(6), "结尾也有了。")
+
+	// "This is another matter": what was opened from it goes along.
+	const line = " 写周报 再加一节 还有结尾"
+	out := puts(t, h, "DELETE", topicOf(b), nil)
+	if !slices.Equal(out.Moved, []domain.ThreadID{b, c}) || out.Topic == nil || out.Topic.ID != b || out.Topic.N != 2 {
+		t.Fatalf("%+v", out)
+	}
+	is("写周报 补上电话(核对联系人·2) 核对联系人(核对联系人·2) 整理手册", "整理手册 核对联系人(核对联系人·2) 补上电话(核对联系人·2)"+line)
+	undo := func(out regrouped) {
+		t.Helper()
+		puts(t, h, "POST", "topics/changes/"+out.Change+"/undo", nil)
+		is(three, "整理手册(整理手册·3) 核对联系人(整理手册·3) 补上电话(整理手册·3)"+line)
+	}
+	undo(out)
+
+	// The first one leaves.
+	if out = puts(t, h, "DELETE", topicOf(a), nil); out.Topic != nil {
+		t.Fatalf("%+v", out)
+	}
+	is("写周报 补上电话(核对联系人·2) 核对联系人(核对联系人·2) 整理手册", "整理手册 核对联系人(核对联系人·2) 补上电话(核对联系人·2)"+line)
+	undo(out)
+
+	// One goes to another, and then a whole topic.
+	out = puts(t, h, "PUT", topicOf(d), map[string]any{"with": c})
+	is("写周报(整理手册·4) 补上电话(整理手册·4) 核对联系人(整理手册·4) 整理手册(整理手册·4)", "整理手册(整理手册·4) 核对联系人(整理手册·4) 补上电话(整理手册·4) 写周报(整理手册·4) 再加一节(整理手册·4) 还有结尾(整理手册·4)")
+	undo(out)
+	out = puts(t, h, "POST", "topics/"+string(a)+"/merge", map[string]any{"into": d})
+	if len(out.Moved) != 3 || out.Topic.ID != d {
+		t.Fatalf("%+v", out)
+	}
+	is("写周报(写周报·4) 补上电话(写周报·4) 核对联系人(写周报·4) 整理手册(写周报·4)", "整理手册(写周报·4) 核对联系人(写周报·4) 补上电话(写周报·4) 写周报(写周报·4) 再加一节(写周报·4) 还有结尾(写周报·4)")
+	undo(out)
+
+	// It goes by the name of its first conversation, also when that is put away.
+	for _, change := range []map[string]any{{"title": "值班手册"}, {"archived": true}} {
+		if w := webCall(t, h, "PATCH", "/api/v1/threads/"+string(a), change, viaDomain); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	is("写周报 补上电话(值班手册·3) 核对联系人(值班手册·3)", "整理手册(值班手册·3) 核对联系人(值班手册·3) 补上电话(值班手册·3)"+line)
+	if got := topicsInList(t, h, "?archived=1"); got != "值班手册(值班手册·3)" {
+		t.Fatal(got)
+	}
+	var page struct{ Topic *store.Topic }
+	if w := webCall(t, h, "GET", "/api/v1/threads/"+string(c), nil, viaDomain); json.Unmarshal(w.Body.Bytes(), &page) != nil || page.Topic == nil || *page.Topic != (store.Topic{ID: a, Title: "值班手册", N: 3}) {
+		t.Fatal(w.Body)
+	}
+}
+
+func TestOnlyTheOwnerSaysWhatBelongsTogether(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	d.knows(map[string][2]string{"今天真冷": {decide.Chat}})
+	a, small := chat(t, h, "整理手册", withCC(nil)).ThreadID, sayOnWeb(viaLocal)(t, h, "", "今天真冷").ThreadID
+	mac.answers(mac.dispatched(1), "好了。")
+	b := opened(t, h, mac, 3, "核对联系人", a)
+	ag, per, err := h.EnsureDefaults(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := h.store.UpsertChat(t.Context(), domain.Chat{Channel: "feishu", ExternalChatID: "ext:oc_ops", AgentID: ag.ID, PersonaID: per.ID})
+	if err == nil {
+		err = h.store.SetChatTrustDomain(t.Context(), group.ID, "ext:oc_ops", nil)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	there, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: group.ID, AgentID: ag.ID, PersonaID: per.ID, Title: "群里问的"}, store.Origin{By: "other", From: a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw := inTheList(t, h, there.ID); strings.Contains(raw, `"topic"`) {
+		t.Fatal(raw)
+	}
+	at := func(id domain.ThreadID) string { return "threads/" + string(id) + "/topic" }
+	for _, c := range []struct {
+		method, path string
+		body         any
+		via          func(*http.Request)
+		code         int
+		say          string
+	}{
+		{"DELETE", at(b), nil, noOwner, 403, "只有本人"},
+		{"PUT", at(b), map[string]any{"with": there.ID}, viaDomain, 409, "群里"},
+		{"PUT", at(there.ID), map[string]any{"with": a}, viaDomain, 409, "群里"},
+		{"PUT", at(small), map[string]any{"with": a}, viaDomain, 409, "闲聊"},
+		{"POST", "topics/" + string(a) + "/merge", map[string]any{"into": small}, viaDomain, 409, "闲聊"},
+		{"PUT", at(b), map[string]any{"with": a}, viaDomain, 409, "本来就是"},
+		{"PUT", at(b), map[string]any{}, viaDomain, 400, "哪一件"},
+		{"PUT", at("thr_gone"), map[string]any{"with": a}, viaDomain, 404, "没有找到"},
+		{"DELETE", at(small), nil, viaDomain, 409, "闲聊"},
+		{"POST", "topics/changes/top_gone/undo", nil, viaDomain, 404, "没有找到"},
+	} {
+		if w := webCall(t, h, c.method, "/api/v1/"+c.path, c.body, c.via); w.Code != c.code || !strings.Contains(w.Body.String(), c.say) {
+			t.Errorf("%s %s %v: %d %s", c.method, c.path, c.body, w.Code, w.Body)
+		}
+	}
+	if w := webCall(t, h, "GET", "/api/v1/timeline?topic=thr_gone", nil, viaDomain); w.Code != 404 {
+		t.Error(w.Code, w.Body)
+	}
+	if w := webCall(t, h, "GET", "/api/v1/threads", nil, noOwner); strings.Contains(w.Body.String(), `"topic"`) {
+		t.Error(w.Body)
+	}
+	first := puts(t, h, "DELETE", at(b), nil)
+	puts(t, h, "PUT", at(b), map[string]any{"with": a})
+	if w := webCall(t, h, "POST", "/api/v1/topics/changes/"+first.Change+"/undo", nil, viaDomain); w.Code != 409 || !strings.Contains(w.Body.String(), "又改过") {
+		t.Error(w.Code, w.Body)
+	}
+}
+
+// What was handed over in one sentence is still about different things.
+func TestWhatIsHandedOverIsNotOneMatter(t *testing.T) {
+	d := newOpenDesk(t)
+	titles := []string{"写一页说明", "核对发布清单", "整理值班手册"}
+	for _, title := range titles {
+		addMission(t, d.h, title)
+	}
+	id, _ := d.handOver("", newOnWeb(viaDomain), nil)
+	begun := []domain.ThreadID{id}
+	for cmd := d.carries(); ; cmd = d.carries() {
+		begun = append(begun, threadOf(t, d.h, cmd))
+		if d.finishes(cmd, "好了。"); len(begun) == 4 {
+			break
+		}
+	}
+	for _, tid := range begun[1:] {
+		if o := originIn(t, d.h, tid); o.From != id {
+			t.Fatalf("%+v", o)
+		}
+	}
+	topics, err := topicsOf(t.Context(), d.h, begun...)
+	if err != nil || len(topics) != 0 {
+		t.Fatalf("%+v %v", topics, err)
+	}
+}
