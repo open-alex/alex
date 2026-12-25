@@ -171,7 +171,7 @@ func TestAQueuedTurnOfTheFormerAccountIsGivenBack(t *testing.T) {
 			h, mock, cmds := phoneSite(t)
 			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理值班手册"}, viaLocal)
 			first := nextDispatch(t, cmds)
-			res := fromPhone(t, h, "oc_old", "om_1", words)
+			res := fromPhone(t, h, "oc_old", "om_1", "/new "+words)
 			if !res.Queued {
 				t.Fatalf("%+v", res)
 			}

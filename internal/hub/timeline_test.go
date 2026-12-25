@@ -448,6 +448,46 @@ func TestTimelineKeepsWhatIsAboutNoConversation(t *testing.T) {
 	}
 }
 
+// How it all stands is a long answer. Its row says in one sentence what there is.
+func TestTimelineSaysHowItAllStands(t *testing.T) {
+	h, mac := ownerDesk(t)
+	begin := func(words ...string) (cmds []protocol.DispatchCommandParams) {
+		for _, w := range words {
+			another(t, h, w, nil)
+			cmd := mac.dispatched(mac.count(protocol.MethodDispatchCommand))
+			mac.works(cmd, "cli-"+w)
+			cmds = append(cmds, cmd)
+		}
+		return cmds
+	}
+	for _, cmd := range begin("整理值班手册的第一章并检查里面的链接", "核对上个月的账单和报销单", "翻译接口说明并统一里面的术语", "清理缓存目录里过期的文件") {
+		mac.answers(cmd, "好了")
+	}
+	waitForCondition(t, 3*time.Second, func() bool { return len(board(t, h).Done) == 4 }, "all of it to be done")
+	wants := func(want string) {
+		t.Helper()
+		progressAsked(t, h, "现在进度怎么样")
+		for name, say := range ownerEntries {
+			say(t, h, "", "现在进度怎么样")
+			var last *timelineRow
+			waitForCondition(t, 3*time.Second, func() bool {
+				rows := timelineOf(t, h, "").Rows
+				last = rows[len(rows)-1]
+				return last.Kind == "answer"
+			}, "the answer")
+			if last.Text != want || !last.More {
+				t.Errorf("%s: %q, more %v", name, last.Text, last.More)
+			}
+		}
+	}
+	wants("现在没有在做的事，也没有在等你的。")
+	running := begin("统计这一周的访问量", "把旧日志归档到资料盘")
+	wants("有 2 件在做，没有在等你的。")
+	mac.event(running[0].SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "kind": "tool_permission", "body": `{"command":"ls"}`, "command_id": running[0].CommandID})
+	waitForCondition(t, 3*time.Second, func() bool { return len(board(t, h).Owner) == 1 }, "it to ask him")
+	wants("有 1 件在做，有 1 件在等你。")
+}
+
 // What he says to stop something is answered like anything else, and what was
 // written until then stays.
 func TestTimelineShowsAStop(t *testing.T) {

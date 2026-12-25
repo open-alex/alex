@@ -657,6 +657,8 @@ func (p Progress) summaryText(link func(path string) string) string {
 		}
 	} else if len(p.Owner) == 0 {
 		text.WriteString(say.T("有 %d 件在做，没有在等你的。\n\n", len(p.Doing)))
+	} else {
+		text.WriteString(say.T("有 %d 件在做，有 %d 件在等你。\n\n", len(p.Doing), len(p.Owner)))
 	}
 	for lane, v := range lanes {
 		if len(v.items) == 0 {

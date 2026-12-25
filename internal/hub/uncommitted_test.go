@@ -151,7 +151,7 @@ func TestTwoTurnsThatNobodyToldOf(t *testing.T) {
 	s := newSite(t)
 	_, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
 	s.ends(turn, "done")
-	other := atHome(t, s.h, "登录页还差什么", nil).ThreadID
+	other := another(t, s.h, "登录页还差什么", nil).ThreadID
 	s.settle()
 	s.ends(s.running(), "done")
 	if code, body := s.onPage(mid, "threads", map[string]any{"thread_id": other}); code != 200 {
@@ -348,7 +348,7 @@ func TestATurnOfNoGoalThatNobodySawEnd(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newSite(t)
-			tid := atHome(t, s.h, "把标题改短", nil).ThreadID
+			tid := another(t, s.h, "把标题改短", nil).ThreadID
 			s.settle()
 			s.edit("title.go", "2")
 			breaks(s, s.running())
@@ -374,7 +374,7 @@ func TestATurnOfNoGoalThatNobodySawEnd(t *testing.T) {
 // answer, so the page goes on showing it.
 func TestAQuestionOfNoGoalThatTheDeviceLost(t *testing.T) {
 	s := newSite(t)
-	tid := atHome(t, s.h, "登录页还差什么", nil).ThreadID
+	tid := another(t, s.h, "登录页还差什么", nil).ThreadID
 	s.settle()
 	s.loses(s.running())
 	if told := toldIn(t, s.h, tid); len(told) != 1 || !strings.Contains(told[0], "看过了，这一轮没有留下没提交的改动") {
@@ -406,7 +406,7 @@ func TestASmallThingEndsAfterALostTurn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newSite(t)
-			tid := atHome(t, s.h, "把标题改短", nil).ThreadID
+			tid := another(t, s.h, "把标题改短", nil).ThreadID
 			s.settle()
 			turn := s.running()
 			s.edit("title.go", "2")
@@ -426,7 +426,7 @@ func TestASmallThingEndsAfterALostTurn(t *testing.T) {
 // It is not over with its files if it was to do more than that.
 func TestASmallThingWithStepsLeft(t *testing.T) {
 	s := newSite(t)
-	tid := atHome(t, s.h, "把标题改短", nil).ThreadID
+	tid := another(t, s.h, "把标题改短", nil).ThreadID
 	s.settle()
 	turn := s.running()
 	s.edit("title.go", "2")
@@ -452,13 +452,13 @@ func TestASmallThingWithStepsLeft(t *testing.T) {
 // Nor as long as a turn is left that nobody has told of.
 func TestASmallThingWaitsForEveryTurn(t *testing.T) {
 	s := newSite(t)
-	tid := atHome(t, s.h, "把标题改短", nil).ThreadID
+	tid := another(t, s.h, "把标题改短", nil).ThreadID
 	s.settle()
 	turn := s.running()
 	s.edit("title.go", "2")
 	s.ends(turn, "failed")
 	mid := mustThread(t, s.h, tid).MissionID
-	other := atHome(t, s.h, "登录页还差什么", nil).ThreadID
+	other := another(t, s.h, "登录页还差什么", nil).ThreadID
 	s.settle()
 	s.ends(s.running(), "done")
 	if code, body := s.onPage(mid, "threads", map[string]any{"thread_id": other}); code != 200 {
@@ -481,7 +481,7 @@ func TestASmallThingWaitsForEveryTurn(t *testing.T) {
 // A step that he sent himself and that got lost is his to check before.
 func TestASmallThingWaitsForTheOwnersStep(t *testing.T) {
 	s := newSite(t)
-	tid := atHome(t, s.h, "把标题改短", nil).ThreadID
+	tid := another(t, s.h, "把标题改短", nil).ThreadID
 	s.settle()
 	turn := s.running()
 	s.edit("title.go", "2")
@@ -512,7 +512,7 @@ func TestASmallThingWaitsForTheOwnersStep(t *testing.T) {
 // What is changed right after something was put back is another change.
 func TestAChangeRightAfterOneWasPutBack(t *testing.T) {
 	s := newSite(t)
-	tid := atHome(t, s.h, "把标题改短", nil).ThreadID
+	tid := another(t, s.h, "把标题改短", nil).ThreadID
 	s.settle()
 	turn := s.running()
 	s.edit("title.go", "2")
@@ -983,7 +983,7 @@ func TestATurnWithoutLimits(t *testing.T) {
 func TestEveryConversationHearsTheResult(t *testing.T) {
 	s := newSite(t)
 	tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
-	other := atHome(t, s.h, "登录页还差什么", nil).ThreadID
+	other := another(t, s.h, "登录页还差什么", nil).ThreadID
 	s.edit("login.go", "2")
 	s.ends(turn, "done")
 	s.ends(s.running(), "done")
@@ -1097,7 +1097,7 @@ func TestAChangeInTheSentenceThatCallsItDone(t *testing.T) {
 func TestWhatIsUndoneAfterItsCommit(t *testing.T) {
 	const why = "撤销改回来的 login.go 还没有检查和提交。"
 	small := func(s *site) (domain.ThreadID, *aTurn) {
-		tid := atHome(t, s.h, "按钮改大", nil).ThreadID
+		tid := another(t, s.h, "按钮改大", nil).ThreadID
 		s.settle()
 		turn := s.running()
 		s.edit("login.go", "2")
@@ -1146,7 +1146,7 @@ func TestWhatIsUndoneAfterItsCommit(t *testing.T) {
 	t.Run("加的文件跟着没了", func(t *testing.T) { // which is what he has just agreed to
 		s := newSite(t)
 		s.checks("passed")
-		tid := atHome(t, s.h, "加一页说明", nil).ThreadID
+		tid := another(t, s.h, "加一页说明", nil).ThreadID
 		s.settle()
 		turn := s.running()
 		s.edit("help.go", "2")
@@ -1170,7 +1170,7 @@ func TestWhatIsUndoneAfterItsCommit(t *testing.T) {
 	t.Run("只提交了一部分", func(t *testing.T) { // what was in no commit is his again, as it was
 		s := newSite(t)
 		s.edit("notes.md", "本人写到一半")
-		tid := atHome(t, s.h, "按钮改大", nil).ThreadID
+		tid := another(t, s.h, "按钮改大", nil).ThreadID
 		s.settle()
 		turn := s.running()
 		s.edit("login.go", "2")
@@ -1469,7 +1469,7 @@ func TestFilesCommittedWithSomethingElse(t *testing.T) {
 			var tid domain.ThreadID
 			var turn *aTurn
 			if st.small {
-				tid = atHome(t, s.h, "把登录页标题改短", nil).ThreadID
+				tid = another(t, s.h, "把登录页标题改短", nil).ThreadID
 				s.settle()
 				turn = s.running()
 			} else {

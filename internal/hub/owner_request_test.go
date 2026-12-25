@@ -570,7 +570,7 @@ func TestOneSentenceIsCarriedOutOnce(t *testing.T) {
 // waits begins a conversation in which the model registers a wait.
 func waits(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams, text string, args map[string]any) (domain.Thread, protocol.DispatchCommandParams, string) {
 	t.Helper()
-	id := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, viaLocal).ThreadID
+	id := newOnWeb(viaLocal)(t, h, "", text).ThreadID
 	cmd := nextDispatch(t, cmds)
 	args["action"] = "wait"
 	receipt := asks(t, h, cmd, args)["receipt"].(string)

@@ -226,7 +226,7 @@ func TestASmallThingGoesByTheNameOfItsConversation(t *testing.T) {
 	tid, _, his := s.goal(said, said)
 	s.edit("title.go", "2")
 	s.ends(his, "done")
-	small := atHome(t, s.h, said, nil).ThreadID
+	small := another(t, s.h, said, nil).ThreadID
 	s.settle()
 	turn := s.running()
 	s.edit("login.go", "2")

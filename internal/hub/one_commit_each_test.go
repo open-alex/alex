@@ -151,7 +151,7 @@ func TestATurnWaitsUntilTheFilesAreNoted(t *testing.T) {
 			}
 			go send("/api/v1/chat/send", map[string]any{"thread_id": tid, "prompt": "检查并提交"})
 			waitForCondition(t, 10*time.Second, func() bool { return s.looks() > looks }, "the device to be asked")
-			go send("/api/v1/intake/send", map[string]any{"prompt": "把登录按钮改大", "tier": "workhorse"})
+			go send("/api/v1/intake/send", map[string]any{"prompt": "把登录按钮改大", "tier": "workhorse", "force_new_session": true})
 			if !tc.never {
 				time.Sleep(300 * time.Millisecond)
 				if s.mac.count(protocol.MethodDispatchCommand) != n {
@@ -401,7 +401,7 @@ func TestAnUndoDoesNotMixTwoChanges(t *testing.T) {
 	s := newSite(t)
 	s.understands(map[string]string{showFirst: "wait"})
 	_, first := s.asksFor("登录页你收拾一下") // the check goes on
-	tid := atHome(t, s.h, showFirst, nil).ThreadID
+	tid := another(t, s.h, showFirst, nil).ThreadID
 	s.settle()
 	turn := s.running()
 	s.edit("login.go", "3")

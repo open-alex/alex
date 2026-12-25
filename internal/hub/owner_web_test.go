@@ -467,6 +467,12 @@ func newOnWeb(via func(*http.Request)) sayFunc {
 	}
 }
 
+// newEntries say something that he begins anew with.
+var newEntries = map[string]sayFunc{"本机": newOnWeb(viaLocal), "域名": newOnWeb(viaDomain), "飞书": func(t *testing.T, h *Hub, thread domain.ThreadID, text string) SendResult {
+	t.Helper()
+	return sayInFeishu(t, h, thread, "/new "+text)
+}}
+
 func sayInFeishu(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
 	t.Helper()
 	res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{
@@ -594,7 +600,7 @@ var ownerSentences = []string{
 // Inside a conversation a short question is about the work there. Its model
 // answers, and can look up what the whole stands like.
 func TestShortQuestionsStayInTheirConversation(t *testing.T) {
-	for name, tell := range map[string]sayFunc{"本机": ownerEntries["本机"], "域名": ownerEntries["域名"]} {
+	for name, tell := range map[string]sayFunc{"本机": newEntries["本机"], "域名": newEntries["域名"]} {
 		t.Run(name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
 			id := tell(t, h, "", "把日志采样率调低").ThreadID
@@ -674,7 +680,7 @@ func TestProgressQuestionsAreKeptInOneConversation(t *testing.T) {
 	ask := ownerEntries
 	first := ask["本机"](t, h, "", "现在在做什么")
 	msgs := messagesIn(t, h, first.ThreadID)
-	if len(msgs) != 2 || msgs[0].Content != "现在在做什么" || msgs[0].SenderID != "web" || !strings.Contains(msgs[1].Content, first.StatusText) || !strings.HasPrefix(msgs[1].Content, "截至 "+h.now().Local().Format("01-02 15:04")) {
+	if len(msgs) != 2 || msgs[0].Content != "现在在做什么" || msgs[0].SenderID != "web" || !strings.Contains(msgs[1].Content, first.StatusText) || !strings.HasSuffix(msgs[1].Content, "\n\n截至 "+h.now().Local().Format("01-02 15:04")) {
 		t.Fatalf("not kept: %+v", msgs)
 	}
 	if first.StatusText != msgs[1].Content {
