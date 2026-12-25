@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // theirs is where an executor finds what the owner has made of his files since the copy
@@ -23,14 +24,37 @@ func (d *Daemon) theirs(sid domain.SessionID) string {
 	return filepath.Join(d.cfg.NodeDir, "theirs", sanitizeRefSegment(string(sid)))
 }
 
-// shows lays them out, and names those that do not go back. files are the ones the copy
-// has otherwise so far.
-func (rec WorktreeRecord) shows(ctx context.Context, dir string) (stuck []string, files []Change, err error) {
-	s, done, err := rec.stands(ctx)
+// goesOnInCopy looks at the copy a turn is about to go on in. If there is nothing of the
+// conversation in it, it becomes as the owner's directory is now. It only fails if that
+// was begun.
+func (d *Daemon) goesOnInCopy(ctx context.Context, sid domain.SessionID, own WorktreeRecord, dir string) (tell string, theirs []Change, err error) {
+	s, done, err := own.stands(ctx)
 	if err != nil {
-		return nil, nil, err
+		Log.Printf("%q cannot show %s what does not go back: %v", d.cfg.NodeName, sid, err)
+		return "", nil, nil
 	}
 	defer done()
+	to, err := own.newer(ctx, s)
+	if err != nil {
+		Log.Printf("%q leaves the copy of %s as it is: %v", d.cfg.NodeName, sid, err)
+	} else if to != nil {
+		if err := own.catchUp(ctx, s, to); err != nil {
+			return "", nil, say.Errorf("副本没能换成 %s 现在的样子，这一轮没有开始，原因是「%s」", own.RepoRoot, inGitsWords(err))
+		} else if to.files {
+			tell = tellNewer
+		}
+		return tell, nil, nil
+	}
+	stuck, theirs, err := own.shows(ctx, s, dir)
+	if err != nil {
+		Log.Printf("%q cannot show %s what does not go back: %v", d.cfg.NodeName, sid, err)
+	}
+	return tellTheirs(stuck, dir), theirs, nil
+}
+
+// shows lays them out, and names those that do not go back. files are the ones the copy
+// has otherwise so far.
+func (rec WorktreeRecord) shows(ctx context.Context, s *standing, dir string) (stuck []string, files []Change, err error) {
 	for _, p := range s.pieces {
 		if p.stuck() {
 			stuck = append(stuck, p.Path)

@@ -608,6 +608,7 @@
   "前面的内容已压缩": "Earlier content was compacted",
   "副本丢掉了": "The copy was discarded",
   "副本丢掉了，里面没放回去的改动也一起没了": "The copy was discarded, along with the changes in it that had not been put back",
+  "副本没能换成 %s 现在的样子，这一轮没有开始，原因是「%s」": "This turn did not start, because the copy could not be brought up to what %s is now: “%s”",
   "副本还留着：%s": "The copy is still there: %s",
   "副本里的 %d 个提交只带回了内容，没有带提交记录": "Only the contents of %d commits in the copy were put back, not the commits themselves",
   "副本里的改动放回来了，%s 还没有检查和提交。": "The changes from the copy are back in your directory. Not checked or committed yet: %s.",
