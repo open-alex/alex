@@ -311,6 +311,37 @@ func TestHeSaysSoWhileItIsChecked(t *testing.T) {
 	}
 }
 
+// He has looked and is fine with it before the check is over. The judge answers as the
+// local model does: asked whether he wants it held it goes by his first sentence, asked
+// whether he has let it go it understands the second one.
+func TestHeIsFineWithItBeforeTheCheckEnds(t *testing.T) {
+	for later, want := range map[string]int{"没问题": 1, "标题也改短": 0} {
+		t.Run(later, func(t *testing.T) {
+			s := newSite(t)
+			s.mu.Lock()
+			s.small = func(prompt string) string {
+				switch {
+				case !strings.Contains(prompt, "messages_in_order"):
+					return ""
+				case strings.Contains(prompt, "state_of_the_change") && strings.Contains(prompt, "没问题"):
+					return `{"choice":"approved","sure":0.98}`
+				case strings.Contains(prompt, "state_of_the_change"):
+					return `{"choice":"not_yet","sure":0.98}`
+				}
+				return `{"choice":"wait","sure":0.98}`
+			}
+			s.mu.Unlock()
+			tid, _ := s.asksFor(showFirst) // the check goes on
+			s.ends(s.turn(tid, later), "done")
+			s.checks("passed")
+			s.settle()
+			if got := s.begins(); got != want {
+				t.Fatalf("committed %d times, and says %q", got, toldIn(t, s.h, tid))
+			}
+		})
+	}
+}
+
 // Nor is a commit begun on an answer that is about less than he has said by then.
 func TestHeSaysSoWhileTheModelIsAsked(t *testing.T) {
 	for verdict, why := range map[string]string{"wait": keptWhy, "breaks": lostWhy} {

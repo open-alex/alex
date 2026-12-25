@@ -7,7 +7,7 @@
 #                      machine needs more than go test's ten minutes, which are there
 #                      to end a test that hangs, not to say how many there may be.
 #   go-tests.sh hub 1/2    every second test of it, for one of two machines
-#   go-tests.sh rest   all other packages
+#   go-tests.sh rest   all other packages. internal/node alone takes eight minutes.
 # It first names every test there is, whichever part runs, so that gates.py finds
 # out about one that nobody ran.
 set -uo pipefail
@@ -25,7 +25,7 @@ cat "$work/listed"
 running=()
 [[ $part == rest ]] || go test -race -c -o "$work/hub.test" ./internal/hub >&2 || broken "$hub"
 if [[ $part != hub ]]; then
-  go list ./... | grep -vx "$hub" | xargs go test -race -count=1 -json >"$work/out.rest" &
+  go list ./... | grep -vx "$hub" | xargs go test -race -count=1 -timeout=20m -json >"$work/out.rest" &
   running+=($!)
 fi
 if [[ $part != rest ]]; then
