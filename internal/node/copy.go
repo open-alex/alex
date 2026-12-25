@@ -84,6 +84,73 @@ func newCopy(ctx context.Context, root, dir string) error {
 	return err
 }
 
+// later is what a copy would begin with if it was made now.
+type later struct {
+	start, tree, head string
+	files             bool // some of them are not as the copy has them
+}
+
+// newer tells whether a copy in which the conversation has nothing of its own is behind
+// the owner's directory. What it says of its files then is about older ones, and what it
+// begins to change there may not go back.
+func (rec WorktreeRecord) newer(ctx context.Context, s *standing) (_ *later, err error) {
+	look := lookAt(ctx, rec.RepoRoot)
+	if s.kind != exactCopy || look.Exact == "" || s.given != s.start || len(s.inside) > 0 || slices.ContainsFunc(s.pieces, func(p *piece) bool { return !p.in }) {
+		return nil, nil
+	}
+	if n, err := rec.committed(ctx, s.start); err != nil || n > 0 {
+		return nil, err
+	}
+	own := gitDir{root: rec.WorktreePath}
+	if branch, _ := own.run(ctx, "symbolic-ref", "-q", "HEAD"); branch != "" { // it would move along
+		return nil, nil
+	}
+	to := &later{head: gitDir{root: rec.RepoRoot}.head(ctx)}
+	if to.head == "" {
+		return nil, nil
+	}
+	g, tree, done, err := look.whole(ctx, rec.RepoRoot)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	changes, err := s.own.changed(ctx, s.tree, tree)
+	if err != nil || len(changes) == 0 && own.head(ctx) == to.head || slices.ContainsFunc(changes, s.keeps) {
+		return nil, err
+	}
+	to.tree, to.files = tree, len(changes) > 0
+	to.start, err = g.commit(ctx, tree, exactCopy, to.head)
+	return to, err
+}
+
+// keeps tells whether there is something in the place of a file that comes to a copy
+// which Git does not tell of, or which is the same file by another name.
+func (s *standing) keeps(c Change) bool {
+	info, err := os.Lstat(filepath.Join(s.own.root, c.Path))
+	if err != nil || c.Was.Blob != "" || c.Is.Blob == "" {
+		return false
+	}
+	return !info.IsDir() || slices.ContainsFunc(s.ignored, func(name string) bool { return strings.HasPrefix(name, c.Path+"/") })
+}
+
+// catchUp has the copy begin anew, in the same place: a program of a turn before may
+// still run there, and what Git is told to ignore stays. If it fails halfway, the next
+// turn finds what has come to the copy to be as the owner has it, and goes on.
+func (rec WorktreeRecord) catchUp(ctx context.Context, s *standing, to *later) error {
+	if err := s.own.uncommit(ctx, s.tree, to.start); err != nil {
+		return err
+	}
+	if _, err := (gitDir{root: rec.WorktreePath}).run(ctx, "reset", "-q", to.head); err != nil {
+		return err
+	}
+	if _, err := (gitDir{root: rec.RepoRoot}).run(ctx, "update-ref", refOfCopy(rec.WorktreePath), to.start); err != nil {
+		return err
+	}
+	return begun(ctx, lookAt(ctx, rec.RepoRoot).dir(rec.WorktreePath), to.tree, to.start, exactCopy)
+}
+
+const tellNewer = "\n[副本换新了] 你在这份副本里没有改过东西，用户的目录后来又变了，所以副本刚换成了那边现在的样子。你之前读到的内容可能已经过时，先看文件现在的样子，再回答或者改。"
+
 // whole is all of a checkout as it is right now: its tree, and an index with it that
 // is not the owner's.
 func (n turnNote) whole(ctx context.Context, root string) (g gitDir, tree string, done func(), err error) {
