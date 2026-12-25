@@ -403,7 +403,6 @@ func TestFeishuSettingsAreForTheOwnerAlone(t *testing.T) {
 				{"PUT", "config", `{"mode":"http","owner_open_id":"ou_colleague"}`},
 				{"PATCH", "config", `{"allowed_chat_ids":["oc_ops"]}`},
 				{"DELETE", "config", ""},
-				{"GET", "groups", ""},
 				{"POST", "start", ""},
 				{"POST", "stop", ""},
 				{"POST", "register/start", "{}"},
@@ -415,6 +414,11 @@ func TestFeishuSettingsAreForTheOwnerAlone(t *testing.T) {
 			} {
 				if w := webCall(t, h, call.method, "/api/v1/channels/feishu/"+call.path, json.RawMessage(cmp.Or(call.body, "null")), who); w.Code != http.StatusForbidden {
 					t.Errorf("%s %s: %d %s", call.method, call.path, w.Code, w.Body)
+				}
+			}
+			for _, call := range [][2]string{{"GET", ""}, {"POST", "/switch"}, {"POST", "/close-all"}, {"PUT", "/networks"}, {"POST", "/asks/ask_x/answer"}, {"POST", "/asks/ask_x/dismiss"}, {"POST", "/asks/ask_x/retry"}} {
+				if w := webCall(t, h, call[0], "/api/v1/groups"+call[1], nil, who); w.Code != http.StatusForbidden {
+					t.Errorf("%s groups%s: %d %s", call[0], call[1], w.Code, w.Body)
 				}
 			}
 			if got := h.GetFeishuConfig(t.Context()); got.Mode != "lark_cli" || got.OwnerOpenID != "" || len(got.AllowedChatIDs) != 0 {
@@ -592,10 +596,10 @@ func TestFeishuGroupAnswersOnlyWhenItIsMentioned(t *testing.T) {
 			waitForCondition(t, 10*time.Second, func() bool {
 				return slices.Equal(started(t, h), slices.Sorted(slices.Values(tc.want)))
 			}, "what it answers")
-			groups, err := feishuGroups(t.Context(), h)
+			groups, err := listGroups(t.Context(), h)
 			var listed []string
 			for _, g := range groups {
-				listed = append(listed, g.ChatID)
+				listed = append(listed, g.Chat)
 			}
 			slices.Sort(listed)
 			if err != nil || !slices.Equal(listed, tc.listed) {
@@ -617,18 +621,22 @@ func TestFeishuGroupListShowsWhatCanBeSwitched(t *testing.T) {
 	mock.groups = []map[string]any{{"chat_id": "oc_used", "name": "升级前就在用的群"}, {"chat_id": "oc_other", "name": "没人 @ 过的群"}}
 	h, _ := setupFeishuHubWithDispatch(t, mock, false, nil)
 	defer h.StopFeishu(context.Background())
-	list := func() string {
+	list := func() (out []string) {
 		t.Helper()
-		w := webCall(t, h, "GET", "/api/v1/channels/feishu/groups", nil, nil)
-		if w.Code != http.StatusOK {
+		w := webCall(t, h, "GET", "/api/v1/groups", nil, nil)
+		var v groupsView
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &v) != nil {
 			t.Fatal(w.Code, w.Body.String())
 		}
-		return strings.TrimSpace(w.Body.String())
+		for _, g := range v.Groups {
+			out = append(out, fmt.Sprint(g.Profile, "|", g.Chat, "|", g.Name, "|", g.Open))
+		}
+		return out
 	}
-	if got := list(); got != `{"groups":[]}` {
+	if got := list(); len(got) != 0 {
 		t.Fatal(got)
 	}
-	// A group of a profile's bot has its own switch.
+	// A bot that no profile has any more is not there to be switched.
 	for _, g := range []domain.Group{{ChatID: "oc_used", JoinedAt: h.now()}, {ChatID: "oc_left", JoinedAt: h.now()}, {Bot: "scope", ChatID: "oc_bot", JoinedAt: h.now()}} {
 		if _, err := h.store.JoinGroup(ctx, g); err != nil {
 			t.Fatal(err)
@@ -638,11 +646,11 @@ func TestFeishuGroupListShowsWhatCanBeSwitched(t *testing.T) {
 		t.Fatal(err)
 	}
 	openFeishuGroup(t, h, "oc_by_hand")
-	if got := list(); got != `{"groups":[{"chat_id":"oc_used","name":"升级前就在用的群","open":false},{"chat_id":"oc_by_hand","open":true}]}` {
-		t.Fatal(got)
-	}
+	waitForCondition(t, 5*time.Second, func() bool {
+		return slices.Equal(list(), []string{"|oc_used|升级前就在用的群|false", "|oc_by_hand||true"})
+	}, "both groups, and what one is called")
 	openFeishuGroup(t, h, "oc_used")
-	if got := list(); !strings.Contains(got, `"升级前就在用的群","open":true`) {
+	if got := list(); got[0] != "|oc_used|升级前就在用的群|true" {
 		t.Fatal(got)
 	}
 }

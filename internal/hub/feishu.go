@@ -546,6 +546,13 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 	if err := h.store.SetSystemState(ctx, feishuConfigKey, string(b)); err != nil {
 		return domain.FeishuConfig{}, err
 	}
+	for _, id := range prev.AllowedChatIDs {
+		if !slices.Contains(cfg.AllowedChatIDs, id) {
+			if err := silenceGroup(ctx, h, "", id); err != nil {
+				feishuLog("群 %s 关掉了，在跑的没停干净: %v", id, err)
+			}
+		}
+	}
 	connChanged := secretChanged || prev.Mode != cfg.Mode || prev.Brand != cfg.Brand || prev.AppID != cfg.AppID || prev.BaseURL != cfg.BaseURL
 	if startNow || connChanged {
 		h.feishuMgr.mu.Lock()

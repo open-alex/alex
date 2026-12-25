@@ -163,12 +163,6 @@ export interface FeishuRuntimeStatus {
   refused_dm?: { sender_id: string; text: string; at: string };
 }
 
-export interface FeishuGroup {
-  chat_id: string;
-  name?: string;
-  open: boolean;
-}
-
 export interface FeishuRegisterStartResponse {
   session_id: string;
   create_url: string;
@@ -1273,6 +1267,8 @@ export const api = {
       approvals: ApprovalInfo[] | null;
       /** What the executor says while the model does not answer and is asked again. */
       asking_again?: string;
+      /** Why nothing can be said here, for a conversation with a group. */
+      read_only?: string;
       live_draft?: string;
       live_draft_id?: string;
       live_draft_revision?: number;
@@ -1355,7 +1351,6 @@ export const api = {
   unbindFeishu: () =>
     reqJSON<FeishuRuntimeStatus>("/api/v1/channels/feishu/config", { method: "DELETE" }),
   feishuStatus: () => reqJSON<FeishuRuntimeStatus>("/api/v1/channels/feishu/status"),
-  feishuGroups: () => reqJSON<{ groups: FeishuGroup[] }>("/api/v1/channels/feishu/groups").then((r) => r.groups),
   startFeishu: () => reqJSON<FeishuRuntimeStatus>("/api/v1/channels/feishu/start", { method: "POST" }),
   stopFeishu: () => reqJSON<FeishuRuntimeStatus>("/api/v1/channels/feishu/stop", { method: "POST" }),
   startFeishuRegister: (body: { bot_name: string; brand: "feishu" | "lark" }) =>

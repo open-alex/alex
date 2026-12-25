@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
+import { decider, useDecider } from "./decider.js";
 import { test, expect, capture } from "./fixture.js";
 
 const config = "/api/v1/channels/feishu/config";
@@ -168,6 +169,7 @@ test("在飞书引用一条旧回答追问，话进到那条对话，助手也�
 
 test("飞书里派不出去时，原消息下写明原因和下一步，弄好再发一次就做", async ({ page, request }) => {
   const sent = [];
+  const judge = await decider();
   const mock = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
@@ -202,8 +204,9 @@ test("飞书里派不出去时，原消息下写明原因和下一步，弄好�
     expect(replies("om_lost")).toEqual([
       "没发出去：local 上没有装 Codex。装好后再发一次，或者换一个执行器。",
     ]);
+    await useDecider(request, judge);
     await inbound("om_group", "发布到哪一步了", true);
-    expect(replies("om_group")).toEqual(["这条没有处理成功，请稍后再试。"]);
+    await expect.poll(() => replies("om_group")).toEqual(["现在答不了，请稍后再问。"]);
 
     await assistant("fake");
     await inbound("om_lost", task); // Feishu brings the same message again
@@ -211,10 +214,11 @@ test("飞书里派不出去时，原消息下写明原因和下一步，弄好�
     expect(done.thread_id).toBeTruthy();
     await expect.poll(() => replies("om_again").join()).toContain(task);
     expect(replies("om_lost")).toHaveLength(1);
-    expect((await (await request.get("/api/v1/threads")).json()).threads).toHaveLength(1);
+    expect((await (await request.get("/api/v1/threads")).json()).threads).toHaveLength(2); // 还有群里的那一问
     await page.goto("/c/" + done.thread_id);
     await expect(page.locator("[data-user-message]").last()).toHaveText(task);
   } finally {
     mock.close();
+    judge.close();
   }
 });

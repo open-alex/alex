@@ -1,11 +1,10 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
-import { api, type FeishuConfig, type FeishuGroup, type FeishuRuntimeStatus } from "@/api/client";
+import { api, type FeishuConfig, type FeishuRuntimeStatus } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
-import { Switch } from "@/components/affect/switch-clean";
 
 export function maskSecretId(id?: string): string {
   const s = (id ?? "").trim();
@@ -80,53 +79,5 @@ export function OwnerMissing({ status, groupsOpen, onEdit }: { status: FeishuRun
         </div>
       </div>
     </div>
-  );
-}
-
-function GroupSwitch({ group }: { group: FeishuGroup }) {
-  const save = useFeishuChange((cfg, open) => {
-    const others = (cfg.allowed_chat_ids ?? []).filter((id) => id !== group.chat_id);
-    return { allowed_chat_ids: open ? [...others, group.chat_id] : others };
-  });
-  const open = save.isPending ? save.variables : group.open;
-  return (
-    <li className="px-3.5 py-2.5">
-      <Switch
-        placement="end"
-        label={group.name || t`没取到群名`}
-        description={
-          <>
-            {save.isPending ? t`正在保存…` : open ? t`已打开，@ 它就会回答` : t`没打开，@ 它没有反应`} · <span className="font-mono">{maskSecretId(group.chat_id)}</span>
-          </>
-        }
-        checked={open}
-        onChange={(e) => save.mutate(e.target.checked)}
-      />
-      {save.error && <p className="m-0 mt-1 text-[12px] text-[var(--danger-fg)]">{t`没保存成功：${save.error.message}`}</p>}
-    </li>
-  );
-}
-
-export function FeishuGroups({ nameless }: { nameless?: string }) {
-  const groups = useQuery({ queryKey: ["feishu", "groups"], queryFn: api.feishuGroups, refetchInterval: 10000 });
-  return (
-    <section aria-label={t`在哪些群里回答`} className="flex flex-col gap-2 border-t border-[var(--hairline)] pt-3">
-      <h2 className="m-0 text-[13px] font-semibold">{t`在哪些群里回答`}</h2>
-      <p className="m-0 text-[12px] text-[var(--ink-3)]">{t`默认一个群都不回答。有人在群里 @ 过它，那个群就会列在这里。`}</p>
-      <p className="m-0 flex items-start gap-2 rounded-lg bg-[var(--attention-soft)] px-3 py-2 text-[12px] text-[var(--attention-fg)]">
-        <AlertTriangle className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.75} />{t`打开后，群里别人的提问会在你本人的命令行环境里跑，隔离还没做好，先别给有外人的群打开。`}</p>
-      {nameless && <p role="alert" className="m-0 rounded-lg bg-[var(--attention-soft)] px-3 py-2 text-[12px] text-[var(--attention-fg)]">{nameless}</p>}
-      {groups.error && <p className="m-0 text-[12px] text-[var(--danger-fg)]">{t`没读到群列表：${groups.error.message}`}</p>}
-      {groups.data?.length === 0 && (
-        <p className="m-0 rounded-lg border border-[var(--hairline)] px-3.5 py-3 text-[12.5px] text-[var(--ink-3)]">{t`还没有人在群里 @ 过它。`}</p>
-      )}
-      {!!groups.data?.length && (
-        <ul className="m-0 list-none divide-y divide-[var(--hairline)] rounded-lg border border-[var(--hairline)] p-0">
-          {groups.data.map((group) => (
-            <GroupSwitch key={group.chat_id} group={group} />
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }

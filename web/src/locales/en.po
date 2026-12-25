@@ -522,6 +522,15 @@ msgstr "Skills · {0} · {1}"
 msgid "{0}改过"
 msgstr "Changed {0}"
 
+#: src/pages/Groups.tsx
+msgid "{answered} 次"
+msgstr "{answered} answers"
+
+#. placeholder {0}: formatTokens(tokens)
+#: src/pages/Groups.tsx
+msgid "{answered} 次 · {0} token"
+msgstr "{answered} answers · {0} tokens"
+
 #: src/components/models/modelUtils.ts
 msgid "{at}（{zone}）"
 msgstr "{at} ({zone})"
@@ -757,6 +766,14 @@ msgstr "The main bot on the Channels page is not connected. This one connects as
 #: src/pages/PermissionCard.tsx
 msgid "「自动」可能不问你就推送到当前仓库。"
 msgstr "Auto may push to the current repository without asking you."
+
+#: src/pages/Groups.tsx
+msgid "@ 它就回答"
+msgstr "Answers when mentioned"
+
+#: src/pages/Groups.tsx
+msgid "@ 它才回答，只查不改。发之前先在本机检查，没有把握的不进群，放到<0>等你</0>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
+msgstr "It answers only when mentioned, and looks things up without changing any. Every answer is checked on this machine first. What is not sure stays out of the group and goes to <0>Waiting for you</0>. The main bot says nothing in groups by default. Once somebody has mentioned it, the group is listed here for you to open."
 
 #. placeholder {0}: m.CurrentRevisionNo
 #: src/pages/MissionsPage.tsx
@@ -1030,6 +1047,10 @@ msgstr "{0} files cannot be put back in all"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "一次性令牌"
 msgstr "One-time token"
+
+#: src/pages/Groups.tsx
+msgid "一行一个"
+msgstr "One per line"
 
 #: src/pages/ChannelsPage.tsx
 msgid "一键扫码接入"
@@ -1546,6 +1567,7 @@ msgstr "Your Feishu direct message only"
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/chat/chatUtils.ts
 #: src/components/models/modelUtils.ts
+#: src/pages/Groups.tsx
 msgid "今天"
 msgstr "Today"
 
@@ -1751,6 +1773,10 @@ msgstr "You want me to call you “{0}”."
 msgid "你平时怎么叫它。开了分类器后，说「派到 mbp 去做」就会去这台。有几个就用顿号隔开。"
 msgstr "What you usually call it. With the classifier on, “do it on the mbp” goes to this device. Separate several with commas."
 
+#: src/pages/Groups.tsx
+msgid "你拉进去的"
+msgstr "added by you"
+
 #: src/lib/routes.ts
 msgid "你指定的"
 msgstr "You chose"
@@ -1800,6 +1826,15 @@ msgstr "The same place has changed in your directory too. This conversation has 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "你的目录里也改过，改的不是同一处，会合到一起："
 msgstr "These have changed in your directory too, but in other places. Both changes are kept:"
+
+#. placeholder {0}: saved.length
+#: src/pages/Groups.tsx
+msgid "你的网段 · {0} 个"
+msgstr "Your networks · {0}"
+
+#: src/pages/Groups.tsx
+msgid "你的网段 · 没有登记"
+msgstr "Your networks · none"
 
 #: src/components/OwnerList.tsx
 msgid "你的设备和 Alex 怎么跑的"
@@ -1998,6 +2033,10 @@ msgstr "Save tier"
 #: src/pages/KnowledgePage.tsx
 msgid "保存纠正"
 msgstr "Save correction"
+
+#: src/pages/Groups.tsx
+msgid "保存网段"
+msgstr "Save networks"
 
 #: src/pages/KnowledgePage.tsx
 msgid "保存记忆"
@@ -2204,20 +2243,8 @@ msgid "先在目标机器停止 Alex Node 进程，再执行以下命令清理�
 msgstr "Stop the Alex Node process on the target machine first, then run these commands to clean up the local directory:"
 
 #: src/pages/ProfileEditor.tsx
-msgid "先存着，群里答疑开了才管用。"
-msgstr "Saved for now. Counts once answering in groups is on."
-
-#: src/pages/ProfileEditor.tsx
-msgid "先存着，群里答疑开了才管用。关着的时候，它不说代码、文件名和内部实现。"
-msgstr "Saved for now. Counts once answering in groups is on. While this is off, it leaves out code, file names and how things work inside."
-
-#: src/pages/ProfileEditor.tsx
-msgid "先存着，群里答疑开了才管用。可以不选，由 Alex 自己挑；选了就只用选中的。"
-msgstr "Saved for now. Counts once answering in groups is on. Leave it empty and Alex picks. Otherwise only what you select is used."
-
-#: src/pages/ProfileEditor.tsx
-msgid "先存着，群里答疑开了才管用。有人问、没人理的时候它接。"
-msgstr "Saved for now. Counts once answering in groups is on: it steps in when somebody asks and nobody answers."
+msgid "先存着。没人 @ 它也自己接，这一步还没做。"
+msgstr "Kept for later. It does not answer without being mentioned yet."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "先安装再配对"
@@ -2267,6 +2294,10 @@ msgstr "All missions"
 #: src/components/models/ClassifierPanel.tsx
 msgid "全部停下"
 msgstr "Stop all"
+
+#: src/pages/Groups.tsx
+msgid "全部关掉"
+msgstr "Close all"
 
 #: src/pages/OverviewPage.tsx
 msgid "全部对话"
@@ -2318,9 +2349,25 @@ msgstr "{totalModels, plural, one {{totalModels} model} other {{totalModels} mod
 msgid "共享"
 msgstr "Shared"
 
+#: src/pages/Groups.tsx
+msgid "关掉这 {open} 个群？"
+msgstr "Close these {open} groups?"
+
+#: src/pages/Groups.tsx
+msgid "关掉这个群"
+msgstr "Close this group"
+
 #: src/pages/ProfileSources.tsx
 msgid "关注"
 msgstr "Interest"
+
+#: src/pages/Groups.tsx
+msgid "关着"
+msgstr "Closed"
+
+#: src/pages/ProfileEditor.tsx
+msgid "关着的时候，它在群里不说代码、文件名和内部实现。"
+msgstr "While this is off, it says nothing of code, file names and internals in groups."
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "关系图"
@@ -2998,6 +3045,10 @@ msgstr "Original device"
 msgid "去「渠道」页"
 msgstr "Open Channels"
 
+#: src/pages/Groups.tsx
+msgid "去开分类器"
+msgstr "Switch on the classifier"
+
 #: src/pages/ProfileBot.tsx
 msgid "去扫码"
 msgstr "Go and scan"
@@ -3097,6 +3148,7 @@ msgstr "Bring back"
 #: src/pages/AutomationsPage.tsx
 #: src/pages/CapabilityList.tsx
 #: src/pages/ChannelsPage.tsx
+#: src/pages/Groups.tsx
 #: src/pages/InstructionCard.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -3198,8 +3250,8 @@ msgid "只管接下来这一句派的事。新开的对话以后都用它，「�
 msgstr "For your next message only. If that starts a new chat, the chat keeps it, except for Full access"
 
 #: src/pages/ProfileEditor.tsx
-msgid "只能从你已经允许的里面选。每个标清是只查，还是会改东西。"
-msgstr "Only tools you have already allowed are listed. Say for each whether it only reads or changes things."
+msgid "只能从你已经允许的里面选。在群里只用得上标成只查的。"
+msgstr "Only what you have allowed already. In groups only those marked as read-only are used."
 
 #: src/pages/SkillCard.tsx
 msgid "只能用纯文字的技能"
@@ -3315,6 +3367,10 @@ msgstr "What is installed on each device, and what is paused after failures"
 #: src/pages/ProjectRepositories.tsx
 msgid "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
 msgstr "Copies of the same remote are grouped as one repository. The main repository marks the project’s entry point; it does not turn on hosting or widen execution permissions. Unlinking keeps the local files."
+
+#: src/pages/Groups.tsx
+msgid "同事拉进去的"
+msgstr "added by a colleague"
 
 #: src/pages/KnowledgePage.tsx
 msgid "同意对外"
@@ -3647,7 +3703,7 @@ msgstr "Work in a copy, and put it back here after a look"
 msgid "在原对话中执行"
 msgstr "Run in the original chat"
 
-#: src/pages/FeishuAccess.tsx
+#: src/pages/Groups.tsx
 msgid "在哪些群里回答"
 msgstr "Groups it answers in"
 
@@ -3719,6 +3775,10 @@ msgstr "Online devices"
 #: src/shell/Shell.tsx
 msgid "在线设备 {0}/{1}"
 msgstr "Devices online {0}/{1}"
+
+#: src/pages/ProfileEditor.tsx
+msgid "在群里回答时用。可以不选，由 Alex 自己挑；选了就只用选中的。"
+msgstr "Used for answers in groups. Pick none and Alex chooses; pick some and only those are used."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "在要接入的设备上运行命令，它会以独立可吊销凭证连接到 Alex。"
@@ -3879,12 +3939,20 @@ msgid "它在等你批准，现在说的要等你点过以后才送到…"
 msgstr "It is waiting for your approval. What you say now reaches it after you have answered…"
 
 #: src/pages/ProfileEditor.tsx
+msgid "它在群里只用得上这里选的，和标成「可对外」的知识。"
+msgstr "In groups it uses only what is picked here, and knowledge marked as shareable."
+
+#: src/pages/ProfileEditor.tsx
 msgid "它是谁"
 msgstr "What it is"
 
 #: src/components/OwnerAsk.tsx
 msgid "它正在接着做，这句先交不出去。等它再问你，或者到对话里说。"
 msgstr "It is working again, so this cannot be passed on yet. Wait until it asks you, or say it in the conversation."
+
+#: src/pages/ProfileEditor.tsx
+msgid "它照这两栏判断该不该回答。进群时用这一栏介绍自己。"
+msgstr "It decides by these two whether to answer, and introduces itself to a group with this one."
 
 #: src/pages/FeishuAccess.tsx
 msgid "它答了你，这条提示就会消失。"
@@ -4517,10 +4585,6 @@ msgstr "Original record restored"
 msgid "已手动导入"
 msgstr "Imported manually"
 
-#: src/pages/FeishuAccess.tsx
-msgid "已打开，@ 它就会回答"
-msgstr "On: it answers when @mentioned"
-
 #: src/components/chat/ToolRunSummaryBar.tsx
 msgid "已执行 {total} 次工具"
 msgstr "Ran {total, plural, one {{total} tool call} other {{total} tool calls}}"
@@ -4913,6 +4977,10 @@ msgstr "Start scan"
 msgid "开始运行「{0}」"
 msgstr "Running “{0}”"
 
+#: src/pages/Groups.tsx
+msgid "开着"
+msgstr "Open"
+
 #: src/pages/AutomationsPage.tsx
 #: src/pages/OverviewPage.tsx
 #: src/shell/Shell.tsx
@@ -5270,6 +5338,7 @@ msgstr "Create by scanning with your phone"
 msgid "手机扫码或点桌面直达按钮都可以，确认后本页自动进入下一步。"
 msgstr "Scan with your phone or use the desktop button. This page moves on by itself once you confirm."
 
+#: src/pages/Groups.tsx
 #: src/pages/OverviewPage.tsx
 msgid "打开"
 msgstr "Open"
@@ -5293,10 +5362,6 @@ msgstr "Open the code changes tab"
 #: src/pages/KnowledgePage.tsx
 msgid "打开共用"
 msgstr "Share it"
-
-#: src/pages/FeishuAccess.tsx
-msgid "打开后，群里别人的提问会在你本人的命令行环境里跑，隔离还没做好，先别给有外人的群打开。"
-msgstr "When it’s on, other people’s questions in the group run in your own command-line environment. Isolation isn’t done yet, so don’t turn it on for groups with outsiders."
 
 #: src/components/models/ExecSheet.tsx
 msgid "打开完整搜索目录"
@@ -6941,6 +7006,10 @@ msgstr "This scope replaces the earlier sources. Choose only system accounts tha
 msgid "本轮已结束"
 msgstr "This turn has ended"
 
+#: src/pages/Groups.tsx
+msgid "机器人停用着"
+msgstr "Bot is off"
+
 #: src/pages/ChannelsPage.tsx
 msgid "机器人名称"
 msgstr "Bot name"
@@ -6956,10 +7025,6 @@ msgstr "Bot connected"
 #: src/pages/ChannelsPage.tsx
 msgid "机器人显示名称"
 msgstr "Bot display name"
-
-#: src/pages/ProfilesPage.tsx
-msgid "机器人进群后不会说话。你私聊哪个机器人，答话的都是你自己的 Alex：记得你的事，口气和规矩照它那份 profile。"
-msgstr "In a group the bots say nothing. In a private chat every bot is your own Alex: it remembers what it knows about you, and talks and behaves the way that bot's profile says."
 
 #: src/pages/ProfilesPage.tsx
 msgid "机器人连不上"
@@ -7281,6 +7346,10 @@ msgstr "Model"
 msgid "模型与执行器"
 msgstr "Models and executors"
 
+#: src/pages/ProfileEditor.tsx
+msgid "模型只选了 Codex，它在群里看不到仓库。要看仓库，再选上一个 Claude 的模型。"
+msgstr "Only Codex is picked, which cannot see repositories in groups. Pick a Claude model as well for that."
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "模型名"
 msgstr "Model name"
@@ -7323,7 +7392,6 @@ msgstr "Handing it over"
 msgid "正在使用"
 msgstr "In use"
 
-#: src/pages/FeishuAccess.tsx
 #: src/pages/SettingsPage.tsx
 msgid "正在保存…"
 msgstr "Saving…"
@@ -7496,6 +7564,10 @@ msgstr "Waiting for"
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "正在等待输出…"
 msgstr "Waiting for output…"
+
+#: src/pages/Groups.tsx
+msgid "正在答的马上停下，之后 @ 它也不回，要一个一个再打开。以后新拉它进去的群不受影响。"
+msgstr "What is being answered stops at once, and mentions get no answer until you open the groups one by one. Groups it joins later are not affected."
 
 #: src/pages/ChannelsPage.tsx
 msgid "正在自动轮询"
@@ -7686,6 +7758,11 @@ msgstr "Not finished, you can pick it up again"
 msgid "没做成：{0}"
 msgstr "Failed: {0}"
 
+#. placeholder {0}: closeAll.error.message
+#: src/pages/Groups.tsx
+msgid "没关成：{0}"
+msgstr "Not closed: {0}"
+
 #. placeholder {0}: deleteMut.error.message
 #: src/pages/AutomationsPage.tsx
 msgid "没删掉：{0}"
@@ -7695,7 +7772,7 @@ msgstr "Not deleted: {0}"
 msgid "没发出"
 msgstr "Not sent"
 
-#: src/pages/FeishuAccess.tsx
+#: src/pages/Groups.tsx
 msgid "没取到群名"
 msgstr "Could not get the group name"
 
@@ -7728,10 +7805,6 @@ msgstr "No model set"
 msgid "没填账号"
 msgstr "No account entered"
 
-#: src/pages/FeishuAccess.tsx
-msgid "没打开，@ 它没有反应"
-msgstr "Off: it does nothing when @mentioned"
-
 #. placeholder {0}: files.length
 #: src/components/OwnerList.tsx
 msgid "没提交的文件 · {0}"
@@ -7748,6 +7821,11 @@ msgstr "No answer came back. The list below is what counts"
 #: src/api/client.ts
 msgid "没收到回音，请看它还在不在等批准"
 msgstr "No answer came back. See whether it still waits for approval"
+
+#. placeholder {0}: turn.error.message
+#: src/pages/Groups.tsx
+msgid "没改成：{0}"
+msgstr "Not changed: {0}"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "没放回去的改动也不要了"
@@ -7932,8 +8010,8 @@ msgstr "Its model list could not be read. It works all the same. Alex will try a
 msgid "没读到模型"
 msgstr "No model list"
 
-#. placeholder {0}: groups.error.message
-#: src/pages/FeishuAccess.tsx
+#. placeholder {0}: error.message
+#: src/pages/Groups.tsx
 msgid "没读到群列表：{0}"
 msgstr "Could not read the group list: {0}"
 
@@ -8197,6 +8275,11 @@ msgstr "Second opinion"
 msgid "现在"
 msgstr "Now"
 
+#. placeholder {0}: data.problem
+#: src/pages/Groups.tsx
+msgid "现在哪个群都不回答：{0}"
+msgstr "No group is answered now: {0}"
+
 #: src/pages/ProfileBot.tsx
 msgid "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
 msgstr "You can message it in private now. It remembers what it knows about you, can do things for you, and stops when you tell it to."
@@ -8421,6 +8504,10 @@ msgstr "See all progress"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "看图"
 msgstr "Show diagram"
+
+#: src/pages/ProfilesPage.tsx
+msgid "看它在哪些群里"
+msgstr "See which groups it is in"
 
 #: src/pages/AutomationsPage.tsx
 msgid "看对话"
@@ -9074,12 +9161,8 @@ msgid "群里 @ 它时带上最近几条消息"
 msgstr "Recent messages to include when it is @-mentioned in a group"
 
 #: src/pages/ProfileEditor.tsx
-msgid "群里答疑开了以后，它照这两栏判断该不该回答。"
-msgstr "Once answering in groups is on, it uses these two fields to decide whether to answer."
-
-#: src/pages/ProfilesPage.tsx
-msgid "群里答疑还没开。"
-msgstr "Answering in groups is not available yet. "
+msgid "群里照这些技能写的做法回答，附带的文件用不上。"
+msgstr "In groups it follows what these skills say. Files that come with them are not used."
 
 #: src/pages/KnowledgePage.tsx
 msgid "能不能对外"
@@ -9219,6 +9302,10 @@ msgstr "Draft"
 #: src/components/OwnerList.tsx
 msgid "草稿没有发出去，里面可能带出{0}。"
 msgstr "The draft was not posted. It may give away {0}."
+
+#: src/pages/Groups.tsx
+msgid "草稿里出现这些网段的地址，就不发到群里。连着的设备自己的地址，不登记也认得。"
+msgstr "A draft with an address in one of these networks is not posted. Addresses of connected devices are known anyway."
 
 #: src/pages/AppearanceCard.tsx
 msgid "菜单和按钮的字用浏览器的缩放来调。"
@@ -9641,6 +9728,10 @@ msgstr "Read knowledge document"
 msgid "读取飞书历史"
 msgstr "Read Feishu history"
 
+#: src/pages/ProfilesPage.tsx
+msgid "谁把机器人拉进群都行，@ 它才回答，只用这份 profile 里选好的资料，只查不改。没有把握的留给你。"
+msgstr "Anybody may add the bot to a group. It answers only when mentioned, uses only what this profile lists and changes nothing. What it is not sure of is left to you."
+
 #: src/components/TriggerDrawer.tsx
 msgid "调度表达式"
 msgstr "Schedule expression"
@@ -9858,6 +9949,7 @@ msgstr "No activity in the last {TOTAL_DAYS} days"
 msgid "近 30 天"
 msgstr "Last 30 days"
 
+#: src/pages/Groups.tsx
 #: src/pages/TelemetryPage.tsx
 msgid "近 7 天"
 msgstr "Last 7 days"
@@ -9949,10 +10041,6 @@ msgstr "No profiles yet"
 msgid "还没有事项。可以直接关联已有事项，原对话会一起显示。"
 msgstr "No missions yet. Link existing ones directly, and their original chats show with them."
 
-#: src/pages/FeishuAccess.tsx
-msgid "还没有人在群里 @ 过它。"
-msgstr "Nobody has @mentioned it in a group yet."
-
 #: src/pages/ProfileEditor.tsx
 msgid "还没有仓库，先到<0>仓库</0>页找一遍。"
 msgstr "No repositories yet. Look for them on the <0>Repositories</0> page first."
@@ -10016,6 +10104,10 @@ msgstr "No device has reported its models yet."
 #: src/pages/ProfileEditor.tsx
 msgid "还没有资料，先到<0>知识库</0>里添。"
 msgstr "No material yet. Add some in <0>Knowledge</0> first."
+
+#: src/pages/Groups.tsx
+msgid "还没有进过群。"
+msgstr "It has not been in a group yet."
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "还没检查过"
@@ -10919,10 +11011,6 @@ msgstr "Default ({defaultModel})"
 #: src/pages/ModelsPage.tsx
 msgid "默认 {0}"
 msgstr "Default {0}"
-
-#: src/pages/FeishuAccess.tsx
-msgid "默认一个群都不回答。有人在群里 @ 过它，那个群就会列在这里。"
-msgstr "By default it answers in no group. A group is listed here once someone @mentions the bot in it."
 
 #: src/pages/KnowledgePage.tsx
 msgid "默认仅本人可见，请勿填写凭据。"

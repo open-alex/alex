@@ -556,6 +556,11 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	p.Summary = summaryFor(r.Context(), h, p, false) // preview of the owner DM
 	p.CanAnswer = h.ownerWorkspace(r)
+	for i := range p.Owner {
+		if !p.CanAnswer { // what was held back from a group is not for whoever else reads along here
+			p.Owner[i].GroupAsk = nil
+		}
+	}
 	writeJSON(w, 200, p)
 }
 

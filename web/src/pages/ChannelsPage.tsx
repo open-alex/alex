@@ -32,7 +32,8 @@ import { Select } from "@/components/affect/select-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
-import { FeishuGroups, OwnerMissing, maskSecretId } from "./FeishuAccess";
+import { OwnerMissing, maskSecretId } from "./FeishuAccess";
+import { Groups } from "./Groups";
 import { useProfiles } from "./ProfilesPage";
 
 type ChannelsView = "auto" | "empty" | "qr-form" | "qr-wait" | "qr-done" | "qr-expired" | "manual" | "connected";
@@ -1008,7 +1009,7 @@ export function ChannelsPage() {
                     </div>
                   </div>
 
-                  <FeishuGroups nameless={status.nameless} />
+                  <Groups nameless={status.nameless} />
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="flex flex-col gap-1">

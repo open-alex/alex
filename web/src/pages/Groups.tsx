@@ -1,0 +1,129 @@
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link } from "wouter";
+import { groupsApi, type GroupInfo, type GroupsInfo } from "@/api/groups";
+import { Badge } from "@/components/affect/badge-clean";
+import { Button } from "@/components/affect/button-clean";
+import { AlertDialog } from "@/components/affect/dialog-clean";
+import { TextArea } from "@/components/affect/text-area-clean";
+import { formatTokens } from "@/components/models/modelUtils";
+import { linkClass } from "@/components/OwnerList";
+
+const quiet = "m-0 text-[12px] leading-relaxed text-[var(--ink-3)]";
+const alarm = "m-0 text-[12px] text-[var(--danger-fg)]";
+const notice = "m-0 rounded-lg bg-[var(--attention-soft)] px-3 py-2 text-[12px] leading-relaxed text-[var(--attention-fg)]";
+
+/** 改完以后，答复里就是新的清单。主机器人的群记在飞书配置里，那份也要重读。 */
+function useChange<T>(change: (arg: T) => Promise<GroupsInfo>) {
+  const qc = useQueryClient();
+  return useMutation({
+    scope: { id: "groups" },
+    mutationFn: change,
+    onSuccess: (now) => {
+      qc.setQueryData(["groups"], now);
+      void qc.invalidateQueries({ queryKey: ["feishu"] });
+    },
+  });
+}
+
+const used = ({ answered, tokens }: GroupInfo["today"]) => (tokens ? t`${answered} 次 · ${formatTokens(tokens)} token` : t`${answered} 次`);
+
+function Group({ group, mute }: { group: GroupInfo; mute: boolean }) {
+  const turn = useChange((open: boolean) => groupsApi.turn(group, open));
+  const { open, off } = group;
+  const added = group.added_by === "you" ? t`你拉进去的` : group.added_by ? t`同事拉进去的` : "";
+  return (
+    <li data-group={group.chat_id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-3.5 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+      <div className="min-w-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="min-w-0 text-[13px] font-medium text-[var(--ink)] [overflow-wrap:anywhere]">{group.name || t`没取到群名`}</span>
+          <Badge size="sm" tone={!open || off || mute ? "neutral" : "success"} dot>{off ? t`机器人停用着` : !open ? t`关着` : mute ? t`开着` : t`@ 它就回答`}</Badge>
+        </div>
+        <div className={quiet + " [overflow-wrap:anywhere]"}>{[group.by, added, group.chat_id].filter(Boolean).join(" · ")}</div>
+      </div>
+      <dl className="m-0 grid grid-cols-[auto_auto] gap-x-2 text-[12px] tabular-nums text-[var(--ink-2)] max-sm:order-last max-sm:col-span-2 max-sm:justify-start sm:text-right">
+        <dt className="text-[var(--ink-3)]">{t`今天`}</dt><dd className="m-0">{used(group.today)}</dd>
+        <dt className="text-[var(--ink-3)]">{t`近 7 天`}</dt><dd className="m-0">{used(group.week)}</dd>
+      </dl>
+      <Button size="sm" variant="secondary" loading={turn.isPending} onClick={() => turn.mutate(!open)}>{open ? t`关掉这个群` : t`打开`}</Button>
+      {turn.error && <p role="alert" className={alarm + " col-span-full"}>{t`没改成：${turn.error.message}`}</p>}
+    </li>
+  );
+}
+
+/** 自己的网段。填了以后，草稿里出现这些地址就算带出了设备在哪。 */
+function Networks({ saved }: { saved: string[] }) {
+  const qc = useQueryClient();
+  const [words, setWords] = useState<string>();
+  const save = useMutation({
+    mutationFn: () => groupsApi.networks((words ?? "").split("\n")),
+    onSuccess: (networks) => {
+      qc.setQueryData<GroupsInfo>(["groups"], (now) => now && { ...now, networks });
+      setWords(undefined);
+    },
+  });
+  return (
+    <details className="rounded-lg border border-[var(--hairline)] px-3.5 py-2.5">
+      <summary className="cursor-pointer text-[12.5px] text-[var(--ink-2)]">{saved.length ? t`你的网段 · ${saved.length} 个` : t`你的网段 · 没有登记`}</summary>
+      <div className="mt-2 flex flex-col items-start gap-2">
+        <TextArea
+          label={t`一行一个`}
+          value={words ?? saved.join("\n")}
+          placeholder="192.168.1.0/24"
+          readOnly={save.isPending}
+          onChange={(e) => setWords(e.target.value)}
+        />
+        <p className={quiet}>{t`草稿里出现这些网段的地址，就不发到群里。连着的设备自己的地址，不登记也认得。`}</p>
+        {save.error && <p role="alert" className={alarm}>{save.error.message}</p>}
+        <Button size="sm" variant="secondary" disabled={words === undefined} loading={save.isPending} onClick={() => save.mutate()}>{t`保存网段`}</Button>
+      </div>
+    </details>
+  );
+}
+
+/** 机器人都在哪些群里，各答了多少，在这里关掉。 */
+export function Groups({ nameless }: { nameless?: string }) {
+  const { data, error } = useQuery({ queryKey: ["groups"], queryFn: groupsApi.list, refetchInterval: 10_000 });
+  const [asking, setAsking] = useState(false);
+  const closeAll = useChange(groupsApi.closeAll);
+  const open = data?.groups.filter((g) => g.open).length ?? 0;
+  return (
+    <section aria-label={t`在哪些群里回答`} className="flex flex-col gap-2 border-t border-[var(--hairline)] pt-3">
+      <div className="flex min-h-7 items-center justify-between gap-3">
+        <h2 className="m-0 text-[13px] font-semibold">{t`在哪些群里回答`}</h2>
+        {open > 0 && <Button size="sm" variant="secondary" loading={closeAll.isPending} onClick={() => setAsking(true)}>{t`全部关掉`}</Button>}
+      </div>
+      <p className={quiet}>
+        <Trans>
+          @ 它才回答，只查不改。发之前先在本机检查，没有把握的不进群，放到<Link href="/progress?show=owner" className={linkClass}>等你</Link>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。
+        </Trans>
+      </p>
+      {data?.problem && (
+        <p role="alert" className={notice}>{t`现在哪个群都不回答：${data.problem}`} <Link href="/models" className={linkClass}>{t`去开分类器`}</Link></p>
+      )}
+      {nameless && <p role="alert" className={notice}>{nameless}</p>}
+      {error && <p role="alert" className={alarm}>{t`没读到群列表：${error.message}`}</p>}
+      {closeAll.error && <p role="alert" className={alarm}>{t`没关成：${closeAll.error.message}`}</p>}
+      {data?.groups.length === 0 && (
+        <p className="m-0 rounded-lg border border-[var(--hairline)] px-3.5 py-3 text-[12.5px] text-[var(--ink-3)]">{t`还没有进过群。`}</p>
+      )}
+      {!!data?.groups.length && (
+        <ul className="m-0 list-none divide-y divide-[var(--hairline)] rounded-lg border border-[var(--hairline)] p-0">
+          {data.groups.map((g) => <Group key={g.profile_id + g.chat_id} group={g} mute={!!data.problem} />)}
+        </ul>
+      )}
+      {data && <Networks saved={data.networks} />}
+      <AlertDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t`关掉这 ${open} 个群？`}
+        description={t`正在答的马上停下，之后 @ 它也不回，要一个一个再打开。以后新拉它进去的群不受影响。`}
+        confirmLabel={t`全部关掉`}
+        cancelLabel={t`取消`}
+        onConfirm={() => closeAll.mutate(undefined)}
+      />
+    </section>
+  );
+}

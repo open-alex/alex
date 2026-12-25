@@ -105,14 +105,17 @@ func (s *Store) JoinGroup(ctx context.Context, g domain.Group) (domain.Group, er
 	return s.GetGroup(ctx, g.Bot, g.ChatID)
 }
 
-// NameGroups keeps what groups are called now.
-func (s *Store) NameGroups(ctx context.Context, bot string, names map[string]string) error {
+// NameGroups keeps what groups are called now, and reports whether any of it is
+// new.
+func (s *Store) NameGroups(ctx context.Context, bot string, names map[string]string) (news bool, err error) {
 	for chat, name := range names {
-		if _, err := s.writer.ExecContext(ctx, `UPDATE feishu_groups SET name=?1 WHERE bot=?2 AND chat_id=?3 AND name<>?1 AND ?1<>''`, name, bot, chat); err != nil {
-			return err
+		one, err := changed(s.writer.ExecContext(ctx, `UPDATE feishu_groups SET name=?1 WHERE bot=?2 AND chat_id=?3 AND name<>?1 AND ?1<>''`, name, bot, chat))
+		if err != nil {
+			return news, err
 		}
+		news = news || one
 	}
-	return nil
+	return news, nil
 }
 
 // GreetGroup reports false if the group has been greeted already.
@@ -296,14 +299,18 @@ func (s *Store) MarkAsk(ctx context.Context, id, mark string) error {
 	return err
 }
 
-// StopAsks ends all that is open in a group, or with an empty chat all of a bot,
-// and lists what it was.
-func (s *Store) StopAsks(ctx context.Context, bot, chat, why string, at time.Time) ([]domain.GroupAsk, error) {
-	open, err := s.readAsks(ctx, `WHERE bot=?1 AND (?2='' OR chat_id=?2) AND state IN ('waiting','working')`, bot, chat)
+// StopAsks ends the questions of a group, or with an empty chat all of a bot,
+// that stand as one of from, and lists what it was.
+func (s *Store) StopAsks(ctx context.Context, bot, chat, why string, at time.Time, from ...domain.AskState) ([]domain.GroupAsk, error) {
+	among, err := json.Marshal(from)
+	if err != nil {
+		return nil, err
+	}
+	open, err := s.readAsks(ctx, `WHERE bot=?1 AND (?2='' OR chat_id=?2) AND state IN (SELECT value FROM json_each(?3))`, bot, chat, string(among))
 	stopped := []domain.GroupAsk{}
 	for _, a := range open {
-		a.State, a.Why, a.EndedAt = domain.AskStopped, why, at
-		moved, e := s.MoveAsk(ctx, a, domain.AskWaiting, domain.AskWorking)
+		a.State, a.Why, a.Draft, a.Found, a.EndedAt = domain.AskStopped, why, "", nil, at
+		moved, e := s.MoveAsk(ctx, a, from...)
 		if err = errors.Join(err, e); moved {
 			stopped = append(stopped, a)
 		}

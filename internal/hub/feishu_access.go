@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"slices"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -125,42 +124,6 @@ func noteClosedGroup(ctx context.Context, h *Hub, cfg domain.FeishuConfig, chatI
 		return err
 	}
 	return h.store.SetSystemState(ctx, key, "told")
-}
-
-type feishuGroup struct {
-	ChatID string `json:"chat_id"`
-	Name   string `json:"name,omitempty"`
-	Open   bool   `json:"open"`
-}
-
-// feishuGroups lists what the owner can switch: every group that mentioned the
-// bot, plus any that were written into the settings by hand.
-func feishuGroups(ctx context.Context, h *Hub) ([]feishuGroup, error) {
-	list, err := h.store.ListGroups(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var ids []string
-	for _, g := range list {
-		if g.Bot == "" && g.LeftAt.IsZero() {
-			ids = append(ids, g.ChatID)
-		}
-	}
-	open := h.GetFeishuConfig(ctx).AllowedChatIDs
-	for _, id := range open {
-		if !slices.Contains(ids, id) {
-			ids = append(ids, id)
-		}
-	}
-	groups := make([]feishuGroup, 0, len(ids))
-	if len(ids) == 0 {
-		return groups, nil
-	}
-	names := feishuGroupNames(ctx, h, "", time.Minute)
-	for _, id := range ids {
-		groups = append(groups, feishuGroup{ChatID: id, Name: names[id], Open: slices.Contains(open, id)})
-	}
-	return groups, nil
 }
 
 func feishuGroupLabel(ctx context.Context, h *Hub, bot, chatID string, maxAge time.Duration) string {

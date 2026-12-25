@@ -1127,6 +1127,9 @@ export function ChatPage() {
         )}
 
         {/* Codex Floating Composer Dock (INNER controls + OUTER 11px quiet status bar) */}
+        {detailQ.data?.read_only ? (
+          <p role="note" data-read-only className="m-0 shrink-0 border-t border-[var(--hairline)] bg-[var(--surface)] px-5 py-3 text-center text-[12.5px] text-[var(--ink-2)]">{detailQ.data.read_only}</p>
+        ) : (
         <div className="shrink-0 bg-[var(--surface)] px-5 pb-3 pt-1.5 max-md:border-t max-md:border-[var(--hairline)] max-md:px-3 max-md:pb-2.5">
           <div className="mx-auto flex max-w-[740px] flex-col gap-1.5">
             {/* Where it is the tier from before, it has been said when that was chosen. */}
@@ -1384,6 +1387,7 @@ export function ChatPage() {
             </div>
           </div>
         </div>
+        )}
         </>
         )}
       </div>

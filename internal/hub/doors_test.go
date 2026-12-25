@@ -44,7 +44,6 @@ var onlyReads = map[string]string{
 	"/api/v1/rsi/proposals":             "",
 	"/api/v1/backup/litestream/status":  "",
 	"/api/v1/projects/draft":            "shows a draft to the owner, and refuses the rest",
-	"/api/v1/channels/feishu/groups":    "",
 	"/api/v1/channels/feishu/status":    "",
 	"/api/v1/assets/":                   "",
 	"/api/v1/sessions/{}/worktree/diff": "",

@@ -1,69 +1,68 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { test, expect, capture } from "./fixture.js";
+import { group } from "./groups.js";
 
 const feishu = "/api/v1/channels/feishu/";
-const groups = [
-  { chat_id: "oc_ops", name: "发布值班" },
-  { chat_id: "oc_kept", name: "一直在用的群" },
-];
 
 for (const width of [390, 1440]) {
   test(width + "px 没打开的群没有回应，从渠道页打开后才回答，关上又不回答", async ({ page, request }) => {
-    const mock = createServer((req, res) => {
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify(req.url.startsWith("/im/v1/chats") ? { items: groups } : { messages: [] }));
-    });
-    mock.listen(0, "127.0.0.1");
-    await once(mock, "listening");
+    test.setTimeout(60_000);
+    const g = await group(request, { open: ["oc_kept"], judged: false });
+    const config = async () => (await request.get(feishu + "config")).json();
+    const heard = (words) => g.said.filter((raw) => raw.includes(words)).length;
     try {
-      const base_url = "http://127.0.0.1:" + mock.address().port;
-      const config = async () => (await request.get(feishu + "config")).json();
-      const saved = await request.put(feishu + "config", {
-        data: { mode: "http", base_url, default_tier: "workhorse", context_window: 16, allowed_chat_ids: ["oc_kept"] },
-      });
-      expect(saved.ok()).toBeTruthy();
-      let asked = 0;
-      const colleagueAsks = async (chat_id, text) => {
-        const res = await request.post(feishu + "webhook", {
-          data: { chat_id, chat_type: "group", sender_id: "ou_colleague", is_mention: true, msg_type: "text", message_id: "om_" + ++asked, text },
-        });
-        expect(res.ok()).toBeTruthy();
-        return (await res.json()).thread_id;
-      };
-      expect(await colleagueAsks("oc_ops", "帮我把发布分支推一下")).toBeFalsy();
-      expect(await colleagueAsks("oc_ops", "在吗")).toBeFalsy();
-      expect((await (await request.get("/api/v1/threads")).json()).threads ?? []).toHaveLength(0);
-      expect(await colleagueAsks("oc_kept", "发布到哪一步了")).toBeTruthy();
-
+      // 没有本机分类器，回答就没法检查，哪个群都不回答，页面写明。
+      await g.asks("发布到哪一步了", "oc_kept");
+      await g.asks("帮我把发布分支推一下");
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/channels");
-      const ops = page.getByRole("switch", { name: "发布值班" });
-      const kept = page.getByRole("switch", { name: "一直在用的群" });
-      await expect(ops).not.toBeChecked();
-      await expect(kept).toBeChecked();
-      await expect(page.getByText(/别人的提问会在你本人的命令行环境里跑，隔离还没做好，先别给有外人的群打开/)).toBeVisible();
+      const section = page.getByRole("region", { name: "在哪些群里回答" });
+      await expect(section.getByRole("alert")).toContainText("本机的分类器没有开");
+      const ops = section.locator("[data-group=oc_ops]"), kept = section.locator("[data-group=oc_kept]");
+      await expect(ops).toContainText("发布值班");
+      await expect(ops).toContainText("关着");
+      await expect(kept).toContainText("开着");
       await ops.scrollIntoViewIfNeeded();
-      await capture(page, "groups-closed");
+      await capture(page, "groups-no-classifier");
+      expect(g.said).toHaveLength(0);
 
-      const row = page.getByRole("listitem").filter({ has: ops });
-      await expect(row).toContainText("没打开");
-      await ops.click();
-      await expect(row).toContainText("已打开");
+      await g.judges();
       await page.reload();
-      await expect(ops).toBeChecked();
-      await expect(kept).toBeChecked();
+      await expect(section.getByRole("alert")).toHaveCount(0);
+      await g.asks("在吗");
+      await g.asks("发布到哪一步了", "oc_kept");
+      await expect.poll(() => heard("发布到哪一步了")).toBe(1);
+      expect(heard("在吗")).toBe(0);
+      expect((await (await request.get("/api/v1/threads")).json()).threads ?? []).toHaveLength(1);
+
+      await ops.getByRole("button", { name: "打开" }).click();
+      await expect(ops).toContainText("@ 它就回答");
+      await page.reload();
+      await expect(ops).toContainText("@ 它就回答");
+      await expect(kept).toContainText("今天1 次");
+      await expect(kept).toContainText("近 7 天1 次");
       await ops.scrollIntoViewIfNeeded();
       await capture(page, "groups-open");
-      expect(await config()).toMatchObject({ allowed_chat_ids: ["oc_kept", "oc_ops"], context_window: 16, base_url });
-      expect(await colleagueAsks("oc_ops", "发布到哪一步了")).toBeTruthy();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      expect(await config()).toMatchObject({ allowed_chat_ids: ["oc_kept", "oc_ops"], context_window: 16, base_url: g.base_url });
+      await g.asks("灰度到第几批");
+      await expect.poll(() => heard("灰度到第几批")).toBe(1);
 
-      await ops.click();
-      await expect(row).toContainText("没打开");
-      await expect(ops).not.toBeChecked();
-      expect(await colleagueAsks("oc_ops", "还在吗")).toBeFalsy();
+      await ops.getByRole("button", { name: "关掉这个群" }).click();
+      await expect(ops).toContainText("关着");
+      await expect(kept).toContainText("@ 它就回答");
+      await g.asks("还在吗");
+      await section.getByRole("button", { name: "全部关掉" }).click();
+      await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "全部关掉" }).click();
+      await expect(kept).toContainText("关着");
+      await expect(section.getByRole("button", { name: "全部关掉" })).toHaveCount(0);
+      await g.asks("还在不在", "oc_kept");
+      await page.waitForTimeout(500);
+      expect(heard("还在吗") + heard("还在不在")).toBe(0);
+      expect((await config()).allowed_chat_ids ?? []).toHaveLength(0);
     } finally {
-      mock.close();
+      g.close();
     }
   });
 

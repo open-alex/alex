@@ -32,12 +32,12 @@ export function ProfileState({ profile }: { profile: ProfileInfo }) {
   return <Badge tone={tone} dot={profile.enabled && !!bot}>{label}</Badge>;
 }
 
-/** 群里的处理还没做，凡是能让人以为已经能用的地方都要带上这一句。 */
-export function GroupsNotOpen() {
+/** 建好以后它在群里会做什么、到哪里看。 */
+export function InGroups() {
   return (
     <p className="m-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-[12.5px] leading-relaxed text-[var(--ink-2)]">
-      <strong className="font-semibold text-[var(--ink)]">{t`群里答疑还没开。`}</strong>
-      {t`机器人进群后不会说话。你私聊哪个机器人，答话的都是你自己的 Alex：记得你的事，口气和规矩照它那份 profile。`}
+      {t`谁把机器人拉进群都行，@ 它才回答，只用这份 profile 里选好的资料，只查不改。没有把握的留给你。`}{" "}
+      <Link href="/channels" className="font-medium text-[var(--working-fg)] no-underline hover:underline">{t`看它在哪些群里`}</Link>
     </p>
   );
 }
@@ -57,7 +57,7 @@ export function ProfilesPage() {
       </header>
       <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
         <div className="mx-auto flex max-w-[960px] flex-col gap-4">
-          <GroupsNotOpen />
+          <InGroups />
           {error ? (
             <p role="alert" className="m-0 text-[12.5px] text-[var(--danger-fg)]">{error.message}</p>
           ) : isLoading || !list ? (

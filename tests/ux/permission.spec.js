@@ -114,6 +114,7 @@ for (const width of [390, 1440]) {
     await expect(heard(page, "bypass")).toBeVisible();
     await expect(page.locator("[data-bypass-banner]")).toHaveCount(0);
 
+    const judge = await decider();
     const mock = createServer((_, res) => res.setHeader("content-type", "application/json").end('{"messages":[]}'));
     await once(mock.listen(0, "127.0.0.1"), "listening");
     try {
@@ -122,15 +123,25 @@ for (const width of [390, 1440]) {
       const inbound = async (chat) => {
         const res = await request.post(feishu + "webhook", { data: { sender_id: "ou_test", msg_type: "text", message_id: "om_" + chat.chat_id, text: "看看这个 [FAKE:TIER]", ...chat } });
         expect(res.ok(), await res.text()).toBeTruthy();
-        await page.goto("/c/" + (await res.json()).thread_id);
+        return (await res.json()).thread_id;
       };
-      await inbound({ chat_id: "oc_dm", chat_type: "p2p" });
+      await page.goto("/c/" + await inbound({ chat_id: "oc_dm", chat_type: "p2p" }));
       await expect(heard(page, "bypass")).toBeVisible();
+      // 群里的那一轮只读，这条对话在网页上只能看。
+      await useDecider(request, judge);
+      const threads = async () => (await (await request.get("/api/v1/threads")).json()).threads.map((it) => it.ID);
+      const before = await threads();
       await inbound({ chat_id: "oc_ops", chat_type: "group", is_mention: true });
+      let there;
+      await expect.poll(async () => (there = (await threads()).find((id) => !before.includes(id)))).toBeTruthy();
+      await page.goto("/c/" + there);
       await expect(heard(page, "plan")).toBeVisible();
-      await expect(trigger(page)).toHaveText("只读");
+      await expect(page.locator("[data-read-only]")).toContainText("只在群里回答");
+      await expect(trigger(page)).toHaveCount(0);
+      await capture(page, "group-read-only");
     } finally {
       mock.close();
+      judge.close();
     }
   });
 }

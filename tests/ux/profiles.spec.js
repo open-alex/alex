@@ -7,13 +7,14 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { decider } from "./decider.js";
 import { capture, ownerHTTPS } from "./fixture.js";
 
 // Stands in for Feishu: it makes an application for every scan and keeps the
 // line of each bot open, as the real one does.
 async function feishuTown() {
   let ids = 0;
-  const town = { waiting: new Set(), lines: new Map(), refused: new Set(), told: "" };
+  const town = { waiting: new Set(), lines: new Map(), refused: new Set(), told: "", posts: [] };
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const part of req) body += part;
@@ -39,6 +40,7 @@ async function feishuTown() {
     if (at.pathname.endsWith("/bot/v3/info")) return answer({ code: 0, bot: { open_id: "ou_bot" } });
     if (req.method === "GET") return answer({ code: 0, data: { items: [] } });
     town.told += body + "\n";
+    if (at.pathname.includes("/messages")) town.posts.push({ path: at.pathname, body });
     const id = "new_" + ++ids;
     answer({ code: 0, data: { card_id: id, message_id: id, reaction_id: id } });
   });
@@ -54,16 +56,30 @@ async function feishuTown() {
   await once(server, "listening");
   town.url = "http://127.0.0.1:" + server.address().port;
   town.scan = () => town.waiting.delete("dev" + town.scans);
-  // Puts a message on the line of one bot: a protobuf frame around the event, in one websocket frame.
   town.says = (app, sender, text) => {
-    const id = "om_" + ++ids;
+    const message_id = "om_" + ++ids;
+    town.happens(app, "im.message.receive_v1", {
+      sender: { sender_type: "user", sender_id: { open_id: sender } },
+      message: { message_id, chat_id: "oc_" + app, chat_type: "p2p", message_type: "text", content: JSON.stringify({ text }) },
+    });
+  };
+  // Somebody mentions the bot in the group. It answers the number of the message.
+  town.asks = (app, text) => {
+    const message_id = "om_" + ++ids;
+    town.happens(app, "im.message.receive_v1", {
+      sender: { sender_type: "user", sender_id: { open_id: "ou_colleague" } },
+      message: { message_id, chat_id: "oc_ops", chat_type: "group", message_type: "text", content: JSON.stringify({ text: "@_user_1 " + text }),
+        mentions: [{ key: "@_user_1", name: "bot", id: { open_id: "ou_bot" } }] },
+    });
+    return message_id;
+  };
+  // Puts an event on the line of one bot: a protobuf frame around it, in one websocket frame.
+  town.happens = (app, event_type, what) => {
+    const id = "ev_" + ++ids;
     const varint = (n) => (n < 128 ? [n] : [(n % 128) + 128, ...varint(Math.floor(n / 128))]);
     const field = (tag, value) => { const raw = Buffer.from(value); return Buffer.concat([Buffer.from([...varint(tag * 8 + 2), ...varint(raw.length)]), raw]); };
     const header = ([key, value]) => field(5, Buffer.concat([field(1, key), field(2, value)]));
-    const event = { schema: "2.0", header: { event_id: "ev_" + id, event_type: "im.message.receive_v1", app_id: app }, event: {
-      sender: { sender_type: "user", sender_id: { open_id: sender } },
-      message: { message_id: id, chat_id: "oc_" + app, chat_type: "p2p", message_type: "text", content: JSON.stringify({ text }) },
-    } };
+    const event = { schema: "2.0", header: { event_id: id, event_type, app_id: app }, event: what };
     const frame = Buffer.concat([Buffer.from([1, 2, 3, 4].flatMap((tag) => [tag * 8, 1])), ...Object.entries({ type: "event", message_id: id, sum: "1", seq: "0" }).map(header), field(8, JSON.stringify(event))]);
     town.lines.get(app).write(Buffer.concat([Buffer.from([0x82, 126, frame.length >> 8, frame.length & 255]), frame]));
   };
@@ -172,15 +188,14 @@ for (const width of [390, 1440]) {
       await page.getByRole("link", { name: "Profile", exact: true }).click();
       await expect(page).toHaveURL(site.url + "/profiles");
       await expect(page.getByText("还没有 profile")).toBeVisible();
-      await expect(page.getByText("群里答疑还没开。")).toBeVisible();
-      await expect(page.getByText("你私聊哪个机器人，答话的都是你自己的 Alex：记得你的事，口气和规矩照它那份 profile。")).toBeVisible();
+      await expect(page.getByText("谁把机器人拉进群都行，@ 它才回答")).toBeVisible();
       await expect(page.getByText("你自己的 Alex 不在这里")).toContainText("它的飞书机器人在渠道里连");
       await capture(page, "empty");
       await button(page, "新建").click();
       await expect(button(page, "保存")).toBeDisabled();
-      const later = "先存着，群里答疑开了才管用。";
-      for (const part of ["技能", "能用什么", "回答的时候", "用谁来跑"]) await expect(page.getByRole("region", { name: part, exact: true })).toContainText(later);
-      await expect(page.getByRole("region", { name: "它是谁", exact: true })).toContainText("群里答疑开了以后，它照这两栏判断该不该回答。");
+      await expect(page.getByText("群里答疑开了")).toHaveCount(0);
+      await expect(page.getByRole("region", { name: "能用什么", exact: true })).toContainText("它在群里只用得上这里选的");
+      await expect(page.getByRole("region", { name: "回答的时候", exact: true })).toContainText("这一步还没做");
       await page.getByLabel("名字").fill("支付答疑");
       await page.getByLabel("解决什么").fill("退款多久到账、怎么查订单");
       await page.getByLabel("不管什么").fill("不改数据，不谈价格");
@@ -276,6 +291,76 @@ for (const width of [390, 1440]) {
     }
   });
 }
+
+test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到用了多少，关掉以后重启也不回，移出就没了", async ({ page }) => {
+  test.setTimeout(150000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const site = await alex(page);
+  const { town } = site;
+  const judge = await decider({}, undefined, {}, {}, [], ["住院"]);
+  const under = (id) => town.posts.filter((p) => p.path.endsWith(`/messages/${id}/reply`)).map((p) => p.body).join();
+  const toGroup = () => town.posts.filter((p) => p.body.includes('"receive_id":"oc_ops"'));
+  try {
+    await site.call("PUT", "classifier", { on: true, candidates: [{ endpoint: judge.url, model: "test-model" }] });
+    const { id } = await site.call("POST", "profiles", { name: "支付答疑", solves: "退款多久到账、怎么查订单", not_for: "", style: "先说结论", skills: [], tools: [], repos: [], docs: [], code_details: false, wait_minutes: 3, devices: [], models: [] });
+    await page.goto(site.url + "/profiles/" + id);
+    const card = page.getByRole("region", { name: "飞书机器人", exact: true });
+    await button(card, "扫码建机器人").click();
+    await expect(card.getByRole("img", { name: "建机器人的二维码" })).toBeVisible();
+    town.scan();
+    await expect(card).toContainText("机器人已连上", { timeout: 15000 });
+    const app = "cli_dev10000000000";
+    await expect.poll(() => town.lines.has(app)).toBe(true);
+
+    town.happens(app, "im.chat.member.bot.added_v1", { chat_id: "oc_ops", name: "支付值班", operator_id: { open_id: "ou_colleague" } });
+    await expect.poll(() => toGroup().map((p) => p.body).join()).toContain("管这些：退款多久到账、怎么查订单");
+    const first = town.asks(app, "退款几天到账");
+    await expect.poll(() => under(first), { timeout: 20000 }).toContain("退款几天到账");
+    expect(toGroup()).toHaveLength(1);
+
+    await page.getByRole("link", { name: "看它在哪些群里" }).click();
+    const row = page.locator("[data-group=oc_ops]");
+    await expect(row).toContainText("支付值班");
+    await expect(row).toContainText("支付答疑 · 同事拉进去的");
+    await expect(row).toContainText(/今天1 次/);
+    await row.scrollIntoViewIfNeeded();
+    expect(await wide(page), "横向溢出").toBeLessThanOrEqual(0);
+    await capture(page, "groups");
+    await page.getByText("你的网段 · 没有登记").click();
+    await page.getByLabel("一行一个").fill("10.77.0.0/16");
+    await button(page, "保存网段").click();
+    await expect(page.getByText("你的网段 · 1 个")).toBeVisible();
+
+    await button(row, "关掉这个群").click();
+    await expect(row).toContainText("关着");
+    const closed = town.asks(app, "还在吗");
+    await site.stop();
+    await site.start();
+    await expect.poll(() => town.lines.has(app), { timeout: 20000 }).toBe(true);
+    await page.reload();
+    await expect(row).toContainText("关着", { timeout: 15000 });
+    await expect(page.getByText("你的网段 · 1 个")).toBeVisible();
+    const later = town.asks(app, "现在呢");
+    await page.waitForTimeout(500);
+    expect(under(closed) + under(later)).toBe("");
+    await button(row, "打开").click();
+    await expect(row).toContainText("@ 它就回答");
+    // 网段登记过，带着这个网段的地址就不往外说。
+    const where = town.asks(app, "网关在哪 [FAKE:SAY:在 10.77.3.9 上]");
+    await expect.poll(() => under(where), { timeout: 20000 }).toContain("请本人看一下");
+    expect(under(where)).toContain("ou_me_dev1");
+    expect(under(where)).not.toContain("10.77.3.9");
+
+    town.happens(app, "im.chat.member.bot.deleted_v1", { chat_id: "oc_ops", name: "支付值班", operator_id: { open_id: "ou_colleague" } });
+    await expect(row).toHaveCount(0, { timeout: 15000 });
+    await expect(page.getByText("还没有进过群。")).toBeVisible();
+  } finally {
+    judge.close();
+    await page.goto("about:blank").catch(() => {});
+    await site.end();
+    await test.info().attach("hub.log", { body: site.log, contentType: "text/plain" });
+  }
+});
 
 test("两份 profile 共用说话方式，停用再启用，删除前说清影响，删了之后重启也不回来", async ({ page }) => {
   test.setTimeout(150000);

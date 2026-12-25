@@ -157,6 +157,12 @@ func isFeishuPermDeniedError(err error) bool {
 	return false
 }
 
+// notInThatGroup is what Feishu says to a bot that was taken out of a group.
+func notInThatGroup(err error) bool {
+	var apiErr *feishuAPIError
+	return errors.As(err, &apiErr) && apiErr.Code == 230002
+}
+
 func withFeishuRetry[T any](ctx context.Context, fn func() (T, error)) (T, error) {
 	var zero T
 	const maxAttempts = 3
@@ -1551,14 +1557,27 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 		OnP2MessageReactionDeletedV1(func(_ context.Context, _ *larkim.P2MessageReactionDeletedV1) error {
 			return nil
 		}).
-		OnP2ChatMemberBotAddedV1(func(_ context.Context, _ *larkim.P2ChatMemberBotAddedV1) error {
-			return nil
+		OnP2ChatMemberBotAddedV1(func(evCtx context.Context, event *larkim.P2ChatMemberBotAddedV1) error {
+			if event == nil || event.Event == nil {
+				return nil
+			}
+			by := ""
+			if who := event.Event.OperatorId; who != nil {
+				by = derefStrPtr(who.OpenId)
+			}
+			return joinGroup(evCtx, h, bot, derefStrPtr(event.Event.ChatId), derefStrPtr(event.Event.Name), by)
 		}).
-		OnP2ChatMemberBotDeletedV1(func(_ context.Context, _ *larkim.P2ChatMemberBotDeletedV1) error {
-			return nil
+		OnP2ChatMemberBotDeletedV1(func(evCtx context.Context, event *larkim.P2ChatMemberBotDeletedV1) error {
+			if event == nil || event.Event == nil {
+				return nil
+			}
+			return leaveGroup(evCtx, h, bot.scopeID(), derefStrPtr(event.Event.ChatId))
 		}).
-		OnP2ChatDisbandedV1(func(_ context.Context, _ *larkim.P2ChatDisbandedV1) error {
-			return nil
+		OnP2ChatDisbandedV1(func(evCtx context.Context, event *larkim.P2ChatDisbandedV1) error {
+			if event == nil || event.Event == nil {
+				return nil
+			}
+			return leaveGroup(evCtx, h, bot.scopeID(), derefStrPtr(event.Event.ChatId))
 		}).
 		OnP2CardActionTrigger(func(evCtx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
 			if bot != nil && !h.checkBot(bot.scope, bot) {

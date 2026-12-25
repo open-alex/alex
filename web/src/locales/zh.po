@@ -522,6 +522,15 @@ msgstr "{0}技能 · {1}"
 msgid "{0}改过"
 msgstr "{0}改过"
 
+#: src/pages/Groups.tsx
+msgid "{answered} 次"
+msgstr "{answered} 次"
+
+#. placeholder {0}: formatTokens(tokens)
+#: src/pages/Groups.tsx
+msgid "{answered} 次 · {0} token"
+msgstr "{answered} 次 · {0} token"
+
 #: src/components/models/modelUtils.ts
 msgid "{at}（{zone}）"
 msgstr "{at}（{zone}）"
@@ -757,6 +766,14 @@ msgstr "「渠道」页的主机器人没有连着。它连上以后，这个会
 #: src/pages/PermissionCard.tsx
 msgid "「自动」可能不问你就推送到当前仓库。"
 msgstr "「自动」可能不问你就推送到当前仓库。"
+
+#: src/pages/Groups.tsx
+msgid "@ 它就回答"
+msgstr "@ 它就回答"
+
+#: src/pages/Groups.tsx
+msgid "@ 它才回答，只查不改。发之前先在本机检查，没有把握的不进群，放到<0>等你</0>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
+msgstr "@ 它才回答，只查不改。发之前先在本机检查，没有把握的不进群，放到<0>等你</0>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
 
 #. placeholder {0}: m.CurrentRevisionNo
 #: src/pages/MissionsPage.tsx
@@ -1030,6 +1047,10 @@ msgstr "一共有 {0} 个文件放不回去"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "一次性令牌"
 msgstr "一次性令牌"
+
+#: src/pages/Groups.tsx
+msgid "一行一个"
+msgstr "一行一个"
 
 #: src/pages/ChannelsPage.tsx
 msgid "一键扫码接入"
@@ -1546,6 +1567,7 @@ msgstr "仅飞书本人私聊"
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/chat/chatUtils.ts
 #: src/components/models/modelUtils.ts
+#: src/pages/Groups.tsx
 msgid "今天"
 msgstr "今天"
 
@@ -1751,6 +1773,10 @@ msgstr "你希望我称呼你为「{0}」。"
 msgid "你平时怎么叫它。开了分类器后，说「派到 mbp 去做」就会去这台。有几个就用顿号隔开。"
 msgstr "你平时怎么叫它。开了分类器后，说「派到 mbp 去做」就会去这台。有几个就用顿号隔开。"
 
+#: src/pages/Groups.tsx
+msgid "你拉进去的"
+msgstr "你拉进去的"
+
 #: src/lib/routes.ts
 msgid "你指定的"
 msgstr "你指定的"
@@ -1800,6 +1826,15 @@ msgstr "你的目录里也改了同一处，这条对话已经和你的版本合
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "你的目录里也改过，改的不是同一处，会合到一起："
 msgstr "你的目录里也改过，改的不是同一处，会合到一起："
+
+#. placeholder {0}: saved.length
+#: src/pages/Groups.tsx
+msgid "你的网段 · {0} 个"
+msgstr "你的网段 · {0} 个"
+
+#: src/pages/Groups.tsx
+msgid "你的网段 · 没有登记"
+msgstr "你的网段 · 没有登记"
 
 #: src/components/OwnerList.tsx
 msgid "你的设备和 Alex 怎么跑的"
@@ -1998,6 +2033,10 @@ msgstr "保存档位"
 #: src/pages/KnowledgePage.tsx
 msgid "保存纠正"
 msgstr "保存纠正"
+
+#: src/pages/Groups.tsx
+msgid "保存网段"
+msgstr "保存网段"
 
 #: src/pages/KnowledgePage.tsx
 msgid "保存记忆"
@@ -2204,20 +2243,8 @@ msgid "先在目标机器停止 Alex Node 进程，再执行以下命令清理�
 msgstr "先在目标机器停止 Alex Node 进程，再执行以下命令清理本地目录："
 
 #: src/pages/ProfileEditor.tsx
-msgid "先存着，群里答疑开了才管用。"
-msgstr "先存着，群里答疑开了才管用。"
-
-#: src/pages/ProfileEditor.tsx
-msgid "先存着，群里答疑开了才管用。关着的时候，它不说代码、文件名和内部实现。"
-msgstr "先存着，群里答疑开了才管用。关着的时候，它不说代码、文件名和内部实现。"
-
-#: src/pages/ProfileEditor.tsx
-msgid "先存着，群里答疑开了才管用。可以不选，由 Alex 自己挑；选了就只用选中的。"
-msgstr "先存着，群里答疑开了才管用。可以不选，由 Alex 自己挑；选了就只用选中的。"
-
-#: src/pages/ProfileEditor.tsx
-msgid "先存着，群里答疑开了才管用。有人问、没人理的时候它接。"
-msgstr "先存着，群里答疑开了才管用。有人问、没人理的时候它接。"
+msgid "先存着。没人 @ 它也自己接，这一步还没做。"
+msgstr "先存着。没人 @ 它也自己接，这一步还没做。"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "先安装再配对"
@@ -2267,6 +2294,10 @@ msgstr "全部事项"
 #: src/components/models/ClassifierPanel.tsx
 msgid "全部停下"
 msgstr "全部停下"
+
+#: src/pages/Groups.tsx
+msgid "全部关掉"
+msgstr "全部关掉"
 
 #: src/pages/OverviewPage.tsx
 msgid "全部对话"
@@ -2318,9 +2349,25 @@ msgstr "共 {totalModels} 个模型"
 msgid "共享"
 msgstr "共享"
 
+#: src/pages/Groups.tsx
+msgid "关掉这 {open} 个群？"
+msgstr "关掉这 {open} 个群？"
+
+#: src/pages/Groups.tsx
+msgid "关掉这个群"
+msgstr "关掉这个群"
+
 #: src/pages/ProfileSources.tsx
 msgid "关注"
 msgstr "关注"
+
+#: src/pages/Groups.tsx
+msgid "关着"
+msgstr "关着"
+
+#: src/pages/ProfileEditor.tsx
+msgid "关着的时候，它在群里不说代码、文件名和内部实现。"
+msgstr "关着的时候，它在群里不说代码、文件名和内部实现。"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "关系图"
@@ -2998,6 +3045,10 @@ msgstr "原设备"
 msgid "去「渠道」页"
 msgstr "去「渠道」页"
 
+#: src/pages/Groups.tsx
+msgid "去开分类器"
+msgstr "去开分类器"
+
 #: src/pages/ProfileBot.tsx
 msgid "去扫码"
 msgstr "去扫码"
@@ -3097,6 +3148,7 @@ msgstr "取回"
 #: src/pages/AutomationsPage.tsx
 #: src/pages/CapabilityList.tsx
 #: src/pages/ChannelsPage.tsx
+#: src/pages/Groups.tsx
 #: src/pages/InstructionCard.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -3198,8 +3250,8 @@ msgid "只管接下来这一句派的事。新开的对话以后都用它，「�
 msgstr "只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外"
 
 #: src/pages/ProfileEditor.tsx
-msgid "只能从你已经允许的里面选。每个标清是只查，还是会改东西。"
-msgstr "只能从你已经允许的里面选。每个标清是只查，还是会改东西。"
+msgid "只能从你已经允许的里面选。在群里只用得上标成只查的。"
+msgstr "只能从你已经允许的里面选。在群里只用得上标成只查的。"
 
 #: src/pages/SkillCard.tsx
 msgid "只能用纯文字的技能"
@@ -3315,6 +3367,10 @@ msgstr "各设备安装与熔断状态"
 #: src/pages/ProjectRepositories.tsx
 msgid "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
 msgstr "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
+
+#: src/pages/Groups.tsx
+msgid "同事拉进去的"
+msgstr "同事拉进去的"
 
 #: src/pages/KnowledgePage.tsx
 msgid "同意对外"
@@ -3647,7 +3703,7 @@ msgstr "在副本里改，看过再放回这个目录"
 msgid "在原对话中执行"
 msgstr "在原对话中执行"
 
-#: src/pages/FeishuAccess.tsx
+#: src/pages/Groups.tsx
 msgid "在哪些群里回答"
 msgstr "在哪些群里回答"
 
@@ -3719,6 +3775,10 @@ msgstr "在线设备"
 #: src/shell/Shell.tsx
 msgid "在线设备 {0}/{1}"
 msgstr "在线设备 {0}/{1}"
+
+#: src/pages/ProfileEditor.tsx
+msgid "在群里回答时用。可以不选，由 Alex 自己挑；选了就只用选中的。"
+msgstr "在群里回答时用。可以不选，由 Alex 自己挑；选了就只用选中的。"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "在要接入的设备上运行命令，它会以独立可吊销凭证连接到 Alex。"
@@ -3879,12 +3939,20 @@ msgid "它在等你批准，现在说的要等你点过以后才送到…"
 msgstr "它在等你批准，现在说的要等你点过以后才送到…"
 
 #: src/pages/ProfileEditor.tsx
+msgid "它在群里只用得上这里选的，和标成「可对外」的知识。"
+msgstr "它在群里只用得上这里选的，和标成「可对外」的知识。"
+
+#: src/pages/ProfileEditor.tsx
 msgid "它是谁"
 msgstr "它是谁"
 
 #: src/components/OwnerAsk.tsx
 msgid "它正在接着做，这句先交不出去。等它再问你，或者到对话里说。"
 msgstr "它正在接着做，这句先交不出去。等它再问你，或者到对话里说。"
+
+#: src/pages/ProfileEditor.tsx
+msgid "它照这两栏判断该不该回答。进群时用这一栏介绍自己。"
+msgstr "它照这两栏判断该不该回答。进群时用这一栏介绍自己。"
 
 #: src/pages/FeishuAccess.tsx
 msgid "它答了你，这条提示就会消失。"
@@ -4517,10 +4585,6 @@ msgstr "已恢复原记录"
 msgid "已手动导入"
 msgstr "已手动导入"
 
-#: src/pages/FeishuAccess.tsx
-msgid "已打开，@ 它就会回答"
-msgstr "已打开，@ 它就会回答"
-
 #: src/components/chat/ToolRunSummaryBar.tsx
 msgid "已执行 {total} 次工具"
 msgstr "已执行 {total} 次工具"
@@ -4913,6 +4977,10 @@ msgstr "开始扫描"
 msgid "开始运行「{0}」"
 msgstr "开始运行「{0}」"
 
+#: src/pages/Groups.tsx
+msgid "开着"
+msgstr "开着"
+
 #: src/pages/AutomationsPage.tsx
 #: src/pages/OverviewPage.tsx
 #: src/shell/Shell.tsx
@@ -5270,6 +5338,7 @@ msgstr "手机扫码一键创建"
 msgid "手机扫码或点桌面直达按钮都可以，确认后本页自动进入下一步。"
 msgstr "手机扫码或点桌面直达按钮都可以，确认后本页自动进入下一步。"
 
+#: src/pages/Groups.tsx
 #: src/pages/OverviewPage.tsx
 msgid "打开"
 msgstr "打开"
@@ -5293,10 +5362,6 @@ msgstr "打开代码改动标签页"
 #: src/pages/KnowledgePage.tsx
 msgid "打开共用"
 msgstr "打开共用"
-
-#: src/pages/FeishuAccess.tsx
-msgid "打开后，群里别人的提问会在你本人的命令行环境里跑，隔离还没做好，先别给有外人的群打开。"
-msgstr "打开后，群里别人的提问会在你本人的命令行环境里跑，隔离还没做好，先别给有外人的群打开。"
 
 #: src/components/models/ExecSheet.tsx
 msgid "打开完整搜索目录"
@@ -6941,6 +7006,10 @@ msgstr "本次范围将替换之前的来源。仅选择本人独占的系统账
 msgid "本轮已结束"
 msgstr "本轮已结束"
 
+#: src/pages/Groups.tsx
+msgid "机器人停用着"
+msgstr "机器人停用着"
+
 #: src/pages/ChannelsPage.tsx
 msgid "机器人名称"
 msgstr "机器人名称"
@@ -6956,10 +7025,6 @@ msgstr "机器人已连上"
 #: src/pages/ChannelsPage.tsx
 msgid "机器人显示名称"
 msgstr "机器人显示名称"
-
-#: src/pages/ProfilesPage.tsx
-msgid "机器人进群后不会说话。你私聊哪个机器人，答话的都是你自己的 Alex：记得你的事，口气和规矩照它那份 profile。"
-msgstr "机器人进群后不会说话。你私聊哪个机器人，答话的都是你自己的 Alex：记得你的事，口气和规矩照它那份 profile。"
 
 #: src/pages/ProfilesPage.tsx
 msgid "机器人连不上"
@@ -7281,6 +7346,10 @@ msgstr "模型 (Model)"
 msgid "模型与执行器"
 msgstr "模型与执行器"
 
+#: src/pages/ProfileEditor.tsx
+msgid "模型只选了 Codex，它在群里看不到仓库。要看仓库，再选上一个 Claude 的模型。"
+msgstr "模型只选了 Codex，它在群里看不到仓库。要看仓库，再选上一个 Claude 的模型。"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "模型名"
 msgstr "模型名"
@@ -7323,7 +7392,6 @@ msgstr "正在交出去"
 msgid "正在使用"
 msgstr "正在使用"
 
-#: src/pages/FeishuAccess.tsx
 #: src/pages/SettingsPage.tsx
 msgid "正在保存…"
 msgstr "正在保存…"
@@ -7496,6 +7564,10 @@ msgstr "正在等"
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "正在等待输出…"
 msgstr "正在等待输出…"
+
+#: src/pages/Groups.tsx
+msgid "正在答的马上停下，之后 @ 它也不回，要一个一个再打开。以后新拉它进去的群不受影响。"
+msgstr "正在答的马上停下，之后 @ 它也不回，要一个一个再打开。以后新拉它进去的群不受影响。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "正在自动轮询"
@@ -7686,6 +7758,11 @@ msgstr "没做完就断了，可以接着说"
 msgid "没做成：{0}"
 msgstr "没做成：{0}"
 
+#. placeholder {0}: closeAll.error.message
+#: src/pages/Groups.tsx
+msgid "没关成：{0}"
+msgstr "没关成：{0}"
+
 #. placeholder {0}: deleteMut.error.message
 #: src/pages/AutomationsPage.tsx
 msgid "没删掉：{0}"
@@ -7695,7 +7772,7 @@ msgstr "没删掉：{0}"
 msgid "没发出"
 msgstr "没发出"
 
-#: src/pages/FeishuAccess.tsx
+#: src/pages/Groups.tsx
 msgid "没取到群名"
 msgstr "没取到群名"
 
@@ -7728,10 +7805,6 @@ msgstr "没填模型"
 msgid "没填账号"
 msgstr "没填账号"
 
-#: src/pages/FeishuAccess.tsx
-msgid "没打开，@ 它没有反应"
-msgstr "没打开，@ 它没有反应"
-
 #. placeholder {0}: files.length
 #: src/components/OwnerList.tsx
 msgid "没提交的文件 · {0}"
@@ -7748,6 +7821,11 @@ msgstr "没收到回音，以下面的清单为准"
 #: src/api/client.ts
 msgid "没收到回音，请看它还在不在等批准"
 msgstr "没收到回音，请看它还在不在等批准"
+
+#. placeholder {0}: turn.error.message
+#: src/pages/Groups.tsx
+msgid "没改成：{0}"
+msgstr "没改成：{0}"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "没放回去的改动也不要了"
@@ -7932,8 +8010,8 @@ msgstr "没读到它的模型列表，照样能用。Alex 会自己再试，也�
 msgid "没读到模型"
 msgstr "没读到模型"
 
-#. placeholder {0}: groups.error.message
-#: src/pages/FeishuAccess.tsx
+#. placeholder {0}: error.message
+#: src/pages/Groups.tsx
 msgid "没读到群列表：{0}"
 msgstr "没读到群列表：{0}"
 
@@ -8197,6 +8275,11 @@ msgstr "独立把关"
 msgid "现在"
 msgstr "现在"
 
+#. placeholder {0}: data.problem
+#: src/pages/Groups.tsx
+msgid "现在哪个群都不回答：{0}"
+msgstr "现在哪个群都不回答：{0}"
+
 #: src/pages/ProfileBot.tsx
 msgid "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
 msgstr "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
@@ -8421,6 +8504,10 @@ msgstr "看全部进度"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "看图"
 msgstr "看图"
+
+#: src/pages/ProfilesPage.tsx
+msgid "看它在哪些群里"
+msgstr "看它在哪些群里"
 
 #: src/pages/AutomationsPage.tsx
 msgid "看对话"
@@ -9074,12 +9161,8 @@ msgid "群里 @ 它时带上最近几条消息"
 msgstr "群里 @ 它时带上最近几条消息"
 
 #: src/pages/ProfileEditor.tsx
-msgid "群里答疑开了以后，它照这两栏判断该不该回答。"
-msgstr "群里答疑开了以后，它照这两栏判断该不该回答。"
-
-#: src/pages/ProfilesPage.tsx
-msgid "群里答疑还没开。"
-msgstr "群里答疑还没开。"
+msgid "群里照这些技能写的做法回答，附带的文件用不上。"
+msgstr "群里照这些技能写的做法回答，附带的文件用不上。"
 
 #: src/pages/KnowledgePage.tsx
 msgid "能不能对外"
@@ -9219,6 +9302,10 @@ msgstr "草稿"
 #: src/components/OwnerList.tsx
 msgid "草稿没有发出去，里面可能带出{0}。"
 msgstr "草稿没有发出去，里面可能带出{0}。"
+
+#: src/pages/Groups.tsx
+msgid "草稿里出现这些网段的地址，就不发到群里。连着的设备自己的地址，不登记也认得。"
+msgstr "草稿里出现这些网段的地址，就不发到群里。连着的设备自己的地址，不登记也认得。"
 
 #: src/pages/AppearanceCard.tsx
 msgid "菜单和按钮的字用浏览器的缩放来调。"
@@ -9641,6 +9728,10 @@ msgstr "读取知识文档"
 msgid "读取飞书历史"
 msgstr "读取飞书历史"
 
+#: src/pages/ProfilesPage.tsx
+msgid "谁把机器人拉进群都行，@ 它才回答，只用这份 profile 里选好的资料，只查不改。没有把握的留给你。"
+msgstr "谁把机器人拉进群都行，@ 它才回答，只用这份 profile 里选好的资料，只查不改。没有把握的留给你。"
+
 #: src/components/TriggerDrawer.tsx
 msgid "调度表达式"
 msgstr "调度表达式"
@@ -9858,6 +9949,7 @@ msgstr "近 {TOTAL_DAYS} 天暂无活动记录"
 msgid "近 30 天"
 msgstr "近 30 天"
 
+#: src/pages/Groups.tsx
 #: src/pages/TelemetryPage.tsx
 msgid "近 7 天"
 msgstr "近 7 天"
@@ -9949,10 +10041,6 @@ msgstr "还没有 profile"
 msgid "还没有事项。可以直接关联已有事项，原对话会一起显示。"
 msgstr "还没有事项。可以直接关联已有事项，原对话会一起显示。"
 
-#: src/pages/FeishuAccess.tsx
-msgid "还没有人在群里 @ 过它。"
-msgstr "还没有人在群里 @ 过它。"
-
 #: src/pages/ProfileEditor.tsx
 msgid "还没有仓库，先到<0>仓库</0>页找一遍。"
 msgstr "还没有仓库，先到<0>仓库</0>页找一遍。"
@@ -10016,6 +10104,10 @@ msgstr "还没有设备报来模型。"
 #: src/pages/ProfileEditor.tsx
 msgid "还没有资料，先到<0>知识库</0>里添。"
 msgstr "还没有资料，先到<0>知识库</0>里添。"
+
+#: src/pages/Groups.tsx
+msgid "还没有进过群。"
+msgstr "还没有进过群。"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "还没检查过"
@@ -10919,10 +11011,6 @@ msgstr "默认 ({defaultModel})"
 #: src/pages/ModelsPage.tsx
 msgid "默认 {0}"
 msgstr "默认 {0}"
-
-#: src/pages/FeishuAccess.tsx
-msgid "默认一个群都不回答。有人在群里 @ 过它，那个群就会列在这里。"
-msgstr "默认一个群都不回答。有人在群里 @ 过它，那个群就会列在这里。"
 
 #: src/pages/KnowledgePage.tsx
 msgid "默认仅本人可见，请勿填写凭据。"

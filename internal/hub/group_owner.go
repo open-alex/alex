@@ -216,6 +216,42 @@ func groupRoutes(h *Hub, mux *http.ServeMux) {
 			answerPage(w, out, err, say.T("这一条不在了，请刷新"))
 		})
 	}
+	handle("GET /api/v1/groups", func(r *http.Request) (any, error) {
+		v, err := viewGroups(r.Context(), h)
+		var bots []string
+		for _, g := range v.Groups {
+			if !slices.Contains(bots, g.bot) {
+				bots = append(bots, g.bot)
+			}
+		}
+		ctx := context.WithoutCancel(r.Context())
+		h.groups.aside(func() { // the page is told if one is called something else now
+			for _, bot := range bots {
+				nameGroups(ctx, h, bot, time.Minute)
+			}
+		})
+		return v, err
+	})
+	handle("POST /api/v1/groups/switch", func(r *http.Request) (any, error) {
+		var in struct {
+			Profile string `json:"profile_id"`
+			Chat    string `json:"chat_id"`
+			Open    bool   `json:"open"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			return nil, err
+		}
+		if err := switchGroups(r.Context(), h, in.Open, func(g groupView) bool { return g.Profile == in.Profile && g.Chat == in.Chat }); err != nil {
+			return nil, err
+		}
+		return viewGroups(r.Context(), h)
+	})
+	handle("POST /api/v1/groups/close-all", func(r *http.Request) (any, error) {
+		if err := switchGroups(r.Context(), h, false, func(g groupView) bool { return g.Open }); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		return viewGroups(r.Context(), h)
+	})
 	ok := map[string]bool{"ok": true}
 	// What he decided goes on although he closes the page.
 	handle("POST /api/v1/groups/asks/{id}/answer", func(r *http.Request) (any, error) {

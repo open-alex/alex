@@ -88,6 +88,8 @@ var doors = map[string]door{
 	"POST /api/v1/groups/asks/{ask}/dismiss":     {who: onlyTheOwner, say: groupsAreHis},
 	"POST /api/v1/groups/asks/{ask}/retry":       {who: onlyTheOwner, say: groupsAreHis},
 	"PUT /api/v1/groups/networks":                {who: onlyTheOwner, say: groupsAreHis},
+	"POST /api/v1/groups/switch":                 {who: onlyTheOwner, say: groupsAreHis},
+	"POST /api/v1/groups/close-all":              {who: onlyTheOwner, say: groupsAreHis},
 	"POST /api/v1/progress/seen":                 {who: onlyTheOwner},
 	"POST /api/v1/sessions/{session}/files":      {who: onlyTheOwner, say: say.Later("请在本人网页取文件")}, // it changes nothing, and says which files of an answer are there
 	"POST /api/v1/threads/{thread}/seen":         {who: onlyTheOwner, say: say.Later("只有本人看过才算看过")},

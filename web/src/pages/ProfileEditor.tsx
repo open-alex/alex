@@ -19,7 +19,7 @@ import { formatRelativeTime, harnessDisplayName } from "@/components/models/mode
 import { useAskBeforeLeaving } from "@/lib/leaving";
 import { ProfileBot } from "./ProfileBot";
 import { Picks, type Choice } from "./ProfilePicks";
-import { GroupsNotOpen, join, quote, useProfiles } from "./ProfilesPage";
+import { InGroups, join, quote, useProfiles } from "./ProfilesPage";
 
 const byId = (one: ProfileItem) => one.id;
 const byName = (one: ProfileItem) => one.name;
@@ -297,7 +297,7 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
       </header>
       <div inert={save.isPending} className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-4">
-          <GroupsNotOpen />
+          <InGroups />
           {(save.error || stale) && (
             <p role="alert" className="m-0 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-4 py-2.5 text-[12.5px] text-[var(--danger-fg)]">
               {save.error?.message ?? t`这份 profile 刚刚在别处改过。点「放弃」看最新的，再改一次。`}
@@ -309,7 +309,7 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
                 <CardHeader titleAs="h2" title={t`它是谁`} />
                 <CardContent className="flex flex-col gap-4">
                   <TextField label={t`名字`} hint={t`机器人在飞书里的名字和头像，扫码时再定，以后在飞书里改。`} maxLength={32} value={v.name} onChange={(e) => set({ name: e.target.value })} />
-                  <TextArea label={t`解决什么`} hint={t`群里答疑开了以后，它照这两栏判断该不该回答。`} minRows={2} maxRows={10} value={v.solves} onChange={(e) => set({ solves: e.target.value })} />
+                  <TextArea label={t`解决什么`} hint={t`它照这两栏判断该不该回答。进群时用这一栏介绍自己。`} minRows={2} maxRows={10} value={v.solves} onChange={(e) => set({ solves: e.target.value })} />
                   <TextArea label={t`不管什么`} minRows={2} maxRows={10} value={v.not_for} onChange={(e) => set({ not_for: e.target.value })} />
                 </CardContent>
               </Card>
@@ -320,19 +320,19 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
                   {styleWith.length > 0 && <p className={quiet}>{t`和${quote(styleWith)}共用，这里一改，对方也变。`}</p>}
                   <TextArea label={t`说话方式和规矩`} readOnly={!!styleFrom} minRows={3} maxRows={14} value={style.style} onChange={(e) => set({ style: e.target.value })} />
                   <Picks
-                    {...there.skills} title={t`技能`} hint={t`先存着，群里答疑开了才管用。`} picked={style.skills} readOnly={!!styleFrom} keyOf={(s) => s} nameOf={(s) => s}
+                    {...there.skills} title={t`技能`} hint={t`群里照这些技能写的做法回答，附带的文件用不上。`} picked={style.skills} readOnly={!!styleFrom} keyOf={(s) => s} nameOf={(s) => s}
                     nothing={<Trans>还没有技能，先到<Link href="/settings?section=skills">设置</Link>里添。</Trans>}
                     onChange={(skills) => set({ skills })}
                   />
                 </CardContent>
               </Card>
               <Card as="section" aria-label={t`能用什么`}>
-                <CardHeader titleAs="h2" title={t`能用什么`} description={t`先存着，群里答疑开了才管用。`} action={<Sharing label={t`工具和资料用谁的`} value={v.sources_of} shared={profile?.sources_with ?? []} others={others} onChange={(sources_of) => set({ sources_of })} />} />
+                <CardHeader titleAs="h2" title={t`能用什么`} description={t`它在群里只用得上这里选的，和标成「可对外」的知识。`} action={<Sharing label={t`工具和资料用谁的`} value={v.sources_of} shared={profile?.sources_with ?? []} others={others} onChange={(sources_of) => set({ sources_of })} />} />
                 <CardContent className="flex flex-col gap-5">
                   {sourcesFrom && <p className={quiet}>{t`保存以后和「${sourcesFrom.name}」用同一份，改哪边两边都变。`}</p>}
                   {sourcesWith.length > 0 && <p className={quiet}>{t`和${quote(sourcesWith)}共用，这里一改，对方也变。`}</p>}
                   <Picks
-                    {...there.tools} title={t({ message: "工具", context: "几个" })} hint={t`只能从你已经允许的里面选。每个标清是只查，还是会改东西。`}
+                    {...there.tools} title={t({ message: "工具", context: "几个" })} hint={t`只能从你已经允许的里面选。在群里只用得上标成只查的。`}
                     picked={sources.tools} readOnly={!!sourcesFrom} keyOf={toolKey} nameOf={toolName}
                     nothing={<Trans>还没有允许过的工具，先到<Link href="/settings?section=mcp">设置</Link>里接上服务。</Trans>}
                     stale={(one, now) => (!now ? t`已经不能用了` : now.digest !== one.digest ? t`服务改过它，去掉再选一次` : "")}
@@ -347,6 +347,7 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
                   />
                   <Picks
                     {...there.repos} title={t`仓库`} picked={sources.repos} readOnly={!!sourcesFrom} keyOf={byId} nameOf={byName}
+                    hint={sources.repos.length > 0 && v.models.length > 0 && v.models.every((m) => m.harness === "codex") ? t`模型只选了 Codex，它在群里看不到仓库。要看仓库，再选上一个 Claude 的模型。` : undefined}
                     nothing={<Trans>还没有仓库，先到<Link href="/repositories">仓库</Link>页找一遍。</Trans>}
                     onChange={(repos) => set({ repos })}
                   />
@@ -361,15 +362,15 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
               <Card as="section" aria-label={t`回答的时候`}>
                 <CardHeader titleAs="h2" title={t`回答的时候`} />
                 <CardContent className="flex flex-col gap-5">
-                  <Switch placement="end" size="sm" label={t`可以讲代码细节`} description={t`先存着，群里答疑开了才管用。关着的时候，它不说代码、文件名和内部实现。`} checked={v.code_details} onChange={(e) => set({ code_details: e.target.checked })} />
+                  <Switch placement="end" size="sm" label={t`可以讲代码细节`} description={t`关着的时候，它在群里不说代码、文件名和内部实现。`} checked={v.code_details} onChange={(e) => set({ code_details: e.target.checked })} />
                   <TextField
-                    label={t`多久没人回答就接`} hint={t`先存着，群里答疑开了才管用。有人问、没人理的时候它接。`} suffix={t`分钟`} type="number" inputMode="numeric" min={1} max={1440} fieldStyle={{ maxWidth: 220 }}
+                    label={t`多久没人回答就接`} hint={t`先存着。没人 @ 它也自己接，这一步还没做。`} suffix={t`分钟`} type="number" inputMode="numeric" min={1} max={1440} fieldStyle={{ maxWidth: 220 }}
                     error={wait ? undefined : t`填 1 到 1440`} value={Number.isNaN(v.wait_minutes) ? "" : v.wait_minutes} onChange={(e) => set({ wait_minutes: e.target.valueAsNumber })}
                   />
                 </CardContent>
               </Card>
               <Card as="section" aria-label={t`用谁来跑`}>
-                <CardHeader titleAs="h2" title={t`用谁来跑`} description={t`先存着，群里答疑开了才管用。可以不选，由 Alex 自己挑；选了就只用选中的。`} />
+                <CardHeader titleAs="h2" title={t`用谁来跑`} description={t`在群里回答时用。可以不选，由 Alex 自己挑；选了就只用选中的。`} />
                 <CardContent className="flex flex-col gap-5">
                   <Picks {...there.devices} title={t({ message: "设备", context: "导航" })} picked={v.devices} keyOf={byId} nameOf={byName} nothing={t`还没有设备。`} onChange={(devices) => set({ devices })} />
                   <Picks {...there.models} title={t({ message: "模型", context: "导航" })} picked={v.models} keyOf={modelKey} nameOf={modelName} nothing={t`还没有设备报来模型。`} onChange={(models) => set({ models })} />

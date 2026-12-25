@@ -84,7 +84,7 @@ func TestAQuestionMovesOnlyFromWhereItStands(t *testing.T) {
 	if gone, err := st.GetAsk(ctx, first.ID); err != nil || gone.State != domain.AskWithdrawn || gone.Question+gone.Draft != "" || len(gone.Found) != 0 {
 		t.Fatalf("%+v %v", gone, err)
 	}
-	if stopped, err := st.StopAsks(ctx, "b", "", "关了", now); err != nil || len(stopped) != 1 || stopped[0].ID != second.ID {
+	if stopped, err := st.StopAsks(ctx, "b", "", "关了", now, domain.AskWaiting, domain.AskWorking); err != nil || len(stopped) != 1 || stopped[0].ID != second.ID {
 		t.Fatalf("%+v %v", stopped, err)
 	}
 	if still, err := st.GetAsk(ctx, other.ID); err != nil || still.State != domain.AskWaiting {

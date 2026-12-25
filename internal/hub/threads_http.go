@@ -140,6 +140,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				"hears_now":           latestSess != nil && hearsNow(r.Context(), h, *latestSess),
 				"permission_mode":     conversationTier(r.Context(), h, th),
 			}
+			if err := notOfAGroup(r.Context(), h.store, tid); errors.Is(err, errOfAGroup) {
+				payload["read_only"] = err.Error()
+			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {
 					payload["coverage"] = report

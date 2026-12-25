@@ -1,39 +1,5 @@
-import { once } from "node:events";
-import { createServer } from "node:http";
-import { decider, useDecider } from "./decider.js";
 import { test, expect, capture } from "./fixture.js";
-
-const feishu = "/api/v1/channels/feishu/";
-
-/** 飞书的替身，机器人往群里说的话都收在 said 里。 */
-async function group(request) {
-  const said = [];
-  const mock = createServer(async (req, res) => {
-    let raw = "";
-    for await (const chunk of req) raw += chunk;
-    if (req.method === "POST") said.push(raw);
-    res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify(req.url.startsWith("/im/v1/chats") ? { items: [{ chat_id: "oc_ops", name: "发布值班" }] } : { messages: [] }));
-  }).listen(0, "127.0.0.1");
-  await once(mock, "listening");
-  const judge = await decider({}, undefined, {}, {}, [], ["住院"]);
-  await useDecider(request, judge);
-  const saved = await request.put(feishu + "config", {
-    data: { mode: "http", base_url: "http://127.0.0.1:" + mock.address().port, default_tier: "workhorse", display_name: "回归机器人", allowed_chat_ids: ["oc_ops"] },
-  });
-  expect(saved.ok()).toBeTruthy();
-  let n = 0;
-  return {
-    said,
-    asks: async (text) => {
-      const res = await request.post(feishu + "webhook", {
-        data: { chat_id: "oc_ops", chat_type: "group", sender_id: "ou_colleague", is_mention: true, msg_type: "text", message_id: "om_" + ++n, text },
-      });
-      expect(res.ok()).toBeTruthy();
-    },
-    close: () => { mock.closeAllConnections(); mock.close(); judge.close(); },
-  };
-}
+import { group } from "./groups.js";
 
 const waiting = async (request) => (await (await request.get("/api/v1/progress")).json()).owner.filter((it) => it.group_ask);
 const fits = async (page) =>

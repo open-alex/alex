@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
@@ -114,6 +115,24 @@ func TestTheOwnerSettlesWhatTheBotWasNotSureOf(t *testing.T) {
 		t.Fatalf("it goes on from what was held back: %+v", q)
 	}
 	g.quiet()
+}
+
+// Others may see that there is something, and that is all.
+func TestOnlyTheOwnerReadsWhatWasHeldBack(t *testing.T) {
+	g := newGroupTown(t, func(protocol.OutsiderParams) protocol.OutsiderResult {
+		return protocol.OutsiderResult{Text: "秦悠住院了"}
+	})
+	addTestCollaborator(t, g.h)
+	g.comesTo(g.ask(saying{text: "这个找谁"}), domain.AskUnsure)
+	for _, who := range []func(*http.Request){asPrincipal("ops", "ops-token"), asPrincipal("watcher", "watch-token")} {
+		w := webCall(t, g.h, "GET", "/api/v1/progress", nil, who)
+		if w.Code != 200 || strings.Contains(w.Body.String(), "住院") || strings.Contains(w.Body.String(), "这个找谁") || !strings.Contains(w.Body.String(), "在群里有一问等你看") {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	if len(g.forOwner()) != 1 {
+		t.Fatal("he does not see it himself")
+	}
 }
 
 func (g *groupTown) lastQuestion() protocol.OutsiderParams {

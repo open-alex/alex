@@ -122,8 +122,12 @@ func hearGroup(ctx context.Context, h *Hub, main domain.FeishuConfig, ev FeishuI
 
 // nameGroups asks Feishu what the groups of a bot are called now.
 func nameGroups(ctx context.Context, h *Hub, bot string, maxAge time.Duration) {
-	if err := h.store.NameGroups(ctx, bot, feishuGroupNames(ctx, h, bot, maxAge)); err != nil {
+	news, err := h.store.NameGroups(ctx, bot, feishuGroupNames(ctx, h, bot, maxAge))
+	if err != nil {
 		feishuLog("群名没存下来: %v", err)
+	}
+	if news {
+		h.bus.Publish("group.updated", nil)
 	}
 }
 
@@ -329,8 +333,11 @@ func answerGroup(ctx context.Context, h *Hub, j *groupJob) {
 	switch {
 	case ctx.Err() != nil:
 		return
-	case isFeishuPermDeniedError(err):
-		a.State, a.Why = domain.AskStopped, say.T("飞书不让它在这个群里说话了，多半是已经不在群里。")
+	case notInThatGroup(err): // and nobody said so
+		if err := leaveGroup(context.WithoutCancel(ctx), h, a.Bot, a.ChatID); err != nil {
+			feishuLog("不在群 %s 里了，没收拾干净: %v", a.ChatID, err)
+		}
+		return
 	case err != nil:
 		mark = FeishuReactionFailed
 		a.State, a.Why, a.Draft = domain.AskFailed, say.T("答案没有送到群里：%s", err.Error()), scrub(v.Draft)
