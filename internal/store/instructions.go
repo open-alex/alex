@@ -46,13 +46,15 @@ func (s *Store) migrateInstructions(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create instructions: %w", err)
 	}
-	var present int
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM pragma_table_info('instructions') WHERE name='project_id'").Scan(&present); err != nil {
-		return err
-	}
-	if present == 0 {
-		if _, err = tx.ExecContext(ctx, "ALTER TABLE instructions ADD COLUMN project_id TEXT NOT NULL DEFAULT ''"); err != nil {
+	for _, col := range []string{"project_id", "files"} { // files: what the turn changed
+		var present int
+		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM pragma_table_info('instructions') WHERE name=?", col).Scan(&present); err != nil {
 			return err
+		}
+		if present == 0 {
+			if _, err = tx.ExecContext(ctx, "ALTER TABLE instructions ADD COLUMN "+col+" TEXT NOT NULL DEFAULT ''"); err != nil {
+				return err
+			}
 		}
 	}
 	// Keep the old snapshot available for downgrade. Never read from it
