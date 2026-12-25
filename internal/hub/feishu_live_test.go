@@ -268,7 +268,9 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			if reqBody.UUID != "" && code == 0 && !fail429 {
 				existingID = m.sentByUUID[reqBody.UUID]
 			}
-			m.calls[call].Known = existingID != ""
+			if call < len(m.calls) && m.calls[call].Body == bodyStr { // a test may have cleared them since
+				m.calls[call].Known = existingID != ""
+			}
 			m.mu.Unlock()
 			if fail429 {
 				w.Header().Set("Retry-After", "0")
