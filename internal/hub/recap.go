@@ -25,6 +25,7 @@ const (
 // the owner asks in passing.
 const recapNote = "回答他时像一个知情的同事在汇报，不要逐条念标题。先说清算的是哪几天、到几点。" +
 	"按事情说，几条记录是同一件事就并成一件：做了什么，结果是什么；停了、失败或没做完的说停在哪、为什么；also_still_running 是更早开始、现在还在做的，提一句；还在等他的单独放最后。闲聊一句带过，不算一件事。" +
+	"same_matter 是同一件事的另外几条对话，并进这一件说，里面有失败或等他的也要说到。" +
 	"每件编号，用 link 做成 Markdown 链接，他会接着问「第二个」，那时用 thread_id 取那条的经过再答。" +
 	"last_answer 只是摘录，这里没有的不要猜。others_said 是别人在那里说的，不是他说的。他说的是哪段时间，按最可能的算；确实两种都说得通才问他。"
 
@@ -67,9 +68,9 @@ func moment(text string, end bool) (time.Time, error) {
 	return t, nil
 }
 
-// recapped is one matter within a period: a conversation, a goal with all the
-// conversations about it, or all the runs of a scheduled task.
+// recapped is one matter within a period: a conversation, or all those of a topic.
 type recapped struct {
+	topic           *store.Topic
 	thread          domain.Thread // the one something was said in last
 	chat            domain.Chat
 	asked, last     string // the first and the last the owner said
@@ -79,9 +80,14 @@ type recapped struct {
 	answer, notice  string // the last answer, and what Alex noted after it
 	half            bool
 	from, to        time.Time
-	threads         []domain.ThreadID
+	threads         []recappedThread
 	external        bool // from a group
 	question, small bool // begun with a look back, or with small talk
+}
+
+type recappedThread struct {
+	domain.Thread
+	answer string // the last
 }
 
 // threadList tells what was going on in a period, or in one conversation.
@@ -139,7 +145,9 @@ func threadList(ctx context.Context, h *Hub, asking domain.Thread, args listArgs
 		var rows []map[string]any
 		for _, it := range items {
 			if it.Thread == asking.ID || len(rows) == 10 || slices.ContainsFunc(matters, func(m recapped) bool {
-				return it.Mission != "" && m.thread.MissionID == it.Mission || slices.Contains(m.threads, it.Thread)
+				return slices.ContainsFunc(m.threads, func(th recappedThread) bool {
+					return th.ID == it.Thread || it.Mission != "" && th.MissionID == it.Mission
+				})
 			}) {
 				continue
 			}
@@ -220,8 +228,12 @@ func recap(ctx context.Context, h *Hub, asking domain.Thread, from, to time.Time
 	if err != nil {
 		return nil, 0, err
 	}
+	topics, err := topicsOf(ctx, h, ids...)
+	if err != nil {
+		return nil, 0, err
+	}
 	chats := map[domain.ChatID]domain.Chat{}
-	by := map[string]*recapped{}
+	by := map[domain.ThreadID]*recapped{}
 	gone := map[domain.ThreadID]*skipped{}
 	for _, l := range lines {
 		th, known := threads[l.ThreadID]
@@ -244,17 +256,21 @@ func recap(ctx context.Context, h *Hub, asking domain.Thread, from, to time.Time
 			}
 			chats[th.ChatID] = chat
 		}
-		key := cmp.Or(string(th.MissionID), string(th.ID))
-		if chat.Channel == "trigger" && th.MissionID == "" {
-			key = string(chat.ID)
+		key, topic := th.ID, topics[th.ID]
+		if topic != nil {
+			key = topic.ID
 		}
 		m := by[key]
 		if m == nil {
-			m = &recapped{from: l.At}
+			m = &recapped{topic: topic, from: l.At}
 			by[key] = m
 		}
-		if !slices.Contains(m.threads, th.ID) {
-			m.threads = append(m.threads, th.ID)
+		at := slices.IndexFunc(m.threads, func(one recappedThread) bool { return one.ID == th.ID })
+		if at < 0 {
+			m.threads, at = append(m.threads, recappedThread{Thread: th}), len(m.threads)
+		}
+		if l.Kind == "assistant" {
+			m.threads[at].answer = l.Text
 		}
 		m.thread, m.chat, m.to = th, chat, l.At
 		m.external = m.external || domain.IsExternalTrustDomain(chat.TrustDomain)
@@ -332,6 +348,23 @@ func (m recapped) row(ctx context.Context, h *Hub, state map[string]map[string]s
 		if tr, err := h.store.GetTrigger(ctx, domain.TriggerID(strings.TrimPrefix(m.chat.ExternalChatID, "trigger:"))); err == nil && tr.Name != "" {
 			title = tr.Name
 		}
+	} else if m.topic != nil {
+		if mid != "" {
+			r["goal"] = title
+		}
+		title = m.topic.Title
+	}
+	var rest []map[string]any
+	for _, th := range m.threads {
+		if th.ID == m.thread.ID || m.chat.Channel == "trigger" && th.ChatID == m.chat.ID { // the runs are only counted
+			continue
+		}
+		other := map[string]any{"thread_id": th.ID, "title": plainLabel(cleanThreadTitle(th.Title), 48), "last_answer": headAndTail(th.answer, size/5)}
+		other["state"], _ = howFar(th.Thread, state)
+		rest = append(rest, other)
+	}
+	if rest != nil {
+		r["same_matter"] = rest[max(0, len(rest)-5):]
 	}
 	if at := link(m.thread.ID, mid); at != "" {
 		r["link"] = at
@@ -373,7 +406,7 @@ func (m recapped) row(ctx context.Context, h *Hub, state map[string]map[string]s
 	if sess, err := h.store.GetLatestSessionByThread(ctx, m.thread.ID); err == nil {
 		r["device"] = nameOfDevice(ctx, h, sess.NodeID)
 	}
-	is, detail := m.standing(state)
+	is, detail := howFar(m.thread, state)
 	for key, text := range map[string]string{"state": is, "detail": detail} {
 		if text != "" {
 			r[key] = text
@@ -388,12 +421,12 @@ func (m recapped) row(ctx context.Context, h *Hub, state map[string]map[string]s
 	return r
 }
 
-// standing says how far a matter has come by now.
-func (m recapped) standing(state map[string]map[string]string) (is, detail string) {
-	if at := state[cmp.Or(string(m.thread.MissionID), string(m.thread.ID))]; at != nil || m.thread.MissionID != "" {
+// howFar says how far a conversation has come by now.
+func howFar(th domain.Thread, state map[string]map[string]string) (is, detail string) {
+	if at := state[cmp.Or(string(th.MissionID), string(th.ID))]; at != nil || th.MissionID != "" {
 		return at["state"], at["detail"]
 	}
-	return map[string]string{"completed": "回答完了", "failed": "失败", "interrupted": "他停掉的", "running": "正在做", "starting": "正在做", "queued": "正在做"}[m.thread.Status], ""
+	return map[string]string{"completed": "回答完了", "failed": "失败", "interrupted": "他停掉的", "running": "正在做", "starting": "正在做", "queued": "正在做"}[th.Status], ""
 }
 
 // whyEnded says in words why a conversation is not at work and not done either.

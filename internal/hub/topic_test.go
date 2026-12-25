@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
@@ -249,5 +250,69 @@ func TestWhatIsHandedOverIsNotOneMatter(t *testing.T) {
 	topics, err := topicsOf(t.Context(), d.h, begun...)
 	if err != nil || len(topics) != 0 {
 		t.Fatalf("%+v %v", topics, err)
+	}
+}
+
+// A look back tells of a matter once, with what came of each of its conversations.
+func TestLookingBackGoesByMatters(t *testing.T) {
+	h, mac := ownerDesk(t)
+	today := map[string]any{"from": h.now().Local().Format(time.DateOnly)}
+	a := chat(t, h, "整理手册", withCC(nil)).ThreadID
+	mac.answers(mac.dispatched(1), "手册整理好了，差两个电话。")
+	b := opened(t, h, mac, 2, "核对联系人", a)
+	opened(t, h, mac, 3, "写周报", "")
+	tr := scheduled(t, h, "interval", "1h")
+	for i := range 2 {
+		pressed(t, h, tr.ID)
+		mac.answers(mac.dispatched(4+i), "服务都正常。")
+	}
+	if got := topicsInList(t, h, ""); !strings.Contains(got, "·2) 写周报 ") || strings.Count(got, "·2)") != 4 {
+		t.Fatal(got)
+	}
+	asked := chat(t, h, "随便问问", withCC(nil))
+	cmd := mac.dispatched(6)
+	_, rows := looksBack(t, h, cmd, today)
+	if len(rows) != 3 {
+		t.Fatalf("%v", rows)
+	}
+	book := matter(t, rows, "整理手册")
+	if others, _ := json.Marshal(book["same_matter"]); book["thread_id"] != string(b) || !strings.Contains(string(others), string(a)) || !strings.Contains(string(others), "差两个电话") || !strings.Contains(string(others), "回答完了") {
+		t.Fatalf("%v", book)
+	}
+	if runs := matter(t, rows, "巡检"); !strings.Contains(runs["scheduled"].(string), "跑了 2 次") || runs["same_matter"] != nil {
+		t.Fatalf("%v", runs)
+	}
+	list, _ := h.store.ListThreads(t.Context(), 20)
+	run := list[slices.IndexFunc(list, func(th domain.Thread) bool { return strings.Contains(th.Title, "巡检") })].ID
+	merged := puts(t, h, "POST", "topics/"+string(a)+"/merge", map[string]any{"into": run})
+	if _, rows = looksBack(t, h, cmd, today); len(rows) != 2 {
+		t.Fatalf("%v", rows)
+	}
+	if others, _ := matter(t, rows, "巡检")["same_matter"].([]any); len(others) != 2 { // not the other run
+		t.Fatalf("%v", rows)
+	}
+	puts(t, h, "POST", "topics/changes/"+merged.Change+"/undo", nil)
+	puts(t, h, "DELETE", "threads/"+string(b)+"/topic", nil)
+	if _, rows = looksBack(t, h, cmd, today); len(rows) != 4 || matter(t, rows, "整理手册")["same_matter"] != nil {
+		t.Fatalf("%v", rows)
+	}
+	mac.answers(cmd, "好。")
+
+	// A new conversation still hears how each of the others stands.
+	puts(t, h, "PUT", "threads/"+string(b)+"/topic", map[string]any{"with": a})
+	heard := lately(t.Context(), h, mustThread(t, h, asked.ThreadID), latelyLimit)
+	for _, want := range []string{"整理手册」 回答完了：手册整理好了，差两个电话。（thread_id " + string(a), "核对联系人」 回答完了：核对联系人，好了。（thread_id " + string(b)} {
+		if !strings.Contains(heard, want) {
+			t.Fatalf("no %q in\n%s", want, heard)
+		}
+	}
+
+	// The goal is named beside the matter.
+	if ok, err := h.store.LinkMissionThread(t.Context(), addMission(t, h, "换届交接"), b); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	chat(t, h, "再问问", withCC(nil))
+	if _, rows = looksBack(t, h, mac.dispatched(7), today); matter(t, rows, "整理手册")["goal"] != "换届交接" {
+		t.Fatalf("%v", rows)
 	}
 }
