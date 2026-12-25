@@ -555,7 +555,7 @@ func TestWhatHeSaidBeforeTheChangeCounts(t *testing.T) {
 			t.Fatalf("那条对话还没改过什么：%q", got)
 		}
 		u.Threads = append(u.Threads, other.ID) // now it has
-		saidFirst(t.Context(), s.h, u, "", domain.Session{ThreadID: other.ID})
+		saidFirst(t.Context(), s.h, u, "", "", domain.Session{ThreadID: other.ID})
 		if got := words(); !slices.Contains(got, showFirst) {
 			t.Fatalf("它先说的话也算：%q", got)
 		}
@@ -574,7 +574,7 @@ func TestWhatHeSaidBeforeTheChangeCounts(t *testing.T) {
 		}
 		chat("说点别的", wordsBefore)
 		u := &store.Uncommitted{Threads: []domain.ThreadID{tid}}
-		saidFirst(t.Context(), s.h, u, "", domain.Session{ThreadID: tid})
+		saidFirst(t.Context(), s.h, u, "", "", domain.Session{ThreadID: tid})
 		read := func() (n int, lost bool) {
 			words, _, err := saidOfCommit(t.Context(), s.h, u)
 			if err != nil {

@@ -38,6 +38,10 @@ func books(t *testing.T) (*copyRig, SendResult) {
 	again, _ := r.say("用例也补一个", map[string]any{"thread_id": string(res.ThreadID)})
 	r.ends(again)
 	r.calls(res, http.MethodPost, "merge", nil, http.StatusOK, "放回去了 2 个文件")
+	all, err := r.h.store.OwnersWords(t.Context(), theOwner, map[domain.ThreadID]domain.MessageID{res.ThreadID: ""})
+	if u := r.record(res).Uncommitted; err != nil || len(all) != 2 || u == nil || u.Said != all[0].ID {
+		t.Fatalf("it is not known what it began with: %+v %+v %v", all, u, err)
+	}
 	return r, res
 }
 

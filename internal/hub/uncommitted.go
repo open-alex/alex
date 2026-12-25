@@ -237,7 +237,7 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		u.Threads = append(slices.DeleteFunc(slices.Clone(u.Threads), func(id domain.ThreadID) bool { return id == th.ID }), th.ID)
 		u.Revision, u.Permission = m.CurrentRevisionNo, least(u.Permission, sess.PermissionMode)
 		u.Title = title
-		saidFirst(ctx, h, u, command, sess)
+		saidFirst(ctx, h, u, command, outcome, sess)
 		if u.Hold != store.HoldAsk { // that has not been answered
 			u.Hold, u.Why = "", ""
 		}
@@ -283,7 +283,7 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 
 // saidFirst notes the words that a change began with, and from where on he may have
 // said something about it in a conversation that has just changed something.
-func saidFirst(ctx context.Context, h *Hub, u *store.Uncommitted, command string, sess domain.Session) {
+func saidFirst(ctx context.Context, h *Hub, u *store.Uncommitted, command, outcome string, sess domain.Session) {
 	turn, _ := h.store.BegunWith(ctx, command, sess.ID)
 	if turn == "" { // a step of a goal, say
 		last, _ := h.store.LastSaid(ctx, []domain.ThreadID{sess.ThreadID})
@@ -296,6 +296,12 @@ func saidFirst(ctx context.Context, h *Hub, u *store.Uncommitted, command string
 				u.Past = map[domain.ThreadID]domain.MessageID{}
 			}
 			u.Past[sess.ThreadID] = before
+		}
+	}
+	if outcome == "put back" { // it was made in one of the turns before that
+		since := map[domain.ThreadID]domain.MessageID{sess.ThreadID: u.Past[sess.ThreadID]}
+		if words, err := h.store.OwnersWords(ctx, theOwner, since); err == nil && len(words) > 0 {
+			turn = words[0].ID
 		}
 	}
 	u.Said = cmp.Or(u.Said, turn)
@@ -734,7 +740,7 @@ func seeAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 			u.Threads = append(u.Threads, turn.ThreadID)
 		}
 		u.Revision, u.Permission, u.Title = m.CurrentRevisionNo, least(u.Permission, turn.PermissionMode), ""
-		saidFirst(ctx, h, u, "", turn)
+		saidFirst(ctx, h, u, "", "", turn)
 	}
 	more := was == nil || !slices.Equal(u.Files, was.Files)
 	if made {
