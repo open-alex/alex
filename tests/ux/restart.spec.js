@@ -128,6 +128,7 @@ test("飞书私聊跨三次冷启动仍复用同一线程、会话和原生 Code
 // Inspect the last argument received by the real Claude adapter's offline peer.
 // Only synthetic data is used. Do not log prompts or use a live subscription.
 test("从设置启用本机档案，重启后切换到 Claude Code 追问，关闭后不再传入", async ({ page }) => {
+  test.setTimeout(60_000); // begins the program twice, with several turns each time
   const binary = resolve(process.env.UX_BIN || "./bin/alex");
   const home = await mkdtemp(join(tmpdir(), "alex-web-profile-"));
   const opts = { cwd: home, env: { PATH: home + ":/usr/bin:/bin", HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home } };
