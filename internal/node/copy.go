@@ -86,8 +86,8 @@ func newCopy(ctx context.Context, root, dir string) error {
 
 // later is what a copy would begin with if it was made now.
 type later struct {
-	start, tree, head string
-	files             bool // some of them are not as the copy has them
+	start, head string
+	files       bool // some of them are not as the copy has them
 }
 
 // newer tells whether a copy in which the conversation has nothing of its own is behind
@@ -105,6 +105,17 @@ func (rec WorktreeRecord) newer(ctx context.Context, s *standing) (_ *later, err
 	if branch, _ := own.run(ctx, "symbolic-ref", "-q", "HEAD"); branch != "" { // it would move along
 		return nil, nil
 	}
+	itsGit, err := own.run(ctx, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return nil, err
+	}
+	index := filepath.Join(itsGit, "index")
+	if info, err := os.Lstat(index); err != nil || !info.Mode().IsRegular() { // Git writes to where a link leads, and an executor can make one
+		return nil, err
+	}
+	if _, err := os.Lstat(index + ".lock"); err == nil { // from one that was stopped
+		return nil, nil
+	}
 	to := &later{head: gitDir{root: rec.RepoRoot}.head(ctx)}
 	if to.head == "" {
 		return nil, nil
@@ -115,10 +126,10 @@ func (rec WorktreeRecord) newer(ctx context.Context, s *standing) (_ *later, err
 	}
 	defer done()
 	changes, err := s.own.changed(ctx, s.tree, tree)
-	if err != nil || len(changes) == 0 && own.head(ctx) == to.head || slices.ContainsFunc(changes, s.keeps) {
+	if err != nil || len(changes) == 0 && len(s.pieces) == 0 && own.head(ctx) == to.head || slices.ContainsFunc(changes, s.keeps) {
 		return nil, err
 	}
-	to.tree, to.files = tree, len(changes) > 0
+	to.files = len(changes) > 0
 	to.start, err = g.commit(ctx, tree, exactCopy, to.head)
 	return to, err
 }
@@ -134,8 +145,9 @@ func (s *standing) keeps(c Change) bool {
 }
 
 // catchUp has the copy begin anew, in the same place: a program of a turn before may
-// still run there, and what Git is told to ignore stays. If it fails halfway, the next
-// turn finds what has come to the copy to be as the owner has it, and goes on.
+// still run there, and what Git is told to ignore stays. What is there besides, as he has
+// other rules now for what is ignored, is the work of the conversation. If it fails halfway,
+// the next turn finds what has come to the copy to be as the owner has it, and goes on.
 func (rec WorktreeRecord) catchUp(ctx context.Context, s *standing, to *later) error {
 	if err := s.own.uncommit(ctx, s.tree, to.start); err != nil {
 		return err
@@ -146,10 +158,11 @@ func (rec WorktreeRecord) catchUp(ctx context.Context, s *standing, to *later) e
 	if _, err := (gitDir{root: rec.RepoRoot}).run(ctx, "update-ref", refOfCopy(rec.WorktreePath), to.start); err != nil {
 		return err
 	}
-	return begun(ctx, lookAt(ctx, rec.RepoRoot).dir(rec.WorktreePath), to.tree, to.start, exactCopy)
+	_, err := lookAt(ctx, rec.RepoRoot).dir(rec.WorktreePath).learns(ctx, to.start, exactCopy)
+	return err
 }
 
-const tellNewer = "\n[副本换新了] 你在这份副本里没有改过东西，用户的目录后来又变了，所以副本刚换成了那边现在的样子。你之前读到的内容可能已经过时，先看文件现在的样子，再回答或者改。"
+const tellNewer = "\n[副本换新了] 用户的目录后来又变了，而这份副本里没有还没放回去的改动，所以刚换成了那边现在的样子。你之前读到的内容可能已经过时，先看文件现在的样子，再回答或者改。"
 
 // whole is all of a checkout as it is right now: its tree, and an index with it that
 // is not the owner's.
@@ -207,39 +220,46 @@ const (
 // that it was to hold, as with two names that are one file here, then what it
 // holds is the start: the conversation has not changed the rest.
 func begun(ctx context.Context, own gitDir, tree, start, message string) error {
-	index, err := own.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
+	here, err := own.learns(ctx, start, message)
+	if err != nil || here == tree {
 		return err
 	}
-	tmp, err := os.MkdirTemp("", "alex-copy-*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	own.index = filepath.Join(tmp, "index")
-	if err := copyIndex(index, own.index); err != nil {
-		return err
-	}
-	here, err := own.since(ctx, start, start, "")
-	if err != nil {
-		return err
-	}
-	if message == exactCopy {
-		known, err := own.known(ctx)
-		if err == nil {
-			err = copyIndex(own.index, known)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	if here.tree == tree {
-		return nil
-	}
-	if start, err = own.commit(ctx, here.tree, message, own.head(ctx)); err == nil {
+	if start, err = own.commit(ctx, here, message, own.head(ctx)); err == nil {
 		_, err = own.run(ctx, "update-ref", refOfCopy(own.root), start)
 	}
 	return err
+}
+
+// learns has the index that goes with a copy read its files once, and tells what tree
+// they are.
+func (g gitDir) learns(ctx context.Context, start, message string) (tree string, err error) {
+	index, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return "", err
+	}
+	tmp, err := os.MkdirTemp("", "alex-copy-*")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	g.index = filepath.Join(tmp, "index")
+	if err := copyIndex(index, g.index); err != nil {
+		return "", err
+	}
+	here, err := g.since(ctx, start, start, "")
+	if err != nil {
+		return "", err
+	}
+	if message == exactCopy {
+		known, err := g.known(ctx)
+		if err == nil {
+			err = copyIndex(g.index, known)
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return here.tree, nil
 }
 
 // ruled tells whether the repository has rules for files that are in none of them, or

@@ -89,6 +89,7 @@ func TestWhichCopyKeepsUp(t *testing.T) {
 		"it has a branch there":                  {first: "git checkout -q -b its", his: goesOn, want: "口径一\n"},
 		"Git does not tell of what is in place":  {first: "mkdir out; echo mine > out/x", his: goesOn + "; mkdir out; echo his > out/x; git add -f out/x", want: "口径一\n"},
 		"a file where it has a directory of its": {first: "mkdir out; echo mine > out/x", his: goesOn + "; echo '*' > .gitignore; echo his > out; git add -f out", want: "口径一\n"},
+		"a Git was stopped there":                {first: "touch $(git rev-parse --git-dir)/index.lock", his: goesOn, want: "口径一\n"},
 		"he is in the middle of a merge":         {first: "true", his: "git checkout -q -b other HEAD~1; git commit -q --allow-empty -m other; git merge -q --no-commit --no-ff -s ours @{-1}", want: "口径零\n", told: true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -162,6 +163,42 @@ func TestCopyThatWasCutOffKeepsUp(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(r.repo, "seen")); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// All of it had come when the device went, and only the first of the two is his to see:
+// what he has not committed is not in the copy's Git either.
+func TestCopyThatWasCutOffAtTheEnd(t *testing.T) {
+	t.Parallel()
+	r, _, ear := newCopyRig(t)
+	put(t, r.repo, "账单.md", "一\n二\n三\n四\n五\n六\n七\n")
+	r.turn("true", auto)
+	put(t, r.repo, "账单.md", "一\n二\n三\n四\n五\n六\n七七\n")
+	put(t, r.own(), "账单.md", "一\n二\n三\n四\n五\n六\n七七\n")
+	r.turn("true", resumed)
+	ear.wants(t, r.own(), "你在一份副本里")
+	put(t, r.repo, "账单.md", "一\n二\n三\n四\n五\n六\n七七七\n")
+	r.turn("sed -i.b s/一/壹/ 账单.md; rm 账单.md.b", resumed)
+	ear.wants(t, r.own(), newer)
+	r.wantBack("账单.md")
+	r.wantText("账单.md", "壹\n二\n三\n四\n五\n六\n七七七\n")
+}
+
+// He no longer has Git ignore what the conversation has made. It is its work then, and
+// goes back, or he is asked before it goes.
+func TestCopyThatKeepsUpWithWhatIsIgnored(t *testing.T) {
+	t.Parallel()
+	r, _, ear := newCopyRig(t)
+	put(t, r.repo, ".gitignore", "out/\n")
+	r.turn("mkdir out; echo work > out/report.md", auto)
+	put(t, r.repo, ".gitignore", "other/\n")
+	r.turn("true", resumed)
+	ear.wants(t, r.own(), newer)
+	r.wantFiles("added out/report.md +1 -0")
+	if _, refused := r.calls(protocol.MethodDropCopy, protocol.TurnUndoRequest{}); !strings.Contains(refused, "out/report.md") {
+		t.Fatalf("goes without a word: %q", refused)
+	}
+	r.wantBack("out/report.md")
+	r.wantText("out/report.md", "work\n")
 }
 
 // He has got its work, and the copy is still there. He may yet take that back, and then
