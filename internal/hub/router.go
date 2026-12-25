@@ -375,7 +375,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 				k := at(talk)
 				ends := verb == decide.Stop || verb == decide.StopAll || verb == decide.Unclear
 				settled := decide.Settled(v.Answer, k >= 0 && near[k].running) && (!ends || v.by.mayStop())
-				if verb == decide.New || verb == decide.Chat || !settled && !ends {
+				if verb == decide.New && !decide.SaysNew(v.Answer) || verb == decide.Chat || !settled && !ends {
 					from := h.now()
 					old, sure, ok := takesUpAgain(ctx, h, req, words, near)
 					if log.MS += h.now().Sub(from).Milliseconds(); ok {

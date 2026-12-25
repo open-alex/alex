@@ -181,6 +181,37 @@ func TestSmallTalkOrNewIsNoReasonToAsk(t *testing.T) {
 	}
 }
 
+// A sentence that says itself that it starts something new does so, however much
+// an earlier conversation is like it. It never undoes an order to stop.
+func TestASentenceCanSayWhereItGoes(t *testing.T) {
+	for _, c := range []struct {
+		main string
+		also Answer
+		want string
+	}{
+		{"say_T1", Answer{Choice: apart, Sure: .95}, New},
+		{"say_T1", Answer{Choice: apart, Sure: .94}, "say_T1"},
+		{"say_T1", Answer{Choice: rest, Sure: 1}, "say_T1"},
+		{"say_T1", Answer{Choice: none, Sure: 1}, "say_T1"},
+		{Which, Answer{Choice: apart, Sure: 1}, New},
+		{Chat, Answer{Choice: apart, Sure: 1}, New},
+		{Overall, Answer{Choice: apart, Sure: 1}, New},
+		{"stop_T1", Answer{Choice: apart, Sure: 1}, "stop_T1"},
+	} {
+		q := Route([]Talk{{ID: "T1", Title: "备份", Running: true}}, Just{}, "x")
+		a, err := Ask(t.Context(), q, func(context.Context, Question) (Answer, error) {
+			return Answer{Choice: c.main, Sure: .97, Also: map[string]Answer{where: c.also}}, nil
+		})
+		if err != nil || a.Choice != c.want || (c.want == New) != (SaysNew(a) && a.Choice == New) {
+			t.Errorf("%s with %s %.2f: %s %v", c.main, c.also.Choice, c.also.Sure, a.Choice, err)
+		}
+	}
+	raw, _ := json.Marshal(Route([]Talk{{ID: "T1", Title: "备份"}}, Just{In: "T1"}, "x").Also[0].State)
+	if string(raw) != `{"new_message":"x"}` {
+		t.Errorf("it is shown more than the sentence: %s", raw)
+	}
+}
+
 // "Drop it" right after something else was finished or failed is about that. The
 // question whether it is an order to stop has to know what was said last.
 func TestOrderToStopIsJudgedByWhatWasSaidLast(t *testing.T) {
@@ -189,17 +220,17 @@ func TestOrderToStopIsJudgedByWhatWasSaidLast(t *testing.T) {
 		in    string
 		about bool
 	}{"刚聊完另一件": {"T2", true}, "刚说的就是在跑的": {"T1", false}, "什么都没聊": {"", false}, "刚看完进度": {Overall, false}} {
-		q := Route(talks, Just{In: c.in}, "算了").Also[0]
+		q := Route(talks, Just{In: c.in}, "算了").Also[1]
 		raw, _ := json.Marshal(q.State)
 		if strings.Contains(string(raw), "要直接发到群里吗") != c.about || strings.Contains(q.Options[1].Means, "写周报") != c.about || !strings.Contains(string(raw), "just_before") {
 			t.Errorf("%s: %s\n%s", name, raw, q.Options[1].Means)
 		}
 	}
-	if q := Route(talks, Just{In: "T1"}, "算了").Also[0]; q.Options[1].Means != orderOptions[1].Means {
+	if q := Route(talks, Just{In: "T1"}, "算了").Also[1]; q.Options[1].Means != orderOptions[1].Means {
 		t.Error("the wording stays changed for the next sentence")
 	}
 	// What was stopped is over, so "drop it" is not about that.
-	if q := Route(talks, Just{In: "T2", Stopped: true}, "别的接着跑").Also[0]; !strings.Contains(q.Options[1].Means, "comments on the stop") || strings.Contains(q.Options[1].Means, "写周报") {
+	if q := Route(talks, Just{In: "T2", Stopped: true}, "别的接着跑").Also[1]; !strings.Contains(q.Options[1].Means, "comments on the stop") || strings.Contains(q.Options[1].Means, "写周报") {
 		t.Error(q.Options[1].Means)
 	}
 }
@@ -474,6 +505,57 @@ func TestLiveStoppingForAnotherExecutor(t *testing.T) {
 	}
 }
 
+func TestLiveASentenceThatSaysWhereItGoes(t *testing.T) {
+	e := live(t)
+	for name, raw := range exams(t) {
+		var off, all []string
+		var took []time.Duration
+		cases := readItselves(raw)
+		for _, c := range cases {
+			from := time.Now()
+			a, err := e.Ask(t.Context(), c.Question)
+			if err != nil {
+				t.Fatalf("%s: %v", c.Say, err)
+			}
+			took = append(took, time.Since(from))
+			does := a.Choice
+			if does == apart && !SaysNew(Answer{Also: map[string]Answer{where: a}}) {
+				does = none
+			}
+			line := fmt.Sprintf("%s → %s %.2f", c.Say, a.Choice, a.Sure)
+			if all = append(all, line); !slices.Contains(c.Want, does) {
+				off = append(off, line+"，应为 "+strings.Join(c.Want, " "))
+			}
+		}
+		if len(cases) > 0 {
+			t.Logf("%s %s：办对 %d/%d；%s\n%s\n\n%s", name, e.Model, len(cases)-len(off), len(cases), middle(took), strings.Join(off, "\n"), strings.Join(all, "\n"))
+		}
+	}
+}
+
+// None of the sentences the choice itself is measured with asks for a
+// conversation of its own, unless that is the right answer.
+func TestLiveNothingElseSaysThatItStartsAnew(t *testing.T) {
+	e := live(t)
+	for name, raw := range exams(t) {
+		asked := map[string]bool{}
+		for _, c := range readCases(raw) {
+			if asked[c.Say] || slices.Contains(c.Want, New) {
+				continue
+			}
+			asked[c.Say] = true
+			a, err := e.Ask(t.Context(), Itself(c.Say))
+			if err != nil {
+				t.Fatalf("%s: %v", c.Say, err)
+			}
+			if SaysNew(Answer{Also: map[string]Answer{where: a}}) {
+				t.Errorf("%s [%s] %s → %.2f", name, c.World, c.Say, a.Sure)
+			}
+		}
+		t.Logf("%s：%d 句", name, len(asked))
+	}
+}
+
 func middle(took []time.Duration) string {
 	slices.Sort(took)
 	return fmt.Sprintf("中位 %s，最慢一成 %s", took[len(took)/2].Round(time.Millisecond), took[len(took)*9/10].Round(time.Millisecond))
@@ -499,7 +581,7 @@ func liveRoutes(t *testing.T, cases []Case, along bool) {
 			continue
 		}
 		if along {
-			c.Also = Where(w.Devices, w.Projects, c.Say)
+			c.Also = append(slices.Clone(c.Also), Where(w.Devices, w.Projects, c.Say)...)
 		}
 		from := time.Now()
 		a, err := Ask(t.Context(), c.Question, e.Ask)

@@ -96,6 +96,21 @@ func PassingCases() []Case {
 	return set.Halts.Passing
 }
 
+func readItselves(raw []byte) []Case {
+	var set struct {
+		Itself struct {
+			Cases []Case `json:"cases"`
+		} `json:"itself"`
+	}
+	if err := json.Unmarshal(raw, &set); err != nil {
+		panic(err)
+	}
+	for i, c := range set.Itself.Cases {
+		set.Itself.Cases[i].Question = Itself(c.Say)
+	}
+	return set.Itself.Cases
+}
+
 // EarlierCases are sentences beside conversations that share words with them.
 // Taking a new request for an old matter is worse than the other way round.
 func EarlierCases() []Case { return readEarlier(casesJSON) }
