@@ -2,7 +2,6 @@ package adapter
 
 import (
 	"bufio"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -142,12 +141,7 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	c.mu.Unlock()
 
 	if ready {
-		mode := cs.mode
-		if mode != "" { // what it said was about the tier it was opened with, and this one may be less
-			mode = domain.Narrower(mode, req.PermissionMode)
-			req.PermissionMode = mode
-		}
-		c.emitStarted(req.SessionID, cs.threadID, mode)
+		c.emitStarted(req.SessionID, cs.threadID, settle(cs.mode, &req))
 		// From here on only the reader reports how the turn ends.
 		if c.startTurn(cs, req) != nil {
 			cs.run.stop()
@@ -271,7 +265,6 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 		delete(params, "sandbox")
 		params["permissions"] = codexProfile(req)
 		params["approvalPolicy"] = "on-request"
-		params["approvalsReviewer"] = "user"
 	}
 	if req.OnlyTool != "" { // there is nothing it could ask for
 		params["approvalPolicy"] = "never"
@@ -364,7 +357,10 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 	params["approvalPolicy"] = "on-request"
 	switch mode := NormalizePermissionMode(req.PermissionMode); {
 	case req.Grant != nil:
-		params["permissions"] = codexProfile(req)
+		params["permissions"], params["approvalsReviewer"] = codexProfile(req), "user"
+		if mode == domain.PermAuto {
+			params["approvalsReviewer"] = "auto_review"
+		}
 	case mode == domain.PermPlan || asksFirst(req):
 		// In a read-only sandbox it has to ask for whatever writes or goes online.
 		// The answer counts for that one step, and after a refusal it goes on.
@@ -503,8 +499,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 						c.mu.Unlock()
 						// Without its reviewer Codex would do things in the directory
 						// that nobody has looked at. Then it asks for each of them.
-						req.PermissionMode = cmp.Or(cs.mode, req.PermissionMode)
-						c.emitStarted(req.SessionID, tid, cs.mode)
+						c.emitStarted(req.SessionID, tid, settle(cs.mode, &req))
 						// A native error can already be queued on stdout when
 						// the peer stops reading. Drain it before classifying EOF.
 						writeErr = c.startTurn(cs, req)

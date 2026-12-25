@@ -19,10 +19,10 @@ const (
 	codexReading   = "alex-reading"
 )
 
-// codexRights is how far a program may go. With a grant it knows the profiles it
-// was started with: whether it has the network, and which checkout it is to leave
-// alone, is settled for good then.
-// Without one it has said which tier it works with, and no turn gets more.
+// codexRights is how far a program may go. It has said which tier it works with, and
+// no turn gets more. With a grant it also knows the profiles it was started with:
+// whether it has the network, and which checkout it is to leave alone, is settled for
+// good then.
 type codexRights struct {
 	granted, reads, online bool
 	copied                 protocol.OwnCopy
@@ -33,7 +33,7 @@ type codexRights struct {
 func rightsOf(req protocol.AdapterStartRequest) codexRights {
 	r := codexRights{granted: req.Grant != nil, tier: domain.NormalizePermissionMode(req.PermissionMode), only: req.OnlyTool}
 	if r.reads = r.tier == domain.PermPlan; r.granted {
-		if r.online, r.tier = req.ChatNetwork, ""; req.Copy != nil {
+		if r.online = req.ChatNetwork; req.Copy != nil {
 			r.copied = *req.Copy
 		}
 	}
@@ -44,7 +44,9 @@ func rightsOf(req protocol.AdapterStartRequest) codexRights {
 // has to be a new one, and with the old one goes every command it still runs.
 func (r codexRights) allow(req protocol.AdapterStartRequest) bool {
 	next := rightsOf(req)
-	return next.only == r.only && (next.reads || r == next || !next.granted && domain.Narrower(next.tier, r.tier) == next.tier)
+	more := domain.Narrower(next.tier, r.tier) != next.tier
+	r.tier = next.tier
+	return next.only == r.only && (next.reads || r == next && !more)
 }
 
 func codexProfile(req protocol.AdapterStartRequest) string {

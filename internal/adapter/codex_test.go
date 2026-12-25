@@ -465,6 +465,8 @@ func TestCodexKeepsItsCommandsWhenATurnMayDoLess(t *testing.T) {
 		"in full":               {nil, []protocol.AdapterStartRequest{free, woken, free}, []string{`{"type":"dangerFullAccess"}`, reads, `{"type":"dangerFullAccess"}`}, 1},
 		"woken first":           {nil, []protocol.AdapterStartRequest{woken, chat, woken}, []string{reads, writes, reads}, 2},
 		"confined":              {&protocol.WorkspaceGrant{Work: "/work", Scratch: "/scratch", ChatNetwork: true}, []protocol.AdapterStartRequest{chat, woken, chat}, []string{`"alex-workspace"`, `"alex-reading"`, `"alex-workspace"`}, 1},
+		"confined, asked":       {&protocol.WorkspaceGrant{Work: "/work", Scratch: "/scratch", ChatNetwork: true}, []protocol.AdapterStartRequest{chat, asked, chat}, []string{`"auto_review"`, `"user"`, `"auto_review"`}, 1},
+		"confined, asked first": {&protocol.WorkspaceGrant{Work: "/work", Scratch: "/scratch", ChatNetwork: true}, []protocol.AdapterStartRequest{asked, chat}, []string{`"user"`, `"auto_review"`}, 2},
 		"confined, woken first": {&protocol.WorkspaceGrant{Work: "/work", Scratch: "/scratch", ChatNetwork: true}, []protocol.AdapterStartRequest{woken, chat, woken}, []string{`"alex-reading"`, `"alex-workspace"`, `"alex-reading"`}, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
