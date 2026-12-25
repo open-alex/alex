@@ -265,6 +265,10 @@ func (d *Daemon) tryOut(ctx context.Context, q protocol.ProjectJob, commit, dir,
 	if _, err := gitRun(ctx, dir, "clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", "--", q.Change.Repository, checkout); err != nil {
 		return reviewJob(say.T("无法建立独立仓库"))
 	}
+	// Nothing the check pushes gets to the owner. It may still compare with origin/main.
+	if _, err := gitRun(ctx, checkout, "config", "--remove-section", "remote.origin"); err != nil {
+		return reviewJob(say.T("无法建立独立仓库"))
+	}
 	if _, err := gitRun(ctx, checkout, "checkout", "--quiet", "--detach", commit); err != nil {
 		return reviewJob(say.T("无法检出待测提交"))
 	}
