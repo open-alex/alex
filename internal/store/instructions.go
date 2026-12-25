@@ -247,8 +247,8 @@ func belongsTo(ctx context.Context, tx *sql.Tx, d Delivery, it *MissionMailboxIt
 // Claim before send. After this transition the original command must never
 // be sent again on the basis of missing acknowledgement alone.
 func (s *Store) ClaimDelivery(ctx context.Context, id string) error {
-	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=?1,
- item=CASE source WHEN 'chat' THEN json_set(item,'$.started_at',?1) ELSE item END WHERE id=?2 AND delivery='queued' AND status='in_flight'
+	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=?1,item=json_set(item,'$.started_at',?1)
+ WHERE id=?2 AND delivery='queued' AND status='in_flight'
  AND json_extract(item,'$.unqueued') IS NULL
  AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id=session_id AND s.status='detached_external')`, nowRFC3339(), id)
 	if err != nil {

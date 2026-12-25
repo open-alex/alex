@@ -98,6 +98,7 @@ func TestTimelineTellsWhatSeveralExecutorsDidForOneSentence(t *testing.T) {
 	}
 	another(t, h, "统计慢查询", nil)
 	first := mac.dispatched(1)
+	time.Sleep(30 * time.Millisecond)
 	mac.spent(first, map[string]any{"input_tokens": 7, "output_tokens": 7, "cost_usd": 1})
 	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429",
 		"files": []protocol.TurnFile{{Path: "a.sql", Added: 3}, {Path: "b.sql", Added: 1, Removed: 1}}}))
@@ -111,7 +112,7 @@ func TestTimelineTellsWhatSeveralExecutorsDidForOneSentence(t *testing.T) {
 	want := `[{"path":"a.sql","added":4,"removed":2},{"path":"b.sql","added":1,"removed":1},{"path":"c.sql","added":5}]
 {"harness":"agy","model":"gemini","tier":"日常主力","node":"mac"}
 {"input_tokens":20,"cached_input_tokens":0,"output_tokens":2}`
-	if got := behind(t, h, rows[1]); got != want || rows[1].Took == 0 {
+	if got := behind(t, h, rows[1]); got != want || rows[1].Took < 30 { // all of them together
 		t.Errorf("took %d ms and says\n%s\n\nnot\n%s", rows[1].Took, got, want)
 	}
 }
@@ -121,10 +122,40 @@ func TestTimelineTellsWhatAFailedTurnChanged(t *testing.T) {
 	h, mac := ownerDesk(t)
 	sayOnWeb(viaDomain)(t, h, "", "拆开账单")
 	cmd := mac.dispatched(1)
+	time.Sleep(30 * time.Millisecond)
 	mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrProtocol, "message": "exit 1", "files": []protocol.TurnFile{{Path: "账单.go", Added: 2}}}))
 	var rows []*timelineRow
 	waitForCondition(t, 5*time.Second, func() bool { rows = timelineOf(t, h, "").Rows; return len(rows) == 2 && rows[1].Kind == "failed" }, "the failure")
-	if got := fmt.Sprint(rows[1].Files); got != "[{账单.go 2 0}]" || rows[1].Took == 0 {
+	if got := fmt.Sprint(rows[1].Files); got != "[{账单.go 2 0}]" || rows[1].Took < 30 {
 		t.Errorf("changed %s in %d ms", got, rows[1].Took)
+	}
+}
+
+// What is said in a goal takes from the device's start on it, as anywhere else, and not
+// from when it got in line.
+func TestTimelineDoesNotCountTheWaitOfAGoal(t *testing.T) {
+	h, mac := ownerDesk(t)
+	if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
+		t.Fatal(err)
+	}
+	chat(t, h, "占着", withCC(nil))
+	busy := mac.dispatched(1)
+	began := time.Now()
+	if code, body := tellGoal(t, h, newGoal(t, h, "登录页上线", viaDomain), map[string]any{"instruction": "先写页面", "harness": "cc"}, viaDomain); code != 200 {
+		t.Fatal(code, body)
+	}
+	mac.noMore(1)
+	time.Sleep(500 * time.Millisecond)
+	waited := time.Since(began).Milliseconds()
+	mac.answers(busy, "好了。")
+	mac.answers(mac.dispatched(2), "写好了。")
+	var last *timelineRow
+	waitForCondition(t, 5*time.Second, func() bool {
+		rows := timelineOf(t, h, "").Rows
+		last = rows[len(rows)-1]
+		return last.Text == "写好了。"
+	}, "the answer")
+	if last.Took <= 0 || last.Took >= waited {
+		t.Errorf("took %d ms after waiting %d ms", last.Took, waited)
 	}
 }
