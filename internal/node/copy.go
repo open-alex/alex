@@ -417,7 +417,7 @@ func (d *Daemon) copyAtRest(ctx context.Context, sid domain.SessionID) (Worktree
 	case err != nil:
 		return rec, err
 	case running:
-		return rec, inUse{say.Errorf("这条对话还在做，先停下它")}
+		return rec, inUseError{say.Errorf("这条对话还在做，先停下它")}
 	case rec.WorktreePath == "":
 		return rec, say.Errorf("这条对话没有自己的副本了")
 	}

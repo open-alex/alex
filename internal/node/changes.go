@@ -350,7 +350,7 @@ func (d *Daemon) serveChanges(ctx context.Context, c *websocket.Conn, msg protoc
 			err = say.Errorf("改动太多，设备没来得及算完")
 		}
 		code := -32003
-		if errors.As(err, new(inUse)) {
+		if errors.As(err, new(inUseError)) {
 			code = protocol.CodeInUse
 		}
 		reply.Error = wireError(code, err)
