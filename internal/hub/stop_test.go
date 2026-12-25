@@ -19,6 +19,7 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
@@ -44,6 +45,7 @@ type stopDevice struct {
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
 	git     bool                // they are repositories
+	changed []string            // the copies on it with something that is not in his directory, if it can tell
 	leaves  bool                // it goes as soon as it has told of a directory
 	repos   []protocol.RepositoryIdentity
 	answer  func(protocol.WireMessage) any // what it says to anything else it knows
@@ -142,6 +144,7 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			msg.Error = d.full
 		}
 		d.got = append(d.got, msg)
+		changed := d.changed
 		d.mu.Unlock()
 		reply := protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)}
 		if d.answer != nil {
@@ -180,6 +183,14 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 				d.send(protocol.WireMessage{ID: msg.ID, Result: msg.Params}, nil)
 			}()
 			continue
+		case msg.Method == protocol.MethodTurnChanges && changed != nil:
+			var q protocol.TurnUndoRequest
+			_ = json.Unmarshal(msg.Params, &q)
+			out := node.WorktreeDiff{Isolated: true, WorktreePath: q.Copy}
+			if slices.Contains(changed, q.Copy) {
+				out.Files = []node.WorktreeFileStat{{Path: "index.html", Added: 1, Status: "modified"}}
+			}
+			reply.Result, _ = json.Marshal(out)
 		case msg.Method == protocol.MethodNodeRefreshCatalog && d.stateNow != "":
 			reply.Result = d.catalog(d.stateNow)
 		case msg.Method == protocol.MethodSteerTurn:

@@ -700,6 +700,8 @@
   "在[那条对话](/c/%s)里": "in [that conversation](/c/%s)",
   "在「%s」里接着做": "Goes on in \"%s\"",
   "在「自动化」页": "On the Automations page",
+  "在副本里做的，%s，看不到有没有改动": "it was done in a copy. %s, so there is no telling whether anything changed",
+  "在副本里做的，现在看不到有没有改动": "it was done in a copy, and right now there is no telling whether anything changed",
   "在当前目录里直接动手。要联网，或者要改目录外的文件，由 Codex 自己审一遍，不同意就拦下并说明原因": "Works freely in the current directory. Codex reviews network access and changes to files outside it by itself, and stops what it does not agree with, giving its reason",
   "在等你决定": "Waiting for you to decide",
   "在等你批准，见另一张卡片。": "Waiting for your approval, see the other card.",

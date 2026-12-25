@@ -102,6 +102,9 @@ func carryOnce(ctx context.Context, h *Hub, tid domain.ThreadID, run coverageRun
 		dropQueued(ctx, h, run.ID, rows)
 		return ok
 	}
+	if seeCopies(ctx, h, run, rows) {
+		return true
+	}
 	doing, away := 0, false // what a device that is not there works on keeps nothing else waiting
 	for _, r := range rows {
 		if away = away || r.away; r.State == pieceDoing && !r.away {
@@ -147,6 +150,32 @@ func carryOnce(ctx context.Context, h *Hub, tid domain.ThreadID, run coverageRun
 		endHandover(ctx, h, tid, run.ID)
 	}
 	return false
+}
+
+// seeCopies writes down what the turn of a piece left in a copy, once it is over. It
+// reports whether there was one that nobody had looked at.
+func seeCopies(ctx context.Context, h *Hub, run coverageRun, rows []HandoverRow) bool {
+	over := map[string]domain.ThreadID{} // by the step
+	var where []domain.Thread
+	for _, it := range run.Items {
+		i := slices.IndexFunc(rows, func(r HandoverRow) bool { return isOf(r, it) })
+		if it.Step != it.Looked && i >= 0 && rows[i].begun && !rows[i].live {
+			over[it.Step], where = rows[i].Thread, append(where, domain.Thread{ID: rows[i].Thread})
+		}
+	}
+	if len(over) == 0 {
+		return false
+	}
+	found := lookInCopies(ctx, h, where)
+	ok, _ := editRun(ctx, h, run.ID, func(r *coverageRun) bool {
+		for i, it := range r.Items {
+			if tid, ok := over[it.Step]; ok {
+				r.Items[i].Copy, r.Items[i].Looked = found[tid], it.Step
+			}
+		}
+		return true
+	})
+	return ok
 }
 
 // heardThere tells whether the owner is being answered in the conversation he
@@ -335,6 +364,7 @@ func begin(ctx context.Context, h *Hub, run string, it coverageItem) bool {
 			return leave(err)
 		}
 	}
+	it.Copy = lookInCopies(ctx, h, []domain.Thread{{ID: it.Thread}})[it.Thread]
 	it.Step, it.Wait, it.Halted = domain.NewID("hnd"), "", false
 	ok, err := editPiece(ctx, h, run, key, func(r *coverageRun, now *coverageItem) bool {
 		if r.Why != "" || now.Step != was || now.Left != "" {
@@ -347,7 +377,7 @@ func begin(ctx context.Context, h *Hub, run string, it coverageItem) bool {
 		return false
 	}
 	key = it.key()
-	if _, err = h.InstructMission(ctx, m.ID, MissionInstructRequest{RequestID: it.Step, AuthorID: handoverAuthor, ThreadID: it.Thread, afterCut: it.Todo == workCut, Instruction: oneRound(revs[len(revs)-1], it.Todo, leftBehind(ctx, h, HandoverRow{Mission: it.Mission, Thread: it.Thread}))}); err != nil {
+	if _, err = h.InstructMission(ctx, m.ID, MissionInstructRequest{RequestID: it.Step, AuthorID: handoverAuthor, ThreadID: it.Thread, afterCut: it.Todo == workCut, Instruction: oneRound(revs[len(revs)-1], it.Todo, leftBehind(ctx, h, HandoverRow{Mission: it.Mission, Thread: it.Thread}, it.Copy))}); err != nil {
 		return leave(err)
 	}
 	return true
@@ -751,7 +781,7 @@ func whatFollows(action string) string {
 	default:
 		return ""
 	}
-	return "名单本人已经看到了，不要再列一遍，一句话收尾。名单里的事由 Alex 一件件派下去，你不用动手，也不要自己去做其中任何一件。本人要停下整批，用 cancel_wait 加 everything；只去掉一件，用 cancel_wait 加 mission_id。他点名要接着做「先不动」里的某一件，再用 take_over 加 mission_id，一次一件。mission_id 写那一行链接末尾的编号，事项或者对话的都行。他答了要算多久以内的，再用 take_over，seconds 写往回多少秒，全部就写 315360000。"
+	return "名单本人已经看到了，不要再列一遍，一句话收尾。名单里的事由 Alex 一件件派下去，你不用动手，也不要自己去做其中任何一件。本人要停下整批，用 cancel_wait 加 everything；只去掉一件，用 cancel_wait 加 mission_id。他点名要接着做「先不动」里的哪几件，再用 take_over 加 mission_id，点了几件就调几次，这份名单换过了也照样点得到。mission_id 写那一行链接末尾的编号，事项或者对话的都行。他答了要算多久以内的，再用 take_over，seconds 写往回多少秒，全部就写 315360000。"
 }
 
 // cancelsHandover stops the handover, or takes one piece out of it, if that is

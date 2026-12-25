@@ -63,7 +63,8 @@ type openDesk struct {
 	t    *testing.T
 	h    *Hub
 	mac  *stopDevice
-	seen int // turns that reached the device and were looked at
+	seen int                            // turns that reached the device and were looked at
+	said protocol.DispatchCommandParams // the turn in which he named pieces
 }
 
 func newOpenDesk(t *testing.T) *openDesk {
@@ -972,6 +973,20 @@ func (d *openDesk) stops(text string, more map[string]string) domain.ThreadID {
 	return id
 }
 
+// finds is what the device says of the copies on it: in which of them something was changed.
+// Before that its program is one that cannot say.
+func (d *openDesk) finds(changed ...string) {
+	d.t.Helper()
+	d.mac.mu.Lock()
+	d.mac.changed = append([]string{}, changed...)
+	d.mac.mu.Unlock()
+	if d.mac.version == "" {
+		d.mac.version = "test"
+		d.mac.drop()
+		d.mac.connect()
+	}
+}
+
 func (d *openDesk) sets(query string, id domain.ThreadID) {
 	d.t.Helper()
 	if _, err := d.h.store.Writer().ExecContext(d.t.Context(), query, id); err != nil {
@@ -980,44 +995,55 @@ func (d *openDesk) sets(query string, id domain.ThreadID) {
 }
 
 // What he stopped himself and what still lies in a copy is told, and left alone until
-// he asks for that very one.
+// he asks for that very one. A copy with nothing in it is not work that is left.
 func TestAHandoverTellsWhatHeStoppedAndWhatLiesInACopy(t *testing.T) {
 	const copied, inCopy = `UPDATE sessions SET worktree_path='/copies/'||thread_id WHERE thread_id=?`, "改动在副本里，还没放回你的目录"
 	d := newOpenDesk(t)
-	stopped := d.stops("搬迁数据", nil)
-	both := d.stops("改首页文案", map[string]string{"cwd": "/work/site"})
+	laptop := newStopDevice(t, d.h, "laptop", func(s *stopDevice, _ *domain.Node) { s.dirs = []string{"/work/far"} })
+	far := chat(t, d.h, "笔记本上改的", withCC(map[string]string{"node": "laptop", "cwd": "/work/far"})).ThreadID
+	cmd := laptop.dispatched(1)
+	laptop.works(cmd, "far")
+	laptop.answers(cmd, "改好了。")
+	d.sets(copied, far)
+	laptop.drop()
+	stopped := d.stops("搬迁数据", withCC(map[string]string{"node": "mac"}))
+	at := func(dir string) map[string]string {
+		return withCC(map[string]string{"node": "mac", "cwd": "/work/" + dir})
+	}
+	both, neither := d.stops("改首页文案", at("site")), d.stops("看一眼页脚", at("site"))
 	d.sets(copied, both)
-	again := d.stops("清理旧分支", nil)
+	d.sets(copied, neither)
+	again := d.stops("清理旧分支", withCC(map[string]string{"node": "mac"}))
 	tell(t, d.h, again, "接着清理", nil)
 	d.finishes(d.next(), "清理好了。")
-	d.ages(d.stops("上个月叫停的", nil))
-	var ready, away domain.ThreadID
-	for title, id := range map[string]*domain.ThreadID{"加一个导出按钮": &ready, "收起来的": &away} {
-		*id = chat(t, d.h, title, withCC(map[string]string{"cwd": "/work/" + title})).ThreadID
+	d.ages(d.stops("上个月叫停的", withCC(map[string]string{"node": "mac"})))
+	var ready, away, only domain.ThreadID
+	for title, id := range map[string]*domain.ThreadID{"加一个导出按钮": &ready, "收起来的": &away, "只问了一句": &only} {
+		*id = chat(t, d.h, title, at(title)).ThreadID
 		d.finishes(d.next(), "改好了。")
 		d.sets(copied, *id)
 	}
 	d.sets(`UPDATE threads SET archived_at=updated_at WHERE id=?`, away)
+	d.finds("/copies/"+string(both), "/copies/"+string(ready), "/copies/"+string(away))
 
 	id, said := d.handOver("", sayOnWeb(viaDomain), nil)
-	for _, want := range []string{"没完成的有 3 件", "没有我能接着做的", "](/c/" + string(stopped) + ") · 你叫停的\n", "](/c/" + string(both) + ") · 你叫停的 · " + inCopy, "](/c/" + string(ready) + ") · " + inCopy, "要接着做哪件，说一声"} {
+	for _, want := range []string{"没完成的有 5 件", "没有我能接着做的", "](/c/" + string(stopped) + ") · 你叫停的\n", "](/c/" + string(neither) + ") · 你叫停的\n", "](/c/" + string(both) + ") · 你叫停的 · " + inCopy,
+		"](/c/" + string(ready) + ") · " + inCopy, "](/c/" + string(far) + ") · 在副本里做的，设备 laptop 不在线，看不到有没有改动", "要接着做哪件，说一声"} {
 		if !strings.Contains(said, want) {
 			t.Fatalf("no %q in\n%s", want, said)
 		}
 	}
+	if strings.Contains(said, "只问了一句") {
+		t.Fatal(said)
+	}
 	d.rests()
 
 	// He names one of them, by the number the model finds in its link.
-	tell(t, d.h, id, "搬迁数据那件接着做吧", nil)
-	cmd := d.next()
-	d.mac.works(cmd, "named")
-	if out := asks(t, d.h, cmd, map[string]any{"action": "take_over", "mission_id": stopped})["receipt"].(string); !strings.Contains(out, "搬迁数据") {
-		t.Fatal(out)
-	}
-	if _, no := calls(t, d.h, cmd, ownerRequestTool, map[string]any{"action": "take_over", "mission_id": away}); !strings.Contains(no, "名单里没有这一件") {
+	d.names(id, "搬迁数据那件接着做吧", stopped)
+	if _, no := calls(t, d.h, d.said, ownerRequestTool, map[string]any{"action": "take_over", "mission_id": away}); !strings.Contains(no, "名单里没有这一件") {
 		t.Fatal(no)
 	}
-	d.finishes(cmd, "好，接着做。")
+	d.finishes(d.said, "好，接着做。")
 	step := d.carries()
 	if threadOf(t, d.h, step) != stopped || !strings.Contains(step.UserPrompt, "本人叫停的") {
 		t.Fatal(step.UserPrompt)
@@ -1027,6 +1053,112 @@ func TestAHandoverTellsWhatHeStoppedAndWhatLiesInACopy(t *testing.T) {
 	if receipt := d.over(id); !strings.Contains(receipt, "接着做了 1 件") {
 		t.Fatal(receipt)
 	}
+}
+
+// names is him asking for pieces that were left alone, in one sentence.
+func (d *openDesk) names(id domain.ThreadID, sentence string, pieces ...domain.ThreadID) {
+	d.t.Helper()
+	tell(d.t, d.h, id, sentence, nil)
+	d.said = d.next()
+	d.mac.works(d.said, "cli-"+string(d.said.SessionID))
+	for _, tid := range pieces {
+		if out := asks(d.t, d.h, d.said, map[string]any{"action": "take_over", "mission_id": tid})["receipt"].(string); !strings.Contains(out, "接着做，只做一轮") {
+			d.t.Fatal(out)
+		}
+	}
+}
+
+// He names as many as he likes, in one sentence or one after the other, also when the list
+// on which he saw them has given way to another. The receipt is about those he named.
+func TestHeNamesOneAfterTheOther(t *testing.T) {
+	const both, meanwhile, then, batch, old = "一句话点两件", "做着一件再点一件", "做完一件再点一件", "过完一批再点两件", "点过时间范围再点两件"
+	for _, how := range []string{both, meanwhile, then, batch, old} {
+		t.Run(how, func(t *testing.T) {
+			d := newOpenDesk(t)
+			d.ages(d.broken("很久以前的手册", nil))
+			a, b := d.stops("搬迁数据", nil), d.stops("改首页文案", nil)
+			if how == batch {
+				d.broken("整理值班手册", nil)
+			}
+			id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+			switch how {
+			case batch:
+				d.finishes(d.carries(), "手册整理好了。")
+				d.over(id)
+			case old:
+				d.presses(id, map[string]any{"action": "take", "days": 92})
+				d.finishes(d.carries(), "旧的好了。")
+				d.over(id)
+			}
+			want, first := "交给我的 2 件过了一遍，接着做了 2 件", []domain.ThreadID{a, b}
+			if how == meanwhile || how == then {
+				first = first[:1]
+			}
+			d.names(id, "接着做吧", first...)
+			d.finishes(d.said, "好。")
+			one := d.carries()
+			if how == then {
+				want = "交给我的 1 件过了一遍，接着做了 1 件"
+				d.finishes(one, "搬好了。")
+				if receipt := d.over(id); !strings.Contains(receipt, want) {
+					t.Fatal(receipt)
+				}
+			}
+			if how == meanwhile || how == then {
+				d.names(id, "改首页文案那件也接着做", b)
+				d.finishes(d.said, "好。")
+				carryOn(t.Context(), d.h)
+			}
+			two := d.next()
+			if x, y := threadOf(t, d.h, one), threadOf(t, d.h, two); x != a || y != b {
+				t.Fatalf("goes on in %s and %s, not in %s and %s", x, y, a, b)
+			}
+			if how != then {
+				d.finishes(one, "搬好了。")
+			}
+			d.finishes(two, "改好了。")
+			d.rests()
+			if receipt := d.over(id); !strings.Contains(receipt, want) || strings.Contains(receipt, "很久以前") || strings.Contains(receipt, "你叫停的") {
+				t.Fatal(receipt)
+			}
+			if how == old {
+				return
+			}
+			// What he was asked about on the first list still waits for his answer.
+			d.presses(id, map[string]any{"action": "take", "days": 92})
+			if step := d.carries(); !strings.Contains(step.UserPrompt, "很久以前的手册") {
+				t.Fatal(step.UserPrompt)
+			}
+		})
+	}
+}
+
+// A new list takes the place of the last one, but not of what he said about that: what he
+// took out stays out, and what only stopped with the rest is gone on with.
+func TestWhatHeSaidOfAListOutlivesIt(t *testing.T) {
+	d := newOpenDesk(t)
+	no, halted, a := d.broken("写一页说明", nil), d.broken("整理值班手册", nil), d.stops("搬迁数据", nil)
+	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+	d.presses(id, map[string]any{"action": "drop", "thread_id": no})
+	step := d.carries()
+	if threadOf(t, d.h, step) != halted {
+		t.Fatal(step.UserPrompt)
+	}
+	d.mac.works(step, "b")
+	mustStop(t, d.h, id, "不再接着做了")
+	d.mac.killed(step)
+	d.over(id)
+	for range 2 { // each time the list is another one
+		d.names(id, "搬迁数据那件接着做", a)
+		d.finishes(d.said, "好。")
+		d.finishes(d.carries(), "搬了一部分。")
+		if receipt := d.over(id); !strings.Contains(receipt, "交给我的 1 件过了一遍") {
+			t.Fatal(receipt)
+		}
+	}
+	id, _ = d.handOver("", sayOnWeb(viaLocal), nil)
+	d.stands(id, "写一页说明", "left", "你说了不做")
+	d.stands(id, "整理值班手册", "queued", "")
 }
 
 // Nothing is said to be open only if there is nothing at all.
@@ -1080,6 +1212,54 @@ func TestWhatBrokeOffWithItsDeviceIsGoneOnWith(t *testing.T) {
 	d.finishes(d.carries(), "核对过了，补上了剩下的两条。")
 	d.over(id)
 	d.stands(id, "汇总反馈", "answered", "补上了")
+}
+
+// He stopped it, and the device went before it could say that it did. That is still his
+// decision and not something that broke off.
+func TestWhatHeStoppedBeforeTheDeviceWentStaysStopped(t *testing.T) {
+	for _, goal := range []bool{false, true} {
+		t.Run(map[bool]string{false: "对话", true: "事项"}[goal], func(t *testing.T) {
+			d := newOpenDesk(t)
+			id := chat(t, d.h, "搬迁数据", withCC(nil)).ThreadID
+			cmd := d.next()
+			d.mac.works(cmd, "a")
+			if goal {
+				asks(t, d.h, cmd, map[string]any{"action": "goal", "goal": "搬迁数据"})
+			}
+			mustStop(t, d.h, id, "正在停止")
+			d.restarts()
+			if _, said := d.handOver("", sayOnWeb(viaDomain), nil); !strings.Contains(said, "没有我能接着做的") || strings.Contains(said, "断了") {
+				t.Fatal(said)
+			}
+			d.rests()
+		})
+	}
+}
+
+// A round seemed to have broken off, and its device comes back and is still at it. For as
+// long as it is, nobody begins with the same thing a second time.
+func TestNothingIsGoneOnWithThatStillRuns(t *testing.T) {
+	d := newOpenDesk(t)
+	tid := d.broken("汇总反馈", nil)
+	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+	step := d.carries()
+	d.mac.works(step, "a")
+	d.restarts()
+	if receipt := d.over(id); !strings.Contains(receipt, "结果不明 · 1") {
+		t.Fatal(receipt)
+	}
+	id, said := d.handOver("", sayOnWeb(viaDomain), nil)
+	if !strings.Contains(said, "上次做到一半断了") {
+		t.Fatal(said)
+	}
+	d.mac.drop()
+	d.mac.connect(step.SessionID)
+	d.rests()
+	items, err := d.h.store.ListMissionMailbox(t.Context(), mustThread(t, d.h, tid).MissionID)
+	if err != nil || len(items) != 1 || !items[0].InDoubt() {
+		t.Fatalf("%+v %v", items, err)
+	}
+	d.stands(id, "汇总反馈", "left", "没能开始：设备仍在执行")
 }
 
 // It means all of it wherever he says so, also where something waits, and that goes on

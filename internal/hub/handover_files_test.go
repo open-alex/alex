@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 // handsOver is the owner handing over all that is open, and Alex beginning with it.
@@ -105,21 +106,49 @@ func TestASmallThingThatWasHandedOverIsNotClosedByHim(t *testing.T) {
 	}
 }
 
-// What was made in a copy is not in his directory.
+// What was made in a copy is not in his directory. A copy in which nothing was changed is
+// not worth a word, neither to him nor to the model.
 func TestAHandoverSaysWhatIsInACopy(t *testing.T) {
-	d := newOpenDesk(t)
-	tid := d.broken("整理值班手册", map[string]string{"cwd": "/work/repo"})
-	if _, err := d.h.store.Writer().ExecContext(t.Context(), `UPDATE sessions SET worktree_path='/copies/1' WHERE thread_id=?`, tid); err != nil {
-		t.Fatal(err)
-	}
-	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
-	step := d.carries()
-	if step.Copy != "/copies/1" {
-		t.Fatalf("%+v", step)
-	}
-	d.finishes(step, "写好了。")
-	if receipt := d.over(id); !strings.Contains(receipt, "写好了。 · 改动在副本里，还没放回你的目录") {
-		t.Fatal(receipt)
+	const there, unsure = "改动在副本里，还没放回你的目录", "在副本里做的"
+	for _, tc := range []struct {
+		how           string
+		before, after []string
+		first, last   string // what the model is told, and he
+	}{
+		{"改了", []string{}, []string{"/copies/1"}, "", there},
+		{"没有改", []string{}, []string{}, "", ""},
+		{"上一轮就改了", []string{"/copies/1"}, []string{"/copies/1"}, there, there},
+		{"设备看不了", nil, nil, "在副本里做的，现在看不到有没有改动", "在副本里做的，现在看不到有没有改动"},
+	} {
+		t.Run(tc.how, func(t *testing.T) {
+			d := newOpenDesk(t)
+			if tc.before != nil {
+				d.finds(tc.before...)
+			}
+			tid := d.broken("整理值班手册", map[string]string{"cwd": "/work/repo"})
+			d.sets(`UPDATE sessions SET worktree_path='/copies/1' WHERE thread_id=?`, tid)
+			id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+			step := d.carries()
+			if step.Copy != "/copies/1" || !strings.Contains(step.UserPrompt, tc.first) || tc.first == "" && strings.Contains(step.UserPrompt, "副本") {
+				t.Fatalf("%+v", step)
+			}
+			if tc.after != nil {
+				d.finds(tc.after...)
+			}
+			d.finishes(step, "写好了。")
+			receipt := d.over(id)
+			if !strings.Contains(receipt, "写好了。") || !strings.Contains(receipt, tc.last) || tc.last == "" && (strings.Contains(receipt, there) || strings.Contains(receipt, unsure)) {
+				t.Fatal(receipt)
+			}
+			d.stands(id, "整理值班手册", "answered", tc.last)
+			// It is asked about once. The page and whatever else looks at the list go by that.
+			asked := d.mac.count(protocol.MethodTurnChanges)
+			d.list(id)
+			d.rests()
+			if n := d.mac.count(protocol.MethodTurnChanges); n != asked {
+				t.Fatalf("the device was asked %d times more", n-asked)
+			}
+		})
 	}
 }
 

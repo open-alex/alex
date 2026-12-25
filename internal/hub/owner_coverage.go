@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -25,6 +27,26 @@ type ownerCoverage struct {
 	Threads  []domain.ThreadID  `json:"threads"`
 	Moved    domain.ThreadID    `json:"moved,omitempty"` // he said it again there, and it goes on there
 	Run      *coverageRun       `json:"run,omitempty"`   // a list from before 2026-12-23 has none and is only looked at
+	Kept     []coverageItem     `json:"kept,omitempty"`  // see keeps
+}
+
+func (c ownerCoverage) items() []coverageItem {
+	if c.Run == nil {
+		return nil
+	}
+	return c.Run.Items
+}
+
+// keeps is what is still to be known of a list when another one takes its place: what he
+// took out, and what was only stopped along with the rest.
+func (c ownerCoverage) keeps() []coverageItem {
+	out := slices.Clone(c.Kept)
+	for _, it := range c.items() {
+		if out = slices.DeleteFunc(out, it.same); it.Off || it.Halted && it.Step != "" {
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 // coverageRun is Alex going through the list by itself. Each piece gets one
@@ -52,6 +74,8 @@ type coverageItem struct {
 	Halted  bool             `json:"halted,omitempty"` // it was stopped along with the others, not for itself, so it may be taken up again
 	Off     bool             `json:"off,omitempty"`    // he took it out
 	Named   bool             `json:"named,omitempty"`  // he asked for this very one
+	Copy    string           `json:"copy,omitempty"`   // what its device said of the copy it works in, see lookInCopies
+	Looked  string           `json:"looked,omitempty"` // since this step was over
 	After   domain.MessageID `json:"after,omitempty"`  // if he says something there after this, it is his again
 }
 
@@ -116,17 +140,19 @@ func takeOver(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time)
 	}
 	defer lockHandover(h)()
 	at, was, on := goingOn(ctx, h)
-	run, before := newRun(h), was.Run
+	last, err := listIn(ctx, h, tid)
+	if err != nil {
+		return "", err
+	}
+	run, before := newRun(h), was.items()
 	if on {
 		if run = *was.Run; run.Why != "" {
 			return stillEnding(run), nil
 		}
 	} else if !since.IsZero() { // he answers what the list in this conversation asked him
-		if before, err = listIn(ctx, h, tid); err != nil {
-			return "", err
-		}
+		before = last.items()
 	}
-	for _, old := range cmp.Or(before, &coverageRun{}).Items {
+	for _, old := range before {
 		his := old.Todo != "" && old.Left == "" && old.Thread != "" && spokeSince(ctx, h, old)
 		if !his && !old.Off && (old.Step == "" || !on) {
 			continue
@@ -153,7 +179,7 @@ func takeOver(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time)
 	if !slices.ContainsFunc(work, coverageItem.next) && !slices.ContainsFunc(work, func(it coverageItem) bool { return it.Step != "" }) {
 		run.Ended = h.now() // there is nothing to go through, and the list says it all
 	}
-	c := asList(h, run)
+	c := asList(h, run, append(last.keeps(), was.Kept...))
 	if err = saveCoverage(ctx, h, tid, c); err != nil {
 		return "", err
 	}
@@ -165,29 +191,29 @@ func takeOver(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time)
 	return whatWasTaken(ctx, h, c)
 }
 
-// takeNamed goes on with one piece of the list that Alex left alone, now that the owner
-// asks for this very one.
+// takeNamed goes on with one piece that Alex left alone, now that the owner asks for this
+// very one.
 func takeNamed(ctx context.Context, h *Hub, tid domain.ThreadID, id string) (string, error) {
 	latest, err := h.store.LastMessage(ctx)
 	if err != nil {
 		return "", err
 	}
-	defer lockHandover(h)()
-	list, err := listIn(ctx, h, tid)
+	meant := func(it coverageItem) bool { return string(it.Mission) == id || string(it.Thread) == id }
+	open, err := unlessListed(ctx, h, tid, meant)
 	if err != nil {
 		return "", err
 	}
-	at, c, on := goingOn(ctx, h)
-	run := newRun(h)
-	if on {
-		if run = *c.Run; run.Why != "" {
-			return stillEnding(run), nil
-		}
-	} else {
-		at = tid
+	defer lockHandover(h)()
+	at, c, asked, err := listToAdd(ctx, h, tid)
+	if err != nil {
+		return "", err
 	}
-	all := slices.Concat(run.Items, cmp.Or(list, &coverageRun{}).Items)
-	i := slices.IndexFunc(all, func(it coverageItem) bool { return string(it.Mission) == id || string(it.Thread) == id })
+	run := *c.Run
+	if run.Why != "" {
+		return stillEnding(run), nil
+	}
+	all := slices.Concat(run.Items, asked, open)
+	i := slices.IndexFunc(all, meant)
 	if i < 0 {
 		return "", refusal(say.T("名单里没有这一件"))
 	}
@@ -196,7 +222,7 @@ func takeNamed(ctx context.Context, h *Hub, tid domain.ThreadID, id string) (str
 		return "", err
 	}
 	row := rows[0]
-	it := coverageItem{Mission: row.Mission, Thread: row.Thread, Title: row.Title, Since: all[i].Since, Todo: cmp.Or(row.todo, all[i].Todo), Named: true, After: latest}
+	it := coverageItem{Mission: row.Mission, Thread: row.Thread, Title: row.Title, Since: all[i].Since, Todo: cmp.Or(row.todo, all[i].Todo), Named: true, Copy: all[i].Copy, After: latest}
 	th, err := threadOrNone(ctx, h, it.Thread)
 	if err != nil {
 		return "", err
@@ -219,18 +245,44 @@ func takeNamed(ctx context.Context, h *Hub, tid domain.ThreadID, id string) (str
 		run.Items = append(run.Items, it)
 	}
 	run.Idle = time.Time{}
-	if err = saveCoverage(ctx, h, at, asList(h, run)); err != nil {
+	if err = saveCoverage(ctx, h, at, asList(h, run, c.Kept)); err != nil {
 		return "", err
 	}
 	return say.T("「%s」接着做，只做一轮，做完在回执里告诉你。", plainLabel(it.Title, 48)), nil
+}
+
+// listToAdd is the list to which he adds something: the one that is gone through, or a new
+// one that takes the place of the last one in his conversation. asked is what stands on
+// that one.
+func listToAdd(ctx context.Context, h *Hub, tid domain.ThreadID) (at domain.ThreadID, c ownerCoverage, asked []coverageItem, err error) {
+	last, err := listIn(ctx, h, tid)
+	if err != nil {
+		return "", c, nil, err
+	}
+	if at, c, on := goingOn(ctx, h); on {
+		return at, c, last.items(), nil
+	}
+	run := newRun(h)
+	return tid, ownerCoverage{Run: &run, Kept: last.keeps()}, last.items(), nil
+}
+
+// unlessListed is all that is open by now, if what he means does not stand on a list any
+// more. He may have seen it on an earlier one. The devices are asked for that, so it is
+// done before anybody else has to wait.
+func unlessListed(ctx context.Context, h *Hub, tid domain.ThreadID, meant func(coverageItem) bool) ([]coverageItem, error) {
+	_, c, asked, err := listToAdd(ctx, h, tid)
+	if err != nil || c.Run.Why != "" || slices.ContainsFunc(c.Run.Items, meant) || slices.ContainsFunc(asked, meant) {
+		return nil, err
+	}
+	return openWork(ctx, h, tid, time.Time{})
 }
 
 func newRun(h *Hub) coverageRun {
 	return coverageRun{ID: domain.NewID("hnd"), Until: h.now().Add(handoverLasts)}
 }
 
-func asList(h *Hub, run coverageRun) ownerCoverage {
-	c := ownerCoverage{At: h.now(), Run: &run}
+func asList(h *Hub, run coverageRun, kept []coverageItem) ownerCoverage {
+	c := ownerCoverage{At: h.now(), Run: &run, Kept: kept}
 	for _, it := range run.Items {
 		if it.Mission != "" {
 			c.Missions = append(c.Missions, it.Mission)
@@ -245,46 +297,44 @@ func stillEnding(run coverageRun) string {
 	return say.T("上一次的还在收尾：%s。在跑的停下后这里会有一份回执，那时再说一次，就接着做。", run.Why)
 }
 
-// listIn is the list of a conversation, or nil if there is none.
-func listIn(ctx context.Context, h *Hub, tid domain.ThreadID) (*coverageRun, error) {
+// listIn is the list of a conversation, or an empty one if there is none.
+func listIn(ctx context.Context, h *Hub, tid domain.ThreadID) (c ownerCoverage, err error) {
 	raw, err := h.store.Coverage(ctx, tid)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return c, nil
 	}
-	var c ownerCoverage
 	if err == nil {
 		err = json.Unmarshal([]byte(raw), &c)
 	}
-	return c.Run, err
+	return c, err
 }
 
 // takeOld is his answer to how far back the old work on a list still counts. It is
 // only about that: whatever else is on the list stays as it is.
 func takeOld(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time) (string, error) {
-	defer lockHandover(h)()
-	list, err := listIn(ctx, h, tid)
+	old := func(it coverageItem) bool { return it.Old }
+	open, err := unlessListed(ctx, h, tid, old)
 	if err != nil {
 		return "", err
 	}
-	at, c, on := goingOn(ctx, h)
-	run := newRun(h)
-	if on {
-		if run = *c.Run; run.Why != "" {
-			return stillEnding(run), nil
-		}
-	} else {
-		at = tid
+	defer lockHandover(h)()
+	at, c, asked, err := listToAdd(ctx, h, tid)
+	if err != nil {
+		return "", err
+	}
+	run := *c.Run
+	if run.Why != "" {
+		return stillEnding(run), nil
 	}
 	var meant []coverageItem
-	for _, it := range cmp.Or(list, &coverageRun{}).Items {
-		switch {
-		case it.Old && it.Since.Before(since):
-			it.Old, it.Left = false, say.T("不在你说的时间范围里")
-		case it.Old:
-			it.Old = false
-			meant = append(meant, it)
-		case on || !it.Off || it.Step != "": // the receipt tells of the others
+	for _, it := range slices.Concat(asked, open) {
+		if !it.Old {
 			continue
+		}
+		if it.Old = false; it.Since.Before(since) {
+			it.Left = say.T("不在你说的时间范围里")
+		} else {
+			meant = append(meant, it)
 		}
 		if i := slices.IndexFunc(run.Items, it.same); i >= 0 {
 			run.Items[i] = it
@@ -296,7 +346,7 @@ func takeOld(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time) 
 		return say.T("放了很久的那几件都不在这个范围里，名单没有变。"), nil
 	}
 	run.Idle = time.Time{}
-	if err = saveCoverage(ctx, h, at, asList(h, run)); err != nil {
+	if err = saveCoverage(ctx, h, at, asList(h, run, c.Kept)); err != nil {
 		return "", err
 	}
 	rows, err := rowsOf(ctx, h, run, meant)
@@ -334,6 +384,11 @@ func openWork(ctx context.Context, h *Hub, self domain.ThreadID, since time.Time
 	if err != nil {
 		return nil, err
 	}
+	copies, err := h.store.ThreadsWithCopies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	inCopy := lookInCopies(ctx, h, copies)
 	seen := map[string]bool{"": true, string(self): true}
 	add := func(p ProgressItem, left string) error { // left is why Alex does not take it up by itself
 		it := coverageItem{Mission: p.Mission, Thread: p.Thread, Title: p.name(), Since: p.Since, Left: left, After: latest}
@@ -359,6 +414,7 @@ func openWork(ctx context.Context, h *Hub, self domain.ThreadID, since time.Time
 				return nil // what was said with others is not his alone to have done
 			}
 		}
+		it.Copy = inCopy[it.Thread]
 		if err := mayTakeUp(ctx, h, &it, th, halted[it.Mission]); err != nil {
 			return err
 		}
@@ -406,19 +462,18 @@ func openWork(ctx context.Context, h *Hub, self domain.ThreadID, since time.Time
 			continue
 		}
 		left := say.T("你叫停的")
-		if copy := leftBehind(ctx, h, HandoverRow{Thread: c.thread}); copy != "" {
+		if copy := inCopy[c.thread]; copy != "" {
 			left += " · " + copy
 		}
 		if err := add(ProgressItem{Thread: c.thread, Title: c.title, Since: c.ended, Phase: "stopped"}, left); err != nil {
 			return nil, err
 		}
 	}
-	copies, err := h.store.ThreadsWithCopies(ctx)
-	if err != nil {
-		return nil, err
-	}
 	for _, th := range copies {
-		if err := add(ProgressItem{Thread: th.ID, Title: cleanThreadTitle(th.Title), Since: th.UpdatedAt, Phase: "replied"}, leftBehind(ctx, h, HandoverRow{Thread: th.ID})); err != nil {
+		if inCopy[th.ID] == "" {
+			continue
+		}
+		if err := add(ProgressItem{Thread: th.ID, Title: cleanThreadTitle(th.Title), Since: th.UpdatedAt, Phase: "replied"}, inCopy[th.ID]); err != nil {
 			return nil, err
 		}
 	}
@@ -545,7 +600,7 @@ func earlierLists(ctx context.Context, h *Hub) (halted map[domain.MissionID]stri
 	slices.SortFunc(lists, func(a, b ownerCoverage) int { return a.At.Compare(b.At) })
 	halted = map[domain.MissionID]string{}
 	for _, c := range lists {
-		for _, it := range c.Run.Items {
+		for _, it := range slices.Concat(c.Kept, c.Run.Items) {
 			if it.Halted && it.Step != "" {
 				halted[it.Mission] = it.Step
 			}
@@ -785,7 +840,7 @@ func standingOf(ctx context.Context, h *Hub, run coverageRun, it coverageItem, a
 	if row.todo = open; row.todo == "" && (it.Halted || it.Named || at.lane == "" && it.Mission == "" && th.Status == string(domain.SessionFailed)) {
 		row.todo = it.Todo
 	}
-	left := leftBehind(ctx, h, *row)
+	left := leftBehind(ctx, h, *row, it.Copy)
 	with := func(note string) string {
 		if note != "" && left != "" {
 			return note + " · " + left
@@ -889,15 +944,63 @@ func offThePage(ctx context.Context, h *Hub, it coverageItem, th domain.Thread, 
 }
 
 // leftBehind is what a piece has changed that is not committed, or not in his
-// directory yet. No answer may pass for more than it is.
-func leftBehind(ctx context.Context, h *Hub, r HandoverRow) string {
+// directory yet. No answer may pass for more than it is. copy is what was found in the
+// copy it works in, and holds for as long as there is one.
+func leftBehind(ctx context.Context, h *Hub, r HandoverRow, copy string) string {
 	if c, err := h.store.Control(ctx, r.Mission); err == nil && c.Leftover() != "" {
 		return c.Leftover()
 	}
-	if copies, _ := h.store.CopiesOfThread(ctx, r.Thread); len(copies) > 0 {
-		return say.T("改动在副本里，还没放回你的目录")
+	if copy != "" {
+		if copies, err := h.store.CopiesOfThread(ctx, r.Thread); err != nil || len(copies) > 0 {
+			return copy
+		}
 	}
 	return ""
+}
+
+// lookInCopies asks the devices what the copies of these conversations have that is not
+// in his directory. It says nothing of those that have nothing. Asked are only so many at
+// a time, and no longer than he waits for an answer.
+func lookInCopies(ctx context.Context, h *Hub, of []domain.Thread) map[domain.ThreadID]string {
+	ctx, cancel := context.WithTimeout(ctx, h.nodes.patience)
+	defer cancel()
+	found := map[domain.ThreadID]string{}
+	var mu sync.Mutex
+	var all sync.WaitGroup
+	room := make(chan struct{}, 6)
+	for _, th := range of {
+		all.Go(func() {
+			room <- struct{}{}
+			defer func() { <-room }()
+			if has := inCopies(ctx, h, th.ID); has != "" {
+				mu.Lock()
+				found[th.ID] = has
+				mu.Unlock()
+			}
+		})
+	}
+	all.Wait()
+	return found
+}
+
+func inCopies(ctx context.Context, h *Hub, tid domain.ThreadID) (unsure string) {
+	copies, err := h.store.CopiesOfThread(ctx, tid)
+	if err != nil {
+		return say.T("在副本里做的，现在看不到有没有改动")
+	}
+	for _, sess := range copies {
+		in, err := changesOf(ctx, h, sess, protocol.AllTurns)
+		away := offline(ctx, h, sess.NodeID)
+		switch {
+		case err != nil && away != "":
+			unsure = say.T("在副本里做的，%s，看不到有没有改动", away)
+		case err != nil:
+			unsure = say.T("在副本里做的，现在看不到有没有改动")
+		case in.Isolated && (len(in.Files) > 0 || in.AheadCommits > 0 || len(in.Clash) > 0):
+			return say.T("改动在副本里，还没放回你的目录")
+		}
+	}
+	return unsure
 }
 
 func lastLine(text string) string {
