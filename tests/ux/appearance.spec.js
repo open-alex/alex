@@ -21,7 +21,7 @@ async function conversation(page, hubHome) {
 
 async function sizes(page) {
   await page.reload();
-  const step = page.locator("[data-tool-group], main").getByRole("button").filter({ hasText: "条命令" }).first();
+  const step = page.locator("main").getByRole("button", { name: /^过程 \d+ 步/ }).first();
   if (await step.getAttribute("aria-expanded") === "false") await step.click();
   if (!(await page.locator("[data-shell-card]").first().isVisible())) await page.locator("[data-trace-cmd]").first().click();
   await expect(page.locator("[data-shell-card]").first()).toBeVisible();
@@ -32,7 +32,7 @@ async function sizes(page) {
     mine: await px(page.locator("[data-user-message]").getByText("执行两组命令")),
     input: await px(page.locator("main textarea")),
     block: await px(prose.locator("pre")),
-    shell: await px(page.locator("[data-shell-card]").first().locator("div").nth(3)),
+    shell: await px(page.locator("[data-shell-card]").first().locator("pre")),
   };
 }
 

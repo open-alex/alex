@@ -80,7 +80,7 @@ export function Talk({ detail, readAt, reply, words, live, runs, stopNote, canSt
   const { thread, session: sess, older_messages: older, newer_messages: past } = detail;
   const id = thread.ID, msgs = useMemo(() => detail.messages ?? [], [detail.messages]);
   const place = usePlace(() => {}, useRef({ follow: !reply, places: [] }).current);
-  const { pane, toEnd, toLine } = place;
+  const { pane, toEnd, toLine, look } = place;
   useImperativeHandle(handle, () => ({ toEnd: () => toEnd(true) }));
 
   const { byMessage, loose } = useMemo(() => {
@@ -104,8 +104,18 @@ export function Talk({ detail, readAt, reply, words, live, runs, stopNote, canSt
   // 找到的那一句放到眼前。
   const there = !!reply && msgs.some((m) => m.ID === reply);
   useLayoutEffect(() => {
-    const row = there && toLine(reply, "middle");
-    if (row) scrollToMessage(pane.current!, row, words);
+    if (!there) return;
+    const land = () => {
+      scrollToMessage(pane.current!, toLine(reply, "middle")!, words);
+      look();
+    };
+    land();
+    // 长的话、长的代码画出来以后才收起，位置跟着变，头几帧再对一次。
+    let frames = 3, next = requestAnimationFrame(function again() {
+      land();
+      if (--frames) next = requestAnimationFrame(again);
+    });
+    return () => cancelAnimationFrame(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [there, reply, words]);
 

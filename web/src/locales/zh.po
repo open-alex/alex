@@ -1874,6 +1874,7 @@ msgid "你改了主意"
 msgstr "你改了主意"
 
 #: src/components/chat/LiveExecutionTimeline.tsx
+#: src/components/home/Steps.tsx
 msgid "你改了主意，没有执行"
 msgstr "你改了主意，没有执行"
 
@@ -1901,6 +1902,7 @@ msgid "你没批准 {0}"
 msgstr "你没批准 {0}"
 
 #: src/components/chat/LiveExecutionTimeline.tsx
+#: src/components/home/Steps.tsx
 msgid "你没批准，没有执行"
 msgstr "你没批准，没有执行"
 

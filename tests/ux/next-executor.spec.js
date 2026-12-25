@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
-import { openBar } from "./home.js";
+import { mode, openBar } from "./home.js";
 
 // Looks around, and then its account is at the limit, if need be after a while.
 const claude = `#!${process.execPath}
@@ -82,7 +82,7 @@ function asksFirst(entry, width) {
     const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }, { harness: "codex" }], is_default: true } });
     expect(tier.ok()).toBeTruthy();
     await page.goto("/c");
-    await page.locator("[data-perm-trigger]:visible").click();
+    await (await mode(page)).click();
     await page.locator('[data-perm-option="default"]').click();
     const say = async (text) => {
       await page.locator("main textarea:visible").fill(text);
@@ -137,7 +137,7 @@ function goesOnInAuto(entry, width) {
     await expect(page.getByText(/Claude.*被限流或额度用完了，改由 Codex.*接着做/).first()).toBeVisible();
     expect(readFileSync(join(hubHome, "note.md"), "utf8")).toBe("日期：周三\n");
     await expect(page.locator("[data-approval-card]")).toHaveCount(0);
-    await expect(page.locator("[data-perm-trigger]:visible")).toHaveText("自动");
+    await expect(await mode(page)).toHaveText("自动");
     await expect(page.locator("[data-perm-note]")).toHaveCount(0);
     await capture(page, "takeover-auto");
   });
@@ -167,7 +167,7 @@ function noAdvice(entry, width) {
       requestAnimationFrame(look);
     });
     await page.goto("/c/" + (await sent.json()).thread_id);
-    await expect(page.getByRole("button", { name: "执行了 1 条命令" })).toBeVisible();
+    await expect(page.locator("[data-live-activity] [data-trace-cmd]")).toHaveText("已运行 ls");
     rmSync(wait);
 
     const notice = page.locator("[data-stopped]");
@@ -220,14 +220,14 @@ function answersFirst(entry, width) {
     const answer = page.getByText("附录让助手去查了。");
     const stop = page.getByRole("button", { name: "停止执行", exact: true });
     await expect(answer).toBeVisible();
-    await expect(page.getByRole("button", { name: "正在执行 1 条命令" })).toBeVisible(); // below the answer
+    await expect(page.locator("[data-live-activity] [data-trace-cmd]")).toHaveText("正在运行 cat appendix.md"); // below the answer
     await expect(stop).toBeVisible();
     await expect(answer).toHaveCount(1);
     await capture(page, "helper-at-work");
     await page.reload(); // it is kept, not just on this page
     await expect(answer).toHaveCount(1);
     await expect(stop).toBeVisible();
-    await expect(page.getByRole("button", { name: "正在执行 1 条命令" })).toBeVisible();
+    await expect(page.locator("[data-live-activity] [data-trace-cmd]")).toHaveText("正在运行 cat appendix.md");
 
     writeFileSync(join(hubHome, "limit"), "");
     const told = page.locator("[data-system-notice]", { hasText: "助手没做完：额度用完了。" });

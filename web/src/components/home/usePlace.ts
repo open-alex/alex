@@ -123,7 +123,9 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
       const found = row && find(row, late!.block);
       // 正在写的那几行没了，读着的字在它的回答里，先照那一段对。
       const turned = places.current.find((p) => p.block && p.part && !lineOf(flow.current!, p.id) && rowOf(p));
-      const at = turned ?? places.current.find((p) => rowOf(p));
+      const here = places.current.filter((p) => rowOf(p));
+      // 最上面一行只露着后半截，里面又没有哪一段能认的，照下一行对：它收起来、长高了，看着的都不动。
+      const at = turned ?? here.find((p) => p.block || p.top >= 0) ?? here[0];
       if (found) {
         shift(found, late!.block.top);
         seek.current = undefined;
@@ -198,6 +200,8 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
 
   return {
     pane, flow, onScroll,
+    /** 别处动过滚动位置以后，把现在看着的记下来。 */
+    look,
     /** 下面还有没看到的，而且没有在跟。 */
     more, below,
     /** 上面有滚出去的。 */

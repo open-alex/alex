@@ -235,7 +235,7 @@ for (const width of [390, 1440])
     // This turn runs a command and is stopped before it replies.
     const stopped = async (text) => {
       await ask(page, text + " [FAKE:STREAM]");
-      await expect(steps.filter({ hasText: "正在执行" })).toBeVisible();
+      await expect(steps.filter({ hasText: "正在运行" })).toBeVisible();
       await button(page, "停止执行").click();
       await expect(live).toHaveCount(0);
       await expect(page.locator("[data-system-notice]").last()).toBeVisible();

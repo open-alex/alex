@@ -282,8 +282,9 @@
   .look .hm-readonly { flex: none; padding: 12px 20px 16px; text-align: center; }
 }
 
-/* The conversation pages set what is said outside any layer, which is stronger than the look. In a bubble the prototype's measures count, times the text size he chose under Settings. */
-.look [data-user-message], .look .companion-msg-body .alex-codex-prose { font-size: calc(var(--text-body) * var(--type-scale-text, 1)); }
+/* The conversation pages set what is said outside any layer, which is stronger than the look. In a bubble the prototype's measures count, which are as large as he chose under Settings (--text-scale above). Commands and what they print have a size of their own there. */
+.look [data-user-message], .look .companion-msg-body .alex-codex-prose { font-size: var(--text-body); }
+.look :is(.tool-in, .approval-cmd-code) { font-size: calc(var(--base-text-caption) * var(--type-scale-code, 1)); }
 .look .companion-msg-body .alex-codex-prose { line-height: 1.62; color: inherit; }
 .look .companion-msg-body .alex-codex-prose p { margin: 0; }
 .look .companion-msg-body .alex-codex-prose p + p { margin-top: 8px; }
@@ -292,6 +293,6 @@
 .look .companion-msg-body .md + .md { margin-top: 10px; }
 /* On the conversation pages a table has a frame of its own. In a bubble it stands on the bubble, and the frame only scrolls. */
 .look .companion-msg-body [data-table] { margin: 8px 0; border: 0; border-radius: 0; background: none; }
-.look .companion-msg-body .alex-codex-prose table { display: table; width: auto; margin: 0; font-size: calc(var(--text-nav) * var(--type-scale-text, 1)); font-variant-numeric: tabular-nums; }
+.look .companion-msg-body .alex-codex-prose table { display: table; width: auto; margin: 0; font-size: var(--text-nav); font-variant-numeric: tabular-nums; }
 .look .companion-msg-body .alex-codex-prose :is(th, td) { padding: 5px 12px 5px 0; border-color: color-mix(in srgb, var(--text) 9%, transparent); font-weight: 400; }
-.look .companion-msg-body .alex-codex-prose th { color: var(--secondary); font-size: calc(var(--text-caption) * var(--type-scale-text, 1)); }
+.look .companion-msg-body .alex-codex-prose th { color: var(--secondary); font-size: var(--text-caption); }

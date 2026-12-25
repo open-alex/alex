@@ -17,9 +17,9 @@ const icons: Partial<Record<ToolCategory, IconName>> = {
 const LAST = 4;
 
 /** 一步写成什么：做了什么、对什么、结果怎样。 */
-function told(step: ToolRunSummary, active: boolean) {
+function told(step: ToolRunSummary, active: boolean, unsure = false) {
   const info = humanizeToolRun(step), { status } = step;
-  const running = active && isRunningStatus(status);
+  const running = active && !unsure && isRunningStatus(status);
   const cut = isInterruptedStatus(status) || (!active && isRunningStatus(status));
   const said = isBlockedStatus(status) ? t`被拦下` : isGivenUp(status) ? t`你改了主意` : isDeniedStatus(status) ? t`你没批准` : isAskingStatus(status) ? t`等你批准`
     : isRefusedStatus(status) ? t`不允许` : cut ? cutOffLabel(status) : isFailedStatus(status) ? (info.isCommand ? t`退出码非 0` : t`未通过`) : "";
@@ -28,7 +28,7 @@ function told(step: ToolRunSummary, active: boolean) {
   const file = !info.isCommand && (info.category === "file" || info.category === "file_edit" || isLikelyFilePath(target));
   return {
     info, running, said, target,
-    verb: !info.isCommand ? info.displayName : undone || cut ? t`命令` : running ? t`正在运行` : t`已运行`,
+    verb: !info.isCommand ? info.displayName : undone || cut || (unsure && isRunningStatus(status)) ? t`命令` : running ? t`正在运行` : t`已运行`,
     object: file ? info.shortTarget || cleanFileBasename(target) || target : target,
     stats: info.isFileEdit ? parseDiffStats(step.summary || step.output_preview) : undefined,
     state: isBlockedStatus(status) ? "blocked" : isDeniedStatus(status) ? "denied" : isAskingStatus(status) ? "asking" : isFailedStatus(status) ? "failed" : cut ? "interrupted" : running ? "running" : "ok",
@@ -45,9 +45,11 @@ export function stepNow(steps: ToolRunSummary[]) {
 const thought = (step: ToolRunSummary) => sanitizeDisplayText(extractOutputText(step) || step.summary || step.input_preview || "");
 
 /** 过程，一步一行，点开看它的命令、输出或者改了哪几行。 */
-export function Steps({ steps, active, live, notes, thoughts, onAll, onOpenDiff }: {
+export function Steps({ steps, active, unsure, live, notes, thoughts, onAll, onOpenDiff }: {
   steps: ToolRunSummary[];
   active: boolean;
+  /** 设备联系不上，没完的那步还在不在跑不知道，不写正在运行。 */
+  unsure?: boolean;
   /** 只列最近几步。 */
   live: boolean;
   /** 边做边写的那几句，写在它的步骤前面。again 是气泡里已经有了，这里再写一遍，看得出哪几步是接着哪句做的。 */
@@ -72,7 +74,7 @@ export function Steps({ steps, active, live, notes, thoughts, onAll, onOpenDiff 
       {all.slice(before).map((step, i) => (
         <Fragment key={step.id ?? before + i}>
           {notes && step.progress_before?.trim() && <div className="md hm-between" data-turn-progress={notes === "again" ? undefined : ""}><MarkdownMessage content={step.progress_before.trim()} /></div>}
-          {step.kind === "thinking" ? <p className="hm-between hm-sub" data-trace-thinking>{thought(step)}</p> : <Step step={step} active={active} onOpenDiff={onOpenDiff} />}
+          {step.kind === "thinking" ? <p className="hm-between hm-sub" data-trace-thinking>{thought(step)}</p> : <Step step={step} active={active} unsure={unsure} onOpenDiff={onOpenDiff} />}
         </Fragment>
       ))}
       {!live && waited >= 1000 && <div className="hm-env"><Icon name="hourglass" className="xs" /><span>{t`另等你批准 ${formatTurnDuration(waited)}`}</span></div>}
@@ -92,9 +94,9 @@ export function Blocked({ step }: { step: ToolRunSummary }) {
   );
 }
 
-function Step({ step, active, onOpenDiff }: { step: ToolRunSummary; active: boolean; onOpenDiff: (path?: string) => void }) {
+function Step({ step, active, unsure, onOpenDiff }: { step: ToolRunSummary; active: boolean; unsure?: boolean; onOpenDiff: (path?: string) => void }) {
   const [open, setOpen] = useState(false);
-  const { info, running, said, target, verb, object, stats, state } = told(step, active);
+  const { info, running, said, target, verb, object, stats, state } = told(step, active, unsure);
   const out = extractOutputText(step).trim();
   const diff = info.isFileEdit && !!info.target;
   const undone = isGivenUp(step.status) ? t`你改了主意，没有执行` : isDeniedStatus(step.status) ? t`你没批准，没有执行` : "";
