@@ -235,6 +235,7 @@ func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th doma
 		PrefixReused:      p.PrefixReused,
 		ContextTokens:     p.Context,
 		ContextWindow:     p.Window,
+		CommandID:         commandID(meta.ID, meta.Command),
 		CreatedAt:         h.now(),
 	})
 	if err != nil && !store.Refused(err) { // refused: counted already
