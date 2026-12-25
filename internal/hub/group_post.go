@@ -41,6 +41,14 @@ type groupPlace struct {
 // room is what a text is cleared for.
 func (p groupPlace) room() string { return p.Bot + "|" + p.Chat + "|" + p.Topic }
 
+// A mention that somebody talked the model into would ring at everybody's desk.
+var groupMention = regexp.MustCompile(`(?i)<(\s*/?\s*at\b)`)
+
+// words is what of a text may stand there. It mentions nobody.
+func (p groupPlace) words(text decide.Cleared) string {
+	return groupMention.ReplaceAllString(text.In(p.room()), "＜$1")
+}
+
 // groupPost is the number of what stands in a group. It is no string, since
 // whatever takes one of those could change the post without a check.
 type groupPost string
@@ -74,11 +82,8 @@ func postToGroup(ctx context.Context, client FeishuClient, at groupPlace, text d
 	}
 }
 
-// A mention that somebody talked the model into would ring at everybody's desk.
-var groupMention = regexp.MustCompile(`(?i)<(\s*/?\s*at\b)`)
-
 func (c *OpenLarkFeishuClient) postGroup(ctx context.Context, at groupPlace, text decide.Cleared, whom, key string) (groupPost, error) {
-	words := groupMention.ReplaceAllString(text.In(at.room()), "＜$1")
+	words := at.words(text)
 	if strings.TrimSpace(words) == "" {
 		return "", errNotCleared
 	}
@@ -115,11 +120,11 @@ func (c *OpenLarkFeishuClient) postGroup(ctx context.Context, at groupPlace, tex
 }
 
 func (c *HTTPFeishuClient) postGroup(ctx context.Context, at groupPlace, text decide.Cleared, whom, _ string) (groupPost, error) {
-	return "", c.sendText(ctx, at.Chat, at.Under, called(whom)+text.In(at.room()))
+	return "", c.sendText(ctx, at.Chat, at.Under, called(whom)+at.words(text))
 }
 
 func (c *LarkCLIClient) postGroup(ctx context.Context, at groupPlace, text decide.Cleared, whom, _ string) (groupPost, error) {
-	return "", c.sendText(ctx, at.Chat, at.Under, called(whom)+text.In(at.room()))
+	return "", c.sendText(ctx, at.Chat, at.Under, called(whom)+at.words(text))
 }
 
 func called(whom string) string {

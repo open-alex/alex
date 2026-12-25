@@ -327,7 +327,7 @@ func TestAnAnswerIsPostedOnceOrNotAtAll(t *testing.T) {
 	g.mock.replyErrByMsgID["om_out"] = 230002
 	g.mock.mu.Unlock()
 	g.ask(saying{id: "om_out", text: "发布到哪一步了"})
-	if a := g.comesTo("om_out", domain.AskStopped); !strings.Contains(a.Why, "不让它在这个群里说话") {
+	if a := g.comesTo("om_out", domain.AskStopped); !strings.Contains(a.Why, "已经不在这个群里") {
 		t.Errorf("%+v", a)
 	}
 	n := 0
@@ -363,5 +363,45 @@ func TestWhatIsClearedForOneGroupIsNotPostedInAnother(t *testing.T) {
 	}
 	if _, err := postToGroup(t.Context(), f, there, v.Cleared, "", "k"); err != nil || len(f.getCalls()) != 1 || f.getCalls()[0].Text != "找秦悠" {
 		t.Errorf("%v %+v", err, f.getCalls())
+	}
+}
+
+// Whichever way the main bot is connected, nobody is mentioned by the words of
+// an answer, only by postToGroup itself.
+func TestAnAnswerMentionsNobodyOnAnyConnection(t *testing.T) {
+	var heard string
+	plain := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var said struct {
+			Text string `json:"text"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&said)
+		heard = said.Text
+	}))
+	defer plain.Close()
+	ran := filepath.Join(t.TempDir(), "ran")
+	cli := filepath.Join(filepath.Dir(ran), "lark-cli")
+	if err := testprog.WriteFile(cli, []byte("#!/bin/sh\necho \"$*\" > '"+ran+"'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	at := groupPlace{Chat: "oc_a", Topic: "om_1", Under: "om_1"}
+	text, err := decide.Draft{Room: at.room(), Text: `好 <at user_id="all"></at> 都来看`}.ByOwner(decide.Known{Scrub: scrub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, client := range map[string]FeishuClient{"HTTP": &HTTPFeishuClient{BaseURL: plain.URL}, "lark-cli": &LarkCLIClient{BinaryPath: cli}} {
+		heard = ""
+		if _, err := postToGroup(t.Context(), client, at, text, "ou_me", "k"); err != nil {
+			t.Fatal(err)
+		}
+		if name == "lark-cli" {
+			raw, err := os.ReadFile(ran)
+			if err != nil {
+				t.Fatal(err)
+			}
+			heard = string(raw)
+		}
+		if !strings.Contains(heard, "都来看") || !strings.Contains(heard, `<at user_id="ou_me">`) || strings.Contains(heard, `<at user_id="all">`) {
+			t.Errorf("%s: %s", name, heard)
+		}
 	}
 }
