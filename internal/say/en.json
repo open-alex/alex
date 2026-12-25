@@ -1822,7 +1822,7 @@
   "运行中": "Running",
   "运行命令": "Run command",
   "运行失败": "The run failed",
-  "返修没有产生新改动，已停止重复检查。": "The fix produced no new changes, so the check was not repeated.",
+  "返修没有产生新改动，已停止重复检查。%s": "The fix produced no new changes, so the check was not repeated. %s",
   "还不能确定上一轮已经停下": "it is not certain yet that the last turn has stopped",
   "还原提交": "a revert",
   "还在看各台设备上的历史对话，看完会告诉你": "The devices are still going through past conversations. You will be told when they are done",
