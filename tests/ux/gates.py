@@ -54,7 +54,7 @@ extra = {
     "TestRepositoryIdentityWorktreeAndNativeUsage": "RepositoryIdentity",
     "TestRepositoryMapMultipleNodes": "RepositoryMap",
     "TestRepositoryWatchAcrossNode": "RepositoryWatch",
-    "TestGeneratedProfileSources": "ProfileSources",
+    "TestOwnerWordsReachTheProfile": "ProfileSources",
     "TestRepositoryScanScope": "RepositoryScan",
     "TestRepositoryImportIdempotence": "RepositoryImport",
     "TestPrivateConnectorContextNeverShown": "PrivateContext",
