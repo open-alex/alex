@@ -486,7 +486,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			}
 		}
 		req.PermissionMode = turnTier(ctx, h, req, log.At)
-		if verb == decide.New && !small { // neither small talk nor a look back is work in a project
+		if !small { // neither small talk nor a look back is work in a project
 			if err = inDefaultProject(ctx, h, &req); err != nil {
 				return SendResult{}, err
 			}

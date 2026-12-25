@@ -748,3 +748,63 @@ func TestAScheduledTaskCountsAlthoughNobodyFinishesIt(t *testing.T) {
 		t.Errorf("it says it ran %d times (%v)", tr.RunCount, err)
 	}
 }
+
+// What comes out of a look back is work in the project, wherever it is said, and goes on
+// in the same conversation. The look back itself and another one are not.
+func TestWorkThatComesOutOfALookBack(t *testing.T) {
+	for name, tell := range map[string]sayFunc{"首页": sayOnWeb(viaLocal), "域名": sayOnWeb(viaDomain), "飞书": sayInFeishu, "对话里": func(t *testing.T, h *Hub, in domain.ThreadID, text string) SendResult {
+		if in == "" {
+			return sayOnWeb(viaDomain)(t, h, "", text)
+		}
+		last, err := h.store.GetLatestSessionByThread(t.Context(), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The page says each time what the conversation runs on.
+		return speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": text, "thread_id": string(in), "node": string(last.NodeID), "harness": string(last.Harness), "cwd": last.CWD}, viaDomain)
+	}} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := hostedDesk(t)
+			d := sorted(t, h)
+			d.knows(map[string][2]string{"今天做了什么": {decide.Recap}, "昨天呢": {decide.Recap}, "输出顺序那个也改了吧": {decide.Say, "今天做了什么"}, "再加个用例": {decide.Say, "今天做了什么"}})
+			asked := tell(t, h, "", "今天做了什么")
+			if cmd := mac.rest(1); cmd.CWD != "." || cmd.ObserveRepo != "" {
+				t.Fatalf("%+v", cmd)
+			}
+			if again := tell(t, h, "", "昨天呢"); again.ThreadID != asked.ThreadID {
+				t.Fatalf("%+v", again)
+			}
+			if cmd := mac.rest(2); cmd.CWD != "." || cmd.ObserveRepo != "" {
+				t.Fatalf("%+v", cmd)
+			}
+			in := domain.ThreadID("")
+			if name == "对话里" {
+				in = asked.ThreadID
+			}
+			res := tell(t, h, in, "输出顺序那个也改了吧")
+			cmd := mac.dispatched(3)
+			if res.ThreadID != asked.ThreadID || cmd.CWD != hostedRepo || cmd.ObserveRepo != hostedRepo || !strings.Contains(cmd.LedgerBlock+cmd.UserPrompt, "今天做了什么") {
+				t.Fatalf("%+v\n%+v", res, cmd)
+			}
+			mac.answers(cmd, "改好了。")
+			if res = tell(t, h, in, "再加个用例"); res.ThreadID != asked.ThreadID {
+				t.Fatalf("%+v", res)
+			}
+			if next := mac.dispatched(4); next.CWD != hostedRepo || next.SessionID != cmd.SessionID {
+				t.Fatalf("%+v", next)
+			}
+		})
+	}
+}
+
+func TestWorkOutOfALookBackGoesToTheProjectsDevice(t *testing.T) {
+	h, mac := hostedDesk(t)
+	far := newStopDevice(t, h, "macbook-pro")
+	sorted(t, h).says(decide.Recap, "", 0.99)
+	asked := atHome(t, h, "今天做了什么", map[string]string{"node": string(far.id)})
+	far.rest(1)
+	chat(t, h, "那个也改了吧", map[string]string{"thread_id": string(asked.ThreadID), "node": string(far.id), "harness": "cc", "cwd": "."})
+	if cmd := mac.dispatched(1); cmd.CWD != hostedRepo || cmd.ObserveRepo != hostedRepo {
+		t.Fatalf("%+v", cmd)
+	}
+}
