@@ -14,7 +14,7 @@ import { capture, ownerHTTPS } from "./fixture.js";
 // line of each bot open, as the real one does.
 async function feishuTown() {
   let ids = 0;
-  const town = { waiting: new Set(), lines: new Map(), refused: new Set(), told: "", posts: [] };
+  const town = { waiting: new Set(), lines: new Map(), refused: new Set(), told: "", posts: [], said: [] };
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const part of req) body += part;
@@ -38,7 +38,7 @@ async function feishuTown() {
     }
     if (at.pathname.endsWith("/tenant_access_token/internal")) return answer({ code: 0, tenant_access_token: "made-up", expire: 7200 });
     if (at.pathname.endsWith("/bot/v3/info")) return answer({ code: 0, bot: { open_id: "ou_bot" } });
-    if (req.method === "GET") return answer({ code: 0, data: { items: [] } });
+    if (req.method === "GET") return answer({ code: 0, data: { items: at.pathname.endsWith("/im/v1/messages") ? town.said : [] } });
     town.told += body + "\n";
     if (at.pathname.includes("/messages")) town.posts.push({ path: at.pathname, body });
     const id = "new_" + ++ids;
@@ -64,15 +64,19 @@ async function feishuTown() {
     });
   };
   // Somebody mentions the bot in the group. It answers the number of the message.
-  town.asks = (app, text) => {
-    const message_id = "om_" + ++ids;
+  // Without the mention it is just something said there.
+  town.asks = (app, text, mentions = true) => {
+    const message_id = "om_" + ++ids, create_time = String(Date.now());
+    town.said.unshift({ message_id, create_time, chat_id: "oc_ops", msg_type: "text", sender: { id: "ou_colleague", id_type: "open_id", sender_type: "user" }, body: { content: JSON.stringify({ text }) } });
     town.happens(app, "im.message.receive_v1", {
       sender: { sender_type: "user", sender_id: { open_id: "ou_colleague" } },
-      message: { message_id, chat_id: "oc_ops", chat_type: "group", message_type: "text", content: JSON.stringify({ text: "@_user_1 " + text }),
-        mentions: [{ key: "@_user_1", name: "bot", id: { open_id: "ou_bot" } }] },
+      message: { message_id, create_time, chat_id: "oc_ops", chat_type: "group", message_type: "text", content: JSON.stringify({ text: (mentions ? "@_user_1 " : "") + text }),
+        mentions: mentions ? [{ key: "@_user_1", name: "bot", id: { open_id: "ou_bot" } }] : [] },
     });
     return message_id;
   };
+  // Somebody puts the mention into the message he sent last. Feishu tells nobody.
+  town.edits = (text) => Object.assign(town.said[0], { updated: true, body: { content: JSON.stringify({ text: "@_user_1 " + text }) }, mentions: [{ key: "@_user_1", name: "bot", id: "ou_bot", id_type: "open_id" }] });
   // Puts an event on the line of one bot: a protobuf frame around it, in one websocket frame.
   town.happens = (app, event_type, what) => {
     const id = "ev_" + ++ids;
@@ -373,6 +377,14 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     await row.scrollIntoViewIfNeeded();
     expect(await wide(page), "横向溢出").toBeLessThanOrEqual(0);
     await capture(page, "groups");
+    // 发出去才想起来 @，编辑补上：按补上以后的话答一次，再改也不重答。
+    const late = town.asks(app, "退款走哪条", false);
+    town.edits("退款到底走哪条路");
+    await expect.poll(() => under(late), { timeout: 20000 }).toContain("退款到底走哪条路");
+    town.edits("退款究竟走哪条路");
+    const next = town.asks(app, "退款能撤吗");
+    await expect.poll(() => under(next), { timeout: 20000 }).toContain("退款能撤吗");
+    expect(town.posts.filter((p) => p.path.endsWith(`/messages/${late}/reply`))).toHaveLength(1);
     await page.getByText("你的网段 · 没有登记").click();
     await page.getByLabel("一行一个").fill("10.77.0.0/16");
     await button(page, "保存网段").click();

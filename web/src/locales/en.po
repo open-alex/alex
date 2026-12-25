@@ -1415,7 +1415,7 @@ msgstr "Mission details"
 msgid "二"
 msgstr "Tue"
 
-#: src/pages/ProfileBot.tsx
+#: src/pages/FeishuScan.tsx
 msgid "二维码过期了。"
 msgstr "The code has expired."
 
@@ -1750,7 +1750,7 @@ msgstr "What you do"
 msgid "你在别处说的、打算的事"
 msgstr "what you said or plan elsewhere"
 
-#: src/pages/ProfileBot.tsx
+#: src/pages/FeishuScan.tsx
 msgid "你在飞书里取消了。"
 msgstr "You cancelled in Feishu."
 
@@ -1866,6 +1866,10 @@ msgstr "Your account cannot use the default model of {name}. Nothing was done th
 #: src/pages/ChannelsPage.tsx
 msgid "你的飞书账号（OpenID）"
 msgstr "Your Feishu account (OpenID)"
+
+#: src/pages/ChannelsPage.tsx
+msgid "你确认了，但飞书还没给这些：{left}。过一会儿再看，还缺就到飞书开发者后台加。"
+msgstr "You confirmed, but Feishu has not granted these yet: {left}. Look again in a while, and add them in the Feishu developer console if they are still missing."
 
 #: src/pages/ProfilesPage.tsx
 msgid "你自己的 Alex 不在这里：称呼和沟通偏好在<0>设置</0>里写，它的飞书机器人在<1>渠道</1>里连。"
@@ -3195,6 +3199,7 @@ msgstr "Bring back"
 #: src/pages/AutomationsPage.tsx
 #: src/pages/CapabilityList.tsx
 #: src/pages/ChannelsPage.tsx
+#: src/pages/FeishuScan.tsx
 #: src/pages/Groups.tsx
 #: src/pages/InstructionCard.tsx
 #: src/pages/KnowledgePage.tsx
@@ -3849,7 +3854,7 @@ msgstr "Run the command on the device you want to add. It connects to Alex with 
 msgid "在那台设备的终端里运行："
 msgstr "Run this in a terminal on that device:"
 
-#: src/pages/ProfileBot.tsx
+#: src/pages/FeishuScan.tsx
 msgid "在飞书里打开"
 msgstr "Open in Feishu"
 
@@ -4999,7 +5004,7 @@ msgstr "Applies to your Feishu direct messages"
 msgid "延后七天"
 msgstr "Postpone 7 days"
 
-#: src/pages/ProfileBot.tsx
+#: src/pages/FeishuScan.tsx
 msgid "建机器人的二维码"
 msgstr "Code for making the bot"
 
@@ -7517,7 +7522,7 @@ msgstr "Loading budget settings…"
 msgid "正在取…"
 msgstr "Fetching…"
 
-#: src/pages/ProfileBot.tsx
+#: src/pages/FeishuScan.tsx
 msgid "正在取二维码…"
 msgstr "Getting the code…"
 
@@ -7913,13 +7918,13 @@ msgstr "No device to scan. Connect a device first."
 msgid "没有可见子目录，可选择当前目录。"
 msgstr "No visible subdirectories. You can choose the current directory."
 
+#: src/pages/FeishuScan.tsx
+msgid "没有完成。"
+msgstr "It did not go through."
+
 #: src/pages/ProfilePicks.tsx
 msgid "没有对得上的"
 msgstr "Nothing matches"
-
-#: src/pages/ProfileBot.tsx
-msgid "没有建成。"
-msgstr "The bot was not made."
 
 #: src/components/chat/ThreadListRail.tsx
 msgid "没有归档的对话"
@@ -8372,9 +8377,13 @@ msgstr "Generate QR code and confirm link"
 msgid "生成配对命令"
 msgstr "Generate pairing command"
 
-#: src/pages/ProfileBot.tsx
+#: src/pages/FeishuScan.tsx
 msgid "用你自己的飞书扫码，谁扫的机器人就认谁。名字和头像在打开的页面里改。"
 msgstr "Scan with your own Feishu: the bot belongs to whoever scans. You can change its name and picture on the page that opens."
+
+#: src/pages/FeishuScan.tsx
+msgid "用你自己的飞书扫码确认。机器人不换，群也不用重拉，只补上缺的。"
+msgstr "Scan with your own Feishu account to confirm. The bot stays the same and stays in its groups. Only what is missing is added."
 
 #: src/pages/ProfileExtras.tsx
 msgid "用名字的头一个字"
@@ -9421,6 +9430,18 @@ msgstr "Use your browser's zoom for menus and buttons."
 msgid "补充本轮上下文"
 msgstr "Adds context to this turn"
 
+#: src/pages/ChannelsPage.tsx
+msgid "补好了，机器人还是这一个。"
+msgstr "Added. It is still the same bot."
+
+#: src/pages/ChannelsPage.tsx
+msgid "补权限"
+msgstr "Add permissions"
+
+#: src/pages/FeishuScan.tsx
+msgid "补权限的二维码"
+msgstr "QR code to add permissions"
+
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "被拦下"
 msgstr "Stopped"
@@ -10279,6 +10300,11 @@ msgstr "What changed in this file is not listed."
 msgid "这个服务暂停着"
 msgstr "This service is paused"
 
+#. placeholder {0}: status.lacks?.length ?? 0
+#: src/pages/ChannelsPage.tsx
+msgid "这个机器人建得早，比现在新建的少 {0} 项权限。群里后来才补上的 @、有人撤回消息、它被拉进群，这些它可能收不到。"
+msgstr "This bot was made earlier and lacks {0} permissions that a new one gets. It may miss mentions added by editing, recalled messages, and being added to a group."
+
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "This identity can only view. Sign in with one that can make changes."
@@ -10775,7 +10801,7 @@ msgstr "Pick {0} again"
 msgid "重新勾了变过的资料"
 msgstr "picked changed documents again"
 
-#: src/pages/ProfileBot.tsx
+#: src/pages/FeishuScan.tsx
 msgid "重新取二维码"
 msgstr "Get a new code"
 

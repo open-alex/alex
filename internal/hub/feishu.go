@@ -389,6 +389,8 @@ type FeishuRuntimeStatus struct {
 	NeedsOwner bool `json:"needs_owner,omitempty"`
 	// Nameless is why the bot does not know whether it was mentioned in a group.
 	Nameless string `json:"nameless,omitempty"`
+	// Lacks is what the main bot was not made with.
+	Lacks []string `json:"lacks,omitempty"`
 	// RefusedDM is filled in only for the owner's own page.
 	RefusedDM *FeishuRefusedDM `json:"refused_dm,omitempty"`
 }
@@ -409,8 +411,11 @@ type feishuManager struct {
 	regSessions   map[string]*feishuRegSession
 	activeClient  *OpenLarkFeishuClient
 	refusedDM     *FeishuRefusedDM
-	groupNames    map[string]groupNames // by bot
-	nameless      map[string]string     // by the scope of the bot, see ownNumber
+	groupNames    map[string]groupNames           // by bot
+	nameless      map[string]string               // by the scope of the bot, see ownNumber
+	unmentioned   map[string]map[string]time.Time // messages by where they were said, see waitForMention
+	lookEvery     time.Duration                   // set by tests
+	lacks         []string                        // of the main bot, see noteLacks
 }
 
 func (h *Hub) SetFeishuClient(c FeishuClient) {
@@ -638,6 +643,7 @@ func (h *Hub) FeishuStatus(ctx context.Context) FeishuRuntimeStatus {
 		ScopesJSON:   RecommendedFeishuScopesJSON(),
 		NeedsOwner:   needsOwner,
 		Nameless:     h.feishuMgr.nameless[""],
+		Lacks:        h.feishuMgr.lacks,
 	}
 }
 

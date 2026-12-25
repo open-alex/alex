@@ -288,7 +288,7 @@ func profileRoutes(h *Hub, mux *http.ServeMux) {
 		if h.vault == nil {
 			return nil, errNoKey
 		}
-		return startRegistration(r.Context(), h, p.Name, h.GetFeishuConfig(r.Context()).Brand, id)
+		return startRegistration(r.Context(), h, p.Name, h.GetFeishuConfig(r.Context()).Brand, id, "")
 	})
 	// It keeps the key of the bot once Feishu has given one.
 	handle("POST /api/v1/profiles/{id}/bot/{scan}", func(r *http.Request, id string) (any, error) {

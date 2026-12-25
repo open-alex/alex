@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+	larkapplication "github.com/larksuite/oapi-sdk-go/v3/service/application/v6"
 	larkcardkit "github.com/larksuite/oapi-sdk-go/v3/service/cardkit/v1"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	"github.com/larksuite/oapi-sdk-go/v3/ws"
@@ -453,6 +455,102 @@ func (c *OpenLarkFeishuClient) ListRecentMessages(ctx context.Context, chatID st
 		out = append(out, convertSDKMessage(it))
 	}
 	return out, fmt.Sprintf("live_ws:%d_messages", len(out)), nil
+}
+
+// mentionedSince lists what people said since then in a group, or in a topic of
+// it, that mentions the bot as the message reads now.
+func (c *OpenLarkFeishuClient) mentionedSince(ctx context.Context, chat, topic, bot string, since time.Time) (found []*larkim.Message, err error) {
+	kind, id := "chat", chat
+	if topic != "" {
+		kind, id = "thread", topic
+	}
+	for page := ""; ; {
+		req := larkim.NewListMessageReqBuilder().ContainerIdType(kind).ContainerId(id).SortType("ByCreateTimeDesc").PageSize(50)
+		if page != "" {
+			req.PageToken(page)
+		}
+		resp, err := c.client.Im.Message.List(ctx, req.Build())
+		if err != nil {
+			return nil, err
+		}
+		if !resp.Success() {
+			return nil, newFeishuAPIError("list messages", resp.ApiResp, resp.Code, resp.Msg)
+		}
+		if resp.Data == nil {
+			return found, nil
+		}
+		for _, m := range resp.Data.Items {
+			switch {
+			case sentAt(m.CreateTime).Before(since):
+				return found, nil
+			case m.Sender == nil || m.Body == nil:
+				continue
+			}
+			if slices.ContainsFunc(m.Mentions, func(one *larkim.Mention) bool { return one != nil && derefStrPtr(one.Id) == bot }) {
+				found = append(found, m)
+			}
+		}
+		if page = derefStrPtr(resp.Data.PageToken); page == "" || resp.Data.HasMore == nil || !*resp.Data.HasMore {
+			return found, nil
+		}
+	}
+}
+
+// sentAt reads the milliseconds in which Feishu says when a message was sent.
+func sentAt(ms *string) time.Time {
+	n, err := strconv.ParseInt(derefStrPtr(ms), 10, 64)
+	if err != nil {
+		return time.Time{}
+	}
+	return time.UnixMilli(n)
+}
+
+// asHeard puts a message that was looked up into the form in which one arrives.
+func asHeard(m *larkim.Message, chatType string) *larkim.EventMessage {
+	said := &larkim.EventMessage{MessageId: m.MessageId, RootId: m.RootId, ParentId: m.ParentId, ThreadId: m.ThreadId, ChatId: m.ChatId, ChatType: &chatType, MessageType: m.MsgType, Content: m.Body.Content}
+	for _, one := range m.Mentions {
+		if one != nil {
+			said.Mentions = append(said.Mentions, &larkim.MentionEvent{Key: one.Key, Name: one.Name, Id: &larkim.UserId{OpenId: one.Id}})
+		}
+	}
+	return said
+}
+
+// lacks lists what a bot made today asks Feishu for and this one does not have.
+// It keeps what it was made with, and adding to it later may come to nothing:
+// Feishu passes over in silence what it does not know.
+func (c *OpenLarkFeishuClient) lacks(ctx context.Context, app string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	resp, err := c.client.Application.ApplicationAppVersion.List(ctx, larkapplication.NewListApplicationAppVersionReqBuilder().AppId(app).Lang("zh_cn").PageSize(50).Build())
+	if err != nil {
+		return nil, err
+	}
+	if !resp.Success() {
+		return nil, newFeishuAPIError("list app versions", resp.ApiResp, resp.Code, resp.Msg)
+	}
+	var out *larkapplication.ApplicationAppVersion // the version that is in use
+	var since int64
+	if resp.Data != nil {
+		for _, v := range resp.Data.Items {
+			at, _ := strconv.ParseInt(derefStrPtr(v.PublishTime), 10, 64)
+			if v.Status != nil && *v.Status == larkapplication.AppVersionStatusAudited && at >= since {
+				out, since = v, at
+			}
+		}
+	}
+	if out == nil {
+		return nil, nil
+	}
+	has := map[string]bool{}
+	for _, one := range out.Scopes {
+		has[derefStrPtr(one.Scope)] = true
+	}
+	for _, one := range out.EventInfos {
+		has[derefStrPtr(one.EventType)] = true
+	}
+	asks := DefaultALEXBotAddons()
+	return slices.DeleteFunc(slices.Concat(asks.Scopes.Tenant, asks.Events.Items.Tenant), func(one string) bool { return has[one] }), nil
 }
 
 func (c *OpenLarkFeishuClient) SearchMessages(_ context.Context, _ string, _ int) ([]FeishuMessage, string, error) {
@@ -1488,6 +1586,77 @@ func (h *Hub) buildOpenLarkEventDispatcher(cfg domain.FeishuConfig, botOpenID st
 	return h.botDispatcher(cfg, botOpenID, nil)
 }
 func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botConnection) *dispatcher.EventDispatcher {
+	var hear func(evCtx context.Context, senderType, senderOpenID string, msg *larkim.EventMessage) error
+	hear = func(evCtx context.Context, senderType, senderOpenID string, msg *larkim.EventMessage) error {
+		if strings.EqualFold(senderType, "app") {
+			return nil
+		}
+		chatType := strings.ToLower(derefStrPtr(msg.ChatType))
+		botID := botOpenID
+		if botID == "" && chatType != "p2p" && len(msg.Mentions) > 0 {
+			// Feishu could not be asked when the connection opened.
+			if client, ok := h.botClient(evCtx, bot.scopeID()).(FeishuRichClient); ok {
+				botID = ownNumber(evCtx, h, bot, "", client.GetBotOpenID)
+			}
+		}
+		isMention := feishuMentionsBot(msg.Mentions, botID)
+		if chatType != "p2p" && !isMention {
+			client, ok := h.botClient(evCtx, bot.scopeID()).(*OpenLarkFeishuClient)
+			said, topic := sentAt(msg.CreateTime), ""
+			if !ok || botID == "" || said.IsZero() || !answersIn(evCtx, h, bot, derefStrPtr(msg.ChatId)) {
+				return nil
+			}
+			if derefStrPtr(msg.RootId) != "" { // the list of a group leaves these out
+				topic = derefStrPtr(msg.ThreadId)
+			}
+			waitForMention(evCtx, h, bot, cmp.Or(topic, derefStrPtr(msg.ChatId)), derefStrPtr(msg.MessageId), said, func(ctx context.Context, since time.Time) (map[string]func() error, error) {
+				list, err := client.mentionedSince(ctx, derefStrPtr(msg.ChatId), topic, botID, since)
+				found := map[string]func() error{}
+				for _, m := range list {
+					found[derefStrPtr(m.MessageId)] = func() error {
+						return hear(ctx, derefStrPtr(m.Sender.SenderType), strings.TrimSpace(derefStrPtr(m.Sender.Id)), asHeard(m, chatType))
+					}
+				}
+				return found, err
+			})
+			return nil
+		}
+		owned := cfg
+		if bot == nil {
+			// The owner may be filled in while this connection stays open.
+			now, err := readFeishuConfig(evCtx, h)
+			if err != nil {
+				return err
+			}
+			owned.OwnerOpenID = now.OwnerOpenID
+		}
+		msgType := derefStrPtr(msg.MessageType)
+		names := map[string]string{}
+		for _, m := range msg.Mentions {
+			key, name := derefStrPtr(m.Key), derefStrPtr(m.Name)
+			if self := m.Id != nil && strings.TrimSpace(derefStrPtr(m.Id.OpenId)) == botID; self && chatType != "p2p" {
+				names[key] = ""
+			} else if botID != "" && !self && name != "" {
+				names[key] = name
+			}
+		}
+		text := withNames(extractFeishuContentText(msgType, derefStrPtr(msg.Content)), names)
+		// An error here makes Feishu deliver the message again.
+		_, _, err := hearFeishu(evCtx, h, FeishuInboundEvent{bot: bot, resources: messageResources(derefStrPtr(msg.MessageId), msgType, derefStrPtr(msg.Content)),
+			ownerBinding: feishuOwnerBinding(owned),
+			MessageID:    derefStrPtr(msg.MessageId),
+			ChatID:       derefStrPtr(msg.ChatId),
+			ParentID:     cmp.Or(derefStrPtr(msg.ParentId), derefStrPtr(msg.RootId)),
+			RootID:       derefStrPtr(msg.RootId),
+			ChatType:     chatType,
+			ThreadID:     derefStrPtr(msg.ThreadId),
+			SenderID:     senderOpenID,
+			MsgType:      msgType,
+			Text:         text,
+			IsMention:    isMention,
+		})
+		return err
+	}
 	return dispatcher.NewEventDispatcher("", "").
 		OnP2MessageReceiveV1(func(evCtx context.Context, event *larkim.P2MessageReceiveV1) error {
 			if event == nil || event.Event == nil || event.Event.Message == nil {
@@ -1499,62 +1668,12 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 			senderType := ""
 			senderOpenID := ""
 			if event.Event.Sender != nil {
-				senderType = strings.ToLower(derefStrPtr(event.Event.Sender.SenderType))
+				senderType = derefStrPtr(event.Event.Sender.SenderType)
 				if event.Event.Sender.SenderId != nil {
 					senderOpenID = strings.TrimSpace(derefStrPtr(event.Event.Sender.SenderId.OpenId))
 				}
 			}
-			if senderType == "app" {
-				return nil
-			}
-			msg := event.Event.Message
-			chatType := strings.ToLower(derefStrPtr(msg.ChatType))
-			botID := botOpenID
-			if botID == "" && chatType != "p2p" && len(msg.Mentions) > 0 {
-				// Feishu could not be asked when the connection opened.
-				if client, ok := h.botClient(evCtx, bot.scopeID()).(FeishuRichClient); ok {
-					botID = ownNumber(evCtx, h, bot, "", client.GetBotOpenID)
-				}
-			}
-			isMention := feishuMentionsBot(msg.Mentions, botID)
-			if chatType != "p2p" && !isMention {
-				return nil
-			}
-			owned := cfg
-			if bot == nil {
-				// The owner may be filled in while this connection stays open.
-				now, err := readFeishuConfig(evCtx, h)
-				if err != nil {
-					return err
-				}
-				owned.OwnerOpenID = now.OwnerOpenID
-			}
-			msgType := derefStrPtr(msg.MessageType)
-			names := map[string]string{}
-			for _, m := range msg.Mentions {
-				key, name := derefStrPtr(m.Key), derefStrPtr(m.Name)
-				if self := m.Id != nil && strings.TrimSpace(derefStrPtr(m.Id.OpenId)) == botID; self && chatType != "p2p" {
-					names[key] = ""
-				} else if botID != "" && !self && name != "" {
-					names[key] = name
-				}
-			}
-			text := withNames(extractFeishuContentText(msgType, derefStrPtr(msg.Content)), names)
-			// An error here makes Feishu deliver the message again.
-			_, _, err := hearFeishu(evCtx, h, FeishuInboundEvent{bot: bot, resources: messageResources(derefStrPtr(msg.MessageId), msgType, derefStrPtr(msg.Content)),
-				ownerBinding: feishuOwnerBinding(owned),
-				MessageID:    derefStrPtr(msg.MessageId),
-				ChatID:       derefStrPtr(msg.ChatId),
-				ParentID:     cmp.Or(derefStrPtr(msg.ParentId), derefStrPtr(msg.RootId)),
-				RootID:       derefStrPtr(msg.RootId),
-				ChatType:     chatType,
-				ThreadID:     derefStrPtr(msg.ThreadId),
-				SenderID:     senderOpenID,
-				MsgType:      msgType,
-				Text:         text,
-				IsMention:    isMention,
-			})
-			return err
+			return hear(evCtx, senderType, senderOpenID, event.Event.Message)
 		}).
 		OnP2MessageRecalledV1(func(evCtx context.Context, event *larkim.P2MessageRecalledV1) error {
 			if event == nil || event.Event == nil {
@@ -1613,6 +1732,9 @@ func (h *Hub) runBotWS(ctx context.Context, cfg domain.FeishuConfig, appSecret s
 		opts = append(opts, bot.watch(h)...)
 	}
 	wsClient := ws.NewClient(strings.TrimSpace(cfg.AppID), strings.TrimSpace(appSecret), opts...)
+	if bot == nil {
+		go noteLacks(ctx, h, activeCli, cfg.AppID)
+	}
 	if err := wsClient.Start(ctx); err != nil && ctx.Err() == nil {
 		if bot != nil {
 			bot.now(h, botFailed, whyNotConnected(err))
@@ -1621,4 +1743,17 @@ func (h *Hub) runBotWS(ctx context.Context, cfg domain.FeishuConfig, appSecret s
 		h.recordFeishuConsumeError(true, err)
 		h.bus.Publish("feishu.status", h.FeishuStatus(ctx))
 	}
+}
+
+// noteLacks keeps for the page what the main bot lacks, as far as Feishu says.
+func noteLacks(ctx context.Context, h *Hub, c *OpenLarkFeishuClient, app string) []string {
+	lacks, err := c.lacks(ctx, app)
+	if err != nil && ctx.Err() == nil {
+		feishuLog("没查到主机器人缺不缺权限: %v", err)
+	}
+	h.feishuMgr.mu.Lock()
+	h.feishuMgr.lacks = lacks
+	h.feishuMgr.mu.Unlock()
+	h.bus.Publish("feishu.status", h.FeishuStatus(ctx))
+	return lacks
 }

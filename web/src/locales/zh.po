@@ -1415,7 +1415,7 @@ msgstr "事项详情"
 msgid "二"
 msgstr "二"
 
-#: src/pages/ProfileBot.tsx
+#: src/pages/FeishuScan.tsx
 msgid "二维码过期了。"
 msgstr "二维码过期了。"
 
@@ -1750,7 +1750,7 @@ msgstr "你在做什么"
 msgid "你在别处说的、打算的事"
 msgstr "你在别处说的、打算的事"
 
-#: src/pages/ProfileBot.tsx
+#: src/pages/FeishuScan.tsx
 msgid "你在飞书里取消了。"
 msgstr "你在飞书里取消了。"
 
@@ -1866,6 +1866,10 @@ msgstr "你的账号用不了 {name} 的默认模型，这一轮没有做。"
 #: src/pages/ChannelsPage.tsx
 msgid "你的飞书账号（OpenID）"
 msgstr "你的飞书账号（OpenID）"
+
+#: src/pages/ChannelsPage.tsx
+msgid "你确认了，但飞书还没给这些：{left}。过一会儿再看，还缺就到飞书开发者后台加。"
+msgstr "你确认了，但飞书还没给这些：{left}。过一会儿再看，还缺就到飞书开发者后台加。"
 
 #: src/pages/ProfilesPage.tsx
 msgid "你自己的 Alex 不在这里：称呼和沟通偏好在<0>设置</0>里写，它的飞书机器人在<1>渠道</1>里连。"
@@ -3195,6 +3199,7 @@ msgstr "取回"
 #: src/pages/AutomationsPage.tsx
 #: src/pages/CapabilityList.tsx
 #: src/pages/ChannelsPage.tsx
+#: src/pages/FeishuScan.tsx
 #: src/pages/Groups.tsx
 #: src/pages/InstructionCard.tsx
 #: src/pages/KnowledgePage.tsx
@@ -3849,7 +3854,7 @@ msgstr "在要接入的设备上运行命令，它会以独立可吊销凭证连
 msgid "在那台设备的终端里运行："
 msgstr "在那台设备的终端里运行："
 
-#: src/pages/ProfileBot.tsx
+#: src/pages/FeishuScan.tsx
 msgid "在飞书里打开"
 msgstr "在飞书里打开"
 
@@ -4999,7 +5004,7 @@ msgstr "应用于飞书本人私聊"
 msgid "延后七天"
 msgstr "延后七天"
 
-#: src/pages/ProfileBot.tsx
+#: src/pages/FeishuScan.tsx
 msgid "建机器人的二维码"
 msgstr "建机器人的二维码"
 
@@ -7517,7 +7522,7 @@ msgstr "正在加载预算配置…"
 msgid "正在取…"
 msgstr "正在取…"
 
-#: src/pages/ProfileBot.tsx
+#: src/pages/FeishuScan.tsx
 msgid "正在取二维码…"
 msgstr "正在取二维码…"
 
@@ -7913,13 +7918,13 @@ msgstr "没有可扫描的设备，请先连接设备。"
 msgid "没有可见子目录，可选择当前目录。"
 msgstr "没有可见子目录，可选择当前目录。"
 
+#: src/pages/FeishuScan.tsx
+msgid "没有完成。"
+msgstr "没有完成。"
+
 #: src/pages/ProfilePicks.tsx
 msgid "没有对得上的"
 msgstr "没有对得上的"
-
-#: src/pages/ProfileBot.tsx
-msgid "没有建成。"
-msgstr "没有建成。"
 
 #: src/components/chat/ThreadListRail.tsx
 msgid "没有归档的对话"
@@ -8372,9 +8377,13 @@ msgstr "生成扫码与确认链接"
 msgid "生成配对命令"
 msgstr "生成配对命令"
 
-#: src/pages/ProfileBot.tsx
+#: src/pages/FeishuScan.tsx
 msgid "用你自己的飞书扫码，谁扫的机器人就认谁。名字和头像在打开的页面里改。"
 msgstr "用你自己的飞书扫码，谁扫的机器人就认谁。名字和头像在打开的页面里改。"
+
+#: src/pages/FeishuScan.tsx
+msgid "用你自己的飞书扫码确认。机器人不换，群也不用重拉，只补上缺的。"
+msgstr "用你自己的飞书扫码确认。机器人不换，群也不用重拉，只补上缺的。"
 
 #: src/pages/ProfileExtras.tsx
 msgid "用名字的头一个字"
@@ -9421,6 +9430,18 @@ msgstr "菜单和按钮的字用浏览器的缩放来调。"
 msgid "补充本轮上下文"
 msgstr "补充本轮上下文"
 
+#: src/pages/ChannelsPage.tsx
+msgid "补好了，机器人还是这一个。"
+msgstr "补好了，机器人还是这一个。"
+
+#: src/pages/ChannelsPage.tsx
+msgid "补权限"
+msgstr "补权限"
+
+#: src/pages/FeishuScan.tsx
+msgid "补权限的二维码"
+msgstr "补权限的二维码"
+
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "被拦下"
 msgstr "被拦下"
@@ -10279,6 +10300,11 @@ msgstr "这个文件改了什么没有列出来。"
 msgid "这个服务暂停着"
 msgstr "这个服务暂停着"
 
+#. placeholder {0}: status.lacks?.length ?? 0
+#: src/pages/ChannelsPage.tsx
+msgid "这个机器人建得早，比现在新建的少 {0} 项权限。群里后来才补上的 @、有人撤回消息、它被拉进群，这些它可能收不到。"
+msgstr "这个机器人建得早，比现在新建的少 {0} 项权限。群里后来才补上的 @、有人撤回消息、它被拉进群，这些它可能收不到。"
+
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "这个身份只有查看权限。请使用可操作的身份登录。"
@@ -10775,7 +10801,7 @@ msgstr "重新勾上 {0}"
 msgid "重新勾了变过的资料"
 msgstr "重新勾了变过的资料"
 
-#: src/pages/ProfileBot.tsx
+#: src/pages/FeishuScan.tsx
 msgid "重新取二维码"
 msgstr "重新取二维码"
 

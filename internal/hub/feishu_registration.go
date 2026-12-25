@@ -147,6 +147,7 @@ type feishuRegSession struct {
 	brand      string
 	botName    string
 	profile    string // whose bot it becomes, empty for the main one
+	app        string // the application there is already, empty for a new one
 	expiresAt  time.Time
 	interval   time.Duration
 }
@@ -167,15 +168,16 @@ type FeishuRegistrationStartView struct {
 // FeishuRegistrationPollView is returned by POST /api/v1/channels/feishu/register/{sessionId}.
 // It NEVER exposes the bot App Secret.
 type FeishuRegistrationPollView struct {
-	Status      string `json:"status"` // "pending" | "completed" | "expired" | "denied"
-	IntervalSec int    `json:"interval_sec,omitempty"`
-	AppID       string `json:"app_id,omitempty"`
-	OwnerOpenID string `json:"owner_open_id,omitempty"`
-	Brand       string `json:"brand,omitempty"`
-	DisplayName string `json:"display_name,omitempty"`
-	Running     bool   `json:"running,omitempty"`
-	LastError   string `json:"last_error,omitempty"`
-	Error       string `json:"error,omitempty"`
+	Status      string   `json:"status"` // "pending" | "completed" | "expired" | "denied"
+	IntervalSec int      `json:"interval_sec,omitempty"`
+	AppID       string   `json:"app_id,omitempty"`
+	OwnerOpenID string   `json:"owner_open_id,omitempty"`
+	Brand       string   `json:"brand,omitempty"`
+	DisplayName string   `json:"display_name,omitempty"`
+	Running     bool     `json:"running,omitempty"`
+	LastError   string   `json:"last_error,omitempty"`
+	Lacks       []string `json:"lacks,omitempty"` // of what was confirmed once more
+	Error       string   `json:"error,omitempty"`
 }
 
 type feishuRegBeginResp struct {
@@ -262,12 +264,10 @@ func postFeishuRegForm(ctx context.Context, client *http.Client, endpoint string
 	return nil
 }
 
-// StartFeishuRegistration begins Feishu's official RFC 8628 one-click PersonalAgent creation flow.
-func (h *Hub) StartFeishuRegistration(ctx context.Context, botName, brand string) (FeishuRegistrationStartView, error) {
-	return startRegistration(ctx, h, botName, brand, "")
-}
-
-func startRegistration(ctx context.Context, h *Hub, botName, brand, profile string) (FeishuRegistrationStartView, error) {
+// startRegistration begins Feishu's official RFC 8628 one-click flow. It makes a
+// new application, or adds to the one there is already what it lacks: Feishu
+// asks the owner about the difference, and its groups stay.
+func startRegistration(ctx context.Context, h *Hub, botName, brand, profile, app string) (FeishuRegistrationStartView, error) {
 	brand = normalizeFeishuBrand(brand)
 	botName = strings.TrimSpace(botName)
 	if botName == "" {
@@ -305,9 +305,13 @@ func startRegistration(ctx context.Context, h *Hub, botName, brand, profile stri
 	q.Set("from", "sdk")
 	q.Set("source", "alex")
 	q.Set("tp", "sdk")
-	q.Set("name", botName)
-	q.Set("desc", "Alex Multi-Node Agent Development Environment")
-	q.Set("createOnly", "true")
+	if app != "" {
+		q.Set("clientID", app)
+	} else {
+		q.Set("name", botName)
+		q.Set("desc", "Alex Multi-Node Agent Development Environment")
+		q.Set("createOnly", "true")
+	}
 	encoded, err := encodeFeishuAddons(DefaultALEXBotAddons())
 	if err != nil {
 		return FeishuRegistrationStartView{}, err
@@ -350,6 +354,7 @@ func startRegistration(ctx context.Context, h *Hub, botName, brand, profile stri
 		brand:      brand,
 		botName:    botName,
 		profile:    profile,
+		app:        app,
 		expiresAt:  expiresAt,
 		interval:   interval,
 	}
@@ -420,6 +425,12 @@ func (h *Hub) PollFeishuRegistration(ctx context.Context, sessionID string) (Fei
 					brand = normalizeFeishuBrand(res.UserInfo.TenantBrand)
 				}
 			}
+			if s.app != "" && strings.TrimSpace(res.ClientID) != s.app {
+				h.feishuMgr.mu.Lock()
+				delete(h.feishuMgr.regSessions, sessionID)
+				h.feishuMgr.mu.Unlock()
+				return FeishuRegistrationPollView{}, say.Errorf("你确认的是另一个应用，这个机器人没有动。请重新取二维码，确认时不要换应用")
+			}
 			if s.profile != "" {
 				bot := domain.ProfileBot{AppID: strings.TrimSpace(res.ClientID), Brand: brand, Owner: ownerOpenID}
 				err := takeProfileBot(ctx, h, s.profile, bot, res.ClientSecret)
@@ -432,7 +443,9 @@ func (h *Hub) PollFeishuRegistration(ctx context.Context, sessionID string) (Fei
 			cur.Enabled = true
 			cur.Mode = "ws"
 			cur.Brand = brand
-			cur.DisplayName = s.botName
+			if s.app == "" || cur.DisplayName == "" {
+				cur.DisplayName = s.botName
+			}
 			if cur.AppID != strings.TrimSpace(res.ClientID) {
 				cur.BotOpenID = "" // every app numbers its bot differently
 			}
@@ -445,15 +458,20 @@ func (h *Hub) PollFeishuRegistration(ctx context.Context, sessionID string) (Fei
 			delete(h.feishuMgr.regSessions, sessionID)
 			h.feishuMgr.mu.Unlock()
 
+			var lacks []string
+			if client, ok := h.getFeishuClient(ctx).(*OpenLarkFeishuClient); ok && s.app != "" {
+				lacks = noteLacks(ctx, h, client, cur.AppID)
+			}
 			st := h.FeishuStatus(ctx)
 			return FeishuRegistrationPollView{
 				Status:      "completed",
 				AppID:       cur.AppID,
 				OwnerOpenID: ownerOpenID,
 				Brand:       brand,
-				DisplayName: s.botName,
+				DisplayName: cur.DisplayName,
 				Running:     st.Running,
 				LastError:   st.LastError,
+				Lacks:       lacks,
 			}, nil
 		}
 

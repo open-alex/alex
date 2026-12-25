@@ -61,9 +61,15 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 		var req struct {
 			BotName string `json:"bot_name"`
 			Brand   string `json:"brand"`
+			Again   bool   `json:"again"` // the bot there is, for what it lacks
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		view, err := h.StartFeishuRegistration(r.Context(), req.BotName, req.Brand)
+		app := ""
+		if req.Again {
+			cfg := h.GetFeishuConfig(r.Context())
+			app, req.Brand = cfg.AppID, cfg.Brand
+		}
+		view, err := startRegistration(r.Context(), h, req.BotName, req.Brand, "", app)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
