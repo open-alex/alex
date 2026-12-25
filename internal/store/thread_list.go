@@ -114,6 +114,15 @@ func (s *Store) LatestSessions(ctx context.Context, threads []domain.Thread) (ma
 	return out, rows.Err()
 }
 
+// Archived tells whether the owner has put a conversation away.
+func (s *Store) Archived(ctx context.Context, id domain.ThreadID) (away bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT archived_at<>'' FROM threads WHERE id=?`, id).Scan(&away)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return away, err
+}
+
 // ChangeThread gives a conversation another name, unless that is empty, and
 // puts it away or brings it back. It keeps its place in the list. One that got
 // busy meanwhile is not put away nor renamed, and sql.ErrNoRows says so.

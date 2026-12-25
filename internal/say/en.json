@@ -1973,6 +1973,7 @@
   "这是从备份恢复的，可能已经发过": "this comes from a backup and may have been sent already",
   "这条对话不是你开的，只能看。本人请用自己的网页，或在装着 Alex 的那台设备上用 alex 命令": "You did not start this conversation, so you can only read it. If you are the owner, use your own web page, or the alex command on the device where Alex is installed",
   "这条对话交还给 Alex 了，可以在这里接着说。终端里说的没有显示在这里，但 Alex 是从同一份记录往下接的。": "This conversation is back with Alex, and you can go on here. What was said in the terminal is not shown here, but Alex goes on from the same record.",
+  "这条对话你归档了": "you archived this conversation",
   "这条对话别人也能看到，在 Alex 托管的项目目录里只能看，不能改，要改请新开一条对话": "Alex may only read in the folder of a project it looks after here, as others can see this conversation too. To change something, start a new conversation",
   "这条对话又改了别的，请重新看过再撤销": "This conversation has made other changes since. Look again before you undo",
   "这条对话在等你，先处理再归档": "This conversation needs you. Settle that first, then archive it",

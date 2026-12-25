@@ -333,7 +333,9 @@ func takeOld(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time) 
 		}
 		if it.Old = false; it.Since.Before(since) {
 			it.Left = say.T("不在你说的时间范围里")
-		} else {
+		} else if it.Left, err = whyArchived(ctx, h, it); err != nil {
+			return "", err
+		} else if it.Left == "" {
 			meant = append(meant, it)
 		}
 		if i := slices.IndexFunc(run.Items, it.same); i >= 0 {
@@ -541,6 +543,18 @@ func whyCut(ctx context.Context, h *Hub, it ProgressItem) (string, error) {
 	return workCut, nil
 }
 
+// whyArchived says so of a piece whose conversation he has archived, for which a list has no
+// button: he is done with it unless he asks for this very one.
+func whyArchived(ctx context.Context, h *Hub, it coverageItem) (string, error) {
+	if it.Thread == "" || it.Named {
+		return "", nil
+	}
+	if away, err := h.store.Archived(ctx, it.Thread); err != nil || !away {
+		return "", err
+	}
+	return say.T("这条对话你归档了"), nil
+}
+
 // mayTakeUp adds why Alex leaves a piece alone that looks as if nobody had it.
 func mayTakeUp(ctx context.Context, h *Hub, it *coverageItem, th domain.Thread, halted string) error {
 	var last store.MissionMailboxItem
@@ -558,6 +572,10 @@ func mayTakeUp(ctx context.Context, h *Hub, it *coverageItem, th domain.Thread, 
 	}
 	if it.Todo == "" || it.Left != "" {
 		return nil
+	}
+	away, err := whyArchived(ctx, h, *it)
+	if it.Left = away; err != nil || away != "" {
+		return err
 	}
 	if th.ID != "" {
 		chat, err := h.store.GetChat(ctx, th.ChatID)

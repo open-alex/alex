@@ -807,6 +807,52 @@ func (d *openDesk) presses(id domain.ThreadID, body map[string]any) {
 	}
 }
 
+// There is no button on the list to drop what he is asked about, so he archives it.
+func TestWhatHeArchivedIsNotTakenUp(t *testing.T) {
+	const waits, taps, says = "排着的时候", "再点范围", "再说范围"
+	for _, how := range []string{waits, taps, says} {
+		t.Run(how, func(t *testing.T) {
+			d := newOpenDesk(t)
+			var ids []domain.ThreadID
+			for _, s := range []string{"整理值班手册", "核对发布清单", "写一页说明"} {
+				id := d.broken(s, nil)
+				if ids = append(ids, id); how != waits {
+					d.ages(id)
+				}
+			}
+			hand, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+			archive := func(id domain.ThreadID) {
+				if w := webCall(t, d.h, "PATCH", "/api/v1/threads/"+string(id), map[string]any{"archived": true}, viaDomain); w.Code != 200 {
+					t.Fatal(w.Code, w.Body)
+				}
+			}
+			gone := ids[0]
+			switch how {
+			case waits:
+				a, b := d.carries(), d.next()
+				gone = ids[slices.IndexFunc(ids, func(id domain.ThreadID) bool {
+					return id != threadOf(t, d.h, a) && id != threadOf(t, d.h, b)
+				})]
+				archive(gone)
+				d.finishes(a, "好了。")
+				d.finishes(b, "好了。")
+			case taps:
+				archive(gone)
+				d.presses(hand, map[string]any{"action": "take", "days": 92})
+			case says:
+				archive(gone)
+				d.handOver(hand, sayOnWeb(viaDomain), map[string]any{"seconds": 92 * 24 * 3600})
+			}
+			carryOn(t.Context(), d.h)
+			for _, it := range d.list(hand).Items {
+				if it.Thread == gone && (it.State == "queued" || it.State == "doing") {
+					t.Fatalf("goes on with it: %+v", it)
+				}
+			}
+		})
+	}
+}
+
 // What he took out or goes on with himself stays so when he says how far back the
 // old work still counts, which is only about that, and when he says it all again.
 func TestWhatIsHisStaysHisWhenHeSaysMore(t *testing.T) {
