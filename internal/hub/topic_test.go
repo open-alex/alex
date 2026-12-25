@@ -166,6 +166,31 @@ func TestTheOwnerSaysWhatBelongsTogether(t *testing.T) {
 	}
 }
 
+// A sentence that quotes says which matter that was about, though only the other
+// matter is asked for.
+func TestAQuoteTellsItsMatter(t *testing.T) {
+	h, mac := ownerDesk(t)
+	a := chat(t, h, "整理手册", withCC(nil)).ThreadID
+	mac.answers(mac.dispatched(1), "手册整理好了。")
+	opened(t, h, mac, 2, "核对联系人", a)
+	d := opened(t, h, mac, 3, "写周报", "")
+	answer := timelineOf(t, h, "").Rows[1]
+	quoting(t, h, inTheirOwn, "把这句写进去", answer.ID, map[string]any{"thread_id": d})
+	mac.answers(mac.dispatched(4), "写进去了。")
+	quoting(t, h, inTheirOwn, "再短一点", answer.ID, map[string]any{"thread_id": d})
+	mac.dispatched(5)
+	quoting(t, h, inTheirOwn, "还要标题", answer.ID, map[string]any{"thread_id": d})
+	var got []string
+	for _, r := range timelineOf(t, h, "?topic="+string(d)).Rows {
+		if r.Quote != nil {
+			got = append(got, r.Text+" "+r.State+" "+inTopic(r.Quote.Text, r.Quote.Thread.Topic))
+		}
+	}
+	if s := strings.Join(got, "; "); s != "把这句写进去 done 手册整理好了。(整理手册·2); 再短一点 running 手册整理好了。(整理手册·2); 还要标题 queued 手册整理好了。(整理手册·2)" {
+		t.Error(s)
+	}
+}
+
 func TestOnlyTheOwnerSaysWhatBelongsTogether(t *testing.T) {
 	h, mac := ownerDesk(t)
 	d := sorted(t, h)

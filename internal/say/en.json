@@ -485,6 +485,7 @@
   "你已经收尾": "You wrapped it up",
   "你开着这条对话": "You had this chat open",
   "你引用的消息在这条对话里": "The message you quoted is in this chat",
+  "你引用的那句找不到了，可能已经撤回。去掉引用再发一次": "What you quoted can’t be found. It may have been taken back. Remove the quote and send again.",
   "你引用的那张卡片里不止一件事，这句还没发出去。点一下说的是哪件：": "The card you replied to is about more than one thing, so this has not been sent yet. Pick the one you mean:",
   "你引用的那条对话在飞书里接不上，这句还没发出去。点一下它该去哪：": "The conversation you quoted can’t be continued from Feishu, so this hasn’t been sent. Tap where it should go:",
   "你批准后，设备没在有效期内确认收到": "After your approval the device did not confirm in time",

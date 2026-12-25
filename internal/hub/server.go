@@ -314,7 +314,8 @@ type SendRequest struct {
 	moved                bool         // the owner took it out of another conversation, together with what came before it
 	observedProject      store.HostedProject
 	firing               *store.Firing         // of the scheduled task that says this
-	quoted               *quote                // what the owner replied to in Feishu
+	Quote                domain.MessageID      `json:"quote,omitempty"` // what the owner quotes on the page, see quoteOnPage
+	quoted               *quote                // what the owner replied to in Feishu, or quotes on the page
 	newTopic             bool                  // "/new"
 	wordless             bool                  // Prompt is Alex's own, for files that came without a word
 	missionItemID        string                // only assigned by the serialized mission dispatcher

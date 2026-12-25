@@ -82,6 +82,12 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 			return res, err
 		}
 	}
+	if req.Quote != "" {
+		if err := quoteOnPage(r.Context(), h, &req); err != nil {
+			return SendResult{}, err
+		}
+		route = true // which goes by the quote, and by what he chose before that
+	}
 	if h.verifiedOwner(r.Context(), req.ownerBinding) && req.missionItemID == "" && req.AgentName == "" && req.PersonaName == "" {
 		if result, handled, err := stopCommand(r.Context(), h, req); handled {
 			return result, err

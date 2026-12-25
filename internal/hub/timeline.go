@@ -46,6 +46,14 @@ type saidShort struct {
 	Text string           `json:"text"`
 }
 
+// quotedLine is what he quoted when he said something.
+type quotedLine struct {
+	ID     domain.MessageID `json:"id"`
+	Kind   string           `json:"kind"` // said or answer
+	Thread timelineThread   `json:"thread"`
+	Text   string           `json:"text"`
+}
+
 type saidFrom struct {
 	Entry string `json:"entry"`
 	Bot   string `json:"bot,omitempty"` // unless it is Alex itself
@@ -69,6 +77,7 @@ type timelineRow struct {
 	Note  string         `json:"note,omitempty"`
 	Words string         `json:"words,omitempty"` // the number of what has not gone out
 	Route *timelineRoute `json:"route,omitempty"`
+	Quote *quotedLine    `json:"quote,omitempty"`
 
 	Session domain.SessionID `json:"session_id,omitempty"`
 	To      []saidShort      `json:"to,omitempty"`
@@ -538,6 +547,50 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 			r.To = append(r.To, saidShort{l.ID, short})
 		}
 	}
+	return b.quotes(ctx, rows)
+}
+
+// quotes adds what he quoted, as long as it still stands there.
+func (b *timeline) quotes(ctx context.Context, rows []*timelineRow) error {
+	var ids []domain.MessageID
+	for _, r := range rows {
+		if r.Route != nil && r.Route.Quoted != "" {
+			ids = append(ids, r.Route.Quoted)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	words, err := b.h.store.Words(ctx, ids, saidShown)
+	var in []domain.ThreadID
+	for _, m := range words {
+		in = append(in, m.ThreadID)
+	}
+	if err = cmp.Or(err, b.sort(ctx, in)); err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if r.Route == nil {
+			continue
+		}
+		m, there := words[r.Route.Quoted]
+		if !there || m.Recalled {
+			continue
+		}
+		th, err := b.h.store.GetThread(ctx, m.ThreadID)
+		if err != nil {
+			return err
+		}
+		if !b.h.localProfileAllowed(ctx, th) {
+			continue
+		}
+		q := &quotedLine{ID: m.ID, Kind: "answer", Thread: b.thread(th), Text: conclusion(m.Content)}
+		if m.SenderType == "user" {
+			q.Kind = "said"
+			q.Text, _ = firstLetters(strings.Join(strings.Fields(m.Content), " "), conclusionMax)
+		}
+		r.Quote = q
+	}
 	return nil
 }
 
@@ -661,6 +714,9 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []d
 			}
 			out = append(out, r)
 		}
+	}
+	if err := b.quotes(ctx, out); err != nil {
+		return nil, err
 	}
 	slices.SortStableFunc(out, func(a, b *timelineRow) int { return a.At.Compare(b.At) })
 	return out, nil
