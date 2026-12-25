@@ -503,6 +503,94 @@ func TestAJobSaysWhenTheCheckoutMovedOn(t *testing.T) {
 	}
 }
 
+// Another conversation has gone on in the same files, before the check or during it. What
+// is committed is what was recorded, and the rest stays where it is. That goes for what
+// the Hub knows of and for nothing else.
+func TestAJobIsAboutWhatWasRecorded(t *testing.T) {
+	const own, theirs, later = "package check\n\n// own\n", "package check\n\n// own\n\n// theirs\n", "package check\n\n// own\n\n// later\n"
+	for _, step := range []string{"check", "integrate"} {
+		t.Run(step, func(t *testing.T) {
+			d, repo := testCheckRepo(t)
+			d.grant.AcceptanceTests = ""
+			git := func(args ...string) string {
+				t.Helper()
+				out, err := gitRun(t.Context(), repo, args...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return strings.TrimSpace(out)
+			}
+			put(t, repo, "more.go", own)
+			put(t, repo, "gone.go", own)
+			q := changeNow(t, d, repo)
+			wrote := func(text string) (over map[string]string) {
+				t.Helper()
+				put(t, repo, "more.go", text)
+				r, err := d.lookAt(t.Context(), repo, "", "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return map[string]string{"more.go": r.Files.LeftAs["more.go"]}
+			}
+			if step == "integrate" {
+				if r := jobEnds(t, d, q); r.Status != "passed" {
+					t.Fatalf("%+v", r)
+				}
+			}
+			known := wrote(theirs)
+			fails := func(why string, over map[string]string) {
+				t.Helper()
+				if step == "integrate" { // what comes to nothing is not asked twice
+					return
+				}
+				q := q
+				q.ID, q.Step, q.Over = domain.NewID("job"), step, over
+				if r := jobEnds(t, d, q); r.Status != "moved" {
+					t.Fatalf("%s: %+v", why, r)
+				}
+			}
+			fails("nobody knows who that was", nil)
+			fails("it is another file", map[string]string{"gone.go": known["more.go"]})
+			wrote(later)
+			fails("somebody has written to it once more", known)
+			wrote(theirs)
+			if err := os.Remove(filepath.Join(repo, "gone.go")); err != nil {
+				t.Fatal(err)
+			}
+			fails("he has thrown a file of it away", known)
+			put(t, repo, "gone.go", own)
+
+			q.Over = known
+			for _, q.Step = range []string{"check", "integrate"} {
+				if r := jobEnds(t, d, q); r.Status != "passed" {
+					t.Fatalf("%s: %+v", q.Step, r)
+				}
+			}
+			if got := git("show", "HEAD:more.go") + "\n"; got != own {
+				t.Errorf("committed %q", got)
+			}
+			if raw, err := os.ReadFile(filepath.Join(repo, "more.go")); err != nil || string(raw) != theirs || git("status", "--porcelain") != "M more.go" || git("diff", "--cached", "--name-only") != "" {
+				t.Errorf("left %q: %q %v", git("status", "--porcelain"), raw, err)
+			}
+			now, err := d.lookAt(t.Context(), repo, "", "")
+			if err != nil || now.Files.LeftAs["more.go"] != known["more.go"] || now.Files.BaseAs["more.go"] != contentIn(t, d, repo, own) {
+				t.Errorf("%+v %v", now.Files, err)
+			}
+		})
+	}
+}
+
+// contentIn is how the device calls a file with this text.
+func contentIn(t *testing.T, d *Daemon, repo, text string) string {
+	t.Helper()
+	put(t, repo, "like.go", text)
+	r, err := d.lookAt(t.Context(), repo, "", "")
+	if err != nil || r.Files.BaseAs["like.go"] != "none" {
+		t.Fatalf("%+v %v", r.Files, err)
+	}
+	return r.Files.LeftAs["like.go"]
+}
+
 func TestACheckCanBeStopped(t *testing.T) {
 	d, repo := testCheckRepo(t)
 	d.grant.AcceptanceTests = ""

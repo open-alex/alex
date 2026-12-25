@@ -87,10 +87,11 @@ type site struct {
 	slow      bool              // so does a commit
 	busy      int               // how often it says so of one before it is done
 	undone    protocol.TurnUndone
-	old       bool   // it does not say which files are in a commit
-	mute      bool   // the next turn ends without a word of what it changed
-	dark      string // why git cannot take a snapshot of the checkout
-	stuck     bool   // git fails when the device is asked
+	old       bool          // it does not say which files are in a commit
+	mute      bool          // the next turn ends without a word of what it changed
+	dark      string        // why git cannot take a snapshot of the checkout
+	stuck     bool          // git fails when the device is asked
+	pause     chan struct{} // it takes that long to look through the checkout
 
 	small  func(prompt string) string // what an executor answers to a question asked outside of a conversation
 	recent []string                   // the first lines of the last commits
@@ -132,7 +133,7 @@ func (s *site) commit() string {
 func (s *site) named(since string) *protocol.ProjectFiles {
 	s.seen[s.now.tree()] = maps.Clone(s.now)
 	f := &protocol.ProjectFiles{Head: s.head, Branch: "main", Left: s.now.differs(s.committed)}
-	f.LeftAs = s.now.contents(f.Left)
+	f.LeftAs, f.BaseAs = s.now.contents(f.Left), s.committed.contents(f.Left)
 	if since != "" {
 		f.Later = map[string]string{}
 		for _, name := range s.at[since].differs(s.committed) {
@@ -163,6 +164,20 @@ func (turn *aTurn) names(s *site, f *protocol.ProjectFiles, after files) {
 func (s *site) answer(msg protocol.WireMessage) any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if done := s.pause; done != nil && msg.Method == protocol.MethodProjectProbe && strings.Contains(string(msg.Params), `"kind":"changes"`) {
+		go func() {
+			<-done
+			s.mu.Lock()
+			raw, _ := json.Marshal(s.finds(msg))
+			s.mu.Unlock()
+			s.mac.send(protocol.WireMessage{ID: msg.ID, Result: raw}, nil)
+		}()
+		return laterOn{}
+	}
+	return s.finds(msg)
+}
+
+func (s *site) finds(msg protocol.WireMessage) any {
 	switch msg.Method {
 	case protocol.MethodProjectProbe:
 		var q protocol.ProjectProbe
@@ -204,7 +219,12 @@ func (s *site) answer(msg protocol.WireMessage) any {
 		if s.small != nil {
 			text = s.small(q.Prompt)
 		}
-		if text == "" && strings.Contains(q.Prompt, "messages_in_order") {
+		switch {
+		case text == "breaks":
+			return &protocol.WireError{Code: -32003, Message: "claude 没有启动"}
+		case text == "takes too long":
+			return protocol.AskOnceResult{Failed: "30 秒没有回答"}
+		case text == "" && strings.Contains(q.Prompt, "messages_in_order"):
 			text = `{"choice":"commit","sure":0.99}` // he has said nothing against it
 		}
 		if text != "" {
@@ -240,7 +260,7 @@ func (s *site) job(q protocol.ProjectJob) protocol.ProjectResult {
 	if len(q.Paths) == 0 { // from an earlier version, and about all there is
 		own = slices.Concat(was.differs(s.committed), was.differs(s.now))
 	}
-	if s.dark != "" || q.Change.Base != s.head || slices.ContainsFunc(own, func(name string) bool { return was[name] != s.now[name] }) {
+	if s.dark != "" || q.Change.Base != s.head || slices.ContainsFunc(own, func(name string) bool { return was[name] != s.now[name] && q.Over[name] != "="+s.now[name] }) {
 		return keep(protocol.ProjectResult{Status: "moved", Summary: "提交检查前发现工作区已变化，保留现有改动"})
 	}
 	commit := domain.ComputeHash(q.ID)[:40]

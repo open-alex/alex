@@ -149,7 +149,11 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 		d.mu.Unlock()
 		reply := protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)}
 		if d.answer != nil {
-			if out := d.answer(msg); out != nil {
+			out := d.answer(msg)
+			if out == (laterOn{}) {
+				continue
+			}
+			if out != nil {
 				if bad, is := out.(*protocol.WireError); is {
 					reply = protocol.WireMessage{ID: msg.ID, Error: bad}
 				} else {
@@ -233,6 +237,9 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 		d.send(reply, nil)
 	}
 }
+
+// laterOn is what a device says that answers something in its own time.
+type laterOn struct{}
 
 func (d *stopDevice) send(msg protocol.WireMessage, params any) {
 	msg.JSONRPC = "2.0"

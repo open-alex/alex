@@ -30,17 +30,31 @@ var askOverhead = map[domain.HarnessKind]int{
 // that adds little to a question and has a device. Whoever had the conversation, the
 // owner reads in the settings who gets what he said.
 func titleCandidate(ctx context.Context, h *Hub) (c ClassifierCandidate, node domain.NodeID, ok bool) {
-	tiers := h.GetModelTiers(ctx)
-	for _, m := range tiers[slices.IndexFunc(tiers, func(t domain.ModelTier) bool { return t.ID == "fast" })].Candidates {
-		if n, known := askOverhead[m.Harness]; !known || n > titleOverhead {
-			continue
-		}
-		c.ModelCandidate = m
+	for _, c.ModelCandidate = range smallWork(ctx, h) {
 		if node, err := nodeForQuestion(ctx, h, c); err == nil {
 			return c, node, true
 		}
 	}
 	return c, "", false
+}
+
+// smallWork are those of that tier that add little to a question.
+func smallWork(ctx context.Context, h *Hub) []domain.ModelCandidate {
+	tiers := h.GetModelTiers(ctx)
+	all := tiers[slices.IndexFunc(tiers, func(t domain.ModelTier) bool { return t.ID == "fast" })].Candidates
+	return slices.DeleteFunc(slices.Clone(all), func(m domain.ModelCandidate) bool {
+		n, known := askOverhead[m.Harness]
+		return !known || n > titleOverhead
+	})
+}
+
+// mayNameLater tells whether one of them could, were its device there, or had it not
+// just failed.
+func mayNameLater(ctx context.Context, h *Hub) bool {
+	nodes, err := h.store.ListNodes(ctx)
+	return err != nil || slices.ContainsFunc(smallWork(ctx, h), func(m domain.ModelCandidate) bool {
+		return slices.ContainsFunc(nodes, func(n domain.Node) bool { return allowed(m, n) && IsHarnessReady(n, m.Harness) })
+	})
 }
 
 // tiersPage also tells who names conversations just now, for whoever that is gets

@@ -176,6 +176,9 @@ func (h *Hub) receipt(ctx context.Context, req SendRequest, mid domain.MissionID
 	if err = h.store.AppendReceipt(ctx, question, text); err != nil {
 		return out, err
 	}
+	if ordersCheck(req.Prompt) {
+		_ = h.store.MarkOrder(ctx, question.ID)
+	}
 	markOwnerWord(ctx, h, req, question.ID, ownWords(ctx, h, req), saidAt(req))
 	noteSpeaker(ctx, h, req, question.ID)
 	h.bus.Publish("mission.updated", map[string]any{"mission_id": mid, "thread_id": th.ID})
