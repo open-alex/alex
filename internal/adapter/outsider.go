@@ -1,0 +1,158 @@
+package adapter
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+)
+
+// ClaudeOutsider is all that limits Claude in a turn for somebody other than the
+// owner: no settings, instructions, hooks, skills or servers but the ones given
+// here, the file tools in its own directories, and a refusal wherever it would
+// ask. CLAUDE_CONFIG_DIR in req.CleanEnv has to name a directory of its own.
+// shim starts the server with Alex's tools.
+func ClaudeOutsider(req protocol.AdapterStartRequest, b protocol.Boundary, shim []string) ([]string, func(), error) {
+	req.Grant, req.PermissionMode = b.Grant, domain.PermPlan // else it is told what the owner can do about it
+	args, cleanup, err := claudeWorkspaceContext(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Safe mode starts no server at all, not even the one with Alex's tools.
+	args = slices.DeleteFunc(args, func(a string) bool { return a == "--safe-mode" })
+	args = append(args, "--restricted", "--disable-slash-commands", "--permission-prompts", "none", "--permission-mode", "default",
+		"--tools", strings.Join(b.Tools, ","))
+	for _, dir := range b.Read {
+		if dir != b.Work {
+			args = append(args, "--add-dir", dir)
+		}
+	}
+	if len(b.Alex) == 0 || len(shim) == 0 {
+		return args, cleanup, nil
+	}
+	var allowed, hidden []string
+	for _, name := range b.Alex {
+		allowed = append(allowed, "mcp__alex__"+name)
+	}
+	for _, tool := range protocol.RegisteredMCPTools() {
+		if !b.MayCall(tool.Name) {
+			hidden = append(hidden, "mcp__alex__"+tool.Name)
+		}
+	}
+	servers, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"alex": map[string]any{"command": shim[0], "args": shim[1:]}}})
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	// Outside the room. Its login file and this one are not for the model to read.
+	file, err := os.CreateTemp("", "alex-mcp-*.json")
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	_, err = file.Write(servers)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	done := func() {
+		cleanup()
+		_ = os.Remove(file.Name())
+	}
+	if err != nil {
+		done()
+		return nil, nil, err
+	}
+	args = append(args, "--mcp-config", file.Name(), "--allowedTools", strings.Join(allowed, ","))
+	if len(hidden) > 0 {
+		args = append(args, "--disallowedTools", strings.Join(hidden, ","))
+	}
+	return args, done, nil
+}
+
+// ClaudeLoginForOthers refuses where Claude would answer with the login of a
+// subscription. It then tells the model the email address of its owner, which
+// anybody can ask for, and there is no switch against that. So only a login that
+// is known to come without it will do, and the room has no other.
+func ClaudeLoginForOthers(env []string) error {
+	for _, pair := range env {
+		switch name, value, _ := strings.Cut(pair, "="); name {
+		case "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN":
+			if value != "" {
+				return nil
+			}
+		}
+	}
+	config, err := claudeProviderConfig(protocol.AdapterStartRequest{})
+	if err != nil {
+		return err
+	}
+	var provider claudeProvider
+	if len(config) > 0 {
+		err = json.Unmarshal(config, &provider)
+	}
+	if err == nil && provider.Helper == "" {
+		err = say.Errorf("这台设备上的 Claude 不能用来回答别人：用订阅登录时，它每次都会把你的邮箱告诉模型，别人一问就能知道。请给它配一个 API 密钥")
+	}
+	return err
+}
+
+// CodexOutsider does the same for the Codex app-server. It reads files by
+// running commands, and a command sees the name of the owner and of his machine
+// even in the sandbox, so here it has neither. A switch that some other version
+// does not know ends the program at the start, which is as it should be.
+func CodexOutsider(binary string, req protocol.AdapterStartRequest, b protocol.Boundary, shim []string) (string, []string, error) {
+	req.Grant, req.PermissionMode, req.ScopeRoots, req.ChatNetwork = b.Grant, domain.PermPlan, nil, false
+	binary, args, err := codexLaunch(binary, runtime.GOOS, req)
+	if err != nil {
+		return "", nil, err
+	}
+	set := func(pairs ...string) {
+		for _, pair := range pairs {
+			args = append(args, "-c", pair)
+		}
+	}
+	for _, feature := range []string{
+		"shell_tool", "shell_snapshot", "view_image", "hooks", "memories", "apps", "plugins", "remote_plugin",
+		"browser_use", "computer_use", "image_generation", "goals",
+	} {
+		set("features." + feature + "=false")
+	}
+	set(`web_search="disabled"`, "agents.enabled=false", "skills.bundled.enabled=false", "skills.include_instructions=false",
+		"tools.experimental_request_user_input.enabled=false",
+		"project_doc_max_bytes=0") // an AGENTS.md there was sent by the outsider
+	// The profile lets everybody at the shared temporary directory.
+	if shared, err := filepath.EvalSymlinks("/tmp"); err == nil && !protocol.IsWithinScopeRoots(b.Home, []string{shared}) {
+		set("permissions." + codexReading + ".filesystem." + shared + `="deny"`)
+	}
+	if len(b.Alex) > 0 && len(shim) > 0 {
+		names, err := json.Marshal(b.Alex)
+		if err != nil {
+			return "", nil, err
+		}
+		rest, err := json.Marshal(shim[1:])
+		if err != nil {
+			return "", nil, err
+		}
+		// Where nobody can be asked, a tool runs only if it was approved beforehand.
+		set(fmt.Sprintf("mcp_servers.alex.command=%q", shim[0]), "mcp_servers.alex.args="+string(rest),
+			"mcp_servers.alex.enabled_tools="+string(names), `mcp_servers.alex.default_tools_approval_mode="approve"`,
+			"mcp_servers.alex.required=true")
+	}
+	return binary, args, nil
+}
+
+// CodexOutsiderParams goes over what thread/start, thread/resume and turn/start
+// are sent with.
+func CodexOutsiderParams(params map[string]any) {
+	delete(params, "sandbox")
+	delete(params, "sandboxPolicy")
+	delete(params, "approvalsReviewer")
+	params["permissions"], params["approvalPolicy"] = codexReading, "never"
+}
