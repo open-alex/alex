@@ -860,6 +860,13 @@ func sendWaiting(ctx context.Context, h *Hub) {
 
 // endTurn settles a turn and goes on with what waited for it.
 func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
+	var did struct {
+		Files []protocol.TurnFile `json:"files"`
+	}
+	_ = json.Unmarshal(ev.Payload, &did)
+	if err := h.store.NoteFiles(ctx, commandID(meta.ID, meta.Command), sess.ID, did.Files); err != nil {
+		return err
+	}
 	windingUp(h, th.ID, 1)
 	err := h.finishTurn(ctx, ev, th, sess, meta)
 	windingUp(h, th.ID, -1)

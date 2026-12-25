@@ -3,6 +3,7 @@ package node
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1125,21 +1126,50 @@ func (d *Daemon) pumpAdapterEvents(ctx context.Context, ad protocol.HarnessAdapt
 	}
 }
 
-// settle keeps what a turn has changed. If it cannot, the first look at the
-// changes tries again.
-func (d *Daemon) settle(ctx context.Context, sid domain.SessionID) {
+// settle keeps what a turn has changed, and lists it. If it cannot, the first look
+// at the changes tries again.
+func (d *Daemon) settle(ctx context.Context, sid domain.SessionID) []protocol.TurnFile {
 	ctx, cancel := context.WithTimeout(ctx, settleTime)
 	defer cancel()
-	if err := d.changesEnd(ctx, sid, false); err != nil {
-		Log.Printf("%q has not kept what %s changed: %v", d.cfg.NodeName, sid, err)
+	was, err := d.journal.changes(ctx, sid)
+	if err == nil {
+		err = d.changesEnd(ctx, sid, false)
 	}
+	var files []protocol.TurnFile
+	if err == nil {
+		files, err = d.changedSince(ctx, sid, was.running)
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		Log.Printf("%q has not kept, or cannot list, what %s changed: %v", d.cfg.NodeName, sid, err)
+	}
+	return files
+}
+
+// changedSince lists what a turn that began with a snapshot has changed. If another
+// conversation was at work in the same place, nobody knows who did what.
+func (d *Daemon) changedSince(ctx context.Context, sid domain.SessionID, began string) (out []protocol.TurnFile, err error) {
+	c, err := d.journal.changes(ctx, sid)
+	if err != nil || began == "" || c.before != began {
+		return nil, err
+	}
+	if n, err := d.journal.note(ctx, sid, c.after); err != nil || n.Why == whyShared {
+		return nil, err
+	}
+	files, err := gitDir{root: c.root}.counts(ctx, c.before, c.after)
+	for _, f := range files[:min(len(files), maxChangedFiles)] {
+		out = append(out, protocol.TurnFile{Path: f.Path, Added: f.Added, Removed: f.Removed})
+	}
+	return out, err
 }
 
 func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEvent) {
 	d.watchdog.Heartbeat(ev.SessionID)
 	ev = d.ending(ev)
+	over := map[string]any{}
 	if ev.Kind == "completed" || ev.Kind == "error" {
-		d.settle(ctx, ev.SessionID)
+		if files := d.settle(ctx, ev.SessionID); len(files) > 0 {
+			over["files"] = files
+		}
 	}
 	switch ev.Kind {
 	case "started":
@@ -1228,22 +1258,18 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{})
 	case "completed":
 		d.watchdog.Untrack(ev.SessionID)
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, d.endPayload(ctx, ev.SessionID, map[string]any{}))
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, d.endPayload(ctx, ev.SessionID, over))
 	case "error":
 		if ev.ErrorClass.Limited() {
 			d.watchdog.SetStatus(ev.SessionID, domain.SessionPausedQuota)
 		} else {
 			d.watchdog.Untrack(ev.SessionID)
 		}
-		payload := map[string]any{
-			"error_class": ev.ErrorClass,
-			"message":     protocol.ScrubReport(ev.ErrorMessage),
-			"cut":         ev.Cut,
-		}
+		over["error_class"], over["message"], over["cut"] = ev.ErrorClass, protocol.ScrubReport(ev.ErrorMessage), ev.Cut
 		if ev.ResetsAt != 0 {
-			payload["resets_at"] = ev.ResetsAt
+			over["resets_at"] = ev.ResetsAt
 		}
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, d.endPayload(ctx, ev.SessionID, payload))
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, d.endPayload(ctx, ev.SessionID, over))
 	}
 }
 

@@ -696,6 +696,7 @@ type UsageEvent struct {
 	PrefixReused      bool
 	ContextTokens     int64 // all that went into the last request, 0 if not known
 	ContextWindow     int64 // the most it can take, 0 if not known
+	CommandID         string
 	CreatedAt         time.Time
 }
 

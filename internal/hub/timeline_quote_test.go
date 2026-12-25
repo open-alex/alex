@@ -160,3 +160,26 @@ func TestWhatCannotBeQuoted(t *testing.T) {
 		t.Errorf("%d conversations were %d", n, before)
 	}
 }
+
+// He goes on with it in a terminal. The sentence is about that conversation, so it
+// does not go to another one.
+func TestAQuoteFromAConversationInATerminal(t *testing.T) {
+	h, mac := ownerDesk(t)
+	manual := chat(t, h, "整理手册", withCC(nil)).ThreadID
+	mac.answers(mac.dispatched(1), "手册整理好了。")
+	answer := timelineOf(t, h, "").Rows[1].ID
+	chat(t, h, "写周报", withCC(nil))
+	mac.answers(mac.dispatched(2), "周报好了。")
+	if w := webCall(t, h, "POST", "/api/v1/threads/"+string(manual)+"/detach", map[string]string{"reason": "x"}, viaDomain); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	direct := webCall(t, h, "POST", inTheirOwn, map[string]any{"prompt": "第二章拆开", "thread_id": manual}, viaDomain)
+	quoted := webCall(t, h, "POST", fromHome, map[string]any{"prompt": "第二章拆开", "quote": answer}, viaDomain)
+	if quoted.Code != http.StatusBadRequest || quoted.Body.String() != direct.Body.String() || !strings.Contains(quoted.Body.String(), "终端") {
+		t.Errorf("quoting says %d %s, and in the conversation itself it is %d %s", quoted.Code, quoted.Body, direct.Code, direct.Body)
+	}
+	mac.noMore(2)
+	if res := quoting(t, h, fromHome, "另写一份", answer, map[string]any{"force_new_session": true}); res.ThreadID == manual || res.SessionID == "" {
+		t.Errorf("as a new one: %+v", res)
+	}
+}

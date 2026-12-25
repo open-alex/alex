@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 // Spot is where a message stands among all of them: Row grows in the order they came.
@@ -83,7 +84,9 @@ type TalkTurn struct {
 	Input    domain.MessageID // the sentence that began it
 	Reply    domain.MessageID
 	Delivery string
+	Began    time.Time          // zero if nobody noted it
 	Ended    time.Time          // unless it still goes on
+	Files    []byte             // what it changed, see NoteFiles
 	Heard    []domain.MessageID // what else it was told
 }
 
@@ -164,7 +167,7 @@ func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.Th
 }
 
 func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.ThreadID]*Talk) error {
-	rows, err := s.reader.QueryContext(ctx, `SELECT i.id,i.session_id,s.thread_id,coalesce(json_extract(i.item,'$.input_message_id'),''),coalesce(json_extract(i.item,'$.reply_message_id'),''),i.delivery,i.updated_at
+	rows, err := s.reader.QueryContext(ctx, `SELECT i.id,i.session_id,s.thread_id,coalesce(json_extract(i.item,'$.input_message_id'),''),coalesce(json_extract(i.item,'$.reply_message_id'),''),i.delivery,i.updated_at,coalesce(json_extract(i.item,'$.started_at'),''),i.files
  FROM sessions s JOIN instructions i ON i.session_id=s.id WHERE s.thread_id IN (SELECT value FROM json_each(?)) ORDER BY i.rowid`, list)
 	if err != nil {
 		return err
@@ -174,11 +177,13 @@ func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.Threa
 	for rows.Next() {
 		var t TalkTurn
 		var tid domain.ThreadID
-		var at string
-		if err = rows.Scan(&t.ID, &t.Session, &tid, &t.Input, &t.Reply, &t.Delivery, &at); err != nil {
+		var began, ended string
+		if err = rows.Scan(&t.ID, &t.Session, &tid, &t.Input, &t.Reply, &t.Delivery, &ended, &began, &t.Files); err != nil {
 			return err
 		}
-		t.Ended = parseTime(at)
+		if t.Ended = parseTime(ended); began != "" {
+			t.Began = parseTime(began)
+		}
 		talk := out[tid]
 		talk.Turns = append(talk.Turns, t)
 	}
@@ -207,6 +212,18 @@ func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.Threa
 		}
 	}
 	return heard.Err()
+}
+
+// NoteFiles keeps which files a turn has changed.
+func (s *Store) NoteFiles(ctx context.Context, turn string, sid domain.SessionID, files []protocol.TurnFile) error {
+	if len(files) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(files)
+	if err == nil {
+		_, err = s.writer.ExecContext(ctx, `UPDATE instructions SET files=? WHERE id=? AND session_id=?`, string(raw), turn, sid)
+	}
+	return err
 }
 
 // TimeOfRow is when the message at a place of the timeline came.

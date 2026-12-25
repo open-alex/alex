@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -82,10 +84,15 @@ type timelineRow struct {
 	Session domain.SessionID `json:"session_id,omitempty"`
 	To      []saidShort      `json:"to,omitempty"`
 	Steps   int              `json:"steps,omitempty"` // that were taken for it
-	Half    bool             `json:"half,omitempty"`
-	Stop    *stopping        `json:"stop,omitempty"`
-	Wrote   domain.MessageID `json:"wrote,omitempty"` // what it had written before it broke off
-	Open    domain.MessageID `json:"open,omitempty"`  // still stands there; what puts it away
+
+	// Of all the executors that had it, one after the other.
+	Took  int64               `json:"took_ms,omitempty"`
+	Files []protocol.TurnFile `json:"files,omitempty"`
+
+	Half  bool             `json:"half,omitempty"`
+	Stop  *stopping        `json:"stop,omitempty"`
+	Wrote domain.MessageID `json:"wrote,omitempty"` // what it had written before it broke off
+	Open  domain.MessageID `json:"open,omitempty"`  // still stands there; what puts it away
 
 	line   store.TalkLine
 	step   *talkStep
@@ -111,10 +118,11 @@ type talkPart struct {
 // talkStep is one sentence that made an executor, or Alex itself, answer.
 type talkStep struct {
 	input  domain.MessageID
-	from   time.Time        // when it could begin
-	told   string           // see store.MarkTold
-	turn   *store.TalkTurn  // the last executor that had it, if any did
-	wrote  []store.TalkLine // all that it answered, the last of which is the answer
+	from   time.Time         // when it could begin
+	told   string            // see store.MarkTold
+	turns  []*store.TalkTurn // the executors that had it
+	turn   *store.TalkTurn   // the last of them, if any did
+	wrote  []store.TalkLine  // all that it answered, the last of which is the answer
 	answer *store.TalkLine
 	broke  *store.TalkLine
 }
@@ -142,10 +150,10 @@ func (s *talkStep) before(said []store.TalkLine) (ids []domain.MessageID) {
 // partsOf reads a conversation as such parts, and returns the receipts and news
 // that stand between them.
 func partsOf(talk *store.Talk) (parts []*talkPart, aside []store.TalkLine) {
-	turns, wrote, heard := map[domain.MessageID]*store.TalkTurn{}, map[domain.MessageID]domain.MessageID{}, map[domain.MessageID]domain.MessageID{}
+	turns, wrote, heard := map[domain.MessageID][]*store.TalkTurn{}, map[domain.MessageID]domain.MessageID{}, map[domain.MessageID]domain.MessageID{}
 	by := map[domain.MessageID][]domain.SessionID{}
 	for i, t := range talk.Turns {
-		turns[t.Input], wrote[t.Reply], by[t.Input] = &talk.Turns[i], t.Input, append(by[t.Input], t.Session)
+		turns[t.Input], wrote[t.Reply], by[t.Input] = append(turns[t.Input], &talk.Turns[i]), t.Input, append(by[t.Input], t.Session)
 		for _, m := range t.Heard {
 			heard[m] = t.Input
 		}
@@ -174,7 +182,10 @@ func partsOf(talk *store.Talk) (parts []*talkPart, aside []store.TalkLine) {
 			his := l.By != "hub-control" && (l.Word != "" || l.Who == theOwner || l.Who == "" && (l.By == "web" || l.By == "feishu"))
 			step := at[input]
 			if step == nil {
-				step = &talkStep{input: input, from: l.At, told: l.Told, turn: turns[input]}
+				step = &talkStep{input: input, from: l.At, told: l.Told, turns: turns[input]}
+				if n := len(step.turns); n > 0 {
+					step.turn = step.turns[n-1]
+				}
 				if ended.After(l.At) { // he said it while another turn went on
 					step.from = ended
 				}
@@ -541,7 +552,9 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 		default:
 			fits(r, text)
 		}
-		r.Steps = steps[r.line.ID]
+		if r.Steps = steps[r.line.ID]; r.step != nil {
+			r.Took, r.Files = r.step.work()
+		}
 		for _, l := range r.said {
 			short, _ := firstLetters(strings.Join(strings.Fields(texts[l.ID].Content), " "), 40)
 			r.To = append(r.To, saidShort{l.ID, short})
@@ -604,6 +617,29 @@ func (r *timelineRow) took() store.Stretch {
 		to = r.step.turn.Ended // the words of an answer that broke off are older
 	}
 	return store.NewStretch(r.line.ID, r.Thread.ID, from, to)
+}
+
+// work is how long the executors were at it, and what they changed.
+func (s *talkStep) work() (ms int64, files []protocol.TurnFile) {
+	if len(s.turns) == 0 {
+		return 0, nil
+	}
+	if first := s.turns[0].Began; !first.IsZero() && slices.Contains([]string{"done", "failed", "interrupted"}, s.turn.Delivery) {
+		ms = max(0, s.turn.Ended.Sub(first).Milliseconds())
+	}
+	at := map[string]int{}
+	for _, t := range s.turns {
+		var some []protocol.TurnFile
+		_ = json.Unmarshal(t.Files, &some)
+		for _, f := range some {
+			if i, there := at[f.Path]; there {
+				files[i].Added, files[i].Removed = files[i].Added+f.Added, files[i].Removed+f.Removed
+				continue
+			}
+			at[f.Path], files = len(files), append(files, f)
+		}
+	}
+	return ms, files
 }
 
 // fits shows a message as far as there is room for it.
@@ -885,6 +921,47 @@ type timelineWholeView struct {
 	Text      string           `json:"text"`
 	Truncated bool             `json:"truncated"`
 	ToolRuns  []ToolRunSummary `json:"tool_runs"`
+	Ran       *turnRan         `json:"ran,omitempty"`
+	Usage     *turnUsed        `json:"usage,omitempty"`
+}
+
+// turnRan is what a turn ran with: the last one, if several executors had it.
+type turnRan struct {
+	Harness domain.HarnessKind `json:"harness"`
+	Model   string             `json:"model,omitempty"`
+	Effort  string             `json:"effort,omitempty"`
+	Tier    string             `json:"tier,omitempty"` // its name, unless he picked the model himself
+	Node    string             `json:"node,omitempty"`
+}
+
+type turnUsed struct {
+	Input  int64 `json:"input_tokens"` // with those from the cache
+	Cached int64 `json:"cached_input_tokens"`
+	Output int64 `json:"output_tokens"`
+}
+
+func ranWith(ctx context.Context, h *Hub, in domain.ThreadID, t *store.TalkTurn) (*turnRan, *turnUsed, error) {
+	sess, err := h.store.GetSession(ctx, t.Session)
+	if err != nil {
+		return nil, nil, err
+	}
+	u, err := h.store.UsageOf(ctx, in, t.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	ran := &turnRan{Harness: sess.Harness, Model: cmp.Or(sess.Model, u.Model), Effort: sess.Effort}
+	for _, tier := range spoken(h.GetModelTiers(ctx)) {
+		if tier.ID == sess.Tier {
+			ran.Tier = tier.Name
+		}
+	}
+	if node, err := h.store.GetNode(ctx, sess.NodeID); err == nil {
+		ran.Node = node.Name
+	}
+	if u.InputTokens+u.OutputTokens == 0 {
+		return ran, nil, nil
+	}
+	return ran, &turnUsed{u.InputTokens, u.CachedInputTokens, u.OutputTokens}, nil
 }
 
 // timelineWhole is all of what one row says, and what was done for it.
@@ -932,7 +1009,8 @@ func timelineWhole(ctx context.Context, h *Hub, id string) (timelineWholeView, e
 	}
 	h.restorePublicProgress(ctx, runs)
 	view.ToolRuns = toolRunsShown(runs)
-	return view, nil
+	view.Ran, view.Usage, err = ranWith(ctx, h, m.ThreadID, row.step.turn)
+	return view, err
 }
 
 // row finds one by its number, or by that of what was written before it broke off.

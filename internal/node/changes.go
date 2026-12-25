@@ -557,6 +557,12 @@ func copyIndex(from, to string) error {
 // plainDiff shows a change the same way whatever the owner prefers to see.
 var plainDiff = []string{"diff-tree", "-r", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"}
 
+// counts lists the files that differ from one tree to another, and in how many lines.
+func (g gitDir) counts(ctx context.Context, from, to string) ([]WorktreeFileStat, error) {
+	raw, _, err := g.read(ctx, 4<<20, append(slices.Clip(plainDiff), "--numstat", "-z", from, to)...)
+	return parseNumstat(strings.ReplaceAll(string(raw), "\x00", "\n")), err
+}
+
 // between lists what differs from one tree to another.
 func (g gitDir) between(ctx context.Context, from, to string) (files []WorktreeFileStat, diff string, clipped bool, err error) {
 	flags := slices.Clip(plainDiff)
@@ -564,8 +570,7 @@ func (g gitDir) between(ctx context.Context, from, to string) (files []WorktreeF
 	if err != nil {
 		return nil, "", false, err
 	}
-	counts, _, err := g.read(ctx, 4<<20, append(flags, "--numstat", "-z", from, to)...)
-	if err != nil {
+	if files, err = g.counts(ctx, from, to); err != nil {
 		return nil, "", false, err
 	}
 	state := map[string]string{}
@@ -574,7 +579,6 @@ func (g gitDir) between(ctx context.Context, from, to string) (files []WorktreeF
 			state[pair[1]] = map[string]string{"A": "added", "D": "deleted"}[pair[0]]
 		}
 	}
-	files = parseNumstat(strings.ReplaceAll(string(counts), "\x00", "\n"))
 	for i := range files {
 		if s := state[files[i].Path]; s != "" {
 			files[i].Status = s

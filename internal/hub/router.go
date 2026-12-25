@@ -150,7 +150,7 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 				line = append(line, th.ID)
 			}
 		}
-		if !taken {
+		if !taken || req.Quote != "" && req.quoted.thread() == th.ID { // which says so, rather than have it go elsewhere
 			out = append(out, p)
 		}
 	}

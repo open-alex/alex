@@ -18,7 +18,7 @@ import (
 // began, so the total they went on from comes off, see usageBaseline; Codex and Pi
 // report every request by itself. input_tokens includes cache reads and writes, which
 // Claude and Antigravity report apart. Sources and versions: TestEachTurnCountsOnce.
-const turnUsage = `(SELECT rowid AS n,id,session_id,thread_id,node_id,harness,model,prefix_reused,created_at,context_tokens,context_window,restarted,
+const turnUsage = `(SELECT rowid AS n,id,session_id,thread_id,node_id,harness,model,prefix_reused,created_at,context_tokens,context_window,restarted,command_id,
   input_tokens-was_input+IIF(harness IN ('cc','agy'),cached_input_tokens,0)-was_cached+IIF(harness='cc',cache_write_tokens,0) AS input_tokens,
   cached_input_tokens-was_cached AS cached_input_tokens,cache_write_tokens,
   output_tokens-was_output AS output_tokens,cost_usd-was_cost AS cost_usd
@@ -429,11 +429,11 @@ func (s *Store) RecordUsage(ctx context.Context, u domain.UsageEvent) error {
 		pr = 1
 	}
 	_, err := s.writer.ExecContext(ctx,
-		`INSERT INTO usage_events(id, session_id, thread_id, mission_id, node_id, harness, model, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, cost_usd, prefix_reused, context_tokens, context_window, created_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO usage_events(id, session_id, thread_id, mission_id, node_id, harness, model, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, cost_usd, prefix_reused, context_tokens, context_window, created_at, command_id)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		u.ID, string(u.SessionID), string(u.ThreadID), string(u.MissionID), string(u.NodeID),
 		string(u.Harness), u.Model, u.InputTokens, u.CachedInputTokens, u.CacheWriteTokens, u.OutputTokens, u.CostUSD, pr, u.ContextTokens, u.ContextWindow,
-		u.CreatedAt.UTC().Format(time.RFC3339Nano),
+		u.CreatedAt.UTC().Format(time.RFC3339Nano), u.CommandID,
 	)
 	return err
 }
@@ -443,6 +443,13 @@ func (s *Store) TurnUsage(ctx context.Context, id string) (domain.UsageEvent, er
 	u := domain.UsageEvent{ID: id}
 	err := s.reader.QueryRowContext(ctx, `SELECT input_tokens,cached_input_tokens,cache_write_tokens,output_tokens,cost_usd FROM `+turnUsage+` WHERE id=?`, id).
 		Scan(&u.InputTokens, &u.CachedInputTokens, &u.CacheWriteTokens, &u.OutputTokens, &u.CostUSD)
+	return u, err
+}
+
+// UsageOf is all that one turn of a conversation used, and which model it was.
+func (s *Store) UsageOf(ctx context.Context, tid domain.ThreadID, turn string) (u domain.UsageEvent, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT coalesce(sum(input_tokens),0),coalesce(sum(cached_input_tokens),0),coalesce(sum(output_tokens),0),coalesce(max(model),'')
+ FROM `+turnUsage+` WHERE thread_id=? AND command_id=? AND command_id<>''`, tid, turn).Scan(&u.InputTokens, &u.CachedInputTokens, &u.OutputTokens, &u.Model)
 	return u, err
 }
 
