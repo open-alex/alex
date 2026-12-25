@@ -76,6 +76,7 @@ type Daemon struct {
 	access     map[domain.SessionID]sessionAccess
 	checks     map[string]context.CancelFunc // of projects, by job
 	pendingMCP map[string]chan protocol.MCPProxyResponse
+	outsiders  map[domain.ThreadID]*outsiderTurn // the last one of each conversation
 	lastRegErr error
 	onUndo     func(step string, i int) error // a test stops an undo half way
 }
@@ -118,6 +119,7 @@ func NewDaemon(ctx context.Context, cfg DaemonConfig) (*Daemon, error) {
 		access:         make(map[domain.SessionID]sessionAccess),
 		checks:         map[string]context.CancelFunc{},
 		pendingMCP:     make(map[string]chan protocol.MCPProxyResponse),
+		outsiders:      make(map[domain.ThreadID]*outsiderTurn),
 	}
 	return d, nil
 }
@@ -189,6 +191,9 @@ func (d *Daemon) Close(ctx context.Context) error {
 	for id, a := range d.access {
 		a.end()
 		delete(d.access, id)
+	}
+	for _, r := range d.outsiders {
+		r.stop()
 	}
 	ads := make([]protocol.HarnessAdapter, 0, len(d.cfg.Adapters))
 	for _, ad := range d.cfg.Adapters {
@@ -405,6 +410,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		ManagedVersion: 2, ManagedCodex: d.grant != nil,
 		WorkdirProbe:     true,
 		TurnRights:       true,
+		Outsiders:        true,
 		ProjectDirs:      true,
 		ProtocolVersion:  version.ProtocolVersion,
 		Version:          version.Version,
@@ -653,6 +659,10 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go answer(ctx, d, c, msg, lookAtDir(ctx))
 	case protocol.MethodAskOnce:
 		go d.serveAskOnce(ctx, c, msg)
+	case protocol.MethodAnswerOutsider:
+		go answer(ctx, d, c, msg, d.answerOutsider)
+	case protocol.MethodLeaveOutsider:
+		go answer(ctx, d, c, msg, d.leaveOutsider)
 	case collab.Method, collab.ModelMethod:
 		select {
 		case d.dirSlots <- struct{}{}:
@@ -1291,10 +1301,16 @@ func (d *Daemon) sendEventFrame(ctx context.Context, c *websocket.Conn, seq int6
 
 func (d *Daemon) forwardMCP(ctx context.Context, req protocol.MCPProxyRequest) protocol.MCPProxyResponse {
 	d.mu.Lock()
-	if _, ok := d.access[req.SessionID]; !ok || ctx.Err() != nil {
-		d.mu.Unlock()
+	_, active := d.access[req.SessionID]
+	d.mu.Unlock()
+	if !active || ctx.Err() != nil {
 		return protocol.MCPProxyResponse{Reason: "inactive node session"}
 	}
+	return d.askHub(ctx, req)
+}
+
+func (d *Daemon) askHub(ctx context.Context, req protocol.MCPProxyRequest) protocol.MCPProxyResponse {
+	d.mu.Lock()
 	c := d.conn
 	if c == nil {
 		d.mu.Unlock()

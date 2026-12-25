@@ -156,17 +156,28 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		<-cs.run.over
 	}
 
-	binary, args, err := codexLaunch(c.BinaryPath, runtime.GOOS, req)
+	shim := []string{c.ShimBinPath, "mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)}
+	var binary string
+	var args []string
+	var err error
+	if req.Outsider != nil {
+		if !c.offersAlex(req) {
+			shim = nil
+		}
+		binary, args, err = CodexOutsider(c.BinaryPath, req, *req.Outsider, shim)
+	} else {
+		binary, args, err = codexLaunch(c.BinaryPath, runtime.GOOS, req)
+	}
 	if err != nil {
 		return fmt.Errorf("prepare Codex profile: %w", err)
 	}
 	if req.OneShot {
 		args = append(args, "-c", "features.shell_tool=false", "-c", "web_search=\"disabled\"")
 	}
-	if c.offersAlex(req) {
-		argsJSON, _ := json.Marshal([]string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)})
+	if c.offersAlex(req) && req.Outsider == nil {
+		argsJSON, _ := json.Marshal(shim[1:])
 		args = append(args,
-			"-c", fmt.Sprintf("mcp_servers.alex.command=%q", c.ShimBinPath),
+			"-c", fmt.Sprintf("mcp_servers.alex.command=%q", shim[0]),
 			"-c", fmt.Sprintf("mcp_servers.alex.args=%s", string(argsJSON)),
 		)
 	}
@@ -260,10 +271,13 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 		params["approvalPolicy"] = "on-request"
 		params["approvalsReviewer"] = "user"
 	}
+	if req.Outsider != nil {
+		CodexOutsiderParams(params)
+	}
 	if req.ResumeRef != "" {
 		resParams := maps.Clone(params)
 		resParams["threadId"] = req.ResumeRef
-		if req.Grant != nil {
+		if req.Grant != nil || req.Outsider != nil {
 			resParams["cwd"] = req.CWD
 		}
 		if req.PrefixBlock != "" {
@@ -362,6 +376,9 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 			"writableRoots": req.ScopeRoots,
 			"networkAccess": req.ChatNetwork,
 		}
+	}
+	if req.Outsider != nil {
+		CodexOutsiderParams(params)
 	}
 	return cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
@@ -478,6 +495,13 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 				}
 				if th, ok := res["thread"].(map[string]any); ok {
 					if tid, _ := th["id"].(string); tid != "" {
+						if req.Outsider != nil {
+							if err := codexExceeds(res); err != nil {
+								fail(domain.ErrPolicyBlocked, err.Error())
+								cs.run.stop()
+								continue
+							}
+						}
 						c.mu.Lock()
 						cs.threadID, cs.mode = tid, codexSays(res, req)
 						c.request(cs)
@@ -535,6 +559,11 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		}
 
 		params, _ := msg["params"].(map[string]any)
+		if req.Outsider != nil && method == "mcpServer/startupStatus/updated" && params["name"] != "alex" {
+			fail(domain.ErrPolicyBlocked, exceeds("Codex", fmt.Sprint(params["name"])).Error())
+			cs.run.stop()
+			continue
+		}
 		// Helpers work in threads of their own on the same connection. What they run
 		// and use shows, their turns and words are not those of the conversation.
 		thread, _ := params["threadId"].(string)

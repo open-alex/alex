@@ -17,15 +17,16 @@ import (
 // boundaryFor is the one place that decides what a turn may touch: nothing of
 // the owner's for somebody else, the grant of this device for a task, everything
 // for the owner himself where the grant leaves his own conversations out of it
-// (ownerChat). Whoever is not known counts as somebody else.
-func (d *Daemon) boundaryFor(p protocol.DispatchCommandParams, asked protocol.Asked, ownerChat bool) (protocol.Boundary, error) {
+// (ownerChat). Whoever is not known counts as somebody else. inCopy is where Alex
+// made a copy of the repository for this conversation.
+func (d *Daemon) boundaryFor(p protocol.DispatchCommandParams, asked protocol.Asked, ownerChat bool, inCopy *protocol.OwnCopy) (protocol.Boundary, error) {
 	if asked.By != protocol.ByOwner && asked.By != protocol.ByTask {
 		return d.outsiderBoundary(p, asked)
 	}
 	if d.grant == nil || ownerChat && asked.By == protocol.ByOwner && p.ObserveRepo == "" {
 		return ownBoundary(p, asked.By)
 	}
-	return d.grantBoundary(p, asked.By)
+	return d.grantBoundary(p, asked.By, inCopy)
 }
 
 func ownBoundary(p protocol.DispatchCommandParams, by string) (protocol.Boundary, error) {
@@ -56,7 +57,7 @@ func ownBoundary(p protocol.DispatchCommandParams, by string) (protocol.Boundary
 	return b, nil
 }
 
-func (d *Daemon) grantBoundary(p protocol.DispatchCommandParams, by string) (protocol.Boundary, error) {
+func (d *Daemon) grantBoundary(p protocol.DispatchCommandParams, by string, inCopy *protocol.OwnCopy) (protocol.Boundary, error) {
 	g, mode := d.grant, domain.NormalizePermissionMode(p.PermissionMode)
 	if mode == domain.PermBypass {
 		return protocol.Boundary{}, fmt.Errorf("workspace grant forbids bypass")
@@ -66,17 +67,32 @@ func (d *Daemon) grantBoundary(p protocol.DispatchCommandParams, by string) (pro
 	})}
 	switch p.Harness {
 	case domain.HarnessCC, domain.HarnessFake:
-		b.Mode, b.Read, b.Tools = domain.PermPlan, []string{g.Work}, []string{"Read", "Glob", "Grep"}
-		if dir := g.ClaudeEdits(); dir != "" && p.CWD == dir && mode != domain.PermPlan {
-			b.Mode, b.Write, b.Tools = domain.PermAuto, []string{dir}, append(b.Tools, "Edit", "Write")
+		// The mode stays the one that was asked for, also where it can only read: from
+		// that Claude knows that this is the device's limit and nobody's plan mode.
+		b.Read, b.Tools = []string{g.Work}, []string{"Read", "Glob", "Grep"}
+		at := p.CWD
+		if inCopy != nil {
+			b.Read = append(b.Read, inCopy.Dir)
+			if at == inCopy.Dir {
+				at = inCopy.Of
+			}
+		}
+		if dir := g.ClaudeEdits(); dir != "" && at == dir && mode != domain.PermPlan {
+			b.Mode, b.Write, b.Tools = domain.PermAuto, []string{p.CWD}, append(b.Tools, "Edit", "Write")
 		}
 	case domain.HarnessCodex:
 		b.Read = append([]string{g.Work, g.Scratch}, g.ReadOnly...)
 		b.Commands, b.Tools, b.Alex, b.Asks = true, []string{"*"}, []string{"*"}, true
+		if inCopy != nil {
+			b.Read = append(b.Read, inCopy.Dir)
+		}
 		if mode == domain.PermPlan {
 			break
 		}
 		b.Write = []string{g.Work, g.Scratch}
+		if inCopy != nil {
+			b.Write, b.Except = append(b.Write, inCopy.Dir), []string{inCopy.Of}
+		}
 		if d.chatNetwork(p) {
 			b.Network = protocol.NetworkOpen
 		} else if g.Loopback {
@@ -115,11 +131,10 @@ func (d *Daemon) outsiderBoundary(p protocol.DispatchCommandParams, asked protoc
 	if p.ThreadID == "" {
 		return none, fmt.Errorf("a turn for an outsider needs its conversation")
 	}
-	rooms, err := roomsDir()
-	if err != nil {
+	var err error
+	if b.Home, err = roomOf(p.ThreadID); err != nil {
 		return none, err
 	}
-	b.Home = filepath.Join(rooms, domain.ComputeHash(string(p.ThreadID))[:16])
 	b.Config, b.Work = filepath.Join(b.Home, config), filepath.Join(b.Home, "work")
 	b.Grant = &protocol.WorkspaceGrant{Work: b.Work, Scratch: filepath.Join(b.Home, "tmp")}
 	b.Read = []string{b.Work}
@@ -194,4 +209,9 @@ func roomsDir() (string, error) {
 		return "", err
 	}
 	return filepath.Join(tmp, "alex-rooms"), nil
+}
+
+func roomOf(thread domain.ThreadID) (string, error) {
+	rooms, err := roomsDir()
+	return filepath.Join(rooms, domain.ComputeHash(string(thread))[:16]), err
 }

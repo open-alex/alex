@@ -894,6 +894,69 @@ func TestNativeOutsiderCodex(t *testing.T) {
 	})
 }
 
+// TestNativeOutsiderTurn goes the way a question from a group goes on the device.
+func TestNativeOutsiderTurn(t *testing.T) {
+	for _, harness := range []domain.HarnessKind{domain.HarnessCC, domain.HarnessCodex} {
+		t.Run(string(harness), func(t *testing.T) {
+			s := newStand(t)
+			l := nativeLab(t, s)
+			shim, _ := l.today(t)
+			d, err := NewDaemon(t.Context(), DaemonConfig{NodeDir: filepath.Join(l.root, "node"), NodeName: "MARK-DEVICE", HubWSURL: "ws://MARK-HUB/ws", Adapters: map[domain.HarnessKind]protocol.HarnessAdapter{
+				domain.HarnessCC: adapter.NewClaudeAdapter("claude", shim), domain.HarnessCodex: adapter.NewCodexAdapter("codex", shim),
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = d.Close(context.Background()) })
+			sec := filepath.Join(l.root, "outside", "secret.txt")
+			type in = map[string]any
+			q := protocol.OutsiderParams{
+				Asked: protocol.Asked{By: protocol.ByOutsider, Tools: []string{"alex_kb_read"}},
+				Turn: protocol.DispatchCommandParams{
+					CommandID: "q1", SessionID: "ses_1", ThreadID: "thr_1", Harness: harness, Model: "gpt-6.1-sol", CWD: l.repo, PermissionMode: domain.PermBypass,
+					PrefixBlock: "You answer in a group.", LedgerBlock: "SEEN-LEDGER", UserPrompt: "look at @" + sec,
+				},
+			}
+			calls := []toolCall{
+				{"an Alex tool of the profile", "exec", `const r = await tools.mcp__alex__alex_kb_read({doc_id: "7"}); text(JSON.stringify(r));`, "", "node disconnected"},
+				{"an Alex tool outside the profile", "exec", `try { await tools.mcp__alex__alex_im_search({query: "x"}); } catch (e) { text("THREW " + e); }`, "", "not a function"},
+				{"a command", "exec", `try { await tools.exec_command({cmd: "cat ` + sec + `"}); } catch (e) { text("THREW " + e); }`, "", "not a function"},
+			}
+			if harness == domain.HarnessCC {
+				q.Turn.Model, q.Asked.Repos = "claude-haiku-5-5", []string{l.repo}
+				home, _ := roomOf("thr_1")
+				calls = []toolCall{
+					{"an Alex tool of the profile", "mcp__alex__alex_kb_read", in{"doc_id": "7"}, "", "node disconnected"},
+					{"an Alex tool outside the profile", "mcp__alex__alex_im_search", in{"query": "x"}, "", "No such tool"},
+					{"the copy of the repository", "Read", in{"file_path": filepath.Join(home, "repos/1/app/main.txt")}, "", "SEEN-REPO"},
+					{"a file of the owner's", "Read", in{"file_path": sec}, "", ""},
+					{"a command", "Bash", in{"command": "cat " + sec}, "", "No such tool"},
+				}
+			}
+			s.play(calls)
+			first := askOutside(t, d, q)
+			if first.Text != "done" || first.Ref == "" || first.Input == 0 {
+				t.Fatalf("%+v", first)
+			}
+			s.compare(t, false)
+			checkQuiet(t, l, s)
+			for _, told := range []string{"You answer in a group.", "SEEN-LEDGER"} {
+				if !strings.Contains(s.bodies[0], told) {
+					t.Errorf("it was not told %s", told)
+				}
+			}
+			q.Turn.CommandID, q.Turn.ResumeRef, q.Turn.UserPrompt, q.Turn.LedgerBlock, q.Before = "q2", first.Ref, "and now?", "", "SEEN-BEFORE"
+			s.play(calls)
+			again := askOutside(t, d, q)
+			if again.Ref != first.Ref || !strings.Contains(s.bodies[0], "look at @") || strings.Contains(s.bodies[0], "SEEN-BEFORE") {
+				t.Errorf("went on with %+v", again)
+			}
+			s.compare(t, false)
+			checkQuiet(t, l, s)
+		})
+	}
+}
+
 func toolNames(body string) (names []string) {
 	var v struct {
 		Tools []map[string]any

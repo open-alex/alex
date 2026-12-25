@@ -280,7 +280,7 @@ func TestRepoCopyStaysWithin(t *testing.T) {
 				d.grant, want = &protocol.WorkspaceGrant{Work: granted, Scratch: filepath.Join(root, "scratch")}, c.hosted
 			}
 			dest := filepath.Join(root, "copy")
-			_, err := d.boundaryFor(protocol.DispatchCommandParams{Harness: "cc", ThreadID: "a"}, protocol.Asked{By: "outsider", Repos: []string{c.repo}}, false)
+			_, err := d.boundaryFor(protocol.DispatchCommandParams{Harness: "cc", ThreadID: "a"}, protocol.Asked{By: "outsider", Repos: []string{c.repo}}, false, nil)
 			if err == nil {
 				_, err = copyRepo(t.Context(), c.repo, "HEAD", dest, d.grantRoots())
 			}

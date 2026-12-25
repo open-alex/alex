@@ -42,7 +42,8 @@ type AdapterStartRequest struct {
 	OneShot        bool // answers once from the prompt alone: no tools, nothing kept
 	ChatNetwork    bool
 	Grant          *WorkspaceGrant
-	Copy           *OwnCopy // what the turn works in, if it is one
+	Copy           *OwnCopy  // what the turn works in, if it is one
+	Outsider       *Boundary // all that it may touch, where the turn is for somebody else
 	SessionID      domain.SessionID
 	Harness        domain.HarnessKind
 	Model          string

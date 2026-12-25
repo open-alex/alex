@@ -39,7 +39,8 @@ type Boundary struct {
 	Work     string // where it starts, empty for what the dispatch says
 	Read     []string
 	Write    []string
-	Network  string // empty for none
+	Except   []string // inside Write, but not to be written to
+	Network  string   // empty for none
 	Commands bool
 	Tools    []string // the executor's own
 	Alex     []string // Alex's

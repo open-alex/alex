@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -91,6 +93,13 @@ func (f *FakeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSta
 	cliRef := req.ResumeRef
 	if cliRef == "" {
 		cliRef = "fake_" + string(req.SessionID)
+	}
+	if req.Outsider != nil { // like the real ones it finds what was said before in its room
+		kept := filepath.Join(req.Outsider.Config, cliRef+".jsonl")
+		if raw, err := os.ReadFile(kept); err == nil {
+			f.heard[cliRef] = strings.Split(string(raw), "\x00")
+		}
+		_ = os.WriteFile(kept, []byte(strings.Join(append(f.heard[cliRef], req.UserPrompt), "\x00")), 0o600)
 	}
 	f.heard[cliRef] = append(f.heard[cliRef], req.UserPrompt)
 	heard := strings.Join(f.heard[cliRef], "；")

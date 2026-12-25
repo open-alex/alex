@@ -76,6 +76,58 @@ func ClaudeOutsider(req protocol.AdapterStartRequest, b protocol.Boundary, shim 
 	return args, done, nil
 }
 
+// claudeExceeds holds what Claude reports at its start against what it was to
+// get. A switch that another version takes otherwise shows here, before anything
+// of its answer gets out.
+func claudeExceeds(b protocol.Boundary, init map[string]any) error {
+	var more []string
+	list := func(key string) (names []string) {
+		items, _ := init[key].([]any)
+		for _, item := range items {
+			name, _ := item.(string)
+			if object, ok := item.(map[string]any); ok {
+				name = fmt.Sprint(object["name"])
+				if key == "plugins" && object["path"] == "builtin" || key == "mcp_servers" && name == "alex" && object["status"] != "failed" {
+					continue
+				}
+			}
+			names = append(names, name)
+		}
+		return names
+	}
+	for _, tool := range list("tools") {
+		name, ours := strings.CutPrefix(tool, "mcp__alex__")
+		if !slices.Contains(b.Tools, tool) && (!ours || !b.MayCall(name)) {
+			more = append(more, tool)
+		}
+	}
+	for _, key := range []string{"mcp_servers", "skills", "slash_commands", "plugins"} {
+		more = append(more, list(key)...)
+	}
+	if mode := init["permissionMode"]; mode != "default" {
+		more = append(more, fmt.Sprint(mode))
+	}
+	if len(more) > 0 {
+		return exceeds("Claude", strings.Join(more, "、"))
+	}
+	return nil
+}
+
+// codexExceeds does it for the answer to thread/start and thread/resume. Of its
+// servers Codex reports one by one, and of its tools nothing.
+func codexExceeds(res map[string]any) error {
+	sandbox, _ := res["sandbox"].(map[string]any)
+	instructions, _ := res["instructionSources"].([]any)
+	if res["approvalPolicy"] != "never" || sandbox["type"] != "readOnly" || sandbox["networkAccess"] == true || len(instructions) > 0 {
+		return exceeds("Codex", fmt.Sprint(res["approvalPolicy"], " ", sandbox["type"], " ", instructions))
+	}
+	return nil
+}
+
+func exceeds(program, what string) error {
+	return say.Errorf("%s 启动时带着不该给别人用的东西（%s），这一轮没有进行", program, what)
+}
+
 // ClaudeLoginForOthers refuses where Claude would answer with the login of a
 // subscription. It then tells the model the email address of its owner, which
 // anybody can ask for, and there is no switch against that. So only a login that

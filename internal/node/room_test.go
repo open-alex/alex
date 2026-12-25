@@ -89,7 +89,7 @@ func newLab(t *testing.T) lab {
 func (l lab) enter(t *testing.T, harness domain.HarnessKind, thread string, repos, tools, base []string) (protocol.Boundary, []string) {
 	t.Helper()
 	b, err := (&Daemon{}).boundaryFor(protocol.DispatchCommandParams{Harness: harness, ThreadID: domain.ThreadID(thread)},
-		protocol.Asked{By: protocol.ByOutsider, Repos: repos, Tools: tools}, false)
+		protocol.Asked{By: protocol.ByOutsider, Repos: repos, Tools: tools}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestRoomThatCannotBe(t *testing.T) {
 	d := &Daemon{}
 	room := func(thread string, repos ...string) (protocol.Boundary, error) {
 		b, err := d.boundaryFor(protocol.DispatchCommandParams{Harness: domain.HarnessCC, ThreadID: domain.ThreadID(thread)},
-			protocol.Asked{By: protocol.ByOutsider, Repos: repos}, false)
+			protocol.Asked{By: protocol.ByOutsider, Repos: repos}, false, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -291,7 +291,7 @@ func TestRoomThatCannotBe(t *testing.T) {
 func TestClaudeLoginForOthers(t *testing.T) {
 	l := newLab(t)
 	d := &Daemon{}
-	b, err := d.boundaryFor(protocol.DispatchCommandParams{Harness: domain.HarnessCC, ThreadID: "a"}, protocol.Asked{By: protocol.ByOutsider}, false)
+	b, err := d.boundaryFor(protocol.DispatchCommandParams{Harness: domain.HarnessCC, ThreadID: "a"}, protocol.Asked{By: protocol.ByOutsider}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +334,7 @@ func TestClaudeLoginForOthers(t *testing.T) {
 	if err := os.RemoveAll(l.claude); err != nil {
 		t.Fatal(err)
 	}
-	b, err = d.boundaryFor(protocol.DispatchCommandParams{Harness: domain.HarnessCodex, ThreadID: "a"}, protocol.Asked{By: protocol.ByOutsider}, false)
+	b, err = d.boundaryFor(protocol.DispatchCommandParams{Harness: domain.HarnessCodex, ThreadID: "a"}, protocol.Asked{By: protocol.ByOutsider}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

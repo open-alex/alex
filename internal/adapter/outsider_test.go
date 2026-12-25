@@ -164,3 +164,73 @@ func TestCodexOutsider(t *testing.T) {
 		t.Error(params)
 	}
 }
+
+// A program that starts with more than it was to get is ended before anything of
+// its answer gets out.
+func TestOutsiderStartsWithMore(t *testing.T) {
+	good := `{"tools":["Read","Glob","Grep","mcp__alex__alex_ping"],"mcp_servers":[{"name":"alex","status":"connected"}],"skills":[],"slash_commands":[],"plugins":[{"name":"x","path":"builtin"}],"permissionMode":"default"}`
+	b, req := outsiderRoom(t)
+	for name, c := range map[string]struct{ from, to string }{
+		"as agreed":             {"", ""},
+		"less than agreed":      {`"Grep",`, ``},
+		"a tool of its own":     {`"Read"`, `"Read","Bash"`},
+		"a tool of Alex":        {`alex_ping`, `alex_im_search`},
+		"a server":              {`[{"name":"alex"`, `[{"name":"mail","status":"connected"},{"name":"alex"`},
+		"a skill":               {`"skills":[]`, `"skills":["own"]`},
+		"a word of the owner's": {`"slash_commands":[]`, `"slash_commands":["own"]`},
+		"a plugin":              {`"builtin"`, `"/somewhere"`},
+		"more rights":           {`"default"`, `"bypassPermissions"`},
+		"nothing about rights":  {`"permissionMode"`, `"mode"`},
+		"no tools of Alex":      {`"connected"`, `"failed"`},
+	} {
+		init := strings.TrimPrefix(strings.Replace(good, c.from, c.to, 1), "{")
+		script := filepath.Join(filepath.Dir(b.Home), "claude")
+		text := "#!/bin/sh\ncat > '" + filepath.Join(b.Home, "heard") + "'\n" +
+			`echo '{"type":"system","subtype":"init","session_id":"s1",` + init + "'\n" +
+			`echo '{"type":"result","result":"MARK-ANSWER"}'` + "\n"
+		if err := testprog.WriteFile(script, []byte(text), 0700); err != nil {
+			t.Fatal(err)
+		}
+		req.Outsider, req.LedgerBlock, req.PermissionMode = &b, "MARK-LEDGER", domain.PermPlan
+		ad := NewClaudeAdapter(script, "/opt/alex")
+		if err := ad.StartOrResume(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+		var said, class string
+		for ev := range ad.Events() {
+			said += ev.Text
+			if ev.Kind == "error" {
+				class = string(ev.ErrorClass)
+			}
+			if ev.Kind == "error" || ev.Kind == "completed" {
+				break
+			}
+		}
+		_ = ad.Close(t.Context())
+		fine := strings.HasSuffix(name, "agreed")
+		if fine != (class == "") || fine != strings.Contains(said, "MARK-ANSWER") || !fine && class != string(domain.ErrPolicyBlocked) {
+			t.Errorf("%s: %q %q", name, said, class)
+		}
+		if heard, _ := os.ReadFile(filepath.Join(b.Home, "heard")); !strings.Contains(string(heard), "MARK-LEDGER") {
+			t.Errorf("%s: it was not told what came along, only %q", name, heard)
+		}
+	}
+
+	const thread = `{"approvalPolicy":"never","sandbox":{"type":"readOnly","networkAccess":false},"instructionSources":[]}`
+	for name, c := range map[string]struct{ from, to string }{
+		"as agreed":    {"", ""},
+		"it asks":      {"never", "on-request"},
+		"it writes":    {"readOnly", "workspaceWrite"},
+		"the network":  {"false", "true"},
+		"instructions": {"[]", `["/somewhere/AGENTS.md"]`},
+		"no word":      {"sandbox", "box"},
+	} {
+		var res map[string]any
+		if err := json.Unmarshal([]byte(strings.Replace(thread, c.from, c.to, 1)), &res); err != nil {
+			t.Fatal(err)
+		}
+		if err := codexExceeds(res); (err == nil) != (name == "as agreed") {
+			t.Errorf("Codex, %s: %v", name, err)
+		}
+	}
+}

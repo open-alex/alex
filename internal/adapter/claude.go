@@ -62,7 +62,20 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		"--verbose",
 		"--include-partial-messages",
 	}
-	if req.Grant != nil {
+	shim := []string{c.ShimBinPath, "mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)}
+	hasShim := c.ShimBinPath != "" && req.MCPSocketPath != ""
+	if req.Outsider != nil {
+		if !hasShim {
+			shim = nil
+		}
+		limits, cleanup, err := ClaudeOutsider(req, *req.Outsider, shim)
+		if err != nil {
+			c.emitError(req.SessionID, domain.ErrNotRun, "cannot stage the limits of Claude")
+			return
+		}
+		defer cleanup()
+		args = append(args, limits...)
+	} else if req.Grant != nil {
 		managed, cleanup, err := claudeWorkspaceContext(req)
 		if err != nil {
 			c.emitError(req.SessionID, domain.ErrNotRun, "cannot stage Claude workspace context")
@@ -88,7 +101,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	if req.ResumeRef != "" {
 		args = append(args, "--resume", req.ResumeRef)
 	}
-	args = append(args, claudePermissionArgs(req)...)
+	if req.Outsider == nil {
+		args = append(args, claudePermissionArgs(req)...)
+	}
 	addedDirs := make(map[string]bool)
 	addDir := func(dir string) {
 		if dir != "" && dir != req.CWD && !addedDirs[dir] {
@@ -105,13 +120,12 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		}
 	}
 
-	if c.ShimBinPath != "" && req.MCPSocketPath != "" {
-		shim := []string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)}
-		servers := map[string]any{"alex": map[string]any{"command": c.ShimBinPath, "args": shim}}
+	if hasShim && req.Outsider == nil {
+		servers := map[string]any{"alex": map[string]any{"command": shim[0], "args": shim[1:]}}
 		asks := claudeAsks(req)
 		if asks {
 			servers[protocol.OwnerServer] = map[string]any{
-				"command": c.ShimBinPath, "args": append(slices.Clone(shim), "--ask"), "timeout": askTimeout.Milliseconds(),
+				"command": shim[0], "args": append(slices.Clone(shim[1:]), "--ask"), "timeout": askTimeout.Milliseconds(),
 			}
 		}
 		if b, err := json.Marshal(map[string]any{"mcpServers": servers}); err == nil {
@@ -144,7 +158,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		}
 		prompt = prompt + "\n\n" + strings.Join(notes, "\n")
 	}
-	if req.LedgerBlock != "" && req.Grant == nil {
+	if req.LedgerBlock != "" && req.Grant == nil && req.Outsider == nil {
 		// UserPromptSubmit keeps private deltas out of the user's transcript
 		// text and argv. The settings override exists only for this invocation.
 		settings, cleanup, err := claudeTurnContext(req.LedgerBlock)
@@ -172,8 +186,8 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	// Profile materials must never appear in process arguments.
 	if req.OneShot {
 		cmd.Stdin = strings.NewReader(prompt)
-	} else if req.Grant != nil && req.LedgerBlock != "" {
-		// No hook runs under a grant. What Claude reads here it adds to the question,
+	} else if req.LedgerBlock != "" && (req.Grant != nil || req.Outsider != nil) {
+		// No hook runs under a grant or for an outsider. What Claude reads here it adds to the question,
 		// and there it stays for the turns to come.
 		cmd.Stdin = strings.NewReader("\n" + req.LedgerBlock)
 	} else if devNull, err := os.Open(os.DevNull); err == nil {
@@ -286,6 +300,14 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				waits = true
 				c.emit(retrying(req.SessionID, int64FromAny(raw["attempt"]), httpStatus(raw, "error_status")))
 			case "init":
+				if req.Outsider != nil {
+					if err := claudeExceeds(*req.Outsider, raw); err != nil {
+						r.stop()
+						_ = cmd.Wait()
+						c.emitError(req.SessionID, domain.ErrPolicyBlocked, err.Error())
+						return
+					}
+				}
 				again = gotResult
 				sid, _ := raw["session_id"].(string)
 				native = sid

@@ -114,7 +114,7 @@ func TestWhoseLimits(t *testing.T) {
 				if c.hosted && p.ObserveRepo == "" {
 					p.ObserveRepo = "/somewhere"
 				}
-				b, err := d.boundaryFor(p, protocol.Asked{By: c.by}, ownerChat)
+				b, err := d.boundaryFor(p, protocol.Asked{By: c.by}, ownerChat, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -141,6 +141,8 @@ func TestEveryLimit(t *testing.T) {
 		room  = "strict plan r:room w: " + look
 		mute  = "strict plan r:room w: tools: alex:"
 		work  = "strict plan r:work w: " + look
+		reads = "strict default r:work w: " + look // the mode it was asked for stays, see claudeOnlyReads
+		readA = "strict auto r:work w: " + look
 		edits = "strict auto r:work w:checkout tools:Read,Glob,Grep,Edit,Write alex:"
 		dirs  = " r:work,scratch,shared w:"
 		codex = dirs + "work,scratch tools:* alex:* "
@@ -175,10 +177,10 @@ func TestEveryLimit(t *testing.T) {
 		{"owner", "none", "pi", false, map[domain.PermissionMode]string{
 			"default": "own default r: w: tools: alex:", "auto": "own auto r: w: tools: alex:", "plan": "own plan r: w: tools: alex:", "bypass": "own bypass r: w: tools: alex:"}},
 
-		{"owner", "plain", "cc", false, map[domain.PermissionMode]string{"default": work, "auto": work, "plan": work}},
+		{"owner", "plain", "cc", false, map[domain.PermissionMode]string{"default": reads, "auto": readA, "plan": work}},
 		{"owner", "hosted", "cc", false, map[domain.PermissionMode]string{"default": edits, "auto": edits, "plan": work}},
 		{"owner", "loopback", "cc", false, map[domain.PermissionMode]string{"default": edits, "auto": edits, "plan": work}},
-		{"owner", "network", "cc", true, map[domain.PermissionMode]string{"default": work, "auto": work, "plan": work}},
+		{"owner", "network", "cc", true, map[domain.PermissionMode]string{"default": reads, "auto": readA, "plan": work}},
 		{"owner", "plain", "codex", false, map[domain.PermissionMode]string{"default": "strict default" + codex + "commands asks", "auto": "strict auto" + codex + "commands asks", "plan": quiet}},
 		{"owner", "plain", "codex", true, map[domain.PermissionMode]string{"default": "strict default" + codex + "commands asks", "auto": "strict auto" + codex + "commands asks", "plan": quiet}},
 		{"owner", "hosted", "codex", false, map[domain.PermissionMode]string{"default": "strict default" + codex + "commands asks", "auto": "strict auto" + codex + "commands asks", "plan": quiet}},
@@ -206,7 +208,7 @@ func TestEveryLimit(t *testing.T) {
 					if g := d.grant; g != nil && !c.network && g.Checkout != "" {
 						p.CWD, p.ScopeRoots = g.Checkout, []string{g.Checkout}
 					}
-					b, err := d.boundaryFor(p, protocol.Asked{By: by}, false)
+					b, err := d.boundaryFor(p, protocol.Asked{By: by}, false, nil)
 					want := c.want[domain.NormalizePermissionMode(mode)]
 					if want == "" {
 						want = "refused"
@@ -239,7 +241,7 @@ func TestOutsiderNeverGetsMore(t *testing.T) {
 								for _, cwd := range []string{".", "", "/", "/Users", "../.."} {
 									d := &Daemon{grant: g, cfg: cfg}
 									p := protocol.DispatchCommandParams{Harness: h, PermissionMode: mode, SessionID: "ses_1", ThreadID: askedThread, CWD: cwd, ScopeRoots: []string{cwd}, ChatNetwork: network, ObserveRepo: observe, WorktreeMode: "auto"}
-									b, err := d.boundaryFor(p, protocol.Asked{By: by}, ownerChat)
+									b, err := d.boundaryFor(p, protocol.Asked{By: by}, ownerChat, nil)
 									if h == domain.HarnessCC || h == domain.HarnessCodex {
 										if err != nil {
 											t.Fatal(err)
@@ -297,7 +299,7 @@ func TestOutsiderLists(t *testing.T) {
 		"lists from nobody known":          {"cc", "none", protocol.Asked{By: "guest", Tools: []string{"alex_im_search"}, Repos: []string{checkout}}, 1, nil},
 	} {
 		d := &Daemon{grant: grants[c.grant], cfg: cfg}
-		b, err := d.boundaryFor(protocol.DispatchCommandParams{Harness: c.harness, ThreadID: askedThread, SessionID: "ses_1"}, c.asked, false)
+		b, err := d.boundaryFor(protocol.DispatchCommandParams{Harness: c.harness, ThreadID: askedThread, SessionID: "ses_1"}, c.asked, false, nil)
 		if (err != nil) != (c.read == 0) || len(b.Read) != c.read || !slices.Equal(b.Alex, c.alex) {
 			t.Errorf("%s: %v %+v", name, err, b)
 		}
@@ -311,12 +313,12 @@ func TestOutsiderLists(t *testing.T) {
 		}
 	}
 	d := &Daemon{cfg: cfg}
-	if _, err := d.boundaryFor(protocol.DispatchCommandParams{Harness: "cc"}, protocol.Asked{By: "outsider"}, false); err == nil {
+	if _, err := d.boundaryFor(protocol.DispatchCommandParams{Harness: "cc"}, protocol.Asked{By: "outsider"}, false, nil); err == nil {
 		t.Error("two conversations without a name would share a room")
 	}
-	one, _ := d.boundaryFor(protocol.DispatchCommandParams{Harness: "cc", ThreadID: "a", SessionID: "x"}, protocol.Asked{By: "outsider"}, false)
-	next, _ := d.boundaryFor(protocol.DispatchCommandParams{Harness: "cc", ThreadID: "a", SessionID: "y"}, protocol.Asked{By: "outsider"}, false)
-	two, _ := d.boundaryFor(protocol.DispatchCommandParams{Harness: "cc", ThreadID: "b", SessionID: "x"}, protocol.Asked{By: "outsider"}, false)
+	one, _ := d.boundaryFor(protocol.DispatchCommandParams{Harness: "cc", ThreadID: "a", SessionID: "x"}, protocol.Asked{By: "outsider"}, false, nil)
+	next, _ := d.boundaryFor(protocol.DispatchCommandParams{Harness: "cc", ThreadID: "a", SessionID: "y"}, protocol.Asked{By: "outsider"}, false, nil)
+	two, _ := d.boundaryFor(protocol.DispatchCommandParams{Harness: "cc", ThreadID: "b", SessionID: "x"}, protocol.Asked{By: "outsider"}, false, nil)
 	if one.Home != next.Home || one.Home == two.Home {
 		t.Error("a room goes with the conversation")
 	}
@@ -340,7 +342,7 @@ func TestEnvironmentThatStays(t *testing.T) {
 	}
 	d := &Daemon{cfg: DaemonConfig{NodeDir: t.TempDir()}}
 	at := func(h domain.HarnessKind, by string) protocol.Boundary {
-		b, err := d.boundaryFor(protocol.DispatchCommandParams{Harness: h, ThreadID: askedThread, SessionID: "ses_1", SkillDigest: protocol.SkillDigest(nil)}, protocol.Asked{By: by}, false)
+		b, err := d.boundaryFor(protocol.DispatchCommandParams{Harness: h, ThreadID: askedThread, SessionID: "ses_1", SkillDigest: protocol.SkillDigest(nil)}, protocol.Asked{By: by}, false, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -379,6 +381,31 @@ func TestEnvironmentThatStays(t *testing.T) {
 			if !slices.Contains(env, pair) {
 				t.Errorf("%s starts without %s", h, pair)
 			}
+		}
+	}
+}
+
+// In a copy that Alex made, a turn may do what it may do in the checkout itself,
+// and leaves that alone.
+func TestLimitsInACopy(t *testing.T) {
+	g := testGrants(t)["hosted"]
+	d := &Daemon{grant: g, cfg: DaemonConfig{NodeDir: t.TempDir()}}
+	own := &protocol.OwnCopy{Dir: filepath.Join(d.cfg.NodeDir, "worktrees", "ses_1"), Of: g.Checkout}
+	for _, c := range []struct {
+		harness             domain.HarnessKind
+		mode                domain.PermissionMode
+		copied              *protocol.OwnCopy
+		read, write, except []string
+	}{
+		{"cc", domain.PermAuto, nil, []string{g.Work}, nil, nil},
+		{"cc", domain.PermAuto, own, []string{g.Work, own.Dir}, []string{own.Dir}, nil},
+		{"cc", domain.PermPlan, own, []string{g.Work, own.Dir}, nil, nil},
+		{"codex", domain.PermAuto, own, []string{g.Work, g.Scratch, g.ReadOnly[0], own.Dir}, []string{g.Work, g.Scratch, own.Dir}, []string{own.Of}},
+		{"codex", domain.PermPlan, own, []string{g.Work, g.Scratch, g.ReadOnly[0], own.Dir}, nil, nil},
+	} {
+		b, err := d.boundaryFor(protocol.DispatchCommandParams{Harness: c.harness, PermissionMode: c.mode, SessionID: "ses_1", ThreadID: askedThread, CWD: own.Dir}, protocol.Asked{By: protocol.ByOwner}, false, c.copied)
+		if err != nil || !slices.Equal(b.Read, c.read) || !slices.Equal(b.Write, c.write) || !slices.Equal(b.Except, c.except) {
+			t.Errorf("%s %s: reads %v writes %v but not %v, %v", c.harness, c.mode, b.Read, b.Write, b.Except, err)
 		}
 	}
 }
