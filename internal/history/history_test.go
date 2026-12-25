@@ -257,7 +257,8 @@ func TestAMonthInSeconds(t *testing.T) {
 	if len(found.Lines) != 2000 || !found.From.IsZero() {
 		t.Fatalf("found %d lines, from %s", len(found.Lines), found.From)
 	}
-	if took > 10*time.Second || int64(after.HeapSys)-int64(before.HeapSys) > 200<<20 {
+	// It takes a tenth of a second, but the disk of a shared machine took eleven seconds.
+	if took > 40*time.Second || int64(after.HeapSys)-int64(before.HeapSys) > 200<<20 {
 		t.Errorf("too slow or too much memory")
 	}
 }
