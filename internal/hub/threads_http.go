@@ -35,7 +35,7 @@ type threadListItem struct {
 	LatestSession *threadLatestSessionSummary `json:"latest_session,omitempty"`
 	BegunBy       string                      `json:"begun_by,omitempty"`
 	CameFrom      *openedFrom                 `json:"came_from,omitempty"`
-	Group         *whichGroup                    `json:"group,omitempty"`
+	Group         *whichGroup                 `json:"group,omitempty"`
 }
 
 // whichGroup is where a conversation takes place that is not the owner's own.

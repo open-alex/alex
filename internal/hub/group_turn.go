@@ -167,7 +167,7 @@ func whoIsBack(ctx context.Context, h *Hub, j *groupJob, last domain.Session) ([
 	begun := j.ask.Try > 0 && j.ask.SessionID == last.ID
 	for {
 		who, away, err := whoAnswers(ctx, h, j.profile, last)
-		if len(away) == 0 || len(who) > 0 && !(begun && slices.Contains(away, last.NodeID)) {
+		if len(away) == 0 || len(who) > 0 && (!begun || !slices.Contains(away, last.NodeID)) {
 			return who, err
 		}
 		select {
