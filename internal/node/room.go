@@ -27,8 +27,17 @@ func (d *Daemon) enterRoom(ctx context.Context, b protocol.Boundary, harness dom
 	if b.By != protocol.ByOutsider || b.Home == "" || len(repos) != len(b.Read)-1 {
 		return nil, errors.New("not a room for an outsider")
 	}
+	var login adapter.ClaudeLogin
 	if harness == domain.HarnessCC {
-		if err = adapter.ClaudeLoginForOthers(environ(b, base)); err != nil {
+		own, err := natives[harness].own()
+		if err != nil {
+			return nil, err
+		}
+		claude, _ := d.cfg.Adapters[harness].(*adapter.ClaudeAdapter)
+		if claude == nil {
+			claude = adapter.NewClaudeAdapter("", "")
+		}
+		if login, err = claude.LoginForOthers(ctx, BuildCleanEnv(base, nil), environ(b, base), own); err != nil {
 			return nil, err
 		}
 	}
@@ -61,9 +70,11 @@ func (d *Daemon) enterRoom(ctx context.Context, b protocol.Boundary, harness dom
 	set := []string{"HOME=" + b.Home, "TMPDIR=" + b.Grant.Scratch}
 	switch harness {
 	case domain.HarnessCC, domain.HarnessFake:
-		// The second one keeps it from the login in the owner's keychain as well.
 		set = append(set, "CLAUDE_CONFIG_DIR="+b.Config, "CLAUDE_SECURESTORAGE_CONFIG_DIR="+b.Config,
 			"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "DISABLE_AUTOUPDATER=1")
+		if login.Token != "" {
+			set = append(set, "CLAUDE_CODE_OAUTH_TOKEN="+login.Token)
+		}
 	case domain.HarnessCodex:
 		own, err := natives[harness].own()
 		if err != nil {

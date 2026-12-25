@@ -2,12 +2,15 @@ package adapter
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -236,6 +239,42 @@ func TestOutsiderStartsWithMore(t *testing.T) {
 		}
 		if err := codexExceeds(res); (err == nil) != (name == "as agreed") {
 			t.Errorf("Codex, %s: %v", name, err)
+		}
+	}
+}
+
+// A login that has run out is renewed by the owner's own Claude, in his own
+// place and only then. The room never gets what it takes to renew one.
+func TestClaudeRenewsALoginBeforeSomebodyElseIsAnswered(t *testing.T) {
+	own := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", own)
+	kept := func(token string, left time.Duration) string {
+		return fmt.Sprintf(`{"claudeAiOauth":{"accessToken":%q,"refreshToken":"MARK-REFRESH","expiresAt":%d}}`, token, time.Now().Add(left).UnixMilli())
+	}
+	file, ran := filepath.Join(own, ".credentials.json"), filepath.Join(own, "ran")
+	for name, c := range map[string]struct {
+		left  time.Duration
+		does  string
+		token string
+		runs  bool
+	}{
+		"still good":             {time.Hour, "exit 1", "old", false},
+		"about to run out":       {time.Minute, `printf %s "$NEXT" > "$CLAUDE_CONFIG_DIR/.credentials.json"`, "new", true},
+		"run out":                {-time.Hour, `printf %s "$NEXT" > "$CLAUDE_CONFIG_DIR/.credentials.json"; exit 1`, "new", true},
+		"it cannot be renewed":   {-time.Hour, "exit 1", "", true},
+		"he signed out just now": {-time.Hour, `rm "$CLAUDE_CONFIG_DIR/.credentials.json"`, "", true},
+	} {
+		if err := errors.Join(os.RemoveAll(ran), os.WriteFile(file, []byte(kept("old", c.left)), 0600)); err != nil {
+			t.Fatal(err)
+		}
+		ad := NewClaudeAdapter(program(t, `: > "$CLAUDE_CONFIG_DIR/ran"`+"\n"+c.does), "")
+		login, err := ad.LoginForOthers(t.Context(), []string{"PATH=/usr/bin:/bin", "CLAUDE_CONFIG_DIR=" + own, "NEXT=" + kept("new", time.Hour)}, nil, own)
+		_, never := os.Stat(ran)
+		if login.Token != c.token && c.token != "" || (err == nil) != (c.token != "") || (never == nil) != c.runs {
+			t.Errorf("%s: %+v, %v, it ran: %t", name, login, err, never == nil)
+		}
+		if err != nil && strings.Contains(err.Error(), "MARK") {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

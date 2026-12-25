@@ -187,8 +187,17 @@ func TestLimitedDeviceTellsWhereFilesAreChanged(t *testing.T) {
 }
 
 func TestDeviceTellsThatClaudeAnswersNobodyElse(t *testing.T) {
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
-	for key, alone := range map[string]any{"": true, "sk-stand-in": nil} {
+	own := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", own)
+	for key, alone := range map[string]any{"": true, "sk-stand-in": nil, "in a file": nil} {
+		if key == "in a file" {
+			key = ""
+			if err := os.WriteFile(filepath.Join(own, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"MARK-KEY"}}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.RemoveAll(filepath.Join(own, ".credentials.json")); err != nil {
+			t.Fatal(err)
+		}
 		t.Setenv("ANTHROPIC_API_KEY", key)
 		t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
 		t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")

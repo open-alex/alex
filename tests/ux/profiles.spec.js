@@ -256,10 +256,10 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     const mute = town.asks(app, "有人吗");
     await expect(page.getByRole("alert").filter({ hasText: "现在哪个群都不回答：本机的分类器没有开" })).toBeVisible({ timeout: 15000 });
     await capture(page, "no-classifier");
-    // 订阅登录的 Claude 只在这种设备上才有，这里借一份答复看页面。
+    // 登录存在钥匙串里的 Claude 只在真机上才有，这里借一份答复看页面。
     await page.route("**/api/v1/groups", async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), his_alone: ["书房"] } }));
     await page.reload();
-    await expect(page.getByText("书房 上的 Claude 是订阅登录的，不能回答群里的人")).toBeVisible();
+    await expect(page.getByText("书房 上的 Claude 没有能用来回答别人的登录")).toBeVisible();
     expect(await wide(page), "横向溢出").toBeLessThanOrEqual(0);
     await capture(page, "his-alone");
     await page.unroute("**/api/v1/groups");

@@ -181,3 +181,7 @@ export async function settingsSection(page,key,label){
  else await page.getByRole("navigation",{name:"设置分类"}).getByRole("link",{name:label,exact:true}).click()
  await expect(page).toHaveURL(new RegExp("settings"+(key==="profile"?"$":"[?]section="+key+"$")))
 }
+
+// What a stand-in was handed along with a [FAKE:NOTE], all of it: a list in the
+// middle breaks it into several blocks.
+export const handedOver = (page) => page.getByText(/^带来的记录：/).locator("xpath=..");

@@ -669,8 +669,8 @@ msgid "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每�
 msgstr "{what}, sent to {0}’s model service and counted against your subscription quota. About 2 to 5 seconds per sentence. {commits}"
 
 #: src/pages/Groups.tsx
-msgid "{where} 上的 Claude 是订阅登录的，不能回答群里的人：它每次都会把你的邮箱告诉模型。给它配一个 API 密钥就行。没配之前由 Codex 来答，选了仓库的 profile 答不了。"
-msgstr "Claude on {where} is signed in with a subscription and cannot answer people in groups: it tells the model your email address every time. Give it an API key and it can. Until then Codex answers, and a profile with repositories picked cannot."
+msgid "{where} 上的 Claude 没有能用来回答别人的登录，存在系统钥匙串里的读不到。在那台设备上运行 claude setup-token，把得到的 token 设成设备程序的环境变量 CLAUDE_CODE_OAUTH_TOKEN。没设之前由 Codex 来答，选了仓库的 profile 答不了。"
+msgstr "Claude on {where} has no login it can use to answer other people; one kept in the system keychain is out of reach. Run claude setup-token on that device and set the token it gives you as the environment variable CLAUDE_CODE_OAUTH_TOKEN of the device program. Until then Codex answers, and a profile with repositories picked cannot."
 
 #. placeholder {0}: p.name
 #: src/pages/ProfilesPage.tsx

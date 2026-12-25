@@ -1,4 +1,4 @@
-import { test, expect, capture, settingsSection } from "./fixture.js";
+import { test, expect, capture, settingsSection, handedOver } from "./fixture.js";
 import { notes } from "./tools.js";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 for (const width of [390, 1440]) {
@@ -185,7 +185,7 @@ test.describe("从域名进来", () => {
       await page.goto("/c");
       await page.locator("main textarea").fill("团队例会是什么时候？[FAKE:NOTE]");
       await button(page, "发送消息").click();
-      const notes = page.getByText(/^带来的记录：/);
+      const notes = handedOver(page);
       await expect(notes).toContainText(yes);
       await expect(notes).not.toContainText(no);
     };

@@ -1,13 +1,16 @@
 package adapter
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -136,31 +139,80 @@ func exceeds(program, what string) error {
 	return say.Errorf("%s 启动时带着不该给别人用的东西（%s），这一轮没有进行", program, what)
 }
 
-// ClaudeLoginForOthers refuses where Claude would answer with the login of a
-// subscription. It then tells the model the email address of its owner, which
-// anybody can ask for, and there is no switch against that. So only a login that
-// is known to come without it will do, and the room has no other.
-func ClaudeLoginForOthers(env []string) error {
+// ClaudeLogin is what Claude signs in with where it answers somebody else.
+// Without a token it is a key or a helper, which come along by themselves.
+type ClaudeLogin struct {
+	Token string
+	until time.Time
+}
+
+// stale is a little early, for the turn has yet to run.
+func (l ClaudeLogin) stale() bool {
+	return !l.until.IsZero() && time.Until(l.until) < 5*time.Minute
+}
+
+// ClaudeLoginForOthers finds it. Of a subscription that is kept in a file in the
+// owner's directory it takes the token of these hours and nothing else: the
+// model is told his address if it signs in as he does, and he would be signed
+// out if it renewed what is his in the room. A login in the keychain is out of
+// reach.
+func ClaudeLoginForOthers(env []string, own string) (login ClaudeLogin, err error) {
 	for _, pair := range env {
 		switch name, value, _ := strings.Cut(pair, "="); name {
 		case "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN":
 			if value != "" {
-				return nil
+				return login, nil
 			}
 		}
 	}
 	config, err := claudeProviderConfig(protocol.AdapterStartRequest{})
 	if err != nil {
-		return err
+		return login, err
 	}
 	var provider claudeProvider
 	if len(config) > 0 {
 		err = json.Unmarshal(config, &provider)
 	}
-	if err == nil && provider.Helper == "" {
-		err = say.Errorf("这台设备上的 Claude 不能用来回答别人：用订阅登录时，它每次都会把你的邮箱告诉模型，别人一问就能知道。请给它配一个 API 密钥")
+	if err != nil || provider.Helper != "" {
+		return login, err
 	}
-	return err
+	var kept struct {
+		Login struct {
+			Token string `json:"accessToken"`
+			Until int64  `json:"expiresAt"`
+		} `json:"claudeAiOauth"`
+	}
+	text, err := os.ReadFile(filepath.Join(own, ".credentials.json"))
+	if err != nil || json.Unmarshal(text, &kept) != nil || kept.Login.Token == "" { // what is wrong with it may quote it
+		return login, say.Errorf("这台设备上的 Claude 没有能用来回答别人的登录，存在系统钥匙串里的读不到。在这台设备上运行 claude setup-token，把得到的 token 设成设备程序的环境变量 CLAUDE_CODE_OAUTH_TOKEN")
+	}
+	login.Token = kept.Login.Token
+	if kept.Login.Until > 0 {
+		login.until = time.UnixMilli(kept.Login.Until)
+	}
+	return login, nil
+}
+
+// renewPatience is for one word from the smallest model.
+const renewPatience = 45 * time.Second
+
+// LoginForOthers has the owner's own Claude renew a login that has run out, by
+// using it once as he would. his is his environment, env that of the room.
+func (a *ClaudeAdapter) LoginForOthers(ctx context.Context, his, env []string, own string) (ClaudeLogin, error) {
+	login, err := ClaudeLoginForOthers(env, own)
+	if err != nil || !login.stale() {
+		return login, err
+	}
+	asked, cancel := context.WithTimeout(ctx, renewPatience)
+	defer cancel()
+	cmd := exec.CommandContext(asked, a.BinaryPath, "-p", "--safe-mode", "--model", "haiku", "--tools", "", "--no-session-persistence", "--", "Say ok.")
+	StopWithTree(asked, cmd)
+	cmd.Env, cmd.Dir = his, os.TempDir()
+	_ = cmd.Run() // what counts is whether there is a new one
+	if login, err = ClaudeLoginForOthers(env, own); err == nil && login.stale() {
+		err = say.Errorf("这台设备上的 Claude 登录过期了，没能自动续上。在这台设备上打开 Claude，重新登录一次")
+	}
+	return login, err
 }
 
 // CodexOutsider does the same for the Codex app-server. It reads files by

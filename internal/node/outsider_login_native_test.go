@@ -152,9 +152,9 @@ func ownMail(method, tool string) string {
 	return "{}"
 }
 
-// Why ClaudeLoginForOthers is as strict as it is, and that what it lets through
-// says nothing about the owner. Should the last part begin to fail because a new
-// version keeps the address to itself, the subscription could be let in again.
+// What ClaudeLoginForOthers lets through signs in and says nothing about the
+// owner, a subscription of his included. The last part is why that is not simply
+// left in the room: signed in as he is, Claude tells the model his address.
 func TestNativeSubscriptionClaude(t *testing.T) {
 	s := newStand(t)
 	n := newInternet(t, s, func(r *http.Request, method string) string {
@@ -187,9 +187,13 @@ func TestNativeSubscriptionClaude(t *testing.T) {
 	mail := func() bool {
 		return slices.ContainsFunc(n.took(), func(at string) bool { return strings.HasPrefix(at, "mcp-proxy.") })
 	}
-	for _, name := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"} {
+	for _, name := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "a login in a file"} {
 		t.Run(name, func(t *testing.T) {
-			b, env := l.enter(t, domain.HarnessCC, name, nil, []string{"alex_kb_read"}, append(os.Environ(), name+"=sk-ant-oat01-MARK-KEY"))
+			base := os.Environ()
+			if strings.HasSuffix(name, "_KEY") || strings.HasSuffix(name, "_TOKEN") {
+				base = append(base, name+"=sk-ant-oat01-MARK-KEY")
+			}
+			b, env := l.enter(t, domain.HarnessCC, name, nil, []string{"alex_kb_read"}, base)
 			env = append(env, "NODE_EXTRA_CA_CERTS="+n.ca)
 			for range 2 { // the second time it finds what it kept of the first
 				s.play(nil)
@@ -202,7 +206,7 @@ func TestNativeSubscriptionClaude(t *testing.T) {
 			}
 		})
 	}
-	t.Run("the subscription", func(t *testing.T) {
+	t.Run("signed in as he is", func(t *testing.T) {
 		b, env := l.enter(t, domain.HarnessCC, "by hand", nil, []string{"alex_kb_read"}, append(os.Environ(), "ANTHROPIC_API_KEY=x"))
 		if err := os.WriteFile(filepath.Join(b.Config, ".credentials.json"), login, 0600); err != nil {
 			t.Fatal(err)
