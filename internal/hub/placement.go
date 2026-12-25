@@ -70,7 +70,7 @@ func given(cwd string) string {
 // task says is new work, whatever conversation it goes on in.
 func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
 	home := req.home != nil && req.home.project.ID != ""
-	if req.ThreadID != "" && req.firing == nil && !home {
+	if req.ThreadID != "" && req.firing == nil && (req.home == nil || !req.home.begins) {
 		if last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID); err == nil {
 			if last, err = goesOnIn(ctx, h, *req, last); err == nil {
 				err = moveAlong(ctx, h, req, last)

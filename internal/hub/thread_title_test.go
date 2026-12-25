@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/adapter"
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
@@ -254,6 +255,53 @@ func TestASmallThingGoesByTheNameOfItsConversation(t *testing.T) {
 	}
 	if len(asked) != 1 {
 		t.Errorf("问了 %d 次", len(asked))
+	}
+}
+
+// What comes out of a look back goes by its own name and has its own goal, however many
+// questions about the past came before it. The conversation is called after it too.
+func TestWhatComesOutOfALookBackIsNotNamedAfterIt(t *testing.T) {
+	const back, work, name = "今天做了什么", "那就把标题收成一行", "标题收成一行"
+	for _, more := range [][]string{nil, {"昨天呢"}, {"昨天呢", "前天呢", "上周呢"}} {
+		t.Run(fmt.Sprint(len(more)), func(t *testing.T) {
+			s := newSite(t)
+			asked := make(chan string, 9)
+			s.mu.Lock()
+			s.small = func(prompt string) string {
+				if !strings.Contains(prompt, "起个标题") {
+					return ""
+				}
+				asked <- prompt
+				return `{"title":"` + name + `"}`
+			}
+			s.mu.Unlock()
+			sorted(t, s.h).knows(map[string][2]string{back: {decide.Recap}})
+			tid := atHome(t, s.h, back, nil).ThreadID
+			s.settle()
+			s.ends(s.running(), "done")
+			for _, words := range more {
+				_, turn := s.says(tid, words, nil)
+				s.ends(turn, "done")
+			}
+			_, turn := s.says(tid, work, nil)
+			s.edit("title.go", "短")
+			s.ends(turn, "done")
+			var goal string
+			waitForCondition(t, 5*time.Second, func() bool {
+				th := mustThread(t, s.h, tid)
+				m, r, err := s.h.store.GetMission(t.Context(), th.MissionID)
+				if len(r) == 1 {
+					goal = r[0].Goal
+				}
+				return err == nil && th.Title == name && m.Title == name
+			}, "both names")
+			if goal != work {
+				t.Errorf("what is to be done is %q", goal)
+			}
+			if prompt := <-asked; len(asked) > 0 || !strings.Contains(prompt, work) || strings.Contains(prompt, back) || strings.Contains(prompt, "昨天") {
+				t.Errorf("asked %d times more, first with\n%s", len(asked), prompt)
+			}
+		})
 	}
 }
 

@@ -345,17 +345,15 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 			return SendResult{}, refusal(say.T("「%s」是群里的对话，别人也看得到，不能直接挪过去。真要在那里说，打开它自己发", title))
 		}
 		req.Tier = "" // as that conversation has it
-	} else {
-		if err = inDefaultProject(ctx, h, &req); err != nil {
+	} else if q.text == "" { // a quote already says what it is about
+		before, err := cameBefore(ctx, h, msg)
+		if err != nil {
 			return SendResult{}, err
 		}
-		if q.text == "" { // a quote already says what it is about
-			before, err := cameBefore(ctx, h, msg)
-			if err != nil {
-				return SendResult{}, err
-			}
-			req.modelPrompt += before
-		}
+		req.modelPrompt += before
+	}
+	if err = inDefaultProject(ctx, h, &req); err != nil {
+		return SendResult{}, err
 	}
 	req.modelPrompt += quotedFrom(ctx, h, req, to)
 	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1, Quoted: log.Quoted, Permission: log.Permission}
