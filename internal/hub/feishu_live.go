@@ -349,7 +349,9 @@ func (m *feishuLiveManager) letGo(row domain.OutboxID) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if t := m.unfinished(func(t *feishuLiveTurn) bool { return row != "" && t.outboxID == row }); t != nil {
+		t.mu.Lock()
 		t.sessionID = ""
+		t.mu.Unlock()
 	}
 }
 

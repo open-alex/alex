@@ -1371,6 +1371,8 @@ func TestFeishuSaysThatItFailedOnlyIfNobodyTookOver(t *testing.T) {
 			goesBy := func(id domain.SessionID) domain.SessionID {
 				h.feishuLive.mu.Lock()
 				defer h.feishuLive.mu.Unlock()
+				card.mu.Lock()
+				defer card.mu.Unlock()
 				card.sessionID = cmp.Or(id, card.sessionID)
 				return card.sessionID
 			}
