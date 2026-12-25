@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { copies } from "./home.js";
 
 test.use({ trace: "off" });
 
@@ -225,7 +226,7 @@ test.describe(() => {
     });
     await page.locator("main textarea:visible").fill("写一段");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
-    await expect(page.getByRole("button", { name: "复制回复内容", exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(copies(page)).toHaveCount(1, { timeout: 15000 });
     const seen = await page.evaluate(() => window.seen);
     expect(seen.length).toBeGreaterThan(4);
     expect(seen[0]).toContain("<strong>「楼下</strong>");

@@ -384,7 +384,7 @@ for (const width of [390, 1440])
     await page.setViewportSize({ width, height: 900 });
     await withClaude(page);
     await place(page).click();
-    const path = page.getByLabel("自定义 Workdir 路径"), box = page.getByLabel("在副本里改，看过再放回这个目录");
+    const path = page.getByLabel("自定义 Workdir 路径"), box = page.getByRole("checkbox", { name: "在副本里改，看过再放回这个目录" });
     await box.check();
     await capture(page, "choose-copy-" + width);
     await path.fill(repo.path);
@@ -439,7 +439,7 @@ test("第一轮还没做完，页面就写明是在副本里改；改了几百�
   }, { times: 1 });
   await withClaude(page);
   await place(page).click();
-  await page.getByLabel("在副本里改，看过再放回这个目录").check();
+  await page.getByRole("checkbox", { name: "在副本里改，看过再放回这个目录" }).check();
   await page.keyboard.press("Escape");
   await pick(page, repo.path);
   const late = page.waitForResponse(/worktree\/diff/);
@@ -591,7 +591,7 @@ test("目录不是 Git 仓库还勾了「在副本里改」：不发出去，写
   await writeFile(join(plain, "package.json"), text("0.3.0"));
   await withClaude(page);
   await place(page).click();
-  const box = page.getByLabel("在副本里改，看过再放回这个目录");
+  const box = page.getByRole("checkbox", { name: "在副本里改，看过再放回这个目录" });
   await box.check();
   await page.getByLabel("自定义 Workdir 路径").fill(plain);
   await page.getByLabel("自定义 Workdir 路径").press("Enter");

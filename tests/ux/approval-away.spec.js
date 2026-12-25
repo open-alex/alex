@@ -5,7 +5,7 @@ import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, expect, capture } from "./fixture.js";
-import { count, openBar } from "./home.js";
+import { copies, count, openBar } from "./home.js";
 
 test.use({ trace: "off" }); // the pairing credential must not end up in a report
 
@@ -89,7 +89,7 @@ for (const [width, lid] of [[390, "gone"], [1440, "gone"], [1440, "asleep"]]) {
       wire.lid("open");
       await expect(page.getByText(/ack: 推送发布分支/)).toBeVisible({ timeout: 15000 });
       await expect.poll(async () => (await thread()).session.Status).toBe("completed");
-      await expect(page.getByRole("button", { name: "复制回复内容" })).toHaveCount(1);
+      await expect(copies(page)).toHaveCount(1);
       await capture(page, "executed");
     } finally {
       laptop.kill("SIGTERM");

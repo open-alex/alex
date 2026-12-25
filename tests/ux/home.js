@@ -17,6 +17,8 @@ export async function tools(page, row) {
   if (!(await row.getAttribute("data-shown"))) await row.locator(".companion-msg-user-bubble, .companion-msg-bubble").first().click({ position: { x: 12, y: 12 } });
   await expect(row).toHaveAttribute("data-shown", "true");
 }
+/** 复制回答的按钮，写完了才有。手机上点一下气泡才露出来，数它看写没写完时不用点。 */
+export const copies = (page) => page.locator('[aria-label="复制回复内容"]');
 /** 这一句归到的那条对话。 */
 export const place = (page, text) => mine(page, text).locator("[data-goes-to] a");
 

@@ -37,7 +37,7 @@ test("会话搜索、清空、分组、按设备过滤与手机侧栏", async ({
   await expect(second).toBeVisible();
   await button(page, "按状态").click();
   await button(page, "时间线").click();
-  await expect(page.getByText("今天", {exact:true})).toBeVisible();
+  await expect(page.locator("[data-thread-rail]").getByText("今天", {exact:true})).toBeVisible();
   await button(page, "时间线").click();
   await button(page, "按目录分组").click();
   await button(page, "全部设备").click();
@@ -129,7 +129,7 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   }
   await button(page, "关闭右侧面板").click();
   await page.locator("[data-context-ring] button").first().click();
-  await page.locator("[data-context-popover]").getByRole("menuitem", { name: "查看可观测" }).click();
+  await page.locator("[data-context-popover]").getByRole("button", { name: "查看可观测" }).click();
   await expect(page).toHaveURL("/telemetry");
 });
 
@@ -300,7 +300,7 @@ for (const action of ["放回去", "丢掉"]) {
       const guard = await started.json();
       await page.goto("/c");
       await page.locator("[data-workdir-trigger]").click();
-      await page.getByLabel(/在副本里改/).check();
+      await page.getByRole("checkbox", { name: /在副本里改/ }).check();
       const path = page.getByLabel("自定义 Workdir 路径");
       await path.fill(repo);
       await path.press("Enter");
@@ -386,6 +386,7 @@ test("回复、对话编号复制与对话操作新建，剪贴板只写测试�
   );
   await page.goto("/c");
   await chat(page, "整理计划");
+  await page.locator("[data-turn-answer]").hover();
   await button(page, "复制回复内容").click();
   expect(await page.evaluate(() => window.lastCopied)).toContain("ack: 整理计划");
   const row = page.getByRole("link", { name: /整理计划/ });
