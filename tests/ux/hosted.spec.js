@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { ownerHTTPS } from "./fixture.js";
+import { small } from "./small.js";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
@@ -25,7 +26,7 @@ if(!process.argv.includes("-p")) {console.log('qa');process.exit(0);}
 const fs=require("node:fs"),file=__dirname+"/attempts";
 if(process.env.HOME===__dirname || !process.env.CLAUDE_CONFIG_DIR?.startsWith(process.env.HOME+"/")) throw Error("missing managed Claude HOME");
 const prompt=process.argv.at(-1);
-if(process.argv.includes("--no-session-persistence")) {console.log(JSON.stringify({type:"result",result:""}));process.exit(0);} // one small question, like what to call the conversation
+${small()}
 // What the Hub adds is not in the prompt: what always holds is in this file, and
 // what is for this turn comes on standard input.
 const context=fs.readFileSync(process.argv[process.argv.indexOf("--append-system-prompt-file")+1],"utf8")+fs.readFileSync(0,"utf8");

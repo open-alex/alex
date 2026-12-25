@@ -1,0 +1,12 @@
+/**
+ * claude 的替身怎么答一次性的小问题，是它自己源码里的一段。
+ * 提交前问要不要先留着：最后一句是 wait 才留。问提交说明就回这一行；起对话标题时回 title，空着就是起不出来。
+ * wait 和 title 是替身源码里的式子，读得到它自己的变量。
+ */
+export const commitLine = "写对最后的得数";
+export const small = (wait = "undefined", title = '""') => `
+if(process.argv.includes("--no-session-persistence")) {
+  const asked=require("node:fs").readFileSync(0,"utf8"),said=[...asked.matchAll(/"user": (".*")/g)].map(m=>JSON.parse(m[1])).at(-1);
+  const result=asked.includes('"messages_in_order"')?{choice:said===${wait}?"wait":"commit",sure:0.95}:{title:asked.includes("提交说明")?${JSON.stringify(commitLine)}:${title}};
+  console.log(JSON.stringify({type:"result",result:JSON.stringify(result)}));process.exit(0);
+}`;

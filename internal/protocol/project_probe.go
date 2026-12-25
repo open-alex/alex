@@ -15,15 +15,18 @@ type ProjectProbe struct {
 	Since      string           `json:"since,omitempty"`      // the commit that the files on record are not in
 }
 type ProbeResult struct {
-	Subject string `json:"subject,omitempty"`
-	Ready   bool   `json:"ready"`
-	Detail  string `json:"detail,omitempty"`
+	Subject string   `json:"subject,omitempty"`
+	Ready   bool     `json:"ready"`
+	Detail  string   `json:"detail,omitempty"`
+	Recent  []string `json:"recent,omitempty"`
 	ProjectReport
 }
 
 // What a probe can look for besides a condition: the checkout as it is, for the
-// next check, or only the names of what is not committed there.
+// next check, only the names of what is not committed there, or the first lines of
+// the last commits, to write one like them.
 const (
 	ProbeChanges = "changes"
 	ProbeStatus  = "status"
+	ProbeRecent  = "recent"
 )
