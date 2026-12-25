@@ -42,8 +42,9 @@ function Problem({ error }: { error: Error | null }) {
   return error && <p role="alert" className="m-0 text-[12.5px] text-[var(--danger-fg)]">{error.message}</p>;
 }
 
-/** 首页：第一次来时打招呼，聊到一半时留个入口。 */
-export function MeetGreeting() {
+/** 首页：第一次来时打招呼，聊到一半时留个入口。交代了事就当场让开：等服务器说了再收，
+ *  页面正滚到这句的交代那里，会停在半路。 */
+export function MeetGreeting({ working }: { working: boolean }) {
   const m = useMeeting().data;
   const alex = useAlex();
   const begin = useBeginMeeting();
@@ -58,7 +59,7 @@ export function MeetGreeting() {
     draft: t`草稿写好了，等你看一遍再存。`,
   };
   const now = going[m.state];
-  if ((m.state !== "offered" && !now) || m.tucked === m.state) return null;
+  if ((m.state === "offered" ? working : !now) || m.tucked === m.state) return null;
   return (
     <section aria-label={t`互相认识`} data-meet={m.state} className="flex items-start gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3.5 max-sm:flex-wrap">
       <AlexFace {...alex} size={36} round />
