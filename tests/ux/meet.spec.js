@@ -110,6 +110,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
 
       await expect(panel(page)).toHaveAttribute("data-meet", "draft", { timeout: 40_000 });
       await expect(page.getByText("草稿在下面，改一改再点保存。")).toBeAttached();
+      await expect(page.getByText(/这条对话仍是/), "写草稿是 Alex 自己安排的一轮，不提它按哪一档").toHaveCount(0);
       await expect(panel(page).getByRole("heading", { name: "我记下的，你看对不对" }), "从头看起，最后一句话到了也不跳到末尾").toBeInViewport();
       await expect(line(page, "小林")).toContainText("称呼你");
       await expect(line(page, "阿福")).toContainText("你叫我");

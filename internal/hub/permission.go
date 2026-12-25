@@ -290,10 +290,10 @@ func ranIn(ctx context.Context, h *Hub, message domain.MessageID) domain.Permiss
 
 // ownTier tells when a turn works in another tier than its conversation, which is
 // the one the page shows next to the input box. Alex's own looks are no news, nor
-// is a turn that somebody else goes on with.
+// are its steps in getting to know him or a turn that somebody else goes on with.
 func ownTier(ctx context.Context, h *Hub, req SendRequest, id domain.ThreadID) string {
 	there := tierOf(ctx, h, SendRequest{ThreadID: id})
-	if req.missionItemID != "" && req.PermissionMode == domain.PermPlan && req.reading == nil || req.switchedFrom != "" || req.PermissionMode == there {
+	if req.missionItemID != "" && req.PermissionMode == domain.PermPlan && req.reading == nil || req.onlyTool != "" || req.switchedFrom != "" || req.PermissionMode == there {
 		return ""
 	}
 	if req.reading != nil && req.reading.busy {

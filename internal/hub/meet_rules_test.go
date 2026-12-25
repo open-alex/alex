@@ -1,9 +1,11 @@
 package hub
 
 import (
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -47,14 +49,26 @@ func TestTheStepsOfAMeetingReadAndNobodyJudgesThem(t *testing.T) {
 	if sess, err := f.h.store.GetSession(t.Context(), draft.SessionID); err != nil || hearsNow(t.Context(), f.h, sess) {
 		t.Fatalf("the page says that he is heard right away: %v", err)
 	}
+	const line = "这一轮按「只读」执行，这条对话仍是「自动」。"
+	for _, tid := range []domain.ThreadID{m.Thread, reader.ThreadID, other.ThreadID} {
+		if said := openThread(t, f.h, tid).said(); strings.Contains(said, "这条对话仍是") {
+			t.Errorf("he is told of a tier that he did not choose:\n%s", said)
+		}
+	}
 	f.desk.answers(draft, "好的。")
 	f.say(m.Thread, "再聊两句", nil)
 	if next := f.desk.dispatched(4); next.SessionID != talk.SessionID || next.PermissionMode != domain.PermAuto || next.OnlyTool != "" {
 		t.Fatalf("after the draft: %+v", next)
 	}
+	f.desk.answers(f.desk.dispatched(4), "好的。")
+	judge.says(decide.Say, "互相认识", 0.95)
+	atHome(t, f.h, "看一眼磁盘还剩多少", map[string]string{"permission_mode": "plan"})
+	if his := f.desk.dispatched(5); his.ThreadID != m.Thread || his.PermissionMode != domain.PermPlan || !strings.Contains(openThread(t, f.h, m.Thread).said(), line) {
+		t.Fatalf("he chose read-only for one sentence, and nothing says so: %+v\n%s", his, openThread(t, f.h, m.Thread).said())
+	}
 	// What the owner says in a conversation that reads is read-only as well.
 	f.say(reader.ThreadID, "还有别的吗", nil)
-	if next := f.desk.dispatched(5); next.OnlyTool != protocol.HistoryTool || next.PermissionMode != domain.PermPlan || next.SessionID != reader.SessionID {
+	if next := f.desk.dispatched(6); next.OnlyTool != protocol.HistoryTool || next.PermissionMode != domain.PermPlan || next.SessionID != reader.SessionID {
 		t.Fatalf("said there: %+v", next)
 	}
 }
