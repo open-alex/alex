@@ -108,6 +108,26 @@ func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent Feishu
 	return &quote{Thread: thread}
 }
 
+// quoteOnPage takes a message the owner quotes on the page, which he can see there.
+func quoteOnPage(ctx context.Context, h *Hub, req *SendRequest) error {
+	words, err := h.store.Words(ctx, []domain.MessageID{req.Quote}, 1)
+	if err != nil {
+		return err
+	}
+	m, there := words[req.Quote]
+	if there && !m.Recalled && ownWords(ctx, h, *req) {
+		th, err := h.store.GetThread(ctx, m.ThreadID)
+		if err != nil {
+			return err
+		}
+		if h.localProfileAllowed(ctx, th) {
+			req.quoted = &quote{Thread: th.ID, Message: m.ID}
+			return nil
+		}
+	}
+	return refusal(say.T("你引用的那句找不到了，可能已经撤回。去掉引用再发一次"))
+}
+
 // saidIn lists what was answered to a message, oldest first. If it began a turn,
 // that is what its executors said before their next turn, whatever others say
 // meanwhile. Else it is the last words before the next message or, if that one
