@@ -464,8 +464,12 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 	switch verb {
 	case decide.Stop:
 		if !slices.Contains(running, tid) {
-			th, e := h.store.GetThread(ctx, tid)
-			res, err = SendResult{RouteAction: "stopped", ChatID: th.ChatID, ThreadID: tid, StatusText: say.T("「%s」当时在跑的那一轮已经结束了，没有停别的。", plainLabel(cleanThreadTitle(th.Title), 48))}, e
+			var th domain.Thread
+			if th, err = h.store.GetThread(ctx, tid); err == nil {
+				req.ThreadID = tid
+				res, err = h.receipt(ctx, req, "", say.T("「%s」当时在跑的那一轮已经结束了，没有停别的。", plainLabel(cleanThreadTitle(th.Title), 48)))
+			}
+			res.RouteAction = "stopped"
 			break
 		}
 		res, err = stopNamed(ctx, h, req, tid, slices.DeleteFunc(inHand(ctx, h, running), func(r domain.ThreadID) bool { return r == tid }))
@@ -527,7 +531,10 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 	if len(running) == 1 {
 		return stopNamed(ctx, h, req, running[0], nil)
 	}
-	res := SendResult{RouteAction: "stopped", StatusText: say.T("现在没有在跑的任务。")}
+	if len(running) == 0 {
+		return answerAside(ctx, h, req, say.T("现在没有在跑的任务。"))
+	}
+	res := SendResult{RouteAction: "stopped"}
 	said, failures := make([]string, len(running)), make([]error, len(running))
 	routes := make([]OutboxPayload, len(running))
 	var all sync.WaitGroup // none of them waits for another to end
@@ -538,7 +545,7 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 			copied.feishuRoute = &routes[i]
 		}
 		all.Go(func() {
-			one, err := stopOne(ctx, h, copied, id, nil)
+			one, _, err := stopOne(ctx, h, copied, id, nil)
 			if failures[i] = err; err != nil {
 				one.StatusText = say.T("有一件%s", err.Error())
 			}
@@ -552,13 +559,14 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 			route.Stops = append(route.Stops, r.Stops...)
 		}
 	}
-	failed := cmp.Or(failures...)
-	if len(said) > 0 {
-		th, err := h.store.GetThread(ctx, running[len(running)-1])
-		if failed = cmp.Or(failed, err); err == nil {
-			res.ChatID, res.ThreadID = th.ChatID, th.ID
-		}
-		res.StatusText = strings.TrimSpace(strings.Join(said, "\n") + "\n\n" + schedulesStand(ctx, h))
+	th, err := h.store.GetThread(ctx, running[len(running)-1])
+	failed := cmp.Or(cmp.Or(failures...), err)
+	if err == nil {
+		res.ChatID, res.ThreadID = th.ChatID, th.ID
+	}
+	res.StatusText = strings.TrimSpace(strings.Join(said, "\n") + "\n\n" + schedulesStand(ctx, h))
+	if _, err = answerAside(ctx, h, req, res.StatusText); err != nil {
+		failed = cmp.Or(failed, err)
 	}
 	if failed != nil {
 		return res, refusal(res.StatusText)

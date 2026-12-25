@@ -357,14 +357,18 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 			return res, true, err
 		}
 	}
-	if req.feishuRoute != nil { // the chat itself keeps both sentences
-		return SendResult{RouteAction: "status_reply", StatusText: answer}, true, nil
-	}
-	if req.ThreadID, err = dailyThread(ctx, h, req, h.verifiedOwner(ctx, req.ownerBinding)); err == nil {
+	res, err = answerAside(ctx, h, req, answer)
+	return res, true, err
+}
+
+// answerAside keeps what the owner said about no conversation of its own, and
+// what Alex answered, with his questions about how things stand.
+func answerAside(ctx context.Context, h *Hub, req SendRequest, answer string) (res SendResult, err error) {
+	if req.ThreadID, err = progressThread(ctx, h, req, h.verifiedOwner(ctx, req.ownerBinding)); err == nil {
 		res, err = h.receipt(ctx, req, "", answer)
 	}
-	res.RouteAction = "status_reply"
-	return res, true, err
+	res.RouteAction, res.StatusText = "status_reply", answer
+	return res, err
 }
 
 // saidToStop marks the number of a sentence that has stopped something. Its
@@ -410,22 +414,22 @@ func leftAlone(ctx context.Context, h *Hub, others []domain.ThreadID) string {
 
 // stopNamed keeps the command in the conversation it stops.
 func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, others []domain.ThreadID) (SendResult, error) {
-	res, err := stopOne(ctx, h, req, tid, others)
+	res, _, err := stopOne(ctx, h, req, tid, others)
 	if err == nil {
 		res.StatusText += schedulesStand(ctx, h)
 	}
 	return res, err
 }
 
-func stopOne(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, others []domain.ThreadID) (SendResult, error) {
+func stopOne(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, others []domain.ThreadID) (SendResult, domain.MessageID, error) {
 	th, err := h.store.GetThread(ctx, tid)
 	if err != nil {
-		return SendResult{}, err
+		return SendResult{}, "", err
 	}
 	name := nameOfWork(ctx, h, th)
 	said, err := h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: tid, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: req.Prompt, ExternalMsgID: req.ExternalMsgID})
 	if err != nil {
-		return SendResult{}, err
+		return SendResult{}, "", err
 	}
 	noteSpeaker(ctx, h, req, said.ID)
 	res := SendResult{ChatID: th.ChatID, ThreadID: tid, RouteAction: "stopped"}
@@ -434,11 +438,11 @@ func stopOne(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, 
 	}
 	text, rest, err := interrupt(ctx, h, tid, "said")
 	if err != nil {
-		return res, err
+		return res, said.ID, err
 	}
 	if req.ExternalMsgID != "" {
 		if err = h.store.SetSystemState(ctx, saidToStop+req.ExternalMsgID, "1"); err != nil {
-			return res, err
+			return res, said.ID, err
 		}
 	}
 	// The page of the conversation shows by itself how it stands. The end may have
@@ -455,7 +459,7 @@ func stopOne(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, 
 	if req.feishuRoute != nil && req.ThreadID == "" {
 		req.feishuRoute.Stops = append(req.feishuRoute.Stops, feishuStop{tid, name, rest, alone, text == ""})
 	}
-	return res, nil
+	return res, said.ID, nil
 }
 
 func askWhichToStop(ctx context.Context, h *Hub, threads []domain.ThreadID) (string, error) {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -17,7 +16,7 @@ import (
 const progressChat = "progress"
 
 // answerProgress replies without a model and keeps the question and the answer.
-// Asked outside a conversation, they join the day's list for that channel.
+// Asked outside a conversation, they join the others he asked, see progressThread.
 // Anyone but the verified owner hears only about seen, not about missions.
 func answerProgress(ctx context.Context, h *Hub, req SendRequest, mid domain.MissionID, seen []domain.Thread) (SendResult, error) {
 	owner := h.verifiedOwner(ctx, req.ownerBinding)
@@ -48,7 +47,7 @@ func answerProgress(ctx context.Context, h *Hub, req SendRequest, mid domain.Mis
 	}
 	if req.ThreadID == "" {
 		var err error
-		if req.ThreadID, err = dailyThread(ctx, h, req, owner); err != nil {
+		if req.ThreadID, err = progressThread(ctx, h, req, owner); err != nil {
 			return SendResult{}, err
 		}
 	}
@@ -57,26 +56,28 @@ func answerProgress(ctx context.Context, h *Hub, req SendRequest, mid domain.Mis
 	return res, err
 }
 
-// dailyThread keeps a day's questions that belong to no conversation.
-func dailyThread(ctx context.Context, h *Hub, req SendRequest, owner bool) (domain.ThreadID, error) {
+// progressThread keeps what the owner asked that belongs to no conversation, in
+// one for all entries. Of anybody else it keeps a day, apart for each channel.
+func progressThread(ctx context.Context, h *Hub, req SendRequest, owner bool) (domain.ThreadID, error) {
 	now := h.now().Local()
 	ag, per, err := h.EnsureDefaults(ctx)
 	if err != nil {
 		return "", err
 	}
-	chat, from := domain.Chat{Channel: cmp.Or(req.Channel, "cli"), ExternalChatID: progressChat, AgentID: ag.ID, PersonaID: per.ID}, store.ByOwner
+	chat, from := domain.Chat{Channel: "web", ExternalChatID: progressChat, AgentID: ag.ID, PersonaID: per.ID}, store.ByOwner
+	title := say.T("问进度")
 	if !owner {
 		from = store.ByOther
-		chat.ExternalChatID += ":unverified"
+		chat.Channel, chat.ExternalChatID = cmp.Or(req.Channel, "cli"), progressChat+":unverified"
+		title = say.T("问进度 · %s", now.Format("01-02"))
 	}
 	if chat, err = h.store.UpsertChat(ctx, chat); err != nil {
 		return "", err
 	}
-	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	return h.store.DailyThread(ctx, domain.Thread{
-		ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: say.T("问进度 · %s", now.Format("01-02")),
+	return h.store.AnswersThread(ctx, domain.Thread{
+		ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: title,
 		Status: "completed", SlotState: domain.SlotReleased, CreatedAt: now, UpdatedAt: now,
-	}, from, day)
+	}, from)
 }
 
 func conversationsSummary(threads []domain.Thread) string {

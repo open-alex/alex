@@ -2008,7 +2008,7 @@ func TestFeishuTellsHowAHandoverStops(t *testing.T) {
 	r.handsOverAll()
 	req := SendRequest{Prompt: "停", feishuRoute: &OutboxPayload{}}
 	at, _, _ := goingOn(t.Context(), r.h)
-	if _, err := stopOne(t.Context(), r.h, req, at, nil); err != nil {
+	if _, _, err := stopOne(t.Context(), r.h, req, at, nil); err != nil {
 		t.Fatal(err)
 	}
 	if text, _ := howStopsGo(t.Context(), r.h, req.feishuRoute.Stops); !strings.HasSuffix(text, "」。不再接着做了，在跑的 1 件正在停下。") {

@@ -666,9 +666,9 @@ func TestWaitForOneOfTwoAsksWhich(t *testing.T) {
 	}
 }
 
-// The question and the answer can be found again, in one conversation per day
-// for the web and one for Feishu, and neither turns into work.
-func TestProgressQuestionsAreKeptOnePerDay(t *testing.T) {
+// The question and the answer can be found again, in one conversation for all
+// entries and all days, and neither turns into work.
+func TestProgressQuestionsAreKeptInOneConversation(t *testing.T) {
 	h, cmds := ownerSite(t)
 	progressAsked(t, h, "现在在做什么", "进度怎么样了？", "进展如何")
 	ask := ownerEntries
@@ -684,17 +684,18 @@ func TestProgressQuestionsAreKeptOnePerDay(t *testing.T) {
 		t.Fatalf("a second question opened another conversation: %+v", again)
 	}
 	dm := ask["飞书"](t, h, "", "现在在做什么")
-	if msgs := messagesIn(t, h, dm.ThreadID); dm.ThreadID == first.ThreadID || len(msgs) != 2 || msgs[0].SenderID != "feishu" || msgs[0].ExternalMsgID == "" {
+	if msgs := messagesIn(t, h, dm.ThreadID); dm.ThreadID != first.ThreadID || len(msgs) != 6 || msgs[4].SenderID != "feishu" || msgs[4].ExternalMsgID == "" {
 		t.Fatalf("Feishu: %+v %+v", dm, msgs)
 	}
-	if again := ask["飞书"](t, h, "", "进展如何"); again.ThreadID != dm.ThreadID {
-		t.Fatal("Feishu opened another conversation")
+	setTestNow(h, h.now().Add(50*time.Hour))
+	if again := ask["飞书"](t, h, "", "进展如何"); again.ThreadID != first.ThreadID {
+		t.Fatal("two days later Feishu opened another conversation")
 	}
 	threads, err := h.store.ListThreads(t.Context(), 10)
-	if err != nil || len(threads) != 2 || threads[0].ID != dm.ThreadID {
+	if err != nil || len(threads) != 1 || threads[0].Title != "问进度" {
 		t.Fatalf("%+v %v", threads, err)
 	}
-	// The one from Feishu opens on the web with the owner's own access.
+	// It opens on the web with the owner's own access.
 	if !h.localProfileAllowed(t.Context(), threads[0]) {
 		t.Fatal("the owner is a stranger in their own Feishu conversation")
 	}
@@ -707,8 +708,8 @@ func TestProgressQuestionsAreKeptOnePerDay(t *testing.T) {
 		t.Fatal("a question was filed under a task")
 	}
 	setTestNow(h, h.now().Add(24*time.Hour))
-	if next := ask["本机"](t, h, "", "现在在做什么"); next.ThreadID == second.ThreadID {
-		t.Fatal("yesterday's conversation is still growing")
+	if next := ask["本机"](t, h, "", "现在在做什么"); next.ThreadID != second.ThreadID {
+		t.Fatal("the next day opened another conversation")
 	}
 	select {
 	case cmd := <-cmds:

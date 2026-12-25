@@ -2091,6 +2091,7 @@
   "重试": "Retry",
   "重试失败：%s": "Retry failed: %s",
   "问的人多，稍后再来。": "Many people are asking right now. Please try again later.",
+  "问进度": "Progress questions",
   "问进度 · %s": "Progress asked · %s",
   "闲聊": "Small talk",
   "附件「%s」": "Attachment “%s”",
