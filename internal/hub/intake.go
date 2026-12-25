@@ -157,18 +157,18 @@ func takeActivity(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th d
 	_ = json.Unmarshal(ev.Payload, &p)
 	switch p.Kind {
 	case protocol.ActivityNotice:
-		keepNotice(ctx, h, ev, th, sess, meta, p.Text)
+		keepNotice(ctx, h, ev, th, sess, meta, "hub", p.Text)
 	case protocol.ActivityHelperFailed:
 		s := whyStopped(string(domain.SessionFailed), trouble{p.ErrorClass, p.ResetsAt, p.Text}.String(), h.now())
 		text := say.T("助手没做完：%s。", s.Why)
 		if s.Open && s.Detail != "" {
 			text += "\n\n" + s.Detail
 		}
-		keepNotice(ctx, h, ev, th, sess, meta, text)
+		keepNotice(ctx, h, ev, th, sess, meta, "hub", text)
 		h.feishuLive.addReceipt(sess.ID, text)
 		p.Text = "" // it is not what the turn is at
 	case protocol.ActivityUnfetched:
-		keepNotice(ctx, h, ev, th, sess, meta, say.T("之前的附件 %s 没有取到，这一轮没有带。用得上的话请重新发一次。", p.Text))
+		keepNotice(ctx, h, ev, th, sess, meta, "hub", say.T("之前的附件 %s 没有取到，这一轮没有带。用得上的话请重新发一次。", p.Text))
 		p.Text = ""
 	case protocol.ActivityRetry:
 		sign := store.Sign{At: h.now().UTC(), Kind: protocol.ActivityThinking}
@@ -191,10 +191,11 @@ func takeActivity(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th d
 	}
 }
 
-// keepNotice puts into the conversation why a turn is still running.
-func keepNotice(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta, text string) {
+// keepNotice puts into the conversation what the owner has to know of a turn that
+// goes on.
+func keepNotice(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta, by, text string) {
 	_, _ = h.store.AppendMessage(ctx, domain.Message{ID: domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
-		ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: text})
+		ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: by, Direction: "internal", Content: text})
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
 }
 

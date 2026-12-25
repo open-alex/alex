@@ -18,8 +18,8 @@ type MessageHit struct {
 }
 
 // searchable leaves out what was taken back and what somebody outside said, which
-// is data, not a memory.
-const searchable = `recalled=0 AND NOT (sender_type='user' AND (sender_id='handoff' OR sender_id='feishu' AND instr(content,'<external_data nonce=')>0))`
+// is data, not a memory. That something was summed up is neither.
+const searchable = `recalled=0 AND sender_id<>'hub-compacted' AND NOT (sender_type='user' AND (sender_id='handoff' OR sender_id='feishu' AND instr(content,'<external_data nonce=')>0))`
 
 // anywhere is the LIKE pattern of a word with any text around it.
 func anywhere(word string) string {

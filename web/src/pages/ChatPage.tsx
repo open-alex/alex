@@ -669,15 +669,17 @@ export function ChatPage() {
 
     if (m.SenderType === "system") {
       if (m === lastBreak) return brokenOff(m);
-      if (tellsOfBreak(m)) {
+      const summedUp = m.SenderID === "hub-compacted"; // by the executor, to go on with less
+      if (summedUp || tellsOfBreak(m)) {
         return (
           <div
             key={m.ID}
-            data-historical-interrupt
+            data-historical-interrupt={summedUp ? undefined : ""}
+            data-summed-up={summedUp ? "" : undefined}
             className="flex items-center gap-3 py-1 text-[11.5px] text-[var(--ink-3)]"
           >
             <span className="h-px flex-1 bg-[var(--hairline)]" />
-            <span>{t`上一轮没做完就断了`}</span>
+            <span>{summedUp ? m.Content : t`上一轮没做完就断了`}</span>
             <span className="h-px flex-1 bg-[var(--hairline)]" />
           </div>
         );

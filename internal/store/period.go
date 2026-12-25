@@ -49,7 +49,7 @@ func (s *Store) SaidMidTurn(ctx context.Context, in domain.ThreadID) (map[domain
 
 // SaidBetween returns what was said from one moment up to another, the earliest
 // first: in all conversations or in one. What an executor was only told again
-// when it took over is not said twice.
+// when it took over is not said twice, and that it summed up explains nothing.
 func (s *Store) SaidBetween(ctx context.Context, from, to time.Time, in domain.ThreadID) ([]SaidLine, error) {
 	mid, err := s.SaidMidTurn(ctx, in)
 	if err != nil {
@@ -61,7 +61,7 @@ func (s *Store) SaidBetween(ctx context.Context, from, to time.Time, in domain.T
   CASE WHEN sender_type='user' AND external_msg_id<>'' THEN coalesce((SELECT CASE WHEN r.picked<>'' THEN r.picked ELSE r.choice END FROM routes r WHERE r.message_key=external_msg_id LIMIT 1),'') ELSE '' END,
   sender_type='user' AND external_msg_id<>'' AND EXISTS(SELECT 1 FROM routes r WHERE r.message_key=external_msg_id AND r.moved_to<>''),recalled,
   coalesce((SELECT value FROM system_state WHERE key='said-by:'||id),''),rtrim(created_at,'Z') AS at
- FROM messages WHERE at>=@from AND at<@to AND (@in='' OR thread_id=@in) AND sender_type IN ('user','assistant','system') AND sender_id<>'handoff'
+ FROM messages WHERE at>=@from AND at<@to AND (@in='' OR thread_id=@in) AND sender_type IN ('user','assistant','system') AND sender_id NOT IN ('handoff','hub-compacted')
  ORDER BY at,rowid`, sql.Named("from", at(from)), sql.Named("to", at(to)), sql.Named("in", in))
 	if err != nil {
 		return nil, err

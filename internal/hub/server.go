@@ -1219,6 +1219,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 	case protocol.EventActivityNote:
 		takeActivity(ctx, h, ev, th, sess, meta, busPayload)
 
+	case protocol.EventContextCompacted:
+		keepNotice(ctx, h, ev, th, sess, meta, store.CompactedSender, say.T("前面的内容已压缩"))
+
 	case protocol.EventAssistantMessage:
 		if err := takeAnswer(ctx, h, ev, th, sess, meta); err != nil {
 			return err

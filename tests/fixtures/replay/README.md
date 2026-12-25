@@ -21,6 +21,13 @@ Anonymized NDJSON fixtures replayed deterministically through the real
 | Antigravity | 1.2.6 版更新说明提到出错时在 stderr 写一行 `AGY_ERROR: {...}`，含状态、错误码、能否重试 | 字段名没有公布，只认规范状态名（如 `RESOURCE_EXHAUSTED`），认不出就原样显示 |
 | Pi | 1.5.2，只有 `errorMessage` 一段文字，状态码在最前面 | 没有恢复时间 |
 
+压缩前文的通知是真实报文，2026-12-25 取的，去掉了正文和编号，两份都叫 `compacted.ndjson`：
+
+| 执行器 | 版本 | 报文里有什么 |
+| --- | --- | --- |
+| Claude | 2.1.354 | 开始和失败都写在 `status` 里，做成了才有一条 `compact_boundary`，后面跟着一条自动生成的摘要（`isSynthetic`） |
+| Codex | codex-cli 0.179.0 | 只有 `item/started`、`item/completed` 里的 `contextCompaction`。类型里还列着的 `thread/compacted` 没有发 |
+
 先答应、后台接着做的步骤也是照类型写的，**没见过真实报文**，用例在 `internal/adapter/claude_tasks_test.go`：
 
 | 执行器 | 字段照哪里写 | 说明 |
