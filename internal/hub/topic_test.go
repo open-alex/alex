@@ -266,7 +266,7 @@ func TestLookingBackGoesByMatters(t *testing.T) {
 		pressed(t, h, tr.ID)
 		mac.answers(mac.dispatched(4+i), "服务都正常。")
 	}
-	if got := topicsInList(t, h, ""); !strings.Contains(got, "·2) 写周报 ") || strings.Count(got, "·2)") != 4 {
+	if got := topicsInList(t, h, ""); !strings.Contains(got, "(巡检·2) 写周报 ") || strings.Count(got, "(巡检·2)") != 2 {
 		t.Fatal(got)
 	}
 	asked := chat(t, h, "随便问问", withCC(nil))
@@ -292,6 +292,12 @@ func TestLookingBackGoesByMatters(t *testing.T) {
 		t.Fatalf("%v", rows)
 	}
 	puts(t, h, "POST", "topics/changes/"+merged.Change+"/undo", nil)
+	if w := webCall(t, h, "PATCH", "/api/v1/threads/"+string(merged.Topic.ID), map[string]any{"title": "看看服务"}, viaDomain); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if got := topicsInList(t, h, ""); strings.Count(got, "(看看服务·2)") != 2 {
+		t.Fatal(got)
+	}
 	puts(t, h, "DELETE", "threads/"+string(b)+"/topic", nil)
 	if _, rows = looksBack(t, h, cmd, today); len(rows) != 4 || matter(t, rows, "整理手册")["same_matter"] != nil {
 		t.Fatalf("%v", rows)

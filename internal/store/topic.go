@@ -53,14 +53,20 @@ type topicWriter interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
+// aRun is how a run of a schedule is called unless the owner has given it a name: by
+// that of the schedule and when it was.
+const aRun = `* · [0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]`
+
 // Topics returns the topics these conversations belong to. Those that are alone
-// have none.
+// have none. All the runs of a schedule are not called by the time of the first.
 func (s *Store) Topics(ctx context.Context, ids []domain.ThreadID) (map[domain.ThreadID]*Topic, error) {
 	raw, err := json.Marshal(ids)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.reader.QueryContext(ctx, `SELECT * FROM (SELECT t.id, a.id, a.title, (SELECT count(*) FROM threads WHERE topic_id=a.id) AS n
+	rows, err := s.reader.QueryContext(ctx, `SELECT * FROM (SELECT t.id, a.id,
+  coalesce((SELECT r.name FROM chats c JOIN triggers r ON c.external_chat_id='trigger:'||r.id WHERE c.id=a.chat_id AND r.name<>'' AND a.title GLOB '`+aRun+`'), a.title),
+  (SELECT count(*) FROM threads WHERE topic_id=a.id) AS n
  FROM threads t JOIN threads a ON a.id=t.topic_id WHERE t.id IN (SELECT value FROM json_each(?))) WHERE n>1`, string(raw))
 	if err != nil {
 		return nil, err
