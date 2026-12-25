@@ -73,6 +73,7 @@ func everyRequest(h *Hub, t *testing.T) []map[string]any {
 		{"action": "later", "goal": "month 加 --json"},
 		{"action": "confirm_done", "generation": "gen_1"},
 		{"action": "check"},
+		{"action": "recheck"},
 		{"action": "wait", "until": "time", "seconds": 120, "then": "继续整理日志"},
 		{"action": "wait", "until": "mission", "mission_id": missions[0].ID, "then": "继续整理日志"},
 		{"action": "extend_wait", "seconds": 60},

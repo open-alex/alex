@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -104,6 +105,10 @@ func TestTheLineOfAChangeGoesWithIt(t *testing.T) {
 	if got := s.called(); !slices.Equal(got, []string{"登录按钮加高"}) || len(told()) != 1 {
 		t.Fatalf("%q，问了 %d 次", got, len(told()))
 	}
+	const did = "按钮从 36 加高到 44 像素。"
+	if _, err := s.h.store.AppendMessage(t.Context(), domain.Message{ThreadID: tid, SenderType: "assistant", Content: did}); err != nil {
+		t.Fatal(err)
+	}
 	s.checks("passed")
 	turn = s.turn(tid, "颜色也换成绿的")
 	s.edit("login.go", "3")
@@ -114,6 +119,9 @@ func TestTheLineOfAChangeGoesWithIt(t *testing.T) {
 	}
 	if last := told()[1]; !strings.Contains(last, "把登录按钮改大一点") || !strings.Contains(last, "颜色也换成绿的") {
 		t.Fatalf("这处改动是两句话说出来的：%s", last)
+	}
+	if last := told()[1]; !strings.Contains(last, did) || !strings.Contains(last, "好了") { // the last answer may say very little
+		t.Fatalf("做了什么写在前一个回答里：%s", last)
 	}
 	s.undo(turn)
 	s.says(tid, "检查并提交", nil)

@@ -111,10 +111,19 @@ func TestACheckOutlastsAQuestionThatBreaksOff(t *testing.T) {
 			s.refuses(mid, "正在检查")
 			s.checks("passed")
 			s.settle()
+			want := 1
+			if how == "failed" { // so the only executor rests, and cannot be asked what he meant by it
+				if u := s.control(mid).Uncommitted; u.Hold != store.HoldKept || u.Why != lostWhy {
+					t.Fatalf("留着的原因是 %s %q", u.Hold, u.Why)
+				}
+				s.says(tid, "检查并提交", nil)
+				s.settle()
+				want++
+			}
 			if left := s.left(); len(left) > 0 {
 				t.Fatalf("%v 还没提交", left)
 			}
-			if told := toldIn(t, s.h, tid); len(told) != 1 || !strings.Contains(told[0], "检查通过，已提交") {
+			if told := toldIn(t, s.h, tid); len(told) != want || !strings.Contains(told[want-1], "检查通过，已提交") {
 				t.Fatalf("说了 %q", told)
 			}
 		})
@@ -287,7 +296,7 @@ func TestCheckAndCommitAfterALostTurn(t *testing.T) {
 				res, turn := s.says(tid, "检查并提交", map[string]any{"permission_mode": "default"})
 				if turn != nil { // it is being checked already, and the model may say so
 					s.ends(turn, "done")
-				} else if !strings.Contains(res.StatusText, "已安排重新检查") {
+				} else if !strings.Contains(res.StatusText, "好，检查通过就提交。") {
 					t.Fatalf("回答是 %q", res.StatusText)
 				}
 				s.wants(mid, "正在做", "checking", "正在独立检查")
@@ -548,11 +557,11 @@ func TestAGoalGoesOnWithItsOwnFiles(t *testing.T) {
 					s.goesOn(tid, mid)
 					return
 				case "检查并提交":
-					if res, turn := s.says(tid, next, nil); turn != nil || !strings.Contains(res.StatusText, "已安排重新检查") {
+					if res, turn := s.says(tid, next, nil); turn != nil || !strings.Contains(res.StatusText, "好，检查通过就提交。") {
 						t.Fatalf("%+v %+v", res, turn)
 					}
 				default:
-					if code, body := s.replies(mid, "检查并提交"); code != 200 || !strings.Contains(body, "已安排重新检查") {
+					if code, body := s.replies(mid, "检查并提交"); code != 200 || !strings.Contains(body, "好，检查通过就提交。") {
 						t.Fatalf("%d %s", code, body)
 					}
 					s.settle()
@@ -1429,7 +1438,7 @@ func TestATurnTakenBackIsNotSomebodyElse(t *testing.T) {
 // Two things have changed the same file, and he lets it go along with the second. The
 // first one is told how its files got committed, not that somebody else did it.
 func TestFilesCommittedWithSomethingElse(t *testing.T) {
-	const with = "login.go 已经随「按钮改大」检查并提交。"
+	const with = "login.go 的改动已经在「按钮改大」那次提交里了。"
 	for name, st := range map[string]struct {
 		small bool
 		more  func(s *site, btid domain.ThreadID)

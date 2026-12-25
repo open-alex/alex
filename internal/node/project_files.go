@@ -193,8 +193,13 @@ func namedFiles(ctx context.Context, g gitDir, now, since string) (*protocol.Pro
 		return nil, err
 	}
 	f := &protocol.ProjectFiles{Head: head, Branch: currentBranch(ctx, g.root)}
-	if f.LeftAs, err = contents(ctx, g, head+"^{tree}", now); err != nil || len(f.LeftAs) > maxNamedFiles {
+	list, err := g.changed(ctx, head+"^{tree}", now)
+	if err != nil || len(list) > maxNamedFiles {
 		return nil, err
+	}
+	f.LeftAs, f.BaseAs = map[string]string{}, map[string]string{}
+	for _, c := range list {
+		f.LeftAs[c.Path], f.BaseAs[c.Path] = contentOf(c.Is), contentOf(c.Was)
 	}
 	f.Left = slices.Sorted(maps.Keys(f.LeftAs))
 	if since != "" && since != head {
@@ -231,12 +236,16 @@ func contents(ctx context.Context, g gitDir, from, to string) (map[string]string
 	all := map[string]string{}
 	list, err := g.changed(ctx, from, to)
 	for _, c := range list {
-		all[c.Path] = "none"
-		if c.Is.Blob != "" {
-			all[c.Path] = c.Is.Mode + " " + c.Is.Blob[:16]
-		}
+		all[c.Path] = contentOf(c.Is)
 	}
 	return all, err
+}
+
+func contentOf(e entry) string {
+	if e.Blob == "" {
+		return "none"
+	}
+	return e.Mode + " " + e.Blob[:16]
 }
 
 // names lists the paths that differ between two trees.
