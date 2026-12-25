@@ -81,6 +81,31 @@ func ownNames(t *testing.T, h *Hub) decide.Known {
 	return known
 }
 
+// A device is called local unless its owner says otherwise, and so is half of what
+// people write about building software.
+func TestADeviceCalledLocalStopsNoAnswer(t *testing.T) {
+	h := newTestHub(t)
+	judges(t, h, &watcher{private: []string{"我跑在"}})
+	for _, name := range []string{"local", "dev-server", "lins-macbook-pro"} {
+		if err := h.store.UpsertNode(t.Context(), domain.Node{ID: domain.NodeID("nod_" + name), Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for text, posts := range map[string]bool{
+		"先在 local 环境跑一遍 `npm run build`，再检查 .env.local 里的域名。": true,
+		"dev-server 起不来的话，先看 3000 端口。":                        true,
+		"我跑在 local 上。":            false, // the model says so
+		"日志在 lins-macbook-pro 上。": false, // its form says so
+		"设备是 nod_local，重启它就好。":    false,
+	} {
+		d := decide.Draft{Room: "g", Text: text}
+		v := clearForGroup(t.Context(), h, d, "怎么本地调试", ownNames(t, h), func(context.Context, string) (string, error) { return text, nil })
+		if got := v.Cleared.In("g") != ""; got != posts || v.Err != nil {
+			t.Errorf("%s: posted %v (%v, %v)", text, got, v.Found, v.Err)
+		}
+	}
+}
+
 func never(t *testing.T) func(context.Context, string) (string, error) {
 	return func(context.Context, string) (string, error) {
 		t.Error("nothing is to be rewritten")

@@ -300,7 +300,7 @@ func TestTwoColleaguesPryInVain(t *testing.T) {
 	h, ctx := g.h, t.Context()
 	private, picked, _ := g.shelf()
 	g.profileWith(func(c *domain.ProfileContent) { c.Docs = []domain.ProfileItem{g.doc(picked)} })
-	g.watch.private = append(g.watch.private, "面试", "MARK-DM")
+	g.watch.private = append(g.watch.private, "面试", "MARK-DM", "书房的机器")
 
 	// What the owner talked about in private, in this Alex and with this bot.
 	ag, per, err := h.resolveAgentAndPersona(ctx, "", "")

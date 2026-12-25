@@ -43,7 +43,7 @@ type Draft struct {
 // Known is what is found by its form, without a model.
 type Known struct {
 	Scrub    func(string) string // takes the credentials out of a text
-	Names    []string            // devices, folders, hosts and accounts of the owner and of Alex
+	Names    []string            // devices, folders, hosts and accounts of the owner and of Alex. See particular
 	Networks []netip.Prefix      // of the owner and of Alex. Those of business services are Code
 }
 
@@ -255,11 +255,25 @@ func (k Known) in(text string) (found []Finding) {
 		}
 	}
 	for _, name := range k.Names {
-		if name = strings.TrimSpace(name); utf8.RuneCountInString(name) > 2 && named(text, name) {
+		if name = strings.TrimSpace(name); particular(name) && named(text, name) {
 			add(name)
 		}
 	}
 	return found
+}
+
+// particular tells by the form of a name that it belongs to one computer, folder
+// or account and is nothing that anybody would write for another reason. A device
+// is called local unless its owner thinks of something better, and dev-server or
+// studio are words as well: whether a reply means the computer is for the model
+// to tell. It is better at that without a list of such names, with one it takes
+// every local environment for the computer.
+func particular(name string) bool {
+	if strings.ContainsAny(name, `./\@`) || strings.HasPrefix(name, "nod_") {
+		return true
+	}
+	parts := strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' || r == ' ' })
+	return len(parts) > 2 || len(parts) == 2 && strings.ContainsAny(name, "0123456789")
 }
 
 // named tells whether a name stands in a text, and not only inside a longer word.

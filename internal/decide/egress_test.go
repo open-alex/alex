@@ -225,22 +225,24 @@ func TestNothingIsLostBetweenPieces(t *testing.T) {
 
 func TestWhatIsKnownByItsForm(t *testing.T) {
 	known := plain
-	known.Names = []string{"studio-mbp", "gulinchuan", "书房的小主机", "m1", " ", "Den"}
+	known.Names = []string{"lins-studio-mbp", "/home/gulinchuan", "mbp-2021", "studio.lan", "书房的小主机", "local", "dev-server", "m1", " ", "Den"}
 	known.Networks = []netip.Prefix{netip.MustParsePrefix("192.168.77.0/24"), netip.MustParsePrefix("fd00:77::/64")}
 	for text, want := range map[string]string{
 		"口令是 hunter2hunter2":                          "secret:",
 		"拿着 alex_node_Zk3_-9aabbccdd 去连":              "secret:",
-		"日志在 /Users/gulinchuan/notes 里":               "runtime:/Users/gulinchuan runtime:gulinchuan",
+		"日志在 /home/gulinchuan/notes 里":                "runtime:/home/gulinchuan",
 		"打开 file:///Users/lin/a.html":                 "runtime:/Users/lin",
 		`放在 C:\Users\lin\Desktop`:                     `runtime:C:\Users\lin`,
 		"都记在 ~/.alex/notes，另一份在 $HOME/.codex":         "runtime:~/.alex runtime:$HOME/.codex",
-		"在 Studio-MBP 上跑的，studio-mbp。":                "runtime:studio-mbp",
-		"书房的小主机没开":                                    "runtime:书房的小主机",
+		"在 Lins-Studio-MBP 上跑的，lins-studio-mbp。":      "runtime:lins-studio-mbp",
+		"MBP-2021 和 studio.lan 都没开":                   "runtime:mbp-2021 runtime:studio.lan",
+		"先在 local 跑一遍，看 .env.local，再起 dev-server":     "", // names, and words as well
+		"书房的小主机没开":                                    "",
 		"我连的是 192.168.77.20:9740":                     "runtime:192.168.77.20",
 		"我连的是 [fd00:77::20]:80":                       "runtime:fd00:77::20",
 		"网关在 192.168.78.20，版本 1.192.168.77":           "",
 		"接口是 /api/Users/42，共享目录 /Users/Shared/tools":  "",
-		"garden、hidden 和 studio-mbp2 不是，m1 太短":        "",
+		"garden、hidden 和 mbp-20212 不是，m1 太短":          "",
 		"部署目录是 /home/deploy/app，配置在 ~/.config/beacon": "",
 		"时间是 12:30:45，提交是 1a2b3c4d":                   "",
 	} {
