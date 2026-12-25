@@ -3,4 +3,127 @@
   /* The prototype fills the window. Here it stands beside the old menu until the new one comes. */
   .look.look { position: relative; flex: 1; min-width: 0; min-height: 0; height: auto; --vp-h: 100%; --text-scale: var(--type-scale-text, 1); }
   .look > .app { position: absolute; inset: 0; }
+
+  /* The old bar at the foot of a phone takes its own room, the prototype's floats over the page. */
+  .look .app[data-tier=mobile] .dock.companion-composer-dock { padding-bottom: 10px; }
+  .look[data-kb-open=true] .app[data-tier=mobile] .dock.companion-composer-dock { padding-bottom: max(10px, calc(var(--hm-kb, 0px) - 46px)); }
+
+  /* Titles can be long. On a phone the prototype lets them out of their box, for a larger place to press, and past the edge of the screen. */
+  .look .hm-to:has(> .ell) { display: inline-flex; min-width: 0; }
+  .look .cbar .l .chip { min-width: 0; }
+  .look .cbar .l .chip > .lbl-opt { max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Links look like the buttons they stand for. The prototype has no addresses, so it has no links. */
+  .look a:is(.btn, .hm-to, .hm-sw-main, .companion-orow-main, .hm-file a, .hm-all, .hm-rest) { text-decoration: none; }
+  .look a:is(.btn, .hm-sw-main) { color: inherit; }
+  .look a.btn.primary { color: var(--button-text); }
+  .look .hm-file a { color: inherit; display: inline-grid; place-items: center; }
+  .look .hm-file a.ell { display: block; }
+  .look :is(.hm-all, .hm-rest) { display: inline-block; padding: 4px 8px; font-size: var(--text-caption); color: var(--link); }
+
+  /* A box that grows by itself. The prototype writes into a div, which cannot hold a long text safely. */
+  .look .composer textarea.composer-editor { field-sizing: fixed; }
+  .look .composer textarea.composer-editor::placeholder { opacity: 1; }
+  .look .app[data-companion-talk] .companion-composer[data-compact=auto] textarea.composer-editor::placeholder { font-size: inherit; }
+
+  /* Why something cannot be done, and what went wrong. */
+  .look .hm-bad { color: var(--status-error); }
+  .look .hm-warn { color: var(--status-attention); }
+  .look :is(.hm-note, .companion-outbox-recovery-copy, .companion-failure-copy, .companion-reconnect-banner) { overflow-wrap: anywhere; }
+  .look .hm-early { color: var(--status-attention); font-size: var(--text-micro); }
+
+  /* What takes effect at one press stands apart, so that the other one is not pressed by mistake. Decided for the old rows, kept. */
+  .look [data-choices].hm-acts { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .look [data-choices].hm-acts > .btn { min-height: 32px; min-width: 60px; }
+  .look [data-choices] > .btn[aria-disabled=true]:not([aria-busy=true]) { opacity: .45; cursor: default; }
+  .look [data-said].hm-acts > .btn { visibility: hidden; }
+  .look .hm-said { position: absolute; inset: 0 auto 0 34px; display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-caption); color: var(--secondary); outline: none; }
+  .look .approval-acts > .hm-said { left: 0; }
+  @media (pointer: coarse), (max-width: 767px) { .look [data-choices].hm-acts > .btn { min-height: 40px; flex: 1; } .look [data-choices].hm-acts > .btn:only-of-type { flex: none; min-width: 96px; } }
+
+  /* Several cards can wait in one turn. */
+  .look .hm-needs { gap: 10px; }
+  .look .hm-needs > div { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+  .look .hm-until { padding-top: 6px; }
+  .look .approval-cmd-code, .look pre.hm-hit { margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); }
+  .look pre.hm-hit { font-family: inherit; }
+
+  /* Rows of the side column that say more than the prototype's: the command, a draft, what a goal was checked by. */
+  .look .hm-sw-more { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; padding: 0 8px 4px 34px; font-size: var(--text-caption); line-height: 1.5; overflow-wrap: anywhere; }
+  .look .hm-sw-more > * { max-width: 100%; }
+  .look .hm-sw-more > p { margin: 0; white-space: pre-wrap; }
+  .look .hm-sw-more .approval-meta { width: 100%; margin: 0; padding: 0; border: 0; background: none; }
+  .look .hm-to.hm-soft { padding-left: 0; color: var(--secondary); font-weight: inherit; }
+  .look .hm-trig + .hm-soft::before { content: "·"; margin-right: 4px; }
+  .look .hm-over .hm-trig:has(+ .hm-soft) { padding-right: 4px; }
+  .look .hm-draft { margin: 0; padding-left: 9px; max-height: 160px; overflow-y: auto; border-left: 2px solid var(--border); color: var(--secondary); white-space: pre-wrap; }
+  .look :is(.hm-sw, .hm-sr):focus { outline: none; }
+  .look .hm-sw-main { font: inherit; }
+  .look .hm-sr-stop[aria-disabled=true] { opacity: .45; cursor: default; }
+  /* What broke off half way is the owner's to decide, and it is not an alarm. */
+  .look [data-broken-card] .hm-sw + .hm-sw { border-top-color: var(--hairline); }
+
+  /* The drawer keeps its height while a row is being pressed, see Capped. */
+  .look .hm-capped { overflow-y: auto; overscroll-behavior: contain; }
+  /* Over the list, not under it: room made for it would push the rows up. */
+  .look .hm-came { position: absolute; bottom: 14px; left: 50%; translate: -50% 0; box-shadow: 0 4px 16px #0002; }
+  .look .hm-strip-b { color: var(--secondary); }
+
+  /* More than one thing can be wrong above the line. */
+  .look .hm-banner { display: flex; flex-direction: column; flex: none; gap: 0; }
+  .look .companion-reconnect-banner > .hm-acts { display: flex; flex: none; align-items: center; gap: 6px; }
+  .look .companion-reconnect-banner-left > .i { flex: none; margin-top: 2px; }
+  .look .hm-gone { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .2s var(--ease-standard), opacity .2s; }
+  .look .hm-gone > * { min-height: 0; overflow: clip; }
+  .look .hm-gone[data-over=true] { grid-template-rows: 0fr; opacity: 0; }
+  .look .hm-trouble { display: flex; align-items: center; gap: 7px; width: calc(100% - 56px); max-width: var(--companion-col-width); min-height: 32px; margin: 8px auto 0; padding: 4px 10px; border-radius: var(--radius-pill); font-size: var(--text-caption); color: var(--secondary); text-align: left; }
+  .look .hm-trouble > .i { flex: none; }
+  .look .hm-trouble > .i:first-child { color: var(--status-attention); }
+  .look .hm-trouble > .i:last-child { margin-left: auto; }
+  .look .hm-trouble > .hm-sub { flex: none; }
+  @media (hover: hover) { .look .hm-trouble:hover { background: var(--hover); color: var(--text); } }
+  .look .companion-talk-stage[data-phone-talk] .hm-trouble { width: calc(100% - 24px); min-height: 40px; }
+
+  /* He was reading something else when he came back: one line that takes him to the start of what he missed. */
+  .look .companion-talk-capsule.hm-hint { position: absolute; top: 10px; left: 50%; z-index: 6; translate: -50% 0; margin: 0; min-height: 32px; padding: 1px 12px 1px 14px; gap: 6px; max-width: min(86%, 520px); }
+  .look .companion-talk-stage[data-phone-talk] .companion-talk-capsule.hm-hint { top: calc(var(--talk-top) + 4px); min-height: 40px; }
+
+  /* Getting to know each other, at the end of the line. */
+  .look .hm-meet { flex-direction: row; align-items: center; gap: 12px; margin: 10px 0; padding: 12px 14px; }
+  .look .hm-meet > .hm-acts { display: flex; flex: none; gap: 6px; }
+  .look .app[data-tier=mobile] .hm-meet { flex-wrap: wrap; }
+  .look .app[data-tier=mobile] .hm-meet > .companion-orow-copy { flex-basis: 70%; }
+  .look .app[data-tier=mobile] .hm-meet > .hm-acts { margin-left: auto; }
+
+  /* A menu that can be searched, or written into. */
+  .look .hm-menu .hm-seek { margin: 4px 6px 6px; height: 34px; padding: 0 4px 0 10px; flex: none; }
+  .look .hm-menu .mi.opt[aria-checked=false] > .ck { visibility: hidden; }
+
+  /* A file that is still on its way, or did not arrive. */
+  .look .hm-file img { width: 18px; height: 18px; margin-left: -4px; border-radius: 4px; object-fit: cover; }
+  .look .hm-file.is-bad { height: auto; min-height: 26px; max-width: 100%; border-color: color-mix(in oklab, var(--status-error) 45%, var(--border)); }
+  .look .hm-file.is-bad .hm-sub { color: var(--status-error); white-space: normal; }
+  .look .hm-files > p { width: 100%; margin: 0; }
+
+  /* Steps: why one was held back, and what it wrote. */
+  .look .hm-why { color: var(--secondary); font-size: var(--text-caption); line-height: 1.5; }
+  .look .hm-out { position: relative; }
+  .look .hm-out > .companion-msg-icon-btn { position: absolute; top: 4px; right: 4px; }
+  .look .hm-between { padding: 6px 0; font-size: var(--text-caption); }
+  .look .hm-obj { overflow-wrap: anywhere; }
+  .look .hm-res > .diffn { margin-right: 8px; }
 }
+
+/* The conversation pages set what is said outside any layer, which is stronger than the look. In a bubble the prototype's measures count, times the text size he chose under Settings. */
+.look [data-user-message], .look .companion-msg-body .alex-codex-prose { font-size: calc(var(--text-body) * var(--type-scale-text, 1)); }
+.look .companion-msg-body .alex-codex-prose { line-height: 1.62; color: inherit; }
+.look .companion-msg-body .alex-codex-prose p { margin: 0; }
+.look .companion-msg-body .alex-codex-prose p + p { margin-top: 8px; }
+.look .companion-msg-body .alex-codex-prose > :is(ul, ol) { margin: 6px 0; padding-left: 20px; }
+.look .companion-msg-body .alex-codex-prose > :last-child { margin-bottom: 0; }
+.look .companion-msg-body .md + .md { margin-top: 10px; }
+/* On the conversation pages a table has a frame of its own. In a bubble it stands on the bubble, and the frame only scrolls. */
+.look .companion-msg-body [data-table] { margin: 8px 0; border: 0; border-radius: 0; background: none; }
+.look .companion-msg-body .alex-codex-prose table { display: table; width: auto; margin: 0; font-size: calc(var(--text-nav) * var(--type-scale-text, 1)); font-variant-numeric: tabular-nums; }
+.look .companion-msg-body .alex-codex-prose :is(th, td) { padding: 5px 12px 5px 0; border-color: color-mix(in srgb, var(--text) 9%, transparent); font-weight: 400; }
+.look .companion-msg-body .alex-codex-prose th { color: var(--secondary); font-size: calc(var(--text-caption) * var(--type-scale-text, 1)); }

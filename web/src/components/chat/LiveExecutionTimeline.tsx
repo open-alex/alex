@@ -38,33 +38,33 @@ import {
 import { FileTypeIcon, isLikelyFilePath } from "./FileTypeIcon";
 import { MarkdownMessage, WrappableCodeBlock } from "./MarkdownMessage";
 
-function isFailedStatus(status?: string): boolean {
+export function isFailedStatus(status?: string): boolean {
   const s = (status ?? "").toLowerCase();
   return s === "fail" || s === "failed" || s === "error";
 }
 
 /** Not run, because the owner said no. */
-function isDeniedStatus(status?: string): boolean {
+export function isDeniedStatus(status?: string): boolean {
   return (status ?? "").toLowerCase() === "denied" || isGivenUp(status);
 }
 
 /** Not run, because a rule does not allow it. The owner was not asked. */
-function isRefusedStatus(status?: string): boolean {
+export function isRefusedStatus(status?: string): boolean {
   return (status ?? "").toLowerCase() === "refused";
 }
 
 /** Not run yet: it waits for a yes or a no. */
-function isAskingStatus(status?: string): boolean {
+export function isAskingStatus(status?: string): boolean {
   return status === "asking";
 }
 
 /** The program's own check did not let it through. */
-function isBlockedStatus(status?: string): boolean {
+export function isBlockedStatus(status?: string): boolean {
   return (status ?? "").toLowerCase() === "blocked";
 }
 
 /** 等批准时本人改了主意，这一步就没有做：不是拒绝，按钮没有按过。 */
-function isGivenUp(status?: string): boolean {
+export function isGivenUp(status?: string): boolean {
   return status === "given_up";
 }
 
@@ -73,7 +73,7 @@ export function isRunningStatus(status?: string): boolean {
   return s === "running" || s === "pending" || s === "started";
 }
 
-function isInterruptedStatus(status?: string): boolean {
+export function isInterruptedStatus(status?: string): boolean {
   const s = (status ?? "").toLowerCase();
   return (
     s === "interrupted" ||
@@ -85,7 +85,7 @@ function isInterruptedStatus(status?: string): boolean {
 }
 
 /** A step that was cut off. One whose outcome nobody knows may well have been carried out, so that is said. */
-function cutOffLabel(status?: string): string {
+export function cutOffLabel(status?: string): string {
   return status === "outcome_unknown" ? t`结果不明` : t`已中断`;
 }
 
@@ -612,9 +612,9 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
   );
 }
 
-export function TurnTimeline({ steps, answer, active, held, asking, earlier, children, ...props }: TurnProps & { children?: ReactNode }) {
+/** 一轮里写过的话和做过的步骤：边做边写的几句各带着它后面的步骤，剩下的是最后那段回答。 */
+export function turnParts(steps: ToolRunSummary[], answer: string | undefined, writing: boolean | undefined) {
   const groups = consecutiveCalls(steps);
-  const writing = active && !earlier;
   // Some adapters return the entire transcript at completion, others only
   // return the final answer. Only strip a complete, exact repeated prefix.
   let final = answer ?? "";
@@ -628,6 +628,12 @@ export function TurnTimeline({ steps, answer, active, held, asking, earlier, chi
       }
     }
   }
+  return { groups, final };
+}
+
+export function TurnTimeline({ steps, answer, active, held, asking, earlier, children, ...props }: TurnProps & { children?: ReactNode }) {
+  const writing = active && !earlier;
+  const { groups, final } = turnParts(steps, answer, writing);
   if (!writing && !groups.length && !final) return null;
   return (
     <div className="flex min-w-0 flex-col gap-2.5" data-live-activity={writing || undefined}>

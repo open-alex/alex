@@ -29,6 +29,8 @@ export function usePlace(onTop: () => void) {
   const flow = useRef<HTMLDivElement>(null);
   const follow = useRef(left.follow);
   const top = useRef(0);
+  /** 上次看的时候这一块的上沿在屏幕上哪儿。上面多出一条提示把它往下推了，字还留在原处。 */
+  const edge = useRef<number>(undefined);
   /** 眼前的几行各在哪儿。第一行没了，就照第二行对。 */
   const places = useRef(left.places);
   /** 刚点的那个收起按钮：上面的字收走以后，它还在手指底下。 */
@@ -43,6 +45,7 @@ export function usePlace(onTop: () => void) {
   const [more, setMore] = useState(false);
   const [resting, setResting] = useState(left.follow);
   const [near, setNear] = useState(false);
+  const [above, setAbove] = useState(false);
 
   const gap = () => {
     const box = pane.current;
@@ -64,11 +67,13 @@ export function usePlace(onTop: () => void) {
         now.push({ id: line!, part, top: at.top - from, block: !now.length || writing !== undefined ? blockAt(row, from) : undefined });
       }
     places.current = now;
+    edge.current = from;
     top.current = box.scrollTop;
     below.current = !follow.current && gap() > 2;
     setMore(below.current);
     setResting(follow.current && !gliding.current);
     setNear(gap() <= NEAR);
+    setAbove(box.scrollTop > 4);
   }, []);
 
   const stop = () => {
@@ -97,7 +102,7 @@ export function usePlace(onTop: () => void) {
     // 跟着往下滚，会把刚打开的选单一起带出屏幕。这时内容变短、被浏览器收回来的那一点也记下，不当成他在翻。
     if (gliding.current || box.querySelector(":popover-open:not([role=tooltip])")) return void (top.current = box.scrollTop);
     if (!flow.current.querySelector("[data-line]")) return;
-    const from = box.getBoundingClientRect().top;
+    const from = edge.current ?? box.getBoundingClientRect().top;
     const shift = (el: Element, top: number) => {
       const off = el.getBoundingClientRect().top - from - top;
       if (Math.abs(off) > 0.5) box.scrollTop += off;
@@ -138,10 +143,14 @@ export function usePlace(onTop: () => void) {
     const seen = new ResizeObserver(settle);
     if (box) seen.observe(box);
     if (flow.current) seen.observe(flow.current);
+    // 一行先收走、换成的回答才到，中间位置会被浏览器收回来。当场跟上，不然下一帧看着像他自己往上翻了。
+    const changed = new MutationObserver(() => follow.current && settle());
+    if (flow.current) changed.observe(flow.current, { childList: true, characterData: true, subtree: true });
     // 选单开着的时候没有跟，关上了补一次。
     box?.addEventListener("toggle", settle, true);
     return () => {
       seen.disconnect();
+      changed.disconnect();
       box?.removeEventListener("toggle", settle, true);
       stop();
       Object.assign(left, { follow: follow.current, places: places.current });
@@ -154,12 +163,13 @@ export function usePlace(onTop: () => void) {
     pinned.current = seek.current = undefined;
     stop();
   };
+  /** 是他在翻就是 true。 */
   const onScroll = () => {
     const box = pane.current!;
     const by = box.scrollTop - top.current;
     const rest = gap();
     // 正在滑过去，或者内容变短被浏览器收回来的，都不是他在翻。
-    if (gliding.current && (Math.abs(by) <= 2 || rest <= 2)) return;
+    if (gliding.current && (Math.abs(by) <= 2 || rest <= 2)) return false;
     if (gliding.current || (by < -1 && rest > 2)) {
       mine();
       follow.current = false;
@@ -167,12 +177,15 @@ export function usePlace(onTop: () => void) {
     else if (by > 1 && !follow.current) mine();
     look();
     if (box.scrollTop < 600) onTop();
+    return Math.abs(by) > 1;
   };
 
   return {
     pane, flow, onScroll,
     /** 下面还有没看到的，而且没有在跟。 */
     more, below,
+    /** 上面有滚出去的。 */
+    above, gap,
     /** 停在最下面，跟着走。 */
     resting,
     /** 最新一行在不在眼前。画完以后才知道，要当场问的用后一个。 */
@@ -203,13 +216,16 @@ export function usePlace(onTop: () => void) {
       if (now) settle();
       else glide(() => pane.current!.scrollHeight - pane.current!.clientHeight);
     },
-    /** 把这一行放到眼前，离上沿 space 那么远。没有这一行就什么都不做。 */
-    toLine: (id: string, space: number, smooth = false) => {
+    /** 把这一行放到眼前，离上沿 space 那么远，middle 是放在中间偏上。没有这一行就什么都不做。 */
+    toLine: (id: string, space: number | "middle", smooth = false) => {
       const row = flow.current && lineOf(flow.current, id);
       const box = pane.current;
       if (!row || !box) return undefined;
+      // 手机的顶栏浮在上面，它占着的那一截不算。
+      const under = parseFloat(getComputedStyle(box).scrollPaddingTop) || 0;
       const goal = () => {
-        const at = box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - space;
+        const off = space === "middle" ? Math.max(56, under, (box.clientHeight - row.offsetHeight) / 3) : space + under;
+        const at = box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - off;
         return Math.max(0, Math.min(at, box.scrollHeight - box.clientHeight));
       };
       stop();

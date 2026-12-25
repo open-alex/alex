@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { settingsSection } from "./fixture.js";
-import { count, mine } from "./home.js";
+import { count, mine, tally } from "./home.js";
 
 const LIVE = "/api/v1/events";
 const ACCESS = "/api/v1/web/access";
@@ -907,22 +907,23 @@ test("只有进度没读到，顶上写明停在几点；还没读到过的，�
   await expect(stale).toHaveCount(0, { timeout: 30000 });
 });
 
-test("首页断开后，在线数和进度变灰、不再写成此刻的样子；没读到过的写没读到、给重试；接上自己读回来", async ({ page, site }) => {
+test("首页断开后，在线数换成连不上、进度变灰，不再写成此刻的样子；没读到过的写没读到、给重试；接上自己读回来", async ({ page, site }) => {
   test.setTimeout(60000);
   await page.goto(site.origin + "/");
   await login(page, site);
   await waitLive(site);
   await site.say("", "整理值班手册 [FAKE:SLOW]");
-  const now = page.locator("main [data-now]").filter({ hasText: "1/1 设备在线" });
-  const strip = page.locator("[data-work-bar]");
-  const device = page.locator("[data-doing] [data-now]");
-  await expect(count(page, "doing")).toHaveText("正在做 1");
+  const now = page.locator("main .host-chip");
+  const strip = page.locator("[data-work-panel]");
+  const device = page.locator("[data-doing] [data-live-activity-header]");
+  await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
   await expect(device).toBeVisible();
-  await expect(now).toHaveCSS("filter", "none");
+  await expect(now).toHaveText("1 台设备在线");
   await expect(strip).toHaveCSS("opacity", "1");
   cutOff(site);
   await expect(lost(page)).toBeVisible({ timeout: 3000 });
-  for (const old of [now, strip, device]) {
+  await expect(now).toHaveText("连不上");
+  for (const old of [strip, device]) {
     await expect(old).toHaveCSS("filter", "grayscale(1)");
     await expect(old).toHaveCSS("opacity", "0.55");
   }
@@ -930,7 +931,8 @@ test("首页断开后，在线数和进度变灰、不再写成此刻的样子�
   await shot(page, "home-cut");
   site.refuse = false;
   await expect(lost(page)).toHaveCount(0, { timeout: 5000 });
-  await expect(now).toHaveCSS("filter", "none");
+  await expect(now).toHaveText("1 台设备在线");
+  await expect(strip).toHaveCSS("filter", "none");
 
   const unread = /\/api\/v1\/(progress|approvals|nodes|missions|timeline)(\?|$)/;
   await page.route(unread, (r) => r.fulfill({ status: 500, body: "boom" }));
@@ -945,5 +947,5 @@ test("首页断开后，在线数和进度变灰、不再写成此刻的样子�
   await expect(again).toHaveCount(0);
   await expect(page.locator("[data-mine]")).toContainText("整理值班手册");
   await expect(page.locator("[data-progress-stale]")).toHaveCount(0, { timeout: 30000 });
-  await expect(strip).toContainText("正在做 1");
+  await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
 });

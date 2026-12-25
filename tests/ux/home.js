@@ -9,6 +9,14 @@ export const mine = (page, text) =>
   (text ? page.locator("[data-mine]").filter({ has: page.locator("[data-user-message]").filter({ hasText: text }) }) : page.locator("[data-mine]")).last();
 /** 线上的结果：答完的、没做完的。 */
 export const answers = (page, text) => (text ? page.locator("[data-answer]").filter({ hasText: text }) : page.locator("[data-answer]")).last();
+/** 紧跟在这一句下面，写着它停下了、转去了哪儿的那一行。 */
+export const halted = (page, text) => mine(page, text).locator("xpath=following-sibling::*[1]").locator("[data-halted]");
+/** 引用、复制、改了重发那几样露出来：桌面指过去，手机点一下气泡。 */
+export async function tools(page, row) {
+  if (page.viewportSize().width >= 768) return row.hover();
+  if (!(await row.getAttribute("data-shown"))) await row.locator(".companion-msg-user-bubble, .companion-msg-bubble").first().click({ position: { x: 12, y: 12 } });
+  await expect(row).toHaveAttribute("data-shown", "true");
+}
 /** 这一句归到的那条对话。 */
 export const place = (page, text) => mine(page, text).locator("[data-goes-to] a");
 
@@ -27,13 +35,41 @@ export async function threadOf(page, text) {
   return new URL(await place(page, text).getAttribute("href"), "http://x").pathname.split("/").pop();
 }
 
-/** 没有分类器时会接着他最后说过的那条。要另起一件，先点一下，只管这一句。 */
-export async function anew(page) {
-  const toggle = page.locator("[data-auto-route-toggle]");
-  await expect(toggle).toHaveText(/^接着《/);
-  await toggle.click();
-  await expect(toggle).toHaveText("新开一件");
+/** 手机上没在写的时候输入框收成一行，点一下才摊开，权限也才看得到。 */
+export async function unfold(page) {
+  if (page.viewportSize().width < 768) await page.locator("main textarea:visible").click();
 }
+/** 输入框边上的一个选项。桌面上各有一个按钮，手机上收在加号里。 */
+export async function option(page, name) {
+  const button = page.locator(".composer .chip").filter({ visible: true }).and(page.getByRole("button", { name: new RegExp("^" + name) }));
+  if (await button.count()) return button.click();
+  await page.getByRole("button", { name: "附件、引用和其他选项" }).click();
+  await page.getByRole("menuitem", { name: new RegExp("^" + name) }).click();
+}
+/** 现在这一句归到哪件。手机上只有他选过才写出来。 */
+export const goes = (page) => page.locator("[data-auto-route-toggle], [data-chosen=dest] > span");
+/** 这一句现在会归到哪件。桌面写在按钮上，手机点开加号看。 */
+export async function goesTo(page, words) {
+  const chip = page.locator("[data-auto-route-toggle]");
+  if (await chip.count()) return expect(chip).toHaveText(words);
+  await page.getByRole("button", { name: "附件、引用和其他选项" }).click();
+  await expect(page.getByRole("menuitem", { name: /^归到哪件/ })).toContainText(words);
+  await page.keyboard.press("Escape");
+}
+/** 没有分类器时会接着他最后说过的那条。要另起一件，先选一下，只管这一句。 */
+export async function anew(page) {
+  await goesTo(page, /接着《/);
+  await fresh(page);
+}
+/** 这一句另起一件。 */
+export async function fresh(page) {
+  await option(page, "归到哪件");
+  await page.getByRole("menuitemradio", { name: "新开一件" }).click();
+  await expect(goes(page)).toHaveText("新开一件");
+}
+
+/** 首页选「完全放开」，在同一张单子里先写清楚，再点这一下才放开。 */
+export const letGo = (page) => page.getByRole("menuitem", { name: "就这一句完全放开" });
 
 /** 直接改这一个用例自己的库：把时间往前挪、放进以前的话。 */
 export const within = (home, work) => {
@@ -57,13 +93,15 @@ export const talked = (home, many) => within(home, (db) => {
   db.exec("COMMIT");
 });
 
-/** 输入框上面那一行，收着的时候写等他几件、没做完几件、在做几件。没有事就没有这一行。 */
-export const bar = (page) => page.locator("[data-work-bar] > button");
-export const count = (page, name) => page.locator(`[data-work-bar] [data-bar="${name}"]`);
-/** 摊开那一行，等他的和在做的都列在里面。 */
+/** 等他几件、没做完几件、在做几件。桌面写在右边那一栏每一块的头上，手机是输入框上面那一条。一件都没有就都不写。 */
+export const bar = (page) => page.locator(".rb [data-bar], [data-work-bar]");
+export const count = (page, name) => page.locator(`.rb [data-bar="${name}"], [data-work-bar] [data-bar="${name}"]`);
+export const tally = (words, n) => new RegExp(`^${words} ${n}( 件)?$`);
+/** 看得到等他的和在做的：桌面是右边那一栏，手机点那一条，从下面拉上来。 */
 export async function openBar(page) {
   await expect(async () => {
-    if ((await bar(page).getAttribute("aria-expanded")) !== "true") await bar(page).click({ timeout: 2000 });
-    await expect(page.locator("[data-work-panel]")).toBeVisible({ timeout: 1000 });
+    const panel = page.locator("[data-work-panel]");
+    if (!(await panel.isVisible()) || (await page.locator(".rb[inert]").count())) await page.locator("[data-act=toggle-right], [data-work-bar]").click({ timeout: 2000 });
+    await expect(panel).toBeInViewport({ timeout: 1000 });
   }).toPass();
 }

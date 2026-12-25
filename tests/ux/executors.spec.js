@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
+import { letGo, option, unfold } from "./home.js";
 
 // Answers the way the real one does. The words decide what it does with the turn.
 const claude = `#!${process.execPath}
@@ -227,13 +228,12 @@ function flows(entry, width) {
 
     test(name("首页选好的执行器，去别的页看一眼再回来也还在"), async ({ page }) => {
       await page.goto("/");
-      await picker(page).click();
-      await pick(page, "覆盖执行器", "Fake");
-      await page.keyboard.press("Escape");
+      await option(page, "执行器");
+      await page.getByRole("menuitemradio", { name: "Fake" }).click();
       await go(page, "/nodes");
       await go(page, "/");
-      await expect(picker(page)).toHaveAttribute("title", /执行器：Fake/);
-      await expect(picker(page)).toContainText("Fake");
+      if (width >= 768) await expect(picker(page)).toHaveAttribute("title", /执行器：Fake/);
+      await expect(page.locator("[data-model-node-trigger], [data-chosen=exec]")).toContainText("Fake");
       const sent = page.waitForRequest((r) => /\/intake\/send$/.test(r.url()));
       await box(page).fill("换它来写");
       await button(page, "发送").click();
@@ -243,6 +243,7 @@ function flows(entry, width) {
     test(name("完全放开离开就退回默认，写好的话和别的选择还在"), async ({ page }) => {
       const asks = page.locator("[data-perm-trigger]");
       const allow = async (mode) => {
+        await unfold(page);
         await asks.click();
         await page.locator(`[data-perm-option="${mode}"]`).click();
       };
@@ -262,7 +263,9 @@ function flows(entry, width) {
           () => page.reload(),
         ]) {
           await allow("bypass");
-          await expect(page.locator("[data-bypass-banner]")).toBeVisible();
+          if (path === "/") await letGo(page).click();
+          else await expect(page.locator("[data-bypass-banner]")).toBeVisible();
+          await expect(asks).toContainText("完全放开");
           await leave();
           await expect(box(page)).toHaveValue("看看有哪些旧文件");
           await expect(asks).toContainText("自动");

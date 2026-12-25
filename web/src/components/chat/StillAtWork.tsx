@@ -17,8 +17,8 @@ interface Props {
   onAgain?: () => void;
 }
 
-/** 还在跑就一直在：现在在做什么，从本人说完那句起多久了。写一篇长东西时两三分钟没有别的动静。 */
-export function StillAtWork({ since, steps, answer, activity, onAgain }: Props) {
+/** 现在在做什么，从本人说完那句起多久了，每秒算一次。 */
+export function useAtWork({ since, steps, answer, activity }: Omit<Props, "onAgain">) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -38,6 +38,12 @@ export function StillAtWork({ since, steps, answer, activity, onAgain }: Props) 
     : still ? (answer ? t`在等模型接着写，${silence} 没有动静` : thinks ? t`还在想，${silence} 没有新内容` : t`在等模型回应，${silence} 没有动静`)
     : answer && activity.kind !== "thinking" ? t`正在写` : t`思考中`;
   const took = asked && !(still && activity.heard < asked) ? formatTurnDuration(now - asked) : ""; // one of two equal numbers is enough
+  return { doing, took, still };
+}
+
+/** 还在跑就一直在。写一篇长东西时两三分钟没有别的动静。 */
+export function StillAtWork({ onAgain, ...turn }: Props) {
+  const { doing, took, still } = useAtWork(turn);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-[12.5px] text-[var(--ink-3)]">
       <div data-live-activity-header data-now className="flex min-w-0 items-center gap-2">

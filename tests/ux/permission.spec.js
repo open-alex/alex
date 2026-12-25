@@ -7,7 +7,7 @@ import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture, settingsSection } from "./fixture.js";
 import { asks } from "./tools.js";
-import { anew, enter } from "./home.js";
+import { anew, enter, letGo, unfold } from "./home.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const trigger = (page) => page.locator("[data-perm-trigger]:visible");
@@ -17,10 +17,13 @@ const heard = (page, mode) => page.getByText("收到的档位：" + mode, { exac
 const still = (page) => page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
 
 async function pick(page, mode) {
+  if (new URL(page.url()).pathname === "/") await unfold(page);
   await trigger(page).click();
   const menu = page.locator("[data-perm-popover]");
   await expect(menu).toBeVisible();
   await menu.locator(`[data-perm-option="${mode}"]`).click();
+  // 首页在同一张菜单里先写清楚，再点一下才放开。
+  if (mode === "bypass" && new URL(page.url()).pathname === "/") await letGo(page).click();
 }
 
 async function say(page, text) {
@@ -191,8 +194,32 @@ for (const width of [390, 1440]) {
         await say(page, "整理值班手册");
         await expect(page.getByText("ack: 整理值班手册")).toBeVisible();
       }
-      await pick(page, "bypass");
       const banner = page.locator("[data-bypass-banner]");
+      if (where === "home") {
+        await unfold(page);
+        await trigger(page).click();
+        await page.locator('[data-perm-option="bypass"]').click();
+        await expect(banner).toContainText("它能动整台设备，不只是当前目录。");
+        await expect(banner).toContainText("只管接下来这一句。");
+        await expect(banner).not.toContainText("就检查并提交");
+        const keep = page.getByRole("menuitem", { name: "还是用自动" }), sure = letGo(page);
+        await expect(keep, "回车不会放开").toBeFocused();
+        await still(page);
+        for (const one of [banner.locator(".hm-note"), keep, sure]) await expect(one).toBeInViewport({ ratio: 1 });
+        await capture(page, where);
+        await keep.click();
+        await unfold(page);
+        await expect(trigger(page)).toHaveText("自动");
+        await pick(page, "bypass");
+        await expect(trigger(page)).toHaveText("完全放开");
+        await trigger(page).click();
+        await expect(page.locator("[data-perm-popover]")).toContainText("「完全放开」除外");
+        await page.locator('[data-perm-option="auto"]').click();
+        await unfold(page);
+        await expect(trigger(page), "换得回来").toHaveText("自动");
+        continue;
+      }
+      await pick(page, "bypass");
       await expect(banner).toContainText("它能动整台设备，不只是当前目录。");
       await expect(banner).toContainText(where === "chat" ? "这条对话改文件" : "只管接下来这一句。");
       await expect(banner).not.toContainText("就检查并提交");
@@ -208,7 +235,7 @@ for (const width of [390, 1440]) {
       expect(back.x + back.width).toBeLessThanOrEqual(row.x + row.width);
       await capture(page, where);
       await trigger(page).click();
-      await expect(page.locator("[data-perm-popover]")).toContainText(where === "chat" ? "只改这条对话" : where === "new" ? "「完全放开」只管第一句" : "「完全放开」除外");
+      await expect(page.locator("[data-perm-popover]")).toContainText(where === "chat" ? "只改这条对话" : "「完全放开」只管第一句");
     }
   });
 }

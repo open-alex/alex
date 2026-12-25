@@ -1,6 +1,6 @@
 import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
-import { anew, answers, bar, count, mine, openBar, place, settled, talked, within } from "./home.js";
+import { anew, answers, bar, count, mine, openBar, place, settled, talked, tally, tools, within } from "./home.js";
 
 // 首页那条线上，他正看着的东西不动、不没、不闪；到底就到底；断了的、离开时发生的，回来看得到。
 const headers = { "X-Alex-Web": "1" };
@@ -168,7 +168,10 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       job.used("t1", "ls 手册");
       job.writes("第一章理好了。");
       await expect(doing(page)).toContainText("第一章理好了。");
-      await doing(page).getByText(/执行了 1 条命令|执行了 1 次操作/).click();
+      await expect(doing(page), "最近几步本来就列着").toContainText("ls 手册");
+      await button(doing(page), "收起过程").click();
+      await expect(doing(page)).not.toContainText("ls 手册");
+      await button(doing(page), "过程").click();
       await expect(doing(page)).toContainText("ls 手册");
       await doing(page).evaluate((el) => (el.same = true));
       await settled(page);
@@ -213,10 +216,12 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await post(request, `triggers/${daily}/fire`, {});
       await device.turn();
       await page.goto("/");
-      await expect(count(page, "doing")).toHaveText("正在做 1");
+      await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
       await device.restart();
-      await expect(count(page, "broken")).toHaveText("没做完 1");
-      await expect(bar(page)).toContainText("每日巡检");
+      await expect(count(page, "broken")).toHaveText(tally("没做完", 1));
+      await openBar(page);
+      await expect(page.locator("[data-broken-card] article")).toContainText("每日巡检");
+      await page.keyboard.press("Escape");
       await expect(page.getByText("还没有说过话")).toBeVisible();
       await capture(page, "blank");
 
@@ -227,7 +232,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await device.turn();
       await expect(doing(page)).toHaveCount(2);
       await device.restart();
-      await expect(count(page, "broken")).toHaveText("没做完 3");
+      await expect(count(page, "broken")).toHaveText(tally("没做完", 3));
       await expect(count(page, "doing")).toHaveCount(0);
       await expect(failed(page, "把登录页改好").getByRole("link", { name: "事项详情" })).toHaveAttribute("href", "/missions/" + mission.ID);
       await expect(failed(page, "生成压测报表").getByRole("link", { name: "事项详情" })).toHaveCount(0);
@@ -243,16 +248,16 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await capture(page, "list");
       await button(row("每日巡检"), "知道了").click();
       await expect(row("每日巡检")).toContainText("已收起");
-      await expect(count(page, "broken")).toHaveText("没做完 2");
+      await expect(count(page, "broken")).toHaveText(tally("没做完", 2));
       await button(row("生成压测报表"), "接着做").click();
       const again = await device.turn();
       await expect(mine(page)).toContainText("继续");
       await expect(place(page)).toHaveText("生成压测报表");
-      await expect(count(page, "broken")).toHaveText("没做完 1");
+      await expect(count(page, "broken")).toHaveText(tally("没做完", 1));
       again.ends("报表做好了。");
       await expect(answers(page)).toContainText("报表做好了。");
       await page.reload();
-      await expect(count(page, "broken"), "知道了的不再提").toHaveText("没做完 1");
+      await expect(count(page, "broken"), "知道了的不再提").toHaveText(tally("没做完", 1));
       device.leave();
     });
 
@@ -264,7 +269,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       }
       await device.restart();
       await page.goto("/");
-      await expect(count(page, "broken")).toHaveText("没做完 7");
+      await expect(count(page, "broken")).toHaveText(tally("没做完", 7));
       await openBar(page);
       await expect(page.locator("[data-broken-card] article")).toHaveCount(5);
       await page.locator("[data-broken-card]").getByRole("link", { name: "查看全部 · 7" }).click();
@@ -299,7 +304,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
         const seen = JSON.parse(db.prepare("SELECT value FROM system_state WHERE key='timeline-seen'").get().value);
         db.prepare("UPDATE system_state SET value=? WHERE key='timeline-seen'").run(JSON.stringify({ ...seen, at: back(seen.at) }));
       });
-      const line = (page) => page.locator("[data-line=away]");
+      const line = (page) => page.locator("[data-line=away]"), under = width === 390 ? 80 : 20; // 手机的顶栏浮在上面，占 60
       const top = (page) => line(page).evaluate((el) => Math.round(el.getBoundingClientRect().top - document.querySelector("[data-timeline]").getBoundingClientRect().top));
 
       for (const [how, there, back] of [
@@ -318,7 +323,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
           await back(page);
           await expect(line(page)).toHaveText("你离开的 9 小时：做完 4 件");
           await page.waitForTimeout(600);
-          expect(await top(page), "就在最上面").toBe(20);
+          expect(await top(page), "就在最上面").toBe(under);
           await expect(page.locator("[data-away-hint]")).toHaveCount(0);
           await capture(page, "back");
           // 看过这一次就不再把他带走。
@@ -358,7 +363,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
         await hint.click();
         await expect(hint).toHaveCount(0);
         await page.waitForTimeout(600);
-        expect(await top(page)).toBe(20);
+        expect(await top(page)).toBe(under);
         device.leave();
       });
     });
@@ -451,7 +456,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await page.goto("/");
       await expect(answers(page)).toContainText("都改好了。");
       const row = mine(page);
-      if (width === 1440) await row.hover();
+      await tools(page, row);
       for (const name of ["改了重发", "复制这句话"]) {
         await button(row, name).scrollIntoViewIfNeeded();
         await expect(button(row, name)).toBeInViewport({ ratio: 1 });

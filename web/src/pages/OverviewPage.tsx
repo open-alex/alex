@@ -1,28 +1,48 @@
 import { t } from "@lingui/core/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { useLocation } from "wouter";
 import { api, type RouteQuestion, type TimelineRow } from "@/api/client";
 import { useAlex } from "@/api/meet";
-import { Composer } from "@/components/chat/Composer";
-import { DropFiles } from "@/components/chat/DropFiles";
-import { HomeNotices } from "@/components/home/HomeNotices";
-import { Timeline, type TimelineHandle } from "@/components/home/Timeline";
+import { AlexFace } from "@/components/AlexFace";
+import { ChannelLogo } from "@/components/brand/ProductLogo";
+import { useDrop } from "@/components/chat/DropFiles";
+import { HomeComposer, type Citable, type Recent } from "@/components/home/HomeComposer";
+import { useHomeNotices } from "@/components/home/HomeNotices";
+import { Landed, Sending } from "@/components/home/Sending";
+import { Side, Strip, useWork } from "@/components/home/Side";
+import { tint, Timeline, type TimelineHandle } from "@/components/home/Timeline";
 import { useTimeline } from "@/components/home/useTimeline";
-import { SHORT, WorkBar } from "@/components/home/WorkBar";
+import { Icon, type IconName } from "@/components/look/Icon";
+import { Look, usePhone } from "@/components/look/Look";
+import { Item, Menu } from "@/components/look/Menu";
 import { MeetGreeting } from "@/components/Meet";
 import { OwnerAsk } from "@/components/OwnerAsk";
 import { RouteQuestions } from "@/components/RouteQuestions";
-import { SentWords, Unheard } from "@/components/Unheard";
 import { isUnread } from "@/components/Unread";
+import { setTheme, useTheme, type Theme } from "@/lib/appearance";
 import { useAttachments } from "@/lib/attachments";
-import { overrideOf, tierOf, useChoice, type Offer } from "@/lib/choice";
+import { overrideOf, tierOf, useChoice, type Offer, type Quoted } from "@/lib/choice";
 import { contents, noDevice, send as handOver, sentence, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
-import { ownerKey, useKeptRows, useOwnerRows } from "@/lib/useOwnerRows";
-import { useWorkStatus, useWorkTitle } from "@/lib/workStatus";
+import { openPalette } from "@/shell/CommandPalette";
+
+const RECENT = 6;
+/** 时间线上最近说过的几条对话，和最近能引用的几句回答。 */
+function recentOf(rows: TimelineRow[]) {
+  const recent = new Map<string, Recent>(), citable: Citable[] = [];
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const { id, kind, thread, text, at } = rows[i]!;
+    if (recent.size < RECENT && (kind === "said" || kind === "answer") && !recent.has(thread.id)) recent.set(thread.id, { id: thread.id, title: thread.title });
+    if (citable.length < RECENT && kind === "answer" && !id.endsWith(":end")) citable.push({ id, who: thread.title, text: text.replace(/\s+/g, " ").slice(0, 80), thread, at });
+  }
+  return { recent: [...recent.values()], citable };
+}
 
 /** 首页就是一条对话：他在哪儿说的都在这一条线上，回答也在。 */
 export function OverviewPage() {
   const qc = useQueryClient();
+  const [, navigate] = useLocation();
+  const phone = usePhone();
   const alex = useAlex();
   const files = useAttachments("home");
   const [, setText] = useTextDraft("home");
@@ -44,16 +64,6 @@ export function OverviewPage() {
   const st = statusQ.data;
   const noOnlineNodes = !!st && st.nodes_online === 0;
 
-  const progressQ = useWorkStatus();
-  const progress = progressQ.data;
-  const now = progressQ.dataUpdatedAt;
-  const titleOf = useWorkTitle();
-  const named = <T extends Parameters<typeof titleOf>[0]>(item: T) => ({ ...item, title: titleOf(item) });
-  const waits = progress?.owner ?? [];
-  const owner = useOwnerRows(waits.slice(0, SHORT).map(named), now);
-  const broken = progress?.interrupted ?? [];
-  const undone = useKeptRows(broken.slice(0, SHORT).map(named), ownerKey, now);
-
   const lost = useSent("home");
   const arrived = (res: Arrived, _: string, it: Sent) => {
     setSpoke(true);
@@ -67,10 +77,6 @@ export function OverviewPage() {
   };
   useLeftOver("home", arrived);
   const here = landed.filter(({ at }) => line.query.dataUpdatedAt <= at);
-
-  // 没有分类器时，说之前就看得到会接着哪一条。
-  const goesOn = line.newest?.goes_on;
-  const chooses = !!classifierQ.data?.on || !!goesOn;
 
   const say = (it: Sent, post: Parameters<typeof handOver>[2]["post"]) => {
     void handOver("home", it, { arrived, away: noOnlineNodes ? () => noDevice(qc) : undefined, post });
@@ -91,10 +97,13 @@ export function OverviewPage() {
         permission_mode: picked.permission,
         cwd: picked.cwd?.trim() || undefined,
         write_intent: picked.inCopy,
-        force_new_session: picked.direct,
+        quote: picked.quote?.id,
       };
-      return (external_msg_id) => api.intakeSend({ ...payload, external_msg_id });
+      const { into, direct } = picked;
+      return (external_msg_id) => (into ? api.sendChat({ ...payload, thread_id: into.id, external_msg_id }) : api.intakeSend({ ...payload, force_new_session: direct, external_msg_id }));
     });
+    // 引用和去哪条只管这一句，跟着它走了；没送到会一起回来。
+    if (!again) choose({ quote: undefined, into: undefined, direct: false });
   };
   /** 断了的那件接着做，就是在它那条里说一声「继续」。框旁边选好的留给他自己的下一句。 */
   const goOn = useCallback((thread_id: string) => {
@@ -110,74 +119,130 @@ export function OverviewPage() {
       .map((a) => ({ localId: a.id, assetId: a.id, uploading: false, file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setText]);
+  const quote = useCallback((it: Quoted) => choose({ quote: it, direct: false }), [choose]);
+  const work = useWork(goOn);
   const toOwner = useCallback(() => setPanel(true), []);
+  const { recent, citable } = useMemo(() => recentOf(line.rows), [line.rows]);
+
+  const { over, handlers } = useDrop(files.add);
+  const notices = useHomeNotices();
+  /** 正问着他的那几句也算说过话。 */
+  const asks = useQuery({ queryKey: ["routeQuestions"], queryFn: api.routeQuestions }).data?.length;
+  const empty = !!line.query.data && !line.rows.length && !here.length && !lost.others.length && !asks;
 
   const feishu = feishuQ.data;
-  const online = st && t`${st.nodes_online}/${st.nodes_total} 设备在线`;
+  const feishuWords = !feishu ? t`飞书 —` : feishu.configured ? (feishu.running ? t`飞书正常` : feishu.last_error ? t`飞书异常` : t`飞书已停止`) : t`飞书未接入`;
+  /** 和 Alex 断着：上次读到的在线数不能当成现在的。 */
+  const cut = !!st && statusQ.errorUpdatedAt > statusQ.dataUpdatedAt;
+  const conn = st?.nodes_online && !cut ? "live" : "offline";
+  const online = cut ? t`连不上` : !st ? (isUnread(statusQ) ? t`没读到` : t`加载中…`) : phone
+    ? st.nodes_online === st.nodes_total ? t`${st.nodes_online} 台在线` : t`${st.nodes_online}/${st.nodes_total} 台在线`
+    : st.nodes_online === st.nodes_total ? t`${st.nodes_online} 台设备在线` : t`${st.nodes_online}/${st.nodes_total} 台设备在线`;
+  const top = (
+    <>
+      <button type="button" data-now={cut ? undefined : ""} className="host-chip conn-tag is-interactive" data-conn={conn} data-phase={conn} data-local="true" title={t`查看设备`} onClick={() => navigate("/nodes")}>
+        <span className="host-chip-dot" data-conn={conn} data-phase={conn} /><span className="host-chip-name ell">{online}</span>
+      </button>
+      <div className="top-actions"><div className="companion-top-acts">
+        <button type="button" className="btn xs ghost companion-top-pill" onClick={() => navigate("/channels")}><span className="hm-fs"><ChannelLogo channel="feishu" size="xs" variant="glyph" /></span><span className="companion-top-pill-lbl">{feishuWords}</span></button>
+      </div></div>
+    </>
+  );
   return (
-    <DropFiles onFiles={files.add} className="flex min-h-0 flex-1 flex-col">
-      {progress && <OwnerAsk owner={owner} data={progress} />}
-      <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
-        <h1 className="m-0 text-[13.5px] font-semibold">{t`总台`}</h1>
-        <span data-now className="shrink-0 text-[12px] text-[var(--ink-3)]">
-          {st
-            ? <><span className="max-sm:hidden">{!feishu ? t`飞书 —` : feishu.configured ? (feishu.running ? t`飞书运行中` : feishu.last_error ? t`飞书异常` : t`飞书已停止`) : t`飞书未接入`} · </span>{online}</>
-            : isUnread(statusQ) ? t`没读到` : t`加载中…`}
-        </span>
-      </header>
-      <HomeNotices />
-
-      <Timeline
-        handle={flow}
-        line={line}
-        onPutBack={putBack}
-        onGoOn={goOn}
-        onOwner={toOwner}
-        blank={!lost.others.length && !here.length && (
-          <div data-blank className="m-auto max-w-[440px] px-4 py-10 text-center">
-            <h2 className="m-0 text-[18px] font-semibold tracking-tight text-[var(--ink)]">{t`还没有说过话`}</h2>
-            <p className="mt-2 mb-0 text-[13px] leading-relaxed text-[var(--ink-2)]">{t`说一件要做的事，或者问一句。飞书里说的也会出现在这里。`}</p>
-          </div>
-        )}
-      >
-        {here.map(({ it }) => <div key={it.number} data-landed className="pb-[23px]"><SentWords it={it} /></div>)}
-        <Unheard bubble lost={lost.others} doing={choice.direct ? t`正在交出去` : t`在想这句放哪儿`} again={send} />
-        <RouteQuestions onPicked={() => {
-          setSpoke(true);
-          void qc.invalidateQueries({ queryKey: ["timeline"] });
-          flow.current?.toEnd();
-        }} />
-        <MeetGreeting working={spoke || lost.others.length > 0} />
-      </Timeline>
-
-      <Composer
-        id="home"
-        listsLost={false}
-        onSend={send}
-        sendLabel={t`发送`}
-        offer={offer}
-        onOfferDone={() => setOffer(null)}
-        above={progress && <WorkBar owner={owner} waits={waits} undone={undone} broken={broken} doing={progress.doing.map(named)} data={progress} now={now}
-          open={panel} onOpen={setPanel} onGoOn={(it) => goOn(it.thread_id!)} />}
-        permission={{ usual: st && (st.runtime_config?.default_permission ?? "auto"), once: true, scope: t`只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外` }}
-        placeholder={noOnlineNodes ? t`设备没连上，话照样写，连上就发…` : t`跟 ${alex.name} 说一件事，或者问问进度…`}
-        lead={chooses && (
-          <button
-            type="button"
-            data-auto-route-toggle
-            onClick={() => choose({ direct: !choice.direct })}
-            className={`inline-flex h-7 min-w-0 items-center gap-1.5 rounded-[7px] px-2 text-[12px] whitespace-nowrap transition-colors ${
-              choice.direct ? "bg-[var(--fill-strong)] text-[var(--ink)]" : "text-[var(--ink-2)] hover:bg-[var(--fill)] hover:text-[var(--ink)]"
-            }`}
-            title={goesOn
-              ? t`你一天内最后说的是这条，现在说的会接着它。点一下改成新开一件，只管这一句`
-              : t`由 Alex 判断这句是接着哪件事，还是一件新事。点一下改成新开一件，只管这一句`}
+    <>
+      {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
+      <Look title={<><span className="companion-tab-av"><AlexFace {...alex} size={16} tile /></span><span className="tt">{t`总台`}</span></>} top={top}
+        side={<Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length + work.broken.length} open={panel} onOpened={() => setPanel(false)}>
+        <section className="companion-talk-stage" data-phone-talk={phone || undefined} data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={empty || undefined} data-has-banner={!!notices || undefined} {...handlers}>
+          {phone && <PhoneTop alex={alex} conn={conn} online={online} cut={cut} />}
+          <Timeline
+            handle={flow}
+            line={line}
+            notices={notices}
+            onPutBack={putBack}
+            onGoOn={goOn}
+            onOwner={toOwner}
+            onQuote={quote}
+            blank={empty && <Blank alex={alex} onStart={(words) => setText(words)} />}
           >
-            <span className="size-1.5 shrink-0 rounded-full" style={{ background: choice.direct ? "var(--ink-3)" : "var(--working)" }} />
-            <span className="max-w-[200px] truncate max-md:max-w-[34vw]">{choice.direct ? t`新开一件` : goesOn ? t`接着《${goesOn.title}》` : t`自动接上`}</span>
-          </button>
-        )}
-      />
-    </DropFiles>
+            {here.map(({ it }) => <Landed key={it.number} it={it} />)}
+            <Sending lost={lost.others} doing={choice.direct ? t`正在交出去` : t`正在看放到哪`} again={send} />
+            <RouteQuestions onPicked={() => {
+              setSpoke(true);
+              void qc.invalidateQueries({ queryKey: ["timeline"] });
+              flow.current?.toEnd();
+            }} />
+            <MeetGreeting working={spoke || lost.others.length > 0} />
+          </Timeline>
+          <HomeComposer
+            id="home"
+            onSend={send}
+            usual={st && (st.runtime_config?.default_permission ?? "auto")}
+            judges={!!classifierQ.data?.on}
+            goesOn={line.newest?.goes_on}
+            recent={recent}
+            citable={citable}
+            over={over}
+            away={noOnlineNodes}
+            offer={offer}
+            onOfferDone={() => setOffer(null)}
+            placeholder={cut ? t`可以先写，连上就发` : noOnlineNodes ? t`设备没连上，话照样写，连上就发…` : phone ? t`跟 ${alex.name} 说` : t`说一件事，或者问问进度`}
+            strip={phone && <Strip work={work} open={panel} onOpen={setPanel} />}
+          />
+        </section>
+      </Look>
+    </>
+  );
+}
+
+type Face = ReturnType<typeof useAlex>;
+
+/** 手机的顶栏，浮在对话上面。 */
+function PhoneTop({ alex, conn, online, cut }: { alex: Face; conn: string; online: string; cut: boolean }) {
+  const [, navigate] = useLocation();
+  const theme = useTheme();
+  const me = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const themes: [Theme, string, IconName][] = [["light", t`浅色`, "sun"], ["dark", t`深色`, "moon"], ["system", t`跟随系统`, "monitor"]];
+  return (
+    <header className="mob-top hm-mtop" data-floating="true" data-mode="hub">
+      <h1 className="sr-only">{t`总台`}</h1>
+      <button ref={me} type="button" className="mob-scope-pill" aria-haspopup="menu" aria-expanded={open} aria-label={t`外观`} onClick={() => setOpen(!open)}><AlexFace {...alex} size={20} tile /><span className="ell">{alex.name}</span></button>
+      <span className="mob-top-sp" />
+      <div className="mob-gcluster">
+        <button type="button" className="mob-ibtn" aria-label={t`搜索`} onClick={() => openPalette()}><Icon name="search" /></button>
+        <button type="button" data-now={cut ? undefined : ""} className="mob-host-btn is-pill host-chip" data-conn={conn} data-phase={conn} title={t`查看设备`} onClick={() => navigate("/nodes")}>
+          <span className={"mob-host-btn-dot host-chip-dot" + (conn === "live" ? " ok" : "")} data-conn={conn} data-phase={conn} /><span className="mob-host-btn-meta host-chip-name">{online}</span>
+        </button>
+      </div>
+      <Menu open={open} onClose={() => setOpen(false)} anchor={me} title={t`外观`}>
+        {themes.map(([to, name, icon]) => <Item key={to} icon={icon} name={name} on={theme === to} onPick={() => {
+          setTheme(to);
+          setOpen(false);
+        }} />)}
+      </Menu>
+    </header>
+  );
+}
+
+/** 一句都没有说过。点一样就先替他起个头，写什么还是他来。 */
+function Blank({ alex, onStart }: { alex: Face; onStart: (words: string) => void }) {
+  const starts: [IconName, string][] = [["read", t`整理一份文档`], ["search", t`查一件事`], ["calendarClock", t`每天定时提醒我`]];
+  return (
+    <div className="hm-blank" data-blank>
+      <div className="companion-empty-chat">
+        <div className="companion-empty-stage"><AlexFace {...alex} size={64} tile /></div>
+        <div className="companion-empty-copy">
+          <h2 className="companion-empty-name">{t`还没有说过话`}</h2>
+          <p className="companion-empty-greeting">{t`说一件要做的事，或者问一句。飞书里说的也会出现在这里。`}</p>
+        </div>
+        <div className="companion-choice-row hm-starters">
+          {starts.map(([icon, name]) => <button key={name} type="button" className="companion-choice-pill" onClick={() => {
+            onStart(t`${name}：`);
+            document.querySelector<HTMLTextAreaElement>(".composer-editor")?.focus();
+          }}><Icon name={icon} /><span className="ell">{name}</span></button>)}
+        </div>
+      </div>
+    </div>
   );
 }

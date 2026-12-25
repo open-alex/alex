@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { createContext, useContext, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/look/Icon";
 import { useDark } from "@/lib/appearance";
@@ -41,7 +41,7 @@ function useSeat() {
  * 新界面的根和外框。样式全从原型裁来（scripts/look.mjs），只在这里面生效；类名、层次照原型写。
  * 左栏和能切换的标签栏还没有搬：左栏收着，标签栏只有这一页的名字。
  */
-export function Look({ title, top, side, sideName, waiting = 0, children, className }: {
+export function Look({ title, top, side, sideName, waiting = 0, open: wanted, onOpened, children, className }: {
   /** 这一页叫什么。标签栏来之前，它占着第一个标签的位置。手机上没有这一格 */
   title: ReactNode;
   /** 桌面顶上靠右的那几样；手机上是整条顶栏 */
@@ -51,6 +51,9 @@ export function Look({ title, top, side, sideName, waiting = 0, children, classN
   sideName?: string;
   /** 右栏收着的时候，按钮上写还有几件等他 */
   waiting?: number;
+  /** 页面里的按钮要打开右栏时给 true，打开了就告诉它 */
+  open?: boolean;
+  onOpened?: () => void;
   children: ReactNode;
   className?: string;
 }) {
@@ -58,6 +61,11 @@ export function Look({ title, top, side, sideName, waiting = 0, children, classN
   const [layer, setLayer] = useState<HTMLElement | null>(null);
   const [seated, turn] = useSeat();
   const open = !phone && !!side && seated;
+  useEffect(() => {
+    if (!wanted || phone) return;
+    if (!seated) turn();
+    onOpened?.();
+  });
   const kind = phone ? phoneWindow : wideWindow;
   const width = open ? "304px" : "0px";
   const pane = (

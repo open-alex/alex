@@ -78,7 +78,8 @@ for (const { name, path, sendName } of boxes) {
     await replied(page, "你好");
     expect(prompts).toEqual(["你好\n第二行"]);
     await go(page, path);
-    await expect(page.getByText(HINT)).toBeVisible();
+    if (path === "/") await expect(button(page, sendName)).toHaveAttribute("title", HINT);
+    else await expect(page.getByText(HINT)).toBeVisible();
     await capture(page, "composer-1440");
   });
 
@@ -198,7 +199,7 @@ for (const { name, path, sendName } of boxes) {
     await replied(page, "对一下");
     await expect(page.locator("[data-message-attachments]")).toContainText("报价.txt");
     await go(page, path);
-    await expect(dir).toHaveText("未绑定目录");
+    await expect(dir).toHaveText(path === "/" ? "不绑定目录" : "未绑定目录");
   });
 
   test(name + "手机触屏上回车换行，靠按钮发送",async ({ browser, baseURL }) => {

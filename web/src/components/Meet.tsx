@@ -13,6 +13,7 @@ import { IconButton } from "@/components/affect/icon-button-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { AlexFace } from "@/components/AlexFace";
+import { Spin } from "@/components/look/Fold";
 import { useTextDraft } from "@/lib/composer";
 
 const quiet = "text-[12.5px] leading-relaxed text-[var(--ink-2)]";
@@ -60,24 +61,25 @@ export function MeetGreeting({ working }: { working: boolean }) {
   };
   const now = going[m.state];
   if ((m.state === "offered" ? working : !now) || m.tucked === m.state) return null;
+  const problem = begin.error ?? skip.error;
   return (
-    <section aria-label={t`互相认识`} data-meet={m.state} className="flex items-start gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3.5 max-sm:flex-wrap">
-      <AlexFace {...alex} size={36} round />
-      <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-52px)]">
-        <p className="m-0 text-[14px] font-semibold text-[var(--ink)]">{now ? t`互相认识` : t`你好，我是 ${alex.name}。`}</p>
-        <p className={`${quiet} mt-0.5 mb-0`}>{now ?? t`先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。聊的时候想先办别的事，直接说。`}</p>
-        <Problem error={begin.error ?? skip.error} />
+    <section aria-label={t`互相认识`} data-meet={m.state} className="companion-panel-card hm-meet">
+      <AlexFace {...alex} size={36} round tile />
+      <div className="companion-orow-copy">
+        <b>{now ? t`互相认识` : t`你好，我是 ${alex.name}。`}</b>
+        <span className="hm-sub">{now ?? t`先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。聊的时候想先办别的事，直接说。`}</span>
+        {problem && <span role="alert" className="hm-sub hm-bad">{problem.message}</span>}
       </div>
-      <div className="flex shrink-0 items-center gap-1.5 self-center max-sm:ml-auto">
+      <div className="hm-acts">
         {now ? (
           <>
-            <Button size="sm" variant="ghost" disabled={skip.isPending} onClick={() => skip.mutate({ action: "tuck" })}>{t`收起`}</Button>
-            <Link href={`/c/${m.thread_id}`} className="text-[13px] font-medium text-[var(--working-fg)] no-underline hover:underline">{t`去看看`}</Link>
+            <Link href={`/c/${m.thread_id}`} className="btn sm primary">{t`去看看`}</Link>
+            <button type="button" className="btn sm ghost" disabled={skip.isPending} onClick={() => skip.mutate({ action: "tuck" })}>{t`收起`}</button>
           </>
         ) : (
           <>
-            <Button size="sm" variant="ghost" disabled={begin.isPending} onClick={() => skip.mutate({ action: "skip" })}>{t`先不用`}</Button>
-            <Button size="sm" loading={begin.isPending} onClick={() => begin.mutate({ action: "begin" })}>{t`开始`}</Button>
+            <button type="button" className="btn sm primary" disabled={begin.isPending} onClick={() => begin.mutate({ action: "begin" })}>{begin.isPending && <Spin />}{t`开始`}</button>
+            <button type="button" className="btn sm ghost" disabled={begin.isPending} onClick={() => skip.mutate({ action: "skip" })}>{t`先不用`}</button>
           </>
         )}
       </div>

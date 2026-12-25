@@ -28,9 +28,9 @@ export function useLiveTurn(thread: string, first: string) {
   const status = detail?.session?.Status;
   const where = detail?.where;
   const held = where && where.state !== "running" ? where.text : "";
-  const asked = (detail?.approvals ?? []).filter((a) => a.Status === "pending").length;
+  const pending = (detail?.approvals ?? []).filter((a) => a.Status === "pending");
   return {
-    detail, wrote, tail, liveDraft, activity, held, asked,
+    detail, readAt: query.dataUpdatedAt, wrote, tail, liveDraft, activity, held, pending,
     /** 还没读到的时候，时间线说它在跑，就是在跑。 */
     atWork: !detail || status === "running" || detail.thread.Status === "running" || detail.thread.Status === "starting" || detail.thread.Status === "queued" || !!held || status === "waiting_approval",
     since: detail?.messages?.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt,

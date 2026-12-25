@@ -1,6 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
-import { mine } from "./home.js";
+import { mine, unfold } from "./home.js";
 
 // 一按发送，字和附件就离开输入框，另外记着。框里的都是后面写的，不管前一句怎么样，一个字都不能动。
 test.describe.configure({ timeout: 60000 });
@@ -16,6 +16,7 @@ const said = (page) => page.locator("[data-user-message]");
 
 /** 点输入框旁边的权限，换一档。没动过就是设置里的「自动」。 */
 const permission = async (page, mode) => {
+  await unfold(page);
   await page.locator("[data-perm-trigger]:visible").click();
   await page.locator(`[data-perm-option="${mode}"]`).click();
 };

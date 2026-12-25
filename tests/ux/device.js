@@ -49,7 +49,7 @@ export async function laptop(request, site, { answers: more, ...program } = {}) 
       device.report(it, "session.started", {});
       return {
         uses: (id, target) => device.report(it, "tool.started", { id, kind: "command", tool: "shell", target, status: "running" }),
-        used: (id, target) => device.report(it, "tool.completed", { id, kind: "command", tool: "shell", target, status: "ok" }),
+        used: (id, target, output_preview) => device.report(it, "tool.completed", { id, kind: "command", tool: "shell", target, output_preview, status: "ok" }),
         writes: (text) => device.report(it, "assistant.delta", { text }),
         /** 听到了他补的话，手里这一段先停在这儿，后面接着写。 */
         pauses: (text) => device.report(it, "assistant.message", { text, goes_on: true, unfinished: true }),

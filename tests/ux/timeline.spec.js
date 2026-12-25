@@ -2,7 +2,7 @@ import { decider, useDecider } from "./decider.js";
 import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 import { feishuTown, ownerInFeishu } from "./feishu-town.js";
-import { anew, answers, bar, count, mine, place, settled, talked, within } from "./home.js";
+import { anew, answers, bar, count, goesTo, halted, mine, openBar, place, settled, talked, tally, tools, within } from "./home.js";
 import { asks } from "./tools.js";
 
 // 首页就是一条对话：在哪儿说的都在这条线上，回答也在，回来先看到离开时发生了什么。
@@ -107,14 +107,13 @@ for (const width of [1440, 390])
       try {
         const feishu = await ownerInFeishu(request, hubHome, town);
         await page.goto("/");
-        const toggle = page.locator("[data-auto-route-toggle]");
-        await expect(toggle, "还没有可接的，说什么都是新的一件").toHaveCount(0);
+        await goesTo(page, "新开一件"); // 还没有可接的，说什么都是新的一件
         await say(page, "整理手册");
         await expect(answers(page, "ack: 整理手册")).toBeVisible();
-        await expect(toggle).toHaveText("接着《整理手册》");
+        await goesTo(page, "接着《整理手册》");
         const desk = await browser.newPage();
         await desk.goto(site.hub + "/");
-        await expect(desk.locator("[data-auto-route-toggle]")).toHaveText("接着《整理手册》");
+        await goesTo(desk, "接着《整理手册》");
         await say(desk, "再加一节");
         await expect(answers(desk, "ack: 再加一节")).toBeVisible();
         await desk.close();
@@ -131,7 +130,7 @@ for (const width of [1440, 390])
         expect((await talks(request)).map((t) => t.Title).sort()).toEqual(["整理手册", "核对账单"].sort());
         await expect(mine(page, "核对账单").locator("[data-goes-to]")).toHaveText("新开核对账单");
         await expect(mine(page, "写短一点").locator("[data-goes-to]")).toHaveText("归到整理手册");
-        await expect(toggle, "只管那一句").toHaveText("接着《核对账单》");
+        await goesTo(page, "接着《核对账单》"); // 只管那一句
         await say(page, "金额再核一遍");
         await expect(answers(page, "ack: 金额再核一遍")).toBeVisible();
         expect(await talks(request)).toHaveLength(2);
@@ -139,7 +138,7 @@ for (const width of [1440, 390])
         earlier(hubHome, 25 * HOUR);
         await page.reload();
         await expect(page.locator("[data-mine]")).toHaveCount(5);
-        await expect(toggle).toHaveCount(0);
+        await goesTo(page, "新开一件");
         await say(page, "一天以后说的");
         await expect(answers(page, "ack: 一天以后说的")).toBeVisible();
         expect(await talks(request)).toHaveLength(3);
@@ -159,10 +158,13 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       const job = await device.turn();
       const doing = page.locator("[data-doing]");
       job.uses("t1", "ls 手册");
-      await expect(doing).toContainText("正在执行 1 条命令");
-      await expect(count(page, "doing")).toHaveText("正在做 1");
-      await expect(bar(page)).toContainText("整理值班手册");
-      job.used("t1", "ls 手册");
+      await expect(doing).toContainText("正在用：运行命令");
+      await expect(doing).toContainText("正在运行 ls 手册");
+      await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
+      await openBar(page);
+      await expect(page.locator("[data-doing-card] article")).toContainText("整理值班手册");
+      await page.keyboard.press("Escape");
+      job.used("t1", "ls 手册", "第一节.md\n第二节.md");
       for (let i = 1; i <= 40; i++) job.writes(`第 ${i} 条已经理好。\n\n`);
       await expect(doing).toContainText("第 40 条已经理好。");
       await expect(doing.getByText("第 40 条已经理好。")).toBeInViewport();
@@ -170,9 +172,10 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await fits(page);
       await capture(page, "writing");
       await button(doing, "收起过程").click();
-      await expect(doing).not.toContainText("第 40 条已经理好。");
+      await expect(doing).not.toContainText("ls 手册");
+      await expect(doing, "收起来的只有步骤，写出来的字还在").toContainText("第 40 条已经理好。");
       await button(doing, "过程").click();
-      await expect(doing).toContainText("第 40 条已经理好。");
+      await expect(doing).toContainText("ls 手册");
       job.ends(Array.from({ length: 40 }, (_, i) => `第 ${i + 1} 条已经理好。`).join("\n\n"));
       await expect(doing).toHaveCount(0);
       await expect(answers(page).getByText("第 40 条已经理好。"), "看着它写完的，不收起来").toBeInViewport();
@@ -183,8 +186,11 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(answers(page)).not.toContainText(/ls 手册|第 40 条/);
       await button(answers(page), "看全文").click();
       await expect(answers(page)).toContainText("第 40 条已经理好。");
-      await answers(page).getByText(/执行了 1 条命令|执行了 1 次操作/).click();
+      await answers(page).getByRole("button", { name: /^过程 \d+ 秒$/ }).click();
       await expect(answers(page)).toContainText("ls 手册");
+      await expect(answers(page).getByText("第二节.md")).toBeHidden();
+      await answers(page).locator("[data-trace-cmd]").click();
+      await expect(answers(page).locator("[data-shell-card]"), "点开这一步看得到它的输出").toContainText("$ ls 手册\n第一节.md\n第二节.md");
       device.leave();
     });
 
@@ -203,7 +209,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(answers(page), "紧挨着的不用再写答的是哪句").not.toContainText("答：");
       first.ends("手册理好了。");
       await expect(answers(page)).toContainText("手册理好了。");
-      await expect(answers(page).locator("[data-answers]")).toHaveText("答：「整理值班手册」");
+      await expect(answers(page).locator("[data-answers]")).toHaveText("答：整理值班手册");
       await capture(page, "out-of-order");
       await answers(page).locator("[data-answers]").click();
       await expect(mine(page, "整理值班手册")).toBeInViewport();
@@ -260,7 +266,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await say(page, "再跑一遍");
       await device.turn();
       await button(page.locator("[data-doing]"), "停下").click();
-      await expect(mine(page)).toContainText("你停下了");
+      await expect(halted(page)).toContainText("你停下了");
       await expect(page.locator("[data-doing]")).toHaveCount(0);
       await capture(page, "stopped");
       device.leave();
@@ -355,7 +361,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       expect(await line.locator("[data-away-item]").evaluateAll((all) => all.map((el) => el.dataset.awayItem))).toEqual(["owner", "failed", "done", "done"]);
       await capture(page, "list");
       // 分隔线在他离开前说的那几句后面、结果前面。
-      const order = await page.locator("[data-line]").evaluateAll((all) => all.map((el) => (el.dataset.line === "away" ? "away" : el.querySelector("[data-doing]") ? "doing" : el.querySelector("[data-mine]") ? "said" : "answer")));
+      const order = await page.locator("[data-line]").evaluateAll((all) => all.map((el) => (el.dataset.line === "away" ? "away" : el.dataset.doing ? "doing" : el.dataset.mine ? "said" : "answer")));
       expect(new Set(order.slice(0, order.indexOf("away")))).toEqual(new Set(["said", "doing"]));
       expect(order.slice(order.indexOf("away") + 1)).toContain("answer");
       await page.reload();
@@ -378,11 +384,10 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
     test("等他批准的在那句话下面点开就能办，办完接着做；清单里写着等你几件、正在做几件", async ({ page, request }) => {
       await page.goto("/");
       await say(page, "推送发布分支 [FAKE:APPROVAL]");
-      const waits = page.locator("[data-asks]");
-      await expect(waits).toHaveText("等你批准，点开看");
-      await expect(bar(page)).toContainText("等你 1");
-      await expect(page.locator("[data-work-panel]")).toHaveCount(0);
-      await waits.click();
+      await expect(page.locator("[data-doing] [data-approval-card]")).toContainText("git push origin main");
+      await expect(button(page.locator("[data-doing]"), "批准")).toBeEnabled();
+      await expect(count(page, "owner")).toHaveText(tally("等你", 1));
+      await openBar(page);
       const row = page.locator("[data-owner-card] [data-approval-row]");
       await expect(row).toContainText("git push origin main");
       await capture(page, "asking");
@@ -404,7 +409,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
         await expect(answers(page, "ack: 整理值班手册")).toBeVisible();
         await useDecider(request, service);
         await page.reload();
-        await expect(page.locator("[data-auto-route-toggle]")).toHaveText("自动接上");
+        await goesTo(page, "自动归类");
         await say(page, "把日期补全");
         await expect(answers(page, "ack: 把日期补全")).toBeVisible();
         await expect(place(page)).toHaveText("整理值班手册");
@@ -425,7 +430,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
     test("排着的一句能删，没发出去的能重发；改了重发是放回输入框", async ({ page, request }) => {
       await page.goto("/");
       await say(page, "推送发布分支 [FAKE:APPROVAL]");
-      await expect(page.locator("[data-asks]")).toBeVisible();
+      await expect(page.locator("[data-doing] [data-approval-card]")).toBeVisible();
       await say(page, "顺便写个说明");
       await expect(mine(page)).toHaveAttribute("data-state", "queued");
       await capture(page, "queued");
@@ -434,11 +439,9 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       await expect(page.locator("main [data-user-message]")).toHaveCount(1);
       await expect(box(page), "删掉的字回到框里，和对话页一样").toHaveValue("顺便写个说明");
       await box(page).fill("");
-      if (width === 1440) {
-        await mine(page).hover();
-        await button(mine(page), "改了重发").click();
-        await expect(box(page)).toHaveValue("推送发布分支 [FAKE:APPROVAL]");
-      }
+      await tools(page, mine(page));
+      await button(mine(page), "改了重发").click();
+      await expect(box(page)).toHaveValue("推送发布分支 [FAKE:APPROVAL]");
     });
 
     test("新来的淡进来，已经在的不动；设了减弱动效就直接在那儿", async ({ page, request }) => {
@@ -450,7 +453,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
         await page.evaluate(() => {
           window.frames = [];
           const step = () => {
-            for (const el of document.querySelectorAll("[data-line]")) window.frames.push([el.dataset.line, Number(getComputedStyle(el).opacity)]);
+            for (const el of document.querySelectorAll("[data-line]")) window.frames.push([el.dataset.line, Math.min(...[el, ...el.querySelectorAll(".companion-msg")].map((it) => Number(getComputedStyle(it).opacity)))]);
             requestAnimationFrame(step);
           };
           step();

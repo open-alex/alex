@@ -5,14 +5,20 @@ import { Link } from "wouter";
 import { api } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 
-/** 花到每日上限，自动任务都停着，写明原因，点一下接着跑。拿不到用量不停，只在 reminds 的页面提醒。 */
-export function BudgetNotice({ reminds }: { reminds?: boolean }) {
+/** 今天还能不能花，停着的点一下接着跑。首页的那一条见 home/HomeNotices。 */
+export function useBudget() {
   const qc = useQueryClient();
   const b = useQuery({ queryKey: ["budget"], queryFn: api.budget }).data;
   const resume = useMutation({
     mutationFn: api.resumeBudget,
     onSuccess: (now) => qc.setQueryData(["budget"], now),
   });
+  return { b, resume };
+}
+
+/** 花到每日上限，自动任务都停着，写明原因，点一下接着跑。拿不到用量不停，只在 reminds 的页面提醒。 */
+export function BudgetNotice({ reminds }: { reminds?: boolean }) {
+  const { b, resume } = useBudget();
   if (!b) return null;
   if (!b.paused) {
     if (!reminds || b.consecutive_usage_unknown < b.max_consecutive_usage_unknown) return null;

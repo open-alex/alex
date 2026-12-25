@@ -9,7 +9,7 @@ import { Popover } from "@/components/affect/popover-clean";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { nameInEffect, permissionTiers, tierNote, type Tier } from "@/lib/permission";
 
-function matchHarnessMatrix(
+export function matchHarnessMatrix(
   capabilities: HarnessCapabilityMatrix[] | undefined,
   harness?: string,
 ): HarnessCapabilityMatrix | undefined {

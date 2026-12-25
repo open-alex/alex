@@ -1057,6 +1057,10 @@ export interface TimelineWhole {
   before?: { id: string; text: string }[];
   /** 整一轮的，message_id 写着是哪一段的。 */
   tool_runs?: ToolRunSummary[] | null;
+  /** 这一轮最后是谁、用哪个模型、在哪台设备上做的，没记下的不给。他点名要某个模型时没有档位。 */
+  ran?: { harness: string; model?: string; effort?: string; node?: string; tier?: string };
+  /** 只算这一轮的，input_tokens 已经包含缓存的部分。 */
+  usage?: { input_tokens: number; cached_input_tokens: number; output_tokens: number };
 }
 
 /** 本人说的话、Alex 的回答、回执和提醒排成的一条线里的一行。 */
@@ -1081,11 +1085,17 @@ export interface TimelineRow {
   /** 还没进对话时的编号，重发、删掉用它。 */
   words?: string;
   route?: RouteRecord & { why: string; movable: boolean };
+  /** 他引用的那一句。 */
+  quote?: { id: string; kind: "said" | "answer"; thread: TimelineRow["thread"]; text: string };
   /** 以下只有回答和没做完的才有。答的是哪几句。 */
   to?: { id: string; text: string }[];
   half?: boolean;
   /** 那一轮做了几步，没有就不给。 */
   steps?: number;
+  /** 从派出去到结束，不知道怎么结束的不给。 */
+  took_ms?: number;
+  /** 那一轮改过的文件，最多 300 个。没有行数就是 0，或者像图片那样数不出来。 */
+  files?: { path: string; added?: number; removed?: number }[];
   stop?: Stopping;
   /** 断之前写出来的那份回答的编号。 */
   wrote?: string;

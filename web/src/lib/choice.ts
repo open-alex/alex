@@ -26,6 +26,18 @@ export interface Choice extends Partial<ComposerOverride> {
   inCopy?: boolean;
   /** 首页：不让 Alex 判断这句归哪件事，直接新开一条。 */
   direct?: boolean;
+  /** 首页：这句接着哪条对话说，他点了名的。 */
+  into?: { id: string; title: string };
+  /** 首页：引用了哪一句，who 是谁在哪件事里说的。 */
+  quote?: Quoted;
+}
+
+/** 引用的一句。id 交给 Alex，原文由它自己取；其余的只给人看。 */
+export interface Quoted {
+  id: string;
+  who: string;
+  text: string;
+  thread: { id: string; title: string };
 }
 
 /** Alex 没把握本人是不是要换成这个执行器，连同那句话。随跳转带到对话页。 */

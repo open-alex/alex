@@ -1,11 +1,15 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ChevronRight, ServerOff } from "lucide-react";
-import { Link } from "wouter";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation } from "wouter";
 import { api, type NodeHarness } from "@/api/client";
-import { BudgetNotice } from "@/components/BudgetNotice";
+import { reconnectIfCut } from "@/api/useEvents";
+import { useBudget } from "@/components/BudgetNotice";
 import { HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
+import { Spin, useStays } from "@/components/look/Fold";
+import { Icon } from "@/components/look/Icon";
 import { harnessDisplayName, harnessUsable } from "@/components/models/modelUtils";
+import { cutWords } from "@/shell/RemoteAccess";
 
 /** 哪台设备上的哪个执行器怎么了，写成一句话。 */
 function wrong(name: string, node: string, h: NodeHarness) {
@@ -16,12 +20,42 @@ function wrong(name: string, node: string, h: NodeHarness) {
   return t`${node} 上的 ${name} 现在用不了`;
 }
 
-/** 顶上的几行，没有事就什么都没有：没有设备、自动任务停着、设备或渠道出了问题。 */
-export function HomeNotices() {
-  const st = useQuery({ queryKey: ["status"], queryFn: api.status }).data;
+const BACK_MS = 1500;
+/** 断过又接上，写一会儿「连上了」。 */
+function useBack(lost: boolean) {
+  const was = useRef(lost);
+  const [back, setBack] = useState(false);
+  useEffect(() => {
+    if (lost === was.current) return;
+    was.current = lost;
+    setBack(!lost);
+    const id = window.setTimeout(() => setBack(false), BACK_MS);
+    return () => window.clearTimeout(id);
+  }, [lost]);
+  return back && !lost;
+}
+
+function Banner({ icon, title, sub, acts, ...rest }: { icon: ReactNode; title: ReactNode; sub?: ReactNode; acts?: ReactNode; role?: string }) {
+  return (
+    <div className="companion-reconnect-banner" {...rest}>
+      <span className="companion-reconnect-banner-left">{icon}<span>{title}{sub && <span className="hm-sub">{sub}</span>}</span></span>
+      {acts && <span className="hm-acts">{acts}</span>}
+    </div>
+  );
+}
+
+/** 线上面的几条，没有事就什么都没有：连不上、没有设备、自动任务停着、设备或渠道出了问题。 */
+export function useHomeNotices() {
+  const [, navigate] = useLocation();
+  const status = useQuery({ queryKey: ["status"], queryFn: api.status });
+  const st = status.data;
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
   const feishu = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus }).data;
   const triggers = useQuery({ queryKey: ["triggers"], queryFn: api.triggers }).data ?? [];
+  const { b, resume } = useBudget();
+  const lost = status.errorUpdatedAt > status.dataUpdatedAt;
+  const back = useBack(lost);
+  const backStays = useStays(back, 220);
 
   const paused = triggers.filter((it) => it.kind !== "condition" && it.paused_by_restore).length;
   const troubles = [
@@ -33,34 +67,42 @@ export function HomeNotices() {
     ...(paused ? [{ text: t`有 ${paused} 个定时任务等你恢复`, href: "/automations" }] : []),
   ];
   const [trouble] = troubles;
-  const none = st?.nodes_online === 0;
-  return (
-    <div className="flex shrink-0 flex-col px-5 empty:hidden max-md:px-3.5">
-      <div className="mx-auto flex w-full max-w-[740px] flex-col gap-2 pt-2.5 empty:hidden">
-        {none && (
-          <div data-no-device className="alex-fade-in flex flex-wrap items-start gap-3 rounded-xl border border-[var(--border-strong)] bg-[var(--card)] px-4 py-3 text-[13px]">
-            <ServerOff className="mt-0.5 size-4 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
-            <div className="min-w-0 flex-1">
-              <div className="font-semibold">
-                {!st.nodes_total ? t`还没有接入设备` : st.nodes_total === 1 ? t`设备 ${nodes[0]?.Name ?? ""} 断开了，正在等它回来` : t`设备都断开了，正在等它们回来`}
-              </div>
-              <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]">
-                {st.nodes_total ? t`话照样可以写。现在发的先留在这一页，有设备连上就交给它。` : t`活是在设备上做的，先到设备页接入一台。`}
-              </div>
-            </div>
-            <Link href="/nodes" className="shrink-0 text-[12px] font-medium text-[var(--working-fg)] no-underline hover:underline">{t`查看设备`}</Link>
-          </div>
-        )}
-        <BudgetNotice />
-        {trouble && (
-          <Link href={trouble.href} data-trouble className="alex-fade-in flex min-w-0 items-center gap-2 rounded-[8px] px-2 py-1 text-[12.5px] text-[var(--ink-2)] no-underline transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)] pointer-coarse:py-2.5">
-            <AlertTriangle className="size-3.5 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
-            <span className="min-w-0 truncate">{trouble.text}</span>
-            {troubles.length > 1 && <span className="shrink-0 text-[var(--ink-3)]">{t`还有 ${troubles.length - 1} 处`}</span>}
-            <ChevronRight className="ml-auto size-3.5 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
-          </Link>
-        )}
+  const alarm = <Icon name="shield" />;
+
+  const all = [
+    lost && (
+      <Banner key="lost" icon={<Spin />} title={<b data-connection-lost role="status">{cutWords(status.dataUpdatedAt)}</b>} sub={t`正在做的不会停。话可以先写，连上就发。`}
+        acts={<button type="button" className="btn xs" onClick={() => {
+          reconnectIfCut();
+          void status.refetch();
+        }}>{t`现在重连`}</button>} />
+    ),
+    backStays && !lost && <div key="back" className="hm-gone" data-over={!back}><div className="companion-reconnect-banner" data-ok role="status"><span className="companion-reconnect-banner-left"><Icon name="check" /><b>{t`连上了`}</b></span></div></div>,
+    st?.nodes_online === 0 && !lost && (
+      <div key="none" data-no-device>
+        <Banner icon={<Icon name="monitor" />}
+          title={<b>{!st.nodes_total ? t`还没有接入设备` : st.nodes_total === 1 ? t`设备 ${nodes[0]?.Name ?? ""} 断开了，正在等它回来` : t`设备都断开了，正在等它们回来`}</b>}
+          sub={st.nodes_total ? t`话照样可以写。现在发的先留在这一页，有设备连上就交给它。` : t`活是在设备上做的，先到设备页接入一台。`}
+          acts={<Link href="/nodes" className="btn xs">{t`查看设备`}</Link>} />
       </div>
-    </div>
-  );
+    ),
+    b?.paused && (
+      <div key="budget" data-budget-paused>
+        <Banner role="alert" icon={alarm} title={<b>{t`自动任务停着：${b.pause_reason ?? ""}`}</b>}
+          sub={resume.isError ? resume.error.message : t`定时任务和事项的自动推进都在等，你自己发的照常处理。明天自动恢复；现在恢复的话，再花满一个上限会再停。`}
+          acts={<>
+            <button type="button" className="btn xs primary" disabled={resume.isPending} onClick={() => resume.mutate()}>{resume.isPending && <Spin />}{t`恢复自动任务`}</button>
+            <button type="button" className="btn xs ghost" onClick={() => navigate("/telemetry")}>{t`调整上限`}</button>
+          </>} />
+      </div>
+    ),
+    trouble && (
+      <button key="trouble" type="button" data-trouble className="hm-trouble" onClick={() => navigate(trouble.href)}>
+        {alarm}<span className="ell">{trouble.text}</span>
+        {troubles.length > 1 && <span className="hm-sub">{t`还有 ${troubles.length - 1} 处`}</span>}
+        <Icon name="chev" className="xs" />
+      </button>
+    ),
+  ].filter(Boolean);
+  return all.length ? <div className="hm-banner">{all}</div> : null;
 }

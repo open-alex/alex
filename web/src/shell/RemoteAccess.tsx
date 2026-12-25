@@ -11,16 +11,23 @@ import { TextField } from "@/components/affect/text-field-clean";
 
 const signedOut = new BroadcastChannel("alex.signed-out");
 
-/** lost 是连不上，不然就只有进度没读到。readAt 是最后一次读到的时间，还没读到过是 0。 */
-type Trouble = { lost: boolean; readAt: number };
+/** lost 是连不上，不然就只有进度没读到。readAt 是最后一次读到的时间，还没读到过是 0。told 是这一页自己写明了，这里只留着位置。 */
+type Trouble = { lost: boolean; readAt: number; told?: boolean };
 
-function Cut({ lost, readAt }: Trouble) {
+/** 连不上的时候写什么，下面是几点的内容。 */
+export function cutWords(readAt: number) {
   const at = clockTime(new Date(readAt).toISOString());
+  return readAt ? t`连不上 Alex，下面是 ${at} 的内容，正在重连` : t`连不上 Alex，正在重连`;
+}
+
+function Cut({ lost, readAt, told }: Trouble) {
+  const at = clockTime(new Date(readAt).toISOString());
+  if (told) return <span className="flex-1" />;
   return (
     <span role="status" {...{ [lost ? "data-connection-lost" : "data-progress-stale"]: true }} className="alex-fade-in flex min-w-0 flex-1 items-center gap-2 text-[var(--ink)]">
       <CloudOff className="size-3.5 shrink-0 text-[var(--attention)]" strokeWidth={1.75} />
       {lost
-        ? readAt ? t`连不上 Alex，下面是 ${at} 的内容，正在重连` : t`连不上 Alex，正在重连`
+        ? cutWords(readAt)
         : readAt ? t`进度没读到，等你的事停在 ${at}` : t`进度没读到，不知道有没有事在等你`}
     </span>
   );
@@ -62,7 +69,7 @@ export function RemoteAccess({ trouble }: { trouble?: Trouble }) {
   // 本机打开时平时没有这一条。慢慢推开和收起，不让下面的内容猛地一跳。
   if (!access?.remote)
     return (
-      <div className={"grid shrink-0 transition-[grid-template-rows,visibility] duration-200 ease-[var(--aui-ease)] motion-reduce:transition-none " + (cut ? "grid-rows-[1fr]" : "invisible grid-rows-[0fr]")}>
+      <div className={"grid shrink-0 transition-[grid-template-rows,visibility] duration-200 ease-[var(--aui-ease)] motion-reduce:transition-none " + (cut && !trouble?.told ? "grid-rows-[1fr]" : "invisible grid-rows-[0fr]")}>
         <div className="min-h-0 overflow-hidden">
           <div className="flex h-8 items-center border-b border-[var(--border)] bg-[var(--surface-l2)] px-4 text-xs">{cut}</div>
         </div>

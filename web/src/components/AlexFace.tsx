@@ -35,25 +35,29 @@ export const DRAWN: Record<string, ReactNode> = {
   ),
 };
 
-/** Alex 的头像：没换过是名字的头一个字。 */
-export function AlexFace({ name, face, size = 22, round }: { name: string; face: string; size?: number; round?: boolean }) {
+/** 新界面里的那个 A，照原型画。 */
+const A = "M12 3.6 19.4 20h-3.5l-1.55-3.6H9.65L8.1 20H4.6L12 3.6Zm0 6.05L10.75 13.6h2.5L12 9.65Z";
+
+/** Alex 的头像：没换过是名字的头一个字。tile 是新界面里深色底的那种。 */
+export function AlexFace({ name, face, size = 22, round, tile }: { name: string; face: string; size?: number; round?: boolean; tile?: boolean }) {
   const shape = round ? "rounded-full" : "rounded-[27%]";
   if (face.startsWith("data:image/")) {
     return <img src={face} alt="" data-alex-face="picture" style={{ width: size, height: size }} className={`shrink-0 object-cover ${shape}`} />;
   }
+  const letter = Array.from(name)[0]?.toUpperCase();
   return (
     <span
       aria-hidden="true"
       data-alex-face={DRAWN[face] ? face : "letter"}
       style={{ width: size, height: size, fontSize: size * 0.52 }}
-      className={`inline-flex shrink-0 items-center justify-center border border-[var(--border-strong)] bg-[var(--card)] font-semibold leading-none text-[var(--ink)] ${shape}`}
+      className={`inline-flex shrink-0 items-center justify-center border font-semibold leading-none ${tile ? "border-white/15 bg-[#25272e] text-white" : "border-[var(--border-strong)] bg-[var(--card)] text-[var(--ink)]"} ${shape}`}
     >
       {DRAWN[face] ? (
         <svg viewBox="0 0 24 24" width={size * 0.8} height={size * 0.8} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round">
           {DRAWN[face]}
         </svg>
       ) : (
-        Array.from(name)[0]?.toUpperCase()
+        tile && letter === "A" ? <svg viewBox="0 0 24 24" width="64%" height="64%" fill="currentColor"><path d={A} /></svg> : letter
       )}
     </span>
   );

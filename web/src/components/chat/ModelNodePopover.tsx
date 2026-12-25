@@ -66,26 +66,8 @@ function EffortSignalBars({ effort }: { effort?: string }) {
   );
 }
 
-/** Unified quiet ghost trigger for node, tier, harness, model, and effort (Codex composer style). */
-export function ModelNodePopover({
-  tiers,
-  nodes,
-  selectedTierId,
-  onTierChange,
-  override,
-  onOverrideChange,
-  now,
-  disabled = false,
-  onOpenChange,
-}: Props) {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-
-  const setPopOpen = (next: boolean) => {
-    setOpen(next);
-    onOpenChange?.(next);
-  };
-
+/** Which program, device and model the next sentence goes to, with what the owner picked and what the tier picks for the rest. */
+export function useRunner({ tiers, nodes, selectedTierId, override, now }: Pick<Props, "tiers" | "nodes" | "selectedTierId" | "override" | "now">) {
   const defaultTier = tiers.find((tier) => tier.is_default) ?? tiers[0];
   const activeTier = tiers.find((tier) => tier.id === selectedTierId) ?? defaultTier;
   // Mirror the Hub's override policy. Another harness's first-choice
@@ -114,10 +96,6 @@ export function ModelNodePopover({
     effort: override.effort || tierAvail?.activeCandidate?.effort || "",
   };
   const { node: effectiveNode = "auto", harness: effectiveHarness, model: effectiveModel } = next;
-  const choose = (part: Partial<ComposerOverride>) => onOverrideChange({ ...override, ...part });
-  /** Picking what a setting would be anyway changes nothing. */
-  const unless = (picked: string, was: string) => (picked === was ? "" : picked);
-
   const shortModelLabel = effectiveModel && effectiveModel !== "default"
     ? effectiveModel
     : HARNESS_DISPLAY[effectiveHarness]?.label || harnessDisplayName(effectiveHarness);
@@ -130,6 +108,34 @@ export function ModelNodePopover({
   const defaultModel = catalog?.default_model || "CLI";
   const efforts = effortsForSelection(catalog, effectiveModel);
   const effectiveEffort = efforts.includes(next.effort) ? next.effort : "";
+  return { activeTier, isOverridden, onlineNodes, harnesses, effectiveNode, effectiveHarness, effectiveModel, shortModelLabel, runner, catalog, defaultModel, efforts, effectiveEffort };
+}
+
+/** Unified quiet ghost trigger for node, tier, harness, model, and effort (Codex composer style). */
+export function ModelNodePopover({
+  tiers,
+  nodes,
+  selectedTierId,
+  onTierChange,
+  override,
+  onOverrideChange,
+  now,
+  disabled = false,
+  onOpenChange,
+}: Props) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const setPopOpen = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
+
+  const { activeTier, isOverridden, onlineNodes, harnesses, effectiveNode, effectiveHarness, effectiveModel, shortModelLabel, runner, catalog, defaultModel, efforts, effectiveEffort } =
+    useRunner({ tiers, nodes, selectedTierId, override, now });
+  const choose = (part: Partial<ComposerOverride>) => onOverrideChange({ ...override, ...part });
+  /** Picking what a setting would be anyway changes nothing. */
+  const unless = (picked: string, was: string) => (picked === was ? "" : picked);
 
   return (
     <div className="relative min-w-0">

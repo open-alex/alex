@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
-import { answers, enter, openBar } from "./home.js";
+import { answers, enter, fresh, goes, openBar } from "./home.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const tab = (p, name) => p.getByRole("tab", { name });
@@ -35,7 +35,7 @@ function addTalk(page, hubHome, lines) {
 async function searchFor(page, words) {
   if (page.viewportSize().width === 390) {
     await button(page, "更多页面").click();
-    await button(page, "搜索").click();
+    await button(page.locator(".ui-popc"), "搜索").click();
   } else await page.keyboard.press("Control+k");
   await page.getByPlaceholder(/搜索历史消息/).fill(words);
 }
@@ -54,7 +54,8 @@ test("总台查询进度只留一条问答，不开任务也不调用模型，�
   expect(record.session ?? null).toBeNull();
   expect((await (await request.get("/api/v1/missions")).json()).missions ?? []).toHaveLength(0);
   expect((await (await request.get("/api/v1/status")).json()).telemetry.event_count).toBe(0);
-  await button(page, "自动接上").click();
+  await expect(goes(page)).toHaveText("自动归类");
+  await fresh(page);
   await input(page).fill("验证权限 [FAKE:APPROVAL]");
   await button(page, "发送").click();
   await enter(page, "验证权限");
@@ -63,7 +64,7 @@ test("总台查询进度只留一条问答，不开任务也不调用模型，�
   await page.goto("/");
   await openBar(page);
   await expect(page.getByText(/git push origin main/).first()).toBeVisible();
-  await button(page, "拒绝").click();
+  await button(page.locator("[data-approval-row]"), "拒绝").click();
   await expect(button(page, "拒绝")).toHaveCount(0);
   await page.goto(url);
   await expect(page.getByText(/Action denied by operator/)).toBeVisible();
@@ -305,7 +306,7 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
   await button(page, "更多页面").click();
   await page.locator(".ui-popc").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   await capture(page, "mobile-more");
-  await button(page, "搜索").click();
+  await button(page.locator(".ui-popc"), "搜索").click();
   await expect(page.getByPlaceholder(/搜索历史消息/)).toBeFocused();
   await capture(page, "mobile-search");
   await page.getByPlaceholder(/搜索历史消息/).fill("渠道");

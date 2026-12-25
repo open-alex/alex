@@ -25,8 +25,6 @@ interface Props {
   placeholder: string;
   /** 现在说不了：在终端里，或者对话没读到。 */
   shut?: boolean;
-  /** 没送到的话列在框上面。首页把它们排在对话里，这里就不列。 */
-  listsLost?: boolean;
   /** 没送到的现在也不能再发。 */
   stuck?: boolean;
   permission: {
@@ -52,8 +50,6 @@ interface Props {
   stop?: { settling: boolean; onStop: () => void };
   /** 框上面、没送到的话前面。 */
   above?: ReactNode;
-  /** 那一排按钮的第一个。 */
-  lead?: ReactNode;
   /** 停止和发送的左边。 */
   gauge?: (onOpenChange: (open: boolean) => void) => ReactNode;
   /** 框里最下面的一句。 */
@@ -66,23 +62,12 @@ interface Props {
 
 const round = "inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] transition-transform hover:opacity-90 active:scale-95 disabled:opacity-35";
 
-/** 首页和对话页是同一个输入框。这句话发去哪儿、怎么发，由页面定。 */
-export function Composer({
-  id, onSend, sendLabel = t`发送消息`, placeholder, shut = false, listsLost = true, stuck = false, permission, session, sessionNode, workDir, inCopy = false,
-  offer, onOfferDone, stop, above, lead, gauge, note, problem, foot, inputRef,
-}: Props) {
+/** 一个输入框里写着什么、选着什么，照现在的选法会交给谁。样子由各页自己画。 */
+export function useComposer({ id, permission, session, sessionNode, problem }: Pick<Props, "id" | "permission" | "session" | "sessionNode" | "problem">) {
   const [text, setText] = useTextDraft(id);
   const files = useAttachments(id);
   const { choice, choose, override } = useChoice(id);
   const lost = useSent(id);
-  const [tall, setTall] = useState(false);
-  const [warned, setWarned] = useState(false);
-  const [popovers, setPopovers] = useState(0);
-  const picker = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    setTall(false);
-    setWarned(false);
-  }, [id]);
 
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
   const tiers = useQuery({ queryKey: ["tiers"], queryFn: api.tiers }).data?.tiers ?? [];
@@ -105,6 +90,24 @@ export function Composer({
   const device = sessionNode || override.node;
   const written = text.trim().length > 0 || files.assetIds.length > 0;
   const wrong = problem ?? (lost.box && notSent(lost.box));
+  return { text, setText, files, choice, choose, override, lost, nodes, usable, tierId, picked, mode, actual, stays, now, runs, willHandoff, cwd, device, written, wrong };
+}
+
+/** 对话页的输入框，首页的是 home/HomeComposer，两边用的是同一份 useComposer。这句话发去哪儿、怎么发，由页面定。 */
+export function Composer({
+  id, onSend, sendLabel = t`发送消息`, placeholder, shut = false, stuck = false, permission, session, sessionNode, workDir, inCopy = false,
+  offer, onOfferDone, stop, above, gauge, note, problem, foot, inputRef,
+}: Props) {
+  const { text, setText, files, choice, choose, override, lost, nodes, usable, tierId, picked, mode, actual, stays, now, runs, willHandoff, cwd, device, written, wrong } =
+    useComposer({ id, permission, session, sessionNode, problem });
+  const [tall, setTall] = useState(false);
+  const [warned, setWarned] = useState(false);
+  const [popovers, setPopovers] = useState(0);
+  const picker = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    setTall(false);
+    setWarned(false);
+  }, [id]);
   const opened = (open: boolean) => setPopovers((n) => Math.max(0, n + (open ? 1 : -1)));
 
   return (
@@ -115,7 +118,7 @@ export function Composer({
           <BypassRiskBanner once={permission.once} onReset={() => choose({ permission: undefined })} onDismiss={() => setWarned(true)} />
         )}
         {above}
-        {listsLost && <Unheard lost={lost.others} slowly again={stuck ? undefined : onSend} />}
+        <Unheard lost={lost.others} slowly again={stuck ? undefined : onSend} />
         <div className="alex-composer-card flex flex-col gap-2 rounded-[14px] bg-[var(--card)] px-3 pb-2 pt-2.5" data-bypass={mode === "bypass" ? "true" : undefined}>
           {offer && offer.harness !== runs.harness && (
             <OfferedExecutor
@@ -184,7 +187,6 @@ export function Composer({
                   <Plus className="size-4" strokeWidth={1.75} />
                 </button>
               </Tooltip>
-              {lead}
               <ModelNodePopover
                 tiers={usable}
                 nodes={nodes}

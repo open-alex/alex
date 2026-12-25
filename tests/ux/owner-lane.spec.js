@@ -1,5 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
-import { bar, count, openBar, place } from "./home.js";
+import { count, mine, openBar, place, tally } from "./home.js";
 
 // 首页、导航、进度页和对话列表说的是同一份“等你”。
 // 名字带“约定的数据”的拦下 /progress 给定内容，只看网页怎么显示。其余走真实 Hub，归到哪一栏由服务端定。
@@ -49,7 +49,7 @@ async function agree(page, width, names) {
     for (const name of names) await expect(list.filter({ hasText: name })).toHaveCount(1);
   };
   await page.goto("/");
-  await expect(count(page, "owner")).toHaveText("等你 " + n);
+  await expect(count(page, "owner")).toHaveText(tally("等你", n));
   await openBar(page);
   await same(homeCards(page));
   await expect(page.locator("[data-owner-count]:visible")).toHaveText(n);
@@ -106,6 +106,21 @@ for (const width of [1440, 390])
       await agree(page, width, ["推送发布分支", "同步账单", "整理发布说明"]);
     });
 
+    test(width + "px 出错停下的一件，在首页的「等你」里就能接着做，送回原来那条对话", async ({ page, request }) => {
+      const broke = await send(request, "同步账单 [FAKE:503]");
+      await settled(request, broke, "failed");
+      await page.goto("/");
+      await openBar(page);
+      const row = homeCards(page).filter({ hasText: "同步账单" });
+      await expect(button(row, "知道了")).toBeVisible();
+      await capture(page, "go-on");
+      await button(row, "接着做").click();
+      await expect(mine(page)).toContainText("继续");
+      await expect(place(page)).toContainText("同步账单");
+      await settled(request, broke, "completed");
+      await expect(count(page, "owner").filter({ hasText: /\d/ })).toHaveCount(0);
+    });
+
     test(width + "px 在进度页看到命令直接批准，设备照做", async ({ page, request }) => {
       const thread = await send(request, "推送发布分支 [FAKE:APPROVAL]");
       await page.goto("/progress");
@@ -129,12 +144,12 @@ for (const width of [1440, 390])
         ],
       }));
       await page.goto("/");
-      await expect(bar(page)).toContainText("跑一遍全部测试 · 12 分钟 · 运行 go test ./...");
+      await expect(count(page, "doing")).toHaveText(tally("正在做", 2));
       await openBar(page);
       const recent = (text) => page.locator("[data-doing-card] article").filter({ hasText: text });
-      await expect(recent("跑一遍全部测试")).toContainText("12 分钟 · 运行 go test ./...");
+      await expect(recent("跑一遍全部测试")).toContainText(/运行 go test .\/\.\.\.\s*12:\d\d/);
       await expect(recent("生成月报")).toContainText("排队中，第 1 个");
-      await expect(recent("生成月报")).not.toContainText(/小时|分钟/);
+      await expect(recent("生成月报")).not.toContainText(/小时|分钟|\d:\d\d/);
       await recent("跑一遍全部测试").scrollIntoViewIfNeeded();
       await fits(page);
       await capture(page, "pace-home");
@@ -219,7 +234,7 @@ for (const width of [1440, 390])
       await expect(place(page, "同步账单")).toBeVisible();
       await expect(count(page, "owner")).toHaveCount(0);
       await send(request, "再同步一次 [FAKE:503]", { thread_id: thread });
-      await expect(count(page, "owner")).toHaveText("等你 1");
+      await expect(count(page, "owner")).toHaveText(tally("等你", 1));
       await openBar(page);
       await expect(mine).toContainText("没做完");
       await page.goto("/progress");

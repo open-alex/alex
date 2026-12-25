@@ -41,6 +41,13 @@ function hitDate(iso: string): string {
   });
 }
 
+/** 别处的搜索按钮打开的也是这一个，由 Shell 接上。 */
+export let openPalette = () => {};
+export const paletteOpens = (open: () => void) => {
+  openPalette = open;
+  return () => { openPalette = () => {}; };
+};
+
 export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSidebar, dark }: Props) {
   const [query, setQuery] = useState("");
   const [, navigate] = useLocation();

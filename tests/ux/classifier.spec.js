@@ -1,6 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
-import { anew, answers, count, enter, mine } from "./home.js";
+import { anew, answers, count, enter, goesTo, mine } from "./home.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const box = (page) => page.locator("main textarea:visible");
@@ -66,7 +66,7 @@ for (const width of [390, 1440]) {
     await capture(page, "after-reload");
     await page.keyboard.press("Escape");
     await page.goto("/");
-    await expect(page.locator("[data-auto-route-toggle]")).toHaveText("自动接上");
+    await goesTo(page, "自动归类");
     await expect(page.locator("main")).not.toContainText(/my-local-model|缓存/);
   });
 }
@@ -155,7 +155,7 @@ for (const entry of ["local", "domain"]) {
       await expect(count(page, "owner")).toHaveCount(0); // 没有事在等他，也没有在做的
       await expect(count(page, "doing")).toHaveCount(0);
       await expect(page.locator("main")).not.toContainText(/test-model|缓存|工具审批|Trigger/);
-      await expect(page.locator("[data-auto-route-toggle]")).toHaveText("自动接上");
+      await expect(page.locator("[data-auto-route-toggle]")).toHaveText("自动归类");
       await capture(page, "stopped");
       await page.goto(work);
       await expect(button(page, "中断执行")).toHaveCount(0);

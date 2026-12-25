@@ -1,16 +1,16 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import { ArrowDown, ArrowUp } from "lucide-react";
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type Ref, type RefObject } from "react";
 import type { TimelineAway, TimelineRow } from "@/api/client";
-import { Spinner } from "@/components/affect/spinner-clean";
+import { Icon } from "@/components/look/Icon";
+import { usePhone } from "@/components/look/Look";
 import { Reading } from "@/components/Unread";
-import { reducedMotion } from "@/lib/motion";
+import type { Quoted } from "@/lib/choice";
 import { AnswerRow } from "./AnswerRow";
 import { AwayLine, awayWords } from "./AwayLine";
 import { DoingRow } from "./DoingRow";
 import { left } from "./left";
-import { SaidRow } from "./SaidRow";
+import { SaidRow, Stopped } from "./SaidRow";
 import { usePlace } from "./usePlace";
 import { useSeeing, type useTimeline } from "./useTimeline";
 
@@ -21,7 +21,8 @@ function dayName(at: string) {
   const today = new Date();
   if (day.toDateString() === today.toDateString()) return t`今天`;
   if (day.toDateString() === new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1).toDateString()) return t`昨天`;
-  return day.toLocaleDateString(locale, { month: "long", day: "numeric", weekday: "short", ...(day.getFullYear() !== today.getFullYear() && { year: "numeric" }) });
+  const date = day.toLocaleDateString(locale, { month: "long", day: "numeric", ...(day.getFullYear() !== today.getFullYear() && { year: "numeric" }) });
+  return `${date} ${day.toLocaleDateString(locale, { weekday: "short" })}`;
 }
 
 /** 哪一轮的话和结果对得上。 */
@@ -43,6 +44,8 @@ function pairUp(rows: TimelineRow[]) {
 }
 
 const SPOKE = 60_000;
+/** 气泡的底色由它算出来，见 styles/look。 */
+export const tint = { "--companion-tint": "#eceff5", "--companion-tint-2": "#515b6e" } as CSSProperties;
 
 export interface TimelineHandle {
   /** 他刚说了一句，不管正翻到哪儿，都回到最下面。 */
@@ -50,11 +53,14 @@ export interface TimelineHandle {
 }
 
 /** 一条线：他在网页、域名、飞书说的话，和它们的回答，从早到晚。 */
-export function Timeline({ line, onPutBack, onGoOn, onOwner, children, blank, handle }: {
+export function Timeline({ line, onPutBack, onGoOn, onOwner, onQuote, notices, children, blank, handle }: {
   line: ReturnType<typeof useTimeline>;
   onPutBack: (row: TimelineRow) => void;
   onGoOn: (thread: string) => void;
   onOwner: () => void;
+  onQuote: (it: Quoted) => void;
+  /** 线上面的几条提示。 */
+  notices?: ReactNode;
   /** 排在最后的：正在交出去的话、没听准的反问、打招呼。 */
   children: ReactNode;
   /** 一句都没有的时候。 */
@@ -92,15 +98,15 @@ export function Timeline({ line, onPutBack, onGoOn, onOwner, children, blank, ha
     if (resting && !due) trim();
   }, [resting, due, trim]);
 
-  // 打开以后才来的那几行淡进来。他自己在这儿说的，气泡早就在那儿了；看着写出来的也早就在那儿了。
-  const known = useRef<Map<string, { came: boolean; fades: boolean }>>(undefined);
+  // 打开以后才来的那几行慢慢出来。他自己在这儿说的，气泡早就在那儿了；看着写出来的也早就在那儿了。
+  const known = useRef<Map<string, { came: boolean; fresh: boolean }>>(undefined);
   if (query.data) {
     const was = known.current;
-    const now = (known.current ??= new Map<string, { came: boolean; fades: boolean }>());
+    const now = (known.current ??= new Map<string, { came: boolean; fresh: boolean }>());
     const last = Math.max(-1, ...rows.flatMap((r, i) => (was?.has(r.id) ? [i] : [])));
     rows.forEach((r, i) => {
       const came = !!was && i > last;
-      if (!now.has(r.id)) now.set(r.id, { came, fades: came && !left.opened.get(r.turn ?? r.id) && (r.kind !== "said" || r.from?.entry === "feishu") });
+      if (!now.has(r.id)) now.set(r.id, { came, fresh: came && !left.opened.get(r.turn ?? r.id) && (r.kind !== "said" || r.from?.entry === "feishu") });
     });
   }
   left.read ??= newestId;
@@ -110,75 +116,106 @@ export function Timeline({ line, onPutBack, onGoOn, onOwner, children, blank, ha
     if (!below.current) left.read = newestId;
   });
 
+  const all = useRef(rows);
+  all.current = rows;
+  /** 回到那一句，亮一下。引用没做完的那一轮时，记的是断之前写的那一条。 */
   const toAsked = useCallback((id: string) => {
-    const found = toLine(id, 96, true);
-    if (found && !reducedMotion()) found.animate([{ backgroundColor: "var(--fill-strong)" }, { backgroundColor: "transparent" }], { duration: 1400, delay: 200, easing: "ease-out" });
-    return !!found;
+    const at = all.current.find((r) => r.id === id || r.wrote === id);
+    const found = at && toLine(at.id, "middle", true);
+    if (!found) return false;
+    found.classList.add("is-highlighted");
+    window.setTimeout(() => found.classList.remove("is-highlighted"), 1700);
+    return true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const days: { day: string; at: string; rows: { row: TimelineRow; before?: TimelineRow }[] }[] = [];
-  rows.forEach((row, i) => {
-    if (days.at(-1)?.day !== dayOf(row.at)) days.push({ day: dayOf(row.at), at: row.at, rows: [] });
-    days.at(-1)!.rows.push({ row, before: rows[i - 1] });
-  });
+  const phone = usePhone();
+  /** 手机上没有悬停，点一下气泡才出来引用、复制那几样。 */
+  const reveal = (e: MouseEvent) => {
+    const on = e.target as Element, bubble = on.closest(".companion-msg-user-bubble, .companion-msg-bubble");
+    if (!phone || !bubble || on.closest("a, button, summary, input")) return;
+    const row = bubble.closest<HTMLElement>(".companion-vrow")!, shown = row.dataset.shown;
+    for (const el of flow.current!.querySelectorAll<HTMLElement>("[data-shown]")) delete el.dataset.shown;
+    if (!shown) row.dataset.shown = "true";
+  };
 
+  const { day, onHand } = useFloatingDay(pane, place.gap);
+  const none = !!blank && !!query.data && !rows.length;
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="companion-stream-host">
+      {notices}
+      <div className="companion-talk-capsule hm-date" data-on={!!day.on} aria-hidden="true"><span>{day.name}</span></div>
       {hint && (
-        <button type="button" data-away-hint onClick={toAway}
-          className="alex-float-down alex-fade-in absolute top-10 left-1/2 z-10 inline-flex h-8 max-w-[86%] -translate-x-1/2 items-center gap-1.5 rounded-full bg-[var(--card)] pr-2.5 pl-3 text-[12px] font-medium tabular-nums text-[var(--ink-2)] transition-colors hover:text-[var(--ink)] pointer-coarse:h-10">
-          <span className="min-w-0 truncate">{awayWords(away!)}</span>
-          {hint === "up" ? <ArrowUp className="size-4 shrink-0" strokeWidth={1.75} /> : <ArrowDown className="size-4 shrink-0" strokeWidth={1.75} />}
+        <button type="button" data-away-hint className="companion-talk-capsule hm-hint" onClick={toAway}>
+          <span className="ell">{awayWords(away!)}</span><Icon name={hint} className="xs" />
         </button>
       )}
-      <div ref={pane} data-timeline onScroll={place.onScroll} onClickCapture={(e) => {
-        const at = (e.target as Element).closest("[aria-expanded], summary");
-        if (at) place.hold(at);
-      }}
-        className="flex-1 overflow-x-hidden overflow-y-auto px-5 [overflow-anchor:none] max-md:px-3.5">
-        <div ref={flow} className="mx-auto flex min-h-full max-w-[740px] flex-col gap-5 pt-5 pb-7 max-md:pt-4">
-          {hasNextPage && <div className="flex h-6 items-center justify-center"><Spinner size={14} /></div>}
-          {!query.data ? <div className="m-auto"><Reading of={query} /></div> : rows.length === 0 && blank}
-          {days.map(({ day, at, rows: list }, i) => (
-            <section key={day + days.slice(i + 1).filter((d) => d.day === day).length} aria-label={dayName(at)} className="flex min-w-0 flex-col gap-5">
-              {(days.length > 1 || day !== new Date().toDateString()) && (
-                <div data-day className={"pointer-events-none z-[5] flex justify-center " + (i < days.length - 1 ? "sticky top-2" : "")}>
-                  <span className="rounded-full border border-[var(--hairline)] bg-[var(--surface)] px-2.5 py-0.5 text-[11.5px] tabular-nums text-[var(--ink-3)]">{dayName(at)}</span>
-                </div>
-              )}
-              {/* 平着排，各有各的 key：他补了一句，正在写的那一行换到下面，还是原来那一行。 */}
-              {list.flatMap(({ row, before }) => {
-                const turn = row.turn ?? row.id;
-                const { came, fades } = known.current!.get(row.id)!;
-                // 他刚说的那句，回答一来就是全的，不用再点一下。
-                const watched = left.opened.get(turn) ?? (came && !!row.more && !!row.to?.some((s) => s.id === lastSaid));
-                const goes = row.kind === "said" && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? row.id) === row.id;
-                return [
-                  row.id === awayAt && <div key="away" data-line="away"><AwayLine away={away!} /></div>,
-                  <div key={row.id} data-line={row.id} data-part={row.kind === "said" ? undefined : turn} className={"min-w-0 rounded-lg " + (fades ? "alex-fade-in" : "")}>
-                    {row.kind === "said"
-                      ? <SaidRow row={row} latest={latest.get(row.thread.id) === row.id} stopped={row.state === "stopped" && (!!row.note || !settled.has(turn))} onPutBack={onPutBack} />
-                      : <AnswerRow row={row} watched={watched} onAsked={toAsked} onGoOn={onGoOn}
-                          follows={row.id !== awayAt && (row.to?.length ?? 0) <= 1 && before?.kind === "said" && before.turn === row.turn} />}
-                  </div>,
-                  goes && <div key={"doing " + turn} data-line={"doing " + turn} data-part={turn} data-writing=""><DoingRow row={row} first={first.get(turn) ?? row.id} latest={row.id === lastSaid} onOwner={onOwner} /></div>,
-                ];
-              })}
-            </section>
-          ))}
-          {children}
+      <div className="companion-stream-wrap" data-backdrop="none" data-scroll-top={place.above} data-scroll-bottom={more} style={tint}>
+        <div ref={pane} data-timeline className={"companion-stream-scroll" + (none ? " is-empty" : "")} tabIndex={0} role="region" aria-label={t`对话记录`}
+          onScroll={() => place.onScroll() && onHand()} onClick={reveal} onClickCapture={(e) => {
+            const at = (e.target as Element).closest("[aria-expanded], summary");
+            if (at) place.hold(at);
+          }}>
+          <div ref={flow} className={"companion-stream-inner" + (none ? " is-empty" : "")}>
+            {!query.data ? <div className="hm-blank"><Reading of={query} /></div> : none && blank}
+            {rows.length > 0 && (
+              <div className="companion-stream-pager" data-state={hasNextPage ? "loading" : "end"}>
+                <div className="companion-stream-pager-rail"><span className="companion-stream-pager-pill" aria-busy={hasNextPage || undefined}>{hasNextPage ? t`正在取更早的` : t`最早的一句`}</span></div>
+              </div>
+            )}
+            {/* 平着排，各有各的 key：他补了一句，正在写的那一行换到下面，还是原来那一行。 */}
+            {rows.flatMap((row, i) => {
+              const { id, kind, turn = id, thread } = row;
+              const before = rows[i - 1], after = rows[i + 1], said = kind === "said", told = kind === "news" || kind === "receipt";
+              const { came, fresh } = known.current!.get(id)!;
+              // 他刚说的那句，回答一来就是全的，不用再点一下。
+              const watched = left.opened.get(turn) ?? (came && !!row.more && !!row.to?.some((s) => s.id === lastSaid));
+              const goes = said && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? id) === id;
+              const newDay = !before || dayOf(before.at) !== dayOf(row.at);
+              return [
+                newDay && <div key={"day " + id} className="companion-vrow is-date" data-day={dayName(row.at)}><div className="companion-date-marker">{dayName(row.at)}</div></div>,
+                id === awayAt && <div key="away" data-line="away" data-away className="companion-vrow hm-away"><AwayLine away={away!} /></div>,
+                <div key={id} data-line={id} data-part={said ? undefined : turn} className="companion-vrow" data-fresh={fresh || undefined}
+                  data-mine={said ? id : undefined} data-state={said ? row.state : undefined}
+                  data-answer={said || told ? undefined : id} data-kind={said ? undefined : kind} data-alex-news={kind === "news" ? "" : undefined} data-owner-receipt={kind === "receipt" ? "" : undefined}>
+                  {said
+                    ? <SaidRow row={row} latest={latest.get(thread.id) === id} answered={!!after && after.kind !== "said" && after.turn === row.turn} onPutBack={onPutBack} onQuote={onQuote} onAsked={toAsked} />
+                    : <AnswerRow row={row} watched={watched} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote}
+                        follows={id !== awayAt && (row.to?.length ?? 0) <= 1 && before?.kind === "said" && before.turn === row.turn} />}
+                </div>,
+                said && row.state === "stopped" && (!!row.note || !settled.has(turn)) && <div key={"stopped " + id} className="companion-vrow"><Stopped row={row} onGoOn={onGoOn} /></div>,
+                goes && <div key={"doing " + turn} data-line={"doing " + turn} data-part={turn} data-writing="" data-doing={turn} data-doing-thread={thread.id} className="companion-vrow hm-run"><DoingRow row={row} first={first.get(turn) ?? id} latest={id === lastSaid} onOwner={onOwner} /></div>,
+              ];
+            })}
+            {children}
+          </div>
+        </div>
+        <div className="jump-dock" data-visible={more}>
+          <button type="button" className={"jump-target " + (fresh > 0 ? "is-new" : "is-bare")} disabled={!more} tabIndex={more ? 0 : -1} aria-hidden={!more} onClick={() => toEnd()}
+            aria-label={fresh > 0 ? t`有 ${fresh} 条新的，滚动到最新消息` : t`滚动到最新消息`}>
+            <span className="jump"><Icon name="down" /><span className="jump-caption">{fresh > 0 ? t`${fresh} 条新的` : t`回到最新`}</span></span>
+          </button>
         </div>
       </div>
-      {more && (
-        <button type="button" onClick={() => toEnd()} aria-label={fresh > 0 ? t`有 ${fresh} 条新的，滚动到最新消息` : t`滚动到最新消息`}
-          className={"alex-float-down absolute bottom-3 left-1/2 z-10 inline-flex h-8 -translate-x-1/2 items-center justify-center gap-1.5 rounded-full bg-[var(--card)] text-[12px] font-medium text-[var(--ink-2)] transition-colors hover:text-[var(--ink)] pointer-coarse:h-10 " + (fresh > 0 ? "pl-3 pr-2.5" : "w-8 pointer-coarse:w-10")}>
-          {fresh > 0 && t`${fresh} 条新的`}
-          <ArrowDown className="size-4" strokeWidth={1.75} />
-        </button>
-      )}
     </div>
   );
+}
+
+/** 他往上翻的时候，上面浮着写翻到了哪一天，停下来就收走。 */
+function useFloatingDay(pane: RefObject<HTMLDivElement | null>, gap: () => number) {
+  const [day, setDay] = useState({ name: "", on: false });
+  const still = useRef(0);
+  useEffect(() => () => window.clearTimeout(still.current), []);
+  const onHand = () => {
+    const box = pane.current!, line = box.getBoundingClientRect().top + 40 + (parseFloat(getComputedStyle(box).scrollPaddingTop) || 0);
+    window.clearTimeout(still.current);
+    const off = () => setDay((was) => (was.on ? { ...was, on: false } : was));
+    if (gap() <= 500 || box.scrollTop <= 40) return off();
+    const name = [...box.querySelectorAll<HTMLElement>("[data-day]")].filter((el) => el.getBoundingClientRect().top <= line).at(-1)?.dataset.day;
+    setDay((was) => (!name ? { ...was, on: false } : was.on && was.name === name ? was : { name, on: true }));
+    still.current = window.setTimeout(off, 1100);
+  };
+  return { day, onHand };
 }
 
 /** 你离开的那一行。回来第一眼停在那里；他正翻着看别处，或者一来就说了话，就只写一条，点了才过去。 */

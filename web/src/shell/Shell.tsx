@@ -35,7 +35,7 @@ import { Separator } from "@/components/affect/separator-clean";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { setTheme, useDark } from "@/lib/appearance";
 import { RemoteAccess } from "./RemoteAccess";
-import { CommandPalette } from "./CommandPalette";
+import { CommandPalette, paletteOpens } from "./CommandPalette";
 
 const NAV_WORK = [
   { href: "/", label: t`总台`, icon: LayoutGrid },
@@ -159,6 +159,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [pathname, navigate] = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  useEffect(() => paletteOpens(() => setPaletteOpen(true)), []);
   const [moreOpen, setMoreOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const dark = useDark();
@@ -493,7 +494,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       {/* Main seamless full-bleed workspace (zero margin/radius/border/shadow) */}
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--surface)] pb-14 md:pb-0">
-        <RemoteAccess trouble={lost ? { lost, readAt: statusQ.dataUpdatedAt } : stale ? { lost, readAt: progress.dataUpdatedAt } : undefined} />
+        <RemoteAccess trouble={lost ? { lost, readAt: statusQ.dataUpdatedAt, told: pathname === "/" } : stale ? { lost, readAt: progress.dataUpdatedAt } : undefined} />
         {children}
       </main>
 

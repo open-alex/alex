@@ -1,5 +1,6 @@
-/* The look sits below the utilities, so that a class written on an element still wins. */
-@layer theme, base, components, look, utilities;
+/* The look sits below the components and the utilities: a code block keeps its own padding, and a class written on an
+   element still wins. The same order stands in index.html, where it comes first. */
+@layer properties, theme, base, look, components, utilities;
 @import "tailwindcss";
 @import "./styles/tokens.css";
 @import "./styles/look/wide.css";

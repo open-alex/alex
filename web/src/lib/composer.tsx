@@ -133,7 +133,7 @@ export const writeChoice = (id: string, choice: Choice) => writeDraft(CHOICE + i
 
 /** 按下以后又动过的那几项。 */
 const changed = (was: Choice | undefined, now: Choice) =>
-  Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== was?.[k as keyof Choice])) as Choice;
+  Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was?.[k as keyof Choice]))) as Choice;
 
 export function readSent(id: string): Sent[] {
   let all = sent.get(id);
