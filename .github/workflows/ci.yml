@@ -49,14 +49,14 @@ jobs:
           curl -fsS http://127.0.0.1:19740/ | grep -F '<title>Alex</title>'
 
   # internal/hub takes several times as long as all other packages together, so it has
-  # two machines of its own. The regression runs the same script.
+  # four machines of its own. The regression runs the same script.
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        part: [hub 1/2, hub 2/2, rest]
+        part: [hub 1/4, hub 2/4, hub 3/4, hub 4/4, rest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

@@ -226,7 +226,7 @@ func TestPutBackPastAnotherRepository(t *testing.T) {
 func TestPutBackOfANameInOtherLetters(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "darwin" {
-		t.Skip("names differ by case")
+		t.Skip("only on darwin: elsewhere they are two files")
 	}
 	const other, whole = "mv README.md readme.md; ", "mv Docs docs; echo n > docs/new; "
 	for name, c := range map[string]struct {
@@ -424,7 +424,7 @@ func TestATurnThatOnlyLooksKeepsTheCopy(t *testing.T) {
 // room again it goes.
 func TestPutBackOnAFullDisk(t *testing.T) {
 	if runtime.GOOS != "darwin" {
-		t.Skip("needs a small disk")
+		t.Skip("only on darwin: needs a small disk")
 	}
 	t.Parallel()
 	r, _, _ := newCopyRig(t)

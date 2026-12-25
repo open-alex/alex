@@ -16,6 +16,13 @@ const post = async (request, path, data) => {
 const send = async (request, prompt, more) => (await post(request, "chat/send", { prompt, harness: "fake", ...more })).thread_id;
 const progress = async (request) => (await request.get("/api/v1/progress", { headers })).json();
 const waiting = async (request) => (await progress(request)).owner.map((i) => i.title[0]).sort().join("");
+/** 一件件来问批准。前一件问出来了才说下一句，先后才不看哪台设备快。 */
+const asks = async (request, names) => {
+  for (const name of names) {
+    await send(request, name + "：推送发布分支 [FAKE:APPROVAL]");
+    await expect.poll(() => waiting(request)).toContain(name);
+  }
+};
 const fail = async (request, title) => {
   const id = await send(request, title + " [FAKE:503]");
   await expect.poll(async () => (await (await request.get("/api/v1/threads/" + id)).json()).thread.Status).toBe("failed");
@@ -133,7 +140,7 @@ for (const [path, width] of [["/", 1440], ["/progress", 1440], ["/", 390], ["/pr
 
     test(where + "的批准先来的在上，连点几下只办一件，处理完的留在原地，收走时下一条先不收点击", async ({ page, request }) => {
       test.setTimeout(60_000);
-      for (const name of "甲乙丙") await send(request, name + "：推送发布分支 [FAKE:APPROVAL]");
+      await asks(request, "甲乙丙");
       await expect.poll(() => waiting(request)).toHaveLength(3);
       await page.goto(path);
       await expect(rows(page)).toHaveCount(3);
@@ -300,7 +307,7 @@ for (const [path, width] of [["/progress", 1440], ["/progress", 390], ["/", 390]
     const bottom = (page) => page.locator(".overflow-y-auto").filter({ has: rows(page).first() }).last();
 
     test(where + "滚到底时最后一条在别处批掉，顶到手指下面的那条先不收点击", async ({ page, request }) => {
-      for (const name of "甲乙丙丁") await send(request, name + "：推送发布分支 [FAKE:APPROVAL]");
+      await asks(request, "甲乙丙丁");
       await page.goto(path);
       await expect(rows(page)).toHaveCount(4);
       // 批掉的那件后来做完了，会列到下面去；只留“等你”，页面才正好短一行。
@@ -326,7 +333,7 @@ for (const [path, width] of [["/progress", 1440], ["/progress", 390], ["/", 390]
 
     if (path === "/progress")
       test(where + "滚到底时下面的几栏没了，接着又来一件，挪了位置的那几条都先不收点击；自己滚的不算", async ({ page, request }) => {
-        for (const name of "甲乙丙") await send(request, name + "：推送发布分支 [FAKE:APPROVAL]");
+        await asks(request, "甲乙丙");
         await expect.poll(() => waiting(request)).toHaveLength(3);
         // 先看不到丙；第一步下面几栏没了，第二步读到丙。
         const doing = [1, 2, 3].map((n) => made(n, { phase: "running", detail: "正在执行" }));
@@ -983,7 +990,7 @@ for (const width of [1440, 390])
     });
 
     test(width + "px 切走的时候清单变了，回来先不收点击，过一会儿才按得动", async ({ page, request }) => {
-      for (const name of "甲乙丙丁") await send(request, name + "：推送发布分支 [FAKE:APPROVAL]");
+      await asks(request, "甲乙丙丁");
       await expect.poll(() => waiting(request)).toHaveLength(4);
       for (const path of ["/progress", "/"]) {
         await page.goto(path);
@@ -1028,7 +1035,7 @@ for (const width of [1440, 390])
     });
 
     test(width + "px 上面变高和按下去赶在同一刻，按到的那一条不办", async ({ page, request }) => {
-      for (const name of "甲乙丙") await send(request, name + "：推送发布分支 [FAKE:APPROVAL]");
+      await asks(request, "甲乙丙");
       await page.goto("/progress");
       const rows = page.locator("[data-approval-row]");
       await expect(rows).toHaveCount(3);
@@ -1140,7 +1147,7 @@ test.describe("域名入口", () => {
   test.use({ entry: "domain" });
 
   test("用键盘批准，焦点留在这一条，收走后到下一条，再按回车不会批准别的", async ({ page, request }) => {
-    for (const name of "甲乙") await send(request, name + "：推送发布分支 [FAKE:APPROVAL]");
+    await asks(request, "甲乙");
     await page.goto("/progress");
     const rows = page.locator("[data-approval-row]");
     await expect(rows).toHaveCount(2);
@@ -1209,7 +1216,7 @@ test.describe("域名入口", () => {
   });
 
   test("第一条收走时第二条还在办，办好以后也留在原来的位置", async ({ page, request }) => {
-    for (const name of "甲乙丙") await send(request, name + "：推送发布分支 [FAKE:APPROVAL]");
+    await asks(request, "甲乙丙");
     await page.goto("/");
     const rows = page.locator("[data-approval-row]");
     await expect(rows).toHaveCount(3);
