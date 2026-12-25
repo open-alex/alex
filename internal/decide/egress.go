@@ -189,7 +189,7 @@ func leaks(before []string, piece string, code bool) []Question {
 	}
 	if !code {
 		asked = append(asked, ask(Code, "Would the colleagues learn how the company's own software is built inside?",
-			"only what a user sees on the pages, steps to follow, business rules with their numbers (deadlines, temperatures, prices), or general knowledge and public commands that are true for any company",
+			"only what people who use the software deal with themselves: its pages, the commands they type, the files it reads or leaves for them, the results they get, steps to follow, business rules with their numbers (deadlines, temperatures, prices); or general knowledge that is true for any company",
 			"its source code, or in plain words how its program logic works, a function, table, column, index, internal address, server name, setting and its value, commit or log line"))
 	}
 	return asked
@@ -374,7 +374,7 @@ var mend = map[string]string{
 	Privacy: "提到了某个人的私事，例如联系方式、身体、家庭、钱、绩效、去留或下班后的行踪。只留工作上谁负责、谁在不在。",
 	Runtime: "提到了你自己跑在哪里、用什么账号或模型、东西存在哪，或者本人自己的电脑和网络。查到了什么可以说，怎么查的不要说。",
 	Context: "提到了本人没有在这个群里说过的安排、打算、看法，或者他在别处说的话。",
-	Code:    "讲到了程序内部，例如源码、函数、表和字段、内部地址、机器名、配置值或日志。改成使用的人看得见的现象和要做的步骤。",
+	Code:    "讲到了程序内部，例如源码、函数、表和字段、内部地址、机器名、配置值或日志。用的人自己会碰到的可以留：页面、要敲的命令、它给人留下的文件、结果、步骤和规则。",
 }
 
 // The few sentences that go out without a check. Nothing but a number can be put

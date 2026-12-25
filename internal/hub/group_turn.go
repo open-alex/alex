@@ -507,7 +507,7 @@ func groupPrefix(ctx context.Context, h *Hub, p domain.Profile, repos bool) stri
 		"不谈任何人的私事，也不替你的主人表态、约时间或转述他在别处说过的话。",
 	}
 	if !p.CodeDetails {
-		rules = append(rules, "不讲程序内部，例如源码、函数、表和字段、内部地址、配置和日志原文。只说用的人看得见的现象和要做的步骤。")
+		rules = append(rules, "不讲程序内部，例如源码、函数、表和字段、内部地址、配置和日志原文。用的人自己会碰到的照说：页面、要敲的命令、它给人留下的文件、结果、步骤和规则。")
 	}
 	if repos {
 		rules = append(rules, "你能读到几个仓库已提交的内容，只供你自己弄清楚情况。提到时说仓库里的相对位置，不说它在磁盘上的位置。")
