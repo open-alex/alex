@@ -445,3 +445,42 @@ func TestAMatterIsNotCalledByItsSchedule(t *testing.T) {
 		t.Errorf("%v", rows)
 	}
 }
+
+// While a goal goes on, each of its conversations is told by how it stands itself. Once
+// the goal is over, they all are.
+func TestLookingBackTellsTheConversationsOfAGoalApart(t *testing.T) {
+	h, mac := ownerDesk(t)
+	mid := newGoal(t, h, "登录页上线", viaDomain)
+	today := map[string]any{"from": h.now().Local().Format(time.DateOnly)}
+	for i := 1; i <= 9; i++ {
+		if code, body := tellGoal(t, h, mid, map[string]any{"instruction": fmt.Sprintf("第%d步", i), "harness": "cc"}, viaDomain); code != 200 {
+			t.Fatal(code, body)
+		}
+		if cmd := mac.dispatched(i); i == 9 {
+			mac.works(cmd, "cli-9")
+		} else if i == 2 {
+			mac.fails(cmd, domain.ErrProtocol, "exit 1")
+		} else if i == 3 {
+			mac.fails(cmd, domain.ErrRateLimit, "429")
+		} else {
+			mac.answers(cmd, "好了。")
+		}
+	}
+	chat(t, h, "随便问问", withCC(nil))
+	_, rows := looksBack(t, h, mac.dispatched(10), today)
+	goal := matter(t, rows, "登录页上线")
+	others, _ := json.Marshal(goal["same_matter"])
+	if goal["state"] != "正在做" || goal["same_matter_left_out"] == nil || strings.Contains(string(others), "正在做") || !strings.Contains(string(others), "exit 1") || strings.Count(string(others), "回答完了") != 3 || !strings.Contains(string(others), "已中断") {
+		t.Fatalf("%v %v\n%s", goal["state"], goal["same_matter_left_out"], others)
+	}
+
+	if err := h.store.UpdateMissionStatus(t.Context(), mid, domain.MissionCompleted); err != nil {
+		t.Fatal(err)
+	}
+	chat(t, h, "再问问", withCC(nil))
+	_, rows = looksBack(t, h, mac.dispatched(11), today)
+	goal = matter(t, rows, "登录页上线")
+	if others, _ = json.Marshal(goal["same_matter"]); goal["state"] != "刚完成" || strings.Count(string(others), "刚完成") != 5 {
+		t.Fatalf("%v\n%s", goal["state"], others)
+	}
+}

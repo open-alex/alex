@@ -368,6 +368,9 @@ func (m recapped) row(ctx context.Context, h *Hub, state map[string]map[string]s
 		}
 		other := map[string]any{"thread_id": th.ID, "title": plainLabel(cleanThreadTitle(th.Title), 48), "last_answer": headAndTail(th.answer, size/5)}
 		is, detail := howFar(th.Thread, state)
+		if th.MissionID != "" && is != "" && is != "刚完成" { // a goal that goes on does not tell how each of them stands
+			is, detail = threadStates[th.Status], ""
+		}
 		other["state"] = is
 		if why := cmp.Or(whyEnded(th.Status, th.notice), detail); why != "" {
 			other["why"] = why
@@ -445,8 +448,11 @@ func howFar(th domain.Thread, state map[string]map[string]string) (is, detail st
 	if at := state[cmp.Or(string(th.MissionID), string(th.ID))]; at != nil || th.MissionID != "" {
 		return at["state"], at["detail"]
 	}
-	return map[string]string{"completed": "回答完了", "failed": "失败", "interrupted": "他停掉的", "running": "正在做", "starting": "正在做", "queued": "正在做"}[th.Status], ""
+	return threadStates[th.Status], ""
 }
+
+var threadStates = map[string]string{"completed": "回答完了", "failed": "失败", "interrupted": "他停掉的", "running": "正在做", "starting": "正在做", "queued": "正在做",
+	"waiting_approval": "等你", "outcome_unknown": "已中断", "paused_quota": "已中断"}
 
 // whyEnded says in words why a conversation is not at work and not done either.
 func whyEnded(status, notice string) string {
