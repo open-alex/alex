@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -39,6 +40,19 @@ func atHome(t *testing.T, h *Hub, text string, more map[string]string) SendResul
 		body[k] = v
 	}
 	return speak(t, h, "/api/v1/intake/send", body, viaLocal)
+}
+
+// another is atHome after he has chosen to begin anew.
+func another(t *testing.T, h *Hub, text string, more map[string]string) (res SendResult) {
+	t.Helper()
+	body := map[string]any{"prompt": text, "tier": "workhorse", "force_new_session": true}
+	for k, v := range more {
+		body[k] = v
+	}
+	if w := webCall(t, h, "POST", "/api/v1/intake/send", body, viaLocal); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &res) != nil {
+		t.Fatalf("%s: %d %s", text, w.Code, w.Body)
+	}
+	return res
 }
 
 func TestSentenceTakesOnWhatItsConversationHas(t *testing.T) {
@@ -116,6 +130,7 @@ func TestClassifierNeverHearsOfGroups(t *testing.T) {
 		t.Fatalf("%+v", group)
 	}
 	chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	mac.rest(1)
 	d.says(decide.Say, "工资条里的税怎么算", 0.99)
 	mine := atHome(t, h, "我的底薪是三万，帮我算税", nil)
 	if code, _, body := move(t, h, routeOf(t, h, mine.ThreadID, "我的底薪是三万，帮我算税"), group.ThreadID); code != 409 || !strings.Contains(body, "别人也看得到") {

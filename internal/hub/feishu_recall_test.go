@@ -235,7 +235,7 @@ func TestFeishuRecallTakesASentenceOutOfTheQueue(t *testing.T) {
 		oneAtATime(t, h)
 		chat(t, h, "核对发布清单", map[string]string{"harness": "cc"})
 		first := mac.taken(1)
-		conn.says(t, "om_a", "把工资表发给全员")
+		conn.says(t, "om_a", "/new 把工资表发给全员")
 		waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "OneSecond" }, "it to queue")
 		takeBackInFeishu(t, conn, "om_a")
 		waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "" }, "its mark to come off")
@@ -289,11 +289,11 @@ func TestFeishuRecallTakesOneOfTwoOutOfTheQueue(t *testing.T) {
 // that it was sent with.
 func TestFeishuRecallTakesThePictureOffItsSentence(t *testing.T) {
 	const words = "这张图说的是什么"
-	shown := func(t *testing.T, mock *mockFeishuOpenAPI, conn *feishuWire) {
+	shown := func(t *testing.T, mock *mockFeishuOpenAPI, conn *feishuWire, anew ...string) {
 		t.Helper()
 		conn.shows(t, "om_p1")
 		waitForCondition(t, 2*time.Second, func() bool { return mock.mark("om_p1") == "OnIt" }, "the mark")
-		conn.says(t, "om_say", words)
+		conn.says(t, "om_say", strings.Join(append(anew, words), " "))
 	}
 	alone := func(t *testing.T, cmd protocol.DispatchCommandParams) {
 		t.Helper()
@@ -316,7 +316,7 @@ func TestFeishuRecallTakesThePictureOffItsSentence(t *testing.T) {
 		oneAtATime(t, h)
 		chat(t, h, "核对发布清单", map[string]string{"harness": "cc"})
 		first := mac.taken(1)
-		shown(t, mock, conn)
+		shown(t, mock, conn, "/new")
 		waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_say") == "OneSecond" }, "it to queue")
 		takeBackInFeishu(t, conn, "om_p1")
 		mac.answers(first, "核对完了")

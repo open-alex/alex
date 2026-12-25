@@ -372,7 +372,7 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 			oneAtATime(t, h)
 			chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
 			busy := mac.dispatched(1)
-			tellFeishu(t, h, "om_a", "整理值班手册")
+			tellFeishu(t, h, "om_a", "/new 整理值班手册")
 			waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OneSecond" }, "the waiting mark")
 			if shows {
 				waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(cardOpened(mock), "排队中，第 1 个") }, "the card to say so")
@@ -427,7 +427,7 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 		}
 		chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
 		busy := mac.dispatched(1)
-		tellFeishu(t, h, "om_a", "整理值班手册")
+		tellFeishu(t, h, "om_a", "/new 整理值班手册")
 		waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OneSecond" && keepsCard(t, h, "om_a") }, "the waiting mark")
 		h = rebootHub(t, h, mac, busy.SessionID)
 		h.StartOutboxWorker(t.Context())

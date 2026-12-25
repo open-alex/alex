@@ -261,9 +261,9 @@ func TestClassifierStartsOff(t *testing.T) {
 	}
 	d := newDecider(t)
 	setClassifier(t, h, false, nil, d.candidate())
-	chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	work := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	mac.dispatched(1)
-	if res := sayOnWeb(viaLocal)(t, h, "", "再加一节交接"); res.RouteAction != "new_session" || res.RouteBackend != byRule {
+	if res := sayOnWeb(viaLocal)(t, h, "", "再加一节交接"); res.ThreadID != work.ThreadID || res.RouteBackend != byRule {
 		t.Fatalf("%+v", res)
 	}
 	if n := len(d.questions()); n != 0 {
@@ -380,8 +380,8 @@ func TestSmallTalkSharesOneConversation(t *testing.T) {
 			mac.rest(4)
 			mac.rest(5)
 			setTestNow(h, h.now().Add(25*time.Hour))
-			if later := tell(t, h, "", "你是谁做的"); later.RouteAction != "new_session" {
-				t.Fatalf("yesterday's small talk goes on: %+v", later)
+			if later := tell(t, h, "", "你是谁做的"); later.ThreadID != first.ThreadID && later.ThreadID != other.ThreadID {
+				t.Fatalf("small talk has begun anew the day after: %+v", later)
 			}
 		})
 	}
@@ -761,14 +761,14 @@ func TestClassifierDownMeansTheFixedRule(t *testing.T) {
 	good.mu.Lock()
 	good.down = true
 	good.mu.Unlock()
-	// Then the chat goes on where it was, not in what was used last on the page.
+	// Then the chat goes on where he spoke last, which was on the page, and so does the page.
 	chat(t, h, "再看一眼清单", map[string]string{"harness": "cc", "thread_id": string(b.ThreadID)})
 	turns++
 	mac.rest(turns)
-	if got = tell(a.ThreadID, byRule); !strings.Contains(got.Skipped, "second") {
+	if got = tell(b.ThreadID, byRule); !strings.Contains(got.Skipped, "second") {
 		t.Fatalf("%+v", got)
 	}
-	if res := sayOnWeb(viaLocal)(t, h, "", "再加一节交接"); res.RouteAction != "new_session" || res.RouteBackend != byRule {
+	if res := sayOnWeb(viaLocal)(t, h, "", "再加一节交接"); res.ThreadID != b.ThreadID || res.RouteBackend != byRule {
 		t.Fatalf("%+v", res)
 	}
 }

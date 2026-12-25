@@ -222,7 +222,7 @@ func TestOtherConditionsStillHold(t *testing.T) {
 	air.rest(3)
 	// The device of the project is there and falls short of what is asked.
 	mac.connect()
-	if res := atHome(t, h, "再截一张", map[string]string{"harness": "agy"}); res.NodeName != "mac" {
+	if res := another(t, h, "再截一张", map[string]string{"harness": "agy"}); res.NodeName != "mac" {
 		t.Fatalf("%+v", res)
 	}
 	mac.rest(1)
@@ -243,10 +243,10 @@ func TestDefaultProjectIsBackOnceItsDeviceIs(t *testing.T) {
 		t.Fatalf("%+v", cmd)
 	}
 	mac.drop()
-	atHome(t, h, "核对发布清单", nil)
+	another(t, h, "核对发布清单", nil)
 	mbp.rest(1)
 	mac.connect()
-	if res := atHome(t, h, "清点备用钥匙", nil); res.Notice != "" {
+	if res := another(t, h, "清点备用钥匙", nil); res.Notice != "" {
 		t.Fatalf("%+v", res)
 	}
 	if cmd := mac.dispatched(2); cmd.CWD != hostedRepo || cmd.ObserveRepo != hostedRepo {
@@ -304,7 +304,7 @@ func TestQueuedWorkDoesNotLeaveItsDevice(t *testing.T) {
 	oneAtATime(t, h)
 	chat(t, h, "先跑这个", map[string]string{"node": "mac"})
 	busy := mac.dispatched(1)
-	res := atHome(t, h, "起草发布说明", nil)
+	res := another(t, h, "起草发布说明", nil)
 	if !res.Queued || res.NodeName != "mac" {
 		t.Fatalf("%+v", res)
 	}

@@ -504,8 +504,10 @@ func TestUnsurePictureIsLookedAt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h, mac := ownerDesk(t)
 			d := sorted(t, h)
+			chat(t, h, "核对账单", map[string]string{"harness": "cc"}) // so that there are two it may be about
+			mac.rest(1)
 			a := chat(t, h, "页面排版乱了", map[string]string{"harness": "cc"}).ThreadID
-			if cmd := mac.dispatched(1); !c.busy {
+			if cmd := mac.dispatched(2); !c.busy {
 				mac.answers(cmd, "把乱掉的那一屏截图发我")
 			}
 			h.assets = NewAssetStore(h.store, t.TempDir(), 0)

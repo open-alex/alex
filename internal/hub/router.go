@@ -65,7 +65,7 @@ type place struct {
 	domain.Thread
 	running bool     // has something the owner could stop
 	turns   []string // which turns that would be
-	latest  bool     // the one a private Feishu chat goes on with by itself
+	latest  bool     // the one that a sentence goes on with that points nowhere
 	shared  bool     // others read it too
 	aside   bool     // in Feishu, a goal or a scheduled task: only for who points at it, or stops it
 }
@@ -80,13 +80,25 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 	live = append(live, again...)
 	going, handed, on := goingOn(ctx, h)
 	route := req.feishuRoute
+	mine := ownWords(ctx, h, *req)
+	also := make([]domain.ThreadID, 0, len(live)) // however long ago it was begun
+	for _, d := range live {
+		also = append(also, d.Item.ThreadID)
+	}
+	var spoke []domain.ThreadID
+	if mine {
+		if spoke, err = spokeOf(ctx, h); err != nil {
+			return nil, err
+		}
+		also = append(also, spoke...)
+	}
 	var threads, here []domain.Thread // here is what was said in this Feishu chat before
 	if route == nil {
 		threads, err = h.store.ListThreads(ctx, most)
-		for _, d := range live { // however long ago it was begun
-			if err == nil && !slices.ContainsFunc(threads, func(th domain.Thread) bool { return th.ID == d.Item.ThreadID }) {
+		for _, id := range also {
+			if err == nil && !slices.ContainsFunc(threads, func(th domain.Thread) bool { return th.ID == id }) {
 				var th domain.Thread
-				th, err = h.store.GetThread(ctx, d.Item.ThreadID)
+				th, err = h.store.GetThread(ctx, id)
 				threads = append(threads, th)
 			}
 		}
@@ -95,14 +107,14 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 			req.ExternalChatID = "main"
 		}
 		if here, err = saidHere(ctx, h, route, most); err == nil {
-			threads, err = andElsewhere(ctx, h, *req, here, live, most)
+			threads, err = andElsewhere(ctx, h, *req, here, also, most)
 		}
 	}
 	if err != nil {
 		return nil, err
 	}
 	var out []place
-	var line []domain.ThreadID // one private chat is one line of talk, and so is a topic in a group
+	var line []domain.ThreadID // a private chat of somebody else is one line of talk, and so is a topic in a group
 	for _, th := range threads {
 		sess, err := h.store.GetLatestSessionByThread(ctx, th.ID)
 		// Answers Alex gave by itself never reached a CLI, so there is nothing in
@@ -131,7 +143,7 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 			p.aside = ch.Channel != "feishu" && (th.MissionID != "" || ch.Channel == "trigger" || ch.Channel == "mission")
 			k := slices.IndexFunc(here, func(o domain.Thread) bool { return o.ID == th.ID })
 			// Others in a topic must not talk into work that is under way.
-			if !p.aside && h.now().Sub(th.UpdatedAt) <= feishuWarmWindow && (route.ChatType == "p2p" && k >= 0 || route.FeishuThreadID != "" && k == 0 && atRest(h, sess)) {
+			if !mine && !p.aside && h.now().Sub(th.UpdatedAt) <= feishuWarmWindow && (route.ChatType == "p2p" && k >= 0 || route.FeishuThreadID != "" && k == 0 && atRest(h, sess)) {
 				line = append(line, th.ID)
 			}
 		}
@@ -148,7 +160,7 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 			out[i].latest = out[i].ID == last
 		}
 	}
-	return out, nil
+	return out, whereHeWas(ctx, h, *req, spoke, here, out)
 }
 
 func saidHere(ctx context.Context, h *Hub, route *OutboxPayload, limit int) ([]domain.Thread, error) {
@@ -156,9 +168,9 @@ func saidHere(ctx context.Context, h *Hub, route *OutboxPayload, limit int) ([]d
 }
 
 // andElsewhere adds what else a sentence in Feishu may be about: in the owner's
-// private chat what he began on the page and, however old they are, what runs
-// and what he points at.
-func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Thread, live []store.Delivery, most int) ([]domain.Thread, error) {
+// private chat what he began on the page and, however old they are, what runs,
+// where he spoke today and what he points at.
+func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Thread, also []domain.ThreadID, most int) ([]domain.Thread, error) {
 	threads := slices.Clone(here)
 	pointed := append(req.quoted.about(), domain.ThreadID(threadIDRe.FindString(req.Prompt)), req.quoted.thread())
 	more := slices.Clone(pointed)
@@ -167,10 +179,7 @@ func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Th
 		if err != nil {
 			return nil, err
 		}
-		threads = append(threads, page...)
-		for _, d := range live {
-			more = append(more, d.Item.ThreadID)
-		}
+		threads, more = append(threads, page...), append(more, also...)
 		if at, _, on := goingOn(ctx, h); on {
 			more = append(more, at)
 		}
@@ -295,11 +304,9 @@ func takesUpAgain(ctx context.Context, h *Hub, req SendRequest, words string, ne
 
 // byDefault is where a sentence goes that points nowhere, if nobody can tell
 // what it means. It never looks at the words.
-func byDefault(req SendRequest, places []place) (choice, why string) {
-	if req.feishuRoute != nil {
-		if k := slices.IndexFunc(places, func(p place) bool { return p.latest }); k >= 0 {
-			return decide.Say + "_" + string(places[k].ID), say.T("接着最近一条对话")
-		}
+func byDefault(places []place) (choice, why string) {
+	if k := slices.IndexFunc(places, func(p place) bool { return p.latest }); k >= 0 {
+		return decide.Say + "_" + string(places[k].ID), say.T("接着最近一条对话")
 	}
 	return decide.New, say.T("新开一条对话")
 }
@@ -415,7 +422,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		}
 	}
 	if choice == "" {
-		choice, why = byDefault(req, places)
+		choice, why = byDefault(places)
 		log.By, log.Sure = byRule, 0
 	}
 	log.Choice = choice
@@ -441,14 +448,13 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 	var err error
 	small := verb == decide.Chat || verb == decide.Recap
 	if small {
-		within := feishuWarmWindow
 		if verb == decide.Recap {
-			why, within = say.T("回顾做过的事"), time.Hour
+			why = say.T("回顾做过的事")
 			req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt) + recapPrompt(h.now())
 		} else {
 			why, req.title = say.T("随口一问，放在闲聊里"), say.T("闲聊")
 		}
-		if tid, err = ongoing(ctx, h, req, places, verb, within); err != nil {
+		if places, tid, err = ongoing(ctx, h, req, places, verb); err != nil {
 			return res, err
 		}
 		if verb = decide.New; tid != "" {
@@ -514,26 +520,6 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 		"action": res.RouteAction, "thread_id": res.ThreadID, "backend": log.By, "confidence": log.Sure, "reason": why,
 	})
 	return res, nil
-}
-
-// ongoing is the conversation that small talk goes on in, or a look back: one that
-// began with it, is not busy and was used lately. What has become a goal of its own
-// is neither any longer. Each bot has its own, as each talks its own way.
-func ongoing(ctx context.Context, h *Hub, req SendRequest, places []place, kind string, within time.Duration) (domain.ThreadID, error) {
-	began, err := h.store.ThreadsBegunBy(ctx, kind)
-	if err != nil {
-		return "", err
-	}
-	_, voice, err := h.resolveAgentAndPersona(ctx, req.AgentName, req.PersonaName)
-	if err != nil {
-		return "", err
-	}
-	for _, p := range places {
-		if began[p.ID] && p.PersonaID == voice.ID && p.MissionID == "" && !p.running && !p.shared && h.now().Sub(p.UpdatedAt) <= within {
-			return p.ID, nil
-		}
-	}
-	return "", nil
 }
 
 // stopEach carries out "stop everything" and says so in each conversation.

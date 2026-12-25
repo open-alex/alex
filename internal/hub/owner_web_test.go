@@ -451,6 +451,22 @@ func sayOnWeb(via func(*http.Request)) sayFunc {
 	}
 }
 
+// newOnWeb says something on the home page after he has chosen to begin anew.
+func newOnWeb(via func(*http.Request)) sayFunc {
+	return func(t *testing.T, h *Hub, thread domain.ThreadID, text string) SendResult {
+		t.Helper()
+		if thread != "" {
+			return sayOnWeb(via)(t, h, thread, text)
+		}
+		w := webCall(t, h, "POST", "/api/v1/intake/send", map[string]any{"prompt": text, "force_new_session": true}, via)
+		var res SendResult
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &res) != nil {
+			t.Fatalf("%s: %d %s", text, w.Code, w.Body)
+		}
+		return res
+	}
+}
+
 func sayInFeishu(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
 	t.Helper()
 	res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{

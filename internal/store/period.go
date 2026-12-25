@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -98,6 +99,44 @@ func (s *Store) ThreadsWithWork(ctx context.Context, ids []domain.ThreadID) (map
 		out[th.ID] = th
 	}
 	return out, err
+}
+
+// Spoke is where and when the owner said something.
+type Spoke struct {
+	ThreadID domain.ThreadID
+	At       time.Time
+}
+
+// SaidLately lists when and where the owner said something since a moment, the
+// latest first. What waits for a turn to end counts: he has said it. The last few
+// hundred of all sentences reach back far enough.
+func (s *Store) SaidLately(ctx context.Context, owner string, since time.Time) ([]Spoke, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT thread_id,rtrim(created_at,'Z') FROM (
+  SELECT id,thread_id,created_at,rowid AS n FROM messages WHERE sender_type='user' AND sender_id IN ('web','feishu') ORDER BY rowid DESC LIMIT 400) m
+ WHERE coalesce((SELECT value FROM system_state WHERE key='said-by:'||m.id),?1)=?1 ORDER BY n DESC`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	held, err := s.followups(ctx, `mission_id='' AND status IN ('held','sending','unsent')`)
+	if err != nil {
+		return nil, err
+	}
+	var all []Spoke
+	for _, f := range held {
+		all = append(all, Spoke{f.ThreadID, f.At})
+	}
+	for rows.Next() {
+		var one Spoke
+		var at string
+		if err = rows.Scan(&one.ThreadID, &at); err != nil {
+			return nil, err
+		}
+		one.At = parseTime(at + "Z")
+		all = append(all, one)
+	}
+	slices.SortStableFunc(all, func(a, b Spoke) int { return b.At.Compare(a.At) })
+	return slices.DeleteFunc(all, func(one Spoke) bool { return one.At.Before(since) }), rows.Err()
 }
 
 // OwnerSpokeSince tells whether the owner said anything after a moment, wherever.
