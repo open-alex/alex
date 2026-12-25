@@ -416,9 +416,10 @@ func TestCodexTurnsDownWhatComesAfterTheEnd(t *testing.T) {
 
 // Codex keeps the tools of a server to itself until the model looks for one by
 // name, and nobody looks for "alex_owner_request" to be reminded in a minute.
+// The question it would put in a window of its own is one that nobody ever sees.
 func TestCodexShowsAlexToolsFromTheStart(t *testing.T) {
 	t.Parallel()
-	const full = `"config":{"mcp_servers.alex.omit_tools_from":["deferred"]}`
+	const full, quiet = `"mcp_servers.alex.omit_tools_from":["deferred"]`, `"tools.experimental_request_user_input.enabled":false`
 	for _, tc := range []struct {
 		method, resume, shim string
 	}{
@@ -434,7 +435,7 @@ case "$line" in *'"`+tc.method+`"'*) printf '%s' "$line" > "`+heard+`"; exit ;; 
 		}
 		turnEnd(t, a)
 		got, err := os.ReadFile(heard)
-		if err != nil || strings.Contains(string(got), full) != (tc.shim != "") {
+		if err != nil || strings.Contains(string(got), full) != (tc.shim != "") || !strings.Contains(string(got), quiet) {
 			t.Errorf("%s with %q: %s %v", tc.method, tc.shim, got, err)
 		}
 		_ = a.Close(context.Background())

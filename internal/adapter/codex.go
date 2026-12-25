@@ -243,11 +243,20 @@ func (c *CodexAdapter) emitStarted(sid domain.SessionID, thread string, mode dom
 	c.emit(protocol.AdapterEvent{SessionID: sid, Kind: "started", CLISessionID: thread, CLIResumeCmd: "codex resume " + thread, PermissionMode: mode})
 }
 
-// alexInFull puts Alex's tools before the model from the start. Codex otherwise
-// keeps them back until the model looks for one by name, and to remind the owner
-// in a minute it looks for a timer, finds none and sleeps. A Codex that does not
-// know this ignores it here. On its command line it would refuse to start.
-var alexInFull = map[string]any{"mcp_servers.alex.omit_tools_from": []string{"deferred"}}
+// threadConfig is what Codex is told for one conversation. What it does not know it
+// ignores here. On its command line it would refuse to start.
+func (c *CodexAdapter) threadConfig(req protocol.AdapterStartRequest) map[string]any {
+	// Codex has a tool that puts a question in its own window and goes on at once. Nobody
+	// sees that window. Without the tool it asks in its answer, where the owner reads it.
+	config := map[string]any{"tools.experimental_request_user_input.enabled": false}
+	if c.offersAlex(req) {
+		// Alex's tools are before the model from the start. Codex otherwise keeps them back
+		// until the model looks for one by name, and to remind the owner in a minute it looks
+		// for a timer, finds none and sleeps.
+		config["mcp_servers.alex.omit_tools_from"] = []string{"deferred"}
+	}
+	return config
+}
 
 func (c *CodexAdapter) offersAlex(req protocol.AdapterStartRequest) bool {
 	return c.ShimBinPath != "" && req.MCPSocketPath != ""
@@ -294,9 +303,7 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 		if req.Model != "" && req.Model != "default" {
 			resParams["model"] = req.Model
 		}
-		if c.offersAlex(req) {
-			resParams["config"] = alexInFull
-		}
+		resParams["config"] = c.threadConfig(req)
 		return cs.sendRPC(map[string]any{
 			"jsonrpc": "2.0",
 			"id":      c.seq.Add(1),
@@ -308,9 +315,7 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 	if req.Model != "" && req.Model != "default" {
 		params["model"] = req.Model
 	}
-	if c.offersAlex(req) {
-		params["config"] = alexInFull
-	}
+	params["config"] = c.threadConfig(req)
 	return cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      c.seq.Add(1),
