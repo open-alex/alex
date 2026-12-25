@@ -546,10 +546,7 @@ END`); err != nil {
 	if err := s.settleTopics(ctx); err != nil {
 		return fmt.Errorf("sort conversations by topic: %w", err)
 	}
-	if err := s.migrateInstructions(ctx); err != nil {
-		return err
-	}
-	return s.ensureColumn(ctx, "instructions", "files", `ALTER TABLE instructions ADD COLUMN files TEXT NOT NULL DEFAULT ''`) // what the turn changed
+	return s.migrateInstructions(ctx)
 }
 
 // migrateV6 adds additive multimedia attachments metadata on messages.
