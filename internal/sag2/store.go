@@ -1137,6 +1137,42 @@ func (idx *Index) OwnerMemories(ctx context.Context, agentID, prompt string) ([]
 	return excerpts, rows.Err()
 }
 
+// Revised names what the owner's memories say by now, of those that were put right
+// or ran out since then, the latest first.
+func (idx *Index) Revised(ctx context.Context, agentID string, since time.Time) ([]string, error) {
+	if err := idx.ready(); err != nil {
+		return nil, err
+	}
+	rows, err := idx.reader.QueryContext(ctx, `
+		SELECT d.title, d.updated_at, coalesce(x.until_unix,0),
+		 coalesce((SELECT group_concat(c.content,' ') FROM sag2_chunks c WHERE c.doc_id=d.id),'')
+		FROM sag2_docs d LEFT JOIN sag2_expiry x ON x.doc_id=d.id
+		WHERE d.agent_id=? AND d.kind='memory' AND d.trust_origin=? AND d.status='active'
+		AND (x.until_unix<=unixepoch() OR EXISTS(SELECT 1 FROM sag2_docs old WHERE old.superseded_by=d.id))
+		ORDER BY CASE WHEN x.until_unix<=unixepoch() THEN x.until_unix ELSE unixepoch(d.updated_at) END DESC`,
+		agentID, domain.TrustDomainOwner)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() && len(out) < 5 {
+		var title, updated, content string
+		var until int64
+		if err := rows.Scan(&title, &updated, &until, &content); err != nil {
+			return nil, err
+		}
+		at, _ := time.Parse(time.RFC3339, updated)
+		switch gone := until != 0 && until <= time.Now().Unix(); {
+		case gone && time.Unix(until, 0).After(since):
+			out = append(out, title+"：已经过期，不再作数")
+		case !gone && at.After(since):
+			out = append(out, title+"：现在是 "+truncateRunes(content, 240))
+		}
+	}
+	return out, rows.Err()
+}
+
 // MemoryEntry omits filesystem paths, raw headers and owner identifiers.
 type MemoryEntry struct {
 	ID      string `json:"id"`

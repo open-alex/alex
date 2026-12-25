@@ -1368,7 +1368,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
   pollFeishuRegister: (sessionId: string) =>
-    reqJSON<FeishuRegisterPollResponse>(`/api/v1/channels/feishu/register/${encodeURIComponent(sessionId)}`),
+    reqJSON<FeishuRegisterPollResponse>(`/api/v1/channels/feishu/register/${encodeURIComponent(sessionId)}`, { method: "POST" }),
   testFeishuConnection: (body?: { brand?: string; app_id?: string; app_secret?: string }) =>
     reqJSON<FeishuTestResponse>("/api/v1/channels/feishu/test", {
       method: "POST",

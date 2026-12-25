@@ -83,6 +83,11 @@ func TestWhatIsPutTogetherGoesBack(t *testing.T) {
 			if _, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{}); c.merged != strings.Contains(refused, "账单.md 会换成这条对话处理好的版本") {
 				t.Fatalf("does it without a word: %q", refused)
 			}
+			for _, f := range diff.Files { // for him it is not another version if he has none
+				if f.Path == "账单.md" && c.merged && (f.Status == "added") != (c.repo == "rm 账单.md") {
+					t.Fatalf("it is %s for him", f.Status)
+				}
+			}
 			if c.merged {
 				res, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{Agreed: diff.Key})
 				if refused != "" || !slices.Equal(res.Merged, merged) || !slices.Contains(res.Files, "账单.md") || !res.Cleaned {
@@ -307,4 +312,59 @@ func TestWhatIsGoneInTheCopyAndChangedByHim(t *testing.T) {
 	if res, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{Agreed: diff.Key}); refused != "" || !slices.Equal(res.Less, []string{"账单.md"}) {
 		t.Fatalf("%+v %s", res, refused)
 	}
+}
+
+// It takes some of his files along as they are, to put the others together. They are his
+// still: what he does to them later stays, whether it wrote them down or not.
+func TestWhatItTakesAlongStaysHis(t *testing.T) {
+	t.Parallel()
+	const mine, ONE = "one\n2\n3\n4\n5\n6\n7\nlast\n", "ONE\n2\n3\n4\n5\n6\n7\nlast\n"
+	const joins = "echo 口径二加三 > 账单.md; cp THEIRS/now/*.txt .; "
+	for name, c := range map[string]struct{ takes, meanwhile, his, mine string }{
+		"he removes one, puts one back":  {joins + "echo 账单.md > THEIRS/merged", "rm his.txt; printf '" + strings.ReplaceAll(mine, "\n", "\\n") + "' > mine.txt", "", mine},
+		"the same, with all of them":     {joins + "ls THEIRS/now > THEIRS/merged", "rm his.txt; printf '" + strings.ReplaceAll(mine, "\n", "\\n") + "' > mine.txt", "", mine},
+		"with none of them":              {joins, "rm his.txt; git checkout -q -- 账单.md", "", ONE},
+		"he goes on with them":           {joins + "echo 账单.md > THEIRS/merged", "echo 2 > his.txt; echo uno > mine.txt", "2\n", "uno\n"},
+		"he removes one during the turn": {joins + "echo 账单.md > THEIRS/merged; rm REPO/his.txt", "true", "", ONE},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, git, _ := newCopyRig(t)
+			git("add", "mine.txt")
+			git("commit", "-qm", "mine")
+			dir := filepath.Join(r.d.cfg.NodeDir, "theirs", "ses")
+			r.turn("echo 口径二 > 账单.md", auto)
+			put(t, r.repo, "账单.md", "口径三\n")
+			put(t, r.repo, "his.txt", "1\n")
+			put(t, r.repo, "mine.txt", ONE)
+			r.turn("set -e; "+strings.NewReplacer("THEIRS", dir, "REPO", r.repo).Replace(c.takes), resumed)
+			sh(t, r.repo, c.meanwhile)
+			diff, _ := r.ask()
+			res, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{Agreed: diff.Key})
+			if refused != "" || slices.Contains(res.Files, "his.txt") || slices.Contains(res.Files, "mine.txt") || slices.Contains(res.Left, "his.txt") {
+				t.Fatalf("%+v %s", res, refused)
+			}
+			r.wantText("mine.txt", c.mine)
+			if got, err := os.ReadFile(filepath.Join(r.repo, "his.txt")); string(got) != c.his || c.his == "" && err == nil {
+				t.Fatalf("his.txt is %q %v", got, err)
+			}
+		})
+	}
+}
+
+// Both have made the same of a file, each on its own. He takes his back, and it still is
+// the work of the conversation.
+func TestWhatBothHaveMadeAlikeIsNotTakenAlong(t *testing.T) {
+	t.Parallel()
+	r, _, _ := newCopyRig(t)
+	r.turn("echo 口径二 > 账单.md; echo same > new.txt", auto)
+	put(t, r.repo, "账单.md", "口径三\n")
+	put(t, r.repo, "new.txt", "same\n")
+	r.turn("echo 口径二加三 > 账单.md; echo 账单.md > "+filepath.Join(r.d.cfg.NodeDir, "theirs", "ses", "merged"), resumed)
+	sh(t, r.repo, "rm new.txt")
+	diff, _ := r.ask()
+	if res, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{Agreed: diff.Key}); refused != "" || !slices.Contains(res.Files, "new.txt") {
+		t.Fatalf("%+v %s", res, refused)
+	}
+	r.wantText("new.txt", "same\n")
 }

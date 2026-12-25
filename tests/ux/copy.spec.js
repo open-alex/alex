@@ -24,6 +24,7 @@ case "$said" in *撤掉记录*) rm -r out ;; esac
 case "$said" in *听我的*) sed 's/0\\.4\\.0/1.0.0/' package.json > p.tmp && mv p.tmp package.json ;; esac
 case "$said" in *合一下*)
   at=$(printf '%s' "$note" | sed -n 's|.*就在 \\(.*\\)/merged 里单独写一行.*|\\1|p')
+  [ -e "$at/now/package.json" ] || echo package.json > "$at/merged"
   grep -q '1\\.0\\.0' "$at/now/package.json" && sed 's/0\\.4\\.0/1.0.0-0.4.0/' package.json > p.tmp && mv p.tmp package.json && echo package.json > "$at/merged" ;; esac
 case "$said" in *新仓库*) mkdir nest && git init -q nest && echo n > nest/n ;; esac
 case "$said" in *许多*) for i in $(seq 310); do echo $i > f$i; done ;; esac
@@ -246,6 +247,28 @@ for (const width of [390, 1440])
     expect(await repo.read("说明.md")).toBe("用法\n");
     expect(repo.git("worktree", "list").split("\n")).toHaveLength(1);
   });
+
+test("你的目录里已经删掉的文件，让这条对话处理以后再放：确认时写明会重新放一个", async ({ page, api, repo }) => {
+  const other = await guard(api, repo.path);
+  const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
+  await open(page, thread_id);
+  await leaves(api, other);
+  await rm(join(repo.path, "package.json"));
+  await page.reload();
+  await expect(inCopy(page)).toContainText("package.json 放不回去：你那边已经没有这个文件了");
+  await say(page, "跟我那边合一下，package.json 要你的");
+  await expect(page.locator("[data-turn-answer]")).toHaveCount(2);
+  await page.reload();
+  await expect(inCopy(page)).not.toContainText("放不回去");
+  await button(inCopy(page), "放回去").click();
+  const panel = panelOf(page);
+  await expect(panel.getByText("你的目录里已经删掉了，会重新放一个：").locator("..")).toContainText("package.json");
+  await expect(panel.getByText("你的目录里也改了同一处")).toHaveCount(0);
+  await capture(page, "gone-and-back-1440");
+  await button(panel, "确认放回去").click();
+  await expect(panel).toContainText("放回去了 1 个文件");
+  expect(await repo.read("package.json")).toBe(text("0.4.0"));
+});
 
 test("放回去过一次、有一个没放成：让它接着改完再放一次，新改的、改回去的都到你的目录，副本才清掉", async ({ page, api, repo }) => {
   const other = await guard(api, repo.path);

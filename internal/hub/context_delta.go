@@ -16,6 +16,7 @@ type contextStamp struct {
 	Mission  string `json:"mission,omitempty"`
 	Missing  string `json:"missing,omitempty"`
 	Named    string `json:"named,omitempty"`
+	Revised  string `json:"revised,omitempty"`
 }
 
 // The stamps were called turn_context as long as Claude forgot on a device with a
@@ -48,6 +49,11 @@ func (h *Hub) turnDelta(ctx context.Context, sess domain.Session, resume bool, o
 	if owner.Named != "" {
 		if next.Named = domain.ComputeHash(owner.Named); next.Named != previous.Named {
 			parts = append(parts, owner.Named)
+		}
+	}
+	if owner.Revised != "" {
+		if next.Revised = domain.ComputeHash(owner.Revised); next.Revised != previous.Revised {
+			parts = append(parts, owner.Revised)
 		}
 	}
 	if owner.Profile != "" {

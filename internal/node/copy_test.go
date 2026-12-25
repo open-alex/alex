@@ -432,3 +432,18 @@ func TestALinkInThePlaceOfACopy(t *testing.T) {
 		}
 	})
 }
+
+// Only the checkout the device may check is checked by it, and only then the owner has
+// no need to run the tests.
+func TestWhoChecksWhatWasDoneInACopy(t *testing.T) {
+	t.Parallel()
+	r, _, ear := newCopyRig(t)
+	const byItself, honest = "由 Alex 在设备上检查，不要让用户自己去跑测试", "没跑过测试就如实说没跑过"
+	r.turn("true", auto)
+	if told := ear.wants(t, r.own(), honest); strings.Contains(told, byItself) {
+		t.Fatalf("promises what nobody does: %s", told)
+	}
+	r.d.grant = &protocol.WorkspaceGrant{Work: r.repo, Checkout: r.repo, Scratch: t.TempDir(), Verification: "go-test"}
+	r.turn("true", resumed)
+	ear.wants(t, r.own(), honest, byItself)
+}

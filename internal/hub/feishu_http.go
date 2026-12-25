@@ -85,7 +85,7 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 	})
 
 	handle("register/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
+		if r.Method != http.MethodPost { // see TestNoDoorIsForReading
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}

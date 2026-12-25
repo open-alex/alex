@@ -1732,6 +1732,10 @@ msgstr "你的目录里也改了同一处，会换成这条对话处理好的版
 msgid "你的目录里也改过，改的不是同一处，会合到一起："
 msgstr "你的目录里也改过，改的不是同一处，会合到一起："
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "你的目录里已经删掉了，会重新放一个："
+msgstr "你的目录里已经删掉了，会重新放一个："
+
 #: src/components/chat/ModelRefused.tsx
 msgid "你的账号在 {name} 里用不了「{model}」这个模型，这一轮没有做。"
 msgstr "你的账号在 {name} 里用不了「{model}」这个模型，这一轮没有做。"
