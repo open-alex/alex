@@ -387,11 +387,15 @@ func convertSDKMessage(m *larkim.Message) FeishuMessage {
 	msgType := derefStrPtr(m.MsgType)
 	content := ""
 	if m.Body != nil {
-		content = extractFeishuContentText(msgType, derefStrPtr(m.Body.Content))
+		names := map[string]string{}
+		for _, one := range m.Mentions {
+			names[derefStrPtr(one.Key)] = derefStrPtr(one.Name)
+		}
+		content = feishuWords(msgType, derefStrPtr(m.Body.Content), names)
 	}
-	senderID := ""
+	senderID, sender := "", ""
 	if m.Sender != nil {
-		senderID = derefStrPtr(m.Sender.Id)
+		senderID, sender = derefStrPtr(m.Sender.Id), derefStrPtr(m.Sender.SenderName)
 	}
 	return FeishuMessage{
 		MessageID: derefStrPtr(m.MessageId),
@@ -399,6 +403,7 @@ func convertSDKMessage(m *larkim.Message) FeishuMessage {
 		ParentID:  derefStrPtr(m.ParentId),
 		RootID:    derefStrPtr(m.RootId),
 		SenderID:  senderID,
+		Sender:    sender,
 		MsgType:   msgType,
 		Content:   content,
 		CreatedAt: derefStrPtr(m.CreateTime),
@@ -1525,7 +1530,16 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 				owned.OwnerOpenID = now.OwnerOpenID
 			}
 			msgType := derefStrPtr(msg.MessageType)
-			text := extractFeishuContentText(msgType, derefStrPtr(msg.Content))
+			names := map[string]string{}
+			for _, m := range msg.Mentions {
+				key, name := derefStrPtr(m.Key), derefStrPtr(m.Name)
+				if self := m.Id != nil && strings.TrimSpace(derefStrPtr(m.Id.OpenId)) == botID; self && chatType != "p2p" {
+					names[key] = ""
+				} else if botID != "" && !self && name != "" {
+					names[key] = name
+				}
+			}
+			text := withNames(extractFeishuContentText(msgType, derefStrPtr(msg.Content)), names)
 			// An error here makes Feishu deliver the message again.
 			_, _, err := hearFeishu(evCtx, h, FeishuInboundEvent{bot: bot, resources: messageResources(derefStrPtr(msg.MessageId), msgType, derefStrPtr(msg.Content)),
 				ownerBinding: feishuOwnerBinding(owned),

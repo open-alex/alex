@@ -27,6 +27,8 @@ const (
 	askBusyWait  = time.Second
 	askBusyLimit = 10 * time.Minute
 	askReconnect = 90 * time.Second
+	asksRecall   = 24 * time.Hour // for so long, and so many lines, it knows
+	asksRecalled = 6              // what else it was asked in the group
 )
 
 var (
@@ -85,8 +87,12 @@ func hearGroup(ctx context.Context, h *Hub, main domain.FeishuConfig, ev FeishuI
 		feishuLog("群 %s 里有人 @，没有回答: %v", ev.ChatID, err)
 		return "nothing here can check an answer", nil
 	}
+	topic, err := h.store.TopicOf(ctx, bot.scopeID(), ev.ChatID, ev.ThreadID, ev.RootID, ev.ParentID)
+	if err != nil {
+		return "", err
+	}
 	a := domain.GroupAsk{
-		Key: bot.key(ev.MessageID), Bot: bot.scopeID(), ChatID: ev.ChatID, Topic: cmp.Or(ev.ThreadID, ev.RootID, ev.MessageID), MessageID: ev.MessageID, InTopic: ev.ThreadID != "",
+		Key: bot.key(ev.MessageID), Bot: bot.scopeID(), ChatID: ev.ChatID, Topic: cmp.Or(topic, ev.ThreadID, ev.RootID, ev.MessageID), MessageID: ev.MessageID, InTopic: ev.ThreadID != "",
 		QuotedID: ev.ParentID, Asker: ev.SenderID, Question: groupQuestion(ev), State: domain.AskWaiting, CreatedAt: h.now(),
 	}
 	n, told, err := h.store.AskedSince(ctx, ev.ChatID, ev.SenderID, h.now().Add(-time.Hour))
@@ -132,18 +138,20 @@ func nameGroups(ctx context.Context, h *Hub, bot string, maxAge time.Duration) {
 	}
 }
 
-// groupQuestion is what was said without the mention. Feishu puts a placeholder
-// in its place.
+// groupQuestion is what was said without the mention, and what came with it.
 func groupQuestion(ev FeishuInboundEvent) string {
-	said := strings.TrimSpace(feishuMentionPrefixRe.ReplaceAllString(strings.TrimSpace(ev.Text), ""))
-	other := ev.wordless() || cannotRead(ev.MsgType) != ""
-	if other {
-		said = "" // Feishu has nothing but numbers of its own there
+	switch ev.MsgType {
+	case "", "text", "post":
+		said := strings.TrimSpace(feishuMentionPrefixRe.ReplaceAllString(strings.TrimSpace(ev.Text), ""))
+		if len(ev.resources) == 0 {
+			return said
+		}
+		if strings.HasPrefix(said, "{") { // pictures and nothing else
+			said = ""
+		}
+		return strings.TrimSpace(said + "\n" + notOpened("image", ev.resources))
 	}
-	if other || len(ev.resources) > 0 {
-		said = strings.TrimSpace(said + "\n" + say.T("（这条里还有图片或文件，你看不到。需要的话，请他用文字说。）"))
-	}
-	return said
+	return notOpened(ev.MsgType, ev.resources)
 }
 
 func (b *botConnection) profileID() string {

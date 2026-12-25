@@ -40,6 +40,7 @@ type FeishuMessage struct {
 	ParentID  string `json:"parent_id,omitempty"`
 	RootID    string `json:"root_id,omitempty"`
 	SenderID  string `json:"sender_id"`
+	Sender    string `json:"sender_name,omitempty"`
 	MsgType   string `json:"msg_type"` // "text" | "audio" | ...
 	Content   string `json:"content"`
 	CreatedAt string `json:"created_at,omitempty"`
@@ -68,6 +69,7 @@ type FeishuInboundEvent struct {
 type feishuMention struct {
 	ID   json.RawMessage `json:"id"` // lark-cli gives the open_id itself, Feishu wraps it
 	Name string          `json:"name"`
+	Key  string          `json:"key"` // what stands for it in the text
 }
 
 func (m feishuMention) openID() string {
@@ -95,6 +97,13 @@ func (ev *FeishuInboundEvent) settleMention(bot string) {
 			ev.Text = said
 		}
 	}
+	names := map[string]string{}
+	for j, m := range ev.mentions {
+		if names[m.Key] = m.Name; j == i {
+			names[m.Key] = ""
+		}
+	}
+	ev.Text = withNames(ev.Text, names)
 }
 
 // FeishuClient abstracts live IM API calls (never cached into Hub SQLite).
@@ -1032,7 +1041,7 @@ func extractFeishuContentText(msgType, content string) string {
 			}
 			if msgType == "post" {
 				if parts := collectPostText(obj); len(parts) > 0 {
-					return strings.Join(parts, "")
+					return strings.TrimSpace(strings.Join(parts, ""))
 				}
 			}
 		}
@@ -1135,9 +1144,16 @@ func collectPostText(node any) []string {
 	var out []string
 	switch v := node.(type) {
 	case map[string]any:
-		if tag, _ := v["tag"].(string); tag == "text" {
+		switch v["tag"] {
+		case "text", "a", "code_block", "md":
 			if txt, ok := v["text"].(string); ok && txt != "" {
 				out = append(out, txt)
+			}
+		case "at":
+			if id, _ := v["user_id"].(string); feishuNumberRe.MatchString(id) {
+				out = append(out, id+" ") // its name is told besides
+			} else if name, _ := v["user_name"].(string); name != "" {
+				out = append(out, "@"+name+" ")
 			}
 		}
 		if title, ok := v["title"].(string); ok && title != "" {
@@ -1149,6 +1165,9 @@ func collectPostText(node any) []string {
 	case []any:
 		for _, elem := range v {
 			out = append(out, collectPostText(elem)...)
+			if _, line := elem.([]any); line {
+				out = append(out, "\n")
+			}
 		}
 	}
 	return out

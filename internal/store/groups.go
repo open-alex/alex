@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -235,6 +236,59 @@ func (s *Store) AskedSince(ctx context.Context, chat, asker string, since time.T
 	err = s.reader.QueryRowContext(ctx, `SELECT coalesce(sum(state<>'too_many'),0), coalesce(sum(state='too_many' AND asker=?),0)>0 FROM group_asks WHERE chat_id=? AND created_at>?`,
 		asker, chat, timeText(since)).Scan(&n, &told)
 	return n, told, err
+}
+
+// TopicOf finds the topic that a message goes on in by what it goes back to: the
+// topic itself, a question in it, or an answer that somebody opened a topic of
+// Feishu on. It is empty if nobody asked there before.
+func (s *Store) TopicOf(ctx context.Context, bot, chat string, under ...string) (topic string, err error) {
+	among, err := json.Marshal(slices.DeleteFunc(under, func(id string) bool { return id == "" }))
+	if err != nil {
+		return "", err
+	}
+	err = s.reader.QueryRowContext(ctx, `WITH u AS (SELECT value AS id FROM json_each(?3))
+ SELECT topic FROM group_asks WHERE bot=?1 AND chat_id=?2 AND (topic IN u OR message_id IN u OR posted IN u) ORDER BY created_at DESC, rowid DESC LIMIT 1`, bot, chat, string(among)).Scan(&topic)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return topic, err
+}
+
+// AnswerPosted is what the bot said in a message of a group.
+func (s *Store) AnswerPosted(ctx context.Context, bot, message string) (text string, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT m.content FROM group_asks a JOIN messages q ON q.external_msg_id=a.ask_key JOIN messages m ON m.thread_id=a.thread_id AND m.sender_type='assistant' AND m.rowid>q.rowid
+ WHERE a.bot=? AND a.posted=? AND a.state='answered' AND m.recalled=0 ORDER BY m.rowid LIMIT 1`, bot, message).Scan(&text)
+	return text, err
+}
+
+// GroupLine is a question from a group, or without an asker what the bot said.
+type GroupLine struct {
+	Asker, MessageID, Text string
+	At                     time.Time
+}
+
+// SaidInGroup lists what a bot was asked in a group last and what it said to
+// that, the newest first, but for one conversation. What was put away when the
+// bot left does not count.
+func (s *Store) SaidInGroup(ctx context.Context, bot, chat string, but domain.ThreadID, since time.Time, limit int) ([]GroupLine, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT coalesce(a.asker,''),coalesce(a.message_id,''),m.content,m.created_at FROM messages m LEFT JOIN group_asks a ON a.ask_key=m.external_msg_id
+ WHERE m.thread_id IN (SELECT thread_id FROM group_asks WHERE bot=?1 AND chat_id=?2 AND thread_id NOT IN ('',?3) AND created_at>=coalesce((SELECT joined_at FROM feishu_groups WHERE bot=?1 AND chat_id=?2),''))
+  AND m.sender_type IN ('user','assistant') AND m.recalled=0 AND rtrim(m.created_at,'Z')>=rtrim(?4,'Z') ORDER BY m.rowid DESC LIMIT ?5`, bot, chat, but, timeText(since), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var said []GroupLine
+	for rows.Next() {
+		var l GroupLine
+		var at string
+		if err = rows.Scan(&l.Asker, &l.MessageID, &l.Text, &at); err != nil {
+			return nil, err
+		}
+		l.At = parseTime(at)
+		said = append(said, l)
+	}
+	return said, rows.Err()
 }
 
 // TopicThread is the conversation a topic of a group has, unless it was put away

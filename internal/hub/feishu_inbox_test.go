@@ -155,6 +155,7 @@ func TestFeishuGroupFailureStaysNeutral(t *testing.T) {
 	h, mock, conn, _ := feishuInbox(t)
 	judges(t, h, &watcher{})
 	turnOffDevices(h)
+	h.SetClock(func() time.Time { return time.Now().Add(2 * askReconnect) }) // long enough not to be waited for
 	settles := func(id string) {
 		t.Helper()
 		ask, err := h.store.AskByKey(t.Context(), id)
@@ -183,7 +184,7 @@ func TestFeishuGroupFailureStaysNeutral(t *testing.T) {
 		waitForCondition(t, 3*time.Second, func() bool { return mock.mark(id) == "ERROR" }, id+" to be marked")
 	}
 	waitForCondition(t, 3*time.Second, func() bool { return len(mock.toldOwner()) == 2 }, "the owner to be told")
-	if told := mock.toldOwner(); !strings.Contains(told[0], "发布值班") || !strings.Contains(told[0], "发布到哪一步了") || !strings.Contains(told[0], "不在线") || !strings.Contains(told[1], "图片或文件") {
+	if told := mock.toldOwner(); !strings.Contains(told[0], "发布值班") || !strings.Contains(told[0], "发布到哪一步了") || !strings.Contains(told[0], "不在线") || !strings.Contains(told[1], "清单.csv，没有打开") {
 		t.Fatalf("the owner was told %q", told)
 	}
 }

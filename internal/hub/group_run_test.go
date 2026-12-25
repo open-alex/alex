@@ -306,6 +306,7 @@ func TestEveryTurnOfAGroupStaysInARoom(t *testing.T) {
 
 func TestAnOldDeviceDoesNotAnswerAGroup(t *testing.T) {
 	g := newGroupTown(t, nil)
+	g.h.SetClock(func() time.Time { return time.Now().Add(2 * askReconnect) }) // the one of the rig does not come back
 	id := g.ask(saying{text: "怎么继续发布"})
 	g.hears(id, "现在答不了，请稍后再问。")
 	if a := g.comesTo(id, domain.AskFailed); !strings.Contains(a.Why, "版本太旧") || g.mac.count(protocol.MethodAnswerOutsider) != 0 {
