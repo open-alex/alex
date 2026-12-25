@@ -680,7 +680,7 @@ func TestProgressQuestionsAreKeptInOneConversation(t *testing.T) {
 	ask := ownerEntries
 	first := ask["本机"](t, h, "", "现在在做什么")
 	msgs := messagesIn(t, h, first.ThreadID)
-	if len(msgs) != 2 || msgs[0].Content != "现在在做什么" || msgs[0].SenderID != "web" || !strings.Contains(msgs[1].Content, first.StatusText) || !strings.HasPrefix(msgs[1].Content, "截至 "+h.now().Local().Format("01-02 15:04")) {
+	if len(msgs) != 2 || msgs[0].Content != "现在在做什么" || msgs[0].SenderID != "web" || !strings.Contains(msgs[1].Content, first.StatusText) || !strings.HasSuffix(msgs[1].Content, "\n\n截至 "+h.now().Local().Format("01-02 15:04")) {
 		t.Fatalf("not kept: %+v", msgs)
 	}
 	if first.StatusText != msgs[1].Content {

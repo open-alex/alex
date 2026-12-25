@@ -40,7 +40,8 @@ func answerProgress(ctx context.Context, h *Hub, req SendRequest, mid domain.Mis
 			answer = conversationsSummary(seen)
 		}
 		// The page shows no message times, and an old answer reads like news.
-		kept = say.T("截至 %s\n\n%s", now.Format("01-02 15:04"), answer)
+		// The time comes last, for the first sentence stands for the whole.
+		kept = say.T("%s\n\n截至 %s", answer, now.Format("01-02 15:04"))
 		if req.feishuRoute == nil {
 			answer = kept
 		}
