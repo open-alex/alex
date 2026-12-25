@@ -359,6 +359,7 @@ func TestWhoJudgesWhetherItMayBeCommitted(t *testing.T) {
 		{"off", "fails"}:          lostWhy,
 		{"off", "breaks"}:         lostWhy,
 		{"off", "takes too long"}: lostWhy,
+		{"off", "away"}:           lostWhy, // it sleeps, and may be asked another time
 		{"off", "none"}:           "",
 	} {
 		t.Run(at.classifier+"/"+at.executor, func(t *testing.T) {
@@ -371,8 +372,16 @@ func TestWhoJudgesWhetherItMayBeCommitted(t *testing.T) {
 			d.where, d.sure, d.down = map[string]string{showFirst: "yes: in some message"}, .95, at.classifier == "down"
 			d.mu.Unlock()
 			asked := s.understands(map[string]string{showFirst: at.executor})
-			if at.executor == "none" {
-				if _, err := s.h.UpdateModelTier(t.Context(), "fast", domain.ModelTier{Candidates: []domain.ModelCandidate{{Harness: domain.HarnessPi}}}); err != nil {
+			names := domain.ModelCandidate{Harness: domain.HarnessPi}
+			if at.executor == "away" {
+				far := newStopDevice(t, s.h, "macbook-pro")
+				names = domain.ModelCandidate{Harness: domain.HarnessCC, AllowedNodeIDs: []domain.NodeID{far.id}}
+				far.drop()
+				waitForCondition(t, 5*time.Second, func() bool { return !s.h.nodes.IsOnline(far.id) }, "the other device to be gone")
+			}
+			nobody := at.executor == "none" || at.executor == "away"
+			if nobody {
+				if _, err := s.h.UpdateModelTier(t.Context(), "fast", domain.ModelTier{Candidates: []domain.ModelCandidate{names}}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -383,7 +392,7 @@ func TestWhoJudgesWhetherItMayBeCommitted(t *testing.T) {
 			} else {
 				s.wants(mid, "等你", "review", want)
 			}
-			if n := len(asked()); (n == 0) != (at.classifier == "up" || at.executor == "none") {
+			if n := len(asked()); (n == 0) != (at.classifier == "up" || nobody) {
 				t.Errorf("问了执行器 %d 次", n)
 			}
 			if want == lostWhy { // the button is the way on

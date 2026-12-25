@@ -116,8 +116,8 @@ func readWords(ctx context.Context, h *Hub, files []string, words []store.Saying
 	return goAhead{kept: kept && sure, lost: kept && !sure || !kept && !whole}
 }
 
-// judged puts a question about his words to whoever is there. Without anybody who
-// could answer nobody is asked.
+// judged puts a question about his words to whoever is there. Without anybody who ever
+// could answer nobody is asked. One that is away or rests just now is somebody.
 func judged(ctx context.Context, h *Hub, q decide.Question) (a decide.Answer, asked bool, err error) {
 	tier := readClassifier(ctx, h)
 	sorts := tier.On && len(tier.Candidates) > 0
@@ -130,7 +130,7 @@ func judged(ctx context.Context, h *Hub, q decide.Question) (a decide.Answer, as
 	}
 	c, node, ok := titleCandidate(ctx, h)
 	if !ok {
-		return a, sorts, errNobodyThere
+		return a, sorts || mayNameLater(ctx, h), errNobodyThere
 	}
 	got, err := askExecutor(ctx, h, node, c, classifierKey, decide.Prompt(q), titlePatience)
 	if err == nil {

@@ -111,10 +111,19 @@ func TestACheckOutlastsAQuestionThatBreaksOff(t *testing.T) {
 			s.refuses(mid, "正在检查")
 			s.checks("passed")
 			s.settle()
+			want := 1
+			if how == "failed" { // so the only executor rests, and cannot be asked what he meant by it
+				if u := s.control(mid).Uncommitted; u.Hold != store.HoldKept || u.Why != lostWhy {
+					t.Fatalf("留着的原因是 %s %q", u.Hold, u.Why)
+				}
+				s.says(tid, "检查并提交", nil)
+				s.settle()
+				want++
+			}
 			if left := s.left(); len(left) > 0 {
 				t.Fatalf("%v 还没提交", left)
 			}
-			if told := toldIn(t, s.h, tid); len(told) != 1 || !strings.Contains(told[0], "检查通过，已提交") {
+			if told := toldIn(t, s.h, tid); len(told) != want || !strings.Contains(told[want-1], "检查通过，已提交") {
 				t.Fatalf("说了 %q", told)
 			}
 		})
