@@ -214,7 +214,9 @@ test("飞书里派不出去时，原消息下写明原因和下一步，弄好�
     expect(done.thread_id).toBeTruthy();
     await expect.poll(() => replies("om_again").join()).toContain(task);
     expect(replies("om_lost")).toHaveLength(1);
-    expect((await (await request.get("/api/v1/threads")).json()).threads).toHaveLength(2); // 还有群里的那一问
+    const threads = async (which) => (await (await request.get("/api/v1/threads" + which)).json()).threads;
+    expect(await threads("")).toHaveLength(1);
+    expect(await threads("?groups=only")).toHaveLength(1);
     await page.goto("/c/" + done.thread_id);
     await expect(page.locator("[data-user-message]").last()).toHaveText(task);
   } finally {

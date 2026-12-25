@@ -129,7 +129,7 @@ for (const width of [390, 1440]) {
       await expect(heard(page, "bypass")).toBeVisible();
       // 群里的那一轮只读，这条对话在网页上只能看。
       await useDecider(request, judge);
-      const threads = async () => (await (await request.get("/api/v1/threads")).json()).threads.map((it) => it.ID);
+      const threads = async () => ((await (await request.get("/api/v1/threads?groups=only")).json()).threads ?? []).map((it) => it.ID);
       const before = await threads();
       await inbound({ chat_id: "oc_ops", chat_type: "group", is_mention: true });
       let there;
