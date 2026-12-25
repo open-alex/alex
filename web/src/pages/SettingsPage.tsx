@@ -45,6 +45,8 @@ import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 
 import { Switch } from "@/components/affect/switch-clean";
+import { Icon } from "@/components/look/Icon";
+import { PAGES } from "@/components/shell/pages";
 
 const icon = "size-4 shrink-0";
 const errorClass = "text-[12.5px] text-[var(--danger-fg)]";
@@ -395,6 +397,10 @@ export function SettingsPage() {
                   {title}
                 </Link>
               </div>
+            ))}
+            <span className="settings-caption">{t`接入与用量`}</span>
+            {PAGES.filter((p) => p.under === "/settings").map(({ path, name, icon }) => (
+              <Link key={path} href={path}><Icon name={icon} className="alex-line-icon" />{name}</Link>
             ))}
           </nav>
           <div className="min-w-0">

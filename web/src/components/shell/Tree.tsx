@@ -1,0 +1,340 @@
+import { t } from "@lingui/core/macro";
+import { useQuery } from "@tanstack/react-query";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { Link, useLocation } from "wouter";
+import { api } from "@/api/client";
+import { useStays } from "@/components/look/Fold";
+import { Icon, type IconName } from "@/components/look/Icon";
+import { Item, Menu } from "@/components/look/Menu";
+import { writeChoice, readChoice } from "@/lib/composer";
+import { reducedMotion } from "@/lib/motion";
+import { COLORS, useDots } from "./dots";
+import { Mark } from "./Mark";
+import { play, Slides } from "./motion";
+import { active, grouped, passes, STATES, together, twigs, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
+import { useLayout } from "./useLayout";
+
+/** 四个并排，英文里要用短的。 */
+const FILTERS: [Filter, string][] = [["all", t`全部`], ["wait", t({ message: "等你", context: "筛选" })], ["run", t({ message: "进行中", context: "筛选" })], ["done", t({ message: "已完成", context: "筛选" })]];
+const EMPTY: Record<Filter, string> = { all: t`还没有对话`, wait: t`没有等你的`, run: t`没有在做的`, done: t`还没有做完的` };
+const WAYS: [By, string, IconName][] = [["project", t`按项目`, "folder"], ["device", t`按设备`, "monitor"], ["state", t`按状态`, "checks"]];
+/** 一组先放这么多条，其余的点了再放。要他看的、在跑的、正看着的不算在里面。 */
+const FIRST = 8;
+/** 两天没有动静的项目先收着。 */
+const QUIET = 2 * 864e5;
+/** 收起来的动画走完要这么久。 */
+const FOLDING = 260;
+
+export interface TreeProps {
+  talks: Talk[];
+  /** 正看着的那条 */
+  current?: string;
+  /** 还有多少条更早的没有取 */
+  rest: number;
+  busy: boolean;
+  failed: boolean;
+  ready: boolean;
+  onMore: () => void;
+  onRetry: () => void;
+}
+
+/** 左栏的对话：项目，一件事，再是对话。只有一条的那件事直接就是那条对话。 */
+export function Tree({ talks, current, rest, busy, failed, ready, onMore, onRetry }: TreeProps) {
+  const { layout, save } = useLayout();
+  const { colorOf, paint } = useDots();
+  const by: By = layout.tree?.by ?? "project", shut = layout.tree?.shut;
+  const [filter, setFilter] = useState<Filter>("all");
+  const seen = useRef<Record<By, string[]>>({ project: [], device: [], state: [] });
+  const groups = useMemo(() => grouped(talks, by, seen.current[by]), [talks, by]);
+
+  // 自己打开过的，动静没了也不自己合上，免得正看着就缩回去。
+  const stayed = useRef(new Set<string>());
+  const isOpen = (key: string, usual: () => boolean) => {
+    const chosen = shut?.[key];
+    if (chosen !== undefined) return !chosen;
+    if (!stayed.current.has(key) && usual()) stayed.current.add(key);
+    return stayed.current.has(key);
+  };
+  const isCurrent = (talk: Talk) => talk.id === current;
+  const groupOpen = (g: Group) => filter !== "all" || isOpen(g.key, () => by !== "project" || g.talks.some((x) => active(x) || isCurrent(x) || Date.now() - x.at < QUIET));
+  const twigOpen = (twig: Twig) => filter !== "all" || isOpen(twig.key, () => twig.talks.some((x) => active(x) || isCurrent(x)));
+  /** 先记下来的先丢：接口只收这么多。 */
+  const store = (change: Record<string, boolean>) => save({ tree: { by, shut: Object.fromEntries(Object.entries({ ...shut, ...change }).slice(-900)) } });
+
+  const shown = groups.map((g) => ({ g, talks: g.talks.filter((x) => passes(x, filter)) })).filter((x) => x.talks.length > 0);
+  const count = (f: Filter) => talks.filter((x) => passes(x, f)).length;
+  const allShut = filter === "all" && shown.length > 0 && shown.every(({ g }) => !groupOpen(g));
+
+  const box = useRef<HTMLDivElement>(null);
+  const [roving, setRoving] = useState("");
+  const [hue, setHue] = useState({ open: false, id: "", name: "" });
+  const dot = useRef<HTMLElement>(null);
+  const recolor = (id: string, name: string, from: HTMLElement) => {
+    dot.current = from;
+    setHue({ open: true, id, name });
+  };
+  const [sorting, setSorting] = useState(false);
+  const sort = useRef<HTMLButtonElement>(null);
+  const begin = useBegin();
+
+  const rows = () => [...box.current!.querySelectorAll<HTMLElement>("[data-node]")].filter((el) => !el.closest("[inert]"));
+  // 整棵树在 Tab 里只占一站：上次停的那行，没有就是正看着的，再没有就是第一行。
+  useLayoutEffect(() => {
+    const all = rows();
+    const stop = all.find((el) => el.dataset.node === roving) ?? all.find((el) => el.ariaCurrent === "true") ?? all[0];
+    for (const el of box.current!.querySelectorAll<HTMLElement>("[data-node]")) el.tabIndex = el === stop ? 0 : -1;
+  });
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    const row = e.target as HTMLElement;
+    if (!row.matches("[data-node]") || e.altKey || e.metaKey || e.ctrlKey) return;
+    const all = rows(), at = all.indexOf(row), level = Number(row.ariaLevel), open = row.ariaExpanded;
+    const go = (to?: HTMLElement) => {
+      to?.focus();
+      to?.scrollIntoView({ block: "nearest" });
+    };
+    const dotted = row.querySelector<HTMLElement>(".hm-pd-b");
+    if (((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") && dotted) dotted.click();
+    else if (e.key === "Enter" || e.key === " ") (row.querySelector<HTMLElement>("a") ?? row).click();
+    else if (e.key === "ArrowDown") go(all[at + 1]);
+    else if (e.key === "ArrowUp") go(all[at - 1]);
+    else if (e.key === "Home") go(all[0]);
+    else if (e.key === "End") go(all.at(-1));
+    else if (e.key === "ArrowRight") {
+      if (open === "false") row.click();
+      else if (open === "true") go(all[at + 1]);
+    } else if (e.key === "ArrowLeft") {
+      if (open === "true" && filter === "all") row.click();
+      else go(all.slice(0, at).reverse().find((el) => Number(el.ariaLevel) < level));
+    } else return;
+    e.preventDefault();
+  };
+
+  const [more, setMore] = useState<string[]>([]);
+  const order = shown.map(({ g, talks: list }) => g.key + ">" + list.map((x) => x.id).join()).join(" ") + filter + by + more.join();
+  return (
+    <>
+      <div className="sh sb-proj-head">
+        <span className="t">{t`对话`}</span>
+        <button type="button" className="ibtn sb-fold-tree" data-folded={allShut} disabled={filter !== "all" || !shown.length} aria-label={allShut ? t`全部展开` : t`全部收起`} title={allShut ? t`全部展开` : t`全部收起`} onClick={() => store(Object.fromEntries(shown.map(({ g }) => [g.key, !allShut])))}><Icon name="collapseAll" /></button>
+        <button ref={sort} type="button" className="ibtn sb-sort-btn" aria-haspopup="menu" aria-expanded={sorting} aria-label={t`分组 · ${WAYS.find(([w]) => w === by)![1]}`} title={t`分组 · ${WAYS.find(([w]) => w === by)![1]}`} onClick={() => setSorting(!sorting)}><Icon name="sort" /></button>
+      </div>
+      <div className="sb-group-mode"><Filters filter={filter} count={count} onPick={setFilter} /></div>
+      <Slides of={order} ms={320} fresh find={() => rows().map((el) => [el.dataset.node!, el] as const)}>
+        <div ref={box} className="sb-wb-tree" id="hm-threads" role="tree" aria-label={t`对话`} onKeyDown={onKeyDown} onFocus={(e) => {
+          const { node } = (e.target as HTMLElement).dataset;
+          if (node) setRoving(node);
+        }}>
+          {shown.map(({ g, talks: list }) => (
+            <Bunch key={g.key} g={g} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} color={colorOf(g.id)} onTurn={() => filter === "all" && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id && begin.can(g.id) ? () => begin.go(g.id) : undefined}>
+              <Twigs {...{ group: g.key, talks: list, by, current, colorOf, isOpen: twigOpen }} whole={by === "project" && filter === "all"} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
+                onTurn={(twig) => filter === "all" && store({ [twig.key]: twigOpen(twig) })} />
+            </Bunch>
+          ))}
+          {!shown.length && (failed ? <p className="companion-host-empty">{t`没读到`} <button type="button" className="hm-rest" onClick={onRetry}>{t`再读一次`}</button></p> : <p className="companion-host-empty">{ready ? EMPTY[filter] : t`加载中…`}</p>)}
+        </div>
+      </Slides>
+      {ready && rest > 0 && <button type="button" className="hm-rest hm-earlier" disabled={busy} onClick={onMore}>{t`更早的 ${rest} 条`}</button>}
+      <Menu open={sorting} onClose={() => setSorting(false)} anchor={sort} title={t`分组`}>
+        {WAYS.map(([way, name, icon]) => <Item key={way} icon={icon} name={name} on={by === way} onPick={() => {
+          setSorting(false);
+          save({ tree: { by: way, shut: shut ?? {} } });
+        }} />)}
+      </Menu>
+      <Menu open={hue.open} onClose={() => setHue({ ...hue, open: false })} anchor={dot} title={t`「${hue.name}」的颜色`}>
+        {COLORS.map(([color, name]) => <Item key={color} icon={<span className="hm-pd" data-c={color} aria-hidden="true" />} name={name} on={colorOf(hue.id) === color} onPick={() => {
+          setHue({ ...hue, open: false });
+          paint(hue.id, color);
+          const drop = dot.current?.querySelector(".hm-pd");
+          if (drop) play(drop, [{ transform: "scale(1)" }, { transform: "scale(1.4)" }, { transform: "scale(1)" }], { duration: 280 });
+        }} />)}
+      </Menu>
+    </>
+  );
+}
+
+/** 上面那一排：按眼下怎么样筛。底下那块跟着选中的滑过去。 */
+function Filters({ filter, count, onPick }: { filter: Filter; count: (f: Filter) => number; onPick: (f: Filter) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<CSSProperties>();
+  const [moves, setMoves] = useState(false);
+  useLayoutEffect(() => {
+    const place = () => {
+      const on = box.current!.querySelector<HTMLElement>("[aria-pressed=true]")!;
+      if (on.offsetWidth) setAt({ "--tw": `${on.offsetWidth}px`, "--th": `${on.offsetHeight}px`, "--tx": `${on.offsetLeft}px`, "--ty": `${on.offsetTop}px` } as CSSProperties);
+    };
+    place();
+    const room = new ResizeObserver(place);
+    for (const el of box.current!.querySelectorAll("button")) room.observe(el);
+    const id = requestAnimationFrame(() => setMoves(!reducedMotion()));
+    return () => {
+      room.disconnect();
+      cancelAnimationFrame(id);
+    };
+  }, [filter]);
+  return (
+    <div ref={box} className="seg lite sb-seg" role="group" aria-label={t`按状态筛选`} data-thumb-ready={!!at} data-animated={moves}>
+      <span className="sb-seg-thumb" aria-hidden="true" data-ready={!!at} style={at} />
+      {FILTERS.map(([f, name]) => (
+        <button key={f} type="button" data-v={f} aria-pressed={f === filter} onClick={() => onPick(f)}><span className="sb-seg-lbl">{name}</span><span className="num">{(f === "wait" || f === "run") && count(f) ? count(f) : ""}</span></button>
+      ))}
+    </div>
+  );
+}
+
+const deep = (d: number) => ({ "data-d": d, style: { "--d": d } as CSSProperties });
+/** 从上一层连下来的线。path 是正看着的那条在下面还是就是它，线加深。 */
+const guide = (kind: string, g: number, path?: boolean) => <i className={`guide ${kind}`} data-g={g} aria-hidden="true" style={{ "--g": g } as CSSProperties} data-path={path ? "" : undefined} />;
+function Elbow({ g, last, path }: { g: number; last: boolean; path: Path }) {
+  return (
+    <>
+      <svg className={`elbow ${last ? "end" : "mid"}`} viewBox="0 0 9 12" fill="none" data-g={g} aria-hidden="true" style={{ "--g": g } as CSSProperties} data-path={path === "to" ? "" : undefined}><path d={last ? "M 0.5 0 V 2.5 C 0.5 6.5 2.8 9 6.5 9 H 8" : "M 0.5 2 C 0.5 6.5 2.8 9 6.5 9 H 8"} /></svg>
+      {guide(last ? "up end" : "up", g, path !== "off")}
+      {!last && guide("tail", g, path === "by")}
+    </>
+  );
+}
+/** 正看着的在它下面，线从旁边过；就是它；不经过它。 */
+type Path = "by" | "to" | "off";
+const pathOf = (n: number, at: number): Path => (at < 0 || n > at ? "off" : n < at ? "by" : "to");
+
+function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
+  const stays = useStays(open, FOLDING);
+  return <div className="sb-collapse" data-open={open} inert={!open}><div className="sb-collapse-inner"><div className="sb-flip">{stays && children}</div></div></div>;
+}
+const Chevron = ({ open, name }: { open: boolean; name: string }) => <button type="button" className="row-chev" data-open={open} aria-label={open ? t`收起${name}` : t`展开${name}`} tabIndex={-1}><Icon name="chev" /></button>;
+
+/** 一组：项目、设备，或者一种状态。holds 是正看着的那条在里面。 */
+function Bunch({ g, talks, by, open, holds, color, onTurn, onRecolor, onBegin, children }: { g: Group; talks: Talk[]; by: By; open: boolean; holds: boolean; color: string; onTurn: () => void; onRecolor: (id: string, name: string, from: HTMLElement) => void; onBegin?: () => void; children: ReactNode }) {
+  const waits = g.talks.filter((x) => passes(x, "wait")).length;
+  const dotted = by === "project" && !!g.id, row = useRef<HTMLDivElement>(null);
+  const hue = (e: MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    onRecolor(g.id, g.name, row.current!.querySelector(".hm-pd-b")!);
+  };
+  const colorName = COLORS.find(([c]) => c === color)?.[1] ?? "";
+  return (
+    <div className="sb-ws-group">
+      <div ref={row} className="row ws" role="treeitem" {...deep(1)} data-node={g.key} aria-expanded={open} aria-level={1} aria-label={waits && !open ? t`${g.name}，${talks.length} 条对话，${waits} 条等你` : t`${g.name}，${talks.length} 条对话`} onClick={onTurn} onContextMenu={dotted ? hue : undefined}>
+        {open && guide("stem", 2, holds)}
+        <span className="row-pill">
+          <span className="ws-two"><span className="l1">
+            {dotted ? <button type="button" className="wim hm-pd-b" aria-haspopup="menu" aria-label={t`换「${g.name}」的颜色，现在是${colorName}`} title={t`换颜色`} tabIndex={-1} onClick={hue}><span className="hm-pd" data-c={color} aria-hidden="true" /></button>
+              : <span className="wim" aria-hidden="true">{by === "project" ? <span className="hm-pd" data-c="none" /> : by === "device" ? <Icon name="monitor" /> : <span className="hm-stdot" data-s={g.id} />}</span>}
+            <span className="n">{g.name}</span>
+          </span></span>
+          {waits > 0 && !open && by !== "state" && <span className="hm-gw">{t`等你 ${waits}`}</span>}
+          <span className="row-meta-slot"><span className="row-meta-in"><span className="meta ws-count h">{talks.length}</span></span></span>
+          {onBegin && <span className="hov"><span className="hov-in"><button type="button" className="ibtn" aria-label={t`在「${g.name}」里说一件事`} title={t`在「${g.name}」里说一件事`} tabIndex={-1} onClick={(e) => {
+            e.stopPropagation();
+            onBegin();
+          }}><Icon name="plus" /></button></span></span>}
+          <Chevron open={open} name={g.name} />
+        </span>
+      </div>
+      <Collapse open={open}>{children}</Collapse>
+    </div>
+  );
+}
+
+interface Branches {
+  group: string;
+  talks: Talk[];
+  by: By;
+  current?: string;
+  colorOf: (id: string) => string;
+  isOpen: (twig: Twig) => boolean;
+  onTurn: (twig: Twig) => void;
+  /** 没有筛、也没有按别的分开：一件事有几条照它自己的数写，早的还没取来的也算 */
+  whole: boolean;
+  more: boolean;
+  onMore: () => void;
+}
+function Twigs({ group, talks, by, current, colorOf, isOpen, onTurn, whole, more, onMore }: Branches) {
+  const all = twigs(talks), has = (twig: Twig) => twig.talks.some((x) => x.id === current);
+  const list = more || all.length <= FIRST + 1 ? all : all.filter((twig, i) => i < FIRST || has(twig) || twig.talks.some(active));
+  const hidden = all.length - list.length, at = list.findIndex(has);
+  const row = (talk: Talk) => ({ talk, current: talk.id === current, where: by === "project" ? undefined : talk.project, color: talk.project && colorOf(talk.project.id) });
+  return (
+    <>
+      {list.map((twig, i) => {
+        const last = i === list.length - 1 && !hidden, path = pathOf(i, at);
+        if (!twig.topic) return <Leaf key={twig.key} depth={2} last={last} path={path} {...row(twig.talks[0])} />;
+        const open = isOpen(twig), { topic } = twig, n = whole ? topic.n : twig.talks.length, state = together(twig.talks), unread = twig.talks.some((x) => x.unread), latest = Math.max(...twig.talks.map((x) => x.at));
+        const inner = twig.talks.findIndex((x) => x.id === current);
+        return (
+          <div key={twig.key} className="sb-agent-node" data-depth="2">
+            <div className={"row agent has-kids" + (state === "running" ? " is-running" : "")} role="treeitem" {...deep(2)} data-node={twig.key} data-topic={topic.id} aria-expanded={open} aria-level={2} aria-label={label(topic.title, state, unread, t`${n} 条`)} title={topic.title} onClick={() => onTurn(twig)}>
+              <Elbow g={2} last={last} path={path} />
+              {open && guide("stem", 3, inner >= 0)}
+              <span className="row-pill">
+                <span className="idtw" aria-hidden="true"><Mark icon="suites" state={open ? "" : state} unread={!open && unread} /></span>
+                <span className="lbl"><span className={"t" + (unread && !open ? " hm-new" : "")}>{topic.title}</span><span className="s">{t`${n} 条`}</span></span>
+                {unread && !open && <span className="hm-newdot" />}
+                <span className="hm-when num">{(!open && word(state)) || when(latest)}</span>
+                <Chevron open={open} name={topic.title} />
+              </span>
+            </div>
+            <Collapse open={open}>
+              {twig.talks.map((talk, k) => <Leaf key={talk.id} depth={3} last={k === twig.talks.length - 1} path={pathOf(k, inner)} beside={last ? undefined : path === "by"} {...row(talk)} />)}
+            </Collapse>
+          </div>
+        );
+      })}
+      {hidden > 0 && (
+        <div className="sb-agent-node" data-depth="2">
+          <div className="row agent" role="treeitem" {...deep(2)} data-node={group + "+"} aria-level={2} aria-label={t`还有 ${hidden} 条`} onClick={onMore}>
+            <Elbow g={2} last path="off" />
+            <span className="row-pill"><span className="idtw" aria-hidden="true"><Icon name="more" /></span><span className="lbl"><span className="t hm-hid">{t`还有 ${hidden} 条`}</span></span></span>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** 在跑的已经在转了，不用再写；没有动静的写时间。 */
+const word = (mark: Talk["mark"], held?: string) => (mark === "wait" ? STATES.wait : mark === "failed" ? STATES.failed : mark === "held" ? held ?? "" : "");
+const label = (name: string, mark: Talk["mark"], unread: boolean, more = "") => [name, more, mark === "running" ? STATES.run : word(mark), unread && STATES.fresh].filter(Boolean).join(t`，`);
+
+/** 一条对话。整行是一个链接，中键能另开一页。 */
+function Leaf({ talk, depth, last, path, beside, current, where, color }: { talk: Talk; depth: 2 | 3; last: boolean; path: Path; beside?: boolean; current: boolean; where?: Talk["project"]; color?: string }) {
+  const { id, title, mark, unread } = talk;
+  return (
+    <div className="sb-agent-node" data-depth={depth}>
+      <div className={"row agent" + (depth === 3 ? " is-child" : "") + (mark === "running" ? " is-running" : "")} role="treeitem" {...deep(depth)} data-node={id} data-thread={id} aria-level={depth} aria-current={current || undefined} aria-label={label(title, mark, unread, talk.held)} title={`${title}\n${talk.note}`}>
+        {beside !== undefined && guide("", 2, beside)}
+        <Elbow g={depth} last={last} path={path} />
+        <span className="row-pill">
+          <span className="idtw" aria-hidden="true"><Mark harness={talk.harness} state={mark} unread={unread} /></span>
+          <span className="lbl"><span className={"t" + (unread ? " hm-new" : "")}>{title}</span>{where && <span className="s"><span className="hm-pd is-xs" data-c={color} aria-hidden="true" />{where.name}</span>}</span>
+          {unread && <span className="hm-newdot" />}
+          <span className="hm-when num">{word(mark, talk.held) || when(talk.at)}</span>
+          {depth === 2 && <span className="hm-nochev" />}
+          <Link href={`/c/${id}`} className="hm-open" tabIndex={-1} aria-hidden="true" draggable={false} />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** 项目上的加号：选好在这个项目里做，光标放进总台的输入框。项目在哪个目录、哪台设备，照它自己登记的，在线的先用。 */
+function useBegin() {
+  const [, navigate] = useLocation();
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects }).data;
+  const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data;
+  const folderOf = (id: string) => {
+    const folders = projects?.find((p) => p.id === id)?.folders ?? [];
+    const on = folders.map((f) => ({ path: f.path, node: nodes?.find((n) => n.ID === f.node_id) }));
+    return on.find((f) => f.node?.Status === "online") ?? on[0];
+  };
+  return {
+    can: (id: string) => !!folderOf(id),
+    go: (id: string) => {
+      const { path, node } = folderOf(id)!, name = node?.Name ?? "";
+      writeChoice("home", { ...readChoice("home"), cwd: path, node: name, cwdNode: name, into: undefined, direct: false });
+      navigate("/");
+      requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("main .composer-editor")?.focus());
+    },
+  };
+}

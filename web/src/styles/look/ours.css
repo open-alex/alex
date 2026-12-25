@@ -1,8 +1,34 @@
 /* What the new pages need and the prototype does not have. Say why for each. */
 @layer look {
-  /* The prototype fills the window. Here it stands beside the old menu until the new one comes. */
+  /* The prototype is one page that fills the window. Here the frame does (the side columns and the tabs), and the page lies on it: pages that still have the old look stay out of these rules. */
   .look.look { position: relative; flex: 1; min-width: 0; min-height: 0; height: auto; --vp-h: 100%; --text-scale: var(--type-scale-text, 1); }
+  .look.look.sh-frame { position: absolute; inset: 0; }
   .look > .app { position: absolute; inset: 0; }
+  main > .look > .app:not([data-tier=mobile]) { --chrome-header-h: 0px !important; }
+
+  /* The menu is made of links: they can be opened in another tab. So is a conversation in the tree, over the whole row but under its buttons. */
+  .look a.act { text-decoration: none; }
+  .look .hm-open { position: absolute; inset: 0; border-radius: inherit; -webkit-user-drag: none; }
+  .look .row-pill > :is(.row-chev, .hov) { z-index: 1; }
+  .look .hm-count.is-new { background: var(--link); }
+  /* The prototype knows a state by its Chinese name, which here changes with the language. */
+  .look .hm-stdot[data-s=wait] { background: var(--status-attention); }
+  .look .hm-stdot[data-s=failed] { background: var(--status-error); }
+  .look .hm-stdot[data-s=run] { background: var(--link); }
+  .look .hm-stdot[data-s=fresh] { background: var(--status-accepted); }
+  .look #hm-threads .row.agent .lbl .t.hm-new { font-weight: 500; }
+  /* Codex's mark is drawn to the edge of its box, the others have air around them. */
+  .look .amark .logo[data-brand=codex] > img { padding: 13%; }
+  /* At the head of the side column his Alex stands as the prototype's mark does: dark on light, light on dark. */
+  .look .app-name > span[data-alex-face] { border: 0; background: var(--button) !important; color: var(--button-text) !important; }
+  .look .hm-hid { color: var(--secondary); }
+  .look .hm-earlier { margin: 6px 0 0 22px; }
+  .look .hm-earlier:disabled { opacity: .5; }
+
+  /* What the day has used, by who used it. */
+  .look .hm-used { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px; font-size: var(--text-nav); }
+  .look .hm-used > .num { margin-left: auto; padding-left: 16px; font-size: var(--text-caption); color: var(--secondary); white-space: nowrap; }
+  .look .hm-used > .logo { width: 16px; height: 16px; }
 
   /* The old bar at the foot of a phone takes its own room, the prototype's floats over the page. */
   .look .app[data-tier=mobile] .dock.companion-composer-dock { padding-bottom: 10px; }
@@ -127,3 +153,7 @@
 .look .companion-msg-body .alex-codex-prose table { display: table; width: auto; margin: 0; font-size: calc(var(--text-nav) * var(--type-scale-text, 1)); font-variant-numeric: tabular-nums; }
 .look .companion-msg-body .alex-codex-prose :is(th, td) { padding: 5px 12px 5px 0; border-color: color-mix(in srgb, var(--text) 9%, transparent); font-weight: 400; }
 .look .companion-msg-body .alex-codex-prose th { color: var(--secondary); font-size: calc(var(--text-caption) * var(--type-scale-text, 1)); }
+
+/* Where the frame leaves room for the page. Over the frame, under its menus. */
+.sh-main { position: absolute; z-index: 2; top: 44px; right: var(--sh-r); bottom: 0; left: var(--sh-l); }
+@media (pointer: coarse) { .sh-main { top: 52px; } }

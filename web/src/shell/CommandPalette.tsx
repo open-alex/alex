@@ -2,12 +2,14 @@ import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Command, defaultFilter } from "cmdk";
-import { Activity, BookOpen, Bot, BarChart3, Clock, FolderKanban, BookMarked, Layers, LayoutGrid, Link2, MessagesSquare, Monitor, Moon, PanelLeft, Search, Settings, Sun, Target } from "lucide-react";
+import { Layers, Moon, PanelLeft, Search, Sun } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { api, type MessageHit, type ProgressItem } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { stripTitleMarkdown } from "@/components/chat/chatUtils";
+import { Icon } from "@/components/look/Icon";
+import { PAGES, type Page } from "@/components/shell/pages";
 import { originalInstruction, useWorkStatus } from "@/lib/workStatus";
 
 interface Props {
@@ -26,6 +28,9 @@ const LANES = [
   { key: "doing", title: t`正在做`, names: [t`正在做`, t`执行中`] },
 ] as const;
 const FAILED = [t`没做完`, t`刚失败`, t`失败`];
+
+/** 不在菜单上，只能从这里和事项页进去。 */
+const ALL_WORK: Page = { path: "/missions", name: t`全部事项`, icon: "target" };
 
 const itemPath = (item: ProgressItem) =>
   item.mission_id && !item.approval_id ? "/missions/" + item.mission_id : item.thread_id ? "/c/" + item.thread_id : "/progress?show=owner";
@@ -161,62 +166,12 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
           {tasks(true)}
 
           <Command.Group heading={t`导航`} className="alex-cmdk-group">
-            <Command.Item onSelect={() => go("/")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><LayoutGrid className="size-4" strokeWidth={1.75} />{" "}{t`总台`}</span>
-              <Badge size="sm">/</Badge>
-            </Command.Item>
-            <Command.Item keywords={[t`正在做`,t`等你`,t`等条件`,t`需要我`,t`刚完成`]} onSelect={() => go("/progress")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><Activity className="size-4" strokeWidth={1.75} />{" "}{t`事项 · 进度概览`}</span>
-              <Badge size="sm">/progress</Badge>
-            </Command.Item>
-            <Command.Item onSelect={() => go("/c")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><MessagesSquare className="size-4" strokeWidth={1.75} />{" "}{t`对话`}</span>
-              <Badge size="sm">/c</Badge>
-            </Command.Item>
-            <Command.Item onSelect={() => go("/projects")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><FolderKanban className="size-4" strokeWidth={1.75} />{" "}{t`项目`}</span>
-              <Badge size="sm">/projects</Badge>
-            </Command.Item>
-            <Command.Item onSelect={() => go("/repositories")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><BookMarked className="size-4" strokeWidth={1.75} />{" "}{t`仓库`}</span>
-              <Badge size="sm">/repositories</Badge>
-            </Command.Item>
-            <Command.Item onSelect={() => go("/missions")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><Target className="size-4" strokeWidth={1.75} />{" "}{t`全部事项`}</span>
-              <Badge size="sm">/missions</Badge>
-            </Command.Item>
-            <Command.Item onSelect={() => go("/automations")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><Clock className="size-4" strokeWidth={1.75} />{" "}{t`自动化`}</span>
-              <Badge size="sm">/automations</Badge>
-            </Command.Item>
-            <Command.Item onSelect={() => go("/channels")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><Link2 className="size-4" strokeWidth={1.75} />{" "}{t`渠道`}</span>
-              <Badge size="sm">/channels</Badge>
-            </Command.Item>
-            <Command.Item keywords={[t`飞书机器人`]} onSelect={() => go("/profiles")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><Bot className="size-4" strokeWidth={1.75} />{" "}{t({ message: "Profile", context: "导航" })}</span>
-              <Badge size="sm">/profiles</Badge>
-            </Command.Item>
-            <Command.Item onSelect={() => go("/nodes")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><Monitor className="size-4" strokeWidth={1.75} />{" "}{t({ message: "设备", context: "导航" })}</span>
-              <Badge size="sm">/nodes</Badge>
-            </Command.Item>
-            <Command.Item onSelect={() => go("/models")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><Layers className="size-4" strokeWidth={1.75} />{" "}{t`模型与执行器`}</span>
-              <Badge size="sm">/models</Badge>
-            </Command.Item>
-            <Command.Item onSelect={() => go("/telemetry")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><BarChart3 className="size-4" strokeWidth={1.75} />{" "}{t`可观测`}</span>
-              <Badge size="sm">/telemetry</Badge>
-            </Command.Item>
-            <Command.Item keywords={[t`长期记忆`,t`文档`,t`归档`,t`回收区`]} onSelect={() => go("/knowledge")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><BookOpen className="size-4" strokeWidth={1.75} />{" "}{t`知识库`}</span>
-              <Badge size="sm">/knowledge</Badge>
-            </Command.Item>
-            <Command.Item keywords={[t`偏好`, t`人格`, t`记忆`, t`称呼`]} onSelect={() => go("/settings")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><Settings className="size-4" strokeWidth={1.75} />{" "}{t`设置`}</span>
-              <Badge size="sm">/settings</Badge>
-            </Command.Item>
+            {PAGES.flatMap((page) => [page, ...(page.path === "/repositories" ? [ALL_WORK] : [])]).map(({ path, name, full, icon, words }) => (
+              <Command.Item key={path} keywords={words} onSelect={() => go(path)} className="alex-cmdk-item">
+                <span className="flex items-center gap-2"><Icon name={icon} className="alex-line-icon" />{" "}{full ?? name}</span>
+                <Badge size="sm">{path}</Badge>
+              </Command.Item>
+            ))}
           </Command.Group>
 
           <Command.Group heading={t`操作`} className="alex-cmdk-group">

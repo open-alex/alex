@@ -5,7 +5,6 @@ import { useLocation } from "wouter";
 import { api, type RouteQuestion, type TimelineRow } from "@/api/client";
 import { useAlex } from "@/api/meet";
 import { AlexFace } from "@/components/AlexFace";
-import { ChannelLogo } from "@/components/brand/ProductLogo";
 import { useDrop } from "@/components/chat/DropFiles";
 import { HomeComposer, type Citable, type Recent } from "@/components/home/HomeComposer";
 import { useHomeNotices } from "@/components/home/HomeNotices";
@@ -41,7 +40,6 @@ function recentOf(rows: TimelineRow[]) {
 /** 首页就是一条对话：他在哪儿说的都在这一条线上，回答也在。 */
 export function OverviewPage() {
   const qc = useQueryClient();
-  const [, navigate] = useLocation();
   const phone = usePhone();
   const alex = useAlex();
   const files = useAttachments("home");
@@ -58,7 +56,6 @@ export function OverviewPage() {
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
   const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
   const classifierQ = useQuery({ queryKey: ["classifier"], queryFn: api.classifier });
-  const feishuQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
   // 对话页的清单先取着，点过去就在。
   useQuery({ queryKey: ["threads"], queryFn: api.threads, notifyOnChangeProps: [] });
   const st = statusQ.data;
@@ -130,29 +127,15 @@ export function OverviewPage() {
   const asks = useQuery({ queryKey: ["routeQuestions"], queryFn: api.routeQuestions }).data?.length;
   const empty = !!line.query.data && !line.rows.length && !here.length && !lost.others.length && !asks;
 
-  const feishu = feishuQ.data;
-  const feishuWords = !feishu ? t`飞书 —` : feishu.configured ? (feishu.running ? t`飞书正常` : feishu.last_error ? t`飞书异常` : t`飞书已停止`) : t`飞书未接入`;
   /** 和 Alex 断着：上次读到的在线数不能当成现在的。 */
   const cut = !!st && statusQ.errorUpdatedAt > statusQ.dataUpdatedAt;
   const conn = st?.nodes_online && !cut ? "live" : "offline";
-  const online = cut ? t`连不上` : !st ? (isUnread(statusQ) ? t`没读到` : t`加载中…`) : phone
-    ? st.nodes_online === st.nodes_total ? t`${st.nodes_online} 台在线` : t`${st.nodes_online}/${st.nodes_total} 台在线`
-    : st.nodes_online === st.nodes_total ? t`${st.nodes_online} 台设备在线` : t`${st.nodes_online}/${st.nodes_total} 台设备在线`;
-  const top = (
-    <>
-      <button type="button" data-now={cut ? undefined : ""} className="host-chip conn-tag is-interactive" data-conn={conn} data-phase={conn} data-local="true" title={t`查看设备`} onClick={() => navigate("/nodes")}>
-        <span className="host-chip-dot" data-conn={conn} data-phase={conn} /><span className="host-chip-name ell">{online}</span>
-      </button>
-      <div className="top-actions"><div className="companion-top-acts">
-        <button type="button" className="btn xs ghost companion-top-pill" onClick={() => navigate("/channels")}><span className="hm-fs"><ChannelLogo channel="feishu" size="xs" variant="glyph" /></span><span className="companion-top-pill-lbl">{feishuWords}</span></button>
-      </div></div>
-    </>
-  );
+  const online = cut ? t`连不上` : !st ? (isUnread(statusQ) ? t`没读到` : t`加载中…`) : st.nodes_online === st.nodes_total ? t`${st.nodes_online} 台在线` : t`${st.nodes_online}/${st.nodes_total} 台在线`;
   return (
     <>
       {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
-      <Look title={<><span className="companion-tab-av"><AlexFace {...alex} size={16} tile /></span><span className="tt">{t`总台`}</span></>} top={top}
-        side={<Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length + work.broken.length} open={panel} onOpened={() => setPanel(false)}>
+      {!phone && <h1 className="sr-only">{t`总台`}</h1>}
+      <Look side={<Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length + work.broken.length} open={panel} onOpened={() => setPanel(false)}>
         <section className="companion-talk-stage" data-phone-talk={phone || undefined} data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={empty || undefined} data-has-banner={!!notices || undefined} {...handlers}>
           {phone && <PhoneTop alex={alex} conn={conn} online={online} cut={cut} />}
           <Timeline

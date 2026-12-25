@@ -132,6 +132,20 @@ body,
   color: var(--ink-2);
   font-size: 13px;
 }
+/* 新界面的图标用在还是旧样子的页面里，线条照旧图标的粗细。 */
+svg.alex-line-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+svg.alex-line-icon .ic-wash {
+  display: none;
+}
 .alex-cmdk-item[data-selected="true"] {
   background: var(--fill-strong);
   color: var(--ink);

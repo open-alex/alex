@@ -32,7 +32,7 @@ export function Menu(props: Props) {
 const inside = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>("button:not(:disabled), input, a[href]")].filter((el) => !el.closest("[inert]"));
 
 /** 上下键在选项里走，Tab 不走出去，Esc 关上。 */
-function useKeys(box: RefObject<HTMLElement | null>, onClose: () => void, role: "menu" | "dialog") {
+export function useKeys(box: RefObject<HTMLElement | null>, onClose: () => void, role: "menu" | "dialog") {
   return (e: KeyboardEvent) => {
     const all = inside(box.current!), items = all.filter((el) => el.matches(".mi")), typing = (e.target as Element).matches("input");
     const step = (list: HTMLElement[], by: number) => list[(list.indexOf(document.activeElement as HTMLElement) + by + list.length + (by < 0 && !list.includes(document.activeElement as HTMLElement) ? 1 : 0)) % list.length]?.focus();
@@ -49,7 +49,7 @@ function useKeys(box: RefObject<HTMLElement | null>, onClose: () => void, role: 
 }
 
 /** 打开时焦点进来，关上时回到原来的按钮。 */
-function useFocus(open: boolean, box: RefObject<HTMLElement | null>, anchor: RefObject<HTMLElement | null>) {
+export function useFocus(open: boolean, box: RefObject<HTMLElement | null>, anchor: RefObject<HTMLElement | null>) {
   const was = useRef(false);
   useLayoutEffect(() => {
     if (open) (box.current?.querySelector<HTMLElement>("[data-first], [aria-checked=true]") ?? box.current?.querySelector<HTMLElement>(".mi") ?? box.current)?.focus({ preventScroll: true });
@@ -58,6 +58,26 @@ function useFocus(open: boolean, box: RefObject<HTMLElement | null>, anchor: Ref
     // 菜单和抽屉一直是同一个，换的只有开没开着。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+}
+
+/** 点到外面、窗口变了大小，就关上。 */
+export function useOutside(open: boolean, box: RefObject<HTMLElement | null>, anchor: RefObject<HTMLElement | null>, onClose: () => void) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: Event) => {
+      const to = e.target as Node;
+      if (!box.current?.contains(to) && !anchor.current?.contains(to)) close.current();
+    };
+    const shut = () => close.current();
+    document.addEventListener("pointerdown", out, true);
+    window.addEventListener("resize", shut);
+    return () => {
+      document.removeEventListener("pointerdown", out, true);
+      window.removeEventListener("resize", shut);
+    };
+  }, [open, box, anchor]);
 }
 
 function Pop({ open, onClose, anchor, title, role = "menu", wide, children }: Props) {
@@ -87,22 +107,7 @@ function PopBox({ open, onClose, anchor, title, role, wide, children }: Props & 
     return () => seen.disconnect();
   }, [anchor]);
   useFocus(open, box, anchor);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    if (!open) return;
-    const out = (e: Event) => {
-      const to = e.target as Node;
-      if (!box.current?.contains(to) && !anchor.current?.contains(to)) close.current();
-    };
-    const shut = () => close.current();
-    document.addEventListener("pointerdown", out, true);
-    window.addEventListener("resize", shut);
-    return () => {
-      document.removeEventListener("pointerdown", out, true);
-      window.removeEventListener("resize", shut);
-    };
-  }, [open, anchor]);
+  useOutside(open, box, anchor, onClose);
   const keys = useKeys(box, onClose, role);
   return (
     <div ref={box} className={`pop hm-menu ${wide ? "wide" : ""}`} role={role} aria-label={title} tabIndex={-1} data-side={"bottom" in at ? "top" : "bottom"} data-align={end ? "end" : "start"} inert={!open} onKeyDown={keys}
