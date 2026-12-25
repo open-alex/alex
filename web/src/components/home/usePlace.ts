@@ -1,55 +1,132 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { reducedMotion } from "@/lib/motion";
+import { left, type Block, type Place } from "./left";
 
 const NEAR = 100;
+const GLIDE = 320;
+
+const lineOf = (flow: HTMLElement, id: string) => flow.querySelector<HTMLElement>(`[data-line="${CSS.escape(id)}"]`);
+const blocksOf = (row: Element) => row.querySelectorAll<HTMLElement>("p, li, pre, tr, h1, h2, h3, h4, h5, h6");
+
+/** 这一行里最上面看得见的一段。 */
+function blockAt(row: Element, from: number): Block | undefined {
+  const same = new Map<string, number>();
+  for (const el of blocksOf(row)) {
+    const text = el.textContent ?? "";
+    const at = el.getBoundingClientRect();
+    if (at.bottom > from + 1) return { text, nth: same.get(text) ?? 0, top: at.top - from };
+    same.set(text, (same.get(text) ?? 0) + 1);
+  }
+}
+const find = (row: Element, { text, nth }: Block) => [...blocksOf(row)].filter((el) => el.textContent === text)[nth];
 
 /**
- * 正在看的那一行不动：上面接上更早的、下面来了新的、哪一行变高了，都留在原处。
- * 停在最下面时跟着往下走；往上翻一点就不跟，翻回最下面再跟。
+ * 正在看的那一段不动：上面接上更早的、下面来了新的、哪一行变高了、正在写的换成了回答，都留在原处。
+ * 停在最下面时跟着往下走；往上翻一点就不跟，这时下面还有东西就有按钮，点了或者翻回最下面再跟。
  */
 export function usePlace(onTop: () => void) {
   const pane = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
+  const follow = useRef(left.follow);
   const top = useRef(0);
   /** 眼前的几行各在哪儿。第一行没了，就照第二行对。 */
-  const places = useRef<{ id: string; top: number }[]>([]);
+  const places = useRef(left.places);
   /** 刚点的那个收起按钮：上面的字收走以后，它还在手指底下。 */
   const pinned = useRef<{ at: Element; top: number; until: number }>(undefined);
-  const [atEnd, setAtEnd] = useState(true);
+  /** 正在写的换成了回答，读到的那一段还没画出来，画出来了再对上。 */
+  const seek = useRef<{ part: string; block: Block; until: number }>(undefined);
+  /** 正在自己滚过去，这时谁都不能去改滚动位置，也不能收走上面的。 */
+  const gliding = useRef(0);
+  /** 他来了以后自己翻过、点开过。 */
+  const touched = useRef(false);
+  const below = useRef(false);
+  const [more, setMore] = useState(false);
+  const [resting, setResting] = useState(left.follow);
+  const [near, setNear] = useState(false);
+
+  const gap = () => {
+    const box = pane.current;
+    return box ? box.scrollHeight - box.scrollTop - box.clientHeight : 0;
+  };
 
   const look = useCallback(() => {
     const box = pane.current;
     if (!box || !flow.current) return;
     const from = box.getBoundingClientRect().top;
     const to = from + box.clientHeight;
-    const now: typeof places.current = [];
-    for (const row of flow.current.querySelectorAll<HTMLElement>("[data-line]")) {
-      const at = row.getBoundingClientRect();
-      if (at.bottom <= from) continue;
-      if (at.top >= to) break;
-      now.push({ id: row.dataset.line!, top: at.top - from });
-    }
+    const now: Place[] = [];
+    if (!follow.current)
+      for (const row of flow.current.querySelectorAll<HTMLElement>("[data-line]")) {
+        const at = row.getBoundingClientRect();
+        if (at.bottom <= from) continue;
+        if (at.top >= to) break;
+        const { line, part, writing } = row.dataset;
+        now.push({ id: line!, part, top: at.top - from, block: !now.length || writing !== undefined ? blockAt(row, from) : undefined });
+      }
     places.current = now;
     top.current = box.scrollTop;
-    setAtEnd(box.scrollHeight - box.scrollTop - box.clientHeight <= NEAR);
+    below.current = !follow.current && gap() > 2;
+    setMore(below.current);
+    setResting(follow.current && !gliding.current);
+    setNear(gap() <= NEAR);
   }, []);
+
+  const stop = () => {
+    cancelAnimationFrame(gliding.current);
+    gliding.current = 0;
+  };
+  /** 滑过去，终点在路上变了就跟着变。太远的先跳到两屏以内。 */
+  const glide = useCallback((goal: () => number) => {
+    const box = pane.current!;
+    stop();
+    const began = performance.now();
+    const most = box.clientHeight * 2;
+    const far = Math.max(-most, Math.min(most, goal() - box.scrollTop));
+    const step = () => {
+      const t = reducedMotion() ? 1 : Math.min(1, (performance.now() - began) / GLIDE);
+      gliding.current = t < 1 ? requestAnimationFrame(step) : 0;
+      box.scrollTop = goal() - far * (1 - t) ** 3;
+      look();
+    };
+    step();
+  }, [look]);
 
   const settle = useCallback(() => {
     const box = pane.current;
-    // 跟着往下滚，会把刚打开的选单一起带出屏幕。
-    if (!box || box.querySelector(":popover-open:not([role=tooltip])")) return;
+    if (!box || !flow.current) return;
+    // 跟着往下滚，会把刚打开的选单一起带出屏幕。这时内容变短、被浏览器收回来的那一点也记下，不当成他在翻。
+    if (gliding.current || box.querySelector(":popover-open:not([role=tooltip])")) return void (top.current = box.scrollTop);
+    if (!flow.current.querySelector("[data-line]")) return;
+    const from = box.getBoundingClientRect().top;
+    const shift = (el: Element, top: number) => {
+      const off = el.getBoundingClientRect().top - from - top;
+      if (Math.abs(off) > 0.5) box.scrollTop += off;
+    };
     if (follow.current) box.scrollTop = box.scrollHeight;
-    else if (pinned.current?.at.isConnected && performance.now() < pinned.current.until) {
-      box.scrollTop += pinned.current.at.getBoundingClientRect().top - pinned.current.top;
-    } else {
-      const from = box.getBoundingClientRect().top;
-      for (const { id, top } of places.current) {
-        const row = flow.current?.querySelector(`[data-line="${CSS.escape(id)}"]`);
-        if (!row) continue;
-        const off = row.getBoundingClientRect().top - from - top;
-        if (Math.abs(off) > 0.5) box.scrollTop += off;
-        break;
+    else if (pinned.current?.at.isConnected && performance.now() < pinned.current.until) shift(pinned.current.at, pinned.current.top - from);
+    else {
+      const rowOf = ({ id, part }: Pick<Place, "id" | "part">) =>
+        lineOf(flow.current!, id) ?? (part ? flow.current!.querySelector<HTMLElement>(`[data-part="${CSS.escape(part)}"]`) : null);
+      const late = seek.current && performance.now() < seek.current.until ? seek.current : undefined;
+      const row = late && rowOf({ id: "", part: late.part });
+      const found = row && find(row, late!.block);
+      // 正在写的那几行没了，读着的字在它的回答里，先照那一段对。
+      const turned = places.current.find((p) => p.block && p.part && !lineOf(flow.current!, p.id) && rowOf(p));
+      const at = turned ?? places.current.find((p) => rowOf(p));
+      if (found) {
+        shift(found, late!.block.top);
+        seek.current = undefined;
+      } else if (at) {
+        const row = rowOf(at)!;
+        const block = at.block && find(row, at.block);
+        if (block) shift(block, at.block!.top);
+        else {
+          shift(row, turned ? Math.max(at.top, 0) : at.top);
+          if (turned) seek.current = { part: at.part!, block: at.block!, until: performance.now() + 2000 };
+        }
+      } else if (places.current.length) {
+        follow.current = true;
+        box.scrollTop = box.scrollHeight;
       }
     }
     look();
@@ -57,46 +134,96 @@ export function usePlace(onTop: () => void) {
 
   useLayoutEffect(settle);
   useEffect(() => {
+    const box = pane.current;
     const seen = new ResizeObserver(settle);
-    if (pane.current) seen.observe(pane.current);
+    if (box) seen.observe(box);
     if (flow.current) seen.observe(flow.current);
-    return () => seen.disconnect();
+    // 选单开着的时候没有跟，关上了补一次。
+    box?.addEventListener("toggle", settle, true);
+    return () => {
+      seen.disconnect();
+      box?.removeEventListener("toggle", settle, true);
+      stop();
+      Object.assign(left, { follow: follow.current, places: places.current });
+    };
   }, [settle]);
 
+  /** 他自己动了。 */
+  const mine = () => {
+    touched.current = true;
+    pinned.current = seek.current = undefined;
+    stop();
+  };
   const onScroll = () => {
     const box = pane.current!;
-    const left = box.scrollHeight - box.scrollTop - box.clientHeight;
-    if (box.scrollTop < top.current - 1 && left > 2) follow.current = false;
-    else if (left <= 40) follow.current = true;
+    const by = box.scrollTop - top.current;
+    const rest = gap();
+    // 正在滑过去，或者内容变短被浏览器收回来的，都不是他在翻。
+    if (gliding.current && (Math.abs(by) <= 2 || rest <= 2)) return;
+    if (gliding.current || (by < -1 && rest > 2)) {
+      mine();
+      follow.current = false;
+    } else if (rest <= 2 || (by > 1 && rest <= 40)) follow.current = true;
+    else if (by > 1 && !follow.current) mine();
     look();
     if (box.scrollTop < 600) onTop();
   };
 
   return {
-    pane, flow, atEnd, onScroll,
+    pane, flow, onScroll,
+    /** 下面还有没看到的，而且没有在跟。 */
+    more, below,
+    /** 停在最下面，跟着走。 */
+    resting,
+    /** 最新一行在不在眼前。画完以后才知道，要当场问的用后一个。 */
+    near,
+    isNear: useCallback(() => gap() <= NEAR, []),
+    /** 他正在看别处，不能把他带走。 */
+    reading: () => touched.current && !follow.current,
     /** 他自己展开、收起一处，那一处不动，也不跟到最下面去。正在写的那一轮按钮在字下面，看着最新的就接着跟。 */
     hold: (at: Element) => {
-      const below = at.hasAttribute("data-below");
-      if (below && follow.current) return;
+      const under = at.hasAttribute("data-below");
+      if (under && follow.current) return;
+      const closes = at.getAttribute("aria-expanded") === "true" || at.matches("details[open] > summary");
+      mine();
       follow.current = false;
-      pinned.current = below || at.getAttribute("aria-expanded") === "true"
-        ? { at, top: at.getBoundingClientRect().top, until: performance.now() + 400 } : undefined;
-    },
-    toEnd: (now = false) => {
-      if (now || reducedMotion()) {
+      if (!under && !closes) return look();
+      pinned.current = { at, top: at.getBoundingClientRect().top, until: performance.now() + 400 };
+      // 收起以后就在最下面了，接着跟。
+      if (closes) window.setTimeout(() => {
+        if (follow.current || gap() > 2) return;
         follow.current = true;
-        settle();
-      } else pane.current?.scrollTo({ top: pane.current.scrollHeight, behavior: "smooth" });
+        look();
+      }, 420);
     },
-    /** 把这一行放到眼前，离上沿 gap 那么远。没有这一行就什么都不做。 */
-    toLine: (id: string, gap: number, smooth = false) => {
-      const row = flow.current?.querySelector(`[data-line="${CSS.escape(id)}"]`);
+    /** 到最下面去，一按就算跟着了。 */
+    toEnd: (now = false) => {
+      mine();
+      follow.current = true;
+      if (now) settle();
+      else glide(() => pane.current!.scrollHeight - pane.current!.clientHeight);
+    },
+    /** 把这一行放到眼前，离上沿 space 那么远。没有这一行就什么都不做。 */
+    toLine: (id: string, space: number, smooth = false) => {
+      const row = flow.current && lineOf(flow.current, id);
       const box = pane.current;
       if (!row || !box) return undefined;
+      const goal = () => {
+        const at = box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - space;
+        return Math.max(0, Math.min(at, box.scrollHeight - box.clientHeight));
+      };
+      stop();
+      pinned.current = seek.current = undefined;
       follow.current = false;
-      box.scrollTo({ top: box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - gap, behavior: smooth && !reducedMotion() ? "smooth" : "auto" });
-      if (!smooth) look();
-      return row as HTMLElement;
+      if (smooth) glide(goal);
+      else {
+        touched.current = false;
+        box.scrollTop = goal();
+        // 后面没有多少，已经到底了。
+        follow.current = gap() <= 2;
+        look();
+      }
+      return row;
     },
   };
 }

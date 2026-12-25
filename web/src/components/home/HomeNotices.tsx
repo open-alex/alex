@@ -2,10 +2,19 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ChevronRight, ServerOff } from "lucide-react";
 import { Link } from "wouter";
-import { api } from "@/api/client";
+import { api, type NodeHarness } from "@/api/client";
 import { BudgetNotice } from "@/components/BudgetNotice";
 import { HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { harnessDisplayName, harnessUsable, healthBadgeMeta } from "@/components/models/modelUtils";
+import { harnessDisplayName, harnessUsable } from "@/components/models/modelUtils";
+
+/** 哪台设备上的哪个执行器怎么了，写成一句话。 */
+function wrong(name: string, node: string, h: NodeHarness) {
+  const at = [h.Status, h.Health?.state];
+  if (at.includes("stuck")) return t`${node} 上的 ${name} 启动后没有反应`;
+  if (at.includes("needs_auth")) return t`${node} 上的 ${name} 还没有登录`;
+  if (at.includes("rate_limited")) return t`${node} 上的 ${name} 被限流了，过一会儿再用`;
+  return t`${node} 上的 ${name} 现在用不了`;
+}
 
 /** 顶上的几行，没有事就什么都没有：没有设备、自动任务停着、设备或渠道出了问题。 */
 export function HomeNotices() {
@@ -18,7 +27,7 @@ export function HomeNotices() {
   const troubles = [
     ...(feishu?.configured && !feishu.running && feishu.last_error ? [{ text: t`飞书没连上：${feishu.last_error}`, href: "/channels" }] : []),
     ...nodes.filter((n) => n.Status === "online").flatMap((n) => (n.Harnesses ?? []).filter((h) => !harnessUsable(h) && h.Status !== "missing").map((h) => ({
-      text: t`${n.Name} 上的 ${HARNESS_DISPLAY[h.Harness]?.label ?? harnessDisplayName(h.Harness)}：${healthBadgeMeta(h.Health, true, h.Status).label}`,
+      text: wrong(HARNESS_DISPLAY[h.Harness]?.label ?? harnessDisplayName(h.Harness), n.Name, h),
       href: `/nodes/${encodeURIComponent(n.ID)}`,
     }))),
     ...(paused ? [{ text: t`有 ${paused} 个定时任务等你恢复`, href: "/automations" }] : []),

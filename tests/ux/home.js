@@ -1,3 +1,5 @@
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
 import { expect } from "./fixture.js";
 
 // 首页是一条线：他说的每一句、每一句的结果都在上面，在做的和等他的收在输入框上面那一行。
@@ -33,7 +35,29 @@ export async function anew(page) {
   await expect(toggle).toHaveText("新开一件");
 }
 
-/** 输入框上面那一行，收着的时候写等他几件、在做几件。没有事就没有这一行。 */
+/** 直接改这一个用例自己的库：把时间往前挪、放进以前的话。 */
+export const within = (home, work) => {
+  const db = new DatabaseSync(join(home, "alex.db"));
+  try {
+    db.exec("PRAGMA busy_timeout=5000");
+    return work(db);
+  } finally { db.close(); }
+};
+/** 他以前说过这么多句，每句都有回答，长短不一。先后按写进去的次序，得先说过一句。 */
+export const talked = (home, many) => within(home, (db) => {
+  const one = db.prepare("SELECT * FROM messages WHERE sender_type='user' ORDER BY rowid LIMIT 1").get();
+  const from = Date.now() - many * 600_000;
+  const names = Object.keys(one);
+  const add = db.prepare(`INSERT INTO messages(${names}) VALUES(${names.map(() => "?")})`);
+  db.exec("BEGIN");
+  for (let i = 1; i <= many; i++)
+    for (const mineToo of [true, false])
+      add.run(...Object.values({ ...one, id: `msg_old_${i}_${mineToo ? "a" : "b"}`, external_msg_id: "", sender_type: mineToo ? "user" : "assistant", sender_id: mineToo ? "web" : "fake",
+        direction: mineToo ? "inbound" : "outbound", content: mineToo ? `问第 ${i} 件事` : `第 ${i} 件的结果。` + "核对过了，和写的一致。".repeat(i % 7), created_at: new Date(from + i * 600_000).toISOString() }));
+  db.exec("COMMIT");
+});
+
+/** 输入框上面那一行，收着的时候写等他几件、没做完几件、在做几件。没有事就没有这一行。 */
 export const bar = (page) => page.locator("[data-work-bar] > button");
 export const count = (page, name) => page.locator(`[data-work-bar] [data-bar="${name}"]`);
 /** 摊开那一行，等他的和在做的都列在里面。 */

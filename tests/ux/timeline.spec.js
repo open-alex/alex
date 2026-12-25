@@ -1,10 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import { join } from "node:path";
 import { decider, useDecider } from "./decider.js";
-import { connect, pair } from "./device.js";
+import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 import { feishuTown, ownerInFeishu } from "./feishu-town.js";
-import { anew, answers, bar, count, enter, mine, openBar, place, settled } from "./home.js";
+import { anew, answers, bar, count, mine, place, settled, talked, within } from "./home.js";
 import { asks } from "./tools.js";
 
 // 首页就是一条对话：在哪儿说的都在这条线上，回答也在，回来先看到离开时发生了什么。
@@ -28,13 +26,6 @@ async function say(page, text) {
 }
 const fits = async (page) =>
   expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-const within = (home, work) => {
-  const db = new DatabaseSync(join(home, "alex.db"));
-  try {
-    db.exec("PRAGMA busy_timeout=5000");
-    return work(db);
-  } finally { db.close(); }
-};
 /** 他说过的话都往前挪这么久。先后不变。 */
 const earlier = (home, ms) => within(home, (db) => {
   for (const { id, at } of db.prepare("SELECT id, created_at AS at FROM messages WHERE sender_type='user'").all())
@@ -161,30 +152,6 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
   test.describe("在跑的时候 " + entry + " " + width, () => {
     test.use({ entry, here: false, viewport: { width, height: 844 } });
 
-    /** 一台由用例说了算的设备。 */
-    const laptop = async (request, site) => {
-      const token = await pair(request, "laptop");
-      let at;
-      const answers = { "hub.interrupt_turn": () => { device.report(at, "session.error", { error_class: "protocol_error", message: "interrupted" }); return {}; } };
-      let device = await connect(site.hub, "laptop", token, { answers });
-      const turn = async () => {
-        const it = (at = await device.turn());
-        device.report(it, "session.started", {});
-        return {
-          uses: (id, target) => device.report(it, "tool.started", { id, kind: "command", tool: "shell", target, status: "running" }),
-          used: (id, target) => device.report(it, "tool.completed", { id, kind: "command", tool: "shell", target, status: "ok" }),
-          writes: (text) => device.report(it, "assistant.delta", { text }),
-          ends: (text) => { device.report(it, "assistant.message", { text }); device.report(it, "session.completed", {}); },
-        };
-      };
-      return {
-        turn,
-        leave: () => device.leave(),
-        /** 设备重启，回来时手上什么都没有。 */
-        restart: async () => { device.leave(); device = await connect(site.hub, "laptop", token, { seq: device.seq(), answers }); },
-      };
-    };
-
     test("在做的那句下面看得到正在干什么，写出来的字一直在眼前，做完就换成回答；过程能收能开", async ({ page, request, site }) => {
       const device = await laptop(request, site);
       await page.goto("/");
@@ -258,7 +225,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       device.leave();
     });
 
-    test("断了的一句给接着做和收起：接着做就回到那件里说「继续」，收起后不再提；自己停下的写你停下了", async ({ page, request, site }) => {
+    test("断了的一句给接着做和知道了：接着做就回到那件里说「继续」，知道了就不再提；自己停下的写你停下了", async ({ page, request, site }) => {
       const device = await laptop(request, site);
       await page.goto("/");
       for (const words of ["生成压测报表", "整理发布说明"]) {
@@ -275,7 +242,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(page.locator("[data-doing]")).toHaveCount(0);
       await fits(page);
       await capture(page, "broken");
-      await button(broken.filter({ hasText: "整理发布说明" }), "收起").click();
+      await button(broken.filter({ hasText: "整理发布说明" }), "知道了").click();
       await expect(button(broken.filter({ hasText: "整理发布说明" }), "接着做")).toHaveCount(0);
       expect((await read(request, "progress")).interrupted.map((it) => it.title)).toEqual(["生成压测报表"]);
       await box(page).fill("写了一半的下一句");
@@ -306,19 +273,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await say(page, "整理值班手册");
       (await device.turn()).ends("手册理好了。");
       await expect(answers(page)).toContainText("手册理好了。");
-      // 二百句问答，每句长短不一。先后按写进去的次序。
-      within(hubHome, (db) => {
-        const one = db.prepare("SELECT * FROM messages WHERE sender_type='user' ORDER BY rowid LIMIT 1").get();
-        const from = Date.now() - 200 * 10 * MINUTE;
-        const names = Object.keys(one);
-        const add = db.prepare(`INSERT INTO messages(${names}) VALUES(${names.map(() => "?")})`);
-        db.exec("BEGIN");
-        for (let i = 1; i <= 200; i++)
-          for (const mineToo of [true, false])
-            add.run(...Object.values({ ...one, id: `msg_old_${i}_${mineToo ? "a" : "b"}`, external_msg_id: "", sender_type: mineToo ? "user" : "assistant", sender_id: mineToo ? "web" : "fake",
-              direction: mineToo ? "inbound" : "outbound", content: mineToo ? `问第 ${i} 件事` : `第 ${i} 件的结果。` + "核对过了，和写的一致。".repeat(i % 7), created_at: new Date(from + i * 10 * MINUTE).toISOString() }));
-        db.exec("COMMIT");
-      });
+      talked(hubHome, 200);
       await page.reload();
       await expect(mine(page)).toContainText("问第 200 件事");
       await expect(mine(page)).toBeInViewport();

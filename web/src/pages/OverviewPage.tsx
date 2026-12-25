@@ -17,7 +17,7 @@ import { isUnread } from "@/components/Unread";
 import { useAttachments } from "@/lib/attachments";
 import { overrideOf, tierOf, useChoice, type Offer } from "@/lib/choice";
 import { contents, noDevice, send as handOver, sentence, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
-import { useOwnerRows } from "@/lib/useOwnerRows";
+import { ownerKey, useKeptRows, useOwnerRows } from "@/lib/useOwnerRows";
 import { useWorkStatus, useWorkTitle } from "@/lib/workStatus";
 
 /** 首页就是一条对话：他在哪儿说的都在这一条线上，回答也在。 */
@@ -51,6 +51,8 @@ export function OverviewPage() {
   const named = <T extends Parameters<typeof titleOf>[0]>(item: T) => ({ ...item, title: titleOf(item) });
   const waits = progress?.owner ?? [];
   const owner = useOwnerRows(waits.slice(0, SHORT).map(named), now);
+  const broken = progress?.interrupted ?? [];
+  const undone = useKeptRows(broken.slice(0, SHORT).map(named), ownerKey, now);
 
   const lost = useSent("home");
   const arrived = (res: Arrived, _: string, it: Sent) => {
@@ -95,8 +97,8 @@ export function OverviewPage() {
     });
   };
   /** 断了的那件接着做，就是在它那条里说一声「继续」。框旁边选好的留给他自己的下一句。 */
-  const goOn = useCallback((row: TimelineRow) => {
-    say({ ...sentence(t`继续`), picked: {} }, async (_, it) => (external_msg_id) => api.sendChat({ ...contents(it), thread_id: row.thread.id, external_msg_id }));
+  const goOn = useCallback((thread_id: string) => {
+    say({ ...sentence(t`继续`), picked: {} }, async (_, it) => (external_msg_id) => api.sendChat({ ...contents(it), thread_id, external_msg_id }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noOnlineNodes]);
   /** 他说过的回到输入框里，接在已经写着的下面。 */
@@ -155,7 +157,8 @@ export function OverviewPage() {
         sendLabel={t`发送`}
         offer={offer}
         onOfferDone={() => setOffer(null)}
-        above={progress && <WorkBar owner={owner} waits={waits} doing={progress.doing.map(named)} data={progress} now={now} open={panel} onOpen={setPanel} />}
+        above={progress && <WorkBar owner={owner} waits={waits} undone={undone} broken={broken} doing={progress.doing.map(named)} data={progress} now={now}
+          open={panel} onOpen={setPanel} onGoOn={(it) => goOn(it.thread_id!)} />}
         permission={{ usual: st && (st.runtime_config?.default_permission ?? "auto"), once: true, scope: t`只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外` }}
         placeholder={noOnlineNodes ? t`设备没连上，话照样写，连上就发…` : t`跟 ${alex.name} 说一件事，或者问问进度…`}
         lead={chooses && (

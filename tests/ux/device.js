@@ -36,3 +36,28 @@ export async function connect(hub, name, token, { answers = {}, seq = 0, ...prog
 }
 
 export const pair = async (request, name) => (await (await request.post("/api/v1/nodes/pair", { data: { name } })).json()).token;
+
+/** 一台由用例说了算的设备：一轮里用了什么、写到哪儿、什么时候完，都由用例报。 */
+export async function laptop(request, site, { answers: more, ...program } = {}) {
+  const token = await pair(request, "laptop");
+  let at;
+  const answers = { ...more, "hub.interrupt_turn": () => { device.report(at, "session.error", { error_class: "protocol_error", message: "interrupted" }); return {}; } };
+  let device = await connect(site.hub, "laptop", token, { answers, ...program });
+  return {
+    turn: async () => {
+      const it = (at = await device.turn());
+      device.report(it, "session.started", {});
+      return {
+        uses: (id, target) => device.report(it, "tool.started", { id, kind: "command", tool: "shell", target, status: "running" }),
+        used: (id, target) => device.report(it, "tool.completed", { id, kind: "command", tool: "shell", target, status: "ok" }),
+        writes: (text) => device.report(it, "assistant.delta", { text }),
+        /** 听到了他补的话，手里这一段先停在这儿，后面接着写。 */
+        pauses: (text) => device.report(it, "assistant.message", { text, goes_on: true, unfinished: true }),
+        ends: (text) => { device.report(it, "assistant.message", { text }); device.report(it, "session.completed", {}); },
+      };
+    },
+    leave: () => device.leave(),
+    /** 设备重启，回来时手上什么都没有。 */
+    restart: async () => { device.leave(); device = await connect(site.hub, "laptop", token, { seq: device.seq(), answers, ...program }); },
+  };
+}

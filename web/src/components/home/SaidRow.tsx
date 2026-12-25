@@ -55,7 +55,7 @@ export const SaidRow = memo(function SaidRow({ row, latest, stopped, onPutBack }
       )}
       <div className="flex max-w-full flex-wrap items-center justify-end gap-x-1.5 text-[11.5px] text-[var(--ink-3)]">
         {clean && (
-          <span className="pointer-coarse:hidden inline-flex items-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+          <span className="inline-flex items-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:order-last pointer-coarse:basis-full pointer-coarse:justify-end pointer-coarse:opacity-100">
             <WordsButton onClick={() => onPutBack(row)}>{t`改了重发`}</WordsButton>
             <CopyButton text={clean} label={t`复制这句话`} />
           </span>

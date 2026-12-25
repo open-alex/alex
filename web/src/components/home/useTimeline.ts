@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { api, type TimelinePage, type TimelineRow } from "@/api/client";
 
 const KEY = ["timeline"];
@@ -12,6 +12,8 @@ export function useTimeline() {
     queryFn: ({ pageParam, signal }) => api.timeline(pageParam, signal),
     initialPageParam: "",
     getNextPageParam: (page) => page.before || undefined,
+    // 点进一条对话看一阵再回来，翻出来的旧的还在。
+    gcTime: 60 * 60_000,
   });
   const pages = query.data?.pages;
   const rows = useMemo(() => {
@@ -38,13 +40,11 @@ export const useWhole = (id: string, enabled: boolean) =>
   useQuery({ queryKey: ["timelineRow", id], queryFn: ({ signal }) => api.timelineRow(id, signal), enabled, staleTime: 60_000 });
 
 /** 最新一行在眼前就告诉 Alex。一直开着看的，每分钟说一次，用来分清在看和走开了。 */
-export function useSeeing(id: string | undefined, inView: boolean) {
-  const last = useRef({ id, inView });
-  last.current = { id, inView };
+export function useSeeing(id: string | undefined, near: boolean, isNear: () => boolean) {
   useEffect(() => {
-    if (!id || !inView) return;
+    if (!id || !near) return;
     const tell = () => {
-      if (document.visibilityState === "visible" && last.current.inView) void api.timelineSeen(id).catch(() => {});
+      if (document.visibilityState === "visible" && isNear()) void api.timelineSeen(id).catch(() => {});
     };
     tell();
     const again = window.setInterval(tell, 60_000);
@@ -53,5 +53,5 @@ export function useSeeing(id: string | undefined, inView: boolean) {
       window.clearInterval(again);
       document.removeEventListener("visibilitychange", tell);
     };
-  }, [id, inView]);
+  }, [id, near, isNear]);
 }

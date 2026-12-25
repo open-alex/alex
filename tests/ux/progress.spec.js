@@ -464,13 +464,14 @@ for (const width of [1440, 390])
 
     test(width + "px 首页那句话后来停止、中断、转交终端还是答完了，各写各的", async ({ page, request }) => {
       await page.goto("/");
-      const say = async (words) => {
-        if (await page.locator("[data-mine]").count()) await anew(page);
+      const say = async (words, follows = true) => {
+        if (follows) await anew(page);
+        else await expect(page.locator("[data-auto-route-toggle]"), "没有可接的").toHaveCount(0);
         await box(page).fill(words);
         await button(page, "发送").click();
         return threadOf(page, words);
       };
-      const id = await say("跑一遍全部测试 [FAKE:SLOW]");
+      const id = await say("跑一遍全部测试 [FAKE:SLOW]", false);
       await expect(page.locator(`[data-doing-thread="${id}"]`)).toBeVisible();
       const res = await request.post(`/api/v1/threads/${id}/interrupt`, { headers, data: {} });
       expect(res.ok()).toBeTruthy();
@@ -490,7 +491,8 @@ for (const width of [1440, 390])
       await expect(page.locator("[data-answer]"), "转到终端去的没有失败，也没有回答").toHaveCount(1);
       await expect(mine(page)).toContainText("已转交终端");
       await capture(page, "detached");
-      await say("珠峰有多高");
+      // 转到终端去的那条，网页上说的不接着它。
+      await say("珠峰有多高", false);
       await expect(answers(page)).toContainText("ack: 珠峰有多高");
     });
 
@@ -799,7 +801,7 @@ for (const width of [1440, 390])
       before.leave();
       const laptop = await connect(site.hub, "laptop", token, { seq: before.seq() });
       await expect(broken).toHaveText([/生成压测报表[^]*没做完/, /整理发布说明[^]*没做完/]);
-      await expect(bar(page), "没有在做的，也没有等他的").toHaveCount(0);
+      await expect(bar(page), "没有在做的，也没有等他的").toHaveText(/^没做完 2/);
       await expect(page.locator("[data-doing]")).toHaveCount(0);
       await fits(page);
       await capture(page, "broken-home");
@@ -841,9 +843,10 @@ for (const width of [1440, 390])
       await page.goto("/");
       const broken = page.locator("[data-answer][data-kind=failed]");
       for (const words of ["登录页改好", "整理发布说明"]) await expect(broken.filter({ hasText: words })).toContainText("没做完");
-      await expect(button(broken.filter({ hasText: "整理发布说明" }), "收起")).toBeVisible();
-      await expect(button(broken.filter({ hasText: "查慢查询" }), "收起"), "看过的失败不再提").toHaveCount(0);
+      await expect(button(broken.filter({ hasText: "整理发布说明" }), "知道了")).toBeVisible();
+      await expect(button(broken.filter({ hasText: "查慢查询" }), "知道了"), "看过的失败不再提").toHaveCount(0);
       await expect(count(page, "owner")).toHaveCount(0);
+      await expect(count(page, "broken"), "目标断的和对话断的都数进去").toHaveText("没做完 2");
       await page.goto("/progress?show=outcome_unknown");
       const listed = page.locator("[data-progress-state=outcome_unknown]");
       await expect(listed.locator("article")).toHaveCount(2);

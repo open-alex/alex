@@ -1047,6 +1047,18 @@ export interface SendChatResult {
   offer_harness?: string;
 }
 
+/** 一行的全文和过程，点开才取。 */
+export interface TimelineWhole {
+  id: string;
+  text: string;
+  truncated?: boolean;
+  session_id?: string;
+  /** 他在途中补了话，之前写出来的那几段。 */
+  before?: { id: string; text: string }[];
+  /** 整一轮的，message_id 写着是哪一段的。 */
+  tool_runs?: ToolRunSummary[] | null;
+}
+
 /** 本人说的话、Alex 的回答、回执和提醒排成的一条线里的一行。 */
 export interface TimelineRow {
   id: string;
@@ -1334,7 +1346,7 @@ export const api = {
   timeline: (before: string, signal?: AbortSignal) =>
     reqJSON<TimelinePage>(`/api/v1/timeline?${new URLSearchParams({ limit: "60", ...(before && { before }) })}`, { headers: webHeaders, cache: "no-store", signal }),
   timelineRow: (id: string, signal?: AbortSignal) =>
-    reqJSON<{ id: string; text: string; truncated?: boolean; session_id?: string; tool_runs?: ToolRunSummary[] | null }>(`/api/v1/timeline/${encodeURIComponent(id)}`, { headers: webHeaders, cache: "no-store", signal }),
+    reqJSON<TimelineWhole>(`/api/v1/timeline/${encodeURIComponent(id)}`, { headers: webHeaders, cache: "no-store", signal }),
   /** 本人看到了最下面这一行。 */
   timelineSeen: (id: string) =>
     reqJSON<unknown>("/api/v1/timeline/seen", { method: "POST", headers: webHeaders, body: JSON.stringify({ id }) }),

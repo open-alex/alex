@@ -310,16 +310,19 @@ export function ProgressCard({
   now,
   ask,
   onReceipt,
+  onGoOn,
   own,
 }: {
   item: ProgressItem;
   condition?: WaitInfo;
-  lane: "doing" | "owner" | "waiting" | "done";
+  lane: "doing" | "owner" | "waiting" | "done" | "broken";
   canAnswer: boolean;
   now: number;
   ask: OwnerRows["ask"];
   onReceipt?: OwnerRows["setReceipt"];
-  /** 只有“等你”里的才有。 */
+  /** 断掉的，在那条对话里说一声「继续」。 */
+  onGoOn?: (item: ProgressItem) => void;
+  /** 只有“等你”和断掉的才有。 */
   own?: RowProps<ProgressItem>;
 }) {
   const failed = item.phase === "failed";
@@ -403,8 +406,11 @@ export function ProgressCard({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 max-sm:w-full">
         {own && canAnswer && (allow || item.message_id) && (
           <Choices own={own}>
-            {failed && item.message_id && (
+            {(failed || lane === "broken") && item.message_id && (
               <Button {...act(own, t`已收起`)} variant="secondary" onClick={() => own.run(own.row, t`已收起`, seen)}>{t`知道了`}</Button>
+            )}
+            {onGoOn && item.message_id && (
+              <Button {...act(own, t`在接着做`)} variant="secondary" onClick={() => own.run(own.row, t`在接着做`, async () => { onGoOn(item); return ""; })}>{t`接着做`}</Button>
             )}
             {allow && !confirm && item.ask_at && (
               <Button {...act(own)} variant="secondary" onClick={() => ask(item, "extend")}>{askTitle("extend", item)}</Button>

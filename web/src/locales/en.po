@@ -173,13 +173,6 @@ msgstr "{0} · group “{1}”"
 msgid "{0} · 默认"
 msgstr "{0} · default"
 
-#. placeholder {0}: n.Name
-#. placeholder {1}: HARNESS_DISPLAY[h.Harness]?.label ?? harnessDisplayName(h.Harness)
-#. placeholder {2}: healthBadgeMeta(h.Health, true, h.Status).label
-#: src/components/home/HomeNotices.tsx
-msgid "{0} 上的 {1}：{2}"
-msgstr "{1} on {0}: {2}"
-
 #. placeholder {0}: repos.length
 #: src/pages/RepositoryTreeView.tsx
 msgid "{0} 个仓库"
@@ -591,6 +584,22 @@ msgstr "{name} has not registered this directory, so nothing can be checked ther
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "{name}：{0}"
 msgstr "{name}: {0}"
+
+#: src/components/home/HomeNotices.tsx
+msgid "{node} 上的 {name} 启动后没有反应"
+msgstr "{name} on {node} started but isn’t responding"
+
+#: src/components/home/HomeNotices.tsx
+msgid "{node} 上的 {name} 现在用不了"
+msgstr "{name} on {node} can’t be used right now"
+
+#: src/components/home/HomeNotices.tsx
+msgid "{node} 上的 {name} 被限流了，过一会儿再用"
+msgstr "{name} on {node} is rate limited. Try again in a while"
+
+#: src/components/home/HomeNotices.tsx
+msgid "{node} 上的 {name} 还没有登录"
+msgstr "{name} on {node} isn’t signed in"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "{online} 在线"
@@ -1408,6 +1417,7 @@ msgstr "Mission waits"
 msgid "事项等待暂时无法读取，请刷新重试。"
 msgstr "Can’t read waiting missions right now. Refresh and try again."
 
+#: src/components/home/AnswerRow.tsx
 #: src/components/OwnerList.tsx
 #: src/pages/ProgressPage.tsx
 msgid "事项详情"
@@ -3796,6 +3806,10 @@ msgstr "Hand out work, approve and follow progress from your phone. No public do
 msgid "在手机或桌面飞书里确认一次，Alex 自动创建机器人，只申请需要的权限，然后连上。"
 msgstr "Confirm once in Feishu on your phone or computer. Alex creates the bot, asks only for the permissions it needs, and connects."
 
+#: src/components/OwnerList.tsx
+msgid "在接着做"
+msgstr "Carrying on"
+
 #: src/pages/CapabilityList.tsx
 msgid "在支持并接入 Alex 工具的会话中按需加载。权限由当前会话和工具审批决定。"
 msgstr "Loaded on demand in sessions that support Alex tools. Permissions come from the current session and tool approvals."
@@ -3871,7 +3885,7 @@ msgstr "URL"
 
 #: src/components/home/SaidRow.tsx
 msgid "域名"
-msgstr "Domain"
+msgstr "Remote web"
 
 #: src/pages/ProfileEditor.tsx
 msgid "填 1 到 1440"
@@ -5921,6 +5935,7 @@ msgid "接着上次的对话"
 msgstr "Same chat each time"
 
 #: src/components/home/AnswerRow.tsx
+#: src/components/OwnerList.tsx
 msgid "接着做"
 msgstr "Go on"
 
@@ -7116,9 +7131,9 @@ msgstr "View repository list"
 msgid "查看仓库详情"
 msgstr "View repository details"
 
+#. placeholder {0}: broken.length
 #. placeholder {0}: data[id].length
 #. placeholder {0}: doing.length
-#. placeholder {0}: waits.length
 #: src/components/home/WorkBar.tsx
 #: src/pages/ProgressPage.tsx
 msgid "查看全部 · {0}"
@@ -7737,11 +7752,17 @@ msgstr "Could not save: {0}"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
+#: src/components/home/WorkBar.tsx
 #: src/components/OwnerList.tsx
 #: src/lib/workStatus.ts
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
 msgstr "Not done"
+
+#. placeholder {0}: broken.length
+#: src/components/home/WorkBar.tsx
+msgid "没做完 {0}"
+msgstr "{0} unfinished"
 
 #. placeholder {0}: away.failed
 #: src/components/home/AwayLine.tsx
@@ -8584,6 +8605,7 @@ msgstr "Knowledge index"
 
 #: src/components/chat/PermissionModePicker.tsx
 #: src/components/chat/ThreadListRail.tsx
+#: src/components/home/AnswerRow.tsx
 #: src/components/OwnerList.tsx
 msgid "知道了"
 msgstr "Got it"
