@@ -158,7 +158,7 @@ const (
 	others   = "somebody else says it there" // he sees what it has, and they only read, see startOfRead
 	onItsOwn = "a step in one of its own"    // like put for the sentence that led to it, and no wider than the settings
 	later    = "said there, done elsewhere"  // like there for the sentence that led to it, and no wider than the settings
-	alone    = "done while nobody looks"     // he handed it over, and it asks for everything, whatever the conversation has
+	alone    = "done while nobody looks"     // he handed it over: that of the conversation, but never full access
 	noChoice = ""
 )
 
@@ -716,7 +716,7 @@ func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {
 						want = lesser(sees, settings)
 					case alone:
 						sees = has
-						want = lesser(has, ask)
+						want = lesser(has, auto)
 					case later:
 						sees = cmp.Or(picked, has)
 						want = lesser(sees, settings)
