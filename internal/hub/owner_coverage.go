@@ -399,6 +399,9 @@ func openWork(ctx context.Context, h *Hub, self domain.ThreadID, since time.Time
 		if it.Todo, err = whatIsOpen(ctx, h, p); err != nil {
 			return err
 		}
+		if it.Todo == workStopped {
+			it.Left = cmp.Or(it.Left, say.T("你叫停的"))
+		}
 		if p.Trigger != "" { // its page says how it goes on
 			it.Todo = ""
 		}
@@ -492,10 +495,7 @@ func whatIsOpen(ctx context.Context, h *Hub, it ProgressItem) (string, error) {
 	case "stopped":
 		return workStopped, nil
 	case "outcome_unknown", "review": // reviewed is what it may have done to the files
-		if cut, err := wasCut(ctx, h, it); err != nil || cut {
-			return workCut, err
-		}
-		return "", nil
+		return whyCut(ctx, h, it)
 	case "idle":
 	default:
 		return "", nil
@@ -516,24 +516,29 @@ func whatIsOpen(ctx context.Context, h *Hub, it ProgressItem) (string, error) {
 	return "", err
 }
 
-// wasCut tells whether the last turn of a piece broke off with its device, by nobody's
-// decision.
-func wasCut(ctx context.Context, h *Hub, it ProgressItem) (bool, error) {
+// whyCut is for a piece whose last turn broke off with its device. If he had stopped it
+// before that, it is not for Alex to go on with, whether or not the device ever heard of
+// it. A goal that waits for him says so by itself, see mayTakeUp.
+func whyCut(ctx context.Context, h *Hub, it ProgressItem) (string, error) {
 	last, err := h.store.GetLatestSessionByThread(ctx, it.Thread)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && last.Status != domain.SessionOutcomeUnknown {
-		return false, nil
+		return "", nil
 	}
-	if err == nil {
-		err = stoppedBefore(ctx, h, last.ID)
+	if err != nil {
+		return "", err
 	}
-	if errors.Is(err, store.ErrStopped) {
-		return false, nil
-	}
-	if err != nil || it.Mission == "" {
-		return err == nil, err
+	if it.Mission == "" {
+		his, err := h.store.StoppedLast(ctx, last.ID)
+		if his {
+			return workStopped, err
+		}
+		return workCut, err
 	}
 	c, err := h.store.Control(ctx, it.Mission)
-	return err == nil && (it.Phase != "review" || brokeOff(c, true)), err
+	if err != nil || it.Phase == "review" && !brokeOff(c, true) {
+		return "", err
+	}
+	return workCut, nil
 }
 
 // mayTakeUp adds why Alex leaves a piece alone that looks as if nobody had it.

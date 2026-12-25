@@ -366,6 +366,14 @@ func (s *Store) StopState(ctx context.Context, sid domain.SessionID, id string) 
 	return requested, settled, err
 }
 
+// StoppedLast reports whether the owner stopped what a session last got to do, however
+// that ended.
+func (s *Store) StoppedLast(ctx context.Context, sid domain.SessionID) (his bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT COALESCE((SELECT json_extract(item,'$.stop_requested_at') IS NOT NULL FROM instructions
+ WHERE session_id=? AND delivery NOT IN ('','queued') ORDER BY rowid DESC LIMIT 1),0)`, sid).Scan(&his)
+	return his, err
+}
+
 // LeftTurn is what a session last got to do, if another device does that by now.
 // sql.ErrNoRows means that it is not so.
 func (s *Store) LeftTurn(ctx context.Context, sid domain.SessionID) (it MissionMailboxItem, err error) {

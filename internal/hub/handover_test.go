@@ -1215,24 +1215,68 @@ func TestWhatBrokeOffWithItsDeviceIsGoneOnWith(t *testing.T) {
 }
 
 // He stopped it, and the device went before it could say that it did. That is still his
-// decision and not something that broke off.
+// decision and not something that broke off, even if the device stays away for so long that
+// Alex gives it up. What he stopped earlier in the same conversation does not count.
 func TestWhatHeStoppedBeforeTheDeviceWentStaysStopped(t *testing.T) {
-	for _, goal := range []bool{false, true} {
-		t.Run(map[bool]string{false: "对话", true: "事项"}[goal], func(t *testing.T) {
-			d := newOpenDesk(t)
-			id := chat(t, d.h, "搬迁数据", withCC(nil)).ThreadID
-			cmd := d.next()
-			d.mac.works(cmd, "a")
-			if goal {
-				asks(t, d.h, cmd, map[string]any{"action": "goal", "goal": "搬迁数据"})
-			}
-			mustStop(t, d.h, id, "正在停止")
-			d.restarts()
-			if _, said := d.handOver("", sayOnWeb(viaDomain), nil); !strings.Contains(said, "没有我能接着做的") || strings.Contains(said, "断了") {
-				t.Fatal(said)
-			}
-			d.rests()
-		})
+	const back, gone, earlier = "设备回来了", "设备一天没回来", "说过接着做以后才断的"
+	for _, how := range []string{back, gone, earlier} {
+		for _, goal := range []bool{false, true} {
+			t.Run(how+map[bool]string{false: " 对话", true: " 事项"}[goal], func(t *testing.T) {
+				d := newOpenDesk(t)
+				mac, id := d.mac, domain.ThreadID("")
+				if goal { // Alex was at it already, and he goes on with it himself
+					addMission(t, d.h, "搬迁数据")
+					first, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+					cmd := d.carries()
+					d.finishes(cmd, "搬了一半。")
+					d.over(first)
+					id = tell(t, d.h, threadOf(t, d.h, cmd), "搬另一半", nil).ThreadID
+				} else {
+					id = chat(t, d.h, "搬迁数据", withCC(nil)).ThreadID
+				}
+				cmd := d.next()
+				mac.works(cmd, "a")
+				mustStop(t, d.h, id, "正在停止")
+				switch how {
+				case back:
+					d.restarts()
+				case earlier:
+					d.mac.killed(cmd)
+					tell(t, d.h, id, "接着搬，跳过日志表", nil)
+					d.mac.works(d.next(), "b")
+					d.restarts()
+				case gone:
+					d.mac.drop()
+					d.later(25 * time.Hour)
+					if n, err := d.h.ReconcileOfflineOrphans(t.Context(), 0); n != 1 || err != nil {
+						t.Fatal(n, err)
+					}
+					d.mac, d.seen = newStopDevice(t, d.h, "laptop", func(s *stopDevice, _ *domain.Node) { s.dirs = []string{"/work/far"} }), 0
+				}
+				hand, said := d.handOver("", sayOnWeb(viaDomain), nil)
+				if how == earlier {
+					if !strings.Contains(said, "上次做到一半断了") || threadOf(t, d.h, d.carries()) != id {
+						t.Fatal(said)
+					}
+					return
+				}
+				if !strings.Contains(said, "没有我能接着做的") || strings.Contains(said, "断了") || !goal && !strings.Contains(said, "你叫停的") {
+					t.Fatal(said)
+				}
+				d.rests()
+				if !goal {
+					d.names(hand, "接着搬吧", id)
+					d.finishes(d.said, "好。")
+					if how == gone { // it goes on where it was, once that is back
+						d.mac, d.seen = mac, 1
+						mac.connect()
+					}
+					if step := d.carries(); threadOf(t, d.h, step) != id || !strings.Contains(step.UserPrompt, "本人叫停的") {
+						t.Fatal(step.UserPrompt)
+					}
+				}
+			})
+		}
 	}
 }
 
