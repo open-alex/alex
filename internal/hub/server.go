@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
@@ -310,6 +311,7 @@ type SendRequest struct {
 	title                string       // for a conversation this begins, when its first sentence says little about it
 	program              bool         // it came over HTTP, and not from the owner's page
 	placed               bool         // it was not said in the conversation itself, but Alex or the owner put it there. Its tier is its own
+	moved                bool         // the owner took it out of another conversation, together with what came before it
 	observedProject      store.HostedProject
 	firing               *store.Firing         // of the scheduled task that says this
 	quoted               *quote                // what the owner replied to in Feishu
@@ -752,6 +754,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if owner {
 		ownerData.Named = namedRepositories(ctx, h, node.ID, cwd, req.Prompt)
 	}
+	if owner && priorSess == nil && !req.moved && ownWords(ctx, h, req) && ag.Name == h.cfg.DefaultAgent && req.firing == nil && th.MissionID == "" {
+		ownerData.Lately = lately(ctx, h, th, min(latelyLimit, hookLimit-utf8.RuneCountInString(privateContext)))
+	}
 	// A native session retains its earlier model inputs. A turn without
 	// access must not resume or steer a previously personalized session.
 	if priorSess != nil && privateContext == "" {
@@ -890,7 +895,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, with: req.AssetIDs, why: fresh, clean: clean, taken: req.taken,
 			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext, task: req.firing != nil})
 	} else if reuseExisting {
-		note = meanwhile(ctx, h, handoff{thread: th, to: sess, said: words[0].ID, private: privateContext})
+		m := handoff{thread: th, to: sess, said: words[0].ID, private: privateContext}
+		note = meanwhile(ctx, h, m)
+		if told, n := lastTold(ctx, h, sess); n > told.Compacted && owner && req.firing == nil {
+			ownerData.Asked, err = inHisWords(ctx, h, m)
+		}
 	}
 	aside, e := tellAside(ctx, h, th, sess.ID, skills.aside)
 	if err = cmp.Or(err, e); err != nil {
@@ -1218,6 +1227,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 
 	case protocol.EventActivityNote:
 		takeActivity(ctx, h, ev, th, sess, meta, busPayload)
+
+	case protocol.EventContextCompacted:
+		keepNotice(ctx, h, ev, th, sess, meta, store.CompactedSender, say.T("前面的内容已压缩"))
 
 	case protocol.EventAssistantMessage:
 		if err := takeAnswer(ctx, h, ev, th, sess, meta); err != nil {

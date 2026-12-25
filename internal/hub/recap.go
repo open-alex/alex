@@ -73,6 +73,7 @@ type recapped struct {
 	thread          domain.Thread // the one something was said in last
 	chat            domain.Chat
 	asked, last     string // the first and the last the owner said
+	words           []store.SaidLine
 	others          string // the last that somebody else did
 	said, runs      int
 	answer, notice  string // the last answer, and what Alex noted after it
@@ -117,18 +118,7 @@ func threadList(ctx context.Context, h *Hub, asking domain.Thread, args listArgs
 	if err != nil {
 		return nil, err
 	}
-	state := map[string]map[string]string{}
-	for _, lane := range p.lanes() {
-		for _, it := range lane.items {
-			key := cmp.Or(string(it.Mission), string(it.Thread))
-			if it.Unassigned && it.Phase == "replied" {
-				continue // answered, and nobody has said that this finished anything, see row
-			}
-			if state[key] == nil {
-				state[key] = map[string]string{"state": lane.state, "detail": plainLabel(it.Detail, 80)}
-			}
-		}
-	}
+	state := p.states()
 	link := linkFor(ctx, h, asking)
 	page := max(args.Page, 1)
 	shown := matters[min((page-1)*size, len(matters)):min(page*size, len(matters))]
@@ -164,6 +154,23 @@ func threadList(ctx context.Context, h *Hub, asking domain.Thread, args listArgs
 		}
 	}
 	return out, nil
+}
+
+// states names how each goal and each conversation stands, by its number.
+func (p Progress) states() map[string]map[string]string {
+	state := map[string]map[string]string{}
+	for _, lane := range p.lanes() {
+		for _, it := range lane.items {
+			key := cmp.Or(string(it.Mission), string(it.Thread))
+			if it.Unassigned && it.Phase == "replied" {
+				continue // answered, and nobody has said that this finished anything, see state
+			}
+			if state[key] == nil {
+				state[key] = map[string]string{"state": lane.state, "detail": plainLabel(it.Detail, 80)}
+			}
+		}
+	}
+	return state
 }
 
 // linkFor returns how to write a link to something in the conversation that asks.
@@ -267,6 +274,9 @@ func recap(ctx context.Context, h *Hub, asking domain.Thread, from, to time.Time
 				m.asked = l.Text
 			}
 			m.last = l.Text
+			if l.By == "web" || l.By == "feishu" || l.By == "cli" {
+				m.words = append(m.words, l)
+			}
 		case "assistant":
 			m.answer, m.half, m.notice = l.Text, l.Half, ""
 		default:
@@ -363,24 +373,27 @@ func (m recapped) row(ctx context.Context, h *Hub, state map[string]map[string]s
 	if sess, err := h.store.GetLatestSessionByThread(ctx, m.thread.ID); err == nil {
 		r["device"] = nameOfDevice(ctx, h, sess.NodeID)
 	}
-	at := state[cmp.Or(string(mid), string(m.thread.ID))]
-	st := m.thread.Status
-	if at != nil {
-		if r["state"] = at["state"]; at["detail"] != "" {
-			r["detail"] = at["detail"]
-		}
-	} else if mid == "" {
-		if s := map[string]string{"completed": "回答完了", "failed": "失败", "interrupted": "他停掉的", "running": "正在做", "starting": "正在做", "queued": "正在做"}[st]; s != "" {
-			r["state"] = s
+	is, detail := m.standing(state)
+	for key, text := range map[string]string{"state": is, "detail": detail} {
+		if text != "" {
+			r[key] = text
 		}
 	}
 	if m.thread.UpdatedAt.After(to) && !to.IsZero() && h.now().Sub(to) > time.Minute {
 		r["went_on"] = "之后还有进展，state 是现在的"
 	}
-	if why := whyEnded(st, m.notice); why != "" && !m.external {
+	if why := whyEnded(m.thread.Status, m.notice); why != "" && !m.external {
 		r["why"] = why
 	}
 	return r
+}
+
+// standing says how far a matter has come by now.
+func (m recapped) standing(state map[string]map[string]string) (is, detail string) {
+	if at := state[cmp.Or(string(m.thread.MissionID), string(m.thread.ID))]; at != nil || m.thread.MissionID != "" {
+		return at["state"], at["detail"]
+	}
+	return map[string]string{"completed": "回答完了", "failed": "失败", "interrupted": "他停掉的", "running": "正在做", "starting": "正在做", "queued": "正在做"}[m.thread.Status], ""
 }
 
 // whyEnded says in words why a conversation is not at work and not done either.

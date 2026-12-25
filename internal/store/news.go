@@ -16,6 +16,15 @@ import (
 // asked there to be told.
 const NewsSender = "hub-news"
 
+// CompactedSender marks the line where an executor summed up what was said before.
+const CompactedSender = "hub-compacted"
+
+// Compactions returns how often a session has done that.
+func (s *Store) Compactions(ctx context.Context, id domain.SessionID) (n int, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT count(*) FROM messages WHERE thread_id=(SELECT thread_id FROM sessions WHERE id=?1) AND session_id=?1 AND sender_id=?2`, id, CompactedSender).Scan(&n)
+	return n, err
+}
+
 // TellNews puts news into a conversation, once for each message ID, and marks the
 // conversation as unread. With a notice, the payload of its row, it also gets in line
 // for Feishu. f is the time that is used up for it, if any: whenever the Hub goes

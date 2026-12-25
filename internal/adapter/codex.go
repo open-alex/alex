@@ -686,6 +686,10 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 						lastText.WriteString(txt)
 					}
 					partial, spoken.cut = false, true
+				} else if item["type"] == "contextCompaction" { // 0.179.0 has stopped sending thread/compacted, which said the same
+					if !helper {
+						c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "compacted"})
+					}
 				} else if ev := codexItemEvent(req.SessionID, item, false); ev != nil {
 					refusals.end(ev)
 					c.emit(*ev)
@@ -724,8 +728,6 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 					c.emit(used)
 				}
 			}
-		case "thread/compacted":
-			c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "compacted"})
 		case "turn/completed":
 			c.mu.Lock()
 			cs.turnID = ""

@@ -316,6 +316,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			case "api_retry":
 				waits = true
 				c.emit(retrying(req.SessionID, int64FromAny(raw["attempt"]), httpStatus(raw, "error_status")))
+			case "compact_boundary": // only once it went well; "status" also tells that it begins, and that it failed
+				if parent == "" {
+					c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "compacted"})
+				}
 			case "init":
 				if req.Outsider != nil {
 					if err := claudeExceeds(*req.Outsider, raw); err != nil {
