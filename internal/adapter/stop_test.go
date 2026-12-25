@@ -86,6 +86,19 @@ func startTurn(t *testing.T, ctx context.Context, a protocol.HarnessAdapter, res
 	}
 }
 
+// closeAfter ends whatever a still runs once the test is over. The context of the test
+// is gone by then, and closing with that would wait for nothing.
+func closeAfter(t *testing.T, a protocol.HarnessAdapter) {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), stopLimit)
+		defer cancel()
+		if err := a.Close(ctx); err != nil {
+			t.Errorf("something is still running: %v", err)
+		}
+	})
+}
+
 func stop(t *testing.T, a protocol.HarnessAdapter) {
 	t.Helper()
 	if err := a.Interrupt(t.Context(), "ses"); err != nil {

@@ -16,7 +16,7 @@ import (
 // step reads, as "kind status".
 func playSteps(t *testing.T, a protocol.HarnessAdapter) map[string]string {
 	t.Helper()
-	t.Cleanup(func() { _ = a.Close(t.Context()) })
+	closeAfter(t, a)
 	if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "ses_1", Harness: a.Kind(), CWD: t.TempDir(), UserPrompt: "整理值班手册"}); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func atItsLimit(t *testing.T, then string) *ClaudeAdapter {
 		}
 	}
 	a := NewClaudeAdapter(script(t, `cat "`+dir+`/head"; tail="`+dir+`/tail"; `+then+`; exit 1`), "")
-	t.Cleanup(func() { _ = a.Close(t.Context()) })
+	closeAfter(t, a)
 	startTurn(t, t.Context(), a, "")
 	return a
 }

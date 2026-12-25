@@ -652,7 +652,12 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	case protocol.MethodNodeWorkdirInfo:
 		go answer(ctx, d, c, msg, lookAtDir(ctx))
 	case protocol.MethodAskOnce:
-		go d.serveAskOnce(ctx, c, msg)
+		// It has an executor of its own, which must not outlive this program.
+		d.mu.Lock()
+		if !d.closed {
+			d.jobs.Go(func() { d.serveAskOnce(ctx, c, msg) })
+		}
+		d.mu.Unlock()
 	case protocol.MethodProjectDir, protocol.MethodRepoScan, protocol.MethodRepositoryMap:
 		select {
 		case d.dirSlots <- struct{}{}:

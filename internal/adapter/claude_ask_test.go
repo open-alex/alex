@@ -38,7 +38,7 @@ func TestOnlySomeClaudeTurnsAsk(t *testing.T) {
 			a := NewClaudeAdapter(script(t, `echo "$*" >"`+said+`"
 while [ $# -gt 0 ]; do [ "$1" = --mcp-config ] && cat "$2" >>"`+said+`"; shift; done
 echo '{"type":"result","result":"完成"}'`), "/opt/alex")
-			t.Cleanup(func() { _ = a.Close(t.Context()) })
+			closeAfter(t, a)
 			tc.req.SessionID, tc.req.CWD, tc.req.MCPSocketPath, tc.req.CleanEnv = "ses", t.TempDir(), "/tmp/turn.sock", os.Environ()
 			if err := a.StartOrResume(t.Context(), tc.req); err != nil {
 				t.Fatal(err)
@@ -79,7 +79,7 @@ func TestWhatClaudeAsksForAndWhatItIsTold(t *testing.T) {
 	left := filepath.Join(t.TempDir(), "left")
 	a := NewClaudeAdapter(script(t, `trap 'sleep 0.5; echo x >"`+left+`"; exit 130' INT
 echo '{"type":"system","subtype":"init","session_id":"native"}'; `+onAndOn+`sleep 0.1; done`), "")
-	t.Cleanup(func() { _ = a.Close(t.Context()) })
+	closeAfter(t, a)
 	startTurn(t, t.Context(), a, "")
 	if ev := <-a.Events(); ev.Kind != "started" {
 		t.Fatalf("%+v", ev)
@@ -175,7 +175,7 @@ echo '`+strings.ReplaceAll(result("toolu_no"), "'", `'"'"'`)+`'
 echo '`+strings.ReplaceAll(result("toolu_broke"), "'", `'"'"'`)+`'
 echo '`+step("toolu_held")+`'
 while :; do sleep 0.05; done`), "")
-	t.Cleanup(func() { _ = a.Close(t.Context()) })
+	closeAfter(t, a)
 	startTurn(t, t.Context(), a, "")
 	next := func(kind string) protocol.AdapterEvent {
 		t.Helper()

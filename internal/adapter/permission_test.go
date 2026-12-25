@@ -15,7 +15,7 @@ import (
 // turn runs one turn to its end and returns what the owner gets to see of it.
 func turn(t *testing.T, a protocol.HarnessAdapter, req protocol.AdapterStartRequest) (events []protocol.AdapterEvent) {
 	t.Helper()
-	t.Cleanup(func() { _ = a.Close(t.Context()) })
+	closeAfter(t, a)
 	req.SessionID, req.UserPrompt, req.CleanEnv = "ses", "干活", os.Environ()
 	if req.CWD == "" {
 		req.CWD = t.TempDir()
@@ -154,7 +154,7 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"完成"}]
 		a, req := claude(one.step, one.last, one.end), one.req
 		req.PermissionMode = domain.PermAuto
 		req.SessionID, req.UserPrompt, req.CleanEnv, req.CWD = "ses", "干活", os.Environ(), t.TempDir()
-		t.Cleanup(func() { _ = a.Close(t.Context()) })
+		closeAfter(t, a)
 		if err := a.StartOrResume(t.Context(), req); err != nil {
 			t.Fatal(err)
 		}

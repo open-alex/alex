@@ -2,14 +2,22 @@ package node
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/decide"
@@ -46,6 +54,63 @@ func TestAskOnce(t *testing.T) {
 		t.Fatal("an executor that cannot do without tools was asked")
 	} else if got.Failed != "" {
 		t.Fatal("it was never asked, so it costs nothing")
+	}
+}
+
+// The program leaves while an executor still thinks about its one question. Nobody
+// is there to hear the answer, so that goes first.
+func TestAskOnceDoesNotOutliveTheProgram(t *testing.T) {
+	dir := t.TempDir()
+	pid := filepath.Join(dir, "pid")
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := testprog.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho $$ >'"+pid+".new'\nmv '"+pid+".new' '"+pid+"'\nexec sleep 300\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.CloseNow() }()
+		for {
+			var msg protocol.WireMessage
+			if wsjson.Read(r.Context(), c, &msg) != nil {
+				return
+			}
+			if msg.Method != protocol.MethodNodeRegister {
+				continue
+			}
+			result, _ := json.Marshal(protocol.NodeRegisterResult{NodeID: "nod_mac"})
+			_ = wsjson.Write(r.Context(), c, protocol.WireMessage{ID: msg.ID, Result: result})
+			question, _ := json.Marshal(protocol.AskOnceParams{Harness: domain.HarnessCC, Prompt: "起个标题"})
+			_ = wsjson.Write(r.Context(), c, protocol.WireMessage{ID: "ask", Method: protocol.MethodAskOnce, Params: question})
+		}
+	}))
+	defer srv.Close()
+	d, err := NewDaemon(t.Context(), DaemonConfig{NodeName: "mac", NodeDir: t.TempDir(), HubWSURL: "ws" + strings.TrimPrefix(srv.URL, "http")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	life, leave := context.WithCancel(t.Context())
+	defer leave()
+	go func() { _ = d.Run(life) }()
+	asked := func() int {
+		raw, _ := os.ReadFile(pid)
+		n, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+		return n
+	}
+	for end := time.Now().Add(20 * time.Second); asked() == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("nobody was asked")
+		}
+	}
+	leave()
+	if err := d.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(asked(), 0); err != syscall.ESRCH {
+		_ = syscall.Kill(asked(), syscall.SIGKILL)
+		t.Fatalf("the executor is still there: %v", err)
 	}
 }
 
