@@ -3,7 +3,7 @@ import type { ProgressSnapshot, ThreadInfo } from "@/api/client";
 import { deviceOf } from "@/components/chat/ThreadRow";
 import type { Activity } from "@/components/chat/threadActivity";
 import { locale } from "@/i18n";
-import { needsOwner } from "@/lib/workStatus";
+import { brokeOff, forOwner } from "@/lib/workStatus";
 
 /** 一条对话眼下怎么样。held 是没有停也没在跑：等条件、排着队、设备不在。 */
 export type Mark = "wait" | "failed" | "running" | "held" | "";
@@ -47,8 +47,8 @@ function markOf({ state, held }: Activity, broken?: boolean): Mark {
 
 /** work 是进度，还没读到时没有。 */
 export function talkOf(th: ThreadInfo, act: Activity, work?: ProgressSnapshot): Talk {
-  const own = needsOwner(work).filter((item) => item.thread_id === th.ID);
-  const mark = markOf(act, work && own.some((item) => item.phase === "failed" || work.interrupted?.includes(item)));
+  const own = forOwner(work).filter((item) => item.thread_id === th.ID);
+  const mark = markOf(act, work && own.some(brokeOff));
   return {
     id: th.ID, title: act.title, mark, note: act.note, waits: own.length, held: mark === "held" ? (act.state === "waiting" ? t`等条件` : t`排队中`) : undefined,
     unread: !!th.Unread, at: Date.parse(th.UpdatedAt) || 0, harness: th.latest_session?.harness, project: th.project, topic: th.topic, device: deviceOf(th),

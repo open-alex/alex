@@ -10,7 +10,7 @@ import { Badge } from "@/components/affect/badge-clean";
 import { stripTitleMarkdown } from "@/components/chat/chatUtils";
 import { Icon } from "@/components/look/Icon";
 import { PAGES, type Page } from "@/components/shell/pages";
-import { needsOwner, originalInstruction, useWorkStatus } from "@/lib/workStatus";
+import { brokeOff, forOwner, originalInstruction, useWorkStatus } from "@/lib/workStatus";
 
 interface Props {
   open: boolean;
@@ -101,11 +101,11 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
   // cmdk keeps the order of groups, and Enter takes the first row. So a task named by what it is doing
   // comes before the pages, and one that only has the words in its title comes after them.
   const tasks = (first: boolean) => LANES.map(({ key, title, names }) => {
-    const found = (key === "owner" ? needsOwner(progress) : progress?.[key] ?? [])
+    const found = (key === "owner" ? forOwner(progress) : progress?.[key] ?? [])
       .map((item) => ({
         item,
         name: stripTitleMarkdown(originalInstruction(item.title)),
-        states: (item.phase === "failed" || progress?.interrupted?.includes(item) ? [...names, ...FAILED] : names).map((n) => n.toLowerCase()),
+        states: (brokeOff(item) ? [...names, ...FAILED] : names).map((n) => n.toLowerCase()),
       }))
       .filter(({ name, states }) =>
         states.some((state) => state.startsWith(asked)) === first &&

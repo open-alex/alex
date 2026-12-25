@@ -7,7 +7,7 @@ import { WaitContext } from "@/components/WaitContext";
 import { useOwnerRows, type OwnerRows } from "@/lib/useOwnerRows";
 import {
   missionDisplay,
-  needsOwner,
+  forOwner,
   useWorkStatus as useProgress,
   useWorkTitle,
   waitForMission,
@@ -215,7 +215,7 @@ export function ProgressPage() {
                           )}
                         <span className="font-normal tabular-nums text-[var(--ink-3)]">
                           {/* 断在半路的也要他看，紧跟在下面单列一组，数算在这里。 */}
-                          {id === "owner" ? needsOwner(data).length : data[id].length}
+                          {id === "owner" ? forOwner(data).length : data[id].length}
                         </span>
                       </h2>
                       {!(id === "owner" ? rows.length || data.interrupted?.length : data[id].length) && (

@@ -29,7 +29,7 @@ import { Separator } from "@/components/affect/separator-clean";
 import { Seats, usePhone, useSeat } from "@/components/look/Look";
 import { Frame } from "@/components/shell/Frame";
 import { setTheme, useDark } from "@/lib/appearance";
-import { needsOwner } from "@/lib/workStatus";
+import { forOwner } from "@/lib/workStatus";
 import { RemoteAccess } from "./RemoteAccess";
 import { CommandPalette, paletteOpens } from "./CommandPalette";
 
@@ -84,7 +84,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useHubEvents();
   // Use one fallback timer for the sidebar, status panels and conversation list.
   const progress = useQuery({ queryKey: ["progress"], queryFn: api.progress, refetchInterval: 20000 });
-  const ownerCount = needsOwner(progress.data).length;
+  const ownerCount = forOwner(progress.data).length;
   const [pathname] = useLocation();
   const phone = usePhone();
   const [left, turnLeft] = useSeat("left", "900px");

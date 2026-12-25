@@ -31,7 +31,7 @@ export async function sample(page, { layout = {}, rows = threads, total, owner =
   await say(/\/api\/v1\/projects$/, projects);
   await say(/\/api\/v1\/progress$/, { summary: "", can_answer: true, waiting: [], done: [], idle: [], replied: [], conditions: [],
     owner: [{ approval_id: "apr_1", thread_id: "thr_read", title: "阅读小站", detail: "等你批准", phase: "approval", since: at(-1, "22:10") }, ...owner],
-    interrupted: [{ thread_id: "thr_photo", title: "照片备份", detail: "备用硬盘连不上", phase: "interrupted", since: at(-1, "22:06") }],
+    interrupted: [{ thread_id: "thr_photo", title: "照片备份", detail: "备用硬盘连不上", phase: "outcome_unknown", since: at(-1, "22:06") }],
     doing: [{ thread_id: "thr_mail3", title: "写三封回信草稿", detail: "正在执行", phase: "running", since: at(0, "09:02") }] });
   await page.route(/\/api\/v1\/settings\/layout$/, async (r) => {
     if (r.request().method() === "PUT") {
