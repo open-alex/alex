@@ -211,7 +211,7 @@ sequenceDiagram
 - **系统触发**：`Hub`（控制面）通过统一 **`Selector`** 引擎执行两阶段裁决（`Pass 1 SessionSelector` 由分类器档判断，低把握走 `ASK_CLARIFY`，关闭时走固定规则；`Pass 2 ResourceSelector` 按显式指定（含分类器听出来的设备和项目）→ 有这个目录或项目的 Node → 标签 → 空闲度路由，带 `[NO_CAPABLE]` 哨兵并说明缺什么；同 Git 目录并发写自动开 `git worktree`，详见 [runtime-and-permissions.md](runtime-and-permissions.md)），维护 `Intake ⟹ Working ⟹ Warm` 调度状态，将实际执行派发到目标 `Node` 的独立 `Session` 进程（**CLI ENV 零 Token**，采用每会话短路径 UDS + `alex mcp-shim` 经认证 WSS 直通 Hub `/mcp`；尊重 CLI 原生沙箱与原生 `~/.claude`/`~/.codex` 配置目录）；
   - **运行中纠偏与打断**：`Session` 内 / `Mission` 内 / 卡片引用走 L0 `0ms` 直达，总台里说的停由分类器判断停哪件，把握不够就用按钮反问；底层按 `HarnessAdapter` 能力表诚实区分 `Queue Next Turn`、`Mid-Turn Steer` 与 `Hard Interrupt`；
   - **动态编排透传**：单家 CLI 自带的 Subagents / Dynamic Workflow 在进程组 + `Watchdog` 笼内零降级原生透传（**不做跨会话 `Code-as-Workflow` 编排**）；
-  - **压缩、限流与熔断恢复**：外部主力 CLI（`cc` / `codex` `[v0.1]`；`agy` `[v0.2]`）尊重原生压缩自治并仅观测 `context_compacted`（`[v0.3]` 兜底 `pi` 在阈值内受控压缩）；触及压缩上限（`2~3` 次）、反复压缩或 `Warm` 冷高水位时坚决换新 `Session`；短时 429 有界退避，额度耗尽标 `paused_quota` 推恢复卡（切模型或 `[v0.2]` 跨订阅摘要开新），登录失效标 `auth_expired` 瞬时移出 `HardFilter`；`[v0.2]` IM 通道通过富交互原语呈现卡片与回执。
+  - **压缩、限流与熔断恢复**：外部主力 CLI（`cc` / `codex` `[v0.1]`；`agy` `[v0.2]`）尊重原生压缩自治，压缩时对话里写一行，下一句重带最初的要求和本人定过的事，不因为压缩换 `Session`；短时 429 有界退避，额度耗尽标 `paused_quota` 推恢复卡（切模型或 `[v0.2]` 跨订阅摘要开新），登录失效标 `auth_expired` 瞬时移出 `HardFilter`；`[v0.2]` IM 通道通过富交互原语呈现卡片与回执。
 
 ### 5B. 常驻助理产品代操作 + 双向 MCP + 沙箱产物 + 记忆治理
 - **用户操作**：在总台（`[v0.2]` 含飞书）发文字/截图/文档，让助理检索我们刚聊过的内容、查节点/会话状态、建项目、调面具、生成 HTML 原型/报告并拿到预览链接，或要求“记住这条规则 / 审阅并忘记某条旧记忆”。
