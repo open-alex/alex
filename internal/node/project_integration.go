@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/release"
@@ -61,7 +62,8 @@ func (d *Daemon) integrate(ctx context.Context, q protocol.ProjectJob, r protoco
 		return reviewJob(say.T("已更新分支，暂存区需人工核对"))
 	}
 	left, err := statusOf(ctx, c.Repository)
-	if err != nil || len(q.Paths) == 0 && len(left.Left) > 0 || len(overlap(left.Left, own(q))) > 0 {
+	written := func(name string) bool { return q.Over[name] != "" }
+	if err != nil || len(q.Paths) == 0 && len(left.Left) > 0 || len(slices.DeleteFunc(overlap(left.Left, own(q)), written)) > 0 {
 		return reviewJob(say.T("提交后工作区仍有变更，已停止交付"))
 	}
 	if q.Finish == "staging" {

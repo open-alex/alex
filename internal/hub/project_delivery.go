@@ -121,7 +121,7 @@ func (h *Hub) pollProjectJob(ctx context.Context, mid domain.MissionID, c store.
 		if ok && r.Status == "" {
 			c, ok = titled(ctx, h, mid, c)
 			if ok = ok && (c.Job.Step != "integrate" || letCommit(ctx, h, mid, c)); ok {
-				r, ok = askJob(ctx, h, c)
+				r, ok = askJob(ctx, h, mid, c)
 			}
 		}
 		if !ok {
@@ -163,9 +163,12 @@ func jobDue(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionCo
 	return r, !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository)
 }
 
-// askJob asks the device how far it is with a step, which starts it.
-func askJob(ctx context.Context, h *Hub, c store.MissionControl) (r protocol.ProjectResult, ok bool) {
-	data, err := h.nodes.callRPC(ctx, c.Uncommitted.Node, protocol.MethodProjectJob, *c.Job, 4*time.Second)
+// askJob asks the device how far it is with a step, which starts it. It is about the files
+// as they were when they were seen, though others may have gone on from there.
+func askJob(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (r protocol.ProjectResult, ok bool) {
+	u, q := c.Uncommitted, *c.Job
+	q.Over = u.WrittenOver(beside(ctx, h, mid, u.Node, u.Change.Repository))
+	data, err := h.nodes.callRPC(ctx, u.Node, protocol.MethodProjectJob, q, 4*time.Second)
 	ok = err == nil && json.Unmarshal(data, &r) == nil
 	return r, ok
 }

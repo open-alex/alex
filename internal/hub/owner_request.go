@@ -70,7 +70,7 @@ func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Threa
 		}
 		return aside
 	}
-	if u := c.Uncommitted; u.Open() && u.Hold == "" {
+	if u := c.Uncommitted; u.GoesOn() {
 		hearsOwner(&c, h.now()) // what it made is still to be checked
 	} else {
 		resumeState(&c, th.ID, h.now(), false)

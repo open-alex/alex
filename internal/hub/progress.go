@@ -263,7 +263,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		// Alex has told him that the time had come, and nobody did the rest.
 		rung := current != nil && current.Status == "failed" && !active && c.WaitID == "" && !rang(ctx, h, current.WaitID).IsZero()
 		left := "" // to be told together with what else happened
-		if text := c.Leftover(); text != "" && c.Uncommitted.Open() && c.Uncommitted.Hold == "" && len(c.Unseen) == 0 {
+		if text := c.Leftover(); text != "" && c.Uncommitted.GoesOn() && len(c.Unseen) == 0 {
 			left = say.T(" · 之前的改动照常检查和提交")
 		} else if text != "" {
 			left = say.T(" · %s", text)

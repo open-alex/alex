@@ -1438,7 +1438,7 @@ func TestATurnTakenBackIsNotSomebodyElse(t *testing.T) {
 // Two things have changed the same file, and he lets it go along with the second. The
 // first one is told how its files got committed, not that somebody else did it.
 func TestFilesCommittedWithSomethingElse(t *testing.T) {
-	const with = "login.go 已经随「按钮改大」检查并提交。"
+	const with = "login.go 的改动已经在「按钮改大」那次提交里了。"
 	for name, st := range map[string]struct {
 		small bool
 		more  func(s *site, btid domain.ThreadID)

@@ -74,7 +74,7 @@ func goalState(ctx context.Context, h *Hub, mid domain.MissionID) string {
 		return ""
 	}
 	if u := c.Uncommitted; u.Open() {
-		if u.Hold == "" {
+		if u.GoesOn() {
 			return ""
 		}
 		return goal + "有改动还没有提交，文件都在工作区里：" + store.Names(u.Files) + "。" + u.Why +
