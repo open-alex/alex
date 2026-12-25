@@ -37,7 +37,7 @@ func TestAModelAsksBeforeOthersMayRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.groups.jobs = map[string]*groupJob{"asked": {ask: domain.GroupAsk{ID: "asked", ChatID: "oc_team", SessionID: colleague.ID}}}
+	h.groups.jobs = map[string]*groupJob{"asked": {ask: domain.GroupAsk{ID: "asked", ChatID: "oc_team", SessionID: colleague.ID}, asked: colleague.ID}}
 	defer func() { h.groups.jobs = nil }()
 	found := func() string {
 		t.Helper()
