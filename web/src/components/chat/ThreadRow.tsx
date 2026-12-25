@@ -44,7 +44,9 @@ export const ThreadRow = memo(
     const [menuOpen, setMenuOpen] = useState(false);
     const [copied, setCopied] = useState(false);
     const moreRef = useRef<HTMLButtonElement | null>(null);
-    const { title, note } = activity;
+    const { title } = activity;
+    const { group } = thread;
+    const note = [group && (group.name ? t`群「${group.name}」` : t`群里`), group?.by, activity.note].filter(Boolean).join(" · ");
     const device = deviceOf(thread);
     const dot = thread.Status === "running" && !activity.held ? dots.doing : dots[thread.Status as keyof typeof dots];
     const canDetach = !!thread.latest_session?.session_id && ![thread.latest_session.status, thread.Status].includes("detached_external");

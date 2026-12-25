@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -34,6 +35,47 @@ type threadListItem struct {
 	LatestSession *threadLatestSessionSummary `json:"latest_session,omitempty"`
 	BegunBy       string                      `json:"begun_by,omitempty"`
 	CameFrom      *openedFrom                 `json:"came_from,omitempty"`
+	Group         *whichGroup                    `json:"group,omitempty"`
+}
+
+// whichGroup is where a conversation takes place that is not the owner's own.
+type whichGroup struct {
+	Name string `json:"name,omitempty"`
+	By   string `json:"by,omitempty"` // which of his bots answers there
+}
+
+// groupsOf tells which of these conversations take place in a group.
+func groupsOf(ctx context.Context, h *Hub, list []domain.Thread) (map[domain.ThreadID]*whichGroup, error) {
+	known := map[string]*whichGroup{}
+	groups, err := h.store.ListGroups(ctx)
+	if err != nil {
+		return nil, err
+	}
+	named, err := botNames(ctx, h)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range groups {
+		known[domain.ExternalTrustDomain(botKey(g.Bot, g.ChatID))] = &whichGroup{Name: g.Name, By: named(g.ProfileID)}
+	}
+	out, seen := map[domain.ThreadID]*whichGroup{}, map[domain.ChatID]*whichGroup{}
+	for _, th := range list {
+		in, ok := seen[th.ChatID]
+		if !ok && th.ChatID != "" {
+			chat, err := h.store.GetChat(ctx, th.ChatID)
+			if err != nil {
+				return nil, err
+			}
+			if domain.InGroup(chat.ExternalChatID) || domain.InGroup(chat.TrustDomain) {
+				in = cmp.Or(known[chat.ExternalChatID], &whichGroup{})
+			}
+			seen[th.ChatID] = in
+		}
+		if in != nil {
+			out[th.ID] = in
+		}
+	}
+	return out, nil
 }
 
 func threadHandlers(h *Hub, mux *http.ServeMux) {
@@ -49,7 +91,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			return
 		}
 		page, err := h.store.ListThreadPage(r.Context(), store.ThreadFilter{
-			Words: words, Node: domain.NodeID(q.Get("node")), Archived: q.Get("archived") == "1",
+			Words: words, Node: domain.NodeID(q.Get("node")), Archived: q.Get("archived") == "1", Groups: q.Get("groups"),
 			Before: q.Get("before"), Limit: min(limit, 200),
 		})
 		if errors.Is(err, store.ErrNoSuchPlace) {
@@ -73,9 +115,17 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		items := make([]threadListItem, 0, len(page.Threads))
 		begun := originsOf(r.Context(), h, page.Threads)
+		var groups map[domain.ThreadID]*whichGroup
+		if h.ownerWorkspace(r) { // as in groupRoutes
+			groups, err = groupsOf(r.Context(), h, page.Threads)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 		for _, th := range page.Threads {
 			th.Title = cleanThreadTitle(th.Title)
-			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: cameFrom(r.Context(), h, th, begun[th.ID])}
+			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: cameFrom(r.Context(), h, th, begun[th.ID]), Group: groups[th.ID]}
 			if sess, ok := latest[th.ID]; ok {
 				item.LatestSession = &threadLatestSessionSummary{
 					SessionID:      sess.ID,

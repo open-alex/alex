@@ -15,7 +15,7 @@ function useThreadPages(filter: ThreadFilter, enabled: boolean) {
   const qc = useQueryClient();
   const atHand = (): Read => {
     const threads = qc.getQueryData<ThreadInfo[]>(["threads"]);
-    return threads && !filter.node && !filter.archived ? { pages: [{ threads, next: "" }], pageParams: [""] } : undefined;
+    return threads && !filter.node && !filter.archived && !filter.groups ? { pages: [{ threads, next: "" }], pageParams: [""] } : undefined;
   };
   const q = useInfiniteQuery({
     queryKey: ["threads", "pages", filter],
@@ -60,19 +60,19 @@ function useThreadPages(filter: ThreadFilter, enabled: boolean) {
 
 /**
  * 全部对话，或者找到的那些。接口按标题和说过的话找：标题会换成概括的说法，本人记得的往往是自己说过的原话。
- * 它在等什么、在哪台设备上，只有页面知道，在已经取到的里面找。
+ * 它在等什么、在哪台设备上，只有页面知道，在已经取到的里面找。inGroups 是找的时候也找群里的。
  */
-export function useThreadList(query: string, { node = "", archived = false }: Omit<ThreadFilter, "q"> = {}, enabled = true) {
+export function useThreadList(query: string, { node = "", archived = false, groups, inGroups }: Omit<ThreadFilter, "q"> & { inGroups?: boolean } = {}, enabled = true) {
   const words = query.trim().toLowerCase();
   const asked = useSettled(words);
-  const list = useThreadPages({ node, archived }, enabled);
-  const found = useThreadPages({ q: asked, node, archived }, enabled && asked !== "");
+  const list = useThreadPages({ node, archived, groups }, enabled);
+  const found = useThreadPages({ q: asked, node, archived, groups: groups ?? (inGroups ? "too" : undefined) }, enabled && asked !== "");
   const progress = useWorkStatus().data;
   const read = useMemo(() => {
     const activities = new Map([...list.rows, ...(asked ? found.rows : [])].map((th) => [th.ID, threadActivity(th, progress)]));
     if (!words) return { rows: list.rows, activities, total: list.total };
     const says = (th: ThreadInfo) =>
-      [activities.get(th.ID)?.search, th.ID, th.latest_session?.node_name || th.latest_session?.node_id, th.latest_session?.harness].some((v) => v?.toLowerCase().includes(words));
+      [activities.get(th.ID)?.search, th.ID, th.group?.name, th.group?.by, th.latest_session?.node_name || th.latest_session?.node_id, th.latest_session?.harness].some((v) => v?.toLowerCase().includes(words));
     const hits = asked ? found.rows : [];
     const known = new Set(hits.map((th) => th.ID));
     const rows = [...hits, ...list.rows.filter((th) => !known.has(th.ID) && says(th))].sort((a, b) => changed(b) - changed(a));

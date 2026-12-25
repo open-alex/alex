@@ -6,10 +6,10 @@ import { decider, useDecider } from "./decider.js";
 const feishu = "/api/v1/channels/feishu/";
 
 /**
- * 飞书的替身，机器人往外说的话都收在 said 里。judged 为假就不开分类器。
+ * 飞书的替身，机器人往外说的话都收在 said 里。judged 为假就不开分类器，hears 是分类器怎么听本人的话。
  * 群里的话里带着“住院”的，检查时算带出了私事。
  */
-export async function group(request, { judged = true, open = ["oc_ops"] } = {}) {
+export async function group(request, { judged = true, open = ["oc_ops"], hears = {} } = {}) {
   const said = [];
   const mock = createServer(async (req, res) => {
     let raw = "";
@@ -19,7 +19,7 @@ export async function group(request, { judged = true, open = ["oc_ops"] } = {}) 
     res.end(JSON.stringify(req.url.startsWith("/im/v1/chats") ? { items: [{ chat_id: "oc_ops", name: "发布值班" }, { chat_id: "oc_kept", name: "一直在用的群" }] } : { messages: [] }));
   }).listen(0, "127.0.0.1");
   await once(mock, "listening");
-  const judge = await decider({}, undefined, {}, {}, [], ["住院"]);
+  const judge = await decider(hears, undefined, {}, {}, [], ["住院"]);
   const judges = () => useDecider(request, judge);
   if (judged) await judges();
   const base_url = "http://127.0.0.1:" + mock.address().port;

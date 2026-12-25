@@ -12,14 +12,21 @@ import (
 )
 
 // ThreadFilter narrows the list of conversations. Without any of it the list
-// starts at the latest one and leaves out what the owner put away.
+// starts at the latest one and leaves out what the owner put away, and what
+// others asked in groups.
 type ThreadFilter struct {
 	Words    string // these, in the title as they are, or all of them in one message
 	Node     domain.NodeID
 	Archived bool
+	Groups   string // GroupsToo or GroupsOnly
 	Before   string // the Next of the page before
 	Limit    int
 }
+
+const (
+	GroupsToo  = "too"
+	GroupsOnly = "only"
+)
 
 // ErrNoSuchPlace is for a Before no page has ever given as its Next.
 var ErrNoSuchPlace = errors.New("before: not a place in this list")
@@ -48,6 +55,13 @@ func (s *Store) ListThreadPage(ctx context.Context, f ThreadFilter) (p ThreadPag
 	where, args := ` WHERE archived_at=''`, []any{}
 	if f.Archived {
 		where = ` WHERE archived_at<>''`
+	}
+	switch f.Groups {
+	case GroupsToo:
+	case GroupsOnly:
+		where += ` AND ` + ofAGroup
+	default:
+		where += ` AND NOT ` + ofAGroup
 	}
 	if words := strings.Fields(f.Words); len(words) > 0 {
 		words = words[:min(len(words), 50)]

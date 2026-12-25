@@ -34,7 +34,7 @@ for (const width of [390, 1440]) {
       await g.asks("发布到哪一步了", "oc_kept");
       await expect.poll(() => heard("发布到哪一步了")).toBe(1);
       expect(heard("在吗")).toBe(0);
-      expect((await (await request.get("/api/v1/threads")).json()).threads ?? []).toHaveLength(1);
+      expect((await (await request.get("/api/v1/threads?groups=only")).json()).threads ?? []).toHaveLength(1);
 
       await ops.getByRole("button", { name: "打开" }).click();
       await expect(ops).toContainText("@ 它就回答");

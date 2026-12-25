@@ -14,7 +14,7 @@ import { threadGroups } from "./threadActivity";
 import { ThreadRow, type RowActions } from "./ThreadRow";
 import { useThreadList } from "./useThreadPages";
 
-type ViewMode = "status" | "timeline" | "grouped" | "archived";
+type ViewMode = "status" | "timeline" | "grouped" | "groups" | "archived";
 
 // 「已结束」和时间线先放这么多，快拉到底时再接着放。
 const FIRST = 20;
@@ -53,7 +53,9 @@ export function ThreadListRail({
   const tail = useRef<HTMLDivElement | null>(null);
 
   const archived = view === "archived";
-  const { rows, activities, total, early, words, asked, current, ...source } = useThreadList(query, { node, archived });
+  // 群里的不混进来，要看就单独看，或者搜出来。归档的都在一处。
+  const groups = view === "groups" ? "only" : archived ? "too" : undefined;
+  const { rows, activities, total, early, words, asked, current, ...source } = useThreadList(query, { node, archived, groups, inGroups: true });
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
 
   // 换了条件就从头看起。新的结果到之前，屏幕上还是原来的，一条也不少。
@@ -115,7 +117,7 @@ export function ThreadListRail({
 
   const stateOf = (th: ThreadInfo) => activities.get(th.ID)!.state;
   // 按时间排的部分：「已结束」一组，或者时间线。
-  const inOrder = rows.filter((th) => !early.has(th.ID) && (archived || view === "grouped" || stateOf(th) === "ended" || (view === "timeline" && stateOf(th) === "interrupted")));
+  const inOrder = rows.filter((th) => !early.has(th.ID) && (archived || groups || view === "grouped" || stateOf(th) === "ended" || (view === "timeline" && stateOf(th) === "interrupted")));
   const endedOpen = !folded.ended || !!words;
   const more = (view !== "status" || endedOpen) && (view !== "grouped" && inOrder.length > shown || source.more);
   const grow = () => {
@@ -190,10 +192,10 @@ export function ThreadListRail({
         <Pick
           kind="view"
           value={view}
-          options={[["status", t`按状态`], ["timeline", t`时间线`], ["grouped", t`按目录分组`], ["archived", t`已归档`]]}
+          options={[["status", t`按状态`], ["timeline", t`时间线`], ["grouped", t`按目录分组`], ["groups", t`群里的`], ["archived", t`已归档`]]}
           onPick={(next) => {
             setView(next);
-            if (next !== "archived") localStorage.setItem("alex.threadView", next);
+            if (next !== "archived" && next !== "groups") localStorage.setItem("alex.threadView", next);
           }}
         />
       </div>
@@ -210,7 +212,7 @@ export function ThreadListRail({
       <div ref={scroller} data-thread-scroll className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {rows.length === 0 ? (
           <div className="px-2 py-6 text-[12px] text-[var(--ink-3)]">
-            {source.failed ? null : !current ? <Spinner size={14} /> : words || node ? t`没有匹配的对话` : archived ? t`没有归档的对话` : t`暂无对话记录`}
+            {source.failed ? null : !current ? <Spinner size={14} /> : words || node ? t`没有匹配的对话` : archived ? t`没有归档的对话` : groups ? t`群里还没有人问过` : t`暂无对话记录`}
           </div>
         ) : view === "status" ? (
           <div className="flex flex-col gap-2">

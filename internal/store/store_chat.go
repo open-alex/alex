@@ -176,11 +176,17 @@ func (s *Store) GetThread(ctx context.Context, id domain.ThreadID) (domain.Threa
 
 const threadColumns = `id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at, unread`
 
+// ofAGroup says of a conversation what domain.InGroup says of its chat.
+const ofAGroup = `chat_id IN (SELECT id FROM chats WHERE external_chat_id GLOB 'ext:*' AND external_chat_id NOT GLOB 'ext:dm:*'
+	OR trust_domain GLOB 'ext:*' AND trust_domain NOT GLOB 'ext:dm:*')`
+
+// ListThreads returns the latest conversations. Those of groups go on in their
+// groups alone, and there may be so many that none of the others would be left.
 func (s *Store) ListThreads(ctx context.Context, limit int) ([]domain.Thread, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT ?`, limit)
+	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads WHERE NOT `+ofAGroup+` ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT ?`, limit)
 }
 
 // ListPageThreads returns what the owner began outside Feishu, latest first.

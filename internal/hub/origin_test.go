@@ -24,7 +24,7 @@ func originIn(t *testing.T, h *Hub, id domain.ThreadID) store.Origin {
 // inTheList is one conversation as the list on the page shows it.
 func inTheList(t *testing.T, h *Hub, id domain.ThreadID) (raw string) {
 	t.Helper()
-	w := webCall(t, h, "GET", "/api/v1/threads", nil, viaDomain)
+	w := webCall(t, h, "GET", "/api/v1/threads?groups=too", nil, viaDomain)
 	var v struct{ Threads []json.RawMessage }
 	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
 		t.Fatal(err)

@@ -94,3 +94,55 @@ test("没答上的在“等你”里写着原因，再试一次就答到群里",
     g.close();
   }
 });
+
+test("群里问了二十句，首页的话还接得上自己的对话，列表里也不混在一起", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const g = await group(request, { open: ["oc_ops", "oc_kept"], hears: { "网关迁移接着做": ["say", "网关迁到新机器"] } });
+  const say = async (text) => {
+    await page.goto("/");
+    await page.locator("main textarea:visible").fill(text);
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await expect(page.locator("[data-route-banner]").first()).toBeVisible({ timeout: 15_000 });
+  };
+  const total = async (groups) => (await (await request.get("/api/v1/threads?groups=" + groups)).json()).total;
+  try {
+    await say("网关迁到新机器");
+    for (let i = 0; i < 20; i++) await g.asks("同事问题" + i, i % 2 ? "oc_ops" : "oc_kept");
+    await expect.poll(() => total("only"), { timeout: 60_000 }).toBe(20);
+    await expect.poll(() => g.said.filter((raw) => raw.includes("同事问题")).length, { timeout: 60_000 }).toBe(20);
+
+    await say("网关迁移接着做");
+    expect(await total("")).toBe(1);
+    await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
+    await expect(page.locator("main")).toContainText("网关迁移接着做");
+    await expect(page.locator("main")).toContainText("网关迁到新机器");
+
+    await page.goto("/c");
+    const rail = page.locator("[data-thread-rail]:visible"), rows = rail.locator("[data-thread-row]");
+    await expect(rows).toHaveCount(1);
+    await expect(rail.locator("[data-thread-total]")).toHaveText("1");
+    await capture(page, "own-list");
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await rail.locator("[data-rail-view-filter]").click();
+      await page.getByRole("button", { name: "群里的", exact: true }).click();
+      await expect(rows).toHaveCount(20);
+      await expect(rows.filter({ hasText: "群「发布值班」" })).toHaveCount(10);
+      await expect(rows.filter({ hasText: "网关迁到新机器" })).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      await capture(page, "group-list-" + width);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // 平时的列表里也搜得到，写着是哪个群。
+    await page.reload();
+    await expect(rows).toHaveCount(1);
+    await rail.getByRole("textbox", { name: "搜索对话" }).fill("同事问题7");
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText("群「发布值班」");
+    await rows.getByRole("link").click();
+    await expect(page.locator("[data-read-only]")).toContainText("这里只能看");
+    await capture(page, "group-found");
+  } finally {
+    g.close();
+  }
+});

@@ -647,6 +647,8 @@ export interface ThreadInfo {
   /** Alex 自己在这里说了话，本人还没看。 */
   Unread?: boolean;
   latest_session?: ThreadLatestSession | null;
+  /** 群里的对话：在哪个群，哪个机器人答的。 */
+  group?: { name?: string; by?: string };
 }
 
 /** What the list of conversations is narrowed to. q is looked for in titles only. */
@@ -654,6 +656,8 @@ export interface ThreadFilter {
   q?: string;
   node?: string;
   archived?: boolean;
+  /** 不写就没有群里的对话。too 是带上，only 是只要这些。 */
+  groups?: "too" | "only";
 }
 
 export interface ThreadPage {
@@ -1264,8 +1268,8 @@ export const api = {
       body: JSON.stringify(tier),
     }),
   threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads").then((r) => r.threads ?? []),
-  threadPage: ({ q = "", node = "", archived }: ThreadFilter, limit: number, before: string, signal?: AbortSignal) =>
-    reqJSON<ThreadPage>(`/api/v1/threads?${new URLSearchParams({ limit: String(limit), before, q, node, archived: archived ? "1" : "" })}`, { signal }),
+  threadPage: ({ q = "", node = "", archived, groups }: ThreadFilter, limit: number, before: string, signal?: AbortSignal) =>
+    reqJSON<ThreadPage>(`/api/v1/threads?${new URLSearchParams({ limit: String(limit), before, q, node, archived: archived ? "1" : "", groups: groups ?? "" })}`, { headers: webHeaders, signal }),
   changeThread: (id: string, change: { title?: string; archived?: boolean }) =>
     reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }),
   threadDetail: (id: string, reply = "", signal?: AbortSignal) =>
