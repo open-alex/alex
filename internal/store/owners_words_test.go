@@ -38,17 +38,15 @@ func TestOwnersWords(t *testing.T) {
 	if _, err := s.writer.ExecContext(ctx, `UPDATE messages SET recalled=1 WHERE content='说错了'`); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct {
-		threads     []domain.ThreadID
-		from, after string
-		want        string
-	}{
-		{in[:2], "按钮改大", "", "按钮改大（好。） 标题改短 先别提交（改好了，要提交吗？） 没记是谁说的 可以了（改好了，要提交吗？）"},
-		{in[:2], "按钮改大", "先别提交", "没记是谁说的 可以了（改好了，要提交吗？）"},
-		{in[:2], "", "可以了", ""},
-		{in[1:2], "", "", "标题改短 没记是谁说的"},
-	} {
-		words, err := s.OwnersWords(ctx, "owner", c.threads, at[c.from], at[c.after])
+	after := func(in map[domain.ThreadID]string) map[domain.ThreadID]domain.MessageID {
+		out := map[domain.ThreadID]domain.MessageID{}
+		for tid, text := range in {
+			out[tid] = at[text]
+		}
+		return out
+	}
+	list := func(in map[domain.ThreadID]domain.MessageID) string {
+		words, err := s.OwnersWords(ctx, "owner", in)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,11 +58,62 @@ func TestOwnersWords(t *testing.T) {
 				got = append(got, text)
 			}
 		}
-		if strings.Join(got, " ") != c.want {
-			t.Errorf("from %q after %q: %q", c.from, c.after, got)
+		return strings.Join(got, " ")
+	}
+	for want, in := range map[string]map[domain.ThreadID]string{
+		"按钮改大（好。） 标题改短 先别提交（改好了，要提交吗？） 没记是谁说的 可以了（改好了，要提交吗？）": {"thr_a": "早先的话", "thr_b": ""},
+		"按钮改大（好。） 先别提交（改好了，要提交吗？） 没记是谁说的 可以了（改好了，要提交吗？）":      {"thr_a": "早先的话", "thr_b": "标题改短"}, // in each of them from somewhere else
+		"没记是谁说的 可以了（改好了，要提交吗？）":                               {"thr_a": "先别提交", "thr_b": "先别提交"},
+		"标题改短 没记是谁说的": {"thr_b": ""},
+		"":            {"thr_a": "可以了"},
+	} {
+		if got := list(after(in)); got != want {
+			t.Errorf("after %v: %q, not %q", in, got, want)
 		}
 	}
-	if last, err := s.LastSaid(ctx, in[1:]); err != nil || last != at["没记是谁说的"] {
-		t.Errorf("%s %v", last, err)
+	if got := list(nil); got != "" {
+		t.Errorf("%q", got)
+	}
+	last, err := s.LastSaid(ctx, in[1:])
+	if err != nil || len(last) != 2 || last["thr_b"] != at["没记是谁说的"] || last["thr_c"] != at["别的对话"] {
+		t.Errorf("%v %v", last, err)
+	}
+
+	// What he says about a change begins after the last one that was committed, but not
+	// after what its own turn carries out.
+	before := func(tid domain.ThreadID, turn string, most int) string {
+		id, err := s.Before(ctx, "owner", tid, at[turn], most)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list(map[domain.ThreadID]domain.MessageID{tid: id})
+	}
+	const all = "早先的话 按钮改大（好。） 先别提交（改好了，要提交吗？） 可以了（改好了，要提交吗？）"
+	if got := before("thr_a", "先别提交", 40); got != all {
+		t.Errorf("%q", got)
+	}
+	if got := before("thr_a", "先别提交", 2); got != "先别提交（改好了，要提交吗？） 可以了（改好了，要提交吗？）" {
+		t.Errorf("%q", got)
+	}
+	if err = s.Committed(ctx, after(map[domain.ThreadID]string{"thr_a": "先别提交", "thr_b": ""})); err != nil {
+		t.Fatal(err)
+	}
+	for turn, want := range map[string]string{
+		"可以了":  "可以了（改好了，要提交吗？）",
+		"":     "可以了（改好了，要提交吗？）",
+		"按钮改大": "按钮改大（好。） 先别提交（改好了，要提交吗？） 可以了（改好了，要提交吗？）",
+	} {
+		if got := before("thr_a", turn, 40); got != want {
+			t.Errorf("by the turn %q: %q", turn, got)
+		}
+	}
+	if got := before("thr_b", "标题改短", 40); got != "标题改短 没记是谁说的" {
+		t.Errorf("%q", got)
+	}
+	if err = s.MarkOrder(ctx, at["按钮改大"]); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(after(map[domain.ThreadID]string{"thr_a": "早先的话"})); strings.Contains(got, "按钮改大") {
+		t.Errorf("an order was carried out, and is still read: %q", got)
 	}
 }

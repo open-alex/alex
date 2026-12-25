@@ -296,6 +296,14 @@ test.describe("从域名", () => {
     await expect(page.getByRole("link", { name: /^得数不对/ }).first()).toBeVisible();
     await page.waitForTimeout(12_000); // a round of looking at everything passes, and it still waits
     expect(repo.head()).toBe(before);
+    // Neither a question nor another check lets it go, and he hears so.
+    await repo.plan({ says: "一处", wait: "改了几处" });
+    await say(page, "改了几处");
+    await expect(page.getByText("还没提交。要提交，回「检查并提交」。", { exact: true })).toBeVisible({ timeout: 60_000 });
+    await say(page, "重新检查");
+    await expect(page.getByText("好，再查一遍。", { exact: true })).toBeVisible();
+    await expect(page.getByText("检查通过了，你说过先别提交，等你看。想接着做")).toHaveCount(2, { timeout: 90_000 });
+    expect(repo.head()).toBe(before);
     await repo.plan({ says: "好" });
     await say(page, "看过了，没问题");
     await expect.poll(repo.head, { timeout: 60_000 }).not.toBe(before);

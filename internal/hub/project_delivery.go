@@ -206,7 +206,7 @@ func resetCheck(c *store.MissionControl) {
 	c.Job = &job
 	c.Phase = "checking"
 	c.Evidence = nil
-	c.Detail = say.T("正在重新检查原快照，不重复执行之前的对话")
+	c.Detail = say.T("正在重新检查")
 }
 
 func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c store.MissionControl, r protocol.ProjectResult) {
@@ -242,13 +242,17 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 			build.Summary = r.Commit + " · " + r.BinaryHash
 			recordEvidence(&c, "构建", build, now)
 		}
-		g, last, ok := mayCommit(ctx, h, c)
+		g, last, ok := mayCommit(ctx, h, mid, u)
 		if !ok {
 			return // and ask again
 		}
 		if g.kept || g.lost {
 			awaitWord(ctx, h, mid, c, g, last)
 			return
+		}
+		if u.Read != "" { // he has let it go, so what kept it is not read again
+			h.placing.Delete(heardUpTo{mid, last})
+			u.LetGo(soFar(u, last))
 		}
 		q.Step = "integrate"
 		c.Rest(now, fresh)

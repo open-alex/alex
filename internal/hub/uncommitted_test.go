@@ -287,7 +287,7 @@ func TestCheckAndCommitAfterALostTurn(t *testing.T) {
 				res, turn := s.says(tid, "检查并提交", map[string]any{"permission_mode": "default"})
 				if turn != nil { // it is being checked already, and the model may say so
 					s.ends(turn, "done")
-				} else if !strings.Contains(res.StatusText, "已安排重新检查") {
+				} else if !strings.Contains(res.StatusText, "好，检查通过就提交。") {
 					t.Fatalf("回答是 %q", res.StatusText)
 				}
 				s.wants(mid, "正在做", "checking", "正在独立检查")
@@ -548,11 +548,11 @@ func TestAGoalGoesOnWithItsOwnFiles(t *testing.T) {
 					s.goesOn(tid, mid)
 					return
 				case "检查并提交":
-					if res, turn := s.says(tid, next, nil); turn != nil || !strings.Contains(res.StatusText, "已安排重新检查") {
+					if res, turn := s.says(tid, next, nil); turn != nil || !strings.Contains(res.StatusText, "好，检查通过就提交。") {
 						t.Fatalf("%+v %+v", res, turn)
 					}
 				default:
-					if code, body := s.replies(mid, "检查并提交"); code != 200 || !strings.Contains(body, "已安排重新检查") {
+					if code, body := s.replies(mid, "检查并提交"); code != 200 || !strings.Contains(body, "好，检查通过就提交。") {
 						t.Fatalf("%d %s", code, body)
 					}
 					s.settle()

@@ -92,7 +92,7 @@ func TestRecheckFromEverywhere(t *testing.T) {
 			h, cmds := ownerSite(t)
 			tid, was := failsForGood(t, h, cmds, tell)
 			res := tell(t, h, tid, "重新检查")
-			if res.ThreadID != tid || res.SessionID != "" || !strings.Contains(res.StatusText, "已安排重新检查") {
+			if res.ThreadID != tid || res.SessionID != "" || !strings.Contains(res.StatusText, "好，再查一遍。") {
 				t.Fatalf("%+v", res)
 			}
 			select {

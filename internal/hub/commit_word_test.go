@@ -1,6 +1,8 @@
 package hub
 
 import (
+	"cmp"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -28,7 +30,17 @@ func (s *site) understands(verdicts map[string]string) (asked func() []string) {
 			return ""
 		}
 		got = append(got, prompt)
-		return `{"choice":"` + lastOf(prompt, verdicts) + `","sure":0.95}`
+		verdict := lastOf(prompt, verdicts)
+		switch {
+		case verdict == "breaks" || verdict == "takes too long":
+			return verdict
+		case strings.Contains(prompt, "state_of_the_change"): // the question is whether he lets it go
+			verdict = map[string]string{"commit": "approved", "fails": "fails"}[verdict]
+			verdict = cmp.Or(verdict, "not_yet")
+		case verdict == "": // of what he said, nothing is known to be about that
+			verdict = "commit"
+		}
+		return `{"choice":"` + verdict + `","sure":0.95}`
 	}
 	return func() []string {
 		s.mu.Lock()
@@ -38,7 +50,7 @@ func (s *site) understands(verdicts map[string]string) (asked func() []string) {
 }
 
 func lastOf(prompt string, verdicts map[string]string) string {
-	verdict, at := "commit", -1
+	verdict, at := "", -1
 	for sentence, v := range verdicts {
 		if i := strings.LastIndex(prompt, sentence); i > at {
 			verdict, at = v, i
@@ -155,18 +167,96 @@ func TestAChangeWaitsWhenHeWantsToSeeItFirst(t *testing.T) {
 		s.ends(s.turn(tid, seenIt), "done")
 		s.settle()
 		s.wants(mid, "刚完成", "done", "已提交到 mac 的 main")
-		if last := asked()[1]; !strings.Contains(last, showFirst) || strings.Index(last, seenIt) < strings.Index(last, showFirst) {
-			t.Fatalf("要按先后给它看全：%s", last)
+		if last := asked()[1]; strings.Contains(last, showFirst) || !strings.Contains(last, "state_of_the_change") {
+			t.Fatalf("只该问他后来这句是不是说可以了，也要告诉它在等什么：%s", last)
+		}
+		turn := s.turn(tid, "颜色也换一下") // and it stays let go
+		s.edit("title.go", "2")
+		s.ends(turn, "done")
+		s.settle()
+		if left := s.left(); len(left) > 0 || len(asked()) != 3 || strings.Contains(asked()[2], showFirst) {
+			t.Fatalf("没提交的 %v，问了 %d 次", left, len(asked()))
 		}
 	})
-	t.Run("问了别的，还是等着", func(t *testing.T) {
+	t.Run("问了别的，还是等着，也告诉他", func(t *testing.T) {
 		s, tid, mid, asked := kept(t)
+		before := len(toldIn(t, s.h, tid))
 		s.ends(s.turn(tid, "现在多大了"), "done")
 		s.settle()
 		s.settle()
 		s.wants(mid, "等你", "review", keptWhy)
-		if n := len(asked()); n != 2 {
-			t.Fatalf("问了 %d 次", n)
+		if n, told := len(asked()), toldIn(t, s.h, tid)[before:]; n != 2 || !slices.Equal(told, []string{"还没提交。要提交，回「检查并提交」。"}) {
+			t.Fatalf("问了 %d 次，说了 %q", n, told)
+		}
+	})
+	t.Run("说可以的时候问不到模型，也告诉他", func(t *testing.T) {
+		for _, how := range []string{"fails", "breaks", "takes too long"} {
+			s, tid, mid, _ := kept(t)
+			s.understands(map[string]string{showFirst: "wait", seenIt: how})
+			before := len(toldIn(t, s.h, tid))
+			s.ends(s.turn(tid, seenIt), "done")
+			s.settle()
+			s.wants(mid, "等你", "review", keptWhy)
+			if told := toldIn(t, s.h, tid)[before:]; !slices.Equal(told, []string{"没能弄清你是不是说可以提交了，所以还没提交。要提交，回「检查并提交」。"}) || s.begins() != 0 {
+				t.Errorf("%s：%q", how, told)
+			}
+		}
+	})
+	t.Run("说没问题，同一句里又要改一处，改完一起提交", func(t *testing.T) {
+		const next = "没问题，下一个把页脚也改了"
+		s, tid, mid, _ := kept(t)
+		asked := s.understands(map[string]string{showFirst: "wait", next: "commit"})
+		turn := s.turn(tid, next)
+		s.edit("title.go", "2")
+		s.ends(turn, "done")
+		s.settle()
+		s.wants(mid, "刚完成", "done", "已提交到 mac 的 main")
+		if left := s.left(); len(left) > 0 || len(asked()) != 1 || strings.Contains(asked()[0], showFirst) {
+			t.Fatalf("没提交的 %v：%q", left, asked())
+		}
+	})
+	t.Run("目标改了以后再说可以", func(t *testing.T) {
+		s := newSite(t)
+		s.understands(map[string]string{showFirst: "wait", seenIt: "commit"})
+		s.checks("passed")
+		tid, mid, turn := s.goal(showFirst, "登录页上线")
+		s.edit("login.go", "2")
+		s.ends(turn, "done")
+		s.settle()
+		s.wants(mid, "等你", "review", keptWhy)
+		s.revises(mid, "登录页和首页上线")
+		s.ends(s.turn(tid, seenIt), "done")
+		s.settle()
+		if s.begins() != 1 || len(s.left()) > 0 {
+			t.Fatalf("让设备提交了 %d 次，没提交的 %v", s.begins(), s.left())
+		}
+	})
+	t.Run("说重新检查只是再查一遍", func(t *testing.T) {
+		s, tid, mid, asked := kept(t)
+		checks := len(s.jobs)
+		if res, _ := s.says(tid, "重新检查", nil); res.StatusText != "好，再查一遍。" {
+			t.Fatalf("%q", res.StatusText)
+		}
+		s.settle()
+		s.wants(mid, "等你", "review", keptWhy)
+		if s.begins() != 0 || len(s.jobs) != checks+1 || len(asked()) != 1 {
+			t.Fatalf("让设备提交了 %d 次，查了 %d 次，问了 %d 次", s.begins(), len(s.jobs)-checks, len(asked())-1)
+		}
+		s.ends(s.turn(tid, seenIt), "done")
+		s.settle()
+		s.wants(mid, "刚完成", "done", "已提交到 mac 的 main")
+	})
+	t.Run("让执行器再查一遍也一样", func(t *testing.T) {
+		s, tid, mid, _ := kept(t)
+		turn := s.turn(tid, "再查一遍看看")
+		if out := asks(t, s.h, turn.cmd, map[string]any{"action": "recheck"}); out["receipt"] != "好，再查一遍。" {
+			t.Fatalf("%v", out)
+		}
+		s.ends(turn, "done")
+		s.settle()
+		s.wants(mid, "等你", "review", keptWhy)
+		if s.begins() != 0 {
+			t.Fatalf("让设备提交了 %d 次", s.begins())
 		}
 	})
 	t.Run("又改了一处，还是等着", func(t *testing.T) {
@@ -223,28 +313,32 @@ func TestHeSaysSoWhileItIsChecked(t *testing.T) {
 
 // Nor is a commit begun on an answer that is about less than he has said by then.
 func TestHeSaysSoWhileTheModelIsAsked(t *testing.T) {
-	s := newSite(t)
-	s.understands(map[string]string{"先放着": "wait"})
-	tid, mid := s.asksFor("按钮改大一点")
-	s.mu.Lock()
-	judge, asked := s.small, 0
-	s.small = func(prompt string) string {
-		answer := judge(prompt)
-		if answer != "" {
-			if asked++; asked == 1 {
-				if _, err := s.h.store.AppendMessage(t.Context(), domain.Message{ThreadID: tid, SenderType: "user", Content: "先放着，我晚点看"}); err != nil {
-					t.Error(err)
+	for verdict, why := range map[string]string{"wait": keptWhy, "breaks": lostWhy} {
+		t.Run(verdict, func(t *testing.T) {
+			s := newSite(t)
+			s.understands(map[string]string{"先放着": verdict})
+			tid, mid := s.asksFor("按钮改大一点")
+			s.mu.Lock()
+			judge, asked := s.small, 0
+			s.small = func(prompt string) string {
+				answer := judge(prompt)
+				if answer != "" {
+					if asked++; asked == 1 {
+						if _, err := s.h.store.AppendMessage(t.Context(), domain.Message{ThreadID: tid, SenderType: "user", Content: "先放着，我晚点看"}); err != nil {
+							t.Error(err)
+						}
+					}
 				}
+				return answer
 			}
-		}
-		return answer
-	}
-	s.mu.Unlock()
-	s.checks("passed")
-	s.settle()
-	s.wants(mid, "等你", "review", keptWhy)
-	if asked != 2 || s.begins() != 0 {
-		t.Fatalf("问了 %d 次，让设备提交了 %d 次", asked, s.begins())
+			s.mu.Unlock()
+			s.checks("passed")
+			s.settle()
+			s.wants(mid, "等你", "review", why)
+			if asked != 2 || s.begins() != 0 {
+				t.Fatalf("问了 %d 次，让设备提交了 %d 次", asked, s.begins())
+			}
+		})
 	}
 }
 
@@ -256,14 +350,16 @@ func TestWhoJudgesWhetherItMayBeCommitted(t *testing.T) {
 		executor   string // wait, commit, fails or none
 	}
 	for at, want := range map[world]string{
-		{"up", "commit"}:   keptWhy, // the executor is not asked
-		{"down", "wait"}:   keptWhy,
-		{"down", "commit"}: "",
-		{"down", "fails"}:  lostWhy,
-		{"down", "none"}:   lostWhy,
-		{"off", "wait"}:    keptWhy,
-		{"off", "fails"}:   lostWhy,
-		{"off", "none"}:    "",
+		{"up", "commit"}:          keptWhy, // the executor is not asked
+		{"down", "wait"}:          keptWhy,
+		{"down", "commit"}:        "",
+		{"down", "fails"}:         lostWhy,
+		{"down", "none"}:          lostWhy,
+		{"off", "wait"}:           keptWhy,
+		{"off", "fails"}:          lostWhy,
+		{"off", "breaks"}:         lostWhy,
+		{"off", "takes too long"}: lostWhy,
+		{"off", "none"}:           "",
 	} {
 		t.Run(at.classifier+"/"+at.executor, func(t *testing.T) {
 			s := newSite(t)
@@ -272,7 +368,7 @@ func TestWhoJudgesWhetherItMayBeCommitted(t *testing.T) {
 				d = sorted(t, s.h)
 			}
 			d.mu.Lock()
-			d.where, d.sure, d.down = map[string]string{showFirst: "yes: in some message"}, .6, at.classifier == "down"
+			d.where, d.sure, d.down = map[string]string{showFirst: "yes: in some message"}, .95, at.classifier == "down"
 			d.mu.Unlock()
 			asked := s.understands(map[string]string{showFirst: at.executor})
 			if at.executor == "none" {
@@ -326,9 +422,313 @@ func TestAnOrderIsRecognised(t *testing.T) {
 			t.Errorf("%q", text)
 		}
 	}
-	u := &store.Uncommitted{}
-	if words, err := saidOfCommit(t.Context(), newTestHub(t), u); err != nil || len(words) > 0 {
+	if ordersCommit("重新检查") || !ordersCommit("检查并提交。") {
+		t.Error("重新检查不是说可以提交")
+	}
+	if words, _, err := saidOfCommit(t.Context(), newTestHub(t), &store.Uncommitted{}); err != nil || len(words) > 0 {
 		t.Errorf("%v %v", words, err)
+	}
+}
+
+// He need not say it in the sentence that a turn carries out. All counts that he has
+// said since the last change from there was committed.
+func TestWhatHeSaidBeforeTheChangeCounts(t *testing.T) {
+	hold := func(t *testing.T, s *site, tid domain.ThreadID) {
+		t.Helper()
+		s.settle()
+		s.wants(s.about(tid), "等你", "review", keptWhy)
+		if s.begins() != 0 {
+			t.Fatalf("让设备提交了 %d 次", s.begins())
+		}
+	}
+	fresh := func(t *testing.T) *site {
+		s := newSite(t)
+		s.understands(map[string]string{showFirst: "wait"})
+		s.checks("passed")
+		return s
+	}
+	t.Run("连着打的两句合成一轮", func(t *testing.T) {
+		s := fresh(t)
+		tid := atHome(t, s.h, "登录页现在有哪些按钮", nil).ThreadID
+		s.settle()
+		first := s.running()
+		s.says(tid, showFirst, nil)
+		s.says(tid, "颜色也换成绿的", nil)
+		s.ends(first, "done")
+		turn := s.running()
+		if turn == nil || !strings.Contains(turn.cmd.UserPrompt, showFirst) || !strings.Contains(turn.cmd.UserPrompt, "颜色也换成绿的") {
+			t.Fatalf("应当两句一起做：%+v", turn)
+		}
+		s.edit("login.go", "2")
+		s.ends(turn, "done")
+		hold(t, s, tid)
+	})
+	t.Run("反问以后他再答", func(t *testing.T) {
+		s := fresh(t)
+		tid := atHome(t, s.h, showFirst, nil).ThreadID
+		s.settle()
+		s.ends(s.running(), "done") // it only asks how much
+		turn := s.turn(tid, "大一倍")
+		s.edit("login.go", "2")
+		s.ends(turn, "done")
+		hold(t, s, tid)
+	})
+	t.Run("换到有仓库的设备接着做", func(t *testing.T) {
+		s := fresh(t)
+		far := newStopDevice(t, s.h, "macbook-pro", func(d *stopDevice, _ *domain.Node) { d.dirs = []string{"/work/far"} })
+		onRecord(t, s.h, map[*stopDevice][]protocol.RepositoryIdentity{s.mac: {checkout(hostedRepo, "")}, far: {checkout("/work/far", "")}})
+		if w := webCall(t, s.h, "POST", "/api/v1/chat/send", map[string]any{"prompt": showFirst, "harness": "cc", "node": "macbook-pro"}, viaLocal); w.Code != 200 {
+			t.Fatal(w.Body)
+		}
+		first := far.dispatched(1)
+		if to := goesTo(t, s.h, first, "repo"); to != "mac" {
+			t.Fatal(to)
+		}
+		far.answers(first, "换到 mac 上接着做。")
+		s.settle()
+		turn := s.running()
+		if turn == nil || turn.cmd.ObserveRepo != hostedRepo {
+			t.Fatalf("%+v", turn)
+		}
+		s.edit("login.go", "2")
+		s.ends(turn, "done")
+		hold(t, s, first.ThreadID)
+	})
+	t.Run("改回原样了，换个做法再改", func(t *testing.T) {
+		s := fresh(t)
+		tid, _ := s.asksFor(showFirst)
+		hold(t, s, tid)
+		turn := s.turn(tid, "不要这样改，先改回去")
+		s.edit("login.go", "1")
+		s.ends(turn, "done")
+		turn = s.turn(tid, "改成把字号调大")
+		s.edit("title.go", "2")
+		s.ends(turn, "done")
+		hold(t, s, tid)
+	})
+	t.Run("同一个目标的另一条对话", func(t *testing.T) {
+		s := fresh(t)
+		one, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+		first, err := s.h.store.GetThread(t.Context(), one)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, err := s.h.store.CreateThread(t.Context(), domain.Thread{ChatID: first.ChatID, AgentID: first.AgentID, PersonaID: first.PersonaID, MissionID: mid, Title: "标题"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.h.store.AppendMessage(t.Context(), domain.Message{ThreadID: other.ID, ChatID: other.ChatID, SenderType: "user", Content: showFirst}); err != nil {
+			t.Fatal(err)
+		}
+		s.checks("") // it runs on until the other one has changed something too
+		s.says(one, "按钮改大一点", nil)
+		s.edit("login.go", "2")
+		s.ends(turn, "done")
+		if next := s.running(); next != nil {
+			s.ends(next, "done")
+		}
+		u := s.control(mid).Uncommitted
+		words := func() (out []string) {
+			all, _, err := saidOfCommit(t.Context(), s.h, u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, w := range all {
+				out = append(out, w.Text)
+			}
+			return out
+		}
+		if got := words(); slices.Contains(got, showFirst) || !slices.Contains(got, "登录页你盯到上线") {
+			t.Fatalf("那条对话还没改过什么：%q", got)
+		}
+		u.Threads = append(u.Threads, other.ID) // now it has
+		saidFirst(t.Context(), s.h, u, "", domain.Session{ThreadID: other.ID})
+		if got := words(); !slices.Contains(got, showFirst) {
+			t.Fatalf("它先说的话也算：%q", got)
+		}
+	})
+	t.Run("很久以前的不读，动手以后的都读", func(t *testing.T) {
+		s := fresh(t)
+		tid := atHome(t, s.h, "登录页现在有哪些按钮", nil).ThreadID
+		s.settle()
+		s.ends(s.running(), "done")
+		chat := func(text string, n int) {
+			for i := range n {
+				if _, err := s.h.store.AppendMessage(t.Context(), domain.Message{ThreadID: tid, SenderType: "user", Content: fmt.Sprintf("%s %d", text, i)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		chat("说点别的", wordsBefore)
+		u := &store.Uncommitted{Threads: []domain.ThreadID{tid}}
+		saidFirst(t.Context(), s.h, u, "", domain.Session{ThreadID: tid})
+		read := func() (n int, lost bool) {
+			words, _, err := saidOfCommit(t.Context(), s.h, u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(words), readWords(t.Context(), s.h, nil, words, false).lost
+		}
+		if n, lost := read(); n != wordsBefore || lost {
+			t.Fatalf("读了 %d 句，%v", n, lost)
+		}
+		chat("又说一句", wordsBefore)
+		if n, lost := read(); n != wordsAtOnce || lost {
+			t.Fatalf("动手以后说的也要读：%d 句，%v", n, lost)
+		}
+		chat("再说一句", 1)
+		if _, lost := read(); !lost {
+			t.Fatal("太多了，读不全，不能当没说过")
+		}
+	})
+}
+
+// "重新检查" is what the page offers after a failed check, and that says nothing of a
+// commit either.
+func TestCheckingAgainDoesNotCommitWhatHeWantsToSee(t *testing.T) {
+	s := newSite(t)
+	s.understands(map[string]string{showFirst: "wait"})
+	s.checks("failed")
+	tid, mid := s.asksFor(showFirst)
+	for range 3 { // the repairs change nothing
+		if turn := s.running(); turn != nil {
+			s.ends(turn, "done")
+		}
+		s.settle()
+	}
+	if _, _, _, it := s.shows(mid); it.Recheck != "重新检查" {
+		t.Fatalf("%+v", it)
+	}
+	s.checks("passed")
+	if code, body := s.replies(mid, "重新检查"); code != 200 || !strings.Contains(body, "好，再查一遍。") {
+		t.Fatalf("%d %s", code, body)
+	}
+	s.settle()
+	s.wants(mid, "等你", "review", keptWhy)
+	if s.begins() != 0 {
+		t.Fatal("已经让设备提交了")
+	}
+	s.says(tid, "检查并提交", nil)
+	s.settle()
+	s.wants(mid, "刚完成", "done", "已提交到 mac 的 main")
+
+	// Nor does it agree to what he was asked about.
+	s = newSite(t)
+	s.checks("passed")
+	s.edit("login.go", "他先写的")
+	tid = atHome(t, s.h, "按钮改大一点", nil).ThreadID
+	s.settle()
+	turn := s.running()
+	s.edit("login.go", "他先写的，又改大了")
+	s.ends(turn, "done")
+	s.settle()
+	mid = s.about(tid)
+	_, _, why, it := s.shows(mid)
+	if it.Recheck != "检查并提交" || !strings.Contains(why, "动手之前，login.go 里就有没提交的改动。") {
+		t.Fatalf("%s %+v", why, it)
+	}
+	s.says(tid, "重新检查", nil)
+	s.settle()
+	if _, _, again, _ := s.shows(mid); again != why || s.begins() != 0 {
+		t.Fatalf("%s，让设备提交了 %d 次", again, s.begins())
+	}
+}
+
+// A long message is read from both ends. If that leaves something out, it is not taken
+// for having said nothing.
+func TestALongMessageIsNotTakenForLess(t *testing.T) {
+	const line = "login.go:42: runtime error: invalid memory address or nil pointer dereference\n"
+	key := "sk-" + "ant-" + strings.Repeat("Ab3dE6gH", 6)
+	for name, c := range map[string]struct{ text, why string }{
+		"中间那句":      {"登录页按下面这些改。" + strings.Repeat("一、按钮高度和首页的保持一致，左右留白也要对齐，窄屏上不能换行。", 8) + showFirst + strings.Repeat("二、错误提示放在输入框下面，颜色沿用现在的变量，不要新加颜色。", 8), keptWhy},
+		"贴完日志以后那句":  {"登录页报这个错，修一下：\n" + strings.Repeat(line, 60) + showFirst, keptWhy},
+		"省掉的那段里":    {"登录页报这个错，修一下：\n" + strings.Repeat(line, 30) + showFirst + strings.Repeat(line, 30), lostWhy},
+		"没说过，可是没读全": {"登录页报这个错，修一下：\n" + strings.Repeat(line, 60), lostWhy},
+		"断在密钥中间":    {strings.Repeat("字", wordEnd-10) + " " + key + " " + strings.Repeat("字", wordEnd+100) + showFirst, keptWhy},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSite(t)
+			asked := s.understands(map[string]string{showFirst: "wait"})
+			s.checks("passed")
+			tid, mid := s.asksFor(c.text)
+			s.wants(mid, "等你", "review", c.why)
+			if s.begins() != 0 || strings.Contains(strings.Join(asked(), ""), key[:9]) {
+				t.Fatalf("让设备提交了 %d 次：%q", s.begins(), asked())
+			}
+			s.says(tid, "检查并提交", nil)
+			s.settle()
+			s.wants(mid, "刚完成", "done", "已提交到 mac 的 main")
+		})
+	}
+}
+
+// Two changes from one conversation: what he orders for one of them says nothing of the
+// other.
+func TestAnOrderIsForOneChange(t *testing.T) {
+	h := newTestHub(t)
+	th, err := h.store.CreateThread(t.Context(), domain.Thread{ID: "thr_two"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := func(text string) {
+		if _, err := h.store.AppendMessage(t.Context(), domain.Message{ThreadID: th.ID, SenderType: "user", Content: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	both := []string{"甲仓库按钮改大，先别提交", "乙仓库也改，也先别提交"}
+	said(both[0])
+	said(both[1])
+	read := func() (out []string) {
+		words, _, err := saidOfCommit(t.Context(), h, &store.Uncommitted{Threads: []domain.ThreadID{th.ID}, Past: map[domain.ThreadID]domain.MessageID{th.ID: ""}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range words {
+			out = append(out, w.Text)
+		}
+		return out
+	}
+	if _, err = h.receipt(t.Context(), SendRequest{ThreadID: th.ID, Prompt: "检查并提交"}, "", "好，检查通过就提交。"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); !slices.Equal(got, both) {
+		t.Fatalf("%q", got)
+	}
+	said("检查并提交") // which an executor got, for nothing was held then
+	if got := read(); len(got) > 0 {
+		t.Fatalf("%q", got)
+	}
+}
+
+// The conversation may be about something that waits for a condition, and the change is a
+// thing of its own then. He hears which one still lies there, and having it checked again
+// from its own page does not commit it either.
+func TestWhatHeWantsToSeeBesideAGoalThatWaits(t *testing.T) {
+	s := newSite(t)
+	s.understands(map[string]string{showFirst: "wait"})
+	tid, goal, turn := s.goal(showFirst, "登录页上线")
+	s.edit("login.go", "2")
+	asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "mission", "mission_id": addMission(t, s.h, "支付改造"), "then": "接着做"})
+	s.ends(turn, "done")
+	s.checks("passed")
+	s.settle()
+	mid, c, err := madeApart(t.Context(), s.h, tid, s.control(goal).Node, hostedRepo)
+	if err != nil || mid == "" || mid == goal {
+		t.Fatalf("not a thing of its own: %q %+v %v", mid, c, err)
+	}
+	s.wants(mid, "等你", "review", keptWhy)
+	if code, body := s.replies(mid, "重新检查"); code != 200 || !strings.Contains(body, "好，再查一遍。") {
+		t.Fatalf("%d %s", code, body)
+	}
+	s.settle()
+	s.wants(mid, "等你", "review", keptWhy)
+	s.ends(s.turn(tid, "改了几处"), "done")
+	s.settle()
+	if told := toldIn(t, s.h, tid); told[len(told)-1] != "「"+showFirst+"」还没提交。要提交，回「检查并提交」。" {
+		t.Fatalf("他听到的是 %q", told)
+	}
+	if s.begins() != 0 {
+		t.Fatal("已经让设备提交了")
 	}
 }
 

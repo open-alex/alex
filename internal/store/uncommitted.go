@@ -27,16 +27,19 @@ type Uncommitted struct {
 	Threads  []domain.ThreadID      `json:"threads,omitempty"` // where they were changed, the last one last
 	Revision int                    `json:"revision"`          // the version of the goal they were changed for
 	Hold     Hold                   `json:"hold,omitempty"`
-	Why      string                 `json:"why,omitempty"`     // the same for the owner
-	Look     bool                   `json:"look,omitempty"`    // they may be different by now, so look first
-	Ask      []string               `json:"ask,omitempty"`     // files that are committed only if the owner says so
-	Raised   bool                   `json:"raised,omitempty"`  // by the check, for what these files were then. It asks again if that still holds
-	Doubts   map[string]Doubt       `json:"doubts,omitempty"`  // why each of these is asked about, unless the check did
-	Agreed   []string               `json:"agreed,omitempty"`  // he has
-	Said     domain.MessageID       `json:"said,omitempty"`    // what the first turn that changed them carried out
-	Ordered  domain.MessageID       `json:"ordered,omitempty"` // the last thing he had said when he ordered the commit
-	Read     domain.MessageID       `json:"read,omitempty"`    // the last thing he had said when it was kept back
-	Title    string                 `json:"title,omitempty"`   // what the change does, for its commit
+	Why      string                 `json:"why,omitempty"`    // the same for the owner
+	Look     bool                   `json:"look,omitempty"`   // they may be different by now, so look first
+	Ask      []string               `json:"ask,omitempty"`    // files that are committed only if the owner says so
+	Raised   bool                   `json:"raised,omitempty"` // by the check, for what these files were then. It asks again if that still holds
+	Doubts   map[string]Doubt       `json:"doubts,omitempty"` // why each of these is asked about, unless the check did
+	Agreed   []string               `json:"agreed,omitempty"` // he has
+	Said     domain.MessageID       `json:"said,omitempty"`   // what the first turn that changed them carried out
+	Read     domain.MessageID       `json:"read,omitempty"`   // while it waits for him to let it go: the last thing of his that was read
+	Title    string                 `json:"title,omitempty"`  // what the change does, for its commit
+
+	// Past is the last message in each of the conversations that does not count any more.
+	// It is about something else, or he has let this go since.
+	Past map[domain.ThreadID]domain.MessageID `json:"past,omitempty"`
 
 	Permission domain.PermissionMode `json:"permission,omitempty"` // the least of the turns that changed them
 }
@@ -114,6 +117,9 @@ func Names(files []string) string {
 	}
 	return text
 }
+
+// LetGo notes that he wants it committed, whatever he has said up to there.
+func (u *Uncommitted) LetGo(upTo map[domain.ThreadID]domain.MessageID) { u.Read, u.Past = "", upTo }
 
 // What names the files at the start of a sentence.
 func (u *Uncommitted) What() string { return cmp.Or(Names(u.Files), say.T("有些文件")) }

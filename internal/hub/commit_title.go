@@ -65,7 +65,7 @@ func titleOfCommit(ctx context.Context, h *Hub, c store.MissionControl, wait tim
 func nameCommit(ctx context.Context, h *Hub, u store.Uncommitted) commitLine {
 	if len(u.Threads) > 0 {
 		tid := u.Threads[len(u.Threads)-1]
-		all, _ := h.store.OwnersWords(ctx, theOwner, u.Threads, "", "")
+		all, _ := h.store.OwnersWords(ctx, theOwner, each(u.Threads, ""))
 		if title := askCommitTitle(ctx, h, u, tid, all); title != "" {
 			return commitLine{title, true}
 		}

@@ -242,14 +242,24 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	return err
 }
 
-// saidFirst notes the words that a change began with.
+// saidFirst notes the words that a change began with, and from where on he may have
+// said something about it in a conversation that has just changed something.
 func saidFirst(ctx context.Context, h *Hub, u *store.Uncommitted, command string, sess domain.Session) {
-	if u.Said != "" {
-		return
+	turn, _ := h.store.BegunWith(ctx, command, sess.ID)
+	if turn == "" { // a step of a goal, say
+		last, _ := h.store.LastSaid(ctx, []domain.ThreadID{sess.ThreadID})
+		turn = last[sess.ThreadID]
 	}
-	if u.Said, _ = h.store.BegunWith(ctx, command, sess.ID); u.Said == "" { // a step of a goal, say
-		u.Said, _ = h.store.LastSaid(ctx, []domain.ThreadID{sess.ThreadID})
+	if _, known := u.Past[sess.ThreadID]; !known {
+		if before, err := h.store.Before(ctx, theOwner, sess.ThreadID, turn, wordsBefore); err == nil { // else it is looked up when it is needed
+			u.Past = maps.Clone(u.Past)
+			if u.Past == nil {
+				u.Past = map[domain.ThreadID]domain.MessageID{}
+			}
+			u.Past[sess.ThreadID] = before
+		}
 	}
+	u.Said = cmp.Or(u.Said, turn)
 }
 
 // noteUnseen remembers a turn whose changes nobody told of, to ask the device once it
@@ -448,9 +458,9 @@ func wayOn(c store.MissionControl) string {
 	return say.T("想接着做，在这里说一声。不用再改的话，回「%s」。", command)
 }
 
-// The two commands that Alex tells the owner to send. They are the same one: the
-// second is for files that were checked before, or that the project does not want
-// committed.
+// The two commands that Alex tells the owner to send. The second is for files that were
+// checked before, or that the project does not want committed. It does not let go what
+// he wants to see first.
 var checkAndCommit, checkAgain = say.Later("检查并提交"), say.Later("重新检查")
 
 func recheckWord(c store.MissionControl) string {
@@ -464,9 +474,12 @@ func recheckWord(c store.MissionControl) string {
 func isRecheck(c store.MissionControl, text string) bool { return c.Held() && ordersCheck(text) }
 
 func ordersCheck(text string) bool {
-	text = strings.TrimRight(strings.TrimSpace(text), "。！!.")
-	return say.Is(text, checkAndCommit) || say.Is(text, checkAgain)
+	return ordersCommit(text) || say.Is(command(text), checkAgain)
 }
+
+func ordersCommit(text string) bool { return say.Is(command(text), checkAndCommit) }
+
+func command(text string) string { return strings.TrimRight(strings.TrimSpace(text), "。！!.") }
 
 // then puts one sentence after another, with a space where the language has one.
 func then(said, next string) string {
@@ -479,9 +492,13 @@ func then(said, next string) string {
 // heldText says in a conversation why a change that was made there is not
 // committed.
 func heldText(c store.MissionControl, m domain.Mission) string {
-	text := then(c.Uncommitted.Why, wayOn(c))
+	return nameApart(c, m, then(c.Uncommitted.Why, wayOn(c)))
+}
+
+// nameApart says what a change is for that the conversation is not about.
+func nameApart(c store.MissionControl, m domain.Mission, text string) string {
 	if c.Apart {
-		text = "「" + plainLabel(m.Title, 48) + "」" + text
+		return "「" + plainLabel(m.Title, 48) + "」" + text
 	}
 	return text
 }
@@ -551,6 +568,10 @@ func settleGone(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missi
 	}
 	if was != nil {
 		op.Also = was.Threads
+		if gone.How != "restored" { // or he may do it another way now, and still wants to see that first
+			last, _ := h.store.LastSaid(ctx, was.Threads)
+			_ = h.store.Committed(ctx, last)
+		}
 	}
 	c.Uncommitted, c.Job, c.Evidence, c.Attempt = nil, nil, nil, 0
 	left, err := openTasks(ctx, h, mid)
@@ -768,9 +789,14 @@ func watchHeld(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	return seeAgain(ctx, h, mid, c)
 }
 
-// checkNow has the files checked as they are, because the owner says so. What he
-// was asked about goes along then.
-func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (string, error) {
+// checkNow has the files checked as they are, because the owner says so. If he wants
+// them committed too, what he was asked about goes along, and nothing that he said
+// before keeps them back.
+func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (string, error) {
+	c, err := h.store.Control(ctx, mid)
+	if err != nil {
+		return "", err
+	}
 	u := c.Uncommitted
 	if !u.Open() {
 		return "", say.Errorf("没有等着检查的改动")
@@ -778,9 +804,16 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 	if !c.Held() {
 		return say.T("已经在检查了，结果出来会告诉你。"), nil
 	}
-	u.Agree()
-	u.Ordered, _ = h.store.LastSaid(ctx, u.Threads)
-	passed := passedCheck(c) && c.Blind == nil
+	if commit {
+		u.Agree()
+		last, err := h.store.LastSaid(ctx, u.Threads)
+		if err != nil {
+			return "", err
+		}
+		u.LetGo(last)
+	}
+	passed := commit && passedCheck(c) && c.Blind == nil
+	commit = commit && (c.Job == nil || c.Job.Finish != "verify")
 	if h.nodes.IsOnline(u.Node) && !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository) {
 		u.Marks = nil // he means what lies there now
 	}
@@ -805,13 +838,17 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 		}
 	}
 	h.publishControl(mid)
-	if away := offline(ctx, h, u.Node); away != "" {
-		return say.T("已记下。%s，等它回来就检查，不重复执行之前的对话。", away), nil
-	}
-	if passed && !working { // the device looks once more whether it is still that
+	switch away := offline(ctx, h, u.Node); {
+	case away != "" && commit:
+		return say.T("已记下。%s，等它回来就检查，通过就提交。", away), nil
+	case away != "":
+		return say.T("已记下。%s，等它回来就再查一遍。", away), nil
+	case passed && !working: // the device looks once more whether it is still that
 		return say.T("检查已经通过，这就提交。提交完会告诉你。"), nil
+	case commit:
+		return say.T("好，检查通过就提交。"), nil
 	}
-	return say.T("已安排重新检查，不重复执行之前的对话。结果出来会告诉你。"), nil
+	return say.T("好，再查一遍。"), nil
 }
 
 // heldIn finds the change that waits for the owner in a conversation: that of its

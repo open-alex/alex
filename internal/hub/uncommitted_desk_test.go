@@ -204,7 +204,12 @@ func (s *site) answer(msg protocol.WireMessage) any {
 		if s.small != nil {
 			text = s.small(q.Prompt)
 		}
-		if text == "" && strings.Contains(q.Prompt, "messages_in_order") {
+		switch {
+		case text == "breaks":
+			return &protocol.WireError{Code: -32003, Message: "claude 没有启动"}
+		case text == "takes too long":
+			return protocol.AskOnceResult{Failed: "30 秒没有回答"}
+		case text == "" && strings.Contains(q.Prompt, "messages_in_order"):
 			text = `{"choice":"commit","sure":0.99}` // he has said nothing against it
 		}
 		if text != "" {

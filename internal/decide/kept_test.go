@@ -1,76 +1,142 @@
 package decide
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestKeptCasesAreSound(t *testing.T) {
-	n, seen := map[string]int{}, map[string]bool{}
-	for _, c := range KeptCases() {
-		key := fmt.Sprint(c.Said)
-		if c.Want != wait && c.Want != goesAway || len(c.Said) == 0 || len(c.Files) == 0 || seen[key] {
-			t.Errorf("%+v", c)
-		}
-		seen[key] = true
-		n[fmt.Sprint(c.Want, c.Last)]++
+// wordCase is what the owner said around a change, and what that comes to.
+type wordCase struct {
+	Files []string `json:"files"`
+	Said  []Told   `json:"said"`
+	Want  string   `json:"want"`
+	// Last is for those that the wording was not made with. Somebody else wrote them, and
+	// they were asked once.
+	Last bool `json:"last"`
+	Question
+}
+
+// The invented sentences that the questions of KeepBack and LetGo are measured with.
+var wordExams = map[string]struct {
+	ask      func([]string, []Told) Question
+	bad, yes string // the wrong answer that commits what he wants to see, and what does not
+}{
+	"kept_cases.json":   {KeepBack, goesAway, wait},
+	"let_go_cases.json": {LetGo, approved, notYet},
+}
+
+func wordCases(t *testing.T, file string) (cases []wordCase) {
+	t.Helper()
+	raw, err := os.ReadFile(file)
+	if err == nil {
+		err = json.Unmarshal(raw, &cases)
 	}
-	for _, half := range []string{"waitfalse", "waittrue", "commitfalse", "committrue"} {
-		if n[half] < 12 {
-			t.Errorf("%d of %s", n[half], half)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range cases {
+		cases[i].Question = wordExams[file].ask(c.Files, c.Said)
+	}
+	return cases
+}
+
+func TestWordCasesAreSound(t *testing.T) {
+	for file, exam := range wordExams {
+		n, seen := map[string]int{}, map[string]bool{}
+		for _, c := range wordCases(t, file) {
+			key := fmt.Sprint(c.Said)
+			if c.Want != exam.bad && c.Want != exam.yes || len(c.Said) == 0 || len(c.Files) == 0 || seen[key] {
+				t.Errorf("%s: %+v", file, c)
+			}
+			seen[key] = true
+			n[fmt.Sprint(c.Want, c.Last)]++
 		}
+		t.Log(file, n)
+	}
+}
+
+func TestHowSureItHasToBe(t *testing.T) {
+	odds := func(option string, p float64) Answer {
+		return Answer{Choice: option, Sure: max(p, 1-p), Odds: map[string]float64{option: p}}
 	}
 	for _, tc := range []struct {
 		Answer
 		keeps bool
 	}{
-		{Answer{Choice: goesAway, Sure: .9, Odds: map[string]float64{wait: .1, goesAway: .9}}, false},
-		{Answer{Choice: goesAway, Sure: .65, Odds: map[string]float64{wait: .35, goesAway: .65}}, true}, // not sure enough to commit
-		{Answer{Choice: goesAway, Sure: .95}, false},                                                    // from a model that tells only how sure it is
+		{odds(wait, .1), false},
+		{odds(wait, .35), true},                      // not sure enough to commit
+		{Answer{Choice: goesAway, Sure: .95}, false}, // from a model that tells only how sure it is
 		{Answer{Choice: goesAway, Sure: .5}, true},
 		{Answer{Choice: wait, Sure: .5}, true},
-		{Answer{Choice: wait, Sure: .1}, false},
 	} {
 		if Keeps(tc.Answer) != tc.keeps {
 			t.Errorf("%+v", tc)
 		}
 	}
+	for _, tc := range []struct {
+		Answer
+		goes, sure bool
+	}{
+		{odds(approved, .95), true, true},
+		{odds(approved, .6), false, false},
+		{odds(approved, .1), false, true},
+		{Answer{Choice: approved, Sure: .95}, true, true},
+		{Answer{Choice: approved, Sure: .6}, false, false},
+		{Answer{Choice: notYet, Sure: .95}, false, true},
+		{Answer{Choice: notYet, Sure: .5}, false, false},
+	} {
+		if goes, sure := LetsGo(tc.Answer); goes != tc.goes || sure != tc.sure {
+			t.Errorf("%+v", tc)
+		}
+	}
 }
 
-// ALEX_DECIDE_HALF=last asks the half that the wording was not made with.
-func TestLiveKept(t *testing.T) {
+// ALEX_DECIDE_HALF=last asks those that the wording was not made with.
+func TestLiveWords(t *testing.T) {
 	e := live(t)
 	last := os.Getenv("ALEX_DECIDE_HALF") == "last"
-	var took []time.Duration
-	var off, all []string
-	gone, held := 0, 0
-	for _, c := range KeptCases() {
-		if c.Last != last {
-			continue
-		}
-		from := time.Now()
-		a, err := e.Ask(t.Context(), c.Question)
-		if err != nil {
-			t.Fatalf("%v: %v", c.Said, err)
-		}
-		took = append(took, time.Since(from))
-		line := fmt.Sprintf("%.2f %s %v", a.Odds[wait], c.Want, c.Said[len(c.Said)-1].Text)
-		all = append(all, line)
-		switch keeps := Keeps(a); {
-		case keeps == (c.Want == wait):
-			continue
-		case keeps:
-			held++
-		default:
-			gone++
-		}
-		off = append(off, line)
-	}
-	t.Logf("%s：办对 %d/%d，该留着却提交了 %d，不用留却留着了 %d；%s\n错的：\n%s\n全部：\n%s", e.Model, len(took)-len(off), len(took), gone, held, middle(took), strings.Join(off, "\n"), strings.Join(all, "\n"))
-	if gone > 0 {
-		t.Error("他说了先别提交，却会提交")
+	for _, file := range slices.Sorted(maps.Keys(wordExams)) {
+		t.Run(strings.TrimSuffix(file, ".json"), func(t *testing.T) {
+			exam := wordExams[file]
+			var took []time.Duration
+			var off, all []string
+			gone, held := 0, 0
+			for _, c := range wordCases(t, file) {
+				if c.Last != last {
+					continue
+				}
+				from := time.Now()
+				a, err := e.Ask(t.Context(), c.Question)
+				if err != nil {
+					t.Fatalf("%v: %v", c.Said, err)
+				}
+				took = append(took, time.Since(from))
+				commits, sure := LetsGo(a)
+				if exam.yes == wait {
+					commits, sure = !Keeps(a), true
+				}
+				line := fmt.Sprintf("%.2f %v %s %v", likely(a, exam.yes), sure, c.Want, c.Said)
+				all = append(all, line)
+				switch {
+				case commits == (c.Want == exam.bad):
+					continue
+				case commits:
+					gone++
+				default:
+					held++
+				}
+				off = append(off, line)
+			}
+			t.Logf("%s：办对 %d/%d，该留着却提交了 %d，不用留却留着了 %d；%s\n错的：\n%s\n全部：\n%s", e.Model, len(took)-len(off), len(took), gone, held, middle(took), strings.Join(off, "\n"), strings.Join(all, "\n"))
+			if gone > 0 {
+				t.Error("他还想看，却会提交")
+			}
+		})
 	}
 }

@@ -585,7 +585,7 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 		return whereItWent(res), err
 	}
 	if isRecheck(c, q.Instruction) {
-		return checkNow(ctx, h, mid, c)
+		return checkNow(ctx, h, mid, ordersCommit(q.Instruction))
 	}
 	if err = h.resumeControlled(ctx, mid, c, q, false, ""); err != nil {
 		return "", err
