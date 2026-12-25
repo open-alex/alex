@@ -804,15 +804,32 @@ func reviewRepair(ctx context.Context, h *Hub, mid domain.MissionID, sid domain.
 
 // lookAfterUndo has every change in a checkout looked at again of which a turn was
 // undone.
-func lookAfterUndo(ctx context.Context, h *Hub, node domain.NodeID, dir string) {
+func lookAfterUndo(ctx context.Context, h *Hub, sess domain.Session, dir string) {
 	ctx = context.WithoutCancel(ctx) // the files are back, whoever still waits for the answer
 	all, _ := h.store.Controls(ctx)
-	for mid, c := range all {
+	his := func(id domain.MissionID) bool {
+		u := all[id].Uncommitted
+		return u != nil && slices.Contains(u.Threads, sess.ThreadID)
+	}
+	ids := slices.Collect(maps.Keys(all))
+	slices.SortFunc(ids, func(a, b domain.MissionID) int { // the others go by what that one is now
+		switch {
+		case his(a) == his(b):
+			return cmp.Compare(a, b)
+		case his(a):
+			return -1
+		}
+		return 1
+	})
+	for _, mid := range ids {
+		c := all[mid]
 		u := c.Uncommitted
-		if u == nil || u.Node != node || !strings.HasPrefix(dir+"/", u.Change.Repository+"/") {
+		if u == nil || u.Node != sess.NodeID || !strings.HasPrefix(dir+"/", u.Change.Repository+"/") {
 			continue
 		}
-		u.Look, u.Marks = true, nil // for that was the owner by way of Alex
+		if u.Look = true; his(mid) {
+			u.Marks = nil // for that was the owner by way of Alex
+		}
 		if c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()}); err == nil {
 			seeAgain(ctx, h, mid, c)
 		}

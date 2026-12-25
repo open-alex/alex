@@ -109,6 +109,13 @@ func readWords(ctx context.Context, h *Hub, files []string, words []store.Saying
 		return goAhead{lost: true}
 	}
 	kept, sure := decide.Keeps(a)
+	if kept && !waits && len(said) > 1 { // he may have let it go before the check was over
+		if b, _, e := judged(ctx, h, decide.LetGo(files[:min(8, len(files))], said[1:])); e == nil {
+			if goes, _ := decide.LetsGo(b); goes {
+				kept = false
+			}
+		}
+	}
 	if waits {
 		kept, sure = decide.LetsGo(a)
 		kept = !kept

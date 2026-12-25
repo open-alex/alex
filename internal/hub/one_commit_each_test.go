@@ -394,3 +394,34 @@ func TestChangesThatWaitForEachOther(t *testing.T) {
 		t.Fatalf("still left %v, %v", left, slices.Sorted(maps.Keys(s.at)))
 	}
 }
+
+// He takes back a turn of the change that he wants to see first. It had not touched the
+// file that both have worked on, so whose part of that is whose is known as before.
+func TestAnUndoDoesNotMixTwoChanges(t *testing.T) {
+	s := newSite(t)
+	s.understands(map[string]string{showFirst: "wait"})
+	_, first := s.asksFor("登录页你收拾一下") // the check goes on
+	tid := atHome(t, s.h, showFirst, nil).ThreadID
+	s.settle()
+	turn := s.running()
+	s.edit("login.go", "3")
+	s.ends(turn, "done")
+	s.settle()
+	turn = s.turn(tid, "标题也改短")
+	s.edit("title.go", "短")
+	s.ends(turn, "done")
+	s.settle()
+	s.undo(turn)
+	s.settle()
+	s.checks("passed")
+	s.settle()
+	if s.begins() == 0 {
+		t.Fatal("the first one is not committed")
+	}
+	if got := s.inCommit("login.go"); got == "3" {
+		t.Fatal("what he wants to see first went along with the other one")
+	}
+	if _, phase, detail, _ := s.shows(first); phase == "review" {
+		t.Fatalf("%s %s", phase, detail)
+	}
+}
