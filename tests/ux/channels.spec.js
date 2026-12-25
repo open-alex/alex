@@ -205,6 +205,27 @@ test.describe("域名入口", () => {
     expect(words.trim(), where).not.toBe("");
     expect.soft(words.split("\n").filter((line) => inside.test(line)), where).toEqual([]);
   };
+  test("扫码以后问得到结果，不会被当成别处来的请求", async ({ page }) => {
+    // 只假装飞书给了二维码，问结果的请求真的发到 Alex。
+    await page.route("**/api/v1/channels/feishu/register/start", (route) =>
+      route.fulfill({
+        json: {
+          session_id: "nobody-began-this",
+          brand: "feishu",
+          user_code: "TEST-1",
+          expires_at: new Date(Date.now() + 60000).toISOString(),
+          interval_sec: 1,
+          create_url: "https://example.invalid/",
+          qr_svg: "<svg></svg>",
+        },
+      }),
+    );
+    await page.goto("/channels");
+    await page.getByRole("button", { name: "一键扫码接入" }).click();
+    const answer = page.waitForResponse((r) => r.url().endsWith("/register/nobody-began-this"));
+    await page.getByRole("button", { name: "生成扫码与确认链接" }).click();
+    expect((await answer).status()).toBe(200);
+  });
   test("渠道、设置和知识库说的是人话，没有实现里的名词", async ({ page, request }) => {
     test.setTimeout(60000);
     await page.goto("/channels");

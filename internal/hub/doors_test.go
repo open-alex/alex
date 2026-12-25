@@ -439,6 +439,17 @@ func TestWhoGetsThroughADoor(t *testing.T) {
 	}
 }
 
+// A browser does not say which page a GET of the same site comes from, so on the
+// domain a guarded one is refused to the owner as well. What does more than read
+// is a POST.
+func TestNoDoorIsForReading(t *testing.T) {
+	for pattern := range doors {
+		if method, _, _ := strings.Cut(pattern, " "); method == http.MethodGet || method == http.MethodHead {
+			t.Errorf("%s: his own page cannot get through on the domain", pattern)
+		}
+	}
+}
+
 // What others began themselves is theirs, and nobody else's but the owner's.
 func TestOthersHaveTheirOwn(t *testing.T) {
 	for name, via := range programs {
