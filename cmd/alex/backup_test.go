@@ -26,7 +26,6 @@ func TestHubBackupMovesPersonalData(t *testing.T) {
 		"hub/identity/owner.md":                   "synthetic profile",
 		"hub/knowledge/agents/a/memories/demo.md": "---\nid: demo\nagent_id: a\nkind: memory\ntrust_origin: owner\nstatus: active\n---\n\nWeekend schedule",
 		"hub/blobs/assets/2026/12/ast_one":        "attachment",
-		"feishu-bots.json":                        `[{"name":"Second"}]`,
 	}
 	for name, body := range files {
 		path := filepath.Join(src.Home, name)
@@ -140,7 +139,7 @@ func TestBackupDestinationAndEmptyBundle(t *testing.T) {
 	if err := runHubCmd(ctx, cfg, []string{"backup", "--out", bundle}); err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"hub/knowledge/stale.md", "hub/identity/owner.md", "hub/blobs/assets/stale", "feishu-bots.json"} {
+	for _, file := range []string{"hub/knowledge/stale.md", "hub/identity/owner.md", "hub/blobs/assets/stale"} {
 		path := filepath.Join(cfg.Home, file)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			t.Fatal(err)
@@ -160,7 +159,7 @@ func TestBackupDestinationAndEmptyBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"hub/knowledge/stale.md", "hub/identity/owner.md", "hub/blobs/assets/stale", "feishu-bots.json"} {
+	for _, file := range []string{"hub/knowledge/stale.md", "hub/identity/owner.md", "hub/blobs/assets/stale"} {
 		if _, err := os.Stat(filepath.Join(cfg.Home, file)); !os.IsNotExist(err) {
 			t.Fatalf("stale %s retained", file)
 		}
@@ -348,7 +347,7 @@ func TestRestoreSaysWhatIsLeftToDo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	left := strings.Join(leftToDo(ctx, dst, bundle, ""), "\n")
+	left := strings.Join(leftToDo(ctx, dst, ""), "\n")
 	for _, want := range []string{"1 项加密保存的密钥", dst.recoveryKeyPath(), "不要运行 alex hub init", "1 个定时任务", "书房电脑", "owner-access.db"} {
 		if !strings.Contains(left, want) {
 			t.Errorf("%q is not mentioned in:\n%s", want, left)
@@ -401,98 +400,52 @@ func TestRestoreSaysWhatIsLeftToDo(t *testing.T) {
 	if status, _ := verdict(report()); status != "ok" {
 		t.Errorf("doctor with the old key: %s", status)
 	}
-	if left := strings.Join(leftToDo(ctx, dst, bundle, ""), "\n"); strings.Contains(left, "密钥") {
+	if left := strings.Join(leftToDo(ctx, dst, ""), "\n"); strings.Contains(left, "密钥") {
 		t.Errorf("still asks for the key:\n%s", left)
 	}
 }
 
-// Backups made before the additional Feishu apps were part of them say nothing
-// about those apps. Restoring one must not take them away without a word.
-func TestABackupThatLeavesOutTheFeishuAppsKeepsThem(t *testing.T) {
+// Earlier versions put a list of additional Feishu bots into a backup. Nothing
+// reads it any more, and it must not keep the rest from being restored.
+func TestABackupOfAnotherVersion(t *testing.T) {
 	src := appConfig{Home: t.TempDir()}
 	command(t, src.Home, "init")
-	const bots = "feishu-bots.json"
-	save := func(path, body string) {
-		t.Helper()
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	save(filepath.Join(src.Home, bots), "in the backup")
 	made := filepath.Join(t.TempDir(), "made.zip")
 	command(t, src.Home, "backup", "--out", made)
 	// as is what an older or newer program would have made of the same data.
-	as := func(comment string, withBots bool) string {
+	as := func(comment string) string {
 		t.Helper()
 		from, err := zip.OpenReader(made)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = from.Close() }()
-		if from.Comment == "alex-hub-v1" {
-			t.Error("a program that does not know this file takes the backup for one of its own")
-		}
 		to, err := os.Create(filepath.Join(t.TempDir(), "as.zip"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		z := zip.NewWriter(to)
 		for _, f := range from.File {
-			if f.Name != bots || withBots {
-				if err := z.Copy(f); err != nil {
-					t.Fatal(err)
-				}
+			if err := z.Copy(f); err != nil {
+				t.Fatal(err)
 			}
 		}
-		if err := errors.Join(z.SetComment(comment), z.Close(), to.Close()); err != nil {
+		_, err = z.Create(oldBots)
+		if err := errors.Join(err, z.SetComment(comment), z.Close(), to.Close()); err != nil {
 			t.Fatal(err)
 		}
 		return to.Name()
 	}
-	restore := func(from, existing string) (body, said string, rollback []string) {
-		t.Helper()
+	for _, version := range []string{"alex-hub-v1", "alex-hub-v2"} {
 		home := t.TempDir()
-		if existing != "" {
-			save(filepath.Join(home, bots), existing)
-		}
-		said = printed(t, func() error {
-			return runHubCmd(t.Context(), appConfig{Home: home}, []string{"restore", "--from", from})
+		said := printed(t, func() error {
+			return runHubCmd(t.Context(), appConfig{Home: home}, []string{"restore", "--from", as(version)})
 		})
-		raw, _ := os.ReadFile(filepath.Join(home, bots))
-		rollback, _ = filepath.Glob(filepath.Join(home, "before-restore-*", bots))
-		return string(raw), said, rollback
+		if _, err := os.Stat(filepath.Join(home, bundleDB)); err != nil || strings.Contains(said, oldBots) {
+			t.Errorf("%s: %v\n%s", version, err, said)
+		}
 	}
-
-	if body, said, moved := restore(as("alex-hub-v1", false), "from before"); body != "from before" || len(moved) != 0 || !strings.Contains(said, bots) {
-		t.Errorf("an older backup took the Feishu apps away: %q %v\n%s", body, moved, said)
-	}
-	if body, said, _ := restore(as("alex-hub-v1", false), ""); body != "" || !strings.Contains(said, bots) {
-		t.Errorf("does not say that the Feishu apps are missing: %q\n%s", body, said)
-	}
-	if body, said, moved := restore(as("alex-hub-v1", true), "from before"); body != "in the backup" || len(moved) != 1 || strings.Contains(said, bots) {
-		t.Errorf("the Feishu apps of the backup are not used: %q %v\n%s", body, moved, said)
-	}
-	if body, said, _ := restore(made, "from before"); body != "in the backup" || strings.Contains(said, bots) {
-		t.Errorf("a new backup: %q\n%s", body, said)
-	}
-	if err := runHubCmd(t.Context(), appConfig{Home: t.TempDir()}, []string{"restore", "--from", as("alex-hub-v9", true)}); err == nil || !strings.Contains(err.Error(), "更新") {
+	if err := runHubCmd(t.Context(), appConfig{Home: t.TempDir()}, []string{"restore", "--from", as("alex-hub-v9")}); err == nil || !strings.Contains(err.Error(), "更新") {
 		t.Errorf("a backup of a newer program: %v", err)
-	}
-}
-
-func TestBackupFollowsALinkedListOfFeishuApps(t *testing.T) {
-	home, moved, elsewhere, bundle := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "bots.json"), filepath.Join(t.TempDir(), "backup.zip")
-	command(t, home, "init")
-	if err := os.Symlink(elsewhere, filepath.Join(home, "feishu-bots.json")); err != nil {
-		t.Fatal(err)
-	}
-	command(t, home, "backup", "--out", bundle) // there is nothing behind the link yet
-	if err := os.WriteFile(elsewhere, []byte("kept elsewhere"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	command(t, home, "backup", "--out", bundle)
-	command(t, moved, "restore", "--from", bundle)
-	if body, err := os.ReadFile(filepath.Join(moved, "feishu-bots.json")); err != nil || string(body) != "kept elsewhere" {
-		t.Errorf("the list was not moved: %q %v", body, err)
 	}
 }

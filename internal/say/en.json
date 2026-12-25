@@ -1839,8 +1839,6 @@
   "这个任务刚刚改过或者已经跑过了，看一眼再试": "This task was just changed or has already run. Check it and try again",
   "这个候选刚才被改掉了，结果没有保存": "This candidate was changed just now, so the result was not saved",
   "这个候选还没保存": "This candidate has not been saved yet",
-  "这个备份是旧版程序做的，里面没有写额外接的飞书应用。接过的话，把原来那台电脑上的 feishu-bots.json 放到 %s": "This backup was made by an older program and says nothing about additional Feishu apps. If there were any, put the feishu-bots.json of the old computer into %s",
-  "这个备份是旧版程序做的，里面没有写额外接的飞书应用。这里原有的 %s 没有动，打开它看看里面的应用还要不要": "This backup was made by an older program and says nothing about additional Feishu apps. The %s that was here has been left alone; open it and check whether you still want the apps in it",
   "这个备份是更新的 Alex 做的，先把这里的程序更新到那一版再恢复": "This backup was made by a newer Alex. Update the program here to that version first, then restore",
   "这个应用是 profile「%s」的机器人，不能两边都用。先在那份 profile 里换一个，或者这里换一个": "This app is the bot of the profile \"%s\" and cannot be used in both places. Pick another one in that profile first, or pick another one here",
   "这个文件不在允许取用的目录里，请到设备上拿": "This file is outside the directories you can fetch from. Get it on the device",

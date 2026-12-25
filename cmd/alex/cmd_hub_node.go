@@ -315,7 +315,7 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 		if err != nil {
 			return err
 		}
-		steps := leftToDo(ctx, cfg, *from, *hubURL)
+		steps := leftToDo(ctx, cfg, *hubURL)
 		if cfg.JSONOut {
 			printJSON(map[string]any{"restored_db": cfg.dbPath(), "restore_flag": "1", "rollback_dir": rollback, "left_to_do": steps})
 			return nil
