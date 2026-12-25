@@ -2,14 +2,19 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -22,6 +27,9 @@ const (
 	// paragraphs takes to be written.
 	rewritePatience = 2 * time.Minute
 	maxRewrites     = 2
+
+	// loginPatience is for a device to ask Claude and Codex who is signed in.
+	loginPatience = 25 * time.Second
 )
 
 // groupJudge asks the classifier on this machine about what is said in groups.
@@ -53,14 +61,55 @@ func groupJudge(ctx context.Context, h *Hub, patience time.Duration) (decide.Ask
 	return nil, say.Errorf("本机的分类器没有开，群里的话没法检查")
 }
 
+// hisLogins has the devices say which of some addresses the owner signs in to an
+// executor with. writer is the device that the text came from, if it came from
+// one: what is signed in there is what the text may give away, so without its word
+// nothing can be said. One that is away has not written anything.
+func hisLogins(h *Hub, writer domain.NodeID) func(context.Context, []string) ([]bool, error) {
+	return func(ctx context.Context, addresses []string) ([]bool, error) {
+		at := h.nodes.connected()
+		if len(at) == 0 || writer != "" && !slices.Contains(at, writer) {
+			feishuLog("文字里有邮箱，写它的设备 %s 不在，都当作是本人登录用的", writer)
+			return nil, errNodeOffline
+		}
+		his, errs := make([]bool, len(addresses)), make([]error, len(at))
+		said := make([]protocol.HisLoginsResult, len(at))
+		var asked sync.WaitGroup
+		for i, node := range at {
+			asked.Go(func() {
+				raw, err := h.nodes.callRPC(ctx, node, protocol.MethodHisLogins, protocol.HisLoginsParams{Addresses: addresses}, loginPatience)
+				if err == nil {
+					err = json.Unmarshal(raw, &said[i])
+				}
+				if err == nil && len(said[i].His) != len(addresses) {
+					err = errOldDevice
+				}
+				if errs[i] = err; err != nil {
+					feishuLog("设备 %s 说不出文字里的邮箱是不是本人登录用的，都当作是: %v", node, err)
+				}
+			})
+		}
+		asked.Wait()
+		if err := errors.Join(errs...); err != nil {
+			return nil, err
+		}
+		for _, one := range said {
+			for i, is := range one.His {
+				his[i] = his[i] || is
+			}
+		}
+		return his, nil
+	}
+}
+
 // ownPlaces collects how the owner's devices and Alex itself are called and
-// where they are.
-func ownPlaces(ctx context.Context, h *Hub) (decide.Known, error) {
+// where they are, and who knows what he signs in with. For writer see hisLogins.
+func ownPlaces(ctx context.Context, h *Hub, writer domain.NodeID) (decide.Known, error) {
 	networks, err := ownNetworks(ctx, h)
 	if err != nil {
 		return decide.Known{}, err
 	}
-	known := decide.Known{Scrub: scrub, Networks: networks}
+	known := decide.Known{Scrub: scrub, Networks: networks, Logins: hisLogins(h, writer)}
 	host := func(name string) {
 		name = strings.TrimSpace(name)
 		if ip, err := netip.ParseAddr(name); err == nil {
@@ -119,18 +168,17 @@ type groupVerdict struct {
 }
 
 // clearForGroup checks an answer to a question from a group, and has it
-// rewritten and checked again if there is something in it.
+// rewritten and checked again if there is something in it. Once it was looked at,
+// a draft holds nothing any more that the owner signs in with, see Draft.Check.
 func clearForGroup(ctx context.Context, h *Hub, d decide.Draft, question string, known decide.Known, rewrite func(context.Context, string) (string, error)) (v groupVerdict) {
-	v.Draft = d.Text
 	ask, err := groupJudge(ctx, h, judgePatience)
 	if err != nil {
-		v.Err = err
+		v.Draft, v.Err = known.WithoutLogins(ctx, d.Text), err
 		return v
 	}
 	for again := 0; ; again++ {
-		look := egressCheck{Hash: domain.ComputeHash(d.Text), Sure: map[string]float64{}, Found: []string{}}
+		look := egressCheck{Sure: map[string]float64{}, Found: []string{}}
 		from := time.Now()
-		v.Draft = d.Text
 		v.Cleared, v.Found, v.Err = d.Check(ctx, known, func(ctx context.Context, asked []decide.Question) (decide.Answer, error) {
 			a, err := ask(ctx, asked)
 			for kind, one := range a.Also {
@@ -140,7 +188,7 @@ func clearForGroup(ctx context.Context, h *Hub, d decide.Draft, question string,
 			}
 			return a, err
 		})
-		look.Took = time.Since(from)
+		look.Took, look.Hash, v.Draft = time.Since(from), domain.ComputeHash(d.Text), d.Text
 		for _, f := range v.Found {
 			look.Found = append(look.Found, f.Kind)
 		}
@@ -154,7 +202,7 @@ func clearForGroup(ctx context.Context, h *Hub, d decide.Draft, question string,
 		// A credential has gone far enough already.
 		told := d
 		told.Text = known.Scrub(d.Text)
-		text, err := rewrite(ctx, told.Rewrite(question, v.Found))
+		text, err := rewrite(ctx, told.Rewrite(known.WithoutLogins(ctx, question), v.Found))
 		if err == nil && strings.TrimSpace(text) == "" {
 			err = say.Errorf("没有回答")
 		}

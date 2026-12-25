@@ -446,7 +446,11 @@ func markAsk(ctx context.Context, h *Hub, a domain.GroupAsk, state FeishuReactio
 
 // clearForGroup and what comes of it, in the words of the job.
 func checkForGroup(ctx context.Context, h *Hub, j *groupJob, said string) (groupVerdict, error) {
-	known, err := ownPlaces(ctx, h)
+	sess, err := h.store.GetSession(ctx, j.ask.SessionID)
+	if err != nil {
+		return groupVerdict{}, err
+	}
+	known, err := ownPlaces(ctx, h, sess.NodeID)
 	if err != nil {
 		return groupVerdict{}, err
 	}

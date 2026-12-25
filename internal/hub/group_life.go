@@ -123,7 +123,7 @@ func introduce(ctx context.Context, h *Hub, g domain.Group, at groupPlace) (deci
 	if solves := strings.TrimRight(shorten(p.Solves, 160), "。. "); solves != "" {
 		text = say.T("大家好，我是「%s」，管这些：%s。有问题 @ 我就行。", p.Name, solves)
 	}
-	known, err := ownPlaces(ctx, h)
+	known, err := ownPlaces(ctx, h, "")
 	if err != nil {
 		return decide.Cleared{}, err
 	}

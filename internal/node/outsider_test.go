@@ -2,6 +2,8 @@ package node
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +11,7 @@ import (
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // groupDevice is a device whose owner has everything there is to have at home.
@@ -168,5 +171,42 @@ func TestOutsiderQuestionIsAnsweredOnce(t *testing.T) {
 	}
 	if r := <-got; r.Text != "" || r.Class != domain.ErrNotRun {
 		t.Errorf("it was not stopped: %+v", r)
+	}
+}
+
+func TestADeviceSaysWhichAddressIsHis(t *testing.T) {
+	d := groupDevice(t)
+	bin := t.TempDir()
+	says := func(name, body string) string {
+		t.Helper()
+		file := filepath.Join(bin, name)
+		if err := testprog.WriteFile(file, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	claude := func(address string) string {
+		return says("claude", `echo '{"loggedIn":true,"authMethod":"claude.ai","email":"`+address+`"}'`)
+	}
+	codex := says("codex", `while read -r line; do case "$line" in *account/read*) echo '{"id":2,"result":{"account":{"type":"chatgpt","email":"second@example.com"}}}';; esac; done`)
+	d.cfg.Adapters = map[domain.HarnessKind]protocol.HarnessAdapter{domain.HarnessCC: adapter.NewClaudeAdapter(claude("First@example.com"), ""), domain.HarnessCodex: adapter.NewCodexAdapter(codex, "")}
+	ask := func(addresses ...string) string {
+		t.Helper()
+		got, err := d.hisLogins(t.Context())(protocol.HisLoginsParams{Addresses: addresses})
+		if err != nil {
+			return err.Error()
+		}
+		return fmt.Sprint(got.(protocol.HisLoginsResult).His)
+	}
+	if got := ask("first@example.com", "SECOND@example.com", "third@example.com", "notfirst@example.com", "first@example.com.Then", "first@example.community"); got != "[true true false false true false]" {
+		t.Errorf("got %s", got)
+	}
+	claude("third@example.com") // he signed in with another account
+	if got := ask("first@example.com", "third@example.com"); got != "[false true]" {
+		t.Errorf("got %s", got)
+	}
+	says("claude", `echo "third@example.com is not signed in properly" >&2; exit 1`)
+	if got := ask("first@example.com"); !strings.Contains(got, "Claude") || strings.Contains(got, "@") {
+		t.Errorf("got %s", got)
 	}
 }

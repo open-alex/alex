@@ -663,6 +663,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go answer(ctx, d, c, msg, d.answerOutsider)
 	case protocol.MethodLeaveOutsider:
 		go answer(ctx, d, c, msg, d.leaveOutsider)
+	case protocol.MethodHisLogins:
+		go answer(ctx, d, c, msg, d.hisLogins(ctx))
 	case protocol.MethodProjectDir, protocol.MethodRepoScan, protocol.MethodRepositoryMap:
 		select {
 		case d.dirSlots <- struct{}{}:

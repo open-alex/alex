@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -266,6 +267,13 @@ func (nh *NodeHub) IsOnline(nodeID domain.NodeID) bool {
 	defer nh.mu.RUnlock()
 	_, ok := nh.conns[nodeID]
 	return ok
+}
+
+// connected lists the devices that can be asked something now.
+func (nh *NodeHub) connected() []domain.NodeID {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	return slices.Collect(maps.Keys(nh.conns))
 }
 
 // DisconnectNode closes any live WebSocket connection for nodeID and marks it offline.

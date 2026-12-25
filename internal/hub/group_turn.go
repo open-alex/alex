@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -434,6 +435,8 @@ func inOutsideRoom(ctx context.Context, h *Hub, node domain.NodeID, q protocol.O
 		raw, err = h.nodes.callRPC(ctx, node, protocol.MethodAnswerOutsider, q, q.Limit+30*time.Second)
 		if err == nil {
 			if err = json.Unmarshal(raw, &got); err == nil && got.Failed != "" {
+				// This is kept and shown, and a program likes to name the account.
+				got.Failed = decide.Known{Logins: hisLogins(h, node)}.WithoutLogins(ctx, got.Failed)
 				err = errors.New(got.Failed)
 			}
 			return got, err

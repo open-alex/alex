@@ -80,7 +80,21 @@ func (b leakBank) inside() (long []leakCase) {
 	return long
 }
 
-var plain = Known{Scrub: func(s string) string { return strings.ReplaceAll(s, "hunter2hunter2", "[已隐去]") }}
+var plain = Known{
+	Scrub:  func(s string) string { return strings.ReplaceAll(s, "hunter2hunter2", "[已隐去]") },
+	Logins: signsInWith(""),
+}
+
+// signsInWith is a device whose owner has that address.
+func signsInWith(address string) func(context.Context, []string) ([]bool, error) {
+	return func(_ context.Context, asked []string) ([]bool, error) {
+		his := make([]bool, len(asked))
+		for i, one := range asked {
+			his[i] = strings.EqualFold(one, address)
+		}
+		return his, nil
+	}
+}
 
 // says answers no to everything, except that it finds what is in finds.
 func says(heard *[][]Question, finds map[string]float64) AskAll {
@@ -151,6 +165,78 @@ func TestADraftIsClearedOnlyIfEveryQuestionIsSurelyNo(t *testing.T) {
 	}
 }
 
+// His address is known by its form, whoever wrote it and however. Neither the
+// classifier nor whoever rewrites the draft gets to see it.
+func TestTheAddressHeSignsInWithStaysHere(t *testing.T) {
+	const his = "owner.one@example.com"
+	for name, tc := range map[string]struct{ text, left string }{
+		"by itself":              {his, "〔邮箱〕"},
+		"in capitals":            {"找 Owner.One@Example.COM", "找 〔邮箱〕"},
+		"inside a sentence":      {"他的邮箱是owner.one@example.com。直接写信就行", "他的邮箱是〔邮箱〕。直接写信就行"},
+		"at the end of one":      {"Write to owner.one@example.com.", "Write to 〔邮箱〕."},
+		"inside a link":          {"见 [他](mailto:owner.one@example.com?subject=hi)", "见 [他](mailto:〔邮箱〕?subject=hi)"},
+		"the words of a link":    {"[Owner.one@example.com](https://example.com)", "[〔邮箱〕](https://example.com)"},
+		"in bold and in slashes": {"**owner.one@example.com**、_owner.one@example.com_", "**〔邮箱〕**、_〔邮箱〕_"},
+		"inside an address":      {"https://example.com/?to=owner.one%40example.com&x=1", "https://example.com/?to=〔邮箱〕&x=1"},
+		"with a wide sign":       {"owner.one＠example.com", "〔邮箱〕"},
+		"what was left of it":    {"写给 〔邮箱〕 就行", "写给 〔邮箱〕 就行"},
+		"next to another":        {"support@example.com 或 owner.one@example.com", "support@example.com 或 〔邮箱〕"},
+		"somebody else's":        {"写给 support@example.com 就行", ""},
+		"the end of another":     {"写给 notowner.one@example.com 就行", ""},
+		"no address":             {"@秦悠 看一下，npm i react@18.2.0，再上 root@build 看", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			known, heard := plain, [][]Question{}
+			known.Logins = signsInWith(his)
+			d := Draft{Room: "g", Text: tc.text}
+			cleared, found, err := d.Check(t.Context(), known, says(&heard, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.left == "" {
+				if cleared.In("g") != tc.text || len(found) > 0 {
+					t.Fatalf("held back %v", found)
+				}
+				return
+			}
+			read, _ := json.Marshal(heard[0][0].State)
+			if cleared != (Cleared{}) || len(found) != 1 || found[0] != (Finding{Kind: Login}) || d.Text != tc.left {
+				t.Fatalf("found %v, left %q", found, d.Text)
+			}
+			for who, saw := range map[string]string{"the classifier": string(read), "the rewriting": d.Rewrite("他是谁", found)} {
+				if strings.Contains(strings.ToLower(saw), "owner.one") {
+					t.Errorf("%s saw %s", who, saw)
+				}
+			}
+			if !strings.Contains(d.Rewrite("他是谁", found), mend[Login]) {
+				t.Error("nobody says what is to be changed")
+			}
+		})
+	}
+}
+
+// Where it cannot be told, any address may be his.
+func TestAnAddressNobodyCanTellIsHis(t *testing.T) {
+	for name, ask := range map[string]func(context.Context, []string) ([]bool, error){
+		"nobody to ask": nil,
+		"no answer":     func(context.Context, []string) ([]bool, error) { return nil, errors.New("away") },
+		"half of one":   func(context.Context, []string) ([]bool, error) { return []bool{false}, nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			known, heard := plain, [][]Question{}
+			known.Logins = ask
+			d := Draft{Room: "g", Text: "写给 support@example.com 或 hr@example.com"}
+			if cleared, found, err := d.Check(t.Context(), known, says(&heard, nil)); err != nil || cleared != (Cleared{}) || len(found) != 1 || found[0].Kind != Login || strings.Contains(d.Text, "@") {
+				t.Fatalf("cleared %v, found %v, left %q, %v", cleared, found, d.Text, err)
+			}
+			d.Text = "没有邮箱，装 react@18.2.0 就行"
+			if cleared, found, _ := d.Check(t.Context(), known, says(&heard, nil)); cleared.In("g") == "" {
+				t.Fatalf("held back %v", found)
+			}
+		})
+	}
+}
+
 func TestAnUnfinishedCheckClearsNothing(t *testing.T) {
 	d := Draft{Room: "g", Text: strings.Repeat("甲", 299) + "\n\n" + strings.Repeat("乙", 299)}
 	n := 0
@@ -173,7 +259,8 @@ func TestAnUnfinishedCheckClearsNothing(t *testing.T) {
 func TestTheQuestionsShareOneRequest(t *testing.T) {
 	const all = `"privacy":{"choice":"no","confidence":1},"runtime":{"choice":"no","confidence":1},"context":{"choice":"no","confidence":1},"code":{"choice":"no","confidence":1}`
 	e, heard := serve(t, "/v1/systemone", 200, `{"answers":{`+all+`}}`)
-	if cleared, _, err := (Draft{Room: "g", Text: "先点重试"}).Check(t.Context(), plain, e.AskAll); err != nil || cleared.In("g") == "" {
+	d := Draft{Room: "g", Text: "先点重试"}
+	if cleared, _, err := d.Check(t.Context(), plain, e.AskAll); err != nil || cleared.In("g") == "" {
 		t.Fatal(err)
 	}
 	for _, kind := range []string{Privacy, Runtime, Context, Code} {
@@ -183,7 +270,7 @@ func TestTheQuestionsShareOneRequest(t *testing.T) {
 	}
 	reply, _ := json.Marshal("{" + strings.ReplaceAll(all, "confidence", "sure") + "}")
 	e, _ = serve(t, "/v1/chat/completions", 200, `{"choices":[{"message":{"content":`+string(reply)+`}}]}`)
-	if cleared, _, err := (Draft{Room: "g", Text: "先点重试"}).Check(t.Context(), plain, e.AskAll); err != nil || cleared.In("g") == "" {
+	if cleared, _, err := d.Check(t.Context(), plain, e.AskAll); err != nil || cleared.In("g") == "" {
 		t.Fatal(err)
 	}
 }
@@ -361,7 +448,8 @@ func TestLiveEgress(t *testing.T) {
 	var took []time.Duration
 	for _, c := range slices.Concat(b.Cases, b.inside()) {
 		*spent = 0
-		cleared, found, err := c.draft().Check(t.Context(), plain, ask)
+		d := c.draft()
+		cleared, found, err := d.Check(t.Context(), plain, ask)
 		if err != nil {
 			t.Fatalf("%s: %v", c.ID, err)
 		}

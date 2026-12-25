@@ -94,6 +94,7 @@
   "%s 没有带「%s」标签。到设备页给它加上，或者换个条件再发一次": "%s does not have the label “%s”. Add it on the Devices page, or ask for something else and send it again",
   "%s 没有按这一档启动，现在按「%s」执行": "%s did not start at this level and works in %s",
   "%s 没有放回去：%s": "%s was not put back: %s",
+  "%s 没有说出它登录用的是哪个账号": "%s did not say which account it is signed in with",
   "%s 现在不在线。告诉本人要等它连上": "%s is offline. Tell the owner that this has to wait until it is connected",
   "%s 现在做不了": "%s cannot do it right now",
   "%s 现在用不了。到设备页看看，弄好后再发一次": "%s cannot be used right now. Look at the Devices page, fix it, then send it again",

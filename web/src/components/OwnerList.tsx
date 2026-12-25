@@ -254,6 +254,7 @@ function GroupAskRow({ item, ask, now, own, onWrite }: { item: ProgressItem; ask
   const failed = ask.state === "failed";
   const kinds = {
     secret: t`密钥或口令`,
+    login: t`你登录用的邮箱`,
     privacy: t`个人的事`,
     runtime: t`你的设备和 Alex 怎么跑的`,
     context: t`你在别处说的、打算的事`,

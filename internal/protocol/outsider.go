@@ -15,6 +15,20 @@ const MethodAnswerOutsider = "hub.answer_outsider"
 // away all that the device kept of it.
 const MethodLeaveOutsider = "hub.leave_outsider"
 
+// MethodHisLogins asks which of some addresses the owner signs in to an executor
+// of the device with. The device compares, so the Hub never gets to know what his
+// address is, and a login that changed counts from the next question on. An error
+// means that it cannot be told.
+const MethodHisLogins = "hub.his_logins"
+
+type HisLoginsParams struct {
+	Addresses []string `json:"addresses"`
+}
+
+type HisLoginsResult struct {
+	His []bool `json:"his"` // for each of the addresses
+}
+
 // OutsiderParams is one question. Sent again with the same CommandID it gets the
 // answer that is being worked on or was given already. Of Turn only who is asked
 // what counts; where it works and what it may do comes from Asked alone.

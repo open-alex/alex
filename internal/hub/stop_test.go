@@ -54,6 +54,7 @@ type stopDevice struct {
 	runs    []domain.HarnessKind
 	// rooms answers what is asked for others. Without it the device is too old for that.
 	rooms func(protocol.OutsiderParams) protocol.OutsiderResult
+	login string // what his executors there are signed in with
 	// what it says about its executors when it connects, and when asked again
 	state, stateNow string
 	version         string // an older device program does not say
@@ -181,6 +182,14 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			}()
 			continue
 		case msg.Method == protocol.MethodLeaveOutsider && rooms != nil:
+		case msg.Method == protocol.MethodHisLogins:
+			var asked protocol.HisLoginsParams
+			_ = json.Unmarshal(msg.Params, &asked)
+			out := protocol.HisLoginsResult{His: make([]bool, len(asked.Addresses))}
+			for i, one := range asked.Addresses {
+				out.His[i] = strings.EqualFold(one, d.login)
+			}
+			reply.Result, _ = json.Marshal(out)
 		case msg.Method == protocol.MethodNodeWorkdirInfo && d.dirs != nil:
 			var asked struct {
 				Dir string `json:"dir"`

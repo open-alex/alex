@@ -116,7 +116,7 @@ var forTheOwner = []domain.AskState{domain.AskUnsure, domain.AskFailed}
 // answerAsk posts what the owner wants said to a question.
 func answerAsk(ctx context.Context, h *Hub, id, text string) error {
 	return h.groups.settle(ctx, h, id, forTheOwner, func(a *domain.GroupAsk) error {
-		known, err := ownPlaces(ctx, h)
+		known, err := ownPlaces(ctx, h, "")
 		if err != nil {
 			return err
 		}

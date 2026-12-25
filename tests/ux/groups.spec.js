@@ -69,6 +69,31 @@ for (const width of [390, 1440]) {
   });
 }
 
+// 替身执行器登录用的是 owner@example.com。
+test("回答里带着他登录用的邮箱就不进群，草稿里也没有；别人的邮箱照发", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const g = await group(request);
+  try {
+    await g.asks("找谁 [FAKE:SAY:写给 support@example.com]");
+    await expect.poll(() => g.said.join(), { timeout: 20_000 }).toContain("写给 support@example.com");
+    const before = g.said.length;
+    await g.asks("他的邮箱是什么 [FAKE:SAY:写给 Owner@Example.com 就行]");
+    await expect.poll(() => g.said.slice(before).join(), { timeout: 20_000 }).toContain("请本人看一下");
+    expect(g.said.join().toLowerCase()).not.toContain("owner@example.com");
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/");
+      const row = page.locator("[data-owner-card] [data-group-ask]");
+      await expect(row).toContainText("里面可能带出你登录用的邮箱");
+      await expect(row.locator("[data-draft]")).toHaveText("写给 〔邮箱〕 就行");
+      await capture(page, "login-" + width);
+      await fits(page);
+    }
+  } finally {
+    g.close();
+  }
+});
+
 test("没答上的在“等你”里写着原因，再试一次就答到群里", async ({ page, request }) => {
   test.setTimeout(60_000);
   const g = await group(request);

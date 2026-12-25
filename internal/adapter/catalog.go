@@ -1,7 +1,6 @@
 package adapter
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"os"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/version"
 )
 
 var (
@@ -254,134 +252,64 @@ func probeCodexCatalog(ctx context.Context, binPath string) domain.HarnessCatalo
 	probeCtx, cancel := context.WithTimeout(ctx, ListLimit)
 	defer cancel()
 
-	cmd := exec.CommandContext(probeCtx, binPath, "app-server", "--stdio")
-	StopWithTree(probeCtx, cmd) // the npm package starts the real program and leaves it the pipe
-	stdin, err := cmd.StdinPipe()
+	raw, err := askCodex(probeCtx, binPath, nil, "model/list", map[string]any{})
 	if err != nil {
 		return finishCodexFallback(cat)
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = stdin.Close()
+	var list struct {
+		Data []struct {
+			Model                     string `json:"model"`
+			DisplayName               string `json:"displayName"`
+			Description               string `json:"description"`
+			Hidden                    bool   `json:"hidden"`
+			IsDefault                 bool   `json:"isDefault"`
+			DefaultReasoningEffort    string `json:"defaultReasoningEffort"`
+			SupportedReasoningEfforts []struct {
+				ReasoningEffort string `json:"reasoningEffort"`
+			} `json:"supportedReasoningEfforts"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(raw, &list) != nil {
 		return finishCodexFallback(cat)
 	}
-	if err := cmd.Start(); err != nil {
-		_ = stdin.Close()
-		_ = stdout.Close()
-		return finishCodexFallback(cat)
-	}
-	defer func() {
-		_ = stdin.Close()
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		_ = cmd.Wait()
-	}()
-
-	writeMsg := func(v map[string]any) error {
-		b, mErr := json.Marshal(v)
-		if mErr != nil {
-			return mErr
-		}
-		_, wErr := stdin.Write(append(b, '\n'))
-		return wErr
-	}
-
-	if err := writeMsg(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      1,
-		"method":  "initialize",
-		"params": map[string]any{
-			"clientInfo":   map[string]any{"name": "alex-probe", "version": version.Version},
-			"capabilities": map[string]any{"experimentalApi": true},
-		},
-	}); err != nil {
-		return finishCodexFallback(cat)
-	}
-	if err := writeMsg(map[string]any{
-		"jsonrpc": "2.0",
-		"method":  "notifications/initialized",
-	}); err != nil {
-		return finishCodexFallback(cat)
-	}
-	if err := writeMsg(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      2,
-		"method":  "model/list",
-		"params":  map[string]any{},
-	}); err != nil {
-		return finishCodexFallback(cat)
-	}
-
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	effortSeen := make(map[string]bool)
 	var allEfforts []string
 	var models []domain.ModelOption
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
+	for _, m := range list.Data {
+		if m.Hidden || strings.TrimSpace(m.Model) == "" {
 			continue
 		}
-		var resp struct {
-			ID     *int `json:"id"`
-			Result struct {
-				Data []struct {
-					Model                     string `json:"model"`
-					DisplayName               string `json:"displayName"`
-					Description               string `json:"description"`
-					Hidden                    bool   `json:"hidden"`
-					IsDefault                 bool   `json:"isDefault"`
-					DefaultReasoningEffort    string `json:"defaultReasoningEffort"`
-					SupportedReasoningEfforts []struct {
-						ReasoningEffort string `json:"reasoningEffort"`
-					} `json:"supportedReasoningEfforts"`
-				} `json:"data"`
-			} `json:"result"`
-		}
-		if err := json.Unmarshal([]byte(line), &resp); err != nil {
-			continue
-		}
-		if resp.ID == nil || *resp.ID != 2 {
-			continue
-		}
-		for _, m := range resp.Result.Data {
-			if m.Hidden || strings.TrimSpace(m.Model) == "" {
+		var effs []string
+		for _, e := range m.SupportedReasoningEfforts {
+			ev := strings.TrimSpace(e.ReasoningEffort)
+			if ev == "" {
 				continue
 			}
-			var effs []string
-			for _, e := range m.SupportedReasoningEfforts {
-				ev := strings.TrimSpace(e.ReasoningEffort)
-				if ev == "" {
-					continue
-				}
-				effs = append(effs, ev)
-				if !effortSeen[ev] {
-					effortSeen[ev] = true
-					allEfforts = append(allEfforts, ev)
-				}
+			effs = append(effs, ev)
+			if !effortSeen[ev] {
+				effortSeen[ev] = true
+				allEfforts = append(allEfforts, ev)
 			}
-			label := strings.TrimSpace(m.DisplayName)
-			if label == "" {
-				label = m.Model
-			}
-			opt := domain.ModelOption{
-				ID:               m.Model,
-				Label:            label,
-				Description:      strings.TrimSpace(m.Description),
-				IsDefault:        m.IsDefault,
-				DefaultEffort:    strings.TrimSpace(m.DefaultReasoningEffort),
-				SupportedEfforts: effs,
-			}
-			if opt.IsDefault && cat.DefaultModel == "" {
-				cat.DefaultModel = opt.ID
-			}
-			if opt.IsDefault && cat.DefaultEffort == "" && opt.DefaultEffort != "" {
-				cat.DefaultEffort = opt.DefaultEffort
-			}
-			models = append(models, opt)
 		}
-		break
+		label := strings.TrimSpace(m.DisplayName)
+		if label == "" {
+			label = m.Model
+		}
+		opt := domain.ModelOption{
+			ID:               m.Model,
+			Label:            label,
+			Description:      strings.TrimSpace(m.Description),
+			IsDefault:        m.IsDefault,
+			DefaultEffort:    strings.TrimSpace(m.DefaultReasoningEffort),
+			SupportedEfforts: effs,
+		}
+		if opt.IsDefault && cat.DefaultModel == "" {
+			cat.DefaultModel = opt.ID
+		}
+		if opt.IsDefault && cat.DefaultEffort == "" && opt.DefaultEffort != "" {
+			cat.DefaultEffort = opt.DefaultEffort
+		}
+		models = append(models, opt)
 	}
 
 	if len(models) > 0 {

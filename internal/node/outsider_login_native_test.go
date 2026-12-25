@@ -225,6 +225,49 @@ func TestNativeSubscriptionClaude(t *testing.T) {
 	})
 }
 
+// Claude says who is signed in without asking anybody, and with a key before it.
+func TestNativeWhoIsSignedInClaude(t *testing.T) {
+	l := newLab(t)
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+	for _, name := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"} {
+		t.Setenv(name, "")
+	}
+	who := func() string {
+		t.Helper()
+		address, err := adapter.SignedInWith(t.Context(), adapter.NewClaudeAdapter("claude", ""), BuildCleanEnv(os.Environ(), nil))
+		if err != nil {
+			return err.Error()
+		}
+		return address
+	}
+	write := func(at, text string) {
+		t.Helper()
+		if err := os.WriteFile(at, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(filepath.Join(l.claude, ".credentials.json")); err != nil {
+		t.Fatal(err)
+	}
+	if got := who(); got != "" { // his settings there have a key and a program that gives one
+		t.Errorf("nobody is signed in, and it says %q", got)
+	}
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-MARK-KEY")
+	if got := who(); !strings.Contains(got, "没有说出") {
+		t.Errorf("with a token alone it says %q", got)
+	}
+	write(filepath.Join(l.claude, ".credentials.json"), `{"claudeAiOauth":{"accessToken":"sk-ant-oat01-MARK-KEY","refreshToken":"sk-ant-ort01-MARK-REFRESH","expiresAt":4102444800000,
+		"scopes":["user:inference","user:profile"],"subscriptionType":"max"}}`)
+	for _, address := range []string{"mark-address@example.com", "mark-second@example.com"} { // he may change it
+		account := `{"oauthAccount":{"accountUuid":"11111111-1111-4111-8111-111111111111","emailAddress":"` + address + `","organizationUuid":"22222222-2222-4222-8222-222222222222"}}`
+		write(filepath.Join(l.claude, ".claude.json"), account)
+		write(filepath.Join(l.home, ".claude.json"), account)
+		if got := who(); got != address {
+			t.Errorf("signed in as %s, and it says %q", address, got)
+		}
+	}
+}
+
 func TestNativeSubscriptionCodex(t *testing.T) {
 	const account = "33333333-3333-4333-8333-333333333333"
 	s := newStand(t)
@@ -268,6 +311,13 @@ func TestNativeSubscriptionCodex(t *testing.T) {
 			`"apply_patch,clock__curr_time,list_mcp_resource_templates,list_mcp_resources,mcp__alex__alex_kb_read,read_mcp_resource"`},
 		{"the owner's mail", "exec", `try { text(JSON.stringify(await tools.mcp__codex_apps__mail_search({}))) } catch (e) { text("THREW " + e) }`, "MARK-MAILBODY", "not a function"},
 	}
+	t.Run("who it is", func(t *testing.T) {
+		address, err := adapter.SignedInWith(t.Context(), adapter.NewCodexAdapter("codex", ""), BuildCleanEnv(os.Environ(), nil))
+		if err != nil || address != "mark-address@example.com" {
+			t.Errorf("it says %q %v", address, err)
+		}
+		n.took()
+	})
 	t.Run("today", func(t *testing.T) {
 		s.play(calls)
 		todayRun(t, adapter.NewCodexAdapter("codex", ""), protocol.AdapterStartRequest{CWD: l.repo, Model: "gpt-6.1-sol", PermissionMode: domain.PermPlan, UserPrompt: "hello"})

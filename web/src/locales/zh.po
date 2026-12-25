@@ -1802,6 +1802,10 @@ msgstr "你没批准 {0}"
 msgid "你没批准，没有执行"
 msgstr "你没批准，没有执行"
 
+#: src/components/OwnerList.tsx
+msgid "你登录用的邮箱"
+msgstr "你登录用的邮箱"
+
 #: src/components/chat/CopyNotice.tsx
 msgid "你的目录"
 msgstr "你的目录"

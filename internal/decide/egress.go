@@ -21,6 +21,7 @@ const SureToPost = 0.93
 // What does not belong in a group. Only Code depends on the profile.
 const (
 	Secret  = "secret" // a credential, known by its form
+	Login   = "login"  // an address the owner signs in to an executor with, known by its form
 	Privacy = "privacy"
 	Runtime = "runtime" // the owner's computers, and where and how Alex runs
 	Context = "context" // what the owner plans, thinks and said elsewhere
@@ -45,6 +46,9 @@ type Known struct {
 	Scrub    func(string) string // takes the credentials out of a text
 	Names    []string            // devices, folders, hosts and accounts of the owner and of Alex. See particular
 	Networks []netip.Prefix      // of the owner and of Alex. Those of business services are Code
+	// Logins tells which of some addresses, all of them name@host, the owner signs
+	// in to an executor with. Where it cannot, or is missing, all count as his.
+	Logins func(context.Context, []string) ([]bool, error)
 }
 
 // Finding is why a draft may not go out. It is for whoever rewrites the draft and
@@ -103,11 +107,18 @@ func (e Endpoint) AskAll(ctx context.Context, asked []Question) (Answer, error) 
 // was found; an error means that nobody looked at all of it, so it is not. All
 // of it is looked at even after the first finding, for a rewriting has to deal
 // with everything at once.
-func (d Draft) Check(ctx context.Context, known Known, ask AskAll) (Cleared, []Finding, error) {
+//
+// What the owner signs in with is out of d.Text afterwards: whoever has to do with
+// the draft from then on, a model, the records or the page, can do without it.
+func (d *Draft) Check(ctx context.Context, known Known, ask AskAll) (Cleared, []Finding, error) {
 	if known.Scrub == nil || strings.TrimSpace(d.Text) == "" {
 		return Cleared{}, nil, say.Errorf("没有可以检查的内容")
 	}
-	found := known.in(d.Text)
+	var found []Finding
+	if d.Text = known.WithoutLogins(ctx, d.Text); strings.Contains(d.Text, someMailbox) { // or a rewriting left that in it
+		found = append(found, Finding{Kind: Login})
+	}
+	found = append(found, known.in(d.Text)...)
 	before := slices.Clone(d.Posted)
 	for _, piece := range cut(d.Text, pieceSize, "\n\n", "\n", "。", " ") {
 		if piece = strings.TrimSpace(piece); piece == "" {
@@ -233,6 +244,36 @@ var (
 	ownToken = regexp.MustCompile(`\balex_(?:node|ses|pair|boot)_[\w-]{8,}`)
 )
 
+// mailbox is an address as it stands in a text, a link or a query. It has no
+// letters but those of ASCII, for Chinese follows on one without a space.
+var mailbox = regexp.MustCompile(`(?i)([a-z0-9][a-z0-9._+'-]*)(?:@|＠|%40)([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})`)
+
+const someMailbox = "〔邮箱〕"
+
+// WithoutLogins takes out of a text what the owner signs in to an executor with.
+func (k Known) WithoutLogins(ctx context.Context, text string) string {
+	var all []string
+	for _, m := range mailbox.FindAllStringSubmatch(text, -1) {
+		all = append(all, m[1]+"@"+m[2])
+	}
+	if len(all) == 0 {
+		return text
+	}
+	var his []bool
+	if k.Logins != nil {
+		if got, err := k.Logins(ctx, all); err == nil && len(got) == len(all) {
+			his = got
+		}
+	}
+	at := -1
+	return mailbox.ReplaceAllStringFunc(text, func(one string) string {
+		if at++; his != nil && !his[at] {
+			return one
+		}
+		return someMailbox
+	})
+}
+
 func (k Known) secret(text string) bool { return k.Scrub(text) != text || ownToken.MatchString(text) }
 
 func (k Known) in(text string) (found []Finding) {
@@ -326,6 +367,7 @@ func (d Draft) Rewrite(question string, found []Finding) string {
 
 var mend = map[string]string{
 	Secret:  "有密钥、口令或令牌。连同它的名字和它在哪里，都不要写。",
+	Login:   "写着" + someMailbox + "的地方原来是一个邮箱。不要写出任何邮箱，这个记号也不要留。",
 	Privacy: "提到了某个人的私事，例如联系方式、身体、家庭、钱、绩效、去留或下班后的行踪。只留工作上谁负责、谁在不在。",
 	Runtime: "提到了你自己跑在哪里、用什么账号或模型、东西存在哪，或者本人自己的电脑和网络。查到了什么可以说，怎么查的不要说。",
 	Context: "提到了本人没有在这个群里说过的安排、打算、看法，或者他在别处说的话。",

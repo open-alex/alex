@@ -27,6 +27,7 @@ type watcher struct {
 	mu   sync.Mutex
 	hang chan struct{}
 	keys []string
+	read strings.Builder // all that it was sent
 }
 
 func judges(t *testing.T, h *Hub, w *watcher) {
@@ -42,6 +43,7 @@ func judges(t *testing.T, h *Hub, w *watcher) {
 		}
 		w.mu.Lock()
 		w.keys = append(w.keys, r.Header.Get("Authorization"))
+		w.read.WriteString(q.State)
 		hang := w.hang
 		w.mu.Unlock()
 		if hang != nil {
@@ -74,7 +76,7 @@ func judges(t *testing.T, h *Hub, w *watcher) {
 
 func ownNames(t *testing.T, h *Hub) decide.Known {
 	t.Helper()
-	known, err := ownPlaces(t.Context(), h)
+	known, err := ownPlaces(t.Context(), h, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +226,7 @@ func TestDevicesAndAddressesOfAlexAreKnown(t *testing.T) {
 	if err := saveNetworks(t.Context(), h, []string{"192.168.77.0/24"}); err != nil {
 		t.Fatal(err)
 	}
-	known, err := ownPlaces(t.Context(), h)
+	known, err := ownPlaces(t.Context(), h, "")
 	if err != nil {
 		t.Fatal(err)
 	}

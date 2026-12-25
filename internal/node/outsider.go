@@ -3,7 +3,9 @@ package node
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -190,6 +192,30 @@ func (d *Daemon) inRoom(ctx context.Context, q protocol.OutsiderParams) (out pro
 				return out
 			}
 		}
+	}
+}
+
+// hisLogins tells which of some addresses the owner signs in with. What follows
+// on an address behind a dot may be the next sentence.
+func (d *Daemon) hisLogins(ctx context.Context) func(protocol.HisLoginsParams) (any, error) {
+	return func(q protocol.HisLoginsParams) (any, error) {
+		d.mu.Lock()
+		programs := slices.Collect(maps.Values(d.cfg.Adapters))
+		d.mu.Unlock()
+		env := BuildCleanEnv(os.Environ(), nil)
+		out := protocol.HisLoginsResult{His: make([]bool, len(q.Addresses))}
+		for _, program := range programs {
+			his, err := adapter.SignedInWith(ctx, program, env)
+			if err != nil {
+				return nil, err
+			}
+			for i, one := range q.Addresses {
+				if his != "" && strings.HasPrefix(strings.ToLower(one)+".", strings.ToLower(his)+".") {
+					out.His[i] = true
+				}
+			}
+		}
+		return out, nil
 	}
 }
 
