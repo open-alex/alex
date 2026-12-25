@@ -1699,8 +1699,8 @@ msgid "你的目录"
 msgstr "Your directory"
 
 #: src/components/chat/WorktreeDrawer.tsx
-msgid "你的目录里也改了同一处，这条对话已经和你的版本合过，会换成合好的样子："
-msgstr "The same place has changed in your directory too. This conversation has merged your version in, and the merged file takes its place:"
+msgid "你的目录里也改了同一处，会换成这条对话处理好的版本："
+msgstr "The same place has changed in your directory too. The version this conversation settled on takes its place:"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "你的目录里也改过，改的不是同一处，会合到一起："

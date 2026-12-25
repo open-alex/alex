@@ -2,6 +2,7 @@ package node
 
 import (
 	"cmp"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,6 +31,9 @@ func TestWhatIsPutTogetherGoesBack(t *testing.T) {
 		"as the copy has it":                     {turn: "true" + says, merged: true, want: its},
 		"as he has it":                           {turn: "cp THEIRS/now/账单.md 账单.md" + says, want: his},
 		"changed for something else":             {turn: "echo 口径四 > 账单.md", left: "同一处也改过了", want: his},
+		"with a dot before the name":             {turn: together + "; echo ./账单.md > THEIRS/merged", merged: true, want: joined},
+		"by its whole path":                      {turn: together + "; echo $PWD/账单.md > THEIRS/merged", merged: true, want: joined},
+		"by the path of what it was shown":       {turn: together + "; echo THEIRS/now/账单.md > THEIRS/merged", merged: true, want: joined},
 		"another name written down":              {turn: together + "; echo 账单 > THEIRS/merged", left: "同一处也改过了", want: his},
 		"and he goes on in the same place":       {turn: together + says, meanwhile: "echo 口径五 > 账单.md", left: "同一处也改过了", want: "口径五\n"},
 		"and he goes back to how it was":         {turn: together + says, meanwhile: "git checkout -q 账单.md", left: "同一处也改过了", want: "口径一\n"},
@@ -76,7 +80,7 @@ func TestWhatIsPutTogetherGoesBack(t *testing.T) {
 			if !slices.Equal(diff.Merged, merged) || !slices.Equal(diff.Clash, clash) || !strings.Contains(diff.Why["账单.md"], c.left) {
 				t.Fatalf("announces %q as put together, and %q %v", diff.Merged, diff.Clash, diff.Why)
 			}
-			if _, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{}); c.merged != strings.Contains(refused, "账单.md 会换成和你的版本合好的样子") {
+			if _, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{}); c.merged != strings.Contains(refused, "账单.md 会换成这条对话处理好的版本") {
 				t.Fatalf("does it without a word: %q", refused)
 			}
 			if c.merged {
@@ -192,4 +196,115 @@ func TestWhatIsPutTogetherAndUndone(t *testing.T) {
 		t.Fatalf("puts together what is not apart: %+v", res)
 	}
 	r.wantText("账单.md", "口径二加三\n再一行\n")
+}
+
+// The device puts together by itself what both have changed in different places. What
+// the executor writes down besides does not take the place of that.
+func TestWhatWouldGoAnywayKeepsBothChanges(t *testing.T) {
+	t.Parallel()
+	const last = "sed s/last/LAST/ mine.txt > x; mv x mine.txt"
+	for name, c := range map[string]struct{ first, then string }{
+		"it has changed it before":    {first: last},
+		"and does so only after that": {then: last},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, _, _ := newCopyRig(t)
+			dir := filepath.Join(r.d.cfg.NodeDir, "theirs", "ses")
+			r.turn("echo 口径二 > 账单.md; "+cmp.Or(c.first, "true"), auto)
+			put(t, r.repo, "账单.md", "口径三\n")
+			put(t, r.repo, "mine.txt", "ONE\n2\n3\n4\n5\n6\n7\nlast\n")
+			r.turn("echo 口径二加三 > 账单.md; ls "+dir+"/now > "+dir+"/merged", resumed)
+			if c.then != "" {
+				r.turn(c.then, resumed)
+			}
+			diff, _ := r.ask()
+			if !slices.Equal(diff.Merged, []string{"账单.md"}) || !slices.Equal(diff.Both, []string{"mine.txt"}) {
+				t.Fatalf("announces %q and %q", diff.Merged, diff.Both)
+			}
+			if _, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{Agreed: diff.Key}); refused != "" {
+				t.Fatal(refused)
+			}
+			r.wantText("mine.txt", "ONE\n2\n3\n4\n5\n6\n7\nLAST\n")
+			r.wantText("账单.md", "口径二加三\n")
+		})
+	}
+}
+
+// He has got a file of the copy and has gone on with it. That is his, whatever is written
+// down.
+func TestWhatHeHasGotAndGoneOnWithStaysHis(t *testing.T) {
+	t.Parallel()
+	r, _, _ := newCopyRig(t)
+	dir := filepath.Join(r.d.cfg.NodeDir, "theirs", "ses")
+	r.turn("sed s/last/LAST/ mine.txt > x; mv x mine.txt", auto)
+	if _, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{Keep: true}); refused != "" {
+		t.Fatal(refused)
+	}
+	const his = "one\n2\n3\n4\n5\n6\n7\nLAST, he says\n"
+	put(t, r.repo, "mine.txt", his)
+	put(t, r.repo, "账单.md", "口径三\n")
+	r.turn("echo 口径二 > 账单.md", resumed)
+	r.turn("echo 口径二加三 > 账单.md; ls "+dir+"/now > "+dir+"/merged", resumed)
+	diff, _ := r.ask()
+	if _, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{Agreed: diff.Key}); refused != "" || !slices.Equal(diff.Merged, []string{"账单.md"}) {
+		t.Fatalf("announces %q %s", diff.Merged, refused)
+	}
+	r.wantText("mine.txt", his)
+	r.wantText("账单.md", "口径二加三\n")
+}
+
+// Once they are put together, his part of it goes: he takes it back, or the other
+// conversation it was from is undone. Then the executor hears of it once more.
+func TestWhatIsPutTogetherAndNoLongerHis(t *testing.T) {
+	t.Parallel()
+	for name, goes := range map[string]func(r *changesRig){
+		"he takes it back": func(r *changesRig) { sh(r.t, r.repo, "git checkout -q -- 账单.md") },
+		"the other conversation is undone": func(r *changesRig) {
+			var u protocol.TurnUndone
+			for range 2 {
+				msg := r.reply(r.send(protocol.MethodTurnUndo, protocol.TurnUndoRequest{SessionID: "ses_two", Turn: u.Turn}))
+				if err := json.Unmarshal(msg.Result, &u); err != nil {
+					r.t.Fatal(err, msg.Error)
+				}
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, _, ear := newCopyRig(t)
+			dir := filepath.Join(r.d.cfg.NodeDir, "theirs", "ses")
+			r.turn("echo 口径二 > 账单.md", auto)
+			r.turn("echo 口径三 > 账单.md", func(p *protocol.DispatchCommandParams) { p.SessionID = "ses_two" })
+			r.turn("echo 口径二加三 > 账单.md; echo 账单.md > "+dir+"/merged", resumed)
+			goes(r)
+			r.wantText("账单.md", "口径一\n")
+			if diff, _ := r.ask(); !slices.Equal(diff.Clash, []string{"账单.md"}) {
+				t.Fatalf("brings his change back without a word: %+v", diff)
+			}
+			r.turn("test $(cat "+dir+"/now/账单.md) = 口径一 && echo 口径二 > 账单.md && echo 账单.md > "+dir+"/merged", resumed)
+			ear.wants(t, r.own(), "现在放不回去：账单.md。")
+			r.wantBack("账单.md")
+			r.wantText("账单.md", "口径二\n")
+		})
+	}
+}
+
+// The copy has a file no more, and he wants it so. It is named once: as gone.
+func TestWhatIsGoneInTheCopyAndChangedByHim(t *testing.T) {
+	t.Parallel()
+	r, _, _ := newCopyRig(t)
+	r.turn("rm 账单.md", auto)
+	put(t, r.repo, "账单.md", "口径三\n")
+	r.turn("echo 账单.md > "+filepath.Join(r.d.cfg.NodeDir, "theirs", "ses", "merged"), resumed)
+	diff, _ := r.ask()
+	if !slices.Equal(diff.Less, []string{"账单.md"}) || len(diff.Merged)+len(diff.Clash) > 0 {
+		t.Fatalf("announces %q, %q and %v", diff.Less, diff.Merged, diff.Why)
+	}
+	if _, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{}); !strings.Contains(refused, "删掉 账单.md") || strings.Contains(refused, "换成") {
+		t.Fatalf("says %q", refused)
+	}
+	if res, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{Agreed: diff.Key}); refused != "" || !slices.Equal(res.Less, []string{"账单.md"}) {
+		t.Fatalf("%+v %s", res, refused)
+	}
 }

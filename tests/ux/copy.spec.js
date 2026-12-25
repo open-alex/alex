@@ -212,7 +212,7 @@ for (const width of [390, 1440])
   });
 
 for (const width of [390, 1440])
-  test(width + "px 两边改了同一处：让这条对话合一下，你的目录在点放回去之前一直不变，放之前写明哪个会换成合好的样子", async ({ page, api, repo, told }) => {
+  test(width + "px 两边改了同一处：让这条对话合一下，你的目录在点放回去之前一直不变，放之前写明哪个会换成它处理好的版本", async ({ page, api, repo, told }) => {
     await page.setViewportSize({ width, height: 900 });
     const other = await guard(api, repo.path);
     const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0，再写一份说明", harness: "cc", cwd: repo.path });
@@ -233,14 +233,14 @@ for (const width of [390, 1440])
 
     await button(inCopy(page), "放回去").click();
     const panel = panelOf(page);
-    await expect(panel.getByText("你的目录里也改了同一处，这条对话已经和你的版本合过，会换成合好的样子：").locator("..")).toContainText("package.json");
+    await expect(panel.getByText("你的目录里也改了同一处，会换成这条对话处理好的版本：").locator("..")).toContainText("package.json");
     await expect(panel).toContainText("你原有的文件要是被换掉或删掉，会先在设备上留一份");
     await noScroll(page);
     await capture(page, "merged-confirm-" + width);
     expect(await repo.read("package.json")).toBe(text("1.0.0"));
     await button(panel, "确认放回去").click();
     await expect(panel).toContainText("放回去了 2 个文件。你的文件原来的样子留在设备上的");
-    await expect(panel).toContainText("package.json 两边改过同一处，放进去的是合好的样子");
+    await expect(panel).toContainText("package.json 两边改过同一处，放进去的是这条对话处理好的版本");
     await capture(page, "merged-back-" + width);
     expect(await repo.read("package.json")).toBe(text("1.0.0-0.4.0"));
     expect(await repo.read("说明.md")).toBe("用法\n");
