@@ -340,6 +340,8 @@ test("干到一半 Alex 重启，在开着的页面上说“继续”，接的�
     const thread = page.url();
     await say("开始改配置");
     await expect(page.getByRole("button", { name: "中断执行", exact: true })).toBeVisible();
+    // The button is there before the program has heard the words.
+    await expect.poll(async () => readFile(join(home, (await calls())[0].split(" ")[1]), "utf8")).toContain("开始改配置");
     await stop();
     await start();
     await say("继续");
