@@ -10,7 +10,7 @@ import { Badge } from "@/components/affect/badge-clean";
 import { stripTitleMarkdown } from "@/components/chat/chatUtils";
 import { Icon } from "@/components/look/Icon";
 import { PAGES, type Page } from "@/components/shell/pages";
-import { originalInstruction, useWorkStatus } from "@/lib/workStatus";
+import { needsOwner, originalInstruction, useWorkStatus } from "@/lib/workStatus";
 
 interface Props {
   open: boolean;
@@ -27,7 +27,7 @@ const LANES = [
   { key: "owner", title: t`等你`, names: [t`等你`, t`等我`, t`需要我`] },
   { key: "doing", title: t`正在做`, names: [t`正在做`, t`执行中`] },
 ] as const;
-const FAILED = [t`没做完`, t`刚失败`, t`失败`];
+const FAILED = [t`没做完`, t`刚失败`, t`失败`, t`已中断`];
 
 /** 不在菜单上，只能从这里和事项页进去。 */
 const ALL_WORK: Page = { path: "/missions", name: t`全部事项`, icon: "target" };
@@ -101,11 +101,11 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
   // cmdk keeps the order of groups, and Enter takes the first row. So a task named by what it is doing
   // comes before the pages, and one that only has the words in its title comes after them.
   const tasks = (first: boolean) => LANES.map(({ key, title, names }) => {
-    const found = (progress?.[key] ?? [])
+    const found = (key === "owner" ? needsOwner(progress) : progress?.[key] ?? [])
       .map((item) => ({
         item,
         name: stripTitleMarkdown(originalInstruction(item.title)),
-        states: (item.phase === "failed" ? [...names, ...FAILED] : names).map((n) => n.toLowerCase()),
+        states: (item.phase === "failed" || progress?.interrupted?.includes(item) ? [...names, ...FAILED] : names).map((n) => n.toLowerCase()),
       }))
       .filter(({ name, states }) =>
         states.some((state) => state.startsWith(asked)) === first &&

@@ -11,7 +11,7 @@ import { reducedMotion } from "@/lib/motion";
 import { COLORS, useDots } from "./dots";
 import { Mark } from "./Mark";
 import { play, Slides } from "./motion";
-import { active, grouped, passes, STATES, together, twigs, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
+import { active, grouped, passes, STATES, together, twigs, waiting, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
 import { useLayout } from "./useLayout";
 
 /** 四个并排，英文里要用短的。 */
@@ -27,6 +27,8 @@ const FOLDING = 260;
 
 export interface TreeProps {
   talks: Talk[];
+  /** 一共有几件在等他。不全在这棵树里：有的没有对话，有的在群里，有的那条对话更早。 */
+  owner: number;
   /** 正看着的那条 */
   current?: string;
   /** 还有多少条更早的没有取 */
@@ -39,7 +41,7 @@ export interface TreeProps {
 }
 
 /** 左栏的对话：项目，一件事，再是对话。只有一条的那件事直接就是那条对话。 */
-export function Tree({ talks, current, rest, busy, failed, ready, onMore, onRetry }: TreeProps) {
+export function Tree({ talks, owner, current, rest, busy, failed, ready, onMore, onRetry }: TreeProps) {
   const { layout, save } = useLayout();
   const { colorOf, paint } = useDots();
   const by: By = layout.tree?.by ?? "project", shut = layout.tree?.shut;
@@ -62,7 +64,8 @@ export function Tree({ talks, current, rest, busy, failed, ready, onMore, onRetr
   const store = (change: Record<string, boolean>) => save({ tree: { by, shut: Object.fromEntries(Object.entries({ ...shut, ...change }).slice(-900)) } });
 
   const shown = groups.map((g) => ({ g, talks: g.talks.filter((x) => passes(x, filter)) })).filter((x) => x.talks.length > 0);
-  const count = (f: Filter) => talks.filter((x) => passes(x, f)).length;
+  const count = (f: Filter) => (f === "wait" ? owner : talks.filter((x) => passes(x, f)).length);
+  const elsewhere = filter === "wait" ? Math.max(0, owner - waiting(talks)) : 0;
   const allShut = filter === "all" && shown.length > 0 && shown.every(({ g }) => !groupOpen(g));
 
   const box = useRef<HTMLDivElement>(null);
@@ -130,9 +133,10 @@ export function Tree({ talks, current, rest, busy, failed, ready, onMore, onRetr
                 onTurn={(twig) => filter === "all" && store({ [twig.key]: twigOpen(twig) })} />
             </Bunch>
           ))}
-          {!shown.length && (failed ? <p className="companion-host-empty">{t`没读到`} <button type="button" className="hm-rest" onClick={onRetry}>{t`再读一次`}</button></p> : <p className="companion-host-empty">{ready ? EMPTY[filter] : t`加载中…`}</p>)}
+          {!shown.length && !elsewhere && (failed ? <p className="companion-host-empty">{t`没读到`} <button type="button" className="hm-rest" onClick={onRetry}>{t`再读一次`}</button></p> : <p className="companion-host-empty">{ready ? EMPTY[filter] : t`加载中…`}</p>)}
         </div>
       </Slides>
+      {elsewhere > 0 && <Link href="/progress?show=owner" className="hm-rest hm-earlier">{shown.length ? t`还有 ${elsewhere} 件在「事项」里` : t`${elsewhere} 件在「事项」里`}</Link>}
       {ready && rest > 0 && <button type="button" className="hm-rest hm-earlier" disabled={busy} onClick={onMore}>{t`更早的 ${rest} 条`}</button>}
       <Menu open={sorting} onClose={() => setSorting(false)} anchor={sort} title={t`分组`}>
         {WAYS.map(([way, name, icon]) => <Item key={way} icon={icon} name={name} on={by === way} onPick={() => {
@@ -205,7 +209,7 @@ const Chevron = ({ open, name }: { open: boolean; name: string }) => <button typ
 
 /** 一组：项目、设备，或者一种状态。holds 是正看着的那条在里面。 */
 function Bunch({ g, talks, by, open, holds, color, onTurn, onRecolor, onBegin, children }: { g: Group; talks: Talk[]; by: By; open: boolean; holds: boolean; color: string; onTurn: () => void; onRecolor: (id: string, name: string, from: HTMLElement) => void; onBegin?: () => void; children: ReactNode }) {
-  const waits = g.talks.filter((x) => passes(x, "wait")).length;
+  const waits = waiting(g.talks);
   const dotted = by === "project" && !!g.id, row = useRef<HTMLDivElement>(null);
   const hue = (e: MouseEvent) => {
     e.stopPropagation();
@@ -215,7 +219,7 @@ function Bunch({ g, talks, by, open, holds, color, onTurn, onRecolor, onBegin, c
   const colorName = COLORS.find(([c]) => c === color)?.[1] ?? "";
   return (
     <div className="sb-ws-group">
-      <div ref={row} className="row ws" role="treeitem" {...deep(1)} data-node={g.key} aria-expanded={open} aria-level={1} aria-label={waits && !open ? t`${g.name}，${talks.length} 条对话，${waits} 条等你` : t`${g.name}，${talks.length} 条对话`} onClick={onTurn} onContextMenu={dotted ? hue : undefined}>
+      <div ref={row} className="row ws" role="treeitem" {...deep(1)} data-node={g.key} aria-expanded={open} aria-level={1} aria-label={waits && !open ? t`${g.name}，${talks.length} 条对话，${waits} 件等你` : t`${g.name}，${talks.length} 条对话`} onClick={onTurn} onContextMenu={dotted ? hue : undefined}>
         {open && guide("stem", 2, holds)}
         <span className="row-pill">
           <span className="ws-two"><span className="l1">
@@ -309,7 +313,7 @@ function Leaf({ talk, depth, last, path, beside, current, where, color }: { talk
           <span className="idtw" aria-hidden="true"><Mark harness={talk.harness} state={mark} unread={unread} /></span>
           <span className="lbl"><span className={"t" + (unread ? " hm-new" : "")}>{title}</span>{where && <span className="s"><span className="hm-pd is-xs" data-c={color} aria-hidden="true" />{where.name}</span>}</span>
           {unread && <span className="hm-newdot" />}
-          <span className="hm-when num">{word(mark, talk.held) || when(talk.at)}</span>
+          <span className="hm-when num">{(talk.waits > 1 ? t`等你 ${talk.waits}` : word(mark, talk.held)) || when(talk.at)}</span>
           {depth === 2 && <span className="hm-nochev" />}
           <Link href={`/c/${id}`} className="hm-open" tabIndex={-1} aria-hidden="true" draggable={false} />
         </span>

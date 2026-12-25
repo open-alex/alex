@@ -158,7 +158,7 @@ test("全都留在菜单里就没有更多；正看着的页在更多里它自�
 
   layout.menu = { order: ["/", "/projects"], more: all.filter((p) => p !== "/" && p !== "/projects"), open: false };
   await page.reload();
-  await expect(more(page).locator("[data-owner-count]")).toHaveText("1");
+  await expect(more(page).locator("[data-owner-count]")).toHaveText("2");
   await capture(page, "count");
   await page.goto("/c");
   await expect(more(page), "正在看的页在更多里").toHaveAttribute("aria-expanded", "true");

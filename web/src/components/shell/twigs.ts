@@ -1,8 +1,9 @@
 import { t } from "@lingui/core/macro";
-import type { ThreadInfo } from "@/api/client";
+import type { ProgressSnapshot, ThreadInfo } from "@/api/client";
 import { deviceOf } from "@/components/chat/ThreadRow";
 import type { Activity } from "@/components/chat/threadActivity";
 import { locale } from "@/i18n";
+import { needsOwner } from "@/lib/workStatus";
 
 /** 一条对话眼下怎么样。held 是没有停也没在跑：等条件、排着队、设备不在。 */
 export type Mark = "wait" | "failed" | "running" | "held" | "";
@@ -15,6 +16,8 @@ export interface Talk {
   mark: Mark;
   /** 眼下怎么样，写全了的那一句 */
   note: string;
+  /** 这条对话里有几件等他，一次要批两样就是 2 */
+  waits: number;
   /** 没停也没在跑的，为什么 */
   held?: string;
   unread: boolean;
@@ -42,17 +45,22 @@ function markOf({ state, held }: Activity, broken?: boolean): Mark {
   return broken ?? state === "interrupted" ? "failed" : "";
 }
 
-export function talkOf(th: ThreadInfo, act: Activity, broken?: Set<string | undefined>): Talk {
-  const mark = markOf(act, broken?.has(th.ID));
+/** work 是进度，还没读到时没有。 */
+export function talkOf(th: ThreadInfo, act: Activity, work?: ProgressSnapshot): Talk {
+  const own = needsOwner(work).filter((item) => item.thread_id === th.ID);
+  const mark = markOf(act, work && own.some((item) => item.phase === "failed" || work.interrupted?.includes(item)));
   return {
-    id: th.ID, title: act.title, mark, note: act.note, held: mark === "held" ? (act.state === "waiting" ? t`等条件` : t`排队中`) : undefined,
+    id: th.ID, title: act.title, mark, note: act.note, waits: own.length, held: mark === "held" ? (act.state === "waiting" ? t`等条件` : t`排队中`) : undefined,
     unread: !!th.Unread, at: Date.parse(th.UpdatedAt) || 0, harness: th.latest_session?.harness, project: th.project, topic: th.topic, device: deviceOf(th),
   };
 }
 
 /** 停在半路的也要他来看，和等他的算在一起，和总台右边一样。 */
-export const passes = ({ mark }: Talk, filter: Filter) =>
-  filter === "all" || filter === (mark === "wait" || mark === "failed" ? "wait" : mark ? "run" : "done");
+export const passes = ({ mark, waits }: Talk, filter: Filter) =>
+  filter === "all" || filter === (waits || mark === "wait" || mark === "failed" ? "wait" : mark ? "run" : "done");
+
+/** 这些对话里一共有几件等他。 */
+export const waiting = (talks: Talk[]) => talks.reduce((n, talk) => n + talk.waits, 0);
 
 export const STATES = { wait: t`等你`, failed: t`没做完`, run: t`进行中`, fresh: t`有新结果`, done: t`已完成` };
 type State = keyof typeof STATES;

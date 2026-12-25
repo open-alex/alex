@@ -393,8 +393,8 @@ msgstr "{0}，{1} 条对话"
 #. placeholder {0}: g.name
 #. placeholder {1}: talks.length
 #: src/components/shell/Tree.tsx
-msgid "{0}，{1} 条对话，{waits} 条等你"
-msgstr "{0}，{1} 条对话，{waits} 条等你"
+msgid "{0}，{1} 条对话，{waits} 件等你"
+msgstr "{0}，{1} 条对话，{waits} 件等你"
 
 #. placeholder {0}: cell.day
 #. placeholder {0}: pt.day
@@ -550,6 +550,10 @@ msgstr "{diffSec}s 前"
 #: src/pages/NodeDetailPage.tsx
 msgid "{disp} 会话"
 msgstr "{disp} 会话"
+
+#: src/components/shell/Tree.tsx
+msgid "{elsewhere} 件在「事项」里"
+msgstr "{elsewhere} 件在「事项」里"
 
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
@@ -4633,6 +4637,7 @@ msgstr "左侧栏 (⌘B)"
 #: src/components/chat/threadActivity.ts
 #: src/components/chat/ThreadRow.tsx
 #: src/lib/workStatus.ts
+#: src/shell/CommandPalette.tsx
 msgid "已中断"
 msgstr "已中断"
 
@@ -9390,6 +9395,11 @@ msgctxt "筛选"
 msgid "等你"
 msgstr "等你"
 
+#. placeholder {0}: talk.waits
+#: src/components/shell/Tree.tsx
+msgid "等你 {0}"
+msgstr "等你 {0}"
+
 #. placeholder {0}: away.owner
 #. placeholder {0}: waits.length
 #: src/components/home/AwayLine.tsx
@@ -10732,6 +10742,10 @@ msgstr "还有 {0} 处"
 #: src/components/home/Need.tsx
 msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。"
 msgstr "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。"
+
+#: src/components/shell/Tree.tsx
+msgid "还有 {elsewhere} 件在「事项」里"
+msgstr "还有 {elsewhere} 件在「事项」里"
 
 #: src/components/RouteQuestions.tsx
 msgid "还有 {folded} 句没听准"

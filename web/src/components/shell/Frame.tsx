@@ -30,7 +30,7 @@ export function Frame({ left, right, onLeft, owner, unread, lost, onSlots }: {
   left: boolean;
   right: boolean;
   onLeft: () => void;
-  /** 有几件在等他，几条对话有没看过的 */
+  /** 有几件在等他，几条对话有没看过的。左栏里写「等你」几件都是这个数。 */
   owner: number;
   unread: number;
   /** 和 Alex 断着：上次读到的在线数不能当成现在的 */
@@ -42,10 +42,7 @@ export function Frame({ left, right, onLeft, owner, unread, lost, onSlots }: {
   const list = useThreadList("", { size: PAGE });
   const { rows, activities } = list;
   const work = useWorkStatus().data;
-  const talks = useMemo(() => {
-    const broken = work && new Set([...work.owner.filter((item) => item.phase === "failed"), ...(work.interrupted ?? [])].map((item) => item.thread_id));
-    return rows.map((th) => talkOf(th, activities.get(th.ID)!, broken));
-  }, [rows, activities, work]);
+  const talks = useMemo(() => rows.map((th) => talkOf(th, activities.get(th.ID)!, work)), [rows, activities, work]);
   const top = useRef<HTMLElement>(null), frame = useRef<HTMLDivElement>(null);
   const [inner, outer] = [useRef<HTMLButtonElement>(null), useRef<HTMLButtonElement>(null)];
   // 标签给右上角让出位置，那一块有多宽看写了什么。
@@ -79,7 +76,7 @@ export function Frame({ left, right, onLeft, owner, unread, lost, onSlots }: {
         </div>
         <Nav at={pageAt(pathname)} owner={owner} unread={unread} />
         <div className="sbb" data-tree="rails">
-          <Tree talks={talks} current={threadAt(pathname)} rest={list.more ? Math.max(0, (list.total ?? 0) - rows.length) : 0} busy={list.busy} failed={list.failed} ready={list.current} onMore={() => void list.next()} onRetry={() => void list.retry()} />
+          <Tree talks={talks} owner={owner} current={threadAt(pathname)} rest={list.more ? Math.max(0, (list.total ?? 0) - rows.length) : 0} busy={list.busy} failed={list.failed} ready={list.current} onMore={() => void list.next()} onRetry={() => void list.retry()} />
         </div>
         <Dock />
       </aside>

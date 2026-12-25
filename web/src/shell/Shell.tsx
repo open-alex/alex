@@ -29,6 +29,7 @@ import { Separator } from "@/components/affect/separator-clean";
 import { Seats, usePhone, useSeat } from "@/components/look/Look";
 import { Frame } from "@/components/shell/Frame";
 import { setTheme, useDark } from "@/lib/appearance";
+import { needsOwner } from "@/lib/workStatus";
 import { RemoteAccess } from "./RemoteAccess";
 import { CommandPalette, paletteOpens } from "./CommandPalette";
 
@@ -83,8 +84,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useHubEvents();
   // Use one fallback timer for the sidebar, status panels and conversation list.
   const progress = useQuery({ queryKey: ["progress"], queryFn: api.progress, refetchInterval: 20000 });
-  const ownerCount = progress.data?.owner.length ?? 0;
-  useEffect(() => { document.title = ownerCount ? `(${ownerCount}) Alex` : "Alex"; }, [ownerCount]);
+  const ownerCount = needsOwner(progress.data).length;
   const [pathname] = useLocation();
   const phone = usePhone();
   const [left, turnLeft] = useSeat("left", "900px");
@@ -131,8 +131,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const config = statusQ.data?.runtime_config;
   useEffect(() => { if (config) followLanguage(config.language ?? "zh"); }, [config]);
   const unread = statusQ.data?.unread_threads ?? 0;
-  // The page may well be behind others when something is due.
-  useEffect(() => { document.title = unread > 0 ? `(${unread}) Alex` : "Alex"; }, [unread]);
+  // 这一页多半在别的窗口后面。有等他的写几件，没有就写几条没看过。
+  const due = ownerCount || unread;
+  useEffect(() => { document.title = due ? `(${due}) Alex` : "Alex"; }, [due]);
 
   const seated = { "--sh-l": left ? "304px" : "0px", "--sh-r": right ? "304px" : "0px" } as CSSProperties;
   return (

@@ -23,14 +23,14 @@ export const thread = (id, title, harness, project, days, clock, more) => ({
 });
 export const threads = list.map((row) => thread(...row));
 
-/** 页面读到的就是上面这一批，左栏摆成什么样存在 kept 里。threads 可以换成别的。 */
-export async function sample(page, { layout = {}, rows = threads, total } = {}) {
+/** 页面读到的就是上面这一批，左栏摆成什么样存在 kept 里。threads 可以换成别的，owner 是另外还有哪些等他。 */
+export async function sample(page, { layout = {}, rows = threads, total, owner = [] } = {}) {
   const kept = { layout, rows, saved: [], total };
   const say = (path, json) => page.route(path, (r) => r.fulfill({ json: typeof json === "function" ? json(r) : json }));
   await say(/\/api\/v1\/threads(\?|$)/, () => ({ threads: kept.rows, next: kept.total ? "more" : "", total: kept.total ?? kept.rows.length }));
   await say(/\/api\/v1\/projects$/, projects);
   await say(/\/api\/v1\/progress$/, { summary: "", can_answer: true, waiting: [], done: [], idle: [], replied: [], conditions: [],
-    owner: [{ approval_id: "apr_1", thread_id: "thr_read", title: "阅读小站", detail: "等你批准", phase: "approval", since: at(-1, "22:10") }],
+    owner: [{ approval_id: "apr_1", thread_id: "thr_read", title: "阅读小站", detail: "等你批准", phase: "approval", since: at(-1, "22:10") }, ...owner],
     interrupted: [{ thread_id: "thr_photo", title: "照片备份", detail: "备用硬盘连不上", phase: "interrupted", since: at(-1, "22:06") }],
     doing: [{ thread_id: "thr_mail3", title: "写三封回信草稿", detail: "正在执行", phase: "running", since: at(0, "09:02") }] });
   await page.route(/\/api\/v1\/settings\/layout$/, async (r) => {

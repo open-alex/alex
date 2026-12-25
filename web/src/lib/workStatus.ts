@@ -35,6 +35,9 @@ export const useWorkStatus = (enabled = true) =>
     queryFn: api.progress,
   });
 
+/** 要他看一眼、说句话的：等他定的，和断在半路、他还没说先放着的。写着「等你」几件的地方都数这一份，同一屏上才不会一个 1 一个 2。 */
+export const needsOwner = (p?: ProgressSnapshot): ProgressItem[] => [...(p?.owner ?? []), ...(p?.interrupted ?? [])];
+
 export function waitForMission(data: ProgressSnapshot | undefined, id: string) {
   const records = data?.conditions?.filter((w) => w.mission_id === id) ?? [];
   return records.find((w) => w.state === "waiting") ?? records[0];
