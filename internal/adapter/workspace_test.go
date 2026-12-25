@@ -69,9 +69,10 @@ func TestCodexNamedPermissions(t *testing.T) {
 func TestCodexInACopyLeavesTheOwnersCheckoutAlone(t *testing.T) {
 	g := &protocol.WorkspaceGrant{Work: "/tmp/work", Scratch: "/tmp/cache"}
 	req := protocol.AdapterStartRequest{Grant: g, PermissionMode: domain.PermAuto, CWD: "/node/worktrees/ses", ScopeRoots: []string{"/node/worktrees/ses"},
-		Copy: &protocol.OwnCopy{Dir: "/node/worktrees/ses", Of: "/tmp/work/repo"}}
+		Copy: &protocol.OwnCopy{Dir: "/node/worktrees/ses", Of: "/tmp/work/repo", Index: "/tmp/work/repo/.git/worktrees/ses/index"}}
 	workspace := codexGrantArgs(req)[3]
-	for _, want := range []string{`"/tmp/work" = "write"`, `"/tmp/work/repo" = "read"`, `"/node/worktrees/ses" = "write"`} {
+	for _, want := range []string{`"/tmp/work" = "write"`, `"/tmp/work/repo" = "read"`, `"/node/worktrees/ses" = "write"`,
+		`"/tmp/work/repo/.git/worktrees/ses/index" = "write"`, `"/tmp/work/repo/.git/worktrees/ses/index.lock" = "write"`} {
 		if !strings.HasPrefix(workspace, "permissions.alex-workspace=") || !strings.Contains(workspace, want) {
 			t.Errorf("no %s in %s", want, workspace)
 		}
@@ -85,6 +86,12 @@ func TestCodexInACopyLeavesTheOwnersCheckoutAlone(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(codexGrantArgs(back), " "), "/tmp/work/repo") {
 		t.Error("knows of the checkout without a copy")
+	}
+	for platform, opens := range map[string]bool{"linux": false, "darwin": true} {
+		_, args, err := codexLaunch("/bin/sh", platform, req)
+		if said := strings.Join(args, " "); err != nil || strings.Contains(said, "ses/index") != opens || !strings.Contains(said, `"/tmp/work/repo" = "read"`) {
+			t.Errorf("%s: %v %s", platform, err, said)
+		}
 	}
 }
 

@@ -25,7 +25,7 @@ const (
 // Without one it has said which tier it works with, and no turn gets more.
 type codexRights struct {
 	granted, reads, online bool
-	leaves                 string
+	copied                 protocol.OwnCopy
 	tier                   domain.PermissionMode
 }
 
@@ -33,7 +33,7 @@ func rightsOf(req protocol.AdapterStartRequest) codexRights {
 	r := codexRights{granted: req.Grant != nil, tier: domain.NormalizePermissionMode(req.PermissionMode)}
 	if r.reads = r.tier == domain.PermPlan; r.granted {
 		if r.online, r.tier = req.ChatNetwork, ""; req.Copy != nil {
-			r.leaves = req.Copy.Of
+			r.copied = *req.Copy
 		}
 	}
 	return r
@@ -77,6 +77,10 @@ func codexLaunch(binary, platform string, req protocol.AdapterStartRequest) (str
 		req.Grant = &grant
 		binary = real
 	}
+	if platform != "darwin" && req.Copy != nil { // no other sandbox is known to let Git put a new index in the place of the old one
+		own := *req.Copy
+		own.Index, req.Copy = "", &own
+	}
 	return binary, append([]string{"app-server", "--stdio"}, codexGrantArgs(req)...), nil
 }
 
@@ -96,8 +100,11 @@ func codexGrantArgs(req protocol.AdapterStartRequest) []string {
 			fs[root] = access
 		}
 		fs[g.Work], fs[g.Scratch] = access, access
-		if req.Copy != nil { // of two rules, the one for the directory further down counts
+		if req.Copy != nil { // of two rules, the one for what is further down counts
 			fs[req.Copy.Of] = "read"
+			if index := req.Copy.Index; index != "" { // Codex keeps what is Git's to itself, and no file can be checked out again without
+				fs[index], fs[index+".lock"] = access, access
+			}
 		}
 		var entries []string
 		for path, mode := range fs {

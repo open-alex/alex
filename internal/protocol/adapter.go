@@ -36,6 +36,8 @@ func (g *WorkspaceGrant) ClaudeEdits() string {
 type OwnCopy struct {
 	Dir string
 	Of  string // the owner's checkout, which is not to be written to from there
+
+	Index string // of the copy alone, if it is known, though it is among what is Git's in Of
 }
 
 type AdapterStartRequest struct {

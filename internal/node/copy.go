@@ -433,7 +433,7 @@ func (d *Daemon) ownCopy(ctx context.Context, sid domain.SessionID) (rec Worktre
 		return rec, "", err
 	}
 	rec, err = d.journal.worktree(ctx, sid)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && !isDir(rec.WorktreePath) {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !isOwnDir(rec.WorktreePath) {
 		return WorktreeRecord{}, since, nil
 	}
 	return rec, since, err
@@ -462,9 +462,15 @@ func (rec WorktreeRecord) inside(ctx context.Context, dir string) string {
 
 // apart leaves out what is the owner's of the directories open to an executor: in
 // a copy it is to work there and nowhere in his.
-func (rec WorktreeRecord) apart(scopes []string) ([]string, *protocol.OwnCopy) {
+func (rec WorktreeRecord) apart(ctx context.Context, scopes []string) ([]string, *protocol.OwnCopy) {
 	scopes = slices.DeleteFunc(scopes, func(dir string) bool { return inside(rec.RepoRoot, dir) != "" })
-	return append(scopes, rec.WorktreePath), &protocol.OwnCopy{Dir: rec.WorktreePath, Of: rec.RepoRoot}
+	own := &protocol.OwnCopy{Dir: rec.WorktreePath, Of: rec.RepoRoot}
+	index, err := gitDir{root: rec.WorktreePath}.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	copies := filepath.Join(rec.RepoRoot, ".git", "worktrees")
+	if at := inside(copies, index); err == nil && filepath.Base(at) == "index" && strings.Count(at, "/") == 1 {
+		own.Index = filepath.Join(copies, at)
+	}
+	return append(scopes, rec.WorktreePath), own
 }
 
 // follow lets a new session go on where another one of the same conversation
