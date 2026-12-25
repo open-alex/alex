@@ -176,7 +176,6 @@ msgstr "{0} · 群「{1}」"
 
 #. placeholder {0}: tier.name
 #: src/components/chat/ModelNodePopover.tsx
-#: src/components/TierComposerBar.tsx
 #: src/pages/AutomationsPage.tsx
 msgid "{0} · 默认"
 msgstr "{0} · 默认"
@@ -870,7 +869,6 @@ msgid "Claude 或 Codex"
 msgstr "Claude 或 Codex"
 
 #: src/components/models/modelUtils.ts
-#: src/components/TierComposerBar.tsx
 #: src/pages/ModelsPage.tsx
 msgid "CLI 默认"
 msgstr "CLI 默认"
@@ -1452,7 +1450,7 @@ msgstr "交还给 Alex"
 msgid "人格"
 msgstr "人格"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/DropFiles.tsx
 msgid "什么文件都行，单个不超过 32 MB"
 msgstr "什么文件都行，单个不超过 32 MB"
 
@@ -1483,10 +1481,6 @@ msgstr "仅发现，未授权执行"
 #: src/pages/ProjectRepositories.tsx
 msgid "仅向现有项目追加资料关联。"
 msgstr "仅向现有项目追加资料关联。"
-
-#: src/components/TierComposerBar.tsx
-msgid "仅影响本条/本会话"
-msgstr "仅影响本条/本会话"
 
 #: src/api/webAccess.ts
 msgid "仅支持当前实例的接口。"
@@ -2222,7 +2216,7 @@ msgstr "停掉"
 msgid "停止"
 msgstr "停止"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/Composer.tsx
 msgid "停止执行"
 msgstr "停止执行"
 
@@ -3032,10 +3026,6 @@ msgstr "北京时间"
 msgid "单位"
 msgstr "单位"
 
-#: src/components/TierComposerBar.tsx
-msgid "单次覆盖"
-msgstr "单次覆盖"
-
 #: src/components/telemetry/Breakdown.tsx
 msgid "占比"
 msgstr "占比"
@@ -3176,7 +3166,7 @@ msgstr "发送"
 msgid "发送测试消息"
 msgstr "发送测试消息"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/Composer.tsx
 msgid "发送消息"
 msgstr "发送消息"
 
@@ -4309,7 +4299,7 @@ msgstr "展开其余 {0} 个模型"
 msgid "展开完整结果"
 msgstr "展开完整结果"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/Composer.tsx
 msgid "展开输入框高度"
 msgstr "展开输入框高度"
 
@@ -5088,10 +5078,6 @@ msgstr "当前 Hub 尚未构建 <0>{platform}</0> 预编译包（已构建：{av
 msgid "当前 Hub 未检测到可用的预编译发布包（{0}），可按以下任一方式安装："
 msgstr "当前 Hub 未检测到可用的预编译发布包（{0}），可按以下任一方式安装："
 
-#: src/components/TierComposerBar.tsx
-msgid "当前: {effectiveNode}"
-msgstr "当前: {effectiveNode}"
-
 #: src/api/webAccess.ts
 msgid "当前为远端只读，登录后请重新操作。"
 msgstr "当前为远端只读，登录后请重新操作。"
@@ -5505,7 +5491,6 @@ msgstr "执行位置"
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/telemetry/Breakdown.tsx
-#: src/components/TierComposerBar.tsx
 #: src/pages/NodesPage.tsx
 msgid "执行器"
 msgstr "执行器"
@@ -5979,7 +5964,6 @@ msgid "推理强度"
 msgstr "推理强度"
 
 #: src/components/models/TierSheet.tsx
-#: src/components/TierComposerBar.tsx
 msgid "推理强度 (Effort)"
 msgstr "推理强度 (Effort)"
 
@@ -6222,7 +6206,7 @@ msgstr "收起早先没听准的"
 msgid "收起结果"
 msgstr "收起结果"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/Composer.tsx
 msgid "收起输入框高度"
 msgstr "收起输入框高度"
 
@@ -7096,7 +7080,7 @@ msgstr "极高"
 msgid "极高 (xhigh)"
 msgstr "极高 (xhigh)"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/DropFiles.tsx
 msgid "松开就加进来"
 msgstr "松开就加进来"
 
@@ -7342,7 +7326,6 @@ msgstr "概览"
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/ModelPicker.tsx
 #: src/components/telemetry/Breakdown.tsx
-#: src/components/TierComposerBar.tsx
 msgid "模型"
 msgstr "模型"
 
@@ -8164,11 +8147,11 @@ msgstr "添加备用"
 msgid "添加目录"
 msgstr "添加目录"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/Composer.tsx
 msgid "添加附件"
 msgstr "添加附件"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/Composer.tsx
 msgid "添加附件（支持拖拽与粘贴截图）"
 msgstr "添加附件（支持拖拽与粘贴截图）"
 
@@ -8239,10 +8222,6 @@ msgstr "点「立即巡检」看一遍，结果列在这里。"
 #: src/components/Meet.tsx
 msgid "点一下文字就能改，不要的去掉，以后不再提。你点了保存才会写进个人档案。"
 msgstr "点一下文字就能改，不要的去掉，以后不再提。你点了保存才会写进个人档案。"
-
-#: src/components/TierComposerBar.tsx
-msgid "点击为当前消息做单次覆盖（不改动全局档位）"
-msgstr "点击为当前消息做单次覆盖（不改动全局档位）"
 
 #: src/pages/ModelsPage.tsx
 msgid "点击任意档位配置名称、是否设为默认、以及有序的主选 / 备用候选链。"
@@ -9284,7 +9263,6 @@ msgstr "脱敏诊断快照（不含 Token / 凭证）"
 
 #: src/components/chat/ModelNodePopover.tsx
 #: src/components/models/modelUtils.ts
-#: src/components/TierComposerBar.tsx
 #: src/lib/permission.ts
 msgid "自动"
 msgstr "自动"
@@ -9441,22 +9419,15 @@ msgstr "要不要让我看看你以前和编程工具的对话？"
 msgid "要你批准、确认或决定的事"
 msgstr "要你批准、确认或决定的事"
 
-#: src/components/TierComposerBar.tsx
-msgid "覆盖"
-msgstr "覆盖"
-
 #: src/components/chat/ModelNodePopover.tsx
-#: src/components/TierComposerBar.tsx
 msgid "覆盖执行器"
 msgstr "覆盖执行器"
 
 #: src/components/chat/ModelNodePopover.tsx
-#: src/components/TierComposerBar.tsx
 msgid "覆盖推理强度"
 msgstr "覆盖推理强度"
 
 #: src/components/chat/ModelNodePopover.tsx
-#: src/components/TierComposerBar.tsx
 msgid "覆盖设备"
 msgstr "覆盖设备"
 
@@ -9501,7 +9472,6 @@ msgstr "设为默认档位"
 #: src/components/chat/ModelNodePopover.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/telemetry/Breakdown.tsx
-#: src/components/TierComposerBar.tsx
 #: src/pages/ModelsPage.tsx
 #: src/pages/NodesPage.tsx
 msgid "设备"
@@ -9915,17 +9885,8 @@ msgid "跟随 CLI 默认{0}"
 msgstr "跟随 CLI 默认{0}"
 
 #: src/components/chat/ModelNodePopover.tsx
-#: src/components/TierComposerBar.tsx
 msgid "跟随档位"
 msgstr "跟随档位"
-
-#: src/components/TierComposerBar.tsx
-msgid "跟随档位/CLI 默认"
-msgstr "跟随档位/CLI 默认"
-
-#: src/components/TierComposerBar.tsx
-msgid "跟随档位默认"
-msgstr "跟随档位默认"
 
 #: src/pages/AppearanceCard.tsx
 msgid "跟随系统"
@@ -10652,10 +10613,6 @@ msgstr "选择文件"
 msgid "选择档位"
 msgstr "选择档位"
 
-#: src/components/TierComposerBar.tsx
-msgid "选择模型档位"
-msgstr "选择模型档位"
-
 #: src/pages/ProjectsPage.tsx
 msgid "选择独立事项"
 msgstr "选择独立事项"
@@ -10741,7 +10698,7 @@ msgstr "配对设备 · {0}"
 msgid "配置多层模型与执行器"
 msgstr "配置多层模型与执行器"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/Composer.tsx
 msgid "配置已变更，发送后将开启新会话并继承工作状态"
 msgstr "配置已变更，发送后将开启新会话并继承工作状态"
 
@@ -10819,10 +10776,6 @@ msgstr "重绑"
 #: src/components/chat/ModelNodePopover.tsx
 msgid "重置"
 msgstr "重置"
-
-#: src/components/TierComposerBar.tsx
-msgid "重置为档位默认"
-msgstr "重置为档位默认"
 
 #: src/components/chat/ThreadListRail.tsx
 #: src/components/telemetry/BudgetCard.tsx
@@ -11122,7 +11075,6 @@ msgstr "高级：接入模式"
 #: src/components/models/ModelPicker.tsx
 #: src/components/models/modelUtils.ts
 #: src/components/models/TierSheet.tsx
-#: src/components/TierComposerBar.tsx
 #: src/pages/ModelsPage.tsx
 msgid "默认"
 msgstr "默认"

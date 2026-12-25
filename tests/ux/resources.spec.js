@@ -166,7 +166,9 @@ test("改变默认档位、切换执行器后总台跟随新选择", async ({ pa
   const { tiers } = await (await request.get("/api/v1/tiers")).json();
   expect(tiers.filter((t) => t.is_default).map((t) => t.id)).toEqual(["fast"]);
   await page.goto("/");
-  await expect(page.getByRole("combobox", { name: "选择模型档位" })).toContainText("便宜快速");
+  await page.locator("[data-model-node-trigger]").click();
+  await expect(page.getByRole("combobox", { name: "选择档位" })).toContainText("便宜快速");
+  await page.keyboard.press("Escape");
   await page.locator("main textarea").fill("回归出站检查");
   await page.locator("main textarea").press("Control+Enter");
   await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();

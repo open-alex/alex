@@ -182,7 +182,25 @@ for (const { name, path, sendName } of boxes) {
     expect(await titles(request)).toEqual(["别弄丢我"]);
   });
 
-  test(name + "手机触屏上回车换行，靠按钮发送", async ({ browser, baseURL }) => {
+  test(name + "点加号加的文件、选的目录，都跟着这句一起发出去", async ({ page, hubHome }) => {
+    await page.goto(path);
+    await page.locator("main input[type=file]").setInputFiles({ name: "报价.txt", mimeType: "text/plain", buffer: Buffer.from("灯 42") });
+    await expect(button(page, "移除 报价.txt")).toBeVisible();
+    const dir = page.locator("[data-workdir-trigger]");
+    await dir.click();
+    await page.getByLabel("自定义 Workdir 路径").fill(hubHome);
+    await page.getByLabel("自定义 Workdir 路径").press("Enter");
+    await box(page).fill("对一下");
+    const sent = page.waitForRequest((r) => SEND.test(r.url()));
+    await button(page, sendName).click();
+    expect((await sent).postDataJSON()).toMatchObject({ cwd: hubHome, asset_ids: [expect.any(String)] });
+    await replied(page, "对一下");
+    await expect(page.locator("[data-message-attachments]")).toContainText("报价.txt");
+    await go(page, path);
+    await expect(dir).toHaveText("未绑定目录");
+  });
+
+  test(name + "手机触屏上回车换行，靠按钮发送",async ({ browser, baseURL }) => {
     const phone = await browser.newContext({ baseURL, locale: "zh-CN", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     try {
       const page = await phone.newPage();

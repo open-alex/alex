@@ -1,5 +1,4 @@
 import { t } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
 import { missionDisplay, useWorkStatus, useWorkTitle } from "@/lib/workStatus";
 import { threadActivity, type Activity } from "@/components/chat/threadActivity";
 import { ProgressStrip } from "./ProgressPage";
@@ -8,7 +7,7 @@ import { linkClass, OwnerList, OwnerReceipt, ownerPhase, pace } from "@/componen
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, Compass, Monitor, MoveUpRight, ServerOff, Target, X } from "lucide-react";
+import { Compass, Monitor, MoveUpRight, ServerOff, Target, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { api, type ProgressItem, type SendChatResult, type ThreadInfo, type WaitingWords } from "@/api/client";
@@ -17,23 +16,21 @@ import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { EmptyState } from "@/components/affect/empty-state-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
-import { TextArea } from "@/components/affect/text-area-clean";
-import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
+import { Composer } from "@/components/chat/Composer";
+import { DropFiles } from "@/components/chat/DropFiles";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { harnessDisplayName, healthBadgeMeta, healthNote, tiersIn, whoRuns } from "@/components/models/modelUtils";
+import { harnessDisplayName, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
 import { BudgetNotice } from "@/components/BudgetNotice";
 import { MeetGreeting } from "@/components/Meet";
 import { useAlex } from "@/api/meet";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
 import { useOwnerRows } from "@/lib/useOwnerRows";
-import { overrideOf, useChoice, type Offer } from "@/lib/choice";
-import { contents, noDevice, send as handOver, SendHint, sendOnEnter, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
+import { overrideOf, tierOf, useChoice, type Offer } from "@/lib/choice";
+import { contents, noDevice, send as handOver, take, tierToSend, useLeftOver, useSent, type Arrived, type Sent } from "@/lib/composer";
 import { useAttachments } from "@/lib/attachments";
-import { called, notSent, Unheard } from "@/components/Unheard";
-import { PendingAttachmentChips } from "@/components/chat/MediaAttachments";
+import { called } from "@/components/Unheard";
 import { NodeState } from "@/components/nodes/NodeVersion";
-import { TierComposerBar } from "@/components/TierComposerBar";
 
 function threadStatusMeta(th: ThreadInfo, activity: Activity, item?: ProgressItem): {
   label: string;
@@ -88,11 +85,8 @@ const SHORT = 5;
 export function OverviewPage() {
   const qc = useQueryClient();
   const alex = useAlex();
-  const [prompt, setPrompt] = useTextDraft("home");
   const files = useAttachments("home");
-  const { choice, choose, override } = useChoice("home");
-  const autoRoute = !choice.direct;
-  const [bypassDismissed, setBypassDismissed] = useState(false);
+  const { choice, choose } = useChoice("home");
   const [lastRoute, setLastRoute] = useState<{ res: Partial<Arrived>; said: string; prompt: string; at: number } | null>(null);
   const replyRef = useRef<HTMLDivElement>(null);
 
@@ -111,10 +105,6 @@ export function OverviewPage() {
   const triggersQ = useQuery({ queryKey: ["triggers"], queryFn: api.triggers });
   const classifierQ = useQuery({ queryKey: ["classifier"], queryFn: api.classifier });
   const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
-
-  const tiers = tiersQ.data?.tiers ?? [];
-  const defaultTierId = (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
-  const selectedTierId = choice.tier || defaultTierId;
 
   const lost = useSent("home");
   const arrived = (res: Arrived, _: string, it: Sent) => {
@@ -141,16 +131,13 @@ export function OverviewPage() {
   const triggers = (triggersQ.data ?? []).filter(t => t.kind !== "condition");
   const st = statusQ.data;
   const chosenPerm = st && (st.runtime_config?.default_permission ?? "auto");
-  const permissionMode = choice.permission ?? chosenPerm;
-  const usable = tiersIn(permissionMode, tiers);
   const activeSlots = st?.slot_status.active ?? 0;
   const slotCap = st?.slot_status.slot_cap ?? 2;
   const nodesOnline = st?.nodes_online ?? 0;
   const noOnlineNodes = !!st && nodesOnline === 0;
   const channels = [feishuStQ, triggersQ, classifierQ];
-  const canSend = (!!prompt.trim() || files.assetIds.length > 0) && files.ready;
   const send = (again?: Sent) => {
-    const it = again ?? (canSend ? take("home") : undefined);
+    const it = again ?? take("home");
     if (!it) return;
     void handOver("home", it, {
       arrived,
@@ -159,12 +146,14 @@ export function OverviewPage() {
         const over = overrideOf(picked);
         const payload = {
           ...contents(it),
-          tier: await tierToSend(qc, picked.tier || defaultTierId),
+          tier: await tierToSend(qc, tierOf(picked, tiersQ.data?.tiers ?? [])),
           node: over.node || undefined,
           harness: over.harness || undefined,
           model: over.model || undefined,
           effort: over.effort || undefined,
           permission_mode: picked.permission,
+          cwd: picked.cwd?.trim() || undefined,
+          write_intent: picked.inCopy,
         };
         return (external_msg_id) => (picked.direct ? api.sendChat : api.intakeSend)({ ...payload, external_msg_id });
       },
@@ -193,7 +182,7 @@ export function OverviewPage() {
   const resend = useMutation({ mutationFn: api.resendWords, onSettled: () => qc.invalidateQueries({ queryKey: ["thread", sent] }) });
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <DropFiles onFiles={files.add} className="flex min-h-0 flex-1 flex-col">
       {progress && <OwnerAsk owner={owner} data={progress} />}
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
         <div className="flex min-w-0 items-center gap-2">
@@ -496,93 +485,34 @@ export function OverviewPage() {
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-[var(--hairline)] bg-[var(--surface)] px-5 py-3 max-md:px-3 max-md:py-2">
-        <div className="mx-auto flex max-w-[780px] flex-col gap-2">
-          {choice.permission === "bypass" && chosenPerm !== "bypass" && !bypassDismissed && (
-            <BypassRiskBanner
-              once
-              onReset={() => choose({ permission: undefined })}
-              onDismiss={() => setBypassDismissed(true)}
-            />
-          )}
-          <Unheard lost={lost.others} doing={autoRoute ? t`在想这句放哪儿` : t`正在交出去`} again={send} />
-          <div
-            className={`rounded-xl border bg-[var(--card)] p-2.5 max-md:p-2 ${
-              permissionMode === "bypass"
-                ? "border-[var(--danger)]/45"
-                : "border-[var(--border-strong)]"
+      <Composer
+        id="home"
+        onSend={send}
+        sendLabel={t`发送`}
+        doing={choice.direct ? t`正在交出去` : t`在想这句放哪儿`}
+        permission={{ usual: chosenPerm, once: true, scope: t`只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外` }}
+        placeholder={
+          noOnlineNodes
+            ? t`设备没连上，话照样写，连上就发…`
+            : choice.direct
+              ? t`问 ${alex.name}，或直接派发新任务…`
+              : t`直接问进度、追问运行中任务，或派发新任务…`
+        }
+        lead={
+          <button
+            type="button"
+            data-auto-route-toggle
+            onClick={() => choose({ direct: !choice.direct })}
+            className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] px-2 text-[12px] whitespace-nowrap transition-colors ${
+              choice.direct ? "bg-[var(--fill-strong)] text-[var(--ink)]" : "text-[var(--ink-2)] hover:bg-[var(--fill)] hover:text-[var(--ink)]"
             }`}
+            title={t`开启时由 Alex 判断这句是接着哪件事，还是一件新事；关闭时每次都新开一条`}
           >
-          <PendingAttachmentChips items={files.items} onRemove={(it) => files.remove([it])} />
-          <TextArea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onPaste={files.onPaste}
-            placeholder={
-              noOnlineNodes
-                ? t`设备没连上，话照样写，连上就发…`
-                : autoRoute
-                  ? t`直接问进度、追问运行中任务，或派发新任务…`
-                  : t`问 ${alex.name}，或直接派发新任务…`
-            }
-            minRows={1}
-            maxRows={4}
-            onKeyDown={sendOnEnter(() => send())}
-          />
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                data-auto-route-toggle
-                onClick={() => choose({ direct: autoRoute })}
-                className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium whitespace-nowrap transition-colors ${
-                  autoRoute
-                    ? "border-[var(--working)]/40 bg-[var(--working-soft)] text-[var(--working-fg)]"
-                    : "border-[var(--border)] bg-[var(--sunken)] text-[var(--ink-2)] hover:border-[var(--border-strong)]"
-                }`}
-                title={t`开启时由 Alex 判断这句是接着哪件事，还是一件新事；关闭时每次都新开一条`}
-              >
-                <span
-                  className="size-1.5 rounded-full"
-                  style={{ background: autoRoute ? "var(--working)" : "var(--ink-3)" }}
-                />
-                <span>{autoRoute ? t`自动接上` : t`每次新开`}</span>
-              </button>
-              <PermissionModePicker
-                value={permissionMode}
-                onChange={(next) => {
-                  // Also where it is the usual one: Alex may put this into a conversation that has another.
-                  choose({ permission: next });
-                  setBypassDismissed(false);
-                }}
-                runs={whoRuns(nodes, usable, selectedTierId, override)}
-                scope={t`只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外`}
-                popoverSide="top"
-              />
-              <TierComposerBar
-                tiers={usable}
-                nodes={nodes}
-                selectedTierId={selectedTierId}
-                onTierChange={(tier) => choose({ tier })}
-                override={override}
-                onOverrideChange={choose}
-                popoverSide="top"
-              />
-            </div>
-            <SendHint />
-            <Button
-              variant="primary"
-              size="sm"
-              className="ml-auto shrink-0 whitespace-nowrap aria-disabled:opacity-40"
-              iconRight={<ArrowUp className="size-3.5" strokeWidth={1.75} />}
-              disabled={!canSend}
-              onClick={() => send()}
-            >{t`发送`}</Button>
-          </div>
-          {lost.box && <div role="alert" className="mt-1.5 text-[12px] text-[var(--danger-fg)]">{notSent(lost.box)}</div>}
-          </div>
-        </div>
-      </div>
-    </div>
+            <span className="size-1.5 rounded-full" style={{ background: choice.direct ? "var(--ink-3)" : "var(--working)" }} />
+            <span>{choice.direct ? t`每次新开` : t`自动接上`}</span>
+          </button>
+        }
+      />
+    </DropFiles>
   );
 }

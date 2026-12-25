@@ -10,24 +10,19 @@ import {
   AlertTriangle,
   AlertCircle,
   ArrowDown,
-  ArrowUp,
   Ban,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
   FileDiff,
-  Maximize2,
   Menu,
   MessagesSquare,
-  Minimize2,
-  Monitor,
   PanelRight,
   Plus,
   Square,
   Stamp,
   Terminal,
-  Upload,
   X,
 } from "lucide-react";
 import {
@@ -38,11 +33,10 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type DragEvent,
 } from "react";
-import { contents, isGoing, NEW, noDevice, readSent, send as handOver, SendHint, sendOnEnter, sentence, setApart, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
+import { contents, isGoing, NEW, noDevice, readSent, send as handOver, sentence, setApart, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { useAttachments } from "@/lib/attachments";
-import { goOn, overrideOf, useChoice, type Choice, type Offer } from "@/lib/choice";
+import { goOn, overrideOf, runsOn, tierOf, useChoice, type Choice, type Offer } from "@/lib/choice";
 import { useFailure } from "@/lib/useFailure";
 import { Link, useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
@@ -52,7 +46,6 @@ import {
   type MessageAttachment,
   type MessageInfo,
   type PermissionMode,
-  type SessionInfo,
   type ToolRunSummary,
 } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
@@ -60,7 +53,6 @@ import { Button } from "@/components/affect/button-clean";
 import { Card } from "@/components/affect/card-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
-import { TextArea } from "@/components/affect/text-area-clean";
 import { Tooltip } from "@/components/affect/tooltip-clean";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import {
@@ -80,26 +72,20 @@ import { HandoverCard } from "@/components/chat/HandoverCard";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { MarkdownMessage, WrappableCodeBlock } from "@/components/chat/MarkdownMessage";
-import {
-  MessageAttachments,
-  PendingAttachmentChips,
-} from "@/components/chat/MediaAttachments";
+import { MessageAttachments } from "@/components/chat/MediaAttachments";
+import { Composer } from "@/components/chat/Composer";
+import { DropFiles } from "@/components/chat/DropFiles";
 import { ContextUsageRing } from "@/components/chat/ContextUsageRing";
-import { ModelNodePopover } from "@/components/chat/ModelNodePopover";
 import { isModelRefused, ModelRefused } from "@/components/chat/ModelRefused";
-import { OfferedExecutor } from "@/components/chat/OfferedExecutor";
 import { StillAtWork } from "@/components/chat/StillAtWork";
 import { TurnOf } from "@/components/chat/DeviceFile";
-import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { tierName } from "@/lib/permission";
 import { ThreadListRail } from "@/components/chat/ThreadListRail";
-import { notSent, Unheard } from "@/components/Unheard";
 import { ThreadApprovals } from "@/components/approvals/ThreadApprovals";
-import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
 import { CopyNotice } from "@/components/chat/CopyNotice";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
-import { formatTokens, tiersIn, whoRuns, workingHarnesses } from "@/components/models/modelUtils";
+import { formatTokens, workingHarnesses } from "@/components/models/modelUtils";
 
 function UserMessageBubble({ content, jumpedTo }: { content: string; jumpedTo: boolean }) {
   const [showDelta, setShowDelta] = useState(false);
@@ -176,32 +162,16 @@ export function ChatPage() {
   const [mainTab, setMainTab] = useState<"chat" | "diff">("chat");
   const [diffTabOpen, setDiffTabOpen] = useState(false);
   const [diffTabDismissed, setDiffTabDismissed] = useState(false);
-  const [composerExpanded, setComposerExpanded] = useState(false);
-  const [bypassDismissed, setBypassDismissed] = useState(false);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const draftId = threadId ?? NEW;
-  const [draft, setDraft] = useTextDraft(draftId);
-  const { choice, choose, override } = useChoice(draftId);
-  const [writeIntent, setWriteIntent] = useState(false);
+  const [, setDraft] = useTextDraft(draftId);
+  const { choice, choose } = useChoice(draftId);
   const [sentPerm, setSentPerm] = useState<PermissionMode | null>(null);
-  const [popoverOpenCount, setPopoverOpenCount] = useState(0);
   const [forceNewOnDetached, setForceNewOnDetached] = useState(false);
   const [errMsg, setErrMsg] = useFailure();
   const [showScrollDown, setShowScrollDown] = useState(false);
 
-  // Multimedia upload state
-  const {
-    items: pendingFiles,
-    setItems: setPendingFiles,
-    add: queueFiles,
-    remove: removeFiles,
-    onPaste: handlePaste,
-    assetIds: uploadedAssetIds,
-    ready: attachmentsReady,
-  } = useAttachments(draftId);
-  const [dragActive, setDragActive] = useState(false);
-  const dragDepthRef = useRef(0);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const files = useAttachments(draftId);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const streamRef = useRef<HTMLDivElement | null>(null);
 
@@ -269,14 +239,6 @@ export function ChatPage() {
     );
   }, [diffSummaryQ.data?.files]);
 
-  const tierOf = ({ tier }: Choice) => tier || (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
-  const selectedTierId = tierOf(choice);
-  const tierDirty = !!activeId && !!sess && !!choice.tier;
-  // What an open conversation runs on. A tier picked for it takes the place of all that.
-  const runsOn = (s: SessionInfo) => ({ node: nodes.find((n) => n.ID === s.NodeID)?.Name, harness: s.Harness, model: s.Model, effort: s.Effort });
-  const running = activeId && sess && !tierDirty ? runsOn(sess) : undefined;
-  const cwd = choice.cwd ?? sess?.CWD ?? "";
-
   useEffect(() => {
     setForceNewOnDetached(false);
     setSentPerm(null);
@@ -286,18 +248,14 @@ export function ChatPage() {
     setMainTab("chat");
     setDiffTabOpen(false);
     setDiffTabDismissed(false);
-    setBypassDismissed(false);
-    setComposerExpanded(false);
     setExpandedGroups({});
     setErrMsg(null);
     setShowScrollDown(false);
-    setWriteIntent(false);
   }, [activeId]);
 
   const chosenPerm = statusQ.data && (statusQ.data.runtime_config?.default_permission ?? "auto");
   const currentPerm = activeId ? detailQ.data?.permission_mode : chosenPerm;
   const pickedPerm = choice.permission ?? sentPerm;
-  const permissionMode = pickedPerm ?? currentPerm;
   const permissionActual = pickedPerm ? null : detailQ.data?.permission_actual;
   // One sentence can have a tier of its own, and so can what Alex does by itself.
   const turnPerm = sess && ["starting", "running", "waiting_approval"].includes(sess.Status) && sess.PermissionMode !== currentPerm ? sess.PermissionMode : null;
@@ -334,7 +292,7 @@ export function ChatPage() {
   /** Words said before go back to where they were typed, below what is there now. */
   const fillIn = (text: string, attachments?: MessageAttachment[] | null) => {
     setDraft((typed) => [typed.trimEnd(), extractDeltaBlock(text).clean].filter(Boolean).join("\n"));
-    setPendingFiles((prev) => [...prev, ...(attachments ?? []).filter((a) => !prev.some((p) => p.assetId === a.id))
+    files.setItems((prev) => [...prev, ...(attachments ?? []).filter((a) => !prev.some((p) => p.assetId === a.id))
       .map((a) => ({ localId: a.id, assetId: a.id, uploading: false, file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
     inputRef.current?.focus();
   };
@@ -345,31 +303,6 @@ export function ChatPage() {
     const answered = asked.findIndex((m) => m.SenderType !== "user");
     const said = asked.slice(0, answered < 0 ? undefined : answered).reverse().filter((m) => !m.Recalled);
     fillIn(said.map((m) => m.Content).join("\n"), said.flatMap((m) => m.Attachments ?? []));
-  };
-
-  const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
-    if (!Array.from(e.dataTransfer.types).includes("Files")) return;
-    e.preventDefault();
-    dragDepthRef.current += 1;
-    setDragActive(true);
-  };
-  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
-    if (!Array.from(e.dataTransfer.types).includes("Files")) return;
-    e.preventDefault();
-  };
-  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
-    if (!Array.from(e.dataTransfer.types).includes("Files")) return;
-    e.preventDefault();
-    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
-    if (dragDepthRef.current === 0) setDragActive(false);
-  };
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    dragDepthRef.current = 0;
-    setDragActive(false);
-    if (e.dataTransfer.files?.length > 0) {
-      queueFiles(e.dataTransfer.files);
-    }
   };
 
   const detachMut = useMutation({
@@ -408,7 +341,6 @@ export function ChatPage() {
     if (apart || window.location.pathname !== (id === NEW ? "/c" : `/c/${id}`)) return;
     setErrMsg(null);
     setForceNewOnDetached(false);
-    setWriteIntent(false); // it goes for this one thing
     if (picked?.permission) {
       // Until the conversation has it, or the old one would show for a moment.
       setSentPerm(picked.permission);
@@ -434,9 +366,9 @@ export function ChatPage() {
       thread_id: id === NEW ? undefined : id,
       ...(now && !mine.tier
         // 换了执行器又没选设备：总台留在原设备，那里没有它才去别的设备找。
-        ? { ...goOn(runsOn(now), over, nodes, tiers.find((t) => t.id === tierOf(mine))), ...(over.harness && !over.node && { node: undefined }) }
+        ? { ...goOn(runsOn(now, nodes), over, nodes, tiers.find((t) => t.id === tierOf(mine, tiers))), ...(over.harness && !over.node && { node: undefined }) }
         : {
-            tier: await tierToSend(qc, tierOf(mine)),
+            tier: await tierToSend(qc, tierOf(mine, tiers)),
             node: over.node || undefined,
             harness: over.harness || undefined,
             model: over.model || undefined,
@@ -444,7 +376,7 @@ export function ChatPage() {
           }),
       cwd: (mine.cwd ?? now?.CWD ?? "").trim() || undefined,
       permission_mode: mine.permission,
-      write_intent: (!opened && writeIntent) || undefined,
+      write_intent: (!opened && mine.inCopy) || undefined,
       force_new_session: (!opened && forceNewOnDetached) || undefined,
     };
   };
@@ -498,17 +430,10 @@ export function ChatPage() {
   const isDetached = sess?.Status === "detached_external";
   const stopping = isDetached ? stopNote : undefined;
   const composerBlockedByDetach = isDetached && !forceNewOnDetached;
+  const shut = composerBlockedByDetach || threadUnavailable;
   const sessNodeName = sess
     ? (nodes.find((n) => n.ID === sess.NodeID)?.Name ?? sess.NodeID)
     : "";
-
-  // Where the owner wants to be asked, Antigravity hands over to somebody who does.
-  const stays = !tierDirty && !(permissionMode === "default" && sess?.Harness === "agy") && sess;
-  const usable = tiersIn(permissionMode, tiers);
-  const runs = whoRuns(nodes, usable, selectedTierId, {
-    harness: override.harness || (stays && sess.Harness) || "",
-    node: override.node || (stays && sess.NodeID) || "",
-  });
 
   const allTraceRuns = useMemo(() => {
     const runs = new Map((detailQ.data?.tool_runs ?? []).map((r) => [r.id, r]));
@@ -562,23 +487,14 @@ export function ChatPage() {
     seen.observe(yes);
     return () => seen.disconnect();
   }, [firstAsked]);
-  const willHandoff = tierDirty || !!running && ([["node", running.node], ["harness", running.harness], ["model", running.model], ["effort", running.effort]] as const)
-    .some(([k, now]) => override[k] && override[k] !== (now || "default"));
-
   const workStatus = useWorkStatus().data;
   const headerTitle = activeId
     ? (detailQ.data?.thread ? threadActivity(detailQ.data.thread, workStatus).title : t`对话`)
     : t`新对话`;
 
-  const wrong = errMsg ?? (lost.box && notSent(lost.box));
-  const canSend =
-    !composerBlockedByDetach &&
-    !threadUnavailable &&
-    attachmentsReady &&
-    (draft.trim().length > 0 || uploadedAssetIds.length > 0);
   /** What is in the box, what a button says for the owner, or once more what did not arrive. */
   const send = (what?: string | Sent) => {
-    if (typeof what === "string" ? readSent(draftId).some(isGoing) : !what && !canSend) return;
+    if (typeof what === "string" ? readSent(draftId).some(isGoing) : !what && shut) return;
     const it = typeof what === "string" ? sentence(what) : (what ?? take(draftId));
     if (!it) return;
     setErrMsg(null);
@@ -592,9 +508,6 @@ export function ChatPage() {
       },
     });
   };
-
-  const trackPopOpen = (open: boolean) =>
-    setPopoverOpenCount((c) => Math.max(0, c + (open ? 1 : -1)));
 
   const handleOpenDiff = useCallback((path?: string) => {
     setPaneFilePath(path);
@@ -764,24 +677,7 @@ export function ChatPage() {
   };
 
   return (
-    <div
-      className="relative flex min-h-0 flex-1"
-      onDragEnter={handleDragEnter}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
-    >
-      {/* Drag-and-drop full-pane overlay */}
-      {dragActive && (
-        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[var(--surface)]/80 backdrop-blur-[2px]">
-          <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--card)] px-8 py-6 text-[var(--ink)]">
-            <Upload className="size-6 text-[var(--ink-2)]" strokeWidth={1.75} />
-            <div className="text-[14px] font-medium">{t`松开就加进来`}</div>
-            <div className="text-[12px] text-[var(--ink-3)]">{t`什么文件都行，单个不超过 32 MB`}</div>
-          </div>
-        </div>
-      )}
-
+    <DropFiles onFiles={files.add} className="relative flex min-h-0 flex-1">
       {/* Level-2 Quiet Codex Thread Rail (260px, desktop >=1024px) */}
       {wide && (
         <aside className="flex w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-l2)]">
@@ -1140,236 +1036,83 @@ export function ChatPage() {
         </>
         )}
 
-        {/* Codex Floating Composer Dock (INNER controls + OUTER 11px quiet status bar) */}
         {detailQ.data?.read_only ? (
           <p role="note" data-read-only className="m-0 shrink-0 border-t border-[var(--hairline)] bg-[var(--surface)] px-5 py-3 text-center text-[12.5px] text-[var(--ink-2)]">{detailQ.data.read_only}</p>
         ) : (
-        <div className="shrink-0 bg-[var(--surface)] px-5 pb-3 pt-1.5 max-md:border-t max-md:border-[var(--hairline)] max-md:px-3 max-md:pb-2.5">
-          <div className="mx-auto flex max-w-[740px] flex-col gap-1.5">
-            {/* Where it is the tier from before, it has been said when that was chosen. */}
-            {pickedPerm === "bypass" && currentPerm !== "bypass" && !bypassDismissed && popoverOpenCount === 0 && (
-              <BypassRiskBanner
-                once={!activeId}
-                onReset={() => choose({ permission: undefined })}
-                onDismiss={() => setBypassDismissed(true)}
-              />
-            )}
-            {turnPerm && currentPerm && (
-              <p role="status" data-turn-perm className="m-0 px-1 text-[12px] leading-snug text-[var(--ink-2)]">
-                {t`这一轮是「${tierName(turnPerm)}」，这条对话是「${tierName(currentPerm)}」`}
-              </p>
-            )}
-            {permissionActual && (
-              <div role="status" data-perm-note className="flex items-start gap-1.5 px-1 text-[12px] leading-snug text-[var(--ink-2)]">
-                <AlertTriangle className="mt-[2px] size-3.5 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
-                <span className="min-w-0">{permissionActual.note}</span>
-              </div>
-            )}
-
-            {sess && detailQ.data?.copies?.map((copy) => (
-              <CopyNotice
-                key={copy.worktree_path}
-                copy={copy}
-                now={copy.session_id === sess.ID}
-                busy={canStop}
-                onLook={(confirm) => {
-                  handleOpenDiff();
-                  setPaneConfirm(confirm);
-                  setPaneCopy(copy.session_id === sess.ID ? null : copy);
-                }}
-              />
-            ))}
-
-            <Unheard lost={lost.others} slowly again={composerBlockedByDetach ? undefined : send} />
-            <div
-              className="alex-composer-card flex flex-col gap-2 rounded-[14px] bg-[var(--card)] px-3 pb-2 pt-2.5"
-              data-bypass={permissionMode === "bypass" ? "true" : undefined}
-            >
-              {jump?.offer && jump.offer.harness !== runs.harness && (
-                <OfferedExecutor
-                  harness={jump.offer.harness}
-                  onTake={() => {
-                    const { harness, said } = jump.offer!;
-                    choose({ harness, model: "", effort: "" });
-                    setDraft((typed) => typed || said);
-                    navigate(`/c/${activeId}`, { replace: true, state: null });
-                  }}
-                  onDrop={() => navigate(`/c/${activeId}`, { replace: true, state: null })}
-                />
-              )}
-
-              {willHandoff && (
-                <div className="rounded-md bg-[var(--fill)] px-2.5 py-1 text-[11.5px] text-[var(--ink-2)]">{t`配置已变更，发送后将开启新会话并继承工作状态`}</div>
-              )}
-
-              <PendingAttachmentChips items={pendingFiles} onRemove={(it) => removeFiles([it])} />
-
-              <div className="flex items-start gap-1.5">
-                <div className="min-w-0 flex-1">
-                  <TextArea
-                    ref={inputRef}
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onPaste={handlePaste}
-                    disabled={composerBlockedByDetach || threadUnavailable}
-                    placeholder={
-                      noOnlineNodes && !canStop
-                        ? t`设备没连上，话照样写，连上就发…`
-                        : composerBlockedByDetach
-                          ? t`先点「交还给 Alex」，再在这里说`
-                          : canStop && !turnOn
-                            ? t`接着说，不用等这些做完…`
-                          : canStop
-                            ? asked.length > 0
-                              ? detailQ.data?.hears_now
-                                ? t`它在等你批准，改了主意就直接说…`
-                                : t`它在等你批准，现在说的要等你点过以后才送到…`
-                              : detailQ.data?.hears_now
-                                ? t`接着说，它马上就能听到…`
-                                : t`接着说，等它做完这一轮就交给它…`
-                            : activeId
-                              ? t`继续对话，或拖入/粘贴图片与文件…`
-                              : t`描述任务，或拖入/粘贴图片与文件…`
-                    }
-                    minRows={composerExpanded ? 5 : 1}
-                    maxRows={composerExpanded ? 12 : 5}
-                    onKeyDown={sendOnEnter(() => send())}
-                  />
-                </div>
-                <Tooltip content={composerExpanded ? t`收起输入框高度` : t`展开输入框高度`} side="left">
-                  <button
-                    type="button"
-                    aria-label={composerExpanded ? t`收起输入框高度` : t`展开输入框高度`}
-                    onClick={() => setComposerExpanded((v) => !v)}
-                    className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)]"
-                  >
-                    {composerExpanded ? (
-                      <Minimize2 className="size-3.5" strokeWidth={1.75} />
-                    ) : (
-                      <Maximize2 className="size-3.5" strokeWidth={1.75} />
-                    )}
-                  </button>
-                </Tooltip>
-              </div>
-
-              <div className="flex flex-nowrap items-end justify-between gap-2">
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    className="hidden"
-                    onChange={(e) => {
-                      if (e.target.files) queueFiles(e.target.files);
-                      e.target.value = "";
-                    }}
-                  />
-                  <Tooltip content={t`添加附件（支持拖拽与粘贴截图）`} side="top">
-                    <button
-                      type="button"
-                      disabled={composerBlockedByDetach || threadUnavailable}
-                      onClick={() => fileInputRef.current?.click()}
-                      aria-label={t`添加附件`}
-                      className="inline-flex size-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--ink-2)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)] disabled:opacity-45"
-                    >
-                      <Plus className="size-4" strokeWidth={1.75} />
-                    </button>
-                  </Tooltip>
-
-                  <ModelNodePopover
-                    tiers={usable}
-                    nodes={nodes}
-                    selectedTierId={selectedTierId}
-                    onTierChange={(tier) => choose({ tier })}
-                    override={override}
-                    onOverrideChange={choose}
-                    now={stays ? running : undefined}
-                    onOpenChange={trackPopOpen}
-                  />
-
-                  <PermissionModePicker
-                    value={permissionMode}
-                    actual={permissionActual}
-                    onChange={(next) => {
-                      choose({ permission: activeId && next === currentPerm ? undefined : next });
-                      setBypassDismissed(false);
-                    }}
-                    runs={runs}
-                    scope={activeId ? t`只改这条对话，发出下一句时生效。选得更宽，它的目标和还没到点的等待也一起放宽` : t`新对话以后都用它，「完全放开」只管第一句`}
-                    popoverSide="top"
-                    onOpenChange={trackPopOpen}
-                  />
-                  <SendHint />
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <ContextUsageRing
-                    usage={sessionUsage}
-                    onNavigateTelemetry={() => navigate("/telemetry")}
-                    onOpenChange={trackPopOpen}
-                  />
-
-                  {canStop && (
-                    <button
-                      type="button"
-                      aria-label={t`停止执行`}
-                      disabled={!!stopNote}
-                      onClick={() => interruptMut.mutate(activeId!)}
-                      className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] transition-transform hover:opacity-90 active:scale-95 disabled:opacity-35"
-                    >
-                      <Square className="size-3" strokeWidth={1.75} fill="currentColor" />
-                    </button>
-                  )}
-                  {(!canStop || draft.trim() || uploadedAssetIds.length > 0) && (
-                    <button
-                      type="button"
-                      aria-label={t`发送消息`}
-                      disabled={!canSend}
-                      onClick={() => send()}
-                      className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] transition-transform hover:opacity-90 active:scale-95 disabled:opacity-35"
-                    >
-                      <ArrowUp className="size-4" strokeWidth={1.75} />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {stopNote && !stopping && <div role="status" className="text-[12px] text-[var(--ink-2)]">{stopNote}</div>}
-              {wrong && <div role="alert" className="text-[12px] text-[var(--danger-fg)]">{wrong}</div>}
-            </div>
-
-            {/* Quiet 11px OUTER Status Bar */}
-            <div
-              data-composer-meta
-              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-[11px] text-[var(--ink-3)]"
-            >
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-                {(sessNodeName || override.node) && (
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                    <Monitor className="size-3 shrink-0" strokeWidth={1.75} />
-                    <span>{sessNodeName || override.node}</span>
-                  </span>
+          <Composer
+            id={draftId}
+            inputRef={inputRef}
+            onSend={send}
+            shut={shut}
+            stuck={composerBlockedByDetach}
+            session={sess}
+            sessionNode={sessNodeName}
+            workDir={detailQ.data?.work_dir}
+            inCopy={inCopy}
+            offer={jump?.offer}
+            onOfferDone={() => navigate(`/c/${activeId}`, { replace: true, state: null })}
+            permission={{
+              usual: currentPerm,
+              sent: sentPerm,
+              actual: detailQ.data?.permission_actual,
+              same: !!activeId,
+              once: !activeId,
+              scope: activeId ? t`只改这条对话，发出下一句时生效。选得更宽，它的目标和还没到点的等待也一起放宽` : t`新对话以后都用它，「完全放开」只管第一句`,
+            }}
+            placeholder={
+              noOnlineNodes && !canStop
+                ? t`设备没连上，话照样写，连上就发…`
+                : composerBlockedByDetach
+                  ? t`先点「交还给 Alex」，再在这里说`
+                  : canStop && !turnOn
+                    ? t`接着说，不用等这些做完…`
+                  : canStop
+                    ? asked.length > 0
+                      ? detailQ.data?.hears_now
+                        ? t`它在等你批准，改了主意就直接说…`
+                        : t`它在等你批准，现在说的要等你点过以后才送到…`
+                      : detailQ.data?.hears_now
+                        ? t`接着说，它马上就能听到…`
+                        : t`接着说，等它做完这一轮就交给它…`
+                    : activeId
+                      ? t`继续对话，或拖入/粘贴图片与文件…`
+                      : t`描述任务，或拖入/粘贴图片与文件…`
+            }
+            stop={canStop ? { settling: !!stopNote, onStop: () => interruptMut.mutate(activeId!) } : undefined}
+            above={
+              <>
+                {turnPerm && currentPerm && (
+                  <p role="status" data-turn-perm className="m-0 px-1 text-[12px] leading-snug text-[var(--ink-2)]">
+                    {t`这一轮是「${tierName(turnPerm)}」，这条对话是「${tierName(currentPerm)}」`}
+                  </p>
                 )}
-                <WorkdirPicker
-                  cwd={cwd}
-                  workDir={cwd === "." ? detailQ.data?.work_dir : ""}
-                  onCwdChange={(next, device) => choose({
-                    cwd: next,
-                    // The directory brings its device along, and takes it away again.
-                    ...(!sess && (device ? { node: device, cwdNode: device } : !next && override.node === choice.cwdNode && { node: "", cwdNode: "" })),
-                  })}
-                  writeIntent={writeIntent}
-                  onWriteIntentChange={setWriteIntent}
-                  nodeName={sessNodeName || override.node}
-                  settled={!!sess}
-                  inCopy={inCopy && choice.cwd === undefined}
-                  popoverSide="top"
-                  compact
-                  onOpenChange={trackPopOpen}
-                />
-              </div>
+                {permissionActual && (
+                  <div role="status" data-perm-note className="flex items-start gap-1.5 px-1 text-[12px] leading-snug text-[var(--ink-2)]">
+                    <AlertTriangle className="mt-[2px] size-3.5 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
+                    <span className="min-w-0">{permissionActual.note}</span>
+                  </div>
+                )}
 
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                {sess && detailQ.data?.copies?.map((copy) => (
+                  <CopyNotice
+                    key={copy.worktree_path}
+                    copy={copy}
+                    now={copy.session_id === sess.ID}
+                    busy={canStop}
+                    onLook={(confirm) => {
+                      handleOpenDiff();
+                      setPaneConfirm(confirm);
+                      setPaneCopy(copy.session_id === sess.ID ? null : copy);
+                    }}
+                  />
+                ))}
+              </>
+            }
+            gauge={(onOpenChange) => <ContextUsageRing usage={sessionUsage} onNavigateTelemetry={() => navigate("/telemetry")} onOpenChange={onOpenChange} />}
+            note={stopNote && !stopping && <div role="status" className="text-[12px] text-[var(--ink-2)]">{stopNote}</div>}
+            problem={errMsg}
+            foot={
+              <>
                 {sessionUsage && sessionUsage.turns > 0 && (
                   <button
                     type="button"
@@ -1399,10 +1142,9 @@ export function ChatPage() {
                     <span>{t`终端接管`}</span>
                   </button>
                 )}
-              </div>
-            </div>
-          </div>
-        </div>
+              </>
+            }
+          />
         )}
         </>
         )}
@@ -1429,6 +1171,6 @@ export function ChatPage() {
         initialFilePath={paneFilePath}
         initialConfirm={paneConfirm}
       />
-    </div>
+    </DropFiles>
   );
 }

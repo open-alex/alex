@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useMemo } from "react";
-import type { ComposerOverride } from "@/components/TierComposerBar";
-import type { ModelTier, NodeInfo, PermissionMode } from "@/api/client";
+import type { ModelTier, NodeInfo, PermissionMode, SessionInfo } from "@/api/client";
 import { effortsForSelection, resolveCatalog } from "@/components/models/modelUtils";
 import { CHOICE, lasting, readChoice, useTextDraft, writeChoice } from "./composer";
+
+/** 不照档位来的那几项，空着就是照档位。 */
+export interface ComposerOverride {
+  node: string;
+  harness: string;
+  model: string;
+  effort: string;
+}
+
+export const EMPTY_OVERRIDE: ComposerOverride = { node: "", harness: "", model: "", effort: "" };
+
+export const hasComposerOverride = (o: ComposerOverride) => Boolean(o.node || o.harness || o.model || o.effort);
 
 /** 本人在一个输入框旁边亲手选过的项。没动过的不在里面，默认的不算选过。 */
 export interface Choice extends Partial<ComposerOverride> {
@@ -11,6 +22,8 @@ export interface Choice extends Partial<ComposerOverride> {
   cwd?: string;
   /** 跟着目录一起选上的设备，清掉目录时一起清掉。 */
   cwdNode?: string;
+  /** 在副本里改，看过再放回去。 */
+  inCopy?: boolean;
   /** 首页：不让 Alex 判断这句归哪件事，直接新开一条。 */
   direct?: boolean;
 }
@@ -41,8 +54,13 @@ export function useChoice(id: string) {
   return { choice, choose, override };
 }
 
+/** 没选就是默认的那一档。 */
+export const tierOf = ({ tier }: Choice, tiers: ModelTier[]) => tier || (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
+
 /** 一条对话现在用的是什么。 */
 export type Running = { node?: string; harness: string; model?: string; effort?: string };
+
+export const runsOn = (s: SessionInfo, nodes: NodeInfo[]): Running => ({ node: nodes.find((n) => n.ID === s.NodeID)?.Name, harness: s.Harness, model: s.Model, effort: s.Effort });
 
 /** 接着一条对话说：没动过的项沿用它现在用的。换了执行器，模型和强度用档位里给它定的，没定就是它自己的默认。新的模型没有的强度也用默认。 */
 export function goOn(now: Running, o: ComposerOverride, nodes: NodeInfo[], tier?: ModelTier) {

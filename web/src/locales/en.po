@@ -176,7 +176,6 @@ msgstr "{0} · group “{1}”"
 
 #. placeholder {0}: tier.name
 #: src/components/chat/ModelNodePopover.tsx
-#: src/components/TierComposerBar.tsx
 #: src/pages/AutomationsPage.tsx
 msgid "{0} · 默认"
 msgstr "{0} · default"
@@ -870,7 +869,6 @@ msgid "Claude 或 Codex"
 msgstr "Claude or Codex"
 
 #: src/components/models/modelUtils.ts
-#: src/components/TierComposerBar.tsx
 #: src/pages/ModelsPage.tsx
 msgid "CLI 默认"
 msgstr "CLI default"
@@ -1452,7 +1450,7 @@ msgstr "Hand back to Alex"
 msgid "人格"
 msgstr "Persona"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/DropFiles.tsx
 msgid "什么文件都行，单个不超过 32 MB"
 msgstr "Any kind of file, up to 32 MB each"
 
@@ -1483,10 +1481,6 @@ msgstr "Found only, not authorized to run"
 #: src/pages/ProjectRepositories.tsx
 msgid "仅向现有项目追加资料关联。"
 msgstr "Only adds reference links to the existing project."
-
-#: src/components/TierComposerBar.tsx
-msgid "仅影响本条/本会话"
-msgstr "Applies to this message or session only"
 
 #: src/api/webAccess.ts
 msgid "仅支持当前实例的接口。"
@@ -2222,7 +2216,7 @@ msgstr "Stop it"
 msgid "停止"
 msgstr "Stop"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/Composer.tsx
 msgid "停止执行"
 msgstr "Stop run"
 
@@ -3032,10 +3026,6 @@ msgstr "Beijing time"
 msgid "单位"
 msgstr "Unit"
 
-#: src/components/TierComposerBar.tsx
-msgid "单次覆盖"
-msgstr "One-time override"
-
 #: src/components/telemetry/Breakdown.tsx
 msgid "占比"
 msgstr "Share"
@@ -3176,7 +3166,7 @@ msgstr "Send"
 msgid "发送测试消息"
 msgstr "Send test message"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/Composer.tsx
 msgid "发送消息"
 msgstr "Send message"
 
@@ -4309,7 +4299,7 @@ msgstr "{0, plural, one {Show {0} more model} other {Show {0} more models}}"
 msgid "展开完整结果"
 msgstr "Show the full result"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/Composer.tsx
 msgid "展开输入框高度"
 msgstr "Make the input taller"
 
@@ -5088,10 +5078,6 @@ msgstr "This Hub hasn’t built a prebuilt package for <0>{platform}</0> (built:
 msgid "当前 Hub 未检测到可用的预编译发布包（{0}），可按以下任一方式安装："
 msgstr "This Hub found no usable prebuilt release packages ({0}). You can install in any of these ways:"
 
-#: src/components/TierComposerBar.tsx
-msgid "当前: {effectiveNode}"
-msgstr "Current: {effectiveNode}"
-
 #: src/api/webAccess.ts
 msgid "当前为远端只读，登录后请重新操作。"
 msgstr "Read-only on the remote side. Sign in and try again."
@@ -5505,7 +5491,6 @@ msgstr "Runs on"
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/telemetry/Breakdown.tsx
-#: src/components/TierComposerBar.tsx
 #: src/pages/NodesPage.tsx
 msgid "执行器"
 msgstr "Executor"
@@ -5979,7 +5964,6 @@ msgid "推理强度"
 msgstr "Effort"
 
 #: src/components/models/TierSheet.tsx
-#: src/components/TierComposerBar.tsx
 msgid "推理强度 (Effort)"
 msgstr "Effort"
 
@@ -6222,7 +6206,7 @@ msgstr "Hide the earlier ones"
 msgid "收起结果"
 msgstr "Hide result"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/Composer.tsx
 msgid "收起输入框高度"
 msgstr "Make the input shorter"
 
@@ -7096,7 +7080,7 @@ msgstr "Extra high"
 msgid "极高 (xhigh)"
 msgstr "Extra high (xhigh)"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/DropFiles.tsx
 msgid "松开就加进来"
 msgstr "Drop to add"
 
@@ -7342,7 +7326,6 @@ msgstr "Overview"
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/ModelPicker.tsx
 #: src/components/telemetry/Breakdown.tsx
-#: src/components/TierComposerBar.tsx
 msgid "模型"
 msgstr "Model"
 
@@ -8164,11 +8147,11 @@ msgstr "Add fallback"
 msgid "添加目录"
 msgstr "Add directory"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/Composer.tsx
 msgid "添加附件"
 msgstr "Add attachment"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/Composer.tsx
 msgid "添加附件（支持拖拽与粘贴截图）"
 msgstr "Add attachment (drag and drop or paste a screenshot)"
 
@@ -8239,10 +8222,6 @@ msgstr "Choose “Check now” to look, and what it finds is listed here."
 #: src/components/Meet.tsx
 msgid "点一下文字就能改，不要的去掉，以后不再提。你点了保存才会写进个人档案。"
 msgstr "Click a line to edit it. What you leave out will not be brought up again. Nothing goes into your profile until you save."
-
-#: src/components/TierComposerBar.tsx
-msgid "点击为当前消息做单次覆盖（不改动全局档位）"
-msgstr "Click to override for the current message only (global tier is unchanged)"
 
 #: src/pages/ModelsPage.tsx
 msgid "点击任意档位配置名称、是否设为默认、以及有序的主选 / 备用候选链。"
@@ -9284,7 +9263,6 @@ msgstr "Redacted diagnostic snapshot (no token / credentials)"
 
 #: src/components/chat/ModelNodePopover.tsx
 #: src/components/models/modelUtils.ts
-#: src/components/TierComposerBar.tsx
 #: src/lib/permission.ts
 msgid "自动"
 msgstr "Auto"
@@ -9441,22 +9419,15 @@ msgstr "May I read your past conversations with coding tools?"
 msgid "要你批准、确认或决定的事"
 msgstr "What needs your approval, OK or decision"
 
-#: src/components/TierComposerBar.tsx
-msgid "覆盖"
-msgstr "Override"
-
 #: src/components/chat/ModelNodePopover.tsx
-#: src/components/TierComposerBar.tsx
 msgid "覆盖执行器"
 msgstr "Override executor"
 
 #: src/components/chat/ModelNodePopover.tsx
-#: src/components/TierComposerBar.tsx
 msgid "覆盖推理强度"
 msgstr "Override effort"
 
 #: src/components/chat/ModelNodePopover.tsx
-#: src/components/TierComposerBar.tsx
 msgid "覆盖设备"
 msgstr "Override device"
 
@@ -9501,7 +9472,6 @@ msgstr "Make default tier"
 #: src/components/chat/ModelNodePopover.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/telemetry/Breakdown.tsx
-#: src/components/TierComposerBar.tsx
 #: src/pages/ModelsPage.tsx
 #: src/pages/NodesPage.tsx
 msgid "设备"
@@ -9915,17 +9885,8 @@ msgid "跟随 CLI 默认{0}"
 msgstr "Follow CLI default{0}"
 
 #: src/components/chat/ModelNodePopover.tsx
-#: src/components/TierComposerBar.tsx
 msgid "跟随档位"
 msgstr "Follow tier"
-
-#: src/components/TierComposerBar.tsx
-msgid "跟随档位/CLI 默认"
-msgstr "Follow tier/CLI default"
-
-#: src/components/TierComposerBar.tsx
-msgid "跟随档位默认"
-msgstr "Follow tier default"
 
 #: src/pages/AppearanceCard.tsx
 msgid "跟随系统"
@@ -10652,10 +10613,6 @@ msgstr "Choose file"
 msgid "选择档位"
 msgstr "Choose tier"
 
-#: src/components/TierComposerBar.tsx
-msgid "选择模型档位"
-msgstr "Choose model tier"
-
 #: src/pages/ProjectsPage.tsx
 msgid "选择独立事项"
 msgstr "Choose a standalone mission"
@@ -10741,7 +10698,7 @@ msgstr "Pair device · {0}"
 msgid "配置多层模型与执行器"
 msgstr "Set up model tiers and executors"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/Composer.tsx
 msgid "配置已变更，发送后将开启新会话并继承工作状态"
 msgstr "Settings changed. Sending will start a new session that carries over the working state"
 
@@ -10819,10 +10776,6 @@ msgstr "Rebind"
 #: src/components/chat/ModelNodePopover.tsx
 msgid "重置"
 msgstr "Reset"
-
-#: src/components/TierComposerBar.tsx
-msgid "重置为档位默认"
-msgstr "Reset to tier default"
 
 #: src/components/chat/ThreadListRail.tsx
 #: src/components/telemetry/BudgetCard.tsx
@@ -11122,7 +11075,6 @@ msgstr "Advanced: connection mode"
 #: src/components/models/ModelPicker.tsx
 #: src/components/models/modelUtils.ts
 #: src/components/models/TierSheet.tsx
-#: src/components/TierComposerBar.tsx
 #: src/pages/ModelsPage.tsx
 msgid "默认"
 msgstr "Default"

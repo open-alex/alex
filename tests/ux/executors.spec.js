@@ -226,15 +226,18 @@ function flows(entry, width) {
     });
 
     test(name("首页选好的执行器，去别的页看一眼再回来也还在"), async ({ page }) => {
-      const home = page.locator("[data-override-trigger]");
       await page.goto("/");
-      await home.click();
-      await pick(page, "覆盖执行器", /^Fake/);
+      await picker(page).click();
+      await pick(page, "覆盖执行器", "Fake");
       await page.keyboard.press("Escape");
       await go(page, "/nodes");
       await go(page, "/");
-      await expect(home).toContainText("覆盖");
-      await expect(home).toContainText("Fake");
+      await expect(picker(page)).toHaveAttribute("title", /执行器：Fake/);
+      await expect(picker(page)).toContainText("Fake");
+      const sent = page.waitForRequest((r) => /\/intake\/send$/.test(r.url()));
+      await box(page).fill("换它来写");
+      await button(page, "发送").click();
+      expect((await sent).postDataJSON().harness).toBe("fake");
     });
 
     test(name("完全放开离开就退回默认，写好的话和别的选择还在"), async ({ page }) => {

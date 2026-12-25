@@ -16,8 +16,7 @@ import {
   resolveHarness,
 } from "@/components/models/modelUtils";
 import { ModelPicker } from "@/components/models/ModelPicker";
-import { goOn, type Running } from "@/lib/choice";
-import { EMPTY_OVERRIDE, hasComposerOverride, type ComposerOverride } from "@/components/TierComposerBar";
+import { EMPTY_OVERRIDE, goOn, hasComposerOverride, type ComposerOverride, type Running } from "@/lib/choice";
 
 interface Props {
   tiers: ModelTier[];
