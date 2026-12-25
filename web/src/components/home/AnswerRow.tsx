@@ -6,8 +6,9 @@ import { api, type TimelineRow } from "@/api/client";
 import { TurnOf } from "@/components/chat/DeviceFile";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Files } from "@/components/home/Bubble";
+import { Failed } from "@/components/home/Failed";
 import { Changed, lasted, Ran } from "@/components/home/Ran";
-import { Asked, Reply, useStepsOpen } from "@/components/home/Reply";
+import { Asked, Reply, Trig, useStepsOpen } from "@/components/home/Reply";
 import { Steps } from "@/components/home/Steps";
 import { Words } from "@/components/home/Words";
 import { Fold, Spin } from "@/components/look/Fold";
@@ -65,7 +66,7 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
       of={full ? "full" : "short"}
       over={told ? (
         <div className="companion-msg-overline hm-over">
-          <span className="hm-trig"><Icon name={kind === "news" ? "clock" : "check"} className="xs" />{kind === "news" ? t`定时` : t`办好了`}</span>
+          <Trig news={kind === "news"} />
           <button type="button" className="hm-to hm-soft" title={t`打开《${thread.title}》`} onClick={() => navigate(`/c/${thread.id}?reply=${encodeURIComponent(row.id)}`)}><span className="ell">{thread.title}</span></button>
         </div>
       ) : !follows && <Asked row={row} onAsked={onAsked} />}
@@ -113,7 +114,6 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
 function Failure({ row, onGoOn }: { row: TimelineRow; onGoOn: (thread: string) => void }) {
   const qc = useQueryClient();
   const { why, next, detail, open } = row.stop ?? { why: t`没有写明原因`, next: "", detail: "" };
-  const [raw, setRaw] = useState(false);
   const away = useMutation({
     mutationFn: () => api.seen(row.open!),
     onSettled: () => {
@@ -121,25 +121,16 @@ function Failure({ row, onGoOn }: { row: TimelineRow; onGoOn: (thread: string) =
     },
   });
   return (
-    <section className="companion-failure-card" data-stopped data-tone={row.open ? undefined : "muted"} aria-label={t`没做完：${why}`}>
-      <div className="companion-failure-head">
-        <span className="companion-failure-ic"><Icon name="x" /></span>
-        <div className="companion-failure-copy">
-          <b>{t`没做完：${why}`}</b>
-          {next && <p>{next}</p>}
-          {open && <p>{detail}</p>}
-        </div>
-      </div>
-      {!open && detail && <Fold open={raw} part="raw"><pre className="companion-failure-raw">{detail}</pre></Fold>}
-      {(row.open || row.thread.mission_id || (!open && detail)) && (
-        <div className="companion-failure-acts">
+    <Failed data-stopped="" title={t`没做完：${why}`} next={next} raw={open ? undefined : detail} muted={!row.open}
+      acts={(row.open || row.thread.mission_id) && (
+        <>
           {row.open && <button type="button" className="btn sm primary" onClick={() => onGoOn(row.thread.id)}>{t`接着做`}</button>}
           {row.open && <button type="button" className="btn sm" disabled={away.isPending} onClick={() => away.mutate()}>{t`知道了`}</button>}
-          {!row.open && row.thread.mission_id && <Link href={`/missions/${row.thread.mission_id}`} data-to-mission className="btn sm">{t`事项详情`}</Link>}
-          {!open && detail && <button type="button" className="btn sm ghost hm-more" aria-expanded={raw} onClick={() => setRaw(!raw)}><span>{raw ? t`收起` : t`看原因`}</span></button>}
-        </div>
-      )}
-      {away.isError && <p role="alert" className="hm-note hm-bad">{away.error.message}</p>}
-    </section>
+          {!row.open && <Link href={`/missions/${row.thread.mission_id}`} data-to-mission className="btn sm">{t`事项详情`}</Link>}
+        </>
+      )}>
+      {open && <p>{detail}</p>}
+      {away.isError && <p role="alert" className="hm-bad">{away.error.message}</p>}
+    </Failed>
   );
 }

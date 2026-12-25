@@ -1,10 +1,10 @@
 import { t } from "@lingui/core/macro";
 import { WorkHeader } from "./WorkHeader";
 import { OwnerAsk } from "@/components/OwnerAsk";
-import { linkClass, OwnerList, OwnerReceipt, ProgressCard, StopCheck } from "@/components/OwnerList";
+import { linkClass, OwnerList, OwnerReceipt, ProgressCard } from "@/components/OwnerList";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
-import { useOwnerRows, type OwnerRows } from "@/lib/useOwnerRows";
+import { useOwnerRows } from "@/lib/useOwnerRows";
 import {
   missionDisplay,
   useWorkStatus as useProgress,
@@ -473,73 +473,6 @@ export function MissionWait({
           <Issue error={wait.error ?? list.error} />
         </div>
       </Dialog>
-    </div>
-  );
-}
-
-// Keep the pending decision next to the conversation it will affect.
-export function ThreadProgress({
-  id,
-  thread,
-}: {
-  id?: string;
-  thread?: string;
-}) {
-  const { data, dataUpdatedAt } = useProgress(!!id);
-  const owner = useOwnerRows(
-    data?.owner.filter((item) => item.mission_id === id && !!item.generation && !item.approval_id && (!item.thread_id || item.thread_id === thread)).slice(0, 1) ?? [],
-    dataUpdatedAt,
-  );
-  const active = data && [...data.doing, ...data.waiting].find((item) => item.mission_id === id);
-  // 安排下去的有了结果，“已安排”那句就过时了。
-  const going = !!active, { setReceipt } = owner;
-  useEffect(() => {
-    if (!going) setReceipt("");
-  }, [going, setReceipt]);
-  if (!data || !id) return null;
-  return (
-    <>
-      <ThreadState id={id} thread={thread} active={active} owner={owner} data={data} now={dataUpdatedAt} />
-      <OwnerAsk owner={owner} data={data} />
-    </>
-  );
-}
-
-function ThreadState({ id, thread, active, owner, data, now }: { id: string; thread?: string; active?: ProgressItem; owner: OwnerRows; data: ProgressSnapshot; now: number }) {
-  if (owner.rows.length || (owner.receipt && !active)) {
-    return (
-      <div role="region" aria-label={t`这件事等你决定`}>
-        <OwnerList owner={owner} data={data} now={now} />
-        <OwnerReceipt owner={owner} />
-      </div>
-    );
-  }
-  if (!active || (active.thread_id && active.thread_id !== thread)) return null;
-  const wait = waitForMission(data, id);
-  if (active.phase === "waiting" && wait?.state === "waiting") {
-    return (
-      <div className="min-w-0 rounded-xl border border-[var(--border)] px-3 py-2">
-        <WaitContext wait={wait} compact />
-        <Link className={linkClass} href="/progress?show=waiting">{t`查看进度`}{" "}<ChevronRight size={13} />
-        </Link>
-      </div>
-    );
-  }
-  return (
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] px-3 py-2">
-      <span className="min-w-0 flex-1 text-[12.5px] text-[var(--ink-2)] [overflow-wrap:anywhere]">
-        {owner.receipt || active.detail}
-      </span>
-      {data.can_answer && <StopCheck item={active} onReceipt={owner.setReceipt} />}
-      <Link
-        className={linkClass}
-        href={
-          active.phase === "waiting"
-            ? "/progress?show=waiting"
-            : "/progress?show=doing"
-        }
-      >{t`查看进度`}<ChevronRight size={13} />
-      </Link>
     </div>
   );
 }

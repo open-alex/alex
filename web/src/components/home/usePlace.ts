@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { reducedMotion } from "@/lib/motion";
-import { left, type Block, type Place } from "./left";
+import type { Block, Place } from "./left";
 
 const NEAR = 100;
 const GLIDE = 320;
@@ -23,18 +23,19 @@ const find = (row: Element, { text, nth }: Block) => [...blocksOf(row)].filter((
 /**
  * 正在看的那一段不动：上面接上更早的、下面来了新的、哪一行变高了、正在写的换成了回答，都留在原处。
  * 停在最下面时跟着往下走；往上翻一点就不跟，这时下面还有东西就有按钮，点了或者翻回最下面再跟。
+ * keep 是从哪儿看起，走的时候也记在里面。
  */
-export function usePlace(onTop: () => void) {
+export function usePlace(onTop: () => void, keep: { follow: boolean; places: Place[] }) {
   const pane = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
-  const follow = useRef(left.follow);
+  const follow = useRef(keep.follow);
   const top = useRef(0);
   /** 上次看的时候这一块有多高。 */
   const tall = useRef(0);
   /** 上次看的时候这一块的上沿在屏幕上哪儿。上面多出一条提示把它往下推了，字还留在原处。 */
   const edge = useRef<number>(undefined);
   /** 眼前的几行各在哪儿。第一行没了，就照第二行对。 */
-  const places = useRef(left.places);
+  const places = useRef(keep.places);
   /** 刚点的那个收起按钮：上面的字收走以后，它还在手指底下。 */
   const pinned = useRef<{ at: Element; top: number; until: number }>(undefined);
   /** 正在写的换成了回答，读到的那一段还没画出来，画出来了再对上。 */
@@ -47,7 +48,7 @@ export function usePlace(onTop: () => void) {
   const hand = useRef(-Infinity);
   const below = useRef(false);
   const [more, setMore] = useState(false);
-  const [resting, setResting] = useState(left.follow);
+  const [resting, setResting] = useState(keep.follow);
   const [near, setNear] = useState(false);
   const [above, setAbove] = useState(false);
 
@@ -162,7 +163,7 @@ export function usePlace(onTop: () => void) {
       box?.removeEventListener("toggle", settle, true);
       for (const way of ways) box?.removeEventListener(way, moved);
       stop();
-      Object.assign(left, { follow: follow.current, places: places.current });
+      Object.assign(keep, { follow: follow.current, places: places.current });
     };
   }, [settle]);
 

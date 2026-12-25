@@ -1,89 +1,40 @@
 import { t } from "@lingui/core/macro";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { useLocation, useParams, useSearch } from "wouter";
+import { useHistoryState } from "wouter/use-browser-location";
+import { api, type CopyInfo, type MessageInfo, type PermissionMode } from "@/api/client";
+import { ExecutorLogo } from "@/components/brand/ProductLogo";
+import { extractDeltaBlock, withDecisions } from "@/components/chat/chatUtils";
+import { Composer, type Citable } from "@/components/chat/Composer";
+import { CopyNotice } from "@/components/chat/CopyNotice";
+import { useDrop } from "@/components/chat/DropFiles";
+import { Talk, type TalkHandle } from "@/components/chat/Talk";
+import { TalkTop } from "@/components/chat/TalkTop";
+import { ThreadListRail } from "@/components/chat/ThreadListRail";
+import { threadActivity } from "@/components/chat/threadActivity";
+import { useChatStream } from "@/components/chat/useChatStream";
+import { useSeen } from "@/components/chat/useSeen";
+import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
+import { Failed } from "@/components/home/Failed";
+import { Banner } from "@/components/home/HomeNotices";
+import { Landed, Sending } from "@/components/home/Sending";
+import { Side, Strip, useWork } from "@/components/home/Side";
+import { Stream, tint } from "@/components/home/Stream";
+import { usePlace } from "@/components/home/usePlace";
+import { Spin } from "@/components/look/Fold";
+import { Icon } from "@/components/look/Icon";
+import { Look, usePhone } from "@/components/look/Look";
+import { OwnerAsk } from "@/components/OwnerAsk";
+import { useAttachments } from "@/lib/attachments";
+import { goOn, overrideOf, runsOn, tierOf, useChoice, type Choice, type Offer, type Quoted } from "@/lib/choice";
+import { contents, isGoing, NEW, noDevice, readSent, send as handOver, sentence, setApart, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
+import { tierName } from "@/lib/permission";
+import { useFailure } from "@/lib/useFailure";
 import { useMedia } from "@/lib/useMedia";
 import { useWorkStatus } from "@/lib/workStatus";
-import { threadActivity } from "@/components/chat/threadActivity";
-import {ThreadProgress} from "./ProgressPage";
-import { AlexNews, useSeen } from "@/components/chat/AlexNews";
-import { ThreadMission } from "@/components/MissionActions";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  AlertCircle,
-  ArrowDown,
-  Ban,
-  Check,
-  FileDiff,
-  Menu,
-  MessagesSquare,
-  PanelRight,
-  Plus,
-  Square,
-  Stamp,
-  Terminal,
-  X,
-} from "lucide-react";
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useMemo,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { contents, isGoing, NEW, noDevice, readSent, send as handOver, sentence, setApart, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
-import { useAttachments } from "@/lib/attachments";
-import { goOn, overrideOf, runsOn, tierOf, useChoice, type Choice, type Offer } from "@/lib/choice";
-import { useFailure } from "@/lib/useFailure";
-import { Link, useLocation, useParams, useSearch } from "wouter";
-import { useHistoryState } from "wouter/use-browser-location";
-import {
-  api,
-  type CopyInfo,
-  type MessageAttachment,
-  type MessageInfo,
-  type PermissionMode,
-  type ToolRunSummary,
-} from "@/api/client";
-import { Badge } from "@/components/affect/badge-clean";
-import { Button } from "@/components/affect/button-clean";
-import { Card } from "@/components/affect/card-clean";
-import { IconButton } from "@/components/affect/icon-button-clean";
-import { Spinner } from "@/components/affect/spinner-clean";
-import { Tooltip } from "@/components/affect/tooltip-clean";
-import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import {
-  extractDeltaBlock,
-  harnessShortFromSender,
-  placeLooseRuns,
-  sanitizeDisplayText,
-  withDecisions,
-} from "@/components/chat/chatUtils";
-import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
-import { MoveMessage } from "@/components/chat/MoveMessage";
-import { MeetPanel } from "@/components/Meet";
-import { StoppedNotice } from "@/components/chat/StoppedNotice";
-import { WaitingMessage, WordsButton } from "@/components/chat/WaitingMessage";
-import { UserMessageBubble } from "@/components/chat/UserMessageBubble";
-import { CopyButton } from "@/components/chat/CopyButton";
-import { HandoverCard } from "@/components/chat/HandoverCard";
-import { scrollToMessage } from "@/components/chat/scrollToMessage";
-import { useChatStream } from "@/components/chat/useChatStream";
-import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
-import { MessageAttachments } from "@/components/chat/MediaAttachments";
-import { Composer } from "@/components/chat/Composer";
-import { DropFiles } from "@/components/chat/DropFiles";
-import { ContextUsageRing } from "@/components/chat/ContextUsageRing";
-import { isModelRefused, ModelRefused } from "@/components/chat/ModelRefused";
-import { StillAtWork } from "@/components/chat/StillAtWork";
-import { TurnOf } from "@/components/chat/DeviceFile";
-import { tierName } from "@/lib/permission";
-import { ThreadListRail } from "@/components/chat/ThreadListRail";
-import { ThreadApprovals } from "@/components/approvals/ThreadApprovals";
-import { CopyNotice } from "@/components/chat/CopyNotice";
-import { BrokenOff } from "@/components/chat/BrokenOff";
-import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
-import { formatTokens, workingHarnesses } from "@/components/models/modelUtils";
+
+const CITABLE = 6;
 
 export function ChatPage() {
   const { threadId } = useParams<{ threadId?: string }>();
@@ -106,15 +57,14 @@ export function ChatPage() {
   const [sentPerm, setSentPerm] = useState<PermissionMode | null>(null);
   const [forceNewOnDetached, setForceNewOnDetached] = useState(false);
   const [errMsg, setErrMsg] = useFailure();
-  const [showScrollDown, setShowScrollDown] = useState(false);
+  /** 送到了、对话里还没读到的那几句，先照样子留着，读到了再换下来，中间不空一下。 */
+  const [landed, setLanded] = useState<{ it: Sent; thread: string; at: number }[]>([]);
+  const [panel, setPanel] = useState(false);
+  const talk = useRef<TalkHandle>(null);
+  const phone = usePhone();
 
   const files = useAttachments(draftId);
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  const streamRef = useRef<HTMLDivElement | null>(null);
-
-  const followTail = useRef(true);
-  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
-  const toggleGroup = (id: string) => setExpandedGroups(prev => ({...prev, [id]: !prev[id]}));
+  const { over, handlers } = useDrop(files.add);
 
   const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
@@ -185,9 +135,7 @@ export function ChatPage() {
     setMainTab("chat");
     setDiffTabOpen(false);
     setDiffTabDismissed(false);
-    setExpandedGroups({});
     setErrMsg(null);
-    setShowScrollDown(false);
   }, [activeId]);
 
   const chosenPerm = statusQ.data && (statusQ.data.runtime_config?.default_permission ?? "auto");
@@ -204,34 +152,12 @@ export function ChatPage() {
     }
   }, [showsChanges, diffTabDismissed]);
 
-  // Track scroll position for floating scroll-to-bottom pill
-  const handleStreamScroll = useCallback(() => {
-    const el = streamRef.current;
-    if (!el) return;
-    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    followTail.current = distFromBottom <= 100;
-    setShowScrollDown(!followTail.current);
-  }, []);
-
-  const scrollToEnd = () => { if (streamRef.current) streamRef.current.scrollTop = streamRef.current.scrollHeight; };
-  const scrollToBottom = useCallback(() => {
-    const el = streamRef.current;
-    if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, []);
-
-  // Re-evaluate scroll button after messages load/resize
-  useEffect(() => {
-    const id = window.requestAnimationFrame(handleStreamScroll);
-    return () => window.cancelAnimationFrame(id);
-  }, [activeId, detailQ.data?.messages?.length, handleStreamScroll]);
-
   /** Words said before go back to where they were typed, below what is there now. */
-  const fillIn = (text: string, attachments?: MessageAttachment[] | null) => {
+  const fillIn = ({ Content: text, Attachments: attachments }: Pick<MessageInfo, "Content" | "Attachments">) => {
     setDraft((typed) => [typed.trimEnd(), extractDeltaBlock(text).clean].filter(Boolean).join("\n"));
     files.setItems((prev) => [...prev, ...(attachments ?? []).filter((a) => !prev.some((p) => p.assetId === a.id))
       .map((a) => ({ localId: a.id, assetId: a.id, uploading: false, file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
-    inputRef.current?.focus();
+    write();
   };
   /** So does all that a stopped turn was asked. */
   const putBack = (stopped: MessageInfo) => {
@@ -239,7 +165,7 @@ export function ChatPage() {
     const asked = before.slice(before.findIndex((m) => m.SenderType === "user"));
     const answered = asked.findIndex((m) => m.SenderType !== "user");
     const said = asked.slice(0, answered < 0 ? undefined : answered).reverse().filter((m) => !m.Recalled);
-    fillIn(said.map((m) => m.Content).join("\n"), said.flatMap((m) => m.Attachments ?? []));
+    fillIn({ Content: said.map((m) => m.Content).join("\n"), Attachments: said.flatMap((m) => m.Attachments ?? []) });
   };
 
   const detachMut = useMutation({
@@ -271,10 +197,13 @@ export function ChatPage() {
 
   const lost = useSent(draftId);
   const sending = lost.all.some(isGoing);
-  const arrived = ({ thread_id: thread, offer_harness: offered }: Arrived, id: string, { text, apart, picked }: Sent) => {
+  const arrived = ({ thread_id: thread, offer_harness: offered }: Arrived, id: string, it: Sent) => {
+    const { text, apart, picked } = it;
+    if (thread) setLanded((all) => [...all, { it, thread, at: Date.now() }]);
     const reread = qc.invalidateQueries({ queryKey: ["thread", thread] });
     void qc.invalidateQueries({ queryKey: ["threads"] });
     void qc.invalidateQueries({ queryKey: ["status"] });
+    void qc.invalidateQueries({ queryKey: ["timeline"] });
     if (apart || window.location.pathname !== (id === NEW ? "/c" : `/c/${id}`)) return;
     setErrMsg(null);
     setForceNewOnDetached(false);
@@ -283,9 +212,6 @@ export function ChatPage() {
       setSentPerm(picked.permission);
       void reread.then(() => setSentPerm(null));
     }
-    // Whoever reads further up and says something wants to see that it arrived. Nothing else pulls the page down.
-    followTail.current = true;
-    scrollToEnd();
     const offer: Offer | null = offered ? { harness: offered, said: text } : null;
     if (thread && (replyID || id !== thread)) navigate(`/c/${thread}`, { state: { offer } });
     else if (offer || jump?.offer) navigate(`/c/${thread}`, { replace: true, state: { offer } });
@@ -313,6 +239,7 @@ export function ChatPage() {
           }),
       cwd: (mine.cwd ?? now?.CWD ?? "").trim() || undefined,
       permission_mode: mine.permission,
+      quote: mine.quote?.id,
       write_intent: (!opened && mine.inCopy) || undefined,
       force_new_session: (!opened && forceNewOnDetached) || undefined,
     };
@@ -331,39 +258,13 @@ export function ChatPage() {
     interruptMut.isPending && interruptMut.variables === activeId
       ? t`正在停止。`
       : detailQ.data?.stop_note;
-  const where = detailQ.data?.where;
-  const held = where && where.state !== "running" ? where.text : "";
-
   const msgs = detailQ.data?.messages ?? [];
-  const coverage = detailQ.data?.coverage;
-  const lastMessage = msgs.at(-1);
-  // When a direct status reply already contains the current checklist, the card
-  // stays folded. It opens as soon as a result changes.
-  const coverageInReply = coverage && lastMessage?.SenderType === "assistant" &&
-    lastMessage.Content.endsWith(coverage.slice(coverage.indexOf("\n\n")));
-  const replyLoaded=!!replyID&&msgs.some(m=>m.ID===replyID);
-  const jump=useHistoryState<{words?:string[];offer?:Offer|null}|null>();
-  useEffect(()=>setMainTab("chat"),[replyID,jump]);
-  useEffect(()=>{
-    if(!replyLoaded||mainTab!=="chat")return;
-    const id=requestAnimationFrame(()=>{
-      const found=document.getElementById("reply-"+replyID);
-      if(found&&streamRef.current)scrollToMessage(streamRef.current,found,jump?.words??[]);
-    });
-    return ()=>cancelAnimationFrame(id);
-  },[replyLoaded,replyID,jump,mainTab]);
-  const {liveDraft, liveTools, activity} = useChatStream(activeId, detailQ.data, detailQ.dataUpdatedAt);
-  // The page stops before the latest message, so what is going on now has no place at its end.
+  const reading = !!replyID && msgs.some((m) => m.ID === replyID);
+  const jump = useHistoryState<{ words?: string[]; offer?: Offer | null } | null>();
+  useEffect(() => setMainTab("chat"), [replyID, jump]);
+  const live = useChatStream(activeId, detailQ.data, detailQ.dataUpdatedAt);
   const past = detailQ.data?.newer_messages;
-  const waiting = past ? [] : (detailQ.data?.followups ?? []);
   const asked = (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
-  const aprs = past ? [] : asked;
-  const isRunning = sess?.Status === "running" || detailQ.data?.thread.Status === "running";
-  const atWork = isRunning || !!held || sess?.Status === "waiting_approval";
-  // What the owner says, and what it says to that, can come in between while a step still runs.
-  const stillGoing = (steps: ToolRunSummary[]) => atWork && steps.some((r) => r.status === "running");
-  const isOrphan =
-    sess?.Status === "outcome_unknown" || detailQ.data?.thread.Status === "outcome_unknown";
   const isDetached = sess?.Status === "detached_external";
   const stopping = isDetached ? stopNote : undefined;
   const composerBlockedByDetach = isDetached && !forceNewOnDetached;
@@ -374,56 +275,10 @@ export function ChatPage() {
 
   const allTraceRuns = useMemo(() => {
     const runs = new Map((detailQ.data?.tool_runs ?? []).map((r) => [r.id, r]));
-    for (const [id, live] of Object.entries(liveTools)) {
-      if (!runs.get(id)?.message_id) runs.set(id, live);
-    }
+    for (const [id, run] of Object.entries(live.liveTools)) if (!runs.get(id)?.message_id) runs.set(id, run);
     return withDecisions([...runs.values()], detailQ.data?.approvals ?? []);
-  }, [detailQ.data, liveTools]);
+  }, [detailQ.data, live.liveTools]);
 
-  const { toolRunsByMsgId, unattachedRuns } = useMemo(() => {
-    const byMsg = new Map<string, ToolRunSummary[]>();
-    const loose: ToolRunSummary[] = [];
-    for (const run of allTraceRuns) {
-      if (run.message_id) {
-        const list = byMsg.get(run.message_id) ?? [];
-        list.push(run);
-        byMsg.set(run.message_id, list);
-      } else {
-        loose.push(run);
-      }
-    }
-    return { toolRunsByMsgId: byMsg, unattachedRuns: loose };
-  }, [allTraceRuns]);
-
-  const looseRuns = useMemo(
-    () => placeLooseRuns(unattachedRuns, msgs, detailQ.data?.older_messages),
-    [unattachedRuns, msgs, detailQ.data?.older_messages],
-  );
-
-  useLayoutEffect(() => {
-    followTail.current = !replyID;
-  }, [activeId, replyID]);
-  useLayoutEffect(() => {
-    const el = streamRef.current;
-    // 跟着正文往下滚，会把刚打开的选单一起带出屏幕。
-    if (!el || !followTail.current || replyID || el.querySelector(":popover-open:not([role=tooltip])")) return;
-    scrollToEnd();
-    el.querySelector("[data-meet=draft] h3")?.scrollIntoView({ block: "nearest" }); // 草稿从头看起
-  }, [activeId, replyID, msgs.length, waiting.length, liveDraft, looseRuns.tail.length, aprs.length, handover, mainTab]);
-
-  const toApproval = () => {
-    if (past) navigate("/c/" + activeId);
-    else streamRef.current?.querySelector("[data-approval-card]")?.scrollIntoView({ behavior: "smooth", block: "end" });
-  };
-  const firstAsked = mainTab === "chat" ? aprs[0]?.ID : undefined;
-  const [yesInSight, setYesInSight] = useState(true);
-  useEffect(() => {
-    const yes = streamRef.current?.querySelector("[data-approve]");
-    if (!firstAsked || !yes) return setYesInSight(true);
-    const seen = new IntersectionObserver((all) => setYesInSight(all.at(-1)!.isIntersecting), { root: streamRef.current, threshold: 0.9 });
-    seen.observe(yes);
-    return () => seen.disconnect();
-  }, [firstAsked]);
   const workStatus = useWorkStatus().data;
   const headerTitle = activeId
     ? (detailQ.data?.thread ? threadActivity(detailQ.data.thread, workStatus).title : t`对话`)
@@ -435,6 +290,10 @@ export function ChatPage() {
     const it = typeof what === "string" ? sentence(what) : (what ?? take(draftId));
     if (!it) return;
     setErrMsg(null);
+    // 引用只管这一句，跟着它走了；没送到会一起回来。
+    if (!what) choose({ quote: undefined });
+    // 他刚说的那句排在最后，不管正翻到哪儿都看得见。别的都不会把页面拉下去。
+    requestAnimationFrame(() => talk.current?.toEnd());
     void handOver(draftId, it, {
       arrived,
       // 有一轮在做时，总台会替本人把话留着。
@@ -458,9 +317,10 @@ export function ChatPage() {
   const handleNewChat = useCallback(() => {
     setErrMsg(null);
     setMobileRailOpen(false);
+    setMainTab("chat");
     setApart();
     if (threadId) navigate("/c");
-    requestAnimationFrame(() => inputRef.current?.focus());
+    requestAnimationFrame(write);
   }, [threadId, navigate]);
 
   const handleDetach = useCallback(
@@ -470,164 +330,54 @@ export function ChatPage() {
     [detachMut],
   );
 
-  // Before 2026-12-23 only the words told, and they were always Chinese.
-  const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
-    (m.SenderID === "hub-interrupted" || (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content)));
-  const lastBreak = isOrphan ? msgs.filter(tellsOfBreak).at(-1) : undefined;
   // Ends the turn that hears nothing and goes on from there. What was said meanwhile goes on by itself.
-  const askAgain = () => activeId && interruptMut.mutate(activeId, { onSuccess: () => { if (!waiting.length) send(t`继续`); } });
-  const brokenOff = (told?: MessageInfo) => (
-    <BrokenOff told={told} wrote={!!msgs.filter((m) => m.SenderType !== "system").at(-1)?.Unfinished}
-      onGoOn={sending || composerBlockedByDetach ? undefined : () => send(t`继续`)} onNew={handleNewChat} />
+  const askAgain = () => activeId && interruptMut.mutate(activeId, { onSuccess: () => { if (past || !detailQ.data?.followups?.length) send(t`继续`); } });
+
+  /** 右栏是同一份「现在」。别的事说「继续」，就在它那条里说，人不离开这儿。 */
+  const goOnIn = useCallback((thread_id: string) => {
+    void handOver("home", { ...sentence(t`继续`), picked: {} }, {
+      arrived: () => ["thread", "threads", "timeline", "progress", "status"].forEach((key) => void qc.invalidateQueries({ queryKey: [key] })),
+      away: noOnlineNodes ? () => noDevice(qc) : undefined,
+      post: async (_, it) => (external_msg_id) => api.sendChat({ ...contents(it), thread_id, external_msg_id }),
+    });
+  }, [qc, noOnlineNodes]);
+  const work = useWork(goOnIn);
+  // 旧的左栏和对话清单还占着地方，再放一栏中间就不剩什么了。它们并成一栏以后，跟首页用一样的宽度。
+  const roomy = useMedia("(min-width: 1400px)");
+
+  const quote = useCallback((it: Quoted) => choose({ quote: it }), [choose]);
+  const citable = useMemo(() => {
+    const all: Citable[] = [], thread = { id: activeId ?? "", title: headerTitle };
+    for (let i = msgs.length - 1; i >= 0 && all.length < CITABLE; i--) {
+      const { ID, SenderType, Content, CreatedAt } = msgs[i]!;
+      if (SenderType === "assistant" && Content) all.push({ id: ID, who: headerTitle, text: Content.replace(/\s+/g, " ").slice(0, 80), thread, at: CreatedAt });
+    }
+    return all;
+  }, [msgs, activeId, headerTitle]);
+
+  const here = landed.filter(({ thread, at }) => thread === activeId && detailQ.dataUpdatedAt <= at);
+  const saying = (
+    <>
+      {here.map(({ it }) => <Landed key={it.number} it={it} />)}
+      <Sending lost={lost.others} doing={t`正在交出去`} again={composerBlockedByDetach ? undefined : send} />
+    </>
   );
-
-  const renderMessage = (m: MessageInfo) => {
-    // Whoever took a turn over was asked the same once more.
-    if (m.SenderID === "handoff") return null;
-
-    if (m.Recalled) {
-      return (
-        <div
-          key={m.ID}
-          className="inline-flex items-center gap-2 self-start rounded-lg border border-dashed border-[var(--border-strong)] px-3 py-1.5 text-[12px] italic text-[var(--ink-3)]"
-        >
-          <Ban className="size-3.5 shrink-0" strokeWidth={1.75} />
-          <span>{t`该飞书消息已撤回 · 正文已隐藏`}</span>
-        </div>
-      );
-    }
-
-    if (m.SenderType === "user") {
-      return (
-        <div key={m.ID} className="group flex flex-col items-end gap-2">
-          {m.Attachments && m.Attachments.length > 0 && (
-            <MessageAttachments attachments={m.Attachments} align="end" />
-          )}
-          {m.Content && <UserMessageBubble content={m.Content} jumpedTo={m.ID === replyID} />}
-          <div className="-mb-3 -mt-1 flex flex-wrap items-center justify-end gap-x-1.5">
-            {activeId && detailQ.data?.routes?.[m.ID] && <MoveMessage route={detailQ.data.routes[m.ID]!} threadId={activeId} />}
-            {extractDeltaBlock(m.Content).clean && (
-              <div className="flex items-center text-[11.5px] text-[var(--ink-3)] opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-                <WordsButton onClick={() => fillIn(m.Content, m.Attachments)}>{t`改了重发`}</WordsButton>
-                <CopyButton text={extractDeltaBlock(m.Content).clean} label={t`复制这句话`} />
-              </div>
-            )}
-          </div>
-        </div>
-      );
-    }
-
-    if (m.SenderType === "system") {
-      if (m === lastBreak) return brokenOff(m);
-      const summedUp = m.SenderID === "hub-compacted"; // by the executor, to go on with less
-      if (summedUp || tellsOfBreak(m)) {
-        return (
-          <div
-            key={m.ID}
-            data-historical-interrupt={summedUp ? undefined : ""}
-            data-summed-up={summedUp ? "" : undefined}
-            className="flex items-center gap-3 py-1 text-[11.5px] text-[var(--ink-3)]"
-          >
-            <span className="h-px flex-1 bg-[var(--hairline)]" />
-            <span>{summedUp ? m.Content : t`上一轮没做完就断了`}</span>
-            <span className="h-px flex-1 bg-[var(--hairline)]" />
-          </div>
-        );
-      }
-      if (m.SenderID === "hub-news") return <AlexNews key={m.ID} message={m} />;
-      if (m.SenderID === "hub-receipt") {
-        // What Alex did because the owner asked for it in this turn.
-        return (
-          <Card key={m.ID} className="p-3" data-owner-receipt>
-            <div className="flex items-start gap-2.5">
-              <Check
-                className="mt-0.5 size-4 shrink-0 text-[var(--ink-3)]"
-                strokeWidth={1.75}
-              />
-              <div className="min-w-0 flex-1 break-words text-[12.5px] text-[var(--ink-2)]">
-                <MarkdownMessage evidence content={m.Content} />
-              </div>
-            </div>
-          </Card>
-        );
-      }
-      if (isModelRefused(m.Content)) {
-        const mine = sess?.ID === m.SessionID;
-        return (
-          <ModelRefused key={m.ID} harness={harnessShortFromSender(m.SenderID, sess?.Harness)} model={mine ? (sess?.Model ?? "") : undefined} content={m.Content}
-            others={workingHarnesses(nodes).filter((h) => h !== sess?.Harness)}
-            onTake={mine && m === msgs.at(-1) ? (harness) => {
-              choose(harness ? { harness, model: "", effort: "" } : { model: "default", effort: "default" });
-              putBack(m);
-            } : undefined} />
-        );
-      }
-      const stop = detailQ.data?.stops?.[m.ID];
-      if (stop) return <StoppedNotice key={m.ID} stop={stop} onPutBack={() => putBack(m)} />;
-      return (
-        <Card key={m.ID} className="p-3" data-system-notice>
-          <div className="flex items-start gap-2.5 text-[13px]">
-            <AlertCircle
-              className="mt-0.5 size-4 shrink-0 text-[var(--ink-3)]"
-              strokeWidth={1.75}
-            />
-            <div className="min-w-0 flex-1 break-words text-[12.5px] text-[var(--ink-2)]">
-              {/* What came of a change links to its goal. Other notices may quote raw output. */}
-              {m.SenderID === "hub-result" ? <MarkdownMessage evidence content={m.Content} /> : sanitizeDisplayText(m.Content)}
-            </div>
-          </div>
-        </Card>
-      );
-    }
-
-    const senderHarness = harnessShortFromSender(m.SenderID, sess?.Harness);
-    const senderLabel =
-      HARNESS_DISPLAY[senderHarness]?.label || m.SenderID || m.SenderType;
-    const stepRuns = toolRunsByMsgId.get(m.ID) ?? [];
-
-    return (
-      <div key={m.ID} className="group flex min-w-0 flex-col gap-2">
-        <div className="flex items-center gap-2 text-[12px] text-[var(--ink-3)]">
-          <ExecutorLogo executor={senderHarness} size="xs" variant="glyph" />
-          <span className="font-medium text-[var(--ink-2)]" data-turn-executor>{senderLabel}</span>
-          {m.Content && (
-            <div className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
-              <CopyButton text={m.Content} />
-            </div>
-          )}
-        </div>
-
-        <TurnOf value={m.SessionID}>
-          <TurnTimeline steps={stepRuns} answer={m.Content} expanded={expandedGroups}
-            earlier active={stillGoing(stepRuns)} held={held} onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
-        </TurnOf>
-
-        {m.Attachments && m.Attachments.length > 0 && (
-          <MessageAttachments attachments={m.Attachments} align="start" />
-        )}
-
-        {m.Unfinished && (
-          <div data-unfinished className="text-[12px] text-[var(--ink-3)]">{t`停在半截`}</div>
-        )}
-      </div>
-    );
+  const rail = (more: { isPage?: boolean; onSelectThread?: () => void; onCloseMobile?: () => void }) => (
+    <ThreadListRail activeId={activeId} activeDiffTotals={diffTotals} onNewChat={handleNewChat} onDetachThread={handleDetach} {...more} />
+  );
+  const closeDiff = () => {
+    setDiffTabOpen(false);
+    setDiffTabDismissed(true);
+    setMainTab("chat");
   };
-
+  const title = (
+    <>
+      <span className="companion-tab-av">{sess ? <ExecutorLogo executor={sess.Harness} size="xs" variant="glyph" /> : <Icon name="chat" className="" />}</span><span className="tt ell">{headerTitle}</span>
+    </>
+  );
   return (
-    <DropFiles onFiles={files.add} className="relative flex min-h-0 flex-1">
-      {/* Level-2 Quiet Codex Thread Rail (260px, desktop >=1024px) */}
-      {wide && (
-        <aside className="flex w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-l2)]">
-          <ThreadListRail
-            activeId={activeId}
-            activeDiffTotals={diffTotals}
-            onNewChat={handleNewChat}
-            onDetachThread={handleDetach}
-          />
-        </aside>
-      )}
-
-      {/* Mobile / Tablet Thread Rail Slide-over (<1024px) */}
+    <div className="relative flex min-h-0 flex-1">
+      {wide && <aside className="flex w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-l2)]">{rail({})}</aside>}
       {!wide && mobileRailOpen && (
         <div
           className="fixed inset-0 z-50 flex bg-black/25"
@@ -636,478 +386,223 @@ export function ChatPage() {
           }}
         >
           <aside className="h-full w-[280px] max-w-[85%] border-r border-[var(--border)] bg-[var(--surface-l2)]">
-            <ThreadListRail
-              activeId={activeId}
-              activeDiffTotals={diffTotals}
-              onSelectThread={() => setMobileRailOpen(false)}
-              onNewChat={handleNewChat}
-              onDetachThread={handleDetach}
-              onCloseMobile={() => setMobileRailOpen(false)}
-            />
+            {rail({ onSelectThread: () => setMobileRailOpen(false), onCloseMobile: () => setMobileRailOpen(false) })}
           </aside>
         </div>
       )}
 
-      {/* Main Conversation Column */}
-      <div className="flex min-w-0 flex-1 flex-col bg-[var(--surface)]">
-        {/* Compact 40px Single-line Breadcrumb Header */}
-        {!listFirst && <header className="flex h-[40px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3.5 max-md:px-2.5">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <IconButton
-              label={t`打开对话列表`}
-              size="sm"
-              className="lg:hidden"
-              onClick={() => setMobileRailOpen(true)}
-              icon={<Menu className="size-4" strokeWidth={1.75} />}
-            />
-            {sess && sessNodeName && (
+      {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
+      <Look title={title} side={roomy && !paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length + work.broken.length}>
+        <div className="hm-cols" {...handlers}>
+          <section className="companion-talk-stage hm-talk" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !listFirst && !lost.others.length) || undefined}
+            data-has-banner={!!replyID || (phone && diffTabOpen) || undefined} data-has-views={(phone && diffTabOpen) || undefined}>
+            {/* 窄的时候先看清单，要说的话写在下面，说了就另开一条。 */}
+            {listFirst ? <div className="flex min-h-0 flex-1 flex-col bg-[var(--surface)]">{rail({ isPage: true })}</div> : <TalkTop
+              key={activeId ?? NEW}
+              title={headerTitle}
+              thread={detailQ.data?.thread}
+              harness={sess?.Harness}
+              node={sessNodeName}
+              usage={sessionUsage}
+              diff={sess && (diffTabOpen || showsChanges) ? { shown: diffTabOpen, totals: diffTotals, onOpen: () => handleOpenDiff(), onClose: closeDiff } : undefined}
+              view={mainTab === "diff" && diffTabOpen ? "diff" : "chat"}
+              onView={(to) => {
+                if (to === "diff") {
+                  setPaneConfirm(null);
+                  setPaneCopy(null);
+                }
+                setMainTab(to);
+              }}
+              waits={asked.length > 0}
+              onList={wide ? undefined : () => setMobileRailOpen(true)}
+              onNew={wide || !activeId ? undefined : handleNewChat}
+              onSources={() => {
+                setPaneFilePath(undefined);
+                setPaneTab("sources");
+                setPaneConfirm(null);
+                setPaneOpen((v) => !v);
+              }}
+              onTerminal={sess && !isDetached ? () => detachMut.mutate(activeId!) : undefined}
+              moving={detachMut.isPending}
+            />}
+
+            {mainTab === "diff" && diffTabOpen ? (
+              <WorktreeDrawer
+                open
+                mode="tab"
+                onClose={closeDiff}
+                session={sess && paneCopy ? { ...sess, ID: paneCopy.session_id, NodeID: paneCopy.node_id, CWD: paneCopy.cwd, WorktreePath: paneCopy.worktree_path } : sess}
+                workDir={detailQ.data?.work_dir}
+                nodeName={paneCopy?.node_name ?? sessNodeName}
+                threadId={activeId}
+                busy={canStop}
+                toolRuns={allTraceRuns}
+                messages={msgs}
+                initialTab="diff"
+                initialFilePath={paneFilePath}
+                initialConfirm={paneConfirm}
+              />
+            ) : (
               <>
-                <span className="hidden shrink-0 items-center gap-1.5 rounded-md border border-[var(--hairline)] bg-[var(--fill)] px-1.5 py-[2px] font-mono text-[11px] text-[var(--ink-2)] sm:inline-flex">
-                  <ExecutorLogo executor={sess.Harness} size="xs" variant="glyph" />
-                  <span className="max-w-[190px] truncate">
-                    {sessNodeName}
-                  </span>
-                </span>
-                <span className="hidden shrink-0 text-[12px] text-[var(--ink-3)] sm:inline">/</span>
+                {activeId && detailQ.data ? (
+                  <Talk
+                    key={activeId + replyID}
+                    handle={talk}
+                    detail={detailQ.data}
+                    readAt={detailQ.dataUpdatedAt}
+                    reply={replyID}
+                    words={jump?.words ?? NO_WORDS}
+                    live={live}
+                    runs={allTraceRuns}
+                    stopNote={stopNote}
+                    canStop={canStop}
+                    notices={replyID && <div className="hm-banner"><Banner icon={<Icon name="search" />} title={reading ? t`正在看这条消息前后的对话` : t`没有找到这条消息`} acts={<button type="button" className="btn xs" onClick={() => navigate("/c/" + activeId)}>{t`返回最新对话`}</button>} /></div>}
+                    onStop={() => interruptMut.mutate(activeId)}
+                    onAgain={canStop && !stopNote && !sending && !composerBlockedByDetach ? askAgain : undefined}
+                    onGoOn={sending || composerBlockedByDetach ? undefined : () => send(t`继续`)}
+                    onNew={handleNewChat}
+                    onFill={fillIn}
+                    onPutBack={putBack}
+                    onTake={(harness) => choose(harness ? { harness, model: "", effort: "" } : { model: "default", effort: "default" })}
+                    onQuote={quote}
+                    onOpenDiff={handleOpenDiff}
+                    onError={setErrMsg}
+                  >
+                    {isDetached && (
+                      <div className="companion-vrow">
+                        <Failed muted icon="term" data-in-terminal="" title={t`这条对话在终端里继续`} next={t`终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。`}
+                          acts={
+                            <>
+                              <button type="button" className="btn sm primary" disabled={handBackMut.isPending} onClick={() => sess && handBackMut.mutate(sess.ID)}>{handBackMut.isPending && <Spin />}{t`交还给 Alex`}</button>
+                              <button type="button" className="btn sm" onClick={() => setForceNewOnDetached(true)}>{forceNewOnDetached ? t`已解锁新会话` : t`强制开启新会话`}</button>
+                            </>
+                          }>
+                          {stopping ? <p role="status">{t`${stopping}停下以后，这里给出终端命令。`}</p> : sess?.CLIResumeCmd && <pre className="companion-failure-raw">{sess.CLIResumeCmd}</pre>}
+                        </Failed>
+                      </div>
+                    )}
+                    {saying}
+                  </Talk>
+                ) : !listFirst && (
+                  <Bare handle={talk} none={!lost.others.length && !here.length}>
+                    {!activeId ? !lost.others.length && (
+                      <div className="hm-blank" data-blank>
+                        <div className="companion-empty-chat">
+                          <div className="companion-empty-copy">
+                            <h2 className="companion-empty-name">{t`想推进什么任务？`}</h2>
+                            <p className="companion-empty-greeting">{t`直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或换一档权限。`}</p>
+                          </div>
+                        </div>
+                      </div>
+                    ) : detailQ.isError ? (
+                      <div role="alert" className="hm-blank"><p className="hm-note hm-bad">{t`对话加载失败，请检查链接或重试。`} <button type="button" className="btn xs" onClick={() => void detailQ.refetch()}>{t`重试`}</button></p></div>
+                    ) : !here.length && <div className="hm-blank"><p className="hm-note"><Spin /> {t`加载对话…`}</p></div>}
+                    {saying}
+                  </Bare>
+                )}
+
+                {detailQ.data?.read_only ? (
+                  <p role="note" data-read-only className="hm-note hm-readonly">{detailQ.data.read_only}</p>
+                ) : (
+                  <Composer
+                    id={draftId}
+                    onSend={() => send()}
+                    sendLabel={t`发送消息`}
+                    talk={{ session: sess, node: sessNodeName, workDir: detailQ.data?.work_dir, inCopy, shut, stop: canStop ? { settling: !!stopNote, onStop: () => interruptMut.mutate(activeId!) } : undefined }}
+                    citable={citable}
+                    over={over}
+                    away={noOnlineNodes && !canStop}
+                    offer={jump?.offer}
+                    onOfferDone={() => navigate(`/c/${activeId}`, { replace: true, state: null })}
+                    permission={{
+                      usual: currentPerm,
+                      sent: sentPerm,
+                      actual: detailQ.data?.permission_actual,
+                      same: !!activeId,
+                      once: !activeId,
+                      scope: activeId ? t`只改这条对话，发出下一句时生效。选得更宽，它的目标和还没到点的等待也一起放宽` : t`新对话以后都用它，「完全放开」只管第一句`,
+                    }}
+                    placeholder={
+                      noOnlineNodes && !canStop
+                        ? t`设备没连上，话照样写，连上就发…`
+                        : composerBlockedByDetach
+                          ? t`先点「交还给 Alex」，再在这里说`
+                          : canStop && !turnOn
+                            ? t`接着说，不用等这些做完…`
+                            : canStop
+                              ? asked.length > 0
+                                ? detailQ.data?.hears_now
+                                  ? t`它在等你批准，改了主意就直接说…`
+                                  : t`它在等你批准，现在说的要等你点过以后才送到…`
+                                : detailQ.data?.hears_now
+                                  ? t`接着说，它马上就能听到…`
+                                  : t`接着说，等它做完这一轮就交给它…`
+                              : activeId
+                                ? t`接着说《${headerTitle}》`
+                                : t`描述任务，或拖入/粘贴图片与文件…`
+                    }
+                    above={
+                      <>
+                        {listFirst && <div className="hm-pend">{saying}</div>}
+                        {phone && <Strip work={work} open={panel} onOpen={setPanel} />}
+                        {turnPerm && currentPerm && <p role="status" data-turn-perm className="hm-note">{t`这一轮是「${tierName(turnPerm)}」，这条对话是「${tierName(currentPerm)}」`}</p>}
+                        {permissionActual && <p role="status" data-perm-note className="hm-note hm-warn">{permissionActual.note}</p>}
+                        {sess && detailQ.data?.copies?.map((copy) => (
+                          <CopyNotice
+                            key={copy.worktree_path}
+                            copy={copy}
+                            now={copy.session_id === sess.ID}
+                            busy={canStop}
+                            onLook={(confirm) => {
+                              handleOpenDiff();
+                              setPaneConfirm(confirm);
+                              setPaneCopy(copy.session_id === sess.ID ? null : copy);
+                            }}
+                          />
+                        ))}
+                      </>
+                    }
+                    note={stopNote && !stopping && <p role="status" className="hm-note">{stopNote}</p>}
+                    problem={errMsg}
+                  />
+                )}
               </>
             )}
-            <h1 className="m-0 min-w-0 truncate text-[13px] font-semibold tracking-tight text-[var(--ink)]">
-              {headerTitle}
-            </h1>
-            {showsChanges && sess && !diffTabOpen && (
-              <button
-                type="button"
-                onClick={() => handleOpenDiff()}
-                className="inline-flex h-[20px] shrink-0 items-center gap-1 rounded-[5px] bg-[var(--fill)] px-1.5 font-mono text-[11px] tabular-nums transition-colors hover:bg-[var(--fill-strong)]"
-                title={t`打开代码改动标签页`}
-              >
-                {diffTotals ? (
-                  <>
-                    <span className="text-[var(--success-fg)]">+{diffTotals.added}</span>
-                    <span className="text-[var(--danger-fg)]">-{diffTotals.removed}</span>
-                  </>
-                ) : (
-                  <span className="text-[var(--ink-2)]">{t`代码改动`}</span>
-                )}
-              </button>
-            )}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-0.5">
-            {detailQ.data?.thread && <ThreadMission key={detailQ.data.thread.ID} thread={detailQ.data.thread} />}
-            <Tooltip content={t`新建对话`} side="bottom">
-              <IconButton
-                label={t`新建对话`}
-                size="sm"
-                className="lg:hidden"
-                onClick={handleNewChat}
-                icon={<Plus className="size-4" strokeWidth={1.75} />}
-              />
-            </Tooltip>
-            {canStop && (
-              <Tooltip content={t`中断执行`} side="bottom">
-                <IconButton
-                  label={t`中断执行`}
-                  size="sm"
-                  disabled={!!stopNote}
-                  onClick={() => interruptMut.mutate(activeId!)}
-                  icon={<Square className="size-3.5" strokeWidth={1.75} />}
-                />
-              </Tooltip>
-            )}
-            <Tooltip content={t`辅助信息与工程详情`} side="bottom">
-              <IconButton
-                label={t`辅助信息与工程详情`}
-                size="sm"
-                onClick={() => {
-                  setPaneFilePath(undefined);
-                  setPaneTab("sources");
-                  setPaneConfirm(null);
-                  setPaneOpen((v) => !v);
-                }}
-                icon={<PanelRight className="size-4" strokeWidth={1.75} />}
-              />
-            </Tooltip>
-          </div>
-        </header>}
-
-        {replyID && <div className="flex items-center justify-between gap-2 bg-[var(--working-soft)] px-4 py-2 text-[12px]">
-          <span>{replyLoaded?t`正在看这条消息前后的对话`:detailQ.isLoading?t`正在打开这条消息…`:t`没有找到这条消息`}</span>
-          <button className="text-[var(--working-fg)]" onClick={()=>navigate("/c/"+activeId)}>{t`返回最新对话`}</button>
-        </div>}
-        {/* On-demand Main Area Tab Bar (only Chat + optional Diff, zero telemetry report tab) */}
-        {(diffTabOpen || showsChanges) && (
-          <div
-            role="tablist"
-            aria-label={t`主区视图标签`}
-            data-main-tabbar
-            className="flex h-[34px] shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--border)] bg-[var(--surface)] px-3"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mainTab === "chat"}
-              onClick={() => setMainTab("chat")}
-              className={`inline-flex h-[26px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-[12px] transition-colors ${
-                mainTab === "chat"
-                  ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
-                  : "text-[var(--ink-3)] hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
-              }`}
-            >
-              <MessagesSquare className="size-3.5 shrink-0" strokeWidth={1.75} />
-              <span>{t`对话`}</span>
-              {mainTab === "diff" && asked.length > 0 && <Badge size="sm" tone="warning">{t`等你批准`}</Badge>}
-            </button>
-
-            {diffTabOpen && (
-              <div
-                className={`inline-flex h-[26px] shrink-0 items-center gap-1 rounded-[6px] pl-2.5 pr-1 text-[12px] transition-colors ${
-                  mainTab === "diff"
-                    ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
-                    : "text-[var(--ink-3)] hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
-                }`}
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mainTab === "diff"}
-                  data-tab-diff
-                  onClick={() => {
-                    setPaneConfirm(null);
-                    setPaneCopy(null);
-                    setMainTab("diff");
-                  }}
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <FileDiff className="size-3.5 shrink-0" strokeWidth={1.75} />
-                  <span>{t`代码改动`}</span>
-                  {diffTotals && (
-                    <span className="inline-flex items-center gap-1 font-mono text-[10.5px] tabular-nums">
-                      <span className="text-[var(--success-fg)]">+{diffTotals.added}</span>
-                      <span className="text-[var(--danger-fg)]">-{diffTotals.removed}</span>
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  aria-label={t`关闭代码改动标签`}
-                  onClick={() => {
-                    setDiffTabOpen(false);
-                    setDiffTabDismissed(true);
-                    if (mainTab === "diff") setMainTab("chat");
-                  }}
-                  className="inline-flex size-4 items-center justify-center rounded text-[var(--ink-3)] hover:bg-[var(--fill-strong)] hover:text-[var(--ink)]"
-                >
-                  <X className="size-3" strokeWidth={1.75} />
-                </button>
-              </div>
-            )}
-
-            {!diffTabOpen && (
-              <Tooltip content={t`重新打开代码改动`} side="bottom">
-                <button
-                  type="button"
-                  aria-label={t`打开代码改动标签`}
-                  onClick={() => handleOpenDiff()}
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)]"
-                >
-                  <Plus className="size-3.5" strokeWidth={1.75} />
-                </button>
-              </Tooltip>
-            )}
-          </div>
-        )}
-
-        {mainTab === "diff" && diffTabOpen ? (
+          </section>
+          {/* 挨在右边的一栏，窄的时候盖住整页。 */}
           <WorktreeDrawer
-            open
-            mode="tab"
+            open={paneOpen}
             onClose={() => {
-              setDiffTabOpen(false);
-              setDiffTabDismissed(true);
-              setMainTab("chat");
+              setPaneOpen(false);
+              setPaneConfirm(null);
+              setPaneFilePath(undefined);
             }}
-            session={sess && paneCopy ? { ...sess, ID: paneCopy.session_id, NodeID: paneCopy.node_id, CWD: paneCopy.cwd, WorktreePath: paneCopy.worktree_path } : sess}
+            session={sess}
+            stopping={stopping}
+            permissionActual={detailQ.data?.permission_actual}
             workDir={detailQ.data?.work_dir}
-            nodeName={paneCopy?.node_name ?? sessNodeName}
+            nodeName={sessNodeName}
             threadId={activeId}
             busy={canStop}
             toolRuns={allTraceRuns}
             messages={msgs}
-            initialTab="diff"
+            initialTab={paneTab}
             initialFilePath={paneFilePath}
             initialConfirm={paneConfirm}
           />
-        ) : (
-        <>
-        {listFirst ? (
-          <div className="min-h-0 flex-1">
-            <ThreadListRail isPage activeDiffTotals={null} onNewChat={handleNewChat} onDetachThread={handleDetach} />
-          </div>
-        ) : (
-        <>
-        {/* Scroll viewport wrapper so floating scroll-down button sits STRICTLY above composer */}
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          <div
-            ref={streamRef}
-            onScroll={handleStreamScroll}
-            className="flex-1 overflow-y-auto overflow-x-hidden px-5 py-7 max-md:px-3.5 max-md:py-4"
-          >
-            <div className="mx-auto flex max-w-[740px] flex-col gap-6 pb-16">
-              {!activeId ? (
-                <div className="flex flex-col items-center justify-center py-16 text-center">
-                  <h2 className="m-0 text-[18px] font-semibold tracking-tight text-[var(--ink)]">{t`想推进什么任务？`}</h2>
-                  <p className="mt-2 max-w-[440px] text-[13px] leading-relaxed text-[var(--ink-2)]">{t`直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或换一档权限。`}</p>
-                </div>
-              ) : detailQ.isError && !detailQ.data ? (
-                <div role="alert" className="flex items-center gap-3 text-[13px] text-[var(--danger-fg)]">{t`对话加载失败，请检查链接或重试。`}<Button size="sm" variant="secondary" onClick={() => void detailQ.refetch()}>{t`重试`}</Button>
-                </div>
-              ) : detailQ.isLoading ? (
-                <div className="flex items-center gap-2 text-[13px] text-[var(--ink-3)]">
-                  <Spinner size={14} />{" "}{t`加载对话…`}</div>
-              ) : (
-                <>
-                  {detailQ.data?.came_from && (
-                    <Link href={"/c/" + detailQ.data.came_from.id} data-came-from className="self-start text-[12px] text-[var(--ink-3)] underline-offset-2 hover:text-[var(--ink)] hover:underline">
-                      {t`从「${detailQ.data.came_from.title}」开出来的`}
-                    </Link>
-                  )}
-
-                  {msgs.map((m) => (
-                    <Fragment key={m.ID}>
-                      {looseRuns.before.has(m.ID) && (
-                        <TurnTimeline steps={looseRuns.before.get(m.ID)!} answer="" expanded={expandedGroups}
-                          earlier active={stillGoing(looseRuns.before.get(m.ID)!)}
-                          held={held} onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
-                      )}
-                      <div id={"reply-"+m.ID} className={m.ID===replyID?"flex flex-col gap-2 rounded-lg bg-[var(--working-soft)] p-3":"contents"}>
-                        {m.ID===replyID&&<span className="text-[12px] text-[var(--working-fg)]">{t`找到的这条`}</span>}
-                        {renderMessage(m)}
-                      </div>
-                    </Fragment>
-                  ))}
-
-                  {isOrphan && !past && !lastBreak && brokenOff()}
-                  {past && (
-                    <button type="button" className="self-center py-2 text-[12px] text-[var(--working-fg)]" onClick={() => navigate("/c/" + activeId)}>{t`后面还有更新的消息，返回最新对话`}</button>
-                  )}
-                  <TurnOf value={sess?.ID ?? ""}>
-                  {!past && (isRunning || held || liveDraft || looseRuns.tail.length > 0) && (
-                    <TurnTimeline steps={looseRuns.tail} answer={liveDraft} expanded={expandedGroups}
-                      onToggle={toggleGroup} active={atWork} held={held} asking={aprs.length > 0} onOpenDiff={handleOpenDiff}>
-                      <StillAtWork since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt} steps={looseRuns.tail} answer={liveDraft} activity={activity} onAgain={canStop && !stopNote && !sending && !composerBlockedByDetach ? askAgain : undefined} />
-                    </TurnTimeline>
-                  )}
-                  </TurnOf>
-
-                  {!past && handover && (
-                    <HandoverCard key={"handover-" + activeId} id={activeId!} list={handover} repeated={!!coverageInReply}
-                      stopping={!!stopNote} onStop={() => interruptMut.mutate(activeId!)} onError={setErrMsg} />
-                  )}
-                  {!past && <MeetPanel thread={activeId} />}
-                  {!past && <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />}
-                  {!past && (
-                    <ThreadApprovals
-                      key={"approvals " + activeId}
-                      approvals={asked}
-                      readAt={detailQ.dataUpdatedAt}
-                      nodeName={(id) => sessNodeName || id}
-                    />
-                  )}
-                  {waiting.map((w) => (
-                    <WaitingMessage key={w.id} words={w} onDropped={() => fillIn(w.text, w.attachments)}>
-                      <UserMessageBubble content={w.text} jumpedTo={false} />
-                    </WaitingMessage>
-                  ))}
-                  {isDetached && (
-                    <Card className="p-3.5" data-in-terminal>
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="min-w-[240px] flex-1">
-                          <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[var(--ink)]">
-                            <Terminal className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
-                            <span>{t`这条对话在终端里继续`}</span>
-                          </div>
-                          {stopping ? (
-                            <div role="status" className="mt-1 text-[12px] text-[var(--ink)]">{t`${stopping}停下以后，这里给出终端命令。`}</div>
-                          ) : sess?.CLIResumeCmd && (
-                            <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-3)]">{sess.CLIResumeCmd}</div>
-                          )}
-                          <div className="mt-1 text-[12px] text-[var(--ink-2)]">{t`终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。`}</div>
-                        </div>
-                        <div className="flex gap-2">
-                          <Button size="sm" loading={handBackMut.isPending} onClick={() => sess && handBackMut.mutate(sess.ID)}>{t`交还给 Alex`}</Button>
-                          <Button variant="secondary" size="sm" onClick={() => setForceNewOnDetached(true)}>
-                            {forceNewOnDetached ? t`已解锁新会话` : t`强制开启新会话`}
-                          </Button>
-                        </div>
-                      </div>
-                    </Card>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-
-          {asked.length > 0 && (past || !yesInSight) ? (
-            <button
-              type="button"
-              onClick={toApproval}
-              data-to-approval
-              className="alex-float-down absolute bottom-3 left-1/2 z-10 inline-flex h-8 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--card)] pl-3 pr-2.5 text-[12.5px] font-medium text-[var(--ink)] pointer-coarse:h-10"
-            >
-              <Stamp className="size-3.5 text-[var(--attention-fg)]" strokeWidth={1.75} />
-              {t`有 ${asked.length} 件等你批准`}
-              <ArrowDown className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
-            </button>
-          ) : showScrollDown && (
-            <button
-              type="button"
-              onClick={scrollToBottom}
-              aria-label={t`滚动到最新消息`}
-              className="alex-float-down absolute bottom-3 left-1/2 z-10 inline-flex size-8 -translate-x-1/2 items-center justify-center rounded-full bg-[var(--card)] text-[var(--ink-2)] transition-colors hover:text-[var(--ink)]"
-            >
-              <ArrowDown className="size-4" strokeWidth={1.75} />
-            </button>
-          )}
         </div>
-        </>
-        )}
-
-        {detailQ.data?.read_only ? (
-          <p role="note" data-read-only className="m-0 shrink-0 border-t border-[var(--hairline)] bg-[var(--surface)] px-5 py-3 text-center text-[12.5px] text-[var(--ink-2)]">{detailQ.data.read_only}</p>
-        ) : (
-          <Composer
-            id={draftId}
-            inputRef={inputRef}
-            onSend={send}
-            shut={shut}
-            stuck={composerBlockedByDetach}
-            session={sess}
-            sessionNode={sessNodeName}
-            workDir={detailQ.data?.work_dir}
-            inCopy={inCopy}
-            offer={jump?.offer}
-            onOfferDone={() => navigate(`/c/${activeId}`, { replace: true, state: null })}
-            permission={{
-              usual: currentPerm,
-              sent: sentPerm,
-              actual: detailQ.data?.permission_actual,
-              same: !!activeId,
-              once: !activeId,
-              scope: activeId ? t`只改这条对话，发出下一句时生效。选得更宽，它的目标和还没到点的等待也一起放宽` : t`新对话以后都用它，「完全放开」只管第一句`,
-            }}
-            placeholder={
-              noOnlineNodes && !canStop
-                ? t`设备没连上，话照样写，连上就发…`
-                : composerBlockedByDetach
-                  ? t`先点「交还给 Alex」，再在这里说`
-                  : canStop && !turnOn
-                    ? t`接着说，不用等这些做完…`
-                  : canStop
-                    ? asked.length > 0
-                      ? detailQ.data?.hears_now
-                        ? t`它在等你批准，改了主意就直接说…`
-                        : t`它在等你批准，现在说的要等你点过以后才送到…`
-                      : detailQ.data?.hears_now
-                        ? t`接着说，它马上就能听到…`
-                        : t`接着说，等它做完这一轮就交给它…`
-                    : activeId
-                      ? t`继续对话，或拖入/粘贴图片与文件…`
-                      : t`描述任务，或拖入/粘贴图片与文件…`
-            }
-            stop={canStop ? { settling: !!stopNote, onStop: () => interruptMut.mutate(activeId!) } : undefined}
-            above={
-              <>
-                {turnPerm && currentPerm && (
-                  <p role="status" data-turn-perm className="m-0 px-1 text-[12px] leading-snug text-[var(--ink-2)]">
-                    {t`这一轮是「${tierName(turnPerm)}」，这条对话是「${tierName(currentPerm)}」`}
-                  </p>
-                )}
-                {permissionActual && (
-                  <div role="status" data-perm-note className="flex items-start gap-1.5 px-1 text-[12px] leading-snug text-[var(--ink-2)]">
-                    <AlertTriangle className="mt-[2px] size-3.5 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
-                    <span className="min-w-0">{permissionActual.note}</span>
-                  </div>
-                )}
-
-                {sess && detailQ.data?.copies?.map((copy) => (
-                  <CopyNotice
-                    key={copy.worktree_path}
-                    copy={copy}
-                    now={copy.session_id === sess.ID}
-                    busy={canStop}
-                    onLook={(confirm) => {
-                      handleOpenDiff();
-                      setPaneConfirm(confirm);
-                      setPaneCopy(copy.session_id === sess.ID ? null : copy);
-                    }}
-                  />
-                ))}
-              </>
-            }
-            gauge={(onOpenChange) => <ContextUsageRing usage={sessionUsage} onNavigateTelemetry={() => navigate("/telemetry")} onOpenChange={onOpenChange} />}
-            note={stopNote && !stopping && <div role="status" className="text-[12px] text-[var(--ink-2)]">{stopNote}</div>}
-            problem={errMsg}
-            foot={
-              <>
-                {sessionUsage && sessionUsage.turns > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => navigate("/telemetry")}
-                    title={t`查看可观测`}
-                    className="inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 font-mono text-[11px] tabular-nums text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
-                  >
-                    <span>{formatTokens(sessionUsage.total_tokens)} tok</span>
-                    <span className="opacity-50">·</span>
-                    <span>{t`缓存 ${Math.round(sessionUsage.cache_hit_rate * 100)}%`}</span>
-                    {sessionUsage.cost_usd > 0 && (
-                      <>
-                        <span className="opacity-50">·</span>
-                        <span>{t`估 $${sessionUsage.cost_usd.toFixed(2)}`}</span>
-                      </>
-                    )}
-                  </button>
-                )}
-                {sess && !isDetached && (
-                  <button
-                    type="button"
-                    disabled={detachMut.isPending}
-                    onClick={() => detachMut.mutate(activeId!)}
-                    className="inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 text-[11px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)] disabled:opacity-45"
-                  >
-                    <Terminal className="size-3 shrink-0" strokeWidth={1.75} />
-                    <span>{t`终端接管`}</span>
-                  </button>
-                )}
-              </>
-            }
-          />
-        )}
-        </>
-        )}
-      </div>
-
-      {/* Desktop Right Split Pane (slide-over on <lg mobile) */}
-      <WorktreeDrawer
-        open={paneOpen}
-        onClose={() => {
-          setPaneOpen(false);
-          setPaneConfirm(null);
-          setPaneFilePath(undefined);
-        }}
-        session={sess}
-        stopping={stopping}
-        permissionActual={detailQ.data?.permission_actual}
-        workDir={detailQ.data?.work_dir}
-        nodeName={sessNodeName}
-        threadId={activeId}
-        busy={canStop}
-        toolRuns={allTraceRuns}
-        messages={msgs}
-        initialTab={paneTab}
-        initialFilePath={paneFilePath}
-        initialConfirm={paneConfirm}
-      />
-    </DropFiles>
+      </Look>
+    </div>
   );
+}
+
+const NO_WORDS: string[] = [];
+/** 接着写，光标放进输入框。 */
+const write = () => document.querySelector<HTMLTextAreaElement>(".composer-editor")?.focus();
+
+/** 还没有内容的一条：新开的、没读到的、正在读的。刚说的那句也排在这里。 */
+function Bare({ none, handle, children }: { none: boolean; handle: Ref<TalkHandle>; children: ReactNode }) {
+  const place = usePlace(() => {}, useRef({ follow: true, places: [] }).current);
+  useImperativeHandle(handle, () => ({ toEnd: () => place.toEnd(true) }));
+  return <Stream place={place} none={none}>{children}</Stream>;
 }

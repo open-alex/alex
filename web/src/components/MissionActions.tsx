@@ -143,7 +143,8 @@ export function NewMission({
     </Dialog>
   );
 }
-export function ThreadMission({ thread }: { thread: ThreadInfo }) {
+/** 一条对话归在哪件事里：归了就是去那件事的地址，没归就能打开挑一件的窗口。 */
+export function useThreadMission(thread?: ThreadInfo) {
   const [mode, setMode] = useState<"link" | "new" | null>(null);
   const [id, setId] = useState("");
   const refresh = useRefreshWork();
@@ -151,42 +152,20 @@ export function ThreadMission({ thread }: { thread: ThreadInfo }) {
   const list = useQuery({
     queryKey: ["missions"],
     queryFn: api.missions,
-    enabled: mode === "link" || !!thread.MissionID,
+    enabled: mode === "link" || !!thread?.MissionID,
   });
   const link = useMutation({
-    mutationFn: () => api.linkMission(id, thread.ID),
+    mutationFn: () => api.linkMission(id, thread!.ID),
     onSuccess: async () => {
       await refresh();
       setMode(null);
       navigate("/missions/" + id);
     },
   });
-  const current = list.data?.find((m) => m.ID === thread.MissionID);
+  const current = list.data?.find((m) => m.ID === thread?.MissionID);
   const progress = useWorkStatus().data;
-  const title = current ? missionDisplay(current, progress).title : t`查看事项`;
-  if (thread.MissionID)
-    return (
-      <Link
-        className="flex max-w-[170px] items-center gap-1 rounded-lg bg-[var(--working-soft)] px-2 py-1 text-[12px] text-[var(--working-fg)] no-underline max-md:max-w-[85px]"
-        href={"/missions/" + thread.MissionID}
-        aria-label={t`查看关联事项`}
-        title={title}
-      >
-        <Target size={14} className="shrink-0" />
-        <span className="truncate">{title}</span>
-      </Link>
-    );
-  return (
+  const dialog = thread && !thread.MissionID && (
     <>
-      <Button
-        variant="ghost"
-        size="sm"
-        icon={<Target size={14} />}
-        onClick={() => {
-          link.reset();
-          setMode("link");
-        }}
-      >{t`关联事项`}</Button>
       {mode === "new" && (
         <NewMission source={thread} onClose={() => setMode(null)} />
       )}
@@ -231,4 +210,13 @@ export function ThreadMission({ thread }: { thread: ThreadInfo }) {
       </Dialog>
     </>
   );
+  return {
+    href: thread?.MissionID && "/missions/" + thread.MissionID,
+    title: current ? missionDisplay(current, progress).title : t`查看事项`,
+    open: () => {
+      link.reset();
+      setMode("link");
+    },
+    dialog,
+  };
 }

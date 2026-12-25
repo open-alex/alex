@@ -1,9 +1,9 @@
 import { t } from "@lingui/core/macro";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, type ApprovalInfo, type ApprovalShown } from "@/api/client";
-import { approvalDeadline, useFolded } from "@/components/approvals/ApprovalContent";
+import { approvalDeadline, rawRequest, useFolded } from "@/components/approvals/ApprovalContent";
 import { rowProps, Rows, type OwnerAct, type RowProps } from "@/components/OwnerList";
-import { Spin } from "@/components/look/Fold";
+import { Fold, Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { useKeptRows } from "@/lib/useOwnerRows";
 import { elapsed } from "@/lib/workStatus";
@@ -59,22 +59,23 @@ export function Asked({ shown, fold, onWhole }: { shown: ApprovalShown; fold: nu
 }
 
 /** 这一轮里等他批的几步，就排在对话里。 */
-export function Needs({ approvals, readAt, nodeName }: { approvals: ApprovalInfo[]; readAt: number; nodeName: (id: string) => string }) {
+export function Needs({ approvals, readAt, nodeName, raw }: { approvals: ApprovalInfo[]; readAt: number; nodeName: (id: string) => string; /** 能看执行器发来的原样。 */ raw?: boolean }) {
   const rows = useKeptRows(approvals, (a) => a.ID, readAt);
   if (!rows.rows.length && !rows.problem && !rows.receipt) return null;
   return (
     <article className="companion-msg is-companion">
       <div className="companion-msg-companion-col"><div className="companion-msg-companion-lead hm-needs">
-        <Rows rows={rows}>{(own) => <NeedCard key={own.row.key} own={own} node={nodeName(own.row.item.NodeID)} />}</Rows>
+        <Rows rows={rows}>{(own) => <NeedCard key={own.row.key} own={own} node={nodeName(own.row.item.NodeID)} raw={raw} />}</Rows>
         {rows.receipt && <div ref={rows.note} tabIndex={-1} role="status" className="hm-note">{rows.receipt}</div>}
       </div></div>
     </article>
   );
 }
 
-function NeedCard({ own, node }: { own: RowProps<ApprovalInfo>; node: string }) {
-  const { ID, Shown, CreatedAt } = own.row.item;
+function NeedCard({ own, node, raw }: { own: RowProps<ApprovalInfo>; node: string; raw?: boolean }) {
+  const { ID, Shown, CreatedAt, Payload } = own.row.item;
   const [whole, setWhole] = useState(false);
+  const [sent, setSent] = useState(false);
   const say = (approved: boolean, said: string) => () => own.run(own.row, said, () => api.resolveApproval(ID, approved).then(({ saved }) => saved));
   const acts: OwnerAct[] = [
     { label: t`拒绝`, said: t`已拒绝`, run: say(false, t`已拒绝`) },
@@ -94,6 +95,12 @@ function NeedCard({ own, node }: { own: RowProps<ApprovalInfo>; node: string }) 
         </div>
       </div>
       <Asked shown={Shown} fold={280} onWhole={() => setWhole(true)} />
+      {raw && (
+        <div className="hm-raw">
+          <button type="button" className="companion-msg-foot-btn is-trace" aria-expanded={sent} onClick={() => setSent(!sent)}><Icon name="code" className="xs" /><span>{t`查看原始请求数据`}</span></button>
+          <Fold open={sent} part="raw"><pre className="tool-in">{rawRequest(Payload)}</pre></Fold>
+        </div>
+      )}
       <Acts own={own} acts={acts} card />
       <div className="hm-sub hm-until" data-approval-deadline>{approvalDeadline(own.row.item)}</div>
     </section>

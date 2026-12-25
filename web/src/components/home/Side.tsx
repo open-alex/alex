@@ -56,7 +56,7 @@ function Card({ name, bar, dot, count, attention, all, children, ...rest }: { na
 }
 
 /** 刚办好的是哪一件，看得清了就收走，不在右栏留一整天。 */
-function Receipt({ of }: { of: Pick<KeptRows<unknown>, "receipt" | "setReceipt" | "note"> }) {
+export function Receipt({ of }: { of: Pick<KeptRows<unknown>, "receipt" | "setReceipt" | "note"> }) {
   const { receipt, setReceipt, note } = of;
   useEffect(() => {
     if (!receipt) return;
@@ -171,7 +171,7 @@ function GroupAskRow({ own, now, onWrite }: { own: RowProps<ProgressItem>; now: 
 }
 
 /** 没做完、等你确认、等得太久、做到一半断了的。 */
-function WorkRow({ own, now, data, ask, lane, onGoOn }: { own: RowProps<ProgressItem>; now: number; data: ProgressSnapshot; ask: OwnerRows["ask"]; lane: "owner" | "broken"; onGoOn?: (item: ProgressItem) => void }) {
+export function WorkRow({ own, now, data, ask, lane, onGoOn }: { own: RowProps<ProgressItem>; now: number; data: ProgressSnapshot; ask: OwnerRows["ask"]; lane: "owner" | "broken"; onGoOn?: (item: ProgressItem) => void }) {
   const { item } = own.row;
   const wait = data.conditions?.find((w) => w.id === item.wait_id);
   const stuck = lane === "owner" && wait?.state === "waiting" && item.phase === "waiting" ? wait : undefined;

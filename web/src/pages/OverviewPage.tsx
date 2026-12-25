@@ -7,11 +7,12 @@ import { useAlex } from "@/api/meet";
 import { AlexFace } from "@/components/AlexFace";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
 import { useDrop } from "@/components/chat/DropFiles";
-import { HomeComposer, type Citable, type Recent } from "@/components/home/HomeComposer";
+import { Composer, type Citable, type Recent } from "@/components/chat/Composer";
 import { useHomeNotices } from "@/components/home/HomeNotices";
 import { Landed, Sending } from "@/components/home/Sending";
 import { Side, Strip, useWork } from "@/components/home/Side";
-import { tint, Timeline, type TimelineHandle } from "@/components/home/Timeline";
+import { tint } from "@/components/home/Stream";
+import { Timeline, type TimelineHandle } from "@/components/home/Timeline";
 import { useTimeline } from "@/components/home/useTimeline";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { Look, usePhone } from "@/components/look/Look";
@@ -174,20 +175,18 @@ export function OverviewPage() {
             }} />
             <MeetGreeting working={spoke || lost.others.length > 0} />
           </Timeline>
-          <HomeComposer
+          <Composer
             id="home"
             onSend={send}
-            usual={st && (st.runtime_config?.default_permission ?? "auto")}
-            judges={!!classifierQ.data?.on}
-            goesOn={line.newest?.goes_on}
-            recent={recent}
+            permission={{ usual: st && (st.runtime_config?.default_permission ?? "auto"), once: true, scope: t`只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外` }}
+            into={{ judges: !!classifierQ.data?.on, goesOn: line.newest?.goes_on, recent }}
             citable={citable}
             over={over}
             away={noOnlineNodes}
             offer={offer}
             onOfferDone={() => setOffer(null)}
             placeholder={cut ? t`可以先写，连上就发` : noOnlineNodes ? t`设备没连上，话照样写，连上就发…` : phone ? t`跟 ${alex.name} 说` : t`说一件事，或者问问进度`}
-            strip={phone && <Strip work={work} open={panel} onOpen={setPanel} />}
+            above={phone && <Strip work={work} open={panel} onOpen={setPanel} />}
           />
         </section>
       </Look>

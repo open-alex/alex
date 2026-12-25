@@ -35,7 +35,7 @@ function useBack(lost: boolean) {
   return back && !lost;
 }
 
-function Banner({ icon, title, sub, acts, ...rest }: { icon: ReactNode; title: ReactNode; sub?: ReactNode; acts?: ReactNode; role?: string }) {
+export function Banner({ icon, title, sub, acts, ...rest }: { icon: ReactNode; title: ReactNode; sub?: ReactNode; acts?: ReactNode; role?: string }) {
   return (
     <div className="companion-reconnect-banner" {...rest}>
       <span className="companion-reconnect-banner-left">{icon}<span>{title}{sub && <span className="hm-sub">{sub}</span>}</span></span>

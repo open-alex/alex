@@ -17,7 +17,7 @@ export const Landed = ({ it }: { it: Sent }) => (
 );
 
 /** 说了、还没有着落的几句：正在交出去的、在等什么的、没送到的。 */
-export function Sending({ lost, doing, again }: { lost: Sent[]; doing: string; again: (it: Sent) => void }) {
+export function Sending({ lost, doing, again }: { lost: Sent[]; doing: string; /** 现在发不了的就不给。 */ again?: (it: Sent) => void }) {
   return lost.map((it, i) => {
     const going = isGoing(it);
     const waits = going ? held(it, isBehind(lost, i)) : undefined;
@@ -33,7 +33,7 @@ export function Sending({ lost, doing, again }: { lost: Sent[]; doing: string; a
                 <span>{waits ?? notSent(it)}{!going && repicked(it) && <> {t`再发还照原来选的；要换执行器或权限，先点「放回输入框」`}</>}</span>
               </span>
               <span className="companion-outbox-recovery-acts">
-                {!going && <button type="button" className="btn xs" onClick={() => again(it)}>{t`再发一次`}</button>}
+                {!going && again && <button type="button" className="btn xs" onClick={() => again(it)}>{t`再发一次`}</button>}
                 {it.at !== "unheard" && back}
                 {(!going || it.at === "unheard") && gone}
               </span>
