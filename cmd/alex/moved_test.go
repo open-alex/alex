@@ -697,6 +697,14 @@ func TestADeviceWithOlderRecordsGoesOn(t *testing.T) {
 	command(t, home, "init")
 	first := serve(t, home)
 	thread := first.say("", "第一天")
+	status := func(s station) string {
+		var detail struct{ Session struct{ Status string } }
+		if err := httpDoJSON(t.Context(), http.MethodGet, s.url+"/api/v1/threads/"+string(thread), nil, &detail); err != nil {
+			t.Fatal(err)
+		}
+		return detail.Session.Status
+	}
+	first.until("the turn to end, which comes after its answer", func() bool { return status(first) == "completed" })
 	first.stop()
 	// The records as they were just before that turn ended, when the Hub had
 	// confirmed none of them yet.
@@ -715,9 +723,8 @@ func TestADeviceWithOlderRecordsGoesOn(t *testing.T) {
 	defer again.stop()
 	again.until("the device", again.online)
 	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-		var detail struct{ Session struct{ Status string } }
-		if err := httpDoJSON(t.Context(), http.MethodGet, again.url+"/api/v1/threads/"+string(thread), nil, &detail); err != nil || detail.Session.Status != "completed" {
-			t.Fatalf("the finished conversation is %q now: %v", detail.Session.Status, err)
+		if now := status(again); now != "completed" {
+			t.Fatalf("the finished conversation is %q now", now)
 		}
 	}
 	again.say(thread, "第二天")
