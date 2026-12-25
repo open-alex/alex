@@ -29,6 +29,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/mcpshim"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // These start the real Claude and Codex of this machine with a stand-in for the
@@ -240,7 +241,7 @@ func (l lab) today(t *testing.T) (shim, socket string) {
 	shim, socket = filepath.Join(l.root, "shim"), filepath.Join(l.root, "t.sock")
 	start := (&asked{}).server(t, socket)
 	script := fmt.Sprintf("#!/bin/sh\nexec '%s' '%s' -- \"$@\"\n", start[0], start[1])
-	if err := os.WriteFile(shim, []byte(script), 0700); err != nil {
+	if err := testprog.WriteFile(shim, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	return shim, socket
@@ -421,7 +422,7 @@ func nativeLab(t *testing.T, s *stand) lab {
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(file, []byte(text), 0700); err != nil {
+		if err := testprog.WriteFile(file, []byte(text), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}

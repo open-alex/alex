@@ -14,6 +14,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // lab is a made-up owner: a home with everything a coding agent picks up, a
@@ -59,7 +60,7 @@ func newLab(t *testing.T) lab {
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(file, []byte(text+"\n"), 0700); err != nil {
+		if err := testprog.WriteFile(file, []byte(text+"\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func outsiderRoom(t *testing.T) (protocol.Boundary, protocol.AdapterStartRequest) {
@@ -122,7 +123,7 @@ func TestClaudeOutsider(t *testing.T) {
 func TestCodexOutsider(t *testing.T) {
 	b, req := outsiderRoom(t)
 	binary := filepath.Join(filepath.Dir(b.Home), "codex")
-	if err := os.WriteFile(binary, []byte("#!/bin/sh\n"), 0700); err != nil {
+	if err := testprog.WriteFile(binary, []byte("#!/bin/sh\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := json.Marshal(b)
