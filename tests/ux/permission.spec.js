@@ -586,7 +586,17 @@ if (words.includes("清掉旧数据")) {
   line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: true, content: lead + "[Irreversible Local Destruction] 没有点名这个目录" + advice }] },
     tool_result_meta: [{ id, non_execution_kind: "automode-blocked", refused_by: "auto_mode", denial_words: { lead, advice } }] });
 }
-const text = "启动时的档位：" + asked;
+// Nobody answers for the reviewer: it does none of the steps and gives up.
+if (asked === "auto" && words.includes("跑一下测试")) {
+  const id = "toolu_" + randomUUID();
+  line({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command: "make test" } }] } });
+  line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: true, content: "auto-mode-classifier is temporarily unavailable" }] },
+    tool_result_meta: [{ id, non_execution_kind: "automode-unavailable" }] });
+  line({ type: "assistant", message: { content: [{ type: "text", text: "没能检查，测试没有跑。" }] } });
+  line({ type: "result", subtype: "error_during_execution", is_error: true, errors: ["Auto mode could not check some actions Claude tried, so they did not run: Bash (1 call)."] });
+  process.exit(1);
+}
+const text = "启动时的档位：" + asked + (words.startsWith("[Alex] ") ? "，接着 " + args[args.indexOf("--resume") + 1].length : "");
 line({ type: "assistant", message: { content: [{ type: "text", text }] } });
 line({ type: "result", is_error: false, result: text, usage: { input_tokens: 1, output_tokens: 1 } });
 `;
@@ -627,6 +637,22 @@ test.describe("Claude", () => {
       await expect(page.getByText("启动时的档位：auto", { exact: true })).toHaveCount(2);
       await expect(note).toHaveCount(0);
       await expect(trigger(page)).toHaveText("自动");
+    });
+
+    test(width + "px 自动审查没有响应：这一轮不算失败，按询问接着做，写明那一步没有执行", async ({ page }) => {
+      await page.setViewportSize({ width, height: 880 });
+      await page.goto("/c");
+      await say(page, "跑一下测试");
+      await expect(page.getByText("启动时的档位：default，接着 36", { exact: true })).toBeVisible();
+      await expect(page.locator("[data-blocked-step]")).toContainText("make test");
+      await expect(page.locator("[data-perm-note]")).toHaveText("Claude 的自动审查没有响应，这一轮改成逐条问你。你在 Claude 里放行过的步骤照样不问");
+      await expect(trigger(page)).toHaveText("询问");
+      await expect(page.locator("main")).not.toContainText("Auto mode could not check");
+      await expect(page.locator("main")).not.toContainText("[Alex]");
+      await page.reload();
+      await expect(page.getByText("启动时的档位：default，接着 36", { exact: true })).toBeVisible();
+      await still(page);
+      await capture(page, "nobody-checks");
     });
 
     test(width + "px 自动模式拦下一步，对话里直接看到拦了什么、为什么", async ({ page }) => {

@@ -241,14 +241,23 @@ func (h *Hub) EnsureDefaults(ctx context.Context) (domain.Agent, domain.Persona,
 			}
 		}
 	}
-	ag, err := h.store.GetAgentByName(ctx, h.cfg.DefaultAgent)
-	if err == nil {
-		per, pErr := h.store.GetPersona(ctx, ag.DefaultPersonaID)
-		if pErr == nil {
-			return ag, per, nil
+	there := func() (ag domain.Agent, per domain.Persona, err error) {
+		if ag, err = h.store.GetAgentByName(ctx, h.cfg.DefaultAgent); err == nil {
+			per, err = h.store.GetPersona(ctx, ag.DefaultPersonaID)
 		}
+		return ag, per, err
 	}
-	ag = domain.Agent{
+	if ag, per, err := there(); err == nil {
+		return ag, per, nil
+	}
+	// The first two sentences ever may come at once. Only one of them makes these.
+	line, _ := h.lines.LoadOrStore("defaults", &sync.Mutex{})
+	line.(*sync.Mutex).Lock()
+	defer line.(*sync.Mutex).Unlock()
+	if ag, per, err := there(); err == nil {
+		return ag, per, nil
+	}
+	ag := domain.Agent{
 		ID:           domain.AgentID(domain.NewID("agt")),
 		Name:         h.cfg.DefaultAgent,
 		SystemPrompt: "You are Alex, a persistent multi-device engineering chief of staff.",

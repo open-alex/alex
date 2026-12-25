@@ -698,8 +698,8 @@ msgstr "{what}，会发到外部服务 {0}。{chats}"
 
 #. placeholder {0}: harnessDisplayName(c.harness)
 #: src/components/models/ClassifierPanel.tsx
-msgid "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。"
-msgstr "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。"
+msgid "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。{commits}"
+msgstr "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。{commits}"
 
 #. placeholder {0}: item.title
 #: src/components/OwnerList.tsx
@@ -838,6 +838,10 @@ msgstr "Alex 助理"
 #: src/components/chat/MoveMessage.tsx
 msgid "Alex 放在这里"
 msgstr "Alex 放在这里"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "Alex 替项目提交前，你就那处改动说过的话、你说之前那段回答的末尾和改到的文件名也会发去，看你是不是要先别提交。"
+msgstr "Alex 替项目提交前，你就那处改动说过的话、你说之前那段回答的末尾和改到的文件名也会发去，看你是不是要先别提交。"
 
 #: src/api/client.ts
 msgid "Alex 没有正常回应（{status}），请稍后再试"
@@ -1719,6 +1723,10 @@ msgstr "你没批准，没有执行"
 #: src/components/chat/CopyNotice.tsx
 msgid "你的目录"
 msgstr "你的目录"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "你的目录里也改了同一处，会换成这条对话处理好的版本："
+msgstr "你的目录里也改了同一处，会换成这条对话处理好的版本："
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "你的目录里也改过，改的不是同一处，会合到一起："
@@ -6227,8 +6235,8 @@ msgid "有一项需要你决定"
 msgstr "有一项需要你决定"
 
 #: src/components/models/ClassifierPanel.tsx
-msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。"
-msgstr "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。"
+msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。{commits}"
+msgstr "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。{commits}"
 
 #: src/pages/FeishuAccess.tsx
 msgid "有人私聊机器人，它没有回答"
@@ -9158,8 +9166,8 @@ msgstr "资源与配置"
 #. placeholder {0}: harnessDisplayName(namer.harness)
 #. placeholder {1}: resolveCandidateModelLabel(namer, nodes)
 #: src/pages/ModelsPage.tsx
-msgid "起标题时，你在新对话里说的头三句和回答的开头会发给 {0} · {1}"
-msgstr "起标题时，你在新对话里说的头三句和回答的开头会发给 {0} · {1}"
+msgid "起标题时，你在新对话里说的头三句和回答的开头会发给 {0} · {1}。Alex 替项目提交前，你就那处改动说过的话、回答的开头、改到的文件名和仓库最近几条提交说明也会发给它，用来写提交说明；没开分类器时，还用来看你是不是要先别提交。"
+msgstr "起标题时，你在新对话里说的头三句和回答的开头会发给 {0} · {1}。Alex 替项目提交前，你就那处改动说过的话、回答的开头、改到的文件名和仓库最近几条提交说明也会发给它，用来写提交说明；没开分类器时，还用来看你是不是要先别提交。"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "起点"

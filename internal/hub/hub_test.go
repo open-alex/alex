@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -320,4 +321,26 @@ func TestMCPMissingChatCannotDefaultToOwner(t *testing.T) {
 
 func (h *Hub) handleNodeEvent(ctx context.Context, ev protocol.NodeEventParams) {
 	_ = h.processNodeEvent(ctx, ev)
+}
+
+// Two people may write to a bot that nobody has spoken to yet, in the same moment.
+func TestTheFirstTwoSentencesFindOneAgent(t *testing.T) {
+	h := newTestHub(t)
+	var all sync.WaitGroup
+	var seen sync.Map
+	for range 8 {
+		all.Go(func() {
+			ag, per, err := h.EnsureDefaults(t.Context())
+			if err != nil {
+				t.Error(err)
+			}
+			seen.Store(string(ag.ID)+string(per.ID), true)
+		})
+	}
+	all.Wait()
+	n := 0
+	seen.Range(func(any, any) bool { n++; return true })
+	if n != 1 {
+		t.Errorf("%d agents", n)
+	}
 }

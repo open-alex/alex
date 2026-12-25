@@ -6,9 +6,11 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -378,8 +380,8 @@ const (
 )
 
 // noteTier keeps what a program really works with where that is not the tier it
-// was asked for. says is nil when the device does not report it.
-func noteTier(ctx context.Context, h *Hub, sess domain.Session, says *domain.PermissionMode) error {
+// was asked for, and why. says is nil when the device does not report it.
+func noteTier(ctx context.Context, h *Hub, sess domain.Session, says *domain.PermissionMode, why string) error {
 	now := ""
 	switch {
 	case says == nil && sess.PermissionMode == domain.PermAuto:
@@ -387,7 +389,9 @@ func noteTier(ctx context.Context, h *Hub, sess domain.Session, says *domain.Per
 	case says != nil && *says == "":
 		now = tierGranted
 	case says != nil && *says != sess.PermissionMode:
-		now = string(*says)
+		if now = string(*says); why != "" {
+			now += " " + why
+		}
 	}
 	was, err := h.store.GetSystemState(ctx, actualKey(sess.ID))
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -451,8 +455,11 @@ func tierInEffect(ctx context.Context, h *Hub, sess domain.Session) *actualTier 
 	if err != nil || was == "" {
 		return nil
 	}
-	name, now := feishuFriendlyHarnessName(string(sess.Harness)), domain.PermissionMode(was)
+	mode, why, _ := strings.Cut(was, " ")
+	name, now := feishuFriendlyHarnessName(string(sess.Harness)), domain.PermissionMode(mode)
 	switch {
+	case why == protocol.TierUnreviewed:
+		return &actualTier{Mode: now, Note: say.T("Claude 的自动审查没有响应，这一轮改成逐条问你。你在 Claude 里放行过的步骤照样不问")}
 	case was == tierGranted && sess.PermissionMode == domain.PermDefault && sess.Harness != domain.HarnessPi:
 		// Its own limits are all there is. The owner may count on being asked.
 		if changesFreely(ctx, h, sess) {

@@ -82,7 +82,7 @@ export function ModelsPage() {
   const titles = !tiersQ.data
     ? ""
     : namer
-      ? t`起标题时，你在新对话里说的头三句和回答的开头会发给 ${harnessDisplayName(namer.harness)} · ${resolveCandidateModelLabel(namer, nodes)}`
+      ? t`起标题时，你在新对话里说的头三句和回答的开头会发给 ${harnessDisplayName(namer.harness)} · ${resolveCandidateModelLabel(namer, nodes)}。Alex 替项目提交前，你就那处改动说过的话、回答的开头、改到的文件名和仓库最近几条提交说明也会发给它，用来写提交说明；没开分类器时，还用来看你是不是要先别提交。`
       : t`这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题`;
 
   // Overall AiBanner verdict

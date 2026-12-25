@@ -14,10 +14,11 @@ import {
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
+import { small } from "./small.js";
 
 const peer = `#!${process.execPath}
 const fs=require('node:fs'), dir=__dirname+'/', args=process.argv;
-if(args.includes('--version')) process.exit(0);
+if(args.includes('--version')) process.exit(0);${small()}
 const again=args.includes('--resume') && args[args.indexOf('--resume')+1]==='qa-resume';
 const name=again?'continued':args.at(-1);
 fs.appendFileSync(dir+'seen', name+'\\n');

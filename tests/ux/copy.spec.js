@@ -9,8 +9,10 @@ const claude = `#!/bin/sh
 for said; do :; done
 printf '%s\\n' "cwd:$PWD" "$*" >> "$HOME/told"
 beside=$(printf '%s' "$*" | sed -n "s|.*/bin/cat '\\([^']*\\)'.*|\\1|p") # what a hook gives Claude along with the words
-[ -z "$beside" ] || { cat "$beside"; echo; } >> "$HOME/told"
+note=$( [ -z "$beside" ] || cat "$beside"; cat) # on a device with a grant it comes on standard input
+printf '%s\\n' "$note" >> "$HOME/told"
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
+case "$*" in *"--tools "*Edit*) ;; *"--tools "*) echo '{"type":"result","subtype":"success","result":"我这里只能看，没法动手改"}'; exit 0 ;; esac
 case "$said" in *慢慢*) for i in $(seq 600); do [ -e "$HOME/go" ] && break; sleep 0.1; done ;; esac
 case "$said" in *版本号*) sed 's/0\\.3\\.0/0.4.0/' package.json > p.tmp && mv p.tmp package.json ;; esac
 case "$said" in *说明*) echo 用法 > 说明.md ;; esac
@@ -20,6 +22,9 @@ case "$said" in *日志*) mkdir -p out && echo 日志 > out/log.txt ;; esac
 case "$said" in *补一行*) echo 示例 >> 说明.md ;; esac
 case "$said" in *撤掉记录*) rm -r out ;; esac
 case "$said" in *听我的*) sed 's/0\\.4\\.0/1.0.0/' package.json > p.tmp && mv p.tmp package.json ;; esac
+case "$said" in *合一下*)
+  at=$(printf '%s' "$note" | sed -n 's|.*就在 \\(.*\\)/merged 里单独写一行.*|\\1|p')
+  grep -q '1\\.0\\.0' "$at/now/package.json" && sed 's/0\\.4\\.0/1.0.0-0.4.0/' package.json > p.tmp && mv p.tmp package.json && echo package.json > "$at/merged" ;; esac
 case "$said" in *新仓库*) mkdir nest && git init -q nest && echo n > nest/n ;; esac
 case "$said" in *许多*) for i in $(seq 310); do echo $i > f$i; done ;; esac
 case "$said" in *提交*) git add -A && git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm 改好 ;; esac
@@ -165,18 +170,18 @@ for (const width of [390, 1440])
     await leaves(api, other);
     await repo.write("package.json", text("1.0.0"));
     await page.reload();
-    await expect(inCopy(page)).toContainText("package.json 放不回去：你也改了同一处，合不到一起");
+    await expect(inCopy(page)).toContainText("package.json 放不回去：你的目录里同一处也改过了，合不到一起");
     await capture(page, "clash-" + width);
     await button(inCopy(page), "放回去").click();
     const panel = panelOf(page);
     const title = panel.getByText(`把改动放回 ${repo.path}？`);
     await expect(title).toBeVisible();
     expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth), "the path runs out of the box").toBeLessThanOrEqual(1);
-    await expect(panel.getByText("这些不放，你的文件不动，副本也先留着").locator("..")).toContainText("package.json：你也改了同一处，合不到一起");
+    await expect(panel.getByText("这些不放，你的文件不动，副本也先留着").locator("..")).toContainText("package.json：你的目录里同一处也改过了，合不到一起");
     await noScroll(page);
     await capture(page, "clash-confirm-" + width);
     await button(panel, "确认放回去").click();
-    await expect(panel.getByRole("alert")).toContainText("放回去了 1 个文件。package.json 没有放回去：你也改了同一处，合不到一起。没有放回去的还在副本里");
+    await expect(panel.getByRole("alert")).toContainText("放回去了 1 个文件。package.json 没有放回去：你的目录里同一处也改过了，合不到一起。没有放回去的还在副本里");
     expect(await repo.read("package.json")).toBe(text("1.0.0"));
     expect(await repo.read("说明.md")).toBe("用法\n");
     await expect(panel.getByRole("button", { name: /说明\.md/ })).toHaveCount(0);
@@ -204,6 +209,42 @@ for (const width of [390, 1440])
     await expect(inCopy(page)).toHaveCount(0);
     await expect(cameBack(page).last()).toHaveText("副本丢掉了，里面没放回去的改动也一起没了");
     expect(await repo.read("package.json")).toBe(text("1.0.0"));
+  });
+
+for (const width of [390, 1440])
+  test(width + "px 两边改了同一处：让这条对话合一下，你的目录在点放回去之前一直不变，放之前写明哪个会换成它处理好的版本", async ({ page, api, repo, told }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const other = await guard(api, repo.path);
+    const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0，再写一份说明", harness: "cc", cwd: repo.path });
+    await open(page, thread_id);
+    await leaves(api, other);
+    await repo.write("package.json", text("1.0.0"));
+    await page.reload();
+    await expect(inCopy(page)).toContainText("package.json 放不回去：你的目录里同一处也改过了，合不到一起");
+    const before = repo.git("status", "--porcelain");
+    await say(page, "package.json 那边也有人改了同一个地方，你跟最新的合一下，然后我再放回去");
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(2);
+    await page.reload();
+    await expect(inCopy(page)).toContainText("2 个文件");
+    await expect(inCopy(page)).not.toContainText("放不回去");
+    expect(await repo.read("package.json")).toBe(text("1.0.0"));
+    expect(repo.git("status", "--porcelain")).toBe(before);
+    expect((await told()).all).toContain("现在放不回去：package.json。");
+
+    await button(inCopy(page), "放回去").click();
+    const panel = panelOf(page);
+    await expect(panel.getByText("你的目录里也改了同一处，会换成这条对话处理好的版本：").locator("..")).toContainText("package.json");
+    await expect(panel).toContainText("你原有的文件要是被换掉或删掉，会先在设备上留一份");
+    await noScroll(page);
+    await capture(page, "merged-confirm-" + width);
+    expect(await repo.read("package.json")).toBe(text("1.0.0"));
+    await button(panel, "确认放回去").click();
+    await expect(panel).toContainText("放回去了 2 个文件。你的文件原来的样子留在设备上的");
+    await expect(panel).toContainText("package.json 两边改过同一处，放进去的是这条对话处理好的版本");
+    await capture(page, "merged-back-" + width);
+    expect(await repo.read("package.json")).toBe(text("1.0.0-0.4.0"));
+    expect(await repo.read("说明.md")).toBe("用法\n");
+    expect(repo.git("worktree", "list").split("\n")).toHaveLength(1);
   });
 
 test("放回去过一次、有一个没放成：让它接着改完再放一次，新改的、改回去的都到你的目录，副本才清掉", async ({ page, api, repo }) => {
@@ -509,7 +550,7 @@ test("它在副本里提交了，你也改过同一处：别的照放，你的�
   const panel = panelOf(page);
   await expect(panel).toContainText("副本里有 1 个提交，只带回内容，不带提交记录。");
   await expect(panel).toContainText("不会替你提交");
-  await expect(panel.getByText("这些不放，你的文件不动，副本也先留着：").locator("..")).toContainText("package.json：你也改了同一处，合不到一起");
+  await expect(panel.getByText("这些不放，你的文件不动，副本也先留着：").locator("..")).toContainText("package.json：你的目录里同一处也改过了，合不到一起");
   await capture(page, "commits");
   await button(panel, "确认放回去").click();
   await expect(panel.getByRole("alert")).toContainText("放回去了 1 个文件。package.json 没有放回去");
@@ -646,5 +687,36 @@ test.describe("另一台设备", () => {
     await capture(page, "far-back");
     expect(await repo.read("package.json")).toBe(text("0.4.0"));
     expect(await repo.read("list.js")).toBe(half);
+  });
+});
+
+// Such a device lets Claude change one repository and nothing else. The copy is somewhere else.
+test.describe("限定了目录的设备", () => {
+  const granted = test.extend({
+    grant: async ({ hubHome, repo }, use) => {
+      const scratch = join(hubHome, "scratch"), device = join(hubHome, "nodes", "local");
+      for (const dir of [scratch, device]) await mkdir(dir, { recursive: true });
+      await writeFile(join(device, "workspace-grant.json"),
+        JSON.stringify({ work_root: join(hubHome, "work"), scratch_root: scratch, checkout: repo.path, verification: "go-test", target_branch: "main" }));
+      await use();
+    },
+    // The device reads what it may do when it starts, so that comes first.
+    site: async ({ grant, site }, use) => {
+      void grant;
+      await use(site);
+    },
+  });
+  granted("同一个仓库里另一条没做完，这条由 Claude 做：它照样能改，改在副本里，放回去才到你的目录", async ({ page, api, repo }) => {
+    const other = await guard(api, repo.path);
+    const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
+    await open(page, thread_id);
+    await expect(page.getByText("我这里只能看")).toHaveCount(0);
+    await expect(inCopy(page)).toContainText("改在一份副本里，还没放回你的目录");
+    expect(await repo.read("package.json")).toBe(text("0.3.0"));
+    await capture(page, "claude-in-copy");
+    await leaves(api, other);
+    await button(inCopy(page), "放回去").click();
+    await expect(cameBack(page)).toContainText("放回去了 1 个文件");
+    expect(await repo.read("package.json")).toBe(text("0.4.0"));
   });
 });

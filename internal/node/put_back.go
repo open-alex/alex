@@ -28,6 +28,7 @@ type piece struct {
 
 	in   bool   // the owner has it already
 	both bool   // he has changed it too, and both changes stay
+	met  bool   // in the same place, and the conversation has put the two together
 	why  string // it does not go
 	with string // on account of that one
 }
@@ -56,7 +57,7 @@ const together = "together"
 
 // reasons a file does not go, besides those of an undo.
 var reasons = map[string]string{
-	changed:    say.Later("你也改了同一处，合不到一起"),
+	changed:    say.Later("你的目录里同一处也改过了，合不到一起"),
 	gone:       say.Later("你那边已经没有这个文件了"),
 	occupied:   say.Later("你那边这个位置上是另外的文件或目录"),
 	elsewhere:  say.Later("它所在的目录，在你那边换成了别的"),
@@ -72,6 +73,10 @@ func (p *piece) reason() string {
 	}
 	return say.T(reasons[p.why])
 }
+
+// stuck tells whether it does not go for what the owner has made of it, which the
+// conversation can put together with its own.
+func (p *piece) stuck() bool { return p.why == changed || p.why == gone || p.why == occupied }
 
 func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(), err error) {
 	s := &standing{root: rec.RepoRoot, has: map[string]entry{}, names: spelling{}, modes: map[string]fs.FileMode{}}
@@ -168,7 +173,7 @@ func (s *standing) further(ctx context.Context, work []Change) ([]Change, error)
 		delete(more, c.Path)
 	}
 	for _, c := range got {
-		if _, ok := more[c.Path]; ok {
+		if _, ok := more[c.Path]; ok && !s.made(c.Path) {
 			work = append(work, Change{Path: c.Path, Was: c.Was, Is: c.Was})
 		}
 	}
@@ -176,6 +181,13 @@ func (s *standing) further(ctx context.Context, work []Change) ([]Change, error)
 	moved, err := s.own.moves(ctx, s.given, s.tree)
 	maps.Copy(s.moved, moved)
 	return work, err
+}
+
+// made tells whether what the owner had of a file, when the conversation put its own to
+// it, was his work. He has got nothing of the copy with it.
+func (s *standing) made(name string) bool {
+	his, ok := s.met[name]
+	return ok && his == s.has[name].Blob
 }
 
 // partly tells whether Git is to check out or to fetch some of the files only.
@@ -393,7 +405,8 @@ func (s *standing) compare(ctx context.Context, p *piece) (err error) {
 		return nil
 	}
 	got, had := s.has[p.Path]
-	if had && p.now != p.Was { // else he has gone back to how it began
+	met := had && s.made(p.Path)
+	if met || had && p.now != p.Was { // else he has gone back to how it began
 		p.Was = got
 	}
 	switch {
@@ -406,7 +419,7 @@ func (s *standing) compare(ctx context.Context, p *piece) (err error) {
 	case !s.names.fits(s.root, p.Path):
 		p.why = renamed
 	case p.now == p.Was:
-		p.to = p.Is
+		p.to, p.met = p.Is, met
 	case p.now.Blob == "":
 		p.why = gone
 	case p.Was.Blob == "", p.info.IsDir():
@@ -565,6 +578,17 @@ func (s *standing) going() (all, both, less []string) {
 	return all, both, less
 }
 
+// merged names those of them that come in the place of what the owner has made in the
+// same place. One that is gone then is named as such.
+func (s *standing) merged() (names []string) {
+	for _, p := range s.pieces {
+		if p.goes() && p.met && p.to.Blob != "" {
+			names = append(names, p.Path)
+		}
+	}
+	return names
+}
+
 // lets tells whether the copy may go once all this is done.
 func (s *standing) lets() bool {
 	names, _ := s.clash()
@@ -599,6 +623,9 @@ func (s *standing) agree(seen string, keep bool) error {
 	}
 	if len(ignored) > 0 {
 		said = append(said, say.T("副本里还有 Git 忽略的 %s，会跟着副本一起删掉", someFiles(ignored)))
+	}
+	if met := s.merged(); len(met) > 0 && seen == "" {
+		said = append(said, say.T("%s 会换成这条对话处理好的版本", someFiles(met)))
 	}
 	list := strings.Join(said, say.T("；"))
 	if seen == "" || seen == AnyIgnored {

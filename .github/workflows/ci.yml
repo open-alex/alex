@@ -48,15 +48,15 @@ jobs:
           curl --retry 8 --retry-connrefused --fail http://127.0.0.1:19740/healthz
           curl -fsS http://127.0.0.1:19740/ | grep -F '<title>Alex</title>'
 
-  # internal/hub takes longer than all other packages together, so each half has a
-  # machine of its own. The regression runs the same script.
+  # internal/hub takes several times as long as all other packages together, so it has
+  # two machines of its own. The regression runs the same script.
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        part: [hub, rest]
+        part: [hub 1/2, hub 2/2, rest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -73,7 +73,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: events-${{ matrix.part }}
+          name: events-${{ strategy.job-index }}
           path: ${{ runner.temp }}/events.jsonl
           retention-days: 1
 

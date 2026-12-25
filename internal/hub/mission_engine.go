@@ -346,7 +346,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 			prompt += inTier(mode)
 		}
 		if claimed.Reason != "" && !timed {
-			prompt += "\nHub 已核验以下条件。回执仅供参考，无需去节点私有目录查日志。\n" + claimed.Reason
+			prompt += "\nHub 已核验以下条件。回执仅供参考，无需去设备私有目录查日志。\n" + claimed.Reason
 		}
 	}
 	if claimed.OwnerEntry != "" && claimed.WaitID != "" {

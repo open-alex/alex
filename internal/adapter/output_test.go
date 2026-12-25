@@ -92,7 +92,23 @@ func TestClaudeWorkspaceOnlyEditsVerifiedCheckout(t *testing.T) {
 	req.PermissionMode = domain.PermAuto
 	req.CWD = "/tmp"
 	verify(plan, "要你改仓库 /tmp/sample 里的文件，请他新开一条对话，目录选这个仓库")
-	req.CWD = req.Grant.Checkout
+	// A copy of that repository is as good, if the device says that it is one.
+	const own = "/tmp/nodes/one/worktrees/ses_1"
+	req.CWD = own
+	verify(plan, "也不能跑命令")
+	for of, want := range map[string][]string{"/tmp/sample": edit, "/tmp/other": plan} {
+		req.Copy = &protocol.OwnCopy{Dir: own, Of: of}
+		if got := claudePermissionArgs(req); !reflect.DeepEqual(got, want) {
+			t.Fatalf("in a copy of %s: %v, want %v", of, got, want)
+		}
+	}
+	req.Copy.Of = req.Grant.Checkout
+	verify(edit, "")
+	req.PermissionMode = domain.PermPlan
+	verify(plan, "")
+	req.PermissionMode, req.CWD = domain.PermAuto, filepath.Join(own, "sub") // as in the repository itself
+	verify(plan, "目录选这个仓库")
+	req.CWD, req.Copy = req.Grant.Checkout, nil
 	req.Grant.Verification = ""
 	verify(plan, "也不要说等他一句话你就动手")
 	if said := claudeOnlyReads(req); strings.Contains(said, "要你改仓库") {

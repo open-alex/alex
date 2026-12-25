@@ -85,9 +85,16 @@ type site struct {
 	at        map[string]files  // what is in each commit
 	by        map[string]string // the job that committed a file last, or nothing if that was the owner
 	slow      bool              // so does a commit
-	mute      bool              // the next turn ends without a word of what it changed
-	dark      string            // why git cannot take a snapshot of the checkout
-	stuck     bool              // git fails when the device is asked
+	busy      int               // how often it says so of one before it is done
+	undone    protocol.TurnUndone
+	old       bool   // it does not say which files are in a commit
+	mute      bool   // the next turn ends without a word of what it changed
+	dark      string // why git cannot take a snapshot of the checkout
+	stuck     bool   // git fails when the device is asked
+
+	small  func(prompt string) string // what an executor answers to a question asked outside of a conversation
+	recent []string                   // the first lines of the last commits
+	titles []string                   // those of the changes it has checked
 
 	up      bool
 	unheard []protocol.NodeEventParams // happened while it was away
@@ -163,6 +170,9 @@ func (s *site) answer(msg protocol.WireMessage) any {
 		if s.dark != "" && q.Kind == protocol.ProbeChanges {
 			return &protocol.WireError{Code: -32003, Message: s.dark}
 		}
+		if q.Kind == protocol.ProbeRecent {
+			return protocol.ProbeResult{Recent: s.recent}
+		}
 		if s.stuck {
 			return &protocol.WireError{Code: -32003, Message: "exit status 128"}
 		}
@@ -187,10 +197,25 @@ func (s *site) answer(msg protocol.WireMessage) any {
 		var q protocol.ProjectJob
 		_ = json.Unmarshal(msg.Params, &q)
 		return s.job(q)
+	case protocol.MethodAskOnce:
+		var q protocol.AskOnceParams
+		_ = json.Unmarshal(msg.Params, &q)
+		text := ""
+		if s.small != nil {
+			text = s.small(q.Prompt)
+		}
+		if text == "" && strings.Contains(q.Prompt, "messages_in_order") {
+			text = `{"choice":"commit","sure":0.99}` // he has said nothing against it
+		}
+		if text != "" {
+			return protocol.AskOnceResult{Text: text}
+		}
 	case protocol.MethodTurnUndo:
 		var q protocol.TurnUndoRequest
 		_ = json.Unmarshal(msg.Params, &q)
-		return protocol.TurnUndone{Turn: q.Turn, Dir: hostedRepo, Done: true}
+		out := s.undone
+		out.Turn, out.Dir, out.Done = q.Turn, hostedRepo, true
+		return out
 	}
 	return nil
 }
@@ -204,6 +229,9 @@ func (s *site) job(q protocol.ProjectJob) protocol.ProjectResult {
 	if r, done := s.jobs[key]; done {
 		return r
 	}
+	if q.Step == "check" && !slices.Contains(s.titles, q.Title) {
+		s.titles = append(s.titles, q.Title)
+	}
 	keep := func(r protocol.ProjectResult) protocol.ProjectResult {
 		s.jobs[key] = r
 		return r
@@ -216,7 +244,8 @@ func (s *site) job(q protocol.ProjectJob) protocol.ProjectResult {
 		return keep(protocol.ProjectResult{Status: "moved", Summary: "提交检查前发现工作区已变化，保留现有改动"})
 	}
 	commit := domain.ComputeHash(q.ID)[:40]
-	if q.Step == "integrate" && s.slow {
+	if q.Step == "integrate" && (s.slow || s.busy > 0) {
+		s.busy = max(0, s.busy-1)
 		return protocol.ProjectResult{Status: "running"}
 	}
 	if q.Step == "integrate" {
@@ -230,13 +259,17 @@ func (s *site) job(q protocol.ProjectJob) protocol.ProjectResult {
 		s.at[commit] = maps.Clone(s.committed)
 		return keep(protocol.ProjectResult{Status: "passed", Summary: "已提交", Commit: commit, BinaryHash: strings.Repeat("b", 64)})
 	}
-	var others []string
+	var others, gone []string
 	for _, name := range was.differs(s.committed) {
 		if !slices.Contains(own, name) {
 			others = append(others, name)
+		} else if was[name] == "" && !slices.Contains(q.Agreed, name) {
+			gone = append(gone, name)
 		}
 	}
 	switch {
+	case len(gone) > 0:
+		return keep(protocol.ProjectResult{Status: "review", Summary: "删掉了 " + strings.Join(gone, "、"), Ask: gone, Named: true})
 	case s.verdict == "":
 		return protocol.ProjectResult{Status: "running"}
 	case s.verdict == "passed" && slices.Contains(others, s.needs):
@@ -620,12 +653,20 @@ func (s *site) later(d time.Duration) {
 func (s *site) undo(turn *aTurn) {
 	s.t.Helper()
 	s.mu.Lock()
+	s.undone = protocol.TurnUndone{}
 	for _, name := range turn.start.differs(turn.after) {
 		if content, was := turn.start[name]; was {
-			s.now[name] = content
+			s.now[name], s.undone.Back = content, append(s.undone.Back, name)
 		} else {
 			delete(s.now, name)
+			s.undone.Removed = append(s.undone.Removed, name)
 		}
+		if s.at[turn.head][name] != s.committed[name] {
+			s.undone.Committed, s.undone.InCommit = true, append(s.undone.InCommit, name)
+		}
+	}
+	if s.old {
+		s.undone.InCommit = nil
 	}
 	s.mu.Unlock()
 	if w := webCall(s.t, s.h, "POST", "/api/v1/sessions/"+string(turn.cmd.SessionID)+"/undo", map[string]any{"turn": "refs/alex/turn"}, nil); w.Code != 200 {

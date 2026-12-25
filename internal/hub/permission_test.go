@@ -543,6 +543,7 @@ func TestShownTierIsTheOneInEffect(t *testing.T) {
 		"ask":                      {"default", "cc", says("default"), "", ""},
 		"full access":              {"bypass", "cc", says("bypass"), "", ""},
 		"auto it does not have":    {"auto", "cc", says("default"), "default", "Claude 这次没能进入「自动」"},
+		"auto, with no reviewer":   {"auto", "cc", map[string]any{"permission_mode": "default", "permission_why": "unreviewed"}, "default", "Claude 的自动审查没有响应，这一轮改成逐条问你"},
 		"auto, but it only reads":  {"auto", "cc", says("plan"), "plan", "Claude 这次没能进入「自动」，现在按「只读」执行"},
 		"full access it drops":     {"bypass", "agy", says("default"), "default", "没有按这一档启动，现在按「询问」执行"},
 		"full access, to auto":     {"bypass", "agy", says("auto"), "auto", "没有按这一档启动，现在按「自动」执行"},

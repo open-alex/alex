@@ -1824,8 +1824,11 @@ func TestReleaseInAWindowThatIsClosed(t *testing.T) {
 					}
 					_ = lock.Close()
 					s.expectLive(built.old)
-					if _, record := s.record(); record["phase"] != "failed" || !strings.Contains(fmt.Sprint(record["reason"]), "收到信号 1") {
-						t.Errorf("round %d: the record says %v: %v", round, record["phase"], record["reason"])
+					// The window tells what the script is just asking as well, and that may end first.
+					_, record := s.record()
+					reason := fmt.Sprint(record["reason"])
+					if record["phase"] != "failed" || !strings.Contains(reason, "收到信号 1") && !strings.Contains(reason, "查不到服务") {
+						t.Errorf("round %d: the record says %v: %v", round, record["phase"], reason)
 					}
 					if err := os.Remove(filepath.Join(s.services, "calls")); err != nil {
 						t.Fatal(err)

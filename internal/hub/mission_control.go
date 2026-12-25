@@ -401,6 +401,8 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 		if seeAgain(ctx, h, mid, c) {
 			return
 		}
+	case u.Open() && u.Hold == store.HoldKept && saidMore(ctx, h, mid, c):
+		return
 	case u.Open() && u.Hold != "" && (now.Second() < 10 || c.Blind != nil) && watchHeld(ctx, h, mid, c):
 		return
 	}

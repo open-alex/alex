@@ -90,7 +90,7 @@ func TestWhatIsPutBackIsCheckedAndCommitted(t *testing.T) {
 	head := r.git("rev-parse HEAD")
 	r.comesTo(res, "等你", "副本里的改动放回来了，answer.go、calc.go 还没有检查和提交。")
 	r.orders(res, "检查并提交")
-	r.comesTo(res, "等你", "calc.go 里可能有不是这件事改的内容")
+	r.comesTo(res, "等你", "动手之前，calc.go 里就有没提交的改动。")
 	if now := r.git("rev-parse HEAD"); now != head {
 		t.Fatalf("committed %s before he agreed", r.git("show --stat"))
 	}
@@ -102,20 +102,29 @@ func TestWhatIsPutBackIsCheckedAndCommitted(t *testing.T) {
 	if left := r.git("status --porcelain -uall"); left != "?? draft.txt" {
 		t.Fatalf("left %q", left)
 	}
+	r.undoes(res) // which leaves the commit alone
+	if u := r.record(res).Uncommitted; u == nil || u.Hold != store.HoldUndone || u.Why != "撤销改回来的 answer.go、calc.go 还没有检查和提交。" {
+		t.Fatalf("%+v", u)
+	}
+}
+
+func (r *copyRig) undoes(res SendResult) {
+	r.t.Helper()
+	undo := "/api/v1/sessions/" + string(res.SessionID) + "/undo"
+	var plan protocol.TurnUndone
+	if err := json.Unmarshal(webCall(r.t, r.h, http.MethodGet, undo, nil, nil).Body.Bytes(), &plan); err != nil {
+		r.t.Fatal(err)
+	}
+	if w := webCall(r.t, r.h, http.MethodPost, undo, map[string]any{"turn": plan.Turn}, nil); w.Code != http.StatusOK {
+		r.t.Fatalf("%d %s", w.Code, w.Body)
+	}
 }
 
 // Taken back again, it is nothing of Alex's any more. What the owner had in the same
 // file stays, and is not called the work of the conversation.
 func TestWhatIsPutBackAndUndoneIsOffTheRecord(t *testing.T) {
 	r, res := hostedCopy(t)
-	undo := "/api/v1/sessions/" + string(res.SessionID) + "/undo"
-	var plan protocol.TurnUndone
-	if err := json.Unmarshal(webCall(t, r.h, http.MethodGet, undo, nil, nil).Body.Bytes(), &plan); err != nil {
-		t.Fatal(err)
-	}
-	if w := webCall(t, r.h, http.MethodPost, undo, map[string]any{"turn": plan.Turn}, nil); w.Code != http.StatusOK {
-		t.Fatalf("%d %s", w.Code, w.Body)
-	}
+	r.undoes(res)
 	if left := r.git("status --porcelain -uall"); left != "M calc.go\n?? draft.txt" {
 		t.Fatalf("left %q", left)
 	}

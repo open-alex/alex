@@ -61,6 +61,7 @@ type worktreeDiffResp struct {
 	Shared       bool                    `json:"shared,omitempty"`
 	Goes         int                     `json:"goes"`
 	Both         []string                `json:"both,omitempty"`
+	Merged       []string                `json:"merged,omitempty"`
 	Clash        []string                `json:"clash,omitempty"`
 	Why          map[string]string       `json:"why,omitempty"`
 	Less         []string                `json:"less,omitempty"`
@@ -246,6 +247,7 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 		Shared:       diff.Shared,
 		Goes:         diff.Goes,
 		Both:         diff.Both,
+		Merged:       diff.Merged,
 		Clash:        diff.Clash,
 		Why:          diff.Why,
 		Less:         diff.Less,

@@ -60,6 +60,7 @@ func takeOpening(ctx context.Context, h *Hub, ev protocol.NodeEventParams, sess 
 		WorkDir        string                 `json:"work_dir"`
 		PermissionMode *domain.PermissionMode `json:"permission_mode"`
 		Notice         string                 `json:"notice"` // for the owner, about the files there
+		PermissionWhy  string                 `json:"permission_why"`
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
 	if p.Notice != "" {
@@ -69,7 +70,7 @@ func takeOpening(ctx context.Context, h *Hub, ev protocol.NodeEventParams, sess 
 		return err
 	}
 	noteOpened(h, sess.ID)
-	if err := noteTier(ctx, h, sess, p.PermissionMode); err != nil {
+	if err := noteTier(ctx, h, sess, p.PermissionMode, p.PermissionWhy); err != nil {
 		return err
 	}
 	h.feishuLive.OnTier(ctx, sess.ID)
