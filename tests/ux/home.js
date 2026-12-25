@@ -46,6 +46,42 @@ export async function option(page, name) {
   await page.getByRole("button", { name: "附件、引用和其他选项" }).click();
   await page.getByRole("menuitem", { name: new RegExp("^" + name) }).click();
 }
+/** 谁来做、在哪台设备上、想多久。首页和点开的对话是同一套选单，选一样关一次。 */
+export async function runBy(page, { on, by, effort }) {
+  for (const [group, name] of [["在哪台设备上", on], ["谁来做", by]]) {
+    if (!name) continue;
+    await option(page, "执行器");
+    await page.getByRole("group", { name: group }).getByRole("menuitemradio", { name: new RegExp("^" + name) }).click();
+  }
+  if (effort) await (await efforts(page)).getByRole("menuitemradio", { name: new RegExp("^" + effort) }).click();
+}
+/** 思考强度的几档，和档位在同一张单子里。 */
+export async function efforts(page) {
+  await tiers(page);
+  return page.getByRole("group", { name: "思考强度" });
+}
+/** 桌面上点开的对话写的是它现在用的模型，新开的写档位。 */
+async function tiers(page) {
+  const chip = page.locator("[data-tier-trigger]");
+  if (await chip.count()) return chip.click();
+  await option(page, "档位");
+}
+/** 挑模型的那张单子。 */
+export async function models(page) {
+  if (page.viewportSize().width < 768) await option(page, "模型");
+  else {
+    await tiers(page);
+    await page.getByRole("menuitem", { name: /^模型/ }).click();
+  }
+  return page.getByRole("dialog", { name: "模型" });
+}
+/** 权限那一格。手机上没在写、又是自动的时候收着，点一下输入框才看得到。 */
+export async function mode(page) {
+  const chip = page.locator("[data-perm-trigger]:visible");
+  if (!(await chip.count())) await unfold(page);
+  return chip;
+}
+
 /** 现在这一句归到哪件。手机上只有他选过才写出来。 */
 export const goes = (page) => page.locator("[data-auto-route-toggle], [data-chosen=dest] > span");
 /** 这一句现在会归到哪件。桌面写在按钮上，手机点开加号看。 */
@@ -68,8 +104,8 @@ export async function fresh(page) {
   await expect(goes(page)).toHaveText("新开一件");
 }
 
-/** 首页选「完全放开」，在同一张单子里先写清楚，再点这一下才放开。 */
-export const letGo = (page) => page.getByRole("menuitem", { name: "就这一句完全放开" });
+/** 选「完全放开」，在同一张单子里先写清楚，再点这一下才放开。点开的对话里管整条，别处只管一句。 */
+export const letGo = (page) => page.getByRole("menuitem", { name: /^(就这一句|这条对话)完全放开$/ });
 
 /** 直接改这一个用例自己的库：把时间往前挪、放进以前的话。 */
 export const within = (home, work) => {

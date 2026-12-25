@@ -3,6 +3,7 @@ import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
+import { letGo, models, runBy } from "./home.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const draft = (p) => p.locator("main textarea:visible");
@@ -106,21 +107,16 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
     await page.locator('[data-perm-option="' + mode + '"]').click();
   }
   await expect(page.locator("[data-bypass-banner]")).toBeVisible();
-  await button(page, "换回来").click();
+  await letGo(page).click();
+  await expect(page.locator("[data-perm-trigger]")).toHaveText("完全放开");
+  await page.locator("[data-perm-trigger]").click();
+  await page.locator('[data-perm-option="auto"]').click();
   await expect(page.locator("[data-perm-trigger]")).toHaveText("自动");
-  await page.locator("[data-model-node-trigger]").click();
-  for (const [name, value] of [
-    ["覆盖设备", "local"],
-    ["覆盖执行器", "Fake"],
-  ]) {
-    await page.getByRole("combobox", { name }).click();
-    await page.getByRole("option", { name: value, exact: true }).click();
-  }
-  const models = page.locator("[data-model-picker]");
-  await models.getByRole("textbox", { name: "搜索模型" }).fill("FAST");
-  await expect(models.getByRole("option", { name: /^fake/ })).toHaveCount(1);
-  await models.getByRole("option", { name: "fake-fast", exact: true }).click();
-  await page.keyboard.press("Escape");
+  await runBy(page, { on: "local", by: "Fake" });
+  const list = await models(page);
+  await list.getByRole("textbox", { name: "搜索模型" }).fill("FAST");
+  await expect(list.getByRole("radio", { name: /^fake/ })).toHaveCount(1);
+  await list.getByRole("radio", { name: "fake-fast", exact: true }).click();
   await chat(page, "查看模型");
   const id = page.url().split("/").pop();
   const res = await (await request.get("/api/v1/threads/" + id)).json();
@@ -132,8 +128,8 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
     await expect(tab).toHaveAttribute("aria-selected", "true");
   }
   await button(page, "关闭右侧面板").click();
-  await page.locator("[data-context-ring] button").click();
-  await button(page, "查看可观测").click();
+  await page.locator("[data-context-ring] button").first().click();
+  await page.locator("[data-context-popover]").getByRole("menuitem", { name: "查看可观测" }).click();
   await expect(page).toHaveURL("/telemetry");
 });
 

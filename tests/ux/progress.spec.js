@@ -200,8 +200,8 @@ test("运行中未挂事项的会话显示在正在做，审批进入等你，�
   await expect(button(page,"飞书摘要")).toHaveCount(0);
   expect((await current(request)).summary).toContain("独立测试");
   await page.goto("/c/" + id);
-  await button(page, "中断执行").click();
-  await expect(button(page, "中断执行")).toBeHidden();
+  await button(page, "停止执行").click();
+  await expect(button(page, "停止执行")).toBeHidden();
   await page.goto("/progress");
   await expect(page.locator("[data-progress-lane=owner]")).toContainText("需要决策");
   await expect(page.getByText(/独立测试/)).toHaveCount(0);
@@ -288,7 +288,7 @@ test("停滞时的人工指令立即送进正在执行的原会话", async ({
   await expect(page.locator("[data-owner-receipt]")).toContainText("已接手目标");
   await input.fill("先做第一步 [FAKE:SLOW]");
   await button(page, "发送消息").click();
-  await expect(button(page, "中断执行")).toBeVisible();
+  await expect(button(page, "停止执行")).toBeVisible();
   const ongoing = (await current(request)).doing[0];
   expect(ongoing.mission_id).toBeTruthy();
   askNow(hubHome, ongoing.mission_id);
@@ -299,7 +299,7 @@ test("停滞时的人工指令立即送进正在执行的原会话", async ({
   await button(d, "交给原事项").click();
   await expect(page.getByText(/STEER_APPLIED: 先回报现在的情况/)).toBeVisible();
   expect((await current(request)).owner).toHaveLength(0);
-  await button(page, "中断执行").click();
+  await button(page, "停止执行").click();
 });
 
 for (const mobile of [false, true]) {

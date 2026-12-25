@@ -1,5 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
+import { runBy } from "./home.js";
 
 // What the owner reads about usage. The device below says what Claude Code and
 // Antigravity say: totals of the whole conversation, again after every turn.
@@ -15,15 +16,6 @@ test.beforeEach(async ({ site, request }) => {
   });
 });
 test.afterEach(() => office?.leave());
-
-async function runBy(page, executor, device = "office") {
-  await page.locator("[data-model-node-trigger]").click();
-  for (const [name, value] of [["覆盖设备", device], ["覆盖执行器", executor]]) {
-    await page.getByRole("combobox", { name }).click();
-    await page.getByRole("option", { name: value, exact: true }).click();
-  }
-  await page.keyboard.press("Escape");
-}
 
 async function turn(page, text, ...reports) {
   await box(page).fill(text);
@@ -46,23 +38,23 @@ async function widths(page, name, part) {
 
 test("对话底部每一轮只算一次，换了执行器两家都在；上下文写清用了多少和上限，没报就不显示", async ({ page }) => {
   await page.goto("/c");
-  await runBy(page, "Claude Code");
+  await runBy(page, { on: "office", by: "Claude Code" });
   // The last two turns of a conversation recorded with Claude 2.1.354 on 2026-12-23.
   const claude = { model: "claude-opus-5-6", prefix_reused: true, context_window: 1_000_000 };
   await turn(page, "看一下 README", { ...claude, input_tokens: 2, cached_tokens: 27_139, cache_write: 1081, output_tokens: 4, cost_usd: 0.09555, context_tokens: 28_222 });
   await turn(page, "再看一遍", { ...claude, input_tokens: 8, cached_tokens: 85_526, cache_write: 547, output_tokens: 114, cost_usd: 0.1177022, context_tokens: 28_769 });
-  await expect(foot(page)).toHaveText("114.4K tok·缓存 99%·估 $0.12");
-  await page.locator("[data-context-ring] button").click();
+  await expect(foot(page)).toHaveText("114.4K tok · 缓存 99% · 估 $0.12");
+  await page.locator("[data-context-ring] button").first().click();
   const context = page.locator("[data-context-popover]");
   await expect(context).toContainText("已用 28.8K，上限 1.00M（3%）");
   await expect(context).not.toContainText("压缩");
   await widths(page, "context");
   await page.keyboard.press("Escape");
 
-  await runBy(page, "Antigravity");
+  await runBy(page, { on: "office", by: "Antigravity" });
   await turn(page, "换个执行器看", { input_tokens: 2000, output_tokens: 100 });
   await turn(page, "再看最后一段", { input_tokens: 2500, cached_tokens: 1500, output_tokens: 200 });
-  await expect(foot(page)).toHaveText("118.6K tok·缓存 97%·估 $0.12");
+  await expect(foot(page)).toHaveText("118.6K tok · 缓存 97% · 估 $0.12");
   await expect(page.locator("[data-context-ring]")).toHaveCount(0);
   await widths(page, "both");
 });
@@ -78,7 +70,7 @@ test("预算按真花掉的停，恢复后再花满一份才停；用量页先�
   await expect(page.getByText(/变小过/)).toHaveCount(0);
 
   await page.goto("/c");
-  await runBy(page, "Claude Code");
+  await runBy(page, { on: "office", by: "Claude Code" });
   const said = (cost_usd) => ({ input_tokens: 10, cached_tokens: 90, output_tokens: 5, cost_usd, prefix_reused: true });
   await turn(page, "第一遍", said(0.1));
   await turn(page, "第二遍", said(0.2));

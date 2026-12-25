@@ -62,7 +62,8 @@ export function Stream({ place, notices, hint, jump = { on: place.more, name: t`
         <div ref={pane} {...rest} className={"companion-stream-scroll" + (none ? " is-empty" : "")} tabIndex={0} role="region" aria-label={t`对话记录`}
           onScroll={() => place.onScroll() && onHand()} onClick={reveal} onClickCapture={(e) => {
             const at = (e.target as Element).closest("[aria-expanded], summary");
-            if (at) place.hold(at);
+            // 打开选单不算展开，字没有多出来。
+            if (at && !at.matches("[aria-haspopup]")) place.hold(at);
           }}>
           <div ref={flow} className={"companion-stream-inner" + (none ? " is-empty" : "")}>{children}</div>
         </div>

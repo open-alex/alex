@@ -236,7 +236,7 @@ for (const width of [390, 1440])
     const stopped = async (text) => {
       await ask(page, text + " [FAKE:STREAM]");
       await expect(steps.filter({ hasText: "正在执行" })).toBeVisible();
-      await button(page, "中断执行").click();
+      await button(page, "停止执行").click();
       await expect(live).toHaveCount(0);
       await expect(page.locator("[data-system-notice]").last()).toBeVisible();
     };
@@ -269,7 +269,7 @@ for (const width of [390, 1440])
     await capture(page, "back-to-now");
 
     // Neither does a request of today wait for an answer under an old message.
-    await button(page, "中断执行").click();
+    await button(page, "停止执行").click();
     await expect(live).toHaveCount(0);
     await ask(page, "推送上线 [FAKE:APPROVAL]");
     const request = page.locator("[data-approval-card]");

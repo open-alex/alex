@@ -7833,10 +7833,6 @@ msgstr "正在核对…"
 msgid "正在核对设备目录…"
 msgstr "正在核对设备目录…"
 
-#: src/components/chat/useAtWork.ts
-msgid "正在用：{tool}"
-msgstr "正在用：{tool}"
-
 #: src/components/Meet.tsx
 msgid "正在看"
 msgstr "正在看"

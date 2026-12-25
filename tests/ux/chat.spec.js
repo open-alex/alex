@@ -39,8 +39,9 @@ for (const width of [390, 1440]) {
     const column = await page.locator("[data-user-message]").evaluate((el) => {
       const text = document.createRange();
       text.selectNodeContents(el);
-      const [inner, outer] = [text.getBoundingClientRect(), el.parentElement.getBoundingClientRect()];
-      return inner.left >= outer.left && inner.right <= outer.right;
+      // The bubble itself, which is inside the window.
+      const [inner, outer] = [text.getBoundingClientRect(), el.getBoundingClientRect()];
+      return outer.left >= 0 && outer.right <= innerWidth && inner.left >= outer.left && inner.right <= outer.right;
     });
     expect(column).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -77,7 +78,8 @@ for (const width of [1440, 1066, 390]) {
       expect(button.height).toBeGreaterThanOrEqual(phone ? 40 : 28);
       if (phone) expect(button.width).toBeGreaterThan(whole.width * 0.4);
     }
-    expect(yes.x - (no.x + no.width)).toBeGreaterThanOrEqual(phone ? 12 : 16);
+    // Which of the two comes first does not matter here, the room between them does.
+    expect(Math.max(yes.x - (no.x + no.width), no.x - (yes.x + yes.width))).toBeGreaterThanOrEqual(phone ? 12 : 16);
     await expect(page.locator("main")).not.toContainText(/⌘|快捷键/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await capture(page, "approval-" + width);
@@ -133,7 +135,7 @@ for (const width of [1440, 390]) {
 
 test("中断长任务后停止运行提示，并能继续对话", async ({ page }) => {
   await send(page, "分析日志 [FAKE:SLOW]");
-  const stop = page.getByRole("button", { name: "中断执行" });
+  const stop = page.getByRole("button", { name: "停止执行" });
   await expect(stop).toBeVisible();
   await capture(page, "running");
   await stop.click();
@@ -147,30 +149,30 @@ test("中断长任务后停止运行提示，并能继续对话", async ({ page 
 // Every failure says what happened and what to do, in words. The executor's own
 // report is there for whoever wants to read it.
 for (const { name, how, says, raw } of [
-  { name: "限流", how: "[FAKE:429]", says: "没做完：模型限流，或额度用完了。等额度恢复后说「继续」，或者换个模型。", raw: "429 upstream rate limit reached" },
-  { name: "模型服务出错", how: "[FAKE:503]", says: "没做完：模型服务出错。过一会儿说「继续」。", raw: "503 upstream unavailable" },
-  { name: "登录失效", how: "[FAKE:FAIL:auth_invalid:0:Not logged in]", says: "没做完：模型账号的登录失效了。到执行它的设备上重新登录，再说「继续」。", raw: "Not logged in" },
-  { name: "没装执行器", how: "[FAKE:FAIL:not_run:0:codex: not found]", says: "没做完：设备上没能启动执行器。看看设备上装了没有，再说「继续」。", raw: "codex: not found" },
+  { name: "限流", how: "[FAKE:429]", says: ["没做完：模型限流，或额度用完了", "等额度恢复后说「继续」，或者换个模型。"], raw: "429 upstream rate limit reached" },
+  { name: "模型服务出错", how: "[FAKE:503]", says: ["没做完：模型服务出错", "过一会儿说「继续」。"], raw: "503 upstream unavailable" },
+  { name: "登录失效", how: "[FAKE:FAIL:auth_invalid:0:Not logged in]", says: ["没做完：模型账号的登录失效了", "到执行它的设备上重新登录，再说「继续」。"], raw: "Not logged in" },
+  { name: "没装执行器", how: "[FAKE:FAIL:not_run:0:codex: not found]", says: ["没做完：设备上没能启动执行器", "看看设备上装了没有，再说「继续」。"], raw: "codex: not found" },
 ]) {
   test("没做完时写明原因和下一步，刷新后还在：" + name, async ({ page }) => {
     await send(page, "查询状态 " + how);
     const notice = page.locator("[data-stopped]");
-    await expect(notice).toContainText(says);
-    await expect(page.getByRole("button", { name: "中断执行" })).toBeHidden();
+    await expect(notice.locator("b, p")).toHaveText(says);
+    await expect(page.getByRole("button", { name: "停止执行" })).toBeHidden();
     await page.reload();
-    await expect(notice).toContainText(says);
+    await expect(notice.locator("b, p")).toHaveText(says);
     await expect(page.locator("main")).not.toContainText("[error");
     const report = notice.getByText(raw);
     await expect(report).toBeHidden();
     await capture(page, "stopped");
-    await notice.getByText("原始报错").click();
+    await notice.getByRole("button", { name: "看原因" }).click();
     await expect(report).toBeVisible();
   });
 }
 
 test("没见过的报错原样写出来，不用点开", async ({ page }) => {
   await send(page, "查询状态 [FAKE:FAIL:protocol_error:0:unexpected frame (code 77)]");
-  await expect(page.locator("[data-stopped]")).toContainText("没做完：执行器报了错。说「继续」。");
+  await expect(page.locator("[data-stopped]")).toContainText(/没做完：执行器报了错\s*说「继续」。/);
   await expect(page.locator("[data-stopped]").getByText("unexpected frame (code 77)")).toBeVisible();
 });
 
@@ -182,7 +184,7 @@ for (const width of [1440, 1066, 390]) {
     const words = "整理值班手册 [FAKE:FAIL:quota_exhausted:7200:You've hit your usage limit]";
     await send(page, words);
     const notice = page.locator("[data-stopped]");
-    await expect(notice).toContainText(/没做完：额度用完了，约 (\d\d-\d\d )?\d\d:\d\d 恢复。等额度恢复后说「继续」，或者换个模型。/);
+    await expect(notice).toContainText(/没做完：额度用完了，约 (\d\d-\d\d )?\d\d:\d\d 恢复\s*等额度恢复后说「继续」，或者换个模型。/);
     await capture(page, "quota-" + width);
     const input = page.locator("textarea:visible");
     await input.fill("再短一点");
@@ -230,7 +232,7 @@ test.describe("换执行器", () => {
         await expect(page.getByText("第二家整理好了", { exact: true })).toBeVisible();
         await expect(page.locator("[data-user-message]")).toHaveCount(1);
         await expect(page.locator("[data-system-notice]").filter({ hasText: /被限流或额度用完了，改由 Claude Code（.+）接着做/ })).toHaveCount(1);
-        await expect(page.locator("[data-stopped]")).toContainText(/额度用完了，约 .+ 恢复。/);
+        await expect(page.locator("[data-stopped]")).toContainText(/额度用完了，约 .+ 恢复/);
         await expect(page.locator("[data-stopped]")).not.toContainText("说「继续」");
       }
       await capture(page, "switched-" + width);
@@ -244,9 +246,9 @@ test.describe("换执行器", () => {
     await expect(page.locator("[data-system-notice]")).toContainText(/没有自动换执行器：停下的时候「.*git push origin main.*」还没有结果，不知道做没做成/);
     await expect(page.locator("[data-stopped]")).toContainText("等额度恢复后说「继续」");
     const step = page.locator("[data-trace-disclosure]");
-    await expect(step.getByRole("button", { name: /执行了 1 条命令/ })).toContainText("结果不明");
-    await step.getByRole("button", { name: /执行了 1 条命令/ }).click();
-    await expect(step.locator("[data-trace-branch]")).toContainText(/结果不明.*git push origin main/);
+    await expect(step.getByRole("button", { name: /过程 1 步/ })).toContainText("结果不明");
+    await step.getByRole("button", { name: /过程 1 步/ }).click();
+    await expect(step.locator("[data-trace-cmd]")).toContainText(/git push origin main.*结果不明/);
     await expect(page.getByText("第二家整理好了")).toHaveCount(0);
     await capture(page, "unclear-step");
   });

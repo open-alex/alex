@@ -145,7 +145,7 @@ for (const entry of ["local", "domain"]) {
       service = await decider({ "停一下": ["stop", "整理值班手册"] });
       await useDecider(request, service);
       await hand(page, "整理值班手册 [FAKE:SLOW]");
-      await expect(button(page, "中断执行")).toBeVisible();
+      await expect(button(page, "停止执行")).toBeVisible();
       const work = page.url();
       await say(page, "停一下");
       const told = answers(page, "停的是「整理值班手册");
@@ -158,7 +158,7 @@ for (const entry of ["local", "domain"]) {
       await expect(page.locator("[data-auto-route-toggle]")).toHaveText("自动归类");
       await capture(page, "stopped");
       await page.goto(work);
-      await expect(button(page, "中断执行")).toHaveCount(0);
+      await expect(button(page, "停止执行")).toHaveCount(0);
       await expect(page.locator("main").getByText("停一下", { exact: true })).toBeVisible();
     });
 
@@ -188,7 +188,7 @@ for (const entry of ["local", "domain"]) {
       service = await decider({ "停一下": ["stop"] });
       await useDecider(request, service);
       await hand(page, "整理值班手册 [FAKE:SLOW]");
-      await expect(button(page, "中断执行")).toBeVisible();
+      await expect(button(page, "停止执行")).toBeVisible();
       const type = async (words) => {
         await expect(box(page), "上一句还没送到时，框里还是它，回车不会再发").toHaveValue("");
         await box(page).fill(words);
@@ -197,9 +197,9 @@ for (const entry of ["local", "domain"]) {
       };
       await type("再加一节交接");
       await expect(page.locator("main").getByText("再加一节交接", { exact: true })).toBeVisible();
-      await expect(button(page, "中断执行")).toBeVisible();
+      await expect(button(page, "停止执行")).toBeVisible();
       await type("停一下");
-      await expect(button(page, "中断执行")).toHaveCount(0);
+      await expect(button(page, "停止执行")).toHaveCount(0);
       await expect(page.locator("main").getByText("停一下", { exact: true })).toBeVisible();
       await capture(page, "stopped-by-word");
       expect(service.halts.map((one) => one.said)).toEqual(["再加一节交接", "停一下"]);

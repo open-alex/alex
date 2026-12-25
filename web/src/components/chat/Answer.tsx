@@ -25,8 +25,10 @@ function noted(steps: ToolRunSummary[], active: boolean) {
 }
 
 /** Alex 在这条对话里写的一段，全文都在，做它用的步骤收在下面。首页那一行的结论也是这段话。 */
-export function Answer({ id, at, text, steps, active, files, half, last, session, over, onQuote, onOpenDiff }: {
+export function Answer({ id, turn = id, at, text, steps, active, files, half, last, session, over, onQuote, onOpenDiff }: {
   id: string;
+  /** 正在做的时候他把过程摊开了，写完换成这一条还是摊开的。 */
+  turn?: string;
   at?: string;
   text: string;
   steps: ToolRunSummary[];
@@ -42,7 +44,7 @@ export function Answer({ id, at, text, steps, active, files, half, last, session
   onQuote?: () => void;
   onOpenDiff: (path?: string) => void;
 }) {
-  const [open, setOpen] = useStepsOpen(id);
+  const [open, setOpen] = useStepsOpen(turn);
   const ran = useWhole(id, !!last && !!open).data;
   const whole = { text, tool_runs: steps, session_id: session };
   const did = steps.filter((s) => s.kind !== "thinking"), said = hasWords(whole);
@@ -52,22 +54,23 @@ export function Answer({ id, at, text, steps, active, files, half, last, session
       <>
         <Files files={files} />
         {(did.length > 0 || half) && (
-          <div className="hm-foot">
+          <div data-trace-disclosure={did.length ? "" : undefined}>
+            <div className="hm-foot">
+              {did.length > 0 && (
+                <button type="button" className="companion-msg-foot-btn" aria-expanded={!!open} onClick={() => setOpen(open ? "" : "all")}>
+                  {active && <Spin />}{[t`过程 ${did.length} 步`, took >= 1000 && lasted(took), news].filter(Boolean).join(" · ")}<Icon name="chev" className="xs" />
+                </button>
+              )}
+              {half && <span data-unfinished className="hm-sub">{t`停在半截`}</span>}
+            </div>
+            {!open && did.filter((s) => isBlockedStatus(s.status)).map((s, i) => <Blocked key={s.id ?? i} step={s} />)}
             {did.length > 0 && (
-              <button type="button" className="companion-msg-foot-btn" data-trace-disclosure aria-expanded={!!open} onClick={() => setOpen(open ? "" : "all")}>
-                {active && <Spin />}{t`过程 ${did.length} 步`}{took >= 1000 && ` · ${lasted(took)}`}<Icon name="chev" className="xs" />
-              </button>
+              <Fold open={!!open} part="proc" className="hm-proc">
+                <Steps steps={steps} active={active} live={false} notes="again" onAll={() => setOpen("all")} onOpenDiff={onOpenDiff} />
+                {ran && <Ran {...ran} />}
+              </Fold>
             )}
-            {news && <span className="hm-sub">{news}</span>}
-            {half && <span data-unfinished className="hm-sub">{t`停在半截`}</span>}
           </div>
-        )}
-        {!open && did.filter((s) => isBlockedStatus(s.status)).map((s, i) => <Blocked key={s.id ?? i} step={s} />)}
-        {did.length > 0 && (
-          <Fold open={!!open} part="proc" className="hm-proc">
-            <Steps steps={steps} active={active} live={false} onAll={() => setOpen("all")} onOpenDiff={onOpenDiff} />
-            {ran && <Ran {...ran} />}
-          </Fold>
         )}
       </>
     }>

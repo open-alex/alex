@@ -106,7 +106,7 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
     const box = pane.current;
     if (!box || !flow.current) return;
     // 跟着往下滚，会把刚打开的选单一起带出屏幕。这时内容变短、被浏览器收回来的那一点也记下，不当成他在翻。
-    if (gliding.current || box.querySelector(":popover-open:not([role=tooltip])")) return void (top.current = box.scrollTop);
+    if (gliding.current || box.querySelector(":popover-open:not([role=tooltip]), [aria-haspopup][aria-expanded=true]")) return void (top.current = box.scrollTop);
     if (!flow.current.querySelector("[data-line]")) return;
     const from = edge.current ?? box.getBoundingClientRect().top;
     const shift = (el: Element, top: number) => {
@@ -151,8 +151,8 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
     if (flow.current) seen.observe(flow.current);
     // 一行先收走、换成的回答才到，中间位置会被浏览器收回来。当场跟上，不然下一帧看着像他自己往上翻了。
     const changed = new MutationObserver(() => follow.current && settle());
-    if (flow.current) changed.observe(flow.current, { childList: true, characterData: true, subtree: true });
     // 选单开着的时候没有跟，关上了补一次。
+    if (flow.current) changed.observe(flow.current, { childList: true, characterData: true, subtree: true, attributeFilter: ["aria-expanded"] });
     box?.addEventListener("toggle", settle, true);
     const moved = () => void (hand.current = performance.now());
     const ways = ["wheel", "touchmove", "keydown"];

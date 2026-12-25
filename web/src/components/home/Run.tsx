@@ -33,7 +33,7 @@ export function Run({ title, runs, atWork, held, waits, stopNote, doing, took, s
   // 刚写完、还没换成回答的那一会儿，过程不先没掉再回来。
   if (!atWork && !runs.length) return null;
   return (
-    <div className="m tight turn-group" data-open={!!open} data-active={atWork}>
+    <div className="m tight turn-group" data-trace-disclosure data-open={!!open} data-active={atWork}>
       <div className="hm-runhead">
         <button type="button" className="act-line work-head" data-below aria-expanded={!!open} aria-label={open ? t`收起过程` : t`过程`} onClick={() => onOpen(open ? "" : last ? "some" : "all")}>
           <span className="act-ico">{waits ? <Icon name="shield" className="" /> : held ? <Icon name="hourglass" className="" /> : atWork ? <Spin /> : <Icon name="check" className="" />}</span>

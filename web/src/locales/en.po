@@ -7833,10 +7833,6 @@ msgstr "Checking…"
 msgid "正在核对设备目录…"
 msgstr "Checking the device’s directories…"
 
-#: src/components/chat/useAtWork.ts
-msgid "正在用：{tool}"
-msgstr "Using: {tool}"
-
 #: src/components/Meet.tsx
 msgid "正在看"
 msgstr "reading"

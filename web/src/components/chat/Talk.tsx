@@ -125,12 +125,13 @@ export function Talk({ detail, readAt, reply, words, live, runs, stopNote, canSt
   const lineOf = useMemo(() => new Map(lines.filter((r) => r.kind === "said" && r.thread.id === id).map((r) => [r.id, r])), [lines, id]);
   const quotedFrom = (it: { id: string; thread: { id: string } }) => (toLine(it.id, "middle", true) ? undefined : navigate(`/c/${it.thread.id}?reply=${encodeURIComponent(it.id)}`));
 
-  let who = "";
+  let who = "", turn = "";
   const row = (m: MessageInfo, i: number) => {
     const at = hourOf(m.CreatedAt), found = m.ID === reply;
     if (m.Recalled) return <Line icon="undo"><span>{t`该飞书消息已撤回 · 正文已隐藏`}</span></Line>;
 
     if (m.SenderType === "user") {
+      turn = m.ID;
       const { clean } = extractDeltaBlock(m.Content), line = lineOf.get(m.ID), quote = line?.quote, route = detail.routes?.[m.ID];
       const from = line?.from ?? (m.SenderID === "feishu" ? { entry: "feishu" as const } : undefined);
       return (
@@ -189,9 +190,12 @@ export function Talk({ detail, readAt, reply, words, live, runs, stopNote, canSt
 
     const harness = harnessShortFromSender(m.SenderID, sess?.Harness), changed = harness !== who;
     who = harness;
+    // 过程摊没摊开按他那句记着。中途又回了几段的，只有第一段接着用。
+    const upon = turn;
+    turn = "";
     const steps = byMessage.get(m.ID) ?? [], next = msgs[i + 1];
     return (
-      <Answer id={m.ID} at={at} text={m.Content} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} last={!next || next.SenderType === "user"} session={m.SessionID}
+      <Answer id={m.ID} turn={upon || undefined} at={at} text={m.Content} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} last={!next || next.SenderType === "user"} session={m.SessionID}
         over={changed && (
           <div className="companion-msg-overline hm-over"><span className="hm-trig"><ExecutorLogo executor={harness} size="xs" variant="glyph" /><span data-turn-executor>{HARNESS_DISPLAY[harness]?.label || m.SenderID || m.SenderType}</span></span></div>
         )}
@@ -246,7 +250,7 @@ export function Talk({ detail, readAt, reply, words, live, runs, stopNote, canSt
       )}
       {!past && (atWork || live.liveDraft || loose.tail.length > 0) && (
         <div data-line="doing" data-writing="" data-live-activity className="companion-vrow hm-run">
-          <Doing id={id} session={sess?.ID ?? ""} harness={sess?.Harness ?? ""} since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt ?? thread.UpdatedAt}
+          <Doing turn={turn || "doing " + id} session={sess?.ID ?? ""} harness={sess?.Harness ?? ""} since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt ?? thread.UpdatedAt}
             steps={loose.tail} live={live} atWork={atWork} held={held} asking={asked.length > 0} stopNote={stopNote} onStop={canStop ? onStop : undefined} onAgain={onAgain} onOpenDiff={onOpenDiff} />
         </div>
       )}
@@ -282,8 +286,8 @@ function Went({ route, thread, onMoved }: { route: RouteRecord; thread: string; 
 }
 
 /** 正在跑的这一轮：写到哪儿了，在做什么，能停下。 */
-function Doing({ id, session, harness, since, steps, live, atWork, held, asking, stopNote, onStop, onAgain, onOpenDiff }: {
-  id: string;
+function Doing({ turn, session, harness, since, steps, live, atWork, held, asking, stopNote, onStop, onAgain, onOpenDiff }: {
+  turn: string;
   session: string;
   harness: string;
   since: string;
@@ -298,7 +302,7 @@ function Doing({ id, session, harness, since, steps, live, atWork, held, asking,
   onOpenDiff: (path?: string) => void;
 }) {
   const { liveDraft, activity } = live;
-  const [open, setOpen] = useStepsOpen("doing " + id, "some");
+  const [open, setOpen] = useStepsOpen(turn, "some");
   const { doing, took, still } = useAtWork({ since, steps, answer: liveDraft, activity });
   const whole = { text: liveDraft, tool_runs: steps, session_id: session };
   return (

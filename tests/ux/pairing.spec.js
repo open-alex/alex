@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, expect, capture } from "./fixture.js";
+import { runBy } from "./home.js";
 
 // Avoid recording the one-time credential screen or the exchange payload.
 test.use({ video: "off", trace: "off", screenshot: "off" });
@@ -59,10 +60,7 @@ test("从页面配对第二个设备，指定设备执行，断开后显示离�
     await capture(page, "paired");
     await page.getByRole("button", { name: "完成" }).click();
     await page.goto("/c");
-    await page.locator("[data-model-node-trigger]").click();
-    await page.getByRole("combobox", { name: "覆盖设备" }).click();
-    await page.getByRole("option", { name: "Quality Runner" }).click();
-    await page.keyboard.press("Escape");
+    await runBy(page, { on: "Quality Runner" });
     await page.locator("main textarea").fill("指定设备运行");
     await page.getByRole("button", { name: "发送消息" }).click();
     await expect(page.getByText(/ack: 指定设备运行/)).toBeVisible();

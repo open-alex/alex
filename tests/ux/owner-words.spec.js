@@ -81,7 +81,7 @@ for (const width of [390, 1440]) {
 
 test("长任务在跑时回首页发 /stop，停下的是那件任务", async ({ page, request }) => {
   await hand(page, "整理值班手册 [FAKE:SLOW]");
-  await expect(button(page, "中断执行")).toBeVisible();
+  await expect(button(page, "停止执行")).toBeVisible();
   await say(page, "/stop");
   await expect(answers(page)).toContainText("停的是「整理值班手册");
   await capture(page, "stopped");
@@ -90,14 +90,14 @@ test("长任务在跑时回首页发 /stop，停下的是那件任务", async ({
   await expect.poll(async () => (await threads(request))[0].Status).toBe("interrupted");
   await page.goto("/c/" + list[0].ID);
   await expect(page.locator("main").getByText("/stop", { exact: true })).toBeVisible();
-  await expect(button(page, "中断执行")).toHaveCount(0);
+  await expect(button(page, "停止执行")).toHaveCount(0);
   await say(page, "/stop");
   await expect(answers(page)).toContainText("现在没有在跑的任务。");
 });
 
 test("没有分类器时，“停一下”只是一句普通的话，不会停掉在跑的任务", async ({ page, request }) => {
   await hand(page, "整理值班手册 [FAKE:SLOW]");
-  await expect(button(page, "中断执行")).toBeVisible();
+  await expect(button(page, "停止执行")).toBeVisible();
   const [work] = await threads(request);
   await hand(page, "停一下", anew);
   await expect(reply(page, "停一下")).toBeVisible();
@@ -178,7 +178,7 @@ test("提醒还没到点：停掉这一轮、又说一件要负责到底的事�
   const receipts = page.locator("[data-owner-receipt]");
   await hand(page, asks("一小时后提醒我喂药，再把日志整理了", "wait", { until: "time", seconds: 3600, then: "给猫喂药", answer_only: true }) + " [FAKE:SLOW]");
   await expect(receipts).toHaveText(/^(\d\d-\d\d )?\d\d:\d\d 提醒你：给猫喂药/); // after eleven at night it is tomorrow
-  await button(page, "中断执行").click();
+  await button(page, "停止执行").click();
   const still = /\d\d:\d\d 的提醒还在，不要了就说一声。/;
   await expect(page.getByText(/^已停止。/).filter({ hasText: still })).toBeVisible();
   await capture(page, "still-comes");
@@ -206,7 +206,7 @@ for (const [what, second] of [
     await hand(page, "数据库密码轮换方案定为 A");
     await expect(reply(page, "数据库密码轮换方案定为 A")).toBeVisible();
     await follow(page, second);
-    if (what === "点了停止") await button(page, "中断执行").click();
+    if (what === "点了停止") await button(page, "停止执行").click();
     await cutShort(request, page.url().split("/").pop());
     await follow(page, "刚才定的方案是哪个？[FAKE:RECALL]");
     const answer = page.getByText(/^听到过：/);

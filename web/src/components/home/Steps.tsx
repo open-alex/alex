@@ -50,8 +50,8 @@ export function Steps({ steps, active, live, notes, thoughts, onAll, onOpenDiff 
   active: boolean;
   /** 只列最近几步。 */
   live: boolean;
-  /** 边做边写的那几句别处没有，就写在它的步骤前面。 */
-  notes?: boolean;
+  /** 边做边写的那几句，写在它的步骤前面。again 是气泡里已经有了，这里再写一遍，看得出哪几步是接着哪句做的。 */
+  notes?: boolean | "again";
   /** 想了什么也列出来。没写出来的那种只是个记号，不列。 */
   thoughts?: boolean;
   onAll: () => void;
@@ -71,7 +71,7 @@ export function Steps({ steps, active, live, notes, thoughts, onAll, onOpenDiff 
       )}
       {all.slice(before).map((step, i) => (
         <Fragment key={step.id ?? before + i}>
-          {notes && step.progress_before?.trim() && <div className="md hm-between" data-turn-progress><MarkdownMessage content={step.progress_before.trim()} /></div>}
+          {notes && step.progress_before?.trim() && <div className="md hm-between" data-turn-progress={notes === "again" ? undefined : ""}><MarkdownMessage content={step.progress_before.trim()} /></div>}
           {step.kind === "thinking" ? <p className="hm-between hm-sub" data-trace-thinking>{thought(step)}</p> : <Step step={step} active={active} onOpenDiff={onOpenDiff} />}
         </Fragment>
       ))}

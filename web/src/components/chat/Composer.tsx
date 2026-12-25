@@ -150,7 +150,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
 
   // 手机：没在写就收成一行。权限不是自动的一直露着。
   const [focused, setFocused] = useState(false);
-  const expanded = phone && (focused || !!text.trim() || !!quote || files.items.length > 0 || mode !== "auto");
+  const expanded = phone && (focused || !!text.trim() || !!quote || files.items.length > 0 || mode !== "auto" || !!actual);
   const box = useTurn(expanded);
   useKeyboard(phone && focused);
   const height = useTall(editor, text, expanded);

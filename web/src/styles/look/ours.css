@@ -34,6 +34,7 @@
 
   /* What takes effect at one press stands apart, so that the other one is not pressed by mistake. Decided for the old rows, kept. */
   .look [data-choices].hm-acts { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .look [data-choices].approval-acts.hm-acts { column-gap: 16px; }
   .look [data-choices].hm-acts > .btn { min-height: 32px; min-width: 60px; }
   .look [data-choices] > .btn[aria-disabled=true]:not([aria-busy=true]) { opacity: .45; cursor: default; }
   .look [data-said].hm-acts > .btn { visibility: hidden; }

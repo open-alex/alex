@@ -158,8 +158,8 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       const job = await device.turn();
       const doing = page.locator("[data-doing]");
       job.uses("t1", "ls 手册");
-      await expect(doing).toContainText("正在用：运行命令");
-      await expect(doing).toContainText("正在运行 ls 手册");
+      await expect(doing.locator("[data-now]")).toContainText("正在运行 ls 手册");
+      await expect(doing.locator("[data-trace-cmd]")).toContainText("正在运行 ls 手册");
       await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
       await openBar(page);
       await expect(page.locator("[data-doing-card] article")).toContainText("整理值班手册");

@@ -37,8 +37,8 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]])
       await expect(reply(page, "给阳台的花排一张浇水表")).toBeVisible();
       const plants = threadOf(page);
       await hand(page, "整理值班手册 [FAKE:SLOW]", anew);
-      await button(page, "中断执行").click();
-      await expect(button(page, "中断执行")).toBeHidden();
+      await button(page, "停止执行").click();
+      await expect(button(page, "停止执行")).toBeHidden();
       await useDecider(request, service);
 
       await hand(page, back);
