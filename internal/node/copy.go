@@ -473,6 +473,15 @@ func (rec WorktreeRecord) apart(ctx context.Context, scopes []string) ([]string,
 	return append(scopes, rec.WorktreePath), own
 }
 
+// tellChecked is for who works in a copy of the checkout the device may check: the owner
+// has no need to.
+func (d *Daemon) tellChecked(own WorktreeRecord) string {
+	if g := d.grant; g == nil || g.Checkout != own.RepoRoot || g.Verification == "" {
+		return ""
+	}
+	return "放回去以后由 Alex 在设备上检查，不要让用户自己去跑测试。"
+}
+
 // follow lets a new session go on where another one of the same conversation
 // worked: in the same copy, with the same changes on show. The one before it may
 // never have come as far as this device, so that whoever has the copy counts.
@@ -522,7 +531,7 @@ func tellWhere(p protocol.DispatchCommandParams, dir, owners, since string) stri
 	}
 	switch {
 	case owners != "":
-		said = append(said, fmt.Sprintf("[工作目录] 你在一份副本里：%s。用户选的目录是 %s，你的改动还没有到那里。副本从那个目录当时的样子开始，包括没提交的改动，里面可能有别的对话做到一半的东西，不是你改的不要动。只改副本，不要动用户的目录，用户要你把两边合起来时也一样：合好的样子写在副本里，由设备放过去。改了文件的话，答案里要说明改在一份副本里、还没有放回 %s，不要说已经改好了用户的目录。要放回去，用户在网页上打开这条对话点「%s」就行。", dir, owners, owners, say.T("放回去")))
+		said = append(said, fmt.Sprintf("[工作目录] 你在一份副本里：%s。用户选的目录是 %s，你的改动还没有到那里。副本从那个目录当时的样子开始，包括没提交的改动，里面可能有别的对话做到一半的东西，不是你改的不要动。只改副本，不要动用户的目录，用户要你把两边合起来时也一样：合好的样子写在副本里，由设备放过去。改了文件的话，答案里要说明改在一份副本里、还没有放回 %s，不要说已经改好了用户的目录。没跑过测试就如实说没跑过。要放回去，用户在网页上打开这条对话点「%s」就行。", dir, owners, owners, say.T("放回去")))
 	case since == copyBack:
 		said = append(said, fmt.Sprintf("[工作目录] 你之前那份副本里的改动已经放回用户的目录，副本删了。从现在起直接在用户的目录里做：%s。先看文件现在的样子，再接着做。", dir))
 	case since == copyDropped:

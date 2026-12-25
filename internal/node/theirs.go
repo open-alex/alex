@@ -18,12 +18,13 @@ import (
 // gets them as files of its own, as it need not be let near his directory, and what it
 // reads is then just what was noted, whatever he does meanwhile. In merged it writes which
 // of them it has put together with its own. Nothing else tells that: it may change such a
-// file without a look at his.
+// file without a look at his. Those it has taken as they are, the device finds by itself.
 func (d *Daemon) theirs(sid domain.SessionID) string {
 	return filepath.Join(d.cfg.NodeDir, "theirs", sanitizeRefSegment(string(sid)))
 }
 
-// shows lays them out, and names those that do not go back.
+// shows lays them out, and names those that do not go back. files are the ones the copy
+// has otherwise so far.
 func (rec WorktreeRecord) shows(ctx context.Context, dir string) (stuck []string, files []Change, err error) {
 	s, done, err := rec.stands(ctx)
 	if err != nil {
@@ -66,6 +67,7 @@ func (rec WorktreeRecord) shows(ctx context.Context, dir string) (stuck []string
 		return !slices.ContainsFunc(files, func(c Change) bool { return c.Path == name })
 	})
 	_, err = g.ask(ctx, names.String(), "checkout-index", "-z", "--stdin", "--prefix="+filepath.Join(dir, "now")+"/")
+	files = slices.DeleteFunc(files, s.same)
 	return stuck, files, err
 }
 
@@ -81,15 +83,20 @@ func tellTheirs(stuck []string, dir string) string {
 		strings.Join(stuck, "、"), now, merged)
 }
 
-// meets takes down which of them the executor has put together with its own: from now on
-// they go on from what he had, as if he had got that from the copy. That is for those only
-// that do not go otherwise, or are the same on both sides by now. In all others there may
-// be something of his that the executor has not looked at, and the device sees to them.
+// same tells whether the conversation has made just this of a file.
+func (s *standing) same(c Change) bool {
+	return slices.ContainsFunc(s.pieces, func(p *piece) bool { return p.Path == c.Path && p.Is == c.Is })
+}
+
+// meets takes down which of them the executor has put together with its own, and which it
+// has taken as they were: from now on they go on from what he had, as if he had got that
+// from the copy. The first is for those only that do not go otherwise. In all others there
+// may be something of his that the executor has not looked at, and the device sees to them.
 func (d *Daemon) meets(ctx context.Context, sid domain.SessionID, files []Change) (some bool, err error) {
 	said, err := os.ReadFile(filepath.Join(d.theirs(sid), "merged"))
-	if len(files) == 0 || errors.Is(err, fs.ErrNotExist) {
+	if len(files) == 0 {
 		return false, nil
-	} else if err != nil {
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}
 	own, err := d.journal.worktree(ctx, sid)
@@ -101,7 +108,7 @@ func (d *Daemon) meets(ctx context.Context, sid domain.SessionID, files []Change
 		return false, err
 	}
 	done()
-	wrote, open := map[string]bool{}, map[string]bool{}
+	wrote, stuck := map[string]bool{}, map[string]bool{}
 	for name := range strings.FieldsFuncSeq(string(said), func(r rune) bool { return r == '\n' || r == '\r' }) {
 		name = strings.TrimSpace(name)
 		for _, root := range []string{own.WorktreePath, own.RepoRoot, filepath.Join(d.theirs(sid), "now")} {
@@ -112,9 +119,14 @@ func (d *Daemon) meets(ctx context.Context, sid domain.SessionID, files []Change
 		wrote[filepath.Clean(name)] = true
 	}
 	for _, p := range s.pieces {
-		open[p.Path] = p.stuck() || p.now == p.Is
+		stuck[p.Path] = p.stuck()
 	}
-	files = slices.DeleteFunc(slices.Clone(files), func(c Change) bool { return !wrote[c.Path] || !open[c.Path] })
+	files = slices.DeleteFunc(slices.Clone(files), func(c Change) bool {
+		if s.same(c) {
+			return s.has[c.Path] == c.Is // he has got it from here
+		}
+		return !wrote[c.Path] || !stuck[c.Path]
+	})
 	if len(files) == 0 {
 		return false, nil
 	}
