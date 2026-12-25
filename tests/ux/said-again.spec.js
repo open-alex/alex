@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { tools, waits } from "./home.js";
 
 // What the owner has said can be taken up again: copied, said once more in other
 // words, or taken back while it still waits.
@@ -25,7 +26,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await say(page, "把周报标题改短");
       await expect(answer(page, "把周报标题改短")).toBeVisible();
       const first = said(page, "把周报标题改短");
-      await first.hover();
+      await tools(page, own(page, "把周报标题改短"));
       const again = button(own(page, "把周报标题改短"), "改了重发");
       await expect(again).toBeInViewport({ ratio: 1 });
       await capture(page, "actions");
@@ -51,7 +52,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await page.locator("input[type=file]").setInputFiles(notes);
       await say(page, "把周报标题改短");
       await expect(answer(page, "把周报标题改短")).toBeVisible();
-      await said(page, "把周报标题改短").hover();
+      await tools(page, own(page, "把周报标题改短"));
       const again = button(own(page, "把周报标题改短"), "改了重发");
       await again.click();
       await expect(box(page)).toHaveValue("把周报标题改短");
@@ -71,7 +72,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(page.locator("[data-approval-card]")).toBeVisible();
       await page.locator("input[type=file]").setInputFiles(notes);
       await say(page, "顺便把日志也发我");
-      const waiting = page.locator("[data-waiting]");
+      const waiting = waits(page);
       await expect(waiting).toContainText("顺便把日志也发我");
       await box(page).fill("另外");
       await button(waiting, "删除").click();
@@ -83,7 +84,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
   });
 }
 
-test("手机上不用悬停，自己那句话下面就有复制和改了重发", async ({ browser, baseURL }) => {
+test("手机上不用悬停，点一下自己那句话就有复制和改了重发", async ({ browser, baseURL }) => {
   const phone = await browser.newContext({ baseURL, locale: "zh-CN", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   try {
     const page = await phone.newPage();
@@ -93,6 +94,8 @@ test("手机上不用悬停，自己那句话下面就有复制和改了重发",
     await button(page, "发送消息").tap();
     await expect(answer(page, "把周报标题改短")).toBeVisible();
     const again = button(own(page, "把周报标题改短"), "改了重发");
+    await said(page, "把周报标题改短").tap();
+    await expect(button(own(page, "把周报标题改短"), "复制这句话")).toBeInViewport({ ratio: 1 });
     await expect.poll(() => again.evaluate((e) => getComputedStyle(e.parentElement).opacity)).toBe("1");
     const { height } = await again.boundingBox();
     expect(height, "手指点得准").toBeGreaterThanOrEqual(30);

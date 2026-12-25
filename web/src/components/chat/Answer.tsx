@@ -21,7 +21,7 @@ function noted(steps: ToolRunSummary[], active: boolean) {
   return [
     failed > 0 && t`${failed} 次失败`, blocked > 0 && t`${blocked} 次被拦下`, denied > 0 && t`${denied} 次你没批准`, changed > 0 && t`${changed} 次你改了主意`,
     refused > 0 && t`${refused} 次不允许`, n(isAskingStatus) > 0 && t`等你批准`, cut && cutOffLabel(cut.status),
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean);
 }
 
 /** Alex 在这条对话里写的一段，全文都在，做它用的步骤收在下面。首页那一行的结论也是这段话。 */
@@ -57,8 +57,8 @@ export function Answer({ id, turn = id, at, text, steps, active, files, half, la
           <div data-trace-disclosure={did.length ? "" : undefined}>
             <div className="hm-foot">
               {did.length > 0 && (
-                <button type="button" className="companion-msg-foot-btn" aria-expanded={!!open} onClick={() => setOpen(open ? "" : "all")}>
-                  {active && <Spin />}{[t`过程 ${did.length} 步`, took >= 1000 && lasted(took), news].filter(Boolean).join(" · ")}<Icon name="chev" className="xs" />
+                <button type="button" data-f="proc" className="companion-msg-foot-btn hm-bits" aria-expanded={!!open} onClick={() => setOpen(open ? "" : "all")}>
+                  {active && <Spin />}{[t`过程 ${did.length} 步`, took >= 1000 && lasted(took), ...news].filter(Boolean).map((bit, i) => <span key={i}>{i > 0 && "· "}{bit}</span>)}<Icon name="chev" className="xs" />
                 </button>
               )}
               {half && <span data-unfinished className="hm-sub">{t`停在半截`}</span>}

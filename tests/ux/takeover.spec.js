@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test as base, expect, capture } from "./fixture.js";
+import { waits } from "./home.js";
 
 const id = "0b7a51c6-6f0e-4d7b-9d0c-1f2e3d4c5b6a";
 
@@ -180,7 +181,7 @@ base("还没轮到的那句话在终端接管时留着，交还给 Alex 后接�
   await page.goto("/c/" + (await ask("排在后面的事")));
   await page.getByRole("button", { name: "终端接管" }).click();
 
-  const words = page.locator("[data-waiting]").filter({ hasText: "排在后面的事" });
+  const words = waits(page, "排在后面的事");
   await expect(words.getByRole("status")).toHaveText("对话转到终端里了，交还给 Alex 后就发");
   await capture(page, "kept");
   for (const thread of busy) await request.post("/api/v1/threads/" + thread + "/interrupt", { data: {} });

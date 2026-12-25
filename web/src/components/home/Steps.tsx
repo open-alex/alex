@@ -97,7 +97,8 @@ function Step({ step, active, onOpenDiff }: { step: ToolRunSummary; active: bool
   const { info, running, said, target, verb, object, stats, state } = told(step, active);
   const out = extractOutputText(step).trim();
   const diff = info.isFileEdit && !!info.target;
-  const body = info.isCommand ? [target && `$ ${target}`, out].filter(Boolean).join("\n") : out || (step.input_preview ?? "").trim();
+  const undone = isGivenUp(step.status) ? t`你改了主意，没有执行` : isDeniedStatus(step.status) ? t`你没批准，没有执行` : "";
+  const body = info.isCommand ? [target && `$ ${target}`, out || undone].filter(Boolean).join("\n") : out || (step.input_preview ?? "").trim();
   const blocked = state === "blocked";
   const line = (
     <>

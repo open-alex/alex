@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { runBy } from "./home.js";
+import { runBy, waits } from "./home.js";
 
 // Pressing stop in the conversation: what is stopped, what the page says
 // meanwhile, and what becomes of the words around it.
@@ -150,7 +150,7 @@ for (const width of [390, 1440]) {
     await expect(button(page, "停止执行")).toBeVisible();
     await say(page, "先做第一章");
     await expect(box(page)).toHaveValue("");
-    const words = page.locator("[data-waiting]").filter({ hasText: "先做第一章" });
+    const words = waits(page, "先做第一章");
     await expect(words.getByRole("status")).toHaveText("等它做完就发");
     const id = page.url().split("/").pop();
     expect((await read(request, "threads/" + id)).messages).toHaveLength(1);

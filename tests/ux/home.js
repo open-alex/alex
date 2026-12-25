@@ -24,6 +24,8 @@ export const place = (page, text) => mine(page, text).locator("[data-goes-to] a"
 export async function settled(page) {
   await expect(page.locator("[data-landed], [data-sending]")).toHaveCount(0, { timeout: 15_000 });
 }
+/** 排着还没送到的话，连同下面写着在等什么的那张卡。不写是哪句就是全部。 */
+export const waits = (page, text = "") => page.locator(".companion-vrow").filter({ has: page.locator("[data-waiting]") }).filter({ has: page.locator("[data-user-message]").filter({ hasText: text }) });
 /** 从首页进这一句的那条对话。 */
 export async function enter(page, text) {
   await settled(page);

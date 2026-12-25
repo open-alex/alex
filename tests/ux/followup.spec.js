@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
+import { waits } from "./home.js";
 
 // What the owner says while a turn is under way: it stays on the page with how
 // it stands, and is done once. The executor cannot hear anything mid-turn. It
@@ -27,7 +28,7 @@ test.use({ claude, entry: "domain" });
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const box = (page) => page.locator("main textarea:visible");
 const said = (page, text) => page.locator("[data-user-message]").filter({ hasText: text });
-const waiting = (page) => page.locator("[data-waiting]");
+const waiting = (page) => waits(page);
 const notice = (page) => page.locator("[data-system-notice]");
 const turns = (home) =>
   existsSync(join(home, "turns")) ? readFileSync(join(home, "turns"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : [];
