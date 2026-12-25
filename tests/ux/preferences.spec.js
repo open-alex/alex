@@ -1,5 +1,5 @@
 import {handedOver, settingsSection} from "./fixture.js";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -20,8 +20,7 @@ for (const width of [390, 1440]) {
     async ({ page, request }) => {
       await page.setViewportSize({ width, height: 860 });
       await page.goto("/");
-      if (width === 390) await click(page, "更多页面");
-      await page.getByRole("link", { name: "知识库", exact: true }).click();
+      await visit(page, "知识库");
       await note(page, "沟通偏好", "结论在前");
       await open(page);
       await page.getByText("偏好识别 · 已关闭").click();

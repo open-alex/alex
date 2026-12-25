@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import http from "node:http";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, inMenu } from "./fixture.js";
 import { enter, mine } from "./home.js";
 
 // 首页和对话页的输入框是同一套规则，同一组动作各走一遍。
@@ -31,7 +31,7 @@ function sends(page) {
 
 // 从左侧导航走，不整页刷新。
 const go = async (page, path) => {
-  await page.locator(`aside a[href="${path}"]`).first().click();
+  await (await inMenu(page, path)).click();
   await expect(page).toHaveURL(path);
 };
 

@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { test, expect, capture, settingsSection } from "./fixture.js";
+import { test, expect, capture, settingsSection, inMenu, visit } from "./fixture.js";
 import { asks } from "./tools.js";
 import { bar, openBar } from "./home.js";
 
@@ -30,24 +30,23 @@ for (const entry of ["local", "domain"]) {
     test.use({ entry });
     test("在设置里换成英文，刷新后还是英文，别的浏览器打开也是，再换回中文", async ({ page, browser, storageState }) => {
       await page.goto("/");
-      await expect(page.getByRole("link", { name: "设置", exact: true })).toBeVisible();
-      await page.getByRole("link", { name: "设置", exact: true }).click();
+      await visit(page, "设置");
       await settingsSection(page, "language", "语言 / Language");
       await pick(page, "English");
-      await expect(page.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
+      await expect(await inMenu(page, "Settings")).toBeVisible();
       await expect(page.locator("html")).toHaveAttribute("lang", "en-GB");
       await page.reload();
-      await expect(page.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
+      await expect(await inMenu(page, "Settings")).toBeVisible();
       await capture(page, "english-settings");
 
       const other = await browser.newContext({ storageState, ignoreHTTPSErrors: true, locale: "zh-CN" });
       const phone = await other.newPage();
       await phone.goto(page.url().split("/settings")[0]);
-      await expect(phone.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
+      await expect(await inMenu(phone, "Settings")).toBeVisible();
       await other.close();
 
       await pick(page, "中文");
-      await expect(page.getByRole("link", { name: "设置", exact: true })).toBeVisible();
+      await expect(await inMenu(page, "设置")).toBeVisible();
       await page.goto("/");
       await expect(page.getByRole("link", { name: "总台", exact: true })).toBeVisible();
     });
@@ -207,11 +206,11 @@ test("换成英文后重启 Alex，打开还是英文", async ({ page }) => {
     execFileSync(binary, ["hub", "init"], opts);
     await page.goto((await start()) + "/settings?section=language");
     await pick(page, "English");
-    await expect(page.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
+    await expect(await inMenu(page, "Settings")).toBeVisible();
     await stop();
     // A new port is a new origin, so nothing in the browser remembers the choice.
     await page.goto((await start()) + "/settings");
-    await expect(page.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
+    await expect(await inMenu(page, "Settings")).toBeVisible();
   } finally {
     if (hub && hub.exitCode === null && hub.signalCode === null) await stop();
     await rm(home, { recursive: true, force: true });

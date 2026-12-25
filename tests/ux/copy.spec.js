@@ -404,7 +404,7 @@ for (const width of [390, 1440])
     // That was for one sentence. The next one is about the directory itself, also
     // when it was ticked in a conversation that was there already.
     const answers = page.locator("[data-turn-answer]");
-    await page.getByRole("tab", { name: "对话", exact: true }).click();
+    await page.locator("main").getByRole("tab", { name: "对话", exact: true }).click();
     await say(page, "再写一份说明");
     await expect.poll(() => repo.read("说明.md").catch(() => "")).toBe("用法\n");
     await expect(answers).toHaveCount(2);
@@ -421,7 +421,7 @@ for (const width of [390, 1440])
     await button(panelOf(page), "确认放回去").click();
     await expect(panelOf(page)).toContainText("放回去了 1 个文件");
     await expect.poll(() => repo.read("list.js").catch(() => "")).toBe("");
-    await page.getByRole("tab", { name: "对话", exact: true }).click();
+    await page.locator("main").getByRole("tab", { name: "对话", exact: true }).click();
     await say(page, "跑出日志");
     await expect(answers).toHaveCount(4);
     expect((await told()).places.at(-1)).toBe(repo.path);
@@ -561,7 +561,7 @@ for (const width of [390, 1440])
     await expect(panelOf(page).getByRole("button", { name: /说明\.md/ })).toBeVisible();
     await expect(panelOf(page).getByRole("button", { name: /list\.js/ })).toHaveCount(0); // that was over there
     await capture(page, "copy-before-changes-" + width);
-    await page.getByRole("tab", { name: "对话", exact: true }).click();
+    await page.locator("main").getByRole("tab", { name: "对话", exact: true }).click();
 
     await pick(page, repo.path);
     await say(page, "这里也清掉列表");
@@ -581,7 +581,7 @@ for (const width of [390, 1440])
     await expect(panelOf(page)).toContainText("放回去了 3 个文件");
     expect(await repo.read("package.json")).toBe(text("0.4.0"));
     expect(await repo.read("说明.md")).toBe("用法\n");
-    await page.getByRole("tab", { name: "对话", exact: true }).click();
+    await page.locator("main").getByRole("tab", { name: "对话", exact: true }).click();
     await expect(inCopy(page)).toHaveCount(0);
   });
 
@@ -634,7 +634,7 @@ test("它在副本里提交了，你也改过同一处：别的照放，你的�
   // He has settled that one himself. Only the commit is left, and it does not come along.
   await repo.write("package.json", text("0.4.0"));
   await page.reload();
-  await page.getByRole("tab", { name: "对话", exact: true }).click();
+  await page.locator("main").getByRole("tab", { name: "对话", exact: true }).click();
   await expect(inCopy(page)).toContainText("文件都在你的目录里了，副本里还有 1 个提交");
   await capture(page, "only-the-commit");
   await button(inCopy(page), "放回去").click();

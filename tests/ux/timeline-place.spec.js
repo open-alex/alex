@@ -1,5 +1,5 @@
 import { laptop } from "./device.js";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 import { anew, answers, bar, count, mine, openBar, place, settled, talked, tally, tools, within } from "./home.js";
 
 // 首页那条线上，他正看着的东西不动、不没、不闪；到底就到底；断了的、离开时发生的，回来看得到。
@@ -340,7 +340,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
 
       for (const [how, there, back] of [
         ["页面一直开着，合盖再打开", (page) => hides(page, "hidden"), (page) => hides(page, "visible")],
-        ["停在设备页走开，回来点总台", async (page) => { await page.locator("a[href='/nodes']:visible").first().click(); await expect(page).toHaveURL(/nodes/); },
+        ["停在设备页走开，回来点总台", async (page) => { await visit(page, "设备"); await expect(page).toHaveURL(/nodes/); },
           (page) => page.locator("a[href='/']:visible").filter({ hasText: "总台" }).first().click()],
       ])
         test(how + "，停在「你离开的」那一行", async ({ page, request, site, hubHome }) => {

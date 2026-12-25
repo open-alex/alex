@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 
 // Speaks the device protocol. Without a version it behaves like 3.0.0 did: it
 // registers and says nothing about requests it does not know.
@@ -42,10 +42,7 @@ for (const width of [390, 1440]) {
       await connect(baseURL, "builder", tokens.builder, { version: "3.0.0", commit: "2".repeat(40) }),
       await connect(baseURL, "plain", tokens.plain, { version: "3.0.0", commit: "dev" }),
     ];
-    const open = async (name) => {
-      if (width === 390) await page.getByRole("button", { name: "更多页面" }).click();
-      await page.getByRole("link", { name: new RegExp("^" + name) }).first().click();
-    };
+    const open = (name) => visit(page, name);
     const version = (name) => page.locator(`[data-node-version="${name}"]:visible`);
 
     await page.goto("/");

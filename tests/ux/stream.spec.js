@@ -267,7 +267,7 @@ test("进入对话时第一个慢快照不能盖过随后到达的结束回执",
     });
     expect(done.ok()).toBeTruthy();
     await page.waitForFunction(() => window.sseDone === true);
-    await expect(page.locator('aside a[href="/c/' + tid + '"]')).toHaveCount(1);
+    await expect(page.locator('main aside a[href="/c/' + tid + '"]')).toHaveCount(1);
     await page.waitForTimeout(450);
   } finally {
     release();

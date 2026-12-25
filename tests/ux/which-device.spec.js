@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
@@ -14,10 +14,6 @@ const session = async (request, page) => (await (await request.get("/api/v1/thre
 let service;
 test.afterEach(() => { service?.close(); service = undefined; });
 
-async function open(page, width, name) {
-  if (width === 390) await button(page, "更多页面").click();
-  await page.getByRole("link", { name }).first().click();
-}
 async function say(page, text) {
   await box(page).fill(text);
   await box(page).press("Enter");
@@ -33,7 +29,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       service = await decider({}, undefined, { "跑一遍压测，派到小黑去做": "小黑", "换到小黑上再跑一遍": "小黑" });
       await useDecider(request, service);
       await page.goto("/");
-      await open(page, width, /^设备/);
+      await visit(page, "设备");
       await page.getByRole("button", { name: /^构建机/ }).first().click();
       await button(page, "名称和别名").click();
       const dialog = page.getByRole("dialog");

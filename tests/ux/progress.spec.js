@@ -204,7 +204,7 @@ test("运行中未挂事项的会话显示在正在做，审批进入等你，�
   await expect(button(page, "中断执行")).toBeHidden();
   await page.goto("/progress");
   await expect(page.locator("[data-progress-lane=owner]")).toContainText("需要决策");
-  await expect(page.getByText(/独立测试/)).toHaveCount(0);
+  await expect(page.locator("main").getByText(/独立测试/)).toHaveCount(0);
 });
 test("从对话一句话启动目标并回到执行记录，等待实际有回执", async ({
   page,

@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 import { connect, pair } from "./device.js";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -21,10 +21,6 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       laptop.report(turn, "session.started", {});
       laptop.report(turn, "tool.started", { id: "t1", kind: "command", tool: "shell", target: "make bench", status: "running" });
 
-      const goto = async (name) => {
-        if (width === 390) await page.getByRole("button", { name: "更多页面" }).click();
-        await page.getByRole("link", { name: new RegExp("^" + name) }).first().click();
-      };
       const live = page.locator("[data-live-activity]");
       await page.goto("/c/" + thread_id);
       await expect(live).toContainText("正在执行 1 条命令");
@@ -46,7 +42,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await page.goto("/progress");
       await expect(page.locator("[data-progress-lane=doing] article").filter({ hasText: "生成压测报表" })).toContainText(lost);
       await capture(page, "progress");
-      await goto("设备");
+      await visit(page, "设备");
       if (width === 390) await page.locator('[data-node-version="laptop"]:visible').click();
       else await page.locator('[data-node-row="laptop"]').click();
       await expect(page.locator("main")).toContainText("还不知道做到哪了");

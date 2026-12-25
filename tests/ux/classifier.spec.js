@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { anew, answers, count, enter, goesTo, mine } from "./home.js";
 
@@ -31,8 +31,7 @@ for (const width of [390, 1440]) {
     const row = page.locator('[data-tier-row="classifier"]');
     const sheet = page.getByRole("complementary", { name: "分类器" });
     await page.goto("/");
-    if (width === 390) await button(page, "更多页面").click();
-    await page.getByRole("link", { name: "模型", exact: false }).first().click();
+    await visit(page, "模型");
     await expect(row).toContainText("未开启");
     await row.click();
     await expect(sheet.getByText("还没有候选。")).toBeVisible();

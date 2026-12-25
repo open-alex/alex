@@ -99,7 +99,7 @@ test("说完就离开，回来时已经做完，要批准的那件还等着，�
   if (page.viewportSize().width > 1000) await expect(page.locator("[data-thread-state=doing]")).toContainText("正在接着做没完成的");
   await page.goto("/progress");
   await expect(page.locator("[data-progress-lane=doing]")).toContainText("正在接着做没完成的");
-  await expect(page.getByText("没完成的都做掉，我去睡了")).toHaveCount(1); // and not as just done as well
+  await expect(page.locator("main").getByText("没完成的都做掉，我去睡了")).toHaveCount(1); // and not as just done as well
   await capture(page, "progress");
   const thread = async () => (await request.get("/api/v1/threads/" + at.split("/").at(-1))).json();
   await expect.poll(async () => (await thread()).handover.state, { timeout: 30_000 }).toBe("ended");

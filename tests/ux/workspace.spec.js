@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, wear } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { answers, enter, fresh, goes, openBar } from "./home.js";
 
@@ -72,11 +72,11 @@ test("总台查询进度只留一条问答，不开任务也不调用模型，�
 
 test("主题持久化、收放侧栏、通过命令面板按名称回车跳转", async ({ page }) => {
   await page.goto("/");
-  await button(page, "切换主题").click();
+  await wear(page, "深色");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.keyboard.press("Control+b");
-  await expect(page.getByRole("button", { name: /展开侧栏/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "打开左侧栏" })).toBeVisible();
   await page.keyboard.press("Control+b");
   await page.keyboard.press("Control+k");
   await page.getByPlaceholder(/搜索历史消息/).fill("自动化");

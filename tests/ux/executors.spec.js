@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, inMenu } from "./fixture.js";
 import { letGo, option, unfold } from "./home.js";
 
 // Answers the way the real one does. The words decide what it does with the turn.
@@ -206,7 +206,7 @@ function flows(entry, width) {
     });
 
     const go = async (page, path) => {
-      if (width > 1024) await page.locator(`aside a[href="${path}"]`).first().click();
+      if (width > 1024) await (await inMenu(page, path)).click();
       else await page.goto(path); // the phone hides this page's link behind a menu
       await expect(page).toHaveURL(path);
     };

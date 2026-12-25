@@ -1113,7 +1113,7 @@ for (const width of [1440, 390])
         await expect(button(row, "批准")).toBeEnabled();
         await page.waitForTimeout(900);
         const [before, after, off] = await row.evaluate((el) => new Promise((done) => {
-          const yes = [...el.querySelectorAll("[data-choices] button")].find((b) => b.textContent === "批准"), home = document.querySelector(".look"), above = document.querySelector("main header, main .ws-title");
+          const yes = [...el.querySelectorAll("[data-choices] button")].find((b) => b.textContent === "批准"), home = location.pathname === "/" && document.querySelector(".look"), above = document.querySelector("main header, main .ws-title");
           const from = yes.getBoundingClientRect().top;
           if (home) home.style.marginTop = "44px";
           else above.style.height = above.offsetHeight + 44 + "px";

@@ -10,7 +10,7 @@ const box = (page) => page.locator("main textarea:visible");
 const row = (page, name) => page.locator(`[data-trigger-row="${name}"]`);
 const receipt = (page) => page.locator("[data-owner-receipt]").last();
 const news = (page) => page.locator("[data-alex-news]");
-const unread = (page) => page.locator("[data-unread]:visible");
+const unread = (page) => page.locator("[data-unread][role=img]:visible"); // the number on the way there, not the mark on the row
 const saved = async (request, name) => (await (await request.get("/api/v1/triggers")).json()).triggers.find((t) => t.name === name);
 
 async function say(page, text) {

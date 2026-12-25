@@ -1,4 +1,4 @@
-import { test, expect, capture, settingsSection, handedOver } from "./fixture.js";
+import { test, expect, capture, settingsSection, handedOver, visit } from "./fixture.js";
 import { notes } from "./tools.js";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 for (const width of [390, 1440]) {
@@ -7,8 +7,7 @@ for (const width of [390, 1440]) {
     async ({ page }) => {
       await page.setViewportSize({ width, height: 860 });
       await page.goto("/");
-      if (width === 390) await button(page, "更多页面").click();
-      await page.getByRole("link", { name: "知识库", exact: true }).click();
+      await visit(page, "知识库");
       await expect(page).toHaveURL("/knowledge");
       await button(page, "新建页面").click();
       await page.getByRole("textbox", { name: "标题" }).fill("团队例会");
@@ -135,8 +134,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
 
       await writes("退款规则", "原路退回，三个工作日到账");
       await page.goto("/");
-      if (width === 390) await button(page, "更多页面").click();
-      await page.getByRole("link", { name: "知识库", exact: true }).click();
+      await visit(page, "知识库");
       await expect(article).toContainText("退款规则");
       await expect(article.getByText("私密", { exact: true })).toBeVisible();
       await expect(question).toContainText("现在只有你查得到");
