@@ -37,7 +37,7 @@ func playTurn(t *testing.T, kind domain.HarnessKind, file string) (end protocol.
 	default:
 		a = NewPiAdapter(writeReplayScript(t, file), "", PiProviderConfig{}, nil)
 	}
-	t.Cleanup(func() { _ = a.Close(t.Context()) })
+	closeAfter(t, a)
 	if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "ses_broken", Harness: kind, CWD: t.TempDir(), UserPrompt: "整理值班手册"}); err != nil {
 		t.Fatal(err)
 	}

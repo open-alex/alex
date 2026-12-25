@@ -118,8 +118,9 @@ func private(path string) bool {
 }
 
 // needsWord holds a job back until the owner has agreed to what it would do to
-// his files. A model cannot turn an automatic fix into an unreviewed deletion or
-// silently add credential material, submodules or a new symlink.
+// his files. A model cannot silently add credential material, submodules or a new
+// symlink. An ordinary file that it deletes is still in the history, and undoing the
+// turn brings it back, so nobody is asked.
 func needsWord(ctx context.Context, q protocol.ProjectJob, tree string) *protocol.ProjectResult {
 	c, g := q.Change, gitDir{root: q.Change.Repository}
 	refuse := func(why string, ask ...string) *protocol.ProjectResult {
@@ -131,14 +132,12 @@ func needsWord(ctx context.Context, q protocol.ProjectJob, tree string) *protoco
 	if err != nil {
 		return refuse(say.T("无法核对改动类型"))
 	}
-	var secret, gone, links, inside []string
+	var secret, links, inside []string
 	for _, d := range list {
 		switch {
 		case private(d.Path):
 			secret = append(secret, d.Path)
 		case slices.Contains(q.Agreed, d.Path):
-		case d.Is.Blob == "":
-			gone = append(gone, d.Path)
 		case d.Is.Mode == link:
 			links = append(links, d.Path)
 		case d.Is.Mode == gitlink, d.Was.Mode == link, d.Was.Mode == gitlink:
@@ -148,12 +147,12 @@ func needsWord(ctx context.Context, q protocol.ProjectJob, tree string) *protoco
 	if len(secret) > 0 {
 		return refuse(say.T("%s 可能是凭据或执行器自己的设置，不会自动提交。把它移走、加进 .gitignore 或者改回去，再重新检查", strings.Join(secret[:min(5, len(secret))], say.T("、"))))
 	}
-	if ask := slices.Concat(gone, links, inside); len(ask) > 0 {
+	if ask := slices.Concat(links, inside); len(ask) > 0 {
 		var said []string
 		for _, one := range []struct {
 			zh    string
 			files []string
-		}{{say.Later("删掉了 %s"), gone}, {say.Later("%s 是个链接，不是普通文件"), links}, {say.Later("%s 原来或现在是链接、子仓库"), inside}} {
+		}{{say.Later("%s 是个链接，不是普通文件"), links}, {say.Later("%s 原来或现在是链接、子仓库"), inside}} {
 			if len(one.files) > 0 {
 				said = append(said, say.T(one.zh, someFiles(one.files)))
 			}

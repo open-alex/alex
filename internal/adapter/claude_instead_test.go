@@ -20,7 +20,7 @@ func TestWhatIsSaidInsteadOfApprovingGoesWithTheRefusal(t *testing.T) {
 	a := NewClaudeAdapter(script(t, `echo '{"type":"system","subtype":"init","session_id":"native"}'
 while :; do if [ -e "`+speaks+`" ]; then rm "`+speaks+`"; echo '{"type":"stream_event","event":{"type":"message_start"}}'
 echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"好"}}}'; fi; sleep 0.05; done`), "")
-	t.Cleanup(func() { _ = a.Close(t.Context()) })
+	closeAfter(t, a)
 	startTurn(t, t.Context(), a, "")
 	next := func(kind string) domain.ApprovalID {
 		t.Helper()

@@ -13,7 +13,7 @@ import (
 // What a program was asked to work with is not always what it works with: Claude
 // has no auto mode with some models, and Codex may be set up without its own
 // reviewer. The functions here read what each of them reports. An empty answer
-// means that the tier does not decide there, as on a device under a grant.
+// means that the tier does not decide there, as with Claude on a device under a grant.
 
 func claudeSays(native any, granted bool) domain.PermissionMode {
 	if granted {
@@ -32,10 +32,13 @@ func claudeSays(native any, granted bool) domain.PermissionMode {
 
 // codexSays reads the answer to thread/start and thread/resume.
 func codexSays(res map[string]any, req protocol.AdapterStartRequest) domain.PermissionMode {
+	asked := NormalizePermissionMode(req.PermissionMode)
 	if req.Grant != nil {
+		if asked == domain.PermAuto && res["approvalsReviewer"] == "auto_review" {
+			return asked
+		}
 		return ""
 	}
-	asked := NormalizePermissionMode(req.PermissionMode)
 	sandbox, _ := res["sandbox"].(map[string]any)
 	switch {
 	case asked == domain.PermAuto && res["approvalsReviewer"] != "auto_review",
@@ -43,6 +46,23 @@ func codexSays(res map[string]any, req protocol.AdapterStartRequest) domain.Perm
 		return domain.PermDefault
 	}
 	return asked
+}
+
+// settle holds a turn to what Codex said when it was opened, which may have been for
+// another tier, and returns what to report. Under a grant the directories are the
+// limit in every tier. Only for what lies outside of them is there a reviewer, and
+// where Codex has not said that it reviews itself, it is the owner.
+func settle(said domain.PermissionMode, req *protocol.AdapterStartRequest) domain.PermissionMode {
+	if said != "" {
+		said = domain.Narrower(said, req.PermissionMode)
+		req.PermissionMode = said
+	}
+	if req.Grant != nil && said != domain.PermAuto {
+		if said = ""; NormalizePermissionMode(req.PermissionMode) == domain.PermAuto {
+			req.PermissionMode = domain.PermDefault
+		}
+	}
+	return said
 }
 
 // agySays can only tell full access from the rest: agy reports the same for

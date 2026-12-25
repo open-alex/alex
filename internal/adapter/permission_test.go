@@ -15,7 +15,7 @@ import (
 // turn runs one turn to its end and returns what the owner gets to see of it.
 func turn(t *testing.T, a protocol.HarnessAdapter, req protocol.AdapterStartRequest) (events []protocol.AdapterEvent) {
 	t.Helper()
-	t.Cleanup(func() { _ = a.Close(t.Context()) })
+	closeAfter(t, a)
 	req.SessionID, req.UserPrompt, req.CleanEnv = "ses", "干活", os.Environ()
 	if req.CWD == "" {
 		req.CWD = t.TempDir()
@@ -154,7 +154,7 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"完成"}]
 		a, req := claude(one.step, one.last, one.end), one.req
 		req.PermissionMode = domain.PermAuto
 		req.SessionID, req.UserPrompt, req.CleanEnv, req.CWD = "ses", "干活", os.Environ(), t.TempDir()
-		t.Cleanup(func() { _ = a.Close(t.Context()) })
+		closeAfter(t, a)
 		if err := a.StartOrResume(t.Context(), req); err != nil {
 			t.Fatal(err)
 		}
@@ -301,10 +301,10 @@ func TestCodexStaysInTheTierItSaid(t *testing.T) {
 
 // Directories a device was given have rights of their own. What both programs
 // are started with there is written out, so that no change of the tiers can
-// move it.
+// move it. The tier only settles who lets Codex out of them.
 func TestGrantedDevicesStayAsTheyWere(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []domain.PermissionMode{domain.PermDefault, domain.PermAuto, domain.PermPlan} {
+	for mode, reviewer := range map[domain.PermissionMode]string{domain.PermDefault: "user", domain.PermAuto: "auto_review", domain.PermPlan: "user"} {
 		checkout := t.TempDir()
 		grant := &protocol.WorkspaceGrant{Checkout: checkout, Work: checkout, Scratch: t.TempDir(), Verification: "go-test"}
 		req := protocol.AdapterStartRequest{PermissionMode: mode, Grant: grant, CWD: checkout, ScopeRoots: []string{checkout}}
@@ -329,7 +329,7 @@ func TestGrantedDevicesStayAsTheyWere(t *testing.T) {
 		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &opened); err != nil {
 			t.Fatal(err)
 		}
-		if want := (map[string]any{"cwd": checkout, "developerInstructions": "", "permissions": profile, "approvalPolicy": "on-request", "approvalsReviewer": "user"}); !reflect.DeepEqual(opened.Params, want) {
+		if want := (map[string]any{"cwd": checkout, "developerInstructions": "", "permissions": profile, "approvalPolicy": "on-request", "approvalsReviewer": reviewer}); !reflect.DeepEqual(opened.Params, want) {
 			t.Errorf("Codex in %s opens with %v", mode, opened.Params)
 		}
 		buf.Reset()
@@ -342,9 +342,22 @@ func TestGrantedDevicesStayAsTheyWere(t *testing.T) {
 			t.Fatal(err)
 		}
 		delete(begun.Params, "input")
-		if want := (map[string]any{"threadId": "native", "permissions": profile, "approvalPolicy": "on-request"}); !reflect.DeepEqual(begun.Params, want) {
+		if want := (map[string]any{"threadId": "native", "permissions": profile, "approvalPolicy": "on-request", "approvalsReviewer": reviewer}); !reflect.DeepEqual(begun.Params, want) {
 			t.Errorf("Codex in %s begins with %v", mode, begun.Params)
 		}
+	}
+
+	// Without its word that it reviews its own steps they go to the owner.
+	granted := protocol.AdapterStartRequest{PermissionMode: domain.PermAuto, Grant: &protocol.WorkspaceGrant{}}
+	for reviewer, want := range map[string][2]domain.PermissionMode{"auto_review": {domain.PermAuto, domain.PermAuto}, "user": {"", domain.PermDefault}, "": {"", domain.PermDefault}} {
+		req := granted
+		if said := settle(codexSays(map[string]any{"approvalsReviewer": reviewer}, req), &req); said != want[0] || req.PermissionMode != want[1] {
+			t.Errorf("reviewed by %q it reports %q and goes on in %q", reviewer, said, req.PermissionMode)
+		}
+	}
+	granted.PermissionMode = domain.PermDefault
+	if said := settle(domain.PermAuto, &granted); said != "" || granted.PermissionMode != domain.PermDefault {
+		t.Errorf("a turn that asks, in a program that need not, reports %q and goes on in %q", said, granted.PermissionMode)
 	}
 }
 

@@ -434,6 +434,9 @@ func TestACheckAsksBeforeItTakesMoreThanAnEdit(t *testing.T) {
 	if r := jobEnds(t, d, changeNow(t, d, repo)); r.Status != "passed" {
 		t.Fatalf("%+v", r)
 	}
+	if err := os.Symlink("keep.go", filepath.Join(repo, "way")); err != nil {
+		t.Fatal(err)
+	}
 	git("add", "-A")
 	git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "more")
 	if err := os.Remove(filepath.Join(repo, "old.go")); err != nil {
@@ -446,28 +449,28 @@ func TestACheckAsksBeforeItTakesMoreThanAnEdit(t *testing.T) {
 	if err := os.Symlink("result.go", filepath.Join(repo, "also.go")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(repo, "way")); err != nil {
+		t.Fatal(err)
+	}
 	r := jobEnds(t, d, changeNow(t, d, repo))
-	if r.Status != "review" || !slices.Equal(r.Ask, []string{"old.go", "also.go"}) || !r.Named || r.Summary != "删掉了 old.go；also.go 是个链接，不是普通文件" {
-		t.Fatalf("a deletion and a link went by: %+v", r)
+	if r.Status != "review" || !slices.Equal(r.Ask, []string{"also.go", "way"}) || !r.Named || r.Summary != "also.go 是个链接，不是普通文件；way 原来或现在是链接、子仓库" {
+		t.Fatalf("the links went by, or it asks about a deletion: %+v", r)
 	}
 	if err := os.Remove(filepath.Join(repo, "also.go")); err != nil {
 		t.Fatal(err)
 	}
-	if r = jobEnds(t, d, changeNow(t, d, repo)); r.Summary != "删掉了 old.go" {
-		t.Fatalf("it says %q", r.Summary)
-	}
-	r = jobEnds(t, d, changeNow(t, d, repo, "old.go"))
+	r = jobEnds(t, d, changeNow(t, d, repo, "way"))
 	if r.Status != "review" || !slices.Equal(r.Ask, []string{"keep.go"}) {
 		t.Fatalf("what is staged in part went by: %+v", r)
 	}
 	put(t, repo, ".env", "TOKEN=x\n")
-	if r = jobEnds(t, d, changeNow(t, d, repo, "old.go", "keep.go", ".env")); r.Status != "review" || len(r.Ask) != 0 || !strings.Contains(r.Summary, ".env") {
+	if r = jobEnds(t, d, changeNow(t, d, repo, "way", "keep.go", ".env")); r.Status != "review" || len(r.Ask) != 0 || !strings.Contains(r.Summary, ".env") {
 		t.Fatalf("credentials can be agreed to: %+v", r)
 	}
 	if err := os.Remove(filepath.Join(repo, ".env")); err != nil {
 		t.Fatal(err)
 	}
-	q := changeNow(t, d, repo, "old.go", "keep.go")
+	q := changeNow(t, d, repo, "way", "keep.go")
 	if r = jobEnds(t, d, q); r.Status != "passed" {
 		t.Fatalf("%+v", r)
 	}

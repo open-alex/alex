@@ -9152,8 +9152,8 @@ msgid "群聊与私聊里展示的名称，之后可在开放平台修改。"
 msgstr "The name shown in group chats and direct messages. You can change it later on the developer platform."
 
 #: src/pages/PermissionCard.tsx
-msgid "群聊和外人始终只读。限定了目录的设备按它自己的规则来，不能用「完全放开」。"
-msgstr "Groups and other people are always read-only. A device limited to certain directories works by its own rules and cannot use Full access."
+msgid "群聊和外人始终只读。限定了目录的设备不能用「完全放开」；Codex 在那里要出目录时，「询问」来问你，「自动」由它自己审。"
+msgstr "Groups and other people are always read-only. A device limited to certain directories cannot use Full access. When Codex has to leave them there, Ask asks you and Auto lets Codex review the step itself."
 
 #: src/components/chat/ThreadRow.tsx
 msgid "群里"

@@ -2,6 +2,9 @@
 
   --part            the events of one part of go-tests.sh, which cannot have every gate
   --without NAMES   tests that may be skipped here because what they need is not installed
+
+A test that only one system can do says so when it skips: "only on darwin". Elsewhere
+that is accepted, and listed under "elsewhere". There it has to run.
 """
 import argparse
 import json
@@ -51,7 +54,7 @@ extra = {
     "TestRepositoryIdentityWorktreeAndNativeUsage": "RepositoryIdentity",
     "TestRepositoryMapMultipleNodes": "RepositoryMap",
     "TestRepositoryWatchAcrossNode": "RepositoryWatch",
-    "TestGeneratedProfileSources": "ProfileSources",
+    "TestOwnerWordsReachTheProfile": "ProfileSources",
     "TestRepositoryScanScope": "RepositoryScan",
     "TestRepositoryImportIdempotence": "RepositoryImport",
     "TestPrivateConnectorContextNeverShown": "PrivateContext",
@@ -207,6 +210,7 @@ milestones["v0.5"] = [key for key in extra.values() if key.startswith("V05_")]
 milestones["v3.0"] = [key for key in extra.values() if key.startswith("Alex3_")]
 skipped = []
 failed = []
+elsewhere, bound = [], {}
 listed, ended = set(), set()
 sys.stdin.reconfigure(errors="replace")
 with (out / "go-events.jsonl").open("w") as events:
@@ -224,6 +228,8 @@ with (out / "go-events.jsonl").open("w") as events:
         if action == "listed":
             listed.add((package, name))
         if action == "output":
+            if only := re.search(r"_test\.go:\d+: only on (\w+)", record.get("Output", "")):
+                bound[package, name] = only[1]
             if not name or record.get("Output","").startswith(("--- FAIL", "    ", "panic:", "WARNING:")):
                 print(record.get("Output", ""), end="")
             continue
@@ -234,6 +240,8 @@ with (out / "go-events.jsonl").open("w") as events:
             ended.add((record["Package"], name))
         if action == "skip" and name:
             skipped.append(name)
+            if bound.get((package, name), sys.platform) != sys.platform:
+                elsewhere.append(name)
         if action == "fail":
             failed.append(name or record.get("Package"))
         if action != "pass":
@@ -262,10 +270,10 @@ else:
     failed += [f"{name} was not run" for _, name in sorted(listed - ended)]
 if not listed:
     failed.append("the tests were not listed")
-# These need a real model or executor; tests/live runs them on purpose.
-live = {"TestScenariosLive", "TestLive", "TestLiveEarlier", "TestLiveExecutors", "TestLiveStoppingForAnotherExecutor", "TestLivePlaces", "TestLiveOpenConversation", "TestLiveRepositories", "TestLiveChanged", "TestAskOnceLive"}
-unexpected = sorted(n for n in set(skipped) if n.split("/")[0] not in live and n not in args.without)
-report = dict(scope="offline", tests=len(listed), ended=len(ended), milestones=milestones, passed=required, skipped=skipped, unexpected=unexpected, missing=missing, failed=failed)
+# These need a real model or executor, and have it in their names; tests/live runs them on purpose.
+live = re.compile(r"TestLive|TestScenariosLive$|TestAskOnceLive$")
+unexpected = sorted(n for n in set(skipped) - set(elsewhere) if not live.match(n.split("/")[0]) and n not in args.without)
+report = dict(scope="offline", tests=len(listed), ended=len(ended), milestones=milestones, passed=required, skipped=skipped, elsewhere=elsewhere, unexpected=unexpected, missing=missing, failed=failed)
 (out / "gates.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
 print(len(listed), "Go tests,", len(ended), "came to an end" + (" in this part" if args.part else ""))
 print("Gate receipt", out / "gates.json", "missing", missing, "failed", failed, "skipped", skipped, "unexpected", unexpected)

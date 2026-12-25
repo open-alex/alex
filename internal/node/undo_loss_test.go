@@ -97,7 +97,7 @@ func TestUndoKeepsWhatWasThereBeforeTheTurn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			if c.elsewhere && runtime.GOOS != "darwin" {
-				t.Skip("needs another disk")
+				t.Skip("only on darwin: needs another disk")
 			}
 			r, _ := newChangesRig(t)
 			out := t.TempDir()
@@ -244,7 +244,7 @@ func TestUndoKeepsWhatEarlierOnesTookAway(t *testing.T) {
 // Where a file cannot just be given another name, nothing is done, and he hears why.
 func TestUndoOnDisksItCannotWorkOn(t *testing.T) {
 	if runtime.GOOS != "darwin" {
-		t.Skip("needs a disk of another kind")
+		t.Skip("only on darwin: needs a disk of another kind")
 	}
 	t.Parallel()
 	for says, lay := range map[string]func(*testing.T, *changesRig){

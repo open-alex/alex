@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,8 +56,9 @@ func bash(t *testing.T, dir, command string, env ...string) (string, int) {
 }
 
 type receipt struct {
-	Tests  int
-	Failed []string
+	Tests   int
+	Failed  []string
+	Skipped []string
 }
 
 func receiptIn(t *testing.T, dir string) (got receipt) {
@@ -162,6 +164,37 @@ func TestGatesReportWhatNobodyRan(t *testing.T) {
 		said, code := bash(t, out, `python3 "$GATES" "$OUT"`+part+` <in`, "GATES="+script(t, "ux/gates.py"), "OUT="+out)
 		if got := receiptIn(t, out); !slices.Equal(got.Failed, want) || (code == 0) != (part != "") {
 			t.Errorf("gates.py%s ended with %d, %+v\n%s", part, code, got, said)
+		}
+	}
+}
+
+// A test that skips is one that nobody ran, unless it needs a real model, or a system
+// that this is not.
+func TestGatesReportWhatWasSkipped(t *testing.T) {
+	other := "linux"
+	if runtime.GOOS == other {
+		other = "darwin"
+	}
+	for _, c := range []struct {
+		test, says string
+		fine       bool
+	}{
+		{"TestLiveSomethingNew", "needs a real model", true},
+		{"TestLives/on", "needs a real model", true},
+		{"TestAskOnceLive", "needs a real executor", true},
+		{"TestAliveAndWell", "needs a real executor", false},
+		{"TestA", "needs a small disk", false},
+		{"TestA/two", "only on " + other + ": needs a small disk", true},
+		{"TestA/two", "only on " + runtime.GOOS + ": needs a small disk", false},
+	} {
+		out := t.TempDir()
+		name, _, _ := strings.Cut(c.test, "/")
+		write(t, filepath.Join(out, "in"), `{"Action":"listed","Package":"p","Test":"`+name+`"}`+"\n"+
+			`{"Action":"output","Package":"p","Test":"`+c.test+`","Output":"    a_test.go:7: `+c.says+`\n"}`+"\n"+
+			`{"Action":"skip","Package":"p","Test":"`+c.test+`"}`+"\n"+`{"Action":"pass","Package":"p","Test":"`+name+`"}`+"\n")
+		said, code := bash(t, out, `python3 "$GATES" "$OUT" --part <in`, "GATES="+script(t, "ux/gates.py"), "OUT="+out)
+		if got := receiptIn(t, out); (code == 0) != c.fine || !slices.Equal(got.Skipped, []string{c.test}) {
+			t.Errorf("%s (%s): ended with %d, %+v\n%s", c.test, c.says, code, got, said)
 		}
 	}
 }
