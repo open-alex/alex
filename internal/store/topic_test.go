@@ -386,6 +386,9 @@ func TestGroupsHaveNoTopics(t *testing.T) {
 	if _, err := m.SplitThread(ctx, m.ids["群里的事"]); !errors.Is(err, ErrNoMatter) {
 		t.Fatal(err)
 	}
+	later := m.goal("上线")
+	m.begins("群里先说的", domain.Thread{ChatID: group, MissionID: later}, "").begins("自己接着做", domain.Thread{MissionID: later}, "")
+	m.are("整理手册： 整理手册 发版")
 }
 
 func TestATopicKeepsItsNameWhenItsFirstConversationIsPutAway(t *testing.T) {

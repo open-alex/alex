@@ -349,11 +349,13 @@ func (m recapped) row(ctx context.Context, h *Hub, state map[string]map[string]s
 		}
 	}
 	if m.chat.Channel == "trigger" {
-		r["scheduled"] = fmt.Sprintf("定时任务，这段时间跑了 %d 次", m.runs)
 		if tr, err := h.store.GetTrigger(ctx, domain.TriggerID(strings.TrimPrefix(m.chat.ExternalChatID, "trigger:"))); err == nil && tr.Name != "" {
 			title = tr.Name
 		}
-	} else if m.topic != nil {
+		r["scheduled"] = fmt.Sprintf("定时任务「%s」，这段时间跑了 %d 次", plainLabel(title, 48), m.runs)
+	}
+	runs := m.chat.Channel == "trigger" && !slices.ContainsFunc(m.threads, func(th recappedThread) bool { return th.ChatID != m.chat.ID })
+	if m.topic != nil && !runs { // one that ran for a matter does not give it its name
 		if mid != "" {
 			r["goal"] = title
 		}

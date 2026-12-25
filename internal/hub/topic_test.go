@@ -242,8 +242,13 @@ func TestOnlyTheOwnerSaysWhatBelongsTogether(t *testing.T) {
 	if w := webCall(t, h, "GET", "/api/v1/timeline?topic=thr_gone", nil, viaDomain); w.Code != 404 {
 		t.Error(w.Code, w.Body)
 	}
-	if w := webCall(t, h, "GET", "/api/v1/threads", nil, noOwner); strings.Contains(w.Body.String(), `"topic"`) {
-		t.Error(w.Body)
+	for _, path := range []string{"threads", "threads/" + string(a)} {
+		if w := webCall(t, h, "GET", "/api/v1/"+path, nil, viaDomain); w.Code != 200 || !strings.Contains(w.Body.String(), `"topic"`) {
+			t.Error(path, w.Code, w.Body)
+		}
+		if w := webCall(t, h, "GET", "/api/v1/"+path, nil, noOwner); w.Code != 200 || strings.Contains(w.Body.String(), `"topic"`) {
+			t.Error(path, w.Code, w.Body)
+		}
 	}
 	first := puts(t, h, "DELETE", at(b), nil)
 	puts(t, h, "PUT", at(b), map[string]any{"with": a})
@@ -365,9 +370,9 @@ func TestLookingBackLeavesOutNothingUnfinished(t *testing.T) {
 	for _, id := range list[1:] {
 		puts(t, h, "PUT", "threads/"+string(id)+"/topic", map[string]any{"with": broke})
 	}
-	_, rows := looksBack(t, h, mac.dispatched(10), map[string]any{"from": h.now().Local().Format(time.DateOnly)})
-	if len(rows) != 1 {
-		t.Fatalf("%v", rows)
+	out, rows := looksBack(t, h, mac.dispatched(10), map[string]any{"from": h.now().Local().Format(time.DateOnly)})
+	if len(rows) != 1 || out["also_waiting_for_him"] != nil {
+		t.Fatalf("%v and besides %v", rows, out["also_waiting_for_him"])
 	}
 	others, _ := rows[0]["same_matter"].([]any)
 	if len(others) != 5 || rows[0]["same_matter_left_out"] != "同一件事还有 3 条更早的对话没有列出，都已经结束" {
@@ -417,5 +422,26 @@ func TestAMatterIsNotJudgedByOneOfItsConversations(t *testing.T) {
 	fresh := chat(t, h, "随便问问", withCC(nil))
 	if heard := lately(t.Context(), h, mustThread(t, h, fresh.ThreadID), latelyLimit); !strings.Contains(heard, "整理手册") || strings.Contains(heard, "磁盘") {
 		t.Errorf("he hears\n%s", heard)
+	}
+}
+
+// A schedule that ran for a matter does not give it another name.
+func TestAMatterIsNotCalledByItsSchedule(t *testing.T) {
+	h, mac := ownerDesk(t)
+	a := chat(t, h, "整理手册", withCC(nil)).ThreadID
+	mac.answers(mac.dispatched(1), "好了。")
+	pressed(t, h, scheduled(t, h, "interval", "1h").ID)
+	mac.answers(mac.dispatched(2), "服务都正常。")
+	chat(t, h, "随便问问", withCC(nil))
+	cmd, today := mac.dispatched(3), map[string]any{"from": h.now().Local().Format(time.DateOnly)}
+	_, rows := looksBack(t, h, cmd, today)
+	alone := matter(t, rows, "巡检")
+	if len(rows) != 2 || !strings.Contains(fmt.Sprint(alone["scheduled"]), "「巡检」") {
+		t.Fatalf("%v", rows)
+	}
+	run := alone["thread_id"].(string)
+	puts(t, h, "PUT", "threads/"+run+"/topic", map[string]any{"with": a})
+	if _, rows = looksBack(t, h, cmd, today); len(rows) != 1 || rows[0]["title"] != "整理手册" || rows[0]["thread_id"] != run || rows[0]["scheduled"] != alone["scheduled"] {
+		t.Errorf("%v", rows)
 	}
 }
