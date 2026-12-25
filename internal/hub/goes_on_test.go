@@ -1,10 +1,12 @@
 package hub
 
 import (
+	"net/http"
 	"testing"
 	"time"
 
 	"github.com/open-alex/alex/internal/decide"
+	"github.com/open-alex/alex/internal/domain"
 )
 
 // Without a classifier a sentence that points nowhere goes on where the owner
@@ -58,6 +60,105 @@ func TestGoesOnWhereHeSpokeNotWhereSomethingHappened(t *testing.T) {
 	mac.answers(cmd, "账单核对好了")
 	if res := sayInFeishu(t, h, "", "再加一节"); res.ThreadID != quick.ThreadID {
 		t.Fatalf("goes on with %s, he spoke in %s last (and before in %s)", res.ThreadID, quick.ThreadID, slow.ThreadID)
+	}
+}
+
+// What he has put away, or goes on with in a terminal, is over here. What comes
+// next is neither put into it nor into one from before it.
+func TestAfterWhatHePutAwayANewMatterBegins(t *testing.T) {
+	for name, tell := range ownerEntries {
+		for how, over := range map[string]func(*testing.T, *Hub, SendResult, domain.SessionID) int{
+			"archived": func(t *testing.T, h *Hub, last SendResult, _ domain.SessionID) int {
+				return webCall(t, h, "PATCH", "/api/v1/threads/"+string(last.ThreadID), map[string]any{"archived": true}, viaDomain).Code
+			},
+			"terminal": func(t *testing.T, h *Hub, _ SendResult, sess domain.SessionID) int {
+				return webCall(t, h, "POST", "/api/v1/sessions/"+string(sess)+"/detach", map[string]string{}, viaLocal).Code
+			},
+		} {
+			t.Run(name+"/"+how, func(t *testing.T) {
+				h, mac := ownerDesk(t)
+				before := newOnWeb(viaLocal)(t, h, "", "整理手册")
+				mac.rest(1)
+				last := newOnWeb(viaLocal)(t, h, "", "核对账单")
+				cmd := mac.rest(2)
+				waitForCondition(t, 3*time.Second, func() bool { return over(t, h, last, cmd.SessionID) == http.StatusOK }, "it to be over")
+				if on := timelineOf(t, h, "").GoesOn; on != nil {
+					t.Errorf("the page says he goes on with %+v", on)
+				}
+				if res := tell(t, h, "", "查一下发票"); res.ThreadID == before.ThreadID || res.ThreadID == last.ThreadID {
+					t.Errorf("went into what is over or was before it: %+v", res)
+				}
+				if away, err := h.store.Archived(t.Context(), last.ThreadID); err != nil || away != (how == "archived") {
+					t.Errorf("archived: %v %v", away, err)
+				}
+			})
+		}
+	}
+}
+
+// Nor is what waits to be done if a schedule or the command line put it there.
+func TestWhatOthersHaveWaitingIsNotHisWord(t *testing.T) {
+	t.Run("command line", func(t *testing.T) {
+		h, mac := ownerDesk(t)
+		busyOne := newOnWeb(viaLocal)(t, h, "", "核对账单")
+		mac.dispatched(1)
+		quick := newOnWeb(viaLocal)(t, h, "", "整理手册")
+		mac.rest(2)
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "顺便改一下", "thread_id": string(busyOne.ThreadID)}, noOwner)
+		if held, err := h.store.Followups(t.Context(), busyOne.ThreadID); err != nil || len(held) != 1 {
+			t.Fatalf("%+v %v", held, err)
+		}
+		if res := sayOnWeb(viaDomain)(t, h, "", "再加一节"); res.ThreadID != quick.ThreadID {
+			t.Errorf("goes on in %s, he spoke in %s last", res.ThreadID, quick.ThreadID)
+		}
+	})
+	t.Run("schedule", func(t *testing.T) {
+		h, mac := ownerDesk(t)
+		base := time.Now()
+		id := newTask(t, h, map[string]any{"name": "交周报", "kind": "once", "schedule_expr": base.Add(48 * time.Hour).Format("2006-01-02 15:04"), "prompt": "提醒我交周报", "target_node": "mac"})
+		nas := newStopDevice(t, h, "nas")
+		work := chat(t, h, "整理手册", map[string]string{"harness": "cc", "node": "nas"})
+		if w := webCall(t, h, "POST", "/api/v1/timeline/seen", map[string]string{"id": timelineOf(t, h, "").Rows[0].ID}, viaLocal); w.Code != http.StatusOK {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		nas.answers(nas.dispatched(1), "手册分三章")
+		waitForCondition(t, 3*time.Second, func() bool { return len(board(t, h).Done) == 1 }, "it to be done")
+		setTestNow(h, base.Add(200*time.Minute))
+		pressed(t, h, id)
+		run := mac.dispatched(1)
+		busy(t, h, run) // its device goes to sleep on it
+		mac.away()
+		if held, err := h.store.Followups(t.Context(), run.ThreadID); err != nil || len(held) != 1 {
+			t.Fatalf("%+v %v", held, err)
+		}
+		setTestNow(h, base.Add(400*time.Minute))
+		v := timelineOf(t, h, "")
+		if v.Away == nil || v.Away.Done != 1 {
+			t.Errorf("what was done while he was away: %+v", v.Away)
+		}
+		if res := sayOnWeb(viaDomain)(t, h, "", "再加一节"); res.ThreadID != work.ThreadID {
+			t.Errorf("goes on in %s, he spoke in %s last", res.ThreadID, work.ThreadID)
+		}
+	})
+}
+
+// What he answers to a run of a schedule is about that alone.
+func TestAfterARunOfAScheduleANewMatterBegins(t *testing.T) {
+	for name, tell := range ownerEntries {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			before := sayOnWeb(viaLocal)(t, h, "", "整理手册")
+			mac.rest(1)
+			tr := scheduled(t, h, "cron", "0 9 * * *")
+			pressed(t, h, tr.ID)
+			run := mac.dispatched(2)
+			mac.answers(run, "都正常")
+			sayOnWeb(viaLocal)(t, h, run.ThreadID, "再看一眼磁盘")
+			mac.rest(3)
+			if res := tell(t, h, "", "再加一节"); res.ThreadID == run.ThreadID || res.ThreadID == before.ThreadID {
+				t.Errorf("went on in %s", res.ThreadID)
+			}
+		})
 	}
 }
 

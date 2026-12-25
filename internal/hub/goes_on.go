@@ -25,7 +25,8 @@ func spokeOf(ctx context.Context, h *Hub) (ids []domain.ThreadID, err error) {
 // whereHeWas marks the conversation the owner goes on with if he does not say
 // which one he means: the one he spoke in last, from every entry the same. What he
 // said about a run of a schedule or while getting to know each other is about that
-// alone, and what comes next begins anew. A bot leaves out what has another voice.
+// alone, and what comes next begins anew. So it does after what he has put away
+// or taken to a terminal. A bot leaves out what has another voice.
 func whereHeWas(ctx context.Context, h *Hub, req SendRequest, spoke []domain.ThreadID, here []domain.Thread, places []place) error {
 	if len(spoke) == 0 {
 		return nil
@@ -36,12 +37,21 @@ func whereHeWas(ctx context.Context, h *Hub, req SendRequest, spoke []domain.Thr
 	}
 	for _, id := range spoke {
 		k := slices.IndexFunc(places, func(p place) bool { return p.ID == id })
-		if k < 0 || places[k].shared {
+		if k < 0 {
+			if s, err := h.store.GetLatestSessionByThread(ctx, id); err == nil && s.Status == domain.SessionDetachedExternal {
+				return nil
+			}
+			continue
+		}
+		if places[k].shared {
 			continue
 		}
 		p := &places[k]
 		if req.feishuRoute != nil && p.PersonaID != voice.ID && !slices.ContainsFunc(here, func(th domain.Thread) bool { return th.ID == id }) {
 			continue
+		}
+		if away, err := h.store.Archived(ctx, id); err != nil || away {
+			return err
 		}
 		ch, err := h.store.GetChat(ctx, p.ChatID)
 		m, e := meetingNow(ctx, h)

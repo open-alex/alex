@@ -108,7 +108,8 @@ type Spoke struct {
 }
 
 // SaidLately lists when and where the owner said something since a moment, the
-// latest first. What waits for a turn to end counts: he has said it. The last few
+// latest first. What waits for a turn to end counts if he has said it, not a
+// schedule or the command line. The last few
 // hundred of all sentences reach back far enough.
 func (s *Store) SaidLately(ctx context.Context, owner string, since time.Time) ([]Spoke, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT thread_id,rtrim(created_at,'Z') FROM (
@@ -118,7 +119,8 @@ func (s *Store) SaidLately(ctx context.Context, owner string, since time.Time) (
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	held, err := s.followups(ctx, `mission_id='' AND status IN ('held','sending','unsent')`)
+	held, err := s.followups(ctx, `mission_id='' AND status IN ('held','sending','unsent')
+ AND json_extract(queue_json,'$.by.name')=? AND json_extract(queue_json,'$.firing') IS NULL`, owner)
 	if err != nil {
 		return nil, err
 	}
