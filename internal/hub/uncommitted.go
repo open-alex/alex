@@ -69,6 +69,7 @@ func noteBack(ctx context.Context, h *Hub, sess domain.Session) {
 	if !ok {
 		return
 	}
+	defer looksAt(h, sess.NodeID, project.Repository)()
 	r, heard := whatLies(ctx, h, th, sess.NodeID, goal, project, sess.ID)
 	command := domain.NewID("cmd")
 	_ = insist(func() error {
@@ -91,6 +92,7 @@ func noteUndone(ctx context.Context, h *Hub, sess domain.Session, undone protoco
 	if len(files) == 0 {
 		files = slices.Concat(undone.Back, undone.Removed)
 	}
+	defer looksAt(h, sess.NodeID, project.Repository)()
 	r, heard := whatLies(ctx, h, th, sess.NodeID, goal, project, "")
 	if !heard || r.Files == nil {
 		return
@@ -121,6 +123,43 @@ func hostedFor(ctx context.Context, h *Hub, sess domain.Session, dirs []string) 
 		p = h.hostedAt(ctx, goal.ID, sess.NodeID, dirs)
 	}
 	return th, goal, p, p.ID != ""
+}
+
+// inCheckout is the key of one in the lines.
+type inCheckout struct {
+	node domain.NodeID
+	repo string
+}
+
+// looksAt is for whoever has a device note what lies in a checkout, until that is on
+// record. A turn that is to begin there waits for it, or else what that writes would be
+// taken for part of what lay there. It is busy from then on. Nobody waits for longer than
+// a device is given to answer.
+func looksAt(h *Hub, node domain.NodeID, repo string) (done func()) {
+	line := inLine(h, inCheckout{node, repo})
+	line.Lock()
+	return line.Unlock
+}
+
+// afterLooks waits until nobody looks at the checkout that a turn is to work in.
+func afterLooks(ctx context.Context, h *Hub, node domain.NodeID, p protocol.DispatchCommandParams) {
+	if p.Copy != "" || p.WorktreeMode == "auto" {
+		return
+	}
+	if project := h.hostedAt(ctx, "", node, append([]string{p.CWD}, p.ScopeRoots...)); project.ID != "" {
+		looksAt(h, node, project.Repository)()
+	}
+}
+
+// beside are the other changes that lie in a checkout.
+func beside(ctx context.Context, h *Hub, mid domain.MissionID, node domain.NodeID, repo string) (others []*store.Uncommitted) {
+	all, _ := h.store.Controls(ctx)
+	for _, id := range slices.Sorted(maps.Keys(all)) {
+		if u := all[id].Uncommitted; id != mid && u.Open() && u.At(node, repo) {
+			others = append(others, u)
+		}
+	}
+	return others
 }
 
 // whatLies asks the device what is not committed in a project, and with a session what
@@ -157,7 +196,7 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	}
 	was, blind, unsure := c.Uncommitted, c.Blind != nil, len(c.Unseen) > 0
 	c.Blind = nil
-	if !r.Changed() && (was == nil || was.Hold == "") { // a check goes on, and would find out if somebody else changed something
+	if !r.Changed() && (was == nil || was.GoesOn()) { // a check goes on, and would find out if somebody else changed something
 		if blind {
 			_, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
 		}
@@ -167,7 +206,7 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		c.Heard(sess.ID)
 	}
 	repair, running := c.Phase == "repairing", c.Harness
-	made, gone := c.See(sess.NodeID, r, unsure)
+	made, gone := c.See(sess.NodeID, r, unsure, beside(ctx, h, mid, sess.NodeID, project.Repository)...)
 	if mid == "" {
 		if c.Uncommitted == nil {
 			return nil
@@ -198,7 +237,7 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		u.Threads = append(slices.DeleteFunc(slices.Clone(u.Threads), func(id domain.ThreadID) bool { return id == th.ID }), th.ID)
 		u.Revision, u.Permission = m.CurrentRevisionNo, least(u.Permission, sess.PermissionMode)
 		u.Title = title
-		saidFirst(ctx, h, u, command, sess)
+		saidFirst(ctx, h, u, command, outcome, sess)
 		if u.Hold != store.HoldAsk { // that has not been answered
 			u.Hold, u.Why = "", ""
 		}
@@ -233,23 +272,39 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		c.Phase, c.Asked = "working", false // the next step of the goal goes on from here
 	}
 	tell := ""
-	if u.Hold != "" && (made || repair || was.Hold != u.Hold || was.Why != u.Why) {
+	if !u.GoesOn() && (made || repair || was.Hold != u.Hold || was.Why != u.Why) {
 		tell = heldText(c, m)
 	}
-	if err = tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: tell, Now: h.now()}); err == nil && c.Phase == "checking" && u.Title == "" && project.Finish != "verify" {
+	if err = tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: tell, Now: h.now()}); err == nil && c.Phase == "checking" && c.Job != nil && u.Title == "" && project.Finish != "verify" {
 		titleOfCommit(ctx, h, c, 0)
 	}
 	return err
 }
 
-// saidFirst notes the words that a change began with.
-func saidFirst(ctx context.Context, h *Hub, u *store.Uncommitted, command string, sess domain.Session) {
-	if u.Said != "" {
-		return
+// saidFirst notes the words that a change began with, and from where on he may have
+// said something about it in a conversation that has just changed something.
+func saidFirst(ctx context.Context, h *Hub, u *store.Uncommitted, command, outcome string, sess domain.Session) {
+	turn, _ := h.store.BegunWith(ctx, command, sess.ID)
+	if turn == "" { // a step of a goal, say
+		last, _ := h.store.LastSaid(ctx, []domain.ThreadID{sess.ThreadID})
+		turn = last[sess.ThreadID]
 	}
-	if u.Said, _ = h.store.BegunWith(ctx, command, sess.ID); u.Said == "" { // a step of a goal, say
-		u.Said, _ = h.store.LastSaid(ctx, []domain.ThreadID{sess.ThreadID})
+	if _, known := u.Past[sess.ThreadID]; !known {
+		if before, err := h.store.Before(ctx, theOwner, sess.ThreadID, turn, wordsBefore); err == nil { // else it is looked up when it is needed
+			u.Past = maps.Clone(u.Past)
+			if u.Past == nil {
+				u.Past = map[domain.ThreadID]domain.MessageID{}
+			}
+			u.Past[sess.ThreadID] = before
+		}
 	}
+	if outcome == "put back" { // it was made in one of the turns before that
+		since := map[domain.ThreadID]domain.MessageID{sess.ThreadID: u.Past[sess.ThreadID]}
+		if words, err := h.store.OwnersWords(ctx, theOwner, since); err == nil && len(words) > 0 {
+			turn = words[0].ID
+		}
+	}
+	u.Said = cmp.Or(u.Said, turn)
 }
 
 // noteUnseen remembers a turn whose changes nobody told of, to ask the device once it
@@ -349,7 +404,9 @@ func (h *Hub) projectAt(ctx context.Context, node domain.NodeID, repo string) (s
 func (h *Hub) checkNext(ctx context.Context, mid domain.MissionID, c *store.MissionControl, p store.HostedProject) {
 	u, now := c.Uncommitted, h.now()
 	switch {
-	case u.Hold != "" && u.Hold != store.HoldAsk:
+	case !u.GoesOn() && u.Hold != store.HoldAsk:
+	case u.ComesAfter(beside(ctx, h, mid, u.Node, u.Change.Repository)):
+		u.Hold, u.Why, c.Job, c.Evidence = store.HoldAfter, say.T("%s 里前面的改动还在检查和提交，那边提交完就接着检查这一处。", namesWithOwner(ctx, h, mid, u, u.Ask)), nil, nil
 	case u.Mixed():
 		if u.Hold != store.HoldAsk || u.Why == "" {
 			u.Hold, u.Why = store.HoldAsk, askWhy(ctx, h, mid, u)
@@ -448,9 +505,9 @@ func wayOn(c store.MissionControl) string {
 	return say.T("想接着做，在这里说一声。不用再改的话，回「%s」。", command)
 }
 
-// The two commands that Alex tells the owner to send. They are the same one: the
-// second is for files that were checked before, or that the project does not want
-// committed.
+// The two commands that Alex tells the owner to send. The second is for files that were
+// checked before, or that the project does not want committed. It does not let go what
+// he wants to see first.
 var checkAndCommit, checkAgain = say.Later("检查并提交"), say.Later("重新检查")
 
 func recheckWord(c store.MissionControl) string {
@@ -464,9 +521,12 @@ func recheckWord(c store.MissionControl) string {
 func isRecheck(c store.MissionControl, text string) bool { return c.Held() && ordersCheck(text) }
 
 func ordersCheck(text string) bool {
-	text = strings.TrimRight(strings.TrimSpace(text), "。！!.")
-	return say.Is(text, checkAndCommit) || say.Is(text, checkAgain)
+	return ordersCommit(text) || say.Is(command(text), checkAgain)
 }
+
+func ordersCommit(text string) bool { return say.Is(command(text), checkAndCommit) }
+
+func command(text string) string { return strings.TrimRight(strings.TrimSpace(text), "。！!.") }
 
 // then puts one sentence after another, with a space where the language has one.
 func then(said, next string) string {
@@ -479,9 +539,13 @@ func then(said, next string) string {
 // heldText says in a conversation why a change that was made there is not
 // committed.
 func heldText(c store.MissionControl, m domain.Mission) string {
-	text := then(c.Uncommitted.Why, wayOn(c))
+	return nameApart(c, m, then(c.Uncommitted.Why, wayOn(c)))
+}
+
+// nameApart says what a change is for that the conversation is not about.
+func nameApart(c store.MissionControl, m domain.Mission, text string) string {
 	if c.Apart {
-		text = "「" + plainLabel(m.Title, 48) + "」" + text
+		return "「" + plainLabel(m.Title, 48) + "」" + text
 	}
 	return text
 }
@@ -513,9 +577,9 @@ func fateOf(ctx context.Context, h *Hub, mid domain.MissionID, was *store.Uncomm
 		case other == string(mid):
 			text = then(text, say.T("%s 已经提交，也通过了独立检查。", files))
 		case err != nil:
-			text = then(text, say.T("%s 已经随另一件事检查并提交。", files))
+			text = then(text, say.T("%s 的改动已经在另一次提交里了。", files))
 		default:
-			text = then(text, say.T("%s 已经随「%s」检查并提交。", files, plainLabel(m.Title, 48)))
+			text = then(text, say.T("%s 的改动已经在「%s」那次提交里了。", files, plainLabel(m.Title, 48)))
 		}
 	}
 	switch rest := with[""]; {
@@ -551,6 +615,10 @@ func settleGone(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missi
 	}
 	if was != nil {
 		op.Also = was.Threads
+		if gone.How != "restored" { // or he may do it another way now, and still wants to see that first
+			last, _ := h.store.LastSaid(ctx, was.Threads)
+			_ = h.store.Committed(ctx, last)
+		}
 	}
 	c.Uncommitted, c.Job, c.Evidence, c.Attempt = nil, nil, nil, 0
 	left, err := openTasks(ctx, h, mid)
@@ -606,7 +674,11 @@ func seeAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 	if c.Blind != nil && !c.Blind.Due(h.now()) {
 		return false
 	}
-	if !h.nodes.IsOnline(node) || turn.ID != "" && turn.NodeID == node && !h.nodes.confirmsIdle(node, turn.ID) || checkoutBusy(ctx, h, mid, node, repo) {
+	if !h.nodes.IsOnline(node) || turn.ID != "" && turn.NodeID == node && !h.nodes.confirmsIdle(node, turn.ID) {
+		return false
+	}
+	defer looksAt(h, node, repo)()
+	if checkoutBusy(ctx, h, mid, node, repo) {
 		return false
 	}
 	now := h.now()
@@ -646,7 +718,7 @@ func seeAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 	c.Blind = nil
 	c.Heard(turn.ID)
 	if got.Change != nil {
-		made, gone = c.See(node, got.ProjectReport, turn.ID != "")
+		made, gone = c.See(node, got.ProjectReport, turn.ID != "", beside(ctx, h, mid, node, repo)...)
 		reviewRepair(ctx, h, mid, turn.ID)
 	}
 	u := c.Uncommitted
@@ -668,7 +740,7 @@ func seeAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 			u.Threads = append(u.Threads, turn.ThreadID)
 		}
 		u.Revision, u.Permission, u.Title = m.CurrentRevisionNo, least(u.Permission, turn.PermissionMode), ""
-		saidFirst(ctx, h, u, "", turn)
+		saidFirst(ctx, h, u, "", "", turn)
 	}
 	more := was == nil || !slices.Equal(u.Files, was.Files)
 	if made {
@@ -682,7 +754,7 @@ func seeAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 		c.Rest(now, now.Add(stallInterval))
 	}
 	op := store.ControlChange{Also: u.Threads}
-	if u.Hold != "" && (was == nil || was.Hold != u.Hold || was.Why != u.Why) {
+	if !u.GoesOn() && (was == nil || was.Hold != u.Hold || was.Why != u.Why) {
 		op.Tell = heldText(c, m)
 	}
 	return save(op)
@@ -762,27 +834,46 @@ func watchHeld(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	missing := func(files []string) bool {
 		return slices.ContainsFunc(files, func(f string) bool { return !slices.Contains(got.Files.Left, f) })
 	}
-	if c.Blind == nil && got.Files.Head == u.Change.Base && !missing(u.Files) && (u.Hold != store.HoldAsk || !missing(u.Ask)) {
+	if c.Blind == nil && got.Files.Head == u.Change.Base && !missing(u.Files) && (u.Hold != store.HoldAsk && u.Hold != store.HoldAfter || !missing(u.Ask)) {
 		return false
 	}
 	return seeAgain(ctx, h, mid, c)
 }
 
-// checkNow has the files checked as they are, because the owner says so. What he
-// was asked about goes along then.
-func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (string, error) {
+// checkNow has the files checked as they are, because the owner says so. If he wants
+// them committed too, what he was asked about goes along, and nothing that he said
+// before keeps them back.
+func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (string, error) {
+	c, err := h.store.Control(ctx, mid)
+	if err != nil {
+		return "", err
+	}
 	u := c.Uncommitted
+	if u.Open() && c.Held() {
+		defer looksAt(h, u.Node, u.Change.Repository)()
+		if c, err = h.store.Control(ctx, mid); err != nil { // somebody else may have looked meanwhile
+			return "", err
+		}
+		u = c.Uncommitted
+	}
 	if !u.Open() {
 		return "", say.Errorf("没有等着检查的改动")
 	}
 	if !c.Held() {
 		return say.T("已经在检查了，结果出来会告诉你。"), nil
 	}
-	u.Agree()
-	u.Ordered, _ = h.store.LastSaid(ctx, u.Threads)
-	passed := passedCheck(c) && c.Blind == nil
-	if h.nodes.IsOnline(u.Node) && !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository) {
-		u.Marks = nil // he means what lies there now
+	if commit {
+		u.Agree()
+		last, err := h.store.LastSaid(ctx, u.Threads)
+		if err != nil {
+			return "", err
+		}
+		u.LetGo(last)
+	}
+	passed := commit && passedCheck(c) && c.Blind == nil
+	commit = commit && (c.Job == nil || c.Job.Finish != "verify")
+	if h.nodes.IsOnline(u.Node) && !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository) && noteNow(ctx, h, mid, u) {
+		passed = false
 	}
 	u.Look, u.Hold, u.Why, c.Told, c.Rechecks, c.Blind = !passed, "", "", "", 0, nil
 	now, working := h.now(), c.Phase == "working" || c.Phase == "repairing"
@@ -805,13 +896,33 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 		}
 	}
 	h.publishControl(mid)
-	if away := offline(ctx, h, u.Node); away != "" {
-		return say.T("已记下。%s，等它回来就检查，不重复执行之前的对话。", away), nil
-	}
-	if passed && !working { // the device looks once more whether it is still that
+	switch away := offline(ctx, h, u.Node); {
+	case away != "" && commit:
+		return say.T("已记下。%s，等它回来就检查，通过就提交。", away), nil
+	case away != "":
+		return say.T("已记下。%s，等它回来就再查一遍。", away), nil
+	case passed && !working: // the device looks once more whether it is still that
 		return say.T("检查已经通过，这就提交。提交完会告诉你。"), nil
+	case commit:
+		return say.T("好，检查通过就提交。"), nil
 	}
-	return say.T("已安排重新检查，不重复执行之前的对话。结果出来会告诉你。"), nil
+	return say.T("好，再查一遍。"), nil
+}
+
+// noteNow has the device say at once what is in the files of a change, for that is what
+// he means. What is written there later is not of it, and if the device does not answer
+// he is asked about whatever is different by then. What turns of other conversations have
+// gone on to make of them is not of it already. It reports whether something is different.
+func noteNow(ctx context.Context, h *Hub, mid domain.MissionID, u *store.Uncommitted) (other bool) {
+	if u.Unnamed || len(u.WrittenOver(beside(ctx, h, mid, u.Node, u.Change.Repository))) > 0 {
+		return false
+	}
+	raw, err := h.nodes.callRPC(ctx, u.Node, protocol.MethodProjectProbe, protocol.ProjectProbe{Kind: protocol.ProbeChanges, Repository: u.Change.Repository}, h.nodes.patience)
+	var got protocol.ProbeResult
+	if err != nil || json.Unmarshal(raw, &got) != nil || got.Change == nil || got.Files == nil {
+		return false
+	}
+	return u.Note(got.Change.After, got.Files)
 }
 
 // heldIn finds the change that waits for the owner in a conversation: that of its
@@ -823,7 +934,7 @@ func heldIn(ctx context.Context, h *Hub, tid domain.ThreadID) (domain.MissionID,
 
 // beingChecked is the one that nothing holds.
 func beingChecked(ctx context.Context, h *Hub, tid domain.ThreadID) (domain.MissionID, store.MissionControl, error) {
-	return changeFrom(ctx, h, tid, func(c store.MissionControl) bool { return c.Uncommitted.Hold == "" })
+	return changeFrom(ctx, h, tid, func(c store.MissionControl) bool { return c.Uncommitted.GoesOn() })
 }
 
 func changeFrom(ctx context.Context, h *Hub, tid domain.ThreadID, which func(store.MissionControl) bool) (own domain.MissionID, found store.MissionControl, err error) {

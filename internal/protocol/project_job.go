@@ -28,7 +28,8 @@ type ProjectFiles struct {
 	// It tells whether anybody has written to them while no turn ran.
 	FoundAs map[string]string `json:"found_as,omitempty"`
 	LeftAs  map[string]string `json:"left_as,omitempty"`
-	Later   map[string]string `json:"later"` // committed since the commit that was asked about, with the job of Alex that did it if one did. Nothing at all if git cannot say
+	BaseAs  map[string]string `json:"base_as,omitempty"` // and what is committed of those
+	Later   map[string]string `json:"later"`             // committed since the commit that was asked about, with the job of Alex that did it if one did. Nothing at all if git cannot say
 }
 
 // ProjectReport is what a device says of a checkout, at the end of a turn or
@@ -57,6 +58,10 @@ type ProjectJob struct {
 	Paths  []string      `json:"paths,omitempty"`  // the files the change is made of
 	Agreed []string      `json:"agreed,omitempty"` // files the owner has said may go along, whatever is done to them
 	Title  string        `json:"title,omitempty"`  // what the change does, for the first line of its commit
+
+	// Over is what turns of other conversations have made of these files since. That is
+	// not committed, and stays in the checkout. It is no part of what a job is.
+	Over map[string]string `json:"over,omitempty"`
 }
 
 type ProjectResult struct {

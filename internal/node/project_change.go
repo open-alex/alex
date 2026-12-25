@@ -88,7 +88,8 @@ func (d *Daemon) endPayload(ctx context.Context, sid domain.SessionID, out map[s
 
 // unmoved tells whether what a job is about still is what the Hub was told of. If
 // not, it has to look again before anything is checked or committed. Whatever else
-// changes in the checkout meanwhile is none of its business.
+// changes in the checkout meanwhile is none of its business, and neither is what turns of
+// other conversations have made of its files since, as far as the Hub knows of it.
 func unmoved(ctx context.Context, q protocol.ProjectJob) error {
 	c := q.Change
 	head, err := rev(ctx, c.Repository, "HEAD")
@@ -97,8 +98,9 @@ func unmoved(ctx context.Context, q protocol.ProjectJob) error {
 	}
 	now, err := captureTree(ctx, c.Repository, q.ID)
 	if err == nil && now != c.After && len(q.Paths) > 0 {
-		var moved []string
-		if moved, err = names(ctx, gitDir{root: c.Repository}, c.After, now); len(overlap(moved, own(q))) == 0 {
+		var moved []Change
+		moved, err = changesOf(ctx, gitDir{root: c.Repository}, c.After, now, own(q))
+		if !slices.ContainsFunc(moved, func(f Change) bool { return contentOf(f.Is) != q.Over[f.Path] }) {
 			now = c.After
 		}
 	}

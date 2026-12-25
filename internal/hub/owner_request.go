@@ -70,7 +70,7 @@ func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Threa
 		}
 		return aside
 	}
-	if u := c.Uncommitted; u.Open() && u.Hold == "" {
+	if u := c.Uncommitted; u.GoesOn() {
 		hearsOwner(&c, h.now()) // what it made is still to be checked
 	} else {
 		resumeState(&c, th.ID, h.now(), false)
@@ -146,14 +146,11 @@ func answerAsked(ctx context.Context, h *Hub, req *SendRequest, last domain.Sess
 	if isRecheck(held, req.Prompt) && len(req.AssetIDs) == 0 {
 		if req.PermissionMode != "" && !req.placed { // every step goes by the conversation, so he picked it for that too
 			err = keepTier(ctx, h, SendRequest{ThreadID: th.ID, PermissionMode: req.PermissionMode, ownerBinding: webOwner}, req.PermissionMode, th.ID)
-			if err == nil {
-				held, err = h.store.Control(ctx, mid) // the goal may do more by now
-			}
 			if err != nil {
 				return res, true, err
 			}
 		}
-		answer, err := checkNow(ctx, h, mid, held)
+		answer, err := checkNow(ctx, h, mid, ordersCommit(req.Prompt))
 		if err != nil {
 			return res, true, err
 		}
@@ -251,7 +248,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, say.Errorf("参数不对：%w", err)
 	}
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
-		"goal": c.goal, "check": c.check, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
+		"goal": c.goal, "check": c.check, "recheck": c.recheck, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
 		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
 		"schedule": c.schedule, "cancel_schedule": c.cancelSchedule, tellWhenDone: c.tellDone,
 	}[c.q.Action]

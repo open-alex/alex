@@ -74,11 +74,11 @@ func goalState(ctx context.Context, h *Hub, mid domain.MissionID) string {
 		return ""
 	}
 	if u := c.Uncommitted; u.Open() {
-		if u.Hold == "" {
+		if u.GoesOn() {
 			return ""
 		}
 		return goal + "有改动还没有提交，文件都在工作区里：" + store.Names(u.Files) + "。" + u.Why +
-			"本人要你继续时，在这些文件上接着做，改完这一轮就会检查提交。只有这句话就是要把现有的改动直接查完提交，才用 " + ownerRequestTool + " 的 check。" +
+			"本人要你继续时，在这些文件上接着做，改完这一轮就会检查提交。只有这句话就是要把现有的改动直接查完提交，才用 " + ownerRequestTool + " 的 check；只是要再查一遍，用 recheck。" +
 			"只有这句话就是在说目标做完了，才用 confirm_done，generation 填 " + c.Mark() + "。" + rest
 	}
 	generation := c.Generation
@@ -96,11 +96,19 @@ func goalState(ctx context.Context, h *Hub, mid domain.MissionID) string {
 
 // check has the files of this conversation checked and committed as they are.
 func (c *ownerCall) check(ctx context.Context) (store.OwnerRequest, error) {
-	mid, control, err := heldIn(ctx, c.h, c.th.ID)
+	return c.checks(ctx, true)
+}
+
+func (c *ownerCall) recheck(ctx context.Context) (store.OwnerRequest, error) {
+	return c.checks(ctx, false)
+}
+
+func (c *ownerCall) checks(ctx context.Context, commit bool) (store.OwnerRequest, error) {
+	mid, _, err := heldIn(ctx, c.h, c.th.ID)
 	if err != nil {
 		return store.OwnerRequest{}, err
 	}
-	receipt, err := checkNow(ctx, c.h, mid, control)
+	receipt, err := checkNow(ctx, c.h, mid, commit)
 	return store.OwnerRequest{Mission: mid, Receipt: receipt}, err
 }
 

@@ -56,7 +56,7 @@ func (h *Hub) observeProject(ctx context.Context, req SendRequest, th domain.Thr
 	}
 	p.LedgerBlock += "\n本项目由 Alex 托管。开工时简短说明本轮目标和下一步，换阶段时说清已确认的结果。完成改动和针对性测试后结束本轮，设备会独立运行 " + project.Check + " 并回读结果。浏览器和需要网络的测试由设备执行，补好断言即可，无需自行启动服务、请求外部权限或读取设备私有目录。不得自行提交、推送、部署、改权限或重启服务。"
 	if project.Finish != "verify" {
-		p.LedgerBlock += "检查通过后由 Alex 提交。本人说了先别提交的，会留着等他开口，你照常收尾。"
+		p.LedgerBlock += "检查通过后提不提交、要不要等本人先看，都由 Alex 判断，也由 Alex 告诉他。收尾时不要谈提交：不说还没有提交、在等谁检查或确认，也不说会不会提交。"
 	}
 	if u != nil && u.Hold == store.HoldFailed && c.Phase != "repairing" {
 		for _, ev := range c.Evidence {
@@ -121,7 +121,7 @@ func (h *Hub) pollProjectJob(ctx context.Context, mid domain.MissionID, c store.
 		if ok && r.Status == "" {
 			c, ok = titled(ctx, h, mid, c)
 			if ok = ok && (c.Job.Step != "integrate" || letCommit(ctx, h, mid, c)); ok {
-				r, ok = askJob(ctx, h, c)
+				r, ok = askJob(ctx, h, mid, c)
 			}
 		}
 		if !ok {
@@ -163,9 +163,12 @@ func jobDue(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionCo
 	return r, !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository)
 }
 
-// askJob asks the device how far it is with a step, which starts it.
-func askJob(ctx context.Context, h *Hub, c store.MissionControl) (r protocol.ProjectResult, ok bool) {
-	data, err := h.nodes.callRPC(ctx, c.Uncommitted.Node, protocol.MethodProjectJob, *c.Job, 4*time.Second)
+// askJob asks the device how far it is with a step, which starts it. It is about the files
+// as they were when they were seen, though others may have gone on from there.
+func askJob(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (r protocol.ProjectResult, ok bool) {
+	u, q := c.Uncommitted, *c.Job
+	q.Over = u.WrittenOver(beside(ctx, h, mid, u.Node, u.Change.Repository))
+	data, err := h.nodes.callRPC(ctx, u.Node, protocol.MethodProjectJob, q, 4*time.Second)
 	ok = err == nil && json.Unmarshal(data, &r) == nil
 	return r, ok
 }
@@ -206,7 +209,7 @@ func resetCheck(c *store.MissionControl) {
 	c.Job = &job
 	c.Phase = "checking"
 	c.Evidence = nil
-	c.Detail = say.T("正在重新检查原快照，不重复执行之前的对话")
+	c.Detail = say.T("正在重新检查")
 }
 
 func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c store.MissionControl, r protocol.ProjectResult) {
@@ -242,13 +245,17 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 			build.Summary = r.Commit + " · " + r.BinaryHash
 			recordEvidence(&c, "构建", build, now)
 		}
-		g, last, ok := mayCommit(ctx, h, c)
+		g, last, ok := mayCommit(ctx, h, mid, u)
 		if !ok {
 			return // and ask again
 		}
 		if g.kept || g.lost {
 			awaitWord(ctx, h, mid, c, g, last)
 			return
+		}
+		if u.Read != "" { // he has let it go, so what kept it is not read again
+			h.placing.Delete(heardUpTo{mid, last})
+			u.LetGo(soFar(u, last))
 		}
 		q.Step = "integrate"
 		c.Rest(now, fresh)
