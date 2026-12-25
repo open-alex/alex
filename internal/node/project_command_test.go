@@ -66,11 +66,13 @@ func TestTheOwnersOwnCheckKeepsToItself(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	put(t, home, "key", "private-canary\n")
-	if err := os.Mkdir(filepath.Join(home, ".ssh"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(home, "key"), filepath.Join(home, ".ssh", "id")); err != nil {
-		t.Fatal(err)
+	for _, dir := range []string{".ssh", ".alex", ".codex", ".claude"} {
+		if err := os.Mkdir(filepath.Join(home, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Link(filepath.Join(home, "key"), filepath.Join(home, dir, "id")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	put(t, repo, "check.sh", fmt.Sprintf(`
 mkdir "$GOMODCACHE" && [ "$(dirname "$GOMODCACHE")" = "$TMPDIR" ] || { echo a new module has no place to go; exit 1; }
@@ -80,7 +82,8 @@ echo mine >"$HOME/a" && echo mine >"$(mktemp)" && echo mine >b && git -c user.na
 ! git push -q origin HEAD:refs/heads/sneaked || { echo pushed to the origin; exit 1; }
 ! git push -q https://example.invalid/x HEAD:refs/heads/sneaked 2>said || exit 1
 grep -q "not allowed" said || { cat said; exit 1; }
-! cat %[2]s/.ssh/id || { echo read a key; exit 1; }
+cat %[2]s/key || exit 1
+for dir in .ssh .alex .codex .claude; do ! cat %[2]s/$dir/id || { echo read a key; exit 1; }; done
 `, repo, home))
 	if r := run("sh check.sh"); r.Status != "passed" {
 		t.Fatalf("%+v", r)

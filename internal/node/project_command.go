@@ -13,15 +13,18 @@ import (
 )
 
 // confined lets a check go online for what the project needs. It writes nothing but its
-// own things and temporary files, and does not get at what a push would need. The last
-// rule that fits a path counts.
+// own things and temporary files, and does not get at what a push would need or at what
+// Alex and the executors sign in with. The last rule that fits a path counts.
 const confined = `(version 1)
 (allow default)
 (deny file-write*)
 (allow file-write* (subpath "/dev") (subpath "/private/tmp") (subpath "/private/var/folders") (subpath (param "SCRATCH")) (subpath (param "OWN")))
 (deny file-write* (subpath (param "WORK")))
 (deny file-read-data (subpath (string-append (param "HOME") "/.ssh")) (subpath (string-append (param "HOME") "/.config")) (subpath (string-append (param "HOME") "/Library/Keychains"))
-  (literal (string-append (param "HOME") "/.git-credentials")) (literal (string-append (param "HOME") "/.netrc")))`
+  (literal (string-append (param "HOME") "/.git-credentials")) (literal (string-append (param "HOME") "/.netrc")) (literal (string-append (param "HOME") "/.npmrc"))
+  (subpath (string-append (param "HOME") "/.alex")) (subpath (string-append (param "HOME") "/.codex")) (subpath (string-append (param "HOME") "/.claude")) (literal (string-append (param "HOME") "/.claude.json"))
+  (subpath (string-append (param "HOME") "/.gemini")) (subpath (string-append (param "HOME") "/.aws")))
+(allow file-read-data (subpath (param "OWN")) (subpath (param "SCRATCH")))`
 
 // ownCheck runs a command line of the owner's. What that starts may have been written by
 // a model a minute ago.
