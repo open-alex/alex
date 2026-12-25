@@ -177,12 +177,17 @@ func onlyLookedBack(ctx context.Context, h *Hub, tid domain.ThreadID) (last doma
 	if err != nil {
 		return last, false, err
 	}
-	began, err := h.store.ThreadsBegunBy(ctx, decide.Recap)
-	if err != nil || !began[tid] {
+	if back, err := lookedBack(ctx, h, tid); err != nil || !back {
 		return last, false, err
 	}
 	th, err := h.store.GetThread(ctx, tid)
 	return last, th.MissionID == "", err
+}
+
+// lookedBack tells whether a conversation began with a question about what was done.
+func lookedBack(ctx context.Context, h *Hub, tid domain.ThreadID) (bool, error) {
+	began, err := h.store.ThreadsBegunBy(ctx, decide.Recap)
+	return began[tid], err
 }
 
 func (h *Hub) boundProject(ctx context.Context, mid domain.MissionID, all []store.HostedProject) (store.HostedProject, bool) {

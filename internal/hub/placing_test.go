@@ -838,6 +838,9 @@ func TestWorkSaidDuringALookBackIsDoneInTheProject(t *testing.T) {
 				if mac.works(looks, "cli-1"); string(looks.Harness) != by {
 					t.Fatalf("%+v", looks)
 				}
+				if sess, err := h.store.GetSession(t.Context(), looks.SessionID); err != nil || hearsNow(t.Context(), h, sess) {
+					t.Fatalf("its page says that it hears it at once (%v)", err)
+				}
 				in := domain.ThreadID("")
 				if name == "对话里" {
 					in = asked.ThreadID
@@ -951,13 +954,18 @@ func TestWorkOutOfALookBackStaysWithItsFiles(t *testing.T) {
 				far.event(work.SessionID, protocol.EventToolCompleted, ending(work, map[string]any{"id": "edit", "kind": "tool", "tool": "Write", "target": "/home/x/weekly.md", "status": "ok"}))
 			}
 			far.answers(work, "好了。")
+			sayOnItsPage(t, h, asked.ThreadID, "念给我听")
+			far.rest(3)
+			if said := openThread(t, h, asked.ThreadID).said(); strings.Count(said, "这条对话改在 macbook-pro 上做") != 1 {
+				t.Fatal(said)
+			}
 			mac.connect()
 			sayOnItsPage(t, h, asked.ThreadID, "标题短一点")
 			if !wrote {
 				if cmd := mac.dispatched(1); cmd.CWD != hostedRepo {
 					t.Fatalf("%+v", cmd)
 				}
-			} else if cmd := far.dispatched(3); cmd.CWD != "." || cmd.SessionID != work.SessionID {
+			} else if cmd := far.dispatched(4); cmd.CWD != "." || cmd.SessionID != work.SessionID {
 				t.Fatalf("%+v", cmd)
 			}
 		})

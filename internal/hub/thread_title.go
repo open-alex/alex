@@ -74,8 +74,8 @@ func tiersPage(ctx context.Context, h *Hub) map[string]any {
 // is another chance. The first words stay when no title comes of that, and so does
 // a title that did not come from them. A conversation he has said more in keeps its
 // title too: what he said long ago is not sent anywhere just for that. A goal of his
-// has the name he gave it, and so have the conversations about it. A look back waits
-// for what comes out of it, which would go by its name.
+// has the name he gave it, and so have the conversations about it. One that began with
+// a look back is named after the first change that comes out of it.
 func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 	th, err := h.store.GetThread(ctx, id)
 	if err != nil {
@@ -85,7 +85,8 @@ func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 	if err != nil {
 		return
 	}
-	if _, only, err := onlyLookedBack(ctx, h, id); err != nil || only {
+	back, err := lookedBack(ctx, h, id)
+	if err != nil || back && th.MissionID == "" {
 		return
 	}
 	var said []string
@@ -98,7 +99,7 @@ func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 		case m.SenderType == "assistant":
 			answer = m
 		case m.SenderType != "user" || m.SenderID == "handoff": // that one only repeats the sentence before it
-		case len(of) == titleWords || len(of) == 0 && titleFrom(m.Content) != th.Title:
+		case len(of) == titleWords && !back || len(of) == 0 && titleFrom(m.Content) != th.Title:
 			return
 		default: // what he asks may come after all he pasted
 			of, said = append(of, m.ID), append(said, bothEnds(m.Content, 500))
@@ -106,6 +107,9 @@ func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 	}
 	if len(of) == 0 || answer.Content == "" {
 		return
+	}
+	if back {
+		of, said = of[len(of)-1:], said[len(said)-1:]
 	}
 	c, node, ok := titleCandidate(ctx, h)
 	if !ok {
