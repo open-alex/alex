@@ -79,6 +79,7 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/progress/seen", h.markSeen)
 	timelineHandlers(h, mux)
+	topicHandlers(h, mux)
 
 	mux.HandleFunc("/api/v1/missions/", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/missions/")

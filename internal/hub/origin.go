@@ -53,12 +53,16 @@ type openedFrom struct {
 }
 
 func originsOf(ctx context.Context, h *Hub, list []domain.Thread) map[domain.ThreadID]store.Origin {
+	begun, _ := h.store.Origins(ctx, numbersOf(list))
+	return begun
+}
+
+func numbersOf(list []domain.Thread) []domain.ThreadID {
 	ids := make([]domain.ThreadID, len(list))
 	for i, th := range list {
 		ids[i] = th.ID
 	}
-	begun, _ := h.store.Origins(ctx, ids)
-	return begun
+	return ids
 }
 
 // cameFrom says where a conversation was opened from. What others can read

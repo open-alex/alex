@@ -13,7 +13,7 @@ import (
 
 // progressChat holds the questions Alex answers by itself. Only a verified
 // owner is filed here; see localProfileAllowed.
-const progressChat = "progress"
+const progressChat = store.ProgressChat
 
 // answerProgress replies without a model and keeps the question and the answer.
 // Asked outside a conversation, they join the others he asked, see progressThread.

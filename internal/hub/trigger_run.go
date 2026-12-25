@@ -264,7 +264,7 @@ func beginRun(ctx context.Context, h *Hub, tr *domain.Trigger, past store.Trigge
 		}()
 	}
 	req := withNotes(ctx, h, *tr, taskSays(*tr, &f))
-	req.message, req.title = traces.Message, fmt.Sprintf("%s · %s", tr.Name, now.Local().Format("01-02 15:04"))
+	req.message, req.title = traces.Message, fmt.Sprintf("%s · %s", tr.Name, now.Local().Format("01-02 15:04")) // see store.Topics
 	if tr.State.Left = traces; !traces.New {
 		req.ThreadID = traces.Thread
 	}
