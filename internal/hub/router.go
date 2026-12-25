@@ -94,6 +94,9 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 	}
 	var threads, here []domain.Thread // here is what was said in this Feishu chat before
 	if route == nil {
+		if at := req.quoted.thread(); at != "" {
+			also = append(also, at)
+		}
 		threads, err = h.store.ListThreads(ctx, most)
 		for _, id := range also {
 			if err == nil && !slices.ContainsFunc(threads, func(th domain.Thread) bool { return th.ID == id }) {
