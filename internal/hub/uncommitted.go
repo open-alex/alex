@@ -606,6 +606,8 @@ func jobKey(job string) string { return "project_job:" + job }
 
 // settleGone ends the record of a change that is not in the checkout any more,
 // or not only there. A small thing is over then. A goal is where it was before.
+// One commit may settle several, and the timeline has that commit already, or he
+// did it himself. So only their own conversations say so.
 func settleGone(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl, was *store.Uncommitted, gone store.Fate) error {
 	m, revs, err := h.store.GetMission(ctx, mid)
 	if err != nil {
@@ -615,7 +617,7 @@ func settleGone(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missi
 	if gone.How == "restored" {
 		status = domain.MissionArchived
 	}
-	op := store.ControlChange{Now: h.now()}
+	op := store.ControlChange{Now: h.now(), Aside: true}
 	if was != nil && !was.Open() { // they were checked, and no commit was wanted
 		c.Uncommitted = nil
 		c.Rest(op.Now, op.Now.Add(stallInterval))
