@@ -379,7 +379,7 @@ export function ChatPage() {
                 setMainTab(to);
               }}
               waits={asked.length > 0}
-              onNew={phone && (activeId || lost.others.length) ? handleNewChat : undefined}
+              onNew={phone ? handleNewChat : undefined}
               onSources={() => {
                 setPaneFilePath(undefined);
                 setPaneTab("sources");
