@@ -191,6 +191,14 @@ export function Item({ icon, name, sub, value, on, tone, onPick, ...rest }: {
     </button>
   );
 }
+/** 选单里能搜的那一格。first 是一打开就能写，手机上会弹出键盘，不用。 */
+export const Seek = ({ value, onChange, placeholder, first }: { value: string; onChange: (value: string) => void; placeholder: string; first?: boolean }) => (
+  <div className="input-wrap hm-seek">
+    <Icon name="search" className="xs" />
+    <input data-first={first ? "" : undefined} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+    {value && <button type="button" className="ibtn sm" aria-label={t`清除搜索`} onClick={() => onChange("")}><Icon name="x" className="xs" /></button>}
+  </div>
+);
 export const Line = () => <hr className="msep" />;
 export const Head = ({ children }: { children: ReactNode }) => <div className="pop-h">{children}</div>;
 export const Note = ({ foot, children }: { foot?: boolean; children: ReactNode }) => <p className={"hm-note" + (foot ? " is-foot" : "")}>{children}</p>;
