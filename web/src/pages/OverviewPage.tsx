@@ -185,7 +185,7 @@ export function OverviewPage() {
             away={noOnlineNodes}
             offer={offer}
             onOfferDone={() => setOffer(null)}
-            placeholder={cut ? t`可以先写，连上就发` : noOnlineNodes ? t`设备没连上，话照样写，连上就发…` : phone ? t`跟 ${alex.name} 说` : t`说一件事，或者问问进度`}
+            placeholder={cut ? t`可以先写，连上再发` : noOnlineNodes ? t`设备没连上，话照样写，连上就发…` : phone ? t`跟 ${alex.name} 说` : t`说一件事，或者问问进度`}
             above={phone && <Strip work={work} open={panel} onOpen={setPanel} />}
           />
         </section>

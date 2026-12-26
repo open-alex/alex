@@ -3468,8 +3468,8 @@ msgid "可一次关联多个仓库，也可保留独立的文档目录。"
 msgstr "You can link several repositories at once, and keep a separate documents directory."
 
 #: src/pages/OverviewPage.tsx
-msgid "可以先写，连上就发"
-msgstr "Write now, it goes out once connected"
+msgid "可以先写，连上再发"
+msgstr "Write now, send once connected"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "可以在这条对话里让它处理好，再放一次。"
@@ -7715,8 +7715,8 @@ msgid "正在做 {slotActive}/{slotCap}"
 msgstr "In progress {slotActive}/{slotCap}"
 
 #: src/components/home/HomeNotices.tsx
-msgid "正在做的不会停。话可以先写，连上就发。"
-msgstr "Work in progress does not stop. Write on, it goes out once connected."
+msgid "正在做的不会停。话可以先写，连上再发。"
+msgstr "Work in progress does not stop. You can write now and send once connected."
 
 #: src/components/home/DoingRow.tsx
 #: src/pages/ChatPage.tsx

@@ -119,7 +119,8 @@ for (const width of [390, 1440])
         await expect(row).toContainText("git push origin main");
         const [no, yes] = await Promise.all(["拒绝", "批准"].map((name) => row.getByRole("button", { name, exact: true }).boundingBox()));
         expect(Math.min(no.height, yes.height)).toBeGreaterThanOrEqual(width === 390 ? 40 : 32);
-        expect(Math.max(yes.x - no.x - no.width, no.x - yes.x - yes.width)).toBeGreaterThanOrEqual(12);
+        expect(no.x - yes.x - yes.width, "批准在左，拒绝在右，隔开").toBeGreaterThanOrEqual(12);
+        expect(Math.abs(no.y - yes.y), "排在同一行").toBeLessThanOrEqual(1);
         if (width === 390) expect(Math.abs(no.width - yes.width)).toBeLessThanOrEqual(1);
         await expect(page.locator("main")).not.toContainText("⌘");
         expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

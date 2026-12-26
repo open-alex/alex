@@ -225,7 +225,10 @@ function flows(entry, width) {
       await go(page, "/nodes");
       await go(page, "/");
       if (width >= 768) await expect(picker(page)).toHaveAttribute("title", /执行器：Fake/);
-      await expect(page.locator("[data-model-node-trigger], [data-chosen=exec]")).toContainText("Fake");
+      const chosen = page.locator("[data-model-node-trigger], [data-chosen=exec]");
+      await expect(chosen, "不用点开就看得到").toBeInViewport({ ratio: 1 });
+      await expect(chosen).toHaveText(/^Fake/);
+      await runsBy(page, "Fake");
       const sent = page.waitForRequest((r) => /\/intake\/send$/.test(r.url()));
       await box(page).fill("换它来写");
       await button(page, "发送").click();

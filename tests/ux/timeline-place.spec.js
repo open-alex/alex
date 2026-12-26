@@ -593,4 +593,29 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       expect(await page.evaluate(() => { cancelAnimationFrame(window.filming); return [...new Set(window.counts)]; })).toEqual([1]);
       device.leave();
     });
+
+    test("补话以后隔好几秒才停顿，之前用的那几步一直在", async ({ page, request, site }) => {
+      const device = await laptop(request, site, { answers: { "hub.steer_turn": () => ({}) } });
+      await page.goto("/");
+      await say(page, "整理值班手册");
+      const job = await device.turn();
+      const steps = ["ls 手册", "wc 手册"];
+      for (const it of steps) job.uses(it, it);
+      job.used(steps[0], steps[0]);
+      for (const it of steps) await expect(doing(page)).toContainText(it);
+      await settled(page);
+      await page.evaluate((steps) => {
+        window.lost = [];
+        const step = () => {
+          const now = document.querySelector("[data-timeline]").innerText;
+          window.lost.push(...steps.filter((it) => !now.includes(it)));
+          requestAnimationFrame(step);
+        };
+        step();
+      }, steps);
+      await say(page, "改成四章");
+      await page.waitForTimeout(3500);
+      expect(await page.evaluate(() => window.lost)).toEqual([]);
+      device.leave();
+    });
   });

@@ -8,7 +8,7 @@ import { Icon } from "@/components/look/Icon";
 import { useKeptRows } from "@/lib/useOwnerRows";
 import { elapsed } from "@/lib/workStatus";
 
-/** 一行的按钮，先放最该按的那个。办好以后按钮还占着地方，只写结果，上下的行都不动。刚动过的那一会儿、正在办和办好以后都不收点击。 */
+/** 一行的按钮。办好以后按钮还占着地方，只写结果，上下的行都不动。刚动过的那一会儿、正在办和办好以后都不收点击。 */
 export function Acts({ own: { row, still, early }, acts, card, tail }: { own: Pick<RowProps<unknown>, "row" | "still" | "early">; acts: OwnerAct[]; /** 对话里的卡片用大一号的 */ card?: boolean; /** 排在最右边 */ tail?: ReactNode }) {
   const { said, doing } = row;
   const result = useRef<HTMLSpanElement>(null);
@@ -17,7 +17,7 @@ export function Acts({ own: { row, still, early }, acts, card, tail }: { own: Pi
   }, [said]);
   return (
     <div data-choices className={"hm-acts " + (card ? "acts approval-acts" : "hm-sw-acts")} data-said={said ? "" : undefined}>
-      {[...acts].reverse().map((a) => (
+      {acts.map((a) => (
         <button key={a.label} type="button" className={`btn ${card ? "sm" : "xs"} ${a.primary ? "primary" : card ? "approval-reject-btn" : ""}`} disabled={a.off}
           aria-disabled={!still || !!doing || !!said || undefined} aria-busy={!!doing && doing === a.said} onClick={a.run}>
           {!!doing && doing === a.said && <Spin />}{a.label}

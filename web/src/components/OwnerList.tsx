@@ -179,7 +179,7 @@ export const act = ({ row, still }: RowState, said = "") => ({
   "aria-disabled": !still || !!row.doing || !!row.said || undefined,
 });
 
-/** 一行上能按的一样。 */
+/** 一行上能按的一样。一行有几样时，最该按的那样排在最前面。 */
 export interface OwnerAct {
   label: string;
   /** 办好以后写在按钮的位置上。没有就是还要写点什么，按了打开对话框。 */
@@ -198,8 +198,8 @@ export function approvalActs(item: ProgressItem, own: RowProps<ProgressItem>, in
   const say = (approved: boolean, said: string, receipt: string) => () =>
     own.run(own.row, said, () => api.resolveApproval(item.approval_id!, approved).then(({ saved }) => saved || receipt));
   return [
-    { label: t`拒绝`, said: t`已拒绝`, off: !info, run: say(false, t`已拒绝`, t`已拒绝「${item.title}」`) },
     { label: t`批准`, said: t`已批准`, primary: true, off: !info || !whole, run: say(true, t`已批准`, t`已批准「${item.title}」`) },
+    { label: t`拒绝`, said: t`已拒绝`, off: !info, run: say(false, t`已拒绝`, t`已拒绝「${item.title}」`) },
   ];
 }
 
@@ -284,11 +284,11 @@ export function groupAskFound(ask: GroupAsk) {
 export function groupAskActs(ask: GroupAsk, own: RowProps<ProgressItem>, onWrite: () => void): OwnerAct[] {
   const settle = (how: "dismiss" | "retry", said: string, receipt: string) => () => own.run(own.row, said, () => api.settleAsk(ask.id, how).then(() => receipt));
   return [
-    { label: t`不回`, said: t`不回了`, run: settle("dismiss", t`不回了`, t`这一问不回了`) },
-    { label: ask.draft ? t`改了再发` : t`我来回`, run: onWrite },
     ask.draft
       ? { label: t`照这个发`, said: t`已发到群里`, primary: true, run: () => own.run(own.row, t`已发到群里`, () => api.answerAsk(ask.id, ask.draft!).then(() => postedTo(ask))) }
       : { label: t`再试一次`, said: t`已重新去答`, primary: true, run: settle("retry", t`已重新去答`, t`已重新去答，答好会直接发到群里`) },
+    { label: ask.draft ? t`改了再发` : t`我来回`, run: onWrite },
+    { label: t`不回`, said: t`不回了`, run: settle("dismiss", t`不回了`, t`这一问不回了`) },
   ];
 }
 
@@ -349,12 +349,12 @@ export function progressActs(item: ProgressItem, own: RowProps<ProgressItem>, { 
     api.changeMission(item.mission_id!, item.revision!, { action: "complete", checked: (item.criteria ?? []).map((_, i) => i) }).then(() => t`已确认做完「${item.title}」`);
   const recheck = () => api.controlMission(item.mission_id!, "answer", { generation: item.generation, instruction: item.recheck }).then((res) => res.receipt);
   const all: (OwnerAct | false | undefined | "" | 0)[] = [
-    brokeOff(item) && item.message_id && { label: t`先放着`, said: t`已收起`, run: () => own.run(own.row, t`已收起`, seen) },
-    onGoOn && item.message_id && { label: t`接着做`, said: t`在接着做`, primary: true, run: () => own.run(own.row, t`在接着做`, async () => { onGoOn(item); return ""; }) },
-    allow && !confirm && item.ask_at && { label: askTitle("extend", item), run: () => ask(item, "extend") },
-    allow && { label: askTitle("instruction", item), primary: !confirm && !item.recheck, run: () => ask(item, "instruction") },
-    allow && item.recheck && { label: item.recheck, said: t`已安排检查`, primary: true, run: () => own.run(own.row, t`已安排检查`, recheck) },
     (allow || item.message_id) && confirm && item.revision && { label: t`确认做完`, said: t`已确认做完`, primary: true, run: () => own.run(own.row, t`已确认做完`, complete) },
+    allow && item.recheck && { label: item.recheck, said: t`已安排检查`, primary: true, run: () => own.run(own.row, t`已安排检查`, recheck) },
+    allow && { label: askTitle("instruction", item), primary: !confirm && !item.recheck, run: () => ask(item, "instruction") },
+    allow && !confirm && item.ask_at && { label: askTitle("extend", item), run: () => ask(item, "extend") },
+    onGoOn && item.message_id && { label: t`接着做`, said: t`在接着做`, primary: true, run: () => own.run(own.row, t`在接着做`, async () => { onGoOn(item); return ""; }) },
+    brokeOff(item) && item.message_id && { label: t`先放着`, said: t`已收起`, run: () => own.run(own.row, t`已收起`, seen) },
   ];
   return all.filter((a): a is OwnerAct => !!a);
 }
