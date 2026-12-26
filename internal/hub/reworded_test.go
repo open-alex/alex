@@ -37,6 +37,13 @@ func TestAChangeOfMindIsCommitted(t *testing.T) {
 		if told := toldIn(t, s.h, tid); len(told) != 1 || !strings.HasPrefix(told[0], "这一处改动检查通过，已提交") {
 			t.Errorf("he reads %q", told)
 		}
+
+		// That is over. What he says next is a thing of its own, and the model does not
+		// bother him with a record that it cannot change any more.
+		next := s.turn(tid, "并列的都列出来")
+		if _, refused := calls(t, s.h, next.cmd, "alex_mission_revise", map[string]any{"mission_id": mid, "goal": "都列出来", "reason": "他补了一句"}); !strings.Contains(refused, "也不用跟本人提") {
+			t.Errorf("the model hears %q", refused)
+		}
 	})
 	t.Run("他定的目标", func(t *testing.T) {
 		s := newSite(t)
