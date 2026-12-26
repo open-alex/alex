@@ -443,15 +443,11 @@ func (c *ownerCall) milestones() []string {
 func (c *ownerCall) adopt(ctx context.Context, mid domain.MissionID, current bool) error {
 	scope := c.turn.Scope
 	if current && scope != "" {
-		all, err := c.h.store.HostedProjects(ctx)
+		now, err := c.stamp(ctx, mid)
 		if err != nil {
 			return err
 		}
-		for _, p := range all {
-			if p.ID == c.turn.ProjectID {
-				scope = c.h.projectScope(ctx, p, mid)
-			}
-		}
+		scope = cmp.Or(now, scope)
 	}
 	if err := c.h.store.LinkRunningTurn(ctx, mid, c.th.ID, c.turn.Command, scope); err != nil {
 		return err
@@ -460,14 +456,24 @@ func (c *ownerCall) adopt(ctx context.Context, mid domain.MissionID, current boo
 	return nil
 }
 
+// stamp is what the project of the running turn is stamped with for a goal as it stands,
+// or nothing if Alex does not look after that project any more.
+func (c *ownerCall) stamp(ctx context.Context, mid domain.MissionID) (string, error) {
+	all, err := c.h.store.HostedProjects(ctx)
+	for _, p := range all {
+		if p.ID == c.turn.ProjectID {
+			return c.h.projectScope(ctx, p, mid), nil
+		}
+	}
+	return "", err
+}
+
 func (c *ownerCall) stampIsCurrent(ctx context.Context) bool {
 	if c.turn.Scope == "" {
 		return true
 	}
-	all, err := c.h.store.HostedProjects(ctx)
-	return err == nil && slices.ContainsFunc(all, func(p store.HostedProject) bool {
-		return p.ID == c.turn.ProjectID && c.turn.Scope == c.h.projectScope(ctx, p, c.th.MissionID)
-	})
+	now, err := c.stamp(ctx, c.th.MissionID)
+	return err == nil && c.turn.Scope == now
 }
 
 func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {

@@ -1,6 +1,9 @@
 package hub
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -18,4 +21,30 @@ var notYoursToResume = say.Later("这件事停着，只有本人能让它重新�
 // mayRevise lets others change only a goal they set themselves.
 func mayRevise(h *Hub, r *http.Request, mid domain.MissionID) bool {
 	return may(r.Context(), h, whoSends(h, r), thing{"goal", string(mid)}) == changes
+}
+
+// reword has the model of a running turn write down a goal anew, as when he changes his
+// mind while it is at it. What that turn makes is for the goal as it then stands, and what
+// Alex opened itself for one change is no more than that by its new words.
+func reword(ctx context.Context, g *MCPGateway, sess domain.Session, th domain.Thread, mid domain.MissionID, goal, reason string) (m domain.Mission, rev domain.MissionRevision, err error) {
+	c := ownerCall{h: g.hub, sess: sess, th: th}
+	ours := false
+	if g.hub != nil {
+		if c.turn, err = g.store.SpokenTurn(ctx, sess.ID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return m, rev, err
+		}
+		ours = mid == th.MissionID && c.turn.Scope != "" && c.stampIsCurrent(ctx)
+	}
+	by := signs(ctx, g.hub, sess)
+	if by == theOwner && endsByItself(ctx, g.hub, mid) {
+		by = alexAuthor
+	}
+	if m, rev, err = g.store.ReviseMission(ctx, mid, goal, nil, nil, by, reason); err != nil || !ours {
+		return m, rev, err
+	}
+	stamp, err := c.stamp(ctx, mid)
+	if err == nil {
+		err = g.store.StampTurn(ctx, c.turn, stamp)
+	}
+	return m, rev, err
 }

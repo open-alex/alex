@@ -398,7 +398,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		if mid == "" {
 			mid = th.MissionID
 		}
-		m, rev, err := g.store.ReviseMission(ctx, mid, args.Goal, nil, nil, signs(ctx, g.hub, sess), args.Reason)
+		m, rev, err := reword(ctx, g, sess, th, mid, args.Goal, args.Reason)
 		if err != nil {
 			return nil, err
 		}
