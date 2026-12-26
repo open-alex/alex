@@ -369,6 +369,8 @@ for (const width of [1440, 390])
       await page.route(SEND, async (r) => { await r.fetch(); await r.abort("connectionreset"); }, { times: 1 });
       await button(page, "发送消息").click();
       await alone();
+      // 手机上写着字的时候键盘占着下面，收起来底栏才回来。
+      await box(page).blur();
       const nav = page.locator("nav:visible, aside:visible");
       await nav.getByRole("link", { name: "总台", exact: true }).click();
       await expect(page).toHaveURL("/");

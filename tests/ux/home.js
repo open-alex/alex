@@ -155,7 +155,8 @@ export const talked = (home, many) => within(home, (db) => {
 /** 对话上面那一行里的。桌面的按钮摆在外面，手机上收在「更多」里。 */
 export async function more(page, name) {
   if (page.viewportSize().width >= 768) return page.getByRole("button", { name, exact: true }).click();
-  await page.getByRole("button", { name: "更多", exact: true }).click();
+  // 底栏上也有一个「更多」，那是去别的页的。
+  await page.locator("main").getByRole("button", { name: "更多", exact: true }).click();
   await page.getByRole("menuitem", { name }).click();
 }
 
