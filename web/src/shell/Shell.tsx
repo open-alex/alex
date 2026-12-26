@@ -84,7 +84,7 @@ export function Shell({ children }: { children: ReactNode }) {
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         onToggleTheme={() => setTheme(dark ? "light" : "dark")}
-        onToggleSidebar={turnLeft}
+        onToggleSidebar={phone ? undefined : turnLeft}
         dark={dark}
       />
     </div>

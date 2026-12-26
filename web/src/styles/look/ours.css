@@ -38,6 +38,19 @@
   .look a.mob-btab { text-decoration: none; }
   .look .hm-count.is-new { background: var(--link); }
 
+  /* Search lies over everything. A row says where it leads or how it stands on the right; what somebody said has two lines, and who said it when above them. */
+  .look.sh-pal { position: fixed; inset: 0; z-index: 90; background: none; }
+  .look.sh-pal > .app { background: none; }
+  .look .pal .input-wrap { flex: none; }
+  .look .pal-list .mi { cursor: pointer; }
+  .look .pal-list .mi > .r { flex: none; max-width: 45%; }
+  .look .pal-list .mgroup { max-width: 100%; }
+  .look .pal-list > div > .hm-note { text-align: center; padding: 20px 0; }
+  .look .pal-list .mi.hm-hit { height: auto; align-items: flex-start; }
+  .look .hm-hit .grow { display: grid; gap: 2px; min-width: 0; }
+  .look .hm-hit small { font-size: var(--text-caption); color: var(--secondary); }
+  .look .hm-hit-words { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
   /* Titles can be long. On a phone the prototype lets them out of their box, for a larger place to press, and past the edge of the screen. */
   .look .hm-to:has(> .ell) { display: inline-flex; min-width: 0; }
   .look .cbar .l .chip { min-width: 0; }

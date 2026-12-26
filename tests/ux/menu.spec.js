@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, searchBox } from "./fixture.js";
 import { frames, sample, still } from "./sidebar.js";
 
 // 左栏上面的菜单：拖着排、收进「更多」、调整面板。排好的存在 Alex 那里，换一个浏览器也是这样。
@@ -59,11 +59,11 @@ test.describe("域名入口", () => {
       await capture(second, "other-browser");
     } finally { await other.close(); }
 
-    const search = page.getByPlaceholder("搜索历史消息、跳转页面或执行命令…");
+    const search = searchBox(page);
     for (const [word, to] of [["自动化", "/automations"], ["知识库", "/knowledge"], ["可观测", "/telemetry"], ["渠道", "/channels"]]) {
       await page.keyboard.press("ControlOrMeta+k");
       await search.fill(word);
-      await page.locator("[cmdk-group]").filter({ has: page.getByText("导航", { exact: true }) }).getByRole("option", { name: word }).click();
+      await page.locator("[cmdk-group]").filter({ has: page.getByText("页面", { exact: true }) }).getByRole("option", { name: word }).click();
       await expect(page).toHaveURL(site.url + to);
       await expect(search).toHaveCount(0);
     }

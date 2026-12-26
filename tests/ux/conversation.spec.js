@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, searchBox } from "./fixture.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const draft = (p) => p.locator("main textarea:visible");
@@ -180,7 +180,7 @@ test("很长的原话整段留在对话里，折起后能展开看全，搜索�
   }
 
   await page.keyboard.press("Control+k");
-  await page.getByPlaceholder(/搜索历史消息/).fill("青石板");
+  await searchBox(page).fill("青石板");
   await page.getByRole("option").filter({ hasNotText: "助手" }).click();
   await expect(said).toContainText("找到的这条");
   await expect(button(said, "收起")).toBeVisible();
@@ -333,7 +333,7 @@ for (const action of ["放回去", "丢掉"]) {
       await capture(page, "review-changes");
       // A search result in this very conversation brings the talk back to the front.
       await page.keyboard.press("Control+k");
-      await page.getByPlaceholder(/搜索历史消息/).fill("并行任务");
+      await searchBox(page).fill("并行任务");
       await page.getByRole("option").filter({ hasNotText: "助手" }).click();
       await expect(page.locator('[id^="reply-"]').filter({ hasText: "找到的这条" })).toBeInViewport();
       await page.locator("[data-tab-diff]").click();
