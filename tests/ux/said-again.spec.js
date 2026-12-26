@@ -5,7 +5,8 @@ import { tools, waits } from "./home.js";
 // words, or taken back while it still waits.
 const box = (page) => page.locator("main textarea:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const said = (page, text) => page.locator("[data-user-message]").filter({ hasText: text });
+/** 已经在对话里的那句。还在交出去、没送到的不算。 */
+const said = (page, text) => page.locator("[data-user-message]:not([data-sending] *, [data-unheard] *)").filter({ hasText: text });
 // The words together with what can be done with them.
 const own = (page, text) => page.locator("[id^=reply-]").filter({ has: said(page, text) });
 const answer = (page, text) => page.locator("[data-turn-answer]").filter({ hasText: "ack: " + text });

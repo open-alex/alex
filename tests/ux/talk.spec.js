@@ -164,6 +164,32 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       device.leave();
     });
 
+    test("它写出来的想法，摊开过程看得到，夹在前后两步中间；只有个记号的不列，也不算一步", async ({ page, request, site }) => {
+      const device = await laptop(request, site);
+      const { thread_id } = await post(request, "chat/send", { prompt: "整理值班手册", harness: "fake" });
+      const job = await device.turn();
+      job.uses("t1", "ls 手册");
+      job.used("t1", "ls 手册", "第一章.md");
+      job.thinks("r1", "目录里只有第一章，先补第二章。");
+      job.thinks("r2", "");
+      job.uses("t2", "wc -l 第二章.md");
+      job.used("t2", "wc -l 第二章.md", "12");
+      job.ends("补好了。");
+      await page.goto("/c/" + thread_id);
+      await expect(page.getByText("补好了。")).toBeVisible();
+      const all = page.locator("[data-trace-disclosure]").last(), thoughts = page.locator("[data-trace-thinking]");
+      await expect(thoughts.filter({ visible: true })).toHaveCount(0);
+      await all.getByRole("button", { name: /^过程 2 步/ }).click();
+      await expect(thoughts).toHaveText(["目录里只有第一章，先补第二章。"]);
+      await expect(thoughts).toBeInViewport({ ratio: 1 });
+      const y = async (row) => (await row.boundingBox()).y;
+      const [first, second] = [await y(all.locator("[data-trace-cmd]").first()), await y(all.locator("[data-trace-cmd]").last())];
+      expect(await y(thoughts)).toBeGreaterThan(first);
+      expect(await y(thoughts)).toBeLessThan(second);
+      await capture(page, "thoughts");
+      device.leave();
+    });
+
     test("引用对话里的一句再说：输入框上写着引用了什么，气泡带着它，点一下回到那句", async ({ page, request, site }) => {
       const device = await laptop(request, site);
       const { thread_id } = await post(request, "chat/send", { prompt: "整理值班手册", harness: "fake" });

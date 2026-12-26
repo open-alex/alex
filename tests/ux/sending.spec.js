@@ -12,7 +12,8 @@ const answer = (page, text) => page.locator("[data-turn-answer]").filter({ hasTe
 const going = (page) => page.locator("[data-sending]");
 const unsent = (page) => page.locator("[data-unheard]");
 const waiting = (page) => page.locator("[data-pending-attachments]");
-const said = (page) => page.locator("[data-user-message]");
+/** 已经在对话里的那句。还在交出去、没送到的不算。 */
+const said = (page) => page.locator("[data-user-message]:not([data-sending] *, [data-unheard] *)");
 
 /** 点输入框旁边的权限，换一档。没动过就是设置里的「自动」。 */
 const permission = async (page, mode) => {

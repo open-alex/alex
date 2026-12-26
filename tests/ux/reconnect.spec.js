@@ -133,7 +133,8 @@ test.use({ ignoreHTTPSErrors: true, trace: "off" });
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const box = (page) => page.locator("main textarea:visible");
-const said = (page, text) => page.locator("[data-user-message]").filter({ hasText: text });
+/** 已经在对话里的那句。还在交出去、没送到的不算。 */
+const said = (page, text) => page.locator("[data-user-message]:not([data-sending] *, [data-unheard] *)").filter({ hasText: text });
 const answer = (page, text) => page.locator("[data-turn-answer]").filter({ hasText: "ack: " + text });
 const waitLive = (site, n = 1) => expect.poll(() => site.live.size, { timeout: 35000 }).toBe(n);
 const shot = (page, name) => page.screenshot({ path: test.info().outputPath(name + ".png") });

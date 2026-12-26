@@ -47,7 +47,7 @@ export function Run({ title, runs, atWork, held, waits, stopNote, doing, took, s
         {atWork && onStop && <button type="button" className="btn xs ghost hm-stop" disabled={!!stopNote} onClick={onStop}><Icon name="stop" className="xs" /><span>{t`停下`}</span></button>}
       </div>
       <Fold open={!!open && runs.length > 0} part="run">
-        <Steps steps={runs} active={atWork} unsure={!!held && !waits} live={open === "some"} onAll={() => onOpen("all")} onOpenDiff={onOpenDiff} />
+        <Steps steps={runs} active={atWork} unsure={!!held && !waits} live={open === "some"} thoughts={open === "all"} onAll={() => onOpen("all")} onOpenDiff={onOpenDiff} />
       </Fold>
     </div>
   );

@@ -66,7 +66,7 @@ export function Answer({ id, turn = id, at, text, steps, active, files, half, la
             {!open && did.filter((s) => isBlockedStatus(s.status)).map((s, i) => <Blocked key={s.id ?? i} step={s} />)}
             {did.length > 0 && (
               <Fold open={!!open} part="proc" className="hm-proc">
-                <Steps steps={steps} active={active} live={false} notes="again" onAll={() => setOpen("all")} onOpenDiff={onOpenDiff} />
+                <Steps steps={steps} active={active} live={false} notes="again" thoughts onAll={() => setOpen("all")} onOpenDiff={onOpenDiff} />
                 {ran && <Ran {...ran} />}
               </Fold>
             )}
