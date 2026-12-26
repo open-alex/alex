@@ -23,7 +23,7 @@ func GoesOn(unfinished []string, since []Told) Question {
 		Ask: "The assistant broke off halfway through unfinished_requests, because of an error or a limit and not because the user wanted that. After that it did what the user asked for in messages_in_order. Does any of these messages have it go on with unfinished_requests, or do that work over, so that nothing of it is left half done? " +
 			"Go by the user's own words. assistant_had_said only tells what a short answer refers to.",
 		Options: []Option{
-			{goesOn, "yes: in some message the user tells the assistant to go on, continue, resume, retry, pick up where it stopped or finish the rest, in any words and however short, or asks for the same work again, also if they correct it or ask for more in the same message"},
+			{goesOn, "yes: in some message the user tells the assistant to go on, continue, resume, retry, pick up where it stopped or finish the rest, in any words and however short, or asks for the same work again, also if they want it done another way, correct it or ask for more in the same message"},
 			{notSaid, "no: the messages only ask for other work, for one more thing on top, for a detail to be different, or for an answer, and none says that the work that broke off is to be finished. The same holds when the user drops that work or puts it off, and when it is not clear"},
 		}}
 }
