@@ -1,8 +1,10 @@
 package hub
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -110,6 +112,109 @@ func TestATaskKnowsWhatItsEntryKnows(t *testing.T) {
 			}
 			if told := nextDispatch(t, cmds).LedgerBlock; strings.Contains(told, "林舟") != (name != "飞书") {
 				t.Errorf("%q", told)
+			}
+		})
+	}
+}
+
+// Alex is updated while a run that knows him stands in line at its device. What it knows is
+// not written down anywhere, so it is told again.
+func TestARunThatKnowsHimOutlivesARestart(t *testing.T) {
+	h, mac := knownDesk(t)
+	id := newTask(t, h, nil)
+	oneAtATime(t, h)
+	chat(t, h, "先跑这个", nil)
+	busy := mac.dispatched(1)
+	if n := clocked(t, h, evening(0)); n != 1 {
+		t.Fatalf("%d runs", n)
+	}
+	thread := listed(t, h, id).LastRun.Thread
+	h = rebootHub(t, h, mac, busy.SessionID)
+	setTestNow(h, evening(1))
+	oneAtATime(t, h)
+	mac.done(busy)
+	settled(t, h, busy.ThreadID)
+	sendWaiting(t.Context(), h)
+	run := mac.dispatched(2)
+	if run.ThreadID != thread || run.UserPrompt != "巡检服务" {
+		t.Errorf("%q went out in %s, not %s", run.UserPrompt, run.ThreadID, thread)
+	}
+	has(t, run.PrefixBlock, "回答一律用中文", "核对产物与回复")
+	has(t, run.LedgerBlock, "林舟", "先看蓝鸟")
+	mac.done(run)
+	settled(t, h, thread)
+	if got := listed(t, h, id); got.RunCount != 1 || got.LastRun.Status != "done" {
+		t.Errorf("%d runs, the last one is %+v", got.RunCount, got.LastRun)
+	}
+	if off := board(t, h).Interrupted; len(off) != 0 {
+		t.Errorf("counts as cut off: %+v", off)
+	}
+}
+
+// On a device that Alex gives the skills to, a run gets those of the entry it goes by. It
+// is not held back over one that is for the other entry.
+func TestATaskHasTheSkillsOfItsEntry(t *testing.T) {
+	for scope, want := range map[string]string{"web": "chat-kit day-log", "feishu": "day-log"} {
+		t.Run(scope, func(t *testing.T) {
+			h, mac := knownDesk(t)
+			h.nodes.mu.Lock()
+			c := h.nodes.conns[mac.id]
+			c.registered, c.managedCodex, c.managedVersion = true, true, 2
+			h.nodes.mu.Unlock()
+			for _, body := range []map[string]any{
+				{"name": "chat-kit", "action": "import", "markdown": "---\nname: chat-kit\ndescription: 只在一处用\n---\n只在一处用", "revision": 2},
+				{"name": "chat-kit", "action": "enable", "revision": 3, "scope": scope},
+			} {
+				if w := webCall(t, h, "POST", "/api/v1/settings/skills", body, nil); w.Code != 200 {
+					t.Fatal(w.Code, w.Body)
+				}
+			}
+			newTask(t, h, nil)
+			if n := clocked(t, h, evening(0)); n != 1 {
+				t.Fatalf("%d runs", n)
+			}
+			var got []string
+			for _, s := range mac.dispatched(1).Skills {
+				got = append(got, s.Name)
+			}
+			if strings.Join(got, " ") != want {
+				t.Errorf("it has %q", got)
+			}
+		})
+	}
+}
+
+// He set the task up on the page and has it report to Feishu, where Alex may not say who he
+// is. The run does not know it either, so what he asks there goes on from what it found.
+func TestATaskThatReportsToFeishuGoesByThat(t *testing.T) {
+	for name, told := range map[string]bool{"both know him": true, "only the page does": false} {
+		t.Run(name, func(t *testing.T) {
+			r := started(t)
+			r.h.cfg.HomeDir = t.TempDir()
+			if w := webCall(t, r.h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "林舟", "web_enabled": true, "bind_feishu": told}, nil); w.Code != 200 {
+				t.Fatal(w.Code, w.Body)
+			}
+			r.task(map[string]any{"report": "feishu"})
+			run := r.run()
+			if knows, _ := r.h.store.GetSystemState(t.Context(), "personalized:"+string(run.SessionID)); (knows != "") != told {
+				t.Errorf("the run knows him: %q", knows)
+			}
+			if err := r.h.store.SessionOpened(t.Context(), run.SessionID, "native-1", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			r.answers(run, "三个服务都正常，蓝鸟慢了一点")
+			r.wait(time.Second)
+			var card noticeState
+			if rows := r.rows(); len(rows) != 1 || json.Unmarshal([]byte(rows[0].PayloadJSON), &card) != nil {
+				t.Fatalf("%+v", rows)
+			}
+			res, err := r.h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_more", ParentID: card.Message, ChatID: "oc_owner", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text",
+				Text: "慢的那个展开说说", ownerBinding: feishuOwnerBinding(r.h.GetFeishuConfig(t.Context()))})
+			if err != nil || res.ThreadID != run.ThreadID {
+				t.Fatalf("%+v %v", res, err)
+			}
+			if strings.Contains(res.Notice, "没有带过去") {
+				t.Errorf("the answer to him begins with %q", res.Notice)
 			}
 		})
 	}

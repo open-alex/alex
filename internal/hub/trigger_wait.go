@@ -273,6 +273,15 @@ func keepInstead(ctx context.Context, h *Hub, it store.MissionMailboxItem) error
 	return nil
 }
 
+// saidAnew is for the run of a task that waited for its device while Alex was restarted.
+// What a turn may know of the owner is never written down, so the run is told it again
+// when it goes out.
+func saidAnew(ctx context.Context, h *Hub, it store.MissionMailboxItem) bool {
+	ctx, release := hold(ctx, h, it.ThreadID)
+	defer release()
+	return keepInstead(ctx, h, it) == nil
+}
+
 // canBegin tells whether a device that is there now could do what a task asks for.
 func canBegin(ctx context.Context, h *Hub, req SendRequest) bool {
 	req.PermissionMode = turnTier(ctx, h, req, h.now())
