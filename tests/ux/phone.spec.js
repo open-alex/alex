@@ -1,4 +1,4 @@
-import { test, expect, capture, bar, openMore, openSearch, visit } from "./fixture.js";
+import { test, expect, capture, bar, openMore, openSearch, searchBox, visit } from "./fixture.js";
 import { frames, NOW, sample, still } from "./sidebar.js";
 
 // 手机的外壳：底栏、从它拉出来的「对话」和「更多」。放哪几页、树长什么样，和电脑上的左栏是同一份。
@@ -150,6 +150,25 @@ test("写字的时候底栏让开，写完回来；关上抽屉焦点回到点�
   await still(page);
   await page.touchscreen.tap(195, 60);
   await expect(page.locator(".rsheet")).toHaveCount(0);
+});
+
+test("键盘出来的时候，搜索待在键盘上面，写的字和找到的都看得见", async ({ page }) => {
+  await page.goto("/");
+  // 无头浏览器没有软键盘，把它占掉的那一块告诉页面。
+  const keyboard = (height) => page.evaluate((height) => {
+    Object.defineProperty(visualViewport, "height", { value: innerHeight - height, configurable: true });
+    visualViewport.dispatchEvent(new Event("resize"));
+  }, height);
+  const box = page.getByRole("dialog", { name: "搜索", exact: true }), low = async () => { const b = await box.boundingBox(); return b.y + b.height; };
+  await openSearch(page);
+  await keyboard(336);
+  await expect.poll(low).toBeLessThanOrEqual(844 - 336);
+  await capture(page, "keyboard");
+  await searchBox(page).fill("设置");
+  await expect(page.locator(".pal-list").getByRole("option")).toHaveCount(1);
+  expect(await low()).toBeLessThanOrEqual(844 - 336);
+  await keyboard(0);
+  await expect.poll(async () => (await box.boundingBox()).y, "键盘收了回到中间").toBeGreaterThan(300);
 });
 
 for (const calm of [false, true])

@@ -95,6 +95,25 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
       if (back instanceof HTMLElement && back.isConnected && document.activeElement === document.body) back.focus({ preventScroll: true });
     };
   }, [open]);
+  // 手机的键盘浮在页面上，不会让页面变矮。面板要待在它上面看得见的那一块里。
+  const veil = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const view = window.visualViewport, look = veil.current?.closest<HTMLElement>(".look");
+    if (!view || !look) return;
+    const fit = () => {
+      const under = innerHeight - view.height - view.offsetTop, up = innerHeight - view.height > 120;
+      look.dataset.kbOpen = String(up);
+      look.style.setProperty("--kb-inset", up ? under + "px" : "0px");
+      look.style.setProperty("--vv-offset-top", up ? view.offsetTop + "px" : "0px");
+    };
+    fit();
+    view.addEventListener("resize", fit);
+    view.addEventListener("scroll", fit);
+    return () => {
+      view.removeEventListener("resize", fit);
+      view.removeEventListener("scroll", fit);
+    };
+  }, [open]);
   useEffect(() => {
     if (open) return;
     setQuery("");
@@ -160,7 +179,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
 
   return (
     <LookRoot className="sh-pal" left={false} right={false}>
-      <div className="veil pal centered" onClick={(e) => e.target === e.currentTarget && onOpenChange(false)}>
+      <div ref={veil} className="veil pal centered" onClick={(e) => e.target === e.currentTarget && onOpenChange(false)}>
         <Command role="dialog" aria-modal="true" aria-label={t`搜索`} label={t`搜索`} className="dlg" value={row} onValueChange={setRow}
           filter={(value, search, keywords) => /^(msg|task|talk)-/.test(value) ? 1 : defaultFilter(value, search.trim(), keywords)}>
           <div className="input-wrap pal-search-wrap">
