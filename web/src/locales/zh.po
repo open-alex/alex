@@ -2395,6 +2395,10 @@ msgstr "做完后"
 msgid "做完告诉你"
 msgstr "做完告诉你"
 
+#: src/components/OwnerList.tsx
+msgid "做完就自动开始"
+msgstr "做完就自动开始"
+
 #: src/pages/ChannelsPage.tsx
 msgid "做的时候用表情示意，做完发一张卡片"
 msgstr "做的时候用表情示意，做完发一张卡片"
@@ -3186,6 +3190,10 @@ msgstr "刷新进度"
 msgid "刷新页面时还没发出去"
 msgstr "刷新页面时还没发出去"
 
+#: src/components/OwnerList.tsx
+msgid "前一件没做完，这一件还没开始"
+msgstr "前一件没做完，这一件还没开始"
+
 #: src/lib/composer.tsx
 msgid "前一句没送到，先停在这里"
 msgstr "前一句没送到，先停在这里"
@@ -3489,8 +3497,8 @@ msgid "取消选择"
 msgstr "取消选择"
 
 #: src/pages/ProgressPage.tsx
-msgid "另一个事项完成"
-msgstr "另一个事项完成"
+msgid "另一个事项做完"
+msgstr "另一个事项做完"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "另有 {extraCount} 台设备未在图内展开"
@@ -4146,6 +4154,15 @@ msgstr "在本人网页共用档案"
 #: src/components/nodes/TopologyStage.tsx
 msgid "在浏览器里用"
 msgstr "在浏览器里用"
+
+#. placeholder {0}: wait.target
+#: src/components/chat/threadActivity.ts
+msgid "在等{0}"
+msgstr "在等{0}"
+
+#: src/components/WaitContext.tsx
+msgid "在等{target}"
+msgstr "在等{target}"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "在等你选"
@@ -5744,6 +5761,10 @@ msgstr "我来回"
 #: src/pages/SettingsPage.tsx
 msgid "我的称呼"
 msgstr "我的称呼"
+
+#: src/pages/ProgressPage.tsx
+msgid "我确认另一个事项做完"
+msgstr "我确认另一个事项做完"
 
 #: src/components/Meet.tsx
 msgid "我记下的，你看对不对"
@@ -8498,7 +8519,6 @@ msgstr "没有放回去：{0}"
 msgid "没有新的话，只是进度更新过。"
 msgstr "没有新的话，只是进度更新过。"
 
-#: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
 msgid "没有新进展 · 请决定再等多久或直接干预"
 msgstr "没有新进展 · 请决定再等多久或直接干预"
@@ -9387,11 +9407,6 @@ msgstr "第 {0} 版"
 #: src/pages/MissionsPage.tsx
 msgid "第 {0} 版 · {1} · {2}"
 msgstr "第 {0} 版 · {1} · {2}"
-
-#. placeholder {0}: wait.target
-#: src/components/chat/threadActivity.ts
-msgid "等{0}"
-msgstr "等{0}"
 
 #: src/pages/ProfilesPage.tsx
 msgid "等主机器人连上"

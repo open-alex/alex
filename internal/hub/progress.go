@@ -128,7 +128,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 	latestWait := make(map[domain.MissionID]WaitInfo)
 	for _, item := range p.Conditions {
 		waitByID[item.ID] = item
-		if item.State == "waiting" {
+		if item.State == "waiting" && !item.Early {
 			awaited[item.DependsOn] = true
 		}
 		if _, ok := latestWait[item.Mission]; !ok {
@@ -238,7 +238,15 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 				r.WaitID = c.WaitID
 				r.NextCheck = condition.Next
 				r.Detail = say.T("等待%s", condition.Target)
-				if condition.Note != "" {
+				if condition.work {
+					r.Detail = say.T("在等%s", condition.Target)
+				}
+				if condition.goesOn { // nobody asks about that, see keepWaiting
+					r.AskAt = nil
+				}
+				if condition.Note != "" && condition.Early { // read just now
+					r.Detail += " · " + condition.Note
+				} else if condition.Note != "" {
 					r.Detail += say.T(" · 上次检查 · %s", condition.Note)
 				}
 				if condition.Title != "" {
@@ -358,7 +366,9 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 			r.Phase = "idle"
 			p.Idle = append(p.Idle, r)
 		case c.Asked && !calledOff || stalled(h, c):
-			if c.Phase != "review" {
+			if w := waitByID[c.WaitID]; w.Broke {
+				r.Detail = behindIt(w.Note)
+			} else if c.Phase != "review" {
 				r.Detail = say.T("没有新进展 · %s", r.Detail)
 			}
 			p.Owner = append(p.Owner, r)

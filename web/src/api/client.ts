@@ -939,6 +939,14 @@ export interface WaitInfo {
   mission_id: string;
   thread_id?: string;
   depends_on?: string;
+  /** 要先做完的那条对话。 */
+  after_thread_id?: string;
+  /** 前一件做完就开始，不等本人确认。 */
+  early?: boolean;
+  /** 前一件没做成，不去管它就不会做完。 */
+  broke?: boolean;
+  /** 怎样让它做完，这一件也就开始。 */
+  way?: string;
   title: string;
   project?: string;
   kind: string;

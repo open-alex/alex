@@ -925,7 +925,7 @@ func TestOwnerAnswersOverdueWait(t *testing.T) {
 			overdue(time.Hour)
 			tell(t, h, id, "再等两小时")
 			cmd = nextDispatch(t, cmds)
-			if out := asks(t, h, cmd, map[string]any{"action": "extend_wait", "seconds": 7200}); !strings.Contains(out["receipt"].(string), "已延长等待") {
+			if out := asks(t, h, cmd, map[string]any{"action": "extend_wait", "seconds": 7200}); !strings.Contains(out["receipt"].(string), "还没做完也会问你") {
 				t.Fatalf("extend: %+v", out)
 			}
 			finishReply(t, h, cmd)
@@ -933,7 +933,7 @@ func TestOwnerAnswersOverdueWait(t *testing.T) {
 			if res := tell(t, h, id, "直接继续"); res.SessionID == "" {
 				t.Fatalf("nothing to answer with: %+v", res)
 			}
-			if cmd := nextDispatch(t, cmds); cmd.ThreadID != id || !strings.HasPrefix(cmd.UserPrompt, "直接继续\n\n[Alex 的记录] 这句话答复的是一直没等到的条件「「支付改造」完成」") || cmd.ObserveRepo != hostedRepo {
+			if cmd := nextDispatch(t, cmds); cmd.ThreadID != id || !strings.HasPrefix(cmd.UserPrompt, "直接继续\n\n[Alex 的记录] 这句话答复的是一直没等到的条件「《支付改造》那条做完」") || cmd.ObserveRepo != hostedRepo {
 				t.Fatalf("reply: %+v", cmd)
 			}
 			tr, err := h.store.GetTrigger(ctx, wait)
