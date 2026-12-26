@@ -52,7 +52,7 @@ export function useKeys(box: RefObject<HTMLElement | null>, onClose: () => void,
 export function useFocus(open: boolean, box: RefObject<HTMLElement | null>, anchor: RefObject<HTMLElement | null>) {
   const was = useRef(false);
   useLayoutEffect(() => {
-    if (open) (box.current?.querySelector<HTMLElement>("[data-first], [aria-checked=true]") ?? box.current?.querySelector<HTMLElement>(".mi") ?? box.current)?.focus({ preventScroll: true });
+    if (open) (box.current?.querySelector<HTMLElement>("[data-first], .mi[aria-checked=true]") ?? box.current?.querySelector<HTMLElement>(".mi") ?? box.current)?.focus({ preventScroll: true });
     else if (was.current && (document.activeElement === document.body || box.current?.contains(document.activeElement))) anchor.current?.focus({ preventScroll: true });
     was.current = open;
     // 菜单和抽屉一直是同一个，换的只有开没开着。

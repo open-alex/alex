@@ -138,6 +138,13 @@ test("写字的时候底栏让开，写完回来；关上抽屉焦点回到点�
     await expect(page.locator(".rsheet")).toHaveCount(0);
     await expect(tab(page, name)).toBeFocused();
   }
+  // 从「更多」换到「调整菜单」，焦点跟进去，Esc 关得掉。
+  await (await openMore(page)).getByRole("menuitem", { name: "调整菜单" }).click();
+  await still(page);
+  expect(await panel(page).evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+  await expect(tab(page, "更多")).toBeFocused();
   // 点外面也关。
   await tab(page, "更多").click();
   await still(page);

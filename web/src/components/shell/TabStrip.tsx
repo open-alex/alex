@@ -82,7 +82,7 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
   );
   return (
     <div ref={bar} className="tabs">
-      <button ref={left} type="button" className="ibtn hm-lt" data-act="toggle-left" aria-pressed="false" aria-label={owner > 0 ? t`打开左侧栏，等你 ${owner} 件` : t`打开左侧栏`} title={t`打开左侧栏 (⌘B)`} onClick={onLeft}><Icon name="panelL" />{owner > 0 && <span className="hm-count is-tab" data-owner-count aria-hidden="true">{owner}</span>}</button>
+      <button ref={left} type="button" className="ibtn hm-lt" data-act="toggle-left" aria-pressed="false" aria-label={owner > 0 ? t`打开左侧栏，等你 ${owner} 件` : t`打开左侧栏`} title={t`打开左侧栏 (⌘B)`} onClick={onLeft}><Icon name="panelL" />{owner > 0 && <span className="hm-count" data-owner-count aria-hidden="true">{owner}</span>}</button>
       <div ref={strip} className="strip" role="tablist" aria-label={t`打开着的`} data-rows="1" onScroll={edge} onKeyDown={onKeyDown}>
         {all.map((tab) => {
           if (tab.key === HOME) return frame(tab, pageOf(HOME).name, <span className="companion-tab-av"><AlexFace {...alex} size={16} tile /></span>);

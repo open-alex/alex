@@ -27,7 +27,7 @@
   /* The arrows come with the pointer. The prototype means to hide them all before that and leaves the ones that cannot be pressed. */
   .look .hm-navset:not(.is-sheet) .hm-ns-row:not(:hover, :focus-within) .ibtn:disabled { opacity: 0 !important; }
   /* With the side column away, how many wait for him is on the button that brings it back. */
-  .look .hm-lt { overflow: visible; }
+  .look .hm-lt > .hm-count { position: absolute; top: -3px; right: -5px; }
   .look .hm-earlier { margin: 6px 0 0 22px; }
   .look .hm-earlier:disabled { opacity: .5; }
 

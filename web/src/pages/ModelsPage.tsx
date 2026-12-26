@@ -120,7 +120,7 @@ export function ModelsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHead path="/models" name={t`模型与执行器`} note={<>{tiers.length > 0 && <Badge size="sm">{t`${tiers.length} 档位`}</Badge>}</>}>
+      <PageHead path="/models" name={t`模型与执行器`} note={tiers.length > 0 && <Badge size="sm" className="hidden shrink-0 sm:inline-flex">{t`${tiers.length} 档位`}</Badge>}>
         <Button
           variant="secondary"
           size="sm"
