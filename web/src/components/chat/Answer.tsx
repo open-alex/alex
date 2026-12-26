@@ -54,7 +54,7 @@ export function Answer({ id, turn = id, at, text, steps, active, files, half, la
       <>
         <Files files={files} />
         {(did.length > 0 || half) && (
-          <div data-trace-disclosure={did.length ? "" : undefined}>
+          <div className="hm-did" data-trace-disclosure={did.length ? "" : undefined}>
             <div className="hm-foot">
               {did.length > 0 && (
                 <button type="button" data-f="proc" className="companion-msg-foot-btn hm-bits" aria-expanded={!!open} onClick={() => setOpen(open ? "" : "all")}>

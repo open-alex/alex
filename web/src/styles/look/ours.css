@@ -130,9 +130,11 @@
   /* What came of the steps. One thing after another goes to the next line, none of them breaks in two. */
   .look .hm-bits { flex-wrap: wrap; row-gap: 0; text-align: left; }
   .look .hm-bits > span { white-space: nowrap; }
+  /* The steps of one answer hang together, laid out as they are on the home page. */
+  .look .hm-did { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; }
 
   /* A phone names who is at work in the bar at the top, so in a conversation the row has all its room for what is going on. Why nothing moves is never cut off. */
-  .look .companion-talk-stage[data-phone-talk][data-view=thread] .hm-runhead :is(.work-dur, .work-digest::before) { display: none; }
+  .look .companion-talk-stage[data-phone-talk][data-view=thread] .hm-runhead .work-dur, .look .companion-talk-stage[data-phone-talk][data-view=thread] .hm-runhead .work-digest::before { display: none; }
   .look .companion-talk-stage[data-phone-talk] .work-digest[role=status] { flex-basis: 60%; white-space: normal; }
 
   /* The same measures as the row that filters the conversations on the left. Its colours come with that row, until then they are written here. */

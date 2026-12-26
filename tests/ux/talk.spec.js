@@ -39,6 +39,36 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
   test.describe(entry + " " + width, () => {
     test.use({ entry, here: false, viewport: { width, height: 844 }, hasTouch: width === 390 });
 
+    test("答完了，输入框一摊一收，接着说一句又断了，都停在最新一行", async ({ page, request, site }) => {
+      const device = await laptop(request, site);
+      const { thread_id } = await post(request, "chat/send", { prompt: "写一份流程说明", harness: "fake" });
+      (await device.turn()).ends(lines(30).join("\n\n"));
+      await page.goto("/c/" + thread_id);
+      await expect(page.getByText("第 30 条已经理好。")).toBeVisible();
+      for (let i = 1; i <= 4; i++) {
+        await unfold(page);
+        await page.waitForTimeout(350);
+        expect(await gap(page), `第 ${i} 次摊开`).toBeLessThanOrEqual(2);
+        await box(page).blur();
+        await page.waitForTimeout(350);
+        expect(await gap(page), `第 ${i} 次收起`).toBeLessThanOrEqual(2);
+      }
+      for (let i = 1; i <= 3; i++) {
+        await say(page, `接着写第 ${i} 份`);
+        await device.turn();
+        await device.restart();
+        await expect(page.locator("[data-orphan-banner]")).toBeVisible();
+        await page.waitForTimeout(400);
+        expect(await gap(page), `第 ${i} 份断了，那张卡片露全`).toBeLessThanOrEqual(2);
+        await button(page.locator("[data-orphan-banner]"), "继续").click();
+        (await device.turn()).ends(`第 ${i} 份写好了。`);
+        await expect(page.getByText(`第 ${i} 份写好了。`)).toBeVisible();
+        await page.waitForTimeout(300);
+        expect(await gap(page), `第 ${i} 份写好以后`).toBeLessThanOrEqual(2);
+      }
+      device.leave();
+    });
+
     test("写到一半画出图来、输入框摊开又收起，都停在最新一行；往上翻了就不拉回来，点一下回到最新", async ({ page, request, site }) => {
       const device = await laptop(request, site);
       const { thread_id } = await post(request, "chat/send", { prompt: "写一份流程说明", harness: "fake" });
