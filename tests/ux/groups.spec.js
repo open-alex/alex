@@ -1,6 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 import { group } from "./groups.js";
 import { enter, mine, openBar } from "./home.js";
+import { arrange, openTree, seek, tree } from "./sidebar.js";
 
 const waiting = async (request) => (await (await request.get("/api/v1/progress")).json()).owner.filter((it) => it.group_ask);
 const fits = async (page) =>
@@ -146,14 +147,14 @@ test("群里问了二十句，首页的话还接得上自己的对话，列表�
     await expect(page.locator("main")).toContainText("网关迁到新机器");
 
     await page.goto("/c");
-    const rail = page.locator("[data-thread-rail]:visible"), rows = rail.locator("[data-thread-row]");
+    const rows = tree(page).locator("[data-thread]");
     await expect(rows).toHaveCount(1);
-    await expect(rail.locator("[data-thread-total]")).toHaveText("1");
+    await expect(page.locator("[data-thread-total]")).toHaveText("1");
     await capture(page, "own-list");
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
-      await rail.locator("[data-rail-view-filter]").click();
-      await page.getByRole("button", { name: "群里的", exact: true }).click();
+      await openTree(page);
+      if (!(await page.getByRole("button", { name: "不再只看「群里的」" }).isVisible())) await arrange(page, "群里的");
       await expect(rows).toHaveCount(20);
       await expect(rows.filter({ hasText: "群「发布值班」" })).toHaveCount(10);
       await expect(rows.filter({ hasText: "网关迁到新机器" })).toHaveCount(0);
@@ -164,10 +165,10 @@ test("群里问了二十句，首页的话还接得上自己的对话，列表�
     // 平时的列表里也搜得到，写着是哪个群。
     await page.reload();
     await expect(rows).toHaveCount(1);
-    await rail.getByRole("textbox", { name: "搜索对话" }).fill("同事问题7");
+    await seek(page, "同事问题7");
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText("群「发布值班」");
-    await rows.getByRole("link").click();
+    await rows.click();
     await expect(page.locator("[data-read-only]")).toContainText("这里只能看");
     await capture(page, "group-found");
   } finally {

@@ -5,6 +5,7 @@ import { asks } from "./tools.js";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { anew, answers, count, enter, goesTo, halted, lineShut, mine, place, tally, threadOf } from "./home.js";
+import { arrange, inGroup, openTree } from "./sidebar.js";
 async function settle(dialog) {
   await dialog.evaluate(async (el) => {
     await new Promise(requestAnimationFrame);
@@ -862,10 +863,13 @@ for (const width of [1440, 390])
       await page.goto("/missions/" + mission.ID);
       await expect(page.locator(".ws-state").filter({ hasText: "已中断" }).first()).toBeVisible();
       await page.goto("/c");
-      const group = page.locator("[data-thread-state=interrupted]:visible");
-      await expect(group.getByRole("button").first()).toHaveText("已中断2");
+      await openTree(page);
+      await arrange(page, "按状态");
+      const group = inGroup(page, "s:failed");
+      await expect(group.locator(".ws-count")).toHaveText("2");
+      await expect(group).toContainText("没做完");
       await expect(group).not.toContainText("查慢查询");
-      await expect(page.locator("[data-thread-state=ended]:visible")).toContainText("查慢查询");
+      await expect(inGroup(page, "s:done")).toContainText("查慢查询");
       laptop.leave();
     });
 

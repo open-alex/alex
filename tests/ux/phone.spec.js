@@ -49,9 +49,11 @@ for (const theme of ["light", "dark"])
       // 对话不在底栏上，从更多里一样拉得出来。
       await more.getByRole("menuitem", { name: "对话" }).click();
       await expect(talks(page).first()).toBeVisible();
-      await drawer(page).getByRole("button", { name: "新对话", exact: true }).click();
+      await drawer(page).getByRole("button", { name: "新建对话", exact: true }).click();
       await expect(page).toHaveURL("/c");
       await expect(drawer(page)).toHaveCount(0);
+      await expect(page.locator("main textarea:visible"), "接着就能写").toBeFocused();
+      await page.locator("main textarea:visible").evaluate((el) => el.blur()); // 收起键盘，底栏才回来
       await expect(tab(page, "更多"), "正看着的页在更多里").toHaveAttribute("aria-current", "page");
     });
 

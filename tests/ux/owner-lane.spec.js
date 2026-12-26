@@ -1,5 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { count, mine, openBar, place, tally } from "./home.js";
+import { openTree } from "./sidebar.js";
 
 // 首页、导航、进度页和对话列表说的是同一份“等你”。
 // 名字带“约定的数据”的拦下 /progress 给定内容，只看网页怎么显示。其余走真实 Hub，归到哪一栏由服务端定。
@@ -60,9 +61,12 @@ async function agree(page, width, names) {
   await same(cards(page, "owner"));
   await fits(page);
   await capture(page, "progress");
-  if (width === 390) return;
   await page.goto("/c");
-  await expect(page.locator("[data-thread-state=owner]").getByRole("button", { name: /^等你/ }).first()).toContainText(n);
+  await openTree(page);
+  const wait = page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: /^等你/ });
+  await expect(wait).toHaveText("等你" + n);
+  await wait.click();
+  await same(page.locator("#hm-threads [data-thread]"));
   await capture(page, "conversations");
 }
 

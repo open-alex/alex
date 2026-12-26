@@ -67,9 +67,7 @@ export function Frame({ left, right, onLeft, owner, unread, lost, onSlots }: {
           <button type="button" className="sb-filter lead hm-find" onClick={() => openPalette()}><Icon name="search" /><span>{t`搜一件事，或者说过的话`}</span><span className="kbd"><span className="kbd-caps" aria-hidden="true"><kbd className="kbd-k">⌘</kbd><kbd className="kbd-k">K</kbd></span></span></button>
         </div>
         <Nav at={pageAt(pathname)} owner={owner} unread={unread} />
-        <div className="sbb" data-tree="rails">
-          <Tree {...list} owner={owner} current={threadAt(pathname)} />
-        </div>
+        <Tree list={list} owner={owner} current={threadAt(pathname)} />
         <Dock />
       </aside>
       <div ref={frame} style={{ display: "contents" }}><Stage bar={<TabStrip talks={list.talks} listed={list.ready} owner={owner} left={outer} onLeft={turn} />} /></div>

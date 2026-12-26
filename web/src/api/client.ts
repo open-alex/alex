@@ -665,7 +665,7 @@ export interface PageLayout {
   /** 页面按地址写，照他排的先后。more 是收进「更多」的 */
   menu?: { order: string[]; more: string[]; open: boolean };
   /** shut 是他自己收起或摊开过的那些 */
-  tree?: { by: "project" | "device" | "state"; shut: Record<string, boolean> };
+  tree?: { by: "project" | "device" | "state" | "time" | "folder"; shut: Record<string, boolean> };
   /** 项目的颜色，按项目的编号记 */
   colors?: Record<string, DotColor>;
 }

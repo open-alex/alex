@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { arrange, inGroup, openTree, seek, talk } from "./sidebar.js";
 import { asks } from "./tools.js";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -53,20 +54,19 @@ for (const width of [1440, 390])
         harness: "fake",
       });
       await page.goto("/c/" + completed.thread_id);
-      if (width === 390) await button(page, "打开对话列表").click();
-      const group = (k) =>
-        page.locator('[data-thread-state="' + k + '"]:visible');
-      await expect(group("waiting")).toContainText("修复移动端目录选择");
-      await expect(group("doing")).toContainText("正在核对");
-      await expect(group("owner")).toContainText("需要授权");
+      await openTree(page);
+      await arrange(page, "按状态");
+      const waits = inGroup(page, "s:run").getByRole("treeitem", { name: /核对手机分页.*等条件/ });
+      await expect(waits).toHaveAttribute("title", /修复移动端目录选择/);
+      await expect(inGroup(page, "s:run")).toContainText("正在核对");
+      await expect(inGroup(page, "s:wait")).toContainText("需要授权");
       await expect(
-        group("ended").getByRole("link", { name: /普通记录/ }),
+        inGroup(page, "s:done").getByRole("treeitem", { name: /普通记录/ }),
       ).toBeVisible();
       await capture(page, "states");
-      const field = page.getByLabel("搜索对话").filter({ visible: true });
-      await field.fill("移动端目录");
-      await expect(group("waiting").getByRole("link")).toHaveCount(1);
-      await group("waiting").getByRole("link").click();
+      await seek(page, "移动端目录");
+      await expect(page.locator("#hm-threads [data-thread]")).toHaveCount(1);
+      await waits.click();
       const context = page.locator("[data-wait-context]:visible").first();
       await expect(context).toContainText("复查手机翻页");
       await expect(
@@ -175,11 +175,10 @@ test("等待结束后恢复原话，事项最新和历史结果按 Markdown 显�
   await oldReply.scrollIntoViewIfNeeded();
   await capture(page, "history-markdown");
   await page.goto("/c/" + thread);
-  const row = page.locator(
-    '[data-thread-state=ended]:visible a[href="/c/' + thread + '"]',
-  );
-  await expect(row).toContainText("已回复");
-  await expect(row).not.toContainText("已唤醒");
+  await arrange(page, "按状态");
+  const row = inGroup(page, "s:done").locator(`[data-thread="${thread}"]`);
+  await expect(row).toHaveAttribute("title", /已回复/);
+  await expect(row).not.toHaveAttribute("title", /已唤醒/);
 });
 
 test("旧等待不会被五十条新对话挤走，五十条之外的也都在，搜索能找回", async ({
@@ -211,23 +210,17 @@ test("旧等待不会被五十条新对话挤走，五十条之外的也都在�
     db.close();
   }
   await page.goto("/c");
-  const section = (state) =>
-    page.locator('[data-thread-state="' + state + '"]:visible');
-  await expect(
-    section("waiting").locator('a[href="/c/' + id + '"]'),
-  ).toBeVisible();
-  await expect(section("interrupted")).toContainText("第 0 个核对");
-  const ended = section("ended");
-  await expect(ended.getByRole("button", { name: /已结束/ })).toContainText("55");
-  await ended.locator("a").last().scrollIntoViewIfNeeded();
-  await expect(ended.locator("a")).toHaveCount(55);
-  await ended.getByRole("button", { name: /已结束/ }).click();
-  await expect(ended.locator("a")).toHaveCount(0);
-  await page
-    .getByLabel("搜索对话")
-    .filter({ visible: true })
-    .fill("第 7 个核对");
-  await expect(ended.locator("a")).toHaveCount(1);
+  await arrange(page, "按状态");
+  await expect(inGroup(page, "s:run").locator(`[data-thread="${id}"]`)).toBeVisible();
+  await expect(inGroup(page, "s:failed")).toContainText("第 0 个核对");
+  const ended = inGroup(page, "s:done"), all = ended.locator("[data-thread]");
+  await expect(ended.locator(".ws-count")).toHaveText("55");
+  await talk(page, /^还有 \d+ 条$/).click();
+  await expect(all).toHaveCount(55);
+  await page.locator('[data-node="s:done"]').click();
+  await expect(all).toHaveCount(0);
+  await seek(page, "第 7 个核对");
+  await expect(all).toHaveCount(1);
   await page.goto("/progress?show=outcome_unknown");
   const stopped = page.locator("[data-progress-state=outcome_unknown]");
   await expect(stopped.locator("article")).toBeInViewport();
@@ -322,9 +315,10 @@ test.describe("域名入口", () => {
     await post(request, baseURL, `sessions/${cut.session_id}/handback`, {});
     await expect.poll(() => status(cut.thread_id)).toBe("interrupted");
     await page.goto("/c/" + answered.thread_id);
-    const row = (id) => page.locator(`[data-thread-state=ended]:visible a[href="/c/${id}"]`);
-    await expect(row(answered.thread_id)).toContainText("已回复");
-    await expect(row(cut.thread_id)).toContainText("已停止");
+    await arrange(page, "按状态");
+    const row = (id) => inGroup(page, "s:done").locator(`[data-thread="${id}"]`);
+    await expect(row(answered.thread_id)).toHaveAttribute("title", /已回复/);
+    await expect(row(cut.thread_id)).toHaveAttribute("title", /已停止/);
     await capture(page, "answered-and-cut");
     await page.goto("/progress");
     const done = page.locator("[data-progress-lane=done]");

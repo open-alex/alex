@@ -1,0 +1,16 @@
+import { useCallback } from "react";
+import { useLocation } from "wouter";
+import { setApart } from "@/lib/composer";
+
+/** 接着写，光标放进输入框。 */
+export const write = () => document.querySelector<HTMLTextAreaElement>("main .composer-editor")?.focus();
+
+/** 另开一条对话。还没有着落的那几句归它们自己那条，框里的字不动，光标放进去。 */
+export function useNewTalk() {
+  const [at, navigate] = useLocation();
+  return useCallback(() => {
+    setApart();
+    if (at !== "/c") navigate("/c");
+    requestAnimationFrame(write);
+  }, [at, navigate]);
+}

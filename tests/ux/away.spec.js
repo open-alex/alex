@@ -3,6 +3,7 @@ import { connect, pair } from "./device.js";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { count, mine, openBar, tally } from "./home.js";
+import { talk } from "./sidebar.js";
 
 // A device that is gone, as the owner meets it: what ran there says so wherever it
 // is shown, other work goes on, and its result still arrives.
@@ -29,7 +30,11 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await expect(live.getByRole("status")).toHaveText(lost);
       await expect(live).not.toContainText("正在运行");
       await expect(live).not.toContainText("已中断");
-      if (width === 1440) await expect(page.locator("[data-thread-state=doing]")).toContainText(lost);
+      if (width === 1440) {
+        const row = talk(page, /生成压测报表/);
+        await expect(row).toContainText("没连上");
+        await expect(row).toHaveAttribute("title", new RegExp(lost));
+      }
       await capture(page, "chat");
 
       await page.goto("/");

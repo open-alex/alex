@@ -24,8 +24,6 @@ interface Props {
   onView: (to: View) => void;
   /** 看着改动的时候，对话里在等他批准。 */
   waits: boolean;
-  /** 打开对话清单。宽窗口里它一直在左边，就没有。 */
-  onList?: () => void;
   onNew?: () => void;
   onSources: () => void;
   /** 转到终端，现在不能转的没有。 */
@@ -40,7 +38,7 @@ const Lines = ({ of }: { of: { added: number; removed: number } | null }) => of 
 export function TalkTop(props: Props) {
   const phone = usePhone();
   const mission = useThreadMission(props.thread);
-  const { title, thread, harness, node, usage, diff, view, onView, waits, onList, onNew, onSources, onTerminal, moving } = props;
+  const { title, thread, harness, node, usage, diff, view, onView, waits, onNew, onSources, onTerminal, moving } = props;
   const views = diff?.shown && (
     <div role="tablist" aria-label={t`主区视图标签`} data-main-tabbar className="hm-tabs">
       <button type="button" role="tab" aria-selected={view === "chat"} onClick={() => onView("chat")}><span className="ell">{t`对话`}</span>{view === "diff" && waits && <span className="hm-warn">{t`等你批准`}</span>}</button>
@@ -50,7 +48,6 @@ export function TalkTop(props: Props) {
   if (phone) return <PhoneTop {...props} mission={mission} views={views} />;
   return (
     <div className="hm-bar">
-      {onList && <button type="button" className="ibtn sm" aria-label={t`打开对话列表`} title={t`打开对话列表`} onClick={onList}><Icon name="list" /></button>}
       {node && <span className="hm-on" title={title}><Icon name="monitor" className="xs" /><span className="ell">{node}</span></span>}
       {thread && (mission.href
         ? <Link href={mission.href} className="btn xs ghost hm-mission" aria-label={t`查看关联事项`} title={mission.title}><Icon name="target" className="xs" /><span className="ell">{mission.title}</span></Link>
@@ -70,8 +67,8 @@ export function TalkTop(props: Props) {
   );
 }
 
-/** 手机的顶栏。左边回总台，右边找别的对话、新开一条，其余在「更多」里。 */
-function PhoneTop({ title, thread, harness, node, usage, diff, onList, onNew, onSources, onTerminal, mission, views }: Props & { mission: ReturnType<typeof useThreadMission>; views: ReactNode }) {
+/** 手机的顶栏。左边回总台，右边新开一条，其余在「更多」里。别的对话在底栏的「对话」里。 */
+function PhoneTop({ title, thread, harness, node, usage, diff, onNew, onSources, onTerminal, mission, views }: Props & { mission: ReturnType<typeof useThreadMission>; views: ReactNode }) {
   const [, navigate] = useLocation();
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -89,7 +86,6 @@ function PhoneTop({ title, thread, harness, node, usage, diff, onList, onNew, on
         </h1>
         <span className="mob-top-sp" />
         <div className="mob-gcluster">
-          {onList && <button type="button" className="mob-ibtn" aria-label={t`打开对话列表`} onClick={onList}><Icon name="list" /></button>}
           {onNew && <button type="button" className="mob-ibtn" aria-label={t`新建对话`} onClick={onNew}><Icon name="plus" /></button>}
           {thread && <button ref={button} type="button" className="mob-ibtn" aria-label={t`更多`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" /></button>}
         </div>

@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { folders } from "./home.js";
+import { talk } from "./sidebar.js";
 
 // A real device with a real checkout, and a stand-in for the claude program: it
 // does what the test wrote down for the next turn. What was changed, whether it
@@ -211,7 +212,8 @@ test.describe("从域名", () => {
     await bothWidths(page, "blind", card, () => expect(card).toContainText("处理好以后会自动接着看，在那之前不检查，也不提交。"));
     await page.reload();
     const told = page.getByText("看不清项目目录里有哪些改动");
-    await expect(told.and(page.locator(":not(.rb *)"))).toHaveCount(3); // in the list, on the card, and once in the conversation
+    await expect(told.and(page.locator(":not(.rb *)"))).toHaveCount(2); // on the card, and once in the conversation
+    await expect(page.locator('#hm-threads [data-thread][title*="看不清项目目录里有哪些改动"]')).toHaveCount(1); // the list tells it when he points at the row
     await expect(told.and(page.locator(".rb *"))).toHaveCount(1); // and in the column of what waits for him
     expect(repo.head()).toBe(before);
 
@@ -295,7 +297,7 @@ test.describe("从域名", () => {
     });
     // What Alex opened for it goes by the name of the conversation.
     await expect(card.locator(".companion-orow-title")).toHaveText("得数不对");
-    await expect(page.getByRole("link", { name: /^得数不对/ }).first()).toBeVisible();
+    await expect(talk(page, /^得数不对/).first()).toBeVisible();
     await page.waitForTimeout(12_000); // a round of looking at everything passes, and it still waits
     expect(repo.head()).toBe(before);
     // Neither a question nor another check lets it go, and he hears so.

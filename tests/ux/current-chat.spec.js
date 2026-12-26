@@ -1,14 +1,16 @@
 import { test, expect, capture } from "./fixture.js";
+import { openTree, seek } from "./sidebar.js";
 for (const width of [390, 1440]) {
   test(
     width + "px 只搜索当前工作区，会话刷新后可继续对话",
     async ({ page, request }) => {
       await page.setViewportSize({ width, height: 850 });
       await page.goto("/c");
-      await expect(
-        page.locator('input[aria-label="搜索对话"]:visible'),
-      ).toBeVisible();
+      await openTree(page);
+      await seek(page, "");
+      await expect(page.getByLabel("搜索对话")).toBeVisible();
       await capture(page, "current-list");
+      if (width === 390) await page.keyboard.press("Escape").then(() => page.keyboard.press("Escape"));
       const send = async (text) => {
         await page.locator("main textarea").fill(text);
         await page

@@ -203,7 +203,7 @@ export async function visit(page, name) {
     // 底栏的「对话」拉出那棵树，从那儿新开一条就到了对话页。
     if (name === "对话") {
       await bar(page).getByRole("button", exact).click();
-      await page.getByRole("dialog", exact).getByRole("button", { name: "新对话", exact: true }).click();
+      await page.getByRole("dialog", exact).getByRole("button", { name: "新建对话", exact: true }).click();
     } else if (await bar(page).getByRole("link", exact).count()) await bar(page).getByRole("link", exact).click();
     else {
       await (await openMore(page)).getByRole("menuitem", { name: new RegExp("^" + name) }).click();

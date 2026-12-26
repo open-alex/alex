@@ -3,15 +3,7 @@ import type { ProgressSnapshot, ThreadInfo } from "@/api/client";
 import { stripTitleMarkdown } from "./chatUtils";
 import { isWakePrompt, waitTime } from "@/lib/workStatus";
 
-export const threadGroups = [
-  ["doing", t`正在做`, "var(--working-fg)"],
-  ["owner", t`等你`, "var(--attention-fg)"],
-  ["waiting", t`等条件`, "var(--ink-2)"],
-  ["interrupted", t`已中断`, "var(--danger-fg)"],
-  ["ended", t`已结束`, "var(--ink-3)"],
-] as const;
-
-type State = (typeof threadGroups)[number][0];
+type State = "doing" | "owner" | "waiting" | "interrupted" | "ended";
 export type Activity = {
   state: State;
   title: string;
@@ -19,7 +11,7 @@ export type Activity = {
   search: string;
   verified?: boolean;
   /** Not going on: it waits for its turn, or its device is away. */
-  held?: boolean;
+  held?: "queued" | "offline";
 };
 
 export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
@@ -62,7 +54,7 @@ export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
   // 还没读到，或者它刚动起来、进度还没跟上。
   if (owner) return status("owner", owner.approval_id ? t`需要审批` : owner.detail);
   if (doing && ["offline", "queued"].includes(doing.phase))
-    return { ...status("doing", doing.detail), held: true };
+    return { ...status("doing", doing.detail), held: doing.phase as Activity["held"] };
   if (th.Status === "starting") return status("doing", t`正在启动`);
   if (th.Status === "queued") return status("doing", t`排队中`);
   if (th.Status === "running") return status("doing", t`执行中`);

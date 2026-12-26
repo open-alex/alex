@@ -1,6 +1,5 @@
 import { t } from "@lingui/core/macro";
 import type { ProgressSnapshot, ThreadInfo, Topic } from "@/api/client";
-import { deviceOf } from "@/components/chat/ThreadRow";
 import type { Activity } from "@/components/chat/threadActivity";
 import { locale } from "@/i18n";
 import { brokeOff, forOwner } from "@/lib/workStatus";
@@ -8,7 +7,7 @@ import { brokeOff, forOwner } from "@/lib/workStatus";
 /** 一条对话眼下怎么样。held 是没有停也没在跑：等条件、排着队、设备不在。 */
 export type Mark = "wait" | "failed" | "running" | "held" | "";
 export type Filter = "all" | "wait" | "run" | "done";
-export type By = "project" | "device" | "state";
+export type By = "project" | "device" | "state" | "time" | "folder";
 
 export interface Talk {
   id: string;
@@ -26,6 +25,12 @@ export interface Talk {
   project?: { id: string; name: string };
   topic?: Topic;
   device: string;
+  /** 在哪个目录里做，没有绑的是空的 */
+  folder: string;
+  /** 群里问的：哪个群，哪个机器人答的 */
+  group?: string;
+  /** 能转到终端里接着说 */
+  handover: boolean;
 }
 /** 树上的一枝：一条对话，或者一件事里的好几条。 */
 export type Twig = { key: string; talks: [Talk]; topic?: undefined } | { key: string; talks: Talk[]; topic: Topic };
@@ -45,13 +50,18 @@ function markOf({ state, held }: Activity, broken?: boolean): Mark {
   return broken ?? state === "interrupted" ? "failed" : "";
 }
 
+export const deviceOf = ({ latest_session: at }: ThreadInfo) => (at?.node_name || at?.node_id || "").trim();
+const folderOf = ({ latest_session: at }: ThreadInfo) => at?.cwd?.trim().replace(/^\.$/, "") ?? "";
+const groupOf = ({ group }: ThreadInfo) => group && [group.name ? t`群「${group.name}」` : t`群里`, group.by].filter(Boolean).join(" · ");
+
 /** work 是进度，还没读到时没有。 */
 export function talkOf(th: ThreadInfo, act: Activity, work?: ProgressSnapshot): Talk {
   const own = forOwner(work).filter((item) => item.thread_id === th.ID);
   const mark = markOf(act, work && own.some(brokeOff));
   return {
-    id: th.ID, title: act.title, mark, note: act.note, waits: own.length, held: mark === "held" ? (act.state === "waiting" ? t`等条件` : t`排队中`) : undefined,
-    unread: !!th.Unread, at: Date.parse(th.UpdatedAt) || 0, harness: th.latest_session?.harness, project: th.project, topic: th.topic, device: deviceOf(th),
+    id: th.ID, title: act.title, mark, note: act.note, waits: own.length, held: mark === "held" ? (act.state === "waiting" ? t`等条件` : act.held === "offline" ? t`没连上` : t`排队中`) : undefined,
+    unread: !!th.Unread, at: Date.parse(th.UpdatedAt) || 0, harness: th.latest_session?.harness, project: th.project, topic: th.topic,
+    device: deviceOf(th), folder: folderOf(th), group: groupOf(th), handover: !!th.latest_session?.session_id && ![th.latest_session.status, th.Status].includes("detached_external"),
   };
 }
 
@@ -66,20 +76,33 @@ export const STATES = { wait: t`等你`, failed: t`没做完`, run: t`进行中`
 type State = keyof typeof STATES;
 const stateOf = ({ mark, unread }: Talk): State => (mark === "wait" || mark === "failed" ? mark : mark ? "run" : unread ? "fresh" : "done");
 
+/** 最近的分到今天、昨天、最近 7 天，再早的分到各月。 */
+function dayOf(at: number): [id: string, name: string] {
+  const day = new Date(at), now = new Date(), ago = (days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days).getTime();
+  if (at >= ago(0)) return ["0", t`今天`];
+  if (at >= ago(1)) return ["1", t`昨天`];
+  if (at >= ago(6)) return ["7", t`最近 7 天`];
+  return [`${day.getFullYear()}-${day.getMonth() + 1}`, day.toLocaleDateString(locale, { month: "long", year: day.getFullYear() === now.getFullYear() ? undefined : "numeric" })];
+}
+/** 目录写最后两层，悬停看得到全的。 */
+const shortOf = (path: string) => path.split(/[\\/]/).filter(Boolean).slice(-2).join("/") || path;
+
+const KEYS: Record<By, string> = { project: "p", device: "d", state: "s", time: "w", folder: "f" };
 /**
  * 分成几组。组里照最近动过的排。
- * 组的先后第一次看到时定下来就不动，免得边看边跳；seen 记着它，新冒出来的排最前，没归项目的排最后。
+ * 组的先后第一次看到时定下来就不动，免得边看边跳；seen 记着它，新冒出来的排最前，没归项目、没绑目录的排最后。按时间分的，先后就是时间。
  */
 export function grouped(talks: Talk[], by: By, seen: string[]): Group[] {
   const groups = new Map<string, Group>();
   for (const talk of talks) {
     const [id, name] = by === "project" ? [talk.project?.id ?? "", talk.project?.name ?? t`没归项目`]
-      : by === "device" ? [talk.device, talk.device || t`默认设备`] : [stateOf(talk), STATES[stateOf(talk)]];
-    const key = `${by[0]}:${id}`;
+      : by === "device" ? [talk.device, talk.device || t`默认设备`] : by === "time" ? dayOf(talk.at) : by === "folder" ? [talk.folder, shortOf(talk.folder) || t`未绑定目录`] : [stateOf(talk), STATES[stateOf(talk)]];
+    const key = `${KEYS[by]}:${id}`;
     if (!groups.has(key)) groups.set(key, { key, id, name, talks: [] });
     groups.get(key)!.talks.push(talk);
   }
   if (by === "state") return (Object.keys(STATES) as State[]).flatMap((id) => groups.get("s:" + id) ?? []);
+  if (by === "time") return [...groups.values()];
   seen.unshift(...[...groups.keys()].filter((key) => !seen.includes(key)));
   return seen.flatMap((key) => groups.get(key) ?? []).sort((a, b) => Number(!a.id) - Number(!b.id));
 }

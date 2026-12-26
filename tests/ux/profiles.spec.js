@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { decider } from "./decider.js";
 import { feishuTown } from "./feishu-town.js";
 import { capture, ownerHTTPS, visit } from "./fixture.js";
+import { talk } from "./sidebar.js";
 
 // The owner's own Alex behind his domain, signed in, with something to pick on
 // every list. It can be stopped and started again at the same address.
@@ -514,7 +515,7 @@ test("和第二个机器人说的话，换到网页接着说、再回飞书，�
     };
     await ask("退款暗号是菠萝", "退款暗号是菠萝");
     await page.goto(site.url + "/c");
-    await page.locator("[data-thread-state]:visible").getByRole("link", { name: /退款暗号是菠萝/ }).click();
+    await talk(page, /退款暗号是菠萝/).click();
     const box = page.locator("main textarea:visible");
     await box.fill("网页上问暗号 [FAKE:RECALL]");
     await button(page, "发送消息").click();

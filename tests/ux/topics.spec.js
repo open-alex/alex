@@ -1,20 +1,13 @@
-import { test, expect, bar, capture } from "./fixture.js";
+import { test, expect, capture } from "./fixture.js";
 import { mine, settled, tools, within } from "./home.js";
-import { frames, sample, still, thread, threads } from "./sidebar.js";
+import { frames, openTree, sample, still, thread, threads, tree } from "./sidebar.js";
 
 // 几条对话是一件事：从哪条开出来的就跟着哪条，本人也能归到一起、拿出来、合成一件。归不归由后端记，这里走真的接口。
-const tree = (page) => page.getByRole("tree", { name: "对话" });
 const node = (page, id) => page.locator(`#hm-threads [data-node="${id}"]`);
 const topics = (page) => tree(page).locator("[data-topic]");
 const named = (page, text) => mine(page, text).locator("[data-topic-name]");
 const pick = (page, name) => page.getByRole("menuitem", { name }).click();
-/** 手机上那棵树在「对话」里拉出来。 */
 const small = (page) => page.viewportSize().width < 768;
-async function openTree(page) {
-  if (!small(page) || (await tree(page).isVisible())) return;
-  await bar(page).getByRole("button", { name: "对话", exact: true }).click();
-  await still(page);
-}
 /** 树上看得见的那些行，一层一个点。 */
 const seen = (page) => page.evaluate(() => [...document.querySelectorAll("#hm-threads [role=treeitem]")].filter((el) => !el.closest("[inert]")).slice(1).map((el) => "·".repeat(el.ariaLevel - 2) + el.querySelector(".t").textContent + (el.querySelector(".has-kids .s")?.textContent ?? el.dataset.topic ? " " + el.querySelector(".s").textContent : "")).join(" / "));
 /** 点开这一行的选单。桌面指过去才有那个按钮，手机一直在。 */
@@ -208,7 +201,11 @@ test("键盘也能归：Shift+F10 打开这一行的选单，关上以后上下�
   await node(page, id.d).focus();
   await page.keyboard.press("Shift+F10");
   await expect(page.getByRole("menu", { name: "写这周的周报" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: /^归到哪件事/ })).toBeFocused();
+  await expect(page.getByRole("menuitem", { name: "改名…", exact: true })).toBeFocused();
+  for (const next of [/^归档/, /^复制对话 ID/, /^终端接管/, /^归到哪件事/]) {
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: next })).toBeFocused();
+  }
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
   await page.keyboard.press("ArrowDown");

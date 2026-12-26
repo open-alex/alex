@@ -10,7 +10,6 @@ import { CopyNotice } from "@/components/chat/CopyNotice";
 import { useDrop } from "@/components/chat/DropFiles";
 import { Talk, type TalkHandle } from "@/components/chat/Talk";
 import { TalkTop } from "@/components/chat/TalkTop";
-import { ThreadListRail } from "@/components/chat/ThreadListRail";
 import { threadActivity } from "@/components/chat/threadActivity";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { useSeen } from "@/components/chat/useSeen";
@@ -25,12 +24,12 @@ import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Look, usePhone } from "@/components/look/Look";
 import { OwnerAsk } from "@/components/OwnerAsk";
+import { useNewTalk, write } from "@/components/shell/useNewTalk";
 import { useAttachments } from "@/lib/attachments";
 import { goOn, overrideOf, runsOn, tierOf, useChoice, type Choice, type Offer, type Quoted } from "@/lib/choice";
-import { contents, isGoing, NEW, noDevice, readSent, send as handOver, sentence, setApart, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
+import { contents, isGoing, NEW, noDevice, readSent, send as handOver, sentence, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { tierName } from "@/lib/permission";
 import { useFailure } from "@/lib/useFailure";
-import { useMedia } from "@/lib/useMedia";
 import { useWorkStatus } from "@/lib/workStatus";
 
 const CITABLE = 6;
@@ -49,7 +48,6 @@ export function ChatPage() {
   const [mainTab, setMainTab] = useState<"chat" | "diff">("chat");
   const [diffTabOpen, setDiffTabOpen] = useState(false);
   const [diffTabDismissed, setDiffTabDismissed] = useState(false);
-  const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const draftId = threadId ?? NEW;
   const [, setDraft] = useTextDraft(draftId);
   const { choice, choose } = useChoice(draftId);
@@ -61,6 +59,7 @@ export function ChatPage() {
   const [panel, setPanel] = useState(false);
   const talk = useRef<TalkHandle>(null);
   const phone = usePhone();
+  const newTalk = useNewTalk();
 
   const files = useAttachments(draftId);
   const { over, handlers } = useDrop(files.add);
@@ -75,8 +74,6 @@ export function ChatPage() {
 
   // True empty new-chat view when visiting /c without a threadId
   const activeId = threadId || undefined;
-  const wide = useMedia("(min-width: 1024px)"); // the list has a column of its own
-  const listFirst = !wide && !activeId;
   const replyID=new URLSearchParams(useSearch()).get("reply")||"";
 
   const detailQ = useQuery({
@@ -315,19 +312,9 @@ export function ChatPage() {
 
   const handleNewChat = useCallback(() => {
     setErrMsg(null);
-    setMobileRailOpen(false);
     setMainTab("chat");
-    setApart();
-    if (threadId) navigate("/c");
-    requestAnimationFrame(write);
-  }, [threadId, navigate]);
-
-  const handleDetach = useCallback(
-    (targetId: string) => {
-      detachMut.mutate(targetId);
-    },
-    [detachMut],
-  );
+    newTalk();
+  }, [newTalk, setErrMsg]);
 
   // Ends the turn that hears nothing and goes on from there. What was said meanwhile goes on by itself.
   const askAgain = () => activeId && interruptMut.mutate(activeId, { onSuccess: () => { if (past || !detailQ.data?.followups?.length) send(t`继续`); } });
@@ -341,8 +328,6 @@ export function ChatPage() {
     });
   }, [qc, noOnlineNodes]);
   const work = useWork(goOnIn);
-  // 旧的左栏和对话清单还占着地方，再放一栏中间就不剩什么了。它们并成一栏以后，跟首页用一样的宽度。
-  const roomy = useMedia("(min-width: 1400px)");
 
   const quote = useCallback((it: Quoted) => choose({ quote: it }), [choose]);
   const citable = useMemo(() => {
@@ -363,9 +348,6 @@ export function ChatPage() {
       <Sending lost={lost.others.filter((it) => !isGoing(it) || !heard.has(it.number))} doing={t`正在交出去`} again={composerBlockedByDetach ? undefined : send} />
     </>
   );
-  const rail = (more: { isPage?: boolean; onSelectThread?: () => void; onCloseMobile?: () => void }) => (
-    <ThreadListRail activeId={activeId} activeDiffTotals={diffTotals} onNewChat={handleNewChat} onDetachThread={handleDetach} {...more} />
-  );
   const closeDiff = () => {
     setDiffTabOpen(false);
     setDiffTabDismissed(true);
@@ -373,27 +355,13 @@ export function ChatPage() {
   };
   return (
     <div className="relative flex min-h-0 flex-1">
-      {wide && <aside className="flex w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-l2)]">{rail({})}</aside>}
-      {!wide && mobileRailOpen && (
-        <div
-          className="fixed inset-0 z-50 flex bg-black/25"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setMobileRailOpen(false);
-          }}
-        >
-          <aside className="h-full w-[280px] max-w-[85%] border-r border-[var(--border)] bg-[var(--surface-l2)]">
-            {rail({ onSelectThread: () => setMobileRailOpen(false), onCloseMobile: () => setMobileRailOpen(false) })}
-          </aside>
-        </div>
-      )}
-
       {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
-      <Look side={roomy && !paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length}>
+      {!phone && <h1 className="sr-only">{headerTitle}</h1>}
+      <Look side={!paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length}>
         <div className="hm-cols" {...handlers}>
-          <section className="companion-talk-stage hm-talk" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !listFirst && !lost.others.length) || undefined}
+          <section className="companion-talk-stage hm-talk" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !lost.others.length) || undefined}
             data-has-banner={!!replyID || (phone && diffTabOpen) || undefined} data-has-views={(phone && diffTabOpen) || undefined}>
-            {/* 窄的时候先看清单，要说的话写在下面，说了就另开一条。 */}
-            {listFirst ? <div className="flex min-h-0 flex-1 flex-col bg-[var(--surface)]">{rail({ isPage: true })}</div> : <TalkTop
+            <TalkTop
               key={activeId ?? NEW}
               title={headerTitle}
               thread={detailQ.data?.thread}
@@ -410,8 +378,7 @@ export function ChatPage() {
                 setMainTab(to);
               }}
               waits={asked.length > 0}
-              onList={wide ? undefined : () => setMobileRailOpen(true)}
-              onNew={wide || !activeId ? undefined : handleNewChat}
+              onNew={phone && (activeId || lost.others.length) ? handleNewChat : undefined}
               onSources={() => {
                 setPaneFilePath(undefined);
                 setPaneTab("sources");
@@ -420,7 +387,7 @@ export function ChatPage() {
               }}
               onTerminal={sess && !isDetached ? () => detachMut.mutate(activeId!) : undefined}
               moving={detachMut.isPending}
-            />}
+            />
 
             {mainTab === "diff" && diffTabOpen ? (
               <WorktreeDrawer
@@ -480,7 +447,7 @@ export function ChatPage() {
                     )}
                     {saying}
                   </Talk>
-                ) : !listFirst && (
+                ) : (
                   <Bare handle={talk} none={!lost.others.length && !here.length}>
                     {!activeId ? !lost.others.length && (
                       <div className="hm-blank" data-blank>
@@ -540,7 +507,6 @@ export function ChatPage() {
                     }
                     above={
                       <>
-                        {listFirst && <div className="hm-pend">{saying}</div>}
                         {phone && <Strip work={work} open={panel} onOpen={setPanel} />}
                         {turnPerm && currentPerm && <p role="status" data-turn-perm className="hm-note">{t`这一轮是「${tierName(turnPerm)}」，这条对话是「${tierName(currentPerm)}」`}</p>}
                         {permissionActual && <p role="status" data-perm-note className="hm-note hm-warn">{permissionActual.note}</p>}
@@ -593,9 +559,6 @@ export function ChatPage() {
 }
 
 const NO_WORDS: string[] = [];
-/** 接着写，光标放进输入框。 */
-const write = () => document.querySelector<HTMLTextAreaElement>(".composer-editor")?.focus();
-
 /** 还没有内容的一条：新开的、没读到的、正在读的。刚说的那句也排在这里。 */
 function Bare({ none, handle, children }: { none: boolean; handle: Ref<TalkHandle>; children: ReactNode }) {
   const place = usePlace(() => {}, useRef({ follow: true, places: [] }).current);

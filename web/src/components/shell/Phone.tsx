@@ -54,10 +54,7 @@ export function Phone({ owner, unread }: { /** 有几件在等他，几条对话
           </nav>
         </div>
       </div>
-      <Sheet open={open === "talks"} onClose={close} anchor={talks} title={t`对话`} role="dialog" bare className="hm-chats"><Talks owner={owner} onLeave={close} onNew={() => {
-        close();
-        navigate(TALKS);
-      }} /></Sheet>
+      <Sheet open={open === "talks"} onClose={close} anchor={talks} title={t`对话`} role="dialog" bare className="hm-chats"><Talks owner={owner} onLeave={close} /></Sheet>
       <Menu open={open === "more"} onClose={close} anchor={last} title={t`更多`}>
         {more.map((path) => <Item key={path} icon={pageOf(path).icon} name={pageOf(path).name} sub={path === WORK && owner > 0 && t`等你 ${owner} 件`} aria-current={path === here ? "page" : undefined} onPick={() => go(path)} />)}
         <Line />
@@ -76,10 +73,10 @@ export function Phone({ owner, unread }: { /** 有几件在等他，几条对话
 const Face = ({ icon, name, children }: { icon: IconName; name: string; children?: ReactNode }) => <><span className="mob-btab-ic"><Icon name={icon} />{children}</span><span>{name}</span></>;
 
 /** 抽屉里的那棵树，和左栏是同一棵。拉开了才读。 */
-function Talks({ owner, onLeave, onNew }: { owner: number; onLeave: () => void; onNew: () => void }) {
+function Talks({ owner, onLeave }: { owner: number; onLeave: () => void }) {
   const [pathname] = useLocation();
   const list = useTalks();
   // 点开一条、去别的页、在一个项目里开头、只看一件事，都收起来。换颜色、收放、分组还留着。
   const leaves = (e: MouseEvent) => (e.target as Element).closest("a[href], [data-begin], [data-only-this]") && onLeave();
-  return <div className="hm-sb-sheet" onClick={leaves}><div className="sbb" data-tree="rails"><Tree {...list} owner={owner} current={threadAt(pathname)} onNew={onNew} first={30} /></div></div>;
+  return <div className="hm-sb-sheet" onClick={leaves}><Tree list={list} owner={owner} current={threadAt(pathname)} onNew={onLeave} first={30} /></div>;
 }

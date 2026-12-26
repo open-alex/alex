@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { Archive, ArchiveRestore } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useLocation } from "wouter";
 import { api, type Regrouped, type ThreadInfo, type Topic } from "@/api/client";
@@ -9,6 +10,7 @@ import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { usePhone } from "@/components/look/Look";
 import { Head, Item, Line, Menu, Note, Seek } from "@/components/look/Menu";
+import { toast } from "@/components/shell/Toast";
 import { onlyPath, useOnly } from "./only";
 import { lastOf, takeBack, useRegroup } from "./useRegroup";
 
@@ -19,11 +21,20 @@ type Frame = Pick<Parameters<typeof Menu>[0], "open" | "onClose" | "anchor">;
 /** 从它开出来的也跟着走了，说一声几条。 */
 const along = (words: string, { moved }: Regrouped) => (moved.length > 1 ? t`${words}，连同从它开出来的 ${moved.length - 1} 条` : words);
 
-/** 一条对话归到哪件事，和这件事自己能怎么办。从哪一行点开的，都是这一张。 */
-export function TopicMenu({ thread, topic, onDone, ...frame }: Frame & {
+/** 归档，或者取回来。说一声，旁边就能反悔。 */
+async function putAway(qc: QueryClient, thread: { id: string; title: string }, archived: boolean, undo = true) {
+  await api.changeThread(thread.id, { archived });
+  toast(archived ? t`归档了《${thread.title}》` : t`取回了《${thread.title}》`, undo ? { act: { name: t`撤回`, run: () => putAway(qc, thread, !archived, false).catch((e: Error) => toast(e.message, { bad: true })) } } : {});
+  for (const key of ["threads", "thread", "progress"]) void qc.invalidateQueries({ queryKey: [key] });
+}
+
+/** 一条对话能怎么办，归到哪件事，和这件事自己能怎么办。从哪一行点开的，都是这一张。 */
+export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
   /** 是哪条对话。只说一件事的时候没有。 */
   thread?: { id: string; title: string };
   topic?: Topic;
+  /** 说的是这条对话自己，也能改名、复制编号。知道它归档了没有，才能归档、取回。时间线上一句话的旁边没有。 */
+  own?: { archived?: boolean; handover?: boolean };
   /** 改成了，现在在哪件里。 */
   onDone?: (topic?: Topic) => void;
 }) {
@@ -31,21 +42,24 @@ export function TopicMenu({ thread, topic, onDone, ...frame }: Frame & {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
   const only = useOnly();
-  const [step, setStep] = useState<"" | "file" | "merge" | "name">("");
+  const [step, setStep] = useState<"" | "file" | "merge" | "name" | "title">("");
   const regroup = useRegroup((at) => {
     onClose();
     onDone?.(at);
   });
-  const { reset } = regroup;
+  const change = useMutation({ mutationFn: (act: () => Promise<unknown>) => act(), onSuccess: onClose });
+  const { reset } = regroup, { reset: again } = change;
   useLayoutEffect(() => {
     if (!open) return;
     setStep("");
     reset();
-  }, [open, reset]);
-  const { isPending: busy, error } = regroup;
+    again();
+  }, [open, reset, again]);
+  const busy = regroup.isPending || change.isPending, error = regroup.error ?? change.error;
   const wrong = error && <p role="alert" className="hm-note hm-bad">{error.message}</p>;
 
-  if (step === "name" && topic) return <Rename key={step} {...frame} topic={topic} />;
+  if (step === "name" && topic) return <Rename key={step} {...frame} title={t`给这件事改名`} label={t`名字`} id={topic.id} was={topic.title} />;
+  if (step === "title" && thread) return <Rename key={step} {...frame} title={t`给这条对话改名`} label={t`对话名字`} id={thread.id} was={thread.title} />;
   if (step === "merge" && topic)
     return (
       <Pick key={step} {...frame} title={t`和哪件合成一件`} note={t`《${topic.title}》整件并过去，以后用选中那件的名字。`} busy={busy} wrong={wrong} not={(th) => th.topic?.id === topic.id}
@@ -59,6 +73,15 @@ export function TopicMenu({ thread, topic, onDone, ...frame }: Frame & {
   const was = lastOf(thread?.id, topic?.id);
   return (
     <Menu key="acts" {...frame} title={thread?.title ?? topic?.title ?? ""}>
+      {thread && own && <Item icon="edit" name={t`改名…`} disabled={busy} onPick={() => setStep("title")} />}
+      {thread && own?.archived !== undefined && <Item icon={own.archived ? <ArchiveRestore className="i sm" aria-hidden="true" /> : <Archive className="i sm" aria-hidden="true" />} name={own.archived ? t`取回` : t`归档`} disabled={busy} onPick={() => change.mutate(() => putAway(qc, thread, !own.archived))} />}
+      {thread && own && <Item icon="copy" name={t`复制对话 ID`} onPick={() => change.mutate(() => navigator.clipboard.writeText(thread.id).then(() => toast(t`已复制 ID`)))} />}
+      {thread && own?.handover && <Item icon="term" name={t`终端接管`} disabled={busy} onPick={() => change.mutate(async () => {
+        await api.detachThread(thread.id, "owner took over CLI from Web ADE");
+        for (const key of ["threads", "thread", "status"]) void qc.invalidateQueries({ queryKey: [key] });
+        navigate("/c/" + thread.id);
+      })} />}
+      {thread && own && <Line />}
       {thread && <Item icon="suites" name={t`归到哪件事…`} disabled={busy} onPick={() => setStep("file")} />}
       {thread && topic && <Item icon="branch" name={t`不是一件事`} sub={t`从《${topic.title}》里拿出来`} disabled={busy} onPick={() => regroup.mutate({ act: () => api.splitThread(thread.id), did: (res) => along(t`从《${topic.title}》里拿出来了`, res) })} />}
       {thread && topic && <Line />}
@@ -102,25 +125,26 @@ function Pick({ title, note, busy, wrong, not, onPick, ...frame }: Frame & { tit
   );
 }
 
-function Rename({ topic, ...frame }: Frame & { topic: Topic }) {
+/** label 是那一格叫什么，was 是现在的名字。 */
+function Rename({ title, label, id, was, ...frame }: Frame & { title: string; label: string; id: string; was: string }) {
   const qc = useQueryClient();
-  const [name, setName] = useState(topic.title);
+  const [name, setName] = useState(was);
   const rename = useMutation({
-    mutationFn: () => api.changeThread(topic.id, { title: name.trim() }),
+    mutationFn: () => api.changeThread(id, { title: name.trim() }),
     onSuccess: () => {
       frame.onClose();
-      for (const key of ["threads", "timeline", "thread"]) void qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ["threads", "timeline", "thread", "progress"]) void qc.invalidateQueries({ queryKey: [key] });
     },
   });
-  const can = !!name.trim() && name.trim() !== topic.title && !rename.isPending;
+  const can = !!name.trim() && name.trim() !== was && !rename.isPending;
   return (
-    <Menu {...frame} role="dialog" title={t`给这件事改名`} wide>
+    <Menu {...frame} role="dialog" title={title} wide>
       <form onSubmit={(e) => {
         e.preventDefault();
         if (can) rename.mutate();
       }}>
         <div className="input-wrap hm-seek">
-          <input data-first aria-label={t`名字`} value={name} maxLength={120} onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} />
+          <input data-first aria-label={label} value={name} maxLength={200} onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} />
           <button type="submit" className="btn xs primary" disabled={!can}>{t`改名`}</button>
         </div>
       </form>

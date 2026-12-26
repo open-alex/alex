@@ -1,4 +1,5 @@
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { bar } from "./fixture.js";
 
 // 左栏和标签的那份样例，和定稿的原型是同一批编出来的对话：四个项目、十条对话、两件等他、一件在做。
 export const NOW = "2026-12-23T09:12:00";
@@ -66,4 +67,36 @@ export async function frames(page, selector, what, act, rate = 0.2) {
   await clock.detach();
   await test.info().attach("frames.json", { body: JSON.stringify(seen), contentType: "application/json" });
   return seen;
+}
+
+/** 对话的清单只有一份：桌面是左栏里那棵树，手机从底栏的「对话」拉出来。 */
+export const tree = (page) => page.getByRole("tree", { name: "对话", exact: true });
+/** 清单里的一条，照它念出来的名字找。 */
+export const talk = (page, name) => tree(page).getByRole("treeitem", { name });
+/** 清单里的一组：g 是分组的记号，比如 "s:wait"。 */
+export const inGroup = (page, g) => page.locator("#hm-threads .sb-ws-group").filter({ has: page.locator(`[data-node="${g}"]`) });
+export async function openTree(page) {
+  if (page.viewportSize().width >= 768) return;
+  await expect(page.locator(".mob-bnav")).toBeVisible(); // 刚变窄的那一下，左栏还没有收走
+  if (await tree(page).isVisible()) return;
+  await bar(page).getByRole("button", { name: "对话", exact: true }).click();
+  await still(page);
+}
+/** 在清单里找。 */
+export async function seek(page, words) {
+  const field = page.getByLabel("搜索对话");
+  if (!(await field.isVisible())) await page.getByRole("button", { name: "在对话里找", exact: true }).click();
+  await field.fill(words);
+}
+/** 怎么分组、只看哪台设备、看群里的还是归档的，都在这一张选单里。 */
+export async function arrange(page, name) {
+  await page.getByRole("button", { name: /^分组 ·/ }).click();
+  await page.getByRole("menuitemradio", { name, exact: true }).click();
+  await expect(page.getByRole("menuitemradio")).toHaveCount(0);
+}
+/** 这一条自己的选单：桌面指过去才有那个按钮，手机一直在。 */
+export async function act(page, row, name) {
+  if (page.viewportSize().width >= 768) await row.hover();
+  await row.locator("[data-ask]").click();
+  await page.getByRole("menuitem", { name }).click();
 }

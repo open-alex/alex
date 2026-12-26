@@ -112,7 +112,8 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       expect(await gap(page), "图画出来以后").toBeLessThanOrEqual(2);
       job.writes("第 41 条已经理好。\n\n");
       await expect(doing(page).getByText("第 41 条已经理好。")).toBeInViewport({ ratio: 1 });
-      const tall = () => page.locator(".companion-composer-dock").evaluate((el) => el.offsetHeight);
+      // 手机上写的时候底栏收走，只量输入框自己。
+      const tall = () => page.locator(".companion-composer-dock .composer").evaluate((el) => el.offsetHeight);
       const before = await tall();
       await unfold(page);
       if (width === 390) await expect.poll(tall, "手机上点一下就摊开").toBeGreaterThan(before);
@@ -168,13 +169,9 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       const device = await laptop(request, site);
       await page.goto("/c");
       const blank = page.getByRole("heading", { name: "想推进什么任务？" });
-      if (width === 390) {
-        await expect(page.getByText("暂无对话记录"), "手机先看清单，写的框就在下面").toBeVisible();
-        await expect(box(page)).toBeInViewport({ ratio: 1 });
-      } else {
-        await expect(blank).toBeInViewport({ ratio: 1 });
-        await expect(page.getByText("直接提问、粘贴截图或拖入文件即可开始")).toBeInViewport({ ratio: 1 });
-      }
+      await expect(blank).toBeInViewport({ ratio: 1 });
+      await expect(page.getByText("直接提问、粘贴截图或拖入文件即可开始")).toBeInViewport({ ratio: 1 });
+      await expect(box(page), "写的框就在下面").toBeInViewport({ ratio: 1 });
       await capture(page, "blank");
       await say(page, "整理值班手册");
       await expect(said(page, "整理值班手册")).toBeVisible();

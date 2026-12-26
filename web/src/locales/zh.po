@@ -1312,6 +1312,10 @@ msgstr "不做「{0}」"
 msgid "不允许"
 msgstr "不允许"
 
+#: src/components/shell/Tree.tsx
+msgid "不再只看「{name}」"
+msgstr "不再只看「{name}」"
+
 #: src/lib/workStatus.ts
 msgid "不到 1 分钟"
 msgstr "不到 1 分钟"
@@ -1676,9 +1680,9 @@ msgid "仅飞书本人私聊"
 msgstr "仅飞书本人私聊"
 
 #: src/components/approvals/ApprovalContent.tsx
-#: src/components/chat/chatUtils.ts
 #: src/components/home/Stream.tsx
 #: src/components/models/modelUtils.ts
+#: src/components/shell/twigs.ts
 #: src/pages/Groups.tsx
 msgid "今天"
 msgstr "今天"
@@ -2564,7 +2568,7 @@ msgstr "全部来源"
 msgid "全部状态"
 msgstr "全部状态"
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/shell/Tree.tsx
 #: src/pages/CapabilityList.tsx
 msgid "全部设备"
 msgstr "全部设备"
@@ -2708,10 +2712,6 @@ msgstr "关闭右侧面板"
 msgid "关闭后可限定此候选仅在勾选的设备上执行。"
 msgstr "关闭后可限定此候选仅在勾选的设备上执行。"
 
-#: src/components/chat/ThreadListRail.tsx
-msgid "关闭对话列表"
-msgstr "关闭对话列表"
-
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/TierSheet.tsx
@@ -2843,7 +2843,7 @@ msgstr "最近 24 小时暂无用量记录。"
 msgid "最近 24 小时还没有事情完成"
 msgstr "最近 24 小时还没有事情完成"
 
-#: src/components/chat/chatUtils.ts
+#: src/components/shell/twigs.ts
 msgid "最近 7 天"
 msgstr "最近 7 天"
 
@@ -2976,7 +2976,6 @@ msgstr "切换筛选条件查看其他状态的设备。"
 msgid "列出项目"
 msgstr "列出项目"
 
-#: src/components/chat/chatUtils.ts
 #: src/components/chat/Composer.tsx
 #: src/components/models/modelUtils.ts
 #: src/components/OwnerList.tsx
@@ -3422,9 +3421,14 @@ msgstr "发送测试消息"
 msgid "发送消息"
 msgstr "发送消息"
 
-#: src/components/chat/ThreadRow.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "取回"
 msgstr "取回"
+
+#. placeholder {0}: thread.title
+#: src/components/topics/TopicMenu.tsx
+msgid "取回了《{0}》"
+msgstr "取回了《{0}》"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/MissionActions.tsx
@@ -3535,6 +3539,10 @@ msgstr "只看《{0}》，一共 {1} 条对话"
 #: src/components/topics/TopicBar.tsx
 msgid "只看《{title}》"
 msgstr "只看《{title}》"
+
+#: src/components/shell/Tree.tsx
+msgid "只看一台设备"
+msgstr "只看一台设备"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "只看你和编程工具的对话在哪些目录里进行，不读内容。默认只列已授权目录里的仓库。"
@@ -4074,6 +4082,10 @@ msgstr "在哪些群里回答"
 msgid "在哪台设备上"
 msgstr "在哪台设备上"
 
+#: src/components/shell/Tree.tsx
+msgid "在对话里找"
+msgstr "在对话里找"
+
 #: src/pages/AutomationsPage.tsx
 msgid "在对话里说一声就行，比如「提醒我明天早上 9 点交周报」，也可以在这里新建。"
 msgstr "在对话里说一声就行，比如「提醒我明天早上 9 点交周报」，也可以在这里新建。"
@@ -4233,7 +4245,7 @@ msgstr "复制命令与输出"
 msgid "复制回复内容"
 msgstr "复制回复内容"
 
-#: src/components/chat/ThreadRow.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "复制对话 ID"
 msgstr "复制对话 ID"
 
@@ -4442,7 +4454,6 @@ msgid "对方的账号和填着的 <0>{0}</0> 对不上。换过机器人或接�
 msgstr "对方的账号和填着的 <0>{0}</0> 对不上。换过机器人或接法以后，你的账号编号也会变。"
 
 #: src/components/chat/TalkTop.tsx
-#: src/components/chat/ThreadListRail.tsx
 #: src/components/OwnerList.tsx
 #: src/components/shell/pages.ts
 #: src/components/shell/Phone.tsx
@@ -4458,21 +4469,13 @@ msgstr "对话"
 msgid "对话加载失败，请检查链接或重试。"
 msgstr "对话加载失败，请检查链接或重试。"
 
-#: src/components/chat/ThreadRow.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "对话名字"
 msgstr "对话名字"
-
-#: src/components/chat/ThreadRow.tsx
-msgid "对话操作"
-msgstr "对话操作"
 
 #: src/pages/AppearanceCard.tsx
 msgid "对话正文"
 msgstr "对话正文"
-
-#: src/components/chat/ThreadListRail.tsx
-msgid "对话没读到"
-msgstr "对话没读到"
 
 #: src/components/home/Stream.tsx
 msgid "对话记录"
@@ -4677,8 +4680,6 @@ msgstr "左侧栏 (⌘B)"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/LiveExecutionTimeline.tsx
-#: src/components/chat/threadActivity.ts
-#: src/components/chat/ThreadRow.tsx
 #: src/lib/workStatus.ts
 #: src/shell/CommandPalette.tsx
 msgid "已中断"
@@ -4865,7 +4866,7 @@ msgstr "已回复"
 msgid "已复制"
 msgstr "已复制"
 
-#: src/components/chat/ThreadRow.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "已复制 ID"
 msgstr "已复制 ID"
 
@@ -4928,7 +4929,7 @@ msgstr "已开启"
 msgid "已开启自动导入，只添加此后新发现的仓库。"
 msgstr "已开启自动导入，只添加此后新发现的仓库。"
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/shell/Tree.tsx
 #: src/lib/workStatus.ts
 msgid "已归档"
 msgstr "已归档"
@@ -5200,10 +5201,6 @@ msgstr "已绑定档案"
 msgid "已绑定私聊"
 msgstr "已绑定私聊"
 
-#: src/components/chat/threadActivity.ts
-msgid "已结束"
-msgstr "已结束"
-
 #. placeholder {0}: ended.length
 #: src/components/WaitContext.tsx
 msgid "已结束的等待 · {0}"
@@ -5290,6 +5287,10 @@ msgstr "希望完成什么？"
 #: src/pages/SettingsPage.tsx
 msgid "常用工具"
 msgstr "常用工具"
+
+#: src/components/shell/Tree.tsx
+msgid "平常不在这里的"
+msgstr "平常不在这里的"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "应用"
@@ -5409,12 +5410,17 @@ msgstr "归到哪件事"
 msgid "归到哪件事…"
 msgstr "归到哪件事…"
 
-#: src/components/chat/ThreadRow.tsx
 #: src/components/shell/pages.ts
+#: src/components/topics/TopicMenu.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "归档"
 msgstr "归档"
+
+#. placeholder {0}: thread.title
+#: src/components/topics/TopicMenu.tsx
+msgid "归档了《{0}》"
+msgstr "归档了《{0}》"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "归档新完成事项"
@@ -5533,7 +5539,6 @@ msgid "待命"
 msgstr "待命"
 
 #: src/components/chat/chatUtils.ts
-#: src/components/chat/ThreadRow.tsx
 #: src/pages/NodeDetailPage.tsx
 msgid "待审批"
 msgstr "待审批"
@@ -5819,10 +5824,6 @@ msgstr "打开完整搜索目录"
 #: src/pages/ProgressPage.tsx
 msgid "打开对话"
 msgstr "打开对话"
-
-#: src/components/chat/TalkTop.tsx
-msgid "打开对话列表"
-msgstr "打开对话列表"
 
 #: src/components/shell/TabStrip.tsx
 msgid "打开左侧栏"
@@ -6208,7 +6209,12 @@ msgstr "按执行器、模型或设备查看总用量及输入缓存命中率"
 msgid "按执行器堆叠展示（{rangeLabel}）：总输入与输出 Token，输入已含缓存读取"
 msgstr "按执行器堆叠展示（{rangeLabel}）：总输入与输出 Token，输入已含缓存读取"
 
+#: src/components/shell/Tree.tsx
+msgid "按时间"
+msgstr "按时间"
+
 #: src/components/home/MoveMenu.tsx
+#: src/components/shell/Tree.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "按标题或说过的话找"
 msgstr "按标题或说过的话找"
@@ -6221,7 +6227,6 @@ msgstr "按档位里排好的顺序"
 msgid "按模型"
 msgstr "按模型"
 
-#: src/components/chat/ThreadListRail.tsx
 #: src/components/shell/Tree.tsx
 msgid "按状态"
 msgstr "按状态"
@@ -6230,9 +6235,9 @@ msgstr "按状态"
 msgid "按状态筛选"
 msgstr "按状态筛选"
 
-#: src/components/chat/ThreadListRail.tsx
-msgid "按目录分组"
-msgstr "按目录分组"
+#: src/components/shell/Tree.tsx
+msgid "按目录"
+msgstr "按目录"
 
 #: src/pages/RepositoriesPage.tsx
 #: src/pages/RepositoryImport.tsx
@@ -6530,13 +6535,9 @@ msgstr "搜索名称或设备"
 msgid "搜索完整模型目录"
 msgstr "搜索完整模型目录"
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/shell/Tree.tsx
 msgid "搜索对话"
 msgstr "搜索对话"
-
-#: src/components/chat/ThreadListRail.tsx
-msgid "搜索对话…"
-msgstr "搜索对话…"
 
 #: src/components/models/TierSheet.tsx
 msgid "搜索探测到的模型或输入自定义模型 ID…"
@@ -6566,6 +6567,7 @@ msgstr "搜索知识库"
 msgid "搜索飞书消息"
 msgstr "搜索飞书消息"
 
+#: src/components/topics/TopicMenu.tsx
 #: src/components/topics/useRegroup.ts
 msgid "撤回"
 msgstr "撤回"
@@ -6740,10 +6742,13 @@ msgstr "改动记录"
 msgid "改动还没保存"
 msgstr "改动还没保存"
 
-#: src/components/chat/ThreadRow.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "改名"
 msgstr "改名"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "改名…"
+msgstr "改名…"
 
 #: src/pages/KnowledgePage.tsx
 msgid "改回私密"
@@ -6886,7 +6891,6 @@ msgstr "断开并删除"
 msgid "新发起对话未指定档位时默认使用此配置。"
 msgstr "新发起对话未指定档位时默认使用此配置。"
 
-#: src/components/shell/Tree.tsx
 #: src/pages/ChatPage.tsx
 msgid "新对话"
 msgstr "新对话"
@@ -6934,8 +6938,7 @@ msgstr "新建定时任务"
 
 #: src/components/chat/BrokenOff.tsx
 #: src/components/chat/TalkTop.tsx
-#: src/components/chat/ThreadListRail.tsx
-#: src/components/chat/ThreadRow.tsx
+#: src/components/shell/Tree.tsx
 msgid "新建对话"
 msgstr "新建对话"
 
@@ -7051,7 +7054,6 @@ msgid "时间单位"
 msgstr "时间单位"
 
 #: src/components/chat/MarkdownMessage.tsx
-#: src/components/chat/ThreadListRail.tsx
 msgid "时间线"
 msgstr "时间线"
 
@@ -7060,7 +7062,6 @@ msgstr "时间线"
 msgid "明天"
 msgstr "明天"
 
-#: src/components/chat/chatUtils.ts
 #: src/components/home/Stream.tsx
 #: src/components/models/modelUtils.ts
 #: src/components/shell/twigs.ts
@@ -7102,10 +7103,6 @@ msgstr "暂无可用执行器翻译数据。"
 #: src/pages/repositoryTree.ts
 msgid "暂无可用设备"
 msgstr "暂无可用设备"
-
-#: src/components/chat/ThreadListRail.tsx
-msgid "暂无对话记录"
-msgstr "暂无对话记录"
 
 #: src/components/chat/ToolRunSummaryBar.tsx
 msgid "暂无工具调用明细。"
@@ -7182,7 +7179,6 @@ msgstr "更新扩展"
 msgid "更早的 {rest} 条"
 msgstr "更早的 {rest} 条"
 
-#: src/components/chat/ThreadListRail.tsx
 #: src/pages/MissionsPage.tsx
 msgid "更早的没读到"
 msgstr "更早的没读到"
@@ -7300,10 +7296,6 @@ msgstr "有未保存的更改。启用后，总台和对话会用你的称呼、
 #: src/pages/InstructionCard.tsx
 msgid "有未发布的更改"
 msgstr "有未发布的更改"
-
-#: src/components/chat/ThreadRow.tsx
-msgid "有没看过的消息"
-msgstr "有没看过的消息"
 
 #: src/pages/TransitionCard.tsx
 msgid "有独立工作区授权的设备使用受管环境。个人全局指令、技能和 MCP 不再按目录继承。未授权设备请先核对执行环境。"
@@ -7436,12 +7428,9 @@ msgid "未绑定档案"
 msgstr "未绑定档案"
 
 #: src/components/chat/Composer.tsx
+#: src/components/shell/twigs.ts
 msgid "未绑定目录"
 msgstr "未绑定目录"
-
-#: src/components/chat/ThreadListRail.tsx
-msgid "未绑定目录（总台/问答）"
-msgstr "未绑定目录（总台/问答）"
 
 #: src/pages/KnowledgePage.tsx
 msgid "未记录来源"
@@ -7932,7 +7921,6 @@ msgstr "正在使用"
 msgid "正在保存…"
 msgstr "正在保存…"
 
-#: src/components/chat/threadActivity.ts
 #: src/components/home/Side.tsx
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
@@ -8395,8 +8383,8 @@ msgstr "没有匹配的仓库"
 msgid "没有匹配的子目录"
 msgstr "没有匹配的子目录"
 
-#: src/components/chat/ThreadListRail.tsx
 #: src/components/home/MoveMenu.tsx
+#: src/components/shell/Tree.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "没有匹配的对话"
 msgstr "没有匹配的对话"
@@ -8442,7 +8430,7 @@ msgstr "没有完成。"
 msgid "没有对得上的"
 msgstr "没有对得上的"
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/shell/Tree.tsx
 msgid "没有归档的对话"
 msgstr "没有归档的对话"
 
@@ -8589,6 +8577,10 @@ msgstr "没读到群列表：{0}"
 msgid "没跑成：{0}"
 msgstr "没跑成：{0}"
 
+#: src/components/shell/twigs.ts
+msgid "没连上"
+msgstr "没连上"
+
 #: src/components/Unheard.tsx
 msgid "没送到：{why}"
 msgstr "没送到：{why}"
@@ -8720,8 +8712,8 @@ msgid "清除仓库清单并停止定时更新？现有项目和本地仓库不�
 msgstr "清除仓库清单并停止定时更新？现有项目和本地仓库不受影响。"
 
 #: src/components/chat/Composer.tsx
-#: src/components/chat/ThreadListRail.tsx
 #: src/components/look/Menu.tsx
+#: src/components/shell/Tree.tsx
 msgid "清除搜索"
 msgstr "清除搜索"
 
@@ -9159,10 +9151,6 @@ msgstr "知识库与回收区"
 msgid "知识目录"
 msgstr "知识目录"
 
-#: src/components/chat/ThreadListRail.tsx
-msgid "知道了"
-msgstr "知道了"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "确认丢掉"
 msgstr "确认丢掉"
@@ -9384,7 +9372,6 @@ msgstr "等了 {0}"
 msgid "等什么"
 msgstr "等什么"
 
-#: src/components/chat/threadActivity.ts
 #: src/components/home/Side.tsx
 #: src/components/shell/pages.ts
 #: src/components/shell/twigs.ts
@@ -9522,7 +9509,6 @@ msgstr "等待首次检查"
 msgid "等我"
 msgstr "等我"
 
-#: src/components/chat/threadActivity.ts
 #: src/components/shell/pages.ts
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
@@ -9663,7 +9649,7 @@ msgstr "累计使用与缓存命中"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/TalkTop.tsx
-#: src/components/chat/ThreadRow.tsx
+#: src/components/topics/TopicMenu.tsx
 #: src/lib/workStatus.ts
 msgid "终端接管"
 msgstr "终端接管"
@@ -9707,6 +9693,10 @@ msgstr "给这件事改名"
 #: src/components/topics/TopicMenu.tsx
 msgid "给这件事改名…"
 msgstr "给这件事改名…"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "给这条对话改名"
+msgstr "给这条对话改名"
 
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "统一权限 × 推理强度翻译矩阵"
@@ -9829,7 +9819,7 @@ msgid "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语�
 msgstr "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语言不受影响。"
 
 #. placeholder {0}: group.name
-#: src/components/chat/ThreadRow.tsx
+#: src/components/shell/twigs.ts
 msgid "群「{0}」"
 msgstr "群「{0}」"
 
@@ -9841,7 +9831,7 @@ msgstr "群聊与私聊里展示的名称，之后可在开放平台修改。"
 msgid "群聊和外人始终只读。限定了目录的设备不能用「完全放开」；Codex 在那里要出目录时，「询问」来问你，「自动」由它自己审。"
 msgstr "群聊和外人始终只读。限定了目录的设备不能用「完全放开」；Codex 在那里要出目录时，「询问」来问你，「自动」由它自己审。"
 
-#: src/components/chat/ThreadRow.tsx
+#: src/components/shell/twigs.ts
 msgid "群里"
 msgstr "群里"
 
@@ -9853,7 +9843,7 @@ msgstr "群里 @ 它时带上最近几条消息"
 msgid "群里照这些技能写的做法回答，附带的文件用不上。"
 msgstr "群里照这些技能写的做法回答，附带的文件用不上。"
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/shell/Tree.tsx
 msgid "群里的"
 msgstr "群里的"
 
@@ -9861,7 +9851,7 @@ msgstr "群里的"
 msgid "群里的同事问到时，Alex 可以拿这一条回答。"
 msgstr "群里的同事问到时，Alex 可以拿这一条回答。"
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/shell/Tree.tsx
 msgid "群里还没有人问过"
 msgstr "群里还没有人问过"
 
@@ -10293,8 +10283,8 @@ msgstr "说话方式用谁的"
 msgid "说说做过哪些事"
 msgstr "说说做过哪些事"
 
-#: src/components/chat/ThreadListRail.tsx
 #: src/components/home/MoveMenu.tsx
+#: src/components/shell/Tree.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "说过的话现在搜不了，只按标题找了"
 msgstr "说过的话现在搜不了，只按标题找了"
@@ -10629,7 +10619,6 @@ msgid "运行"
 msgstr "运行"
 
 #: src/components/chat/chatUtils.ts
-#: src/components/chat/ThreadRow.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -11114,7 +11103,6 @@ msgstr "进程返回 · {0}"
 msgid "进行与等待"
 msgstr "进行与等待"
 
-#: src/components/chat/ThreadListRail.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 msgid "进行中"
@@ -11485,8 +11473,8 @@ msgstr "重绑"
 msgid "重置"
 msgstr "重置"
 
-#: src/components/chat/ThreadListRail.tsx
 #: src/components/home/AnswerRow.tsx
+#: src/components/shell/Tree.tsx
 #: src/components/telemetry/BudgetCard.tsx
 #: src/components/telemetry/OpsCards.tsx
 #: src/components/Unread.tsx
@@ -11855,7 +11843,6 @@ msgstr "默认模型"
 msgid "默认派发策略"
 msgstr "默认派发策略"
 
-#: src/components/chat/ThreadRow.tsx
 #: src/components/shell/twigs.ts
 msgid "默认设备"
 msgstr "默认设备"

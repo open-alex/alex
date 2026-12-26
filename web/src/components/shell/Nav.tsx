@@ -85,7 +85,7 @@ export function Nav({ at, owner, unread }: { at: Page; owner: number; unread: nu
   const step = (by: -1 | 1) => moved(kept, menu.path, by);
   return (
     <>
-    <Slides of={list.join() + !!dragging} ms={260} find={() => [...slots(box.current!), ...[box.current!.querySelector<HTMLElement>(".hm-nav-set"), document.querySelector<HTMLElement>(".look .sb > .sbb")].flatMap((el, i) => (el ? [["below " + i, el] as const] : []))]}>
+    <Slides of={list.join() + !!dragging} ms={260} find={() => [...slots(box.current!), ...[box.current!.querySelector<HTMLElement>(".hm-nav-set"), document.querySelector<HTMLElement>(".look .sb > .hm-tree-top"), document.querySelector<HTMLElement>(".look .sb > .sbb")].flatMap((el, i) => (el ? [["below " + i, el] as const] : []))]}>
       <nav ref={box} className="sb-top hm-nav" data-sorting={dragging ? "" : undefined} aria-label={t`页面`} onPointerDown={onPointerDown}>
         <div className="hm-nav-list" data-l="top">{order.map(line)}</div>
         <button type="button" className="act hm-nav-more" data-p={CUT} hidden={!more.length && !dragging} aria-expanded={open} aria-controls="hm-nav-rest" aria-current={!open && more.includes(here) ? "page" : undefined} onClick={turn}>

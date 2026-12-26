@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { arrange, inGroup } from "./sidebar.js";
 import { asks } from "./tools.js";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -96,7 +97,10 @@ test("说完就离开，回来时已经做完，要批准的那件还等着，�
   await expect(page.locator("[data-owner-receipt]")).toContainText("没完成的有 2 件");
   const at = page.url();
   // Wherever he goes meanwhile, it counts as going on.
-  if (page.viewportSize().width > 1000) await expect(page.locator("[data-thread-state=doing]")).toContainText("正在接着做没完成的");
+  if (page.viewportSize().width > 1000) {
+    await arrange(page, "按状态");
+    await expect(inGroup(page, "s:run").locator("[data-thread]").first()).toHaveAttribute("title", /正在接着做没完成的/);
+  }
   await page.goto("/progress");
   await expect(page.locator("[data-progress-lane=doing]")).toContainText("正在接着做没完成的");
   await expect(page.locator("main").getByText("没完成的都做掉，我去睡了")).toHaveCount(1); // and not as just done as well
