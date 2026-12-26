@@ -352,8 +352,8 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 				begins = startNotice(first)
 				prompt += "\n" + checkFirst(first)
 			}
-			if !wait.AnswerOnly && bringsBack(ctx, h, claimed.ThreadID) {
-				prompt += "\n[工作目录] 你在副本里做的改动，这一轮做完由 Alex 放进本人的目录，就和直接在那里改的一样，不用本人说「放回去」。以这条为准：答案里不要说还没有放回去，也不要让本人去放，说改了什么就行。"
+			if !wait.AnswerOnly && !wait.InCopy {
+				bringBack(ctx, h, claimed.ThreadID, wait.Entry)
 			}
 		}
 		if claimed.Reason != "" && !timed && (begins == "" || wait.Released) {

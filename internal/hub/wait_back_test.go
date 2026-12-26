@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -9,15 +10,27 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 )
 
+// goesBackItself is what the executor hears of its copy, else that he has to ask for it.
+const goesBackItself = "由 Alex 放进用户的目录"
+
 // inLine is a new conversation that is to begin once another one is done. That one is at
 // work in his directory, so this one has a copy.
-func (r *copyRig) inLine(first SendResult, prompt string) (SendResult, string) {
+func (r *copyRig) inLine(first SendResult, prompt string, more ...string) (SendResult, string) {
 	r.t.Helper()
-	res, req := r.say(prompt, nil)
+	body, wait := map[string]any{}, map[string]any{"action": "wait", "until": "conversation", "thread_id": first.ThreadID, "then": prompt}
+	for _, k := range more {
+		body[k], wait[k] = true, true
+	}
+	delete(body, "in_copy")
+	delete(wait, "write_intent")
+	res, req := r.say(prompt, body)
 	if req.CWD == r.repo {
 		r.t.Fatal("two at once in his directory")
 	}
-	asks(r.t, r.h, protocol.DispatchCommandParams{SessionID: res.SessionID}, map[string]any{"action": "wait", "until": "conversation", "thread_id": first.ThreadID, "then": prompt})
+	receipt := asks(r.t, r.h, protocol.DispatchCommandParams{SessionID: res.SessionID}, wait)["receipt"].(string)
+	if said := strings.Contains(receipt, "等你看过再放回你的目录"); said != (len(more) > 0) {
+		r.t.Fatalf("he reads %q", receipt)
+	}
 	return res, req.CWD
 }
 
@@ -60,8 +73,8 @@ func TestOneAfterAnotherNeedsNoWordOfHis(t *testing.T) {
 		name string
 	}{{top, "top"}, {sum, "sum"}} {
 		req := r.itsTurn(next.SendResult)
-		if !strings.Contains(req.UserPrompt, "不用本人说「放回去」") {
-			t.Fatalf("the executor hears %q", req.UserPrompt)
+		if !strings.Contains(req.LedgerBlock, goesBackItself) {
+			t.Fatalf("the executor hears %q", req.LedgerBlock)
 		}
 		r.put(req.CWD, next.name+".go", "package app\n\nfunc "+next.name+"() {}\n")
 		r.ends(next.SendResult)
@@ -157,11 +170,69 @@ func TestWhatWaitedInLineAndIsHisToSee(t *testing.T) {
 		if r.holds(r.repo, "top.go") {
 			t.Fatal("half of it is in his directory")
 		}
-		again, _ := r.say("先发一版", map[string]any{"thread_id": string(top.ThreadID)})
+		again, req := r.say("先发一版", map[string]any{"thread_id": string(top.ThreadID)})
+		if !strings.Contains(req.LedgerBlock, goesBackItself) {
+			t.Errorf("the executor hears %q", req.LedgerBlock)
+		}
 		r.ends(again)
 		r.comesTo(top, "等你", "没有推送（top.go）。等你确认是否做完。")
 		if _, there := leftInCopy(t.Context(), r.h, top.ThreadID); there {
 			t.Error("it is said to be in a copy still")
 		}
 	})
+	for why, how := range map[string]string{"他选了在副本里改": "write_intent", "他说先别放回": "in_copy"} {
+		t.Run(why, func(t *testing.T) {
+			t.Parallel()
+			r := calcRig(t)
+			del, _ := r.say("看看 del 命令怎么写", nil)
+			top, dir := r.inLine(del, "等 del 那条做完，再加 top 命令", how)
+			r.ends(top)
+			r.ends(del)
+			if req := r.itsTurn(top); !strings.Contains(req.LedgerBlock, "要放回去，用户说一声就行") {
+				t.Errorf("the executor hears %q", req.LedgerBlock)
+			}
+			r.put(dir, "top.go", "package app\n\nfunc top() {}\n")
+			r.ends(top)
+			waitForCondition(t, 30*time.Second, func() bool { return len(r.waits(top)) > 0 }, "it to be shown to him")
+			if r.holds(r.repo, "top.go") || !strings.Contains(r.waits(top)[0].Detail, "还没放回你的目录（top.go）") {
+				t.Errorf("he has not seen that: %+v", r.waits(top))
+			}
+		})
+	}
+}
+
+// He said it in Feishu. What comes back by itself he hears of there once it is committed.
+// What does not come back stops all that waits behind it, so he hears of that.
+func TestInFeishuHeHearsOnlyOfWhatDoesNotComeBack(t *testing.T) {
+	for _, clash := range []bool{false, true} {
+		t.Run(map[bool]string{false: "回得来", true: "回不来"}[clash], func(t *testing.T) {
+			t.Parallel()
+			r := calcRig(t)
+			del, _ := r.say("看看 del 命令怎么写", nil)
+			top, dir := r.inLine(del, "等 del 那条做完，再加 top 命令")
+			r.ends(top)
+			r.ends(del)
+			r.itsTurn(top)
+			w, _ := backWordOf(t.Context(), r.h, top.ThreadID)
+			if w.Entry = entryFeishu; w.keep(t.Context(), r.h, top.ThreadID) != nil || !w.Own {
+				t.Fatalf("setup: %+v", w)
+			}
+			r.put(dir, "calc.go", calc("top"))
+			want := 0
+			if clash {
+				r.put(r.repo, "calc.go", calc("mine"))
+				want = 1
+			}
+			r.ends(top)
+			waitForCondition(t, 30*time.Second, func() bool {
+				_, asked := backWordOf(t.Context(), r.h, top.ThreadID)
+				return asked == "" && r.h.AtRest(t.Context(), top.ThreadID) && r.lines(top, "放回去") > 0
+			}, "it to be dealt with")
+			rows, err := r.h.store.ListOutbox(t.Context(), "pending")
+			rows = slices.DeleteFunc(rows, func(o domain.OutboxEntry) bool { return !strings.Contains(o.PayloadJSON, `"back":true`) })
+			if err != nil || len(rows) != want {
+				t.Errorf("he hears of %d: %+v %v; %+v", len(rows), rows, err, messagesIn(t, r.h, top.ThreadID))
+			}
+		})
+	}
 }

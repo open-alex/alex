@@ -492,6 +492,7 @@ func ownerRequestTool() ToolPolicy {
 				"released":    map[string]any{"type": "boolean", "description": "Wait until that one is also deployed. Only for a mission or a conversation that has one."},
 				"then":        str("What to do afterwards or at that time, complete enough to be read alone: with the path or address, not \"the repository\". He is shown it as it is, so no tool names or notes to yourself. For a reminder only what to remind him of, 交周报, not 提醒我交周报."),
 				"answer_only": map[string]any{"type": "boolean", "description": "For wait: afterwards only tell him something or look and answer, change nothing."},
+				"in_copy":     map[string]any{"type": "boolean", "description": "For until=mission and conversation: he said that what is changed then stays out of his directory until he has seen it (先留在副本里, 别放回我的目录). Not for 做完先别提交: that goes to his directory and is only not committed."},
 				"what":        map[string]any{"type": "string", "enum": []string{"remind", "do"}, "description": "For schedule. remind: Alex says then to him, no work is done. do: then is carried out and he gets the result."},
 				"cron":        str("For a schedule that repeats: minute hour day month weekday (0-6, 0 is Sunday), or @every 2h."),
 				"today":       str("With at, for schedule: the date today, 2026-12-24."),

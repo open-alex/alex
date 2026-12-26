@@ -222,6 +222,7 @@ type ownerRequestArgs struct {
 	Released    bool             `json:"released"`
 	Then        string           `json:"then"`
 	AnswerOnly  bool             `json:"answer_only"`
+	InCopy      bool             `json:"in_copy"`
 	Times       int              `json:"times"`
 	Everything  bool             `json:"everything"`
 
@@ -668,7 +669,8 @@ func (c *ownerCall) moment() (time.Time, error) {
 }
 
 func (c *ownerCall) condition(ctx context.Context, p store.HostedProject, hosted bool) (waitRequest, error) {
-	q := waitRequest{Instruction: strings.TrimSpace(c.q.Then), AnswerOnly: c.q.AnswerOnly, Thread: c.th.ID, Permission: cmp.Or(c.tier, c.sess.PermissionMode), Proved: c.turn.Proved}
+	q := waitRequest{Instruction: strings.TrimSpace(c.q.Then), AnswerOnly: c.q.AnswerOnly, Thread: c.th.ID, Permission: cmp.Or(c.tier, c.sess.PermissionMode), Proved: c.turn.Proved,
+		InCopy: c.q.InCopy || choseCopy(ctx, c.h, c.th.ID), Entry: c.turn.Entry}
 	if q.Instruction == "" {
 		return q, say.Errorf("请用 then 写明条件满足后要做的事，要能单独看懂")
 	}
@@ -819,6 +821,8 @@ func (c *ownerCall) waiting(ctx context.Context, receipt string, q waitRequest) 
 	then := say.T("到时接着做：")
 	if q.AnswerOnly {
 		then = say.T("到时只查看和回答，不改文件：")
+	} else if q.InCopy && q.forWork() {
+		receipt += "\n\n" + say.T("改动会留在副本里，等你看过再放回你的目录。")
 	}
 	return store.OwnerRequest{Mission: c.th.MissionID, Wait: control.WaitID,
 		Receipt: say.T("%s\n\n%s%s\n\n调整或取消在%s。", receipt, then, inFull(q.Instruction), missionLink(c.th.MissionID))}, nil

@@ -63,7 +63,7 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 
 // noteBack puts on record what the owner has just had put back out of a copy. It lies
 // in his checkout now as if a turn had made it there, but he may want to look at it
-// first, or take it back. Not so with what is his directory's own, see bringsBack.
+// first, or take it back. Not so with what is his directory's own, see bringBack.
 func noteBack(ctx context.Context, h *Hub, sess domain.Session, w backWord) {
 	th, goal, project, ok := hostedFor(ctx, h, sess, append([]string{sess.CWD}, sess.ScopeRoots...))
 	if !ok {

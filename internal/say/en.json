@@ -1156,6 +1156,7 @@
   "收尾需要指定目标分支": "Delivery needs a target branch",
   "改动": "Changes",
   "改动会放回去，但这个目录不归 Alex 检查和提交。告诉本人放回去以后要另外提交": "The changes will be put back, but Alex does not check or commit anything in this folder. Tell the owner that they still have to be committed after that",
+  "改动会留在副本里，等你看过再放回你的目录。": "The changes stay in the copy, and go back to your folder once you have looked at them.",
   "改动前": "Before",
   "改动后": "After",
   "改动在副本里，还没放回你的目录": "the changes are in the copy and not in your folder yet",

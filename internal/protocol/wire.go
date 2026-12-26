@@ -225,6 +225,7 @@ type DispatchCommandParams struct {
 	EarlierSession domain.SessionID      `json:"earlier_session,omitempty"` // of this conversation on this device, if it is about no directory
 	Follows        domain.SessionID      `json:"follows,omitempty"`         // of the same conversation, whose copy of the directory goes over to this one
 	Copy           string                `json:"copy,omitempty"`            // where that is, should another one have it after all
+	CopyGoesBack   bool                  `json:"copy_goes_back,omitempty"`  // Alex brings what is in it to the owner's directory when this turn is over
 	PrefixBlock    string                `json:"prefix_block"`
 	LedgerBlock    string                `json:"ledger_block"`
 	UserPrompt     string                `json:"user_prompt"`

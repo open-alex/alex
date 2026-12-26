@@ -24,7 +24,7 @@ type backWord struct {
 	Agreed  string           `json:"agreed,omitempty"` // the key of what he saw, which may be out of date by then
 	Commit  domain.MessageID `json:"commit,omitempty"` // where he said that it is to be checked and committed then
 	Waits   bool             `json:"waits,omitempty"`  // for others, and he has been told
-	Own     bool             `json:"own,omitempty"`    // nobody has asked for it, see bringsBack
+	Own     bool             `json:"own,omitempty"`    // nobody has asked for it, see bringBack
 }
 
 const backWords = "put-back:"
@@ -44,22 +44,37 @@ func backWordOf(ctx context.Context, h *Hub, tid domain.ThreadID) (w backWord, r
 	return w, raw
 }
 
-// bringsBack has what a conversation is about to change put into the owner's directory
+// choseCopies holds the conversations that he began with 「在副本里改」, which says that he
+// looks at what they did before it goes back.
+const choseCopies = "chose-copy:"
+
+func choseCopy(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
+	v, _ := h.store.GetSystemState(ctx, choseCopies+string(tid))
+	return v != ""
+}
+
+// bringBack has what a conversation is about to change put into the owner's directory
 // when its turn is over, and dealt with as if it had been changed there. It waited for
 // another piece of work so that the two would not be at it together. The copy it has is
 // only because the other one was, when he said so. What it did there before he has to see.
-func bringsBack(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
+func bringBack(ctx context.Context, h *Hub, tid domain.ThreadID, entry string) {
 	copies, err := h.store.CopiesOfThread(ctx, tid)
 	if err != nil || len(copies) != 1 {
-		return false
+		return
 	}
 	if _, there := leftInCopy(ctx, h, tid); there {
-		return false
+		return
 	}
-	if w, asked := backWordOf(ctx, h, tid); asked != "" {
-		return w.Own
+	if _, asked := backWordOf(ctx, h, tid); asked == "" {
+		_ = backWord{Session: copies[0].ID, Own: true, Entry: entry}.keep(ctx, h, tid)
 	}
-	return backWord{Session: copies[0].ID, Own: true}.keep(ctx, h, tid) == nil
+}
+
+// goesBack tells whether what a conversation has in its copy goes to his directory once
+// the next turn of it is over, without another word of his.
+func goesBack(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
+	w, _ := backWordOf(ctx, h, tid)
+	return (w.Waits || w.Own) && !(w.Own && leftOpen(ctx, h, tid))
 }
 
 func (c *ownerCall) putBack(ctx context.Context) (store.OwnerRequest, error) {
@@ -77,7 +92,7 @@ func (c *ownerCall) putBack(ctx context.Context) (store.OwnerRequest, error) {
 	case i < 0 && len(copies) > 1:
 		return none, say.Errorf("这条对话有几份副本，请本人在网页上打开它，选一份放回去")
 	}
-	if w, _ := backWordOf(ctx, c.h, c.th.ID); w.Own && !leftOpen(ctx, c.h, c.th.ID) { // it is, and more
+	if w, _ := backWordOf(ctx, c.h, c.th.ID); w.Own && goesBack(ctx, c.h, c.th.ID) { // it does, and more
 		return none, nil
 	}
 	return none, backWord{Session: copies[max(i, 0)].ID, Entry: c.turn.Entry}.keep(ctx, c.h, c.th.ID)
@@ -184,17 +199,19 @@ func (w backWord) happen(ctx context.Context, h *Hub, th domain.Thread, done boo
 		res, said, err = putBack(ctx, h, sess, protocol.TurnUndoRequest{SessionID: sess.ID, Keep: w.Keep, Agreed: w.Agreed}, w)
 	}
 	var refused *protocol.WireError
+	hears := !w.Own || len(res.Left) > 0 // else he hears of it when it is committed
 	switch {
 	case errors.As(err, &refused) && refused.Code == protocol.CodeInUse:
 		if said, err = w.wait(ctx, h, sess); err != nil {
 			return
 		}
 	case err != nil:
+		hears = true
 		said = sayFiles(ctx, h, sess, say.T("没有放回去：%s。改动还在副本里，要放的话再说一次。", err))
 	case said == "": // nothing has gone, and a page would have said why
 		said = sayFiles(ctx, h, sess, cameBack(res))
 	}
-	if w.Entry == entryFeishu && said != "" { // the card of the turn is closed by now
+	if w.Entry == entryFeishu && said != "" && hears { // the card of the turn is closed by now
 		_, _ = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: noticePrefix + string(said), Status: "pending", PayloadJSON: noticeState{Say: said, Back: true}.String(), CreatedAt: h.now()})
 	}
 }

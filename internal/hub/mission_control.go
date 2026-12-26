@@ -36,6 +36,8 @@ type waitRequest struct {
 	Deadline    time.Time             `json:"deadline,omitempty"`
 	Thread      domain.ThreadID       `json:"thread_id,omitempty"`
 	AnswerOnly  bool                  `json:"answer_only,omitempty"` // the instruction is a question, so the wake may not change anything
+	InCopy      bool                  `json:"in_copy,omitempty"`     // he wants to see what it changed before that goes to his directory
+	Entry       string                `json:"entry,omitempty"`       // where he said it
 	Times       int                   `json:"times,omitempty"`       // how often in all, if the owner said
 	Nth         int                   `json:"nth,omitempty"`         // which of them this is, from the second on
 	Permission  domain.PermissionMode `json:"permission,omitempty"`  // of the turn that put it off. Alex sets it, see registerWait
