@@ -197,6 +197,37 @@ for (const judges of [false, true])
     });
   });
 
+test("按设备分组时，行尾的项目名放不下就写省略号，不会切掉半个", async ({ page }) => {
+  await page.clock.install({ time: new Date(NOW) });
+  const long = { id: "prj_03", name: "阅读小站和它的旧文章" };
+  await sample(page, { layout: { tree: { by: "device" } }, rows: threads.map((th) => (th.project?.id === long.id ? { ...th, project: long, Title: th.Title + "，按年份和作者重新排一遍" } : th)) });
+  await page.goto("/");
+  const names = page.locator("#hm-threads .lbl .s:has(.hm-pd) .ell");
+  await expect(names.first()).toBeVisible();
+  await still(page);
+  await capture(page, "by-device-names");
+  // 名字自己收窄才会出省略号；外面那层切它，就是硬切。
+  const cut = await names.evaluateAll((all) => all.filter((el) => el.getBoundingClientRect().right > el.parentElement.getBoundingClientRect().right + 0.5 || getComputedStyle(el).textOverflow !== "ellipsis").map((el) => el.textContent));
+  expect(cut).toEqual([]);
+  expect(await names.evaluateAll((all) => all.some((el) => el.scrollWidth > el.clientWidth)), "样例里有放不下的").toBe(true);
+});
+
+test("左栏的摆法没存下来，回到原来的样子，并且说一声", async ({ page }) => {
+  await start(page);
+  await group(page, "按设备");
+  await expect.poll(() => seen(page)).toMatch(/^书房主机/);
+  let answer = (r) => r.abort();
+  await page.route(/\/api\/v1\/settings\/layout$/, (r) => answer(r));
+  await group(page, "按状态");
+  await expect(page.locator(".toast")).toContainText("连不上 Alex，刚才摆的没有存下来，先放回原样");
+  await capture(page, "not-kept");
+  await expect.poll(() => seen(page), "是上次存下来的，不是默认的").toMatch(/^书房主机/);
+  await expect(page.getByRole("button", { name: /^分组/ })).toHaveAccessibleName("分组 · 按设备");
+  answer = (r) => (r.request().method() === "PUT" ? r.fulfill({ status: 500, contentType: "text/plain", body: "磁盘满了" }) : r.fallback());
+  await group(page, "按项目");
+  await expect(page.locator(".toast")).toContainText("刚才摆的没有存下来，先放回原样：磁盘满了");
+  await expect.poll(() => seen(page)).toMatch(/^书房主机/);
+});
 
 test("一个项目里很多条时先露最近几条，要紧的不藏；更早的点了再取", async ({ page }) => {
   const many = Array.from({ length: 20 }, (_, i) => thread("old" + i, "旧事 " + i, "codex", "工作", -1, "07:" + String(59 - i).padStart(2, "0"), i === 15 ? { Unread: true } : {}));

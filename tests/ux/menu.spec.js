@@ -113,6 +113,11 @@ test("键盘、右键和调整面板都能排，恢复默认能撤销", async ({
   await expect(panel(page)).toBeVisible();
   await expect(panel(page).getByRole("switch")).toHaveCount(9);
   await expect(panel(page).getByRole("switch", { name: "总台 留在菜单里" })).toBeDisabled();
+  const shows = (name) => panel(page).getByRole("button", { name }).evaluate((el) => Number(getComputedStyle(el).opacity));
+  await page.mouse.move(5, 5);
+  await expect.poll(async () => [await shows("总台 上移"), await shows("事项 上移")], "箭头平时都不露，按不了的也不露").toEqual([0, 0]);
+  await panel(page).locator(".hm-ns-row").filter({ hasText: "事项" }).hover();
+  await expect.poll(() => shows("事项 上移"), "指到那一行才出来").toBe(1);
   await panel(page).getByRole("switch", { name: "知识库 留在菜单里" }).click();
   await expect(panel(page).getByRole("switch", { name: "知识库 留在菜单里" })).toBeChecked();
   expect(await top(page), "旁边当场变").toBe("总台 事项 项目 对话 自动化 知识库");

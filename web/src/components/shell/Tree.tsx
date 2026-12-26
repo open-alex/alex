@@ -317,7 +317,7 @@ function Leaf({ talk, depth, last, path, beside, current, where, color }: { talk
         <Elbow g={depth} last={last} path={path} />
         <span className="row-pill">
           <span className="idtw" aria-hidden="true"><Mark harness={talk.harness} state={mark} unread={unread} /></span>
-          <span className="lbl"><span className={"t" + (unread ? " hm-new" : "")}>{title}</span>{where && <span className="s"><span className="hm-pd is-xs" data-c={color} aria-hidden="true" />{where.name}</span>}</span>
+          <span className="lbl"><span className={"t" + (unread ? " hm-new" : "")}>{title}</span>{where && <span className="s"><span className="hm-pd is-xs" data-c={color} aria-hidden="true" /><span className="ell">{where.name}</span></span>}</span>
           {unread && <span className="hm-newdot" />}
           <span className="hm-when num">{(talk.waits > 1 ? t`等你 ${talk.waits}` : word(mark, talk.held)) || when(talk.at)}</span>
           {depth === 2 && <span className="hm-nochev" />}

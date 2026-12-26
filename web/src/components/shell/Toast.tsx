@@ -42,7 +42,7 @@ function One({ said }: { said: Said }) {
       const out = box.current && play(box.current, [{ opacity: 1 }, { opacity: 0, transform: "translateY(6px)" }], { duration: 200, fill: "forwards" });
       if (out) out.onfinish = () => say();
       else say();
-    }, said.act ? 6000 : 2600);
+    }, said.act || said.bad ? 6000 : 2600);
     return () => window.clearTimeout(timer);
   }, [said]);
   return (

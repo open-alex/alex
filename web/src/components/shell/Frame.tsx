@@ -72,7 +72,7 @@ export function Frame({ left, right, onLeft, owner, unread, lost, onSlots }: {
         </div>
         <Dock />
       </aside>
-      <div ref={frame} style={{ display: "contents" }}><Stage bar={<TabStrip talks={list.talks} listed={list.ready} left={outer} onLeft={turn} />} /></div>
+      <div ref={frame} style={{ display: "contents" }}><Stage bar={<TabStrip talks={list.talks} listed={list.ready} owner={owner} left={outer} onLeft={turn} />} /></div>
       <div ref={onSlots.right} style={{ display: "contents" }} />
       <LookPortal><Toasts /></LookPortal>
     </LookRoot>

@@ -1,5 +1,5 @@
 import { test, expect, capture, inMenu } from "./fixture.js";
-import { NOW, sample } from "./sidebar.js";
+import { NOW, sample, still } from "./sidebar.js";
 
 // 等他的有几件，写着数的地方不止一处。样例里 1 件等批准、1 件没做完，每一处都该是 2。
 const filter = (page) => page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: /^等你/ });
@@ -30,6 +30,14 @@ test.describe("域名入口", () => {
     await expect(page.locator("[cmdk-group-heading]").filter({ visible: true }).first()).toHaveText("等你 · 2");
     await capture(page, "search");
     await page.keyboard.press("Escape");
+
+    // 左栏收着的时候，数写在打开它的按钮上，别的页也看得见。
+    await page.keyboard.press("Control+b");
+    await expect(page.getByRole("button", { name: "打开左侧栏，等你 2 件" }).locator("[data-owner-count]")).toHaveText("2");
+    await still(page);
+    await capture(page, "side-away");
+    await page.keyboard.press("Control+b");
+    await expect(badge(page)).toHaveText("2");
 
     layout.menu = { order: ["/", "/projects"], more: ["/progress", "/c"], open: false };
     await page.goto("/");

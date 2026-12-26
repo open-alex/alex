@@ -13,7 +13,7 @@ import { PAGE, useTabs, type Tab } from "./tabs";
 import type { Talk } from "./twigs";
 
 /** 顶上开着的那些。总台固定在最前；放不下先变窄，再横着滚，选中的总看得见。 */
-export function TabStrip({ talks, listed, left, onLeft }: { talks: Talk[]; listed: boolean; left: RefObject<HTMLButtonElement | null>; onLeft: () => void }) {
+export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]; listed: boolean; /** 有几件在等他，左栏收着的时候写在打开它的按钮上 */ owner: number; left: RefObject<HTMLButtonElement | null>; onLeft: () => void }) {
   const { tabs, current, close, learn } = useTabs();
   const [, navigate] = useLocation();
   const alex = useAlex();
@@ -82,7 +82,7 @@ export function TabStrip({ talks, listed, left, onLeft }: { talks: Talk[]; liste
   );
   return (
     <div ref={bar} className="tabs">
-      <button ref={left} type="button" className="ibtn hm-lt" data-act="toggle-left" aria-pressed="false" aria-label={t`打开左侧栏`} title={t`打开左侧栏 (⌘B)`} onClick={onLeft}><Icon name="panelL" /></button>
+      <button ref={left} type="button" className="ibtn hm-lt" data-act="toggle-left" aria-pressed="false" aria-label={owner > 0 ? t`打开左侧栏，等你 ${owner} 件` : t`打开左侧栏`} title={t`打开左侧栏 (⌘B)`} onClick={onLeft}><Icon name="panelL" />{owner > 0 && <span className="hm-count is-tab" data-owner-count aria-hidden="true">{owner}</span>}</button>
       <div ref={strip} className="strip" role="tablist" aria-label={t`打开着的`} data-rows="1" onScroll={edge} onKeyDown={onKeyDown}>
         {all.map((tab) => {
           if (tab.key === HOME) return frame(tab, pageOf(HOME).name, <span className="companion-tab-av"><AlexFace {...alex} size={16} tile /></span>);

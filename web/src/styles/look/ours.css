@@ -22,6 +22,12 @@
   .look .app-name > span[data-alex-face] { border: 0 !important; background: var(--button) !important; color: var(--button-text) !important; }
   .look :is(.app-name, .strip .companion-tab-av) > span[data-alex-face=letter] > svg { width: 75%; height: 75%; transform: translateY(-3%); }
   .look .hm-hid { color: var(--secondary); }
+  /* Next to a conversation stands its project. When both are long each gives way, with dots. */
+  .look #hm-threads .lbl .s > .ell { min-width: 0; }
+  /* The arrows come with the pointer. The prototype means to hide them all before that and leaves the ones that cannot be pressed. */
+  .look .hm-navset:not(.is-sheet) .hm-ns-row:not(:hover, :focus-within) .ibtn:disabled { opacity: 0 !important; }
+  /* With the side column away, how many wait for him is on the button that brings it back. */
+  .look .hm-lt { overflow: visible; }
   .look .hm-earlier { margin: 6px 0 0 22px; }
   .look .hm-earlier:disabled { opacity: .5; }
 
