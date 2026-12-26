@@ -768,10 +768,30 @@ type lane struct {
 	items    []ProgressItem
 }
 
-// unfinished is everything the page lists that is not done, in its order.
+// unfinished is everything the page lists that is not done, in its order. Whoever takes
+// the work up asks the devices himself what is in the copies, see lookInCopies, so here a
+// piece that waits for the owner only because of that is one that was answered.
 func (p Progress) unfinished() []lane {
-	return []lane{{"doing", say.T("正在做"), p.Doing}, {"waiting", say.T("等条件"), p.Waiting}, {"owner", say.T("等你"), p.Owner},
-		{"replied", say.T("已回复"), p.Replied}, {"idle", say.T("待开始"), p.Idle}, {"interrupted", say.T("已中断"), p.Interrupted}}
+	bare := func(list []ProgressItem) (out []ProgressItem) {
+		for _, it := range list {
+			if it.Copy != "" {
+				it.Detail = it.bare
+			}
+			if it.Phase != phaseCopy {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	replied := slices.Clone(p.Replied)
+	for _, it := range p.Owner {
+		if it.Phase == phaseCopy && it.Mission != "" {
+			it.Phase, it.Detail, it.Message = "replied", it.bare, ""
+			replied = append(replied, it)
+		}
+	}
+	return []lane{{"doing", say.T("正在做"), p.Doing}, {"waiting", say.T("等条件"), p.Waiting}, {"owner", say.T("等你"), bare(p.Owner)},
+		{"replied", say.T("已回复"), replied}, {"idle", say.T("待开始"), bare(p.Idle)}, {"interrupted", say.T("已中断"), bare(p.Interrupted)}}
 }
 
 // name keeps two waits with the same title and target apart.
