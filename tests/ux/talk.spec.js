@@ -51,7 +51,10 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       }
       for (let i = 1; i <= 3; i++) {
         await say(page, `接着写第 ${i} 份`);
-        await device.turn();
+        const job = await device.turn();
+        // 看到它写了字再断开，这一轮才一定已经开始了。
+        job.writes(`第 ${i} 份写到一半。`);
+        await expect(page.getByText(`第 ${i} 份写到一半。`)).toBeVisible();
         await device.restart();
         await expect(page.locator("[data-orphan-banner]")).toBeVisible();
         await page.waitForTimeout(400);
