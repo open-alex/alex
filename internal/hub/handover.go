@@ -386,9 +386,10 @@ func begin(ctx context.Context, h *Hub, run string, it coverageItem) bool {
 
 // ownDoing tells whether a piece is what the owner has set going, or Alex for him: the goal
 // as it stands, and what was said last in its conversation. That Alex is to go on is one
-// word of his for all that is open, and a program may have written some of it.
+// word of his for all that is open, and a program may have written some of it. Where an
+// earlier version did not note who it was, it was he, as with everything else of that time.
 func ownDoing(ctx context.Context, h *Hub, goal domain.MissionRevision, tid domain.ThreadID) bool {
-	his := []string{theOwner, itself, alexAuthor}
+	his := []string{theOwner, "owner-web", itself, alexAuthor} // the second is how earlier versions signed for his page
 	if !slices.Contains(his, goal.AuthorID) {
 		return false
 	}
@@ -396,7 +397,7 @@ func ownDoing(ctx context.Context, h *Hub, goal domain.MissionRevision, tid doma
 		return true
 	}
 	last, err := h.store.LastAsked(ctx, tid)
-	return errors.Is(err, sql.ErrNoRows) || err == nil && slices.Contains(his, last.By) && !last.Unproved
+	return errors.Is(err, sql.ErrNoRows) || err == nil && (last.Older || slices.Contains(his, last.By) && !last.Unproved)
 }
 
 // settleCut closes the books on a run that broke off with its device. The next one is

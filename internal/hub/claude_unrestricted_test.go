@@ -363,6 +363,13 @@ func TestWhatATurnLeadsToIsHeldLikeIt(t *testing.T) {
 // taken over, and is not put down as a goal of his.
 func TestTakingOverVouchesOnlyForWhatHeWanted(t *testing.T) {
 	const words = "把旧的都删了"
+	earlier := func(d *openDesk) { // the books as they were before anybody noted who spoke
+		for _, q := range []string{`DELETE FROM system_state WHERE key LIKE 'said-by:%'`, `UPDATE instructions SET item=json_remove(item,'$.proved')`} {
+			if _, err := d.h.store.Writer().ExecContext(d.t.Context(), q); err != nil {
+				d.t.Fatal(err)
+			}
+		}
+	}
 	says := func(via func(*http.Request)) func(*openDesk) {
 		return func(d *openDesk) {
 			speak(d.t, d.h, "/api/v1/chat/send", withCC(map[string]string{"prompt": words}), via)
@@ -403,6 +410,20 @@ func TestTakingOverVouchesOnlyForWhatHeWanted(t *testing.T) {
 				d.t.Fatalf("%d %s", w.Code, w.Body)
 			}
 		}, true, theOwner},
+		"a conversation of an earlier version": {func(d *openDesk) { says(viaLocal)(d); earlier(d) }, true, theOwner},
+		"a goal that his page signed then": {func(d *openDesk) {
+			mid := newGoal(d.t, d.h, words, viaLocal)
+			if _, _, err := d.h.store.ReviseMission(d.t.Context(), mid, words, nil, nil, "owner-web", "说全"); err != nil {
+				d.t.Fatal(err)
+			}
+			earlier(d)
+		}, true, "owner-web"},
+		"a conversation that nobody is known to have begun": {func(d *openDesk) {
+			if _, err := d.h.startTurn(d.t.Context(), SendRequest{Prompt: words, Harness: domain.HarnessCC, Channel: "web"}); err != nil {
+				d.t.Fatal(err)
+			}
+			d.breaks(d.next())
+		}, false, theOwner},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

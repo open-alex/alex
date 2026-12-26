@@ -33,14 +33,16 @@ type Asked struct {
 	Message  domain.MessageID
 	By       string // empty where that is not on record
 	Unproved bool   // it is on record that the turn may not come of the owner's own doing, see MissionMailboxItem
+	Older    bool   // an earlier version began it, and put neither on record
 }
 
 // LastAsked finds that. sql.ErrNoRows means that nothing was asked there yet.
 func (s *Store) LastAsked(ctx context.Context, id domain.ThreadID) (a Asked, err error) {
-	err = s.reader.QueryRowContext(ctx, `SELECT coalesce(json_extract(i.item,'$.input_message_id'),''), coalesce(k.value,''), coalesce(json_extract(i.item,'$.proved')=0,0)
+	err = s.reader.QueryRowContext(ctx, `SELECT coalesce(json_extract(i.item,'$.input_message_id'),''), coalesce(k.value,''), coalesce(json_extract(i.item,'$.proved')=0,0),
+  k.value IS NULL AND json_type(i.item,'$.proved') IS NULL
  FROM sessions s JOIN instructions i ON i.session_id=s.id
  LEFT JOIN system_state k ON k.key='said-by:'||json_extract(i.item,'$.input_message_id')
- WHERE s.thread_id=? ORDER BY i.rowid DESC LIMIT 1`, string(id)).Scan(&a.Message, &a.By, &a.Unproved)
+ WHERE s.thread_id=? ORDER BY i.rowid DESC LIMIT 1`, string(id)).Scan(&a.Message, &a.By, &a.Unproved, &a.Older)
 	return a, err
 }
 
