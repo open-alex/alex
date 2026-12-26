@@ -1931,6 +1931,10 @@ msgstr "What you do"
 msgid "你在别处说的、打算的事"
 msgstr "what you said or plan elsewhere"
 
+#: src/components/chat/Composer.tsx
+msgid "你在这件事里最后说的是这条"
+msgstr "Where you last spoke in this matter"
+
 #: src/pages/FeishuScan.tsx
 msgid "你在飞书里取消了。"
 msgstr "You cancelled in Feishu."

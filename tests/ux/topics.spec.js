@@ -219,6 +219,52 @@ test("从气泡旁边归到一件事里，能搜；上一次改的在选单里�
 });
 
 for (const width of [1440, 390])
+  test.describe(`只看一件的时候 ${width}`, () => {
+    test.use({ entry: "domain", viewport: { width, height: 900 }, hasTouch: width < 768, isMobile: width < 768 });
+
+    test("分类器开着，连说几句都接着它；引用早先一条的，去那一条；没送到的，离开这件再发还是去那里", async ({ page, request, hubHome, site }) => {
+      const id = await family(request, hubHome, site);
+      const service = await decider({}); // 让它判断，哪句都会新开一条
+      await useDecider(request, service);
+      await page.goto("/?topic=" + id.a);
+      await expect.poll(() => lines(page)).toHaveLength(3);
+      const box = page.locator("main textarea:visible"), where = small(page) ? page.locator("[data-chosen=dest]") : page.locator("[data-auto-route-toggle]");
+      const says = async (words) => {
+        await box.fill(words);
+        await box.press(small(page) ? "ControlOrMeta+Enter" : "Enter");
+      };
+      const went = async (words) => {
+        const { rows } = await (await request.get("/api/v1/timeline?limit=60")).json();
+        return rows.filter((r) => r.kind === "said" && r.text === words).map((r) => r.thread.id);
+      };
+      for (const words of ["电话补好了再看一遍", "顺便把日期也改了"]) {
+        await expect(where).toContainText("接着《补上缺的电话》");
+        await says(words);
+        await expect.poll(() => went(words)).toEqual([id.c]);
+        await expect.poll(() => lines(page)).toContain(words);
+      }
+
+      const early = page.locator("[data-answer]").filter({ hasText: "ack: 整理值班手册" });
+      await tools(page, early);
+      await early.getByRole("button", { name: "引用这条回答" }).click();
+      if (!small(page)) await expect(where).toContainText("接着《整理值班手册》");
+      await says("这一条再改短一点");
+      await expect.poll(() => went("这一条再改短一点")).toEqual([id.a]);
+
+      await expect(where, "接着他最后说的那条").toContainText("接着《整理值班手册》");
+      await page.route("**/api/v1/chat/send", (route) => route.fulfill({ status: 503, body: "先等等" }), { times: 1 });
+      await says("再补一个附录");
+      await expect(box, "没送到，话回到框里").toHaveValue("再补一个附录");
+      await page.locator("[data-only]").getByRole("button", { name: "看全部" }).click();
+      await expect(page).toHaveURL(/\/$/);
+      await expect(where).toContainText("接着《整理值班手册》");
+      await box.press(small(page) ? "ControlOrMeta+Enter" : "Enter");
+      await expect.poll(() => went("再补一个附录")).toEqual([id.a]);
+      service.close();
+    });
+  });
+
+for (const width of [1440, 390])
   test.describe(`不是一件事的 ${width}`, () => {
     test.use({ entry: "domain", viewport: { width, height: 900 }, hasTouch: width < 768, isMobile: width < 768 });
 

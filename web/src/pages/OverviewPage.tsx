@@ -100,25 +100,18 @@ export function OverviewPage() {
   const there = useMemo(() => new Set(line.rows.map((r) => r.external_msg_id)), [line.rows]);
   const here = landed.filter(({ it, at }) => line.query.dataUpdatedAt <= at && !there.has(it.number));
 
-  // 只看着一件事，说的话就接着它。写在输入框边上，他能改；看全部的时候放掉。他自己先选好的不动。
-  const into = line.of === only ? matter?.latest : undefined;
-  useEffect(() => {
-    const was = readChoice("home");
-    if (!into || was.direct || was.quote || (was.into && was.into.id !== into.id)) return;
-    choose({ into });
-    return () => {
-      if (readChoice("home").into?.id === into.id) choose({ into: undefined });
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [only, into?.id]);
+  /** 只看着一件事，说的话就接着它，写在输入框边上。他另选了、引用了别的那句，照他的。 */
+  const latest = line.of === only ? matter?.latest : undefined;
 
   const say = (it: Sent, post: Parameters<typeof handOver>[2]["post"]) => {
     void handOver("home", it, { arrived, away: noOnlineNodes ? () => noDevice(qc) : undefined, post });
     flow.current?.toEnd();
   };
   const send = (again?: Sent) => {
-    const it = again ?? take("home");
-    if (!it) return;
+    const taken = again ?? take("home"), was = readChoice("home");
+    if (!taken) return;
+    // 去哪条在说的时候就定了：没送到再发，他可能已经不在看这件了。
+    const it = !again && latest && !was.into && !was.direct && !was.quote ? { ...taken, picked: { ...was, into: latest } } : taken;
     say(it, async (_, { picked = {} }) => {
       const over = overrideOf(picked);
       const payload = {
@@ -137,7 +130,7 @@ export function OverviewPage() {
       return (external_msg_id) => (into ? api.sendChat({ ...payload, thread_id: into.id, external_msg_id }) : api.intakeSend({ ...payload, force_new_session: direct, external_msg_id }));
     });
     // 引用和去哪条只管这一句，跟着它走了；没送到会一起回来。
-    if (!again) choose({ quote: undefined, into, direct: false });
+    if (!again) choose({ quote: undefined, into: undefined, direct: false });
   };
   /** 断了的那件接着做，就是在它那条里说一声「继续」。框旁边选好的留给他自己的下一句。 */
   const goOn = useCallback((thread_id: string) => {
@@ -206,7 +199,7 @@ export function OverviewPage() {
             id="home"
             onSend={send}
             permission={{ usual: st && (st.runtime_config?.default_permission ?? "auto"), once: true, scope: t`只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外` }}
-            into={{ judges: !!classifierQ.data?.on, goesOn: line.newest?.goes_on, recent }}
+            into={{ judges: !latest && !!classifierQ.data?.on, goesOn: latest ?? line.newest?.goes_on, only: !!latest, recent }}
             citable={citable}
             over={over}
             away={noOnlineNodes}

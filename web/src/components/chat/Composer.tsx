@@ -39,6 +39,8 @@ interface Props extends Pick<Box, "id" | "permission" | "problem"> {
     judges: boolean;
     /** 没有分类器时，现在说的会接着哪条。 */
     goesOn?: Recent;
+    /** 正只看着一件事，接着的是它。 */
+    only?: boolean;
     recent: Recent[];
   };
   /** 点开的一条对话，从哪儿接着说。还没说过话的也给，里面是空的。 */
@@ -154,10 +156,10 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const height = useTall(editor, text, expanded);
 
   /** 手机上选过的，写成一片一片，点叉就恢复。 */
-  const chosen: (readonly [string, string, Choose])[] = !phone ? [] : [
+  const chosen: (readonly [string, string, Choose?])[] = !phone ? [] : [
     ...(choice.cwd ? [["proj", t`项目 ${project}`, { cwd: undefined, node: override.node === choice.cwdNode ? "" : override.node, cwdNode: "", inCopy: false }] as const] : []),
     ...(choice.inCopy ? [["copy", t`在副本里改`, { inCopy: false }] as const] : []),
-    ...(into || choice.direct ? [["dest", dest, { into: undefined, direct: false }] as const] : []),
+    ...(into || choice.direct ? [["dest", dest, { into: undefined, direct: false }] as const] : home?.only && !quote ? [["dest", dest] as const] : []),
     ...(override.harness ? [["exec", harnessDisplayName(override.harness), { harness: "", model: "", effort: "" }] as const] : []),
     ...(override.node ? [["dev", override.node, { node: "" }] as const] : []),
     ...(choice.tier ? [["tier", activeTier?.name ?? "", { tier: "" }] as const] : []),
@@ -198,7 +200,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
                 );
               })}
               {chosen.map(([key, name, back]) => (
-                <span key={key} className="hm-file" data-chosen={key}><span className="ell">{name}</span><button type="button" aria-label={t`${name}，恢复原样`} onClick={() => choose(back)}><Icon name="x" className="xs" /></button></span>
+                <span key={key} className="hm-file" data-chosen={key}><span className="ell">{name}</span>{back && <button type="button" aria-label={t`${name}，恢复原样`} onClick={() => choose(back)}><Icon name="x" className="xs" /></button>}</span>
               ))}
               {holding && <p role="status" className="hm-sub">{holding}</p>}
             </div>
@@ -295,7 +297,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
       return (
         <Menu key={kind} {...frame} title={t`归到哪件`}>
           {home.judges ? <Item icon="sparkles" name={t`自动归类`} sub={t`接着哪件，还是新开，由 Alex 判断`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />
-            : home.goesOn && <Item icon="sparkles" name={t`接着《${home.goesOn.title}》`} sub={t`你一天内最后说的是这条`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />}
+            : home.goesOn && <Item icon="sparkles" name={t`接着《${home.goesOn.title}》`} sub={home.only ? t`你在这件事里最后说的是这条` : t`你一天内最后说的是这条`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />}
           {quote && <Item icon="reply" name={t`接着《${quote.thread.title}》`} sub={t`引用的那句在这条里`} on={!into && !choice.direct} onPick={() => pick({ into: undefined, direct: false })} />}
           <Item icon="plus" name={t`新开一件`} on={!into && (!!choice.direct || (!home.judges && !home.goesOn && !quote))} onPick={() => pick({ into: undefined, direct: true })} />
           {home.recent.length > 0 && <Line />}

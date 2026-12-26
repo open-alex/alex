@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { decider, useDecider } from "./decider.js";
 import { test, expect, capture } from "./fixture.js";
-import { frames, NOW, projects, sample, still, thread, threads } from "./sidebar.js";
+import { frames, NOW, openTree, projects, sample, still, thread, threads } from "./sidebar.js";
 
 // 左栏下面那棵树：项目，一件事，再是对话。数据是约定好的一批，归在哪个项目、哪件事由服务端定，这里只看怎么摆、怎么点。
 const tree = (page) => page.getByRole("tree", { name: "对话" });
@@ -196,6 +196,28 @@ for (const judges of [false, true])
       await service?.close?.();
     });
   });
+
+test.describe("手机", () => {
+  test.use({ entry: "domain", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("抽屉里点项目旁的加号，抽屉收起来，项目已经选好", async ({ page, request, hubHome }) => {
+    const [node] = (await (await request.get("/api/v1/nodes")).json()).nodes, folder = join(hubHome, "balcony");
+    await mkdir(folder, { recursive: true });
+    expect((await request.post("/api/v1/projects", { headers: { "X-Alex-Web": "1" }, data: { name: "家里", folders: [{ node_id: node.ID, path: folder }] } })).ok()).toBeTruthy();
+    expect((await request.post("/api/v1/chat/send", { data: { prompt: "量一下阳台", harness: "fake", cwd: folder } })).ok()).toBeTruthy();
+    await page.goto("/progress");
+    await openTree(page);
+    const group = project(page, "家里"), was = await group.getAttribute("aria-expanded");
+    await page.getByRole("button", { name: "在「家里」里说一件事" }).tap();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator(".rsheet")).toHaveCount(0);
+    await expect(page.locator("[data-chosen=dest]")).toContainText("新开一件");
+    await expect(page.locator("[data-chosen=proj]")).toContainText("balcony");
+    await page.locator("main textarea:visible").blur(); // 正要写的时候，底栏收着
+    await openTree(page);
+    await expect(group, "点的是加号，那一组不跟着收放").toHaveAttribute("aria-expanded", was);
+  });
+});
 
 test("按设备分组时，行尾的项目名放不下就写省略号，不会切掉半个", async ({ page }) => {
   await page.clock.install({ time: new Date(NOW) });
