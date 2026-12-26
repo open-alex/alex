@@ -29,7 +29,7 @@ export function Menu(props: Props) {
   return phone ? <Sheet {...props} className="pop-rsheet"><div className="hm-menu" {...(role === "menu" && { role, "aria-label": props.title })}>{children}</div></Sheet> : <Pop {...props} role={role}>{children}</Pop>;
 }
 
-const inside = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>("button:not(:disabled), input, a[href]")].filter((el) => !el.closest("[inert]"));
+const inside = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>("button:not(:disabled, [aria-disabled=true]), input, a[href]")].filter((el) => !el.closest("[inert]"));
 
 /** 上下键在选项里走，Tab 不走出去，Esc 关上。 */
 export function useKeys(box: RefObject<HTMLElement | null>, onClose: () => void, role: "menu" | "dialog") {
@@ -175,8 +175,8 @@ function SheetBox({ open, onClose, anchor, title, role = "menu", className = "",
   );
 }
 
-/** 菜单里的一项。写了 on 就是几样里选一样，打着勾的是现在的；写了 value 就是还有下一层。 */
-export function Item({ icon, name, sub, value, on, tone, onPick, ...rest }: {
+/** 菜单里的一项。写了 on 就是几样里选一样，打着勾的是现在的；写了 value 就是还有下一层。点不了的不用 disabled：正点着的那项等结果时灰一下，焦点就丢了，Esc 也关不上。 */
+export function Item({ icon, name, sub, value, on, tone, onPick, disabled, ...rest }: {
   icon?: IconName | ReactNode;
   name: ReactNode;
   sub?: ReactNode;
@@ -187,7 +187,7 @@ export function Item({ icon, name, sub, value, on, tone, onPick, ...rest }: {
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "name" | "value">) {
   const inMenu = useContext(InMenu);
   return (
-    <button type="button" className={`mi opt ${tone ?? ""}`} role={on === undefined ? (inMenu ? "menuitem" : undefined) : inMenu ? "menuitemradio" : "radio"} aria-checked={on} tabIndex={-1} onClick={onPick} {...rest}>
+    <button type="button" className={`mi opt ${tone ?? ""}`} role={on === undefined ? (inMenu ? "menuitem" : undefined) : inMenu ? "menuitemradio" : "radio"} aria-checked={on} aria-disabled={disabled || undefined} tabIndex={-1} onClick={disabled ? undefined : onPick} {...rest}>
       <span className="mi-icon-slot">{typeof icon === "string" ? <Icon name={icon as IconName} /> : icon}</span>
       <span className="ot"><b className="ell">{name}</b>{sub && <small>{sub}</small>}</span>
       {value !== undefined && <><span className="r">{value}</span><Icon name="chev" className="xs" /></>}
