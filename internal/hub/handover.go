@@ -451,18 +451,11 @@ func asGoal(ctx context.Context, h *Hub, it coverageItem) (domain.MissionID, err
 }
 
 // oneRound is what the model is told. It does not ask whether the goal is
-// reached: that question is the owner's.
+// reached: that question is the owner's. By what he tells it, and what he does not
+// want, goes along with every turn, see WorkingStateLedger.
 func oneRound(rev domain.MissionRevision, todo, left string) string {
 	var b strings.Builder
 	b.WriteString("本人把没完成的事交给 Alex 接着做，这是其中一件。只做这一轮，做完由本人看。\n\n目标：" + rev.Goal + "\n")
-	for _, part := range []struct {
-		name string
-		list []string
-	}{{"约束", rev.Constraints}, {"完成标准", rev.Milestones}} {
-		if len(part.list) > 0 {
-			b.WriteString(part.name + "：" + strings.Join(part.list, "；") + "\n")
-		}
-	}
 	b.WriteString("现状：" + map[string]string{
 		workBroke:    "上一轮中途断了，没有做完。",
 		workCut:      "上一轮做到一半，设备断开或者重启了，不知道做到哪。先看清文件改了什么，有没有已经推送、发布、部署或者发出去的，已经做过的不要再做一遍。",

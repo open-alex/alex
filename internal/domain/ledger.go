@@ -36,7 +36,15 @@ type WorkingStateLedger struct {
 	NextAction     string    `json:"next_action,omitempty"`
 	KeyFiles       []string  `json:"key_files,omitempty"`
 	LastError      string    `json:"last_error,omitempty"`
+	Constraints    []string  `json:"constraints,omitempty"`
+	Criteria       []string  `json:"criteria,omitempty"` // what tells that it is done, see Reached
+	More           string    `json:"more,omitempty"`     // how much of the last two is left out
 }
+
+const maxNamed = 10 // constraints and criteria that a turn is told
+
+// Reached marks one of the criteria as done.
+func Reached(criterion string) string { return "（已完成）" + criterion }
 
 // EstimateTokens provides a deterministic conservative token estimate (CJK & ASCII safe).
 // Roughly 1 token ~= 3.5 ASCII bytes or 1.5 CJK runes.
@@ -62,6 +70,7 @@ func EstimateTokens(s string) int {
 
 // RenderBounded serializes the WorkingStateLedger into JSON guaranteed to stay <= MaxLedgerTokens.
 // It trims historical milestones and extra file pointers first, preserving Objective, Blockers, and NextAction.
+// What the owner named goes last, criteria before constraints, and it says how many are missing.
 func (l WorkingStateLedger) RenderBounded() (string, int) {
 	clone := WorkingStateLedger{
 		MissionID:  l.MissionID,
@@ -88,6 +97,16 @@ func (l WorkingStateLedger) RenderBounded() (string, int) {
 		clone.KeyFiles = append(clone.KeyFiles, l.KeyFiles[:maxF]...)
 	}
 
+	name := func(constraints, criteria, runes int) {
+		clone.Constraints, clone.Criteria, clone.More = shortened(l.Constraints[:constraints], runes), shortened(l.Criteria[:criteria], runes), ""
+		if n := len(l.Constraints) + len(l.Criteria) - constraints - criteria; n > 0 {
+			clone.More = fmt.Sprintf("约束和完成标准还有 %d 条，用 alex_mission_status 看", n)
+		}
+	}
+	constraints := min(maxNamed, len(l.Constraints))
+	criteria := min(maxNamed-constraints, len(l.Criteria))
+	name(constraints, criteria, 200)
+
 	marshal := func(v WorkingStateLedger) (string, int) {
 		b, _ := json.Marshal(v)
 		s := string(b)
@@ -103,8 +122,8 @@ func (l WorkingStateLedger) RenderBounded() (string, int) {
 		clone.KeyFiles = clone.KeyFiles[:len(clone.KeyFiles)-1]
 		out, toks = marshal(clone)
 	}
-	for toks > MaxLedgerTokens && len(clone.Objective) > 120 {
-		clone.Objective = truncateRunes(clone.Objective, len([]rune(clone.Objective))*3/4)
+	for toks > MaxLedgerTokens && utf8.RuneCountInString(clone.Objective) > 120 {
+		clone.Objective = truncateRunes(clone.Objective, max(120, utf8.RuneCountInString(clone.Objective)*3/4))
 		out, toks = marshal(clone)
 	}
 	for toks > MaxLedgerTokens && len(clone.Blockers) > 1 {
@@ -119,7 +138,25 @@ func (l WorkingStateLedger) RenderBounded() (string, int) {
 		clone.Objective = truncateRunes(clone.Objective, 120)
 		out, toks = marshal(clone)
 	}
+	for toks > MaxLedgerTokens {
+		name(constraints, criteria, 100)
+		out, toks = marshal(clone)
+		if criteria > 0 {
+			criteria--
+		} else if constraints > 0 {
+			constraints--
+		} else {
+			break
+		}
+	}
 	return out, toks
+}
+
+func shortened(list []string, runes int) (out []string) {
+	for _, it := range list {
+		out = append(out, truncateRunes(it, runes))
+	}
+	return out
 }
 
 // BoundTaskReport enforces the <= 4000 token ceiling on subtask outputs by keeping head+tail excerpts

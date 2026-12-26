@@ -1,8 +1,11 @@
 package domain
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestWorkingStateLedgerBounded500(t *testing.T) {
@@ -65,5 +68,45 @@ func TestBoundTaskReportCeiling4000(t *testing.T) {
 	}
 	if !strings.Contains(sum, "HEADER_LINE_") || !strings.Contains(sum, "TAIL_SUMMARY_") {
 		t.Fatalf("missing head or tail excerpt in bounded summary")
+	}
+}
+
+// What the owner named goes last when there is no room, and the goal never goes.
+func TestLedgerKeepsGoalAndWhatHeNamed(t *testing.T) {
+	long := func(s string) string { return s + strings.Repeat("说得很细的要求", 60) }
+	l := WorkingStateLedger{MissionID: "mis_1", RevisionNo: 3, Objective: "交付清单" + strings.Repeat("把每一项都核对清楚", 60), LastError: "上次没过",
+		MilestonesDone: []string{"旧的一步"}, KeyFiles: []string{"docs/list.md"}, Constraints: []string{long("甲不许动"), long("乙不许动")}}
+	for i := range 20 {
+		l.Criteria = append(l.Criteria, long(fmt.Sprintf("标准%02d", i)))
+	}
+	text, n := l.RenderBounded()
+	if n > MaxLedgerTokens || n != EstimateTokens(text) {
+		t.Fatalf("%d tokens: %s", n, text)
+	}
+	var got WorkingStateLedger
+	if err := json.Unmarshal([]byte(text), &got); err != nil {
+		t.Fatal(err)
+	}
+	if utf8.RuneCountInString(got.Objective) < 100 || !strings.HasPrefix(got.Objective, "交付清单") {
+		t.Errorf("the goal is down to %q", got.Objective)
+	}
+	if len(got.Constraints) != 2 || len(got.Criteria) == 0 || got.MilestonesDone != nil || got.KeyFiles != nil {
+		t.Errorf("%+v", got)
+	}
+	if want := fmt.Sprintf("还有 %d 条", 20-len(got.Criteria)); !strings.Contains(got.More, want) || !strings.Contains(got.More, "alex_mission_status") {
+		t.Errorf("says %q, not %q", got.More, want)
+	}
+
+	short := WorkingStateLedger{MissionID: "mis_1", Objective: "交付清单", Constraints: []string{"不动甲"}}
+	for i := range 12 {
+		short.Criteria = append(short.Criteria, fmt.Sprintf("标准%02d", i))
+	}
+	text, _ = short.RenderBounded()
+	if !strings.Contains(text, "标准08") || strings.Contains(text, "标准09") || !strings.Contains(text, "还有 3 条") {
+		t.Errorf("not ten in all: %s", text)
+	}
+	short.Criteria = short.Criteria[:3]
+	if text, _ = short.RenderBounded(); strings.Contains(text, "alex_mission_status") || !strings.Contains(text, "标准02") {
+		t.Errorf("three are few: %s", text)
 	}
 }

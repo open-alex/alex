@@ -326,11 +326,12 @@ func reviseMission(ctx context.Context, tx *sql.Tx, missionID domain.MissionID, 
 
 func (s *Store) GetMission(ctx context.Context, id domain.MissionID) (domain.Mission, []domain.MissionRevision, error) {
 	var m domain.Mission
-	var mid, aid, st, rid, ledgerJSON, cAt, uAt string
+	var mid, aid, st, rid, ledgerJSON, cAt, uAt, checkedJSON string
 	err := s.reader.QueryRowContext(ctx,
-		`SELECT id, agent_id, title, status, current_revision_no, current_revision_id, ledger_json, created_at, updated_at
-		 FROM missions WHERE id=?`, string(id),
-	).Scan(&mid, &aid, &m.Title, &st, &m.CurrentRevisionNo, &rid, &ledgerJSON, &cAt, &uAt)
+		`SELECT id, agent_id, title, status, current_revision_no, current_revision_id, ledger_json, created_at, updated_at,
+		 coalesce((SELECT checked_json FROM mission_workspace w WHERE w.mission_id=m.id AND w.revision=m.current_revision_no),'[]')
+		 FROM missions m WHERE id=?`, string(id),
+	).Scan(&mid, &aid, &m.Title, &st, &m.CurrentRevisionNo, &rid, &ledgerJSON, &cAt, &uAt, &checkedJSON)
 	if err != nil {
 		return m, nil, err
 	}
@@ -363,6 +364,17 @@ func (s *Store) GetMission(ctx context.Context, id domain.MissionID) (domain.Mis
 		_ = json.Unmarshal([]byte(mJSON), &r.Milestones)
 		r.CreatedAt = parseTime(ts)
 		revs = append(revs, r)
+	}
+	if len(revs) > 0 { // the ledger is told to whoever works on it, so it has what the owner named
+		var done []int
+		_ = json.Unmarshal([]byte(checkedJSON), &done)
+		now := revs[len(revs)-1]
+		m.Ledger.Constraints, m.Ledger.Criteria = now.Constraints, slices.Clone(now.Milestones)
+		for _, i := range done {
+			if i >= 0 && i < len(now.Milestones) {
+				m.Ledger.Criteria[i] = domain.Reached(now.Milestones[i])
+			}
+		}
 	}
 	return m, revs, rows.Err()
 }
