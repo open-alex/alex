@@ -187,12 +187,13 @@ function Diagram({ code, unfinished }: { code: string; unfinished: boolean }) {
 // Executors also name a file on the device as file:///path or sandbox:/path.
 const LOCAL = /^(?:file|sandbox):(?:\/\/(?:localhost)?(?=\/))?/i;
 
-/** Where a link or a picture of an answer leads: to a file on the device of that turn, to a page, or nowhere. */
-function leadsTo(target = ""): { file?: string; page?: string } {
+/** Where a link or a picture of an answer leads: to a file on the device of that turn, to a page, or nowhere.
+    A link can lead to a page of Alex. The only pictures it has itself are below /api/, all others are on the device. */
+function leadsTo(target = "", picture = false): { file?: string; page?: string } {
   const local = LOCAL.test(target);
   const href = target.replace(LOCAL, "");
   if (!href || href.startsWith("//") || href.includes("\\")) return {};
-  const absoluteFile = local || /^\/(?:Users|private|home|tmp|var)\//.test(href);
+  const absoluteFile = local || (picture ? /^\/(?!api\/)/ : /^\/(?:Users|private|home|tmp|var)\//).test(href);
   if (!absoluteFile && /^(?:https?:\/\/|mailto:|\/(?!\/)|#|[?])/i.test(href)) return { page: href };
   if (!local && /^[a-z][a-z0-9+.-]*:/i.test(href)) return {};
   return { file: readablePath(href) };
@@ -200,9 +201,9 @@ function leadsTo(target = ""): { file?: string; page?: string } {
 
 // Files in model output are on the device of that turn, which hands them out
 // itself. Never resolve these paths on the server.
-function ResultLink({ href: target, children, title, handed }: ComponentPropsWithoutRef<"a"> & { handed?: boolean }) {
+function ResultLink({ href: target, children, title, file, handed }: ComponentPropsWithoutRef<"a"> & { file?: string; handed?: boolean }) {
   const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready");
-  const { file: path, page: href } = leadsTo(target);
+  const { file: path, page: href } = file ? { file } : leadsTo(target);
   if (href) {
     const away = /^https?:/i.test(href) && !(href + "/").startsWith(window.location.origin + "/");
     return (
@@ -252,9 +253,9 @@ function ResultLink({ href: target, children, title, handed }: ComponentPropsWit
 const components: Components = {
   a: ResultLink,
   img({ src, alt = "", title }) {
-    const { file } = leadsTo(src);
+    const { file } = leadsTo(src, true);
     if (!file) return <img src={src} alt={alt} title={title} />;
-    return <DevicePicture path={file} alt={alt}>{(there) => <ResultLink href={src} handed={there}>{alt || t`图片`}</ResultLink>}</DevicePicture>;
+    return <DevicePicture path={file} alt={alt}>{(there) => <ResultLink file={file} handed={there}>{alt || t`图片`}</ResultLink>}</DevicePicture>;
   },
   pre({ children }) {
     return <>{children}</>;

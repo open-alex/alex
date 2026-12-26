@@ -128,6 +128,46 @@ test.describe(() => {
   });
 });
 
+// Answers with the pictures it is asked for, whatever they are.
+const echo = `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] !== "-p") { console.log("2.1.0"); process.exit(0); }
+const line = (v) => console.log(JSON.stringify({ ...v, session_id: "native-qa" }));
+line({ type: "system", subtype: "init" });
+line({ type: "result", subtype: "success", is_error: false, result: args.at(-1).match(/!\\[[^]*\\)/)[0], usage: { input_tokens: 1, output_tokens: 1 } });
+`;
+
+test.describe(() => {
+  test.use({ entry: "domain", sealed: true, claude: echo, viewport: { width: 1440, height: 844 } });
+
+  test("设备上的图放在哪个目录都看得到，取不到就说为什么；站内自己的附件照旧", async ({ page, request }) => {
+    expect((await works(request)).ok()).toBeTruthy();
+    const { id } = await (await request.post("/api/v1/assets", { headers: { "Content-Type": "image/png" }, data: png(deflateSync, 320, 180, [22, 163, 74]) })).json();
+    // This stands in for a device where Alex runs as root, and for one with its data on a disk of its own.
+    const seen = [];
+    await page.route(/\/file\?path=%2F(?:root|Volumes)%2F/, (route) => {
+      const path = new URL(route.request().url()).searchParams.get("path");
+      seen.push(path);
+      return route.fulfill(path.endsWith(".png") ? { contentType: "image/png", body: first } : { contentType: "application/octet-stream", body: "<h1>账本</h1>" });
+    });
+    await page.goto("/c");
+    await page.locator("main textarea:visible").fill("都发我：![甲](/root/.alex/nodes/lab/work/thr_a/甲.png)，![乙](/Volumes/data/alex/乙.png)，![指南](/root/.alex/nodes/lab/work/thr_a/使用指南.html)，"
+      + `![没有](/opt/alex/没有.png)，![附件](/api/v1/assets/${id}?inline=1)`);
+    await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    const answer = answers(page).last(), picture = (name) => answer.getByRole("img", { name, exact: true });
+    for (const name of ["甲", "乙"]) await expect.poll(() => size(picture(name)), name).toEqual([1280, 720]);
+    await expect.poll(() => size(picture("附件"))).toEqual([320, 180]);
+    await expect(answer).toContainText("指南 使用指南.html 下载");
+    // Nothing stands in for this one: the device is asked, and says so.
+    await expect(answer).toContainText("没有 /opt/alex/没有.png 下载");
+    await expect(answer.getByRole("alert")).toHaveText("这个文件不在允许取用的目录里，请到设备上拿。");
+    await expect(answer.getByRole("img")).toHaveCount(3);
+    expect(seen.sort()).toEqual(["/Volumes/data/alex/乙.png", "/root/.alex/nodes/lab/work/thr_a/使用指南.html", "/root/.alex/nodes/lab/work/thr_a/甲.png"]);
+    await fits(page);
+    await capture(page, "picture-from-any-directory");
+  });
+});
+
 // Leaves what it makes where Alex told it to, or else where it works. It is told once.
 const maker = `#!${process.execPath}
 const args = process.argv.slice(2);

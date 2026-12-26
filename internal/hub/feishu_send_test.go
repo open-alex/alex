@@ -243,6 +243,22 @@ func TestAPictureIsFoundWhereverItIs(t *testing.T) {
 	}
 }
 
+// Where a device has its files is its own affair. Alex may run as root there, or have its
+// data on a disk of its own.
+func TestAPictureCanBeAnywhereOnTheDevice(t *testing.T) {
+	for link, want := range map[string]string{
+		"/root/.alex/nodes/lab/work/thr_a/图.png": "/root/.alex/nodes/lab/work/thr_a/图.png",
+		"/Volumes/data/alex/%E5%9B%BE.png":       "/Volumes/data/alex/图.png",
+		"file:///opt/alex/a.png":                 "/opt/alex/a.png",
+		"//example.com/a.png":                    "",
+		"https://example.com/a.png":              "",
+	} {
+		if got, _ := markedIn("![图](" + link + ")"); devicePath(link) != want || (len(got) == 1) != (want != "") {
+			t.Errorf("%s: %q %q", link, devicePath(link), got)
+		}
+	}
+}
+
 // "Send me the report", from the phone. It was there already.
 func TestAFileHeAsksForComesByItself(t *testing.T) {
 	for name, shows := range map[string]bool{"显示过程": true, "只回结果": false} {
