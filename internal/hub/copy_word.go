@@ -61,6 +61,13 @@ func (c *ownerCall) commitsBack(ctx context.Context) (bool, error) {
 	if err != nil || json.Unmarshal([]byte(raw), &w) != nil {
 		return false, nil // there is none
 	}
+	sess, err := c.h.store.GetSession(ctx, w.Session)
+	if err != nil {
+		return true, err
+	}
+	if _, _, _, hosted := hostedFor(ctx, c.h, sess, append([]string{sess.CWD}, sess.ScopeRoots...)); !hosted {
+		return true, say.Errorf("改动会放回去，但这个目录不归 Alex 检查和提交。告诉本人放回去以后要另外提交")
+	}
 	w.Commit = c.turn.Message
 	return true, w.keep(ctx, c.h, c.th.ID)
 }

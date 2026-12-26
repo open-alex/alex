@@ -246,11 +246,13 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 			c.Harness = running
 		case unsure:
 			doubt(u)
-		case commit != "": // but he may have changed his mind since
-			if last, err := h.store.LastSaid(ctx, u.Threads); err == nil {
-				last[th.ID] = commit
-				u.LetGo(last)
+		case commit != "": // but he may have changed his mind since, or wants to see what another conversation did
+			past := maps.Clone(u.Past)
+			if past == nil {
+				past = map[domain.ThreadID]domain.MessageID{}
 			}
+			past[th.ID] = commit
+			u.LetGo(past)
 		case outcome == "put back":
 			holdBack(u, store.HoldBack)
 		case outcome == "undone":
@@ -583,14 +585,16 @@ func fateOf(ctx context.Context, h *Hub, mid domain.MissionID, was *store.Uncomm
 			with[job] = append(with[job], name)
 		}
 	}
-	text := ""
+	text, aside := "", len(with) > 0
 	for _, job := range slices.Sorted(maps.Keys(with)) {
 		files := store.Names(with[job])
 		other, _ := h.store.GetSystemState(ctx, jobKey(job))
 		m, _, err := h.store.GetMission(ctx, domain.MissionID(other))
 		switch {
 		case job == "":
+			aside = false
 		case other == string(mid):
+			aside = false
 			text = then(text, say.T("%s 已经提交，也通过了独立检查。", files))
 		case err != nil:
 			text = then(text, say.T("%s 的改动已经在另一次提交里了。", files))
@@ -604,7 +608,7 @@ func fateOf(ctx context.Context, h *Hub, mid domain.MissionID, was *store.Uncomm
 	case len(rest) > 0:
 		text = then(text, say.T("%s 也已经提交，不是 Alex 提交的，没有独立检查过。", store.Names(rest)))
 	}
-	return store.Fate{How: how, Text: text}
+	return store.Fate{How: how, Text: text, Aside: aside}
 }
 
 // jobKey is where a job is put on record that may commit something, so that what it
@@ -613,8 +617,8 @@ func jobKey(job string) string { return "project_job:" + job }
 
 // settleGone ends the record of a change that is not in the checkout any more,
 // or not only there. A small thing is over then. A goal is where it was before.
-// One commit may settle several, and the timeline has that commit already, or he
-// did it himself. So only their own conversations say so.
+// One commit may settle several. The timeline has that commit already, so only their own
+// conversations say so then.
 func settleGone(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl, was *store.Uncommitted, gone store.Fate) error {
 	m, revs, err := h.store.GetMission(ctx, mid)
 	if err != nil {
@@ -624,7 +628,7 @@ func settleGone(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missi
 	if gone.How == "restored" {
 		status = domain.MissionArchived
 	}
-	op := store.ControlChange{Now: h.now(), Aside: true}
+	op := store.ControlChange{Now: h.now(), Aside: gone.Aside}
 	if was != nil && !was.Open() { // they were checked, and no commit was wanted
 		c.Uncommitted = nil
 		c.Rest(op.Now, op.Now.Add(stallInterval))
