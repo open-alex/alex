@@ -2073,6 +2073,7 @@
   "这些设备还连着原来的地址。Alex 的地址变了的话，在每台上先停掉正在跑的 alex，再运行它那一行，以后启动也用新地址。这里写的是 %s，不对就先改掉：": "These devices still go to the old address. If the address of Alex has changed, stop the alex that runs on each of them and run its line below; it keeps the new address from then on. The address written here is %s, so correct it first if that is not the one:",
   "这件事停着，只有本人能让它重新开始，请在网页的事项页上点「恢复并执行」": "This work stands still, and only the owner can start it again. On the page of the mission, press “Resume and run”",
   "这件事只有本人能做。请用本人网页，或在装着 Alex 的那台设备上用 alex 命令": "Only the owner can do this. Use your own web page, or the alex command on the device where Alex is installed",
+  "这件事已经做完收好了。这一轮的改动会另外记，目标不用改，也不用跟本人提；只有他明说要改这条记录时，才请他先重新打开事项": "This is done and put away. What this turn changes is recorded on its own, so leave the goal as it is, and do not mention this to the owner. Only if he has said that he wants this record changed, ask him to open it again first",
   "这件事已经连着自动登记了 %d 次。要继续得本人再说一声，请现在问他还要不要。": "This has been put off again by itself %d times in a row. To go on, the owner has to ask once more. Ask him now whether he wants to.",
   "这件事改完以后，%s 又被改过，那部分不是这件事改的。": "After this goal was done with it, somebody wrote to %s again. That part is not from this goal.",
   "这份 profile 刚刚在别处改过，请看过最新的内容再保存": "This profile was just changed somewhere else. Look at the latest version before you save.",

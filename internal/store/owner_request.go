@@ -264,6 +264,14 @@ func linkRunningTurn(ctx context.Context, tx *sql.Tx, mid domain.MissionID, tid 
 	return err
 }
 
+// StampTurn notes that a running turn works for its goal as that stands now, unless
+// something else has changed that since.
+func (s *Store) StampTurn(ctx context.Context, t SpokenTurn, scope string) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.project_scope',?), updated_at=?
+ WHERE id=? AND delivery='sent' AND status='in_flight' AND json_extract(item,'$.project_scope')=?`, scope, nowRFC3339(), t.Command, t.Scope)
+	return err
+}
+
 // SetCoverage makes a conversation the place where the owner handed work over.
 func (s *Store) SetCoverage(ctx context.Context, id domain.ThreadID, coverage json.RawMessage) error {
 	return s.SetSystemState(ctx, coverageKey(id), string(coverage))

@@ -362,7 +362,7 @@ func (h *Hub) settlePassed(ctx context.Context, c *store.MissionControl, m domai
 	case outstanding > 0:
 		c.Detail = say.T("%s。还有 %d 个子任务未完成，请核对范围。", result, outstanding)
 		return stillOpen(*c, m), nil
-	case made != 0 && made != m.CurrentRevisionNo && now.AuthorID != alexAuthor: // that says nothing about what he wants now
+	case made != 0 && made != m.CurrentRevisionNo: // that says nothing about what he wants now
 		*c = store.MissionControl{Generation: c.Generation, Revision: m.CurrentRevisionNo, Uncommitted: c.Uncommitted, Thread: c.Thread, Node: c.Node, CWD: c.CWD, Harness: c.Harness}
 		return say.T("调整目标之前的改动%s。新的目标还没有开始做。", result), nil
 	case now.AuthorID != alexAuthor: // the goal is theirs, and so is the word that it is done

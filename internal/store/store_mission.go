@@ -129,6 +129,17 @@ func (s *Store) createMission(ctx context.Context, m domain.Mission, initialGoal
 // ReviseMission appends a new immutable revision_no and updates mission head pointers + ledger.
 // A nil list inherits the current revision's value. An explicit empty list clears it.
 func (s *Store) ReviseMission(ctx context.Context, missionID domain.MissionID, goal string, constraints, milestones []string, authorID, reason string) (domain.Mission, domain.MissionRevision, error) {
+	return s.revise(ctx, missionID, goal, constraints, milestones, authorID, reason, dropWait)
+}
+
+// RewordMission has the words of a goal follow what the owner says in a conversation. If
+// that is something he has put off, it still comes, with the new words: he has added
+// something to it, and not called it off.
+func (s *Store) RewordMission(ctx context.Context, missionID domain.MissionID, goal, authorID, reason string) (domain.Mission, domain.MissionRevision, error) {
+	return s.revise(ctx, missionID, goal, nil, nil, authorID, reason, stillWait)
+}
+
+func (s *Store) revise(ctx context.Context, missionID domain.MissionID, goal string, constraints, milestones []string, authorID, reason string, wait func(context.Context, *sql.Tx, domain.MissionID, int) error) (domain.Mission, domain.MissionRevision, error) {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.Mission{}, domain.MissionRevision{}, err
@@ -136,7 +147,7 @@ func (s *Store) ReviseMission(ctx context.Context, missionID domain.MissionID, g
 	defer func() { _ = tx.Rollback() }()
 	m, rev, err := reviseMission(ctx, tx, missionID, goal, constraints, milestones, authorID, reason)
 	if err == nil {
-		err = dropWait(ctx, tx, missionID, m.CurrentRevisionNo)
+		err = wait(ctx, tx, missionID, m.CurrentRevisionNo)
 	}
 	if err == nil {
 		err = stopChainTx(ctx, tx, missionID, say.T("目标版本发生变化，请重新确认下一步"))
@@ -167,6 +178,34 @@ func keepWait(ctx context.Context, tx *sql.Tx, mid domain.MissionID, revision in
 	}); err != nil {
 		return err
 	}
+	return keepDue(ctx, tx, mid, revision)
+}
+
+// stillWait has what is put off come with its new words, if the goal is nothing but that.
+// What else waits was meant for the goal as it was, and is called off.
+func stillWait(ctx context.Context, tx *sql.Tx, mid domain.MissionID, revision int) error {
+	const due = ` FROM instructions WHERE mission_id=?1 AND source='mission' AND status='pending' AND json_extract(item,'$.author_id')='condition'`
+	got, err := tx.ExecContext(ctx, `UPDATE triggers SET prompt=(SELECT goal FROM mission_revisions WHERE mission_id=?1 AND revision_no=?2)
+ WHERE mission_id=?1 AND kind='condition' AND prompt=(SELECT goal FROM mission_revisions WHERE mission_id=?1 AND revision_no=?2-1)
+ AND (enabled=1 OR id IN (SELECT json_extract(item,'$.wait_id')`+due+`))`, mid, revision)
+	if err != nil {
+		return err
+	}
+	if n, _ := got.RowsAffected(); n == 0 {
+		return dropWait(ctx, tx, mid, revision)
+	}
+	if err := rewriteControl(ctx, tx, mid, func(c MissionControl) string { return c.of(revision) }); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.instruction',(SELECT goal FROM mission_revisions WHERE mission_id=?1 AND revision_no=?2))
+ WHERE id IN (SELECT id`+due+`)`, mid, revision); err != nil {
+		return err
+	}
+	return keepDue(ctx, tx, mid, revision)
+}
+
+// keepDue is for what has come due and is still in line.
+func keepDue(ctx context.Context, tx *sql.Tx, mid domain.MissionID, revision int) error {
 	_, err := tx.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.control_revision',?) WHERE mission_id=? AND source='mission' AND status='pending' AND json_extract(item,'$.author_id')='condition'`, revision, mid)
 	return err
 }
