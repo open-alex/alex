@@ -18,6 +18,24 @@ import (
 // first one has worked in a copy, and its work has just been put back.
 func books(t *testing.T) (*copyRig, SendResult) {
 	t.Helper()
+	r := calcRig(t)
+	res, req := r.say("加一个 del 命令", map[string]any{"write_intent": true})
+	r.put(req.CWD, "calc.go", calc("del"))
+	r.put(req.CWD, "del_test.go", "package app\n\nimport \"testing\"\n\nfunc TestDel(t *testing.T) { del() }\n")
+	r.ends(res)
+	again, _ := r.say("用例也补一个", map[string]any{"thread_id": string(res.ThreadID)})
+	r.ends(again)
+	r.calls(res, http.MethodPost, "merge", nil, http.StatusOK, "放回去了 2 个文件")
+	all, err := r.h.store.OwnersWords(t.Context(), theOwner, map[domain.ThreadID]domain.MessageID{res.ThreadID: ""})
+	if u := r.record(res).Uncommitted; err != nil || len(all) != 2 || u == nil || u.Said != all[0].ID {
+		t.Fatalf("it is not known what it began with: %+v %+v %v", all, u, err)
+	}
+	return r, res
+}
+
+// calcRig has a project that Alex checks and commits in.
+func calcRig(t *testing.T) *copyRig {
+	t.Helper()
 	r := newCopyRigWith(t, "go-test")
 	r.put(r.repo, "go.mod", "module app\n\ngo 1.23\n")
 	r.put(r.repo, "calc.go", calc())
@@ -31,18 +49,7 @@ func books(t *testing.T) (*copyRig, SendResult) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, req := r.say("加一个 del 命令", map[string]any{"write_intent": true})
-	r.put(req.CWD, "calc.go", calc("del"))
-	r.put(req.CWD, "del_test.go", "package app\n\nimport \"testing\"\n\nfunc TestDel(t *testing.T) { del() }\n")
-	r.ends(res)
-	again, _ := r.say("用例也补一个", map[string]any{"thread_id": string(res.ThreadID)})
-	r.ends(again)
-	r.calls(res, http.MethodPost, "merge", nil, http.StatusOK, "放回去了 2 个文件")
-	all, err := r.h.store.OwnersWords(t.Context(), theOwner, map[domain.ThreadID]domain.MessageID{res.ThreadID: ""})
-	if u := r.record(res).Uncommitted; err != nil || len(all) != 2 || u == nil || u.Said != all[0].ID {
-		t.Fatalf("it is not known what it began with: %+v %+v %v", all, u, err)
-	}
-	return r, res
+	return r
 }
 
 // calc is that file with some more functions in it, one after another.

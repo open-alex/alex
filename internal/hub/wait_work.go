@@ -3,7 +3,6 @@ package hub
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -196,9 +195,7 @@ func (w *workState) lookAt(ctx context.Context, h *Hub) error {
 		return err
 	}
 	if len(copies) > 0 {
-		raw, _ := h.store.GetSystemState(ctx, leftCopies+string(w.thread))
-		var left leftCopy
-		if json.Unmarshal([]byte(raw), &left) == nil && left.Turn != "" && !hasSeen(ctx, h, left.Turn) {
+		if left, there := leftInCopy(ctx, h, w.thread); there && left.Turn != "" && !hasSeen(ctx, h, left.Turn) {
 			w.asksHim(say.T("《%s》的改动还在副本里，没放回你的目录", w.title))
 			return nil
 		}

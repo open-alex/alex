@@ -24,6 +24,7 @@ type backWord struct {
 	Agreed  string           `json:"agreed,omitempty"` // the key of what he saw, which may be out of date by then
 	Commit  domain.MessageID `json:"commit,omitempty"` // where he said that it is to be checked and committed then
 	Waits   bool             `json:"waits,omitempty"`  // for others, and he has been told
+	Own     bool             `json:"own,omitempty"`    // nobody has asked for it, see bringsBack
 }
 
 const backWords = "put-back:"
@@ -33,6 +34,32 @@ var waitsForOthers = say.Later("还有别的对话在你的目录里没做完，
 func (w backWord) keep(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 	raw, _ := json.Marshal(w)
 	return h.store.SetSystemState(ctx, backWords+string(tid), string(raw))
+}
+
+func backWordOf(ctx context.Context, h *Hub, tid domain.ThreadID) (w backWord, raw string) {
+	raw, err := h.store.GetSystemState(ctx, backWords+string(tid))
+	if err != nil || json.Unmarshal([]byte(raw), &w) != nil {
+		return backWord{}, ""
+	}
+	return w, raw
+}
+
+// bringsBack has what a conversation is about to change put into the owner's directory
+// when its turn is over, and dealt with as if it had been changed there. It waited for
+// another piece of work so that the two would not be at it together. The copy it has is
+// only because the other one was, when he said so. What it did there before he has to see.
+func bringsBack(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
+	copies, err := h.store.CopiesOfThread(ctx, tid)
+	if err != nil || len(copies) != 1 {
+		return false
+	}
+	if _, there := leftInCopy(ctx, h, tid); there {
+		return false
+	}
+	if w, asked := backWordOf(ctx, h, tid); asked != "" {
+		return w.Own
+	}
+	return backWord{Session: copies[0].ID, Own: true}.keep(ctx, h, tid) == nil
 }
 
 func (c *ownerCall) putBack(ctx context.Context) (store.OwnerRequest, error) {
@@ -50,16 +77,18 @@ func (c *ownerCall) putBack(ctx context.Context) (store.OwnerRequest, error) {
 	case i < 0 && len(copies) > 1:
 		return none, say.Errorf("这条对话有几份副本，请本人在网页上打开它，选一份放回去")
 	}
+	if w, _ := backWordOf(ctx, c.h, c.th.ID); w.Own && !leftOpen(ctx, c.h, c.th.ID) { // it is, and more
+		return none, nil
+	}
 	return none, backWord{Session: copies[max(i, 0)].ID, Entry: c.turn.Entry}.keep(ctx, c.h, c.th.ID)
 }
 
 // commitsBack has what is to be put back checked and committed then. It reports whether
 // anything is.
 func (c *ownerCall) commitsBack(ctx context.Context) (bool, error) {
-	var w backWord
-	raw, err := c.h.store.GetSystemState(ctx, backWords+string(c.th.ID))
-	if err != nil || json.Unmarshal([]byte(raw), &w) != nil {
-		return false, nil // there is none
+	w, asked := backWordOf(ctx, c.h, c.th.ID)
+	if asked == "" {
+		return false, nil
 	}
 	sess, err := c.h.store.GetSession(ctx, w.Session)
 	if err != nil {
@@ -67,6 +96,9 @@ func (c *ownerCall) commitsBack(ctx context.Context) (bool, error) {
 	}
 	if _, _, _, hosted := hostedFor(ctx, c.h, sess, append([]string{sess.CWD}, sess.ScopeRoots...)); !hosted {
 		return true, say.Errorf("改动会放回去，但这个目录不归 Alex 检查和提交。告诉本人放回去以后要另外提交")
+	}
+	if w.Own { // it is checked anyway, and committed unless he wants to see it first
+		return true, nil
 	}
 	w.Commit = c.turn.Message
 	return true, w.keep(ctx, c.h, c.th.ID)
@@ -97,9 +129,8 @@ func backAsked(ctx context.Context, h *Hub, tid domain.ThreadID) (w backWord, as
 
 // backWaits tells whether a copy is put back as soon as others are done.
 func backWaits(ctx context.Context, h *Hub, sess domain.Session) bool {
-	var w backWord
-	raw, err := h.store.GetSystemState(ctx, backWords+string(sess.ThreadID))
-	return err == nil && json.Unmarshal([]byte(raw), &w) == nil && w.Waits && w.Session == sess.ID
+	w, _ := backWordOf(ctx, h, sess.ThreadID)
+	return w.Waits && w.Session == sess.ID
 }
 
 // putBackWaiting tries again what waits for others to be done in his directory.
@@ -135,10 +166,22 @@ func (w backWord) happen(ctx context.Context, h *Hub, th domain.Thread, done boo
 	if err != nil {
 		return
 	}
+	if w.Own {
+		if !done {
+			return // he sees what is in the copy, and has it go on or not
+		}
+		if _, err := openChoice(ctx, h, th.ID); err == nil || leftOpen(ctx, h, th.ID) { // what it made is half of something until he has answered
+			_ = w.keep(ctx, h, th.ID)
+			return
+		}
+		if in, err := changesOf(ctx, h, sess, protocol.AllTurns); err == nil && len(notInHisDirectory(in)) == 0 {
+			return
+		}
+	}
 	var res node.WorktreeMergeResult
 	var said domain.MessageID
 	if err = say.Errorf("这一轮没有做完"); done {
-		res, said, err = putBack(ctx, h, sess, protocol.TurnUndoRequest{SessionID: sess.ID, Keep: w.Keep, Agreed: w.Agreed}, w.Commit)
+		res, said, err = putBack(ctx, h, sess, protocol.TurnUndoRequest{SessionID: sess.ID, Keep: w.Keep, Agreed: w.Agreed}, w)
 	}
 	var refused *protocol.WireError
 	switch {

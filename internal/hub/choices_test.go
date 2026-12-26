@@ -324,10 +324,11 @@ func TestTheCardFollowsWhatHappensElsewhere(t *testing.T) {
 	for _, tc := range []struct {
 		note   string
 		settle func(res SendResult, id string)
+		goesOn bool
 	}{
-		{"选了「等做全」", func(_ SendResult, id string) { r.picked(id, 0) }},
-		{"你在对话里答了", func(res SendResult, _ string) { r.say(res.ThreadID, "都行，你看着办") }},
-		{"先放着", func(_ SendResult, id string) { r.web("POST", "/api/v1/choices/"+id+"/dismiss", nil) }},
+		{"选了「等做全」", func(_ SendResult, id string) { r.picked(id, 0) }, true},
+		{"你在对话里答了", func(res SendResult, _ string) { r.say(res.ThreadID, "都行，你看着办") }, true},
+		{"先放着", func(_ SendResult, id string) { r.web("POST", "/api/v1/choices/"+id+"/dismiss", nil) }, false},
 	} {
 		res := r.begins("把导出功能发出去")
 		id := r.asks(res)
@@ -339,8 +340,8 @@ func TestTheCardFollowsWhatHappensElsewhere(t *testing.T) {
 		if card := r.lastPatch(); strings.Contains(card, `"action":"choice"`) {
 			t.Fatalf("still asks: %s", card)
 		}
-		for len(r.to) > 0 {
-			<-r.to
+		if tc.goesOn {
+			nextDispatch(t, r.to)
 		}
 	}
 	// Once is enough, also for the next process.
