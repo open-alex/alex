@@ -22,6 +22,7 @@ type backWord struct {
 	Entry   string           `json:"entry"`
 	Keep    bool             `json:"keep,omitempty"`   // the copy stays
 	Agreed  string           `json:"agreed,omitempty"` // the key of what he saw, which may be out of date by then
+	Commit  domain.MessageID `json:"commit,omitempty"` // where he said that it is to be checked and committed then
 	Waits   bool             `json:"waits,omitempty"`  // for others, and he has been told
 }
 
@@ -50,6 +51,18 @@ func (c *ownerCall) putBack(ctx context.Context) (store.OwnerRequest, error) {
 		return none, say.Errorf("这条对话有几份副本，请本人在网页上打开它，选一份放回去")
 	}
 	return none, backWord{Session: copies[max(i, 0)].ID, Entry: c.turn.Entry}.keep(ctx, c.h, c.th.ID)
+}
+
+// commitsBack has what is to be put back checked and committed then. It reports whether
+// anything is.
+func (c *ownerCall) commitsBack(ctx context.Context) (bool, error) {
+	var w backWord
+	raw, err := c.h.store.GetSystemState(ctx, backWords+string(c.th.ID))
+	if err != nil || json.Unmarshal([]byte(raw), &w) != nil {
+		return false, nil // there is none
+	}
+	w.Commit = c.turn.Message
+	return true, w.keep(ctx, c.h, c.th.ID)
 }
 
 // leavesCopy is that he would rather not have it put back after all.
@@ -118,7 +131,7 @@ func (w backWord) happen(ctx context.Context, h *Hub, th domain.Thread, done boo
 	var res node.WorktreeMergeResult
 	var said domain.MessageID
 	if err = say.Errorf("这一轮没有做完"); done {
-		res, said, err = putBack(ctx, h, sess, protocol.TurnUndoRequest{SessionID: sess.ID, Keep: w.Keep, Agreed: w.Agreed})
+		res, said, err = putBack(ctx, h, sess, protocol.TurnUndoRequest{SessionID: sess.ID, Keep: w.Keep, Agreed: w.Agreed}, w.Commit)
 	}
 	var refused *protocol.WireError
 	switch {
