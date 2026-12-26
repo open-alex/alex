@@ -408,6 +408,16 @@ for (const width of [1440, 390]) {
 }
 
 const box = (page) => page.locator("main textarea:visible");
+/** 线上一直是打开时那样：有了那句的话，它就不算没有回音。 */
+const deaf = async (page) => {
+  const line = /\/api\/v1\/timeline(\?|$)/;
+  let was;
+  await page.route(line, async (r) => {
+    was ??= await (await r.fetch()).text();
+    await r.fulfill({ contentType: "application/json", body: was });
+  });
+  return () => page.unroute(line);
+};
 /** 线上最后一行：发出去、还没有下文的那句。 */
 const going = (page) => page.locator("[data-sending]");
 /** 那一行先是他的话，下面写着到哪一步了；还在路上的，前面写着从哪儿说的。 */
@@ -564,6 +574,7 @@ for (const width of [1440, 390])
 
     test(width + "px 首页的话一直没有回音，半分钟内写出来，自己问清楚：送到了就写交代得怎样，没送到就回到框里，不做两遍", async ({ page, request }) => {
       test.setTimeout(120_000);
+      const hears = await deaf(page);
       await page.goto("/");
       // 送到了，回音一直不来，一时也问不到。
       await page.route(SAID, (r) => r.abort("connectionreset"));
@@ -575,6 +586,7 @@ for (const width of [1440, 390])
       await expect(box(page)).toHaveValue("");
       await capture(page, "no-reply");
       await page.unroute(SAID);
+      await hears();
       await expect(mine(page)).toContainText("核对发布清单");
       await expect(going(page)).toHaveCount(0);
       await expect(box(page)).toHaveValue("");
@@ -616,6 +628,7 @@ for (const width of [1440, 390])
 
     test(width + "px 第一句还在安排时发第二句就排上；第一句没有回音又刷新，两句都留着，各做一次", async ({ page, request }) => {
       test.setTimeout(60_000);
+      const hears = await deaf(page);
       await page.goto("/");
       let cut;
       const held = new Promise((done) => (cut = done));
@@ -642,6 +655,7 @@ for (const width of [1440, 390])
       await expect(box(page)).toHaveValue("整理值班手册");
       await expect(page.locator("main").getByRole("alert")).toHaveText("没送到：刷新页面时还没发出去");
       await page.unroute(SAID);
+      await hears();
       await expect(mine(page)).toContainText("核对发布清单");
       await expect(going(page)).toHaveCount(0);
       await expect(box(page)).toHaveValue("整理值班手册");
