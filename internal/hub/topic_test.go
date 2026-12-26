@@ -225,6 +225,9 @@ func TestOnlyTheOwnerSaysWhatBelongsTogether(t *testing.T) {
 		if w := webCall(t, h, "GET", "/api/v1/threads/"+string(id), nil, viaDomain); strings.Contains(w.Body.String(), none) != want {
 			t.Error("by itself", id, w.Body)
 		}
+		if w := webCall(t, h, "GET", "/api/v1/threads/"+string(id), nil, noOwner); w.Code != 200 || strings.Contains(w.Body.String(), none) {
+			t.Error("told to others", id, w.Code, w.Body)
+		}
 	}
 	for _, r := range timelineOf(t, h, "").Rows {
 		if r.Thread.NoMatter != (r.Thread.ID == small) {
