@@ -3103,6 +3103,10 @@ msgstr "Alias · {0}"
 msgid "到指定时间"
 msgstr "Until a set time"
 
+#: src/pages/ProgressPage.tsx
+msgid "到时只查看和回答，不改文件"
+msgstr "Only look and answer then, change no files"
+
 #: src/components/chat/ModelRefused.tsx
 msgid "到模型页改"
 msgstr "Change it on the Models page"

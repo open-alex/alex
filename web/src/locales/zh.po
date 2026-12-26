@@ -3103,6 +3103,10 @@ msgstr "别名 · {0}"
 msgid "到指定时间"
 msgstr "到指定时间"
 
+#: src/pages/ProgressPage.tsx
+msgid "到时只查看和回答，不改文件"
+msgstr "到时只查看和回答，不改文件"
+
 #: src/components/chat/ModelRefused.tsx
 msgid "到模型页改"
 msgstr "到模型页改"

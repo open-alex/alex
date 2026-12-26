@@ -79,7 +79,7 @@ export default class RequiredFlows {
       "undo.spec.js": 12,
       "copy.spec.js": 31,
       "thread-list.spec.js": 10,
-      "progress.spec.js": 47,
+      "progress.spec.js": 49,
       "mission-autonomy.spec.js": 1,
       "restart.spec.js": 4,
       "feishu-chat.spec.js": 6,

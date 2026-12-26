@@ -27,6 +27,7 @@ import {
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
 import { api, type ProgressItem } from "@/api/client";
+import { Checkbox } from "@/components/affect/checkbox-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { Select } from "@/components/affect/select-clean";
@@ -288,6 +289,7 @@ export function MissionWait({
   const [branch, setBranch] = useState("main");
   const [check, setCheck] = useState("ci");
   const [instruction, setInstruction] = useState("");
+  const [answerOnly, setAnswerOnly] = useState(false);
   const [receipt, setReceipt] = useState("");
   const refresh = useRefreshWork();
   const first = kind === "mission" || kind === "confirmed"; // another mission is done, or he has said so
@@ -301,6 +303,7 @@ export function MissionWait({
       api.controlMission(id, "wait", {
         kind: first ? "mission" : kind,
         instruction: instruction.trim(),
+        answer_only: answerOnly,
         thread_id: thread,
         ...(kind === "time"
           ? {
@@ -321,6 +324,7 @@ export function MissionWait({
       setReceipt(result.receipt);
       setOpen(false);
       setInstruction("");
+      setAnswerOnly(false);
       await refresh();
     },
   });
@@ -462,6 +466,11 @@ export function MissionWait({
             value={instruction}
             onChange={(e) => setInstruction(e.target.value)}
             placeholder={t`例如，验证新版本的手机界面并回报结果。`}
+          />
+          <Checkbox
+            label={t`到时只查看和回答，不改文件`}
+            checked={answerOnly}
+            onChange={(e) => setAnswerOnly(e.target.checked)}
           />
           <Issue error={wait.error ?? list.error} />
         </div>
