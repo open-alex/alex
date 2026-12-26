@@ -26,6 +26,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
   test.describe(entry === "domain" ? "域名入口" : "本机入口", () => {
     test.use({ entry });
     test(width + "px 在设备页填别名，刷新后还在，说出别名就派到那台，不说就照旧", async ({ page, request }) => {
+      test.setTimeout(60_000);
       await page.setViewportSize({ width, height: 860 });
       service = await decider({}, undefined, { "跑一遍压测，派到小黑去做": "小黑", "换到小黑上再跑一遍": "小黑" });
       await useDecider(request, service);

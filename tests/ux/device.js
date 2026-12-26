@@ -41,11 +41,15 @@ export const pair = async (request, name) => (await (await request.post("/api/v1
 export async function laptop(request, site, { answers: more, ...program } = {}) {
   const token = await pair(request, "laptop");
   let at;
-  const answers = { ...more, "hub.interrupt_turn": () => { device.report(at, "session.error", { error_class: "protocol_error", message: "interrupted" }); return {}; } };
-  let device = await connect(site.hub, "laptop", token, { answers, ...program });
+  // 每次报平安都写着手上有哪几件。不写的话，一轮超过十秒 Alex 就当它丢了。
+  const active_session_ids = [];
+  const over = (it) => active_session_ids.splice(0, active_session_ids.length, ...active_session_ids.filter((id) => id !== it.session_id));
+  const answers = { ...more, "hub.interrupt_turn": () => { over(at); device.report(at, "session.error", { error_class: "protocol_error", message: "interrupted" }); return {}; } };
+  let device = await connect(site.hub, "laptop", token, { answers, active_session_ids, ...program });
   return {
     turn: async () => {
       const it = (at = await device.turn());
+      active_session_ids.push(it.session_id);
       device.report(it, "session.started", {});
       return {
         uses: (id, target) => device.report(it, "tool.started", { id, kind: "command", tool: "shell", target, status: "running" }),
@@ -58,11 +62,11 @@ export async function laptop(request, site, { answers: more, ...program } = {}) 
         writes: (text) => device.report(it, "assistant.delta", { text }),
         /** 听到了他补的话，手里这一段先停在这儿，后面接着写。 */
         pauses: (text) => device.report(it, "assistant.message", { text, goes_on: true, unfinished: true }),
-        ends: (text) => { device.report(it, "assistant.message", { text }); device.report(it, "session.completed", {}); },
+        ends: (text) => { over(it); device.report(it, "assistant.message", { text }); device.report(it, "session.completed", {}); },
       };
     },
     leave: () => device.leave(),
     /** 设备重启，回来时手上什么都没有。 */
-    restart: async () => { device.leave(); device = await connect(site.hub, "laptop", token, { seq: device.seq(), answers, ...program }); },
+    restart: async () => { device.leave(); active_session_ids.length = 0; device = await connect(site.hub, "laptop", token, { seq: device.seq(), answers, active_session_ids, ...program }); },
   };
 }

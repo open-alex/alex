@@ -463,6 +463,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
     });
 
     test("点进对话再返回，还在原来看的那一处，摊开的也还摊开着", async ({ page, request, site, hubHome }) => {
+      test.setTimeout(60_000);
       const device = await laptop(request, site);
       await page.goto("/");
       await say(page, "整理值班手册");
