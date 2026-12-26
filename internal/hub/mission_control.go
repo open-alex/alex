@@ -25,6 +25,8 @@ type waitRequest struct {
 	Kind        string                `json:"kind"`
 	At          time.Time             `json:"at,omitempty"`
 	Mission     domain.MissionID      `json:"mission_id,omitempty"`
+	After       domain.ThreadID       `json:"after_thread_id,omitempty"` // the conversation it waits for, see waitThread
+	Early       bool                  `json:"early,omitempty"`           // of a mission: his word that it is done is not waited for
 	Released    bool                  `json:"released,omitempty"`
 	Commit      string                `json:"commit,omitempty"`
 	Subject     string                `json:"subject,omitempty"`
@@ -160,7 +162,16 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	text := q.Instruction
 	q.Instruction = ""
 	raw, _ := json.Marshal(q)
+	var first workState
+	if q.forWork() {
+		if first, err = workOf(ctx, h, q); err != nil {
+			return "", err
+		}
+	}
 	tr := &domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), AgentID: m.AgentID, MissionID: mid, Kind: "condition", Name: desc, ScheduleExpr: string(raw), Prompt: text, Enabled: true, TargetNode: string(c.Node), NextRunAt: due}
+	if q.early() && first.broke { // he is told right away, so that is not asked again
+		tr.LastError = first.note
+	}
 	if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Wait: tr, FinishWait: q.replaces, Now: now}); err != nil {
 		return "", err
 	}
@@ -172,6 +183,12 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	}
 	if q.Kind == "time" {
 		return timeReceipt(now, q, text), nil
+	}
+	if q.forWork() {
+		if h.checkCondition(ctx, mid, c, q).ready { // and it begins with the next look at that
+			return doneAlready(first), nil
+		}
+		return workReceipt(q, first), nil
 	}
 	when := say.T("每 60 秒检查一次")
 	receipt := say.Later("已登记等待，条件是%s。%s，不调用模型。到 %s 仍没有进展会问你，可以指定再等多久或直接发指令。")
@@ -197,42 +214,9 @@ func waitTerms(ctx context.Context, h *Hub, m domain.Mission, q *waitRequest, pr
 			return fail(say.Errorf("请指定未来的时间"))
 		}
 		return q.At.Local().Format("01-02 15:04"), q.At, nil
-	case "mission":
-		target, _, e := h.store.GetMission(ctx, q.Mission)
-		if e != nil || q.Mission == m.ID || target.AgentID != m.AgentID {
-			return fail(say.Errorf("请选择另一个事项"))
-		}
-		desc = say.T("「%s」完成", target.Title)
-		if q.Released {
-			desc = say.T("「%s」部署并通过健康回读", target.Title)
-		}
-		// Refuse a dependency cycle rather than wait for a condition that cannot occur.
-		for seen := map[domain.MissionID]bool{m.ID: true}; ; {
-			if seen[target.ID] {
-				return fail(say.Errorf("这会让事项互相等待"))
-			}
-			seen[target.ID] = true
-			next, e := h.store.Control(ctx, target.ID)
-			if e != nil {
-				return "", due, e
-			}
-			if next.WaitID == "" {
-				break
-			}
-			tr, e := h.store.GetTrigger(ctx, next.WaitID)
-			if e != nil {
-				return "", due, e
-			}
-			var spec waitRequest
-			if json.Unmarshal([]byte(tr.ScheduleExpr), &spec) != nil || spec.Kind != "mission" {
-				break
-			}
-			target, _, e = h.store.GetMission(ctx, spec.Mission)
-			if e != nil {
-				return "", due, e
-			}
-		}
-		return desc, due, nil
+	case "mission", waitThread:
+		desc, err = workTerms(ctx, h, m, *q)
+		return desc, due, err
 	case "git", "check":
 		if !bound {
 			return fail(say.Errorf("该事项还没有登记可检查的仓库"))
@@ -274,19 +258,25 @@ func (h *Hub) publishControl(mid domain.MissionID) {
 // Read each condition once. A transient gap (for example a revised task
 // report) keeps polling. A frozen gap needs a decision from the owner.
 type conditionStatus struct {
-	ready bool
-	note  string
-	ask   bool
+	ready  bool
+	note   string
+	ask    bool
+	goesOn bool // that it is not true yet is nothing to ask about, see workState
 }
 
 func (h *Hub) checkCondition(ctx context.Context, mid domain.MissionID, c store.MissionControl, q waitRequest) conditionStatus {
 	switch q.Kind {
 	case "time":
 		return conditionStatus{ready: !h.now().Before(q.At)}
+	case waitThread:
+		return h.checkWork(ctx, q)
 	case "mission":
 		target, _, e := h.store.GetMission(ctx, q.Mission)
 		if e != nil {
 			return conditionStatus{note: say.T("暂时无法读取关联事项")}
+		}
+		if q.early() && target.Status != domain.MissionCompleted {
+			return h.checkWork(ctx, q)
 		}
 		if target.Status == domain.MissionArchived {
 			return conditionStatus{ask: true, note: say.T("「%s」已归档，这个等待条件不会再满足", target.Title)}
@@ -414,11 +404,11 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 		if err != nil || tr.Kind != "condition" || tr.MissionID != mid || !tr.Enabled || tr.PausedByRestore {
 			return
 		}
-		if !now.Before(tr.NextRunAt) {
-			var q waitRequest
-			if json.Unmarshal([]byte(tr.ScheduleExpr), &q) != nil {
-				return
-			}
+		var q waitRequest
+		if json.Unmarshal([]byte(tr.ScheduleExpr), &q) != nil {
+			return
+		}
+		if q.early() || !now.Before(tr.NextRunAt) { // how far other work is, is on record here
 			status := h.checkCondition(ctx, mid, c, q)
 			if status.ready {
 				if midTurn(ctx, h, c.Thread) { // it cannot take the wake yet, look again next time
@@ -433,8 +423,13 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 			// Keep polling without a model call so a reopened goal still
 			// resumes, but ask the owner once per new reason instead of
 			// waiting out the stall clock. An owner extension is respected.
-			if h.store.RecordTriggerExecution(ctx, tr.ID, now.Add(conditionInterval), status.note, 0, 0) == nil && status.ask && status.note != tr.LastError && !c.Asked {
+			fresh := status.note != tr.LastError
+			if (fresh || !q.early()) && h.store.RecordTriggerExecution(ctx, tr.ID, now.Add(conditionInterval), status.note, 0, 0) == nil && status.ask && fresh && !c.Asked {
 				askOwner(ctx, h, mid, c, status.note)
+				return
+			}
+			if status.goesOn && q.Deadline.IsZero() {
+				keepWaiting(ctx, h, mid, c)
 				return
 			}
 		}
@@ -453,9 +448,16 @@ func askOwner(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 		return
 	}
 	h.publishControl(mid)
-	if c.WaitID != "" {
-		followUpInFeishu(ctx, h, c.Thread, "ask-"+c.Generation, say.T("一直在等的条件还没满足：%s。\n\n要再等多久、改做什么或者不等了，直接在这里说。", cmp.Or(why, c.Detail)))
+	if c.WaitID == "" {
+		return
 	}
+	text := say.T("一直在等的条件还没满足：%s。\n\n要再等多久、改做什么或者不等了，直接在这里说。", cmp.Or(why, c.Detail))
+	if q, err := waitSpec(ctx, h, c.WaitID); err == nil && q.early() && why != "" {
+		if first, err := workOf(ctx, h, q); err == nil && (first.broke || first.gone) {
+			text = brokeWords(first)
+		}
+	}
+	followUpInFeishu(ctx, h, c.Thread, "ask-"+c.Generation, text)
 }
 
 // midTurn reports whether something runs or is lined up in a conversation that a

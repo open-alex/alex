@@ -56,12 +56,13 @@ for (const mobile of [false, true]) {
       await button(page, "等条件再开始").click();
       const d = page.getByRole("dialog", { name: "等条件再开始" });
       await d.getByRole("combobox", { name: "等什么" }).click();
-      await page.getByRole("option", { name: "另一个事项完成" }).click();
+      await page.getByRole("option", { name: "另一个事项做完", exact: true }).click();
       await d.getByRole("combobox", { name: "前置事项" }).click();
       await page.getByRole("option", { name: "构建通过后发版" }).click();
       await d.getByLabel("满足后做什么").fill("验证版本");
       await button(d, "登记等待").click();
-      await expect(page.getByText(/已登记等待，条件是/)).toBeVisible();
+      const receipt = page.getByRole("status").filter({ hasText: "在等《构建通过后发版》那条做完，做完就开始这一件，不用等你确认。" });
+      await expect(receipt.getByRole("link", { name: "《构建通过后发版》" })).toHaveAttribute("href", "/missions/" + a);
       expect((await current(request)).waiting[0].mission_id).toBe(b);
       await page.goto("/");
       await expect(page.locator("[data-timeline]")).toBeVisible();

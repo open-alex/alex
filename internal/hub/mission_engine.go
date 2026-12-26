@@ -313,7 +313,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	if claimed.OwnerEntry == "" {
 		mode = stepTier(ctx, h, *claimed)
 	}
-	timed := false
+	timed, begins := false, ""
 	if m.Ledger.Objective != "" { // the title may be what he once asked for, which reads like asking again
 		prompt = fmt.Sprintf("[Mission %s rev.%d] %s\n\n%s", m.ID, m.CurrentRevisionNo, shorten(m.Ledger.Objective, 48), claimed.Instruction)
 	}
@@ -345,7 +345,13 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		} else {
 			prompt += inTier(mode)
 		}
-		if claimed.Reason != "" && !timed {
+		if wait.forWork() {
+			if first, e := workOf(ctx, h, wait); e == nil {
+				begins = startNotice(first)
+				prompt += "\n" + checkFirst(first)
+			}
+		}
+		if claimed.Reason != "" && !timed && (begins == "" || wait.Released) {
 			prompt += "\nHub 已核验以下条件。回执仅供参考，无需去设备私有目录查日志。\n" + claimed.Reason
 		}
 	}
@@ -376,6 +382,9 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		sendReq.controlNotice = controlNotice(*claimed)
 		if timed {
 			sendReq.controlNotice = say.T("到点了。")
+		}
+		if begins != "" {
+			sendReq.controlNotice = begins
 		}
 		if claimed.AuthorID == "condition" {
 			inHisName(ctx, h, &sendReq, claimed.WaitID)

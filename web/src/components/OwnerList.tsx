@@ -411,6 +411,9 @@ export function progressActs(item: ProgressItem, own: RowProps<ProgressItem>, { 
   return all.filter((a): a is OwnerAct => !!a);
 }
 
+/** 一件在等的事为什么来问本人。 */
+export const whyAsked = (wait: WaitInfo) => (wait.broke ? t`前一件没做完，这一件还没开始` : t`没有新进展 · 请决定再等多久或直接干预`);
+
 export const askTitle = (mode: Ask, item: ProgressItem) =>
   mode === "reply" ? t`回到群里` : mode === "extend" ? t`再等多久` : mode === "cancel-wait" ? t`取消等待` : item.phase === "confirm" ? t`说下一步` : t`直接干预`;
 
@@ -464,7 +467,7 @@ export function ProgressCard({
         {going && <p data-pace className="text-[12.5px] tabular-nums text-[var(--working-fg)]">{t`正在做 · ${going}`}</p>}
         {activeWait ? (
           <>
-            {lane === "owner" && <b>{t`没有新进展 · 请决定再等多久或直接干预`}</b>}
+            {lane === "owner" && <b>{whyAsked(activeWait)}</b>}
             <WaitContext wait={activeWait} compact />
           </>
         ) : (
@@ -499,9 +502,11 @@ export function ProgressCard({
         <p className={small}>
           {activeWait?.kind === "time"
             ? t`到点自动继续`
-            : item.next_check && Date.parse(item.next_check) > now
-              ? t`下次检查 ${waitTime(item.next_check)}`
-              : t`等待下一次检查`}
+            : activeWait?.early
+              ? t`做完就自动开始`
+              : item.next_check && Date.parse(item.next_check) > now
+                ? t`下次检查 ${waitTime(item.next_check)}`
+                : t`等待下一次检查`}
           {item.ask_at ? t` · ${waitTime(item.ask_at)} 仍无进展就问你` : ""}
         </p>
       )}

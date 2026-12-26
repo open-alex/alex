@@ -2395,6 +2395,10 @@ msgstr "When done"
 msgid "做完告诉你"
 msgstr "Tells you when done"
 
+#: src/components/OwnerList.tsx
+msgid "做完就自动开始"
+msgstr "Starts by itself once that is done"
+
 #: src/pages/ChannelsPage.tsx
 msgid "做的时候用表情示意，做完发一张卡片"
 msgstr "An emoji shows that it is working, and a card arrives when it is done"
@@ -3186,6 +3190,10 @@ msgstr "Refresh progress"
 msgid "刷新页面时还没发出去"
 msgstr "it had not gone out when the page was reloaded"
 
+#: src/components/OwnerList.tsx
+msgid "前一件没做完，这一件还没开始"
+msgstr "The one before it is not done, so this has not started"
+
 #: src/lib/composer.tsx
 msgid "前一句没送到，先停在这里"
 msgstr "the message before it was not delivered, so this one stopped here"
@@ -3489,8 +3497,8 @@ msgid "取消选择"
 msgstr "Deselect"
 
 #: src/pages/ProgressPage.tsx
-msgid "另一个事项完成"
-msgstr "Another mission finishes"
+msgid "另一个事项做完"
+msgstr "Another mission is done"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "另有 {extraCount} 台设备未在图内展开"
@@ -4146,6 +4154,15 @@ msgstr "Share the profile on your web page"
 #: src/components/nodes/TopologyStage.tsx
 msgid "在浏览器里用"
 msgstr "In a browser"
+
+#. placeholder {0}: wait.target
+#: src/components/chat/threadActivity.ts
+msgid "在等{0}"
+msgstr "Waiting for {0}"
+
+#: src/components/WaitContext.tsx
+msgid "在等{target}"
+msgstr "Waiting for {target}"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "在等你选"
@@ -5744,6 +5761,10 @@ msgstr "Write an answer"
 #: src/pages/SettingsPage.tsx
 msgid "我的称呼"
 msgstr "My name"
+
+#: src/pages/ProgressPage.tsx
+msgid "我确认另一个事项做完"
+msgstr "I confirm that another mission is done"
 
 #: src/components/Meet.tsx
 msgid "我记下的，你看对不对"
@@ -8498,7 +8519,6 @@ msgstr "Not put back: {0}"
 msgid "没有新的话，只是进度更新过。"
 msgstr "Nothing new was said. Only its progress was updated."
 
-#: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
 msgid "没有新进展 · 请决定再等多久或直接干预"
 msgstr "No new progress · decide how much longer to wait, or step in"
@@ -9386,11 +9406,6 @@ msgstr "Version {0}"
 #: src/pages/MissionsPage.tsx
 msgid "第 {0} 版 · {1} · {2}"
 msgstr "Version {0} · {1} · {2}"
-
-#. placeholder {0}: wait.target
-#: src/components/chat/threadActivity.ts
-msgid "等{0}"
-msgstr "Waiting for {0}"
 
 #: src/pages/ProfilesPage.tsx
 msgid "等主机器人连上"
