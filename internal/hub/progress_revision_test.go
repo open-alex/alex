@@ -2,6 +2,7 @@ package hub
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,16 +19,18 @@ func TestProgressSummaryAccountsForEveryLane(t *testing.T) {
 		{Title: "第二项"},
 		{Title: "第三项"},
 	}
-	p := Progress{Doing: rows, Owner: rows, Waiting: rows, Done: rows}
+	waits := append(slices.Clone(rows), ProgressItem{Title: "第四件"}, ProgressItem{Title: "第五件"}, ProgressItem{Title: "第六件"})
+	p := Progress{Doing: rows, Owner: waits, Waiting: rows, Done: rows}
 	web, dm := p.summaryText(onPage), p.summaryText(nil)
 	for _, lane := range []string{"doing", "owner", "waiting", "done"} {
 		if strings.Count(web, "(/progress?show="+lane+")") != 1 {
 			t.Errorf("missing full list for %s: %s", lane, web)
 		}
 	}
+	// Five of those that wait for him, and four rows for the other three lanes.
 	for _, result := range []string{web, dm} {
-		if strings.Count(result, "另有 2 项") != 4 || strings.Count(result, "首项") != 4 ||
-			strings.Contains(result, "第二项") {
+		if strings.Count(result, "另有 1 项") != 2 || strings.Count(result, "另有 2 项") != 2 || strings.Count(result, "首项") != 4 ||
+			strings.Count(result, "第二项") != 2 || strings.Count(result, "第三项") != 1 || !strings.Contains(result, "第五件") || strings.Contains(result, "第六件") {
 			t.Errorf("wrong summary budget: %s", result)
 		}
 	}

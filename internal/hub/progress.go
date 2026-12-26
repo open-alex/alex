@@ -641,13 +641,16 @@ func (p Progress) summaryText(link func(path string) string) string {
 		key, label string
 		items      []ProgressItem
 	}{{"doing", say.T("正在做"), p.Doing}, {"owner", say.T("等你"), p.Owner}, {"waiting", say.T("等条件"), p.Waiting}, {"done", say.T("刚完成"), p.Done}}
-	// Show one item per occupied lane before giving any lane a second row.
-	const maxRows = 4
+	// What waits for the owner is what he can act on, so it has rows of its own. The
+	// other lanes show one item each before any of them has a second row.
+	const ownerRows, maxRows = 5, 4
 	remaining := maxRows
 	shown := make([]int, len(lanes))
 	for row := 0; row < maxRows && remaining > 0; row++ {
 		for i, lane := range lanes {
-			if remaining > 0 && len(lane.items) > row {
+			if lane.key == "owner" {
+				shown[i] = min(len(lane.items), ownerRows)
+			} else if remaining > 0 && len(lane.items) > row {
 				shown[i]++
 				remaining--
 			}
