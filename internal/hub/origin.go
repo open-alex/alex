@@ -32,7 +32,7 @@ func originOf(ctx context.Context, h *Hub, req SendRequest) store.Origin {
 
 // whoseConversation gives a step of a goal what the owner's next sentence there
 // would have: his profile, his instructions and with them the same session. It
-// is where he last spoke, as each entry may be given something else to know.
+// goes by where he last spoke.
 func whoseConversation(ctx context.Context, h *Hub, id domain.ThreadID) (binding, said string) {
 	if id == "" {
 		return webOwner, "web"
@@ -47,10 +47,10 @@ func whoseConversation(ctx context.Context, h *Hub, id domain.ThreadID) (binding
 	return webOwner, "web"
 }
 
-// whoseTask does the same for a run of a task that is his: by what he lets the page
-// or Feishu know, wherever he asked for the task. One that reports to Feishu goes by that:
-// it is where its words are read, and where he answers them. It holds for whoever goes on
-// with the run as well. He says nothing in it, so nothing else that comes of his word does.
+// whoseTask does the same for a run of a task that is his. One that reports to Feishu
+// goes by that: it is where its words are read, and where he answers them. It holds for
+// whoever goes on with the run as well. He says nothing in it, so nothing else that comes
+// of his word does.
 func whoseTask(ctx context.Context, h *Hub, by speaker, th domain.Thread) (binding, said string) {
 	chat, err := h.store.GetChat(ctx, th.ChatID)
 	if err != nil || chat.Channel != "trigger" || by.Name != itself {

@@ -497,7 +497,7 @@ func TestContinueAfterAlexSwitchedExecutors(t *testing.T) {
 		t.Run(entry, func(t *testing.T) {
 			t.Parallel()
 			s := newResumeSite(t, entry, domain.HarnessCC)
-			rules := map[string]any{"revision": 0, "markdown": "回答要短", "web": true, "feishu": true}
+			rules := map[string]any{"revision": 0, "markdown": "回答要短", "on": true}
 			if w := webCall(t, s.hub.Load(), "PUT", "/api/v1/settings/instructions", rules, nil); w.Code != 200 {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
@@ -571,7 +571,7 @@ func TestClaudeKeepsWhatItIsToldUnderAGrant(t *testing.T) {
 		method, path string
 		body         any
 	}{
-		{"PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "林舟", "web_enabled": true}},
+		{"PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "林舟", "on": true}},
 		{"POST", "/api/v1/settings/memories", map[string]string{"title": "蓝鸟", "content": "蓝鸟周五交付"}},
 	} {
 		if w := webCall(t, s.hub.Load(), c.method, c.path, c.body, nil); w.Code != 200 {

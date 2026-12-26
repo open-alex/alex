@@ -42,6 +42,7 @@ type stopDevice struct {
 	full    *protocol.WireError // what it says to a turn it cannot begin
 	old     bool                // it cannot have Codex ask first, nor hold a turn to a single tool
 	rights  bool                // it gives each turn of Codex rights of its own
+	grant   bool                // he has set a workspace for it, so that Alex gives it his skills
 	unasked bool                // its Claude does not come back with a question
 	alone   bool                // its Claude has a login that is only for the owner
 	looksUp chan struct{}       // holds back what it finds in a directory
@@ -122,7 +123,12 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	if d.repos != nil { // it is new enough to be asked
 		build = "test"
 	}
+	managed := 0
+	if d.grant {
+		managed = 2
+	}
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
+		ManagedCodex: d.grant, ManagedVersion: managed,
 		Version:         build,
 		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil, OneTool: !d.old, TurnRights: d.rights,
 		Harnesses: harnesses, Outsiders: d.rooms != nil,

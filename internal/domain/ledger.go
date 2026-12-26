@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -36,7 +37,15 @@ type WorkingStateLedger struct {
 	NextAction     string    `json:"next_action,omitempty"`
 	KeyFiles       []string  `json:"key_files,omitempty"`
 	LastError      string    `json:"last_error,omitempty"`
+	Constraints    []string  `json:"constraints,omitempty"`
+	Criteria       []string  `json:"criteria,omitempty"` // what tells that it is done, see Reached
+	More           string    `json:"more,omitempty"`     // how much of the last two is left out
 }
+
+const maxNamed = 10 // constraints and criteria that a turn is told
+
+// Reached marks one of the criteria as done.
+func Reached(criterion string) string { return "（已完成）" + criterion }
 
 // EstimateTokens provides a deterministic conservative token estimate (CJK & ASCII safe).
 // Roughly 1 token ~= 3.5 ASCII bytes or 1.5 CJK runes.
@@ -62,6 +71,8 @@ func EstimateTokens(s string) int {
 
 // RenderBounded serializes the WorkingStateLedger into JSON guaranteed to stay <= MaxLedgerTokens.
 // It trims historical milestones and extra file pointers first, preserving Objective, Blockers, and NextAction.
+// What the owner named takes the room that is left beside those: each of it gets shorter, then
+// there are fewer, criteria before constraints, and it says what is missing.
 func (l WorkingStateLedger) RenderBounded() (string, int) {
 	clone := WorkingStateLedger{
 		MissionID:  l.MissionID,
@@ -70,56 +81,73 @@ func (l WorkingStateLedger) RenderBounded() (string, int) {
 		ActiveTask: truncateRunes(l.ActiveTask, 200),
 		NextAction: truncateRunes(l.NextAction, 240),
 		LastError:  truncateRunes(l.LastError, 240),
+		Blockers:   shortened(l.Blockers[:min(3, len(l.Blockers))], 140),
 	}
-	if len(l.Blockers) > 0 {
-		maxB := min(3, len(l.Blockers))
-		for _, b := range l.Blockers[:maxB] {
-			clone.Blockers = append(clone.Blockers, truncateRunes(b, 140))
+	clone.MilestonesDone = shortened(l.MilestonesDone[max(0, len(l.MilestonesDone)-4):], 100)
+	clone.KeyFiles = append(clone.KeyFiles, l.KeyFiles[:min(5, len(l.KeyFiles))]...)
+
+	var out string
+	var toks int
+	render := func() {
+		b, _ := json.Marshal(clone)
+		out = string(b)
+		toks = EstimateTokens(out)
+	}
+	dropHistory := func() {
+		for render(); toks > MaxLedgerTokens && len(clone.MilestonesDone) > 0; render() {
+			clone.MilestonesDone = clone.MilestonesDone[1:]
+		}
+		for ; toks > MaxLedgerTokens && len(clone.KeyFiles) > 0; render() {
+			clone.KeyFiles = clone.KeyFiles[:len(clone.KeyFiles)-1]
 		}
 	}
-	if len(l.MilestonesDone) > 0 {
-		start := max(0, len(l.MilestonesDone)-4)
-		for _, m := range l.MilestonesDone[start:] {
-			clone.MilestonesDone = append(clone.MilestonesDone, truncateRunes(m, 100))
-		}
+	dropHistory()
+	for ; toks > MaxLedgerTokens && utf8.RuneCountInString(clone.Objective) > 120; render() {
+		clone.Objective = truncateRunes(clone.Objective, max(120, utf8.RuneCountInString(clone.Objective)*3/4))
 	}
-	if len(l.KeyFiles) > 0 {
-		maxF := min(5, len(l.KeyFiles))
-		clone.KeyFiles = append(clone.KeyFiles, l.KeyFiles[:maxF]...)
-	}
-
-	marshal := func(v WorkingStateLedger) (string, int) {
-		b, _ := json.Marshal(v)
-		s := string(b)
-		return s, EstimateTokens(s)
-	}
-
-	out, toks := marshal(clone)
-	for toks > MaxLedgerTokens && len(clone.MilestonesDone) > 0 {
-		clone.MilestonesDone = clone.MilestonesDone[1:]
-		out, toks = marshal(clone)
-	}
-	for toks > MaxLedgerTokens && len(clone.KeyFiles) > 0 {
-		clone.KeyFiles = clone.KeyFiles[:len(clone.KeyFiles)-1]
-		out, toks = marshal(clone)
-	}
-	for toks > MaxLedgerTokens && len(clone.Objective) > 120 {
-		clone.Objective = truncateRunes(clone.Objective, len([]rune(clone.Objective))*3/4)
-		out, toks = marshal(clone)
-	}
-	for toks > MaxLedgerTokens && len(clone.Blockers) > 1 {
+	for ; toks > MaxLedgerTokens && len(clone.Blockers) > 1; render() {
 		clone.Blockers = clone.Blockers[:len(clone.Blockers)-1]
-		out, toks = marshal(clone)
 	}
 	if toks > MaxLedgerTokens {
-		clone.MilestonesDone = nil
-		clone.KeyFiles = nil
 		clone.LastError = truncateRunes(clone.LastError, 100)
 		clone.NextAction = truncateRunes(clone.NextAction, 120)
-		clone.Objective = truncateRunes(clone.Objective, 120)
-		out, toks = marshal(clone)
+		render()
+	}
+
+	constraints := min(maxNamed, len(l.Constraints))
+	criteria := min(maxNamed-constraints, len(l.Criteria))
+	runes := 200
+	cut := func(it string) bool { return utf8.RuneCountInString(it) > runes }
+	name := func() {
+		clone.Constraints, clone.Criteria, clone.More = shortened(l.Constraints[:constraints], runes), shortened(l.Criteria[:criteria], runes), ""
+		if n := len(l.Constraints) + len(l.Criteria) - constraints - criteria; n > 0 {
+			clone.More = fmt.Sprintf("约束和完成标准还有 %d 条，用 alex_mission_status 看", n)
+		} else if slices.ContainsFunc(l.Constraints, cut) || slices.ContainsFunc(l.Criteria, cut) {
+			clone.More = "约束和完成标准没写全，用 alex_mission_status 看"
+		}
+	}
+	name()
+	dropHistory()
+	for toks > MaxLedgerTokens && constraints+criteria > 0 {
+		switch {
+		case runes > 30:
+			runes = max(30, runes*3/4)
+		case criteria > 0:
+			criteria--
+		default:
+			constraints--
+		}
+		name()
+		render()
 	}
 	return out, toks
+}
+
+func shortened(list []string, runes int) (out []string) {
+	for _, it := range list {
+		out = append(out, truncateRunes(it, runes))
+	}
+	return out
 }
 
 // BoundTaskReport enforces the <= 4000 token ceiling on subtask outputs by keeping head+tail excerpts

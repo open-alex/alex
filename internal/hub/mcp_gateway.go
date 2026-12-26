@@ -203,9 +203,9 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 	if lost && decision.Action == protocol.ActionDeny {
 		decision.Reason = say.T(accountChanged)
 	}
-	if (isProjectTool(req.ToolName) || strings.HasPrefix(req.ToolName, "alex_extension_")) && (!g.hub.extensionOwner(sess) || len(req.Arguments) > 32768 || store.RedactAndBoundPreview(string(req.Arguments), 32768) != string(req.Arguments)) {
+	if (isProjectTool(req.ToolName) || strings.HasPrefix(req.ToolName, "alex_extension_")) && (!g.hub.extensionOwner(ctx, sess) || len(req.Arguments) > 32768 || store.RedactAndBoundPreview(string(req.Arguments), 32768) != string(req.Arguments)) {
 		decision.Action = protocol.ActionDeny
-		decision.Reason = say.T("仅限本人网页主助理，禁止传入凭据")
+		decision.Reason = say.T("只有本人的主助理能用，也不能传入凭据")
 	}
 	if decision.Action != protocol.ActionDeny {
 		if e := letsTool(ctx, g.hub, sess, th, req.ToolName, req.Arguments); e != nil {
@@ -216,7 +216,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		recordRun("refused", decision.Reason) // nobody was asked
 		return protocol.MCPProxyResponse{Allowed: false, Reason: decision.Reason}
 	}
-	owner := g.hub.extensionOwner(sess)
+	owner := g.hub.extensionOwner(ctx, sess)
 	if owner {
 		if e := g.hub.hooks(ctx, "PreToolUse", req.ToolName); e != nil {
 			recordRun("refused", e.Error())
@@ -240,10 +240,14 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			}
 			resBytes, _ := json.Marshal(map[string]any{"approval_id": apr.ID, "status": "pending_approval"})
 			recordRun("pending", "explicit approval required ("+string(apr.ID)+")")
+			why := "explicit approval required"
+			if page := g.hub.pageFor(ctx, sess.ID, "/c/"+string(th.ID)); strings.Contains(page, "://") { // Feishu shows no card for this
+				why = say.T("这一步要他本人批准。请他在[网页的这条对话](%s)里点「批准」，再回来说一声「继续」，那时原样再调用一次。", page)
+			}
 			return protocol.MCPProxyResponse{
 				Allowed:  false,
 				NeedsAsk: true,
-				Reason:   "explicit approval required",
+				Reason:   why,
 				Result:   resBytes,
 			}
 		}

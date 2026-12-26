@@ -692,47 +692,28 @@ func missionItem(t *testing.T, h *Hub, mid domain.MissionID) store.MissionMailbo
 	return items[len(items)-1]
 }
 
-// Only a wake that never left starts over. One that is running goes on, and what he
-// wrote on the page of a matter waits for the device like any step.
-func TestARestartLeavesTheOtherStepsAlone(t *testing.T) {
-	left := func(k *timer, mid domain.MissionID) {
-		k.Helper()
-		before := missionItem(k.T, k.h, mid)
-		if _, err := k.h.RecoverMissionMailboxes(k.Context()); err != nil {
-			k.Fatal(err)
-		}
-		if it := missionItem(k.T, k.h, mid); it.Status != "in_flight" || it.CommandID != before.CommandID {
-			k.Fatalf("%+v", it)
-		}
+// Only what never left starts over, see TestAStepThatKnowsHimGoesOutAfterARestart. A
+// wake that is running goes on.
+func TestARestartLeavesARunningWakeAlone(t *testing.T) {
+	k := newTimer(t)
+	k.remindMe("两分钟后提醒我给猫喂药", "给猫喂药")
+	mid := mustThread(t, k.h, k.tid).MissionID
+	wake := k.due()
+	k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
+	before := missionItem(t, k.h, mid)
+	if _, err := k.h.RecoverMissionMailboxes(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	t.Run("正在说的提醒", func(t *testing.T) {
-		k := newTimer(t)
-		k.remindMe("两分钟后提醒我给猫喂药", "给猫喂药")
-		mid := mustThread(t, k.h, k.tid).MissionID
-		wake := k.due()
-		k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
-		left(k, mid)
-		if th := mustThread(t, k.h, k.tid); th.SlotState == domain.SlotReleased {
-			t.Fatalf("the page takes it for over: %s", th.Status)
-		}
-		k.does(wake, "该喂药了", nil)
-		if lane, item := k.board(mid); lane != "刚完成" {
-			t.Errorf("filed under %q: %+v", lane, item)
-		}
-	})
-	t.Run("他在事项页交代的", func(t *testing.T) {
-		k := newTimer(t)
-		cmd := k.send("灰度报告你负责到底", nil, nil)
-		k.does(cmd, "好", func() { asks(t, k.h, cmd, map[string]any{"action": "goal", "goal": "写完灰度报告"}) })
-		mid := mustThread(t, k.h, k.tid).MissionID
-		k.h.slots.SetCaps(map[domain.NodeID]int{"nod_test": 1})
-		talk := k.tid
-		k.tid = ""
-		k.send("另一件事", nil, nil)
-		k.call("POST", "/api/v1/missions/"+string(mid)+"/instruct", map[string]any{"instruction": "写第二节", "thread_id": talk})
-		k.quiet()
-		left(k, mid)
-	})
+	if it := missionItem(t, k.h, mid); it.Status != "in_flight" || it.CommandID != before.CommandID {
+		t.Fatalf("%+v", it)
+	}
+	if th := mustThread(t, k.h, k.tid); th.SlotState == domain.SlotReleased {
+		t.Fatalf("the page takes it for over: %s", th.Status)
+	}
+	k.does(wake, "该喂药了", nil)
+	if lane, item := k.board(mid); lane != "刚完成" {
+		t.Errorf("filed under %q: %+v", lane, item)
+	}
 }
 
 // The Hub restarts while a wake still waits for a free slot on the device. It is

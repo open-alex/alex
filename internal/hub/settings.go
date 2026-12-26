@@ -81,19 +81,15 @@ func (h *Hub) ownerBrowserRequest(r *http.Request) bool {
 const maxProfileBytes = 32768
 
 type personalSettings struct {
-	Focus           string `json:"focus" yaml:"focus,omitempty"`
-	Tools           string `json:"tools" yaml:"tools,omitempty"`
-	Name            string `json:"name" yaml:"name"`
-	Preferences     string `json:"preferences" yaml:"-"`
-	Style           string `json:"style" yaml:"style"`
-	Assistant       string `json:"assistant" yaml:"assistant,omitempty"` // what the owner calls Alex
-	Projects        string `json:"projects" yaml:"projects,omitempty"`   // what holds in one project only
-	Web             bool   `json:"web_enabled" yaml:"web_enabled"`
-	Revision        string `json:"revision" yaml:"-"`
-	Feishu          bool   `json:"feishu_bound" yaml:"-"`
-	FeishuAvailable bool   `json:"feishu_available" yaml:"-"`
-	BindFeishu      *bool  `json:"bind_feishu,omitempty" yaml:"-"`
-	binding         string
+	Focus       string `json:"focus" yaml:"focus,omitempty"`
+	Tools       string `json:"tools" yaml:"tools,omitempty"`
+	Name        string `json:"name" yaml:"name"`
+	Preferences string `json:"preferences" yaml:"-"`
+	Style       string `json:"style" yaml:"style"`
+	Assistant   string `json:"assistant" yaml:"assistant,omitempty"` // what the owner calls Alex
+	Projects    string `json:"projects" yaml:"projects,omitempty"`   // what holds in one project only
+	On          bool   `json:"on" yaml:"web_enabled"`                // Alex uses it wherever it is sure to talk to him
+	Revision    string `json:"revision" yaml:"-"`
 }
 
 func (h *Hub) profilePath() string {
@@ -136,7 +132,6 @@ func readProfile(path string) (personalSettings, error) {
 	if !ok || !strings.HasPrefix(header, "<!-- feishu-owner: ") || !strings.HasSuffix(header, " -->") {
 		return p, errProfile
 	}
-	p.binding = strings.TrimSuffix(strings.TrimPrefix(header, "<!-- feishu-owner: "), " -->")
 	if meta, ok := strings.CutPrefix(body, "---\n"); ok {
 		fields, text, ok := strings.Cut(meta, "\n---\n")
 		if !ok || yaml.Unmarshal([]byte(fields), &p) != nil {
@@ -154,15 +149,21 @@ func readProfile(path string) (personalSettings, error) {
 		}
 		p.Preferences = text
 	}
+	// Feishu had a switch of its own once, which was the account it was on for.
+	p.On = p.On || strings.TrimSuffix(strings.TrimPrefix(header, "<!-- feishu-owner: "), " -->") != ""
 	return p, nil
 }
 
-func (h *Hub) writeSettings(p personalSettings) error {
+func (h *Hub) writeSettings(ctx context.Context, p personalSettings) error {
 	meta, err := yaml.Marshal(p)
 	if err != nil {
 		return err
 	}
-	body := fmt.Sprintf("<!-- feishu-owner: %s -->\n---\n%s---\n\n%s\n", p.binding, meta, p.Preferences)
+	account := ""
+	if p.On {
+		account = feishuOwnerBinding(h.GetFeishuConfig(ctx))
+	}
+	body := fmt.Sprintf("<!-- feishu-owner: %s -->\n---\n%s---\n\n%s\n", account, meta, p.Preferences)
 	if len(body) > maxProfileBytes {
 		return errProfile
 	}
@@ -262,11 +263,10 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, errProfile.Error(), http.StatusInternalServerError)
 		return
 	}
-	binding := feishuOwnerBinding(h.GetFeishuConfig(ctx))
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPut:
-		var p personalSettings
+		p := personalSettings{On: current.On}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&p); err != nil {
 			http.Error(w, say.T("设置格式无效"), http.StatusBadRequest)
 			return
@@ -279,21 +279,10 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, say.T("称呼、偏好或助理风格超出长度限制"), http.StatusBadRequest)
 			return
 		}
-		p.binding = current.binding
-		if p.BindFeishu != nil {
-			p.binding = ""
-			if *p.BindFeishu {
-				if binding == "" {
-					http.Error(w, say.T("请先配置飞书本人私聊"), 400)
-					return
-				}
-				p.binding = binding
-			}
-		}
 		if profileLoses(current, p) {
 			err = noteForgotten(ctx, h)
 		}
-		if err = errors.Join(err, h.writeSettings(p)); err != nil {
+		if err = errors.Join(err, h.writeSettings(ctx, p)); err != nil {
 			http.Error(w, say.T("保存失败，请检查档案目录"), http.StatusInternalServerError)
 			return
 		}
@@ -306,8 +295,6 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	current.FeishuAvailable = binding != ""
-	current.Feishu = current.binding != "" && current.binding == binding
 	writeJSON(w, http.StatusOK, current)
 }
 

@@ -56,22 +56,21 @@ func notDone(ctx context.Context, h *Hub, item store.MissionMailboxItem) {
 	followUpInFeishu(ctx, h, th.ID, "undone-"+item.ID, text)
 }
 
-// returnWakes takes back the wakes that never left before the Hub went away. What
-// the owner's own turn is told is not kept with it, so they start over.
-func returnWakes(ctx context.Context, h *Hub) error {
+// returnSteps takes back the steps of goals that never left before the Hub went away.
+// What it takes to send them is not kept with them, so they start over.
+func returnSteps(ctx context.Context, h *Hub) error {
 	open, err := h.store.OpenDeliveries(ctx)
 	if err != nil {
 		return err
 	}
 	for _, d := range open {
-		it := d.Item
-		if d.State != "queued" || it.AuthorID != "condition" || d.Payload != "" {
+		if d.State != "queued" || d.Source != "mission" {
 			continue
 		}
-		if err = h.store.ReturnRun(ctx, it.ID); err != nil {
+		if err = h.store.ReturnRun(ctx, d.Item.ID); err != nil {
 			return err
 		}
-		letSessionGo(ctx, h, it.SessionID)
+		letSessionGo(ctx, h, d.Item.SessionID)
 	}
 	return nil
 }

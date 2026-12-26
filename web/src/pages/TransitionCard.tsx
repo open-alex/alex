@@ -31,17 +31,10 @@ export function TransitionCard() {
           <p className="my-2">{t`有独立工作区授权的设备使用受管环境。个人全局指令、技能和 MCP 不再按目录继承。未授权设备请先核对执行环境。`}</p>
           {skills.data && sources.data && extensions.data ? (
             <>
-              {["web", "feishu"].map((scope) => {
-                const names = skills.data.library.items
-                  .filter((s) => s.enabled && (!s.scope || s.scope === scope))
-                  .map((s) => s.name);
-                return (
-                  <p key={scope} className="break-all">
-                    {t`${scope === "web" ? t`本人网页` : t`已绑定私聊`}技能 · ${names.join("、") || t`无`}`}
-                  </p>
-                );
-              })}
-              <p>{t`仅本人网页 · 已授权 ${Object.values(sources.data.Items).reduce(
+              <p className="break-all">
+                {t`技能 · ${skills.data.library.items.filter((s) => s.enabled).map((s) => s.name).join("、") || t`无`}`}
+              </p>
+              <p>{t`已授权 ${Object.values(sources.data.Items).reduce(
                   (n, s) => n + Object.keys(s.Allowed).length,
                   0,
                 )} 个 MCP 工具，已启用 ${

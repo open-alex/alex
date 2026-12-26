@@ -3,9 +3,9 @@ import { test, expect, capture, inMenu, visit } from "./fixture.js";
 
 const settingsURL = "/api/v1/settings";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
-const share = (p) => p.getByRole("switch", { name: "在本人网页共用档案" });
+const share = (p) => p.getByRole("switch", { name: "对我生效" });
 
-test("侧栏进入设置，编辑称呼、沟通偏好、助理风格和本机共用，刷新回读后可关闭", async ({ page }) => {
+test("侧栏进入设置，编辑称呼、沟通偏好、助理风格，打开「对我生效」，刷新回读后可关闭", async ({ page }) => {
   await page.goto("/");
   await expect(await inMenu(page, "设置")).toBeVisible({ timeout: 2000 });
   await visit(page, "设置");
@@ -21,7 +21,7 @@ test("侧栏进入设置，编辑称呼、沟通偏好、助理风格和本机�
   await preferences.fill("先说结论，再说明证据。");
   await style.fill("像工程搭档一样，指出风险。");
   await settingsSection(page,"scope","使用范围");
-  await page.getByText("在本人网页共用档案", { exact: true }).click();
+  await page.getByText("对我生效", { exact: true }).click();
   await button(page, "保存设置").click();
   await expect(page.getByRole("status")).toContainText("已保存");
   await page.reload();
@@ -35,7 +35,7 @@ test("侧栏进入设置，编辑称呼、沟通偏好、助理风格和本机�
   await button(page, "撤销更改").click();
   await expect(name).toHaveValue("林舟");
   await settingsSection(page,"scope","使用范围");
-  await page.getByText("在本人网页共用档案", { exact: true }).click();
+  await page.getByText("对我生效", { exact: true }).click();
   await button(page, "保存设置").click();
   await expect(page.getByRole("status")).toContainText("已保存");
   await page.reload();
@@ -45,12 +45,12 @@ test("侧栏进入设置，编辑称呼、沟通偏好、助理风格和本机�
 
 test.describe("域名入口", () => {
   test.use({ entry: "domain" });
-  test("没打开共用就存档案，会说 Alex 还看不到，顺着就能打开", async ({ page }) => {
+  test("没打开「对我生效」就存档案，会说 Alex 还看不到，顺着就能打开", async ({ page }) => {
     await page.goto("/settings");
     await page.getByLabel("我的称呼").fill("林舟");
     await button(page, "保存设置").click();
-    await expect(page.getByRole("status")).toHaveText("已保存，还没有用起来。打开后，总台和对话会用你的称呼、偏好和相关记忆。");
-    await button(page, "打开「在本人网页共用档案」").click();
+    await expect(page.getByRole("status")).toHaveText("已保存，还没有用起来。打开后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。");
+    await button(page, "打开「对我生效」").click();
     await expect(page.getByRole("status")).toHaveText("已保存，下轮生效");
     await page.getByLabel("我的称呼").fill("小舟");
     await button(page, "保存设置").click();
@@ -165,7 +165,7 @@ for (const width of [390, 1440]) {
       async function publish(version) {
         await button(page, "发布新版本").click();
         await expect(
-          page.getByText("当前版本 " + version + " · 本人网页"),
+          page.getByText("当前版本 " + version + " · 对我生效"),
         ).toBeVisible();
       }
       await button(page, "预览变更").click();
@@ -192,7 +192,7 @@ for (const width of [390, 1440]) {
   );
 }
 
-test("从聊天询问身份，助手知道为什么没有档案，启用本人共用后知道称呼", async ({
+test("从聊天询问身份，助手知道为什么没有档案，打开「对我生效」后知道称呼", async ({
   page,
 }) => {
   async function ask() {
@@ -205,7 +205,7 @@ test("从聊天询问身份，助手知道为什么没有档案，启用本人�
   await page.goto("/settings");
   await page.getByLabel("我的称呼").fill("小舟");
   await settingsSection(page,"scope","使用范围");
-  await page.getByText("在本人网页共用档案", { exact: true }).click();
+  await page.getByText("对我生效", { exact: true }).click();
   await button(page, "保存设置").click();
   await expect(page.getByRole("status")).toContainText("已保存");
   await ask();
@@ -230,7 +230,7 @@ test.describe("从域名进来", () => {
     await expect(page.getByText(words)).toBeVisible();
   };
 
-  test("没开共用时保存档案，说明还没有用起来，点一下就用上，刷新后仍开着", async ({ page }) => {
+  test("没打开时保存档案，说明还没有用起来，点一下就用上，刷新后仍开着", async ({ page }) => {
     await page.goto("/settings");
     await page.getByLabel("我的称呼").fill("小舟");
     await button(page, "保存设置").click();
@@ -238,13 +238,13 @@ test.describe("从域名进来", () => {
     await expect(status).toContainText("还没有用起来");
     await expect(status).not.toContainText("下轮生效");
     await capture(page, "saved-not-in-use");
-    await heard(page, /^带来的记录：[^]*没有共用档案，可以在「设置 → 使用范围」打开/);
+    await heard(page, /^带来的记录：[^]*没有让个人档案生效，可以在「设置 → 使用范围」打开/);
     await page.goto("/settings");
     await page.getByLabel("沟通偏好", { exact: true }).fill("先说结论");
     await button(page, "保存设置").click();
-    await button(page, "打开「在本人网页共用档案」").click();
+    await button(page, "打开「对我生效」").click();
     await expect(status).toContainText("已保存，下轮生效");
-    await expect(button(page, "打开「在本人网页共用档案」")).toHaveCount(0);
+    await expect(button(page, "打开「对我生效」")).toHaveCount(0);
     await heard(page, /^带来的记录：[^]*我的称呼是小舟/);
     await page.goto("/settings?section=scope");
     await expect(share(page)).toBeChecked();
@@ -252,7 +252,7 @@ test.describe("从域名进来", () => {
     await expect(share(page)).toBeChecked();
   });
 
-  test("关掉共用不劝着再开，在保存的位置连点两下也开不了", async ({ page, request }) => {
+  test("关掉以后不劝着再开，在保存的位置连点两下也开不了", async ({ page, request }) => {
     const twice = async (name) => {
       const box = await button(page, name).boundingBox();
       const at = [box.x + box.width / 2, box.y + box.height / 2];
@@ -261,25 +261,25 @@ test.describe("从域名进来", () => {
       for (const dx of [0, -box.width / 3, box.width / 3]) await page.mouse.click(at[0] + dx, at[1]);
       await page.waitForTimeout(300);
     };
-    const shared = async () => (await (await request.get("/api/v1/settings")).json()).web_enabled;
+    const shared = async () => (await (await request.get("/api/v1/settings")).json()).on;
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 860 });
-      // 一直没开共用的，只存称呼。
+      // 一直没打开的，只存称呼。
       await page.goto("/settings");
       await page.getByLabel("我的称呼").fill("小舟" + width);
       await twice("保存设置");
       expect(await shared(), "只存了称呼").toBe(false);
-      await expect(button(page, "打开「在本人网页共用档案」")).toBeVisible();
-      await button(page, "打开「在本人网页共用档案」").click();
+      await expect(button(page, "打开「对我生效」")).toBeVisible();
+      await button(page, "打开「对我生效」").click();
       await expect(page.getByRole("status")).toContainText("已保存，下轮生效");
       expect(await shared()).toBe(true);
       // 特意关掉的，不再劝。
       await page.goto("/settings?section=scope");
-      await page.getByText("在本人网页共用档案", { exact: true }).click();
+      await page.getByText("对我生效", { exact: true }).click();
       await twice("保存设置");
       expect(await shared(), "关掉以后").toBe(false);
-      await expect(page.getByRole("status")).toContainText("共用已关闭");
-      await expect(button(page, "打开「在本人网页共用档案」")).toHaveCount(0);
+      await expect(page.getByRole("status")).toContainText("下轮起不再带上你的资料");
+      await expect(button(page, "打开「对我生效」")).toHaveCount(0);
       await capture(page, "closed-" + width);
     }
   });
@@ -294,9 +294,9 @@ test.describe("从域名进来", () => {
     await expect(page.getByRole("status")).toContainText("已保存，下轮生效");
     await heard(page, /^带来的记录：[^]*我的称呼是小舟/);
     await page.goto("/settings?section=scope");
-    await page.getByText("在本人网页共用档案", { exact: true }).click();
+    await page.getByText("对我生效", { exact: true }).click();
     await button(page, "保存设置").click();
-    await expect(page.getByRole("status")).toContainText("共用已关闭");
+    await expect(page.getByRole("status")).toContainText("下轮起不再带上你的资料");
     // 开关已经动过，之后只问一次就够了。
     await page.goto("/settings");
     await page.getByLabel("我的称呼").fill("大舟");

@@ -65,8 +65,8 @@ func TestAlexGetsANameAndAFace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Assistant, p.binding = "阿力", feishuOwnerBinding(h.GetFeishuConfig(t.Context()))
-	if err = h.writeSettings(p); err != nil {
+	p.Assistant, p.On = "阿力", true
+	if err = h.writeSettings(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
 	for want, target := range map[string]FeishuReplyTarget{"阿力": {ChatType: "p2p"}, "": {ChatType: "group"}} {

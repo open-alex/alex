@@ -23,7 +23,6 @@ import {
   ArrowUpRight,
   BookOpen,
   ChevronRight,
-  Fingerprint,
   Layers,
   Link2,
   LockKeyhole,
@@ -41,7 +40,6 @@ import { useEffect, useState } from "react";
 import { Link, useSearch, useLocation } from "wouter";
 import { api, type PersonalSettings } from "@/api/client";
 import { PageHead } from "@/components/shell/PageHead";
-import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 
@@ -128,14 +126,13 @@ function PersonalForm({
     draft.tools !== saved.tools ||
     draft.assistant !== saved.assistant ||
     draft.projects !== saved.projects ||
-    draft.web_enabled !== saved.web_enabled ||
-    (draft.bind_feishu ?? saved.feishu_bound) !== saved.feishu_bound;
+    draft.on !== saved.on;
   useEffect(() => {
     if (!dirty) setDraft(null);
   }, [dirty, edits]);
   const save = useMutation({
     mutationFn: api.saveSettings,
-    onMutate: () => ({ shared: saved.web_enabled }),
+    onMutate: () => ({ was: saved.on }),
     onSuccess: (result) => {
       setDraft(null);
       qc.setQueryData(profileKey, result);
@@ -144,10 +141,10 @@ function PersonalForm({
   });
   // 开关一直没碰过，填完称呼多半就是想用起来。
   const firstName =
-    !saved.name && !!draft.name.trim() && !draft.web_enabled;
-  const unused = save.isSuccess && !dirty && !saved.web_enabled;
+    !saved.name && !!draft.name.trim() && !draft.on;
+  const unused = save.isSuccess && !dirty && !saved.on;
   // 特意关掉的，不劝他再打开。
-  const closed = unused && save.context?.shared;
+  const closed = unused && save.context?.was;
   function edit(changes: Partial<PersonalSettings>) {
     save.reset();
     setDraft((prev) => ({ ...(prev ?? saved), ...changes }));
@@ -192,16 +189,7 @@ function PersonalForm({
             ))}
             <ProfileExtras saved={saved} dirty={dirty} />
             <Link className="profile-link" href="/settings?section=scope">
-              <ShieldCheck size={17} />{t`使用范围`}<span className={hint}>
-                {[
-                  draft.web_enabled ? t`本人网页` : "",
-                  (draft.bind_feishu ?? saved.feishu_bound)
-                    ? t`飞书本人私聊`
-                    : "",
-                ]
-                  .filter(Boolean)
-                  .join("、") || t`尚未共用`}
-              </span>
+              <ShieldCheck size={17} />{t`使用范围`}<span className={hint}>{draft.on ? t`已开启` : t`未开启`}</span>
               <ChevronRight size={15} />
             </Link>
             <Link className="profile-link" href="/knowledge">
@@ -213,50 +201,24 @@ function PersonalForm({
             <h2 className="panel-title">{t`使用范围`}</h2>
             <div className="border-t border-[var(--hairline)] pt-4">
               <Switch
-                label={t`在本人网页共用档案`}
+                label={t`对我生效`}
                 placement="end"
-                description={t`总台和对话会使用你的称呼、偏好和相关记忆。关闭后，新请求不再附带个人资料，已有记录保留。`}
-                checked={draft.web_enabled}
-                onChange={(e) => edit({ web_enabled: e.target.checked })}
+                description={t`你在网页或飞书私聊里说话，Alex 都会用你的称呼、偏好和相关记忆。关掉后哪里都不带，已有记录保留。`}
+                checked={draft.on}
+                onChange={(e) => edit({ on: e.target.checked })}
               />
             </div>
-            {(saved.feishu_available || saved.feishu_bound) && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[12.5px]">
-                  <Fingerprint className={icon} />{" "}{t`飞书本人私聊`}</div>
-                <Badge
-                  size="sm"
-                  tone={saved.feishu_bound ? "success" : "neutral"}
-                  dot
-                >
-                  {saved.feishu_bound ? t`已绑定档案` : t`未绑定档案`}
-                </Badge>
-              </div>
-            )}
-            {saved.feishu_available && (
-              <Switch
-                label={t`绑定飞书本人私聊`}
-                placement="end"
-                checked={draft.bind_feishu ?? saved.feishu_bound}
-                onChange={(e) => edit({ bind_feishu: e.target.checked })}
-                description={t`保存后仅授权当前已验证的本人私聊。更换机器人后需重新绑定。`}
-              />
-            )}
             <div className="rounded-lg bg-[var(--fill)] p-3 text-[13px]">
               <strong>{t`「我是谁？」回答预览`}</strong>
-              <p className={hint + " mt-1"}>{t`本人网页 · ${draft.web_enabled
-                  ? draft.name.trim()
+              <p className={hint + " mt-1"}>
+                {!draft.on
+                  ? t`未开启`
+                  : draft.name.trim()
                     ? t`你希望我称呼你为「${draft.name.trim()}」。`
-                    : t`尚未填写称呼`
-                  : t`未开启共用`}`}
+                    : t`尚未填写称呼`}
               </p>
-              {(saved.feishu_available || saved.feishu_bound) && (
-                <p className={hint}>{t`飞书私聊 · ${(draft.bind_feishu ?? saved.feishu_bound)
-                    ? draft.name.trim() || t`尚未填写称呼`
-                    : t`未绑定档案`} · 群聊不披露`}</p>
-              )}
             </div>
-            <p className={hint + " m-0"}>{t`本人网页包括本机直连和已登录的正式站。群聊不自动引用个人档案。`}</p>
+            <p className={hint + " m-0"}>{t`群聊和没认出是你的消息从来不带。`}</p>
           </div>
         </fieldset>
         <div
@@ -271,25 +233,21 @@ function PersonalForm({
             <span role="status" className={hint}>
               {dirty
                 ? firstName
-                  ? t`有未保存的更改。启用后，总台和对话会用你的称呼、偏好和相关记忆。`
+                  ? t`有未保存的更改。启用后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。`
                   : t`有未保存的更改`
                 : closed
-                  ? saved.feishu_bound
-                    ? t`已保存，共用已关闭，网页下轮起不再带上你的资料，飞书私聊照旧`
-                    : t`已保存，共用已关闭，下轮起不再带上你的资料`
+                  ? t`已保存，下轮起不再带上你的资料`
                   : save.isSuccess
-                    ? saved.web_enabled
+                    ? saved.on
                       ? t`已保存，下轮生效`
-                      : saved.feishu_bound
-                        ? t`已保存，飞书私聊下轮生效，网页还没有用起来`
-                        : t`已保存，还没有用起来。打开后，总台和对话会用你的称呼、偏好和相关记忆。`
+                      : t`已保存，还没有用起来。打开后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。`
                     : t`正在保存…`}
             </span>
           )}
           {/* 挨着说明放，不占「保存设置」的位置：连点两下保存不会顺带打开。 */}
           {unused && !closed && (
-            <Button size="sm" variant="secondary" onClick={() => save.mutate({ ...draft, web_enabled: true })}>
-              {t`打开「在本人网页共用档案」`}
+            <Button size="sm" variant="secondary" onClick={() => save.mutate({ ...draft, on: true })}>
+              {t`打开「对我生效」`}
             </Button>
           )}
           <div className="ml-auto flex items-center gap-2">
@@ -316,7 +274,7 @@ function PersonalForm({
                 size="sm"
                 variant="primary"
                 disabled={save.isPending}
-                onClick={() => save.mutate({ ...draft, web_enabled: true })}
+                onClick={() => save.mutate({ ...draft, on: true })}
               >{t`保存并启用`}</Button>
             )}
           </div>

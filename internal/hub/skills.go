@@ -25,7 +25,6 @@ type skillItem struct {
 	protocol.Skill
 	Revision int              `json:"revision"`
 	History  []protocol.Skill `json:"history,omitempty"`
-	Scope    string           `json:"scope,omitempty"`
 	Enabled  bool             `json:"enabled"`
 }
 type skillLibrary struct {
@@ -45,11 +44,10 @@ func (h *Hub) skillLibrary(ctx context.Context) (skillLibrary, error) {
 	err = json.Unmarshal([]byte(raw), &v)
 	return v, err
 }
-func (v skillLibrary) active() []protocol.Skill { return v.forScope("") }
-func (v skillLibrary) forScope(scope string) []protocol.Skill {
+func (v skillLibrary) active() []protocol.Skill {
 	var list []protocol.Skill
 	for _, s := range v.Items {
-		if s.Enabled && (scope == "" || s.Scope == "" || s.Scope == scope) {
+		if s.Enabled {
 			list = append(list, s.Skill)
 		}
 	}
@@ -87,7 +85,6 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Action, Markdown, Name string
 			Files                  map[string]string
-			Scope                  string
 			Version                int
 			Revision               int
 		}
@@ -99,10 +96,6 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Revision != v.Revision {
 			http.Error(w, say.T("技能库已更新，请刷新后重新确认"), http.StatusConflict)
-			return
-		}
-		if in.Scope != "" && in.Scope != "web" && in.Scope != "feishu" {
-			http.Error(w, say.T("无效授权范围"), 400)
 			return
 		}
 		if in.Files == nil {
@@ -133,7 +126,6 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 				switch in.Action {
 				case "enable", "disable":
 					v.Items[i].Enabled = in.Action == "enable"
-					v.Items[i].Scope = in.Scope
 				case "rollback":
 					if in.Version < 1 || in.Version > len(s.History) {
 						http.Error(w, say.T("找不到历史版本"), 400)
@@ -214,14 +206,14 @@ type chosenSkills struct {
 // Beyond this the device itself refuses to put skills into a prompt.
 const maxSkillText = 128 << 10
 
-func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.HarnessKind, by string, owner bool, scope string) (c chosenSkills, err error) {
+func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.HarnessKind, by string, owner bool) (c chosenSkills, err error) {
 	var skills []protocol.Skill
 	if owner {
 		library, e := h.skillLibrary(ctx)
 		if e != nil {
 			return c, e
 		}
-		skills = library.forScope(scope)
+		skills = library.active()
 	}
 	granted := h.nodes.managedCodex(n) && slices.Contains([]domain.HarnessKind{domain.HarnessCodex, domain.HarnessCC, domain.HarnessPi}, harness) &&
 		(by == "" || !unrestricted(ctx, h, n, harness))

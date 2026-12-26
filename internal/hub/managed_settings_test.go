@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -45,10 +46,10 @@ func TestWhoAmIReachesTheModelWithTheFacts(t *testing.T) {
 		return sent(id, "我是谁？", want)
 	}
 	dm("missing", binding, "尚未设置个人档案")
-	profile := personalSettings{Name: "小林", Preferences: "机密", binding: binding}
+	profile := personalSettings{Name: "小林", Preferences: "机密", On: true}
 	save := func() {
 		t.Helper()
-		if err := h.writeSettings(profile); err != nil {
+		if err := h.writeSettings(t.Context(), profile); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -66,9 +67,9 @@ func TestWhoAmIReachesTheModelWithTheFacts(t *testing.T) {
 	if cmd := dm("nameless", binding, "没有填写称呼"); !strings.Contains(cmd.LedgerBlock, "机密") {
 		t.Error("the rest of the profile was lost with the name")
 	}
-	profile.Name, profile.binding = "小林", ""
+	profile.Name, profile.On = "小林", false
 	save()
-	dm("unbound", binding, "未绑定个人档案，本人可以在「设置 → 使用范围」绑定")
+	dm("off", binding, "本人没有让个人档案生效，可以在「设置 → 使用范围」打开")
 }
 
 func TestWhoAmIFromTheWeb(t *testing.T) {
@@ -86,12 +87,12 @@ func TestWhoAmIFromTheWeb(t *testing.T) {
 				return cmd
 			}
 			ask("", "尚未设置个人档案")
-			for _, web := range []bool{false, true} {
-				if err := h.writeSettings(personalSettings{Name: "小林", Web: web}); err != nil {
+			for _, on := range []bool{false, true} {
+				if err := h.writeSettings(t.Context(), personalSettings{Name: "小林", On: on}); err != nil {
 					t.Fatal(err)
 				}
-				want := "没有共用档案，可以在「设置 → 使用范围」打开"
-				if web {
+				want := "本人没有让个人档案生效，可以在「设置 → 使用范围」打开"
+				if on {
 					want = "小林"
 				}
 				first := ask("", want)
@@ -109,7 +110,7 @@ func TestManagedInstructionsSwitch(t *testing.T) {
 	const path = "/api/v1/settings/instructions"
 	const marker = "按测试约定附上交付证据"
 	publish := func(n int, on bool) int {
-		w := webCall(t, h, "PUT", path, map[string]any{"revision": n, "markdown": marker, "web": true, "feishu": on}, nil)
+		w := webCall(t, h, "PUT", path, map[string]any{"revision": n, "markdown": marker, "on": on}, nil)
 		if strings.Contains(w.Body.String(), binding) {
 			t.Fatal("owner binding leaked")
 		}
@@ -137,7 +138,7 @@ func TestManagedInstructionsSwitch(t *testing.T) {
 func TestInstructionsNotSelectedByClient(t *testing.T) {
 	h, _, cmds, _ := verifiedDMFixture(t)
 	const marker = "只供本机网页"
-	if w := webCall(t, h, "PUT", "/api/v1/settings/instructions", map[string]any{"revision": 0, "markdown": marker, "web": true}, nil); w.Code != 200 {
+	if w := webCall(t, h, "PUT", "/api/v1/settings/instructions", map[string]any{"revision": 0, "markdown": marker, "on": true}, nil); w.Code != 200 {
 		t.Fatal(w.Code)
 	}
 	for _, web := range []bool{true, false} {
@@ -162,8 +163,14 @@ func TestInstructionsNotSelectedByClient(t *testing.T) {
 	}
 }
 
-func TestExplicitProfileBindingAndRevocation(t *testing.T) {
+// One switch is for wherever he speaks. A page from before the update does not know it,
+// and changes nothing about it.
+func TestOneSwitchForTheProfile(t *testing.T) {
 	h, binding, _, _ := verifiedDMFixture(t)
+	agent, _, err := h.EnsureDefaults(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	settings := func(method string, changes map[string]any) personalSettings {
 		r := webCall(t, h, method, "/api/v1/settings", changes, nil)
 		var result personalSettings
@@ -172,20 +179,29 @@ func TestExplicitProfileBindingAndRevocation(t *testing.T) {
 		}
 		return result
 	}
-	s := settings("PUT", map[string]any{"revision": "new", "name": "本人甲", "web_enabled": true})
-	if !s.FeishuAvailable || s.Feishu || h.ownerProfile(binding) != "" {
-		t.Fatal("silently enabled DM")
-	}
-	for _, enabled := range []bool{true, false} {
-		s = settings("PUT", map[string]any{"revision": s.Revision, "name": "本人甲", "web_enabled": true, "bind_feishu": enabled})
-		if s.Feishu != enabled || strings.Contains(h.ownerProfile(binding), "本人甲") != enabled || !strings.Contains(h.ownerProfile(webOwner), "本人甲") {
-			t.Fatal("scope change lost or crossed sources")
+	s := personalSettings{Revision: "new"}
+	for _, on := range []bool{true, false, true} {
+		was := s.Revision
+		s = settings("PUT", map[string]any{"revision": was, "name": "本人甲", "on": on})
+		if s.Revision == was {
+			t.Fatal("nothing was saved")
+		}
+		s = settings("PUT", map[string]any{"revision": s.Revision, "name": "本人甲", "style": "简短", "web_enabled": !on, "bind_feishu": !on})
+		for _, who := range []string{webOwner, binding} {
+			if told := h.ownerTurnData(t.Context(), who, agent, "你好"); s.On != on || strings.Contains(told.Profile, "本人甲") != on || told.Shared != on {
+				t.Errorf("on is %t: %+v", on, told)
+			}
+		}
+		// The program before this one reads the same in both of its switches.
+		raw, err := os.ReadFile(h.profilePath())
+		if err != nil || strings.Contains(string(raw), binding) != on || strings.Contains(string(raw), "web_enabled: true") != on {
+			t.Errorf("on is %t: %s %v", on, raw, err)
 		}
 	}
 }
 
 // What the owner had remembered comes along before they ever filled in a profile. One
-// who has a profile and keeps it from the page keeps the memories from it as well.
+// who has a profile and switches it off keeps the memories to himself as well.
 func TestMemoriesComeAlongWithoutAProfile(t *testing.T) {
 	h, _, cmds, send := verifiedDMFixture(t)
 	if w := webCall(t, h, "POST", "/api/v1/settings/memories", map[string]string{"title": "蓝鸟交付", "content": "蓝鸟交付时间由林舟决定"}, nil); w.Code != 200 {
@@ -203,11 +219,11 @@ func TestMemoriesComeAlongWithoutAProfile(t *testing.T) {
 			t.Errorf("%s: %q", where, told)
 		}
 	}
-	if w := webCall(t, h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "本人甲", "web_enabled": false}, nil); w.Code != 200 {
+	if w := webCall(t, h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "本人甲", "on": false}, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
-	if told := onPage(); strings.Contains(told, "林舟") || !strings.Contains(told, "没有共用档案") {
-		t.Errorf("kept from the page: %q", told)
+	if told := onPage(); strings.Contains(told, "林舟") || !strings.Contains(told, "没有让个人档案生效") {
+		t.Errorf("switched off: %q", told)
 	}
 }
 
@@ -271,7 +287,7 @@ func TestUpdateKeepsConversationsGoing(t *testing.T) {
 	}
 	rules := func(revision int, text string) {
 		t.Helper()
-		if w := webCall(t, h, "PUT", "/api/v1/settings/instructions", map[string]any{"revision": revision, "markdown": text, "feishu": true}, nil); w.Code != 200 {
+		if w := webCall(t, h, "PUT", "/api/v1/settings/instructions", map[string]any{"revision": revision, "markdown": text, "on": true}, nil); w.Code != 200 {
 			t.Fatal(w.Body)
 		}
 	}
@@ -352,7 +368,7 @@ func TestUpdateKeepsWhatWaits(t *testing.T) {
 		t.Fatal("not queued")
 	}
 	before := domain.ComputeHash(prefixText(strings.TrimSuffix(first.PrefixBlock, "\n\n[Persona]\n"+chiefOfStaffStyle), hashedStyles[2]), "then")
-	if _, err := h.store.Writer().ExecContext(t.Context(), `UPDATE instructions SET queue_json=json_set(queue_json,'$.prefix_hash',?,'$.tools_hash','then') WHERE delivery='queued'`, before); err != nil {
+	if _, err := h.store.Writer().ExecContext(t.Context(), `UPDATE sessions SET prefix_hash=?,tools_hash='then'`, before); err != nil {
 		t.Fatal(err)
 	}
 	mac.drop()

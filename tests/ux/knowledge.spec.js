@@ -190,7 +190,7 @@ test.describe("从域名进来", () => {
     await page.goto("/settings");
     await page.getByLabel("我的称呼").fill("小舟");
     await settingsSection(page, "scope", "使用范围");
-    await page.getByText("在本人网页共用档案", { exact: true }).click();
+    await page.getByText("对我生效", { exact: true }).click();
     await button(page, "保存设置").click();
     await expect(page.getByRole("status")).toContainText("已保存");
 

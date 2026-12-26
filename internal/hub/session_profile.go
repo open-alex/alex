@@ -96,25 +96,24 @@ func (c *ownerCall) updateProfile(ctx context.Context) (store.OwnerRequest, erro
 		receipt += say.T("从个人档案里拿掉了%s。", strings.Join(gone, say.T("、")))
 	}
 	receipt += say.T("修改或退回上一版在[个人档案](/settings)。")
-	if !p.Web {
+	if !p.On {
 		receipt += notShared()
 	}
 	return store.OwnerRequest{Receipt: receipt}, nil
 }
 
 func notShared() string {
-	return say.T("网页现在没有共用档案，要在网页的对话里生效，请在[使用范围](/settings?section=scope)打开「在本人网页共用档案」。")
+	return say.T("个人档案现在没有生效，要用起来，请在[使用范围](/settings?section=scope)打开「对我生效」。")
 }
 
 // saveProfile writes what the owner agreed to outside the page. The first profile is
-// for the conversations it came from, so it is shared with his own ones. The caller
-// holds settingsMu.
+// for the conversations it came from, so it is on. The caller holds settingsMu.
 func (h *Hub) saveProfile(ctx context.Context, before personalSettings, p *personalSettings) error {
 	if !p.fits() {
 		return say.Errorf("加上这些，档案就放不下了。请去掉几条，或者先到「设置 → 个人档案」里删掉不用的")
 	}
 	if before.Revision == "new" {
-		p.Web, p.binding = true, feishuOwnerBinding(h.GetFeishuConfig(ctx))
+		p.On = true
 	}
 	if *p == before {
 		return nil
@@ -124,7 +123,7 @@ func (h *Hub) saveProfile(ctx context.Context, before personalSettings, p *perso
 			return err
 		}
 	}
-	if err := h.writeSettings(*p); err != nil {
+	if err := h.writeSettings(ctx, *p); err != nil {
 		return say.Errorf("保存失败，请检查档案目录")
 	}
 	return nil

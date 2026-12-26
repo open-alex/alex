@@ -5,7 +5,7 @@ import { decider, useDecider } from "./decider.js";
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const click = (page, name) => button(page, name).click();
 const open = (page) => page.getByText("维护记录", { exact: true }).click();
-const share = (page) => page.getByRole("switch", { name: "在本人网页共用档案" });
+const share = (page) => page.getByRole("switch", { name: "对我生效" });
 async function note(page, title, content) {
   await click(page, "新建页面");
   await page.getByRole("textbox", { name: "标题" }).fill(title);
@@ -94,10 +94,10 @@ test.describe("从域名进来", () => {
     await page.goto("/knowledge");
     await note(page, "写东西的习惯", "周报先写结论");
     await click(page, "放进我的画像");
-    await expect(page.getByText(/还没有共用档案/)).toBeVisible();
+    await expect(page.getByText(/个人档案关着/)).toBeVisible();
     await capture(page, "note-in-profile");
-    await page.getByRole("link", { name: "打开共用", exact: true }).click();
-    await page.getByText("在本人网页共用档案", { exact: true }).click();
+    await page.getByRole("link", { name: "去打开", exact: true }).click();
+    await page.getByText("对我生效", { exact: true }).click();
     await click(page, "保存设置");
     await expect(page.getByRole("status")).toContainText("下轮生效");
     await expect(await ask()).toContainText("周报先写结论");
@@ -107,7 +107,7 @@ test.describe("从域名进来", () => {
     await expect(page.getByText(/增量检查|重建核对通过/).first()).toBeVisible();
     await page.reload();
     await expect(button(page, "移出我的画像")).toBeVisible();
-    await expect(page.getByText(/还没有共用档案/)).toHaveCount(0);
+    await expect(page.getByText(/个人档案关着/)).toHaveCount(0);
     await expect(await ask()).toContainText("周报先写结论");
     await page.goto("/knowledge");
     await click(page, "移出我的画像");

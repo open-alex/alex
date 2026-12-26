@@ -94,12 +94,6 @@ msgstr "(offline)"
 msgid "{0} · {1} Token（缓存 {2}）· {3} 次{4}"
 msgstr "{0} · {1, plural, one {{1} token} other {{1} tokens}} (cached {2}) · {3, plural, one {{3} run} other {{3} runs}}{4}"
 
-#. placeholder {0}: item.enabled ? item.scope === "web" ? t`仅本人网页` : item.scope === "feishu" ? t`仅飞书本人私聊` : t`本人网页与飞书本人私聊` : t`尚未授权`
-#. placeholder {1}: Object.keys(item.files ?? {}).length
-#: src/pages/SkillCard.tsx
-msgid "{0} · {1} 个资源文件"
-msgstr "{0} · {1, plural, one {{1} resource file} other {{1} resource files}}"
-
 #. placeholder {0}: many(row.total_tokens)
 #. placeholder {1}: row.runs
 #: src/components/shell/Frame.tsx
@@ -210,6 +204,11 @@ msgstr "{0, plural, one {{0} changed file} other {{0} changed files}}"
 #: src/pages/RepositoryTreeView.tsx
 msgid "{0} 个目录"
 msgstr "{0, plural, one {{0} directory} other {{0} directories}}"
+
+#. placeholder {0}: Object.keys(item.files ?? {}).length
+#: src/pages/SkillCard.tsx
+msgid "{0} 个资源文件"
+msgstr "{0, plural, one {{0} resource file} other {{0} resource files}}"
 
 #. placeholder {0}: allAttachments.length
 #: src/components/chat/WorktreeDrawer.tsx
@@ -483,12 +482,6 @@ msgstr "{0} Starts from the confirmed repository or the only match and checks di
 #: src/pages/CapabilityList.tsx
 msgid "{0}只返回名称、来源和可导入状态。不会连接服务或执行脚本。"
 msgstr "{0}Returns only the name, source and whether it can be imported. It does not connect to services or run scripts."
-
-#. placeholder {0}: scope === "web" ? t`本人网页` : t`已绑定私聊`
-#. placeholder {1}: names.join("、") || t`无`
-#: src/pages/TransitionCard.tsx
-msgid "{0}技能 · {1}"
-msgstr "Skills · {0} · {1}"
 
 #. placeholder {0}: formatRelativeTime(p.updated_at)
 #: src/pages/ProfilesPage.tsx
@@ -1441,10 +1434,6 @@ msgstr "Leaves them out"
 msgid "不需要公网地址"
 msgstr "No public address needed"
 
-#: src/pages/InstructionCard.tsx
-msgid "与个人档案的绑定独立。"
-msgstr "Separate from the profile binding."
-
 #: src/components/chat/CopyNotice.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "丢掉副本"
@@ -1675,20 +1664,6 @@ msgstr "Only adds reference links to the existing project."
 msgid "仅支持当前实例的接口。"
 msgstr "This instance’s API only."
 
-#: src/pages/SkillCard.tsx
-msgid "仅本人网页"
-msgstr "Your web page only"
-
-#. placeholder {0}: Object.values(sources.data.Items).reduce( (n, s) => n + Object.keys(s.Allowed).length, 0, )
-#. placeholder {1}: Object.values(extensions.data.Library.Items).filter( (s) => s.Enabled, ).length
-#: src/pages/TransitionCard.tsx
-msgid "仅本人网页 · 已授权 {0} 个 MCP 工具，已启用 {1} 个扩展"
-msgstr "Your web page only · {0} MCP tools authorized, {1, plural, one {{1} extension} other {{1} extensions}} enabled"
-
-#: src/pages/ConnectorCard.tsx
-msgid "仅本人网页主助理可用。导入后逐项授权，模型调用还需当次审批。"
-msgstr "Available only to your web assistant. After importing, authorize each tool; a model call also needs approval each time."
-
 #: src/pages/CapabilityList.tsx
 msgid "仅查看"
 msgstr "View only"
@@ -1713,10 +1688,6 @@ msgstr "Reference link only · add an authorized working directory"
 #: src/pages/ProjectRepositories.tsx
 msgid "仅资料关联，不可执行"
 msgstr "Reference link only, cannot run"
-
-#: src/pages/SkillCard.tsx
-msgid "仅飞书本人私聊"
-msgstr "Your Feishu direct message only"
 
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/home/Stream.tsx
@@ -1968,6 +1939,10 @@ msgstr "What you do"
 msgid "你在别处说的、打算的事"
 msgstr "what you said or plan elsewhere"
 
+#: src/pages/SettingsPage.tsx
+msgid "你在网页或飞书私聊里说话，Alex 都会用你的称呼、偏好和相关记忆。关掉后哪里都不带，已有记录保留。"
+msgstr "Whether you write on the web page or in a Feishu direct message, Alex uses your name, preferences and related memories. When off, they go along nowhere. Existing records are kept."
+
 #: src/components/chat/Composer.tsx
 msgid "你在这件事里最后说的是这条"
 msgstr "Where you last spoke in this matter"
@@ -2091,6 +2066,14 @@ msgstr "While you were away for {0}: {counts}"
 #: src/pages/ProfilesPage.tsx
 msgid "你自己的 Alex 不在这里：称呼和沟通偏好在<0>设置</0>里写，它的飞书机器人在<1>渠道</1>里连。"
 msgstr "Your own Alex is not listed here. Set what it calls you and how it talks to you in <0>Settings</0>, and connect its Feishu bot under <1>Channels</1>."
+
+#: src/pages/ConnectorCard.tsx
+msgid "你自己的对话里主助理能用，网页和飞书私聊都行。导入后逐项授权，每次调用还要你在网页上批准。"
+msgstr "Your main assistant can use these in your own conversations, on the web page and in Feishu direct messages. After importing, authorize each tool. Every call also needs your approval on the web page."
+
+#: src/pages/ExtensionCard.tsx
+msgid "你自己的对话里生效，网页和飞书私聊都算。独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。"
+msgstr "Applies in your own conversations, on the web page and in Feishu direct messages. Separate process, 2 second limit. It handles only the given text and can’t use the network, read or write files, or stand in for an approval."
 
 #: src/components/chat/Talk.tsx
 #: src/components/home/SaidRow.tsx
@@ -2228,10 +2211,6 @@ msgstr "Save first, then scan a code here to make the bot."
 #: src/pages/ProfileEditor.tsx
 msgid "保存以后和「{0}」用同一份，改哪边两边都变。"
 msgstr "Once saved, it shares this with “{0}”. A change on either side changes both."
-
-#: src/pages/SettingsPage.tsx
-msgid "保存后仅授权当前已验证的本人私聊。更换机器人后需重新绑定。"
-msgstr "After saving, only your currently verified Feishu direct message is authorized. Re-bind after changing the bot."
 
 #: src/pages/ChannelsPage.tsx
 msgid "保存并启动"
@@ -3157,6 +3136,10 @@ msgstr "Alias · {0}"
 msgid "到指定时间"
 msgstr "Until a set time"
 
+#: src/pages/ProgressPage.tsx
+msgid "到时只查看和回答，不改文件"
+msgstr "Only look and answer then, change no files"
+
 #: src/components/chat/ModelRefused.tsx
 msgid "到模型页改"
 msgstr "Change it on the Models page"
@@ -3371,7 +3354,7 @@ msgstr "Original chat"
 msgid "原条件"
 msgstr "Original condition"
 
-#. placeholder {0}: current.revision ? scope(current) : t`尚未发布`
+#. placeholder {0}: current.revision ? state(current) : t`尚未发布`
 #: src/pages/InstructionCard.tsx
 msgid "原版本 · {0}"
 msgstr "Original version · {0}"
@@ -3391,6 +3374,10 @@ msgstr "Open Channels"
 #: src/pages/Groups.tsx
 msgid "去开分类器"
 msgstr "Switch on the classifier"
+
+#: src/pages/KnowledgePage.tsx
+msgid "去打开"
+msgstr "Turn it on"
 
 #: src/pages/ProfileBot.tsx
 msgid "去扫码"
@@ -3869,8 +3856,8 @@ msgid "启用"
 msgstr "Turn on"
 
 #: src/pages/SkillCard.tsx
-msgid "启用后，你自己的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。"
-msgstr "Once enabled, your own conversations carry these instructions. Only Codex can use the ones with resource files."
+msgid "启用后，你在网页或飞书私聊里的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。"
+msgstr "Once enabled, your conversations on the web page and in Feishu direct messages carry these instructions. Only Codex can use the ones with resource files."
 
 #: src/pages/ExtensionCard.tsx
 msgid "启用扩展"
@@ -4188,10 +4175,6 @@ msgstr "Runs a read-only analysis in a new chat. The project description, reposi
 #: src/shell/CommandPalette.tsx
 msgid "在更多里"
 msgstr "Under More"
-
-#: src/pages/SettingsPage.tsx
-msgid "在本人网页共用档案"
-msgstr "Share the profile on your web page"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "在浏览器里用"
@@ -4528,6 +4511,11 @@ msgstr "The keys are stored encrypted. Connecting to Feishu."
 msgid "密钥或口令"
 msgstr "a credential"
 
+#: src/pages/InstructionCard.tsx
+#: src/pages/SettingsPage.tsx
+msgid "对我生效"
+msgstr "Applies to me"
+
 #. placeholder {0}: maskSecretId(status.owner_open_id)
 #: src/pages/FeishuAccess.tsx
 msgid "对方的账号和填着的 <0>{0}</0> 对不上。换过机器人或接法以后，你的账号编号也会变。"
@@ -4643,10 +4631,6 @@ msgstr "Less"
 msgid "尚无执行记录。"
 msgstr "No runs yet."
 
-#: src/pages/SettingsPage.tsx
-msgid "尚未共用"
-msgstr "Not shared yet"
-
 #: src/pages/InstructionCard.tsx
 msgid "尚未发布"
 msgstr "Not published yet"
@@ -4658,10 +4642,6 @@ msgstr "No name entered yet"
 #: src/pages/SkillCard.tsx
 msgid "尚未导入技能。导入后需单独启用。"
 msgstr "No skills imported yet. Enable each one separately after importing."
-
-#: src/pages/SkillCard.tsx
-msgid "尚未授权"
-msgstr "Not authorized yet"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "尚未探测到任何 CLI 执行器。"
@@ -4798,24 +4778,16 @@ msgid "已保存，下轮生效"
 msgstr "Saved, takes effect next turn"
 
 #: src/pages/SettingsPage.tsx
-msgid "已保存，共用已关闭，下轮起不再带上你的资料"
-msgstr "Saved. Sharing is off, your details are left out from the next turn"
-
-#: src/pages/SettingsPage.tsx
-msgid "已保存，共用已关闭，网页下轮起不再带上你的资料，飞书私聊照旧"
-msgstr "Saved. Sharing is off, the web leaves your details out from the next turn. Feishu direct messages keep them"
+msgid "已保存，下轮起不再带上你的资料"
+msgstr "Saved. Your details are left out from the next turn"
 
 #: src/components/TriggerDrawer.tsx
 msgid "已保存，启用后才会运行"
 msgstr "Saved. It runs once you turn it on"
 
 #: src/pages/SettingsPage.tsx
-msgid "已保存，还没有用起来。打开后，总台和对话会用你的称呼、偏好和相关记忆。"
-msgstr "Saved, not in use yet. Once on, the overview and conversations use your name, preferences and related memories."
-
-#: src/pages/SettingsPage.tsx
-msgid "已保存，飞书私聊下轮生效，网页还没有用起来"
-msgstr "Saved. Used in Feishu direct messages from the next turn, not on the web yet"
+msgid "已保存，还没有用起来。打开后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
+msgstr "Saved, not in use yet. Once on, the web page and Feishu direct messages both use your name, preferences and related memories."
 
 #: src/components/home/Side.tsx
 msgid "已停下"
@@ -5002,6 +4974,7 @@ msgid "已延长等待"
 msgstr "Waiting longer"
 
 #: src/components/models/ClassifierPanel.tsx
+#: src/pages/SettingsPage.tsx
 msgid "已开启"
 msgstr "On"
 
@@ -5081,6 +5054,12 @@ msgstr "Wrapped"
 msgid "已授权"
 msgstr "Authorized"
 
+#. placeholder {0}: Object.values(sources.data.Items).reduce( (n, s) => n + Object.keys(s.Allowed).length, 0, )
+#. placeholder {1}: Object.values(extensions.data.Library.Items).filter( (s) => s.Enabled, ).length
+#: src/pages/TransitionCard.tsx
+msgid "已授权 {0} 个 MCP 工具，已启用 {1} 个扩展"
+msgstr "{0} MCP tools authorized, {1, plural, one {{1} extension} other {{1} extensions}} enabled"
+
 #: src/pages/RepositoryTreeView.tsx
 msgid "已授权执行"
 msgstr "Authorized to run"
@@ -5132,12 +5111,8 @@ msgid "已放进我的画像，本人对话会带上它。"
 msgstr "In your profile. Your own chats carry it along."
 
 #: src/pages/KnowledgePage.tsx
-msgid "已放进我的画像，飞书私聊会带上它。本人网页还没有共用档案。"
-msgstr "In your profile. Feishu direct messages carry it along. The profile is not shared with your web page yet."
-
-#: src/pages/KnowledgePage.tsx
-msgid "已放进我的画像。本人网页还没有共用档案，打开后才用得上。"
-msgstr "In your profile. It takes effect once the profile is shared with your web page."
+msgid "已放进我的画像。个人档案关着，打开「对我生效」才用得上。"
+msgstr "In your profile. The profile is off, turn on “Applies to me” to use it."
 
 #: src/components/WaitContext.tsx
 #: src/lib/workStatus.ts
@@ -5273,14 +5248,6 @@ msgstr "Conversations you already have stay."
 msgid "已经有这台设备。要替换就勾上，不替换就换个名字"
 msgstr "This device is known already. Tick the box to replace it, or choose another name"
 
-#: src/pages/SettingsPage.tsx
-msgid "已绑定档案"
-msgstr "Profile bound"
-
-#: src/pages/TransitionCard.tsx
-msgid "已绑定私聊"
-msgstr "Direct message bound"
-
 #. placeholder {0}: ended.length
 #: src/components/WaitContext.tsx
 msgid "已结束的等待 · {0}"
@@ -5375,14 +5342,6 @@ msgstr "Not listed here by default"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "应用"
 msgstr "Apply"
-
-#: src/pages/InstructionCard.tsx
-msgid "应用于本人网页"
-msgstr "Applies to your web chats"
-
-#: src/pages/InstructionCard.tsx
-msgid "应用于飞书本人私聊"
-msgstr "Applies to your Feishu direct messages"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "延后七天"
@@ -5590,7 +5549,7 @@ msgid "当前版本 · {0} · {1}"
 msgstr "Current version · {0} · {1}"
 
 #. placeholder {0}: current.revision
-#. placeholder {1}: scope(current)
+#. placeholder {1}: state(current)
 #: src/pages/InstructionCard.tsx
 msgid "当前版本 {0} · {1}"
 msgstr "Current version {0} · {1}"
@@ -5600,8 +5559,8 @@ msgid "当前筛选下没有设备"
 msgstr "No device matches the filter"
 
 #: src/pages/CapabilityList.tsx
-msgid "影响本人网页主助理的后续执行。仅使用已试运行的版本。"
-msgstr "Affects later runs of your web assistant. Only versions that passed a trial run are used."
+msgid "影响主助理在你自己对话里的后续执行。仅使用已试运行的版本。"
+msgstr "Affects later runs of the main assistant in your own conversations. Only versions that passed a trial run are used."
 
 #: src/pages/CapabilityList.tsx
 msgid "影响该服务已授权的工具和已同步知识，不会新增授权。"
@@ -5747,10 +5706,6 @@ msgstr "Home"
 msgid "总台一直留在菜单里"
 msgstr "Home always stays in the menu"
 
-#: src/pages/SettingsPage.tsx
-msgid "总台和对话会使用你的称呼、偏好和相关记忆。关闭后，新请求不再附带个人资料，已有记录保留。"
-msgstr "Home and chats use your name, preferences and related memory. When off, new requests carry no personal information; existing records are kept."
-
 #: src/components/telemetry/UsageKpis.tsx
 msgid "总计 Token"
 msgstr "Total tokens"
@@ -5885,8 +5840,8 @@ msgid "打开《{0}》"
 msgstr "Open {0}"
 
 #: src/pages/SettingsPage.tsx
-msgid "打开「在本人网页共用档案」"
-msgstr "Turn on “Share the profile on your web page”"
+msgid "打开「对我生效」"
+msgstr "Turn on “Applies to me”"
 
 #: src/components/chat/TalkTop.tsx
 msgid "打开代码改动标签"
@@ -5895,10 +5850,6 @@ msgstr "Open the code changes tab"
 #: src/components/chat/TalkTop.tsx
 msgid "打开代码改动标签页"
 msgstr "Open the code changes tab"
-
-#: src/pages/KnowledgePage.tsx
-msgid "打开共用"
-msgstr "Share it"
 
 #: src/components/models/ExecSheet.tsx
 msgid "打开完整搜索目录"
@@ -6190,6 +6141,11 @@ msgstr "Technical details and security"
 msgid "技能"
 msgstr "Skills"
 
+#. placeholder {0}: skills.data.library.items.filter((s) => s.enabled).map((s) => s.name).join("、") || t`无`
+#: src/pages/TransitionCard.tsx
+msgid "技能 · {0}"
+msgstr "Skills · {0}"
+
 #: src/pages/SkillCard.tsx
 msgid "技能原文"
 msgstr "Skill source text"
@@ -6415,10 +6371,6 @@ msgstr "Wrap"
 #: src/components/shell/Tree.tsx
 msgid "换颜色"
 msgstr "Change colour"
-
-#: src/pages/SkillCard.tsx
-msgid "授权来源"
-msgstr "Authorized for"
 
 #: src/pages/ConnectorCard.tsx
 msgid "授权此工具"
@@ -7061,7 +7013,7 @@ msgstr "Start something new"
 msgid "新开一条"
 msgstr "Start a new one"
 
-#. placeholder {0}: scope(review)
+#. placeholder {0}: state(review)
 #: src/pages/InstructionCard.tsx
 msgid "新版本 · {0}"
 msgstr "New version · {0}"
@@ -7387,8 +7339,8 @@ msgid "有未保存的更改"
 msgstr "Unsaved changes"
 
 #: src/pages/SettingsPage.tsx
-msgid "有未保存的更改。启用后，总台和对话会用你的称呼、偏好和相关记忆。"
-msgstr "Unsaved changes. Once on, the overview and conversations use your name, preferences and related memories."
+msgid "有未保存的更改。启用后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
+msgstr "Unsaved changes. Once on, the web page and Feishu direct messages both use your name, preferences and related memories."
 
 #: src/pages/InstructionCard.tsx
 msgid "有未发布的更改"
@@ -7470,12 +7422,9 @@ msgid "未完成"
 msgstr "Incomplete"
 
 #: src/components/models/ClassifierPanel.tsx
+#: src/pages/SettingsPage.tsx
 msgid "未开启"
 msgstr "Off"
-
-#: src/pages/SettingsPage.tsx
-msgid "未开启共用"
-msgstr "Sharing is off"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "未扫描到"
@@ -7520,10 +7469,6 @@ msgstr "Unknown device"
 msgid "未绑定"
 msgstr "Not set"
 
-#: src/pages/SettingsPage.tsx
-msgid "未绑定档案"
-msgstr "No profile bound"
-
 #: src/components/chat/Composer.tsx
 #: src/components/shell/twigs.ts
 msgid "未绑定目录"
@@ -7560,29 +7505,6 @@ msgstr "Entered by you"
 #: src/pages/KnowledgePage.tsx
 msgid "本人确认"
 msgstr "Confirmed by you"
-
-#: src/pages/InstructionCard.tsx
-#: src/pages/SettingsPage.tsx
-#: src/pages/TransitionCard.tsx
-msgid "本人网页"
-msgstr "Your web chats"
-
-#. placeholder {0}: draft.web_enabled ? draft.name.trim() ? t`你希望我称呼你为「${draft.name.trim()}」。` : t`尚未填写称呼` : t`未开启共用`
-#: src/pages/SettingsPage.tsx
-msgid "本人网页 · {0}"
-msgstr "Your web page · {0}"
-
-#: src/pages/SkillCard.tsx
-msgid "本人网页与飞书本人私聊"
-msgstr "Your web page and Feishu direct message"
-
-#: src/pages/ExtensionCard.tsx
-msgid "本人网页主助理 · 独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。"
-msgstr "Your web assistant · separate process, 2 second limit. It handles only the given text and can’t use the network, read or write files, or stand in for an approval."
-
-#: src/pages/SettingsPage.tsx
-msgid "本人网页包括本机直连和已登录的正式站。群聊不自动引用个人档案。"
-msgstr "Your web page includes the direct local connection and the signed-in production site. Group chats do not cite the profile automatically."
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "本会话产物汇总"
@@ -9317,8 +9239,8 @@ msgid "确认取消等待"
 msgstr "Confirm canceling the wait"
 
 #: src/pages/KnowledgePatrol.tsx
-msgid "确认后，凡是共用了个人档案的地方都会带上它。手填的档案优先。改写以后要重新确认。驳回只是不放进画像，记忆本身还在。"
-msgstr "Once confirmed, it goes along wherever your profile is shared. What you wrote in the profile yourself comes first. After a rewrite, confirm it again. Rejecting only keeps it out of the profile, the note stays."
+msgid "确认后，你自己的对话都会带上它。手填的档案优先。改写以后要重新确认。驳回只是不放进画像，记忆本身还在。"
+msgstr "Once confirmed, all your own conversations carry it. What you wrote in the profile yourself comes first. After a rewrite, confirm it again. Rejecting only keeps it out of the profile, the note stays."
 
 #: src/pages/ChannelsPage.tsx
 msgid "确认后自动填好 App ID、App Secret 和你的账号，并连上飞书。"
@@ -9789,10 +9711,6 @@ msgstr "Command to take over in a terminal"
 msgid "终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。"
 msgstr "What is said in the terminal is not shown here. To come back, quit the program in the terminal first, then hand it back to Alex. It goes on from the same record and knows what was said there."
 
-#: src/pages/SettingsPage.tsx
-msgid "绑定飞书本人私聊"
-msgstr "Bind your Feishu direct message"
-
 #: src/shell/CommandPalette.tsx
 msgid "结果"
 msgstr "Results"
@@ -9810,8 +9728,8 @@ msgid "结果未确认"
 msgstr "Result unconfirmed"
 
 #: src/pages/InstructionCard.tsx
-msgid "给主助理的协作规则。适用于本机直连和已登录的正式站。群聊与未验证来源不继承。"
-msgstr "Working rules for the main assistant. They apply to a direct connection on this machine and to the signed-in production site. Group chats and unverified sources do not inherit them."
+msgid "给主助理的协作规则。你在网页或飞书私聊里说话都按它来。群聊和没认出是你的消息不带。"
+msgstr "Working rules for the main assistant. They hold whether you write on the web page or in a Feishu direct message. Group chats and messages not recognized as yours never get them."
 
 #: src/components/topics/TopicMenu.tsx
 msgid "给这件事改名"
@@ -9957,6 +9875,10 @@ msgstr "The name shown in group chats and direct messages. You can change it lat
 #: src/pages/PermissionCard.tsx
 msgid "群聊和外人始终只读。限定了目录的设备不能用「完全放开」；Codex 在那里要出目录时，「询问」来问你，「自动」由它自己审。"
 msgstr "Groups and other people are always read-only. A device limited to certain directories cannot use Full access. When Codex has to leave them there, Ask asks you and Auto lets Codex review the step itself."
+
+#: src/pages/SettingsPage.tsx
+msgid "群聊和没认出是你的消息从来不带。"
+msgstr "Group chats and messages not recognized as yours never carry any of it."
 
 #: src/components/shell/twigs.ts
 msgid "群里"
@@ -11688,10 +11610,6 @@ msgstr "Paused by rate limit"
 msgid "隔多久"
 msgstr "Interval"
 
-#: src/pages/InstructionCard.tsx
-msgid "需先配置飞书本人身份。"
-msgstr "Set up your Feishu identity first."
-
 #: src/pages/ChannelsPage.tsx
 msgid "需排查"
 msgstr "Needs attention"
@@ -11845,11 +11763,6 @@ msgstr "Feishu error"
 msgid "飞书未接入"
 msgstr "Feishu not connected"
 
-#: src/pages/InstructionCard.tsx
-#: src/pages/SettingsPage.tsx
-msgid "飞书本人私聊"
-msgstr "Your Feishu direct messages"
-
 #: src/components/shell/pages.ts
 #: src/pages/ChannelsPage.tsx
 #: src/pages/ProfileBot.tsx
@@ -11869,11 +11782,6 @@ msgstr "Feishu has no account yet"
 #: src/components/home/HomeNotices.tsx
 msgid "飞书没连上：{0}"
 msgstr "Feishu is not connected: {0}"
-
-#. placeholder {0}: (draft.bind_feishu ?? saved.feishu_bound) ? draft.name.trim() || t`尚未填写称呼` : t`未绑定档案`
-#: src/pages/SettingsPage.tsx
-msgid "飞书私聊 · {0} · 群聊不披露"
-msgstr "Feishu direct message · {0} · not disclosed in group chats"
 
 #: src/components/TriggerDrawer.tsx
 msgid "飞书私聊还没接通，接通前只在网页看得到。到<0>「渠道」页</0>接上。"

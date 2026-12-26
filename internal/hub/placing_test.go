@@ -544,14 +544,13 @@ func TestMissionRemembersThatTheOwnerSaidIt(t *testing.T) {
 	}
 }
 
-// A goal that is done does not keep the owner from talking on. What waited in
+// A goal that is done or stands still does not keep the owner from talking on. What waited in
 // line goes out after a restart, as it would have without one.
 func TestWordsInLineAfterTheGoalIsClosed(t *testing.T) {
 	for _, tc := range []struct {
 		status domain.MissionStatus
 		before bool // it was closed before they were said
-		goes   bool
-	}{{domain.MissionCompleted, true, true}, {domain.MissionArchived, true, true}, {domain.MissionCompleted, false, true}, {domain.MissionBlocked, false, false}} {
+	}{{domain.MissionCompleted, true}, {domain.MissionArchived, true}, {domain.MissionCompleted, false}, {MissionPausedStatus, false}} {
 		t.Run(fmt.Sprint(tc.status, tc.before), func(t *testing.T) {
 			t.Parallel()
 			h, mac := ownerDesk(t)
@@ -586,11 +585,6 @@ func TestWordsInLineAfterTheGoalIsClosed(t *testing.T) {
 			}
 			h = rebootHub(t, h, mac, busy.SessionID)
 			mac.rest(2)
-			if !tc.goes {
-				waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), a.ThreadID) }, "the words to be given up")
-				mac.noMore(2)
-				return
-			}
 			if cmd := mac.dispatched(3); cmd.ThreadID != a.ThreadID || cmd.UserPrompt != "再说说排班的规矩" {
 				t.Fatalf("%+v", cmd)
 			}

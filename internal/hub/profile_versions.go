@@ -99,7 +99,7 @@ func (h *Hub) profileVersionsHandler(w http.ResponseWriter, r *http.Request) {
 	if profileLoses(now, p) {
 		err = noteForgotten(r.Context(), h)
 	}
-	if err = errors.Join(err, h.writeSettings(p)); err != nil {
+	if err = errors.Join(err, h.writeSettings(r.Context(), p)); err != nil {
 		http.Error(w, say.T("保存失败，请检查档案目录"), http.StatusInternalServerError)
 		return
 	}

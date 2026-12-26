@@ -87,7 +87,7 @@ func whyAlone(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 	if knows == "" {
 		knows, _ = whoseTask(ctx, h, input.by, th)
 	}
-	return whyNoNote(ctx, h, sess, sharesProfile(h, knows))
+	return whyNoNote(ctx, h, sess, sharesProfile(ctx, h, knows))
 }
 
 // whyNoNote tells what keeps the steps of a turn from whoever takes it over. It

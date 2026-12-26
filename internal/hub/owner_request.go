@@ -49,27 +49,27 @@ func markOwnerWord(ctx context.Context, h *Hub, req SendRequest, id domain.Messa
 
 // noteOwnerWord does so for what goes to the model. What the owner says where
 // work waits for him is the answer. The wait is over then, or the work could run
-// twice, and the model is told what was answered.
-func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, msg domain.Message, owner bool, said string) (aside string) {
+// twice, and the model is told what was answered, and what Alex told him before.
+func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, msg domain.Message, owner bool, said string) (heard, answered string) {
 	if msg.SenderType != "user" || req.controlNotice != "" || !markOwnerWord(ctx, h, req, msg.ID, owner, said) {
-		return ""
+		return "", ""
 	}
-	aside = heardMeanwhile(ctx, h, th.ID, msg.ID)
+	heard = heardMeanwhile(ctx, h, th.ID, msg.ID)
 	if req.missionItemID != "" || req.PermissionMode == domain.PermPlan || th.MissionID == "" {
-		return aside
+		return heard, ""
 	}
 	if err := unpause(ctx, h, th.MissionID); err != nil {
-		return aside
+		return heard, ""
 	}
 	c, err := h.store.Control(ctx, th.MissionID)
 	if err != nil || !asksOwner(h, c, th.ID) {
-		return aside
+		return heard, ""
 	}
 	if c.WaitID != "" {
 		if _, err = h.answerControl(ctx, th.MissionID, ownerAnswer{Generation: c.Generation}, true); err == nil {
-			return aside + answeredWait(ctx, h, c.WaitID)
+			answered = answeredWait(ctx, h, c.WaitID)
 		}
-		return aside
+		return heard, answered
 	}
 	if u := c.Uncommitted; u.GoesOn() {
 		hearsOwner(&c, h.now()) // what it made is still to be checked
@@ -79,7 +79,7 @@ func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Threa
 	if _, err = h.store.ChangeControl(ctx, th.MissionID, store.ControlChange{State: c, Override: true, Now: h.now()}); err == nil {
 		h.publishControl(th.MissionID)
 	}
-	return aside
+	return heard, ""
 }
 
 // unpause lets a goal go on that failed too often, now that the owner has spoken.
@@ -988,6 +988,9 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 		ledger, tokens := m.Ledger.RenderBounded()
 		out["mission_id"], out["title"], out["status"], out["revision_no"], out["revisions"] = m.ID, m.Title, m.Status, m.CurrentRevisionNo, len(revs)
 		out["ledger"], out["ledger_tok"], out["report"] = ledger, tokens, report
+		if len(revs) > 0 { // the whole of what the ledger may not have room for
+			out["goal"], out["constraints"], out["criteria"] = revs[len(revs)-1].Goal, m.Ledger.Constraints, m.Ledger.Criteria
+		}
 		if state := goalState(ctx, h, mid); state != "" && mid == th.MissionID {
 			out["state"] = state
 		}

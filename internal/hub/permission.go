@@ -243,15 +243,15 @@ func lessNow(ctx context.Context, h *Hub, next QueuedTurn) (d store.Delivery, ti
 }
 
 // startLess has such a turn begin anew, so that everything about it goes by the
-// tier it gets. A step of a mission, and a turn from before a restart, cannot be
-// put together again. They are changed as they are, if nothing speaks against it.
+// tier it gets. A step of a mission cannot be put together again. It is changed as
+// it is, if nothing speaks against that.
 func startLess(ctx context.Context, h *Hub, next QueuedTurn, d store.Delivery, tier domain.PermissionMode) {
 	ctx = context.WithoutCancel(ctx)
 	for _, key := range []any{holding{}, nodeReadLoopKey{}} { // whatever made room for it is not about this conversation
 		ctx = context.WithValue(ctx, key, nil)
 	}
 	why := say.T("你收窄了权限，这一轮没有开始。还要它做，就再说一次。")
-	if backInLine(ctx, h, d.Item.ID, errors.New(why)) {
+	if backInLine(ctx, h, d.Item.ID, errors.New(why), nil) {
 		goOn(ctx, h, next.ThreadID, "")
 		return
 	}

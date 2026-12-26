@@ -133,6 +133,53 @@ for (const mobile of [false, true]) {
   );
 }
 
+// Its time has come.
+const due = (home, id) => {
+  const db = new DatabaseSync(join(home, "alex.db"));
+  try {
+    const at = new Date(Date.now() - 2000).toISOString();
+    expect(db.prepare("UPDATE triggers SET next_run_at=?1,schedule_expr=json_set(schedule_expr,'$.at',?1) WHERE mission_id=?2 AND enabled=1").run(at, id).changes).toBe(1);
+  } finally {
+    db.close();
+  }
+};
+
+for (const width of [390, 1440])
+  test.describe("从域名登记等待 " + width, () => {
+    test.use({ entry: "domain", viewport: { width, height: 844 } });
+    test(width + "px 勾上「到时只查看和回答，不改文件」，到点那一轮只读；不勾的照旧能改", async ({ page, request, hubHome }) => {
+      const began = async (title, only) => {
+        const id = await create(request, title);
+        await page.goto("/missions/" + id);
+        await button(page, "等条件再开始").click();
+        const d = page.getByRole("dialog", { name: "等条件再开始" });
+        await d.getByLabel("本地时间").fill(await page.evaluate(() => {
+          const at = new Date(Date.now() + 36e5);
+          return new Date(at - at.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+        }));
+        await d.getByLabel("满足后做什么").fill("看看构建过了没有");
+        const box = d.getByRole("checkbox", { name: "到时只查看和回答，不改文件" });
+        await expect(box, "不勾就跟以前一样").not.toBeChecked();
+        if (only) {
+          await d.getByText("到时只查看和回答，不改文件", { exact: true }).click();
+          await expect(box).toBeChecked();
+          await settle(d);
+          await capture(page, "answer-only-" + width);
+        }
+        await button(d, "登记等待").click();
+        await expect(page.getByRole("status").filter({ hasText: "看看构建过了没有" })).toContainText(only ? "提醒你：" : "接着做：");
+        due(hubHome, id);
+        const woken = async () => (await (await request.get("/api/v1/missions/" + id, { headers })).json()).mailbox?.[0];
+        await expect.poll(async () => (await woken())?.status, { timeout: 15000 }).toBe("done");
+        return (await (await request.get("/api/v1/threads/" + (await woken()).thread_id)).json()).session;
+      };
+      expect((await began("等构建结果", true)).PermissionMode).toBe("plan");
+      const usual = await began("整理发布说明", false);
+      expect(usual.PermissionMode).toBeTruthy();
+      expect(usual.PermissionMode).not.toBe("plan");
+    });
+  });
+
 test("总台一句话建项目并绑定原会话，查全局进度无需模型", async ({
   page,
   request,

@@ -185,7 +185,7 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await page.getByRole("textbox",{name:"Markdown 指令"}).fill("交付时附核验记录");
           await button("预览变更").click();
           await button("发布新版本").click();
-          await expect(page.getByText("当前版本 1 · 本人网页")).toBeVisible();
+          await expect(page.getByText("当前版本 1 · 对我生效")).toBeVisible();
           await page.goto(url + "/knowledge");
           await button("新建页面").click();
           await page.getByRole("textbox",{name:"标题"}).fill("回答风格");
@@ -214,7 +214,7 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
         } else {
           await expect(page.getByLabel("我的称呼")).toHaveValue("林舟")
           await settingsSection(page,"scope","使用范围")
-          await expect(page.getByRole("switch", { name: "在本人网页共用档案" })).toBeChecked()
+          await expect(page.getByRole("switch", { name: "对我生效" })).toBeChecked()
           await settingsSection(page,"instructions","全局指令")
           await expect(page.getByRole("textbox",{name:"Markdown 指令"})).toHaveValue("交付时附核验记录")
           await page.goto(url+"/knowledge")
@@ -232,7 +232,7 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await expect(page.getByText("档案和记忆齐全，已收到上一轮回答", { exact: true })).toBeVisible();
           await expect(preview).toContainText("中");
           await page.goto(url + "/settings?section=scope");
-          await page.getByText("在本人网页共用档案", { exact: true }).click();
+          await page.getByText("对我生效", { exact: true }).click();
           await button("保存设置").click();
           await expect(page.getByRole("status")).toContainText("已保存");
           await page.goto(url + thread);

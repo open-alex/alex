@@ -23,7 +23,7 @@ func TestPreferenceReviewScopeAndRevocation(t *testing.T) {
 	defer func() { _ = idx.Close() }()
 	const path = "/api/v1/settings/knowledge/patrol"
 	const value = "优先列出对应证据"
-	if e = h.writeSettings(personalSettings{Web: true, Preferences: "手填偏好"}); e != nil {
+	if e = h.writeSettings(t.Context(), personalSettings{On: true, Preferences: "手填偏好"}); e != nil {
 		t.Fatal(e)
 	}
 	add := func(body string) {
@@ -80,10 +80,10 @@ func TestPreferenceReviewScopeAndRevocation(t *testing.T) {
 	if strings.Contains(raw, value) || p.Preferences != "手填偏好" {
 		t.Fatal("copied memory body")
 	}
-	if e = h.writeSettings(personalSettings{}); e != nil || profile(webOwner) != "" {
+	if e = h.writeSettings(t.Context(), personalSettings{}); e != nil || profile(webOwner) != "" {
 		t.Fatal("disabled profile used", e)
 	}
-	if e = h.writeSettings(p); e != nil {
+	if e = h.writeSettings(t.Context(), p); e != nil {
 		t.Fatal(e)
 	}
 	q.Action = "revoke"
@@ -150,7 +150,7 @@ func newNoteRig(t *testing.T) noteRig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.gateway.sag2().Close() })
-	if err = h.writeSettings(personalSettings{Web: true}); err != nil {
+	if err = h.writeSettings(t.Context(), personalSettings{On: true}); err != nil {
 		t.Fatal(err)
 	}
 	return noteRig{t, h, agent}

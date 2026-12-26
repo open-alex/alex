@@ -506,17 +506,15 @@ export function KnowledgePage() {
                       </div>
                       {used && settings.data && (
                         <p className={muted + " mb-3"}>
-                          {settings.data.web_enabled ? (
+                          {settings.data.on ? (
                             t`已放进我的画像，本人对话会带上它。`
                           ) : (
                             <>
-                              {settings.data.feishu_bound
-                                ? t`已放进我的画像，飞书私聊会带上它。本人网页还没有共用档案。`
-                                : t`已放进我的画像。本人网页还没有共用档案，打开后才用得上。`}{" "}
+                              {t`已放进我的画像。个人档案关着，打开「对我生效」才用得上。`}{" "}
                               <Link
                                 className="underline underline-offset-4"
                                 href="/settings?section=scope"
-                              >{t`打开共用`}</Link>
+                              >{t`去打开`}</Link>
                             </>
                           )}
                         </p>

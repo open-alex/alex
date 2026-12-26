@@ -52,7 +52,7 @@ func TestOwnerWordsReachTheProfile(t *testing.T) {
 			first := about("小林", "回答先给结论")
 			first["assistant"] = "小艾"
 			out := asks(t, h, cmd, first)
-			if p := profileNow(t, h); p.Name != "小林" || p.Assistant != "小艾" || p.Preferences != "回答先给结论" || !p.Web {
+			if p := profileNow(t, h); p.Name != "小林" || p.Assistant != "小艾" || p.Preferences != "回答先给结论" || !p.On {
 				t.Fatalf("%+v", p)
 			}
 			said := receipts(t, h, res.ThreadID)
@@ -63,7 +63,7 @@ func TestOwnerWordsReachTheProfile(t *testing.T) {
 
 			// A name he wrote on the page himself gives way as well.
 			p := profileNow(t, h)
-			p.Name, p.Preferences, p.Web = "林舟", p.Preferences+"\n用中文", name != "飞书"
+			p.Name, p.Preferences, p.On = "林舟", p.Preferences+"\n用中文", name != "飞书"
 			if w := webCall(t, h, "PUT", "/api/v1/settings", p, nil); w.Code != 200 {
 				t.Fatal(w.Code, w.Body)
 			}
@@ -72,10 +72,10 @@ func TestOwnerWordsReachTheProfile(t *testing.T) {
 			next := about("周工", "解释可以详细一点")
 			next["replaces"] = []string{"我的称呼是林舟。", "回答先给结论"}
 			receipt := asks(t, h, cmd, next)["receipt"].(string)
-			if !strings.Contains(receipt, "从个人档案里拿掉了「回答先给结论」") || strings.Contains(receipt, "使用范围") == p.Web {
+			if !strings.Contains(receipt, "从个人档案里拿掉了「回答先给结论」") || strings.Contains(receipt, "使用范围") == p.On {
 				t.Fatal(receipt)
 			}
-			if p = profileNow(t, h); p.Name != "周工" || p.Preferences != "用中文\n解释可以详细一点" || p.Web != (name != "飞书") {
+			if p = profileNow(t, h); p.Name != "周工" || p.Preferences != "用中文\n解释可以详细一点" || p.On != (name != "飞书") {
 				t.Fatalf("%+v", p)
 			}
 			finishReply(t, h, cmd)
@@ -83,6 +83,10 @@ func TestOwnerWordsReachTheProfile(t *testing.T) {
 			var kept []keptProfile
 			if w := webCall(t, h, "GET", "/api/v1/settings/versions", nil, nil); json.Unmarshal(w.Body.Bytes(), &kept) != nil || len(kept) == 0 || kept[0].Profile.Name != "林舟" || kept[0].Profile.Preferences != "回答先给结论\n用中文" {
 				t.Fatalf("no way back: %+v", kept)
+			}
+			p.On = true
+			if w := webCall(t, h, "PUT", "/api/v1/settings", p, nil); w.Code != 200 {
+				t.Fatal(w.Code, w.Body)
 			}
 			// The next turn goes by the new profile. A name may also just go.
 			tell(t, h, res.ThreadID, "算了，别叫我周工了")
@@ -102,7 +106,7 @@ func TestOwnerWordsReachTheProfile(t *testing.T) {
 // are the owner's.
 func TestLinesFoundByAnEarlierVersionStay(t *testing.T) {
 	h, _ := ownerSite(t)
-	if err := h.writeSettings(personalSettings{Name: "小林", Preferences: "我习惯看表格"}); err != nil {
+	if err := h.writeSettings(t.Context(), personalSettings{Name: "小林", Preferences: "我习惯看表格"}); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(h.profilePath())

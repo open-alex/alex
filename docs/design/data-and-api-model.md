@@ -76,7 +76,7 @@
    - Node 转发至 Hub `MCPGateway` 执行 `Agent`/`Persona` 工具白名单及 `scope_roots` 校验；**CLI 子进程 `ENV` 严禁注入任何 `ALEX_*` 鉴权 Token 或 Vault Secret**。
    - **Byte-Identical Prefix Freeze 契约**：同一 Session 生命周期内，静态系统指令与 MCP `tools/list` 必须保持按名称排序且字节稳定（仅将动态 Ledger/队列状态作为 `<alex_delta>` 附在当前轮次末尾），最大限度保障 Prompt Cache 复用率。
 3. **Working-State Ledger 与有界任务报告规范**：
-   - **Ledger 预算**：每个 Thread/Mission 维护紧凑 JSON `WorkingStateLedger`（目标、已完成里程碑、阻塞/待审批项、下一动作、关键文件引用），序列化注入大小强制裁剪至 **`<= 500` tokens**（约 `<= 1800` 字节）。
+   - **Ledger 预算**：每个 Thread/Mission 维护紧凑 JSON `WorkingStateLedger`（目标、约束、完成标准、已完成里程碑、阻塞/待审批项、下一动作、关键文件引用），序列化注入大小强制裁剪至 **`<= 500` tokens**（约 `<= 1800` 字节）。约束和完成标准取自当前版本，合起来最多 10 条，每条最多 200 字，勾过的写明已完成。它们只用目标、阻塞和下一动作留下的空位：放不下时先去掉历史里程碑和文件引用，再缩短每一条，再减条数，写明没写全或还有几条；目标不因为它们变短。`alex_mission_status` 给目标、约束和完成标准的全文。
    - **Task Report 预算**：子任务原始日志落盘至引用路径（`transcript_ref`），入库与注入主对话的 `report_summary` 严格截断至 **`<= 4000` tokens**（超出时保留头 `~800` tokens + 尾 `~800` tokens + `transcript_ref`）。只管模型和子任务的产出，本人的原话不在此列。
    - **Waiting Approval 槽位释放**：当运行中 `Session` 进入 `waiting_approval` 时，立即让出所在设备的位置，让其他排队的任务先行推进；审批结果回传后重新排队恢复执行。
    - **位置按设备算**：每台设备默认同时做 4 件，存在 `system_state` 的 `device_turns`，设备页可以改（1 到 20）。规则见 [runtime-and-permissions.md](runtime-and-permissions.md)。

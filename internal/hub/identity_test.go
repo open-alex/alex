@@ -186,19 +186,23 @@ func TestFeishuOwnerIdentityDispatch(t *testing.T) {
 }
 
 func TestFeishuOwnerProfileBinding(t *testing.T) {
-	h := newTestHub(t)
-	h.cfg.HomeDir = t.TempDir()
-	cfg := domain.FeishuConfig{Mode: "ws", AppID: "app", OwnerOpenID: "owner"}
-	binding := feishuOwnerBinding(cfg)
-	path := putTestProfile(t, h.cfg.HomeDir, binding, "owner profile")
-	cfg.OwnerOpenID = "someone-else"
-	if h.ownerProfile(feishuOwnerBinding(cfg)) != "" || h.ownerProfile("") != "" {
-		t.Fatal("unbound or rebound owner read old profile")
+	h, binding, _, _ := verifiedDMFixture(t)
+	agent, _, err := h.EnsureDefaults(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := putTestProfile(t, h.cfg.HomeDir, "the account of a bot he had before", "owner profile")
+	other := h.GetFeishuConfig(t.Context())
+	other.OwnerOpenID = "someone-else"
+	for who, knows := range map[string]bool{binding: true, webOwner: true, feishuOwnerBinding(other): false, "": false} {
+		if told := h.ownerTurnData(t.Context(), who, agent, "你好"); strings.Contains(told.Profile, "owner profile") != knows || told.Shared != knows {
+			t.Errorf("%q: %+v", who, told)
+		}
 	}
 	if err := os.Chmod(path, 0644); err != nil {
 		t.Fatal(err)
 	}
-	if h.ownerProfile(binding) != "" {
+	if h.ownerProfile() != "" {
 		t.Fatal("world-readable profile accepted")
 	}
 	if personaStyle(domain.Persona{Name: "chief-of-staff", StylePrompt: "custom"}) != "custom" {

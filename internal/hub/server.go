@@ -692,17 +692,17 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		exclusiveKey = ""
 	}
 	said := saidAt(req)
-	ownerDM := owner && said == "feishu"
-	ownerBrowser := owner && said == "web"
-	// A task of his knows him too, and keeps to what he set up.
+	speaks := owner && said != "" // not where others read along
+	// A task of his knows him too, and keeps to what he set up. How a session begins goes
+	// by whose conversation it is. Where he says something is no part of it: he may go on
+	// from anywhere, and another beginning would cost him the session.
 	knows, entry := req.ownerBinding, said
 	if !external && knows == "" {
 		knows, entry = whoseTask(ctx, h, req.by, th)
 	}
-	his := h.verifiedOwner(ctx, knows)
-	forDM, forBrowser := his && entry == "feishu", his && entry == "web"
+	his := entry != "" && h.verifiedOwner(ctx, knows)
 	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
-	chatNetwork := (ownerDM || ownerBrowser) && codexOnline(ctx, h, req, th, next)
+	chatNetwork := speaks && codexOnline(ctx, h, req, th, next)
 	if chatNetwork && req.chose && priorSess != nil { // it gives a session nothing that it did not have
 		if chatNetwork, err = online(ctx, h, priorSess.ID); err != nil {
 			return SendResult{}, err
@@ -713,45 +713,19 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		return SendResult{}, err
 	}
 	fresh = cmp.Or(fresh, why)
-	// The prefix is constructed from trusted connector metadata only. Keeping
-	// this separate from the personal profile allows either scope to be revoked.
-	rules := ""
-	if ag.Name == h.cfg.DefaultAgent && (forDM || forBrowser) {
-		v, e := h.latestInstructions(ctx)
-		if e != nil {
-			return SendResult{}, say.Errorf("没读到你的全局指令，请到网页设置里看一眼（%w）", e)
-		}
-		if (forDM && v.Feishu && v.OwnerScope == knows) || (forBrowser && v.Web) {
-			if rules = v.Markdown; rules != "" {
-				ag.SystemPrompt += "\n\n[本人全局指令]\n" + rules
-			}
-		}
-	}
 	mainAssistant := ag.Name == h.cfg.DefaultAgent && (per.ID == ag.DefaultPersonaID || store.ProfileVoice(per))
-	extensionOwner := mainAssistant && ownerBrowser
+	extensionOwner := mainAssistant && speaks
 	by := vouched(whoSays(ctx, h, req), req.settles)
-	skills, err := h.selectSkills(ctx, node.ID, harness, by, mainAssistant && (forDM || forBrowser), entry)
+	begins, err := beginningOf(ctx, h, ag, per, node.ID, harness, by, his)
 	if err != nil {
 		return SendResult{}, err
 	}
-	ag.SystemPrompt += skills.text
-	if mainAssistant && forBrowser {
-		links, e := h.connections(ctx)
-		if e != nil {
-			return SendResult{}, e
-		}
-		expr, e := h.expressions(ctx)
-		if e != nil {
-			return SendResult{}, e
-		}
-		if links.Revision != 0 || expr.Revision != 0 {
-			ag.SystemPrompt += fmt.Sprintf("\n[Alex 本人扩展修订] %d/%d", links.Revision, expr.Revision)
-		}
+	skills, as := begins.skills, 0
+	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" {
+		as = begins.was(*priorSess, per)
 	}
-	if skills.digest != "" {
-		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + skills.digest
-	}
-	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && !sameInstructions(priorSess.PrefixHash, priorSess.ToolsHash, ag.SystemPrompt, per) {
+	ag.SystemPrompt = begins.texts[max(as, 0)]
+	if as < 0 {
 		fresh = say.T("全局指令、角色或技能和上一轮不同")
 		if priorSess.NodeID == node.ID && priorSess.Harness == harness && managed(ctx, h, priorSess.ID) != (skills.digest != "") {
 			fresh = say.T("%s 在这台设备上能动的范围和上一轮不同", feishuFriendlyHarnessName(string(harness)))
@@ -809,7 +783,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			return SendResult{}, errNextTurn
 		}
 		if mainAssistant {
-			req.modelPrompt += noteOwnerWord(ctx, h, req, th, domain.Message{ID: req.message, SenderType: "user"}, owner, said)
+			heard, answered := noteOwnerWord(ctx, h, req, th, domain.Message{ID: req.message, SenderType: "user"}, owner, said)
+			req.modelPrompt += heard + answered
 		}
 		return addToTurn(ctx, h, req, chat.ID, *priorSess, ownerData)
 	}
@@ -833,10 +808,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if err != nil {
 		return SendResult{}, err
 	}
-	inputMsg := words[len(words)-1]
+	inputMsg, news := words[len(words)-1], ""
 	for _, m := range words {
 		if mainAssistant && req.taken == nil {
-			req.modelPrompt += noteOwnerWord(ctx, h, req, th, m, owner, said)
+			heard, answered := noteOwnerWord(ctx, h, req, th, m, owner, said)
+			req.modelPrompt, news = req.modelPrompt+answered, news+heard
 		}
 	}
 	scopes := req.ScopeRoots
@@ -975,7 +951,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		return SendResult{}, err
 	}
 	dispatch := protocol.DispatchCommandParams{
-		By: by, Skills: skills.list, SkillDigest: skills.digest, SkillScope: entry,
+		By: by, Skills: skills.list, SkillDigest: skills.digest,
 		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,
@@ -994,7 +970,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		CopyGoesBack:   goesBack(ctx, h, th.ID),
 		PrefixBlock:    snap.SystemText,
 		LedgerBlock:    deltaBlock,
-		UserPrompt:     req.modelPrompt,
+		UserPrompt:     req.modelPrompt + news,
 		Attachments:    append(dispatchAttachments, before...),
 		ToolsHash:      snap.ToolsHash,
 		PrefixHash:     snap.PrefixHash,
@@ -1018,7 +994,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		NodeID:       node.ID,
 		Dispatch:     dispatch,
 	}
-	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || note != "" || rules != "" || skills.text != "" || len(skills.list) > 0); err != nil {
+	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, picked, external); err != nil {
 		if h.releaseWorkdir(sess.ID); req.firing == nil || req.firing.Saved { // or whoever began it takes out what is there
 			closeUnsent(ctx, h, turn, err)
 		}
@@ -1033,7 +1009,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, small: req.small, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: dispatch.UserPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, small: req.small, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}
