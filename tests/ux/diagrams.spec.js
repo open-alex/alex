@@ -1,4 +1,5 @@
 import { test, expect, capture, wear } from "./fixture.js";
+import { copies } from "./home.js";
 
 // Writes what stands between ⟦ and ⟧ a few letters at a time, and stops for a while at every ◆.
 const claude = `#!${process.execPath}
@@ -55,7 +56,7 @@ async function told(page, text, end) {
   await page.goto("/c");
   await say(page, "照着说：\n\n" + text + "\n\n" + end);
   await expect(answer(page)).toContainText(end);
-  await expect(button(page, "复制回复内容")).toBeVisible();
+  await expect(copies(page)).toHaveCount(1);
 }
 const scroller = (page) => answer(page).evaluateHandle((e) => {
   while (!/auto|scroll/.test(getComputedStyle(e).overflowY)) e = e.parentElement;
@@ -180,7 +181,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(picture(page)).toHaveCount(0);
       await capture(page, "half");
       await expect(picture(page)).toBeVisible({ timeout: 15000 });
-      await expect(button(page, "复制回复内容")).toBeVisible({ timeout: 15000 });
+      await expect(copies(page)).toHaveCount(1, { timeout: 15000 });
       await page.waitForTimeout(500);
       expect(await page.evaluate(() => window.states)).toEqual(["nothing", "code", "drawn"]);
       expect(await fromEnd(page), "一直跟着最新的一行").toBeLessThan(3);
@@ -209,7 +210,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(picture(page)).toBeVisible();
       await page.evaluate(() => { window.busy = 0; });
       await expect(answer(page)).toContainText("第 120 段", { timeout: 15000 });
-      await expect(where ? page.locator("[data-answer]") : button(page, "复制回复内容")).toBeVisible({ timeout: 15000 });
+      await expect(where ? page.locator("[data-answer]") : copies(page)).toHaveCount(1, { timeout: 15000 });
       await expect.poll(() => fromEnd(page), "一直跟着最新的一行").toBeLessThan(3);
     });
     test.use({ claude });

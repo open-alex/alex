@@ -1,19 +1,19 @@
 import { t } from "@lingui/core/macro";
 import { useRef } from "react";
 import type { RouteRecord } from "@/api/client";
-import { useMove } from "@/components/chat/MoveMessage";
+import { useMove } from "@/components/chat/useMove";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Head, Item, Line, Menu, Note } from "@/components/look/Menu";
 
 /** 去向旁边的「换」：放错了，从这里挪到别的对话，人还留在首页。 */
-export function MoveMenu({ route, threadId }: { route: RouteRecord; threadId: string }) {
+export function MoveMenu({ route, threadId, name = t`换`, onMoved = () => {} }: { route: RouteRecord; threadId: string; name?: string; onMoved?: (to: string) => void }) {
   const button = useRef<HTMLButtonElement>(null);
-  const { open, after, along, list, move, query, setQuery, others, take, start, close } = useMove(route, threadId, () => {});
+  const { open, after, along, list, move, query, setQuery, others, take, start, close } = useMove(route, threadId, onMoved);
   const busy = move.isPending;
   return (
     <>
-      <button ref={button} type="button" className="hm-mv" aria-haspopup="dialog" aria-expanded={open} title={t`改到别的对话`} onClick={open ? close : start}>{t`换`}</button>
+      <button ref={button} type="button" className="hm-mv" aria-haspopup="dialog" aria-expanded={open} title={t`改到别的对话`} onClick={open ? close : start}>{name}</button>
       <Menu open={open} onClose={close} anchor={button} role="dialog" title={t`这句话该去哪儿`} wide>
         <Note>{t`会在那边重新说一遍，因它在这里开始的事会停下。`}</Note>
         {after.length > 0 && (

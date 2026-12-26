@@ -7,7 +7,7 @@ import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture, settingsSection } from "./fixture.js";
 import { asks } from "./tools.js";
-import { anew, enter, letGo, unfold } from "./home.js";
+import { anew, enter, letGo, mode } from "./home.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const trigger = (page) => page.locator("[data-perm-trigger]:visible");
@@ -16,14 +16,13 @@ const heard = (page, mode) => page.getByText("收到的档位：" + mode, { exac
 
 const still = (page) => page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
 
-async function pick(page, mode) {
-  if (new URL(page.url()).pathname === "/") await unfold(page);
-  await trigger(page).click();
+async function pick(page, to) {
+  await (await mode(page)).click();
   const menu = page.locator("[data-perm-popover]");
   await expect(menu).toBeVisible();
-  await menu.locator(`[data-perm-option="${mode}"]`).click();
-  // 首页在同一张菜单里先写清楚，再点一下才放开。
-  if (mode === "bypass" && new URL(page.url()).pathname === "/") await letGo(page).click();
+  await menu.locator(`[data-perm-option="${to}"]`).click();
+  // 在同一张菜单里先写清楚，再点一下才放开。
+  if (to === "bypass") await letGo(page).click();
 }
 
 async function say(page, text) {
@@ -42,7 +41,7 @@ for (const width of [390, 1440]) {
   test(width + "px 设置里换一档马上生效，刷新和另一台设备都一样，新对话按它做，原来的不变", async ({ page, browser, storageState, ignoreHTTPSErrors, baseURL }) => {
     await page.setViewportSize({ width, height: 880 });
     await page.goto("/c");
-    await expect(trigger(page)).toHaveText("自动");
+    await expect(await mode(page)).toHaveText("自动");
     await say(page, "整理值班手册 [FAKE:TIER]");
     await expect(heard(page, "auto")).toBeVisible();
     const before = page.url();
@@ -74,7 +73,7 @@ for (const width of [390, 1440]) {
     await expect(heard(page, "default")).toBeVisible();
 
     await page.goto(before);
-    await expect(trigger(page)).toHaveText("自动");
+    await expect(await mode(page)).toHaveText("自动");
     await say(page, "再加一节交接 [FAKE:TIER]");
     await expect(heard(page, "auto")).toHaveCount(2);
   });
@@ -149,16 +148,19 @@ for (const width of [390, 1440]) {
 
 test("在对话里换一档只影响这一条，刷新后还在，放开一条有提醒也能换回来", async ({ page }) => {
   await page.goto("/c");
-  await pick(page, "bypass");
+  await trigger(page).click();
+  await page.locator('[data-perm-option="bypass"]').click();
   await expect(page.locator("[data-bypass-banner]")).toContainText("都不再问你");
   await still(page);
   await capture(page, "banner");
-  await button(page, "换回来").click();
+  await letGo(page).click();
+  await expect(trigger(page)).toHaveText("完全放开");
+  await pick(page, "auto");
   await expect(page.locator("[data-bypass-banner]")).toHaveCount(0);
-  await expect(trigger(page)).toHaveText("自动");
+  await expect(await mode(page)).toHaveText("自动");
   await trigger(page).click();
   await expect(page.locator("[data-perm-option]")).toHaveCount(3);
-  await expect(page.locator('[data-perm-option="auto"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('[data-perm-option="auto"]')).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");
   await pick(page, "default");
   await say(page, "整理值班手册 [FAKE:TIER]");
@@ -170,7 +172,7 @@ test("在对话里换一档只影响这一条，刷新后还在，放开一条�
   await expect(heard(page, "default")).toHaveCount(2);
 
   await button(page, "新建对话").click();
-  await expect(trigger(page)).toHaveText("自动");
+  await expect(await mode(page)).toHaveText("自动");
   await page.goto("/settings?section=permission");
   await expect(tier(page, "自动")).toBeChecked();
 
@@ -182,7 +184,7 @@ test("在对话里换一档只影响这一条，刷新后还在，放开一条�
   await enter(page);
   await expect(heard(page, "default")).toBeVisible();
   await page.goto("/");
-  await expect(trigger(page)).toHaveText("自动");
+  await expect(await mode(page)).toHaveText("自动");
 });
 
 for (const width of [390, 1440]) {
@@ -195,47 +197,25 @@ for (const width of [390, 1440]) {
         await expect(page.getByText("ack: 整理值班手册")).toBeVisible();
       }
       const banner = page.locator("[data-bypass-banner]");
-      if (where === "home") {
-        await unfold(page);
-        await trigger(page).click();
-        await page.locator('[data-perm-option="bypass"]').click();
-        await expect(banner).toContainText("它能动整台设备，不只是当前目录。");
-        await expect(banner).toContainText("只管接下来这一句。");
-        await expect(banner).not.toContainText("就检查并提交");
-        const keep = page.getByRole("menuitem", { name: "还是用自动" }), sure = letGo(page);
-        await expect(keep, "回车不会放开").toBeFocused();
-        await still(page);
-        for (const one of [banner.locator(".hm-note"), keep, sure]) await expect(one).toBeInViewport({ ratio: 1 });
-        await capture(page, where);
-        await keep.click();
-        await unfold(page);
-        await expect(trigger(page)).toHaveText("自动");
-        await pick(page, "bypass");
-        await expect(trigger(page)).toHaveText("完全放开");
-        await trigger(page).click();
-        await expect(page.locator("[data-perm-popover]")).toContainText("「完全放开」除外");
-        await page.locator('[data-perm-option="auto"]').click();
-        await unfold(page);
-        await expect(trigger(page), "换得回来").toHaveText("自动");
-        continue;
-      }
-      await pick(page, "bypass");
+      await (await mode(page)).click();
+      await page.locator('[data-perm-option="bypass"]').click();
       await expect(banner).toContainText("它能动整台设备，不只是当前目录。");
       await expect(banner).toContainText(where === "chat" ? "这条对话改文件" : "只管接下来这一句。");
       await expect(banner).not.toContainText("就检查并提交");
+      const keep = page.getByRole("menuitem", { name: "还是用自动" }), sure = letGo(page);
+      await expect(sure).toHaveText(where === "chat" ? "这条对话完全放开" : "就这一句完全放开");
+      await expect(keep, "回车不会放开").toBeFocused();
       await still(page);
-      const words = await banner.locator("span").first().boundingBox(), back = await button(banner, "换回来").boundingBox();
-      const row = await banner.boundingBox();
-      if (width === 390) {
-        expect(back.y).toBeGreaterThanOrEqual(words.y + words.height);
-        expect(words.width).toBeGreaterThan(row.width * 0.8);
-      } else {
-        expect(Math.abs(back.y + back.height / 2 - (words.y + words.height / 2))).toBeLessThan(6);
-      }
-      expect(back.x + back.width).toBeLessThanOrEqual(row.x + row.width);
+      for (const one of [banner.locator(".hm-note"), keep, sure]) await expect(one).toBeInViewport({ ratio: 1 });
       await capture(page, where);
+      await keep.click();
+      await expect(await mode(page)).toHaveText("自动");
+      await pick(page, "bypass");
+      await expect(trigger(page)).toHaveText("完全放开");
       await trigger(page).click();
-      await expect(page.locator("[data-perm-popover]")).toContainText(where === "chat" ? "只改这条对话" : "「完全放开」只管第一句");
+      await expect(page.locator("[data-perm-popover]")).toContainText(where === "chat" ? "只改这条对话" : where === "new" ? "「完全放开」只管第一句" : "「完全放开」除外");
+      await page.locator('[data-perm-option="auto"]').click();
+      await expect(await mode(page), "换得回来").toHaveText("自动");
     }
   });
 }
@@ -256,7 +236,7 @@ test("首页选的一档只管那一句：放进另一档的旧对话，那条�
   await expect(heard(page, "default")).toHaveCount(2);
   await expect(page.getByText(/这条对话仍是/)).toHaveCount(0);
   await page.goto("/");
-  await expect(trigger(page)).toHaveText("自动");
+  await expect(await mode(page)).toHaveText("自动");
   await pick(page, "auto");
   await say(page, thread + " 放手做 [FAKE:TIER]");
   await enter(page);
@@ -288,7 +268,7 @@ for (const width of [390, 1440]) {
       await expect(page).toHaveURL(old);
       await expect(heard(page, "default")).toBeVisible();
       await expect(own(page, "询问", "自动")).toBeVisible();
-      await expect(trigger(page)).toHaveText("自动");
+      await expect(await mode(page)).toHaveText("自动");
       await capture(page, "own-tier");
       await say(page, "再加一节交接 [FAKE:TIER]");
       await expect(heard(page, "auto")).toBeVisible();
@@ -298,7 +278,7 @@ for (const width of [390, 1440]) {
   });
 }
 
-for (const [mode, name, then, thenName] of [["bypass", "完全放开", "auto", "自动"], ["default", "询问", "default", "询问"]]) {
+for (const [chosen, name, then, thenName] of [["bypass", "完全放开", "auto", "自动"], ["default", "询问", "default", "询问"]]) {
   test(`首页选了${name}的一句被放错对话，那条对话一直是原来的档，改到别处后按${thenName}做`, async ({ page, request }) => {
     const service = await decider({ "把旧的都删了 [FAKE:TIER]": ["say", "整理值班手册"] });
     try {
@@ -308,13 +288,13 @@ for (const [mode, name, then, thenName] of [["bypass", "完全放开", "auto", "
       await expect(page.getByText("ack: 整理值班手册")).toBeVisible();
       const wrong = page.url();
       await page.goto("/");
-      await pick(page, mode);
+      await pick(page, chosen);
       await say(page, "把旧的都删了 [FAKE:TIER]");
       await enter(page);
       await expect(page).toHaveURL(wrong);
-      await expect(heard(page, mode)).toBeVisible();
+      await expect(heard(page, chosen)).toBeVisible();
       await expect(own(page, name, "自动")).toBeVisible();
-      await expect(trigger(page)).toHaveText("自动");
+      await expect(await mode(page)).toHaveText("自动");
       await expect(page.locator("[data-bypass-banner]")).toHaveCount(0);
       await capture(page, "wrong-place");
 
@@ -328,7 +308,7 @@ for (const [mode, name, then, thenName] of [["bypass", "完全放开", "auto", "
       await page.goto(wrong);
       await expect(page.getByText("「把旧的都删了 ［FAKE:TIER］」这句改到了「新对话」。")).toBeVisible();
       await expect(page.getByRole("link", { name: "已改到另一条对话" })).toBeVisible();
-      await expect(trigger(page)).toHaveText("自动");
+      await expect(await mode(page)).toHaveText("自动");
       await say(page, "再加一节交接 [FAKE:TIER]");
       await expect(heard(page, "auto")).toBeVisible();
     } finally {
@@ -352,7 +332,7 @@ test("Alex 有事等你决定，答复时选了询问，就按询问接着做，
   }
   await page.goto("/c/" + waiting[0].thread_id);
   await expect(page.getByRole("region", { name: "这件事等你决定" })).toBeVisible();
-  await expect(trigger(page)).toHaveText("自动");
+  await expect(await mode(page)).toHaveText("自动");
   await pick(page, "default");
   await say(page, "把旧的都删了 [FAKE:TIER]");
   await expect(heard(page, "default")).toBeVisible();
@@ -462,7 +442,7 @@ test("以前设成只读的对话还是只读，选一档之后才动手", async
   await expect(trigger(page)).toHaveText("只读");
   await trigger(page).click();
   await expect(page.locator("[data-perm-plan]")).toContainText("现在只读");
-  await expect(page.locator('[data-perm-option][aria-pressed="true"]')).toHaveCount(0);
+  await expect(page.locator('[data-perm-option][aria-checked="true"]')).toHaveCount(0);
   await capture(page, "read-only");
   await page.keyboard.press("Escape");
   await say(page, "再加一节交接 [FAKE:TIER]");
@@ -470,7 +450,7 @@ test("以前设成只读的对话还是只读，选一档之后才动手", async
   await pick(page, "auto");
   await say(page, "动手吧 [FAKE:TIER]");
   await expect(heard(page, "auto")).toBeVisible();
-  await expect(trigger(page)).toHaveText("自动");
+  await expect(await mode(page)).toHaveText("自动");
 });
 
 // It works until it is let go, notes how each turn was started, and takes a
@@ -544,7 +524,7 @@ test.describe("新开的对话选了完全放开", () => {
       await expect(page).toHaveURL(/\/c\/./);
       await expect.poll(turns).toEqual([["把旧的都删了", "bypassPermissions"]]);
       await expect(both).toHaveText("这一轮是「完全放开」，这条对话是「自动」");
-      await expect(trigger(page)).toHaveText("自动");
+      await expect(await mode(page)).toHaveText("自动");
       await expect(page.locator("[data-bypass-banner]")).toHaveCount(0);
       await expect(own(page, "完全放开", "自动")).toBeVisible();
       await page.reload();
@@ -559,7 +539,7 @@ test.describe("新开的对话选了完全放开", () => {
       expect(turns()).toEqual([["把旧的都删了", "bypassPermissions"], ["再加一节交接", "auto"]]);
       await expect(both).toHaveCount(0);
       await page.reload();
-      await expect(trigger(page)).toHaveText("自动");
+      await expect(await mode(page)).toHaveText("自动");
       await expect(own(page, "完全放开", "自动")).toHaveCount(1);
       await capture(page, "in-the-end");
     });
@@ -584,7 +564,7 @@ test.describe("没等到结果，换成询问再发同一句", () => {
       // This page asks until it knows and never sends the sentence twice. One that was
       // open since before does, under the same number, and with what is picked by then.
       const unsure = page.locator("[data-sending]");
-      await expect(unsure).toContainText(from === "首页" ? /把旧的都删了\s*没等到回音，不知道送到没有/ : "没等到回音，不知道送到没有「把旧的都删了」");
+      await expect(unsure).toContainText(/把旧的都删了\s*没等到回音，不知道送到没有/);
       await expect(page.locator("main textarea:visible")).toHaveValue("");
       const again = await page.request.post(sent.url(), { headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin }, data: { ...sent.postDataJSON(), permission_mode: "default" } });
       expect(again.ok(), await again.text()).toBeTruthy();
@@ -667,14 +647,14 @@ test.describe("Claude", () => {
       await page.reload();
       await expect(note).toBeVisible();
       await trigger(page).click();
-      await expect(page.locator('[data-perm-option="auto"]')).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator('[data-perm-option="auto"]')).toHaveAttribute("aria-checked", "true");
       await still(page);
       await capture(page, "fell-back");
       await page.keyboard.press("Escape");
       await say(page, "再加一节交接");
       await expect(page.getByText("启动时的档位：auto", { exact: true })).toHaveCount(2);
       await expect(note).toHaveCount(0);
-      await expect(trigger(page)).toHaveText("自动");
+      await expect(await mode(page)).toHaveText("自动");
     });
 
     test(width + "px 自动审查没有响应：这一轮不算失败，按询问接着做，写明那一步没有执行", async ({ page }) => {
@@ -703,8 +683,8 @@ test.describe("Claude", () => {
       await page.reload();
       await expect(stopped).toBeInViewport();
       await capture(page, "stopped");
-      await page.getByRole("button", { name: /被拦下/ }).click();
-      await expect(page.locator('[data-trace-status="blocked"]')).toContainText("没有执行 rm -rf ../old-data");
+      await page.getByRole("button", { name: /1 次被拦下/ }).click();
+      await expect(page.locator('[data-trace-status="blocked"]')).toHaveText("命令 rm -rf ../old-data被拦下");
       await capture(page, "stopped-open");
     });
   }

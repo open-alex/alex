@@ -45,7 +45,7 @@ export function Copy({ text, label = t`复制回复内容` }: { text: string; la
 }
 
 /** 本人说的一句。排着的、没送到的也是这个样子，下面那一行由各处自己写。 */
-export function SaidBubble({ text, files, pending, tools, at, quote, onQuote, children }: {
+export function SaidBubble({ text, files, pending, tools, at, quote, onQuote, found = false, children }: {
   text: string;
   files?: MessageAttachment[] | null;
   pending?: "queued_offline" | "sending" | "unconfirmed" | "rejected";
@@ -54,6 +54,8 @@ export function SaidBubble({ text, files, pending, tools, at, quote, onQuote, ch
   quote?: Pick<Quoted, "who" | "text">;
   /** 点一下引用的那句，回到它那里。 */
   onQuote?: () => void;
+  /** 就是要找的这一句，长的也不收起来。 */
+  found?: boolean;
   children?: ReactNode;
 }) {
   const { clean, delta } = useMemo(() => extractDeltaBlock(text), [text]);
@@ -70,7 +72,7 @@ export function SaidBubble({ text, files, pending, tools, at, quote, onQuote, ch
           <div className="companion-msg-row is-user">
             {tools && <div className="companion-msg-side-tools is-user">{tools}</div>}
             <div data-user-message className={"companion-msg-user-bubble" + (pending ? " is-pending" : "")} data-state={pending} data-has-quote={quote ? true : undefined}>
-              {clean && <div className="user-msg-clip"><FoldedText text={clean} jumpedTo={false} /></div>}
+              {clean && <div className="user-msg-clip"><FoldedText text={clean} jumpedTo={found} /></div>}
               {delta && (
                 <>
                   <button type="button" className="companion-msg-foot-btn" aria-expanded={open} onClick={() => setOpen(!open)}>{t`系统上下文`}<Icon name="chev" className="xs" /></button>

@@ -17,6 +17,8 @@ export async function tools(page, row) {
   if (!(await row.getAttribute("data-shown"))) await row.locator(".companion-msg-user-bubble, .companion-msg-bubble").first().click({ position: { x: 12, y: 12 } });
   await expect(row).toHaveAttribute("data-shown", "true");
 }
+/** 复制回答的按钮，写完了才有。手机上点一下气泡才露出来，数它看写没写完时不用点。 */
+export const copies = (page) => page.locator('[aria-label="复制回复内容"]');
 /** 这一句归到的那条对话。 */
 export const place = (page, text) => mine(page, text).locator("[data-goes-to] a");
 
@@ -24,6 +26,8 @@ export const place = (page, text) => mine(page, text).locator("[data-goes-to] a"
 export async function settled(page) {
   await expect(page.locator("[data-landed], [data-sending]")).toHaveCount(0, { timeout: 15_000 });
 }
+/** 排着还没送到的话，连同下面写着在等什么的那张卡。不写是哪句就是全部。 */
+export const waits = (page, text = "") => page.locator(".companion-vrow").filter({ has: page.locator("[data-waiting]") }).filter({ has: page.locator("[data-user-message]").filter({ hasText: text }) });
 /** 从首页进这一句的那条对话。 */
 export async function enter(page, text) {
   await settled(page);
@@ -46,6 +50,61 @@ export async function option(page, name) {
   await page.getByRole("button", { name: "附件、引用和其他选项" }).click();
   await page.getByRole("menuitem", { name: new RegExp("^" + name) }).click();
 }
+/** 谁来做、在哪台设备上、想多久。首页和点开的对话是同一套选单，选一样关一次。 */
+export async function runBy(page, { on, by, effort }) {
+  for (const [group, name] of [["在哪台设备上", on], ["谁来做", by]]) {
+    if (!name) continue;
+    await option(page, "执行器");
+    await page.getByRole("group", { name: group }).getByRole("menuitemradio", { name: new RegExp("^" + name) }).click();
+  }
+  if (effort) await (await efforts(page)).getByRole("menuitemradio", { name: new RegExp("^" + effort) }).click();
+}
+/** 思考强度的几档，和档位在同一张单子里。 */
+export async function efforts(page) {
+  await tiers(page);
+  return page.getByRole("group", { name: "思考强度" });
+}
+/** 桌面上点开的对话写的是它现在用的模型，新开的写档位。 */
+async function tiers(page) {
+  const chip = page.locator("[data-tier-trigger]");
+  if (await chip.count()) return chip.click();
+  await option(page, "档位");
+}
+/** 挑模型的那张单子。 */
+export async function models(page) {
+  if (page.viewportSize().width < 768) await option(page, "模型");
+  else {
+    await tiers(page);
+    await page.getByRole("menuitem", { name: /^模型/ }).click();
+  }
+  return page.getByRole("dialog", { name: "模型" });
+}
+/** 挑目录的那张单子。 */
+export const folders = (page) => option(page, "项目");
+/** 现在在哪个目录里做。桌面写在输入框边上，指着看得到整条路径；手机点开加号看。 */
+export async function worksIn(page, name, title) {
+  const chip = page.locator("[data-workdir-trigger]");
+  if (page.viewportSize().width >= 768) {
+    await expect(chip).toHaveText(name);
+    if (title) await expect(chip).toHaveAttribute("title", title);
+    return;
+  }
+  await page.getByRole("button", { name: "附件、引用和其他选项" }).click();
+  const item = page.getByRole("menuitem", { name: /^项目/ });
+  await expect(item).toHaveText("项目" + name);
+  if (title) {
+    await item.click();
+    await expect(page.locator("[data-workdir-popover]").getByRole("radio", { checked: true })).toContainText(title);
+  }
+  await page.keyboard.press("Escape");
+}
+/** 权限那一格。手机上没在写、又是自动的时候收着，点一下输入框才看得到。 */
+export async function mode(page) {
+  const chip = page.locator("[data-perm-trigger]:visible");
+  if (!(await chip.count())) await unfold(page);
+  return chip;
+}
+
 /** 现在这一句归到哪件。手机上只有他选过才写出来。 */
 export const goes = (page) => page.locator("[data-auto-route-toggle], [data-chosen=dest] > span");
 /** 这一句现在会归到哪件。桌面写在按钮上，手机点开加号看。 */
@@ -68,8 +127,8 @@ export async function fresh(page) {
   await expect(goes(page)).toHaveText("新开一件");
 }
 
-/** 首页选「完全放开」，在同一张单子里先写清楚，再点这一下才放开。 */
-export const letGo = (page) => page.getByRole("menuitem", { name: "就这一句完全放开" });
+/** 选「完全放开」，在同一张单子里先写清楚，再点这一下才放开。点开的对话里管整条，别处只管一句。 */
+export const letGo = (page) => page.getByRole("menuitem", { name: /^(就这一句|这条对话)完全放开$/ });
 
 /** 直接改这一个用例自己的库：把时间往前挪、放进以前的话。 */
 export const within = (home, work) => {
@@ -93,7 +152,14 @@ export const talked = (home, many) => within(home, (db) => {
   db.exec("COMMIT");
 });
 
-/** 等他几件、没做完几件、在做几件。桌面写在右边那一栏每一块的头上，手机是输入框上面那一条。一件都没有就都不写。 */
+/** 对话上面那一行里的。桌面的按钮摆在外面，手机上收在「更多」里。 */
+export async function more(page, name) {
+  if (page.viewportSize().width >= 768) return page.getByRole("button", { name, exact: true }).click();
+  await page.getByRole("button", { name: "更多", exact: true }).click();
+  await page.getByRole("menuitem", { name }).click();
+}
+
+/** 等他几件（没做完的也算）、在做几件。桌面写在右边那一栏每一块的头上，手机是输入框上面那一条。一件都没有就都不写。 */
 export const bar = (page) => page.locator(".rb [data-bar], [data-work-bar]");
 export const count = (page, name) => page.locator(`.rb [data-bar="${name}"], [data-work-bar] [data-bar="${name}"]`);
 export const tally = (words, n) => new RegExp(`^${words} ${n}( 件)?$`);

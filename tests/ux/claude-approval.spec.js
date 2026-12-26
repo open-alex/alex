@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { asking as claude } from "./asking.js";
 import { test, expect, capture } from "./fixture.js";
-import { bar, mine as said, openBar, unfold } from "./home.js";
+import { bar, mine as said, mode, openBar, waits } from "./home.js";
 
 test.use({ claude, trace: "off" });
 
@@ -64,7 +64,7 @@ function reasons(entry, width) {
     await expect(card).toContainText("touch " + file);
     await page.locator("main textarea:visible").fill("说明文件不用动，那段改回去");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
-    const waiting = page.locator("[data-waiting]");
+    const waiting = waits(page);
     await expect(waiting).toContainText("说明文件不用动，那段改回去");
     await expect(waiting.getByRole("status")).toHaveText("它在等你批准，请先点那张批准卡片，这句随后送到。点「拒绝」会一起带给它");
     await capture(page, "words-wait");
@@ -233,8 +233,7 @@ function limits(entry, width) {
         const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness }], is_default: true } });
         expect(tier.ok()).toBeTruthy();
         await page.goto(path);
-        if (path === "/") await unfold(page);
-        await page.locator("[data-perm-trigger]:visible").click();
+        await (await mode(page)).click();
         await expect(menu).toBeVisible();
         await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
       };

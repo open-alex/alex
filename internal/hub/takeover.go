@@ -78,12 +78,16 @@ func whyAlone(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 	case len(earlier) > 0 && !h.verifiedOwner(ctx, input.ownerBinding):
 		return say.T("这段对话之前的内容不能交给另一个执行器"), nil
 	}
-	return whyNoNote(ctx, h, sess, h.ownerProfile(input.ownerBinding))
+	knows := input.ownerBinding
+	if knows == "" {
+		knows, _ = whoseTask(ctx, h, input.by, th)
+	}
+	return whyNoNote(ctx, h, sess, sharesProfile(h, knows))
 }
 
 // whyNoNote tells what keeps the steps of a turn from whoever takes it over. It
-// would begin again without them. private is what that one may know of the owner.
-func whyNoNote(ctx context.Context, h *Hub, from domain.Session, private string) (string, error) {
+// would begin again without them. shared tells whether that one may know of the owner.
+func whyNoNote(ctx context.Context, h *Hub, from domain.Session, shared bool) (string, error) {
 	revision, err := h.knowledgeGeneration(ctx)
 	if err != nil {
 		return "", err
@@ -93,7 +97,7 @@ func whyNoNote(ctx context.Context, h *Hub, from domain.Session, private string)
 	} else if forget {
 		return say.T("做的时候有记忆或个人档案被删掉，做过哪些步骤不能再转告别的执行器"), nil
 	}
-	known, err := knownSessions(ctx, h, handoff{thread: domain.Thread{ID: from.ThreadID}, private: private})
+	known, err := knownSessions(ctx, h, handoff{thread: domain.Thread{ID: from.ThreadID}, shared: shared})
 	if err != nil || known[from.ID] {
 		return "", err
 	}
@@ -101,11 +105,11 @@ func whyNoNote(ctx context.Context, h *Hub, from domain.Session, private string)
 }
 
 // needsNote is the same check at the moment the turn goes out to that one.
-func needsNote(ctx context.Context, h *Hub, req SendRequest, prior *domain.Session, private string) error {
+func needsNote(ctx context.Context, h *Hub, req SendRequest, prior *domain.Session, shared bool) error {
 	if req.taken == nil || prior == nil {
 		return nil
 	}
-	why, err := whyNoNote(ctx, h, *prior, private)
+	why, err := whyNoNote(ctx, h, *prior, shared)
 	if err == nil && why != "" {
 		err = refusal(why)
 	}

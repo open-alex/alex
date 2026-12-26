@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { asks } from "./tools.js";
+import { folders, mode, openBar, worksIn } from "./home.js";
 
 // Edits files where it was started, the way Claude does, and writes down what it was told.
 const claude = `#!/bin/sh
@@ -78,7 +79,7 @@ const expect = soon.configure({ timeout: 20_000 });
 const button = (where, name) => where.getByRole("button", { name, exact: true });
 const inCopy = (page) => page.locator("[data-copy-notice]");
 const cameBack = (page) => page.locator("[data-system-notice]");
-const place = (page) => page.locator("[data-workdir-trigger]:visible");
+const waits = (page) => page.locator("[data-owner-card] [data-progress-card]").filter({ hasText: "改动在副本里，还没放回你的目录" });
 const panelOf = (page) => page.locator("[data-diff-tab-panel]");
 const lost = (page) => panelOf(page).getByText(/^会从你的目录里删掉这 \d+ 个：/).locator("..");
 const guard = async (api, cwd) => {
@@ -96,7 +97,7 @@ async function open(page, thread) {
   await expect(page.getByText("做完了").first()).toBeVisible();
 }
 const pick = async (page, path) => {
-  await place(page).click();
+  await folders(page);
   const box = page.getByLabel("自定义 Workdir 路径");
   await box.fill(path);
   await box.press("Enter");
@@ -122,7 +123,7 @@ for (const width of [390, 1440])
     await open(page, thread_id);
     await expect(inCopy(page)).toContainText("改在一份副本里，还没放回你的目录");
     await expect(inCopy(page)).toContainText("1 个文件 · 你的目录 " + repo.path);
-    await expect(place(page)).toHaveText("todo-cli 的副本");
+    await worksIn(page, "todo-cli 的副本");
     await noScroll(page);
     await capture(page, "in-copy-" + width);
     expect(await repo.read("package.json")).toBe(text("0.3.0"));
@@ -141,8 +142,7 @@ for (const width of [390, 1440])
     await leaves(api, other);
     await expect(cameBack(page).last()).toContainText("放回去了 1 个文件", { timeout: 40_000 });
     await expect(inCopy(page)).toHaveCount(0);
-    await expect(place(page)).toHaveText("…/work/todo-cli");
-    await expect(place(page)).toHaveAttribute("title", "当前工作目录: " + repo.path);
+    await worksIn(page, "todo-cli", repo.path);
     await capture(page, "back-" + width);
     expect(await repo.read("package.json")).toBe(text("0.4.0"));
     expect(repo.git("status", "--porcelain").split("\n").map((l) => l.trim())).toEqual(["M list.js", "M package.json"]);
@@ -207,8 +207,7 @@ for (const width of [390, 1440])
     await expect.poll(() => repo.copies()).toBe(1);
     await page.reload();
     await expect(page.getByText("做完了").first()).toBeVisible();
-    await expect(place(page)).toHaveText("…/work/todo-cli");
-    await expect(place(page)).toHaveAttribute("title", "当前工作目录: " + repo.path);
+    await worksIn(page, "todo-cli", repo.path);
     await expect(inCopy(page)).toHaveCount(0);
     await expect(cameBack(page).last()).toHaveText("副本丢掉了，里面没放回去的改动也一起没了");
     expect(await repo.read("package.json")).toBe(text("1.0.0"));
@@ -260,11 +259,60 @@ test("390px 说一声放回去：它答完就到你的目录，写明放了几�
   await api("chat/send", { prompt: asks("放回去吧", "put_back"), harness: "fake", thread_id });
   await expect(cameBack(page).last()).toContainText("放回去了 1 个文件");
   await expect(inCopy(page)).toHaveCount(0);
-  await expect(place(page)).toHaveText("…/work/todo-cli");
+  await worksIn(page, "todo-cli", repo.path);
   expect(await repo.read("package.json")).toBe(text("0.4.0"));
   expect(await repo.read("list.js")).toBe(half);
   await noScroll(page);
   await capture(page, "back-on-his-word-390");
+});
+
+// Two things about one directory at the same time. He never opens the second one, and on the
+// first page it has to say that its changes are not where he looks for them.
+for (const width of [390, 1440])
+  test(width + "px 改在副本里的那件列进首页的「等你」，写明是哪个文件：先放着就收走，再改了又列出来，在那里就能放回去", async ({ page, api, repo }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const row = waits(page);
+    const other = await guard(api, repo.path);
+    const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
+    await expect.poll(async () => (await api("progress")).owner.map((i) => i.phase)).toContain("copy");
+    await page.goto("/");
+    await openBar(page);
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("改动在副本里，还没放回你的目录（package.json）。要的话说一声「放回去」。");
+    await noScroll(page);
+    await capture(page, "waits-for-him-" + width);
+
+    await button(row, "先放着").click();
+    await expect(row).toHaveCount(0);
+    expect(await repo.read("package.json")).toBe(text("0.3.0"));
+    await api("chat/send", { prompt: "再写一份说明", harness: "cc", thread_id });
+    await expect.poll(async () => (await api("progress")).owner.find((i) => i.phase === "copy")?.detail ?? "").toContain("说明.md");
+    await page.goto("/");
+    await openBar(page);
+    await expect(row).toContainText("说明.md");
+    await expect(row).toContainText("package.json");
+
+    await leaves(api, other);
+    await button(row, "放回去").click();
+    await expect(page.getByText(/^放回去了 2 个文件/)).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await capture(page, "put-back-from-the-list-" + width);
+    expect(await repo.read("package.json")).toBe(text("0.4.0"));
+    expect(await repo.read("说明.md")).toBe("用法\n");
+    expect(await repo.read("list.js")).toBe(half);
+  });
+
+test("他那边也改了同一处的，在「等你」里不直接放，请他打开对话先看", async ({ page, api, repo }) => {
+  await guard(api, repo.path);
+  await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
+  await expect.poll(async () => (await api("progress")).owner.map((i) => i.phase)).toContain("copy");
+  await repo.write("package.json", text("1.0.0"));
+  await page.goto("/");
+  const row = waits(page);
+  await button(row, "放回去").click();
+  await expect(page.getByRole("alert")).toContainText("这次要先看过再放：打开这条对话");
+  await expect(button(row, "放回去")).toBeEnabled();
+  expect(await repo.read("package.json")).toBe(text("1.0.0"));
 });
 
 test("你的目录里已经删掉的文件，让这条对话处理以后再放：确认时写明会重新放一个", async ({ page, api, repo }) => {
@@ -335,7 +383,7 @@ for (const width of [390, 1440])
     });
     await expect.poll(async () => (await api("threads/" + thread_id)).session.Status).toBe("completed");
     await open(page, thread_id);
-    await expect(place(page)).toHaveText("todo-cli 的副本");
+    await worksIn(page, "todo-cli 的副本");
     await expect(page.getByText("代码改动", { exact: true })).toBeVisible();
     await page.waitForTimeout(1000);
     expect(await page.evaluate(() => window.noticed), "一帧都没出现过").toBe(0);
@@ -361,7 +409,7 @@ for (const width of [390, 1440])
     await leaves(api, other);
     await repo.write("package.json", text("0.4.0"));
     await page.reload();
-    await expect(place(page), "还在副本里做，页脚写着").toHaveText("todo-cli 的副本");
+    await worksIn(page, "todo-cli 的副本"); // 还在副本里做，页脚写着
     await page.getByText("代码改动", { exact: true }).click();
     await expect(panelOf(page)).toContainText("没有要放回去的改动");
     await expect(inCopy(page)).toHaveCount(0);
@@ -383,8 +431,8 @@ for (const width of [390, 1440])
   test(width + "px 勾上「在副本里改」，目录里没有别人也不直接改", async ({ page, repo, told }) => {
     await page.setViewportSize({ width, height: 900 });
     await withClaude(page);
-    await place(page).click();
-    const path = page.getByLabel("自定义 Workdir 路径"), box = page.getByLabel("在副本里改，看过再放回这个目录");
+    await folders(page);
+    const path = page.getByLabel("自定义 Workdir 路径"), box = page.getByRole("checkbox", { name: "在副本里改，看过再放回这个目录" });
     await box.check();
     await capture(page, "choose-copy-" + width);
     await path.fill(repo.path);
@@ -410,7 +458,7 @@ for (const width of [390, 1440])
     await expect(answers).toHaveCount(2);
     expect((await told()).places.at(-1)).toBe(repo.path);
     await expect(inCopy(page)).toHaveCount(0);
-    await place(page).click();
+    await folders(page);
     await box.check();
     await page.keyboard.press("Escape");
     await say(page, "清掉列表");
@@ -438,8 +486,8 @@ test("第一轮还没做完，页面就写明是在副本里改；改了几百�
     await route.fulfill({ json: { isolated: false, files: [], diff: "" } });
   }, { times: 1 });
   await withClaude(page);
-  await place(page).click();
-  await page.getByLabel("在副本里改，看过再放回这个目录").check();
+  await folders(page);
+  await page.getByRole("checkbox", { name: "在副本里改，看过再放回这个目录" }).check();
   await page.keyboard.press("Escape");
   await pick(page, repo.path);
   const late = page.waitForResponse(/worktree\/diff/);
@@ -539,7 +587,7 @@ for (const width of [390, 1440])
     await expect(answers).toHaveCount(2);
     await expect(inCopy(page)).toContainText("改在一份副本里，还没放回你的目录");
     expect((await told()).places.at(-1)).toBe(copy);
-    await page.locator("[data-perm-trigger]").click();
+    await (await mode(page)).click();
     await page.locator('[data-perm-option="default"]').click();
     await say(page, "再写一份说明");
     await expect(answers).toHaveCount(3);
@@ -590,8 +638,8 @@ test("目录不是 Git 仓库还勾了「在副本里改」：不发出去，写
   await mkdir(plain, { recursive: true });
   await writeFile(join(plain, "package.json"), text("0.3.0"));
   await withClaude(page);
-  await place(page).click();
-  const box = page.getByLabel("在副本里改，看过再放回这个目录");
+  await folders(page);
+  const box = page.getByRole("checkbox", { name: "在副本里改，看过再放回这个目录" });
   await box.check();
   await page.getByLabel("自定义 Workdir 路径").fill(plain);
   await page.getByLabel("自定义 Workdir 路径").press("Enter");
@@ -603,7 +651,7 @@ test("目录不是 Git 仓库还勾了「在副本里改」：不发出去，写
   await expect(told()).rejects.toThrow("ENOENT"); // nothing was started
   await expect(page.locator("main textarea:visible")).toHaveValue("版本号改到 0.4.0"); // still there to send
 
-  await place(page).click();
+  await folders(page);
   await box.uncheck();
   await page.keyboard.press("Escape");
   await button(page, "发送消息").click();
@@ -728,11 +776,11 @@ for (const width of [390, 1440])
     const { thread_id } = await api("chat/send", { prompt: "写一份说明", harness: "cc" });
     await open(page, thread_id);
     const { all, places: [cwd] } = await told();
-    await expect(place(page)).toHaveText("未绑定目录");
+    await worksIn(page, "未绑定目录");
     expect(all).toContain(`用户没有指定目录。当前目录 ${cwd} 只归这条对话用，做出来的文件放在这里。告诉用户文件在哪时写完整路径。`);
     expect(await readFile(join(cwd, "说明.md"), "utf8")).toBe("用法\n");
     expect(cwd.startsWith(hubHome)).toBe(true);
-    await place(page).click(); // all of it can be read there
+    await folders(page); // all of it can be read there
     const whole = page.locator("[data-workdir-popover] [data-work-dir]");
     await expect(whole).toHaveText("这条对话的文件放在：" + cwd);
     expect(await whole.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

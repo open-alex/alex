@@ -1,0 +1,331 @@
+import { t } from "@lingui/core/macro";
+import { useQuery } from "@tanstack/react-query";
+import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { Link, useLocation } from "wouter";
+import { api, type MessageInfo, type RouteRecord, type ToolRunSummary } from "@/api/client";
+import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
+import { Answer } from "@/components/chat/Answer";
+import { BrokenOff } from "@/components/chat/BrokenOff";
+import { extractDeltaBlock, harnessShortFromSender, placeLooseRuns, sanitizeDisplayText } from "@/components/chat/chatUtils";
+import { TurnOf } from "@/components/chat/DeviceFile";
+import { HandoverCard } from "@/components/chat/HandoverCard";
+import { isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
+import { Matter } from "@/components/chat/Matter";
+import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
+import { isModelRefused, ModelRefused } from "@/components/chat/ModelRefused";
+import { scrollToMessage } from "@/components/chat/scrollToMessage";
+import { useAtWork } from "@/components/chat/useAtWork";
+import type { useChatStream } from "@/components/chat/useChatStream";
+import { Copy, SaidBubble, Tool } from "@/components/home/Bubble";
+import { Failed } from "@/components/home/Failed";
+import { Line } from "@/components/home/Line";
+import { MoveMenu } from "@/components/home/MoveMenu";
+import { Needs } from "@/components/home/Need";
+import { Reply, Trig, useStepsOpen } from "@/components/home/Reply";
+import { Run } from "@/components/home/Run";
+import { From, hourOf, Kept } from "@/components/home/SaidRow";
+import { Day, Stream } from "@/components/home/Stream";
+import { usePlace } from "@/components/home/usePlace";
+import { useTimeline } from "@/components/home/useTimeline";
+import { hasWords, Words } from "@/components/home/Words";
+import { MeetPanel } from "@/components/Meet";
+import { harnessDisplayName, workingHarnesses } from "@/components/models/modelUtils";
+import type { Quoted } from "@/lib/choice";
+import { routedBy } from "@/lib/routes";
+
+export interface TalkHandle {
+  /** 他刚说了一句，不管正翻到哪儿，都回到最下面。 */
+  toEnd: () => void;
+}
+
+type ThreadDetail = Awaited<ReturnType<typeof api.threadDetail>>;
+
+interface Props {
+  detail: ThreadDetail;
+  readAt: number;
+  /** 从搜索或首页点过来，要找的那一句，和它里面搜的字。 */
+  reply: string;
+  /** 不是找到的，是往前翻到的。 */
+  older?: boolean;
+  words: string[];
+  live: ReturnType<typeof useChatStream>;
+  runs: ToolRunSummary[];
+  stopNote?: string;
+  canStop: boolean;
+  notices?: ReactNode;
+  handle: Ref<TalkHandle>;
+  onStop: () => void;
+  /** 停下重来，不能停的时候没有。 */
+  onAgain?: () => void;
+  onGoOn?: () => void;
+  onNew: () => void;
+  /** 一句话放回输入框。 */
+  onFill: (words: Pick<MessageInfo, "Content" | "Attachments">) => void;
+  /** 停下的那一轮问的几句，都放回输入框。 */
+  onPutBack: (stopped: MessageInfo) => void;
+  onTake: (harness?: string) => void;
+  onQuote: (it: Quoted) => void;
+  onOpenDiff: (path?: string) => void;
+  onError: (e: Error) => void;
+  /** 排在最后的：正在交出去的话、在终端里的那张卡。 */
+  children: ReactNode;
+}
+
+/** Before 2026-12-23 only the words told, and they were always Chinese. */
+const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
+  (m.SenderID === "hub-interrupted" || (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content)));
+
+/** 点开的一条对话，从早到晚。说过的话、回答、步骤和卡片，和首页是同一套。 */
+export function Talk({ detail, readAt, reply, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onNew, onFill, onPutBack, onTake, onQuote, onOpenDiff, onError, children }: Props) {
+  const [, navigate] = useLocation();
+  const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
+  const { thread, session: sess, older_messages: older, newer_messages: past } = detail;
+  const id = thread.ID, msgs = useMemo(() => detail.messages ?? [], [detail.messages]);
+  const found = turned ? "" : reply;
+  const place = usePlace(() => {}, useRef({ follow: !reply, places: [] }).current);
+  const { pane, toEnd, toLine, look } = place;
+  useImperativeHandle(handle, () => ({ toEnd: () => toEnd(true) }));
+
+  const { byMessage, loose } = useMemo(() => {
+    const byMessage = new Map<string, ToolRunSummary[]>();
+    for (const run of runs) if (run.message_id) byMessage.set(run.message_id, [...(byMessage.get(run.message_id) ?? []), run]);
+    return { byMessage, loose: placeLooseRuns(runs.filter((r) => !r.message_id), msgs, older) };
+  }, [runs, msgs, older]);
+
+  // The page stops before the latest message, so what is going on now has no place at its end.
+  const waiting = past ? [] : (detail.followups ?? []);
+  const asked = (detail.approvals ?? []).filter((a) => a.Status === "pending");
+  const where = detail.where, held = where && where.state !== "running" ? where.text : "";
+  const running = sess?.Status === "running" || thread.Status === "running";
+  const atWork = running || !!held || sess?.Status === "waiting_approval";
+  // 要停还没停下。转到终端的、交接里的，自己那张卡上写着。
+  const stuck = !!stopNote && sess?.Status !== "detached_external" && !detail.handover;
+  // What the owner says, and what it says to that, can come in between while a step still runs.
+  const going = (steps: ToolRunSummary[]) => atWork && steps.some((r) => isRunningStatus(r.status));
+  const orphan = sess?.Status === "outcome_unknown" || thread.Status === "outcome_unknown";
+  const lastBreak = orphan ? msgs.filter(tellsOfBreak).at(-1) : undefined;
+  const nodeName = (node: string) => nodes.find((n) => n.ID === node)?.Name ?? node;
+
+  // 找到的那一句放到眼前。
+  const there = !!reply && msgs.some((m) => m.ID === reply);
+  useLayoutEffect(() => {
+    if (!there) return;
+    const land = () => {
+      scrollToMessage(pane.current!, toLine(reply, "middle")!, words);
+      look();
+    };
+    land();
+    // 长的话、长的代码画出来以后才收起，位置跟着变，头几帧再对一次。
+    let frames = 3, next = requestAnimationFrame(function again() {
+      land();
+      if (--frames) next = requestAnimationFrame(again);
+    });
+    return () => cancelAnimationFrame(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [there, reply, words]);
+
+  const [yesInSight, setYesInSight] = useState(true);
+  const firstAsked = past ? undefined : asked[0]?.ID;
+  useEffect(() => {
+    const yes = pane.current?.querySelector("[data-approval-card] .btn.primary");
+    if (!firstAsked || !yes) return setYesInSight(true);
+    const seen = new IntersectionObserver((all) => setYesInSight(all.at(-1)!.isIntersecting), { root: pane.current, threshold: 0.9 });
+    seen.observe(yes);
+    return () => seen.disconnect();
+  }, [firstAsked, pane]);
+  const need = asked.length > 0 && (past || !yesInSight) ? t`有 ${asked.length} 件等你批准` : "";
+
+  /** 从哪儿说的、引用了哪句，只有时间线上记着，早的就不写。 */
+  const lines = useTimeline().rows;
+  const lineOf = useMemo(() => new Map(lines.filter((r) => r.kind === "said" && r.thread.id === id).map((r) => [r.id, r])), [lines, id]);
+  const quotedFrom = (it: { id: string; thread: { id: string } }) => (toLine(it.id, "middle", true) ? undefined : navigate(`/c/${it.thread.id}?reply=${encodeURIComponent(it.id)}`));
+
+  let who = "", turn = "";
+  const row = (m: MessageInfo, i: number) => {
+    const at = hourOf(m.CreatedAt), hit = m.ID === found;
+    if (m.Recalled) return <Line icon="undo"><span>{t`该飞书消息已撤回 · 正文已隐藏`}</span></Line>;
+
+    if (m.SenderType === "user") {
+      turn = m.ID;
+      const { clean } = extractDeltaBlock(m.Content), line = lineOf.get(m.ID), quote = line?.quote, route = detail.routes?.[m.ID];
+      const from = line?.from ?? (m.SenderID === "feishu" ? { entry: "feishu" as const } : undefined);
+      return (
+        <SaidBubble text={m.Content} files={m.Attachments} at={at} found={hit}
+          quote={quote && { who: quote.kind === "said" ? t`你说的` : quote.thread.title, text: quote.text }} onQuote={quote && (() => quotedFrom(quote))}
+          tools={clean && (
+            <>
+              <Tool icon="reply" label={t`引用这句`} onClick={() => onQuote({ id: m.ID, who: t`你说的`, text: clean.slice(0, 80), thread: { id, title: thread.Title } })} />
+              <Tool icon="edit" label={t`改了重发`} onClick={() => onFill(m)} />
+              <Copy text={clean} label={t`复制这句话`} />
+            </>
+          )}>
+          <div className="hm-go">
+            {from && <From from={from} />}
+            <time dateTime={m.CreatedAt}>{at}</time>
+            {route && <Went route={route} thread={id} onMoved={(to) => navigate(`/c/${to}`)} />}
+          </div>
+        </SaidBubble>
+      );
+    }
+
+    if (m.SenderType === "system") {
+      if (m === lastBreak) return brokenOff(m);
+      if (m.SenderID === "hub-compacted") return <Line icon="collapseAll" data-summed-up=""><span>{m.Content}</span></Line>; // by the executor, to go on with less
+      if (tellsOfBreak(m)) return <Line icon="stop" data-historical-interrupt=""><span>{t`上一轮没做完就断了`}</span></Line>;
+      const news = m.SenderID === "hub-news";
+      if (news || m.SenderID === "hub-receipt")
+        // What Alex did because the owner asked for it in this turn, and what it came to say by itself.
+        return (
+          <Reply at={at} copy={m.Content} over={<div className="companion-msg-overline hm-over"><Trig news={news} />{news && <time dateTime={m.CreatedAt} className="hm-sub">{at}</time>}</div>}>
+            <div className="md hm-c"><MarkdownMessage evidence={!news} content={m.Content} /></div>
+          </Reply>
+        );
+      if (isModelRefused(m.Content)) {
+        const mine = sess?.ID === m.SessionID;
+        return (
+          <ModelRefused harness={harnessShortFromSender(m.SenderID, sess?.Harness)} model={mine ? (sess?.Model ?? "") : undefined} content={m.Content}
+            others={workingHarnesses(nodes).filter((h) => h !== sess?.Harness)}
+            onTake={mine && m === msgs.at(-1) ? (harness) => {
+              onTake(harness);
+              onPutBack(m);
+            } : undefined} />
+        );
+      }
+      const stop = detail.stops?.[m.ID];
+      if (stop)
+        return (
+          <Failed data-stopped="" title={t`没做完：${stop.why}`} next={stop.next && `${stop.next}。`} raw={stop.open ? undefined : stop.detail} muted={!stop.next}
+            acts={stop.next && <button type="button" className="btn sm" onClick={() => onPutBack(m)}>{t`放回输入框`}</button>}>
+            {stop.open && <p>{stop.detail}</p>}
+          </Failed>
+        );
+      // What came of a change links to its goal. Other notices may quote raw output.
+      return <Line long icon="spec" data-system-notice=""><div>{m.SenderID === "hub-result" ? <MarkdownMessage evidence content={m.Content} /> : sanitizeDisplayText(m.Content)}</div></Line>;
+    }
+
+    const harness = harnessShortFromSender(m.SenderID, sess?.Harness), changed = harness !== who;
+    who = harness;
+    // 过程摊没摊开按他那句记着。中途又回了几段的，只有第一段接着用。
+    const upon = turn;
+    turn = "";
+    const steps = byMessage.get(m.ID) ?? [], next = msgs[i + 1];
+    return (
+      <Answer id={m.ID} turn={upon || undefined} at={at} text={m.Content} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} last={!next || next.SenderType === "user"} session={m.SessionID}
+        over={changed && (
+          <div className="companion-msg-overline hm-over"><span className="hm-trig"><ExecutorLogo executor={harness} size="xs" variant="glyph" /><span data-turn-executor>{HARNESS_DISPLAY[harness]?.label || m.SenderID || m.SenderType}</span></span></div>
+        )}
+        onQuote={m.Content ? () => onQuote({ id: m.ID, who: thread.Title, text: m.Content.replace(/\s+/g, " ").slice(0, 80), thread: { id, title: thread.Title } }) : undefined}
+        onOpenDiff={onOpenDiff} />
+    );
+  };
+  const brokenOff = (told?: MessageInfo) => (
+    <BrokenOff told={told} wrote={!!msgs.filter((m) => m.SenderType !== "system").at(-1)?.Unfinished} onGoOn={onGoOn} onNew={onNew} />
+  );
+
+  // When a direct status reply already contains the current checklist, the card
+  // stays folded. It opens as soon as a result changes.
+  const coverage = detail.coverage, final = msgs.at(-1);
+  const repeated = !!coverage && final?.SenderType === "assistant" && final.Content.endsWith(coverage.slice(coverage.indexOf("\n\n")));
+
+  return (
+    <Stream place={place} notices={notices} data-talk={id}
+      jump={need ? { on: true, name: need, caption: need, lit: true, mark: "approval", go: () => {
+        if (past) navigate(`/c/${id}`);
+        else pane.current?.querySelector("[data-approval-card]")?.scrollIntoView({ behavior: "smooth", block: "end" });
+      } } : undefined}>
+      {detail.came_from && (
+        <div className="companion-vrow"><Line icon="branch"><Link href={"/c/" + detail.came_from.id} data-came-from className="companion-msg-system-link">{t`从「${detail.came_from.title}」开出来的`}</Link></Line></div>
+      )}
+      {older && msgs[0] && (
+        <div className="companion-stream-pager" data-state="end">
+          <div className="companion-stream-pager-rail"><button type="button" data-older className="companion-stream-pager-pill" onClick={() => navigate(`/c/${id}?reply=${encodeURIComponent(msgs[0]!.ID)}`, { state: { older: true } })}>{t`再往前看`}</button></div>
+        </div>
+      )}
+      {msgs.map((m, i) => {
+        // Whoever took a turn over was asked the same once more.
+        if (m.SenderID === "handoff") return null;
+        const before = loose.before.get(m.ID);
+        return (
+          <Fragment key={m.ID}>
+            <Day at={m.CreatedAt} before={msgs[i - 1]?.CreatedAt} />
+            {before && <div data-line={"before " + m.ID} className="companion-vrow"><Answer id={"before " + m.ID} text="" steps={before} active={going(before)} session={m.SessionID} onOpenDiff={onOpenDiff} /></div>}
+            <div id={"reply-" + m.ID} data-line={m.ID} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
+              {m.ID === found && <span className="hm-found">{t`找到的这条`}</span>}
+              {row(m, i)}
+            </div>
+          </Fragment>
+        );
+      })}
+
+      {orphan && !past && !lastBreak && <div className="companion-vrow">{brokenOff()}</div>}
+      {past && (
+        <div className="companion-stream-pager" data-state="end">
+          <div className="companion-stream-pager-rail"><button type="button" className="companion-stream-pager-pill" onClick={() => navigate("/c/" + id)}>{t`后面还有更新的消息，返回最新对话`}</button></div>
+        </div>
+      )}
+      {!past && (atWork || live.liveDraft || loose.tail.length > 0 || stuck) && (
+        <div data-line="doing" data-writing="" data-live-activity className="companion-vrow hm-run">
+          <Doing turn={turn || "doing " + id} session={sess?.ID ?? ""} harness={sess?.Harness ?? ""} since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt ?? thread.UpdatedAt}
+            steps={loose.tail} live={live} atWork={atWork} held={held} asking={asked.length > 0} stopNote={stopNote} onStop={canStop ? onStop : undefined} onAgain={onAgain} onOpenDiff={onOpenDiff} />
+        </div>
+      )}
+      {!past && detail.handover && (
+        <div data-line="handover" className="companion-vrow"><HandoverCard key={"handover-" + id} id={id} list={detail.handover} repeated={repeated} stopping={!!stopNote} onStop={onStop} onError={onError} /></div>
+      )}
+      {!past && <MeetPanel thread={id} onDraft={() => toLine("meet", 12)} />}
+      {!past && <Matter key={id} id={thread.MissionID} thread={id} />}
+      {!past && <div data-line="asks" className="companion-vrow hm-asks"><Needs key={"approvals " + id} approvals={asked} readAt={readAt} nodeName={nodeName} raw /></div>}
+      {waiting.map((w) => (
+        <div key={w.id} data-line={w.id} className="companion-vrow">
+          <SaidBubble text={w.text} files={w.attachments} pending={w.status === "unsent" ? "rejected" : "queued_offline"}>
+            <Kept id={w.id} at={w.status} note={w.note} onDropped={() => onFill({ Content: w.text, Attachments: w.attachments })} />
+          </SaidBubble>
+        </div>
+      ))}
+      {children}
+    </Stream>
+  );
+}
+
+/** 首页或飞书说的话由 Alex 放进了这条对话。分类器放的、他点过的一直写着，按规则放的不说；都能从这里挪走。 */
+function Went({ route, thread, onMoved }: { route: RouteRecord; thread: string; onMoved: (to: string) => void }) {
+  if (route.moved_to) return <Link href={`/c/${route.moved_to}`} className="hm-to">{t`已改到另一条对话`}</Link>;
+  // 反问时你点过的，就是你定的。
+  const by = route.picked ? "owner" : route.by, guessed = by !== "rule" && by !== "owner";
+  return (
+    <>
+      {guessed ? <span className="hm-dot" title={routedBy(by)}>{t`Alex 放在这里`}</span> : route.picked && <span className="hm-dot">{routedBy(by)}</span>}
+      <MoveMenu route={route} threadId={thread} name={t`改到别的对话`} onMoved={onMoved} />
+    </>
+  );
+}
+
+/** 正在跑的这一轮：写到哪儿了，在做什么，能停下。 */
+function Doing({ turn, session, harness, since, steps, live, atWork, held, asking, stopNote, onStop, onAgain, onOpenDiff }: {
+  turn: string;
+  session: string;
+  harness: string;
+  since: string;
+  steps: ToolRunSummary[];
+  live: Props["live"];
+  atWork: boolean;
+  held: string;
+  asking: boolean;
+  stopNote?: string;
+  onStop?: () => void;
+  onAgain?: () => void;
+  onOpenDiff: (path?: string) => void;
+}) {
+  const { liveDraft, activity } = live;
+  const [open, setOpen] = useStepsOpen(turn, "some");
+  const { doing, took, still } = useAtWork({ since, steps, answer: liveDraft, activity });
+  const whole = { text: liveDraft, tool_runs: steps, session_id: session };
+  return (
+    <TurnOf value={session}>
+      {hasWords(whole) && <Reply><Words whole={whole} live={atWork} /></Reply>}
+      <Run title={harness && harnessDisplayName(harness)} runs={steps} atWork={atWork} held={held} waits={asking} stopNote={stopNote} doing={doing} took={took} since={since} open={open} last onOpen={setOpen}
+        onStop={onStop} onOpenDiff={onOpenDiff} more={still && onAgain && <button type="button" className="btn xs ghost" onClick={onAgain}>{t`停下重试`}</button>} />
+    </TurnOf>
+  );
+}
+

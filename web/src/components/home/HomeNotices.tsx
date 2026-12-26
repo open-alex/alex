@@ -35,7 +35,7 @@ function useBack(lost: boolean) {
   return back && !lost;
 }
 
-function Banner({ icon, title, sub, acts, ...rest }: { icon: ReactNode; title: ReactNode; sub?: ReactNode; acts?: ReactNode; role?: string }) {
+export function Banner({ icon, title, sub, acts, ...rest }: { icon: ReactNode; title: ReactNode; sub?: ReactNode; acts?: ReactNode; role?: string }) {
   return (
     <div className="companion-reconnect-banner" {...rest}>
       <span className="companion-reconnect-banner-left">{icon}<span>{title}{sub && <span className="hm-sub">{sub}</span>}</span></span>
@@ -71,7 +71,7 @@ export function useHomeNotices() {
 
   const all = [
     lost && (
-      <Banner key="lost" icon={<Spin />} title={<b data-connection-lost role="status">{cutWords(status.dataUpdatedAt)}</b>} sub={t`正在做的不会停。话可以先写，连上就发。`}
+      <Banner key="lost" icon={<Spin />} title={<b data-connection-lost role="status">{cutWords(status.dataUpdatedAt)}</b>} sub={t`正在做的不会停。话可以先写，连上再发。`}
         acts={<button type="button" className="btn xs" onClick={() => {
           reconnectIfCut();
           void status.refetch();

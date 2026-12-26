@@ -887,6 +887,8 @@ export interface ProgressItem {
   recheck?: string;
   /** They are being checked, and that can be stopped. */
   checking?: boolean;
+  /** The session with a copy whose changes are not in his directory. With phase "copy" that is all it waits for. */
+  copy?: string;
   /** Whether Feishu has it too. Only for what waits for the owner, and only with Feishu set up. */
   notice?: { text: string; at?: string; failed?: boolean };
   /** A question from a group that is up to the owner. */

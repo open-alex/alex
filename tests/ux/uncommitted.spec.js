@@ -3,6 +3,7 @@ import { commitLine, small } from "./small.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { folders } from "./home.js";
 
 // A real device with a real checkout, and a stand-in for the claude program: it
 // does what the test wrote down for the next turn. What was changed, whether it
@@ -105,7 +106,7 @@ const half = (n) => calc(n) + "\n// 本人写到一半\n";
 async function putsBack(page, repo, plan) {
   await host(page, repo);
   await writeFile(join(repo.path, "calc.go"), half(0));
-  await page.locator("[data-workdir-trigger]:visible").click();
+  await folders(page);
   await page.getByLabel("在副本里改，看过再放回这个目录").check();
   const path = page.getByLabel("自定义 Workdir 路径");
   await path.fill(repo.path);
@@ -209,7 +210,9 @@ test.describe("从域名", () => {
     await expect(card).toContainText('看不清项目目录里有哪些改动，原因是「open("secret"): Permission denied」', { timeout: 120_000 });
     await bothWidths(page, "blind", card, () => expect(card).toContainText("处理好以后会自动接着看，在那之前不检查，也不提交。"));
     await page.reload();
-    await expect(page.getByText("看不清项目目录里有哪些改动")).toHaveCount(3); // in the list, on the card, and once in the conversation
+    const told = page.getByText("看不清项目目录里有哪些改动");
+    await expect(told.and(page.locator(":not(.rb *)"))).toHaveCount(3); // in the list, on the card, and once in the conversation
+    await expect(told.and(page.locator(".rb *"))).toHaveCount(1); // and in the column of what waits for him
     expect(repo.head()).toBe(before);
 
     await writeFile(join(repo.path, "notes.md"), "本人写到一半\n"); // nobody can tell afterwards whose it is

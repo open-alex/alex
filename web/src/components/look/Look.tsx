@@ -72,8 +72,8 @@ export function Stage({ bar, children }: { bar?: ReactNode; children?: ReactNode
     <div className="stage">
       <div data-stage-scope="companion@home" data-stage-active="true">
         <div className="grp" data-multi="false" data-flat-panes={phone ? undefined : "true"}>
-          {phone ? <div className="pane-slot"><div className="pane-slot">{pane}</div></div>
-            : <div className="grp-stage"><div className="grp-panes"><div className="pane-host" style={{ "--p-l": "0px", "--p-t": "0px", "--p-w": "100%", "--p-h": "100%" } as CSSProperties}>{pane}</div></div></div>}
+          {/* 手机和桌面一样三层，转屏时这一页不重画，写到一半的光标还在。 */}
+          <div className={phone ? "pane-slot" : "grp-stage"}><div className={phone ? "pane-slot" : "grp-panes"}><div className={phone ? "pane-slot" : "pane-host"} style={{ "--p-l": "0px", "--p-t": "0px", "--p-w": "100%", "--p-h": "100%" } as CSSProperties}>{pane}</div></div></div>
         </div>
       </div>
     </div>

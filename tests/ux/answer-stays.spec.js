@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { copies } from "./home.js";
 
 // Writes like the real one: a few words at a time. What comes after the text is
 // named in the sentence it was given.
@@ -45,6 +46,9 @@ const say = async (page, text) => {
   await box(page).fill(text);
   await button(page, "发送消息").click();
 };
+/** 正在做的那一行现在写着什么，多久了写在它后面。 */
+const busy = (page) => page.locator("[data-live-activity-header]");
+const clock = (page) => page.locator("[data-live-activity] .hm-clock");
 const written = (page, words) => expect(page.locator("[data-turn-answer]").last()).toContainText(words, { timeout: 15000 });
 
 // Everything Alex has said in the conversation, looked at in every frame.
@@ -95,7 +99,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await open(page);
       await say(page, "讲一段");
       await written(page, "第40句");
-      await expect(button(page, "复制回复内容")).toBeVisible();
+      await expect(copies(page)).toHaveCount(1);
       await page.waitForTimeout(600);
       expect(shrunk(await frames(page))).toEqual([]);
       await capture(page, "done");
@@ -111,18 +115,20 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await page.setViewportSize({ width, height: 844 });
       await open(page);
       await say(page, "讲一段短的 [SHORT] [BUSY]");
-      const now = page.locator("[data-live-activity-header]");
-      await expect(now).toHaveText(/^模型没有回应，正在重试（第 1 次）· \d+s$/, { timeout: 15000 });
-      await expect(now).toHaveText(/^模型没有回应，正在重试（第 2 次）· \d+s$/, { timeout: 5000 });
+      const now = busy(page);
+      await expect(now).toHaveText("模型没有回应，正在重试（第 1 次）", { timeout: 15000 });
+      await expect(clock(page)).toHaveText(/^0:\d\d$/);
+      await expect(now).toHaveText("模型没有回应，正在重试（第 2 次）", { timeout: 5000 });
+      await expect(clock(page)).toHaveText(/^0:\d\d$/);
       await capture(page, "asked-again");
-      const words = now.locator("span").filter({ hasText: "重试" });
-      expect(await words.evaluate((e) => e.scrollWidth <= e.clientWidth), "一行放得下").toBe(true);
-      await expect(now, "接上了，先想一会儿").toHaveText(/^思考中· \d+s$/, { timeout: 5000 });
+      expect(await now.evaluate((e) => e.scrollWidth <= e.clientWidth), "一行放得下").toBe(true);
+      await expect(now, "接上了，先想一会儿").toHaveText("思考中", { timeout: 5000 });
+      await expect(clock(page)).toHaveText(/^0:\d\d$/);
       await written(page, "第1句");
       await expect(now).toHaveText(/^正在写/);
       await expect(now).toHaveText(/^模型没有回应，正在重试（第 1 次）/, { timeout: 5000 });
       await written(page, "第8句");
-      await expect(button(page, "复制回复内容")).toBeVisible({ timeout: 10000 });
+      await expect(copies(page)).toHaveCount(1, { timeout: 10000 });
       await expect(now).toHaveCount(0);
       await expect(page.locator("[data-system-notice]")).toHaveCount(0);
       expect(shrunk(await frames(page))).toEqual([]);
@@ -166,7 +172,7 @@ test("写到一半又说了一句，写完时不退回说那句话时的半截�
   await say(page, "再讲一段短的 [SHORT]");
   await expect(page.locator("[data-waiting]")).toHaveCount(1);
   await expect(page.locator("[data-turn-answer]")).toHaveCount(2, { timeout: 15000 });
-  await expect(button(page, "复制回复内容")).toHaveCount(2, { timeout: 15000 });
+  await expect(copies(page)).toHaveCount(2, { timeout: 15000 });
   await page.waitForTimeout(600);
   expect(shrunk(await frames(page))).toEqual([]);
 });
@@ -192,7 +198,7 @@ test("额度用完由别家接手，先前的半截收起以后不再冒出来",
   await open(page, [{ harness: "cc" }, { harness: "fake" }]);
   await say(page, "讲一段短的 [SHORT] [LIMIT] [FAKE:STREAM]");
   await expect(page.locator("[data-turn-answer]").last()).toHaveText("检查完成，可以继续。", { timeout: 20000 });
-  await expect(button(page, "复制回复内容")).toBeVisible();
+  await expect(copies(page)).toHaveCount(1);
   await page.waitForTimeout(600);
   const all = await frames(page);
   const next = all.findIndex((f) => f.said.includes("我先检查"));
@@ -207,7 +213,7 @@ test("额度用完由别家接手，先前的半截收起以后不再冒出来",
 test("它当场听到你插的话，先答一句，前后的字都不倒退，在跑的命令也不写成已中断", async ({ page }) => {
   await open(page, [{ harness: "fake" }]);
   await say(page, "看看项目 [FAKE:STREAM]");
-  await expect(page.locator("[data-trace-disclosure]").first()).toContainText("正在执行");
+  await expect(page.locator("[data-trace-disclosure]").first()).toContainText("正在运行");
   await say(page, "顺便看看测试");
   await expect(page.getByText("检查完成，可以继续。")).toBeVisible({ timeout: 15000 });
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
@@ -225,11 +231,12 @@ test("字停住了还没完，末尾一直写着在做什么、多久了，写�
   await open(page);
   await say(page, "讲一段短的 [SHORT] [PAUSE]");
   await written(page, "第8句");
-  const busy = page.locator("[data-live-activity-header]");
-  await expect(busy).toHaveText(/正在写\s*· 2s/, { timeout: 5000 });
-  await expect(busy).toHaveText(/正在写\s*· 3s/, { timeout: 3000 });
+  await expect(busy(page)).toHaveText("正在写");
+  await expect(clock(page)).toHaveText("0:02", { timeout: 5000 });
+  await expect(clock(page)).toHaveText("0:03", { timeout: 3000 });
+  await expect(busy(page)).toHaveText("正在写");
   await capture(page, "still-at-it");
-  await expect(button(page, "复制回复内容")).toBeVisible({ timeout: 10000 });
-  await expect(busy).toHaveCount(0);
+  await expect(copies(page)).toHaveCount(1, { timeout: 10000 });
+  await expect(busy(page)).toHaveCount(0);
   expect(shrunk(await frames(page))).toEqual([]);
 });

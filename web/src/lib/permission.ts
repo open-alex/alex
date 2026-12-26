@@ -24,3 +24,18 @@ export function nameInEffect(mode: PermissionMode, actual?: TierInEffect | null)
 export function tierNote(matrix: HarnessCapabilityMatrix | undefined, mode: PermissionMode) {
   return matrix?.permissions.find((p) => p.canonical === mode);
 }
+
+export function matchHarnessMatrix(
+  capabilities: HarnessCapabilityMatrix[] | undefined,
+  harness?: string,
+): HarnessCapabilityMatrix | undefined {
+  if (!capabilities || capabilities.length === 0 || !harness) return undefined;
+  const low = harness.toLowerCase();
+  return capabilities.find((c) => {
+    const k = c.harness.toLowerCase();
+    if (k === low) return true;
+    if ((low === "claude" || low === "cc") && (k === "claude" || k === "cc")) return true;
+    if ((low === "antigravity" || low === "agy") && (k === "antigravity" || k === "agy")) return true;
+    return false;
+  });
+}

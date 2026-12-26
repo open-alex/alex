@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { reducedMotion } from "@/lib/motion";
-import { left, type Block, type Place } from "./left";
+import type { Block, Place } from "./left";
 
 const NEAR = 100;
 const GLIDE = 320;
@@ -18,27 +18,38 @@ function blockAt(row: Element, from: number): Block | undefined {
     same.set(text, (same.get(text) ?? 0) + 1);
   }
 }
+/** 看得见的从哪儿开始。手机的顶栏浮在上面，它占着的那一截不算。 */
+const clear = (box: HTMLElement) => box.getBoundingClientRect().top + (parseFloat(getComputedStyle(box).scrollPaddingTop) || 0);
+/** 滚到哪儿，这一行就离上沿 space 那么远。 */
+function goalOf(box: HTMLElement, row: HTMLElement, space: number | "middle") {
+  const top = box.getBoundingClientRect().top, under = clear(box) - top;
+  const off = space === "middle" ? Math.max(56, under, (box.clientHeight - row.offsetHeight) / 3) : space + under;
+  return Math.max(0, Math.min(box.scrollTop + row.getBoundingClientRect().top - top - off, box.scrollHeight - box.clientHeight));
+}
 const find = (row: Element, { text, nth }: Block) => [...blocksOf(row)].filter((el) => el.textContent === text)[nth];
 
 /**
  * 正在看的那一段不动：上面接上更早的、下面来了新的、哪一行变高了、正在写的换成了回答，都留在原处。
  * 停在最下面时跟着往下走；往上翻一点就不跟，这时下面还有东西就有按钮，点了或者翻回最下面再跟。
+ * keep 是从哪儿看起，走的时候也记在里面。
  */
-export function usePlace(onTop: () => void) {
+export function usePlace(onTop: () => void, keep: { follow: boolean; places: Place[] }) {
   const pane = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
-  const follow = useRef(left.follow);
+  const follow = useRef(keep.follow);
   const top = useRef(0);
   /** 上次看的时候这一块有多高。 */
   const tall = useRef(0);
   /** 上次看的时候这一块的上沿在屏幕上哪儿。上面多出一条提示把它往下推了，字还留在原处。 */
   const edge = useRef<number>(undefined);
   /** 眼前的几行各在哪儿。第一行没了，就照第二行对。 */
-  const places = useRef(left.places);
+  const places = useRef(keep.places);
   /** 刚点的那个收起按钮：上面的字收走以后，它还在手指底下。 */
   const pinned = useRef<{ at: Element; top: number; until: number }>(undefined);
   /** 正在写的换成了回答，读到的那一段还没画出来，画出来了再对上。 */
   const seek = useRef<{ part: string; block: Block; until: number }>(undefined);
+  /** 带他去的那一行，和它离上沿多远。他自己动之前，上面冒出一条提示、长出一截，它都还在这儿。 */
+  const landed = useRef<{ id: string; space: number }>(undefined);
   /** 正在自己滚过去，这时谁都不能去改滚动位置，也不能收走上面的。 */
   const gliding = useRef(0);
   /** 他来了以后自己翻过、点开过。 */
@@ -47,7 +58,7 @@ export function usePlace(onTop: () => void) {
   const hand = useRef(-Infinity);
   const below = useRef(false);
   const [more, setMore] = useState(false);
-  const [resting, setResting] = useState(left.follow);
+  const [resting, setResting] = useState(keep.follow);
   const [near, setNear] = useState(false);
   const [above, setAbove] = useState(false);
 
@@ -105,14 +116,18 @@ export function usePlace(onTop: () => void) {
     const box = pane.current;
     if (!box || !flow.current) return;
     // 跟着往下滚，会把刚打开的选单一起带出屏幕。这时内容变短、被浏览器收回来的那一点也记下，不当成他在翻。
-    if (gliding.current || box.querySelector(":popover-open:not([role=tooltip])")) return void (top.current = box.scrollTop);
+    if (gliding.current || box.querySelector(":popover-open:not([role=tooltip]), [aria-haspopup][aria-expanded=true]")) return void (top.current = box.scrollTop);
     if (!flow.current.querySelector("[data-line]")) return;
     const from = edge.current ?? box.getBoundingClientRect().top;
     const shift = (el: Element, top: number) => {
       const off = el.getBoundingClientRect().top - from - top;
       if (Math.abs(off) > 0.5) box.scrollTop += off;
     };
-    if (follow.current) box.scrollTop = box.scrollHeight;
+    const led = landed.current && lineOf(flow.current, landed.current.id);
+    if (led) {
+      box.scrollTop = goalOf(box, led, landed.current!.space);
+      follow.current = gap() <= 2;
+    } else if (follow.current) box.scrollTop = box.scrollHeight;
     else if (pinned.current?.at.isConnected && performance.now() < pinned.current.until) shift(pinned.current.at, pinned.current.top - from);
     else {
       const rowOf = ({ id, part }: Pick<Place, "id" | "part">) =>
@@ -122,7 +137,9 @@ export function usePlace(onTop: () => void) {
       const found = row && find(row, late!.block);
       // 正在写的那几行没了，读着的字在它的回答里，先照那一段对。
       const turned = places.current.find((p) => p.block && p.part && !lineOf(flow.current!, p.id) && rowOf(p));
-      const at = turned ?? places.current.find((p) => rowOf(p));
+      const here = places.current.filter((p) => rowOf(p));
+      // 最上面一行只露着后半截，里面又没有哪一段能认的，照下一行对：它收起来、长高了，看着的都不动。
+      const at = turned ?? here.find((p) => p.block || p.top >= 0) ?? here[0];
       if (found) {
         shift(found, late!.block.top);
         seek.current = undefined;
@@ -150,8 +167,8 @@ export function usePlace(onTop: () => void) {
     if (flow.current) seen.observe(flow.current);
     // 一行先收走、换成的回答才到，中间位置会被浏览器收回来。当场跟上，不然下一帧看着像他自己往上翻了。
     const changed = new MutationObserver(() => follow.current && settle());
-    if (flow.current) changed.observe(flow.current, { childList: true, characterData: true, subtree: true });
     // 选单开着的时候没有跟，关上了补一次。
+    if (flow.current) changed.observe(flow.current, { childList: true, characterData: true, subtree: true, attributeFilter: ["aria-expanded"] });
     box?.addEventListener("toggle", settle, true);
     const moved = () => void (hand.current = performance.now());
     const ways = ["wheel", "touchmove", "keydown"];
@@ -162,21 +179,23 @@ export function usePlace(onTop: () => void) {
       box?.removeEventListener("toggle", settle, true);
       for (const way of ways) box?.removeEventListener(way, moved);
       stop();
-      Object.assign(left, { follow: follow.current, places: places.current });
+      Object.assign(keep, { follow: follow.current, places: places.current });
     };
   }, [settle]);
 
   /** 他自己动了。 */
   const mine = () => {
     touched.current = true;
-    pinned.current = seek.current = undefined;
+    pinned.current = seek.current = landed.current = undefined;
     stop();
   };
   /** 是他在翻就是 true。 */
   const onScroll = () => {
     const box = pane.current!;
     // 输入框收起来、上面又多出一条，挤在同一下里：他没动手，位置是被浏览器收回来的，不是他往上翻。
-    if (follow.current && box.clientHeight !== tall.current && performance.now() - hand.current > 500) {
+    // 输入框收起来的头一帧还是原来那么高，看不出这一块变过高，要看它是不是正在动。
+    const squeezed = box.clientHeight !== tall.current || !!box.closest(".companion-talk-stage")?.querySelector(".composer")?.getAnimations().length;
+    if (follow.current && squeezed && performance.now() - hand.current > 500) {
       settle();
       [top.current, tall.current] = [box.scrollTop, box.clientHeight];
       return false;
@@ -188,8 +207,10 @@ export function usePlace(onTop: () => void) {
     if (gliding.current || (by < -1 && rest > 2)) {
       mine();
       follow.current = false;
-    } else if (rest <= 2 || (by > 1 && rest <= 40)) follow.current = true;
-    else if (by > 1 && !follow.current) mine();
+    } else if (rest <= 2 || (by > 1 && rest <= 40)) {
+      if (by > 1) landed.current = undefined;
+      follow.current = true;
+    } else if (by > 1 && !follow.current) mine();
     look();
     if (box.scrollTop < 600) onTop();
     return Math.abs(by) > 1;
@@ -197,6 +218,8 @@ export function usePlace(onTop: () => void) {
 
   return {
     pane, flow, onScroll,
+    /** 别处动过滚动位置以后，把现在看着的记下来。 */
+    look,
     /** 下面还有没看到的，而且没有在跟。 */
     more, below,
     /** 上面有滚出去的。 */
@@ -236,15 +259,10 @@ export function usePlace(onTop: () => void) {
       const row = flow.current && lineOf(flow.current, id);
       const box = pane.current;
       if (!row || !box) return undefined;
-      // 手机的顶栏浮在上面，它占着的那一截不算。
-      const under = parseFloat(getComputedStyle(box).scrollPaddingTop) || 0;
-      const goal = () => {
-        const off = space === "middle" ? Math.max(56, under, (box.clientHeight - row.offsetHeight) / 3) : space + under;
-        const at = box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - off;
-        return Math.max(0, Math.min(at, box.scrollHeight - box.clientHeight));
-      };
+      const goal = () => goalOf(box, row, space);
       stop();
       pinned.current = seek.current = undefined;
+      landed.current = space === "middle" ? undefined : { id, space };
       follow.current = false;
       if (smooth) glide(goal);
       else {

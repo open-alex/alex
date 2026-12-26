@@ -6,6 +6,7 @@ import { api, type TimelineRow } from "@/api/client";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
 import { extractDeltaBlock } from "@/components/chat/chatUtils";
 import { Copy, SaidBubble, Tool } from "@/components/home/Bubble";
+import { Line } from "@/components/home/Line";
 import { MoveMenu } from "@/components/home/MoveMenu";
 import { Icon } from "@/components/look/Icon";
 import { locale } from "@/i18n";
@@ -58,7 +59,7 @@ export const SaidRow = memo(function SaidRow({ row, latest, answered, onPutBack,
           <Copy text={clean} label={t`复制这句话`} />
         </>
       )}>
-      {kept && <Kept row={row} onDropped={() => onPutBack(row)} />}
+      {kept && <Kept id={row.words!} at={row.state === "unsent" ? "unsent" : "held"} note={row.note ?? ""} onDropped={() => onPutBack(row)} />}
       <div className={"hm-go" + (answered && Date.now() - Date.parse(row.at) > FRESH ? " is-quiet" : "")}>
         <From from={row.from} />
         <time dateTime={row.at}>{at}</time>
@@ -74,32 +75,28 @@ export const SaidRow = memo(function SaidRow({ row, latest, answered, onPutBack,
 });
 
 /** 他停下或接到终端去的，后面没有别的行说这件事。 */
-export function Stopped({ row, onGoOn }: { row: TimelineRow; onGoOn?: (thread: string) => void }) {
-  return (
-    <article className="companion-msg is-system" data-halted>
-      <div className="companion-msg-system-line">
-        <Icon name="stop" className="xs" /><span>{row.note || t`你停下了`}</span>
-        {!row.note && onGoOn && <button type="button" className="companion-msg-system-link" onClick={() => onGoOn(row.thread.id)}>{t`接着做`}</button>}
-      </div>
-    </article>
-  );
-}
+export const Stopped = ({ row, onGoOn }: { row: TimelineRow; onGoOn: (thread: string) => void }) => (
+  <Line icon="stop" data-halted="">
+    <span>{row.note || t`你停下了`}</span>
+    {!row.note && <button type="button" className="companion-msg-system-link" onClick={() => onGoOn(row.thread.id)}>{t`接着做`}</button>}
+  </Line>
+);
 
 /** 还没交给执行器的一句：正在等，或者没有送到。 */
-function Kept({ row, onDropped }: { row: TimelineRow; onDropped: () => void }) {
+export function Kept({ id, at, note, onDropped }: { id: string; at: "held" | "sending" | "unsent"; note: string; onDropped: () => void }) {
   const qc = useQueryClient();
-  const unsent = row.state === "unsent";
+  const unsent = at === "unsent";
   const change = useMutation({
-    mutationFn: (act: (id: string) => Promise<unknown>) => act(row.words!),
+    mutationFn: (act: (id: string) => Promise<unknown>) => act(id),
     onSettled: () => Promise.all(["thread", "timeline"].map((key) => qc.invalidateQueries({ queryKey: [key] }))), // 被拒就是页面上的已经过时
   });
   return (
     <>
-      <div data-waiting={unsent ? "unsent" : "held"} className="companion-outbox-recovery" data-state={unsent ? "rejected" : "queued"}>
-        <span className="companion-outbox-recovery-copy"><Icon name={unsent ? "x" : "clock"} className="xs" /><span role="status">{row.note}</span></span>
+      <div data-waiting={at} className="companion-outbox-recovery" data-state={unsent ? "rejected" : "queued"}>
+        <span className="companion-outbox-recovery-copy"><Icon name={unsent ? "x" : "clock"} className="xs" /><span role="status">{note}</span></span>
         <span className="companion-outbox-recovery-acts">
           {unsent && <button type="button" className="btn xs" disabled={change.isPending} onClick={() => change.mutate(api.resendWords)}>{t`重发`}</button>}
-          <button type="button" className="btn xs ghost" disabled={change.isPending} onClick={() => change.mutate((id) => api.dropWords(id).then(onDropped))}>{t`删除`}</button>
+          {at !== "sending" && <button type="button" className="btn xs ghost" disabled={change.isPending} onClick={() => change.mutate((words) => api.dropWords(words).then(onDropped))}>{t`删除`}</button>}
         </span>
       </div>
       {change.isError && <p role="alert" className="hm-note hm-bad">{change.error.message}</p>}

@@ -105,6 +105,53 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
           device.leave();
         });
 
+    test("往上翻过一天的开头，浮着的日期和那一行的日期不叠在一起", async ({ page, request, site, hubHome }) => {
+      test.setTimeout(90_000);
+      const device = await laptop(request, site);
+      await page.goto("/");
+      await say(page, "整理值班手册");
+      (await device.turn()).ends("手册理好了。");
+      await expect(answers(page)).toContainText("手册理好了。");
+      talked(hubHome, 160); // 一共 26 个多小时，中间至少隔着一天
+      await page.reload();
+      await expect(mine(page)).toContainText("问第 160 件事");
+      await page.evaluate(() => {
+        const label = document.querySelector(".hm-date"), film = (window.film = { floats: 0, over: [] });
+        const step = () => {
+          if (Number(getComputedStyle(label).opacity) > 0.02) {
+            film.floats++;
+            const a = label.getBoundingClientRect();
+            for (const row of document.querySelectorAll(".companion-date-marker")) {
+              const b = row.getBoundingClientRect(), from = document.querySelector("[data-timeline]").getBoundingClientRect().top;
+              // 手机上面那一截是顶栏，滚进去就淡没了。
+              if (b.top < a.bottom && b.bottom > Math.max(a.top, from)) film.over.push([row.innerText, Math.round(b.top - a.top)]);
+            }
+          }
+          requestAnimationFrame(step);
+        };
+        step();
+      });
+      await pane(page).hover();
+      // 翻到有一天的开头在屏幕中间。刚过零点那一阵，最近的一个离最下面太近，就再往上一天。
+      const opens = () => pane(page).evaluate((box) => box.scrollHeight - box.scrollTop - box.clientHeight > 900 && [...box.querySelectorAll(".companion-date-marker")]
+        .some((el) => ((top) => top > 250 && top < 560)(el.getBoundingClientRect().top - box.getBoundingClientRect().top)));
+      await expect(async () => {
+        await page.mouse.wheel(0, -260);
+        await page.waitForTimeout(60);
+        expect(await opens()).toBe(true);
+      }).toPass({ timeout: 40_000, intervals: [30] });
+      await capture(page, "up");
+      for (let i = 0; i < 45; i++) {
+        await page.mouse.wheel(0, 12);
+        await page.waitForTimeout(30);
+      }
+      await page.waitForTimeout(400);
+      const film = await page.evaluate(() => window.film);
+      expect(film.floats, "翻的时候写着是哪一天").toBeGreaterThan(5);
+      expect(film.over).toEqual([]);
+      device.leave();
+    });
+
     test("点一下就到底：翻过几页以后点「几条新的」，正快速往外写时点它，都停在最下面接着跟", async ({ page, request, site, hubHome }) => {
       test.setTimeout(90_000);
       const device = await laptop(request, site);
@@ -255,7 +302,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       device.leave();
     });
 
-    test("断了的写在输入框上面：定时任务断的、目标断的、说到一半断的都数，还没有说过话也写；清单里能接着做、能不再提", async ({ page, request, site }) => {
+    test("断了的算在「等你」里：定时任务断的、目标断的、说到一半断的都数，还没有说过话也写；清单里能接着做、能不再提", async ({ page, request, site }) => {
       test.setTimeout(60_000);
       const device = await laptop(request, site);
       const { id: daily } = await post(request, "triggers", { name: "每日巡检", kind: "cron", schedule_expr: "0 9 * * *", prompt: "巡检一遍", tier: "workhorse", enabled: true });
@@ -264,9 +311,9 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await page.goto("/");
       await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
       await device.restart();
-      await expect(count(page, "broken")).toHaveText(tally("没做完", 1));
+      await expect(count(page, "owner")).toHaveText(tally("等你", 1));
       await openBar(page);
-      await expect(page.locator("[data-broken-card] article")).toContainText("每日巡检");
+      await expect(page.locator("[data-owner-card] article")).toContainText("每日巡检");
       await page.keyboard.press("Escape");
       await expect(page.getByText("还没有说过话")).toBeVisible();
       await capture(page, "blank");
@@ -278,32 +325,32 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await device.turn();
       await expect(doing(page)).toHaveCount(2);
       await device.restart();
-      await expect(count(page, "broken")).toHaveText(tally("没做完", 3));
+      await expect(count(page, "owner")).toHaveText(tally("等你", 3));
       await expect(count(page, "doing")).toHaveCount(0);
       await expect(failed(page, "把登录页改好").getByRole("link", { name: "事项详情" })).toHaveAttribute("href", "/missions/" + mission.ID);
       await expect(failed(page, "生成压测报表").getByRole("link", { name: "事项详情" })).toHaveCount(0);
 
       await openBar(page);
-      const list = page.locator("[data-broken-card]");
+      const list = page.locator("[data-owner-card]");
       const row = (words) => list.locator("article").filter({ hasText: words });
       await expect(list.locator("article")).toHaveCount(3);
       await expect(row("登录页上线").getByRole("link", { name: "事项详情" })).toHaveAttribute("href", "/missions/" + mission.ID);
       await expect(list.getByRole("link", { name: /查看全部/ })).toHaveCount(0);
       expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-      await expect(button(row("每日巡检"), "知道了")).not.toHaveAttribute("aria-disabled", "true");
+      await expect(button(row("每日巡检"), "先放着")).not.toHaveAttribute("aria-disabled", "true");
       await capture(page, "list");
-      await button(row("每日巡检"), "知道了").click();
+      await button(row("每日巡检"), "先放着").click();
       await expect(row("每日巡检")).toContainText("已收起");
-      await expect(count(page, "broken")).toHaveText(tally("没做完", 2));
+      await expect(count(page, "owner")).toHaveText(tally("等你", 2));
       await button(row("生成压测报表"), "接着做").click();
       const again = await device.turn();
       await expect(mine(page)).toContainText("继续");
       await expect(place(page)).toHaveText("生成压测报表");
-      await expect(count(page, "broken")).toHaveText(tally("没做完", 1));
+      await expect(count(page, "owner")).toHaveText(tally("等你", 1));
       again.ends("报表做好了。");
       await expect(answers(page)).toContainText("报表做好了。");
       await page.reload();
-      await expect(count(page, "broken"), "知道了的不再提").toHaveText(tally("没做完", 1));
+      await expect(count(page, "owner"), "先放着的不再提").toHaveText(tally("等你", 1));
       device.leave();
     });
 
@@ -315,10 +362,10 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       }
       await device.restart();
       await page.goto("/");
-      await expect(count(page, "broken")).toHaveText(tally("没做完", 7));
+      await expect(count(page, "owner")).toHaveText(tally("等你", 7));
       await openBar(page);
-      await expect(page.locator("[data-broken-card] article")).toHaveCount(5);
-      await page.locator("[data-broken-card]").getByRole("link", { name: "查看全部 · 7" }).click();
+      await expect(page.locator("[data-owner-card] article")).toHaveCount(5);
+      await page.locator("[data-owner-card]").getByRole("link", { name: "查看全部 · 7" }).click();
       await expect(page).toHaveURL(/\/progress\?show=outcome_unknown/);
       await expect(page.locator("[data-progress-state=outcome_unknown] article")).toHaveCount(7);
       device.leave();
@@ -544,6 +591,59 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await settled(page);
       await page.waitForTimeout(300);
       expect(await page.evaluate(() => { cancelAnimationFrame(window.filming); return [...new Set(window.counts)]; })).toEqual([1]);
+      device.leave();
+    });
+
+    test("补话以后隔好几秒才停顿，之前用的那几步一直在", async ({ page, request, site }) => {
+      const device = await laptop(request, site, { answers: { "hub.steer_turn": () => ({}) } });
+      await page.goto("/");
+      await say(page, "整理值班手册");
+      const job = await device.turn();
+      const steps = ["ls 手册", "wc 手册"];
+      for (const it of steps) job.uses(it, it);
+      job.used(steps[0], steps[0]);
+      for (const it of steps) await expect(doing(page)).toContainText(it);
+      await settled(page);
+      await page.evaluate((steps) => {
+        window.lost = [];
+        const step = () => {
+          const now = document.querySelector("[data-timeline]").innerText;
+          window.lost.push(...steps.filter((it) => !now.includes(it)));
+          requestAnimationFrame(step);
+        };
+        step();
+      }, steps);
+      await say(page, "改成四章");
+      await page.waitForTimeout(3500);
+      expect(await page.evaluate(() => window.lost)).toEqual([]);
+      device.leave();
+    });
+
+    test("打开时一步正做到一半，那步之前写的字读到以后就在，不用等答完：首页和点开的对话都是", async ({ page, request, site }) => {
+      const device = await laptop(request, site);
+      const { thread_id } = await send(request, "整理值班手册");
+      const job = await device.turn();
+      for (const [path, run] of [["/", "ls 手册"], ["/c/" + thread_id, "wc 手册"]]) {
+        const words = `先跑 ${run} 看看。`;
+        job.writes(words);
+        job.uses(run, run);
+        // 对话读得慢：那一步开始的时候页面还没开，做完的那一下先到，对话后到。
+        let read;
+        const slow = new Promise((ok) => (read = ok));
+        const whole = new RegExp("/api/v1/threads/" + thread_id);
+        await page.route(whole, (r) => slow.then(() => r.continue()));
+        const live = page.waitForResponse(/\/api\/v1\/events/), asked = page.waitForRequest(whole);
+        await page.goto(path);
+        await Promise.all([live, asked]);
+        await page.waitForTimeout(500);
+        job.used(run, run);
+        await page.waitForTimeout(500);
+        read();
+        await page.unroute(whole);
+        const row = page.locator("[data-doing], [data-live-activity]").first();
+        await expect(row).toContainText("已运行 " + run);
+        await expect(row).toContainText(words);
+      }
       device.leave();
     });
   });

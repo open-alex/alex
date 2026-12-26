@@ -1,10 +1,10 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderSync } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { api, type CopyInfo } from "@/api/client";
-import { Button } from "@/components/affect/button-clean";
-import { agreesTo, awaitsReturn, onlyCommits } from "./chatUtils";
+import { Spin } from "@/components/look/Fold";
+import { Icon } from "@/components/look/Icon";
+import { agreesTo, awaitsReturn, looksFirst, onlyCommits } from "./chatUtils";
 
 /** 这条对话改在一份副本里。你的目录里现在还没有这些改动，所以一直说着，旁边就能放回去。放回去以后的结果写在对话里。没有改动就不写。换过目录或设备，之前那份没放回的也一直列着。 */
 export function CopyNotice({ copy, now, busy, onLook }: {
@@ -41,43 +41,29 @@ export function CopyNotice({ copy, now, busy, onLook }: {
   const title = working ? t`正在一份副本里做，做完再放回你的目录` : copy.waits ? t`等你目录里的另一条对话做完，就自动放回去` : commits ? t`文件都在你的目录里了，副本里还有 ${commits} 个提交` : now
     ? pending || unseen ? t`改在一份副本里，还没放回你的目录` : t`这条对话在一份副本里做`
     : nothing ? t`之前用的那份副本还在，没有要放回去的改动` : t`之前改在另一份副本里，还没放回你的目录`;
-  // 会少掉文件、换成这条对话处理好的版本、有放不了的、副本留不留得下、只剩提交，都先看过再放。
-  const look = !!commits || clash.length > 0 || !!diff?.less?.length || !!diff?.merged?.length || !!diff?.ignored?.length;
   const some = clash.slice(0, 2);
   return (
-    <div data-copy-notice={now ? "now" : "before"} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-[12px] text-[var(--ink-2)]">
-      <div className="flex min-w-0 flex-1 basis-[240px] items-start gap-2">
-        <FolderSync className="mt-[2px] size-3.5 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
-        <div className="min-w-0 [overflow-wrap:anywhere]">
-          <div role="status" className="font-medium text-[var(--ink)]">{title}</div>
-          <div className="text-[11.5px] text-[var(--ink-3)]">
-            {!working && pending && files > 0 && <>{t`${files} 个文件`} · </>}
-            {!now && <>{t`设备 ${copy.node_name}`} · </>}
-            {t`你的目录`}{" "}<span className="font-mono">{diff?.repo_root || copy.cwd}</span>
-          </div>
-          {some.map((name) => (
-            <div key={name} className="text-[11.5px] text-[var(--attention-fg)]">{diff?.why?.[name] ? t`${name} 放不回去：${diff.why[name]}` : t`${name} 放不回去`}</div>
-          ))}
-          {clash.length > some.length && <div className="text-[11.5px] text-[var(--attention-fg)]">{t`一共有 ${clash.length} 个文件放不回去`}</div>}
-          {unseen && <div className="text-[11.5px] text-[var(--attention-fg)]">{t`现在看不到改动：${error.message}`}</div>}
-          {putBack.isError && <div role="alert" className="text-[11.5px] text-[var(--danger-fg)]">{t`没有放回去：${putBack.error.message}`}</div>}
-        </div>
+    <div data-copy-notice={now ? "now" : "before"} className="companion-panel-card hm-card is-line">
+      <Icon name="branch" className="hm-warn" />
+      <div className="companion-orow-copy">
+        <b role="status">{title}</b>
+        <span className="hm-sub">
+          {!working && pending && files > 0 && <>{t`${files} 个文件`} · </>}
+          {!now && <>{t`设备 ${copy.node_name}`} · </>}
+          {t`你的目录`}{" "}<span className="hm-path">{diff?.repo_root || copy.cwd}</span>
+        </span>
+        {some.map((name) => <span key={name} className="hm-sub hm-warn">{diff?.why?.[name] ? t`${name} 放不回去：${diff.why[name]}` : t`${name} 放不回去`}</span>)}
+        {clash.length > some.length && <span className="hm-sub hm-warn">{t`一共有 ${clash.length} 个文件放不回去`}</span>}
+        {unseen && <span className="hm-sub hm-warn">{t`现在看不到改动：${error.message}`}</span>}
+        {putBack.isError && <span role="alert" className="hm-sub hm-bad">{t`没有放回去：${putBack.error.message}`}</span>}
       </div>
       {diff && (
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          <Button variant="ghost" size="sm" onClick={() => onLook(null)}>{t`看改动`}</Button>
-          {pending ? (
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={busy || putBack.isPending}
-              title={busy ? t`等它做完再放回去` : undefined}
-              onClick={() => (look ? onLook("merge") : putBack.mutate())}
-            >{t`放回去`}</Button>
-          ) : (
-            <Button variant="secondary" size="sm" disabled={busy || isFetching} onClick={() => onLook("clean")}>{t`丢掉副本`}</Button>
-          )}
-        </div>
+        <span className="hm-acts">
+          <button type="button" className="btn sm ghost" onClick={() => onLook(null)}>{t`看改动`}</button>
+          {pending
+            ? <button type="button" className="btn sm primary" disabled={busy || putBack.isPending} title={busy ? t`等它做完再放回去` : undefined} onClick={() => (looksFirst(diff) ? onLook("merge") : putBack.mutate())}>{putBack.isPending && <Spin />}{t`放回去`}</button>
+            : <button type="button" className="btn sm" disabled={busy || isFetching} onClick={() => onLook("clean")}>{t`丢掉副本`}</button>}
+        </span>
       )}
     </div>
   );

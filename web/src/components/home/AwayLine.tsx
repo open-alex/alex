@@ -4,28 +4,43 @@ import { Link } from "wouter";
 import type { TimelineAway } from "@/api/client";
 import { Fold } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
-import { elapsed } from "@/lib/workStatus";
+import { brokeOff, elapsed, forOwner, useWorkStatus } from "@/lib/workStatus";
 
 const icons = { owner: ["shield", "attention"], failed: ["x", "error"], done: ["check", "ok"] } as const;
 
-export const awayWords = (away: TimelineAway) => {
-  const counts = [away.done && t`做完 ${away.done} 件`, away.failed && t`没做完 ${away.failed} 件`, away.owner && t`等你 ${away.owner} 件`].filter(Boolean).join(t`，`);
-  return t`你离开的 ${elapsed(away.from, Date.parse(away.to))}：${counts}`;
-};
+/**
+ * 离开的那一段里做完几件、等他几件。等他的只数现在还等着的，和右边「等你」是同一份，办完一件这里也少一件。
+ * 进度还没读到时，照他回来那一刻记下的写。
+ */
+export function useAwayWords(away?: TimelineAway) {
+  const { data } = useWorkStatus();
+  if (!away) return { words: "", items: [] };
+  const came = (at: string) => Date.parse(at) > Date.parse(away.from) && Date.parse(at) <= Date.parse(away.to);
+  const open = data && forOwner(data).filter((item) => came(item.since));
+  const began = away.owner + away.failed, waits = open?.length ?? began, broken = open?.filter(brokeOff).length ?? away.failed;
+  const waiting = !waits ? began > 0 && t`等你的都处理了` : !broken ? t`等你 ${waits} 件` : waits === 1 ? t`等你 1 件，没做完` : t`等你 ${waits} 件，其中 ${broken} 件没做完`;
+  const counts = [away.done > 0 && t`做完 ${away.done} 件`, waiting].filter(Boolean).join(t`，`);
+  return {
+    words: t`你离开的 ${elapsed(away.from, Date.parse(away.to))}：${counts}`,
+    items: away.items.filter(({ thread, state }) => state === "done" || !open || open.some((item) => (thread.mission_id ? item.mission_id === thread.mission_id : item.thread_id === thread.id))),
+  };
+}
 
-/** 回来先看到的一行：离开多久，做完、没做完、等你各几件，点开是清单。 */
+/** 回来先看到的一行：离开多久，做完几件、等你几件，点开是清单。 */
 export function AwayLine({ away }: { away: TimelineAway }) {
   const [open, setOpen] = useState(false);
+  const { words, items } = useAwayWords(away);
   return (
     <>
       <div className="companion-stream-pager">
         <div className="companion-stream-pager-rail">
-          <button type="button" className="companion-stream-pager-pill" aria-expanded={open} onClick={() => setOpen(!open)}><span>{awayWords(away)}</span><Icon name="down" className="xs" /></button>
+          {items.length ? <button type="button" className="companion-stream-pager-pill" aria-expanded={open} onClick={() => setOpen(!open)}><span>{words}</span><Icon name="down" className="xs" /></button>
+            : <span className="companion-stream-pager-pill">{words}</span>}
         </div>
       </div>
-      <Fold open={open} part="list">
+      <Fold open={open && items.length > 0} part="list">
         <div className="hm-awaylist companion-panel-card">
-          {away.items.map(({ thread, state, note }, i) => (
+          {items.map(({ thread, state, note }, i) => (
             <div key={thread.id + i} className="companion-orow" data-away-item={state}>
               <Link className="companion-orow-main" href={thread.mission_id ? `/missions/${thread.mission_id}` : `/c/${thread.id}`}>
                 <span className="companion-orow-ic" data-tone={icons[state][1]}><Icon name={icons[state][0]} /></span>

@@ -3,6 +3,7 @@ import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect, capture, searchBox } from "./fixture.js";
+import { letGo, models, more, runBy } from "./home.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const draft = (p) => p.locator("main textarea:visible");
@@ -36,7 +37,7 @@ test("会话搜索、清空、分组、按设备过滤与手机侧栏", async ({
   await expect(second).toBeVisible();
   await button(page, "按状态").click();
   await button(page, "时间线").click();
-  await expect(page.getByText("今天", {exact:true})).toBeVisible();
+  await expect(page.locator("[data-thread-rail]").getByText("今天", {exact:true})).toBeVisible();
   await button(page, "时间线").click();
   await button(page, "按目录分组").click();
   await button(page, "全部设备").click();
@@ -106,34 +107,29 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
     await page.locator('[data-perm-option="' + mode + '"]').click();
   }
   await expect(page.locator("[data-bypass-banner]")).toBeVisible();
-  await button(page, "换回来").click();
+  await letGo(page).click();
+  await expect(page.locator("[data-perm-trigger]")).toHaveText("完全放开");
+  await page.locator("[data-perm-trigger]").click();
+  await page.locator('[data-perm-option="auto"]').click();
   await expect(page.locator("[data-perm-trigger]")).toHaveText("自动");
-  await page.locator("[data-model-node-trigger]").click();
-  for (const [name, value] of [
-    ["覆盖设备", "local"],
-    ["覆盖执行器", "Fake"],
-  ]) {
-    await page.getByRole("combobox", { name }).click();
-    await page.getByRole("option", { name: value, exact: true }).click();
-  }
-  const models = page.locator("[data-model-picker]");
-  await models.getByRole("textbox", { name: "搜索模型" }).fill("FAST");
-  await expect(models.getByRole("option", { name: /^fake/ })).toHaveCount(1);
-  await models.getByRole("option", { name: "fake-fast", exact: true }).click();
-  await page.keyboard.press("Escape");
+  await runBy(page, { on: "local", by: "Fake" });
+  const list = await models(page);
+  await list.getByRole("textbox", { name: "搜索模型" }).fill("FAST");
+  await expect(list.getByRole("radio", { name: /^fake/ })).toHaveCount(1);
+  await list.getByRole("radio", { name: "fake-fast", exact: true }).click();
   await chat(page, "查看模型");
   const id = page.url().split("/").pop();
   const res = await (await request.get("/api/v1/threads/" + id)).json();
   expect(res.session.Model).toBe("fake-fast");
-  await button(page, "辅助信息与工程详情").click();
+  await more(page, "辅助信息与工程详情");
   for (const name of ["来源", "更改", "输出内容"]) {
     const tab = page.getByRole("tab", { name });
     await tab.click();
     await expect(tab).toHaveAttribute("aria-selected", "true");
   }
   await button(page, "关闭右侧面板").click();
-  await page.locator("[data-context-ring] button").click();
-  await button(page, "查看可观测").click();
+  await page.locator("[data-context-ring] button").first().click();
+  await page.locator("[data-context-popover]").getByRole("button", { name: "查看可观测" }).click();
   await expect(page).toHaveURL("/telemetry");
 });
 
@@ -304,7 +300,7 @@ for (const action of ["放回去", "丢掉"]) {
       const guard = await started.json();
       await page.goto("/c");
       await page.locator("[data-workdir-trigger]").click();
-      await page.getByLabel(/在副本里改/).check();
+      await page.getByRole("checkbox", { name: /在副本里改/ }).check();
       const path = page.getByLabel("自定义 Workdir 路径");
       await path.fill(repo);
       await path.press("Enter");
@@ -390,6 +386,7 @@ test("回复、对话编号复制与对话操作新建，剪贴板只写测试�
   );
   await page.goto("/c");
   await chat(page, "整理计划");
+  await page.locator("[data-turn-answer]").hover();
   await button(page, "复制回复内容").click();
   expect(await page.evaluate(() => window.lastCopied)).toContain("ack: 整理计划");
   const row = page.getByRole("link", { name: /整理计划/ });
@@ -440,7 +437,7 @@ test("这一轮什么都没改时没有撤销可点，本人之后自己提交�
     const seen = await request.get(`/api/v1/sessions/${session_id}/worktree/diff`);
     expect(await seen.json()).toMatchObject({ files: [], can_undo: false });
     await page.reload();
-    await button(page, "辅助信息与工程详情").click();
+    await more(page, "辅助信息与工程详情");
     await page.getByRole("tab", { name: /输出内容/ }).click();
     await expect(page.getByText("直接改在你的目录里")).toBeVisible();
     await expect(button(page, "撤销上轮")).toHaveCount(0);

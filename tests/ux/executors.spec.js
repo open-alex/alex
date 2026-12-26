@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture, inMenu } from "./fixture.js";
-import { letGo, option, unfold } from "./home.js";
+import { efforts, letGo, models, option, runBy, unfold } from "./home.js";
 
 // Answers the way the real one does. The words decide what it does with the turn.
 const claude = `#!${process.execPath}
@@ -51,6 +51,14 @@ const headers = { "X-Alex-Web": "1" };
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const box = (page) => page.locator("main textarea:visible");
 const picker = (page) => page.locator("[data-model-node-trigger]");
+/** 这一句交给谁做。桌面写在输入框边上，手机点开加号看。 */
+async function runsBy(page, by, on = "") {
+  const words = on ? by + " · " + on : by;
+  if (page.viewportSize().width >= 768) return expect(picker(page)).toContainText(words);
+  await button(page, "附件、引用和其他选项").click();
+  await expect(page.getByRole("menuitem", { name: /^执行器和设备/ })).toContainText(words);
+  await page.keyboard.press("Escape");
+}
 const read = async (request, path) => (await request.get("/api/v1/" + path, { headers })).json();
 const thread = (page) => page.url().split("/").at(-1);
 
@@ -67,20 +75,15 @@ async function say(page, text) {
   return (await sent).postDataJSON();
 }
 
-async function pick(page, field, option) {
-  await page.getByRole("combobox", { name: field }).click();
-  await page.getByRole("option", { name: option, exact: true }).click();
-}
-
 const answered = (page, n) => expect(page.locator("[data-turn-answer]").filter({ hasText: "Claude 记下了" })).toHaveCount(n);
 
-const efforts = ["low", "medium", "high"];
+const levels = ["low", "medium", "high"];
 const laptopOf = async (site, request) =>
   connect(site.hub, "laptop", await pair(request, "laptop"), {
     harnesses: ["cc", "fake", "agy"].map((h) => ({
       Harness: h,
       Status: "ready",
-      Capabilities: { catalog: { supported_efforts: efforts, models: [{ id: h + "-low", label: h, supported_efforts: h === "agy" ? [] : efforts }] } },
+      Capabilities: { catalog: { supported_efforts: levels, models: [{ id: h + "-low", label: h, supported_efforts: h === "agy" ? [] : levels }] } },
     })),
   });
 
@@ -92,11 +95,10 @@ function flows(entry, width) {
 
     test(name("选了用不了的模型：说清楚，一下换回默认，话还在，执行器不停用"), async ({ page, request }) => {
       await page.goto("/c");
-      await picker(page).click();
-      await page.getByRole("textbox", { name: "搜索模型" }).fill("claude-gone");
-      await page.getByRole("option", { name: "使用自定义: claude-gone" }).click();
+      const list = await models(page);
+      await list.getByLabel("搜索模型").fill("claude-gone");
       await capture(page, "picker");
-      await page.keyboard.press("Escape");
+      await list.getByRole("radio", { name: "使用自定义: claude-gone" }).click();
       await say(page, "列一份采购单");
       const card = page.locator("[data-model-refused]");
       await expect(card).toContainText("在 Claude Code 里用不了「claude-gone」这个模型，这一轮没有做");
@@ -107,7 +109,7 @@ function flows(entry, width) {
 
       await button(card, "换回默认模型").click();
       await expect(box(page)).toHaveValue("列一份采购单");
-      await expect(picker(page)).toContainText("Claude Code");
+      await runsBy(page, "Claude Code");
       expect((await say(page, "列一份采购单")).model).toBe("default");
       await answered(page, 1);
       await expect(button(card, "换回默认模型")).toHaveCount(0);
@@ -134,9 +136,8 @@ function flows(entry, width) {
       await expect(page.getByText("ack: 列一份采购单，用默认的")).toBeVisible();
 
       await page.goto("/c");
-      await picker(page).click();
-      await pick(page, "覆盖执行器", "Claude Code");
-      await expect(page.getByRole("listbox", { name: "模型" }).getByRole("option").first()).toContainText("上次用不了");
+      await runBy(page, { by: "Claude Code" });
+      await expect((await models(page)).getByRole("radio").first()).toContainText("上次用不了");
       await page.keyboard.press("Escape");
       await say(page, "点名再试一次，用默认的");
       await button(card, "到模型页改").click();
@@ -150,10 +151,8 @@ function flows(entry, width) {
       // The default is another executor now. This conversation stays with its own.
       await request.put("/api/v1/tiers/workhorse", { headers, data: { candidates: [{ harness: "fake" }], is_default: true } });
       await page.reload();
-      await picker(page).click();
-      await expect(page.getByRole("combobox", { name: "覆盖执行器" })).toContainText("Claude Code");
-      await pick(page, "覆盖推理强度", "高 (high)");
-      await page.keyboard.press("Escape");
+      await runsBy(page, "Claude Code");
+      await runBy(page, { effort: "高" });
       await expect(page.getByText("配置已变更")).toBeVisible();
       const sent = await say(page, "再加两盏灯");
       expect([sent.harness, sent.effort, sent.node, sent.tier]).toEqual(["cc", "high", "local", undefined]);
@@ -171,11 +170,8 @@ function flows(entry, width) {
       try {
         await request.put("/api/v1/tiers/workhorse", { headers, data: { candidates: [{ harness: "fake" }], is_default: true } });
         await page.reload();
-        await picker(page).click();
-        await pick(page, "覆盖设备", "laptop");
-        await expect(page.getByRole("combobox", { name: "覆盖执行器" })).toContainText("Claude Code");
-        await page.keyboard.press("Escape");
-        await expect(picker(page)).toHaveAttribute("title", /设备：laptop · 执行器：Claude Code/);
+        await runBy(page, { on: "laptop" });
+        await runsBy(page, "Claude Code", "laptop");
         const sent = await say(page, "再加两盏灯");
         expect([sent.harness, sent.node]).toEqual(["cc", "laptop"]);
         const turn = await laptop.turn();
@@ -193,13 +189,10 @@ function flows(entry, width) {
       const laptop = await laptopOf(site, request);
       try {
         await page.goto("/c");
-        await picker(page).click();
-        await pick(page, "覆盖执行器", "Antigravity");
-        await pick(page, "覆盖推理强度", "中 (medium)");
-        await page.getByRole("option", { name: "agy-low", exact: true }).click();
-        await expect(picker(page)).toHaveText("agy-low");
-        await page.getByRole("combobox", { name: "覆盖推理强度" }).click();
-        await expect(page.getByRole("listbox", { name: "覆盖推理强度" }).getByRole("option")).toHaveText(["默认"]);
+        await runBy(page, { by: "Antigravity", effort: "中" });
+        await (await models(page)).getByRole("radio", { name: "agy-low", exact: true }).click();
+        await expect(page.locator("[data-tier-trigger], [data-chosen=model] > span")).toHaveText("agy-low");
+        await expect((await efforts(page)).getByRole("menuitemradio")).toHaveText(["默认"]);
       } finally {
         laptop.leave();
       }
@@ -214,14 +207,12 @@ function flows(entry, width) {
     test(name("选好执行器去别的页看一眼再回来，还是选好的"), async ({ page }) => {
       await page.goto("/c");
       await expect(box(page)).toBeEnabled();
-      await picker(page).click();
-      await pick(page, "覆盖执行器", "Fake");
-      await page.keyboard.press("Escape");
+      await runBy(page, { by: "Fake" });
       await box(page).fill("换它来写");
       await go(page, "/nodes");
       await go(page, "/c");
       await expect(box(page)).toHaveValue("换它来写");
-      await expect(picker(page)).toHaveAttribute("title", /执行器：Fake/);
+      await runsBy(page, "Fake");
       await capture(page, "still-picked");
       expect((await say(page, "换它来写")).harness).toBe("fake");
     });
@@ -233,7 +224,10 @@ function flows(entry, width) {
       await go(page, "/nodes");
       await go(page, "/");
       if (width >= 768) await expect(picker(page)).toHaveAttribute("title", /执行器：Fake/);
-      await expect(page.locator("[data-model-node-trigger], [data-chosen=exec]")).toContainText("Fake");
+      const chosen = page.locator("[data-model-node-trigger], [data-chosen=exec]");
+      await expect(chosen, "不用点开就看得到").toBeInViewport({ ratio: 1 });
+      await expect(chosen).toHaveText(/^Fake/);
+      await runsBy(page, "Fake");
       const sent = page.waitForRequest((r) => /\/intake\/send$/.test(r.url()));
       await box(page).fill("换它来写");
       await button(page, "发送").click();
@@ -246,6 +240,7 @@ function flows(entry, width) {
         await unfold(page);
         await asks.click();
         await page.locator(`[data-perm-option="${mode}"]`).click();
+        if (mode === "bypass") await letGo(page).click();
       };
       for (const path of ["/", "/c"]) {
         await page.goto(path);
@@ -263,8 +258,6 @@ function flows(entry, width) {
           () => page.reload(),
         ]) {
           await allow("bypass");
-          if (path === "/") await letGo(page).click();
-          else await expect(page.locator("[data-bypass-banner]")).toBeVisible();
           await expect(asks).toContainText("完全放开");
           await leave();
           await expect(box(page)).toHaveValue("看看有哪些旧文件");
@@ -353,10 +346,11 @@ function flows(entry, width) {
       await page.goto("/c");
       await say(page, "慢慢写");
       await expect(page.locator("[data-turn-answer]").filter({ hasText: "我先列提纲" })).toBeVisible();
-      const row = page.locator("[data-live-activity-header]");
-      await expect(row).toHaveText(/正在写\s*· 2s/, { timeout: 5000 });
+      const row = page.locator("[data-live-activity]");
+      await expect(row.locator("[data-live-activity-header]")).toHaveText(/^正在写/, { timeout: 5000 });
+      await expect(row.locator(".hm-clock")).toHaveText("0:02", { timeout: 5000 });
       await capture(page, "at-work");
-      await expect(row).toHaveText(/· 4s/, { timeout: 5000 });
+      await expect(row.locator(".hm-clock")).toHaveText("0:04", { timeout: 5000 });
       await answered(page, 1);
       await expect(row).toHaveCount(0);
     });
@@ -380,17 +374,17 @@ function flows(entry, width) {
         await button(offer, "改用 Fake").click();
         await expect(offer).toHaveCount(0);
         await expect(box(page)).toHaveValue("Fake 也许行");
-        await expect(picker(page)).toHaveAttribute("title", /执行器：Fake/);
+        await runsBy(page, "Fake");
         await page.reload();
         await box(page).fill("");
-        await picker(page).click();
-        await button(page, "重置").click();
-        await page.keyboard.press("Escape");
+        await option(page, "执行器");
+        await page.getByRole("menuitem", { name: /^重置/ }).click();
+        await runsBy(page, "Claude Code");
 
         await say(page, "继续让 Fake 看看");
         await expect(page.getByText("ack: 继续让 Fake 看看")).toBeVisible();
         await expect(page.getByText("执行器从 Claude Code 换成了 Fake")).toBeVisible();
-        await expect(page.locator("[data-turn-executor]")).toHaveText(["Claude Code", "Claude Code", "Claude Code", "fake"]);
+        await expect(page.locator("[data-turn-executor]")).toHaveText(["Claude Code", "fake"]); // 换了人才写是谁答的
         await expect(offer).toHaveCount(0);
         await capture(page, "handed-over");
       } finally {

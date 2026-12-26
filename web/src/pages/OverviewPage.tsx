@@ -6,11 +6,12 @@ import { api, type RouteQuestion, type TimelineRow } from "@/api/client";
 import { useAlex } from "@/api/meet";
 import { AlexFace } from "@/components/AlexFace";
 import { useDrop } from "@/components/chat/DropFiles";
-import { HomeComposer, type Citable, type Recent } from "@/components/home/HomeComposer";
+import { Composer, type Citable, type Recent } from "@/components/chat/Composer";
 import { useHomeNotices } from "@/components/home/HomeNotices";
 import { Landed, Sending } from "@/components/home/Sending";
 import { Side, Strip, useWork } from "@/components/home/Side";
-import { tint, Timeline, type TimelineHandle } from "@/components/home/Timeline";
+import { tint } from "@/components/home/Stream";
+import { Timeline, type TimelineHandle } from "@/components/home/Timeline";
 import { useTimeline } from "@/components/home/useTimeline";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { Look, usePhone } from "@/components/look/Look";
@@ -135,7 +136,7 @@ export function OverviewPage() {
     <>
       {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
       {!phone && <h1 className="sr-only">{t`总台`}</h1>}
-      <Look side={<Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length + work.broken.length} open={panel} onOpened={() => setPanel(false)}>
+      <Look side={<Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
         <section className="companion-talk-stage" data-phone-talk={phone || undefined} data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={empty || undefined} data-has-banner={!!notices || undefined} {...handlers}>
           {phone && <PhoneTop alex={alex} conn={conn} online={online} cut={cut} />}
           <Timeline
@@ -157,20 +158,18 @@ export function OverviewPage() {
             }} />
             <MeetGreeting working={spoke || lost.others.length > 0} />
           </Timeline>
-          <HomeComposer
+          <Composer
             id="home"
             onSend={send}
-            usual={st && (st.runtime_config?.default_permission ?? "auto")}
-            judges={!!classifierQ.data?.on}
-            goesOn={line.newest?.goes_on}
-            recent={recent}
+            permission={{ usual: st && (st.runtime_config?.default_permission ?? "auto"), once: true, scope: t`只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外` }}
+            into={{ judges: !!classifierQ.data?.on, goesOn: line.newest?.goes_on, recent }}
             citable={citable}
             over={over}
             away={noOnlineNodes}
             offer={offer}
             onOfferDone={() => setOffer(null)}
-            placeholder={cut ? t`可以先写，连上就发` : noOnlineNodes ? t`设备没连上，话照样写，连上就发…` : phone ? t`跟 ${alex.name} 说` : t`说一件事，或者问问进度`}
-            strip={phone && <Strip work={work} open={panel} onOpen={setPanel} />}
+            placeholder={cut ? t`可以先写，连上再发` : noOnlineNodes ? t`设备没连上，话照样写，连上就发…` : phone ? t`跟 ${alex.name} 说` : t`说一件事，或者问问进度`}
+            above={phone && <Strip work={work} open={panel} onOpen={setPanel} />}
           />
         </section>
       </Look>

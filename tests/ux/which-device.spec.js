@@ -3,7 +3,7 @@ import { decider, useDecider } from "./decider.js";
 import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { enter } from "./home.js";
+import { enter, folders } from "./home.js";
 
 // 有量的那个库里有三台在线的设备。哪台做的，看对话里写的设备，再向它要目录核对。
 test.use({ volume: true });
@@ -146,7 +146,7 @@ for (const width of [390, 1440])
     await page.setViewportSize({ width, height: 860 });
     await page.goto("/c");
     const choose = async (dir) => {
-      await page.locator("[data-workdir-trigger]:visible").first().click();
+      await folders(page);
       await page.getByLabel("自定义 Workdir 路径").fill(dir);
       await page.getByLabel("自定义 Workdir 路径").press("Enter");
     };

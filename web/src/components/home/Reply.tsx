@@ -46,6 +46,9 @@ export function Reply({ at, over, copy, onQuote, alone, of = "", children, below
   );
 }
 
+/** 不是答哪句话的：定时来说的，或者办好了的回执。 */
+export const Trig = ({ news }: { news: boolean }) => <span className="hm-trig"><Icon name={news ? "clock" : "check"} className="xs" />{news ? t`定时` : t`办好了`}</span>;
+
 /** 几件事同时在做，回答会错开，写清是哪件、答的哪句。标题就是那句话的，只留一个。 */
 export function Asked({ row, onAsked }: { row: TimelineRow; onAsked: (id: string) => boolean }) {
   const [, navigate] = useLocation();
