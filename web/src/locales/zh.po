@@ -8719,6 +8719,7 @@ msgid "添加附件（支持拖拽与粘贴截图）"
 msgstr "添加附件（支持拖拽与粘贴截图）"
 
 #: src/components/home/Need.tsx
+#: src/components/home/Ways.tsx
 #: src/components/OwnerList.tsx
 msgid "清单刚变过，这一下没算，请再按一次"
 msgstr "清单刚变过，这一下没算，请再按一次"

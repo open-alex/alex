@@ -358,7 +358,7 @@ function ChoiceRow({ item, choice: c, now, own }: { item: ProgressItem; choice: 
       <Choices own={own}>
         <ul className="m-0 flex w-full list-none flex-col gap-2 p-0">
           {choiceActs(c, item.title, own).map(({ label, said, result, recommended, run }) => (
-            <li key={label} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <li key={label} className="flex flex-wrap items-center gap-x-3 gap-y-1 max-sm:grid">
               <Button {...act(own, said)} variant="secondary" onClick={run}>{label}</Button>
               {result && <span className={"min-w-0 [overflow-wrap:anywhere] " + small}>{recommended && <b className="font-medium text-[var(--ink)]">{t`推荐`} · </b>}{result}</span>}
             </li>

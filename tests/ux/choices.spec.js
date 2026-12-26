@@ -8,7 +8,7 @@ const WAYS = [
   { name: "先发一版", result: "今天能用，大文件要等下周" },
   { name: "不发了", result: "撤掉已经写好的入口" },
 ];
-const asksHim = (text, question = QUESTION) => `${text} [FAKE:TOOL:alex_ask_owner:${JSON.stringify({ question, options: WAYS, recommended: "先发一版" })}]`;
+const asksHim = (text, question = QUESTION, options = WAYS) => `${text} [FAKE:TOOL:alex_ask_owner:${JSON.stringify({ question, options, recommended: options[1].name })}]`;
 const row = (page) => page.locator("[data-owner-card] [data-choice]");
 const card = (page) => page.locator("section[data-choice]");
 const over = (page) => page.locator("p[data-choice]");
@@ -24,6 +24,13 @@ async function heard(request) {
   return text;
 }
 const post = (request, path, data) => request.post("/api/v1/" + path, { data });
+const waiting = async (request) => (await (await request.get("/api/v1/progress")).json()).owner;
+/** 不打开页面问他一句，等到问题出来。 */
+async function asked(request, text, ...rest) {
+  const { thread_id } = await (await post(request, "chat/send", { prompt: asksHim(text, ...rest), harness: "fake" })).json();
+  await expect.poll(async () => (await waiting(request)).some((it) => it.thread_id === thread_id && it.choice)).toBe(true);
+  return thread_id;
+}
 
 async function ask(page, text = "把导出功能发出去", question) {
   await page.goto("/");
@@ -96,13 +103,58 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
   });
 
 test.describe("本机入口", () => {
-  test("先放着就收起，不送任何话；一条对话里换了问题，只剩后一个能选", async ({ page, request }) => {
-    await ask(page);
-    await way(card(page), "先放着").click();
-    await expect(over(page)).toContainText("你先放着了");
-    await expect(count(page, "owner")).toHaveCount(0);
-    const { rows } = await (await request.get("/api/v1/timeline?limit=20")).json();
-    expect(rows.filter((r) => r.kind === "said")).toHaveLength(1);
+  for (const [where, box] of [["线上", card], ["「等你」", row]])
+    test(`在${where}先放着就收起，不送任何话`, async ({ page, request }) => {
+      await ask(page);
+      await openBar(page);
+      await way(box(page), "先放着").click();
+      await expect(over(page)).toContainText("你先放着了");
+      await expect(row(page)).toHaveCount(0);
+      await expect(count(page, "owner")).toHaveCount(0);
+      const { rows } = await (await request.get("/api/v1/timeline?limit=20")).json();
+      expect(rows.filter((r) => r.kind === "said")).toHaveLength(1);
+    });
+
+  test("一条对话里换了问题，只剩后一个能选", async ({ page, request }) => {
+    const thread_id = await asked(request, "把导出功能发出去");
+    await post(request, "chat/send", { thread_id, prompt: asksHim("再看看别的", "要不要连导入一起做？"), harness: "fake" });
+    await expect.poll(async () => (await waiting(request)).map((it) => it.choice?.question)).toEqual(["要不要连导入一起做？"]);
+    await page.goto("/c/" + thread_id);
+    await expect(card(page)).toHaveCount(1);
+    await expect(card(page)).toContainText("要不要连导入一起做？");
+    await expect(over(page)).toHaveCount(1);
+    await expect(over(page)).toContainText(QUESTION);
+  });
+
+  test("正要按的时候线带着卡走了，这一下不算，不会替他选了旁边那个", async ({ page, request }) => {
+    const thread_id = await asked(request, "把导出功能发出去");
+    await page.goto("/");
+    const it = way(card(page), "先发一版");
+    await expect(it).not.toHaveAttribute("aria-disabled");
+    await settled(page);
+    // 卡片一挪动，马上在原来的位置按下去：那里现在是别的按钮，或者什么都不是。
+    const at = await it.boundingBox();
+    await page.mouse.move(at.x + 60, at.y + at.height / 2);
+    await post(request, "chat/send", { prompt: "顺便看看天气 [FAKE:SAY:晴，二十度]", harness: "fake" });
+    await page.waitForFunction((y) => Math.abs(document.querySelectorAll("section[data-choice] button.hm-way")[1].getBoundingClientRect().top - y) > 20, at.y, { polling: "raf" });
+    await page.mouse.down();
+    await page.mouse.up();
+    await way(card(page), "不发了").dispatchEvent("click");
+    await expect(card(page).locator("[data-early]")).toHaveText("清单刚变过，这一下没算，请再按一次");
+    expect((await waiting(request)).filter((o) => o.choice).map((o) => o.thread_id), "还没选").toEqual([thread_id]);
+    await expect(it).not.toHaveAttribute("aria-disabled");
+    await it.click();
+    await expect(over(page)).toContainText("选了「先发一版」");
+  });
+
+  test("事项里问的，事项页说有一项等他决定，点过去就能选", async ({ page, request }) => {
+    const { mission } = await (await post(request, "missions", { title: "做完导出", goal: "做完导出" })).json();
+    await post(request, `missions/${mission.ID}/instruct`, { request_id: "r1", instruction: asksHim("推进导出") });
+    await expect.poll(async () => (await waiting(request)).some((it) => it.choice)).toBe(true);
+    await page.goto("/missions/" + mission.ID);
+    await expect(page.getByRole("button", { name: "等条件再开始" })).toHaveCount(0);
+    await page.getByRole("link", { name: "有一项需要你决定" }).click();
+    await expect(page.locator("[data-progress-card][data-choice]")).toContainText(QUESTION);
   });
 
   test("在别处先选了，这里再点说清已经选的是哪个，不会送两遍", async ({ page, request }) => {
@@ -112,8 +164,11 @@ test.describe("本机入口", () => {
     // 这一页还没读到别处的结果时点下去。
     await page.route(/\/api\/v1\/(timeline|progress|events)/, (r) => r.abort());
     expect((await post(request, `choices/${choice.id}/pick`, { option: 0 })).ok()).toBe(true);
-    await way(card(page), "先发一版").click();
-    await expect(page.getByRole("alert").filter({ hasText: "已经选过了：选了「等做全」" })).toBeVisible();
+    // 写着连不上的那一条会把卡往下推，刚挪动过的那一下不算，再按一次。
+    await expect(async () => {
+      await way(card(page), "先发一版").click();
+      await expect(page.getByRole("alert").filter({ hasText: "已经选过了：选了「等做全」" })).toBeVisible({ timeout: 1000 });
+    }).toPass();
     await page.unroute(/\/api\/v1\/(timeline|progress|events)/);
     await page.reload();
     await expect(over(page)).toContainText("选了「等做全」");
@@ -134,5 +189,35 @@ test.describe("本机入口", () => {
     await page.goto("/");
     await expect(over(page)).toContainText("选了「不发了」");
     expect(await heard(request)).toContain("他点的是「不发了」，后果是：撤掉已经写好的入口");
+  });
+});
+
+test.describe("手机上写得长一点", () => {
+  test.use({ viewport: { width: 390, height: 900 }, hasTouch: true, isMobile: true });
+
+  test("进度页按钮上的名字写得全，收起后的那一行不伸出屏幕", async ({ page, request }) => {
+    const question = "依赖升级会动到登录和支付两个地方，要今天一起升，还是先升登录，支付等到下周？";
+    const name = "先发能用的一半";
+    // 后果从很短到换行，名字都不能被挤掉。
+    for (const result of ["今天能用", "今天能用，大文件要等到下周三", "今天能用，大文件要等到下周三才能导", "今天能用，大文件要等到下周三才能导，说明里写清楚"])
+      await asked(request, result, question, [{ name, result }, WAYS[0]]);
+    await page.goto("/progress?show=owner");
+    const names = page.locator("[data-progress-card][data-choice]").getByRole("button", { name });
+    await expect(names).toHaveCount(4);
+    for (const it of await names.all()) expect((await it.boundingBox()).height, "够大").toBeGreaterThanOrEqual(40);
+    for (const it of await names.all()) expect(await it.evaluate((el) => [el, ...el.querySelectorAll("*")].every((x) => x.scrollWidth <= x.clientWidth + 1 || getComputedStyle(x).display === "inline")), "名字没被剪掉").toBe(true);
+    await capture(page, "names");
+    await names.first().click();
+    await expect(names).toHaveCount(3, { timeout: 10_000 });
+    await page.goto("/");
+    await expect(over(page)).toContainText("选了「" + name + "」");
+    await capture(page, "over");
+    for (const part of [over(page), over(page).locator("b")]) {
+      const at = await part.boundingBox();
+      expect(at.x + at.width, "在屏幕里").toBeLessThanOrEqual(390);
+    }
+    const mark = await over(page).locator("svg").boundingBox(), text = await over(page).locator(".ell").boundingBox();
+    expect(mark.y + mark.height / 2, "标记和问题在同一行").toBeGreaterThan(text.y);
+    expect(await narrow(page)).toBeLessThanOrEqual(0);
   });
 });

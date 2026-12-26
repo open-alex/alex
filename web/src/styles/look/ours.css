@@ -129,10 +129,11 @@
   .look .hm-way small { font-size: var(--text-caption); font-weight: 400; line-height: 1.45; color: var(--secondary); }
   .look .hm-way .hm-tag { flex: none; padding: 0 5px; border-radius: var(--radius-pill); font-size: var(--text-micro); color: var(--link); background: color-mix(in oklab, var(--link) 12%, transparent); }
   .look .hm-way[aria-disabled=true]:not([aria-busy=true]) { opacity: .45; cursor: default; }
+  .look .hm-ask-at { width: 100%; }
   .look .hm-ask .hm-ways { margin-top: 8px; }
   .look .hm-way-q { font-weight: 500; }
-  .look .hm-way-over { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; max-width: 600px; margin: 2px 0; outline: none; }
-  .look .hm-way-over > .ell { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+  .look .hm-way-over { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; max-width: min(600px, 100%); margin: 2px 0; outline: none; }
+  .look .hm-way-over > .ell { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 24px); }
   .look .hm-way-over > b { font-weight: 500; color: var(--text); }
 
   /* Several cards can wait in one turn. */

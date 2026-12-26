@@ -6,6 +6,7 @@ import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Way } from "@/components/home/Need";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
+import { useStill } from "@/lib/useOwnerRows";
 
 /** 拿不准时问他的一个问题，排在问它的那一轮下面。定了以后只留一行：问的什么，怎么定的。 */
 export function Ways({ of }: { of: OwnerChoice }) {
@@ -36,14 +37,24 @@ export function Ways({ of }: { of: OwnerChoice }) {
     pressed.current = true;
     answer.mutate(option);
   };
+  return <Asking c={c} busy={busy} which={answer.variables} wrong={answer.error?.message} press={press} />;
+}
+
+/** 还等着他选的。别的对话在写字，线会带着这张卡走：刚挪动过的那一会儿不收点击，免得按到旁边那个。 */
+function Asking({ c, busy, which, wrong, press }: { c: OwnerChoice; busy: boolean; which?: number; wrong?: string; press: (option: number) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const { still, early, guard } = useStill(box), off = busy || !still(c.id);
   return (
-    <section data-choice={c.id} className="companion-panel-card is-attention hm-card hm-ask" aria-label={t`等你选：${c.question}`}>
-      <div className="md hm-c hm-way-q"><MarkdownMessage content={c.question} /></div>
-      <div className="hm-acts hm-ways">
-        {c.options.map((o, i) => <Way key={o.name} label={o.name} result={o.result} recommended={o.recommended} busy={busy && answer.variables === i} off={busy} run={() => press(i)} />)}
-        <button type="button" className="btn sm ghost" disabled={busy} onClick={() => press(-1)}>{busy && answer.variables === -1 && <Spin />}{t`先放着`}</button>
-      </div>
-      {answer.isError && <p role="alert" className="hm-note hm-bad">{answer.error.message}</p>}
-    </section>
+    <div ref={box} onClickCapture={guard} className="hm-ask-at">
+      <section data-row={c.id} data-choice={c.id} className="companion-panel-card is-attention hm-card hm-ask" aria-label={t`等你选：${c.question}`}>
+        <div className="md hm-c hm-way-q"><MarkdownMessage content={c.question} /></div>
+        <div data-choices className="hm-acts hm-ways">
+          {c.options.map((o, i) => <Way key={o.name} label={o.name} result={o.result} recommended={o.recommended} busy={busy && which === i} off={off} run={() => press(i)} />)}
+          <button type="button" className="btn sm ghost" aria-disabled={off || undefined} onClick={() => !off && press(-1)}>{busy && which === -1 && <Spin />}{t`先放着`}</button>
+        </div>
+        {early === c.id && !busy && <span role="status" data-early className="hm-early">{t`清单刚变过，这一下没算，请再按一次`}</span>}
+        {wrong && !busy && <p role="alert" className="hm-note hm-bad">{wrong}</p>}
+      </section>
+    </div>
   );
 }

@@ -337,7 +337,7 @@ export function MissionWait({
       ? "idle"
       : "doing";
   const question = q.data?.owner.find(
-    (x) => x.mission_id === id && (x.generation || x.approval_id),
+    (x) => x.mission_id === id && (x.generation || x.approval_id || x.choice),
   );
   if (!q.data) return null;
   return (
