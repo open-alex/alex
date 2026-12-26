@@ -147,9 +147,11 @@ test.describe("本机入口", () => {
     expect((await waiting(request)).filter((o) => o.choice).map((o) => o.thread_id), "还没选").toEqual([thread_id]);
     await expect(it).not.toHaveAttribute("aria-disabled");
     // 提示自己不能把卡再推一下，不然读完提示正要按，又不算了。
-    const tall = () => card(page).evaluate((el) => el.getBoundingClientRect().height), told = await tall();
+    const spots = () => card(page).evaluate((el) => [el, ...el.querySelectorAll("button")].map((x) => x.getBoundingClientRect()).map((at) => [at.x, at.width, at.height].map(Math.round)));
+    const told = await spots();
+    expect(told.at(-1)[0], "「先放着」和上面几个左边对齐").toBe(told[1][0]);
     await expect(early).toHaveCount(0);
-    expect(await tall(), "提示不占地方").toBe(told);
+    expect(await spots(), "提示不占地方").toEqual(told);
     await expect(it).not.toHaveAttribute("aria-disabled");
     await it.click();
     await expect(over(page)).toContainText("选了「先发一版」");

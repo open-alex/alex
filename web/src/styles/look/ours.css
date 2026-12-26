@@ -123,7 +123,7 @@
   /* Ways to go on, one below the other, each with what comes of it. */
   .look .hm-acts.hm-ways { flex-direction: column; align-items: stretch; gap: 6px; }
   .look .hm-ways > .btn { flex: none; align-self: flex-start; }
-  .look .hm-ways-end { display: flex; align-items: center; gap: 12px; height: 32px; }
+  .look .hm-ways-end { display: flex; align-self: stretch; align-items: center; gap: 12px; height: 32px; }
   .look .hm-ways-end > .btn { flex: none; min-width: 60px; height: 100%; }
   .look .hm-ways-end > .btn[aria-disabled=true]:not([aria-busy=true]) { opacity: .45; cursor: default; }
   .look .hm-ways-end > .hm-early { min-width: 0; line-height: 1.3; }
