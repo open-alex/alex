@@ -44,13 +44,20 @@ func backWordOf(ctx context.Context, h *Hub, tid domain.ThreadID) (w backWord, r
 	return w, raw
 }
 
-// choseCopies holds the conversations that he began with 「在副本里改」, which says that he
-// looks at what they did before it goes back.
+// choseCopies holds the conversations that he had work in a copy with 「在副本里改」, which
+// says that he looks at what they did before it goes back. It is of that copy, not of the
+// next one.
 const choseCopies = "chose-copy:"
 
 func choseCopy(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 	v, _ := h.store.GetSystemState(ctx, choseCopies+string(tid))
 	return v != ""
+}
+
+// forgetCopy is for a copy that has gone back or is not there any more.
+func forgetCopy(ctx context.Context, h *Hub, sess domain.Session) error {
+	_, err := h.store.TakeSystemState(ctx, choseCopies+string(sess.ThreadID), "1")
+	return errors.Join(err, h.store.ForgetWorktree(ctx, sess))
 }
 
 // bringBack has what a conversation is about to change put into the owner's directory

@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -212,6 +213,54 @@ func TestWhatWaitedInLineAndIsHisToSee(t *testing.T) {
 			if r.holds(r.repo, "top.go") || !strings.Contains(r.waits(top)[0].Detail, "还没放回你的目录（top.go）") {
 				t.Errorf("he has not seen that: %+v", r.waits(top))
 			}
+		})
+	}
+}
+
+// 「在副本里改」 and 「先留在副本里」 are about what he sends then. Once he has seen that and
+// had it put back, the next piece that waits in line in the same conversation is done in his
+// directory, and lets the one behind it begin.
+func TestWhatHeSaidOfOneCopyIsNotOfTheNext(t *testing.T) {
+	for why, how := range map[string]string{"他选了在副本里改": "write_intent", "他说先别放回": "in_copy"} {
+		t.Run(why, func(t *testing.T) {
+			t.Parallel()
+			r := calcRig(t)
+			first, _ := r.say("看看 del 命令怎么写", nil)
+			top, _ := r.inLine(first, "等 del 那条做完，再加 top 命令", how)
+			r.ends(top)
+			r.ends(first)
+			req := r.itsTurn(top)
+			top.SessionID = req.SessionID
+			r.put(req.CWD, "top.go", "package app\n\nfunc top() {}\n")
+			r.ends(top)
+			r.untilItWaits(top, "top.go")
+			r.calls(top, http.MethodPost, "merge", nil, 200, "")
+			r.orders(top, "检查并提交")
+			r.comesTo(top, "等你", "没有推送（top.go）。等你确认是否做完。")
+
+			const then = "等 lib 那条做完，再加 sum 命令"
+			lib, _ := r.say("看看 lib 怎么写", map[string]any{"write_intent": true}) // not in his directory
+			more, _ := r.say(then, map[string]any{"thread_id": string(top.ThreadID)})
+			receipt := asks(t, r.h, protocol.DispatchCommandParams{SessionID: more.SessionID}, map[string]any{"action": "wait", "until": "conversation", "thread_id": lib.ThreadID, "then": then})["receipt"].(string)
+			if strings.Contains(receipt, "等你看过再放回你的目录") {
+				t.Errorf("he reads %q", receipt)
+			}
+			behind, _ := r.inLine(more, "等 sum 那条做完，再加 avg 命令")
+			r.ends(behind)
+			r.ends(more)
+			r.ends(lib)
+			req = r.itsTurn(more)
+			more.SessionID = req.SessionID
+			if req.CWD != r.repo {
+				t.Errorf("works in %s", req.CWD)
+			}
+			r.put(req.CWD, "sum.go", "package app\n\nfunc sum() {}\n")
+			r.ends(more)
+			r.comesTo(more, "等你", "没有推送（sum.go）。等你确认是否做完。")
+			if !r.holds(r.repo, "sum.go") || len(r.copies(more)) != 0 {
+				t.Error("it is in a copy still")
+			}
+			r.itsTurn(behind)
 		})
 	}
 }

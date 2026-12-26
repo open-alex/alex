@@ -72,7 +72,7 @@ func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUn
 	case err != nil:
 		return res, "", h.sayCopy(ctx, sess, err, say.Later("没能确认放回去了（%w），请先看看文件"))
 	case res.Cleaned:
-		err = h.store.ForgetWorktree(ctx, sess)
+		err = forgetCopy(ctx, h, sess)
 	}
 	if res.Cleaned || len(res.Files) > 0 {
 		said = sayFiles(ctx, h, sess, cameBack(res))
@@ -104,7 +104,7 @@ func dropCopy(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnU
 		said = say.T("副本丢掉了，里面没放回去的改动也一起没了")
 	}
 	sayFiles(ctx, h, sess, said)
-	return h.store.ForgetWorktree(ctx, sess)
+	return forgetCopy(ctx, h, sess)
 }
 
 // sayFiles leaves a line in the conversation about what became of its files. The

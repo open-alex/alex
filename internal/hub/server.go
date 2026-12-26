@@ -668,7 +668,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 		defer dropUnsaid(ctx, h, th.ID, &failed)
 	}
-	if req.WriteIntent {
+	if req.WriteIntent && req.missionItemID == "" {
 		if err := h.store.SetSystemState(ctx, choseCopies+string(th.ID), "1"); err != nil {
 			return SendResult{}, err
 		}

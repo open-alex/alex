@@ -28,7 +28,7 @@ func changesOf(ctx context.Context, h *Hub, sess domain.Session, of string) (out
 			return out, err
 		}
 	} else if sess.WorktreePath != "" && !out.Isolated && of != protocol.LastTurn && h.AtRest(ctx, sess.ThreadID) {
-		return out, h.store.ForgetWorktree(ctx, sess) // it went some other way
+		return out, forgetCopy(ctx, h, sess) // it went some other way
 	} else if out.Isolated && of != protocol.LastTurn {
 		lookedInCopy(ctx, h, sess, out)
 	}
