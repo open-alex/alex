@@ -79,7 +79,7 @@ export async function openTree(page) {
   if (page.viewportSize().width >= 768) return;
   await expect(page.locator(".mob-bnav")).toBeVisible(); // 刚变窄的那一下，左栏还没有收走
   if (await tree(page).isVisible()) return;
-  await bar(page).getByRole("button", { name: "对话", exact: true }).click();
+  await bar(page).getByRole("button", { name: /对话$/ }).click(); // 有没看过的，名字前面带着几条
   await still(page);
 }
 /** 在清单里找。 */
