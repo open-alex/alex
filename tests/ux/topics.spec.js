@@ -1,7 +1,7 @@
 import { decider, useDecider } from "./decider.js";
 import { test, expect, capture } from "./fixture.js";
 import { mine, settled, tools, within } from "./home.js";
-import { frames, openTree, sample, still, thread, threads, tree } from "./sidebar.js";
+import { frames, NOW, openTree, sample, still, thread, threads, tree } from "./sidebar.js";
 
 // 几条对话是一件事：从哪条开出来的就跟着哪条，本人也能归到一起、拿出来、合成一件。归不归由后端记，这里走真的接口。
 const node = (page, id) => page.locator(`#hm-threads [data-node="${id}"]`);
@@ -298,6 +298,23 @@ for (const width of [1440, 390])
       await capture(page, "pick");
     });
   });
+
+test("挑哪件事的时候先列八件，写明别的要搜", async ({ page }) => {
+  await page.clock.install({ time: new Date(NOW) }); // 放久了的那一组是收着的
+  await sample(page, { rows: Array.from({ length: 12 }, (_, i) => thread("n" + i, `第 ${i + 1} 件事`, "codex", "家里", -i, "10:00")) });
+  await page.goto("/");
+  await expect(tree(page).getByRole("treeitem").nth(1)).toBeVisible();
+  const row = tree(page).locator("[data-thread]").first();
+  await row.hover();
+  await row.locator("[data-ask]").click();
+  await pick(page, /^归到哪件事/);
+  const dialog = page.getByRole("dialog", { name: "归到哪件事" });
+  await expect(dialog.locator(".mi")).toHaveCount(8);
+  await expect(dialog).toContainText("先列最近的 8 件，别的在上面搜");
+  await page.keyboard.type("第 1");
+  await expect(dialog.locator(".mi")).not.toHaveCount(8);
+  await expect(dialog).not.toContainText("先列最近的");
+});
 
 test("归不过去的时候写明为什么，选单不关", async ({ page, request, hubHome, site }) => {
   const id = await family(request, hubHome, site);

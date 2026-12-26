@@ -405,6 +405,26 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       await expect(page.locator("[data-user-message]")).toContainText("同步账单");
     });
 
+    test("上面那条提醒晚到，离开那一行也不会被它盖住", async ({ page, request, hubHome }) => {
+      for (let i = 1; i <= 6; i++) await post(request, "chat/send", { prompt: "整理第 " + i + " 份资料", harness: "fake" });
+      await expect.poll(async () => (await read(request, "timeline?limit=60")).rows.filter((r) => r.kind === "answer").length).toBe(6);
+      await post(request, "chat/send", { prompt: "同步账单 [FAKE:503]", harness: "fake" });
+      await expect.poll(async () => (await read(request, "progress")).owner.length).toBe(1);
+      earlier(hubHome, 2 * HOUR + 5 * MINUTE);
+      lastLooked(hubHome, 2 * HOUR);
+      await page.route(/\/api\/v1\/nodes$/, async (r) => {
+        await new Promise((ok) => setTimeout(ok, 1500));
+        await r.continue();
+      });
+      await page.goto("/");
+      const top = (at) => page.locator(at).first().evaluate((el) => Math.round(el.getBoundingClientRect().top));
+      await expect(page.locator("[data-away]")).toBeInViewport({ ratio: 1 });
+      await expect(page.locator(".hm-banner"), "设备的消息到了才有").toHaveCount(0);
+      await expect(page.locator(".hm-banner")).toBeVisible();
+      await page.waitForTimeout(600);
+      expect(await top("[data-away]")).toBeGreaterThanOrEqual(await page.locator(".hm-banner").evaluate((el) => Math.round(el.getBoundingClientRect().bottom)));
+    });
+
     for (const [where, tall] of [["", 700], ["，那一行下面没几句、已经在最下面", 1200]])
     test("停在那一行以后，上面才冒出一条提示、长出一截，那一行还露全" + where, async ({ page, request, hubHome }) => {
       await page.setViewportSize({ width, height: tall });

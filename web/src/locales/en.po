@@ -2478,6 +2478,10 @@ msgstr "Save or discard your changes first"
 msgid "先停下了，还没发"
 msgstr "Held back and not sent yet"
 
+#: src/components/topics/TopicMenu.tsx
+msgid "先列最近的 {FIRST} 件，别的在上面搜"
+msgstr "The {FIRST} latest are listed. Search above for the rest."
+
 #: src/components/Meet.tsx
 msgid "先到这里"
 msgstr "Stop here"

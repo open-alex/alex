@@ -154,6 +154,18 @@ test("写字的时候底栏让开，写完回来；关上抽屉焦点回到点�
   await expect(page.locator(".rsheet")).toHaveCount(0);
 });
 
+test("抽屉开着按返回，换了页，抽屉也收起来", async ({ page }) => {
+  await sample(page);
+  await page.goto("/");
+  await tab(page, "事项").click();
+  await expect(page).toHaveURL(/\/progress$/);
+  await bar(page).getByRole("button", { name: /对话$/ }).click();
+  await expect(page.locator(".rsheet")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator(".rsheet")).toHaveCount(0);
+});
+
 test("键盘出来的时候，搜索待在键盘上面，写的字和找到的都看得见", async ({ page }) => {
   await page.goto("/");
   // 无头浏览器没有软键盘，把它占掉的那一块告诉页面。

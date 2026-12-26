@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { LookPortal, LookRoot } from "@/components/look/Look";
@@ -25,6 +25,12 @@ export function Phone({ owner, unread }: { /** 有几件在等他，几条对话
   const [open, setOpen] = useState<Open>("");
   const from = useRef<HTMLButtonElement>(null), last = useRef<HTMLButtonElement>(null);
   const close = () => setOpen("");
+  // 按返回换了下面那一页，抽屉不能还盖着。
+  useEffect(() => {
+    const back = () => setOpen("");
+    addEventListener("popstate", back);
+    return () => removeEventListener("popstate", back);
+  }, []);
   const go = (path: string) => {
     if (path === TALKS) return setOpen("talks");
     close();

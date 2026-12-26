@@ -2478,6 +2478,10 @@ msgstr "先保存或放弃现在的改动"
 msgid "先停下了，还没发"
 msgstr "先停下了，还没发"
 
+#: src/components/topics/TopicMenu.tsx
+msgid "先列最近的 {FIRST} 件，别的在上面搜"
+msgstr "先列最近的 {FIRST} 件，别的在上面搜"
+
 #: src/components/Meet.tsx
 msgid "先到这里"
 msgstr "先到这里"

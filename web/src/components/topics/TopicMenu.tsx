@@ -117,6 +117,7 @@ function Pick({ title, note, busy, wrong, not, onPick, ...frame }: Frame & { tit
       <Seek value={query} onChange={setQuery} placeholder={t`按标题或说过的话找`} first={!phone} />
       {list.words && list.failed && <p role="alert" className="hm-note">{t`说过的话现在搜不了，只按标题找了`}</p>}
       {shown.map(([id, th]) => <Item key={id} icon={th.topic ? "suites" : "chat"} name={th.topic?.title ?? list.activities.get(th.ID)?.title} sub={th.topic && t`${th.topic.n} 条对话`} disabled={busy} onPick={() => onPick(id)} />)}
+      {!list.words && all.size > FIRST && <Note>{t`先列最近的 ${FIRST} 件，别的在上面搜`}</Note>}
       {list.words && list.more && <Item name={t`再找更早的`} disabled={list.busy} onPick={() => void list.next()} />}
       {!shown.length && list.current && !list.failed && <Note>{list.words ? t`没有匹配的对话` : t`没有别的对话了`}</Note>}
       {(!list.current && !list.failed || busy) && <p className="hm-note"><Spin /></p>}
