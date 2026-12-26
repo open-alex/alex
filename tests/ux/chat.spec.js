@@ -177,14 +177,14 @@ test("没见过的报错原样写出来，不用点开", async ({ page }) => {
 });
 
 for (const width of [1440, 1066, 390]) {
-  test("额度用完写明几点恢复，原话放得回输入框 " + width, async ({ page }) => {
+  test("额度用完没说几点恢复，原话放得回输入框 " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.locator("input[type=file]").setInputFiles({ name: "值班表.txt", mimeType: "text/plain", buffer: Buffer.from("周一 甲") });
     await expect(page.locator("[data-pending-attachments]")).toContainText("10 B");
-    const words = "整理值班手册 [FAKE:FAIL:quota_exhausted:7200:You've hit your usage limit]";
+    const words = "整理值班手册 [FAKE:FAIL:quota_exhausted:0:You've hit your usage limit]";
     await send(page, words);
     const notice = page.locator("[data-stopped]");
-    await expect(notice).toContainText(/没做完：额度用完了，约 (\d\d-\d\d )?\d\d:\d\d 恢复\s*等额度恢复后说「继续」，或者换个模型。/);
+    await expect(notice).toContainText(/没做完：额度用完了\s*等额度恢复后说「继续」，或者换个模型。/);
     await capture(page, "quota-" + width);
     const input = page.locator("textarea:visible");
     await input.fill("再短一点");

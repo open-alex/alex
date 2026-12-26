@@ -72,6 +72,10 @@ export async function feishuTown() {
   };
   // Somebody puts the mention into the message he sent last. Feishu tells nobody.
   town.edits = (text) => Object.assign(town.said[0], { updated: true, body: { content: JSON.stringify({ text: "@_user_1 " + text }) }, mentions: [{ key: "@_user_1", name: "bot", id: "ou_bot", id_type: "open_id" }] });
+  // He presses a button of a card that the bot sent.
+  town.taps = (app, who, value) => town.happens(app, "card.action.trigger", {
+    operator: { open_id: who }, action: { tag: "button", value }, context: { open_message_id: "om_card", open_chat_id: "oc_" + app },
+  });
   // Puts an event on the line of one bot: a protobuf frame around it, in one websocket frame.
   town.happens = (app, event_type, what) => {
     const id = "ev_" + ++ids;
@@ -112,9 +116,11 @@ export async function ownerInFeishu(request, home, town) {
     db.exec("UPDATE profiles SET persona_id=(SELECT default_persona_id FROM agents WHERE name='alex')");
     db.exec("UPDATE system_state SET value=json_set(value,'$.mode','ws','$.app_id','cli_main') WHERE key='feishu_config'");
   } finally { db.close(); }
-  const [app] = town.lines.keys();
+  const [app] = town.lines.keys(), him = "ou_me_" + app.slice(4).replace(/0{10}$/, "");
   return {
-    says: (text, who = "ou_me_" + app.slice(4).replace(/0{10}$/, "")) => town.says(app, who, text),
+    says: (text, who = him) => town.says(app, who, text),
+    /** 点它发的卡片上的一个按钮，值就是卡片里写的。 */
+    taps: (value) => town.taps(app, him, value),
     /** 同事在群里 @ 它说一句。 */
     asks: (text) => town.asks(app, text),
   };
