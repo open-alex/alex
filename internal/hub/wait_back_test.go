@@ -41,7 +41,7 @@ func (r *copyRig) itsTurn(res SendResult) protocol.AdapterStartRequest {
 		r.h.tickControls(r.t.Context())
 		select {
 		case req := <-r.hand.began:
-			if req.SessionID != res.SessionID {
+			if sess, err := r.h.store.GetSession(r.t.Context(), req.SessionID); err != nil || sess.ThreadID != res.ThreadID {
 				r.t.Fatalf("another one began: %s", req.SessionID)
 			}
 			return req
@@ -180,18 +180,33 @@ func TestWhatWaitedInLineAndIsHisToSee(t *testing.T) {
 			t.Error("it is said to be in a copy still")
 		}
 	})
-	for why, how := range map[string]string{"他选了在副本里改": "write_intent", "他说先别放回": "in_copy"} {
+	for why, how := range map[string]string{"他选了在副本里改": "write_intent", "他说先别放回": "in_copy", "他说先别放回，那时目录空着": ""} {
 		t.Run(why, func(t *testing.T) {
 			t.Parallel()
 			r := calcRig(t)
-			del, _ := r.say("看看 del 命令怎么写", nil)
-			top, dir := r.inLine(del, "等 del 那条做完，再加 top 命令", how)
+			const add = "等 del 那条做完，再加 top 命令"
+			first, _ := r.say("看看 del 命令怎么写", nil)
+			del, top := first, SendResult{}
+			if how != "" {
+				top, _ = r.inLine(del, add, how)
+			} else { // it waits for one in a copy
+				del, _ = r.inLine(first, "等那条看完，再加 del 命令")
+				r.ends(del)
+				r.ends(first)
+				r.itsTurn(del)
+				var req protocol.AdapterStartRequest
+				if top, req = r.say(add, nil); req.CWD != r.repo {
+					t.Fatalf("setup: works in %s", req.CWD)
+				}
+				asks(t, r.h, protocol.DispatchCommandParams{SessionID: top.SessionID}, map[string]any{"action": "wait", "until": "conversation", "thread_id": del.ThreadID, "then": add, "in_copy": true})
+			}
 			r.ends(top)
 			r.ends(del)
-			if req := r.itsTurn(top); !strings.Contains(req.LedgerBlock, "要放回去，用户说一声就行") {
-				t.Errorf("the executor hears %q", req.LedgerBlock)
+			req := r.itsTurn(top)
+			if top.SessionID = req.SessionID; req.CWD == r.repo || !strings.Contains(req.LedgerBlock, "要放回去，用户说一声就行") {
+				t.Errorf("in %s the executor hears %q", req.CWD, req.LedgerBlock)
 			}
-			r.put(dir, "top.go", "package app\n\nfunc top() {}\n")
+			r.put(req.CWD, "top.go", "package app\n\nfunc top() {}\n")
 			r.ends(top)
 			waitForCondition(t, 30*time.Second, func() bool { return len(r.waits(top)) > 0 }, "it to be shown to him")
 			if r.holds(r.repo, "top.go") || !strings.Contains(r.waits(top)[0].Detail, "还没放回你的目录（top.go）") {

@@ -74,7 +74,10 @@ func bringBack(ctx context.Context, h *Hub, tid domain.ThreadID, entry string) {
 // the next turn of it is over, without another word of his.
 func goesBack(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 	w, _ := backWordOf(ctx, h, tid)
-	return (w.Waits || w.Own) && !(w.Own && leftOpen(ctx, h, tid))
+	if w.Own {
+		return !leftOpen(ctx, h, tid)
+	}
+	return w.Waits
 }
 
 func (c *ownerCall) putBack(ctx context.Context) (store.OwnerRequest, error) {

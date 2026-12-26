@@ -315,7 +315,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	if claimed.OwnerEntry == "" {
 		mode = stepTier(ctx, h, *claimed)
 	}
-	timed, begins := false, ""
+	timed, apart, begins := false, false, ""
 	if m.Ledger.Objective != "" { // the title may be what he once asked for, which reads like asking again
 		prompt = fmt.Sprintf("[Mission %s rev.%d] %s\n\n%s", m.ID, m.CurrentRevisionNo, shorten(m.Ledger.Objective, 48), claimed.Instruction)
 	}
@@ -352,7 +352,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 				begins = startNotice(first)
 				prompt += "\n" + checkFirst(first)
 			}
-			if !wait.AnswerOnly && !wait.InCopy {
+			if apart = wait.InCopy && !wait.AnswerOnly; !apart && !wait.AnswerOnly {
 				bringBack(ctx, h, claimed.ThreadID, wait.Entry)
 			}
 		}
@@ -379,6 +379,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		Prompt:         claimed.Instruction,
 		modelPrompt:    prompt,
 		title:          m.Title, // "do it as described above" says nothing in a list
+		WriteIntent:    apart,   // nobody may have been in his directory when he said so
 	}
 
 	sendReq.by = ofStep(*claimed)

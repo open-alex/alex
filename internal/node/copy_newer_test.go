@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -42,10 +43,14 @@ func TestCopyWithNothingOfItsOwnKeepsUp(t *testing.T) {
 
 	sh(t, r.repo, identity+`printf '口径三\n二\n三\n四\n五\n六\n' > 账单.md; mkdir sub; echo sub > sub/in.txt; git add 账单.md .gitignore sub; git commit -qm three
 		echo more > 'more *.txt'; rm mine.txt; echo 'done' > draft.txt; chmod +x draft.txt; ln -s 账单.md link`)
+	looks := func(p *protocol.DispatchCommandParams) { p.PermissionMode = domain.PermPlan }
+	r.turn("test -e sub/in.txt", resumed, looks) // which is as much a question about how it is now
+	ear.wants(t, r.own(), "你在一份副本里", newer)
+	sh(t, r.repo, "echo more >> draft.txt")
 	r.turn("cat 账单.md 'more *.txt' draft.txt > seen.txt; sed -i.b 's/六/七/' 账单.md; rm 账单.md.b", resumed)
 	ear.wants(t, r.own(), "你在一份副本里", newer, "先看文件现在的样子")
-	r.wantFiles("added seen.txt +8 -0", "modified 账单.md +1 -1")
-	if got := r.inCopy("cat seen.txt out/built; git log -1 --format=%s; readlink link; test -x draft.txt; test ! -e mine.txt"); got != "口径三\n二\n三\n四\n五\n六\nmore\ndone\nx\nthree\n账单.md\n" {
+	r.wantFiles("added seen.txt +9 -0", "modified 账单.md +1 -1")
+	if got := r.inCopy("cat seen.txt out/built; git log -1 --format=%s; readlink link; test -x draft.txt; test ! -e mine.txt"); got != "口径三\n二\n三\n四\n五\n六\nmore\ndone\nmore\nx\nthree\n账单.md\n" {
 		t.Fatalf("goes on with something else: %q", got)
 	}
 	if now, err := os.Stat(r.own()); err != nil || !os.SameFile(at, now) {
@@ -58,6 +63,10 @@ func TestCopyWithNothingOfItsOwnKeepsUp(t *testing.T) {
 
 	sh(t, r.repo, "sed -i.b 's/口径三/口径四/' 账单.md; rm 账单.md.b") // and from now on there is something
 	r.turn("cat 账单.md > again.txt; rm -r out", resumed)
+	if told := ear.wants(t, r.own(), "你在一份副本里"); strings.Contains(told, newer) {
+		t.Fatalf("it has work of its own there: %s", told)
+	}
+	r.turn("test -e again.txt", resumed, looks)
 	if told := ear.wants(t, r.own(), "你在一份副本里"); strings.Contains(told, newer) {
 		t.Fatalf("it has work of its own there: %s", told)
 	}
@@ -217,4 +226,22 @@ func TestCopyHeHasGotTheWorkOf(t *testing.T) {
 	}
 	git("checkout", "-q", "账单.md")
 	r.wantFiles("modified 账单.md +1 -1")
+}
+
+// It was gone while a turn worked there. The next one only looks, and what comes to the
+// copy for that is not what the first one did.
+func TestWhatComesToACopyIsNotOfTheTurnThatWasCutOff(t *testing.T) {
+	t.Parallel()
+	r, _, ear := newCopyRig(t)
+	r.turn("true", auto)
+	if err := r.d.changesBegin(t.Context(), "ses", r.own()); err != nil {
+		t.Fatal(err)
+	}
+	sh(t, r.repo, "echo 口径三 > 账单.md")
+	r.turn("cat 账单.md", resumed, func(p *protocol.DispatchCommandParams) { p.PermissionMode = domain.PermPlan })
+	ear.wants(t, r.own(), newer)
+	r.wantFiles()
+	if undone, refused := r.undo(); refused == "" {
+		t.Errorf("takes back %+v, and there is %q now", undone, r.inCopy("cat 账单.md"))
+	}
 }

@@ -34,22 +34,53 @@ func (d *Daemon) goesOnInCopy(ctx context.Context, sid domain.SessionID, own Wor
 		return "", nil, nil
 	}
 	defer done()
-	to, err := own.newer(ctx, s)
-	if err != nil {
-		Log.Printf("%q leaves the copy of %s as it is: %v", d.cfg.NodeName, sid, err)
-	} else if to != nil {
-		if err := own.catchUp(ctx, s, to); err != nil {
-			return "", nil, say.Errorf("副本没能换成 %s 现在的样子，这一轮没有开始，原因是「%s」", own.RepoRoot, inGitsWords(err))
-		} else if to.files {
-			tell = tellNewer
-		}
-		return tell, nil, nil
+	if is, tell, err := d.keepsUp(ctx, sid, own, s); is || err != nil {
+		return tell, nil, err
 	}
 	stuck, theirs, err := own.shows(ctx, s, dir)
 	if err != nil {
 		Log.Printf("%q cannot show %s what does not go back: %v", d.cfg.NodeName, sid, err)
 	}
 	return tellTheirs(stuck, dir), theirs, nil
+}
+
+// keepsUp has the copy become so, if it does. It is said if other files are there now.
+func (d *Daemon) keepsUp(ctx context.Context, sid domain.SessionID, own WorktreeRecord, s *standing) (is bool, tell string, err error) {
+	to, err := own.newer(ctx, s)
+	if err != nil {
+		Log.Printf("%q leaves the copy of %s as it is: %v", d.cfg.NodeName, sid, err)
+	}
+	if err != nil || to == nil {
+		return false, "", nil
+	}
+	if err := own.catchUp(ctx, s, to); err != nil {
+		return false, "", say.Errorf("副本没能换成 %s 现在的样子，这一轮没有开始，原因是「%s」", own.RepoRoot, inGitsWords(err))
+	}
+	if to.files {
+		tell = tellNewer
+	}
+	return true, tell, nil
+}
+
+// looksInCopy does so for a turn that changes nothing. While somebody puts the copy back
+// or takes something in it back, it looks at what is there.
+func (d *Daemon) looksInCopy(ctx context.Context, sid domain.SessionID, own WorktreeRecord) (tell string, err error) {
+	place, release, err := enter(ctx, own.WorktreePath)
+	if err != nil || place == "" {
+		return "", nil
+	}
+	defer release()
+	if err := d.changesEnd(ctx, sid, true); err != nil { // of the turn before, which is not to answer for what comes now
+		Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, sid, err)
+	}
+	s, done, err := own.stands(ctx)
+	if err != nil {
+		Log.Printf("%q leaves the copy of %s as it is: %v", d.cfg.NodeName, sid, err)
+		return "", nil
+	}
+	defer done()
+	_, tell, err = d.keepsUp(ctx, sid, own, s)
+	return tell, err
 }
 
 // shows lays them out, and names those that do not go back. files are the ones the copy
