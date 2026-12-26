@@ -65,6 +65,33 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       await expect(long).not.toContainText("第 12 处改动");
       await expect(page).toHaveURL("/");
     });
+
+    test("送到了的回音来得慢，线上先有了那句：从头到尾只看得到一份", async ({ page }) => {
+      await page.route(/\/api\/v1\/(chat|intake)\/send$/, async (route) => {
+        const response = await route.fetch();
+        await new Promise((r) => setTimeout(r, 1500));
+        await route.fulfill({ response });
+      });
+      await page.goto("/");
+      await expect(page.getByText("还没有说过话")).toBeVisible();
+      await page.evaluate(() => {
+        window.copies = [];
+        const step = () => {
+          window.copies.push([...document.querySelectorAll("main [data-user-message]")].filter((el) => el.textContent.includes("珠峰有多高")).length);
+          requestAnimationFrame(step);
+        };
+        step();
+      });
+      const replied = page.waitForResponse(/\/api\/v1\/(chat|intake)\/send$/);
+      await say(page, "珠峰有多高");
+      await expect(mine(page, "珠峰有多高")).toBeVisible({ timeout: 1400 });
+      await capture(page, "before-the-reply");
+      await replied;
+      await expect(answers(page)).toContainText("ack: 珠峰有多高");
+      await settled(page);
+      const seen = await page.evaluate(() => window.copies);
+      expect(seen.slice(seen.indexOf(1)).filter((n) => n !== 1), "说出去以后每一帧都正好一份").toEqual([]);
+    });
   });
 
 for (const width of [1440, 390])

@@ -30,6 +30,11 @@ func TestTheSidebarStaysAsHeArrangedIt(t *testing.T) {
 	if code != http.StatusOK || l.Menu == nil || l.Menu.Order[1] != "/c" || !l.Menu.Open || l.Tree == nil || l.Tree.By != "state" || !l.Tree.Shut["p:prj_1"] || l.Colors["prj_1"] != "purple" {
 		t.Fatalf("lost a part: %d %+v", code, l)
 	}
+	for _, by := range []string{"project", "folder", "device", "time", "state"} {
+		if code, l := put(map[string]any{"tree": treeLayout{By: by}}); code != http.StatusOK || l.Tree.By != by {
+			t.Errorf("by %s: %d %+v", by, code, l.Tree)
+		}
+	}
 	for _, bad := range []any{
 		map[string]any{"colors": map[string]string{"prj_1": "url(x)"}},
 		map[string]any{"tree": map[string]any{"by": "mood"}},

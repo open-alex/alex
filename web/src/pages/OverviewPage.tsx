@@ -28,7 +28,7 @@ import { isUnread } from "@/components/Unread";
 import { setTheme, useTheme, type Theme } from "@/lib/appearance";
 import { useAttachments } from "@/lib/attachments";
 import { overrideOf, tierOf, useChoice, type Offer, type Quoted } from "@/lib/choice";
-import { contents, noDevice, readChoice, send as handOver, sentence, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
+import { contents, isGoing, noDevice, readChoice, send as handOver, sentence, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { openPalette } from "@/shell/CommandPalette";
 
 const RECENT = 6;
@@ -96,7 +96,9 @@ export function OverviewPage() {
     for (const key of ["timeline", "routeQuestions", "threads", "progress", "status"]) void qc.invalidateQueries({ queryKey: [key] });
   };
   useLeftOver("home", arrived);
-  const here = landed.filter(({ at }) => line.query.dataUpdatedAt <= at);
+  // 线上可能先有了这句，才等到送到了的回音。
+  const there = useMemo(() => new Set(line.rows.map((r) => r.external_msg_id)), [line.rows]);
+  const here = landed.filter(({ it, at }) => line.query.dataUpdatedAt <= at && !there.has(it.number));
 
   // 只看着一件事，说的话就接着它。写在输入框边上，他能改；看全部的时候放掉。他自己先选好的不动。
   const into = line.of === only ? matter?.latest : undefined;
@@ -187,7 +189,7 @@ export function OverviewPage() {
               blank={matter ? !here.length && <NoLines of={matter} /> : empty && <Blank alex={alex} onStart={(words) => setText(words)} />}
             >
               {here.map(({ it }) => <Landed key={it.number} it={it} />)}
-              <Sending lost={lost.others} doing={choice.direct ? t`正在交出去` : t`正在看放到哪`} again={send} />
+              <Sending lost={lost.others.filter((it) => !isGoing(it) || !there.has(it.number))} doing={choice.direct ? t`正在交出去` : t`正在看放到哪`} again={send} />
               {!line.of && (
                 <>
                   <RouteQuestions onPicked={() => {
