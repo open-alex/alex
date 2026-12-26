@@ -204,6 +204,9 @@ export async function visit(page, name) {
     if (name === "对话") {
       await bar(page).getByRole("button", exact).click();
       await page.getByRole("dialog", exact).getByRole("button", { name: "新建对话", exact: true }).click();
+      const box = page.locator("main textarea:visible");
+      await expect(box).toBeFocused();
+      await box.evaluate((el) => el.blur()); // 收起键盘，底栏才回来
     } else if (await bar(page).getByRole("link", exact).count()) await bar(page).getByRole("link", exact).click();
     else {
       await (await openMore(page)).getByRole("menuitem", { name: new RegExp("^" + name) }).click();

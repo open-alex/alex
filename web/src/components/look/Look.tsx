@@ -116,7 +116,7 @@ export function Look({ side, sideName, waiting = 0, open: wanted, onOpened, chil
         </div>, bar)}
       {!phone && side && right && createPortal(
         <>
-          <div className="hd-right">
+          <div className="hd-right" inert={!open}>
             <div className="hd-right-in">
               <span className="rtitle hm-rtitle">{t`现在`}</span>
               <button type="button" className="ibtn sm rclose" aria-label={t`关闭右侧栏`} onClick={turn}><Icon name="x" /></button>
