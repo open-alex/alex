@@ -212,7 +212,9 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	}
 	asks := err == nil && outcome == "done" && q.Turn == command // what it made is half of something, and how that goes on is up to him
 	made, gone := c.See(sess.NodeID, r, unsure, beside(ctx, h, mid, sess.NodeID, project.Repository)...)
-	made = made || c.Uncommitted != nil && c.Uncommitted.Hold == store.HoldChoice && c.Thread == th.ID // there may be nothing left to change after his answer
+	if !made && c.Uncommitted != nil && c.Uncommitted.Hold == store.HoldChoice && c.Thread == th.ID {
+		made = !leftOpen(ctx, h, th.ID) // there may be nothing left to change after his answer
+	}
 	if mid == "" {
 		if c.Uncommitted == nil {
 			return nil

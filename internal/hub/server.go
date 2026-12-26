@@ -313,6 +313,7 @@ type SendRequest struct {
 	placed               bool         // it was not said in the conversation itself, but Alex or the owner put it there. Its tier is its own
 	small                bool         // small talk or a look back, which are no work in a project
 	chose                bool         // the owner picked it from what a model offered him, see pickChoice
+	asked                string       // the question of a model's that it answers, see saidInstead
 	moved                bool         // the owner took it out of another conversation, together with what came before it
 	observedProject      store.HostedProject
 	firing               *store.Firing         // of the scheduled task that says this
@@ -815,14 +816,14 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		Attachments:   msgAttachments,
 		ExternalMsgID: req.ExternalMsgID,
 	}
+	if req.followup == "" { // or it waited, and he said it before he was asked
+		saidInstead(ctx, h, &req)
+	}
 	words, err := sayWords(ctx, h, req, asNotice(input, req))
 	if err != nil {
 		return SendResult{}, err
 	}
 	inputMsg := words[len(words)-1]
-	if req.followup == "" { // or it waited, and he said it before he was asked
-		saidInstead(ctx, h, &req)
-	}
 	for _, m := range words {
 		if mainAssistant && req.taken == nil {
 			req.modelPrompt += noteOwnerWord(ctx, h, req, th, m, owner, said)

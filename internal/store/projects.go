@@ -358,6 +358,11 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 		default:
 			return say.Errorf("未知操作")
 		}
+		if status != domain.MissionActive { // where a check that passes ends the goal, he still has to answer
+			if _, err := tx.ExecContext(ctx, `UPDATE owner_choices SET state=?, ended_at=? WHERE state='open' AND thread_id IN (SELECT id FROM threads WHERE mission_id=?)`, ChoiceClosed, timeText(time.Now()), mid); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, "UPDATE missions SET status=?,updated_at=? WHERE id=?", status, nowRFC3339(), mid); err != nil {
 			return err
 		}

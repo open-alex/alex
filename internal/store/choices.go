@@ -66,9 +66,6 @@ func (s *Store) migrateChoices(ctx context.Context) error {
  END;
  CREATE TRIGGER IF NOT EXISTS choices_end_with_thread AFTER UPDATE OF archived_at ON threads WHEN NEW.archived_at<>'' BEGIN
   UPDATE owner_choices SET state='closed', ended_at=strftime('%Y-%m-%dT%H:%M:%f000000Z','now') WHERE thread_id=NEW.id AND state='open';
- END;
- CREATE TRIGGER IF NOT EXISTS choices_end_with_goal AFTER UPDATE OF status ON missions WHEN NEW.status IN ('completed','archived') BEGIN
-  UPDATE owner_choices SET state='closed', ended_at=strftime('%Y-%m-%dT%H:%M:%f000000Z','now') WHERE thread_id IN (SELECT id FROM threads WHERE mission_id=NEW.id) AND state='open';
  END;`)
 	if err != nil {
 		return fmt.Errorf("create choices: %w", err)

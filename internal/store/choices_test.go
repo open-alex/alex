@@ -92,10 +92,7 @@ func TestAChoiceEndsWithItsConversationOrGoal(t *testing.T) {
 	if err := m.ChangeThread(ctx, m.ids["归档的"], "", &yes); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.UpdateMissionStatus(ctx, goal, domain.MissionActive); err != nil || m.state(done.ID) != ChoiceOpen {
-		t.Fatal(err, m.state(done.ID))
-	}
-	if err := m.UpdateMissionStatus(ctx, goal, domain.MissionCompleted); err != nil {
+	if err := m.ChangeMission(ctx, goal, MissionChange{Action: "complete", Checked: &[]int{}, Revision: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if m.state(away.ID) != ChoiceClosed || m.state(done.ID) != ChoiceClosed || m.state(other.ID) != ChoiceOpen {

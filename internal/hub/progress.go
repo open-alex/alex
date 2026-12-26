@@ -596,12 +596,16 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 	if p.CanAnswer = h.ownerWorkspace(r); p.CanAnswer {
 		p = withHandover(r.Context(), h, p)
 	}
-	p.Summary = summaryFor(r.Context(), h, p, false) // preview of the owner DM
-	for i := range p.Owner {
-		if !p.CanAnswer { // what was held back from a group is not for whoever else reads along here
-			p.Owner[i].GroupAsk, p.Owner[i].Choice = nil, nil
+	for i, it := range p.Owner {
+		if p.CanAnswer {
+			break
 		}
+		if it.Choice != nil {
+			p.Owner[i].Detail = say.T("要你选一个做法")
+		}
+		p.Owner[i].GroupAsk, p.Owner[i].Choice = nil, nil // what was held back from a group is not for whoever else reads along here
 	}
+	p.Summary = summaryFor(r.Context(), h, p, false) // preview of the owner DM
 	writeJSON(w, 200, p)
 }
 

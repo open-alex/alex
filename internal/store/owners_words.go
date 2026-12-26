@@ -13,7 +13,8 @@ import (
 type Saying struct {
 	ID     domain.MessageID
 	Text   string
-	Before string
+	Before string // the end of the last answer, and the question if this answers one
+	Picked bool   // it is one of the ways a model offered him, in the model's words
 }
 
 // OwnersWords lists in order what he said in some conversations, in each of them after
@@ -23,6 +24,7 @@ func (s *Store) OwnersWords(ctx context.Context, owner string, after map[domain.
 	in, _ := json.Marshal(after)
 	rows, err := s.reader.QueryContext(ctx, `SELECT m.id,m.content,
   coalesce((SELECT a.content FROM messages a WHERE a.thread_id=m.thread_id AND a.rowid<m.rowid AND a.sender_type='assistant' AND a.recalled=0 ORDER BY a.rowid DESC LIMIT 1),'')
+  ||coalesce(' '||(SELECT value FROM system_state WHERE key='answers:'||m.id),''), m.external_msg_id LIKE 'pick\_%' ESCAPE '\'
  FROM json_each(?1) t JOIN messages m ON m.thread_id=t.key AND m.rowid>coalesce((SELECT rowid FROM messages WHERE id=t.value),0)
  WHERE m.sender_type='user' AND m.sender_id<>'handoff' AND m.recalled=0
   AND coalesce((SELECT value FROM system_state WHERE key='said-by:'||m.id),?2)=?2
@@ -33,7 +35,7 @@ func (s *Store) OwnersWords(ctx context.Context, owner string, after map[domain.
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var w Saying
-		if err = rows.Scan(&w.ID, &w.Text, &w.Before); err != nil {
+		if err = rows.Scan(&w.ID, &w.Text, &w.Before, &w.Picked); err != nil {
 			return nil, err
 		}
 		words = append(words, w)
@@ -71,6 +73,15 @@ func (s *Store) LastSaid(ctx context.Context, in []domain.ThreadID) (map[domain.
 		last[tid] = id
 	}
 	return last, rows.Err()
+}
+
+// MarkAnswer keeps with a message which question of a model's it answers. The question
+// is not among the messages.
+func (s *Store) MarkAnswer(ctx context.Context, id domain.MessageID, question string) error {
+	if question == "" {
+		return nil
+	}
+	return s.SetSystemState(ctx, "answers:"+string(id), question)
 }
 
 // MarkOrder puts on record that Alex has carried out a message by itself. It was about
