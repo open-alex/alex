@@ -96,6 +96,10 @@ function PopBox({ open, onClose, anchor, title, role, wide, children }: Props & 
       const width = box.current.offsetWidth, up = from.top > innerHeight / 2;
       const right = from.left + width > innerWidth - 12 || !!anchor.current!.closest(".r");
       setEnd(right);
+      // 上下都放不下整张菜单，就挨在旁边往上挪，不让最后几项藏在里面。能写字、会变长的那种不挪。
+      const tall = box.current.scrollHeight + 2;
+      if (role === "menu" && tall > (up ? from.top : innerHeight - from.bottom) - 20 && from.right + 6 + width <= innerWidth - 12)
+        return setAt({ left: from.right + 6, top: Math.max(12, Math.min(from.top, innerHeight - tall - 12)), maxHeight: innerHeight - 24 });
       setAt({
         left: Math.max(12, Math.min(right ? from.right - width : from.left, innerWidth - width - 12)),
         ...(up ? { bottom: innerHeight - from.top + 8, maxHeight: from.top - 20 } : { top: from.bottom + 8, maxHeight: innerHeight - from.bottom - 20 }),
@@ -105,7 +109,7 @@ function PopBox({ open, onClose, anchor, title, role, wide, children }: Props & 
     const seen = new ResizeObserver(place);
     seen.observe(box.current!);
     return () => seen.disconnect();
-  }, [anchor]);
+  }, [anchor, role]);
   useFocus(open, box, anchor);
   useOutside(open, box, anchor, onClose);
   const keys = useKeys(box, onClose, role);
