@@ -4,7 +4,7 @@ import { connect, pair } from "./device.js";
 import { asks } from "./tools.js";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { anew, answers, count, enter, goesTo, halted, mine, place, tally, threadOf } from "./home.js";
+import { anew, answers, count, enter, goesTo, halted, lineShut, mine, place, tally, threadOf } from "./home.js";
 async function settle(dialog) {
   await dialog.evaluate(async (el) => {
     await new Promise(requestAnimationFrame);
@@ -565,7 +565,8 @@ for (const width of [1440, 390])
     test(width + "px 首页的话一直没有回音，半分钟内写出来，自己问清楚：送到了就写交代得怎样，没送到就回到框里，不做两遍", async ({ page, request }) => {
       test.setTimeout(120_000);
       await page.goto("/");
-      // 送到了，回音一直不来，一时也问不到。
+      // 送到了，回音一直不来，一时也问不到，线上也读不到。
+      const open = await lineShut(page);
       await page.route(SAID, (r) => r.abort("connectionreset"));
       await page.route("**/api/v1/intake/send", async (r) => { await r.fetch(); }, { times: 1 });
       await box(page).fill("核对发布清单");
@@ -575,6 +576,7 @@ for (const width of [1440, 390])
       await expect(box(page)).toHaveValue("");
       await capture(page, "no-reply");
       await page.unroute(SAID);
+      open();
       await expect(mine(page)).toContainText("核对发布清单");
       await expect(going(page)).toHaveCount(0);
       await expect(box(page)).toHaveValue("");
@@ -582,8 +584,10 @@ for (const width of [1440, 390])
       // 没送到就刷新了。
       await page.route("**/api/v1/intake/send", () => {}, { times: 1 });
       await box(page).fill("整理值班手册");
+      const left = page.waitForRequest("**/api/v1/intake/send");
       await button(page, "发送").click();
       await expect(going(page)).toBeVisible();
+      await left; // 已经交出去了才刷新，不是还没来得及发
       await page.reload();
       await expect(box(page)).toHaveValue("整理值班手册");
       await expect(page.locator("main").getByRole("alert")).toHaveText(FAILED);
@@ -619,6 +623,7 @@ for (const width of [1440, 390])
       await page.goto("/");
       let cut;
       const held = new Promise((done) => (cut = done));
+      const open = await lineShut(page);
       await page.route(SAID, (r) => r.abort("connectionreset"));
       await page.route("**/api/v1/intake/send", async (r) => { await r.fetch(); await held; await r.abort("connectionreset"); }, { times: 1 });
       await box(page).fill("核对发布清单");
@@ -642,6 +647,7 @@ for (const width of [1440, 390])
       await expect(box(page)).toHaveValue("整理值班手册");
       await expect(page.locator("main").getByRole("alert")).toHaveText("没送到：刷新页面时还没发出去");
       await page.unroute(SAID);
+      open();
       await expect(mine(page)).toContainText("核对发布清单");
       await expect(going(page)).toHaveCount(0);
       await expect(box(page)).toHaveValue("整理值班手册");

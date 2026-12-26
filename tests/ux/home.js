@@ -28,6 +28,13 @@ export async function settled(page) {
 }
 /** 排着还没送到的话，连同下面写着在等什么的那张卡。不写是哪句就是全部。 */
 export const waits = (page, text = "") => page.locator(".companion-vrow").filter({ has: page.locator("[data-waiting]") }).filter({ has: page.locator("[data-user-message]").filter({ hasText: text }) });
+/** 线上读得到那句，就已经算送到了。要看还不知道送到没有时写什么，先让线上也读不到；返回的放开它。 */
+export async function lineShut(page) {
+  let open;
+  const shut = new Promise((done) => (open = done));
+  await page.route(/\/api\/v1\/timeline\?/, async (r) => { await shut; await r.continue().catch(() => {}); });
+  return open;
+}
 /** 从首页进这一句的那条对话。 */
 export async function enter(page, text) {
   await settled(page);
