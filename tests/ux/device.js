@@ -21,10 +21,12 @@ export async function connect(hub, name, token, { answers = {}, seq = 0, ...prog
       });
     socket.onmessage = async ({ data }) => {
       const message = JSON.parse(data);
-      if (message.id === "reg") {
-        for (const params of events) if (params.seq > message.result?.last_hub_acked_seq) send({ method: "node.event", params });
+      if (message.result?.node_id) {
+        // 连上时，或者 Alex 有一条没存成时，它说收到了哪一条，后面的都再报一遍。
+        for (const params of events) if (params.seq > message.result.last_hub_acked_seq) send({ method: "node.event", params });
         return resolve();
       }
+      if (message.id === "reg") return resolve();
       if (message.method === "hub.dispatch_command") return (waiting.shift() ?? ((p) => turns.push(p)))(message.params);
       if (!message.method || !message.id) return;
       const answer = await answers[message.method]?.(message.params); // which may take its time

@@ -30,7 +30,9 @@ func newOwnDir(t *testing.T, first string) ownDir {
 		t.Fatal(err)
 	}
 	o := ownDir{t, WorktreeRecord{SessionID: "ses", RepoRoot: filepath.Join(dir, "repo"), WorktreePath: filepath.Join(dir, "own")}}
-	sh(t, dir, "git init -q -b main repo; git -C repo config user.name t; git -C repo config user.email t@t")
+	// The cleaning that Git starts behind a commit takes a worktree that is just being
+	// added for a broken one.
+	sh(t, dir, "git init -q -b main repo; git -C repo config user.name t; git -C repo config user.email t@t; git -C repo config maintenance.auto false")
 	o.repo("echo base > main.txt; printf '.env\\nout/\\n' > .gitignore; " + first + "\ngit add -A; git commit -qm base")
 	if err := CreateWorktree(t.Context(), o.RepoRoot, o.WorktreePath); err != nil {
 		t.Fatal(err)
