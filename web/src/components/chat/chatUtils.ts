@@ -1,6 +1,5 @@
-import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import type { ApprovalInfo, ThreadInfo, ToolRunSummary, WorktreeDiffResponse } from "@/api/client";
+import type { ApprovalInfo, ToolRunSummary, WorktreeDiffResponse } from "@/api/client";
 import { stripAlexDelta } from "@/components/brand/ProductLogo";
 
 /** Strips <alex_delta> blocks, stray inline markdown backticks & formatting noise from titles. */
@@ -32,45 +31,6 @@ export function extractDeltaBlock(raw?: string): { clean: string; delta: string 
     clean,
     delta: matches.length > 0 ? matches.join("\n\n") : null,
   };
-}
-
-/** Compact relative timestamp suited for Codex-style quiet thread rails. */
-export function formatRelativeShort(iso?: string): string {
-  if (!iso) return "";
-  const ts = Date.parse(iso);
-  if (Number.isNaN(ts)) return "";
-  const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
-  if (diffSec < 60) return t`刚刚`;
-  const min = Math.floor(diffSec / 60);
-  if (min < 60) return `${min}m`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h`;
-  const day = Math.floor(hr / 24);
-  if (day === 1) return t`昨天`;
-  if (day < 30) return `${day}d`;
-  return new Date(ts).toLocaleDateString(locale, { month: "numeric", day: "numeric" });
-}
-
-export interface ThreadGroup {
-  label: string;
-  items: ThreadInfo[];
-}
-
-/** 今天、昨天、最近 7 天，再往前按月。传进来的要从新到旧。 */
-export function groupThreadsByRecency(threads: ThreadInfo[]): ThreadGroup[] {
-  const now = new Date();
-  const midnight = (daysAgo: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo).getTime();
-  const near: [number, string][] = [[midnight(0), t`今天`], [midnight(1), t`昨天`], [midnight(6), t`最近 7 天`]];
-  const out: ThreadGroup[] = [];
-  for (const th of threads) {
-    const at = new Date(th.UpdatedAt || th.CreatedAt);
-    const label =
-      near.find(([from]) => at.getTime() >= from)?.[1] ??
-      at.toLocaleDateString(locale, { month: "long", year: at.getFullYear() === now.getFullYear() ? undefined : "numeric" });
-    if (out.at(-1)?.label === label) out.at(-1)!.items.push(th);
-    else out.push({ label, items: [th] });
-  }
-  return out;
 }
 
 /** Only what reads as JSON is called that. "[ok] done" begins like it, too. */
@@ -301,6 +261,9 @@ export const awaitsReturn = (diff?: WorktreeDiffResponse) => !!diff && (diff.fil
 
 /** 文件都已经在你的目录里，副本里只剩提交。提交不带过来，所以这时没有什么会再放回去。 */
 export const onlyCommits = (diff?: WorktreeDiffResponse) => !!diff?.ahead_count && diff.files.length === 0 && !diff.clash?.length;
+
+/** 会少掉文件、换成这条对话处理好的版本、有放不了的、副本留不留得下、只剩提交，都先看过再放。 */
+export const looksFirst = (diff?: WorktreeDiffResponse) => onlyCommits(diff) || !!(diff?.clash?.length || diff?.less?.length || diff?.merged?.length || diff?.ignored?.length);
 
 export function cleanFileBasename(path?: string): string {
   if (!path) return "";

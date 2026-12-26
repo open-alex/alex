@@ -124,6 +124,9 @@ func openDraft(ctx context.Context, db instructionReader, th domain.ThreadID, se
 // StartStep records a step with what was said before it in front of it. Two of them
 // can start at once, and only one gets the words. A step told of twice has its own.
 func (s *Store) StartStep(ctx context.Context, run domain.ToolRun) (domain.ToolRun, error) {
+	if run.ID == "" { // the words are kept under it
+		run.ID = domain.NewID("trn")
+	}
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return run, err

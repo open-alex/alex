@@ -3,6 +3,8 @@ import { commitLine, small } from "./small.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { folders } from "./home.js";
+import { talk } from "./sidebar.js";
 
 // A real device with a real checkout, and a stand-in for the claude program: it
 // does what the test wrote down for the next turn. What was changed, whether it
@@ -105,8 +107,8 @@ const half = (n) => calc(n) + "\n// 本人写到一半\n";
 async function putsBack(page, repo, plan) {
   await host(page, repo);
   await writeFile(join(repo.path, "calc.go"), half(0));
-  await page.locator("[data-workdir-trigger]:visible").click();
-  await page.getByLabel("在副本里改，看过再放回这个目录").check();
+  await folders(page);
+  await page.getByRole("checkbox", { name: "在副本里改，看过再放回这个目录" }).check();
   const path = page.getByLabel("自定义 Workdir 路径");
   await path.fill(repo.path);
   await path.press("Enter");
@@ -209,7 +211,10 @@ test.describe("从域名", () => {
     await expect(card).toContainText('看不清项目目录里有哪些改动，原因是「open("secret"): Permission denied」', { timeout: 120_000 });
     await bothWidths(page, "blind", card, () => expect(card).toContainText("处理好以后会自动接着看，在那之前不检查，也不提交。"));
     await page.reload();
-    await expect(page.getByText("看不清项目目录里有哪些改动")).toHaveCount(3); // in the list, on the card, and once in the conversation
+    const told = page.getByText("看不清项目目录里有哪些改动");
+    await expect(told.and(page.locator(":not(.rb *)"))).toHaveCount(2); // on the card, and once in the conversation
+    await expect(page.locator('#hm-threads [data-thread][title*="看不清项目目录里有哪些改动"]')).toHaveCount(1); // the list tells it when he points at the row
+    await expect(told.and(page.locator(".rb *"))).toHaveCount(1); // and in the column of what waits for him
     expect(repo.head()).toBe(before);
 
     await writeFile(join(repo.path, "notes.md"), "本人写到一半\n"); // nobody can tell afterwards whose it is
@@ -238,6 +243,15 @@ test.describe("从域名", () => {
     await expect(card).toHaveCount(0); // nobody set a goal, so nothing is left to confirm
     expect(repo.git("diff", "--name-only", before, "HEAD")).toBe("calc.go");
     expect(await repo.owners()).toEqual(his);
+    // The home page says so too, each time once.
+    await page.goto("/");
+    const results = page.locator("[data-result]");
+    await expect(results).toHaveCount(3);
+    for (const [i, words] of ["副本里的改动放回来了，calc.go 还没有检查和提交", "动手之前，calc.go 里就有没提交的改动", "检查通过，已提交到 local 的 main，没有推送（calc.go）"].entries())
+      await expect(results.nth(i)).toContainText(words);
+    await bothWidths(page, "results-at-home", results.last(), () => expect(results.last()).toBeInViewport());
+    await results.last().getByRole("button").click();
+    await expect(page).toHaveURL(/\/c\/thr_/);
   });
 
   test("放回来又撤销，进度和目标页不再写没提交，本人写到一半的还在", async ({ page, repo }) => {
@@ -261,7 +275,7 @@ test.describe("从域名", () => {
     await panel.getByRole("button", { name: "撤销上轮", exact: true }).click();
     await panel.getByRole("button", { name: "确认撤销", exact: true }).click();
     await expect.poll(repo.now).toBe(half(0));
-    await page.getByRole("tab", { name: "对话", exact: true }).click();
+    await page.locator("main").getByRole("tab", { name: "对话", exact: true }).click();
     await bothWidths(page, "back-and-undone", page.getByText("改动已经回到原样，没有要提交的了。").first(), async () => {
       await expect(page.getByText("改动已经回到原样，没有要提交的了。").first()).toBeVisible();
       await expect(page.getByText("没提交的文件 ·")).toHaveCount(0);
@@ -291,8 +305,8 @@ test.describe("从域名", () => {
       await expect(card.getByRole("button", { name: "检查并提交" })).toBeVisible();
     });
     // What Alex opened for it goes by the name of the conversation.
-    await expect(card.getByRole("heading")).toHaveText("得数不对");
-    await expect(page.getByRole("link", { name: /^得数不对/ }).first()).toBeVisible();
+    await expect(card.locator(".companion-orow-title")).toHaveText("得数不对");
+    await expect(talk(page, /^得数不对/).first()).toBeVisible();
     await page.waitForTimeout(12_000); // a round of looking at everything passes, and it still waits
     expect(repo.head()).toBe(before);
     // Neither a question nor another check lets it go, and he hears so.
@@ -315,7 +329,7 @@ test.describe("从域名", () => {
     await say(page, again);
     await expect(card).toContainText("检查通过了，你说过先别提交，等你看。", { timeout: 90_000 });
     expect(repo.head()).toBe(once);
-    await expect(card.getByRole("heading")).toHaveText(commitLine); // and what comes later by its commit
+    await expect(card.locator(".companion-orow-title")).toHaveText(commitLine); // and what comes later by its commit
     await card.getByRole("button", { name: "检查并提交" }).click();
     await expect(page.getByText("检查已经通过，这就提交。").first()).toBeVisible();
     await expect.poll(repo.head, { timeout: 60_000 }).not.toBe(once);
@@ -355,7 +369,7 @@ test.describe("从域名", () => {
     await expect(card).toContainText("检查通过，已提交到", { timeout: 120_000 });
     await bothWidths(page, "after-failure", card, async () => {
       await expect(card).not.toContainText("没做完：");
-      await expect(page.getByText("没做完：")).toHaveText(["没做完：模型服务出错。"]); // only what that turn itself came to
+      await expect(page.getByText("没做完：")).toHaveText(["没做完：模型服务出错"]); // only what that turn itself came to
     });
     await page.goto("/progress");
     await expect(lane(page, "owner")).toContainText("检查通过，已提交到");
@@ -464,8 +478,9 @@ test("返修一直出错就写已自动暂停，没通过时确认做完先说�
   await card.getByRole("link", { name: "事项详情" }).click();
   await expect(page).toHaveURL(/\/missions\/mis_/);
   const done = page.getByRole("button", { name: "验收并完成" }), leave = page.getByRole("button", { name: "留下这些文件，算做完" });
-  await done.click();
   await bothWidths(page, "leftover", leave, async () => {
+    await page.reload();
+    await done.click(); // the button to confirm with is where he has just pressed
     await expect(page.getByText("还有 1 个文件改了没提交：calc.go。算做完以后它们留在设备上不动，不会检查也不会提交。")).toBeVisible();
     await expect(leave).toBeInViewport();
   });

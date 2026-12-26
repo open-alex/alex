@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test as base, expect, capture } from "./fixture.js";
+import { more, waits } from "./home.js";
 
 const id = "0b7a51c6-6f0e-4d7b-9d0c-1f2e3d4c5b6a";
 
@@ -68,7 +69,7 @@ async function written(page, request, hubHome) {
 }
 
 async function commandOnPage(page) {
-  await page.getByRole("button", { name: "辅助信息与工程详情" }).click();
+  await more(page, "辅助信息与工程详情");
   const title = page.getByText("终端接管命令", { exact: true });
   await title.scrollIntoViewIfNeeded();
   return (await title.locator("..").locator("pre").first().innerText()).trim();
@@ -84,7 +85,7 @@ for (const width of [390, 1440]) {
   test(width + "px 复制终端接管命令，在一个新终端里就能接上原来的对话", async ({ page, request, hubHome }) => {
     await page.setViewportSize({ width, height: 900 });
     await written(page, request, hubHome);
-    await page.getByRole("button", { name: "终端接管" }).click();
+    await more(page, "终端接管");
     await expect(page.getByText("这条对话在终端里继续", { exact: true })).toBeVisible();
 
     const command = await commandOnPage(page);
@@ -150,13 +151,13 @@ for (const width of [390, 1440]) {
     await begun(page, request, hubHome, "写很久");
     const writes = async () => (await readFile(join(hubHome, "work", "writes"), "utf8").catch(() => "")).length;
     await expect.poll(writes).toBeGreaterThan(0);
-    await page.getByRole("button", { name: "终端接管" }).click();
+    await more(page, "终端接管");
 
     const card = page.locator("[data-in-terminal]");
     await expect(card.getByRole("status")).toHaveText("正在停止。停下以后，这里给出终端命令。");
     await expect(card).not.toContainText("node resume");
     await capture(page, "stopping");
-    await page.getByRole("button", { name: "辅助信息与工程详情" }).click();
+    await more(page, "辅助信息与工程详情");
     await expect(page.getByText("停下以后，这里给出终端命令。")).toHaveCount(2);
     await expect(page.locator("pre").filter({ hasText: "node resume" })).toHaveCount(0);
     await writeFile(join(hubHome, "work", "let-go"), "");
@@ -165,7 +166,7 @@ for (const width of [390, 1440]) {
     await expect(card.getByRole("status")).toHaveCount(0);
     await expect(card).toContainText("node resume");
     const before = await writes();
-    expect(terminal((await page.locator("pre").filter({ hasText: "node resume" }).innerText()).trim(), hubHome)).toContain("接上了 " + id);
+    expect(terminal((await card.locator("pre").filter({ hasText: "node resume" }).innerText()).trim(), hubHome)).toContain("接上了 " + id);
     expect(await writes()).toBe(before);
     await page.reload();
     await expect(card).toContainText("node resume");
@@ -178,9 +179,9 @@ base("还没轮到的那句话在终端接管时留着，交还给 Alex 后接�
   const busy = [];
   for (const n of ["一", "二", "三", "四"]) busy.push(await ask("占位" + n + " [FAKE:SLOW]"));
   await page.goto("/c/" + (await ask("排在后面的事")));
-  await page.getByRole("button", { name: "终端接管" }).click();
+  await more(page, "终端接管");
 
-  const words = page.locator("[data-waiting]").filter({ hasText: "排在后面的事" });
+  const words = waits(page, "排在后面的事");
   await expect(words.getByRole("status")).toHaveText("对话转到终端里了，交还给 Alex 后就发");
   await capture(page, "kept");
   for (const thread of busy) await request.post("/api/v1/threads/" + thread + "/interrupt", { data: {} });

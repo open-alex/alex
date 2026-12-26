@@ -176,7 +176,7 @@ func TestATurnWaitsUntilTheFilesAreNoted(t *testing.T) {
 			s.ends(turn, "done")
 			s.settle()
 			if tc.want == "" {
-				s.wants(mid, "等你", "review", "这件事改完以后，login.go（「把登录按钮改大」留下的） 又被改过")
+				s.wants(mid, "等你", "review", "这件事改完以后，login.go（「把登录按钮改大」留下的）又被改过")
 				if len(s.took) > 0 {
 					t.Fatalf("committed %v", s.took)
 				}
@@ -271,7 +271,7 @@ func TestWhatIsPutBackIsNotedInItsTurn(t *testing.T) {
 // all of this one.
 func TestAChangeComesAfterTheOneBeforeIt(t *testing.T) {
 	const (
-		asked   = "动手之前，login.go（「登录页上线」留下的） 里就有没提交的改动。"
+		asked   = "动手之前，login.go（「登录页上线」留下的）里就有没提交的改动。"
 		stopped = "已停下检查，login.go 改了还没有提交。想接着做，在这里说一声。不用再改的话，回「检查并提交」。"
 	)
 	begin := func(t *testing.T) (s *site, first, second domain.MissionID, btid domain.ThreadID) {
@@ -282,7 +282,7 @@ func TestAChangeComesAfterTheOneBeforeIt(t *testing.T) {
 		s.ends(turn, "done")
 		s.settle()
 		s.wants(first, "正在做", "checking", "正在独立检查")
-		s.wants(second, "正在做", "checking", "login.go（「登录页上线」留下的） 里前面的改动还在检查和提交，那边提交完就接着检查这一处。")
+		s.wants(second, "正在做", "checking", "login.go（「登录页上线」留下的）里前面的改动还在检查和提交，那边提交完就接着检查这一处。")
 		if told := toldIn(t, s.h, btid); len(told) > 0 {
 			t.Fatalf("he was told %q", told)
 		}
@@ -350,7 +350,7 @@ func TestHeOrdersItAfterTheNextTurn(t *testing.T) {
 	s.edit("login.go", "3")
 	s.ends(turn, "done")
 	s.settle()
-	s.wants(second, "等你", "review", "动手之前，login.go（「登录页上线」留下的） 里就有没提交的改动。")
+	s.wants(second, "等你", "review", "动手之前，login.go（「登录页上线」留下的）里就有没提交的改动。")
 	_, _, before, _ := s.shows(first)
 	s.ends(s.turn(tid, "为什么没通过"), "done")
 	s.settle()

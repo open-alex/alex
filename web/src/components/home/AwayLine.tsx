@@ -1,44 +1,56 @@
 import { t } from "@lingui/core/macro";
-import { Check, ChevronDown, ChevronUp, Stamp, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "wouter";
 import type { TimelineAway } from "@/api/client";
-import { elapsed } from "@/lib/workStatus";
+import { Fold } from "@/components/look/Fold";
+import { Icon } from "@/components/look/Icon";
+import { brokeOff, elapsed, forOwner, useWorkStatus } from "@/lib/workStatus";
 
-const icons = { owner: [Stamp, "text-[var(--attention-fg)]"], failed: [X, "text-[var(--danger-fg)]"], done: [Check, "text-[var(--success-fg)]"] } as const;
+const icons = { owner: ["shield", "attention"], failed: ["x", "error"], done: ["check", "ok"] } as const;
 
-/** 回来先看到的一行：离开多久，做完、没做完、等你各几件，点开是清单。 */
+/**
+ * 离开的那一段里做完几件、等他几件。等他的只数现在还等着的，和右边「等你」是同一份，办完一件这里也少一件。
+ * 进度还没读到时，照他回来那一刻记下的写。
+ */
+export function useAwayWords(away?: TimelineAway) {
+  const { data } = useWorkStatus();
+  if (!away) return { words: "", items: [] };
+  const came = (at: string) => Date.parse(at) > Date.parse(away.from) && Date.parse(at) <= Date.parse(away.to);
+  const open = data && forOwner(data).filter((item) => came(item.since));
+  const began = away.owner + away.failed, waits = open?.length ?? began, broken = open?.filter(brokeOff).length ?? away.failed;
+  const waiting = !waits ? began > 0 && t`等你的都处理了` : !broken ? t`等你 ${waits} 件` : waits === 1 ? t`等你 1 件，没做完` : t`等你 ${waits} 件，其中 ${broken} 件没做完`;
+  const counts = [away.done > 0 && t`做完 ${away.done} 件`, waiting].filter(Boolean).join(t`，`);
+  return {
+    words: t`你离开的 ${elapsed(away.from, Date.parse(away.to))}：${counts}`,
+    items: away.items.filter(({ thread, state }) => state === "done" || !open || open.some((item) => (thread.mission_id ? item.mission_id === thread.mission_id : item.thread_id === thread.id))),
+  };
+}
+
+/** 回来先看到的一行：离开多久，做完几件、等你几件，点开是清单。 */
 export function AwayLine({ away }: { away: TimelineAway }) {
   const [open, setOpen] = useState(false);
-  const Icon = open ? ChevronUp : ChevronDown;
-  const counts = [away.done && t`做完 ${away.done} 件`, away.failed && t`没做完 ${away.failed} 件`, away.owner && t`等你 ${away.owner} 件`].filter(Boolean).join(t`，`);
+  const { words, items } = useAwayWords(away);
   return (
-    <section data-away aria-label={t`你离开的时候`} className="flex flex-col items-center gap-2.5 py-1">
-      <div className="flex w-full items-center justify-center gap-3">
-        <span className="h-px flex-1 bg-[var(--hairline)] max-md:hidden" />
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-          className="inline-flex min-h-7 max-w-[86%] items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1 text-[12px] tabular-nums max-md:max-w-full max-md:px-2.5 font-medium text-[var(--ink)] transition-colors hover:bg-[var(--fill)] pointer-coarse:min-h-10">
-          {t`你离开的 ${elapsed(away.from, Date.parse(away.to))}：${counts}`}
-          <Icon className="size-3.5 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
-        </button>
-        <span className="h-px flex-1 bg-[var(--hairline)] max-md:hidden" />
+    <>
+      <div className="companion-stream-pager">
+        <div className="companion-stream-pager-rail">
+          {items.length ? <button type="button" className="companion-stream-pager-pill" aria-expanded={open} onClick={() => setOpen(!open)}><span>{words}</span><Icon name="down" className="xs" /></button>
+            : <span className="companion-stream-pager-pill">{words}</span>}
+        </div>
       </div>
-      {open && (
-        <ul className="alex-fade-in m-0 w-full max-w-[600px] list-none divide-y divide-[var(--hairline)] rounded-[12px] border border-[var(--border)] bg-[var(--card)] px-3.5 py-1">
-          {away.items.map(({ thread, state, note }, i) => {
-            const [Mark, tone] = icons[state];
-            return (
-              <li key={thread.id + i} data-away-item={state}>
-                <Link href={thread.mission_id ? `/missions/${thread.mission_id}` : `/c/${thread.id}`} className="flex min-w-0 items-center gap-2.5 py-2 text-[12.5px] text-[var(--ink)] no-underline hover:underline">
-                  <Mark className={"size-3.5 shrink-0 " + tone} strokeWidth={2} aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">{thread.title}</span>
-                  <span className="max-w-[45%] shrink-0 truncate text-[11.5px] text-[var(--ink-3)]">{note}</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
+      <Fold open={open && items.length > 0} part="list">
+        <div className="hm-awaylist companion-panel-card">
+          {items.map(({ thread, state, note }, i) => (
+            <div key={thread.id + i} className="companion-orow" data-away-item={state}>
+              <Link className="companion-orow-main" href={thread.mission_id ? `/missions/${thread.mission_id}` : `/c/${thread.id}`}>
+                <span className="companion-orow-ic" data-tone={icons[state][1]}><Icon name={icons[state][0]} /></span>
+                <span className="companion-orow-copy"><span className="companion-orow-title ell">{thread.title}</span></span>
+                <span className="companion-orow-meta">{note}</span>
+              </Link>
+            </div>
+          ))}
+        </div>
+      </Fold>
+    </>
   );
 }

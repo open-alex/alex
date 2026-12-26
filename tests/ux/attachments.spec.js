@@ -82,7 +82,10 @@ test("没发出去的附件和文字一样，刷新、离开再回来都在，�
   await expect(button(page, "移除 photo.png")).toBeVisible();
   await button(page, "发送消息").click();
   await expect(page.getByText("ack: 对一下报价")).toBeVisible();
-  await expect(page.locator("[data-message-attachments]")).toContainText("报价.xlsx");
+  // 图片在原处看，别的文件是一小片。
+  await expect(page.locator("[data-message-attachments]")).toHaveCount(2);
+  await expect(page.locator("[data-message-attachments]").getByAltText("photo.png")).toBeVisible();
+  await expect(page.locator("[data-message-attachments]").filter({ hasText: "报价.xlsx" })).toBeVisible();
   await expect(waiting(page)).toHaveCount(0);
   await page.goto("/c");
   await expect(draft(page)).toHaveValue("");
@@ -220,7 +223,7 @@ test("对话里发出去还没着落，字和附件就不在输入框里了；�
   const lose = await sendAndHold((r) => r.abort());
   await capture(page, "on-its-way");
   lose();
-  await expect(page.locator("[data-unheard]")).toContainText("「单价对吗」报价.xlsx");
+  await expect(page.locator("[data-unheard]")).toContainText(/单价对吗\s*报价\.xlsx/);
   await expect(draft(page)).toHaveValue("再加上税");
   await expect(waiting(page)).toHaveCount(0);
   await button(page, "放回输入框").click();

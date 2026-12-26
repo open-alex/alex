@@ -111,11 +111,19 @@ func (c *ownerCall) recheck(ctx context.Context) (store.OwnerRequest, error) {
 }
 
 func (c *ownerCall) checks(ctx context.Context, commit bool) (store.OwnerRequest, error) {
+	if commit {
+		if back, err := c.commitsBack(ctx); back || err != nil {
+			return store.OwnerRequest{Mission: c.th.MissionID}, err
+		}
+	}
 	mid, _, err := heldIn(ctx, c.h, c.th.ID)
 	if err != nil {
 		return store.OwnerRequest{}, err
 	}
 	receipt, err := checkNow(ctx, c.h, mid, commit)
+	if copies, _ := c.h.store.CopiesOfThread(ctx, c.th.ID); mid == "" && len(copies) > 0 {
+		err = say.Errorf("改动还在副本里，本人的目录里没有等着检查的。他也说了放回去的话，先用 put_back，再用 check")
+	}
 	return store.OwnerRequest{Mission: mid, Receipt: receipt}, err
 }
 

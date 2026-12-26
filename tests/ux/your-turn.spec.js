@@ -2,6 +2,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asking as claude } from "./asking.js";
 import { test, expect, capture } from "./fixture.js";
+import { waits } from "./home.js";
 
 // What waits for the owner's yes or no is in front of them, and what they said
 // is told as that, not as something gone wrong.
@@ -93,7 +94,7 @@ test("有卡在等时按 ⌘↵ 不批准任何东西，页面上也不写这个
 
   await box(page).fill("先别急");
   await page.keyboard.press("ControlOrMeta+Enter");
-  await expect(page.locator("[data-waiting]")).toContainText("先别急");
+  await expect(waits(page, "先别急")).toHaveCount(1);
   await page.keyboard.press("ControlOrMeta+Enter");
   await box(page).blur();
   await page.keyboard.press("ControlOrMeta+Enter");
@@ -132,7 +133,7 @@ test("你没批准就写你没批准，不说失败也不标红，没做就不�
   for (const again of [false, true]) {
     if (again) await page.reload();
     await expect(trace(page)).toContainText("你没批准");
-    await expect(trace(page)).not.toContainText(/失败|执行了|\d+ ?s/);
+    await expect(trace(page)).not.toContainText(/失败|已运行|\d+ ?(s|秒)/);
     expect(await reds(trace(page))).toEqual([]);
   }
   await trace(page).getByRole("button").click();
@@ -148,12 +149,12 @@ test("批准过的一步，用时里不含等你的那几秒；退出码不是 0
   await page.waitForTimeout(3000);
   await yes(page).click();
   await expect(page.getByText("标记打好了")).toBeVisible();
-  await expect(trace(page)).toContainText("执行了 1 条命令");
-  await expect(trace(page)).toContainText(/另等你批准 [3-9] ?(秒|s)/);
+  await expect(trace(page)).toContainText("过程 1 步");
   await expect(trace(page)).not.toContainText("失败");
-  const took = (await trace(page).innerText()).match(/条命令\s*(\d+)/)?.[1] ?? "0";
+  const took = (await trace(page).innerText()).match(/过程 1 步\s*· (\d+) ?秒/)?.[1] ?? "0";
   expect(Number(took), "自己用的时间").toBeLessThan(3);
   await trace(page).getByRole("button").click();
+  await expect(trace(page)).toContainText(/另等你批准 [3-9] ?(秒|s)/);
   await expect(page.locator("[data-trace-cmd]")).toContainText("退出码非 0");
   expect(await reds(trace(page))).toEqual([]);
   await capture(page, "exit-1");
@@ -169,8 +170,7 @@ test("几步同时等着都写等你批准，拒的那条才写你没批准，�
   const there = "cd /tmp/work/somewhere/rather/deep/in/a/tree/of/directories/that/goes/on/and/on/for/long && ";
   await say(page, together(bash(there + "go test ./...", { ask: true, run: 4000 }), bash(there + "git push --force", { ask: true, at: 300 })));
   await expect(card(page)).toHaveCount(2);
-  await trace(page).getByRole("button").first().click();
-  await expect(step(page, "go test")).toContainText("等你批准");
+  await expect(step(page, "go test"), "最近几步直接看得到").toContainText("等你批准");
   await expect(step(page, "git push")).toContainText("等你批准");
   await decide(page, "git push", "拒绝");
   await expect(card(page)).toHaveCount(1);
@@ -178,7 +178,8 @@ test("几步同时等着都写等你批准，拒的那条才写你没批准，�
   await expect(step(page, "git push")).toContainText("你没批准");
   await expect(step(page, "go test")).not.toContainText(/你没批准|等你批准/);
   await expect(page.getByText("都结束了")).toBeVisible();
-  await expect(trace(page)).toContainText(/执行了 1 条命令.*1 次你没批准/);
+  await expect(trace(page)).toContainText(/过程 2 步.*1 次你没批准/);
+  await trace(page).getByRole("button").click();
   await expect(step(page, "go test")).not.toContainText("你没批准");
   await capture(page, "one-of-two");
 });
@@ -188,15 +189,15 @@ test("被问的那步没有记录，旁边自己在跑的那条不会写成你�
   const over = join(hubHome, "over");
   await say(page, together(bash("npm run dev", { until: over }), { name: "mcp__alex__shell", input: { command: "rm -rf x" }, ask: true, unseen: true, at: 500 }));
   await expect(card(page)).toHaveCount(1);
-  await expect(trace(page)).not.toContainText("等你批准");
+  await expect(step(page, "npm run dev")).toBeVisible();
+  await expect(step(page, "npm run dev")).not.toContainText("等你批准");
   await decide(page, "rm -rf x", "拒绝");
   await expect(card(page)).toHaveCount(0);
-  await trace(page).getByRole("button").first().click();
   await expect(step(page, "npm run dev")).toBeVisible();
   await expect(trace(page)).not.toContainText("你没批准");
   writeFileSync(over, "");
   await expect(page.getByText("都结束了")).toBeVisible();
-  await expect(trace(page)).toContainText("执行了 1 条命令");
+  await expect(trace(page)).toContainText("过程 1 步");
   await expect(trace(page)).not.toContainText("你没批准");
 });
 
@@ -209,6 +210,7 @@ for (const [how, end] of [["你叫停了", (page) => button(page, "停止执行"
     await expect(card(page)).toHaveCount(0);
     for (const again of [false, true]) {
       if (again) await page.reload();
+      await expect(trace(page)).toHaveCount(1); // 停下来以前，正在做的那一行还在
       await expect(trace(page)).toContainText("已中断");
       await expect(trace(page)).not.toContainText("你没批准");
     }
@@ -235,13 +237,15 @@ for (const entry of ["local", "domain"]) {
       await button(page, "停止执行").click();
       const line = trace(page).getByRole("button").first();
       await expect(line).toContainText("已中断");
-      for (const part of ["1 次失败", "1 次你没批准", "另等你批准"]) await expect(line).toContainText(part);
+      for (const part of ["1 次失败", "1 次你没批准"]) await expect(line).toContainText(part);
       const broken = await line.locator("> span").evaluateAll((all) => all.filter((e) => {
         const range = document.createRange();
         range.selectNodeContents(e);
         return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
       }).map((e) => e.textContent));
       expect(broken).toEqual([]);
+      await line.click();
+      await expect(trace(page)).toContainText("另等你批准");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await capture(page, "summary-390");
     });
@@ -266,7 +270,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       for (const again of [false, true]) {
         if (again) await page.reload();
         await expect(trace(page)).toContainText("不允许", { timeout: 15000 });
-        await expect(trace(page)).not.toContainText(/没批准|失败|执行了/);
+        await expect(trace(page)).not.toContainText(/没批准|失败|已运行/);
       }
       await trace(page).getByRole("button").first().click();
       await expect(page.locator("[data-trace-tool]").filter({ hasText: "不允许" })).toHaveCount(1);

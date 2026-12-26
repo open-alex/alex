@@ -1,7 +1,8 @@
 import { once } from "node:events";
 import http from "node:http";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, inMenu } from "./fixture.js";
 import { enter, mine } from "./home.js";
+import { talk } from "./sidebar.js";
 
 // 首页和对话页的输入框是同一套规则，同一组动作各走一遍。
 const boxes = [
@@ -31,7 +32,7 @@ function sends(page) {
 
 // 从左侧导航走，不整页刷新。
 const go = async (page, path) => {
-  await page.locator(`aside a[href="${path}"]`).first().click();
+  await (await inMenu(page, path)).click();
   await expect(page).toHaveURL(path);
 };
 
@@ -78,7 +79,7 @@ for (const { name, path, sendName } of boxes) {
     await replied(page, "你好");
     expect(prompts).toEqual(["你好\n第二行"]);
     await go(page, path);
-    await expect(page.getByText(HINT)).toBeVisible();
+    await expect(button(page, sendName)).toHaveAttribute("title", HINT);
     await capture(page, "composer-1440");
   });
 
@@ -198,7 +199,7 @@ for (const { name, path, sendName } of boxes) {
     await replied(page, "对一下");
     await expect(page.locator("[data-message-attachments]")).toContainText("报价.txt");
     await go(page, path);
-    await expect(dir).toHaveText("未绑定目录");
+    await expect(dir).toHaveText("不绑定目录");
   });
 
   test(name + "手机触屏上回车换行，靠按钮发送",async ({ browser, baseURL }) => {
@@ -302,9 +303,9 @@ test("对话里的话送到了，没等到回音就刷新，自己收走；没�
   await box(page).press("Enter");
   await box(page).fill("接着写第二段");
   go();
-  await expect(lost).toContainText("「没有送到」" + FAILED);
+  await expect(lost).toContainText("没有送到" + FAILED);
   await page.reload();
-  await expect(lost).toContainText("「没有送到」" + FAILED);
+  await expect(lost).toContainText("没有送到" + FAILED);
   await capture(page, "unheard-chat");
   await button(page, "再发一次").click();
   await expect(answer(page, "没有送到")).toBeVisible();
@@ -316,7 +317,7 @@ test("对话里的话送到了，没等到回音就刷新，自己收走；没�
   await box(page).press("Enter");
   await box(page).fill("换成这句");
   go();
-  await expect(lost).toContainText("「这句算了」");
+  await expect(lost).toContainText("这句算了");
   await button(page, "不管它了").click();
   await expect(lost).toHaveCount(0);
   await page.reload();
@@ -331,7 +332,7 @@ test("对话里带着附件的话送到了，没等到回音，读到对话里�
   await page.goto("/c/" + id);
   await expect(answer(page, "第一组")).toBeVisible();
   await page.locator("input[type=file]").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("release 42") });
-  const chip = page.locator(".alex-composer-card").getByText("notes.txt");
+  const chip = page.locator("[data-pending-attachments]").getByText("notes.txt");
   await expect(chip).toBeVisible();
   await box(page).fill("看看附件");
   await expect(button(page, "发送消息")).toBeEnabled();
@@ -355,7 +356,7 @@ for (const width of [1440, 390])
       };
       const going = page.locator("[data-sending]");
       const alone = async () => {
-        await expect(going).toContainText("没等到回音，不知道送到没有「看看附件」notes.txt");
+        await expect(going).toContainText("看看附件notes.txt没等到回音，不知道送到没有");
         await expect(box(page)).toHaveValue("");
         await box(page).press("ControlOrMeta+Enter");
         await page.waitForTimeout(500);
@@ -369,6 +370,8 @@ for (const width of [1440, 390])
       await page.route(SEND, async (r) => { await r.fetch(); await r.abort("connectionreset"); }, { times: 1 });
       await button(page, "发送消息").click();
       await alone();
+      // 手机上写着字的时候键盘占着下面，收起来底栏才回来。
+      await box(page).blur();
       const nav = page.locator("nav:visible, aside:visible");
       await nav.getByRole("link", { name: "总台", exact: true }).click();
       await expect(page).toHaveURL("/");
@@ -380,7 +383,7 @@ for (const width of [1440, 390])
       await capture(page, "unheard-file");
       // 自己又写了一样的字，不带附件，那是另一句，跟着去那条对话。
       await box(page).fill("看看附件");
-      await expect(going).toContainText("「看看附件」notes.txt");
+      await expect(going).toContainText("看看附件notes.txt");
       await page.unroute(SAID);
       await expect(page).toHaveURL(/\/c\/thr_/);
       await expect(answer(page, "看看附件")).toBeVisible();
@@ -421,18 +424,18 @@ for (const width of [1440, 390])
       const words = "看看附件里第三节写得对不对，再把结论写进发布说明";
       let go = await away(words);
       await page.goBack();
-      await expect(going).toContainText("「" + words + "」notes.txt");
+      await expect(going).toContainText(words + "notes.txt");
       await expect(box(page)).toHaveValue("");
       await box(page).fill("另外写着的");
       go();
-      await expect(lost).toContainText("「" + words + "」notes.txt");
+      await expect(lost).toContainText(words + "notes.txt");
       await expect(lost).toContainText(/没送到：.*没有装 Codex/);
       await expect(box(page)).toHaveValue("另外写着的");
       await expect(chip).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
       await capture(page, "refused-file");
       await page.reload();
-      await expect(lost).toContainText("「" + words + "」notes.txt");
+      await expect(lost).toContainText(words + "notes.txt");
       await tier("fake");
       await button(page, "再发一次").click();
       await expect(answer(page, words)).toBeVisible();
@@ -509,7 +512,7 @@ for (const width of [1440, 390])
       await box(page).press("ControlOrMeta+Enter");
       await box(page).fill("换成这句");
       go();
-      await expect(lost).toContainText("「接着往下做」" + NO);
+      await expect(lost).toContainText("接着往下做" + NO);
       go = await no();
       await box(page).press("ControlOrMeta+Enter");
       go();
@@ -576,7 +579,7 @@ for (const width of [1440, 390])
 test("对话里已经存着一样的一句，这次的没送到，字还留着，再发就是第二句", async ({ page, request }) => {
   const id = await start(request, "推送发布分支 [FAKE:APPROVAL]");
   await page.goto("/c/" + id);
-  await expect(button(page, "批准")).toBeEnabled();
+  await expect(button(page.locator("[data-approval-card]"), "批准")).toBeEnabled();
   await box(page).fill("接着往下做");
   await box(page).press("Enter");
   const waiting = page.locator("[data-waiting]");
@@ -643,7 +646,7 @@ test("发送还没返回就离开又回来，再说一句就排在它后面，�
   await box(page).fill("后来写的");
   await box(page).press("Enter");
   await expect(box(page)).toHaveValue("");
-  await expect(page.locator("[data-sending]")).toHaveText([/「只要一次」/, /^等前一句有了着落就发「后来写的」/]);
+  await expect(page.locator("[data-sending]")).toHaveText([/^只要一次/, /^后来写的.*等前一句有了着落就发/]);
   expect(prompts).toEqual(["只要一次"]);
   await held.continue();
   await expect(answer(page, "只要一次")).toBeVisible();
@@ -654,7 +657,7 @@ test("发送还没返回就离开又回来，再说一句就排在它后面，�
 test("断网时按了发送再换到别的对话，恢复网络后不会把那边写到一半的话发出去", async ({ page, request }) => {
   const [first, second] = [await start(request, "第一组"), await start(request, "第二组")];
   const open = async (text) => {
-    await page.getByRole("link", { name: text }).first().click();
+    await talk(page, text).first().click();
     await expect(answer(page, text)).toBeVisible();
   };
   // 两条都打开过，断网时才都能写。
@@ -679,3 +682,31 @@ test("断网时按了发送再换到别的对话，恢复网络后不会把那�
   await page.goto("/c/" + first);
   await expect(box(page)).toHaveValue("给第一组的话");
 });
+
+// 手机横过来宽过 768，页面换成宽的样子。键盘不能收起来，正看着的那句也不能跑。
+for (const entry of ["local", "domain"])
+  test.describe("写到一半转屏 " + entry, () => {
+    test.use({ entry });
+    for (const path of ["首页", "对话页"])
+      test(`${path}写到一半把手机横过来再竖回去，不用再点一次输入框，接着写的字都在`, async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto("/c");
+        await box(page).fill("先说一句");
+        await box(page).press("Enter");
+        await expect(answer(page, "先说一句")).toBeVisible();
+        if (path === "首页") await page.goto("/");
+        await expect(box(page)).toBeEnabled();
+        await box(page).click();
+        await page.keyboard.type("竖着写的，");
+        await page.setViewportSize({ width: 844, height: 390 });
+        await expect(page.locator(".look [data-tier=wide]").first()).toBeVisible();
+        await page.keyboard.type("横过来写的，");
+        await expect(box(page)).toBeFocused();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(page.locator(".look [data-tier=mobile]").first()).toBeVisible();
+        await page.keyboard.type("又竖回来写的");
+        await expect(box(page)).toBeFocused();
+        await expect(box(page)).toHaveValue("竖着写的，横过来写的，又竖回来写的");
+        await expect(box(page)).toBeInViewport({ ratio: 1 });
+      });
+  });

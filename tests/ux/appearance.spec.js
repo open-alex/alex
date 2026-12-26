@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { test, expect, capture, settingsSection } from "./fixture.js";
+import { test, expect, capture, settingsSection, visit, wear } from "./fixture.js";
 
 const px = (locator, prop = "fontSize") => locator.evaluate((el, prop) => parseFloat(getComputedStyle(el)[prop]), prop);
 
@@ -21,7 +21,7 @@ async function conversation(page, hubHome) {
 
 async function sizes(page) {
   await page.reload();
-  const step = page.locator("[data-tool-group], main").getByRole("button").filter({ hasText: "条命令" }).first();
+  const step = page.locator("main").getByRole("button", { name: /^过程 \d+ 步/ }).first();
   if (await step.getAttribute("aria-expanded") === "false") await step.click();
   if (!(await page.locator("[data-shell-card]").first().isVisible())) await page.locator("[data-trace-cmd]").first().click();
   await expect(page.locator("[data-shell-card]").first()).toBeVisible();
@@ -32,7 +32,7 @@ async function sizes(page) {
     mine: await px(page.locator("[data-user-message]").getByText("执行两组命令")),
     input: await px(page.locator("main textarea")),
     block: await px(prose.locator("pre")),
-    shell: await px(page.locator("[data-shell-card]").first().locator("div").nth(3)),
+    shell: await px(page.locator("[data-shell-card]").first().locator("pre")),
   };
 }
 
@@ -52,8 +52,7 @@ test.describe("域名入口", () => {
       const before = await sizes(page);
 
       await page.goto("/");
-      if (width === 390) await page.getByRole("button", { name: "更多页面", exact: true }).click();
-      await page.getByRole("link", { name: "设置", exact: true }).click();
+      await visit(page, "设置");
       await settingsSection(page, "appearance", "外观");
       const sample = page.getByRole("region", { name: "示例" });
       const shown = { prose: await px(sample.locator("p").first()), block: await px(sample.locator("pre")) };
@@ -119,7 +118,7 @@ test("深色和字号在页面露面之前就用上，设置里的开关和侧�
   await page.reload();
   await expect(page.getByRole("radio", { name: "深色", exact: true })).toBeChecked();
   expect(await page.evaluate(() => window.atFirst)).toEqual(["dark", "1.5"]);
-  await page.getByRole("button", { name: "切换主题", exact: true }).click();
+  await wear(page, "浅色");
   await expect(page.getByRole("radio", { name: "浅色", exact: true })).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });

@@ -37,8 +37,8 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]])
       await expect(reply(page, "给阳台的花排一张浇水表")).toBeVisible();
       const plants = threadOf(page);
       await hand(page, "整理值班手册 [FAKE:SLOW]", anew);
-      await button(page, "中断执行").click();
-      await expect(button(page, "中断执行")).toBeHidden();
+      await button(page, "停止执行").click();
+      await expect(button(page, "停止执行")).toBeHidden();
       await useDecider(request, service);
 
       await hand(page, back);
@@ -46,7 +46,7 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]])
       await expect(main).toContainText("他停掉的");
       await expect(main).toContainText("ack: 给阳台的花排一张浇水表");
       await expect(main).toContainText("回答完了");
-      await main.getByText(/执行了 1 次操作/).click();
+      await main.getByRole("button", { name: /^过程 1 步/ }).click();
       await expect(main.getByText("查看对话列表").first()).toBeVisible();
       expect(await tidy(page), "横向溢出").toBeLessThanOrEqual(1);
       await capture(page, "looked-back-" + width);
@@ -161,7 +161,7 @@ test.describe("有四台设备，一台不在", () => {
       await expect(main).toContainText(/构建机，在线 true，Alex 程序 \d{4}-\d\d-\d\d \d\d:\d\d 周.（\d+ 分钟前）启动/);
       await expect(main).toContainText("旧笔记本，在线 false，Alex 程序 没有上报");
       await expect(page.getByText(/等你批准|待批准/)).toHaveCount(0);
-      await main.getByText(/执行了 1 次操作/).click();
+      await main.getByRole("button", { name: /^过程 1 步/ }).click();
       await expect(main.getByText("查看设备").first()).toBeVisible();
       await capture(page, "devices-" + width);
     });

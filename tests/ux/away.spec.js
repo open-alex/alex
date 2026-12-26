@@ -1,8 +1,9 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 import { connect, pair } from "./device.js";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { count, mine, openBar } from "./home.js";
+import { count, mine, openBar, tally } from "./home.js";
+import { talk } from "./sidebar.js";
 
 // A device that is gone, as the owner meets it: what ran there says so wherever it
 // is shown, other work goes on, and its result still arrives.
@@ -21,32 +22,32 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       laptop.report(turn, "session.started", {});
       laptop.report(turn, "tool.started", { id: "t1", kind: "command", tool: "shell", target: "make bench", status: "running" });
 
-      const goto = async (name) => {
-        if (width === 390) await page.getByRole("button", { name: "更多页面" }).click();
-        await page.getByRole("link", { name: new RegExp("^" + name) }).first().click();
-      };
       const live = page.locator("[data-live-activity]");
       await page.goto("/c/" + thread_id);
-      await expect(live).toContainText("正在执行 1 条命令");
+      await expect(live).toContainText("正在运行 make bench");
 
       laptop.leave();
       await expect(live.getByRole("status")).toHaveText(lost);
-      await expect(live).not.toContainText("正在执行");
+      await expect(live).not.toContainText("正在运行");
       await expect(live).not.toContainText("已中断");
-      if (width === 1440) await expect(page.locator("[data-thread-state=doing]")).toContainText(lost);
+      if (width === 1440) {
+        const row = talk(page, /生成压测报表/);
+        await expect(row).toContainText("没连上");
+        await expect(row).toHaveAttribute("title", new RegExp(lost));
+      }
       await capture(page, "chat");
 
       await page.goto("/");
       await expect(mine(page)).toContainText("生成压测报表");
       await expect(page.locator(`[data-doing-thread="${thread_id}"]`)).toContainText(lost);
       await capture(page, "home");
-      await expect(count(page, "doing")).toHaveText("正在做 1");
+      await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
       await openBar(page);
       await expect(page.locator("[data-doing-card] article")).toContainText(lost);
       await page.goto("/progress");
       await expect(page.locator("[data-progress-lane=doing] article").filter({ hasText: "生成压测报表" })).toContainText(lost);
       await capture(page, "progress");
-      await goto("设备");
+      await visit(page, "设备");
       if (width === 390) await page.locator('[data-node-version="laptop"]:visible').click();
       else await page.locator('[data-node-row="laptop"]').click();
       await expect(page.locator("main")).toContainText("还不知道做到哪了");
@@ -60,7 +61,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await page.goto("/c/" + thread_id);
       await expect(live.getByRole("status")).toHaveText(lost);
       laptop = await connect(site.hub, "laptop", token, { seq: laptop.seq(), active_session_ids: [turn.session_id] });
-      await expect(live).toContainText("正在执行 1 条命令");
+      await expect(live).toContainText("正在运行 make bench");
       laptop.report(turn, "tool.completed", { id: "t1", kind: "command", tool: "shell", target: "make bench", status: "ok" });
       laptop.report(turn, "assistant.message", { text: "报表做好了" });
       laptop.report(turn, "session.completed", {});
@@ -124,7 +125,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await expect(page.locator("[data-live-activity]").getByRole("status")).toHaveText(lost);
       laptop = await connect(site.hub, "laptop", token, { seq: laptop.seq() });
       const told = page.locator("[data-orphan-banner]");
-      await expect(told).toContainText(/这一轮没做完就断了\s*\d\d:\d\d 设备重新连上时，这一轮已经中断/);
+      await expect(told).toContainText(/这一轮没做完就断了.*\d\d:\d\d 设备重新连上时，这一轮已经中断/);
       await expect(told).toContainText("写出来的都在上面，按「继续」就接着做。");
       await expect(told).not.toContainText("还不清楚");
       await expect(told).toBeInViewport({ ratio: 1 });
@@ -135,7 +136,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await capture(page, "broken-off");
 
       const [other, onward] = [told.getByRole("button", { name: "新建对话" }), told.getByRole("button", { name: "继续" })];
-      expect((await other.boundingBox()).x).toBeLessThan((await onward.boundingBox()).x);
+      expect((await onward.boundingBox()).x, "最可能要的排在前面，和别的卡一样").toBeLessThan((await other.boundingBox()).x);
       await onward.click();
       const next = await laptop.turn();
       expect(next.thread_id).toBe(thread_id);

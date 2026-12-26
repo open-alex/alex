@@ -1,7 +1,8 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, ChevronRight, Layers, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, RefreshCw, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import { PageHead } from "@/components/shell/PageHead";
 import { isUnread, Unread } from "@/components/Unread";
 import { api, type HarnessUsage, type ModelTier, type NodeInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
@@ -119,39 +120,32 @@ export function ModelsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5">
-        <div className="flex min-w-0 items-center gap-2">
-          <Layers className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
-          <h1 className="m-0 truncate text-[13.5px] font-semibold">{t`模型与执行器`}</h1>
-          {tiers.length > 0 && <Badge size="sm">{t`${tiers.length} 档位`}</Badge>}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<Search className="size-3.5" strokeWidth={1.75} />}
-            onClick={() => {
-              setCatalogHarness(harnesses[0]);
-              setCatalogOpen(true);
-            }}
-          >
-            <span className="hidden sm:inline">{t`完整模型目录`}</span>
-            <span className="sm:hidden">{t({ message: "目录", context: "模型" })}</span>
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<RefreshCw className={`size-3.5 ${refreshAllMut.isPending ? "animate-spin" : ""}`} strokeWidth={1.75} />}
-            disabled={refreshAllMut.isPending || onlineNodes.length === 0}
-            onClick={() => refreshAllMut.mutate()}
-          >
-            <span className="hidden sm:inline">{t`全部设备刷新`}</span>
-            <span className="sm:hidden">{t`刷新`}</span>
-          </Button>
-        </div>
-      </header>
+      <PageHead path="/models" name={t`模型与执行器`} note={tiers.length > 0 && <Badge size="sm" className="hidden shrink-0 sm:inline-flex">{t`${tiers.length} 档位`}</Badge>}>
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={<Search className="size-3.5" strokeWidth={1.75} />}
+          onClick={() => {
+            setCatalogHarness(harnesses[0]);
+            setCatalogOpen(true);
+          }}
+        >
+          <span className="hidden sm:inline">{t`完整模型目录`}</span>
+          <span className="sm:hidden">{t({ message: "目录", context: "模型" })}</span>
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={<RefreshCw className={`size-3.5 ${refreshAllMut.isPending ? "animate-spin" : ""}`} strokeWidth={1.75} />}
+          disabled={refreshAllMut.isPending || onlineNodes.length === 0}
+          onClick={() => refreshAllMut.mutate()}
+        >
+          <span className="hidden sm:inline">{t`全部设备刷新`}</span>
+          <span className="sm:hidden">{t`刷新`}</span>
+        </Button>
+      </PageHead>
 
-      <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
+      <div className="page-body">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
           {/* 1. Verdict Banner (Alex AiBanner) */}
           {nodesQ.data && tiersQ.data && <div

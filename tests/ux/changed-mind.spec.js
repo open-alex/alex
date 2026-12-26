@@ -58,7 +58,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         expect(await top(page.locator("[data-trace-disclosure]")), "没做的那一步在改口的话上面").toBeLessThan(await top(page.locator("[data-user-message]").last()));
       }
       await page.locator("[data-trace-disclosure] button").first().click();
-      await expect(page.locator("[data-trace-cmd]")).toContainText("你改了主意，没有执行 touch");
+      await expect(page.locator("[data-trace-cmd]")).toHaveText(/^命令 touch .*你改了主意$/);
       await capture(page, "given-up");
       expect(existsSync(file)).toBe(false);
       expect(service.minds.map((m) => m.said)).toEqual([words]);
@@ -85,8 +85,8 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       writeFileSync(goes, "");
       await expect(page.getByText("都结束了")).toBeVisible();
       await page.locator("[data-trace-disclosure] button").first().click();
-      await expect(page.locator("[data-trace-cmd]").filter({ hasText: "git push" })).toContainText("你改了主意，没有执行");
-      await expect(page.locator("[data-trace-cmd]").filter({ hasText: "wc -l" })).not.toContainText("没有执行");
+      await expect(page.locator("[data-trace-cmd]").filter({ hasText: "git push" })).toHaveText(/^命令 git push\s*你改了主意$/);
+      await expect(page.locator("[data-trace-cmd]").filter({ hasText: "wc -l" })).not.toContainText("你改了主意");
       await capture(page, "other-given-up");
     });
 

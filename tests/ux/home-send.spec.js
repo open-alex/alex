@@ -26,9 +26,9 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await page.goto("/");
       await box(page).fill("整理值班手册");
       await button(page, "发送").click();
-      await expect(going(page)).toHaveText(/^整理值班手册\s*在想这句放哪儿$/, { timeout: 500 });
+      await expect(going(page)).toHaveText(entry === "domain" ? /^整理值班手册\s*域名\s*正在看放到哪$/ : /^整理值班手册\s*网页\s*正在看放到哪$/, { timeout: 500 });
       await expect(box(page)).toHaveValue("", { timeout: 500 });
-      await expect(page.locator("main").getByRole("status").filter({ hasText: "在想这句放哪儿" })).toBeInViewport({ ratio: 1 });
+      await expect(page.locator("main").getByRole("status").filter({ hasText: "正在看放到哪" })).toBeInViewport({ ratio: 1 });
       await capture(page, "on-its-way");
       await expect(page.getByText("设备都不在线")).toBeVisible();
       await expect(going(page)).toHaveCount(0);

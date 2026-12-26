@@ -5,10 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Bot, ChevronRight, Plus } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { profilesApi, type ProfileInfo, type ProfileItem } from "@/api/profiles";
+import { PageHead } from "@/components/shell/PageHead";
 import { Badge, type BadgeTone } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { EmptyState } from "@/components/affect/empty-state-clean";
-import { Spinner } from "@/components/affect/spinner-clean";
+import { Reading } from "@/components/Unread";
 import { formatRelativeTime } from "@/components/models/modelUtils";
 import { CannotAnswer, useGroups } from "./Groups";
 
@@ -49,25 +50,15 @@ export function InGroups() {
 
 export function ProfilesPage() {
   const [, navigate] = useLocation();
-  const { data: list, isLoading, error } = useProfiles();
+  const read = useProfiles(), { data: list } = read;
   const add = <Button variant="primary" size="sm" icon={<Plus className="size-3.5" strokeWidth={1.75} />} onClick={() => navigate("/profiles/new")}>{t`新建`}</Button>;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <Bot className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
-          <h1 className="m-0 truncate text-[13.5px] font-semibold">{t({ message: "Profile", context: "导航" })}</h1>
-        </div>
-        {add}
-      </header>
-      <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
+      <PageHead path="/profiles">{add}</PageHead>
+      <div className="page-body">
         <div className="mx-auto flex max-w-[960px] flex-col gap-4">
           <InGroups />
-          {error ? (
-            <p role="alert" className="m-0 text-[12.5px] text-[var(--danger-fg)]">{error.message}</p>
-          ) : isLoading || !list ? (
-            <div className="flex items-center gap-2 py-4 text-[12.5px] text-[var(--ink-3)]"><Spinner size={14} />{t`正在读取…`}</div>
-          ) : list.length === 0 ? (
+          {!list ? <Reading of={read} /> : list.length === 0 ? (
             <EmptyState
               title={t`还没有 profile`}
               text={t`一份 profile 写清一个机器人解决什么、怎么说话、能用哪些工具和资料。想建几个建几个。`}

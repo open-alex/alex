@@ -154,6 +154,12 @@ export function onceShown(then: () => void) {
   };
 }
 
+/** 清单在哪一块里滚。后面几个是新界面里的：右栏、对话、抽屉。抽屉先不长高的时候，里面那一层也能滚。 */
+const PANE = ".overflow-y-auto, .hm-capped, .companion-activity, .companion-stream-scroll, .rsheet-body";
+/** 外面每一层，一层套一层。 */
+function* above(el: HTMLElement | null) {
+  for (; el && el !== document.body; el = el.parentElement) yield el;
+}
 /** row 是这一行的上沿，top 是它的按钮。 */
 type Place = { row: number; top: number; said: boolean };
 
@@ -174,16 +180,16 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
   const timers = useRef({ look: 0, still: 0, early: 0 });
 
   const look = () => {
-    const pane = box.current?.closest(".overflow-y-auto");
+    const panes = [...above(box.current)].filter((el) => el.matches(PANE));
     // 在后台时变的没人看着，回到眼前再跟走之前比。
-    if (!box.current || !pane || document.hidden) return;
+    if (!box.current || !panes.length || document.hidden) return;
     const was = places.current;
     const now = new Map([...box.current.querySelectorAll<HTMLElement>("[data-row]")].map((el) => [
       el.dataset.row!,
       { row: el.getBoundingClientRect().top, top: (el.querySelector("[data-choices]") ?? el).getBoundingClientRect().top, said: el.dataset.said !== undefined },
     ]));
-    const from = pane.getBoundingClientRect().top;
-    const shape = [from, pane.clientHeight, pane.scrollHeight, ...[...now.values()].map((p) => p.top - from + pane.scrollTop)];
+    const scrolled = panes.reduce((sum, el) => sum + el.scrollTop, 0);
+    const shape = [panes.at(-1)!.getBoundingClientRect().top, ...panes.flatMap((el) => [el.clientHeight, el.scrollHeight]), ...[...now.values()].map((p) => p.top + scrolled)];
     // 排版没变只是滚了，那是本人在滚。排版刚变过的一两帧不算，浏览器自己改滚动位置要晚一拍才报。
     if (shape.length !== layout.current.length || shape.some((n, i) => Math.abs(n - layout.current[i]) > 1)) settle();
     layout.current = shape;
@@ -219,15 +225,15 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
   // 不只是清单自己：上面多出一条提示，也会把各行往下推；页面变短，会让浏览器往回滚。
   useEffect(() => {
     const seen = new ResizeObserver(look);
-    let el: HTMLElement | null = box.current;
-    for (; el && !el.matches(".overflow-y-auto"); el = el.parentElement) seen.observe(el);
-    // 清单停在页面底部的，外面的输入框长高了，也会把它往上顶。
-    for (let out = el; out && out !== document.body; out = out.parentElement) seen.observe(out);
-    el?.addEventListener("scroll", look, { passive: true });
+    // 滚的那一块外面也看：清单停在页面底部的，外面的输入框长高了，也会把它往上顶。
+    const outer = [...above(box.current)];
+    for (const el of outer) seen.observe(el);
+    const panes = outer.filter((el) => el.matches(PANE));
+    for (const el of panes) el.addEventListener("scroll", look, { passive: true });
     document.addEventListener("visibilitychange", look);
     return () => {
       seen.disconnect();
-      el?.removeEventListener("scroll", look);
+      for (const el of panes) el.removeEventListener("scroll", look);
       document.removeEventListener("visibilitychange", look);
       cancelAnimationFrame(settling.current);
       cancelAnimationFrame(timers.current.look);

@@ -206,6 +206,22 @@ func TestStepsAtOnceShareASentence(t *testing.T) {
 	wantWords(t, h, res.ThreadID, append(want, "我：整理手册")...)
 }
 
+// What it says before it calls one of Alex's own tools stands in front of that step,
+// and is not in the answer as well.
+func TestWordsBeforeAlexsOwnToolAreThereOnce(t *testing.T) {
+	h, mac := ownerDesk(t)
+	res := chat(t, h, "把测试跑一遍，跑完告诉我", nil)
+	cmd := mac.dispatched(1)
+	mac.says(cmd, "1", "我先登记，再跑测试。")
+	asks(t, h, cmd, map[string]any{"action": "tell_when_done"})
+	mac.step(cmd, "t1")
+	mac.says(cmd, "2", "都通过。")
+	mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "都通过。"}))
+	mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+	wantWords(t, h, res.ThreadID, "过程：我先登记，再跑测试。", "我：把测试跑一遍，跑完告诉我",
+		"告知：好，做完就告诉你。结果会写在这条对话里，同时发到你的飞书私聊。", "答：都通过。")
+}
+
 // A turn was given up, by the owner who took it over at the device or because the
 // device was away for a day. It still writes, and every heartbeat says so. What comes
 // is one text, not a piece for each heartbeat, and in the end the whole answer. One

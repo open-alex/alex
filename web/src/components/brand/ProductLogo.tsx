@@ -38,6 +38,12 @@ export function resolveExecutorBrand(harness?: string): ExecutorBrandId | undefi
   return undefined;
 }
 
+/** 只要图，大小和位置由放它的地方定。没有图的执行器是空的。 */
+export const executorArt = (harness?: string) => {
+  const brand = resolveExecutorBrand(harness);
+  return brand && EXECUTOR_LOGO_URL[brand];
+};
+
 export function resolveChannelBrand(channel?: string): ChannelBrandId | undefined {
   const key = (channel ?? "").trim().toLowerCase();
   if (key === "feishu" || key === "lark" || key === "lark_cli") return "feishu";

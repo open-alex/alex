@@ -3,6 +3,7 @@ import { small } from "./small.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { folders } from "./home.js";
 
 // A real device with a real checkout and the owner's own check. Only claude is a
 // stand-in: it writes the files that the test put down for the next turn.
@@ -80,7 +81,7 @@ test.describe("从域名", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.goto("/c");
-    await page.locator("[data-workdir-trigger]:visible").click();
+    await folders(page);
     const dir = page.getByLabel("自定义 Workdir 路径");
     await dir.fill(repo.path);
     await dir.press("Enter");

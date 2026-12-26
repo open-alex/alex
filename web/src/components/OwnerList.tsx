@@ -5,6 +5,7 @@ import { Check, ChevronRight, MessagesSquare, MoveUpRight, Stamp, X } from "luci
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type ApprovalInfo, type GroupAsk, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
+import { agreesTo, looksFirst } from "@/components/chat/chatUtils";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
@@ -17,14 +18,14 @@ import { WaitContext } from "@/components/WaitContext";
 import { useInstruct } from "@/lib/instruct";
 import { useSince } from "@/lib/useSince";
 import { useStill, type Ask, type KeptRow, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
-import { elapsed, waitTime, workCode } from "@/lib/workStatus";
+import { brokeOff, elapsed, waitTime, workCode } from "@/lib/workStatus";
 
 export const linkClass =
   "inline-flex items-center gap-1 text-[12px] font-medium text-[var(--working-fg)] no-underline hover:underline";
 // 一按就生效的两个按钮：隔开，手机上各占一半，免得按错。
 const choices = "flex shrink-0 items-center gap-[16px] max-sm:w-full";
 const choice = "max-sm:h-[40px] max-sm:flex-1";
-// 进度页的卡片外观由 workspace.css 定，这里只管首页。
+// 进度页的卡片外观由 workspace.css 定，这里只管对话页。
 const row = "flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2.5 py-3 [overflow-wrap:anywhere] first:pt-0 last:pb-0";
 /** 排队的和设备不在的没有在做，不写做了多久。 */
 const held = (item: ProgressItem) => ["queued", "offline"].includes(item.phase);
@@ -33,12 +34,12 @@ const held = (item: ProgressItem) => ["queued", "offline"].includes(item.phase);
 export const pace = (item: ProgressItem, now: number) =>
   held(item) ? "" : [elapsed(item.since, now), item.step].filter(Boolean).join(" · ");
 
-const waited = (item: ProgressItem, now: number) =>
+export const waited = (item: ProgressItem, now: number) =>
   now - Date.parse(item.since) < 60_000 ? t`刚刚` : t`等了 ${elapsed(item.since, now)}`;
 
 /** 等你的每一件都要能看出要你做什么，失败和等确认的先说清是哪种。 */
 export const ownerPhase = (item: ProgressItem) =>
-  item.phase === "failed" ? t`没做完` : item.phase === "confirm" ? t`等你确认` : undefined;
+  brokeOff(item) ? t`没做完` : item.phase === "confirm" ? t`等你确认` : undefined;
 
 /** 几行一按就生效的东西。没办成的写在上面，刚动过的先不收点击，收走一行时焦点到下一行。 */
 export function Rows<T>({ rows: list, className, children }: { rows: KeptRows<T>; className?: string; children: (own: RowProps<T>) => ReactNode }) {
@@ -72,8 +73,8 @@ export function Rows<T>({ rows: list, className, children }: { rows: KeptRows<T>
   );
 }
 
-/** 首页、进度页和对话页共用。办好的由页面放在下面，见 OwnerReceipt；要写点什么的见 OwnerAsk。 */
-export function OwnerList({ owner, data, now, className }: { owner: OwnerRows; data: ProgressSnapshot; now: number; className?: string }) {
+/** 等他批准的那几行，要批准的是什么。 */
+export function useToApprove(owner: OwnerRows) {
   const asked = owner.rows.some(({ item }) => item.approval_id);
   const approvals = useQuery({
     queryKey: ["approvals", "pending"],
@@ -85,6 +86,16 @@ export function OwnerList({ owner, data, now, className }: { owner: OwnerRows; d
   const seen = useRef(new Map<string, ApprovalInfo>());
   for (const a of approvals.data ?? []) seen.current.set(a.ID, a);
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: asked }).data;
+  return {
+    info: (item: ProgressItem) => seen.current.get(item.approval_id!),
+    unread: isUnread(approvals) && <Unread of={approvals} />,
+    nodeName: (id: string) => nodes?.find((n) => n.ID === id)?.Name ?? id,
+  };
+}
+
+/** 进度页和对话页共用，首页的在 home/Side。办好的由页面放在下面，见 OwnerReceipt；要写点什么的见 OwnerAsk。 */
+export function OwnerList({ owner, data, now, className }: { owner: OwnerRows; data: ProgressSnapshot; now: number; className?: string }) {
+  const { info, unread, nodeName } = useToApprove(owner);
 
   return (
     <Rows rows={owner} className={className}>
@@ -96,9 +107,9 @@ export function OwnerList({ owner, data, now, className }: { owner: OwnerRows; d
             item={item}
             now={now}
             own={own}
-            info={seen.current.get(item.approval_id)}
-            unread={isUnread(approvals) && <Unread of={approvals} />}
-            nodeName={(id) => nodes?.find((n) => n.ID === id)?.Name ?? id}
+            info={info(item)}
+            unread={unread}
+            nodeName={nodeName}
           />
         ) : item.group_ask ? (
           <GroupAskRow key={key} item={item} ask={item.group_ask} now={now} own={own} onWrite={() => owner.ask(item, "reply")} />
@@ -169,6 +180,30 @@ export const act = ({ row, still }: RowState, said = "") => ({
   "aria-disabled": !still || !!row.doing || !!row.said || undefined,
 });
 
+/** 一行上能按的一样。一行有几样时，最该按的那样排在最前面。 */
+export interface OwnerAct {
+  label: string;
+  /** 办好以后写在按钮的位置上。没有就是还要写点什么，按了打开对话框。 */
+  said?: string;
+  primary?: boolean;
+  /** 现在还不能按。 */
+  off?: boolean;
+  run: () => void;
+}
+const buttons = (own: RowProps<ProgressItem>, acts: OwnerAct[]) => acts.map(({ label, said, primary, off, run }) => (
+  <Button key={label} {...act(own, said)} variant={primary ? "primary" : "secondary"} disabled={off} onClick={run}>{label}</Button>
+));
+
+/** 批准和拒绝。没看全要批准什么，不让批准。 */
+export function approvalActs(item: ProgressItem, own: RowProps<ProgressItem>, info: ApprovalInfo | undefined, whole: boolean): OwnerAct[] {
+  const say = (approved: boolean, said: string, receipt: string) => () =>
+    own.run(own.row, said, () => api.resolveApproval(item.approval_id!, approved).then(({ saved }) => saved || receipt));
+  return [
+    { label: t`批准`, said: t`已批准`, primary: true, off: !info || !whole, run: say(true, t`已批准`, t`已批准「${item.title}」`) },
+    { label: t`拒绝`, said: t`已拒绝`, off: !info, run: say(false, t`已拒绝`, t`已拒绝「${item.title}」`) },
+  ];
+}
+
 function ApprovalRow({
   item,
   info,
@@ -186,21 +221,6 @@ function ApprovalRow({
 }) {
   const [whole, setWhole] = useState(false);
   const title = info?.Shown.title ?? item.detail;
-  const button = (approved: boolean) => {
-    const said = approved ? t`已批准` : t`已拒绝`;
-    const receipt = approved ? t`已批准「${item.title}」` : t`已拒绝「${item.title}」`;
-    return (
-      <Button
-        {...act(own, said)}
-        variant={approved ? "primary" : "secondary"}
-        // 没看全要批准什么，不让按。
-        disabled={!info || (approved && !whole)}
-        onClick={() => own.run(own.row, said, () => api.resolveApproval(item.approval_id!, approved).then(({ saved }) => saved || receipt))}
-      >
-        {approved ? t`批准` : t`拒绝`}
-      </Button>
-    );
-  };
   return (
     <article data-progress-card data-approval-row {...rowProps(own)} className={row}>
       <div className="flex min-w-0 flex-[1_1_335px] flex-col gap-1.5">
@@ -232,8 +252,7 @@ function ApprovalRow({
         )}
       </div>
       <Choices own={own}>
-        {button(false)}
-        {button(true)}
+        {buttons(own, approvalActs(item, own, info, whole))}
       </Choices>
     </article>
   );
@@ -243,16 +262,15 @@ export const askedWhat = (ask: GroupAsk) => (ask.question ? t`有人问：「${a
 export const postedTo = (ask: GroupAsk) => (ask.group ? t`已发到「${ask.group}」` : t`已发到群里`);
 
 /** 草稿里没过检查的那几段标出来。整篇都没过就不标。 */
-const marked = (draft: string, parts: string[]) => {
+export const marked = (draft: string, parts: string[]) => {
   const held = parts.filter((p) => p && p.length < draft.length).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   if (!held.length) return draft;
   return draft.split(new RegExp(`(${held.join("|")})`)).map((text, i) =>
     i % 2 ? <mark key={i} className="rounded-sm bg-[var(--attention-soft)] text-[var(--ink)]">{text}</mark> : text);
 };
 
-/** 群里的一问，机器人拿不准，或者没答上。 */
-function GroupAskRow({ item, ask, now, own, onWrite }: { item: ProgressItem; ask: GroupAsk; now: number; own: RowProps<ProgressItem>; onWrite: () => void }) {
-  const failed = ask.state === "failed";
+/** 群里的一问，草稿里可能带出什么。 */
+export function groupAskFound(ask: GroupAsk) {
   const kinds = {
     secret: t`密钥或口令`,
     login: t`你登录用的邮箱`,
@@ -261,9 +279,25 @@ function GroupAskRow({ item, ask, now, own, onWrite }: { item: ProgressItem; ask
     context: t`你在别处说的、打算的事`,
     code: t`程序内部的细节`,
   };
-  const found = ask.found ?? [];
-  const about = [...new Set(found.map((f) => kinds[f.kind] ?? f.kind))];
+  return [...new Set((ask.found ?? []).map((f) => kinds[f.kind] ?? f.kind))];
+}
+
+export function groupAskActs(ask: GroupAsk, own: RowProps<ProgressItem>, onWrite: () => void): OwnerAct[] {
   const settle = (how: "dismiss" | "retry", said: string, receipt: string) => () => own.run(own.row, said, () => api.settleAsk(ask.id, how).then(() => receipt));
+  return [
+    ask.draft
+      ? { label: t`照这个发`, said: t`已发到群里`, primary: true, run: () => own.run(own.row, t`已发到群里`, () => api.answerAsk(ask.id, ask.draft!).then(() => postedTo(ask))) }
+      : { label: t`再试一次`, said: t`已重新去答`, primary: true, run: settle("retry", t`已重新去答`, t`已重新去答，答好会直接发到群里`) },
+    { label: ask.draft ? t`改了再发` : t`我来回`, run: onWrite },
+    { label: t`不回`, said: t`不回了`, run: settle("dismiss", t`不回了`, t`这一问不回了`) },
+  ];
+}
+
+/** 群里的一问，机器人拿不准，或者没答上。 */
+function GroupAskRow({ item, ask, now, own, onWrite }: { item: ProgressItem; ask: GroupAsk; now: number; own: RowProps<ProgressItem>; onWrite: () => void }) {
+  const failed = ask.state === "failed";
+  const found = ask.found ?? [];
+  const about = groupAskFound(ask);
   return (
     <article data-progress-card data-group-ask {...rowProps(own)} className={row}>
       <div className="flex min-w-0 flex-[1_1_335px] flex-col gap-1.5">
@@ -287,16 +321,52 @@ function GroupAskRow({ item, ask, now, own, onWrite }: { item: ProgressItem; ask
         )}
       </div>
       <Choices own={own}>
-        <Button {...act(own, t`不回了`)} variant="secondary" onClick={settle("dismiss", t`不回了`, t`这一问不回了`)}>{t`不回`}</Button>
-        <Button {...act(own)} variant="secondary" onClick={onWrite}>{ask.draft ? t`改了再发` : t`我来回`}</Button>
-        {ask.draft ? (
-          <Button {...act(own, t`已发到群里`)} onClick={() => own.run(own.row, t`已发到群里`, () => api.answerAsk(ask.id, ask.draft!).then(() => postedTo(ask)))}>{t`照这个发`}</Button>
-        ) : (
-          <Button {...act(own, t`已重新去答`)} onClick={settle("retry", t`已重新去答`, t`已重新去答，答好会直接发到群里`)}>{t`再试一次`}</Button>
-        )}
+        {buttons(own, groupAskActs(ask, own, onWrite))}
       </Choices>
     </article>
   );
+}
+
+/** 说过一句、没等到回音就关了对话框的，在这一行上写着。这件事已经不是那一版了，就先看那句是不是交到了。 */
+export function useUnheardWord(item: ProgressItem, on: boolean) {
+  const { lost: [lost], settle } = useInstruct(item.mission_id!);
+  const moved = !!lost && item.generation !== lost.number;
+  const { news, told } = useSince(item, lost?.number ?? "", on && moved);
+  const unsure = lost && (!moved || ((news.data || news.isError) && !told.includes(lost.text.trim())));
+  const saying = useIsMutating({ mutationKey: ["say", item.mission_id] }) > 0;
+  return { lost: on && unsure && !saying ? lost : undefined, settle };
+}
+
+const answers = (item: ProgressItem, canAnswer: boolean) => canAnswer && item.mission_id && item.generation;
+
+/** 副本里的改动放回你的目录。放之前的样子要是得先看过，就不在清单上放。 */
+async function putBack(session: string) {
+  const diff = await api.worktreeDiff(session);
+  if (looksFirst(diff)) throw new Error(t`这次要先看过再放：打开这条对话，在上面点「放回去」`);
+  return (await api.worktreeMerge(session, false, agreesTo(diff))).message;
+}
+
+/** 没做完、等你确认、做到一半断了、改动还在副本里的，能按哪几样。 */
+export function progressActs(item: ProgressItem, own: RowProps<ProgressItem>, { canAnswer, ask, onGoOn }: {
+  canAnswer: boolean; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void;
+}): OwnerAct[] {
+  const allow = answers(item, canAnswer), confirm = item.phase === "confirm";
+  if (!canAnswer) return [];
+  const seen = () => api.seen(item.message_id!).then(() => t`「${item.title}」不再列在这里`);
+  const complete = () =>
+    api.changeMission(item.mission_id!, item.revision!, { action: "complete", checked: (item.criteria ?? []).map((_, i) => i) }).then(() => t`已确认做完「${item.title}」`);
+  const recheck = () => api.controlMission(item.mission_id!, "answer", { generation: item.generation, instruction: item.recheck }).then((res) => res.receipt);
+  const copied = item.phase === "copy";
+  const all: (OwnerAct | false | undefined | "" | 0)[] = [
+    (allow || item.message_id) && confirm && item.revision && { label: t`确认做完`, said: t`已确认做完`, primary: true, run: () => own.run(own.row, t`已确认做完`, complete) },
+    allow && item.recheck && { label: item.recheck, said: t`已安排检查`, primary: true, run: () => own.run(own.row, t`已安排检查`, recheck) },
+    allow && { label: askTitle("instruction", item), primary: !confirm && !item.recheck, run: () => ask(item, "instruction") },
+    allow && !confirm && item.ask_at && { label: askTitle("extend", item), run: () => ask(item, "extend") },
+    onGoOn && item.message_id && !copied && { label: t`接着做`, said: t`在接着做`, primary: true, run: () => own.run(own.row, t`在接着做`, async () => { onGoOn(item); return ""; }) },
+    copied && { label: t`放回去`, said: t`已交代放回`, primary: true, run: () => own.run(own.row, t`已交代放回`, () => putBack(item.copy!)) },
+    (brokeOff(item) || copied) && item.message_id && { label: t`先放着`, said: t`已收起`, run: () => own.run(own.row, t`已收起`, seen) },
+  ];
+  return all.filter((a): a is OwnerAct => !!a);
 }
 
 export const askTitle = (mode: Ask, item: ProgressItem) =>
@@ -310,36 +380,30 @@ export function ProgressCard({
   now,
   ask,
   onReceipt,
+  onGoOn,
   own,
 }: {
   item: ProgressItem;
   condition?: WaitInfo;
-  lane: "doing" | "owner" | "waiting" | "done";
+  lane: "doing" | "owner" | "waiting" | "done" | "broken";
   canAnswer: boolean;
   now: number;
   ask: OwnerRows["ask"];
   onReceipt?: OwnerRows["setReceipt"];
-  /** 只有“等你”里的才有。 */
+  /** 断掉的，在那条对话里说一声「继续」。 */
+  onGoOn?: (item: ProgressItem) => void;
+  /** 只有“等你”和断掉的才有。 */
   own?: RowProps<ProgressItem>;
 }) {
   const failed = item.phase === "failed";
   const confirm = item.phase === "confirm";
   const criteria = item.criteria ?? [];
-  const seen = () => api.seen(item.message_id!).then(() => t`「${item.title}」不再列在这里`);
-  const complete = () =>
-    api.changeMission(item.mission_id!, item.revision!, { action: "complete", checked: criteria.map((_, i) => i) }).then(() => t`已确认做完「${item.title}」`);
-  const recheck = () => api.controlMission(item.mission_id!, "answer", { generation: item.generation, instruction: item.recheck }).then((res) => res.receipt);
-  const allow = canAnswer && item.mission_id && item.generation;
   const activeWait = condition?.state === "waiting" && item.phase === "waiting" ? condition : null;
   const going = lane === "doing" ? pace(item, now) : "";
   const phase = lane === "owner" && ownerPhase(item);
   const chat = item.path?.startsWith("/c/") || (!item.path && item.thread_id);
-  // 说过一句、没等到回音就关了对话框的，在这一行上写着。这件事已经不是那一版了，就先看那句是不是交到了。
-  const { lost: [lost], settle } = useInstruct(item.mission_id!);
-  const moved = !!lost && item.generation !== lost.number;
-  const { news, told } = useSince(item, lost?.number ?? "", !!own && moved);
-  const unsure = lost && (!moved || ((news.data || news.isError) && !told.includes(lost.text.trim())));
-  const saying = useIsMutating({ mutationKey: ["say", item.mission_id] }) > 0;
+  const { lost, settle } = useUnheardWord(item, !!own);
+  const acts = own ? progressActs(item, own, { canAnswer, ask, onGoOn }) : [];
   return (
     <article data-progress-card {...(own && rowProps(own))} className={row}>
       <div className="min-w-0 flex-[1_1_335px]">
@@ -369,7 +433,7 @@ export function ProgressCard({
         )}
         <Holds item={item} />
         <Uncommitted files={item.files} />
-        {own && unsure && !saying && (
+        {lost && (
           <div role="status" data-unheard className="alex-fade-in flex min-w-0 items-center gap-x-2 text-[12.5px] max-md:flex-wrap">
             <span className="shrink-0 text-[var(--attention-fg)]">{t`没等到回音，不知道送到没有`}</span>
             <span className="min-w-0 truncate text-[var(--ink-3)]">「{lost.text}」</span>
@@ -401,26 +465,8 @@ export function ProgressCard({
       )}
       {lane === "doing" && canAnswer && onReceipt && <StopCheck item={item} onReceipt={onReceipt} />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 max-sm:w-full">
-        {own && canAnswer && (allow || item.message_id) && (
-          <Choices own={own}>
-            {failed && item.message_id && (
-              <Button {...act(own, t`已收起`)} variant="secondary" onClick={() => own.run(own.row, t`已收起`, seen)}>{t`知道了`}</Button>
-            )}
-            {allow && !confirm && item.ask_at && (
-              <Button {...act(own)} variant="secondary" onClick={() => ask(item, "extend")}>{askTitle("extend", item)}</Button>
-            )}
-            {allow && (
-              <Button {...act(own)} variant={confirm || item.recheck ? "secondary" : "primary"} onClick={() => ask(item, "instruction")}>{askTitle("instruction", item)}</Button>
-            )}
-            {allow && item.recheck && (
-              <Button {...act(own, t`已安排检查`)} onClick={() => own.run(own.row, t`已安排检查`, recheck)}>{item.recheck}</Button>
-            )}
-            {confirm && item.revision && (
-              <Button {...act(own, t`已确认做完`)} onClick={() => own.run(own.row, t`已确认做完`, complete)}>{t`确认做完`}</Button>
-            )}
-          </Choices>
-        )}
-        {lane === "waiting" && allow && (
+        {own && acts.length > 0 && <Choices own={own}>{buttons(own, acts)}</Choices>}
+        {lane === "waiting" && answers(item, canAnswer) && (
           <button className={linkClass + " self-start"} onClick={() => ask(item, "cancel-wait")}>{askTitle("cancel-wait", item)}</button>
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -438,13 +484,13 @@ export function ProgressCard({
   );
 }
 
-function Holds({ item }: { item: ProgressItem }) {
+export function Holds({ item }: { item: ProgressItem }) {
   if (!item.holds?.length) return null;
   const names = item.holds.map((name) => `「${name}」`).join("");
   return <p data-holds className={small}>{t`后面的${names}在等它`}</p>;
 }
 
-function Uncommitted({ files }: { files?: string[] }) {
+export function Uncommitted({ files }: { files?: string[] }) {
   if (!files?.length) return null;
   return (
     <details data-uncommitted className={small}>

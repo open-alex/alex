@@ -1,4 +1,5 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, wear } from "./fixture.js";
+import { copies } from "./home.js";
 
 // Writes what stands between ⟦ and ⟧ a few letters at a time, and stops for a while at every ◆.
 const claude = `#!${process.execPath}
@@ -55,7 +56,7 @@ async function told(page, text, end) {
   await page.goto("/c");
   await say(page, "照着说：\n\n" + text + "\n\n" + end);
   await expect(answer(page)).toContainText(end);
-  await expect(button(page, "复制回复内容")).toBeVisible();
+  await expect(copies(page)).toHaveCount(1);
 }
 const scroller = (page) => answer(page).evaluateHandle((e) => {
   while (!/auto|scroll/.test(getComputedStyle(e).overflowY)) e = e.parentElement;
@@ -180,13 +181,13 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(picture(page)).toHaveCount(0);
       await capture(page, "half");
       await expect(picture(page)).toBeVisible({ timeout: 15000 });
-      await expect(button(page, "复制回复内容")).toBeVisible({ timeout: 15000 });
+      await expect(copies(page)).toHaveCount(1, { timeout: 15000 });
       await page.waitForTimeout(500);
       expect(await page.evaluate(() => window.states)).toEqual(["nothing", "code", "drawn"]);
       expect(await fromEnd(page), "一直跟着最新的一行").toBeLessThan(3);
     });
 
-    test(`画出来的那一刻后面的字一起到，页面还是跟着最新的一行 ${entry} ${width}`, async ({ page }) => {
+    for (const [where, path] of [["", "/c"], ["首页", "/"]]) test(`${where}画出来的那一刻后面的字一起到，页面还是跟着最新的一行 ${entry} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       // 机器忙的时候，要写到页面上的字会排着队，正好和换成图的那一下一起出来。
       await page.addInitScript(() => {
@@ -198,9 +199,10 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin }, data: { candidates: [{ harness: "cc" }], is_default: true },
       });
       expect(tier.ok(), await tier.text()).toBeTruthy();
-      await page.goto("/c");
+      await page.goto(path);
       const draw = await holdDrawing(page);
-      await say(page, `画一张 ⟦流程是这样：\n\n${"```mermaid"}\n${flow}\n${"```"}\n\n${lines(120)}⟧`);
+      await page.locator("main textarea:visible").fill(`画一张 ⟦流程是这样：\n\n${"```mermaid"}\n${flow}\n${"```"}\n\n${lines(120)}⟧`);
+      await button(page, where ? "发送" : "发送消息").click();
       await expect(answer(page)).toContainText("第 10 段");
       await page.evaluate(() => { window.busy = 1500; });
       await page.waitForTimeout(600);
@@ -208,7 +210,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(picture(page)).toBeVisible();
       await page.evaluate(() => { window.busy = 0; });
       await expect(answer(page)).toContainText("第 120 段", { timeout: 15000 });
-      await expect(button(page, "复制回复内容")).toBeVisible({ timeout: 15000 });
+      await expect(where ? page.locator("[data-answer]") : copies(page)).toHaveCount(1, { timeout: 15000 });
       await expect.poll(() => fromEnd(page), "一直跟着最新的一行").toBeLessThan(3);
     });
     test.use({ claude });
@@ -307,7 +309,7 @@ test("换成深色，图跟着换，图里写死的主题不作数，大小不�
   const [ink, card] = await range();
   expect(ink, "浅色界面里字是深的").toBeLessThan(60);
   expect(card, "底是浅的").toBeGreaterThan(200);
-  await button(page, "切换主题").click();
+  await wear(page, "深色");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   // Sooner than the page draws itself anew for another reason.
   await expect.poll(async () => (await range())[1], { message: "深色界面里底是深的", timeout: 2000 }).toBeLessThan(60);
@@ -388,7 +390,13 @@ async function moved(page, reading, { helps = true, where }) {
   const block = answer(page).locator("[data-diagram]");
   await expect(block.locator("pre")).toBeVisible();
   const line = answer(page).getByText(reading);
-  if (where) await line.evaluate((e, block) => e.scrollIntoView({ block }), where);
+  if (where) {
+    // 先是他自己往上翻，页面才知道他在看别处。
+    await answer(page).hover();
+    await page.mouse.wheel(0, -200);
+    await expect.poll(() => fromEnd(page)).toBeGreaterThan(150);
+    await line.evaluate((e, block) => e.scrollIntoView({ block }), where);
+  }
   const height = async () => (await block.boundingBox()).height;
   const [before, code] = [(await line.boundingBox()).y, await height()];
   go();

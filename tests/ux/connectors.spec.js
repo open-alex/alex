@@ -1,12 +1,10 @@
 import {settingsSection} from "./fixture.js";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 for (const width of [390, 1440]) {
   test(width + "px 本人从设置导入 MCP，未授权时不执行", async ({ page }) => {
     await page.setViewportSize({ width, height: 870 });
     await page.goto("/");
-    if (width === 390)
-      await page.getByRole("button", { name: "更多页面" }).click();
-    await page.getByRole("link", { name: "设置", exact: true }).click();
+    await visit(page, "设置");
     await settingsSection(page,"mcp","MCP 服务");
     const click = (name) =>
       page.getByRole("button", { name, exact: true }).click();

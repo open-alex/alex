@@ -964,7 +964,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		return SendResult{}, err
 	}
 	dispatch := protocol.DispatchCommandParams{
-		Skills: skills.list, SkillDigest: skills.digest, SkillScope: said,
+		Skills: skills.list, SkillDigest: skills.digest, SkillScope: entry,
 		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,
@@ -1197,6 +1197,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if err != nil {
 			return err
 		}
+		tr = bareStep(tr)
 		busPayload["tool_run"] = tr
 		lbl := protocol.HumanizeTool(p.Tool)
 		busPayload["display_name"] = lbl.DisplayName
@@ -1238,6 +1239,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if err != nil {
 			return err
 		}
+		tr = bareStep(tr)
 		busPayload["tool_run"] = tr
 		lbl := protocol.HumanizeTool(tr.Tool)
 		busPayload["display_name"] = lbl.DisplayName

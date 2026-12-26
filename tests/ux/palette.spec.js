@@ -1,17 +1,8 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, openSearch, searchBox } from "./fixture.js";
 
-const button = (p, name) => p.getByRole("button", { name, exact: true });
-const box = (page) => page.getByPlaceholder(/搜索历史消息|Search past messages/);
+const box = searchBox, open = openSearch;
 const firstRow = (page) => page.locator("[cmdk-item]").first();
 const group = (page, name) => page.locator("[cmdk-group]").filter({ has: page.locator("[cmdk-group-heading]", { hasText: name }) });
-
-async function open(page) {
-  if (page.viewportSize().width === 390) {
-    await button(page, "更多页面").click();
-    await button(page, "搜索").click();
-  } else await page.keyboard.press("Control+k");
-  await expect(box(page)).toBeFocused();
-}
 
 async function send(request, prompt, more) {
   const res = await request.post("/api/v1/chat/send", { data: { prompt, harness: "fake", ...more } });
@@ -52,9 +43,10 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       const arrive = await holdWork(page);
       await page.goto("/settings");
       await open(page);
-      await expect(firstRow(page)).toContainText("总台");
+      await expect(group(page, "对话").getByRole("option")).toHaveCount(4);
       arrive();
-      await expect(page.locator("[cmdk-group-heading]").filter({ visible: true })).toHaveText([/^等你.*2$/, /^正在做.*1$/, "导航", "操作"]);
+      await expect(page.locator("[cmdk-group-heading]").filter({ visible: true })).toHaveText([/^等你.*2$/, /^正在做.*1$/, "对话", "操作"]);
+      await expect(group(page, "对话").getByRole("option"), "上面列过的不再列一遍").toContainText(["整理值班手册"]);
       await expect(group(page, "等你").getByRole("option")).toContainText(["推送发布分支", "同步账单"]);
       await expect(group(page, "正在做").getByRole("option")).toContainText("分析日志");
       await expect(firstRow(page)).toHaveAttribute("aria-selected", "true");
@@ -80,7 +72,7 @@ test("输入页面名回车仍打开那一页，输入标题里的词能找到�
   await open(page);
   await box(page).fill("设置");
   await expect(group(page, "等你").getByRole("option")).toContainText("设置页改版");
-  await expect(firstRow(page)).toContainText("/settings");
+  await expect(firstRow(page)).toHaveText("设置在更多里");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/settings$/);
   await open(page);

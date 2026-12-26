@@ -179,6 +179,7 @@ func (h *Hub) BuildThreadExtras(ctx context.Context, sess domain.Session) Thread
 func toolRunsShown(list []domain.ToolRun) []ToolRunSummary {
 	runs := make([]ToolRunSummary, 0, len(list))
 	for _, r := range list {
+		r = bareStep(r)
 		lbl := protocol.HumanizeTool(r.Tool)
 		s := ToolRunSummary{
 			SessionID:      string(r.SessionID),
@@ -281,7 +282,7 @@ func (h *Hub) HandleSessionWorktreeMerge(w http.ResponseWriter, r *http.Request,
 		http.Error(w, say.T("这条对话还在做，先停下它再放回去"), http.StatusConflict)
 		return
 	}
-	res, _, err := putBack(r.Context(), h, sess, protocol.TurnUndoRequest{SessionID: sess.ID, Keep: body.Keep, Agreed: body.Agreed})
+	res, _, err := putBack(r.Context(), h, sess, protocol.TurnUndoRequest{SessionID: sess.ID, Keep: body.Keep, Agreed: body.Agreed}, "")
 	var refused *protocol.WireError
 	if errors.As(err, &refused) && refused.Code == protocol.CodeInUse {
 		word := backWord{Session: sess.ID, Keep: body.Keep, Agreed: body.Agreed, Waits: backWaits(r.Context(), h, sess)}

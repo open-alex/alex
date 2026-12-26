@@ -1,0 +1,397 @@
+/* What the new pages need and the prototype does not have. Say why for each. */
+@layer look {
+  /* The prototype is one page that fills the window. Here the frame does (the side columns and the tabs), and the page lies on it: pages that still have the old look stay out of these rules. */
+  .look.look { position: relative; flex: 1; min-width: 0; min-height: 0; height: auto; --vp-h: 100%; --text-scale: var(--type-scale-text, 1); }
+  .look.look.sh-frame { position: absolute; inset: 0; }
+  .look > .app { position: absolute; inset: 0; }
+  main > .look > .app:not([data-tier=mobile]) { --chrome-header-h: 0px !important; }
+
+  /* The menu is made of links: they can be opened in another tab. So is a conversation in the tree, over the whole row but under its buttons. */
+  .look a.act { text-decoration: none; }
+  .look .hm-open { position: absolute; inset: 0; border-radius: inherit; -webkit-user-drag: none; }
+  .look #hm-threads .row-pill > :is(.row-chev, .hov) { z-index: 1; }
+  /* The prototype knows a state by its Chinese name, which here changes with the language. */
+  .look .hm-stdot[data-s=wait] { background: var(--status-attention); }
+  .look .hm-stdot[data-s=failed] { background: var(--status-error); }
+  .look .hm-stdot[data-s=run] { background: var(--link); }
+  .look .hm-stdot[data-s=fresh] { background: var(--status-accepted); }
+  .look #hm-threads .row.agent .lbl .t.hm-new { font-weight: 500; }
+  /* Codex's mark is drawn to the edge of its box, the others have air around them. */
+  .look .amark .logo[data-brand=codex] > img { padding: 13%; }
+  /* At the head of the side column his Alex stands as the prototype's mark does: dark on light, light on dark. */
+  .look .app-name > span[data-alex-face] { border: 0 !important; background: var(--button) !important; color: var(--button-text) !important; }
+  .look :is(.app-name, .strip .companion-tab-av) > span[data-alex-face=letter] > svg { width: 75%; height: 75%; transform: translateY(-3%); }
+  .look .hm-hid { color: var(--secondary); }
+  /* How many it is does not give way to the name: half a word says nothing. */
+  .look #hm-threads .has-kids .lbl > .s { flex: none; }
+  /* A row that can be asked what it belongs to gives the place of its time to the button, as a project does with its count. The button stays while its menu is open. */
+  .look #hm-threads .row > .row-pill > .hov:has([aria-expanded=true]) { grid-template-columns: 1fr; margin-inline-start: -3px; visibility: visible; opacity: 1; }
+  .look #hm-threads .row > .row-pill > .hov:has([aria-expanded=true]) .ibtn { opacity: 1; transform: none; background: color-mix(in oklab, var(--text) 9%, transparent); color: var(--text); }
+  .look #hm-threads .row > .row-pill:has(> .hov [aria-expanded=true]) > .row-meta-slot { grid-template-columns: 0fr; opacity: 0; }
+  /* On a phone nothing hovers. The button stands where a row without a chevron leaves room for one. */
+  .look .hm-sb-sheet .row.agent > .row-pill > .hov + .hm-nochev, .look .hm-sb-sheet .row.has-kids > .row-pill > .hov { display: none; }
+  .look .hm-sb-sheet #hm-threads .is-child .hm-when { margin-right: 0; }
+  .look .hm-sb-sheet #hm-threads .row.agent > .row-pill > .hov { margin: 0 -6px 0 -4px; }
+  .look .hm-sb-sheet .row.agent .hov .ibtn { color: color-mix(in oklab, var(--secondary) 70%, transparent); }
+
+  /* Next to a conversation stands its project. When both are long each gives way, with dots. */
+  .look #hm-threads .lbl .s > .ell { min-width: 0; }
+  /* The arrows come with the pointer. The prototype means to hide them all before that and leaves the ones that cannot be pressed. */
+  .look .hm-navset:not(.is-sheet) .hm-ns-row:not(:hover, :focus-within) .ibtn:disabled { opacity: 0 !important; }
+  /* With the side column away, how many wait for him is on the button that brings it back. */
+  .look .hm-lt > .hm-count { position: absolute; top: -3px; right: -5px; }
+  .look .hm-earlier { margin: 6px 0 0 22px; }
+  .look .hm-earlier:disabled { opacity: .5; }
+  /* The name of the column comes in when the column does, not while it is away. */
+  .look .hd-right[inert] .hm-rtitle { animation: none; }
+
+  /* How many there are, the field that looks for some of them, and what the tree shows only for now. */
+  .look .hm-total { margin-left: 6px; color: var(--tertiary); font-weight: 400; }
+  /* They stay while the tree below them scrolls. In the prototype all of it scrolls. */
+  .look .sbb.hm-tree[data-tree] { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; scrollbar-gutter: auto; }
+  .look .hm-tree > * { flex: none; }
+  .look .hm-tree > .hm-tree-list { flex: 1; min-height: 0; margin: 0 -10px; padding: 0 10px 14px; overflow: auto; scrollbar-gutter: stable; }
+  .look .hm-tree > .hm-seek { height: 32px; margin: 0 0 6px; padding: 0 4px 0 10px; border-radius: 999px; }
+  .look .hm-chats .rsheet-body { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+  .look .hm-chats .hm-sb-sheet { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .look .hm-chats .hm-tree > .hm-tree-list { margin: 0 -6px; padding: 0 6px 16px; }
+  /* While he looks for one the drawer keeps its height, or the field would move with what is found. */
+  .look .hm-chats:has(.hm-tree > .hm-seek) { height: 100%; }
+  .look .hm-narrow { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 0 6px 2px; }
+  .look .hm-narrow > .btn { max-width: 100%; border-radius: 999px; }
+
+  /* What the day has used, by who used it. */
+  .look .hm-used { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px; font-size: var(--text-nav); }
+  .look .hm-used > .num { margin-left: auto; padding-left: 16px; font-size: var(--text-caption); color: var(--secondary); white-space: nowrap; }
+  .look .hm-used > .logo { width: 16px; height: 16px; }
+
+  /* The bar at the foot of a phone floats over whatever page is there, and lets everything beside it through. While he writes it goes away: the prototype marks the root of its one page, here the page and the bar are apart. */
+  .look.sh-phone { position: absolute; inset: 0; z-index: 20; background: none; pointer-events: none; }
+  .look.sh-phone > .app { background: none; }
+  .look.sh-phone > div:last-child { pointer-events: auto; }
+  :root:has(main > * .look[data-kb-open=true], main > .look[data-kb-open=true]) .look.sh-phone .mob-bnav-wrap { transform: translate3d(0, calc(100% + 10px + var(--sab-eff)), 0); opacity: 0; visibility: hidden; transition-delay: 0s, 0s, var(--mob-bnav-motion); --mob-bnav-motion: var(--motion-feedback); }
+  .look a.mob-btab { text-decoration: none; }
+  .look .hm-count.is-new { background: var(--link); }
+
+  /* Search lies over everything. A row says where it leads or how it stands on the right; what somebody said has two lines, and who said it when above them. */
+  .look.sh-pal { position: fixed; inset: 0; z-index: 90; background: none; }
+  .look.sh-pal > .app { background: none; }
+  .look .pal .input-wrap { flex: none; }
+  .look .pal-list .mi { cursor: pointer; }
+  .look .pal-list .mi > .r { flex: none; max-width: 45%; }
+  .look .pal-list .mgroup { max-width: 100%; }
+  .look .pal-list > div > .hm-note { text-align: center; padding: 20px 0; }
+  .look .pal-list .mi.hm-hit { height: auto; align-items: flex-start; }
+  .look .hm-hit .grow { display: grid; gap: 2px; min-width: 0; }
+  .look .hm-hit small { font-size: var(--text-caption); color: var(--secondary); }
+  .look .hm-hit-words { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+  /* Titles can be long. On a phone the prototype lets them out of their box, for a larger place to press, and past the edge of the screen. */
+  .look .hm-to:has(> .ell) { display: inline-flex; min-width: 0; }
+  .look .cbar .l .chip { min-width: 0; }
+  .look .cbar .l .chip > .lbl-opt { max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Links look like the buttons they stand for. The prototype has no addresses, so it has no links. */
+  .look a:is(.btn, .hm-to, .hm-sw-main, .companion-orow-main, .hm-file a, .hm-all, .hm-rest) { text-decoration: none; }
+  .look a:is(.btn, .hm-sw-main) { color: inherit; }
+  .look a.btn.primary { color: var(--button-text); }
+  .look .hm-file a { color: inherit; display: inline-grid; place-items: center; }
+  .look .hm-file a.ell { display: block; }
+  .look :is(.hm-all, .hm-rest) { display: inline-block; padding: 4px 8px; font-size: var(--text-caption); color: var(--link); }
+
+  /* A box that grows by itself. The prototype writes into a div, which cannot hold a long text safely. */
+  .look .composer textarea.composer-editor { field-sizing: fixed; }
+  .look .composer textarea.composer-editor::placeholder { opacity: 1; }
+  .look .app[data-companion-talk] .companion-composer[data-compact=auto] textarea.composer-editor::placeholder { font-size: inherit; }
+
+  /* Why something cannot be done, and what went wrong. */
+  .look .hm-bad { color: var(--status-error); }
+  .look .hm-warn { color: var(--status-attention); }
+  .look :is(.hm-note, .companion-outbox-recovery-copy, .companion-failure-copy, .companion-reconnect-banner) { overflow-wrap: anywhere; }
+  .look .hm-early { color: var(--status-attention); font-size: var(--text-micro); }
+
+  /* What takes effect at one press stands apart, so that the other one is not pressed by mistake. Decided for the old rows, kept. */
+  .look [data-choices].hm-acts { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .look [data-choices].approval-acts.hm-acts { column-gap: 16px; }
+  .look [data-choices].hm-acts > .btn { min-height: 32px; min-width: 60px; }
+  .look [data-choices] > .btn[aria-disabled=true]:not([aria-busy=true]) { opacity: .45; cursor: default; }
+  .look [data-said].hm-acts > .btn { visibility: hidden; }
+  .look .hm-said { position: absolute; inset: 0 auto 0 34px; display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-caption); color: var(--secondary); outline: none; }
+  .look .approval-acts > .hm-said { left: 0; }
+  @media (pointer: coarse), (max-width: 767px) { .look [data-choices].hm-acts > .btn { min-height: 40px; flex: 1; } .look [data-choices].hm-acts > .btn:only-of-type { flex: none; min-width: 96px; } }
+
+  /* Several cards can wait in one turn. */
+  .look .hm-needs { gap: 10px; }
+  .look .hm-needs > div { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+  .look .hm-until { padding-top: 6px; }
+  .look .approval-cmd-code, .look pre.hm-hit { margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); }
+  .look pre.hm-hit { font-family: inherit; }
+  /* A long path has no blanks to break at, and stays inside the card all the same. */
+  .look .approval-meta-row > span.hm-hit { min-width: 0; overflow-wrap: anywhere; }
+  .look .approval-meta-row > [data-dir] { word-break: break-all; }
+
+  /* Rows of the side column that say more than the prototype's: the command, a draft, what a goal was checked by. */
+  .look .hm-sw-more { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; padding: 0 8px 4px 34px; font-size: var(--text-caption); line-height: 1.5; overflow-wrap: anywhere; }
+  .look .hm-sw-more > * { max-width: 100%; }
+  .look .hm-sw-more > p { margin: 0; white-space: pre-wrap; }
+  .look .hm-sw-more .approval-meta { width: 100%; margin: 0; padding: 0; border: 0; background: none; }
+  .look .hm-to.hm-soft { padding-left: 0; color: var(--secondary); font-weight: inherit; }
+  .look .hm-trig + .hm-soft::before { content: "·"; margin-right: 4px; }
+  .look .hm-over .hm-trig:has(+ .hm-soft) { padding-right: 4px; }
+  .look .hm-draft { margin: 0; padding-left: 9px; max-height: 160px; overflow-y: auto; border-left: 2px solid var(--border); color: var(--secondary); white-space: pre-wrap; }
+  .look :is(.hm-sw, .hm-sr):focus { outline: none; }
+  .look .hm-sw-main { font: inherit; }
+  .look .hm-sr-stop[aria-disabled=true] { opacity: .45; cursor: default; }
+
+  /* The drawer keeps its height while a row is being pressed, see Capped. */
+  .look .hm-capped { overflow-y: auto; overscroll-behavior: contain; }
+  /* Over the list, not under it: room made for it would push the rows up. */
+  .look .hm-came { position: absolute; bottom: 14px; left: 50%; translate: -50% 0; box-shadow: 0 4px 16px #0002; }
+
+  /* More than one thing can be wrong above the line. */
+  .look .hm-banner { display: flex; flex-direction: column; flex: none; gap: 0; }
+  .look .companion-reconnect-banner > .hm-acts { display: flex; flex: none; align-items: center; gap: 6px; }
+  .look .companion-reconnect-banner-left > .i { flex: none; margin-top: 2px; }
+  .look .hm-gone { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .2s var(--ease-standard), opacity .2s; }
+  .look .hm-gone > * { min-height: 0; overflow: clip; }
+  .look .hm-gone[data-over=true] { grid-template-rows: 0fr; opacity: 0; }
+  .look .hm-trouble { display: flex; align-items: center; gap: 7px; width: calc(100% - 56px); max-width: var(--companion-col-width); min-height: 32px; margin: 8px auto 0; padding: 4px 10px; border-radius: var(--radius-pill); font-size: var(--text-caption); color: var(--secondary); text-align: left; }
+  .look .hm-trouble > .i { flex: none; }
+  .look .hm-trouble > .i:first-child { color: var(--status-attention); }
+  .look .hm-trouble > .i:last-child { margin-left: auto; }
+  .look .hm-trouble > .hm-sub { flex: none; }
+  @media (hover: hover) { .look .hm-trouble:hover { background: var(--hover); color: var(--text); } }
+  .look .companion-talk-stage[data-phone-talk] .hm-trouble { width: calc(100% - 24px); min-height: 40px; }
+
+  /* He was reading something else when he came back: one line that takes him to the start of what he missed. */
+  .look .companion-talk-capsule.hm-hint { position: absolute; top: 10px; left: 50%; z-index: 6; translate: -50% 0; margin: 0; min-height: 32px; padding: 1px 12px 1px 14px; gap: 6px; max-width: min(86%, 520px); }
+  .look .companion-talk-stage[data-phone-talk] .companion-talk-capsule.hm-hint { top: calc(var(--talk-top) + 4px); min-height: 40px; }
+
+  /* The row that opens the day comes into view just where the floating name of it stands. The two would show through each other while one fades. */
+  .look .hm-date[data-here] { transition: none; }
+
+  /* Getting to know each other, at the end of the line. */
+  .look .hm-meet { flex-direction: row; align-items: center; gap: 12px; margin: 10px 0; padding: 12px 14px; }
+  .look .hm-meet > .hm-acts { display: flex; flex: none; gap: 6px; }
+  .look .app[data-tier=mobile] .hm-meet { flex-wrap: wrap; }
+  .look .app[data-tier=mobile] .hm-meet > .companion-orow-copy { flex-basis: 70%; }
+  .look .app[data-tier=mobile] .hm-meet > .hm-acts { margin-left: auto; }
+
+  /* What a line is about when that took more than one conversation. The prototype has no such thing: it is written as the name beside it is, a shade softer. */
+  .look .hm-topic { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 12em; color: var(--secondary); font-weight: 400; }
+  .look .hm-topic > .i { flex: none; opacity: .75; }
+  /* Nothing is wrong while he looks at one thing only: the strip that says so is plain and one line high. */
+  .look [data-only] .companion-reconnect-banner { align-items: center; padding-block: 6px; border-color: var(--border); background: var(--raised); }
+  .look [data-only] .companion-reconnect-banner-left { align-items: center; }
+  .look [data-only] .companion-reconnect-banner-left > span { min-width: 0; }
+  .look .hm-only { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .look [data-only] .companion-reconnect-banner-left > .i { margin-top: 0; color: var(--secondary); }
+  .look .hm-only > .hm-sub { flex: none; margin: 0; }
+
+  .look .toast-msg { text-wrap: pretty; }
+
+  /* A menu that can be searched, or written into. */
+  .look .hm-menu .hm-seek { margin: 4px 6px 6px; height: 34px; padding: 0 4px 0 10px; flex: none; }
+  .look .hm-menu .mi.opt[aria-checked=false] > .ck { visibility: hidden; }
+
+  /* A file that is still on its way, or did not arrive. */
+  .look .hm-file img { width: 18px; height: 18px; margin-left: -4px; border-radius: 4px; object-fit: cover; }
+  .look .hm-file.is-bad { height: auto; min-height: 26px; max-width: 100%; border-color: color-mix(in oklab, var(--status-error) 45%, var(--border)); }
+  .look .hm-file.is-bad .hm-sub { color: var(--status-error); white-space: normal; }
+  .look .hm-files > p { width: 100%; margin: 0; }
+
+  /* Steps: why one was held back, and what it wrote. */
+  .look .hm-why { color: var(--secondary); font-size: var(--text-caption); line-height: 1.5; }
+  .look .hm-out { position: relative; }
+  .look .hm-out > .companion-msg-icon-btn { position: absolute; top: 4px; right: 4px; }
+  .look .hm-between { padding: 6px 0; font-size: var(--text-caption); }
+  .look .hm-obj { overflow-wrap: anywhere; }
+  .look .hm-res > .diffn { margin-right: 8px; }
+
+  /* An opened conversation. The prototype shows only its lines and its box. Where it runs, what it changed and how full it is stand in one row above. */
+  .look .hm-cols { position: relative; display: flex; flex: 1 1 0%; min-width: 0; min-height: 0; }
+  .look .hm-cols > .hm-talk { flex: 1 1 0%; min-width: 0; }
+  .look .hm-bar { display: flex; flex: none; align-items: center; gap: 4px; min-width: 0; height: 40px; padding: 0 10px; border-bottom: 1px solid var(--hairline); }
+  .look .hm-bar > * { flex: none; }
+  .look .hm-bar > .hm-sp { flex: 1 1 0; }
+  .look .hm-bar > :is(.hm-on, .hm-mission, .hm-toks) { flex: 0 1 auto; min-width: 0; }
+  .look .hm-bar > .hm-toks { flex-shrink: 4; }
+  .look .hm-on { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; font-size: var(--text-caption); color: var(--secondary); }
+  .look a.hm-mission { max-width: 200px; }
+  /* What came of the steps. One thing after another goes to the next line, none of them breaks in two. */
+  .look .hm-bits { flex-wrap: wrap; row-gap: 0; text-align: left; }
+  .look .hm-bits > span { white-space: nowrap; }
+  /* The steps of one answer hang together, laid out as they are on the home page. */
+  .look .hm-did { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; }
+
+  /* A phone names who is at work in the bar at the top, so in a conversation the row has all its room for what is going on. Why nothing moves is never cut off. */
+  .look .companion-talk-stage[data-phone-talk][data-view=thread] .hm-runhead .work-dur, .look .companion-talk-stage[data-phone-talk][data-view=thread] .hm-runhead .work-digest::before { display: none; }
+  .look .companion-talk-stage[data-phone-talk] .work-digest[role=status] { flex-basis: 60%; white-space: normal; }
+
+  /* The same measures as the row that filters the conversations on the left. Its colours come with that row, until then they are written here. */
+  .look .hm-tabs { display: flex; flex: none; gap: 1px; margin: 0; padding: 2px; border-radius: var(--radius-pill); background: var(--chrome-track, color-mix(in oklab, var(--text) 5%, transparent)); box-shadow: inset 0 1px 2px color-mix(in oklab, var(--text) 4%, transparent); }
+  .look .hm-tabs > button { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 26px; padding: 0 12px; border-radius: var(--radius-pill); font-size: var(--text-caption); font-weight: 500; color: var(--secondary); transition: color .15s, background .15s; }
+  .look .hm-tabs > button:hover { color: var(--text); }
+  .look .hm-tabs > button:is([aria-selected=true], [aria-checked=true]) { background: var(--chrome-pill, var(--raised)); box-shadow: var(--chrome-pill-shadow, var(--elevation-raised)); color: var(--text); }
+  .look .hm-tabs .num { font-size: var(--text-micro); opacity: .72; }
+  @media (pointer: coarse), (max-width: 767px) { .look .hm-tabs > button { height: 32px; } }
+  .look .hm-ring { width: 14px; height: 14px; rotate: -90deg; fill: none; stroke-width: 2; }
+  .look .hm-ring circle:first-child { stroke: var(--border); }
+  .look .hm-ring circle:last-child { stroke: currentColor; }
+  .look [data-context-ring] > .btn[data-s=wait] { color: var(--status-attention); }
+  .look [data-context-ring] > .btn[data-s=bad] { color: var(--status-error); }
+  .look .hm-facts { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; margin: 0; padding: 4px 12px 8px; font-size: var(--text-caption); }
+  .look .hm-facts > dt { color: var(--secondary); }
+  .look .hm-facts > dd { margin: 0; }
+
+  /* On a phone the bar floats, and the two views stand under it. */
+  .look .companion-talk-stage[data-phone-talk][data-view=thread]:not([data-has-banner]) .companion-stream-scroll { --talk-mask: linear-gradient(to bottom, transparent 0, transparent 48px, rgb(0 0 0/.5) 60px, #000 72px, #000 calc(100% - 26px), transparent 100%); }
+  .look .companion-talk-stage[data-phone-talk][data-has-views] .hm-date { top: 8px; }
+  .look .hm-bar.is-phone { justify-content: center; border: 0; }
+
+  /* What a line says when nobody is speaking can run to several rows, and then it is read from the left. */
+  .look .companion-msg-system-line.hm-told { flex-wrap: nowrap; align-items: flex-start; justify-content: flex-start; padding: 8px 12px; border-radius: var(--radius-card); font-size: var(--text-caption); line-height: 1.55; text-align: left; }
+  .look .hm-told > .i { flex: none; margin-top: 3px; }
+  .look .hm-told > div { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .look .companion-vrow:empty { display: none; }
+  .look .hm-found { display: block; margin: 0 0 4px; font-size: var(--text-caption); color: var(--link); }
+  .look .companion-vrow:has(> .is-user) > .hm-found { text-align: right; }
+  .look .hm-raw { margin-top: 6px; }
+  .look .hm-raw pre { margin: 6px 0 0; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .look .hm-path { font-family: var(--font-mono); user-select: all; overflow-wrap: anywhere; }
+
+  /* A box made taller by hand, for a long text. */
+  .look .composer-editor-wrap { position: relative; }
+  .look .hm-tall { position: absolute; top: 0; right: 0; opacity: 0; }
+  .look .composer:is(:hover, :focus-within, .is-tall) .hm-tall { opacity: 1; }
+  .look .composer:has(.hm-tall) .composer-editor { padding-right: 30px; }
+  .look .composer.is-tall .composer-editor { min-height: 120px; max-height: min(480px, 48dvh); }
+  /* Cards in a conversation that ask or tell something of their own. They stand where Alex speaks. */
+  .look .hm-card { width: 100%; max-width: 600px; padding: 12px 14px; }
+  .look .companion-composer-dock .hm-card { max-width: none; margin-bottom: 8px; }
+  .look .hm-card.is-line { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px 8px 12px; }
+  .look .hm-card.is-line > .companion-orow-copy { flex: 1 1 240px; }
+  .look .hm-card.is-line > .i { align-self: flex-start; margin-top: 2px; }
+  .look .hm-card .hm-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; }
+  .look .hm-card.is-line > .hm-acts { margin-left: auto; }
+  .look .hm-card .hm-sub { overflow-wrap: anywhere; line-height: 1.5; }
+  .look .hm-card .companion-orow-copy > b { font-size: var(--text-caption); font-weight: 600; white-space: normal; }
+  .look .companion-panel-dot[data-s=bad] { background: var(--status-error); }
+  .look .hm-hand > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 4px; list-style: none; cursor: pointer; font-size: var(--text-caption); color: var(--secondary); }
+  .look .hm-hand > summary > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .look .hm-hand > summary b { color: var(--text); font-weight: 500; }
+  .look .hm-hand > summary > .chv { transition: rotate .2s var(--ease-standard); }
+  .look .hm-hand[open] > summary > .chv { rotate: 90deg; }
+  .look .hm-hand > section { margin-top: 8px; padding: 8px 4px 0; border-top: 1px solid var(--hairline); }
+  .look .hm-hand h4 { margin: 0 0 4px; font-weight: 500; }
+  .look .hm-hand ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .look .hm-hand li { display: flex; align-items: flex-start; gap: 8px; }
+  .look .hm-hand li > .companion-orow-copy { flex: 1; }
+  .look .hm-hand li .hm-to { color: var(--text); white-space: normal; }
+  .look .hm-hand section > .hm-acts { margin-top: 8px; }
+
+  /* Getting to know each other goes on here: what to look at, what was noted down. */
+  .look .hm-met { gap: 10px; }
+  .look .hm-met > :is(h3, p), .look .hm-met h4 { margin: 0; }
+  .look .hm-met > h3 { font-size: var(--text-nav); font-weight: 600; }
+  .look .hm-met h4 { padding-bottom: 2px; font-weight: 500; }
+  .look .hm-met summary { cursor: pointer; }
+  .look .hm-picks { display: flex; flex-direction: column; gap: 8px; }
+  .look .hm-picks > label { display: flex; align-items: flex-start; gap: 8px; font-size: var(--text-caption); }
+  .look .hm-picks input, .look .hm-confirm input { flex: none; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--text); }
+  .look .hm-picks .hm-sub { display: block; }
+  .look .hm-devs { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: var(--text-caption); }
+  .look .hm-devs > li { display: flex; align-items: baseline; gap: 8px; }
+  .look .hm-devs > li > b { flex: none; font-weight: 500; }
+  .look .hm-devs > li > .hm-sub { flex: 1; min-width: 0; }
+  .look .hm-line { margin: 0 -8px; padding: 3px 8px; border-radius: var(--radius-nav); }
+  .look .hm-line:is(:hover, :focus-within) { background: var(--hover); }
+  .look .hm-line > div { display: flex; align-items: flex-start; gap: 8px; }
+  .look .hm-line .approval-risk-badge { max-width: 40%; margin-top: 3px; }
+  .look .hm-line-text { flex: 1; min-width: 0; }
+  .look .hm-line :is(p, textarea) { display: block; width: 100%; margin: 0; padding: 2px 0; border: 0; background: none; font: inherit; font-size: var(--text-nav); line-height: 1.55; color: inherit; overflow-wrap: anywhere; }
+  .look .hm-line textarea { resize: none; overflow: hidden; outline: none; }
+  .look .hm-line p.hm-sub { padding: 0; font-size: var(--text-caption); }
+  .look .hm-line[data-out] p { color: var(--secondary); text-decoration: line-through; }
+  .look .hm-line > ul { margin: 4px 0; list-style: none; }
+
+  /* What was changed, on a page of its own or beside the conversation. */
+  .look .hm-diff { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+  .look .hm-diff-top { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 44px; padding: 6px 12px 6px 16px; border-bottom: 1px solid var(--hairline); }
+  .look .hm-diff-top > .hm-sp { flex: 1; }
+  .look .hm-diff-at { display: flex; flex: 1 1 280px; align-items: center; gap: 4px 8px; min-width: 0; margin: 0; font-size: var(--text-caption); }
+  .look .hm-diff-at > b { flex: none; max-width: 50%; font: 500 var(--text-caption) var(--font-mono); }
+  .look :is(.hm-diff-top, .hm-diff-at) > .hm-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; }
+  .look .hm-diff-say { display: flex; flex: none; flex-direction: column; gap: 8px; max-height: 60%; overflow-y: auto; padding: 10px 16px; border-bottom: 1px solid var(--hairline); }
+  .look .hm-diff-note { flex: none; padding: 8px 16px; border-bottom: 1px solid var(--hairline); }
+  .look .hm-diff-note > p { margin: 0; }
+  .look .hm-pad { padding: 20px; }
+  .look .hm-tell { flex: none; padding: 8px 12px; border: 1px solid color-mix(in oklab, var(--tone) 34%, var(--border)); border-radius: var(--radius-nav); background: color-mix(in oklab, var(--tone) 6%, transparent); font-size: var(--text-caption); overflow-wrap: anywhere; }
+  .look .hm-tell { --tone: var(--status-accepted); }
+  .look .hm-tell[data-tone=danger] { --tone: var(--status-error); color: var(--status-error); }
+  .look .hm-confirm { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid color-mix(in oklab, var(--tone) 34%, var(--border)); border-radius: var(--radius-control); background: color-mix(in oklab, var(--tone) 5%, var(--raised)); font-size: var(--text-caption); color: var(--secondary); overflow-wrap: anywhere; }
+  .look .hm-confirm { --tone: var(--status-running); }
+  .look .hm-confirm[data-tone=danger] { --tone: var(--status-error); }
+  .look .hm-confirm > b { color: var(--text); font-weight: 600; }
+  .look .hm-confirm label { display: flex; align-items: flex-start; gap: 7px; }
+  .look .btn.danger.solid { background: var(--status-error); border-color: transparent; color: #fff; }
+  .look .hm-names { max-height: 132px; margin: 4px 0 0; padding: 0; overflow-y: auto; list-style: none; font-family: var(--font-mono); color: var(--text); word-break: break-all; }
+  .look .hm-diff-body { display: flex; flex: 1; min-height: 0; }
+  .look .hm-flist { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .look .hm-flist > p { margin: 4px 8px; }
+  .look .hm-diff-body > .hm-flist { flex: 0 0 250px; overflow-y: auto; padding: 10px; border-right: 1px solid var(--hairline); }
+  .look .hm-frow { display: flex; flex: none; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 4px 8px; border-radius: var(--radius-nav); font: var(--text-caption) var(--font-mono); color: var(--secondary); text-align: left; }
+  .look .hm-frow > .ell { flex: 1; }
+  .look .hm-frow[aria-current] { background: var(--hover); color: var(--text); }
+  @media (hover: hover) { .look .hm-frow:hover { background: var(--hover); color: var(--text); } }
+  .look .hm-diff-text { flex: 1; min-width: 0; overflow: auto; padding: 12px 14px; }
+  .look .hm-diff-file { flex: none; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-control); }
+  .look .hm-diff-file > h3 { margin: 0; padding: 7px 12px; border-bottom: 1px solid var(--hairline); background: var(--code-fill); font: var(--text-caption) var(--font-mono); color: var(--secondary); }
+  .look .hm-diff .alex-diff-ln { border-color: var(--hairline); background: none; color: var(--secondary); }
+  .look .hm-drawer { position: absolute; inset: 0; z-index: 40; background: var(--surface); }
+  .look .hm-drawer-body { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: 14px; min-height: 0; overflow: hidden auto; padding: 14px 16px; }
+  .look .hm-drawer-body > :is(p, .hm-tabs) { margin: 0; }
+  .look .hm-drawer-body > .hm-diff-at { flex: none; justify-content: space-between; }
+  .look :is(.hm-drawer-foot, .hm-confirm) .hm-diff-at { flex: none; flex-wrap: wrap; }
+  .look .hm-drawer-body > .hm-tabs { align-self: flex-start; }
+  .look .hm-drawer-foot { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--hairline); }
+  .look .hm-drawer-foot > .hm-diff-note { padding: 0; border: 0; }
+  .look .hm-sect { display: flex; flex: none; flex-direction: column; gap: 6px; min-width: 0; }
+  .look .hm-sect > p { margin: 0; }
+  .look .hm-sect :is(h3, summary) { display: flex; justify-content: space-between; margin: 0; font-size: var(--text-caption); font-weight: 600; color: var(--text); }
+  .look .hm-sect summary { cursor: pointer; font-weight: 500; color: var(--secondary); }
+  .look .hm-kv { flex: none; margin: 0; border: 1px solid var(--border); border-radius: var(--radius-control); font-size: var(--text-caption); }
+  .look .hm-kv > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 12px; }
+  .look .hm-kv > div + div { border-top: 1px solid var(--hairline); }
+  .look .hm-kv dt { flex: none; color: var(--secondary); }
+  .look .hm-kv dd { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin: 0; user-select: text; }
+  @media (min-width: 1280px) { .look .hm-drawer { position: static; flex: 0 0 420px; border-left: 1px solid var(--hairline); } }
+  @media (max-width: 1023px) {
+    .look .hm-diff-body { flex-direction: column; }
+    .look .hm-diff-body > .hm-flist { flex: none; max-height: 180px; border-right: 0; border-bottom: 1px solid var(--hairline); }
+  }
+
+  /* On a narrow page the list stands where the lines are. What did not arrive yet waits above the box. */
+  .look .hm-pend { max-height: 40dvh; overflow-y: auto; }
+  .look .hm-readonly { flex: none; padding: 12px 20px 16px; text-align: center; }
+}
+
+/* The conversation pages set what is said outside any layer, which is stronger than the look. In a bubble the prototype's measures count, which are as large as he chose under Settings (--text-scale above). Commands and what they print have a size of their own there. */
+.look [data-user-message], .look .companion-msg-body .alex-codex-prose { font-size: var(--text-body); }
+.look :is(.tool-in, .approval-cmd-code) { font-size: calc(var(--base-text-caption) * var(--type-scale-code, 1)); }
+.look .companion-msg-body .alex-codex-prose { line-height: 1.62; color: inherit; }
+.look .companion-msg-body .alex-codex-prose p { margin: 0; }
+.look .companion-msg-body .alex-codex-prose p + p { margin-top: 8px; }
+.look .companion-msg-body .alex-codex-prose > :is(ul, ol) { margin: 6px 0; padding-left: 20px; }
+.look .companion-msg-body .alex-codex-prose > :last-child { margin-bottom: 0; }
+.look .companion-msg-body .md + .md { margin-top: 10px; }
+.look .hm-told .alex-codex-prose { font-size: inherit; line-height: inherit; color: inherit; white-space: normal; }
+/* On the conversation pages a table has a frame of its own. In a bubble it stands on the bubble, and the frame only scrolls. */
+.look .companion-msg-body [data-table] { margin: 8px 0; border: 0; border-radius: 0; background: none; }
+.look .companion-msg-body .alex-codex-prose table { display: table; width: auto; margin: 0; font-size: var(--text-nav); font-variant-numeric: tabular-nums; }
+.look .companion-msg-body .alex-codex-prose :is(th, td) { padding: 5px 12px 5px 0; border-color: color-mix(in srgb, var(--text) 9%, transparent); font-weight: 400; }
+.look .companion-msg-body .alex-codex-prose th { color: var(--secondary); font-size: calc(var(--text-caption) * var(--type-scale-text, 1)); }
+
+/* Where the frame leaves room for the page. Over the frame, under its menus. */
+.sh-main { position: absolute; z-index: 2; top: 44px; right: var(--sh-r); bottom: 0; left: var(--sh-l); }
+@media (pointer: coarse) { .sh-main { top: 52px; } }

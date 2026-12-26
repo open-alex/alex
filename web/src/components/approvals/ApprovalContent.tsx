@@ -12,8 +12,8 @@ export function ApprovalFlags({ shown }: { shown: ApprovalShown }) {
 
 const LINE = 18;
 
-/** 批准前要看的内容。每段折到 fold 这么高，展开就是全部。全部露出来过，就叫一次 onWhole；Alex 自己也没留全的，怎么展开都不算。 */
-export function ApprovalContent({ shown, fold, onWhole }: { shown: ApprovalShown; fold: number; onWhole: () => void }) {
+/** 每段折到一样高，展开就是全部。全部露出来过，就叫一次 onWhole；Alex 自己也没留全的，怎么展开都不算。 */
+export function useFolded(shown: ApprovalShown, onWhole: () => void) {
   const box = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [left, setLeft] = useState<number>();
@@ -28,7 +28,12 @@ export function ApprovalContent({ shown, fold, onWhole }: { shown: ApprovalShown
   useEffect(() => {
     if (left === 0 && !shown.parts?.some((part) => part.hidden)) onWhole();
   }, [left]);
+  return { box, open, setOpen, left };
+}
 
+/** 批准前要看的内容，每段折到 fold 这么高。 */
+export function ApprovalContent({ shown, fold, onWhole }: { shown: ApprovalShown; fold: number; onWhole: () => void }) {
+  const { box, open, setOpen, left } = useFolded(shown, onWhole);
   return (
     <div ref={box} data-approval-content className="flex min-w-0 flex-col gap-1.5 text-[11.5px] text-[var(--ink-3)]">
       {shown.parts?.map((part) => {

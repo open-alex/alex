@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { ProjectCheck } from "./ProjectCheck";
 import { ProjectRepositories } from "./ProjectRepositories";
 import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
+import { PageHead } from "@/components/shell/PageHead";
 import { threadActivity } from "@/components/chat/threadActivity";
 import {
   ProjectDirectoryBrowser,
@@ -360,17 +361,14 @@ export function ProjectsPage() {
     "flex min-w-0 items-center justify-between gap-3 border-b border-[var(--hairline)] py-3 text-[var(--ink)] no-underline last:border-0 hover:text-[var(--working-fg)]";
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
-      <header className="flex h-12 items-center justify-between border-b border-[var(--hairline)] px-5">
-        <h1 className="font-semibold">{t`项目`}</h1>
-        <div className="flex items-center gap-2">
-          <Link href="/repositories" className="rounded-lg px-2.5 py-1 text-[13px] text-[var(--ink-2)] hover:bg-[var(--fill)]">{t`管理仓库`}</Link>
-          <Button
-            size="sm"
-            icon={<Plus size={15} />}
-            onClick={() => setDialog("create")}
-          >{t`新建项目`}</Button>
-        </div>
-      </header>
+      <PageHead path="/projects">
+        <Link href="/repositories" className="rounded-lg px-2.5 py-1 text-[13px] text-[var(--ink-2)] hover:bg-[var(--fill)]">{t`管理仓库`}</Link>
+        <Button
+          size="sm"
+          icon={<Plus size={15} />}
+          onClick={() => setDialog("create")}
+        >{t`新建项目`}</Button>
+      </PageHead>
       <div className="mx-auto max-w-[1150px] px-5 py-6 max-md:px-3">
         <Issue error={draft.error || (projects.data ? projects.error : null)} />
         {draftId && inventory.error && <Issue error={inventory.error} />}

@@ -14,6 +14,8 @@ type Credential = { id: string; token: string };
 let credential: Credential | undefined;
 let access: Access | undefined;
 let listener: ((mode: Access, prompt?: string) => void) | undefined;
+/** 这一页是从域名打开的。 */
+export const atDomain = () => !!access?.remote;
 const guest: Access = { remote: true, can_write: false };
 
 function headersFor(identity: Credential, headers?: HeadersInit) {

@@ -1,9 +1,11 @@
 import { test, expect, capture } from "./fixture.js";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { runBy, waits } from "./home.js";
 
 // Pressing stop in the conversation: what is stopped, what the page says
 // meanwhile, and what becomes of the words around it.
@@ -29,6 +31,7 @@ if (process.argv.includes("--version")) process.exit(0);
 const fs = require("node:fs");
 const line = (v) => console.log(JSON.stringify(v));
 line({ type: "system", subtype: "init", session_id: "native" });
+fs.writeFileSync(process.env.HOME + "/began", "");
 const text = "办好了：" + process.argv.at(-1).trim().split("\\n").at(-1);
 (function finish() {
   if (!fs.existsSync(__filename)) return;
@@ -97,7 +100,8 @@ for (const width of [390, 1440]) {
     await ask(page, "整理值班手册 [FAKE:SLOW]");
     await button(page, "停止执行").click();
     await expect(notice(page)).toHaveText("已停止。");
-    await expect(button(page, "中断执行")).toBeHidden();
+    await expect(button(page, "停止执行")).toBeHidden();
+    await expect(button(page, "停下")).toHaveCount(0);
     await calm(page, request);
     await capture(page, "stopped");
     await say(page, "先做第一章");
@@ -148,7 +152,7 @@ for (const width of [390, 1440]) {
     await expect(button(page, "停止执行")).toBeVisible();
     await say(page, "先做第一章");
     await expect(box(page)).toHaveValue("");
-    const words = page.locator("[data-waiting]").filter({ hasText: "先做第一章" });
+    const words = waits(page, "先做第一章");
     await expect(words.getByRole("status")).toHaveText("等它做完就发");
     const id = page.url().split("/").pop();
     expect((await read(request, "threads/" + id)).messages).toHaveLength(1);
@@ -166,6 +170,8 @@ for (const width of [390, 1440]) {
 laptop("设备没反应时写正在停止，等它真停了才写已停止", async ({ page, request, device }) => {
   await ask(page, "整理值班手册");
   await expect(button(page, "停止执行")).toBeVisible();
+  // 还没开始的一轮，停下以后写的是「还没开始做」。
+  await expect.poll(() => existsSync(join(device.home, "began"))).toBe(true);
   device.signal("SIGSTOP");
   try {
     await button(page, "停止执行").click();
@@ -215,15 +221,7 @@ for (const width of [390, 1440]) {
     const wait = page.getByText("设备 笔记本 不在线，等设备回来再停。");
     await expect(wait).toBeVisible();
 
-    await page.locator("[data-model-node-trigger]").click();
-    for (const [name, value] of [
-      ["覆盖设备", "local"],
-      ["覆盖执行器", "Fake"],
-    ]) {
-      await page.getByRole("combobox", { name }).click();
-      await page.getByRole("option", { name: value, exact: true }).click();
-    }
-    await page.keyboard.press("Escape");
+    await runBy(page, { on: "local", by: "Fake" });
     await say(page, "先整理第一章");
     await expect(page.getByText("ack: 先整理第一章")).toBeVisible();
     await expect(wait).toHaveCount(0);

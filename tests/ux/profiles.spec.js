@@ -7,7 +7,8 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { decider } from "./decider.js";
 import { feishuTown } from "./feishu-town.js";
-import { capture, ownerHTTPS } from "./fixture.js";
+import { capture, ownerHTTPS, visit } from "./fixture.js";
+import { talk } from "./sidebar.js";
 
 // The owner's own Alex behind his domain, signed in, with something to pick on
 // every list. It can be stopped and started again at the same address.
@@ -110,8 +111,7 @@ for (const width of [390, 1440]) {
     const { town } = site;
     try {
       await page.goto(site.url);
-      if (width === 390) await button(page, "更多页面").click();
-      await page.getByRole("link", { name: "Profile", exact: true }).click();
+      await visit(page, "Profile");
       await expect(page).toHaveURL(site.url + "/profiles");
       await expect(page.getByText("还没有 profile")).toBeVisible();
       await expect(page.getByText("谁把机器人拉进群都行，@ 它才回答")).toBeVisible();
@@ -412,7 +412,7 @@ test("两份 profile 共用说话方式，停用再启用，删除前说清影�
 
     // Leaving with something unsaved asks first. The browser's own way back cannot be held up, so nothing gets lost there.
     await page.getByLabel("不管什么").fill("不谈价格");
-    await page.getByRole("link", { name: "知识库", exact: true }).click();
+    await visit(page, "知识库");
     await expect(ask).toContainText("改动还没保存");
     await expect(button(ask, "不保存，离开")).toBeInViewport({ ratio: 1 });
     await capture(page, "leaving");
@@ -515,7 +515,7 @@ test("和第二个机器人说的话，换到网页接着说、再回飞书，�
     };
     await ask("退款暗号是菠萝", "退款暗号是菠萝");
     await page.goto(site.url + "/c");
-    await page.locator("[data-thread-state]:visible").getByRole("link", { name: /退款暗号是菠萝/ }).click();
+    await talk(page, /退款暗号是菠萝/).click();
     const box = page.locator("main textarea:visible");
     await box.fill("网页上问暗号 [FAKE:RECALL]");
     await button(page, "发送消息").click();

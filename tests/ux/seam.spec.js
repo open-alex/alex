@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { copies } from "./home.js";
 
 // Writes a table slowly, and what it is told to go on with it writes the way it
 // is asked to: from the line it broke off in, with what belongs to it.
@@ -60,7 +61,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await capture(page, "broken");
       await say(page, "接着写");
       await expect(page.getByText("每周末歇一天。")).toBeVisible({ timeout: 20000 });
-      await expect(button(page, "复制回复内容")).toHaveCount(2);
+      await expect(copies(page)).toHaveCount(2);
       for (const again of [false, true]) {
         if (again) await page.reload();
         await expect(said.first()).toHaveText("计划一共八周，慢慢加量。");
@@ -89,7 +90,7 @@ test("接着写时只从断掉的那一行往下写，前面写完的几行还�
   await expect(page.locator("[data-system-notice]")).toHaveText("已停止。", { timeout: 15000 });
   await say(page, "从那一行接着写");
   await expect(page.getByText("每周末歇一天。")).toBeVisible({ timeout: 20000 });
-  await expect(button(page, "复制回复内容")).toHaveCount(2);
+  await expect(copies(page)).toHaveCount(2);
   for (const again of [false, true]) {
     if (again) await page.reload();
     await expect(page.locator("main table")).toHaveCount(2);

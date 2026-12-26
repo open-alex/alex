@@ -3,11 +3,13 @@ package hub
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -28,12 +30,23 @@ func TestResult(t *testing.T) {
 // after. The owner has calc.go open meanwhile, and a draft that is nobody else's.
 func hostedCopy(t *testing.T) (*copyRig, SendResult) {
 	t.Helper()
+	r, res := stillInCopy(t, true)
+	r.calls(res, http.MethodPost, "merge", nil, http.StatusOK, "放回去了 2 个文件")
+	return r, res
+}
+
+func stillInCopy(t *testing.T, open bool) (*copyRig, SendResult) {
+	t.Helper()
 	r := newCopyRigWith(t, "go-test")
 	r.put(r.repo, "go.mod", "module app\n\ngo 1.23\n")
 	r.put(r.repo, "calc.go", "package app\n\n// result\nfunc result() int { return 7 }\n\n// the end\n")
 	r.put(r.repo, "calc_test.go", calcTest)
 	r.git("add go.mod calc.go calc_test.go; git commit -qm app")
-	r.put(r.repo, "calc.go", "package app\n\n// result\nfunc result() int { return 7 }\n\n// the end, in his words\n")
+	end := "// the end"
+	if open {
+		end = "// the end, in his words"
+		r.put(r.repo, "calc.go", "package app\n\n// result\nfunc result() int { return 7 }\n\n"+end+"\n")
+	}
 	const id = domain.NodeID("nod_studio")
 	pid, err := r.h.store.SaveProject(t.Context(), store.Project{Name: "app", Folders: []store.ProjectFolder{{NodeID: id, Path: r.repo, VCS: "git"}}})
 	if err == nil {
@@ -43,14 +56,177 @@ func hostedCopy(t *testing.T) (*copyRig, SendResult) {
 		t.Fatal(err)
 	}
 	res, req := r.say("把结果改对", map[string]any{"write_intent": true})
-	r.put(req.CWD, "calc.go", "package app\n\n// result\nfunc result() int { return answer }\n\n// the end, in his words\n")
+	r.put(req.CWD, "calc.go", "package app\n\n// result\nfunc result() int { return answer }\n\n"+end+"\n")
 	r.put(req.CWD, "answer.go", "package app\n\nconst answer = 42\n")
 	r.ends(res)
 	if got := r.record(res); got.Uncommitted != nil || len(got.Unseen) > 0 {
 		t.Fatalf("on record before it is in his directory: %+v", got)
 	}
-	r.calls(res, http.MethodPost, "merge", nil, http.StatusOK, "放回去了 2 个文件")
 	return r, res
+}
+
+// "Put it back, and commit it" is one sentence. Nothing is there to be committed until
+// that turn is over, and he does not have to say it again then. What he has written to
+// one of the files himself is still not taken along without asking.
+func TestPutBackAndCommittedOnOneWord(t *testing.T) {
+	for name, tc := range map[string]struct {
+		open       bool
+		lane, want string
+	}{
+		"目录里没有别的改动": {lane: "刚完成", want: "没有推送（answer.go、calc.go）"},
+		"本人也写了一半":   {open: true, lane: "等你", want: "动手之前，calc.go 里就有没提交的改动。"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, res := stillInCopy(t, tc.open)
+			head := r.git("rev-parse HEAD")
+			next, _ := r.say("放回去吧，顺便提交", map[string]any{"thread_id": string(res.ThreadID)})
+			check := func() (map[string]any, string) {
+				return calls(t, r.h, protocol.DispatchCommandParams{SessionID: next.SessionID}, ownerRequestTool, map[string]any{"action": "check"})
+			}
+			if _, refused := check(); !strings.Contains(refused, "先用 put_back") {
+				t.Fatalf("the executor hears %q", refused)
+			}
+			if refused := r.asksBack(next); refused != "" {
+				t.Fatal(refused)
+			}
+			if out, refused := check(); refused != "" || !strings.Contains(out["note"].(string), "通过就提交") {
+				t.Fatal(out, refused)
+			}
+			if now := r.git("rev-parse HEAD"); now != head || r.holds(r.repo, "answer.go") {
+				t.Fatal("begun before the turn is over")
+			}
+			r.ends(next)
+			r.comesTo(res, tc.lane, tc.want)
+			if n := r.lines(res, "还没有检查和提交"); n != 0 {
+				t.Error("he is asked to say it again")
+			}
+			if committed := r.git("rev-parse HEAD") != head; committed == tc.open {
+				t.Errorf("committed: %v", committed)
+			}
+		})
+	}
+}
+
+// Nobody would check or commit it in a directory that Alex does not look after. The executor
+// hears so instead of promising it, and the change goes back all the same.
+func TestPutBackWhereAlexCommitsNothing(t *testing.T) {
+	r := newCopyRig(t)
+	res, req := r.say("加个命令", map[string]any{"write_intent": true})
+	r.put(req.CWD, "new.txt", "x\n")
+	r.ends(res)
+	next, _ := r.say("放回去吧，顺便提交", map[string]any{"thread_id": string(res.ThreadID)})
+	if refused := r.asksBack(next); refused != "" {
+		t.Fatal(refused)
+	}
+	if out, refused := calls(t, r.h, protocol.DispatchCommandParams{SessionID: next.SessionID}, ownerRequestTool, map[string]any{"action": "check"}); !strings.Contains(refused, "改动会放回去，但这个目录不归 Alex 检查和提交") {
+		t.Fatalf("the executor hears %+v %q", out, refused)
+	}
+	r.ends(next)
+	waitForCondition(t, 30*time.Second, func() bool { return r.lines(res, "放回去了 1 个文件") == 1 }, "it to be put back")
+}
+
+// Half of a change is not what he wants committed.
+func TestWhatIsPutBackInPartIsNotCommitted(t *testing.T) {
+	r, res := stillInCopy(t, false)
+	head := r.git("rev-parse HEAD")
+	next, _ := r.say("放回去吧，顺便提交", map[string]any{"thread_id": string(res.ThreadID)})
+	if refused := r.asksBack(next); refused != "" {
+		t.Fatal(refused)
+	}
+	asks(t, r.h, protocol.DispatchCommandParams{SessionID: next.SessionID}, map[string]any{"action": "check"})
+	r.put(r.repo, "answer.go", "package app\n\nconst answer = 41 // his\n")
+	r.ends(next)
+	r.comesTo(res, "等你", "副本里的改动放回来了，calc.go 还没有检查和提交。")
+	if n := r.lines(res, "answer.go 没有放回去"); n != 1 || r.git("rev-parse HEAD") != head {
+		t.Errorf("told %d times, committed %q", n, r.git("show --stat"))
+	}
+}
+
+// judges stands in for a model that is asked whether he wants to see a change first. He
+// does if he has said so in what it is shown.
+func (r *copyRig) judges() {
+	r.t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var q struct {
+			State     string                     `json:"state"`
+			Questions map[string]json.RawMessage `json:"questions"`
+		}
+		_ = json.NewDecoder(req.Body).Decode(&q)
+		answers := map[string]any{}
+		for name := range q.Questions {
+			choice := "unsaid"
+			switch name {
+			case decide.Kept:
+				if choice = "commit"; strings.Contains(q.State, "先别提交") {
+					choice = "wait"
+				}
+			case decide.Let:
+				choice = "not_yet"
+			}
+			answers[name] = map[string]any{"choice": choice, "confidence": 0.96, "probabilities": map[string]float64{choice: 0.96}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+	}))
+	r.t.Cleanup(srv.Close)
+	setClassifier(r.t, r.h, true, nil, map[string]any{"endpoint": srv.URL + "/v1/systemone", "model": "judge"})
+}
+
+// His word to commit is for what this conversation puts back. What he wants to see first
+// stays with him, whether he said so of another change of the same goal or while this one
+// waited for others.
+func TestAWordToCommitGoesNoFurther(t *testing.T) {
+	back := func(t *testing.T, r *copyRig, res SendResult) {
+		t.Helper()
+		next, _ := r.say("放回去，顺便提交", map[string]any{"thread_id": string(res.ThreadID)})
+		if refused := r.asksBack(next); refused != "" {
+			t.Fatal(refused)
+		}
+		asks(t, r.h, protocol.DispatchCommandParams{SessionID: next.SessionID}, map[string]any{"action": "check"})
+		r.ends(next)
+	}
+	t.Run("同一件事的另一条对话里说过先别提交", func(t *testing.T) {
+		t.Parallel()
+		r, second := stillInCopy(t, false)
+		r.judges()
+		r.put(r.repo, "calc_test.go", strings.Replace(calcTest, "result() != 42", "result() == 0", 1)) // it passes without the change in the copy
+		r.git("commit -qm both calc_test.go")
+		head := r.git("rev-parse HEAD")
+		first, _ := r.say("说明你盯到写完，先别提交，我要看", nil)
+		mid := asks(t, r.h, protocol.DispatchCommandParams{SessionID: first.SessionID}, map[string]any{"action": "goal", "goal": "说明写完"})["mission_id"].(string)
+		r.put(r.repo, "README.md", "说明\n")
+		r.ends(first)
+		r.comesTo(first, "等你", keptWhy)
+		if w := webCall(t, r.h, http.MethodPost, "/api/v1/missions/"+mid+"/threads", map[string]any{"thread_id": second.ThreadID}, nil); w.Code != http.StatusOK {
+			t.Fatal(w.Code, w.Body)
+		}
+		back(t, r, second)
+		waitForCondition(t, 30*time.Second, func() bool { return r.holds(r.repo, "answer.go") }, "it to be put back")
+		r.comesTo(second, "等你", keptWhy)
+		if now := r.git("rev-parse HEAD"); now != head {
+			t.Errorf("committed %s", r.git("show --stat"))
+		}
+	})
+	t.Run("等着放回时说先别提交", func(t *testing.T) {
+		t.Parallel()
+		r, res := stillInCopy(t, false)
+		r.judges()
+		head := r.git("rev-parse HEAD")
+		other, _ := r.say("整理台账", nil)
+		back(t, r, res)
+		waitForCondition(t, 30*time.Second, func() bool { return r.lines(res, "等它做完就自动放回去") == 1 }, "to be told")
+		if rows := r.waits(res); len(rows) != 0 {
+			t.Errorf("he is asked to have it put back: %+v", rows)
+		}
+		next, _ := r.say("先别提交，我要看一眼", map[string]any{"thread_id": string(res.ThreadID)})
+		r.ends(next)
+		r.ends(other)
+		putBackWaiting(t.Context(), r.h)
+		r.comesTo(res, "等你", keptWhy)
+		if now := r.git("rev-parse HEAD"); now != head {
+			t.Errorf("committed %s", r.git("show --stat"))
+		}
+	})
 }
 
 func (r *copyRig) record(res SendResult) (c store.MissionControl) {

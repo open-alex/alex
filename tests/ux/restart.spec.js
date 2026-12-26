@@ -6,6 +6,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:http";
+import { runBy } from "./home.js";
 
 // Use the actual Codex adapter. The local stdio peer only records method names and
 // synthetic IDs. A fresh thread/start always produces a different native identity.
@@ -223,12 +224,9 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
         }
         if(round){
           await page.goto(url + thread);
-          await page.locator("[data-model-node-trigger]").click();
-          await page.getByRole("combobox", { name: "覆盖执行器" }).click();
-          await page.getByRole("option", { name: /Claude Code/ }).click();
-          await page.keyboard.press("Escape");
-          const preview = page.locator("[data-model-node-trigger]");
-          await expect(preview).toContainText("Claude Code");
+          await runBy(page, { by: "Claude Code" });
+          await expect(page.locator("[data-model-node-trigger]")).toContainText("Claude Code");
+          const preview = page.locator("[data-tier-trigger]");
           await expect(preview).toContainText("中");
           await send("你知道我是谁吗？蓝鸟项目何时交付？");
           await expect(page.getByText("档案和记忆齐全，已收到上一轮回答", { exact: true })).toBeVisible();
@@ -339,7 +337,7 @@ test("干到一半 Alex 重启，在开着的页面上说“继续”，接的�
     await expect(page.getByText("听到过：先定下端口用 8080；")).toBeVisible();
     const thread = page.url();
     await say("开始改配置");
-    await expect(page.getByRole("button", { name: "中断执行", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "停止执行", exact: true })).toBeVisible();
     // 按钮比执行器先知道这一轮开始了。要断在干到一半，得等它听到这句。
     const heard = (await calls())[0].split(" ")[1];
     await expect.poll(() => readFile(join(home, heard), "utf8")).toContain("开始改配置；");

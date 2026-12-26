@@ -1,13 +1,12 @@
 import {settingsSection} from "./fixture.js";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 for (const width of [390, 1440]) {
   test(width + "px 通过设置管理技能草稿、启用和撤销", async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     await page.goto("/");
     const click = async (name) =>
       page.getByRole("button", { name, exact: true }).click();
-    if (width === 390) await click("更多页面");
-    await page.getByRole("link", { name: "设置", exact: true }).click();
+    await visit(page, "设置");
     await settingsSection(page,"skills","技能");
     await click("导入技能");
     await page.getByLabel("选择技能文件").setInputFiles({

@@ -1,0 +1,129 @@
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
+import { Fragment, useState } from "react";
+import type { ToolRunSummary } from "@/api/client";
+import { cleanFileBasename, computeWaitedMs, extractCommandText, extractOutputText, formatDurationMs, formatTurnDuration, humanizeToolRun, parseDiffStats, sanitizeDisplayText, type ToolCategory } from "@/components/chat/chatUtils";
+import { isLikelyFilePath } from "@/components/chat/FileTypeIcon";
+import { cutOffLabel, isAskingStatus, isBlockedStatus, isDeniedStatus, isFailedStatus, isGivenUp, isInterruptedStatus, isRefusedStatus, isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
+import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
+import { Copy } from "@/components/home/Bubble";
+import { Fold, Spin } from "@/components/look/Fold";
+import { Icon, type IconName } from "@/components/look/Icon";
+
+const icons: Partial<Record<ToolCategory, IconName>> = {
+  command: "term", file_edit: "edit", file: "read", search: "search", knowledge: "list", history: "clock", comms: "chat", security: "shield", mission: "target", thinking: "sparkles",
+};
+/** 正在做的时候只列最近这几步，免得把正写着的字顶出屏幕。 */
+const LAST = 4;
+
+/** 一步写成什么：做了什么、对什么、结果怎样。 */
+function told(step: ToolRunSummary, active: boolean, unsure = false) {
+  const info = humanizeToolRun(step), { status } = step;
+  const running = active && !unsure && isRunningStatus(status);
+  const cut = isInterruptedStatus(status) || (!active && isRunningStatus(status));
+  const said = isBlockedStatus(status) ? t`被拦下` : isGivenUp(status) ? t`你改了主意` : isDeniedStatus(status) ? t`你没批准` : isAskingStatus(status) ? t`等你批准`
+    : isRefusedStatus(status) ? t`不允许` : cut ? cutOffLabel(status) : isFailedStatus(status) ? (info.isCommand ? t`退出码非 0` : t`未通过`) : "";
+  const undone = isBlockedStatus(status) || isDeniedStatus(status) || isAskingStatus(status) || isRefusedStatus(status);
+  const target = info.isCommand ? extractCommandText(step) || info.target : info.target || (step.summary ? sanitizeDisplayText(step.summary) : "");
+  const file = !info.isCommand && (info.category === "file" || info.category === "file_edit" || isLikelyFilePath(target));
+  return {
+    info, running, said, target,
+    verb: !info.isCommand ? info.displayName : undone || cut || (unsure && isRunningStatus(status)) ? t`命令` : running ? t`正在运行` : t`已运行`,
+    object: file ? info.shortTarget || cleanFileBasename(target) || target : target,
+    stats: info.isFileEdit ? parseDiffStats(step.summary || step.output_preview) : undefined,
+    state: isBlockedStatus(status) ? "blocked" : isDeniedStatus(status) ? "denied" : isAskingStatus(status) ? "asking" : isFailedStatus(status) ? "failed" : cut ? "interrupted" : running ? "running" : "ok",
+  };
+}
+
+/** 现在这一步，一行写完。 */
+export function stepNow(steps: ToolRunSummary[]) {
+  const step = steps.filter((s) => s.kind !== "thinking" && isRunningStatus(s.status)).at(-1);
+  const now = step && told(step, true);
+  return now && [now.verb, now.object].filter(Boolean).join(" ");
+}
+
+const thought = (step: ToolRunSummary) => sanitizeDisplayText(extractOutputText(step) || step.summary || step.input_preview || "");
+
+/** 过程，一步一行，点开看它的命令、输出或者改了哪几行。 */
+export function Steps({ steps, active, unsure, live, notes, thoughts, onAll, onOpenDiff }: {
+  steps: ToolRunSummary[];
+  active: boolean;
+  /** 设备联系不上，没完的那步还在不在跑不知道，不写正在运行。 */
+  unsure?: boolean;
+  /** 只列最近几步。 */
+  live: boolean;
+  /** 边做边写的那几句，写在它的步骤前面。again 是气泡里已经有了，这里再写一遍，看得出哪几步是接着哪句做的。 */
+  notes?: boolean | "again";
+  /** 想了什么也列出来。没写出来的那种只是个记号，不列。 */
+  thoughts?: boolean;
+  onAll: () => void;
+  onOpenDiff: (path?: string) => void;
+}) {
+  const all = steps.filter((s) => s.kind !== "thinking" || (thoughts && thought(s)));
+  const before = live ? Math.max(0, all.length - LAST) : 0;
+  const waited = computeWaitedMs(all);
+  return (
+    <div className="activity-stack" data-live={live} data-steps>
+      {before > 0 && (
+        <div className="m tight">
+          <button type="button" className="act-line" aria-expanded={false} data-earlier-steps onClick={onAll}>
+            <span className="act-ico"><Icon name="up" className="" /></span><span className="act-title">{t`前面还有 ${before} 步`}</span>
+          </button>
+        </div>
+      )}
+      {all.slice(before).map((step, i) => (
+        <Fragment key={step.id ?? before + i}>
+          {notes && step.progress_before?.trim() && <div className="md hm-between" data-turn-progress={notes === "again" ? undefined : ""}><MarkdownMessage content={step.progress_before.trim()} /></div>}
+          {step.kind === "thinking" ? <p className="hm-between hm-sub" data-trace-thinking>{thought(step)}</p> : <Step step={step} active={active} unsure={unsure} onOpenDiff={onOpenDiff} />}
+        </Fragment>
+      ))}
+      {!live && waited >= 1000 && <div className="hm-env"><Icon name="hourglass" className="xs" /><span>{t`另等你批准 ${formatTurnDuration(waited)}`}</span></div>}
+    </div>
+  );
+}
+
+/** 自动模式拦下的一步，写明拦了什么、为什么。 */
+export function Blocked({ step }: { step: ToolRunSummary }) {
+  const { info, target, verb, object } = told(step, false);
+  const why = extractOutputText(step).trim();
+  const named = info.isCommand ? target : `${verb} ${object}`.trim(), what = named.length > 160 ? named.slice(0, 160) + "…" : named;
+  return (
+    <div className="act-body hm-why" data-blocked-step>
+      {why ? <Trans>自动模式拦下了 <code className="font-mono text-[12px]">{what}</code>：{why}</Trans> : <Trans>自动模式拦下了 <code className="font-mono text-[12px]">{what}</code></Trans>}
+    </div>
+  );
+}
+
+function Step({ step, active, unsure, onOpenDiff }: { step: ToolRunSummary; active: boolean; unsure?: boolean; onOpenDiff: (path?: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const { info, running, said, target, verb, object, stats, state } = told(step, active, unsure);
+  const out = extractOutputText(step).trim();
+  const diff = info.isFileEdit && !!info.target;
+  const undone = isGivenUp(step.status) ? t`你改了主意，没有执行` : isDeniedStatus(step.status) ? t`你没批准，没有执行` : "";
+  const body = info.isCommand ? [target && `$ ${target}`, out || undone].filter(Boolean).join("\n") : out || (step.input_preview ?? "").trim();
+  const blocked = state === "blocked";
+  const line = (
+    <>
+      <span className="act-ico">{running ? <Spin /> : <Icon name={icons[info.category] ?? "suites"} className="" />}</span>
+      <span className="act-title" title={target || undefined}>{verb} <span className="hm-obj">{object}</span></span>
+      <span className="hm-res">
+        {stats && <span className="diffn"><span className="p">+{stats.added}</span><span className="m">−{stats.removed}</span></span>}
+        {[said, !running && formatDurationMs(step.duration_ms)].filter(Boolean).join(" · ")}
+      </span>
+      {(diff || body) && <Icon name="chev" className="xs chv" />}
+    </>
+  );
+  const cls = "act-line" + (running ? " is-live" : "");
+  return (
+    <div className="m tight" data-fresh={active || undefined}>
+      {diff ? <button type="button" className={cls} data-trace-edit title={t`${info.target}（点击查看 Diff）`} onClick={() => onOpenDiff(info.target)}>{line}</button>
+        : body ? <button type="button" className={cls} aria-expanded={open} data-trace-cmd={info.isCommand ? "" : undefined} data-trace-tool={info.isCommand ? undefined : ""} data-trace-status={state} onClick={() => setOpen(!open)}>{line}</button>
+        : <div className={cls} data-trace-status={state}>{line}</div>}
+      {/* 拦下的不用点开就写明原因。 */}
+      {blocked && <Blocked step={step} />}
+      {body && !blocked && !diff && (
+        <Fold open={open} part="step"><div className="act-body hm-out" data-shell-card={info.isCommand ? "" : undefined}><pre className="tool-in">{body}</pre><Copy text={body} label={t`复制命令与输出`} /></div></Fold>
+      )}
+    </div>
+  );
+}

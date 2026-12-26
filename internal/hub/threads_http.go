@@ -38,6 +38,7 @@ type threadListItem struct {
 	Group         *whichGroup                 `json:"group,omitempty"`
 	Project       *whichProject               `json:"project,omitempty"`
 	Topic         *store.Topic                `json:"topic,omitempty"`
+	NoMatter      bool                        `json:"no_matter,omitempty"` // it can be put into no topic
 }
 
 // whichGroup is where a conversation takes place that is not the owner's own.
@@ -120,12 +121,16 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		var groups map[domain.ThreadID]*whichGroup
 		var projects map[domain.ThreadID]*whichProject
 		var topics map[domain.ThreadID]*store.Topic
+		var noMatter map[domain.ThreadID]bool
 		if h.ownerWorkspace(r) { // as in groupRoutes
 			if groups, err = groupsOf(r.Context(), h, page.Threads); err == nil {
 				projects, err = projectsOf(r.Context(), h, page.Threads, latest)
 			}
 			if err == nil {
 				topics, err = topicsOf(r.Context(), h, numbersOf(page.Threads)...)
+			}
+			if err == nil {
+				noMatter, err = h.store.OfNoMatter(r.Context(), numbersOf(page.Threads))
 			}
 		}
 		if err != nil {
@@ -134,7 +139,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		for _, th := range page.Threads {
 			th.Title = cleanThreadTitle(th.Title)
-			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: cameFrom(r.Context(), h, th, begun[th.ID]), Group: groups[th.ID], Project: projects[th.ID], Topic: topics[th.ID]}
+			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: cameFrom(r.Context(), h, th, begun[th.ID]), Group: groups[th.ID], Project: projects[th.ID], Topic: topics[th.ID], NoMatter: noMatter[th.ID]}
 			if sess, ok := latest[th.ID]; ok {
 				item.LatestSession = &threadLatestSessionSummary{
 					SessionID:      sess.ID,
@@ -208,6 +213,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			showCarried(msgs)
 			if from := cameFrom(r.Context(), h, th, originsOf(r.Context(), h, []domain.Thread{th})[tid]); from != nil {
 				payload["came_from"] = from
+			}
+			if none, err := h.store.OfNoMatter(r.Context(), []domain.ThreadID{tid}); err == nil && none[tid] && h.ownerWorkspace(r) {
+				payload["no_matter"] = true
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {

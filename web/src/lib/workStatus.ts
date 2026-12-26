@@ -35,6 +35,11 @@ export const useWorkStatus = (enabled = true) =>
     queryFn: api.progress,
   });
 
+/** 等他的有哪几件，没做完、他还没说怎么办的也在里面。哪一处写「等你」几件，都数这一份。 */
+export const forOwner = (data?: ProgressSnapshot) => [...(data?.owner ?? []), ...(data?.interrupted ?? [])];
+/** 没做完的。做到一半断了、不知道结果的也是。 */
+export const brokeOff = (item: ProgressItem) => item.phase === "failed" || item.phase === "outcome_unknown";
+
 export function waitForMission(data: ProgressSnapshot | undefined, id: string) {
   const records = data?.conditions?.filter((w) => w.mission_id === id) ?? [];
   return records.find((w) => w.state === "waiting") ?? records[0];

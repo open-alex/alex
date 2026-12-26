@@ -1,27 +1,18 @@
-import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import { ArrowDown } from "lucide-react";
-import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode, type Ref, useImperativeHandle } from "react";
-import type { TimelineRow } from "@/api/client";
-import { Spinner } from "@/components/affect/spinner-clean";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import type { TimelineAway, TimelineRow } from "@/api/client";
+import { Icon } from "@/components/look/Icon";
 import { Reading } from "@/components/Unread";
-import { reducedMotion } from "@/lib/motion";
+import type { Quoted } from "@/lib/choice";
 import { AnswerRow } from "./AnswerRow";
-import { AwayLine } from "./AwayLine";
+import { AwayLine, useAwayWords } from "./AwayLine";
 import { DoingRow } from "./DoingRow";
-import { SaidRow } from "./SaidRow";
+import { left, type Kept } from "./left";
+import { ResultRow } from "./ResultRow";
+import { SaidRow, Stopped } from "./SaidRow";
+import { Day, Stream } from "./Stream";
 import { usePlace } from "./usePlace";
 import { useSeeing, type useTimeline } from "./useTimeline";
-
-const dayOf = (at: string) => new Date(at).toDateString();
-
-function dayName(at: string) {
-  const day = new Date(at);
-  const today = new Date();
-  if (day.toDateString() === today.toDateString()) return t`今天`;
-  if (day.toDateString() === new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1).toDateString()) return t`昨天`;
-  return day.toLocaleDateString(locale, { month: "long", day: "numeric", weekday: "short", ...(day.getFullYear() !== today.getFullYear() && { year: "numeric" }) });
-}
 
 /** 哪一轮的话和结果对得上。 */
 function pairUp(rows: TimelineRow[]) {
@@ -41,17 +32,23 @@ function pairUp(rows: TimelineRow[]) {
   return { first, last, settled, latest };
 }
 
+const SPOKE = 60_000;
 export interface TimelineHandle {
   /** 他刚说了一句，不管正翻到哪儿，都回到最下面。 */
   toEnd: () => void;
 }
 
 /** 一条线：他在网页、域名、飞书说的话，和它们的回答，从早到晚。 */
-export function Timeline({ line, onPutBack, onGoOn, onOwner, children, blank, handle }: {
+export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, notices, children, blank, handle }: {
   line: ReturnType<typeof useTimeline>;
+  /** 从哪儿看起，走的时候也记在里面。 */
+  keep: Kept;
   onPutBack: (row: TimelineRow) => void;
-  onGoOn: (row: TimelineRow) => void;
+  onGoOn: (thread: string) => void;
   onOwner: () => void;
+  onQuote: (it: Quoted) => void;
+  /** 线上面的几条提示。 */
+  notices?: ReactNode;
   /** 排在最后的：正在交出去的话、没听准的反问、打招呼。 */
   children: ReactNode;
   /** 一句都没有的时候。 */
@@ -59,115 +56,179 @@ export function Timeline({ line, onPutBack, onGoOn, onOwner, children, blank, ha
   handle: Ref<TimelineHandle>;
 }) {
   const { query, rows, trim, newest } = line;
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query, reaching = hasNextPage || query.isPlaceholderData;
   const older = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
-  const { pane, flow, atEnd, onScroll, hold, toEnd, toLine } = usePlace(older);
-  useImperativeHandle(handle, () => ({ toEnd: () => toEnd(true) }));
+  const place = usePlace(older, keep);
+  const { pane, flow, more, below, resting, toEnd, toLine } = place;
+  const spoke = useRef(0);
+  useImperativeHandle(handle, () => ({
+    toEnd: () => {
+      spoke.current = Date.now();
+      toEnd(true);
+    },
+  }));
 
   const { first, last, settled, latest } = useMemo(() => pairUp(rows), [rows]);
   const lastSaid = rows.filter((r) => r.kind === "said").at(-1)?.id;
   const newestId = rows.at(-1)?.id;
-  useSeeing(newestId, atEnd);
+  // 只看着一件事，不算把新来的都看到了。
+  useSeeing(keep === left ? newestId : undefined, place.near, place.isNear);
 
   const away = newest?.away;
-  const awayAt = away && rows.find((r) => Date.parse(r.at) > Date.parse(away.from))?.id;
+  const { row: awayAt, due, hint, toAway } = useAway({ away, line, keep, pane, older, place, spoke });
+  const { words } = useAwayWords(away);
 
-  // 第一次打开：有没看过的，停在离开那一行；没有就停在最下面。
-  const placed = useRef(false);
-  useLayoutEffect(() => {
-    if (placed.current || !rows.length) return;
-    placed.current = true;
-    if (!awayAt || newest?.seen?.id === newestId) return;
-    toLine("away", 20);
-  });
   // 不够一屏就接着往上接，不等他去翻。
   useLayoutEffect(() => {
     if (pane.current && pane.current.scrollHeight <= pane.current.clientHeight + 600) older();
   }, [rows, older, pane]);
   useLayoutEffect(() => {
-    if (atEnd) trim();
-  }, [atEnd, trim]);
+    if (resting && !due) trim();
+  }, [resting, due, trim]);
 
-  // 打开以后才来的那几行淡进来。他自己在这儿说的，气泡早就在那儿了。
-  const known = useRef<Map<string, boolean>>(undefined);
+  // 打开以后才来的那几行慢慢出来。他自己在这儿说的，气泡早就在那儿了；看着写出来的也早就在那儿了。
+  const known = useRef<Map<string, { came: boolean; fresh: boolean }>>(undefined);
   if (query.data) {
     const was = known.current;
-    known.current ??= new Map();
+    const now = (known.current ??= new Map<string, { came: boolean; fresh: boolean }>());
     const last = Math.max(-1, ...rows.flatMap((r, i) => (was?.has(r.id) ? [i] : [])));
     rows.forEach((r, i) => {
-      if (!known.current!.has(r.id)) known.current!.set(r.id, !!was && i > last);
+      const came = !!was && i > last;
+      if (!now.has(r.id)) now.set(r.id, { came, fresh: came && !left.opened.get(r.turn ?? r.id) && (r.kind !== "said" || r.from?.entry === "feishu") });
     });
   }
-  const unread = useRef(newestId);
-  if (atEnd || !unread.current) unread.current = newestId;
-  const fresh = atEnd ? 0 : rows.length - 1 - rows.findIndex((r) => r.id === unread.current);
+  keep.read ??= newestId;
+  const read = rows.findIndex((r) => r.id === keep.read);
+  const fresh = more && read >= 0 ? rows.length - 1 - read : 0;
+  useLayoutEffect(() => {
+    if (!below.current) keep.read = newestId;
+  });
 
-  /** 过程摊开着的那几轮，回答来了也摊开着；自己收起来的就照样收着。 */
-  const opened = useRef(new Map<string, boolean>());
-  const onOpen = useCallback((turn: string, open: boolean) => void opened.current.set(turn, open), []);
+  const all = useRef(rows);
+  all.current = rows;
+  /** 回到那一句，亮一下。引用没做完的那一轮时，记的是断之前写的那一条。 */
   const toAsked = useCallback((id: string) => {
-    const found = toLine(id, 96, true);
-    if (found && !reducedMotion()) found.animate([{ backgroundColor: "var(--fill-strong)" }, { backgroundColor: "transparent" }], { duration: 1400, delay: 200, easing: "ease-out" });
-    return !!found;
+    const at = all.current.find((r) => r.id === id || r.wrote === id);
+    const found = at && toLine(at.id, "middle", true);
+    if (!found) return false;
+    found.classList.add("is-highlighted");
+    window.setTimeout(() => found.classList.remove("is-highlighted"), 1700);
+    return true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const days: { day: string; at: string; rows: { row: TimelineRow; before?: TimelineRow }[] }[] = [];
-  rows.forEach((row, i) => {
-    if (days.at(-1)?.day !== dayOf(row.at)) days.push({ day: dayOf(row.at), at: row.at, rows: [] });
-    days.at(-1)!.rows.push({ row, before: rows[i - 1] });
-  });
-
+  const none = !!blank && !!query.data && !rows.length;
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={pane} data-timeline onScroll={onScroll} onClickCapture={(e) => {
-        const at = (e.target as Element).closest("[aria-expanded], summary");
-        if (at) hold(at);
-      }}
-        className="flex-1 overflow-x-hidden overflow-y-auto px-5 [overflow-anchor:none] max-md:px-3.5">
-        <div ref={flow} className="mx-auto flex min-h-full max-w-[740px] flex-col gap-5 pt-5 pb-7 max-md:pt-4">
-          {hasNextPage && <div className="flex h-6 items-center justify-center"><Spinner size={14} /></div>}
-          {!query.data ? <div className="m-auto"><Reading of={query} /></div> : rows.length === 0 && blank}
-          {days.map(({ day, at, rows: list }, i) => (
-            <section key={day + days.slice(i + 1).filter((d) => d.day === day).length} aria-label={dayName(at)} className="flex min-w-0 flex-col gap-5">
-              {(days.length > 1 || day !== new Date().toDateString()) && (
-                <div data-day className={"pointer-events-none z-[5] flex justify-center " + (i < days.length - 1 ? "sticky top-2" : "")}>
-                  <span className="rounded-full border border-[var(--hairline)] bg-[var(--surface)] px-2.5 py-0.5 text-[11.5px] tabular-nums text-[var(--ink-3)]">{dayName(at)}</span>
-                </div>
-              )}
-              {list.map(({ row, before }) => {
-                const turn = row.turn ?? row.id;
-                const came = !!known.current?.get(row.id);
-                // 他刚说的那句，回答一来就是全的，不用再点一下。
-                const watched = opened.current.get(turn) ?? (came && !!row.more && !!row.to?.some((s) => s.id === lastSaid));
-                const goes = row.kind === "said" && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? row.id) === row.id;
-                return (
-                  <Fragment key={row.id}>
-                    {row.id === awayAt && <div data-line="away"><AwayLine away={away!} /></div>}
-                    <div data-line={row.id} className={"min-w-0 rounded-lg " + (came && !opened.current.get(turn) && (row.kind !== "said" || row.from?.entry === "feishu") ? "alex-fade-in" : "")}>
-                      {row.kind === "said"
-                        ? <SaidRow row={row} latest={latest.get(row.thread.id) === row.id} stopped={row.state === "stopped" && (!!row.note || !settled.has(turn))} onPutBack={onPutBack} />
-                        : <AnswerRow row={row} watched={watched} onAsked={toAsked} onGoOn={onGoOn}
-                            follows={row.id !== awayAt && (row.to?.length ?? 0) <= 1 && before?.kind === "said" && before.turn === row.turn} />}
-                    </div>
-                    {goes && <div data-line={"doing " + turn}><DoingRow row={row} first={first.get(turn) ?? row.id} latest={row.id === lastSaid} onOpen={onOpen} onOwner={onOwner} /></div>}
-                  </Fragment>
-                );
-              })}
-            </section>
-          ))}
-          {children}
-        </div>
-      </div>
-      {!atEnd && (
-        <button type="button" onClick={() => toEnd()} aria-label={fresh > 0 ? t`有 ${fresh} 条新的，滚动到最新消息` : t`滚动到最新消息`}
-          className={"alex-float-down absolute bottom-3 left-1/2 z-10 inline-flex h-8 -translate-x-1/2 items-center justify-center gap-1.5 rounded-full bg-[var(--card)] text-[12px] font-medium text-[var(--ink-2)] transition-colors hover:text-[var(--ink)] pointer-coarse:h-10 " + (fresh > 0 ? "pl-3 pr-2.5" : "w-8 pointer-coarse:w-10")}>
-          {fresh > 0 && t`${fresh} 条新的`}
-          <ArrowDown className="size-4" strokeWidth={1.75} />
+    <Stream
+      place={place}
+      notices={notices}
+      none={none}
+      data-timeline
+      hint={hint && (
+        <button type="button" data-away-hint className="companion-talk-capsule hm-hint" onClick={toAway}>
+          <span className="ell">{words}</span><Icon name={hint} className="xs" />
         </button>
       )}
-    </div>
+      jump={{ on: more, name: fresh > 0 ? t`有 ${fresh} 条新的，滚动到最新消息` : t`滚动到最新消息`, caption: fresh > 0 ? t`${fresh} 条新的` : t`回到最新`, lit: fresh > 0, go: () => toEnd() }}
+    >
+      {!query.data ? <div className="hm-blank"><Reading of={query} /></div> : none && blank}
+      {rows.length > 0 && (
+        <div className="companion-stream-pager" data-state={reaching ? "loading" : "end"}>
+          <div className="companion-stream-pager-rail"><span className="companion-stream-pager-pill" aria-busy={reaching || undefined}>{reaching ? t`正在取更早的` : t`最早的一句`}</span></div>
+        </div>
+      )}
+      {/* 平着排，各有各的 key：他补了一句，正在写的那一行换到下面，还是原来那一行。 */}
+      {rows.flatMap((row, i) => {
+        const { id, kind, turn = id, thread } = row;
+        const before = rows[i - 1], after = rows[i + 1], said = kind === "said", told = kind === "news" || kind === "receipt" || kind === "result";
+        const { came, fresh } = known.current!.get(id)!;
+        // 他刚说的那句，回答一来就是全的，不用再点一下。
+        const watched = left.opened.get(turn) ?? (came && !!row.more && !!row.to?.some((s) => s.id === lastSaid));
+        const goes = said && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? id) === id;
+        return [
+          <Day key={"day " + id} at={row.at} before={before?.at} />,
+          id === awayAt && <div key="away" data-line="away" data-away className="companion-vrow hm-away"><AwayLine away={away!} /></div>,
+          <div key={id} data-line={id} data-part={said ? undefined : turn} className="companion-vrow" data-fresh={fresh || undefined}
+            data-mine={said ? id : undefined} data-state={said ? row.state : undefined}
+            data-answer={said || told ? undefined : id} data-kind={said ? undefined : kind} data-alex-news={kind === "news" ? "" : undefined} data-owner-receipt={kind === "receipt" ? "" : undefined}>
+            {said
+              ? <SaidRow row={row} latest={latest.get(thread.id) === id} answered={!!after && after.kind !== "said" && after.turn === row.turn} onPutBack={onPutBack} onQuote={onQuote} onAsked={toAsked} />
+              : kind === "result" ? <ResultRow row={row} />
+              : <AnswerRow row={row} watched={watched} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote}
+                  follows={id !== awayAt && (row.to?.length ?? 0) <= 1 && before?.kind === "said" && before.turn === row.turn} />}
+          </div>,
+          said && row.state === "stopped" && (!!row.note || !settled.has(turn)) && <div key={"stopped " + id} className="companion-vrow"><Stopped row={row} onGoOn={onGoOn} /></div>,
+          goes && <div key={"doing " + turn} data-line={"doing " + turn} data-part={turn} data-writing="" data-doing={turn} data-doing-thread={thread.id} className="companion-vrow hm-run"><DoingRow row={row} first={first.get(turn) ?? id} latest={id === lastSaid} onOwner={onOwner} /></div>,
+        ];
+      })}
+      {children}
+    </Stream>
   );
+}
+
+/** 你离开的那一行。回来第一眼停在那里；他正翻着看别处，或者一来就说了话，就只写一条，点了才过去。 */
+function useAway({ away, line, keep, pane, older, place, spoke }: {
+  away?: TimelineAway;
+  line: ReturnType<typeof useTimeline>;
+  keep: Kept;
+  pane: RefObject<HTMLDivElement | null>;
+  older: () => void;
+  place: ReturnType<typeof usePlace>;
+  spoke: RefObject<number>;
+}) {
+  const { query, rows, newest } = line;
+  const [hint, setHint] = useState<"up" | "down">();
+  // 页面在后台时先不动，回到眼前再说。
+  const [, back] = useState(0);
+  useEffect(() => {
+    const look = () => back((n) => n + 1);
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, []);
+
+  const at = away && rows.find((r) => Date.parse(r.at) > Date.parse(away.from));
+  // 离开的时候来了很多，那一刻还在更早的一页里。
+  const deeper = !!at && at === rows[0] && query.hasNextPage;
+  const row = deeper ? undefined : at?.id;
+  const due = !!away && keep.away !== away.from;
+  useLayoutEffect(() => {
+    if (!query.data) return;
+    const first = !keep.been;
+    keep.been = true;
+    if (!due || document.hidden) return;
+    // 刚打开，而这一段在别处已经看过了，就停在最下面。
+    if (first && newest?.seen && Date.parse(newest.seen.at) >= Date.parse(away.to)) keep.away = away.from;
+    else if (deeper) older();
+    else if (row) {
+      keep.away = away.from;
+      if (!place.reading() && Date.now() - spoke.current > SPOKE) return void place.toLine("away", 20);
+      const line = pane.current?.querySelector("[data-line=away]");
+      setHint(line && line.getBoundingClientRect().top > pane.current!.getBoundingClientRect().top ? "down" : "up");
+    }
+  });
+
+  // 看到了，或者翻到最下面了，就不用再写。
+  const { resting } = place;
+  const was = useRef(resting);
+  useEffect(() => {
+    if (resting && !was.current) setHint(undefined);
+    was.current = resting;
+  }, [resting]);
+  useEffect(() => {
+    const target = hint && pane.current?.querySelector("[data-line=away]");
+    if (!target) return;
+    const seen = new IntersectionObserver(([it]) => it!.isIntersecting && setHint(undefined), { root: pane.current, threshold: 1 });
+    seen.observe(target);
+    return () => seen.disconnect();
+  }, [hint, pane, row]);
+
+  return {
+    row, due, hint: row && hint,
+    toAway: () => {
+      setHint(undefined);
+      place.toLine("away", 20, true);
+    },
+  };
 }

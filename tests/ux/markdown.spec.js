@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { copies } from "./home.js";
 
 test.use({ trace: "off" });
 
@@ -66,7 +67,8 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       // Nothing in front of a line sticks out over the edge of the answer.
       const left = (await answer.boundingBox()).x;
       expect((await answer.getByRole("checkbox").first().boundingBox()).x).toBeGreaterThanOrEqual(left - 1);
-      const [frame, table] = [await answer.locator("div:has(> table)").first().boundingBox(), await answer.locator("table").first().boundingBox()];
+      // 同一刻量的，页面这时还可能在跟着滚。
+      const [frame, table] = await answer.locator("table").first().evaluate((el) => [el.parentElement, el].map((it) => it.getBoundingClientRect().toJSON()));
       expect(table.y - frame.y, "表格上面没有多出来的空行").toBeLessThan(3);
       expect(frame.y + frame.height - table.y - table.height, "表格下面也没有").toBeLessThan(3);
       // How many lines the text in a cell takes.
@@ -225,7 +227,7 @@ test.describe(() => {
     });
     await page.locator("main textarea:visible").fill("写一段");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
-    await expect(page.getByRole("button", { name: "复制回复内容", exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(copies(page)).toHaveCount(1, { timeout: 15000 });
     const seen = await page.evaluate(() => window.seen);
     expect(seen.length).toBeGreaterThan(4);
     expect(seen[0]).toContain("<strong>「楼下</strong>");

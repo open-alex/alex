@@ -274,7 +274,7 @@ const components: Components = {
   },
   table({ children }) {
     return (
-      <div className="my-2 w-full overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--card)]">
+      <div data-table className="my-2 w-full overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--card)]">
         <table>{children}</table>
       </div>
     );

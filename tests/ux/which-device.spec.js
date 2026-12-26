@@ -1,9 +1,10 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { enter } from "./home.js";
+import { enter, folders } from "./home.js";
+import { talk } from "./sidebar.js";
 
 // 有量的那个库里有三台在线的设备。哪台做的，看对话里写的设备，再向它要目录核对。
 test.use({ volume: true });
@@ -14,10 +15,6 @@ const session = async (request, page) => (await (await request.get("/api/v1/thre
 let service;
 test.afterEach(() => { service?.close(); service = undefined; });
 
-async function open(page, width, name) {
-  if (width === 390) await button(page, "更多页面").click();
-  await page.getByRole("link", { name }).first().click();
-}
 async function say(page, text) {
   await box(page).fill(text);
   await box(page).press("Enter");
@@ -33,7 +30,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       service = await decider({}, undefined, { "跑一遍压测，派到小黑去做": "小黑", "换到小黑上再跑一遍": "小黑" });
       await useDecider(request, service);
       await page.goto("/");
-      await open(page, width, /^设备/);
+      await visit(page, "设备");
       await page.getByRole("button", { name: /^构建机/ }).first().click();
       await button(page, "名称和别名").click();
       const dialog = page.getByRole("dialog");
@@ -138,7 +135,7 @@ test.describe("域名入口，仓库只在书房台式机上", () => {
     const { messages } = await (await request.get("/api/v1/threads/" + now.ThreadID)).json();
     const said = messages.find((m) => m.SenderType === "user").ExternalMsgID;
     expect((await request.post("/api/v1/channels/feishu/recall", { data: { message_id: said } })).ok()).toBeTruthy();
-    await expect(page.getByRole("link", { name: /^已撤回 · \d\d:\d\d/ }).first()).toBeVisible();
+    await expect(talk(page, /^已撤回 · \d\d:\d\d/).first()).toBeVisible();
     await expect(page.getByText("该飞书消息已撤回 · 正文已隐藏")).toHaveCount(1);
     await expect(page.getByText(text, { exact: true })).toHaveCount(0);
     await capture(page, "taken-back");
@@ -150,7 +147,7 @@ for (const width of [390, 1440])
     await page.setViewportSize({ width, height: 860 });
     await page.goto("/c");
     const choose = async (dir) => {
-      await page.locator("[data-workdir-trigger]:visible").first().click();
+      await folders(page);
       await page.getByLabel("自定义 Workdir 路径").fill(dir);
       await page.getByLabel("自定义 Workdir 路径").press("Enter");
     };

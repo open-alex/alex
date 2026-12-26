@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import type { ProgressSnapshot } from "./client";
 import { checkLogin, loginExpired, onLoggedIn } from "./webAccess";
 
 const EVENT_QUERY_KEYS: Record<string, string[]> = {
@@ -29,6 +30,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "budget.resumed": ["budget", "triggers"],
   "meet.updated": ["meet", "look", "personalSettings"],
   "look.updated": ["look"],
+  "layout.updated": ["layout"],
   "mission.updated": ["timeline", "missions", "mission", "projects", "threads", "thread", "status"],
   "mission.mailbox.dispatched": ["missions","mission","threads"],
   "project.updated": ["projects"],
@@ -53,6 +55,8 @@ export function subscribeToStream(handler: StreamHandler) {
 /** Alex 又有回音了，而实时更新还断着：不等下一次重试，现在就接上。 */
 export let reconnectIfCut = () => {};
 const INVALIDATE_DEBOUNCE_MS = 180;
+// 左栏那份对话一次就是两百条。几件事一起在做时变个不停，读完一次隔这么久再读下一次。
+const THREADS_EVERY_MS = 2000;
 const RETRY_MIN_MS = 1000;
 const RETRY_MAX_MS = 30_000;
 // Hub 每 15 秒发一次 ping。手机切后台、换网络时连接会断得没有任何信号，只能靠太久没动静来发现。
@@ -72,6 +76,7 @@ export function useHubEvents(): void {
     let hiddenAt = 0;
     let missed = false;
     const refreshes = new Map<string, number>();
+    let threads = { busy: false, again: false, at: 0 }; // 正在读，读的时候又变了，上次读完的时候
 
     // 第一次还没读完的，invalidateQueries 不会重来，只等那一次；它带回来的可能还是变化之前的样子，读完再读一次。
     const readAgain = async (queryKey?: string[]) => {
@@ -80,12 +85,25 @@ export function useHubEvents(): void {
       for (const q of early) void qc.invalidateQueries({ queryKey: q.queryKey, exact: true }, { cancelRefetch: false });
     };
 
+    // 正在读的那次不打断，网慢的时候老是打断就一直读不完。它带回来的可能是变化之前的样子，所以完了还要再读一次。
+    const readThreads = async () => {
+      // 没有人在看就先记着，页面回到前台时 react-query 自己会读记着的这些。
+      if (document.visibilityState === "hidden") return qc.invalidateQueries({ queryKey: ["threads"], refetchType: "none" });
+      threads.busy = true;
+      await readAgain(["threads"]);
+      const { again } = threads;
+      threads = { busy: false, again: false, at: Date.now() };
+      if (again) scheduleKey("threads");
+    };
+
     const scheduleKey = (key: string) => {
       if (refreshes.has(key)) return;
+      const heavy = key === "threads";
+      if (heavy && threads.busy) return void (threads.again = true);
       const tid = window.setTimeout(() => {
         refreshes.delete(key);
-        void readAgain([key]);
-      }, INVALIDATE_DEBOUNCE_MS);
+        void (heavy ? readThreads() : readAgain([key]));
+      }, Math.max(INVALIDATE_DEBOUNCE_MS, heavy ? threads.at + THREADS_EVERY_MS - Date.now() : 0));
       refreshes.set(key, tid);
     };
 
@@ -94,6 +112,8 @@ export function useHubEvents(): void {
       heard();
       if (name === "ready") {
         if (missed) void readAgain();
+        // 清单读完到接上之间有一小段，正在做的可能就在那时做完了，没有人来说。当它刚做完，再读一次。
+        else if (qc.getQueryData<ProgressSnapshot>(["progress"])?.doing.length) for (const k of ["progress", ...EVENT_QUERY_KEYS["session.completed"]!]) scheduleKey(k);
         missed = false;
       }
       // 刚接上就断的不算恢复，撑到第一次 ping 才把间隔调回最短，不然会一直每秒重读一遍。

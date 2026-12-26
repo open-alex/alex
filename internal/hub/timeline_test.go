@@ -54,7 +54,7 @@ func reads(rows []*timelineRow) string {
 			}
 			text = who + text + " ← " + strings.Join(to, "、")
 		default:
-			text = map[string]string{"receipt": "回执", "news": "提醒"}[r.Kind] + "：" + text
+			text = map[string]string{"receipt": "回执", "news": "提醒", "result": "结果"}[r.Kind] + "：" + text
 		}
 		out = append(out, text)
 	}
@@ -184,6 +184,36 @@ func TestTimelineShowsWhatHasNotGoneOut(t *testing.T) {
 	now := wantTimeline(t, h, "网页：整理手册 [done]", "答：手册分三章 ← 整理手册", "飞书：再加一节 [done]", "答：加好了 ← 再加一节")
 	if now[2].ID != rows[1].ID {
 		t.Errorf("it was %s and is %s", rows[1].ID, now[2].ID)
+	}
+}
+
+// The page has just sent a sentence and shows it until it finds it here. The words
+// may be on the line before the page hears that they arrived.
+func TestTimelineSaysWhichSentenceThePageSent(t *testing.T) {
+	h, mac := ownerDesk(t)
+	say := func(text, number string, via func(*http.Request)) {
+		speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": text, "external_msg_id": number}, via)
+	}
+	numbers := func(rows []*timelineRow) (out []string) {
+		for _, r := range rows {
+			out = append(out, r.Sent)
+		}
+		return out
+	}
+	say("整理手册", "said-1", viaLocal)
+	first := mac.dispatched(1)
+	say("写短一点", "said-2", viaDomain)
+	sayInFeishu(t, h, "", "再加一节")
+	rows := wantTimeline(t, h, "网页：整理手册 [running]", "域名：写短一点 [queued]", "飞书：再加一节 [queued]")
+	if got := numbers(rows); !slices.Equal(got, []string{"said-1", "said-2", ""}) {
+		t.Errorf("while they wait: %q", got)
+	}
+	mac.answers(first, "手册分三章")
+	mac.answers(mac.dispatched(2), "短了")
+	mac.answers(mac.dispatched(3), "加好了")
+	rows = wantTimeline(t, h, "网页：整理手册 [done]", "答：手册分三章 ← 整理手册", "域名：写短一点 [done]", "答：短了 ← 写短一点", "飞书：再加一节 [done]", "答：加好了 ← 再加一节")
+	if got := numbers(rows); !slices.Equal(got, []string{"said-1", "", "said-2", "", "", ""}) {
+		t.Errorf("once they are done: %q", got)
 	}
 }
 

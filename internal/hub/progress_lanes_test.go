@@ -525,6 +525,8 @@ func TestWorkShowsItsStartAndStep(t *testing.T) {
 	for _, tc := range []struct{ kind, tool, target, want string }{
 		{"command", "shell", "go test ./...", "运行 go test ./..."},
 		{"thinking", "reasoning", "", "运行 go test ./..."},
+		{"command", "shell", `/bin/zsh -lc 'go vet ./... && ls'`, "运行 go vet ./... && ls"},
+		{"command", "shell", "/bin/zsh -lc \"python3 - <<'PY'\nprint(1", "运行 python3 - <<'PY' print(1"}, // cut off on its way
 		{"file", "read", "internal/hub/progress.go", "读取文件 internal/hub/progress.go"},
 	} {
 		use(tc.kind, tc.tool, tc.target)

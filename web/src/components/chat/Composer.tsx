@@ -1,263 +1,521 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUp, Maximize2, Minimize2, Monitor, Plus, Square } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { api, type PermissionMode, type SessionInfo, type TierInEffect } from "@/api/client";
-import { TextArea } from "@/components/affect/text-area-clean";
-import { Tooltip } from "@/components/affect/tooltip-clean";
-import { PendingAttachmentChips } from "@/components/chat/MediaAttachments";
-import { ModelNodePopover } from "@/components/chat/ModelNodePopover";
-import { OfferedExecutor } from "@/components/chat/OfferedExecutor";
-import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
-import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
-import { tiersIn, whoRuns } from "@/components/models/modelUtils";
-import { notSent, Unheard } from "@/components/Unheard";
-import { useAttachments } from "@/lib/attachments";
-import { runsOn, tierOf, useChoice, type Offer } from "@/lib/choice";
-import { SendHint, sendOnEnter, useSent, useTextDraft, type Sent } from "@/lib/composer";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { api, type SessionInfo } from "@/api/client";
+import { ExecutorLogo } from "@/components/brand/ProductLogo";
+import { formatBytes } from "@/components/chat/MediaAttachments";
+import { useComposer, type Box } from "@/components/chat/useComposer";
+import { useDirs } from "@/components/chat/useDirs";
+import { useRunner } from "@/components/chat/useRunner";
+import { Spin } from "@/components/look/Fold";
+import { Icon, type IconName } from "@/components/look/Icon";
+import { usePhone } from "@/components/look/Look";
+import { Head, Item, Line, Menu, Note } from "@/components/look/Menu";
+import { effortShort, effortsForSelection, harnessDisplayName } from "@/components/models/modelUtils";
+import { EMPTY_OVERRIDE, goOn, type Offer, type Quoted } from "@/lib/choice";
+import { sendOnEnter } from "@/lib/composer";
+import { reducedMotion } from "@/lib/motion";
+import { matchHarnessMatrix, nameInEffect, permissionTiers, tierName, tierNote } from "@/lib/permission";
 
-interface Props {
-  /** 哪个输入框：写的字、附件、选好的项和没送到的话都按它存，见 lib/composer.tsx。 */
-  id: string;
-  /** 不带参数就是框里的那句，带着就是没送到、要再发一次的那句。 */
-  onSend: (again?: Sent) => void;
+/** 能接着说的一条，能引用的一句。 */
+export type Recent = { id: string; title: string };
+export type Citable = Quoted & { at: string };
+type Choose = Parameters<ReturnType<typeof useComposer>["choose"]>[0];
+
+type Kind = "perm" | "full" | "proj" | "dest" | "exec" | "tier" | "model" | "cite" | "opts";
+const tones = { default: ["ask", "calm", "lock"], auto: ["auto", "accent", "checks"], bypass: ["full", "danger", "bolt"], plan: ["ask", "calm", "lock"] } as const;
+/** 思考强度的四个颜色。 */
+const shade = (effort: string) => (["none", "minimal", "low"].includes(effort) ? "low" : effort === "medium" ? "medium" : effort === "high" ? "high" : "xhigh");
+const Logo = ({ of }: { of: string }) => <span className="logo ext"><ExecutorLogo executor={of} size="xs" variant="glyph" /></span>;
+const lastOf = (dir: string) => dir.split("/").filter(Boolean).at(-1) ?? dir;
+
+interface Props extends Pick<Box, "id" | "permission" | "problem"> {
+  onSend: () => void;
   sendLabel?: string;
   placeholder: string;
-  /** 现在说不了：在终端里，或者对话没读到。 */
-  shut?: boolean;
-  /** 没送到的话列在框上面。首页把它们排在对话里，这里就不列。 */
-  listsLost?: boolean;
-  /** 没送到的现在也不能再发。 */
-  stuck?: boolean;
-  permission: {
-    /** 不另选就是这一档。 */
-    usual?: PermissionMode;
-    /** 刚发出去的那句选的，对话还没换过来。 */
-    sent?: PermissionMode | null;
-    actual?: TierInEffect | null;
-    /** 选回原来那档就等于没选。首页的话可能接到别的对话里去，那里原来是哪档不知道，所以选了就算。 */
-    same?: boolean;
-    /** 只管接下来这一句。 */
-    once?: boolean;
-    scope: string;
+  /** 首页才有：这句归到哪件。 */
+  into?: {
+    /** 有分类器，去哪条由 Alex 判断。 */
+    judges: boolean;
+    /** 没有分类器时，现在说的会接着哪条。 */
+    goesOn?: Recent;
+    /** 正只看着一件事，接着的是它。 */
+    only?: boolean;
+    recent: Recent[];
   };
-  /** 接着的那条对话正用着的，没有就按档位挑。 */
-  session?: SessionInfo | null;
-  sessionNode?: string;
-  /** 没绑目录的对话，设备把它的文件放在哪。 */
-  workDir?: string;
-  inCopy?: boolean;
+  /** 点开的一条对话，从哪儿接着说。还没说过话的也给，里面是空的。 */
+  talk?: {
+    session?: SessionInfo | null;
+    /** 它在哪台设备上。 */
+    node?: string;
+    /** 没绑目录的对话，设备把它的文件放在哪。 */
+    workDir?: string;
+    inCopy?: boolean;
+    /** 现在说不了：在终端里，或者对话没读到。 */
+    shut?: boolean;
+    stop?: { settling: boolean; onStop: () => void };
+  };
+  citable: Citable[];
+  /** 正有文件拖在上面。 */
+  over: boolean;
+  /** 没有设备连着，先放着。 */
+  away: boolean;
   offer?: Offer | null;
-  onOfferDone?: () => void;
-  stop?: { settling: boolean; onStop: () => void };
-  /** 框上面、没送到的话前面。 */
+  onOfferDone: () => void;
+  /** 输入框上面的：手机上那一条，对话里的几句提醒。 */
   above?: ReactNode;
-  /** 那一排按钮的第一个。 */
-  lead?: ReactNode;
-  /** 停止和发送的左边。 */
-  gauge?: (onOpenChange: (open: boolean) => void) => ReactNode;
-  /** 框里最下面的一句。 */
-  note?: ReactNode;
-  problem?: string | null;
-  /** 框下面那行的右边。 */
-  foot?: ReactNode;
-  inputRef?: RefObject<HTMLTextAreaElement | null>;
 }
 
-const round = "inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] transition-transform hover:opacity-90 active:scale-95 disabled:opacity-35";
-
-/** 首页和对话页是同一个输入框。这句话发去哪儿、怎么发，由页面定。 */
-export function Composer({
-  id, onSend, sendLabel = t`发送消息`, placeholder, shut = false, listsLost = true, stuck = false, permission, session, sessionNode, workDir, inCopy = false,
-  offer, onOfferDone, stop, above, lead, gauge, note, problem, foot, inputRef,
-}: Props) {
-  const [text, setText] = useTextDraft(id);
-  const files = useAttachments(id);
-  const { choice, choose, override } = useChoice(id);
-  const lost = useSent(id);
-  const [tall, setTall] = useState(false);
-  const [warned, setWarned] = useState(false);
-  const [popovers, setPopovers] = useState(0);
+/** 输入框，首页和点开的对话是同一个。桌面一排按钮，手机没在写就收成一行，别的选项在加号里。这句话发去哪儿、怎么发，由页面定。 */
+export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permission, into: home, talk, citable, over, away, offer, onOfferDone, above, problem }: Props) {
+  const phone = usePhone();
+  const { session, shut = false, stop } = talk ?? {};
+  const c = useComposer({ id, permission, session, sessionNode: talk?.node, problem });
+  const { text, setText, files, choice, choose, override, nodes, usable, tierId, actual, stays, runs, willHandoff, wrong, written } = c;
+  const now = stays ? c.now : undefined;
+  const mode = c.mode ?? "auto";
+  const { activeTier, isOverridden, onlineNodes, harnesses, effectiveNode, effectiveHarness, effectiveModel, runner, catalog, defaultModel, efforts, effectiveEffort } =
+    useRunner({ tiers: usable, nodes, selectedTierId: tierId, override, now });
+  const capabilities = useQuery({ queryKey: ["capabilities"], queryFn: api.capabilities, staleTime: 60_000 }).data;
+  const matrix = matchHarnessMatrix(capabilities, runs.harness);
+  const talks = useQuery({ queryKey: ["threads"], queryFn: api.threads }).data;
+  /** 那条对话最近是谁在做，菜单里画它的标志。 */
+  const faceOf = (thread: string) => {
+    const harness = talks?.find((x) => x.ID === thread)?.latest_session?.harness;
+    return harness ? <Logo of={harness} /> : "chat";
+  };
+  const [menu, setMenu] = useState<{ kind: Kind; open: boolean }>({ kind: "perm", open: false });
+  const anchor = useRef<HTMLElement | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const quote = choice.quote;
+
+  const close = () => setMenu((was) => ({ ...was, open: false }));
+  const go = (kind: Kind) => setMenu({ kind, open: true });
+  const press = (kind: Kind) => (e: MouseEvent<HTMLElement>) => {
+    const same = menu.open && anchor.current === e.currentTarget;
+    anchor.current = e.currentTarget;
+    if (same) close();
+    else go(kind);
+  };
+  const pick = (next: Choose) => {
+    choose(next);
+    close();
+  };
+  // 从别处按了「引用」「改了重发」，接着就是写。手机上弹出键盘会把看着的那句顶走，等他自己点。
+  const cited = quote?.id;
+  const was = useRef(cited);
   useEffect(() => {
-    setTall(false);
-    setWarned(false);
-  }, [id]);
+    if (cited && cited !== was.current && !phone) editor.current?.focus();
+    was.current = cited;
+  }, [cited, phone]);
 
-  const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
-  const tiers = useQuery({ queryKey: ["tiers"], queryFn: api.tiers }).data?.tiers ?? [];
-  const tierId = tierOf(choice, tiers);
+  /** 归到哪件：他点名的，引用的那句所在的，没选就由 Alex 判断或者接着刚才那条。 */
+  const into = choice.into?.title;
+  const auto = home?.judges ? t`自动归类` : home?.goesOn ? t`接着《${home.goesOn.title}》` : t`新开一件`;
+  const dest = into ? t`接着《${into}》` : choice.direct ? t`新开一件` : quote ? t`接着《${quote.thread.title}》` : auto;
+  // 没有自己的目录的对话，存着的是一个点。
+  const cwd = c.cwd === "." ? "" : c.cwd;
+  const inCopy = !!talk?.inCopy && choice.cwd === undefined;
+  const project = !cwd ? (session ? t`未绑定目录` : t`不绑定目录`) : inCopy ? t`${lastOf(cwd)} 的副本` : lastOf(cwd);
+  const doer = [(override.harness || now) && harnessDisplayName(effectiveHarness), override.node || now?.node].filter(Boolean).join(" · ") || t`自动`;
+  const model = now ? (effectiveModel && effectiveModel !== "default" ? effectiveModel : t`默认模型`) : override.model || activeTier?.name;
+  /** 选的就是它现在用着的，等于没选。 */
+  const unless = (to: string, was?: string) => (now && to === was ? "" : to);
+  /** 只把这一项放开，它会用哪个。 */
+  const usually = (part: "model" | "effort") => (now ? goOn(now, { ...override, [part]: "" }, nodes, activeTier)[part] : "");
+  const takeMode = (to: (typeof permissionTiers)[number]["id"]) => pick({ permission: permission.same && to === permission.usual ? undefined : to });
+  const degraded = !!actual || !!tierNote(matrix, mode)?.degraded;
+  const [perm, tone, permIcon] = tones[mode];
 
-  const picked = choice.permission ?? permission.sent;
-  const mode = picked ?? permission.usual;
-  const actual = picked ? null : permission.actual;
-  // Where the owner wants to be asked, Antigravity hands over to somebody who does.
-  const stays = !choice.tier && !(mode === "default" && session?.Harness === "agy") && session;
-  const now = session && !choice.tier ? runsOn(session, nodes) : undefined;
-  const usable = tiersIn(mode, tiers);
-  const runs = whoRuns(nodes, usable, tierId, {
-    harness: override.harness || (stays && stays.Harness) || "",
-    node: override.node || (stays && stays.NodeID) || "",
-  });
-  const willHandoff = !!session && (!!choice.tier || (["node", "harness", "model", "effort"] as const).some((k) => override[k] && override[k] !== (now?.[k] || "default")));
+  const chip = (kind: Kind, icon: ReactNode, name: string, label: string, more: Record<string, unknown> = {}) => (
+    <button type="button" className={"chip" + (more.cls ? ` ${more.cls}` : "")} disabled={!!more.off} aria-haspopup="menu" aria-expanded={menu.open && menu.kind === kind} aria-label={t`${name}：${label}`} title={(more.title as string) ?? t`${name}：${label}`}
+      onClick={press(kind)} {...Object.fromEntries(Object.entries(more).filter(([k]) => k.startsWith("data-")))}>
+      {icon}<span className="lbl-opt">{label}</span>{more.dot ? <span role="img" aria-label={t`和选的不完全一样`} className="companion-panel-dot" data-s="wait" /> : null}<Icon name="down" className="xs" />
+    </button>
+  );
+  const permChip = chip("perm", <Icon name={mode === "bypass" ? "bolt" : permIcon} />, t`权限`, c.mode || !talk ? nameInEffect(mode, actual) : t`权限`, { off: !c.mode && !!talk, cls: "perm-chip hm-perm", "data-perm": perm, "data-tone": tone, "data-perm-trigger": "", dot: degraded });
+  const send = (
+    <>
+      {stop && <button type="button" className="send" aria-label={t`停止执行`} title={t`停止执行`} disabled={stop.settling} onClick={stop.onStop}><Icon name="stop" /></button>}
+      {(!stop || written) && (
+        <button type="button" className="send morph" aria-label={sendLabel} title={away ? t`先放着，连上就发` : phone ? sendLabel : t`回车发送，Shift+回车换行`} disabled={shut || !files.ready || !written} onClick={() => onSend()}>
+          <span className="sg"><Icon name="up" /><Icon name="play" className="" /></span>
+        </button>
+      )}
+    </>
+  );
+  const [tall, setTall] = useState(false);
+  useEffect(() => setTall(false), [id]);
 
-  const cwd = choice.cwd ?? session?.CWD ?? "";
-  const device = sessionNode || override.node;
-  const written = text.trim().length > 0 || files.assetIds.length > 0;
-  const wrong = problem ?? (lost.box && notSent(lost.box));
-  const opened = (open: boolean) => setPopovers((n) => Math.max(0, n + (open ? 1 : -1)));
+  // 手机：没在写就收成一行。权限不是自动的一直露着。
+  const [focused, setFocused] = useState(false);
+  const expanded = phone && (focused || !!text.trim() || !!quote || files.items.length > 0 || mode !== "auto" || !!actual);
+  const box = useTurn(expanded);
+  useKeyboard(phone && focused);
+  const height = useTall(editor, text, expanded);
+
+  /** 手机上选过的，写成一片一片，点叉就恢复。 */
+  const chosen: (readonly [string, string, Choose?])[] = !phone ? [] : [
+    ...(choice.cwd ? [["proj", t`项目 ${project}`, { cwd: undefined, node: override.node === choice.cwdNode ? "" : override.node, cwdNode: "", inCopy: false }] as const] : []),
+    ...(choice.inCopy ? [["copy", t`在副本里改`, { inCopy: false }] as const] : []),
+    ...(into || choice.direct ? [["dest", dest, { into: undefined, direct: false }] as const] : home?.only && !quote ? [["dest", dest] as const] : []),
+    ...(override.harness ? [["exec", harnessDisplayName(override.harness), { harness: "", model: "", effort: "" }] as const] : []),
+    ...(override.node ? [["dev", override.node, { node: "" }] as const] : []),
+    ...(choice.tier ? [["tier", activeTier?.name ?? "", { tier: "" }] as const] : []),
+    ...(override.model ? [["model", override.model, { model: "" }] as const] : []),
+    ...(override.effort ? [["effort", effortShort(override.effort), { effort: "" }] as const] : []),
+  ];
+  const holding = files.items.some((it) => it.error) ? t`没传上的附件不会悄悄丢掉，移除它才能发送。` : files.items.some((it) => it.uploading) ? t`附件传完就能发送。` : "";
 
   return (
-    <div className="shrink-0 bg-[var(--surface)] px-5 pb-3 pt-1.5 max-md:border-t max-md:border-[var(--hairline)] max-md:px-3 max-md:pb-2.5">
-      <div className="mx-auto flex max-w-[740px] flex-col gap-1.5">
-        {/* Where it is the tier from before, it has been said when that was chosen. */}
-        {picked === "bypass" && permission.usual !== "bypass" && !warned && popovers === 0 && (
-          <BypassRiskBanner once={permission.once} onReset={() => choose({ permission: undefined })} onDismiss={() => setWarned(true)} />
-        )}
+    <div className="dock companion-composer-dock">
+      <div className="dock-in">
         {above}
-        {listsLost && <Unheard lost={lost.others} slowly again={stuck ? undefined : onSend} />}
-        <div className="alex-composer-card flex flex-col gap-2 rounded-[14px] bg-[var(--card)] px-3 pb-2 pt-2.5" data-bypass={mode === "bypass" ? "true" : undefined}>
-          {offer && offer.harness !== runs.harness && (
-            <OfferedExecutor
-              harness={offer.harness}
-              onTake={() => {
-                choose({ harness: offer.harness, model: "", effort: "" });
-                setText((typed) => typed || offer.said);
-                onOfferDone?.();
-              }}
-              onDrop={() => onOfferDone?.()}
-            />
+        <div className="hm-extra">
+          {willHandoff && <p className="hm-note" data-will-move>{t`配置已变更，发送后将开启新会话并继承工作状态`}</p>}
+          {offer && offer.harness !== runs.harness && <Offered offer={offer} onDrop={onOfferDone} onTake={() => {
+            choose({ harness: offer.harness, model: "", effort: "" });
+            setText((typed) => typed || offer.said);
+            onOfferDone();
+          }} />}
+          {quote && (
+            <div className="companion-quote-bar" data-quoting>
+              <span className="companion-quote-bar-accent" />
+              <span className="companion-quote-bar-copy"><b>{t`引用${quote.who}`}</b><span className="ell">{quote.text}</span></span>
+              <button type="button" className="ibtn sm" aria-label={t`去掉引用`} onClick={() => choose({ quote: undefined })}><Icon name="x" className="xs" /></button>
+            </div>
           )}
-
-          {willHandoff && (
-            <div className="rounded-md bg-[var(--fill)] px-2.5 py-1 text-[11.5px] text-[var(--ink-2)]">{t`配置已变更，发送后将开启新会话并继承工作状态`}</div>
-          )}
-
-          <PendingAttachmentChips items={files.items} onRemove={(it) => files.remove([it])} />
-
-          <div className="flex items-start gap-1.5">
-            <div className="min-w-0 flex-1">
-              <TextArea
-                ref={inputRef}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                onPaste={files.onPaste}
-                disabled={shut}
-                placeholder={placeholder}
-                minRows={tall ? 5 : 1}
-                maxRows={tall ? 12 : 5}
-                onKeyDown={sendOnEnter(() => onSend())}
-              />
-            </div>
-            <Tooltip content={tall ? t`收起输入框高度` : t`展开输入框高度`} side="left">
-              <button
-                type="button"
-                aria-label={tall ? t`收起输入框高度` : t`展开输入框高度`}
-                onClick={() => setTall((v) => !v)}
-                className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)]"
-              >
-                {tall ? <Minimize2 className="size-3.5" strokeWidth={1.75} /> : <Maximize2 className="size-3.5" strokeWidth={1.75} />}
-              </button>
-            </Tooltip>
-          </div>
-
-          <div className="flex flex-nowrap items-end justify-between gap-2">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
-              <input
-                ref={picker}
-                type="file"
-                multiple
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files) files.add(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-              <Tooltip content={t`添加附件（支持拖拽与粘贴截图）`} side="top">
-                <button
-                  type="button"
-                  disabled={shut}
-                  onClick={() => picker.current?.click()}
-                  aria-label={t`添加附件`}
-                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--ink-2)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)] disabled:opacity-45"
-                >
-                  <Plus className="size-4" strokeWidth={1.75} />
-                </button>
-              </Tooltip>
-              {lead}
-              <ModelNodePopover
-                tiers={usable}
-                nodes={nodes}
-                selectedTierId={tierId}
-                onTierChange={(tier) => choose({ tier })}
-                override={override}
-                onOverrideChange={choose}
-                now={stays ? now : undefined}
-                onOpenChange={opened}
-              />
-              <PermissionModePicker
-                value={mode}
-                actual={actual}
-                onChange={(next) => {
-                  choose({ permission: permission.same && next === permission.usual ? undefined : next });
-                  setWarned(false);
-                }}
-                runs={runs}
-                scope={permission.scope}
-                popoverSide="top"
-                onOpenChange={opened}
-              />
-              <SendHint />
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1.5">
-              {gauge?.(opened)}
-              {stop && (
-                <button type="button" aria-label={t`停止执行`} disabled={stop.settling} onClick={stop.onStop} className={round}>
-                  <Square className="size-3" strokeWidth={1.75} fill="currentColor" />
-                </button>
-              )}
-              {(!stop || written) && (
-                <button type="button" aria-label={sendLabel} disabled={shut || !files.ready || !written} onClick={() => onSend()} className={round}>
-                  <ArrowUp className="size-4" strokeWidth={1.75} />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {note}
-          {wrong && <div role="alert" className="text-[12px] text-[var(--danger-fg)]">{wrong}</div>}
-        </div>
-
-        <div data-composer-meta className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-[11px] text-[var(--ink-3)]">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-            {device && (
-              <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <Monitor className="size-3 shrink-0" strokeWidth={1.75} />
-                <span>{device}</span>
-              </span>
-            )}
-            <WorkdirPicker
-              cwd={cwd}
-              workDir={cwd === "." ? workDir : ""}
-              onCwdChange={(next, on) => choose({
-                cwd: next,
-                // The directory brings its device along, and takes it away again.
-                ...(!session && (on ? { node: on, cwdNode: on } : !next && override.node === choice.cwdNode && { node: "", cwdNode: "" })),
+          {files.items.length + chosen.length > 0 && (
+            <div className="hm-files is-draft" data-pending-attachments={files.items.length ? "" : undefined}>
+              {files.items.map((it) => {
+                const picture = it.previewUrl ?? (it.assetId && it.file.type.startsWith("image/") && it.file.type !== "image/svg+xml" ? api.assetInlineUrl(it.assetId) : "");
+                return (
+                  <span key={it.localId} className={"hm-file" + (it.error ? " is-bad" : "")}>
+                    {it.uploading ? <Spin /> : picture ? <img src={picture} alt={it.file.name} /> : <Icon name={it.file.type.startsWith("image/") ? "image" : "file"} className="xs" />}
+                    <span className="ell" title={it.file.name}>{it.file.name}</span>
+                    <span className="hm-sub">{it.error ?? (it.uploading ? t`上传中…` : formatBytes(it.file.size))}</span>
+                    <button type="button" aria-label={t`移除 ${it.file.name}`} onClick={() => files.remove([it])}><Icon name="x" className="xs" /></button>
+                  </span>
+                );
               })}
-              writeIntent={!!choice.inCopy}
-              onWriteIntentChange={(inCopy) => choose({ inCopy })}
-              nodeName={device}
-              settled={!!session}
-              inCopy={inCopy && choice.cwd === undefined}
-              popoverSide="top"
-              compact
-              onOpenChange={opened}
-            />
-          </div>
-          {foot && <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">{foot}</div>}
+              {chosen.map(([key, name, back]) => (
+                <span key={key} className="hm-file" data-chosen={key}><span className="ell">{name}</span>{back && <button type="button" aria-label={t`${name}，恢复原样`} onClick={() => choose(back)}><Icon name="x" className="xs" /></button>}</span>
+              ))}
+              {holding && <p role="status" className="hm-sub">{holding}</p>}
+            </div>
+          )}
         </div>
+        <div ref={box} className={"composer" + (phone ? " companion-composer" : "") + (over ? " is-drag" : "") + (tall ? " is-tall" : "")} data-compact={phone ? "auto" : "off"} data-expanded={expanded || undefined} data-perm={perm} data-has={!!text.trim()} data-bypass={mode === "bypass" || undefined} style={{ position: "relative" }}>
+          {phone && <span className="composer-surface" aria-hidden="true" />}
+          <div className="composer-editor-wrap">
+            <textarea ref={editor} rows={1} className="composer-editor" style={{ height }} value={text} disabled={shut} placeholder={over ? t`松开就加进来，单个不超过 32 MB` : placeholder} spellCheck={false} enterKeyHint={phone ? "enter" : "send"} data-empty={!text.trim()}
+              onChange={(e) => setText(e.target.value)} onPaste={files.onPaste} onKeyDown={sendOnEnter(() => onSend())} onFocus={() => setFocused(true)} onBlur={() => window.setTimeout(() => setFocused(document.activeElement === editor.current), 90)} />
+            {talk && !phone && <button type="button" className="ibtn sm hm-tall" aria-label={tall ? t`收起输入框高度` : t`展开输入框高度`} title={tall ? t`收起输入框高度` : t`展开输入框高度`} onClick={() => setTall(!tall)}><Icon name={tall ? "down" : "up"} className="xs" /></button>}
+          </div>
+          <div className="cbar" data-mobile={phone || undefined}>
+            <div className="l">
+              <input ref={picker} type="file" multiple hidden onChange={(e) => {
+                if (e.target.files) files.add(e.target.files);
+                e.target.value = "";
+              }} />
+              {phone
+                ? <button type="button" className="chip icon" data-composer-add="" aria-haspopup="menu" aria-expanded={menu.open && menu.kind === "opts"} aria-label={t`附件、引用和其他选项`} title={t`附件、引用和其他选项`} onClick={press("opts")}><Icon name="plus" /></button>
+                : (
+                  <>
+                    <button type="button" className="chip icon" aria-label={t`添加附件`} title={t`添加附件（支持拖拽与粘贴截图）`} disabled={shut} onClick={() => picker.current?.click()}><Icon name="plus" /></button>
+                    <button type="button" className="chip icon mention-toggle" aria-haspopup="menu" aria-expanded={menu.open && menu.kind === "cite"} aria-label={t`引用`} title={t`引用一条回答`} onClick={press("cite")}><Icon name="at" /></button>
+                    {permChip}
+                    {chip("proj", <Icon name="folder" />, t`项目`, project, { title: inCopy ? t`改在 ${cwd} 的副本里，还没放回去` : cwd || (talk?.workDir ? t`当前工作目录: ${talk.workDir}` : t`选它在哪个目录里做`), "data-workdir-trigger": "" })}
+                    {home && chip("dest", <Icon name="branch" />, t`归到哪件`, dest, { "data-auto-route-toggle": "" })}
+                  </>
+                )}
+            </div>
+            <div className="r">
+              {phone ? permChip : (
+                <>
+                  {chip("exec", <span className="amark">{override.harness || now ? <Logo of={effectiveHarness} /> : <Icon name="sparkles" />}</span>, t`执行器`, doer, { cls: "prof", "data-model-node-trigger": "", title: t`设备：${effectiveNode} · 执行器：${harnessDisplayName(effectiveHarness)}` })}
+                  <button type="button" className="chip model" aria-haspopup="menu" aria-expanded={menu.open && (menu.kind === "tier" || menu.kind === "model")} data-tier-trigger onClick={press("tier")}
+                    aria-label={now ? t`模型 ${effectiveModel || defaultModel}，思考 ${effortShort(effectiveEffort)}` : t`档位：${activeTier?.name ?? ""}，模型 ${effectiveModel || defaultModel}，思考 ${effortShort(effectiveEffort)}`} title={t`档位、模型和思考强度`}>
+                    <span className="mn">{model}</span>
+                    {effectiveEffort && <span className="ef" data-tier={shade(effectiveEffort)}><span className="ef-dot" /><span className="ef-txt">{effortShort(effectiveEffort)}</span></span>}
+                    <Icon name="down" className="xs" />
+                  </button>
+                </>
+              )}
+              {send}
+            </div>
+          </div>
+        </div>
+        {wrong && <p role="alert" className="hm-note hm-bad">{wrong}</p>}
       </div>
+      {sheet()}
     </div>
   );
+
+  /** 一次只开一张，下一层换成另一张。 */
+  function sheet() {
+    const { kind, open } = menu;
+    const frame = { open, onClose: close, anchor };
+    // 点开的对话里没有「自动」可以选回去，要一个能都放开的。
+    const again = session && (isOverridden || !!choice.tier) && <><Line /><Item icon="undo" name={t`重置`} sub={t`接着用这条对话现在的`} onPick={() => pick({ tier: "", ...EMPTY_OVERRIDE })} /></>;
+    if (kind === "perm")
+      return (
+        <Menu key={kind} {...frame} title={t`权限`} wide>
+          <div data-perm-popover>
+            {c.mode === "plan" && <Note><span data-perm-plan>{t`这条对话现在只读，不改文件。选一档之后才会动手。`}</span></Note>}
+            {/* Antigravity 的那几句写在各档自己下面。 */}
+            {runs.harness !== "agy" && runs.limits.map((why) => <Note key={why}><span className="hm-warn">{why}</span></Note>)}
+            {permissionTiers.map((tier) => {
+              const does = tierNote(matrix, tier.id);
+              return <Item key={tier.id} data-perm-option={tier.id} icon={tones[tier.id][2] as IconName} name={tier.name} on={tier.id === c.mode || (!c.mode && !talk && tier.id === mode)} tone={tier.id === "bypass" ? "danger" : undefined}
+                sub={<span className={does?.degraded ? "hm-warn" : undefined}>{does?.note || tier.text}</span>} onPick={() => (tier.id === "bypass" && mode !== "bypass" ? go("full") : takeMode(tier.id))} />;
+            })}
+            <Note foot>{permission.scope}{runs.harness && ` · ${matrix?.label || harnessDisplayName(runs.harness)}`}</Note>
+          </div>
+        </Menu>
+      );
+    if (kind === "full")
+      return (
+        <Menu key={kind} {...frame} title={t`完全放开`} wide>
+          <div data-bypass-banner>
+            <Note>{permission.once
+              ? t`只管接下来这一句。做的时候改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。`
+              : t`这条对话改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。`}</Note>
+            <Item icon="bolt" tone="danger" name={permission.once ? t`就这一句完全放开` : t`这条对话完全放开`} onPick={() => takeMode("bypass")} />
+            <Item icon={tones[mode][2]} data-first name={t`还是用${tierName(mode)}`} onPick={close} />
+          </div>
+        </Menu>
+      );
+    if (kind === "proj")
+      return <Project key={kind} frame={frame} cwd={cwd} device={talk?.node || override.node} settled={!!session} workDir={cwd ? "" : talk?.workDir} copied={inCopy} inCopy={!!choice.inCopy} onCopy={(inCopy) => choose({ inCopy })} onPick={(dir, on) => pick(session ? { cwd: dir === cwd && choice.cwd === undefined ? undefined : dir } : {
+        cwd: dir,
+        // 目录带着它的设备，去掉目录时一起去掉。
+        ...(on ? { node: on, cwdNode: on } : !dir && override.node === choice.cwdNode && { node: "", cwdNode: "" }),
+      })} />;
+    if (kind === "dest" && home)
+      return (
+        <Menu key={kind} {...frame} title={t`归到哪件`}>
+          {home.judges ? <Item icon="sparkles" name={t`自动归类`} sub={t`接着哪件，还是新开，由 Alex 判断`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />
+            : home.goesOn && <Item icon="sparkles" name={t`接着《${home.goesOn.title}》`} sub={home.only ? t`你在这件事里最后说的是这条` : t`你一天内最后说的是这条`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />}
+          {quote && <Item icon="reply" name={t`接着《${quote.thread.title}》`} sub={t`引用的那句在这条里`} on={!into && !choice.direct} onPick={() => pick({ into: undefined, direct: false })} />}
+          <Item icon="plus" name={t`新开一件`} on={!into && (!!choice.direct || (!home.judges && !home.goesOn && !quote))} onPick={() => pick({ into: undefined, direct: true })} />
+          {home.recent.length > 0 && <Line />}
+          {home.recent.map((r) => <Item key={r.id} icon={faceOf(r.id)} name={t`接着《${r.title}》`} on={choice.into?.id === r.id} onPick={() => pick({ into: { id: r.id, title: r.title }, direct: false })} />)}
+        </Menu>
+      );
+    if (kind === "exec")
+      return (
+        <Menu key={kind} {...frame} title={t`谁来做`}>
+          {now && <Note>{t`换了以后，前面的要点和附件会带过去`}</Note>}
+          <div role="group" aria-label={t`谁来做`}>
+            {!now && <Item icon="sparkles" name={t`自动`} sub={t`按档位里排好的顺序`} on={!override.harness} onPick={() => pick({ harness: "", model: "", effort: "" })} />}
+            {harnesses.map((h) => <Item key={h} icon={<Logo of={h} />} name={harnessDisplayName(h)} on={(override.harness || now?.harness) === h} onPick={() => pick({ harness: unless(h, now?.harness), model: "", effort: "" })} />)}
+          </div>
+          <Head>{t`在哪台设备上`}</Head>
+          <div role="group" aria-label={t`在哪台设备上`}>
+            {!now?.node && <Item icon="sparkles" name={t`自动`} on={!override.node} onPick={() => pick({ node: "" })} />}
+            {now?.node && !onlineNodes.some((n) => n.Name === now.node) && <Item icon="monitor" name={now.node} on={!override.node} onPick={() => pick({ node: "" })} />}
+            {onlineNodes.map((n) => <Item key={n.ID} icon="monitor" name={n.Name} on={(override.node || now?.node) === n.Name} onPick={() => pick({ node: unless(n.Name, now?.node) })} />)}
+          </div>
+          {again}
+        </Menu>
+      );
+    if (kind === "tier")
+      return (
+        <Menu key={kind} {...frame} title={t`档位`}>
+          <div role="group" aria-label={t`档位`}>
+            {usable.map((tier) => <Item key={tier.id} icon="target" name={tier.is_default ? t`${tier.name} · 默认` : tier.name} sub={tier.description} on={!now && tier.id === activeTier?.id} onPick={() => pick({ tier: tier.id, harness: "", node: "", model: "", effort: "" })} />)}
+          </div>
+          <Line />
+          <Item icon="suites" name={t`模型`} value={effectiveModel && effectiveModel !== "default" ? effectiveModel : t`默认 (${defaultModel})`} onPick={() => go("model")} />
+          <Head>{t`思考强度`}</Head>
+          <div role="group" aria-label={t`思考强度`}>
+            <Item icon="sparkles" name={t`默认`} on={now ? !effectiveEffort : !override.effort} onPick={() => pick({ effort: now ? unless("default", usually("effort")) : "" })} />
+            {efforts.map((e) => <Item key={e} icon={<span className="ef" data-tier={shade(e)}><span className="ef-dot" /></span>} name={effortShort(e)} on={(now ? effectiveEffort : override.effort) === e} onPick={() => pick({ effort: unless(e, usually("effort")) })} />)}
+          </div>
+          {again}
+        </Menu>
+      );
+    if (kind === "model")
+      return <Model key={kind} frame={frame} models={catalog?.models ?? []} refused={runner?.Capabilities?.refused_models ?? []} usual={defaultModel} value={!now ? override.model : effectiveModel === "default" ? "" : effectiveModel}
+        onPick={(to) => pick({ model: now ? unless(to || "default", usually("model")) : to, effort: effortsForSelection(catalog, to).includes(override.effort) ? override.effort : "" })} />;
+    if (kind === "cite")
+      return (
+        <Menu key={kind} {...frame} title={t`引用`} wide>
+          {citable.map(({ at, ...it }) => <Item key={it.id} icon={faceOf(it.thread.id)} name={it.text} sub={`${it.who} · ${ago(at)}`} onPick={() => pick({ quote: it })} />)}
+          {!citable.length && <Note>{t`还没有能引用的`}</Note>}
+        </Menu>
+      );
+    return (
+      <Menu key={kind} {...frame} title={t`附件、引用和其他选项`} bare>
+        <Item icon="file" name={t`添加附件`} onPick={() => {
+          close();
+          picker.current?.click();
+        }} />
+        <Item icon="at" name={t`引用一条回答`} onPick={() => go("cite")} />
+        <Line />
+        <Item icon="folder" name={t`项目`} value={project} onPick={() => go("proj")} />
+        {home && <Item icon="branch" name={t`归到哪件`} value={dest} onPick={() => go("dest")} />}
+        <Item icon="monitor" name={t`执行器和设备`} value={doer} onPick={() => go("exec")} />
+        <Item icon="target" name={t`档位`} value={[activeTier?.name, override.effort && effortShort(override.effort)].filter(Boolean).join(" ")} onPick={() => go("tier")} />
+        <Item icon="suites" name={t`模型`} value={now ? model : override.model || t`默认`} onPick={() => go("model")} />
+        <Item icon={tones[mode][2] as IconName} name={t`权限`} value={nameInEffect(mode, actual)} onPick={() => go("perm")} />
+      </Menu>
+    );
+  }
+}
+
+type Frame = Pick<Parameters<typeof Menu>[0], "open" | "onClose" | "anchor">;
+
+/** 能搜，也能直接写。回车就用写着的。 */
+function Seek({ value, onChange, label, placeholder, onEnter }: { value: string; onChange: (v: string) => void; label: string; placeholder: string; onEnter: () => void }) {
+  return (
+    <div className="input-wrap hm-seek">
+      <Icon name="search" className="xs" />
+      <input value={value} aria-label={label} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => {
+        if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        onEnter();
+      }} />
+      {value && <button type="button" className="ibtn sm" aria-label={t`清除搜索`} onClick={() => onChange("")}><Icon name="x" className="xs" /></button>}
+    </div>
+  );
+}
+
+/** 在哪个目录里做。能选用过的和已知的仓库，也能写一个。 */
+function Project({ frame, cwd, device, settled, workDir, copied, inCopy, onCopy, onPick }: {
+  frame: Frame;
+  cwd: string;
+  device: string;
+  /** 已经在一台设备上做着的，只列那台上的。 */
+  settled: boolean;
+  /** 没绑目录的对话，文件放在哪。 */
+  workDir?: string;
+  /** 这条对话正改在它的副本里。 */
+  copied: boolean;
+  inCopy: boolean;
+  onCopy: (on: boolean) => void;
+  onPick: (dir: string, device?: string) => void;
+}) {
+  const [typed, setTyped] = useState(cwd);
+  const { dirs, found, isPicked, several } = useDirs({ open: frame.open, cwd, path: cwd, settled, nodeName: device, typed });
+  const groups = [["used", t`最近用过`, 5], ["known", t`已知仓库`, 40]] as const;
+  return (
+    <Menu {...frame} title={t`项目`} role="dialog" wide>
+      <div data-workdir-popover>
+        <Note>{workDir ? <span data-work-dir>{t`这条对话的文件放在：`}<span className="hm-path">{workDir}</span></span> : t`不绑定也可直接对话、查状态或做摘要。`}</Note>
+        <Seek value={typed} onChange={setTyped} label={t`自定义 Workdir 路径`} placeholder={t`输入绝对或 ~/ 路径，回车确认…`} onEnter={() => onPick(typed.trim())} />
+        <Item icon="x" name={t`不绑定目录`} on={!cwd} onPick={() => onPick("")} />
+        {cwd && !dirs.some(isPicked) && <Item icon="folder" name={lastOf(cwd)} sub={cwd} on onPick={frame.onClose} />}
+        {groups.map(([from, name, most]) => {
+          const list = found.filter((d) => d.from === from).slice(0, most);
+          return list.length > 0 && (
+            <div key={from} role="radiogroup" aria-label={name}>
+              <Head>{name}</Head>
+              {list.map((d) => <Item key={d.device + d.dir} icon="folder" name={lastOf(d.dir)} title={d.dir} sub={several && d.device ? `${d.device} · ${d.dir}` : d.dir} on={isPicked(d)} onPick={() => onPick(d.dir, d.device)} />)}
+            </div>
+          );
+        })}
+        <Line />
+        <Item icon="copy" role="checkbox" disabled={copied} name={copied ? t`这条对话已经在副本里改，放回去或丢掉以后才回到这个目录` : t`在副本里改，看过再放回这个目录`} on={inCopy || copied} onPick={() => onCopy(!inCopy)} />
+      </div>
+    </Menu>
+  );
+}
+
+/** 一个执行器的模型：能搜，能填目录里没有的。上次被账号拒绝的排在最后，照样能再选。 */
+function Model({ frame, models, refused, usual, value, onPick }: { frame: Frame; models: { id: string; label: string; is_default?: boolean }[]; refused: string[]; usual: string; value: string; onPick: (model: string) => void }) {
+  const [search, setSearch] = useState("");
+  const typed = search.trim();
+  const shown = models.filter((m) => `${m.id} ${m.label}`.toLowerCase().includes(typed.toLowerCase())).sort((a, b) => Number(refused.includes(a.id)) - Number(refused.includes(b.id)));
+  const own = [value, typed].filter((id, i, all) => id && all.indexOf(id) === i && !models.some((m) => m.id === id));
+  const failed = (id: string) => refused.includes(id) && t`上次用不了`;
+  return (
+    <Menu {...frame} title={t`模型`} role="dialog" wide>
+      <div data-model-picker>
+        <Seek value={search} onChange={setSearch} label={t`搜索模型`} placeholder={t`搜索模型或输入自定义 ID…`} onEnter={() => (typed || value) && onPick(shown.length === 1 ? shown[0]!.id : typed || value)} />
+        <div role="radiogroup" aria-label={t`模型`}>
+          <Item icon="target" name={t`默认 (${usual})`} sub={failed("") || t`由档位里排好的顺序决定`} on={!value} onPick={() => onPick("")} />
+          {own.map((id) => <Item key={id} icon="edit" name={value === id ? id : t`使用自定义: ${id}`} sub={failed(id)} on={value === id} onPick={() => onPick(id)} />)}
+          {shown.map((m) => <Item key={m.id} icon="suites" name={m.id} sub={failed(m.id) || (m.is_default ? t`默认` : undefined)} on={value === m.id} onPick={() => onPick(m.id)} />)}
+        </div>
+      </div>
+    </Menu>
+  );
+}
+
+/** 话里像是点了另一个执行器的名，但没把握：没有换，换不换由本人点。 */
+function Offered({ offer, onTake, onDrop }: { offer: Offer; onTake: () => void; onDrop: () => void }) {
+  const name = harnessDisplayName(offer.harness);
+  return (
+    <div data-offered-executor className="companion-quote-bar">
+      <span className="companion-quote-bar-copy"><span>{t`刚才那句没有换执行器。是想让 ${name} 来做吗？`}</span></span>
+      <button type="button" className="btn xs" onClick={onTake}>{t`改用 ${name}`}</button>
+      <button type="button" className="ibtn sm" aria-label={t`不用换`} title={t`不用换`} onClick={onDrop}><Icon name="x" className="xs" /></button>
+    </div>
+  );
+}
+
+function ago(at: string) {
+  const min = Math.floor((Date.now() - Date.parse(at)) / 60_000);
+  return min < 1 ? t`刚刚` : min < 60 ? t`${min} 分钟前` : min < 1440 ? t`${Math.floor(min / 60)} 小时前` : t`${Math.floor(min / 1440)} 天前`;
+}
+
+/** 手机上收成一行、又摊开，慢慢长高。 */
+function useTurn(expanded: boolean) {
+  const box = useRef<HTMLDivElement>(null);
+  const was = useRef({ expanded, height: 0 });
+  useLayoutEffect(() => {
+    const el = box.current!, height = el.offsetHeight;
+    if (was.current.expanded !== expanded && was.current.height && !reducedMotion())
+      el.animate([{ height: `${was.current.height}px` }, { height: `${height}px` }], { duration: 220, easing: "cubic-bezier(.22,1,.36,1)" });
+    was.current = { expanded, height };
+  });
+  return box;
+}
+
+/** 写几行就长几行，到头了在里面滚，上限由样式定。量的时候外面那一层先定住，不让上面的对话跟着动。 */
+function useTall(editor: { current: HTMLTextAreaElement | null }, text: string, expanded: boolean) {
+  const [tall, setTall] = useState<number>();
+  useLayoutEffect(() => {
+    const el = editor.current!, wrap = el.parentElement!;
+    const measure = () => {
+      wrap.style.height = `${wrap.offsetHeight}px`;
+      const was = el.style.height;
+      el.style.height = "0px";
+      const height = el.scrollHeight;
+      el.style.height = was;
+      wrap.style.height = "";
+      setTall(height);
+    };
+    measure();
+    let width = el.clientWidth;
+    const seen = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      measure();
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [editor, text, expanded]);
+  return tall;
+}
+
+/** 手机键盘出来的时候：上面那一条先收着，输入框贴着键盘。 */
+function useKeyboard(on: boolean) {
+  useEffect(() => {
+    const look = document.querySelector<HTMLElement>(".look");
+    if (!on || !look) return;
+    const view = window.visualViewport;
+    const fit = () => look.style.setProperty("--hm-kb", view && window.innerHeight - view.height > 120 ? `${window.innerHeight - view.height}px` : "0px");
+    look.dataset.kbOpen = "true";
+    fit();
+    view?.addEventListener("resize", fit);
+    return () => {
+      delete look.dataset.kbOpen;
+      look.style.removeProperty("--hm-kb");
+      view?.removeEventListener("resize", fit);
+    };
+  }, [on]);
 }

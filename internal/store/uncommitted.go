@@ -58,8 +58,9 @@ const (
 // Fate is what became of files that are not left in the checkout: "restored",
 // "committed", or "checked" if that was after they passed.
 type Fate struct {
-	How  string `json:"how"`
-	Text string `json:"text"` // the same for the owner
+	How   string `json:"how"`
+	Text  string `json:"text"`            // the same for the owner
+	Aside bool   `json:"aside,omitempty"` // Alex committed them all for something else, and has said so there
 }
 
 // Blind is why a device cannot tell what lies in a checkout. Until it can, nothing is

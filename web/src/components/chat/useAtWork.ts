@@ -1,0 +1,39 @@
+import { t } from "@lingui/core/macro";
+import { useEffect, useState } from "react";
+import type { ToolRunSummary } from "@/api/client";
+import { stepNow } from "@/components/home/Steps";
+import { formatTurnDuration, sanitizeDisplayText } from "./chatUtils";
+import { isRunningStatus } from "./LiveExecutionTimeline";
+
+/** 这么久没有动静就写明在等什么。模型没有应答和正在想，页面上看不出分别。 */
+const QUIET = 15_000;
+
+interface Turn {
+  since?: string;
+  steps: ToolRunSummary[];
+  answer: string;
+  activity: { kind: string; note: string; heard: number };
+}
+
+/** 现在在做什么，从本人说完那句起多久了，每秒算一次。 */
+export function useAtWork({ since, steps, answer, activity }: Turn) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const running = steps.filter((s) => isRunningStatus(s.status));
+  // 只剩后台的命令在跑，它那一步也还没完，写的是在等它。
+  const tool = activity.kind !== "background" && stepNow(steps);
+  const asked = since ? Date.parse(since) : 0;
+  const quiet = now - Math.max(asked, activity.heard);
+  const still = !tool && activity.kind !== "background" && quiet >= QUIET;
+  const silence = formatTurnDuration(quiet);
+  const thinks = activity.kind === "thinking" || running.length > 0;
+  const doing = tool ||
+    (activity.note && activity.kind !== "thinking" ? sanitizeDisplayText(activity.note)
+    : still ? (answer ? t`在等模型接着写，${silence} 没有动静` : thinks ? t`还在想，${silence} 没有新内容` : t`在等模型回应，${silence} 没有动静`)
+    : answer && activity.kind !== "thinking" ? t`正在写` : t`思考中`);
+  const took = asked && !(still && activity.heard < asked) ? formatTurnDuration(now - asked) : ""; // one of two equal numbers is enough
+  return { doing, took, still };
+}

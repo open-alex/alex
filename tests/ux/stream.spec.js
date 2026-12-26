@@ -1,6 +1,7 @@
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
+import { talk } from "./sidebar.js";
 
 const group = (page) => page.locator("[data-trace-disclosure]");
 const start = async (page, script = "STREAM") => {
@@ -13,12 +14,12 @@ const order = async (page) => {
   const timeline = page.locator(
     "[data-turn-progress], [data-trace-disclosure], [data-turn-answer]",
   );
-  await expect(timeline).toHaveCount(5);
+  // 说的话在一个气泡里按先后排，步骤收在它下面。
+  await expect(timeline).toHaveCount(4);
   await expect(timeline.nth(0)).toHaveText("我先检查项目目录。");
-  await expect(timeline.nth(1)).toContainText("执行了 2 条命令");
-  await expect(timeline.nth(2)).toHaveText("目录已核对。接下来跑测试。");
-  await expect(timeline.nth(3)).toContainText("执行了 1 条命令");
-  await expect(timeline.nth(4)).toHaveText("检查完成，可以继续。");
+  await expect(timeline.nth(1)).toHaveText("目录已核对。接下来跑测试。");
+  await expect(timeline.nth(2)).toHaveText("检查完成，可以继续。");
+  await expect(timeline.nth(3)).toContainText("过程 3 步");
   await expect(
     page.getByText("检查完成，可以继续。", { exact: true }),
   ).toHaveCount(1);
@@ -31,14 +32,13 @@ for (const mobile of [false, true]) {
       await start(page);
       await expect(page.getByText("我先检查", { exact: true })).toBeVisible();
       await expect(
-        page.getByRole("button", { name: "中断执行" }),
+        page.getByRole("button", { name: "停止执行" }),
       ).toBeVisible();
       await capture(page, "first-delta");
       const first = group(page).first();
       const toggle = first.locator("button[aria-expanded]").first();
-      await expect(toggle).toContainText("正在执行");
-      await expect(toggle).toHaveAttribute("aria-expanded", "false");
-      await toggle.click();
+      await expect(toggle).toContainText("正在运行");
+      await expect(toggle, "正在做的时候最近几步直接看得到").toHaveAttribute("aria-expanded", "true");
       const cmd = first.locator("[data-trace-cmd]").first();
       await cmd.click();
       await expect(first.locator("[data-shell-card]")).toContainText(
@@ -51,6 +51,9 @@ for (const mobile of [false, true]) {
         page.getByText("目录已核对。接下来跑测试。", { exact: true }),
       ).toBeVisible();
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      // 手机上点一下气泡才出来。
+      await expect(page.getByRole("button", { name: "停止执行" })).toHaveCount(0);
+      if (mobile) await page.getByText("检查完成，可以继续。", { exact: true }).click();
       await expect(
         page.getByRole("button", { name: "复制回复内容" }),
       ).toHaveCount(1);
@@ -59,13 +62,16 @@ for (const mobile of [false, true]) {
       await page.reload();
       await order(page);
       await toggle.click();
-      await expect(first.locator("[data-trace-cmd]")).toHaveCount(2);
+      await expect(first.locator("[data-trace-cmd]")).toHaveCount(3);
+      // 摊开来看得出哪几步是接着哪句做的。
+      const steps = (await first.innerText()).replace(/\s+/g, " ");
+      const at = ["我先检查项目目录。", "已运行", "目录已核对。接下来跑测试。", "检查完成，可以继续。"].map((words) => steps.indexOf(words));
+      expect(at.slice(0, 3)).toEqual(at.slice(0, 3).toSorted((a, b) => a - b));
+      expect(at[0]).toBeGreaterThanOrEqual(0);
+      expect(at[3], "最后的回答不在过程里再写一遍").toBe(-1);
       await cmd.click();
       await expect(first.locator("[data-shell-card]")).toContainText(
         "工作区干净",
-      );
-      await expect(group(page).last().locator("[data-trace-cmd]")).toHaveCount(
-        0,
       );
       await expect(page.locator("main")).toHaveJSProperty("scrollLeft", 0);
       expect(
@@ -104,8 +110,9 @@ test("增量不依赖反复查询详情，运行中刷新继续输出，其他�
   }
   await page.reload();
   const toggle = group(page).first().locator("button[aria-expanded]").first();
-  await expect(toggle).toContainText("正在执行");
+  await expect(toggle).toContainText("正在运行");
   await toggle.click();
+  await toggle.click(); // 他自己摊开的，做完也留着
   const other = await request.post("/api/v1/chat/send", {
     data: { prompt: "其他对话", harness: "fake" },
   });
@@ -122,7 +129,7 @@ test("增量不依赖反复查询详情，运行中刷新继续输出，其他�
     "检查完成，可以继续。",
   );
   await expect(page.locator("[data-turn-progress]")).toHaveCount(2);
-  await expect(page.locator("[data-trace-cmd]")).toHaveCount(2);
+  await expect(page.locator("[data-trace-cmd]")).toHaveCount(3);
 });
 
 for (const inside of [false, true])
@@ -130,17 +137,17 @@ test("流式会话切换不会串内容，中断后保留已完成的文字和�
   page,
 }) => {
   await start(page, "STREAM:HOLD"); // however long the two pages take to load
-  await expect(group(page).first()).toContainText("正在执行");
+  await expect(group(page).first()).toContainText("正在运行");
   const url = page.url();
   if (inside) await page.getByRole("button", { name: "新建对话", exact: true }).click();
   else await page.goto("/c");
   await expect(page).toHaveURL("/c");
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
   await expect(page.locator("[data-turn-progress]")).toHaveCount(0);
-  if (inside) await page.getByRole("link", { name: /请检查项目/ }).click();
+  if (inside) await talk(page, /请检查项目/).click();
   else await page.goto(url);
-  await page.getByRole("button", { name: "中断执行" }).click();
-  await expect(page.getByRole("button", { name: "中断执行" })).toBeHidden();
+  await page.getByRole("button", { name: "停止执行" }).click();
+  await expect(page.getByRole("button", { name: "停止执行" })).toBeHidden();
   await expect(group(page).first()).toContainText(/失败|已中断/);
   await page.reload();
   await expect(page.locator("[data-turn-progress]")).toHaveText(
@@ -153,8 +160,8 @@ test("流式会话切换不会串内容，中断后保留已完成的文字和�
 // Later turns on the same session must not pull them below newer messages.
 test("中断的一轮留在原位，之后的继续按时间往下排", async ({ page }) => {
   await start(page);
-  await expect(group(page).first()).toContainText("正在执行");
-  await page.getByRole("button", { name: "中断执行" }).click();
+  await expect(group(page).first()).toContainText("正在运行");
+  await page.getByRole("button", { name: "停止执行" }).click();
   const notice = page.locator("[data-system-notice]");
   await expect(notice).toHaveCount(1);
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
@@ -212,7 +219,7 @@ test("先读到已保存的回答、后收到结束事件时同一段只显示�
     };
   });
   await start(page);
-  await expect(group(page).first()).toContainText("正在执行");
+  await expect(group(page).first()).toContainText("正在运行");
   await expect(page.locator("[data-live-activity]")).toHaveCount(1);
   const answers = page.locator("[data-turn-answer]");
   await expect(page.getByRole("button", { name: "复制回复内容" })).toHaveCount(
@@ -267,7 +274,7 @@ test("进入对话时第一个慢快照不能盖过随后到达的结束回执",
     });
     expect(done.ok()).toBeTruthy();
     await page.waitForFunction(() => window.sseDone === true);
-    await expect(page.locator('aside a[href="/c/' + tid + '"]')).toHaveCount(1);
+    await expect(page.locator('[data-thread="' + tid + '"]')).toHaveCount(1);
     await page.waitForTimeout(450);
   } finally {
     release();

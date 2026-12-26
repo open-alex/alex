@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Activity, ListChecks, Plus } from "lucide-react";
 import { Link } from "wouter";
 import { NewMission } from "@/components/MissionActions";
+import { PageHead } from "@/components/shell/PageHead";
 import { Button } from "@/components/affect/button-clean";
 import { useMissionPages } from "@/lib/useMissionPages";
 import "./workspace.css";
@@ -20,18 +21,15 @@ export function WorkHeader({
   const { total } = useMissionPages();
   return (
     <>
-      <div className="ws-title">
-        <h1>{t`事项`}</h1>
-        <div className="flex items-center gap-2">
-          {children}
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<Plus size={15} />}
-            onClick={() => setCreate(true)}
-          >{t`新建事项`}</Button>
-        </div>
-      </div>
+      <PageHead path="/progress">
+        {children}
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={<Plus size={15} />}
+          onClick={() => setCreate(true)}
+        >{t`新建事项`}</Button>
+      </PageHead>
       <nav aria-label={t`事项视图`} className="ws-views">
         <Link
           href="/progress"

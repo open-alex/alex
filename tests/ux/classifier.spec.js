@@ -1,6 +1,6 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
-import { anew, answers, count, enter, mine } from "./home.js";
+import { anew, answers, count, enter, goesTo, mine } from "./home.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const box = (page) => page.locator("main textarea:visible");
@@ -31,8 +31,7 @@ for (const width of [390, 1440]) {
     const row = page.locator('[data-tier-row="classifier"]');
     const sheet = page.getByRole("complementary", { name: "分类器" });
     await page.goto("/");
-    if (width === 390) await button(page, "更多页面").click();
-    await page.getByRole("link", { name: "模型", exact: false }).first().click();
+    await visit(page, "模型");
     await expect(row).toContainText("未开启");
     await row.click();
     await expect(sheet.getByText("还没有候选。")).toBeVisible();
@@ -66,7 +65,7 @@ for (const width of [390, 1440]) {
     await capture(page, "after-reload");
     await page.keyboard.press("Escape");
     await page.goto("/");
-    await expect(page.locator("[data-auto-route-toggle]")).toHaveText("自动接上");
+    await goesTo(page, "自动归类");
     await expect(page.locator("main")).not.toContainText(/my-local-model|缓存/);
   });
 }
@@ -145,7 +144,7 @@ for (const entry of ["local", "domain"]) {
       service = await decider({ "停一下": ["stop", "整理值班手册"] });
       await useDecider(request, service);
       await hand(page, "整理值班手册 [FAKE:SLOW]");
-      await expect(button(page, "中断执行")).toBeVisible();
+      await expect(button(page, "停止执行")).toBeVisible();
       const work = page.url();
       await say(page, "停一下");
       const told = answers(page, "停的是「整理值班手册");
@@ -155,10 +154,10 @@ for (const entry of ["local", "domain"]) {
       await expect(count(page, "owner")).toHaveCount(0); // 没有事在等他，也没有在做的
       await expect(count(page, "doing")).toHaveCount(0);
       await expect(page.locator("main")).not.toContainText(/test-model|缓存|工具审批|Trigger/);
-      await expect(page.locator("[data-auto-route-toggle]")).toHaveText("自动接上");
+      await expect(page.locator("[data-auto-route-toggle]")).toHaveText("自动归类");
       await capture(page, "stopped");
       await page.goto(work);
-      await expect(button(page, "中断执行")).toHaveCount(0);
+      await expect(button(page, "停止执行")).toHaveCount(0);
       await expect(page.locator("main").getByText("停一下", { exact: true })).toBeVisible();
     });
 
@@ -188,7 +187,7 @@ for (const entry of ["local", "domain"]) {
       service = await decider({ "停一下": ["stop"] });
       await useDecider(request, service);
       await hand(page, "整理值班手册 [FAKE:SLOW]");
-      await expect(button(page, "中断执行")).toBeVisible();
+      await expect(button(page, "停止执行")).toBeVisible();
       const type = async (words) => {
         await expect(box(page), "上一句还没送到时，框里还是它，回车不会再发").toHaveValue("");
         await box(page).fill(words);
@@ -197,9 +196,9 @@ for (const entry of ["local", "domain"]) {
       };
       await type("再加一节交接");
       await expect(page.locator("main").getByText("再加一节交接", { exact: true })).toBeVisible();
-      await expect(button(page, "中断执行")).toBeVisible();
+      await expect(button(page, "停止执行")).toBeVisible();
       await type("停一下");
-      await expect(button(page, "中断执行")).toHaveCount(0);
+      await expect(button(page, "停止执行")).toHaveCount(0);
       await expect(page.locator("main").getByText("停一下", { exact: true })).toBeVisible();
       await capture(page, "stopped-by-word");
       expect(service.halts.map((one) => one.said)).toEqual(["再加一节交接", "停一下"]);
@@ -254,7 +253,7 @@ for (const entry of ["local", "domain"]) {
       await hand(page, "核对发布清单，" + lead + "最后把青瓦台阶那张图换掉");
       await expect(page.getByText(/ack: 核对发布清单/)).toBeVisible();
       const right = page.url();
-      for (let i = 1; i <= 12; i++) expect((await request.post("/api/v1/chat/send", { data: { prompt: `第 ${i} 件小事，${lead}没有别的了` } })).ok()).toBeTruthy();
+      for (let i = 1; i <= 20; i++) expect((await request.post("/api/v1/chat/send", { data: { prompt: `第 ${i} 件小事，${lead}没有别的了` } })).ok()).toBeTruthy();
       await hand(page, "整理值班手册", anew);
       await expect(reply(page, "整理值班手册")).toBeVisible();
       await useDecider(request, service);
@@ -281,7 +280,7 @@ for (const entry of ["local", "domain"]) {
       await expect(others).toHaveCount(0);
       await capture(page, "found-older");
       await find.fill("对照原稿");
-      await expect(others).toHaveCount(12);
+      await expect(others).toHaveCount(20);
       const lines = await others.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
       expect(Math.min(...lines)).toBeGreaterThanOrEqual(line);
       await expect(target).not.toBeInViewport();

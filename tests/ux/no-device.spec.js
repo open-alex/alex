@@ -138,7 +138,7 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
       await expect(going(page)).toBeInViewport({ ratio: 1 });
       await expect(box(page)).toHaveValue("");
       await page.waitForTimeout(4000);
-      await expect(going(page)).toContainText("laptop 刚断开，先等它连回来，最多 30 秒「再补一页目录」");
+      await expect(going(page)).toContainText(/再补一页目录\s*laptop 刚断开，先等它连回来，最多 30 秒/);
       await expect(button(page, "再发一次")).toHaveCount(0);
       await capture(page, "waits-for-laptop-" + width);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -146,7 +146,7 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
 
       for (let i = 0; i < 2; i++) { // 第二次刷新时，页面正问着它送到没有
         await listening(page, "/c/" + first.thread_id);
-        await expect(going(page)).toContainText("laptop 刚断开，先等它连回来，最多 30 秒「再补一页目录」");
+        await expect(going(page)).toContainText(/再补一页目录\s*laptop 刚断开，先等它连回来，最多 30 秒/);
       }
       await page.waitForTimeout(4000);
       await expect(going(page)).toContainText("laptop 刚断开");

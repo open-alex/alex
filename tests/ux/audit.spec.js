@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 import { asks, looks } from "./tools.js";
 
 const headers = { "X-Alex-Web": "1" };
@@ -83,9 +83,7 @@ for (const width of [1440, 390]) {
         "assistant",
       ]);
       await capture(page, "readback");
-      if (width === 390)
-        await page.getByRole("button", { name: "更多页面" }).click();
-      await page.getByRole("link", { name: "事项", exact: true }).click();
+      await visit(page, "事项");
       await expect(page.getByRole("link",{name:"进度概览"})).toBeVisible();
       const done = page
         .locator("[data-progress-lane=done] article")

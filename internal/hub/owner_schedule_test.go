@@ -625,6 +625,22 @@ func TestRunKnowsWhatTheOwnerSaid(t *testing.T) {
 	}
 }
 
+// In one conversation that is only said where a schedule is what runs there.
+func TestStoppingARunSaysThatTheScheduleStands(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(-30))
+	newTask(t, h, nil)
+	clocked(t, h, evening(0))
+	run := mac.dispatched(1)
+	other := chat(t, h, "整理手册", nil)
+	mac.dispatched(2)
+	for id, want := range map[domain.ThreadID]bool{run.ThreadID: true, other.ThreadID: false} {
+		if res := chat(t, h, "/stop", map[string]string{"thread_id": string(id), "harness": ""}); strings.Contains(res.StatusText, "定时没有动") != want {
+			t.Errorf("%v: %q", want, res.StatusText)
+		}
+	}
+}
+
 // Stopping what runs has nothing to do with schedules.
 func TestStoppingLeavesSchedulesAlone(t *testing.T) {
 	h, cmds := ownerSite(t)
@@ -637,10 +653,17 @@ func TestStoppingLeavesSchedulesAlone(t *testing.T) {
 		t.Fatal("the reminder went off with it")
 	}
 	h2, cmds2 := ownerSite(t)
+	ag, _, err := h2.EnsureDefaults(t.Context())
+	if err == nil {
+		_, err = h2.store.CreateTrigger(t.Context(), domain.Trigger{AgentID: ag.ID, Name: "吃药", Kind: "cron", ScheduleExpr: "0 8 * * *", Prompt: "吃药", Action: domain.Remind, Enabled: true, NextRunAt: time.Now().Add(time.Hour)})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	speak(t, h2, "/api/v1/intake/send", map[string]string{"prompt": "整理手册"}, viaLocal)
 	nextDispatch(t, cmds2)
 	if res = speak(t, h2, "/api/v1/intake/send", map[string]string{"prompt": "/stop"}, viaLocal); !strings.Contains(res.StatusText, "整理手册") || strings.Contains(res.StatusText, "定时") {
-		t.Errorf("speaks of schedules there are none of: %q", res.StatusText)
+		t.Errorf("speaks of a schedule that has nothing to do with it: %q", res.StatusText)
 	}
 }
 
@@ -648,6 +671,7 @@ func TestOwnerHearsWhenItIsDone(t *testing.T) {
 	r := started(t)
 	res := r.say("", "把测试跑一遍，跑完告诉我")
 	out := r.asks(res, map[string]any{"action": "tell_when_done"})
+	has(t, out["note"].(string), "事情本身还要你来做") // it is asked for before anything has been done
 	has(t, out["receipt"].(string), "做完就告诉你")
 	r.tick(time.Minute)
 	r.want(0)

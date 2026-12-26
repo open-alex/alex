@@ -48,8 +48,9 @@ func whoseConversation(ctx context.Context, h *Hub, id domain.ThreadID) (binding
 }
 
 // whoseTask does the same for a run of a task that is his: by what he lets the page
-// or Feishu know, wherever he asked for the task. It holds for whoever goes on with the
-// run as well. He says nothing in it, so nothing else that comes of his word does.
+// or Feishu know, wherever he asked for the task. One that reports to Feishu goes by that:
+// it is where its words are read, and where he answers them. It holds for whoever goes on
+// with the run as well. He says nothing in it, so nothing else that comes of his word does.
 func whoseTask(ctx context.Context, h *Hub, by speaker, th domain.Thread) (binding, said string) {
 	chat, err := h.store.GetChat(ctx, th.ChatID)
 	if err != nil || chat.Channel != "trigger" || by.Name != itself {
@@ -58,6 +59,9 @@ func whoseTask(ctx context.Context, h *Hub, by speaker, th domain.Thread) (bindi
 	tr, err := h.store.GetTrigger(ctx, domain.TriggerID(strings.TrimPrefix(chat.ExternalChatID, "trigger:")))
 	if err != nil {
 		return "", ""
+	}
+	if account := feishuOwnerBinding(h.GetFeishuConfig(ctx)); tr.Report == entryFeishu && account != "" {
+		return account, entryFeishu
 	}
 	return whoseConversation(ctx, h, tr.Thread)
 }

@@ -1,15 +1,14 @@
-import {settingsSection} from "./fixture.js";
-import { test, expect, capture } from "./fixture.js";
+import { settingsSection, searchBox } from "./fixture.js";
+import { test, expect, capture, inMenu, visit } from "./fixture.js";
 
 const settingsURL = "/api/v1/settings";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
-const entry = (p) => p.getByRole("link", { name: "设置", exact: true });
 const share = (p) => p.getByRole("switch", { name: "在本人网页共用档案" });
 
 test("侧栏进入设置，编辑称呼、沟通偏好、助理风格和本机共用，刷新回读后可关闭", async ({ page }) => {
   await page.goto("/");
-  await expect(entry(page)).toBeVisible({ timeout: 2000 });
-  await entry(page).click();
+  await expect(await inMenu(page, "设置")).toBeVisible({ timeout: 2000 });
+  await visit(page, "设置");
   await expect(page).toHaveURL("/settings");
   await expect(page.getByRole("heading", { name: "设置", exact: true })).toBeVisible();
   const name = page.getByLabel("我的称呼");
@@ -62,13 +61,12 @@ test.describe("域名入口", () => {
 test("手机更多、命令面板和深链接均可打开设置", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("Control+k");
-  await page.getByPlaceholder(/搜索历史消息/).fill("设置");
+  await searchBox(page).fill("设置");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/settings");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/c");
-  await button(page, "更多页面").click();
-  await entry(page).click();
+  await visit(page, "设置");
   await expect(page.getByLabel("我的称呼")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("助理风格",{exact:true})).toBeVisible();
@@ -136,7 +134,9 @@ test("设置页各管理入口跳到对应页面，侧栏折叠后仍能回到�
     await settingsSection(page,"more","其他设置");
     await page.locator("main").getByRole("link", { name, exact: true }).click();
     await expect(page).toHaveURL(path);
-    await entry(page).click();
+    await button(page, "打开左侧栏").click();
+    await visit(page, "设置");
+    await page.keyboard.press("Control+b");
     await expect(page).toHaveURL("/settings");
     await expect(page.getByLabel("我的称呼")).toBeVisible();
   }
@@ -148,8 +148,7 @@ for (const width of [390, 1440]) {
     async ({ page }) => {
       await page.setViewportSize({ width, height: 860 });
       await page.goto(width === 390 ? "/c" : "/");
-      if (width === 390) await button(page, "更多页面").click();
-      await entry(page).click();
+      await visit(page, "设置");
       await settingsSection(page,"instructions","全局指令");
       await button(page, "导入").click();
       await page.getByLabel("选择 Markdown 文件").setInputFiles({

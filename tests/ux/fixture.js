@@ -175,6 +175,59 @@ export async function capture(page, name) {
   await test.info().attach(name, { path, contentType: "image/png" });
 }
 
+/** 桌面左栏菜单里的一项，写名字或者地址。收在「更多」里的先打开。 */
+export async function inMenu(page, to) {
+  const nav = page.locator(".hm-nav"), link = to.startsWith("/") ? nav.locator(`a[href="${to}"]`) : nav.locator("a").filter({ hasText: new RegExp(`^${to}\\d*$`) });
+  if (await link.evaluate((el) => !!el.closest("[inert]"))) {
+    await nav.locator(".hm-nav-more").click();
+    await expect(nav.locator(".hm-nav-more")).toHaveAttribute("aria-expanded", "true");
+  }
+  return link;
+}
+/** 手机的底栏，和从它上面拉出来的「更多」。 */
+export const bar = (page) => page.getByRole("navigation", { name: "页面", exact: true });
+export async function openMore(page) {
+  await bar(page).getByRole("button", { name: "更多", exact: true }).click();
+  return page.getByRole("menu", { name: "更多", exact: true });
+}
+/** 从菜单去一页。桌面在左栏里，手机在底栏和「更多」里，归在设置里的都从设置进。 */
+export async function visit(page, name) {
+  const exact = { name, exact: true }, phone = page.viewportSize().width < 768;
+  if (["渠道", "Profile", "模型", "可观测"].includes(name)) {
+    await visit(page, "设置");
+    if (phone) await page.getByRole("combobox", { name: "设置分类" }).selectOption({ label: name });
+    else await page.getByRole("navigation", { name: "设置分类" }).getByRole("link", exact).click();
+  } else if (!phone) await (await inMenu(page, name)).click();
+  else {
+    await bar(page).waitFor();
+    // 底栏的「对话」拉出那棵树，从那儿新开一条就到了对话页。
+    if (name === "对话") {
+      await bar(page).getByRole("button", exact).click();
+      await page.getByRole("dialog", exact).getByRole("button", { name: "新建对话", exact: true }).click();
+      const box = page.locator("main textarea:visible");
+      await expect(box).toBeFocused();
+      await box.evaluate((el) => el.blur()); // 收起键盘，底栏才回来
+    } else if (await bar(page).getByRole("link", exact).count()) await bar(page).getByRole("link", exact).click();
+    else {
+      await (await openMore(page)).getByRole("menuitem", { name: new RegExp("^" + name) }).click();
+      await expect(page.locator(".rsheet")).toHaveCount(0);
+    }
+  }
+}
+/** 搜索。桌面按 ⌘K，手机从「更多」里打开。 */
+export const searchBox = (page) => page.getByPlaceholder(/^(搜一件事、一页，或者你说过的话|Find a task, a page, or something you said)$/);
+export async function openSearch(page) {
+  if (page.viewportSize().width < 768) await (await openMore(page)).getByRole("menuitem", { name: "搜索", exact: true }).click();
+  else await page.keyboard.press("ControlOrMeta+k");
+  await expect(searchBox(page)).toBeFocused();
+  return searchBox(page);
+}
+/** 桌面左栏最下面换深浅色。 */
+export async function wear(page, name) {
+  await page.getByRole("button", { name: "外观", exact: true }).click();
+  await page.getByRole("menuitemradio", { name, exact: true }).click();
+}
+
 export async function settingsSection(page,key,label){
  const select=page.getByRole("combobox",{name:"设置分类"})
  if((page.viewportSize()?.width??1280)<768)await select.selectOption(key)

@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { writeFile, stat } from "node:fs/promises";
@@ -36,9 +36,7 @@ for (const width of [390, 1440])
         );
       }
       await page.goto("/");
-      if (width === 390)
-        await page.getByRole("button", { name: "更多页面" }).click();
-      await page.getByRole("link", { name: "项目", exact: true }).click();
+      await visit(page, "项目");
       const click = (n) =>
         page.getByRole("button", { name: n, exact: true }).click();
       const projects = async () =>

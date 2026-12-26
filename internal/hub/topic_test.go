@@ -216,6 +216,24 @@ func TestOnlyTheOwnerSaysWhatBelongsTogether(t *testing.T) {
 	if raw := inTheList(t, h, there.ID); strings.Contains(raw, `"topic"`) {
 		t.Fatal(raw)
 	}
+	// The page offers none of those, so it has to know which they are.
+	const none = `"no_matter":true`
+	for id, want := range map[domain.ThreadID]bool{a: false, small: true, there.ID: true} {
+		if got := strings.Contains(inTheList(t, h, id), none); got != want {
+			t.Error("in the list", id, got)
+		}
+		if w := webCall(t, h, "GET", "/api/v1/threads/"+string(id), nil, viaDomain); strings.Contains(w.Body.String(), none) != want {
+			t.Error("by itself", id, w.Body)
+		}
+		if w := webCall(t, h, "GET", "/api/v1/threads/"+string(id), nil, noOwner); w.Code != 200 || strings.Contains(w.Body.String(), none) {
+			t.Error("told to others", id, w.Code, w.Body)
+		}
+	}
+	for _, r := range timelineOf(t, h, "").Rows {
+		if r.Thread.NoMatter != (r.Thread.ID == small) {
+			t.Errorf("on the timeline: %+v", r.Thread)
+		}
+	}
 	at := func(id domain.ThreadID) string { return "threads/" + string(id) + "/topic" }
 	for _, c := range []struct {
 		method, path string

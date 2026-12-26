@@ -5,7 +5,7 @@ import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, expect, capture } from "./fixture.js";
-import { count, openBar } from "./home.js";
+import { copies, count, openBar } from "./home.js";
 
 test.use({ trace: "off" }); // the pairing credential must not end up in a report
 
@@ -89,7 +89,7 @@ for (const [width, lid] of [[390, "gone"], [1440, "gone"], [1440, "asleep"]]) {
       wire.lid("open");
       await expect(page.getByText(/ack: 推送发布分支/)).toBeVisible({ timeout: 15000 });
       await expect.poll(async () => (await thread()).session.Status).toBe("completed");
-      await expect(page.getByRole("button", { name: "复制回复内容" })).toHaveCount(1);
+      await expect(copies(page)).toHaveCount(1);
       await capture(page, "executed");
     } finally {
       laptop.kill("SIGTERM");
@@ -119,7 +119,8 @@ for (const width of [390, 1440])
         await expect(row).toContainText("git push origin main");
         const [no, yes] = await Promise.all(["拒绝", "批准"].map((name) => row.getByRole("button", { name, exact: true }).boundingBox()));
         expect(Math.min(no.height, yes.height)).toBeGreaterThanOrEqual(width === 390 ? 40 : 32);
-        expect(yes.x - no.x - no.width).toBeGreaterThanOrEqual(12);
+        expect(no.x - yes.x - yes.width, "批准在左，拒绝在右，隔开").toBeGreaterThanOrEqual(12);
+        expect(Math.abs(no.y - yes.y), "排在同一行").toBeLessThanOrEqual(1);
         if (width === 390) expect(Math.abs(no.width - yes.width)).toBeLessThanOrEqual(1);
         await expect(page.locator("main")).not.toContainText("⌘");
         expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

@@ -35,6 +35,8 @@ type timelineThread struct {
 	Title   string           `json:"title"`
 	Mission domain.MissionID `json:"mission_id,omitempty"`
 	Topic   *store.Topic     `json:"topic,omitempty"`
+
+	NoMatter bool `json:"no_matter,omitempty"` // it can be put into no topic
 }
 
 type timelineRoute struct {
@@ -66,7 +68,7 @@ type saidFrom struct {
 // itself after that: the latest.
 type timelineRow struct {
 	ID          string                     `json:"id"`
-	Kind        string                     `json:"kind"` // said, answer, failed, receipt or news
+	Kind        string                     `json:"kind"` // said, answer, failed, receipt, result or news
 	At          time.Time                  `json:"at"`
 	Text        string                     `json:"text"`
 	More        bool                       `json:"more,omitempty"`
@@ -75,7 +77,8 @@ type timelineRow struct {
 	Attachments []domain.MessageAttachment `json:"attachments,omitempty"`
 
 	From  *saidFrom      `json:"from,omitempty"`
-	State string         `json:"state,omitempty"` // unsent, queued, running, owner, done, failed or stopped
+	Sent  string         `json:"external_msg_id,omitempty"` // what the page he said it on calls it
+	State string         `json:"state,omitempty"`           // unsent, queued, running, owner, done, failed or stopped
 	Note  string         `json:"note,omitempty"`
 	Words string         `json:"words,omitempty"` // the number of what has not gone out
 	Route *timelineRoute `json:"route,omitempty"`
@@ -211,7 +214,7 @@ func partsOf(talk *store.Talk) (parts []*talkPart, aside []store.TalkLine) {
 					p.said = append(p.said, l)
 				}
 			}
-		case l.By == receiptSender || l.By == store.NewsSender:
+		case l.By == receiptSender || l.By == store.ResultSender || l.By == store.NewsSender:
 			if !l.Gone {
 				aside = append(aside, l)
 			}
@@ -244,19 +247,20 @@ type livePlace struct{ state, note string }
 
 // timeline puts together one page of it.
 type timeline struct {
-	h      *Hub
-	talks  map[domain.ThreadID]*store.Talk
-	rows   map[domain.ThreadID]map[domain.MessageID][]*timelineRow // by the message they stand at
-	live   map[string]livePlace                                    // by turn
-	open   map[domain.MessageID]bool                               // what still stands there, by the sentence behind it
-	routes map[domain.ThreadID]map[domain.MessageID]store.Route
-	topics map[domain.ThreadID]*store.Topic
-	asked  map[string]*choiceView // by turn, the last of each
+	h        *Hub
+	talks    map[domain.ThreadID]*store.Talk
+	rows     map[domain.ThreadID]map[domain.MessageID][]*timelineRow // by the message they stand at
+	live     map[string]livePlace                                    // by turn
+	open     map[domain.MessageID]bool                               // what still stands there, by the sentence behind it
+	routes   map[domain.ThreadID]map[domain.MessageID]store.Route
+	topics   map[domain.ThreadID]*store.Topic
+	noMatter map[domain.ThreadID]bool
+	asked    map[string]*choiceView // by turn, the last of each
 }
 
 func newTimeline(ctx context.Context, h *Hub) (*timeline, error) {
 	b := &timeline{h: h, talks: map[domain.ThreadID]*store.Talk{}, rows: map[domain.ThreadID]map[domain.MessageID][]*timelineRow{},
-		live: map[string]livePlace{}, open: map[domain.MessageID]bool{}, routes: map[domain.ThreadID]map[domain.MessageID]store.Route{}, topics: map[domain.ThreadID]*store.Topic{}, asked: map[string]*choiceView{}}
+		live: map[string]livePlace{}, open: map[domain.MessageID]bool{}, routes: map[domain.ThreadID]map[domain.MessageID]store.Route{}, topics: map[domain.ThreadID]*store.Topic{}, noMatter: map[domain.ThreadID]bool{}, asked: map[string]*choiceView{}}
 	live, err := h.store.LiveTurns(ctx, "")
 	again, e := yetToBegin(ctx, h, "")
 	if err = cmp.Or(err, e); err != nil {
@@ -330,7 +334,10 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 		}
 		for _, l := range aside {
 			kind := "receipt"
-			if l.By == store.NewsSender {
+			switch l.By {
+			case store.ResultSender:
+				kind = "result"
+			case store.NewsSender:
 				kind = "news"
 			}
 			b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: kind, At: l.At, line: l}, talk)
@@ -342,12 +349,17 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 // sort finds out which matters conversations belong to.
 func (b *timeline) sort(ctx context.Context, ids []domain.ThreadID) error {
 	topics, err := topicsOf(ctx, b.h, ids...)
+	if err != nil {
+		return err
+	}
 	maps.Copy(b.topics, topics)
+	none, err := b.h.store.OfNoMatter(ctx, ids)
+	maps.Copy(b.noMatter, none)
 	return err
 }
 
 func (b *timeline) thread(th domain.Thread) timelineThread {
-	return timelineThread{th.ID, cleanThreadTitle(th.Title), th.MissionID, b.topics[th.ID]}
+	return timelineThread{th.ID, cleanThreadTitle(th.Title), th.MissionID, b.topics[th.ID], b.noMatter[th.ID]}
 }
 
 func (b *timeline) put(at domain.MessageID, row *timelineRow, talk *store.Talk) {
@@ -538,7 +550,7 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 			r.From = &saidFrom{Entry: "web"}
 			if r.line.By == "feishu" {
 				r.From = &saidFrom{Entry: "feishu", Bot: bots[r.line.Key]}
-			} else if r.line.Domain {
+			} else if r.Sent = r.line.Key; r.line.Domain {
 				r.From.Entry = "domain"
 			}
 			b.routed(ctx, r)
@@ -758,7 +770,7 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []d
 					return nil, err
 				}
 				r.From = &saidFrom{Entry: "feishu", Bot: bots[f.Key]}
-			} else if by.by.Away {
+			} else if r.Sent = f.Key; by.by.Away {
 				r.From.Entry = "domain"
 			}
 			if log, err := b.h.store.RouteFor(ctx, f.Key); err == nil {
@@ -923,7 +935,7 @@ func wouldGoOn(ctx context.Context, h *Hub) (*timelineThread, error) {
 	places, err := reachable(ctx, h, &SendRequest{Channel: "web", by: speaker{Name: theOwner}, ownerBinding: webOwner}, 20)
 	if k := slices.IndexFunc(places, func(p place) bool { return p.latest }); err == nil && k >= 0 {
 		topics, err := topicsOf(ctx, h, places[k].ID)
-		return &timelineThread{places[k].ID, cleanThreadTitle(places[k].Title), places[k].MissionID, topics[places[k].ID]}, err
+		return &timelineThread{ID: places[k].ID, Title: cleanThreadTitle(places[k].Title), Mission: places[k].MissionID, Topic: topics[places[k].ID]}, err
 	}
 	return nil, err
 }
