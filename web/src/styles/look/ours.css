@@ -10,7 +10,6 @@
   .look a.act { text-decoration: none; }
   .look .hm-open { position: absolute; inset: 0; border-radius: inherit; -webkit-user-drag: none; }
   .look .row-pill > :is(.row-chev, .hov) { z-index: 1; }
-  .look .hm-count.is-new { background: var(--link); }
   /* The prototype knows a state by its Chinese name, which here changes with the language. */
   .look .hm-stdot[data-s=wait] { background: var(--status-attention); }
   .look .hm-stdot[data-s=failed] { background: var(--status-error); }
@@ -31,9 +30,13 @@
   .look .hm-used > .num { margin-left: auto; padding-left: 16px; font-size: var(--text-caption); color: var(--secondary); white-space: nowrap; }
   .look .hm-used > .logo { width: 16px; height: 16px; }
 
-  /* The old bar at the foot of a phone takes its own room, the prototype's floats over the page. */
-  .look .app[data-tier=mobile] .dock.companion-composer-dock { padding-bottom: 10px; }
-  .look[data-kb-open=true] .app[data-tier=mobile] .dock.companion-composer-dock { padding-bottom: max(10px, calc(var(--hm-kb, 0px) - 46px)); }
+  /* The bar at the foot of a phone floats over whatever page is there, and lets everything beside it through. While he writes it goes away: the prototype marks the root of its one page, here the page and the bar are apart. */
+  .look.sh-phone { position: absolute; inset: 0; z-index: 20; background: none; pointer-events: none; }
+  .look.sh-phone > .app { background: none; }
+  .look.sh-phone > div:last-child { pointer-events: auto; }
+  :root:has(main > * .look[data-kb-open=true], main > .look[data-kb-open=true]) .look.sh-phone .mob-bnav-wrap { transform: translate3d(0, calc(100% + 10px + var(--sab-eff)), 0); opacity: 0; visibility: hidden; transition-delay: 0s, 0s, var(--mob-bnav-motion); --mob-bnav-motion: var(--motion-feedback); }
+  .look a.mob-btab { text-decoration: none; }
+  .look .hm-count.is-new { background: var(--link); }
 
   /* Titles can be long. On a phone the prototype lets them out of their box, for a larger place to press, and past the edge of the screen. */
   .look .hm-to:has(> .ell) { display: inline-flex; min-width: 0; }

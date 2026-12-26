@@ -18,7 +18,7 @@ import { useLayout } from "./useLayout";
 const FILTERS: [Filter, string][] = [["all", t`全部`], ["wait", t({ message: "等你", context: "筛选" })], ["run", t({ message: "进行中", context: "筛选" })], ["done", t({ message: "已完成", context: "筛选" })]];
 const EMPTY: Record<Filter, string> = { all: t`还没有对话`, wait: t`没有等你的`, run: t`没有在做的`, done: t`还没有做完的` };
 const WAYS: [By, string, IconName][] = [["project", t`按项目`, "folder"], ["device", t`按设备`, "monitor"], ["state", t`按状态`, "checks"]];
-/** 一组先放这么多条，其余的点了再放。要他看的、在跑的、正看着的不算在里面。 */
+/** 左栏里一组先放这么多条，其余的点了再放。要他看的、在跑的、正看着的不算在里面。 */
 const FIRST = 8;
 /** 两天没有动静的项目先收着。 */
 const QUIET = 2 * 864e5;
@@ -38,10 +38,14 @@ export interface TreeProps {
   ready: boolean;
   onMore: () => void;
   onRetry: () => void;
+  /** 写着「对话」的那一行多一个加号，手机的抽屉里用 */
+  onNew?: () => void;
+  /** 一组先放几条。手机的抽屉占满屏，放得多，昨晚那条点开抽屉就看得见。 */
+  first?: number;
 }
 
 /** 左栏的对话：项目，一件事，再是对话。只有一条的那件事直接就是那条对话。 */
-export function Tree({ talks, owner, current, rest, busy, failed, ready, onMore, onRetry }: TreeProps) {
+export function Tree({ talks, owner, current, rest, busy, failed, ready, onMore, onRetry, onNew, first = FIRST }: TreeProps) {
   const { layout, save } = useLayout();
   const { colorOf, paint } = useDots();
   const by: By = layout.tree?.by ?? "project", shut = layout.tree?.shut;
@@ -118,6 +122,7 @@ export function Tree({ talks, owner, current, rest, busy, failed, ready, onMore,
     <>
       <div className="sh sb-proj-head">
         <span className="t">{t`对话`}</span>
+        {onNew && <button type="button" className="ibtn" aria-label={t`新对话`} title={t`新对话`} onClick={onNew}><Icon name="plus" /></button>}
         <button type="button" className="ibtn sb-fold-tree" data-folded={allShut} disabled={filter !== "all" || !shown.length} aria-label={allShut ? t`全部展开` : t`全部收起`} title={allShut ? t`全部展开` : t`全部收起`} onClick={() => store(Object.fromEntries(shown.map(({ g }) => [g.key, !allShut])))}><Icon name="collapseAll" /></button>
         <button ref={sort} type="button" className="ibtn sb-sort-btn" aria-haspopup="menu" aria-expanded={sorting} aria-label={t`分组 · ${WAYS.find(([w]) => w === by)![1]}`} title={t`分组 · ${WAYS.find(([w]) => w === by)![1]}`} onClick={() => setSorting(!sorting)}><Icon name="sort" /></button>
       </div>
@@ -129,7 +134,7 @@ export function Tree({ talks, owner, current, rest, busy, failed, ready, onMore,
         }}>
           {shown.map(({ g, talks: list }) => (
             <Bunch key={g.key} g={g} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} color={colorOf(g.id)} onTurn={() => filter === "all" && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id && begin.can(g.id) ? () => begin.go(g.id) : undefined}>
-              <Twigs {...{ group: g.key, talks: list, by, current, colorOf, isOpen: twigOpen }} whole={by === "project" && filter === "all"} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
+              <Twigs {...{ group: g.key, talks: list, first, by, current, colorOf, isOpen: twigOpen }} whole={by === "project" && filter === "all"} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
                 onTurn={(twig) => filter === "all" && store({ [twig.key]: twigOpen(twig) })} />
             </Bunch>
           ))}
@@ -229,7 +234,7 @@ function Bunch({ g, talks, by, open, holds, color, onTurn, onRecolor, onBegin, c
           </span></span>
           {waits > 0 && !open && by !== "state" && <span className="hm-gw">{t`等你 ${waits}`}</span>}
           <span className="row-meta-slot"><span className="row-meta-in"><span className="meta ws-count h">{talks.length}</span></span></span>
-          {onBegin && <span className="hov"><span className="hov-in"><button type="button" className="ibtn" aria-label={t`在「${g.name}」里说一件事`} title={t`在「${g.name}」里说一件事`} tabIndex={-1} onClick={(e) => {
+          {onBegin && <span className="hov"><span className="hov-in"><button type="button" className="ibtn" data-begin aria-label={t`在「${g.name}」里说一件事`} title={t`在「${g.name}」里说一件事`} tabIndex={-1} onClick={(e) => {
             e.stopPropagation();
             onBegin();
           }}><Icon name="plus" /></button></span></span>}
@@ -244,6 +249,7 @@ function Bunch({ g, talks, by, open, holds, color, onTurn, onRecolor, onBegin, c
 interface Branches {
   group: string;
   talks: Talk[];
+  first: number;
   by: By;
   current?: string;
   colorOf: (id: string) => string;
@@ -254,9 +260,9 @@ interface Branches {
   more: boolean;
   onMore: () => void;
 }
-function Twigs({ group, talks, by, current, colorOf, isOpen, onTurn, whole, more, onMore }: Branches) {
+function Twigs({ group, talks, first, by, current, colorOf, isOpen, onTurn, whole, more, onMore }: Branches) {
   const all = twigs(talks), has = (twig: Twig) => twig.talks.some((x) => x.id === current);
-  const list = more || all.length <= FIRST + 1 ? all : all.filter((twig, i) => i < FIRST || has(twig) || twig.talks.some(active));
+  const list = more || all.length <= first + 1 ? all : all.filter((twig, i) => i < first || has(twig) || twig.talks.some(active));
   const hidden = all.length - list.length, at = list.findIndex(has);
   const row = (talk: Talk) => ({ talk, current: talk.id === current, where: by === "project" ? undefined : talk.project, color: talk.project && colorOf(talk.project.id) });
   return (

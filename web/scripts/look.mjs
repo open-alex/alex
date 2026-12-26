@@ -37,8 +37,6 @@ function classes(text) {
 const words = classes(script + JSON.stringify(data));
 // The panel that drives the prototype, and the phone it can show in a frame, are not part of the look.
 const never = /^(hm-t-|px-framed)/;
-// The sidebar and the phone's bottom bar come with the shell. Take them off this list to have them.
-const later = new Set(JSON.parse(readFileSync(new URL("./look-later.json", import.meta.url), "utf8")));
 
 /** What is outside brackets: classes in :not() and the like do not have to be on the page. */
 function outside(selector) {
@@ -64,7 +62,7 @@ function split(text, at) {
 }
 
 const named = (selector) => (outside(selector).match(/\.(?:\\.|[\w-])+/g) ?? []).map((c) => c.slice(1).replaceAll("\\", ""));
-const gone = (selector) => named(selector).some((c) => !words.has(c) || never.test(c) || later.has(c));
+const gone = (selector) => named(selector).some((c) => !words.has(c) || never.test(c));
 /** How much a selector weighs, near enough to compare the arms of one list. */
 function weight(selector) {
   const inside = [...selector.matchAll(/:(?:is|not|has)\(((?:[^()]|\([^()]*\))*)\)/g)].reduce((n, m) => n + Math.max(...split(m[1], /,/).map(weight)), 0);
@@ -121,7 +119,7 @@ function holds(compound, root, atRoot) {
 function within(selector, root) {
   let s = selector.replace(/\s+/g, " ").trim();
   if (/view-transition|ͼ|#hm-tool|#hm-phone|#root|data-(settings|onboarding|computer-immersive)/.test(s)) return;
-  if (gone(s) || [...later].some((c) => c.startsWith("#") && s.includes(c))) return;
+  if (gone(s)) return;
   s = shorten(s);
   if (!s) return;
   const parts = split(s, /[ >+~]/).filter(Boolean);

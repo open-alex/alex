@@ -1,4 +1,4 @@
-import {settingsSection} from "./fixture.js";
+import { settingsSection, searchBox } from "./fixture.js";
 import { test, expect, capture, inMenu, visit } from "./fixture.js";
 
 const settingsURL = "/api/v1/settings";
@@ -61,12 +61,11 @@ test.describe("域名入口", () => {
 test("手机更多、命令面板和深链接均可打开设置", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("Control+k");
-  await page.getByPlaceholder(/搜索历史消息/).fill("设置");
+  await searchBox(page).fill("设置");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/settings");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/c");
-  await button(page, "更多页面").click();
   await visit(page, "设置");
   await expect(page.getByLabel("我的称呼")).toBeVisible();
   await page.reload();

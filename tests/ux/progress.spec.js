@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, bar, openMore, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { asks } from "./tools.js";
@@ -1059,13 +1059,13 @@ test.describe("三千件事项", () => {
   });
 });
 
-test("手机底栏有事项，模型在更多里", async ({ page }) => {
+test("手机底栏有事项，模型从更多里的设置进", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(page.locator("nav:visible").last().getByRole("link")).toHaveText(["总台", "事项", "对话", "自动化", "设备"]);
-  await button(page, "更多页面").click();
-  await page.locator(".ui-popc").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await expect(bar(page).locator("a, button")).toHaveText(["总台", "事项", "对话", "项目", "更多"]);
+  await expect((await openMore(page)).getByRole("menuitem")).toHaveText(["自动化", "仓库", "设备", "知识库", "设置", "搜索", "调整菜单"]);
   await capture(page, "more");
-  await page.getByRole("link", { name: "模型", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await visit(page, "模型");
   await expect(page).toHaveURL("/models");
 });

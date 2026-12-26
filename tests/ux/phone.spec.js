@@ -1,0 +1,173 @@
+import { test, expect, capture, bar, openMore, openSearch, visit } from "./fixture.js";
+import { frames, NOW, sample, still } from "./sidebar.js";
+
+// 手机的外壳：底栏、从它拉出来的「对话」和「更多」。放哪几页、树长什么样，和电脑上的左栏是同一份。
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+const tab = (page, name) => bar(page).locator("a, button").filter({ hasText: new RegExp("^\\d*" + name + "$") });
+const tabs = async (page) => (await bar(page).locator("a, button").allTextContents()).map((t) => t.replace(/\d+/, "")).join(" ");
+const drawer = (page) => page.getByRole("dialog", { name: "对话", exact: true });
+const panel = (page) => page.getByRole("dialog", { name: "调整菜单", exact: true });
+const talks = (page) => drawer(page).locator("[data-thread]");
+const count = (page) => page.locator("[data-owner-count]:visible");
+const PAGES = ["/", "/progress", "/missions", "/c", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/settings", "/channels", "/profiles", "/models", "/telemetry"];
+
+for (const theme of ["light", "dark"])
+  test.describe("域名入口 " + theme, () => {
+    test.use({ entry: "domain", colorScheme: theme });
+
+    test("底栏放菜单的前四页，等他的一处一个数；对话拉出同一棵树，点开一条就收起来", async ({ page }) => {
+      await page.clock.install({ time: new Date(NOW) });
+      const { layout } = await sample(page);
+      await page.goto("/");
+      expect(await tabs(page)).toBe("总台 事项 对话 项目 更多");
+      await expect(tab(page, "总台")).toHaveAttribute("aria-current", "page");
+      await expect(count(page), "1 件等批准，1 件没做完").toHaveText("2");
+      await expect(page).toHaveTitle("(2) Alex");
+      await capture(page, "home");
+
+      await tab(page, "对话").click();
+      await expect(drawer(page).getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: /^等你/ })).toHaveText("等你2");
+      await expect(drawer(page).getByRole("treeitem", { level: 1 }).locator(".n")).toHaveText(["阅读小站", "家里", "工作", "账本", "没归项目"]);
+      await still(page);
+      await capture(page, "talks");
+      await drawer(page).locator('[data-thread="thr_photo"] a').click();
+      await expect(page).toHaveURL("/c/thr_photo");
+      await expect(drawer(page)).toHaveCount(0);
+      await expect(tab(page, "对话")).toHaveAttribute("aria-current", "page");
+
+      // 事项收进更多以后，数露在更多上，里面那一行也写着。
+      layout.menu = { order: ["/", "/projects"], more: ["/progress", "/c"], open: false };
+      await page.goto("/");
+      expect(await tabs(page)).toBe("总台 项目 更多");
+      await expect(count(page)).toHaveCount(1);
+      await expect(tab(page, "更多").locator("[data-owner-count]")).toHaveText("2");
+      const more = await openMore(page);
+      await expect(more.getByRole("menuitem", { name: /^事项/ })).toHaveText("事项等你 2 件");
+      await still(page);
+      await capture(page, "more");
+      // 对话不在底栏上，从更多里一样拉得出来。
+      await more.getByRole("menuitem", { name: "对话" }).click();
+      await expect(talks(page).first()).toBeVisible();
+      await drawer(page).getByRole("button", { name: "新对话", exact: true }).click();
+      await expect(page).toHaveURL("/c");
+      await expect(drawer(page)).toHaveCount(0);
+      await expect(tab(page, "更多"), "正看着的页在更多里").toHaveAttribute("aria-current", "page");
+    });
+
+    test("每一页都不用横着滚，最下面的东西不压在底栏下面", async ({ page, request }) => {
+      test.setTimeout(60_000);
+      await request.post("/api/v1/chat/send", { data: { prompt: "推送发布分支 [FAKE:APPROVAL]", harness: "fake" } });
+      for (const path of PAGES) {
+        await page.goto(path);
+        await expect(bar(page)).toBeVisible();
+        await expect(page.locator("main").locator("h1, [data-companion-talk]").first()).toBeVisible();
+        await page.waitForLoadState("networkidle").catch(() => {}); // 有一条一直开着的连接，等不到就算了
+        const seen = await page.evaluate(async () => {
+          const main = document.querySelector("main"), top = document.querySelector(".mob-bnav").getBoundingClientRect().top;
+          for (const el of main.querySelectorAll("*")) if (/auto|scroll/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight;
+          await new Promise(requestAnimationFrame);
+          // 找到最下面能看能点的那一样，看它的中间点到的是不是它。
+          const last = [...main.querySelectorAll("a, button, input, textarea, select, p, h1, h2, h3, li, td, small, span")].map((el) => [el, el.getBoundingClientRect()])
+            .filter(([el, r]) => r.width > 1 && r.height > 1 && r.top < innerHeight && r.bottom > 0 && !el.closest("[inert], [aria-hidden=true]") && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+          const [low, r] = last.sort((a, b) => b[1].bottom - a[1].bottom)[0];
+          return { across: Math.max(main.scrollWidth - main.clientWidth, document.documentElement.scrollWidth - innerWidth), over: Math.round(r.bottom - top), low: low.outerHTML.slice(0, 120) };
+        });
+        expect(seen.across, path + " 横着多出来多少").toBeLessThanOrEqual(0);
+        expect(seen.over, path + " 最下面的是 " + seen.low).toBeLessThanOrEqual(0);
+        await capture(page, "end" + path.replaceAll("/", "-"));
+      }
+    });
+  });
+
+test("收在设置里的四页，手机上进得去也回得来，旧地址照样打开", async ({ page }) => {
+  await page.goto("/");
+  for (const [name, path] of [["渠道", "/channels"], ["Profile", "/profiles"], ["模型", "/models"], ["可观测", "/telemetry"]]) {
+    await visit(page, name);
+    await expect(page).toHaveURL(path);
+    await expect(tab(page, "更多")).toHaveAttribute("aria-current", "page");
+    await page.locator("main header").getByRole("link", { name: "设置", exact: true }).click();
+    await expect(page).toHaveURL("/settings");
+  }
+  await (await openSearch(page)).fill("可观测");
+  await expect(page.locator(".pal-list").getByRole("option", { name: /^可观测/ })).toContainText("在设置里");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/telemetry");
+});
+
+test("在手机上调整菜单，底栏当场跟着变，电脑上也是这个顺序", async ({ page, request }) => {
+  await page.goto("/");
+  await (await openMore(page)).getByRole("menuitem", { name: "调整菜单" }).click();
+  await expect(panel(page).getByRole("switch")).toHaveCount(9);
+  await still(page);
+  await capture(page, "panel");
+  await panel(page).getByRole("button", { name: "自动化 上移" }).click();
+  await expect.poll(() => tabs(page)).toBe("总台 事项 对话 自动化 更多");
+  // 按住左边那几个点拖，手指划别处是滚动。
+  const spot = async (name) => { const b = await panel(page).locator(".hm-ns-row").filter({ hasText: name }).locator(".hm-ns-grip").boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  await still(page);
+  const [x, from] = await spot("设备"), [, to] = await spot("事项");
+  await page.mouse.move(x, from);
+  await page.mouse.down();
+  await page.mouse.move(x, from - 10, { steps: 3 });
+  await page.mouse.move(x, to - 6, { steps: 10 });
+  await capture(page, "dragging");
+  await page.mouse.up();
+  await expect.poll(() => tabs(page)).toBe("总台 设备 事项 对话 更多");
+  await expect.poll(async () => (await (await request.get("/api/v1/settings/layout")).json()).menu?.order?.join(" ")).toBe("/ /nodes /progress /c /automations /projects");
+  await panel(page).getByRole("button", { name: "恢复默认" }).click();
+  await expect.poll(() => tabs(page)).toBe("总台 事项 对话 项目 更多");
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect.poll(() => tabs(page), "点得到撤销，没被抽屉盖住").toBe("总台 设备 事项 对话 更多");
+  await page.reload();
+  await expect.poll(() => tabs(page)).toBe("总台 设备 事项 对话 更多");
+});
+
+test("写字的时候底栏让开，写完回来；关上抽屉焦点回到点开它的地方", async ({ page }) => {
+  await page.goto("/");
+  await expect(bar(page)).toBeVisible();
+  await page.locator("main textarea:visible").tap();
+  await expect(bar(page)).toBeHidden();
+  await page.locator("main textarea:visible").evaluate((el) => el.blur());
+  await expect(bar(page)).toBeVisible();
+  for (const name of ["对话", "更多"]) {
+    await tab(page, name).click();
+    await expect(tab(page, name)).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(".rsheet[data-open=true]")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".rsheet")).toHaveCount(0);
+    await expect(tab(page, name)).toBeFocused();
+  }
+  // 点外面也关。
+  await tab(page, "更多").click();
+  await still(page);
+  await page.touchscreen.tap(195, 60);
+  await expect(page.locator(".rsheet")).toHaveCount(0);
+});
+
+for (const calm of [false, true])
+  test(calm ? "减弱动效时抽屉直接到位" : "抽屉是从下面滑上来的，关上滑回去", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: calm ? "reduce" : "no-preference" });
+    await page.goto("/");
+    // 抽屉要拉开才有，先拉开关上一次，再记它走过的每一帧。
+    await page.evaluate(() => {
+      window.went = [];
+      const look = () => {
+        const el = document.querySelector(".rsheet"), now = el && Math.round(el.getBoundingClientRect().top);
+        if (el && now !== window.went.at(-1)) window.went.push(now);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await tab(page, "对话").click();
+    await expect(talks(page).or(drawer(page).locator(".companion-host-empty")).first()).toBeVisible();
+    await still(page);
+    const up = await page.evaluate(() => window.went.splice(0));
+    await page.keyboard.press("Escape");
+    await expect(drawer(page)).toHaveCount(0);
+    const down = await page.evaluate(() => window.went.splice(0));
+    await test.info().attach("frames.json", { body: JSON.stringify({ up, down }), contentType: "application/json" });
+    expect(up.at(-1), "停在屏幕里面").toBeLessThan(700);
+    if (calm) for (const way of [up, down]) expect(way.length, "没有中间帧：" + way).toBeLessThanOrEqual(2);
+    else for (const way of [up, down]) expect(way.length, "中间有好几帧：" + way).toBeGreaterThan(4);
+  });

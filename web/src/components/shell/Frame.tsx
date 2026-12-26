@@ -1,29 +1,24 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { api, type FeishuRuntimeStatus } from "@/api/client";
 import { useAlex } from "@/api/meet";
 import { AlexFace } from "@/components/AlexFace";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { useThreadList } from "@/components/chat/useThreadPages";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { LookPortal, LookRoot, Stage } from "@/components/look/Look";
 import { Item, Line, Menu, Note } from "@/components/look/Menu";
 import { isUnread } from "@/components/Unread";
 import { locale } from "@/i18n";
 import { setTheme, useTheme, type Theme } from "@/lib/appearance";
-import { useWorkStatus } from "@/lib/workStatus";
 import { openPalette } from "@/shell/CommandPalette";
 import { Nav } from "./Nav";
 import { HOME, pageAt, threadAt } from "./pages";
 import { TabStrip } from "./TabStrip";
 import { Toasts } from "./Toast";
 import { Tree } from "./Tree";
-import { talkOf } from "./twigs";
-
-/** 树一次取这么多条，接口一次最多也只给这么多。 */
-const PAGE = 200;
+import { useTalks } from "./useTalks";
 
 /** 桌面的外壳：左栏、顶上的标签、右上角。页面在它上面，不在它里面，所以旧页面不会沾上这里的样式。 */
 export function Frame({ left, right, onLeft, owner, unread, lost, onSlots }: {
@@ -39,10 +34,7 @@ export function Frame({ left, right, onLeft, owner, unread, lost, onSlots }: {
 }) {
   const [pathname, navigate] = useLocation();
   const alex = useAlex();
-  const list = useThreadList("", { size: PAGE });
-  const { rows, activities } = list;
-  const work = useWorkStatus().data;
-  const talks = useMemo(() => rows.map((th) => talkOf(th, activities.get(th.ID)!, work)), [rows, activities, work]);
+  const list = useTalks();
   const top = useRef<HTMLElement>(null), frame = useRef<HTMLDivElement>(null);
   const [inner, outer] = [useRef<HTMLButtonElement>(null), useRef<HTMLButtonElement>(null)];
   // 标签给右上角让出位置，那一块有多宽看写了什么。
@@ -76,11 +68,11 @@ export function Frame({ left, right, onLeft, owner, unread, lost, onSlots }: {
         </div>
         <Nav at={pageAt(pathname)} owner={owner} unread={unread} />
         <div className="sbb" data-tree="rails">
-          <Tree talks={talks} owner={owner} current={threadAt(pathname)} rest={list.more ? Math.max(0, (list.total ?? 0) - rows.length) : 0} busy={list.busy} failed={list.failed} ready={list.current} onMore={() => void list.next()} onRetry={() => void list.retry()} />
+          <Tree {...list} owner={owner} current={threadAt(pathname)} />
         </div>
         <Dock />
       </aside>
-      <div ref={frame} style={{ display: "contents" }}><Stage bar={<TabStrip talks={talks} listed={list.current} left={outer} onLeft={turn} />} /></div>
+      <div ref={frame} style={{ display: "contents" }}><Stage bar={<TabStrip talks={list.talks} listed={list.ready} left={outer} onLeft={turn} />} /></div>
       <div ref={onSlots.right} style={{ display: "contents" }} />
       <LookPortal><Toasts /></LookPortal>
     </LookRoot>

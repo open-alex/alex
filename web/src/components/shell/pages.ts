@@ -33,6 +33,8 @@ export const PAGES: Page[] = [
 ];
 
 const IN_MENU = PAGES.filter((p) => !p.under).map((p) => p.path);
+/** 手机的底栏放菜单的前这么几项，第五格是「更多」。 */
+export const BAR = 4;
 /** 他没有动过的时候，前五项露着，其余收在「更多」里。 */
 const SHOWN = 5;
 

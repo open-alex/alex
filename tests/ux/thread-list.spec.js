@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, bar, searchBox } from "./fixture.js";
 
 // Two months of conversations, the way the owner opens them: signed in, through the domain.
 test.use({ entry: "domain", volume: true });
@@ -79,14 +79,18 @@ for (const width of [390, 1440])
     await page.route(/\/api\/v1\/threads\?/, async (route) => { await slow; await route.continue(); });
     await page.goto("/");
     await expect(page.locator('main a[href^="/c/"]').first()).toBeVisible();
-    await page.getByRole("link", { name: "对话", exact: true }).filter({ visible: true }).click();
-    const row = rows(page).filter({ hasText: titles(16) });
+    // On the phone the list is a drawer over the page, the same tree as the desktop's side column.
+    const phone = width === 390, drawer = page.getByRole("dialog", { name: "对话", exact: true });
+    if (phone) await bar(page).getByRole("button", { name: "对话", exact: true }).click();
+    else await page.getByRole("link", { name: "对话", exact: true }).filter({ visible: true }).click();
+    const row = phone ? drawer.locator('[data-thread="thr_volume_16"]') : rows(page).filter({ hasText: titles(16) });
     await expect(row).toBeVisible();
-    await expect(rail(page).locator("[data-thread-total]")).toHaveCount(0);
+    const all = phone ? drawer.locator(".hm-earlier") : rail(page).locator("[data-thread-total]");
+    await expect(all).toHaveCount(0);
     arrive();
-    await expect(rail(page).locator("[data-thread-total]")).toHaveText("300");
+    await expect(all).toHaveText(phone ? "更早的 100 条" : "300");
     // The words for a new one are still at hand.
-    await expect(page.locator("main textarea:visible")).toBeInViewport();
+    await expect(phone ? button(drawer, "新对话") : page.locator("main textarea:visible")).toBeInViewport();
     await capture(page, "two-clicks-" + width);
     await row.click();
     await expect(page).toHaveURL("/c/thr_volume_16");
@@ -139,7 +143,7 @@ it("改名后刷新仍在，搜索用新名字能找到；归档后数字减一�
   await expect(row(name)).toBeVisible();
   await expect(row(old)).toHaveCount(0);
   await page.keyboard.press("Control+k");
-  await page.getByPlaceholder(/搜索历史消息/).fill(name);
+  await searchBox(page).fill(name);
   await page.locator("[data-search-chat]").filter({ hasText: name }).getByRole("option").first().click();
   await expect(page).toHaveURL(/\/c\/thr_volume_5(\?|$)/);
   await expect(page.locator("h1").filter({ hasText: name })).toBeVisible();
