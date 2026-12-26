@@ -19,8 +19,9 @@ func bareCommand(raw string) string {
 	if err != nil || len(file.Stmts) != 1 || len(file.Stmts[0].Redirs) > 0 {
 		return raw
 	}
-	call, ok := file.Stmts[0].Cmd.(*syntax.CallExpr)
-	if !ok || len(call.Assigns) > 0 || len(call.Args) != 3 || !slices.Contains([]string{"sh", "bash", "zsh"}, path.Base(call.Args[0].Lit())) || !slices.Contains([]string{"-c", "-lc"}, call.Args[1].Lit()) {
+	st := file.Stmts[0]
+	call, ok := st.Cmd.(*syntax.CallExpr)
+	if !ok || st.Negated || st.Background || st.Coprocess || st.Disown || len(call.Assigns) > 0 || len(call.Args) != 3 || !slices.Contains([]string{"sh", "bash", "zsh"}, path.Base(call.Args[0].Lit())) || !slices.Contains([]string{"-c", "-lc"}, call.Args[1].Lit()) {
 		return raw
 	}
 	plain := true

@@ -955,7 +955,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		return SendResult{}, err
 	}
 	dispatch := protocol.DispatchCommandParams{
-		Skills: skills.list, SkillDigest: skills.digest, SkillScope: said,
+		Skills: skills.list, SkillDigest: skills.digest, SkillScope: entry,
 		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,

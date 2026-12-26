@@ -77,6 +77,9 @@ func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUn
 	if res.Cleaned || len(res.Files) > 0 {
 		said = sayFiles(ctx, h, sess, cameBack(res))
 	}
+	if len(res.Left) > 0 { // that is half of what he wants committed
+		commit = ""
+	}
 	if len(res.Files) > 0 && !here {
 		noteBack(ctx, h, sess, commit)
 	}

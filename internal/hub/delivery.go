@@ -312,6 +312,9 @@ func recoverTurn(ctx context.Context, h *Hub, d store.Delivery) {
 				}
 				return
 			}
+			if it.Firing != nil && saidAnew(ctx, h, it) {
+				return
+			}
 		}
 	}
 	if d.State == "sent" && h.continueInterrupted(ctx, d, th, sess) {

@@ -1509,10 +1509,11 @@ func TestFilesCommittedWithSomethingElse(t *testing.T) {
 				t.Errorf("%+v", c)
 			}
 			// The home page has the one commit that did it, and not a line more for each thing that was in it.
-			for _, r := range timelineOf(t, s.h, "").Rows {
-				if r.Kind == "result" && strings.Contains(r.Text, with) {
-					t.Errorf("首页也写了 %q", r.Text)
-				}
+			// That somebody else committed a part is written nowhere else.
+			if home := slices.ContainsFunc(timelineOf(t, s.h, "").Rows, func(r *timelineRow) bool {
+				return r.Kind == "result" && strings.Contains(r.Text, with)
+			}); home != (st.want != with) {
+				t.Errorf("首页写了这件事：%v", home)
 			}
 			if !slices.ContainsFunc(timelineOf(t, s.h, "").Rows, func(r *timelineRow) bool {
 				return r.Kind == "result" && r.Thread.ID == btid && strings.Contains(r.Text, "已提交")
