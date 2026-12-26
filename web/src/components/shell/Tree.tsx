@@ -328,7 +328,7 @@ function Leaf({ talk, depth, last, path, beside, current, where, color }: { talk
   );
 }
 
-/** 项目上的加号：选好在这个项目里做，光标放进总台的输入框。项目在哪个目录、哪台设备，照它自己登记的，在线的先用。 */
+/** 项目上的加号：选好在这个项目里另开一件，光标放进总台的输入框。只管接下来这一句，发出去就清掉。项目在哪个目录、哪台设备，照它自己登记的，在线的先用。 */
 function useBegin() {
   const [, navigate] = useLocation();
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects }).data;
@@ -342,7 +342,7 @@ function useBegin() {
     can: (id: string) => !!folderOf(id),
     go: (id: string) => {
       const { path, node } = folderOf(id)!, name = node?.Name ?? "";
-      writeChoice("home", { ...readChoice("home"), cwd: path, node: name, cwdNode: name, into: undefined, direct: false });
+      writeChoice("home", { ...readChoice("home"), cwd: path, node: name, cwdNode: name, into: undefined, direct: true });
       navigate("/");
       requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("main .composer-editor")?.focus());
     },

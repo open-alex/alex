@@ -1,3 +1,6 @@
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { decider, useDecider } from "./decider.js";
 import { test, expect, capture } from "./fixture.js";
 import { frames, NOW, projects, sample, still, thread, threads } from "./sidebar.js";
 
@@ -145,16 +148,55 @@ test("点一条就打开，连着它的线加深；整棵树键盘只占一站",
   await expect(page).toHaveURL(/\/c\/thr_/);
 });
 
-test("项目上的加号回到总台，选好在这个项目里做，光标在输入框里", async ({ page }) => {
-  await start(page);
-  await page.goto("/settings");
-  await project(page, "家里").hover();
-  await project(page, "家里").getByRole("button", { name: "在「家里」里说一件事" }).click();
-  await expect(page).toHaveURL(/\/$/);
-  await expect(page.locator(".composer")).toContainText("家里");
-  await expect(page.locator("main textarea")).toBeFocused();
-  await capture(page, "begin");
-});
+for (const judges of [false, true])
+  test.describe("域名入口", () => {
+    test.use({ entry: "domain" });
+
+    test(`项目上的加号总是在这个项目里另开一件，刚说过的那条不动，分类器${judges ? "开着" : "关着"}`, async ({ page, request, site, hubHome }) => {
+      const service = judges && await decider({ "把阳台的灯换成感应的": ["say", "问一下明早的天气"] }); // 让它自己判断，会接到刚才那条里
+      if (service) await useDecider(request, service);
+      const [node] = (await (await request.get("/api/v1/nodes")).json()).nodes;
+      const folder = join(hubHome, "balcony");
+      await mkdir(folder, { recursive: true });
+      expect((await request.post("/api/v1/projects", { headers: { "X-Alex-Web": "1" }, data: { name: "家里", folders: [{ node_id: node.ID, path: folder }] } })).ok()).toBeTruthy();
+      const threads = async () => ((await (await request.get("/api/v1/threads")).json()).threads ?? []).map((th) => [th.Title, th.project?.name ?? "没归项目"]).sort();
+      const said = async (title) => {
+        const th = (await (await request.get("/api/v1/threads")).json()).threads.find((x) => x.Title === title);
+        return (await (await request.get("/api/v1/threads/" + th.ID)).json()).messages.length;
+      };
+      const say = async (words) => {
+        await page.locator("main textarea").fill(words);
+        await page.locator("main").getByRole("button", { name: "发送", exact: true }).click();
+      };
+      const waters = ["量一下阳台", "家里"], asks = ["问一下明早的天气", "没归项目"]; // 项目里先有一条，树上才有它；最后说的是另一条
+      expect((await request.post("/api/v1/chat/send", { data: { prompt: waters[0], harness: "fake", cwd: folder } })).ok()).toBeTruthy();
+      await expect.poll(threads).toEqual([waters]);
+      await page.goto("/");
+      await page.locator("main [data-auto-route-toggle]").click();
+      await page.getByRole("menuitemradio", { name: "新开一件" }).click();
+      await say(asks[0]);
+      await expect.poll(threads).toEqual([waters, asks].sort());
+      await expect.poll(() => said("问一下明早的天气")).toBe(2);
+
+      await page.goto("/settings");
+      await project(page, "家里").hover();
+      await page.getByRole("button", { name: "在「家里」里说一件事" }).click();
+      await expect(page).toHaveURL(site.url + "/");
+      await expect(page.locator("main textarea")).toBeFocused();
+      const into = page.locator(".composer [data-auto-route-toggle]");
+      await expect(page.locator(".composer")).toContainText("balcony");
+      await expect(into).toContainText("新开一件");
+      await capture(page, "begin");
+
+      await say("把阳台的灯换成感应的");
+      await expect.poll(threads).toEqual([["把阳台的灯换成感应的", "家里"], waters, asks].sort());
+      expect(await said("问一下明早的天气"), "刚才那条里没有多出话来").toBe(2);
+      await expect(into, "只管那一句").not.toContainText("新开一件");
+      await expect(page.locator(".composer"), "项目也是").not.toContainText("balcony");
+      await service?.close?.();
+    });
+  });
+
 
 test("一个项目里很多条时先露最近几条，要紧的不藏；更早的点了再取", async ({ page }) => {
   const many = Array.from({ length: 20 }, (_, i) => thread("old" + i, "旧事 " + i, "codex", "工作", -1, "07:" + String(59 - i).padStart(2, "0"), i === 15 ? { Unread: true } : {}));
