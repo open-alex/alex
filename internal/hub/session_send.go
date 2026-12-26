@@ -17,7 +17,7 @@ const sessionSend = "session_send" // channel of what one conversation tells ano
 // comes of them. With only, the turn has that one tool and no other, and leaves
 // the permission of the conversation as it is.
 func tellConversation(ctx context.Context, h *Hub, tid domain.ThreadID, notice, words, only string) (SendResult, error) {
-	req := SendRequest{by: speaker{Name: itself}, ThreadID: tid, Channel: "web", Prompt: notice, controlNotice: notice, modelPrompt: words, onlyTool: only}
+	req := SendRequest{by: speaker{Name: itself, Proved: true}, ThreadID: tid, Channel: "web", Prompt: notice, controlNotice: notice, modelPrompt: words, onlyTool: only}
 	req.ownerBinding, req.saidAt = whoseConversation(ctx, h, tid)
 	if only == "" {
 		return h.Send(ctx, req)

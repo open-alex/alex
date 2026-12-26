@@ -226,7 +226,7 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 					http.Error(w, say.T("预算保护已暂停执行，请先在可观测页检查预算"), http.StatusConflict)
 					return
 				}
-				req.ownerEntry = "web"
+				req.ownerEntry, req.proved = "web", byHisHand(h, r)
 			}
 			req.AuthorID, req.others = author(h, r), !mayRevise(h, r, mid)
 			switch {

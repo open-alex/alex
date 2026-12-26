@@ -265,9 +265,16 @@ func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.
 // a device without a grant, and not in a home that is set up for it.
 func unrestricted(ctx context.Context, h *Hub, id domain.NodeID, harness domain.HarnessKind) bool {
 	n, err := h.store.GetNode(ctx, id)
-	return err == nil && slices.ContainsFunc(n.Harnesses, func(on domain.NodeHarness) bool {
-		return on.Harness == harness && on.Capabilities["unrestricted"] == true
-	})
+	return err == nil && slices.ContainsFunc(n.Harnesses, func(on domain.NodeHarness) bool { return on.Harness == harness && isUnrestricted(on) })
+}
+
+func isUnrestricted(on domain.NodeHarness) bool { return on.Capabilities["unrestricted"] == true }
+
+// anyUnrestricted tells whether there is a device at all where that is so. What
+// cannot be read counts as such.
+func anyUnrestricted(ctx context.Context, h *Hub) bool {
+	all, err := h.store.ListNodes(ctx)
+	return err != nil || slices.ContainsFunc(all, func(n domain.Node) bool { return slices.ContainsFunc(n.Harnesses, isUnrestricted) })
 }
 
 // managed tells whether a session ran in a home that a device had set up for it.

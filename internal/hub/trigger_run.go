@@ -286,7 +286,7 @@ func beginRun(ctx context.Context, h *Hub, tr *domain.Trigger, past store.Trigge
 // taskSays is what a task says when it runs, the way it is now.
 func taskSays(tr domain.Trigger, run *store.Firing) SendRequest {
 	return SendRequest{
-		by:             speaker{Name: itself},
+		by:             speaker{Name: itself, Proved: !tr.State.Unproved},
 		firing:         run,
 		Channel:        "trigger",
 		ExternalChatID: "trigger:" + string(tr.ID),

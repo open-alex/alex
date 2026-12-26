@@ -99,7 +99,7 @@ func (h *Hub) advanceMission(w http.ResponseWriter, r *http.Request, mid domain.
 	first := store.MissionMailboxItem{
 		RequestID: req.RequestID, RequestHash: hash,
 		NodeName: string(node.ID), Harness: string(req.Harness), CWD: info.Dir,
-		AuthorID: "owner", Instruction: say.T("核对目标并决定下一步"), Permission: goal.Permission,
+		AuthorID: "owner", Instruction: say.T("核对目标并决定下一步"), Permission: goal.Permission, Proved: byHisHand(h, r),
 		Advance: &store.MissionAdvance{Phase: "review", Revision: req.Revision, Remaining: req.Steps, Note: req.Note, State: "queued"},
 	}
 	h.missionMu.Lock()

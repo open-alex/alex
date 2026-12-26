@@ -755,7 +755,7 @@ func handsOver(t *testing.T, h *Hub) SendResult {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.StatusText, err = takeOver(t.Context(), h, res.ThreadID, time.Time{}); err != nil {
+	if res.StatusText, err = takeOver(t.Context(), h, res.ThreadID, time.Time{}, true); err != nil {
 		t.Fatal(err)
 	}
 	return res

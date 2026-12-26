@@ -57,6 +57,7 @@ type coverageRun struct {
 	Idle    time.Time      `json:"idle,omitzero"`     // since when nothing could begin
 	Why     string         `json:"why,omitempty"`     // nothing more begins, because of this
 	Stopped bool           `json:"stopped,omitempty"` // by the owner
+	Proved  bool           `json:"proved,omitempty"`  // whoever had a hand in it, see speaker
 	Ended   time.Time      `json:"ended,omitzero"`
 	Items   []coverageItem `json:"items"`
 }
@@ -133,7 +134,7 @@ func saveCoverage(ctx context.Context, h *Hub, tid domain.ThreadID, c ownerCover
 // is still open, and has Alex go through it. since is how far back he wants to
 // go, if he said so. Said again while it goes on, it adds what is new. What he took
 // out or goes on with himself stays so.
-func takeOver(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time) (string, error) {
+func takeOver(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time, proved bool) (string, error) {
 	work, err := openWork(ctx, h, tid, since)
 	if err != nil {
 		return "", err
@@ -175,7 +176,7 @@ func takeOver(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time)
 		}
 		return cmp.Or(rank(a)-rank(b), a.Since.Compare(b.Since))
 	})
-	run.Items, run.Idle = work, time.Time{}
+	run.Items, run.Idle, run.Proved = work, time.Time{}, run.Proved && proved
 	if !slices.ContainsFunc(work, coverageItem.next) && !slices.ContainsFunc(work, func(it coverageItem) bool { return it.Step != "" }) {
 		run.Ended = h.now() // there is nothing to go through, and the list says it all
 	}
@@ -193,7 +194,7 @@ func takeOver(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time)
 
 // takeNamed goes on with one piece that Alex left alone, now that the owner asks for this
 // very one.
-func takeNamed(ctx context.Context, h *Hub, tid domain.ThreadID, id string) (string, error) {
+func takeNamed(ctx context.Context, h *Hub, tid domain.ThreadID, id string, proved bool) (string, error) {
 	latest, err := h.store.LastMessage(ctx)
 	if err != nil {
 		return "", err
@@ -244,7 +245,7 @@ func takeNamed(ctx context.Context, h *Hub, tid domain.ThreadID, id string) (str
 	} else {
 		run.Items = append(run.Items, it)
 	}
-	run.Idle = time.Time{}
+	run.Idle, run.Proved = time.Time{}, run.Proved && proved
 	if err = saveCoverage(ctx, h, at, asList(h, run, c.Kept)); err != nil {
 		return "", err
 	}
@@ -278,7 +279,7 @@ func unlessListed(ctx context.Context, h *Hub, tid domain.ThreadID, meant func(c
 }
 
 func newRun(h *Hub) coverageRun {
-	return coverageRun{ID: domain.NewID("hnd"), Until: h.now().Add(handoverLasts)}
+	return coverageRun{ID: domain.NewID("hnd"), Until: h.now().Add(handoverLasts), Proved: true}
 }
 
 func asList(h *Hub, run coverageRun, kept []coverageItem) ownerCoverage {

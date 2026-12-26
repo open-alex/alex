@@ -37,6 +37,7 @@ type waitRequest struct {
 	Times       int                   `json:"times,omitempty"`       // how often in all, if the owner said
 	Nth         int                   `json:"nth,omitempty"`         // which of them this is, from the second on
 	Permission  domain.PermissionMode `json:"permission,omitempty"`  // of the turn that put it off. Alex sets it, see registerWait
+	Proved      bool                  `json:"proved,omitempty"`      // see speaker. Alex sets this as well
 	made        bool                  // the mission is there for nothing else
 	replaces    domain.TriggerID      // the wait this one takes over from
 	extended    bool                  // the same condition with more time
@@ -48,6 +49,7 @@ type ownerAnswer struct {
 	WaitSeconds int64                 `json:"wait_seconds,omitempty"`
 	Instruction string                `json:"instruction,omitempty"`
 	tier        domain.PermissionMode // what the wait was put off with
+	proved      bool                  // see speaker
 }
 
 func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.MissionID, action string) {
@@ -70,6 +72,7 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 			return
 		}
 		q.Permission = "" // it goes by the conversation, and nobody can say otherwise
+		q.Proved = byHisHand(h, r)
 		if receipt, err = h.registerWait(r.Context(), mid, q); err == nil {
 			err = askedOnPage(r.Context(), h, mid)
 		}
@@ -79,6 +82,7 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 			http.Error(w, say.T("请检查答复"), http.StatusBadRequest)
 			return
 		}
+		q.proved = byHisHand(h, r)
 		receipt, err = h.answerControl(r.Context(), mid, q, action == "cancel-wait")
 	}
 	if err != nil {
@@ -425,7 +429,7 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 					ringMeanwhile(ctx, h, tr.ID)
 					return
 				}
-				if err = h.resumeControlled(ctx, mid, c, ownerAnswer{Instruction: tr.Prompt, tier: q.Permission}, true, status.note); err == nil {
+				if err = h.resumeControlled(ctx, mid, c, ownerAnswer{Instruction: tr.Prompt, tier: q.Permission, proved: q.Proved}, true, status.note); err == nil {
 					h.publishControl(mid)
 				}
 				return
@@ -500,6 +504,7 @@ func resumeState(c *store.MissionControl, thread domain.ThreadID, now time.Time,
 func (h *Hub) resumeControlled(ctx context.Context, mid domain.MissionID, c store.MissionControl, q ownerAnswer, met bool, evidence string) error {
 	now := h.now()
 	next := controlItem(c, q.Instruction)
+	next.Proved = q.proved
 	if !met {
 		next.OwnerEntry = "web"
 	} else {
@@ -577,7 +582,7 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 	}
 	th, err := h.store.GetThread(ctx, c.Thread)
 	if err == nil && th.MissionID == mid && h.localProfileAllowed(ctx, th) {
-		req := SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, ExternalMsgID: number, by: speaker{Name: theOwner}, ownerBinding: webOwner}
+		req := SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, ExternalMsgID: number, by: speaker{Name: theOwner, Proved: q.proved}, ownerBinding: webOwner}
 		if res, kept, err := keepNextStep(ctx, h, c, req); kept || err != nil {
 			return whereItWent(res), err
 		}

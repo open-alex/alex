@@ -455,6 +455,7 @@ type MissionMailboxItem struct {
 	OwnerEntry  string                `json:"owner_entry,omitempty"` // where the verified owner said it; AuthorID alone proves nothing
 	Others      bool                  `json:"others,omitempty"`      // said by somebody else under a goal of the owner's; how it goes says nothing about the goal
 	Permission  domain.PermissionMode `json:"permission,omitempty"`  // the most it may do if the owner does not set it off himself
+	Proved      bool                  `json:"proved,omitempty"`      // it surely comes of the owner's own doing. Without it a device keeps to its limits
 	Reason      string                `json:"reason,omitempty"`
 	NodeName    string                `json:"node,omitempty"`
 	Tier        string                `json:"tier,omitempty"`

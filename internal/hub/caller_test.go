@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"net/http"
@@ -25,7 +26,7 @@ func init() {
 		_ = shell.Run()
 		os.Exit(0)
 	}
-	req, _ := http.NewRequest("POST", url+"/api/v1/triggers", strings.NewReader(`{"name":"自己敲的","kind":"interval","schedule_expr":"1h","prompt":"看看","enabled":true}`))
+	req, _ := http.NewRequest("POST", url+cmp.Or(os.Getenv("ALEX_TEST_PATH"), "/api/v1/triggers"), strings.NewReader(cmp.Or(os.Getenv("ALEX_TEST_BODY"), `{"name":"自己敲的","kind":"interval","schedule_expr":"1h","prompt":"看看","enabled":true}`)))
 	req.Header.Set("X-Alex-Web", "1")
 	req.Header.Set("Origin", os.Getenv("ALEX_TEST_ORIGIN"))
 	req.Header.Set("Content-Type", "application/json")

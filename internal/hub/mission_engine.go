@@ -30,6 +30,7 @@ var ErrMissionPaused = errors.New("mission is paused after consecutive failures"
 type MissionInstructRequest struct {
 	RequestID   string             `json:"request_id,omitempty"`
 	ownerEntry  string             // where the owner said it, if they did
+	proved      bool               // see speaker
 	others      bool               // somebody else says it under a goal of the owner's
 	afterCut    bool               // the last turn broke off with its device
 	Instruction string             `json:"instruction"`
@@ -170,6 +171,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		CWD:         req.CWD,
 		Status:      "pending",
 		OwnerEntry:  req.ownerEntry,
+		Proved:      req.proved,
 		Others:      req.others,
 	}
 	var queueDepth int

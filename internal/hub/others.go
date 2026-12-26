@@ -152,9 +152,9 @@ func joins(ctx context.Context, h *Hub, req SendRequest, last domain.Session) bo
 func aModel(ctx context.Context, h *Hub, from domain.Session) speaker {
 	switch by := worksFor(ctx, h, from); by.Name {
 	case theOwner:
-		return speaker{Name: "model", Helps: true}
+		return speaker{Name: "model", Helps: true, Proved: by.Proved}
 	case itself, "":
-		return speaker{Name: "model"}
+		return speaker{Name: "model", Proved: by.Proved}
 	default:
 		return by
 	}

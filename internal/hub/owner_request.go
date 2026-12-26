@@ -659,7 +659,7 @@ func (c *ownerCall) moment() (time.Time, error) {
 }
 
 func (c *ownerCall) condition(p store.HostedProject, hosted bool) (waitRequest, error) {
-	q := waitRequest{Instruction: strings.TrimSpace(c.q.Then), AnswerOnly: c.q.AnswerOnly, Thread: c.th.ID, Permission: cmp.Or(c.tier, c.sess.PermissionMode)}
+	q := waitRequest{Instruction: strings.TrimSpace(c.q.Then), AnswerOnly: c.q.AnswerOnly, Thread: c.th.ID, Permission: cmp.Or(c.tier, c.sess.PermissionMode), Proved: c.turn.Proved}
 	if q.Instruction == "" {
 		return q, say.Errorf("请用 then 写明条件满足后要做的事，要能单独看懂")
 	}
@@ -843,6 +843,7 @@ func (c *ownerCall) extendWait(ctx context.Context) (store.OwnerRequest, error) 
 		}
 	}
 	q.replaces, q.extended, q.Permission = control.WaitID, true, least(q.Permission, c.sess.PermissionMode)
+	q.Proved = q.Proved && c.turn.Proved
 	receipt, err := c.h.registerWait(ctx, c.th.MissionID, q)
 	if err != nil {
 		return none, err

@@ -605,6 +605,7 @@ type TriggerState struct {
 	Left  TriggerTraces `json:"left,omitzero"`
 
 	Permission PermissionMode `json:"permission,omitempty"` // what the turn could do in which the owner asked for it
+	Unproved   bool           `json:"unproved,omitempty"`   // that turn may have been begun by a model with the alex command
 }
 
 // TriggerRetry is what was settled about trying one run again. A reminder whose run met

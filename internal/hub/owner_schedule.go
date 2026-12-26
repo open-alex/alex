@@ -61,7 +61,7 @@ func (c *ownerCall) claim() string {
 func (c *ownerCall) schedule(ctx context.Context) (none store.OwnerRequest, err error) {
 	h, now, text := c.h, c.h.now(), strings.TrimSpace(c.q.Then)
 	tr := domain.Trigger{AgentID: c.th.AgentID, Name: shorten(cmp.Or(strings.TrimSpace(c.q.Name), text), 40), Prompt: text,
-		Report: domain.ReportBack, Enabled: true, AskedIn: c.turn.Message}
+		Report: domain.ReportBack, Enabled: true, AskedIn: c.turn.Message, State: domain.TriggerState{Unproved: !c.turn.Proved}}
 	switch {
 	case c.q.What != domain.Remind && c.q.What != "do":
 		return none, say.Errorf("请用 what 写明是 remind（到点把 then 这句话告诉本人）还是 do（到点去做 then，再把结果告诉本人）")

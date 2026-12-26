@@ -366,18 +366,19 @@ func begin(ctx context.Context, h *Hub, run string, it coverageItem) bool {
 	}
 	it.Copy = lookInCopies(ctx, h, []domain.Thread{{ID: it.Thread}})[it.Thread]
 	it.Step, it.Wait, it.Halted = domain.NewID("hnd"), "", false
+	proved := false
 	ok, err := editPiece(ctx, h, run, key, func(r *coverageRun, now *coverageItem) bool {
 		if r.Why != "" || now.Step != was || now.Left != "" {
 			return false
 		}
-		*now, r.Idle = it, time.Time{}
+		*now, r.Idle, proved = it, time.Time{}, r.Proved
 		return true
 	})
 	if !ok || err != nil {
 		return false
 	}
 	key = it.key()
-	if _, err = h.InstructMission(ctx, m.ID, MissionInstructRequest{RequestID: it.Step, AuthorID: handoverAuthor, ThreadID: it.Thread, afterCut: it.Todo == workCut, Instruction: oneRound(revs[len(revs)-1], it.Todo, leftBehind(ctx, h, HandoverRow{Mission: it.Mission, Thread: it.Thread}, it.Copy))}); err != nil {
+	if _, err = h.InstructMission(ctx, m.ID, MissionInstructRequest{RequestID: it.Step, AuthorID: handoverAuthor, proved: proved, ThreadID: it.Thread, afterCut: it.Todo == workCut, Instruction: oneRound(revs[len(revs)-1], it.Todo, leftBehind(ctx, h, HandoverRow{Mission: it.Mission, Thread: it.Thread}, it.Copy))}); err != nil {
 		return leave(err)
 	}
 	return true
@@ -767,9 +768,9 @@ func askedToTakeOver(ctx context.Context, c *ownerCall) (string, error) {
 		return msg, err
 	}
 	if c.q.Mission != "" {
-		return takeNamed(ctx, c.h, c.th.ID, string(c.q.Mission))
+		return takeNamed(ctx, c.h, c.th.ID, string(c.q.Mission), c.turn.Proved)
 	}
-	return takeOver(ctx, c.h, c.th.ID, since)
+	return takeOver(ctx, c.h, c.th.ID, since, c.turn.Proved)
 }
 
 // whatFollows tells the model what is its to do after a request, and what is not.

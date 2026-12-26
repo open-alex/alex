@@ -1504,7 +1504,7 @@ func resend(ctx context.Context, h *Hub, id, by string) error {
 			req.placed, req.PermissionMode = true, stepTier(ctx, h, store.MissionMailboxItem{ThreadID: f.ThreadID, Permission: least(req.PermissionMode, h.defaultTier(ctx))})
 			f.Request = pack(req)
 		} else if by == webOwner && formerly(ctx, h, req.ownerBinding) {
-			req.Channel, req.by, req.ownerBinding, req.feishuRoute = "web", speaker{Name: theOwner}, by, nil
+			req.Channel, req.by, req.ownerBinding, req.feishuRoute = "web", speaker{Name: theOwner, Proved: req.by.Proved}, by, nil
 			f.Request = pack(req)
 			_ = h.store.MarkOwnerWord(ctx, f.Message, "", "") // a turn it began before may have left that account's
 		}

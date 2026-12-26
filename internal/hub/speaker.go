@@ -22,6 +22,11 @@ type speaker struct {
 	Token bool   `json:"token,omitempty"` // showed a token of his own, which no model has
 	Away  bool   `json:"away,omitempty"`  // the owner, on the page he opens from outside
 
+	// Proved is that it surely comes from the owner: from his own page or his Feishu
+	// account, or out of a turn or a task that did. The alex command is not enough,
+	// because a model can run it.
+	Proved bool `json:"proved,omitempty"`
+
 	unsure string // what to tell the owner where it could be him and nobody can say
 }
 
@@ -37,16 +42,18 @@ func whoSays(ctx context.Context, h *Hub, req SendRequest) speaker {
 		return req.by
 	}
 	if h.verifiedOwner(ctx, req.ownerBinding) {
-		return speaker{Name: theOwner}
+		return speaker{Name: theOwner, Proved: req.by.Proved} // the binding may only tell whose conversation it is
 	}
 	return speaker{}
 }
 
-// vouched is what a device hears of whose turn it is, and nothing where it is not the
-// owner's or done for him. The step that only settles what a goal does next has no
-// use for more than to read.
+// vouched is what a device hears of whose turn it is, and nothing where it is not
+// proved to be the owner's or done for him. The step that only settles what a goal
+// does next has no use for more than to read.
 func vouched(by speaker, settles bool) string {
 	switch {
+	case !by.Proved:
+		return ""
 	case by.Name == theOwner:
 		return protocol.ByOwner
 	case (by.Name == itself || by.Helps) && !settles:
@@ -59,7 +66,7 @@ func vouched(by speaker, settles bool) string {
 // is the owner's own page. His name on anything else does not make it his word.
 func fromRequest(h *Hub, r *http.Request, binding string) speaker {
 	if binding != "" {
-		return speaker{Name: theOwner}
+		return speaker{Name: theOwner, Proved: true}
 	}
 	if by := whoSends(h, r); by.Name != theOwner {
 		return by
@@ -96,14 +103,14 @@ func worksFor(ctx context.Context, h *Hub, sess domain.Session) speaker {
 		return speaker{}
 	}
 	if turn.Entry != "" {
-		return speaker{Name: theOwner}
+		return speaker{Name: theOwner, Proved: turn.Proved}
 	}
 	names, err := h.store.TurnSaidBy(ctx, turn.Command)
 	if err != nil || len(names) == 0 {
 		return speaker{}
 	}
 	if !slices.ContainsFunc(names, func(n string) bool { return n != theOwner && n != itself }) {
-		return speaker{Name: itself}
+		return speaker{Name: itself, Proved: turn.Proved}
 	}
 	if len(names) == 1 {
 		return speaker{Name: names[0]}
@@ -132,16 +139,16 @@ func fromFeishu(binding string) speaker {
 	if binding == "" {
 		return speaker{Name: "feishu"}
 	}
-	return speaker{Name: theOwner}
+	return speaker{Name: theOwner, Proved: true}
 }
 
 // ofStep is who asked for a step of a goal. Alex takes the others itself.
 func ofStep(it store.MissionMailboxItem) speaker {
 	switch {
 	case it.OwnerEntry != "":
-		return speaker{Name: theOwner}
+		return speaker{Name: theOwner, Proved: it.Proved}
 	case it.Advance != nil || it.ControlRevision != 0 || it.AuthorID == handoverAuthor:
-		return speaker{Name: itself}
+		return speaker{Name: itself, Proved: it.Proved}
 	}
 	author := it.AuthorID
 	if !strings.HasPrefix(author, "principal:") { // earlier versions let anybody sign as the owner
