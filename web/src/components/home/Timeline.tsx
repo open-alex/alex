@@ -8,6 +8,7 @@ import { AnswerRow } from "./AnswerRow";
 import { AwayLine, useAwayWords } from "./AwayLine";
 import { DoingRow } from "./DoingRow";
 import { left, type Kept } from "./left";
+import { ResultRow } from "./ResultRow";
 import { SaidRow, Stopped } from "./SaidRow";
 import { Day, Stream } from "./Stream";
 import { usePlace } from "./usePlace";
@@ -141,7 +142,7 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
       {/* 平着排，各有各的 key：他补了一句，正在写的那一行换到下面，还是原来那一行。 */}
       {rows.flatMap((row, i) => {
         const { id, kind, turn = id, thread } = row;
-        const before = rows[i - 1], after = rows[i + 1], said = kind === "said", told = kind === "news" || kind === "receipt";
+        const before = rows[i - 1], after = rows[i + 1], said = kind === "said", told = kind === "news" || kind === "receipt" || kind === "result";
         const { came, fresh } = known.current!.get(id)!;
         // 他刚说的那句，回答一来就是全的，不用再点一下。
         const watched = left.opened.get(turn) ?? (came && !!row.more && !!row.to?.some((s) => s.id === lastSaid));
@@ -154,6 +155,7 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
             data-answer={said || told ? undefined : id} data-kind={said ? undefined : kind} data-alex-news={kind === "news" ? "" : undefined} data-owner-receipt={kind === "receipt" ? "" : undefined}>
             {said
               ? <SaidRow row={row} latest={latest.get(thread.id) === id} answered={!!after && after.kind !== "said" && after.turn === row.turn} onPutBack={onPutBack} onQuote={onQuote} onAsked={toAsked} />
+              : kind === "result" ? <ResultRow row={row} />
               : <AnswerRow row={row} watched={watched} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote}
                   follows={id !== awayAt && (row.to?.length ?? 0) <= 1 && before?.kind === "said" && before.turn === row.turn} />}
           </div>,

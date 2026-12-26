@@ -5802,6 +5802,7 @@ msgstr "打开 Lark 控制台"
 #. placeholder {0}: thread.title
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Reply.tsx
+#: src/components/home/ResultRow.tsx
 #: src/components/home/SaidRow.tsx
 #: src/components/home/Side.tsx
 msgid "打开《{0}》"

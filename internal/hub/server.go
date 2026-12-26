@@ -1188,6 +1188,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if err != nil {
 			return err
 		}
+		tr = bareStep(tr)
 		busPayload["tool_run"] = tr
 		lbl := protocol.HumanizeTool(p.Tool)
 		busPayload["display_name"] = lbl.DisplayName
@@ -1229,6 +1230,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if err != nil {
 			return err
 		}
+		tr = bareStep(tr)
 		busPayload["tool_run"] = tr
 		lbl := protocol.HumanizeTool(tr.Tool)
 		busPayload["display_name"] = lbl.DisplayName

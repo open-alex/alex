@@ -485,7 +485,8 @@ func askWhy(ctx context.Context, h *Hub, mid domain.MissionID, u *store.Uncommit
 		{"", say.Later("没有记清 %s 是谁改的。")},
 	} {
 		if files := by[one.Doubt]; len(files) > 0 {
-			why = then(why, say.T(one.zh, namesWithOwner(ctx, h, mid, u, files)))
+			// A full-width bracket already leaves room behind it.
+			why = then(why, strings.ReplaceAll(say.T(one.zh, namesWithOwner(ctx, h, mid, u, files)), "） ", "）"))
 		}
 	}
 	return why

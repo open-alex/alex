@@ -252,6 +252,7 @@
   .look .companion-msg-system-line.hm-told { flex-wrap: nowrap; align-items: flex-start; justify-content: flex-start; padding: 8px 12px; border-radius: var(--radius-card); font-size: var(--text-caption); line-height: 1.55; text-align: left; }
   .look .hm-told > .i { flex: none; margin-top: 3px; }
   .look .hm-told > div { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .look .hm-told .alex-codex-prose { font-size: inherit; line-height: inherit; white-space: normal; }
   .look .companion-vrow:empty { display: none; }
   .look .hm-found { display: block; margin: 0 0 4px; font-size: var(--text-caption); color: var(--link); }
   .look .companion-vrow:has(> .is-user) > .hm-found { text-align: right; }

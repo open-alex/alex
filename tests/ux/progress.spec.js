@@ -311,10 +311,10 @@ for (const mobile of [false, true]) {
       if (mobile) await page.setViewportSize({ width: 390, height: 844 });
       const oldest = await create(request, "需要核对的最早一项");
       askNow(hubHome, oldest);
-      for (let i = 0; i < 4; i++)
+      for (let i = 0; i < 5; i++)
         askNow(hubHome, await create(request, "继续帮我把这个项目做好"));
       const initial = await current(request);
-      expect(initial.owner).toHaveLength(5);
+      expect(initial.owner).toHaveLength(6);
       expect(initial.owner.at(-1).mission_id).toBe(oldest);
       const prompt = "现在在做什么，哪些做了，哪些还没做";
       const service = await decider({ [prompt]: ["overall"] });
@@ -325,16 +325,16 @@ for (const mobile of [false, true]) {
       const start = Date.now();
       await button(page, "发送").click();
       const reply = answers(page);
-      await expect(reply).toContainText("等你 · 5");
+      await expect(reply).toContainText("等你 · 6");
       const more = reply.getByRole("link", { name: "另有 1 项，查看全部" });
       await expect(more).toHaveAttribute("href", "/progress?show=owner");
       expect(Date.now() - start).toBeLessThan(10000);
       const duplicates = reply.getByRole("link", {
         name: /继续帮我把这个项目做好/,
       });
-      await expect(duplicates).toHaveCount(4);
-      expect(new Set(await duplicates.allTextContents()).size).toBe(4);
-      for (let i = 0; i < 4; i++) {
+      await expect(duplicates).toHaveCount(5);
+      expect(new Set(await duplicates.allTextContents()).size).toBe(5);
+      for (let i = 0; i < 5; i++) {
         await expect(duplicates.nth(i)).toHaveAttribute(
           "href",
           "/missions/" + initial.owner[i].mission_id,
@@ -345,7 +345,7 @@ for (const mobile of [false, true]) {
       await expect(page).toHaveURL(/\/progress\?show=owner$/);
       const lane = page.locator("[data-progress-lane=owner]");
       await expect(lane).toBeVisible();
-      await expect(lane.locator("[data-progress-card]")).toHaveCount(5);
+      await expect(lane.locator("[data-progress-card]")).toHaveCount(6);
       const hidden = lane
         .locator("article")
         .filter({ hasText: "需要核对的最早一项" });

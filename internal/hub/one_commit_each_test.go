@@ -271,7 +271,7 @@ func TestWhatIsPutBackIsNotedInItsTurn(t *testing.T) {
 // all of this one.
 func TestAChangeComesAfterTheOneBeforeIt(t *testing.T) {
 	const (
-		asked   = "动手之前，login.go（「登录页上线」留下的） 里就有没提交的改动。"
+		asked   = "动手之前，login.go（「登录页上线」留下的）里就有没提交的改动。"
 		stopped = "已停下检查，login.go 改了还没有提交。想接着做，在这里说一声。不用再改的话，回「检查并提交」。"
 	)
 	begin := func(t *testing.T) (s *site, first, second domain.MissionID, btid domain.ThreadID) {
@@ -350,7 +350,7 @@ func TestHeOrdersItAfterTheNextTurn(t *testing.T) {
 	s.edit("login.go", "3")
 	s.ends(turn, "done")
 	s.settle()
-	s.wants(second, "等你", "review", "动手之前，login.go（「登录页上线」留下的） 里就有没提交的改动。")
+	s.wants(second, "等你", "review", "动手之前，login.go（「登录页上线」留下的）里就有没提交的改动。")
 	_, _, before, _ := s.shows(first)
 	s.ends(s.turn(tid, "为什么没通过"), "done")
 	s.settle()
