@@ -705,11 +705,26 @@ func (c *ownerCall) condition(ctx context.Context, p store.HostedProject, hosted
 			if err != nil {
 				return q, err
 			}
-			if q.Mission = goal.ID; goal.ID == "" || q.Early && !q.Released { // only a goal can be confirmed or deployed
-				q.Kind, q.After, q.Mission, q.Early, q.Released = waitThread, th.ID, "", false, false
+			if q.Mission = goal.ID; q.Early && !q.Released {
+				q.Kind, q.After, q.Mission, q.Early = waitThread, th.ID, "", false
+			} else if goal.ID == "" {
+				w, err := workOf(ctx, c.h, waitRequest{Kind: waitThread, After: th.ID})
+				switch {
+				case err != nil:
+					return q, err
+				case w.his: // that goal is closed, and nothing was said there since
+					q.Mission = th.MissionID
+				case c.q.Confirmed:
+					return q, nothingToConfirm(w.title)
+				default:
+					return q, say.Errorf("没有登记：《%s》没有定目标，看不出部署了没有。等部署好以后在这条对话里说一声，就开始", w.title)
+				}
 			}
 		} else if q.Mission == "" {
 			return q, say.Errorf("请用 mission_id 或 thread_id 写明等哪一件，编号可以用 alex_mission_status 或 alex_thread_list 查")
+		}
+		if c.q.Confirmed {
+			return q, isHisToConfirm(ctx, c.h, q.Mission)
 		}
 	default:
 		return q, say.Errorf("until 只能是 time、commit、ci、mission 或 conversation")

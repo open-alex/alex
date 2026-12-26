@@ -62,6 +62,7 @@ for (const [width, theme] of [[1440, "light"], [390, "dark"]])
       const row = page.locator("[data-progress-lane=owner] article").filter({ hasText: "再发新版" });
       await expect(row).toContainText("前一件没做完，这一件还没开始");
       await expect(row).toContainText("《依赖升级》被停下了，没做完");
+      await expect(row).toContainText("让它接着做，它做完这一件就开始。");
       await expect(row).not.toContainText("没有新进展");
       expect(await narrow(page)).toBe(0);
       await capture(page, "asks");

@@ -124,6 +124,25 @@ func (r *afterRig) asked(at SendResult, says ...string) {
 	}
 }
 
+// waitOf is the wait of a conversation as the page gets it.
+func (r *afterRig) waitOf(at SendResult) WaitInfo {
+	r.Helper()
+	for _, w := range board(r.T, r.h).Conditions {
+		if w.Thread == at.ThreadID && w.State == "waiting" {
+			return w
+		}
+	}
+	r.Fatal("it does not wait")
+	return WaitInfo{}
+}
+
+func (r *afterRig) confirms(mid domain.MissionID) {
+	r.Helper()
+	if w := r.web("POST", "/api/v1/missions/"+string(mid)+"/workspace", map[string]any{"revision": 1, "action": "complete", "checked": []int{}}); w.Code != http.StatusOK {
+		r.Fatal(w.Code, w.Body)
+	}
+}
+
 func TestWorkBeginsAfterAConversation(t *testing.T) {
 	r := newAfterRig(t)
 	first := r.begins("依赖升级")
@@ -499,6 +518,225 @@ func TestWhatCannotBeWaitedFor(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	refused(a, map[string]any{"until": "conversation", "thread_id": d.ThreadID}, "已经归档")
+}
+
+// He said that he looks at it first, or that it has to be deployed. Of a conversation
+// without a goal nothing here ever tells that, so he hears that it is not registered.
+func TestAConversationHasNothingToConfirm(t *testing.T) {
+	for _, until := range []string{"conversation", "mission"} {
+		for said, says := range map[string]string{"confirmed": "看过以后", "released": "部署好以后"} {
+			t.Run(until+" "+said, func(t *testing.T) {
+				r := newAfterRig(t)
+				first := r.begins("依赖升级")
+				next := r.begins("等我看过依赖升级那条再发新版")
+				_, refused := r.request(next, map[string]any{"action": "wait", "until": until, "thread_id": first.ThreadID, said: true, "then": "发新版"})
+				for _, want := range []string{"没有登记", "《依赖升级》", says, "说一声"} {
+					if !strings.Contains(refused, want) {
+						t.Errorf("%q, want %q", refused, want)
+					}
+				}
+				r.finish(next)
+				r.finish(first)
+				r.polls(2 * time.Minute)
+				r.nothingElse()
+			})
+		}
+	}
+	// What Alex opened itself for one change ends with the checks of that, without him.
+	t.Run("Alex 为一处改动开的", func(t *testing.T) {
+		h, cmds := ownerSite(t)
+		first := newOnWeb(viaDomain)(t, h, "", "把登录页的错别字改掉").ThreadID
+		edited(t, h, nextDispatch(t, cmds), "b", "c")
+		mid := mustThread(t, h, first).MissionID
+		if mid == "" {
+			t.Fatal("no goal was opened for the change")
+		}
+		newOnWeb(viaDomain)(t, h, "", "等我看过登录页那条再发新版")
+		cmd := nextDispatch(t, cmds)
+		for _, args := range []map[string]any{{"until": "conversation", "thread_id": first}, {"until": "mission", "mission_id": mid}, {"until": "mission", "mission_id": mid, "released": true}} {
+			args["action"], args["confirmed"], args["then"] = "wait", true, "发新版"
+			if out, refused := calls(t, h, cmd, "alex_owner_request", args); !strings.Contains(refused, "没有可以确认的事项") {
+				t.Errorf("%v: %q %v", args, refused, out)
+			}
+		}
+		own := asks(t, h, cmd, map[string]any{"action": "goal", "goal": "发新版"})["mission_id"].(string)
+		finishReply(t, h, cmd)
+		if w := webCall(t, h, "POST", "/api/v1/missions/"+own+"/wait", map[string]any{"kind": "mission", "mission_id": mid, "early": false, "instruction": "发新版"}, viaDomain); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "没有可以确认的事项") {
+			t.Error(w.Code, w.Body)
+		}
+	})
+	t.Run("已经确认过的", func(t *testing.T) {
+		r := newAfterRig(t)
+		first, mid := r.goal("依赖升级，你负责到底", "依赖升级")
+		r.finish(first)
+		r.confirms(mid)
+		next := r.begins("等我确认依赖升级那条以后再发新版")
+		out := r.mustRequest(next, map[string]any{"action": "wait", "until": "conversation", "thread_id": first.ThreadID, "confirmed": true, "then": "发新版"})
+		if got := out["receipt"].(string); !strings.Contains(got, "那条已经做完了，不用等，现在就开始。") {
+			t.Fatal(got)
+		}
+	})
+}
+
+// It asked him something and he left that, so it is not done. He is told once.
+func TestWorkDoesNotBeginOnAQuestionHeLeft(t *testing.T) {
+	for name, tc := range map[string]struct {
+		leaves func(r *afterRig, first SendResult, id string)
+		says   string
+	}{
+		"先放着": {func(r *afterRig, _ SendResult, id string) {
+			if w := r.web("POST", "/api/v1/choices/"+id+"/dismiss", nil); w.Code != http.StatusOK {
+				r.Fatal(w.Code, w.Body)
+			}
+		}, "《依赖升级》问你的问题先放着了，没做完"},
+		"停下": {func(r *afterRig, first SendResult, _ string) { mustStop(r.T, r.h, first.ThreadID, "") }, "《依赖升级》被停下了，没做完"},
+		"归档又恢复": {func(r *afterRig, first SendResult, _ string) {
+			for _, away := range []bool{true, false} {
+				if w := r.web("PATCH", "/api/v1/threads/"+string(first.ThreadID), map[string]any{"archived": away}); w.Code != http.StatusOK {
+					r.Fatal(w.Code, w.Body)
+				}
+				r.polls(time.Minute)
+			}
+		}, "《依赖升级》问你的问题还没答，没做完"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newAfterRig(t)
+			first := r.begins("依赖升级")
+			next := r.after(first.ThreadID, "等依赖升级那条做完再发新版", "发新版")
+			id := r.asks(first)
+			r.waits(next, "《依赖升级》在等你选一个做法")
+			tc.leaves(r, first, id)
+			for range 3 {
+				r.asked(next, tc.says, "这一件在等它，还没开始")
+				r.nothingElse()
+			}
+			if got := r.waitOf(next).Way; got != "让它接着做，它做完这一件就开始。" {
+				t.Errorf("he reads %q", got)
+			}
+			again := r.say(first.ThreadID, "先发一版")
+			r.opened(again)
+			r.waits(next)
+			r.finish(again)
+			r.begun(next, "《依赖升级》那条做完了，现在开始这一件。")
+		})
+	}
+}
+
+// A laptop that naps all night is no reason to ask him anything.
+func TestWorkWaitsForADeviceThatNaps(t *testing.T) {
+	h, mac, mock := feishuDesk(t)
+	setTestNow(h, time.Now())
+	first := chat(t, h, "依赖升级", nil)
+	one := mac.dispatched(1)
+	tellFeishu(t, h, "om_1", "/new 等依赖升级那条做完再发新版")
+	cmd := mac.dispatched(2)
+	asks(t, h, cmd, map[string]any{"action": "wait", "until": "conversation", "thread_id": first.ThreadID, "then": "发新版"})
+	mac.done(cmd)
+	waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), cmd.ThreadID) }, "the turn to end")
+	device := h.nodes.conn(mac.id)
+	for range 3 {
+		h.nodes.detachConn(mac.id, device)
+		for range 9 {
+			setTestNow(h, h.now().Add(10*time.Minute))
+			h.tickControls(t.Context())
+		}
+		if _, err := h.DrainOutboxOnce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		lanes, it := placed(t, h, inThread(cmd.ThreadID))
+		if !slices.Equal(lanes, []string{"等条件"}) || !strings.Contains(it.Detail, "《依赖升级》没有进展：") || !strings.Contains(it.Detail, "不在线") {
+			t.Fatalf("%v %q", lanes, it.Detail)
+		}
+		if n := sentToFeishu(mock, "还没满足"); n != 0 {
+			t.Fatalf("asked %d times in Feishu", n)
+		}
+		h.nodes.attachConn(mac.id, device)
+		setTestNow(h, h.now().Add(time.Minute))
+		h.tickControls(t.Context())
+	}
+	mac.done(one)
+	waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), first.ThreadID) }, "the first one to be done")
+	h.tickControls(t.Context())
+	if on := mac.dispatched(3); on.ThreadID != cmd.ThreadID {
+		t.Fatalf("%+v", on)
+	}
+}
+
+// His word that a goal is done counts for its conversation as well, however the last turn
+// there ended. What he says there afterwards is judged by itself.
+func TestWorkBeginsOnceHeConfirmsWhatBrokeOff(t *testing.T) {
+	r := newAfterRig(t)
+	first, mid := r.goal("依赖升级", "依赖升级")
+	next := r.after(first.ThreadID, "等依赖升级那条做完再发新版", "发新版")
+	r.fail(first, domain.ErrAPI5xx, "503")
+	r.asked(next, "《依赖升级》没做完")
+	r.confirms(mid)
+	on := r.begun(next, "你确认《依赖升级》做完了，现在开始这一件。", "本人已经确认")
+	r.finish(on)
+
+	more := r.say(first.ThreadID, "再把锁文件也升一下")
+	r.opened(more)
+	third := r.after(first.ThreadID, "等依赖升级那条做完再写公告", "写公告")
+	r.waits(third)
+	r.fail(more, domain.ErrAPI5xx, "503")
+	r.asked(third, "《依赖升级》没做完")
+}
+
+// What else is not done yet, or cannot begin yet.
+func TestWorkWaitsForAllOfIt(t *testing.T) {
+	t.Run("还没部署", func(t *testing.T) {
+		r := newAfterRig(t)
+		first, mid := r.goal("依赖升级，你负责到底", "依赖升级")
+		next := r.begins("等依赖升级部署好再写公告")
+		out := r.mustRequest(next, map[string]any{"action": "wait", "until": "mission", "mission_id": mid, "released": true, "then": "写公告"})
+		if got := out["receipt"].(string); !strings.Contains(got, "部署好，部署好就开始这一件") {
+			t.Fatal(got)
+		}
+		r.finish(next)
+		r.finish(first)
+		r.waits(next, "在等《依赖升级》部署好", "《依赖升级》还没有部署")
+		r.nothingElse()
+	})
+	t.Run("子任务没完", func(t *testing.T) {
+		r := newAfterRig(t)
+		first, mid := r.goal("依赖升级", "依赖升级")
+		todo, err := r.h.store.CreateTask(t.Context(), domain.Task{MissionID: mid, Title: "跑一遍回归", Status: domain.TaskPending})
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := r.after(first.ThreadID, "等依赖升级那条做完再发新版", "发新版")
+		r.finish(first)
+		r.waits(next, "《依赖升级》还有 1 个子任务没完成")
+		r.nothingElse()
+		if err = r.h.store.UpdateTaskReport(t.Context(), todo.ID, domain.TaskDone, "通过", ""); err != nil {
+			t.Fatal(err)
+		}
+		r.begun(next, "《依赖升级》那条做完了，你还没确认，现在开始这一件。")
+	})
+	t.Run("接到终端里", func(t *testing.T) {
+		r := newAfterRig(t)
+		first := r.begins("依赖升级")
+		next := r.after(first.ThreadID, "等依赖升级那条做完再发新版", "发新版")
+		r.finish(first)
+		inTerminal(t, r.h, protocol.DispatchCommandParams{SessionID: first.SessionID}, nil)
+		r.waits(next, "《依赖升级》接到终端里了，交回来才接着算")
+		r.nothingElse()
+	})
+	t.Run("后一件自己还在忙", func(t *testing.T) {
+		r := newAfterRig(t)
+		first := r.begins("依赖升级")
+		next := r.after(first.ThreadID, "等依赖升级那条做完再发新版", "发新版")
+		word := r.say(next.ThreadID, "顺便看一眼发布清单")
+		r.opened(word)
+		r.finish(first)
+		r.polls(2 * time.Minute)
+		r.nothingElse()
+		if c := r.control(next); c.WaitID == "" || c.Asked {
+			t.Fatalf("%+v", c)
+		}
+		r.finish(word)
+		r.begun(next, "《依赖升级》那条做完了，现在开始这一件。")
+	})
 }
 
 // The one that is waited for is put away meanwhile.

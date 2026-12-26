@@ -35,6 +35,7 @@ type WaitInfo struct {
 	Last      *time.Time       `json:"last_at,omitempty"`
 	Next      *time.Time       `json:"next_at,omitempty"`
 	Note      string           `json:"note,omitempty"`
+	Way       string           `json:"way,omitempty"`   // how that gets done after all
 	Early     bool             `json:"early,omitempty"` // it begins once other work is done, without his word on that
 	work      bool             // it waits for other work
 	goesOn    bool             // and that is under way
@@ -154,7 +155,7 @@ func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls 
 			x.Note = plainLabel(tr.LastError, 140)
 			if x.Early {
 				first := h.checkCondition(ctx, tr.MissionID, control, q)
-				x.Note, x.Broke, x.goesOn = plainLabel(first.note, 140), first.ask, first.goesOn
+				x.Note, x.Broke, x.goesOn, x.Way = plainLabel(first.note, 140), first.ask, first.goesOn, first.way
 			} else if !tr.NextRunAt.IsZero() {
 				next := tr.NextRunAt
 				x.Next = &next

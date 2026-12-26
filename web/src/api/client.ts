@@ -945,6 +945,8 @@ export interface WaitInfo {
   early?: boolean;
   /** 前一件没做成，不去管它就不会做完。 */
   broke?: boolean;
+  /** 怎样让它做完，这一件也就开始。 */
+  way?: string;
   title: string;
   project?: string;
   kind: string;

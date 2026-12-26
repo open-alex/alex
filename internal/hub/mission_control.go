@@ -72,7 +72,13 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 			return
 		}
 		q.Permission = "" // it goes by the conversation, and nobody can say otherwise
-		if receipt, err = h.registerWait(r.Context(), mid, q); err == nil {
+		if q.Kind == "mission" && !q.Early {
+			err = isHisToConfirm(r.Context(), h, q.Mission)
+		}
+		if err == nil {
+			receipt, err = h.registerWait(r.Context(), mid, q)
+		}
+		if err == nil {
 			err = askedOnPage(r.Context(), h, mid)
 		}
 	} else {
@@ -262,6 +268,7 @@ type conditionStatus struct {
 	note   string
 	ask    bool
 	goesOn bool // that it is not true yet is nothing to ask about, see workState
+	way    string
 }
 
 func (h *Hub) checkCondition(ctx context.Context, mid domain.MissionID, c store.MissionControl, q waitRequest) conditionStatus {
@@ -399,6 +406,7 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 	if answerKept(ctx, h, c) != "" { // or it would be done with the answer and without it
 		return
 	}
+	why := ""
 	if c.WaitID != "" {
 		tr, err := h.store.GetTrigger(ctx, c.WaitID)
 		if err != nil || tr.Kind != "condition" || tr.MissionID != mid || !tr.Enabled || tr.PausedByRestore {
@@ -432,10 +440,13 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 				keepWaiting(ctx, h, mid, c)
 				return
 			}
+			if q.early() {
+				why = status.note
+			}
 		}
 	}
 	if !c.Asked && stalled(h, c) {
-		askOwner(ctx, h, mid, c, "")
+		askOwner(ctx, h, mid, c, why)
 	}
 }
 

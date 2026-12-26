@@ -32,6 +32,7 @@ type workState struct {
 	path    string // of its page
 	thread  domain.ThreadID
 	mission domain.MissionID // its open goal
+	closed  bool             // he has confirmed the goal of this conversation, which may have gone on since
 
 	done   bool
 	his    bool   // he has confirmed it
@@ -46,7 +47,7 @@ func (h *Hub) checkWork(ctx context.Context, q waitRequest) conditionStatus {
 	if err != nil {
 		return conditionStatus{note: say.T("暂时读不到要等的那一件")}
 	}
-	return conditionStatus{ready: w.done, note: w.note, ask: w.broke || w.gone, goesOn: w.goesOn}
+	return conditionStatus{ready: w.done, note: w.note, ask: w.broke || w.gone, goesOn: w.goesOn, way: w.wayOn()}
 }
 
 func (w *workState) atWork()             { w.goesOn = true }
@@ -74,6 +75,13 @@ func workOf(ctx context.Context, h *Hub, q waitRequest) (w workState, err error)
 		}
 		if goal, err = openGoal(ctx, h, th.MissionID); err != nil {
 			return w, err
+		}
+		if goal.ID == "" && th.MissionID != "" {
+			m, revs, err := h.store.GetMission(ctx, th.MissionID)
+			if err != nil {
+				return w, err
+			}
+			w.closed = m.Status == domain.MissionCompleted && len(revs) > 0 && revs[len(revs)-1].AuthorID != alexAuthor
 		}
 	} else {
 		m, revs, err := h.store.GetMission(ctx, q.Mission)
@@ -128,7 +136,7 @@ func (w *workState) lookAt(ctx context.Context, h *Hub) error {
 		w.stands(say.T("《%s》接到终端里了，交回来才接着算", w.title))
 		return nil
 	case state == "offline" && (busy || inLine):
-		w.stands(say.T("《%s》没有进展：%s", w.title, where))
+		w.asksHim(say.T("《%s》没有进展：%s", w.title, where)) // it goes on by itself once the device is back
 		return nil
 	case busy || inLine || checked.Uncommitted.Open():
 		w.atWork()
@@ -138,11 +146,30 @@ func (w *workState) lookAt(ctx context.Context, h *Hub) error {
 		return nil
 	}
 	last := turns[0]
+	if w.closed && last.settled {
+		w.his, w.done = true, true
+		return nil
+	}
+	left := store.ChoiceState("") // how the last question of that turn ended
 	for _, c := range asked {
-		if c.State == store.ChoiceOpen || c.State == store.ChoicePicked && c.Request != "" || c.State == store.ChoiceDismissed && string(c.Message) == last.ask {
+		if c.State == store.ChoiceOpen || c.State == store.ChoicePicked && c.Request != "" {
 			w.asksHim(say.T("《%s》在等你选一个做法", w.title))
 			return nil
 		}
+		if string(c.Message) == last.ask {
+			left = c.State
+		}
+	}
+	switch left {
+	case store.ChoiceDismissed:
+		w.breaks(say.T("《%s》问你的问题先放着了，没做完", w.title))
+		return nil
+	case store.ChoiceStopped:
+		w.breaks(say.T("《%s》被停下了，没做完", w.title))
+		return nil
+	case store.ChoiceClosed:
+		w.breaks(say.T("《%s》问你的问题还没答，没做完", w.title))
+		return nil
 	}
 	switch last.status {
 	case "completed":
@@ -232,7 +259,9 @@ func (w *workState) lookAtGoal(ctx context.Context, h *Hub, m domain.Mission) er
 		w.breaks(say.T("《%s》断开了，不知道做完没有", w.title))
 	case c.Held() || c.Blind != nil:
 		w.asksHim(say.T("《%s》的改动还没提交，在等你看", w.title))
-	case !tracked && last == nil, f.open > 0:
+	case f.open > 0:
+		w.stands(say.T("《%s》还有 %d 个子任务没完成", w.title, f.open))
+	case !tracked && last == nil:
 		w.stands(say.T("《%s》还没有安排下一步", w.title))
 	case awaitsWord(ctx, h, m, c), !c.Asked && !stalled(h, c) && c.Job == nil && len(c.Evidence) == 0 && onlyReplied(ctx, h, w.thread, current):
 		w.done = true
@@ -267,7 +296,7 @@ func workReceipt(q waitRequest, w workState) (text string) {
 	case !q.early():
 		text = say.T("在等你确认%s做完，你确认了就开始这一件。", w.link())
 	case w.broke:
-		return say.T("在等%s那条做完。不过%s。", w.link(), w.note) + say.T(brokeWayOn)
+		return say.T("在等%s那条做完。不过%s。", w.link(), w.note) + w.wayOn() + say.T(orElse)
 	case q.Released:
 		text = say.T("在等%s部署好，部署好就开始这一件。它要是没做成，我会来问你。", w.link())
 	case w.mission != "":
@@ -281,19 +310,18 @@ func workReceipt(q waitRequest, w workState) (text string) {
 	return text
 }
 
-var (
-	brokeWayOn = say.Later("让它接着做，它做完这一件就开始。要现在就开始，或者不做了，在这里说一声。")
-	goneWayOn  = say.Later("要现在就开始，或者不做了，在这里说一声。")
-)
+var orElse = say.Later("要现在就开始，或者不做了，在这里说一声。")
+
+// wayOn tells how work that broke off gets done after all, and the next one with it.
+func (w workState) wayOn() string {
+	if !w.broke {
+		return ""
+	}
+	return say.T("让它接着做，它做完这一件就开始。")
+}
 
 // brokeWords ask him in the conversation that waits, because the first one is not done.
-func brokeWords(w workState) string {
-	next := brokeWayOn
-	if w.gone {
-		next = goneWayOn
-	}
-	return behindIt(w.note) + say.T(next)
-}
+func brokeWords(w workState) string { return behindIt(w.note) + w.wayOn() + say.T(orElse) }
 
 func behindIt(note string) string { return say.T("%s。这一件在等它，还没开始。", note) }
 
@@ -398,6 +426,22 @@ func workTerms(ctx context.Context, h *Hub, m domain.Mission, q waitRequest) (st
 		return "", say.Errorf("没有登记：%s。要等它的话，先把它恢复", w.note)
 	}
 	return q.target(w.title), nil
+}
+
+func nothingToConfirm(title string) error {
+	return say.Errorf("没有登记：《%s》没有定目标，没有可以确认的事项。等看过以后在这条对话里说一声，就开始", title)
+}
+
+// isHisToConfirm refuses to wait for his word on what ends without it, see alexAuthor.
+func isHisToConfirm(ctx context.Context, h *Hub, mid domain.MissionID) error {
+	m, revs, err := h.store.GetMission(ctx, mid)
+	if err != nil {
+		return errNoWork
+	}
+	if len(revs) == 0 || revs[len(revs)-1].AuthorID == alexAuthor {
+		return nothingToConfirm(plainLabel(m.Title, 60))
+	}
+	return nil
 }
 
 func doneAlready(w workState) string {
