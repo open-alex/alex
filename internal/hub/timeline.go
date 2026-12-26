@@ -94,6 +94,8 @@ type timelineRow struct {
 	Wrote domain.MessageID `json:"wrote,omitempty"` // what it had written before it broke off
 	Open  domain.MessageID `json:"open,omitempty"`  // still stands there; what puts it away
 
+	Choice *choiceView `json:"choice,omitempty"` // what it asked him
+
 	line   store.TalkLine
 	step   *talkStep
 	said   []store.TalkLine   // what it is for
@@ -249,11 +251,12 @@ type timeline struct {
 	open   map[domain.MessageID]bool                               // what still stands there, by the sentence behind it
 	routes map[domain.ThreadID]map[domain.MessageID]store.Route
 	topics map[domain.ThreadID]*store.Topic
+	asked  map[string]*choiceView // by turn, the last of each
 }
 
 func newTimeline(ctx context.Context, h *Hub) (*timeline, error) {
 	b := &timeline{h: h, talks: map[domain.ThreadID]*store.Talk{}, rows: map[domain.ThreadID]map[domain.MessageID][]*timelineRow{},
-		live: map[string]livePlace{}, open: map[domain.MessageID]bool{}, routes: map[domain.ThreadID]map[domain.MessageID]store.Route{}, topics: map[domain.ThreadID]*store.Topic{}}
+		live: map[string]livePlace{}, open: map[domain.MessageID]bool{}, routes: map[domain.ThreadID]map[domain.MessageID]store.Route{}, topics: map[domain.ThreadID]*store.Topic{}, asked: map[string]*choiceView{}}
 	live, err := h.store.LiveTurns(ctx, "")
 	again, e := yetToBegin(ctx, h, "")
 	if err = cmp.Or(err, e); err != nil {
@@ -308,6 +311,13 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 	talks, err := b.h.store.Talks(ctx, ids)
 	if err == nil {
 		err = b.sort(ctx, ids)
+	}
+	asked, e := b.h.store.ChoicesIn(ctx, ids...)
+	if err = cmp.Or(err, e); err != nil {
+		return err
+	}
+	for _, c := range asked {
+		b.asked[c.Turn] = viewChoice(c)
 	}
 	for id, talk := range talks {
 		if !b.h.localProfileAllowed(ctx, talk.Thread) {
@@ -374,6 +384,9 @@ func (b *timeline) ends(talk *store.Talk, steps []*talkStep, said []store.TalkLi
 			row.line = said[len(said)-1]
 			row.ID = string(row.line.ID) + endOf
 		}
+		for _, t := range step.turns {
+			row.Choice = cmp.Or(b.asked[t.ID], row.Choice)
+		}
 		if step.answer != nil {
 			row.line, row.ID, row.Half, row.before = *step.answer, string(step.answer.ID), step.answer.Half, step.before(said)
 		}
@@ -393,7 +406,7 @@ func (b *timeline) ends(talk *store.Talk, steps []*talkStep, said []store.TalkLi
 			if b.open[step.input] {
 				row.Open = step.input
 			}
-		case step.answer == nil && (step.turn != nil || step.told == ""):
+		case step.answer == nil && (step.turn != nil || step.told == "") && row.Choice == nil:
 			continue
 		}
 		if row.ID == "" {
@@ -536,6 +549,9 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 				r.More = r.More || len(r.before) > 0
 			} else {
 				r.Text = r.step.told
+				if r.Text == "" && r.Choice != nil {
+					r.Text = say.T("问了你一个问题")
+				}
 			}
 		case "failed":
 			stop := whyStopped(string(domain.SessionOutcomeUnknown), "", b.h.now())

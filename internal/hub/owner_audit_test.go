@@ -369,7 +369,7 @@ func TestClaimSurvivesDisconnectedCaller(t *testing.T) {
 func TestTheOwnersWordKeepsWhatIsNotCommitted(t *testing.T) {
 	now := time.Now()
 	for _, thread := range []domain.ThreadID{"one", "other"} {
-		for _, hold := range []store.Hold{store.HoldHalf, store.HoldFailed, store.HoldBlocked, store.HoldAsk, store.HoldFree, store.HoldRevised, store.HoldStopped} {
+		for _, hold := range []store.Hold{store.HoldHalf, store.HoldChoice, store.HoldFailed, store.HoldBlocked, store.HoldAsk, store.HoldFree, store.HoldRevised, store.HoldStopped} {
 			u := store.Uncommitted{Node: "nod", Files: []string{"a.go"}, Hold: hold, Why: "原因", Threads: []domain.ThreadID{"one"}}
 			state := store.MissionControl{Thread: "one", Attempt: 2, Phase: "review", Asked: true, Uncommitted: &u, Job: &protocol.ProjectJob{Step: "check"}, Evidence: []store.CheckResult{{Step: "独立检查"}}}
 			resumeState(&state, thread, now, false)

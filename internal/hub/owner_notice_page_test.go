@@ -201,8 +201,7 @@ func TestFeishuPageSaysWhatIsNotSetUp(t *testing.T) {
 func TestFeishuPageSaysWhyThereIsNoCard(t *testing.T) {
 	r := started(t)
 	res := r.say("", "看看要不要合并")
-	args, _ := json.Marshal(map[string]string{"kind": "plan_confirm", "summary": "要不要现在合并"})
-	r.h.gateway.Handle(t.Context(), protocol.MCPProxyRequest{SessionID: res.SessionID, NodeID: "nod_test", ToolName: "alex_approval_request", Arguments: args})
+	r.h.gateway.Handle(t.Context(), protocol.MCPProxyRequest{SessionID: res.SessionID, NodeID: "nod_test", ToolName: "alex_kb_forget", Arguments: json.RawMessage(`{"doc_id":"kb_old"}`)})
 	r.finish(res)
 	var made struct{ Mission struct{ ID domain.MissionID } }
 	if w := r.web("POST", "/api/v1/missions", map[string]any{"title": "写季度总结", "goal": "写季度总结"}); json.Unmarshal(w.Body.Bytes(), &made) != nil || made.Mission.ID == "" {

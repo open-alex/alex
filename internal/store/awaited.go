@@ -43,6 +43,7 @@ type awaitedStep struct {
 	reply  domain.MessageID
 	at     time.Time
 	asked  int64 // the row of what he said when he had this put off
+	paused bool  // it stopped to ask him, and goes on with what he answered
 }
 
 // AwaitedTurns lists what has come to an end and nobody was told of yet. action is the
@@ -99,13 +100,13 @@ waits AS (SELECT t.id, t.mission_id, t.enabled, t.last_run_at, t.rowid AS n, (SE
   FROM triggers t WHERE t.kind='condition' AND t.mission_id IN (SELECT o.mission_id FROM said JOIN triggers o ON o.id=json_extract(said.value,'$.wait_id')))
 SELECT i.rowid,i.id,i.status,i.source='mission',COALESCE(s.thread_id,json_extract(i.item,'$.thread_id'),''),COALESCE(k.id,''),COALESCE(k.rowid,0),
   COALESCE(k.sender_type='user' AND k.sender_id NOT IN ('handoff','mission'),0),COALESCE(json_extract(i.item,'$.reply_message_id'),''),i.updated_at,
-  COALESCE((SELECT asked FROM waits WHERE id=json_extract(i.item,'$.wait_id')),0)
+  COALESCE((SELECT asked FROM waits WHERE id=json_extract(i.item,'$.wait_id')),0),EXISTS(SELECT 1 FROM owner_choices WHERE turn=i.id AND state IN ('picked','typed'))
  FROM instructions i LEFT JOIN sessions s ON s.id=i.session_id LEFT JOIN messages k ON k.id=json_extract(i.item,'$.input_message_id')
  WHERE i.session_id IN (SELECT id FROM sessions WHERE thread_id=?1) OR i.source='mission' AND i.mission_id=?2
-UNION ALL SELECT ?3,id,iif(enabled,'pending','interrupted'),1,?1,'',0,0,'',COALESCE(last_run_at,''),asked
+UNION ALL SELECT ?3,id,iif(enabled,'pending','interrupted'),1,?1,'',0,0,'',COALESCE(last_run_at,''),asked,0
  FROM (SELECT *,MAX(n) FROM waits WHERE asked>0 GROUP BY asked) w
  WHERE NOT EXISTS(SELECT 1 FROM instructions WHERE mission_id=w.mission_id AND json_extract(item,'$.wait_id')=w.id)
-UNION ALL SELECT ?3,what,'interrupted',1,?1,'',0,0,'','',n FROM said WHERE what GLOB 'schedule:*'
+UNION ALL SELECT ?3,what,'interrupted',1,?1,'',0,0,'','',n,0 FROM said WHERE what GLOB 'schedule:*'
 ORDER BY 1`, a.Thread, a.Mission, int64(math.MaxInt64))
 	if err != nil {
 		return nil, err
@@ -114,7 +115,7 @@ ORDER BY 1`, a.Thread, a.Mission, int64(math.MaxInt64))
 	for rows.Next() {
 		var t awaitedStep
 		var at string
-		if err = rows.Scan(&t.row, &t.id, &t.status, &t.step, &t.thread, &t.input, &t.said, &t.spoken, &t.reply, &at, &t.asked); err != nil {
+		if err = rows.Scan(&t.row, &t.id, &t.status, &t.step, &t.thread, &t.input, &t.said, &t.spoken, &t.reply, &at, &t.asked, &t.paused); err != nil {
 			return nil, err
 		}
 		t.at = parseTime(at)
@@ -155,8 +156,8 @@ func (a *Awaited) follow(steps []awaitedStep) bool {
 		}
 		return at >= turns[begun].row && at < next
 	}
-	for _, t := range turns[begun+1:] {
-		if t.spoken && t.said != turns[begun].said { // or another executor went on with it
+	for i, t := range turns[begun+1:] {
+		if t.spoken && t.said != turns[begun].said && !turns[begun+i].paused { // or another executor went on with it
 			next = t.row
 			break
 		}

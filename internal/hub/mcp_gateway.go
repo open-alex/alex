@@ -188,13 +188,14 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		recordRun("ok", string(raw))
 		return protocol.MCPProxyResponse{Allowed: true, Result: raw}
 	}
+	asksHim := req.ToolName == protocol.ChoiceTool || req.ToolName == protocol.FormerAskTool // which a turn that only reads may do
 	decision := protocol.EvaluateToolPolicyWithContext(
 		req.ToolName,
 		req.Arguments,
 		allow,
 		sess.ScopeRoots,
 		protocol.ToolPolicyContext{
-			ReadOnly:         sess.PermissionMode == domain.PermPlan && (req.ToolName != ownerRequestTool || !mayAsk(ctx, g.hub, sess)),
+			ReadOnly:         sess.PermissionMode == domain.PermPlan && !asksHim && (req.ToolName != ownerRequestTool || !mayAsk(ctx, g.hub, sess)),
 			TrustDomain:      trustDomain,
 			ChatPersonaAllow: chatPersonaAllow,
 		},
@@ -435,27 +436,8 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		}
 		return threadSearch(ctx, g.store, args.Query, th.ID)
 
-	case "alex_approval_request":
-		var args struct {
-			Kind    domain.ApprovalKind `json:"kind"`
-			Summary string              `json:"summary"`
-		}
-		_ = json.Unmarshal(argsJSON, &args)
-		if args.Kind == "" {
-			args.Kind = domain.ApprovalToolPerm
-		}
-		apr, err := g.store.CreateApproval(ctx, domain.Approval{
-			ID:        domain.ApprovalID(domain.NewID(toolAsk)),
-			SessionID: sess.ID,
-			ThreadID:  th.ID,
-			NodeID:    sess.NodeID,
-			Kind:      args.Kind,
-			Payload:   args.Summary,
-		})
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"approval_id": apr.ID, "status": apr.Status}, nil
+	case protocol.ChoiceTool, protocol.FormerAskTool:
+		return askChoice(ctx, g.hub, sess, th, argsJSON)
 
 	case "alex_secret_list":
 		if g.vault == nil {

@@ -215,7 +215,8 @@ func TestUDSAndMCPShimProtocolHandshakeAndProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tool := range list.Result.Tools {
-		if tool.Annotations.ReadOnlyHint != (protocol.DefaultToolPolicies()[tool.Name].Tier == protocol.TierRead || tool.Name == "alex_owner_request") {
+		asks := tool.Name == "alex_owner_request" || tool.Name == protocol.ChoiceTool // and changes nothing by that
+		if tool.Annotations.ReadOnlyHint != (protocol.DefaultToolPolicies()[tool.Name].Tier == protocol.TierRead || asks) {
 			t.Errorf("%s: only reads %v", tool.Name, tool.Annotations.ReadOnlyHint)
 		}
 	}

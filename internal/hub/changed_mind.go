@@ -23,9 +23,9 @@ const (
 
 // changedMind tells whether what the owner says while a step waits for approval
 // does away with that step. No words ever approve of one: whatever else is said
-// waits, as it does if nobody can judge it.
+// waits, as it does if nobody can judge it. What he picks elsewhere is about that alone.
 func changedMind(ctx context.Context, h *Hub, req SendRequest, f store.Followup, last domain.Session) bool {
-	if f.Past != "" || len(req.AssetIDs) > 0 || req.ForceNewSession || req.Channel == "trigger" || !ownWords(ctx, h, req) {
+	if f.Past != "" || req.chose || len(req.AssetIDs) > 0 || req.ForceNewSession || req.Channel == "trigger" || !ownWords(ctx, h, req) {
 		return false
 	}
 	steps := stepsAsked(ctx, h, last.ID)

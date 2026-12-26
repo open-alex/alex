@@ -1392,6 +1392,9 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, bot *botConn
 	case "route":
 		return routeFromCard(ctx, h, event, cfg, syncBudget), nil
 
+	case phaseChoice:
+		return pickFromCard(ctx, h, bot, event, cfg, syncBudget), nil
+
 	case "retry":
 		tidStr, _ := val["thread_id"].(string)
 		tid := domain.ThreadID(strings.TrimSpace(tidStr))

@@ -206,7 +206,13 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		c.Heard(sess.ID)
 	}
 	repair, running := c.Phase == "repairing", c.Harness
+	q, err := openChoice(ctx, h, th.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	asks := err == nil && outcome == "done" && q.Turn == command // what it made is half of something, and how that goes on is up to him
 	made, gone := c.See(sess.NodeID, r, unsure, beside(ctx, h, mid, sess.NodeID, project.Repository)...)
+	made = made || c.Uncommitted != nil && c.Uncommitted.Hold == store.HoldChoice && c.Thread == th.ID // there may be nothing left to change after his answer
 	if mid == "" {
 		if c.Uncommitted == nil {
 			return nil
@@ -253,6 +259,8 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 			u.Agreed = slices.Compact(slices.Sorted(slices.Values(slices.Concat(u.Agreed, r.Files.Made)))) // he has just seen which files go
 		case outcome == "interrupted":
 			u.Hold, u.Why = store.HoldHalf, say.T("你停下了这一轮，%s 改了还没有检查和提交。", u.What())
+		case asks:
+			u.Hold, u.Why = store.HoldChoice, say.T("这一轮停下来问你了，%s 改了还没有检查和提交。", u.What())
 		case outcome != "done":
 			u.Hold, u.Why = store.HoldHalf, say.T("这一轮没做完，%s 改了还没有检查和提交。", u.What())
 		case stale:
@@ -272,7 +280,7 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		c.Phase, c.Asked = "working", false // the next step of the goal goes on from here
 	}
 	tell := ""
-	if !u.GoesOn() && (made || repair || was.Hold != u.Hold || was.Why != u.Why) {
+	if !u.GoesOn() && !asks && (made || repair || was.Hold != u.Hold || was.Why != u.Why) {
 		tell = heldText(c, m)
 	}
 	if err = tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: tell, Now: h.now()}); err == nil && c.Phase == "checking" && c.Job != nil && u.Title == "" && project.Finish != "verify" {

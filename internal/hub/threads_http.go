@@ -216,6 +216,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				if v, err := handoverView(r.Context(), h, tid); err == nil && v.State != "" {
 					payload["handover"] = v
 				}
+				if asked, err := choicesIn(r.Context(), h, tid); err == nil && len(asked) > 0 {
+					payload["choices"] = asked
+				}
 				if topics, err := topicsOf(r.Context(), h, tid); err == nil && topics[tid] != nil {
 					payload["topic"] = topics[tid]
 				}
@@ -343,7 +346,9 @@ func busyWith(ctx context.Context, h *Hub, id domain.ThreadID) (string, error) {
 	switch {
 	case in(p.Doing, never):
 		return say.T("这条对话还在做，做完或停下后再归档"), nil
-	case in(p.Owner, func(x ProgressItem) bool { return x.Phase == phaseCopy || x.Phase == "failed" && x.Mission == "" }):
+	case in(p.Owner, func(x ProgressItem) bool {
+		return x.Phase == phaseCopy || (x.Phase == "failed" || x.Phase == phaseChoice) && x.Mission == ""
+	}):
 		return say.T("这条对话在等你，先处理再归档"), nil
 	case in(p.Waiting, never):
 		return say.T("这条对话在等条件，取消等待后再归档"), nil

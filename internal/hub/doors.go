@@ -46,6 +46,7 @@ var (
 	threadIsHis     = say.Later("这条对话不是你开的，只能看。本人请用自己的网页，或在装着 Alex 的那台设备上用 alex 命令")
 	wordsAreHis     = say.Later("这句话只有本人能重发或删掉")
 	approvalIsHis   = say.Later("只有本人能批准或拒绝，请在网页或飞书里批")
+	choiceIsHis     = say.Later("这是问本人的，只有本人能选，请在网页或飞书里选")
 	feishuIsHis     = say.Later("飞书渠道只有本人能管理")
 	settingsAreHis  = say.Later("设置只有本人能改，请在网页的设置里改")
 	profilesAreHis  = say.Later("请使用本人账号登录 Alex 正式站后管理 profile")
@@ -151,6 +152,8 @@ var doors = map[string]door{
 
 	// what belongs to whoever began it
 	"POST /api/v1/approvals/{approval}/resolve":      {who: theOwnersPage, say: approvalIsHis},
+	"POST /api/v1/choices/{choice}/pick":             {who: theOwnersPage, say: choiceIsHis},
+	"POST /api/v1/choices/{choice}/dismiss":          {who: theOwnersPage, say: choiceIsHis},
 	"POST /api/v1/missions/{goal}/revise":            {who: whoseItIs, say: notYourGoal},
 	"PATCH /api/v1/threads/{thread}":                 {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/threads/{thread}/interrupt":        {who: whoseItIs, say: threadIsHis},
@@ -187,7 +190,8 @@ var toolDoors = map[string]door{
 	"alex_secret_use":        {who: anybody, why: "asks for approval every time"},
 	"alex_extension_call":    {who: anybody, why: "only in the owner's own conversation on the page, and asks for approval every time"},
 	"alex_write_file_scoped": {who: anybody, why: "only below the directories of its own conversation, and asks for approval every time"},
-	"alex_approval_request":  {who: anybody, why: "only asks"},
+	protocol.ChoiceTool:      {who: onlyTheOwner}, // askChoice looks whose turn it is
+	protocol.FormerAskTool:   {who: onlyTheOwner}, // the same
 }
 
 // thing is something of somebody's, by what a path calls it.
@@ -238,6 +242,8 @@ func may(ctx context.Context, h *Hub, by speaker, it thing) reach {
 		}
 	case "message":
 		whose, err = h.store.SaidBy(ctx, domain.MessageID(it.id))
+	case "choice": // only he is asked, and whoever else answers could be the very model that asks
+		return looks
 	case "approval":
 		// Alex's own tools ask for what is the owner's. And whoever shows no token
 		// could be the very model that asks.

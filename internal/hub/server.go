@@ -312,6 +312,7 @@ type SendRequest struct {
 	program              bool         // it came over HTTP, and not from the owner's page
 	placed               bool         // it was not said in the conversation itself, but Alex or the owner put it there. Its tier is its own
 	small                bool         // small talk or a look back, which are no work in a project
+	chose                bool         // the owner picked it from what a model offered him, see pickChoice
 	moved                bool         // the owner took it out of another conversation, together with what came before it
 	observedProject      store.HostedProject
 	firing               *store.Firing         // of the scheduled task that says this
@@ -695,6 +696,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	forDM, forBrowser := his && entry == "feishu", his && entry == "web"
 	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
 	chatNetwork := (ownerDM || ownerBrowser) && codexOnline(ctx, h, req, th, next)
+	if chatNetwork && req.chose && priorSess != nil { // it gives a session nothing that it did not have
+		if chatNetwork, err = online(ctx, h, priorSess.ID); err != nil {
+			return SendResult{}, err
+		}
+	}
 	same, why, err := sameTalk(ctx, h, req, priorSess, next, chatNetwork, owner && th.AgentID == ag.ID && th.PersonaID == per.ID)
 	if err != nil {
 		return SendResult{}, err
@@ -814,6 +820,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		return SendResult{}, err
 	}
 	inputMsg := words[len(words)-1]
+	if req.followup == "" { // or it waited, and he said it before he was asked
+		saidInstead(ctx, h, &req)
+	}
 	for _, m := range words {
 		if mainAssistant && req.taken == nil {
 			req.modelPrompt += noteOwnerWord(ctx, h, req, th, m, owner, said)
@@ -1606,6 +1615,7 @@ func routes(h *Hub) *http.ServeMux {
 	feishuRoutes(h, mux)
 	profileRoutes(h, mux)
 	groupRoutes(h, mux)
+	choiceRoutes(h, mux)
 
 	threadHandlers(h, mux)
 

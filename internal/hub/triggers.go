@@ -213,6 +213,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
+				sendPicked(ctx, h)
 				sendWaiting(ctx, h)
 				putBackWaiting(ctx, h)
 				watchMeeting(ctx, h)

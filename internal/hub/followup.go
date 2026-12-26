@@ -37,10 +37,11 @@ type keptWords struct {
 	Said        string         `json:"said,omitempty"`
 	Notice      string         `json:"notice,omitempty"`
 	OnlyTool    string         `json:"only_tool,omitempty"`
+	Chose       bool           `json:"chose,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool, req.chose})
 	return string(raw)
 }
 
@@ -52,7 +53,7 @@ func unpack(f store.Followup) SendRequest {
 	if req.firing = k.Firing; req.firing != nil {
 		req.firing.Saved = true // the task counted this run when it was kept
 	}
-	req.saidAt, req.controlNotice, req.onlyTool = k.Said, k.Notice, k.OnlyTool
+	req.saidAt, req.controlNotice, req.onlyTool, req.chose = k.Said, k.Notice, k.OnlyTool, k.Chose
 	req.followup, req.message = f.ID, f.Message
 	return req
 }
@@ -156,8 +157,10 @@ func sendInto(ctx context.Context, h *Hub, req SendRequest) (SendResult, error) 
 	if res, done, err := answerAsked(ctx, h, &req, last, busy); done || err != nil {
 		return res, err
 	}
+	// A question waits for as long as it takes, and so does what he picks.
+	holds := req.chose && awaits(ctx, h, store.Followup{ThreadID: req.ThreadID, Request: pack(req)}) != ""
 	switch {
-	case !busy && len(waiting) == 0:
+	case !busy && len(waiting) == 0 && !holds:
 		return start(ctx, h, req)
 	case req.missionItemID != "":
 		return SendResult{}, say.Errorf("关联对话仍在执行")
@@ -224,6 +227,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		return SendResult{}, err
 	}
 	req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt)
+	saidInstead(ctx, h, &req)
 	tier := tierOf(ctx, h, req) // as things stand. What it goes out with is decided then
 	res := SendResult{ChatID: th.ChatID, ThreadID: th.ID, Held: true}
 	f := store.Followup{ID: domain.NewID("flw"), ThreadID: th.ID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld,

@@ -324,7 +324,7 @@ func TestEveryToolHasADoor(t *testing.T) {
 			t.Errorf("%s: say in about what it changes, a goal or a task", name)
 		}
 	}
-	kinds := []string{"goal", "task", "thread", "session", "words", "approval"}
+	kinds := []string{"goal", "task", "thread", "session", "words", "approval", "choice"}
 	for pattern, d := range doors {
 		if (d.who == anybody) != (d.why != "") {
 			t.Errorf("%s: why goes with anybody, and the other way round", pattern)

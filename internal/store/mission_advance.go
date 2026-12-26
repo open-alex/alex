@@ -184,6 +184,16 @@ func settleAdvance(ctx context.Context, tx *sql.Tx, items []MissionMailboxItem, 
 	if err != nil {
 		return nil, err
 	}
+	// A turn that asked him has stopped for that, whatever else it says.
+	var asked string
+	var open bool
+	err = tx.QueryRowContext(ctx, `SELECT question,state='open' FROM owner_choices WHERE turn=? ORDER BY created_at DESC LIMIT 1`, it.ID).Scan(&asked, &open)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if open || asked != "" && d.Action == "" {
+		d = decision{Action: "ask", Summary: asked}
+	}
 	var rev int
 	var status domain.MissionStatus
 	if err := tx.QueryRowContext(ctx, "SELECT current_revision_no,status FROM missions WHERE id=?", it.MissionID).Scan(&rev, &status); err != nil {

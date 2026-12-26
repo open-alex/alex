@@ -46,6 +46,11 @@ func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) 
 		if off, err = callOffHandover(ctx, h, tid); err != nil {
 			return "", "", err
 		}
+		if asked, err := endChoice(ctx, h, tid, store.ChoiceStopped); err != nil {
+			return "", "", err
+		} else if asked {
+			off += say.T("问你的那个问题收起了。")
+		}
 	}
 	stopped, waited, asked := false, false, map[string]bool{}
 	for {

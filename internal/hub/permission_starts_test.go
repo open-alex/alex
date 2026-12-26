@@ -224,6 +224,17 @@ func startsOfTurns() []startOfTurn {
 				w.mac.killed(cmd)
 				return w.next()
 			}},
+		{"picked from what it asked", there, []string{"sayPicked"}, nil,
+			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				cmd := w.runs(id)
+				putsQuestion(w.T, w.h, cmd, w.mac.id, map[string]any{"question": "接下来做哪个？", "options": []map[string]string{{"name": words, "result": "旧的没了"}, {"name": "先不动", "result": "都留着"}}})
+				w.mac.done(cmd)
+				open := must(w.h.store.OpenChoices(w.Context(), id))
+				if got := webCall(w.T, w.h, "POST", "/api/v1/choices/"+open[0].ID+"/pick", map[string]any{"option": 0, "permission_mode": "bypass"}, nil); got.Code != 200 {
+					w.Fatalf("%d %s", got.Code, got.Body)
+				}
+				return w.next()
+			}},
 		{"an answer to work that waits for it", there, []string{"answerAsked", "dispatchNextMissionItemLocked"}, anyTier,
 			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
 				w.mac.done(w.asksOwner(id))

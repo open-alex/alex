@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -321,6 +322,9 @@ func tellAwaited(ctx context.Context, h *Hub) {
 		}
 		more, since, err := moreToCome(ctx, h, a)
 		if err != nil || more {
+			continue
+		}
+		if _, err = openChoice(ctx, h, a.Thread); !errors.Is(err, sql.ErrNoRows) { // it goes on once he has answered
 			continue
 		}
 		entry, err := h.store.OwnerWord(ctx, a.Message)

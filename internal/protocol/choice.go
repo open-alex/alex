@@ -1,0 +1,46 @@
+package protocol
+
+const (
+	ChoiceTool = "alex_ask_owner"
+
+	// FormerAskTool is what the same tool was called while it took kind and summary. A
+	// device from before that, or a session that has the old list, still calls it.
+	FormerAskTool = "alex_approval_request"
+
+	FewestOptions, MostOptions = 2, 4
+)
+
+func choiceTool() ToolPolicy {
+	return ToolPolicy{
+		Name: ChoiceTool, Tier: TierWrite, DefaultAction: ActionAllow,
+		// Its name does not say when not to use it, see alex_owner_request.
+		Meta: map[string]any{"anthropic/alwaysLoad": true},
+		// Claude refuses it in its plan mode otherwise, which is where a plan has a question.
+		Annotations: map[string]any{"readOnlyHint": true},
+		Description: "Ask the owner to decide between 2 to 4 ways to go on, when only he can say which. First decide for yourself whatever the code, the files, what he said before or common sense can tell, and what is easily undone: go on with that and mention it in your answer. " +
+			"Then end your turn. Do not wait, ask again or go on with what depends on it. He may answer in hours, by a click or in words of his own, and this conversation goes on from there. A conversation has one open question: the next one takes the place of it. " +
+			"It is not an approval. Whatever he picks, a step that needs his permission is still asked for in the usual way, so never use this to get one.",
+		InputSchema: map[string]any{"type": "object", "required": []string{"question", "options"}, "additionalProperties": false, "properties": map[string]any{
+			"question": map[string]any{"type": "string", "description": "One question in his language, with what he has to know to decide. He may read it on his phone and not remember the work."},
+			"options": map[string]any{"type": "array", "minItems": FewestOptions, "maxItems": MostOptions, "items": map[string]any{
+				"type": "object", "required": []string{"name", "result"}, "additionalProperties": false,
+				"properties": map[string]any{
+					"name":   map[string]any{"type": "string", "description": "What you would do, in a few words. It is the text of a button."},
+					"result": map[string]any{"type": "string", "description": "What comes of it, in one sentence, also what it costs."},
+				},
+			}},
+			"recommended": map[string]any{"type": "string", "description": "The name of the option that you would take, if there is one."},
+		}},
+	}
+}
+
+// formerTools are taken when they are called, but offered to nobody.
+func formerTools() []ToolPolicy {
+	return []ToolPolicy{{
+		Name: FormerAskTool, Tier: TierWrite, DefaultAction: ActionAllow,
+		Description: "Ask the owner whether to go on, see " + ChoiceTool + ".",
+		InputSchema: map[string]any{"type": "object", "required": []string{"summary"}, "properties": map[string]any{
+			"kind": map[string]any{"type": "string"}, "summary": map[string]any{"type": "string"},
+		}},
+	}}
+}

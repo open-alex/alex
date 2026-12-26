@@ -38,6 +38,7 @@ type ProgressItem struct {
 	Notice     *PageNotice         `json:"notice,omitempty"`
 	Message    string              `json:"message_id,omitempty"` // whose failure it is, to say that the owner has seen it
 	GroupAsk   *groupAskView       `json:"group_ask,omitempty"`
+	Choice     *choiceView         `json:"choice,omitempty"`
 
 	// What it takes to close a goal that waits for the owner's word: the version
 	// of it he saw, and what he named as proof that it is done.
@@ -53,6 +54,14 @@ type ProgressItem struct {
 	Copy domain.SessionID `json:"copy,omitempty"` // has a copy with changes that are not in his directory
 	bare string           // the detail without a word of that
 }
+
+func (it ProgressItem) choiceID() string {
+	if it.Choice == nil {
+		return ""
+	}
+	return it.Choice.ID
+}
+
 type Progress struct {
 	Conditions  []WaitInfo     `json:"conditions"`
 	Replied     []ProgressItem `json:"replied"`
@@ -86,6 +95,10 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		return p, e
 	}
 	approvals, e := h.store.ListApprovals(ctx, "pending")
+	if e != nil {
+		return p, e
+	}
+	choices, e := h.store.OpenChoices(ctx, "")
 	if e != nil {
 		return p, e
 	}
@@ -169,6 +182,16 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 			title = say.T("处理审批")
 		}
 		p.Owner = append(p.Owner, ProgressItem{Mission: t.MissionID, Thread: t.ID, Approval: a.ID, Title: title, Phase: "approval", Detail: whatToApprove(ctx, h, a), Since: a.CreatedAt})
+	}
+	for _, c := range choices {
+		if !open[c.Mission] {
+			c.Mission = ""
+		}
+		if t, ok := tm[c.Thread]; !ok || !atWork(t) { // with something else
+			waiting[c.Thread] = true
+			needs[c.Mission] = c.Mission != ""
+		}
+		p.Owner = append(p.Owner, ProgressItem{Mission: c.Mission, Thread: c.Thread, Title: cmp.Or(cleanThreadTitle(c.Title), say.T("等你选")), Phase: phaseChoice, Detail: say.T("要你选一个做法：%s", c.Question), Since: c.At, Choice: viewChoice(c)})
 	}
 	for _, m := range missions {
 		if m.Status == domain.MissionArchived || needs[m.ID] {
@@ -576,7 +599,7 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 	p.Summary = summaryFor(r.Context(), h, p, false) // preview of the owner DM
 	for i := range p.Owner {
 		if !p.CanAnswer { // what was held back from a group is not for whoever else reads along here
-			p.Owner[i].GroupAsk = nil
+			p.Owner[i].GroupAsk, p.Owner[i].Choice = nil, nil
 		}
 	}
 	writeJSON(w, 200, p)

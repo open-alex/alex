@@ -40,6 +40,9 @@ func (h *Hub) advanceMission(w http.ResponseWriter, r *http.Request, mid domain.
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
+		if asked, _ := h.store.EndGoalChoices(ctx, mid, store.ChoiceStopped, h.now()); asked {
+			choiceMoved(ctx, h, "")
+		}
 		h.bus.Publish("mission.updated", map[string]any{"mission_id": mid})
 		writeJSON(w, 200, map[string]any{"mission_id": mid, "message": say.T("已停止自动追加工作。已派发的回合会保留结果。")})
 		return

@@ -89,6 +89,7 @@ type Hold string
 
 const (
 	HoldHalf    Hold = "half"    // its turn was stopped or failed
+	HoldChoice  Hold = "choice"  // its turn stopped to ask him, and the one after his answer finishes it
 	HoldStopped Hold = "stopped" // the owner stopped the check
 	HoldFailed  Hold = "failed"  // the check did not pass
 	HoldBlocked Hold = "blocked" // the device cannot check or commit it

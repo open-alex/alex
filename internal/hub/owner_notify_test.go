@@ -35,10 +35,13 @@ type awayRig struct {
 func (r *awayRig) now() time.Time          { return time.Now().UTC().Add(time.Duration(r.passed.Load())) }
 func (r *awayRig) forward(d time.Duration) { r.passed.Add(int64(d)) }
 
-func newAwayRig(t *testing.T) *awayRig {
+func newAwayRig(t *testing.T) *awayRig { return newAwayRigWith(t, nil) }
+
+// dispatched gets what the device is to do.
+func newAwayRigWith(t *testing.T, dispatched chan<- protocol.DispatchCommandParams) *awayRig {
 	t.Helper()
 	r := &awayRig{T: t, mock: newMockFeishuOpenAPI(t)}
-	h, cli := setupFeishuLiveHub(t, r.mock, true)
+	h, cli := setupFeishuHubWithDispatch(t, r.mock, true, dispatched)
 	t.Cleanup(func() { h.StopFeishu(t.Context()) })
 	h.publicHubURL = "" // only the domain the owner logs in at is known
 	h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
@@ -384,8 +387,7 @@ func TestFeishuTellsOwnerAboutTheOtherApproval(t *testing.T) {
 func TestFeishuNoCardForRequestsWithoutConsequence(t *testing.T) {
 	r := started(t)
 	res := r.say("", "看看要不要合并")
-	args, _ := json.Marshal(map[string]string{"kind": "plan_confirm", "summary": "要不要现在合并"})
-	r.h.gateway.Handle(t.Context(), protocol.MCPProxyRequest{SessionID: res.SessionID, NodeID: "nod_test", ToolName: "alex_approval_request", Arguments: args})
+	r.h.gateway.Handle(t.Context(), protocol.MCPProxyRequest{SessionID: res.SessionID, NodeID: "nod_test", ToolName: "alex_kb_forget", Arguments: json.RawMessage(`{"doc_id":"kb_old"}`)})
 	if list, _ := r.h.store.ListApprovals(t.Context(), "pending"); len(list) != 1 {
 		t.Fatalf("setup: %+v", list)
 	}
@@ -394,7 +396,7 @@ func TestFeishuNoCardForRequestsWithoutConsequence(t *testing.T) {
 	// The same turn then stops at a real one. Answering the tool's request leaves that one waiting.
 	r.ask(res, "apr_real", "git push origin main")
 	for _, a := range must(r.h.store.ListApprovals(t.Context(), "pending")) {
-		if a.Payload == "要不要现在合并" {
+		if isToolAsk(a.ID) {
 			if w := r.web("POST", "/api/v1/approvals/"+string(a.ID)+"/resolve", map[string]any{"approved": true}); w.Code != http.StatusOK {
 				t.Fatalf("answer the tool: %d %s", w.Code, w.Body.String())
 			}

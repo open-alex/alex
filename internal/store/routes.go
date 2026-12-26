@@ -169,7 +169,8 @@ func (s *Store) CloseOutbox(ctx context.Context, id domain.OutboxID, status stri
 func (s *Store) ThreadOfNotice(ctx context.Context, card string) (id domain.ThreadID, err error) {
 	err = s.reader.QueryRowContext(ctx, `WITH told AS (SELECT replace(replace(substr(idempotency_key,8),'void-',''),'job-','') AS about FROM outbox
   WHERE ?1<>'' AND idempotency_key LIKE 'notice-%' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.message_id') END=?1),
- talk AS (SELECT thread_id FROM messages WHERE id IN (SELECT about FROM told) UNION SELECT thread_id FROM approvals WHERE id IN (SELECT about FROM told))
+ talk AS (SELECT thread_id FROM messages WHERE id IN (SELECT about FROM told) UNION SELECT thread_id FROM approvals WHERE id IN (SELECT about FROM told)
+  UNION SELECT thread_id FROM owner_choices WHERE id IN (SELECT about FROM told))
  SELECT max(thread_id) FROM talk HAVING count(*)=1`, card).Scan(&id)
 	return id, err
 }

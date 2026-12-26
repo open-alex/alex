@@ -57,6 +57,9 @@ type noticeState struct {
 	Words    string           `json:"words,omitempty"`    // or rather that it is there to be read
 	Back     bool             `json:"back,omitempty"`     // and goes to where in Feishu he asked for it
 	Schedule domain.TriggerID `json:"schedule,omitempty"` // it comes from
+
+	Asks bool   `json:"asks,omitempty"` // the card has the buttons of a question, see settleChoiceCards
+	Bot  string `json:"bot,omitempty"`  // which sent it, unless it was Alex itself
 }
 
 func (s noticeState) String() string {
@@ -81,6 +84,7 @@ type notice struct {
 	detail   string
 	text     string // the whole message, for news that is more than a stop
 	approval *domain.Approval
+	choice   *store.Choice
 	answer   string           // of a scheduled task. It is the message, and no case for the owner
 	old      bool             // was already waiting when notices were first switched on
 	known    string           // why the owner needs no card
@@ -149,6 +153,11 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return // a case that could not be read must not look settled
 	}
+	choices, err := waitingChoices(ctx, h, since)
+	if err != nil {
+		return
+	}
+	settleChoiceCards(ctx, h)
 	stopped, err := stoppedTurns(ctx, h, since)
 	if err != nil {
 		return
@@ -169,7 +178,7 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	n.deliver(ctx, cfg, slices.Concat(waiting, stopped, voided, missed, answers, receipts, news), true)
+	n.deliver(ctx, cfg, slices.Concat(waiting, choices, stopped, voided, missed, answers, receipts, news), true)
 }
 
 // deliver sends what is not known yet. If these are all there are, a row that is not
@@ -248,7 +257,7 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 		}
 		if err == nil {
 			for _, c := range card.cases {
-				c.state.Message = sent
+				c.state.Message, c.state.Asks = sent, c.choice != nil && card.id == c.id
 				c.save(ctx, h)
 				_, _ = h.store.UpdateOutboxStatus(ctx, c.row.ID, "sent", c.row.RetryCount)
 				if c.state.Back { // he asked there and got it there, the page need not call him
@@ -332,6 +341,9 @@ func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, targe
 	if card.id == c.id && c.approval != nil {
 		return h.feishuLive.sendApprovalCard(ctx, h.feishuLive.trackApproval(*c.approval, client, target), c.title)
 	}
+	if card.id == c.id && c.choice != nil {
+		return client.SendInteractiveCard(ctx, target, choiceCard(h, *c.choice, client.Brand()), noticePrefix+card.id)
+	}
 	link := func(c notice, label string) string {
 		if target.WebBaseURL == "" {
 			return ""
@@ -390,10 +402,12 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 			title, about := c.title, strings.TrimPrefix(c.node+" · "+c.why, " · ")
 			if c.approval != nil {
 				title, about = approvalStep(*c.approval), about+" · "+feishuTruncatePlain(c.title, 40)
+			} else if c.choice != nil {
+				title, about = c.choice.Question, about+" · "+feishuTruncatePlain(c.title, 40)
 			}
 			add("normal_v2", fmt.Sprintf("**%s**\n%s  %s", feishuEscapeInlineMD(feishuTruncatePlain(title, 72)), feishuEscapeInlineMD(about), open(c)))
 		}
-		add("x-small", say.T("<font color='grey'>要批准的，在对话里点批准。停下的，在对话里说「继续」。</font>"))
+		add("x-small", say.T("<font color='grey'>要批准的，在对话里点批准。要选的，在对话里选。停下的，在对话里说「继续」。</font>"))
 	}
 	return map[string]any{
 		"schema": "2.0",
@@ -606,7 +620,7 @@ func showNotices(ctx context.Context, h *Hub, items []ProgressItem) {
 }
 
 func pageNotice(ctx context.Context, h *Hub, cfg domain.FeishuConfig, online bool, it ProgressItem) *PageNotice {
-	id := cmp.Or(string(it.Approval), it.Message)
+	id := cmp.Or(string(it.Approval), it.choiceID(), it.Message)
 	if id == "" && it.Phase == string(domain.SessionOutcomeUnknown) {
 		id = lastInput(ctx, h, it.Thread)
 	}
