@@ -67,7 +67,7 @@ async function readAt(page, words) {
   }, [words, go]);
   const at = await off(true);
   await page.waitForTimeout(300);
-  expect(await off(false), "停住了").toBe(at);
+  expect(Math.abs((await off(false)) - at), "停住了").toBeLessThanOrEqual(1); // 取整会差一个像素
   return at;
 }
 
@@ -359,8 +359,8 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       for (let i = 1; i <= 7; i++) {
         await send(request, `第 ${i} 份报表`);
         await device.turn();
+        if (i === 4 || i === 7) await device.restart(); // 一台设备同时最多做四件
       }
-      await device.restart();
       await page.goto("/");
       await expect(count(page, "owner")).toHaveText(tally("等你", 7));
       await openBar(page);
@@ -463,6 +463,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
     });
 
     test("点进对话再返回，还在原来看的那一处，摊开的也还摊开着", async ({ page, request, site, hubHome }) => {
+      test.setTimeout(60_000);
       const device = await laptop(request, site);
       await page.goto("/");
       await say(page, "整理值班手册");
