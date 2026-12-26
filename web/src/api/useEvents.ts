@@ -88,7 +88,6 @@ export function useHubEvents(): void {
     const readThreads = async () => {
       // 没有人在看就先记着，页面回到前台时 react-query 自己会读记着的这些。
       if (document.visibilityState === "hidden") return qc.invalidateQueries({ queryKey: ["threads"], refetchType: "none" });
-      if (threads.busy) return void (threads.again = true);
       threads.busy = true;
       await readAgain(["threads"]);
       const { again } = threads;
@@ -99,6 +98,7 @@ export function useHubEvents(): void {
     const scheduleKey = (key: string) => {
       if (refreshes.has(key)) return;
       const heavy = key === "threads";
+      if (heavy && threads.busy) return void (threads.again = true);
       const tid = window.setTimeout(() => {
         refreshes.delete(key);
         void (heavy ? readThreads() : readAgain([key]));
