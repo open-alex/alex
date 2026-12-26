@@ -107,7 +107,7 @@ async function putsBack(page, repo, plan) {
   await host(page, repo);
   await writeFile(join(repo.path, "calc.go"), half(0));
   await folders(page);
-  await page.getByLabel("在副本里改，看过再放回这个目录").check();
+  await page.getByRole("checkbox", { name: "在副本里改，看过再放回这个目录" }).check();
   const path = page.getByLabel("自定义 Workdir 路径");
   await path.fill(repo.path);
   await path.press("Enter");
@@ -294,7 +294,7 @@ test.describe("从域名", () => {
       await expect(card.getByRole("button", { name: "检查并提交" })).toBeVisible();
     });
     // What Alex opened for it goes by the name of the conversation.
-    await expect(card.getByRole("heading")).toHaveText("得数不对");
+    await expect(card.locator(".companion-orow-title")).toHaveText("得数不对");
     await expect(page.getByRole("link", { name: /^得数不对/ }).first()).toBeVisible();
     await page.waitForTimeout(12_000); // a round of looking at everything passes, and it still waits
     expect(repo.head()).toBe(before);
@@ -318,7 +318,7 @@ test.describe("从域名", () => {
     await say(page, again);
     await expect(card).toContainText("检查通过了，你说过先别提交，等你看。", { timeout: 90_000 });
     expect(repo.head()).toBe(once);
-    await expect(card.getByRole("heading")).toHaveText(commitLine); // and what comes later by its commit
+    await expect(card.locator(".companion-orow-title")).toHaveText(commitLine); // and what comes later by its commit
     await card.getByRole("button", { name: "检查并提交" }).click();
     await expect(page.getByText("检查已经通过，这就提交。").first()).toBeVisible();
     await expect.poll(repo.head, { timeout: 60_000 }).not.toBe(once);
@@ -358,7 +358,7 @@ test.describe("从域名", () => {
     await expect(card).toContainText("检查通过，已提交到", { timeout: 120_000 });
     await bothWidths(page, "after-failure", card, async () => {
       await expect(card).not.toContainText("没做完：");
-      await expect(page.getByText("没做完：")).toHaveText(["没做完：模型服务出错。"]); // only what that turn itself came to
+      await expect(page.getByText("没做完：")).toHaveText(["没做完：模型服务出错"]); // only what that turn itself came to
     });
     await page.goto("/progress");
     await expect(lane(page, "owner")).toContainText("检查通过，已提交到");
