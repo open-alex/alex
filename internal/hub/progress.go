@@ -341,7 +341,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		case c.Blind != nil && len(c.Blind.Told) > 0 && !active:
 			r.Phase, r.Detail = "review", blindText(ctx, h, c)
 			p.Owner = append(p.Owner, r)
-		case standsFor[m.ID] && !active && !(stuck && last.waits) && c.WaitID == "" && (box.Queued == nil || comesAfterLimit(ctx, h, *box.Queued)) && box.Running == nil && !c.Uncommitted.GoesOn(): // when it goes on is all there is to say
+		case standsFor[m.ID] && !active && (!stuck || !last.waits) && c.WaitID == "" && (box.Queued == nil || comesAfterLimit(ctx, h, *box.Queued)) && box.Running == nil && !c.Uncommitted.GoesOn(): // when it goes on is all there is to say
 		case m.Status == MissionPausedStatus && !active:
 			r.Phase = "paused"
 			r.Detail = say.T("连续 %d 次没做完，已自动暂停。", MissionMaxConsecutiveFailures)
