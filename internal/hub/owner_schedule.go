@@ -328,13 +328,20 @@ func switchOff(ctx context.Context, h *Hub, id domain.TriggerID, why string) (sh
 }
 
 // schedulesStand goes with "stopped". Stopping is about what runs, and who wants a
-// schedule gone has to say so.
-func schedulesStand(ctx context.Context, h *Hub) string {
-	list, err := h.store.ListTriggers(ctx)
-	if err != nil || !slices.ContainsFunc(list, goesByClock) {
-		return ""
+// schedule gone has to say so. Of one conversation that is only said if it has to do
+// with a schedule, because he asked for that there or it is what the schedule did.
+func schedulesStand(ctx context.Context, h *Hub, stopped domain.ThreadID) string {
+	list, _ := h.store.ListTriggers(ctx)
+	for _, tr := range list {
+		if !goesByClock(tr) {
+			continue
+		}
+		ran, _ := h.store.TriggerThread(ctx, tr)
+		if stopped == "" || stopped == tr.Thread || stopped == ran {
+			return say.T("定时没有动。")
+		}
 	}
-	return say.T("定时没有动。")
+	return ""
 }
 
 // tellDone is for work that takes a while, when he wants to hear that it is over.

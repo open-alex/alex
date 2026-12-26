@@ -143,7 +143,8 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await follow(page, "整理值班手册 [FAKE:SLOW]");
       await expect(page).toHaveURL(/\/c\/thr_/);
       await say(page, "/stop");
-      await expect(answers(page)).toContainText("定时没有动。");
+      await expect(answers(page)).toContainText("已停止");
+      await expect(answers(page)).not.toContainText("定时"); // which has nothing to do with this
       await capture(page, "stopped");
       expect((await saved(request, "看新提交")).enabled).toBe(true);
 

@@ -416,7 +416,7 @@ func leftAlone(ctx context.Context, h *Hub, others []domain.ThreadID) string {
 func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, others []domain.ThreadID) (SendResult, error) {
 	res, words, err := stopOne(ctx, h, req, tid, others)
 	if err == nil {
-		res.StatusText += schedulesStand(ctx, h)
+		res.StatusText += schedulesStand(ctx, h, tid)
 		err = h.store.MarkTold(ctx, words, res.StatusText)
 	}
 	return res, err

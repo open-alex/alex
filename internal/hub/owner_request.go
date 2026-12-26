@@ -322,7 +322,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	if done.Receipt == "" {
 		return ownerRequestResult{OwnerRequest: done, Note: onceItIsOver(c.q.Action)}, nil
 	}
-	note := "Alex 已把这条回执显示给本人，不用照抄。"
+	note := "Alex 已把这条回执显示给本人，他看得到，所以不要把这件事再说一遍。他这句话里没有别的要答，回答就只写「好的。」。"
 	if done.Wait != "" {
 		note += "登记的只有这一件，到时候由 Alex 叫你。他这句话里别的事照常做完，然后结束这一轮，不要在这里等。"
 	}

@@ -566,7 +566,7 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 	if err == nil {
 		res.ChatID, res.ThreadID = th.ChatID, th.ID
 	}
-	res.StatusText = strings.TrimSpace(strings.Join(said, "\n") + "\n\n" + schedulesStand(ctx, h))
+	res.StatusText = strings.TrimSpace(strings.Join(said, "\n") + "\n\n" + schedulesStand(ctx, h, ""))
 	if _, err = answerAside(ctx, h, req, res.StatusText); err != nil {
 		failed = cmp.Or(failed, err)
 	}
