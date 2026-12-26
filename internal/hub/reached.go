@@ -120,10 +120,14 @@ func (c *ownerCall) checks(ctx context.Context, commit bool) (store.OwnerRequest
 	if err != nil {
 		return store.OwnerRequest{}, err
 	}
-	receipt, err := checkNow(ctx, c.h, mid, commit)
-	if copies, _ := c.h.store.CopiesOfThread(ctx, c.th.ID); mid == "" && len(copies) > 0 {
-		err = say.Errorf("改动还在副本里，本人的目录里没有等着检查的。他也说了放回去的话，先用 put_back，再用 check")
+	if mid == "" {
+		if copies, _ := c.h.store.CopiesOfThread(ctx, c.th.ID); len(copies) > 0 {
+			return store.OwnerRequest{}, say.Errorf("改动还在副本里，本人的目录里没有等着检查的。他也说了放回去的话，先用 put_back，再用 check")
+		}
+		// It tells the owner what it hears. What this turn has changed is not on record before it ends.
+		return store.OwnerRequest{}, say.Errorf("这里只管以前留下没提交的改动，现在没有。这一轮刚改的，等你答完 Alex 会自己检查，本人要提交的话通过就提交，结果由 Alex 告诉他。不用再要求，也别跟他说没有认出改动")
 	}
+	receipt, err := checkNow(ctx, c.h, mid, commit)
 	return store.OwnerRequest{Mission: mid, Receipt: receipt}, err
 }
 

@@ -101,6 +101,24 @@ const (
 	seenIt    = "看过了，可以"
 )
 
+// It asks for the check before it has ended, which is too early. It hears what comes
+// next, or it tells the owner that no change was found right above the commit.
+func TestWhatATurnHasJustChangedIsNotSaidToBeMissing(t *testing.T) {
+	s := newSite(t)
+	s.understands(map[string]string{"加一行用法，做完检查并提交": "commit"})
+	s.checks("passed")
+	tid := atHome(t, s.h, "加一行用法，做完检查并提交", nil).ThreadID
+	s.settle()
+	turn := s.running()
+	s.edit("login.go", "2")
+	if _, refused := calls(t, s.h, turn.cmd, ownerRequestTool, map[string]any{"action": "check"}); !strings.Contains(refused, "这一轮刚改的，等你答完 Alex 会自己检查") {
+		t.Fatal(refused)
+	}
+	s.ends(turn, "done")
+	s.settle()
+	s.wants(s.about(tid), "刚完成", "done", "已提交到 mac 的 main")
+}
+
 // What he has said about it counts right before the commit, not what the check says.
 func TestAChangeWaitsWhenHeWantsToSeeItFirst(t *testing.T) {
 	kept := func(t *testing.T) (*site, domain.ThreadID, domain.MissionID, func() []string) {

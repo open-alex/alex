@@ -2102,6 +2102,7 @@
   "这种消息我还看不了，这条没有办。请用文字、图片或文件发给我。": "I cannot read this kind of message yet, so nothing was done. Please send text, a picture or a file.",
   "这轮任务没有在这台设备上运行": "This turn is not running on this device",
   "这里只看得到对话，事项的进度请到网页的进度页查看。": "Only chats are visible here. For missions, see the progress page on the web.",
+  "这里只管以前留下没提交的改动，现在没有。这一轮刚改的，等你答完 Alex 会自己检查，本人要提交的话通过就提交，结果由 Alex 告诉他。不用再要求，也别跟他说没有认出改动": "This is only for changes left uncommitted earlier, and there are none now. Alex checks what this turn has just changed once you have answered, commits it if it passes and the owner wants it committed, and tells them the result. Do not ask again, and do not tell them that no changes were found",
   "这里有几台设备的凭据：%s。加上 --node-id 指明启动哪一台": "There are credentials for several devices here: %s. Add --node-id to say which one to start",
   "这里没有「%s」的凭据，启动不了。在网页「设备」页点「配对设备」填同一个名字，再到这里运行给出的命令": "There are no credentials for “%s” here, so it cannot start. On the Devices page choose Pair device, enter the same name, then run the command it gives you here",
   "这里没有「%s」的凭据，要向 Hub 补，但 %s 没有回应。先启动 Hub，再运行这条命令": "There are no credentials for \"%s\" here. The Hub can issue new ones, but %s does not answer. Start the Hub first, then run this command again",
