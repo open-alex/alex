@@ -375,16 +375,24 @@ func within(list, set []string) []string {
 // ofItsOwn opens a small thing for a change that was made for no goal.
 func ofItsOwn(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, project string, apart bool) (domain.MissionID, error) {
 	about, link := th.Title, th.ID
-	if th.MissionID != "" { // that is the name of something else
+	back, err := lookedBack(ctx, h, th.ID)
+	if err != nil {
+		return "", err
+	}
+	said := about
+	if back || th.MissionID != "" { // the conversation goes by something else
 		if turn, err := h.store.SpokenTurn(ctx, sess.ID); err == nil {
-			about = cmp.Or(turn.Text, about)
+			said = cmp.Or(turn.Text, about)
 		}
+	}
+	if th.MissionID != "" { // or else nameThread names both of them
+		about = said
 	}
 	if apart {
 		link = ""
 	}
-	title := shorten(cleanThreadTitle(about), 70)
-	m, _, err := h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: th.AgentID, Title: title}, title, nil, nil, alexAuthor, project, link)
+	title, goal := shorten(cleanThreadTitle(about), 70), shorten(cleanThreadTitle(said), 70)
+	m, _, err := h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: th.AgentID, Title: title}, goal, nil, nil, alexAuthor, project, link)
 	return m.ID, err
 }
 

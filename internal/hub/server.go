@@ -290,7 +290,7 @@ type turnInput struct {
 	ownerBinding   string
 	saidAt, text   string
 	picked         domain.PermissionMode // what was said brought it along
-	placed         bool                  // see SendRequest
+	placed, small  bool                  // see SendRequest
 	modelPrompt    string
 	controlNotice  string
 	onlyTool       string
@@ -311,6 +311,7 @@ type SendRequest struct {
 	title                string       // for a conversation this begins, when its first sentence says little about it
 	program              bool         // it came over HTTP, and not from the owner's page
 	placed               bool         // it was not said in the conversation itself, but Alex or the owner put it there. Its tier is its own
+	small                bool         // small talk or a look back, which are no work in a project
 	moved                bool         // the owner took it out of another conversation, together with what came before it
 	observedProject      store.HostedProject
 	firing               *store.Firing         // of the scheduled task that says this
@@ -459,8 +460,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		req.Labels["isolation"] = iso
 	}
 	fresh = cmp.Or(fresh, onToOneThatAsks(ctx, h, &req, priorSess))
-	if p := req.home; priorSess != nil && given(priorSess.CWD) == "" && p != nil && p.project.ID != "" && p.tried == 0 {
-		fresh = cmp.Or(fresh, say.T("这件事要到「%s」的目录里做", p.project.Name))
+	if p := req.home; priorSess != nil && p != nil && p.begins && p.project.ID != "" && p.tried == 0 {
+		fresh = cmp.Or(fresh, say.T("从这句起在「%s」的目录里做", p.project.Name))
 	}
 	reqNodeName := strings.TrimSpace(req.NodeName)
 	if strings.EqualFold(reqNodeName, "auto") {
@@ -685,6 +686,13 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	said := saidAt(req)
 	ownerDM := owner && said == "feishu"
 	ownerBrowser := owner && said == "web"
+	// A task of his knows him too, and keeps to what he set up.
+	knows, entry := req.ownerBinding, said
+	if !external && knows == "" {
+		knows, entry = whoseTask(ctx, h, req.by, th)
+	}
+	his := h.verifiedOwner(ctx, knows)
+	forDM, forBrowser := his && entry == "feishu", his && entry == "web"
 	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
 	chatNetwork := (ownerDM || ownerBrowser) && codexOnline(ctx, h, req, th, next)
 	same, why, err := sameTalk(ctx, h, req, priorSess, next, chatNetwork, owner && th.AgentID == ag.ID && th.PersonaID == per.ID)
@@ -695,12 +703,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	// The prefix is constructed from trusted connector metadata only. Keeping
 	// this separate from the personal profile allows either scope to be revoked.
 	rules := ""
-	if ag.Name == h.cfg.DefaultAgent && (ownerDM || ownerBrowser) {
+	if ag.Name == h.cfg.DefaultAgent && (forDM || forBrowser) {
 		v, e := h.latestInstructions(ctx)
 		if e != nil {
 			return SendResult{}, say.Errorf("没读到你的全局指令，请到网页设置里看一眼（%w）", e)
 		}
-		if (ownerDM && v.Feishu && v.OwnerScope == req.ownerBinding) || (ownerBrowser && v.Web) {
+		if (forDM && v.Feishu && v.OwnerScope == knows) || (forBrowser && v.Web) {
 			if rules = v.Markdown; rules != "" {
 				ag.SystemPrompt += "\n\n[本人全局指令]\n" + rules
 			}
@@ -708,12 +716,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	mainAssistant := ag.Name == h.cfg.DefaultAgent && (per.ID == ag.DefaultPersonaID || store.ProfileVoice(per))
 	extensionOwner := mainAssistant && ownerBrowser
-	skills, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (ownerDM || ownerBrowser), said)
+	skills, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (forDM || forBrowser), entry)
 	if err != nil {
 		return SendResult{}, err
 	}
 	ag.SystemPrompt += skills.text
-	if extensionOwner {
+	if mainAssistant && forBrowser {
 		links, e := h.connections(ctx)
 		if e != nil {
 			return SendResult{}, e
@@ -750,9 +758,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			return SendResult{}, err
 		}
 	}
-	ownerData := askedBy(req, h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt))
+	ownerData := askedBy(req, h.ownerTurnData(ctx, knows, ag, req.Prompt))
 	privateContext := ownerData.render()
-	if err := needsNote(ctx, h, req, priorSess, privateContext); err != nil {
+	if err := needsNote(ctx, h, req, priorSess, ownerData.Shared); err != nil {
 		return SendResult{}, err
 	}
 	if owner {
@@ -763,7 +771,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	// A native session retains its earlier model inputs. A turn without
 	// access must not resume or steer a previously personalized session.
-	if priorSess != nil && privateContext == "" {
+	if priorSess != nil && !ownerData.Shared {
 		var wasPrivate bool
 		if err := h.store.Reader().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM system_state WHERE key=?)", "personalized:"+string(priorSess.ID)).Scan(&wasPrivate); err != nil {
 			return SendResult{}, err
@@ -788,7 +796,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 		return addToTurn(ctx, h, req, chat.ID, *priorSess, ownerData)
 	}
-	if privateContext != "" && priorSess != nil && !clean {
+	if ownerData.Shared && priorSess != nil && !clean {
 		ownerData.Revised = revisedSince(ctx, h, ag.ID, priorSess.CreatedAt)
 	}
 	input := domain.Message{
@@ -897,9 +905,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	var before []protocol.AttachmentRef
 	if priorSess != nil && sess.CLISessionRef == "" {
 		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, with: req.AssetIDs, why: fresh, clean: clean, taken: req.taken,
-			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext, task: req.firing != nil})
+			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, shared: ownerData.Shared, private: privateContext, task: req.firing != nil})
 	} else if reuseExisting {
-		m := handoff{thread: th, to: sess, said: words[0].ID, private: privateContext}
+		m := handoff{thread: th, to: sess, said: words[0].ID, shared: ownerData.Shared, private: privateContext}
 		note = meanwhile(ctx, h, m)
 		if told, n := lastTold(ctx, h, sess); n > told.Compacted && owner && req.firing == nil {
 			ownerData.Asked, err = inHisWords(ctx, h, m)
@@ -1004,7 +1012,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, small: req.small, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}
@@ -1298,6 +1306,7 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/meet", h.meetHandler)
 	mux.HandleFunc("/api/v1/settings/look", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/layout", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/versions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/instructions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge", h.settingsHandler)

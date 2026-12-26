@@ -233,6 +233,10 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	h.settingsMu.Lock()
 	defer h.settingsMu.Unlock()
 	ctx := r.Context()
+	if r.URL.Path == "/api/v1/settings/layout" {
+		h.layoutHandler(w, r)
+		return
+	}
 	if r.URL.Path == "/api/v1/settings/versions" {
 		h.profileVersionsHandler(w, r)
 		return

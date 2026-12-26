@@ -30,7 +30,8 @@ type handoff struct {
 	why     string           // empty when "to" is "from", which never got to open
 	clean   bool             // the owner wants what was said so far left behind
 	allowed bool             // whoever asks may see this conversation
-	private string           // what the turn is told from the owner's own profile
+	shared  bool             // the turn may know what the owner's own profile says
+	private string           // and what it is told from there
 	taken   *turnInput       // set if "from" broke off in the middle of this very turn
 	task    bool             // a scheduled task asks
 }
@@ -536,7 +537,7 @@ func knownSessions(ctx context.Context, h *Hub, m handoff) (map[domain.SessionID
 		if fresh {
 			clear(known)
 		}
-		known[id] = m.private != "" || !personal
+		known[id] = m.shared || !personal
 	}
 	return known, rows.Err()
 }

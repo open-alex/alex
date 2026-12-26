@@ -411,7 +411,7 @@ func TestALinkInThePlaceOfACopy(t *testing.T) {
 	})
 	t.Run("of its index", func(t *testing.T) {
 		t.Parallel()
-		r, _, ear := newCopyRig(t)
+		r, git, ear := newCopyRig(t)
 		index := filepath.Join(r.repo, ".git", "worktrees", "ses", "index")
 		victim := filepath.Join(t.TempDir(), "victim")
 		r.turn("true", auto)
@@ -424,7 +424,12 @@ func TestALinkInThePlaceOfACopy(t *testing.T) {
 		if now, err := os.ReadFile(victim); err != nil || !bytes.Equal(was, now) {
 			t.Fatalf("writes to where the link leads: %v", err)
 		}
+		git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "more") // the copy is behind now
+		r.turn("rm -f new.txt", resumed)
 		r.turn("true", resumed)
+		if now, err := os.ReadFile(victim); err != nil || !bytes.Equal(was, now) {
+			t.Fatalf("writes to where the link leads when the copy is brought up to date: %v", err)
+		}
 		ear.mu.Lock()
 		defer ear.mu.Unlock()
 		if ear.last.Copy == nil || ear.last.Copy.Index != "" {

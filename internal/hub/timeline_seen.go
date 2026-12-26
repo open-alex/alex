@@ -113,7 +113,7 @@ func whatHappened(ctx context.Context, h *Hub, from, to time.Time) (*awayStretch
 				continue
 			}
 			if *n++; len(a.Items) < awayListed {
-				a.Items = append(a.Items, awayItem{timelineThread{it.Thread, it.Title, it.Mission}, state, it.Detail})
+				a.Items = append(a.Items, awayItem{timelineThread{ID: it.Thread, Title: it.Title, Mission: it.Mission}, state, it.Detail})
 			}
 		}
 	}

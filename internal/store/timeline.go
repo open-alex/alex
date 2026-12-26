@@ -26,13 +26,18 @@ const shownKinds = `(m.sender_type='user' AND m.sender_id<>'handoff' OR m.sender
  OR m.sender_type='system' AND (m.sender_id IN ('hub-receipt','hub-news','hub-interrupted') OR m.content LIKE '[error%'))`
 
 // SpotsBefore goes back from one message to the ones that came before it, the latest
-// first. Zero stands for the end. Those of other people are left out.
-func (s *Store) SpotsBefore(ctx context.Context, row int64, limit int) ([]Spot, error) {
+// first, in all conversations or only in some. Zero stands for the end. Those of other
+// people are left out.
+func (s *Store) SpotsBefore(ctx context.Context, row int64, limit int, only []domain.ThreadID) ([]Spot, error) {
 	if row == 0 {
 		row = math.MaxInt64
 	}
+	list, err := json.Marshal(only)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.reader.QueryContext(ctx, `SELECT m.rowid,m.id,m.thread_id,m.created_at FROM messages m CROSS JOIN threads t ON t.id=m.thread_id CROSS JOIN chats c ON c.id=t.chat_id
- WHERE m.rowid<? AND m.recalled=0 AND `+shownKinds+` AND c.trust_domain NOT LIKE 'ext:%' ORDER BY m.rowid DESC LIMIT ?`, row, limit)
+ WHERE m.rowid<?1 AND (?2='null' OR m.thread_id IN (SELECT value FROM json_each(?2))) AND m.recalled=0 AND `+shownKinds+` AND c.trust_domain NOT LIKE 'ext:%' ORDER BY m.rowid DESC LIMIT ?3`, row, string(list), limit)
 	if err != nil {
 		return nil, err
 	}

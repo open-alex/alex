@@ -91,13 +91,12 @@ func newFeishuTown(t *testing.T, mock *mockFeishuOpenAPI) *feishuTown {
 			}
 			_ = json.NewEncoder(w).Encode(ws.EndpointResp{Data: &ws.Endpoint{Url: "ws" + strings.TrimPrefix(mock.srv.URL, "http") + "/ws?service_id=1&app=" + in.AppID, ClientConfig: &ws.ClientConfig{ReconnectCount: -1, ReconnectInterval: 1, PingInterval: 60}}})
 		case "/ws":
-			c, err := websocket.Accept(w, r, nil)
-			if err != nil {
-				return
-			}
 			app := r.URL.Query().Get("app")
-			town.mu.Lock()
-			town.open[app] = c
+			town.mu.Lock() // before the hub can know that it is connected
+			c, err := websocket.Accept(w, r, nil)
+			if err == nil {
+				town.open[app] = c
+			}
 			town.mu.Unlock()
 			for err == nil {
 				_, _, err = c.Read(r.Context())

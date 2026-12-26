@@ -35,16 +35,18 @@ func lately(ctx context.Context, h *Hub, th domain.Thread, limit int) string {
 	state := p.states()
 	type sentence struct {
 		store.SaidLine
-		of    recapped
+		in    recappedThread
 		again bool // he said more there later
 	}
 	var said []sentence
 	for _, m := range matters {
-		if m.chat.Channel == "trigger" || slices.ContainsFunc(m.threads, func(id domain.ThreadID) bool { return !onlyHis(ctx, h, id) }) {
+		if slices.ContainsFunc(m.threads, func(in recappedThread) bool { return !onlyHis(ctx, h, in.ID) }) {
 			continue
 		}
 		for i, l := range m.words {
-			said = append(said, sentence{l, m, i < len(m.words)-1})
+			in := slices.IndexFunc(m.threads, func(one recappedThread) bool { return one.ID == l.ThreadID })
+			again := slices.ContainsFunc(m.words[i+1:], func(later store.SaidLine) bool { return later.ThreadID == l.ThreadID })
+			said = append(said, sentence{l, m.threads[in], again})
 		}
 	}
 	slices.SortStableFunc(said, func(a, b sentence) int { return a.At.Compare(b.At) })
@@ -52,8 +54,8 @@ func lately(ctx context.Context, h *Hub, th domain.Thread, limit int) string {
 	lines := make([]string, 0, len(said))
 	for _, s := range said {
 		line := s.At.Local().Format("01-02 15:04") + " 「" + oneLine(s.Text, 70) + "」"
-		if !s.again { // how the matter stands is told once
-			line += " " + s.of.stands(state)
+		if !s.again { // how it stands there is told once
+			line += " " + s.in.stands(state)
 		}
 		lines = append(lines, "- "+strings.ReplaceAll(line, "</", `<\/`))
 	}
@@ -73,12 +75,12 @@ func onlyHis(ctx context.Context, h *Hub, id domain.ThreadID) bool {
 	return err == nil && h.localProfileAllowed(ctx, th)
 }
 
-// stands says in a few words how far a matter has come, and what came of it.
-func (m recapped) stands(state map[string]map[string]string) string {
-	text, _ := m.standing(state)
-	first, _, _ := strings.Cut(strings.TrimSpace(m.answer), "\n")
+// stands says in a few words how far a conversation has come, and what came of it.
+func (in recappedThread) stands(state map[string]map[string]string) string {
+	text, _ := howFar(in.Thread, state)
+	first, _, _ := strings.Cut(strings.TrimSpace(in.answer), "\n")
 	if first = oneLine(first, 60); first != "" {
 		text += "：" + first
 	}
-	return strings.TrimSpace(text) + "（thread_id " + string(m.thread.ID) + "）"
+	return strings.TrimSpace(text) + "（thread_id " + string(in.ID) + "）"
 }
