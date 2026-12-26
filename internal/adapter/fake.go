@@ -136,9 +136,10 @@ func (f *FakeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSta
 
 // usedUpFor tells how long there is no quota for the latest of these prompts, or 0.
 func usedUpFor(heard []string) int64 {
-	for i, p := range slices.Backward(heard) {
+	for _, p := range slices.Backward(heard) {
 		if m := fakeLimit.FindStringSubmatch(p); m != nil {
-			if times, _ := strconv.Atoi(m[1]); len(heard)-i > times {
+			first := slices.IndexFunc(heard, func(p string) bool { return strings.Contains(p, m[0]) }) // it is quoted when that is gone on with
+			if times, _ := strconv.Atoi(m[1]); len(heard)-first > times {
 				return 0
 			}
 			wait, _ := strconv.ParseInt(m[2], 10, 64)
