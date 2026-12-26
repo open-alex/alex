@@ -48,8 +48,8 @@ func (s *Store) CreateMissionAt(ctx context.Context, m domain.Mission, goal stri
 
 // CreateRunningMission is CreateLinkedMission for what the owner says in the
 // turn that is running in the conversation.
-func (s *Store) CreateRunningMission(ctx context.Context, m domain.Mission, goal string, milestones []string, projectID string, threadID domain.ThreadID) (domain.Mission, error) {
-	m, _, err := s.createMission(ctx, m, goal, nil, milestones, "owner", projectID, func(tx *sql.Tx, mid domain.MissionID) error {
+func (s *Store) CreateRunningMission(ctx context.Context, m domain.Mission, goal string, milestones []string, authorID, projectID string, threadID domain.ThreadID) (domain.Mission, error) {
+	m, _, err := s.createMission(ctx, m, goal, nil, milestones, authorID, projectID, func(tx *sql.Tx, mid domain.MissionID) error {
 		return linkRunningTurn(ctx, tx, mid, threadID, "", "")
 	})
 	return m, err

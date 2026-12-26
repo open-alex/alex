@@ -21,6 +21,7 @@ const ask=args=>{
 };
 console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}));
 if(act.goal) ask({action:"goal",goal:act.goal});
+if(act.queues) ask({action:"wait",until:"conversation",...act.queues});
 if(act.confirm) ask({action:"confirm_done",generation:fs.readFileSync(0,"utf8").match(/confirm_done，generation 填 (\\w+)/)[1]});
 if(act.write) fs.writeFileSync("calc.go",act.write);
 if(act.drops) fs.rmSync(act.drops);
@@ -139,6 +140,31 @@ async function bothWidths(page, name, shown, look) {
 
 test.describe("从域名", () => {
   test.use({ entry: "domain" });
+  test("排着等前一件的活，做完检查并提交就算完成，不再问他做完没有", async ({ page, repo }) => {
+    test.setTimeout(120_000);
+    await host(page, repo);
+    await repo.plan({ write: calc(42, 15), says: "先改了一版" });
+    await say(page, "先改一版计算");
+    await expect(page).toHaveURL(/\/c\/thr_/);
+    const first = page.url().split("/").at(-1).split("?")[0], before = repo.head();
+    await expect(page.getByText("先改了一版").first()).toBeVisible({ timeout: 30_000 });
+    await repo.plan({ queues: { thread_id: first, then: "把计算结果改对" }, says: "排好了" });
+    await page.goto("/c");
+    await say(page, "等上一处做完，把计算结果改对");
+    await expect(page.getByText("那条做完，做完就开始这一件").first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("排好了").first()).toBeVisible({ timeout: 30_000 });
+    expect(repo.head(), "前一件在检查时就排上了").toBe(before);
+    await repo.plan({ write: calc(42), says: "改好了" });
+    await expect(page.getByText("这一处改动检查通过，已提交到").first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText("由你确认")).toHaveCount(0);
+    expect(repo.git("rev-list", "--count", before + "..HEAD")).toBe("2");
+    await bothWidths(page, "queued-done", page.getByText("这一处改动检查通过，已提交到").first(), async () => {});
+    await page.goto("/progress");
+    await expect(lane(page, "done")).toContainText("这一处改动检查通过，已提交到");
+    for (const name of ["owner", "doing", "waiting", "replied"]) await expect(lane(page, name), name).toHaveCount(0);
+    await capture(page, "queued-done-progress");
+  });
+
   test("改到一半停下，问一句，接着改，检查中再停下，最后提交并确认做完，改动一直记着", async ({ page, repo }) => {
     test.setTimeout(150_000);
     await host(page, repo);

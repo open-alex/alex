@@ -524,7 +524,7 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 			still = stillComes(ctx, h, waits)
 		}
 	} else {
-		m, err := h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, milestones, project.ID, c.th.ID)
+		m, err := h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, milestones, theOwner, project.ID, c.th.ID)
 		if err != nil {
 			return none, err
 		}
@@ -773,7 +773,11 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 			goal, milestones = q.Instruction, nil
 		}
 		title := cmp.Or(titleFrom(c.turn.Text), titleFrom(goal)) // the conversation is called that too, see progress
-		m, err := c.h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: title}, goal, milestones, project.ID, c.th.ID)
+		author := theOwner
+		if q.forWork() && goal == q.Instruction && len(milestones) == 0 { // it only has to wait for its turn, and ends like what he asks for right away
+			author = alexAuthor
+		}
+		m, err := c.h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: title}, goal, milestones, author, project.ID, c.th.ID)
 		if err != nil {
 			return none, err
 		}
@@ -953,7 +957,7 @@ func (c *ownerCall) createProject(ctx context.Context) (store.OwnerRequest, erro
 	first := domain.Mission{Title: say.T("%s · 启动", name), AgentID: c.th.AgentID}
 	linked := say.T("它有自己的事项，这条对话仍留在原来的事项里。")
 	if c.th.MissionID == "" {
-		first, err = h.store.CreateRunningMission(ctx, first, say.T(projectSetupGoal), nil, project, c.th.ID)
+		first, err = h.store.CreateRunningMission(ctx, first, say.T(projectSetupGoal), nil, theOwner, project, c.th.ID)
 		linked = say.T("本次对话已关联。直接告诉我希望交付什么，后续工作会留在这个项目里。")
 	} else {
 		first, _, err = h.store.CreateLinkedMission(ctx, first, say.T(projectSetupGoal), nil, nil, "owner", project, "")

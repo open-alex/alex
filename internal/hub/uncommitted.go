@@ -769,7 +769,7 @@ func seeAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 	}
 	u := c.Uncommitted
 	if u == nil && was == nil {
-		if revs[len(revs)-1].AuthorID == alexAuthor && c.Gone == nil && c.Reached == nil && len(c.Unseen) == 0 { // it was only for that turn
+		if revs[len(revs)-1].AuthorID == alexAuthor && !c.PutOff && c.Gone == nil && c.Reached == nil && len(c.Unseen) == 0 { // it was only for that turn
 			return settleGone(ctx, h, mid, c, nil, store.Fate{How: "restored", Text: say.T("看过了，这一轮没有留下没提交的改动。")}) == nil
 		}
 		return save(store.ControlChange{})

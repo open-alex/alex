@@ -235,7 +235,7 @@ func (f deliveryFacts) howItEnded() string {
 	case f.verified:
 		return word + " · " + f.reached
 	}
-	if f.control.Reminder {
+	if f.control.Reminder || f.control.Phase == "over" { // which says itself what became of it
 		return f.control.Detail
 	}
 	detail := say.T("已标记完成，未核实独立交付")

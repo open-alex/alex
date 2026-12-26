@@ -181,8 +181,9 @@ func checkoutBusy(ctx context.Context, h *Hub, mid domain.MissionID, node domain
 	return err != nil || busy
 }
 
-// alexAuthor signs what Alex wrote itself. A goal it opened for one change ends
-// with that change's checks. Any other is done when the owner says so.
+// alexAuthor signs what Alex wrote itself. A goal it opened for one change ends with that
+// change's checks, and so does one that is only there because something has to wait for
+// other work. Any other is done when the owner says so.
 const alexAuthor = "coordinator"
 
 func recordEvidence(c *store.MissionControl, step string, r protocol.ProjectResult, at time.Time) {

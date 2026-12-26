@@ -762,6 +762,11 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 		op.State = c
 		return tellResult(ctx, h, mid, op) == nil
 	}
+	if status == "done" && reply != "" && c.PutOff {
+		if over, later := answeredInTurn(ctx, h, mid, c); over || later {
+			return over
+		}
+	}
 	// A settled turn may require review, but that alone must not lock
 	// the FIFO. Explicit holds and the three-failure pause are separate.
 	c.AskAt = time.Time{}

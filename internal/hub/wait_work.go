@@ -475,3 +475,26 @@ func keepWaiting(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 		h.publishControl(mid)
 	}
 }
+
+// answeredInTurn closes what only had to wait for its turn once it has been answered and
+// there is nothing to commit, as what he asks for right away would not be open either. later
+// says that this cannot be told yet. What would keep the next one waiting keeps it open.
+func answeredInTurn(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (over, later bool) {
+	_, revs, err := h.store.GetMission(ctx, mid)
+	if err != nil || len(revs) == 0 {
+		return false, true
+	}
+	left, err := openTasks(ctx, h, mid)
+	if err == nil && (left > 0 || revs[len(revs)-1].AuthorID != alexAuthor) {
+		return false, false
+	}
+	w := workState{thread: c.Thread}
+	if e := w.lookAt(ctx, h); err != nil || e != nil || w.goesOn && w.note == "" {
+		return false, true
+	}
+	if !w.done {
+		return false, false
+	}
+	c.Phase, c.Detail, c.Asked, c.AskAt = "over", say.T("已回复，结果在原对话里。"), false, time.Time{}
+	return tellResult(ctx, h, mid, store.ControlChange{State: c, Close: domain.MissionCompleted, Now: h.now()}) == nil, true
+}

@@ -1013,7 +1013,7 @@ func TestOnlyALookBackFindsANewPlace(t *testing.T) {
 			if c.goal {
 				th, err := h.store.GetThread(t.Context(), asked.ThreadID)
 				if err == nil {
-					_, err = h.store.CreateRunningMission(t.Context(), domain.Mission{AgentID: th.AgentID, Title: "修账单"}, "修账单", nil, "", th.ID)
+					_, err = h.store.CreateRunningMission(t.Context(), domain.Mission{AgentID: th.AgentID, Title: "修账单"}, "修账单", nil, theOwner, "", th.ID)
 				}
 				if err != nil {
 					t.Fatal(err)
