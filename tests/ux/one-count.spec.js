@@ -1,9 +1,18 @@
 import { test, expect, capture, inMenu } from "./fixture.js";
+import { bar as work, count as doing } from "./home.js";
 import { NOW, sample, still } from "./sidebar.js";
 
 // 等他的有几件，写着数的地方不止一处。样例里 1 件等批准、1 件没做完，每一处都该是 2。
 const filter = (page) => page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: /^等你/ });
 const badge = (page) => page.locator("[data-owner-count]:visible");
+/** 离开的两小时里来的就是这两件，时间线上另有一句老话，那一行才有地方放。 */
+const left = async (page) => {
+  const ago = (hours) => new Date(Date.parse(NOW) - hours * 3_600_000).toISOString(), thread = { id: "thr_read", title: "阅读小站" };
+  await page.route(/\/api\/v1\/timeline(\?|$)/, (r) => r.fulfill({ json: {
+    before: "", rows: [{ id: "msg_1", kind: "said", at: ago(1), text: "旧备份太占地方，清一清", thread, turn: "ses_1", state: "owner", from: { entry: "web" } }],
+    away: { from: ago(20), to: ago(0), done: 3, failed: 1, owner: 1, items: [{ thread, state: "owner", note: "等你批准" }, { thread: { id: "thr_photo", title: "照片备份" }, state: "failed", note: "没做完" }] },
+  } }));
+};
 
 test.describe("域名入口", () => {
   test.use({ entry: "domain" });
@@ -43,6 +52,36 @@ test.describe("域名入口", () => {
     await page.goto("/");
     await expect(page.locator(".look .hm-nav").getByRole("button", { name: "更多", exact: true }).locator("[data-owner-count]")).toHaveText("2");
   });
+
+  for (const width of [1440, 1066, 390])
+    test(width + "px 同一屏上写着「等你」的每一处都是同一个数，没做完的也算", async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.clock.install({ time: new Date(NOW) });
+      await sample(page);
+      await left(page);
+      await page.goto("/");
+      const phone = width < 768;
+      await expect(page.locator("[data-away]")).toHaveText("你离开的 20 小时：做完 3 件，等你 2 件，其中 1 件没做完");
+      await expect(page).toHaveTitle("(2) Alex");
+      await expect(badge(page)).toHaveText("2");
+      if (phone) await expect(doing(page, "owner")).toHaveText("等你 2 件");
+      else {
+        await expect(filter(page)).toHaveText("等你2");
+        // 右栏开着写在卡片上，收着写在开它的按钮上。
+        const turn = page.getByRole("button", { name: "等你和正在做" });
+        if ((await turn.getAttribute("aria-pressed")) === "true") {
+          await expect(work(page).filter({ hasText: "等你" })).toHaveText(/^等你\s*2$/);
+          await expect(turn.locator(".hm-count")).toBeHidden();
+          await turn.click();
+        }
+        await expect(turn).toHaveText("2");
+      }
+      await still(page);
+      await capture(page, "same");
+      // 不认得的地方也算：屏幕上凡是写着「等你 几」的，一个别的数都没有。
+      const said = await page.locator("body").innerText();
+      expect([...new Set([...said.matchAll(/等你\s*·?\s*(\d+)/g)].map((m) => m[1]))]).toEqual(["2"]);
+    });
 
   test("等你的不都有对话：左栏的数照全部的写，列不出来的说在事项里", async ({ page }) => {
     await page.clock.install({ time: new Date(NOW) });
