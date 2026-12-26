@@ -388,7 +388,7 @@ for (const [path, width] of [["/progress", 1440], ["/progress", 390], ["/", 390]
             }
             if (rows().length < 3) return requestAnimationFrame(step);
             requestAnimationFrame(() => {
-              const yes = [...rows()[1].querySelectorAll("button")].at(-1);
+              const yes = [...rows()[1].querySelectorAll("button")].find((b) => b.textContent === "批准");
               const off = yes.getAttribute("aria-disabled");
               yes.click();
               done({ moved: moved > 0, soon: performance.now() - moved < 700, off, text: yes.textContent });
@@ -582,7 +582,7 @@ for (const width of [1440, 390])
       // 先盯上，再放行。
       await page.evaluate(() => {
         const [first, last] = document.querySelectorAll("[data-approval-row]");
-        const yes = (row) => [...row.querySelectorAll("[data-choices] button")].at(-1);
+        const yes = (row) => [...row.querySelectorAll("[data-choices] button")].at(0);
         const top = () => Math.round(yes(first).getBoundingClientRect().top);
         const [from, height] = [top(), last.offsetHeight];
         window.pressed = new Promise((done) => {
@@ -988,7 +988,7 @@ for (const width of [1440, 390])
       await page.evaluate(() => {
         window.seen = [];
         const step = () => {
-          const b = [...document.querySelectorAll("[data-approval-card] [data-choices] button")].at(-1);
+          const b = [...document.querySelectorAll("[data-approval-card] [data-choices] button")].at(0);
           window.seen.push([b.getBoundingClientRect().top, b.getAttribute("aria-disabled") === "true"]);
           window.watching = requestAnimationFrame(step);
         };
@@ -1065,7 +1065,7 @@ for (const width of [1440, 390])
       await expect(rows).toHaveCount(3);
       await page.waitForTimeout(900);
       const hit = await rows.nth(1).evaluate((el) => {
-        const yes = (row) => [...row.querySelectorAll("[data-choices] button")].at(-1).getBoundingClientRect();
+        const yes = (row) => [...row.querySelectorAll("[data-choices] button")].at(0).getBoundingClientRect();
         const spot = yes(el), above = el.previousElementSibling;
         // 把上一条正好推到手指下面，浏览器还没来得及画。
         el.closest("[data-progress-lane]").style.paddingTop = spot.top - yes(above).top + parseFloat(getComputedStyle(el.closest("[data-progress-lane]")).paddingTop) + "px";
@@ -1092,7 +1092,7 @@ for (const width of [1440, 390])
           said ||= row?.dataset.said !== undefined;
           if (!said || !row || row.dataset.said !== undefined) return requestAnimationFrame(step);
           requestAnimationFrame(() => {
-            const yes = [...row.querySelectorAll("[data-choices] button")].at(-1);
+            const yes = [...row.querySelectorAll("[data-choices] button")].at(0);
             yes.click();
             done([yes.textContent, yes.getAttribute("aria-disabled")]);
           });
