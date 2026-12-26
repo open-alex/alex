@@ -2,17 +2,21 @@ package node
 
 import (
 	"cmp"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // agrees puts a copy back once the owner has seen what that does.
@@ -40,6 +44,43 @@ func (r *changesRig) theirs() map[string]string {
 		}
 	}
 	return own
+}
+
+// The program is told to end while files go back to the owner. It sees that through: a
+// copy that is half gone, and still in the books, is of no use to anybody.
+func TestPutBackIsSeenThroughWhenTheProgramEnds(t *testing.T) {
+	r, _, _ := newCopyRig(t)
+	r.turn("echo new > new.txt", auto)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	slow := "#!/bin/sh\ncase \" $* \" in *' worktree remove '*|*' worktree prune '*|*' update-ref -d '*) mkdir '" + bin + "/at' 2>/dev/null && sleep 1;; esac\nexec '" + git + "' \"$@\"\n"
+	if err := testprog.WriteFile(filepath.Join(bin, "git"), []byte(slow), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r.send(protocol.MethodPutBack, protocol.TurnUndoRequest{SessionID: "ses"})
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(bin, "at")); err == nil {
+			break
+		} else if time.Now().After(end) {
+			t.Fatal("the copy is not being removed")
+		}
+	}
+	if err := r.d.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	r.wantText("new.txt", "new\n")
+	books, err := OpenJournal(t.Context(), r.journalPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = books.Close() }()
+	if left, err := books.worktree(t.Context(), "ses"); !errors.Is(err, sql.ErrNoRows) || isDir(r.own()) {
+		t.Fatalf("left halfway: %+v %v", left, err)
+	}
 }
 
 // Git is told to ignore files of the owner's, or he keeps some it ignores. Neither

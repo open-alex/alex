@@ -201,7 +201,7 @@ func TestAWordToCommitGoesNoFurther(t *testing.T) {
 			t.Fatal(w.Code, w.Body)
 		}
 		back(t, r, second)
-		waitForCondition(t, 30*time.Second, func() bool { return r.holds(r.repo, "answer.go") }, "it to be put back")
+		waitForCondition(t, 30*time.Second, func() bool { return r.lines(second, "放回去了") == 1 }, "it to be put back")
 		r.comesTo(second, "等你", keptWhy)
 		if now := r.git("rev-parse HEAD"); now != head {
 			t.Errorf("committed %s", r.git("show --stat"))

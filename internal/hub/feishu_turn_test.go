@@ -741,9 +741,11 @@ func tellsFeishu(h *Hub) (told func()) {
 		was, h.feishuLive.wg = h.feishuLive.wg, to
 		return was
 	}
-	begun := new(sync.WaitGroup)
-	turn := swap(begun)
-	return func() { begun.Wait(); swap(turn) }
+	turn := swap(new(sync.WaitGroup))
+	return func() {
+		swap(new(sync.WaitGroup)).Wait() // nothing is added any more to what is waited for
+		swap(turn).Wait()                // and what that began in turn
+	}
 }
 
 // The mark for "in progress" follows the card that shows the answer. By then the

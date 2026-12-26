@@ -73,11 +73,7 @@ func newCopyRigWith(t *testing.T, check string) *copyRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		_ = d.Close(context.WithoutCancel(t.Context()))
-		// A check that was cut off may still write there, and the directory is removed next.
-		waitForCondition(t, 10*time.Second, func() bool { return os.RemoveAll(nodeDir) == nil }, "the device to be done with its directory")
-	})
+	t.Cleanup(func() { _ = d.Close(context.WithoutCancel(t.Context())) })
 	go func() { _ = d.Run(t.Context()) }()
 	if err := d.WaitConnected(t.Context()); err != nil {
 		t.Fatal(err)

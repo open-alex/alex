@@ -621,7 +621,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	case extension.Method:
 		go d.serveExtension(ctx, c, msg)
 	case protocol.MethodTurnChanges, protocol.MethodTurnUndo, protocol.MethodPutBack, protocol.MethodDropCopy:
-		go d.serveChanges(ctx, c, msg)
+		d.finishes(func() { d.serveChanges(ctx, c, msg) }) // it is at the owner's files
 	case capability.Method:
 		go func() {
 			var q capability.Query
@@ -659,12 +659,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	case protocol.MethodNodeWorkdirInfo:
 		go answer(ctx, d, c, msg, lookAtDir(ctx))
 	case protocol.MethodAskOnce:
-		// It has an executor of its own, which must not outlive this program.
-		d.mu.Lock()
-		if !d.closed {
-			d.jobs.Go(func() { d.serveAskOnce(ctx, c, msg) })
-		}
-		d.mu.Unlock()
+		d.finishes(func() { d.serveAskOnce(ctx, c, msg) }) // it has an executor of its own
 	case protocol.MethodAnswerOutsider:
 		go answer(ctx, d, c, msg, d.answerOutsider)
 	case protocol.MethodLeaveOutsider:
@@ -702,6 +697,15 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		}
 	}
 	return nil
+}
+
+// finishes does what must not be left halfway when this program ends: Close waits for it.
+func (d *Daemon) finishes(do func()) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.closed {
+		d.jobs.Go(do)
+	}
 }
 
 var errNotRunning = say.Errorf("这轮任务没有在这台设备上运行")
