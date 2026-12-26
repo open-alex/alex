@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -135,16 +136,16 @@ func TestWhatCannotBeQuoted(t *testing.T) {
 	mine := timelineOf(t, h, "").Rows[1].ID
 	inGroup(t, h, "ou_someone", "@_user_1 别人问一句")
 	ids := map[string]string{"nothing there is": "msg_nowhere", "an end without a message": mine + endOf}
-	for _, th := range everyThread(t, h) {
-		for _, m := range messagesIn(t, h, th.ID) {
-			if m.SenderType == "assistant" && string(m.ID) != mine {
-				ids["what was said in a group"] = string(m.ID)
+	waitForCondition(t, 10*time.Second, func() bool {
+		for _, th := range everyThread(t, h) {
+			for _, m := range messagesIn(t, h, th.ID) {
+				if m.SenderType == "assistant" && string(m.ID) != mine {
+					ids["what was said in a group"] = string(m.ID)
+				}
 			}
 		}
-	}
-	if len(ids) != 3 {
-		t.Fatal(ids)
-	}
+		return len(ids) == 3
+	}, "the answer in the group to be kept")
 	before := len(everyThread(t, h))
 	for what, id := range ids {
 		for _, path := range []string{fromHome, inTheirOwn} {
