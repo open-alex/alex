@@ -375,12 +375,12 @@ func within(list, set []string) []string {
 // ofItsOwn opens a small thing for a change that was made for no goal.
 func ofItsOwn(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, project string, apart bool) (domain.MissionID, error) {
 	about, link := th.Title, th.ID
-	aside, err := beganAside(ctx, h, th.ID)
+	back, err := lookedBack(ctx, h, th.ID)
 	if err != nil {
 		return "", err
 	}
 	said := about
-	if aside != "" || th.MissionID != "" { // the conversation goes by something else
+	if back || th.MissionID != "" { // the conversation goes by something else
 		if turn, err := h.store.SpokenTurn(ctx, sess.ID); err == nil {
 			said = cmp.Or(turn.Text, about)
 		}
