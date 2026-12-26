@@ -83,7 +83,10 @@ func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUn
 	if len(res.Files) > 0 && !here {
 		noteBack(ctx, h, sess, w)
 	}
-	if err == nil && !res.Cleaned {
+	switch {
+	case res.Cleaned: // what is only half done there is on record with the rest now
+		forgetHalfIn(ctx, h, sess.ThreadID)
+	case err == nil:
 		noteCopies(ctx, h, sess.ThreadID, "", false)
 	}
 	return res, said, err
@@ -107,6 +110,7 @@ func dropCopy(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnU
 		said = say.T("%s。额度恢复后也不接着做了", said)
 	}
 	sayFiles(ctx, h, sess, said)
+	forgetHalfIn(ctx, h, sess.ThreadID)
 	return forgetCopy(ctx, h, sess)
 }
 

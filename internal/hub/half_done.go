@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"math"
 	"slices"
 	"strings"
@@ -32,23 +33,75 @@ func ordersOn(text string) bool {
 func noteHalf(ctx context.Context, h *Hub, u *store.Uncommitted, sess domain.Session, command, outcome string, made bool) (finished bool) {
 	switch {
 	case made && (outcome == "failed" || outcome == "waits"):
-		for _, id := range toDo(ctx, h, sess, command) {
-			if !slices.Contains(u.Half, id) {
-				u.Half = append(slices.Clone(u.Half), id)
-			}
-		}
+		u.Half = with(u.Half, toDo(ctx, h, sess, command))
+	case made && (outcome == "put back" || outcome == "brought back"):
+		u.Half = with(u.Half, halfIn(ctx, h, sess))
 	case outcome == "done" && len(u.Half) > 0:
 		did := toDo(ctx, h, sess, command)
-		said, broke := whatHeAsked(ctx, h, did), strings.Join(whatHeAsked(ctx, h, u.Half), "\n\n")
+		said := whatHeAsked(ctx, h, did)
 		turn, _ := h.store.BegunWith(ctx, command, sess.ID)
 		d, _, _ := h.store.TurnFor(ctx, turn)
-		if d.Item.AuthorID == handoverAuthor || slices.ContainsFunc(said, ordersOn) || slices.Contains(said, broke) { // the button in Feishu says the same once more
+		u.Half = slices.DeleteFunc(slices.Clone(u.Half), func(id domain.MessageID) bool {
+			text, there, _ := requestIn(ctx, h, id)
+			return slices.Contains(did, id) || there && slices.Contains(said, text)
+		})
+		// The button in Feishu says all that a turn was made of once more, in one sentence.
+		if d.Item.AuthorID == handoverAuthor || slices.ContainsFunc(said, ordersOn) || slices.Contains(said, strings.Join(whatHeAsked(ctx, h, u.Half), "\n\n")) {
 			u.Half = nil
 		}
-		u.Half = slices.DeleteFunc(slices.Clone(u.Half), func(id domain.MessageID) bool { return slices.Contains(did, id) })
 		return len(u.Half) == 0
 	}
 	return false
+}
+
+func with(ids, more []domain.MessageID) []domain.MessageID {
+	ids = slices.Clone(ids)
+	for _, id := range more {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// halfCopies holds what is only half done in the copy of a conversation. The change there
+// is on no record until it is put back.
+const halfCopies = "half-in-copy:"
+
+type halfCopy struct {
+	Path string             `json:"path"`
+	Half []domain.MessageID `json:"half"`
+}
+
+func halfIn(ctx context.Context, h *Hub, sess domain.Session) []domain.MessageID {
+	var in halfCopy
+	raw, err := h.store.GetSystemState(ctx, halfCopies+string(sess.ThreadID))
+	if err != nil || json.Unmarshal([]byte(raw), &in) != nil || sess.WorktreePath == "" || in.Path != sess.WorktreePath {
+		return nil
+	}
+	return in.Half
+}
+
+// noteHalfIn does it with a turn in a copy.
+func noteHalfIn(ctx context.Context, h *Hub, sess domain.Session, command, outcome string, made bool) error {
+	if sess.WorktreePath == "" {
+		return nil
+	}
+	was := halfIn(ctx, h, sess)
+	u := store.Uncommitted{Half: was}
+	noteHalf(ctx, h, &u, sess, command, outcome, made)
+	if slices.Equal(u.Half, was) {
+		return nil
+	}
+	raw, _ := json.Marshal(halfCopy{Path: sess.WorktreePath, Half: u.Half})
+	return h.store.SetSystemState(ctx, halfCopies+string(sess.ThreadID), string(raw))
+}
+
+// forgetHalfIn is for a copy that has gone back or is not there any more.
+func forgetHalfIn(ctx context.Context, h *Hub, tid domain.ThreadID) {
+	if raw, err := h.store.GetSystemState(ctx, halfCopies+string(tid)); err == nil {
+		_, _ = h.store.TakeSystemState(ctx, halfCopies+string(tid), raw)
+	}
 }
 
 // toDo lists what a turn was to do of what he has asked for: what it began with, what he
@@ -61,22 +114,17 @@ func toDo(ctx context.Context, h *Hub, sess domain.Session, command string) (ids
 		ids, first = slices.Clone(was.Asked), ""
 	}
 	made, _ := madeOf(ctx, h, command, first)
-	for _, id := range made {
-		if !slices.Contains(ids, id) {
-			ids = append(ids, id)
-		}
-	}
-	return slices.DeleteFunc(ids, func(id domain.MessageID) bool {
+	return slices.DeleteFunc(with(ids, made), func(id domain.MessageID) bool {
 		by, _ := h.store.SaidBy(ctx, id)
 		_, put := putOff(ctx, h, id)
 		return by != theOwner && !put
 	})
 }
 
-// whatHeAsked is what these messages say, as he said it.
+// whatHeAsked is what these messages say, as he said it, and only once if he said it again.
 func whatHeAsked(ctx context.Context, h *Hub, ids []domain.MessageID) (words []string) {
 	for _, id := range ids {
-		if text, there, _ := requestIn(ctx, h, id); there {
+		if text, there, _ := requestIn(ctx, h, id); there && !slices.Contains(words, text) {
 			words = append(words, text)
 		}
 	}

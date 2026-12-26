@@ -1,12 +1,14 @@
 package hub
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 // breaksOff is how a turn ends that he did not end himself.
@@ -19,6 +21,18 @@ const (
 	twoColumns = "把登录页改成两列"
 	bothHeld   = "前面「把登录页改成两列」没做完，login.go、title.go 改了还没有检查和提交。"
 )
+
+// saysOfHalf is what a model says when it is asked whether he has had something finished.
+func (s *site) saysOfHalf(answer string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.small = func(prompt string) string {
+		if strings.Contains(prompt, "unfinished_requests") {
+			return answer
+		}
+		return ""
+	}
+}
 
 // halfAndMore has one thing break off halfway, and another one that he says next done.
 func halfAndMore(t *testing.T, how string) (s *site, tid domain.ThreadID, mid domain.MissionID) {
@@ -159,14 +173,7 @@ func TestAHalfThatNobodyCanTellAbout(t *testing.T) {
 			s.edit("login.go", "半截")
 			s.ends(turn, "failed")
 			s.checks("passed")
-			s.mu.Lock()
-			s.small = func(prompt string) string {
-				if strings.Contains(prompt, "unfinished_requests") {
-					return answer
-				}
-				return ""
-			}
-			s.mu.Unlock()
+			s.saysOfHalf(answer)
 			turn = s.turn(tid, "接着弄，标题也短一点")
 			s.edit("title.go", "短")
 			s.ends(turn, "done")
@@ -208,4 +215,162 @@ func TestAHalfOfAnotherConversation(t *testing.T) {
 	if left := s.left(); len(left) != 0 || !slices.Contains(s.took, "login.go") {
 		t.Fatalf("还剩 %v：%+v", left, s.control(mid).Uncommitted)
 	}
+}
+
+// Where nothing is committed he is to have it checked once more, and that is what he gets.
+func TestAHalfThatIsOnlyChecked(t *testing.T) {
+	s := newSite(t)
+	all, err := s.h.store.HostedProjects(t.Context())
+	if err != nil || len(all) == 0 {
+		t.Fatal(err, all)
+	}
+	p := all[0].ProjectPolicy
+	p.Finish = "verify"
+	if err = s.h.store.SetProjectPolicy(t.Context(), all[0].ID, &p); err != nil {
+		t.Fatal(err)
+	}
+	tid, turn := s.takesOn(twoColumns)
+	s.edit("login.go", "半截")
+	s.ends(turn, "failed")
+	s.checks("passed")
+	turn = s.turn(tid, "标题也改短一点")
+	s.edit("title.go", "短")
+	s.ends(turn, "done")
+	mid := mustThread(t, s.h, tid).MissionID
+	s.wants(mid, "等你", "review", bothHeld)
+	if told := toldIn(t, s.h, tid); !strings.HasSuffix(told[len(told)-1], "回「重新检查」。") || len(s.titles) != 0 {
+		t.Fatalf("检查了 %v，说的是 %q", s.titles, told)
+	}
+	s.says(tid, "重新检查", nil)
+	s.settle()
+	if told := toldIn(t, s.h, tid); !strings.Contains(told[len(told)-1], "检查通过") || len(s.took) != 0 {
+		t.Fatalf("提交了 %v，说的是 %q", s.took, told)
+	}
+}
+
+// The button in Feishu says the same once more. However often it broke off, that is one
+// thing, and nobody has to be asked whether he means it.
+func TestTheSameWordsUntilItIsDone(t *testing.T) {
+	broken := func(t *testing.T, times int) (*site, domain.ThreadID, *aTurn) {
+		s := newSite(t)
+		s.saysOfHalf("breaks")
+		s.checks("passed")
+		tid, turn := s.takesOn(twoColumns)
+		for i := range times {
+			s.edit("login.go", strings.Repeat("半", i+1))
+			s.ends(turn, "failed")
+			if i < times-1 {
+				turn = s.turn(tid, twoColumns)
+			}
+		}
+		return s, tid, turn
+	}
+	for _, times := range []int{1, 2, 3} {
+		t.Run(strings.Repeat("断了", times)+"，又做完", func(t *testing.T) {
+			t.Parallel()
+			s, tid, _ := broken(t, times)
+			turn := s.turn(tid, twoColumns)
+			s.edit("login.go", "两列")
+			s.ends(turn, "done")
+			if left := s.left(); len(left) != 0 {
+				t.Fatalf("还剩 %v：%+v", left, s.control(mustThread(t, s.h, tid).MissionID).Uncommitted)
+			}
+		})
+	}
+	t.Run("几句合成的一轮断了两次，又做完", func(t *testing.T) {
+		t.Parallel()
+		const both = twoColumns + "\n\n按钮再大一点"
+		s := newSite(t)
+		s.saysOfHalf("breaks")
+		s.checks("passed")
+		tid, turn := s.takesOn("日志在哪")
+		s.says(tid, twoColumns, nil)
+		s.says(tid, "按钮再大一点", nil)
+		s.ends(turn, "done")
+		turn = s.running()
+		for _, half := range []string{"半", "大半"} {
+			s.edit("login.go", half)
+			s.ends(turn, "failed")
+			turn = s.turn(tid, both)
+		}
+		s.edit("login.go", "两列")
+		s.ends(turn, "done")
+		if left := s.left(); len(left) != 0 {
+			t.Fatalf("还剩 %v：%+v", left, s.control(mustThread(t, s.h, tid).MissionID).Uncommitted)
+		}
+	})
+	t.Run("断了两次，又说了别的", func(t *testing.T) {
+		t.Parallel()
+		s, tid, _ := broken(t, 2)
+		turn := s.turn(tid, "标题也改短一点")
+		s.edit("title.go", "短")
+		s.ends(turn, "done")
+		s.wants(mustThread(t, s.h, tid).MissionID, "等你", "review", bothHeld)
+	})
+}
+
+// What broke off in a copy and is put back is as much a half as if it had been in his
+// directory all along.
+func TestAHalfThatComesOutOfACopy(t *testing.T) {
+	half := func(t *testing.T, how string) (*copyRig, SendResult, protocol.AdapterStartRequest) {
+		r := calcRig(t)
+		letHimIn(t, r.h)
+		r.judges()
+		res, req := r.say("再写上说明", map[string]any{"write_intent": true})
+		r.put(req.CWD, "help.go", "package app\n\n// half\n")
+		if how == "额度用完" {
+			r.atLimit(res)
+		} else {
+			r.hand.events <- protocol.AdapterEvent{SessionID: res.SessionID, Kind: "error", ErrorClass: domain.ErrAPI5xx, ErrorMessage: "exit 1"}
+			waitForCondition(t, 30*time.Second, func() bool { return r.h.AtRest(t.Context(), res.ThreadID) }, "it to break off")
+		}
+		return r, res, req
+	}
+	another := func(r *copyRig, res SendResult) {
+		next, req := r.say("标题也改短", map[string]any{"thread_id": string(res.ThreadID)})
+		if req.CWD != r.repo {
+			r.t.Fatalf("在 %s", req.CWD)
+		}
+		r.put(r.repo, "title.go", "package app\n")
+		r.ends(next)
+	}
+	for how := range breaksOff {
+		t.Run(how+"，放回去，又说了别的", func(t *testing.T) {
+			t.Parallel()
+			r, res, _ := half(t, how)
+			was := r.git("rev-parse HEAD")
+			r.calls(res, http.MethodPost, "merge", nil, http.StatusOK, "放回去了")
+			another(r, res)
+			r.comesTo(res, "等你", "前面「再写上说明」没做完，help.go、title.go 改了还没有检查和提交。")
+			if r.git("rev-parse HEAD") != was {
+				t.Error("一半提交了")
+			}
+		})
+	}
+	t.Run("在副本里接着做完，再放回去，又说了别的", func(t *testing.T) {
+		t.Parallel()
+		r, res, req := half(t, "出错")
+		next, on := r.say("继续", map[string]any{"thread_id": string(res.ThreadID)})
+		if on.CWD != req.CWD {
+			t.Fatalf("在 %s", on.CWD)
+		}
+		r.put(on.CWD, "help.go", "package app\n\n// all of it\n")
+		r.ends(next)
+		r.calls(res, http.MethodPost, "merge", nil, http.StatusOK, "放回去了")
+		another(r, res)
+		r.comesTo(res, "刚完成", "没有推送（help.go、title.go）")
+	})
+	t.Run("他说放回去并提交", func(t *testing.T) {
+		t.Parallel()
+		r, res, _ := half(t, "出错")
+		sess, err := r.h.store.GetSession(t.Context(), res.SessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		word := backWord{Session: sess.ID, Commit: messagesIn(t, r.h, res.ThreadID)[0].ID}
+		if _, _, err = putBack(t.Context(), r.h, sess, protocol.TurnUndoRequest{SessionID: sess.ID}, word); err != nil {
+			t.Fatal(err)
+		}
+		r.comesTo(res, "刚完成", "没有推送（help.go）")
+	})
 }

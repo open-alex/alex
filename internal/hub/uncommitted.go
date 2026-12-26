@@ -22,6 +22,13 @@ import (
 // however the turn ended. After a good end it is checked. The model's last
 // sentence never decides whether anything was changed or whether it passed.
 func noteChange(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, command, outcome string, raw json.RawMessage) error {
+	var did struct {
+		Files []protocol.TurnFile `json:"files"`
+	}
+	_ = json.Unmarshal(raw, &did)
+	if err := noteHalfIn(ctx, h, sess, command, outcome, len(did.Files) > 0); err != nil {
+		return err
+	}
 	return insist(func() error { return noteOnce(ctx, h, th, sess, command, outcome, raw) })
 }
 
@@ -956,7 +963,9 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (s
 		}
 		u.LetGo(last)
 	}
-	for _, tid := range u.Threads { // as they are, and not when more is done to them
+	u.Half = nil // he has read what is not done in them
+	// As they are, and not when more is done to them.
+	for _, tid := range u.Threads {
 		asItIs(ctx, h, tid)
 	}
 	passed := commit && passedCheck(c) && c.Blind == nil
