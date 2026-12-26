@@ -83,7 +83,15 @@ func (u *Uncommitted) comesAfter(others, asking []*Uncommitted) bool {
 	asking = append(slices.Clone(asking), u)
 	return !slices.ContainsFunc(u.Ask, func(name string) bool {
 		return u.Doubts[name] != DoubtFound || !slices.ContainsFunc(others, func(v *Uncommitted) bool {
-			return v.GoesOn() && slices.Contains(v.Files, name) && v.Marks[name] != "" && v.Marks[name] == u.Theirs[name] && (v.Hold == "" || v.comesAfter(others, asking))
+			return v.GoesOn() && slices.Contains(v.Files, name) && v.Marks[name] != "" && v.Marks[name] == u.Theirs[name] && (v.Hold == "" || v.comesAfter(others, asking) || v.freed(slices.Concat(others, asking)))
 		})
+	})
+}
+
+// freed tells whether what a change waited for is not there any more. It is looked at
+// again as soon as nobody is at work there, and goes on or asks then.
+func (u *Uncommitted) freed(others []*Uncommitted) bool {
+	return u.Hold == HoldAfter && !slices.ContainsFunc(u.Ask, func(name string) bool {
+		return slices.ContainsFunc(others, func(v *Uncommitted) bool { return v != u && v.Marks[name] != "" && v.Marks[name] == u.Theirs[name] })
 	})
 }

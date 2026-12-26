@@ -307,6 +307,27 @@ func TestAChangeComesAfterTheOneBeforeIt(t *testing.T) {
 			t.Fatalf("committed %q, then %q, left %v", got, s.inCommit("login.go"), s.left())
 		}
 	})
+	t.Run("那边刚提交，又开始了一条", func(t *testing.T) {
+		s, first, second, _ := begin(t)
+		s.checks("passed")
+		waitForCondition(t, 10*time.Second, func() bool {
+			s.h.pollProjectJob(t.Context(), first, s.control(first))
+			return s.inCommit("login.go") == "2" && !s.control(first).Uncommitted.Open()
+		}, "the first one to be committed")
+		ctid, third, turn := s.goal("登录按钮再加个图标，盯到做完", "按钮加图标")
+		s.edit("login.go", "4")
+		s.ends(turn, "done") // nobody could look at the second one while this was at work
+		s.settle()
+		for i, mid := range []domain.MissionID{first, second, third} {
+			s.wants(mid, "等你", "confirm", "没有推送（login.go）")
+			if got := s.at[domain.ComputeHash(s.control(mid).Job.ID)[:40]]["login.go"]; got != fmt.Sprint(i+2) {
+				t.Errorf("commit %d has %q", i+1, got)
+			}
+		}
+		if told := toldIn(t, s.h, ctid); slices.ContainsFunc(told, func(s string) bool { return strings.Contains(s, "回「检查并提交」") }) {
+			t.Errorf("he was asked for nothing: %q", told)
+		}
+	})
 	t.Run("那边没通过", func(t *testing.T) {
 		s, first, second, btid := begin(t)
 		s.checks("review")
