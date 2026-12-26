@@ -175,6 +175,7 @@ test("只看一件的时候另起一件，或者说到别的事里，就回到�
 });
 
 test("从气泡旁边归到一件事里，能搜；上一次改的在选单里还能撤回；整件合成一件，改名", async ({ page, request, hubHome, site }) => {
+  test.setTimeout(60_000); // 要等提示自己走掉
   const id = await family(request, hubHome, site);
   await page.goto("/");
   await settled(page);

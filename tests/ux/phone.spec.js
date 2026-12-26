@@ -212,6 +212,7 @@ for (const calm of [false, true])
     await tab(page, "对话").click();
     await expect(talks(page).or(drawer(page).locator(".companion-host-empty")).first()).toBeVisible();
     await still(page);
+    await expect.poll(() => page.evaluate(() => window.went.length)).toBeGreaterThan(0); // 屏幕关着的时候一秒只画十几帧
     const up = await page.evaluate(() => window.went.splice(0));
     await page.keyboard.press("Escape");
     await expect(drawer(page)).toHaveCount(0);
