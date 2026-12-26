@@ -26,6 +26,27 @@ func brokenTurn(t *testing.T, kind domain.HarnessKind, lines ...string) (end pro
 
 func playTurn(t *testing.T, kind domain.HarnessKind, file string) (end protocol.AdapterEvent, answer string) {
 	t.Helper()
+	events := eventsOf(t, kind, file)
+	for _, ev := range events {
+		if ev.Kind == "delta" || ev.Kind == "message" {
+			answer += ev.Text
+		}
+	}
+	return events[len(events)-1], answer
+}
+
+func turnEvents(t *testing.T, kind domain.HarnessKind, lines ...string) []protocol.AdapterEvent {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "turn.ndjson")
+	if err := os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return eventsOf(t, kind, file)
+}
+
+// eventsOf is all that an adapter makes of what a program printed, the end last.
+func eventsOf(t *testing.T, kind domain.HarnessKind, file string) (events []protocol.AdapterEvent) {
+	t.Helper()
 	var a protocol.HarnessAdapter
 	switch kind {
 	case domain.HarnessCC:
@@ -44,11 +65,8 @@ func playTurn(t *testing.T, kind domain.HarnessKind, file string) (end protocol.
 	for {
 		select {
 		case ev := <-a.Events():
-			switch ev.Kind {
-			case "delta", "message":
-				answer += ev.Text
-			case "error", "completed":
-				return ev, answer
+			if events = append(events, ev); ev.Kind == "error" || ev.Kind == "completed" {
+				return events
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("the turn never ended")
@@ -68,6 +86,75 @@ func TestUsedUpQuotaSaysWhenItIsBack(t *testing.T) {
 		if answer != "" {
 			t.Errorf("%s: the report got through as an answer: %q", want, answer)
 		}
+	}
+}
+
+// A gateway that several accounts stand behind says in one fixed sentence that none has
+// anything left. The executors pass it on, each in its own report.
+func TestNoAccountLeftIsAUsedUpQuota(t *testing.T) {
+	const said = "no eligible upstream account is currently available; the earliest account is expected to be available at 2026-12-25T04:07:01Z"
+	back := time.Date(2026, 12, 25, 4, 7, 1, 0, time.UTC).Unix()
+	claude, _ := brokenTurn(t, domain.HarnessCC, `{"type":"system","subtype":"init","session_id":"cc-1"}`,
+		fmt.Sprintf(`{"type":"result","subtype":"success","is_error":true,"api_error_status":503,"result":%q}`, `API Error: 503 {"error":{"message":"`+said+`"}}`))
+	codex, _ := brokenTurn(t, domain.HarnessCodex, `{"id":2,"result":{"thread":{"id":"thr"}}}`+"\n"+`{"method":"turn/started","params":{"turn":{"id":"tu"}}}`,
+		fmt.Sprintf(`{"method":"error","params":{"error":{"message":%q,"codexErrorInfo":{"responseTooManyFailedAttempts":{"httpStatusCode":503}}},"willRetry":false}}`, "unexpected status 503 Service Unavailable: "+said))
+	for name, end := range map[string]protocol.AdapterEvent{"claude": claude, "codex": codex} {
+		if got := AsUsedUp(end); got.ErrorClass != domain.ErrQuotaExhaust || got.ResetsAt != back {
+			t.Errorf("%s: %s %d %q", name, got.ErrorClass, got.ResetsAt, got.ErrorMessage)
+		}
+	}
+	for _, other := range []string{"503 upstream unavailable", "no eligible upstream account is currently available", "the earliest account is expected to be available at 2026-12-25T04:07:01Z"} {
+		if got := AsUsedUp(protocol.AdapterEvent{Kind: "error", ErrorClass: domain.ErrAPI5xx, ErrorMessage: other}); got.ErrorClass != domain.ErrAPI5xx || got.ResetsAt != 0 {
+			t.Errorf("%q: %s %d", other, got.ErrorClass, got.ResetsAt)
+		}
+	}
+}
+
+func TestQuotasAreReportedAsTheExecutorsSayThem(t *testing.T) {
+	quotas := func(kind domain.HarnessKind, lines ...string) (all [][]protocol.QuotaWindow) {
+		for _, ev := range turnEvents(t, kind, lines...) {
+			if ev.Kind == "quota" {
+				all = append(all, ev.Quota)
+			}
+		}
+		return all
+	}
+	got := quotas(domain.HarnessCC, `{"type":"system","subtype":"init","session_id":"cc-1"}`,
+		`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1798700400,"rateLimitType":"five_hour","utilization":0.8}}`,
+		`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1798900400,"rateLimitType":"seven_day_opus"}}`,
+		`{"type":"result","subtype":"success","is_error":false,"result":"好"}`)
+	if len(got) != 2 || got[0][0].Name != "five_hour" || got[0][0].Minutes != 300 || *got[0][0].Used != 0.8 || got[0][0].ResetsAt != 1798700400 {
+		t.Errorf("claude: %+v", got)
+	} else if got[1][0].For != "Opus" || got[1][0].Used != nil {
+		t.Errorf("claude said nothing of how much is left: %+v", got[1])
+	}
+	begun := `{"id":2,"result":{"thread":{"id":"thr"}}}` + "\n" + `{"method":"turn/started","params":{"turn":{"id":"tu"}}}`
+	limits := func(id, name string, percent int) string {
+		return fmt.Sprintf(`{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":%q,"limitName":%s,"primary":{"usedPercent":%d,"windowDurationMins":10080,"resetsAt":1798700400},"secondary":null}}}`, id, name, percent)
+	}
+	got = quotas(domain.HarnessCodex, begun, limits("codex", "null", 40), limits("codex", "null", 40), limits("codex_other", `"Other"`, 100),
+		`{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"好"}}}`, `{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed"}}}`)
+	if len(got) != 2 || len(got[0]) != 1 || *got[0][0].Used != 0.4 || got[0][0].Minutes != 10080 || got[0][0].For != "" || len(got[1]) != 2 || got[1][1].For != "Other" {
+		t.Errorf("codex: %+v", got)
+	}
+}
+
+// What one limit says must not wipe out another, and one for a single model is not the
+// end of the whole account.
+func TestCodexTellsWhichLimitIsUsedUp(t *testing.T) {
+	limits := func(id string, percent, at int) map[string]any {
+		return map[string]any{"limitId": id, "primary": map[string]any{"usedPercent": float64(percent), "resetsAt": float64(at)}}
+	}
+	q := codexQuotas{}
+	q.hear(limits("codex", 100, 50))
+	q.hear(limits("codex_other", 10, 90))
+	if at, only := q.resets(); at != 50 || only != "" {
+		t.Errorf("another limit wiped it out: %d %q", at, only)
+	}
+	q.hear(limits("codex", 20, 50))
+	q.hear(limits("codex_other", 100, 90))
+	if at, only := q.resets(); at != 90 || only != "codex_other" {
+		t.Errorf("%d %q", at, only)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,6 +39,9 @@ type fakeSessionState struct {
 //   - [FAKE:HALF]           -> stops halfway through its answer until it is interrupted or told something, and begins anew then, like Codex
 //   - [FAKE:FAIL:<class>:<seconds>:<text>] -> emits session.error of that class; a number other than 0 is how
 //     long until the quota is back
+//   - [FAKE:LIMIT:<n>:<seconds>] -> has no quota left for this turn and the next ones, n in all, and says each time
+//     that it is back in so many seconds
+//   - [FAKE:QUOTA:<name>:<percent>:<seconds>] -> reports first how much of a quota is used and when it is back
 //   - [FAKE:PUSH]           -> starts a push and never tells how it went
 //   - [FAKE:RECALL]         -> repeats every prompt this native session has heard
 //   - [FAKE:NOTE]           -> repeats what the Hub handed over along with this prompt
@@ -62,6 +66,8 @@ type FakeAdapter struct {
 
 var (
 	fakeFail  = regexp.MustCompile(`\[FAKE:FAIL:(\w+):(-?\d+):([^\]]*)\]`)
+	fakeLimit = regexp.MustCompile(`\[FAKE:LIMIT:(\d+):(\d+)\]`)
+	fakeQuota = regexp.MustCompile(`\[FAKE:QUOTA:(\w+):(\d+):(\d+)\]`)
 	fakePick  = regexp.MustCompile(`\[FAKE:PICK:(\w+):([0-9.]+)\]`)
 	fakeTitle = regexp.MustCompile(`\[FAKE:TITLE:([^\]]+)\]`)
 	fakeSay   = regexp.MustCompile(`\[FAKE:SAY:([^\]]+)\]`)
@@ -105,7 +111,7 @@ func (f *FakeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSta
 		_ = os.WriteFile(kept, []byte(strings.Join(append(f.heard[cliRef], req.UserPrompt), "\x00")), 0o600)
 	}
 	f.heard[cliRef] = append(f.heard[cliRef], req.UserPrompt)
-	heard := strings.Join(f.heard[cliRef], "；")
+	heard, limited := strings.Join(f.heard[cliRef], "；"), usedUpFor(f.heard[cliRef])
 	f.mu.Unlock()
 
 	mode := NormalizePermissionMode(req.PermissionMode)
@@ -120,8 +126,26 @@ func (f *FakeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSta
 		PermissionMode: mode,
 	})
 
+	if limited != 0 && !req.OneShot {
+		f.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: domain.ErrQuotaExhaust, ErrorMessage: "You've hit your limit", ResetsAt: time.Now().Unix() + limited})
+		return nil
+	}
 	go f.runTurn(turnCtx, st, req, turnNum, prefixReused, heard)
 	return nil
+}
+
+// usedUpFor tells how long there is no quota for the latest of these prompts, or 0.
+func usedUpFor(heard []string) int64 {
+	for i, p := range slices.Backward(heard) {
+		if m := fakeLimit.FindStringSubmatch(p); m != nil {
+			if times, _ := strconv.Atoi(m[1]); len(heard)-i > times {
+				return 0
+			}
+			wait, _ := strconv.ParseInt(m[2], 10, 64)
+			return wait
+		}
+	}
+	return 0
 }
 
 // fail ends a turn the way every native CLI does: one error, no reply, no completion.
@@ -132,6 +156,12 @@ func (f *FakeAdapter) fail(sid domain.SessionID, class domain.ErrorClass, msg st
 func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req protocol.AdapterStartRequest, turnNum int, prefixReused bool, heard string) {
 	p := req.UserPrompt
 
+	if m := fakeQuota.FindStringSubmatch(p); m != nil {
+		percent, _ := strconv.ParseFloat(m[2], 64)
+		wait, _ := strconv.ParseInt(m[3], 10, 64)
+		used := percent / 100
+		f.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "quota", Quota: []protocol.QuotaWindow{{Name: m[1], Used: &used, ResetsAt: time.Now().Unix() + wait}}})
+	}
 	if strings.Contains(p, "[FAKE:STREAM]") {
 		f.streamExample(ctx, req.SessionID, 1700)
 		return

@@ -44,6 +44,7 @@ const (
 	EventActivityNote      = "session.activity"
 	EventApprovalRequested = "approval.requested"
 	EventUsageReported     = "usage.reported"
+	EventQuotaReported     = "quota.reported"
 	EventContextCompacted  = "context.compacted"
 	EventSessionCompleted  = "session.completed"
 	EventSessionError      = "session.error"

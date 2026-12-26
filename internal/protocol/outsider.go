@@ -51,6 +51,7 @@ type OutsiderResult struct {
 	// Failed is why there is no answer. It is for the owner and never for the group.
 	Failed string            `json:"failed,omitempty"`
 	Class  domain.ErrorClass `json:"class,omitempty"`
+	Resets int64             `json:"resets_at,omitempty"` // when its quota is back, if it said so and it is for all models
 }
 
 type LeaveOutsiderParams struct {

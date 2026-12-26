@@ -1,12 +1,17 @@
 package adapter
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 // A broken turn is sorted by the codes in the executor's report, never by its
@@ -42,7 +47,8 @@ type claudeTrouble struct {
 	code     string // of the latest answer, empty when that one was fine
 	refused  bool
 	usedUp   bool
-	resetsAt int64 // the CLI describes resetsAt as "unix epoch seconds"
+	resetsAt int64  // the CLI describes resetsAt as "unix epoch seconds"
+	only     string // the models that limit is for, if not for all
 }
 
 func (t *claudeTrouble) hear(raw map[string]any) {
@@ -56,8 +62,32 @@ func (t *claudeTrouble) hear(raw map[string]any) {
 		t.refused = t.refused || raw["subtype"] == "model_refusal_no_fallback"
 	case "rate_limit_event":
 		info, _ := raw["rate_limit_info"].(map[string]any)
-		t.usedUp, t.resetsAt = info["status"] == "rejected", int64FromAny(info["resetsAt"])
+		t.usedUp, t.resetsAt, t.only = info["status"] == "rejected", int64FromAny(info["resetsAt"]), claudeQuota(info).For
 	}
+}
+
+// claudeQuota is one window as the CLI reports it, which it mostly does when little
+// is left. "utilization" goes from 0 to 1 and is not always there.
+func claudeQuota(info map[string]any) protocol.QuotaWindow {
+	w := protocol.QuotaWindow{ResetsAt: int64FromAny(info["resetsAt"])}
+	switch w.Name, _ = info["rateLimitType"].(string); w.Name {
+	case "five_hour":
+		w.Minutes = 5 * 60
+	case "seven_day", "seven_day_overage_included":
+		w.Minutes = 7 * 24 * 60
+	case "seven_day_opus":
+		w.Minutes, w.For = 7*24*60, "Opus"
+	case "seven_day_sonnet":
+		w.Minutes, w.For = 7*24*60, "Sonnet"
+	}
+	if used, ok := info["utilization"].(float64); ok {
+		w.Used = &used
+	}
+	if info["status"] == "rejected" {
+		all := 1.0
+		w.Used = &all
+	}
+	return w
 }
 
 func (t *claudeTrouble) class(status int64) domain.ErrorClass {
@@ -138,16 +168,91 @@ func codexFailure(e map[string]any) (class domain.ErrorClass, message string) {
 	return class, withCode(class, message, code, http)
 }
 
-// codexResets tells when a used up window opens again. Of two that are used up
-// the later one counts. Type: RateLimitSnapshot, same version, resetsAt in seconds.
-func codexResets(limits map[string]any) (at int64) {
-	for _, name := range []string{"primary", "secondary"} {
+// codexQuotas is what Codex has said of the limits of its account in one connection.
+// It tells of one limit at a time and leaves out what did not change. The one called
+// "codex" is for all models. Type: RateLimitSnapshot of codex-cli 0.180.0, resetsAt in
+// seconds.
+type codexQuotas map[string]*codexQuota
+
+type codexQuota struct {
+	only    string
+	windows [2]*protocol.QuotaWindow
+}
+
+const codexForAll = "codex"
+
+func (q codexQuotas) hear(limits map[string]any) {
+	id, _ := limits["limitId"].(string)
+	if id == "" { // older versions have only that one
+		id = codexForAll
+	}
+	it := q[id]
+	if it == nil {
+		it = &codexQuota{}
+		q[id] = it
+	}
+	if name, _ := limits["limitName"].(string); id != codexForAll {
+		it.only = cmp.Or(name, it.only, id)
+	}
+	for i, name := range []string{"primary", "secondary"} {
 		w, _ := limits[name].(map[string]any)
-		if used, _ := w["usedPercent"].(float64); used >= 100 {
-			at = max(at, int64FromAny(w["resetsAt"]))
+		if w == nil {
+			continue
+		}
+		now := protocol.QuotaWindow{Name: id + "/" + name, Minutes: int64FromAny(w["windowDurationMins"]), For: it.only, ResetsAt: int64FromAny(w["resetsAt"])}
+		if percent, ok := w["usedPercent"].(float64); ok {
+			used := percent / 100
+			now.Used = &used
+		}
+		it.windows[i] = &now
+	}
+}
+
+func (q codexQuotas) all() (list []protocol.QuotaWindow) {
+	for _, id := range slices.Sorted(maps.Keys(q)) {
+		for _, w := range q[id].windows {
+			if w != nil {
+				list = append(list, *w)
+			}
 		}
 	}
-	return at
+	return list
+}
+
+// resets tells when a used up window opens again, and the models it is for if some
+// could go on. What is for all of them comes first, and of two windows the later one.
+func (q codexQuotas) resets() (at int64, only string) {
+	for _, id := range slices.SortedFunc(maps.Keys(q), func(a, b string) int { return cmp.Compare(q[a].only, q[b].only) }) {
+		for _, w := range q[id].windows {
+			if w != nil && w.Used != nil && *w.Used >= 1 {
+				at = max(at, w.ResetsAt)
+			}
+		}
+		if at != 0 {
+			return at, q[id].only
+		}
+	}
+	return 0, ""
+}
+
+// noAccountUntil is how a gateway that several accounts stand behind says that all of
+// them are used up. The words are its own and always the same, and whichever executor
+// asked it passes them on in its report. For the owner that is a used up quota.
+var noAccountUntil = regexp.MustCompile(`no eligible upstream account is currently available; the earliest account is expected to be available at (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d))`)
+
+// AsUsedUp takes the report of a failed turn for a used up quota if that is what such a
+// gateway says in it.
+func AsUsedUp(ev protocol.AdapterEvent) protocol.AdapterEvent {
+	said := ev.ErrorMessage
+	if ev.Kind == "activity" {
+		said = ev.Text
+	}
+	if m := noAccountUntil.FindStringSubmatch(said); m != nil && ev.ErrorClass != "" {
+		if at, err := time.Parse(time.RFC3339, m[1]); err == nil {
+			ev.ErrorClass, ev.ResetsAt, ev.ResetsFor = domain.ErrQuotaExhaust, at.Unix(), ""
+		}
+	}
+	return ev
 }
 
 // Pi 1.5.2 has no field for the status, its errorMessage begins with it:

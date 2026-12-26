@@ -29,6 +29,9 @@ func groupDevice(t *testing.T) *Daemon {
 	return d
 }
 
+// noAccount is what a gateway says in front of several accounts, on either executor.
+const noAccount = "503 no eligible upstream account is currently available; the earliest account is expected to be available at 2026-12-23T04:27:01Z"
+
 func question(id, thread, text string, tools ...string) protocol.OutsiderParams {
 	return protocol.OutsiderParams{
 		Asked: protocol.Asked{By: protocol.ByOutsider, Tools: tools},
@@ -75,6 +78,9 @@ func TestOutsiderTurnHasNothingOfTheOwners(t *testing.T) {
 	}
 	if got = askOutside(t, d, question("q7", "thr_1", "[FAKE:FAIL:rate_limit:0:slow down]")); got.Text != "" || got.Class != domain.ErrRateLimit || got.Failed != "slow down" {
 		t.Errorf("a failure: %+v", got)
+	}
+	if got = askOutside(t, d, question("q9", "thr_1", "[FAKE:FAIL:api_5xx:0:"+noAccount+"]")); got.Class != domain.ErrQuotaExhaust || got.Resets != 1798000021 {
+		t.Errorf("no account is left: %+v", got)
 	}
 	for _, by := range []string{protocol.ByOwner, protocol.ByTask, ""} {
 		q := question("q8", "thr_1", "x")

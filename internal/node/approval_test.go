@@ -331,6 +331,7 @@ func TestWhatTheHubGoesByIsTold(t *testing.T) {
 		{protocol.AdapterEvent{Kind: "message", Text: "南京", GoesOn: true}, protocol.EventAssistantMessage, map[string]any{"goes_on": true, "unfinished": false}},
 		{protocol.AdapterEvent{Kind: "message", Text: "南京"}, protocol.EventAssistantMessage, map[string]any{"goes_on": nil}},
 		{protocol.AdapterEvent{Kind: "usage", InputTokens: 3, ContextTokens: 61000}, protocol.EventUsageReported, map[string]any{"context_tokens": 61000.0}},
+		{protocol.AdapterEvent{Kind: "error", ErrorClass: domain.ErrAPI5xx, ErrorMessage: noAccount}, protocol.EventSessionError, map[string]any{"error_class": string(domain.ErrQuotaExhaust), "resets_at": 1798000021.0}},
 	} {
 		c.ev.SessionID = "ses"
 		d.handleAdapterEvent(t.Context(), c.ev)

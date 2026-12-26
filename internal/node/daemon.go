@@ -1170,7 +1170,7 @@ func (d *Daemon) changedSince(ctx context.Context, sid domain.SessionID, began s
 
 func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEvent) {
 	d.watchdog.Heartbeat(ev.SessionID)
-	ev = d.ending(ev)
+	ev = adapter.AsUsedUp(d.ending(ev))
 	over := map[string]any{}
 	if ev.Kind == "completed" || ev.Kind == "error" {
 		if files := d.settle(ctx, ev.SessionID); len(files) > 0 {
@@ -1260,6 +1260,8 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"context_window": ev.ContextWindow,
 			"prefix_reused":  ev.PrefixReused,
 		})
+	case "quota":
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventQuotaReported, map[string]any{"windows": ev.Quota})
 	case "compacted":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{})
 	case "completed":
@@ -1273,7 +1275,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		}
 		over["error_class"], over["message"], over["cut"] = ev.ErrorClass, protocol.ScrubReport(ev.ErrorMessage), ev.Cut
 		if ev.ResetsAt != 0 {
-			over["resets_at"] = ev.ResetsAt
+			over["resets_at"], over["resets_for"] = ev.ResetsAt, ev.ResetsFor
 		}
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, d.endPayload(ctx, ev.SessionID, over))
 	}

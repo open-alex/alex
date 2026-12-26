@@ -76,7 +76,7 @@ const TierUnreviewed = "unreviewed"
 
 type AdapterEvent struct {
 	SessionID      domain.SessionID
-	Kind           string // "started", "delta", "message", "tool_started", "tool_completed", "activity", "approval", "usage", "compacted", "completed", "error"
+	Kind           string // "started", "delta", "message", "tool_started", "tool_completed", "activity", "approval", "usage", "quota", "compacted", "completed", "error"
 	Text           string
 	Part           string // which of its answers a "delta" belongs to; another one begins a new paragraph
 	GoesOn         bool   // a "message" that is not the last: the owner cut in
@@ -109,8 +109,20 @@ type AdapterEvent struct {
 	PrefixReused   bool
 	ErrorClass     domain.ErrorClass
 	ErrorMessage   string
-	ResetsAt       int64      // when a used up quota is there again, Unix seconds. 0 if the executor did not say
+	ResetsAt       int64  // when a used up quota is there again, Unix seconds. 0 if the executor did not say
+	ResetsFor      string // the models that quota is for, if it is not for all of them
+	Quota          []QuotaWindow
 	Cut            []CutShort // what ran in the background when the turn was stopped
+}
+
+// QuotaWindow is how far one quota of an account was used up when its executor last
+// said so. It says what it wants to, and nothing here is worked out from other numbers.
+type QuotaWindow struct {
+	Name     string   `json:"name"`                // the executor's own word for it
+	Minutes  int64    `json:"minutes,omitempty"`   // how long it runs
+	For      string   `json:"for,omitempty"`       // the models it is for, if it is not for all of them
+	Used     *float64 `json:"used,omitempty"`      // 0 to 1, nil if it did not say
+	ResetsAt int64    `json:"resets_at,omitempty"` // Unix seconds
 }
 
 // CutShort is a command that went on by itself and ended with its turn.
