@@ -551,12 +551,20 @@ func startsOfTurns() []startOfTurn {
 	}
 }
 
-// scheduled has the owner ask in a conversation for something to be done every night.
+// seldom comes once a year and months from now, so that no case runs across it.
+func seldom() string {
+	if time.Now().Month() < time.July {
+		return "0 3 1 10 *"
+	}
+	return "0 3 1 4 *"
+}
+
+// scheduled has the owner ask in a conversation for something to be done again and again.
 func (w *tierDesk) scheduled(id domain.ThreadID, then string, picked domain.PermissionMode) domain.TriggerID {
 	w.Helper()
 	tell(w.T, w.h, id, "每天夜里做一遍", picks(picked))
 	cmd := w.begun()
-	got := asks(w.T, w.h, cmd, map[string]any{"action": "schedule", "what": "do", "then": then, "cron": "0 3 * * *"})
+	got := asks(w.T, w.h, cmd, map[string]any{"action": "schedule", "what": "do", "then": then, "cron": seldom()})
 	w.mac.done(cmd)
 	settled(w.T, w.h, id)
 	return domain.TriggerID(got["schedule_id"].(string))

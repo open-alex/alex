@@ -314,7 +314,7 @@ func TestWhatATurnLeadsToIsHeldLikeIt(t *testing.T) {
 		}},
 		{"the model makes a schedule", func(w *tierDesk, id domain.ThreadID, mid domain.MissionID, via func(*http.Request)) protocol.DispatchCommandParams {
 			cmd := pushed(w, id, mid, via)
-			made := asks(w.T, w.h, cmd, map[string]any{"action": "schedule", "what": "do", "then": then, "cron": "0 3 * * *"})
+			made := asks(w.T, w.h, cmd, map[string]any{"action": "schedule", "what": "do", "then": then, "cron": seldom()})
 			w.mac.done(cmd)
 			settled(w.T, w.h, id)
 			comesDue(w.T, w.h, domain.TriggerID(made["schedule_id"].(string)))
