@@ -488,8 +488,9 @@ func inTier(mode domain.PermissionMode) string {
 }
 
 // occupied lists the steps of a goal that cannot get on now: their conversation is
-// still at something that was said there, or they are what others asked on a device
-// that is away. The rest is for ClaimNextMissionMailboxItem.
+// still at something that was said there, or goes on with that once the quota is back, or
+// they are what others asked on a device that is away. The rest is for
+// ClaimNextMissionMailboxItem.
 func occupied(ctx context.Context, h *Hub, mid domain.MissionID) (stuck []string) {
 	items, _ := h.store.ListMissionMailbox(ctx, mid)
 	away := false
@@ -510,7 +511,7 @@ func occupied(ctx context.Context, h *Hub, mid domain.MissionID) (stuck []string
 		step := SendRequest{ThreadID: it.ThreadID, NodeName: it.NodeName, by: ofStep(it)}
 		_, busy, waiting := ahead(ctx, h, step, it.ThreadID, turns, waiting)
 		// It would wait for the same device. To go out now would only count as a failure.
-		if busy || len(waiting) > 0 || away && awaits(ctx, h, store.Followup{ThreadID: it.ThreadID, Request: pack(step)}) != "" {
+		if busy || len(waiting) > 0 || comesAfterLimit(ctx, h, it) || away && awaits(ctx, h, store.Followup{ThreadID: it.ThreadID, Request: pack(step)}) != "" {
 			stuck = append(stuck, it.ID)
 		}
 	}

@@ -256,6 +256,7 @@ type timeline struct {
 	topics   map[domain.ThreadID]*store.Topic
 	noMatter map[domain.ThreadID]bool
 	asked    map[string]*choiceView // by turn, the last of each
+	limits   map[domain.ThreadID]limitWait
 }
 
 func newTimeline(ctx context.Context, h *Hub) (*timeline, error) {
@@ -285,7 +286,9 @@ func newTimeline(ctx context.Context, h *Hub) (*timeline, error) {
 	}
 	failed, err := failedTurns(ctx, h)
 	ends, e := openEnds(ctx, h)
-	if err = cmp.Or(err, e); err != nil {
+	limits, e2 := limitWaits(ctx, h)
+	if b.limits = limits; cmp.Or(err, e, e2) != nil {
+		err = cmp.Or(err, e, e2)
 		return nil, err
 	}
 	for _, f := range failed {
@@ -571,6 +574,10 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 				stop = whyStopped("", text.Content, b.h.now())
 			} else if t := r.step.turn; broke == nil && t != nil && t.Delivery != "sent" && b.talks[r.Thread.ID].Status != string(domain.SessionOutcomeUnknown) {
 				stop = whyStopped(string(domain.SessionFailed), "", b.h.now())
+			}
+			w, waits := b.limits[r.Thread.ID]
+			if waits = waits && r.step.input == w.last.Item.InputID; waits {
+				stop = w.told(ctx, b.h, stop)
 			}
 			if stop.Next = here(stop.Next); r.Open == "" {
 				stop.Next = ""

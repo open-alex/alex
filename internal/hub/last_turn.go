@@ -37,6 +37,8 @@ type lastTurn struct {
 	deleted bool             // or he has deleted it since
 	run     domain.MessageID // what the task said
 	row     int64            // of the message
+
+	limits int // times it waited for its quota, if that was often enough
 }
 
 // lastTurns reads the latest turn of every conversation that where picks. Those
@@ -134,19 +136,34 @@ func failuresSince(ctx context.Context, h *Hub) time.Time {
 
 // failedItem is what the owner reads about a turn that did not get done.
 func failedItem(c lastTurn, inARow int) ProgressItem {
-	why, next, _ := stopWords(c.status, c.failure)
+	why, next, _ := c.words()
 	return ProgressItem{Mission: c.mission, Thread: c.thread, Message: c.ask, Trigger: c.jobID, Title: c.name(), Detail: didNotGetDone(why, next, inARow), Phase: "failed", Since: c.ended, Unassigned: c.mission == ""}
 }
 
-// again tells whether a reminder that met a limit is tried again by itself. That is
-// over as soon as anything else is said there, see triedAgain.
-func (c lastTurn) again(ctx context.Context, h *Hub) (bool, error) {
+// again tells whether a turn that met a limit goes on by itself, see limitWait, or is a
+// reminder that is tried again. That is over as soon as anything else is said there, see
+// triedAgain.
+func (c *lastTurn) again(ctx context.Context, h *Hub, limits map[domain.ThreadID]limitWait) (bool, error) {
+	if w, ok := limits[c.thread]; ok && string(w.last.Item.InputID) == c.ask {
+		if !w.Over {
+			return true, nil
+		}
+		c.limits = w.Round - 1
+	}
 	run := store.TriggerRun{Message: c.run, Row: c.row, Thread: c.thread, Status: "failed", Failure: c.failure}
 	if c.kind != "once" || c.trial || !atLimit(run) {
 		return false, nil
 	}
 	more, err := h.store.SaidSince(ctx, run)
 	return !more, err
+}
+
+func (c lastTurn) words() (why, next, detail string) {
+	why, next, detail = stopWords(c.status, c.failure)
+	if c.limits > 0 {
+		why = tooOften(why, c.limits)
+	}
+	return why, next, detail
 }
 
 func (c lastTurn) name() string {
@@ -182,9 +199,13 @@ func failedTurns(ctx context.Context, h *Hub) (out []failedTurn, err error) {
 	if err != nil {
 		return nil, err
 	}
+	limits, err := limitWaits(ctx, h)
+	if err != nil {
+		return nil, err
+	}
 	slices.Reverse(turns)
 	for _, c := range turns {
-		if again, err := c.again(ctx, h); err != nil {
+		if again, err := c.again(ctx, h, limits); err != nil {
 			return nil, err
 		} else if again || c.settled {
 			continue
@@ -200,7 +221,7 @@ func failedTurns(ctx context.Context, h *Hub) (out []failedTurn, err error) {
 			}
 			times = n
 		}
-		why, _, _ := stopWords(c.status, c.failure)
+		why, _, _ := c.words()
 		paused := c.status == string(domain.SessionPausedQuota)
 		out = append(out, failedTurn{failedItem(c, times), !c.seen && !c.deleted && (paused || !c.ended.Before(since)), why, paused || atLimit(store.TriggerRun{Status: c.status, Failure: c.failure})})
 	}

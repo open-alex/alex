@@ -9,6 +9,7 @@ import { HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { Spin, useStays } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { harnessDisplayName, harnessUsable } from "@/components/models/modelUtils";
+import { clockTime } from "@/lib/workStatus";
 import { cutWords } from "@/shell/RemoteAccess";
 
 /** 哪台设备上的哪个执行器怎么了，写成一句话。 */
@@ -16,6 +17,9 @@ function wrong(name: string, node: string, h: NodeHarness) {
   const at = [h.Status, h.Health?.state];
   if (at.includes("stuck")) return t`${node} 上的 ${name} 启动后没有反应`;
   if (at.includes("needs_auth")) return t`${node} 上的 ${name} 还没有登录`;
+  // 自己报了几点恢复的才会停用这么久，没报的一分钟。
+  const back = h.Health?.cooldown_at;
+  if (at.includes("rate_limited") && back && Date.parse(back) - Date.now() > 90_000) return t`${node} 上的 ${name} 额度用完了，约 ${clockTime(back)} 恢复`;
   if (at.includes("rate_limited")) return t`${node} 上的 ${name} 被限流了，过一会儿再用`;
   return t`${node} 上的 ${name} 现在用不了`;
 }

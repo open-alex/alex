@@ -21,6 +21,7 @@ import { Failed } from "@/components/home/Failed";
 import { Line } from "@/components/home/Line";
 import { MoveMenu } from "@/components/home/MoveMenu";
 import { Needs } from "@/components/home/Need";
+import { NoNeed } from "@/components/home/NoNeed";
 import { Reply, Trig, useStepsOpen } from "@/components/home/Reply";
 import { Run } from "@/components/home/Run";
 import { From, hourOf, Kept } from "@/components/home/SaidRow";
@@ -206,6 +207,7 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
         );
       }
       const stop = detail.stops?.[m.ID];
+      if (stop?.wait) return <Failed data-stopped="" title={stop.why} raw={stop.detail} icon="clock" muted acts={<NoNeed thread={id} turn={stop.wait} />} />;
       if (stop)
         return (
           <Failed data-stopped="" title={t`没做完：${stop.why}`} next={stop.next && `${stop.next}。`} raw={stop.open ? undefined : stop.detail} muted={!stop.next}

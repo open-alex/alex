@@ -75,7 +75,7 @@ func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUn
 		err = forgetCopy(ctx, h, sess)
 	}
 	if res.Cleaned || len(res.Files) > 0 {
-		said = sayFiles(ctx, h, sess, cameBack(res))
+		said = sayFiles(ctx, h, sess, isBack(ctx, h, sess.ThreadID, res))
 	}
 	if len(res.Left) > 0 { // that is half of what he wants committed
 		w.Commit, w.Own = "", false
@@ -102,6 +102,9 @@ func dropCopy(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnU
 	said := say.T("副本丢掉了")
 	if q.Force {
 		said = say.T("副本丢掉了，里面没放回去的改动也一起没了")
+	}
+	if asked, _ := callOffLimitWait(ctx, h, sess.ThreadID, ""); asked != "" { // or it would go on in his directory
+		said = say.T("%s。额度恢复后也不接着做了", said)
 	}
 	sayFiles(ctx, h, sess, said)
 	return forgetCopy(ctx, h, sess)
@@ -138,6 +141,15 @@ func (h *Hub) sayCopy(ctx context.Context, sess domain.Session, err error, unsur
 		return say.Errorf(unsure, err)
 	}
 	return err
+}
+
+// isBack also says where what waits for its quota goes on then.
+func isBack(ctx context.Context, h *Hub, tid domain.ThreadID, res node.WorktreeMergeResult) string {
+	said := cameBack(res)
+	if res.Cleaned && waitsIn(ctx, h, []domain.ThreadID{tid}) {
+		said = say.T("%s。额度恢复后会在你的目录里接着做", said)
+	}
+	return said
 }
 
 // cameBack tells the owner what is in his directory now, and what is not.

@@ -353,6 +353,18 @@ export interface SessionUsageSummary {
   context_ratio: number;
 }
 
+/** What an executor last said of one of its quotas. */
+export interface QuotaTold {
+  name: string;
+  minutes?: number;
+  /** The models it is for, if not all. */
+  for?: string;
+  /** 0 to 1. */
+  used?: number;
+  resets_at?: string;
+  at: string;
+}
+
 export interface TelemetryUsageReport {
   range: "24h" | "7d" | "30d" | "90d" | string;
   since: string;
@@ -754,6 +766,8 @@ export interface Stopping {
   detail: string;
   /** Only the report tells what happened, so it is not folded. */
   open?: boolean;
+  /** The turn that goes on by itself when its quota is back, to call that off. */
+  wait?: string;
 }
 
 export interface MessageInfo {
@@ -910,6 +924,8 @@ export interface ProgressItem {
   group_ask?: GroupAsk;
   /** For "choice": what he is asked to pick. */
   choice?: OwnerChoice;
+  /** The turn that goes on by itself when its quota is back, to call that off. */
+  limit?: string;
 }
 
 export interface GroupAsk {
@@ -1569,6 +1585,9 @@ export const api = {
     reqJSON<{ sent: boolean }>("/api/v1/channels/feishu/test-message", { method: "POST" }),
   seenThread: (threadId: string) =>
     reqJSON<unknown>(`/api/v1/threads/${encodeURIComponent(threadId)}/seen`, { method: "POST", headers: webHeaders }),
+  /** It does not go on by itself any more when its quota is back. */
+  noNeed: (threadId: string, turn: string) =>
+    reqJSON<{ text: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/wait/${encodeURIComponent(turn)}`, { method: "DELETE", headers: webHeaders, ...soon() }),
   interruptThread: (threadId: string) =>
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/interrupt`, {
       method: "POST",
@@ -1647,6 +1666,7 @@ export const api = {
   telemetry: () => reqJSON<TelemetrySummary>("/api/v1/telemetry"),
   telemetryUsage: (range: "24h" | "7d" | "30d" | "90d" = "7d") =>
     reqJSON<TelemetryUsageReport>(`/api/v1/telemetry/usage?range=${encodeURIComponent(range)}`),
+  quotas: () => reqJSON<{ harness: string; told: QuotaTold[] }[]>("/api/v1/telemetry/quotas"),
   capabilities: () =>
     reqJSON<{ capabilities: HarnessCapabilityMatrix[] }>("/api/v1/capabilities").then(
       (r) => r.capabilities ?? [],

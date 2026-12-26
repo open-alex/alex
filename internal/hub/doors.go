@@ -165,6 +165,7 @@ var doors = map[string]door{
 	"POST /api/v1/sessions/{session}/worktree/clean": {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/followups/{words}/resend":          {who: whoseItIs, say: wordsAreHis},
 	"DELETE /api/v1/followups/{words}":               {who: whoseItIs, say: wordsAreHis},
+	"DELETE /api/v1/threads/{thread}/wait/{turn}":    {who: whoseItIs, say: threadIsHis},
 
 	// what anybody may say to Alex
 	"POST /api/v1/chat/send":                {who: whoeverSpeaks},

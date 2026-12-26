@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -76,11 +77,16 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			ErrorClass domain.ErrorClass `json:"error_class"`
 			Message    string            `json:"message"`
 			ResetsAt   int64             `json:"resets_at"`
+			ResetsFor  string            `json:"resets_for"` // the models that this is for, if not all
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
+		p.ResetsAt = believable(p.ResetsAt, h.now())
 		p.Message = fitToShow(p.ErrorClass, p.Message) // an older device sends it as it is
 		missionErrMsg, broke = p.Message, trouble{p.ErrorClass, p.ResetsAt, p.Message}
 		h.circuit.RecordFailure(sess.NodeID, sess.Harness, broke.class, p.Message)
+		if p.ResetsFor == "" {
+			h.circuit.RestsUntil(sess.NodeID, sess.Harness, time.Unix(p.ResetsAt, 0))
+		}
 		if broke.class == domain.ErrModel {
 			noteModel(ctx, h, sess, true)
 		}
@@ -164,12 +170,15 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
 		}
 	}
+	ended, waits := strings.TrimSpace(stopLine(thStatus, broke.String())+"\n\n"+alone), false
 	if st == domain.SessionPausedQuota && !takenOver {
 		if stopNotice, err = stoppedAtLimit(ctx, h, th, sess, ev); err != nil {
 			return err
 		}
 		if stopNotice != "" {
 			outcome, missionErrMsg, cardState = "interrupted", "", FeishuTurnStateCanceled
+		} else if ended, waits, err = waitForQuota(ctx, h, th, sess, commandID(meta.ID, meta.Command), broke, savedPrompt, alone); err != nil {
+			return err
 		}
 	}
 	if err := h.noteTurnEnded(ctx, sess.ID, ev.EventType == protocol.EventSessionCompleted); err != nil {
@@ -186,10 +195,13 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		how = "handed on"
 	case stopped: // it was done by then, but a stop holds back what comes next
 		how = "interrupted"
+	case waits:
+		how = "waits"
 	}
 	if err := noteChange(ctx, h, th, sess, command, how, ev.Payload); err != nil {
 		return err
 	}
+	nothingLeft(ctx, h, th.ID, how)
 	if st == domain.SessionCompleted && h.verifiedOwner(ctx, savedPrompt.ownerBinding) { // what was opened for the change goes by the same name
 		go nameThread(context.WithoutCancel(ctx), h, th.ID)
 	}
@@ -215,8 +227,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	case outcome == "interrupted":
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words)
 	default:
-		words = strings.TrimSpace(stopLine(thStatus, broke.String()) + "\n\n" + alone)
-		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words)
+		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), ended)
 	}
 	return nil
 }

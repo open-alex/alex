@@ -419,7 +419,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	var terminal, partial, begun, kept bool
 	var retries int64 // since the model was last heard; Codex does not number them
 	var spoken numbering
-	var resetsAt int64
+	quotas, told := codexQuotas{}, ""
 	var writeErr error
 	var end []protocol.AdapterEvent
 	edits := map[string]any{}            // what each running step is about to write
@@ -461,7 +461,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		class, message := codexFailure(report)
 		end := protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: class, ErrorMessage: message}
 		if class == domain.ErrQuotaExhaust {
-			end.ResetsAt = resetsAt
+			end.ResetsAt, end.ResetsFor = quotas.resets()
 		}
 		finish(end)
 	}
@@ -594,7 +594,8 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 				turn, _ := params["turn"].(map[string]any)
 				if report, _ := turn["error"].(map[string]any); report != nil && answered != nil {
 					// Codex says no more about that, and the answer has been written.
-					ev := protocol.AdapterEvent{SessionID: req.SessionID, Kind: "activity", ToolKind: protocol.ActivityHelperFailed, ResetsAt: resetsAt}
+					ev := protocol.AdapterEvent{SessionID: req.SessionID, Kind: "activity", ToolKind: protocol.ActivityHelperFailed}
+					ev.ResetsAt, _ = quotas.resets()
 					if ev.ErrorClass, ev.Text = codexFailure(report); ev.Text != lost {
 						c.emit(ev)
 					}
@@ -764,9 +765,12 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			detail, _ := params["error"].(map[string]any)
 			broke(detail)
 		case "account/rateLimits/updated":
-			// An update leaves out what did not change.
-			if limits, _ := params["rateLimits"].(map[string]any); limits["primary"] != nil || limits["secondary"] != nil {
-				resetsAt = codexResets(limits)
+			limits, _ := params["rateLimits"].(map[string]any)
+			quotas.hear(limits)
+			// It comes with every answer of the model, mostly with the same numbers.
+			if raw, _ := json.Marshal(quotas.all()); string(raw) != told {
+				told = string(raw)
+				c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "quota", Quota: quotas.all()})
 			}
 		}
 	}

@@ -174,6 +174,9 @@ func (d *Daemon) inRoom(ctx context.Context, q protocol.OutsiderParams) (out pro
 			case !ok:
 				return fail(domain.ErrProtocol, say.Errorf("没回答就退出了"))
 			case ev.Kind == "error":
+				if ev = adapter.AsUsedUp(ev); ev.ResetsFor == "" {
+					out.Resets = ev.ResetsAt
+				}
 				return fail(ev.ErrorClass, errors.New(ev.ErrorMessage))
 			case ev.Kind == "approval": // nobody is there to answer
 				return fail(domain.ErrPolicyBlocked, say.Errorf("它要做的事需要有人同意，在群里没有人能同意"))

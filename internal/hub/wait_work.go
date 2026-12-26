@@ -123,8 +123,13 @@ func (w *workState) lookAt(ctx context.Context, h *Hub) error {
 	_, checked, e3 := beingChecked(ctx, h, w.thread)
 	_, held, e4 := heldIn(ctx, h, w.thread)
 	turns, e5 := lastTurns(ctx, h, `t.id=?`, w.thread)
-	if err = cmp.Or(err, e, e2, e3, e4, e5); err != nil {
+	quota, waits, e6 := limitWaitIn(ctx, h, w.thread)
+	if err = cmp.Or(err, e, e2, e3, e4, e5, e6); err != nil {
 		return err
+	}
+	if waits && !quota.Over { // whatever else is in line there comes after that
+		w.asksHim(say.T("《%s》%s", w.title, quota.why(ctx, h)))
+		return nil
 	}
 	inLine := slices.ContainsFunc(said, func(f store.Followup) bool { return f.Status != store.FollowupUnsent })
 	switch state, where := whereAt(ctx, h, th); {
@@ -179,7 +184,10 @@ func (w *workState) lookAt(ctx context.Context, h *Hub) error {
 		w.breaks(say.T("《%s》断开了，不知道做完没有", w.title))
 		return nil
 	case "failed", "paused_quota":
-		why, _, _ := stopWords(last.status, last.failure)
+		if waits {
+			last.limits = quota.Round - 1
+		}
+		why, _, _ := last.words()
 		w.breaks(say.T("《%s》没做完：%s", w.title, why))
 		return nil
 	default:

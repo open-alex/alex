@@ -24,6 +24,13 @@ import (
 func privateTestHub(t *testing.T) *Hub {
 	t.Helper()
 	h := stagingHub(t)
+	letHimIn(t, h)
+	return h
+}
+
+// letHimIn has a Hub know the owner on the page he opens from outside.
+func letHimIn(t *testing.T, h *Hub) {
+	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "owner-access.db")
 	if err := os.WriteFile(path, nil, 0600); err != nil {
@@ -60,8 +67,8 @@ func privateTestHub(t *testing.T) *Hub {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return h
 }
+
 func TestPrivateWebProtectsOwner(t *testing.T) {
 	h := privateTestHub(t)
 	const from = "192.0.2.10:8443"

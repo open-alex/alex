@@ -10,6 +10,7 @@ import { Spinner } from "@/components/affect/spinner-clean";
 import { Breakdown } from "@/components/telemetry/Breakdown";
 import { BudgetCard } from "@/components/telemetry/BudgetCard";
 import { OpsCards } from "@/components/telemetry/OpsCards";
+import { QuotaCard } from "@/components/telemetry/QuotaCard";
 import { UsageChart } from "@/components/telemetry/UsageChart";
 import { UsageHeatmap } from "@/components/telemetry/UsageHeatmap";
 import { UsageKpis } from "@/components/telemetry/UsageKpis";
@@ -148,6 +149,8 @@ export function TelemetryPage() {
           ) : (
             <>
               <UsageKpis totals={report.totals} rangeLabel={label} />
+
+              <QuotaCard />
 
               <BudgetCard />
 

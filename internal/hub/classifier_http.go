@@ -103,7 +103,7 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 				return
 			}
 			live, err := h.store.LiveTurns(ctx, "")
-			again, e := yetToBegin(ctx, h, "")
+			again, e := goesOnByItself(ctx, h, "")
 			if live, err = append(live, again...), cmp.Or(err, e); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
@@ -366,6 +366,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 	if err != nil {
 		return res, err
 	}
+	_, _ = callOffLimitWait(ctx, h, msg.ThreadID, "") // it is done there now
 	next.ThreadID, log.MovedTo = res.ThreadID, res.ThreadID
 	if err = errors.Join(h.store.SaveRoute(ctx, next), h.store.SaveRoute(ctx, log)); err != nil {
 		return res, err

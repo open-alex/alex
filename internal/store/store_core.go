@@ -46,6 +46,16 @@ func (s *Store) TakeSystemState(ctx context.Context, key, value string) (bool, e
 	return n == 1, err
 }
 
+// SwapSystemState puts something else under a key, if what is kept there is still that.
+func (s *Store) SwapSystemState(ctx context.Context, key, value, next string) (bool, error) {
+	res, err := s.writer.ExecContext(ctx, `UPDATE system_state SET value=? WHERE key=? AND value=?`, next, key, value)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 // SystemStates lists what is kept under the keys that begin with prefix, by what
 // comes after it.
 func (s *Store) SystemStates(ctx context.Context, prefix string) (map[string]string, error) {
@@ -63,6 +73,20 @@ func (s *Store) SystemStates(ctx context.Context, prefix string) (map[string]str
 		all[key] = value
 	}
 	return all, rows.Err()
+}
+
+// LimitWaitKey is before the conversation in which a turn waits for its quota.
+const LimitWaitKey = "limit-wait:"
+
+// dropLimitWaits has nothing go on by itself any more for a goal that is over.
+func dropLimitWaits(ctx context.Context, tx *sql.Tx, mid domain.MissionID, u *Uncommitted) error {
+	where := []domain.ThreadID{}
+	if u != nil && u.Hold == HoldLimit { // that may be a conversation with another goal, or none
+		where = u.Threads
+	}
+	threads, _ := json.Marshal(where)
+	_, err := tx.ExecContext(ctx, `DELETE FROM system_state WHERE key IN (SELECT ?1||id FROM threads WHERE mission_id=?2 UNION ALL SELECT ?1||value FROM json_each(?3))`, LimitWaitKey, mid, string(threads))
+	return err
 }
 
 func (s *Store) CreateAgent(ctx context.Context, a domain.Agent) error {

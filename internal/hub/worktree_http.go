@@ -297,7 +297,7 @@ func (h *Hub) HandleSessionWorktreeMerge(w http.ResponseWriter, r *http.Request,
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"merged":  len(res.Left) == 0,
-		"message": cameBack(res),
+		"message": isBack(r.Context(), h, sess.ThreadID, res),
 		"cleaned": res.Cleaned,
 		"files":   res.Files,
 		"less":    res.Less,

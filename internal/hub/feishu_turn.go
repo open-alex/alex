@@ -225,7 +225,7 @@ func howItEnded(ctx context.Context, h *Hub, turn domain.Message) (text string, 
 	case status == "interrupted":
 		return say.T("已停止。"), FeishuTurnStateCanceled
 	case status == "failed":
-		return stopLine(status, message), FeishuTurnStateFailed
+		return stopLineIn(ctx, h, turn.ThreadID, status, message), FeishuTurnStateFailed
 	case answer != "" && !half:
 		return answer, ""
 	case status == "done":

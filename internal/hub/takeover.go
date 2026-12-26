@@ -45,15 +45,20 @@ const noteSteps = 40
 // result. It may have been done, in part or in full.
 const unclear = string(domain.SessionOutcomeUnknown)
 
-// whyAlone tells why nobody but the owner may decide about going on with a turn
-// that hit its limit, or returns "" if another executor may.
-func whyAlone(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, input turnInput, acts []domain.ToolRun) (string, error) {
+// openSteps names those of which nobody knows whether they were done.
+func openSteps(acts []domain.ToolRun) string {
 	var open []string
 	for _, run := range acts {
 		if run.Status == unclear {
 			open = append(open, "「"+feishuTruncatePlain(scrub(stepName(run)), 40)+"」")
 		}
 	}
+	return strings.Join(open[:min(3, len(open))], say.T("、"))
+}
+
+// whyAlone tells why nobody but the owner may decide about going on with a turn
+// that hit its limit, or returns "" if another executor may.
+func whyAlone(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, input turnInput, acts []domain.ToolRun) (string, error) {
 	earlier, err := knownRounds(ctx, h, handoff{thread: th, said: input.words[0].ID}, nil)
 	if err != nil {
 		return "", err
@@ -63,8 +68,8 @@ func whyAlone(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		mine = h.localProfileAllowed(ctx, th)
 	}
 	switch {
-	case len(open) > 0:
-		return say.T("停下的时候%s还没有结果，不知道做没做成。先核对一下，再说「继续」", strings.Join(open[:min(3, len(open))], say.T("、"))), nil
+	case openSteps(acts) != "":
+		return say.T("停下的时候%s还没有结果，不知道做没做成。先核对一下，再说「继续」", openSteps(acts)), nil
 	case !mine:
 		return say.T("这段对话不是你本人发起的"), nil
 	case byOthers(ctx, h, SendRequest{ThreadID: th.ID, by: input.by, ownerBinding: input.ownerBinding}):

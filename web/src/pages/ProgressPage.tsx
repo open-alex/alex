@@ -228,7 +228,7 @@ export function ProgressPage() {
                         ) : (
                           items.map((item) => (
                             <ProgressCard
-                              key={item.mission_id ?? item.thread_id}
+                              key={item.limit || (item.mission_id ?? item.thread_id)}
                               item={item}
                               condition={data.conditions?.find((w) => w.id === item.wait_id)}
                               lane={id}

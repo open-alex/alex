@@ -1,6 +1,8 @@
 package hub
 
 import (
+	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -12,6 +14,7 @@ type circuitEntry struct {
 	note       string
 	cooldownAt time.Time
 	updatedAt  time.Time
+	told       bool // the executor said until when, and a connection that breaks changes nothing about it
 }
 
 // CircuitBreaker tracks runtime availability per (NodeID, HarnessKind).
@@ -92,6 +95,17 @@ func (cb *CircuitBreaker) RecordFailure(nodeID domain.NodeID, harness domain.Har
 	cb.mu.Unlock()
 }
 
+// RestsUntil keeps (nodeID, harness) in the cooldown it is in until its quota is back.
+func (cb *CircuitBreaker) RestsUntil(nodeID domain.NodeID, harness domain.HarnessKind, back time.Time) {
+	key := circuitKey(nodeID, harness)
+	cb.mu.Lock()
+	defer cb.mu.Unlock()
+	if ent, ok := cb.entries[key]; ok && ent.state == "rate_limited" && back.After(cb.now()) {
+		ent.cooldownAt, ent.told = back.UTC(), true
+		cb.entries[key] = ent
+	}
+}
+
 // State returns the current HarnessHealth for (nodeID, harness).
 func (cb *CircuitBreaker) State(nodeID domain.NodeID, harness domain.HarnessKind) domain.HarnessHealth {
 	now := cb.now()
@@ -124,14 +138,20 @@ func (cb *CircuitBreaker) IsBlocked(nodeID domain.NodeID, harness domain.Harness
 	return st.State == "rate_limited" || st.State == "unavailable"
 }
 
-// ResetNode clears all circuit breaker entries for a node (e.g. on reconnect or catalog refresh).
+// ResetNode clears all circuit breaker entries for a node (e.g. on catalog refresh).
 func (cb *CircuitBreaker) ResetNode(nodeID domain.NodeID) {
-	prefix := string(nodeID) + "|"
+	cb.forget(nodeID, func(circuitEntry) bool { return true })
+}
+
+// Reconnected clears those that a new connection may have changed.
+func (cb *CircuitBreaker) Reconnected(nodeID domain.NodeID) {
+	cb.forget(nodeID, func(ent circuitEntry) bool { return !ent.told })
+}
+
+func (cb *CircuitBreaker) forget(nodeID domain.NodeID, which func(circuitEntry) bool) {
 	cb.mu.Lock()
-	for k := range cb.entries {
-		if len(k) >= len(prefix) && k[:len(prefix)] == prefix {
-			delete(cb.entries, k)
-		}
-	}
-	cb.mu.Unlock()
+	defer cb.mu.Unlock()
+	maps.DeleteFunc(cb.entries, func(k string, ent circuitEntry) bool {
+		return strings.HasPrefix(k, string(nodeID)+"|") && which(ent)
+	})
 }

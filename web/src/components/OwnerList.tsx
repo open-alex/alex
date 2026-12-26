@@ -11,6 +11,7 @@ import { Button } from "@/components/affect/button-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
 import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
+import { useNoNeed } from "@/components/home/NoNeed";
 import { Issue, small, useRefreshWork } from "@/components/MissionActions";
 import { OwnerNotice } from "@/components/OwnerNotice";
 import { isUnread, Unread } from "@/components/Unread";
@@ -498,7 +499,7 @@ export function ProgressCard({
           </div>
         )}
       </div>
-      {lane === "waiting" && (
+      {lane === "waiting" && !item.limit && (
         <p className={small}>
           {activeWait?.kind === "time"
             ? t`到点自动继续`
@@ -516,6 +517,7 @@ export function ProgressCard({
         {lane === "waiting" && answers(item, canAnswer) && (
           <button className={linkClass + " self-start"} onClick={() => ask(item, "cancel-wait")}>{askTitle("cancel-wait", item)}</button>
         )}
+        {item.limit && <NoNeedLink thread={item.thread_id!} turn={item.limit} onReceipt={onReceipt} />}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {item.mission_id && (
             <Link className={linkClass} href={"/missions/" + item.mission_id}>{t`事项详情`}<ChevronRight size={13} />
@@ -528,6 +530,17 @@ export function ProgressCard({
         </div>
       </div>
     </article>
+  );
+}
+
+/** 等额度恢复的，和对话里那一行旁边的是同一个。 */
+function NoNeedLink({ thread, turn, onReceipt }: { thread: string; turn: string; onReceipt?: (said: string) => void }) {
+  const off = useNoNeed(thread, turn);
+  return (
+    <>
+      <button type="button" className={linkClass} disabled={off.isPending} onClick={() => off.mutate(undefined, { onSuccess: (res) => onReceipt?.(res.text) })}>{t`不用了`}</button>
+      <Issue error={off.error} />
+    </>
   );
 }
 

@@ -189,7 +189,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			payload := map[string]any{
 				"thread":              th,
 				"messages":            msgs,
-				"stops":               explainStops(msgs, newer || atWork(th)),
+				"stops":               stopsIn(r.Context(), h, tid, msgs, newer || atWork(th)),
 				"older_messages":      older,
 				"newer_messages":      newer,
 				"session":             latestSess,
@@ -358,7 +358,7 @@ func busyWith(ctx context.Context, h *Hub, id domain.ThreadID) (string, error) {
 		return x.Phase == phaseCopy || (x.Phase == "failed" || x.Phase == phaseChoice) && x.Mission == ""
 	}):
 		return say.T("这条对话在等你，先处理再归档"), nil
-	case in(p.Waiting, never):
+	case in(p.Waiting, func(x ProgressItem) bool { return x.Limit != "" }):
 		return say.T("这条对话在等条件，取消等待后再归档"), nil
 	case in(p.Interrupted, func(x ProgressItem) bool { return x.Mission == "" }):
 		return say.T("这条对话的事项还没做完，先处理事项再归档"), nil

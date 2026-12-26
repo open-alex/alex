@@ -277,6 +277,11 @@ msgstr "{0} d"
 msgid "{0} 天前"
 msgstr "{0}d ago"
 
+#. placeholder {0}: Math.round(hours / 24)
+#: src/components/telemetry/QuotaCard.tsx
+msgid "{0} 天额度"
+msgstr "{0}-day quota"
+
 #. placeholder {0}: Math.floor(min / 60)
 #: src/components/chat/Composer.tsx
 msgid "{0} 小时前"
@@ -293,6 +298,11 @@ msgstr "{0} woke up · replied"
 msgid "{0} 已连接上线"
 msgstr "{0} is connected and online"
 
+#. placeholder {0}: clockTime(q.resets_at)
+#: src/components/telemetry/QuotaCard.tsx
+msgid "{0} 恢复"
+msgstr "back {0}"
+
 #. placeholder {0}: harnessDisplayName(harness)
 #: src/components/models/ExecSheet.tsx
 msgid "{0} 执行器详情"
@@ -302,6 +312,11 @@ msgstr "{0} executor details"
 #: src/pages/RepositoriesPage.tsx
 msgid "{0} 扫描不完整，查看详情"
 msgstr "{0} scan incomplete, view details"
+
+#. placeholder {0}: clockTime(q.at)
+#: src/components/telemetry/QuotaCard.tsx
+msgid "{0} 报的"
+msgstr "said {0}"
 
 #. placeholder {0}: HARNESS_DISPLAY[r.key]?.label ?? r.label
 #. placeholder {1}: r.restarts
@@ -584,6 +599,10 @@ msgstr "{hours} h"
 msgid "{hours} 小时 {0} 分钟"
 msgstr "{hours} h {0} min"
 
+#: src/components/telemetry/QuotaCard.tsx
+msgid "{hours} 小时额度"
+msgstr "{hours}-hour quota"
+
 #: src/components/nodes/TopologyStage.tsx
 msgid "{label} · 就绪"
 msgstr "{label} · Ready"
@@ -688,6 +707,10 @@ msgstr "{name}: {0}"
 msgid "{name}：{label}"
 msgstr "{name}: {label}"
 
+#: src/components/telemetry/QuotaCard.tsx
+msgid "{name}（{only}）"
+msgstr "{name} ({only})"
+
 #: src/components/home/HomeNotices.tsx
 msgid "{node} 上的 {name} 启动后没有反应"
 msgstr "{name} on {node} started but isn’t responding"
@@ -703,6 +726,11 @@ msgstr "{name} on {node} is rate limited. Try again in a while"
 #: src/components/home/HomeNotices.tsx
 msgid "{node} 上的 {name} 还没有登录"
 msgstr "{name} on {node} isn’t signed in"
+
+#. placeholder {0}: clockTime(back)
+#: src/components/home/HomeNotices.tsx
+msgid "{node} 上的 {name} 额度用完了，约 {0} 恢复"
+msgstr "{name} on {node} is out of quota until about {0}"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "{online} 在线"
@@ -1361,6 +1389,11 @@ msgstr "Not supported"
 #: src/components/topics/TopicMenu.tsx
 msgid "不是一件事"
 msgstr "Not part of this"
+
+#: src/components/home/NoNeed.tsx
+#: src/components/OwnerList.tsx
+msgid "不用了"
+msgstr "No need"
 
 #: src/pages/ChannelsPage.tsx
 msgid "不用手动复制密钥，绑定你本人的飞书账号"
@@ -3235,6 +3268,11 @@ msgstr "The copy holds only what is in the repository, so let the command instal
 msgid "副本里有 {0} 个提交，只带回内容，不带提交记录。"
 msgstr "The copy has {0} commits. Their content is put back, the commits are not."
 
+#. placeholder {0}: Math.max(0, Math.floor(100 - q.used * 100 + 1e-6))
+#: src/components/telemetry/QuotaCard.tsx
+msgid "剩 {0}%"
+msgstr "{0}% left"
+
 #: src/components/home/Reply.tsx
 msgid "办好了"
 msgstr "Done"
@@ -3701,6 +3739,10 @@ msgstr "Optional: install litestream and set where to back up to for continuous 
 #: src/pages/PermissionCard.tsx
 msgid "各执行器会怎么做"
 msgstr "What each executor does"
+
+#: src/components/telemetry/QuotaCard.tsx
+msgid "各执行器自己最近一次报的。Codex 每轮都报，Claude Code 多在快用完时才报"
+msgstr "What each executor last said itself. Codex says so every turn, Claude Code mostly when little is left"
 
 #: src/components/models/ExecSheet.tsx
 msgid "各设备安装与熔断状态"
@@ -6186,6 +6228,11 @@ msgstr "Collapse / expand sidebar"
 msgid "护栏正常"
 msgstr "Guard OK"
 
+#. placeholder {0}: clockTime(q.resets_at)
+#: src/components/telemetry/QuotaCard.tsx
+msgid "报的是 {0} 恢复，之后没再报"
+msgstr "was to be back {0}, nothing said since"
+
 #: src/components/approvals/ThreadApprovals.tsx
 #: src/components/home/Need.tsx
 #: src/components/OwnerList.tsx
@@ -8170,6 +8217,7 @@ msgstr "Polling automatically"
 msgid "正在试 20 句"
 msgstr "Trying 20 sentences"
 
+#: src/components/telemetry/QuotaCard.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProfilePicks.tsx
 msgid "正在读取…"
@@ -8226,6 +8274,10 @@ msgstr "Certain days"
 #: src/pages/KnowledgePatrol.tsx
 msgid "每周复查"
 msgstr "Weekly review"
+
+#: src/components/telemetry/QuotaCard.tsx
+msgid "每周额度"
+msgstr "Weekly quota"
 
 #: src/components/TriggerDrawer.tsx
 msgid "每天"
@@ -8382,6 +8434,18 @@ msgstr "No model set"
 msgid "没归项目"
 msgstr "No project"
 
+#: src/components/telemetry/QuotaCard.tsx
+msgid "没报几点恢复"
+msgstr "did not say when it is back"
+
+#: src/components/telemetry/QuotaCard.tsx
+msgid "没报剩多少"
+msgstr "did not say how much is left"
+
+#: src/components/telemetry/QuotaCard.tsx
+msgid "没报过"
+msgstr "Nothing said yet"
+
 #. placeholder {0}: files.length
 #: src/components/OwnerList.tsx
 msgid "没提交的文件 · {0}"
@@ -8534,6 +8598,10 @@ msgstr "No waits registered"
 #: src/components/shell/Tree.tsx
 msgid "没有等你的"
 msgstr "Nothing is waiting for you"
+
+#: src/components/telemetry/QuotaCard.tsx
+msgid "没有能用的执行器。"
+msgstr "No executor is ready."
 
 #: src/components/home/Side.tsx
 msgid "没有要你定的"
@@ -10534,6 +10602,10 @@ msgstr "Use authorized tool"
 msgid "账号区域"
 msgstr "Account region"
 
+#: src/components/telemetry/QuotaCard.tsx
+msgid "账号额度"
+msgstr "Account quotas"
+
 #: src/components/telemetry/Breakdown.tsx
 msgid "费用"
 msgstr "Cost"
@@ -11558,6 +11630,7 @@ msgstr "Reset"
 #: src/components/shell/Tree.tsx
 #: src/components/telemetry/BudgetCard.tsx
 #: src/components/telemetry/OpsCards.tsx
+#: src/components/telemetry/QuotaCard.tsx
 #: src/components/Unread.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/MissionsPage.tsx
@@ -11705,6 +11778,10 @@ msgstr "Preview global instructions changes"
 msgid "预览变更"
 msgstr "Preview changes"
 
+#: src/components/telemetry/QuotaCard.tsx
+msgid "额度"
+msgstr "Quota"
+
 #: src/lib/workStatus.ts
 msgid "额度不足"
 msgstr "Out of quota"
@@ -11716,6 +11793,10 @@ msgstr "Out of quota, waiting"
 #: src/pages/NodeDetailPage.tsx
 msgid "额度暂停"
 msgstr "Paused: quota"
+
+#: src/components/telemetry/QuotaCard.tsx
+msgid "额度没读到。"
+msgstr "The quotas could not be read."
 
 #: src/components/home/SaidRow.tsx
 #: src/pages/AutomationsPage.tsx

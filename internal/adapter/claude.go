@@ -310,6 +310,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					}
 				}
 			}
+		case "rate_limit_event":
+			if info, _ := raw["rate_limit_info"].(map[string]any); info["rateLimitType"] != nil {
+				c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "quota", Quota: []protocol.QuotaWindow{claudeQuota(info)}})
+			}
 		case "system":
 			behind.hears(raw, r.stopped())
 			switch raw["subtype"] {
@@ -450,6 +454,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				// Commands in the background go on, and it leaves once they are done.
 				// What became of them is still to come.
 				failed = &protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: class, ErrorMessage: message, ResetsAt: resetsAt}
+				if resetsAt != 0 {
+					failed.ResetsFor = trouble.only
+				}
 				lastText = "" // not an answer
 				continue
 			}

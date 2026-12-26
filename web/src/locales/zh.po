@@ -277,6 +277,11 @@ msgstr "{0} 天"
 msgid "{0} 天前"
 msgstr "{0} 天前"
 
+#. placeholder {0}: Math.round(hours / 24)
+#: src/components/telemetry/QuotaCard.tsx
+msgid "{0} 天额度"
+msgstr "{0} 天额度"
+
 #. placeholder {0}: Math.floor(min / 60)
 #: src/components/chat/Composer.tsx
 msgid "{0} 小时前"
@@ -293,6 +298,11 @@ msgstr "{0} 已唤醒 · 已回复"
 msgid "{0} 已连接上线"
 msgstr "{0} 已连接上线"
 
+#. placeholder {0}: clockTime(q.resets_at)
+#: src/components/telemetry/QuotaCard.tsx
+msgid "{0} 恢复"
+msgstr "{0} 恢复"
+
 #. placeholder {0}: harnessDisplayName(harness)
 #: src/components/models/ExecSheet.tsx
 msgid "{0} 执行器详情"
@@ -302,6 +312,11 @@ msgstr "{0} 执行器详情"
 #: src/pages/RepositoriesPage.tsx
 msgid "{0} 扫描不完整，查看详情"
 msgstr "{0} 扫描不完整，查看详情"
+
+#. placeholder {0}: clockTime(q.at)
+#: src/components/telemetry/QuotaCard.tsx
+msgid "{0} 报的"
+msgstr "{0} 报的"
 
 #. placeholder {0}: HARNESS_DISPLAY[r.key]?.label ?? r.label
 #. placeholder {1}: r.restarts
@@ -584,6 +599,10 @@ msgstr "{hours} 小时"
 msgid "{hours} 小时 {0} 分钟"
 msgstr "{hours} 小时 {0} 分钟"
 
+#: src/components/telemetry/QuotaCard.tsx
+msgid "{hours} 小时额度"
+msgstr "{hours} 小时额度"
+
 #: src/components/nodes/TopologyStage.tsx
 msgid "{label} · 就绪"
 msgstr "{label} · 就绪"
@@ -688,6 +707,10 @@ msgstr "{name}：{0}"
 msgid "{name}：{label}"
 msgstr "{name}：{label}"
 
+#: src/components/telemetry/QuotaCard.tsx
+msgid "{name}（{only}）"
+msgstr "{name}（{only}）"
+
 #: src/components/home/HomeNotices.tsx
 msgid "{node} 上的 {name} 启动后没有反应"
 msgstr "{node} 上的 {name} 启动后没有反应"
@@ -703,6 +726,11 @@ msgstr "{node} 上的 {name} 被限流了，过一会儿再用"
 #: src/components/home/HomeNotices.tsx
 msgid "{node} 上的 {name} 还没有登录"
 msgstr "{node} 上的 {name} 还没有登录"
+
+#. placeholder {0}: clockTime(back)
+#: src/components/home/HomeNotices.tsx
+msgid "{node} 上的 {name} 额度用完了，约 {0} 恢复"
+msgstr "{node} 上的 {name} 额度用完了，约 {0} 恢复"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "{online} 在线"
@@ -1361,6 +1389,11 @@ msgstr "不支持"
 #: src/components/topics/TopicMenu.tsx
 msgid "不是一件事"
 msgstr "不是一件事"
+
+#: src/components/home/NoNeed.tsx
+#: src/components/OwnerList.tsx
+msgid "不用了"
+msgstr "不用了"
 
 #: src/pages/ChannelsPage.tsx
 msgid "不用手动复制密钥，绑定你本人的飞书账号"
@@ -3235,6 +3268,11 @@ msgstr "副本里只有仓库里的文件，要装依赖就写进命令。命令
 msgid "副本里有 {0} 个提交，只带回内容，不带提交记录。"
 msgstr "副本里有 {0} 个提交，只带回内容，不带提交记录。"
 
+#. placeholder {0}: Math.max(0, Math.floor(100 - q.used * 100 + 1e-6))
+#: src/components/telemetry/QuotaCard.tsx
+msgid "剩 {0}%"
+msgstr "剩 {0}%"
+
 #: src/components/home/Reply.tsx
 msgid "办好了"
 msgstr "办好了"
@@ -3701,6 +3739,10 @@ msgstr "可选：装上 litestream 并填好备份位置就能一直同步。"
 #: src/pages/PermissionCard.tsx
 msgid "各执行器会怎么做"
 msgstr "各执行器会怎么做"
+
+#: src/components/telemetry/QuotaCard.tsx
+msgid "各执行器自己最近一次报的。Codex 每轮都报，Claude Code 多在快用完时才报"
+msgstr "各执行器自己最近一次报的。Codex 每轮都报，Claude Code 多在快用完时才报"
 
 #: src/components/models/ExecSheet.tsx
 msgid "各设备安装与熔断状态"
@@ -6186,6 +6228,11 @@ msgstr "折叠/展开侧栏"
 msgid "护栏正常"
 msgstr "护栏正常"
 
+#. placeholder {0}: clockTime(q.resets_at)
+#: src/components/telemetry/QuotaCard.tsx
+msgid "报的是 {0} 恢复，之后没再报"
+msgstr "报的是 {0} 恢复，之后没再报"
+
 #: src/components/approvals/ThreadApprovals.tsx
 #: src/components/home/Need.tsx
 #: src/components/OwnerList.tsx
@@ -8170,6 +8217,7 @@ msgstr "正在自动轮询"
 msgid "正在试 20 句"
 msgstr "正在试 20 句"
 
+#: src/components/telemetry/QuotaCard.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProfilePicks.tsx
 msgid "正在读取…"
@@ -8226,6 +8274,10 @@ msgstr "每周几"
 #: src/pages/KnowledgePatrol.tsx
 msgid "每周复查"
 msgstr "每周复查"
+
+#: src/components/telemetry/QuotaCard.tsx
+msgid "每周额度"
+msgstr "每周额度"
 
 #: src/components/TriggerDrawer.tsx
 msgid "每天"
@@ -8382,6 +8434,18 @@ msgstr "没填模型"
 msgid "没归项目"
 msgstr "没归项目"
 
+#: src/components/telemetry/QuotaCard.tsx
+msgid "没报几点恢复"
+msgstr "没报几点恢复"
+
+#: src/components/telemetry/QuotaCard.tsx
+msgid "没报剩多少"
+msgstr "没报剩多少"
+
+#: src/components/telemetry/QuotaCard.tsx
+msgid "没报过"
+msgstr "没报过"
+
 #. placeholder {0}: files.length
 #: src/components/OwnerList.tsx
 msgid "没提交的文件 · {0}"
@@ -8534,6 +8598,10 @@ msgstr "没有登记中的等待"
 #: src/components/shell/Tree.tsx
 msgid "没有等你的"
 msgstr "没有等你的"
+
+#: src/components/telemetry/QuotaCard.tsx
+msgid "没有能用的执行器。"
+msgstr "没有能用的执行器。"
 
 #: src/components/home/Side.tsx
 msgid "没有要你定的"
@@ -10534,6 +10602,10 @@ msgstr "调用授权工具"
 msgid "账号区域"
 msgstr "账号区域"
 
+#: src/components/telemetry/QuotaCard.tsx
+msgid "账号额度"
+msgstr "账号额度"
+
 #: src/components/telemetry/Breakdown.tsx
 msgid "费用"
 msgstr "费用"
@@ -11558,6 +11630,7 @@ msgstr "重置"
 #: src/components/shell/Tree.tsx
 #: src/components/telemetry/BudgetCard.tsx
 #: src/components/telemetry/OpsCards.tsx
+#: src/components/telemetry/QuotaCard.tsx
 #: src/components/Unread.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/MissionsPage.tsx
@@ -11705,6 +11778,10 @@ msgstr "预览全局指令变更"
 msgid "预览变更"
 msgstr "预览变更"
 
+#: src/components/telemetry/QuotaCard.tsx
+msgid "额度"
+msgstr "额度"
+
 #: src/lib/workStatus.ts
 msgid "额度不足"
 msgstr "额度不足"
@@ -11716,6 +11793,10 @@ msgstr "额度不足，等待处理"
 #: src/pages/NodeDetailPage.tsx
 msgid "额度暂停"
 msgstr "额度暂停"
+
+#: src/components/telemetry/QuotaCard.tsx
+msgid "额度没读到。"
+msgstr "额度没读到。"
 
 #: src/components/home/SaidRow.tsx
 #: src/pages/AutomationsPage.tsx

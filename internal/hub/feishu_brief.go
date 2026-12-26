@@ -64,7 +64,7 @@ func briefly(snap FeishuTurnCardSnapshot) FeishuTurnCardSnapshot {
 
 // answersAnew tells whether the answer comes as a message of its own.
 func answersAnew(snap FeishuTurnCardSnapshot) bool {
-	return snap.Elapsed > feishuPutDown && (snap.State == FeishuTurnStateCompleted || snap.State == FeishuTurnStateFailed)
+	return snap.Elapsed > feishuPutDown && (snap.State == FeishuTurnStateCompleted || snap.State == FeishuTurnStateFailed || snap.State == FeishuTurnStateResting)
 }
 
 // answeredBelow is what the small card says from then on.

@@ -7,6 +7,7 @@ import { TurnOf } from "@/components/chat/DeviceFile";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Files } from "@/components/home/Bubble";
 import { Failed } from "@/components/home/Failed";
+import { NoNeed } from "@/components/home/NoNeed";
 import { Changed, lasted, Ran } from "@/components/home/Ran";
 import { Asked, Reply, Trig, useStepsOpen } from "@/components/home/Reply";
 import { Steps } from "@/components/home/Steps";
@@ -55,7 +56,7 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
   const whole = useWhole(failed ? row.wrote ?? row.id : row.id, open || !!steps);
   useLayoutEffect(() => void (whole.data && left.shown.set(turn, whole.data)), [turn, whole.data]);
   const shown = whole.data ?? left.shown.get(turn);
-  const full = open ? shown : undefined;
+  const full = open && (!failed || row.wrote) ? shown : undefined; // 断之前一个字都没写的，没有全文可摊
   const reading = (open || !!steps) && whole.isLoading && !shown;
   // 没做完的，断之前写的要点开才看得到。
   const more = failed ? !!row.wrote : !!row.more;
@@ -119,13 +120,14 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
 /** 没做完：为什么、接下来怎么办。他还没说怎么办的才是红的，说过了就是一张灰的。 */
 function Failure({ row, onGoOn }: { row: TimelineRow; onGoOn: (thread: string) => void }) {
   const qc = useQueryClient();
-  const { why, next, detail, open } = row.stop ?? { why: t`没有写明原因`, next: "", detail: "" };
+  const { why, next, detail, open, wait } = row.stop ?? { why: t`没有写明原因`, next: "", detail: "" };
   const away = useMutation({
     mutationFn: () => api.seen(row.open!),
     onSettled: () => {
       for (const key of ["timeline", "progress"]) void qc.invalidateQueries({ queryKey: [key] });
     },
   });
+  if (wait) return <Failed data-stopped="" title={why} raw={detail} icon="clock" muted acts={<NoNeed thread={row.thread.id} turn={wait} />} />;
   return (
     <Failed data-stopped="" title={t`没做完：${why}`} next={next} raw={open ? undefined : detail} muted={!row.open}
       acts={(row.open || row.thread.mission_id) && (

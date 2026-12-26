@@ -362,6 +362,9 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 			if _, err := tx.ExecContext(ctx, `UPDATE owner_choices SET state=?, ended_at=? WHERE state='open' AND thread_id IN (SELECT id FROM threads WHERE mission_id=?)`, ChoiceClosed, timeText(time.Now()), mid); err != nil {
 				return err
 			}
+			if err := dropLimitWaits(ctx, tx, mid, state.Uncommitted); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE missions SET status=?,updated_at=? WHERE id=?", status, nowRFC3339(), mid); err != nil {
 			return err

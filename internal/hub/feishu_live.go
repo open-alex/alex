@@ -722,6 +722,8 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 
 	bgCtx, cancel := context.WithTimeout(context.WithoutCancel(turnCtx), 20*time.Second)
 	defer cancel()
+	snap = restingAtLimit(bgCtx, m.hub, t.threadID, snap)
+	finalText = snap.Markdown
 
 	if finalText == "" && snap.State == FeishuTurnStateCompleted {
 		told, words := saidUnseen(bgCtx, m.hub, t)
@@ -749,7 +751,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	}
 
 	var deliveryErr error
-	anew := true
+	anew, kept := true, ""
 	if sess != nil {
 		cardBytes := 0
 		if tmpCard := BuildFeishuTurnCard(snap, opts); tmpCard != nil {
@@ -801,6 +803,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			ThreadID:     string(t.threadID),
 			Reply:        snap.Reply,
 			AllowRetry:   snap.State == FeishuTurnStateFailed && !target.Restricted,
+			Buttons:      limitButtons(snap),
 			WebURL:       replyWebURL,
 			ChatType:     target.ChatType,
 			Visibility:   target.Visibility,
@@ -809,7 +812,11 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			Brand:        t.client.Brand(),
 			LinkOpenMode: target.LinkOpenMode,
 		})
-		_, deliveryErr = t.client.SendReplyCards(bgCtx, target, cards, "final:"+t.seed)
+		var last string
+		last, deliveryErr = t.client.SendReplyCards(bgCtx, target, cards, "final:"+t.seed)
+		if snap.State == FeishuTurnStateResting && len(cards) == 1 {
+			kept = last // what it says is over some day, see overOnCard
+		}
 	}
 
 	if deliveryErr == nil {
@@ -817,7 +824,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		switch snap.State {
 		case FeishuTurnStateFailed:
 			reaction = FeishuReactionFailed
-		case FeishuTurnStateCanceled, FeishuTurnStateUnsent:
+		case FeishuTurnStateCanceled, FeishuTurnStateUnsent, FeishuTurnStateResting:
 			reaction = FeishuReactionStopped
 		case FeishuTurnStateMerged:
 			reaction, status = FeishuReactionStopped, "canceled"
@@ -825,7 +832,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, reaction)
 		if outboxID != "" {
 			if anew && feishuAgain(bgCtx, m.hub, outboxID) == again {
-				_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Shown: feishuShown{Anew: true}})
+				_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Card: kept, Shown: feishuShown{Anew: true}})
 			}
 			_ = m.hub.store.CloseOutbox(bgCtx, outboxID, status, again)
 		}
@@ -1052,12 +1059,13 @@ func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.Thre
 		}
 		return
 	}
+	at := restingAtLimit(ctx, m.hub, t.threadID, FeishuTurnCardSnapshot{State: state}) // or it looks failed until the last update
 	t.mu.Lock()
 	if t.finished {
 		t.mu.Unlock()
 		return
 	}
-	t.snap.State = state
+	t.snap.State, t.snap.Limit = at.State, at.Limit
 	switch {
 	case state == FeishuTurnStateCanceled:
 		if t.finalText == "" && t.snap.Markdown != "" { // what is said between steps is no answer

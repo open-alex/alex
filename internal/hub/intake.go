@@ -159,7 +159,7 @@ func takeActivity(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th d
 	case protocol.ActivityNotice:
 		keepNotice(ctx, h, ev, th, sess, meta, "hub", p.Text)
 	case protocol.ActivityHelperFailed:
-		s := whyStopped(string(domain.SessionFailed), trouble{p.ErrorClass, p.ResetsAt, p.Text}.String(), h.now())
+		s := whyStopped(string(domain.SessionFailed), trouble{p.ErrorClass, believable(p.ResetsAt, h.now()), p.Text}.String(), h.now())
 		text := say.T("助手没做完：%s。", s.Why)
 		if s.Open && s.Detail != "" {
 			text += "\n\n" + s.Detail
@@ -200,6 +200,9 @@ func keepNotice(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 }
 
 func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
+	if ev.EventType == protocol.EventQuotaReported {
+		return keepQuotas(ctx, h, ev, sess)
+	}
 	var p struct {
 		Model        string  `json:"model"`
 		InputTokens  int64   `json:"input_tokens"`

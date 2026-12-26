@@ -404,7 +404,7 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 		if seeAgain(ctx, h, mid, c) {
 			return
 		}
-	case u.Open() && u.Hold == store.HoldKept && saidMore(ctx, h, mid, c):
+	case u.Open() && u.Hold == store.HoldKept && saidMore(ctx, h, mid, c), u.Open() && u.Hold == store.HoldLimit && settleHalf(ctx, h, mid):
 		return
 	case u.Open() && u.Hold != "" && (now.Second() < 10 || c.Blind != nil) && watchHeld(ctx, h, mid, c):
 		return
@@ -483,6 +483,9 @@ func askOwner(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 func midTurn(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 	if tid == "" {
 		return false
+	}
+	if waitsIn(ctx, h, []domain.ThreadID{tid}) {
+		return true // and goes on with that first
 	}
 	th, err := h.store.GetThread(ctx, tid)
 	if err != nil || !atWork(th) {

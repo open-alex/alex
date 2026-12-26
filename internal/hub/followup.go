@@ -146,6 +146,7 @@ func sendInto(ctx context.Context, h *Hub, req SendRequest) (SendResult, error) 
 	if err = cmp.Or(err, e, e2); err != nil {
 		return SendResult{}, err
 	}
+	defer givesWay(ctx, h, req.ThreadID)() // whoever says something decides what is done there
 	waiting = slices.DeleteFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupUnsent })
 	turns, busy, waiting := ahead(ctx, h, req, req.ThreadID, turns, waiting)
 	if leavesBehind(ctx, h, last, turns, req) {
@@ -533,6 +534,8 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID, tried ...string)
 			return done
 		})
 		if !never && (last.Item.StopAt != nil || !well && !onlyWaited(ctx, h, last, status)) {
+			w, waits, _ := limitWaitIn(ctx, h, tid)
+			after := waits && !w.Over && !slices.ContainsFunc(held, w.overtakenBy) // they come after that
 			why := badEnd(last, domain.SessionStatus(status))
 			if slices.ContainsFunc(held, func(f store.Followup) bool { return f.Narrower && f.Past == last.Item.ID }) {
 				why = say.Later("你收窄了权限，上一轮先停下了")
@@ -543,7 +546,9 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID, tried ...string)
 				if req := unpack(f); f.Past == last.Item.ID || req.firing != nil || last.Item.Others && !byOthers(ctx, h, req) {
 					return false
 				}
-				giveBack(ctx, h, f, why)
+				if !after {
+					giveBack(ctx, h, f, why)
+				}
 				return true
 			})
 		}
@@ -866,6 +871,7 @@ func sendWaiting(ctx context.Context, h *Hub) {
 	for _, tid := range list {
 		goOn(ctx, h, tid, "")
 	}
+	goOnAfterLimits(ctx, h)
 }
 
 // endTurn settles a turn and goes on with what waited for it.
@@ -1503,6 +1509,7 @@ func resend(ctx context.Context, h *Hub, id, by string) error {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	defer givesWay(ctx, h, f.ThreadID)()
 	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupUnsent}, func(f *store.Followup) {
 		f.Status, f.Why, f.Past, f.Narrower = store.FollowupHeld, "", "", false
 		if req := unpack(*f); !h.verifiedOwner(ctx, by) {
@@ -1566,6 +1573,7 @@ func whereSaid(ctx context.Context, h *Hub, number string) (domain.ThreadID, err
 }
 
 func followupHandlers(h *Hub, mux *http.ServeMux) {
+	limitWaitRoutes(h, mux)
 	answer := func(do func(ctx context.Context, h *Hub, id, by string) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			var who SendRequest
