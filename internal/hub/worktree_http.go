@@ -197,6 +197,9 @@ func toolRunsShown(list []domain.ToolRun) []ToolRunSummary {
 			Status:         r.Status,
 			DurationMS:     r.DurationMS,
 		}
+		if r.Kind == "command" {
+			s.Target, s.Path, s.InputPreview = bareCommand(s.Target), bareCommand(s.Path), bareCommand(s.InputPreview)
+		}
 		if !r.StartedAt.IsZero() {
 			s.StartedAt = r.StartedAt.UTC().Format("2006-01-02T15:04:05.000Z07:00")
 		}

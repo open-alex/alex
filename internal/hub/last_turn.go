@@ -256,6 +256,9 @@ WHERE thread_id=? AND message_id='' AND kind<>'thinking' AND rtrim(started_at, '
 		return ""
 	}
 	label := protocol.HumanizeTool(tool)
+	if label.Category == "command" {
+		target = cleanFeishuShellCommand(target)
+	}
 	target = shorten(strings.Join(strings.Fields(store.RedactAndBoundPreview(target, 1200)), " "), 80)
 	if label.Category == "command" && target != "" {
 		return say.T("运行 %s", target)

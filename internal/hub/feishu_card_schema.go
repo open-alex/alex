@@ -1508,14 +1508,16 @@ func feishuExtractCommandFromObj(obj map[string]any) string {
 
 // cleanFeishuShellCommand strips outer shell wrappers like `/bin/zsh -lc '...'`.
 func cleanFeishuShellCommand(raw string) string {
-	s := strings.TrimSpace(raw)
+	s := bareCommand(strings.TrimSpace(raw)) // the rest is for one that was cut off
 	m := feishuShellWrapperRe.FindStringSubmatch(s)
 	if len(m) != 2 {
 		return s
 	}
 	inner := strings.TrimSpace(m[1])
-	if len(inner) >= 2 && ((inner[0] == '\'' && inner[len(inner)-1] == '\'') || (inner[0] == '"' && inner[len(inner)-1] == '"')) {
-		return strings.TrimSpace(inner[1 : len(inner)-1])
+	for _, quote := range []string{"'", `"`} {
+		if rest, quoted := strings.CutPrefix(inner, quote); quoted {
+			return strings.TrimSpace(strings.TrimSuffix(rest, quote))
+		}
 	}
 	return inner
 }
