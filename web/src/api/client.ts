@@ -1072,7 +1072,7 @@ export interface TimelineWhole {
 /** 本人说的话、Alex 的回答、回执和提醒排成的一条线里的一行。 */
 export interface TimelineRow {
   id: string;
-  kind: "said" | "answer" | "failed" | "receipt" | "news";
+  kind: "said" | "answer" | "failed" | "receipt" | "result" | "news";
   at: string;
   text: string;
   /** text 不是全部，点开再取。 */

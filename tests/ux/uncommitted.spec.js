@@ -241,6 +241,15 @@ test.describe("从域名", () => {
     await expect(card).toHaveCount(0); // nobody set a goal, so nothing is left to confirm
     expect(repo.git("diff", "--name-only", before, "HEAD")).toBe("calc.go");
     expect(await repo.owners()).toEqual(his);
+    // The home page says so too, each time once.
+    await page.goto("/");
+    const results = page.locator("[data-result]");
+    await expect(results).toHaveCount(3);
+    for (const [i, words] of ["副本里的改动放回来了，calc.go 还没有检查和提交", "动手之前，calc.go 里就有没提交的改动", "检查通过，已提交到 local 的 main，没有推送（calc.go）"].entries())
+      await expect(results.nth(i)).toContainText(words);
+    await bothWidths(page, "results-at-home", results.last(), () => expect(results.last()).toBeInViewport());
+    await results.last().getByRole("button").click();
+    await expect(page).toHaveURL(/\/c\/thr_/);
   });
 
   test("放回来又撤销，进度和目标页不再写没提交，本人写到一半的还在", async ({ page, repo }) => {
