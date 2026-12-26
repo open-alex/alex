@@ -1055,12 +1055,13 @@ func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.Thre
 		}
 		return
 	}
+	at := restingAtLimit(ctx, m.hub, t.threadID, FeishuTurnCardSnapshot{State: state}) // or it looks failed until the last update
 	t.mu.Lock()
 	if t.finished {
 		t.mu.Unlock()
 		return
 	}
-	t.snap.State = state
+	t.snap.State, t.snap.Limit = at.State, at.Limit
 	switch {
 	case state == FeishuTurnStateCanceled:
 		if t.finalText == "" && t.snap.Markdown != "" { // what is said between steps is no answer

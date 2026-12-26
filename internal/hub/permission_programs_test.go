@@ -214,8 +214,10 @@ func TestEveryAddressThatBeginsTurnsIsTried(t *testing.T) {
 		"config": connects, "register/": connects, "start": connects, "test": connects,
 		"PUT /api/v1/profiles/{id}/enabled": connects, "DELETE /api/v1/profiles/{id}": connects, "POST /api/v1/profiles/{id}/bot/{scan}": connects,
 		"POST /api/v1/groups/switch": connects, "POST /api/v1/groups/close-all": connects,
-		"POST /api/v1/choices/{id}/pick": "only his page gets there, see TestWhoMayAskAndAnswer",
-		"/api/v1/approvals/":             "the turn it is about goes on. If that one is over, it gives back a slot as the others above do",
+		"POST /api/v1/choices/{id}/pick":              "only his page gets there, see TestWhoMayAskAndAnswer",
+		"/api/v1/approvals/":                          "the turn it is about goes on. If that one is over, it gives back a slot as the others above do",
+		"DELETE /api/v1/threads/{thread}/wait/{turn}": "nothing goes on there. What he added goes back to him, see TestWhatHeAddedComesAfterTheQuotaToo",
+		"/api/v1/sessions/":                           "undoing calls off such a wait, like that",
 	}
 	names, err := filepath.Glob("*.go")
 	if err != nil {

@@ -206,6 +206,7 @@ func afterLimit(ctx context.Context, h *Hub, w limitWait) (SendRequest, error) {
 	if said.SenderID == "feishu" {
 		if err = answersInFeishu(ctx, h, &req, said); req.feishuRoute != nil {
 			req.Channel, req.ExternalMsgID = "feishu", "limit-"+string(w.Next) // it is answered in a card of its own
+			req.feishuRoute.Shown.Again = -int(h.now().UnixMilli())            // which Feishu would not show under the number of the first
 		}
 	}
 	return req, err
@@ -369,6 +370,7 @@ func restingAtLimit(ctx context.Context, h *Hub, tid domain.ThreadID, snap Feish
 	}
 	w, counts, err := limitWaitIn(ctx, h, tid)
 	if err != nil || !counts || w.Over {
+		snap.State, snap.Limit = FeishuTurnStateFailed, ""
 		return snap
 	}
 	if snap.State = FeishuTurnStateResting; snap.ErrorMessage != "" {

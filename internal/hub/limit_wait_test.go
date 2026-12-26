@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -537,6 +536,7 @@ func TestFeishuWaitsForTheQuotaToo(t *testing.T) {
 			if strings.Contains(card, "没做完") || strings.Contains(card, "执行失败") || strings.Contains(card, "重试") || !strings.Contains(card, "不用了") {
 				t.Fatalf("the card reads\n%s", card)
 			}
+			waitForCondition(t, 5*time.Second, func() bool { return len(must(h.store.ListOutbox(t.Context(), "sent"))) == 1 }, "that to be on record")
 			if strings.HasPrefix(what, "重启后") {
 				h = rebootHub(t, h, mac)
 				d.clocked(h)
@@ -556,18 +556,39 @@ func TestFeishuWaitsForTheQuotaToo(t *testing.T) {
 				}
 				return
 			}
+			h.StartOutboxWorker(t.Context()) // sends what is done before its card is there
+			t.Cleanup(h.StopOutboxWorker)
 			d.later(3 * time.Hour)
 			next := mac.dispatched(2)
 			if next.SessionID != cmd.SessionID || next.By != cmd.By {
 				t.Fatalf("%+v", next)
 			}
 			mac.answers(next, "值班手册理好了")
-			waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_2"), "值班手册理好了") }, "the answer to reach Feishu in a card of its own")
-			under := slices.DeleteFunc(mock.snapshotCalls(), func(c mockFeishuCall) bool { return !strings.HasSuffix(c.Path, "/messages/om_a/reply") })
-			if len(under) != 2 {
-				t.Fatalf("%d cards are under his message", len(under))
+			waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_a"), "值班手册理好了") }, "the answer to reach Feishu")
+			if cards, _ := mock.repliesTo("om_a"); len(cards) != 2 || strings.Contains(mock.shows("card_ck_1"), "值班手册理好了") {
+				t.Fatalf("%d cards are under his message, and the answer is to have one of its own", len(cards))
 			}
 		})
+	}
+}
+
+// Its card may open only after the turn has ended. It looks like that from the first moment.
+func TestTheCardOfAWaitNeverSaysThatItFailed(t *testing.T) {
+	h, mac, mock := feishuDesk(t)
+	open := make(chan struct{})
+	mock.mu.Lock()
+	mock.slow, mock.until = "/messages/om_a/reactions", open
+	mock.mu.Unlock()
+	res := tellFeishu(t, h, "om_a", "整理值班手册")
+	cmd := mac.dispatched(1)
+	mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit", "resets_at": time.Now().Add(2 * time.Hour).Unix()}))
+	waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to end")
+	close(open)
+	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_a"), "到点自己接着做") }, "the line to reach Feishu")
+	for _, c := range mock.snapshotCalls() {
+		if strings.Contains(c.Body, "执行失败") || strings.Contains(c.Body, "重试") {
+			t.Fatalf("%s %s\n%s", c.Method, c.Path, cardWords(c.Body))
+		}
 	}
 }
 
