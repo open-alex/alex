@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -65,6 +66,63 @@ type mockFeishuOpenAPI struct {
 	picture           []byte           // or the picture there is
 	slow              string           // paths that end like this are answered only after a while
 	until             chan struct{}    // or, if it is set, once it is closed
+	uploaded          []mockUpload     // pictures and files it took in, but for the spinner
+	uploadCode        int              // what taking one in gets instead of success
+}
+
+type mockUpload struct{ Key, Kind, Name, Data string }
+
+// takesIn reads a picture or a file that is uploaded, the way the real one does.
+func (m *mockFeishuOpenAPI) takesIn(r *http.Request, raw []byte) (key string, code int) {
+	form := &http.Request{Method: r.Method, Header: r.Header, Body: io.NopCloser(bytes.NewReader(raw))}
+	if form.ParseMultipartForm(64<<20) != nil {
+		return "", 234001
+	}
+	defer func() { _ = form.MultipartForm.RemoveAll() }()
+	up, most := mockUpload{Kind: form.FormValue("image_type"), Name: form.FormValue("file_name")}, 10<<20
+	field := "image"
+	if strings.HasSuffix(r.URL.Path, "/files") {
+		field, up.Kind, most = "file", form.FormValue("file_type"), 30<<20
+	}
+	f, _, err := form.FormFile(field)
+	if err != nil || up.Kind == "" {
+		return "", 234001
+	}
+	data, _ := io.ReadAll(f)
+	up.Data = string(data)
+	spinner, _ := generateFeishuSpinnerGIF()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case bytes.Equal(data, spinner) && m.imageFail:
+		return "", 99991672
+	case bytes.Equal(data, spinner):
+		return "img_spinner_key", 0
+	case m.uploadCode != 0:
+		return "", m.uploadCode
+	case len(data) == 0:
+		return "", 234010
+	case len(data) > most:
+		return "", 234006
+	case field == "image" && !strings.HasPrefix(http.DetectContentType(data), "image/"):
+		return "", 234011
+	}
+	up.Key = fmt.Sprintf("%s_v3_%d", map[string]string{"image": "img", "file": "file"}[field], len(m.uploaded)+1)
+	m.uploaded = append(m.uploaded, up)
+	return up.Key, 0
+}
+
+// uploads has it answer them with a code from now on.
+func (m *mockFeishuOpenAPI) uploads(code int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.uploadCode = code
+}
+
+func (m *mockFeishuOpenAPI) took() []mockUpload {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.uploaded)
 }
 
 var (
@@ -190,12 +248,9 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 		case r.URL.Path == "/open-apis/bot/v3/info":
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","bot":{"app_name":"Alex Mock","open_id":"ou_bot_1"}}`))
 
-		case r.URL.Path == "/open-apis/im/v1/images":
-			if m.imageFail {
-				_, _ = w.Write([]byte(`{"code":99991672,"msg":"no image scope"}`))
-				return
-			}
-			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"image_key":"img_spinner_key"}}`))
+		case r.URL.Path == "/open-apis/im/v1/images" || r.URL.Path == "/open-apis/im/v1/files":
+			key, code := m.takesIn(r, raw)
+			_, _ = fmt.Fprintf(w, `{"code":%d,"msg":"","data":{"%s_key":%q}}`, code, strings.TrimSuffix(path.Base(r.URL.Path), "s"), key)
 
 		case r.URL.Path == "/open-apis/cardkit/v1/cards" && r.Method == http.MethodPost:
 			if m.cardKitCreateCode != 0 {
@@ -464,6 +519,8 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 			} else if known && msg.Method == protocol.MethodNodeRefreshCatalog { // nothing has changed
 				as, _ := h.store.GetNode(r.Context(), "nod_test")
 				answer = protocol.RefreshCatalogResult{Harnesses: as.Harnesses}
+			} else if known && msg.Method == protocol.MethodTurnFile { // it has none
+				answer = protocol.TurnFileResult{}
 			}
 			say := func(ctx context.Context, answer any) {
 				result, _ := json.Marshal(answer)

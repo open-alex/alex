@@ -9,10 +9,11 @@ import { expect } from "@playwright/test";
 // line of each bot open, as the real one does.
 export async function feishuTown() {
   let ids = 0;
-  const town = { waiting: new Set(), lines: new Map(), refused: new Set(), told: "", posts: [], said: [] };
+  const town = { waiting: new Set(), lines: new Map(), refused: new Set(), told: "", posts: [], said: [], files: [] };
   const server = createServer(async (req, res) => {
-    let body = "";
-    for await (const part of req) body += part;
+    const parts = [];
+    for await (const part of req) parts.push(part);
+    const raw = Buffer.concat(parts), body = raw.toString();
     const at = new URL(req.url, "http://town");
     const answer = (value, code = 200) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(value)); };
     if (at.pathname === "/oauth/v1/app/registration") {
@@ -34,6 +35,12 @@ export async function feishuTown() {
     if (at.pathname.endsWith("/tenant_access_token/internal")) return answer({ code: 0, tenant_access_token: "made-up", expire: 7200 });
     if (at.pathname.endsWith("/bot/v3/info")) return answer({ code: 0, bot: { open_id: "ou_bot" } });
     if (req.method === "GET") return answer({ code: 0, data: { items: at.pathname.endsWith("/im/v1/messages") ? town.said : [] } });
+    if (/\/im\/v1\/(images|files)$/.test(at.pathname)) { // a picture for a card, or a file to send
+      const form = await new Response(raw, { headers: { "content-type": req.headers["content-type"] } }).formData();
+      const kind = at.pathname.endsWith("images") ? "image" : "file", key = (kind === "image" ? "img" : "file") + "_v3_" + ++ids;
+      town.files.push({ kind, key, name: form.get("file_name"), data: Buffer.from(await form.get(kind).arrayBuffer()) });
+      return answer({ code: 0, data: { [kind + "_key"]: key } });
+    }
     town.told += body + "\n";
     if (at.pathname.includes("/messages")) town.posts.push({ path: at.pathname, body });
     const id = "new_" + ++ids;

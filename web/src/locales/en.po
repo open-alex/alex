@@ -2703,6 +2703,7 @@ msgstr "Link an existing chat"
 msgid "关联项目"
 msgstr "Linked project"
 
+#: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/chat/WorktreeDrawer.tsx
@@ -6873,6 +6874,10 @@ msgstr "Back to the box"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "放大"
 msgstr "Enlarge"
+
+#: src/components/chat/DeviceFile.tsx
+msgid "放大 {name}"
+msgstr "Enlarge {name}"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "放完副本就删掉。"
@@ -11064,6 +11069,10 @@ msgstr "This device is limited to certain directories. Files in them are changed
 #: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，目录里的文件会直接改，不会先问。Claude 只改 {edits} 里的，别处只能读；不能运行命令。"
 msgstr "This device is limited to certain directories. Files in them are changed right away, without asking first. Claude only changes files in {edits} and reads elsewhere. It cannot run commands."
+
+#: src/components/chat/DeviceFile.tsx
+msgid "这张图后来改过，这是现在的样子。"
+msgstr "This picture was changed later. This is how it is now."
 
 #: src/pages/ProfileExtras.tsx
 msgid "这张图片用不了，请换一张 PNG 或 JPEG"

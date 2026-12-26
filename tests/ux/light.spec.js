@@ -21,7 +21,7 @@ test.describe(() => {
   });
 });
 
-// 用例里的域名用的是自己签的证书，浏览器对这样的站什么都不留；拦着请求的页面也不留。
+// 请求被拦着的页面，浏览器什么都不留，所以另开一个。
 test("再打开一次，程序不用再下", async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport, locale: "zh-CN" });
   const page = await context.newPage();

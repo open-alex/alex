@@ -373,7 +373,7 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 			return SendResult{}, err
 		}
 	}
-	if owner.render() != "" || owner.Named != "" || owner.Whose != "" {
+	if owner.render() != "" || owner.Named != "" || owner.Whose != "" || owner.Sends {
 		if extra, _ := h.turnDelta(ctx, sess, true, owner, domain.WorkingStateLedger{}, ""); extra != "" {
 			words += "\n\n" + extra
 		}
@@ -1180,10 +1180,13 @@ func answersInFeishu(ctx context.Context, h *Hub, req *SendRequest, m domain.Mes
 		return nil
 	}
 	chat, e := h.store.GetChat(ctx, m.ChatID)
-	if err = cmp.Or(err, e, json.Unmarshal([]byte(row.PayloadJSON), &req.feishuRoute)); err != nil {
+	var p OutboxPayload
+	if err = cmp.Or(err, e, json.Unmarshal([]byte(row.PayloadJSON), &p)); err != nil {
 		return err
 	}
-	req.ExternalChatID, req.feishuRoute.Text, req.feishuRoute.Shown = chat.ExternalChatID, "", feishuShown{}
+	to := p.address()
+	to.Inbound = p.Inbound
+	req.ExternalChatID, req.feishuRoute = chat.ExternalChatID, &to
 	return nil
 }
 

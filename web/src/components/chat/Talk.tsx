@@ -7,7 +7,7 @@ import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { Answer } from "@/components/chat/Answer";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { extractDeltaBlock, harnessShortFromSender, placeLooseRuns, sanitizeDisplayText } from "@/components/chat/chatUtils";
-import { TurnOf } from "@/components/chat/DeviceFile";
+import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
 import { HandoverCard } from "@/components/chat/HandoverCard";
 import { isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
 import { Matter } from "@/components/chat/Matter";
@@ -226,12 +226,12 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
     turn = "";
     const steps = byMessage.get(m.ID) ?? [], next = msgs[i + 1];
     return (
-      <Answer id={m.ID} turn={upon || undefined} at={at} text={m.Content} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} last={!next || next.SenderType === "user"} session={m.SessionID}
+      <WrittenAt value={m.CreatedAt}><Answer id={m.ID} turn={upon || undefined} at={at} text={m.Content} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} last={!next || next.SenderType === "user"} session={m.SessionID}
         over={changed && (
           <div className="companion-msg-overline hm-over"><span className="hm-trig"><ExecutorLogo executor={harness} size="xs" variant="glyph" /><span data-turn-executor>{HARNESS_DISPLAY[harness]?.label || m.SenderID || m.SenderType}</span></span></div>
         )}
         onQuote={m.Content ? () => onQuote({ id: m.ID, who: thread.Title, text: m.Content.replace(/\s+/g, " ").slice(0, 80), thread: { id, title: thread.Title } }) : undefined}
-        onOpenDiff={onOpenDiff} />
+        onOpenDiff={onOpenDiff} /></WrittenAt>
     );
   };
   const brokenOff = (told?: MessageInfo) => (

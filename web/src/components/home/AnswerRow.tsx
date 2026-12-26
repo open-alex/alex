@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { memo, useEffect, useLayoutEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { api, type TimelineRow } from "@/api/client";
-import { TurnOf } from "@/components/chat/DeviceFile";
+import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Files } from "@/components/home/Bubble";
 import { Failed } from "@/components/home/Failed";
@@ -107,11 +107,13 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
         </>
       }
     >
-      {full ? <Words whole={{ ...full, session_id: full.session_id ?? row.session_id }} /> : (
-        <TurnOf value={row.session_id ?? ""}>
-          <div className="md hm-c" data-turn-answer><MarkdownMessage evidence={kind === "receipt"} content={row.text} answer={!row.more} /></div>
-        </TurnOf>
-      )}
+      <WrittenAt value={row.at}>
+        {full ? <Words whole={{ ...full, session_id: full.session_id ?? row.session_id }} /> : (
+          <TurnOf value={row.session_id ?? ""}>
+            <div className="md hm-c" data-turn-answer><MarkdownMessage evidence={kind === "receipt"} content={row.text} answer={!row.more} /></div>
+          </TurnOf>
+        )}
+      </WrittenAt>
       {full?.truncated && <Link href={`/c/${thread.id}?reply=${encodeURIComponent(row.id)}`} className="hm-rest">{t`后面还有，打开对话看完`}</Link>}
     </Reply>
   );

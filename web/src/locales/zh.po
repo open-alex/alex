@@ -2703,6 +2703,7 @@ msgstr "关联已有对话"
 msgid "关联项目"
 msgstr "关联项目"
 
+#: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/chat/WorktreeDrawer.tsx
@@ -6873,6 +6874,10 @@ msgstr "放回输入框"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "放大"
 msgstr "放大"
+
+#: src/components/chat/DeviceFile.tsx
+msgid "放大 {name}"
+msgstr "放大 {name}"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "放完副本就删掉。"
@@ -11064,6 +11069,10 @@ msgstr "这台设备限定了目录，目录里的文件会直接改，不会先
 #: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，目录里的文件会直接改，不会先问。Claude 只改 {edits} 里的，别处只能读；不能运行命令。"
 msgstr "这台设备限定了目录，目录里的文件会直接改，不会先问。Claude 只改 {edits} 里的，别处只能读；不能运行命令。"
+
+#: src/components/chat/DeviceFile.tsx
+msgid "这张图后来改过，这是现在的样子。"
+msgstr "这张图后来改过，这是现在的样子。"
 
 #: src/pages/ProfileExtras.tsx
 msgid "这张图片用不了，请换一张 PNG 或 JPEG"
