@@ -2,6 +2,7 @@ import { connect, pair } from "./device.js";
 import { feishuTown, ownerInFeishu } from "./feishu-town.js";
 import { test, expect, capture, visit } from "./fixture.js";
 import { answers, count, mine, openBar, place, runBy, settled } from "./home.js";
+import { asks } from "./tools.js";
 
 // 额度用完、又没有别家能接的，到它自己报的时刻接着做。替身几秒后就恢复，或者两小时后才恢复。
 test.use({ entry: "domain" });
@@ -145,6 +146,35 @@ test("再撞上按新的时刻再等，自己等过三回还不够用，就到�
   await expect(stopped(page).getByRole("button", { name: "放回输入框" })).toBeVisible();
   expect((await progress(request)).owner).toHaveLength(1);
 });
+
+for (const width of [1440, 390])
+  test.describe("后一件 " + width, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    test("前一件在等额度，后一件继续等，写明几点，不来问他，前一件接着做完它就开始 " + width, async ({ page, request }) => {
+      test.setTimeout(120_000);
+      await hits(page, "依赖升级 [FAKE:LIMIT:1:40]");
+      const first = (await (await request.get("/api/v1/threads")).json()).threads[0].ID;
+      const named = await request.patch("/api/v1/threads/" + first, { headers: { "X-Alex-Web": "1" }, data: { title: "依赖升级" } });
+      expect(named.ok(), await named.text()).toBeTruthy();
+      await page.goto("/c");
+      await say(page, asks("等依赖升级那条做完，再发新版", "wait", { until: "conversation", thread_id: first, then: "发新版" }));
+      await expect(page.getByText("那条做完，做完就开始这一件。它要是没做成，我会来问你。").first()).toBeVisible();
+      const next = page.url();
+      await page.goto("/progress");
+      const row = page.locator("[data-progress-lane=waiting] article").filter({ hasText: "在等《依赖升级》那条做完" });
+      await expect(row).toContainText("再发新版");
+      await expect(row).toContainText(/《依赖升级》额度用完了，约 .+ 恢复，到点自己接着做/);
+      await expect(page.locator("[data-progress-lane=waiting] article")).toHaveCount(2);
+      await fits(page);
+      await capture(page, "next-waits-too");
+      expect((await progress(request)).owner ?? [], "不来问他").toEqual([]);
+      await page.goto(next);
+      await expect(page.getByText("《依赖升级》那条做完了，现在开始这一件。").first()).toBeVisible({ timeout: 80_000 });
+      expect((await progress(request)).owner ?? []).toEqual([]);
+      await capture(page, "next-begun");
+    });
+  });
 
 test("推理服务说账号都用完、几点才有，也按那个时刻等", async ({ page }) => {
   const back = new Date(Date.now() + 2 * 3600_000);

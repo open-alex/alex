@@ -27,7 +27,8 @@ export function Matter({ id, thread }: { id?: string; thread: string }) {
   }, [going, setReceipt]);
   if (!data || !id) return null;
   const asks = owner.rows.length > 0 || !!owner.problem || (!!owner.receipt && !active);
-  const here = active && (!active.thread_id || active.thread_id === thread) ? active : undefined;
+  // 等额度恢复的，停下的那一行已经写了几点接着做。
+  const here = active && !active.limit && (!active.thread_id || active.thread_id === thread) ? active : undefined;
   return (
     <>
       {asks ? (

@@ -25,6 +25,11 @@ if(act.confirm) ask({action:"confirm_done",generation:fs.readFileSync(0,"utf8").
 if(act.write) fs.writeFileSync("calc.go",act.write);
 if(act.drops) fs.rmSync(act.drops);
 if(act.secret) {fs.writeFileSync(act.secret,"x");fs.chmodSync(act.secret,0);}
+if(act.limit) {
+  const limit={type:"rate_limit_event",rate_limit_info:{status:"rejected",resetsAt:Math.floor(Date.now()/1000)+act.limit,rateLimitType:"five_hour"}};
+  for(const line of [limit,{type:"assistant",error:"rate_limit",message:{content:[]}},{type:"result",is_error:true,api_error_status:429,terminal_reason:"api_error",result:"You've hit your limit"}]) console.log(JSON.stringify(line));
+  process.exit(1);
+}
 if(act.fails) {console.log(JSON.stringify({type:"result",is_error:true,api_error_status:500,terminal_reason:"api_error",result:"API Error: 500 upstream"}));process.exit(1);}
 if(act.hangs) setTimeout(()=>{},120000);
 else console.log(JSON.stringify({type:"result",result:act.says,usage:{input_tokens:8,output_tokens:6}}));`;
@@ -198,6 +203,52 @@ test.describe("从域名", () => {
     await page.goto("/progress");
     await expect(lane(page, "done")).toContainText("检查通过，已提交到");
     await expect(lane(page, "owner")).toHaveCount(0);
+  });
+
+  test("改到一半额度用完，等着的时候只写几点接着做，不等了才来问，到点接着做完再提交", async ({ page, repo }) => {
+    test.setTimeout(150_000);
+    await host(page, repo);
+    const before = repo.head(), card = waiting(page), half = page.getByText("calc.go 改了还没有检查和提交");
+    const when = page.locator("main").getByText(/额度用完了，约 .+ 恢复，到点自己接着做/);
+    await repo.plan({ write: calc(7), limit: 7200 });
+    await say(page, "把计算结果改对");
+    await expect(page.locator("[data-stopped]").last()).toContainText("到点自己接着做", { timeout: 20_000 });
+    expect(await repo.now()).toBe(calc(7));
+    const thread = page.url();
+    await bothWidths(page, "limit-half-done", page.locator("[data-stopped]").last(), async () => {
+      await expect(when).toHaveCount(1);
+      await expect(card).toHaveCount(0);
+      await expect(half).toHaveCount(0);
+    });
+    await page.goto("/progress");
+    await bothWidths(page, "limit-half-done-lane", lane(page, "waiting"), async () => {
+      await expect(lane(page, "waiting")).toHaveCount(1);
+      await expect(lane(page, "waiting")).toContainText(/额度用完了，约 .+ 恢复，到点自己接着做/);
+      await expect(lane(page, "waiting").getByText("没提交的文件 · 1")).toBeVisible();
+      await expect(lane(page, "owner")).toHaveCount(0);
+    });
+    await lane(page, "waiting").getByRole("button", { name: "不用了", exact: true }).click();
+    await expect(lane(page, "waiting")).toHaveCount(0);
+    await expect(lane(page, "owner")).toContainText("这一轮没做完，calc.go 改了还没有检查和提交。");
+    await expect(lane(page, "owner").getByRole("button", { name: "检查并提交" })).toBeVisible();
+    expect(repo.head()).toBe(before);
+
+    await page.goto(thread);
+    await expect(card).toContainText("这一轮没做完，calc.go 改了还没有检查和提交。");
+    const told = await half.count();
+    await repo.plan({ write: calc(8), limit: 8 });
+    await say(page, "接着改");
+    await expect.poll(repo.now).toBe(calc(8));
+    await repo.plan({ write: calc(42), says: "改好了" });
+    await expect(when).toHaveCount(1);
+    await expect(card).toHaveCount(0);
+    await expect(page.getByText("额度恢复了，接着做。", { exact: true })).toBeVisible({ timeout: 40_000 });
+    await expect.poll(repo.head, { timeout: 60_000 }).not.toBe(before);
+    expect(repo.git("rev-parse", "HEAD^"), "做到一半的没有单独提交").toBe(before);
+    expect(await repo.now()).toBe(calc(42));
+    await expect(page.getByText("没有推送（calc.go）").first()).toBeVisible({ timeout: 20_000 });
+    expect(await half.count(), "第二次等的时候没有另说一句").toBeLessThanOrEqual(told);
+    await capture(page, "limit-gone-on");
   });
 
   test("设备看不清目录里有哪些改动时写明原因，处理好以后列出文件先问一声再提交", async ({ page, repo }) => {
