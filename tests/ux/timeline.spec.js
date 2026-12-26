@@ -2,7 +2,7 @@ import { decider, useDecider } from "./decider.js";
 import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 import { feishuTown, ownerInFeishu } from "./feishu-town.js";
-import { anew, answers, bar, count, goesTo, halted, mine, openBar, place, settled, talked, tally, tools, within } from "./home.js";
+import { anew, answers, bar, count, goesTo, halted, mine, openBar, place, reach, settled, talked, tally, within } from "./home.js";
 import { asks } from "./tools.js";
 
 // 首页就是一条对话：在哪儿说的都在这条线上，回答也在，回来先看到离开时发生了什么。
@@ -590,8 +590,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       await expect(page.locator("main [data-user-message]")).toHaveCount(1);
       await expect(box(page), "删掉的字回到框里，和对话页一样").toHaveValue("顺便写个说明");
       await box(page).fill("");
-      await tools(page, mine(page));
-      await button(mine(page), "改了重发").click();
+      await reach(page, mine(page), button(mine(page), "改了重发"));
       await expect(box(page)).toHaveValue("推送发布分支 [FAKE:APPROVAL]");
     });
 

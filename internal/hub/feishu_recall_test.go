@@ -42,6 +42,14 @@ func TestFeishuRecallTakesTheWordsOffEverything(t *testing.T) {
 	waitForCondition(t, 5*time.Second, func() bool { return h.feishuLive.findTurn(cmd.ThreadID, "") != nil }, "the turn")
 	mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "payload": `{"tool":"Bash","args":{"command":"make"}}`})
 	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_a"), words) && mock.mark("om_a") == "Alarm" }, "the request")
+	waitForCondition(t, 5*time.Second, func() bool { // or Feishu refuses the request as well, and it arrives in the chat
+		h.feishuLive.mu.Lock()
+		ref := h.feishuLive.approvals["apr_1"]
+		h.feishuLive.mu.Unlock()
+		ref.mu.Lock()
+		defer ref.mu.Unlock()
+		return ref.messageID != ""
+	}, "the request to be there")
 	mock.mu.Lock()
 	mock.calls, mock.inbox = nil, nil
 	mock.replyErrByMsgID = map[string]int{"om_a": 230011} // Feishu: it was withdrawn

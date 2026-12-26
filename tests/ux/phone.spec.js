@@ -20,7 +20,7 @@ for (const theme of ["light", "dark"])
       await page.clock.install({ time: new Date(NOW) });
       const { layout } = await sample(page);
       await page.goto("/");
-      expect(await tabs(page)).toBe("总台 事项 对话 项目 更多");
+      await expect.poll(() => tabs(page)).toBe("总台 事项 对话 项目 更多");
       await expect(tab(page, "总台")).toHaveAttribute("aria-current", "page");
       await expect(count(page), "1 件等批准，1 件没做完").toHaveText("2");
       await expect(page).toHaveTitle("(2) Alex");
@@ -39,7 +39,7 @@ for (const theme of ["light", "dark"])
       // 事项收进更多以后，数露在更多上，里面那一行也写着。
       layout.menu = { order: ["/", "/projects"], more: ["/progress", "/c"], open: false };
       await page.goto("/");
-      expect(await tabs(page)).toBe("总台 项目 更多");
+      await expect.poll(() => tabs(page)).toBe("总台 项目 更多");
       await expect(count(page)).toHaveCount(1);
       await expect(tab(page, "更多").locator("[data-owner-count]")).toHaveText("2");
       const more = await openMore(page);
@@ -211,9 +211,16 @@ for (const calm of [false, true])
   test(calm ? "减弱动效时抽屉直接到位" : "抽屉是从下面滑上来的，关上滑回去", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: calm ? "reduce" : "no-preference" });
     await page.goto("/");
-    // 抽屉要拉开才有，先拉开关上一次，再记它走过的每一帧。
+    // 拉上来放慢了记，机器忙的时候也看得到中间几帧。收下去到点就撤走，放慢也多不出几帧，所以另外记它是不是真的在滑。
+    const clock = await page.context().newCDPSession(page);
+    await clock.send("Animation.setPlaybackRate", { playbackRate: 0.3 });
     await page.evaluate(() => {
       window.went = [];
+      window.slid = [];
+      document.addEventListener("transitionrun", (e) => {
+        if (!e.target.matches(".rsheet") || e.propertyName !== "transform") return;
+        window.slid.push(e.target.getAnimations().find((a) => a.transitionProperty === "transform")?.effect.getComputedTiming().duration);
+      });
       const look = () => {
         const el = document.querySelector(".rsheet"), now = el && Math.round(el.getBoundingClientRect().top);
         if (el && now !== window.went.at(-1)) window.went.push(now);
@@ -225,12 +232,19 @@ for (const calm of [false, true])
     await expect(talks(page).or(drawer(page).locator(".companion-host-empty")).first()).toBeVisible();
     await still(page);
     await expect.poll(() => page.evaluate(() => window.went.length)).toBeGreaterThan(0); // 屏幕关着的时候一秒只画十几帧
-    const up = await page.evaluate(() => window.went.splice(0));
+    const up = await page.evaluate(() => ({ at: window.went.splice(0), slid: window.slid.splice(0) }));
     await page.keyboard.press("Escape");
     await expect(drawer(page)).toHaveCount(0);
-    const down = await page.evaluate(() => window.went.splice(0));
+    const down = await page.evaluate(() => ({ at: window.went.splice(0), slid: window.slid.splice(0) }));
     await test.info().attach("frames.json", { body: JSON.stringify({ up, down }), contentType: "application/json" });
-    expect(up.at(-1), "停在屏幕里面").toBeLessThan(700);
-    if (calm) for (const way of [up, down]) expect(way.length, "没有中间帧：" + way).toBeLessThanOrEqual(2);
-    else for (const way of [up, down]) expect(way.length, "中间有好几帧：" + way).toBeGreaterThan(4);
+    expect(up.at.at(-1), "停在屏幕里面").toBeLessThan(700);
+    if (calm) for (const way of [up, down]) expect(way.at.length, "没有中间帧：" + way.at).toBeLessThanOrEqual(2);
+    else {
+      expect(up.at.length, "拉上来中间有别的帧：" + up.at).toBeGreaterThan(4);
+      expect(down.at.at(-1), "收的时候往下走：" + down.at).toBeGreaterThan(up.at.at(-1));
+      for (const way of [up, down]) {
+        expect(way.slid.length, "只滑一次：" + way.slid).toBe(1);
+        expect(way.slid[0], "看得出来在滑").toBeGreaterThan(200);
+      }
+    }
   });

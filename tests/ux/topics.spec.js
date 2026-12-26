@@ -1,6 +1,6 @@
 import { decider, useDecider } from "./decider.js";
 import { test, expect, capture } from "./fixture.js";
-import { mine, settled, tools, within } from "./home.js";
+import { mine, reach, settled, tools, within } from "./home.js";
 import { frames, NOW, openTree, sample, still, thread, threads, tree } from "./sidebar.js";
 
 // 几条对话是一件事：从哪条开出来的就跟着哪条，本人也能归到一起、拿出来、合成一件。归不归由后端记，这里走真的接口。
@@ -222,8 +222,7 @@ test("从气泡旁边归到一件事里，能搜；上一次改的在选单里�
   await page.goto("/");
   await settled(page);
   const row = mine(page, "写这周的周报"), tool = row.getByRole("button", { name: "这条对话归到哪件事" });
-  await tools(page, row);
-  await tool.click();
+  await reach(page, row, tool);
   await pick(page, /^归到哪件事/);
   const dialog = page.getByRole("dialog", { name: "归到哪件事" });
   await expect(dialog.getByRole("button", { name: /^整理值班手册/ }), "三条是一件事，只列一次").toHaveCount(1);
@@ -237,8 +236,7 @@ test("从气泡旁边归到一件事里，能搜；上一次改的在选单里�
   await expect(named(page, "整理值班手册")).toHaveText("4 条");
   await expect(page.locator(".toast"), "过一会儿自己走").toHaveCount(0, { timeout: 12_000 });
 
-  await tools(page, row);
-  await tool.click();
+  await reach(page, row, tool);
   await pick(page, /^撤回上一次/);
   await expect(named(page, "写这周的周报")).toHaveCount(0);
   await expect(named(page, "整理值班手册")).toHaveText("3 条");
@@ -286,8 +284,7 @@ for (const width of [1440, 390])
       }
 
       const early = page.locator("[data-answer]").filter({ hasText: "ack: 整理值班手册" });
-      await tools(page, early);
-      await early.getByRole("button", { name: "引用这条回答" }).click();
+      await reach(page, early, early.getByRole("button", { name: "引用这条回答" }));
       if (!small(page)) await expect(where).toContainText("接着《整理值班手册》");
       await says("这一条再改短一点");
       await expect.poll(() => went("这一条再改短一点")).toEqual([id.a]);
@@ -314,8 +311,7 @@ for (const width of [1440, 390])
       await says("附录放在最后");
       await expect(box).toHaveValue("附录放在最后");
       const other = page.locator("[data-answer]").filter({ hasText: "ack: 核对联系人" });
-      await tools(page, other);
-      await other.getByRole("button", { name: "引用这条回答" }).click();
+      await reach(page, other, other.getByRole("button", { name: "引用这条回答" }));
       await box.press(small(page) ? "ControlOrMeta+Enter" : "Enter");
       await expect.poll(() => went("附录放在最后")).toEqual([id.b]);
       service.close();

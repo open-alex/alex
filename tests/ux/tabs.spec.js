@@ -67,11 +67,11 @@ for (const [width, entry] of [[1440, "domain"], [1066, "local"]])
 test("菜单里的页共用一格，换页时换名字，回来还停在那一页", async ({ page, site }) => {
   await sample(page);
   await page.goto("/progress");
-  expect(await names(page)).toEqual(["总台", "事项"]);
+  await expect.poll(() => names(page)).toEqual(["总台", "事项"]);
   await nav(page, "项目").click();
-  expect(await names(page)).toEqual(["总台", "项目"]);
+  await expect.poll(() => names(page)).toEqual(["总台", "项目"]);
   await row(page, "搬家清单").click();
-  expect(await names(page)).toEqual(["总台", "项目", "搬家清单"]);
+  await expect.poll(() => names(page)).toEqual(["总台", "项目", "搬家清单"]);
   await page.goto("/settings?section=models");
   await expect(chosen(page)).toHaveAttribute("title", "设置");
   await tab(page, "搬家清单").click();
@@ -90,7 +90,7 @@ test("菜单里的页共用一格，换页时换名字，回来还停在那一�
   await expect(tab(page, "搬家清单")).toBeFocused();
   await expect(page).toHaveURL(/\/c\/thr_move$/);
   await page.keyboard.press("Delete");
-  expect(await names(page)).toEqual(["总台", "阳台浇水提醒"]);
+  await expect.poll(() => names(page)).toEqual(["总台", "阳台浇水提醒"]);
   await capture(page, "pages");
 });
 

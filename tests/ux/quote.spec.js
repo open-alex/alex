@@ -1,6 +1,6 @@
 import { decider, useDecider } from "./decider.js";
 import { test, expect, capture } from "./fixture.js";
-import { anew, answers, goes, goesTo, mine, option, place, talked, threadOf, tools, within } from "./home.js";
+import { anew, answers, goes, goesTo, mine, option, place, reach, talked, threadOf, within } from "./home.js";
 
 // 引用一句，再说自己的：Alex 看得到引用的是哪句，也接到那句所在的对话里。
 const button = (root, name) => root.getByRole("button", { name, exact: true });
@@ -13,8 +13,7 @@ async function say(page, text) {
   await expect(answers(page, "ack: " + text)).toBeVisible();
 }
 async function beside(page, row, name) {
-  await tools(page, row);
-  await button(row, name).click();
+  await reach(page, row, button(row, name));
 }
 /** 页面交出去的那几句，照着发，另外记一份。 */
 async function sent(page) {

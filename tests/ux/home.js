@@ -17,6 +17,11 @@ export async function tools(page, row) {
   if (!(await row.getAttribute("data-shown"))) await row.locator(".companion-msg-user-bubble, .companion-msg-bubble").first().click({ position: { x: 12, y: 12 } });
   await expect(row).toHaveAttribute("data-shown", "true");
 }
+/** 露出来以后按其中一样。别的回答刚好写完，线带着这一行走了，鼠标底下就换了一行，那几样又收起来：再指一次。 */
+export const reach = (page, row, tool) => expect(async () => {
+  await tools(page, row);
+  await tool.click({ timeout: 1500 });
+}).toPass();
 /** 复制回答的按钮，写完了才有。手机上点一下气泡才露出来，数它看写没写完时不用点。 */
 export const copies = (page) => page.locator('[aria-label="复制回复内容"]');
 /** 这一句归到的那条对话。 */
