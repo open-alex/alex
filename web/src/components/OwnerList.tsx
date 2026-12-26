@@ -346,7 +346,7 @@ function GroupAskRow({ item, ask, now, own, onWrite }: { item: ProgressItem; ask
 function ChoiceRow({ item, choice: c, now, own }: { item: ProgressItem; choice: OwnerChoice; now: number; own: RowProps<ProgressItem> }) {
   return (
     <article data-progress-card data-choice={c.id} {...rowProps(own)} className={row}>
-      <div className="flex min-w-0 flex-[1_1_335px] flex-col gap-1.5">
+      <div className="flex min-w-0 flex-[1_1_100%] flex-col gap-1.5">
         <div className={"flex flex-wrap items-center gap-2 " + small}>
           <Badge size="sm" tone="warning">{t`等你选`}</Badge>
           <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span>
@@ -360,7 +360,7 @@ function ChoiceRow({ item, choice: c, now, own }: { item: ProgressItem; choice: 
           {choiceActs(c, item.title, own).map(({ label, said, result, recommended, run }) => (
             <li key={label} className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <Button {...act(own, said)} variant="secondary" onClick={run}>{label}</Button>
-              {result && <span className={"min-w-0 flex-[1_1_180px] [overflow-wrap:anywhere] " + small}>{recommended && <b className="font-medium text-[var(--ink)]">{t`推荐`} · </b>}{result}</span>}
+              {result && <span className={"min-w-0 [overflow-wrap:anywhere] " + small}>{recommended && <b className="font-medium text-[var(--ink)]">{t`推荐`} · </b>}{result}</span>}
             </li>
           ))}
         </ul>
