@@ -12,7 +12,7 @@ import { Spin } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { Sheet } from "@/components/look/Menu";
 import { OwnerNotice } from "@/components/OwnerNotice";
-import { approvalActs, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, useToApprove, useUnheardWord, waited, type OwnerAct, type RowProps } from "@/components/OwnerList";
+import { approvalActs, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, useToApprove, useUnheardWord, waited, whyAsked, type OwnerAct, type RowProps } from "@/components/OwnerList";
 import { WaitContext } from "@/components/WaitContext";
 import { ownerKey, useKeptRows, useOwnerRows, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
 import { brokeOff, forOwner, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
@@ -194,7 +194,7 @@ export function WorkRow({ own, now, data, ask, onGoOn }: { own: RowProps<Progres
         </>
       }
       from={item.mission_id && to !== `/missions/${item.mission_id}` && <span className="hm-sub"><Link className="hm-to hm-soft" href={`/missions/${item.mission_id}`}>{t`事项详情`}</Link></span>}>
-      {stuck && <><b>{t`没有新进展 · 请决定再等多久或直接干预`}</b><WaitContext wait={stuck} compact /></>}
+      {stuck && <><b>{whyAsked(stuck)}</b><WaitContext wait={stuck} compact /></>}
       <Holds item={item} />
       <Uncommitted files={item.files} />
       {lost && (

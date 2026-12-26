@@ -216,10 +216,13 @@ type ownerRequestArgs struct {
 	Commit      string           `json:"commit"`
 	Branch      string           `json:"branch"`
 	Mission     domain.MissionID `json:"mission_id"`
+	Thread      domain.ThreadID  `json:"thread_id"`
+	Confirmed   bool             `json:"confirmed"`
 	Generation  string           `json:"generation"`
 	Released    bool             `json:"released"`
 	Then        string           `json:"then"`
 	AnswerOnly  bool             `json:"answer_only"`
+	InCopy      bool             `json:"in_copy"`
 	Times       int              `json:"times"`
 	Everything  bool             `json:"everything"`
 
@@ -240,6 +243,7 @@ type ownerCall struct {
 	q    ownerRequestArgs
 	nth  int                   // which time this is of something repeated
 	tier domain.PermissionMode // what a turn may do that is put off again, if not as much as this one
+	goOn string                // nothing had to be registered, and what the model does instead
 }
 
 var errNotOwner = say.Errorf("只有本人当面说的话才能让 Alex 做这件事。这一轮不是由本人的话开启的，请如实说明没有执行。")
@@ -309,6 +313,12 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 			return nil, errors.Join(err, e)
 		}
 		return nil, err
+	}
+	if c.goOn != "" { // so the same sentence can still have something registered
+		if err = h.store.ReleaseOwnerRequest(ctx, c.turn.Message, claim); err == nil {
+			err = tellOwner(ctx, h, sess, th, done)
+		}
+		return ownerRequestResult{OwnerRequest: done, Note: c.goOn}, err
 	}
 	if err = h.store.FinishOwnerRequest(ctx, c.turn.Message, claim, done); err != nil {
 		return nil, err
@@ -658,8 +668,9 @@ func (c *ownerCall) moment() (time.Time, error) {
 	return now.Add(time.Duration(c.q.Seconds) * time.Second), nil
 }
 
-func (c *ownerCall) condition(p store.HostedProject, hosted bool) (waitRequest, error) {
-	q := waitRequest{Instruction: strings.TrimSpace(c.q.Then), AnswerOnly: c.q.AnswerOnly, Thread: c.th.ID, Permission: cmp.Or(c.tier, c.sess.PermissionMode), Proved: c.turn.Proved}
+func (c *ownerCall) condition(ctx context.Context, p store.HostedProject, hosted bool) (waitRequest, error) {
+	q := waitRequest{Instruction: strings.TrimSpace(c.q.Then), AnswerOnly: c.q.AnswerOnly, Thread: c.th.ID, Permission: cmp.Or(c.tier, c.sess.PermissionMode), Proved: c.turn.Proved,
+		InCopy: c.q.InCopy || choseCopy(ctx, c.h, c.th.ID), Entry: c.turn.Entry}
 	if q.Instruction == "" {
 		return q, say.Errorf("请用 then 写明条件满足后要做的事，要能单独看懂")
 	}
@@ -685,12 +696,40 @@ func (c *ownerCall) condition(p store.HostedProject, hosted bool) (waitRequest, 
 		}
 	case "ci":
 		q.Kind, q.Check = "check", cmp.Or(p.CIProbe, "ci")
-	case "mission":
-		if q.Kind, q.Mission, q.Released = "mission", c.q.Mission, c.q.Released; q.Mission == "" {
-			return q, say.Errorf("请用 mission_id 写明等哪个事项，编号可以用 alex_mission_status 查")
+	case "mission", "conversation":
+		q.Kind, q.Mission, q.Early, q.Released = "mission", c.q.Mission, !c.q.Confirmed, c.q.Released
+		if c.q.Thread != "" && (q.Mission == "" || c.q.Until == "conversation") {
+			th, err := c.h.store.GetThread(ctx, c.q.Thread)
+			if err != nil {
+				return q, errNoWork
+			}
+			goal, err := openGoal(ctx, c.h, th.MissionID)
+			if err != nil {
+				return q, err
+			}
+			if q.Mission = goal.ID; q.Early && !q.Released {
+				q.Kind, q.After, q.Mission, q.Early = waitThread, th.ID, "", false
+			} else if goal.ID == "" {
+				w, err := workOf(ctx, c.h, waitRequest{Kind: waitThread, After: th.ID})
+				switch {
+				case err != nil:
+					return q, err
+				case w.his: // that goal is closed, and nothing was said there since
+					q.Mission = th.MissionID
+				case c.q.Confirmed:
+					return q, nothingToConfirm(w.title)
+				default:
+					return q, say.Errorf("没有登记：《%s》没有定目标，看不出部署了没有。等部署好以后在这条对话里说一声，就开始", w.title)
+				}
+			}
+		} else if q.Mission == "" {
+			return q, say.Errorf("请用 mission_id 或 thread_id 写明等哪一件，编号可以用 alex_mission_status 或 alex_thread_list 查")
+		}
+		if c.q.Confirmed {
+			return q, isHisToConfirm(ctx, c.h, q.Mission)
 		}
 	default:
-		return q, say.Errorf("until 只能是 time、commit、ci 或 mission")
+		return q, say.Errorf("until 只能是 time、commit、ci、mission 或 conversation")
 	}
 	if !hosted && (q.Kind == "git" || q.Kind == "check") {
 		return q, say.Errorf("这条对话没有关联能检查提交和 CI 的项目，登记不了这种等待。可以改等一段时间")
@@ -700,7 +739,7 @@ func (c *ownerCall) condition(p store.HostedProject, hosted bool) (waitRequest, 
 
 // oneWait is for the model. A mission waits for one thing, and so does the
 // conversation it has.
-var oneWait = say.Later("一条对话一次只能等一件。原来那件照常，不要为了这件去取消它，也不要跟本人说这件已经登记好。这件要是到某个时刻才做或者才提醒，改用 schedule 定，它不占这条对话；要等的是提交、CI 或别的事项，就如实告诉他这件没登记上，两件都要的话，请他在新对话里再说这一件（飞书里发 /new 加上要说的话）。他要是其实想改原来那件的时间，用 extend_wait。")
+var oneWait = say.Later("一条对话一次只能等一件。原来那件照常，不要为了这件去取消它，也不要跟本人说这件已经登记好。这件要是到某个时刻才做或者才提醒，改用 schedule 定，它不占这条对话；要等的是提交、CI、别的事项或对话，就如实告诉他这件没登记上，两件都要的话，请他在新对话里再说这一件（飞书里发 /new 加上要说的话）。他要是其实想改原来那件的时间，用 extend_wait。")
 
 func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 	var none store.OwnerRequest
@@ -716,9 +755,12 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 	if err != nil {
 		return none, err
 	}
-	q, err := c.condition(project, hosted)
+	q, err := c.condition(ctx, project, hosted)
 	if err != nil {
 		return none, err
+	}
+	if done, now, err := c.beginsNow(ctx, q); now || err != nil {
+		return done, err
 	}
 	made := ""
 	if c.th.MissionID == "" {
@@ -779,6 +821,8 @@ func (c *ownerCall) waiting(ctx context.Context, receipt string, q waitRequest) 
 	then := say.T("到时接着做：")
 	if q.AnswerOnly {
 		then = say.T("到时只查看和回答，不改文件：")
+	} else if q.InCopy && q.forWork() {
+		receipt += "\n\n" + say.T("改动会留在副本里，等你看过再放回你的目录。")
 	}
 	return store.OwnerRequest{Mission: c.th.MissionID, Wait: control.WaitID,
 		Receipt: say.T("%s\n\n%s%s\n\n调整或取消在%s。", receipt, then, inFull(q.Instruction), missionLink(c.th.MissionID))}, nil
@@ -823,9 +867,19 @@ func (c *ownerCall) extendWait(ctx context.Context) (store.OwnerRequest, error) 
 	if control.WaitID != "" && c.q.At == "" && q.Kind == "time" && q.At.After(c.h.now()) {
 		return none, say.Errorf("还没改。它定在 %s。用 at 写明改到什么时刻：他说往后推多久，从这个时刻算起；他说从现在起多久，从现在 %s 算起", q.At.Local().Format(time.RFC3339), c.h.now().Local().Format(time.RFC3339))
 	}
-	until, err := c.moment()
-	if err != nil {
-		return none, err
+	var until time.Time
+	if !q.early() || c.q.At != "" || c.q.Seconds != 0 { // other work is waited for until it is done
+		if until, err = c.moment(); err != nil {
+			return none, err
+		}
+	}
+	if control.WaitID != "" && until.IsZero() { // it begins by itself
+		return c.waiting(ctx, say.T("还在等：%s。", tr.Name), q)
+	}
+	if control.WaitID == "" {
+		if done, now, err := c.beginsNow(ctx, q); now || err != nil {
+			return done, err
+		}
 	}
 	if control.WaitID != "" && q.Kind != "time" {
 		control.AskAt, control.Asked = until, false

@@ -20,6 +20,7 @@ type lastTurn struct {
 	ask     string // the message that made it
 	thread  domain.ThreadID
 	mission domain.MissionID
+	turn    string // instructions.id
 	settled bool   // the mission it was for has been closed since
 	status  string // of the conversation
 	title   string
@@ -52,7 +53,7 @@ SELECT m.id, t.id, t.mission_id, COALESCE(g.updated_at, ''), t.status, t.title, 
     WHERE b.session_id=i.session_id AND json_extract(b.item, '$.input_message_id')=m.id), ''),
   CASE WHEN t.status IN ('failed', 'paused_quota') THEN COALESCE((SELECT e.content FROM messages e
     WHERE e.thread_id=t.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid DESC LIMIT 1), '') ELSE '' END,
-  EXISTS(SELECT 1 FROM system_state s WHERE s.key='`+seenKey+`'||m.id)
+  EXISTS(SELECT 1 FROM system_state s WHERE s.key='`+seenKey+`'||m.id), i.id
 FROM threads t
 JOIN chats home ON home.id=t.chat_id AND home.trust_domain NOT LIKE 'ext:%'
 JOIN instructions i ON i.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id)
@@ -69,7 +70,7 @@ ORDER BY rtrim(i.updated_at, 'Z')`, args...)
 	for rows.Next() {
 		var c lastTurn
 		var began, ended, closed string
-		if err := rows.Scan(&c.ask, &c.thread, &c.mission, &closed, &c.status, &c.title, &c.node, &ended, &c.job, &c.jobID, &c.kind, &c.trial, &c.deleted, &c.run, &c.row, &began, &c.failure, &c.seen); err != nil {
+		if err := rows.Scan(&c.ask, &c.thread, &c.mission, &closed, &c.status, &c.title, &c.node, &ended, &c.job, &c.jobID, &c.kind, &c.trial, &c.deleted, &c.run, &c.row, &began, &c.failure, &c.seen, &c.turn); err != nil {
 			return nil, err
 		}
 		c.title = cleanThreadTitle(c.title)

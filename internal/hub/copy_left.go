@@ -33,6 +33,16 @@ func (l leftCopy) keep(ctx context.Context, h *Hub, tid domain.ThreadID) {
 	h.bus.Publish("mission.updated", map[string]any{"thread_id": tid})
 }
 
+// leftInCopy is what is on record of a conversation, unless the copy it is about is gone.
+func leftInCopy(ctx context.Context, h *Hub, tid domain.ThreadID) (left leftCopy, there bool) {
+	raw, err := h.store.GetSystemState(ctx, leftCopies+string(tid))
+	if err != nil || json.Unmarshal([]byte(raw), &left) != nil {
+		return leftCopy{}, false
+	}
+	sess, err := h.store.GetSession(ctx, left.Session)
+	return left, err == nil && sess.WorktreePath != ""
+}
+
 func notInHisDirectory(in node.WorktreeDiff) (names []string) {
 	if !in.Isolated {
 		return nil

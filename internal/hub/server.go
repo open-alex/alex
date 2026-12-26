@@ -668,6 +668,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 		defer dropUnsaid(ctx, h, th.ID, &failed)
 	}
+	if req.WriteIntent && req.missionItemID == "" {
+		if err := h.store.SetSystemState(ctx, choseCopies+string(th.ID), "1"); err != nil {
+			return SendResult{}, err
+		}
+	}
 
 	if req.feishuRoute != nil && th.ChatID != chat.ID && !pageConversation(ctx, h, req, th) {
 		return SendResult{}, fmt.Errorf("feishu thread outside chat")
@@ -986,6 +991,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		EarlierSession: earlierHere(ctx, h, sess),
 		Follows:        place.from,
 		Copy:           place.dir,
+		CopyGoesBack:   goesBack(ctx, h, th.ID),
 		PrefixBlock:    snap.SystemText,
 		LedgerBlock:    deltaBlock,
 		UserPrompt:     req.modelPrompt,

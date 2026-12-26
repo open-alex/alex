@@ -67,6 +67,10 @@ func everyRequest(h *Hub, t *testing.T) []map[string]any {
 	if err != nil || len(missions) == 0 {
 		t.Fatal(missions, err)
 	}
+	var talk domain.ThreadID
+	if err := h.store.Reader().QueryRowContext(t.Context(), `SELECT id FROM threads ORDER BY rowid LIMIT 1`).Scan(&talk); err != nil {
+		t.Fatal(err)
+	}
 	return []map[string]any{
 		{"action": "goal", "goal": "把登录页交付上线"},
 		{"action": "later", "goal": "month 加 --json"},
@@ -75,6 +79,7 @@ func everyRequest(h *Hub, t *testing.T) []map[string]any {
 		{"action": "recheck"},
 		{"action": "wait", "until": "time", "seconds": 120, "then": "继续整理日志"},
 		{"action": "wait", "until": "mission", "mission_id": missions[0].ID, "then": "继续整理日志"},
+		{"action": "wait", "until": "conversation", "thread_id": talk, "then": "继续整理日志"},
 		{"action": "extend_wait", "seconds": 60},
 		{"action": "cancel_wait"},
 		{"action": "take_over"},

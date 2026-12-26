@@ -232,15 +232,18 @@ func TestASmallThingGoesByTheNameOfItsConversation(t *testing.T) {
 	turn := s.running()
 	s.edit("login.go", "2")
 	s.ends(turn, "done")
-	for range 100 {
-		if a, b := called(small); a == name && b == name {
-			break
+	comesToBe := func(id domain.ThreadID) {
+		t.Helper()
+		for range 100 {
+			if a, b := called(id); a == name && b == name {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if a, b := called(small); a != name || b != name {
+		a, b := called(id)
 		t.Errorf("对话叫「%s」，事项叫「%s」", a, b)
 	}
+	comesToBe(small)
 	s.checks("passed")
 	s.settle()
 	_, turn = s.says(small, "再把标题改短一点", nil)
@@ -256,6 +259,14 @@ func TestASmallThingGoesByTheNameOfItsConversation(t *testing.T) {
 	if len(asked) != 1 {
 		t.Errorf("问了 %d 次", len(asked))
 	}
+	// What is to begin once that is done has a goal, which is not what he said.
+	next := another(t, s.h, "等标题那件做完，再把图标换掉", nil)
+	s.settle()
+	turn = s.running()
+	s.says(small, "再加个阴影", nil)
+	asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "conversation", "thread_id": small, "then": "换掉登录页的图标"})
+	s.ends(turn, "done")
+	comesToBe(next.ThreadID)
 }
 
 // What comes out of a look back goes by its own name and has its own goal, however many

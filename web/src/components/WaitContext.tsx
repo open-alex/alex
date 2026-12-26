@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { Link } from "wouter";
 import { type WaitInfo } from "@/api/client";
 import { waitTime } from "@/lib/workStatus";
@@ -23,8 +24,10 @@ export function WaitContext({
 }) {
   const active = w.state === "waiting",
     met = w.state === "met";
-  const target = w.depends_on ? (
-    <Link className={linkClass} href={"/missions/" + w.depends_on}>
+  const work = w.kind === "thread" || w.kind === "mission";
+  const first = w.after_thread_id ? "/c/" + w.after_thread_id : w.depends_on ? "/missions/" + w.depends_on : "";
+  const target = first ? (
+    <Link className={linkClass} href={first}>
       {w.target}
     </Link>
   ) : (
@@ -61,7 +64,7 @@ export function WaitContext({
           {t`${waitTime(w.last_at)} · 已按新指令接手，原条件没有触发`}</div>
       )}
       <div>
-        {active ? t`正在等` : met ? t`已等到` : t`原条件`}　{target}
+        {active && work ? <Trans>在等{target}</Trans> : <>{active ? t`正在等` : met ? t`已等到` : t`原条件`}　{target}</>}
       </div>
       {w.action && (
         <div className="text-[var(--ink-2)]">
@@ -69,8 +72,9 @@ export function WaitContext({
         </div>
       )}
       {active && w.note && (
-        <div className="text-[var(--ink-2)]">{t`上次检查　${w.note}`}</div>
+        <div className="text-[var(--ink-2)]">{w.early ? w.note : t`上次检查　${w.note}`}</div>
       )}
+      {active && w.way && <div className="text-[var(--ink-2)]">{w.way}</div>}
       {active && w.next_at && !compact && (
         <div className="text-[12px] text-[var(--ink-3)]">
           {w.kind === "time"

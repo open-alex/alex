@@ -980,6 +980,14 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			scopes, inCopy = own.apart(ctx, scopes)
 		}
 		where = tellWhere(p, cwd, owners, since)
+		if own.WorktreePath != "" {
+			said, err := d.looksInCopy(ctx, p.SessionID, own)
+			if err != nil {
+				fail(err)
+				return
+			}
+			where += said
+		}
 	}
 	if where != "" {
 		p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n\n<alex_delta>\n" + where + "\n</alex_delta>")

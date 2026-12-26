@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 
@@ -20,6 +21,8 @@ type WaitInfo struct {
 	Mission   domain.MissionID `json:"mission_id"`
 	Thread    domain.ThreadID  `json:"thread_id,omitempty"`
 	DependsOn domain.MissionID `json:"depends_on,omitempty"`
+	After     domain.ThreadID  `json:"after_thread_id,omitempty"` // a conversation that has to be done first
+	Broke     bool             `json:"broke,omitempty"`           // what it waits for will not be done unless he does something
 	Kind      string           `json:"kind"`
 	State     string           `json:"state"`
 	Title     string           `json:"title"`
@@ -32,6 +35,10 @@ type WaitInfo struct {
 	Last      *time.Time       `json:"last_at,omitempty"`
 	Next      *time.Time       `json:"next_at,omitempty"`
 	Note      string           `json:"note,omitempty"`
+	Way       string           `json:"way,omitempty"`   // how that gets done after all
+	Early     bool             `json:"early,omitempty"` // it begins once other work is done, without his word on that
+	work      bool             // it waits for other work
+	goesOn    bool             // and that is under way
 }
 
 var projectSetupGoal = say.Later("确定项目目标和验收标准")
@@ -130,7 +137,7 @@ func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls 
 		}
 		m := find(tr.MissionID)
 		control := controls[tr.MissionID]
-		x := WaitInfo{ID: tr.ID, Mission: tr.MissionID, Project: names[tr.MissionID], Kind: q.Kind, Thread: q.Thread, Count: tr.RunCount, Last: tr.LastRunAt}
+		x := WaitInfo{ID: tr.ID, Mission: tr.MissionID, Project: names[tr.MissionID], Kind: q.Kind, Thread: q.Thread, Count: tr.RunCount, Last: tr.LastRunAt, work: q.forWork(), Early: q.early()}
 		x.Title, x.Action = waitAction(m, tr, q)
 		if n := q.count(); n != "" {
 			x.Action += " · " + n
@@ -146,7 +153,10 @@ func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls 
 		case tr.Enabled && control.WaitID == tr.ID && control.Revision == m.CurrentRevisionNo && m.Status == domain.MissionActive:
 			x.State = "waiting"
 			x.Note = plainLabel(tr.LastError, 140)
-			if !tr.NextRunAt.IsZero() {
+			if x.Early {
+				first := h.checkCondition(ctx, tr.MissionID, control, q)
+				x.Note, x.Broke, x.goesOn, x.Way = plainLabel(first.note, 140), first.ask, first.goesOn, first.way
+			} else if !tr.NextRunAt.IsZero() {
 				next := tr.NextRunAt
 				x.Next = &next
 			}
@@ -171,13 +181,13 @@ func sayWhatHolds(p *Progress, missions []domain.Mission) {
 	lanes := [][]ProgressItem{p.Owner, p.Interrupted, p.Doing, p.Waiting, p.Idle}
 	for i := range p.Conditions {
 		w := &p.Conditions[i]
-		if w.State != "waiting" || w.DependsOn == "" {
+		if w.State != "waiting" || w.DependsOn == "" && w.After == "" {
 			continue
 		}
 		var note string
 		for n, lane := range lanes {
 			for j := range lane {
-				if it := &lane[j]; it.Mission == w.DependsOn {
+				if it := &lane[j]; it.WaitID != w.ID && (w.DependsOn != "" && it.Mission == w.DependsOn || w.After != "" && it.Thread == w.After) {
 					it.Holds = append(it.Holds, w.Title)
 					if n < 2 || it.Phase == "idle" {
 						note = whyStuck(*it, names[it.Mission])
@@ -185,7 +195,7 @@ func sayWhatHolds(p *Progress, missions []domain.Mission) {
 				}
 			}
 		}
-		if note == "" {
+		if note == "" || w.Early { // which says so already
 			continue
 		}
 		w.Note = note
@@ -215,9 +225,19 @@ func whyStuck(it ProgressItem, name string) string {
 
 func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prompt string, find func(domain.MissionID) domain.Mission) {
 	switch q.Kind {
+	case waitThread:
+		name := say.T("没有名字的那条")
+		if th, err := h.store.GetThread(ctx, q.After); err == nil {
+			name, x.After = cmp.Or(plainLabel(cleanThreadTitle(th.Title), 60), name), th.ID
+		}
+		if q.After != "" {
+			x.Title = strings.ReplaceAll(x.Title, string(q.After), name)
+			x.Action = strings.ReplaceAll(x.Action, string(q.After), name)
+		}
+		x.Target = q.target(name)
 	case "mission":
 		dep := find(q.Mission)
-		target := plainLabel(dep.Title, 85)
+		target := plainLabel(dep.Title, 60)
 		if target == "" {
 			target = say.T("前置事项")
 		} else {
@@ -228,10 +248,7 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 			x.Title = strings.ReplaceAll(x.Title, string(q.Mission), target)
 			x.Action = strings.ReplaceAll(x.Action, string(q.Mission), target)
 		}
-		x.Target = say.T("「%s」完成", target)
-		if q.Released {
-			x.Target = say.T("「%s」发布并通过健康检查", target)
-		}
+		x.Target = q.target(target)
 	case "git":
 		x.Commit = q.Commit
 		x.Branch = branchLabel(q.Branch)

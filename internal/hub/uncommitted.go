@@ -63,20 +63,23 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 
 // noteBack puts on record what the owner has just had put back out of a copy. It lies
 // in his checkout now as if a turn had made it there, but he may want to look at it
-// first, or take it back.
-func noteBack(ctx context.Context, h *Hub, sess domain.Session, commit domain.MessageID) {
+// first, or take it back. Not so with what is his directory's own, see bringBack.
+func noteBack(ctx context.Context, h *Hub, sess domain.Session, w backWord) {
 	th, goal, project, ok := hostedFor(ctx, h, sess, append([]string{sess.CWD}, sess.ScopeRoots...))
 	if !ok {
 		return
 	}
 	defer looksAt(h, sess.NodeID, project.Repository)()
 	r, heard := whatLies(ctx, h, th, sess.NodeID, goal, project, sess.ID)
-	command := domain.NewID("cmd")
+	command, outcome := domain.NewID("cmd"), "put back"
+	if w.Own {
+		outcome = "brought back"
+	}
 	_ = insist(func() error {
 		if !heard {
 			return noteUnseen(ctx, h, th, sess, goal, nil)
 		}
-		return noteReport(ctx, h, th, sess, goal, project, r, command, "put back", "", commit, false)
+		return noteReport(ctx, h, th, sess, goal, project, r, command, outcome, "", w.Commit, false)
 	})
 }
 
@@ -254,6 +257,9 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		changedIn(ctx, h, u, sess)
 		u.Title = title
 		saidFirst(ctx, h, u, command, outcome, sess)
+		if outcome == "brought back" {
+			outcome = "done" // as if it had been made there
+		}
 		if u.Hold != store.HoldAsk { // that has not been answered
 			u.Hold, u.Why = "", ""
 		}
@@ -323,7 +329,7 @@ func saidFirst(ctx context.Context, h *Hub, u *store.Uncommitted, command, outco
 			u.Past[sess.ThreadID] = before
 		}
 	}
-	if outcome == "put back" { // it was made in one of the turns before that
+	if outcome == "put back" || outcome == "brought back" { // it was made in one of the turns before that
 		since := map[domain.ThreadID]domain.MessageID{sess.ThreadID: u.Past[sess.ThreadID]}
 		if words, err := h.store.OwnersWords(ctx, theOwner, since); err == nil && len(words) > 0 {
 			turn = words[0].ID

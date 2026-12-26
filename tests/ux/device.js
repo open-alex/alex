@@ -1,11 +1,14 @@
 // Speaks the device protocol, so that a test decides what the device says and
 // when it is gone. It answers requests through answers[method](params).
+const kept = new Map(); // 每台设备报过的，和真的一样存着，重新连上时把 Alex 还没收到的再报一遍
+
 export async function connect(hub, name, token, { answers = {}, seq = 0, ...program } = {}) {
   const socket = new WebSocket(hub.replace("http", "ws") + "/ws/node", {
     headers: { Authorization: "Bearer " + token, "X-Alex-Node-Name": name },
   });
   const send = (message) => socket.send(JSON.stringify({ jsonrpc: "2.0", ...message }));
-  const waiting = [], turns = [];
+  const waiting = [], turns = [], events = (kept.get(token) ?? []).filter((it) => it.seq <= seq);
+  kept.set(token, events);
   const beat = setInterval(() => socket.readyState === 1 && send({ id: "beat", method: "node.heartbeat", params: { active_session_ids: program.active_session_ids ?? [] } }), 10_000);
   socket.onclose = () => clearInterval(beat);
   await new Promise((resolve, reject) => {
@@ -18,7 +21,10 @@ export async function connect(hub, name, token, { answers = {}, seq = 0, ...prog
       });
     socket.onmessage = async ({ data }) => {
       const message = JSON.parse(data);
-      if (message.id === "reg") return resolve();
+      if (message.id === "reg") {
+        for (const params of events) if (params.seq > message.result?.last_hub_acked_seq) send({ method: "node.event", params });
+        return resolve();
+      }
       if (message.method === "hub.dispatch_command") return (waiting.shift() ?? ((p) => turns.push(p)))(message.params);
       if (!message.method || !message.id) return;
       const answer = await answers[message.method]?.(message.params); // which may take its time
@@ -27,8 +33,10 @@ export async function connect(hub, name, token, { answers = {}, seq = 0, ...prog
   });
   return {
     turn: () => (turns.length ? Promise.resolve(turns.shift()) : new Promise((resolve) => waiting.push(resolve))),
-    report: (turn, event_type, payload) =>
-      send({ method: "node.event", params: { seq: ++seq, session_id: turn.session_id, event_type, payload: { command_id: turn.command_id, ...payload } } }),
+    report: (turn, event_type, payload) => {
+      events.push({ seq: ++seq, session_id: turn.session_id, event_type, payload: { command_id: turn.command_id, ...payload } });
+      send({ method: "node.event", params: events.at(-1) });
+    },
     tell: (method, params) => send({ method, params }),
     seq: () => seq,
     leave: () => socket.close(),

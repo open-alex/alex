@@ -4,6 +4,7 @@ import { OwnerAsk } from "@/components/OwnerAsk";
 import { linkClass, OwnerList, OwnerReceipt, ProgressCard } from "@/components/OwnerList";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
+import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useOwnerRows } from "@/lib/useOwnerRows";
 import {
   missionDisplay,
@@ -289,15 +290,16 @@ export function MissionWait({
   const [instruction, setInstruction] = useState("");
   const [receipt, setReceipt] = useState("");
   const refresh = useRefreshWork();
+  const first = kind === "mission" || kind === "confirmed"; // another mission is done, or he has said so
   const list = useQuery({
     queryKey: ["missions"],
     queryFn: api.missions,
-    enabled: open && kind === "mission",
+    enabled: open && first,
   });
   const wait = useMutation({
     mutationFn: () =>
       api.controlMission(id, "wait", {
-        kind,
+        kind: first ? "mission" : kind,
         instruction: instruction.trim(),
         thread_id: thread,
         ...(kind === "time"
@@ -305,8 +307,8 @@ export function MissionWait({
               at: new Date(at).toISOString(),
               deadline: new Date(at).toISOString(),
             }
-          : kind === "mission"
-            ? { mission_id: target }
+          : first
+            ? { mission_id: target, early: kind === "mission" }
             : kind === "git"
               ? {
                   commit: commit.trim(),
@@ -325,7 +327,7 @@ export function MissionWait({
   const valid =
     kind === "time"
       ? new Date(at).getTime() > Date.now()
-      : kind === "mission"
+      : first
         ? !!target
         : kind === "check"
           ? !!check.trim()
@@ -351,7 +353,7 @@ export function MissionWait({
       >{t`查看进度`}<MoveUpRight size={13} />
       </Link>
       {current ? (
-        <span className={small}>{t`${waitTime(current.ask_at)} 仍无进展就问你`}</span>
+        current.ask_at && <span className={small}>{t`${waitTime(current.ask_at)} 仍无进展就问你`}</span>
       ) : question ? (
         <Link className={linkClass} href="/progress?show=owner">{t`有一项需要你决定`}</Link>
       ) : (
@@ -366,12 +368,12 @@ export function MissionWait({
         )
       )}
       {receipt && current && (
-        <p
+        <div
           className="w-full rounded-lg bg-[var(--working-soft)] p-2.5 text-[13px]"
           role="status"
         >
-          {receipt}
-        </p>
+          <MarkdownMessage evidence content={receipt} />
+        </div>
       )}
       <Dialog
         open={open}
@@ -396,7 +398,8 @@ export function MissionWait({
             onChange={setKind}
             options={[
               { value: "time", label: t`到指定时间` },
-              { value: "mission", label: t`另一个事项完成` },
+              { value: "mission", label: t`另一个事项做完` },
+              { value: "confirmed", label: t`我确认另一个事项做完` },
               { value: "git", label: t`提交进入指定分支` },
               { value: "check", label: t`项目检查通过` },
             ]}
@@ -409,7 +412,7 @@ export function MissionWait({
               onChange={(e) => setAt(e.target.value)}
             />
           )}
-          {kind === "mission" && (
+          {first && (
             <Select
               label={t`前置事项`}
               options={(list.data ?? [])

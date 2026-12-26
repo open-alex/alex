@@ -61,7 +61,7 @@ func copiesOf(ctx context.Context, h *Hub, tid domain.ThreadID) []copyView {
 // putBack brings what a conversation did in its copy to the owner's directory.
 // The files are the device's; only one that is not there leaves it to the Hub,
 // if they are on the same disk. Then they wait for him, unless he wants them committed.
-func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUndoRequest, commit domain.MessageID) (res node.WorktreeMergeResult, said domain.MessageID, err error) {
+func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUndoRequest, w backWord) (res node.WorktreeMergeResult, said domain.MessageID, err error) {
 	ctx = context.WithoutCancel(ctx) // the device goes on, even if nobody waits for the answer
 	err = askChanges(ctx, h, sess, protocol.MethodPutBack, q, &res)
 	rec, here := h.within(ctx, sess, err)
@@ -72,16 +72,16 @@ func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUn
 	case err != nil:
 		return res, "", h.sayCopy(ctx, sess, err, say.Later("没能确认放回去了（%w），请先看看文件"))
 	case res.Cleaned:
-		err = h.store.ForgetWorktree(ctx, sess)
+		err = forgetCopy(ctx, h, sess)
 	}
 	if res.Cleaned || len(res.Files) > 0 {
 		said = sayFiles(ctx, h, sess, cameBack(res))
 	}
 	if len(res.Left) > 0 { // that is half of what he wants committed
-		commit = ""
+		w.Commit, w.Own = "", false
 	}
 	if len(res.Files) > 0 && !here {
-		noteBack(ctx, h, sess, commit)
+		noteBack(ctx, h, sess, w)
 	}
 	if err == nil && !res.Cleaned {
 		noteCopies(ctx, h, sess.ThreadID, "", false)
@@ -104,7 +104,7 @@ func dropCopy(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnU
 		said = say.T("副本丢掉了，里面没放回去的改动也一起没了")
 	}
 	sayFiles(ctx, h, sess, said)
-	return h.store.ForgetWorktree(ctx, sess)
+	return forgetCopy(ctx, h, sess)
 }
 
 // sayFiles leaves a line in the conversation about what became of its files. The

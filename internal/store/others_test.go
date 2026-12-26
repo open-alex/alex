@@ -143,6 +143,8 @@ func TestWhetherAChangeComesAfterAnother(t *testing.T) {
 		"问的是别的缘故":        {staged, []*Uncommitted{first("")}, false},
 		"没有什么要问":         {left("a=1", "a=2"), []*Uncommitted{first("")}, false},
 		"那边也在等，等的那条正在检查": {left("a=2", "a=3").asks("a"), []*Uncommitted{after(second()), first("")}, true},
+		"那边也在等，等的那条刚提交":  {left("a=2", "a=3").asks("a"), []*Uncommitted{after(second())}, true},
+		"那边等的那条刚提交，它自己":  {after(second()), []*Uncommitted{left("a=2", "a=3").asks("a")}, false},
 		"那边也在等，等的那条停着":   {left("a=2", "a=3").asks("a"), []*Uncommitted{after(second()), first(HoldStopped)}, false},
 		"那边也在等，可是被他停下了":  {left("a=2", "a=3").asks("a"), []*Uncommitted{stopped, first("")}, false},
 		"两个文件都在等同一条":     {left("a=2 b=2", "a=3 b=3").asks("a b"), []*Uncommitted{after(left("a=1", "a=2 b=2").asks("a")), first("")}, true},

@@ -382,8 +382,8 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 		if w.ID == "" || w.MissionID != mid || w.Kind != "condition" || w.Prompt == "" {
 			return c, say.Errorf("等待条件不完整")
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO triggers(id,agent_id,mission_id,name,kind,schedule_expr,prompt,target_node,enabled,next_run_at)
-  VALUES(?,?,?,?,'condition',?,?,?,1,?)`, w.ID, w.AgentID, mid, w.Name, w.ScheduleExpr, w.Prompt, w.TargetNode, w.NextRunAt.UTC().Format(time.RFC3339Nano))
+		_, err = tx.ExecContext(ctx, `INSERT INTO triggers(id,agent_id,mission_id,name,kind,schedule_expr,prompt,target_node,enabled,next_run_at,last_error)
+  VALUES(?,?,?,?,'condition',?,?,?,1,?,?)`, w.ID, w.AgentID, mid, w.Name, w.ScheduleExpr, w.Prompt, w.TargetNode, w.NextRunAt.UTC().Format(time.RFC3339Nano), w.LastError)
 		if err != nil {
 			return c, err
 		}

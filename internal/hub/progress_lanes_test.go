@@ -550,7 +550,7 @@ func TestWorkShowsItsStartAndStep(t *testing.T) {
 	}
 }
 
-// When something waits for a task that waits for the owner, both say so. A
+// When he wants to confirm a task before the next one begins, both say so. A
 // reply nobody checked is enough of an end for a task by itself, but not when
 // the next one starts from it.
 func TestWaitSaysWhoHoldsItUp(t *testing.T) {
@@ -582,7 +582,7 @@ func TestWaitSaysWhoHoldsItUp(t *testing.T) {
 			cmd, first := say("接口你来做完", map[string]any{"action": "goal", "goal": "做完接口", "milestones": []string{"接口改完"}})
 			tc.ends(t, h, cmd, first)
 			h.tickControls(t.Context())
-			cmd, second := say("接口做完后部署", map[string]any{"action": "wait", "until": "mission", "mission_id": string(first), "then": "部署到演练站"})
+			cmd, second := say("接口做完后部署", map[string]any{"action": "wait", "until": "mission", "mission_id": string(first), "confirmed": true, "then": "部署到演练站"})
 			finishReply(t, h, cmd)
 			h.tickControls(t.Context())
 
@@ -625,7 +625,7 @@ func TestConfirmTakesAnInstructionToo(t *testing.T) {
 	h.tickControls(t.Context())
 	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "接口做完后部署"}, viaLocal)
 	next := nextDispatch(t, cmds)
-	asks(t, h, next, map[string]any{"action": "wait", "until": "mission", "mission_id": string(mid), "then": "部署到演练站"})
+	asks(t, h, next, map[string]any{"action": "wait", "until": "mission", "mission_id": string(mid), "confirmed": true, "then": "部署到演练站"})
 	finishReply(t, h, next)
 	_, it := placed(t, h, ofMission(mid))
 	if w := webCall(t, h, "POST", "/api/v1/missions/"+string(mid)+"/answer", map[string]any{"generation": it.Generation, "instruction": "再补上分页"}, nil); w.Code != http.StatusOK {

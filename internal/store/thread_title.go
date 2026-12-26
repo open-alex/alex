@@ -13,10 +13,12 @@ const (
 	titleTries = 3
 )
 
-// byItself holds for a conversation in no mission, or in one that Alex opened for a
-// change made there and that still goes by the same words. It is about threads.
+// byItself holds for a conversation in no mission, or in one that still goes by the same
+// words and that Alex opened, for a change made there or for something that is to wait.
+// What waits has a goal of its own words. One that he set is called by its goal. It is
+// about threads.
 const byItself = `(mission_id='' OR EXISTS(SELECT 1 FROM missions m JOIN mission_revisions r ON r.id=m.current_revision_id
-	WHERE m.id=threads.mission_id AND m.title=threads.title AND r.author_id='coordinator'))`
+	WHERE m.id=threads.mission_id AND m.title=threads.title AND (r.author_id='coordinator' OR instr(r.goal,rtrim(m.title,'.…'))<>1)))`
 
 // AskForTitle reports whether a conversation is worth one more question for its
 // title, and counts it. There are three, and none is asked twice after the same

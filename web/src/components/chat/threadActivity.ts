@@ -62,7 +62,7 @@ export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
   if (waiting)
     return status(
       "waiting",
-      wait?.state === "waiting" ? t`等${wait.target}` : waiting.detail,
+      wait?.state === "waiting" ? t`在等${wait.target}` : waiting.detail,
     );
   // 答完一句也算进度里的「刚完成」，但没有人说过它做完了。
   if (done && done.phase !== "replied")

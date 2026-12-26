@@ -18,6 +18,24 @@ import (
 // first one has worked in a copy, and its work has just been put back.
 func books(t *testing.T) (*copyRig, SendResult) {
 	t.Helper()
+	r := calcRig(t)
+	res, req := r.say("加一个 del 命令", map[string]any{"write_intent": true})
+	r.put(req.CWD, "calc.go", calc("del"))
+	r.put(req.CWD, "del_test.go", "package app\n\nimport \"testing\"\n\nfunc TestDel(t *testing.T) { del() }\n")
+	r.ends(res)
+	again, _ := r.say("用例也补一个", map[string]any{"thread_id": string(res.ThreadID)})
+	r.ends(again)
+	r.calls(res, http.MethodPost, "merge", nil, http.StatusOK, "放回去了 2 个文件")
+	all, err := r.h.store.OwnersWords(t.Context(), theOwner, map[domain.ThreadID]domain.MessageID{res.ThreadID: ""})
+	if u := r.record(res).Uncommitted; err != nil || len(all) != 2 || u == nil || u.Said != all[0].ID {
+		t.Fatalf("it is not known what it began with: %+v %+v %v", all, u, err)
+	}
+	return r, res
+}
+
+// calcRig has a project that Alex checks and commits in.
+func calcRig(t *testing.T) *copyRig {
+	t.Helper()
 	r := newCopyRigWith(t, "go-test")
 	r.put(r.repo, "go.mod", "module app\n\ngo 1.23\n")
 	r.put(r.repo, "calc.go", calc())
@@ -31,18 +49,7 @@ func books(t *testing.T) (*copyRig, SendResult) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, req := r.say("加一个 del 命令", map[string]any{"write_intent": true})
-	r.put(req.CWD, "calc.go", calc("del"))
-	r.put(req.CWD, "del_test.go", "package app\n\nimport \"testing\"\n\nfunc TestDel(t *testing.T) { del() }\n")
-	r.ends(res)
-	again, _ := r.say("用例也补一个", map[string]any{"thread_id": string(res.ThreadID)})
-	r.ends(again)
-	r.calls(res, http.MethodPost, "merge", nil, http.StatusOK, "放回去了 2 个文件")
-	all, err := r.h.store.OwnersWords(t.Context(), theOwner, map[domain.ThreadID]domain.MessageID{res.ThreadID: ""})
-	if u := r.record(res).Uncommitted; err != nil || len(all) != 2 || u == nil || u.Said != all[0].ID {
-		t.Fatalf("it is not known what it began with: %+v %+v %v", all, u, err)
-	}
-	return r, res
+	return r
 }
 
 // calc is that file with some more functions in it, one after another.
@@ -298,6 +305,27 @@ func TestAChangeComesAfterTheOneBeforeIt(t *testing.T) {
 		s.wants(second, "等你", "confirm", "没有推送（login.go）")
 		if got := s.at[domain.ComputeHash(s.control(first).Job.ID)[:40]]["login.go"]; got != "2" || s.inCommit("login.go") != "3" || len(s.left()) > 0 {
 			t.Fatalf("committed %q, then %q, left %v", got, s.inCommit("login.go"), s.left())
+		}
+	})
+	t.Run("那边刚提交，又开始了一条", func(t *testing.T) {
+		s, first, second, _ := begin(t)
+		s.checks("passed")
+		waitForCondition(t, 10*time.Second, func() bool {
+			s.h.pollProjectJob(t.Context(), first, s.control(first))
+			return s.inCommit("login.go") == "2" && !s.control(first).Uncommitted.Open()
+		}, "the first one to be committed")
+		ctid, third, turn := s.goal("登录按钮再加个图标，盯到做完", "按钮加图标")
+		s.edit("login.go", "4")
+		s.ends(turn, "done") // nobody could look at the second one while this was at work
+		s.settle()
+		for i, mid := range []domain.MissionID{first, second, third} {
+			s.wants(mid, "等你", "confirm", "没有推送（login.go）")
+			if got := s.at[domain.ComputeHash(s.control(mid).Job.ID)[:40]]["login.go"]; got != fmt.Sprint(i+2) {
+				t.Errorf("commit %d has %q", i+1, got)
+			}
+		}
+		if told := toldIn(t, s.h, ctid); slices.ContainsFunc(told, func(s string) bool { return strings.Contains(s, "回「检查并提交」") }) {
+			t.Errorf("he was asked for nothing: %q", told)
 		}
 	})
 	t.Run("那边没通过", func(t *testing.T) {

@@ -128,7 +128,7 @@ func TestOneHourQuestionAfterRestartAndExtension(t *testing.T) {
 	h, dep, mid, now := controlPair(t)
 	ctx := t.Context()
 	receipt, err := h.registerWait(ctx, mid, waitRequest{Kind: "mission", Mission: dep, Instruction: "验证新版本"})
-	if err != nil || !strings.Contains(receipt, "60 秒") || !strings.Contains(receipt, "不调用模型") {
+	if want := "在等你确认[《前置构建》](/missions/" + string(dep) + ")做完，你确认了就开始这一件。"; err != nil || receipt != want {
 		t.Fatalf("receipt=%q %v", receipt, err)
 	}
 	c, err := h.store.Control(ctx, mid)
