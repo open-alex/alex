@@ -1508,7 +1508,11 @@ func feishuExtractCommandFromObj(obj map[string]any) string {
 
 // cleanFeishuShellCommand strips outer shell wrappers like `/bin/zsh -lc '...'`.
 func cleanFeishuShellCommand(raw string) string {
-	s := bareCommand(strings.TrimSpace(raw)) // the rest is for one that was cut off
+	s := strings.TrimSpace(raw)
+	if bare := bareCommand(s); bare != s { // a shell inside it is his command's own
+		return bare
+	}
+	// The rest is for one that was cut off.
 	m := feishuShellWrapperRe.FindStringSubmatch(s)
 	if len(m) != 2 {
 		return s

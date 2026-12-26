@@ -23,11 +23,18 @@ func TestAStepSaysWhatWasRun(t *testing.T) {
 		`/bin/zsh -lc "echo $HOME"`:                                                 `/bin/zsh -lc "echo $HOME"`,
 		`/bin/zsh -lc 'cut off in the mid`:                                          `/bin/zsh -lc 'cut off in the mid`,
 		`/bin/zsh script.sh -lc`:                                                    `/bin/zsh script.sh -lc`,
+		`/bin/zsh -lc 'npm run dev' &`:                                              `/bin/zsh -lc 'npm run dev' &`,
+		`! /bin/zsh -lc 'grep -q x y'`:                                              `! /bin/zsh -lc 'grep -q x y'`,
 		`git commit -m 'run /bin/zsh -lc "x" here'`:                                 `git commit -m 'run /bin/zsh -lc "x" here'`,
 	} {
 		if got := bareCommand(raw); got != want {
 			t.Errorf("%s\n is %s\nnot %s", raw, got, want)
 		}
+	}
+	// A card shows all of what is to be approved, also where that begins with a shell of its own.
+	const all = `bash -lc 'npm run build' && git push --force`
+	if got := cleanFeishuShellCommand(`/bin/zsh -lc "` + all + `"`); got != all {
+		t.Errorf("the card says %s", got)
 	}
 }
 
