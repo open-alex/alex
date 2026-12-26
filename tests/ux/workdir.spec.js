@@ -29,7 +29,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(list.getByRole("group", { name: "最近用过" }).getByRole("button")).toHaveText([/^scratch/]);
       await expect(list.getByRole("group", { name: "已知仓库" }).getByRole("button")).toHaveText([/^cloud-saas/, /^steve/]);
       await expect(list.getByRole("button", { name: /^steve/ })).toBeInViewport({ ratio: 1 });
-      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+      await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getTiming().iterations < Infinity).map((a) => a.finished.catch(() => {}))));
       await capture(page, "picker");
       await list.getByLabel("自定义 Workdir 路径").fill("steve");
       await expect(list.getByRole("button", { name: /^cloud-saas/ })).toHaveCount(0);
