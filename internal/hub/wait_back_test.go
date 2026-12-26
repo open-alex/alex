@@ -80,7 +80,7 @@ func TestOneAfterAnotherNeedsNoWordOfHis(t *testing.T) {
 		r.put(req.CWD, next.name+".go", "package app\n\nfunc "+next.name+"() {}\n")
 		r.ends(next.SendResult)
 	}
-	r.comesTo(sum, "等你", "没有推送（sum.go）。等你确认是否做完。")
+	r.comesTo(sum, "刚完成", "没有推送（sum.go）")
 	if files := r.git("log --reverse --name-only --format= HEAD~3.."); files != "del.go\ntop.go\nsum.go" {
 		t.Errorf("committed %q", files)
 	}
@@ -176,7 +176,7 @@ func TestWhatWaitedInLineAndIsHisToSee(t *testing.T) {
 			t.Errorf("the executor hears %q", req.LedgerBlock)
 		}
 		r.ends(again)
-		r.comesTo(top, "等你", "没有推送（top.go）。等你确认是否做完。")
+		r.comesTo(top, "刚完成", "没有推送（top.go）")
 		if _, there := leftInCopy(t.Context(), r.h, top.ThreadID); there {
 			t.Error("it is said to be in a copy still")
 		}
@@ -236,7 +236,7 @@ func TestWhatHeSaidOfOneCopyIsNotOfTheNext(t *testing.T) {
 			r.untilItWaits(top, "top.go")
 			r.calls(top, http.MethodPost, "merge", nil, 200, "")
 			r.orders(top, "检查并提交")
-			r.comesTo(top, "等你", "没有推送（top.go）。等你确认是否做完。")
+			r.comesTo(top, "刚完成", "没有推送（top.go）")
 
 			const then = "等 lib 那条做完，再加 sum 命令"
 			lib, _ := r.say("看看 lib 怎么写", map[string]any{"write_intent": true}) // not in his directory
@@ -256,7 +256,7 @@ func TestWhatHeSaidOfOneCopyIsNotOfTheNext(t *testing.T) {
 			}
 			r.put(req.CWD, "sum.go", "package app\n\nfunc sum() {}\n")
 			r.ends(more)
-			r.comesTo(more, "等你", "没有推送（sum.go）。等你确认是否做完。")
+			r.comesTo(more, "刚完成", "没有推送（sum.go）")
 			if !r.holds(r.repo, "sum.go") || len(r.copies(more)) != 0 {
 				t.Error("it is in a copy still")
 			}
