@@ -752,7 +752,6 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	var deliveryErr error
 	anew := true
 	if sess != nil {
-		snap.Buttons = got.buttons
 		cardBytes := 0
 		if tmpCard := BuildFeishuTurnCard(snap, opts); tmpCard != nil {
 			cardBytes, _ = FeishuCardMetrics(tmpCard)
@@ -761,7 +760,6 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		if oversized && finalText != "" {
 			// TurnCard keeps concise lead + collapsed trace, remaining body relays via ReplyCards.
 			leadSnap := snap
-			leadSnap.Buttons = nil
 			leadSnap.Markdown, _ = truncateFeishuMarkdown(finalText, 900, say.T("…（完整内容见下方接力卡片）"))
 			deliveryErr = sess.Update(bgCtx, leadSnap, opts)
 			relayTarget := target
@@ -774,7 +772,6 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 				WebURL:     snap.WebURL,
 				ChatType:   target.ChatType,
 				Visibility: target.Visibility,
-				Buttons:    got.buttons,
 				Whole:      got.whole,
 			}, links)
 			if _, rErr := t.client.SendReplyCards(bgCtx, relayTarget, cards, "relay:"+t.seed); rErr != nil && deliveryErr == nil {
@@ -805,13 +802,13 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			WebURL:       replyWebURL,
 			ChatType:     target.ChatType,
 			Visibility:   target.Visibility,
-			Buttons:      got.buttons,
 			Whole:        got.whole,
 		}, links)
 		_, deliveryErr = t.client.SendReplyCards(bgCtx, target, cards, "final:"+t.seed)
 	}
 
 	if deliveryErr == nil {
+		got.follow(bgCtx, m.hub)
 		reaction, status := FeishuReactionDone, "sent"
 		switch snap.State {
 		case FeishuTurnStateFailed:

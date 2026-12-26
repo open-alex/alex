@@ -30,7 +30,9 @@ type OutboxPayload struct {
 	Card  string            `json:"card,omitempty"`  // the message with what Alex says about it by itself: a question, or how a stop goes
 	Stops []feishuStop      `json:"stops,omitempty"` // what it stopped
 	Shown feishuShown       `json:"shown,omitzero"`
-	Woke  domain.MessageID  `json:"woke,omitempty"` // what began the turn these words come from, if he was not waiting for them
+	Woke  domain.MessageID  `json:"woke,omitempty"`  // what began the turn these words come from, if he was not waiting for them
+	Files []string          `json:"files,omitempty"` // to send instead of words, and below which answer
+	Below domain.OutboxID   `json:"below,omitempty"`
 
 	Parts    map[string]string `json:"parts,omitempty"`    // the files that came in other messages, and in which
 	Recalled string            `json:"recalled,omitempty"` // the message whose author took it back, and is asked whether to stop its work
@@ -60,6 +62,7 @@ type OutboxWorker struct {
 	botFn    func(context.Context, string) FeishuClient
 	settle   func(context.Context, FeishuRichClient, domain.OutboxEntry, OutboxPayload) error // brings what the owner sees of a message to its end
 	follow   func(context.Context, FeishuRichClient, domain.OutboxEntry, OutboxPayload)       // looks whether what was to stop has stopped
+	below    func(context.Context, FeishuRichClient, domain.OutboxEntry, OutboxPayload) error // sends the files of an answer
 	store    *store.Store
 	senderFn func(ctx context.Context) FeishuClient
 	cfg      OutboxWorkerConfig
@@ -73,6 +76,7 @@ type OutboxWorker struct {
 	runCtx      context.Context
 	cancel      context.CancelFunc
 	done        chan struct{}
+	aside       sync.WaitGroup // files on their way, which no answer waits for
 }
 
 // NewOutboxWorker constructs a new worker without starting any background goroutine.
@@ -173,6 +177,7 @@ func (w *OutboxWorker) Stop() {
 
 // Run blocks until ctx is cancelled, draining pending outbox entries periodically.
 func (w *OutboxWorker) Run(ctx context.Context) {
+	defer w.aside.Wait()
 	_, _ = w.DrainOnce(ctx)
 	ticker := time.NewTicker(w.cfg.PollInterval)
 	defer ticker.Stop()
@@ -231,7 +236,7 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 				continue
 			}
 		}
-		if strings.TrimSpace(payload.Text) == "" {
+		if strings.TrimSpace(payload.Text) == "" && len(payload.Files) == 0 {
 			if rich, ok := client.(FeishuRichClient); ok && payload.Card != "" && (len(payload.Stops) > 0 || payload.Recalled != "") && w.follow != nil {
 				w.follow(ctx, rich, entry, payload)
 			}
@@ -284,6 +289,10 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 
 		var sendErr error
 		richCli, ok := client.(FeishuRichClient)
+		if ok && w.below != nil && len(payload.Files) > 0 {
+			w.aside.Go(func() { w.ended(ctx, entry, true, w.below(ctx, richCli, entry, payload), &OutboxDrainStats{}) })
+			continue
+		}
 		settles := ok && w.settle != nil && (payload.Shown.visible() || payload.Woke != "")
 		if settles {
 			sendErr = w.settle(ctx, richCli, entry, payload)
@@ -292,48 +301,55 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 		} else {
 			sendErr = client.ReplyMessage(ctx, FeishuReplyTarget{ChatID: payload.ChatID, OriginMessageID: payload.ReplyTo, ChatType: payload.ChatType}, payload.Text)
 		}
-
-		w.mu.Lock()
-		delete(w.inFlight, entry.ID)
+		w.ended(ctx, entry, settles, sendErr, &stats)
 		if sendErr != nil && ctx.Err() != nil {
-			w.mu.Unlock()
 			return stats, ctx.Err()
-		}
-		if sendErr == nil {
-			if key != "" {
-				w.sentKeys[key] = true
-			}
-			delete(w.nextAttempt, entry.ID)
-			w.mu.Unlock()
-			if updated, _ := w.store.UpdateOutboxStatus(ctx, entry.ID, "sent", entry.RetryCount); updated || settles {
-				stats.Sent++
-			} else {
-				stats.Skipped++
-			}
-			continue
-		}
-
-		nextRetry := entry.RetryCount + 1
-		w.lastError = sendErr.Error()
-		if nextRetry >= w.cfg.MaxRetries {
-			delete(w.nextAttempt, entry.ID)
-			w.mu.Unlock()
-			if updated, _ := w.store.UpdateOutboxStatus(ctx, entry.ID, "failed", nextRetry); updated {
-				stats.Failed++
-			} else {
-				stats.Skipped++
-			}
-			continue
-		}
-		w.nextAttempt[entry.ID] = now.Add(w.backoffDuration(nextRetry))
-		w.mu.Unlock()
-		if updated, _ := w.store.UpdateOutboxStatus(ctx, entry.ID, "pending", nextRetry); updated {
-			stats.Retried++
-		} else {
-			stats.Skipped++
 		}
 	}
 	return stats, nil
+}
+
+// ended notes how it went with a row, and when to try again.
+func (w *OutboxWorker) ended(ctx context.Context, entry domain.OutboxEntry, settles bool, sendErr error, stats *OutboxDrainStats) {
+	w.mu.Lock()
+	delete(w.inFlight, entry.ID)
+	if sendErr != nil && ctx.Err() != nil {
+		w.mu.Unlock()
+		return
+	}
+	if sendErr == nil {
+		if entry.IdempotencyKey != "" {
+			w.sentKeys[entry.IdempotencyKey] = true
+		}
+		delete(w.nextAttempt, entry.ID)
+		w.mu.Unlock()
+		if updated, _ := w.store.UpdateOutboxStatus(ctx, entry.ID, "sent", entry.RetryCount); updated || settles {
+			stats.Sent++
+		} else {
+			stats.Skipped++
+		}
+		return
+	}
+
+	nextRetry := entry.RetryCount + 1
+	w.lastError = sendErr.Error()
+	if nextRetry >= w.cfg.MaxRetries {
+		delete(w.nextAttempt, entry.ID)
+		w.mu.Unlock()
+		if updated, _ := w.store.UpdateOutboxStatus(ctx, entry.ID, "failed", nextRetry); updated {
+			stats.Failed++
+		} else {
+			stats.Skipped++
+		}
+		return
+	}
+	w.nextAttempt[entry.ID] = w.now().Add(w.backoffDuration(nextRetry))
+	w.mu.Unlock()
+	if updated, _ := w.store.UpdateOutboxStatus(ctx, entry.ID, "pending", nextRetry); updated {
+		stats.Retried++
+	} else {
+		stats.Skipped++
+	}
 }
 
 func (w *OutboxWorker) setLastError(msg string) {
@@ -386,6 +402,9 @@ func (h *Hub) ensureOutboxWorker() *OutboxWorker {
 				return sayWithFiles(ctx, h, client, row, p)
 			}
 			return h.feishuLive.settle(ctx, client, row, p)
+		}
+		h.outboxWorker.below = func(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) error {
+			return sendBelow(ctx, h, client, row, p)
 		}
 		h.outboxWorker.follow = func(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) {
 			followStop(ctx, h, client, row, p)

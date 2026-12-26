@@ -29,13 +29,4 @@ type TurnFileResult struct {
 	Age   time.Duration `json:"age,omitempty"`
 	Data  []byte        `json:"data,omitempty"`
 	There []string      `json:"there,omitempty"`
-	Found []Found       `json:"found,omitempty"` // the same, from a device that can say more
-}
-
-// Found is a file that can be fetched: as what it was asked for, where it is and how
-// long ago it was written.
-type Found struct {
-	As   string        `json:"as"`
-	Path string        `json:"path"`
-	Age  time.Duration `json:"age"`
 }

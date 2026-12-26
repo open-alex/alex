@@ -84,7 +84,6 @@ type FeishuTurnCardSnapshot struct {
 	Thinking     []string
 	WebURL       string
 	Restricted   bool
-	Buttons      []map[string]any
 }
 
 // FeishuTurnCardOptions carries optional Feishu assets and AppLink rewriting settings.
@@ -264,8 +263,6 @@ func assembleFeishuTurnCard(snap FeishuTurnCardSnapshot, omittedTools int, opts 
 			"margin":    "6px 0px 0px 0px",
 		})
 	}
-
-	bodyElements = append(bodyElements, snap.Buttons...)
 
 	// 5. Ultra-lightweight x-small two-column footer.
 	bodyElements = append(bodyElements, buildFeishuTraceFooter(snap, FeishuCardLinkOptions{

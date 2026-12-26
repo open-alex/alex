@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { deflateSync } from "node:zlib";
 import { feishuTown, ownerInFeishu } from "./feishu-town.js";
 import { test, expect, capture } from "./fixture.js";
@@ -28,7 +29,7 @@ const again = args.at(-1).includes("再截一张");
 writeFileSync("登录页.png", again ? png(deflateSync, 640, 360, [22, 163, 74]) : png(deflateSync, 1280, 720, [37, 99, 235]));
 writeFileSync("检查.md", ${JSON.stringify(report)});
 const text = again ? "字调深了：\\n\\n![改过的登录页](./登录页.png)\\n\\n系统自带的是 ![壁纸](/tmp/没有/壁纸.png)。"
-  : "截好了，登录页现在是这样：\\n\\n![登录页](./登录页.png)\\n\\n逐条写在 ^检查.md^ 里。".replaceAll("^", String.fromCharCode(96));
+  : "截好了，登录页现在是这样：\\n\\n![登录页](./登录页.png)\\n\\n逐条写在这份里：![逐条的检查](检查.md)";
 line({ type: "assistant", message: { content: [{ type: "text", text }] } });
 line({ type: "result", subtype: "success", is_error: false, result: text, usage: { input_tokens: 1, output_tokens: 1 } });
 `;
@@ -42,7 +43,7 @@ for (const width of [1440, 390])
   test.describe(() => {
     test.use({ entry: "domain", sealed: true, claude, viewport: { width, height: 844 } });
 
-    test(width + "px 回答里的图直接看得到，点一下看大图；同名的图换过就是新的那张；拿不到的说为什么", async ({ page, request }) => {
+    test(width + "px 回答里的图直接看得到，点一下看大图；不是图的给文件；同名的图换过就是新的那张；拿不到的说为什么", async ({ page, request }) => {
       expect((await works(request)).ok()).toBeTruthy();
       await page.goto("/c");
       const say = async (text) => {
@@ -55,7 +56,15 @@ for (const width of [1440, 390])
       expect(await size(shown)).toEqual([1280, 720]);
       const box = await shown.boundingBox();
       expect(Math.abs(box.width / box.height - 16 / 9), "没有压扁").toBeLessThan(0.03);
-      await expect(answers(page).last()).toContainText("逐条写在 检查.md");
+      // 不是图的照文件的样子给，点了下载。
+      const line = answers(page).last().getByText("逐条写在这份里：");
+      await expect(line).toContainText("逐条的检查 检查.md");
+      const file = page.waitForEvent("download");
+      await line.getByRole("button", { name: "下载", exact: true }).click();
+      expect((await file).suggestedFilename()).toBe("检查.md");
+      expect(await readFile(await (await file).path(), "utf8")).toBe(report);
+      await expect(answers(page).last().getByRole("img")).toHaveCount(1);
+      await expect(answers(page).last().getByRole("alert")).toHaveCount(0);
       await fits(page);
       await capture(page, "picture-" + width);
 
@@ -91,7 +100,7 @@ for (const width of [1440, 390])
 test.describe(() => {
   test.use({ entry: "domain", sealed: true, claude, viewport: { width: 1440, height: 844 } });
 
-  test("在飞书私聊里要的图和文件，飞书收到的和设备上的一个字节不差，网页上也看得到同一张", async ({ page, request, hubHome }) => {
+  test("在飞书私聊里要的图和文件，不用再点就收到，和设备上的一个字节不差，网页上也看得到同一张", async ({ page, request, hubHome }) => {
     test.setTimeout(60_000);
     const town = await feishuTown();
     try {
@@ -101,20 +110,10 @@ test.describe(() => {
       const got = () => town.files.find((f) => f.data.equals(first));
       await expect.poll(() => !!got(), { timeout: 20_000 }).toBe(true);
       await expect.poll(() => town.told, { timeout: 15_000 }).toContain(`![登录页](${got().key})`);
-      expect(town.files.filter((f) => f.kind === "file"), "没点就不发").toEqual([]);
-
-      // 卡片在请求里包了几层 JSON，拆开找那个按钮。
-      const button = (v, label) => {
-        if (typeof v === "string") { try { v = JSON.parse(v); } catch { return; } }
-        if (!v || typeof v !== "object") return;
-        if (v.tag === "button" && v.text?.content === label) return v.behaviors[0].value;
-        for (const inner of Object.values(v)) { const found = button(inner, label); if (found) return found; }
-      };
-      const value = town.told.split("\n").map((body) => button(body, "发给我：检查.md")).find(Boolean);
-      expect(value).toBeTruthy();
-      feishu.taps(value);
       await expect.poll(() => town.files.filter((f) => f.kind === "file").map((f) => [f.name, f.data.toString()]), { timeout: 15_000 }).toEqual([["检查.md", report]]);
-      await expect.poll(() => town.posts.some((p) => p.body.includes("file_v3_") && JSON.parse(p.body).msg_type === "file")).toBe(true);
+      const sent = () => town.posts.filter((p) => p.body.includes("file_v3_") && JSON.parse(p.body).msg_type === "file");
+      await expect.poll(() => sent().length).toBe(1);
+      expect(town.posts.indexOf(sent()[0]), "先看到回答，文件跟在下面").toBeGreaterThan(0);
 
       await page.goto("/");
       const shown = answers(page).last().getByRole("img", { name: "登录页", exact: true });

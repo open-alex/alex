@@ -8692,10 +8692,6 @@ msgstr "Test connection"
 msgid "测试连接通过"
 msgstr "Connection test passed"
 
-#: src/components/chat/DeviceFile.tsx
-msgid "浏览器显示不了这张图。"
-msgstr "The browser cannot show this picture."
-
 #: src/pages/ProjectsPage.tsx
 msgid "浏览目录"
 msgstr "Browse directories"

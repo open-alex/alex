@@ -75,13 +75,13 @@ async function fetchFile(turn: string, path: string) {
 /** 浏览器自己的报错是英文的：没连上，或者取到一半断了。 */
 const whyNot = (e: unknown) => (e instanceof TypeError ? t`没有取完，请再试一次。` : (e as Error).message);
 
-/** 回答里的一张图，从那一轮的设备上取来。取不到就照文件的样子写（children），再说原因。 */
+/** 回答里给他看的一张图，从那一轮的设备上取来。不是图、浏览器画不出来，就照文件的样子写（children）。取不到也这样写，再说原因。 */
 export function DevicePicture({ path, alt, children }: { path: string; alt: string; children: ReactNode }) {
   const turn = use(TurnOf), written = use(WrittenAt);
   const box = useRef<HTMLSpanElement>(null);
   const [image, setImage] = useState<{ src: string; width: number; height: number }>();
   const [at, setAt] = useState("");
-  const [why, setWhy] = useState("");
+  const [why, setWhy] = useState<string>();
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!turn) return;
@@ -90,13 +90,17 @@ export function DevicePicture({ path, alt, children }: { path: string; alt: stri
     void (async () => {
       try {
         const res = await fetchFile(turn, path);
-        const file = await res.blob();
-        if (gone) return;
         const picture = new Image();
-        picture.src = src = URL.createObjectURL(file);
-        await picture.decode().catch(() => Promise.reject(new Error(t`浏览器显示不了这张图。`)));
+        let drawn = false;
+        if (res.headers.get("Content-Type")?.startsWith("image/")) {
+          const file = await res.blob();
+          if (gone) return;
+          picture.src = src = URL.createObjectURL(file);
+          drawn = await picture.decode().then(() => true, () => false);
+        } else void res.body?.cancel(); // 可能很大，他点了下载再取
         if (gone) return;
         inPlace(box.current!, () => {
+          if (!drawn) return setWhy("");
           setImage({ src, width: picture.naturalWidth, height: picture.naturalHeight });
           setAt(res.headers.get("Last-Modified") ?? "");
         });
@@ -109,7 +113,7 @@ export function DevicePicture({ path, alt, children }: { path: string; alt: stri
       URL.revokeObjectURL(src);
     };
   }, [turn, path]);
-  if (!turn || why)
+  if (!turn || why !== undefined)
     return (
       <span ref={box}>
         {children}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -711,8 +712,14 @@ func tryRewriteFeishuInlineImage(line string, bangIdx int, opts feishuCardMDOpti
 	if opts.StripInternalLinks && isFeishuInternalLink(dest, opts.WebBaseURL) {
 		return alt, endIdx, true
 	}
-	if key := opts.Pictures[dest]; key != "" {
+	if key, marked := opts.Pictures[dest]; key != "" {
 		return "![" + alt + "](" + key + ")", endIdx, true
+	} else if marked { // it comes as a file, below
+		name := filepath.Base(devicePath(dest))
+		if alt = strings.TrimSpace(alt); alt == name {
+			alt = ""
+		}
+		return strings.TrimSpace(alt + " `" + feishuSanitizeInlineCode(feishuTruncatePlain(name, 160)) + "`"), endIdx, true
 	}
 	lower := strings.ToLower(dest)
 	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {

@@ -71,7 +71,7 @@ func (h *Hub) turnDelta(ctx context.Context, sess domain.Session, resume bool, o
 	}
 	if owner.Sends && !previous.Sends {
 		next.Sends = true
-		parts = append(parts, "[飞书] 图存在工作目录里，回答里写 ![说明](路径)，本人就直接看到图。做好的文件写出路径，他点一下就能收到。")
+		parts = append(parts, "[飞书] 要让本人看到图、收到文件，回答里写 ![名字](路径)：图直接显示，别的文件直接发给他，他不用再点。只是提到文件时不要这样写。路径里有空格写成 ![名字](<a b.png>)。")
 	}
 	if owner.Named != "" {
 		if next.Named = domain.ComputeHash(owner.Named); next.Named != previous.Named {

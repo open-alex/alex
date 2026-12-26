@@ -72,19 +72,8 @@ func TestTheOwnerGetsAFileFromWhereTheTurnWorked(t *testing.T) {
 		t.Fatal(err)
 	}
 	said := []string{"从零装修手册.html", "从零装修手册.html:3", filepath.Join(opened, "单子.txt"), "npm run build", "表", "a:12", "没有.txt", "link.txt", ".ssh/id", "/etc/hosts", filepath.Join(other, "私事.txt"), ""}
-	list := filepath.Join(opened, "单子.txt")
-	if err := os.Chtimes(list, time.Time{}, time.Now().Add(-time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	res, err := d.turnFile(t.Context(), protocol.TurnFileParams{SessionID: "ses_a", Among: said})
-	if err != nil || !slices.Equal(res.There, said[:3]) || len(res.Found) != 3 {
-		t.Fatalf("%q %v", res.There, err)
-	}
-	// The same file under two names is one. How old it is goes by the clock of this device.
-	for i, f := range res.Found {
-		if real, _ := filepath.EvalSymlinks([]string{filepath.Join(work, "从零装修手册.html"), filepath.Join(work, "从零装修手册.html"), list}[i]); f.As != said[i] || f.Path != real || f.Age.Round(time.Hour) != time.Duration(i/2)*time.Hour {
-			t.Errorf("%+v, it is %s", f, real)
-		}
+	if res, err := d.turnFile(t.Context(), protocol.TurnFileParams{SessionID: "ses_a", Among: said}); err != nil || !slices.Equal(res.There, said[:3]) {
+		t.Errorf("%q %v", res.There, err)
 	}
 
 	first, why := get("a", "表/预算.xlsx", 0)

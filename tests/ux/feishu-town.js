@@ -94,7 +94,7 @@ export async function feishuTown() {
 }
 
 /**
- * 本人的机器人连在替身上，返回他私聊它的一句、同事在群里问它的一句、他在卡片上点的一下。Hub 只在主机器人是真连着飞书的那种时才认得出他，
+ * 本人的机器人连在替身上，返回他私聊它的一句、同事在群里问它的一句。Hub 只在主机器人是真连着飞书的那种时才认得出他，
  * 所以先把另一份 profile 的机器人连到替身，再把主机器人的设置改过去，它本身不重连。
  * 说话方式也换成他自己的 Alex：别的口气的机器人不接着网页上的对话说。
  * 用的用例要 sealed: true。
@@ -120,11 +120,8 @@ export async function ownerInFeishu(request, home, town) {
     db.exec("UPDATE system_state SET value=json_set(value,'$.mode','ws','$.app_id','cli_main') WHERE key='feishu_config'");
   } finally { db.close(); }
   const [app] = town.lines.keys();
-  const me = "ou_me_" + app.slice(4).replace(/0{10}$/, "");
   return {
-    says: (text, who = me) => town.says(app, who, text),
-    /** 他点了一个按钮，value 是按钮带着的那些。 */
-    taps: (value) => town.happens(app, "card.action.trigger", { operator: { open_id: me }, action: { value, tag: "button" }, context: { open_message_id: "om_card", open_chat_id: "oc_" + app } }),
+    says: (text, who = "ou_me_" + app.slice(4).replace(/0{10}$/, "")) => town.says(app, who, text),
     /** 同事在群里 @ 它说一句。 */
     asks: (text) => town.asks(app, text),
   };

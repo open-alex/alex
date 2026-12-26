@@ -66,7 +66,7 @@ type mockFeishuOpenAPI struct {
 	picture           []byte           // or the picture there is
 	slow              string           // paths that end like this are answered only after a while
 	until             chan struct{}    // or, if it is set, once it is closed
-	uploads           []mockUpload     // pictures and files it took in, but for the spinner
+	uploaded          []mockUpload     // pictures and files it took in, but for the spinner
 	uploadCode        int              // what taking one in gets instead of success
 }
 
@@ -107,15 +107,22 @@ func (m *mockFeishuOpenAPI) takesIn(r *http.Request, raw []byte) (key string, co
 	case field == "image" && !strings.HasPrefix(http.DetectContentType(data), "image/"):
 		return "", 234011
 	}
-	up.Key = fmt.Sprintf("%s_v3_%d", map[string]string{"image": "img", "file": "file"}[field], len(m.uploads)+1)
-	m.uploads = append(m.uploads, up)
+	up.Key = fmt.Sprintf("%s_v3_%d", map[string]string{"image": "img", "file": "file"}[field], len(m.uploaded)+1)
+	m.uploaded = append(m.uploaded, up)
 	return up.Key, 0
+}
+
+// uploads has it answer them with a code from now on.
+func (m *mockFeishuOpenAPI) uploads(code int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.uploadCode = code
 }
 
 func (m *mockFeishuOpenAPI) took() []mockUpload {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return slices.Clone(m.uploads)
+	return slices.Clone(m.uploaded)
 }
 
 var (

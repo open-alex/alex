@@ -193,9 +193,6 @@ func packFeishuSectionsIntoCardsAST(rc feishuReplyCardContext, sections []feishu
 		for cursor < len(sections) {
 			candidate := append(append([]feishuPlannedSection(nil), cur...), sections[cursor])
 			probe := assembleFeishuReplyCard(rc, candidate, pageIdx+1, feishuReplyCardMaxSplits, pageIdx == feishuReplyCardMaxSplits-1)
-			if body := probe["body"].(map[string]any); pageIdx < feishuReplyCardMaxSplits-1 { // it may turn out to be the last
-				body["elements"] = append(body["elements"].([]map[string]any), rc.in.Buttons...)
-			}
 			if withinFeishuReplyCardLimits(probe) {
 				cur = candidate
 				cursor++
