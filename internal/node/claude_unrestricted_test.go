@@ -78,6 +78,7 @@ func TestClaudeWhereTheOwnerDoesNotRestrictIt(t *testing.T) {
 	own := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", own)
 	g := testGrants(t)["hosted"]
+	sh(t, g.Work, "git init -q; git init -q app")
 	loose := *g
 	loose.ClaudeUnrestricted = true
 	const (

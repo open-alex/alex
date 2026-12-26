@@ -100,21 +100,30 @@ func TestOnlyWhatBelongsToTheProjectIsCommitted(t *testing.T) {
 	}
 }
 
-// It is there for good, whatever becomes of the copy it was made beside.
+// It is there for good, whatever becomes of the copy it was made beside. Where Alex checks
+// and commits, what may be written to goes by the directory that is a copy of.
 func TestWhatHeWasShownOutlivesTheCopy(t *testing.T) {
-	for what, agreed := range map[string]map[string]any{"merge": nil, "clean": {"force": true, "agreed": "*"}} {
-		t.Run(what, func(t *testing.T) {
-			r := newCopyRig(t)
+	drop := map[string]any{"force": true, "agreed": "*"}
+	for name, c := range map[string]struct {
+		rig    func(*testing.T) *copyRig
+		what   string
+		agreed map[string]any
+	}{"put back": {newCopyRig, "merge", nil}, "dropped": {newCopyRig, "clean", drop}, "hosted, put back": {calcRig, "merge", nil}, "hosted, dropped": {calcRig, "clean", drop}} {
+		t.Run(name, func(t *testing.T) {
+			r := c.rig(t)
 			res, req := r.say("加个命令，画张图给我看看", map[string]any{"write_intent": true})
 			if req.CWD == r.repo {
 				t.Fatal("it is in no copy")
 			}
 			r.put(req.CWD, "cmd.txt", "new\n")
+			if justToSee(req) == req.CWD {
+				t.Fatalf("it has no place for it: %s", req.LedgerBlock)
+			}
 			path := filepath.Join(justToSee(req), "效果.png")
 			r.put(filepath.Dir(path), filepath.Base(path), chart)
 			r.answers(res, "![效果]("+path+")")
-			r.calls(res, http.MethodPost, what, agreed, http.StatusOK, "")
-			if r.holds(req.CWD, "") || r.holds(r.repo, "效果.png") || r.holds(r.repo, "cmd.txt") != (what == "merge") {
+			r.calls(res, http.MethodPost, c.what, c.agreed, http.StatusOK, "")
+			if r.holds(req.CWD, "") || r.holds(r.repo, "效果.png") || r.holds(r.repo, "cmd.txt") != (c.what == "merge") {
 				t.Errorf("in his directory: %s", r.git("status --porcelain -uall"))
 			}
 			r.sees(res, path, chart)

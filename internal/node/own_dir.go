@@ -79,6 +79,7 @@ func keep(dir string) error {
 // would be one more for every question. Others may have put something there too.
 func (d *Daemon) dropUnused(root string) {
 	list, _ := os.ReadDir(root)
+	real := realPath(root)
 	for _, e := range list {
 		info, err := e.Info()
 		if err != nil || !info.IsDir() || !strings.HasPrefix(e.Name(), "thr_") || time.Since(info.ModTime()) < unusedAfter {
@@ -88,7 +89,7 @@ func (d *Daemon) dropUnused(root string) {
 		d.mu.Lock()
 		busy := false
 		for _, a := range d.access {
-			busy = busy || slices.Contains(a.roots, dir)
+			busy = busy || slices.Contains(a.roots, dir) || slices.Contains(a.roots, filepath.Join(real, e.Name()))
 		}
 		d.mu.Unlock()
 		if !busy {

@@ -990,7 +990,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			where += said
 		}
 	}
-	seen, tell := d.justToSee(p, cwd, inCopy)
+	seen, tell := d.justToSee(ctx, p, cwd, inCopy)
 	if seen != "" {
 		scopes = appendUniquePath(scopes, seen)
 	}
