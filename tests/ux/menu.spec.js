@@ -177,7 +177,7 @@ test("矮窗口里更多开着，对话还有地方", async ({ page }) => {
   await sample(page, { layout: { menu: { order: [], more: [], open: true } } });
   await page.goto("/");
   await expect(line(page, "设置")).toBeVisible();
-  expect(await page.locator(".sbb").evaluate((el) => el.clientHeight)).toBeGreaterThanOrEqual(120);
+  expect(await page.locator(".hm-tree-list").evaluate((el) => el.clientHeight)).toBeGreaterThanOrEqual(120);
   await capture(page, "short");
 });
 

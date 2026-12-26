@@ -66,7 +66,7 @@ for (const theme of ["light", "dark"])
       await group(page, "按项目");
       await expect.poll(() => seen(page), "换回来和原来一样").toBe(usual);
       expect(kept.saved.map((one) => one.tree.by)).toEqual(["state", "device", "project"]);
-      expect(await page.locator(".sbb").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      expect(await page.locator(".hm-tree-list").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     });
   });
 

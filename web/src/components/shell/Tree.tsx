@@ -149,7 +149,7 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   const none = words || narrow.node ? t`没有匹配的对话` : narrow.place === "archived" ? t`没有归档的对话` : narrow.place ? t`群里还没有人问过` : EMPTY[filter];
   return (
     <>
-      <div className="hm-tree-top">
+      <div className="sbb hm-tree" data-tree="rails">
         <div className="sh sb-proj-head">
           <span className="t">{t`对话`}{list.total !== undefined && <span className="hm-total num" data-thread-total>{list.total}</span>}</span>
           <button type="button" className="ibtn" aria-label={t`新建对话`} title={t`新建对话`} onClick={() => {
@@ -175,24 +175,24 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
           </div>
         )}
         {words && failed && <p role="alert" className="companion-host-empty">{t`说过的话现在搜不了，只按标题找了`} <button type="button" className="hm-rest" onClick={list.onRetry}>{t`重试`}</button></p>}
-      </div>
-      <div className="sbb" data-tree="rails">
-        <Slides of={order} ms={320} fresh find={() => rows().map((el) => [el.dataset.node!, el] as const)}>
-          <div ref={box} className="sb-wb-tree" id="hm-threads" role="tree" aria-label={t`对话`} onKeyDown={onKeyDown} onFocus={(e) => {
-            const { node } = (e.target as HTMLElement).dataset;
-            if (node) setRoving(node);
-          }}>
-            {shown.map(({ g, talks: list }) => (
-              <Bunch key={g.key} g={g} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} color={colorOf(g.id)} onTurn={() => !spread && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id && begin.can(g.id) ? () => begin.go(g.id) : undefined}>
-                <Twigs {...{ group: g.key, talks: list, first: words ? Infinity : first, by, current, only, colorOf, isOpen: twigOpen, asking: asked.open ? asked.node : undefined, onAsk }} whole={by === "project" && !spread} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
-                  onTurn={(twig) => !spread && store({ [twig.key]: twigOpen(twig) })} />
-              </Bunch>
-            ))}
-            {!shown.length && !elsewhere && (failed ? !words && <p className="companion-host-empty">{t`没读到`} <button type="button" className="hm-rest" onClick={list.onRetry}>{t`再读一次`}</button></p> : <p className="companion-host-empty">{ready ? none : t`加载中…`}</p>)}
-          </div>
-        </Slides>
-        {elsewhere > 0 && <Link href="/progress?show=owner" className="hm-rest hm-earlier">{shown.length ? t`还有 ${elsewhere} 件在「事项」里` : t`${elsewhere} 件在「事项」里`}</Link>}
-        {ready && rest > 0 && <button type="button" className="hm-rest hm-earlier" disabled={busy} data-thread-more onClick={list.onMore}>{t`更早的 ${rest} 条`}</button>}
+        <div className="hm-tree-list">
+          <Slides of={order} ms={320} fresh find={() => rows().map((el) => [el.dataset.node!, el] as const)}>
+            <div ref={box} className="sb-wb-tree" id="hm-threads" role="tree" aria-label={t`对话`} onKeyDown={onKeyDown} onFocus={(e) => {
+              const { node } = (e.target as HTMLElement).dataset;
+              if (node) setRoving(node);
+            }}>
+              {shown.map(({ g, talks: list }) => (
+                <Bunch key={g.key} g={g} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} color={colorOf(g.id)} onTurn={() => !spread && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id && begin.can(g.id) ? () => begin.go(g.id) : undefined}>
+                  <Twigs {...{ group: g.key, talks: list, first: words ? Infinity : first, by, current, only, colorOf, isOpen: twigOpen, asking: asked.open ? asked.node : undefined, onAsk }} whole={by === "project" && !spread} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
+                    onTurn={(twig) => !spread && store({ [twig.key]: twigOpen(twig) })} />
+                </Bunch>
+              ))}
+              {!shown.length && !elsewhere && (failed ? !words && <p className="companion-host-empty">{t`没读到`} <button type="button" className="hm-rest" onClick={list.onRetry}>{t`再读一次`}</button></p> : <p className="companion-host-empty">{ready ? none : t`加载中…`}</p>)}
+            </div>
+          </Slides>
+          {elsewhere > 0 && <Link href="/progress?show=owner" className="hm-rest hm-earlier">{shown.length ? t`还有 ${elsewhere} 件在「事项」里` : t`${elsewhere} 件在「事项」里`}</Link>}
+          {ready && rest > 0 && <button type="button" className="hm-rest hm-earlier" disabled={busy} data-thread-more onClick={list.onMore}>{t`更早的 ${rest} 条`}</button>}
+        </div>
       </div>
       <Menu open={sorting} onClose={() => setSorting(false)} anchor={sort} title={t`分组`}>
         {WAYS.map(([way, name, icon]) => <Item key={way} icon={icon} name={name} on={by === way} onPick={() => {

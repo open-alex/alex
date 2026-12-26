@@ -45,17 +45,16 @@
 
   /* How many there are, the field that looks for some of them, and what the tree shows only for now. */
   .look .hm-total { margin-left: 6px; color: var(--tertiary); font-weight: 400; }
-  /* They stay while the tree below them scrolls. */
-  .look .hm-tree-top { flex: none; padding: 2px 10px 0; }
-  .look .hm-tree-top > .sb-proj-head { padding-top: 8px; }
-  .look .hm-tree-top > .sb-group-mode { padding: 0 0 6px; }
-  .look .hm-tree-top > .hm-seek { height: 32px; margin: 0 0 6px; padding: 0 4px 0 10px; border-radius: 999px; }
+  /* They stay while the tree below them scrolls. In the prototype all of it scrolls. */
+  .look .sbb.hm-tree[data-tree] { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; scrollbar-gutter: auto; }
+  .look .hm-tree > * { flex: none; }
+  .look .hm-tree > .hm-tree-list { flex: 1; min-height: 0; margin: 0 -10px; padding: 0 10px 14px; overflow: auto; scrollbar-gutter: stable; }
+  .look .hm-tree > .hm-seek { height: 32px; margin: 0 0 6px; padding: 0 4px 0 10px; border-radius: 999px; }
   .look .hm-chats .rsheet-body { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
   .look .hm-chats .hm-sb-sheet { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-  .look .hm-chats .hm-tree-top { padding: 0 6px; }
-  .look .hm-chats .sbb { flex: 1; min-height: 0; overflow: auto; padding-bottom: 16px; }
+  .look .hm-chats .hm-tree > .hm-tree-list { margin: 0 -6px; padding: 0 6px 16px; }
   /* While he looks for one the drawer keeps its height, or the field would move with what is found. */
-  .look .hm-chats:has(.hm-tree-top > .hm-seek) { height: 100%; }
+  .look .hm-chats:has(.hm-tree > .hm-seek) { height: 100%; }
   .look .hm-narrow { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 0 6px 2px; }
   .look .hm-narrow > .btn { max-width: 100%; border-radius: 999px; }
 

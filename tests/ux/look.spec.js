@@ -171,6 +171,7 @@ const column = {
   ".hm-nav .act .i": { width: "15.5px", height: "15.5px" },
   ".hm-nav .hm-count": { height: "17px", "min-width": "17px", "font-size": "10.5px", "font-weight": "650", "border-radius": "99px" },
   ".sb-proj-head .t": { "font-size": "12px", "font-weight": "600" },
+  ".sb-proj-head .sb-sort-btn": { width: "24px", height: "24px", "border-radius": "50%" },
   ".sb-seg": { height: "28px", "border-radius": "999px", padding: "2px" },
   ".sb-seg button": { "font-size": "12px", height: "24px" },
   ".sb-seg-thumb": { "border-radius": "999px", height: "24px" },
