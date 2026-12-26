@@ -23,3 +23,20 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
       }
     });
   });
+
+test("窗口窄的时候，设备页上执行器的名字还在一行里", async ({ page }) => {
+  await page.setViewportSize({ width: 1066, height: 900 });
+  await page.route(/\/api\/v1\/nodes$/, async (r) => {
+    const res = await r.fetch(), body = await res.json(), nodes = body.nodes ?? body, own = nodes[0].Harnesses[0];
+    nodes[0].Harnesses = ["claude"].map((Harness) => ({ ...own, Harness }));
+    nodes[0].Labels = { arch: "arm64", local: "true", os: "darwin" };
+    Object.assign(nodes[0], { Version: "3.0.0", Commit: "" });
+    await r.fulfill({ response: res, json: body });
+  });
+  await page.goto("/nodes");
+  const row = page.locator("main tr[data-node-row]").first(), marks = row.locator("td:nth-child(4) span[title]");
+  await expect(marks).toHaveCount(1);
+  for (const el of await marks.all()) expect((await el.boundingBox()).height, await el.innerText()).toBeLessThan(26);
+  await capture(page, "marks");
+  expect(await page.locator("main table").first().evaluate((el) => el.parentElement.scrollWidth - el.parentElement.clientWidth), "表不用横着滚").toBeLessThanOrEqual(0);
+});

@@ -231,7 +231,7 @@ export function NodesPage() {
                                         <span
                                           key={h.Harness}
                                           title={`${disp}: ${meta.label}${count ? t` · ${count} 模型` : ""}${healthNote(h) ? ` · ${healthNote(h)}` : ""}`}
-                                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] ${
+                                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] ${
                                             warnTone
                                               ? "border-[var(--attention)]/40 bg-[var(--attention-soft)] text-[var(--attention-fg)]"
                                               : dangerTone
