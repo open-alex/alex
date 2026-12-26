@@ -37,7 +37,7 @@ type treeLayout struct {
 }
 
 var (
-	groupings = []string{"project", "device", "state"}
+	groupings = []string{"project", "folder", "device", "state", "time"}
 	dotColors = []string{"none", "red", "orange", "yellow", "green", "blue", "purple", "gray"}
 	errLayout = say.Errorf("界面的摆法没有存下来，请刷新后再试")
 )
