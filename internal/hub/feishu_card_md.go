@@ -46,6 +46,7 @@ type feishuCardMDOptions struct {
 	StripInternalLinks bool
 	WebBaseURL         string
 	WrapLink           func(string) string
+	Pictures           map[string]string // see brought
 }
 
 type feishuCardMDResult struct {
@@ -709,6 +710,9 @@ func tryRewriteFeishuInlineImage(line string, bangIdx int, opts feishuCardMDOpti
 	}
 	if opts.StripInternalLinks && isFeishuInternalLink(dest, opts.WebBaseURL) {
 		return alt, endIdx, true
+	}
+	if key := opts.Pictures[dest]; key != "" {
+		return "![" + alt + "](" + key + ")", endIdx, true
 	}
 	lower := strings.ToLower(dest)
 	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {

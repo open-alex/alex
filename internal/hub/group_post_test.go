@@ -31,7 +31,8 @@ var sendsToFeishu = map[string][]string{
 	"Im.Message.Reply":                {"replyMessageWithRetry"},
 	"Im.Message.Create":               {"createMessageWithRetry"},
 	"Im.Message.Patch":                {"patchCardJSON"},
-	"Im.Image.Create":                 {"EnsureLoadingImageKey"},
+	"Im.Image.Create":                 {"UploadPicture"}, // is nowhere until a card shows it
+	"Im.File.Create":                  {"SendFile"},
 	"Im.MessageReaction.Create":       {"AddStatusReaction"}, // a sign under a message says nothing
 	"Im.MessageReaction.Delete":       {"RemoveReaction"},
 	"Cardkit.V1.Card.Create":          {"OpenTurnCard"},
@@ -51,7 +52,7 @@ var sendsToFeishu = map[string][]string{
 }
 
 // refusesGroups are the ones on the list that private senders go to.
-var refusesGroups = []string{"sendMessageWithChain", "OpenTurnCard", "PatchCard", "Update", "ReplyMessage"}
+var refusesGroups = []string{"sendMessageWithChain", "OpenTurnCard", "PatchCard", "Update", "ReplyMessage", "SendFile"}
 
 // waysToFeishu finds in a file what writes to Feishu besides the list, and what
 // is on it without asking whether it goes to a group.

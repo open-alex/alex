@@ -17,6 +17,7 @@ type contextStamp struct {
 	Missing  string `json:"missing,omitempty"`
 	Named    string `json:"named,omitempty"`
 	Revised  string `json:"revised,omitempty"`
+	Sends    bool   `json:"sends,omitempty"`
 	// How often it had been summed up by then.
 	Compacted int `json:"compacted,omitempty"`
 }
@@ -67,6 +68,10 @@ func (h *Hub) turnDelta(ctx context.Context, sess domain.Session, resume bool, o
 		if text != "" {
 			parts = append(parts, text)
 		}
+	}
+	if owner.Sends && !previous.Sends {
+		next.Sends = true
+		parts = append(parts, "[飞书] 图存在工作目录里，回答里写 ![说明](路径)，本人就直接看到图。做好的文件写出路径，他点一下就能收到。")
 	}
 	if owner.Named != "" {
 		if next.Named = domain.ComputeHash(owner.Named); next.Named != previous.Named {

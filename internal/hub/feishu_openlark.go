@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,6 +58,8 @@ type FeishuRichClient interface {
 	FeishuClient
 	Brand() string
 	EnsureLoadingImageKey(ctx context.Context) string
+	UploadPicture(ctx context.Context, picture io.Reader) (key string, err error)
+	SendFile(ctx context.Context, target FeishuReplyTarget, name string, data io.Reader, idemKey string) error
 	OpenTurnCard(ctx context.Context, target FeishuReplyTarget, snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) (FeishuTurnCardSession, error)
 	ReopenTurnCard(target FeishuReplyTarget, cardID, messageID string, age time.Duration) FeishuTurnCardSession
 	SendReplyCards(ctx context.Context, target FeishuReplyTarget, cards []map[string]any, idemKey string) (lastMsgID string, err error)
@@ -217,6 +220,7 @@ type OpenLarkFeishuClient struct {
 	brand   string
 	baseURL string
 	client  *lark.Client
+	files   *lark.Client // has time for what is larger
 	httpCli *http.Client
 
 	mu              sync.Mutex
@@ -245,17 +249,14 @@ func NewOpenLarkFeishuClientWithBaseURL(brand, appID, appSecret, openBaseURL str
 	aid := strings.TrimSpace(appID)
 	sec := strings.TrimSpace(appSecret)
 	httpCli := &http.Client{Timeout: 15 * time.Second}
-	cli := lark.NewClient(
-		aid,
-		sec,
-		lark.WithOpenBaseUrl(baseURL),
-		lark.WithHttpClient(httpCli),
-		lark.WithLogLevel(larkcore.LogLevelWarn),
-	)
+	cli := func(by *http.Client) *lark.Client {
+		return lark.NewClient(aid, sec, lark.WithOpenBaseUrl(baseURL), lark.WithHttpClient(by), lark.WithLogLevel(larkcore.LogLevelWarn))
+	}
 	return &OpenLarkFeishuClient{
 		brand:     b,
 		baseURL:   baseURL,
-		client:    cli,
+		client:    cli(httpCli),
+		files:     cli(&http.Client{Timeout: sendWait}),
 		httpCli:   httpCli,
 		appID:     aid,
 		appSecret: sec,
@@ -746,19 +747,7 @@ func (c *OpenLarkFeishuClient) EnsureLoadingImageKey(ctx context.Context) string
 		return ""
 	}
 
-	req := larkim.NewCreateImageReqBuilder().
-		Body(larkim.NewCreateImageReqBodyBuilder().
-			ImageType("message").
-			Image(bytes.NewReader(gifBytes)).
-			Build()).
-		Build()
-	resp, err := c.client.Im.Image.Create(ctx, req)
-
-	var key string
-	if err == nil && resp != nil && resp.Success() && resp.Data != nil {
-		key = strings.TrimSpace(derefStrPtr(resp.Data.ImageKey))
-	}
-
+	key, _ := c.UploadPicture(ctx, bytes.NewReader(gifBytes))
 	c.mu.Lock()
 	c.loadingImgTried = true
 	if key != "" {
@@ -766,6 +755,49 @@ func (c *OpenLarkFeishuClient) EnsureLoadingImageKey(ctx context.Context) string
 	}
 	c.mu.Unlock()
 	return key
+}
+
+// UploadPicture has Feishu keep a picture for a card to show.
+func (c *OpenLarkFeishuClient) UploadPicture(ctx context.Context, picture io.Reader) (key string, err error) {
+	resp, err := c.client.Im.Image.Create(ctx, larkim.NewCreateImageReqBuilder().
+		Body(larkim.NewCreateImageReqBodyBuilder().ImageType("message").Image(picture).Build()).Build())
+	if err != nil {
+		return "", feishuUnreached("upload image", err)
+	}
+	if !resp.Success() || resp.Data == nil {
+		return "", newFeishuAPIError("upload image", resp.ApiResp, resp.Code, resp.Msg)
+	}
+	return strings.TrimSpace(derefStrPtr(resp.Data.ImageKey)), nil
+}
+
+// SendFile sends a file as a message of its own.
+func (c *OpenLarkFeishuClient) SendFile(ctx context.Context, target FeishuReplyTarget, name string, data io.Reader, idemKey string) error {
+	if err := target.private(); err != nil {
+		return err
+	}
+	kind := "stream" // as the document has it for all others; a video sent as one is no file message
+	if ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), ".")); slices.Contains([]string{"pdf", "doc", "xls", "ppt"}, ext) {
+		kind = ext
+	}
+	resp, err := c.files.Im.File.Create(ctx, larkim.NewCreateFileReqBuilder().
+		Body(larkim.NewCreateFileReqBodyBuilder().FileType(kind).FileName(name).File(data).Build()).Build())
+	if err != nil {
+		return feishuUnreached("upload file", err)
+	}
+	if !resp.Success() || resp.Data == nil {
+		return newFeishuAPIError("upload file", resp.ApiResp, resp.Code, resp.Msg)
+	}
+	content, _ := json.Marshal(map[string]string{"file_key": derefStrPtr(resp.Data.FileKey)})
+	var api *feishuAPIError
+	if _, err = c.sendMessageWithChain(ctx, target, "file", string(content), idemKey); err != nil && !errors.As(err, &api) {
+		err = feishuUnreached("send file", err)
+	}
+	return err
+}
+
+func feishuUnreached(what string, err error) error {
+	feishuLog("%s: %v", what, err)
+	return say.Errorf("没能传到飞书，过一会儿再试")
 }
 
 // OpenTurnCard creates a streaming CardKit v1 card and replies with a card ref; if CardKit is unavailable
@@ -1394,6 +1426,9 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, bot *botConn
 
 	case phaseChoice:
 		return pickFromCard(ctx, h, bot, event, cfg, syncBudget), nil
+
+	case "send":
+		return sendFromCard(ctx, h, val, syncBudget), nil
 
 	case "retry":
 		tidStr, _ := val["thread_id"].(string)

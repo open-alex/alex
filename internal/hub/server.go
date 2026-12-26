@@ -781,7 +781,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		return SendResult{}, err
 	}
 	if owner {
-		ownerData.Named = namedRepositories(ctx, h, node.ID, cwd, req.Prompt)
+		ownerData.Named, ownerData.Sends = namedRepositories(ctx, h, node.ID, cwd, req.Prompt), ownerDM
 	}
 	if owner && priorSess == nil && !req.moved && ownWords(ctx, h, req) && ag.Name == h.cfg.DefaultAgent && req.firing == nil && th.MissionID == "" {
 		ownerData.Lately = lately(ctx, h, th, min(latelyLimit, hookLimit-utf8.RuneCountInString(privateContext)))

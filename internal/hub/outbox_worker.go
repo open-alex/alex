@@ -30,6 +30,7 @@ type OutboxPayload struct {
 	Card  string            `json:"card,omitempty"`  // the message with what Alex says about it by itself: a question, or how a stop goes
 	Stops []feishuStop      `json:"stops,omitempty"` // what it stopped
 	Shown feishuShown       `json:"shown,omitzero"`
+	Woke  domain.MessageID  `json:"woke,omitempty"` // what began the turn these words come from, if he was not waiting for them
 
 	Parts    map[string]string `json:"parts,omitempty"`    // the files that came in other messages, and in which
 	Recalled string            `json:"recalled,omitempty"` // the message whose author took it back, and is asked whether to stop its work
@@ -256,6 +257,7 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 		if payload.Shown.Again > 0 && key != "" {
 			key += fmt.Sprint(":", payload.Shown.Again)
 		}
+		entry.IdempotencyKey = key
 		now := w.now()
 		w.mu.Lock()
 		if w.inFlight[entry.ID] {
@@ -282,7 +284,7 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 
 		var sendErr error
 		richCli, ok := client.(FeishuRichClient)
-		settles := ok && w.settle != nil && payload.Shown.visible()
+		settles := ok && w.settle != nil && (payload.Shown.visible() || payload.Woke != "")
 		if settles {
 			sendErr = w.settle(ctx, richCli, entry, payload)
 		} else if ok {
@@ -380,6 +382,9 @@ func (h *Hub) ensureOutboxWorker() *OutboxWorker {
 		})
 		h.outboxWorker.botFn = h.botClient
 		h.outboxWorker.settle = func(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) error {
+			if p.Woke != "" {
+				return sayWithFiles(ctx, h, client, row, p)
+			}
 			return h.feishuLive.settle(ctx, client, row, p)
 		}
 		h.outboxWorker.follow = func(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) {
@@ -393,15 +398,19 @@ func (h *Hub) ensureOutboxWorker() *OutboxWorker {
 // message of his is waiting for, like what came of a condition. id keeps it from
 // being said twice.
 func followUpInFeishu(ctx context.Context, h *Hub, threadID domain.ThreadID, id, text string) {
+	followUpWith(ctx, h, threadID, OutboxPayload{Text: text}, id)
+}
+
+func followUpWith(ctx context.Context, h *Hub, threadID domain.ThreadID, words OutboxPayload, id string) {
 	th, err := h.store.GetThread(ctx, threadID)
-	if err != nil || strings.TrimSpace(text) == "" || !h.localProfileAllowed(ctx, th) {
+	if err != nil || strings.TrimSpace(words.Text) == "" || !h.localProfileAllowed(ctx, th) {
 		return
 	}
 	route, ok := feishuRoute(ctx, h, threadID)
 	if !ok || route.ChatType != "p2p" || !h.verifiedOwner(ctx, route.OwnerScope) {
 		return
 	}
-	route.Inbound, route.Text, route.Shown = false, text, feishuShown{}
+	route.Inbound, route.Text, route.Woke, route.Shown = false, words.Text, words.Woke, feishuShown{}
 	payload, _ := json.Marshal(route)
 	if _, err = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", ChatID: th.ChatID, ThreadID: th.ID, IdempotencyKey: "feishu-" + id, PayloadJSON: string(payload)}); err != nil && !errors.Is(err, store.ErrOutboxTaken) {
 		feishuLog("对话 %s 有后续，没能记下要发的话: %v", threadID, err)

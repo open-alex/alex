@@ -21,12 +21,19 @@ var (
 // page shows such a file, so from a phone it opens nothing.
 func onDevice(link string) bool { return link != "" && !feishuWebLink.MatchString(link) }
 
-// whereFiles says where the files are that an answer links to.
-func whereFiles(ctx context.Context, h *Hub, thread domain.ThreadID, md string) string {
+// whereFiles says where the files are that an answer links to, or shows without
+// Feishu having them.
+func whereFiles(ctx context.Context, h *Hub, thread domain.ThreadID, md string, shown map[string]string) string {
 	src, found := []byte(md), false
 	_ = gast.Walk(parseFeishuGFM(src), func(n gast.Node, entering bool) (gast.WalkStatus, error) {
-		if link, ok := n.(*gast.Link); ok && entering && onDevice(string(link.Destination)) {
-			found = true
+		link := ""
+		switch n := n.(type) {
+		case *gast.Link:
+			link = string(n.Destination)
+		case *gast.Image:
+			link = string(n.Destination)
+		}
+		if found = shown[link] == "" && onDevice(link); found {
 			return gast.WalkStop, nil
 		}
 		return gast.WalkContinue, nil

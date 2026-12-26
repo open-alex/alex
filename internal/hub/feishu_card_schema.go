@@ -84,6 +84,7 @@ type FeishuTurnCardSnapshot struct {
 	Thinking     []string
 	WebURL       string
 	Restricted   bool
+	Buttons      []map[string]any
 }
 
 // FeishuTurnCardOptions carries optional Feishu assets and AppLink rewriting settings.
@@ -93,6 +94,7 @@ type FeishuTurnCardOptions struct {
 	Brand           string
 	LinkOpenMode    string
 	Again           int // tells it from the cards its message had before
+	Pictures        map[string]string
 }
 
 // FeishuCardLinkOptions controls AppLink wrapping for links rendered inside Feishu cards.
@@ -100,6 +102,7 @@ type FeishuCardLinkOptions struct {
 	WebBaseURL   string
 	Brand        string
 	LinkOpenMode string
+	Pictures     map[string]string
 }
 
 // FeishuApprovalCardInput holds the domain approval and contextual metadata for a pending card.
@@ -261,6 +264,8 @@ func assembleFeishuTurnCard(snap FeishuTurnCardSnapshot, omittedTools int, opts 
 			"margin":    "6px 0px 0px 0px",
 		})
 	}
+
+	bodyElements = append(bodyElements, snap.Buttons...)
 
 	// 5. Ultra-lightweight x-small two-column footer.
 	bodyElements = append(bodyElements, buildFeishuTraceFooter(snap, FeishuCardLinkOptions{
@@ -653,6 +658,7 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 		MaxRunes:           feishuMaxCardMarkdownRunes,
 		StripInternalLinks: snap.Restricted,
 		WebBaseURL:         opts.WebBaseURL,
+		Pictures:           opts.Pictures,
 		WrapLink: func(raw string) string {
 			if snap.Restricted {
 				return raw

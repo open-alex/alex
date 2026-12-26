@@ -731,14 +731,15 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		finalText, snap.Markdown = words, words
 	}
 
-	files := ""
+	said, got := finalText, brought{}
 	if !target.Restricted {
-		files = whereFiles(bgCtx, m.hub, t.threadID, finalText)
+		got = bring(context.WithoutCancel(turnCtx), m.hub, t.client, outboxID, t.threadID, said)
+		finalText += got.note
+		snap.Markdown, opts.Pictures = finalText, got.pictures
+		bgCtx, cancel = context.WithTimeout(context.WithoutCancel(turnCtx), 20*time.Second)
+		defer cancel()
 	}
-	if files != "" {
-		finalText += "\n\n> " + files
-		snap.Markdown = finalText
-	}
+	links := FeishuCardLinkOptions{WebBaseURL: target.WebBaseURL, Brand: t.client.Brand(), LinkOpenMode: target.LinkOpenMode, Pictures: got.pictures}
 
 	if !showProcess && sess != nil {
 		snap = briefly(snap)
@@ -751,6 +752,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	var deliveryErr error
 	anew := true
 	if sess != nil {
+		snap.Buttons = got.buttons
 		cardBytes := 0
 		if tmpCard := BuildFeishuTurnCard(snap, opts); tmpCard != nil {
 			cardBytes, _ = FeishuCardMetrics(tmpCard)
@@ -759,6 +761,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		if oversized && finalText != "" {
 			// TurnCard keeps concise lead + collapsed trace, remaining body relays via ReplyCards.
 			leadSnap := snap
+			leadSnap.Buttons = nil
 			leadSnap.Markdown, _ = truncateFeishuMarkdown(finalText, 900, say.T("…（完整内容见下方接力卡片）"))
 			deliveryErr = sess.Update(bgCtx, leadSnap, opts)
 			relayTarget := target
@@ -771,11 +774,9 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 				WebURL:     snap.WebURL,
 				ChatType:   target.ChatType,
 				Visibility: target.Visibility,
-			}, FeishuCardLinkOptions{
-				WebBaseURL:   target.WebBaseURL,
-				Brand:        t.client.Brand(),
-				LinkOpenMode: target.LinkOpenMode,
-			})
+				Buttons:    got.buttons,
+				Whole:      got.whole,
+			}, links)
 			if _, rErr := t.client.SendReplyCards(bgCtx, relayTarget, cards, "relay:"+t.seed); rErr != nil && deliveryErr == nil {
 				deliveryErr = rErr
 			}
@@ -791,7 +792,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			finalText = strings.TrimSpace(finalText + "\n\n> " + strings.ReplaceAll(aside, "\n", "\n> ")) // the phone previews the beginning
 		}
 		replyWebURL := snap.WebURL
-		if snap.State == FeishuTurnStateCompleted && files == "" && utf8.RuneCountInString(finalText) <= replyFlatThresholdRunes {
+		if snap.State == FeishuTurnStateCompleted && got.note == "" && utf8.RuneCountInString(finalText) <= replyFlatThresholdRunes {
 			replyWebURL = ""
 		}
 		cards := BuildFeishuReplyCards(FeishuReplyCardInput{
@@ -804,11 +805,9 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			WebURL:       replyWebURL,
 			ChatType:     target.ChatType,
 			Visibility:   target.Visibility,
-		}, FeishuCardLinkOptions{
-			WebBaseURL:   target.WebBaseURL,
-			Brand:        t.client.Brand(),
-			LinkOpenMode: target.LinkOpenMode,
-		})
+			Buttons:      got.buttons,
+			Whole:        got.whole,
+		}, links)
 		_, deliveryErr = t.client.SendReplyCards(bgCtx, target, cards, "final:"+t.seed)
 	}
 
@@ -831,7 +830,8 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		}
 	} else {
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, FeishuReactionFailed)
-		fallback := finalText
+		// As it was said: whoever sends it again adds the rest.
+		fallback := cmp.Or(said, finalText)
 		if fallback == "" || snap.State == FeishuTurnStateFailed { // the new card has the answer from the conversation
 			fallback = cmp.Or(snap.ErrorMessage, fallback)
 		}
