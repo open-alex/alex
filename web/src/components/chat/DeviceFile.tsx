@@ -75,8 +75,8 @@ async function fetchFile(turn: string, path: string) {
 /** 浏览器自己的报错是英文的：没连上，或者取到一半断了。 */
 const whyNot = (e: unknown) => (e instanceof TypeError ? t`没有取完，请再试一次。` : (e as Error).message);
 
-/** 回答里给他看的一张图，从那一轮的设备上取来。不是图、浏览器画不出来，就照文件的样子写（children）。取不到也这样写，再说原因。 */
-export function DevicePicture({ path, alt, children }: { path: string; alt: string; children: ReactNode }) {
+/** 回答里给他看的一张图，从那一轮的设备上取来。不是图、浏览器画不出来，就照文件的样子写（children，参数是取不取得到）。取不到也这样写，再说原因。 */
+export function DevicePicture({ path, alt, children }: { path: string; alt: string; children: (there: boolean) => ReactNode }) {
   const turn = use(TurnOf), written = use(WrittenAt);
   const box = useRef<HTMLSpanElement>(null);
   const [image, setImage] = useState<{ src: string; width: number; height: number }>();
@@ -116,7 +116,7 @@ export function DevicePicture({ path, alt, children }: { path: string; alt: stri
   if (!turn || why !== undefined)
     return (
       <span ref={box}>
-        {children}
+        {children(why === "")}
         {why && <span role="alert" className="text-[12px] text-[var(--danger-fg)]"> {why}</span>}
       </span>
     );

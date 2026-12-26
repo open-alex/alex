@@ -200,7 +200,7 @@ function leadsTo(target = ""): { file?: string; page?: string } {
 
 // Files in model output are on the device of that turn, which hands them out
 // itself. Never resolve these paths on the server.
-function ResultLink({ href: target, children, title }: ComponentPropsWithoutRef<"a">) {
+function ResultLink({ href: target, children, title, handed }: ComponentPropsWithoutRef<"a"> & { handed?: boolean }) {
   const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready");
   const { file: path, page: href } = leadsTo(target);
   if (href) {
@@ -228,7 +228,8 @@ function ResultLink({ href: target, children, title }: ComponentPropsWithoutRef<
   };
   return (
     <span data-checkout-file className="[overflow-wrap:anywhere]">
-      {children} <code className="select-all">{path}</code>{" "}
+      {/* What he is handed is his by its name. Where it lies matters when he has to fetch it there. */}
+      {children} <code className="select-all" title={path}>{handed && copy !== "manual" ? path.split("/").at(-1) : path}</code>{" "}
       <DeviceFile path={path} />
       <button
         type="button"
@@ -253,7 +254,7 @@ const components: Components = {
   img({ src, alt = "", title }) {
     const { file } = leadsTo(src);
     if (!file) return <img src={src} alt={alt} title={title} />;
-    return <DevicePicture path={file} alt={alt}><ResultLink href={src}>{alt || t`图片`}</ResultLink></DevicePicture>;
+    return <DevicePicture path={file} alt={alt}>{(there) => <ResultLink href={src} handed={there}>{alt || t`图片`}</ResultLink>}</DevicePicture>;
   },
   pre({ children }) {
     return <>{children}</>;
