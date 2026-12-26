@@ -657,6 +657,8 @@ export interface ThreadInfo {
   project?: { id: string; name: string };
   /** 和它是一件事的不止它一条。n 是一共几条，归档的也算。 */
   topic?: Topic;
+  /** 说的不是一件事：闲聊、问进度、回顾和群里的，归不到哪件里。 */
+  no_matter?: boolean;
 }
 
 export type DotColor = "none" | "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "gray";
@@ -1107,7 +1109,7 @@ export interface TimelineRow {
   more?: boolean;
   /** 那份回答所在的会话，取它提到的文件用。 */
   session_id?: string;
-  thread: { id: string; title: string; mission_id?: string; topic?: Topic };
+  thread: { id: string; title: string; mission_id?: string; topic?: Topic; no_matter?: boolean };
   /** 那一轮的编号，只用来把他的话和结果对上。跑的途中补的话也是同一个。 */
   turn?: string;
   attachments?: MessageAttachment[];
@@ -1414,6 +1416,7 @@ export const api = {
     reqJSON<{
       thread: ThreadInfo;
       topic?: Topic;
+      no_matter?: boolean;
       messages: MessageInfo[] | null;
       /** By message ID. */
       stops?: Record<string, Stopping>;

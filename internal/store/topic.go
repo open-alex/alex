@@ -84,6 +84,20 @@ func (s *Store) Topics(ctx context.Context, ids []domain.ThreadID) (map[domain.T
 	return list, rows.Err()
 }
 
+// OfNoMatter tells which of these conversations can be put into no topic.
+func (s *Store) OfNoMatter(ctx context.Context, ids []domain.ThreadID) (map[domain.ThreadID]bool, error) {
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	loose, err := threadIDs(s.reader.QueryContext(ctx, `SELECT t.id FROM threads t WHERE t.id IN (SELECT value FROM json_each(?)) AND NOT (`+aMatter+`)`, string(raw)))
+	out := make(map[domain.ThreadID]bool, len(loose))
+	for _, id := range loose {
+		out[id] = true
+	}
+	return out, err
+}
+
 // SameTopic returns the conversations of the topic that one belongs to, the
 // earliest first. There are none if there is no such conversation.
 func (s *Store) SameTopic(ctx context.Context, id domain.ThreadID) ([]domain.ThreadID, error) {

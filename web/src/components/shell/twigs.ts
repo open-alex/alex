@@ -24,6 +24,7 @@ export interface Talk {
   harness?: string;
   project?: { id: string; name: string };
   topic?: Topic;
+  no_matter?: boolean;
   device: string;
   /** 在哪个目录里做，没有绑的是空的 */
   folder: string;
@@ -60,7 +61,7 @@ export function talkOf(th: ThreadInfo, act: Activity, work?: ProgressSnapshot): 
   const mark = markOf(act, work && own.some(brokeOff));
   return {
     id: th.ID, title: act.title, mark, note: act.note, waits: own.length, held: mark === "held" ? (act.state === "waiting" ? t`等条件` : act.held === "offline" ? t`没连上` : t`排队中`) : undefined,
-    unread: !!th.Unread, at: Date.parse(th.UpdatedAt) || 0, harness: th.latest_session?.harness, project: th.project, topic: th.topic,
+    unread: !!th.Unread, at: Date.parse(th.UpdatedAt) || 0, harness: th.latest_session?.harness, project: th.project, topic: th.topic, no_matter: th.no_matter,
     device: deviceOf(th), folder: folderOf(th), group: groupOf(th), handover: !!th.latest_session?.session_id && ![th.latest_session.status, th.Status].includes("detached_external"),
   };
 }

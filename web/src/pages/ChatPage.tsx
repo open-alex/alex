@@ -366,6 +366,7 @@ export function ChatPage() {
               title={headerTitle}
               thread={detailQ.data?.thread}
               topic={detailQ.data?.topic}
+              noMatter={detailQ.data?.no_matter}
               harness={sess?.Harness}
               node={sessNodeName}
               usage={sessionUsage}

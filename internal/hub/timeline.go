@@ -35,6 +35,8 @@ type timelineThread struct {
 	Title   string           `json:"title"`
 	Mission domain.MissionID `json:"mission_id,omitempty"`
 	Topic   *store.Topic     `json:"topic,omitempty"`
+
+	NoMatter bool `json:"no_matter,omitempty"` // it can be put into no topic
 }
 
 type timelineRoute struct {
@@ -243,18 +245,19 @@ type livePlace struct{ state, note string }
 
 // timeline puts together one page of it.
 type timeline struct {
-	h      *Hub
-	talks  map[domain.ThreadID]*store.Talk
-	rows   map[domain.ThreadID]map[domain.MessageID][]*timelineRow // by the message they stand at
-	live   map[string]livePlace                                    // by turn
-	open   map[domain.MessageID]bool                               // what still stands there, by the sentence behind it
-	routes map[domain.ThreadID]map[domain.MessageID]store.Route
-	topics map[domain.ThreadID]*store.Topic
+	h        *Hub
+	talks    map[domain.ThreadID]*store.Talk
+	rows     map[domain.ThreadID]map[domain.MessageID][]*timelineRow // by the message they stand at
+	live     map[string]livePlace                                    // by turn
+	open     map[domain.MessageID]bool                               // what still stands there, by the sentence behind it
+	routes   map[domain.ThreadID]map[domain.MessageID]store.Route
+	topics   map[domain.ThreadID]*store.Topic
+	noMatter map[domain.ThreadID]bool
 }
 
 func newTimeline(ctx context.Context, h *Hub) (*timeline, error) {
 	b := &timeline{h: h, talks: map[domain.ThreadID]*store.Talk{}, rows: map[domain.ThreadID]map[domain.MessageID][]*timelineRow{},
-		live: map[string]livePlace{}, open: map[domain.MessageID]bool{}, routes: map[domain.ThreadID]map[domain.MessageID]store.Route{}, topics: map[domain.ThreadID]*store.Topic{}}
+		live: map[string]livePlace{}, open: map[domain.MessageID]bool{}, routes: map[domain.ThreadID]map[domain.MessageID]store.Route{}, topics: map[domain.ThreadID]*store.Topic{}, noMatter: map[domain.ThreadID]bool{}}
 	live, err := h.store.LiveTurns(ctx, "")
 	again, e := yetToBegin(ctx, h, "")
 	if err = cmp.Or(err, e); err != nil {
@@ -336,12 +339,17 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 // sort finds out which matters conversations belong to.
 func (b *timeline) sort(ctx context.Context, ids []domain.ThreadID) error {
 	topics, err := topicsOf(ctx, b.h, ids...)
+	if err != nil {
+		return err
+	}
 	maps.Copy(b.topics, topics)
+	none, err := b.h.store.OfNoMatter(ctx, ids)
+	maps.Copy(b.noMatter, none)
 	return err
 }
 
 func (b *timeline) thread(th domain.Thread) timelineThread {
-	return timelineThread{th.ID, cleanThreadTitle(th.Title), th.MissionID, b.topics[th.ID]}
+	return timelineThread{th.ID, cleanThreadTitle(th.Title), th.MissionID, b.topics[th.ID], b.noMatter[th.ID]}
 }
 
 func (b *timeline) put(at domain.MessageID, row *timelineRow, talk *store.Talk) {
@@ -911,7 +919,7 @@ func wouldGoOn(ctx context.Context, h *Hub) (*timelineThread, error) {
 	places, err := reachable(ctx, h, &SendRequest{Channel: "web", by: speaker{Name: theOwner}, ownerBinding: webOwner}, 20)
 	if k := slices.IndexFunc(places, func(p place) bool { return p.latest }); err == nil && k >= 0 {
 		topics, err := topicsOf(ctx, h, places[k].ID)
-		return &timelineThread{places[k].ID, cleanThreadTitle(places[k].Title), places[k].MissionID, topics[places[k].ID]}, err
+		return &timelineThread{ID: places[k].ID, Title: cleanThreadTitle(places[k].Title), Mission: places[k].MissionID, Topic: topics[places[k].ID]}, err
 	}
 	return nil, err
 }

@@ -31,7 +31,7 @@ async function putAway(qc: QueryClient, thread: { id: string; title: string }, a
 /** 一条对话能怎么办，归到哪件事，和这件事自己能怎么办。从哪一行点开的，都是这一张。 */
 export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
   /** 是哪条对话。只说一件事的时候没有。 */
-  thread?: { id: string; title: string };
+  thread?: { id: string; title: string; no_matter?: boolean };
   topic?: Topic;
   /** 说的是这条对话自己，也能改名、复制编号。知道它归档了没有，才能归档、取回。时间线上一句话的旁边没有。 */
   own?: { archived?: boolean; handover?: boolean };
@@ -81,8 +81,8 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
         for (const key of ["threads", "thread", "status"]) void qc.invalidateQueries({ queryKey: [key] });
         navigate("/c/" + thread.id);
       })} />}
-      {thread && own && <Line />}
-      {thread && <Item icon="suites" name={t`归到哪件事…`} disabled={busy} onPick={() => setStep("file")} />}
+      {thread && !thread.no_matter && own && <Line />}
+      {thread && !thread.no_matter && <Item icon="suites" name={t`归到哪件事…`} disabled={busy} onPick={() => setStep("file")} />}
       {thread && topic && <Item icon="branch" name={t`不是一件事`} sub={t`从《${topic.title}》里拿出来`} disabled={busy} onPick={() => regroup.mutate({ act: () => api.splitThread(thread.id), did: (res) => along(t`从《${topic.title}》里拿出来了`, res) })} />}
       {thread && topic && <Line />}
       {thread && topic && <Head>{t`《${topic.title}》 · ${topic.n} 条`}</Head>}
@@ -109,7 +109,7 @@ function Pick({ title, note, busy, wrong, not, onPick, ...frame }: Frame & { tit
   const [query, setQuery] = useState("");
   const list = useThreadList(query, {}, frame.open);
   const all = new Map<string, ThreadInfo>();
-  for (const th of list.rows) if (!not(th) && !all.has(th.topic?.id ?? th.ID)) all.set(th.topic?.id ?? th.ID, th);
+  for (const th of list.rows) if (!th.no_matter && !not(th) && !all.has(th.topic?.id ?? th.ID)) all.set(th.topic?.id ?? th.ID, th);
   const shown = [...all].slice(0, list.words ? undefined : FIRST);
   return (
     <Menu {...frame} role="dialog" title={title} wide>
@@ -154,10 +154,11 @@ function Rename({ title, label, id, was, ...frame }: Frame & { title: string; la
 }
 
 /** 气泡旁边的那个小按钮。选单要读对话的清单，点过才装上，免得每一行都带着一份。 */
-export function TopicTool({ thread }: { thread: { id: string; title: string; topic?: Topic } }) {
+export function TopicTool({ thread }: { thread: { id: string; title: string; topic?: Topic; no_matter?: boolean } }) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<boolean>();
   const name = t`这条对话归到哪件事`;
+  if (thread.no_matter) return null;
   return (
     <>
       <button ref={button} type="button" className="companion-msg-icon-btn" aria-haspopup="menu" aria-expanded={!!open} aria-label={name} title={name} onClick={() => setOpen(!open)}><Icon name="suites" className="xs" /></button>

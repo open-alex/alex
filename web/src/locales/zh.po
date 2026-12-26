@@ -6756,6 +6756,10 @@ msgstr "改动还没保存"
 msgid "改名"
 msgstr "改名"
 
+#: src/components/chat/TalkTop.tsx
+msgid "改名、复制 ID"
+msgstr "改名、复制 ID"
+
 #: src/components/topics/TopicMenu.tsx
 msgid "改名…"
 msgstr "改名…"

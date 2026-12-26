@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -351,7 +352,14 @@ func TestSomeConversationsAreAboutNothingInParticular(t *testing.T) {
 	}
 	m.opens("核对联系人", "整理手册")
 	m.are("整理手册： 整理手册 核对联系人")
+	loose, err := m.OfNoMatter(ctx, slices.Collect(maps.Values(m.ids)))
+	if err != nil || len(loose) != 4 {
+		t.Fatal(loose, err)
+	}
 	for _, title := range []string{"聊聊天气", "今天做了什么", "猜错了", "进度怎么样"} {
+		if !loose[m.ids[title]] {
+			t.Error("not told of", title)
+		}
 		if _, err := m.FileThread(ctx, m.ids[title], m.ids["整理手册"]); !errors.Is(err, ErrNoMatter) {
 			t.Fatal(title, err)
 		}

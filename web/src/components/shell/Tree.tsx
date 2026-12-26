@@ -336,7 +336,7 @@ function Bunch({ g, talks, by, open, holds, color, onTurn, onRecolor, onBegin, c
 }
 
 /** 问的是哪条对话、哪件事。 */
-type Asked = { thread?: { id: string; title: string; handover: boolean }; topic?: Talk["topic"] };
+type Asked = { thread?: { id: string; title: string; no_matter?: boolean; handover: boolean }; topic?: Talk["topic"] };
 interface Branches {
   group: string;
   talks: Talk[];
@@ -366,7 +366,7 @@ function Twigs({ group, talks, first, by, current, only, colorOf, isOpen, onTurn
   const all = twigs(talks), has = (twig: Twig) => twig.talks.some((x) => x.id === current);
   const list = more || all.length <= first + 1 ? all : all.filter((twig, i) => i < first || has(twig) || twig.talks.some(active));
   const hidden = all.length - list.length, at = list.findIndex(has);
-  const row = (talk: Talk) => ({ talk, current: talk.id === current, where: talk.group ?? (by === "project" ? undefined : talk.project?.name), color: talk.group || !talk.project ? undefined : colorOf(talk.project.id), asking: talk.id === asking, onAsk: (e: MouseEvent<HTMLElement>) => onAsk({ thread: { id: talk.id, title: talk.title, handover: talk.handover }, topic: talk.topic }, e) });
+  const row = (talk: Talk) => ({ talk, current: talk.id === current, where: talk.group ?? (by === "project" ? undefined : talk.project?.name), color: talk.group || !talk.project ? undefined : colorOf(talk.project.id), asking: talk.id === asking, onAsk: (e: MouseEvent<HTMLElement>) => onAsk({ thread: { id: talk.id, title: talk.title, no_matter: talk.no_matter, handover: talk.handover }, topic: talk.topic }, e) });
   return (
     <>
       {list.map((twig, i) => {

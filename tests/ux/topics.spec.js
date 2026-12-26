@@ -1,3 +1,4 @@
+import { decider, useDecider } from "./decider.js";
 import { test, expect, capture } from "./fixture.js";
 import { mine, settled, tools, within } from "./home.js";
 import { frames, openTree, sample, still, thread, threads, tree } from "./sidebar.js";
@@ -216,6 +217,41 @@ test("从气泡旁边归到一件事里，能搜；上一次改的在选单里�
   await expect.poll(() => seen(page)).toMatch(/^值班和周报 4 条/);
   await expect(named(page, "整理值班手册")).toHaveText("值班和周报");
 });
+
+for (const width of [1440, 390])
+  test.describe(`不是一件事的 ${width}`, () => {
+    test.use({ entry: "domain", viewport: { width, height: 900 }, hasTouch: width < 768, isMobile: width < 768 });
+
+    test("问进度那条归不到哪件里：挑的时候不列它，它自己的选单里也没有这一项", async ({ page, request }) => {
+      const kept = await say(request, { prompt: "整理值班手册", harness: "fake" }), other = await say(request, { prompt: "写这周的周报", harness: "fake" });
+      const service = await decider({ "现在在做什么": ["overall"] });
+      await useDecider(request, service);
+      await page.goto("/");
+      await settled(page);
+      await page.locator("main textarea:visible").fill("现在在做什么");
+      await page.getByRole("button", { name: "发送", exact: true }).click();
+      await expect(mine(page, "现在在做什么")).toHaveCount(1);
+      service.close();
+      const { threads: all } = await (await request.get("/api/v1/threads")).json();
+      const [asked] = all.map((th) => th.ID).filter((id) => ![kept, other].includes(id));
+      expect(all).toHaveLength(3);
+      const tool = page.getByRole("button", { name: "这条对话归到哪件事" });
+      await tools(page, mine(page, "写这周的周报"));
+      await expect(mine(page, "写这周的周报").locator(tool)).toHaveCount(1);
+      await expect(mine(page, "现在在做什么").locator(tool)).toHaveCount(0);
+      if (small(page)) await openTree(page);
+      await expect(node(page, asked), "列表里有它").toBeVisible();
+      await ask(page, asked);
+      await expect(page.getByRole("menuitem", { name: /^改名/ })).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: /^归到哪件事/ })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await ask(page, other);
+      await pick(page, /^归到哪件事/);
+      const dialog = page.getByRole("dialog", { name: "归到哪件事" });
+      await expect(dialog.locator(".mi"), "只有真归得过去的").toHaveText(["整理值班手册"]);
+      await capture(page, "pick");
+    });
+  });
 
 test("归不过去的时候写明为什么，选单不关", async ({ page, request, hubHome, site }) => {
   const id = await family(request, hubHome, site);
