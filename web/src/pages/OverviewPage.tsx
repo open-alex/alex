@@ -146,7 +146,8 @@ export function OverviewPage() {
       .map((a) => ({ localId: a.id, assetId: a.id, uploading: false, file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setText]);
-  const quote = useCallback((it: Quoted) => choose({ quote: it, direct: false }), [choose]);
+  // 后按的算：引用了一句，就去那一句所在的那条。
+  const quote = useCallback((it: Quoted) => choose({ quote: it, into: undefined, direct: false }), [choose]);
   const work = useWork(goOn);
   const toOwner = useCallback(() => setPanel(true), []);
   const { recent, citable } = useMemo(() => recentOf(line.rows), [line.rows]);
@@ -199,7 +200,7 @@ export function OverviewPage() {
             id="home"
             onSend={send}
             permission={{ usual: st && (st.runtime_config?.default_permission ?? "auto"), once: true, scope: t`只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外` }}
-            into={{ judges: !latest && !!classifierQ.data?.on, goesOn: latest ?? line.newest?.goes_on, only: !!latest, recent }}
+            into={{ judges: !latest && !!classifierQ.data?.on, goesOn: latest ?? line.newest?.goes_on, only: !!latest, recent: recent.filter((r) => r.id !== latest?.id) }}
             citable={citable}
             over={over}
             away={noOnlineNodes}

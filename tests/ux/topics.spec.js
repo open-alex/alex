@@ -260,6 +260,23 @@ for (const width of [1440, 390])
       await expect(where).toContainText("接着《整理值班手册》");
       await box.press(small(page) ? "ControlOrMeta+Enter" : "Enter");
       await expect.poll(() => went("再补一个附录")).toEqual([id.a]);
+
+      // 没送到、又回到框里的，再引用别的一句，就去引用的那条。
+      await page.goto("/?topic=" + id.a);
+      await expect(where).toContainText("接着《整理值班手册》");
+      if (!small(page)) {
+        await where.click();
+        await expect(page.getByRole("menuitemradio", { name: "接着《整理值班手册》" }), "接着的那条不列两遍").toHaveCount(1);
+        await page.keyboard.press("Escape");
+      }
+      await page.route("**/api/v1/chat/send", (route) => route.fulfill({ status: 503, body: "先等等" }), { times: 1 });
+      await says("附录放在最后");
+      await expect(box).toHaveValue("附录放在最后");
+      const other = page.locator("[data-answer]").filter({ hasText: "ack: 核对联系人" });
+      await tools(page, other);
+      await other.getByRole("button", { name: "引用这条回答" }).click();
+      await box.press(small(page) ? "ControlOrMeta+Enter" : "Enter");
+      await expect.poll(() => went("附录放在最后")).toEqual([id.b]);
       service.close();
     });
   });
