@@ -175,6 +175,32 @@ test("只看一件的时候另起一件，或者说到别的事里，就回到�
   await expect.poll(() => lines(page)).toHaveLength(3);
 });
 
+test("只看一件的时候刚说完就刷新：说的是这件，还留在这件里；另起的一件，回到整条线", async ({ page, request, hubHome, site }) => {
+  const id = await family(request, hubHome, site);
+  await page.goto("/?topic=" + id.a);
+  await expect.poll(() => lines(page)).toHaveLength(3);
+  const box = page.locator("main textarea:visible"), dest = page.locator("[data-auto-route-toggle]");
+  /** Alex 收到了，页面还没等到回音就刷新。 */
+  const cutOff = async (words) => {
+    const heard = new Promise((done) => page.route(/\/api\/v1\/(chat|intake)\/send$/, async (route) => done((await route.fetch()).ok()), { times: 1 }));
+    await box.fill(words);
+    await box.press("Enter");
+    expect(await heard).toBe(true);
+    await page.reload();
+  };
+  await cutOff("电话补好了再看一遍");
+  await expect.poll(() => lines(page)).toEqual(["整理值班手册", "核对联系人", "补上缺的电话", "电话补好了再看一遍"]);
+  await still(page);
+  await expect(page).toHaveURL(/topic=/);
+  await expect(page.locator("[data-only]")).toBeVisible();
+
+  await dest.click();
+  await page.getByRole("menuitemradio", { name: "新开一件" }).click();
+  await cutOff("订周五的会议室");
+  await expect(page).toHaveURL(/\/$/);
+  await expect.poll(() => lines(page)).toContain("订周五的会议室");
+});
+
 test("从气泡旁边归到一件事里，能搜；上一次改的在选单里还能撤回；整件合成一件，改名", async ({ page, request, hubHome, site }) => {
   test.setTimeout(60_000); // 要等提示自己走掉
   const id = await family(request, hubHome, site);

@@ -130,7 +130,7 @@ async function bothWidths(page, name, shown, look) {
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     await look();
-    await shown.scrollIntoViewIfNeeded();
+    await expect(() => shown.scrollIntoViewIfNeeded({ timeout: 1000 })).toPass({ timeout: 7000 }); // the page may just be putting a new one in its place
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), name + " " + width).toBeLessThanOrEqual(0);
     await capture(page, name + "-" + width);
   }
