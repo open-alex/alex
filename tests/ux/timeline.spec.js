@@ -371,7 +371,11 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
     });
     /** 交代四件：做完两件，一件等他，一件没做完。 */
     const jobs = async (request) => {
-      for (const prompt of ["整理值班手册", "核对发布清单", "推送发布分支 [FAKE:APPROVAL]", "同步账单 [FAKE:503]"]) await post(request, "chat/send", { prompt, harness: "fake" });
+      const say = (prompt) => post(request, "chat/send", { prompt, harness: "fake" });
+      for (const prompt of ["整理值班手册", "核对发布清单", "推送发布分支 [FAKE:APPROVAL]"]) await say(prompt);
+      // 出错的放在最后：同一个执行器后来又做成一件，就不算有问题了。
+      await expect.poll(async () => (await read(request, "progress")).done.length).toBe(2);
+      await say("同步账单 [FAKE:503]");
       await expect.poll(async () => { const p = await read(request, "progress"); return [p.done.length, p.owner.length, p.doing.length]; }).toEqual([2, 2, 0]);
     };
 
