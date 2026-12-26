@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"path/filepath"
@@ -32,30 +33,44 @@ func fileHandlers(h *Hub, mux *http.ServeMux) {
 			http.NotFound(w, r)
 			return
 		}
-		ask := protocol.TurnFileParams{SessionID: sess.ID, Path: r.URL.Query().Get("path")}
-		first, err := turnFile(ctx, h, sess.NodeID, ask)
+		begun := false
+		err = passFile(ctx, h, sess.NodeID, protocol.TurnFileParams{SessionID: sess.ID, Path: r.URL.Query().Get("path")}, w, func(f protocol.TurnFileResult) error {
+			begun = true
+			w.Header().Set("Content-Type", cmp.Or(mime.TypeByExtension(filepath.Ext(f.Name)), "application/octet-stream"))
+			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
+			w.Header().Set("Content-Length", strconv.FormatInt(f.Size, 10))
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Cache-Control", "no-store")
+			return nil
+		})
+		if err != nil && begun { // short of its announced length, the reader sees that it broke off
+			panic(http.ErrAbortHandler)
+		}
 		if err != nil {
 			http.Error(w, whyNoFile(ctx, h, sess.NodeID, err), http.StatusConflict)
-			return
-		}
-		w.Header().Set("Content-Type", cmp.Or(mime.TypeByExtension(filepath.Ext(first.Name)), "application/octet-stream"))
-		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": first.Name}))
-		w.Header().Set("Content-Length", strconv.FormatInt(first.Size, 10))
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Cache-Control", "no-store")
-		for part := first; ; {
-			if _, err := w.Write(part.Data); err != nil {
-				return
-			}
-			if ask.Offset += int64(len(part.Data)); ask.Offset >= first.Size {
-				return
-			}
-			// Short of its announced length, the reader sees that it broke off.
-			if part, err = turnFile(ctx, h, sess.NodeID, ask); err != nil || len(part.Data) == 0 || part.Size != first.Size || !part.Modified.Equal(first.Modified) {
-				panic(http.ErrAbortHandler)
-			}
 		}
 	})
+}
+
+// passFile hands on a file from a device as it arrives. take hears what it is before
+// that, and can turn it down.
+func passFile(ctx context.Context, h *Hub, node domain.NodeID, ask protocol.TurnFileParams, to io.Writer, take func(protocol.TurnFileResult) error) error {
+	first, err := turnFile(ctx, h, node, ask)
+	if err == nil {
+		err = take(first)
+	}
+	for part := first; err == nil; {
+		if _, err = to.Write(part.Data); err != nil {
+			return err
+		}
+		if ask.Offset += int64(len(part.Data)); ask.Offset >= first.Size {
+			return nil
+		}
+		if part, err = turnFile(ctx, h, node, ask); err == nil && (len(part.Data) == 0 || part.Size != first.Size || !part.Modified.Equal(first.Modified)) {
+			err = say.Errorf("这个文件正在变，请过一会儿再取")
+		}
+	}
+	return err
 }
 
 // whichFiles tells which of the things an answer puts in code are files that the

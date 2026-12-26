@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -68,6 +69,7 @@ func (d *Daemon) turnFile(ctx context.Context, p protocol.TurnFileParams) (proto
 			}
 			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() <= maxTurnFile {
 				out.There = append(out.There, name)
+				out.Found = append(out.Found, protocol.Found{As: name, Path: path, Age: time.Since(info.ModTime())})
 			}
 		}
 		return out, nil
