@@ -109,4 +109,8 @@
   .sh-page:not(:has(.page-body, .workspace, .page-head, .look)) {
     padding-bottom: var(--foot);
   }
+  /* What the keyboard goes to stops above the bar as well. */
+  .sh-page :is(.page-body, .workspace, .overflow-y-auto:has(.page-body, .workspace, > .page-head)) {
+    scroll-padding-bottom: var(--foot);
+  }
 }

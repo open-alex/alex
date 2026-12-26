@@ -129,7 +129,13 @@ for (const [path, width] of [["/", 1440], ["/progress", 1440], ["/", 390], ["/pr
       return [box.x + box.width / 2, box.y + box.height / 2];
     };
     const press = (page, [x, y]) => (width === 390 ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
-    const tops = (page) => rows(page).evaluateAll((all) => all.map((row) => Math.round(row.getBoundingClientRect().top)));
+    const tops = (page) => rows(page).evaluateAll((all) => all.map((row) => row.getBoundingClientRect().top));
+    /** 差不到半个像素算没动：入场动画收尾会差六十四分之一。 */
+    const still = async (page, before) => {
+      const now = await tops(page);
+      expect(now.length, "处理完的留在原地").toBe(before.length);
+      now.forEach((top, i) => expect(Math.abs(top - before[i]), "处理完的留在原地").toBeLessThan(0.5));
+    };
     /** 在一条上连点几下，它原地写明结果，下面的一条也不动。 */
     const twice = async (page, row, verb, said, gaps) => {
       await expect(button(row, verb)).toBeEnabled();
@@ -141,7 +147,7 @@ for (const [path, width] of [["/", 1440], ["/progress", 1440], ["/", 390], ["/pr
         await press(page, spot);
       }
       await expect(row).toContainText(said);
-      expect(await tops(page), "处理完的留在原地").toEqual(before);
+      await still(page, before);
     };
 
     test(where + "的批准先来的在上，连点几下只办一件，处理完的留在原地，收走时下一条先不收点击", async ({ page, request }) => {
@@ -191,7 +197,7 @@ for (const [path, width] of [["/", 1440], ["/progress", 1440], ["/", 390], ["/pr
       if (below) await expect(came).toHaveText("又来了 1 件");
       await press(page, spot);
       await expect.poll(() => waiting(request)).toBe("甲");
-      expect((await tops(page))[0]).toBe(top);
+      expect(Math.abs((await tops(page))[0] - top)).toBeLessThan(0.5);
       await expect(rows(page).first()).toContainText("已批准");
       await capture(page, "aimed");
       if (!below) return;

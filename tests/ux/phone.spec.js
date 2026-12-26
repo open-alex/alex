@@ -171,6 +171,28 @@ test("键盘出来的时候，搜索待在键盘上面，写的字和找到的�
   await expect.poll(async () => (await box.boundingBox()).y, "键盘收了回到中间").toBeGreaterThan(300);
 });
 
+test("用键盘往下走，停下的地方不会压在底栏底下", async ({ page }) => {
+  test.setTimeout(60_000);
+  for (const path of ["/settings", "/models"]) {
+    await page.goto(path);
+    await expect(page.locator("main .page-head")).toBeVisible();
+    const top = (await page.locator(".mob-bnav").boundingBox()).y, under = [];
+    let walked = 0;
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press("Tab");
+      const at = await page.evaluate(() => {
+        const el = document.activeElement;
+        return el?.closest("main") ? [(el.getAttribute("aria-label") || el.textContent).trim().slice(0, 20), el.getBoundingClientRect().bottom] : null;
+      });
+      if (!at) continue;
+      walked++;
+      if (at[1] > top) under.push(at);
+    }
+    expect(walked, path).toBeGreaterThan(8);
+    expect(under, path).toEqual([]);
+  }
+});
+
 for (const calm of [false, true])
   test(calm ? "减弱动效时抽屉直接到位" : "抽屉是从下面滑上来的，关上滑回去", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: calm ? "reduce" : "no-preference" });
