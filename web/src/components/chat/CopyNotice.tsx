@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { api, type CopyInfo } from "@/api/client";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
-import { agreesTo, awaitsReturn, onlyCommits } from "./chatUtils";
+import { agreesTo, awaitsReturn, looksFirst, onlyCommits } from "./chatUtils";
 
 /** 这条对话改在一份副本里。你的目录里现在还没有这些改动，所以一直说着，旁边就能放回去。放回去以后的结果写在对话里。没有改动就不写。换过目录或设备，之前那份没放回的也一直列着。 */
 export function CopyNotice({ copy, now, busy, onLook }: {
@@ -41,8 +41,6 @@ export function CopyNotice({ copy, now, busy, onLook }: {
   const title = working ? t`正在一份副本里做，做完再放回你的目录` : copy.waits ? t`等你目录里的另一条对话做完，就自动放回去` : commits ? t`文件都在你的目录里了，副本里还有 ${commits} 个提交` : now
     ? pending || unseen ? t`改在一份副本里，还没放回你的目录` : t`这条对话在一份副本里做`
     : nothing ? t`之前用的那份副本还在，没有要放回去的改动` : t`之前改在另一份副本里，还没放回你的目录`;
-  // 会少掉文件、换成这条对话处理好的版本、有放不了的、副本留不留得下、只剩提交，都先看过再放。
-  const look = !!commits || clash.length > 0 || !!diff?.less?.length || !!diff?.merged?.length || !!diff?.ignored?.length;
   const some = clash.slice(0, 2);
   return (
     <div data-copy-notice={now ? "now" : "before"} className="companion-panel-card hm-card is-line">
@@ -63,7 +61,7 @@ export function CopyNotice({ copy, now, busy, onLook }: {
         <span className="hm-acts">
           <button type="button" className="btn sm ghost" onClick={() => onLook(null)}>{t`看改动`}</button>
           {pending
-            ? <button type="button" className="btn sm primary" disabled={busy || putBack.isPending} title={busy ? t`等它做完再放回去` : undefined} onClick={() => (look ? onLook("merge") : putBack.mutate())}>{putBack.isPending && <Spin />}{t`放回去`}</button>
+            ? <button type="button" className="btn sm primary" disabled={busy || putBack.isPending} title={busy ? t`等它做完再放回去` : undefined} onClick={() => (looksFirst(diff) ? onLook("merge") : putBack.mutate())}>{putBack.isPending && <Spin />}{t`放回去`}</button>
             : <button type="button" className="btn sm" disabled={busy || isFetching} onClick={() => onLook("clean")}>{t`丢掉副本`}</button>}
         </span>
       )}

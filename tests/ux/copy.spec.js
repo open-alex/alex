@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { asks } from "./tools.js";
-import { folders, mode, worksIn } from "./home.js";
+import { folders, mode, openBar, worksIn } from "./home.js";
 
 // Edits files where it was started, the way Claude does, and writes down what it was told.
 const claude = `#!/bin/sh
@@ -79,6 +79,7 @@ const expect = soon.configure({ timeout: 20_000 });
 const button = (where, name) => where.getByRole("button", { name, exact: true });
 const inCopy = (page) => page.locator("[data-copy-notice]");
 const cameBack = (page) => page.locator("[data-system-notice]");
+const waits = (page) => page.locator("[data-owner-card] [data-progress-card]").filter({ hasText: "改动在副本里，还没放回你的目录" });
 const panelOf = (page) => page.locator("[data-diff-tab-panel]");
 const lost = (page) => panelOf(page).getByText(/^会从你的目录里删掉这 \d+ 个：/).locator("..");
 const guard = async (api, cwd) => {
@@ -263,6 +264,55 @@ test("390px 说一声放回去：它答完就到你的目录，写明放了几�
   expect(await repo.read("list.js")).toBe(half);
   await noScroll(page);
   await capture(page, "back-on-his-word-390");
+});
+
+// Two things about one directory at the same time. He never opens the second one, and on the
+// first page it has to say that its changes are not where he looks for them.
+for (const width of [390, 1440])
+  test(width + "px 改在副本里的那件列进首页的「等你」，写明是哪个文件：先放着就收走，再改了又列出来，在那里就能放回去", async ({ page, api, repo }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const row = waits(page);
+    const other = await guard(api, repo.path);
+    const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
+    await expect.poll(async () => (await api("progress")).owner.map((i) => i.phase)).toContain("copy");
+    await page.goto("/");
+    await openBar(page);
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("改动在副本里，还没放回你的目录（package.json）。要的话说一声「放回去」。");
+    await noScroll(page);
+    await capture(page, "waits-for-him-" + width);
+
+    await button(row, "先放着").click();
+    await expect(row).toHaveCount(0);
+    expect(await repo.read("package.json")).toBe(text("0.3.0"));
+    await api("chat/send", { prompt: "再写一份说明", harness: "cc", thread_id });
+    await expect.poll(async () => (await api("progress")).owner.find((i) => i.phase === "copy")?.detail ?? "").toContain("说明.md");
+    await page.goto("/");
+    await openBar(page);
+    await expect(row).toContainText("说明.md");
+    await expect(row).toContainText("package.json");
+
+    await leaves(api, other);
+    await button(row, "放回去").click();
+    await expect(page.getByText(/^放回去了 2 个文件/)).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await capture(page, "put-back-from-the-list-" + width);
+    expect(await repo.read("package.json")).toBe(text("0.4.0"));
+    expect(await repo.read("说明.md")).toBe("用法\n");
+    expect(await repo.read("list.js")).toBe(half);
+  });
+
+test("他那边也改了同一处的，在「等你」里不直接放，请他打开对话先看", async ({ page, api, repo }) => {
+  await guard(api, repo.path);
+  await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
+  await expect.poll(async () => (await api("progress")).owner.map((i) => i.phase)).toContain("copy");
+  await repo.write("package.json", text("1.0.0"));
+  await page.goto("/");
+  const row = waits(page);
+  await button(row, "放回去").click();
+  await expect(page.getByRole("alert")).toContainText("这次要先看过再放：打开这条对话");
+  await expect(button(row, "放回去")).toBeEnabled();
+  expect(await repo.read("package.json")).toBe(text("1.0.0"));
 });
 
 test("你的目录里已经删掉的文件，让这条对话处理以后再放：确认时写明会重新放一个", async ({ page, api, repo }) => {

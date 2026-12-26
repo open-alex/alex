@@ -5,6 +5,7 @@ import { Check, ChevronRight, MessagesSquare, MoveUpRight, Stamp, X } from "luci
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type ApprovalInfo, type GroupAsk, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
+import { agreesTo, looksFirst } from "@/components/chat/chatUtils";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
@@ -338,7 +339,14 @@ export function useUnheardWord(item: ProgressItem, on: boolean) {
 
 const answers = (item: ProgressItem, canAnswer: boolean) => canAnswer && item.mission_id && item.generation;
 
-/** 没做完、等你确认、做到一半断了的，能按哪几样。 */
+/** 副本里的改动放回你的目录。放之前的样子要是得先看过，就不在清单上放。 */
+async function putBack(session: string) {
+  const diff = await api.worktreeDiff(session);
+  if (looksFirst(diff)) throw new Error(t`这次要先看过再放：打开这条对话，在上面点「放回去」`);
+  return (await api.worktreeMerge(session, false, agreesTo(diff))).message;
+}
+
+/** 没做完、等你确认、做到一半断了、改动还在副本里的，能按哪几样。 */
 export function progressActs(item: ProgressItem, own: RowProps<ProgressItem>, { canAnswer, ask, onGoOn }: {
   canAnswer: boolean; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void;
 }): OwnerAct[] {
@@ -348,13 +356,15 @@ export function progressActs(item: ProgressItem, own: RowProps<ProgressItem>, { 
   const complete = () =>
     api.changeMission(item.mission_id!, item.revision!, { action: "complete", checked: (item.criteria ?? []).map((_, i) => i) }).then(() => t`已确认做完「${item.title}」`);
   const recheck = () => api.controlMission(item.mission_id!, "answer", { generation: item.generation, instruction: item.recheck }).then((res) => res.receipt);
+  const copied = item.phase === "copy";
   const all: (OwnerAct | false | undefined | "" | 0)[] = [
     (allow || item.message_id) && confirm && item.revision && { label: t`确认做完`, said: t`已确认做完`, primary: true, run: () => own.run(own.row, t`已确认做完`, complete) },
     allow && item.recheck && { label: item.recheck, said: t`已安排检查`, primary: true, run: () => own.run(own.row, t`已安排检查`, recheck) },
     allow && { label: askTitle("instruction", item), primary: !confirm && !item.recheck, run: () => ask(item, "instruction") },
     allow && !confirm && item.ask_at && { label: askTitle("extend", item), run: () => ask(item, "extend") },
-    onGoOn && item.message_id && { label: t`接着做`, said: t`在接着做`, primary: true, run: () => own.run(own.row, t`在接着做`, async () => { onGoOn(item); return ""; }) },
-    brokeOff(item) && item.message_id && { label: t`先放着`, said: t`已收起`, run: () => own.run(own.row, t`已收起`, seen) },
+    onGoOn && item.message_id && !copied && { label: t`接着做`, said: t`在接着做`, primary: true, run: () => own.run(own.row, t`在接着做`, async () => { onGoOn(item); return ""; }) },
+    copied && { label: t`放回去`, said: t`已交代放回`, primary: true, run: () => own.run(own.row, t`已交代放回`, () => putBack(item.copy!)) },
+    (brokeOff(item) || copied) && item.message_id && { label: t`先放着`, said: t`已收起`, run: () => own.run(own.row, t`已收起`, seen) },
   ];
   return all.filter((a): a is OwnerAct => !!a);
 }

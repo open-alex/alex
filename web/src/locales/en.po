@@ -4505,6 +4505,10 @@ msgstr "Interrupted"
 msgid "已中断 · 结果待核对"
 msgstr "Interrupted · result needs checking"
 
+#: src/components/OwnerList.tsx
+msgid "已交代放回"
+msgstr "Asked for"
+
 #: src/components/OwnerAsk.tsx
 msgid "已交给原事项"
 msgstr "Handed to the mission"
@@ -6506,6 +6510,7 @@ msgstr "Left for a long time. Still wanted?"
 
 #: src/components/chat/CopyNotice.tsx
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/OwnerList.tsx
 msgid "放回去"
 msgstr "Put back"
 
@@ -10685,6 +10690,10 @@ msgstr "Files of this conversation are kept in:"
 #: src/components/Meet.tsx
 msgid "这次没有听到可以记下的。"
 msgstr "There was nothing to note this time."
+
+#: src/components/OwnerList.tsx
+msgid "这次要先看过再放：打开这条对话，在上面点「放回去」"
+msgstr "Look at this one first: open the conversation and press “Put back” there"
 
 #: src/components/Meet.tsx
 msgid "这段时间没有你说过的话"

@@ -302,6 +302,9 @@ export const awaitsReturn = (diff?: WorktreeDiffResponse) => !!diff && (diff.fil
 /** 文件都已经在你的目录里，副本里只剩提交。提交不带过来，所以这时没有什么会再放回去。 */
 export const onlyCommits = (diff?: WorktreeDiffResponse) => !!diff?.ahead_count && diff.files.length === 0 && !diff.clash?.length;
 
+/** 会少掉文件、换成这条对话处理好的版本、有放不了的、副本留不留得下、只剩提交，都先看过再放。 */
+export const looksFirst = (diff?: WorktreeDiffResponse) => onlyCommits(diff) || !!(diff?.clash?.length || diff?.less?.length || diff?.merged?.length || diff?.ignored?.length);
+
 export function cleanFileBasename(path?: string): string {
   if (!path) return "";
   const clean = path.replace(/\\/g, "/").trim();

@@ -4505,6 +4505,10 @@ msgstr "已中断"
 msgid "已中断 · 结果待核对"
 msgstr "已中断 · 结果待核对"
 
+#: src/components/OwnerList.tsx
+msgid "已交代放回"
+msgstr "已交代放回"
+
 #: src/components/OwnerAsk.tsx
 msgid "已交给原事项"
 msgstr "已交给原事项"
@@ -6506,6 +6510,7 @@ msgstr "放了很久的这些，还做不做"
 
 #: src/components/chat/CopyNotice.tsx
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/OwnerList.tsx
 msgid "放回去"
 msgstr "放回去"
 
@@ -10685,6 +10690,10 @@ msgstr "这条对话的文件放在："
 #: src/components/Meet.tsx
 msgid "这次没有听到可以记下的。"
 msgstr "这次没有听到可以记下的。"
+
+#: src/components/OwnerList.tsx
+msgid "这次要先看过再放：打开这条对话，在上面点「放回去」"
+msgstr "这次要先看过再放：打开这条对话，在上面点「放回去」"
 
 #: src/components/Meet.tsx
 msgid "这段时间没有你说过的话"
