@@ -38,10 +38,11 @@ type keptWords struct {
 	Notice      string         `json:"notice,omitempty"`
 	OnlyTool    string         `json:"only_tool,omitempty"`
 	Chose       bool           `json:"chose,omitempty"`
+	Asked       string         `json:"asked,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool, req.chose})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked})
 	return string(raw)
 }
 
@@ -53,7 +54,7 @@ func unpack(f store.Followup) SendRequest {
 	if req.firing = k.Firing; req.firing != nil {
 		req.firing.Saved = true // the task counted this run when it was kept
 	}
-	req.saidAt, req.controlNotice, req.onlyTool, req.chose = k.Said, k.Notice, k.OnlyTool, k.Chose
+	req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked = k.Said, k.Notice, k.OnlyTool, k.Chose, k.Asked
 	req.followup, req.message = f.ID, f.Message
 	return req
 }
@@ -62,7 +63,7 @@ func unpack(f store.Followup) SendRequest {
 // and which message they came in differ.
 func alike(a, b SendRequest) bool {
 	bare := func(r SendRequest) string {
-		r.Prompt, r.modelPrompt, r.AssetIDs, r.ExternalMsgID = "", "", nil, ""
+		r.Prompt, r.modelPrompt, r.AssetIDs, r.ExternalMsgID, r.asked = "", "", nil, "", ""
 		if r.feishuRoute != nil {
 			route := *r.feishuRoute
 			route.ReplyTo = ""

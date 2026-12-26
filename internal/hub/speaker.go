@@ -107,6 +107,7 @@ func noteSpeaker(ctx context.Context, h *Hub, req SendRequest, id domain.Message
 		by = req.by
 	}
 	_ = h.store.MarkSaidBy(ctx, id, by.Name)
+	_ = h.store.MarkAnswer(ctx, id, req.asked)
 	if req.by.Away && req.feishuRoute == nil {
 		_ = h.store.MarkFromDomain(ctx, id)
 	}

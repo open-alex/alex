@@ -503,6 +503,22 @@ func TestAPickThatCannotGoOutAsksAgain(t *testing.T) {
 	if err := r.h.store.UpdateSessionStatusOnly(t.Context(), res.SessionID, domain.SessionCompleted); err != nil {
 		t.Fatal(err)
 	}
+	device := must(r.h.store.GetNode(t.Context(), "nod_test"))
+	signedOut := device
+	signedOut.Harnesses = slices.Clone(device.Harnesses)
+	for i := range signedOut.Harnesses {
+		signedOut.Harnesses[i].Status = "needs_auth"
+	}
+	if err := r.h.store.UpsertNode(t.Context(), signedOut); err != nil {
+		t.Fatal(err)
+	}
+	if w := r.picks(id, 1); w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "NO_CAPABLE") {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	r.stands(res.ThreadID, "open", "")
+	if err := r.h.store.UpsertNode(t.Context(), device); err != nil {
+		t.Fatal(err)
+	}
 	r.picked(id, 1)
 	nextDispatch(t, r.to)
 }
@@ -619,7 +635,7 @@ func TestWhoMayAskAndAnswer(t *testing.T) {
 	w := httptest.NewRecorder()
 	q := httptest.NewRequest("GET", "http://127.0.0.1:9740/api/v1/progress", nil)
 	q.RemoteAddr = "127.0.0.1:12345"
-	if r.h.Handler().ServeHTTP(w, q); strings.Contains(w.Body.String(), "晚三天") {
+	if r.h.Handler().ServeHTTP(w, q); strings.Contains(w.Body.String(), "晚三天") || strings.Contains(w.Body.String(), "先发哪一版") {
 		t.Errorf("others read it: %s", w.Body)
 	}
 }

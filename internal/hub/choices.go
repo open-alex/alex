@@ -186,8 +186,16 @@ func saidInstead(ctx context.Context, h *Hub, req *SendRequest) {
 		return
 	}
 	if ended, _ := endChoice(ctx, h, req.ThreadID, store.ChoiceTyped); ended {
+		req.asked = open[0].Question
 		req.modelPrompt += "\n\n[Alex 的记录] 你问过本人「" + plainLabel(open[0].Question, 300) + "」。他没有点选项，说的是上面这句。那个问题已经收起，还需要他定就再问。"
 	}
+}
+
+// leftOpen tells whether he has put the last question of a conversation off. What it was
+// about is as unsettled as before, whatever he says there next.
+func leftOpen(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
+	all, err := h.store.ChoicesIn(ctx, tid)
+	return err != nil || len(all) > 0 && all[len(all)-1].State == store.ChoiceDismissed
 }
 
 // choiceOverError is for whoever comes second.
@@ -245,7 +253,7 @@ func pickedSentence(ctx context.Context, h *Hub, c store.Choice, option int, by 
 		return SendRequest{}, say.Errorf("这条对话不是你的，答不了")
 	}
 	o := c.Options[option]
-	req := SendRequest{ThreadID: th.ID, Channel: "web", ExternalChatID: "main", ExternalMsgID: domain.NewID("pick"), by: by, ownerBinding: binding, saidAt: entry, feishuRoute: route, chose: true, Prompt: pickedWords(c, option)}
+	req := SendRequest{ThreadID: th.ID, Channel: "web", ExternalChatID: "main", ExternalMsgID: domain.NewID("pick"), by: by, ownerBinding: binding, saidAt: entry, feishuRoute: route, chose: true, asked: c.Question, Prompt: pickedWords(c, option)}
 	if route != nil {
 		req.Channel = "feishu"
 	}
@@ -294,8 +302,8 @@ func choiceRoutes(h *Hub, mux *http.ServeMux) {
 			switch {
 			case errors.As(err, &over):
 				http.Error(w, err.Error(), http.StatusConflict)
-			case errors.As(err, &refused):
-				http.Error(w, err.Error(), http.StatusBadRequest)
+			case errors.As(err, &refused), errors.Is(err, ErrNoCapable), errors.Is(err, errNodeOffline):
+				http.Error(w, notSent(h, r, err), http.StatusBadRequest)
 			default:
 				answerPage(w, out, err, say.T("这个问题不在了，请刷新"))
 			}

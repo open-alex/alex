@@ -72,6 +72,11 @@ func mayCommit(ctx context.Context, h *Hub, mid domain.MissionID, u *store.Uncom
 	if words = words[read+1:]; len(words) == 0 {
 		return goAhead{kept: waits}, "", true
 	}
+	if waits { // picking a way to go on approves of nothing, and what it says are not his words
+		if words = slices.DeleteFunc(words, func(w store.Saying) bool { return w.Picked }); len(words) == 0 {
+			return goAhead{kept: true}, "", true
+		}
+	}
 	last = words[len(words)-1].ID
 	ctx, files := context.WithoutCancel(ctx), u.Files
 	g, ok = inTime(h, heardUpTo{mid, last}, smallWait, func() goAhead { return readWords(ctx, h, files, words, waits) })
