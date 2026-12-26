@@ -179,6 +179,11 @@ func (s *Store) ReopenChoice(ctx context.Context, id string) error {
 	return err
 }
 
+// EndChoiceByID puts one question away. Its conversation may have another one by then.
+func (s *Store) EndChoiceByID(ctx context.Context, id string, state ChoiceState, at time.Time) (bool, error) {
+	return changed(s.writer.ExecContext(ctx, `UPDATE owner_choices SET state=?, ended_at=? WHERE id=? AND state='open'`, state, timeText(at), id))
+}
+
 // EndChoice puts the question of a conversation away without an answer. It returns none
 // if there was none.
 func (s *Store) EndChoice(ctx context.Context, tid domain.ThreadID, state ChoiceState, at time.Time) (string, error) {

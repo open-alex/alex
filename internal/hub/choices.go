@@ -178,16 +178,17 @@ func endChoice(ctx context.Context, h *Hub, tid domain.ThreadID, state store.Cho
 // works out whether it is the answer: a model that still has to know asks again. It is
 // told what the question was, as this may be another one.
 func saidInstead(ctx context.Context, h *Hub, req *SendRequest) {
-	if req.missionItemID != "" || req.firing != nil || req.taken != nil || !ownWords(ctx, h, *req) {
+	if req.chose || req.missionItemID != "" || req.firing != nil || req.taken != nil || !ownWords(ctx, h, *req) {
 		return
 	}
-	open, err := h.store.OpenChoices(ctx, req.ThreadID)
-	if err != nil || len(open) == 0 {
+	c, err := openChoice(ctx, h, req.ThreadID)
+	if err != nil {
 		return
 	}
-	if ended, _ := endChoice(ctx, h, req.ThreadID, store.ChoiceTyped); ended {
-		req.asked = open[0].Question
-		req.modelPrompt += "\n\n[Alex 的记录] 你问过本人「" + plainLabel(open[0].Question, 300) + "」。他没有点选项，说的是上面这句。那个问题已经收起，还需要他定就再问。"
+	if ended, _ := h.store.EndChoiceByID(ctx, c.ID, store.ChoiceTyped, h.now()); ended {
+		choiceMoved(ctx, h, c.Thread)
+		req.asked = c.Question
+		req.modelPrompt += "\n\n[Alex 的记录] 你问过本人「" + plainLabel(c.Question, 300) + "」。他没有点选项，说的是上面这句。那个问题已经收起，还需要他定就再问。"
 	}
 }
 
@@ -322,22 +323,19 @@ func choiceRoutes(h *Hub, mux *http.ServeMux) {
 		return map[string]any{"choice": viewChoice(c), "held": res.Held, "status_text": res.StatusText}, nil
 	})
 	handle("POST /api/v1/choices/{id}/dismiss", func(r *http.Request, id string) (any, error) {
+		ended, err := h.store.EndChoiceByID(r.Context(), id, store.ChoiceDismissed, h.now())
+		if err != nil {
+			return nil, err
+		}
 		c, err := h.store.GetChoice(r.Context(), id)
 		if err != nil {
 			return nil, err
 		}
-		if c.State == store.ChoiceOpen {
-			if _, err = endChoice(r.Context(), h, c.Thread, store.ChoiceDismissed); err == nil {
-				c, err = h.store.GetChoice(r.Context(), id)
-			}
-			if err != nil {
-				return nil, err
-			}
-			if c.State == store.ChoiceDismissed {
-				return map[string]any{"choice": viewChoice(c)}, nil
-			}
+		if !ended {
+			return nil, choiceOverError{c}
 		}
-		return nil, choiceOverError{c}
+		choiceMoved(r.Context(), h, c.Thread)
+		return map[string]any{"choice": viewChoice(c)}, nil
 	})
 }
 
