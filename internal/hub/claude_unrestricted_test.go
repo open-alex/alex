@@ -280,7 +280,7 @@ func TestAGoalFreesClaudeOnlyWhenPushedOnThePage(t *testing.T) {
 			if w := webCall(t, h, "POST", "/api/v1/missions/"+string(newGoal(t, h, "标题改好", c.via))+"/advance", body, c.via); w.Code != http.StatusAccepted {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
-			starts(c.work, "held-plan", c.work, "held-plan", c.work)
+			starts(c.work, "held-plan", c.work, "held-plan", c.work, "held-plan") // two steps, each settled before, and a last look
 		})
 	}
 }

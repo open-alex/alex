@@ -369,7 +369,7 @@ func (h *Hub) memoryHandler(ctx context.Context, w http.ResponseWriter, r *http.
 func (h *Hub) identifyWebRequest(r *http.Request, req *SendRequest) {
 	if req.Channel == "" && r.Header.Get("X-Alex-Web") == "1" {
 		req.Channel = "web"
-		if r.Header.Get(fromTheCommandLine) == "" && h.ownerBrowserRequest(r) && !(anyUnrestricted(r.Context(), h) && calledByExecutor(r)) {
+		if r.Header.Get(fromTheCommandLine) == "" && h.ownerBrowserRequest(r) && (!anyUnrestricted(r.Context(), h) || !calledByExecutor(r)) {
 			req.ownerBinding = webOwner
 		}
 	}
