@@ -91,6 +91,39 @@ func TestOneAfterAnotherNeedsNoWordOfHis(t *testing.T) {
 	}
 }
 
+// What is left in its copy has not come to him. That he puts the line about it away does
+// not make it over. It is once he has it put back, where nothing is committed for him.
+func TestWhatIsLeftInItsCopyIsNotOver(t *testing.T) {
+	r := newCopyRig(t)
+	del, _ := r.say("看看 del 命令怎么写", nil)
+	top, dir := r.inLine(del, "等 del 那条做完，再加 top 命令", "in_copy")
+	r.ends(top)
+	r.ends(del)
+	r.itsTurn(top)
+	r.put(dir, "top.go", "package app\n\nfunc top() {}\n")
+	r.ends(top)
+	row := r.untilItWaits(top, "top.go")
+	if w := webCall(t, r.h, http.MethodPost, "/api/v1/progress/seen", map[string]any{"message_id": row.Message}, nil); w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	r.h.SetClock(func() time.Time { return time.Now().Add(2 * copyLooked) })
+	for range 3 {
+		r.h.tickControls(t.Context())
+	}
+	mid := mustThread(t, r.h, top.ThreadID).MissionID
+	if got := missionStatus(t, r.h, mid); got != domain.MissionActive || len(r.copies(top)) != 1 {
+		t.Fatalf("%s with %d copies: %+v", got, len(r.copies(top)), r.record(top))
+	}
+	r.calls(top, http.MethodPost, "merge", map[string]any{}, http.StatusOK, "")
+	waitForCondition(t, 30*time.Second, func() bool {
+		r.h.tickControls(t.Context())
+		return missionStatus(t, r.h, mid) == domain.MissionCompleted
+	}, "it to be over")
+	if !r.holds(r.repo, "top.go") {
+		t.Error("it is not in his directory")
+	}
+}
+
 // It stays his to look at when he said so, when the turn came to nothing, when it has
 // stopped to ask him, and when the copy held something before.
 func TestWhatWaitedInLineAndIsHisToSee(t *testing.T) {

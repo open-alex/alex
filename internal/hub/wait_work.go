@@ -503,7 +503,7 @@ func answeredInTurn(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 	if err := w.lookAt(ctx, h); err != nil || w.goesOn && w.note == "" {
 		return false, true
 	}
-	if !w.done {
+	if left, there := leftInCopy(ctx, h, c.Thread); !w.done || there && left.Turn != "" { // even if he has put that line away
 		return false, false
 	}
 	c.Phase, c.Detail, c.Asked, c.AskAt = "over", say.T("已回复，结果在原对话里。"), false, time.Time{}

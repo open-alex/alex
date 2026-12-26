@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -191,6 +192,11 @@ func TestThePageOfWhatWasOnlyAnsweredSaysSo(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Delivery.Ended != tc.ended || got.Delivery.Verified != tc.verified {
 			t.Errorf("%s: %d %+v %v", tc.words, w.Code, got.Delivery, err)
 		}
+		m, _, err := s.h.store.GetMission(t.Context(), mid)
+		facts, e := s.h.deliveryFacts(t.Context(), m)
+		if others := facts.public(false); err != nil || e != nil || others.Ended != "" {
+			t.Errorf("others read %q %v %v", others.Ended, err, e)
+		}
 	}
 }
 
@@ -275,6 +281,27 @@ func TestWhatWaitedItsTurnIsNotOverIfItsTurnIsLost(t *testing.T) {
 	stays("seen")
 	s.ends(s.turn(tid, "接着做"), "done")
 	s.isOver(mid, true)
+}
+
+// Nor is what he has called off before its turn came. It has not been begun.
+func TestWhatIsCalledOffInLineIsNotOver(t *testing.T) {
+	s := newSite(t)
+	s.checks("")
+	first, _ := s.asksFor("按钮改大一点")
+	tid := another(t, s.h, "按钮改完，"+question, nil).ThreadID
+	s.settle()
+	turn := s.running()
+	asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "conversation", "thread_id": first, "then": question})
+	s.ends(turn, "done")
+	mid := s.about(tid)
+	if code, body := s.onPage(mid, "cancel-wait", map[string]any{"generation": s.control(mid).Generation}); code != http.StatusOK {
+		t.Fatal(code, body)
+	}
+	s.checks("passed")
+	s.settle()
+	s.ticks(30 * time.Minute)
+	s.isOver(mid, false)
+	s.wants(mid, "待开始", "idle", "")
 }
 
 // A goal that he has set, or said when it is done, is still his to close.
