@@ -301,6 +301,8 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				return
 			}
 			req.AgentID = ag.ID
+			_, known := madeByExecutor(r) // the door has turned away those that are known
+			req.State.Unproved = !known
 			if req.Name == "" {
 				req.Name = req.Kind + ":" + req.ScheduleExpr
 			}

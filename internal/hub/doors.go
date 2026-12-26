@@ -355,9 +355,15 @@ func onHisPage(h *Hub, r *http.Request) bool {
 	return err == nil && origin.Host != "" && strings.EqualFold(origin.Host, r.Host) && r.Header.Get("X-Alex-Web") == "1" && ownersToken(h, r)
 }
 
-// byHisHand is the most that can be said of a request: it comes from his page, and no
-// executor on this machine passes for that.
-func byHisHand(h *Hub, r *http.Request) bool { return onHisPage(h, r) && !calledByExecutor(r) }
+// byHisHand is the most that can be said of a request: it comes from his page, and surely
+// no executor on this machine passes for that.
+func byHisHand(h *Hub, r *http.Request) bool {
+	if !onHisPage(h, r) {
+		return false
+	}
+	executor, known := madeByExecutor(r)
+	return known && !executor
+}
 
 var errPermissionIsHis = say.Errorf("默认权限只有本人能改，请在网页的设置里改")
 

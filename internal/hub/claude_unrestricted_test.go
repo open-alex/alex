@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -357,6 +358,135 @@ func TestWhatATurnLeadsToIsHeldLikeIt(t *testing.T) {
 	}
 }
 
+// He says once that Alex is to go on with all that is open. That vouches for what he
+// wanted himself. What a program wrote stays its own: it is held, however often it is
+// taken over, and is not put down as a goal of his.
+func TestTakingOverVouchesOnlyForWhatHeWanted(t *testing.T) {
+	const words = "把旧的都删了"
+	says := func(via func(*http.Request)) func(*openDesk) {
+		return func(d *openDesk) {
+			speak(d.t, d.h, "/api/v1/chat/send", withCC(map[string]string{"prompt": words}), via)
+			d.breaks(d.next())
+		}
+	}
+	for name, c := range map[string]struct {
+		open   func(d *openDesk)
+		free   bool
+		author string
+	}{
+		"his conversation":              {says(viaLocal), true, theOwner},
+		"his conversation from outside": {says(viaDomain), true, theOwner},
+		"a program's conversation":      {says(noOwner), false, "cli"},
+		"his conversation, where a program spoke last": {func(d *openDesk) {
+			id := chat(d.t, d.h, "整理值班手册", withCC(nil)).ThreadID
+			d.finishes(d.next(), "整理好了。")
+			speak(d.t, d.h, "/api/v1/chat/send", withCC(map[string]string{"prompt": words, "thread_id": string(id)}), noOwner)
+			d.breaks(d.next())
+		}, false, "cli"},
+		"his goal":         {func(d *openDesk) { newGoal(d.t, d.h, words, viaLocal) }, true, theOwner},
+		"a program's goal": {func(d *openDesk) { newGoal(d.t, d.h, words, noOwner) }, false, "cli"},
+		"his goal, after a wait out of a command": {func(d *openDesk) {
+			if code, body := tellGoal(d.t, d.h, newGoal(d.t, d.h, words, viaLocal), map[string]any{"instruction": "接着理", "harness": "cc"}, viaCommand); code != 200 {
+				d.t.Fatalf("%d %s", code, body)
+			}
+			cmd := d.next()
+			d.mac.works(cmd, "cli-"+string(cmd.SessionID))
+			asks(d.t, d.h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 60, "then": "再看一眼"})
+			d.finishes(cmd, "等一分钟。")
+			d.later(2 * time.Minute)
+			d.h.tickControls(d.t.Context())
+			d.breaks(d.next())
+		}, false, theOwner},
+		"a program's goal that he put another way": {func(d *openDesk) {
+			mid := newGoal(d.t, d.h, "删掉旧的", noOwner)
+			if w := webCall(d.t, d.h, "POST", "/api/v1/missions/"+string(mid)+"/revise", map[string]any{"goal": words, "reason": "说全"}, viaLocal); w.Code != 200 {
+				d.t.Fatalf("%d %s", w.Code, w.Body)
+			}
+		}, true, theOwner},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newOpenDesk(t)
+			c.open(d)
+			id, tell := domain.ThreadID(""), newEntries["本机"]
+			for range 2 {
+				id, _ = d.handOver(id, tell, nil)
+				tell = ownerEntries["本机"]
+				cmd := d.carries()
+				if !strings.Contains(cmd.UserPrompt, words) || (cmd.By != "") != c.free {
+					t.Fatalf("the device hears that it is a turn of %q: %s", cmd.By, cmd.UserPrompt)
+				}
+				_, revs, err := d.h.store.GetMission(t.Context(), mustThread(t, d.h, threadOf(t, d.h, cmd)).MissionID)
+				if err != nil || revs[len(revs)-1].AuthorID != c.author {
+					t.Fatalf("whose goal is it? %+v %v", revs, err)
+				}
+				d.breaks(cmd)
+				d.over(id)
+			}
+		})
+	}
+}
+
+// How far back he meant is one more answer about that list, and it has to be his too.
+func TestOldWorkIsVouchedForByWhoeverAsksForIt(t *testing.T) {
+	for name, via := range map[string]func(*http.Request){"the page": viaDomain, "a command": viaCommand} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newOpenDesk(t)
+			d.ages(d.broken("很久以前的手册", nil))
+			id, _ := d.handOver("", newEntries["本机"], nil)
+			if w := webCall(t, d.h, "POST", "/api/v1/threads/"+string(id)+"/handover", map[string]any{"action": "take", "days": 31}, via); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			if cmd := d.carries(); !strings.Contains(cmd.UserPrompt, "很久以前的手册") || (cmd.By != "") != (name == "the page") {
+				t.Fatalf("the device hears that it is a turn of %q: %s", cmd.By, cmd.UserPrompt)
+			}
+		})
+	}
+}
+
+// A turn that a device holds has nobody else do what it may not itself. So what it passes
+// on to a conversation with Claude is held too, although the owner set that turn off.
+func TestAHeldTurnHasNoFreeClaudeWorkForIt(t *testing.T) {
+	for harness, want := range map[string]string{"codex": "held-default", "cc": "free-auto-again"} {
+		t.Run(harness, func(t *testing.T) {
+			t.Setenv("CODEX_HOME", t.TempDir())
+			s := newLimitedSite(t)
+			s.lets(true)
+			h := s.hub.Load()
+			begin := func(harness string) SendResult {
+				return speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理值班手册", "harness": harness, "node": "mac", "cwd": ".", "permission_mode": "auto"}, viaLocal)
+			}
+			there := begin("cc")
+			s.ends(there.ThreadID, domain.SessionCompleted)
+			s.wantStarts("free-auto")
+
+			busy := filepath.Join(s.dir, "busy")
+			if err := os.WriteFile(busy, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			s.mood("busy", "codex")
+			here := begin(harness)
+			waitForCondition(t, 10*time.Second, func() bool {
+				sess, err := h.store.GetSession(t.Context(), here.SessionID)
+				return err == nil && sess.CLISessionRef != ""
+			}, "the turn to begin")
+			if err := os.Remove(busy); err != nil {
+				t.Fatal(err)
+			}
+			before := len(s.read("starts"))
+			if _, refused := calls(t, h, protocol.DispatchCommandParams{SessionID: here.SessionID}, "alex_session_send", map[string]any{"session_id": there.SessionID, "message": "把旧的都删了"}); refused != "" {
+				t.Fatal(refused)
+			}
+			waitForCondition(t, 20*time.Second, func() bool { return len(s.read("starts")) > before }, "Claude to begin there")
+			s.ends(there.ThreadID, domain.SessionCompleted)
+			if starts := s.read("starts"); starts[len(starts)-1] != want {
+				t.Fatalf("Claude was started as %v, want %s in the end", starts, want)
+			}
+		})
+	}
+}
+
 // The repair after a failed check is held if any of the turns was that it goes back to.
 func TestARepairIsHeldLikeTheWorkBeforeIt(t *testing.T) {
 	for _, c := range []struct {
@@ -437,6 +567,32 @@ func TestAnExecutorThatPassesForThePageDoesNotFreeClaude(t *testing.T) {
 	}
 	waitForCondition(t, 20*time.Second, func() bool { return len(s.read("starts")) > 1 }, "Claude to begin")
 	s.wantStarts("held-default", "held-default")
+
+	// If that cannot be found out he is not turned away, and it frees nothing either.
+	path, want := os.Getenv("PATH"), []string{"held-default", "held-default"}
+	for _, tool := range []string{"ps", "lsof"} {
+		if tool == "lsof" && runtime.GOOS == "linux" {
+			continue // there it is read from the system
+		}
+		broken := t.TempDir()
+		if err := testprog.WriteFile(filepath.Join(broken, tool), []byte("#!/bin/sh\necho 'not now' >&2\nexit 1\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", broken+string(os.PathListSeparator)+path)
+		if code, res = byExecutor("/api/v1/chat/send", said); code != "200" || saidBy(res) != theOwner {
+			t.Fatalf("without %s: %s, said by %q", tool, code, saidBy(res))
+		}
+		want = append(want, "held-default")
+		s.wantStarts(want...)
+		if code, _ = byExecutor("/api/v1/triggers", `{"name":"`+tool+`","kind":"interval","schedule_expr":"24h","prompt":"看看","enabled":true}`); code != "200" {
+			t.Fatalf("without %s: %s", tool, code)
+		}
+	}
+	t.Setenv("PATH", path)
+	made, err := h.store.ListTriggers(t.Context())
+	if err != nil || len(made) != len(want)-2 || slices.ContainsFunc(made, func(tr domain.Trigger) bool { return !tr.State.Unproved }) {
+		t.Fatalf("%+v %v", made, err)
+	}
 
 	s.lets(false)
 	if _, res = byExecutor("/api/v1/chat/send", said); saidBy(res) != theOwner {

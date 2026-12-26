@@ -28,6 +28,22 @@ func (s *Store) SaidBy(ctx context.Context, id domain.MessageID) (string, error)
 	return name, err
 }
 
+// Asked is what the latest turn of a conversation is about.
+type Asked struct {
+	Message  domain.MessageID
+	By       string // empty where that is not on record
+	Unproved bool   // it is on record that the turn may not come of the owner's own doing, see MissionMailboxItem
+}
+
+// LastAsked finds that. sql.ErrNoRows means that nothing was asked there yet.
+func (s *Store) LastAsked(ctx context.Context, id domain.ThreadID) (a Asked, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT coalesce(json_extract(i.item,'$.input_message_id'),''), coalesce(k.value,''), coalesce(json_extract(i.item,'$.proved')=0,0)
+ FROM sessions s JOIN instructions i ON i.session_id=s.id
+ LEFT JOIN system_state k ON k.key='said-by:'||json_extract(i.item,'$.input_message_id')
+ WHERE s.thread_id=? ORDER BY i.rowid DESC LIMIT 1`, string(id)).Scan(&a.Message, &a.By, &a.Unproved)
+	return a, err
+}
+
 // TurnSaidBy lists who began a turn and who said something to it since. An empty
 // name stands for somebody who is not known.
 func (s *Store) TurnSaidBy(ctx context.Context, turn string) ([]string, error) {

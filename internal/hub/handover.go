@@ -366,12 +366,12 @@ func begin(ctx context.Context, h *Hub, run string, it coverageItem) bool {
 	}
 	it.Copy = lookInCopies(ctx, h, []domain.Thread{{ID: it.Thread}})[it.Thread]
 	it.Step, it.Wait, it.Halted = domain.NewID("hnd"), "", false
-	proved := false
+	proved, own := false, ownDoing(ctx, h, revs[len(revs)-1], it.Thread)
 	ok, err := editPiece(ctx, h, run, key, func(r *coverageRun, now *coverageItem) bool {
 		if r.Why != "" || now.Step != was || now.Left != "" {
 			return false
 		}
-		*now, r.Idle, proved = it, time.Time{}, r.Proved
+		*now, r.Idle, proved = it, time.Time{}, r.Proved && own
 		return true
 	})
 	if !ok || err != nil {
@@ -382,6 +382,21 @@ func begin(ctx context.Context, h *Hub, run string, it coverageItem) bool {
 		return leave(err)
 	}
 	return true
+}
+
+// ownDoing tells whether a piece is what the owner has set going, or Alex for him: the goal
+// as it stands, and what was said last in its conversation. That Alex is to go on is one
+// word of his for all that is open, and a program may have written some of it.
+func ownDoing(ctx context.Context, h *Hub, goal domain.MissionRevision, tid domain.ThreadID) bool {
+	his := []string{theOwner, itself, alexAuthor}
+	if !slices.Contains(his, goal.AuthorID) {
+		return false
+	}
+	if tid == "" {
+		return true
+	}
+	last, err := h.store.LastAsked(ctx, tid)
+	return errors.Is(err, sql.ErrNoRows) || err == nil && slices.Contains(his, last.By) && !last.Unproved
 }
 
 // settleCut closes the books on a run that broke off with its device. The next one is
@@ -418,11 +433,19 @@ func asGoal(ctx context.Context, h *Hub, it coverageItem) (domain.MissionID, err
 	if err != nil {
 		return "", err
 	}
-	var asked string
-	if err = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE id=?`, lastInput(ctx, h, th.ID)).Scan(&asked); err != nil {
+	last, err := h.store.LastAsked(ctx, th.ID)
+	if err != nil {
 		return "", err
 	}
-	m, _, err := h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: th.AgentID, Title: shorten(cleanThreadTitle(th.Title), 48)}, asked, nil, nil, "owner", project, th.ID)
+	var asked string
+	if err = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE id=?`, last.Message).Scan(&asked); err != nil {
+		return "", err
+	}
+	by := last.By
+	if by == "" || by == itself { // earlier versions did not write it down, and what Alex says is for him
+		by = theOwner
+	}
+	m, _, err := h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: th.AgentID, Title: shorten(cleanThreadTitle(th.Title), 48)}, asked, nil, nil, by, project, th.ID)
 	return m.ID, err
 }
 
@@ -880,7 +903,7 @@ func handoverHTTP(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.Thr
 			http.Error(w, say.T("请写明多久以内的"), http.StatusBadRequest)
 			return
 		}
-		if note, err = takeOld(ctx, h, tid, h.now().AddDate(0, 0, -q.Days)); err == nil {
+		if note, err = takeOld(ctx, h, tid, h.now().AddDate(0, 0, -q.Days), byHisHand(h, r)); err == nil {
 			err = tellThere(ctx, h, tid, note)
 		}
 	default:

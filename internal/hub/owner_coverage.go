@@ -312,7 +312,7 @@ func listIn(ctx context.Context, h *Hub, tid domain.ThreadID) (c ownerCoverage, 
 
 // takeOld is his answer to how far back the old work on a list still counts. It is
 // only about that: whatever else is on the list stays as it is.
-func takeOld(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time) (string, error) {
+func takeOld(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time, proved bool) (string, error) {
 	old := func(it coverageItem) bool { return it.Old }
 	open, err := unlessListed(ctx, h, tid, old)
 	if err != nil {
@@ -348,7 +348,7 @@ func takeOld(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time) 
 	if len(meant) == 0 {
 		return say.T("放了很久的那几件都不在这个范围里，名单没有变。"), nil
 	}
-	run.Idle = time.Time{}
+	run.Idle, run.Proved = time.Time{}, run.Proved && proved
 	if err = saveCoverage(ctx, h, at, asList(h, run, c.Kept)); err != nil {
 		return "", err
 	}
