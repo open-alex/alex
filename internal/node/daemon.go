@@ -1013,11 +1013,12 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 	if enough(); at != "" {
 		p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n" + at)
 	}
-	known := append([]string{cwd}, scopes...)
+	known, copied := append([]string{cwd}, scopes...), error(nil)
 	if inCopy != nil {
 		known = append(known, inCopy.Of) // an answer names files there too, and the owner opens them
+		copied = d.journal.recordCopy(ctx, *inCopy)
 	}
-	if err := d.journal.recordDirs(ctx, p.SessionID, known); err != nil {
+	if err := errors.Join(copied, d.journal.recordDirs(ctx, p.SessionID, known)); err != nil {
 		Log.Printf("%q did not note where %s works: %v", d.cfg.NodeName, p.SessionID, err)
 	}
 	path, err := ShortSocketPath(d.cfg.ShimSocketSeed + "|" + string(p.SessionID))

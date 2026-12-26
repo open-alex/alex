@@ -3,6 +3,7 @@ package node
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -257,6 +258,59 @@ func TestOnlyFilesThatCanBeReadThroughAreHandedOut(t *testing.T) {
 			if res, err := get("a.txt"); err == nil && string(res.Data) == "outside" {
 				t.Fatal("handed out what the link led to")
 			}
+		}
+	}
+}
+
+// A copy of his directory goes once its work is in there. What was written of it by then
+// still leads to its files, and to nothing else.
+func TestAFileOfACopyThatIsGoneIsWhereItWasPut(t *testing.T) {
+	t.Parallel()
+	d, _ := connectStandIn(t, t.Context(), hello+"\n"+result)
+	base := t.TempDir()
+	repo, kept := filepath.Join(base, "店"), filepath.Join(base, "copies/ses_a")
+	for path, content := range map[string]string{filepath.Join(repo, "web/图.png"): "图", filepath.Join(repo, ".env"): "secret", filepath.Join(base, "secret"): "secret", filepath.Join(kept, "web/图.png"): "图，还在副本里"} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	real, err := filepath.EvalSymlinks(kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(d.journal.recordDirs(t.Context(), "ses_a", []string{filepath.Join(kept, "web"), kept, repo}), d.journal.recordCopy(t.Context(), protocol.OwnCopy{Dir: kept, Of: repo})); err != nil {
+		t.Fatal(err)
+	}
+	get := func(name string) string {
+		res, err := d.turnFile(t.Context(), protocol.TurnFileParams{SessionID: "ses_a", Path: name})
+		if err != nil {
+			return err.Error()
+		}
+		return string(res.Data)
+	}
+	names := []string{"图.png", "图.png:3", "../web/图.png", filepath.Join(kept, "web/图.png"), filepath.Join(real, "web/图.png")}
+	for _, name := range names {
+		if got := get(name); got != "图，还在副本里" {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	if err := os.RemoveAll(kept); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if got := get(name); got != "图" {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	if got := get("没有.png"); !strings.Contains(got, "设备上没有这个文件") {
+		t.Error(got)
+	}
+	for _, name := range []string{"../.env", filepath.Join(kept, ".env"), "../../../secret", filepath.Join(base, "secret"), filepath.Join(kept, "../../secret")} {
+		if got := get(name); !strings.Contains(got, "不在允许取用的目录里") {
+			t.Errorf("%s: %s", name, got)
 		}
 	}
 }

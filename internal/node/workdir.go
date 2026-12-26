@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite"
 
@@ -439,6 +440,9 @@ func DeleteJournalWorktree(ctx context.Context, rec WorktreeRecord) error {
 	}
 	if _, err = db.ExecContext(ctx, copySchema+`INSERT OR REPLACE INTO files_since(session_id, what)
 		SELECT session_id, ? FROM active_worktrees WHERE worktree_path = ?`, since, rec.WorktreePath); err != nil {
+		return err
+	}
+	if _, err = db.ExecContext(ctx, dirsSchema+`UPDATE copied_from SET gone=? WHERE copy=?`, time.Now().UnixMilli(), rec.WorktreePath); err != nil {
 		return err
 	}
 	_, err = db.ExecContext(ctx, `DELETE FROM active_worktrees WHERE worktree_path = ?`, rec.WorktreePath)

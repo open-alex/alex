@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -457,6 +458,61 @@ func TestHeHearsWhyAFileDoesNotCome(t *testing.T) {
 		close(d.mock.until)
 		waitForCondition(t, 5*time.Second, func() bool { return strings.Count(d.mock.under("om_a"), "补权限") == 2 }, "why it did not come")
 	})
+}
+
+// In a copy he says: make it, let me see it, and put it back when you are done. The
+// copy may be gone before the files are sent, and is once he opens the page.
+func TestFilesOfACopyAreFoundOnceItIsPutBack(t *testing.T) {
+	d := newPhoneDesk(t, false)
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"config", "user.name", "t"}, {"config", "user.email", "t@t"}, {"commit", "-q", "--allow-empty", "-m", "start"}} {
+		if out, err := exec.CommandContext(t.Context(), "git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	res := d.asks("om_a", "你好", "好", nil)
+	mustSend(t, d.h, map[string]any{"prompt": "别的事", "harness": "fake", "cwd": d.work}) // has the directory, so what follows gets a copy
+	other := d.starts()
+	if _, err := d.h.store.Writer().Exec(`UPDATE sessions SET cwd=?, harness='cc' WHERE id=?`, d.work, res.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_b", ParentID: "om_a", RootID: "om_a", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "画张图，写份说明，做完放回去", ownerBinding: feishuOwnerBinding(d.h.GetFeishuConfig(t.Context()))}); err != nil {
+		t.Fatal(err)
+	}
+	req := d.starts()
+	if req.CWD == d.work {
+		t.Fatal("it works in his directory")
+	}
+	d.answers(other.SessionID, "好")
+	waitForCondition(t, 20*time.Second, func() bool {
+		s, _ := d.h.store.GetSession(t.Context(), other.SessionID)
+		return d.h.AtRest(t.Context(), s.ThreadID)
+	}, "the other one to end")
+	for name, words := range map[string]string{"图.png": pngStart, "说明.md": "说明", "底稿.md": "底稿"} {
+		if err := os.WriteFile(filepath.Join(req.CWD, name), []byte(words), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := (backWord{Session: req.SessionID, Entry: "feishu"}).keep(t.Context(), d.h, res.ThreadID); err != nil {
+		t.Fatal(err)
+	}
+	d.answers(req.SessionID, "画好了：![图](图.png)\n\n![说明](说明.md) ![底稿]("+req.CWD+"/底稿.md)")
+	waitForCondition(t, 20*time.Second, func() bool { return d.mock.mark("om_b") == "DONE" }, "the answer")
+	waitForCondition(t, 20*time.Second, func() bool { _, err := os.Stat(req.CWD); return err != nil }, "the copy to be put back")
+	feishuOnline(t, d.h)
+	d.gets("om_b", "说明.md", "底稿.md")
+	for name, want := range map[string]string{"图.png": pngStart, "说明.md": "说明", req.CWD + "/图.png": pngStart, req.CWD + "/底稿.md:3": "底稿"} {
+		w := getFile(t, d.h, req.SessionID, name, nil)
+		if w.Code != 200 || w.Body.String() != want {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+		if at := w.Header().Get("Last-Modified"); at != "" { // the page would call it changed since the answer
+			t.Errorf("%s: written %s", name, at)
+		}
+	}
+	d.makes("图.png", pngStart+"改过")
+	if at := getFile(t, d.h, req.SessionID, "图.png", nil).Header().Get("Last-Modified"); at == "" {
+		t.Error("nothing says that it was changed since")
+	}
 }
 
 // An answer that three cards do not hold says so, and has the way to all of it.

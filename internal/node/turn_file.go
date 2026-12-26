@@ -1,6 +1,7 @@
 package node
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,12 +31,46 @@ const dirsSchema = `
 CREATE TABLE IF NOT EXISTS turn_dirs (
 	session_id TEXT PRIMARY KEY,
 	dirs TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS copied_from (
+	copy TEXT PRIMARY KEY,
+	repo TEXT NOT NULL,
+	gone INTEGER NOT NULL DEFAULT 0
 );`
 
 func (j *Journal) recordDirs(ctx context.Context, sid domain.SessionID, dirs []string) error {
 	raw, _ := json.Marshal(dirs)
 	_, err := j.db.ExecContext(ctx, `INSERT INTO turn_dirs(session_id, dirs) VALUES(?, ?) ON CONFLICT(session_id) DO UPDATE SET dirs=excluded.dirs`, string(sid), string(raw))
 	return err
+}
+
+func (j *Journal) recordCopy(ctx context.Context, own protocol.OwnCopy) error {
+	real, _ := filepath.EvalSymlinks(own.Dir) // whoever works there may call it that
+	_, err := j.db.ExecContext(ctx, `INSERT INTO copied_from(copy, repo) VALUES(?1, ?3), (?2, ?3) ON CONFLICT(copy) DO UPDATE SET repo=excluded.repo`, own.Dir, cmp.Or(real, own.Dir), own.Of)
+	return err
+}
+
+// putBack is where a file of a copy is once that is gone: at the same place in what
+// it was a copy of. Whether the owner may have it from there is decided as ever.
+func (j *Journal) putBack(ctx context.Context, name string) string {
+	for at := filepath.Clean(name); !isDir(at); at = filepath.Dir(at) {
+		var repo string
+		if j.db.QueryRowContext(ctx, `SELECT repo FROM copied_from WHERE copy=?`, at).Scan(&repo) == nil {
+			rel, _ := filepath.Rel(at, name)
+			return filepath.Join(repo, rel)
+		}
+	}
+	return name
+}
+
+// age is how long ago a file was written, or nothing if that was when a copy was put
+// back: it is as old as the answer that shows it then, whatever its time says.
+func (j *Journal) age(ctx context.Context, written time.Time) time.Duration {
+	at, back := written.UnixMilli(), 0
+	if err := j.db.QueryRowContext(ctx, `SELECT count(*) FROM copied_from WHERE ? BETWEEN gone-300000 AND gone`, at).Scan(&back); err != nil || back > 0 {
+		return 0
+	}
+	return time.Since(written)
 }
 
 func (j *Journal) dirs(ctx context.Context, sid domain.SessionID) (dirs []string) {
@@ -100,7 +135,7 @@ func (d *Daemon) turnFile(ctx context.Context, p protocol.TurnFileParams) (proto
 	case info.Size() > maxTurnFile:
 		return out, say.Errorf("文件有 %d MB，超过 %d MB 的不能从这里取，请到设备上拿", info.Size()>>20, int64(maxTurnFile>>20))
 	}
-	out = protocol.TurnFileResult{Name: filepath.Base(path), Size: info.Size(), Modified: info.ModTime(), Age: time.Since(info.ModTime())}
+	out = protocol.TurnFileResult{Name: filepath.Base(path), Size: info.Size(), Modified: info.ModTime(), Age: d.journal.age(ctx, info.ModTime())}
 	out.Data, err = io.ReadAll(io.NewSectionReader(f, p.Offset, fileChunk))
 	return out, err
 }
@@ -121,6 +156,7 @@ func (d *Daemon) fileForOwner(ctx context.Context, sid domain.SessionID, name st
 		}
 		name = filepath.Join(dirs[0], name)
 	}
+	name = d.journal.putBack(ctx, name)
 	path, err := filepath.EvalSymlinks(name)
 	if errors.Is(err, os.ErrNotExist) {
 		path, err = filepath.EvalSymlinks(fileLine.ReplaceAllString(name, ""))
