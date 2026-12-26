@@ -156,7 +156,7 @@ func (w *workState) lookAt(ctx context.Context, h *Hub) error {
 			w.asksHim(say.T("《%s》在等你选一个做法", w.title))
 			return nil
 		}
-		if string(c.Message) == last.ask {
+		if c.Turn == last.turn {
 			left = c.State
 		}
 	}

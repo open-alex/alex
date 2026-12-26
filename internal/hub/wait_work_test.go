@@ -603,6 +603,9 @@ func TestWorkDoesNotBeginOnAQuestionHeLeft(t *testing.T) {
 			r := newAfterRig(t)
 			first := r.begins("依赖升级")
 			next := r.after(first.ThreadID, "等依赖升级那条做完再发新版", "发新版")
+			if added := r.say(first.ThreadID, "顺便把锁文件也升了"); !added.Steered { // which is what he said last when it asks
+				t.Fatalf("not part of that turn: %+v", added)
+			}
 			id := r.asks(first)
 			r.waits(next, "《依赖升级》在等你选一个做法")
 			tc.leaves(r, first, id)
@@ -620,6 +623,24 @@ func TestWorkDoesNotBeginOnAQuestionHeLeft(t *testing.T) {
 			r.begun(next, "《依赖升级》那条做完了，现在开始这一件。")
 		})
 	}
+}
+
+// The one that asked had been begun by Alex, once its own turn came, and not by a sentence of his.
+func TestWorkDoesNotBeginOnAQuestionOfWhatAlexBegan(t *testing.T) {
+	r := newAfterRig(t)
+	tests := r.begins("跑一遍回归")
+	first := r.after(tests.ThreadID, "等回归做完再升依赖", "依赖升级")
+	next := r.after(first.ThreadID, "依赖升级做完再发新版", "发新版")
+	r.finish(tests)
+	at := r.begun(first, "《跑一遍回归》那条做完了，现在开始这一件。")
+	r.device(at, protocol.EventSessionStarted, map[string]any{"cli_session_ref": "native-1", "checkpoint_ready": true})
+	id := r.asks(at)
+	r.waits(next, "在等你选一个做法")
+	if w := r.web("POST", "/api/v1/choices/"+id+"/dismiss", nil); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	r.asked(next, "问你的问题先放着了，没做完")
+	r.nothingElse()
 }
 
 // A laptop that naps all night is no reason to ask him anything.
