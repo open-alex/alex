@@ -686,6 +686,13 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	said := saidAt(req)
 	ownerDM := owner && said == "feishu"
 	ownerBrowser := owner && said == "web"
+	// A task of his knows him too, and keeps to what he set up.
+	knows, entry := req.ownerBinding, said
+	if !external && knows == "" {
+		knows, entry = whoseTask(ctx, h, req.by, th)
+	}
+	his := h.verifiedOwner(ctx, knows)
+	forDM, forBrowser := his && entry == "feishu", his && entry == "web"
 	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
 	chatNetwork := (ownerDM || ownerBrowser) && codexOnline(ctx, h, req, th, next)
 	same, why, err := sameTalk(ctx, h, req, priorSess, next, chatNetwork, owner && th.AgentID == ag.ID && th.PersonaID == per.ID)
@@ -696,12 +703,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	// The prefix is constructed from trusted connector metadata only. Keeping
 	// this separate from the personal profile allows either scope to be revoked.
 	rules := ""
-	if ag.Name == h.cfg.DefaultAgent && (ownerDM || ownerBrowser) {
+	if ag.Name == h.cfg.DefaultAgent && (forDM || forBrowser) {
 		v, e := h.latestInstructions(ctx)
 		if e != nil {
 			return SendResult{}, say.Errorf("没读到你的全局指令，请到网页设置里看一眼（%w）", e)
 		}
-		if (ownerDM && v.Feishu && v.OwnerScope == req.ownerBinding) || (ownerBrowser && v.Web) {
+		if (forDM && v.Feishu && v.OwnerScope == knows) || (forBrowser && v.Web) {
 			if rules = v.Markdown; rules != "" {
 				ag.SystemPrompt += "\n\n[本人全局指令]\n" + rules
 			}
@@ -709,12 +716,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	mainAssistant := ag.Name == h.cfg.DefaultAgent && (per.ID == ag.DefaultPersonaID || store.ProfileVoice(per))
 	extensionOwner := mainAssistant && ownerBrowser
-	skills, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (ownerDM || ownerBrowser), said)
+	skills, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (forDM || forBrowser), entry)
 	if err != nil {
 		return SendResult{}, err
 	}
 	ag.SystemPrompt += skills.text
-	if extensionOwner {
+	if mainAssistant && forBrowser {
 		links, e := h.connections(ctx)
 		if e != nil {
 			return SendResult{}, e
@@ -751,9 +758,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			return SendResult{}, err
 		}
 	}
-	ownerData := askedBy(req, h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt))
+	ownerData := askedBy(req, h.ownerTurnData(ctx, knows, ag, req.Prompt))
 	privateContext := ownerData.render()
-	if err := needsNote(ctx, h, req, priorSess, privateContext); err != nil {
+	if err := needsNote(ctx, h, req, priorSess, ownerData.Shared); err != nil {
 		return SendResult{}, err
 	}
 	if owner {
@@ -764,7 +771,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	// A native session retains its earlier model inputs. A turn without
 	// access must not resume or steer a previously personalized session.
-	if priorSess != nil && privateContext == "" {
+	if priorSess != nil && !ownerData.Shared {
 		var wasPrivate bool
 		if err := h.store.Reader().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM system_state WHERE key=?)", "personalized:"+string(priorSess.ID)).Scan(&wasPrivate); err != nil {
 			return SendResult{}, err
@@ -789,7 +796,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 		return addToTurn(ctx, h, req, chat.ID, *priorSess, ownerData)
 	}
-	if privateContext != "" && priorSess != nil && !clean {
+	if ownerData.Shared && priorSess != nil && !clean {
 		ownerData.Revised = revisedSince(ctx, h, ag.ID, priorSess.CreatedAt)
 	}
 	input := domain.Message{
@@ -898,9 +905,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	var before []protocol.AttachmentRef
 	if priorSess != nil && sess.CLISessionRef == "" {
 		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, with: req.AssetIDs, why: fresh, clean: clean, taken: req.taken,
-			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext, task: req.firing != nil})
+			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, shared: ownerData.Shared, private: privateContext, task: req.firing != nil})
 	} else if reuseExisting {
-		m := handoff{thread: th, to: sess, said: words[0].ID, private: privateContext}
+		m := handoff{thread: th, to: sess, said: words[0].ID, shared: ownerData.Shared, private: privateContext}
 		note = meanwhile(ctx, h, m)
 		if told, n := lastTold(ctx, h, sess); n > told.Compacted && owner && req.firing == nil {
 			ownerData.Asked, err = inHisWords(ctx, h, m)

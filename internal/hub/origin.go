@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/store"
@@ -44,6 +45,21 @@ func whoseConversation(ctx context.Context, h *Hub, id domain.ThreadID) (binding
 		return account, entry
 	}
 	return webOwner, "web"
+}
+
+// whoseTask does the same for a run of a task that is his: by what he lets the page
+// or Feishu know, wherever he asked for the task. It holds for whoever goes on with the
+// run as well. He says nothing in it, so nothing else that comes of his word does.
+func whoseTask(ctx context.Context, h *Hub, by speaker, th domain.Thread) (binding, said string) {
+	chat, err := h.store.GetChat(ctx, th.ChatID)
+	if err != nil || chat.Channel != "trigger" || by.Name != itself {
+		return "", ""
+	}
+	tr, err := h.store.GetTrigger(ctx, domain.TriggerID(strings.TrimPrefix(chat.ExternalChatID, "trigger:")))
+	if err != nil {
+		return "", ""
+	}
+	return whoseConversation(ctx, h, tr.Thread)
 }
 
 // openedFrom names the conversation another one was opened from.

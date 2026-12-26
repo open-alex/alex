@@ -149,6 +149,7 @@ func (h *Hub) ownerProfile(binding string) string {
 type ownerContext struct {
 	Profile  string   `json:"profile,omitempty"`
 	Memories []string `json:"memory_excerpts,omitempty"`
+	Shared   bool     `json:"-"` // the turn may know about him, whether or not there is anything to tell
 	Missing  string   `json:"-"` // why this turn has no profile, nothing private in it
 	Named    string   `json:"-"` // where the repositories he names are
 	Whose    string   `json:"-"` // which conversation says it in his place
@@ -191,12 +192,12 @@ func (h *Hub) ownerTurnData(ctx context.Context, binding string, agent domain.Ag
 	if !h.verifiedOwner(ctx, binding) {
 		return ownerContext{Missing: "当前来源未验证为本人，不能查看个人档案。"}
 	}
-	told := ownerContext{Profile: h.ownerProfile(binding)}
+	told := ownerContext{Profile: h.ownerProfile(binding), Shared: sharesProfile(h, binding)}
 	if told.Profile == "" {
 		told.Missing = whyNoProfile(h, binding)
-		if !sharesProfile(h, binding) {
-			return told
-		}
+	}
+	if !told.Shared {
+		return told
 	}
 	if idx := h.gateway.sag2(); idx != nil {
 		// Usually a few milliseconds. Giving up means that Alex seems to have forgotten.
@@ -214,13 +215,15 @@ func (h *Hub) ownerTurnData(ctx context.Context, binding string, agent domain.Ag
 // has kept nothing from anywhere before he fills in a profile.
 func sharesProfile(h *Hub, binding string) bool {
 	s, err := h.readSettings()
-	if err != nil {
+	switch {
+	case err != nil || binding == "":
 		return false
+	case s.Revision == "new":
+		return true
+	case binding == webOwner:
+		return s.Web
 	}
-	if binding == webOwner {
-		return s.Revision == "new" || s.Web
-	}
-	return s.Revision == "new" || binding == s.binding
+	return binding == s.binding
 }
 
 // whyNoProfile tells the model which of the cases it is in, so "who am I" gets an

@@ -211,6 +211,27 @@ func TestMemoriesComeAlongWithoutAProfile(t *testing.T) {
 	}
 }
 
+// A sentence that no memory has to do with goes on in the same session, although that
+// one has heard of him and he has filled in nothing.
+func TestTalkGoesOnWithoutAProfile(t *testing.T) {
+	for name, tell := range ownerEntries {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			if w := webCall(t, h, "POST", "/api/v1/settings/memories", map[string]string{"title": "蓝鸟交付", "content": "蓝鸟交付时间由林舟决定"}, nil); w.Code != 200 {
+				t.Fatal(w.Code, w.Body)
+			}
+			res := tell(t, h, "", "蓝鸟交付时间找谁定")
+			first := nextDispatch(t, cmds)
+			has(t, first.LedgerBlock, "由林舟决定")
+			finishReply(t, h, first)
+			tell(t, h, res.ThreadID, "7 乘 8 等于几")
+			if next := nextDispatch(t, cmds); next.SessionID != first.SessionID || strings.Contains(next.LedgerBlock, "林舟") {
+				t.Fatalf("%s goes on in %s: %q", first.SessionID, next.SessionID, next.LedgerBlock)
+			}
+		})
+	}
+}
+
 func TestForgottenKnowledgeStartsCleanSession(t *testing.T) {
 	h, binding, _, send := verifiedDMFixture(t)
 	putTestProfile(t, h.cfg.HomeDir, binding, "称呼：小林")
