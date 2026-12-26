@@ -202,6 +202,7 @@ it("归类只听服务端的：没做完的在「等你」，处理过的在「�
   await expect(at("failed", 3)).toHaveAttribute("title", /上游没有响应，可以重试/);
   await expect(at("done", 12)).toHaveAttribute("title", /没做完/);
   await expect(at("failed", 6)).toBeVisible();
+  await expect(inGroup(page, "s:failed").locator("[data-thread]"), "结果不明的两条，加上没做完的那条").toHaveCount(3);
   await expect(at("done", 10)).toHaveAttribute("title", /已推到主干/);
   expect(await rows(page).evaluateAll((all) => all.filter((el) => /执行失败|已核验交付/.test(el.textContent + el.title)).length)).toBe(0);
   await capture(page, "same-lanes");
