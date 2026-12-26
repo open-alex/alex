@@ -78,13 +78,22 @@ func bringBack(ctx context.Context, h *Hub, tid domain.ThreadID, entry string) {
 }
 
 // goesBack tells whether what a conversation has in its copy goes to his directory once
-// the next turn of it is over, without another word of his.
-func goesBack(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
+// the next turn of it is over, without another word of his. said is what that is to do.
+func goesBack(ctx context.Context, h *Hub, tid domain.ThreadID, said domain.MessageID) bool {
 	w, _ := backWordOf(ctx, h, tid)
 	if w.Own {
-		return !leftOpen(ctx, h, tid)
+		quota, waits, _ := limitWaitIn(ctx, h, tid)
+		return !leftOpen(ctx, h, tid) && (!waits || quota.Next == said)
 	}
 	return w.Waits
+}
+
+// staysInCopy is for work that nobody goes on with by itself any more. He sees what is in
+// the copy, as after any other turn that did not come to its end.
+func staysInCopy(ctx context.Context, h *Hub, tid domain.ThreadID) {
+	if w, raw := backWordOf(ctx, h, tid); w.Own {
+		_, _ = h.store.TakeSystemState(ctx, backWords+string(tid), raw)
+	}
 }
 
 func (c *ownerCall) putBack(ctx context.Context) (store.OwnerRequest, error) {
@@ -102,7 +111,7 @@ func (c *ownerCall) putBack(ctx context.Context) (store.OwnerRequest, error) {
 	case i < 0 && len(copies) > 1:
 		return none, say.Errorf("这条对话有几份副本，请本人在网页上打开它，选一份放回去")
 	}
-	if w, _ := backWordOf(ctx, c.h, c.th.ID); w.Own && goesBack(ctx, c.h, c.th.ID) { // it does, and more
+	if w, _ := backWordOf(ctx, c.h, c.th.ID); w.Own && goesBack(ctx, c.h, c.th.ID, "") { // it does, and more
 		return none, nil
 	}
 	return none, backWord{Session: copies[max(i, 0)].ID, Entry: c.turn.Entry}.keep(ctx, c.h, c.th.ID)
@@ -193,6 +202,9 @@ func (w backWord) happen(ctx context.Context, h *Hub, th domain.Thread, done boo
 	}
 	if w.Own {
 		if !done {
+			if waitsIn(ctx, h, []domain.ThreadID{th.ID}) { // its quota, and goes on then
+				_ = w.keep(ctx, h, th.ID)
+			}
 			return // he sees what is in the copy, and has it go on or not
 		}
 		if _, err := openChoice(ctx, h, th.ID); err == nil || leftOpen(ctx, h, th.ID) { // what it made is half of something until he has answered

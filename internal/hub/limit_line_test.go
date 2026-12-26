@@ -1,0 +1,242 @@
+package hub
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// threeInLine has him ask for three things before he goes to bed, each to begin once the
+// one before it is done. The second is about to be worked on when this returns.
+func threeInLine(t *testing.T) (s *site, second, third domain.ThreadID, mid domain.MissionID, turn *aTurn) {
+	t.Helper()
+	s = newSite(t)
+	second, mid, turn = s.lined("给登录页加验证码", nil, func(tid domain.ThreadID) {
+		third = another(t, s.h, "验证码做完再写公告", nil).ThreadID
+		s.settle()
+		asks(t, s.h, s.running().cmd, map[string]any{"action": "wait", "until": "conversation", "thread_id": tid, "then": "写公告"})
+		s.ends(s.running(), "done")
+	})
+	return s, second, third, mid, turn
+}
+
+// Nobody is there when the turn of the second comes and there is no quota for it. It goes on
+// by itself once that is back, and the third after it, and he is asked nothing.
+func TestWhatWaitedItsTurnGoesOnAfterTheQuota(t *testing.T) {
+	s, second, third, mid, turn := threeInLine(t)
+	for _, half := range []string{"半截", "大半"} {
+		s.edit("title.go", half)
+		s.hitsLimit(turn, 10*time.Hour)
+		s.onlyWaits(second, half)
+		s.ticks(2 * time.Hour)
+		s.settle()
+		s.onlyWaits(second, "过了两小时")
+		s.wants(s.about(third), "等条件", "waiting", "《按钮改完，给登录页加验证码》额度用完了")
+		if len(s.titles) != 1 {
+			t.Fatalf("在等额度，却检查了 %v", s.titles)
+		}
+		turn = s.quotaBack(second, 10*time.Hour)
+		toldAll(t, turn.cmd.UserPrompt, "给登录页加验证码")
+	}
+	s.edit("title.go", "码")
+	s.ends(turn, "done")
+	s.isOver(mid, true)
+	s.wants(mid, "刚完成", "done", "这一处改动检查通过，已提交到 mac 的 main")
+	next := s.running()
+	if next == nil || next.cmd.ThreadID != third || !strings.Contains(next.cmd.UserPrompt, "写公告") {
+		t.Fatalf("the third has not begun: %+v", next)
+	}
+	for _, tid := range []domain.ThreadID{second, third} {
+		for _, line := range toldIn(t, s.h, tid) {
+			if strings.Contains(line, "没做完") || strings.Contains(line, "在这里说一声") {
+				t.Errorf("he is told %q", line)
+			}
+		}
+	}
+}
+
+// What only answers him is over once that is there.
+func TestAQuestionThatWaitedItsTurnGoesOnAfterTheQuota(t *testing.T) {
+	s := newSite(t)
+	tid, mid, turn := s.lined("核对 README 有没有漏写的命令", map[string]any{"answer_only": true}, nil)
+	s.hitsLimit(turn, 10*time.Hour)
+	s.onlyWaits(tid, "只要回答的")
+	turn = s.quotaBack(tid, 10*time.Hour+time.Minute)
+	toldAll(t, turn.cmd.UserPrompt, "核对 README 有没有漏写的命令")
+	if turn.cmd.PermissionMode != domain.PermPlan {
+		t.Fatalf("只要回答的，接着做时是 %s", turn.cmd.PermissionMode)
+	}
+	s.ends(turn, "done")
+	s.isOver(mid, true)
+}
+
+// It is his like anything else that waits for its quota, and so is what comes after it.
+func TestWhatHeDoesAboutWhatWaitedItsTurn(t *testing.T) {
+	for how, does := range map[string]func(s *site, tid domain.ThreadID){
+		"不用了": func(s *site, tid domain.ThreadID) {
+			w, _ := s.waiting(tid)
+			if r := webCall(s.t, s.h, http.MethodDelete, "/api/v1/threads/"+string(tid)+"/wait/"+w.Turn, nil, viaLocal); r.Code != 200 {
+				s.t.Fatalf("%d %s", r.Code, r.Body)
+			}
+		},
+		"停止": func(s *site, tid domain.ThreadID) { mustStop(s.t, s.h, tid, "到点不接着做了") },
+	} {
+		t.Run(how, func(t *testing.T) {
+			s, second, third, mid, turn := threeInLine(t)
+			s.edit("title.go", "半截")
+			s.hitsLimit(turn, 10*time.Hour)
+			does(s, second)
+			s.settle()
+			s.wants(mid, "等你", "review", "title.go 改了还没有检查和提交")
+			s.wants(s.about(third), "等你", "waiting", "没做完")
+			s.later(10*time.Hour + time.Minute)
+			s.settle()
+			if turn := s.running(); turn != nil {
+				t.Fatalf("到点还是接着做了：%s", turn.cmd.UserPrompt)
+			}
+		})
+	}
+	t.Run("他又说了一句", func(t *testing.T) {
+		s, second, third, mid, turn := threeInLine(t)
+		s.edit("title.go", "半截")
+		s.hitsLimit(turn, 10*time.Hour)
+		turn = s.turn(second, "用图形验证码")
+		s.hitsLimit(turn, 10*time.Hour)
+		s.onlyWaits(second, "又说了一句")
+		turn = s.quotaBack(second, 10*time.Hour+time.Minute)
+		toldAll(t, turn.cmd.UserPrompt, "给登录页加验证码", "用图形验证码")
+		s.edit("title.go", "码")
+		s.ends(turn, "done")
+		s.isOver(mid, true)
+		if next := s.running(); next == nil || next.cmd.ThreadID != third {
+			t.Fatalf("the third has not begun: %+v", next)
+		}
+	})
+}
+
+// What he has put off in Feishu is told there: that it waits for the quota, and what came
+// of it after that. It has no more room then than it had before.
+func TestWhatHePutOffInFeishuGoesOnAfterTheQuota(t *testing.T) {
+	h, mac, mock := feishuDesk(t)
+	h.StartOutboxWorker(t.Context())
+	t.Cleanup(h.StopOutboxWorker)
+	d := &quotaDesk{relay: &relay{T: t, h: h, mac: mac}, start: time.Now()}
+	d.clocked(h)
+	reads := func(words string) {
+		t.Helper()
+		waitForCondition(t, 5*time.Second, func() bool {
+			return slices.ContainsFunc(mock.arrived(), func(c string) bool { return strings.Contains(cardWords(c), words) }) || strings.Contains(mock.under("om_a"), words)
+		}, words)
+	}
+	d.res = tellFeishu(t, h, "om_a", "两分钟后接着整理日志")
+	cmd := mac.dispatched(1)
+	mac.works(cmd, "cli-1")
+	asks(t, h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "接着整理日志"})
+	mac.answers(cmd, "好，两分钟后接着")
+	waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), d.res.ThreadID) }, "the turn to end")
+	d.later(3 * time.Minute)
+	h.tickControls(t.Context())
+	for round := range 2 {
+		cmd = mac.dispatched(2 + round)
+		mac.works(cmd, "cli-1")
+		back := time.Duration(round+1) * 2 * time.Hour
+		d.hits(cmd, back)
+		line := "额度用完了，约 " + d.at(back) + " 恢复，到点自己接着做"
+		reads(line)
+		d.later(back + time.Minute)
+	}
+	cmd = mac.dispatched(4)
+	toldAll(t, cmd.UserPrompt, "接着整理日志")
+	mac.answers(cmd, "日志理好了")
+	reads("日志理好了")
+}
+
+// A reminder is not waited for once more, he is told of it at once. What may do anything
+// it likes does not begin while he is not there to look.
+func TestWhatWaitedAndDoesNotGoOnAfterTheQuota(t *testing.T) {
+	for name, tc := range map[string]struct {
+		wait map[string]any
+		tier domain.PermissionMode
+		nth  int
+	}{
+		"提醒":   {map[string]any{"then": "给猫喂药", "answer_only": true}, domain.PermPlan, 2},
+		"完全放开": {map[string]any{"then": "接着整理日志"}, domain.PermBypass, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newQuotaDesk(t)
+			d.begin(nil)
+			if tc.tier == domain.PermBypass {
+				d.mac.done(d.cmd)
+				rests(t, d.h, d.res.ThreadID)
+				tell(t, d.h, d.res.ThreadID, "放开了做", picks(domain.PermBypass))
+				d.cmd = d.runs(2)
+			}
+			tc.wait["action"], tc.wait["until"], tc.wait["seconds"] = "wait", "time", 120
+			asks(t, d.h, d.cmd, tc.wait)
+			d.mac.answers(d.cmd, "好")
+			waitForCondition(t, 5*time.Second, func() bool { return d.h.AtRest(t.Context(), d.res.ThreadID) }, "the turn to end")
+			d.later(3 * time.Minute)
+			d.h.tickControls(t.Context())
+			cmd := d.runs(tc.nth)
+			if cmd.PermissionMode != tc.tier {
+				t.Fatalf("it goes on in %s", cmd.PermissionMode)
+			}
+			d.hits(cmd, 2*time.Hour)
+			if waits := must(limitWaits(t.Context(), d.h)); len(waits) != 0 {
+				t.Fatalf("%+v", waits)
+			}
+			d.later(3 * time.Hour)
+			d.mac.noMore(tc.nth)
+		})
+	}
+}
+
+// The second was spoken of while the first was at work in his directory, so it has a copy.
+// What Alex was to put back once it is done still goes back then, and the third begins.
+func TestWhatWaitedItsTurnInACopyGoesBackAfterTheQuota(t *testing.T) {
+	line := func(t *testing.T) (r *copyRig, top, sum SendResult, dir string) {
+		t.Helper()
+		r = calcRig(t)
+		letHimIn(t, r.h)
+		del, _ := r.say("看看 del 命令怎么写", nil)
+		top, dir = r.inLine(del, "等 del 那条做完，再加 top 命令")
+		r.ends(top)
+		sum, _ = r.inLine(top, "等 top 那条做完，再加 sum 命令")
+		r.ends(sum)
+		r.ends(del)
+		r.itsTurn(top)
+		r.put(dir, "top.go", "package app\n\n// half\n")
+		r.atLimit(top)
+		time.Sleep(time.Second) // the copy is looked into after that
+		r.h.tickControls(t.Context())
+		if lanes, it := placed(t, r.h, inThread(top.ThreadID)); !slices.Equal(lanes, []string{"等条件"}) || !strings.Contains(it.Detail, goesOnThen) {
+			t.Fatalf("%v %+v", lanes, it)
+		}
+		return r, top, sum, dir
+	}
+	t.Run("到点", func(t *testing.T) {
+		t.Parallel()
+		r, top, sum, dir := line(t)
+		if next := r.goesOn(3 * time.Hour); next.CWD != dir || !strings.Contains(next.LedgerBlock, goesBackItself) {
+			t.Fatalf("in %s its executor hears %q", next.CWD, next.LedgerBlock)
+		}
+		r.put(dir, "top.go", "package app\n\nfunc top() {}\n")
+		r.ends(top)
+		r.comesTo(top, "刚完成", "没有推送（top.go）")
+		r.itsTurn(sum)
+	})
+	t.Run("他又说了一句", func(t *testing.T) { // half of it is his to look at, as after any other turn that broke off
+		t.Parallel()
+		r, top, _, _ := line(t)
+		r.say("top 默认列几个好？", map[string]any{"thread_id": string(top.ThreadID)})
+		r.ends(top)
+		r.untilItWaits(top, "top.go")
+		if r.holds(r.repo, "top.go") {
+			t.Error("half of it is in his directory")
+		}
+	})
+}

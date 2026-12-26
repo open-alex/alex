@@ -397,13 +397,21 @@ func followUpInFeishu(ctx context.Context, h *Hub, threadID domain.ThreadID, id,
 	if err != nil || strings.TrimSpace(text) == "" || !h.localProfileAllowed(ctx, th) {
 		return
 	}
-	route, ok := feishuRoute(ctx, h, threadID)
-	if !ok || route.ChatType != "p2p" || !h.verifiedOwner(ctx, route.OwnerScope) {
+	route, ok := privateRoute(ctx, h, threadID)
+	if !ok {
 		return
 	}
-	route.Inbound, route.Text, route.Shown = false, text, feishuShown{}
+	route.Text = text
 	payload, _ := json.Marshal(route)
 	if _, err = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", ChatID: th.ChatID, ThreadID: th.ID, IdempotencyKey: "feishu-" + id, PayloadJSON: string(payload)}); err != nil && !errors.Is(err, store.ErrOutboxTaken) {
 		feishuLog("对话 %s 有后续，没能记下要发的话: %v", threadID, err)
 	}
+}
+
+// privateRoute is where he hears of a conversation without having said anything: in his
+// own chat with the bot, if its latest answer went there.
+func privateRoute(ctx context.Context, h *Hub, tid domain.ThreadID) (OutboxPayload, bool) {
+	route, ok := feishuRoute(ctx, h, tid)
+	route.Inbound, route.Text, route.Shown = false, "", feishuShown{}
+	return route, ok && route.ChatType == "p2p" && h.verifiedOwner(ctx, route.OwnerScope)
 }
