@@ -80,6 +80,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			ResetsFor  string            `json:"resets_for"` // the models that this is for, if not all
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
+		p.ResetsAt = believable(p.ResetsAt, h.now())
 		p.Message = fitToShow(p.ErrorClass, p.Message) // an older device sends it as it is
 		missionErrMsg, broke = p.Message, trouble{p.ErrorClass, p.ResetsAt, p.Message}
 		h.circuit.RecordFailure(sess.NodeID, sess.Harness, broke.class, p.Message)
@@ -169,14 +170,14 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
 		}
 	}
-	ended := strings.TrimSpace(stopLine(thStatus, broke.String()) + "\n\n" + alone)
+	ended, waits := strings.TrimSpace(stopLine(thStatus, broke.String())+"\n\n"+alone), false
 	if st == domain.SessionPausedQuota && !takenOver {
 		if stopNotice, err = stoppedAtLimit(ctx, h, th, sess, ev); err != nil {
 			return err
 		}
 		if stopNotice != "" {
 			outcome, missionErrMsg, cardState = "interrupted", "", FeishuTurnStateCanceled
-		} else if ended, err = waitForQuota(ctx, h, th, sess, commandID(meta.ID, meta.Command), broke, savedPrompt, alone); err != nil {
+		} else if ended, waits, err = waitForQuota(ctx, h, th, sess, commandID(meta.ID, meta.Command), broke, savedPrompt, alone); err != nil {
 			return err
 		}
 	}
@@ -194,6 +195,8 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		how = "handed on"
 	case stopped: // it was done by then, but a stop holds back what comes next
 		how = "interrupted"
+	case waits:
+		how = "waits"
 	}
 	if err := noteChange(ctx, h, th, sess, command, how, ev.Payload); err != nil {
 		return err

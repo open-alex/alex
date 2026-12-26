@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -56,10 +57,16 @@ func (d *quotaDesk) later(after time.Duration) {
 
 func (d *quotaDesk) at(after time.Duration) string { return clock(d.now(), d.start.Add(after)) }
 
-// hits ends a turn at a limit that is over so long after the start.
-func (d *quotaDesk) hits(cmd protocol.DispatchCommandParams, back time.Duration) {
+// runsOut ends a turn at a limit that is over so long after the start.
+func (d *quotaDesk) runsOut(cmd protocol.DispatchCommandParams, back time.Duration) {
 	d.Helper()
 	d.mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "You've hit your usage limit.", "resets_at": d.start.Add(back).Unix()}))
+}
+
+// hits does so where nobody takes over.
+func (d *quotaDesk) hits(cmd protocol.DispatchCommandParams, back time.Duration) {
+	d.Helper()
+	d.runsOut(cmd, back)
 	waitForCondition(d.T, 5*time.Second, func() bool { return d.h.AtRest(d.Context(), d.res.ThreadID) }, "the turn to end")
 }
 
@@ -375,6 +382,8 @@ func TestAfterTheQuotaTheNarrowerTierCounts(t *testing.T) {
 		{domain.PermAuto, domain.PermPlan, domain.PermPlan},
 		{domain.PermPlan, domain.PermAuto, domain.PermPlan},
 		{domain.PermAuto, domain.PermAuto, domain.PermAuto},
+		{domain.PermAuto, domain.PermBypass, domain.PermAuto},
+		{domain.PermPlan, domain.PermBypass, domain.PermPlan},
 	} {
 		t.Run(fmt.Sprintf("%s，现在 %s", c.then, c.now), func(t *testing.T) {
 			d := newQuotaDesk(t)
@@ -476,6 +485,10 @@ func TestWhatHeAddedComesAfterTheQuotaToo(t *testing.T) {
 	if code, body := d.noNeed(d.told().Wait, viaLocal); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
+	waitForCondition(t, 5*time.Second, func() bool {
+		left := waitingIn(t, d.h, d.res.ThreadID)
+		return len(left) == 1 && left[0].Status == store.FollowupUnsent
+	}, "it to be given back to him")
 	wantWaiting(t, d.h, d.res.ThreadID, store.FollowupUnsent, "", "顺便把标题改短")
 	d.mac.noMore(1)
 }
@@ -563,12 +576,78 @@ func TestFeishuWaitsForTheQuotaToo(t *testing.T) {
 			if next.SessionID != cmd.SessionID || next.By != cmd.By {
 				t.Fatalf("%+v", next)
 			}
+			waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_1"), "已经接着做") }, "the first card to say that it goes on")
+			if card = mock.shows("card_ck_1"); strings.Contains(card, "到点自己接着做") || strings.Contains(card, "不用了") {
+				t.Fatalf("the first card still reads\n%s", card)
+			}
 			mac.answers(next, "值班手册理好了")
 			waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_a"), "值班手册理好了") }, "the answer to reach Feishu")
 			if cards, _ := mock.repliesTo("om_a"); len(cards) != 2 || strings.Contains(mock.shows("card_ck_1"), "值班手册理好了") {
 				t.Fatalf("%d cards are under his message, and the answer is to have one of its own", len(cards))
 			}
 		})
+	}
+}
+
+// The card that says when it goes on, with a button against that, says so no longer than
+// it is true, however he ended it and whichever kind of card it is.
+func TestTheCardOfAWaitThatIsOver(t *testing.T) {
+	for name, over := range map[string]struct {
+		does func(d *quotaDesk)
+		says string
+	}{
+		"到点":       {func(d *quotaDesk) { d.later(3 * time.Hour); d.mac.dispatched(2) }, "额度恢复了，已经接着做，结果在下面一条。"},
+		"在飞书里说了别的": {func(d *quotaDesk) { tellFeishu(d.T, d.h, "om_b", "先看看别的"); d.mac.dispatched(2) }, "不等额度了，到点不自己接着做。"},
+		"在网页上点了不用了": {func(d *quotaDesk) {
+			if code, body := d.noNeed(d.told().Wait, viaLocal); code != 200 {
+				d.Fatalf("%d %s", code, body)
+			}
+		}, "不等额度了，到点不自己接着做。"},
+	} {
+		for _, kind := range []string{"有进度的卡片", "建不了卡片实体", "不看过程"} {
+			t.Run(name+"，"+kind, func(t *testing.T) {
+				mock := newMockFeishuOpenAPI(t)
+				if kind == "建不了卡片实体" {
+					mock.cardKitCreateCode = 99991672
+				}
+				h, _ := setupFeishuLiveHub(t, mock, kind != "不看过程")
+				t.Cleanup(func() { h.StopFeishu(context.Background()) })
+				h.nodes.DisconnectNode("nod_test")
+				mac := newStopDevice(t, h, "mac")
+				d := &quotaDesk{relay: &relay{T: t, h: h, mac: mac}, start: time.Now()}
+				d.clocked(h)
+				letHimIn(t, h)
+				h.StartOutboxWorker(t.Context())
+				t.Cleanup(h.StopOutboxWorker)
+				d.res = tellFeishu(t, h, "om_a", "整理值班手册")
+				cmd := mac.dispatched(1)
+				mac.works(cmd, "cli-1")
+				mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "目录理好了，正文还差两章"}))
+				d.hits(cmd, 2*time.Hour)
+				reads := func() string { // what the first card says by now
+					if cards, _ := mock.repliesTo("om_a"); len(cards) == 0 {
+						return ""
+					} else if kind == "有进度的卡片" {
+						return mock.shows("card_ck_1")
+					} else if later := mock.rewritten()["om_srv_1"]; len(later) > 0 {
+						return later[len(later)-1]
+					} else {
+						return cardWords(cards[0])
+					}
+				}
+				waitForCondition(t, 5*time.Second, func() bool {
+					return strings.Contains(reads(), goesOnThen) && len(must(h.store.ListOutbox(t.Context(), "sent"))) == 1
+				}, "the line to reach Feishu")
+				if card := reads(); !strings.Contains(card, "不用了") {
+					t.Fatalf("it has no button\n%s", card)
+				}
+				over.does(d)
+				waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(reads(), over.says) }, "the card to say so")
+				if card := reads(); strings.Contains(card, goesOnThen) || strings.Contains(card, "不用了") || !strings.Contains(card, "目录理好了，正文还差两章") {
+					t.Fatalf("it reads\n%s", card)
+				}
+			})
+		}
 	}
 }
 
@@ -657,7 +736,7 @@ func TestOnlyWhatHeAskedForWaits(t *testing.T) {
 	}{
 		"别人说的":    {`UPDATE instructions SET item=json_set(item,'$.others',json('true'))`, limit},
 		"定时任务的一轮": {`UPDATE instructions SET item=json_set(item,'$.firing',json('{"trigger_id":"trg_1"}'))`, limit},
-		"事项里的":    {`UPDATE threads SET mission_id=(SELECT id FROM missions WHERE title='写季度总结')`, limit},
+		"事项的一步":   {`UPDATE instructions SET source='mission'`, limit},
 		"限流，几秒就好": {"", map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}},
 		"没报几点恢复":  {"", map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit", "resets_at": 0}},
 	} {
@@ -681,4 +760,218 @@ func TestOnlyWhatHeAskedForWaits(t *testing.T) {
 			d.mac.noMore(1)
 		})
 	}
+}
+
+// Without limits nothing begins that he does not look at. It stops and says when the
+// quota is back, as before, and he goes on with it himself.
+func TestFullAccessDoesNotGoOnAfterALimit(t *testing.T) {
+	d := newQuotaDesk(t)
+	d.begin(nil)
+	d.mac.done(d.cmd)
+	rests(t, d.h, d.res.ThreadID)
+	tell(t, d.h, d.res.ThreadID, "放开了做", picks(domain.PermBypass))
+	cmd := d.runs(2)
+	if cmd.PermissionMode != domain.PermBypass {
+		t.Fatal(cmd.PermissionMode)
+	}
+	d.hits(cmd, 2*time.Hour)
+	if s := d.told(); s.Wait != "" || s.Why != "额度用完了，约 "+d.at(2*time.Hour)+" 恢复" || !strings.Contains(s.Next, "继续") {
+		t.Fatalf("%+v", s)
+	}
+	if p := d.lanes(); len(p.Owner) != 1 || len(p.Waiting) != 0 {
+		t.Fatalf("%+v / %+v", p.Owner, p.Waiting)
+	}
+	d.later(3 * time.Hour)
+	d.mac.noMore(2)
+}
+
+// What cannot be true counts as nothing said, and the way it was without that is what he
+// gets: no wait, a minute of rest for the executor, and pages that open.
+func TestATimeThatCannotBeTrueIsNoTime(t *testing.T) {
+	now := time.Now()
+	for name, at := range map[string]int64{
+		"毫秒": now.Add(2 * time.Hour).UnixMilli(), "九天后": now.Add(9 * 24 * time.Hour).Unix(), "二十年后": now.AddDate(20, 0, 0).Unix(),
+		"昨天": now.Add(-24 * time.Hour).Unix(), "负数": -1, "最大": 1<<63 - 1,
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newQuotaDesk(t)
+			d.begin(nil)
+			d.mac.event(d.cmd.SessionID, protocol.EventSessionError, ending(d.cmd, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit", "resets_at": at}))
+			waitForCondition(t, 5*time.Second, func() bool { return d.h.AtRest(t.Context(), d.res.ThreadID) }, "the turn to end")
+			d.opens()
+			if s := d.told(); s.Wait != "" || s.Why != "额度用完了" || s.Next == "" {
+				t.Errorf("it says %+v", s)
+			}
+			if !d.h.circuit.IsBlocked(d.mac.id, domain.HarnessCodex) {
+				t.Error("the executor does not rest at all")
+			}
+			d.later(61 * time.Second)
+			if d.h.circuit.IsBlocked(d.mac.id, domain.HarnessCodex) {
+				t.Error("it rests for longer than a minute")
+			}
+			d.mac.noMore(1)
+		})
+	}
+	// A week is what the longest of their windows takes.
+	d := newQuotaDesk(t)
+	d.begin(nil)
+	d.hits(d.cmd, 7*24*time.Hour)
+	if s := d.told(); s.Wait == "" || !strings.Contains(s.Why, d.at(7*24*time.Hour)) {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// opens looks at all that is read of a wait.
+func (d *quotaDesk) opens() {
+	d.Helper()
+	for _, page := range []string{"progress", "timeline", "threads", "nodes", "threads/" + string(d.res.ThreadID), "telemetry/quotas"} {
+		if w := webCall(d.T, d.h, "GET", "/api/v1/"+page, nil, viaLocal); w.Code != 200 || w.Body.Len() > 0 && !json.Valid(w.Body.Bytes()) {
+			d.Errorf("%s: %d %s", page, w.Code, w.Body)
+		}
+	}
+}
+
+// One record that nobody can read is no reason to show nothing at all. The others count,
+// and it is gone without him saying anything.
+func TestARecordOfAWaitThatNobodyCanRead(t *testing.T) {
+	for name, raw := range map[string]string{
+		"写坏了": `{"turn":"cmd_`, "时间太远": `{"turn":"%s","until":"58957-03-01T00:00:00Z","round":1}`, "不是对象": `[]`, "空的": ``,
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newQuotaDesk(t)
+			d.begin(nil)
+			d.mac.event(d.cmd.SessionID, protocol.EventSessionError, ending(d.cmd, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit"}))
+			waitForCondition(t, 5*time.Second, func() bool { return d.h.AtRest(t.Context(), d.res.ThreadID) }, "the turn to end")
+			other := mustSend(t, d.h, map[string]any{"prompt": "写周报", "harness": "codex", "node": "mac"})
+			d.hits(d.runs(2), 2*time.Hour)
+			waitForCondition(t, 5*time.Second, func() bool { return d.h.AtRest(t.Context(), other.ThreadID) }, "the other one to end")
+			for id, raw := range map[domain.ThreadID]string{d.res.ThreadID: strings.ReplaceAll(raw, "%s", d.cmd.CommandID), "thr_gone": `{"turn":"cmd_gone"}`} {
+				if err := d.h.store.SetSystemState(t.Context(), limitWaitKey+string(id), raw); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d.opens()
+			if p := d.lanes(); len(p.Waiting) != 1 || p.Waiting[0].Thread != other.ThreadID {
+				t.Fatalf("%+v", p.Waiting)
+			}
+			d.later(time.Second)
+			if left, err := d.h.store.SystemStates(t.Context(), limitWaitKey); err != nil || len(left) != 1 || left[string(other.ThreadID)] == "" {
+				t.Fatalf("%v %v", left, err)
+			}
+			d.mac.noMore(2)
+		})
+	}
+}
+
+// It has asked him before it ran out. His answer comes first, and what is done with it may
+// wait like anything else.
+func TestAnOpenQuestionComesBeforeTheWait(t *testing.T) {
+	d := newQuotaDesk(t)
+	d.begin(nil)
+	putsQuestion(t, d.h, d.cmd, d.mac.id, threeWays)
+	d.hits(d.cmd, 2*time.Hour)
+	if s := d.told(); s.Wait != "" || strings.Contains(s.Why, "自己接着做") {
+		t.Fatalf("%+v", s)
+	}
+	if p := d.lanes(); len(p.Waiting) != 0 || len(p.Owner) != 1 || p.Owner[0].Choice == nil {
+		t.Fatalf("%+v / %+v", p.Owner, p.Waiting)
+	}
+	d.later(3 * time.Hour)
+	d.mac.noMore(1)
+	c, err := openChoice(t.Context(), d.h, d.res.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := webCall(t, d.h, "POST", "/api/v1/choices/"+c.ID+"/pick", map[string]any{"option": 1}, viaLocal); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	cmd := d.runs(2)
+	if !strings.Contains(cmd.UserPrompt, "先发一版") {
+		t.Fatalf("it is told %q", cmd.UserPrompt)
+	}
+	d.hits(cmd, 5*time.Hour)
+	if s := d.told(); s.Wait == "" {
+		t.Fatalf("%+v", s)
+	}
+
+	// He has put the question off. That holds for what depends on it.
+	d = newQuotaDesk(t)
+	d.begin(nil)
+	putsQuestion(t, d.h, d.cmd, d.mac.id, threeWays)
+	if c, err = openChoice(t.Context(), d.h, d.res.ThreadID); err != nil {
+		t.Fatal(err)
+	}
+	if w := webCall(t, d.h, "POST", "/api/v1/choices/"+c.ID+"/dismiss", nil, viaLocal); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	d.hits(d.cmd, 2*time.Hour)
+	if s := d.told(); s.Wait != "" {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// Another executor may take over what went on by itself. That is the same round.
+func TestTheWaitsCountWhoeverTakesOver(t *testing.T) {
+	d := newQuotaDesk(t, map[string]any{"harness": "cc"})
+	d.begin(nil)
+	back, sent, on := time.Duration(0), 1, d.cmd
+	for round := 1; round <= limitWaitMost+1; round++ {
+		back += 2 * time.Hour
+		first := on.Harness
+		d.runsOut(on, back)
+		sent++
+		if on = d.runs(sent); on.Harness == first || !strings.Contains(on.UserPrompt, "整理值班手册") {
+			t.Fatalf("round %d: %s took over from %s and is asked %q", round, on.Harness, first, on.UserPrompt)
+		}
+		d.hits(on, back)
+		s := d.told()
+		if round > limitWaitMost {
+			if s.Wait != "" || !strings.Contains(s.Why, "已经自己等过 3 回") {
+				t.Fatalf("%+v", s)
+			}
+			break
+		}
+		if s.Wait == "" {
+			t.Fatalf("round %d: %+v", round, s)
+		}
+		d.later(back + time.Second)
+		sent++
+		if on = d.runs(sent); !strings.Contains(on.UserPrompt, "整理值班手册") || on.By != protocol.ByOwner {
+			t.Fatalf("round %d goes on with %q for %q", round, on.UserPrompt, on.By)
+		}
+	}
+	d.later(back + 3*time.Hour)
+	d.mac.noMore(sent)
+}
+
+// Where a sentence went to the device that has its repository, Alex said it there anew. It
+// is his sentence still, and is answered where he said it.
+func TestAWaitIsAboutHisSentenceWhereverItWent(t *testing.T) {
+	h, mac, mock := feishuDesk(t)
+	far := newStopDevice(t, h, "far", func(d *stopDevice, _ *domain.Node) { d.dirs = []string{"/work/todo-cli"} })
+	onRecord(t, h, map[*stopDevice][]protocol.RepositoryIdentity{far: {checkout("/work/todo-cli", "")}})
+	if _, err := h.UpdateRuntimeConfig(t.Context(), domain.RuntimeConfig{DefaultNode: "mac"}); err != nil {
+		t.Fatal(err)
+	}
+	d := &quotaDesk{relay: &relay{T: t, h: h, mac: far}, start: time.Now()}
+	d.clocked(h)
+	h.StartOutboxWorker(t.Context())
+	t.Cleanup(h.StopOutboxWorker)
+	d.res = tellFeishu(t, h, "om_work", "todo-cli 里最大的文件是哪个")
+	first := mac.dispatched(1)
+	goesTo(t, h, first, "todo-cli")
+	mac.answers(first, "换到 far 上接着做。")
+	cmd := far.dispatched(1)
+	far.works(cmd, "cli-1")
+	d.hits(cmd, 2*time.Hour)
+	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_work"), goesOnThen) }, "the line to reach Feishu")
+	waitForCondition(t, 5*time.Second, func() bool { return len(must(h.store.ListOutbox(t.Context(), "sent"))) == 1 }, "that to be on record")
+	d.later(3 * time.Hour)
+	next := far.dispatched(2)
+	if next.SessionID != cmd.SessionID || !strings.Contains(next.UserPrompt, "最大的文件是哪个") {
+		t.Fatalf("%+v", next)
+	}
+	waitForCondition(t, 5*time.Second, func() bool { return !strings.Contains(mock.under("om_work"), goesOnThen) }, "the first card to be rewritten")
+	far.answers(next, "是 store.go")
+	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_work"), "是 store.go") }, "the answer to reach Feishu")
 }

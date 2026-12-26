@@ -117,7 +117,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		}
 	}
 	waits, waiting, e := runsThatWait(ctx, h)
-	limits, e2 := runsAfterLimit(ctx, h)
+	limits, standsFor, e2 := runsAfterLimit(ctx, h, controls)
 	if waits = append(waits, limits...); cmp.Or(e, e2) != nil {
 		return p, cmp.Or(e, e2)
 	}
@@ -151,7 +151,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 	tm := map[domain.ThreadID]domain.Thread{}
 	running := map[domain.MissionID]domain.Thread{}
 	for _, r := range waits {
-		if r.Mission == "" { // or the card of the goal says how that goes
+		if r.Mission == "" || r.Limit != "" { // or the card of the goal says how that goes
 			p.Waiting = append(p.Waiting, r)
 		}
 	}
@@ -341,6 +341,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		case c.Blind != nil && len(c.Blind.Told) > 0 && !active:
 			r.Phase, r.Detail = "review", blindText(ctx, h, c)
 			p.Owner = append(p.Owner, r)
+		case standsFor[m.ID] && !active && !(stuck && last.waits) && c.WaitID == "" && (box.Queued == nil || comesAfterLimit(ctx, h, *box.Queued)) && box.Running == nil && !c.Uncommitted.GoesOn(): // when it goes on is all there is to say
 		case m.Status == MissionPausedStatus && !active:
 			r.Phase = "paused"
 			r.Detail = say.T("连续 %d 次没做完，已自动暂停。", MissionMaxConsecutiveFailures)

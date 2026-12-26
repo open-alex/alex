@@ -324,7 +324,7 @@ func tellAwaited(ctx context.Context, h *Hub) {
 		if err != nil || more {
 			continue
 		}
-		if _, err = openChoice(ctx, h, a.Thread); !errors.Is(err, sql.ErrNoRows) { // it goes on once he has answered
+		if _, err = openChoice(ctx, h, a.Thread); !errors.Is(err, sql.ErrNoRows) || waitsIn(ctx, h, []domain.ThreadID{a.Thread}) { // it goes on once he has answered, or the quota is back
 			continue
 		}
 		entry, err := h.store.OwnerWord(ctx, a.Message)

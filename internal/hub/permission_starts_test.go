@@ -308,12 +308,16 @@ func startsOfTurns() []startOfTurn {
 				}
 				return took
 			}},
-		{"the quota is back and it goes on by itself", there, []string{"goOnAfterLimit"}, anyTier,
+		{"the quota is back and it goes on by itself", there, []string{"goOnAfterLimit"},
+			func(_, _, picked domain.PermissionMode) bool { return picked != domain.PermBypass },
 			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
 				tell(w.T, w.h, id, words, map[string]any{"tier": "workhorse", "permission_mode": picked})
 				back := time.Now().Add(time.Hour)
 				for range 2 { // and nobody in its tier has any left
 					cmd := w.next()
+					if cmd.PermissionMode == domain.PermBypass { // it does not, see TestFullAccessDoesNotGoOnAfterALimit
+						return cmd
+					}
 					w.mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit", "resets_at": back.Unix()}))
 				}
 				waitForCondition(w.T, 5*time.Second, func() bool { return w.h.AtRest(w.Context(), id) }, "the turn to end")

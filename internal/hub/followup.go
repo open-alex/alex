@@ -146,7 +146,7 @@ func sendInto(ctx context.Context, h *Hub, req SendRequest) (SendResult, error) 
 	if err = cmp.Or(err, e, e2); err != nil {
 		return SendResult{}, err
 	}
-	dropLimitWait(ctx, h, req.ThreadID) // whoever says something decides what is done there
+	overtakeLimitWait(ctx, h, req.ThreadID) // whoever says something decides what is done there
 	waiting = slices.DeleteFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupUnsent })
 	turns, busy, waiting := ahead(ctx, h, req, req.ThreadID, turns, waiting)
 	if leavesBehind(ctx, h, last, turns, req) {
@@ -1520,7 +1520,7 @@ func resend(ctx context.Context, h *Hub, id, by string) error {
 		}
 		if !busy {
 			f.Past = last.Item.ID
-			dropLimitWait(ctx, h, f.ThreadID)
+			overtakeLimitWait(ctx, h, f.ThreadID)
 		}
 	}); err == nil {
 		sendHeld(ctx, h, f.ThreadID)

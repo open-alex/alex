@@ -47,7 +47,11 @@ func keepQuotas(ctx context.Context, h *Hub, ev protocol.NodeEventParams, sess d
 		}) {
 			continue // that tells more about the same window
 		}
-		raw, _ := json.Marshal(q)
+		raw, err := json.Marshal(q)
+		if err != nil { // there is no such year
+			q.ResetsAt = nil
+			raw, _ = json.Marshal(q)
+		}
 		if err := h.store.SetSystemState(ctx, quotaKey+string(sess.Harness)+":"+q.Name+":"+q.For, string(raw)); err != nil {
 			return err
 		}

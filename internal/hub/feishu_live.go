@@ -751,7 +751,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	}
 
 	var deliveryErr error
-	anew := true
+	anew, kept := true, ""
 	if sess != nil {
 		cardBytes := 0
 		if tmpCard := BuildFeishuTurnCard(snap, opts); tmpCard != nil {
@@ -812,7 +812,11 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			Brand:        t.client.Brand(),
 			LinkOpenMode: target.LinkOpenMode,
 		})
-		_, deliveryErr = t.client.SendReplyCards(bgCtx, target, cards, "final:"+t.seed)
+		var last string
+		last, deliveryErr = t.client.SendReplyCards(bgCtx, target, cards, "final:"+t.seed)
+		if snap.State == FeishuTurnStateResting && len(cards) == 1 {
+			kept = last // what it says is over some day, see overOnCard
+		}
 	}
 
 	if deliveryErr == nil {
@@ -828,7 +832,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, reaction)
 		if outboxID != "" {
 			if anew && feishuAgain(bgCtx, m.hub, outboxID) == again {
-				_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Shown: feishuShown{Anew: true}})
+				_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Card: kept, Shown: feishuShown{Anew: true}})
 			}
 			_ = m.hub.store.CloseOutbox(bgCtx, outboxID, status, again)
 		}

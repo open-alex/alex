@@ -103,6 +103,9 @@ func dropCopy(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnU
 	if q.Force {
 		said = say.T("副本丢掉了，里面没放回去的改动也一起没了")
 	}
+	if asked, _ := callOffLimitWait(ctx, h, sess.ThreadID, ""); asked != "" { // or it would go on in his directory
+		said = say.T("%s。额度恢复后也不接着做了", said)
+	}
 	sayFiles(ctx, h, sess, said)
 	return forgetCopy(ctx, h, sess)
 }

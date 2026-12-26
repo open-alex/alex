@@ -222,8 +222,11 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	}
 	asks := err == nil && outcome == "done" && q.Turn == command // what it made is half of something, and how that goes on is up to him
 	made, gone := c.See(sess.NodeID, r, unsure, beside(ctx, h, mid, sess.NodeID, project.Repository)...)
-	if !made && c.Uncommitted != nil && c.Uncommitted.Hold == store.HoldChoice && c.Thread == th.ID {
+	if u := c.Uncommitted; !made && u != nil && u.Hold == store.HoldChoice && c.Thread == th.ID {
 		made = !leftOpen(ctx, h, th.ID) // there may be nothing left to change after his answer
+	} else if !made && u != nil && u.Hold == store.HoldLimit { // or once the quota is back
+		turn, _ := h.store.BegunWith(ctx, command, sess.ID)
+		_, made = wentOnWith(ctx, h, th.ID, turn)
 	}
 	if mid == "" {
 		if c.Uncommitted == nil {
@@ -266,6 +269,8 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		switch {
 		case outcome == "handed on": // and goes on right now
 			c.Harness = running
+		case outcome == "waits":
+			holdBack(u, store.HoldLimit)
 		case unsure:
 			doubt(u)
 		case commit != "": // but he may have changed his mind since, or wants to see what another conversation did
@@ -285,7 +290,7 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		case asks:
 			u.Hold, u.Why = store.HoldChoice, say.T("这一轮停下来问你了，%s 改了还没有检查和提交。", u.What())
 		case outcome != "done":
-			u.Hold, u.Why = store.HoldHalf, say.T("这一轮没做完，%s 改了还没有检查和提交。", u.What())
+			leftHalf(u)
 		case stale:
 			holdBack(u, store.HoldRevised)
 		case free(sess):
@@ -293,17 +298,24 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		case r.Files == nil && r.Change.Conflict != "":
 			u.Hold, u.Why = store.HoldBlocked, say.T("%s。", r.Change.Conflict)
 		}
+		if u.Hold == "" && waitsIn(ctx, h, u.Threads[:len(u.Threads)-1]) { // half of it is from another conversation
+			holdBack(u, store.HoldLimit)
+		}
+	} else if u.Hold == store.HoldLimit && outcome == "done" && !waitsIn(ctx, h, u.Threads) { // he asked for something else instead
+		holdBack(u, store.HoldHalf)
+	} else if u.Hold == store.HoldLimit && (outcome == "failed" || outcome == "interrupted") && !waitsIn(ctx, h, u.Threads) {
+		leftHalf(u)
 	} else if repair && outcome == "done" {
 		u.Why = say.T("返修没有产生新改动，已停止重复检查。%s", u.Why)
 	} else if was != nil && !slices.Equal(u.Files, was.Files) {
 		holdBack(u, u.Hold)
 	}
 	h.checkNext(ctx, mid, &c, project)
-	if outcome == "handed on" || !apart && u.Hold != "" && outcome == "failed" && stepsLeft(ctx, h, mid) {
+	if outcome == "handed on" || !apart && u.Hold != "" && (outcome == "failed" || outcome == "waits") && stepsLeft(ctx, h, mid) {
 		c.Phase, c.Asked = "working", false // the next step of the goal goes on from here
 	}
 	tell := ""
-	if !u.GoesOn() && !asks && (made || repair || was.Hold != u.Hold || was.Why != u.Why) {
+	if !u.GoesOn() && !asks && u.Hold != store.HoldLimit && (made || repair || was.Hold != u.Hold || was.Why != u.Why) {
 		tell = heldText(c, m)
 	}
 	if err = tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: tell, Now: h.now()}); err == nil && c.Phase == "checking" && c.Job != nil && u.Title == "" && project.Finish != "verify" {
@@ -469,6 +481,8 @@ func holdBack(u *store.Uncommitted, why store.Hold) {
 	switch why {
 	case store.HoldHalf:
 		u.Why = say.T("有一轮没做完，%s 改了还没有检查和提交。", u.What())
+	case store.HoldLimit:
+		u.Why = say.T("额度用完停下了，%s 改了还没有检查和提交。", u.What())
 	case store.HoldBack:
 		u.Why = say.T("副本里的改动放回来了，%s 还没有检查和提交。", u.What())
 	case store.HoldUndone:
@@ -480,6 +494,10 @@ func holdBack(u *store.Uncommitted, why store.Hold) {
 	case store.HoldFree:
 		u.Why = say.T("这一轮完全放开，改了 %d 个文件，没有检查和提交：%s。", len(u.Files), store.Names(u.Files))
 	}
+}
+
+func leftHalf(u *store.Uncommitted) {
+	u.Hold, u.Why = store.HoldHalf, say.T("这一轮没做完，%s 改了还没有检查和提交。", u.What())
 }
 
 // doubt keeps back what a turn left that nobody saw from start to end.
@@ -801,7 +819,7 @@ func seeAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 		c.Rest(now, now.Add(stallInterval))
 	}
 	op := store.ControlChange{Also: u.Threads}
-	if !u.GoesOn() && (was == nil || was.Hold != u.Hold || was.Why != u.Why) {
+	if !u.GoesOn() && u.Hold != store.HoldLimit && (was == nil || was.Hold != u.Hold || was.Why != u.Why) {
 		op.Tell = heldText(c, m)
 	}
 	return save(op)
@@ -933,6 +951,12 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (s
 			return "", err
 		}
 		u.LetGo(last)
+	}
+	for _, tid := range u.Threads { // as they are, and not when more is done to them
+		if waitsIn(ctx, h, []domain.ThreadID{tid}) {
+			overtakeLimitWait(ctx, h, tid)
+			go goOn(context.WithoutCancel(ctx), h, tid, "")
+		}
 	}
 	passed := commit && passedCheck(c) && c.Blind == nil
 	commit = commit && (c.Job == nil || c.Job.Finish != "verify")

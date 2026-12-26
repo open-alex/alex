@@ -402,7 +402,7 @@ func askRoom(ctx context.Context, h *Hub, j *groupJob, a answerer, sess domain.S
 	costOf(ctx, h, j, sess, got)
 	if err != nil {
 		h.circuit.RecordFailure(a.node.ID, sess.Harness, cmp.Or(got.Class, domain.ErrNotReady), err.Error())
-		h.circuit.RestsUntil(a.node.ID, sess.Harness, time.Unix(got.Resets, 0))
+		h.circuit.RestsUntil(a.node.ID, sess.Harness, time.Unix(believable(got.Resets, h.now()), 0))
 		if got.Class == domain.ErrModel {
 			noteModel(ctx, h, sess, true)
 		}
