@@ -864,7 +864,6 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		}
 		wt := cmp.Or(own.WorktreePath, filepath.Join(d.cfg.NodeDir, "worktrees", string(p.SessionID)))
 		var places []string
-		var stuck []string
 		var theirs []Change
 		if p.ResumeRef != "" || own.WorktreePath != "" {
 			places = append(places, wt)
@@ -928,13 +927,16 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			}
 			if worktreePath != "" {
 				dir := d.theirs(p.SessionID)
-				if err = errors.Join(os.RemoveAll(dir), os.MkdirAll(dir, 0o700)); err == nil && place == wt {
-					stuck, theirs, err = own.shows(ctx, dir)
-				}
-				if err != nil {
+				if err = errors.Join(os.RemoveAll(dir), os.MkdirAll(dir, 0o700)); err != nil {
 					Log.Printf("%q cannot show %s what does not go back: %v", d.cfg.NodeName, p.SessionID, err)
+				} else if place == wt {
+					var said string
+					if said, theirs, err = d.goesOnInCopy(ctx, p.SessionID, own, dir); err != nil {
+						fail(err)
+						return
+					}
+					where += said
 				}
-				where += tellTheirs(stuck, dir)
 			}
 			if err := d.changesBegin(ctx, p.SessionID, cmp.Or(worktreePath, root), theirs...); err != nil {
 				fail(say.Errorf("看不清目录里有哪些改动，这一轮没有开始，原因是「%s」", inGitsWords(err)))
