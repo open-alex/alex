@@ -861,6 +861,9 @@ func goOn(ctx context.Context, h *Hub, tid domain.ThreadID, mid domain.MissionID
 	}()
 	if mid != "" {
 		_, _, _ = h.DispatchNextMissionItem(ctx, mid)
+		if c, err := h.store.Control(ctx, mid); err == nil && c.PutOff && c.Thread == tid {
+			h.settleIdleTurn(ctx, mid, c) // could not be told while the turn was still being wound up
+		}
 	}
 }
 

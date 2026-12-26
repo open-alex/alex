@@ -590,6 +590,13 @@ func (turn *aTurn) isOver(s *site) {
 // ends finishes the turn that runs: "done", "failed", or "killed" by a stop.
 func (s *site) ends(turn *aTurn, how string) {
 	s.t.Helper()
+	s.stops(turn, how)
+	s.settle()
+}
+
+// stops is the end of a turn before Alex has looked at anything else.
+func (s *site) stops(turn *aTurn, how string) {
+	s.t.Helper()
 	s.mu.Lock()
 	turn.isOver(s)
 	r, mute, dark := s.report(turn, s.committed), s.mute || s.dark != "", s.dark
@@ -612,7 +619,6 @@ func (s *site) ends(turn *aTurn, how string) {
 		end["error_class"], end["message"] = domain.ErrAPI5xx, "503"
 	}
 	s.tells(turn.cmd, kind, end)
-	s.settle()
 }
 
 // loses starts the device again while the turn runs. It comes back without it.

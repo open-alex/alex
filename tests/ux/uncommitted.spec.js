@@ -175,6 +175,32 @@ test.describe("从域名", () => {
     await capture(page, "queued-done-progress");
   });
 
+  test("排着等前一件的活只要回答，答完就算完成，事项页不说没有核实", async ({ page, repo }) => {
+    test.setTimeout(120_000);
+    await host(page, repo);
+    await repo.plan({ write: calc(42, 15), says: "先改了一版" });
+    await say(page, "先改一版计算");
+    await expect(page).toHaveURL(/\/c\/thr_/);
+    const first = page.url().split("/").at(-1).split("?")[0];
+    await expect(page.getByText("先改了一版").first()).toBeVisible({ timeout: 30_000 });
+    await repo.plan({ queues: { thread_id: first, then: "核对计算结果改对没有" }, says: "排好了" });
+    await page.goto("/c");
+    await say(page, "等上一处做完，核对计算结果改对没有");
+    await expect(page.getByText("排好了").first()).toBeVisible({ timeout: 30_000 });
+    await repo.plan({ says: "核对过了，结果是对的" });
+    await expect(page.getByText("核对过了，结果是对的").first()).toBeVisible({ timeout: 60_000 });
+    await page.goto("/progress");
+    await expect(lane(page, "done")).toContainText("已回复，结果在原对话里");
+    for (const name of ["owner", "doing", "waiting", "replied"]) await expect(lane(page, name), name).toHaveCount(0);
+    await lane(page, "done").getByRole("link", { name: "事项详情" }).click();
+    const state = page.getByRole("region", { name: "交付核验" });
+    await bothWidths(page, "queued-answered", state, async () => {
+      await expect(state).toContainText("已完成");
+      await expect(state).toContainText("已回复，结果在原对话里");
+      for (const not of ["未核实", "没有独立检查记录", "你看过以后点的完成"]) await expect(state).not.toContainText(not);
+    });
+  });
+
   test("改到一半停下，问一句，接着改，检查中再停下，最后提交并确认做完，改动一直记着", async ({ page, repo }) => {
     test.setTimeout(150_000);
     await host(page, repo);

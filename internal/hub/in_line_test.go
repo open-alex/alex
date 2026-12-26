@@ -1,6 +1,8 @@
 package hub
 
 import (
+	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -109,10 +111,11 @@ func TestWhatWaitedItsTurnStaysUntilItIsCommitted(t *testing.T) {
 	})
 }
 
+const question = "核对 README 有没有漏写的命令"
+
 // An answer is all there is to a question. It is not over if there was none, or while he
 // is asked something himself.
 func TestAQuestionThatWaitedItsTurnIsOverOnceAnswered(t *testing.T) {
-	const question = "核对 README 有没有漏写的命令"
 	t.Run("答完了", func(t *testing.T) {
 		s := newSite(t)
 		tid, mid, turn := s.lined(question, nil, nil)
@@ -142,17 +145,136 @@ func TestAQuestionThatWaitedItsTurnIsOverOnceAnswered(t *testing.T) {
 		s.over("title.go", "写全")
 		s.isOver(mid, true)
 	})
+	t.Run("还有子任务", func(t *testing.T) {
+		s := newSite(t)
+		_, mid, turn := s.lined(question, nil, nil)
+		if _, err := s.h.store.CreateTask(t.Context(), domain.Task{ID: "tsk_1", MissionID: mid, Title: "补上漏写的"}); err != nil {
+			t.Fatal(err)
+		}
+		s.ends(turn, "done")
+		s.isOver(mid, false)
+	})
+	// He has changed something in the same conversation while it was in line, and wants to
+	// see that first. The question is over with it, however much later that is.
+	t.Run("另一处改动后来才提交", func(t *testing.T) {
+		s := newSite(t)
+		s.understands(map[string]string{showFirst: "wait"})
+		tid, mid, turn := s.lined(question, nil, func(tid domain.ThreadID) {
+			_, turn := s.says(tid, showFirst, nil)
+			s.edit("title.go", "大")
+			s.ends(turn, "done")
+		})
+		s.ends(turn, "done")
+		s.isOver(mid, false)
+		s.says(tid, "检查并提交", nil)
+		s.settle()
+		s.isOver(mid, true)
+	})
+}
+
+// What is over so has no record of a check. Its page says what became of it, and does not
+// call it something that nobody has checked, or that he has closed.
+func TestThePageOfWhatWasOnlyAnsweredSaysSo(t *testing.T) {
+	for _, tc := range []struct {
+		words, edit, ended string
+		verified           bool
+	}{{words: question, ended: "已回复，结果在原对话里。"}, {words: "给登录页加验证码", edit: "码", verified: true}} {
+		s := newSite(t)
+		_, mid, turn := s.lined(tc.words, nil, nil)
+		if tc.edit != "" {
+			s.edit("title.go", tc.edit)
+		}
+		s.ends(turn, "done")
+		s.isOver(mid, true)
+		var got struct{ Delivery MissionDelivery }
+		w := webCall(t, s.h, http.MethodGet, "/api/v1/missions/"+string(mid), nil, nil)
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Delivery.Ended != tc.ended || got.Delivery.Verified != tc.verified {
+			t.Errorf("%s: %d %+v %v", tc.words, w.Code, got.Delivery, err)
+		}
+	}
+}
+
+// The next one may be looked at first, before what it waited for is closed. Neither he nor
+// the model is told then that he has yet to confirm it.
+func TestNobodyIsToldToConfirmWhatIsOverByItself(t *testing.T) {
+	s := newSite(t)
+	var third domain.ThreadID
+	_, mid, turn := s.lined(question, nil, func(second domain.ThreadID) {
+		third = another(t, s.h, "核对完再写公告", nil).ThreadID
+		s.settle()
+		asks(t, s.h, s.running().cmd, map[string]any{"action": "wait", "until": "conversation", "thread_id": second, "then": "写公告"})
+		s.ends(s.running(), "done")
+	})
+	s.stops(turn, "done")
+	last := s.about(third)
+	s.h.tickControl(t.Context(), last, s.control(last))
+	s.settle()
+	s.isOver(mid, true)
+	on := s.running()
+	if on == nil || on.cmd.ThreadID != third {
+		t.Fatalf("it has not begun: %+v", on)
+	}
+	read := ""
+	for _, m := range messagesIn(t, s.h, third) {
+		if strings.Contains(m.Content, "现在开始这一件") {
+			read = m.Content
+		}
+	}
+	if read == "" || strings.Contains(read+on.cmd.UserPrompt+on.cmd.LedgerBlock, "还没确认") {
+		t.Errorf("he reads %q, and the model\n%s", read, on.cmd.UserPrompt+on.cmd.LedgerBlock)
+	}
+}
+
+// What broke off and was handed over is done like any other once it has been answered.
+func TestWhatWasHandedOverIsOverOnceAnswered(t *testing.T) {
+	s := newSite(t)
+	_, mid, turn := s.lined(question, nil, nil)
+	s.ends(turn, "failed")
+	id, step := s.handsOver()
+	if step == nil {
+		t.Fatal("nobody goes on with it")
+	}
+	s.ends(step, "done")
+	s.isOver(mid, true)
+	if got := s.receipt(id); !strings.Contains(got, "已回复") || strings.Contains(got, "收尾") {
+		t.Errorf("the receipt:\n%s", got)
+	}
 }
 
 // A turn that the device has lost is not over because it left nothing behind.
 func TestWhatWaitedItsTurnIsNotOverIfItsTurnIsLost(t *testing.T) {
 	s := newSite(t)
-	tid, mid, turn := s.lined("核对 README 有没有漏写的命令", nil, nil)
+	tid, mid, turn := s.lined(question, nil, nil)
 	s.loses(turn)
-	s.settle()
-	if got := missionStatus(t, s.h, mid); got != domain.MissionActive || s.about(tid) != mid {
-		t.Fatalf("%s: %+v", got, s.control(mid))
+	stays := func(when string) {
+		t.Helper()
+		if got := missionStatus(t, s.h, mid); got != domain.MissionActive || s.about(tid) != mid {
+			t.Fatalf("%s: %s %+v", when, got, s.control(mid))
+		}
 	}
+	stays("lost")
+
+	// Nor because he says on its page that he has looked at it. It is once it is answered.
+	items, err := s.h.store.ListMissionMailbox(t.Context(), mid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, it := range items {
+		if it.Status == "needs_review" {
+			if code, body := s.onPage(mid, "review/"+it.ID, map[string]any{}); code != http.StatusOK {
+				t.Fatal(code, body)
+			}
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("%d turns to look at", seen)
+	}
+	s.settle()
+	stays("seen")
+	s.ends(s.turn(tid, "接着做"), "done")
+	s.isOver(mid, true)
 }
 
 // A goal that he has set, or said when it is done, is still his to close.

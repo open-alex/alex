@@ -151,6 +151,8 @@ type MissionDelivery struct {
 	// has to say it again then, with that state.
 	Leftover   string `json:"leftover,omitempty"`
 	Generation string `json:"generation,omitempty"`
+
+	Ended string `json:"ended,omitempty"` // what became of it, if it was closed without his word and there was nothing to check
 }
 
 type deliveryFacts struct {
@@ -235,8 +237,8 @@ func (f deliveryFacts) howItEnded() string {
 	case f.verified:
 		return word + " · " + f.reached
 	}
-	if f.control.Reminder || f.control.Phase == "over" { // which says itself what became of it
-		return f.control.Detail
+	if ended := f.ended(); ended != "" {
+		return ended
 	}
 	detail := say.T("已标记完成，未核实独立交付")
 	if f.word != "" {
@@ -249,6 +251,14 @@ func (f deliveryFacts) howItEnded() string {
 		detail += say.T(" · %d 条验收条件未勾选", n)
 	}
 	return detail
+}
+
+// ended is what became of a thing that was closed without his word and with nothing to check.
+func (f deliveryFacts) ended() string {
+	if f.control.Reminder || f.control.Phase == "over" {
+		return f.control.Detail
+	}
+	return ""
 }
 
 // Counts are safe for read-only viewers. Step details carry commits and
@@ -264,7 +274,7 @@ func (f deliveryFacts) public(owner bool) MissionDelivery {
 		}
 	}
 	if owner {
-		d.Checklist = f.checks
+		d.Checklist, d.Ended = f.checks, f.ended()
 	}
 	return d
 }

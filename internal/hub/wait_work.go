@@ -108,7 +108,15 @@ func workOf(ctx context.Context, h *Hub, q waitRequest) (w workState, err error)
 			w.asksHim(say.T("《%s》还没有部署", w.title))
 		}
 	}
+	if err == nil && w.done && endsByItself(ctx, h, goal.ID) { // it is about to be closed, and he is not asked to confirm it
+		w.mission = ""
+	}
 	return w, err
+}
+
+func endsByItself(ctx context.Context, h *Hub, mid domain.MissionID) bool {
+	_, revs, err := h.store.GetMission(ctx, mid)
+	return err == nil && len(revs) > 0 && revs[len(revs)-1].AuthorID == alexAuthor
 }
 
 // lookAt judges a conversation by its latest turn.
@@ -488,16 +496,11 @@ func keepWaiting(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 // there is nothing to commit, as what he asks for right away would not be open either. later
 // says that this cannot be told yet. What would keep the next one waiting keeps it open.
 func answeredInTurn(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (over, later bool) {
-	_, revs, err := h.store.GetMission(ctx, mid)
-	if err != nil || len(revs) == 0 {
-		return false, true
-	}
-	left, err := openTasks(ctx, h, mid)
-	if err == nil && (left > 0 || revs[len(revs)-1].AuthorID != alexAuthor) {
-		return false, false
+	if left, err := openTasks(ctx, h, mid); err != nil || left > 0 || !endsByItself(ctx, h, mid) {
+		return false, err != nil
 	}
 	w := workState{thread: c.Thread}
-	if e := w.lookAt(ctx, h); err != nil || e != nil || w.goesOn && w.note == "" {
+	if err := w.lookAt(ctx, h); err != nil || w.goesOn && w.note == "" {
 		return false, true
 	}
 	if !w.done {

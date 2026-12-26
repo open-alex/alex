@@ -416,6 +416,7 @@ function DeliveryStatus({ data }: { data: MissionDetail }) {
   const completed = mission.Status === "completed";
   if (!completed && !delivery?.steps && !data.mailbox?.length) return null;
   const verified = completed && delivery?.verified;
+  const ended = completed && delivery?.ended;
   const last = data.mailbox?.at(-1);
   const answered = last?.status === "done" && !!last.reply_message_id;
   return (
@@ -425,12 +426,14 @@ function DeliveryStatus({ data }: { data: MissionDetail }) {
     >
       <div className="flex flex-wrap items-center gap-2">
         <b>{t`完成情况`}</b>
-        <Badge tone={verified ? "success" : completed ? "warning" : "neutral"}>
+        <Badge tone={verified ? "success" : completed && !ended ? "warning" : "neutral"}>
           {verified
             ? t`检查通过`
-            : completed
-              ? t`已标记完成，未核实独立交付`
-              : answered ? t`有结果，可以看了` : t`还没做完`}
+            : ended
+              ? t`已完成`
+              : completed
+                ? t`已标记完成，未核实独立交付`
+                : answered ? t`有结果，可以看了` : t`还没做完`}
         </Badge>
       </div>
       {!delivery ? (
@@ -438,7 +441,7 @@ function DeliveryStatus({ data }: { data: MissionDetail }) {
       ) : !delivery.steps ? (
         (completed || answered) && (
           <p className={small}>
-            {completed ? t`没有独立检查记录，是你看过以后点的完成。` : t`它给了结果，没有另外检查过。你看过没问题，就点「验收并完成」。`}
+            {ended ? ended : completed ? t`没有独立检查记录，是你看过以后点的完成。` : t`它给了结果，没有另外检查过。你看过没问题，就点「验收并完成」。`}
           </p>
         )
       ) : delivery.checklist?.length ? (

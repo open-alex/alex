@@ -734,7 +734,8 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 		busy, err := h.store.MissionBusy(ctx, mid)
 		return err == nil && !busy && reminderIsOver(ctx, h, mid, c, say.T("已取消提醒"))
 	}
-	if c.Thread == "" || (c.Phase != "working" && c.Phase != "repairing" && c.Phase != "queued") || c.WaitID != "" {
+	again := c.PutOff && !c.Reminder && c.Phase == "review" && !c.Asked && c.Job == nil && !c.Uncommitted.Open() // what has kept it open may be settled by now
+	if c.Thread == "" || !again && c.Phase != "working" && c.Phase != "repairing" && c.Phase != "queued" || c.WaitID != "" {
 		return false
 	}
 	var status, delivery, author, wait, reply string
@@ -752,6 +753,13 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	}
 	if reminder && status != "failed" && delivery != "failed" {
 		return reminderIsOver(ctx, h, mid, c, say.T("已提醒"))
+	}
+	if again {
+		over := false
+		if status == "done" && reply != "" {
+			over, _ = answeredInTurn(ctx, h, mid, c)
+		}
+		return over
 	}
 	op, repair := store.ControlChange{Now: h.now()}, c.Phase == "repairing"
 	if c.Rest(op.Now, op.Now.Add(stallInterval)) { // nothing was changed since

@@ -1003,6 +1003,8 @@ export interface MissionDetail {
     /** What stays uncommitted if it is, and the state to say so with. */
     leftover?: string;
     generation?: string;
+    /** What became of it, if it was closed without his word and there was nothing to check. */
+    ended?: string;
   };
   mission: MissionInfo;
   revisions: MissionRevision[] | null;

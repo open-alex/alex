@@ -980,7 +980,7 @@ func offThePage(ctx context.Context, h *Hub, it coverageItem, th domain.Thread, 
 	switch m.Status {
 	case domain.MissionCompleted:
 		if f, err := h.deliveryFacts(ctx, m); err == nil {
-			row.passed = f.small && f.control.Phase == "done"
+			row.passed = f.small && (f.control.Phase == "done" || f.control.Phase == "over")
 			return plainLabel(f.completionDetail(), 120), nil
 		}
 		return say.T("已标记完成，暂时无法核对交付记录"), nil

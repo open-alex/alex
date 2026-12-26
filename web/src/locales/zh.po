@@ -4946,6 +4946,7 @@ msgstr "已安装 Alex"
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/KnowledgePage.tsx
+#: src/pages/MissionsPage.tsx
 #: src/pages/NodeDetailPage.tsx
 msgid "已完成"
 msgstr "已完成"
