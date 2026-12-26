@@ -58,13 +58,13 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		return err
 	}
 	stale := stamp == "" || stamp != h.projectScope(ctx, project, goal.ID)
-	return noteReport(ctx, h, th, sess, goal, project, r, command, outcome, "", stale)
+	return noteReport(ctx, h, th, sess, goal, project, r, command, outcome, "", "", stale)
 }
 
 // noteBack puts on record what the owner has just had put back out of a copy. It lies
 // in his checkout now as if a turn had made it there, but he may want to look at it
 // first, or take it back.
-func noteBack(ctx context.Context, h *Hub, sess domain.Session) {
+func noteBack(ctx context.Context, h *Hub, sess domain.Session, commit domain.MessageID) {
 	th, goal, project, ok := hostedFor(ctx, h, sess, append([]string{sess.CWD}, sess.ScopeRoots...))
 	if !ok {
 		return
@@ -76,7 +76,7 @@ func noteBack(ctx context.Context, h *Hub, sess domain.Session) {
 		if !heard {
 			return noteUnseen(ctx, h, th, sess, goal, nil)
 		}
-		return noteReport(ctx, h, th, sess, goal, project, r, command, "put back", "", false)
+		return noteReport(ctx, h, th, sess, goal, project, r, command, "put back", "", commit, false)
 	})
 }
 
@@ -108,7 +108,7 @@ func noteUndone(ctx context.Context, h *Hub, sess domain.Session, undone protoco
 	r.Files.Made = within(files, r.Files.Left)
 	command := domain.NewID("cmd")
 	_ = insist(func() error {
-		return noteReport(ctx, h, th, sess, goal, project, r, command, "undone", title, false)
+		return noteReport(ctx, h, th, sess, goal, project, r, command, "undone", title, "", false)
 	})
 }
 
@@ -176,8 +176,8 @@ func whatLies(ctx context.Context, h *Hub, th domain.Thread, node domain.NodeID,
 }
 
 // noteReport does it once a device has said what was changed. The title is for the
-// commit, if it is known.
-func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, goal domain.Mission, project store.HostedProject, r protocol.ProjectReport, command, outcome, title string, stale bool) error {
+// commit, if it is known, and commit is the sentence in which he has ordered that.
+func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, goal domain.Mission, project store.HostedProject, r protocol.ProjectReport, command, outcome, title string, commit domain.MessageID, stale bool) error {
 	mid := goal.ID
 	c, err := h.store.Control(ctx, mid)
 	if err != nil {
@@ -246,6 +246,11 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 			c.Harness = running
 		case unsure:
 			doubt(u)
+		case commit != "": // but he may have changed his mind since
+			if last, err := h.store.LastSaid(ctx, u.Threads); err == nil {
+				last[th.ID] = commit
+				u.LetGo(last)
+			}
 		case outcome == "put back":
 			holdBack(u, store.HoldBack)
 		case outcome == "undone":
