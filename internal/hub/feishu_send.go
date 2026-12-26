@@ -271,15 +271,16 @@ var (
 	errKey   = errors.New("may hold a key")
 )
 
-// tooBig is a file that Feishu does not take, however often it is sent.
-type tooBig struct{ error }
+// tooBigError is a file that Feishu does not take, however often it is sent.
+type tooBigError struct{ error }
 
-func (e tooBig) Unwrap() error { return e.error }
+func (e tooBigError) Unwrap() error { return e.error }
 
 // worthRetrying tells whether one more try may get a file to him.
 func worthRetrying(err error) bool {
 	var refused *protocol.WireError
-	return !errors.As(err, new(tooBig)) && !(errors.As(err, &refused) && refused.Code == protocol.CodeStays)
+	stays := errors.As(err, &refused) && refused.Code == protocol.CodeStays
+	return !stays && !errors.As(err, new(tooBigError))
 }
 
 // send does what he tapped, and says how it went.
@@ -306,7 +307,7 @@ func (a hisAnswer) give(ctx context.Context, h *Hub, path string, tapped bool) (
 			case f.Size == 0:
 				return say.Errorf("它是空的，飞书不收")
 			case f.Size > feishuMaxFile:
-				return tooBig{say.Errorf("它有 %d MB，飞书最多收 %d MB。要的话到网页上取", (f.Size+1<<20-1)>>20, feishuMaxFile>>20)}
+				return tooBigError{say.Errorf("它有 %d MB，飞书最多收 %d MB。要的话到网页上取", (f.Size+1<<20-1)>>20, feishuMaxFile>>20)}
 			case !tapped && node.Private(f.Name):
 				return errKey
 			}
