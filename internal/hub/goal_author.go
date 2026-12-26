@@ -24,13 +24,14 @@ func mayRevise(h *Hub, r *http.Request, mid domain.MissionID) bool {
 }
 
 // reword has the model of a running turn write down a goal anew, as when he changes his
-// mind while it is at it. What that turn makes is for the goal as it then stands, and what
-// Alex opened itself for one change is no more than that by its new words.
+// mind while it is at it. What that turn makes is for the goal as it then stands, what he
+// has put off still comes, and what Alex opened itself for one change is no more than that
+// by its new words.
 func reword(ctx context.Context, g *MCPGateway, sess domain.Session, th domain.Thread, mid domain.MissionID, goal, reason string) (m domain.Mission, rev domain.MissionRevision, err error) {
 	c := ownerCall{h: g.hub, sess: sess, th: th}
 	ours, small := false, g.hub != nil && endsByItself(ctx, g.hub, mid)
 	if was, _, err := g.store.GetMission(ctx, mid); small && err == nil && (was.Status == domain.MissionCompleted || was.Status == domain.MissionArchived) {
-		return m, rev, say.Errorf("这件事已经做完收好了。这一轮的改动会另外记，目标不用改，也不用跟本人提这一句")
+		return m, rev, say.Errorf("这件事已经做完收好了。这一轮的改动会另外记，目标不用改，也不用跟本人提；只有他明说要改这条记录时，才请他先重新打开事项")
 	}
 	if g.hub != nil {
 		if c.turn, err = g.store.SpokenTurn(ctx, sess.ID); err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -42,7 +43,7 @@ func reword(ctx context.Context, g *MCPGateway, sess domain.Session, th domain.T
 	if by == theOwner && small {
 		by = alexAuthor
 	}
-	if m, rev, err = g.store.ReviseMission(ctx, mid, goal, nil, nil, by, reason); err != nil || !ours {
+	if m, rev, err = g.store.RewordMission(ctx, mid, goal, by, reason); err != nil || !ours {
 		return m, rev, err
 	}
 	stamp, err := c.stamp(ctx, mid)

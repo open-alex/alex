@@ -41,7 +41,7 @@ func TestAChangeOfMindIsCommitted(t *testing.T) {
 		// That is over. What he says next is a thing of its own, and the model does not
 		// bother him with a record that it cannot change any more.
 		next := s.turn(tid, "并列的都列出来")
-		if _, refused := calls(t, s.h, next.cmd, "alex_mission_revise", map[string]any{"mission_id": mid, "goal": "都列出来", "reason": "他补了一句"}); !strings.Contains(refused, "也不用跟本人提") {
+		if _, refused := calls(t, s.h, next.cmd, "alex_mission_revise", map[string]any{"mission_id": mid, "goal": "都列出来", "reason": "他补了一句"}); !strings.Contains(refused, "不用跟本人提") {
 			t.Errorf("the model hears %q", refused)
 		}
 	})
@@ -61,7 +61,72 @@ func TestAChangeOfMindIsCommitted(t *testing.T) {
 		if told := toldIn(t, s.h, tid); len(told) != 1 || !strings.Contains(told[0], "是否做完由你确认") {
 			t.Errorf("he reads %q", told)
 		}
+
+		// Once he has said that it is done, only he opens it again.
+		if code, body := s.confirms(mid, ""); code != 200 {
+			t.Fatal(code, body)
+		}
+		next := s.turn(tid, "手机上也要能用")
+		if _, refused := calls(t, s.h, next.cmd, "alex_mission_revise", map[string]any{"mission_id": mid, "goal": "手机上也能用", "reason": "他补了一句"}); refused != "请先重新打开事项" {
+			t.Errorf("the model hears %q", refused)
+		}
 	})
+}
+
+// What was made before he changed his mind is committed, but that is not what he wants now.
+func TestAChangeOfMindIsNotDoneByWhatWasMadeBefore(t *testing.T) {
+	for _, how := range []string{"问他一句", "只回了话"} {
+		t.Run(how, func(t *testing.T) {
+			s := newSite(t)
+			tid, mid := s.asksFor("加一个统计命令，打印平均每笔")
+			turn := s.turn(tid, "平均那个不要了，换成最大一笔")
+			s.rewords(turn, mid, "加一个统计命令，打印最大一笔")
+			s.checks("passed")
+			if how == "问他一句" {
+				putsQuestion(t, s.h, turn.cmd, s.mac.id, ways("最大一笔要按币种分开吗？", "分开", "按币种", "不分", "一个数"))
+			}
+			s.ends(turn, "done")
+			if left := s.left(); len(left) > 0 {
+				t.Fatalf("%v is not committed: %+v", left, s.control(mid))
+			}
+			s.isOver(mid, false)
+			if told := toldIn(t, s.h, tid); len(told) == 0 || !strings.Contains(strings.Join(told, "\n"), "新的目标还没有开始做") {
+				t.Errorf("he reads %q", told)
+			}
+			if how == "问他一句" {
+				s.picks(0)
+				turn = s.running()
+			} else {
+				turn = s.turn(tid, "接着做")
+			}
+			s.edit("title.go", "最大")
+			s.ends(turn, "done")
+			if got := s.about(tid); got != mid {
+				t.Errorf("it goes on as %q", got)
+			}
+			s.isOver(mid, true)
+		})
+	}
+}
+
+// He adds something to what waits for its turn. It still begins when that comes.
+func TestWhatWaitsIsRewordedAndStillComes(t *testing.T) {
+	s := newSite(t)
+	tid, mid, turn := s.lined("给登录页加验证码", nil, func(tid domain.ThreadID) {
+		turn := s.turn(tid, "验证码要图形的，别用短信")
+		s.rewords(turn, s.about(tid), "给登录页加图形验证码")
+		s.ends(turn, "done")
+		s.wants(s.about(tid), "等条件", "waiting", "")
+	})
+	if !strings.Contains(turn.cmd.UserPrompt, "现在要做的是「给登录页加图形验证码」") {
+		t.Errorf("nobody tells the model what it is to do now: %s", turn.cmd.UserPrompt)
+	}
+	s.edit("title.go", "码")
+	s.ends(turn, "done")
+	s.isOver(mid, true)
+	if told := toldIn(t, s.h, tid); !strings.HasPrefix(told[len(told)-1], "这一处改动检查通过，已提交") {
+		t.Errorf("he reads %q", told)
+	}
 }
 
 // What he changes on the page meanwhile, the turn knows nothing of, whatever the model

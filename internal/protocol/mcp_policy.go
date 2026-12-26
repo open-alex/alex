@@ -186,7 +186,7 @@ func RegisteredMCPTools() []ToolPolicy {
 			Tier:               TierWrite,
 			DefaultAction:      ActionAllow,
 			RequiresScopeCheck: false,
-			Description:        "Append an immutable mission revision (never deletes history).",
+			Description:        "Append an immutable mission revision (never deletes history), for when the owner changes what this mission is to do. If he wants something seen through to the end, use alex_owner_request with action goal instead.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"mission_id", "goal", "reason"},
