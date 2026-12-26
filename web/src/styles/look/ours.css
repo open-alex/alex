@@ -162,7 +162,6 @@
   .look .companion-msg-system-line.hm-told { flex-wrap: nowrap; align-items: flex-start; justify-content: flex-start; padding: 8px 12px; border-radius: var(--radius-card); font-size: var(--text-caption); line-height: 1.55; text-align: left; }
   .look .hm-told > .i { flex: none; margin-top: 3px; }
   .look .hm-told > div { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .look .hm-told .alex-codex-prose { font-size: inherit; line-height: inherit; white-space: normal; }
   .look .companion-vrow:empty { display: none; }
   .look .hm-found { display: block; margin: 0 0 4px; font-size: var(--text-caption); color: var(--link); }
   .look .companion-vrow:has(> .is-user) > .hm-found { text-align: right; }
@@ -295,6 +294,7 @@
 .look .companion-msg-body .alex-codex-prose > :is(ul, ol) { margin: 6px 0; padding-left: 20px; }
 .look .companion-msg-body .alex-codex-prose > :last-child { margin-bottom: 0; }
 .look .companion-msg-body .md + .md { margin-top: 10px; }
+.look .hm-told .alex-codex-prose { font-size: inherit; line-height: inherit; color: inherit; white-space: normal; }
 /* On the conversation pages a table has a frame of its own. In a bubble it stands on the bubble, and the frame only scrolls. */
 .look .companion-msg-body [data-table] { margin: 8px 0; border: 0; border-radius: 0; background: none; }
 .look .companion-msg-body .alex-codex-prose table { display: table; width: auto; margin: 0; font-size: var(--text-nav); font-variant-numeric: tabular-nums; }
