@@ -254,7 +254,7 @@ for (const entry of ["local", "domain"]) {
       await hand(page, "核对发布清单，" + lead + "最后把青瓦台阶那张图换掉");
       await expect(page.getByText(/ack: 核对发布清单/)).toBeVisible();
       const right = page.url();
-      for (let i = 1; i <= 12; i++) expect((await request.post("/api/v1/chat/send", { data: { prompt: `第 ${i} 件小事，${lead}没有别的了` } })).ok()).toBeTruthy();
+      for (let i = 1; i <= 20; i++) expect((await request.post("/api/v1/chat/send", { data: { prompt: `第 ${i} 件小事，${lead}没有别的了` } })).ok()).toBeTruthy();
       await hand(page, "整理值班手册", anew);
       await expect(reply(page, "整理值班手册")).toBeVisible();
       await useDecider(request, service);
@@ -281,7 +281,7 @@ for (const entry of ["local", "domain"]) {
       await expect(others).toHaveCount(0);
       await capture(page, "found-older");
       await find.fill("对照原稿");
-      await expect(others).toHaveCount(12);
+      await expect(others).toHaveCount(20);
       const lines = await others.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
       expect(Math.min(...lines)).toBeGreaterThanOrEqual(line);
       await expect(target).not.toBeInViewport();

@@ -1,7 +1,7 @@
 import { test, expect, capture, handedOver } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { asks, looks } from "./tools.js";
-import { anew, answers, enter } from "./home.js";
+import { anew, answers, enter, mode } from "./home.js";
 
 // The owner's own sentences, said the way the owner says them. Every case runs
 // on localhost and again through the signed-in HTTPS entry.
@@ -167,7 +167,7 @@ test("过一会儿提醒我：到点说一句就算办完，再问还记得前�
   const id = page.url().split("/").pop();
   expect((await read(request, "threads/" + id)).thread.MissionID).toBe("");
   await page.reload();
-  await expect(page.locator("[data-perm-trigger]")).toHaveText("自动");
+  await expect(await mode(page)).toHaveText("自动");
   await follow(page, "你刚给它起的啥名来着 [FAKE:RECALL]");
   await expect(page.getByText(/^听到过：/)).toContainText("年糕");
   await expect(page.getByText(/已换新会话|没有带过去/)).toHaveCount(0);
@@ -220,7 +220,7 @@ test("定好方案后改成询问再问，新会话接得上，对话里写明�
   await expect(page.getByText(/^\[fake.*方案定为 A/)).toBeVisible();
   const notice = page.locator("[data-system-notice]");
   await expect(notice).toHaveCount(0);
-  await page.locator("[data-perm-trigger]").click();
+  await (await mode(page)).click();
   await page.locator('[data-perm-option="default"]').click();
   await follow(page, "现在到哪了 [FAKE:NOTE]");
   const answer = handedOver(page);

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
-import { waits } from "./home.js";
+import { mode, waits } from "./home.js";
 
 // What the owner says while a turn is under way: it stays on the page with how
 // it stands, and is done once. The executor cannot hear anything mid-turn. It
@@ -121,7 +121,7 @@ test("等着的时候删掉就不会再做，附件跟着自己那句话走", as
 test("改成询问再说一句，先停下在做的，再按询问接着", async ({ page, hubHome }) => {
   await page.goto("/");
   await busy(page, hubHome);
-  await page.locator("[data-perm-trigger]").click();
+  await (await mode(page)).click();
   await page.locator('[data-perm-option="default"]').click();
   await say(page, "先别动文件，只看看");
   await expect(notice(page).first()).toHaveText("已停下，按新的权限继续。");
@@ -145,9 +145,9 @@ test("发出去了但没等到回音就刷新，自己问到送到了，不回�
   }, { times: 1 });
   await say(page, "顺便把标题改短");
   const unsure = page.locator("[data-sending]");
-  await expect(unsure).toContainText("没等到回音，不知道送到没有「顺便把标题改短」");
+  await expect(unsure).toContainText(/顺便把标题改短\s*没等到回音，不知道送到没有/);
   await page.reload();
-  await expect(unsure).toContainText("没等到回音，不知道送到没有「顺便把标题改短」");
+  await expect(unsure).toContainText(/顺便把标题改短\s*没等到回音，不知道送到没有/);
   await expect(box(page)).toHaveValue("");
   await page.unroute("**/api/v1/chat/said/**");
   await expect(unsure).toHaveCount(0);

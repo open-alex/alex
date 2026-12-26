@@ -166,7 +166,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         await press(page);
         const { external_msg_id } = (await sent).postDataJSON();
         await expect(going(page)).toContainText(where === "首页" ? "把发布说明发出去" : "正在交出去「把发布说明发出去」");
-        await expect(going(page)).toContainText(where === "首页" ? /把发布说明发出去\s*没等到回音，不知道送到没有/ : "没等到回音，不知道送到没有「把发布说明发出去」");
+        await expect(going(page)).toContainText(/把发布说明发出去\s*没等到回音，不知道送到没有/);
         await expect(box(page)).toHaveValue("");
         await expect(going(page)).toHaveCount(0);
         await expect(box(page)).toHaveValue("");
@@ -225,7 +225,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         await press(page);
         await expect(box(page)).toHaveValue("");
       }
-      await expect(going(page)).toHaveText([/^正在交出去「第一句」/, /^等前一句有了着落就发「第二句」/, /「第三句」/, /「第四句」/]);
+      await expect(going(page)).toHaveText([/^第一句[^]*正在交出去/, /^第二句\s*等前一句有了着落就发/, /^第三句/, /^第四句/]);
       await capture(page, "in-line");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await box(page).fill("又写了一点");
@@ -345,7 +345,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         await box(page).fill(words);
         await press(page);
       }
-      await expect(going(page)).toHaveText([/没等到回音，不知道送到没有「甲事：整理值班手册」/, /等前一句有了着落就发「顺便标上日期」/]);
+      await expect(going(page)).toHaveText([/^甲事：整理值班手册\s*没等到回音，不知道送到没有/, /^顺便标上日期\s*等前一句有了着落就发/]);
       await startOver(page);
       await context.setOffline(false);
       await expect(unsent(page)).toHaveCount(2);
@@ -398,7 +398,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await page.route("**/api/v1/chat/said/**", async (r) => { await asked; await r.continue().catch(() => {}); });
       await box(page).fill("把发布说明发出去");
       await press(page);
-      await expect(going(page)).toContainText("没等到回音，不知道送到没有「把发布说明发出去」");
+      await expect(going(page)).toContainText(/把发布说明发出去\s*没等到回音，不知道送到没有/);
       await expect(page.getByText("Failed to fetch")).toHaveCount(0);
       answered();
       await expect(going(page)).toHaveCount(0);
@@ -472,10 +472,10 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await press(page);
       await box(page).fill("再整理手册");
       release();
-      await expect(going(page)).toContainText("没等到回音，不知道送到没有「把发布说明发出去」");
+      await expect(going(page)).toContainText(/把发布说明发出去\s*没等到回音，不知道送到没有/);
       await expect(box(page)).toHaveValue("再整理手册");
       await press(page);
-      await expect(going(page).nth(1)).toContainText("等前一句有了着落就发「再整理手册」");
+      await expect(going(page).nth(1)).toContainText(/再整理手册\s*等前一句有了着落就发/);
       await capture(page, "cut-off");
       await context.setOffline(false);
       await expect(going(page)).toHaveCount(0);
@@ -490,7 +490,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await context.setOffline(true);
       await box(page).fill("没网时说的");
       await press(page);
-      await expect(going(page)).toContainText("没等到回音，不知道送到没有「没网时说的」报价.txt");
+      await expect(going(page)).toContainText(/没网时说的\s*报价\.txt\s*没等到回音，不知道送到没有/);
       await context.setOffline(false);
       await expect(box(page)).toHaveValue("没网时说的");
       await expect(button(page, "移除 报价.txt")).toBeVisible();

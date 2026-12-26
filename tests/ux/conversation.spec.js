@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
-import { letGo, models, runBy } from "./home.js";
+import { letGo, models, more, runBy } from "./home.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const draft = (p) => p.locator("main textarea:visible");
@@ -121,7 +121,7 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   const id = page.url().split("/").pop();
   const res = await (await request.get("/api/v1/threads/" + id)).json();
   expect(res.session.Model).toBe("fake-fast");
-  await button(page, "辅助信息与工程详情").click();
+  await more(page, "辅助信息与工程详情");
   for (const name of ["来源", "更改", "输出内容"]) {
     const tab = page.getByRole("tab", { name });
     await tab.click();
@@ -437,7 +437,7 @@ test("这一轮什么都没改时没有撤销可点，本人之后自己提交�
     const seen = await request.get(`/api/v1/sessions/${session_id}/worktree/diff`);
     expect(await seen.json()).toMatchObject({ files: [], can_undo: false });
     await page.reload();
-    await button(page, "辅助信息与工程详情").click();
+    await more(page, "辅助信息与工程详情");
     await page.getByRole("tab", { name: /输出内容/ }).click();
     await expect(page.getByText("直接改在你的目录里")).toBeVisible();
     await expect(button(page, "撤销上轮")).toHaveCount(0);

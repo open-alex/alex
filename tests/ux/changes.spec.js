@@ -1,5 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
+import { more } from "./home.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -79,7 +80,7 @@ for (const width of [390, 1440]) {
 
     const old = await work("laptop", {});
     await expect(page.locator("[data-tab-diff]")).toHaveCount(0);
-    await page.getByRole("button", { name: "辅助信息与工程详情" }).click();
+    await more(page, "辅助信息与工程详情");
     const pane = page.locator("[data-worktree-drawer]");
     await pane.getByRole("tab", { name: "更改" }).click();
     await expect(pane).toContainText("现在看不到改动");

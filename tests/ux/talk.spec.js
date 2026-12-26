@@ -1,7 +1,7 @@
 import { asking } from "./asking.js";
 import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
-import { tools, unfold, within } from "./home.js";
+import { more, tools, unfold, within } from "./home.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -28,12 +28,6 @@ async function say(page, text) {
 }
 const runs = (command) => "工具请求 " + Buffer.from(JSON.stringify({ tool_name: "Bash", input: { command, description: "跑一下" } })).toString("base64");
 const steps = (...all) => "几步一起 " + Buffer.from(JSON.stringify(all)).toString("base64");
-/** 桌面的按钮摆在外面，手机上收在「更多」里。 */
-async function more(page, name) {
-  if (page.viewportSize().width >= 768) return button(page, name).click();
-  await button(page, "更多").click();
-  await page.getByRole("menuitem", { name }).click();
-}
 
 for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390], ["local", 390]])
   test.describe(entry + " " + width, () => {
@@ -66,6 +60,35 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
         await page.waitForTimeout(300);
         expect(await gap(page), `第 ${i} 份写好以后`).toBeLessThanOrEqual(2);
       }
+      device.leave();
+    });
+
+    test("回音比对话里的字晚到，他说的那句也只有一份", async ({ page, request, site }) => {
+      const device = await laptop(request, site);
+      const { thread_id } = await post(request, "chat/send", { prompt: "先说一句", harness: "fake" });
+      (await device.turn()).ends("记下了。");
+      await page.goto("/c/" + thread_id);
+      await expect(page.getByText("记下了。")).toBeVisible();
+      await page.route("**/api/v1/chat/send", async (route) => {
+        const res = await route.fetch();
+        await new Promise((r) => setTimeout(r, 1200));
+        await route.fulfill({ response: res });
+      });
+      await page.evaluate(() => {
+        window.twice = 0;
+        const look = () => {
+          if ([...document.querySelectorAll("[data-user-message]")].filter((el) => el.textContent.includes("第二句话")).length > 1) window.twice++;
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      await box(page).fill("第二句话");
+      await button(page, "发送消息").click();
+      (await device.turn()).ends("第二句也记下了。");
+      await expect(page.getByText("第二句也记下了。")).toBeVisible();
+      await page.waitForTimeout(1500);
+      expect(await page.evaluate(() => window.twice), "有多少帧是两份").toBe(0);
+      await expect(said(page, "第二句话")).toHaveCount(1);
       device.leave();
     });
 

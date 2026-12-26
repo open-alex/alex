@@ -255,8 +255,7 @@ function flows(entry, width) {
           () => page.reload(),
         ]) {
           await allow("bypass");
-          if (path === "/") await letGo(page).click();
-          else await expect(page.locator("[data-bypass-banner]")).toBeVisible();
+          await letGo(page).click();
           await expect(asks).toContainText("完全放开");
           await leave();
           await expect(box(page)).toHaveValue("看看有哪些旧文件");

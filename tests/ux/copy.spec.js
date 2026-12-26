@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { asks } from "./tools.js";
+import { mode } from "./home.js";
 
 // Edits files where it was started, the way Claude does, and writes down what it was told.
 const claude = `#!/bin/sh
@@ -539,7 +540,7 @@ for (const width of [390, 1440])
     await expect(answers).toHaveCount(2);
     await expect(inCopy(page)).toContainText("改在一份副本里，还没放回你的目录");
     expect((await told()).places.at(-1)).toBe(copy);
-    await page.locator("[data-perm-trigger]").click();
+    await (await mode(page)).click();
     await page.locator('[data-perm-option="default"]').click();
     await say(page, "再写一份说明");
     await expect(answers).toHaveCount(3);

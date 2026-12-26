@@ -355,11 +355,13 @@ export function ChatPage() {
     return all;
   }, [msgs, activeId, headerTitle]);
 
-  const here = landed.filter(({ thread, at }) => thread === activeId && detailQ.dataUpdatedAt <= at);
+  /** 对话里已经有了的那句，外面就不再留一份：对话常常比发送的回音先读到。 */
+  const heard = new Set(msgs.map((m) => m.ExternalMsgID));
+  const here = landed.filter(({ it, thread, at }) => thread === activeId && detailQ.dataUpdatedAt <= at && !heard.has(it.number));
   const saying = (
     <>
       {here.map(({ it }) => <Landed key={it.number} it={it} />)}
-      <Sending lost={lost.others} doing={t`正在交出去`} again={composerBlockedByDetach ? undefined : send} />
+      <Sending lost={lost.others.filter((it) => !isGoing(it) || !heard.has(it.number))} doing={t`正在交出去`} again={composerBlockedByDetach ? undefined : send} />
     </>
   );
   const rail = (more: { isPage?: boolean; onSelectThread?: () => void; onCloseMobile?: () => void }) => (

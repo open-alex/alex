@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { asking as claude } from "./asking.js";
 import { test, expect, capture } from "./fixture.js";
-import { bar, mine as said, openBar, unfold, waits } from "./home.js";
+import { bar, mine as said, mode, openBar, waits } from "./home.js";
 
 test.use({ claude, trace: "off" });
 
@@ -233,8 +233,7 @@ function limits(entry, width) {
         const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness }], is_default: true } });
         expect(tier.ok()).toBeTruthy();
         await page.goto(path);
-        if (path === "/") await unfold(page);
-        await page.locator("[data-perm-trigger]:visible").click();
+        await (await mode(page)).click();
         await expect(menu).toBeVisible();
         await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
       };
