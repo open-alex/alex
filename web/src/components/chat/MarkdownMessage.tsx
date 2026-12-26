@@ -10,7 +10,7 @@ import { Button } from "@/components/affect/button-clean";
 import { CodeBlock } from "@/components/affect/code-block-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { isJson } from "./chatUtils";
-import { DeviceFile, FileInCode, readablePath } from "./DeviceFile";
+import { DeviceFile, DevicePicture, FileInCode, readablePath } from "./DeviceFile";
 import { useDiagram } from "./useDiagram";
 
 const headButton = "inline-flex h-[24px] items-center gap-1 rounded-[5px] px-1.5 text-[11px] transition-colors";
@@ -187,16 +187,23 @@ function Diagram({ code, unfinished }: { code: string; unfinished: boolean }) {
 // Executors also name a file on the device as file:///path or sandbox:/path.
 const LOCAL = /^(?:file|sandbox):(?:\/\/(?:localhost)?(?=\/))?/i;
 
+/** Where a link or a picture of an answer leads: to a file on the device of that turn, to a page, or nowhere. */
+function leadsTo(target = ""): { file?: string; page?: string } {
+  const local = LOCAL.test(target);
+  const href = target.replace(LOCAL, "");
+  if (!href || href.startsWith("//") || href.includes("\\")) return {};
+  const absoluteFile = local || /^\/(?:Users|private|home|tmp|var)\//.test(href);
+  if (!absoluteFile && /^(?:https?:\/\/|mailto:|\/(?!\/)|#|[?])/i.test(href)) return { page: href };
+  if (!local && /^[a-z][a-z0-9+.-]*:/i.test(href)) return {};
+  return { file: readablePath(href) };
+}
+
 // Files in model output are on the device of that turn, which hands them out
 // itself. Never resolve these paths on the server.
 function ResultLink({ href: target, children, title }: ComponentPropsWithoutRef<"a">) {
   const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready");
-  const local = LOCAL.test(target ?? "");
-  const href = target?.replace(LOCAL, "");
-  if (!href || href.startsWith("//") || href.includes("\\"))
-    return <span>{children}</span>;
-  const absoluteFile = local || /^\/(?:Users|private|home|tmp|var)\//.test(href);
-  if (!absoluteFile && /^(?:https?:\/\/|mailto:|\/(?!\/)|#|[?])/i.test(href)) {
+  const { file: path, page: href } = leadsTo(target);
+  if (href) {
     const away = /^https?:/i.test(href) && !(href + "/").startsWith(window.location.origin + "/");
     return (
       <a
@@ -210,8 +217,7 @@ function ResultLink({ href: target, children, title }: ComponentPropsWithoutRef<
       </a>
     );
   }
-  if (!local && /^[a-z][a-z0-9+.-]*:/i.test(href)) return <span>{children}</span>;
-  const path = readablePath(href);
+  if (!path) return <span>{children}</span>;
   const copyPath = async () => {
     try {
       await navigator.clipboard.writeText(path);
@@ -244,6 +250,11 @@ function ResultLink({ href: target, children, title }: ComponentPropsWithoutRef<
 // blocks would lose their scroll position and line wrap whenever the page updates.
 const components: Components = {
   a: ResultLink,
+  img({ src, alt = "", title }) {
+    const { file } = leadsTo(src);
+    if (!file) return <img src={src} alt={alt} title={title} />;
+    return <DevicePicture path={file} alt={alt}><ResultLink href={src}>{alt || t`图片`}</ResultLink></DevicePicture>;
+  },
   pre({ children }) {
     return <>{children}</>;
   },
@@ -280,7 +291,8 @@ const components: Components = {
     );
   },
 };
-// A saved report should never pull in remote tracking pixels.
+// A saved report should never pull in remote tracking pixels. What is still being
+// written is drawn anew once it is there, and its pictures come with that.
 const evidenceComponents: Components = {
   ...components,
   img: ({ alt }) => <span>{alt || t`图片`}</span>,
@@ -376,8 +388,8 @@ export function MarkdownMessage({
     <div className="alex-codex-prose min-w-0 max-w-full">
       <ReactMarkdown
         remarkPlugins={live ? livePlugins : answer ? answerPlugins : plugins}
-        components={evidence ? evidenceComponents : components}
-        urlTransform={(url, key) => (key === "href" && LOCAL.test(url) ? url : defaultUrlTransform(url))}
+        components={evidence || live ? evidenceComponents : components}
+        urlTransform={(url) => (LOCAL.test(url) ? url : defaultUrlTransform(url))}
       >
         {/* A last line of nothing but a mark is not one yet: a dash would turn the paragraph above it
             into a heading, and the number of the next item would stand there as text. */}

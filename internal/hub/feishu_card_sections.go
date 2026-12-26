@@ -60,6 +60,7 @@ type feishuSectionBuildOptions struct {
 	StripInternalLinks bool
 	RemainingTables    int
 	EnforceTableBudget bool
+	Pictures           map[string]string
 }
 
 type feishuSectionElementsResult struct {
@@ -155,6 +156,7 @@ func buildFeishuSectionElements(plan feishuSectionPlan, opts feishuSectionBuildO
 			EnforceTableBudget: true,
 			StripInternalLinks: opts.StripInternalLinks,
 			WebBaseURL:         opts.WebBaseURL,
+			Pictures:           opts.Pictures,
 			WrapLink: func(raw string) string {
 				if opts.StripInternalLinks {
 					return raw

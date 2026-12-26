@@ -54,6 +54,16 @@ func TestTheOwnerCanHaveTheFileATurnMade(t *testing.T) {
 			t.Errorf("%s: %d %s", path, w.Code, w.Body)
 		}
 	}
+	if at, err := http.ParseTime(w.Header().Get("Last-Modified")); err != nil || time.Since(at) > 10*time.Second || at.After(time.Now()) {
+		t.Errorf("written at %s, %v", at, err)
+	}
+	// What a file is called need not tell that it is a picture.
+	if err := os.WriteFile(filepath.Join(work, "图"), []byte(pngStart), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if kind := getFile(t, h, sid, "图", nil).Header().Get("Content-Type"); kind != "image/png" {
+		t.Error(kind)
+	}
 	which := func(paths []string, edit func(*http.Request)) *httptest.ResponseRecorder {
 		return webCall(t, h, "POST", "/api/v1/sessions/"+string(sid)+"/files", map[string]any{"paths": paths}, edit)
 	}

@@ -43,6 +43,7 @@ export async function ownerHTTPS(home, options) {
         method: req.method,
         headers: { ...req.headers, "x-forwarded-proto": "https", "x-forwarded-for": "192.0.2.5" },
       }, reply => {
+        res.shouldKeepAlive = !hop.rested;
         res.writeHead(reply.statusCode, reply.headers);
         reply.pipe(res);
       });
@@ -57,6 +58,8 @@ export async function ownerHTTPS(home, options) {
   proxy.listen(0, "127.0.0.1");
   await once(proxy, "listening");
   hop.origin = "https://127.0.0.1:" + proxy.address().port;
+  // As after a while without requests: what comes next has to connect anew.
+  hop.rest = () => { hop.rested = true; proxy.closeIdleConnections(); };
   hop.close = () => { proxy.closeAllConnections(); proxy.close(); };
   return hop;
 }
@@ -125,7 +128,7 @@ export const test = base.extend({
       });
       expect(setup.ok).toBeTruthy();
       if (hop) hop.hub = url;
-      await use({ url: hop?.origin ?? url, token: hop?.token, hub: url, leave: (id) => stop(others.get(id)), restart }); // devices connect to hub
+      await use({ url: hop?.origin ?? url, token: hop?.token, hub: url, leave: (id) => stop(others.get(id)), restart, rest: () => hop?.rest() }); // devices connect to hub
     } finally {
       hop?.close();
       await Promise.all([...others.values(), child].map(stop));

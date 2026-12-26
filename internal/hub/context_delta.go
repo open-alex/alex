@@ -17,6 +17,7 @@ type contextStamp struct {
 	Missing  string `json:"missing,omitempty"`
 	Named    string `json:"named,omitempty"`
 	Revised  string `json:"revised,omitempty"`
+	Sends    bool   `json:"sends,omitempty"`
 	// How often it had been summed up by then.
 	Compacted int `json:"compacted,omitempty"`
 }
@@ -67,6 +68,10 @@ func (h *Hub) turnDelta(ctx context.Context, sess domain.Session, resume bool, o
 		if text != "" {
 			parts = append(parts, text)
 		}
+	}
+	if owner.Sends && !previous.Sends {
+		next.Sends = true
+		parts = append(parts, "[飞书] 要让本人看到图、收到文件，回答里写 ![名字](路径)：图直接显示，别的文件直接发给他，他不用再点。文件要放在工作目录里，隐藏目录和临时目录取不到。只是提到文件时不要这样写。路径里有空格写成 ![名字](<a b.png>)。")
 	}
 	if owner.Named != "" {
 		if next.Named = domain.ComputeHash(owner.Named); next.Named != previous.Named {

@@ -31,5 +31,8 @@ export default defineConfig({
     video: "on",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    // The domain in the tests has signed for itself. ignoreHTTPSErrors has only pages accept that: a
+    // download that finds no connection open makes its own, and was then "canceled".
+    launchOptions: { args: ["--ignore-certificate-errors"] },
   },
 });

@@ -117,6 +117,10 @@ const CodeNotRunning = -32004
 // there. It can be asked again once they are done.
 const CodeInUse = -32005
 
+// CodeStays answers for a file that the device does not hand out. Asking once more
+// does not get it either.
+const CodeStays = -32006
+
 type ProjectDirRequest struct {
 	Path        string `json:"path"`
 	InspectOnly bool   `json:"inspect_only,omitempty"`

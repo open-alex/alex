@@ -406,7 +406,7 @@ func fillFeishuReply(ctx context.Context, h *Hub, threadID domain.ThreadID, sess
 		if state != "" { // it may have answered before that
 			id += "-end"
 		}
-		followUpInFeishu(ctx, h, threadID, "wake-"+id, text)
+		followUpWith(ctx, h, threadID, OutboxPayload{Text: text, Woke: turn}, "wake-"+id)
 		return
 	}
 	if text = strings.TrimSpace(text); text == "" {

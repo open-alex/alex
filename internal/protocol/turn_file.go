@@ -25,6 +25,8 @@ type TurnFileResult struct {
 	Name     string    `json:"name"`
 	Size     int64     `json:"size"`
 	Modified time.Time `json:"modified"`
-	Data     []byte    `json:"data,omitempty"`
-	There    []string  `json:"there,omitempty"`
+	// How long ago that was. The clocks of two devices differ. Nothing from an older Alex.
+	Age   time.Duration `json:"age,omitempty"`
+	Data  []byte        `json:"data,omitempty"`
+	There []string      `json:"there,omitempty"`
 }

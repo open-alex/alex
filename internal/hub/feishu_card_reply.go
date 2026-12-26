@@ -26,6 +26,7 @@ type FeishuReplyCardInput struct {
 	ChatType     string // "p2p" | "group" | "topic"
 	Visibility   string // "" | "owner_dm" | "shared_group" | "external_safe"
 	Buttons      []map[string]any
+	Whole        map[string]any // gets him all of it, where cards have not room for that
 }
 
 type feishuReplyCardContext struct {
@@ -275,6 +276,7 @@ func assembleFeishuReplyCard(rc feishuReplyCardContext, sections []feishuPlanned
 		WebBaseURL:         rc.linkOpts.WebBaseURL,
 		Brand:              rc.linkOpts.Brand,
 		LinkOpenMode:       rc.linkOpts.LinkOpenMode,
+		Pictures:           rc.linkOpts.Pictures,
 		StripInternalLinks: rc.restricted,
 		RemainingTables:    feishuMaxNativeTables,
 		EnforceTableBudget: true,
@@ -301,6 +303,9 @@ func assembleFeishuReplyCard(rc feishuReplyCardContext, sections []feishuPlanned
 			"text_size": "x-small",
 			"margin":    "6px 0px 0px 0px",
 		})
+		if rc.in.Whole != nil && !rc.restricted {
+			elements = append(elements, rc.in.Whole)
+		}
 	}
 
 	if isLast && !rc.restricted && rc.errorNotice != "" {

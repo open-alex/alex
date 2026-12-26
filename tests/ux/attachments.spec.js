@@ -39,7 +39,7 @@ async function downloaded(page, name) {
   return readFile(await (await file).path(), "utf8");
 }
 
-test("什么文件都能选，也能直接粘贴，发出去后下载回来还是原样", async ({ page }) => {
+test("什么文件都能选，也能直接粘贴，发出去后下载回来还是原样", async ({ page, site }) => {
   await page.goto("/c");
   // 选文件的窗口里，accept 之外的文件是灰的。
   await expect(page.locator("main input[type=file]")).not.toHaveAttribute("accept", /./);
@@ -48,6 +48,8 @@ test("什么文件都能选，也能直接粘贴，发出去后下载回来还�
   await draft(page).fill("看看单价");
   await button(page, "发送消息").click();
   await expect(page.locator("[data-message-attachments]")).toContainText("报价.xlsx");
+  await expect(page.getByText("ack: 看看单价")).toBeVisible();
+  site.rest(); // 他多半过一会儿才点，那时连接已经断开，下载要自己新开一条
   expect(await downloaded(page, "报价.xlsx")).toBe("PK 单价 42");
 });
 

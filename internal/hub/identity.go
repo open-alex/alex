@@ -148,6 +148,7 @@ type ownerContext struct {
 	Revised  string   `json:"-"` // what he put right since the conversation went on elsewhere
 	Lately   string   `json:"-"` // what he said in other conversations before he began this one
 	Asked    string   `json:"-"` // what he said in this one, if it may have been lost
+	Sends    bool     `json:"-"` // he reads the answer in his private chat, see brought
 }
 
 // revisedSince tells an executor that goes on what the owner's memories say by now
