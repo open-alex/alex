@@ -315,7 +315,9 @@ msgid "{0} 条"
 msgstr "{0} 条"
 
 #. placeholder {0}: th.topic.n
+#. placeholder {0}: topic.n
 #. placeholder {0}: topic?.n ?? 1
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicBar.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "{0} 条对话"
@@ -3907,6 +3909,12 @@ msgstr "和别的合成一件…"
 msgid "和哪件合成一件"
 msgstr "和哪件合成一件"
 
+#. placeholder {0}: topic.title
+#. placeholder {1}: topic.n
+#: src/components/chat/TalkTop.tsx
+msgid "和它是一件事的：《{0}》，{1} 条"
+msgstr "和它是一件事的：《{0}》，{1} 条"
+
 #: src/pages/ProfileEditor.tsx
 msgid "和现在的内容一样。"
 msgstr "和现在的内容一样。"
@@ -5406,6 +5414,7 @@ msgstr "归到哪件"
 msgid "归到哪件事"
 msgstr "归到哪件事"
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到哪件事…"
 msgstr "归到哪件事…"
@@ -11046,6 +11055,7 @@ msgstr "这条对话完全放开"
 msgid "这条对话已经在副本里改，放回去或丢掉以后才回到这个目录"
 msgstr "这条对话已经在副本里改，放回去或丢掉以后才回到这个目录"
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "这条对话归到哪件事"
 msgstr "这条对话归到哪件事"

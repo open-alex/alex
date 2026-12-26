@@ -1413,6 +1413,7 @@ export const api = {
   threadDetail: (id: string, reply = "", signal?: AbortSignal) =>
     reqJSON<{
       thread: ThreadInfo;
+      topic?: Topic;
       messages: MessageInfo[] | null;
       /** By message ID. */
       stops?: Record<string, Stopping>;

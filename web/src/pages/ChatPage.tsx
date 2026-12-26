@@ -365,6 +365,7 @@ export function ChatPage() {
               key={activeId ?? NEW}
               title={headerTitle}
               thread={detailQ.data?.thread}
+              topic={detailQ.data?.topic}
               harness={sess?.Harness}
               node={sessNodeName}
               usage={sessionUsage}

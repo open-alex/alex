@@ -121,6 +121,42 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
     });
   });
 
+for (const width of [1440, 390])
+  test.describe(`从对话里 ${width}`, () => {
+    test.use({ entry: "domain", viewport: { width, height: 900 }, hasTouch: width < 768, isMobile: width < 768 });
+
+    test("看得出它和哪几条是一件事，能拿出来、撤回，也能给这条改名", async ({ page, request, hubHome, site }) => {
+      const id = await family(request, hubHome, site);
+      await page.goto("/c/" + id.b);
+      const main = page.locator("main"), top = () => page.getByRole(small(page) ? "menuitem" : "button", { name: /和它是一件事的|这条对话归到哪件事/ });
+      const about = async () => {
+        if (small(page)) await main.getByRole("button", { name: "更多", exact: true }).click();
+        return top();
+      };
+      await expect(await about()).toHaveAccessibleName("和它是一件事的：《整理值班手册》，3 条");
+      await expect(top()).toContainText("整理值班手册");
+      await top().click();
+      await expect(page.getByRole("menu").last()).toContainText("《整理值班手册》 · 3 条");
+      await still(page);
+      await capture(page, "top");
+      await pick(page, /^不是一件事/);
+      await expect(page.locator(".toast")).toContainText("从《整理值班手册》里拿出来了，连同从它开出来的 1 条");
+      await expect(await about(), "现在它是另一件，连同从它开出来的那条").toHaveAccessibleName("和它是一件事的：《核对联系人》，2 条");
+      if (small(page)) await page.keyboard.press("Escape");
+      await page.locator(".toast").getByRole("button", { name: "撤回" }).click();
+      await expect(await about()).toHaveAccessibleName("和它是一件事的：《整理值班手册》，3 条");
+
+      await top().click();
+      await pick(page, /^改名/);
+      await page.getByRole("textbox", { name: "对话名字" }).fill("核对大家的电话");
+      await page.getByRole("button", { name: "改名", exact: true }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(main.getByRole("heading", { level: 1 })).toContainText("核对大家的电话");
+      await openTree(page);
+      await expect(node(page, id.b)).toContainText("核对大家的电话");
+    });
+  });
+
 test("只看一件的时候另起一件，或者说到别的事里，就回到整条线，看得到说到哪去了", async ({ page, request, hubHome, site }) => {
   const id = await family(request, hubHome, site);
   await page.goto("/?topic=" + id.c);
