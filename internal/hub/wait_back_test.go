@@ -256,7 +256,10 @@ func TestWhatHeSaidOfOneCopyIsNotOfTheNext(t *testing.T) {
 			}
 			r.put(req.CWD, "sum.go", "package app\n\nfunc sum() {}\n")
 			r.ends(more)
-			r.comesTo(more, "刚完成", "没有推送（sum.go）")
+			r.comesTo(more, "刚完成+刚完成", "没有推送（") // it is a thing of its own, as the one before was
+			if files := r.git("show --name-only --format="); files != "sum.go" {
+				t.Errorf("committed %q", files)
+			}
 			if !r.holds(r.repo, "sum.go") || len(r.copies(more)) != 0 {
 				t.Error("it is in a copy still")
 			}

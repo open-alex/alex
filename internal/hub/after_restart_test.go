@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -358,4 +359,105 @@ func TestFeishuSaysWhyHalfDoneStops(t *testing.T) {
 func TestHalfDoneOfAnAccountThatIsNotHisAnyMore(t *testing.T) {
 	_, mac, _ := cutInHalf(t, sayInFeishu, false, func(h *Hub) { bindTo(t, h, "ou_new") })
 	mac.noMore(1)
+}
+
+// A sentence that stood in line over a restart goes out in the tier it would have had
+// without one, wherever he said it, whether he picked one, and whatever he narrowed before
+// or after.
+func TestTierIsTheSameAfterARestart(t *testing.T) {
+	const words = "把旧的都删了"
+	for _, where := range []string{"new", "placed", "in it"} {
+		for _, picked := range []domain.PermissionMode{noChoice, domain.PermBypass, domain.PermAuto, domain.PermDefault} {
+			for _, had := range []domain.PermissionMode{domain.PermBypass, domain.PermAuto} {
+				for _, narrow := range []string{"no", "settings before", "settings after", "conversation before", "conversation after"} {
+					if where == "new" && strings.HasPrefix(narrow, "conv") && had == domain.PermAuto {
+						continue
+					}
+					t.Run(where+"/"+string(picked)+"/had "+string(had)+"/"+narrow, func(t *testing.T) {
+						t.Parallel()
+						run := func(reboot bool) (string, string) {
+							w := newTierDesk(t)
+							inSettings(t, w.h, string(had))
+							id, title := w.conversation(had)
+							other, _ := w.conversation(domain.PermAuto)
+							w.h.slots.SetCaps(map[domain.NodeID]int{w.mac.id: 1})
+							busy := w.runs(other)
+							var tid domain.ThreadID
+							switch where {
+							case "new":
+								w.d.says(decide.New, "", 0.95)
+								tid = w.home(words, picked).ThreadID
+							case "placed":
+								w.d.says(decide.Say, title, 0.9)
+								tid = w.home(words, picked).ThreadID
+							default:
+								tell(t, w.h, id, words, picks(picked))
+								tid = id
+							}
+							less := func(when string) {
+								switch narrow {
+								case "settings " + when:
+									inSettings(t, w.h, "default")
+								case "conversation " + when:
+									if err := noteNarrowed(t.Context(), w.h, tid); err != nil {
+										t.Fatal(err)
+									}
+									if err := w.h.store.SetSystemState(t.Context(), tierKey(tid), "default"); err != nil {
+										t.Fatal(err)
+									}
+								}
+							}
+							less("before")
+							if reboot {
+								w.h = rebootHub(t, w.h, w.mac, busy.SessionID)
+							}
+							less("after")
+							w.mac.done(busy)
+							settled(t, w.h, busy.ThreadID)
+							sendWaiting(t.Context(), w.h)
+							cmd := w.next()
+							if !strings.Contains(cmd.UserPrompt, words) || cmd.ThreadID != tid {
+								t.Fatalf("%q in %s", cmd.UserPrompt, cmd.ThreadID)
+							}
+							shown, _ := shownTier(t, w.h, tid)
+							w.mac.done(cmd)
+							w.mac.noMore(w.seen)
+							return string(cmd.PermissionMode), shown
+						}
+						a, b := run(false)
+						c, d := run(true)
+						if a != c || b != d {
+							t.Errorf("without: %s, shows %s. With a restart: %s, shows %s", a, b, c, d)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+// What a program said, or the account that he had before, may use what he has connected as
+// little after a restart as before it.
+func TestToolsOfOthersAfterARestart(t *testing.T) {
+	for name, begin := range map[string]func(t *testing.T, h *Hub){
+		"a program": func(t *testing.T, h *Hub) {
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "写一段"}, noOwner)
+		},
+		"the account he had before": func(t *testing.T, h *Hub) { sayInFeishu(t, h, "", "/new 写一段") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := knownDesk(t)
+			connects(t, h)
+			begin(t, h)
+			cmd := mac.dispatched(1)
+			mac.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "cli-1"})
+			if name == "the account he had before" {
+				bindTo(t, h, "ou_new")
+			}
+			h = rebootHub(t, h, mac, cmd.SessionID)
+			if _, refused := calls(t, h, cmd, "alex_extension_list", map[string]any{}); refused == "" {
+				t.Error("it may use what he connected")
+			}
+		})
+	}
 }
