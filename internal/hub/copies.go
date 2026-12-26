@@ -80,6 +80,9 @@ func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUn
 	if len(res.Files) > 0 && !here {
 		noteBack(ctx, h, sess)
 	}
+	if err == nil && !res.Cleaned {
+		noteCopies(ctx, h, sess.ThreadID, "", false)
+	}
 	return res, said, err
 }
 
