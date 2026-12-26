@@ -3,6 +3,7 @@ package hub
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -182,6 +184,24 @@ func TestWhatHeDoesMeanwhileIsTheEndOfTheWait(t *testing.T) {
 		},
 		"停止": func(d *quotaDesk) int {
 			mustStop(d.T, d.h, d.res.ThreadID, "到点不接着做了")
+			return 1
+		},
+		"在这条里说「不用了」": func(d *quotaDesk) int { // what that means is up to the model that judges it
+			sorted(d.T, d.h).says(decide.Stop, "", 1)
+			tell(d.T, d.h, d.res.ThreadID, "不用了", nil)
+			return 1
+		},
+		"在首页说「不用了」": func(d *quotaDesk) int {
+			sorted(d.T, d.h).says(decide.Stop, "整理值班手册", 1)
+			if res := sayOnWeb(viaLocal)(d.T, d.h, "", "手册那件不用了"); res.RouteAction != "stopped" || !strings.Contains(res.StatusText, "到点不接着做了") {
+				d.Fatalf("%+v", res)
+			}
+			return 1
+		},
+		"/stop": func(d *quotaDesk) int {
+			if res := sayOnWeb(viaLocal)(d.T, d.h, "", "/stop"); res.RouteAction != "stopped" || !strings.Contains(res.StatusText, "到点不接着做了") {
+				d.Fatalf("%+v", res)
+			}
 			return 1
 		},
 		"不用了": func(d *quotaDesk) int {
@@ -415,6 +435,9 @@ func TestGoingOnIsAsMuchHisAsWhatItGoesOnWith(t *testing.T) {
 	if last, _, err = d.h.store.LastTurn(t.Context(), d.res.ThreadID); err != nil || last.Item.Proved {
 		t.Fatalf("%+v %v", last.Item, err)
 	}
+	if by, err := d.h.store.SaidBy(t.Context(), last.Item.InputID); err != nil || by != "cli" {
+		t.Fatalf("it is on record that %q said it, %v", by, err)
+	}
 }
 
 // asked is the first message of the conversation.
@@ -601,5 +624,40 @@ func TestThePageShowsTheQuotasAsTheyWereTold(t *testing.T) {
 	}
 	if all := page(); all["cc"].Harness == "" || len(all["cc"].Told) != 0 {
 		t.Fatalf("Claude has told nothing: %+v", all["cc"])
+	}
+}
+
+// Some turns have rules of their own for what comes after a failure, or nothing to wait for.
+func TestOnlyWhatHeAskedForWaits(t *testing.T) {
+	limit := map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit"}
+	for name, c := range map[string]struct {
+		sql string // makes the turn one of those
+		end map[string]any
+	}{
+		"别人说的":    {`UPDATE instructions SET item=json_set(item,'$.others',json('true'))`, limit},
+		"定时任务的一轮": {`UPDATE instructions SET item=json_set(item,'$.firing',json('{"trigger_id":"trg_1"}'))`, limit},
+		"事项里的":    {`UPDATE threads SET mission_id=(SELECT id FROM missions WHERE title='写季度总结')`, limit},
+		"限流，几秒就好": {"", map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}},
+		"没报几点恢复":  {"", map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit", "resets_at": 0}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newQuotaDesk(t)
+			newGoal(t, d.h, "写季度总结", viaLocal)
+			d.begin(nil)
+			if c.sql != "" {
+				if _, err := d.h.store.Writer().ExecContext(t.Context(), c.sql); err != nil {
+					t.Fatal(err)
+				}
+			}
+			end := map[string]any{"resets_at": d.start.Add(2 * time.Hour).Unix()}
+			maps.Copy(end, c.end)
+			d.mac.event(d.cmd.SessionID, protocol.EventSessionError, ending(d.cmd, end))
+			waitForCondition(t, 5*time.Second, func() bool { return d.h.AtRest(t.Context(), d.res.ThreadID) }, "the turn to end")
+			if waits, err := limitWaits(t.Context(), d.h); err != nil || len(waits) != 0 {
+				t.Fatalf("it waits: %+v %v", waits, err)
+			}
+			d.later(3 * time.Hour)
+			d.mac.noMore(1)
+		})
 	}
 }
