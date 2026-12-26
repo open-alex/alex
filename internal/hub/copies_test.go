@@ -117,7 +117,13 @@ func (r *copyRig) say(prompt string, more map[string]any) (SendResult, protocol.
 
 func (r *copyRig) ends(res SendResult) {
 	r.t.Helper()
-	r.hand.events <- protocol.AdapterEvent{SessionID: res.SessionID, Kind: "message", Text: "好了"}
+	r.answers(res, "好了")
+}
+
+// answers ends a turn with these words.
+func (r *copyRig) answers(res SendResult, text string) {
+	r.t.Helper()
+	r.hand.events <- protocol.AdapterEvent{SessionID: res.SessionID, Kind: "message", Text: text}
 	r.hand.events <- protocol.AdapterEvent{SessionID: res.SessionID, Kind: "completed"}
 	waitForCondition(r.t, 30*time.Second, func() bool { return r.h.AtRest(r.t.Context(), res.ThreadID) }, "the turn to end")
 }

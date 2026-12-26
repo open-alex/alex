@@ -1,4 +1,7 @@
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { feishuTown, ownerInFeishu } from "./feishu-town.js";
 import { test, expect, capture } from "./fixture.js";
@@ -122,5 +125,75 @@ test.describe(() => {
       await expect(page.getByText("这张图后来改过", { exact: false })).toHaveCount(0);
       await capture(page, "picture-from-feishu");
     } finally { town.close(); }
+  });
+});
+
+// Leaves what it makes where Alex told it to, or else where it works. It is told once.
+const maker = `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] !== "-p") { console.log("2.1.0"); process.exit(0); }
+const fs = require("node:fs"), { deflateSync } = require("node:zlib"), notes = __dirname + "/notes";
+const told = fs.readFileSync(0, "utf8").match(/\\[只给用户看的\\].*?都写到 (\\S+?)，/);
+if (told) fs.writeFileSync(notes, told[1]);
+const at = fs.existsSync(notes) ? fs.readFileSync(notes, "utf8") : process.cwd();
+const line = (v) => console.log(JSON.stringify({ ...v, session_id: "native-qa" }));
+${png}
+line({ type: "system", subtype: "init" });
+const page = args.at(-1).includes("README"), file = at + (page ? "/使用指南.html" : "/每月支出.png");
+fs.writeFileSync(file, page ? "<h1>账本</h1>" : png(deflateSync, 1280, 720, [37, 99, 235]));
+line({ type: "result", subtype: "success", is_error: false, result: (page ? "导好了：![使用指南](" : "画好了：\\n\\n![每月支出](") + file + ")", usage: { input_tokens: 1, output_tokens: 1 } });
+`;
+
+const hosted = test.extend({
+  // A repository in which Alex checks and commits what changes.
+  ledger: async ({ hubHome }, use) => {
+    const top = await realpath(await mkdtemp(join(tmpdir(), "alex-ledger-"))), repo = join(top, "work", "ledger"), scratch = join(top, "scratch");
+    await Promise.all([mkdir(repo, { recursive: true }), mkdir(scratch), mkdir(join(hubHome, "nodes", "local"), { recursive: true })]);
+    const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.quotepath=off", "-c", "user.name=QA", "-c", "user.email=qa@local", "-C", repo, ...args], { encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "main");
+    await writeFile(join(repo, "go.mod"), "module ledger\n\ngo 1.23\n");
+    await writeFile(join(repo, "ledger.go"), "package ledger\n");
+    await writeFile(join(repo, "README.md"), "# 账本\n");
+    git("add", ".");
+    git("commit", "-qm", "initial");
+    await writeFile(join(hubHome, "nodes", "local", "workspace-grant.json"),
+      JSON.stringify({ work_root: join(top, "work"), scratch_root: scratch, checkout: repo, verification: "go-test", target_branch: "main" }));
+    try { await use({ path: repo, git, stands: () => git("status", "--porcelain", "-uall") + git("log", "--format=%s") }); } finally { await rm(top, { recursive: true, force: true }); }
+  },
+  roots: async ({ ledger }, use) => use([ledger.path]),
+});
+
+hosted.describe(() => {
+  hosted.use({ entry: "domain", sealed: true, claude: maker, viewport: { width: 1440, height: 844 } });
+
+  hosted("只要看一眼的图、只要拿走的文件，不算对仓库的改动：看得到，仓库里没有，也没有提交；Alex 重启以后还在", async ({ page, request, site, ledger }) => {
+    hosted.setTimeout(90_000);
+    const headers = { "X-Alex-Web": "1" };
+    const node_id = (await (await request.get("/api/v1/nodes")).json()).nodes[0].ID;
+    const { id } = await (await request.post("/api/v1/projects", { headers, data: { name: "ledger", folders: [{ node_id, path: ledger.path }] } })).json();
+    expect((await request.put("/api/v1/projects/policy", { headers, data: { project_id: id, policy: { node_id, repository: ledger.path, check: "go-test", branch: "main", finish: "commit", default: true } } })).ok()).toBeTruthy();
+    expect((await works(request)).ok()).toBeTruthy();
+    await page.goto("/c");
+    const say = async (text) => {
+      await page.locator("main textarea:visible").fill(text);
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    };
+    await say("用示例数据画一张每月支出的柱状图，给我看看");
+    const shown = page.getByRole("img", { name: "每月支出", exact: true });
+    await expect(shown).toBeInViewport({ ratio: 0.9 });
+    await say("把 ledger 的 README 导成一份 html 发给我");
+    const line = answers(page).last().getByText("导好了：");
+    await expect(line).toContainText("使用指南 使用指南.html");
+    const file = page.waitForEvent("download");
+    await line.getByRole("button", { name: "下载", exact: true }).click();
+    expect(await readFile(await (await file).path(), "utf8")).toBe("<h1>账本</h1>");
+    await capture(page, "picture-not-in-the-repository");
+
+    await site.restart();
+    await page.reload();
+    await expect(shown).toBeVisible();
+    expect(await size(shown)).toEqual([1280, 720]);
+    await expect(page.locator("main")).not.toContainText(/检查通过|没提交的文件/);
+    expect(ledger.stands()).toBe("initial");
   });
 });

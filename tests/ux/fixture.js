@@ -82,11 +82,13 @@ export const test = base.extend({
   here: [true, { option: true }],
   // Whatever does not go to a stand-in never leaves this computer.
   sealed: [false, { option: true }],
+  // Where else, besides the Hub's own directory, projects may be.
+  roots: async ({}, use) => use([]),
   hubHome: async ({}, use) => {
     const home = await realpath(await mkdtemp(join(tmpdir(), "alex-ux-")));
     try { await use(home); } finally { await rm(home, { recursive: true, force: true }); }
   },
-  site: async ({ hubHome: home, entry, hubZone, claude, codex, volume, here, sealed }, use, info) => {
+  site: async ({ hubHome: home, entry, hubZone, claude, codex, volume, here, sealed, roots }, use, info) => {
     const binary = resolve(process.env.UX_BIN || "./bin/alex");
     const programs = Object.entries({ claude, codex }).filter(([, script]) => script);
     for (const [name, script] of programs) await writeFile(join(home, name), script, { mode: 0o700 });
@@ -97,7 +99,7 @@ export const test = base.extend({
       execFileSync(binary, ["hub", "init"], options);
       if (volume) seed(home);
       await mkdir(join(home,"nodes","local"),{recursive:true});
-      await writeFile(join(home,"nodes","local","project-roots.json"),JSON.stringify([home]));
+      await writeFile(join(home,"nodes","local","project-roots.json"),JSON.stringify([home, ...roots]));
       if (entry === "domain") hop = await ownerHTTPS(home, options);
       const start = async (addr) => {
         const before = log.length;

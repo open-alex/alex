@@ -37,9 +37,8 @@ func (d *Daemon) workDir(ctx context.Context, p protocol.DispatchCommandParams) 
 	case p.ResumeRef != "", err == nil && d.chosen(at), err == nil && before != "" && d.grant != nil:
 		return at, err // an older Alex did not note where, and always worked here
 	}
-	d.dropUnused()
 	own := filepath.Join(d.ownRoot(), sanitizeAttachmentSegment(string(p.ThreadID), string(p.SessionID)))
-	return own, keep(own)
+	return own, d.makeOwn(own)
 }
 
 // chosen is whether somebody started Alex in this directory to work there.
@@ -59,6 +58,15 @@ func (d *Daemon) ownRoot() string {
 	return filepath.Join(d.cfg.NodeDir, "work")
 }
 
+// makeOwn makes a conversation's directory if it is not there, and removes those that
+// nobody used.
+func (d *Daemon) makeOwn(dir string) error {
+	if !isDir(dir) {
+		d.dropUnused(filepath.Dir(dir))
+	}
+	return keep(dir)
+}
+
 // keep makes a conversation's directory, or marks it as still used.
 func keep(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -69,8 +77,7 @@ func keep(dir string) error {
 
 // dropUnused removes the directories of conversations that made nothing, or there
 // would be one more for every question. Others may have put something there too.
-func (d *Daemon) dropUnused() {
-	root := d.ownRoot()
+func (d *Daemon) dropUnused(root string) {
 	list, _ := os.ReadDir(root)
 	for _, e := range list {
 		info, err := e.Info()
