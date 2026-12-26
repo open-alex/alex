@@ -651,6 +651,48 @@ func TestTheCardOfAWaitThatIsOver(t *testing.T) {
 	}
 }
 
+// A conversation may have an answer in Feishu, and go on from the page. That card says
+// nothing of the wait, so nothing is changed about it.
+func TestTheCardOfAnAnswerStaysAsItIs(t *testing.T) {
+	for _, kind := range []string{"有进度的卡片", "不看过程"} {
+		t.Run(kind, func(t *testing.T) {
+			mock := newMockFeishuOpenAPI(t)
+			h, _ := setupFeishuLiveHub(t, mock, kind != "不看过程")
+			t.Cleanup(func() { h.StopFeishu(context.Background()) })
+			h.nodes.DisconnectNode("nod_test")
+			mac := newStopDevice(t, h, "mac")
+			d := &quotaDesk{relay: &relay{T: t, h: h, mac: mac}, start: time.Now()}
+			d.clocked(h)
+			letHimIn(t, h)
+			h.StartOutboxWorker(t.Context())
+			t.Cleanup(h.StopOutboxWorker)
+			d.res = tellFeishu(t, h, "om_a", "值班手册在哪")
+			cmd := mac.dispatched(1)
+			mac.works(cmd, "cli-1")
+			mac.answers(cmd, "在 docs 目录里")
+			waitForCondition(t, 5*time.Second, func() bool {
+				return strings.Contains(mock.under("om_a"), "在 docs 目录里") && len(must(h.store.ListOutbox(t.Context(), "sent"))) == 1
+			}, "the answer to reach Feishu")
+			rests(t, h, d.res.ThreadID)
+			time.Sleep(300 * time.Millisecond)
+			was, calls := mock.under("om_a"), len(mock.snapshotCalls())
+			tell(t, h, d.res.ThreadID, "整理一下", nil)
+			d.hits(d.runs(2), 2*time.Hour)
+			if s := d.told(); s.Wait == "" {
+				t.Fatalf("%+v", s)
+			}
+			tell(t, h, d.res.ThreadID, "先看看别的", nil)
+			d.hits(d.runs(3), 3*time.Hour)
+			d.later(4 * time.Hour)
+			d.mac.dispatched(4)
+			time.Sleep(300 * time.Millisecond) // nobody waits for Feishu
+			if now := mock.under("om_a"); now != was || len(mock.snapshotCalls()) != calls {
+				t.Fatalf("it was\n%s\nand is\n%s", was, now)
+			}
+		})
+	}
+}
+
 // Its card may open only after the turn has ended. It looks like that from the first moment.
 func TestTheCardOfAWaitNeverSaysThatItFailed(t *testing.T) {
 	h, mac, mock := feishuDesk(t)
