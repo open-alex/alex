@@ -23,33 +23,69 @@ const instructionMaxBytes = 16 << 10
 type instructionVersion struct {
 	Revision    int    `json:"revision"`
 	Markdown    string `json:"markdown"`
-	Web         bool   `json:"web"`
-	Feishu      bool   `json:"feishu"`
+	On          bool   `json:"on"`
 	PublishedAt string `json:"published_at"`
 }
 
+// storedInstruction is a version as it is kept. The page and Feishu had a switch each
+// once, and either of them counts.
 type storedInstruction struct {
 	instructionVersion
+	Web        bool   `json:"web"`
+	Feishu     bool   `json:"feishu"`
 	OwnerScope string `json:"owner_scope,omitempty"`
+}
+
+func readInstruction(raw string) (v storedInstruction, err error) {
+	err = json.Unmarshal([]byte(raw), &v)
+	v.On = v.Web || v.Feishu
+	return v, err
 }
 
 func (h *Hub) latestInstructions(ctx context.Context) (storedInstruction, error) {
 	var raw string
-	var v storedInstruction
 	err := h.store.Reader().QueryRowContext(ctx, "SELECT value FROM system_state WHERE key GLOB 'owner-instructions:*' ORDER BY key DESC LIMIT 1").Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return v, nil
+		return storedInstruction{}, nil
 	}
 	if err != nil {
-		return v, err
+		return storedInstruction{}, err
 	}
-	err = json.Unmarshal([]byte(raw), &v)
-	return v, err
+	return readInstruction(raw)
+}
+
+// hisSetup is what every session of the owner's is told at its start, apart from his
+// skills: his instructions, and which state of what he connected holds. It is built from
+// what the connector proved and nothing a sentence says.
+func hisSetup(ctx context.Context, h *Hub, instructed, extended bool) (rules, links string, err error) {
+	if instructed {
+		v, err := h.latestInstructions(ctx)
+		if err != nil {
+			return "", "", say.Errorf("没读到你的全局指令，请到网页设置里看一眼（%w）", err)
+		}
+		if v.On && v.Markdown != "" {
+			rules = "\n\n[本人全局指令]\n" + v.Markdown
+		}
+	}
+	if !extended {
+		return rules, "", nil
+	}
+	services, err := h.connections(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	expr, err := h.expressions(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if services.Revision != 0 || expr.Revision != 0 {
+		links = fmt.Sprintf("\n[Alex 本人扩展修订] %d/%d", services.Revision, expr.Revision)
+	}
+	return rules, links, nil
 }
 
 func (h *Hub) instructionSettings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	binding := feishuOwnerBinding(h.GetFeishuConfig(ctx))
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPut:
@@ -65,12 +101,8 @@ func (h *Hub) instructionSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, say.T("请移除凭据或无效字符，并将指令限制在 16 KiB 以内"), http.StatusBadRequest)
 			return
 		}
-		if input.Markdown == "" && (input.Web || input.Feishu) {
-			http.Error(w, say.T("请填写指令或关闭全部来源"), http.StatusBadRequest)
-			return
-		}
-		if input.Feishu && binding == "" {
-			http.Error(w, say.T("请先配置已验证的飞书本人私聊"), http.StatusBadRequest)
+		if input.Markdown == "" && input.On {
+			http.Error(w, say.T("请填写指令，或者关掉「对我生效」"), http.StatusBadRequest)
 			return
 		}
 		current, err := h.latestInstructions(ctx)
@@ -82,9 +114,9 @@ func (h *Hub) instructionSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, say.T("其他窗口已发布新版，请刷新后重新比较"), http.StatusConflict)
 			return
 		}
-		next := storedInstruction{instructionVersion: input}
-		if input.Feishu {
-			next.OwnerScope = binding
+		next := storedInstruction{instructionVersion: input, Web: input.On, Feishu: input.On}
+		if input.On {
+			next.OwnerScope = feishuOwnerBinding(h.GetFeishuConfig(ctx))
 		}
 		next.PublishedAt = h.now().UTC().Format(time.RFC3339)
 		next.Revision++
@@ -108,19 +140,18 @@ func (h *Hub) instructionSettings(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = rows.Close() }()
 	history := []instructionVersion{}
 	for rows.Next() {
-		var v storedInstruction
 		var raw string
-		if rows.Scan(&raw) != nil || json.Unmarshal([]byte(raw), &v) != nil {
+		err := rows.Scan(&raw)
+		v, e := readInstruction(raw)
+		if err != nil || e != nil {
 			http.Error(w, say.T("指令版本损坏"), http.StatusInternalServerError)
 			return
 		}
-		// A replaced connector must be explicitly re-authorized, even on rollback.
-		v.Feishu = v.Feishu && binding != "" && v.OwnerScope == binding
 		history = append(history, v.instructionVersion)
 	}
 	if rows.Err() != nil {
 		http.Error(w, say.T("无法读取版本记录"), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"versions": history, "feishu_available": binding != ""})
+	writeJSON(w, 200, map[string]any{"versions": history})
 }

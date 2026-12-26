@@ -98,7 +98,7 @@ func nameOnCard(ctx context.Context, h *Hub, target FeishuReplyTarget) string {
 		return ""
 	}
 	p, err := h.readSettings()
-	if err != nil || p.binding == "" || p.binding != feishuOwnerBinding(h.GetFeishuConfig(ctx)) {
+	if err != nil || !p.On {
 		return ""
 	}
 	return p.Assistant

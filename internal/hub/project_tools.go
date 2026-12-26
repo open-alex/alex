@@ -39,7 +39,7 @@ var projectTools = []string{"alex_scan_repositories", "alex_list_projects", "ale
 func isProjectTool(tool string) bool { return slices.Contains(projectTools, tool) }
 func (h *Hub) projectTool(ctx context.Context, session domain.Session, tool string, args json.RawMessage) (any, error) {
 	if !h.extensionOwner(session) {
-		return nil, say.Errorf("仅限本人网页主助理使用")
+		return nil, say.Errorf("只有本人的主助理能用")
 	}
 	var in projectToolInput
 	if len(args) > 24<<10 || json.Unmarshal(args, &in) != nil || len(in.Repos) > 50 || len(in.Name) > 240 || len(in.Description) > 3000 || store.RedactAndBoundPreview(string(args), len(args)) != string(args) {

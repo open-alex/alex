@@ -1252,30 +1252,26 @@ export interface PersonalSettings {
   style: string;
   assistant: string;
   projects: string;
-  web_enabled: boolean;
+  /** 对我生效：网页、域名、飞书私聊一起开关。 */
+  on: boolean;
   revision: string;
-  feishu_bound: boolean;
-  feishu_available: boolean;
-  bind_feishu?: boolean;
 }
 
 export interface InstructionVersion {
   revision: number;
   markdown: string;
-  web: boolean;
-  feishu: boolean;
+  on: boolean;
   published_at?: string;
 }
 
 export interface InstructionHistory {
   versions: InstructionVersion[];
-  feishu_available: boolean;
 }
 
 export interface SkillSource {source: string;skill: string;revision:string}
 export interface SkillPreview {skill?:ManagedSkill;markdown?:string;digest?:string;sources?:SkillSource[]}
 export interface ManagedSkill {
-  files?:Record<string,string>;history?:ManagedSkill[];scope?:string;
+  files?:Record<string,string>;history?:ManagedSkill[];
   name:string; description:string; content:string; revision:number; enabled:boolean;
 }
 export interface ExpressionSpec { Name:string; Script:string; Event:string }
@@ -1362,7 +1358,7 @@ export const api = {
   managedSkills: () => reqJSON<ManagedLibrary>("/api/v1/settings/skills",{headers:webHeaders,cache:"no-store"}),
   skillPreview: (input:{node?:string;query?:SkillSource;zip?:string;files?:Record<string,string>}) =>
     reqJSON<SkillPreview>("/api/v1/settings/skills/preview",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
-  changeSkill: (input:{action:string;name?:string;markdown?:string;revision:number;files?:Record<string,string>;scope?:string;version?:number}) =>
+  changeSkill: (input:{action:string;name?:string;markdown?:string;revision:number;files?:Record<string,string>;version?:number}) =>
     reqJSON<ManagedLibrary>("/api/v1/settings/skills",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   setPreferenceBudget: (input:{daily_calls:number;pin:string}) =>
     reqJSON<PatrolReport>("/api/v1/settings/knowledge/patrol",{method:"PUT",headers:webHeaders,body:JSON.stringify(input)}),

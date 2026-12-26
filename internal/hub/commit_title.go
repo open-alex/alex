@@ -125,7 +125,7 @@ func askCommitTitle(ctx context.Context, h *Hub, u store.Uncommitted, tid domain
 // lines, like the language that they are in.
 func hisWay(ctx context.Context, h *Hub, tid domain.ThreadID) []string {
 	var said []string
-	if p, err := h.readSettings(); err == nil && p.Web && p.Preferences != "" {
+	if p, err := h.readSettings(); err == nil && p.On && p.Preferences != "" {
 		said = append(said, p.Preferences)
 	}
 	th, err := h.store.GetThread(ctx, tid)

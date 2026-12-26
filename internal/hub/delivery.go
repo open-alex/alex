@@ -80,7 +80,7 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 		return say.Errorf("等的时候有记忆或个人档案被删掉，这句没有发出去，请重新发送")
 	}
 	if len(p.Skills) > 0 {
-		if now, e := h.selectSkills(ctx, node, p.Harness, p.By, true, p.SkillScope); e != nil || now.digest != p.SkillDigest {
+		if now, e := h.selectSkills(ctx, node, p.Harness, p.By, true); e != nil || now.digest != p.SkillDigest {
 			_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
 			return say.Errorf("排队期间技能授权已更改，请核对后再发送")
 		}
@@ -391,7 +391,7 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	if !managed(ctx, h, sess.ID) {
 		by = vouched(worksFor(ctx, h, sess), false)
 	}
-	skills, err := h.selectSkills(ctx, sess.NodeID, sess.Harness, by, false, "")
+	skills, err := h.selectSkills(ctx, sess.NodeID, sess.Harness, by, false)
 	if err != nil {
 		return false
 	}

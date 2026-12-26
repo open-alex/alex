@@ -34,7 +34,6 @@ export function SkillCard() {
     item?: ManagedSkill;
   } | null>(null);
   const [files, setFiles] = useState<Record<string, string>>({});
-  const [scope, setScope] = useState("");
   const [version, setVersion] = useState(1);
   const [sources, setSources] = useState<SkillSource[]>([]);
   const [node, setNode] = useState("");
@@ -67,7 +66,6 @@ export function SkillCard() {
   function begin(action: keyof typeof labels, item?: ManagedSkill) {
     if (!data) return;
     setFiles(item?.files ?? {});
-    setScope(item?.scope ?? "");
     setVersion(1);
     setSources([]);
     setNode("");
@@ -95,7 +93,7 @@ export function SkillCard() {
       <CardHeader
         icon={<Layers className="size-4" />}
         title={t`能力管理`}
-        description={t`启用后，你自己的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。`}
+        description={t`启用后，你在网页或飞书私聊里的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。`}
         action={
           <Button
             size="sm"
@@ -123,13 +121,7 @@ export function SkillCard() {
                 </summary>
                 <p>{item.description}</p>
                 <p className={muted}>
-                  {t`${item.enabled
-                    ? item.scope === "web"
-                      ? t`仅本人网页`
-                      : item.scope === "feishu"
-                        ? t`仅飞书本人私聊`
-                        : t`本人网页与飞书本人私聊`
-                    : t`尚未授权`} · ${Object.keys(item.files ?? {}).length} 个资源文件`}</p>
+                  {t`${Object.keys(item.files ?? {}).length} 个资源文件`}</p>
                 <div className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--fill)] p-2">
                   {item.content}
                 </div>
@@ -221,7 +213,6 @@ export function SkillCard() {
                   revision: edit.revision,
                   markdown: importing ? md : undefined,
                   files: importing ? files : undefined,
-                  scope: edit.action === "enable" ? scope : undefined,
                   version: edit.action === "rollback" ? version : undefined,
                 })
               }
@@ -393,19 +384,6 @@ export function SkillCard() {
           </>
         ) : (
           <>
-            {edit?.action === "enable" && (
-              <label className="mb-3 block">{t`授权来源`}<select
-                  aria-label={t`授权来源`}
-                  className="ml-2 rounded border bg-transparent p-1"
-                  value={scope}
-                  onChange={(e) => setScope(e.target.value)}
-                >
-                  <option value="">{t`本人网页与飞书本人私聊`}</option>
-                  <option value="web">{t`仅本人网页`}</option>
-                  <option value="feishu">{t`仅飞书本人私聊`}</option>
-                </select>
-              </label>
-            )}
             {edit?.action === "enable" && cannot && (
               <p role="note" className="mb-3 text-[13px] text-[var(--ink-2)]">
                 {t`这个技能带着资源文件，${cannot} 上用不了。派到那里的对话照常进行，只是不带它。`}

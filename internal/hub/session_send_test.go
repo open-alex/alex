@@ -22,7 +22,7 @@ func TestWordsFromAnotherConversationKeepTheSession(t *testing.T) {
 			t.Fatalf("%d %s", w.Code, w.Body)
 		}
 	}
-	if w := webCall(t, h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "小林", "web_enabled": true}, nil); w.Code != 200 {
+	if w := webCall(t, h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "小林", "on": true}, nil); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
 	send("", "盯着天气站的发布")

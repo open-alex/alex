@@ -195,7 +195,7 @@ func TestMeetingFromTheGreetingToTheProfile(t *testing.T) {
 		t.Fatalf("not done: %+v", m)
 	}
 	p := f.profile()
-	if p.Name != "小林" || p.Assistant != "阿力" || p.Preferences != "先说结论，再说理由" || p.Projects != "【天气站】接口改动要写迁移说明" || !p.Web {
+	if p.Name != "小林" || p.Assistant != "阿力" || p.Preferences != "先说结论，再说理由" || p.Projects != "【天气站】接口改动要写迁移说明" || !p.On {
 		t.Fatalf("profile is %+v", p)
 	}
 	f.press(409, map[string]any{"action": "save", "lines": kept})
@@ -326,7 +326,7 @@ func TestReadingGoesOnWhateverHappensToADevice(t *testing.T) {
 // the place of an old one.
 func TestMeetingAgainKeepsWhatIsThere(t *testing.T) {
 	f := newMeeting(t)
-	if w := webCall(t, f.h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "小林", "preferences": "回答短一点\n用中文\n周末别打扰", "style": "少用术语", "web_enabled": true}, nil); w.Code != 200 {
+	if w := webCall(t, f.h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "小林", "preferences": "回答短一点\n用中文\n周末别打扰", "style": "少用术语", "on": true}, nil); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
 	if m := f.look(); m.State != "" {
@@ -384,7 +384,7 @@ func TestMeetingAgainKeepsWhatIsThere(t *testing.T) {
 		list()
 	}
 	back()
-	if p = f.profile(); p.Preferences != before || p.Style != "少用术语" || !p.Web {
+	if p = f.profile(); p.Preferences != before || p.Style != "少用术语" || !p.On {
 		t.Fatalf("went back to %+v", p)
 	}
 	for range 6 {

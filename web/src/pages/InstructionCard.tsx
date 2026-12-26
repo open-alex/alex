@@ -22,16 +22,9 @@ const prose =
 const empty: InstructionVersion = {
   revision: 0,
   markdown: "",
-  web: true,
-  feishu: false,
+  on: true,
 };
-function scope(v: InstructionVersion) {
-  return (
-    [v.web && t`本人网页`, v.feishu && t`飞书本人私聊`]
-      .filter(Boolean)
-      .join("、") || t`已停用`
-  );
-}
+const state = (v: InstructionVersion) => (v.on ? t`对我生效` : t`已停用`);
 
 export function InstructionCard() {
   const data = useQuery({
@@ -76,21 +69,19 @@ function Editor({ history }: { history: InstructionHistory }) {
     setReview({
       revision: draft.revision,
       markdown: v.markdown.trim(),
-      web: v.web,
-      feishu: v.feishu,
+      on: v.on,
     });
   }
   const changed =
     draft.markdown.trim() !== current.markdown ||
-    draft.web !== current.web ||
-    draft.feishu !== current.feishu;
-  const invalid = (draft.web || draft.feishu) && !draft.markdown.trim();
+    draft.on !== current.on;
+  const invalid = draft.on && !draft.markdown.trim();
   return (
     <Card>
       <CardHeader
         title={t`全局指令`}
         icon={<FileText className="size-4" />}
-        description={t`给主助理的协作规则。适用于本机直连和已登录的正式站。群聊与未验证来源不继承。`}
+        description={t`给主助理的协作规则。你在网页或飞书私聊里说话都按它来。群聊和没认出是你的消息不带。`}
         action={
           <Button
             variant="secondary"
@@ -117,29 +108,17 @@ function Editor({ history }: { history: InstructionHistory }) {
           }}
         />
         <Switch
-          label={t`应用于本人网页`}
+          label={t`对我生效`}
           placement="end"
-          checked={draft.web}
-          onChange={(e) => setDraft({ ...draft, web: e.target.checked })}
-        />
-        <Switch
-          label={t`应用于飞书本人私聊`}
-          placement="end"
-          disabled={!history.feishu_available}
-          checked={draft.feishu}
-          description={
-            !history.feishu_available
-              ? t`需先配置飞书本人身份。`
-              : t`与个人档案的绑定独立。`
-          }
-          onChange={(e) => setDraft({ ...draft, feishu: e.target.checked })}
+          checked={draft.on}
+          onChange={(e) => setDraft({ ...draft, on: e.target.checked })}
         />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className={hint}>
             {changed
               ? t`有未发布的更改`
               : current.revision
-                ? t`当前版本 ${current.revision} · ${scope(current)}`
+                ? t`当前版本 ${current.revision} · ${state(current)}`
                 : t`尚未发布`}
           </span>
           <div className="flex gap-2">
@@ -169,7 +148,7 @@ function Editor({ history }: { history: InstructionHistory }) {
               >
                 <span className={hint}>{t`版本 ${v.revision} ·`}{" "}
                   {v.published_at && new Date(v.published_at).toLocaleString(locale)}{" "}
-                  · {scope(v)}
+                  · {state(v)}
                 </span>
                 <p className={prose}>{v.markdown || t`空指令`}</p>
                 {i > 0 && (
@@ -265,10 +244,10 @@ function Editor({ history }: { history: InstructionHistory }) {
       >
         {review && (
           <>
-            <div className={hint}>{t`原版本 · ${current.revision ? scope(current) : t`尚未发布`}`}
+            <div className={hint}>{t`原版本 · ${current.revision ? state(current) : t`尚未发布`}`}
             </div>
             <p className={prose}>{current.markdown || t`无`}</p>
-            <div className={hint}>{t`新版本 · ${scope(review)}`}</div>
+            <div className={hint}>{t`新版本 · ${state(review)}`}</div>
             <p className={prose}>{review.markdown || t`无`}</p>
             {publish.isError && (
               <p className="text-[var(--danger-fg)]" role="alert">

@@ -265,7 +265,7 @@ func saveDraft(ctx context.Context, h *Hub, q meetRequest) (meeting, error) {
 		return m, err
 	}
 	told := say.T("已存进个人档案，共 %d 条。随时可以在[个人档案](/settings)里改，也能退回上一版。", len(q.Lines))
-	if !p.Web {
+	if !p.On {
 		told += notShared()
 	}
 	return m, noteIn(ctx, h, m.Thread, told)

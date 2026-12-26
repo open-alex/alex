@@ -94,8 +94,8 @@ func TestCacheOrdinaryWebInputExact(t *testing.T) {
 
 func TestDMVerifiedReplayWithStaleTitle(t *testing.T) {
 	ctx := t.Context()
-	h, binding, cmds, send := verifiedDMFixture(t)
-	if err := h.writeSettings(personalSettings{Web: true, Name: "林舟", binding: binding, Revision: "new"}); err != nil {
+	h, _, cmds, send := verifiedDMFixture(t)
+	if err := h.writeSettings(t.Context(), personalSettings{On: true, Name: "林舟"}); err != nil {
 		t.Fatal(err)
 	}
 	stale := send("qa1", "接着说，刚才网页给的新回执是什么？只答回执，不调工具。")

@@ -205,7 +205,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 	}
 	if (isProjectTool(req.ToolName) || strings.HasPrefix(req.ToolName, "alex_extension_")) && (!g.hub.extensionOwner(sess) || len(req.Arguments) > 32768 || store.RedactAndBoundPreview(string(req.Arguments), 32768) != string(req.Arguments)) {
 		decision.Action = protocol.ActionDeny
-		decision.Reason = say.T("仅限本人网页主助理，禁止传入凭据")
+		decision.Reason = say.T("只有本人的主助理能用，也不能传入凭据")
 	}
 	if decision.Action != protocol.ActionDeny {
 		if e := letsTool(ctx, g.hub, sess, th, req.ToolName, req.Arguments); e != nil {

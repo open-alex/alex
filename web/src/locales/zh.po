@@ -94,12 +94,6 @@ msgstr "（离线）"
 msgid "{0} · {1} Token（缓存 {2}）· {3} 次{4}"
 msgstr "{0} · {1} Token（缓存 {2}）· {3} 次{4}"
 
-#. placeholder {0}: item.enabled ? item.scope === "web" ? t`仅本人网页` : item.scope === "feishu" ? t`仅飞书本人私聊` : t`本人网页与飞书本人私聊` : t`尚未授权`
-#. placeholder {1}: Object.keys(item.files ?? {}).length
-#: src/pages/SkillCard.tsx
-msgid "{0} · {1} 个资源文件"
-msgstr "{0} · {1} 个资源文件"
-
 #. placeholder {0}: many(row.total_tokens)
 #. placeholder {1}: row.runs
 #: src/components/shell/Frame.tsx
@@ -210,6 +204,11 @@ msgstr "{0} 个改动文件"
 #: src/pages/RepositoryTreeView.tsx
 msgid "{0} 个目录"
 msgstr "{0} 个目录"
+
+#. placeholder {0}: Object.keys(item.files ?? {}).length
+#: src/pages/SkillCard.tsx
+msgid "{0} 个资源文件"
+msgstr "{0} 个资源文件"
 
 #. placeholder {0}: allAttachments.length
 #: src/components/chat/WorktreeDrawer.tsx
@@ -468,12 +467,6 @@ msgstr "{0}以确认的仓库或唯一匹配为起点，核对直接依赖。不
 #: src/pages/CapabilityList.tsx
 msgid "{0}只返回名称、来源和可导入状态。不会连接服务或执行脚本。"
 msgstr "{0}只返回名称、来源和可导入状态。不会连接服务或执行脚本。"
-
-#. placeholder {0}: scope === "web" ? t`本人网页` : t`已绑定私聊`
-#. placeholder {1}: names.join("、") || t`无`
-#: src/pages/TransitionCard.tsx
-msgid "{0}技能 · {1}"
-msgstr "{0}技能 · {1}"
 
 #. placeholder {0}: formatRelativeTime(p.updated_at)
 #: src/pages/ProfilesPage.tsx
@@ -1408,10 +1401,6 @@ msgstr "不讲"
 msgid "不需要公网地址"
 msgstr "不需要公网地址"
 
-#: src/pages/InstructionCard.tsx
-msgid "与个人档案的绑定独立。"
-msgstr "与个人档案的绑定独立。"
-
 #: src/components/chat/CopyNotice.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "丢掉副本"
@@ -1642,20 +1631,6 @@ msgstr "仅向现有项目追加资料关联。"
 msgid "仅支持当前实例的接口。"
 msgstr "仅支持当前实例的接口。"
 
-#: src/pages/SkillCard.tsx
-msgid "仅本人网页"
-msgstr "仅本人网页"
-
-#. placeholder {0}: Object.values(sources.data.Items).reduce( (n, s) => n + Object.keys(s.Allowed).length, 0, )
-#. placeholder {1}: Object.values(extensions.data.Library.Items).filter( (s) => s.Enabled, ).length
-#: src/pages/TransitionCard.tsx
-msgid "仅本人网页 · 已授权 {0} 个 MCP 工具，已启用 {1} 个扩展"
-msgstr "仅本人网页 · 已授权 {0} 个 MCP 工具，已启用 {1} 个扩展"
-
-#: src/pages/ConnectorCard.tsx
-msgid "仅本人网页主助理可用。导入后逐项授权，模型调用还需当次审批。"
-msgstr "仅本人网页主助理可用。导入后逐项授权，模型调用还需当次审批。"
-
 #: src/pages/CapabilityList.tsx
 msgid "仅查看"
 msgstr "仅查看"
@@ -1680,10 +1655,6 @@ msgstr "仅资料关联 · 添加已授权工作目录"
 #: src/pages/ProjectRepositories.tsx
 msgid "仅资料关联，不可执行"
 msgstr "仅资料关联，不可执行"
-
-#: src/pages/SkillCard.tsx
-msgid "仅飞书本人私聊"
-msgstr "仅飞书本人私聊"
 
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/home/Stream.tsx
@@ -1935,6 +1906,10 @@ msgstr "你在做什么"
 msgid "你在别处说的、打算的事"
 msgstr "你在别处说的、打算的事"
 
+#: src/pages/SettingsPage.tsx
+msgid "你在网页或飞书私聊里说话，Alex 都会用你的称呼、偏好和相关记忆。关掉后哪里都不带，已有记录保留。"
+msgstr "你在网页或飞书私聊里说话，Alex 都会用你的称呼、偏好和相关记忆。关掉后哪里都不带，已有记录保留。"
+
 #: src/components/chat/Composer.tsx
 msgid "你在这件事里最后说的是这条"
 msgstr "你在这件事里最后说的是这条"
@@ -2058,6 +2033,14 @@ msgstr "你离开的 {0}：{counts}"
 #: src/pages/ProfilesPage.tsx
 msgid "你自己的 Alex 不在这里：称呼和沟通偏好在<0>设置</0>里写，它的飞书机器人在<1>渠道</1>里连。"
 msgstr "你自己的 Alex 不在这里：称呼和沟通偏好在<0>设置</0>里写，它的飞书机器人在<1>渠道</1>里连。"
+
+#: src/pages/ConnectorCard.tsx
+msgid "你自己的对话里主助理能用，网页和飞书私聊都行。导入后逐项授权，每次调用还要你在网页上批准。"
+msgstr "你自己的对话里主助理能用，网页和飞书私聊都行。导入后逐项授权，每次调用还要你在网页上批准。"
+
+#: src/pages/ExtensionCard.tsx
+msgid "你自己的对话里生效，网页和飞书私聊都算。独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。"
+msgstr "你自己的对话里生效，网页和飞书私聊都算。独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。"
 
 #: src/components/chat/Talk.tsx
 #: src/components/home/SaidRow.tsx
@@ -2195,10 +2178,6 @@ msgstr "保存以后，在这里扫码建机器人。"
 #: src/pages/ProfileEditor.tsx
 msgid "保存以后和「{0}」用同一份，改哪边两边都变。"
 msgstr "保存以后和「{0}」用同一份，改哪边两边都变。"
-
-#: src/pages/SettingsPage.tsx
-msgid "保存后仅授权当前已验证的本人私聊。更换机器人后需重新绑定。"
-msgstr "保存后仅授权当前已验证的本人私聊。更换机器人后需重新绑定。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "保存并启动"
@@ -3333,7 +3312,7 @@ msgstr "原对话"
 msgid "原条件"
 msgstr "原条件"
 
-#. placeholder {0}: current.revision ? scope(current) : t`尚未发布`
+#. placeholder {0}: current.revision ? state(current) : t`尚未发布`
 #: src/pages/InstructionCard.tsx
 msgid "原版本 · {0}"
 msgstr "原版本 · {0}"
@@ -3353,6 +3332,10 @@ msgstr "去「渠道」页"
 #: src/pages/Groups.tsx
 msgid "去开分类器"
 msgstr "去开分类器"
+
+#: src/pages/KnowledgePage.tsx
+msgid "去打开"
+msgstr "去打开"
 
 #: src/pages/ProfileBot.tsx
 msgid "去扫码"
@@ -3827,8 +3810,8 @@ msgid "启用"
 msgstr "启用"
 
 #: src/pages/SkillCard.tsx
-msgid "启用后，你自己的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。"
-msgstr "启用后，你自己的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。"
+msgid "启用后，你在网页或飞书私聊里的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。"
+msgstr "启用后，你在网页或飞书私聊里的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。"
 
 #: src/pages/ExtensionCard.tsx
 msgid "启用扩展"
@@ -4146,10 +4129,6 @@ msgstr "在新对话中进行只读分析。会将项目描述、仓库元数据
 #: src/shell/CommandPalette.tsx
 msgid "在更多里"
 msgstr "在更多里"
-
-#: src/pages/SettingsPage.tsx
-msgid "在本人网页共用档案"
-msgstr "在本人网页共用档案"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "在浏览器里用"
@@ -4486,6 +4465,11 @@ msgstr "密钥已加密保存，正在连接飞书。"
 msgid "密钥或口令"
 msgstr "密钥或口令"
 
+#: src/pages/InstructionCard.tsx
+#: src/pages/SettingsPage.tsx
+msgid "对我生效"
+msgstr "对我生效"
+
 #. placeholder {0}: maskSecretId(status.owner_open_id)
 #: src/pages/FeishuAccess.tsx
 msgid "对方的账号和填着的 <0>{0}</0> 对不上。换过机器人或接法以后，你的账号编号也会变。"
@@ -4601,10 +4585,6 @@ msgstr "少"
 msgid "尚无执行记录。"
 msgstr "尚无执行记录。"
 
-#: src/pages/SettingsPage.tsx
-msgid "尚未共用"
-msgstr "尚未共用"
-
 #: src/pages/InstructionCard.tsx
 msgid "尚未发布"
 msgstr "尚未发布"
@@ -4616,10 +4596,6 @@ msgstr "尚未填写称呼"
 #: src/pages/SkillCard.tsx
 msgid "尚未导入技能。导入后需单独启用。"
 msgstr "尚未导入技能。导入后需单独启用。"
-
-#: src/pages/SkillCard.tsx
-msgid "尚未授权"
-msgstr "尚未授权"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "尚未探测到任何 CLI 执行器。"
@@ -4756,24 +4732,16 @@ msgid "已保存，下轮生效"
 msgstr "已保存，下轮生效"
 
 #: src/pages/SettingsPage.tsx
-msgid "已保存，共用已关闭，下轮起不再带上你的资料"
-msgstr "已保存，共用已关闭，下轮起不再带上你的资料"
-
-#: src/pages/SettingsPage.tsx
-msgid "已保存，共用已关闭，网页下轮起不再带上你的资料，飞书私聊照旧"
-msgstr "已保存，共用已关闭，网页下轮起不再带上你的资料，飞书私聊照旧"
+msgid "已保存，下轮起不再带上你的资料"
+msgstr "已保存，下轮起不再带上你的资料"
 
 #: src/components/TriggerDrawer.tsx
 msgid "已保存，启用后才会运行"
 msgstr "已保存，启用后才会运行"
 
 #: src/pages/SettingsPage.tsx
-msgid "已保存，还没有用起来。打开后，总台和对话会用你的称呼、偏好和相关记忆。"
-msgstr "已保存，还没有用起来。打开后，总台和对话会用你的称呼、偏好和相关记忆。"
-
-#: src/pages/SettingsPage.tsx
-msgid "已保存，飞书私聊下轮生效，网页还没有用起来"
-msgstr "已保存，飞书私聊下轮生效，网页还没有用起来"
+msgid "已保存，还没有用起来。打开后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
+msgstr "已保存，还没有用起来。打开后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
 
 #: src/components/home/Side.tsx
 msgid "已停下"
@@ -4960,6 +4928,7 @@ msgid "已延长等待"
 msgstr "已延长等待"
 
 #: src/components/models/ClassifierPanel.tsx
+#: src/pages/SettingsPage.tsx
 msgid "已开启"
 msgstr "已开启"
 
@@ -5039,6 +5008,12 @@ msgstr "已换行"
 msgid "已授权"
 msgstr "已授权"
 
+#. placeholder {0}: Object.values(sources.data.Items).reduce( (n, s) => n + Object.keys(s.Allowed).length, 0, )
+#. placeholder {1}: Object.values(extensions.data.Library.Items).filter( (s) => s.Enabled, ).length
+#: src/pages/TransitionCard.tsx
+msgid "已授权 {0} 个 MCP 工具，已启用 {1} 个扩展"
+msgstr "已授权 {0} 个 MCP 工具，已启用 {1} 个扩展"
+
 #: src/pages/RepositoryTreeView.tsx
 msgid "已授权执行"
 msgstr "已授权执行"
@@ -5090,12 +5065,8 @@ msgid "已放进我的画像，本人对话会带上它。"
 msgstr "已放进我的画像，本人对话会带上它。"
 
 #: src/pages/KnowledgePage.tsx
-msgid "已放进我的画像，飞书私聊会带上它。本人网页还没有共用档案。"
-msgstr "已放进我的画像，飞书私聊会带上它。本人网页还没有共用档案。"
-
-#: src/pages/KnowledgePage.tsx
-msgid "已放进我的画像。本人网页还没有共用档案，打开后才用得上。"
-msgstr "已放进我的画像。本人网页还没有共用档案，打开后才用得上。"
+msgid "已放进我的画像。个人档案关着，打开「对我生效」才用得上。"
+msgstr "已放进我的画像。个人档案关着，打开「对我生效」才用得上。"
 
 #: src/components/WaitContext.tsx
 #: src/lib/workStatus.ts
@@ -5231,14 +5202,6 @@ msgstr "已经有的对话还在。"
 msgid "已经有这台设备。要替换就勾上，不替换就换个名字"
 msgstr "已经有这台设备。要替换就勾上，不替换就换个名字"
 
-#: src/pages/SettingsPage.tsx
-msgid "已绑定档案"
-msgstr "已绑定档案"
-
-#: src/pages/TransitionCard.tsx
-msgid "已绑定私聊"
-msgstr "已绑定私聊"
-
 #. placeholder {0}: ended.length
 #: src/components/WaitContext.tsx
 msgid "已结束的等待 · {0}"
@@ -5333,14 +5296,6 @@ msgstr "平常不在这里的"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "应用"
 msgstr "应用"
-
-#: src/pages/InstructionCard.tsx
-msgid "应用于本人网页"
-msgstr "应用于本人网页"
-
-#: src/pages/InstructionCard.tsx
-msgid "应用于飞书本人私聊"
-msgstr "应用于飞书本人私聊"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "延后七天"
@@ -5548,7 +5503,7 @@ msgid "当前版本 · {0} · {1}"
 msgstr "当前版本 · {0} · {1}"
 
 #. placeholder {0}: current.revision
-#. placeholder {1}: scope(current)
+#. placeholder {1}: state(current)
 #: src/pages/InstructionCard.tsx
 msgid "当前版本 {0} · {1}"
 msgstr "当前版本 {0} · {1}"
@@ -5558,8 +5513,8 @@ msgid "当前筛选下没有设备"
 msgstr "当前筛选下没有设备"
 
 #: src/pages/CapabilityList.tsx
-msgid "影响本人网页主助理的后续执行。仅使用已试运行的版本。"
-msgstr "影响本人网页主助理的后续执行。仅使用已试运行的版本。"
+msgid "影响主助理在你自己对话里的后续执行。仅使用已试运行的版本。"
+msgstr "影响主助理在你自己对话里的后续执行。仅使用已试运行的版本。"
 
 #: src/pages/CapabilityList.tsx
 msgid "影响该服务已授权的工具和已同步知识，不会新增授权。"
@@ -5705,10 +5660,6 @@ msgstr "总台"
 msgid "总台一直留在菜单里"
 msgstr "总台一直留在菜单里"
 
-#: src/pages/SettingsPage.tsx
-msgid "总台和对话会使用你的称呼、偏好和相关记忆。关闭后，新请求不再附带个人资料，已有记录保留。"
-msgstr "总台和对话会使用你的称呼、偏好和相关记忆。关闭后，新请求不再附带个人资料，已有记录保留。"
-
 #: src/components/telemetry/UsageKpis.tsx
 msgid "总计 Token"
 msgstr "总计 Token"
@@ -5843,8 +5794,8 @@ msgid "打开《{0}》"
 msgstr "打开《{0}》"
 
 #: src/pages/SettingsPage.tsx
-msgid "打开「在本人网页共用档案」"
-msgstr "打开「在本人网页共用档案」"
+msgid "打开「对我生效」"
+msgstr "打开「对我生效」"
 
 #: src/components/chat/TalkTop.tsx
 msgid "打开代码改动标签"
@@ -5853,10 +5804,6 @@ msgstr "打开代码改动标签"
 #: src/components/chat/TalkTop.tsx
 msgid "打开代码改动标签页"
 msgstr "打开代码改动标签页"
-
-#: src/pages/KnowledgePage.tsx
-msgid "打开共用"
-msgstr "打开共用"
 
 #: src/components/models/ExecSheet.tsx
 msgid "打开完整搜索目录"
@@ -6148,6 +6095,11 @@ msgstr "技术细节与安全"
 msgid "技能"
 msgstr "技能"
 
+#. placeholder {0}: skills.data.library.items.filter((s) => s.enabled).map((s) => s.name).join("、") || t`无`
+#: src/pages/TransitionCard.tsx
+msgid "技能 · {0}"
+msgstr "技能 · {0}"
+
 #: src/pages/SkillCard.tsx
 msgid "技能原文"
 msgstr "技能原文"
@@ -6368,10 +6320,6 @@ msgstr "换行"
 #: src/components/shell/Tree.tsx
 msgid "换颜色"
 msgstr "换颜色"
-
-#: src/pages/SkillCard.tsx
-msgid "授权来源"
-msgstr "授权来源"
 
 #: src/pages/ConnectorCard.tsx
 msgid "授权此工具"
@@ -7014,7 +6962,7 @@ msgstr "新开一件"
 msgid "新开一条"
 msgstr "新开一条"
 
-#. placeholder {0}: scope(review)
+#. placeholder {0}: state(review)
 #: src/pages/InstructionCard.tsx
 msgid "新版本 · {0}"
 msgstr "新版本 · {0}"
@@ -7340,8 +7288,8 @@ msgid "有未保存的更改"
 msgstr "有未保存的更改"
 
 #: src/pages/SettingsPage.tsx
-msgid "有未保存的更改。启用后，总台和对话会用你的称呼、偏好和相关记忆。"
-msgstr "有未保存的更改。启用后，总台和对话会用你的称呼、偏好和相关记忆。"
+msgid "有未保存的更改。启用后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
+msgstr "有未保存的更改。启用后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
 
 #: src/pages/InstructionCard.tsx
 msgid "有未发布的更改"
@@ -7423,12 +7371,9 @@ msgid "未完成"
 msgstr "未完成"
 
 #: src/components/models/ClassifierPanel.tsx
+#: src/pages/SettingsPage.tsx
 msgid "未开启"
 msgstr "未开启"
-
-#: src/pages/SettingsPage.tsx
-msgid "未开启共用"
-msgstr "未开启共用"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "未扫描到"
@@ -7473,10 +7418,6 @@ msgstr "未知设备"
 msgid "未绑定"
 msgstr "未绑定"
 
-#: src/pages/SettingsPage.tsx
-msgid "未绑定档案"
-msgstr "未绑定档案"
-
 #: src/components/chat/Composer.tsx
 #: src/components/shell/twigs.ts
 msgid "未绑定目录"
@@ -7513,29 +7454,6 @@ msgstr "本人录入"
 #: src/pages/KnowledgePage.tsx
 msgid "本人确认"
 msgstr "本人确认"
-
-#: src/pages/InstructionCard.tsx
-#: src/pages/SettingsPage.tsx
-#: src/pages/TransitionCard.tsx
-msgid "本人网页"
-msgstr "本人网页"
-
-#. placeholder {0}: draft.web_enabled ? draft.name.trim() ? t`你希望我称呼你为「${draft.name.trim()}」。` : t`尚未填写称呼` : t`未开启共用`
-#: src/pages/SettingsPage.tsx
-msgid "本人网页 · {0}"
-msgstr "本人网页 · {0}"
-
-#: src/pages/SkillCard.tsx
-msgid "本人网页与飞书本人私聊"
-msgstr "本人网页与飞书本人私聊"
-
-#: src/pages/ExtensionCard.tsx
-msgid "本人网页主助理 · 独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。"
-msgstr "本人网页主助理 · 独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。"
-
-#: src/pages/SettingsPage.tsx
-msgid "本人网页包括本机直连和已登录的正式站。群聊不自动引用个人档案。"
-msgstr "本人网页包括本机直连和已登录的正式站。群聊不自动引用个人档案。"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "本会话产物汇总"
@@ -9249,8 +9167,8 @@ msgid "确认取消等待"
 msgstr "确认取消等待"
 
 #: src/pages/KnowledgePatrol.tsx
-msgid "确认后，凡是共用了个人档案的地方都会带上它。手填的档案优先。改写以后要重新确认。驳回只是不放进画像，记忆本身还在。"
-msgstr "确认后，凡是共用了个人档案的地方都会带上它。手填的档案优先。改写以后要重新确认。驳回只是不放进画像，记忆本身还在。"
+msgid "确认后，你自己的对话都会带上它。手填的档案优先。改写以后要重新确认。驳回只是不放进画像，记忆本身还在。"
+msgstr "确认后，你自己的对话都会带上它。手填的档案优先。改写以后要重新确认。驳回只是不放进画像，记忆本身还在。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "确认后自动填好 App ID、App Secret 和你的账号，并连上飞书。"
@@ -9721,10 +9639,6 @@ msgstr "终端接管命令"
 msgid "终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。"
 msgstr "终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。"
 
-#: src/pages/SettingsPage.tsx
-msgid "绑定飞书本人私聊"
-msgstr "绑定飞书本人私聊"
-
 #: src/shell/CommandPalette.tsx
 msgid "结果"
 msgstr "结果"
@@ -9742,8 +9656,8 @@ msgid "结果未确认"
 msgstr "结果未确认"
 
 #: src/pages/InstructionCard.tsx
-msgid "给主助理的协作规则。适用于本机直连和已登录的正式站。群聊与未验证来源不继承。"
-msgstr "给主助理的协作规则。适用于本机直连和已登录的正式站。群聊与未验证来源不继承。"
+msgid "给主助理的协作规则。你在网页或飞书私聊里说话都按它来。群聊和没认出是你的消息不带。"
+msgstr "给主助理的协作规则。你在网页或飞书私聊里说话都按它来。群聊和没认出是你的消息不带。"
 
 #: src/components/topics/TopicMenu.tsx
 msgid "给这件事改名"
@@ -9889,6 +9803,10 @@ msgstr "群聊与私聊里展示的名称，之后可在开放平台修改。"
 #: src/pages/PermissionCard.tsx
 msgid "群聊和外人始终只读。限定了目录的设备不能用「完全放开」；Codex 在那里要出目录时，「询问」来问你，「自动」由它自己审。"
 msgstr "群聊和外人始终只读。限定了目录的设备不能用「完全放开」；Codex 在那里要出目录时，「询问」来问你，「自动」由它自己审。"
+
+#: src/pages/SettingsPage.tsx
+msgid "群聊和没认出是你的消息从来不带。"
+msgstr "群聊和没认出是你的消息从来不带。"
 
 #: src/components/shell/twigs.ts
 msgid "群里"
@@ -11615,10 +11533,6 @@ msgstr "限流暂停"
 msgid "隔多久"
 msgstr "隔多久"
 
-#: src/pages/InstructionCard.tsx
-msgid "需先配置飞书本人身份。"
-msgstr "需先配置飞书本人身份。"
-
 #: src/pages/ChannelsPage.tsx
 msgid "需排查"
 msgstr "需排查"
@@ -11764,11 +11678,6 @@ msgstr "飞书异常"
 msgid "飞书未接入"
 msgstr "飞书未接入"
 
-#: src/pages/InstructionCard.tsx
-#: src/pages/SettingsPage.tsx
-msgid "飞书本人私聊"
-msgstr "飞书本人私聊"
-
 #: src/components/shell/pages.ts
 #: src/pages/ChannelsPage.tsx
 #: src/pages/ProfileBot.tsx
@@ -11788,11 +11697,6 @@ msgstr "飞书没填账号"
 #: src/components/home/HomeNotices.tsx
 msgid "飞书没连上：{0}"
 msgstr "飞书没连上：{0}"
-
-#. placeholder {0}: (draft.bind_feishu ?? saved.feishu_bound) ? draft.name.trim() || t`尚未填写称呼` : t`未绑定档案`
-#: src/pages/SettingsPage.tsx
-msgid "飞书私聊 · {0} · 群聊不披露"
-msgstr "飞书私聊 · {0} · 群聊不披露"
 
 #: src/components/TriggerDrawer.tsx
 msgid "飞书私聊还没接通，接通前只在网页看得到。到<0>「渠道」页</0>接上。"

@@ -87,8 +87,7 @@ func TestATalkWithASecondBotGoesOnWhereverHeIs(t *testing.T) {
 func TestEveryBotIsTheOwnersOwnAlexInPrivate(t *testing.T) {
 	cmds := make(chan protocol.DispatchCommandParams, 4)
 	p := newProfilePage(t, cmds)
-	yes := true
-	if w := webCall(t, p.h, "PUT", "/api/v1/settings", personalSettings{Name: "林舟", Style: "独立判断", Revision: "new", BindFeishu: &yes}, nil); w.Code != 200 {
+	if w := webCall(t, p.h, "PUT", "/api/v1/settings", personalSettings{Name: "林舟", Style: "独立判断", Revision: "new", On: true}, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
 	app := p.scan(p.create("支付答疑"))
@@ -398,8 +397,7 @@ func TestASecondBotSaysHowTheStopWent(t *testing.T) {
 func TestASecondBotThatCannotTellTheOwnerKnowsNothingOfHis(t *testing.T) {
 	cmds := make(chan protocol.DispatchCommandParams, 4)
 	p := newProfilePage(t, cmds)
-	yes := true
-	if w := webCall(t, p.h, "PUT", "/api/v1/settings", personalSettings{Name: "林舟", Revision: "new", BindFeishu: &yes}, nil); w.Code != 200 {
+	if w := webCall(t, p.h, "PUT", "/api/v1/settings", personalSettings{Name: "林舟", Revision: "new", On: true}, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
 	app := p.scan(p.create("支付答疑"))

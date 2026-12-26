@@ -16,8 +16,8 @@ func knownDesk(t *testing.T) (*Hub, *stopDevice) {
 	h.cfg.HomeDir = t.TempDir()
 	setTestNow(h, evening(-30))
 	for path, body := range map[string]map[string]any{
-		"":              {"revision": "new", "name": "林舟", "style": "先给结论", "web_enabled": true},
-		"/instructions": {"revision": 0, "markdown": "回答一律用中文", "web": true, "feishu": true},
+		"":              {"revision": "new", "name": "林舟", "style": "先给结论", "on": true},
+		"/instructions": {"revision": 0, "markdown": "回答一律用中文", "on": true},
 	} {
 		if w := webCall(t, h, "PUT", "/api/v1/settings"+path, body, nil); w.Code != 200 {
 			t.Fatal(w.Code, w.Body)
@@ -94,13 +94,13 @@ func TestWhoeverTakesATaskOverKnowsWhoseItIs(t *testing.T) {
 	has(t, second.LedgerBlock, "林舟", "先看蓝鸟")
 }
 
-// One he asked for in Feishu knows what he lets Feishu know.
-func TestATaskKnowsWhatItsEntryKnows(t *testing.T) {
+// Nor does it matter where he asked for one.
+func TestATaskKnowsHimFromEverywhere(t *testing.T) {
 	for name, tell := range ownerEntries {
 		t.Run(name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
 			setTestNow(h, evening(0))
-			if w := webCall(t, h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "林舟", "web_enabled": true}, nil); w.Code != 200 {
+			if w := webCall(t, h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "林舟", "on": true}, nil); w.Code != 200 {
 				t.Fatal(w.Code, w.Body)
 			}
 			tell(t, h, "", "每天早上8点看看有没有新提交")
@@ -110,7 +110,7 @@ func TestATaskKnowsWhatItsEntryKnows(t *testing.T) {
 			if n := clocked(t, h, evening(12*60)); n != 1 {
 				t.Fatalf("%d runs", n)
 			}
-			if told := nextDispatch(t, cmds).LedgerBlock; strings.Contains(told, "林舟") != (name != "飞书") {
+			if told := nextDispatch(t, cmds).LedgerBlock; !strings.Contains(told, "林舟") {
 				t.Errorf("%q", told)
 			}
 		})
@@ -151,47 +151,30 @@ func TestARunThatKnowsHimOutlivesARestart(t *testing.T) {
 	}
 }
 
-// On a device that Alex gives the skills to, a run gets those of the entry it goes by. It
-// is not held back over one that is for the other entry.
-func TestATaskHasTheSkillsOfItsEntry(t *testing.T) {
-	for scope, want := range map[string]string{"web": "chat-kit day-log", "feishu": "day-log"} {
-		t.Run(scope, func(t *testing.T) {
-			h, mac := knownDesk(t)
-			h.nodes.mu.Lock()
-			c := h.nodes.conns[mac.id]
-			c.registered, c.managedCodex, c.managedVersion = true, true, 2
-			h.nodes.mu.Unlock()
-			for _, body := range []map[string]any{
-				{"name": "chat-kit", "action": "import", "markdown": "---\nname: chat-kit\ndescription: 只在一处用\n---\n只在一处用", "revision": 2},
-				{"name": "chat-kit", "action": "enable", "revision": 3, "scope": scope},
-			} {
-				if w := webCall(t, h, "POST", "/api/v1/settings/skills", body, nil); w.Code != 200 {
-					t.Fatal(w.Code, w.Body)
-				}
-			}
-			newTask(t, h, nil)
-			if n := clocked(t, h, evening(0)); n != 1 {
-				t.Fatalf("%d runs", n)
-			}
-			var got []string
-			for _, s := range mac.dispatched(1).Skills {
-				got = append(got, s.Name)
-			}
-			if strings.Join(got, " ") != want {
-				t.Errorf("it has %q", got)
-			}
-		})
+// On a device that Alex gives the skills to, a run gets those he has.
+func TestATaskHasHisSkills(t *testing.T) {
+	h, mac := knownDesk(t)
+	h.nodes.mu.Lock()
+	c := h.nodes.conns[mac.id]
+	c.registered, c.managedCodex, c.managedVersion = true, true, 2
+	h.nodes.mu.Unlock()
+	newTask(t, h, nil)
+	if n := clocked(t, h, evening(0)); n != 1 {
+		t.Fatalf("%d runs", n)
+	}
+	if got := mac.dispatched(1).Skills; len(got) != 1 || got[0].Name != "day-log" {
+		t.Errorf("it has %+v", got)
 	}
 }
 
-// He set the task up on the page and has it report to Feishu, where Alex may not say who he
-// is. The run does not know it either, so what he asks there goes on from what it found.
-func TestATaskThatReportsToFeishuGoesByThat(t *testing.T) {
-	for name, told := range map[string]bool{"both know him": true, "only the page does": false} {
+// He set the task up on the page and has it report to Feishu. What he asks there goes on
+// from what it found, whether or not he lets Alex know who he is.
+func TestATaskThatReportsToFeishuGoesOnThere(t *testing.T) {
+	for name, told := range map[string]bool{"he is known": true, "he is not": false} {
 		t.Run(name, func(t *testing.T) {
 			r := started(t)
 			r.h.cfg.HomeDir = t.TempDir()
-			if w := webCall(t, r.h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "林舟", "web_enabled": true, "bind_feishu": told}, nil); w.Code != 200 {
+			if w := webCall(t, r.h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "林舟", "on": told}, nil); w.Code != 200 {
 				t.Fatal(w.Code, w.Body)
 			}
 			r.task(map[string]any{"report": "feishu"})

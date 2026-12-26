@@ -203,7 +203,7 @@ func TestTheGreetingMakesRoomForWork(t *testing.T) {
 func TestAProfileOfAnEarlierVersionStaysAsItIs(t *testing.T) {
 	f := newMeeting(t)
 	f.say("", "整理一下桌面", map[string]any{"node": "desk", "harness": "codex"})
-	if w := webCall(t, f.h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "小林", "web_enabled": true}, nil); w.Code != 200 {
+	if w := webCall(t, f.h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "小林", "on": true}, nil); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
 	const old = `<!-- feishu-owner:  -->
@@ -238,7 +238,7 @@ web_enabled: true
 	whole := func(when, preferences string) personalSettings {
 		t.Helper()
 		p := f.profile()
-		if p.Name != "小林" || p.Preferences != preferences || p.Style != "少用术语\n别客套" || p.Focus != "订单系统\n天气站" || p.Tools != "Codex 和 Claude 都用" || !p.Web {
+		if p.Name != "小林" || p.Preferences != preferences || p.Style != "少用术语\n别客套" || p.Focus != "订单系统\n天气站" || p.Tools != "Codex 和 Claude 都用" || !p.On {
 			t.Fatalf("%s: %+v", when, p)
 		}
 		return p

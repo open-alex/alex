@@ -101,14 +101,13 @@ func TestSettingsFeishuToLocalWeb(t *testing.T) {
 		return p
 	}
 	old := settings("GET", nil)
-	if old.Name != "小林" || old.Web || !old.Feishu || !strings.Contains(old.Preferences, "中文交流") {
+	if old.Name != "小林" || !old.On || !strings.Contains(old.Preferences, "中文交流") {
 		t.Fatal("legacy profile was not imported correctly")
 	}
-	old.Web = true
 	old.Style = "独立思考"
 	saved := settings("PUT", old)
-	if !saved.Web || saved.Style != old.Style || !strings.Contains(h.ownerProfile(binding), "小林") {
-		t.Fatal("profile binding lost")
+	if !saved.On || saved.Style != old.Style || !strings.Contains(h.ownerProfile(), "小林") {
+		t.Fatal("profile lost")
 	}
 	if webCall(t, h, "PUT", "/api/v1/settings", old, nil).Code != 409 {
 		t.Fatal("stale settings overwrite")
@@ -154,14 +153,14 @@ func TestSettingsFeishuToLocalWeb(t *testing.T) {
 		t.Fatalf("goes on in %s, not %s", next.SessionID, first.SessionID)
 	}
 	check(send("/api/v1/intake/send", "", nil), true)
-	saved.Web = false
+	saved.On = false
 	settings("PUT", saved)
 	disabled := send("/api/v1/chat/send", th.ID, nil)
 	check(disabled, false)
 	if disabled.SessionID == next.SessionID || disabled.ResumeRef != "" {
 		t.Fatal("disabled profile was retained by native session")
 	}
-	if !strings.Contains(h.ownerProfile(binding), "小林") {
-		t.Fatal("disabling web also disabled Feishu")
+	if h.ownerProfile() != "" {
+		t.Fatal("switched off, and Feishu is still told")
 	}
 }

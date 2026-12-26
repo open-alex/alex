@@ -39,7 +39,7 @@ func newTalk(t *testing.T) *talk {
 		t.Fatal(err)
 	}
 	k := &talk{T: t, h: h, cmds: cmds}
-	k.call("PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "林舟", "style": "先给结论\n少用术语", "web_enabled": true})
+	k.call("PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "林舟", "style": "先给结论\n少用术语", "on": true})
 	return k
 }
 
@@ -360,8 +360,8 @@ func TestNothingIsHandedOverWithoutTheRightToSeeIt(t *testing.T) {
 	}{
 		{name: "不是本人", via: stranger, why: noProfile, later: true},
 		{name: "关掉了档案共用", why: noProfile, later: true,
-			cut:  func(k *talk) { settings(k, func(s map[string]any) { s["web_enabled"] = false }) },
-			back: func(k *talk) { settings(k, func(s map[string]any) { s["web_enabled"] = true }) }},
+			cut:  func(k *talk) { settings(k, func(s map[string]any) { s["on"] = false }) },
+			back: func(k *talk) { settings(k, func(s map[string]any) { s["on"] = true }) }},
 		{name: "点了重新开始", more: map[string]any{"force_new_session": true}, why: "你选了重新开始"},
 		{name: "忘掉一条记忆", why: forgot, cut: func(k *talk) {
 			var saved []struct{ ID string }
@@ -427,7 +427,7 @@ func TestTheNoteIsOnlyForTheOwner(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			k := newTalk(t)
-			k.call("PUT", "/api/v1/settings", map[string]any{"revision": k.revision(), "web_enabled": false})
+			k.call("PUT", "/api/v1/settings", map[string]any{"revision": k.revision(), "on": false})
 			first := k.send("先定下端口用 8080", nil, nil)
 			k.answers(first, "端口 8080 记下了")
 			if err := k.h.store.CreatePersona(t.Context(), domain.Persona{ID: "per_other", Name: "审稿"}); err != nil {
@@ -606,7 +606,7 @@ func TestNobodyTakesOverWithoutTheNote(t *testing.T) {
 			k.call("DELETE", "/api/v1/settings/memories?id="+saved[0].ID, nil)
 		}},
 		{"关掉了个人档案", "没有自动换执行器：做的时候个人档案关掉了", func(k *talk) {
-			k.call("PUT", "/api/v1/settings", map[string]any{"revision": k.revision(), "name": "林舟", "style": "先给结论\n少用术语", "web_enabled": false})
+			k.call("PUT", "/api/v1/settings", map[string]any{"revision": k.revision(), "name": "林舟", "style": "先给结论\n少用术语", "on": false})
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -657,7 +657,7 @@ func TestSentenceThatNeverArrivedIsNotLost(t *testing.T) {
 // What is handed over may be private, so a waiting turn does not keep a copy.
 func TestHandoffNoteIsNotKept(t *testing.T) {
 	k := newTalk(t)
-	k.call("PUT", "/api/v1/settings", map[string]any{"revision": k.revision(), "web_enabled": false})
+	k.call("PUT", "/api/v1/settings", map[string]any{"revision": k.revision(), "on": false})
 	k.answers(k.send("先定下端口用 8080", nil, nil), "端口 8080 记下了")
 	oneAtATime(t, k.h)
 	busy := &talk{T: t, h: k.h, cmds: k.cmds}

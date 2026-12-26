@@ -29,7 +29,7 @@ func newRefusedDesk(t *testing.T, shows, busy bool) *refusedDesk {
 	h, mac, mock, _ := ownerPhone(t)
 	showProcess(t, h, shows)
 	// Said anywhere but in Feishu, a sentence would have to begin a new session.
-	if w := webCall(t, h, "PUT", "/api/v1/settings/instructions", map[string]any{"revision": 0, "markdown": "回答尽量短", "feishu": true}, nil); w.Code != 200 {
+	if w := webCall(t, h, "PUT", "/api/v1/settings/instructions", map[string]any{"revision": 0, "markdown": "回答尽量短", "on": true}, nil); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	d := &refusedDesk{T: t, h: h, mac: mac, mock: mock}

@@ -1,7 +1,8 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { decider, useDecider } from "./decider.js";
-import { test, expect, capture, searchBox } from "./fixture.js";
+import { feishuTown, ownerInFeishu } from "./feishu-town.js";
+import { test, expect, capture, searchBox, settingsSection } from "./fixture.js";
 
 const config = "/api/v1/channels/feishu/config";
 const webhook = "/api/v1/channels/feishu/webhook";
@@ -223,4 +224,66 @@ test("飞书里派不出去时，原消息下写明原因和下一步，弄好�
     mock.close();
     judge.close();
   }
+});
+
+test.describe("从域名进来", () => {
+  test.use({ entry: "domain", sealed: true });
+  test("设一次「对我生效」，同一件事在域名、本机、飞书私聊来回说，助手一直接着同一个会话", async ({ page, request, site, hubHome, browser }) => {
+    test.setTimeout(60_000);
+    const town = await feishuTown();
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    try {
+      const feishu = await ownerInFeishu(request, hubHome, town);
+      await page.goto("/settings");
+      await page.getByLabel("我的称呼").fill("小舟");
+      await settingsSection(page, "scope", "使用范围");
+      await expect(page.getByRole("switch"), "网页和飞书不用各开一次").toHaveCount(1);
+      await page.getByText("对我生效", { exact: true }).click();
+      await button("保存设置").click();
+      await expect(page.getByRole("status")).toContainText("已保存，下轮生效");
+      await capture(page, "one-switch");
+      await settingsSection(page, "instructions", "全局指令");
+      await expect(page.getByRole("switch", { name: "对我生效" })).toBeChecked();
+      await page.getByRole("textbox", { name: "Markdown 指令" }).fill("回答一律用中文");
+      await button("预览变更").click();
+      await button("发布新版本").click();
+      await expect(page.getByText("当前版本 1 · 对我生效")).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await capture(page, "one-switch-instructions");
+
+      await page.goto("/c");
+      const say = async (at, words) => {
+        await at.locator("main textarea").fill(words);
+        await at.getByRole("button", { name: "发送消息", exact: true }).click();
+        await expect(at.getByText("ack: " + words)).toBeVisible();
+      };
+      await say(page, "整理本月交付");
+      await expect(page).toHaveURL(/\/c\/thr_/);
+      const id = page.url().split("/").at(-1);
+      const session = async () => {
+        const { session } = await (await request.get("/api/v1/threads/" + id)).json();
+        return [session.ID, session.CLISessionRef];
+      };
+      await expect.poll(async () => (await session())[1]).toBeTruthy();
+      const began = await session();
+      const hears = async (words) => {
+        feishu.says(words);
+        await expect(page.getByText("ack: " + words)).toBeVisible({ timeout: 15_000 });
+        expect(await session(), "在飞书说的「" + words + "」").toEqual(began);
+      };
+      await hears("飞书里接着说");
+      const desk = await browser.newPage();
+      await desk.goto(site.hub + "/c/" + id);
+      await say(desk, "坐在电脑前接着说");
+      await desk.close();
+      expect(await session(), "在本机说的").toEqual(began);
+      await say(page, "回到域名接着说");
+      expect(await session(), "在域名说的").toEqual(began);
+      await hears("再回飞书说一句");
+      await page.reload();
+      await expect(page.getByText("ack: 再回飞书说一句")).toBeVisible();
+      await expect(page.locator("main")).not.toContainText("已换新会话");
+      await capture(page, "one-conversation");
+    } finally { town.close(); }
+  });
 });

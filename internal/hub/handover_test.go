@@ -22,12 +22,12 @@ func TestAWaitWakesUpInTheSameConversation(t *testing.T) {
 	for name, tell := range ownerEntries {
 		t.Run(name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
-			if w := webCall(t, h, "PUT", "/api/v1/settings/instructions", map[string]any{"revision": 0, "markdown": "回答一律用中文", "web": true, "feishu": true}, nil); w.Code != 200 {
+			if w := webCall(t, h, "PUT", "/api/v1/settings/instructions", map[string]any{"revision": 0, "markdown": "回答一律用中文", "on": true}, nil); w.Code != 200 {
 				t.Fatal(w.Code, w.Body)
 			}
 			res := tell(t, h, "", "先定下端口用 8080，两分钟后接着部署")
 			first := nextDispatch(t, cmds)
-			if _, refused := calls(t, h, first, "alex_extension_list", map[string]any{}); (refused == "") != (name != "飞书") {
+			if _, refused := calls(t, h, first, "alex_extension_list", map[string]any{}); refused != "" {
 				t.Fatalf("%s: %q", name, refused)
 			}
 			asks(t, h, first, map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "接着部署"})

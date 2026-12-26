@@ -373,7 +373,7 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
             <p className="mt-3">
               {mcp
                 ? t`影响该服务已授权的工具和已同步知识，不会新增授权。`
-                : t`影响本人网页主助理的后续执行。仅使用已试运行的版本。`}
+                : t`影响主助理在你自己对话里的后续执行。仅使用已试运行的版本。`}
             </p>
           </>
         )}

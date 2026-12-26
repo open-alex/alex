@@ -740,7 +740,7 @@ func TestASentenceFromFeishuThatMeetsTheTakeoverIsAnsweredThere(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h, mac, mock, _ := ownerPhone(t)
 			// Said anywhere else it would have to begin a new session.
-			if w := webCall(t, h, "PUT", "/api/v1/settings/instructions", map[string]any{"revision": 0, "markdown": "回答尽量短", "feishu": true}, nil); w.Code != http.StatusOK {
+			if w := webCall(t, h, "PUT", "/api/v1/settings/instructions", map[string]any{"revision": 0, "markdown": "回答尽量短", "on": true}, nil); w.Code != http.StatusOK {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
 			tellFeishu(t, h, "om_a", "整理值班手册")

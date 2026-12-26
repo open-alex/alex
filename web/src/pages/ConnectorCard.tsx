@@ -48,7 +48,7 @@ export function ConnectorCard() {
     <Card>
       <CardHeader
         title={t`MCP 服务与知识源`}
-        description={t`仅本人网页主助理可用。导入后逐项授权，模型调用还需当次审批。`}
+        description={t`你自己的对话里主助理能用，网页和飞书私聊都行。导入后逐项授权，每次调用还要你在网页上批准。`}
         action={
           <Button
             size="sm"

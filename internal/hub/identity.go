@@ -102,19 +102,11 @@ func feishuOwnerBinding(cfg domain.FeishuConfig) string {
 
 const calledHim = "我的称呼是"
 
-func (h *Hub) ownerProfile(binding string) string {
-	if binding == "" {
-		return ""
-	}
+// ownerProfile is what he has written down for Alex. Only the owner is told, and what
+// proved that it is him makes no difference.
+func (h *Hub) ownerProfile() string {
 	p, err := h.readSettings()
-	if err != nil || p.Revision == "new" {
-		return ""
-	}
-	if binding == webOwner {
-		if !p.Web {
-			return ""
-		}
-	} else if binding != p.binding {
+	if err != nil || !p.On {
 		return ""
 	}
 	var lines []string
@@ -139,7 +131,7 @@ func (h *Hub) ownerProfile(binding string) string {
 	if p.Projects != "" {
 		lines = append(lines, "各项目的约定，只在做那个项目时用：\n"+p.Projects)
 	}
-	if p.Name == "" && (len(lines) > 0 || p.Web) {
+	if p.Name == "" {
 		lines = append(lines, "档案里没有填写称呼，上文没写就不要猜。")
 	}
 	return strings.Join(lines, "\n")
@@ -192,9 +184,9 @@ func (h *Hub) ownerTurnData(ctx context.Context, binding string, agent domain.Ag
 	if !h.verifiedOwner(ctx, binding) {
 		return ownerContext{Missing: "当前来源未验证为本人，不能查看个人档案。"}
 	}
-	told := ownerContext{Profile: h.ownerProfile(binding), Shared: sharesProfile(h, binding)}
+	told := ownerContext{Profile: h.ownerProfile(), Shared: sharesProfile(ctx, h, binding)}
 	if told.Profile == "" {
-		told.Missing = whyNoProfile(h, binding)
+		told.Missing = whyNoProfile(h)
 	}
 	if !told.Shared {
 		return told
@@ -211,36 +203,24 @@ func (h *Hub) ownerTurnData(ctx context.Context, binding string, agent domain.Ag
 	return told
 }
 
-// sharesProfile tells whether the owner lets a place use what is known about him. He
-// has kept nothing from anywhere before he fills in a profile.
-func sharesProfile(h *Hub, binding string) bool {
+// sharesProfile tells whether a turn may use what is known about the owner: it is his,
+// and he has not switched that off. He has not before he fills in a profile.
+func sharesProfile(ctx context.Context, h *Hub, binding string) bool {
 	s, err := h.readSettings()
-	switch {
-	case err != nil || binding == "":
-		return false
-	case s.Revision == "new":
-		return true
-	case binding == webOwner:
-		return s.Web
-	}
-	return binding == s.binding
+	return err == nil && (s.Revision == "new" || s.On) && h.verifiedOwner(ctx, binding)
 }
 
 // whyNoProfile tells the model which of the cases it is in, so "who am I" gets an
 // honest answer and the place to change it.
-func whyNoProfile(h *Hub, binding string) string {
+func whyNoProfile(h *Hub) string {
 	s, err := h.readSettings()
 	switch {
 	case err != nil:
 		return "暂时无法读取个人档案，请本人在网页检查「设置 → 个人档案」。"
 	case s.Revision == "new":
 		return "本人尚未设置个人档案。他说了怎么称呼就用 update_profile 记下，也可以在「设置 → 个人档案」填写。"
-	case binding == webOwner && !s.Web:
-		return "本人网页没有共用档案，可以在「设置 → 使用范围」打开。"
-	case binding != webOwner && binding != s.binding:
-		return "当前飞书私聊未绑定个人档案，本人可以在「设置 → 使用范围」绑定。"
 	}
-	return "个人档案还是空的。他说了怎么称呼就用 update_profile 记下，也可以在「设置 → 个人档案」填写。"
+	return "本人没有让个人档案生效，可以在「设置 → 使用范围」打开。"
 }
 
 // askedBy says why a sentence carries no profile. Work that Alex starts by itself

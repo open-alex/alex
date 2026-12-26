@@ -61,8 +61,8 @@ func TestSkillArchiveAndRollback(t *testing.T) {
 	if len(v.active()) != 0 || v.Items[0].Revision != 3 {
 		t.Fatal("rollback must be a draft")
 	}
-	v = post(map[string]any{"action": "enable", "name": "docs", "revision": 3, "scope": "web"})
-	if len(v.forScope("feishu")) != 0 || protocol.SkillDigest(v.forScope("web")) != protocol.SkillDigest([]protocol.Skill{s}) {
-		t.Fatal("scope or version lost")
+	v = post(map[string]any{"action": "enable", "name": "docs", "revision": 3})
+	if protocol.SkillDigest(v.active()) != protocol.SkillDigest([]protocol.Skill{s}) {
+		t.Fatal("version lost")
 	}
 }

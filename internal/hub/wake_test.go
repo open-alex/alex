@@ -28,8 +28,8 @@ func newTimer(t *testing.T) *timer {
 	if err := json.Unmarshal(k.call("GET", "/api/v1/settings", nil), &s); err != nil {
 		t.Fatal(err)
 	}
-	k.call("PUT", "/api/v1/settings", map[string]any{"revision": s.Revision, "name": "林舟", "style": "先给结论", "web_enabled": true, "bind_feishu": true})
-	k.call("PUT", "/api/v1/settings/instructions", map[string]any{"revision": 0, "markdown": "先说结论", "web": true, "feishu": true})
+	k.call("PUT", "/api/v1/settings", map[string]any{"revision": s.Revision, "name": "林舟", "style": "先给结论", "on": true})
+	k.call("PUT", "/api/v1/settings/instructions", map[string]any{"revision": 0, "markdown": "先说结论", "on": true})
 	setTestNow(k.h, time.Date(2026, 12, 24, 9, 0, 40, 0, time.Local))
 	return k
 }
@@ -182,7 +182,7 @@ func TestWakeInANewConversationIsToldWhatWasSaid(t *testing.T) {
 		device, changes func(*timer)
 	}{
 		{"全局指令改了", "全局指令、角色或技能和上一轮不同", nil, func(k *timer) {
-			k.call("PUT", "/api/v1/settings/instructions", map[string]any{"revision": 1, "markdown": "回答尽量短", "web": true})
+			k.call("PUT", "/api/v1/settings/instructions", map[string]any{"revision": 1, "markdown": "回答尽量短", "on": true})
 		}},
 		{"设备程序还没更新", "联网权限变了", func(k *timer) {
 			k.device(func(nc *nodeConn) { nc.turnRights = false })

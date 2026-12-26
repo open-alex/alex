@@ -161,7 +161,7 @@ export function KnowledgePatrol({
             {proposals.length > 0 && (
               <section aria-label={t`画像候选`} className="mt-4 space-y-3">
                 <strong>{t`画像候选`}</strong>
-                <p className="text-[var(--ink-3)]">{t`确认后，凡是共用了个人档案的地方都会带上它。手填的档案优先。改写以后要重新确认。驳回只是不放进画像，记忆本身还在。`}</p>
+                <p className="text-[var(--ink-3)]">{t`确认后，你自己的对话都会带上它。手填的档案优先。改写以后要重新确认。驳回只是不放进画像，记忆本身还在。`}</p>
                 {proposals.map((d) => {
                   const saved = data.reviews?.[d.id];
                   const decision =

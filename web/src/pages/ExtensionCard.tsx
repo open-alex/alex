@@ -62,7 +62,7 @@ export function ExtensionCard() {
     <Card>
       <CardHeader
         title={t`Hooks 与插件`}
-        description={t`本人网页主助理 · 独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。`}
+        description={t`你自己的对话里生效，网页和飞书私聊都算。独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。`}
         action={
           <Button
             size="sm"

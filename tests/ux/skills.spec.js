@@ -32,7 +32,7 @@ for (const width of [390, 1440]) {
   });
 }
 
-test("替换技能版本后可回滚并重新限定来源", async ({ page }) => {
+test("替换技能版本后可回滚并重新启用", async ({ page }) => {
   await page.goto("/settings?section=skills");
   const btn = (name) => page.getByRole("button", { name, exact: true });
   const load = async (suffix) => {
@@ -54,8 +54,8 @@ test("替换技能版本后可回滚并重新限定来源", async ({ page }) => 
   await btn("回滚为草稿").click();
   await expect(page.getByText(/kb-read · v3 · 未启用/)).toBeVisible();
   await btn("启用技能").click();
-  await page.getByLabel("授权来源").selectOption("web");
+  await expect(page.getByLabel("授权来源")).toHaveCount(0);
   await btn("确认启用").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByText(/仅本人网页 · 0 个资源文件/)).toBeVisible();
+  await expect(page.getByText(/kb-read · v3 · 已启用/)).toBeVisible();
 });

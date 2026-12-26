@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -692,17 +693,17 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		exclusiveKey = ""
 	}
 	said := saidAt(req)
-	ownerDM := owner && said == "feishu"
-	ownerBrowser := owner && said == "web"
-	// A task of his knows him too, and keeps to what he set up.
+	speaks := owner && said != "" // not where others read along
+	// A task of his knows him too, and keeps to what he set up. How a session begins goes
+	// by whose conversation it is. Where he says something is no part of it: he may go on
+	// from anywhere, and another beginning would cost him the session.
 	knows, entry := req.ownerBinding, said
 	if !external && knows == "" {
 		knows, entry = whoseTask(ctx, h, req.by, th)
 	}
-	his := h.verifiedOwner(ctx, knows)
-	forDM, forBrowser := his && entry == "feishu", his && entry == "web"
+	his := entry != "" && h.verifiedOwner(ctx, knows)
 	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
-	chatNetwork := (ownerDM || ownerBrowser) && codexOnline(ctx, h, req, th, next)
+	chatNetwork := speaks && codexOnline(ctx, h, req, th, next)
 	if chatNetwork && req.chose && priorSess != nil { // it gives a session nothing that it did not have
 		if chatNetwork, err = online(ctx, h, priorSess.ID); err != nil {
 			return SendResult{}, err
@@ -713,45 +714,26 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		return SendResult{}, err
 	}
 	fresh = cmp.Or(fresh, why)
-	// The prefix is constructed from trusted connector metadata only. Keeping
-	// this separate from the personal profile allows either scope to be revoked.
-	rules := ""
-	if ag.Name == h.cfg.DefaultAgent && (forDM || forBrowser) {
-		v, e := h.latestInstructions(ctx)
-		if e != nil {
-			return SendResult{}, say.Errorf("没读到你的全局指令，请到网页设置里看一眼（%w）", e)
-		}
-		if (forDM && v.Feishu && v.OwnerScope == knows) || (forBrowser && v.Web) {
-			if rules = v.Markdown; rules != "" {
-				ag.SystemPrompt += "\n\n[本人全局指令]\n" + rules
-			}
-		}
-	}
 	mainAssistant := ag.Name == h.cfg.DefaultAgent && (per.ID == ag.DefaultPersonaID || store.ProfileVoice(per))
-	extensionOwner := mainAssistant && ownerBrowser
+	extensionOwner := mainAssistant && speaks
 	by := vouched(whoSays(ctx, h, req), req.settles)
-	skills, err := h.selectSkills(ctx, node.ID, harness, by, mainAssistant && (forDM || forBrowser), entry)
+	skills, err := h.selectSkills(ctx, node.ID, harness, by, mainAssistant && his)
 	if err != nil {
 		return SendResult{}, err
 	}
-	ag.SystemPrompt += skills.text
-	if mainAssistant && forBrowser {
-		links, e := h.connections(ctx)
-		if e != nil {
-			return SendResult{}, e
-		}
-		expr, e := h.expressions(ctx)
-		if e != nil {
-			return SendResult{}, e
-		}
-		if links.Revision != 0 || expr.Revision != 0 {
-			ag.SystemPrompt += fmt.Sprintf("\n[Alex 本人扩展修订] %d/%d", links.Revision, expr.Revision)
-		}
+	rules, links, err := hisSetup(ctx, h, his && ag.Name == h.cfg.DefaultAgent, mainAssistant && his)
+	if err != nil {
+		return SendResult{}, err
 	}
+	digest := ""
 	if skills.digest != "" {
-		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + skills.digest
+		digest = "\n\n[Alex 托管技能版本] " + skills.digest
 	}
-	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && !sameInstructions(priorSess.PrefixHash, priorSess.ToolsHash, ag.SystemPrompt, per) {
+	unlinked := ag.SystemPrompt + rules + skills.text + digest // as a session was told in Feishu, before he had his extensions there too
+	ag.SystemPrompt += rules + skills.text + links + digest
+	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && !slices.ContainsFunc([]string{ag.SystemPrompt, unlinked}, func(told string) bool {
+		return sameInstructions(priorSess.PrefixHash, priorSess.ToolsHash, told, per)
+	}) {
 		fresh = say.T("全局指令、角色或技能和上一轮不同")
 		if priorSess.NodeID == node.ID && priorSess.Harness == harness && managed(ctx, h, priorSess.ID) != (skills.digest != "") {
 			fresh = say.T("%s 在这台设备上能动的范围和上一轮不同", feishuFriendlyHarnessName(string(harness)))
@@ -975,7 +957,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		return SendResult{}, err
 	}
 	dispatch := protocol.DispatchCommandParams{
-		By: by, Skills: skills.list, SkillDigest: skills.digest, SkillScope: entry,
+		By: by, Skills: skills.list, SkillDigest: skills.digest,
 		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,

@@ -127,7 +127,7 @@ func writingWordsFor(h *Hub, m meeting) string {
 	now := ""
 	if m.Again {
 		now = "\n- 你们早就认识。只写两种：档案里现在不成立的，和新出现的，两种都要有本人的原话作依据。换个说法、没再提到，都不算变化；多了条件、例外或做法，算。没有就交一份空的。"
-		if p, err := h.readSettings(); err == nil && p.Web {
+		if p, err := h.readSettings(); err == nil && p.On {
 			now += "不成立的那一行照抄进 replaces，text 写现在的说法，没有新说法就留空。现在的档案：\n" + strings.Join([]string{p.Name, p.Assistant, p.Focus, p.Preferences, p.Style, p.Tools, p.Projects}, "\n")
 		}
 	}
