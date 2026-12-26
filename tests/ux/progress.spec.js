@@ -395,7 +395,7 @@ for (const width of [1440, 390]) {
         "刚完成 · 3",
       ]);
       const full = block.locator('a[href="/progress?show=done"]');
-      await expect(full).toContainText("另有 1 项");
+      await expect(full).toContainText("另有 2 项");
       await expect(block).toBeInViewport({ ratio: 0.995 });
       await expect(block.locator("li").last()).toBeInViewport({ ratio: 0.99 });
       await capture(page, "overview-full-answer");

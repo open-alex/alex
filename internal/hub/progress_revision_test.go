@@ -27,12 +27,15 @@ func TestProgressSummaryAccountsForEveryLane(t *testing.T) {
 			t.Errorf("missing full list for %s: %s", lane, web)
 		}
 	}
-	// Five of those that wait for him, and four rows for the other three lanes.
+	// Five of those that wait for him, and one of each other lane.
 	for _, result := range []string{web, dm} {
-		if strings.Count(result, "另有 1 项") != 2 || strings.Count(result, "另有 2 项") != 2 || strings.Count(result, "首项") != 4 ||
-			strings.Count(result, "第二项") != 2 || strings.Count(result, "第三项") != 1 || !strings.Contains(result, "第五件") || strings.Contains(result, "第六件") {
+		if strings.Count(result, "另有 1 项") != 1 || strings.Count(result, "另有 2 项") != 3 || strings.Count(result, "首项") != 4 ||
+			strings.Count(result, "第二项") != 1 || strings.Count(result, "第三项") != 1 || !strings.Contains(result, "第五件") || strings.Contains(result, "第六件") {
 			t.Errorf("wrong summary budget: %s", result)
 		}
+	}
+	if few := (Progress{Owner: rows[:1], Done: waits}).summaryText(onPage); strings.Count(few, "\n- ") != 4 {
+		t.Errorf("not four rows: %s", few)
 	}
 	if strings.Contains(dm, "](/") || strings.Contains((Progress{Doing: rows}).summaryText(onPage), "另有") {
 		t.Fatal("invalid destination or false overflow notice")

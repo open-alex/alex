@@ -414,7 +414,7 @@ func (h *Hub) checkNext(ctx context.Context, mid domain.MissionID, c *store.Miss
 	switch {
 	case !u.GoesOn() && u.Hold != store.HoldAsk:
 	case u.ComesAfter(beside(ctx, h, mid, u.Node, u.Change.Repository)):
-		u.Hold, u.Why, c.Job, c.Evidence = store.HoldAfter, say.T("%s 里前面的改动还在检查和提交，那边提交完就接着检查这一处。", namesWithOwner(ctx, h, mid, u, u.Ask)), nil, nil
+		u.Hold, u.Why, c.Job, c.Evidence = store.HoldAfter, noRoom(say.T("%s 里前面的改动还在检查和提交，那边提交完就接着检查这一处。", namesWithOwner(ctx, h, mid, u, u.Ask))), nil, nil
 	case u.Mixed():
 		if u.Hold != store.HoldAsk || u.Why == "" {
 			u.Hold, u.Why = store.HoldAsk, askWhy(ctx, h, mid, u)
@@ -485,12 +485,14 @@ func askWhy(ctx context.Context, h *Hub, mid domain.MissionID, u *store.Uncommit
 		{"", say.Later("没有记清 %s 是谁改的。")},
 	} {
 		if files := by[one.Doubt]; len(files) > 0 {
-			// A full-width bracket already leaves room behind it.
-			why = then(why, strings.ReplaceAll(say.T(one.zh, namesWithOwner(ctx, h, mid, u, files)), "） ", "）"))
+			why = then(why, noRoom(say.T(one.zh, namesWithOwner(ctx, h, mid, u, files))))
 		}
 	}
 	return why
 }
+
+// noRoom closes up a sentence behind a full-width bracket, which leaves room by itself.
+func noRoom(text string) string { return strings.ReplaceAll(text, "） ", "）") }
 
 // namesWithOwner adds the other goal that left the files there, if that is on record.
 func namesWithOwner(ctx context.Context, h *Hub, mid domain.MissionID, u *store.Uncommitted, files []string) string {
