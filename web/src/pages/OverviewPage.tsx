@@ -80,8 +80,8 @@ export function OverviewPage() {
   const noOnlineNodes = !!st && st.nodes_online === 0;
 
   const lost = useSent("home");
-  /** 刷新前说的那句去了哪条。这件事里有哪几条读到了，才知道是不是说到别处去了。 */
-  const [earlier, setEarlier] = useState("");
+  /** 刷新前说的那句去了哪条，那时在看哪件。线上读到了，才知道是不是说到别处去了。 */
+  const [earlier, setEarlier] = useState<{ thread: string; only: string } | null>(null);
   const toAll = () => {
     left.follow = true;
     navigate(HOME);
@@ -90,7 +90,7 @@ export function OverviewPage() {
     setSpoke(true);
     // 说到别的事里去了，或者要问他放哪，这里都看不到，回到整条线的最下面。
     if (matter && (res.asking || (!before && res.thread_id && !matter.has(res.thread_id)))) toAll();
-    else if (matter && before) setEarlier(res.thread_id);
+    else if (before) setEarlier({ thread: res.thread_id, only });
     if (res.asking) {
       // 反问里写着这句话，它就排在那里，不在上面另外留一份。
       const asked = res.asking;
@@ -100,12 +100,14 @@ export function OverviewPage() {
     for (const key of ["timeline", "routeQuestions", "threads", "progress", "status"]) void qc.invalidateQueries({ queryKey: [key] });
   };
   useLeftOver("home", (res, id, it) => arrived(res, id, it, true));
+  const read = !!line.query.data && !line.query.isPlaceholderData;
   useEffect(() => {
-    if (!earlier || !matter?.known) return;
-    if (!matter.has(earlier)) toAll();
-    setEarlier("");
+    if (!earlier || !read) return;
+    // 等回音的时候已经去看别的了，就留在那儿。
+    if (matter && earlier.only === only && !matter.has(earlier.thread)) toAll();
+    setEarlier(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [earlier, matter?.known]);
+  }, [earlier, only, read]);
   // 线上可能先有了这句，才等到送到了的回音。
   const there = useMemo(() => new Set(line.rows.map((r) => r.external_msg_id)), [line.rows]);
   const here = landed.filter(({ it, at }) => line.query.dataUpdatedAt <= at && !there.has(it.number));
