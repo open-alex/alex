@@ -233,7 +233,7 @@ cd "$src" && sed "s#/out#$out#g" ci-linux.sh >run.sh && exec bash -o pipefail ru
 	repo = t.TempDir()
 	write(t, filepath.Join(repo, "tests/linux.sh"), read(t, "../linux.sh"))
 	write(t, filepath.Join(repo, "tests/ux/go-tests.sh"), "echo '{}'\n")
-	write(t, filepath.Join(repo, "tests/ux/gates.py"), "import os, sys\nopen(sys.argv[1] + '/gates.json', 'w').write('{}')\nsys.exit(int(os.environ['TESTS_FAIL']))\n")
+	write(t, filepath.Join(repo, "tests/ux/gates.py"), "import os, sys\nsys.stdin.read()\nopen(sys.argv[1] + '/gates.json', 'w').write('{}')\nsys.exit(int(os.environ['TESTS_FAIL']))\n")
 	write(t, filepath.Join(repo, ".github/workflows/ci.yml"), "      - name: Check release binary and offline evaluation\n        run: |\n          test \"$BINARY_FAILS\" = 0\n\n  tests:\n")
 	write(t, filepath.Join(repo, "go.mod"), "module example.test/m\n\ngo 1.24\n")
 	fake := t.TempDir()
