@@ -514,10 +514,6 @@ msgstr "{changed} given up as you changed your mind"
 msgid "{count} 台设备"
 msgstr "{count, plural, one {{count} device} other {{count} devices}}"
 
-#: src/shell/Shell.tsx
-msgid "{count} 条对话有没看过的消息"
-msgstr "{count} conversations with news you haven't seen"
-
 #: src/pages/ModelsPage.tsx
 msgid "{count} 模型"
 msgstr "{count, plural, one {{count} model} other {{count} models}}"
@@ -760,6 +756,7 @@ msgid "{stopping}停下以后，这里给出终端命令。"
 msgstr "{stopping} The terminal command appears here once it has stopped."
 
 #: src/components/shell/Nav.tsx
+#: src/components/shell/Phone.tsx
 msgid "{unread} 条对话有没看过的消息"
 msgstr "{unread} conversations with news you haven't seen"
 
@@ -1070,8 +1067,6 @@ msgid "ou_xxx（只听这个账号的）"
 msgstr "ou_xxx (listen to this account only)"
 
 #: src/components/shell/pages.ts
-#: src/pages/ProfilesPage.tsx
-#: src/shell/Shell.tsx
 msgctxt "导航"
 msgid "Profile"
 msgstr "Bot profiles"
@@ -1498,8 +1493,6 @@ msgid "事件映射"
 msgstr "Event mapping"
 
 #: src/components/shell/pages.ts
-#: src/pages/WorkHeader.tsx
-#: src/shell/Shell.tsx
 msgid "事项"
 msgstr "Missions"
 
@@ -1718,8 +1711,6 @@ msgstr "Choose from a directory or an online device"
 
 #: src/components/shell/pages.ts
 #: src/pages/ProfileEditor.tsx
-#: src/pages/RepositoriesPage.tsx
-#: src/shell/Shell.tsx
 msgid "仓库"
 msgstr "Repositories"
 
@@ -2976,6 +2967,11 @@ msgstr "Recently failed"
 msgid "刚完成"
 msgstr "Just finished"
 
+#. placeholder {0}: e.message
+#: src/components/shell/useLayout.ts
+msgid "刚才摆的没有存下来，先放回原样：{0}"
+msgstr "What you just arranged was not saved and is back as it was: {0}"
+
 #: src/lib/composer.tsx
 msgid "刚才断开了一会儿"
 msgstr "the connection was lost for a moment"
@@ -3214,6 +3210,7 @@ msgstr "Add to project"
 #: src/components/shell/Frame.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/Unread.tsx
+#: src/pages/AutomationsPage.tsx
 #: src/pages/OverviewPage.tsx
 msgid "加载中…"
 msgstr "Loading…"
@@ -3624,7 +3621,6 @@ msgid "可能写入"
 msgstr "May write"
 
 #: src/components/shell/pages.ts
-#: src/shell/Shell.tsx
 msgid "可观测"
 msgstr "Usage & health"
 
@@ -3985,6 +3981,11 @@ msgstr "Device name shown in Alex"
 msgid "在{0}打开确认"
 msgstr "Open in {0} to confirm"
 
+#. placeholder {0}: pageOf(under).name
+#: src/shell/CommandPalette.tsx
+msgid "在{0}里"
+msgstr "In {0}"
+
 #. placeholder {0}: nodeName || session.NodeID
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "在「{0}」那台设备的终端里运行，会回到原来的目录接上这段对话，网页、飞书和定时任务从那时起不再往里写，直到你在这里点「交还给 Alex」。终端里不受 Alex 的目录授权限制。"
@@ -4059,6 +4060,10 @@ msgstr "Loaded on demand in sessions that support Alex tools. Permissions come f
 #: src/pages/ProjectRepositories.tsx
 msgid "在新对话中进行只读分析。会将项目描述、仓库元数据和依赖线索交给当前模型服务，可能消耗订阅额度。"
 msgstr "Runs a read-only analysis in a new chat. The project description, repository metadata and dependency hints go to the current model provider, which may use subscription quota."
+
+#: src/shell/CommandPalette.tsx
+msgid "在更多里"
+msgstr "Under More"
 
 #: src/pages/SettingsPage.tsx
 msgid "在本人网页共用档案"
@@ -4395,11 +4400,12 @@ msgstr "That account doesn’t match the <0>{0}</0> you entered. Your account ID
 #: src/components/chat/ThreadListRail.tsx
 #: src/components/OwnerList.tsx
 #: src/components/shell/pages.ts
+#: src/components/shell/Phone.tsx
 #: src/components/shell/TabStrip.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
-#: src/shell/Shell.tsx
+#: src/shell/CommandPalette.tsx
 msgid "对话"
 msgstr "Chats"
 
@@ -4467,10 +4473,6 @@ msgstr "Import as draft"
 #: src/pages/TelemetryPage.tsx
 msgid "导出 CSV"
 msgstr "Export CSV"
-
-#: src/shell/CommandPalette.tsx
-msgid "导航"
-msgstr "Navigation"
 
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "将从 Hub 移除该设备记录与熔断状态；若需重新接入需重新生成配对命令。"
@@ -5599,7 +5601,6 @@ msgstr "Thought process"
 
 #: src/components/shell/pages.ts
 #: src/pages/OverviewPage.tsx
-#: src/shell/Shell.tsx
 msgid "总台"
 msgstr "Home"
 
@@ -5781,6 +5782,10 @@ msgstr "Open the sidebar"
 #: src/components/shell/TabStrip.tsx
 msgid "打开左侧栏 (⌘B)"
 msgstr "Open the sidebar (⌘B)"
+
+#: src/components/shell/TabStrip.tsx
+msgid "打开左侧栏，等你 {owner} 件"
+msgstr "Open the left sidebar, {owner} waiting for you"
 
 #: src/pages/ChannelsPage.tsx
 msgid "打开开放平台控制台创建应用，在「添加应用能力」里启用「机器人」。"
@@ -6103,8 +6108,8 @@ msgid "拒绝"
 msgstr "Deny"
 
 #: src/components/shell/Nav.tsx
-msgid "拖动排顺序，关掉的收进「更多」。在左栏里直接拖也行。"
-msgstr "Drag to reorder. What you switch off goes under More. You can also drag in the sidebar itself."
+msgid "拖动排顺序，关掉的收进「更多」。在左栏里直接拖也行。手机底栏放前 {BAR} 个。"
+msgstr "Drag to reorder. What you switch off goes under More. You can also drag in the sidebar itself. The bar on your phone holds the first {BAR}."
 
 #: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
@@ -6134,6 +6139,10 @@ msgstr "Follow the 3 steps on the developer platform, then enter the credentials
 #: src/pages/ProjectRepositories.tsx
 msgid "按仓库、远端或设备筛选"
 msgstr "Filter by repository, remote or device"
+
+#: src/components/shell/Nav.tsx
+msgid "按住左边的点拖动。前 {BAR} 个放在底栏，其余在「更多」。电脑和手机用同一份顺序。"
+msgstr "Drag by the dots on the left. The first {BAR} are on the bar, the rest under More. Your computer and phone share one order."
 
 #: src/components/chat/chatUtils.ts
 msgid "按你的要求登记"
@@ -6422,9 +6431,14 @@ msgstr "What to remind you of"
 msgid "搜一件事，或者说过的话"
 msgstr "Search work, or what was said"
 
+#: src/shell/CommandPalette.tsx
+msgid "搜一件事、一页，或者你说过的话"
+msgstr "Find a task, a page, or something you said"
+
+#: src/components/shell/Phone.tsx
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProfilePicks.tsx
-#: src/shell/Shell.tsx
+#: src/shell/CommandPalette.tsx
 msgid "搜索"
 msgstr "Search"
 
@@ -6464,10 +6478,6 @@ msgstr "Search models for candidate #{0}"
 #: src/pages/ProjectRepositories.tsx
 msgid "搜索关联仓库"
 msgstr "Search linked repositories"
-
-#: src/shell/CommandPalette.tsx
-msgid "搜索历史消息、跳转页面或执行命令…"
-msgstr "Search past messages, jump to a page or run a command…"
 
 #: src/pages/CapabilityList.tsx
 msgid "搜索名称或设备"
@@ -6822,6 +6832,7 @@ msgstr "Disconnect and delete"
 msgid "新发起对话未指定档位时默认使用此配置。"
 msgstr "Used by default when a new chat doesn’t specify a tier."
 
+#: src/components/shell/Tree.tsx
 #: src/pages/ChatPage.tsx
 msgid "新对话"
 msgstr "New chat"
@@ -7084,13 +7095,9 @@ msgid "暂未检测到 CLI 执行器；在目标设备安装 Codex / Claude / ag
 msgstr "No CLI executor detected yet. After installing Codex / Claude / agy on the device, click “Refresh catalog” to apply."
 
 #: src/components/shell/Nav.tsx
-#: src/shell/Shell.tsx
+#: src/components/shell/Phone.tsx
 msgid "更多"
 msgstr "More"
-
-#: src/shell/Shell.tsx
-msgid "更多页面"
-msgstr "More pages"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "更改"
@@ -7304,6 +7311,7 @@ msgstr "{0} off"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
+#: src/shell/CommandPalette.tsx
 msgid "未命名对话"
 msgstr "Untitled chat"
 
@@ -7822,7 +7830,6 @@ msgstr "Model"
 
 #: src/components/shell/pages.ts
 #: src/pages/ProfileEditor.tsx
-#: src/shell/Shell.tsx
 msgctxt "导航"
 msgid "模型"
 msgstr "Models"
@@ -8101,7 +8108,6 @@ msgstr "Trying 20 sentences"
 
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProfilePicks.tsx
-#: src/pages/ProfilesPage.tsx
 msgid "正在读取…"
 msgstr "Reading…"
 
@@ -8392,10 +8398,6 @@ msgstr "No matching models."
 msgid "没有匹配的配置。"
 msgstr "No matching configurations."
 
-#: src/shell/CommandPalette.tsx
-msgid "没有匹配项"
-msgstr "No matches"
-
 #: src/components/telemetry/OpsCards.tsx
 msgid "没有发现要处理的。"
 msgstr "Nothing needs attention."
@@ -8445,6 +8447,10 @@ msgstr "Off."
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "没有执行 {0}"
 msgstr "Did not run {0}"
+
+#: src/shell/CommandPalette.tsx
+msgid "没有找到。换个词试试。"
+msgstr "Nothing found. Try another word."
 
 #: src/pages/ChatPage.tsx
 msgid "没有找到这条消息"
@@ -8554,6 +8560,7 @@ msgstr "Did not say which one"
 #: src/components/shell/Frame.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/Unread.tsx
+#: src/pages/AutomationsPage.tsx
 #: src/pages/OverviewPage.tsx
 msgid "没读到"
 msgstr "Could not load"
@@ -8607,10 +8614,6 @@ msgstr "Flowchart"
 #: src/shell/CommandPalette.tsx
 msgid "浅色"
 msgstr "light"
-
-#: src/shell/Shell.tsx
-msgid "浅色模式"
-msgstr "Light mode"
 
 #: src/pages/ChannelsPage.tsx
 msgid "测试会私聊你一张卡片"
@@ -8668,10 +8671,6 @@ msgstr "Message channels"
 msgid "深色"
 msgstr "dark"
 
-#: src/shell/Shell.tsx
-msgid "深色模式"
-msgstr "Dark mode"
-
 #: src/pages/SettingsPage.tsx
 msgid "添加"
 msgstr "Add"
@@ -8728,8 +8727,6 @@ msgid "清除清单"
 msgstr "Clear list"
 
 #: src/components/shell/pages.ts
-#: src/pages/ChannelsPage.tsx
-#: src/shell/Shell.tsx
 msgid "渠道"
 msgstr "Channels"
 
@@ -9140,7 +9137,6 @@ msgstr "Knowledge content"
 
 #: src/components/shell/pages.ts
 #: src/pages/KnowledgePage.tsx
-#: src/shell/Shell.tsx
 msgid "知识库"
 msgstr "Knowledge base"
 
@@ -9407,6 +9403,10 @@ msgstr "{0} for you"
 msgid "等你 {0} 件"
 msgstr "{0} waiting for you"
 
+#: src/components/shell/Phone.tsx
+msgid "等你 {owner} 件"
+msgstr "{owner} waiting for you"
+
 #: src/components/shell/Tree.tsx
 msgid "等你 {waits}"
 msgstr "{waits} for you"
@@ -9663,6 +9663,10 @@ msgstr "What is said in the terminal is not shown here. To come back, quit the p
 msgid "绑定飞书本人私聊"
 msgstr "Bind your Feishu direct message"
 
+#: src/shell/CommandPalette.tsx
+msgid "结果"
+msgstr "Results"
+
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "结果不明"
 msgstr "Outcome unknown"
@@ -9901,7 +9905,6 @@ msgid "自动关联有明确依据的仓库，歧义项待确认"
 msgstr "Link repositories with clear evidence automatically; ambiguous ones wait for confirmation"
 
 #: src/components/shell/pages.ts
-#: src/shell/Shell.tsx
 msgid "自动化"
 msgstr "Automations"
 
@@ -10120,9 +10123,7 @@ msgstr "Device"
 
 #: src/components/shell/pages.ts
 #: src/pages/NodeDetailPage.tsx
-#: src/pages/NodesPage.tsx
 #: src/pages/ProfileEditor.tsx
-#: src/shell/Shell.tsx
 msgctxt "导航"
 msgid "设备"
 msgstr "Devices"
@@ -10221,8 +10222,6 @@ msgid "设备都断开了，正在等它们回来"
 msgstr "All devices are disconnected, waiting for them to come back"
 
 #: src/components/shell/pages.ts
-#: src/pages/SettingsPage.tsx
-#: src/shell/Shell.tsx
 msgid "设置"
 msgstr "Settings"
 
@@ -10463,6 +10462,7 @@ msgid "调整目标"
 msgstr "Change goal"
 
 #: src/components/shell/Nav.tsx
+#: src/components/shell/Phone.tsx
 msgid "调整菜单"
 msgstr "Arrange the menu"
 
@@ -11147,8 +11147,8 @@ msgid "连不上 Alex，下面是 {at} 的内容，正在重连"
 msgstr "Alex is out of reach. Below is what was here at {at}. Reconnecting"
 
 #: src/components/shell/useLayout.ts
-msgid "连不上 Alex，刚才摆的没有存下来"
-msgstr "Alex could not be reached, so that change was not saved"
+msgid "连不上 Alex，刚才摆的没有存下来，先放回原样"
+msgstr "Alex cannot be reached. What you just arranged was not saved and is back as it was"
 
 #: src/shell/RemoteAccess.tsx
 msgid "连不上 Alex，正在重连"
@@ -11581,6 +11581,8 @@ msgid "需要我时发私聊"
 msgstr "Message me when I’m needed"
 
 #: src/components/shell/Nav.tsx
+#: src/components/shell/Phone.tsx
+#: src/shell/CommandPalette.tsx
 msgid "页面"
 msgstr "Pages"
 
@@ -11591,8 +11593,6 @@ msgstr "The page was reloaded before the upload finished. Please add it again"
 #: src/components/home/HomeComposer.tsx
 #: src/components/shell/pages.ts
 #: src/pages/AutomationsPage.tsx
-#: src/pages/ProjectsPage.tsx
-#: src/shell/Shell.tsx
 msgid "项目"
 msgstr "Projects"
 

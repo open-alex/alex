@@ -1,9 +1,10 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Monitor, Plus, RefreshCw, ServerOff, Trash2, X } from "lucide-react";
+import { ChevronRight, Plus, RefreshCw, ServerOff, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
+import { PageHead } from "@/components/shell/PageHead";
 import { isUnread, Unread } from "@/components/Unread";
 import { api, type NodeInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
@@ -68,22 +69,17 @@ export function NodesPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <Monitor className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
-          <h1 className="m-0 truncate text-[13.5px] font-semibold">{t({ message: "设备", context: "导航" })}</h1>
-          <Badge size="sm" tone={onlineCount > 0 ? "success" : "neutral"} dot>
-            {nodesQ.data ? t`${onlineCount}/${nodes.length} 在线` : "—"}</Badge>
-        </div>
-        <Button
+      <PageHead path="/nodes" note={<Badge size="sm" tone={onlineCount > 0 ? "success" : "neutral"} dot>
+            {nodesQ.data ? t`${onlineCount}/${nodes.length} 在线` : "—"}</Badge>}>
+<Button
           variant="primary"
           size="sm"
           icon={<Plus className="size-3.5" strokeWidth={1.75} />}
           onClick={() => setPairOpen(true)}
         >{t`配对设备`}</Button>
-      </header>
+      </PageHead>
 
-      <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
+      <div className="page-body">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
           {!isUnread(nodesQ) && <TopologyStage
             nodes={nodes}

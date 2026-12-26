@@ -1,8 +1,9 @@
 import { t } from "@lingui/core/macro";
 import { useWorkStatus } from "@/lib/workStatus";
+import { PageHead } from "@/components/shell/PageHead";
 import { WaitHistory } from "@/components/WaitContext";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Clock, Pencil, Play, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, Pencil, Play, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Link } from "wouter";
 import { api, type TriggerInfo } from "@/api/client";
@@ -135,41 +136,34 @@ export function AutomationsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <Clock className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
-          <h1 className="m-0 truncate text-[13.5px] font-semibold">{t`自动化与渠道`}</h1>
-          <Badge size="sm" className="hidden shrink-0 sm:inline-flex">{t`${triggers.length} 个定时任务`}</Badge>
+      <PageHead path="/automations" name={t`自动化与渠道`} note={<Badge size="sm" className="hidden shrink-0 sm:inline-flex">{t`${triggers.length} 个定时任务`}</Badge>}>
+        <div className="hidden sm:block">
+          <SegmentedControl
+            size="sm"
+            kind="tabs"
+            variant="tray"
+            value={tab}
+            onChange={(v) => setTab(v as "triggers" | "feishu")}
+            options={[
+              { value: "triggers", label: t`定时任务` },
+              { value: "feishu", label: t`飞书` },
+            ]}
+          />
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="hidden sm:block">
-            <SegmentedControl
-              size="sm"
-              kind="tabs"
-              variant="tray"
-              value={tab}
-              onChange={(v) => setTab(v as "triggers" | "feishu")}
-              options={[
-                { value: "triggers", label: t`定时任务` },
-                { value: "feishu", label: t`飞书` },
-              ]}
-            />
-          </div>
-          {tab === "triggers" && triggers.length > 0 && (
-            <Button
-              variant="primary"
-              size="sm"
-              icon={<Plus className="size-3.5" strokeWidth={1.75} />}
-              onClick={() => setDrawer({})}
-            >
-              <span className="hidden sm:inline">{t`新建定时任务`}</span>
-              <span className="sm:hidden">{t`新建`}</span>
-            </Button>
-          )}
-        </div>
-      </header>
+        {tab === "triggers" && triggers.length > 0 && (
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<Plus className="size-3.5" strokeWidth={1.75} />}
+            onClick={() => setDrawer({})}
+          >
+            <span className="hidden sm:inline">{t`新建定时任务`}</span>
+            <span className="sm:hidden">{t`新建`}</span>
+          </Button>
+        )}
+      </PageHead>
 
-      <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
+      <div className="page-body">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
           {/* Mobile tab switcher */}
           <div className="sm:hidden">

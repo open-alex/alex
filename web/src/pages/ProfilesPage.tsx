@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Bot, ChevronRight, Plus } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { profilesApi, type ProfileInfo, type ProfileItem } from "@/api/profiles";
+import { PageHead } from "@/components/shell/PageHead";
 import { Badge, type BadgeTone } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { EmptyState } from "@/components/affect/empty-state-clean";
@@ -53,14 +54,8 @@ export function ProfilesPage() {
   const add = <Button variant="primary" size="sm" icon={<Plus className="size-3.5" strokeWidth={1.75} />} onClick={() => navigate("/profiles/new")}>{t`新建`}</Button>;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <Bot className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
-          <h1 className="m-0 truncate text-[13.5px] font-semibold">{t({ message: "Profile", context: "导航" })}</h1>
-        </div>
-        {add}
-      </header>
-      <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
+      <PageHead path="/profiles">{add}</PageHead>
+      <div className="page-body">
         <div className="mx-auto flex max-w-[960px] flex-col gap-4">
           <InGroups />
           {error ? (

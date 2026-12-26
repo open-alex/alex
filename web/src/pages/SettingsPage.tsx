@@ -40,6 +40,7 @@ import { InstructionCard } from "./InstructionCard";
 import { useEffect, useState } from "react";
 import { Link, useSearch, useLocation } from "wouter";
 import { api, type PersonalSettings } from "@/api/client";
+import { PageHead } from "@/components/shell/PageHead";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
@@ -334,6 +335,8 @@ const links = [
   { label: t`用量与预算`, href: "/telemetry", icon: ArrowUpRight },
 ];
 
+/** 收在设置里、自己有地址的几页。 */
+const inside = PAGES.filter((p) => p.under === "/settings");
 const sections = [
   ["profile", t`个人档案`, UserRound],
   ["scope", t`使用范围`, ShieldCheck],
@@ -363,21 +366,23 @@ export function SettingsPage() {
   return (
     <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
       <div className="workspace settings-view" key="settings">
-        <div className="ws-title">
-          <h1>{t`设置`}</h1>
+        <PageHead path="/settings">
           <select
             className="ws-input md:hidden"
             aria-label={t`设置分类`}
             value={current}
-            onChange={(e) => go(url(e.target.value))}
+            onChange={(e) => go(e.target.value.startsWith("/") ? e.target.value : url(e.target.value))}
           >
             {sections.map(([id, title]) => (
               <option key={id} value={id}>
                 {title}
               </option>
             ))}
+            <optgroup label={t`接入与用量`}>
+              {inside.map(({ path, name }) => <option key={path} value={path}>{name}</option>)}
+            </optgroup>
           </select>
-        </div>
+        </PageHead>
         <div className="settings-layout">
           <nav aria-label={t`设置分类`} className="hidden md:block">
             <span className="settings-caption">{t`个人`}</span>
@@ -399,7 +404,7 @@ export function SettingsPage() {
               </div>
             ))}
             <span className="settings-caption">{t`接入与用量`}</span>
-            {PAGES.filter((p) => p.under === "/settings").map(({ path, name, icon }) => (
+            {inside.map(({ path, name, icon }) => (
               <Link key={path} href={path}><Icon name={icon} className="alex-line-icon" />{name}</Link>
             ))}
           </nav>

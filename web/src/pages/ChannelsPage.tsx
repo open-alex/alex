@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
-  Link2,
   Plus,
   RefreshCw,
   Send,
@@ -16,6 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { PrivateNoticesSwitch } from "./PrivateNoticesSwitch";
+import { PageHead } from "@/components/shell/PageHead";
 import { isUnread, Unread } from "@/components/Unread";
 import {
   api,
@@ -349,38 +349,30 @@ export function ChannelsPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-5 max-md:px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Link2 className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
-          <h1 className="m-0 truncate text-[14px] font-semibold">{t`渠道`}</h1>
-          <Badge size="sm" tone={topBadge.tone} dot>
-            {topBadge.label}
-          </Badge>
-        </div>
+      <PageHead path="/channels" note={<Badge size="sm" tone={topBadge.tone} dot>
+          {topBadge.label}
+        </Badge>}>
+        {configured ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<Plus className="size-3.5" strokeWidth={1.75} />}
+            onClick={() => setViewMode("qr-form")}
+          >
+            <span className="hidden sm:inline">{t`重新扫码接入`}</span>
+            <span className="sm:hidden">{t`重绑`}</span>
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<Plus className="size-3.5" strokeWidth={1.75} />}
+            onClick={() => setViewMode("qr-form")}
+          >{t`接入飞书 / Lark`}</Button>
+        )}
+      </PageHead>
 
-        <div className="flex shrink-0 items-center gap-2">
-          {configured ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<Plus className="size-3.5" strokeWidth={1.75} />}
-              onClick={() => setViewMode("qr-form")}
-            >
-              <span className="hidden sm:inline">{t`重新扫码接入`}</span>
-              <span className="sm:hidden">{t`重绑`}</span>
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<Plus className="size-3.5" strokeWidth={1.75} />}
-              onClick={() => setViewMode("qr-form")}
-            >{t`接入飞书 / Lark`}</Button>
-          )}
-        </div>
-      </header>
-
-      <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4 max-md:pb-20">
+      <div className="page-body">
         <div className="mx-auto flex max-w-[960px] flex-col gap-5">
           {notice && (
             <div

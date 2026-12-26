@@ -1,8 +1,9 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Download } from "lucide-react";
+import { Download } from "lucide-react";
 import { useState } from "react";
 import { api, type TelemetryUsageReport } from "@/api/client";
+import { PageHead } from "@/components/shell/PageHead";
 import { Button } from "@/components/affect/button-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
@@ -103,35 +104,29 @@ export function TelemetryPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <BarChart3 className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
-          <h1 className="m-0 truncate text-[13.5px] font-semibold">{t`可观测与用量`}</h1>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="hidden sm:block">
-            <SegmentedControl
-              size="sm"
-              variant="tray"
-              value={range}
-              onChange={(v) => setRange(v as UsageRange)}
-              options={RANGE_OPTIONS}
-            />
-          </div>
-          <Button
-            variant="secondary"
+      <PageHead path="/telemetry" name={t`可观测与用量`}>
+        <div className="hidden sm:block">
+          <SegmentedControl
             size="sm"
-            disabled={!report}
-            icon={<Download className="size-3.5" strokeWidth={1.75} />}
-            onClick={() => report && exportUsageCSV(report)}
-          >
-            <span className="hidden sm:inline">{t`导出 CSV`}</span>
-            <span className="sm:hidden">CSV</span>
-          </Button>
+            variant="tray"
+            value={range}
+            onChange={(v) => setRange(v as UsageRange)}
+            options={RANGE_OPTIONS}
+          />
         </div>
-      </header>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={!report}
+          icon={<Download className="size-3.5" strokeWidth={1.75} />}
+          onClick={() => report && exportUsageCSV(report)}
+        >
+          <span className="hidden sm:inline">{t`导出 CSV`}</span>
+          <span className="sm:hidden">CSV</span>
+        </Button>
+      </PageHead>
 
-      <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
+      <div className="page-body">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-4">
           <div className="sm:hidden">
             <SegmentedControl
