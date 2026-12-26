@@ -115,7 +115,7 @@ func unmoved(ctx context.Context, q protocol.ProjectJob) error {
 // credentials are called other things, and nothing gets a refused file committed.
 var (
 	credentialFile = regexp.MustCompile(`^(\.env.*|.*\.(env|pem|key|p12|pfx|ppk|kdbx)|credentials(\.json|\.csv)?|client_secret.*\.json|id_(rsa|dsa|ecdsa|ed25519))$`)
-	sampleEnv      = regexp.MustCompile(`^(.*[._-])?(example|sample|template)\.env$`)
+	sampleEnv      = regexp.MustCompile(`^((.*[._-])?(example|sample|template)\.env|\.env(\..+)?\.(example|sample|template))$`)
 )
 
 // Private tells by its name whether a file may hold a credential or is an executor's

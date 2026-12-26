@@ -773,6 +773,25 @@ func TestTheExecutorKnowsHowToShowHimAPicture(t *testing.T) {
 	}
 }
 
+// So does a turn that was asked for on the page, once he says something in between in Feishu.
+func TestTheExecutorKnowsItFromWordsInBetweenToo(t *testing.T) {
+	h, mac, _, _ := ownerPhone(t)
+	first := chat(t, h, "整理手册", nil)
+	cmd := mac.dispatched(1)
+	mac.works(cmd, "cli-1")
+	waitForCondition(t, 3*time.Second, func() bool {
+		s, _ := h.store.GetSession(t.Context(), cmd.SessionID)
+		return s.Status == domain.SessionRunning
+	}, "the turn to run")
+	if res := tellFeishu(t, h, "om_a", "整理好发我"); res.ThreadID != first.ThreadID || !res.Steered {
+		t.Fatalf("%+v", res)
+	}
+	var told protocol.SteerTurnParams
+	if mac.wait(protocol.MethodSteerTurn, 1, &told); !strings.Contains(told.Prompt, "![名字](路径)") {
+		t.Errorf("%s", told.Prompt)
+	}
+}
+
 // Somebody Feishu does not vouch for gets words, as before.
 func TestNobodyElseGetsPicturesOrFiles(t *testing.T) {
 	d := newPhoneDesk(t, false)

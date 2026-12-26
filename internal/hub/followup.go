@@ -373,7 +373,7 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 			return SendResult{}, err
 		}
 	}
-	if owner.render() != "" || owner.Named != "" || owner.Whose != "" {
+	if owner.render() != "" || owner.Named != "" || owner.Whose != "" || owner.Sends {
 		if extra, _ := h.turnDelta(ctx, sess, true, owner, domain.WorkingStateLedger{}, ""); extra != "" {
 			words += "\n\n" + extra
 		}
