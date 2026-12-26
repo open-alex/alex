@@ -315,6 +315,9 @@ type ControlChange struct {
 	Now        time.Time
 }
 
+// ResultSender marks what came of a change once it was checked.
+const ResultSender = "hub-result"
+
 // Listeners are the conversations that hear of a change.
 func (op ControlChange) Listeners() []domain.ThreadID {
 	all := []domain.ThreadID{}
@@ -476,9 +479,13 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 			}
 		}
 	}
-	for _, tid := range op.Listeners() {
+	for i, tid := range op.Listeners() {
+		id := domain.NewID("msg")
 		if _, err = tx.ExecContext(ctx, `INSERT INTO messages(id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,created_at)
-		 SELECT ?,chat_id,id,'','system','hub-result','internal',?,? FROM threads WHERE id=?`, domain.NewID("msg"), op.Tell, now, tid); err != nil {
+		 SELECT ?,chat_id,id,'','system',?,'internal',?,? FROM threads WHERE id=?`, id, ResultSender, op.Tell, now, tid); err == nil && i > 0 {
+			_, err = tx.ExecContext(ctx, `INSERT INTO system_state(key,value) VALUES(?,'1')`, repeatedKey+id)
+		}
+		if err != nil {
 			return c, err
 		}
 	}

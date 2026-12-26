@@ -997,6 +997,11 @@ func TestEveryConversationHearsTheResult(t *testing.T) {
 			t.Fatalf("%s 里说了 %q", id, told)
 		}
 	}
+	// On the page where he reads everything it stands once.
+	results := slices.DeleteFunc(timelineOf(t, s.h, "").Rows, func(r *timelineRow) bool { return r.Kind != "result" })
+	if len(results) != 1 || !strings.Contains(results[0].Text, "检查通过，已提交") || wholeOf(t, s.h, results[0].ID).Text == "" {
+		t.Fatalf("%d of them: %+v", len(results), results)
+	}
 }
 
 // Stop stops a check too, and what was found meanwhile does not count.

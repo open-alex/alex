@@ -66,7 +66,7 @@ type saidFrom struct {
 // itself after that: the latest.
 type timelineRow struct {
 	ID          string                     `json:"id"`
-	Kind        string                     `json:"kind"` // said, answer, failed, receipt or news
+	Kind        string                     `json:"kind"` // said, answer, failed, receipt, result or news
 	At          time.Time                  `json:"at"`
 	Text        string                     `json:"text"`
 	More        bool                       `json:"more,omitempty"`
@@ -210,7 +210,7 @@ func partsOf(talk *store.Talk) (parts []*talkPart, aside []store.TalkLine) {
 					p.said = append(p.said, l)
 				}
 			}
-		case l.By == receiptSender || l.By == store.NewsSender:
+		case l.By == receiptSender || l.By == store.ResultSender || l.By == store.NewsSender:
 			if !l.Gone {
 				aside = append(aside, l)
 			}
@@ -321,7 +321,10 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 		}
 		for _, l := range aside {
 			kind := "receipt"
-			if l.By == store.NewsSender {
+			switch l.By {
+			case store.ResultSender:
+				kind = "result"
+			case store.NewsSender:
 				kind = "news"
 			}
 			b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: kind, At: l.At, line: l}, talk)

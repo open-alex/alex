@@ -54,7 +54,7 @@ func reads(rows []*timelineRow) string {
 			}
 			text = who + text + " ← " + strings.Join(to, "、")
 		default:
-			text = map[string]string{"receipt": "回执", "news": "提醒"}[r.Kind] + "：" + text
+			text = map[string]string{"receipt": "回执", "news": "提醒", "result": "结果"}[r.Kind] + "：" + text
 		}
 		out = append(out, text)
 	}
