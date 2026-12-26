@@ -184,6 +184,33 @@ func TestExplicitProfileBindingAndRevocation(t *testing.T) {
 	}
 }
 
+// What the owner had remembered comes along before they ever filled in a profile. One
+// who has a profile and keeps it from the page keeps the memories from it as well.
+func TestMemoriesComeAlongWithoutAProfile(t *testing.T) {
+	h, _, cmds, send := verifiedDMFixture(t)
+	if w := webCall(t, h, "POST", "/api/v1/settings/memories", map[string]string{"title": "蓝鸟交付", "content": "蓝鸟交付时间由林舟决定"}, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	onPage := func() string {
+		t.Helper()
+		if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "蓝鸟交付时间找谁定", "node": "TestNode", "harness": "codex", "new_thread": true}, nil); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+		return nextDispatch(t, cmds).LedgerBlock
+	}
+	for where, told := range map[string]string{"飞书": send("qa_new", "蓝鸟交付时间").LedgerBlock, "网页": onPage()} {
+		if !strings.Contains(told, "由林舟决定") || !strings.Contains(told, "本人尚未设置个人档案") || strings.Contains(told, "按最新档案称呼") {
+			t.Errorf("%s: %q", where, told)
+		}
+	}
+	if w := webCall(t, h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "本人甲", "web_enabled": false}, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if told := onPage(); strings.Contains(told, "林舟") || !strings.Contains(told, "没有共用档案") {
+		t.Errorf("kept from the page: %q", told)
+	}
+}
+
 func TestForgottenKnowledgeStartsCleanSession(t *testing.T) {
 	h, binding, _, send := verifiedDMFixture(t)
 	putTestProfile(t, h.cfg.HomeDir, binding, "称呼：小林")
