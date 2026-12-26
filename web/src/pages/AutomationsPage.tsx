@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useWorkStatus } from "@/lib/workStatus";
 import { PageHead } from "@/components/shell/PageHead";
+import { isUnread, Unread } from "@/components/Unread";
 import { WaitHistory } from "@/components/WaitContext";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Pencil, Play, Plus, Trash2, X } from "lucide-react";
@@ -136,7 +137,7 @@ export function AutomationsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHead path="/automations" name={t`自动化与渠道`} note={<Badge size="sm" className="hidden shrink-0 sm:inline-flex">{t`${triggers.length} 个定时任务`}</Badge>}>
+      <PageHead path="/automations" name={t`自动化与渠道`} note={triggersQ.data && <Badge size="sm" className="hidden shrink-0 sm:inline-flex">{t`${triggers.length} 个定时任务`}</Badge>}>
         <div className="hidden sm:block">
           <SegmentedControl
             size="sm"
@@ -175,7 +176,7 @@ export function AutomationsPage() {
               value={tab}
               onChange={(v) => setTab(v as "triggers" | "feishu")}
               options={[
-                { value: "triggers", label: t`定时任务`, count: triggers.length },
+                { value: "triggers", label: t`定时任务`, count: triggersQ.data && triggers.length },
                 { value: "feishu", label: t`飞书` },
               ]}
             />
@@ -206,11 +207,13 @@ export function AutomationsPage() {
                 <CardHeader
                   title={t`定时任务`}
                   description={t`到点提醒你，或者自己去做。在对话里说一声就能定，也能取消。`}
-                  action={<Badge size="sm">{triggers.length}</Badge>}
+                  action={triggersQ.data && <Badge size="sm">{triggers.length}</Badge>}
                 />
                 <CardContent>
                   {triggersQ.isLoading ? (
                     <div className="flex items-center gap-2 py-4 text-[var(--ink-3)]"><Spinner size={14} />{" "}{t`正在加载…`}</div>
+                  ) : isUnread(triggersQ) ? (
+                    <Unread of={triggersQ} />
                   ) : triggers.length === 0 ? (
                     <EmptyState
                       bare
@@ -371,7 +374,7 @@ export function AutomationsPage() {
                       tone={feishuRunning ? "success" : feishuStQ.data?.last_error ? "danger" : "neutral"}
                       dot
                     >
-                      {feishuRunning ? t`运行中` : feishuStQ.data?.last_error ? t`异常` : feishuStQ.data?.configured ? t`已停止` : t`未接入`}
+                      {feishuRunning ? t`运行中` : feishuStQ.data?.last_error ? t`异常` : feishuStQ.data?.configured ? t`已停止` : feishuStQ.data ? t`未接入` : isUnread(feishuStQ) ? t`没读到` : t`加载中…`}
                     </Badge>
                   }
                 />

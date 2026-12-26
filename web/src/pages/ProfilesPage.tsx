@@ -9,7 +9,7 @@ import { PageHead } from "@/components/shell/PageHead";
 import { Badge, type BadgeTone } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { EmptyState } from "@/components/affect/empty-state-clean";
-import { Spinner } from "@/components/affect/spinner-clean";
+import { Reading } from "@/components/Unread";
 import { formatRelativeTime } from "@/components/models/modelUtils";
 import { CannotAnswer, useGroups } from "./Groups";
 
@@ -50,7 +50,7 @@ export function InGroups() {
 
 export function ProfilesPage() {
   const [, navigate] = useLocation();
-  const { data: list, isLoading, error } = useProfiles();
+  const read = useProfiles(), { data: list } = read;
   const add = <Button variant="primary" size="sm" icon={<Plus className="size-3.5" strokeWidth={1.75} />} onClick={() => navigate("/profiles/new")}>{t`新建`}</Button>;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -58,11 +58,7 @@ export function ProfilesPage() {
       <div className="page-body">
         <div className="mx-auto flex max-w-[960px] flex-col gap-4">
           <InGroups />
-          {error ? (
-            <p role="alert" className="m-0 text-[12.5px] text-[var(--danger-fg)]">{error.message}</p>
-          ) : isLoading || !list ? (
-            <div className="flex items-center gap-2 py-4 text-[12.5px] text-[var(--ink-3)]"><Spinner size={14} />{t`正在读取…`}</div>
-          ) : list.length === 0 ? (
+          {!list ? <Reading of={read} /> : list.length === 0 ? (
             <EmptyState
               title={t`还没有 profile`}
               text={t`一份 profile 写清一个机器人解决什么、怎么说话、能用哪些工具和资料。想建几个建几个。`}
