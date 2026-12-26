@@ -333,9 +333,6 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		if n := len(revs); n > 0 {
 			rev = revs[n-1]
 		}
-		if rev.AuthorID == alexAuthor && rev.Goal != claimed.Instruction && revs[0].Goal == claimed.Instruction { // it is only there for this, and he has added something since
-			prompt += "\n他后来又改过说法，现在要做的是「" + plainLabel(rev.Goal, 1000) + "」，以这个为准。"
-		}
 		if wait.AnswerOnly && rev.RevisionNo == claimed.ControlRevision {
 			// The native permission also prevents this turn from opening
 			// a project delivery job, even on the default hosted repo.

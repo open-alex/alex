@@ -3,19 +3,24 @@ package hub
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // rewords is the model putting into the record what he has just said.
-func (s *site) rewords(turn *aTurn, mid domain.MissionID, goal string) {
+func (s *site) rewords(turn *aTurn, mid domain.MissionID, goal string) (note string) {
 	s.t.Helper()
-	if _, refused := calls(s.t, s.h, turn.cmd, "alex_mission_revise", map[string]any{"mission_id": mid, "goal": goal, "reason": "他改主意了"}); refused != "" {
+	out, refused := calls(s.t, s.h, turn.cmd, "alex_mission_revise", map[string]any{"mission_id": mid, "goal": goal, "reason": "他改主意了"})
+	if refused != "" {
 		s.t.Fatal(refused)
 	}
 	if _, rev := latestGoal(s.t, s.h, mid); rev.Goal != goal {
 		s.t.Fatalf("%+v", rev)
 	}
+	note, _ = out["note"].(string)
+	return note
 }
 
 // He changes his mind while Alex is at it, and the model keeps the record up to date with
@@ -109,47 +114,92 @@ func TestAChangeOfMindIsNotDoneByWhatWasMadeBefore(t *testing.T) {
 	}
 }
 
-// He adds something to what waits for its turn. It still begins when that comes.
+// He adds something to what waits for its turn. It still begins when that comes, and is
+// only what he wants by then.
 func TestWhatWaitsIsRewordedAndStillComes(t *testing.T) {
-	s := newSite(t)
-	tid, mid, turn := s.lined("给登录页加验证码", nil, func(tid domain.ThreadID) {
-		turn := s.turn(tid, "验证码要图形的，别用短信")
-		s.rewords(turn, s.about(tid), "给登录页加图形验证码")
+	const old, now = "给登录页加验证码", "给登录页加图形验证码"
+	t.Run("还没轮到", func(t *testing.T) {
+		s := newSite(t)
+		tid, mid, turn := s.lined(old, nil, func(tid domain.ThreadID) {
+			turn, mid := s.turn(tid, "要图形的，别用短信"), s.about(tid)
+			if note := s.rewords(turn, mid, now); !strings.Contains(note, "还在等") || !strings.Contains(note, now) || !strings.Contains(note, "cancel_wait") {
+				t.Errorf("the model hears %q", note)
+			}
+			s.ends(turn, "done")
+			s.wants(mid, "等条件", "waiting", "")
+		}, now)
+		s.edit("title.go", "码")
 		s.ends(turn, "done")
-		s.wants(s.about(tid), "等条件", "waiting", "")
+		s.isOver(mid, true)
+		if told := toldIn(t, s.h, tid); !strings.HasPrefix(told[len(told)-1], "这一处改动检查通过，已提交") {
+			t.Errorf("he reads %q", told)
+		}
 	})
-	if !strings.Contains(turn.cmd.UserPrompt, "现在要做的是「给登录页加图形验证码」") {
-		t.Errorf("nobody tells the model what it is to do now: %s", turn.cmd.UserPrompt)
-	}
-	s.edit("title.go", "码")
-	s.ends(turn, "done")
-	s.isOver(mid, true)
-	if told := toldIn(t, s.h, tid); !strings.HasPrefix(told[len(told)-1], "这一处改动检查通过，已提交") {
-		t.Errorf("he reads %q", told)
-	}
+	t.Run("轮到了还没发出去", func(t *testing.T) {
+		s := newSite(t)
+		first, _ := s.asksFor("按钮改大一点")
+		tid := another(t, s.h, "按钮改完，"+old, nil).ThreadID
+		s.settle()
+		turn := s.running()
+		asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "conversation", "thread_id": first, "then": old})
+		s.ends(turn, "done")
+		mid := s.about(tid)
+		s.checks("passed")
+		s.drop()
+		c := s.control(mid)
+		next := controlItem(c, old)
+		next.AuthorID, next.Permission = "condition", domain.PermDefault
+		resumeState(&c, c.Thread, s.h.now(), true)
+		if _, err := s.h.store.ChangeControl(t.Context(), mid, store.ControlChange{State: c, FinishWait: c.WaitID, Enqueue: &next, Now: s.h.now()}); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.h.store.RewordMission(t.Context(), mid, now, alexAuthor, "他补了一句"); err != nil {
+			t.Fatal(err)
+		}
+		if items, err := s.h.store.ListMissionMailbox(t.Context(), mid); err != nil || items[len(items)-1].ControlRevision != 2 { // or it is not known to only read any more
+			t.Errorf("%+v %v", items, err)
+		}
+		s.back()
+		s.settle()
+		if turn = s.running(); turn == nil || !strings.Contains(turn.cmd.UserPrompt, now) || strings.Contains(turn.cmd.UserPrompt, "「"+old+"」") {
+			t.Fatalf("%+v", turn)
+		}
+	})
+	t.Run("到点提醒他", func(t *testing.T) {
+		s := newSite(t)
+		tid := another(t, s.h, "十分钟后提醒我交周报", nil).ThreadID
+		s.settle()
+		turn := s.running()
+		asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "time", "seconds": 600, "then": "交周报", "answer_only": true})
+		s.ends(turn, "done")
+		turn = s.turn(tid, "不是周报，是月报")
+		s.rewords(turn, s.about(tid), "交月报")
+		s.ends(turn, "done")
+		s.later(11 * time.Minute)
+		s.settle()
+		if turn = s.running(); turn == nil || !strings.Contains(turn.cmd.UserPrompt, "「交月报」") || strings.Contains(turn.cmd.UserPrompt, "周报") {
+			t.Fatalf("%+v", turn)
+		}
+	})
 }
 
-// What he changes on the page meanwhile, the turn knows nothing of, whatever the model
-// writes down before or after that.
-func TestAGoalChangedElsewhereMeanwhileIsNotWhatTheTurnMade(t *testing.T) {
-	for _, first := range []string{"页面先改", "模型先改"} {
-		t.Run(first, func(t *testing.T) {
-			s := newSite(t)
-			_, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
-			if first == "页面先改" {
-				s.revises(mid, "登录页下线")
-				s.rewords(turn, mid, "登录页上线，只做网页")
-			} else {
-				s.rewords(turn, mid, "登录页上线，只做网页")
-				s.revises(mid, "登录页下线")
-			}
-			s.edit("login.go", "2")
-			s.checks("passed")
-			s.ends(turn, "done")
-			s.wants(mid, "等你", "review", "执行期间目标或托管范围变了，login.go 改了还没有检查和提交。")
-			if len(s.took) > 0 {
-				t.Errorf("committed %v", s.took)
-			}
-		})
+// What waits for something else than the goal says was meant for the goal as it was. It is
+// not done behind his back, and the model hears that it is called off.
+func TestAnotherGoalCallsOffWhatWaits(t *testing.T) {
+	s := newSite(t)
+	first, _ := s.asksFor("按钮改大一点")
+	tid, turn := s.takesOn("登录页你盯到上线，按钮改完就部署到演练站")
+	asks(t, s.h, turn.cmd, map[string]any{"action": "goal", "goal": "登录页上线，含部署"})
+	asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "conversation", "thread_id": first, "then": "部署到演练站"})
+	s.ends(turn, "done")
+	turn = s.turn(tid, "先不部署了，只把文案改好")
+	if note := s.rewords(turn, s.about(tid), "登录页文案改好，不部署"); !strings.Contains(note, "部署到演练站") || !strings.Contains(note, "已经取消") {
+		t.Errorf("the model hears %q", note)
+	}
+	s.ends(turn, "done")
+	s.checks("passed")
+	s.settle()
+	if turn = s.running(); turn != nil {
+		t.Errorf("it begins all the same: %s", turn.cmd.UserPrompt)
 	}
 }

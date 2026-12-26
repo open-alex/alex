@@ -24,18 +24,18 @@ func mayRevise(h *Hub, r *http.Request, mid domain.MissionID) bool {
 }
 
 // reword has the model of a running turn write down a goal anew, as when he changes his
-// mind while it is at it. What that turn makes is for the goal as it then stands, what he
-// has put off still comes, and what Alex opened itself for one change is no more than that
-// by its new words.
-func reword(ctx context.Context, g *MCPGateway, sess domain.Session, th domain.Thread, mid domain.MissionID, goal, reason string) (m domain.Mission, rev domain.MissionRevision, err error) {
+// mind while it is at it. What that turn makes is for the goal as it then stands, and what
+// Alex opened itself for one change is no more than that by its new words. note is what the
+// model has to know of what was put off.
+func reword(ctx context.Context, g *MCPGateway, sess domain.Session, th domain.Thread, mid domain.MissionID, goal, reason string) (m domain.Mission, rev domain.MissionRevision, note string, err error) {
 	c := ownerCall{h: g.hub, sess: sess, th: th}
 	ours, small := false, g.hub != nil && endsByItself(ctx, g.hub, mid)
 	if was, _, err := g.store.GetMission(ctx, mid); small && err == nil && (was.Status == domain.MissionCompleted || was.Status == domain.MissionArchived) {
-		return m, rev, say.Errorf("这件事已经做完收好了。这一轮的改动会另外记，目标不用改，也不用跟本人提；只有他明说要改这条记录时，才请他先重新打开事项")
+		return m, rev, "", say.Errorf("这件事已经做完收好了。这一轮的改动会另外记，目标不用改，也不用跟本人提；只有他明说要改这条记录时，才请他先重新打开事项")
 	}
 	if g.hub != nil {
 		if c.turn, err = g.store.SpokenTurn(ctx, sess.ID); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return m, rev, err
+			return m, rev, "", err
 		}
 		ours = mid == th.MissionID && c.turn.Scope != "" && c.stampIsCurrent(ctx)
 	}
@@ -43,12 +43,36 @@ func reword(ctx context.Context, g *MCPGateway, sess domain.Session, th domain.T
 	if by == theOwner && small {
 		by = alexAuthor
 	}
-	if m, rev, err = g.store.RewordMission(ctx, mid, goal, by, reason); err != nil || !ours {
-		return m, rev, err
+	before := stillToCome(ctx, g.hub, mid)
+	if m, rev, err = g.store.RewordMission(ctx, mid, goal, by, reason); err != nil {
+		return m, rev, "", err
+	}
+	if after := stillToCome(ctx, g.hub, mid); after.id != "" {
+		note = "还在等：" + after.name + "。到时做「" + inFull(after.Instruction) + "」。他不要做了，就用 " + ownerRequestTool + " 的 cancel_wait 取消。"
+	} else if before.id != "" {
+		note = "原来在等：" + before.name + "，到时做「" + inFull(before.Instruction) + "」。目标改了，这个等待已经取消。他还要的话，用 " + ownerRequestTool + " 的 wait 按新的说法重新登记；不要了，就跟他说一声已经取消。"
+	}
+	if !ours {
+		return m, rev, note, nil
 	}
 	stamp, err := c.stamp(ctx, mid)
 	if err == nil {
 		err = g.store.StampTurn(ctx, c.turn, stamp)
 	}
-	return m, rev, err
+	return m, rev, note, err
+}
+
+// stillToCome is what a goal waits for, or nothing.
+func stillToCome(ctx context.Context, h *Hub, mid domain.MissionID) (q waitRequest) {
+	if h == nil {
+		return q
+	}
+	c, err := h.store.Control(ctx, mid)
+	if err != nil {
+		return q
+	}
+	if id, err := toCome(ctx, h, mid, c); err == nil && id != "" {
+		q, _ = waitSpec(ctx, h, id)
+	}
+	return q
 }

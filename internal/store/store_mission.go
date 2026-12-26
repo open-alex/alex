@@ -132,8 +132,9 @@ func (s *Store) ReviseMission(ctx context.Context, missionID domain.MissionID, g
 	return s.revise(ctx, missionID, goal, constraints, milestones, authorID, reason, dropWait)
 }
 
-// RewordMission has the words of a goal follow what the owner says in a conversation. What
-// he has put off there still comes: he has added something to it, and not called it off.
+// RewordMission has the words of a goal follow what the owner says in a conversation. If
+// that is something he has put off, it still comes, with the new words: he has added
+// something to it, and not called it off.
 func (s *Store) RewordMission(ctx context.Context, missionID domain.MissionID, goal, authorID, reason string) (domain.Mission, domain.MissionRevision, error) {
 	return s.revise(ctx, missionID, goal, nil, nil, authorID, reason, stillWait)
 }
@@ -180,22 +181,24 @@ func keepWait(ctx context.Context, tx *sql.Tx, mid domain.MissionID, revision in
 	return keepDue(ctx, tx, mid, revision)
 }
 
-// stillWait keeps what is put off for another version of the goal, if anything is. What was
-// changed before stays that of the version it was made for.
+// stillWait has what is put off come with its new words, if the goal is nothing but that.
+// What else waits was meant for the goal as it was, and is called off.
 func stillWait(ctx context.Context, tx *sql.Tx, mid domain.MissionID, revision int) error {
-	var waits bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM triggers WHERE mission_id=?1 AND kind='condition' AND enabled=1)
- OR EXISTS(SELECT 1 FROM instructions WHERE mission_id=?1 AND source='mission' AND status='pending' AND json_extract(item,'$.author_id')='condition')`, mid).Scan(&waits); err != nil {
+	const due = ` FROM instructions WHERE mission_id=?1 AND source='mission' AND status='pending' AND json_extract(item,'$.author_id')='condition'`
+	got, err := tx.ExecContext(ctx, `UPDATE triggers SET prompt=(SELECT goal FROM mission_revisions WHERE mission_id=?1 AND revision_no=?2)
+ WHERE mission_id=?1 AND kind='condition' AND prompt=(SELECT goal FROM mission_revisions WHERE mission_id=?1 AND revision_no=?2-1)
+ AND (enabled=1 OR id IN (SELECT json_extract(item,'$.wait_id')`+due+`))`, mid, revision)
+	if err != nil {
 		return err
 	}
-	if !waits {
+	if n, _ := got.RowsAffected(); n == 0 {
 		return dropWait(ctx, tx, mid, revision)
 	}
-	if err := rewriteControl(ctx, tx, mid, func(c MissionControl) string {
-		c.Revision = revision
-		raw, _ := json.Marshal(c)
-		return string(raw)
-	}); err != nil {
+	if err := rewriteControl(ctx, tx, mid, func(c MissionControl) string { return c.of(revision) }); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.instruction',(SELECT goal FROM mission_revisions WHERE mission_id=?1 AND revision_no=?2))
+ WHERE id IN (SELECT id`+due+`)`, mid, revision); err != nil {
 		return err
 	}
 	return keepDue(ctx, tx, mid, revision)

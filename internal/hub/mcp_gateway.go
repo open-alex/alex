@@ -398,11 +398,15 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		if mid == "" {
 			mid = th.MissionID
 		}
-		m, rev, err := reword(ctx, g, sess, th, mid, args.Goal, args.Reason)
+		m, rev, note, err := reword(ctx, g, sess, th, mid, args.Goal, args.Reason)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"mission_id": m.ID, "revision_no": rev.RevisionNo, "revision_id": rev.ID}, nil
+		out := map[string]any{"mission_id": m.ID, "revision_no": rev.RevisionNo, "revision_id": rev.ID}
+		if note != "" {
+			out["note"] = note
+		}
+		return out, nil
 
 	case "alex_task_update":
 		var args struct {
