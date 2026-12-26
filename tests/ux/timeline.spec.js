@@ -374,7 +374,9 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       await expect(page.locator("[data-user-message]")).toContainText("同步账单");
     });
 
-    test("停在那一行以后，上面才冒出一条提示、长出一截，那一行还露全", async ({ page, request, hubHome }) => {
+    for (const [where, tall] of [["", 700], ["，那一行下面没几句、已经在最下面", 1200]])
+    test("停在那一行以后，上面才冒出一条提示、长出一截，那一行还露全" + where, async ({ page, request, hubHome }) => {
+      await page.setViewportSize({ width, height: tall });
       await jobs(request);
       earlier(hubHome, 2 * HOUR + 5 * MINUTE);
       lastLooked(hubHome, 2 * HOUR);
@@ -389,13 +391,17 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       });
       await expect(line).toBeInViewport({ ratio: 1 });
       await expect(notice).toHaveCount(0);
-      const was = await down();
+      const was = await down(), rest = () => pane(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+      if (where) expect(await rest(), "停在最下面").toBeLessThanOrEqual(2);
+      else expect(await rest(), "下面还有").toBeGreaterThan(2);
       go();
       await expect(notice).toBeVisible();
       await expect(page.locator("[data-doing] [data-approval-card]")).toContainText("git push origin main");
       await page.waitForTimeout(300);
       await expect(line, "提示不盖住它").toBeInViewport({ ratio: 1 });
-      expect(Math.abs((await down()) - was), "还在离上沿那么远的地方").toBeLessThanOrEqual(2);
+      // 已经在最下面的，跟着新来的往下走，走到那一行顶在上沿为止。
+      if (where) expect((await rest()) <= 2 || Math.abs((await down()) - 20) <= 2, "跟着最新的，那一行不出去").toBe(true);
+      else expect(Math.abs((await down()) - was), "还在离上沿那么远的地方").toBeLessThanOrEqual(2);
       await capture(page, "pushed");
       // 他自己动了，就由他。
       await pane(page).hover();

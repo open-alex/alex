@@ -164,6 +164,26 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       device.leave();
     });
 
+    test("还没开始的新对话写着能做什么，说了第一句就收走", async ({ page, request, site }) => {
+      const device = await laptop(request, site);
+      await page.goto("/c");
+      const blank = page.getByRole("heading", { name: "想推进什么任务？" });
+      if (width === 390) {
+        await expect(page.getByText("暂无对话记录"), "手机先看清单，写的框就在下面").toBeVisible();
+        await expect(box(page)).toBeInViewport({ ratio: 1 });
+      } else {
+        await expect(blank).toBeInViewport({ ratio: 1 });
+        await expect(page.getByText("直接提问、粘贴截图或拖入文件即可开始")).toBeInViewport({ ratio: 1 });
+      }
+      await capture(page, "blank");
+      await say(page, "整理值班手册");
+      await expect(said(page, "整理值班手册")).toBeVisible();
+      await expect(blank).toHaveCount(0);
+      (await device.turn()).ends("理好了。");
+      await expect(page.getByText("理好了。")).toBeVisible();
+      device.leave();
+    });
+
     test("它写出来的想法，摊开过程看得到，夹在前后两步中间；只有个记号的不列，也不算一步", async ({ page, request, site }) => {
       const device = await laptop(request, site);
       const { thread_id } = await post(request, "chat/send", { prompt: "整理值班手册", harness: "fake" });
