@@ -637,10 +637,17 @@ func TestStoppingLeavesSchedulesAlone(t *testing.T) {
 		t.Fatal("the reminder went off with it")
 	}
 	h2, cmds2 := ownerSite(t)
+	ag, _, err := h2.EnsureDefaults(t.Context())
+	if err == nil {
+		_, err = h2.store.CreateTrigger(t.Context(), domain.Trigger{AgentID: ag.ID, Name: "吃药", Kind: "cron", ScheduleExpr: "0 8 * * *", Prompt: "吃药", Action: domain.Remind, Enabled: true, NextRunAt: time.Now().Add(time.Hour)})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	speak(t, h2, "/api/v1/intake/send", map[string]string{"prompt": "整理手册"}, viaLocal)
 	nextDispatch(t, cmds2)
 	if res = speak(t, h2, "/api/v1/intake/send", map[string]string{"prompt": "/stop"}, viaLocal); !strings.Contains(res.StatusText, "整理手册") || strings.Contains(res.StatusText, "定时") {
-		t.Errorf("speaks of schedules there are none of: %q", res.StatusText)
+		t.Errorf("speaks of a schedule that has nothing to do with it: %q", res.StatusText)
 	}
 }
 
