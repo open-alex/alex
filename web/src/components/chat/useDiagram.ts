@@ -74,7 +74,7 @@ function inTurn<T>(work: () => T) {
 /** Changes the height of a block where it stands. What is being read stays: the text below it when the block
     begins above the screen, the text above it otherwise. At its end the page stays there, since the words that
     were about to show come along with the change. */
-function inPlace(block: HTMLElement, change: () => void) {
+export function inPlace(block: HTMLElement, change: () => void) {
   let page = block.parentElement!;
   while (page.parentElement && !/auto|scroll/.test(getComputedStyle(page).overflowY)) page = page.parentElement;
   const { top, bottom } = block.getBoundingClientRect();

@@ -1,10 +1,15 @@
 import { t } from "@lingui/core/macro";
 import { Download } from "lucide-react";
-import { createContext, use, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { hubRequest } from "@/api/webAccess";
+import { Dialog } from "@/components/affect/dialog-clean";
+import { inPlace } from "./useDiagram";
 
 /** 正在画的是哪一轮的回答。文件在那一轮的设备上，只有知道是哪一轮才取得到。 */
 export const TurnOf = createContext("");
+/** 那份回答是什么时候写的。 */
+export const WrittenAt = createContext("");
 
 /** 链接里的中文名是编过码的，还原成人看得懂的路径。 */
 export function readablePath(href: string): string {
@@ -61,6 +66,74 @@ export function FileInCode({ text }: { text: string }) {
   return had ? <DeviceFile path={text} small /> : null;
 }
 
+async function fetchFile(turn: string, path: string) {
+  const res = await hubRequest(`/api/v1/sessions/${turn}/file?path=${encodeURIComponent(path)}`, { headers: { "X-Alex-Web": "1" } });
+  if (!res.ok) throw new Error((await res.text()).trim());
+  return res;
+}
+
+/** 浏览器自己的报错是英文的：没连上，或者取到一半断了。 */
+const whyNot = (e: unknown) => (e instanceof TypeError ? t`没有取完，请再试一次。` : (e as Error).message);
+
+/** 回答里的一张图，从那一轮的设备上取来。取不到就照文件的样子写（children），再说原因。 */
+export function DevicePicture({ path, alt, children }: { path: string; alt: string; children: ReactNode }) {
+  const turn = use(TurnOf), written = use(WrittenAt);
+  const box = useRef<HTMLSpanElement>(null);
+  const [image, setImage] = useState<{ src: string; width: number; height: number }>();
+  const [at, setAt] = useState("");
+  const [why, setWhy] = useState("");
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!turn) return;
+    let gone = false;
+    let src = "";
+    void (async () => {
+      try {
+        const res = await fetchFile(turn, path);
+        const file = await res.blob();
+        if (gone) return;
+        const picture = new Image();
+        picture.src = src = URL.createObjectURL(file);
+        await picture.decode().catch(() => Promise.reject(new Error(t`浏览器显示不了这张图。`)));
+        if (gone) return;
+        inPlace(box.current!, () => {
+          setImage({ src, width: picture.naturalWidth, height: picture.naturalHeight });
+          setAt(res.headers.get("Last-Modified") ?? "");
+        });
+      } catch (e) {
+        if (!gone) inPlace(box.current!, () => setWhy(whyNot(e)));
+      }
+    })();
+    return () => {
+      gone = true;
+      URL.revokeObjectURL(src);
+    };
+  }, [turn, path]);
+  if (!turn || why)
+    return (
+      <span ref={box}>
+        {children}
+        {why && <span role="alert" className="text-[12px] text-[var(--danger-fg)]"> {why}</span>}
+      </span>
+    );
+  if (!image) return <span ref={box} className="text-[var(--ink-3)]">{alt} {t`正在取…`}</span>;
+  const name = alt || path.split("/").at(-1)!;
+  return (
+    <span ref={box} data-device-picture className="alex-fade-in my-1.5 block">
+      <button type="button" onClick={() => setOpen(true)} aria-label={t`放大 ${name}`} className="inline-block max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-[var(--border)] align-top transition-colors hover:border-[var(--border-strong)]">
+        <img {...image} alt={name} decoding="sync" className="m-0 block h-auto max-h-[420px] w-auto max-w-full" />
+      </button>
+      {Date.parse(at) > Date.parse(written) && <span className="mt-1 block text-[12px] text-[var(--ink-3)]">{t`这张图后来改过，这是现在的样子。`}</span>}
+      {createPortal(
+        <Dialog open={open} onOpenChange={setOpen} title={name} width="min(1400px, 96vw)" closeLabel={t`关闭`} footer={<TurnOf value={turn}><DeviceFile path={path} /></TurnOf>}>
+          <img {...image} alt={name} className="mx-auto my-0 block h-auto max-h-[75dvh] w-auto max-w-full" />
+        </Dialog>,
+        document.body,
+      )}
+    </span>
+  );
+}
+
 /** 把回答里提到的文件从那台设备取回来。能不能给由设备决定，不给时原样说原因。 */
 export function DeviceFile({ path, small }: { path: string; small?: boolean }) {
   const turn = use(TurnOf);
@@ -69,8 +142,7 @@ export function DeviceFile({ path, small }: { path: string; small?: boolean }) {
   const take = async () => {
     setState({ busy: true });
     try {
-      const res = await hubRequest(`/api/v1/sessions/${turn}/file?path=${encodeURIComponent(path)}`, { headers: { "X-Alex-Web": "1" } });
-      if (!res.ok) throw new Error((await res.text()).trim());
+      const res = await fetchFile(turn, path);
       const link = document.createElement("a");
       link.href = URL.createObjectURL(await res.blob());
       link.download = fileName(res.headers.get("Content-Disposition")) ?? path.split("/").at(-1)!;
@@ -78,8 +150,7 @@ export function DeviceFile({ path, small }: { path: string; small?: boolean }) {
       window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
       setState({});
     } catch (e) {
-      // 浏览器自己的报错是英文的：没连上，或者取到一半断了。
-      setState({ why: e instanceof TypeError ? t`没有取完，请再试一次。` : (e as Error).message });
+      setState({ why: whyNot(e) });
     }
   };
   return (

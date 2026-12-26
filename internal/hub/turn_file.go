@@ -33,7 +33,7 @@ func fileHandlers(h *Hub, mux *http.ServeMux) {
 			http.NotFound(w, r)
 			return
 		}
-		begun := false
+		begun, asked := false, h.now()
 		err = passFile(ctx, h, sess.NodeID, protocol.TurnFileParams{SessionID: sess.ID, Path: r.URL.Query().Get("path")}, w, func(f protocol.TurnFileResult) error {
 			begun = true
 			w.Header().Set("Content-Type", cmp.Or(mime.TypeByExtension(filepath.Ext(f.Name)), "application/octet-stream"))
@@ -41,6 +41,9 @@ func fileHandlers(h *Hub, mux *http.ServeMux) {
 			w.Header().Set("Content-Length", strconv.FormatInt(f.Size, 10))
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("Cache-Control", "no-store")
+			if f.Age > 0 { // by the clock here, like what the page says of an answer
+				w.Header().Set("Last-Modified", asked.Add(-f.Age).UTC().Format(http.TimeFormat))
+			}
 			return nil
 		})
 		if err != nil && begun { // short of its announced length, the reader sees that it broke off

@@ -54,6 +54,9 @@ func TestTheOwnerCanHaveTheFileATurnMade(t *testing.T) {
 			t.Errorf("%s: %d %s", path, w.Code, w.Body)
 		}
 	}
+	if at, err := http.ParseTime(w.Header().Get("Last-Modified")); err != nil || time.Since(at) > 10*time.Second || at.After(time.Now()) {
+		t.Errorf("written at %s, %v", at, err)
+	}
 	which := func(paths []string, edit func(*http.Request)) *httptest.ResponseRecorder {
 		return webCall(t, h, "POST", "/api/v1/sessions/"+string(sid)+"/files", map[string]any{"paths": paths}, edit)
 	}

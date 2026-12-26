@@ -101,7 +101,7 @@ func (d *Daemon) turnFile(ctx context.Context, p protocol.TurnFileParams) (proto
 	case info.Size() > maxTurnFile:
 		return out, say.Errorf("文件有 %d MB，超过 %d MB 的不能从这里取，请到设备上拿", info.Size()>>20, int64(maxTurnFile>>20))
 	}
-	out = protocol.TurnFileResult{Name: filepath.Base(path), Size: info.Size(), Modified: info.ModTime()}
+	out = protocol.TurnFileResult{Name: filepath.Base(path), Size: info.Size(), Modified: info.ModTime(), Age: time.Since(info.ModTime())}
 	out.Data, err = io.ReadAll(io.NewSectionReader(f, p.Offset, fileChunk))
 	return out, err
 }
