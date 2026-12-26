@@ -205,7 +205,10 @@ export async function visit(page, name) {
       await bar(page).getByRole("button", exact).click();
       await page.getByRole("dialog", exact).getByRole("button", { name: "新对话", exact: true }).click();
     } else if (await bar(page).getByRole("link", exact).count()) await bar(page).getByRole("link", exact).click();
-    else await (await openMore(page)).getByRole("menuitem", { name: new RegExp("^" + name) }).click();
+    else {
+      await (await openMore(page)).getByRole("menuitem", { name: new RegExp("^" + name) }).click();
+      await expect(page.locator(".rsheet")).toHaveCount(0);
+    }
   }
 }
 /** 搜索。桌面按 ⌘K，手机从「更多」里打开。 */
