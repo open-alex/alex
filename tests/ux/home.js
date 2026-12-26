@@ -79,6 +79,25 @@ export async function models(page) {
   }
   return page.getByRole("dialog", { name: "模型" });
 }
+/** 挑目录的那张单子。 */
+export const folders = (page) => option(page, "项目");
+/** 现在在哪个目录里做。桌面写在输入框边上，指着看得到整条路径；手机点开加号看。 */
+export async function worksIn(page, name, title) {
+  const chip = page.locator("[data-workdir-trigger]");
+  if (page.viewportSize().width >= 768) {
+    await expect(chip).toHaveText(name);
+    if (title) await expect(chip).toHaveAttribute("title", title);
+    return;
+  }
+  await page.getByRole("button", { name: "附件、引用和其他选项" }).click();
+  const item = page.getByRole("menuitem", { name: /^项目/ });
+  await expect(item).toHaveText("项目" + name);
+  if (title) {
+    await item.click();
+    await expect(page.locator("[data-workdir-popover]").getByRole("radio", { checked: true })).toContainText(title);
+  }
+  await page.keyboard.press("Escape");
+}
 /** 权限那一格。手机上没在写、又是自动的时候收着，点一下输入框才看得到。 */
 export async function mode(page) {
   const chip = page.locator("[data-perm-trigger]:visible");

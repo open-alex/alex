@@ -278,7 +278,7 @@ for (const width of [390, 1440]) {
   });
 }
 
-for (const [mode, name, then, thenName] of [["bypass", "完全放开", "auto", "自动"], ["default", "询问", "default", "询问"]]) {
+for (const [chosen, name, then, thenName] of [["bypass", "完全放开", "auto", "自动"], ["default", "询问", "default", "询问"]]) {
   test(`首页选了${name}的一句被放错对话，那条对话一直是原来的档，改到别处后按${thenName}做`, async ({ page, request }) => {
     const service = await decider({ "把旧的都删了 [FAKE:TIER]": ["say", "整理值班手册"] });
     try {
@@ -288,11 +288,11 @@ for (const [mode, name, then, thenName] of [["bypass", "完全放开", "auto", "
       await expect(page.getByText("ack: 整理值班手册")).toBeVisible();
       const wrong = page.url();
       await page.goto("/");
-      await pick(page, mode);
+      await pick(page, chosen);
       await say(page, "把旧的都删了 [FAKE:TIER]");
       await enter(page);
       await expect(page).toHaveURL(wrong);
-      await expect(heard(page, mode)).toBeVisible();
+      await expect(heard(page, chosen)).toBeVisible();
       await expect(own(page, name, "自动")).toBeVisible();
       await expect(await mode(page)).toHaveText("自动");
       await expect(page.locator("[data-bypass-banner]")).toHaveCount(0);

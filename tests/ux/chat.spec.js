@@ -78,8 +78,8 @@ for (const width of [1440, 1066, 390]) {
       expect(button.height).toBeGreaterThanOrEqual(phone ? 40 : 28);
       if (phone) expect(button.width).toBeGreaterThan(whole.width * 0.4);
     }
-    // Which of the two comes first does not matter here, the room between them does.
-    expect(Math.max(yes.x - (no.x + no.width), no.x - (yes.x + yes.width))).toBeGreaterThanOrEqual(phone ? 12 : 16);
+    expect(no.x - (yes.x + yes.width), "批准在左，拒绝在右，隔开").toBeGreaterThanOrEqual(phone ? 12 : 16);
+    expect(Math.abs(no.y - yes.y), "排在同一行").toBeLessThanOrEqual(1);
     await expect(page.locator("main")).not.toContainText(/⌘|快捷键/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await capture(page, "approval-" + width);

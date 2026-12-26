@@ -166,7 +166,7 @@ for (const width of [390, 1440]) {
     await expect(card.getByRole("status")).toHaveCount(0);
     await expect(card).toContainText("node resume");
     const before = await writes();
-    expect(terminal((await page.locator("pre").filter({ hasText: "node resume" }).innerText()).trim(), hubHome)).toContain("接上了 " + id);
+    expect(terminal((await card.locator("pre").filter({ hasText: "node resume" }).innerText()).trim(), hubHome)).toContain("接上了 " + id);
     expect(await writes()).toBe(before);
     await page.reload();
     await expect(card).toContainText("node resume");

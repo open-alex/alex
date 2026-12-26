@@ -160,7 +160,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       const job = await device.turn();
       const doing = page.locator("[data-doing]");
       job.uses("t1", "ls 手册");
-      await expect(doing.locator("[data-now]")).toContainText("正在运行 ls 手册");
+      await expect(doing.locator(".work-digest")).toContainText("正在运行 ls 手册");
       await expect(doing.locator("[data-trace-cmd]")).toContainText("正在运行 ls 手册");
       await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
       await openBar(page);
@@ -333,7 +333,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
     });
   });
 
-for (const [entry, width] of [["local", 1440], ["domain", 390]])
+for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440], ["local", 390]])
   test.describe("离开期间 " + entry + " " + width, () => {
     test.use({ entry, viewport: { width, height: 844 } });
 
@@ -401,6 +401,39 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       await pane(page).hover();
       await page.mouse.wheel(0, 5000);
       await expect.poll(() => pane(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(2);
+    });
+
+    test("他自己翻过以后，上面才冒出一条提示：正读的那一行在屏幕上不动", async ({ page, request, hubHome }) => {
+      for (let i = 1; i <= 10; i++) await post(request, "chat/send", { prompt: `整理第 ${i} 份资料`, harness: "fake" });
+      await post(request, "chat/send", { prompt: "同步账单 [FAKE:503]", harness: "fake" });
+      await expect.poll(async () => { const p = await read(request, "progress"); return [p.done.length, p.owner.length]; }).toEqual([10, 1]);
+      earlier(hubHome, 2 * HOUR + 5 * MINUTE);
+      lastLooked(hubHome, 2 * HOUR);
+      let go;
+      const held = new Promise((r) => (go = r));
+      await page.route(/\/api\/v1\/nodes$/, async (route) => { await held; await route.continue(); });
+      await page.goto("/");
+      const notice = page.locator("[data-trouble]");
+      await expect(page.locator("[data-away]")).toBeInViewport({ ratio: 1 });
+      const from = await pane(page).evaluate((el) => el.scrollTop);
+      await pane(page).hover();
+      await page.mouse.wheel(0, -200);
+      await expect.poll(() => pane(page).evaluate((el) => el.scrollTop)).toBeLessThan(from - 100);
+      await page.waitForTimeout(300);
+      /** 眼前露全的那几句，各在屏幕上哪儿。 */
+      const reads = () => pane(page).evaluate((el) => {
+        const { top, bottom } = el.getBoundingClientRect();
+        return [...el.querySelectorAll("[data-line]")].map((it) => [it.dataset.line, it.getBoundingClientRect()]).filter(([, at]) => at.top >= top && at.bottom <= bottom).map(([id, at]) => [id, Math.round(at.top)]);
+      });
+      const was = await reads();
+      await expect(notice).toHaveCount(0);
+      go();
+      await expect(notice).toBeVisible();
+      await page.waitForTimeout(300);
+      const now = new Map(await reads()), kept = was.filter(([id]) => now.has(id));
+      expect(kept.length, "还是那几句").toBeGreaterThanOrEqual(2);
+      for (const [id, top] of kept) expect(Math.abs(now.get(id) - top), "在屏幕上没挪").toBeLessThanOrEqual(2);
+      await capture(page, "reading");
     });
 
     test("等你几件，那一行和清单是同一个数，办完一件一起少，都办完了就写都处理了", async ({ page, request, hubHome }) => {

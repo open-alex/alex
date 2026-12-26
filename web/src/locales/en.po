@@ -343,11 +343,6 @@ msgstr "{0, plural, one {{0} effort level} other {{0} effort levels}}"
 msgid "{0} 模型"
 msgstr "{0, plural, one {{0} model} other {{0} models}}"
 
-#. placeholder {0}: blocked.length
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "{0} 次被拦下"
-msgstr "{0} stopped by Auto"
-
 #. placeholder {0}: s.unread
 #: src/components/Meet.tsx
 msgid "{0} 段没读出来"
@@ -409,7 +404,6 @@ msgid "{0}。算做完以后它们留在设备上不动，不会检查也不会�
 msgstr "{0}. If you call it done, they stay on the device as they are, unchecked and uncommitted."
 
 #. placeholder {0}: info.target
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/home/Steps.tsx
 msgid "{0}（点击查看 Diff）"
 msgstr "{0} (click to view diff)"
@@ -497,7 +491,6 @@ msgid "{by} 判断"
 msgstr "Decided by {by}"
 
 #: src/components/chat/Answer.tsx
-#: src/components/chat/LiveExecutionTimeline.tsx
 msgid "{changed} 次你改了主意"
 msgstr "{changed} given up as you changed your mind"
 
@@ -523,7 +516,6 @@ msgid "{deadline} · 同一目录还有 {0} 件任务在等它"
 msgstr "{deadline} · {0, plural, one {{0} other task in the same directory is} other {{0} other tasks in the same directory are}} waiting on it"
 
 #: src/components/chat/Answer.tsx
-#: src/components/chat/LiveExecutionTimeline.tsx
 msgid "{denied} 次你没批准"
 msgstr "{denied} declined by you"
 
@@ -544,7 +536,6 @@ msgid "{disp} 会话"
 msgstr "{disp, plural, one {{disp} session} other {{disp} sessions}}"
 
 #: src/components/chat/Answer.tsx
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
 msgid "{failed} 次失败"
 msgstr "{failed} failed"
@@ -706,7 +697,6 @@ msgid "{readyOnline}/{0} 就绪"
 msgstr "{readyOnline}/{0} ready"
 
 #: src/components/chat/Answer.tsx
-#: src/components/chat/LiveExecutionTimeline.tsx
 msgid "{refused} 次不允许"
 msgstr "{refused} not allowed"
 
@@ -1237,7 +1227,6 @@ msgstr "Skip"
 msgid "不做「{0}」"
 msgstr "Skip \"{0}\""
 
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/home/Steps.tsx
 msgid "不允许"
 msgstr "Not allowed"
@@ -1868,20 +1857,13 @@ msgstr "added by you"
 msgid "你指定的"
 msgstr "You chose"
 
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/home/Steps.tsx
 msgid "你改了主意"
 msgstr "You changed your mind"
 
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/home/Steps.tsx
 msgid "你改了主意，没有执行"
 msgstr "You changed your mind, so it was not run"
-
-#. placeholder {0}: cmd || t`命令`
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "你改了主意，没有执行 {0}"
-msgstr "You changed your mind, not run: {0}"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "你改到了别处"
@@ -1891,17 +1873,10 @@ msgstr "You moved it elsewhere"
 msgid "你没发"
 msgstr "You didn’t send it"
 
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/home/Steps.tsx
 msgid "你没批准"
 msgstr "You declined"
 
-#. placeholder {0}: cmd || t`命令`
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "你没批准 {0}"
-msgstr "You declined {0}"
-
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/home/Steps.tsx
 msgid "你没批准，没有执行"
 msgstr "You declined, so it did not run"
@@ -2377,7 +2352,7 @@ msgstr "Turn off configuration"
 
 #: src/components/Meet.tsx
 msgid "先不用"
-msgstr "Not now"
+msgstr "Set aside"
 
 #: src/pages/ProfileEditor.tsx
 msgid "先保存或放弃现在的改动"
@@ -2410,7 +2385,7 @@ msgstr "Review the script before running / proxy and certificate notes"
 #: src/components/home/AnswerRow.tsx
 #: src/components/OwnerList.tsx
 msgid "先放着"
-msgstr "Leave it for now"
+msgstr "Set aside"
 
 #: src/components/chat/Composer.tsx
 msgid "先放着，连上就发"
@@ -3365,7 +3340,6 @@ msgid "另有 {extraCount} 台设备未在图内展开"
 msgstr "Devices not shown in the diagram: {extraCount}"
 
 #. placeholder {0}: formatTurnDuration(waited)
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/home/Steps.tsx
 msgid "另等你批准 {0}"
 msgstr "plus {0} waiting for you"
@@ -3701,7 +3675,6 @@ msgstr "Days"
 msgid "命中率按缓存读取量除以总输入量计算。首条按会话首次上报区分，单轮可能上报多次。"
 msgstr "Hit rate is cache reads divided by total input. “First” means the first report in a session; one turn can report more than once."
 
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/home/Steps.tsx
 msgid "命令"
 msgstr "command"
@@ -3851,7 +3824,6 @@ msgid "回答的时候"
 msgstr "When it answers"
 
 #: src/components/chat/Composer.tsx
-#: src/lib/composer.tsx
 msgid "回车发送，Shift+回车换行"
 msgstr "Enter to send, Shift+Enter for a new line"
 
@@ -4078,7 +4050,6 @@ msgstr "Fallback #{n}"
 msgid "复制"
 msgstr "Copy"
 
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/home/Steps.tsx
 msgid "复制命令与输出"
 msgstr "Copy command and output"
@@ -5090,11 +5061,6 @@ msgstr "Expired"
 msgid "已运行"
 msgstr "Ran"
 
-#. placeholder {0}: cmd || t`命令`
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "已运行 {0}"
-msgstr "Ran {0}"
-
 #. placeholder {0}: tr.run_count
 #: src/pages/AutomationsPage.tsx
 msgid "已运行 {0} 次"
@@ -5525,10 +5491,6 @@ msgstr "Hover over a bar for details"
 msgid "想推进什么任务？"
 msgstr "What do you want to get done?"
 
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "成功"
-msgstr "Success"
-
 #: src/shell/CommandPalette.tsx
 msgid "我"
 msgstr "Me"
@@ -5682,10 +5644,6 @@ msgstr "Hosted projects are not checked and delivered by themselves; you can ask
 msgid "执行中"
 msgstr "Running"
 
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "执行了"
-msgstr "Ran"
-
 #. placeholder {0}: steps.length
 #: src/components/chat/chatUtils.ts
 msgid "执行了 {0} 次操作"
@@ -5722,10 +5680,6 @@ msgstr "Run chat"
 #: src/components/chat/chatUtils.ts
 msgid "执行工具"
 msgstr "Run tool"
-
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "执行已中断，未收到完整输出"
-msgstr "Interrupted before the full output arrived"
 
 #: src/pages/MissionsPage.tsx
 msgid "执行时创建并关联对话"
@@ -6854,10 +6808,6 @@ msgstr "No devices available"
 msgid "暂无对话记录"
 msgstr "No chats yet"
 
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "暂无工具执行记录。"
-msgstr "No tool runs yet."
-
 #: src/components/chat/ToolRunSummaryBar.tsx
 msgid "暂无工具调用明细。"
 msgstr "No tool call details yet."
@@ -7200,7 +7150,6 @@ msgstr "Not set"
 msgid "未选择记录"
 msgstr "No record selected"
 
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/home/Steps.tsx
 msgid "未通过"
 msgstr "Failed"
@@ -7327,10 +7276,6 @@ msgstr "Permissions"
 #: src/components/WaitContext.tsx
 msgid "条件满足后只唤醒一次。需要调整时，请打开对应事项。"
 msgstr "It wakes once when the condition is met. To change it, open the mission."
-
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "条命令"
-msgstr "commands"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/pages/CapabilityList.tsx
@@ -7652,10 +7597,6 @@ msgstr "Model usage {0, plural, one {{0} token} other {{0} tokens}}"
 msgid "模型配置"
 msgstr "Model settings"
 
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "次操作"
-msgstr "actions"
-
 #: src/components/chat/CopyNotice.tsx
 msgid "正在一份副本里做，做完再放回你的目录"
 msgstr "Working in a copy; put it back into your directory once it is done"
@@ -7800,10 +7741,6 @@ msgstr "Getting earlier messages"
 msgid "正在启动"
 msgstr "Starting"
 
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "正在执行"
-msgstr "Running"
-
 #: src/pages/ProjectRepositories.tsx
 msgid "正在扫描…"
 msgstr "Scanning…"
@@ -7844,6 +7781,10 @@ msgstr "Checking the device’s directories…"
 msgid "正在看"
 msgstr "reading"
 
+#: src/pages/ChatPage.tsx
+msgid "正在看以前说的"
+msgstr "Reading what was said earlier"
+
 #: src/components/Meet.tsx
 msgid "正在看你以前的对话"
 msgstr "Reading your past conversations"
@@ -7863,10 +7804,6 @@ msgstr "Showing the chat around this message"
 #: src/components/WaitContext.tsx
 msgid "正在等"
 msgstr "Waiting for"
-
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "正在等待输出…"
-msgstr "Waiting for output…"
 
 #: src/pages/Groups.tsx
 msgid "正在答的马上停下，之后 @ 它也不回，要一个一个再打开。以后新拉它进去的群不受影响。"
@@ -7905,11 +7842,6 @@ msgstr "Reading progress…"
 #: src/components/home/Steps.tsx
 msgid "正在运行"
 msgstr "Running"
-
-#. placeholder {0}: cmd || t`命令`
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "正在运行 {0}"
-msgstr "Running {0}"
 
 #: src/pages/ProfilesPage.tsx
 msgid "正在连接"
@@ -8204,11 +8136,6 @@ msgstr "No records to verify"
 #: src/pages/ProjectCheck.tsx
 msgid "没有打开。"
 msgstr "Off."
-
-#. placeholder {0}: cmd || t`命令`
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "没有执行 {0}"
-msgstr "Did not run {0}"
 
 #: src/pages/ChatPage.tsx
 msgid "没有找到这条消息"
@@ -9161,17 +9088,11 @@ msgid "等你和正在做"
 msgstr "Waiting for you and in progress"
 
 #: src/components/chat/Answer.tsx
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/chat/TalkTop.tsx
 #: src/components/home/Run.tsx
 #: src/components/home/Steps.tsx
 msgid "等你批准"
 msgstr "Waiting for you"
-
-#. placeholder {0}: cmd || t`命令`
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "等你批准 {0}"
-msgstr "Waiting for you: {0}"
 
 #: src/components/home/DoingRow.tsx
 msgid "等你批准，点开看"
@@ -9668,12 +9589,10 @@ msgstr "Automatic check"
 msgid "自动检测 uname -s / uname -m（macOS Rosetta 2 自动优先 arm64），原子替换并执行 alex version 自检。"
 msgstr "Detects uname -s / uname -m automatically (arm64 first under macOS Rosetta 2), replaces the binary atomically and self-checks with alex version."
 
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/home/Steps.tsx
 msgid "自动模式拦下了 <0>{what}</0>"
 msgstr "Auto stopped <0>{what}</0>"
 
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/home/Steps.tsx
 msgid "自动模式拦下了 <0>{what}</0>：{why}"
 msgstr "Auto stopped <0>{what}</0>: {why}"
@@ -9761,7 +9680,6 @@ msgstr "Add permissions"
 msgid "补权限的二维码"
 msgstr "QR code to add permissions"
 
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/home/Steps.tsx
 msgid "被拦下"
 msgstr "Stopped"
@@ -10339,7 +10257,6 @@ msgid "运行"
 msgstr "Runs"
 
 #: src/components/chat/chatUtils.ts
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/chat/ThreadRow.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
@@ -10891,7 +10808,6 @@ msgstr "Sign-out failed. Try again."
 msgid "退出登录"
 msgstr "Sign out"
 
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/home/Steps.tsx
 msgid "退出码非 0"
 msgstr "Non-zero exit code"

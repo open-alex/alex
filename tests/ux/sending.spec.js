@@ -116,7 +116,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         await ime.send("Input.insertText", { text: "继续" });
         await spell("bari");
         release();
-        await expect(unsent(page)).toContainText(where === "首页" ? "继续" : "「继续」");
+        await expect(unsent(page)).toContainText("继续");
         await expect(unsent(page)).toContainText("没送到：这台设备上没有装 Codex");
         await ime.send("Input.imeSetComposition", { text: "bariqi", selectionStart: 6, selectionEnd: 6 });
         await ime.send("Input.insertText", { text: "把日期补全" });
@@ -161,12 +161,17 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         page.on("request", (r) => /\/chat\/said\//.test(r.url()) && asked.push(r.url().split("/").pop()));
         await page.route(SEND, async (r) => { await r.fetch(); }, { times: 1 }); // 送到了，连接却一直挂着
         await page.route("**/api/v1/chat/said/**", () => {}, { times: 1 }); // 头一次问也挂着
+        // 对话里读得到那句，就已经算送到了；这里连对话也读不到。
+        let read;
+        const unread = new Promise((ok) => (read = ok));
+        if (where === "对话页") await page.route(/\/api\/v1\/threads\/thr_/, (r) => unread.then(() => r.continue()));
         const sent = page.waitForRequest(SEND);
         await box(page).fill("把发布说明发出去");
         await press(page);
         const { external_msg_id } = (await sent).postDataJSON();
-        await expect(going(page)).toContainText(where === "首页" ? "把发布说明发出去" : "正在交出去「把发布说明发出去」");
+        await expect(going(page)).toContainText(where === "首页" ? /把发布说明发出去[^]*正在看放到哪/ : /把发布说明发出去[^]*正在交出去/);
         await expect(going(page)).toContainText(/把发布说明发出去\s*没等到回音，不知道送到没有/);
+        read();
         await expect(box(page)).toHaveValue("");
         await expect(going(page)).toHaveCount(0);
         await expect(box(page)).toHaveValue("");
@@ -325,7 +330,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await press(page);
       await startOver(page);
       release();
-      await expect(unsent(page)).toContainText("「甲事：整理值班手册」");
+      await expect(unsent(page)).toContainText("甲事：整理值班手册");
       await expect(box(page)).toHaveValue("");
       await box(page).fill("乙事：订会议室");
       await button(unsent(page), "再发一次").click();
@@ -351,7 +356,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(unsent(page)).toHaveCount(2);
       await button(unsent(page).first(), "再发一次").click();
       await expect.poll(() => told(request)).toEqual([["甲事：整理值班手册"]]);
-      await expect(unsent(page)).toHaveText(/「顺便标上日期」没送到：先停下了，还没发/);
+      await expect(unsent(page)).toHaveText(/^顺便标上日期\s*没送到：先停下了，还没发/);
       await expect(page).toHaveURL("/c");
       await capture(page, "one-left");
       await button(unsent(page), "再发一次").click();
@@ -415,7 +420,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await page.goto(path);
       await box(page).fill("马上发的");
       await press(page);
-      await expect(going(page)).toContainText("正在交出去「马上发的」");
+      await expect(going(page)).toContainText(/马上发的[^]*正在交出去/);
       detail();
       await expect(answer(page, "马上发的")).toBeVisible();
       const release = await hold(page, refuse);
@@ -428,7 +433,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(unsent(page).nth(1)).toContainText("没送到：前一句没送到，先停在这里");
       await button(unsent(page).first(), "再发一次").click();
       await expect(answer(page, "核对发布清单")).toBeVisible();
-      await expect(unsent(page)).toHaveText(/「只看第三节」没送到：先停下了，还没发/);
+      await expect(unsent(page)).toHaveText(/^只看第三节\s*没送到：先停下了，还没发/);
     });
 
     test("前一句其实送到了、回音没回，马上发后一句、或者接着写了再刷新，前一句都只做一遍", async ({ page, request }) => {
@@ -521,11 +526,11 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await go(page, here);
       await expect(box(page)).toHaveValue("甲的下一句");
       await expect(waiting(page)).toHaveCount(0);
-      await expect(unsent(page)).toContainText("「只说给甲」报价.txt");
+      await expect(unsent(page)).toContainText(/只说给甲\s*报价\.txt/);
       await expect(unsent(page)).toContainText("没送到：这台设备上没有装 Codex");
       await capture(page, "refused-elsewhere");
       await page.reload();
-      await expect(unsent(page)).toContainText("「只说给甲」报价.txt");
+      await expect(unsent(page)).toContainText(/只说给甲\s*报价\.txt/);
       const again = page.waitForRequest(SEND);
       await button(unsent(page), "再发一次").click();
       expect((await again).postDataJSON().asset_ids).toHaveLength(1);
@@ -547,7 +552,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       // 框空着，前一句就回到框里，接着改。
       await expect(box(page)).toHaveValue("核对发布清单");
       await expect(page.getByText("没送到：这台设备上没有装 Codex")).toBeVisible();
-      await expect(unsent(page)).toContainText("「只看第三节」没送到：前一句没送到，先停在这里");
+      await expect(unsent(page)).toContainText(/只看第三节\s*没送到：前一句没送到，先停在这里/);
       await capture(page, "stopped-in-line");
       await press(page);
       await expect(answer(page, "核对发布清单")).toBeVisible();
@@ -578,11 +583,11 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         await expect(box(page)).toHaveAttribute("placeholder", "设备没连上，话照样写，连上就发…");
         await box(page).fill("把发布说明发出去");
         await press(page);
-        await expect(going(page)).toContainText("设备没连上，连上就发，这一页先别关「把发布说明发出去」");
+        await expect(going(page)).toContainText(/把发布说明发出去\s*设备没连上，连上就发，这一页先别关/);
         await box(page).fill("再整理手册");
         await page.reload();
         await expect(box(page)).toHaveValue("再整理手册");
-        await expect(unsent(page)).toContainText("「把发布说明发出去」没送到：刷新页面时还没发出去");
+        await expect(unsent(page)).toContainText(/把发布说明发出去\s*没送到：刷新页面时还没发出去/);
         await capture(page, "held-then-reloaded");
         await button(unsent(page), "再发一次").click();
         await expect(going(page)).toContainText("设备没连上，连上就发，这一页先别关");
@@ -605,7 +610,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
           await box(page).fill(words);
           await press(page);
         }
-        await expect(going(page)).toHaveText([/设备没连上，连上就发.*甲事/, /设备没连上，连上就发.*乙事/]);
+        await expect(going(page)).toHaveText([/甲事[^]*设备没连上，连上就发/, /乙事[^]*设备没连上，连上就发/]);
         laptop = await connect(site.hub, "laptop", token, { seq: laptop.seq() });
         await expect.poll(async () => (await told(request)).map(String).sort()).toEqual(["乙事：订会议室", "甲事：整理值班手册"].sort());
         laptop.leave();

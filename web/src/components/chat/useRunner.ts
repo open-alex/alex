@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import type { ModelTier, NodeInfo } from "@/api/client";
-import { allDiscoveredHarnesses, computeTierAvailability, effortsForSelection, harnessDisplayName, resolveHarness } from "@/components/models/modelUtils";
-import { HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
+import { allDiscoveredHarnesses, computeTierAvailability, effortsForSelection, resolveHarness } from "@/components/models/modelUtils";
 import { goOn, hasComposerOverride, type ComposerOverride, type Running } from "@/lib/choice";
 
 /** Which program, device and model the next sentence goes to, with what the owner picked and what the tier picks for the rest. */
@@ -34,9 +33,6 @@ export function useRunner({ tiers, nodes, selectedTierId, override, now }: { tie
     effort: override.effort || tierAvail?.activeCandidate?.effort || "",
   };
   const { node: effectiveNode = "auto", harness: effectiveHarness, model: effectiveModel } = next;
-  const shortModelLabel = effectiveModel && effectiveModel !== "default"
-    ? effectiveModel
-    : HARNESS_DISPLAY[effectiveHarness]?.label || harnessDisplayName(effectiveHarness);
 
   const runner = useMemo(
     () => resolveHarness(nodes, effectiveNode === "auto" ? "" : effectiveNode, effectiveHarness),
@@ -46,5 +42,5 @@ export function useRunner({ tiers, nodes, selectedTierId, override, now }: { tie
   const defaultModel = catalog?.default_model || "CLI";
   const efforts = effortsForSelection(catalog, effectiveModel);
   const effectiveEffort = efforts.includes(next.effort) ? next.effort : "";
-  return { activeTier, isOverridden, onlineNodes, harnesses, effectiveNode, effectiveHarness, effectiveModel, shortModelLabel, runner, catalog, defaultModel, efforts, effectiveEffort };
+  return { activeTier, isOverridden, onlineNodes, harnesses, effectiveNode, effectiveHarness, effectiveModel, runner, catalog, defaultModel, efforts, effectiveEffort };
 }

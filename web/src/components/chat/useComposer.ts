@@ -56,5 +56,5 @@ export function useComposer({ id, permission, session, sessionNode, problem }: B
   const device = sessionNode || override.node;
   const written = text.trim().length > 0 || files.assetIds.length > 0;
   const wrong = problem ?? (lost.box && notSent(lost.box));
-  return { text, setText, files, choice, choose, override, lost, nodes, usable, tierId, picked, mode, actual, stays, now, runs, willHandoff, cwd, device, written, wrong };
+  return { text, setText, files, choice, choose, override, lost, nodes, usable, tierId, mode, actual, stays, now, runs, willHandoff, cwd, device, written, wrong };
 }

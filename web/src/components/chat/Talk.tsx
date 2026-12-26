@@ -45,6 +45,8 @@ interface Props {
   readAt: number;
   /** 从搜索或首页点过来，要找的那一句，和它里面搜的字。 */
   reply: string;
+  /** 不是找到的，是往前翻到的。 */
+  older?: boolean;
   words: string[];
   live: ReturnType<typeof useChatStream>;
   runs: ToolRunSummary[];
@@ -74,11 +76,12 @@ const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
   (m.SenderID === "hub-interrupted" || (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content)));
 
 /** 点开的一条对话，从早到晚。说过的话、回答、步骤和卡片，和首页是同一套。 */
-export function Talk({ detail, readAt, reply, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onNew, onFill, onPutBack, onTake, onQuote, onOpenDiff, onError, children }: Props) {
+export function Talk({ detail, readAt, reply, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onNew, onFill, onPutBack, onTake, onQuote, onOpenDiff, onError, children }: Props) {
   const [, navigate] = useLocation();
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
   const { thread, session: sess, older_messages: older, newer_messages: past } = detail;
   const id = thread.ID, msgs = useMemo(() => detail.messages ?? [], [detail.messages]);
+  const found = turned ? "" : reply;
   const place = usePlace(() => {}, useRef({ follow: !reply, places: [] }).current);
   const { pane, toEnd, toLine, look } = place;
   useImperativeHandle(handle, () => ({ toEnd: () => toEnd(true) }));
@@ -95,6 +98,8 @@ export function Talk({ detail, readAt, reply, words, live, runs, stopNote, canSt
   const where = detail.where, held = where && where.state !== "running" ? where.text : "";
   const running = sess?.Status === "running" || thread.Status === "running";
   const atWork = running || !!held || sess?.Status === "waiting_approval";
+  // 要停还没停下。转到终端的、交接里的，自己那张卡上写着。
+  const stuck = !!stopNote && sess?.Status !== "detached_external" && !detail.handover;
   // What the owner says, and what it says to that, can come in between while a step still runs.
   const going = (steps: ToolRunSummary[]) => atWork && steps.some((r) => isRunningStatus(r.status));
   const orphan = sess?.Status === "outcome_unknown" || thread.Status === "outcome_unknown";
@@ -137,7 +142,7 @@ export function Talk({ detail, readAt, reply, words, live, runs, stopNote, canSt
 
   let who = "", turn = "";
   const row = (m: MessageInfo, i: number) => {
-    const at = hourOf(m.CreatedAt), found = m.ID === reply;
+    const at = hourOf(m.CreatedAt), hit = m.ID === found;
     if (m.Recalled) return <Line icon="undo"><span>{t`该飞书消息已撤回 · 正文已隐藏`}</span></Line>;
 
     if (m.SenderType === "user") {
@@ -145,7 +150,7 @@ export function Talk({ detail, readAt, reply, words, live, runs, stopNote, canSt
       const { clean } = extractDeltaBlock(m.Content), line = lineOf.get(m.ID), quote = line?.quote, route = detail.routes?.[m.ID];
       const from = line?.from ?? (m.SenderID === "feishu" ? { entry: "feishu" as const } : undefined);
       return (
-        <SaidBubble text={m.Content} files={m.Attachments} at={at} found={found}
+        <SaidBubble text={m.Content} files={m.Attachments} at={at} found={hit}
           quote={quote && { who: quote.kind === "said" ? t`你说的` : quote.thread.title, text: quote.text }} onQuote={quote && (() => quotedFrom(quote))}
           tools={clean && (
             <>
@@ -233,7 +238,7 @@ export function Talk({ detail, readAt, reply, words, live, runs, stopNote, canSt
       )}
       {older && msgs[0] && (
         <div className="companion-stream-pager" data-state="end">
-          <div className="companion-stream-pager-rail"><button type="button" data-older className="companion-stream-pager-pill" onClick={() => navigate(`/c/${id}?reply=${encodeURIComponent(msgs[0]!.ID)}`)}>{t`再往前看`}</button></div>
+          <div className="companion-stream-pager-rail"><button type="button" data-older className="companion-stream-pager-pill" onClick={() => navigate(`/c/${id}?reply=${encodeURIComponent(msgs[0]!.ID)}`, { state: { older: true } })}>{t`再往前看`}</button></div>
         </div>
       )}
       {msgs.map((m, i) => {
@@ -244,8 +249,8 @@ export function Talk({ detail, readAt, reply, words, live, runs, stopNote, canSt
           <Fragment key={m.ID}>
             <Day at={m.CreatedAt} before={msgs[i - 1]?.CreatedAt} />
             {before && <div data-line={"before " + m.ID} className="companion-vrow"><Answer id={"before " + m.ID} text="" steps={before} active={going(before)} session={m.SessionID} onOpenDiff={onOpenDiff} /></div>}
-            <div id={"reply-" + m.ID} data-line={m.ID} className={"companion-vrow" + (m.ID === reply ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
-              {m.ID === reply && <span className="hm-found">{t`找到的这条`}</span>}
+            <div id={"reply-" + m.ID} data-line={m.ID} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
+              {m.ID === found && <span className="hm-found">{t`找到的这条`}</span>}
               {row(m, i)}
             </div>
           </Fragment>
@@ -258,7 +263,7 @@ export function Talk({ detail, readAt, reply, words, live, runs, stopNote, canSt
           <div className="companion-stream-pager-rail"><button type="button" className="companion-stream-pager-pill" onClick={() => navigate("/c/" + id)}>{t`后面还有更新的消息，返回最新对话`}</button></div>
         </div>
       )}
-      {!past && (atWork || live.liveDraft || loose.tail.length > 0) && (
+      {!past && (atWork || live.liveDraft || loose.tail.length > 0 || stuck) && (
         <div data-line="doing" data-writing="" data-live-activity className="companion-vrow hm-run">
           <Doing turn={turn || "doing " + id} session={sess?.ID ?? ""} harness={sess?.Harness ?? ""} since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt ?? thread.UpdatedAt}
             steps={loose.tail} live={live} atWork={atWork} held={held} asking={asked.length > 0} stopNote={stopNote} onStop={canStop ? onStop : undefined} onAgain={onAgain} onOpenDiff={onOpenDiff} />

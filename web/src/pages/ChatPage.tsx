@@ -260,7 +260,7 @@ export function ChatPage() {
       : detailQ.data?.stop_note;
   const msgs = detailQ.data?.messages ?? [];
   const reading = !!replyID && msgs.some((m) => m.ID === replyID);
-  const jump = useHistoryState<{ words?: string[]; offer?: Offer | null } | null>();
+  const jump = useHistoryState<{ words?: string[]; offer?: Offer | null; older?: boolean } | null>();
   useEffect(() => setMainTab("chat"), [replyID, jump]);
   const live = useChatStream(activeId, detailQ.data, detailQ.dataUpdatedAt);
   const past = detailQ.data?.newer_messages;
@@ -453,12 +453,13 @@ export function ChatPage() {
                     detail={detailQ.data}
                     readAt={detailQ.dataUpdatedAt}
                     reply={replyID}
+                    older={jump?.older}
                     words={jump?.words ?? NO_WORDS}
                     live={live}
                     runs={allTraceRuns}
                     stopNote={stopNote}
                     canStop={canStop}
-                    notices={replyID && <div className="hm-banner"><Banner icon={<Icon name="search" />} title={reading ? t`正在看这条消息前后的对话` : t`没有找到这条消息`} acts={<button type="button" className="btn xs" onClick={() => navigate("/c/" + activeId)}>{t`返回最新对话`}</button>} /></div>}
+                    notices={replyID && <div className="hm-banner"><Banner icon={<Icon name="search" />} title={reading ? jump?.older ? t`正在看以前说的` : t`正在看这条消息前后的对话` : t`没有找到这条消息`} acts={<button type="button" className="btn xs" onClick={() => navigate("/c/" + activeId)}>{t`返回最新对话`}</button>} /></div>}
                     onStop={() => interruptMut.mutate(activeId)}
                     onAgain={canStop && !stopNote && !sending && !composerBlockedByDetach ? askAgain : undefined}
                     onGoOn={sending || composerBlockedByDetach ? undefined : () => send(t`继续`)}
@@ -564,7 +565,6 @@ export function ChatPage() {
                         ))}
                       </>
                     }
-                    note={stopNote && !stopping && <p role="status" className="hm-note">{stopNote}</p>}
                     problem={errMsg}
                   />
                 )}

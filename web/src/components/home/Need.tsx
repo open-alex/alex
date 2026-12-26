@@ -78,8 +78,8 @@ function NeedCard({ own, node, raw }: { own: RowProps<ApprovalInfo>; node: strin
   const [sent, setSent] = useState(false);
   const say = (approved: boolean, said: string) => () => own.run(own.row, said, () => api.resolveApproval(ID, approved).then(({ saved }) => saved));
   const acts: OwnerAct[] = [
-    { label: t`拒绝`, said: t`已拒绝`, run: say(false, t`已拒绝`) },
     { label: t`批准`, said: t`已批准`, primary: true, off: !whole, run: say(true, t`已批准`) },
+    { label: t`拒绝`, said: t`已拒绝`, run: say(false, t`已拒绝`) },
   ];
   return (
     <section {...rowProps(own)} data-approval-card className="card ask approval-card is-compact" data-risk="execute" aria-label={t`等你批准：${Shown.title}`}>

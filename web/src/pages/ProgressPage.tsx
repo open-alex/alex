@@ -9,14 +9,12 @@ import {
   missionDisplay,
   useWorkStatus as useProgress,
   useWorkTitle,
-  waitForMission,
   waitTime,
   workCode,
 } from "@/lib/workStatus";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   CheckCircle2,
-  ChevronRight,
   Clock3,
   CircleDot,
   MessageSquareText,
@@ -24,9 +22,9 @@ import {
   PauseCircle,
   RefreshCw,
 } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
-import { api, type ProgressItem, type ProgressSnapshot } from "@/api/client";
+import { api } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { Select } from "@/components/affect/select-clean";

@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { api, ToolRunSummary } from "@/api/client";
 import { subscribeToStream } from "@/api/useEvents";
@@ -31,6 +31,17 @@ function snapshot(detail?: Detail): Paragraph {
     text: detail?.live_draft ?? "",
   };
 }
+
+/** 事件只说这一步新的那部分。开头那次没听到的，读到的里有，照样写着。 */
+const over = (live: ToolRunSummary, known?: ToolRunSummary): ToolRunSummary => ({
+  ...known,
+  ...live,
+  input_preview: live.input_preview || known?.input_preview,
+  target: live.target || known?.target,
+  output_preview: live.output_preview || known?.output_preview,
+  started_at: known?.started_at || live.started_at,
+  progress_before: live.progress_before || known?.progress_before,
+});
 
 const newer = (live: Paragraph | undefined, saved: Paragraph) =>
   !live || (saved.id === live.id && saved.revision > live.revision) ? saved : live;
@@ -149,13 +160,7 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
           stream.tools[run.id] ??
           latest.current.detail?.tool_runs?.find((t) => t.id === run.id);
         const merged: ToolRunSummary = {
-          ...prev,
-          ...run,
-          input_preview: run.input_preview || prev?.input_preview,
-          target: run.target || prev?.target,
-          output_preview: run.output_preview || prev?.output_preview,
-          started_at: prev?.started_at || run.started_at,
-          progress_before: run.progress_before || prev?.progress_before,
+          ...over(run, prev),
           display_name:
             typeof p.display_name === "string"
               ? p.display_name
@@ -206,6 +211,8 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
 
   const kept = view.kept && view.kept.at >= readAt ? view.kept.stream : undefined;
   const active = view.thread === thread ? (kept ?? view.now) : empty();
+  const tools = active.tools, read = detail?.tool_runs;
+  const liveTools = useMemo(() => Object.fromEntries(Object.entries(tools).map(([id, live]) => [id, over(live, read?.find((r) => r.id === id))])), [tools, read]);
   const saved = snapshot(detail);
   // HTTP and SSE are independent. What is being written may be on screen as a
   // message before the event that ends the turn arrives. Cut short it is stored
@@ -228,5 +235,5 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
     note: active.note ?? known?.text ?? detail?.asking_again ?? "",
     heard: Math.max(active.heard ?? 0, known ? Date.parse(known.at) : 0),
   };
-  return { liveDraft: committed ? "" : p.text, liveTools: active.tools, activity: now };
+  return { liveDraft: committed ? "" : p.text, liveTools, activity: now };
 }

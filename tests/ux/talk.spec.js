@@ -1,7 +1,7 @@
 import { asking } from "./asking.js";
 import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
-import { more, tools, unfold, within } from "./home.js";
+import { more, talked, tools, unfold, within } from "./home.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,6 +15,8 @@ const doing = (page) => page.locator("[data-live-activity]");
 const card = (page) => page.locator("[data-approval-card]");
 const said = (page, text) => page.locator(".companion-vrow").filter({ has: page.locator("[data-user-message]").filter({ hasText: text }) }).last();
 const gap = (page) => pane(page).evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+/** 停在最新一行。机器忙的时候输入框可能还在摊开，等它停住了再看；没跟上的，等多久都差着一截。 */
+const rests = (page, why) => expect.poll(() => gap(page), { message: why, timeout: 3000 }).toBeLessThanOrEqual(2);
 const lines = (n, from = 1) => Array.from({ length: n }, (_, i) => `第 ${i + from} 条已经理好。`);
 const post = async (request, path, data) => {
   const res = await request.post("/api/v1/" + path, { headers, data });
@@ -42,10 +44,10 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       for (let i = 1; i <= 4; i++) {
         await unfold(page);
         await page.waitForTimeout(350);
-        expect(await gap(page), `第 ${i} 次摊开`).toBeLessThanOrEqual(2);
+        await rests(page, `第 ${i} 次摊开`);
         await box(page).blur();
         await page.waitForTimeout(350);
-        expect(await gap(page), `第 ${i} 次收起`).toBeLessThanOrEqual(2);
+        await rests(page, `第 ${i} 次收起`);
       }
       for (let i = 1; i <= 3; i++) {
         await say(page, `接着写第 ${i} 份`);
@@ -53,12 +55,12 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
         await device.restart();
         await expect(page.locator("[data-orphan-banner]")).toBeVisible();
         await page.waitForTimeout(400);
-        expect(await gap(page), `第 ${i} 份断了，那张卡片露全`).toBeLessThanOrEqual(2);
+        await rests(page, `第 ${i} 份断了，那张卡片露全`);
         await button(page.locator("[data-orphan-banner]"), "继续").click();
         (await device.turn()).ends(`第 ${i} 份写好了。`);
         await expect(page.getByText(`第 ${i} 份写好了。`)).toBeVisible();
         await page.waitForTimeout(300);
-        expect(await gap(page), `第 ${i} 份写好以后`).toBeLessThanOrEqual(2);
+        await rests(page, `第 ${i} 份写好以后`);
       }
       device.leave();
     });
@@ -196,6 +198,38 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       await button(told, "返回最新对话").click();
       await expect(page).toHaveURL(new RegExp("/c/" + thread_id + "$"));
       await expect(told).toHaveCount(0);
+      device.leave();
+    });
+
+    test("很长的对话往上翻到头，再往前看还接着原来那句，一段一段翻到最早；点一下回到最新", async ({ page, request, site, hubHome }) => {
+      const device = await laptop(request, site);
+      const { thread_id } = await post(request, "chat/send", { prompt: "整理值班手册", harness: "fake" });
+      (await device.turn()).ends("手册分三章。");
+      await expect.poll(async () => (await (await request.get("/api/v1/threads/" + thread_id, { headers })).json()).messages.length).toBe(2);
+      talked(hubHome, 90);
+      await page.goto("/c/" + thread_id);
+      const last = page.getByText("问第 90 件事", { exact: true });
+      await expect(last).toBeInViewport();
+      const older = page.locator("[data-older]");
+      for (let page_ = 0; await older.count(); page_++) {
+        expect(page_, "翻得到头").toBeLessThan(6);
+        const top = await page.locator("[data-user-message]").first().innerText();
+        await pane(page).hover();
+        await expect(async () => {
+          await page.mouse.wheel(0, -4000);
+          await expect(older).toBeInViewport({ timeout: 300 });
+        }).toPass();
+        await older.click();
+        await expect(page.locator("[data-user-message]").first()).not.toHaveText(top);
+        await expect(page.getByText(top, { exact: true }), "刚才最上面那句还在眼前").toBeInViewport();
+        await expect(page.getByText("找到的这条"), "是翻到的，不是找到的").toHaveCount(0);
+        if (!page_) await capture(page, "older");
+      }
+      await expect(said(page, "整理值班手册")).toBeAttached();
+      await expect(last).toHaveCount(0);
+      await button(page.locator(".hm-banner"), "返回最新对话").click();
+      await expect(last).toBeInViewport();
+      await expect.poll(() => gap(page)).toBeLessThanOrEqual(1);
       device.leave();
     });
 

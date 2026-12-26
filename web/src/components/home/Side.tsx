@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useLocation } from "wouter";
+import { Link } from "wouter";
 import { api, type ProgressItem, type ProgressSnapshot } from "@/api/client";
 import { approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";

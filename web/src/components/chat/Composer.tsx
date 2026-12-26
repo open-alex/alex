@@ -62,16 +62,14 @@ interface Props extends Pick<Box, "id" | "permission" | "problem"> {
   onOfferDone: () => void;
   /** 输入框上面的：手机上那一条，对话里的几句提醒。 */
   above?: ReactNode;
-  /** 框下面的一句。 */
-  note?: ReactNode;
 }
 
 /** 输入框，首页和点开的对话是同一个。桌面一排按钮，手机没在写就收成一行，别的选项在加号里。这句话发去哪儿、怎么发，由页面定。 */
-export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permission, into: home, talk, citable, over, away, offer, onOfferDone, above, note, problem }: Props) {
+export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permission, into: home, talk, citable, over, away, offer, onOfferDone, above, problem }: Props) {
   const phone = usePhone();
   const { session, shut = false, stop } = talk ?? {};
   const c = useComposer({ id, permission, session, sessionNode: talk?.node, problem });
-  const { text, setText, files, choice, choose, override, nodes, usable, tierId, picked, actual, stays, runs, willHandoff, wrong, written } = c;
+  const { text, setText, files, choice, choose, override, nodes, usable, tierId, actual, stays, runs, willHandoff, wrong, written } = c;
   const now = stays ? c.now : undefined;
   const mode = c.mode ?? "auto";
   const { activeTier, isOverridden, onlineNodes, harnesses, effectiveNode, effectiveHarness, effectiveModel, runner, catalog, defaultModel, efforts, effectiveEffort } =
@@ -247,7 +245,6 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
             </div>
           </div>
         </div>
-        {note}
         {wrong && <p role="alert" className="hm-note hm-bad">{wrong}</p>}
       </div>
       {sheet()}

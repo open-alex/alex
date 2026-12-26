@@ -618,4 +618,32 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       expect(await page.evaluate(() => window.lost)).toEqual([]);
       device.leave();
     });
+
+    test("打开时一步正做到一半，那步之前写的字读到以后就在，不用等答完：首页和点开的对话都是", async ({ page, request, site }) => {
+      const device = await laptop(request, site);
+      const { thread_id } = await send(request, "整理值班手册");
+      const job = await device.turn();
+      for (const [path, run] of [["/", "ls 手册"], ["/c/" + thread_id, "wc 手册"]]) {
+        const words = `先跑 ${run} 看看。`;
+        job.writes(words);
+        job.uses(run, run);
+        // 对话读得慢：那一步开始的时候页面还没开，做完的那一下先到，对话后到。
+        let read;
+        const slow = new Promise((ok) => (read = ok));
+        const whole = new RegExp("/api/v1/threads/" + thread_id);
+        await page.route(whole, (r) => slow.then(() => r.continue()));
+        const live = page.waitForResponse(/\/api\/v1\/events/), asked = page.waitForRequest(whole);
+        await page.goto(path);
+        await Promise.all([live, asked]);
+        await page.waitForTimeout(500);
+        job.used(run, run);
+        await page.waitForTimeout(500);
+        read();
+        await page.unroute(whole);
+        const row = page.locator("[data-doing], [data-live-activity]").first();
+        await expect(row).toContainText("已运行 " + run);
+        await expect(row).toContainText(words);
+      }
+      device.leave();
+    });
   });
