@@ -215,7 +215,8 @@ func (w *workState) lookAt(ctx context.Context, h *Hub) error {
 			w.asksHim(say.T("《%s》的改动还在副本里，没放回你的目录", w.title))
 			return nil
 		}
-		if since := h.now().Sub(last.ended); since >= 0 && since < copyLooked { // the device is still asked what is in there
+		said, _ := h.placing.Load(lookedAfter(w.thread))
+		if since := h.now().Sub(last.ended); said != last.turn && since >= 0 && since < copyLooked { // the device is still asked what is in there
 			w.atWork()
 			return nil
 		}

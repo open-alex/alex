@@ -861,9 +861,15 @@ func goOn(ctx context.Context, h *Hub, tid domain.ThreadID, mid domain.MissionID
 	}()
 	if mid != "" {
 		_, _, _ = h.DispatchNextMissionItem(ctx, mid)
-		if c, err := h.store.Control(ctx, mid); err == nil && c.PutOff && c.Thread == tid {
-			h.settleIdleTurn(ctx, mid, c) // could not be told while the turn was still being wound up
-		}
+		settleAnswered(ctx, h, tid, mid)
+	}
+}
+
+// settleAnswered looks again whether what waited its turn is over, which could not be told
+// while the turn was still being wound up.
+func settleAnswered(ctx context.Context, h *Hub, tid domain.ThreadID, mid domain.MissionID) {
+	if c, err := h.store.Control(ctx, mid); err == nil && c.PutOff && c.Thread == tid {
+		h.settleIdleTurn(ctx, mid, c)
 	}
 }
 
@@ -910,11 +916,11 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 	if back, asked := backAsked(ctx, h, th.ID); asked {
 		go func() {
 			back.happen(after, h, th, ev.EventType == protocol.EventSessionCompleted)
-			noteCopies(after, h, th.ID, turn, wrote)
+			lookAfter(after, h, th, turn, wrote)
 		}()
 		return nil
 	}
-	go noteCopies(after, h, th.ID, turn, wrote)
+	go lookAfter(after, h, th, turn, wrote)
 	goOn(ctx, h, th.ID, th.MissionID)
 	go watchMeeting(context.WithoutCancel(ctx), h)
 	return nil

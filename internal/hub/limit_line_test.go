@@ -240,3 +240,18 @@ func TestWhatWaitedItsTurnInACopyGoesBackAfterTheQuota(t *testing.T) {
 		}
 	})
 }
+
+// It has a copy for the same reason, but was only asked something. That is over as soon as
+// the device has said that nothing is in there, and not when the time for it to say so is up.
+func TestAnAnswerInACopyIsOverAtOnce(t *testing.T) {
+	r := calcRig(t)
+	del, _ := r.say("看看 del 命令怎么写", nil)
+	top, _ := r.inLine(del, "等 del 那条做完，看看 top 命令缺什么")
+	r.ends(top)
+	r.ends(del)
+	r.itsTurn(top)
+	r.ends(top)
+	mid := mustThread(t, r.h, top.ThreadID).MissionID
+	waitForCondition(t, copyLooked/2, func() bool { return missionStatus(t, r.h, mid) == domain.MissionCompleted }, "it to be over")
+	r.comesTo(top, "刚完成", "已回复")
+}
