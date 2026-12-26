@@ -1,5 +1,5 @@
 import { test, expect, capture, inMenu } from "./fixture.js";
-import { bar as work, count as doing } from "./home.js";
+import { bar as work, count as doing, openBar } from "./home.js";
 import { NOW, sample, still } from "./sidebar.js";
 
 // 等他的有几件，写着数的地方不止一处。样例里 1 件等批准、1 件没做完，每一处都该是 2。
@@ -81,6 +81,22 @@ test.describe("域名入口", () => {
       // 不认得的地方也算：屏幕上凡是写着「等你 几」的，一个别的数都没有。
       const said = await page.locator("body").innerText();
       expect([...new Set([...said.matchAll(/等你\s*·?\s*(\d+)/g)].map((m) => m[1]))]).toEqual(["2"]);
+    });
+
+  for (const width of [1440, 390])
+    test(width + "px 没做完的那件，在总台和在对话里都能接着做、先放着", async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.clock.install({ time: new Date(NOW) });
+      await sample(page);
+      for (const path of ["/", "/c"]) {
+        await page.goto(path);
+        await openBar(page);
+        const panel = page.locator("[data-work-panel]");
+        await expect(panel).toContainText("照片备份");
+        for (const act of ["接着做", "先放着"]) await expect(panel.getByRole("button", { name: act }), path).toHaveCount(1);
+        await still(page);
+        await capture(page, path === "/" ? "home" : "talk");
+      }
     });
 
   test("等你的不都有对话：左栏的数照全部的写，列不出来的说在事项里", async ({ page }) => {
