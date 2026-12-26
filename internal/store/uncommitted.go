@@ -36,6 +36,7 @@ type Uncommitted struct {
 	Said     domain.MessageID       `json:"said,omitempty"`   // what the first turn that changed them carried out
 	Read     domain.MessageID       `json:"read,omitempty"`   // while it waits for him to let it go: the last thing of his that was read
 	Title    string                 `json:"title,omitempty"`  // what the change does, for its commit
+	Half     []domain.MessageID     `json:"half,omitempty"`   // what he has asked for that is only half done in them, the last one last
 
 	// Past is the last message in each of the conversations that does not count any more.
 	// It is about something else, or he has let this go since.
@@ -126,8 +127,10 @@ func Names(files []string) string {
 	return text
 }
 
-// LetGo notes that he wants it committed, whatever he has said up to there.
-func (u *Uncommitted) LetGo(upTo map[domain.ThreadID]domain.MessageID) { u.Read, u.Past = "", upTo }
+// LetGo notes that he wants it committed as it is, whatever he has said up to there.
+func (u *Uncommitted) LetGo(upTo map[domain.ThreadID]domain.MessageID) {
+	u.Read, u.Past, u.Half = "", upTo, nil
+}
 
 // What names the files at the start of a sentence.
 func (u *Uncommitted) What() string { return cmp.Or(Names(u.Files), say.T("有些文件")) }

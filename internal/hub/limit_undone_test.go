@@ -38,6 +38,7 @@ func TestWhatHeAddsDoesNotReplaceWhatIsHalfDone(t *testing.T) {
 			s.edit("login.go", "半截")
 			s.hitsLimit(turn, 10*time.Hour)
 			turn = s.turn(tid, adds)
+			s.edit("title.go", "半截")
 			for range limitWaitMost {
 				s.hitsLimit(turn, 10*time.Hour)
 				s.onlyWaits(tid, adds)

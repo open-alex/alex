@@ -201,6 +201,74 @@ test.describe("从域名", () => {
     });
   });
 
+  test("排着等前一件的活轮到时额度用完，写明几点接着做，到点自己做完再提交，不来问他", async ({ page, repo }) => {
+    test.setTimeout(240_000);
+    await host(page, repo);
+    await repo.plan({ write: calc(42, 15), says: "先改了一版" });
+    await say(page, "先改一版计算");
+    await expect(page).toHaveURL(/\/c\/thr_/);
+    const first = page.url().split("/").at(-1).split("?")[0], before = repo.head();
+    await expect(page.getByText("先改了一版").first()).toBeVisible({ timeout: 30_000 });
+    await repo.plan({ queues: { thread_id: first, then: "把计算结果改对" }, says: "排好了" });
+    await page.goto("/c");
+    await say(page, "等上一处做完，把计算结果改对");
+    await expect(page.getByText("排好了").first()).toBeVisible({ timeout: 30_000 });
+    await repo.plan({ write: calc(8), limit: 30 });
+    const stopped = page.locator("[data-stopped]").last();
+    await expect(stopped).toContainText(/额度用完了，约 .+ 恢复，到点自己接着做/, { timeout: 60_000 });
+    const thread = page.url();
+    await repo.plan({ write: calc(42), says: "改好了" });
+    await page.goto("/progress");
+    await expect(lane(page, "waiting")).toContainText(/额度用完了，约 .+ 恢复，到点自己接着做/);
+    await expect(lane(page, "owner")).toHaveCount(0);
+    await capture(page, "queued-limit");
+    expect(repo.git("rev-list", "--count", before + "..HEAD"), "做到一半的没有提交").toBe("1");
+    expect(await repo.now(), "半截还在副本里").toBe(calc(42, 15));
+    await page.goto(thread);
+    await expect(page.getByText("额度恢复了，接着做。", { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect.poll(repo.told, { timeout: 30_000 }).toContain("那一轮要做的是：\n\n把计算结果改对");
+    await expect(page.getByText("这一处改动检查通过，已提交到").first()).toBeVisible({ timeout: 60_000 });
+    expect(repo.git("rev-list", "--count", before + "..HEAD")).toBe("2");
+    expect(await repo.now()).toBe(calc(42));
+    await bothWidths(page, "queued-limit-done", page.getByText("这一处改动检查通过，已提交到").first(), async () => {
+      await expect(page.locator("main")).not.toContainText("在这里说一声");
+      await expect(waiting(page)).toHaveCount(0);
+    });
+    await page.goto("/progress");
+    await expect(lane(page, "done")).toContainText("这一处改动检查通过，已提交到");
+    for (const name of ["owner", "doing", "waiting", "replied"]) await expect(lane(page, name), name).toHaveCount(0);
+  });
+
+  test("改到一半出错断了，又做完他说的另一句，写明前一句没做完来问，接着做完才一起提交", async ({ page, repo }) => {
+    test.setTimeout(240_000);
+    await host(page, repo);
+    const before = repo.head(), card = waiting(page), unit = "\n// 单位：元\n";
+    const both = "前面「把计算结果改对」没做完，calc.go 改了还没有检查和提交。";
+    await repo.plan({ write: calc(7), fails: true });
+    await say(page, "把计算结果改对");
+    await expect(card).toContainText("没做完：模型服务出错", { timeout: 60_000 });
+    await repo.plan({ write: calc(7) + unit, says: "单位写上了" });
+    await say(page, "另外写上单位");
+    await expect(page.getByText("单位写上了")).toBeVisible({ timeout: 40_000 });
+    await expect(card).toContainText(both, { timeout: 40_000 });
+    await bothWidths(page, "half-and-more", card, async () => {
+      await expect(card.getByRole("button", { name: "检查并提交" })).toBeVisible();
+      await expect(page.getByText(both + "想接着做，在这里说一声。")).toHaveCount(1);
+    });
+    const thread = page.url();
+    await page.goto("/progress");
+    await expect(lane(page, "owner")).toContainText(both);
+    expect(repo.head(), "做到一半的没有提交").toBe(before);
+    await repo.plan({ write: calc(42) + unit, says: "两样都好了" });
+    await page.goto(thread);
+    await say(page, "继续");
+    await expect(page.getByText("没有推送（calc.go）").first()).toBeVisible({ timeout: 90_000 });
+    await expect(card).toHaveCount(0);
+    expect(repo.git("rev-parse", "HEAD^"), "一起提交，只有一次").toBe(before);
+    expect(await repo.now()).toBe(calc(42) + unit);
+    await capture(page, "half-finished");
+  });
+
   test("改到一半停下，问一句，接着改，检查中再停下，最后提交并确认做完，改动一直记着", async ({ page, repo }) => {
     test.setTimeout(150_000);
     await host(page, repo);

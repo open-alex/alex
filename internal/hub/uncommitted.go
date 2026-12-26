@@ -222,11 +222,14 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	}
 	asks := err == nil && outcome == "done" && q.Turn == command // what it made is half of something, and how that goes on is up to him
 	made, gone := c.See(sess.NodeID, r, unsure, beside(ctx, h, mid, sess.NodeID, project.Repository)...)
+	finished := !repair && c.Uncommitted != nil && noteHalf(ctx, h, c.Uncommitted, sess, command, outcome, made)
 	if u := c.Uncommitted; !made && u != nil && u.Hold == store.HoldChoice && c.Thread == th.ID {
 		made = !leftOpen(ctx, h, th.ID) // there may be nothing left to change after his answer
 	} else if !made && u != nil && u.Hold == store.HoldLimit { // or once the quota is back
 		turn, _ := h.store.BegunWith(ctx, command, sess.ID)
 		_, made = wentOnWith(ctx, h, th.ID, turn)
+	} else if !made && u != nil && u.Hold == store.HoldHalf { // or when he has had the rest of it done
+		made = finished
 	}
 	if mid == "" {
 		if c.Uncommitted == nil {
@@ -319,7 +322,7 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	if !u.GoesOn() && !asks && u.Hold != store.HoldLimit && (made || repair || was.Hold != u.Hold || was.Why != u.Why) {
 		tell = heldText(c, m)
 	}
-	if err = tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: tell, Now: h.now()}); err == nil && c.Phase == "checking" && c.Job != nil && u.Title == "" && project.Finish != "verify" {
+	if err = tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: tell, Now: h.now()}); err == nil && c.Phase == "checking" && c.Job != nil && u.Title == "" && len(u.Half) == 0 && project.Finish != "verify" {
 		titleOfCommit(ctx, h, c, 0)
 	}
 	return err

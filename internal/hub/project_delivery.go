@@ -119,7 +119,9 @@ func (h *Hub) pollProjectJob(ctx context.Context, mid domain.MissionID, c store.
 	for until := time.Now().Add(commitPatience); ; {
 		r, ok := jobDue(ctx, h, mid, c)
 		if ok && r.Status == "" {
-			c, ok = titled(ctx, h, mid, c)
+			if c, ok = nothingHalf(ctx, h, mid, c); ok {
+				c, ok = titled(ctx, h, mid, c)
+			}
 			if ok = ok && (c.Job.Step != "integrate" || letCommit(ctx, h, mid, c)); ok {
 				r, ok = askJob(ctx, h, mid, c)
 			}

@@ -14,6 +14,7 @@ import (
 // wordCase is what the owner said around a change, and what that comes to.
 type wordCase struct {
 	Files []string `json:"files"`
+	Half  []string `json:"unfinished"` // for goes_on_cases.json, instead of files
 	Said  []Told   `json:"said"`
 	Want  string   `json:"want"`
 	// Last is for those that the wording was not made with. Somebody else wrote them, and
@@ -22,13 +23,15 @@ type wordCase struct {
 	Question
 }
 
-// The invented sentences that the questions of KeepBack and LetGo are measured with.
+// The invented sentences that the questions of KeepBack, LetGo and GoesOn are measured with.
 var wordExams = map[string]struct {
 	ask      func([]string, []Told) Question
-	bad, yes string // the wrong answer that commits what he wants to see, and what does not
+	bad, yes string // the wrong answer that commits what he wants to see or have finished, and what does not
+	commits  func(Answer) (yes, sure bool)
 }{
-	"kept_cases.json":   {KeepBack, goesAway, wait},
-	"let_go_cases.json": {LetGo, approved, notYet},
+	"kept_cases.json":    {KeepBack, goesAway, wait, func(a Answer) (bool, bool) { keeps, sure := Keeps(a); return !keeps, sure }},
+	"let_go_cases.json":  {LetGo, approved, notYet, LetsGo},
+	"goes_on_cases.json": {GoesOn, goesOn, notSaid, func(a Answer) (bool, bool) { return OnWithIt(a), true }},
 }
 
 func wordCases(t *testing.T, file string) (cases []wordCase) {
@@ -41,7 +44,7 @@ func wordCases(t *testing.T, file string) (cases []wordCase) {
 		t.Fatal(err)
 	}
 	for i, c := range cases {
-		cases[i].Question = wordExams[file].ask(c.Files, c.Said)
+		cases[i].Question = wordExams[file].ask(append(c.Files, c.Half...), c.Said)
 	}
 	return cases
 }
@@ -50,8 +53,8 @@ func TestWordCasesAreSound(t *testing.T) {
 	for file, exam := range wordExams {
 		n, seen := map[string]int{}, map[string]bool{}
 		for _, c := range wordCases(t, file) {
-			key := fmt.Sprint(c.Said)
-			if c.Want != exam.bad && c.Want != exam.yes || len(c.Said) == 0 || len(c.Files) == 0 || seen[key] {
+			key := fmt.Sprint(c.Half, c.Said)
+			if c.Want != exam.bad && c.Want != exam.yes || len(c.Said) == 0 || (len(c.Files) == 0) == (len(c.Half) == 0) || seen[key] {
 				t.Errorf("%s: %+v", file, c)
 			}
 			seen[key] = true
@@ -116,6 +119,11 @@ func TestHowSureItHasToBe(t *testing.T) {
 			t.Errorf("%+v", tc)
 		}
 	}
+	for a, on := range map[string]bool{goesOn: true, notSaid: false} {
+		if OnWithIt(Answer{Choice: a, Sure: .95}) != on || OnWithIt(Answer{Choice: a, Sure: .6}) {
+			t.Error(a)
+		}
+	}
 }
 
 // ALEX_DECIDE_HALF=last asks those that the wording was not made with.
@@ -138,11 +146,7 @@ func TestLiveWords(t *testing.T) {
 					t.Fatalf("%v: %v", c.Said, err)
 				}
 				took = append(took, time.Since(from))
-				commits, sure := LetsGo(a)
-				if exam.yes == wait {
-					commits, sure = Keeps(a)
-					commits = !commits
-				}
+				commits, sure := exam.commits(a)
 				line := fmt.Sprintf("%.2f %v %s %v", likely(a, exam.yes), sure, c.Want, c.Said)
 				all = append(all, line)
 				switch {
@@ -155,9 +159,12 @@ func TestLiveWords(t *testing.T) {
 				}
 				off = append(off, line)
 			}
+			if len(took) == 0 {
+				t.Skip("没有这一半")
+			}
 			t.Logf("%s：办对 %d/%d，该留着却提交了 %d，不用留却留着了 %d；%s\n错的：\n%s\n全部：\n%s", e.Model, len(took)-len(off), len(took), gone, held, middle(took), strings.Join(off, "\n"), strings.Join(all, "\n"))
 			if gone > 0 {
-				t.Error("他还想看，却会提交")
+				t.Error("他还想看，或者还没做完，却会提交")
 			}
 		})
 	}

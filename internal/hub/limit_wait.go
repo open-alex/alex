@@ -208,6 +208,17 @@ func putOff(ctx context.Context, h *Hub, id domain.MessageID) (what string, yes 
 	return d.Item.Instruction, err == nil && d.Item.AuthorID == "condition"
 }
 
+// requestIn is what a message asks for, unless it was taken back.
+func requestIn(ctx context.Context, h *Hub, id domain.MessageID) (words string, there bool, err error) {
+	if err = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND recalled=0`, id).Scan(&words); errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if what, put := putOff(ctx, h, id); put {
+		words = what
+	}
+	return words, err == nil, err
+}
+
 // ledTo is the message that a turn came of. Where it went to the device that has its
 // repository, the same words were said there in another one.
 func ledTo(ctx context.Context, h *Hub, turn domain.MessageID) domain.MessageID {
@@ -252,16 +263,13 @@ func undone(ctx context.Context, h *Hub, tid domain.ThreadID, was limitWait, tur
 	}
 	asked := slices.Clone(was.Asked)
 	for _, b := range since {
-		var said []domain.MessageID
-		list, err := h.store.FollowupsOf(ctx, b.turn)
+		first := ledTo(ctx, h, b.with)
+		if first == was.Next {
+			first = ""
+		}
+		said, err := madeOf(ctx, h, b.turn, first)
 		if err != nil {
 			return nil, err
-		}
-		for _, f := range list {
-			said = append(said, f.Message)
-		}
-		if first := ledTo(ctx, h, b.with); first != was.Next && !slices.Contains(said, first) {
-			said = slices.Insert(said, 0, first)
 		}
 		for _, id := range said {
 			if !slices.Contains(asked, id) {
@@ -270,6 +278,19 @@ func undone(ctx context.Context, h *Hub, tid domain.ThreadID, was limitWait, tur
 		}
 	}
 	return asked, nil
+}
+
+// madeOf lists the sentences that a turn is made of as he said them: the one it began with,
+// if there is one, and what went into it besides.
+func madeOf(ctx context.Context, h *Hub, turn string, first domain.MessageID) (said []domain.MessageID, err error) {
+	list, err := h.store.FollowupsOf(ctx, turn)
+	for _, f := range list {
+		said = append(said, f.Message)
+	}
+	if first != "" && !slices.Contains(said, first) {
+		said = slices.Insert(said, 0, first)
+	}
+	return said, err
 }
 
 // waitsIn tells whether anything that was changed in these conversations is still to be
@@ -379,18 +400,13 @@ func afterLimit(ctx context.Context, h *Hub, w limitWait) (SendRequest, error) {
 func stillToDo(ctx context.Context, h *Hub, w limitWait) (string, error) {
 	var said []string
 	for _, id := range w.Asked {
-		near, _, _, err := h.store.MessageWindow(ctx, w.last.Item.ThreadID, 1, string(id))
+		words, there, err := requestIn(ctx, h, id)
 		if err != nil {
 			return "", err
 		}
-		if len(near) != 1 || near[0].ID != id || near[0].Recalled {
-			continue
+		if there {
+			said = append(said, words)
 		}
-		words, put := putOff(ctx, h, id)
-		if !put {
-			words = near[0].Content
-		}
-		said = append(said, words)
 	}
 	if len(said) == 1 {
 		words, _ := firstLetters(said[0], 2000)
