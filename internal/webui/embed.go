@@ -30,6 +30,9 @@ func Handler() http.Handler {
 			stat, sErr := f.Stat()
 			_ = f.Close()
 			if sErr == nil && !stat.IsDir() {
+				if strings.HasPrefix(trimmed, "assets/") { // named by what is in it
+					w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+				}
 				fileServer.ServeHTTP(w, r)
 				return
 			}
