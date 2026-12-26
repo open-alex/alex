@@ -1117,6 +1117,7 @@
   "改动已经回到原样，没有要提交的了。": "The files are back as they were. Nothing is left to commit.",
   "改动已经提交，不是 Alex 提交的，没有独立检查过。": "The changes are committed, but not by Alex, and they were not checked independently.",
   "改动已经提交，也通过了独立检查。": "The changes are committed, and they passed the independent check.",
+  "改动还在副本里，本人的目录里没有等着检查的。他也说了放回去的话，先用 put_back，再用 check": "The changes are still in the copy, and nothing in the owner's folder waits to be checked. If he also said to put them back, use put_back first and then check",
   "改在 %s 上做": "Moved to %s",
   "改文件、联网之前先问你。只看不改的不问": "Asks you before it changes files or goes online. Reading needs no answer",
   "改文件、跑命令之前先问你。只看不改的，和你在 Claude 自己的设置里放行过的，不问": "Asks you before it changes files or runs commands. Reading, and what you allow in Claude's own settings, needs no answer",
