@@ -73,7 +73,7 @@ type place struct {
 // reachable lists the latest conversations a sentence may go to, latest first.
 func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place, error) {
 	live, err := h.store.LiveTurns(ctx, "")
-	again, e := yetToBegin(ctx, h, "")
+	again, e := goesOnByItself(ctx, h, "")
 	if err = cmp.Or(err, e); err != nil {
 		return nil, err
 	}
@@ -850,7 +850,7 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 	}
 	if verb, _ := decide.Target(choice); verb == decide.Stop || verb == decide.StopAll {
 		live, err := h.store.LiveTurns(ctx, "")
-		again, e := yetToBegin(ctx, h, "")
+		again, e := goesOnByItself(ctx, h, "")
 		if err = cmp.Or(err, e); err != nil {
 			return SendResult{}, req, err
 		}

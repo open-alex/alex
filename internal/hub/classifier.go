@@ -400,7 +400,7 @@ func saysStop(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID
 		return false
 	}
 	live, err := h.store.LiveTurns(ctx, tid)
-	again, e := yetToBegin(ctx, h, tid)
+	again, e := goesOnByItself(ctx, h, tid)
 	th, e2 := h.store.GetThread(ctx, tid)
 	if cmp.Or(err, e, e2) != nil || len(live)+len(again) == 0 {
 		return false

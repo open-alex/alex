@@ -30,7 +30,14 @@ func newRelay(t *testing.T, then ...map[string]any) *relay {
 	h := newTestHub(t)
 	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
 	r := &relay{T: t, h: h}
-	r.mac = newStopDevice(t, h, "mac", runs(domain.HarnessCodex, domain.HarnessCC, domain.HarnessAgy, domain.HarnessPi))
+	r.mac = newStopDevice(t, h, "mac", runs(domain.HarnessCodex, domain.HarnessCC, domain.HarnessAgy, domain.HarnessPi), func(d *stopDevice, _ *domain.Node) {
+		d.answer = func(msg protocol.WireMessage) any {
+			if msg.Method == protocol.MethodTurnUndo {
+				return protocol.TurnUndone{Turn: "a1", Back: []string{"part-1"}, Done: true}
+			}
+			return nil
+		}
+	})
 	r.tier(then...)
 	return r
 }

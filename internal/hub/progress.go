@@ -37,6 +37,7 @@ type ProgressItem struct {
 	Unassigned bool                `json:"unassigned,omitempty"`
 	Notice     *PageNotice         `json:"notice,omitempty"`
 	Message    string              `json:"message_id,omitempty"` // whose failure it is, to say that the owner has seen it
+	Limit      string              `json:"limit,omitempty"`      // the turn that waits for its quota, to call that off
 	GroupAsk   *groupAskView       `json:"group_ask,omitempty"`
 	Choice     *choiceView         `json:"choice,omitempty"`
 
@@ -116,8 +117,9 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		}
 	}
 	waits, waiting, e := runsThatWait(ctx, h)
-	if e != nil {
-		return p, e
+	limits, e2 := runsAfterLimit(ctx, h)
+	if waits = append(waits, limits...); cmp.Or(e, e2) != nil {
+		return p, cmp.Or(e, e2)
 	}
 	p.Conditions, e = h.waitInfo(ctx, missions, controls)
 	if e != nil {

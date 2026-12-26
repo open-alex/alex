@@ -132,7 +132,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	h.nodes.clock = h.now
 	h.nodes.SetOnNodeChange(func(ctx context.Context, nodeID domain.NodeID, online bool) {
 		if online {
-			h.circuit.ResetNode(nodeID)
+			h.circuit.Reconnected(nodeID)
 		} else {
 			h.rememberDisconnect(ctx, nodeID)
 			resendDecisions(ctx, h, nodeID, nil)
@@ -1300,7 +1300,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			h.feishuLive.OnApprovalRequested(ctx, createdApr, th)
 		}
 
-	case protocol.EventUsageReported:
+	case protocol.EventUsageReported, protocol.EventQuotaReported:
 		if err := takeUsage(ctx, h, ev, th, sess, meta); err != nil {
 			return err
 		}

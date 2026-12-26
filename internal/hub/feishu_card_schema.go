@@ -46,6 +46,7 @@ const (
 	FeishuTurnStateMerged    FeishuTurnState = "merged" // a later message gets the answer
 	FeishuTurnStateUnsent    FeishuTurnState = "unsent" // no turn began, so there is none to try again
 	FeishuTurnStateBelow     FeishuTurnState = "below"  // the answer is a message of its own
+	FeishuTurnStateResting   FeishuTurnState = "limit"  // it goes on by itself when its quota is back
 )
 
 // FeishuToolStep represents one tool execution row inside a TurnCard's collapsible trace panel.
@@ -77,6 +78,7 @@ type FeishuTurnCardSnapshot struct {
 	Notice       string // why this turn runs in a new session
 	Tier         string // what it works with instead of the chosen permission, see tierInEffect
 	Waits        string // why a turn that has come to its end is still running
+	Limit        string // the turn that waits for its quota, to call that off
 	Markdown     string
 	ErrorMessage string
 	Elapsed      time.Duration
@@ -382,6 +384,8 @@ func buildFeishuTurnActionButtons(snap FeishuTurnCardSnapshot) []map[string]any 
 				},
 			}},
 		}}
+	case FeishuTurnStateResting:
+		return limitButtons(snap)
 	case FeishuTurnStateFailed, FeishuTurnStateCanceled:
 		return []map[string]any{{
 			"tag":        "button",
@@ -1650,6 +1654,8 @@ func feishuTurnStatePresentation(state FeishuTurnState) (title, tagColor, dotCol
 		return say.T("并到后一句"), "grey", "grey"
 	case FeishuTurnStateBelow:
 		return say.T("有结果了"), "grey", "grey"
+	case FeishuTurnStateResting:
+		return say.T("等额度恢复"), "grey", "grey"
 	default:
 		return say.T("处理中"), "wathet", "trace_running"
 	}

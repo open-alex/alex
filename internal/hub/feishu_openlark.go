@@ -1395,6 +1395,9 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, bot *botConn
 	case phaseChoice:
 		return pickFromCard(ctx, h, bot, event, cfg, syncBudget), nil
 
+	case callOffLimit:
+		return noNeedFromCard(ctx, h, OutboxPayload{BotScope: bot.scopeID(), OwnerScope: feishuOwnerBinding(cfg), ChatType: "p2p"}, event), nil
+
 	case "retry":
 		tidStr, _ := val["thread_id"].(string)
 		tid := domain.ThreadID(strings.TrimSpace(tidStr))

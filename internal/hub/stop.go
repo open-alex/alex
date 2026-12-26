@@ -62,6 +62,9 @@ func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) 
 		next := slices.IndexFunc(turns, func(d store.Delivery) bool { return !asked[d.Item.ID] })
 		if next < 0 && !waited && ctx.Value(holding{}) == nil {
 			waited = true
+			if asked, err := callOffLimitWait(ctx, h, tid, ""); err != nil || asked != "" && !stopped {
+				return say.T(waitCalledOff), off, err
+			}
 			if again, _ := yetToBegin(ctx, h, tid); len(again) > 0 {
 				held, release := hold(ctx, h, tid)
 				back := keepBack(held, h, tid)
@@ -311,7 +314,7 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 		return res, false, nil
 	}
 	running, err := h.store.LiveTurns(ctx, req.ThreadID)
-	again, e := yetToBegin(ctx, h, req.ThreadID)
+	again, e := goesOnByItself(ctx, h, req.ThreadID)
 	if err = cmp.Or(err, e); err != nil {
 		return res, true, err
 	}

@@ -43,10 +43,11 @@ func (s *Store) SaidBefore(ctx context.Context, a, b domain.MessageID) (older bo
 }
 
 // OwnerSpoke tells whether the owner said something in a conversation after a
-// message, or is about to because it waits there.
+// message, or is about to because it waits there. What Alex says to go on with a
+// sentence of his has the mark of that too.
 func (s *Store) OwnerSpoke(ctx context.Context, tid domain.ThreadID, after domain.MessageID) (spoke bool, err error) {
 	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages m JOIN system_state o ON o.key='owner-word:'||m.id
-  WHERE m.thread_id=?1 AND m.rowid>COALESCE((SELECT rowid FROM messages WHERE id=?2), 0))
+  WHERE m.thread_id=?1 AND m.sender_type='user' AND m.rowid>COALESCE((SELECT rowid FROM messages WHERE id=?2), 0))
  OR EXISTS(SELECT 1 FROM instructions WHERE source='followup' AND status IN ('held','sending') AND json_extract(item,'$.thread_id')=?1)`, string(tid), string(after)).Scan(&spoke)
 	return spoke, err
 }

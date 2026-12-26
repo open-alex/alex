@@ -237,6 +237,7 @@ func Restore(ctx context.Context, backupPath, targetDBPath string) (*Store, erro
 		{q: `UPDATE mission_workspace SET control_json=json_set(control_json,'$.uncommitted.hold','blocked','$.uncommitted.why',json_extract(control_json,'$.detail'),'$.uncommitted.look',json('true')) WHERE json_extract(nullif(control_json,''),'$.uncommitted.node_id') IS NOT NULL AND coalesce(json_extract(control_json,'$.uncommitted.hold'),'')<>'passed'`},
 		{q: `UPDATE outbox SET status = 'needs_review' WHERE status = 'pending'`},
 		{q: `DELETE FROM system_state WHERE key='owner_notices_since'`}, // what the backup left behind is not news
+		{q: `DELETE FROM system_state WHERE key LIKE 'limit-wait:%'`},   // it may have gone on long ago
 		{q: `UPDATE sessions SET status = 'outcome_unknown' WHERE status IN ('starting', 'running', 'waiting_approval')`},
 		{q: `UPDATE threads SET status='outcome_unknown',slot_state='released',queue_rank=0 WHERE status IN ('running','starting','waiting_approval','queued')`},
 		{q: `UPDATE approvals SET status='expired',resolver='restore',resolved_at=? WHERE status='pending'`, args: []any{doneAt}},

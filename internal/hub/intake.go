@@ -200,6 +200,9 @@ func keepNotice(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 }
 
 func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
+	if ev.EventType == protocol.EventQuotaReported {
+		return keepQuotas(ctx, h, ev, sess)
+	}
 	var p struct {
 		Model        string  `json:"model"`
 		InputTokens  int64   `json:"input_tokens"`

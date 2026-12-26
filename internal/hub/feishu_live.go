@@ -722,6 +722,8 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 
 	bgCtx, cancel := context.WithTimeout(context.WithoutCancel(turnCtx), 20*time.Second)
 	defer cancel()
+	snap = restingAtLimit(bgCtx, m.hub, t.threadID, snap)
+	finalText = snap.Markdown
 
 	if finalText == "" && snap.State == FeishuTurnStateCompleted {
 		told, words := saidUnseen(bgCtx, m.hub, t)
@@ -801,6 +803,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			ThreadID:     string(t.threadID),
 			Reply:        snap.Reply,
 			AllowRetry:   snap.State == FeishuTurnStateFailed && !target.Restricted,
+			Buttons:      limitButtons(snap),
 			WebURL:       replyWebURL,
 			ChatType:     target.ChatType,
 			Visibility:   target.Visibility,
@@ -817,7 +820,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		switch snap.State {
 		case FeishuTurnStateFailed:
 			reaction = FeishuReactionFailed
-		case FeishuTurnStateCanceled, FeishuTurnStateUnsent:
+		case FeishuTurnStateCanceled, FeishuTurnStateUnsent, FeishuTurnStateResting:
 			reaction = FeishuReactionStopped
 		case FeishuTurnStateMerged:
 			reaction, status = FeishuReactionStopped, "canceled"

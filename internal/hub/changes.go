@@ -68,6 +68,7 @@ func undoTurn(ctx context.Context, h *Hub, sess domain.Session, turn string) (ou
 		there.Dir = cmp.Or(out.Dir, sess.CWD) // an older device does not say
 		lookAfterUndo(ctx, h, sess, there.Dir)
 		noteUndone(ctx, h, sess, there)
+		_, _ = callOffLimitWait(ctx, h, sess.ThreadID, "") // it would do the same once more
 	}
 	return out, err
 }

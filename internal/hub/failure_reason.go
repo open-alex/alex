@@ -115,6 +115,7 @@ type stopping struct {
 	Next   string `json:"next"`
 	Detail string `json:"detail"`
 	Open   bool   `json:"open,omitempty"`
+	Wait   string `json:"wait,omitempty"` // the turn that goes on by itself when its quota is back, unless he calls that off
 }
 
 func whyStopped(status, message string, now time.Time) stopping {
@@ -168,7 +169,13 @@ func stopWords(status, message string) (why, next, detail string) {
 
 // stopLine is the same in one paragraph for Feishu.
 func stopLine(status, message string) string {
-	s := whyStopped(status, message, time.Now())
+	return whyStopped(status, message, time.Now()).line()
+}
+
+func (s stopping) line() string {
+	if s.Wait != "" {
+		return say.T("%s。", s.Why)
+	}
 	text := say.T("没做完：%s。%s。", s.Why, fmt.Sprintf(s.Next, say.T("打开对话")))
 	if s.Open && s.Detail != "" {
 		text += "\n\n" + s.Detail
@@ -179,6 +186,9 @@ func stopLine(status, message string) string {
 // here is advice to someone who has the conversation open already. The English
 // begins "%s and".
 func here(next string) string {
+	if next == "" {
+		return ""
+	}
 	text := []rune(strings.TrimPrefix(strings.TrimLeft(fmt.Sprintf(next, ""), ", "), "and "))
 	text[0] = unicode.ToUpper(text[0])
 	return string(text)

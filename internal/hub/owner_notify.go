@@ -490,7 +490,8 @@ WHERE o.status='pending'`, voidPrefix)
 // has deleted or that another one has taken the place of, and every turn already dealt with.
 func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
 	turns, err := lastTurns(ctx, h, `i.source='chat' AND i.delivery<>'left' AND t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND rtrim(i.updated_at, 'Z')>=?`, sqlTime(since))
-	if err != nil {
+	limits, e := limitWaits(ctx, h)
+	if err = cmp.Or(err, e); err != nil {
 		return nil, err
 	}
 	for _, turn := range turns {
@@ -508,7 +509,7 @@ FROM messages m WHERE m.id=?`, c.id).Scan(&status, &shown); err != nil {
 		}
 		// It is tried again, see triedAgain, and missedRuns says so if that takes too
 		// long. Unless the owner said something it did not get to.
-		if again, err := turn.again(ctx, h); err != nil {
+		if again, err := turn.again(ctx, h, limits); err != nil {
 			return nil, err
 		} else if again || turn.deleted {
 			continue
@@ -523,7 +524,7 @@ FROM messages m WHERE m.id=?`, c.id).Scan(&status, &shown); err != nil {
 		} else if old {
 			c.known = say.Later("同一件事，没有再发飞书")
 		}
-		c.why, c.next, c.detail = stopWords(turn.status, turn.failure)
+		c.why, c.next, c.detail = turn.words()
 		if turn.job != "" && turn.kind != "once" {
 			c.next += say.T("。这个任务跑成功之前，再失败不再重复提醒")
 		}

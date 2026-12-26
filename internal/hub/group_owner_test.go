@@ -288,9 +288,10 @@ func TestADraftThatNobodyRewritesIsLeftToTheOwner(t *testing.T) {
 
 // He is told in words what was wrong, and where he can do something about it.
 func TestTheOwnerReadsWhyInWords(t *testing.T) {
+	back := time.Now().Add(2 * time.Hour).Truncate(time.Second)
 	g := newGroupTown(t, func(q protocol.OutsiderParams) protocol.OutsiderResult {
 		if q.Turn.Harness == domain.HarnessCC {
-			return protocol.OutsiderResult{Failed: "You've hit your limit", Class: domain.ErrQuotaExhaust}
+			return protocol.OutsiderResult{Failed: "You've hit your limit", Class: domain.ErrQuotaExhaust, Resets: back.Unix()}
 		}
 		return protocol.OutsiderResult{Failed: "exit status 7: MARK-RAW"}
 	})
@@ -300,6 +301,9 @@ func TestTheOwnerReadsWhyInWords(t *testing.T) {
 	said, raw, _ := strings.Cut(a.Why, "\n\n")
 	if want := []string{"mac 上的 Claude Code：额度用完了", "mac 上的 Codex：执行器报了错"}; !slices.Equal(slices.Sorted(strings.SplitSeq(said, "\n")), want) || raw != "exit status 7: MARK-RAW" {
 		t.Fatalf("the page says %q", a.Why)
+	}
+	if rests := g.h.circuit.State(g.mac.id, domain.HarnessCC); rests.CooldownAt == nil || !rests.CooldownAt.Equal(back) {
+		t.Fatalf("Claude rests until %v, and its quota is back at %v", rests.CooldownAt, back)
 	}
 	var word posted
 	waitForCondition(t, 5*time.Second, func() bool {
