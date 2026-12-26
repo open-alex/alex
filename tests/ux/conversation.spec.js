@@ -77,6 +77,7 @@ test("图片与文档移除、上传、无正文发送、预览和原文件下�
   await attach.setInputFiles([file, picture]);
   await button(page, "发送消息").click();
   await expect(page.locator("[data-message-attachments]").first()).toBeVisible();
+  await expect(page).toHaveURL(/\/c\/.+/); // 到了它自己那条里再刷新
   await page.reload();
   await page.locator("[data-message-attachments]").getByAltText("photo.png").click();
   const dialog = page.getByRole("dialog");
