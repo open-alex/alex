@@ -158,8 +158,8 @@ func TestTheUpdateKeepsHisSessions(t *testing.T) {
 					t.Fatalf("%+v", res)
 				}
 				cmd := nextDispatch(t, cmds)
-				if cmd.SessionID != first.SessionID || cmd.ResumeRef == "" {
-					t.Fatalf("%s goes on in %s", first.SessionID, cmd.SessionID)
+				if cmd.SessionID != first.SessionID || cmd.ResumeRef == "" || cmd.PrefixHash != tc.hash {
+					t.Fatalf("%s goes on in %s, and is told %q", first.SessionID, cmd.SessionID, cmd.PrefixBlock)
 				}
 				finishReply(t, h, cmd)
 			}

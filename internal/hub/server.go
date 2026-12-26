@@ -729,11 +729,14 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if skills.digest != "" {
 		digest = "\n\n[Alex 托管技能版本] " + skills.digest
 	}
-	unlinked := ag.SystemPrompt + rules + skills.text + digest // as a session was told in Feishu, before he had his extensions there too
-	ag.SystemPrompt += rules + skills.text + links + digest
-	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && !slices.ContainsFunc([]string{ag.SystemPrompt, unlinked}, func(told string) bool {
-		return sameInstructions(priorSess.PrefixHash, priorSess.ToolsHash, told, per)
-	}) {
+	setup := ag.SystemPrompt + rules + skills.text
+	told := []string{setup + links + digest, setup + digest} // the second is how it began in Feishu before he had his extensions there too
+	as := 0
+	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" {
+		as = slices.IndexFunc(told, func(text string) bool { return sameInstructions(priorSess.PrefixHash, priorSess.ToolsHash, text, per) })
+	}
+	ag.SystemPrompt = told[max(as, 0)]
+	if as < 0 {
 		fresh = say.T("全局指令、角色或技能和上一轮不同")
 		if priorSess.NodeID == node.ID && priorSess.Harness == harness && managed(ctx, h, priorSess.ID) != (skills.digest != "") {
 			fresh = say.T("%s 在这台设备上能动的范围和上一轮不同", feishuFriendlyHarnessName(string(harness)))
