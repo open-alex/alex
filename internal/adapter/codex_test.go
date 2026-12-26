@@ -3,6 +3,7 @@ package adapter
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -215,6 +216,27 @@ func TestCodexWorksFreelyInItsDirectoryWhereItMayEdit(t *testing.T) {
 	if thread["sandbox"] != "workspace-write" || thread["approvalPolicy"] != "on-request" || thread["approvalsReviewer"] != "auto_review" ||
 		fmt.Sprint(turn["sandboxPolicy"]) != "map[networkAccess:false type:workspaceWrite writableRoots:[/work]]" || turn["approvalPolicy"] != "on-request" || turn["approvalsReviewer"] != "auto_review" {
 		t.Fatalf("%v\n%v", thread, turn)
+	}
+}
+
+// Alex's data is on another disk, and so is what it gives a turn to write to. Codex 0.180
+// runs nothing for a turn that has such a directory through a link.
+func TestCodexGetsNoDirectoryThroughALink(t *testing.T) {
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	real, link := filepath.Join(top, "disk", "work"), filepath.Join(top, "alex", "work")
+	if err = errors.Join(err, os.MkdirAll(real, 0o700), os.Symlink("disk", filepath.Dir(link))); err != nil {
+		t.Fatal(err)
+	}
+	req := protocol.AdapterStartRequest{PermissionMode: domain.PermAuto, ScopeRoots: []string{"/work", link}}
+	buf := &turnBuffer{}
+	if err := NewCodexAdapter("", "").startTurn(&codexSession{stdin: buf, threadID: "thread"}, req); err != nil {
+		t.Fatal(err)
+	}
+	req.Grant = &protocol.WorkspaceGrant{Work: "/work", Scratch: "/scratch"}
+	for _, got := range []string{buf.String(), strings.Join(codexGrantArgs(req), " ")} {
+		if !strings.Contains(got, `"/work"`) || !strings.Contains(got, `"`+real+`"`) || strings.Contains(got, link) {
+			t.Errorf("%s", got)
+		}
 	}
 }
 

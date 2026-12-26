@@ -389,7 +389,7 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 		params["approvalsReviewer"] = "auto_review"
 		params["sandboxPolicy"] = map[string]any{
 			"type":          "workspaceWrite",
-			"writableRoots": req.ScopeRoots,
+			"writableRoots": realDirs(req.ScopeRoots),
 			"networkAccess": req.ChatNetwork,
 		}
 	}
