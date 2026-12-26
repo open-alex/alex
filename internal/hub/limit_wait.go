@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -30,15 +31,19 @@ const (
 )
 
 type limitWait struct {
-	Turn  string           `json:"turn"` // the one that ran out
-	Said  domain.MessageID `json:"said"` // what it was to do
-	Next  domain.MessageID `json:"next"` // what Alex says to go on. It is on record before, so that it says that once
-	At    time.Time        `json:"at"`   // when it ran out
-	Until time.Time        `json:"until"`
-	Round int              `json:"round"`
-	Over  bool             `json:"over,omitempty"` // it has waited often enough, and he decides
+	Turn  string             `json:"turn"`  // the one that ran out
+	Said  domain.MessageID   `json:"said"`  // what it was to do
+	Asked []domain.MessageID `json:"asked"` // that, and all else he has asked there that is not done, the earliest first
+	Next  domain.MessageID   `json:"next"`  // what Alex says to go on. It is on record before, so that it says that once
+	At    time.Time          `json:"at"`    // when it ran out
+	Until time.Time          `json:"until"`
+	Round int                `json:"round"`
+	Over  bool               `json:"over,omitempty"` // it has waited often enough, and he decides
+	Past  bool               `json:"past,omitempty"` // he has said something since, and that decides. Kept for what is not done
 
 	last store.Delivery
+	raw  string
+	dead bool // nobody goes on with any of it, whatever he says next
 }
 
 // believable is when an executor says that its quota is back, or 0 if that cannot be
@@ -57,23 +62,30 @@ func limitWaitIn(ctx context.Context, h *Hub, tid domain.ThreadID) (w limitWait,
 	if errors.Is(err, sql.ErrNoRows) {
 		return w, false, nil
 	}
-	if err != nil || json.Unmarshal([]byte(raw), &w) != nil {
+	if err != nil {
 		return w, false, err
 	}
+	if json.Unmarshal([]byte(raw), &w) != nil {
+		return limitWait{raw: raw, dead: true}, false, nil
+	}
+	w.raw = raw
 	var status string
 	w.last, status, err = h.store.LastTurn(ctx, tid)
 	if errors.Is(err, sql.ErrNoRows) {
+		w.dead = true
 		return w, false, nil
 	}
 	if err != nil {
 		return w, false, err
 	}
-	if it := w.last.Item; it.ID != w.Turn || it.StopAt != nil || status != string(domain.SessionPausedQuota) {
+	it := w.last.Item
+	latest := it.ID == w.Turn
+	if status == string(domain.SessionDetachedExternal) || latest && (it.StopAt != nil || status != string(domain.SessionPausedQuota)) {
+		w.dead = true
 		return w, false, nil
 	}
-	var gone bool
-	err = h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM threads WHERE id=? AND archived_at<>'') OR EXISTS(SELECT 1 FROM messages WHERE id=? AND recalled<>0)`, tid, w.Said).Scan(&gone)
-	return w, !gone, err
+	err = h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM threads WHERE id=? AND archived_at<>'') OR EXISTS(SELECT 1 FROM messages WHERE id=? AND recalled<>0)`, tid, w.Said).Scan(&w.dead)
+	return w, latest && !w.Past && !w.dead, err
 }
 
 // limitWaits lists them all, those that are over as well.
@@ -146,8 +158,12 @@ func waitForQuota(ctx context.Context, h *Hub, th domain.Thread, sess domain.Ses
 		return tell(plain), false, nil
 	}
 	w := limitWait{Turn: it.ID, Said: ledTo(ctx, h, it.InputID), Next: domain.MessageID(domain.NewID("msg")), At: h.now(), Until: time.Unix(broke.resets, 0).UTC(), Round: 1, last: last}
-	if was, on := wentOnWith(ctx, h, th.ID, it.InputID); on {
+	was, on := wentOnWith(ctx, h, th.ID, it.InputID)
+	if on {
 		w.Said, w.Round = was.Said, was.Round+1
+	}
+	if w.Asked, err = undone(ctx, h, th.ID, was, it.ID); err != nil {
+		return tell(plain), false, err
 	}
 	w.Over = w.Round > limitWaitMost
 	if !w.Until.After(w.At) { // it is late with that, or its clock is
@@ -172,11 +188,59 @@ func ledTo(ctx context.Context, h *Hub, turn domain.MessageID) domain.MessageID 
 }
 
 // wentOnWith tells whether a turn is one that Alex began after a limit, and what had
-// waited for it.
+// waited there last.
 func wentOnWith(ctx context.Context, h *Hub, tid domain.ThreadID, turn domain.MessageID) (was limitWait, on bool) {
 	raw, err := h.store.GetSystemState(ctx, limitWaitKey+string(tid))
 	on = err == nil && json.Unmarshal([]byte(raw), &was) == nil && was.Next != "" && was.Next == ledTo(ctx, h, turn)
 	return was, on
+}
+
+// undone lists what he has asked in a conversation that is not done: what waited there
+// before, and what every turn since then was made of. As soon as one of them does what it
+// was to do, or he stops it, nothing of that is on record any more, see nothingLeft.
+func undone(ctx context.Context, h *Hub, tid domain.ThreadID, was limitWait, turn string) ([]domain.MessageID, error) {
+	rows, err := h.store.Reader().QueryContext(ctx, `SELECT i.id,json_extract(i.item,'$.input_message_id') FROM instructions i JOIN sessions s ON s.id=i.session_id
+ WHERE s.thread_id=?1 AND i.source='chat' AND i.delivery<>'' AND json_extract(i.item,'$.firing') IS NULL AND NOT coalesce(json_extract(i.item,'$.others'),0)
+ AND (i.id=?2 OR i.rowid>(SELECT rowid FROM instructions WHERE id=?3)) ORDER BY i.rowid`, tid, turn, was.Turn)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	type begun struct {
+		turn string
+		with domain.MessageID
+	}
+	var since []begun
+	for rows.Next() {
+		var b begun
+		if err = rows.Scan(&b.turn, &b.with); err != nil {
+			return nil, err
+		}
+		since = append(since, b)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	asked := slices.Clone(was.Asked)
+	for _, b := range since {
+		var said []domain.MessageID
+		list, err := h.store.FollowupsOf(ctx, b.turn)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range list {
+			said = append(said, f.Message)
+		}
+		if first := ledTo(ctx, h, b.with); first != was.Next && !slices.Contains(said, first) {
+			said = slices.Insert(said, 0, first)
+		}
+		for _, id := range said {
+			if !slices.Contains(asked, id) {
+				asked = append(asked, id)
+			}
+		}
+	}
+	return asked, nil
 }
 
 // waitsIn tells whether anything that was changed in these conversations is still to be
@@ -241,13 +305,16 @@ func afterLimit(ctx context.Context, h *Hub, w limitWait) (SendRequest, error) {
 	if formerly(ctx, h, account) {
 		return SendRequest{}, refusal(say.T(accountGone))
 	}
-	words, _ := firstLetters(said.Content, 2000)
+	words, err := stillToDo(ctx, h, w)
+	if err != nil {
+		return SendRequest{}, err
+	}
 	notice := say.T("额度恢复了，接着做。")
 	req := SendRequest{Channel: "web", ThreadID: it.ThreadID, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness,
 		Model: cmp.Or(sess.Model, "default"), Effort: cmp.Or(sess.Effort, "default"), CWD: sess.CWD,
 		PermissionMode: stepTier(ctx, h, store.MissionMailboxItem{ThreadID: it.ThreadID, Permission: sess.PermissionMode}), placed: true,
 		by: speaker{Name: name, Proved: it.Proved}, message: w.Next, Prompt: notice, controlNotice: notice,
-		modelPrompt: "[Alex] 额度恢复了。上一轮做到中途时额度用完，停下了。现在接着把它做完：先看清已经做到哪一步，做过的不要重做，改过的文件先核对现状。本人后来说过别的，以后来说的为准。那一轮要做的是：\n\n" + words}
+		modelPrompt: "[Alex] 额度恢复了。上一轮做到中途时额度用完，停下了。现在接着把它做完：先看清已经做到哪一步，做过的不要重做，改过的文件先核对现状。本人后来说过别的，以后来说的为准。" + words}
 	if !slices.Equal(sess.ScopeRoots, []string{sess.CWD}) {
 		req.ScopeRoots = sess.ScopeRoots
 	}
@@ -266,6 +333,31 @@ func afterLimit(ctx context.Context, h *Hub, w limitWait) (SendRequest, error) {
 	return req, err
 }
 
+// stillToDo is what he has asked for that is not done, in his words. All of it is there,
+// however much that is, in as many letters as a new session is told of a conversation.
+func stillToDo(ctx context.Context, h *Hub, w limitWait) (string, error) {
+	var said []string
+	for _, id := range w.Asked {
+		near, _, _, err := h.store.MessageWindow(ctx, w.last.Item.ThreadID, 1, string(id))
+		if err != nil {
+			return "", err
+		}
+		if len(near) == 1 && near[0].ID == id && !near[0].Recalled {
+			said = append(said, near[0].Content)
+		}
+	}
+	if len(said) == 1 {
+		words, _ := firstLetters(said[0], 2000)
+		return "那一轮要做的是：\n\n" + words, nil
+	}
+	text := "还没做完的有这几句，先说的在前，都要做完；后面的改了前面的，按后面的做："
+	for i, words := range said {
+		words, _ = firstLetters(words, min(2000, noteLimit/len(said)))
+		text += fmt.Sprintf("\n\n%d. %s", i+1, words)
+	}
+	return text, nil
+}
+
 func goOnAfterLimits(ctx context.Context, h *Hub) {
 	kept, _ := h.store.SystemStates(ctx, limitWaitKey)
 	for id := range kept {
@@ -278,7 +370,7 @@ func goOnAfterLimits(ctx context.Context, h *Hub) {
 func goOnAfterLimit(ctx context.Context, h *Hub, tid domain.ThreadID) {
 	ctx = context.WithValue(context.WithoutCancel(ctx), nodeReadLoopKey{}, nil)
 	stays := func(w limitWait, counts bool, err error) bool {
-		return err != nil || counts && (w.Over || w.Until.After(h.now()) || !h.nodes.IsOnline(w.last.Item.NodeID))
+		return err != nil || !counts && !w.dead || counts && (w.Over || w.Until.After(h.now()) || !h.nodes.IsOnline(w.last.Item.NodeID))
 	}
 	if stays(limitWaitIn(ctx, h, tid)) {
 		return // without holding the conversation up
@@ -309,7 +401,7 @@ func goOnAfterLimit(ctx context.Context, h *Hub, tid domain.ThreadID) {
 	case !h.nodes.IsOnline(w.last.Item.NodeID):
 		return // when that is back
 	default:
-		overtakeLimitWait(ctx, h, tid)
+		passedBy(ctx, h, tid, w)
 		defer settleHalves(ctx, h, tid)
 		if th, e := h.store.GetThread(ctx, tid); e == nil {
 			text := say.T("额度恢复了，但没能接着做：%s", failureReason(ctx, h, err))
@@ -327,13 +419,65 @@ func dropLimitWait(ctx context.Context, h *Hub, tid domain.ThreadID) {
 	}
 }
 
-// overtakeLimitWait does so where the card in Feishu still tells him of it, because he says
-// something else, say.
-func overtakeLimitWait(ctx context.Context, h *Hub, tid domain.ThreadID) {
-	if w, waits, _ := limitWaitIn(ctx, h, tid); waits && !w.Over {
+// givesWay is for whoever takes in what is said in a conversation. What waits there gives
+// way to that once it is on its way to a device, or kept for one. What could not be sent
+// was not said, and the wait goes on.
+func givesWay(ctx context.Context, h *Hub, tid domain.ThreadID) (once func()) {
+	w, counts, err := limitWaitIn(ctx, h, tid)
+	if err != nil || !counts {
+		return func() {}
+	}
+	return func() {
+		ctx := context.WithoutCancel(ctx)
+		last, _, err := h.store.LastTurn(ctx, tid)
+		kept, e := h.store.Followups(ctx, tid)
+		if cmp.Or(err, e) == nil && (last.Item.ID != w.Turn || slices.ContainsFunc(kept, w.overtakenBy)) {
+			passedBy(ctx, h, tid, w)
+		}
+	}
+}
+
+// overtakenBy tells whether a sentence that is kept was said since the turn ran out.
+func (w limitWait) overtakenBy(f store.Followup) bool {
+	return f.Status != store.FollowupUnsent && f.Past == w.Turn
+}
+
+// passedBy has what waits go on no more, but keeps what is not done: if what he says next
+// runs out of quota as well, that comes along. What he has put away himself does not.
+func passedBy(ctx context.Context, h *Hub, tid domain.ThreadID, w limitWait) {
+	if !w.Over {
 		overOnCard(ctx, h, w, FeishuTurnStateGivenUp, say.T(waitGivenUp))
+	} else if _, err := h.store.GetSystemState(ctx, seenKey+string(w.last.Item.InputID)); err == nil {
+		_, _ = h.store.TakeSystemState(ctx, limitWaitKey+string(tid), w.raw)
+		return
+	}
+	next := w
+	next.Past = true
+	raw, _ := json.Marshal(next)
+	_, _ = h.store.SwapSystemState(ctx, limitWaitKey+string(tid), w.raw, string(raw)) // else its turn has ended already, and says more
+}
+
+// nothingLeft is told how a turn ended. Once one has done what it was to do, nothing that
+// he said before comes up again. One that has asked him something is not done, and neither
+// is one that ended because he narrowed the permission. Where he stops one, see interrupt.
+func nothingLeft(ctx context.Context, h *Hub, tid domain.ThreadID, outcome string) {
+	if _, err := openChoice(ctx, h, tid); outcome == "done" && errors.Is(err, sql.ErrNoRows) {
+		dropLimitWait(ctx, h, tid)
+	}
+}
+
+// asItIs has nobody go on in a conversation, because he takes what was changed there as it
+// is. What works there now is not touched.
+func asItIs(ctx context.Context, h *Hub, tid domain.ThreadID) {
+	w, waits, err := limitWaitIn(ctx, h, tid)
+	if _, busy, e := underWay(ctx, h, tid); cmp.Or(err, e) != nil || busy {
+		return
 	}
 	dropLimitWait(ctx, h, tid)
+	if waits && !w.Over {
+		overOnCard(ctx, h, w, FeishuTurnStateGivenUp, say.T(waitGivenUp))
+		go goOn(context.WithoutCancel(ctx), h, tid, "")
+	}
 }
 
 // callOffLimitWait does so because the owner does not want it any more, so it does not
@@ -358,6 +502,9 @@ func giveUpLimitWait(ctx context.Context, h *Hub, tid domain.ThreadID, turn stri
 		}
 		w, counts, err := limitWaitIn(ctx, h, tid)
 		if err != nil || !counts || w.Over || turn != "" && turn != w.Turn {
+			if err == nil && turn == "" { // what he said before is not to come up again either
+				dropLimitWait(ctx, h, tid)
+			}
 			return "", err
 		}
 		was = w

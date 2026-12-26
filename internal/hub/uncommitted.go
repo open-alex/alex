@@ -953,10 +953,7 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (s
 		u.LetGo(last)
 	}
 	for _, tid := range u.Threads { // as they are, and not when more is done to them
-		if waitsIn(ctx, h, []domain.ThreadID{tid}) {
-			overtakeLimitWait(ctx, h, tid)
-			go goOn(context.WithoutCancel(ctx), h, tid, "")
-		}
+		asItIs(ctx, h, tid)
 	}
 	passed := commit && passedCheck(c) && c.Blind == nil
 	commit = commit && (c.Job == nil || c.Job.Finish != "verify")

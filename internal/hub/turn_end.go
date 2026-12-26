@@ -201,6 +201,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	if err := noteChange(ctx, h, th, sess, command, how, ev.Payload); err != nil {
 		return err
 	}
+	nothingLeft(ctx, h, th.ID, how)
 	if st == domain.SessionCompleted && h.verifiedOwner(ctx, savedPrompt.ownerBinding) { // what was opened for the change goes by the same name
 		go nameThread(context.WithoutCancel(ctx), h, th.ID)
 	}

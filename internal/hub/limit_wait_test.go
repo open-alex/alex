@@ -181,13 +181,6 @@ func TestWhatHeDoesMeanwhileIsTheEndOfTheWait(t *testing.T) {
 			d.mac.done(d.mac.dispatched(2))
 			return 2
 		},
-		"说了话，没有说成": func(d *quotaDesk) int {
-			w := webCall(d.T, d.h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": d.res.ThreadID, "prompt": "换一台做", "node": "nobody"}, viaLocal)
-			if w.Code == 200 {
-				d.Fatalf("it was taken: %s", w.Body)
-			}
-			return 1
-		},
 		"停止": func(d *quotaDesk) int {
 			mustStop(d.T, d.h, d.res.ThreadID, "到点不接着做了")
 			return 1

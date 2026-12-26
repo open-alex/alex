@@ -46,6 +46,16 @@ func (s *Store) TakeSystemState(ctx context.Context, key, value string) (bool, e
 	return n == 1, err
 }
 
+// SwapSystemState puts something else under a key, if what is kept there is still that.
+func (s *Store) SwapSystemState(ctx context.Context, key, value, next string) (bool, error) {
+	res, err := s.writer.ExecContext(ctx, `UPDATE system_state SET value=? WHERE key=? AND value=?`, next, key, value)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 // SystemStates lists what is kept under the keys that begin with prefix, by what
 // comes after it.
 func (s *Store) SystemStates(ctx context.Context, prefix string) (map[string]string, error) {
