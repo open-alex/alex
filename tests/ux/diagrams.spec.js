@@ -390,7 +390,13 @@ async function moved(page, reading, { helps = true, where }) {
   const block = answer(page).locator("[data-diagram]");
   await expect(block.locator("pre")).toBeVisible();
   const line = answer(page).getByText(reading);
-  if (where) await line.evaluate((e, block) => e.scrollIntoView({ block }), where);
+  if (where) {
+    // 先是他自己往上翻，页面才知道他在看别处。
+    await answer(page).hover();
+    await page.mouse.wheel(0, -200);
+    await expect.poll(() => fromEnd(page)).toBeGreaterThan(150);
+    await line.evaluate((e, block) => e.scrollIntoView({ block }), where);
+  }
   const height = async () => (await block.boundingBox()).height;
   const [before, code] = [(await line.boundingBox()).y, await height()];
   go();
