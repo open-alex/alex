@@ -268,6 +268,27 @@ func TestWhatIsPutOffInTheSameBreathStillComes(t *testing.T) {
 			t.Fatalf("%+v", turn)
 		}
 	})
+	t.Run("前一半做完了又加一半", func(t *testing.T) {
+		s := newSite(t)
+		tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+		s.edit("login.go", "2")
+		s.checks("passed")
+		s.ends(turn, "done")
+		s.wants(mid, "等你", "confirm", "检查通过，已提交")
+		turn = s.turn(tid, "还要加找回密码，十分钟后再做")
+		asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "time", "seconds": 600, "then": "加找回密码"})
+		s.rewords(turn, mid, "登录页上线，含找回密码")
+		s.ends(turn, "done")
+		s.later(11 * time.Minute)
+		s.settle()
+		if turn = s.running(); turn == nil {
+			t.Fatal("it does not begin")
+		}
+		s.ends(turn, "done") // without a change
+		if lane, phase, text, _ := s.shows(mid); phase == "confirm" || strings.Contains(text, "检查通过") {
+			t.Errorf("what was made before counts for it: %s · %s · %s", lane, phase, text)
+		}
+	})
 	t.Run("提醒他喝水", func(t *testing.T) {
 		s := newSite(t)
 		tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
@@ -280,9 +301,18 @@ func TestWhatIsPutOffInTheSameBreathStillComes(t *testing.T) {
 			t.Errorf("the model hears %q", note)
 		}
 		s.ends(turn, "done")
+		s.drop()
 		s.later(11 * time.Minute)
+		s.h.tickControls(t.Context()) // it is due, and in line for the device
+		if _, _, err := s.h.store.RewordMission(t.Context(), mid, "登录页下周上线", "owner", "他补了一句", true); err != nil {
+			t.Fatal(err)
+		}
+		if items, err := s.h.store.ListMissionMailbox(t.Context(), mid); err != nil || items[len(items)-1].Status != "pending" || items[len(items)-1].Instruction != "喝水" {
+			t.Errorf("%+v %v", items, err)
+		}
+		s.back()
 		s.settle()
-		if turn = s.running(); turn == nil || !strings.Contains(turn.cmd.UserPrompt, "喝水") {
+		if turn = s.running(); turn == nil || !strings.Contains(turn.cmd.UserPrompt, "「喝水」") {
 			t.Fatalf("%+v", turn)
 		}
 	})

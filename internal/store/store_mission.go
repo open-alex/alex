@@ -198,7 +198,10 @@ func stillWait(ctx context.Context, tx *sql.Tx, mid domain.MissionID, revision i
 	if n == 0 && !stays {
 		return dropWait(ctx, tx, mid, revision)
 	}
-	if err := rewriteControl(ctx, tx, mid, func(c MissionControl) string { return c.of(revision) }); err != nil {
+	if err := rewriteControl(ctx, tx, mid, func(c MissionControl) string {
+		c.Reached = nil // that was the goal as it was
+		return c.of(revision)
+	}); err != nil {
 		return err
 	}
 	if n > 0 {
