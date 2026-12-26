@@ -984,7 +984,9 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 		ledger, tokens := m.Ledger.RenderBounded()
 		out["mission_id"], out["title"], out["status"], out["revision_no"], out["revisions"] = m.ID, m.Title, m.Status, m.CurrentRevisionNo, len(revs)
 		out["ledger"], out["ledger_tok"], out["report"] = ledger, tokens, report
-		out["constraints"], out["criteria"] = m.Ledger.Constraints, m.Ledger.Criteria // all of them, which the ledger may not have room for
+		if len(revs) > 0 { // the whole of what the ledger may not have room for
+			out["goal"], out["constraints"], out["criteria"] = revs[len(revs)-1].Goal, m.Ledger.Constraints, m.Ledger.Criteria
+		}
 		if state := goalState(ctx, h, mid); state != "" && mid == th.MissionID {
 			out["state"] = state
 		}

@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -71,37 +72,65 @@ func TestBoundTaskReportCeiling4000(t *testing.T) {
 	}
 }
 
-// What the owner named goes last when there is no room, and the goal never goes.
+// The goal keeps the room that it has when nothing else is named. What the owner named is
+// first shortened and then fewer, and it says so.
 func TestLedgerKeepsGoalAndWhatHeNamed(t *testing.T) {
-	long := func(s string) string { return s + strings.Repeat("说得很细的要求", 60) }
-	l := WorkingStateLedger{MissionID: "mis_1", RevisionNo: 3, Objective: "交付清单" + strings.Repeat("把每一项都核对清楚", 60), LastError: "上次没过",
-		MilestonesDone: []string{"旧的一步"}, KeyFiles: []string{"docs/list.md"}, Constraints: []string{long("甲不许动"), long("乙不许动")}}
-	for i := range 20 {
-		l.Criteria = append(l.Criteria, long(fmt.Sprintf("标准%02d", i)))
+	render := func(l WorkingStateLedger) (got WorkingStateLedger) {
+		t.Helper()
+		text, n := l.RenderBounded()
+		if n > MaxLedgerTokens || n != EstimateTokens(text) {
+			t.Fatalf("%d tokens: %s", n, text)
+		}
+		if err := json.Unmarshal([]byte(text), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
 	}
-	text, n := l.RenderBounded()
-	if n > MaxLedgerTokens || n != EstimateTokens(text) {
-		t.Fatalf("%d tokens: %s", n, text)
-	}
-	var got WorkingStateLedger
-	if err := json.Unmarshal([]byte(text), &got); err != nil {
-		t.Fatal(err)
-	}
-	if utf8.RuneCountInString(got.Objective) < 100 || !strings.HasPrefix(got.Objective, "交付清单") {
-		t.Errorf("the goal is down to %q", got.Objective)
-	}
-	if len(got.Constraints) != 2 || len(got.Criteria) == 0 || got.MilestonesDone != nil || got.KeyFiles != nil {
-		t.Errorf("%+v", got)
-	}
-	if want := fmt.Sprintf("还有 %d 条", 20-len(got.Criteria)); !strings.Contains(got.More, want) || !strings.Contains(got.More, "alex_mission_status") {
-		t.Errorf("says %q, not %q", got.More, want)
+	long := func(s string, runes int) string { return s + strings.Repeat("细", runes-utf8.RuneCountInString(s)) }
+	for _, goal := range []int{20, 120, 186, 300, 400, 440, 450, 600} {
+		for _, each := range []int{10, 45, 190, 420} {
+			l := WorkingStateLedger{MissionID: MissionID(NewID("mis")), RevisionNo: 3, Objective: long("交付清单", goal),
+				MilestonesDone: []string{"旧的一步"}, KeyFiles: []string{"docs/list.md"}}
+			alone := render(l)
+			l.Constraints = []string{long("甲不许动", each), long("乙不许动", each)}
+			for i := range 6 {
+				l.Criteria = append(l.Criteria, long(fmt.Sprintf("标准%02d", i), each))
+			}
+			got := render(l)
+			if got.Objective != alone.Objective {
+				t.Errorf("a goal of %d next to items of %d is down from %d to %d", goal, each, utf8.RuneCountInString(alone.Objective), utf8.RuneCountInString(got.Objective))
+			}
+			missing, short := 8-len(got.Constraints)-len(got.Criteria), false
+			for i, it := range append(slices.Clone(got.Constraints), got.Criteria...) {
+				n := utf8.RuneCountInString(it)
+				short = short || n < each
+				if missing > 0 && n > 30 || n < min(each, 30) {
+					t.Errorf("a goal of %d, item %d of %d has %d and %d are missing", goal, i, each, n, missing)
+				}
+			}
+			if len(got.Criteria) > 0 && len(got.Constraints) < 2 {
+				t.Errorf("a goal of %d: criteria stay before constraints: %+v", goal, got)
+			}
+			want := ""
+			if missing > 0 {
+				want = fmt.Sprintf("还有 %d 条，用 alex_mission_status 看", missing)
+			} else if short {
+				want = "没写全，用 alex_mission_status 看"
+			}
+			if !strings.HasSuffix(got.More, want) || want == "" && got.More != "" {
+				t.Errorf("a goal of %d next to items of %d says %q, not %q", goal, each, got.More, want)
+			}
+			if goal == 186 && len(got.Constraints)+len(got.Criteria) != 8 {
+				t.Errorf("%d are missing though they fit when shorter", missing)
+			}
+		}
 	}
 
 	short := WorkingStateLedger{MissionID: "mis_1", Objective: "交付清单", Constraints: []string{"不动甲"}}
 	for i := range 12 {
 		short.Criteria = append(short.Criteria, fmt.Sprintf("标准%02d", i))
 	}
-	text, _ = short.RenderBounded()
+	text, _ := short.RenderBounded()
 	if !strings.Contains(text, "标准08") || strings.Contains(text, "标准09") || !strings.Contains(text, "还有 3 条") {
 		t.Errorf("not ten in all: %s", text)
 	}
