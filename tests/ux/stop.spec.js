@@ -1,6 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -30,6 +31,7 @@ if (process.argv.includes("--version")) process.exit(0);
 const fs = require("node:fs");
 const line = (v) => console.log(JSON.stringify(v));
 line({ type: "system", subtype: "init", session_id: "native" });
+fs.writeFileSync(process.env.HOME + "/began", "");
 const text = "办好了：" + process.argv.at(-1).trim().split("\\n").at(-1);
 (function finish() {
   if (!fs.existsSync(__filename)) return;
@@ -168,6 +170,8 @@ for (const width of [390, 1440]) {
 laptop("设备没反应时写正在停止，等它真停了才写已停止", async ({ page, request, device }) => {
   await ask(page, "整理值班手册");
   await expect(button(page, "停止执行")).toBeVisible();
+  // 还没开始的一轮，停下以后写的是「还没开始做」。
+  await expect.poll(() => existsSync(join(device.home, "began"))).toBe(true);
   device.signal("SIGSTOP");
   try {
     await button(page, "停止执行").click();

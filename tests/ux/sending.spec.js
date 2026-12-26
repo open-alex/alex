@@ -401,7 +401,9 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await open(page, request);
       let answered;
       const asked = new Promise((done) => (answered = done));
-      await page.route("**/api/v1/chat/said/**", async (r) => { await asked; await r.continue().catch(() => {}); });
+      // 对话里读得到那句，就已经算送到了；这里连对话也读不到。
+      for (const path of ["**/api/v1/chat/said/**", /\/api\/v1\/threads\/thr_[^/]+$/])
+        await page.route(path, async (r) => { await asked; await r.continue().catch(() => {}); });
       await box(page).fill("把发布说明发出去");
       await press(page);
       await expect(going(page)).toContainText(/把发布说明发出去\s*没等到回音，不知道送到没有/);
