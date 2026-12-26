@@ -23,7 +23,7 @@ type Spot struct {
 // shownKinds are the senders whose messages the timeline may show. What an
 // executor was told, and what it did in between, are not among them.
 const shownKinds = `(m.sender_type='user' AND m.sender_id<>'handoff' OR m.sender_type='assistant'
- OR m.sender_type='system' AND (m.sender_id IN ('hub-receipt','hub-news','hub-interrupted') OR m.content LIKE '[error%'))`
+ OR m.sender_type='system' AND (m.sender_id IN ('hub-receipt','hub-news','` + ResultSender + `','hub-interrupted') OR m.content LIKE '[error%'))`
 
 // SpotsBefore goes back from one message to the ones that came before it, the latest
 // first, in all conversations or only in some. Zero stands for the end. Those of other
@@ -110,6 +110,7 @@ const repeatedKey = "repeats:"
 
 // MarkRepeated is for a sentence that stands in several conversations because it
 // was about all of them. The timeline shows it once, with the one answer it got.
+// What came of a change is marked the same way, see ChangeControl.
 func (s *Store) MarkRepeated(ctx context.Context, id domain.MessageID) error {
 	if id == "" {
 		return nil
@@ -139,7 +140,7 @@ func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.Th
 	}
 	rows, err := s.reader.QueryContext(ctx, `SELECT m.rowid,m.id,m.thread_id,m.created_at,m.session_id,m.sender_type,m.sender_id,m.external_msg_id,m.unfinished,m.sender_type='system' AND m.content LIKE '[error%',
  m.recalled OR m.sender_type='user' AND m.external_msg_id<>'' AND EXISTS(SELECT 1 FROM routes r WHERE r.message_key=m.external_msg_id AND r.moved_to<>'')
-  OR m.sender_type='user' AND EXISTS(SELECT 1 FROM system_state WHERE key='`+repeatedKey+`'||m.id),
+  OR m.sender_type IN ('user','system') AND EXISTS(SELECT 1 FROM system_state WHERE key='`+repeatedKey+`'||m.id),
  CASE m.sender_type WHEN 'user' THEN coalesce((SELECT value FROM system_state WHERE key='owner-word:'||m.id),'') ELSE '' END,
  CASE m.sender_type WHEN 'user' THEN coalesce((SELECT value FROM system_state WHERE key='said-by:'||m.id),'') ELSE '' END,
  m.sender_type='user' AND EXISTS(SELECT 1 FROM system_state WHERE key='`+fromDomainKey+`'||m.id),
