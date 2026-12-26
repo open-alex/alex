@@ -397,7 +397,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	var sendErr error
 	if a := claimed.Advance; a != nil {
 		if a.Phase != "work" {
-			sendReq.PermissionMode = domain.PermPlan
+			sendReq.PermissionMode, sendReq.settles = domain.PermPlan, true
 		}
 		items, e := h.store.ListMissionMailbox(ctx, missionID)
 		if e != nil {

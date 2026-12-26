@@ -155,6 +155,13 @@ func TestGrantedNodeAdvertisesOnlyContainedTools(t *testing.T) {
 	if got[1].Capabilities["asks"] != true {
 		t.Fatal("the Hub cannot tell that Codex can be made to ask here")
 	}
+	if _, told := got[0].Capabilities["unrestricted"]; told {
+		t.Fatal("this device pretends that its grant does not hold Claude")
+	}
+	d.grant = &protocol.WorkspaceGrant{ClaudeUnrestricted: true}
+	if got := d.availableHarnesses(list); len(got) != 2 || got[0].Capabilities["asks"] != true || got[0].Capabilities["unrestricted"] != true || got[0].Capabilities["edits"] != "" || got[1].Capabilities["unrestricted"] != nil {
+		t.Fatalf("Claude goes by the tier here, and nothing else changes: %+v", got)
+	}
 }
 
 // What a device says about Claude is what claudePermissionArgs then lets it do.

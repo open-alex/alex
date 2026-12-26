@@ -214,7 +214,7 @@ type chosenSkills struct {
 // Beyond this the device itself refuses to put skills into a prompt.
 const maxSkillText = 128 << 10
 
-func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.HarnessKind, owner bool, scope string) (c chosenSkills, err error) {
+func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.HarnessKind, by string, owner bool, scope string) (c chosenSkills, err error) {
 	var skills []protocol.Skill
 	if owner {
 		library, e := h.skillLibrary(ctx)
@@ -223,7 +223,8 @@ func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.
 		}
 		skills = library.forScope(scope)
 	}
-	granted := h.nodes.managedCodex(n) && slices.Contains([]domain.HarnessKind{domain.HarnessCodex, domain.HarnessCC, domain.HarnessPi}, harness)
+	granted := h.nodes.managedCodex(n) && slices.Contains([]domain.HarnessKind{domain.HarnessCodex, domain.HarnessCC, domain.HarnessPi}, harness) &&
+		(by == "" || !unrestricted(ctx, h, n, harness))
 	if granted && h.nodes.managedVersion(n) < 2 {
 		return c, say.Errorf("这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次")
 	}
@@ -257,6 +258,22 @@ func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.
 		c.digest = protocol.SkillDigest(c.list)
 	}
 	return c, nil
+}
+
+// unrestricted tells whether the owner has said on a device that its grant does not
+// hold this executor while it works for him. It goes by his own settings there, as on
+// a device without a grant, and not in a home that is set up for it.
+func unrestricted(ctx context.Context, h *Hub, id domain.NodeID, harness domain.HarnessKind) bool {
+	n, err := h.store.GetNode(ctx, id)
+	return err == nil && slices.ContainsFunc(n.Harnesses, func(on domain.NodeHarness) bool {
+		return on.Harness == harness && on.Capabilities["unrestricted"] == true
+	})
+}
+
+// managed tells whether a session ran in a home that a device had set up for it.
+func managed(ctx context.Context, h *Hub, id domain.SessionID) bool {
+	receipt, err := h.store.GetSystemState(ctx, "environment:"+string(id))
+	return err == nil && receipt != ""
 }
 
 // tellAside puts what a session does without into its conversation, once. It

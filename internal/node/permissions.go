@@ -116,9 +116,14 @@ func (d *Daemon) availableHarnesses(list []domain.NodeHarness) []domain.NodeHarn
 		case domain.HarnessCC:
 			// Under a grant Claude cannot ask the owner, and changes files in
 			// one directory at most. A device that says nothing predates asking.
-			caps := map[string]any{"asks": d.grant == nil}
+			// Where the owner does not restrict it, that still holds for everybody
+			// else, and "edits" also tells that there is no full access here.
+			caps := map[string]any{"asks": d.grant == nil || d.grant.ClaudeUnrestricted}
 			if d.grant != nil {
 				caps["edits"] = d.grant.ClaudeEdits()
+				if d.grant.ClaudeUnrestricted {
+					caps["unrestricted"] = true
+				}
 			}
 			// He should know of it before somebody else asks, see enterRoom.
 			own, err := natives[domain.HarnessCC].own()

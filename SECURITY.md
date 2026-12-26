@@ -45,6 +45,18 @@ Ordinary owner chats from the local web app, signed-in private web app and verif
 
 A node using `workspace-grant.json` must explicitly set `"chat_network": true` and restart its daemon to allow this access. Omitting the field preserves its existing network policy. The independent `loopback` setting still applies outside authorized chats. Remove the new field before rolling back to a node version that rejects unknown settings.
 
+## Claude on a device with a workspace grant
+
+`workspace-grant.json` limits Claude to reading files in the granted directories, and to editing in one checkout at most. It cannot run commands or search the web there. To lift this, write `"claude_unrestricted": true` into the file and restart the daemon. Omitting the field changes nothing.
+
+With the field, the granted directories no longer hold Claude. It runs as your account with your own Claude settings, hooks and allowed commands. It can run any command, use the network, and read and change everything your account can reach, including other repositories, keys, Alex's own data and this file. Only the permission mode stands in front of that: "Ask" (询问) puts each step that needs approval to you, "Auto" (自动) leaves it to Claude's own review, and "Read-only" (只读) lets it change nothing. In "Auto" most steps run without a question to you, and that includes a push to a remote that you told it to make. Alex checks and commits changes in the checkout as before. It does not check changes that Claude makes elsewhere.
+
+This holds only for what you say in the web app or in a verified Feishu direct message, and for what Alex does to carry that out, such as schedules and the steps of a goal. Group members, unknown senders and programs that call the Hub on their own stay restricted, and so does the step in which Alex reviews a goal. Full access (完全放开) is still refused on this device, a conversation must still start in a granted directory, and the limits of Codex do not change.
+
+A conversation that Claude began before the change goes on in a new Claude session, in either direction. Alex says so in the conversation and hands over the original request, the changed files and the last turns.
+
+Remove the field before rolling back. An earlier version rejects the unknown setting and its daemon does not start, so the device stays offline until the field is gone.
+
 ## Managed skill sources
 
 Only an authenticated owner can preview or import a skill. A node exposes no skill directories until a local administrator supplies `skill-sources.json` beside its pairing file. It maps short source names to absolute parent directories. Use dedicated, non-secret directories. The inventory returns child names and digests. Selecting a child rechecks its digest before reading the bundle.

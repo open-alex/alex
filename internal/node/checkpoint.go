@@ -20,7 +20,7 @@ func (d *Daemon) checkpoint(ctx context.Context, p protocol.DispatchCommandParam
 		return ""
 	}
 	readOnly := p.PermissionMode == domain.PermPlan
-	if !readOnly && (d.grant == nil || d.grant.Loopback || p.PermissionMode == domain.PermBypass) {
+	if g := d.limits(p); !readOnly && (g == nil || g.Loopback || p.PermissionMode == domain.PermBypass) {
 		return ""
 	}
 	if !readOnly && p.Harness == domain.HarnessCC && (d.grant.ClaudeEdits() != cwd || p.ObserveRepo != cwd) {

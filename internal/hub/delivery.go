@@ -80,7 +80,7 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 		return say.Errorf("等的时候有记忆或个人档案被删掉，这句没有发出去，请重新发送")
 	}
 	if len(p.Skills) > 0 {
-		if now, e := h.selectSkills(ctx, node, p.Harness, true, p.SkillScope); e != nil || now.digest != p.SkillDigest {
+		if now, e := h.selectSkills(ctx, node, p.Harness, p.By, true, p.SkillScope); e != nil || now.digest != p.SkillDigest {
 			_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
 			return say.Errorf("排队期间技能授权已更改，请核对后再发送")
 		}
@@ -387,7 +387,11 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	}
 	// Recreate only the empty managed profile. A turn with private skills or
 	// custom instructions cannot be automatically replayed after a crash.
-	skills, err := h.selectSkills(ctx, sess.NodeID, sess.Harness, false, "")
+	by := "" // and in the home that was set up for it, if there was one
+	if !managed(ctx, h, sess.ID) {
+		by = vouched(worksFor(ctx, h, sess), false)
+	}
+	skills, err := h.selectSkills(ctx, sess.NodeID, sess.Harness, by, false, "")
 	if err != nil {
 		return false
 	}
@@ -403,7 +407,7 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 		tag = "mbx"
 	}
 	next := domain.NewID(tag)
-	p := protocol.DispatchCommandParams{SkillDigest: skills.digest, CommandID: next, PriorCommandID: d.Item.ID, SessionID: sess.ID, ThreadID: th.ID,
+	p := protocol.DispatchCommandParams{By: by, SkillDigest: skills.digest, CommandID: next, PriorCommandID: d.Item.ID, SessionID: sess.ID, ThreadID: th.ID,
 		Harness: sess.Harness, Model: sess.Model, Effort: sess.Effort, PermissionMode: sess.PermissionMode, CWD: sess.CWD,
 		ScopeRoots: sess.ScopeRoots, ResumeRef: sess.CLISessionRef, PrefixBlock: prefix.SystemText, ToolsHash: prefix.ToolsHash, PrefixHash: prefix.PrefixHash,
 		UserPrompt: "这台设备重启过，已重新接入原会话。先核对上次进度，只续做同一目标中尚未完成的部分。不得重复已发生的操作，结果不确定就停下说明。"}

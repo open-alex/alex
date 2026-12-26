@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -39,6 +40,19 @@ func whoSays(ctx context.Context, h *Hub, req SendRequest) speaker {
 		return speaker{Name: theOwner}
 	}
 	return speaker{}
+}
+
+// vouched is what a device hears of whose turn it is, and nothing where it is not the
+// owner's or done for him. The step that only settles what a goal does next has no
+// use for more than to read.
+func vouched(by speaker, settles bool) string {
+	switch {
+	case by.Name == theOwner:
+		return protocol.ByOwner
+	case (by.Name == itself || by.Helps) && !settles:
+		return protocol.ByTask
+	}
+	return ""
 }
 
 // fromRequest is who sends a request over HTTP. binding is what proves that it

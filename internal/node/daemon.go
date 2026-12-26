@@ -1051,7 +1051,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 	d.watchdog.Track(p.SessionID, d.cfg.WatchdogIdle)
 
 	cleanEnv := d.executorEnv(os.Environ())
-	grant := box.grant
+	grant := box.limits(p)
 	if p.SkillDigest != "" || len(p.Skills) > 0 {
 		var setupErr error
 		if p.Harness == domain.HarnessCodex {

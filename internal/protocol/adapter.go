@@ -19,7 +19,14 @@ type WorkspaceGrant struct {
 	ReadOnly        []string            `json:"read_only,omitempty"`
 	ChatNetwork     bool                `json:"chat_network,omitempty"`
 	Loopback        bool                `json:"loopback,omitempty"`
-	GitConfig       string              `json:"-"` // says whose commits they are, written by the device for one session
+
+	// ClaudeUnrestricted is the owner's word that the directories above do not hold
+	// Claude while it works for him. It then goes by the tier alone, as on a device
+	// without a grant: it runs commands, searches the web and sees all that his account
+	// does. Full access stays refused, and nobody else gets more by it.
+	ClaudeUnrestricted bool `json:"claude_unrestricted,omitempty"`
+
+	GitConfig string `json:"-"` // says whose commits they are, written by the device for one session
 }
 
 // ClaudeEdits is the one directory in which Claude may change files under this

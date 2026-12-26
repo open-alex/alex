@@ -17,16 +17,31 @@ import (
 // boundaryFor is the one place that decides what a turn may touch: nothing of
 // the owner's for somebody else, the grant of this device for a task, everything
 // for the owner himself where the grant leaves his own conversations out of it
-// (ownerChat). Whoever is not known counts as somebody else. inCopy is where Alex
-// made a copy of the repository for this conversation.
+// (ownerChat), or leaves Claude out of it (limits). Whoever is not known counts as
+// somebody else. inCopy is where Alex made a copy of the repository for this
+// conversation.
 func (d *Daemon) boundaryFor(p protocol.DispatchCommandParams, asked protocol.Asked, ownerChat bool, inCopy *protocol.OwnCopy) (protocol.Boundary, error) {
 	if asked.By != protocol.ByOwner && asked.By != protocol.ByTask {
 		return d.outsiderBoundary(p, asked)
 	}
-	if d.grant == nil || ownerChat && asked.By == protocol.ByOwner && p.ObserveRepo == "" {
+	p.By = asked.By
+	if d.limits(p) == nil || ownerChat && asked.By == protocol.ByOwner && p.ObserveRepo == "" {
 		return ownBoundary(p, asked.By)
 	}
 	return d.grantBoundary(p, asked.By, inCopy)
+}
+
+// limits is the grant that a turn of the owner's goes by, or none. He may have said
+// in it that it does not hold Claude when that works for him. The Hub has to vouch
+// for that, and to know of it: if it wants the turn in a home of its own, the
+// conversation is there too. Where the work is, and that full access is refused, is
+// checked against the grant all the same, see checkWorkspace.
+func (d *Daemon) limits(p protocol.DispatchCommandParams) *protocol.WorkspaceGrant {
+	if d.grant != nil && d.grant.ClaudeUnrestricted && p.Harness == domain.HarnessCC && p.SkillDigest == "" &&
+		(p.By == protocol.ByOwner || p.By == protocol.ByTask) && domain.NormalizePermissionMode(p.PermissionMode) != domain.PermBypass {
+		return nil
+	}
+	return d.grant
 }
 
 func ownBoundary(p protocol.DispatchCommandParams, by string) (protocol.Boundary, error) {

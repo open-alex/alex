@@ -88,7 +88,7 @@ func (d *Daemon) gitHere(ctx context.Context, p protocol.DispatchCommandParams, 
 	var repos []string
 	for _, path := range slices.Backward(edited) {
 		root := repoOf(path)
-		if d.grant != nil && inside(d.grant.Work, root) == "" {
+		if g := d.limits(p); g != nil && inside(g.Work, root) == "" {
 			root = ""
 		}
 		if root != "" && !same(root, own) && !slices.Contains(repos, root) {
