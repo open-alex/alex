@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 // leftBy puts there what an earlier version kept of the owner, which asked him about his
@@ -203,6 +206,33 @@ func TestOnlyHisWordBringsItAlong(t *testing.T) {
 	finishReply(t, h, cmd)
 	if _, q := inGroup(t, h, "ou_owner", "这个项目现在怎么样"); len(hisIn(q)) != 0 {
 		t.Errorf("a group is told %q", hisIn(q))
+	}
+}
+
+// What he connected and his projects are at hand in Feishu as on the page. Where a click
+// of his is needed it still is, and Feishu has no card for it, so he is told where.
+func TestHisToolsInFeishu(t *testing.T) {
+	for _, where := range []string{"本机", "飞书"} {
+		t.Run(where, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			ownerEntries[where](t, h, "", "看看日历里有什么")
+			cmd := nextDispatch(t, cmds)
+			for _, tool := range []string{"alex_extension_list", "alex_list_repositories"} {
+				if _, refused := calls(t, h, cmd, tool, nil); refused != "" {
+					t.Errorf("%s: %s", tool, refused)
+				}
+			}
+			res := h.gateway.Handle(t.Context(), protocol.MCPProxyRequest{SessionID: cmd.SessionID, NodeID: "nod_test", ToolName: "alex_extension_call", Arguments: json.RawMessage(`{"request_id":"r1","service":"fixture","tool":"news"}`)})
+			if res.Allowed || !res.NeedsAsk {
+				t.Fatalf("it ran without him: %+v", res)
+			}
+			if strings.Contains(res.Reason, webBase(h)+"/c/"+string(cmd.ThreadID)) != (where == "飞书") {
+				t.Errorf("he is sent to %q", res.Reason)
+			}
+			if list, err := h.store.ListApprovals(t.Context(), string(domain.ApprovalPending)); err != nil || len(list) != 1 {
+				t.Errorf("he has %+v to answer, %v", list, err)
+			}
+		})
 	}
 }
 

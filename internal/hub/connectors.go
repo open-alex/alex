@@ -227,6 +227,20 @@ func (h *Hub) extensionOwner(s domain.Session) bool {
 	defer h.mu.Unlock()
 	return h.turnPrompt[s.ID].extensionOwner
 }
+
+// pageFor is a page of Alex's for a model to send him to. In Feishu only a whole address opens.
+func (h *Hub) pageFor(id domain.SessionID, path string) string {
+	if h == nil {
+		return path
+	}
+	h.mu.Lock()
+	said := h.turnPrompt[id].saidAt
+	h.mu.Unlock()
+	if said != entryFeishu {
+		return path
+	}
+	return webBase(h) + path
+}
 func (h *Hub) externalSources(ctx context.Context, s domain.Session, query string) []map[string]string {
 	query = strings.TrimSpace(strings.ToLower(query))
 	if query == "" || !h.extensionOwner(s) {

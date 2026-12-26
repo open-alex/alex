@@ -240,10 +240,14 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			}
 			resBytes, _ := json.Marshal(map[string]any{"approval_id": apr.ID, "status": "pending_approval"})
 			recordRun("pending", "explicit approval required ("+string(apr.ID)+")")
+			why := "explicit approval required"
+			if page := g.hub.pageFor(sess.ID, "/c/"+string(th.ID)); strings.Contains(page, "://") { // Feishu shows no card for this
+				why = say.T("这一步要他本人批准。请他在[网页的这条对话](%s)里点「批准」，再回来说一声「继续」，那时原样再调用一次。", page)
+			}
 			return protocol.MCPProxyResponse{
 				Allowed:  false,
 				NeedsAsk: true,
-				Reason:   "explicit approval required",
+				Reason:   why,
 				Result:   resBytes,
 			}
 		}

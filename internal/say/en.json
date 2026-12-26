@@ -1984,6 +1984,7 @@
   "这一步只能交给 Codex 或 Claude 来做": "Only Codex or Claude can do this step",
   "这一步已经过去了，请看最新的卡片": "This step is over. Please look at the latest card",
   "这一步没有得到允许": "This step was not allowed",
+  "这一步要他本人批准。请他在[网页的这条对话](%s)里点「批准」，再回来说一声「继续」，那时原样再调用一次。": "He has to approve this step himself. Ask him to press “Approve” [in this conversation on the web page](%s), then come back and say “continue”. Make the same call again then.",
   "这一轮不是在做本人的事，问不了他。把问题写在回答里": "This turn is not the owner's own work, so it cannot ask him. Put the question in your answer",
   "这一轮停下来问你了，%s 改了还没有检查和提交。": "This turn stopped to ask you; the changes to %s are not checked or committed yet.",
   "这一轮刚好做完，结果在上面。这条对话转到终端里继续了，Alex 不再往里写。": "This turn had just finished, and its result is above. The conversation goes on in a terminal, and Alex no longer writes to it.",
