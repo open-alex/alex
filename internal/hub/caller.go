@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -21,16 +22,23 @@ import (
 // sends. What gives it away is whose child it is. Where that cannot be found out, or
 // if it cut itself loose from its parents, it passes for the owner.
 func calledByExecutor(r *http.Request) bool {
+	yes, _ := madeByExecutor(r)
+	return yes
+}
+
+// madeByExecutor says as well whether that could be found out. Where it could not, the
+// request is still taken for the owner's, and proves nothing, see speaker.
+func madeByExecutor(r *http.Request) (yes, known bool) {
 	host, port, err := net.SplitHostPort(r.RemoteAddr)
 	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
-		return false
+		return false, true
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	ps := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,args=")
 	list, err := ps.Output()
 	if err != nil {
-		return false
+		return false, false
 	}
 	all, theirs := processes(string(list)), []string{}
 	for pid := range all {
@@ -39,21 +47,22 @@ func calledByExecutor(r *http.Request) bool {
 		}
 	}
 	if len(theirs) == 0 {
-		return false
+		return false, true
 	}
 	addr := net.JoinHostPort(host, port)
 	if runtime.GOOS == "linux" { // where most computers come without lsof
-		v4, _ := os.ReadFile("/proc/net/tcp")
+		v4, err := os.ReadFile("/proc/net/tcp")
 		v6, _ := os.ReadFile("/proc/net/tcp6")
 		ends := socketsFrom(string(v4)+string(v6), addr)
-		return slices.ContainsFunc(theirs, func(pid string) bool { return holdsOne(pid, ends) })
+		return slices.ContainsFunc(theirs, func(pid string) bool { return holdsOne(pid, ends) }), err == nil
 	}
 	lsof := "lsof"
 	if _, err := exec.LookPath(lsof); err != nil {
 		lsof = "/usr/sbin/lsof" // the Hub may have been started without it on its path
 	}
-	open, _ := exec.CommandContext(ctx, lsof, "-nP", "-a", "-p", strings.Join(theirs, ","), "-iTCP:"+port, "-Fn").Output()
-	return atFarEnd(string(open), addr)
+	open, err := exec.CommandContext(ctx, lsof, "-w", "-nP", "-a", "-p", strings.Join(theirs, ","), "-iTCP:"+port, "-Fn").Output()
+	var ended *exec.ExitError // with 1 it also says that it found nothing
+	return atFarEnd(string(open), addr), err == nil || errors.As(err, &ended) && ended.ExitCode() == 1 && len(ended.Stderr) == 0
 }
 
 // atFarEnd tells from what lsof says whether one of them is at the far end of a connection.

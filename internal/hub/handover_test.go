@@ -1957,7 +1957,7 @@ func (r *awayRig) handsOverAll() domain.ThreadID {
 	r.Helper()
 	at := r.say("", "没完成的都做掉")
 	r.finish(at)
-	if _, err := takeOver(r.Context(), r.h, at.ThreadID, time.Time{}); err != nil {
+	if _, err := takeOver(r.Context(), r.h, at.ThreadID, time.Time{}, true); err != nil {
 		r.Fatal(err)
 	}
 	carryOn(r.Context(), r.h)

@@ -195,6 +195,9 @@ func TestNoProgramGetsFullAccessFromAConversation(t *testing.T) {
 				} else {
 					wantTurn(t, cmd, lostWords, settings)
 				}
+				if cmd.By != "" {
+					t.Errorf("the device hears that it is a turn of %q", cmd.By)
+				}
 				wantTier(t, w.h, id, "bypass")
 			})
 		}

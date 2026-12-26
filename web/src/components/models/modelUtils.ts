@@ -152,6 +152,13 @@ export function cannotAsk(h: NodeHarness): string {
     : t`这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。`;
 }
 
+/** 设备限定了目录，但主人在那台设备上放开了这个执行器。设备页要说出来，不然旁边 Codex 的那句会让人以为它也被限定着。 */
+export function unrestrictedHere(h: NodeHarness): string {
+  return h.Harness === "cc" && h.Capabilities?.unrestricted
+    ? t`这台设备限定了目录，但你放开了 Claude：替你做事时，它能运行命令、联网，也能读写你的账号在这台设备上碰得到的所有文件。`
+    : "";
+}
+
 /** 在线设备上现在能接活、默认模型也没被拒过的执行器。 */
 export function workingHarnesses(nodes: NodeInfo[]): string[] {
   const all = nodes.filter((n) => n.Status === "online").flatMap((n) => n.Harnesses ?? []);

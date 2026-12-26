@@ -435,7 +435,7 @@ func startsOfTurns() []startOfTurn {
 				cmd := w.next()
 				w.mac.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "native-" + string(cmd.SessionID)})
 				w.mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrProtocol, "message": "exit 1"}))
-				if _, err := takeOver(w.Context(), w.h, at, time.Time{}); err != nil {
+				if _, err := takeOver(w.Context(), w.h, at, time.Time{}, true); err != nil {
 					w.Fatal(err)
 				}
 				carryOn(w.Context(), w.h)
@@ -754,6 +754,9 @@ func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {
 					}
 					if cmd.PermissionMode != want {
 						t.Errorf("%s: begins in %s, want %s", at, cmd.PermissionMode, want)
+					}
+					if ofAProgram := way.kind == others || strings.HasPrefix(way.name, "the command line"); (cmd.By == "") != ofAProgram {
+						t.Errorf("%s: the device hears that it is a turn of %q", at, cmd.By)
 					}
 					// Only what he picks in the conversation itself turns it.
 					if way.kind == there || way.kind == later {

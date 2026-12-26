@@ -65,6 +65,7 @@ type SpokenTurn struct {
 	Text      string
 	Entry     string   // where the owner said it; empty unless the owner began the turn and said its latest sentence
 	Accounts  []string // the Feishu accounts that proved it was him; one may not be his any more
+	Proved    bool     // see MissionMailboxItem
 }
 
 // SpokenTurn finds the sentence behind whatever a session does right now. A
@@ -75,7 +76,7 @@ func (s *Store) SpokenTurn(ctx context.Context, session domain.SessionID) (Spoke
 	var t SpokenTurn
 	var begun, latest string
 	err := s.reader.QueryRowContext(ctx, `SELECT i.id, i.project_id, coalesce(json_extract(i.item,'$.project_scope'),''),
-  coalesce(begun.value,''), coalesce(m.id,''), coalesce(m.content,''), coalesce(latest.value,'')
+  coalesce(begun.value,''), coalesce(m.id,''), coalesce(m.content,''), coalesce(latest.value,''), coalesce(json_extract(i.item,'$.proved'),0)
  FROM instructions i
  LEFT JOIN system_state begun ON begun.key='owner-word:'||json_extract(i.item,'$.input_message_id')
  LEFT JOIN messages m ON m.recalled=0 AND m.rowid=(SELECT MAX(u.rowid) FROM messages u
@@ -83,7 +84,7 @@ func (s *Store) SpokenTurn(ctx context.Context, session domain.SessionID) (Spoke
    AND NOT EXISTS(SELECT 1 FROM instructions n WHERE n.rowid>i.rowid AND json_extract(n.item,'$.input_message_id')=u.id))
  LEFT JOIN system_state latest ON latest.key='owner-word:'||m.id
  WHERE i.session_id=? AND i.delivery='sent' AND i.status='in_flight' ORDER BY i.rowid DESC LIMIT 1`, string(session)).
-		Scan(&t.Command, &t.ProjectID, &t.Scope, &begun, &t.Message, &t.Text, &latest)
+		Scan(&t.Command, &t.ProjectID, &t.Scope, &begun, &t.Message, &t.Text, &latest, &t.Proved)
 	if begun != "" {
 		t.Entry, _, _ = strings.Cut(latest, " ")
 	}
@@ -93,6 +94,14 @@ func (s *Store) SpokenTurn(ctx context.Context, session domain.SessionID) (Spoke
 		}
 	}
 	return t, err
+}
+
+// TurnProved tells whether the latest turn that a session has begun surely came of the
+// owner's own doing.
+func (s *Store) TurnProved(ctx context.Context, session domain.SessionID) (yes bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT coalesce(json_extract(item,'$.proved'),0) FROM instructions
+ WHERE session_id=? AND delivery NOT IN ('','queued') ORDER BY rowid DESC LIMIT 1`, string(session)).Scan(&yes)
+	return yes, err
 }
 
 // OwnerRequest is what one sentence of the owner made Alex do, once.

@@ -98,7 +98,7 @@ func (d *Daemon) aboutOwnDir(p protocol.DispatchCommandParams, cwd string) strin
 		return ""
 	}
 	text := "[这条对话的目录] 用户没有指定目录。当前目录 " + cwd + " 只归这条对话用"
-	if d.grant != nil && p.Harness == domain.HarnessCC { // it can change nothing, and look nowhere else
+	if p.Harness == domain.HarnessCC && d.limits(p) != nil { // it can change nothing, and look nowhere else
 		return text + "。"
 	}
 	text += "，做出来的文件放在这里。告诉用户文件在哪时写完整路径。"

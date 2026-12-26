@@ -305,6 +305,7 @@ type SendRequest struct {
 	controlNotice        string
 	onlyTool             string // the turn has this tool and no other
 	coordinator          bool
+	settles              bool // it only settles what a goal does next, and does none of it
 	by                   speaker
 	reading              *reading
 	begun                store.Origin // of a conversation this begins, when the request itself does not tell
@@ -723,7 +724,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	mainAssistant := ag.Name == h.cfg.DefaultAgent && (per.ID == ag.DefaultPersonaID || store.ProfileVoice(per))
 	extensionOwner := mainAssistant && ownerBrowser
-	skills, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (forDM || forBrowser), entry)
+	by := vouched(whoSays(ctx, h, req), req.settles)
+	skills, err := h.selectSkills(ctx, node.ID, harness, by, mainAssistant && (forDM || forBrowser), entry)
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -746,6 +748,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && !sameInstructions(priorSess.PrefixHash, priorSess.ToolsHash, ag.SystemPrompt, per) {
 		fresh = say.T("全局指令、角色或技能和上一轮不同")
+		if priorSess.NodeID == node.ID && priorSess.Harness == harness && managed(ctx, h, priorSess.ID) != (skills.digest != "") {
+			fresh = say.T("%s 在这台设备上能动的范围和上一轮不同", feishuFriendlyHarnessName(string(harness)))
+		}
 	}
 	knowledgeRevision, err := h.knowledgeGeneration(ctx)
 	if err != nil {
@@ -965,7 +970,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		return SendResult{}, err
 	}
 	dispatch := protocol.DispatchCommandParams{
-		Skills: skills.list, SkillDigest: skills.digest, SkillScope: entry,
+		By: by, Skills: skills.list, SkillDigest: skills.digest, SkillScope: entry,
 		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,

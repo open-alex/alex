@@ -363,15 +363,25 @@ func (h *Hub) memoryHandler(ctx context.Context, w http.ResponseWriter, r *http.
 
 // Browser identity is determined at the HTTP boundary. A caller-supplied
 // channel string alone cannot grant access to the local profile. The alex command
-// does not speak for the owner, because a model can run it.
+// does not speak for the owner, because a model can run it. Nor does an executor that
+// calls itself his page, where his word would lift the limits of a device. Which
+// device takes the words is not known yet, and later nobody can tell who sent them.
+// Where it cannot be found out either, the words are his and lift nothing.
 func (h *Hub) identifyWebRequest(r *http.Request, req *SendRequest) {
+	executor, known := false, true
 	if req.Channel == "" && r.Header.Get("X-Alex-Web") == "1" {
 		req.Channel = "web"
 		if r.Header.Get(fromTheCommandLine) == "" && h.ownerBrowserRequest(r) {
-			req.ownerBinding = webOwner
+			if anyUnrestricted(r.Context(), h) {
+				executor, known = madeByExecutor(r)
+			}
+			if !executor {
+				req.ownerBinding = webOwner
+			}
 		}
 	}
 	req.by = fromRequest(h, r, req.ownerBinding)
+	req.by.Proved = req.by.Proved && known
 	req.by.Away = req.ownerBinding == webOwner && !localWeb(r)
 }
 

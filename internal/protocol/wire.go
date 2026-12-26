@@ -203,6 +203,7 @@ type StagedAttachment struct {
 }
 
 type DispatchCommandParams struct {
+	By             string                `json:"by,omitempty"` // ByOwner or ByTask, and nothing where the Hub does not vouch for that
 	Skills         []Skill               `json:"skills,omitempty"`
 	SkillScope     string                `json:"skill_scope,omitempty"`
 	SkillDigest    string                `json:"skill_digest,omitempty"`

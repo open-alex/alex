@@ -77,9 +77,9 @@ func testGrants(t *testing.T) map[string]*protocol.WorkspaceGrant {
 			t.Fatal(err)
 		}
 	}
-	loopback, network := hosted, hosted
-	loopback.Loopback, network.ChatNetwork = true, true
-	return map[string]*protocol.WorkspaceGrant{"none": nil, "plain": &g, "hosted": &hosted, "loopback": &loopback, "network": &network}
+	loopback, network, claude := hosted, hosted, hosted
+	loopback.Loopback, network.ChatNetwork, claude.ClaudeUnrestricted = true, true, true
+	return map[string]*protocol.WorkspaceGrant{"none": nil, "plain": &g, "hosted": &hosted, "loopback": &loopback, "network": &network, "claude": &claude}
 }
 
 // Which of the three limits applies: "own" is the owner's own environment,
@@ -123,7 +123,7 @@ func TestWhoseLimits(t *testing.T) {
 					got = "room"
 				}
 				want := map[bool]string{false: c.grant, true: c.spared}[ownerChat]
-				if g == nil {
+				if g == nil || g.ClaudeUnrestricted {
 					want = c.none
 				}
 				if got != want || (b.Grant == nil) != (got == "own") {
@@ -181,9 +181,14 @@ func TestEveryLimit(t *testing.T) {
 		{"owner", "hosted", "cc", false, map[domain.PermissionMode]string{"default": edits, "auto": edits, "plan": work}},
 		{"owner", "loopback", "cc", false, map[domain.PermissionMode]string{"default": edits, "auto": edits, "plan": work}},
 		{"owner", "network", "cc", true, map[domain.PermissionMode]string{"default": reads, "auto": readA, "plan": work}},
+		{"owner", "claude", "cc", false, map[domain.PermissionMode]string{
+			"default": "own default" + all + "net:open commands asks", "auto": "own auto" + all + "net:open commands asks",
+			"plan": "own plan" + sees + "net:open commands"}},
 		{"owner", "plain", "codex", false, map[domain.PermissionMode]string{"default": "strict default" + codex + "commands asks", "auto": "strict auto" + codex + "commands asks", "plan": quiet}},
 		{"owner", "plain", "codex", true, map[domain.PermissionMode]string{"default": "strict default" + codex + "commands asks", "auto": "strict auto" + codex + "commands asks", "plan": quiet}},
 		{"owner", "hosted", "codex", false, map[domain.PermissionMode]string{"default": "strict default" + codex + "commands asks", "auto": "strict auto" + codex + "commands asks", "plan": quiet}},
+		{"owner", "claude", "codex", false, map[domain.PermissionMode]string{"default": "strict default" + codex + "commands asks", "auto": "strict auto" + codex + "commands asks", "plan": quiet}},
+		{"owner", "claude", "agy", false, nil},
 		{"owner", "loopback", "codex", false, map[domain.PermissionMode]string{"default": "strict default" + codex + "net:loopback commands asks", "auto": "strict auto" + codex + "net:loopback commands asks", "plan": quiet}},
 		{"owner", "network", "codex", false, map[domain.PermissionMode]string{"default": "strict default" + codex + "commands asks", "auto": "strict auto" + codex + "commands asks", "plan": quiet}},
 		{"owner", "network", "codex", true, map[domain.PermissionMode]string{"default": "strict default" + codex + "net:open commands asks", "auto": "strict auto" + codex + "net:open commands asks", "plan": quiet}},
@@ -192,7 +197,7 @@ func TestEveryLimit(t *testing.T) {
 	} {
 		sorts := []string{c.grant}
 		if c.grant == "" {
-			sorts = []string{"none", "plain", "hosted", "loopback", "network"}
+			sorts = []string{"none", "plain", "hosted", "loopback", "network", "claude"}
 		}
 		askers := []string{c.by}
 		if c.by == "owner" {

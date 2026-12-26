@@ -175,6 +175,13 @@ func whatLies(ctx context.Context, h *Hub, th domain.Thread, node domain.NodeID,
 	return got.ProjectReport, heard
 }
 
+// changedIn has what may have to be mended later go by the least of the turns that made it.
+func changedIn(ctx context.Context, h *Hub, u *store.Uncommitted, sess domain.Session) {
+	proved, err := h.store.TurnProved(ctx, sess.ID)
+	u.Proved = err == nil && proved && (u.Proved || u.Permission == "")
+	u.Permission = least(u.Permission, sess.PermissionMode)
+}
+
 // noteReport does it once a device has said what was changed. The title is for the
 // commit, if it is known, and commit is the sentence in which he has ordered that.
 func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, goal domain.Mission, project store.HostedProject, r protocol.ProjectReport, command, outcome, title string, commit domain.MessageID, stale bool) error {
@@ -243,7 +250,8 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	}
 	if made {
 		u.Threads = append(slices.DeleteFunc(slices.Clone(u.Threads), func(id domain.ThreadID) bool { return id == th.ID }), th.ID)
-		u.Revision, u.Permission = m.CurrentRevisionNo, least(u.Permission, sess.PermissionMode)
+		u.Revision = m.CurrentRevisionNo
+		changedIn(ctx, h, u, sess)
 		u.Title = title
 		saidFirst(ctx, h, u, command, outcome, sess)
 		if u.Hold != store.HoldAsk { // that has not been answered
@@ -771,7 +779,8 @@ func seeAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 		if !slices.Contains(u.Threads, turn.ThreadID) {
 			u.Threads = append(u.Threads, turn.ThreadID)
 		}
-		u.Revision, u.Permission, u.Title = m.CurrentRevisionNo, least(u.Permission, turn.PermissionMode), ""
+		u.Revision, u.Title = m.CurrentRevisionNo, ""
+		changedIn(ctx, h, u, turn)
 		saidFirst(ctx, h, u, "", "", turn)
 	}
 	more := was == nil || !slices.Equal(u.Files, was.Files)

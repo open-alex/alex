@@ -11044,6 +11044,10 @@ msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件
 msgstr "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
 
 #: src/components/models/modelUtils.ts
+msgid "这台设备限定了目录，但你放开了 Claude：替你做事时，它能运行命令、联网，也能读写你的账号在这台设备上碰得到的所有文件。"
+msgstr "这台设备限定了目录，但你放开了 Claude：替你做事时，它能运行命令、联网，也能读写你的账号在这台设备上碰得到的所有文件。"
+
+#: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，目录里的文件会直接改，不会先问。"
 msgstr "这台设备限定了目录，目录里的文件会直接改，不会先问。"
 

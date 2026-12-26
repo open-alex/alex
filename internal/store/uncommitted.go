@@ -42,6 +42,7 @@ type Uncommitted struct {
 	Past map[domain.ThreadID]domain.MessageID `json:"past,omitempty"`
 
 	Permission domain.PermissionMode `json:"permission,omitempty"` // the least of the turns that changed them
+	Proved     bool                  `json:"proved,omitempty"`     // all of these turns surely came of the owner's own doing
 }
 
 // Doubt is why a file may hold something that is not of the goal. Without one that is

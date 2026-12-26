@@ -207,6 +207,7 @@ function limits(entry, width) {
       await device(request, site.hub, "granted", [ready("cc", { asks: false, edits: "" }), ready("codex", { asks: true, edits: "/work" })]),
       await device(request, site.hub, "checkout", [ready("cc", { asks: false, edits: "/work/site" })]),
       await device(request, site.hub, "older", [ready("cc"), ready("agy")]),
+      await device(request, site.hub, "opened", [ready("cc", { asks: true, edits: "", unrestricted: true }), ready("codex", { asks: true, edits: "/work" })]),
     ];
     try {
       const card = async (name, executor) => {
@@ -222,6 +223,10 @@ function limits(entry, width) {
       const oneDirectory = changes + "Claude 只改 /work/site 里的，别处只能读；不能运行命令。";
       await expect(await card("granted", /Claude/)).toContainText(onlyReads);
       await capture(page, "granted");
+      const free = "这台设备限定了目录，但你放开了 Claude：替你做事时，它能运行命令、联网，也能读写你的账号在这台设备上碰得到的所有文件。";
+      await expect(await card("opened", /Claude/)).toContainText(free);
+      await expect(await card("opened", /Codex/)).toContainText(changes);
+      await capture(page, "opened");
       await expect(await card("checkout", /Claude/)).toContainText(oneDirectory);
       await expect(await card("older", /Claude/)).toContainText("这台设备的 Alex 版本较旧，它在这里不能中途问你");
       await expect(await card("older", /Antigravity|AGY/i)).toContainText("不能中途问你，碰到要批准的步骤按它自己的规则处理。");
@@ -243,6 +248,7 @@ function limits(entry, width) {
         await expect(menu).toContainText("granted：" + onlyReads);
         await expect(menu).toContainText("checkout：" + oneDirectory);
         await expect(menu).not.toContainText("local：");
+        await expect(menu).not.toContainText("opened：");
         await capture(page, "picker-claude-" + name);
         await open(path, "codex");
         await expect(menu).toContainText("granted：" + changes);

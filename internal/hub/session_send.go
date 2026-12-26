@@ -17,7 +17,7 @@ const sessionSend = "session_send" // channel of what one conversation tells ano
 // comes of them. With only, the turn has that one tool and no other, and leaves
 // the permission of the conversation as it is.
 func tellConversation(ctx context.Context, h *Hub, tid domain.ThreadID, notice, words, only string) (SendResult, error) {
-	req := SendRequest{by: speaker{Name: itself}, ThreadID: tid, Channel: "web", Prompt: notice, controlNotice: notice, modelPrompt: words, onlyTool: only}
+	req := SendRequest{by: speaker{Name: itself, Proved: true}, ThreadID: tid, Channel: "web", Prompt: notice, controlNotice: notice, modelPrompt: words, onlyTool: only}
 	req.ownerBinding, req.saidAt = whoseConversation(ctx, h, tid)
 	if only == "" {
 		return h.Send(ctx, req)
@@ -56,6 +56,9 @@ func carryWords(ctx context.Context, h *Hub, from domain.Session, to domain.Sess
 	whose := say.T("《%s》带来的话，不是本人说的：", plainLabel(title, 60))
 	req := SendRequest{by: aModel(ctx, h, from), ThreadID: target.ThreadID, Channel: sessionSend, controlNotice: whose, Prompt: whose + "\n\n" + message, modelPrompt: message,
 		PermissionMode: noWider(ctx, h, from, target.ThreadID), placed: true}
+	if managed(ctx, h, from.ID) { // it is held to a grant, and has nobody do for it what it may not
+		req.by.Proved = false
+	}
 	if works := worksFor(ctx, h, from); (works.Name == theOwner || works.Name == itself) && !inHostedProject(ctx, h, target.ThreadID) {
 		if entry, _, err := h.store.LastOwnerWord(ctx, target.ThreadID); err == nil && entry != "" {
 			req.ownerBinding, req.saidAt = whoseConversation(ctx, h, target.ThreadID)

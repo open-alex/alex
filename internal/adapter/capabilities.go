@@ -169,7 +169,7 @@ func BuildCapabilitiesMatrix() []HarnessCapabilityMatrix {
 		notes       string
 	}{
 		{kind: domain.HarnessCodex, label: "Codex", supportsMCP: true, notes: say.T("原生 app-server 双向审批与图像输入")},
-		{kind: domain.HarnessCC, label: "Claude", supportsMCP: true, notes: say.T("原生流式输出与 MCP 配置隔离，要批准的步骤会来问你；限定了目录的设备除外")},
+		{kind: domain.HarnessCC, label: "Claude", supportsMCP: true, notes: say.T("原生流式输出与 MCP 配置隔离，要批准的步骤会来问你；限定了目录、又没有放开 Claude 的设备除外")},
 		{kind: domain.HarnessAgy, label: "AGY", supportsMCP: false, notes: say.T("单次 print 模式，暂不支持每会话 UDS MCP 挂载")},
 		{kind: HarnessPi, label: "Pi", supportsMCP: false, notes: say.T("开源 API 兜底执行器（零 CLI ENV 凭据泄漏）")},
 	}

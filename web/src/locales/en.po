@@ -11044,6 +11044,10 @@ msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件
 msgstr "This device is limited to certain directories. Here Claude can only read. It cannot change files or run commands."
 
 #: src/components/models/modelUtils.ts
+msgid "这台设备限定了目录，但你放开了 Claude：替你做事时，它能运行命令、联网，也能读写你的账号在这台设备上碰得到的所有文件。"
+msgstr "This device is limited to certain directories, but you lifted that for Claude. When it works for you, it can run commands, go online, and read and change every file your account can reach on this device."
+
+#: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，目录里的文件会直接改，不会先问。"
 msgstr "This device is limited to certain directories. Files in them are changed right away, without asking first."
 
