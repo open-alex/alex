@@ -199,6 +199,21 @@ test("只看一件的时候刚说完就刷新：说的是这件，还留在这�
   await cutOff("订周五的会议室");
   await expect(page).toHaveURL(/\/$/);
   await expect.poll(() => lines(page)).toContain("订周五的会议室");
+
+  // 等回音的时候去看别的了，回音来了也不拉他走。
+  await page.goto("/?topic=" + id.a);
+  await expect.poll(() => lines(page)).toHaveLength(4);
+  let hear;
+  await page.route("**/api/v1/chat/said/*", async (route) => { await new Promise((done) => (hear = done)); await route.continue(); });
+  await cutOff("再核对一遍名单");
+  await expect.poll(() => !!hear).toBe(true);
+  await page.locator("[data-only]").getByRole("button", { name: "看全部" }).click();
+  hear();
+  await expect.poll(() => lines(page)).toContain("再核对一遍名单");
+  await page.evaluate((id) => history.pushState(null, "", "/?topic=" + id), id.d); // 不整页重载
+  await expect.poll(() => lines(page)).toEqual(["写这周的周报"]);
+  await still(page);
+  await expect(page).toHaveURL(/topic=/);
 });
 
 test("从气泡旁边归到一件事里，能搜；上一次改的在选单里还能撤回；整件合成一件，改名", async ({ page, request, hubHome, site }) => {
