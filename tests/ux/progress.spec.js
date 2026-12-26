@@ -293,7 +293,7 @@ test("停滞时的人工指令立即送进正在执行的原会话", async ({
   expect(ongoing.mission_id).toBeTruthy();
   askNow(hubHome, ongoing.mission_id);
   await page.reload();
-  await button(page, "直接干预").click();
+  await button(page.getByRole("region", { name: "这件事等你决定" }), "直接干预").click();
   const d = page.getByRole("dialog", { name: "直接干预" });
   await d.getByLabel("你希望怎么做").fill("先回报现在的情况");
   await button(d, "交给原事项").click();

@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { more } from "./home.js";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -98,12 +99,12 @@ test("项目指定目录启动对话，手机入口可追到原事项", async ({
     await page.setViewportSize({ width: 390, height: 844 });
     await capture(page, "mobile-mission");
     await link(page, /查看原对话/).click();
-    await expect(link(page, "查看关联事项")).toBeVisible();
+    await expect(page).toHaveURL(/\/c\/thr_/);
     const d = await (
       await request.get("/api/v1/threads/" + page.url().split("/").pop())
     ).json();
     expect(d.session.CWD).toBe(dir);
-    await link(page, "查看关联事项").click();
+    await more(page, "查看关联事项");
     await expect(
       page.getByRole("heading", { name: "目录关联", exact: true }),
     ).toBeVisible();
