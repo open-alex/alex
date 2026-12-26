@@ -92,6 +92,7 @@ type Hold string
 const (
 	HoldHalf    Hold = "half"    // its turn was stopped or failed
 	HoldChoice  Hold = "choice"  // its turn stopped to ask him, and the one after his answer finishes it
+	HoldLimit   Hold = "limit"   // its turn ran out of quota, and Alex goes on with it when that is back
 	HoldStopped Hold = "stopped" // the owner stopped the check
 	HoldFailed  Hold = "failed"  // the check did not pass
 	HoldBlocked Hold = "blocked" // the device cannot check or commit it
@@ -342,8 +343,8 @@ func (c *MissionControl) Rest(now, askAt time.Time) bool {
 		c.Phase, c.Detail, c.Asked, c.Since, c.AskAt = "checking", u.Why, false, now, time.Time{}
 		return true
 	}
-	if u.Hold != "" {
-		c.Phase, c.Detail, c.Asked, c.AskAt = "review", u.Why, true, time.Time{}
+	if u.Hold != "" { // there is nothing to ask him while Alex goes on by itself
+		c.Phase, c.Detail, c.Asked, c.AskAt = "review", u.Why, u.Hold != HoldLimit, time.Time{}
 		return true
 	}
 	step := "check"
