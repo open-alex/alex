@@ -11,8 +11,9 @@ import { TopicMenu } from "./TopicMenu";
 
 /** 只看着的那件事：叫什么、一共几条、有哪几条。以线上写的为准，线上还没有的看对话的清单。 */
 export function useMatter(only: string, line: TimelineRow[], /** 线上已经只剩这一件了 */ alone: boolean) {
-  const threads = useQuery({ queryKey: ["threads"], queryFn: api.threads }).data ?? [];
+  const list = useQuery({ queryKey: ["threads"], queryFn: api.threads }).data;
   if (!only) return undefined;
+  const threads = list ?? [];
   const rows = alone ? line : line.filter(({ thread }) => thread.id === only || thread.topic?.id === only);
   const topic = rows.find((r) => r.thread.topic)?.thread.topic ?? threads.find((th) => th.ID === only || th.topic?.id === only)?.topic;
   const listed = threads.filter((th) => th.ID === only || (topic && th.topic?.id === topic.id)).map((th) => ({ id: th.ID, title: stripTitleMarkdown(th.Title) }));
@@ -21,6 +22,8 @@ export function useMatter(only: string, line: TimelineRow[], /** 线上已经只
   return {
     topic, listed, latest: latest && { id: latest.id, title: latest.title },
     title: topic?.title ?? rows[0]?.thread.title ?? listed[0]?.title ?? "",
+    /** 有哪几条读到了没有。没读到的时候，has 说没有不算数。 */
+    known: !!list,
     has: (id: string) => rows.some((r) => r.thread.id === id) || listed.some((th) => th.id === id),
   };
 }
