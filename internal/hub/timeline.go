@@ -75,7 +75,8 @@ type timelineRow struct {
 	Attachments []domain.MessageAttachment `json:"attachments,omitempty"`
 
 	From  *saidFrom      `json:"from,omitempty"`
-	State string         `json:"state,omitempty"` // unsent, queued, running, owner, done, failed or stopped
+	Sent  string         `json:"external_msg_id,omitempty"` // what the page he said it on calls it
+	State string         `json:"state,omitempty"`           // unsent, queued, running, owner, done, failed or stopped
 	Note  string         `json:"note,omitempty"`
 	Words string         `json:"words,omitempty"` // the number of what has not gone out
 	Route *timelineRoute `json:"route,omitempty"`
@@ -525,7 +526,7 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 			r.From = &saidFrom{Entry: "web"}
 			if r.line.By == "feishu" {
 				r.From = &saidFrom{Entry: "feishu", Bot: bots[r.line.Key]}
-			} else if r.line.Domain {
+			} else if r.Sent = r.line.Key; r.line.Domain {
 				r.From.Entry = "domain"
 			}
 			b.routed(ctx, r)
@@ -742,7 +743,7 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []d
 					return nil, err
 				}
 				r.From = &saidFrom{Entry: "feishu", Bot: bots[f.Key]}
-			} else if by.by.Away {
+			} else if r.Sent = f.Key; by.by.Away {
 				r.From.Entry = "domain"
 			}
 			if log, err := b.h.store.RouteFor(ctx, f.Key); err == nil {
