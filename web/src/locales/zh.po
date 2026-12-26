@@ -11146,10 +11146,6 @@ msgstr "连不上"
 msgid "连不上 Alex，下面是 {at} 的内容，正在重连"
 msgstr "连不上 Alex，下面是 {at} 的内容，正在重连"
 
-#: src/components/shell/useLayout.ts
-msgid "连不上 Alex，刚才摆的没有存下来，先放回原样"
-msgstr "连不上 Alex，刚才摆的没有存下来，先放回原样"
-
 #: src/shell/RemoteAccess.tsx
 msgid "连不上 Alex，正在重连"
 msgstr "连不上 Alex，正在重连"

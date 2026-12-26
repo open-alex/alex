@@ -11146,10 +11146,6 @@ msgstr "Cannot connect"
 msgid "连不上 Alex，下面是 {at} 的内容，正在重连"
 msgstr "Alex is out of reach. Below is what was here at {at}. Reconnecting"
 
-#: src/components/shell/useLayout.ts
-msgid "连不上 Alex，刚才摆的没有存下来，先放回原样"
-msgstr "Alex cannot be reached. What you just arranged was not saved and is back as it was"
-
 #: src/shell/RemoteAccess.tsx
 msgid "连不上 Alex，正在重连"
 msgstr "Alex is out of reach. Reconnecting"
