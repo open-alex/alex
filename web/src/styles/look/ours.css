@@ -1,12 +1,90 @@
 /* What the new pages need and the prototype does not have. Say why for each. */
 @layer look {
-  /* The prototype fills the window. Here it stands beside the old menu until the new one comes. */
+  /* The prototype is one page that fills the window. Here the frame does (the side columns and the tabs), and the page lies on it: pages that still have the old look stay out of these rules. */
   .look.look { position: relative; flex: 1; min-width: 0; min-height: 0; height: auto; --vp-h: 100%; --text-scale: var(--type-scale-text, 1); }
+  .look.look.sh-frame { position: absolute; inset: 0; }
   .look > .app { position: absolute; inset: 0; }
+  main > .look > .app:not([data-tier=mobile]) { --chrome-header-h: 0px !important; }
 
-  /* The old bar at the foot of a phone takes its own room, the prototype's floats over the page. */
-  .look .app[data-tier=mobile] .dock.companion-composer-dock { padding-bottom: 10px; }
-  .look[data-kb-open=true] .app[data-tier=mobile] .dock.companion-composer-dock { padding-bottom: max(10px, calc(var(--hm-kb, 0px) - 46px)); }
+  /* The menu is made of links: they can be opened in another tab. So is a conversation in the tree, over the whole row but under its buttons. */
+  .look a.act { text-decoration: none; }
+  .look .hm-open { position: absolute; inset: 0; border-radius: inherit; -webkit-user-drag: none; }
+  .look #hm-threads .row-pill > :is(.row-chev, .hov) { z-index: 1; }
+  /* The prototype knows a state by its Chinese name, which here changes with the language. */
+  .look .hm-stdot[data-s=wait] { background: var(--status-attention); }
+  .look .hm-stdot[data-s=failed] { background: var(--status-error); }
+  .look .hm-stdot[data-s=run] { background: var(--link); }
+  .look .hm-stdot[data-s=fresh] { background: var(--status-accepted); }
+  .look #hm-threads .row.agent .lbl .t.hm-new { font-weight: 500; }
+  /* Codex's mark is drawn to the edge of its box, the others have air around them. */
+  .look .amark .logo[data-brand=codex] > img { padding: 13%; }
+  /* At the head of the side column his Alex stands as the prototype's mark does: dark on light, light on dark. */
+  .look .app-name > span[data-alex-face] { border: 0 !important; background: var(--button) !important; color: var(--button-text) !important; }
+  .look :is(.app-name, .strip .companion-tab-av) > span[data-alex-face=letter] > svg { width: 75%; height: 75%; transform: translateY(-3%); }
+  .look .hm-hid { color: var(--secondary); }
+  /* How many it is does not give way to the name: half a word says nothing. */
+  .look #hm-threads .has-kids .lbl > .s { flex: none; }
+  /* A row that can be asked what it belongs to gives the place of its time to the button, as a project does with its count. The button stays while its menu is open. */
+  .look #hm-threads .row > .row-pill > .hov:has([aria-expanded=true]) { grid-template-columns: 1fr; margin-inline-start: -3px; visibility: visible; opacity: 1; }
+  .look #hm-threads .row > .row-pill > .hov:has([aria-expanded=true]) .ibtn { opacity: 1; transform: none; background: color-mix(in oklab, var(--text) 9%, transparent); color: var(--text); }
+  .look #hm-threads .row > .row-pill:has(> .hov [aria-expanded=true]) > .row-meta-slot { grid-template-columns: 0fr; opacity: 0; }
+  /* On a phone nothing hovers. The button stands where a row without a chevron leaves room for one. */
+  .look .hm-sb-sheet .row.agent > .row-pill > .hov + .hm-nochev, .look .hm-sb-sheet .row.has-kids > .row-pill > .hov { display: none; }
+  .look .hm-sb-sheet #hm-threads .is-child .hm-when { margin-right: 0; }
+  .look .hm-sb-sheet #hm-threads .row.agent > .row-pill > .hov { margin: 0 -6px 0 -4px; }
+  .look .hm-sb-sheet .row.agent .hov .ibtn { color: color-mix(in oklab, var(--secondary) 70%, transparent); }
+
+  /* Next to a conversation stands its project. When both are long each gives way, with dots. */
+  .look #hm-threads .lbl .s > .ell { min-width: 0; }
+  /* The arrows come with the pointer. The prototype means to hide them all before that and leaves the ones that cannot be pressed. */
+  .look .hm-navset:not(.is-sheet) .hm-ns-row:not(:hover, :focus-within) .ibtn:disabled { opacity: 0 !important; }
+  /* With the side column away, how many wait for him is on the button that brings it back. */
+  .look .hm-lt > .hm-count { position: absolute; top: -3px; right: -5px; }
+  .look .hm-earlier { margin: 6px 0 0 22px; }
+  .look .hm-earlier:disabled { opacity: .5; }
+  /* The name of the column comes in when the column does, not while it is away. */
+  .look .hd-right[inert] .hm-rtitle { animation: none; }
+
+  /* How many there are, the field that looks for some of them, and what the tree shows only for now. */
+  .look .hm-total { margin-left: 6px; color: var(--tertiary); font-weight: 400; }
+  /* They stay while the tree below them scrolls. In the prototype all of it scrolls. */
+  .look .sbb.hm-tree[data-tree] { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; scrollbar-gutter: auto; }
+  .look .hm-tree > * { flex: none; }
+  .look .hm-tree > .hm-tree-list { flex: 1; min-height: 0; margin: 0 -10px; padding: 0 10px 14px; overflow: auto; scrollbar-gutter: stable; }
+  .look .hm-tree > .hm-seek { height: 32px; margin: 0 0 6px; padding: 0 4px 0 10px; border-radius: 999px; }
+  .look .hm-chats .rsheet-body { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+  .look .hm-chats .hm-sb-sheet { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .look .hm-chats .hm-tree > .hm-tree-list { margin: 0 -6px; padding: 0 6px 16px; }
+  /* While he looks for one the drawer keeps its height, or the field would move with what is found. */
+  .look .hm-chats:has(.hm-tree > .hm-seek) { height: 100%; }
+  .look .hm-narrow { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 0 6px 2px; }
+  .look .hm-narrow > .btn { max-width: 100%; border-radius: 999px; }
+
+  /* What the day has used, by who used it. */
+  .look .hm-used { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px; font-size: var(--text-nav); }
+  .look .hm-used > .num { margin-left: auto; padding-left: 16px; font-size: var(--text-caption); color: var(--secondary); white-space: nowrap; }
+  .look .hm-used > .logo { width: 16px; height: 16px; }
+
+  /* The bar at the foot of a phone floats over whatever page is there, and lets everything beside it through. While he writes it goes away: the prototype marks the root of its one page, here the page and the bar are apart. */
+  .look.sh-phone { position: absolute; inset: 0; z-index: 20; background: none; pointer-events: none; }
+  .look.sh-phone > .app { background: none; }
+  .look.sh-phone > div:last-child { pointer-events: auto; }
+  :root:has(main > * .look[data-kb-open=true], main > .look[data-kb-open=true]) .look.sh-phone .mob-bnav-wrap { transform: translate3d(0, calc(100% + 10px + var(--sab-eff)), 0); opacity: 0; visibility: hidden; transition-delay: 0s, 0s, var(--mob-bnav-motion); --mob-bnav-motion: var(--motion-feedback); }
+  .look a.mob-btab { text-decoration: none; }
+  .look .hm-count.is-new { background: var(--link); }
+
+  /* Search lies over everything. A row says where it leads or how it stands on the right; what somebody said has two lines, and who said it when above them. */
+  .look.sh-pal { position: fixed; inset: 0; z-index: 90; background: none; }
+  .look.sh-pal > .app { background: none; }
+  .look .pal .input-wrap { flex: none; }
+  .look .pal-list .mi { cursor: pointer; }
+  .look .pal-list .mi > .r { flex: none; max-width: 45%; }
+  .look .pal-list .mgroup { max-width: 100%; }
+  .look .pal-list > div > .hm-note { text-align: center; padding: 20px 0; }
+  .look .pal-list .mi.hm-hit { height: auto; align-items: flex-start; }
+  .look .hm-hit .grow { display: grid; gap: 2px; min-width: 0; }
+  .look .hm-hit small { font-size: var(--text-caption); color: var(--secondary); }
+  .look .hm-hit-words { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 
   /* Titles can be long. On a phone the prototype lets them out of their box, for a larger place to press, and past the edge of the screen. */
   .look .hm-to:has(> .ell) { display: inline-flex; min-width: 0; }
@@ -98,6 +176,19 @@
   .look .app[data-tier=mobile] .hm-meet { flex-wrap: wrap; }
   .look .app[data-tier=mobile] .hm-meet > .companion-orow-copy { flex-basis: 70%; }
   .look .app[data-tier=mobile] .hm-meet > .hm-acts { margin-left: auto; }
+
+  /* What a line is about when that took more than one conversation. The prototype has no such thing: it is written as the name beside it is, a shade softer. */
+  .look .hm-topic { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 12em; color: var(--secondary); font-weight: 400; }
+  .look .hm-topic > .i { flex: none; opacity: .75; }
+  /* Nothing is wrong while he looks at one thing only: the strip that says so is plain and one line high. */
+  .look [data-only] .companion-reconnect-banner { align-items: center; padding-block: 6px; border-color: var(--border); background: var(--raised); }
+  .look [data-only] .companion-reconnect-banner-left { align-items: center; }
+  .look [data-only] .companion-reconnect-banner-left > span { min-width: 0; }
+  .look .hm-only { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .look [data-only] .companion-reconnect-banner-left > .i { margin-top: 0; color: var(--secondary); }
+  .look .hm-only > .hm-sub { flex: none; margin: 0; }
+
+  .look .toast-msg { text-wrap: pretty; }
 
   /* A menu that can be searched, or written into. */
   .look .hm-menu .hm-seek { margin: 4px 6px 6px; height: 34px; padding: 0 4px 0 10px; flex: none; }
@@ -299,4 +390,8 @@
 .look .companion-msg-body [data-table] { margin: 8px 0; border: 0; border-radius: 0; background: none; }
 .look .companion-msg-body .alex-codex-prose table { display: table; width: auto; margin: 0; font-size: var(--text-nav); font-variant-numeric: tabular-nums; }
 .look .companion-msg-body .alex-codex-prose :is(th, td) { padding: 5px 12px 5px 0; border-color: color-mix(in srgb, var(--text) 9%, transparent); font-weight: 400; }
-.look .companion-msg-body .alex-codex-prose th { color: var(--secondary); font-size: var(--text-caption); }
+.look .companion-msg-body .alex-codex-prose th { color: var(--secondary); font-size: calc(var(--text-caption) * var(--type-scale-text, 1)); }
+
+/* Where the frame leaves room for the page. Over the frame, under its menus. */
+.sh-main { position: absolute; z-index: 2; top: 44px; right: var(--sh-r); bottom: 0; left: var(--sh-l); }
+@media (pointer: coarse) { .sh-main { top: 52px; } }

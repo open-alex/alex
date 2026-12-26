@@ -8,7 +8,7 @@ import https from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { settingsSection } from "./fixture.js";
+import { settingsSection, visit } from "./fixture.js";
 import { count, mine, tally } from "./home.js";
 
 const LIVE = "/api/v1/events";
@@ -454,12 +454,12 @@ for (const width of [390, 1440]) {
     expect((await page.locator("[data-remote-access]").boundingBox()).height, "提示就在登录条里，下面的内容不跳").toBe(before.height);
     await expect(button(page, "退出登录")).toBeHidden();
     await shot(page, "lost-" + width);
-    // 断着的时候点开别的页，也只说没读到。
+    // 断着的时候点开没读过的页，也只说没读到。项目左栏一直读着，所以换仓库这一页。
     if (width === 1440) {
-      await page.getByRole("link", { name: "项目", exact: true }).click();
+      await visit(page, "仓库");
       await expect(page.locator("main")).toContainText("没读到");
-      await expect(page.locator("main")).not.toContainText("把相关工作放进一个项目");
-      await shot(page, "lost-projects");
+      await expect(page.locator("main")).not.toContainText("还没有发现仓库");
+      await shot(page, "lost-repositories");
       await page.goBack();
     }
 
@@ -500,7 +500,7 @@ test("各页读不到时都写没读到，不写成没有，重试能读回来",
   const nothing = /暂无|还没有|尚未|当前没有|没有未完结|没有需要|未接入|未开启|找不到|把一次讨论|把相关工作|没有匹配|没有可用|没有人|\b0\/0\b|0 启用|0 触发器|boom/;
   const api = (url) => url.pathname.startsWith("/api/v1/") && ![LIVE, ACCESS].includes(url.pathname);
   const wrong = [];
-  for (const path of ["/", "/progress", "/missions", "/projects", "/nodes", "/models", "/repositories", "/channels", "/knowledge", "/telemetry"]) {
+  for (const path of ["/", "/progress", "/missions", "/projects", "/nodes", "/models", "/repositories", "/channels", "/knowledge", "/telemetry", "/automations", "/profiles"]) {
     await page.route(api, (r) => r.fulfill({ status: 500, body: "boom" }));
     await page.goto(site.origin + path);
     const retry = page.locator("main").getByRole("button", { name: "重试" });
@@ -922,7 +922,7 @@ test("首页断开后，在线数换成连不上、进度变灰，不再写成�
   await login(page, site);
   await waitLive(site);
   await site.say("", "整理值班手册 [FAKE:SLOW]");
-  const now = page.locator("main .host-chip");
+  const now = page.locator(".sh-frame .topbar .host-chip");
   const strip = page.locator("[data-work-panel]");
   const device = page.locator("[data-doing] [data-live-activity-header]");
   await expect(count(page, "doing")).toHaveText(tally("正在做", 1));

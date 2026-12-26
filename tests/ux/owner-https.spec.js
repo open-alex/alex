@@ -1,4 +1,4 @@
-import { test, expect, settingsSection } from "./fixture.js";
+import { test, expect, settingsSection, searchBox, openSearch } from "./fixture.js";
 
 // Start signed out. The access token is typed into the page, so keep it out of
 // recordings.
@@ -93,11 +93,9 @@ for (const width of [390, 1440]) {
     await click("发送消息");
     await expect(page.getByText(/ack: /)).toBeVisible();
     await page.goto(origin + "/settings");
-    if (width === 390) {
-      await click("更多页面");
-      await click("搜索");
-    } else await click("搜索 (⌘K)");
-    await page.getByPlaceholder(/搜索历史消息/).fill("回滚");
+    if (width === 390) await openSearch(page);
+    else await click("搜索 (⌘K)");
+    await searchBox(page).fill("回滚");
     const hit = page.getByRole("option").filter({ hasText: "请先回滚再部署", hasNotText: "助手" });
     await expect(hit).toContainText(/月.*日 \d\d:\d\d/);
     await expect(page.locator("[data-search-chat]")).toContainText(/^我是谁？/);

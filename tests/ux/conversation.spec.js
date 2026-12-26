@@ -2,8 +2,9 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, searchBox } from "./fixture.js";
 import { letGo, models, more, runBy } from "./home.js";
+import { act, arrange, openTree, seek, talk, tree } from "./sidebar.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const draft = (p) => p.locator("main textarea:visible");
@@ -28,27 +29,26 @@ test("会话搜索、清空、分组、按设备过滤与手机侧栏", async ({
   await chat(page, "周报摘要");
   await button(page, "新建对话").click();
   await chat(page, "架构评审");
-  const first = page.getByRole("link", { name: /周报摘要/ });
-  const second = page.getByRole("link", { name: /架构评审/ });
-  await page.getByLabel("搜索对话").fill("周报");
+  const first = talk(page, /周报摘要/), second = talk(page, /架构评审/);
+  await seek(page, "周报");
   await expect(first).toBeVisible();
   await expect(second).toBeHidden();
   await button(page, "清除搜索").click();
   await expect(second).toBeVisible();
-  await button(page, "按状态").click();
-  await button(page, "时间线").click();
-  await expect(page.locator("[data-thread-rail]").getByText("今天", {exact:true})).toBeVisible();
-  await button(page, "时间线").click();
-  await button(page, "按目录分组").click();
-  await button(page, "全部设备").click();
-  await page.locator("[data-rail-node-menu]").getByText("local").click();
+  await button(page, "在对话里找").click();
+  await arrange(page, "按时间");
+  await expect(tree(page).getByText("今天", { exact: true })).toBeVisible();
+  await arrange(page, "按设备");
+  await expect(tree(page).getByText("local", { exact: true })).toBeVisible();
+  await arrange(page, "按目录");
+  await expect(tree(page).getByText("未绑定目录", { exact: true })).toBeVisible();
   await first.click();
   await expect(page.getByText(/ack: 周报摘要/)).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await button(page, "打开对话列表").click();
+  await openTree(page);
   await second.click();
   await expect(page.getByText(/ack: 架构评审/)).toBeVisible();
-  await expect(button(page, "关闭对话列表")).toBeHidden();
+  await expect(page.getByRole("dialog", { name: "对话", exact: true })).toHaveCount(0);
 });
 
 test("切换已有会话时文字与待发送附件均不能串到另一对话", async ({ page }) => {
@@ -59,11 +59,11 @@ test("切换已有会话时文字与待发送附件均不能串到另一对话",
   await draft(page).fill("仅发到第二组");
   await page.locator("input[type=file]").setInputFiles(file);
   await expect(button(page, "移除 notes.txt")).toBeVisible();
-  await page.getByRole("link", { name: /第一组/ }).click();
+  await talk(page, /第一组/).click();
   await expect(page.getByText(/ack: 第一组/)).toBeVisible();
   await expect.soft(draft(page)).toHaveValue("");
   await expect(page.locator("[data-pending-attachments]")).toHaveCount(0);
-  await page.getByRole("link", { name: /第二组/ }).click();
+  await talk(page, /第二组/).click();
   await expect(draft(page)).toHaveValue("仅发到第二组");
   await expect(button(page, "移除 notes.txt")).toBeVisible();
 });
@@ -77,6 +77,7 @@ test("图片与文档移除、上传、无正文发送、预览和原文件下�
   await attach.setInputFiles([file, picture]);
   await button(page, "发送消息").click();
   await expect(page.locator("[data-message-attachments]").first()).toBeVisible();
+  await expect(page).toHaveURL(/\/c\/.+/); // 到了它自己那条里再刷新
   await page.reload();
   await page.locator("[data-message-attachments]").getByAltText("photo.png").click();
   const dialog = page.getByRole("dialog");
@@ -176,7 +177,7 @@ test("很长的原话整段留在对话里，折起后能展开看全，搜索�
   }
 
   await page.keyboard.press("Control+k");
-  await page.getByPlaceholder(/搜索历史消息/).fill("青石板");
+  await searchBox(page).fill("青石板");
   await page.getByRole("option").filter({ hasNotText: "助手" }).click();
   await expect(said).toContainText("找到的这条");
   await expect(button(said, "收起")).toBeVisible();
@@ -244,7 +245,7 @@ test("首次详情仍在返回时任务完成，无需刷新就能看到唯一�
   // reports the answer. A refresh that reuses this GET will never see it.
   let held;
   await page.route("**" + path, (route) => { held = route; }, { times: 1 });
-  await page.getByRole("link", { name: /并行任务/ }).click();
+  await talk(page, /并行任务/).click();
   await expect.poll(() => Boolean(held)).toBe(true);
   const before = await held.fetch();
   const { approvals } = await before.json();
@@ -331,7 +332,7 @@ for (const action of ["放回去", "丢掉"]) {
       await capture(page, "review-changes");
       // A search result in this very conversation brings the talk back to the front.
       await page.keyboard.press("Control+k");
-      await page.getByPlaceholder(/搜索历史消息/).fill("并行任务");
+      await searchBox(page).fill("并行任务");
       await page.getByRole("option").filter({ hasNotText: "助手" }).click();
       await expect(page.locator('[id^="reply-"]').filter({ hasText: "找到的这条" })).toBeInViewport();
       await page.locator("[data-tab-diff]").click();
@@ -391,17 +392,14 @@ test("回复、对话编号复制与对话操作新建，剪贴板只写测试�
   await page.locator("[data-turn-answer]").hover();
   await button(page, "复制回复内容").click();
   expect(await page.evaluate(() => window.lastCopied)).toContain("ack: 整理计划");
-  const row = page.getByRole("link", { name: /整理计划/ });
+  const row = talk(page, /整理计划/);
   // Once the turn is over the row changes its place in the list, and its menu closes.
   const id = page.url().split("/").pop();
   await expect.poll(async () => (await (await page.request.get("/api/v1/threads/" + id)).json()).thread.Status).toBe("completed");
-  await expect(row.getByLabel("运行中")).toHaveCount(0);
-  await row.hover();
-  await button(page, "对话操作").click();
-  const menu = page.locator("[data-thread-menu]");
-  await button(menu, "复制对话 ID").click();
+  await expect(row).toHaveAccessibleName(/^(?!.*进行中)/);
+  await act(page, row, "复制对话 ID");
   expect(await page.evaluate(() => window.lastCopied)).toBe(page.url().split("/").pop());
-  await button(menu, "新建对话").click();
+  await button(page, "新建对话").click();
   await expect(page).toHaveURL("/c");
 });
 

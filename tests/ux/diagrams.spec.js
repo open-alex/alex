@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, wear } from "./fixture.js";
 import { copies } from "./home.js";
 
 // Writes what stands between ⟦ and ⟧ a few letters at a time, and stops for a while at every ◆.
@@ -309,7 +309,7 @@ test("换成深色，图跟着换，图里写死的主题不作数，大小不�
   const [ink, card] = await range();
   expect(ink, "浅色界面里字是深的").toBeLessThan(60);
   expect(card, "底是浅的").toBeGreaterThan(200);
-  await button(page, "切换主题").click();
+  await wear(page, "深色");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   // Sooner than the page draws itself anew for another reason.
   await expect.poll(async () => (await range())[1], { message: "深色界面里底是深的", timeout: 2000 }).toBeLessThan(60);

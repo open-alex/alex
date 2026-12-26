@@ -1,6 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
-import { mine, unfold } from "./home.js";
+import { lineShut, mine, unfold } from "./home.js";
 
 // 一按发送，字和附件就离开输入框，另外记着。框里的都是后面写的，不管前一句怎么样，一个字都不能动。
 test.describe.configure({ timeout: 60000 });
@@ -162,10 +162,11 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         page.on("request", (r) => /\/chat\/said\//.test(r.url()) && asked.push(r.url().split("/").pop()));
         await page.route(SEND, async (r) => { await r.fetch(); }, { times: 1 }); // 送到了，连接却一直挂着
         await page.route("**/api/v1/chat/said/**", () => {}, { times: 1 }); // 头一次问也挂着
-        // 对话里读得到那句，就已经算送到了；这里连对话也读不到。
+        // 对话里、线上读得到那句，就已经算送到了；这里连它们也读不到。
         let read;
         const unread = new Promise((ok) => (read = ok));
-        if (where === "对话页") await page.route(/\/api\/v1\/threads\/thr_/, (r) => unread.then(() => r.continue()));
+        if (where === "首页") read = await lineShut(page);
+        else await page.route(/\/api\/v1\/threads\/thr_/, (r) => unread.then(() => r.continue()));
         const sent = page.waitForRequest(SEND);
         await box(page).fill("把发布说明发出去");
         await press(page);

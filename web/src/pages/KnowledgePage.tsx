@@ -8,6 +8,7 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { BookOpen, ChevronRight, FileText, Plus, Search } from "lucide-react";
+import { PageHead } from "@/components/shell/PageHead";
 import { isUnread, Unread } from "@/components/Unread";
 import { api, type KnowledgeEntry } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
@@ -223,10 +224,9 @@ export function KnowledgePage() {
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex-1 overflow-auto">
         <div className="workspace wiki-view">
-          <div className="ws-title">
-            <h1>{t`知识库`}</h1>
+          <PageHead path="/knowledge">
             {query.data && (
-              <div className="flex flex-wrap gap-2">
+              <>
                 {!!row && (
                   <span className="md:hidden">
                     <Button
@@ -243,9 +243,9 @@ export function KnowledgePage() {
                   icon={<Plus size={15} />}
                   onClick={() => start("add")}
                 >{t`新建页面`}</Button>
-              </div>
+              </>
             )}
-          </div>
+          </PageHead>
           {query.data && (
             <KnowledgePatrol
               onRewrite={(d) => start("correct", d)}

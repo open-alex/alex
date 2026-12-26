@@ -33,7 +33,7 @@ const find = (row: Element, { text, nth }: Block) => [...blocksOf(row)].filter((
  * 停在最下面时跟着往下走；往上翻一点就不跟，这时下面还有东西就有按钮，点了或者翻回最下面再跟。
  * keep 是从哪儿看起，走的时候也记在里面。
  */
-export function usePlace(onTop: () => void, keep: { follow: boolean; places: Place[] }) {
+export function usePlace(onTop: () => void, keep: { follow: boolean; places: Place[]; edge?: number }) {
   const pane = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
   const follow = useRef(keep.follow);
@@ -41,7 +41,7 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
   /** 上次看的时候这一块有多高。 */
   const tall = useRef(0);
   /** 上次看的时候这一块的上沿在屏幕上哪儿。上面多出一条提示把它往下推了，字还留在原处。 */
-  const edge = useRef<number>(undefined);
+  const edge = useRef(keep.edge);
   /** 眼前的几行各在哪儿。第一行没了，就照第二行对。 */
   const places = useRef(keep.places);
   /** 刚点的那个收起按钮：上面的字收走以后，它还在手指底下。 */
@@ -179,7 +179,7 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
       box?.removeEventListener("toggle", settle, true);
       for (const way of ways) box?.removeEventListener(way, moved);
       stop();
-      Object.assign(keep, { follow: follow.current, places: places.current });
+      Object.assign(keep, { follow: follow.current, places: places.current, edge: edge.current });
     };
   }, [settle]);
 

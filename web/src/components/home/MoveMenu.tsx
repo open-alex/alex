@@ -3,8 +3,7 @@ import { useRef } from "react";
 import type { RouteRecord } from "@/api/client";
 import { useMove } from "@/components/chat/useMove";
 import { Spin } from "@/components/look/Fold";
-import { Icon } from "@/components/look/Icon";
-import { Head, Item, Line, Menu, Note } from "@/components/look/Menu";
+import { Head, Item, Line, Menu, Note, Seek } from "@/components/look/Menu";
 
 /** 去向旁边的「换」：放错了，从这里挪到别的对话，人还留在首页。 */
 export function MoveMenu({ route, threadId, name = t`换`, onMoved = () => {} }: { route: RouteRecord; threadId: string; name?: string; onMoved?: (to: string) => void }) {
@@ -23,11 +22,7 @@ export function MoveMenu({ route, threadId, name = t`换`, onMoved = () => {} }:
             <Line />
           </div>
         )}
-        <div className="input-wrap hm-seek">
-          <Icon name="search" className="xs" />
-          <input placeholder={t`按标题或说过的话找`} value={query} onChange={(e) => setQuery(e.target.value)} />
-          {query && <button type="button" className="ibtn sm" aria-label={t`清除搜索`} onClick={() => setQuery("")}><Icon name="x" className="xs" /></button>}
-        </div>
+        <Seek value={query} onChange={setQuery} placeholder={t`按标题或说过的话找`} />
         {list.words && list.failed && <p role="alert" className="hm-note">{t`说过的话现在搜不了，只按标题找了`}</p>}
         <Item icon="plus" name={t`新开一条`} disabled={busy} onPick={() => move.mutate("")} />
         {others.map((th) => <Item key={th.ID} icon="chat" name={list.activities.get(th.ID)?.title} disabled={busy} onPick={() => move.mutate(th.ID)} />)}

@@ -9,6 +9,8 @@ import { Copy, SaidBubble, Tool } from "@/components/home/Bubble";
 import { Line } from "@/components/home/Line";
 import { MoveMenu } from "@/components/home/MoveMenu";
 import { Icon } from "@/components/look/Icon";
+import { TopicTool } from "@/components/topics/TopicMenu";
+import { TopicName } from "@/components/topics/TopicName";
 import { locale } from "@/i18n";
 import type { Quoted } from "@/lib/choice";
 import { routedBy } from "@/lib/routes";
@@ -57,6 +59,7 @@ export const SaidRow = memo(function SaidRow({ row, latest, answered, onPutBack,
           {!row.words && <Tool icon="reply" label={t`引用这句`} onClick={() => onQuote({ id: row.id, who: t`你说的`, text: clean.slice(0, 80), thread })} />}
           <Tool icon="edit" label={t`改了重发`} onClick={() => onPutBack(row)} />
           <Copy text={clean} label={t`复制这句话`} />
+          <TopicTool thread={thread} />
         </>
       )}>
       {kept && <Kept id={row.words!} at={row.state === "unsent" ? "unsent" : "held"} note={row.note ?? ""} onDropped={() => onPutBack(row)} />}
@@ -67,6 +70,7 @@ export const SaidRow = memo(function SaidRow({ row, latest, answered, onPutBack,
           {!route ? t`说在` : (route.picked || route.choice) === "say_new" ? t`新开` : t`归到`}
           <Link href={`/c/${thread.id}${latest ? "" : `?reply=${encodeURIComponent(row.id)}`}`} className="hm-to" title={t`打开《${thread.title}》`}><span className="ell">{thread.title}</span></Link>
         </span>
+        <TopicName of={thread} />
         {!kept && row.state === "queued" && row.note && <span role="status" className="hm-st">{row.note}</span>}
         {route?.movable && <MoveMenu route={route} threadId={thread.id} />}
       </div>

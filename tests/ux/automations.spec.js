@@ -210,7 +210,7 @@ test("接着上次对话的任务只进自己那条，正在聊的不受影响",
   await page.goto("/c/" + own);
   await expect(page.getByText("ack: 巡检服务")).toHaveCount(2);
   // Nobody sorted this sentence, so there is nothing to move elsewhere.
-  await page.getByText("巡检服务", { exact: true }).first().hover();
+  await page.locator("main").getByText("巡检服务", { exact: true }).first().hover();
   await expect(button(page, "改到别的对话")).toHaveCount(0);
   await capture(page, "own-chat");
 });

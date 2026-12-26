@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, wear, openSearch, searchBox, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { answers, enter, fresh, goes, openBar } from "./home.js";
 
@@ -33,11 +33,7 @@ function addTalk(page, hubHome, lines) {
   return thread;
 }
 async function searchFor(page, words) {
-  if (page.viewportSize().width === 390) {
-    await button(page, "更多页面").click();
-    await button(page.locator(".ui-popc"), "搜索").click();
-  } else await page.keyboard.press("Control+k");
-  await page.getByPlaceholder(/搜索历史消息/).fill(words);
+  await (await openSearch(page)).fill(words);
 }
 
 test("总台查询进度只留一条问答，不开任务也不调用模型，直派任务后可在总台处理审批", async ({ page, request }) => {
@@ -72,14 +68,14 @@ test("总台查询进度只留一条问答，不开任务也不调用模型，�
 
 test("主题持久化、收放侧栏、通过命令面板按名称回车跳转", async ({ page }) => {
   await page.goto("/");
-  await button(page, "切换主题").click();
+  await wear(page, "深色");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.keyboard.press("Control+b");
-  await expect(page.getByRole("button", { name: /展开侧栏/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "打开左侧栏" })).toBeVisible();
   await page.keyboard.press("Control+b");
   await page.keyboard.press("Control+k");
-  await page.getByPlaceholder(/搜索历史消息/).fill("自动化");
+  await searchBox(page).fill("自动化");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/automations$/);
 });
@@ -94,7 +90,7 @@ test("搜中文和版本号都能跳到那一句，查无结果时不误跳转",
   await send("请先回滚再部署");
   await send("README.md 改到 v0.2，BluePlanetRegression");
   const url = page.url();
-  const search = page.getByPlaceholder(/搜索历史消息/);
+  const search = searchBox(page);
   for (const [words, text] of Object.entries({
     回滚: "请先回滚再部署", "v0.2": "BluePlanetRegression", "README.md": "BluePlanetRegression", BluePlanetRegression: "BluePlanetRegression",
   })) {
@@ -116,7 +112,7 @@ test("搜中文和版本号都能跳到那一句，查无结果时不误跳转",
   const last = page.url();
   await page.keyboard.press("Control+k");
   await search.fill("nohit987xyz");
-  await expect(page.getByText("没有匹配项")).toBeVisible();
+  await expect(page.getByText("没有找到。换个词试试。")).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(last);
   await page.keyboard.press("Escape");
@@ -128,11 +124,11 @@ test("聊过「设置」之后，搜设置回车仍打开设置页，那句消�
   await input(page).fill("帮我设置一下代理");
   await button(page, "发送消息").click();
   await expect(page.getByText(/ack: 帮我设置一下代理/)).toBeVisible();
-  const search = page.getByPlaceholder(/搜索历史消息/);
+  const search = searchBox(page);
   await page.keyboard.press("Control+k");
   await search.fill("设置");
   await expect(page.getByRole("option")).toHaveCount(3);
-  await expect(page.getByRole("option").first()).toContainText("/settings");
+  await expect(page.getByRole("option").first()).toHaveText("设置在更多里");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/settings$/);
   await page.keyboard.press("Control+k");
@@ -297,23 +293,18 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
     设置: "/settings",
   };
   for (const [label, path] of Object.entries(routes)) {
-    if (["渠道", "模型", "项目", "仓库", "可观测", "设置", "知识库"].includes(label)) await button(page, "更多页面").click();
-    await page.getByRole("link", { name: label, exact: true }).click();
+    await visit(page, label);
     await expect(page).toHaveURL(path);
     await expect(page.locator("main h1")).toBeVisible();
     expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }
-  await button(page, "更多页面").click();
-  await page.locator(".ui-popc").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-  await capture(page, "mobile-more");
-  await button(page.locator(".ui-popc"), "搜索").click();
-  await expect(page.getByPlaceholder(/搜索历史消息/)).toBeFocused();
+  await openSearch(page);
   await capture(page, "mobile-search");
-  await page.getByPlaceholder(/搜索历史消息/).fill("渠道");
+  await searchBox(page).fill("渠道");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/channels");
-  await button(page, "更多页面").click();
-  await button(page, "深色模式").click();
+  await (await openSearch(page)).fill("深色");
+  await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await capture(page, "mobile-dark");
 });

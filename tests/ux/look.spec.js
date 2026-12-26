@@ -1,5 +1,6 @@
 import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
+import { NOW, sample } from "./sidebar.js";
 
 // 首页的样子以定稿的原型为准。这里守着几处量得出来的：换了样式文件、升了 Tailwind、哪个组件又写回自己的字号，这里先红。
 // 数是从原型上量的，改样子先改原型，再改这里。
@@ -154,5 +155,100 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
       await bubble.scrollIntoViewIfNeeded();
       await capture(page, "markdown");
       device.leave();
+    });
+  });
+
+// 左栏和顶上的标签，也是从原型上量的，用的是和原型一样的那批对话。
+const column = {
+  ".sb": { width: "304px", "background-color": "rgba(0, 0, 0, 0)", "border-right-width": "0px" },
+  ".app-name": { "font-size": "13.5px", "font-weight": "600" },
+  ".app-name [data-alex-face] svg": { width: "12.75px", height: "12.75px" }, // the letter in the mark, as large as the prototype's
+  ".strip [data-tid=home] [data-alex-face] svg": { width: "10.5px", height: "10.5px" },
+  ".sb .hm-find": { height: "32px", "font-size": "14px", "border-radius": "999px", padding: "0px 6px 0px 11px" },
+  ".hm-find .kbd-k": { height: "20px", "min-width": "20px", "border-radius": "5.5px", "font-size": "12px" },
+  ".hm-nav .act[aria-current=page]": { height: "32px", "font-size": "13.5px", "border-radius": "12px", padding: "0px 8px 0px 6px" },
+  ".hm-nav .act:not([aria-current]) .act-t": { "font-size": "13.5px" },
+  ".hm-nav .act .i": { width: "15.5px", height: "15.5px" },
+  ".hm-nav .hm-count": { height: "17px", "min-width": "17px", "font-size": "10.5px", "font-weight": "650", "border-radius": "99px" },
+  ".sb-proj-head .t": { "font-size": "12px", "font-weight": "600" },
+  ".sb-proj-head .sb-sort-btn": { width: "24px", height: "24px", "border-radius": "50%" },
+  ".sb-seg": { height: "28px", "border-radius": "999px", padding: "2px" },
+  ".sb-seg button": { "font-size": "12px", height: "24px" },
+  ".sb-seg-thumb": { "border-radius": "999px", height: "24px" },
+  "#hm-threads .row.ws": { height: "34px" },
+  "#hm-threads .row.ws .n": { "font-size": "13.5px", "font-weight": "500" },
+  "#hm-threads .row.ws .hm-pd": { width: "11px", height: "11px", "border-radius": "50%" },
+  "#hm-threads .ws-count": { "font-size": "11px", "border-radius": "999px" },
+  "#hm-threads .row.agent .row-pill": { height: "32px", "border-radius": "12px", padding: "0px 6px 0px 3px" },
+  "#hm-threads .row.agent .t": { "font-size": "13.5px" },
+  "#hm-threads .row.agent .hm-when": { "font-size": "11px" },
+  "#hm-threads .amark": { width: "16.5px", height: "16.5px" },
+  ".sb-dock .avatar": { width: "32px", height: "32px", "border-radius": "50%" },
+  ".hm-usage": { height: "30px", "font-size": "12px", "border-radius": "999px", padding: "0px 12px" },
+  ".tabs": { height: "44px" },
+  ".tab[aria-selected=true]": { height: "44px", "font-size": "13px", "font-weight": "500" },
+  ".tab[data-tid=home]": { "min-width": "84px" },
+  ".topbar": { height: "44px" },
+  ".host-chip": { height: "28px", "font-size": "12px" },
+  ".companion-top-pill": { height: "25px", "font-size": "12px" },
+  ".hm-rt": { width: "30px", height: "30px" },
+};
+const columnColour = {
+  light: {
+    ".app-name": { color: "rgb(24, 25, 29)" },
+    ".sb .hm-find": { "border-top-color": "oklab(0.214079 0.000642762 -0.00795604 / 0.1075)", "background-color": "color(srgb 1 1 1 / 0.2975)", color: "rgb(24, 25, 29)" },
+    ".hm-nav .act[aria-current=page]": { "background-color": "rgb(235, 237, 242)", color: "rgb(24, 25, 29)" },
+    ".hm-nav .act:not([aria-current]) .act-t": { color: "oklab(0.247928 0.000510248 -0.00899948)" },
+    ".hm-nav .hm-count": { "background-color": "rgb(154, 85, 20)", color: "rgb(255, 255, 255)" },
+    ".sb-proj-head .t": { color: "oklab(0.496151 -0.000461519 -0.0166514 / 0.86)" },
+    ".sb-seg": { "background-color": "oklab(0.214079 0.000642762 -0.00795604 / 0.06875)" },
+    ".sb-seg-thumb": { "background-color": "color(srgb 1 1 1 / 0.45125)" },
+    "#hm-threads .row.ws .n": { color: "rgb(24, 25, 29)" },
+    "#hm-threads .row.ws .hm-pd": { "background-color": "rgb(192, 99, 242)" },
+    "#hm-threads .ws-count": { color: "rgb(94, 98, 108)", "background-color": "oklab(0.214079 0.000642762 -0.00795604 / 0.045)" },
+    "#hm-threads .row.agent .t": { color: "rgb(24, 25, 29)" },
+    "#hm-threads .row.agent .hm-when": { color: "rgb(94, 98, 108)" },
+    ".hm-usage": { "background-color": "oklab(0.214079 0.000642762 -0.00795604 / 0.05)", color: "rgb(24, 25, 29)" },
+    ".tabs": { "background-color": "rgb(244, 245, 247)" },
+    ".tab[aria-selected=true]": { "background-color": "color(srgb 1 1 1 / 0.7568)", color: "rgb(24, 25, 29)", "box-shadow": "oklab(0.214079 0.000642762 -0.00795604 / 0.13) -1px 0px 0px 0px inset, rgb(24, 25, 29) 0px 1px 0px 0px inset" },
+  },
+  dark: {
+    ".app-name": { color: "rgb(237, 239, 244)" },
+    ".sb .hm-find": { "border-top-color": "oklab(0.999994 0.0000455678 0.0000200868 / 0.0784375)", "background-color": "oklab(0.999994 0.0000455678 0.0000200868 / 0.05)", color: "rgb(237, 239, 244)" },
+    ".hm-nav .act[aria-current=page]": { "background-color": "rgb(40, 44, 54)", color: "rgb(237, 239, 244)" },
+    ".hm-nav .act:not([aria-current]) .act-t": { color: "oklab(0.924331 -0.000285346 -0.00856527)" },
+    ".hm-nav .hm-count": { "background-color": "rgb(235, 179, 106)", color: "rgb(32, 34, 41)" },
+    ".sb-proj-head .t": { color: "oklab(0.721231 -0.00138676 -0.0199506 / 0.86)" },
+    ".sb-seg": { "background-color": "oklab(0.952027 -0.000135154 -0.00701272 / 0.06875)" },
+    ".sb-seg-thumb": { "background-color": "oklab(0.455314 0.000503587 -0.00984375 / 0.399099)" },
+    "#hm-threads .row.ws .n": { color: "rgb(237, 239, 244)" },
+    "#hm-threads .row.ws .hm-pd": { "background-color": "rgb(224, 125, 255)" },
+    "#hm-threads .ws-count": { color: "rgb(159, 165, 178)", "background-color": "oklab(0.952027 -0.000135154 -0.00701272 / 0.045)" },
+    "#hm-threads .row.agent .t": { color: "rgb(237, 239, 244)" },
+    "#hm-threads .row.agent .hm-when": { color: "rgb(159, 165, 178)" },
+    ".hm-usage": { "background-color": "oklab(0.952027 -0.000135154 -0.00701272 / 0.05)", color: "rgb(237, 239, 244)" },
+    ".tabs": { "background-color": "rgb(19, 20, 24)" },
+    ".tab[aria-selected=true]": { "background-color": "color(srgb 0.0941176 0.0980392 0.117647 / 0.8336)", color: "rgb(237, 239, 244)", "box-shadow": "oklab(0.952027 -0.000135154 -0.00701272 / 0.13) -1px 0px 0px 0px inset, rgb(237, 239, 244) 0px 1px 0px 0px inset" },
+  },
+};
+for (const [width, entry] of [[1440, "domain"], [1066, "local"]]) for (const theme of ["light", "dark"])
+  test.describe("左栏 " + width + " " + theme, () => {
+    test.use({ entry, viewport: { width, height: 900 }, colorScheme: theme });
+
+    test("左栏、标签和右上角的字号、圆角、边距、颜色和定稿的原型一样", async ({ page }) => {
+      await page.clock.install({ time: new Date(NOW) });
+      await sample(page);
+      await page.goto("/");
+      await expect(page.locator("#hm-threads .row.agent").first()).toBeVisible();
+      await page.waitForTimeout(600); // 等进场的动效走完
+      await measures(page, column);
+      await measures(page, columnColour[theme]);
+      // 三栏贴着，标签和右上角在同一排。
+      const at = async (where) => page.locator(where).first().boundingBox();
+      const side = await at(".sb"), main = await at("main"), tabs = await at(".tabs"), top = await at(".topbar"), right = await at(".rb");
+      expect([side.x, main.x, main.y, main.y + main.height, tabs.x, tabs.y, top.y]).toEqual([0, 304, 44, 900, 304, 0, 0]);
+      expect(main.x + main.width, "右栏开着就贴着右栏，收着就到窗口边").toBe(width === 1440 ? right.x : width);
+      expect(Math.round(top.x + top.width)).toBe(main.x + main.width);
+      await capture(page, "column");
     });
   });

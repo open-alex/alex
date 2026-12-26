@@ -386,7 +386,7 @@ test.describe("从域名进来", () => {
     await expect(look.getByRole("radio", { name: "图案 2", exact: true })).toBeChecked();
     await page.goto("/");
     await expect(page.locator("[data-alex-face=orbit]").first()).toBeVisible();
-    await expect(page.getByRole("complementary").getByText("阿福", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "回到总台" }).getByText("阿福", { exact: true })).toBeVisible();
     await capture(page, "face-drawn");
     await page.goto("/settings");
     const picture = await page.evaluate(() => {

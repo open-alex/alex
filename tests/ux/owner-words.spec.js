@@ -1,4 +1,4 @@
-import { test, expect, capture, handedOver } from "./fixture.js";
+import { test, expect, capture, handedOver, searchBox } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { asks, looks } from "./tools.js";
 import { anew, answers, enter, mode } from "./home.js";
@@ -245,10 +245,10 @@ test("说过的话，用里面的词能搜回来", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("Control+k");
   const hit = page.getByRole("option", { name: /请先回滚再部署/ }).first();
-  const miss = page.getByText(/没有匹配项|消息搜索失败/);
+  const miss = page.getByText(/没有找到。换个词试试。|消息搜索失败/);
   const finds = async (words) => {
     const answered = page.waitForResponse((res) => new URL(res.url()).searchParams.get("q") === words);
-    await page.getByPlaceholder(/搜索历史消息/).fill(words);
+    await searchBox(page).fill(words);
     await answered;
     await expect(hit.or(miss)).toBeVisible();
     return hit.isVisible();

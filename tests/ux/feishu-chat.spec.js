@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { decider, useDecider } from "./decider.js";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, searchBox } from "./fixture.js";
 
 const config = "/api/v1/channels/feishu/config";
 const webhook = "/api/v1/channels/feishu/webhook";
@@ -63,7 +63,7 @@ for (const width of [390,1440]) {
         expect(JSON.stringify(detail.session.Ledger)).not.toMatch(forbidden);
         await capture(page, "feishu-chat");
         await page.keyboard.press("Control+k");
-        await page.getByPlaceholder(/搜索历史消息/).fill("什么情况");
+        await searchBox(page).fill("什么情况");
         await expect(page.getByRole("option", { name: /什么情况/ })).toBeVisible();
         await expect(page.locator("[cmdk-list]")).not.toContainText(forbidden);
         const hidden = await (await request.get("/api/v1/search?q=" + marker)).json();

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
 import { asks } from "./tools.js";
 import { answers, enter } from "./home.js";
+import { openTree, talk } from "./sidebar.js";
 
 // The owner says when he wants something, and hears of it when it is time.
 const button = (p, name) => p.getByRole("button", { name, exact: true });
@@ -10,7 +11,7 @@ const box = (page) => page.locator("main textarea:visible");
 const row = (page, name) => page.locator(`[data-trigger-row="${name}"]`);
 const receipt = (page) => page.locator("[data-owner-receipt]").last();
 const news = (page) => page.locator("[data-alex-news]");
-const unread = (page) => page.locator("[data-unread]:visible");
+const unread = (page) => page.locator("[data-unread][role=img]:visible"); // the number on the way there, not the mark on the row
 const saved = async (request, name) => (await (await request.get("/api/v1/triggers")).json()).triggers.find((t) => t.name === name);
 
 async function say(page, text) {
@@ -82,7 +83,10 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await expect(it).toContainText(/上次 今天 \d\d:\d\d提醒过了/);
       await capture(page, "unread");
       await page.goto("/c");
-      await expect(page.getByRole("img", { name: "有没看过的消息", exact: true })).toHaveCount(1);
+      await openTree(page);
+      const fresh = talk(page, /有新结果$/);
+      await expect(fresh).toHaveCount(1);
+      await expect(fresh.locator(".hm-newdot")).toBeVisible();
       await capture(page, "list");
       await page.goto("/automations");
       await it.getByRole("link", { name: "看对话" }).click();

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
+import { seek, talk } from "./sidebar.js";
 
 test.use({ entry: "domain" });
 
@@ -14,7 +15,7 @@ test("第一轮答完，对话列表里写的是哪件事，不是照抄第一�
   await draft(page).fill("这啥意思 [FAKE:TITLE:报税退回的原因]");
   await button(page, "发送消息").click();
   await expect(page.getByText(/ack: 这啥意思/)).toBeVisible();
-  const named = page.getByRole("link", { name: /^报税退回的原因/ });
+  const named = talk(page, /^报税退回的原因/);
   await expect(named).toBeVisible();
   await capture(page, "named");
   // 起一次就够了，接着说别的不会换名字。
@@ -28,14 +29,13 @@ test("第一轮答完，对话列表里写的是哪件事，不是照抄第一�
   await draft(page).fill("另一件事");
   await button(page, "发送消息").click();
   await expect(page.getByText(/ack: 另一件事/)).toBeVisible();
-  const other = page.getByRole("link", { name: /^另一件事/ });
-  const search = page.getByLabel("搜索对话").filter({ visible: true });
-  await search.fill("这啥意思");
+  const other = talk(page, /^另一件事/);
+  await seek(page, "这啥意思");
   await expect(named).toBeVisible();
   await expect(other).toBeHidden();
   await capture(page, "found-by-first-words");
   // 只沾上一个词的不算。
-  await search.fill("这啥意思 谁也没说过");
+  await seek(page, "这啥意思 谁也没说过");
   await expect(page.getByText("没有匹配的对话")).toBeVisible();
 });
 
@@ -46,27 +46,26 @@ test("说过同一句话的对话再多也都找得到；打字时上次的结�
   // 还在跑的，名字前面写着运行中。
   await expect.poll(async () => (await (await request.get("/api/v1/threads")).json()).threads.filter((t) => t.Status !== "completed").length).toBe(0);
   await page.goto("/c");
-  const search = page.getByLabel("搜索对话").filter({ visible: true });
-  const found = page.getByRole("link", { name: /^第 \d+ 篇/ });
+  const found = talk(page, /^第 \d+ 篇/);
   const none = page.getByText("没有匹配的对话");
-  await search.fill("青瓦台阶");
+  await seek(page, "青瓦台阶");
   await expect(found).toHaveCount(25);
   // 下一个字的结果还没到。
   let asked, answer;
   const waiting = new Promise((resolve) => (asked = resolve));
   const held = new Promise((resolve) => (answer = resolve));
   await page.route(/\/api\/v1\/threads\?.*q=[^&]/, async (route) => { asked(); await held; await route.continue(); });
-  await search.fill("青瓦台阶那一张");
+  await seek(page, "青瓦台阶那一张");
   await waiting;
   expect([await found.count(), await none.count()]).toEqual([25, 0]);
   answer();
   await expect(found).toHaveCount(25);
   await page.context().setOffline(true);
-  await search.fill("青瓦台阶那一张图");
+  await seek(page, "青瓦台阶那一张图");
   await expect(page.getByText("说过的话现在搜不了，只按标题找了")).toBeVisible();
   await expect(none).toHaveCount(0);
   await capture(page, "offline-search");
-  await search.fill("第 7 篇");
+  await seek(page, "第 7 篇");
   await expect(found).toHaveCount(1);
   await page.context().setOffline(false);
 });
@@ -78,9 +77,9 @@ test("只打一个字，侧栏里已经看不到的旧对话也找得到", async
   const near = (await (await request.get("/api/v1/threads")).json()).threads.map((th) => th.ID);
   expect(near).not.toContain(old);
   await page.goto("/c");
-  await page.getByLabel("搜索对话").filter({ visible: true }).fill("税");
-  await expect(page.getByRole("link", { name: /^税单怎么退回来了/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: /件小事/ })).toHaveCount(0);
+  await seek(page, "税");
+  await expect(talk(page, /^税单怎么退回来了/)).toBeVisible();
+  await expect(talk(page, /件小事/)).toHaveCount(0);
   await capture(page, "one-letter");
 });
 
@@ -108,11 +107,11 @@ test("先打招呼、隔一句才说正事的对话，也用正事当标题", as
     await expect(page.getByText("ack: " + words)).toBeVisible();
   };
   await say("在吗");
-  await expect(page.getByRole("link", { name: /^在吗/ })).toBeVisible();
+  await expect(talk(page, /^在吗/)).toBeVisible();
   await say("税单怎么退回来了 [FAKE:TITLE:税单退回的原因]");
-  const named = page.getByRole("link", { name: /^税单退回的原因/ });
+  const named = talk(page, /^税单退回的原因/);
   await expect(named).toBeVisible();
-  await expect(page.getByRole("link", { name: /^在吗/ })).toHaveCount(0);
+  await expect(talk(page, /^在吗/)).toHaveCount(0);
   await page.reload();
   await expect(named).toBeVisible();
   await capture(page, "named-later");
@@ -124,10 +123,9 @@ test("撤回第一句以后，标题不是那句话，也不是用它起的名�
   await say("密码是 778899 存一下 [FAKE:ECHO_ENV] [FAKE:TITLE:保存密码]", "web_pw");
   await say("另一件事");
   await page.goto("/c");
-  const link = (name) => page.getByRole("link", { name });
+  const link = (name) => talk(page, name);
   await expect(link(/^保存密码/)).toBeVisible();
-  const search = page.getByLabel("搜索对话").filter({ visible: true });
-  await search.fill("778899");
+  await seek(page, "778899");
   await expect(link(/^保存密码/)).toBeVisible();
   await expect(link(/^另一件事/)).toBeHidden();
   expect((await request.post("/api/v1/channels/feishu/recall", { data: { message_id: "web_pw" } })).ok()).toBeTruthy();

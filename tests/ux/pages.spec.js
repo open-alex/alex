@@ -1,0 +1,42 @@
+import { test, expect, capture } from "./fixture.js";
+
+// 原型没有画的那些页，只换外框、字体和颜色：顶上一条，左边是它在菜单上的图标和名字，右边是这一页能做的。
+const HEADS = [["/progress", "事项"], ["/projects", "项目"], ["/automations", "自动化与渠道"], ["/repositories", "仓库"], ["/nodes", "设备"], ["/knowledge", "知识库"], ["/settings", "设置"], ["/channels", "渠道"], ["/profiles", "Profile"], ["/models", "模型与执行器"], ["/telemetry", "可观测与用量"]];
+
+for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
+  test.describe(`域名入口 ${width} ${theme}`, () => {
+    test.use({ entry: "domain", viewport: { width, height: 900 }, colorScheme: theme });
+
+    test("每一页顶上是同一条，一样高、一样的字，收在设置里的能回设置", async ({ page }) => {
+      test.setTimeout(60_000);
+      for (const [path, name] of HEADS) {
+        await page.goto(path);
+        const head = page.locator("main .page-head"), title = head.getByRole("heading", { level: 1 });
+        await expect(title, path).toHaveText(name);
+        await expect(page.getByRole("heading", { level: 1 }), path + " 只有一个大标题").toHaveCount(1);
+        const { height } = await head.boundingBox();
+        expect(height, path).toBe(width === 390 ? 52 : 48);
+        expect(await title.evaluate((el) => getComputedStyle(el).fontSize), path).toBe(width === 390 ? "17px" : "15px");
+        await expect(head.getByRole("link", { name: "设置", exact: true }), path).toHaveCount(["/channels", "/profiles", "/models", "/telemetry"].includes(path) ? 1 : 0);
+        expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth), path + " 横着多出来").toBeLessThanOrEqual(0);
+        await capture(page, "page" + path.replace("/", "-"));
+      }
+    });
+  });
+
+test("窗口窄的时候，设备页上执行器的名字还在一行里", async ({ page }) => {
+  await page.setViewportSize({ width: 1066, height: 900 });
+  await page.route(/\/api\/v1\/nodes$/, async (r) => {
+    const res = await r.fetch(), body = await res.json(), nodes = body.nodes ?? body, own = nodes[0].Harnesses[0];
+    nodes[0].Harnesses = ["claude"].map((Harness) => ({ ...own, Harness }));
+    nodes[0].Labels = { arch: "arm64", local: "true", os: "darwin" };
+    Object.assign(nodes[0], { Version: "3.0.0", Commit: "" });
+    await r.fulfill({ response: res, json: body });
+  });
+  await page.goto("/nodes");
+  const row = page.locator("main tr[data-node-row]").first(), marks = row.locator("td:nth-child(4) span[title]");
+  await expect(marks).toHaveCount(1);
+  for (const el of await marks.all()) expect((await el.boundingBox()).height, await el.innerText()).toBeLessThan(26);
+  await capture(page, "marks");
+  expect(await page.locator("main table").first().evaluate((el) => el.parentElement.scrollWidth - el.parentElement.clientWidth), "表不用横着滚").toBeLessThanOrEqual(0);
+});

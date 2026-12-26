@@ -7,7 +7,7 @@ import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture, settingsSection } from "./fixture.js";
 import { asks } from "./tools.js";
-import { anew, enter, letGo, mode } from "./home.js";
+import { anew, enter, letGo, lineShut, mode } from "./home.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const trigger = (page) => page.locator("[data-perm-trigger]:visible");
@@ -557,6 +557,7 @@ test.describe("没等到结果，换成询问再发同一句", () => {
       await page.reload();
       // It arrives, but the answer to it does not, and the page cannot ask about it yet.
       await page.route(/chat\/said\//, (r) => r.abort("internetdisconnected"));
+      const open = from === "首页" && (await lineShut(page));
       let sent;
       await page.route(/(chat|intake)\/send$/, async (r) => { sent = r.request(); await r.fetch(); await r.abort("internetdisconnected"); }, { times: 1 });
       await say(page, "把旧的都删了");
@@ -571,7 +572,10 @@ test.describe("没等到结果，换成询问再发同一句", () => {
       await expect.poll(() => turns().length, { timeout: 20_000 }).toBe(2); // the running one was stopped
       writeFileSync(join(hubHome, "go"), "");
       await page.unroute(/chat\/said\//);
-      if (from === "首页") await enter(page);
+      if (from === "首页") {
+        open();
+        await enter(page);
+      }
       await expect(page).toHaveURL(/\/c\/./);
       await expect(unsure).toHaveCount(0);
       await expect(page.getByText("办好了：把旧的都删了")).toBeVisible({ timeout: 20_000 });

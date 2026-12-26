@@ -58,7 +58,7 @@ test("从页面配对第二个设备，指定设备执行，断开后显示离�
   try {
     await expect(page.getByText("Quality Runner 已连接上线")).toBeVisible();
     await capture(page, "paired");
-    await page.getByRole("button", { name: "完成" }).click();
+    await page.getByRole("button", { name: "完成", exact: true }).click();
     await page.goto("/c");
     await runBy(page, { on: "Quality Runner" });
     await page.locator("main textarea").fill("指定设备运行");

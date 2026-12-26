@@ -20,12 +20,12 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  margin-bottom: 4px;
-  font-size: 14px;
+  padding: 8px 12px;
+  margin-bottom: 2px;
+  font-size: 13.5px;
   text-decoration: none;
   color: var(--ink-2);
-  border-radius: 8px;
+  border-radius: 12px;
 }
 .settings-layout nav a:nth-child(3) {
   margin-top: 20px;
@@ -37,9 +37,9 @@
 }
 .settings-layout nav a[aria-current],
 .tree-entry[aria-current] {
-  background: var(--working-soft);
-  font-weight: 550;
-  color: var(--working-fg);
+  background: var(--fill-strong);
+  font-weight: 500;
+  color: var(--ink);
 }
 .settings-layout .ui-crdc {
   max-width: 860px;
@@ -147,7 +147,7 @@
 }
 .save-profile:not([hidden]) {
   position: sticky;
-  bottom: 8px;
+  bottom: calc(8px + var(--foot, 0px));
   z-index: 5;
   display: flex;
   align-items: center;
@@ -527,7 +527,7 @@ details[open] > .cap-grid .cap-name svg {
 .settings-caption:first-child {
   padding-top: 10px;
 }
-.settings-view .ws-title select {
+.settings-view .page-head select {
   background-color: var(--fill);
   font-weight: 550;
 }
@@ -548,7 +548,7 @@ details[open] > .cap-grid .cap-name svg {
 }
 .wiki-toast {
   position: fixed;
-  inset: auto auto 24px 50%;
+  inset: auto auto calc(24px + var(--foot, 0px)) 50%;
   transform: translateX(-50%);
   background: var(--ink);
   color: var(--surface);

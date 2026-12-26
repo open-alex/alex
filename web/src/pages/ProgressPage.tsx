@@ -7,6 +7,7 @@ import { WaitContext } from "@/components/WaitContext";
 import { useOwnerRows } from "@/lib/useOwnerRows";
 import {
   missionDisplay,
+  forOwner,
   useWorkStatus as useProgress,
   useWorkTitle,
   waitTime,
@@ -24,7 +25,7 @@ import {
 } from "lucide-react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
-import { api } from "@/api/client";
+import { api, type ProgressItem } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { Select } from "@/components/affect/select-clean";
@@ -86,6 +87,73 @@ export function ProgressPage() {
   useLayoutEffect(() => {
     target.current?.scrollIntoView({ block: "start" });
   }, [param, loaded]);
+  /** 收着的那几组：点开看有哪些。 */
+  const group = (key: "outcome_unknown" | "replied" | "idle", name: string, items?: ProgressItem[]) => data && !!items?.length && (
+    <details
+      key={key}
+      ref={
+        param === key
+          ? (el) => {
+              target.current = el;
+            }
+          : undefined
+      }
+      data-progress-state={key}
+      open={key === "outcome_unknown" || param === key}
+      className="ws-foot"
+    >
+      <summary className="cursor-pointer text-[13px] font-medium">
+        {name} · {items.length}
+      </summary>
+      <div className="mt-2 grid min-w-0 gap-2">
+        {items.map((item) => {
+          const wait = item.wait_id
+            ? data.conditions?.find((w) => w.id === item.wait_id)
+            : undefined;
+          return (
+            <article
+              key={item.mission_id || item.thread_id}
+              className="min-w-0 space-y-2 rounded-lg border border-[var(--hairline)] p-3 text-[13px] [overflow-wrap:anywhere]"
+            >
+              <div className="flex flex-wrap justify-between gap-2">
+                <b>
+                  {item.mission_id && (
+                    <code className="ws-code mr-2">
+                      {workCode(item.mission_id)}
+                    </code>
+                  )}
+                  {titleOf(item)}
+                </b>
+                <time className={small}>{waitTime(item.since)}</time>
+              </div>
+              {wait && <WaitContext compact wait={wait} />}
+              <p className={small}>
+                {key === "replied" && wait?.state === "met"
+                  ? t`已收到回复，未核实独立交付。`
+                  : item.detail}
+              </p>
+              <div className="flex gap-4">
+                {item.mission_id && (
+                  <Link
+                    className={linkClass}
+                    href={"/missions/" + item.mission_id}
+                  >
+                    {key === "replied" ? t`查看结果` : t`事项详情`}
+                  </Link>
+                )}
+                {item.thread_id && (
+                  <Link
+                    className={linkClass}
+                    href={"/c/" + item.thread_id}
+                  >{t`打开对话`}</Link>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </details>
+  );
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -144,10 +212,11 @@ export function ProgressPage() {
                             >{t`在列表中查看`}</Link>
                           )}
                         <span className="font-normal tabular-nums text-[var(--ink-3)]">
-                          {data[id].length}
+                          {/* 断在半路的也要他看，紧跟在下面单列一组，数算在这里。 */}
+                          {id === "owner" ? forOwner(data).length : data[id].length}
                         </span>
                       </h2>
-                      {!(id === "owner" ? rows : data[id]).length && (
+                      {!(id === "owner" ? rows.length || data.interrupted?.length : data[id].length) && (
                         <p className="px-1 py-5 text-center text-[12.5px] text-[var(--ink-3)]">
                           {empty}
                         </p>
@@ -175,91 +244,14 @@ export function ProgressPage() {
                       )}
                     </section>
                     {id === "owner" && <OwnerReceipt owner={owner} className={"mb-[22px] px-1" + (rows.length ? " -mt-[14px]" : "")} />}
+                    {id === "owner" && group("outcome_unknown", t`已中断 · 结果待核对`, data.interrupted)}
                     </Fragment>
                     );
                   },
                 )}
               </div>
-              {[
-                {
-                  key: "outcome_unknown",
-                  name: t`已中断 · 结果待核对`,
-                  items: data.interrupted,
-                },
-                {
-                  key: "replied",
-                  name: t`有结果，可以看了`,
-                  items: data.replied,
-                },
-                { key: "idle", name: t`待开始`, items: data.idle },
-              ].map(({ key, name, items }) =>
-                items?.length ? (
-                  <details
-                    key={key}
-                    ref={
-                      param === key
-                        ? (el) => {
-                            target.current = el;
-                          }
-                        : undefined
-                    }
-                    data-progress-state={key}
-                    open={key === "outcome_unknown" || param === key}
-                    className="ws-foot"
-                  >
-                    <summary className="cursor-pointer text-[13px] font-medium">
-                      {name} · {items.length}
-                    </summary>
-                    <div className="mt-2 grid min-w-0 gap-2">
-                      {items.map((item) => {
-                        const wait = item.wait_id
-                          ? data.conditions?.find((w) => w.id === item.wait_id)
-                          : undefined;
-                        return (
-                          <article
-                            key={item.mission_id || item.thread_id}
-                            className="min-w-0 space-y-2 rounded-lg border border-[var(--hairline)] p-3 text-[13px] [overflow-wrap:anywhere]"
-                          >
-                            <div className="flex flex-wrap justify-between gap-2">
-                              <b>
-                                {item.mission_id && (
-                                  <code className="ws-code mr-2">
-                                    {workCode(item.mission_id)}
-                                  </code>
-                                )}
-                                {titleOf(item)}
-                              </b>
-                              <time className={small}>{waitTime(item.since)}</time>
-                            </div>
-                            {wait && <WaitContext compact wait={wait} />}
-                            <p className={small}>
-                              {key === "replied" && wait?.state === "met"
-                                ? t`已收到回复，未核实独立交付。`
-                                : item.detail}
-                            </p>
-                            <div className="flex gap-4">
-                              {item.mission_id && (
-                                <Link
-                                  className={linkClass}
-                                  href={"/missions/" + item.mission_id}
-                                >
-                                  {key === "replied" ? t`查看结果` : t`事项详情`}
-                                </Link>
-                              )}
-                              {item.thread_id && (
-                                <Link
-                                  className={linkClass}
-                                  href={"/c/" + item.thread_id}
-                                >{t`打开对话`}</Link>
-                              )}
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  </details>
-                ) : null,
-              )}
+              {group("replied", t`有结果，可以看了`, data.replied)}
+              {group("idle", t`待开始`, data.idle)}
             </>
           )}
         </div>

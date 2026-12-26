@@ -1,8 +1,9 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 import { connect, pair } from "./device.js";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { count, mine, openBar, tally } from "./home.js";
+import { talk } from "./sidebar.js";
 
 // A device that is gone, as the owner meets it: what ran there says so wherever it
 // is shown, other work goes on, and its result still arrives.
@@ -21,10 +22,6 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       laptop.report(turn, "session.started", {});
       laptop.report(turn, "tool.started", { id: "t1", kind: "command", tool: "shell", target: "make bench", status: "running" });
 
-      const goto = async (name) => {
-        if (width === 390) await page.getByRole("button", { name: "更多页面" }).click();
-        await page.getByRole("link", { name: new RegExp("^" + name) }).first().click();
-      };
       const live = page.locator("[data-live-activity]");
       await page.goto("/c/" + thread_id);
       await expect(live).toContainText("正在运行 make bench");
@@ -33,7 +30,11 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await expect(live.getByRole("status")).toHaveText(lost);
       await expect(live).not.toContainText("正在运行");
       await expect(live).not.toContainText("已中断");
-      if (width === 1440) await expect(page.locator("[data-thread-state=doing]")).toContainText(lost);
+      if (width === 1440) {
+        const row = talk(page, /生成压测报表/);
+        await expect(row).toContainText("没连上");
+        await expect(row).toHaveAttribute("title", new RegExp(lost));
+      }
       await capture(page, "chat");
 
       await page.goto("/");
@@ -46,7 +47,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await page.goto("/progress");
       await expect(page.locator("[data-progress-lane=doing] article").filter({ hasText: "生成压测报表" })).toContainText(lost);
       await capture(page, "progress");
-      await goto("设备");
+      await visit(page, "设备");
       if (width === 390) await page.locator('[data-node-version="laptop"]:visible').click();
       else await page.locator('[data-node-row="laptop"]').click();
       await expect(page.locator("main")).toContainText("还不知道做到哪了");

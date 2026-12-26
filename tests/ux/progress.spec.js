@@ -1,10 +1,11 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, bar, openMore, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { asks } from "./tools.js";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { anew, answers, count, enter, goesTo, halted, mine, place, tally, threadOf } from "./home.js";
+import { anew, answers, count, enter, goesTo, halted, lineShut, mine, place, tally, threadOf } from "./home.js";
+import { arrange, inGroup, openTree } from "./sidebar.js";
 async function settle(dialog) {
   await dialog.evaluate(async (el) => {
     await new Promise(requestAnimationFrame);
@@ -204,7 +205,7 @@ test("运行中未挂事项的会话显示在正在做，审批进入等你，�
   await expect(button(page, "停止执行")).toBeHidden();
   await page.goto("/progress");
   await expect(page.locator("[data-progress-lane=owner]")).toContainText("需要决策");
-  await expect(page.getByText(/独立测试/)).toHaveCount(0);
+  await expect(page.locator("main").getByText(/独立测试/)).toHaveCount(0);
 });
 test("从对话一句话启动目标并回到执行记录，等待实际有回执", async ({
   page,
@@ -408,16 +409,6 @@ for (const width of [1440, 390]) {
 }
 
 const box = (page) => page.locator("main textarea:visible");
-/** 线上一直是打开时那样：有了那句的话，它就不算没有回音。 */
-const deaf = async (page) => {
-  const line = /\/api\/v1\/timeline(\?|$)/;
-  let was;
-  await page.route(line, async (r) => {
-    was ??= await (await r.fetch()).text();
-    await r.fulfill({ contentType: "application/json", body: was });
-  });
-  return () => page.unroute(line);
-};
 /** 线上最后一行：发出去、还没有下文的那句。 */
 const going = (page) => page.locator("[data-sending]");
 /** 那一行先是他的话，下面写着到哪一步了；还在路上的，前面写着从哪儿说的。 */
@@ -574,9 +565,9 @@ for (const width of [1440, 390])
 
     test(width + "px 首页的话一直没有回音，半分钟内写出来，自己问清楚：送到了就写交代得怎样，没送到就回到框里，不做两遍", async ({ page, request }) => {
       test.setTimeout(120_000);
-      const hears = await deaf(page);
       await page.goto("/");
-      // 送到了，回音一直不来，一时也问不到。
+      // 送到了，回音一直不来，一时也问不到，线上也读不到。
+      const open = await lineShut(page);
       await page.route(SAID, (r) => r.abort("connectionreset"));
       await page.route("**/api/v1/intake/send", async (r) => { await r.fetch(); }, { times: 1 });
       await box(page).fill("核对发布清单");
@@ -586,7 +577,7 @@ for (const width of [1440, 390])
       await expect(box(page)).toHaveValue("");
       await capture(page, "no-reply");
       await page.unroute(SAID);
-      await hears();
+      open();
       await expect(mine(page)).toContainText("核对发布清单");
       await expect(going(page)).toHaveCount(0);
       await expect(box(page)).toHaveValue("");
@@ -594,8 +585,10 @@ for (const width of [1440, 390])
       // 没送到就刷新了。
       await page.route("**/api/v1/intake/send", () => {}, { times: 1 });
       await box(page).fill("整理值班手册");
+      const left = page.waitForRequest("**/api/v1/intake/send");
       await button(page, "发送").click();
       await expect(going(page)).toBeVisible();
+      await left; // 已经交出去了才刷新，不是还没来得及发
       await page.reload();
       await expect(box(page)).toHaveValue("整理值班手册");
       await expect(page.locator("main").getByRole("alert")).toHaveText(FAILED);
@@ -628,10 +621,10 @@ for (const width of [1440, 390])
 
     test(width + "px 第一句还在安排时发第二句就排上；第一句没有回音又刷新，两句都留着，各做一次", async ({ page, request }) => {
       test.setTimeout(60_000);
-      const hears = await deaf(page);
       await page.goto("/");
       let cut;
       const held = new Promise((done) => (cut = done));
+      const open = await lineShut(page);
       await page.route(SAID, (r) => r.abort("connectionreset"));
       await page.route("**/api/v1/intake/send", async (r) => { await r.fetch(); await held; await r.abort("connectionreset"); }, { times: 1 });
       await box(page).fill("核对发布清单");
@@ -655,7 +648,7 @@ for (const width of [1440, 390])
       await expect(box(page)).toHaveValue("整理值班手册");
       await expect(page.locator("main").getByRole("alert")).toHaveText("没送到：刷新页面时还没发出去");
       await page.unroute(SAID);
-      await hears();
+      open();
       await expect(mine(page)).toContainText("核对发布清单");
       await expect(going(page)).toHaveCount(0);
       await expect(box(page)).toHaveValue("整理值班手册");
@@ -870,10 +863,13 @@ for (const width of [1440, 390])
       await page.goto("/missions/" + mission.ID);
       await expect(page.locator(".ws-state").filter({ hasText: "已中断" }).first()).toBeVisible();
       await page.goto("/c");
-      const group = page.locator("[data-thread-state=interrupted]:visible");
-      await expect(group.getByRole("button").first()).toHaveText("已中断2");
+      await openTree(page);
+      await arrange(page, "按状态");
+      const group = inGroup(page, "s:failed");
+      await expect(group.locator(".ws-count")).toHaveText("2");
+      await expect(group).toContainText("没做完");
       await expect(group).not.toContainText("查慢查询");
-      await expect(page.locator("[data-thread-state=ended]:visible")).toContainText("查慢查询");
+      await expect(inGroup(page, "s:done")).toContainText("查慢查询");
       laptop.leave();
     });
 
@@ -1072,13 +1068,13 @@ test.describe("三千件事项", () => {
   });
 });
 
-test("手机底栏有事项，模型在更多里", async ({ page }) => {
+test("手机底栏有事项，模型从更多里的设置进", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(page.locator("nav:visible").last().getByRole("link")).toHaveText(["总台", "事项", "对话", "自动化", "设备"]);
-  await button(page, "更多页面").click();
-  await page.locator(".ui-popc").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await expect(bar(page).locator("a, button")).toHaveText(["总台", "事项", "对话", "项目", "更多"]);
+  await expect((await openMore(page)).getByRole("menuitem")).toHaveText(["自动化", "仓库", "设备", "知识库", "设置", "搜索", "调整菜单"]);
   await capture(page, "more");
-  await page.getByRole("link", { name: "模型", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await visit(page, "模型");
   await expect(page).toHaveURL("/models");
 });

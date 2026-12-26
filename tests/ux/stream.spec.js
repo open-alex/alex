@@ -1,6 +1,7 @@
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
+import { talk } from "./sidebar.js";
 
 const group = (page) => page.locator("[data-trace-disclosure]");
 const start = async (page, script = "STREAM") => {
@@ -143,7 +144,7 @@ test("流式会话切换不会串内容，中断后保留已完成的文字和�
   await expect(page).toHaveURL("/c");
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
   await expect(page.locator("[data-turn-progress]")).toHaveCount(0);
-  if (inside) await page.locator("[data-thread-rail]").getByRole("link", { name: /请检查项目/ }).click();
+  if (inside) await talk(page, /请检查项目/).click();
   else await page.goto(url);
   await page.getByRole("button", { name: "停止执行" }).click();
   await expect(page.getByRole("button", { name: "停止执行" })).toBeHidden();
@@ -273,7 +274,7 @@ test("进入对话时第一个慢快照不能盖过随后到达的结束回执",
     });
     expect(done.ok()).toBeTruthy();
     await page.waitForFunction(() => window.sseDone === true);
-    await expect(page.locator('aside a[href="/c/' + tid + '"]')).toHaveCount(1);
+    await expect(page.locator('[data-thread="' + tid + '"]')).toHaveCount(1);
     await page.waitForTimeout(450);
   } finally {
     release();

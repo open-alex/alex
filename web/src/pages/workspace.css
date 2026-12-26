@@ -2,24 +2,9 @@
   width: 100%;
   max-width: 1020px;
   margin-inline: auto;
-  padding: 36px 42px 84px;
+  padding: 0 42px 84px;
   overflow-wrap: anywhere;
   font-size: 14px;
-}
-.ws-title,
-.ws-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-.ws-title h1 {
-  font-size: 26px;
-  line-height: 1.4;
-  font-weight: 640;
-  letter-spacing: -0.04em;
-  margin: 0;
 }
 .ws-views {
   display: flex;
@@ -28,9 +13,9 @@
   padding: 4px;
   width: fit-content;
   max-width: 100%;
-  border-radius: 11px;
+  border-radius: 999px;
   background: var(--fill);
-  margin-bottom: 25px;
+  margin-bottom: 22px;
   border: 1px solid var(--hairline);
 }
 .ws-views a {
@@ -43,7 +28,7 @@
   text-decoration: none;
   font-size: 13px;
   line-height: 1.5;
-  border-radius: 8px;
+  border-radius: 999px;
   white-space: nowrap;
 }
 .ws-views a:hover {
@@ -87,7 +72,7 @@
   padding: 17px 20px;
   background: color-mix(in srgb, var(--attention-fg) 5%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--attention-fg) 22%, var(--hairline));
-  border-radius: 13px;
+  border-radius: 16px;
   margin: 10px 0;
 }
 .ws-lane article > *,
@@ -127,7 +112,7 @@
   font-size: 14px;
   min-width: 0;
   padding: 9px 12px;
-  border-radius: 9px;
+  border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--ink);
@@ -190,13 +175,7 @@
 }
 @media (max-width: 767px) {
   .workspace {
-    padding: 23px 17px 94px;
-  }
-  .ws-title {
-    margin-bottom: 15px;
-  }
-  .ws-title h1 {
-    font-size: 23px;
+    padding: 0 16px 24px;
   }
   .ws-views {
     width: 100%;
@@ -235,8 +214,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 8px;
-  border-radius: 8px;
+  padding: 3px 9px;
+  border-radius: 999px;
   background: var(--fill);
   color: var(--ink-2);
 }

@@ -310,7 +310,7 @@ test.describe("项目绑定的仓库", () => {
     expect(await repo.read("calc.go")).toBe(before);
     await expect(panel).toContainText("那次提交还在");
     expect(repo.git("rev-parse", "HEAD")).toBe(committed);
-    await page.getByRole("tab", { name: "对话", exact: true }).click();
+    await page.locator("main").getByRole("tab", { name: "对话", exact: true }).click();
     const card = page.getByRole("region", { name: "这件事等你决定" });
     await expect(card).toContainText("撤销改回来的 calc.go、说明.md 还没有检查和提交。", { timeout: 30_000 });
     await expect(card.getByText("没提交的文件 · 2")).toBeVisible();

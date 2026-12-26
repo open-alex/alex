@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { createContext, useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/look/Icon";
 import { useDark } from "@/lib/appearance";
@@ -28,24 +28,60 @@ export function LookPortal({ children }: { children: ReactNode }) {
   return layer && createPortal(children, layer);
 }
 
-/** 右栏开着还是收着，记在这个浏览器里。没动过就看窗口够不够宽。 */
-const SEAT = "alex-side";
-function useSeat() {
-  const roomy = useMedia("(min-width: 1180px)");
-  const [chosen, setChosen] = useState(() => localStorage.getItem(SEAT));
+/** 左右两栏开着还是收着，各记在这个浏览器里。没动过就看窗口够不够宽。 */
+export function useSeat(side: "left" | "side", room: string) {
+  const roomy = useMedia(`(min-width: ${room})`), key = "alex-" + side;
+  const [chosen, setChosen] = useState(() => localStorage.getItem(key));
   const open = chosen ? chosen === "on" : roomy;
-  return [open, () => { const to = open ? "off" : "on"; localStorage.setItem(SEAT, to); setChosen(to); }] as const;
+  const turn = useCallback(() => {
+    const to = open ? "off" : "on";
+    localStorage.setItem(key, to);
+    setChosen(to);
+  }, [key, open]);
+  return [open, turn] as const;
+}
+const WIDE = 304;
+
+/** 页面往外壳里送的东西放在哪儿：右栏，和顶上开关它的按钮。sit 是告诉外壳右栏开没开。 */
+export const Seats = createContext<{ right: HTMLElement | null; bar: HTMLElement | null; sit: (open: boolean) => void }>({ right: null, bar: null, sit: () => {} });
+
+/** 新界面的根。样式全从原型裁来（scripts/look.mjs），只在这里面生效；类名、层次照原型写。 */
+export function LookRoot({ className = "", left, right, children }: { className?: string; left: boolean; right: boolean; children: ReactNode }) {
+  const phone = usePhone(), dark = useDark();
+  const [layer, setLayer] = useState<HTMLElement | null>(null);
+  const kind = phone ? phoneWindow : wideWindow, on = (open: boolean) => (open ? `${WIDE}px` : "0px");
+  return (
+    <div className={`look ${className}`} data-appearance={dark ? "dark" : "light"} {...both} {...kind} style={{ colorScheme: dark ? "only dark" : "only light" }}>
+      <Layer value={layer}>
+        <div className="app" {...seats} {...kind} data-vh-band="tall" data-runtime="electron" data-os="macos" data-left={left ? "on" : "off"} data-right={right ? "on" : "off"}
+          data-compact={phone ? "true" : "false"} data-left-seat={phone ? "sheet" : "dock"} data-right-seat={phone ? "bottom-sheet" : "dock"} data-companion-talk={phone ? "true" : undefined}
+          style={{ "--sbw-v": on(left), "--sbw-target": on(true), "--rbw-v": on(right), "--rbw-target": on(true) } as CSSProperties}>
+          {children}
+        </div>
+        <div ref={setLayer} />
+      </Layer>
+    </div>
+  );
 }
 
-/**
- * 新界面的根和外框。样式全从原型裁来（scripts/look.mjs），只在这里面生效；类名、层次照原型写。
- * 左栏和能切换的标签栏还没有搬：左栏收着，标签栏只有这一页的名字。
- */
-export function Look({ title, top, side, sideName, waiting = 0, open: wanted, onOpened, children, className }: {
-  /** 这一页叫什么。标签栏来之前，它占着第一个标签的位置。手机上没有这一格 */
-  title: ReactNode;
-  /** 桌面顶上靠右的那几样；手机上是整条顶栏 */
-  top?: ReactNode;
+/** 中间那一块。原型把标签栏画在它顶上，桌面的标签栏在外壳里，这里只有正文。 */
+export function Stage({ bar, children }: { bar?: ReactNode; children?: ReactNode }) {
+  const phone = usePhone();
+  const pane = <section className="pane" data-pane="p1" data-focus="true">{bar}<div className="pane-body flex"><div style={{ display: "flex", flex: "1 1 0%", minHeight: 0, minWidth: 0, flexDirection: "column" }}>{children}</div></div></section>;
+  return (
+    <div className="stage">
+      <div data-stage-scope="companion@home" data-stage-active="true">
+        <div className="grp" data-multi="false" data-flat-panes={phone ? undefined : "true"}>
+          {/* 手机和桌面一样三层，转屏时这一页不重画，写到一半的光标还在。 */}
+          <div className={phone ? "pane-slot" : "grp-stage"}><div className={phone ? "pane-slot" : "grp-panes"}><div className={phone ? "pane-slot" : "pane-host"} style={{ "--p-l": "0px", "--p-t": "0px", "--p-w": "100%", "--p-h": "100%" } as CSSProperties}>{pane}</div></div></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 用新样子画的一页。外面那一圈（左栏、标签、顶栏）在外壳里，这里是正文，和要送进右栏的那些。 */
+export function Look({ side, sideName, waiting = 0, open: wanted, onOpened, children, className }: {
   /** 桌面的右栏。手机没有右栏，同样的内容由页面自己放进抽屉 */
   side?: ReactNode;
   sideName?: string;
@@ -57,66 +93,40 @@ export function Look({ title, top, side, sideName, waiting = 0, open: wanted, on
   children: ReactNode;
   className?: string;
 }) {
-  const phone = usePhone(), dark = useDark();
-  const [layer, setLayer] = useState<HTMLElement | null>(null);
-  const [seated, turn] = useSeat();
+  const phone = usePhone(), { right, bar, sit } = useContext(Seats);
+  const [seated, turn] = useSeat("side", "1180px");
   const open = !phone && !!side && seated;
   useEffect(() => {
     if (!wanted || phone) return;
     if (!seated) turn();
     onOpened?.();
   });
-  const kind = phone ? phoneWindow : wideWindow;
-  const width = open ? "304px" : "0px";
-  const pane = (
-    <section className="pane" data-pane="p1" data-focus="true">
-      {!phone && <div className="tabs"><div className="strip"><h1 className="tab" data-tid="home" aria-selected="true"><div className="tab-content">{title}</div></h1></div></div>}
-      <div className="pane-body flex"><div style={{ display: "flex", flex: "1 1 0%", minHeight: 0, minWidth: 0, flexDirection: "column" }}>{children}</div></div>
-    </section>
-  );
+  useLayoutEffect(() => {
+    sit(open);
+    return () => sit(false);
+  }, [open, sit]);
   return (
-    <div className={`look ${className ?? ""}`} data-appearance={dark ? "dark" : "light"} {...both} {...kind} style={{ colorScheme: dark ? "only dark" : "only light" }}>
-      <Layer value={layer}>
-        <div className="app" {...seats} {...kind} data-vh-band="tall" data-runtime="electron" data-os="macos" data-left="off" data-right={open ? "on" : "off"}
-          data-compact={phone ? "true" : "false"} data-left-seat={phone ? "sheet" : "dock"} data-right-seat={phone ? "bottom-sheet" : "dock"} data-companion-talk={phone ? "true" : undefined}
-          style={{ "--sbw-v": "0px", "--sbw-target": "304px", "--rbw-v": width, "--rbw-target": "304px" } as CSSProperties}>
-          {!phone && (
-            <div className="topbar">
-              {top}
-              {side && (
-                <div className="tb-cluster tb-util">
-                  <button type="button" className={`ibtn hm-rt ${open ? "" : "is-closed"}`} data-act="toggle-right" aria-pressed={open} aria-label={sideName} title={sideName} onClick={turn}>
-                    <Icon name="panelR" />
-                    <span className="hm-count" hidden={!waiting}>{waiting}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-          {!phone && side && (
-            <div className="hd-right">
-              <div className="hd-right-in">
-                <span className="rtitle hm-rtitle">{t`现在`}</span>
-                <button type="button" className="ibtn sm rclose" aria-label={t`关闭右侧栏`} onClick={turn}><Icon name="x" /></button>
-              </div>
-            </div>
-          )}
-          <div className="stage">
-            <div data-stage-scope="companion@home" data-stage-active="true">
-              <div className="grp" data-multi="false" data-flat-panes={phone ? undefined : "true"}>
-                {/* 手机和桌面一样三层，转屏时这一页不重画，写到一半的光标还在。 */}
-                <div className={phone ? "pane-slot" : "grp-stage"}><div className={phone ? "pane-slot" : "grp-panes"}><div className={phone ? "pane-slot" : "pane-host"} style={{ "--p-l": "0px", "--p-t": "0px", "--p-w": "100%", "--p-h": "100%" } as CSSProperties}>{pane}</div></div></div>
-              </div>
+    <LookRoot className={className} left={false} right={false}>
+      {!phone && side && bar && createPortal(
+        <div className="tb-cluster tb-util">
+          <button type="button" className={`ibtn hm-rt ${open ? "" : "is-closed"}`} data-act="toggle-right" aria-pressed={open} aria-label={sideName} title={sideName} onClick={turn}>
+            <Icon name="panelR" />
+            <span className="hm-count" hidden={!waiting}>{waiting}</span>
+          </button>
+        </div>, bar)}
+      {!phone && side && right && createPortal(
+        <>
+          <div className="hd-right" inert={!open}>
+            <div className="hd-right-in">
+              <span className="rtitle hm-rtitle">{t`现在`}</span>
+              <button type="button" className="ibtn sm rclose" aria-label={t`关闭右侧栏`} onClick={turn}><Icon name="x" /></button>
             </div>
           </div>
-          {!phone && side && (
-            <aside className="rb" aria-label={sideName} inert={!open}>
-              <div className="rb-in"><div className="rbody" data-rb-dest="companion" data-rb-active="true"><div className="rb-wb companion-panel"><div className="companion-activity"><div className="companion-activity-body">{side}</div></div></div></div></div>
-            </aside>
-          )}
-        </div>
-        <div ref={setLayer} />
-      </Layer>
-    </div>
+          <aside className="rb" aria-label={sideName} inert={!open}>
+            <div className="rb-in"><div className="rbody" data-rb-dest="companion" data-rb-active="true"><div className="rb-wb companion-panel"><div className="companion-activity"><div className="companion-activity-body">{side}</div></div></div></div></div>
+          </aside>
+        </>, right)}
+      <Stage>{children}</Stage>
+    </LookRoot>
   );
 }

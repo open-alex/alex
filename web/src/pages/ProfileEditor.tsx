@@ -291,14 +291,14 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
+      <header className="page-head">
         <IconButton label={t`回到列表`} icon={<ArrowLeft className="size-4" strokeWidth={1.75} />} onClick={() => navigate("/profiles")} />
         <h1 className="m-0 min-w-0 flex-1 truncate text-[13.5px] font-semibold">{profile?.name ?? t`新建 profile`}</h1>
         {edit && <span className="shrink-0 text-[12px] text-[var(--ink-3)] max-md:hidden">{t`有改动没保存`}</span>}
         {edit && <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => { save.reset(); setEdit(undefined); }}>{t`放弃`}</Button>}
         <Button size="sm" variant="primary" disabled={!edit || !v.name.trim() || !wait} loading={save.isPending} onClick={() => save.mutate()}>{t`保存`}</Button>
       </header>
-      <div inert={save.isPending} className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
+      <div inert={save.isPending} className="page-body">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-4">
           <InGroups />
           {(save.error || stale) && (

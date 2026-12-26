@@ -11,6 +11,7 @@ import {
   Search,
   Settings2,
 } from "lucide-react";
+import { PageHead } from "@/components/shell/PageHead";
 import { isUnread, Unread } from "@/components/Unread";
 import { api, type Project, type RepoSelection } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
@@ -82,24 +83,21 @@ export function RepositoriesPage() {
   };
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
-      <header className="flex h-12 items-center justify-between border-b border-[var(--hairline)] px-5 max-md:px-3">
-        <h1 className="font-semibold">{t`仓库`}</h1>
-        <div className="flex gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<Plus size={15} />}
-            disabled={!ready}
-            onClick={() => form()}
-          >{t`新建项目`}</Button>
-          <Button
-            size="sm"
-            icon={<ScanLine size={15} />}
-            disabled={!state || !fleet.data}
-            onClick={() => show("scan")}
-          >{t`扫描设备`}</Button>
-        </div>
-      </header>
+      <PageHead path="/repositories">
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={<Plus size={15} />}
+          disabled={!ready}
+          onClick={() => form()}
+        >{t`新建项目`}</Button>
+        <Button
+          size="sm"
+          icon={<ScanLine size={15} />}
+          disabled={!state || !fleet.data}
+          onClick={() => show("scan")}
+        >{t`扫描设备`}</Button>
+      </PageHead>
       <div className="mx-auto max-w-[960px] px-5 py-7 max-md:px-3 max-md:py-4">
         {reads.some(isUnread) ? (
           <Unread of={reads} />

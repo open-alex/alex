@@ -29,10 +29,10 @@ export function Menu(props: Props) {
   return phone ? <Sheet {...props} className="pop-rsheet"><div className="hm-menu" {...(role === "menu" && { role, "aria-label": props.title })}>{children}</div></Sheet> : <Pop {...props} role={role}>{children}</Pop>;
 }
 
-const inside = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>("button:not(:disabled), input, a[href]")].filter((el) => !el.closest("[inert]"));
+const inside = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>("button:not(:disabled, [aria-disabled=true]), input, a[href]")].filter((el) => !el.closest("[inert]"));
 
 /** 上下键在选项里走，Tab 不走出去，Esc 关上。 */
-function useKeys(box: RefObject<HTMLElement | null>, onClose: () => void, role: "menu" | "dialog") {
+export function useKeys(box: RefObject<HTMLElement | null>, onClose: () => void, role: "menu" | "dialog") {
   return (e: KeyboardEvent) => {
     const all = inside(box.current!), items = all.filter((el) => el.matches(".mi")), typing = (e.target as Element).matches("input");
     const step = (list: HTMLElement[], by: number) => list[(list.indexOf(document.activeElement as HTMLElement) + by + list.length + (by < 0 && !list.includes(document.activeElement as HTMLElement) ? 1 : 0)) % list.length]?.focus();
@@ -49,15 +49,35 @@ function useKeys(box: RefObject<HTMLElement | null>, onClose: () => void, role: 
 }
 
 /** 打开时焦点进来，关上时回到原来的按钮。 */
-function useFocus(open: boolean, box: RefObject<HTMLElement | null>, anchor: RefObject<HTMLElement | null>) {
+export function useFocus(open: boolean, box: RefObject<HTMLElement | null>, anchor: RefObject<HTMLElement | null>) {
   const was = useRef(false);
   useLayoutEffect(() => {
-    if (open) (box.current?.querySelector<HTMLElement>("[data-first], [aria-checked=true]") ?? box.current?.querySelector<HTMLElement>(".mi") ?? box.current)?.focus({ preventScroll: true });
+    if (open) (box.current?.querySelector<HTMLElement>("[data-first], .mi[aria-checked=true]") ?? box.current?.querySelector<HTMLElement>(".mi") ?? box.current)?.focus({ preventScroll: true });
     else if (was.current && (document.activeElement === document.body || box.current?.contains(document.activeElement))) anchor.current?.focus({ preventScroll: true });
     was.current = open;
     // 菜单和抽屉一直是同一个，换的只有开没开着。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+}
+
+/** 点到外面、窗口变了大小，就关上。 */
+export function useOutside(open: boolean, box: RefObject<HTMLElement | null>, anchor: RefObject<HTMLElement | null>, onClose: () => void) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: Event) => {
+      const to = e.target as Node;
+      if (!box.current?.contains(to) && !anchor.current?.contains(to)) close.current();
+    };
+    const shut = () => close.current();
+    document.addEventListener("pointerdown", out, true);
+    window.addEventListener("resize", shut);
+    return () => {
+      document.removeEventListener("pointerdown", out, true);
+      window.removeEventListener("resize", shut);
+    };
+  }, [open, box, anchor]);
 }
 
 function Pop({ open, onClose, anchor, title, role = "menu", wide, children }: Props) {
@@ -76,6 +96,10 @@ function PopBox({ open, onClose, anchor, title, role, wide, children }: Props & 
       const width = box.current.offsetWidth, up = from.top > innerHeight / 2;
       const right = from.left + width > innerWidth - 12 || !!anchor.current!.closest(".r");
       setEnd(right);
+      // 上下都放不下整张菜单，就挨在旁边往上挪，不让最后几项藏在里面。能写字、会变长的那种不挪。
+      const tall = box.current.scrollHeight + 2;
+      if (role === "menu" && tall > (up ? from.top : innerHeight - from.bottom) - 20 && from.right + 6 + width <= innerWidth - 12)
+        return setAt({ left: from.right + 6, top: Math.max(12, Math.min(from.top, innerHeight - tall - 12)), maxHeight: innerHeight - 24 });
       setAt({
         left: Math.max(12, Math.min(right ? from.right - width : from.left, innerWidth - width - 12)),
         ...(up ? { bottom: innerHeight - from.top + 8, maxHeight: from.top - 20 } : { top: from.bottom + 8, maxHeight: innerHeight - from.bottom - 20 }),
@@ -85,24 +109,9 @@ function PopBox({ open, onClose, anchor, title, role, wide, children }: Props & 
     const seen = new ResizeObserver(place);
     seen.observe(box.current!);
     return () => seen.disconnect();
-  }, [anchor]);
+  }, [anchor, role]);
   useFocus(open, box, anchor);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    if (!open) return;
-    const out = (e: Event) => {
-      const to = e.target as Node;
-      if (!box.current?.contains(to) && !anchor.current?.contains(to)) close.current();
-    };
-    const shut = () => close.current();
-    document.addEventListener("pointerdown", out, true);
-    window.addEventListener("resize", shut);
-    return () => {
-      document.removeEventListener("pointerdown", out, true);
-      window.removeEventListener("resize", shut);
-    };
-  }, [open, anchor]);
+  useOutside(open, box, anchor, onClose);
   const keys = useKeys(box, onClose, role);
   return (
     <div ref={box} className={`pop hm-menu ${wide ? "wide" : ""}`} role={role} aria-label={title} tabIndex={-1} data-side={"bottom" in at ? "top" : "bottom"} data-align={end ? "end" : "start"} inert={!open} onKeyDown={keys}
@@ -166,8 +175,8 @@ function SheetBox({ open, onClose, anchor, title, role = "menu", className = "",
   );
 }
 
-/** 菜单里的一项。写了 on 就是几样里选一样，打着勾的是现在的；写了 value 就是还有下一层。 */
-export function Item({ icon, name, sub, value, on, tone, onPick, ...rest }: {
+/** 菜单里的一项。写了 on 就是几样里选一样，打着勾的是现在的；写了 value 就是还有下一层。点不了的不用 disabled：正点着的那项等结果时灰一下，焦点就丢了，Esc 也关不上。 */
+export function Item({ icon, name, sub, value, on, tone, onPick, disabled, ...rest }: {
   icon?: IconName | ReactNode;
   name: ReactNode;
   sub?: ReactNode;
@@ -178,7 +187,7 @@ export function Item({ icon, name, sub, value, on, tone, onPick, ...rest }: {
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "name" | "value">) {
   const inMenu = useContext(InMenu);
   return (
-    <button type="button" className={`mi opt ${tone ?? ""}`} role={on === undefined ? (inMenu ? "menuitem" : undefined) : inMenu ? "menuitemradio" : "radio"} aria-checked={on} tabIndex={-1} onClick={onPick} {...rest}>
+    <button type="button" className={`mi opt ${tone ?? ""}`} role={on === undefined ? (inMenu ? "menuitem" : undefined) : inMenu ? "menuitemradio" : "radio"} aria-checked={on} aria-disabled={disabled || undefined} tabIndex={-1} onClick={disabled ? undefined : onPick} {...rest}>
       <span className="mi-icon-slot">{typeof icon === "string" ? <Icon name={icon as IconName} /> : icon}</span>
       <span className="ot"><b className="ell">{name}</b>{sub && <small>{sub}</small>}</span>
       {value !== undefined && <><span className="r">{value}</span><Icon name="chev" className="xs" /></>}
@@ -186,6 +195,14 @@ export function Item({ icon, name, sub, value, on, tone, onPick, ...rest }: {
     </button>
   );
 }
+/** 选单里能搜的那一格。first 是一打开就能写，手机上会弹出键盘，不用。 */
+export const Seek = ({ value, onChange, placeholder, first }: { value: string; onChange: (value: string) => void; placeholder: string; first?: boolean }) => (
+  <div className="input-wrap hm-seek">
+    <Icon name="search" className="xs" />
+    <input data-first={first ? "" : undefined} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+    {value && <button type="button" className="ibtn sm" aria-label={t`清除搜索`} onClick={() => onChange("")}><Icon name="x" className="xs" /></button>}
+  </div>
+);
 export const Line = () => <hr className="msep" />;
 export const Head = ({ children }: { children: ReactNode }) => <div className="pop-h">{children}</div>;
 export const Note = ({ foot, children }: { foot?: boolean; children: ReactNode }) => <p className={"hm-note" + (foot ? " is-foot" : "")}>{children}</p>;

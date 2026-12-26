@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit, wear } from "./fixture.js";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { writeFile } from "node:fs/promises";
@@ -20,9 +20,7 @@ for (const width of [390, 1440]) {
         await writeFile(join(dir, "go.mod"), "module example.invalid/demo\n");
       }
       await page.goto("/");
-      if (width === 390)
-        await page.getByRole("button", { name: "更多页面" }).click();
-      await page.getByRole("link", { name: "项目", exact: true }).click();
+      await visit(page, "项目");
       const click = (name) =>
         page.getByRole("button", { name, exact: true }).click();
       await expect(page.getByText("跨设备仓库")).toHaveCount(0);
@@ -272,10 +270,8 @@ for (const width of [390, 1440]) {
         }),
       );
       await page.goto("/");
-      if (width === 390)
-        await page.getByRole("button", { name: "更多页面" }).click();
-      else await page.getByRole("button", { name: "切换主题" }).click();
-      await page.getByRole("link", { name: "仓库", exact: true }).click();
+      if (width !== 390) await wear(page, "深色");
+      await visit(page, "仓库");
       await expect(page).toHaveURL("/repositories");
       const button = (name) => page.getByRole("button", { name });
       await button(/商家工作台.*2 个仓库/).click();

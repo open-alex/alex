@@ -6,6 +6,7 @@
 @import "./styles/look/wide.css";
 @import "./styles/look/phone.css";
 @import "./styles/look/ours.css";
+@import "./styles/pages.css";
 
 * {
   box-sizing: border-box;
@@ -88,55 +89,20 @@ body,
   font-size: 11.5px;
 }
 
-/* cmdk Command Palette */
-.alex-cmdk-root {
-  width: min(540px, 92vw);
-  background: var(--overlay);
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  box-shadow: var(--elev-popover);
-  overflow: hidden;
+/* 新界面的图标用在还是旧样子的页面里，线条照旧图标的粗细。 */
+svg.alex-line-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-.alex-cmdk-input {
-  width: 100%;
-  border: none;
-  border-bottom: 1px solid var(--border);
-  background: transparent;
-  color: var(--ink);
-  padding: 12px 14px;
-  font-size: 14px;
-  outline: none;
+svg.alex-line-icon .ic-wash {
+  display: none;
 }
-.alex-cmdk-list {
-  max-height: 320px;
-  overflow-y: auto;
-  padding: 6px;
-}
-.alex-cmdk-group [cmdk-group-heading] {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--ink-3);
-  padding: 6px 10px 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.alex-cmdk-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 7px;
-  cursor: pointer;
-  color: var(--ink-2);
-  font-size: 13px;
-}
-.alex-cmdk-item[data-selected="true"] {
-  background: var(--fill-strong);
-  color: var(--ink);
-}
-
 /* Alex v2 matrix offline cell subtle 135deg hatch */
 .alex-matrix-offline {
   background-image: repeating-linear-gradient(

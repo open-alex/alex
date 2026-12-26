@@ -1,7 +1,8 @@
 import { once } from "node:events";
 import http from "node:http";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, inMenu } from "./fixture.js";
 import { enter, mine } from "./home.js";
+import { talk } from "./sidebar.js";
 
 // 首页和对话页的输入框是同一套规则，同一组动作各走一遍。
 const boxes = [
@@ -31,7 +32,7 @@ function sends(page) {
 
 // 从左侧导航走，不整页刷新。
 const go = async (page, path) => {
-  await page.locator(`aside a[href="${path}"]`).first().click();
+  await (await inMenu(page, path)).click();
   await expect(page).toHaveURL(path);
 };
 
@@ -369,6 +370,8 @@ for (const width of [1440, 390])
       await page.route(SEND, async (r) => { await r.fetch(); await r.abort("connectionreset"); }, { times: 1 });
       await button(page, "发送消息").click();
       await alone();
+      // 手机上写着字的时候键盘占着下面，收起来底栏才回来。
+      await box(page).blur();
       const nav = page.locator("nav:visible, aside:visible");
       await nav.getByRole("link", { name: "总台", exact: true }).click();
       await expect(page).toHaveURL("/");
@@ -654,7 +657,7 @@ test("发送还没返回就离开又回来，再说一句就排在它后面，�
 test("断网时按了发送再换到别的对话，恢复网络后不会把那边写到一半的话发出去", async ({ page, request }) => {
   const [first, second] = [await start(request, "第一组"), await start(request, "第二组")];
   const open = async (text) => {
-    await page.getByRole("link", { name: text }).first().click();
+    await talk(page, text).first().click();
     await expect(answer(page, text)).toBeVisible();
   };
   // 两条都打开过，断网时才都能写。

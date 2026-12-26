@@ -1,0 +1,71 @@
+import { t } from "@lingui/core/macro";
+import type { IconName } from "@/components/look/Icon";
+
+export interface Page {
+  path: string;
+  name: string;
+  icon: IconName;
+  /** 搜索里写得更全一点的名字，和还能用哪些词找到它 */
+  full?: string;
+  words?: string[];
+  /** 收在哪一页里面：菜单上不另占一行，地址照旧能打开 */
+  under?: string;
+}
+
+export const HOME = "/";
+const SETTINGS = "/settings";
+
+/** 能打开的页面就这一份名单。左栏的菜单、标签、搜索都照它写。 */
+export const PAGES: Page[] = [
+  { path: HOME, name: t`总台`, icon: "home" },
+  { path: "/progress", name: t`事项`, icon: "spec", full: t`事项 · 进度概览`, words: [t`正在做`, t`等你`, t`等条件`, t`需要我`, t`刚完成`] },
+  { path: "/c", name: t`对话`, icon: "chat" },
+  { path: "/projects", name: t`项目`, icon: "folder" },
+  { path: "/automations", name: t`自动化`, icon: "calendarClock" },
+  { path: "/repositories", name: t`仓库`, icon: "branch" },
+  { path: "/nodes", name: t({ message: "设备", context: "导航" }), icon: "monitor" },
+  { path: "/knowledge", name: t`知识库`, icon: "context", words: [t`长期记忆`, t`文档`, t`归档`, t`回收区`] },
+  { path: SETTINGS, name: t`设置`, icon: "gear", words: [t`偏好`, t`人格`, t`记忆`, t`称呼`] },
+  { path: "/channels", name: t`渠道`, icon: "globe", under: SETTINGS },
+  { path: "/profiles", name: t({ message: "Profile", context: "导航" }), icon: "user", words: [t`飞书机器人`], under: SETTINGS },
+  { path: "/models", name: t({ message: "模型", context: "导航" }), icon: "sparkles", full: t`模型与执行器`, under: SETTINGS },
+  { path: "/telemetry", name: t`可观测`, icon: "target", under: SETTINGS },
+];
+
+const IN_MENU = PAGES.filter((p) => !p.under).map((p) => p.path);
+/** 手机的底栏放菜单的前这么几项，第五格是「更多」。 */
+export const BAR = 4;
+/** 他没有动过的时候，前五项露着，其余收在「更多」里。 */
+const SHOWN = 5;
+
+export const pageOf = (path: string) => PAGES.find((p) => p.path === path)!;
+
+/** 这个地址是哪一页。没有这一页的都打开总台，和路由一致。 */
+export function pageAt(pathname: string): Page {
+  const root = "/" + (pathname.split("/")[1] ?? "");
+  return PAGES.find((p) => p.path === (root === "/missions" ? "/progress" : root)) ?? pageOf(HOME);
+}
+
+/** 对话的地址里写着是哪一条。 */
+export const threadAt = (pathname: string) => /^\/c\/([^/]+)/.exec(pathname)?.[1];
+
+/** 菜单就是一份排好的名单，这一格后面的都收在「更多」里。 */
+export const CUT = "|";
+export const usual = [...IN_MENU.slice(0, SHOWN), CUT, ...IN_MENU.slice(SHOWN)];
+
+export function cut(list: string[]) {
+  const at = list.indexOf(CUT);
+  return [list.slice(0, at), list.slice(at + 1)] as const;
+}
+
+/** 照他存下来的排。现在没有的页去掉，后来新加的接在最后，总台不会收起来。 */
+export function arranged(menu?: { order: string[]; more: string[] }): string[] {
+  if (!menu?.order.length) return usual;
+  const known = (list: string[]) => list.filter((path) => IN_MENU.includes(path));
+  const list = [...new Set([...known(menu.order), CUT, ...known(menu.more), ...IN_MENU])];
+  return allowed(list) ? list : [HOME, ...list.filter((path) => path !== HOME)];
+}
+
+/** 总台一直留在菜单里。 */
+export const allowed = (list: string[]) => list.indexOf(HOME) < list.indexOf(CUT);
+export const same = (a: string[], b: string[]) => a.join() === b.join();

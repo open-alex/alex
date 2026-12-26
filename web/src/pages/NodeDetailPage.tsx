@@ -197,7 +197,7 @@ export function NodeDetailPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
+      <header className="page-head">
         <div className="flex min-w-0 items-center gap-2">
           <Breadcrumb
             separator="chevron"
@@ -255,7 +255,7 @@ export function NodeDetailPage() {
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
+      <div className="page-body">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
           {actionErr && (
             <div className="rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-3 py-2 text-[12px] text-[var(--danger-fg)]">
