@@ -679,3 +679,31 @@ test("断网时按了发送再换到别的对话，恢复网络后不会把那�
   await page.goto("/c/" + first);
   await expect(box(page)).toHaveValue("给第一组的话");
 });
+
+// 手机横过来宽过 768，页面换成宽的样子。键盘不能收起来，正看着的那句也不能跑。
+for (const entry of ["local", "domain"])
+  test.describe("写到一半转屏 " + entry, () => {
+    test.use({ entry });
+    for (const path of ["首页", "对话页"])
+      test(`${path}写到一半把手机横过来再竖回去，不用再点一次输入框，接着写的字都在`, async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto("/c");
+        await box(page).fill("先说一句");
+        await box(page).press("Enter");
+        await expect(answer(page, "先说一句")).toBeVisible();
+        if (path === "首页") await page.goto("/");
+        await expect(box(page)).toBeEnabled();
+        await box(page).click();
+        await page.keyboard.type("竖着写的，");
+        await page.setViewportSize({ width: 844, height: 390 });
+        await expect(page.locator(".look [data-tier=wide]").first()).toBeVisible();
+        await page.keyboard.type("横过来写的，");
+        await expect(box(page)).toBeFocused();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(page.locator(".look [data-tier=mobile]").first()).toBeVisible();
+        await page.keyboard.type("又竖回来写的");
+        await expect(box(page)).toBeFocused();
+        await expect(box(page)).toHaveValue("竖着写的，横过来写的，又竖回来写的");
+        await expect(box(page)).toBeInViewport({ ratio: 1 });
+      });
+  });
