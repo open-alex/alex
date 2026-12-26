@@ -138,5 +138,5 @@ func leftOut(ctx context.Context, q protocol.ProjectJob) ([]string, error) {
 	}
 	all, err := names(ctx, gitDir{root: q.Change.Repository}, q.Change.Base+"^{tree}", q.Change.After)
 	files := own(q)
-	return slices.DeleteFunc(all, func(p string) bool { return private(p) || slices.Contains(files, p) }), err
+	return slices.DeleteFunc(all, func(p string) bool { return Private(p) || slices.Contains(files, p) }), err
 }

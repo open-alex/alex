@@ -25,6 +25,7 @@ import (
 	"github.com/yuin/goldmark/util"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -180,7 +181,7 @@ func fitsACard(f protocol.TurnFileResult) error {
 		most = 2000
 	}
 	size, _, _ := image.DecodeConfig(bytes.NewReader(f.Data)) // nothing for a kind it does not know
-	if kind == "" || f.Size > feishuMaxPicture || max(size.Width, size.Height) > most {
+	if kind == "" || node.Private(f.Name) || f.Size > feishuMaxPicture || max(size.Width, size.Height) > most {
 		return errNotForACard
 	}
 	return nil
@@ -265,11 +266,25 @@ func sendFromCard(ctx context.Context, h *Hub, value map[string]any, budget time
 	return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "info", Content: say.T("正在发，大的要等一会儿")}}
 }
 
-var errHasIt = refusal(say.Later("已经发过了，就在这条对话里"))
+var (
+	errHasIt = refusal(say.Later("已经发过了，就在这条对话里"))
+	errKey   = errors.New("may hold a key")
+)
+
+// tooBig is a file that Feishu does not take, however often it is sent.
+type tooBig struct{ error }
+
+func (e tooBig) Unwrap() error { return e.error }
+
+// worthRetrying tells whether one more try may get a file to him.
+func worthRetrying(err error) bool {
+	var refused *protocol.WireError
+	return !errors.As(err, new(tooBig)) && !(errors.As(err, &refused) && refused.Code == protocol.CodeStays)
+}
 
 // send does what he tapped, and says how it went.
 func (a hisAnswer) send(ctx context.Context, h *Hub, path string) *callback.Toast {
-	name, err := a.give(ctx, h, path)
+	name, err := a.give(ctx, h, path, true)
 	switch {
 	case errors.Is(err, errHasIt):
 		return &callback.Toast{Type: "info", Content: err.Error()}
@@ -280,17 +295,20 @@ func (a hisAnswer) send(ctx context.Context, h *Hub, path string) *callback.Toas
 }
 
 // give sends him a file, or the answer itself. As it is, he gets it once below an answer,
-// by whatever name and from wherever it comes.
-func (a hisAnswer) give(ctx context.Context, h *Hub, path string) (name string, err error) {
+// by whatever name and from wherever it comes. What may hold a key waits for his tap.
+func (a hisAnswer) give(ctx context.Context, h *Hub, path string, tapped bool) (name string, err error) {
 	ctx, release := once(ctx, h, "sent-file:"+string(a.row))
 	defer release()
 	var data *bytes.Buffer
 	if path != "" {
 		data, name, err = a.fetch(ctx, h, path, func(f protocol.TurnFileResult) error {
-			if f.Size == 0 {
+			switch {
+			case f.Size == 0:
 				return say.Errorf("它是空的，飞书不收")
-			} else if f.Size > feishuMaxFile {
-				return say.Errorf("它有 %d MB，飞书最多收 %d MB。要的话到网页上取", (f.Size+1<<20-1)>>20, feishuMaxFile>>20)
+			case f.Size > feishuMaxFile:
+				return tooBig{say.Errorf("它有 %d MB，飞书最多收 %d MB。要的话到网页上取", (f.Size+1<<20-1)>>20, feishuMaxFile>>20)}
+			case !tapped && node.Private(f.Name):
+				return errKey
 			}
 			return nil
 		})
@@ -330,44 +348,53 @@ func (b brought) follow(ctx context.Context, h *Hub) {
 	if len(b.files) == 0 {
 		return
 	}
-	to := b.of.route
-	payload, _ := json.Marshal(OutboxPayload{BotScope: to.BotScope, OwnerScope: to.OwnerScope, FeishuThreadID: to.FeishuThreadID, ChatID: to.ChatID, ReplyTo: to.ReplyTo, ChatType: to.ChatType,
-		Files: b.files, Below: b.of.row})
+	row := b.of.route.address()
+	row.Files, row.Below = b.files, b.of.row
+	payload, _ := json.Marshal(row)
 	if _, err := h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", ThreadID: b.of.turn.ThreadID, PayloadJSON: string(payload),
-		IdempotencyKey: fmt.Sprint("feishu-files-", b.of.row, ":", to.Shown.Again)}); err != nil && !errors.Is(err, store.ErrOutboxTaken) {
+		IdempotencyKey: fmt.Sprint("feishu-files-", b.of.row, ":", b.of.route.Shown.Again)}); err != nil && !errors.Is(err, store.ErrOutboxTaken) {
 		feishuLog("回答里的文件没能记下来要发: %v", err)
 	}
 }
 
-// sendBelow sends the files of an answer. He hears why one did not come, and can have it
-// sent once more.
+// sendBelow sends the files of an answer. He hears why one did not come, and has it with
+// a tap if that can help.
 func sendBelow(ctx context.Context, h *Hub, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) error {
 	a, err := answerOf(ctx, h, p.Below)
 	if err != nil {
 		return err
 	}
-	var why, names, paths []string
+	type tap struct{ path, label, named string }
+	var why []string
+	var taps []tap
 	for _, path := range p.Files {
 		one, cancel := context.WithTimeout(ctx, sendWait)
-		name, err := a.give(one, h, path)
+		name, err := a.give(one, h, path, false)
 		cancel()
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err != nil && !errors.Is(err, errHasIt) {
-			why, names, paths = append(why, say.T("「%s」没发成：%s", name, whyNotSent(ctx, h, a.node, err))), append(names, name), append(paths, path)
+		switch short := feishuTruncatePlain(name, 40); {
+		case err == nil || errors.Is(err, errHasIt):
+		case errors.Is(err, errKey):
+			why = append(why, say.T("「%s」看名字像是存密码或密钥的，没有自动发。要就点下面。", name))
+			taps = append(taps, tap{path, say.T("发给我"), say.T("发给我：%s", short)})
+		default:
+			why = append(why, say.T("「%s」没发成：%s", name, whyNotSent(ctx, h, a.node, err)))
+			if worthRetrying(err) {
+				taps = append(taps, tap{path, say.T("再发一次"), say.T("再发一次：%s", short)})
+			}
 		}
 	}
 	if len(why) == 0 {
 		return nil
 	}
 	in := FeishuReplyCardInput{Markdown: strings.Join(why, "\n\n"), ChatType: a.route.ChatType}
-	for i, path := range paths {
-		label := say.T("再发一次")
-		if len(paths) > 1 {
-			label = say.T("再发一次：%s", feishuTruncatePlain(names[i], 40))
+	for _, t := range taps {
+		if len(why) > 1 {
+			t.label = t.named
 		}
-		in.Buttons = append(in.Buttons, a.button(label, path))
+		in.Buttons = append(in.Buttons, a.button(t.label, t.path))
 	}
 	to := replyTo(ctx, h, a.route).target
 	_, err = client.SendReplyCards(ctx, to, BuildFeishuReplyCards(in, FeishuCardLinkOptions{WebBaseURL: to.WebBaseURL, Brand: client.Brand(), LinkOpenMode: to.LinkOpenMode}), row.IdempotencyKey)

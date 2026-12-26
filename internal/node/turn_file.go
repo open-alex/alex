@@ -81,13 +81,22 @@ func (j *Journal) dirs(ctx context.Context, sid domain.SessionID) (dirs []string
 	return dirs
 }
 
+// staysError is why a file is not for this way, now or later.
+type staysError struct{ error }
+
+func (e staysError) Unwrap() error { return e.error }
+
 func (d *Daemon) serveTurnFile(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
 	var p protocol.TurnFileParams
 	reply := protocol.WireMessage{ID: msg.ID}
 	if err := json.Unmarshal(msg.Params, &p); err != nil || p.Path == "" && len(p.Among) == 0 || p.Offset < 0 {
 		reply.Error = &protocol.WireError{Code: -32602, Message: "path required"}
 	} else if res, err := d.turnFile(ctx, p); err != nil {
-		reply.Error = wireError(-32003, err)
+		code := -32003
+		if errors.As(err, new(staysError)) {
+			code = protocol.CodeStays
+		}
+		reply.Error = wireError(code, err)
 	} else {
 		reply.Result, _ = json.Marshal(res)
 	}
@@ -129,11 +138,11 @@ func (d *Daemon) turnFile(ctx context.Context, p protocol.TurnFileParams) (proto
 	}
 	switch {
 	case info.IsDir():
-		return out, say.Errorf("这是一个目录，不是文件")
+		return out, staysError{say.Errorf("这是一个目录，不是文件")}
 	case !info.Mode().IsRegular():
-		return out, say.Errorf("这不是可以取的文件")
+		return out, staysError{say.Errorf("这不是可以取的文件")}
 	case info.Size() > maxTurnFile:
-		return out, say.Errorf("文件有 %d MB，超过 %d MB 的不能从这里取，请到设备上拿", info.Size()>>20, int64(maxTurnFile>>20))
+		return out, staysError{say.Errorf("文件有 %d MB，超过 %d MB 的不能从这里取，请到设备上拿", info.Size()>>20, int64(maxTurnFile>>20))}
 	}
 	out = protocol.TurnFileResult{Name: filepath.Base(path), Size: info.Size(), Modified: info.ModTime(), Age: d.journal.age(ctx, info.ModTime())}
 	out.Data, err = io.ReadAll(io.NewSectionReader(f, p.Offset, fileChunk))
@@ -152,7 +161,7 @@ func (d *Daemon) fileForOwner(ctx context.Context, sid domain.SessionID, name st
 	name = inHome(name)
 	if !filepath.IsAbs(name) {
 		if len(dirs) == 0 {
-			return "", say.Errorf("这台设备没有记下那一轮在哪个目录里做，请到设备上找这个文件")
+			return "", staysError{say.Errorf("这台设备没有记下那一轮在哪个目录里做，请到设备上找这个文件")}
 		}
 		name = filepath.Join(dirs[0], name)
 	}
@@ -188,7 +197,7 @@ func (d *Daemon) fileForOwner(ctx context.Context, sid domain.SessionID, name st
 		}
 		return path, nil
 	}
-	return "", say.Errorf("这个文件不在允许取用的目录里，请到设备上拿")
+	return "", staysError{say.Errorf("这个文件不在允许取用的目录里，请到设备上拿")}
 }
 
 // inside is the way from a directory to something in it, or "" if it is elsewhere.

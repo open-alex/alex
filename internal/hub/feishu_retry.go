@@ -62,7 +62,9 @@ func sayAgain(ctx context.Context, h *Hub, event *callback.CardActionTriggerRequ
 	if len(words) == 0 || p.ChatType != "p2p" {
 		return "", errCardLost
 	}
-	r := replyTo(ctx, h, OutboxPayload{Inbound: true, BotScope: p.BotScope, OwnerScope: p.OwnerScope, FeishuThreadID: p.FeishuThreadID, ChatID: p.ChatID, ChatType: p.ChatType, ReplyTo: card})
+	to := p.address()
+	to.Inbound, to.ReplyTo = true, card
+	r := replyTo(ctx, h, to)
 	again := SendRequest{ThreadID: tid, Channel: "feishu", ExternalChatID: "main", ExternalMsgID: domain.NewID("retry"), Tier: cfg.DefaultTier, feishuRoute: &r.route, by: fromFeishu(p.OwnerScope), ownerBinding: p.OwnerScope, placed: true}
 	var said, heard []string
 	placed := routesIn(ctx, h, tid)

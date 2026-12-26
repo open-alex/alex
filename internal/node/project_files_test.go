@@ -463,12 +463,14 @@ func TestACheckAsksBeforeItTakesMoreThanAnEdit(t *testing.T) {
 	if r.Status != "review" || !slices.Equal(r.Ask, []string{"keep.go"}) {
 		t.Fatalf("what is staged in part went by: %+v", r)
 	}
-	put(t, repo, ".env", "TOKEN=x\n")
-	if r = jobEnds(t, d, changeNow(t, d, repo, "way", "keep.go", ".env")); r.Status != "review" || len(r.Ask) != 0 || !strings.Contains(r.Summary, ".env") {
-		t.Fatalf("credentials can be agreed to: %+v", r)
-	}
-	if err := os.Remove(filepath.Join(repo, ".env")); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{".env", "prod.env"} {
+		put(t, repo, name, "TOKEN=x\n")
+		if r = jobEnds(t, d, changeNow(t, d, repo, "way", "keep.go", name)); r.Status != "review" || len(r.Ask) != 0 || !strings.Contains(r.Summary, name+" 可能是凭据") {
+			t.Fatalf("credentials can be agreed to: %+v", r)
+		}
+		if err := os.Remove(filepath.Join(repo, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	q := changeNow(t, d, repo, "way", "keep.go")
 	if r = jobEnds(t, d, q); r.Status != "passed" {
@@ -477,6 +479,22 @@ func TestACheckAsksBeforeItTakesMoreThanAnEdit(t *testing.T) {
 	q.Step = "integrate"
 	if r = jobEnds(t, d, q); r.Status != "passed" || git("rev-parse", "HEAD") != r.Commit || git("status", "--porcelain") != "" {
 		t.Fatalf("%+v %s", r, git("status", "--porcelain"))
+	}
+}
+
+// A file goes by its name. What is only about credentials is committed like the rest.
+func TestTheNamesOfCredentials(t *testing.T) {
+	for _, name := range []string{".env", ".env.local", ".envrc", "prod.env", "deploy/Staging.env", "credentials", "credentials.json", "aws/credentials.csv", "client_secret_1.apps.googleusercontent.com.json",
+		"id_rsa", "id_ecdsa", "id_ed25519", "ca/server.pem", "tls.key", "sign.p12", "sign.pfx", "login.ppk", "all.kdbx", ".gitmodules", ".codex/config.toml", ".claude/settings.json"} {
+		if !Private(name) {
+			t.Errorf("%s goes by", name)
+		}
+	}
+	for _, name := range []string{"example.env", "deploy/app.sample.env", "env.go", "environment.ts", "vite-env.d.ts", "credentials.go", "credentials_test.go", "docs/credentials.md", "credentials.yml.enc", "client_secret.go",
+		"id_rsa.pub", "id_rsa.go", "tokens.json", "secrets.go", "keys.json", "monkey", "keyboard.tsx", "pem.go", ".gitignore", ".github/workflows/ci.yml", "package.json"} {
+		if Private(name) {
+			t.Errorf("%s is held back", name)
+		}
 	}
 }
 

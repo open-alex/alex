@@ -38,6 +38,12 @@ type OutboxPayload struct {
 	Recalled string            `json:"recalled,omitempty"` // the message whose author took it back, and is asked whether to stop its work
 }
 
+// address is where a row goes, without anything of what it says there. Whoever has
+// something else to say in the same place begins with this.
+func (p OutboxPayload) address() OutboxPayload {
+	return OutboxPayload{BotScope: p.BotScope, OwnerScope: p.OwnerScope, FeishuThreadID: p.FeishuThreadID, ChatID: p.ChatID, ReplyTo: p.ReplyTo, ChatType: p.ChatType}
+}
+
 // OutboxWorkerConfig configures polling, retry count, and exponential backoff for OutboxWorker.
 type OutboxWorkerConfig struct {
 	PollInterval time.Duration
@@ -429,7 +435,7 @@ func followUpWith(ctx context.Context, h *Hub, threadID domain.ThreadID, words O
 	if !ok || route.ChatType != "p2p" || !h.verifiedOwner(ctx, route.OwnerScope) {
 		return
 	}
-	route.Inbound, route.Text, route.Woke, route.Shown = false, words.Text, words.Woke, feishuShown{}
+	route.Text, route.Woke = words.Text, words.Woke
 	payload, _ := json.Marshal(route)
 	if _, err = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", ChatID: th.ChatID, ThreadID: th.ID, IdempotencyKey: "feishu-" + id, PayloadJSON: string(payload)}); err != nil && !errors.Is(err, store.ErrOutboxTaken) {
 		feishuLog("对话 %s 有后续，没能记下要发的话: %v", threadID, err)

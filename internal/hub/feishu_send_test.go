@@ -300,6 +300,10 @@ func TestAFileComesOnce(t *testing.T) {
 	d.gets("om_a", "说明.md")
 	d.reopens(`UPDATE outbox SET status='pending', retry_count=1, payload_json=json_set(payload_json,'$.text',?) WHERE idempotency_key='feishu-reply-om_a'`, answer)
 	d.gets("om_a", "说明.md")
+	// Another answer to the same words has its own.
+	d.makes("改过.md", "# 改过")
+	d.reopens(`UPDATE outbox SET status='pending', payload_json=json_set(payload_json,'$.text','改好了：![说明](改过.md)','$.shown.again',1) WHERE idempotency_key='feishu-reply-om_a'`)
+	d.gets("om_a", "说明.md", "改过.md")
 	// Asked for once more, it does.
 	d.asks("om_b", "再发我一次", "![说明](说明.md)", nil)
 	d.gets("om_b", "说明.md")
@@ -390,12 +394,7 @@ func TestHeHearsWhyAFileDoesNotCome(t *testing.T) {
 		spoil, mend func(d *phoneDesk)
 		want        string
 	}{
-		"文件没了": {func(d *phoneDesk) { _ = os.Remove(filepath.Join(d.work, "a.txt")) }, func(d *phoneDesk) { d.makes("a.txt", "说明") }, "设备上没有这个文件"},
-		"太大": {func(d *phoneDesk) {
-			if err := os.Truncate(filepath.Join(d.work, "a.txt"), 30<<20+1); err != nil {
-				d.Fatal(err)
-			}
-		}, func(d *phoneDesk) { d.makes("a.txt", "说明") }, "31 MB"},
+		"文件没了":  {func(d *phoneDesk) { _ = os.Remove(filepath.Join(d.work, "a.txt")) }, func(d *phoneDesk) { d.makes("a.txt", "说明") }, "设备上没有这个文件"},
 		"空的":    {func(d *phoneDesk) { d.makes("a.txt", "") }, func(d *phoneDesk) { d.makes("a.txt", "说明") }, "空的"},
 		"设备不在线": {func(d *phoneDesk) { d.h.nodes.DisconnectNode("nod_mac") }, nil, "不在线"},
 		"没有权限":  {func(d *phoneDesk) { d.mock.uploads(99991672) }, func(d *phoneDesk) { d.mock.uploads(0) }, "补权限"},
@@ -460,6 +459,123 @@ func TestHeHearsWhyAFileDoesNotCome(t *testing.T) {
 	})
 }
 
+// Where another tap would not help, there is nothing to tap.
+func TestWhatCannotBeHadHasNoButton(t *testing.T) {
+	d := newPhoneDesk(t, false)
+	feishuOnline(t, d.h)
+	d.asks("om_a", "把这些都发我", "在这里：![表](大.csv) ![包](巨大.zip) ![图](图) ![别处](/etc/hosts) ![说明](说明.md)", func() {
+		d.makes("图/a.png", pngStart)
+		for name, size := range map[string]int64{"大.csv": 30<<20 + 1, "巨大.zip": 64<<20 + 1} {
+			d.makes(name, "")
+			if err := os.Truncate(filepath.Join(d.work, name), size); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	d.gets("om_a")
+	got := d.mock.under("om_a")
+	for name, why := range map[string]string{"大.csv": "它有 31 MB", "巨大.zip": "超过 64 MB", "图": "这是一个目录", "hosts": "不在允许取用的目录里", "说明.md": "设备上没有这个文件"} {
+		if !strings.Contains(got, "「"+name+"」没发成") || !strings.Contains(got, why) {
+			t.Errorf("%s: nothing says why\n%s", name, got)
+		}
+	}
+	if labels, _ := d.offers(); !slices.Equal(labels, []string{"再发一次：说明.md"}) {
+		t.Errorf("%q", labels)
+	}
+}
+
+// What its name says holds a password or a key goes up when he taps, and not before,
+// neither as a file nor as a picture.
+func TestWhatMayHoldAKeyWaitsForHisTap(t *testing.T) {
+	d := newPhoneDesk(t, false)
+	feishuOnline(t, d.h)
+	d.asks("om_a", "把部署要用的都发我", "在这里：![环境](prod.env) ![证书](证书/server.pem) ![步骤](步骤.md)", func() {
+		d.makes("prod.env", "TOKEN=x")
+		d.makes("证书/server.pem", pngStart)
+		d.makes("步骤.md", "# 步骤")
+	})
+	d.gets("om_a", "步骤.md")
+	if up := d.mock.took(); len(up) != 1 {
+		t.Fatalf("Feishu got %d", len(up))
+	}
+	const why = "看名字像是存密码或密钥的，没有自动发"
+	if got := d.mock.under("om_a"); !strings.Contains(got, "「prod.env」"+why) || !strings.Contains(got, "「server.pem」"+why) {
+		t.Errorf("%s", got)
+	}
+	if labels, _ := d.offers(); !slices.Equal(labels, []string{"发给我：prod.env", "发给我：server.pem"}) {
+		t.Fatalf("%q", labels)
+	}
+	if said := d.tapped("发给我：prod.env"); !strings.Contains(said, "发了") {
+		t.Errorf("%s", said)
+	}
+	if d.gets("om_a", "步骤.md", "prod.env"); !strings.Contains(d.tapped("发给我：prod.env"), "发过") {
+		t.Error("he is not told that he has it")
+	}
+}
+
+// Words said while a large file goes up do not wait for it.
+func TestAFileOnItsWayHoldsNothingBack(t *testing.T) {
+	d := newPhoneDesk(t, false)
+	feishuOnline(t, d.h)
+	until := make(chan struct{})
+	arrives := sync.OnceFunc(func() { close(until) })
+	defer arrives()
+	d.mock.mu.Lock()
+	d.mock.slow, d.mock.until = "/im/v1/files", until
+	d.mock.mu.Unlock()
+	res := d.asks("om_a", "把录像发我", "![录像](a.mp4)", func() { d.makes("a.mp4", "录像") })
+	waitForCondition(t, 10*time.Second, func() bool { return d.mock.countPathContains("/im/v1/files", "") == 1 }, "the file to go up")
+	followUpInFeishu(t.Context(), d.h, res.ThreadID, "remind-1", "到点了：该开会了")
+	waitForCondition(t, 10*time.Second, func() bool { return strings.Contains(d.mock.under("om_a"), "该开会了") }, "the words")
+	if d.settled() {
+		t.Error("the file is there already")
+	}
+	arrives()
+	d.gets("om_a", "a.mp4")
+}
+
+// A file may be written to while it comes over. He gets one of the two, not some of each.
+func TestAFileThatChangesOnItsWayIsFetchedOnceMore(t *testing.T) {
+	const half = "0123456789"
+	for name, most := range map[string]int32{"改了一次": 1, "一直在改": 1000} {
+		t.Run(name, func(t *testing.T) {
+			h, mac, mock, _ := ownerPhone(t)
+			feishuOnline(t, h)
+			d := &phoneDesk{T: t, h: h, mock: mock}
+			var written atomic.Int32
+			mac.answer = func(msg protocol.WireMessage) any {
+				var ask protocol.TurnFileParams
+				if msg.Method != protocol.MethodTurnFile || json.Unmarshal(msg.Params, &ask) != nil {
+					return nil
+				}
+				if ask.Offset > 0 && written.Load() < most {
+					written.Add(1)
+				}
+				version := int64(written.Load())
+				return protocol.TurnFileResult{Name: ask.Path, Size: 2 * int64(len(half)), Modified: time.Unix(version, 0), Data: fmt.Appendf(nil, "%d%s", version, half[1:])}
+			}
+			mac.drop()
+			mac.version = "test" // or it is taken for one from before it could
+			mac.connect()
+			tellFeishu(t, h, "om_a", "把日志发我")
+			cmd := mac.dispatched(1)
+			mac.works(cmd, "cli-1")
+			mac.answers(cmd, "![日志](a.log)")
+			if most == 1 {
+				d.gets("om_a", "a.log")
+				if up := mock.took(); up[0].Data != "1123456789"+"1123456789" {
+					t.Errorf("%q", up[0].Data)
+				}
+				return
+			}
+			waitForCondition(t, 10*time.Second, func() bool { return strings.Contains(mock.under("om_a"), "正在变") }, "why it does not come")
+			if labels, _ := d.offers(); len(d.files("om_a")) != 0 || !slices.Equal(labels, []string{"再发一次"}) {
+				t.Errorf("%q %q", d.files("om_a"), labels)
+			}
+		})
+	}
+}
+
 // In a copy he says: make it, let me see it, and put it back when you are done. The
 // copy may be gone before the files are sent, and is once he opens the page.
 func TestFilesOfACopyAreFoundOnceItIsPutBack(t *testing.T) {
@@ -497,7 +613,13 @@ func TestFilesOfACopyAreFoundOnceItIsPutBack(t *testing.T) {
 	}
 	d.answers(req.SessionID, "画好了：![图](图.png)\n\n![说明](说明.md) ![底稿]("+req.CWD+"/底稿.md)")
 	waitForCondition(t, 20*time.Second, func() bool { return d.mock.mark("om_b") == "DONE" }, "the answer")
-	waitForCondition(t, 20*time.Second, func() bool { _, err := os.Stat(req.CWD); return err != nil }, "the copy to be put back")
+	waitForCondition(t, 20*time.Second, func() bool {
+		left, err := d.h.store.CopiesOfThread(t.Context(), res.ThreadID)
+		return err == nil && len(left) == 0
+	}, "the copy to be put back")
+	if _, err := os.Stat(req.CWD); err == nil {
+		t.Fatal("it is still there")
+	}
 	feishuOnline(t, d.h)
 	d.gets("om_b", "说明.md", "底稿.md")
 	for name, want := range map[string]string{"图.png": pngStart, "说明.md": "说明", req.CWD + "/图.png": pngStart, req.CWD + "/底稿.md:3": "底稿"} {
@@ -630,7 +752,7 @@ func TestWhatIsTakenOverBringsItsFilesToo(t *testing.T) {
 // The executor hears once how to let him see something, and only where it is so.
 func TestTheExecutorKnowsHowToShowHimAPicture(t *testing.T) {
 	h, mac, _, _ := ownerPhone(t)
-	const how = "![名字](路径)"
+	const how, where = "![名字](路径)", "隐藏目录和临时目录"
 	res := tellFeishu(t, h, "om_a", "讲讲苏州")
 	first := mac.dispatched(1)
 	mac.works(first, "cli-1")
@@ -639,7 +761,7 @@ func TestTheExecutorKnowsHowToShowHimAPicture(t *testing.T) {
 	tellFeishu(t, h, "om_b", "再短一点")
 	again := mac.dispatched(2)
 	mac.answers(again, "好")
-	if n, m := strings.Count(first.LedgerBlock, how), strings.Count(again.LedgerBlock, how); n != 1 || m != 0 {
+	if n, m := strings.Count(first.LedgerBlock, how), strings.Count(again.LedgerBlock, how); n != 1 || m != 0 || !strings.Contains(first.LedgerBlock, where) {
 		t.Errorf("told %d times and %d more:\n%s", n, m, first.LedgerBlock)
 	}
 	if first.SessionID != again.SessionID || strings.Contains(first.PrefixBlock, how) {
@@ -684,12 +806,14 @@ func TestNobodyElseGetsPicturesOrFiles(t *testing.T) {
 	}
 }
 
-// What he waits for may come without a sentence of his to answer: a condition was met.
+// What he waits for may come without a sentence of his to answer: a condition was met, or
+// it is time for something. There were files before that.
 func TestWhatComesLaterBringsItsPicture(t *testing.T) {
 	d := newPhoneDesk(t, false)
 	ctx := t.Context()
 	feishuOnline(t, d.h)
-	res := d.asks("om_a", "构建好了截个图给我", "好，等它。", nil)
+	res := d.asks("om_a", "先给我草稿，构建好了截个图给我", "好，等它。![草稿](draft.md)", func() { d.makes("draft.md", "草稿") })
+	d.gets("om_a", "draft.md")
 	ag, _, err := d.h.EnsureDefaults(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -711,6 +835,8 @@ func TestWhatComesLaterBringsItsPicture(t *testing.T) {
 	d.makes("shot.png", pngStart)
 	d.makes("build.log", "ok")
 	d.answers(sid, "构建好了：![构建页](shot.png)\n\n![日志](build.log)")
-	waitForCondition(t, 10*time.Second, func() bool { return strings.Contains(d.mock.under("om_a"), "构建好了：![构建页](img_v3_1)") }, "the picture")
-	d.gets("om_a", "build.log")
+	waitForCondition(t, 10*time.Second, func() bool { return strings.Contains(d.mock.under("om_a"), "构建好了：![构建页](img_v3_") }, "the picture")
+	d.gets("om_a", "draft.md", "build.log")
+	followUpInFeishu(ctx, d.h, res.ThreadID, "remind-1", "到点了：该开会了")
+	waitForCondition(t, 10*time.Second, func() bool { return strings.Contains(d.mock.under("om_a"), "该开会了") }, "the reminder")
 }
