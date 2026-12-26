@@ -79,7 +79,7 @@ const Face = ({ icon, name, children }: { icon: IconName; name: string; children
 function Talks({ owner, onLeave, onNew }: { owner: number; onLeave: () => void; onNew: () => void }) {
   const [pathname] = useLocation();
   const list = useTalks();
-  // 点开一条、去别的页、在一个项目里开头，都收起来。换颜色、收放、分组还留着。
-  const leaves = (e: MouseEvent) => (e.target as Element).closest("a[href], [data-begin]") && onLeave();
+  // 点开一条、去别的页、在一个项目里开头、只看一件事，都收起来。换颜色、收放、分组还留着。
+  const leaves = (e: MouseEvent) => (e.target as Element).closest("a[href], [data-begin], [data-only-this]") && onLeave();
   return <div className="hm-sb-sheet" onClick={leaves}><div className="sbb" data-tree="rails"><Tree {...list} owner={owner} current={threadAt(pathname)} onNew={onNew} first={30} /></div></div>;
 }

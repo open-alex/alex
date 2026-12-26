@@ -656,7 +656,7 @@ export interface ThreadInfo {
   /** 目标挂着的项目，没有就看它在哪个项目的目录里做。 */
   project?: { id: string; name: string };
   /** 和它是一件事的不止它一条。n 是一共几条，归档的也算。 */
-  topic?: { id: string; title: string; n: number };
+  topic?: Topic;
 }
 
 export type DotColor = "none" | "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "gray";
@@ -1084,6 +1084,19 @@ export interface TimelineWhole {
   usage?: { input_tokens: number; cached_input_tokens: number; output_tokens: number };
 }
 
+/** 几条对话是一件事，就是一个话题。编号是其中一条对话的，会换；名字和条数以这里为准，手上的可能不全。只有一条的没有。 */
+export interface Topic {
+  id: string;
+  title: string;
+  n: number;
+}
+/** 改了一次归属。topic 是现在在哪件里，自成一件而且只有一条时没有；moved 是一起动了的那几条。 */
+export interface Regrouped {
+  change: string;
+  topic?: Topic;
+  moved: string[];
+}
+
 /** 本人说的话、Alex 的回答、回执和提醒排成的一条线里的一行。 */
 export interface TimelineRow {
   id: string;
@@ -1094,7 +1107,7 @@ export interface TimelineRow {
   more?: boolean;
   /** 那份回答所在的会话，取它提到的文件用。 */
   session_id?: string;
-  thread: { id: string; title: string; mission_id?: string };
+  thread: { id: string; title: string; mission_id?: string; topic?: Topic };
   /** 那一轮的编号，只用来把他的话和结果对上。跑的途中补的话也是同一个。 */
   turn?: string;
   attachments?: MessageAttachment[];
@@ -1140,7 +1153,7 @@ export interface TimelinePage {
   seen?: { id: string; at: string };
   away?: TimelineAway;
   /** 没有分类器时，现在说的会接着哪条。 */
-  goes_on?: { id: string; title: string };
+  goes_on?: TimelineRow["thread"];
 }
 
 /** 等到这时候还没有回音，就不再等了，断网、合过盖子的连接会一直挂着。 */
@@ -1374,8 +1387,9 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(tier),
     }),
-  timeline: (before: string, signal?: AbortSignal) =>
-    reqJSON<TimelinePage>(`/api/v1/timeline?${new URLSearchParams({ limit: "60", ...(before && { before }) })}`, { headers: webHeaders, cache: "no-store", signal }),
+  /** topic 是只看哪一件，写那件事里任何一条对话的编号。 */
+  timeline: (topic: string, before: string, signal?: AbortSignal) =>
+    reqJSON<TimelinePage>(`/api/v1/timeline?${new URLSearchParams({ limit: "60", ...(topic && { topic }), ...(before && { before }) })}`, { headers: webHeaders, cache: "no-store", signal }),
   timelineRow: (id: string, signal?: AbortSignal) =>
     reqJSON<TimelineWhole>(`/api/v1/timeline/${encodeURIComponent(id)}`, { headers: webHeaders, cache: "no-store", signal }),
   /** 本人看到了最下面这一行。 */
@@ -1389,6 +1403,11 @@ export const api = {
   saveLayout: (change: PageLayout) => reqJSON<PageLayout>("/api/v1/settings/layout", { method: "PUT", headers: webHeaders, body: JSON.stringify(change) }),
   changeThread: (id: string, change: { title?: string; archived?: boolean }) =>
     reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }),
+  /** 归属的编号都可以是话题的，也可以是里面任何一条对话的。 */
+  fileThread: (id: string, into: string) => reqJSON<Regrouped>(`/api/v1/threads/${encodeURIComponent(id)}/topic`, { method: "PUT", headers: webHeaders, body: JSON.stringify({ with: into }) }),
+  splitThread: (id: string) => reqJSON<Regrouped>(`/api/v1/threads/${encodeURIComponent(id)}/topic`, { method: "DELETE", headers: webHeaders }),
+  mergeTopic: (id: string, into: string) => reqJSON<Regrouped>(`/api/v1/topics/${encodeURIComponent(id)}/merge`, { method: "POST", headers: webHeaders, body: JSON.stringify({ into }) }),
+  undoRegroup: (change: string) => reqJSON<Regrouped>(`/api/v1/topics/changes/${encodeURIComponent(change)}/undo`, { method: "POST", headers: webHeaders }),
   threadDetail: (id: string, reply = "", signal?: AbortSignal) =>
     reqJSON<{
       thread: ThreadInfo;

@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { ProgressSnapshot, ThreadInfo } from "@/api/client";
+import type { ProgressSnapshot, ThreadInfo, Topic } from "@/api/client";
 import { deviceOf } from "@/components/chat/ThreadRow";
 import type { Activity } from "@/components/chat/threadActivity";
 import { locale } from "@/i18n";
@@ -24,11 +24,11 @@ export interface Talk {
   at: number;
   harness?: string;
   project?: { id: string; name: string };
-  topic?: { id: string; title: string; n: number };
+  topic?: Topic;
   device: string;
 }
 /** 树上的一枝：一条对话，或者一件事里的好几条。 */
-export type Twig = { key: string; talks: [Talk]; topic?: undefined } | { key: string; talks: Talk[]; topic: NonNullable<Talk["topic"]> };
+export type Twig = { key: string; talks: [Talk]; topic?: undefined } | { key: string; talks: Talk[]; topic: Topic };
 export interface Group {
   key: string;
   /** 项目的编号；按别的分时是设备名、状态 */

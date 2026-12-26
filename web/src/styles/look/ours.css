@@ -9,7 +9,7 @@
   /* The menu is made of links: they can be opened in another tab. So is a conversation in the tree, over the whole row but under its buttons. */
   .look a.act { text-decoration: none; }
   .look .hm-open { position: absolute; inset: 0; border-radius: inherit; -webkit-user-drag: none; }
-  .look .row-pill > :is(.row-chev, .hov) { z-index: 1; }
+  .look #hm-threads .row-pill > :is(.row-chev, .hov) { z-index: 1; }
   /* The prototype knows a state by its Chinese name, which here changes with the language. */
   .look .hm-stdot[data-s=wait] { background: var(--status-attention); }
   .look .hm-stdot[data-s=failed] { background: var(--status-error); }
@@ -22,6 +22,18 @@
   .look .app-name > span[data-alex-face] { border: 0 !important; background: var(--button) !important; color: var(--button-text) !important; }
   .look :is(.app-name, .strip .companion-tab-av) > span[data-alex-face=letter] > svg { width: 75%; height: 75%; transform: translateY(-3%); }
   .look .hm-hid { color: var(--secondary); }
+  /* How many it is does not give way to the name: half a word says nothing. */
+  .look #hm-threads .has-kids .lbl > .s { flex: none; }
+  /* A row that can be asked what it belongs to gives the place of its time to the button, as a project does with its count. The button stays while its menu is open. */
+  .look #hm-threads .row > .row-pill > .hov:has([aria-expanded=true]) { grid-template-columns: 1fr; margin-inline-start: -3px; visibility: visible; opacity: 1; }
+  .look #hm-threads .row > .row-pill > .hov:has([aria-expanded=true]) .ibtn { opacity: 1; transform: none; background: color-mix(in oklab, var(--text) 9%, transparent); color: var(--text); }
+  .look #hm-threads .row > .row-pill:has(> .hov [aria-expanded=true]) > .row-meta-slot { grid-template-columns: 0fr; opacity: 0; }
+  /* On a phone nothing hovers. The button stands where a row without a chevron leaves room for one. */
+  .look .hm-sb-sheet .row.agent > .row-pill > .hov + .hm-nochev, .look .hm-sb-sheet .row.has-kids > .row-pill > .hov { display: none; }
+  .look .hm-sb-sheet #hm-threads .is-child .hm-when { margin-right: 0; }
+  .look .hm-sb-sheet #hm-threads .row.agent > .row-pill > .hov { margin: 0 -6px 0 -4px; }
+  .look .hm-sb-sheet .row.agent .hov .ibtn { color: color-mix(in oklab, var(--secondary) 70%, transparent); }
+
   /* Next to a conversation stands its project. When both are long each gives way, with dots. */
   .look #hm-threads .lbl .s > .ell { min-width: 0; }
   /* The arrows come with the pointer. The prototype means to hide them all before that and leaves the ones that cannot be pressed. */
@@ -147,6 +159,19 @@
   .look .app[data-tier=mobile] .hm-meet { flex-wrap: wrap; }
   .look .app[data-tier=mobile] .hm-meet > .companion-orow-copy { flex-basis: 70%; }
   .look .app[data-tier=mobile] .hm-meet > .hm-acts { margin-left: auto; }
+
+  /* What a line is about when that took more than one conversation. The prototype has no such thing: it is written as the name beside it is, a shade softer. */
+  .look .hm-topic { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 12em; color: var(--secondary); font-weight: 400; }
+  .look .hm-topic > .i { flex: none; opacity: .75; }
+  /* Nothing is wrong while he looks at one thing only: the strip that says so is plain and one line high. */
+  .look [data-only] .companion-reconnect-banner { align-items: center; padding-block: 6px; border-color: var(--border); background: var(--raised); }
+  .look [data-only] .companion-reconnect-banner-left { align-items: center; }
+  .look [data-only] .companion-reconnect-banner-left > span { min-width: 0; }
+  .look .hm-only { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .look [data-only] .companion-reconnect-banner-left > .i { margin-top: 0; color: var(--secondary); }
+  .look .hm-only > .hm-sub { flex: none; margin: 0; }
+
+  .look .toast-msg { text-wrap: pretty; }
 
   /* A menu that can be searched, or written into. */
   .look .hm-menu .hm-seek { margin: 4px 6px 6px; height: 34px; padding: 0 4px 0 10px; flex: none; }

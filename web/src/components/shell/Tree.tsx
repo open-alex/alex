@@ -7,6 +7,8 @@ import { useStays } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { Item, Menu } from "@/components/look/Menu";
 import { writeChoice, readChoice } from "@/lib/composer";
+import { useOnly } from "@/components/topics/only";
+import { TopicMenu } from "@/components/topics/TopicMenu";
 import { reducedMotion } from "@/lib/motion";
 import { COLORS, useDots } from "./dots";
 import { Mark } from "./Mark";
@@ -80,9 +82,19 @@ export function Tree({ talks, owner, current, rest, busy, failed, ready, onMore,
     dot.current = from;
     setHue({ open: true, id, name });
   };
+  const [asked, ask] = useState<Asked & { /** 从哪一行点开的 */ node?: string; open: boolean }>({ open: false });
+  const dots = useRef<HTMLElement>(null);
+  const onAsk: Branches["onAsk"] = (of, e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const row = e.currentTarget.closest<HTMLElement>("[data-node]")!, { node } = row.dataset;
+    dots.current = row.querySelector<HTMLElement>("[data-ask]");
+    ask({ ...of, node, open: !(asked.open && asked.node === node) });
+  };
   const [sorting, setSorting] = useState(false);
   const sort = useRef<HTMLButtonElement>(null);
   const begin = useBegin();
+  const only = useOnly();
 
   const rows = () => [...box.current!.querySelectorAll<HTMLElement>("[data-node]")].filter((el) => !el.closest("[inert]"));
   // 整棵树在 Tab 里只占一站：上次停的那行，没有就是正看着的，再没有就是第一行。
@@ -92,15 +104,16 @@ export function Tree({ talks, owner, current, rest, busy, failed, ready, onMore,
     for (const el of box.current!.querySelectorAll<HTMLElement>("[data-node]")) el.tabIndex = el === stop ? 0 : -1;
   });
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
-    const row = e.target as HTMLElement;
-    if (!row.matches("[data-node]") || e.altKey || e.metaKey || e.ctrlKey) return;
+    const from = e.target as HTMLElement, row = from.closest<HTMLElement>("[data-node]")!;
+    // 行里的小按钮自己管回车；关上它的选单以后，上下键接着从这一行走。
+    if ((from !== row && !e.key.startsWith("Arrow")) || e.altKey || e.metaKey || e.ctrlKey) return;
     const all = rows(), at = all.indexOf(row), level = Number(row.ariaLevel), open = row.ariaExpanded;
     const go = (to?: HTMLElement) => {
       to?.focus();
       to?.scrollIntoView({ block: "nearest" });
     };
-    const dotted = row.querySelector<HTMLElement>(".hm-pd-b");
-    if (((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") && dotted) dotted.click();
+    const menu = row.querySelector<HTMLElement>(".hm-pd-b, [data-ask]");
+    if (((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") && menu) menu.click();
     else if (e.key === "Enter" || e.key === " ") (row.querySelector<HTMLElement>("a") ?? row).click();
     else if (e.key === "ArrowDown") go(all[at + 1]);
     else if (e.key === "ArrowUp") go(all[at - 1]);
@@ -117,7 +130,7 @@ export function Tree({ talks, owner, current, rest, busy, failed, ready, onMore,
   };
 
   const [more, setMore] = useState<string[]>([]);
-  const order = shown.map(({ g, talks: list }) => g.key + ">" + list.map((x) => x.id).join()).join(" ") + filter + by + more.join();
+  const order = shown.map(({ g, talks: list }) => g.key + ">" + list.map((x) => x.id + (x.topic?.id ?? "")).join()).join(" ") + filter + by + more.join();
   return (
     <>
       <div className="sh sb-proj-head">
@@ -134,7 +147,7 @@ export function Tree({ talks, owner, current, rest, busy, failed, ready, onMore,
         }}>
           {shown.map(({ g, talks: list }) => (
             <Bunch key={g.key} g={g} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} color={colorOf(g.id)} onTurn={() => filter === "all" && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id && begin.can(g.id) ? () => begin.go(g.id) : undefined}>
-              <Twigs {...{ group: g.key, talks: list, first, by, current, colorOf, isOpen: twigOpen }} whole={by === "project" && filter === "all"} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
+              <Twigs {...{ group: g.key, talks: list, first, by, current, only, colorOf, isOpen: twigOpen, asking: asked.open ? asked.node : undefined, onAsk }} whole={by === "project" && filter === "all"} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
                 onTurn={(twig) => filter === "all" && store({ [twig.key]: twigOpen(twig) })} />
             </Bunch>
           ))}
@@ -149,6 +162,12 @@ export function Tree({ talks, owner, current, rest, busy, failed, ready, onMore,
           save({ tree: { by: way, shut: shut ?? {} } });
         }} />)}
       </Menu>
+      {/* 刚归到一起的摊开给他看，不然归完就缩进一行里去了。 */}
+      <TopicMenu open={asked.open} thread={asked.thread} topic={asked.topic} anchor={dots} onDone={(topic) => topic && store({ ["t:" + topic.id]: false })} onClose={() => {
+        ask({ ...asked, open: false });
+        // 那个按钮跟着就收走了，停不住焦点。
+        dots.current?.closest<HTMLElement>("[data-node]")?.focus({ preventScroll: true });
+      }} />
       <Menu open={hue.open} onClose={() => setHue({ ...hue, open: false })} anchor={dot} title={t`「${hue.name}」的颜色`}>
         {COLORS.map(([color, name]) => <Item key={color} icon={<span className="hm-pd" data-c={color} aria-hidden="true" />} name={name} on={colorOf(hue.id) === color} onPick={() => {
           setHue({ ...hue, open: false });
@@ -246,12 +265,16 @@ function Bunch({ g, talks, by, open, holds, color, onTurn, onRecolor, onBegin, c
   );
 }
 
+/** 问的是哪条对话、哪件事。 */
+type Asked = { thread?: { id: string; title: string }; topic?: Talk["topic"] };
 interface Branches {
   group: string;
   talks: Talk[];
   first: number;
   by: By;
   current?: string;
+  /** 总台上正只看着的那件，写的是它里面一条对话的编号 */
+  only: string;
   colorOf: (id: string) => string;
   isOpen: (twig: Twig) => boolean;
   onTurn: (twig: Twig) => void;
@@ -259,29 +282,39 @@ interface Branches {
   whole: boolean;
   more: boolean;
   onMore: () => void;
+  /** 正开着选单的那一行 */
+  asking?: string;
+  onAsk: (of: Asked, e: MouseEvent<HTMLElement>) => void;
 }
-function Twigs({ group, talks, first, by, current, colorOf, isOpen, onTurn, whole, more, onMore }: Branches) {
+/** 归到哪件事、只看这件事，都从这里点开。右键整行、键盘 Shift+F10 是同一张。 */
+const Ask = ({ name, open, onClick }: { name: string; open: boolean; onClick: (e: MouseEvent<HTMLElement>) => void }) => (
+  <span className="hov"><span className="hov-in"><button type="button" className="ibtn" data-ask aria-haspopup="menu" aria-expanded={open} aria-label={t`「${name}」的更多操作`} title={t`更多`} tabIndex={-1} onClick={onClick}><Icon name="more" /></button></span></span>
+);
+/** 平时写时间，指到这一行就让给那个按钮。 */
+const When = ({ children }: { children: ReactNode }) => <span className="row-meta-slot"><span className="row-meta-in"><span className="hm-when num">{children}</span></span></span>;
+function Twigs({ group, talks, first, by, current, only, colorOf, isOpen, onTurn, whole, more, onMore, asking, onAsk }: Branches) {
   const all = twigs(talks), has = (twig: Twig) => twig.talks.some((x) => x.id === current);
   const list = more || all.length <= first + 1 ? all : all.filter((twig, i) => i < first || has(twig) || twig.talks.some(active));
   const hidden = all.length - list.length, at = list.findIndex(has);
-  const row = (talk: Talk) => ({ talk, current: talk.id === current, where: by === "project" ? undefined : talk.project, color: talk.project && colorOf(talk.project.id) });
+  const row = (talk: Talk) => ({ talk, current: talk.id === current, where: by === "project" ? undefined : talk.project, color: talk.project && colorOf(talk.project.id), asking: talk.id === asking, onAsk: (e: MouseEvent<HTMLElement>) => onAsk({ thread: { id: talk.id, title: talk.title }, topic: talk.topic }, e) });
   return (
     <>
       {list.map((twig, i) => {
         const last = i === list.length - 1 && !hidden, path = pathOf(i, at);
         if (!twig.topic) return <Leaf key={twig.key} depth={2} last={last} path={path} {...row(twig.talks[0])} />;
         const open = isOpen(twig), { topic } = twig, n = whole ? topic.n : twig.talks.length, state = together(twig.talks), unread = twig.talks.some((x) => x.unread), latest = Math.max(...twig.talks.map((x) => x.at));
-        const inner = twig.talks.findIndex((x) => x.id === current);
+        const inner = twig.talks.findIndex((x) => x.id === current), about = (e: MouseEvent<HTMLElement>) => onAsk({ topic }, e);
         return (
           <div key={twig.key} className="sb-agent-node" data-depth="2">
-            <div className={"row agent has-kids" + (state === "running" ? " is-running" : "")} role="treeitem" {...deep(2)} data-node={twig.key} data-topic={topic.id} aria-expanded={open} aria-level={2} aria-label={label(topic.title, state, unread, t`${n} 条`)} title={topic.title} onClick={() => onTurn(twig)}>
+            <div className={"row agent has-kids" + (state === "running" ? " is-running" : "")} role="treeitem" {...deep(2)} data-node={twig.key} data-topic={topic.id} aria-expanded={open} aria-level={2} aria-current={(!!only && (topic.id === only || twig.talks.some((x) => x.id === only))) || undefined} aria-label={label(topic.title, state, unread, t`${n} 条`)} title={topic.title} onClick={() => onTurn(twig)} onContextMenu={about}>
               <Elbow g={2} last={last} path={path} />
               {open && guide("stem", 3, inner >= 0)}
               <span className="row-pill">
                 <span className="idtw" aria-hidden="true"><Mark icon="suites" state={open ? "" : state} unread={!open && unread} /></span>
                 <span className="lbl"><span className={"t" + (unread && !open ? " hm-new" : "")}>{topic.title}</span><span className="s">{t`${n} 条`}</span></span>
                 {unread && !open && <span className="hm-newdot" />}
-                <span className="hm-when num">{(!open && word(state)) || when(latest)}</span>
+                <When>{(!open && word(state)) || when(latest)}</When>
+                <Ask name={topic.title} open={twig.key === asking} onClick={about} />
                 <Chevron open={open} name={topic.title} />
               </span>
             </div>
@@ -308,18 +341,19 @@ const word = (mark: Talk["mark"], held?: string) => (mark === "wait" ? STATES.wa
 const label = (name: string, mark: Talk["mark"], unread: boolean, more = "") => [name, more, mark === "running" ? STATES.run : word(mark), unread && STATES.fresh].filter(Boolean).join(t`，`);
 
 /** 一条对话。整行是一个链接，中键能另开一页。 */
-function Leaf({ talk, depth, last, path, beside, current, where, color }: { talk: Talk; depth: 2 | 3; last: boolean; path: Path; beside?: boolean; current: boolean; where?: Talk["project"]; color?: string }) {
+function Leaf({ talk, depth, last, path, beside, current, where, color, asking, onAsk }: { talk: Talk; depth: 2 | 3; last: boolean; path: Path; beside?: boolean; current: boolean; where?: Talk["project"]; color?: string; asking: boolean; onAsk: (e: MouseEvent<HTMLElement>) => void }) {
   const { id, title, mark, unread } = talk;
   return (
     <div className="sb-agent-node" data-depth={depth}>
-      <div className={"row agent" + (depth === 3 ? " is-child" : "") + (mark === "running" ? " is-running" : "")} role="treeitem" {...deep(depth)} data-node={id} data-thread={id} aria-level={depth} aria-current={current || undefined} aria-label={label(title, mark, unread, talk.held)} title={`${title}\n${talk.note}`}>
+      <div className={"row agent" + (depth === 3 ? " is-child" : "") + (mark === "running" ? " is-running" : "")} role="treeitem" {...deep(depth)} data-node={id} data-thread={id} aria-level={depth} aria-current={current || undefined} aria-label={label(title, mark, unread, talk.held)} title={`${title}\n${talk.note}`} onContextMenu={onAsk}>
         {beside !== undefined && guide("", 2, beside)}
         <Elbow g={depth} last={last} path={path} />
         <span className="row-pill">
           <span className="idtw" aria-hidden="true"><Mark harness={talk.harness} state={mark} unread={unread} /></span>
           <span className="lbl"><span className={"t" + (unread ? " hm-new" : "")}>{title}</span>{where && <span className="s"><span className="hm-pd is-xs" data-c={color} aria-hidden="true" /><span className="ell">{where.name}</span></span>}</span>
           {unread && <span className="hm-newdot" />}
-          <span className="hm-when num">{(talk.waits > 1 ? t`等你 ${talk.waits}` : word(mark, talk.held)) || when(talk.at)}</span>
+          <When>{(talk.waits > 1 ? t`等你 ${talk.waits}` : word(mark, talk.held)) || when(talk.at)}</When>
+          <Ask name={title} open={asking} onClick={onAsk} />
           {depth === 2 && <span className="hm-nochev" />}
           <Link href={`/c/${id}`} className="hm-open" tabIndex={-1} aria-hidden="true" draggable={false} />
         </span>

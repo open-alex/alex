@@ -18,6 +18,8 @@ interface Props {
   ms: number;
   /** 新来的淡入 */
   fresh?: boolean;
+  /** 不滑，换了位置的也淡入：里面有谁正靠量位置来守着他看的那一行 */
+  still?: boolean;
   children: ReactNode;
 }
 
@@ -28,17 +30,19 @@ export class Slides extends Component<Props> {
   }
   componentDidUpdate(_props: Props, _state: unknown, was: Map<string, number> | null) {
     if (!was) return;
-    const now = [...this.props.find()];
+    const now = [...this.props.find()], fade = (el: Element) => el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: OUT });
     // 还没滑完又换了一次，从眼前的位置接着走：先停下，再量它该在哪儿。
     for (const [, el] of now) for (const a of el.getAnimations()) if (a.id === SLIDE) a.cancel();
     for (const [key, el] of now) {
       const from = was.get(key);
       if (from === undefined) {
-        if (this.props.fresh && was.size) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: OUT });
+        if (this.props.fresh && was.size) fade(el);
         continue;
       }
       const by = from - el.getBoundingClientRect().top;
-      if (Math.abs(by) > 0.5) el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: this.props.ms, easing: OUT, id: SLIDE });
+      if (Math.abs(by) <= (this.props.still ? 1 : 0.5)) continue;
+      if (this.props.still) fade(el);
+      else el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: this.props.ms, easing: OUT, id: SLIDE });
     }
   }
   render() {

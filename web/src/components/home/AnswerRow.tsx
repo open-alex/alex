@@ -13,6 +13,8 @@ import { Steps } from "@/components/home/Steps";
 import { Words } from "@/components/home/Words";
 import { Fold, Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
+import { TopicTool } from "@/components/topics/TopicMenu";
+import { TopicName } from "@/components/topics/TopicName";
 import type { Quoted } from "@/lib/choice";
 import { left } from "./left";
 import { hourOf } from "./SaidRow";
@@ -64,10 +66,12 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
       copy={!row.more || whole.data ? (whole.data?.text ?? row.text) : undefined}
       onQuote={quoted ? () => onQuote({ id: quoted, who: thread.title, text: row.text.slice(0, 80), thread }) : undefined}
       of={full ? "full" : "short"}
+      tools={<TopicTool thread={thread} />}
       over={told ? (
         <div className="companion-msg-overline hm-over">
           <Trig news={kind === "news"} />
           <button type="button" className="hm-to hm-soft" title={t`打开《${thread.title}》`} onClick={() => navigate(`/c/${thread.id}?reply=${encodeURIComponent(row.id)}`)}><span className="ell">{thread.title}</span></button>
+          <TopicName of={thread} />
         </div>
       ) : !follows && <Asked row={row} onAsked={onAsked} />}
       below={

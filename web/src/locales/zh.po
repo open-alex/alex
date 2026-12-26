@@ -309,6 +309,18 @@ msgstr "{0} 扫描不完整，查看详情"
 msgid "{0} 报的累计用量变小过 {1} 次，已从能对上的那次接着算。经常出现时，这里的数可能不准。"
 msgstr "{0} 报的累计用量变小过 {1} 次，已从能对上的那次接着算。经常出现时，这里的数可能不准。"
 
+#. placeholder {0}: topic.n
+#: src/components/topics/TopicName.tsx
+msgid "{0} 条"
+msgstr "{0} 条"
+
+#. placeholder {0}: th.topic.n
+#. placeholder {0}: topic?.n ?? 1
+#: src/components/topics/TopicBar.tsx
+#: src/components/topics/TopicMenu.tsx
+msgid "{0} 条对话"
+msgstr "{0} 条对话"
+
 #. placeholder {0}: s.unsure
 #: src/components/Meet.tsx
 msgid "{0} 条看不出是不是你写的，没有看"
@@ -775,6 +787,22 @@ msgstr "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每�
 msgid "{where} 上的 Claude 没有能用来回答别人的登录，存在系统钥匙串里的读不到。在那台设备上运行 claude setup-token，把得到的 token 设成设备程序的环境变量 CLAUDE_CODE_OAUTH_TOKEN。没设之前由 Codex 来答，选了仓库的 profile 答不了。"
 msgstr "{where} 上的 Claude 没有能用来回答别人的登录，存在系统钥匙串里的读不到。在那台设备上运行 claude setup-token，把得到的 token 设成设备程序的环境变量 CLAUDE_CODE_OAUTH_TOKEN。没设之前由 Codex 来答，选了仓库的 profile 答不了。"
 
+#. placeholder {0}: moved.length - 1
+#: src/components/topics/TopicMenu.tsx
+msgid "{words}，连同从它开出来的 {0} 条"
+msgstr "{words}，连同从它开出来的 {0} 条"
+
+#. placeholder {0}: topic.title
+#. placeholder {1}: topic.n
+#: src/components/topics/TopicMenu.tsx
+msgid "《{0}》 · {1} 条"
+msgstr "《{0}》 · {1} 条"
+
+#. placeholder {0}: topic.title
+#: src/components/topics/TopicMenu.tsx
+msgid "《{0}》整件并过去，以后用选中那件的名字。"
+msgstr "《{0}》整件并过去，以后用选中那件的名字。"
+
 #. placeholder {0}: p.name
 #: src/pages/ProfilesPage.tsx
 msgid "「{0}」"
@@ -795,9 +823,17 @@ msgstr "「{0}」已创建并接入"
 msgid "「{0}」的颜色"
 msgstr "「{0}」的颜色"
 
+#: src/components/shell/Tree.tsx
+msgid "「{name}」的更多操作"
+msgstr "「{name}」的更多操作"
+
 #: src/components/OwnerAsk.tsx
 msgid "「{there}」刚才已经交到了，没有再说一遍。"
 msgstr "「{there}」刚才已经交到了，没有再说一遍。"
+
+#: src/components/topics/TopicBar.tsx
+msgid "「{title}」的更多操作"
+msgstr "「{title}」的更多操作"
 
 #: src/pages/ChannelsPage.tsx
 msgid "「发送测试消息」会私聊你一张卡片。"
@@ -1312,6 +1348,10 @@ msgstr "不指定"
 msgid "不支持"
 msgstr "不支持"
 
+#: src/components/topics/TopicMenu.tsx
+msgid "不是一件事"
+msgstr "不是一件事"
+
 #: src/pages/ChannelsPage.tsx
 msgid "不用手动复制密钥，绑定你本人的飞书账号"
 msgstr "不用手动复制密钥，绑定你本人的飞书账号"
@@ -1664,6 +1704,21 @@ msgstr "今日花费"
 msgid "仍是私密，只有你查得到"
 msgstr "仍是私密，只有你查得到"
 
+#. placeholder {0}: thread.title
+#: src/components/topics/TopicMenu.tsx
+msgid "从《{0}》开出来的对话跟着一起过去。"
+msgstr "从《{0}》开出来的对话跟着一起过去。"
+
+#. placeholder {0}: topic.title
+#: src/components/topics/TopicMenu.tsx
+msgid "从《{0}》里拿出来"
+msgstr "从《{0}》里拿出来"
+
+#. placeholder {0}: topic.title
+#: src/components/topics/TopicMenu.tsx
+msgid "从《{0}》里拿出来了"
+msgstr "从《{0}》里拿出来了"
+
 #. placeholder {0}: detail.came_from.title
 #: src/components/chat/Talk.tsx
 msgid "从「{0}」开出来的"
@@ -2003,6 +2058,10 @@ msgstr "你说的：「{0}」"
 #: src/components/models/ClassifierPanel.tsx
 msgid "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
 msgstr "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
+
+#: src/components/topics/TopicBar.tsx
+msgid "你还没有在这件事里说过话"
+msgstr "你还没有在这件事里说过话"
 
 #. placeholder {0}: CHOICES[r.picked] ?? r.picked
 #: src/components/models/ClassifierPanel.tsx
@@ -2739,6 +2798,7 @@ msgid "再往前看"
 msgstr "再往前看"
 
 #: src/components/home/MoveMenu.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "再找更早的"
 msgstr "再找更早的"
 
@@ -3466,6 +3526,16 @@ msgstr "只改这条对话，发出下一句时生效。选得更宽，它的目
 msgid "只查"
 msgstr "只查"
 
+#. placeholder {0}: topic.title
+#. placeholder {1}: topic.n
+#: src/components/topics/TopicName.tsx
+msgid "只看《{0}》，一共 {1} 条对话"
+msgstr "只看《{0}》，一共 {1} 条对话"
+
+#: src/components/topics/TopicBar.tsx
+msgid "只看《{title}》"
+msgstr "只看《{title}》"
+
 #: src/pages/RepositoryScanDialog.tsx
 msgid "只看你和编程工具的对话在哪些目录里进行，不读内容。默认只列已授权目录里的仓库。"
 msgstr "只看你和编程工具的对话在哪些目录里进行，不读内容。默认只列已授权目录里的仓库。"
@@ -3478,6 +3548,10 @@ msgstr "只看到 {0} 以后的"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "只看这一轮"
 msgstr "只看这一轮"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "只看这件事"
+msgstr "只看这件事"
 
 #: src/components/chat/Composer.tsx
 msgid "只管接下来这一句。做的时候改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
@@ -3606,6 +3680,11 @@ msgstr "各设备安装与熔断状态"
 msgid "各项目的约定"
 msgstr "各项目的约定"
 
+#. placeholder {0}: res.topic?.title ?? ""
+#: src/components/topics/TopicMenu.tsx
+msgid "合成一件了，叫《{0}》"
+msgstr "合成一件了，叫《{0}》"
+
 #: src/pages/ProjectRepositories.tsx
 msgid "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
 msgstr "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
@@ -3626,6 +3705,7 @@ msgstr "同时最多"
 msgid "同时最多做几件"
 msgstr "同时最多做几件"
 
+#: src/components/topics/TopicMenu.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "名字"
 msgstr "名字"
@@ -3810,6 +3890,14 @@ msgstr "和{0}共用说话方式"
 #: src/pages/ChannelsPage.tsx
 msgid "和其他系统互发消息"
 msgstr "和其他系统互发消息"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "和别的合成一件…"
+msgstr "和别的合成一件…"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "和哪件合成一件"
+msgstr "和哪件合成一件"
 
 #: src/pages/ProfileEditor.tsx
 msgid "和现在的内容一样。"
@@ -4218,6 +4306,10 @@ msgstr "存好以后，你在网页和飞书私聊里说话，我都照着做。
 #: src/components/OwnerAsk.tsx
 msgid "它会接着做。还有话就等它再问你，或者到对话里说。"
 msgstr "它会接着做。还有话就等它再问你，或者到对话里说。"
+
+#: src/components/topics/TopicBar.tsx
+msgid "它做了什么，写在下面这几条对话里。"
+msgstr "它做了什么，写在下面这几条对话里。"
 
 #: src/pages/ChatPage.tsx
 msgid "它在等你批准，改了主意就直接说…"
@@ -5300,9 +5392,22 @@ msgstr "强制开启新会话"
 msgid "归到"
 msgstr "归到"
 
+#. placeholder {0}: res.topic?.title ?? ""
+#: src/components/topics/TopicMenu.tsx
+msgid "归到《{0}》了"
+msgstr "归到《{0}》了"
+
 #: src/components/chat/Composer.tsx
 msgid "归到哪件"
 msgstr "归到哪件"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "归到哪件事"
+msgstr "归到哪件事"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "归到哪件事…"
+msgstr "归到哪件事…"
 
 #: src/components/chat/ThreadRow.tsx
 #: src/components/shell/pages.ts
@@ -6104,6 +6209,7 @@ msgid "按执行器堆叠展示（{rangeLabel}）：总输入与输出 Token，�
 msgstr "按执行器堆叠展示（{rangeLabel}）：总输入与输出 Token，输入已含缓存读取"
 
 #: src/components/home/MoveMenu.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "按标题或说过的话找"
 msgstr "按标题或说过的话找"
 
@@ -6460,6 +6566,18 @@ msgstr "搜索知识库"
 msgid "搜索飞书消息"
 msgstr "搜索飞书消息"
 
+#: src/components/topics/useRegroup.ts
+msgid "撤回"
+msgstr "撤回"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "撤回上一次"
+msgstr "撤回上一次"
+
+#: src/components/topics/useRegroup.ts
+msgid "撤回了，和原来一样"
+msgstr "撤回了，和原来一样"
+
 #: src/pages/ConnectorCard.tsx
 msgid "撤权并清除知识"
 msgstr "撤权并清除知识"
@@ -6623,6 +6741,7 @@ msgid "改动还没保存"
 msgstr "改动还没保存"
 
 #: src/components/chat/ThreadRow.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "改名"
 msgstr "改名"
 
@@ -7027,6 +7146,7 @@ msgstr "暂未检测到 CLI 执行器；在目标设备安装 Codex / Claude / a
 #: src/components/chat/TalkTop.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/Phone.tsx
+#: src/components/shell/Tree.tsx
 msgid "更多"
 msgstr "更多"
 
@@ -8259,6 +8379,10 @@ msgstr "没有丢掉：{0}"
 msgid "没有写明原因"
 msgstr "没有写明原因"
 
+#: src/components/topics/TopicMenu.tsx
+msgid "没有别的对话了"
+msgstr "没有别的对话了"
+
 #: src/pages/MissionsPage.tsx
 msgid "没有匹配的事项。"
 msgstr "没有匹配的事项。"
@@ -8273,6 +8397,7 @@ msgstr "没有匹配的子目录"
 
 #: src/components/chat/ThreadListRail.tsx
 #: src/components/home/MoveMenu.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "没有匹配的对话"
 msgstr "没有匹配的对话"
 
@@ -8596,7 +8721,7 @@ msgstr "清除仓库清单并停止定时更新？现有项目和本地仓库不
 
 #: src/components/chat/Composer.tsx
 #: src/components/chat/ThreadListRail.tsx
-#: src/components/home/MoveMenu.tsx
+#: src/components/look/Menu.tsx
 msgid "清除搜索"
 msgstr "清除搜索"
 
@@ -8940,6 +9065,10 @@ msgstr "看了 {0} 句，共 {1} 句"
 #: src/components/home/AnswerRow.tsx
 msgid "看全文"
 msgstr "看全文"
+
+#: src/components/topics/TopicBar.tsx
+msgid "看全部"
+msgstr "看全部"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "看全部进度"
@@ -9571,6 +9700,14 @@ msgstr "结果未确认"
 msgid "给主助理的协作规则。适用于本机直连和已登录的正式站。群聊与未验证来源不继承。"
 msgstr "给主助理的协作规则。适用于本机直连和已登录的正式站。群聊与未验证来源不继承。"
 
+#: src/components/topics/TopicMenu.tsx
+msgid "给这件事改名"
+msgstr "给这件事改名"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "给这件事改名…"
+msgstr "给这件事改名…"
+
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "统一权限 × 推理强度翻译矩阵"
 msgstr "统一权限 × 推理强度翻译矩阵"
@@ -10158,6 +10295,7 @@ msgstr "说说做过哪些事"
 
 #: src/components/chat/ThreadListRail.tsx
 #: src/components/home/MoveMenu.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "说过的话现在搜不了，只按标题找了"
 msgstr "说过的话现在搜不了，只按标题找了"
 
@@ -10918,6 +11056,10 @@ msgstr "这条对话完全放开"
 #: src/components/chat/Composer.tsx
 msgid "这条对话已经在副本里改，放回去或丢掉以后才回到这个目录"
 msgstr "这条对话已经在副本里改，放回去或丢掉以后才回到这个目录"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "这条对话归到哪件事"
+msgstr "这条对话归到哪件事"
 
 #: src/components/chat/Composer.tsx
 msgid "这条对话改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"

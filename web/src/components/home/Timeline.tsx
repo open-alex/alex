@@ -7,7 +7,7 @@ import type { Quoted } from "@/lib/choice";
 import { AnswerRow } from "./AnswerRow";
 import { AwayLine, useAwayWords } from "./AwayLine";
 import { DoingRow } from "./DoingRow";
-import { left } from "./left";
+import { left, type Kept } from "./left";
 import { SaidRow, Stopped } from "./SaidRow";
 import { Day, Stream } from "./Stream";
 import { usePlace } from "./usePlace";
@@ -38,8 +38,10 @@ export interface TimelineHandle {
 }
 
 /** 一条线：他在网页、域名、飞书说的话，和它们的回答，从早到晚。 */
-export function Timeline({ line, onPutBack, onGoOn, onOwner, onQuote, notices, children, blank, handle }: {
+export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, notices, children, blank, handle }: {
   line: ReturnType<typeof useTimeline>;
+  /** 从哪儿看起，走的时候也记在里面。 */
+  keep: Kept;
   onPutBack: (row: TimelineRow) => void;
   onGoOn: (thread: string) => void;
   onOwner: () => void;
@@ -53,11 +55,11 @@ export function Timeline({ line, onPutBack, onGoOn, onOwner, onQuote, notices, c
   handle: Ref<TimelineHandle>;
 }) {
   const { query, rows, trim, newest } = line;
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query, reaching = hasNextPage || query.isPlaceholderData;
   const older = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
-  const place = usePlace(older, left);
+  const place = usePlace(older, keep);
   const { pane, flow, more, below, resting, toEnd, toLine } = place;
   const spoke = useRef(0);
   useImperativeHandle(handle, () => ({
@@ -70,10 +72,11 @@ export function Timeline({ line, onPutBack, onGoOn, onOwner, onQuote, notices, c
   const { first, last, settled, latest } = useMemo(() => pairUp(rows), [rows]);
   const lastSaid = rows.filter((r) => r.kind === "said").at(-1)?.id;
   const newestId = rows.at(-1)?.id;
-  useSeeing(newestId, place.near, place.isNear);
+  // 只看着一件事，不算把新来的都看到了。
+  useSeeing(keep === left ? newestId : undefined, place.near, place.isNear);
 
   const away = newest?.away;
-  const { row: awayAt, due, hint, toAway } = useAway({ away, line, pane, older, place, spoke });
+  const { row: awayAt, due, hint, toAway } = useAway({ away, line, keep, pane, older, place, spoke });
   const { words } = useAwayWords(away);
 
   // 不够一屏就接着往上接，不等他去翻。
@@ -95,11 +98,11 @@ export function Timeline({ line, onPutBack, onGoOn, onOwner, onQuote, notices, c
       if (!now.has(r.id)) now.set(r.id, { came, fresh: came && !left.opened.get(r.turn ?? r.id) && (r.kind !== "said" || r.from?.entry === "feishu") });
     });
   }
-  left.read ??= newestId;
-  const read = rows.findIndex((r) => r.id === left.read);
+  keep.read ??= newestId;
+  const read = rows.findIndex((r) => r.id === keep.read);
   const fresh = more && read >= 0 ? rows.length - 1 - read : 0;
   useLayoutEffect(() => {
-    if (!below.current) left.read = newestId;
+    if (!below.current) keep.read = newestId;
   });
 
   const all = useRef(rows);
@@ -131,8 +134,8 @@ export function Timeline({ line, onPutBack, onGoOn, onOwner, onQuote, notices, c
     >
       {!query.data ? <div className="hm-blank"><Reading of={query} /></div> : none && blank}
       {rows.length > 0 && (
-        <div className="companion-stream-pager" data-state={hasNextPage ? "loading" : "end"}>
-          <div className="companion-stream-pager-rail"><span className="companion-stream-pager-pill" aria-busy={hasNextPage || undefined}>{hasNextPage ? t`正在取更早的` : t`最早的一句`}</span></div>
+        <div className="companion-stream-pager" data-state={reaching ? "loading" : "end"}>
+          <div className="companion-stream-pager-rail"><span className="companion-stream-pager-pill" aria-busy={reaching || undefined}>{reaching ? t`正在取更早的` : t`最早的一句`}</span></div>
         </div>
       )}
       {/* 平着排，各有各的 key：他补了一句，正在写的那一行换到下面，还是原来那一行。 */}
@@ -164,9 +167,10 @@ export function Timeline({ line, onPutBack, onGoOn, onOwner, onQuote, notices, c
 }
 
 /** 你离开的那一行。回来第一眼停在那里；他正翻着看别处，或者一来就说了话，就只写一条，点了才过去。 */
-function useAway({ away, line, pane, older, place, spoke }: {
+function useAway({ away, line, keep, pane, older, place, spoke }: {
   away?: TimelineAway;
   line: ReturnType<typeof useTimeline>;
+  keep: Kept;
   pane: RefObject<HTMLDivElement | null>;
   older: () => void;
   place: ReturnType<typeof usePlace>;
@@ -186,17 +190,17 @@ function useAway({ away, line, pane, older, place, spoke }: {
   // 离开的时候来了很多，那一刻还在更早的一页里。
   const deeper = !!at && at === rows[0] && query.hasNextPage;
   const row = deeper ? undefined : at?.id;
-  const due = !!away && left.away !== away.from;
+  const due = !!away && keep.away !== away.from;
   useLayoutEffect(() => {
     if (!query.data) return;
-    const first = !left.been;
-    left.been = true;
+    const first = !keep.been;
+    keep.been = true;
     if (!due || document.hidden) return;
     // 刚打开，而这一段在别处已经看过了，就停在最下面。
-    if (first && newest?.seen && Date.parse(newest.seen.at) >= Date.parse(away.to)) left.away = away.from;
+    if (first && newest?.seen && Date.parse(newest.seen.at) >= Date.parse(away.to)) keep.away = away.from;
     else if (deeper) older();
     else if (row) {
-      left.away = away.from;
+      keep.away = away.from;
       if (!place.reading() && Date.now() - spoke.current > SPOKE) return void place.toLine("away", 20);
       const line = pane.current?.querySelector("[data-line=away]");
       setHint(line && line.getBoundingClientRect().top > pane.current!.getBoundingClientRect().top ? "down" : "up");

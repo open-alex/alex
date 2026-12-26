@@ -309,6 +309,18 @@ msgstr "{0} scan incomplete, view details"
 msgid "{0} 报的累计用量变小过 {1} 次，已从能对上的那次接着算。经常出现时，这里的数可能不准。"
 msgstr "Running totals from {0} dropped {1} time(s), and counting went on from the last total that fits. If this keeps happening, these numbers may be off."
 
+#. placeholder {0}: topic.n
+#: src/components/topics/TopicName.tsx
+msgid "{0} 条"
+msgstr "{0, plural, one {{0} chat} other {{0} chats}}"
+
+#. placeholder {0}: th.topic.n
+#. placeholder {0}: topic?.n ?? 1
+#: src/components/topics/TopicBar.tsx
+#: src/components/topics/TopicMenu.tsx
+msgid "{0} 条对话"
+msgstr "{0, plural, one {{0} chat} other {{0} chats}}"
+
 #. placeholder {0}: s.unsure
 #: src/components/Meet.tsx
 msgid "{0} 条看不出是不是你写的，没有看"
@@ -775,6 +787,22 @@ msgstr "{what}, sent to {0}’s model service and counted against your subscript
 msgid "{where} 上的 Claude 没有能用来回答别人的登录，存在系统钥匙串里的读不到。在那台设备上运行 claude setup-token，把得到的 token 设成设备程序的环境变量 CLAUDE_CODE_OAUTH_TOKEN。没设之前由 Codex 来答，选了仓库的 profile 答不了。"
 msgstr "Claude on {where} has no login it can use to answer other people; one kept in the system keychain is out of reach. Run claude setup-token on that device and set the token it gives you as the environment variable CLAUDE_CODE_OAUTH_TOKEN of the device program. Until then Codex answers, and a profile with repositories picked cannot."
 
+#. placeholder {0}: moved.length - 1
+#: src/components/topics/TopicMenu.tsx
+msgid "{words}，连同从它开出来的 {0} 条"
+msgstr "{words}, with {0, plural, one {{0} chat} other {{0} chats}} opened from it"
+
+#. placeholder {0}: topic.title
+#. placeholder {1}: topic.n
+#: src/components/topics/TopicMenu.tsx
+msgid "《{0}》 · {1} 条"
+msgstr "“{0}” · {1, plural, one {{1} chat} other {{1} chats}}"
+
+#. placeholder {0}: topic.title
+#: src/components/topics/TopicMenu.tsx
+msgid "《{0}》整件并过去，以后用选中那件的名字。"
+msgstr "All of “{0}” goes there and takes that name."
+
 #. placeholder {0}: p.name
 #: src/pages/ProfilesPage.tsx
 msgid "「{0}」"
@@ -795,9 +823,17 @@ msgstr "“{0}” was created and connected"
 msgid "「{0}」的颜色"
 msgstr "Colour of “{0}”"
 
+#: src/components/shell/Tree.tsx
+msgid "「{name}」的更多操作"
+msgstr "More for “{name}”"
+
 #: src/components/OwnerAsk.tsx
 msgid "「{there}」刚才已经交到了，没有再说一遍。"
 msgstr "“{there}” had already arrived. It was not said again."
+
+#: src/components/topics/TopicBar.tsx
+msgid "「{title}」的更多操作"
+msgstr "More for “{title}”"
 
 #: src/pages/ChannelsPage.tsx
 msgid "「发送测试消息」会私聊你一张卡片。"
@@ -1312,6 +1348,10 @@ msgstr "None"
 msgid "不支持"
 msgstr "Not supported"
 
+#: src/components/topics/TopicMenu.tsx
+msgid "不是一件事"
+msgstr "Not part of this"
+
 #: src/pages/ChannelsPage.tsx
 msgid "不用手动复制密钥，绑定你本人的飞书账号"
 msgstr "No copying secrets by hand, bound to your own Feishu account"
@@ -1664,6 +1704,21 @@ msgstr "Today’s spend"
 msgid "仍是私密，只有你查得到"
 msgstr "Still private; only you can find it"
 
+#. placeholder {0}: thread.title
+#: src/components/topics/TopicMenu.tsx
+msgid "从《{0}》开出来的对话跟着一起过去。"
+msgstr "Chats opened from “{0}” go along."
+
+#. placeholder {0}: topic.title
+#: src/components/topics/TopicMenu.tsx
+msgid "从《{0}》里拿出来"
+msgstr "Take it out of “{0}”"
+
+#. placeholder {0}: topic.title
+#: src/components/topics/TopicMenu.tsx
+msgid "从《{0}》里拿出来了"
+msgstr "Taken out of “{0}”"
+
 #. placeholder {0}: detail.came_from.title
 #: src/components/chat/Talk.tsx
 msgid "从「{0}」开出来的"
@@ -2003,6 +2058,10 @@ msgstr "You said: “{0}”"
 #: src/components/models/ClassifierPanel.tsx
 msgid "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
 msgstr "What you say, the names and labels of your devices, the names of your projects, and the titles and last question and answer of the 8 latest chats (the first 160 characters of each)"
+
+#: src/components/topics/TopicBar.tsx
+msgid "你还没有在这件事里说过话"
+msgstr "You have not said anything here yet"
 
 #. placeholder {0}: CHOICES[r.picked] ?? r.picked
 #: src/components/models/ClassifierPanel.tsx
@@ -2739,6 +2798,7 @@ msgid "再往前看"
 msgstr "Show earlier messages"
 
 #: src/components/home/MoveMenu.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "再找更早的"
 msgstr "Look further back"
 
@@ -3466,6 +3526,16 @@ msgstr "Only for this conversation, from your next message on. If you allow more
 msgid "只查"
 msgstr "Only reads"
 
+#. placeholder {0}: topic.title
+#. placeholder {1}: topic.n
+#: src/components/topics/TopicName.tsx
+msgid "只看《{0}》，一共 {1} 条对话"
+msgstr "Show only “{0}”, {1, plural, one {{1} chat} other {{1} chats}}"
+
+#: src/components/topics/TopicBar.tsx
+msgid "只看《{title}》"
+msgstr "Only “{title}”"
+
 #: src/pages/RepositoryScanDialog.tsx
 msgid "只看你和编程工具的对话在哪些目录里进行，不读内容。默认只列已授权目录里的仓库。"
 msgstr "Looks only at which folders your conversations with coding tools took place in, not at what was said. By default only repositories in granted folders are listed."
@@ -3478,6 +3548,10 @@ msgstr "only from {0} on"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "只看这一轮"
 msgstr "This turn only"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "只看这件事"
+msgstr "Show only this topic"
 
 #: src/components/chat/Composer.tsx
 msgid "只管接下来这一句。做的时候改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
@@ -3606,6 +3680,11 @@ msgstr "What is installed on each device, and what is paused after failures"
 msgid "各项目的约定"
 msgstr "Rules for each project"
 
+#. placeholder {0}: res.topic?.title ?? ""
+#: src/components/topics/TopicMenu.tsx
+msgid "合成一件了，叫《{0}》"
+msgstr "Now one topic, “{0}”"
+
 #: src/pages/ProjectRepositories.tsx
 msgid "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
 msgstr "Copies of the same remote are grouped as one repository. The main repository marks the project’s entry point; it does not turn on hosting or widen execution permissions. Unlinking keeps the local files."
@@ -3626,6 +3705,7 @@ msgstr "At most"
 msgid "同时最多做几件"
 msgstr "How many tasks at once"
 
+#: src/components/topics/TopicMenu.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "名字"
 msgstr "Name"
@@ -3810,6 +3890,14 @@ msgstr "Shares how it talks with {0}"
 #: src/pages/ChannelsPage.tsx
 msgid "和其他系统互发消息"
 msgstr "Exchange messages with other systems"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "和别的合成一件…"
+msgstr "Merge with another topic…"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "和哪件合成一件"
+msgstr "Merge with which topic"
 
 #: src/pages/ProfileEditor.tsx
 msgid "和现在的内容一样。"
@@ -4218,6 +4306,10 @@ msgstr "Once saved, I follow this on the web and in your Feishu direct messages.
 #: src/components/OwnerAsk.tsx
 msgid "它会接着做。还有话就等它再问你，或者到对话里说。"
 msgstr "It will go on from there. To add something, wait until it asks you again, or say it in the conversation."
+
+#: src/components/topics/TopicBar.tsx
+msgid "它做了什么，写在下面这几条对话里。"
+msgstr "What was done is in these chats."
 
 #: src/pages/ChatPage.tsx
 msgid "它在等你批准，改了主意就直接说…"
@@ -5300,9 +5392,22 @@ msgstr "Force a new session"
 msgid "归到"
 msgstr "In"
 
+#. placeholder {0}: res.topic?.title ?? ""
+#: src/components/topics/TopicMenu.tsx
+msgid "归到《{0}》了"
+msgstr "Moved to “{0}”"
+
 #: src/components/chat/Composer.tsx
 msgid "归到哪件"
 msgstr "Where it goes"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "归到哪件事"
+msgstr "Which topic is it about"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "归到哪件事…"
+msgstr "Move to a topic…"
 
 #: src/components/chat/ThreadRow.tsx
 #: src/components/shell/pages.ts
@@ -6104,6 +6209,7 @@ msgid "按执行器堆叠展示（{rangeLabel}）：总输入与输出 Token，�
 msgstr "{rangeLabel} · input and output tokens by executor; input includes cache reads"
 
 #: src/components/home/MoveMenu.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "按标题或说过的话找"
 msgstr "Search titles and what was said"
 
@@ -6460,6 +6566,18 @@ msgstr "Search the knowledge base"
 msgid "搜索飞书消息"
 msgstr "Search Feishu messages"
 
+#: src/components/topics/useRegroup.ts
+msgid "撤回"
+msgstr "Undo"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "撤回上一次"
+msgstr "Undo the last change"
+
+#: src/components/topics/useRegroup.ts
+msgid "撤回了，和原来一样"
+msgstr "Undone, back as it was"
+
 #: src/pages/ConnectorCard.tsx
 msgid "撤权并清除知识"
 msgstr "Revoke and clear knowledge"
@@ -6623,6 +6741,7 @@ msgid "改动还没保存"
 msgstr "Changes are not saved"
 
 #: src/components/chat/ThreadRow.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "改名"
 msgstr "Rename"
 
@@ -7027,6 +7146,7 @@ msgstr "No CLI executor detected yet. After installing Codex / Claude / agy on t
 #: src/components/chat/TalkTop.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/Phone.tsx
+#: src/components/shell/Tree.tsx
 msgid "更多"
 msgstr "More"
 
@@ -8259,6 +8379,10 @@ msgstr "Not discarded: {0}"
 msgid "没有写明原因"
 msgstr "no reason was given"
 
+#: src/components/topics/TopicMenu.tsx
+msgid "没有别的对话了"
+msgstr "No other chats"
+
 #: src/pages/MissionsPage.tsx
 msgid "没有匹配的事项。"
 msgstr "No matching missions."
@@ -8273,6 +8397,7 @@ msgstr "No matching subdirectories"
 
 #: src/components/chat/ThreadListRail.tsx
 #: src/components/home/MoveMenu.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "没有匹配的对话"
 msgstr "No matching chats"
 
@@ -8596,7 +8721,7 @@ msgstr "Clear the repository list and stop scheduled updates? Existing projects 
 
 #: src/components/chat/Composer.tsx
 #: src/components/chat/ThreadListRail.tsx
-#: src/components/home/MoveMenu.tsx
+#: src/components/look/Menu.tsx
 msgid "清除搜索"
 msgstr "Clear search"
 
@@ -8940,6 +9065,10 @@ msgstr "{0} of {1} sentences read"
 #: src/components/home/AnswerRow.tsx
 msgid "看全文"
 msgstr "Read all"
+
+#: src/components/topics/TopicBar.tsx
+msgid "看全部"
+msgstr "Show all"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "看全部进度"
@@ -9571,6 +9700,14 @@ msgstr "Result unconfirmed"
 msgid "给主助理的协作规则。适用于本机直连和已登录的正式站。群聊与未验证来源不继承。"
 msgstr "Working rules for the main assistant. They apply to a direct connection on this machine and to the signed-in production site. Group chats and unverified sources do not inherit them."
 
+#: src/components/topics/TopicMenu.tsx
+msgid "给这件事改名"
+msgstr "Rename this topic"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "给这件事改名…"
+msgstr "Rename this topic…"
+
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "统一权限 × 推理强度翻译矩阵"
 msgstr "Permission × effort translation matrix"
@@ -10158,6 +10295,7 @@ msgstr "Tell what was done"
 
 #: src/components/chat/ThreadListRail.tsx
 #: src/components/home/MoveMenu.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "说过的话现在搜不了，只按标题找了"
 msgstr "Can't search what was said right now. These match by title only"
 
@@ -10918,6 +11056,10 @@ msgstr "Allow everything in this conversation"
 #: src/components/chat/Composer.tsx
 msgid "这条对话已经在副本里改，放回去或丢掉以后才回到这个目录"
 msgstr "This conversation works in a copy. It returns to this directory once that is put back or discarded"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "这条对话归到哪件事"
+msgstr "Which topic this chat is about"
 
 #: src/components/chat/Composer.tsx
 msgid "这条对话改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
