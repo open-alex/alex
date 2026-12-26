@@ -179,6 +179,7 @@ func (h *Hub) BuildThreadExtras(ctx context.Context, sess domain.Session) Thread
 func toolRunsShown(list []domain.ToolRun) []ToolRunSummary {
 	runs := make([]ToolRunSummary, 0, len(list))
 	for _, r := range list {
+		r = bareStep(r)
 		lbl := protocol.HumanizeTool(r.Tool)
 		s := ToolRunSummary{
 			SessionID:      string(r.SessionID),
