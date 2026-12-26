@@ -16,7 +16,7 @@ func (s *site) rewords(turn *aTurn, mid domain.MissionID, goal string) (note str
 	if refused != "" {
 		s.t.Fatal(refused)
 	}
-	if _, rev := latestGoal(s.t, s.h, mid); rev.Goal != goal {
+	if _, rev := latestGoal(s.t, s.h, mid); rev.Goal != strings.TrimSpace(goal) {
 		s.t.Fatalf("%+v", rev)
 	}
 	note, _ = out["note"].(string)
@@ -153,7 +153,7 @@ func TestWhatWaitsIsRewordedAndStillComes(t *testing.T) {
 		if _, err := s.h.store.ChangeControl(t.Context(), mid, store.ControlChange{State: c, FinishWait: c.WaitID, Enqueue: &next, Now: s.h.now()}); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := s.h.store.RewordMission(t.Context(), mid, now, alexAuthor, "他补了一句"); err != nil {
+		if _, _, err := s.h.store.RewordMission(t.Context(), mid, now, alexAuthor, "他补了一句", false); err != nil {
 			t.Fatal(err)
 		}
 		if items, err := s.h.store.ListMissionMailbox(t.Context(), mid); err != nil || items[len(items)-1].ControlRevision != 2 { // or it is not known to only read any more
@@ -202,4 +202,88 @@ func TestAnotherGoalCallsOffWhatWaits(t *testing.T) {
 	if turn = s.running(); turn != nil {
 		t.Errorf("it begins all the same: %s", turn.cmd.UserPrompt)
 	}
+}
+
+// What he changes on the page meanwhile, the turn knows nothing of, whatever the model
+// writes down before or after that.
+func TestAGoalChangedElsewhereMeanwhileIsNotWhatTheTurnMade(t *testing.T) {
+	for _, first := range []string{"页面先改", "模型先改"} {
+		t.Run(first, func(t *testing.T) {
+			s := newSite(t)
+			_, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+			if first == "页面先改" {
+				s.revises(mid, "登录页下线")
+				s.rewords(turn, mid, "登录页上线，只做网页")
+			} else {
+				s.rewords(turn, mid, "登录页上线，只做网页")
+				s.revises(mid, "登录页下线")
+			}
+			s.edit("login.go", "2")
+			s.checks("passed")
+			s.ends(turn, "done")
+			s.wants(mid, "等你", "review", "执行期间目标或托管范围变了，login.go 改了还没有检查和提交。")
+			if len(s.took) > 0 {
+				t.Errorf("committed %v", s.took)
+			}
+		})
+	}
+}
+
+// What he puts off in the same breath is what he wants now, whichever the model writes down
+// first. And a reminder has nothing to do with what the goal says.
+func TestWhatIsPutOffInTheSameBreathStillComes(t *testing.T) {
+	t.Run("目标里另有一步", func(t *testing.T) {
+		s := newSite(t)
+		first, _ := s.asksFor("按钮改大一点")
+		tid, turn := s.takesOn("登录页你盯到上线")
+		asks(t, s.h, turn.cmd, map[string]any{"action": "goal", "goal": "登录页上线"})
+		s.ends(turn, "done")
+		turn = s.turn(tid, "只做网页版。按钮改完就部署到演练站")
+		asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "conversation", "thread_id": first, "then": "把网页版部署到演练站"})
+		if note := s.rewords(turn, s.about(tid), "登录页上线，只做网页版"); !strings.Contains(note, "还在等") || !strings.Contains(note, "把网页版部署到演练站") {
+			t.Errorf("the model hears %q", note)
+		}
+		s.ends(turn, "done")
+		s.checks("passed")
+		s.settle()
+		if turn = s.running(); turn == nil || !strings.Contains(turn.cmd.UserPrompt, "把网页版部署到演练站") {
+			t.Fatalf("%+v", turn)
+		}
+	})
+	t.Run("换了时间也换了说法", func(t *testing.T) {
+		s := newSite(t)
+		tid := another(t, s.h, "十分钟后把 README 改成中文", nil).ThreadID
+		s.settle()
+		turn := s.running()
+		asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "time", "seconds": 600, "then": "把 README 改成中文"})
+		s.ends(turn, "done")
+		turn = s.turn(tid, "改成英文，二十分钟后")
+		asks(t, s.h, turn.cmd, map[string]any{"action": "cancel_wait"})
+		asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "time", "seconds": 1200, "then": "把 README 改成英文"})
+		s.rewords(turn, s.about(tid), "把 README 改成英文 ")
+		s.ends(turn, "done")
+		s.later(21 * time.Minute)
+		s.settle()
+		if turn = s.running(); turn == nil || !strings.Contains(turn.cmd.UserPrompt, "把 README 改成英文") {
+			t.Fatalf("%+v", turn)
+		}
+	})
+	t.Run("提醒他喝水", func(t *testing.T) {
+		s := newSite(t)
+		tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+		s.ends(turn, "done")
+		turn = s.turn(tid, "十分钟后提醒我喝水")
+		asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "time", "seconds": 600, "then": "喝水", "answer_only": true})
+		s.ends(turn, "done")
+		turn = s.turn(tid, "登录页只做网页版")
+		if note := s.rewords(turn, mid, "登录页上线，只做网页版"); !strings.Contains(note, "喝水") || !strings.Contains(note, "不动手") {
+			t.Errorf("the model hears %q", note)
+		}
+		s.ends(turn, "done")
+		s.later(11 * time.Minute)
+		s.settle()
+		if turn = s.running(); turn == nil || !strings.Contains(turn.cmd.UserPrompt, "喝水") {
+			t.Fatalf("%+v", turn)
+		}
+	})
 }

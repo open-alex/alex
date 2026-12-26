@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -44,11 +45,21 @@ func reword(ctx context.Context, g *MCPGateway, sess domain.Session, th domain.T
 		by = alexAuthor
 	}
 	before := stillToCome(ctx, g.hub, mid)
-	if m, rev, err = g.store.RewordMission(ctx, mid, goal, by, reason); err != nil {
+	// What this very turn has put off is what he wants now, and to tell him something does no harm.
+	stays := before.AnswerOnly
+	if before.id != "" && !stays && c.turn.Command != "" {
+		if stays, err = g.store.WaitSetIn(ctx, before.id, c.turn.Command); err != nil {
+			return m, rev, "", err
+		}
+	}
+	if m, rev, err = g.store.RewordMission(ctx, mid, strings.TrimSpace(goal), by, reason, stays); err != nil {
 		return m, rev, "", err
 	}
 	if after := stillToCome(ctx, g.hub, mid); after.id != "" {
-		note = "还在等：" + after.name + "。到时做「" + inFull(after.Instruction) + "」。他不要做了，就用 " + ownerRequestTool + " 的 cancel_wait 取消。"
+		note = "还在等：" + after.name + "。到时做「" + inFull(after.Instruction) + "」。他不要了，就用 " + ownerRequestTool + " 的 cancel_wait 取消。"
+		if after.AnswerOnly {
+			note += "到时只告诉他或查看，不动手；他要你到时动手做，就取消后用 wait 重新登记。"
+		}
 	} else if before.id != "" {
 		note = "原来在等：" + before.name + "，到时做「" + inFull(before.Instruction) + "」。目标改了，这个等待已经取消。他还要的话，用 " + ownerRequestTool + " 的 wait 按新的说法重新登记；不要了，就跟他说一声已经取消。"
 	}
