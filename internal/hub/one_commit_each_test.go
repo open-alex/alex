@@ -176,7 +176,7 @@ func TestATurnWaitsUntilTheFilesAreNoted(t *testing.T) {
 			s.ends(turn, "done")
 			s.settle()
 			if tc.want == "" {
-				s.wants(mid, "等你", "review", "这件事改完以后，login.go（「把登录按钮改大」留下的） 又被改过")
+				s.wants(mid, "等你", "review", "这件事改完以后，login.go（「把登录按钮改大」留下的）又被改过")
 				if len(s.took) > 0 {
 					t.Fatalf("committed %v", s.took)
 				}
@@ -282,7 +282,7 @@ func TestAChangeComesAfterTheOneBeforeIt(t *testing.T) {
 		s.ends(turn, "done")
 		s.settle()
 		s.wants(first, "正在做", "checking", "正在独立检查")
-		s.wants(second, "正在做", "checking", "login.go（「登录页上线」留下的） 里前面的改动还在检查和提交，那边提交完就接着检查这一处。")
+		s.wants(second, "正在做", "checking", "login.go（「登录页上线」留下的）里前面的改动还在检查和提交，那边提交完就接着检查这一处。")
 		if told := toldIn(t, s.h, btid); len(told) > 0 {
 			t.Fatalf("he was told %q", told)
 		}

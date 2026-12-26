@@ -60,8 +60,8 @@ func copiesOf(ctx context.Context, h *Hub, tid domain.ThreadID) []copyView {
 
 // putBack brings what a conversation did in its copy to the owner's directory.
 // The files are the device's; only one that is not there leaves it to the Hub,
-// if they are on the same disk.
-func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUndoRequest) (res node.WorktreeMergeResult, said domain.MessageID, err error) {
+// if they are on the same disk. Then they wait for him, unless he wants them committed.
+func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUndoRequest, commit domain.MessageID) (res node.WorktreeMergeResult, said domain.MessageID, err error) {
 	ctx = context.WithoutCancel(ctx) // the device goes on, even if nobody waits for the answer
 	err = askChanges(ctx, h, sess, protocol.MethodPutBack, q, &res)
 	rec, here := h.within(ctx, sess, err)
@@ -78,7 +78,7 @@ func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUn
 		said = sayFiles(ctx, h, sess, cameBack(res))
 	}
 	if len(res.Files) > 0 && !here {
-		noteBack(ctx, h, sess)
+		noteBack(ctx, h, sess, commit)
 	}
 	if err == nil && !res.Cleaned {
 		noteCopies(ctx, h, sess.ThreadID, "", false)

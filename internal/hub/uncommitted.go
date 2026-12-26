@@ -58,13 +58,13 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		return err
 	}
 	stale := stamp == "" || stamp != h.projectScope(ctx, project, goal.ID)
-	return noteReport(ctx, h, th, sess, goal, project, r, command, outcome, "", stale)
+	return noteReport(ctx, h, th, sess, goal, project, r, command, outcome, "", "", stale)
 }
 
 // noteBack puts on record what the owner has just had put back out of a copy. It lies
 // in his checkout now as if a turn had made it there, but he may want to look at it
 // first, or take it back.
-func noteBack(ctx context.Context, h *Hub, sess domain.Session) {
+func noteBack(ctx context.Context, h *Hub, sess domain.Session, commit domain.MessageID) {
 	th, goal, project, ok := hostedFor(ctx, h, sess, append([]string{sess.CWD}, sess.ScopeRoots...))
 	if !ok {
 		return
@@ -76,7 +76,7 @@ func noteBack(ctx context.Context, h *Hub, sess domain.Session) {
 		if !heard {
 			return noteUnseen(ctx, h, th, sess, goal, nil)
 		}
-		return noteReport(ctx, h, th, sess, goal, project, r, command, "put back", "", false)
+		return noteReport(ctx, h, th, sess, goal, project, r, command, "put back", "", commit, false)
 	})
 }
 
@@ -108,7 +108,7 @@ func noteUndone(ctx context.Context, h *Hub, sess domain.Session, undone protoco
 	r.Files.Made = within(files, r.Files.Left)
 	command := domain.NewID("cmd")
 	_ = insist(func() error {
-		return noteReport(ctx, h, th, sess, goal, project, r, command, "undone", title, false)
+		return noteReport(ctx, h, th, sess, goal, project, r, command, "undone", title, "", false)
 	})
 }
 
@@ -176,8 +176,8 @@ func whatLies(ctx context.Context, h *Hub, th domain.Thread, node domain.NodeID,
 }
 
 // noteReport does it once a device has said what was changed. The title is for the
-// commit, if it is known.
-func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, goal domain.Mission, project store.HostedProject, r protocol.ProjectReport, command, outcome, title string, stale bool) error {
+// commit, if it is known, and commit is the sentence in which he has ordered that.
+func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, goal domain.Mission, project store.HostedProject, r protocol.ProjectReport, command, outcome, title string, commit domain.MessageID, stale bool) error {
 	mid := goal.ID
 	c, err := h.store.Control(ctx, mid)
 	if err != nil {
@@ -246,6 +246,11 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 			c.Harness = running
 		case unsure:
 			doubt(u)
+		case commit != "": // but he may have changed his mind since
+			if last, err := h.store.LastSaid(ctx, u.Threads); err == nil {
+				last[th.ID] = commit
+				u.LetGo(last)
+			}
 		case outcome == "put back":
 			holdBack(u, store.HoldBack)
 		case outcome == "undone":
@@ -414,7 +419,7 @@ func (h *Hub) checkNext(ctx context.Context, mid domain.MissionID, c *store.Miss
 	switch {
 	case !u.GoesOn() && u.Hold != store.HoldAsk:
 	case u.ComesAfter(beside(ctx, h, mid, u.Node, u.Change.Repository)):
-		u.Hold, u.Why, c.Job, c.Evidence = store.HoldAfter, say.T("%s 里前面的改动还在检查和提交，那边提交完就接着检查这一处。", namesWithOwner(ctx, h, mid, u, u.Ask)), nil, nil
+		u.Hold, u.Why, c.Job, c.Evidence = store.HoldAfter, closeUp(say.T("%s 里前面的改动还在检查和提交，那边提交完就接着检查这一处。", namesWithOwner(ctx, h, mid, u, u.Ask))), nil, nil
 	case u.Mixed():
 		if u.Hold != store.HoldAsk || u.Why == "" {
 			u.Hold, u.Why = store.HoldAsk, askWhy(ctx, h, mid, u)
@@ -485,12 +490,14 @@ func askWhy(ctx context.Context, h *Hub, mid domain.MissionID, u *store.Uncommit
 		{"", say.Later("没有记清 %s 是谁改的。")},
 	} {
 		if files := by[one.Doubt]; len(files) > 0 {
-			// A full-width bracket already leaves room behind it.
-			why = then(why, strings.ReplaceAll(say.T(one.zh, namesWithOwner(ctx, h, mid, u, files)), "） ", "）"))
+			why = then(why, closeUp(say.T(one.zh, namesWithOwner(ctx, h, mid, u, files))))
 		}
 	}
 	return why
 }
+
+// closeUp closes up a sentence behind a full-width bracket, which leaves room by itself.
+func closeUp(text string) string { return strings.ReplaceAll(text, "） ", "）") }
 
 // namesWithOwner adds the other goal that left the files there, if that is on record.
 func namesWithOwner(ctx context.Context, h *Hub, mid domain.MissionID, u *store.Uncommitted, files []string) string {
@@ -606,6 +613,8 @@ func jobKey(job string) string { return "project_job:" + job }
 
 // settleGone ends the record of a change that is not in the checkout any more,
 // or not only there. A small thing is over then. A goal is where it was before.
+// One commit may settle several, and the timeline has that commit already, or he
+// did it himself. So only their own conversations say so.
 func settleGone(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl, was *store.Uncommitted, gone store.Fate) error {
 	m, revs, err := h.store.GetMission(ctx, mid)
 	if err != nil {
@@ -615,7 +624,7 @@ func settleGone(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missi
 	if gone.How == "restored" {
 		status = domain.MissionArchived
 	}
-	op := store.ControlChange{Now: h.now()}
+	op := store.ControlChange{Now: h.now(), Aside: true}
 	if was != nil && !was.Open() { // they were checked, and no commit was wanted
 		c.Uncommitted = nil
 		c.Rest(op.Now, op.Now.Add(stallInterval))
