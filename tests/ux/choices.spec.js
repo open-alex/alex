@@ -132,16 +132,24 @@ test.describe("本机入口", () => {
     const it = way(card(page), "先发一版");
     await expect(it).not.toHaveAttribute("aria-disabled");
     await settled(page);
-    // 卡片一挪动，马上在原来的位置按下去：那里现在是别的按钮，或者什么都不是。
+    // 卡片一挪动，就在那一帧里在原来的位置按下去：那里现在是别的按钮，或者什么都不是。再按一下别的做法。
     const at = await it.boundingBox();
-    await page.mouse.move(at.x + 60, at.y + at.height / 2);
     await post(request, "chat/send", { prompt: "顺便看看天气 [FAKE:SAY:晴，二十度]", harness: "fake" });
-    await page.waitForFunction((y) => Math.abs(document.querySelectorAll("section[data-choice] button.hm-way")[1].getBoundingClientRect().top - y) > 20, at.y, { polling: "raf" });
-    await page.mouse.down();
-    await page.mouse.up();
-    await way(card(page), "不发了").dispatchEvent("click");
-    await expect(card(page).locator("[data-early]")).toHaveText("清单刚变过，这一下没算，请再按一次");
+    await page.waitForFunction(({ x, y, middle }) => {
+      const ways = document.querySelectorAll("section[data-choice] button.hm-way");
+      if (Math.abs(ways[1].getBoundingClientRect().top - y) <= 20) return false;
+      document.elementFromPoint(x + 60, middle)?.closest("button")?.click();
+      ways[2].click();
+      return true;
+    }, { x: at.x, y: at.y, middle: at.y + at.height / 2 }, { polling: "raf" });
+    const early = card(page).locator("[data-early]");
+    await expect(early).toHaveText("清单刚变过，这一下没算，请再按一次");
     expect((await waiting(request)).filter((o) => o.choice).map((o) => o.thread_id), "还没选").toEqual([thread_id]);
+    await expect(it).not.toHaveAttribute("aria-disabled");
+    // 提示自己不能把卡再推一下，不然读完提示正要按，又不算了。
+    const tall = () => card(page).evaluate((el) => el.getBoundingClientRect().height), told = await tall();
+    await expect(early).toHaveCount(0);
+    expect(await tall(), "提示不占地方").toBe(told);
     await expect(it).not.toHaveAttribute("aria-disabled");
     await it.click();
     await expect(over(page)).toContainText("选了「先发一版」");
@@ -152,8 +160,10 @@ test.describe("本机入口", () => {
     await post(request, `missions/${mission.ID}/instruct`, { request_id: "r1", instruction: asksHim("推进导出") });
     await expect.poll(async () => (await waiting(request)).some((it) => it.choice)).toBe(true);
     await page.goto("/missions/" + mission.ID);
+    const there = page.getByRole("link", { name: "有一项需要你决定" });
+    await expect(there).toBeVisible();
     await expect(page.getByRole("button", { name: "等条件再开始" })).toHaveCount(0);
-    await page.getByRole("link", { name: "有一项需要你决定" }).click();
+    await there.click();
     await expect(page.locator("[data-progress-card][data-choice]")).toContainText(QUESTION);
   });
 
@@ -193,7 +203,7 @@ test.describe("本机入口", () => {
 });
 
 test.describe("手机上写得长一点", () => {
-  test.use({ viewport: { width: 390, height: 900 }, hasTouch: true, isMobile: true });
+  test.use({ entry: "domain", viewport: { width: 390, height: 900 }, hasTouch: true, isMobile: true });
 
   test("进度页按钮上的名字写得全，收起后的那一行不伸出屏幕", async ({ page, request }) => {
     const question = "依赖升级会动到登录和支付两个地方，要今天一起升，还是先升登录，支付等到下周？";

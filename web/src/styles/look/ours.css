@@ -123,12 +123,16 @@
   /* Ways to go on, one below the other, each with what comes of it. */
   .look .hm-acts.hm-ways { flex-direction: column; align-items: stretch; gap: 6px; }
   .look .hm-ways > .btn { flex: none; align-self: flex-start; }
+  .look .hm-ways-end { display: flex; align-items: center; gap: 12px; height: 32px; }
+  .look .hm-ways-end > .btn { flex: none; min-width: 60px; height: 100%; }
+  .look .hm-ways-end > .btn[aria-disabled=true]:not([aria-busy=true]) { opacity: .45; cursor: default; }
+  .look .hm-ways-end > .hm-early { min-width: 0; line-height: 1.3; }
+  @media (pointer: coarse), (max-width: 767px) { .look .hm-ways-end { height: 40px; } }
   .look .hm-ways > .btn.hm-way { display: grid; align-self: stretch; justify-content: start; justify-items: start; gap: 1px; height: auto; min-height: 40px; padding: 6px 12px; border-radius: var(--radius-nav, 10px); text-align: left; white-space: normal; overflow-wrap: anywhere; }
   .look .hm-way > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .look .hm-way b { font-weight: 500; }
   .look .hm-way small { font-size: var(--text-caption); font-weight: 400; line-height: 1.45; color: var(--secondary); }
   .look .hm-way .hm-tag { flex: none; padding: 0 5px; border-radius: var(--radius-pill); font-size: var(--text-micro); color: var(--link); background: color-mix(in oklab, var(--link) 12%, transparent); }
-  .look .hm-way[aria-disabled=true]:not([aria-busy=true]) { opacity: .45; cursor: default; }
   .look .hm-ask-at { width: 100%; }
   .look .hm-ask .hm-ways { margin-top: 8px; }
   .look .hm-way-q { font-weight: 500; }

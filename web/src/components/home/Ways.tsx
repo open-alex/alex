@@ -50,9 +50,12 @@ function Asking({ c, busy, which, wrong, press }: { c: OwnerChoice; busy: boolea
         <div className="md hm-c hm-way-q"><MarkdownMessage content={c.question} /></div>
         <div data-choices className="hm-acts hm-ways">
           {c.options.map((o, i) => <Way key={o.name} label={o.name} result={o.result} recommended={o.recommended} busy={busy && which === i} off={off} run={() => press(i)} />)}
-          <button type="button" className="btn sm ghost" aria-disabled={off || undefined} onClick={() => !off && press(-1)}>{busy && which === -1 && <Spin />}{t`先放着`}</button>
+          {/* 提示写在「先放着」旁边，不占地方：卡要是跟着变高，又算挪了一次。 */}
+          <div className="hm-ways-end">
+            <button type="button" className="btn sm ghost" aria-disabled={off || undefined} onClick={() => !off && press(-1)}>{busy && which === -1 && <Spin />}{t`先放着`}</button>
+            {early === c.id && !busy && <span role="status" data-early className="hm-early">{t`清单刚变过，这一下没算，请再按一次`}</span>}
+          </div>
         </div>
-        {early === c.id && !busy && <span role="status" data-early className="hm-early">{t`清单刚变过，这一下没算，请再按一次`}</span>}
         {wrong && !busy && <p role="alert" className="hm-note hm-bad">{wrong}</p>}
       </section>
     </div>
