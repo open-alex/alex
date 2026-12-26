@@ -7,6 +7,8 @@ import (
 
 	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/open-alex/alex/internal/domain"
 )
 
 // bareCommand is what was run without the shell that an executor starts for every
@@ -37,4 +39,11 @@ func bareCommand(raw string) string {
 		return strings.TrimSpace(text)
 	}
 	return raw
+}
+
+func bareStep(run domain.ToolRun) domain.ToolRun {
+	if run.Kind == "command" {
+		run.Target, run.InputPreview = bareCommand(run.Target), bareCommand(run.InputPreview)
+	}
+	return run
 }

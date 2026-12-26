@@ -1,9 +1,12 @@
 package hub
 
 import (
+	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 func TestAStepSaysWhatWasRun(t *testing.T) {
@@ -28,10 +31,38 @@ func TestAStepSaysWhatWasRun(t *testing.T) {
 	}
 }
 
+// An open page hears of a step while it goes on, and reads it when it is over.
 func TestThePageGetsTheBareCommand(t *testing.T) {
-	const wrapped = `/bin/zsh -lc 'go test ./...'`
+	const wrapped, bare = `/bin/zsh -lc 'go test ./...'`, "go test ./..."
+	h, cmds := ownerSite(t)
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "跑一遍测试"}, viaLocal)
+	cmd := nextDispatch(t, cmds)
+	news, stop := h.bus.Subscribe()
+	defer stop()
+	for _, kind := range []string{protocol.EventToolStarted, protocol.EventToolCompleted} {
+		raw, err := json.Marshal(map[string]string{"id": "trn_1", "kind": "command", "tool": "shell", "target": wrapped, "input_preview": wrapped, "command_id": cmd.CommandID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.handleNodeEvent(t.Context(), protocol.NodeEventParams{SessionID: cmd.SessionID, EventType: kind, Payload: raw})
+		heard := false
+		for !heard {
+			select {
+			case ev := <-news:
+				if ev.Type != kind {
+					continue
+				}
+				heard = true
+				if run := ev.Payload.(map[string]any)["tool_run"].(domain.ToolRun); run.InputPreview != bare || run.Target != bare {
+					t.Errorf("%s: %+v", kind, run)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatalf("%s was not heard", kind)
+			}
+		}
+	}
 	shown := toolRunsShown([]domain.ToolRun{{Kind: "command", Tool: "shell", Target: wrapped, InputPreview: wrapped}, {Kind: "mcp", Tool: "note", Target: "x", InputPreview: wrapped}})
-	if shown[0].InputPreview != "go test ./..." || shown[0].Target != "go test ./..." || shown[1].InputPreview != wrapped {
+	if shown[0].InputPreview != bare || shown[0].Target != bare || shown[1].InputPreview != wrapped {
 		t.Fatalf("%+v", shown)
 	}
 }
