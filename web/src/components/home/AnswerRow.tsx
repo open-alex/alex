@@ -10,6 +10,7 @@ import { Failed } from "@/components/home/Failed";
 import { Changed, lasted, Ran } from "@/components/home/Ran";
 import { Asked, Reply, Trig, useStepsOpen } from "@/components/home/Reply";
 import { Steps } from "@/components/home/Steps";
+import { Ways } from "@/components/home/Ways";
 import { Words } from "@/components/home/Words";
 import { Fold, Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
@@ -78,6 +79,7 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
         <>
           <Files files={row.attachments} />
           {failed && <Failure row={row} onGoOn={onGoOn} />}
+          {row.choice && <Ways of={row.choice} />}
           {(more || !!row.steps || row.half || !!row.files?.length) && (
             <div className="hm-foot">
               {more && (

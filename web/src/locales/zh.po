@@ -833,6 +833,10 @@ msgstr "「{name}」的更多操作"
 msgid "「{there}」刚才已经交到了，没有再说一遍。"
 msgstr "「{there}」刚才已经交到了，没有再说一遍。"
 
+#: src/components/OwnerList.tsx
+msgid "「{title}」先放着了"
+msgstr "「{title}」先放着了"
+
 #: src/components/topics/TopicBar.tsx
 msgid "「{title}」的更多操作"
 msgstr "「{title}」的更多操作"
@@ -2503,6 +2507,7 @@ msgid "先审查脚本再运行 / 代理与证书说明"
 msgstr "先审查脚本再运行 / 代理与证书说明"
 
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/Ways.tsx
 #: src/components/OwnerList.tsx
 msgid "先放着"
 msgstr "先放着"
@@ -6448,6 +6453,8 @@ msgstr "推理强度 (Effort)"
 msgid "推理强度 (ReasoningEffort)"
 msgstr "推理强度 (ReasoningEffort)"
 
+#: src/components/home/Need.tsx
+#: src/components/OwnerList.tsx
 #: src/pages/ChannelsPage.tsx
 msgid "推荐"
 msgstr "推荐"
@@ -8797,6 +8804,10 @@ msgid "点击右上角「配对设备」生成 token 与接入命令。"
 msgstr "点击右上角「配对设备」生成 token 与接入命令。"
 
 #: src/components/OwnerList.tsx
+msgid "照「{name}」接着做「{title}」"
+msgstr "照「{name}」接着做「{title}」"
+
+#: src/components/OwnerList.tsx
 msgid "照这个发"
 msgstr "照这个发"
 
@@ -9475,6 +9486,16 @@ msgstr "等你确认"
 msgid "等你确认能不能对外"
 msgstr "等你确认能不能对外"
 
+#: src/components/home/Side.tsx
+#: src/components/OwnerList.tsx
+msgid "等你选"
+msgstr "等你选"
+
+#. placeholder {0}: c.question
+#: src/components/home/Ways.tsx
+msgid "等你选：{0}"
+msgstr "等你选：{0}"
+
 #: src/components/Unheard.tsx
 msgid "等前一句有了着落就发"
 msgstr "等前一句有了着落就发"
@@ -10109,6 +10130,10 @@ msgstr "解除关联"
 msgid "让 Agent 归纳"
 msgstr "让 Agent 归纳"
 
+#: src/components/OwnerList.tsx
+msgid "记下了，那边能接的时候自动送过去"
+msgstr "记下了，那边能接的时候自动送过去"
+
 #: src/components/telemetry/Breakdown.tsx
 msgid "记录"
 msgstr "记录"
@@ -10310,6 +10335,10 @@ msgstr "说说做过哪些事"
 #: src/components/topics/TopicMenu.tsx
 msgid "说过的话现在搜不了，只按标题找了"
 msgstr "说过的话现在搜不了，只按标题找了"
+
+#: src/components/chat/chatUtils.ts
+msgid "请你选一个做法"
+msgstr "请你选一个做法"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "请使用逗号分隔的 key=value 格式，键名不能重复"
@@ -11268,6 +11297,15 @@ msgstr "选一件"
 #: src/pages/ProjectRepositories.tsx
 msgid "选中建议仓库"
 msgstr "选中建议仓库"
+
+#. placeholder {0}: o.name
+#: src/components/OwnerList.tsx
+msgid "选了「{0}」"
+msgstr "选了「{0}」"
+
+#: src/components/OwnerList.tsx
+msgid "选了「{name}」"
+msgstr "选了「{name}」"
 
 #: src/pages/ProfilePicks.tsx
 msgid "选好了"

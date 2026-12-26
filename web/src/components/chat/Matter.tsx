@@ -16,7 +16,7 @@ import { useWorkStatus, waitForMission } from "@/lib/workStatus";
 export function Matter({ id, thread }: { id?: string; thread: string }) {
   const { data, dataUpdatedAt: now } = useWorkStatus(!!id);
   const owner = useOwnerRows(
-    data?.owner.filter((item) => item.mission_id === id && !!item.generation && !item.approval_id && (!item.thread_id || item.thread_id === thread)).slice(0, 1) ?? [],
+    data?.owner.filter((item) => item.mission_id === id && !!item.generation && !item.approval_id && !item.choice && (!item.thread_id || item.thread_id === thread)).slice(0, 1) ?? [],
     now,
   );
   const active = data && [...data.doing, ...data.waiting].find((item) => item.mission_id === id);

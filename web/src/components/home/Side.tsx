@@ -2,8 +2,9 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import { api, type ProgressItem, type ProgressSnapshot } from "@/api/client";
+import { api, type OwnerChoice, type ProgressItem, type ProgressSnapshot } from "@/api/client";
 import { approvalDeadline } from "@/components/approvals/ApprovalContent";
+import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { Clock } from "@/components/home/Clock";
 import { Acts, Asked } from "@/components/home/Need";
@@ -11,7 +12,7 @@ import { Spin } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { Sheet } from "@/components/look/Menu";
 import { OwnerNotice } from "@/components/OwnerNotice";
-import { approvalActs, askedWhat, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, useToApprove, useUnheardWord, waited, type OwnerAct, type RowProps } from "@/components/OwnerList";
+import { approvalActs, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, useToApprove, useUnheardWord, waited, type OwnerAct, type RowProps } from "@/components/OwnerList";
 import { WaitContext } from "@/components/WaitContext";
 import { ownerKey, useKeptRows, useOwnerRows, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
 import { brokeOff, forOwner, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
@@ -78,6 +79,7 @@ export function Side({ work }: { work: Work }) {
         <Rows rows={owner}>
           {(own) => own.row.item.approval_id ? <ApprovalRow key={own.row.key} own={own} now={now} info={info(own.row.item)} unread={unread} nodeName={nodeName} />
             : own.row.item.group_ask ? <GroupAskRow key={own.row.key} own={own} now={now} onWrite={() => owner.ask(own.row.item, "reply")} />
+            : own.row.item.choice ? <ChoiceRow key={own.row.key} own={own} now={now} choice={own.row.item.choice} />
             : <WorkRow key={own.row.key} own={own} now={now} data={data} ask={owner.ask} onGoOn={goesOn(own.row.item) ? goOn : undefined} />}
         </Rows>
         {!waits.length && !owner.rows.length && <p className="companion-quiet-note">{t`没有要你定的`}</p>}
@@ -156,6 +158,18 @@ function GroupAskRow({ own, now, onWrite }: { own: RowProps<ProgressItem>; now: 
       )}
       {ask.why && <p className="hm-sub">{ask.why}</p>}
       {ask.draft && <blockquote data-draft aria-label={t`草稿`} tabIndex={0} className="hm-draft">{marked(ask.draft, found.map((f) => f.text))}</blockquote>}
+    </Row>
+  );
+}
+
+/** 拿不准的，要他选一个做法。 */
+function ChoiceRow({ own, now, choice: c }: { own: RowProps<ProgressItem>; now: number; choice: OwnerChoice }) {
+  const { item } = own.row;
+  return (
+    <Row own={own} icon="branch" tone="attention" title={item.title} to={pathOf(item)} data-choice={c.id} acts={choiceActs(c, item.title, own)}
+      sub={<>{t`等你选`} · <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span></>}>
+      <div className="md hm-c hm-way-q"><MarkdownMessage content={c.question} /></div>
+      {item.notice && <span className="hm-sub"><OwnerNotice notice={item.notice} /></span>}
     </Row>
   );
 }

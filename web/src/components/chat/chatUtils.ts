@@ -181,6 +181,7 @@ const HUMAN_TOOL_MAP: Record<string, LocalToolMeta> = {
   alex_im_search: { displayName: t`搜索飞书消息`, category: "comms", isInternal: true },
   alex_secret_list: { displayName: t`查看凭据清单`, category: "security", isInternal: true },
   alex_secret_use: { displayName: t`调用受控凭据`, category: "security", isInternal: true },
+  alex_ask_owner: { displayName: t`请你选一个做法`, category: "mission", isInternal: true },
   alex_approval_request: { displayName: t`发起审批请求`, category: "security", isInternal: true },
   alex_mission_status: { displayName: t`查看事项状态`, category: "mission", isInternal: true },
   alex_owner_request: { displayName: t`按你的要求登记`, category: "mission", isInternal: true },

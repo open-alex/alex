@@ -16,8 +16,10 @@ export function Acts({ own: { row, still, early }, acts, card, tail }: { own: Pi
     if (said && result.current?.parentElement?.contains(document.activeElement)) result.current.focus({ preventScroll: true });
   }, [said]);
   return (
-    <div data-choices className={"hm-acts " + (card ? "acts approval-acts" : "hm-sw-acts")} data-said={said ? "" : undefined}>
-      {acts.map((a) => (
+    <div data-choices className={"hm-acts " + (card ? "acts approval-acts" : "hm-sw-acts") + (acts.some((a) => a.result) ? " hm-ways" : "")} data-said={said ? "" : undefined}>
+      {acts.map((a) => a.result ? (
+        <Way key={a.label} {...a} busy={!!doing && doing === a.said} off={!still || !!doing || !!said} />
+      ) : (
         <button key={a.label} type="button" className={`btn ${card ? "sm" : "xs"} ${a.primary ? "primary" : card ? "approval-reject-btn" : ""}`} disabled={a.off}
           aria-disabled={!still || !!doing || !!said || undefined} aria-busy={!!doing && doing === a.said} onClick={a.run}>
           {!!doing && doing === a.said && <Spin />}{a.label}
@@ -27,6 +29,16 @@ export function Acts({ own: { row, still, early }, acts, card, tail }: { own: Pi
       {said && <span ref={result} tabIndex={-1} className="hm-said"><Icon name="check" className="xs" />{said}</span>}
       {tail}
     </div>
+  );
+}
+
+/** 几样做法里的一样：叫什么，选了会怎样。 */
+export function Way({ label, result, recommended, busy, off, run }: OwnerAct & { busy: boolean }) {
+  return (
+    <button type="button" className="btn hm-way" aria-disabled={off || undefined} aria-busy={busy} onClick={() => !off && run()}>
+      <span>{busy && <Spin />}<b>{label}</b>{recommended && <span className="hm-tag">{t`推荐`}</span>}</span>
+      <small>{result}</small>
+    </button>
   );
 }
 

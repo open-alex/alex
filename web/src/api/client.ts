@@ -854,6 +854,19 @@ export interface DeliveryCheck {
   binary_hash?: string;
 }
 
+/** A question with a few ways to go on, asked by the model. What he picks is said in the conversation as a sentence of his. It approves nothing. */
+export interface OwnerChoice {
+  id: string;
+  thread_id: string;
+  question: string;
+  options: { name: string; result: string; recommended?: boolean }[];
+  /** Only "open" takes an answer. More may come, and all of them are over. */
+  state: "open" | (string & {});
+  /** How it ended. */
+  note?: string;
+  at: string;
+}
+
 export interface ProgressItem {
   wait_id?: string;
   mission_id?: string;
@@ -895,6 +908,8 @@ export interface ProgressItem {
   notice?: { text: string; at?: string; failed?: boolean };
   /** A question from a group that is up to the owner. */
   group_ask?: GroupAsk;
+  /** For "choice": what he is asked to pick. */
+  choice?: OwnerChoice;
 }
 
 export interface GroupAsk {
@@ -1139,6 +1154,8 @@ export interface TimelineRow {
   wrote?: string;
   /** 这件事还停在这里，值是收起它时要带的编号。 */
   open?: string;
+  /** 那一轮问了他什么，答了以后也在。 */
+  choice?: OwnerChoice;
 }
 
 export interface TimelineAway {
@@ -1431,6 +1448,8 @@ export const api = {
       permission_mode: PermissionMode;
       permission_actual?: TierInEffect | null;
       approvals: ApprovalInfo[] | null;
+      /** All that was ever asked here, the first one first. */
+      choices?: OwnerChoice[];
       /** What the executor says while the model does not answer and is asked again. */
       asking_again?: string;
       /** Why nothing can be said here, for a conversation with a group. */
@@ -1480,6 +1499,9 @@ export const api = {
     reqJSON<ClassifierConfig>("/api/v1/classifier", { method: "PUT", headers: webHeaders, body: JSON.stringify(body) }),
   tryClassifier: (id: string) =>
     reqJSON<ClassifierConfig>(`/api/v1/classifier/${encodeURIComponent(id)}/try`, { method: "POST", headers: webHeaders }),
+  pickChoice: (id: string, option: number) =>
+    reqJSON<{ choice: OwnerChoice; held: boolean; status_text: string }>(`/api/v1/choices/${encodeURIComponent(id)}/pick`, { method: "POST", headers: webHeaders, body: JSON.stringify({ option }) }),
+  dismissChoice: (id: string) => reqJSON<{ choice: OwnerChoice }>(`/api/v1/choices/${encodeURIComponent(id)}/dismiss`, { method: "POST", headers: webHeaders }),
   routeQuestions: () => reqJSON<RouteQuestion[]>("/api/v1/routes/waiting", { headers: webHeaders }),
   /** choice 留空就是这句不发了。 */
   pickRoute: (id: string, choice: string) =>

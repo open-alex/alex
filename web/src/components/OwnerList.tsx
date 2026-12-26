@@ -4,7 +4,7 @@ import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { Check, ChevronRight, MessagesSquare, MoveUpRight, Stamp, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import { api, type ApprovalInfo, type GroupAsk, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
+import { api, type ApprovalInfo, type GroupAsk, type OwnerChoice, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
 import { agreesTo, looksFirst } from "@/components/chat/chatUtils";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
@@ -113,6 +113,8 @@ export function OwnerList({ owner, data, now, className }: { owner: OwnerRows; d
           />
         ) : item.group_ask ? (
           <GroupAskRow key={key} item={item} ask={item.group_ask} now={now} own={own} onWrite={() => owner.ask(item, "reply")} />
+        ) : item.choice ? (
+          <ChoiceRow key={key} item={item} choice={item.choice} now={now} own={own} />
         ) : (
           <ProgressCard
             key={key}
@@ -183,6 +185,9 @@ export const act = ({ row, still }: RowState, said = "") => ({
 /** 一行上能按的一样。一行有几样时，最该按的那样排在最前面。 */
 export interface OwnerAct {
   label: string;
+  /** 按了会怎样。有这一句的一行一样，字写全。 */
+  result?: string;
+  recommended?: boolean;
   /** 办好以后写在按钮的位置上。没有就是还要写点什么，按了打开对话框。 */
   said?: string;
   primary?: boolean;
@@ -190,6 +195,16 @@ export interface OwnerAct {
   off?: boolean;
   run: () => void;
 }
+/** 问他的一个问题，几样做法，和先放着。选了就在那条对话里接着做，不等于批准。 */
+export function choiceActs(c: OwnerChoice, title: string, own: RowProps<ProgressItem>): OwnerAct[] {
+  const pick = (name: string, option: number) => () => own.run(own.row, t`选了「${name}」`, () => api.pickChoice(c.id, option).then((res) =>
+    res.held ? res.status_text || t`记下了，那边能接的时候自动送过去` : t`照「${name}」接着做「${title}」`));
+  return [
+    ...c.options.map((o, i) => ({ label: o.name, result: o.result, recommended: o.recommended, said: t`选了「${o.name}」`, run: pick(o.name, i) })),
+    { label: t`先放着`, said: t`已收起`, run: () => own.run(own.row, t`已收起`, () => api.dismissChoice(c.id).then(() => t`「${title}」先放着了`)) },
+  ];
+}
+
 const buttons = (own: RowProps<ProgressItem>, acts: OwnerAct[]) => acts.map(({ label, said, primary, off, run }) => (
   <Button key={label} {...act(own, said)} variant={primary ? "primary" : "secondary"} disabled={off} onClick={run}>{label}</Button>
 ));
@@ -322,6 +337,33 @@ function GroupAskRow({ item, ask, now, own, onWrite }: { item: ProgressItem; ask
       </div>
       <Choices own={own}>
         {buttons(own, groupAskActs(ask, own, onWrite))}
+      </Choices>
+    </article>
+  );
+}
+
+/** 拿不准的，要他选一个做法。 */
+function ChoiceRow({ item, choice: c, now, own }: { item: ProgressItem; choice: OwnerChoice; now: number; own: RowProps<ProgressItem> }) {
+  return (
+    <article data-progress-card data-choice={c.id} {...rowProps(own)} className={row}>
+      <div className="flex min-w-0 flex-[1_1_335px] flex-col gap-1.5">
+        <div className={"flex flex-wrap items-center gap-2 " + small}>
+          <Badge size="sm" tone="warning">{t`等你选`}</Badge>
+          <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span>
+          {item.notice && <OwnerNotice notice={item.notice} />}
+        </div>
+        <h3 className="text-[14px] font-semibold leading-snug whitespace-pre-wrap [overflow-wrap:anywhere]">{c.question}</h3>
+        <Link href={`/c/${c.thread_id}`} className={linkClass + " self-start"}>{t`所属对话：${item.title}`}<MoveUpRight size={12} /></Link>
+      </div>
+      <Choices own={own}>
+        <ul className="m-0 flex w-full list-none flex-col gap-2 p-0">
+          {choiceActs(c, item.title, own).map(({ label, said, result, recommended, run }) => (
+            <li key={label} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Button {...act(own, said)} variant="secondary" onClick={run}>{label}</Button>
+              {result && <span className={"min-w-0 flex-[1_1_180px] [overflow-wrap:anywhere] " + small}>{recommended && <b className="font-medium text-[var(--ink)]">{t`推荐`} · </b>}{result}</span>}
+            </li>
+          ))}
+        </ul>
       </Choices>
     </article>
   );

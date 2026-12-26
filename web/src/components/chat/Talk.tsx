@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Link, useLocation } from "wouter";
-import { api, type MessageInfo, type RouteRecord, type ToolRunSummary } from "@/api/client";
+import { api, type MessageInfo, type OwnerChoice, type RouteRecord, type ToolRunSummary } from "@/api/client";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { Answer } from "@/components/chat/Answer";
 import { BrokenOff } from "@/components/chat/BrokenOff";
@@ -27,6 +27,7 @@ import { From, hourOf, Kept } from "@/components/home/SaidRow";
 import { Day, Stream } from "@/components/home/Stream";
 import { usePlace } from "@/components/home/usePlace";
 import { useTimeline } from "@/components/home/useTimeline";
+import { Ways } from "@/components/home/Ways";
 import { hasWords, Words } from "@/components/home/Words";
 import { MeetPanel } from "@/components/Meet";
 import { harnessDisplayName, workingHarnesses } from "@/components/models/modelUtils";
@@ -140,6 +141,19 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
   const lineOf = useMemo(() => new Map(lines.filter((r) => r.kind === "said" && r.thread.id === id).map((r) => [r.id, r])), [lines, id]);
   const quotedFrom = (it: { id: string; thread: { id: string } }) => (toLine(it.id, "middle", true) ? undefined : navigate(`/c/${it.thread.id}?reply=${encodeURIComponent(it.id)}`));
 
+  // 问过的排在那一轮后面，也就是问了以后他说的第一句前面。还等他选的一直在最下面。
+  const choices = detail.choices ?? [], toPick = past ? undefined : choices.find((c) => c.state === "open");
+  const settled = useMemo(() => {
+    const before = new Map<string, OwnerChoice[]>(), end: OwnerChoice[] = [];
+    for (const c of detail.choices ?? []) {
+      if (c.state === "open" || (msgs[0] && Date.parse(c.at) < Date.parse(msgs[0].CreatedAt))) continue;
+      const next = msgs.find((m) => m.SenderType === "user" && Date.parse(m.CreatedAt) > Date.parse(c.at));
+      if (next) before.set(next.ID, [...(before.get(next.ID) ?? []), c]);
+      else if (!past) end.push(c);
+    }
+    return { before, end };
+  }, [detail.choices, msgs, past]);
+
   let who = "", turn = "";
   const row = (m: MessageInfo, i: number) => {
     const at = hourOf(m.CreatedAt), hit = m.ID === found;
@@ -247,6 +261,7 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
         const before = loose.before.get(m.ID);
         return (
           <Fragment key={m.ID}>
+            {settled.before.get(m.ID)?.map((c) => <div key={c.id} data-line={c.id} className="companion-vrow"><Ways of={c} /></div>)}
             <Day at={m.CreatedAt} before={msgs[i - 1]?.CreatedAt} />
             {before && <div data-line={"before " + m.ID} className="companion-vrow"><Answer id={"before " + m.ID} text="" steps={before} active={going(before)} session={m.SessionID} onOpenDiff={onOpenDiff} /></div>}
             <div id={"reply-" + m.ID} data-line={m.ID} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
@@ -257,6 +272,7 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
         );
       })}
 
+      {settled.end.map((c) => <div key={c.id} data-line={c.id} className="companion-vrow"><Ways of={c} /></div>)}
       {orphan && !past && !lastBreak && <div className="companion-vrow">{brokenOff()}</div>}
       {past && (
         <div className="companion-stream-pager" data-state="end">
@@ -274,6 +290,7 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
       )}
       {!past && <MeetPanel thread={id} onDraft={() => toLine("meet", 12)} />}
       {!past && <Matter key={id} id={thread.MissionID} thread={id} />}
+      {toPick && <div data-line="choice" className="companion-vrow"><Ways key={toPick.id} of={toPick} /></div>}
       {!past && <div data-line="asks" className="companion-vrow hm-asks"><Needs key={"approvals " + id} approvals={asked} readAt={readAt} nodeName={nodeName} raw /></div>}
       {waiting.map((w) => (
         <div key={w.id} data-line={w.id} className="companion-vrow">

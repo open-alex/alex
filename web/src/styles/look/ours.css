@@ -120,6 +120,21 @@
   .look .approval-acts > .hm-said { left: 0; }
   @media (pointer: coarse), (max-width: 767px) { .look [data-choices].hm-acts > .btn { min-height: 40px; flex: 1; } .look [data-choices].hm-acts > .btn:only-of-type { flex: none; min-width: 96px; } }
 
+  /* Ways to go on, one below the other, each with what comes of it. */
+  .look .hm-acts.hm-ways { flex-direction: column; align-items: stretch; gap: 6px; }
+  .look .hm-ways > .btn { flex: none; align-self: flex-start; }
+  .look .hm-ways > .btn.hm-way { display: grid; align-self: stretch; gap: 1px; height: auto; min-height: 40px; padding: 6px 10px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .look .hm-way > span { display: flex; align-items: center; gap: 6px; }
+  .look .hm-way b { font-weight: 500; }
+  .look .hm-way small { font-size: var(--text-caption); font-weight: 400; line-height: 1.45; color: var(--secondary); }
+  .look .hm-way .hm-tag { flex: none; padding: 0 5px; border-radius: var(--radius-pill); font-size: var(--text-micro); color: var(--link); background: color-mix(in oklab, var(--link) 12%, transparent); }
+  .look .hm-way[aria-disabled=true]:not([aria-busy=true]) { opacity: .45; cursor: default; }
+  .look .hm-ask .hm-ways { margin-top: 8px; }
+  .look .hm-way-q { font-weight: 500; }
+  .look .hm-way-over { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; max-width: 600px; margin: 2px 0; outline: none; }
+  .look .hm-way-over > .ell { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+  .look .hm-way-over > b { font-weight: 500; color: var(--text); }
+
   /* Several cards can wait in one turn. */
   .look .hm-needs { gap: 10px; }
   .look .hm-needs > div { display: flex; flex-direction: column; gap: 10px; width: 100%; }

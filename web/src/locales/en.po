@@ -833,6 +833,10 @@ msgstr "More for “{name}”"
 msgid "「{there}」刚才已经交到了，没有再说一遍。"
 msgstr "“{there}” had already arrived. It was not said again."
 
+#: src/components/OwnerList.tsx
+msgid "「{title}」先放着了"
+msgstr "“{title}” is set aside"
+
 #: src/components/topics/TopicBar.tsx
 msgid "「{title}」的更多操作"
 msgstr "More for “{title}”"
@@ -2503,6 +2507,7 @@ msgid "先审查脚本再运行 / 代理与证书说明"
 msgstr "Review the script before running / proxy and certificate notes"
 
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/Ways.tsx
 #: src/components/OwnerList.tsx
 msgid "先放着"
 msgstr "Set aside"
@@ -6448,6 +6453,8 @@ msgstr "Effort"
 msgid "推理强度 (ReasoningEffort)"
 msgstr "Effort (ReasoningEffort)"
 
+#: src/components/home/Need.tsx
+#: src/components/OwnerList.tsx
 #: src/pages/ChannelsPage.tsx
 msgid "推荐"
 msgstr "Recommended"
@@ -8797,6 +8804,10 @@ msgid "点击右上角「配对设备」生成 token 与接入命令。"
 msgstr "Click “Pair device” at the top right to generate a token and the connect command."
 
 #: src/components/OwnerList.tsx
+msgid "照「{name}」接着做「{title}」"
+msgstr "“{title}” goes on with “{name}”"
+
+#: src/components/OwnerList.tsx
 msgid "照这个发"
 msgstr "Post as it is"
 
@@ -9475,6 +9486,16 @@ msgstr "Waiting for your OK"
 msgid "等你确认能不能对外"
 msgstr "Waiting for you: may others see it?"
 
+#: src/components/home/Side.tsx
+#: src/components/OwnerList.tsx
+msgid "等你选"
+msgstr "Your choice"
+
+#. placeholder {0}: c.question
+#: src/components/home/Ways.tsx
+msgid "等你选：{0}"
+msgstr "Your choice: {0}"
+
 #: src/components/Unheard.tsx
 msgid "等前一句有了着落就发"
 msgstr "Goes out once the message before it has arrived"
@@ -10109,6 +10130,10 @@ msgstr "Unlink"
 msgid "让 Agent 归纳"
 msgstr "Let an agent summarize"
 
+#: src/components/OwnerList.tsx
+msgid "记下了，那边能接的时候自动送过去"
+msgstr "Noted. It is passed on as soon as the conversation can take it"
+
 #: src/components/telemetry/Breakdown.tsx
 msgid "记录"
 msgstr "Records"
@@ -10310,6 +10335,10 @@ msgstr "Tell what was done"
 #: src/components/topics/TopicMenu.tsx
 msgid "说过的话现在搜不了，只按标题找了"
 msgstr "Can't search what was said right now. These match by title only"
+
+#: src/components/chat/chatUtils.ts
+msgid "请你选一个做法"
+msgstr "Asking you to pick"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "请使用逗号分隔的 key=value 格式，键名不能重复"
@@ -11268,6 +11297,15 @@ msgstr "Pick one"
 #: src/pages/ProjectRepositories.tsx
 msgid "选中建议仓库"
 msgstr "Select suggested repositories"
+
+#. placeholder {0}: o.name
+#: src/components/OwnerList.tsx
+msgid "选了「{0}」"
+msgstr "Picked “{0}”"
+
+#: src/components/OwnerList.tsx
+msgid "选了「{name}」"
+msgstr "Picked “{name}”"
 
 #: src/pages/ProfilePicks.tsx
 msgid "选好了"
