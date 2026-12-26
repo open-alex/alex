@@ -655,6 +655,9 @@ func giveBack(ctx context.Context, h *Hub, f store.Followup, why string) {
 		return
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": f.ThreadID})
+	if req := unpack(f); former(ctx, h, req.feishuRoute) { // or its card would follow what he does with it on the page
+		endWait(ctx, h, req, say.T("没发出去：%s", say.T(accountGone)), FeishuTurnStateUnsent)
+	}
 	answerLater(ctx, h, unpack(f), SendResult{RouteAction: "status_reply", ThreadID: f.ThreadID,
 		StatusText: say.T("「%s」%s 还要它做，就再说一次。", shorten(f.Text, 60), followupNote(ctx, h, f, nil))})
 }
@@ -911,7 +914,7 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 // turnedAway keeps the words of a turn that a device was too busy to begin, or
 // that reached it while it was shutting down. sendWaiting tries again.
 func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireError) {
-	if refused == nil || refused.Code != protocol.CodeBusy || backInLine(ctx, h, id, refused) {
+	if refused == nil || refused.Code != protocol.CodeBusy || backInLine(ctx, h, id, refused, nil) {
 		return
 	}
 	turns, _ := h.store.LiveTurns(ctx, "")
@@ -922,8 +925,9 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 }
 
 // backInLine has the words of a turn that has not begun wait again. That does not
-// work for Alex's own steps, nor if the turn cannot be put together again.
-func backInLine(ctx context.Context, h *Hub, id string, why error) bool {
+// work for Alex's own steps, nor if the turn cannot be put together again. req is as for
+// begunWith.
+func backInLine(ctx context.Context, h *Hub, id string, why error, req *SendRequest) bool {
 	turns, _ := h.store.LiveTurns(ctx, "")
 	i := slices.IndexFunc(turns, func(d store.Delivery) bool { return d.Item.ID == id })
 	if i < 0 {
@@ -939,7 +943,7 @@ func backInLine(ctx context.Context, h *Hub, id string, why error) bool {
 		sendHeld(ctx, h, it.ThreadID)
 		return true
 	}
-	words, err := begunWith(ctx, h, it, nil)
+	words, err := begunWith(ctx, h, it, req)
 	if err != nil {
 		return false
 	}
@@ -976,7 +980,7 @@ func begunWith(ctx context.Context, h *Hub, it store.MissionMailboxItem, req *Se
 	}
 	again := *req
 	again.ThreadID = it.ThreadID // it may have begun the conversation
-	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld, At: h.now(), Message: it.InputID, Request: pack(asBefore(ctx, h, again, sess))}
+	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld, At: it.EnqueuedAt, Message: it.InputID, Request: pack(asBefore(ctx, h, again, sess))}
 	return []store.Followup{f}, h.store.AddFollowup(ctx, f)
 }
 

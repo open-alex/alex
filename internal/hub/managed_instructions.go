@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -52,6 +54,54 @@ func (h *Hub) latestInstructions(ctx context.Context) (storedInstruction, error)
 		return storedInstruction{}, err
 	}
 	return readInstruction(raw)
+}
+
+// beginning is what a session is told at its start, apart from how Alex talks.
+type beginning struct {
+	skills chosenSkills
+	texts  []string // the second is how it began in Feishu before he had his extensions there too
+}
+
+// beginningOf works out how a session begins now, for him as his says.
+func beginningOf(ctx context.Context, h *Hub, ag domain.Agent, per domain.Persona, node domain.NodeID, harness domain.HarnessKind, by string, his bool) (b beginning, err error) {
+	his = his && ag.Name == h.cfg.DefaultAgent
+	mainAssistant := per.ID == ag.DefaultPersonaID || store.ProfileVoice(per)
+	if b.skills, err = h.selectSkills(ctx, node, harness, by, his && mainAssistant); err != nil {
+		return b, err
+	}
+	rules, links, err := hisSetup(ctx, h, his, his && mainAssistant)
+	if err != nil {
+		return b, err
+	}
+	digest := ""
+	if b.skills.digest != "" {
+		digest = "\n\n[Alex 托管技能版本] " + b.skills.digest
+	}
+	setup := ag.SystemPrompt + rules + b.skills.text
+	b.texts = []string{setup + links + digest, setup + digest}
+	return b, nil
+}
+
+// was is which of these texts a session began with, and -1 if it was none of them.
+func (b beginning) was(sess domain.Session, per domain.Persona) int {
+	return slices.IndexFunc(b.texts, func(text string) bool { return sameInstructions(sess.PrefixHash, sess.ToolsHash, text, per) })
+}
+
+// asItBegan finds how a session began among what it would get today, and -1 if that is
+// something else now. What he said has all that is his. A step of Alex's own may do without,
+// and a turn of an account that is not his any more has to.
+func asItBegan(ctx context.Context, h *Hub, ag domain.Agent, per domain.Persona, sess domain.Session, by string) (b beginning, as int) {
+	said := worksFor(ctx, h, sess).Name == theOwner
+	for _, his := range []bool{false, true} {
+		if his && lostOwner(ctx, h, sess.ID) || !his && said {
+			continue
+		}
+		b, err := beginningOf(ctx, h, ag, per, sess.NodeID, sess.Harness, by, his)
+		if as = b.was(sess, per); err == nil && as >= 0 {
+			return b, as
+		}
+	}
+	return b, -1
 }
 
 // hisSetup is what every session of the owner's is told at its start, apart from his

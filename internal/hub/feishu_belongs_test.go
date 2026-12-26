@@ -311,6 +311,9 @@ func TestQuoteWaitsInLineAcrossARestart(t *testing.T) {
 	busy := mac.dispatched(2)
 	quote("om_more", "om_card", "", "第二点展开讲")
 	waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_more") == "OneSecond" }, "the waiting mark")
+	if kept := leftWritten(t, h); strings.Contains(kept, "第二章是值班表") {
+		t.Errorf("the answer is written down once more: %s", kept)
+	}
 	h = rebootHub(t, h, mac, busy.SessionID)
 	mac.rest(2)
 	cmd := mac.dispatched(3)

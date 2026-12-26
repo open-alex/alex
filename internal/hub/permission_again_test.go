@@ -608,9 +608,8 @@ func TestAStepThatWaitsBeginsWithLess(t *testing.T) {
 	}
 }
 
-// Nor can a turn from before a restart, and its program would go on where it was,
-// in full access. The Hub still knows that this sentence was not said in the
-// conversation, so that the settings hold for it.
+// A turn from before a restart begins anew as well. The Hub still knows that this
+// sentence was not said in the conversation, so that the settings hold for it.
 func TestWhatWaitedForRoomDuringARestartDoesNotBeginWithMore(t *testing.T) {
 	w := newTierDesk(t)
 	inSettings(t, w.h, "bypass")
@@ -625,9 +624,8 @@ func TestWhatWaitedForRoomDuringARestartDoesNotBeginWithMore(t *testing.T) {
 	inSettings(t, w.h, "default")
 	w.h = rebootHub(t, w.h, w.mac, busy.SessionID)
 	w.mac.done(busy)
-	waitForCondition(t, 3*time.Second, func() bool {
-		return strings.Contains(openThread(t, w.h, id).said(), "你收窄了权限，这一轮没有开始。还要它做，就再说一次。")
-	}, "the conversation to say why")
-	w.mac.noMore(w.seen)
+	settled(t, w.h, busy.ThreadID)
+	sendWaiting(t.Context(), w.h)
+	wantTurn(t, w.next(), lostWords, domain.PermDefault)
 	wantTier(t, w.h, id, "bypass")
 }

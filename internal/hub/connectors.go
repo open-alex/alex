@@ -219,31 +219,43 @@ func (h *Hub) connectorSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, v)
 }
-func (h *Hub) extensionOwner(s domain.Session) bool {
+
+// extensionOwner tells whether a turn may use what he connected. One that has gone on since
+// before a restart goes by the record of who said it, and where.
+func (h *Hub) extensionOwner(ctx context.Context, s domain.Session) bool {
 	if h == nil {
 		return false
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.turnPrompt[s.ID].extensionOwner
+	turn, known := h.turnPrompt[s.ID]
+	h.mu.Unlock()
+	if known || worksFor(ctx, h, s).Name != theOwner {
+		return turn.extensionOwner
+	}
+	th, err := h.store.GetThread(ctx, s.ThreadID)
+	return err == nil && h.localProfileAllowed(ctx, th)
 }
 
 // pageFor is a page of Alex's for a model to send him to. In Feishu only a whole address opens.
-func (h *Hub) pageFor(id domain.SessionID, path string) string {
+func (h *Hub) pageFor(ctx context.Context, id domain.SessionID, path string) string {
 	if h == nil {
 		return path
 	}
 	h.mu.Lock()
-	said := h.turnPrompt[id].saidAt
+	turn, known := h.turnPrompt[id]
 	h.mu.Unlock()
-	if said != entryFeishu {
+	if !known {
+		said, _ := h.store.SpokenTurn(ctx, id)
+		turn.saidAt = said.Entry
+	}
+	if turn.saidAt != entryFeishu {
 		return path
 	}
 	return webBase(h) + path
 }
 func (h *Hub) externalSources(ctx context.Context, s domain.Session, query string) []map[string]string {
 	query = strings.TrimSpace(strings.ToLower(query))
-	if query == "" || !h.extensionOwner(s) {
+	if query == "" || !h.extensionOwner(ctx, s) {
 		return nil
 	}
 	v, e := h.connections(ctx)
@@ -271,7 +283,7 @@ type connectorArgs struct {
 
 func (h *Hub) extension(ctx context.Context, s domain.Session, list bool, raw json.RawMessage) (any, error) {
 	denied := say.Errorf("连接未授权、参数不符或版本已变化")
-	if !h.extensionOwner(s) {
+	if !h.extensionOwner(ctx, s) {
 		return nil, denied
 	}
 	v, e := h.connections(ctx)

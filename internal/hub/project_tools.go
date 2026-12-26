@@ -38,7 +38,7 @@ var projectTools = []string{"alex_scan_repositories", "alex_list_projects", "ale
 
 func isProjectTool(tool string) bool { return slices.Contains(projectTools, tool) }
 func (h *Hub) projectTool(ctx context.Context, session domain.Session, tool string, args json.RawMessage) (any, error) {
-	if !h.extensionOwner(session) {
+	if !h.extensionOwner(ctx, session) {
 		return nil, say.Errorf("只有本人的主助理能用")
 	}
 	var in projectToolInput
@@ -80,7 +80,7 @@ func (h *Hub) projectTool(ctx context.Context, session domain.Session, tool stri
 	}
 	cards := repositoryCards(inv, projects)
 	if tool == "alex_list_repositories" || tool == "alex_scan_repositories" {
-		return map[string]any{"revision": inv.Revision, "repositories": cards, "devices": devicesFor(ctx, h, session.NodeID), "scan_entry": h.pageFor(session.ID, "/repositories")}, nil
+		return map[string]any{"revision": inv.Revision, "repositories": cards, "devices": devicesFor(ctx, h, session.NodeID), "scan_entry": h.pageFor(ctx, session.ID, "/repositories")}, nil
 	}
 	if tool == "alex_get_project_meta" {
 		return map[string]any{"revision": inv.Revision, "projects": brief, "repositories": cards}, nil
@@ -106,7 +106,7 @@ func (h *Hub) projectTool(ctx context.Context, session domain.Session, tool stri
 	if ok && turn.recognition != nil && turn.recognition.Auto {
 		status = "awaiting_hub_verification"
 	}
-	return map[string]any{"status": status, "review_url": h.pageFor(session.ID, "/projects?draft="+key), "repository_count": len(in.Repos)}, nil
+	return map[string]any{"status": status, "review_url": h.pageFor(ctx, session.ID, "/projects?draft="+key), "repository_count": len(in.Repos)}, nil
 }
 func (h *Hub) projectDraftHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")

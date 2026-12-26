@@ -588,7 +588,7 @@ func (h *Hub) RecoverMissionMailboxes(ctx context.Context) (int, error) {
 	if err := returnWords(ctx, h); err != nil {
 		return 0, err
 	}
-	if err := returnWakes(ctx, h); err != nil {
+	if err := returnSteps(ctx, h); err != nil {
 		return 0, err
 	}
 	if err := dropProposals(ctx, h); err != nil {

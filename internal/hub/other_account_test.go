@@ -183,13 +183,8 @@ func TestAQueuedTurnOfTheFormerAccountIsGivenBack(t *testing.T) {
 				h.reconcileDeliveries(t.Context(), "nod_test", []domain.SessionID{first.SessionID})
 			}
 			finishReply(t, h, first)
+			sendWaiting(t.Context(), h)
 			nothingMore(t, cmds)
-			if again { // a turn that was told the owner's profile is not kept across a restart
-				if told := systemSays(t, h, res.ThreadID, "hub-interrupted"); len(told) != 1 {
-					t.Fatalf("%q", told)
-				}
-				return
-			}
 			list := followupsIn(t.Context(), h, res.ThreadID)
 			if len(list) != 1 || list[0].Text != words || list[0].Status != store.FollowupUnsent || !strings.Contains(list[0].Note, "不再绑定说这句话的账号") {
 				t.Fatalf("%+v", list)

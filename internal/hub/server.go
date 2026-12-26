@@ -16,7 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -717,25 +716,15 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	mainAssistant := ag.Name == h.cfg.DefaultAgent && (per.ID == ag.DefaultPersonaID || store.ProfileVoice(per))
 	extensionOwner := mainAssistant && speaks
 	by := vouched(whoSays(ctx, h, req), req.settles)
-	skills, err := h.selectSkills(ctx, node.ID, harness, by, mainAssistant && his)
+	begins, err := beginningOf(ctx, h, ag, per, node.ID, harness, by, his)
 	if err != nil {
 		return SendResult{}, err
 	}
-	rules, links, err := hisSetup(ctx, h, his && ag.Name == h.cfg.DefaultAgent, mainAssistant && his)
-	if err != nil {
-		return SendResult{}, err
-	}
-	digest := ""
-	if skills.digest != "" {
-		digest = "\n\n[Alex 托管技能版本] " + skills.digest
-	}
-	setup := ag.SystemPrompt + rules + skills.text
-	told := []string{setup + links + digest, setup + digest} // the second is how it began in Feishu before he had his extensions there too
-	as := 0
+	skills, as := begins.skills, 0
 	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" {
-		as = slices.IndexFunc(told, func(text string) bool { return sameInstructions(priorSess.PrefixHash, priorSess.ToolsHash, text, per) })
+		as = begins.was(*priorSess, per)
 	}
-	ag.SystemPrompt = told[max(as, 0)]
+	ag.SystemPrompt = begins.texts[max(as, 0)]
 	if as < 0 {
 		fresh = say.T("全局指令、角色或技能和上一轮不同")
 		if priorSess.NodeID == node.ID && priorSess.Harness == harness && managed(ctx, h, priorSess.ID) != (skills.digest != "") {
@@ -794,7 +783,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			return SendResult{}, errNextTurn
 		}
 		if mainAssistant {
-			req.modelPrompt += noteOwnerWord(ctx, h, req, th, domain.Message{ID: req.message, SenderType: "user"}, owner, said)
+			heard, answered := noteOwnerWord(ctx, h, req, th, domain.Message{ID: req.message, SenderType: "user"}, owner, said)
+			req.modelPrompt += heard + answered
 		}
 		return addToTurn(ctx, h, req, chat.ID, *priorSess, ownerData)
 	}
@@ -818,10 +808,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if err != nil {
 		return SendResult{}, err
 	}
-	inputMsg := words[len(words)-1]
+	inputMsg, news := words[len(words)-1], ""
 	for _, m := range words {
 		if mainAssistant && req.taken == nil {
-			req.modelPrompt += noteOwnerWord(ctx, h, req, th, m, owner, said)
+			heard, answered := noteOwnerWord(ctx, h, req, th, m, owner, said)
+			req.modelPrompt, news = req.modelPrompt+answered, news+heard
 		}
 	}
 	scopes := req.ScopeRoots
@@ -979,7 +970,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		CopyGoesBack:   goesBack(ctx, h, th.ID),
 		PrefixBlock:    snap.SystemText,
 		LedgerBlock:    deltaBlock,
-		UserPrompt:     req.modelPrompt,
+		UserPrompt:     req.modelPrompt + news,
 		Attachments:    append(dispatchAttachments, before...),
 		ToolsHash:      snap.ToolsHash,
 		PrefixHash:     snap.PrefixHash,
@@ -1003,7 +994,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		NodeID:       node.ID,
 		Dispatch:     dispatch,
 	}
-	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || note != "" || rules != "" || skills.text != "" || len(skills.list) > 0); err != nil {
+	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, picked, external); err != nil {
 		if h.releaseWorkdir(sess.ID); req.firing == nil || req.firing.Saved { // or whoever began it takes out what is there
 			closeUnsent(ctx, h, turn, err)
 		}
@@ -1018,7 +1009,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, small: req.small, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: dispatch.UserPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, small: req.small, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}

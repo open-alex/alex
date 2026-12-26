@@ -425,6 +425,9 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 		if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
 			t.Fatal(err)
 		}
+		if w := webCall(t, h, "PUT", "/api/v1/settings/instructions", map[string]any{"revision": 0, "markdown": "回答一律用中文", "on": true}, nil); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
 		chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
 		busy := mac.dispatched(1)
 		tellFeishu(t, h, "om_a", "/new 整理值班手册")
@@ -434,6 +437,7 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 		t.Cleanup(h.StopOutboxWorker)
 		mac.rest(1)
 		next := mac.dispatched(2)
+		has(t, next.PrefixBlock, "回答一律用中文")
 		waitForCondition(t, 8*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "its turn")
 		mac.answers(next, "手册分三章")
 		waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the answer")

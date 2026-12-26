@@ -654,14 +654,15 @@ func TestSentenceThatNeverArrivedIsNotLost(t *testing.T) {
 	k.wantTold()
 }
 
-// What is handed over may be private, so a waiting turn does not keep a copy.
+// What is handed over may be private, so a waiting turn does not keep a copy. After a
+// restart it is put together again.
 func TestHandoffNoteIsNotKept(t *testing.T) {
 	k := newTalk(t)
 	k.call("PUT", "/api/v1/settings", map[string]any{"revision": k.revision(), "on": false})
 	k.answers(k.send("先定下端口用 8080", nil, nil), "端口 8080 记下了")
 	oneAtATime(t, k.h)
 	busy := &talk{T: t, h: k.h, cmds: k.cmds}
-	busy.send("另一件事", nil, nil)
+	other := busy.send("另一件事", nil, nil)
 	w := webCall(t, k.h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "继续", "node": "TestNode", "harness": "cc", "thread_id": k.tid}, nil)
 	var res SendResult
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &res) != nil || !res.Queued {
@@ -671,9 +672,16 @@ func TestHandoffNoteIsNotKept(t *testing.T) {
 	if err := k.h.store.Reader().QueryRowContext(t.Context(), "SELECT queue_json FROM instructions WHERE session_id=?", res.SessionID).Scan(&kept); err != nil {
 		t.Fatal(err)
 	}
-	if kept != "" {
-		t.Fatalf("a restart would send this turn without what it was handed: %s", kept)
+	if kept == "" || strings.Contains(kept, "8080") {
+		t.Fatalf("it keeps %q", kept)
 	}
+	nodes := k.h.nodes
+	k.h = restarted(t, k.h)
+	k.h.nodes, busy.h = nodes, k.h
+	k.h.reconcileDeliveries(t.Context(), "nod_test", []domain.SessionID{other.SessionID})
+	busy.answers(other, "好了")
+	sendWaiting(t.Context(), k.h)
+	k.wantIn(nextDispatch(t, k.cmds).LedgerBlock, "先定下端口用 8080", "端口 8080 记下了")
 }
 
 // Feishu has no page with system lines, so the reply itself says it, and only

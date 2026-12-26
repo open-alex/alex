@@ -368,7 +368,7 @@ func TestUpdateKeepsWhatWaits(t *testing.T) {
 		t.Fatal("not queued")
 	}
 	before := domain.ComputeHash(prefixText(strings.TrimSuffix(first.PrefixBlock, "\n\n[Persona]\n"+chiefOfStaffStyle), hashedStyles[2]), "then")
-	if _, err := h.store.Writer().ExecContext(t.Context(), `UPDATE instructions SET queue_json=json_set(queue_json,'$.prefix_hash',?,'$.tools_hash','then') WHERE delivery='queued'`, before); err != nil {
+	if _, err := h.store.Writer().ExecContext(t.Context(), `UPDATE sessions SET prefix_hash=?,tools_hash='then'`, before); err != nil {
 		t.Fatal(err)
 	}
 	mac.drop()
