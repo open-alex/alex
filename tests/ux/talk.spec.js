@@ -1,7 +1,7 @@
 import { asking } from "./asking.js";
 import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
-import { more, talked, tools, unfold, within } from "./home.js";
+import { more, reach, talked, unfold, within } from "./home.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -158,8 +158,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       await expect(page.locator("[data-system-notice]")).toHaveText("已停止。");
       await expect(page.locator("[data-turn-answer], [data-turn-progress]").first()).toContainText("先看看有什么。");
       const mine = said(page, "整理值班手册");
-      await tools(page, mine);
-      await button(mine, "改了重发").click();
+      await reach(page, mine, button(mine, "改了重发"));
       await expect(box(page)).toHaveValue("整理值班手册");
       await capture(page, "stopped");
       device.leave();
@@ -215,8 +214,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       await expect(page.locator("[data-turn-answer]")).toContainText("第 40 条已经理好。");
       await pane(page).evaluate((el) => (el.scrollTop = 0));
       const first = said(page, "整理值班手册");
-      await tools(page, first);
-      await button(first, "引用这句").click();
+      await reach(page, first, button(first, "引用这句"));
       await expect(page.locator("[data-quoting]")).toContainText("整理值班手册");
       await say(page, "这件做到哪儿了");
       await expect(page.locator("[data-quoting]")).toHaveCount(0);

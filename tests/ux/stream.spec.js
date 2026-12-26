@@ -4,6 +4,8 @@ import { test, expect, capture } from "./fixture.js";
 import { talk } from "./sidebar.js";
 
 const group = (page) => page.locator("[data-trace-disclosure]");
+/** 还在写的第一句。机器忙的时候，页面打开时后半句也到了。 */
+const begun = (page) => page.getByText(/^我先检查(项目目录。)?$/);
 const start = async (page, script = "STREAM") => {
   await page.goto("/c");
   await page.locator("textarea:visible").fill(`请检查项目 [FAKE:${script}]`);
@@ -30,7 +32,7 @@ for (const mobile of [false, true]) {
     async ({ page }) => {
       if (mobile) await page.setViewportSize({ width: 390, height: 844 });
       await start(page);
-      await expect(page.getByText("我先检查", { exact: true })).toBeVisible();
+      await expect(begun(page)).toBeVisible();
       await expect(
         page.getByRole("button", { name: "停止执行" }),
       ).toBeVisible();
@@ -89,7 +91,7 @@ test("增量不依赖反复查询详情，运行中刷新继续输出，其他�
   request,
 }) => {
   await start(page);
-  await expect(page.getByText("我先检查", { exact: true })).toBeVisible();
+  await expect(begun(page)).toBeVisible();
   const detail = "**/api/v1/threads/thr_*";
   const pending = [];
   let held = true;
