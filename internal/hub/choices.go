@@ -314,7 +314,7 @@ func choiceRoutes(h *Hub, mux *http.ServeMux) {
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			return nil, err
 		}
-		c, res, err := pickChoice(r.Context(), h, id, in.Option, speaker{Name: theOwner, Away: !localWeb(r)}, nil)
+		c, res, err := pickChoice(r.Context(), h, id, in.Option, speaker{Name: theOwner, Proved: byHisHand(h, r), Away: !localWeb(r)}, nil)
 		if err != nil {
 			return nil, err
 		}

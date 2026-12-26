@@ -170,7 +170,7 @@ func pickFromCard(ctx context.Context, h *Hub, bot *botConnection, event *callba
 	go func() {
 		ctx, cancel := context.WithTimeout(ctx, feishuCardActionAsyncTimeout)
 		defer cancel()
-		c, res, err := pickChoice(ctx, h, id, option, speaker{Name: theOwner}, &route)
+		c, res, err := pickChoice(ctx, h, id, option, speaker{Name: theOwner, Proved: true}, &route)
 		var over choiceOverError
 		switch {
 		case errors.As(err, &over):

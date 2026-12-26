@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -232,6 +234,21 @@ func startsOfTurns() []startOfTurn {
 				open := must(w.h.store.OpenChoices(w.Context(), id))
 				if got := webCall(w.T, w.h, "POST", "/api/v1/choices/"+open[0].ID+"/pick", map[string]any{"option": 0, "permission_mode": "bypass"}, nil); got.Code != 200 {
 					w.Fatalf("%d %s", got.Code, got.Body)
+				}
+				return w.next()
+			}},
+		{"picked on its card in Feishu", there, nil, nil,
+			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				cmd := w.runs(id)
+				putsQuestion(w.T, w.h, cmd, w.mac.id, map[string]any{"question": "接下来做哪个？", "options": []map[string]string{{"name": words, "result": "旧的没了"}, {"name": "先不动", "result": "都留着"}}})
+				w.mac.done(cmd)
+				open := must(w.h.store.OpenChoices(w.Context(), id))
+				resp, err := w.h.handleFeishuCardAction(w.Context(), &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
+					Operator: &callback.Operator{OpenID: "ou_owner"},
+					Action:   &callback.CallBackAction{Value: map[string]any{"action": "choice", "choice": open[0].ID, "option": "0", "thread_id": string(id)}},
+				}})
+				if err != nil || resp.Card == nil {
+					w.Fatal(resp, err)
 				}
 				return w.next()
 			}},
