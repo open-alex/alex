@@ -772,10 +772,12 @@ func askedToTakeOver(ctx context.Context, c *ownerCall) (string, error) {
 	return takeOver(ctx, c.h, c.th.ID, since)
 }
 
-// whatFollows tells the model what is not its to do after a request.
+// whatFollows tells the model what is its to do after a request, and what is not.
 func whatFollows(action string) string {
 	switch action {
 	case "take_over":
+	case "goal", tellWhenDone:
+		return "登记的只是他要什么，事情本身还要你来做：这一轮就接着做，做完把结果写在回答里。"
 	case "later":
 		return "这件只是记下，现在不要动手做它，也不用再写进长期记忆。"
 	default:

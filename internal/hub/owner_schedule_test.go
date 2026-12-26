@@ -625,6 +625,22 @@ func TestRunKnowsWhatTheOwnerSaid(t *testing.T) {
 	}
 }
 
+// In one conversation that is only said where a schedule is what runs there.
+func TestStoppingARunSaysThatTheScheduleStands(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(-30))
+	newTask(t, h, nil)
+	clocked(t, h, evening(0))
+	run := mac.dispatched(1)
+	other := chat(t, h, "整理手册", nil)
+	mac.dispatched(2)
+	for id, want := range map[domain.ThreadID]bool{run.ThreadID: true, other.ThreadID: false} {
+		if res := chat(t, h, "/stop", map[string]string{"thread_id": string(id), "harness": ""}); strings.Contains(res.StatusText, "定时没有动") != want {
+			t.Errorf("%v: %q", want, res.StatusText)
+		}
+	}
+}
+
 // Stopping what runs has nothing to do with schedules.
 func TestStoppingLeavesSchedulesAlone(t *testing.T) {
 	h, cmds := ownerSite(t)
@@ -655,6 +671,7 @@ func TestOwnerHearsWhenItIsDone(t *testing.T) {
 	r := started(t)
 	res := r.say("", "把测试跑一遍，跑完告诉我")
 	out := r.asks(res, map[string]any{"action": "tell_when_done"})
+	has(t, out["note"].(string), "事情本身还要你来做") // it is asked for before anything has been done
 	has(t, out["receipt"].(string), "做完就告诉你")
 	r.tick(time.Minute)
 	r.want(0)
