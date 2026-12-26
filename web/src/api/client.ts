@@ -1085,6 +1085,8 @@ export interface TimelineRow {
   attachments?: MessageAttachment[];
   /** 以下只有本人说的才有。bot 只在不是主机器人时给。 */
   from?: { entry: "web" | "domain" | "feishu"; bot?: string };
+  /** 在网页上说的才有：发的时候带的编号。 */
+  external_msg_id?: string;
   state?: "unsent" | "queued" | "running" | "owner" | "done" | "failed" | "stopped";
   /** state 的补充：排第几、为什么没发出、转到哪儿去了。 */
   note?: string;
