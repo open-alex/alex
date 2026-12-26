@@ -9,10 +9,11 @@ import { expect } from "@playwright/test";
 // line of each bot open, as the real one does.
 export async function feishuTown() {
   let ids = 0;
-  const town = { waiting: new Set(), lines: new Map(), refused: new Set(), told: "", posts: [], said: [] };
+  const town = { waiting: new Set(), lines: new Map(), refused: new Set(), told: "", posts: [], said: [], files: [] };
   const server = createServer(async (req, res) => {
-    let body = "";
-    for await (const part of req) body += part;
+    const parts = [];
+    for await (const part of req) parts.push(part);
+    const raw = Buffer.concat(parts), body = raw.toString();
     const at = new URL(req.url, "http://town");
     const answer = (value, code = 200) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(value)); };
     if (at.pathname === "/oauth/v1/app/registration") {
@@ -34,6 +35,12 @@ export async function feishuTown() {
     if (at.pathname.endsWith("/tenant_access_token/internal")) return answer({ code: 0, tenant_access_token: "made-up", expire: 7200 });
     if (at.pathname.endsWith("/bot/v3/info")) return answer({ code: 0, bot: { open_id: "ou_bot" } });
     if (req.method === "GET") return answer({ code: 0, data: { items: at.pathname.endsWith("/im/v1/messages") ? town.said : [] } });
+    if (/\/im\/v1\/(images|files)$/.test(at.pathname)) { // a picture for a card, or a file to send
+      const form = await new Response(raw, { headers: { "content-type": req.headers["content-type"] } }).formData();
+      const kind = at.pathname.endsWith("images") ? "image" : "file", key = (kind === "image" ? "img" : "file") + "_v3_" + ++ids;
+      town.files.push({ kind, key, name: form.get("file_name"), data: Buffer.from(await form.get(kind).arrayBuffer()) });
+      return answer({ code: 0, data: { [kind + "_key"]: key } });
+    }
     town.told += body + "\n";
     if (at.pathname.includes("/messages")) town.posts.push({ path: at.pathname, body });
     const id = "new_" + ++ids;
@@ -87,7 +94,7 @@ export async function feishuTown() {
 }
 
 /**
- * 本人的机器人连在替身上，返回他私聊它的一句、同事在群里问它的一句。Hub 只在主机器人是真连着飞书的那种时才认得出他，
+ * 本人的机器人连在替身上，返回他私聊它的一句、同事在群里问它的一句、他在卡片上点的一下。Hub 只在主机器人是真连着飞书的那种时才认得出他，
  * 所以先把另一份 profile 的机器人连到替身，再把主机器人的设置改过去，它本身不重连。
  * 说话方式也换成他自己的 Alex：别的口气的机器人不接着网页上的对话说。
  * 用的用例要 sealed: true。
@@ -113,8 +120,11 @@ export async function ownerInFeishu(request, home, town) {
     db.exec("UPDATE system_state SET value=json_set(value,'$.mode','ws','$.app_id','cli_main') WHERE key='feishu_config'");
   } finally { db.close(); }
   const [app] = town.lines.keys();
+  const me = "ou_me_" + app.slice(4).replace(/0{10}$/, "");
   return {
-    says: (text, who = "ou_me_" + app.slice(4).replace(/0{10}$/, "")) => town.says(app, who, text),
+    says: (text, who = me) => town.says(app, who, text),
+    /** 他点了一个按钮，value 是按钮带着的那些。 */
+    taps: (value) => town.happens(app, "card.action.trigger", { operator: { open_id: me }, action: { value, tag: "button" }, context: { open_message_id: "om_card", open_chat_id: "oc_" + app } }),
     /** 同事在群里 @ 它说一句。 */
     asks: (text) => town.asks(app, text),
   };
