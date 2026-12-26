@@ -49,6 +49,9 @@ type ProgressItem struct {
 	Files    []string `json:"files,omitempty"`
 	Recheck  string   `json:"recheck,omitempty"`  // the answer that has them checked as they are
 	Checking bool     `json:"checking,omitempty"` // that is going on, and can be stopped
+
+	Copy domain.SessionID `json:"copy,omitempty"` // has a copy with changes that are not in his directory
+	bare string           // the detail without a word of that
 }
 type Progress struct {
 	Conditions  []WaitInfo     `json:"conditions"`
@@ -441,6 +444,9 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 	}
 	p.Owner = append(p.Owner, asks...)
 	sayWhatHolds(&p, missions)
+	if e = showCopies(ctx, h, &p); e != nil {
+		return p, e
+	}
 	// A request to go ahead holds up a turn right now, so it comes first.
 	slices.SortStableFunc(p.Owner, func(a, b ProgressItem) int {
 		if (a.Approval != "") != (b.Approval != "") {

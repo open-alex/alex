@@ -888,10 +888,16 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 	if err != nil {
 		return err
 	}
+	after := context.WithValue(context.WithoutCancel(ctx), nodeReadLoopKey{}, nil)
+	turn, wrote := commandID(meta.ID, meta.Command), len(did.Files) > 0
 	if back, asked := backAsked(ctx, h, th.ID); asked {
-		go back.happen(context.WithValue(context.WithoutCancel(ctx), nodeReadLoopKey{}, nil), h, th, ev.EventType == protocol.EventSessionCompleted)
+		go func() {
+			back.happen(after, h, th, ev.EventType == protocol.EventSessionCompleted)
+			noteCopies(after, h, th.ID, turn, wrote)
+		}()
 		return nil
 	}
+	go noteCopies(after, h, th.ID, turn, wrote)
 	goOn(ctx, h, th.ID, th.MissionID)
 	go watchMeeting(context.WithoutCancel(ctx), h)
 	return nil
