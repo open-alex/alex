@@ -13,6 +13,7 @@ const claude = `#!${process.execPath}
 if(!process.argv.includes("-p")) {console.log("qa");process.exit(0);}
 const fs=require("node:fs"),after=n=>process.argv[process.argv.indexOf(n)+1];
 const plan=JSON.parse(fs.readFileSync(__dirname+"/plan.json","utf8"));${small("plan.turn.wait","plan.turn.title")}
+fs.writeFileSync(__dirname+"/told",process.argv.at(-1));
 const act=process.argv.at(-1).includes("独立检查 go-test 未通过")?plan.repair:plan.turn;
 const ask=args=>{
   const alex=JSON.parse(fs.readFileSync(after("--mcp-config"),"utf8")).mcpServers.alex;
@@ -68,6 +69,7 @@ func TestResult(t *testing.T) {
       git,
       head: () => git("rev-parse", "HEAD"),
       now: () => readFile(join(repo, "calc.go"), "utf8"),
+      told: () => readFile(join(hubHome, "told"), "utf8"),
       plan: (turn, repair = { fails: true }) => writeFile(join(hubHome, "plan.json"), JSON.stringify({ turn, repair })),
       path: repo,
       busy: async () => {
@@ -109,14 +111,17 @@ async function say(page, text) {
 // The owner has begun something of his own in the file as well. The work is done in a
 // copy of all that, and then he puts it back.
 const half = (n) => calc(n) + "\n// 本人写到一半\n";
-async function putsBack(page, repo, plan) {
+async function inACopy(page, repo) {
   await host(page, repo);
-  await writeFile(join(repo.path, "calc.go"), half(0));
   await folders(page);
   await page.getByRole("checkbox", { name: "在副本里改，看过再放回这个目录" }).check();
   const path = page.getByLabel("自定义 Workdir 路径");
   await path.fill(repo.path);
   await path.press("Enter");
+}
+async function putsBack(page, repo, plan) {
+  await writeFile(join(repo.path, "calc.go"), half(0));
+  await inACopy(page, repo);
   await repo.plan({ write: half(42), says: "改好了", ...plan });
   await say(page, "把计算结果改对");
   await expect(page.locator("[data-copy-notice]")).toContainText("改在一份副本里，还没放回你的目录", { timeout: 30_000 });
@@ -249,6 +254,37 @@ test.describe("从域名", () => {
     await expect(page.getByText("没有推送（calc.go）").first()).toBeVisible({ timeout: 20_000 });
     expect(await half.count(), "第二次等的时候没有另说一句").toBeLessThanOrEqual(told);
     await capture(page, "limit-gone-on");
+  });
+
+  test("改到一半额度用完，放回去写明到点在他的目录里接着做，补一句又用完也不丢前一句，一起做完才提交", async ({ page, repo }) => {
+    test.setTimeout(150_000);
+    await inACopy(page, repo);
+    const before = repo.head(), stopped = page.locator("[data-stopped]").last();
+    await repo.plan({ write: calc(7), limit: 7200 });
+    await say(page, "把计算结果改对");
+    await expect(stopped).toContainText("到点自己接着做", { timeout: 30_000 });
+    expect(await repo.now()).toBe(calc(0));
+    await page.locator("[data-copy-notice]").getByRole("button", { name: "放回去", exact: true }).click();
+    const back = page.locator("[data-system-notice]").filter({ hasText: "放回去了 1 个文件" });
+    await bothWidths(page, "limit-put-back", back, async () => {
+      await expect(back).toContainText(/额度恢复后会在你的目录里接着做$/, { timeout: 30_000 });
+      await expect(stopped).toContainText("到点自己接着做");
+      await expect(page.locator("main")).not.toContainText("想接着做，在这里说一声");
+      await expect(waiting(page)).toHaveCount(0);
+    });
+    expect(await repo.now()).toBe(calc(7));
+
+    await repo.plan({ limit: 5 });
+    await say(page, "另外写上单位");
+    await expect.poll(repo.told).toContain("另外写上单位");
+    await repo.plan({ write: calc(42), says: "两样都改好了" });
+    await expect(page.getByText("两样都改好了")).toBeVisible({ timeout: 40_000 });
+    expect(await repo.told()).toMatch(/1\. 把计算结果改对\n\n2\. 另外写上单位/);
+    await expect(page.locator("[data-user-message]")).toHaveCount(2);
+    await expect.poll(repo.head, { timeout: 60_000 }).not.toBe(before);
+    expect(repo.git("rev-parse", "HEAD^"), "做到一半的没有单独提交").toBe(before);
+    expect(await repo.now()).toBe(calc(42));
+    await capture(page, "limit-both-done");
   });
 
   test("设备看不清目录里有哪些改动时写明原因，处理好以后列出文件先问一声再提交", async ({ page, repo }) => {

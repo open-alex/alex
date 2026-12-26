@@ -2,6 +2,8 @@ package hub
 
 import (
 	"fmt"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -311,4 +313,133 @@ func TestWhatWasToComeAfterItIsGivenBackWhenHeSaysSomethingElse(t *testing.T) {
 		t.Fatalf("it is asked %q", next.UserPrompt)
 	}
 	wantWaiting(t, d.h, d.res.ThreadID, store.FollowupUnsent, "", "顺便把标题改短")
+}
+
+// halfInCopy has a conversation run out of quota halfway through something in its copy.
+func (r *copyRig) halfInCopy(prompt, file, half string) (SendResult, string) {
+	r.t.Helper()
+	res, req := r.say(prompt, map[string]any{"write_intent": true})
+	if req.CWD == r.repo {
+		r.t.Fatal("it has no copy")
+	}
+	r.put(req.CWD, file, half)
+	r.atLimit(res)
+	return res, req.CWD
+}
+
+func (r *copyRig) atLimit(res SendResult) {
+	r.t.Helper()
+	r.hand.events <- protocol.AdapterEvent{SessionID: res.SessionID, Kind: "started", CLISessionID: "cli-1"}
+	r.hand.events <- protocol.AdapterEvent{SessionID: res.SessionID, Kind: "error", ErrorClass: domain.ErrQuotaExhaust, ErrorMessage: "limit", ResetsAt: r.h.now().Add(2 * time.Hour).Unix()}
+	waitForCondition(r.t, 30*time.Second, func() bool { return r.h.AtRest(r.t.Context(), res.ThreadID) }, "the turn to end")
+	if waits, err := limitWaits(r.t.Context(), r.h); err != nil || len(waits) != 1 {
+		r.t.Fatalf("%+v %v", waits, err)
+	}
+}
+
+func (r *copyRig) goesOn(after time.Duration) protocol.AdapterStartRequest {
+	r.t.Helper()
+	r.h.SetClock(func() time.Time { return time.Now().Add(after) })
+	sendWaiting(r.t.Context(), r.h)
+	select {
+	case next := <-r.hand.began:
+		return next
+	case <-time.After(5 * time.Second):
+		r.t.Fatal("it did not go on")
+	}
+	panic("unreachable")
+}
+
+const (
+	inYours  = "额度恢复后会在你的目录里接着做"
+	onInHis  = "额度恢复了，在你的目录里接着做。"
+	onAsEver = "额度恢复了，接着做。"
+)
+
+// Putting the copy back does not call the wait off. He reads where it goes on, both when he
+// does so and when it does.
+func TestACopyThatIsPutBackGoesOnInHisDirectory(t *testing.T) {
+	for _, how := range []string{"放回去", "放回去，副本留着"} {
+		t.Run(how, func(t *testing.T) {
+			r := newCopyRig(t)
+			letHimIn(t, r.h)
+			res, copied := r.halfInCopy("写周报", "周报.md", "半截\n")
+			keep := how != "放回去"
+			got := r.calls(res, http.MethodPost, "merge", map[string]any{"keep": keep}, http.StatusOK, "放回去了 1 个文件")
+			if strings.Contains(string(got), inYours) == keep {
+				t.Errorf("the receipt is %s", got)
+			}
+			if want := "放回去了 1 个文件。" + inYours; !keep {
+				r.wantLine(res, want)
+			}
+			next, said := r.goesOn(3*time.Hour), openThread(t, r.h, res.ThreadID).said()
+			if keep && (next.CWD != copied || !strings.Contains(said, onAsEver) || strings.Contains(said, onInHis)) ||
+				!keep && (next.CWD != r.repo || !strings.Contains(said, onInHis) || strings.Contains(said, onAsEver)) {
+				t.Fatalf("it went on in %s\n%s", next.CWD, said)
+			}
+			r.atLimit(res)
+			next, said = r.goesOn(6*time.Hour), openThread(t, r.h, res.ThreadID).said()
+			if !keep && (strings.Count(said, onInHis) != 1 || strings.Count(said, onAsEver) != 1) {
+				t.Fatalf("the time after that, in %s\n%s", next.CWD, said)
+			}
+			r.ends(res)
+		})
+	}
+}
+
+// In a project that Alex commits to, what is put back half done waits there as it did in
+// the copy: he is told once when it goes on, is asked nothing, and all of it is committed
+// when it is done.
+func TestAHalfThatIsPutBackIsNotCommittedBeforeItIsDone(t *testing.T) {
+	for _, how := range []string{"他点了放回去", "他早先说过，放回去就提交"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			r, first := stillInCopy(t, false)
+			letHimIn(t, r.h)
+			res, req := r.say("再写上说明", map[string]any{"thread_id": string(first.ThreadID), "write_intent": true})
+			r.put(req.CWD, "answer.go", "package app\n\nconst answer = 42 // half\n")
+			r.atLimit(res)
+			was := r.git("rev-parse HEAD")
+			if how == "他点了放回去" {
+				r.calls(res, http.MethodPost, "merge", nil, http.StatusOK, inYours)
+			} else { // others were at work in his directory until now
+				sess, err := r.h.store.GetSession(t.Context(), res.SessionID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				word := backWord{Session: sess.ID, Commit: messagesIn(t, r.h, res.ThreadID)[0].ID}
+				if _, _, err = putBack(t.Context(), r.h, sess, protocol.TurnUndoRequest{SessionID: sess.ID}, word); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 10 {
+				r.h.tickControls(t.Context())
+				time.Sleep(50 * time.Millisecond)
+			}
+			if u := r.record(res).Uncommitted; u == nil || u.Hold != store.HoldLimit || !slices.Equal(u.Files, []string{"answer.go", "calc.go"}) {
+				t.Fatalf("%+v", u)
+			}
+			if told := toldIn(t, r.h, res.ThreadID); len(told) != 0 {
+				t.Fatalf("it also says %q", told)
+			}
+			lanes, it := placed(t, r.h, inThread(res.ThreadID))
+			if !slices.Equal(lanes, []string{"等条件"}) || !strings.Contains(it.Detail, goesOnThen) || !slices.Equal(it.Files, []string{"answer.go", "calc.go"}) {
+				t.Fatalf("%v %+v", lanes, it)
+			}
+			if now := r.git("rev-parse HEAD"); now != was {
+				t.Fatal("half of it was committed")
+			}
+			if next := r.goesOn(3 * time.Hour); next.CWD != r.repo {
+				t.Fatalf("it went on in %s", next.CWD)
+			}
+			r.put(r.repo, "answer.go", "package app\n\nconst answer = 42 // the result\n")
+			r.ends(res)
+			r.comesTo(res, "刚完成", "没有推送（answer.go、calc.go）")
+			if told := toldIn(t, r.h, res.ThreadID); slices.ContainsFunc(told, func(s string) bool {
+				return strings.Contains(s, "没做完") || strings.Contains(s, "在这里说一声")
+			}) {
+				t.Fatalf("it said %q", told)
+			}
+		})
+	}
 }

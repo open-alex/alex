@@ -260,6 +260,7 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		changedIn(ctx, h, u, sess)
 		u.Title = title
 		saidFirst(ctx, h, u, command, outcome, sess)
+		half := (outcome == "put back" || outcome == "brought back") && waitsIn(ctx, h, []domain.ThreadID{th.ID})
 		if outcome == "brought back" {
 			outcome = "done" // as if it had been made there
 		}
@@ -269,7 +270,7 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		switch {
 		case outcome == "handed on": // and goes on right now
 			c.Harness = running
-		case outcome == "waits":
+		case outcome == "waits" || half: // it goes on with it, wherever it lies now
 			holdBack(u, store.HoldLimit)
 		case unsure:
 			doubt(u)

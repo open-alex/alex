@@ -40,6 +40,7 @@ type limitWait struct {
 	Round int                `json:"round"`
 	Over  bool               `json:"over,omitempty"` // it has waited often enough, and he decides
 	Past  bool               `json:"past,omitempty"` // he has said something since, and that decides. Kept for what is not done
+	Copy  string             `json:"copy,omitempty"` // where it worked, if not in his directory
 
 	last store.Delivery
 	raw  string
@@ -157,7 +158,7 @@ func waitForQuota(ctx context.Context, h *Hub, th domain.Thread, sess domain.Ses
 		}
 		return tell(plain), false, nil
 	}
-	w := limitWait{Turn: it.ID, Said: ledTo(ctx, h, it.InputID), Next: domain.MessageID(domain.NewID("msg")), At: h.now(), Until: time.Unix(broke.resets, 0).UTC(), Round: 1, last: last}
+	w := limitWait{Turn: it.ID, Said: ledTo(ctx, h, it.InputID), Next: domain.MessageID(domain.NewID("msg")), At: h.now(), Until: time.Unix(broke.resets, 0).UTC(), Round: 1, Copy: sess.WorktreePath, last: last}
 	was, on := wentOnWith(ctx, h, th.ID, it.InputID)
 	if on {
 		w.Said, w.Round = was.Said, was.Round+1
@@ -310,6 +311,9 @@ func afterLimit(ctx context.Context, h *Hub, w limitWait) (SendRequest, error) {
 		return SendRequest{}, err
 	}
 	notice := say.T("额度恢复了，接着做。")
+	if w.Copy != "" && sess.WorktreePath == "" { // he has put it back meanwhile
+		notice = say.T("额度恢复了，在你的目录里接着做。")
+	}
 	req := SendRequest{Channel: "web", ThreadID: it.ThreadID, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness,
 		Model: cmp.Or(sess.Model, "default"), Effort: cmp.Or(sess.Effort, "default"), CWD: sess.CWD,
 		PermissionMode: stepTier(ctx, h, store.MissionMailboxItem{ThreadID: it.ThreadID, Permission: sess.PermissionMode}), placed: true,
