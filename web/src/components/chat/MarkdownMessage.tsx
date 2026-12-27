@@ -12,6 +12,7 @@ import { Dialog } from "@/components/affect/dialog-clean";
 import { isJson } from "./chatUtils";
 import { DeviceFile, DevicePicture, FileInCode, readablePath } from "./DeviceFile";
 import { useDiagram } from "./useDiagram";
+import { ReadableTable } from "./TableReader";
 
 const headButton = "inline-flex h-[24px] items-center gap-1 rounded-[5px] px-1.5 text-[11px] transition-colors";
 const quiet = "text-[var(--ink-3)] hover:bg-[var(--fill)] hover:text-[var(--ink)]";
@@ -285,19 +286,18 @@ const components: Components = {
       </>
     );
   },
-  table({ children }) {
-    return (
-      <div data-table className="my-2 w-full overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--card)]">
-        <table>{children}</table>
-      </div>
-    );
-  },
+  table: ReadableTable,
 };
 // A saved report should never pull in remote tracking pixels. What is still being
 // written is drawn anew once it is there, and its pictures come with that.
 const evidenceComponents: Components = {
   ...components,
   img: ({ alt }) => <span>{alt || t`图片`}</span>,
+};
+
+const liveComponents: Components = {
+  ...evidenceComponents,
+  table: ({ node, children }) => <ReadableTable node={node} live>{children}</ReadableTable>,
 };
 
 type Node = {
@@ -400,7 +400,7 @@ const MarkdownPart = memo(function MarkdownPart({ text, live, answer, evidence }
   return (
     <ReactMarkdown
       remarkPlugins={live ? livePlugins : answer ? answerPlugins : plugins}
-      components={evidence ? evidenceComponents : components}
+      components={live ? liveComponents : evidence ? evidenceComponents : components}
       urlTransform={(url) => (LOCAL.test(url) ? url : defaultUrlTransform(url))}
     >
       {/* A last line of nothing but a mark is not one yet: a dash would turn the paragraph above it
