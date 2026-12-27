@@ -213,7 +213,11 @@ func readRow(ctx context.Context, h *Hub, id domain.OutboxID) (told bool, turn d
 func howItEnded(ctx context.Context, h *Hub, turn domain.Message) (text string, state FeishuTurnState) {
 	turn.ID = takenOverAs(ctx, h, turn.ID)
 	var status, message string
-	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status, coalesce((SELECT e.content FROM messages e WHERE e.thread_id=m.thread_id AND e.rowid>m.rowid AND e.session_id=i.session_id AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'')
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status, coalesce((SELECT e.content FROM messages e WHERE e.thread_id=m.thread_id AND e.rowid>m.rowid AND e.session_id=i.session_id AND e.sender_type='system'
+    AND CASE WHEN i.status='needs_review' THEN e.sender_id='hub-interrupted' ELSE e.content LIKE '[error%' END
+    AND NOT EXISTS (SELECT 1 FROM instructions n JOIN messages x ON x.id=json_extract(n.item,'$.input_message_id')
+      WHERE n.session_id=i.session_id AND x.rowid>m.rowid AND x.rowid<e.rowid)
+    ORDER BY e.rowid LIMIT 1),'')
  FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') WHERE m.id=? ORDER BY i.rowid DESC LIMIT 1`, turn.ID).Scan(&status, &message)
 	if errors.Is(err, sql.ErrNoRows) {
 		return say.T(feishuNeverStarted), FeishuTurnStateFailed
@@ -224,6 +228,10 @@ func howItEnded(ctx context.Context, h *Hub, turn domain.Message) (text string, 
 		return closeMarkdownFences(answer) + "\n\n> " + say.T("已停止。"), FeishuTurnStateCanceled
 	case status == "interrupted":
 		return say.T("已停止。"), FeishuTurnStateCanceled
+	case status == "needs_review":
+		// A card reopened while the device was settling this turn may have
+		// missed its last event. Use the same interruption notice as the page.
+		return cmp.Or(message, say.T(feishuResultUnknown)), FeishuTurnStateFailed
 	case status == "failed":
 		return stopLineIn(ctx, h, turn.ThreadID, status, message), FeishuTurnStateFailed
 	case answer != "" && !half:

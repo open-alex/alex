@@ -51,6 +51,12 @@ func TestFeishuRestartDoesNotReplaceTheReasonWithAnOldRead(t *testing.T) {
 				return told && h.AtRest(ctx, cmd.ThreadID)
 			}, "the device to report its interrupted turn")
 			has(t, openThread(t, h, cmd.ThreadID).said(), reason)
+			// A card being reopened while the device reports the interruption
+			// can miss the live terminal event. The saved turn must suffice.
+			recovered, state := howItEnded(ctx, h, domain.Message{ID: p.Shown.Turn, ThreadID: cmd.ThreadID})
+			if state != FeishuTurnStateFailed || !strings.Contains(recovered, reason) {
+				t.Errorf("reconstructed a different outcome: %s %q", state, recovered)
+			}
 			if err := takeUpReply(ctx, h, row, p); err != nil {
 				t.Fatal(err)
 			}
