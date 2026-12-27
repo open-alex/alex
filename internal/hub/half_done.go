@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"math"
@@ -132,58 +131,83 @@ func whatHeAsked(ctx context.Context, h *Hub, ids []domain.MessageID) (words []s
 }
 
 // nothingHalf stands before every check. It lets a change through that nothing is half done
-// in, or that he has had the rest done of, and puts that on record. Otherwise he is asked,
-// or has to wait for the answer.
+// in, or that he has had the rest done of, and puts that on record, or that he only wants to
+// know about. Otherwise he is asked, unless he has heard that already, or has to wait for the
+// answer.
 func nothingHalf(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (store.MissionControl, bool) {
 	u := *c.Uncommitted
-	if c.Job.Step != "check" || len(u.Half) == 0 {
+	if c.Job.Step != "check" || len(u.Half) == 0 || u.Only {
 		return c, true
 	}
-	words, err := h.store.OwnersWords(ctx, theOwner, each(u.Threads, u.Half[len(u.Half)-1]))
-	m, _, e := h.store.GetMission(ctx, mid)
-	if cmp.Or(err, e) != nil {
+	m, _, err := h.store.GetMission(ctx, mid)
+	if err != nil {
 		return c, false
 	}
-	words = slices.DeleteFunc(words, func(w store.Saying) bool { return w.Picked || ordersCheck(w.Text) })
-	on := false
-	if len(words) > 0 {
-		key := finishing{heardUpTo{mid, words[len(words)-1].ID}, len(u.Half)}
-		var ok bool
-		if on, ok = inTime(h, key, smallWait, func() bool { return hadItDone(context.WithoutCancel(ctx), h, u.Half, words) }); !ok {
-			return c, false
-		}
-		defer h.placing.Delete(key)
+	got, key, ok := hadTheRest(ctx, h, mid, u.Threads, u.Half)
+	if !ok {
+		return c, false
 	}
-	op := store.ControlChange{Now: h.now()}
-	if on {
-		u.Half = nil
-	} else {
-		u.Hold, u.Why, op.Also = store.HoldHalf, halfToo(ctx, h, &u), u.Threads
+	defer h.placing.Delete(key)
+	op := store.ControlChange{Now: h.now(), Also: u.Threads}
+	if got == restDone {
+		u.Half, u.Heard, c.Uncommitted = nil, "", &u
+		op.State = c
+		c, err = h.store.ChangeControl(ctx, mid, op)
+		return c, err == nil
 	}
-	if c.Uncommitted = &u; !on {
-		c.Rest(op.Now, op.Now.Add(stallInterval))
+	heard := got == restNotDone && u.Heard != ""
+	if u.Hold, u.Why = store.HoldHalf, u.Heard; !heard {
+		u.Why = halfToo(ctx, h, &u)
+	}
+	u.Heard, c.Uncommitted = "", &u
+	if c.Rest(op.Now, op.Now.Add(stallInterval)); !heard {
 		op.Tell = heldText(c, m)
 	}
-	if op.State = c; !on {
-		_ = tellResult(ctx, h, mid, op)
-		return c, false
-	}
-	c, err = h.store.ChangeControl(ctx, mid, op)
-	return c, err == nil
+	op.State = c
+	_ = tellResult(ctx, h, mid, op)
+	return c, false
 }
 
-// finishing is the key of a question in placing: whether so much of what broke off is done
-// by what he has said up to a message.
+// theRest is whether he has had the rest done of what broke off.
+type theRest int
+
+const (
+	restNotDone theRest = iota
+	restDone
+	restUnknown // nobody was there to ask, or could say
+)
+
+// finishing is the key of that question in placing: whether so much of what broke off is
+// done by what he has said up to a message.
 type finishing struct {
 	heardUpTo
 	half int
 }
 
-// hadItDone has a model judge that sees what broke off and all that he has said since. If
-// nobody can tell, it is not done.
-func hadItDone(ctx context.Context, h *Hub, half []domain.MessageID, words []store.Saying) bool {
+// hadTheRest finds that out by all he has said in these conversations since. What broke off
+// as well, or was stopped, has not finished anything. The answer may take until a later
+// round, and is there until the key is deleted.
+func hadTheRest(ctx context.Context, h *Hub, mid domain.MissionID, threads []domain.ThreadID, half []domain.MessageID) (got theRest, key finishing, ok bool) {
+	words, err := h.store.OwnersWords(ctx, theOwner, each(threads, half[len(half)-1]))
+	if err != nil {
+		return got, key, false
+	}
+	words = slices.DeleteFunc(words, func(w store.Saying) bool {
+		d, _, err := h.store.TurnFor(ctx, w.ID) // what went into a turn that was at work has none of its own
+		return w.Picked || ordersCheck(w.Text) || err == nil && slices.Contains([]string{"failed", "interrupted", "needs_review"}, d.State)
+	})
+	if len(words) == 0 {
+		return restNotDone, key, true
+	}
+	key = finishing{heardUpTo{mid, words[len(words)-1].ID}, len(half)}
+	got, ok = inTime(h, key, smallWait, func() theRest { return hadItDone(context.WithoutCancel(ctx), h, half, words) })
+	return got, key, ok
+}
+
+// hadItDone has a model judge that sees what broke off and all that he has said since.
+func hadItDone(ctx context.Context, h *Hub, half []domain.MessageID, words []store.Saying) theRest {
 	if len(words) > wordsAtOnce {
-		return false
+		return restUnknown
 	}
 	var broke []string
 	for _, text := range whatHeAsked(ctx, h, half) {
@@ -191,7 +215,13 @@ func hadItDone(ctx context.Context, h *Hub, half []domain.MessageID, words []sto
 	}
 	said, _ := toldBefore(words)
 	a, _, err := judged(ctx, h, decide.GoesOn(broke, said))
-	return err == nil && decide.OnWithIt(a)
+	switch {
+	case err == nil && decide.OnWithIt(a):
+		return restDone
+	case err == nil && decide.NotOnWithIt(a):
+		return restNotDone
+	}
+	return restUnknown
 }
 
 // halfToo says that what broke off first lies among the files.
@@ -204,4 +234,16 @@ func halfToo(ctx context.Context, h *Hub, u *store.Uncommitted) string {
 		return say.T("前面「%s」没做完，%s 改了还没有检查和提交。", plainLabel(words[0], 48), u.What())
 	}
 	return say.T("前面「%s」等 %d 句没做完，%s 改了还没有检查和提交。", plainLabel(words[0], 48), len(words), u.What())
+}
+
+// halfPassed says so of what he only wanted to know about.
+func halfPassed(ctx context.Context, h *Hub, u *store.Uncommitted) string {
+	words := slices.DeleteFunc(whatHeAsked(ctx, h, u.Half), ordersOn)
+	switch len(words) {
+	case 0:
+		return say.T("检查通过了，前面有一轮没做完，所以还没提交。")
+	case 1:
+		return say.T("检查通过了，前面「%s」没做完，所以还没提交。", plainLabel(words[0], 48))
+	}
+	return say.T("检查通过了，前面「%s」等 %d 句没做完，所以还没提交。", plainLabel(words[0], 48), len(words))
 }

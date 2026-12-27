@@ -239,15 +239,15 @@ test.describe("从域名", () => {
     for (const name of ["owner", "doing", "waiting", "replied"]) await expect(lane(page, name), name).toHaveCount(0);
   });
 
-  test("改到一半出错断了，又做完他说的另一句，写明前一句没做完来问，接着做完才一起提交", async ({ page, repo }) => {
+  test("改到一半出错断了，又做完他说的另一句，写明前一句没做完来问，只再查一遍也不提交，让它做完才一起提交", async ({ page, repo }) => {
     test.setTimeout(240_000);
     await host(page, repo);
     const before = repo.head(), card = waiting(page), unit = "\n// 单位：元\n";
     const both = "前面「把计算结果改对」没做完，calc.go 改了还没有检查和提交。";
-    await repo.plan({ write: calc(7), fails: true });
+    await repo.plan({ write: calc(42), fails: true });
     await say(page, "把计算结果改对");
     await expect(card).toContainText("没做完：模型服务出错", { timeout: 60_000 });
-    await repo.plan({ write: calc(7) + unit, says: "单位写上了" });
+    await repo.plan({ write: calc(42) + unit, says: "单位写上了" });
     await say(page, "另外写上单位");
     await expect(page.getByText("单位写上了")).toBeVisible({ timeout: 40_000 });
     await expect(card).toContainText(both, { timeout: 40_000 });
@@ -259,9 +259,17 @@ test.describe("从域名", () => {
     await page.goto("/progress");
     await expect(lane(page, "owner")).toContainText(both);
     expect(repo.head(), "做到一半的没有提交").toBe(before);
-    await repo.plan({ write: calc(42) + unit, says: "两样都好了" });
     await page.goto(thread);
-    await say(page, "继续");
+    const passed = "检查通过了，前面「把计算结果改对」没做完，所以还没提交。";
+    await say(page, "重新检查");
+    await expect(card).toContainText(passed, { timeout: 90_000 });
+    await bothWidths(page, "half-only-checked", card, async () => {
+      await expect(card.getByRole("button", { name: "检查并提交" })).toBeVisible();
+      await expect(page.getByText(passed + "想接着做，在这里说一声。")).toHaveCount(1);
+    });
+    expect(repo.head(), "只说再查一遍，没有提交").toBe(before);
+    await repo.plan({ says: "核对过了，前面断掉的那句其实已经改对" }); // and it writes nothing more
+    await say(page, "接着把它改对");
     await expect(page.getByText("没有推送（calc.go）").first()).toBeVisible({ timeout: 90_000 });
     await expect(card).toHaveCount(0);
     expect(repo.git("rev-parse", "HEAD^"), "一起提交，只有一次").toBe(before);

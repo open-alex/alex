@@ -37,6 +37,8 @@ type Uncommitted struct {
 	Read     domain.MessageID       `json:"read,omitempty"`   // while it waits for him to let it go: the last thing of his that was read
 	Title    string                 `json:"title,omitempty"`  // what the change does, for its commit
 	Half     []domain.MessageID     `json:"half,omitempty"`   // what he has asked for that is only half done in them, the last one last
+	Only     bool                   `json:"only,omitempty"`   // he has had them checked with that in them, and has not said that it may be committed
+	Heard    string                 `json:"heard,omitempty"`  // of why they wait, with nothing changed since. He is not told that again
 
 	// Past is the last message in each of the conversations that does not count any more.
 	// It is about something else, or he has let this go since.
@@ -129,7 +131,7 @@ func Names(files []string) string {
 
 // LetGo notes that he wants it committed as it is, whatever he has said up to there.
 func (u *Uncommitted) LetGo(upTo map[domain.ThreadID]domain.MessageID) {
-	u.Read, u.Past, u.Half = "", upTo, nil
+	u.Read, u.Past, u.Half, u.Only = "", upTo, nil, false
 }
 
 // What names the files at the start of a sentence.

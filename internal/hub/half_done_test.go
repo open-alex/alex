@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -161,6 +162,144 @@ func TestHeHasAHalfFinished(t *testing.T) {
 		s.ends(turn, "done")
 		s.wants(mustThread(t, s.h, tid).MissionID, "等你", "review", bothHeld)
 	})
+}
+
+// The executor may have been through with it when it broke off, and find nothing left to do.
+// He has had it finished all the same. If he only asks something, he is not told once more.
+func TestHeHasAHalfFinishedThatNeedsNoMore(t *testing.T) {
+	for how, breaks := range breaksOff {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid, turn := s.takesOn(twoColumns)
+			s.edit("login.go", "两列")
+			breaks(s, turn)
+			s.checks("passed")
+			s.ends(s.turn(tid, "日志在哪"), "done")
+			mid := mustThread(t, s.h, tid).MissionID
+			s.wants(mid, "等你", "review", "login.go 改了还没有检查和提交")
+			was := toldIn(t, s.h, tid)
+			s.ends(s.turn(tid, "日志有多大"), "done")
+			if told := toldIn(t, s.h, tid); len(told) != len(was) || len(s.took) != 0 {
+				t.Fatalf("提交了 %v，又说了 %q", s.took, told[len(was):])
+			}
+			s.saysOfHalf("breaks")
+			s.ends(s.turn(tid, "接着弄"), "done")
+			told := toldIn(t, s.h, tid)
+			if len(told) != len(was)+1 || !strings.HasPrefix(told[len(was)], "前面「把登录页改成两列」没做完") { // nobody can tell, so it is up to him
+				t.Fatalf("说的是 %q", told[len(was):])
+			}
+			s.saysOfHalf("")
+			s.ends(s.turn(tid, "接着把两列做完"), "done")
+			if left := s.left(); len(left) != 0 {
+				t.Fatalf("还剩 %v：%+v", left, s.control(mid).Uncommitted)
+			}
+			if told = toldIn(t, s.h, tid)[len(told):]; len(told) != 1 || !strings.Contains(told[0], "已提交") {
+				t.Fatalf("说的是 %q", told)
+			}
+		})
+	}
+}
+
+// He wants to know whether it passes, half done or not. That is no word to commit the half,
+// however it is said, and he hears what is still missing. Then it is up to him again.
+func TestAHalfThatHeHasCheckedAgain(t *testing.T) {
+	recheck := map[string]func(s *site, tid domain.ThreadID){
+		"他打的": func(s *site, tid domain.ThreadID) { s.says(tid, "重新检查", nil) },
+		"他说的，模型照做": func(s *site, tid domain.ThreadID) {
+			turn := s.turn(tid, "再跑一遍检查，看看现在能不能过")
+			asks(s.t, s.h, turn.cmd, map[string]any{"action": "recheck"})
+			s.ends(turn, "done")
+		},
+	}
+	const passed = "检查通过了，前面「把登录页改成两列」没做完，所以还没提交。"
+	for how, does := range recheck {
+		for then, says := range map[string]string{"检查并提交": "检查并提交", "没有要再改的": "接着把两列做完", "只问一句": "日志在哪"} {
+			t.Run(how+"，"+then, func(t *testing.T) {
+				t.Parallel()
+				s, tid, mid := halfAndMore(t, "出错")
+				was := len(toldIn(t, s.h, tid))
+				does(s, tid)
+				s.settle()
+				s.wants(mid, "等你", "review", passed)
+				if told := toldIn(t, s.h, tid)[was:]; len(s.took) != 0 || len(s.titles) != 1 || len(told) != 1 || told[0] != passed+"想接着做，在这里说一声。不用再改的话，回「检查并提交」。" {
+					t.Fatalf("检查了 %v，提交了 %v，说的是 %q", s.titles, s.took, told)
+				}
+				if _, turn := s.says(tid, says, nil); turn != nil {
+					s.ends(turn, "done")
+				}
+				if then != "只问一句" {
+					if left := s.left(); len(left) != 0 {
+						t.Fatalf("还剩 %v：%+v", left, s.control(mid).Uncommitted)
+					}
+					return
+				}
+				s.wants(mid, "等你", "review", passed)
+				if told := toldIn(t, s.h, tid)[was:]; len(s.took) != 0 || len(told) != 1 {
+					t.Fatalf("提交了 %v，说的是 %q", s.took, told)
+				}
+			})
+		}
+		for then, want := range map[string]string{"返修也没通过": "独立检查尚未通过", "返修以后通过了": passed} {
+			t.Run(how+"，没通过，"+then, func(t *testing.T) {
+				t.Parallel()
+				s, tid, mid := halfAndMore(t, "出错")
+				s.checks("failed")
+				does(s, tid)
+				s.settle()
+				for i, turn := 0, s.running(); turn != nil; i, turn = i+1, s.running() { // it is mended as ever, and a half is still one after that
+					if turn.cmd.ThreadID != tid || i > 1 {
+						t.Fatalf("还在做 %s", turn.cmd.UserPrompt)
+					}
+					if want == passed {
+						s.checks("passed")
+					}
+					s.edit("title.go", strings.Repeat("短", i+2))
+					s.ends(turn, "done")
+				}
+				s.wants(mid, "等你", "review", want)
+				if len(s.took) != 0 || s.now["title.go"] == "短" {
+					t.Fatalf("提交了 %v，没有返修：%+v", s.took, s.control(mid).Uncommitted)
+				}
+			})
+		}
+	}
+}
+
+// That he has it gone on with counts only once that is done. If it breaks off as well, or
+// he stops it, what he says next has not finished anything, though none of it has changed
+// a file.
+func TestAHalfThatWasNotFinishedEither(t *testing.T) {
+	for how, ends := range map[string]string{"出错": "failed", "他停下了": "killed"} {
+		for _, next := range []string{"日志在哪", "标题也改短一点"} {
+			t.Run(how+"，"+next, func(t *testing.T) {
+				t.Parallel()
+				s := newSite(t)
+				tid, turn := s.takesOn(twoColumns)
+				s.edit("login.go", "半截")
+				s.ends(turn, "failed")
+				s.checks("passed")
+				turn = s.turn(tid, "接着弄")
+				if ends == "killed" {
+					mustStop(t, s.h, tid, "")
+				}
+				s.ends(turn, ends)
+				if turn = s.turn(tid, next); next != "日志在哪" {
+					s.edit("title.go", "短")
+				}
+				s.ends(turn, "done")
+				mid := mustThread(t, s.h, tid).MissionID
+				if len(s.took) != 0 {
+					t.Fatalf("提交了 %v", s.took)
+				}
+				s.wants(mid, "等你", "review", "改了还没有检查和提交")
+				s.ends(s.turn(tid, "接着弄"), "done")
+				if left := s.left(); len(left) != 0 {
+					t.Fatalf("还剩 %v：%+v", left, s.control(mid).Uncommitted)
+				}
+			})
+		}
+	}
 }
 
 // Nobody can say whether he has had it finished, so he is asked.
@@ -373,4 +512,37 @@ func TestAHalfThatComesOutOfACopy(t *testing.T) {
 		}
 		r.comesTo(res, "刚完成", "没有推送（help.go）")
 	})
+	t.Run("副本里没做完的，只算在那一份副本里", func(t *testing.T) {
+		t.Parallel()
+		r, res, req := half(t, "出错")
+		if in := halfCopyOf(t, r, res); in.Path != req.CWD || len(in.Half) != 1 {
+			t.Fatalf("记着 %+v", in)
+		}
+		r.git("worktree remove --force '" + req.CWD + "'") // not by way of Alex
+		r.calls(res, http.MethodGet, "diff", nil, http.StatusOK, "")
+		next, on := r.say("标题也改短", map[string]any{"thread_id": string(res.ThreadID), "write_intent": true})
+		if on.CWD == r.repo || on.CWD == req.CWD {
+			t.Fatalf("在 %s", on.CWD)
+		}
+		r.put(on.CWD, "title.go", "package app\n")
+		r.ends(next)
+		r.calls(next, http.MethodPost, "merge", nil, http.StatusOK, "放回去了")
+		if u := r.record(next).Uncommitted; u == nil || len(u.Half) != 0 {
+			t.Errorf("还记着原来那份副本里的：%+v", u)
+		}
+		r.orders(next, "检查并提交")
+		if in := halfCopyOf(t, r, res); len(in.Half) != 0 { // that copy has gone back, and nothing was half done in it
+			t.Errorf("还记着 %+v", in)
+		}
+	})
+}
+
+func halfCopyOf(t *testing.T, r *copyRig, res SendResult) (in halfCopy) {
+	t.Helper()
+	if raw, err := r.h.store.GetSystemState(t.Context(), halfCopies+string(res.ThreadID)); err == nil {
+		if err = json.Unmarshal([]byte(raw), &in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return in
 }

@@ -264,7 +264,9 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	if project.Finish == "verify" { // nothing of anybody's is committed
 		u.Ask, u.Change.DirtyStart = nil, false
 	}
+	again := !made && outcome == "done" && !asks && unseen(u) && u.Heard == "" // he may have had it finished, and is still to say so
 	if made {
+		u.Heard, u.Only = "", u.Only && repair
 		u.Threads = append(slices.DeleteFunc(slices.Clone(u.Threads), func(id domain.ThreadID) bool { return id == th.ID }), th.ID)
 		u.Revision = m.CurrentRevisionNo
 		changedIn(ctx, h, u, sess)
@@ -312,6 +314,11 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		if u.Hold == "" && waitsIn(ctx, h, u.Threads[:len(u.Threads)-1]) { // half of it is from another conversation
 			holdBack(u, store.HoldLimit)
 		}
+	} else if outcome == "done" && len(u.Half) > 0 && (u.Hold == store.HoldHalf || u.Hold == store.HoldLimit && !waitsIn(ctx, h, u.Threads)) && !asks && !stale && !free(sess) && !u.Mixed() {
+		if u.Only = false; u.Hold == store.HoldHalf {
+			u.Heard = u.Why
+		}
+		u.Hold = "" // he may have had it finished though nothing was left to change, see nothingHalf
 	} else if u.Hold == store.HoldLimit && outcome == "done" && !waitsIn(ctx, h, u.Threads) { // he asked for something else instead
 		holdBack(u, store.HoldHalf)
 	} else if u.Hold == store.HoldLimit && (outcome == "failed" || outcome == "interrupted") && !waitsIn(ctx, h, u.Threads) {
@@ -326,8 +333,11 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		c.Phase, c.Asked = "working", false // the next step of the goal goes on from here
 	}
 	tell := ""
-	if !u.GoesOn() && !asks && u.Hold != store.HoldLimit && (made || repair || was.Hold != u.Hold || was.Why != u.Why) {
+	if !u.GoesOn() && !asks && u.Hold != store.HoldLimit && (made || repair || again || was.Hold != u.Hold || was.Why != u.Why) {
 		tell = heldText(c, m)
+	}
+	if again {
+		u.Heard = u.Why
 	}
 	if err = tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: tell, Now: h.now()}); err == nil && c.Phase == "checking" && c.Job != nil && u.Title == "" && len(u.Half) == 0 && project.Finish != "verify" {
 		titleOfCommit(ctx, h, c, 0)
@@ -518,6 +528,11 @@ func doubt(u *store.Uncommitted) {
 		return
 	}
 	u.Hold, u.Why = store.HoldAsk, say.T("有一轮没能从头看到尾，分不清 %s 是谁改的，先不检查也不提交。", store.Names(u.Ask))
+}
+
+// unseen tells whether that is all he is asked about.
+func unseen(u *store.Uncommitted) bool {
+	return u.Hold == store.HoldAsk && len(u.Ask) > 0 && len(u.Doubts) == 0 && !u.Raised && !u.Change.DirtyStart
 }
 
 // free tells whether nothing was to stop a turn, so that it is not checked either.
@@ -935,7 +950,7 @@ func watchHeld(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 
 // checkNow has the files checked as they are, because the owner says so. If he wants
 // them committed too, what he was asked about goes along, and nothing that he said
-// before keeps them back.
+// before keeps them back. If he does not say so, what is only half done in them does.
 func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (string, error) {
 	c, err := h.store.Control(ctx, mid)
 	if err != nil {
@@ -955,21 +970,27 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (s
 	if !c.Held() {
 		return say.T("已经在检查了，结果出来会告诉你。"), nil
 	}
-	if commit {
+	verify := c.Job != nil && c.Job.Finish == "verify"
+	switch {
+	case commit:
 		u.Agree()
 		last, err := h.store.LastSaid(ctx, u.Threads)
 		if err != nil {
 			return "", err
 		}
 		u.LetGo(last)
+	case verify:
+		u.Half = nil // he has read what is not done in them, and that is all he can say
+	default:
+		u.Only = len(u.Half) > 0
 	}
-	u.Half = nil // he has read what is not done in them
+	u.Heard = ""
 	// As they are, and not when more is done to them.
 	for _, tid := range u.Threads {
 		asItIs(ctx, h, tid)
 	}
 	passed := commit && passedCheck(c) && c.Blind == nil
-	commit = commit && (c.Job == nil || c.Job.Finish != "verify")
+	commit = commit && !verify
 	if h.nodes.IsOnline(u.Node) && !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository) && noteNow(ctx, h, mid, u) {
 		passed = false
 	}

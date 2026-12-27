@@ -253,6 +253,12 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 			build.Summary = r.Commit + " · " + r.BinaryHash
 			recordEvidence(&c, "构建", build, now)
 		}
+		if len(u.Half) > 0 { // he wanted to know, and has not said that it may be committed
+			u.Only, u.Hold, u.Why = false, store.HoldHalf, halfPassed(ctx, h, u)
+			c.Rest(now, now)
+			op.Tell = heldText(c, m)
+			break
+		}
 		g, last, ok := mayCommit(ctx, h, mid, u)
 		if !ok {
 			return // and ask again

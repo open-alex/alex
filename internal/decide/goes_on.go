@@ -30,3 +30,6 @@ func GoesOn(unfinished []string, since []Told) Question {
 
 // OnWithIt tells whether he has, after an answer.
 func OnWithIt(a Answer) bool { return likely(a, goesOn) >= LikelyOn }
+
+// NotOnWithIt tells whether he surely has not. In between nobody can say.
+func NotOnWithIt(a Answer) bool { return likely(a, goesOn) <= 1-LikelyOn }

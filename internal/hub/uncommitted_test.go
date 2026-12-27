@@ -214,6 +214,47 @@ func TestATurnTheDeviceLost(t *testing.T) {
 	}
 }
 
+// He has it finished, and there was nothing left to change. The question is still open, so he
+// hears it once more. It does not follow everything that he says from then on.
+func TestALostTurnIsAskedAboutAgainWhenItNeedsNoMore(t *testing.T) {
+	s := newSite(t)
+	tid, turn := s.takesOn(twoColumns)
+	s.edit("login.go", "两列")
+	s.loses(turn)
+	s.checks("passed")
+	const asked = "分不清 login.go 是谁改的，先不检查也不提交。要一起提交，回「检查并提交」"
+	for i, want := range []int{2, 2} {
+		s.ends(s.turn(tid, []string{"接着把两列做完", "日志在哪"}[i]), "done")
+		if told := toldIn(t, s.h, tid); len(told) != want || !strings.Contains(told[want-1], asked) || len(s.took) != 0 {
+			t.Fatalf("提交了 %v，说的是 %q", s.took, told)
+		}
+	}
+	turn = s.turn(tid, "标题也改短一点")
+	s.edit("title.go", "短")
+	s.ends(turn, "done")
+	s.ends(s.turn(tid, "好了吗"), "done")
+	if told := toldIn(t, s.h, tid); len(told) != 4 {
+		t.Fatalf("说的是 %q", told)
+	}
+	s.says(tid, "检查并提交", nil)
+	if left := s.left(); len(left) > 0 {
+		t.Fatalf("还剩 %v", left)
+	}
+}
+
+// What he has written himself is still his, whatever is done next, so he is asked that once.
+func TestHisOwnIsNotAskedAboutAgain(t *testing.T) {
+	s := newSite(t)
+	s.edit("login.go", "本人写的")
+	tid, turn := s.takesOn(twoColumns)
+	s.edit("login.go", "两列")
+	s.ends(turn, "done")
+	s.ends(s.turn(tid, "接着把两列做完"), "done")
+	if told := toldIn(t, s.h, tid); len(told) != 1 || !strings.Contains(told[0], "动手之前，login.go 里就有没提交的改动。") {
+		t.Fatalf("说的是 %q", told)
+	}
+}
+
 // If it had changed nothing, everything goes on as it was.
 func TestAQuestionTheDeviceLost(t *testing.T) {
 	s := newSite(t)
