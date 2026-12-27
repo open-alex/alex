@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -1687,7 +1688,24 @@ func routes(h *Hub) *http.ServeMux {
 		if strings.TrimSpace(rng) == "" {
 			rng = "7d"
 		}
-		rep, err := h.store.GetTelemetryUsage(r.Context(), rng, h.now())
+		source := r.URL.Query().Get("begun_by")
+		if !slices.Contains([]string{"", "owner", "alex", "schedule", "other", "unknown"}, source) {
+			http.Error(w, say.T("请检查用量的发起人筛选条件"), http.StatusBadRequest)
+			return
+		}
+		owner := h.ownerWorkspace(r)
+		if source != "" && !owner {
+			http.Error(w, say.T("请在本人网页查看用量明细"), http.StatusForbidden)
+			return
+		}
+		rep, err := h.store.UsageByOrigin(r.Context(), rng, h.now(), source)
+		if !owner {
+			rep.ByWork = nil
+		} else {
+			for i, row := range rep.ByWork {
+				rep.ByWork[i].Label = plainLabel(cleanThreadTitle(row.Label), 128)
+			}
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

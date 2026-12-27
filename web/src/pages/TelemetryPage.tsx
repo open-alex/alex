@@ -11,6 +11,7 @@ import { Breakdown } from "@/components/telemetry/Breakdown";
 import { BudgetCard } from "@/components/telemetry/BudgetCard";
 import { OpsCards } from "@/components/telemetry/OpsCards";
 import { QuotaCard } from "@/components/telemetry/QuotaCard";
+import { UsageByWork, workName } from "@/components/telemetry/UsageByWork";
 import { UsageChart } from "@/components/telemetry/UsageChart";
 import { UsageHeatmap } from "@/components/telemetry/UsageHeatmap";
 import { UsageKpis } from "@/components/telemetry/UsageKpis";
@@ -38,7 +39,8 @@ function rangeText(r: UsageRange): string {
 }
 
 function csvCell(v: string | number): string {
-  const s = String(v);
+  // A conversation title can start with a spreadsheet formula.
+  const s = typeof v === "string" && /^\s*[=+@-]/.test(v) ? "'" + v : String(v);
   if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }
@@ -75,6 +77,13 @@ function exportUsageCSV(report: TelemetryUsageReport) {
         .join(","),
     );
   }
+  for (const r of report.by_work ?? []) {
+    lines.push(
+      ["by_work", r.key, workName(r), r.runs, r.input_tokens, r.cached_tokens, r.output_tokens, r.cost_usd > 0 ? r.cost_usd.toFixed(6) : ""]
+        .map(csvCell)
+        .join(","),
+    );
+  }
   const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -87,16 +96,17 @@ function exportUsageCSV(report: TelemetryUsageReport) {
 }
 
 export function TelemetryPage() {
+  const [origin, setOrigin] = useState("");
   const [range, setRange] = useState<UsageRange>("7d");
 
   const reportQ = useQuery({
-    queryKey: ["telemetryUsage", range],
-    queryFn: () => api.telemetryUsage(range),
+    queryKey: ["telemetryUsage", range, origin],
+    queryFn: () => api.telemetryUsage(range, origin),
     refetchInterval: 15000,
   });
   const heatmapQ = useQuery({
-    queryKey: ["telemetryUsage", "90d"],
-    queryFn: () => api.telemetryUsage("90d"),
+    queryKey: ["telemetryUsage", "90d", origin],
+    queryFn: () => api.telemetryUsage("90d", origin),
     refetchInterval: 60000,
   });
 
@@ -140,6 +150,18 @@ export function TelemetryPage() {
             />
           </div>
 
+          <label className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--ink-2)]">
+            {t`谁发起的`}
+            <select aria-label={t`谁发起的`} value={origin} onChange={(event) => setOrigin(event.target.value)} className="max-w-full rounded-md border border-[var(--hairline)] bg-[var(--surface)] px-2 py-1.5 text-[var(--ink)]">
+              <option value="">{t`全部`}</option>
+              <option value="owner">{t`你`}</option>
+              <option value="alex">{t`Alex 自己`}</option>
+              <option value="schedule">{t`定时任务`}</option>
+              <option value="other">{t`别人`}</option>
+              <option value="unknown">{t`早期记录，发起人未知`}</option>
+            </select>
+          </label>
+
           {reportQ.isError && !report ? (
             <div role="alert" className="flex items-center gap-3 py-8 text-[13px] text-[var(--danger-fg)]">{t`用量报表加载失败。`}<Button size="sm" variant="secondary" onClick={() => void reportQ.refetch()}>{t`重试`}</Button>
             </div>
@@ -149,6 +171,8 @@ export function TelemetryPage() {
           ) : (
             <>
               <UsageKpis totals={report.totals} rangeLabel={label} />
+
+              <UsageByWork key={range + origin} report={report} />
 
               <QuotaCard />
 
