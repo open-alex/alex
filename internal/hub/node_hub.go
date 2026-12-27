@@ -96,12 +96,13 @@ type NodeHub struct {
 	retry      time.Duration // first pause before a record that could not be stored is asked for again
 	noticeFor  time.Duration // how long the page says that a stranger came
 
-	mu         sync.RWMutex
-	conns      map[domain.NodeID]*nodeConn
-	refused    map[domain.NodeID]int       // the protocol each device spoke when it was turned away
-	strangers  map[domain.NodeID]time.Time // when somebody last came without the credentials
-	pendingRPC map[string]rpcWaiter
-	looks      singleflight.Group
+	mu          sync.RWMutex
+	conns       map[domain.NodeID]*nodeConn
+	refused     map[domain.NodeID]int       // the protocol each device spoke when it was turned away
+	strangers   map[domain.NodeID]time.Time // when somebody last came without the credentials
+	pendingRPC  map[string]rpcWaiter
+	looks       singleflight.Group
+	transitions sync.Map // domain.NodeID -> *sync.Mutex, for registered devices
 }
 
 func (nh *NodeHub) SetOnNodeChange(fn func(ctx context.Context, nodeID domain.NodeID, online bool)) {
@@ -157,6 +158,16 @@ func NewNodeHub(st *store.Store, gw *MCPGateway, slots *SlotManager, onEvent Eve
 	return nh
 }
 
+// A replacement can register before the previous socket has persisted
+// its disconnect. The new active set must see the old recovery records.
+// Serialise changes per device without holding mu across callbacks or I/O.
+func (nh *NodeHub) transition(id domain.NodeID) func() {
+	value, _ := nh.transitions.LoadOrStore(id, new(sync.Mutex))
+	lock := value.(*sync.Mutex)
+	lock.Lock()
+	return lock.Unlock
+}
+
 func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	auth := strings.TrimSpace(r.Header.Get("Authorization"))
 	tok := strings.TrimPrefix(auth, "Bearer ")
@@ -193,11 +204,13 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	c.SetReadLimit(protocol.MaxWSFrameBytes)
 	nc := &nodeConn{nodeID: node.ID, key: node.AuthTokenHash, conn: c}
 	defer func(offCtx context.Context) {
+		unlock := nh.transition(node.ID)
 		detached := nh.detachConn(node.ID, nc)
 		if detached {
 			_ = nh.store.SetNodeStatus(offCtx, node.ID, domain.NodeOffline)
 			nh.notifyNodeChange(offCtx, node.ID, false)
 		}
+		unlock()
 		_ = c.Close(websocket.StatusNormalClosure, "closed")
 	}(context.WithoutCancel(r.Context()))
 
@@ -329,6 +342,8 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			_ = nc.conn.Close(websocket.StatusPolicyViolation, "invalid register params")
 			return
 		}
+		unlock := nh.transition(nodeID)
+		defer unlock()
 		// The device may have been removed or paired anew since this connection was let in.
 		if n, err := nh.store.GetNode(ctx, nodeID); errors.Is(err, sql.ErrNoRows) || err == nil && n.AuthTokenHash != nc.key {
 			_ = nc.conn.CloseNow()
