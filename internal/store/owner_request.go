@@ -290,3 +290,13 @@ func (s *Store) LastWait(ctx context.Context, mid domain.MissionID) (tr domain.T
 	replaced, err := s.IntervenedWaits(ctx)
 	return tr, tr.RunCount > 0 && !replaced[tr.ID], err
 }
+
+// StoppedInItsTurn tells whether what a mission waited for has come, and he has stopped what
+// began then and nothing has been answered in the conversation since.
+func (s *Store) StoppedInItsTurn(ctx context.Context, mid domain.MissionID, tid domain.ThreadID, but string) (yes bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT
+ COALESCE((SELECT i.status FROM instructions i WHERE json_extract(i.item,'$.wait_id')=(SELECT id FROM triggers WHERE mission_id=?1 AND kind='condition' ORDER BY rowid DESC LIMIT 1) ORDER BY i.rowid DESC LIMIT 1),'')='interrupted'
+ AND COALESCE((SELECT i.status FROM instructions i JOIN sessions s ON s.id=i.session_id WHERE s.thread_id=?2 AND i.delivery<>'' AND i.id<>?3 ORDER BY i.rowid DESC LIMIT 1),'')='interrupted'`,
+		string(mid), string(tid), but).Scan(&yes)
+	return yes, err
+}

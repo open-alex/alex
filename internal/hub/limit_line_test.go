@@ -558,6 +558,52 @@ func TestHeDropsSomethingElseThanWhatIsDone(t *testing.T) {
 	s.wants(mid, "等你", "confirm", "等你确认是否做完")
 }
 
+// So it is with what has only been answered. What he stops is something else then, or he has
+// had it finished after all.
+func TestHeDropsSomethingElseThanWhatIsAnswered(t *testing.T) {
+	for name, meanwhile := range map[string]func(s *site, tid domain.ThreadID, first *aTurn){
+		"答完又问了别的": func(s *site, tid domain.ThreadID, first *aTurn) {
+			s.ends(first, "done")
+			s.settle()
+			s.ends(s.turn(tid, "顺便看看日志在哪"), "done")
+		},
+		"停的是后来问的": func(s *site, tid domain.ThreadID, first *aTurn) {
+			s.ends(first, "done")
+			s.settle()
+			turn := s.turn(tid, "顺便看看日志在哪")
+			mustStop(s.t, s.h, tid, "")
+			s.ends(turn, "killed")
+		},
+		"停了又让它做完": func(s *site, tid domain.ThreadID, first *aTurn) {
+			mustStop(s.t, s.h, tid, "")
+			s.ends(first, "killed")
+			s.ends(s.turn(tid, "继续"), "done")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid, turn := s.takesOn("十分钟后把本周改动整理成周报发我")
+			asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "time", "seconds": 600, "then": "把本周改动整理成周报"})
+			s.ends(turn, "done")
+			mid := s.about(tid)
+			s.later(11 * time.Minute)
+			s.settle()
+			meanwhile(s, tid, s.running())
+			s.settle()
+			turn = s.turn(tid, "日志不用看了")
+			if got, no := calls(t, s.h, turn.cmd, ownerRequestTool, map[string]any{"action": "drop"}); !strings.Contains(no, "没有还在等的事") {
+				t.Errorf("he reads %q, and the model %q", got["receipt"], no)
+			}
+			s.ends(turn, "done")
+			s.settle()
+			if got := missionStatus(t, s.h, mid); got == domain.MissionArchived {
+				t.Errorf("the report is gone: %s", s.control(mid).Detail)
+			}
+		})
+	}
+}
+
 // He takes what there is of it as it is, and so it is done, whether he has said something
 // else there before or not.
 func TestHeTakesTheHalfInLineAsItIs(t *testing.T) {

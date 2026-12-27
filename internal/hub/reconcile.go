@@ -39,7 +39,7 @@ func (h *Hub) ReconcileOrphanSessions(ctx context.Context, nodeID domain.NodeID,
 		if sess.NodeID != nodeID {
 			continue
 		}
-		if _, alive := activeSet[sess.ID]; alive {
+		if _, alive := activeSet[sess.ID]; alive || turns[sess.ID].State == "queued" { // or it is about to go out
 			continue
 		}
 		if !sess.UpdatedAt.IsZero() && sess.UpdatedAt.After(cutoff) {

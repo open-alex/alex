@@ -961,13 +961,15 @@ func (c *ownerCall) dropWork(ctx context.Context) (store.OwnerRequest, error) {
 	if e != nil {
 		return done, e
 	}
-	if err != nil && control.Uncommitted.Open() {
-		return done, notCommitted(control)
+	if err != nil { // only what he has stopped himself is still his to drop, all else is done
+		if stopped, e := c.h.store.StoppedInItsTurn(ctx, c.th.MissionID, c.th.ID, c.turn.Command); e != nil || !stopped {
+			return done, cmp.Or(e, err)
+		}
+		if control.Uncommitted.Open() {
+			return done, notCommitted(control)
+		}
 	}
 	if !control.PutOff || control.Reminder || control.WaitID != "" || control.Uncommitted.Open() {
-		return done, err
-	}
-	if err != nil && (control.Reached != nil || control.Job != nil || len(control.Evidence) > 0) { // it is done, so he means something else
 		return done, err
 	}
 	if only, e := c.onlyForThis(ctx, control); e != nil || !only {
