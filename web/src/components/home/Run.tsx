@@ -1,8 +1,8 @@
 import { t } from "@lingui/core/macro";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { ToolRunSummary } from "@/api/client";
 import { Clock } from "@/components/home/Clock";
-import type { StepsOpen } from "@/components/home/Reply";
+import { useShownSteps, type StepsOpen } from "@/components/home/Reply";
 import { Steps } from "@/components/home/Steps";
 import { Fold, Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
@@ -30,9 +30,7 @@ export function Run({ title, runs, atWork, held, waits, stopNote, doing, took, s
   /** 「停下」前面还能按的。 */
   more?: ReactNode;
 }) {
-  // Fold 在收起动画结束后才卸下列表。收的时候沿用眼前的几步，不能在第一帧换成全部。
-  const [shown, setShown] = useState(open);
-  if (open && shown !== open) setShown(open);
+  const shown = useShownSteps(open);
   // 刚写完、还没换成回答的那一会儿，过程不先没掉再回来。
   if (!atWork && !runs.length) return null;
   return (

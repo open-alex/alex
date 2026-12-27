@@ -9,7 +9,7 @@ import { Files } from "@/components/home/Bubble";
 import { Failed } from "@/components/home/Failed";
 import { NoNeed } from "@/components/home/NoNeed";
 import { Changed, lasted, Ran } from "@/components/home/Ran";
-import { Asked, Reply, Trig, useStepsOpen } from "@/components/home/Reply";
+import { Asked, Reply, Trig, useShownSteps, useStepsOpen } from "@/components/home/Reply";
 import { Steps } from "@/components/home/Steps";
 import { Ways } from "@/components/home/Ways";
 import { Words } from "@/components/home/Words";
@@ -53,6 +53,7 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
   const turn = row.turn ?? row.id;
   const [open, toggle] = useOpened(turn, watched);
   const [steps, setSteps] = useStepsOpen(turn);
+  const visibleSteps = useShownSteps(steps);
   const whole = useWhole(failed ? row.wrote ?? row.id : row.id, open || !!steps);
   useLayoutEffect(() => void (whole.data && left.shown.set(turn, whole.data)), [turn, whole.data]);
   const shown = whole.data ?? left.shown.get(turn);
@@ -100,7 +101,7 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
           {whole.isError && !whole.data && (open || !!steps) && <p role="alert" className="hm-note">{t`没读到`} <button type="button" className="btn xs" onClick={() => void whole.refetch()}>{t`重试`}</button></p>}
           {!!row.steps && (
             <Fold open={!!steps && !!shown} part="proc" className="hm-proc">
-              <Steps steps={shown?.tool_runs ?? []} active={false} live={steps === "some"} notes={!full} onAll={() => setSteps("all")} onOpenDiff={() => navigate(`/c/${thread.id}`)} />
+              <Steps steps={shown?.tool_runs ?? []} active={false} live={visibleSteps === "some"} notes={!full} onAll={() => setSteps("all")} onOpenDiff={() => navigate(`/c/${thread.id}`)} />
               {shown && <Ran {...shown} />}
             </Fold>
           )}

@@ -51,7 +51,7 @@ export default class RequiredFlows {
       "composer.spec.js": 30,
       "reconnect.spec.js": 37,
       "stream.spec.js": 11,
-      "chat-smooth.spec.js": 2,
+      "chat-smooth.spec.js": 4,
       "task-sync.spec.js": 1,
       "queue-status.spec.js": 2,
       "executors.spec.js": 27,

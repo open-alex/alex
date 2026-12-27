@@ -82,3 +82,10 @@ export function useStepsOpen(turn: string, first: StepsOpen = "") {
   };
   return [open, set] as const;
 }
+
+/** Fold 收完才卸下列表。收起过程中保持点按钮时的范围，避免最近几步突然变成全部。 */
+export function useShownSteps(open: StepsOpen) {
+  const [shown, setShown] = useState(open);
+  if (open && shown !== open) setShown(open);
+  return shown;
+}

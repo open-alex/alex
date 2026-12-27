@@ -10,11 +10,17 @@ const report = [
   "", "清单已更新。",
 ].join("\n");
 
+const opened = (fold) => fold.evaluate(async (el) => {
+  await new Promise(requestAnimationFrame);
+  await Promise.all(el.getAnimations().map((motion) => motion.finished));
+});
+
 // 用浏览器实际画出的各帧看过程列表是否先变长再收起。读表格行的位置只计页面的开销，
 // 不限制每帧用时，满载时也应该只读眼前的一小段。
-async function watch(pane) {
-  await pane.evaluate((el) => {
-    const fold = el.querySelector('[data-fold="run"]');
+async function watch(fold) {
+  await opened(fold);
+  await fold.evaluate((fold) => {
+    const el = fold.closest("[data-talk], [data-timeline]");
     const measure = HTMLTableRowElement.prototype.getBoundingClientRect;
     let reads = 0;
     HTMLTableRowElement.prototype.getBoundingClientRect = function () {
@@ -41,6 +47,24 @@ async function watch(pane) {
   });
 }
 
+async function checkFrames(page) {
+  const frames = await page.evaluate(() => window.finishChatFrames());
+  await test.info().attach("frames.json", { body: JSON.stringify(frames), contentType: "application/json" });
+  const max = (field) => Math.max(...frames.map((f) => f[field]));
+  console.log({ steps: max("steps"), height: max("height"), initial: frames[0].height, reads: max("reads"), frames: frames.length });
+  expect.soft(frames.some((f) => f.height > 0 && f.height < frames[0].height), "收起有中间帧").toBe(true);
+  expect.soft(max("steps"), "收起过程中不应突然把前面的步骤全挂上来").toBe(4);
+  expect.soft(max("height"), "收起不应把正在看的内容先向上推").toBeLessThanOrEqual(frames[0].height + 1);
+  expect.soft(max("reads"), "每帧不从第一行量到正在读的那一行").toBeLessThan(rows / 2);
+}
+
+function checkGroups(turn) {
+  for (let i = 1; i <= 12; i++) {
+    turn.uses("step" + i, "echo " + i);
+    turn.used("step" + i, "echo " + i, String(i));
+  }
+}
+
 for (const width of [1440, 390]) {
   test(`长表格边写边看，过程收起不闪出早先步骤，翻到上面不被拖走 ${width}`, async ({ page, request, site }) => {
     const device = await laptop(request, site);
@@ -51,22 +75,15 @@ for (const width of [1440, 390]) {
       await page.getByRole("button", { name: "发送消息" }).click();
       const turn = await device.turn();
       const pane = page.locator("[data-talk]");
-      for (let i = 1; i <= 12; i++) {
-        turn.uses("step" + i, "echo " + i);
-        turn.used("step" + i, "echo " + i, String(i));
-      }
+      checkGroups(turn);
       turn.writes(report);
       const table = pane.locator("[data-turn-answer] tbody tr");
       await expect(table).toHaveCount(rows);
       const fold = pane.locator('[data-fold="run"]');
       await expect(fold.locator("[data-earlier-steps]")).toContainText("还有 8 步");
       await expect(fold.locator("[data-trace-cmd]")).toHaveCount(4);
-      await fold.evaluate(async (el) => {
-        await new Promise(requestAnimationFrame);
-        await Promise.all(el.getAnimations().map((motion) => motion.finished));
-      });
+      await watch(fold);
       await capture(page, "recent");
-      await watch(pane);
       await pane.getByRole("button", { name: "收起过程", exact: true }).click();
       await expect(fold.locator("[data-steps]")).toHaveCount(0);
       await expect(fold).toBeHidden();
@@ -82,14 +99,7 @@ for (const width of [1440, 390]) {
         await expect(pane.locator("[data-turn-answer]")).toContainText(more.trim());
       }
       expect(Math.abs(await pane.evaluate((el) => el.scrollTop) - at)).toBeLessThan(2);
-      const frames = await page.evaluate(() => window.finishChatFrames());
-      await test.info().attach("frames.json", { body: JSON.stringify(frames), contentType: "application/json" });
-      const max = (field) => Math.max(...frames.map((f) => f[field]));
-      console.log({ steps: max("steps"), height: max("height"), initial: frames[0].height, reads: max("reads"), frames: frames.length });
-      expect.soft(frames.some((f) => f.height > 0 && f.height < frames[0].height), "收起有中间帧").toBe(true);
-      expect.soft(max("steps"), "收起过程中不应突然把前面的步骤全挂上来").toBe(4);
-      expect.soft(max("height"), "收起不应把正在看的内容先向上推").toBeLessThanOrEqual(frames[0].height + 1);
-      expect.soft(max("reads"), "每帧不从第一行量到正在读的那一行").toBeLessThan(rows / 2);
+      await checkFrames(page);
       await jump.click();
       await expect(page.getByText("已汇总第 5 项。", { exact: true })).toBeInViewport();
       await pane.getByRole("button", { name: "过程", exact: true }).click();
@@ -100,6 +110,38 @@ for (const width of [1440, 390]) {
       await expect(table).toHaveCount(rows);
       await expect(pane.locator("[data-trace-cmd]")).toHaveCount(12);
       await capture(page, "finished");
+    } finally {
+      device.leave();
+    }
+  });
+
+  test(`首页答完保留最近几步，收起不闪出全量，再展开能看全 ${width}`, async ({ page, request, site }) => {
+    const device = await laptop(request, site);
+    try {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/");
+      await page.locator("main textarea:visible").fill("逐组核对清单");
+      await page.getByRole("button", { name: "发送", exact: true }).click();
+      const turn = await device.turn();
+      checkGroups(turn);
+      await expect(page.locator("[data-doing] [data-earlier-steps]")).toContainText("还有 8 步");
+      turn.ends("清单已更新。");
+      const row = page.locator("[data-answer]");
+      const fold = row.locator('[data-fold="proc"]');
+      const toggle = row.locator('[data-f="proc"]');
+      await expect(fold.locator("[data-ran]")).toBeVisible();
+      await expect(fold.locator("[data-trace-cmd]")).toHaveCount(4);
+      await watch(fold);
+      await capture(page, "answered");
+      await toggle.click();
+      await expect(fold.locator("[data-steps]")).toHaveCount(0);
+      await expect(fold).toBeHidden();
+      await checkFrames(page);
+      await toggle.click();
+      await expect(fold.locator("[data-trace-cmd]")).toHaveCount(12);
+      await expect(fold.locator("[data-trace-cmd]").last()).toContainText("echo 12");
+      await opened(fold);
+      await capture(page, "reopened");
     } finally {
       device.leave();
     }
