@@ -193,8 +193,15 @@ test("一整段没有换行的长话，折起来也露出开头和结尾", async
   const said = page.locator("[data-user-message]").first();
   const open = said.getByRole("button", { name: /^展开全文，共 .+ 字$/ });
   await expect(page.locator("[data-turn-answer]")).toContainText("ack: 昨天部署"); // 回答一来，页面会跟到它的末尾
-  await said.hover();
-  await page.mouse.wheel(0, -40); // 自己往上翻了一下，就不再跟
+  // Hovering the off-screen question scrolls it into view before the wheel
+  // event can arrive. Start inside the visible pane, as a reader would.
+  const latest = button(page, "滚动到最新消息");
+  await page.getByRole("region", { name: "对话记录" }).hover();
+  await expect(latest).toBeHidden();
+  await page.mouse.wheel(0, -40);
+  // mouse.wheel returns before scrolling finishes. Wait for the page to
+  // acknowledge manual reading before moving to the original question.
+  await expect(latest).toBeVisible();
   await open.scrollIntoViewIfNeeded();
   expect((await said.boundingBox()).height).toBeLessThan(520);
   await expect(said.getByText("昨天部署以后首页打开很慢")).toBeVisible();
