@@ -32,6 +32,9 @@ echo '{"type":"system","subtype":"init","session_id":"native","permissionMode":"
 echo '{"type":"result","result":"好了"}'
 `
 
+// seenIn is where a turn that can write leaves what the owner only wants to look at.
+var seenIn = regexp.MustCompile(`--add-dir \S+/(conversations|work)/\S+`)
+
 type claudeStart struct{ args, told, home, says string }
 
 // startsClaude has a device that is given a grant run one turn. Nothing but the
@@ -45,6 +48,7 @@ func startsClaude(t *testing.T, grant *protocol.WorkspaceGrant, p protocol.Dispa
 	}
 	_, h := connectClaude(t, t.Context(), cli, "/bin/alex", func(d *Daemon) { d.grant = grant })
 	p.CommandID, p.SessionID, p.Harness, p.UserPrompt = "cmd", "ses", domain.HarnessCC, "干活"
+	p.ThreadID = domain.ThreadID(filepath.Base(t.Name()))
 	h.send(protocol.MethodDispatchCommand, p)
 	var got claudeStart
 	h.wait("the end of the turn", func(m protocol.WireMessage) bool {
@@ -63,7 +67,7 @@ func startsClaude(t *testing.T, grant *protocol.WorkspaceGrant, p protocol.Dispa
 			*to = strings.TrimSpace(string(raw))
 		}
 	}
-	got.args = strings.Join(strings.Fields(got.args), " ")
+	got.args = seenIn.ReplaceAllString(strings.Join(strings.Fields(got.args), " "), "--add-dir SEEN")
 	return got
 }
 
@@ -74,13 +78,15 @@ func TestClaudeWhereTheOwnerDoesNotRestrictIt(t *testing.T) {
 	own := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", own)
 	g := testGrants(t)["hosted"]
+	sh(t, g.Work, "git init -q; git init -q app")
 	loose := *g
 	loose.ClaudeUnrestricted = true
 	const (
 		begins = "-p --output-format=stream-json --verbose --include-partial-messages "
 		held   = begins + "--strict-mcp-config --system-prompt-snapshot=off "
 		alex   = " --mcp-config FILE --allowedTools mcp__alex__*"
-		asks   = alex + " --permission-prompt-tool mcp__owner__approve --disallowedTools AskUserQuestion,EnterPlanMode,ExitPlanMode"
+		asks   = alex + " --permission-prompt-tool mcp__owner__approve --disallowedTools AskUserQuestion,EnterPlanMode,ExitPlanMode --settings FILE"
+		seen   = " --add-dir SEEN"
 		free   = begins + "--system-prompt-snapshot=on --permission-mode "
 	)
 	managed := regexp.MustCompile(`^\S+/managed/\w+ \S+/managed/\w+/state$`)
@@ -94,16 +100,16 @@ func TestClaudeWhereTheOwnerDoesNotRestrictIt(t *testing.T) {
 		held  string // how it starts under the grant, and with the word in it
 		loose string
 	}{
-		{"asks first", domain.PermDefault, "owner", g.Checkout, digest, held + "--restricted --tools Read,Glob,Grep,Edit,Write --permission-mode acceptEdits" + alex, ""},
-		{"by itself", domain.PermAuto, "owner", g.Checkout, digest, held + "--restricted --tools Read,Glob,Grep,Edit,Write --permission-mode acceptEdits" + alex, ""},
+		{"asks first", domain.PermDefault, "owner", g.Checkout, digest, held + "--restricted --tools Read,Glob,Grep,Edit,Write --permission-mode acceptEdits" + seen + alex, ""},
+		{"by itself", domain.PermAuto, "owner", g.Checkout, digest, held + "--restricted --tools Read,Glob,Grep,Edit,Write --permission-mode acceptEdits" + seen + alex, ""},
 		{"only looks", domain.PermPlan, "owner", g.Checkout, digest, held + "--restricted --tools Read,Glob,Grep --permission-mode plan" + alex, ""},
 		{"elsewhere", domain.PermAuto, "owner", g.Work, digest, held + "--append-system-prompt-file FILE --restricted --tools Read,Glob,Grep --permission-mode default" + alex, ""},
 
-		{"his, asks first", domain.PermDefault, "owner", g.Checkout, "", "", free + "default --strict-mcp-config" + asks + ""},
-		{"his, by itself", domain.PermAuto, "owner", g.Checkout, "", "", free + "auto --strict-mcp-config" + asks + ""},
-		{"his, only looks", domain.PermPlan, "owner", g.Checkout, "", "", free + "plan --strict-mcp-config" + alex + ""},
-		{"his, elsewhere", domain.PermAuto, "owner", g.Work, "", "", free + "auto --strict-mcp-config" + asks + ""},
-		{"for a task of his", domain.PermAuto, "task", g.Checkout, "", "", free + "auto --strict-mcp-config" + asks + ""},
+		{"his, asks first", domain.PermDefault, "owner", g.Checkout, "", "", free + "default" + seen + " --strict-mcp-config" + asks},
+		{"his, by itself", domain.PermAuto, "owner", g.Checkout, "", "", free + "auto" + seen + " --strict-mcp-config" + asks},
+		{"his, only looks", domain.PermPlan, "owner", g.Checkout, "", "", free + "plan --strict-mcp-config" + alex},
+		{"his, elsewhere", domain.PermAuto, "owner", g.Work, "", "", free + "auto" + seen + " --strict-mcp-config" + asks},
+		{"for a task of his", domain.PermAuto, "task", g.Checkout, "", "", free + "auto" + seen + " --strict-mcp-config" + asks},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p := protocol.DispatchCommandParams{By: c.by, PermissionMode: c.mode, CWD: c.cwd, ScopeRoots: []string{c.cwd}, SkillDigest: c.hub}

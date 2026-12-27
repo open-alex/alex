@@ -99,7 +99,7 @@ func codexGrantArgs(req protocol.AdapterStartRequest) []string {
 		for _, root := range g.ReadOnly {
 			fs[root] = "read"
 		}
-		for _, root := range req.ScopeRoots {
+		for _, root := range realDirs(req.ScopeRoots) {
 			fs[root] = access
 		}
 		fs[g.Work], fs[g.Scratch] = access, access
@@ -139,6 +139,19 @@ func codexGrantArgs(req protocol.AdapterStartRequest) []string {
 		args = append(args, "-c", "shell_environment_policy.set."+key+"="+string(quoted))
 	}
 	return args
+}
+
+// realDirs is where directories really are. Codex runs no command at all if one that it
+// may write to is reached through a link, as all of Alex's own are if he has put its data
+// on another disk.
+func realDirs(dirs []string) []string {
+	out := slices.Clone(dirs)
+	for i, dir := range out {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			out[i] = real
+		}
+	}
+	return out
 }
 
 func buildEnvironment(g *protocol.WorkspaceGrant) []string {

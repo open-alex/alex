@@ -67,7 +67,8 @@ type Daemon struct {
 	startLimit     time.Duration
 	recheck        time.Duration
 
-	git gitSeen
+	git  gitSeen
+	told told
 
 	mu         sync.Mutex
 	runCtx     context.Context
@@ -989,7 +990,11 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			where += said
 		}
 	}
-	if where != "" {
+	seen, tell := d.justToSee(ctx, p, cwd, inCopy)
+	if seen != "" {
+		scopes = appendUniquePath(scopes, seen)
+	}
+	if where = strings.TrimSpace(where + "\n" + tell); where != "" {
 		p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n\n<alex_delta>\n" + where + "\n</alex_delta>")
 	}
 
@@ -1272,6 +1277,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 	case "quota":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventQuotaReported, map[string]any{"windows": ev.Quota})
 	case "compacted":
+		d.told.forget(ev.SessionID)
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{})
 	case "completed":
 		d.watchdog.Untrack(ev.SessionID)

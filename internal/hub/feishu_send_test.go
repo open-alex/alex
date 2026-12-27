@@ -18,6 +18,7 @@ import (
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -34,7 +35,7 @@ type phoneDesk struct {
 	work string
 }
 
-func newPhoneDesk(t *testing.T, showProcess bool) *phoneDesk {
+func newPhoneDesk(t *testing.T, showProcess bool, tune ...func(*node.DaemonConfig)) *phoneDesk {
 	t.Helper()
 	mock := newMockFeishuOpenAPI(t)
 	h, _ := setupFeishuLiveHub(t, mock, showProcess)
@@ -45,7 +46,7 @@ func newPhoneDesk(t *testing.T, showProcess bool) *phoneDesk {
 	}
 	work := t.TempDir()
 	t.Chdir(work) // what is asked in Feishu names no directory
-	return &phoneDesk{T: t, h: h, mock: mock, hand: realDevice(t, h), work: work}
+	return &phoneDesk{T: t, h: h, mock: mock, hand: realDevice(t, h, tune...), work: work}
 }
 
 func (d *phoneDesk) makes(name, content string) {
@@ -239,6 +240,22 @@ func TestAPictureIsFoundWhereverItIs(t *testing.T) {
 	}
 	if n != 3 || !strings.Contains(got, "四 `d.png`") || !strings.Contains(got, "![五](a.png)") {
 		t.Errorf("%d pictures in %s", n, got)
+	}
+}
+
+// Where a device has its files is its own affair. Alex may run as root there, or have its
+// data on a disk of its own.
+func TestAPictureCanBeAnywhereOnTheDevice(t *testing.T) {
+	for link, want := range map[string]string{
+		"/root/.alex/nodes/lab/work/thr_a/图.png": "/root/.alex/nodes/lab/work/thr_a/图.png",
+		"/Volumes/data/alex/%E5%9B%BE.png":       "/Volumes/data/alex/图.png",
+		"file:///opt/alex/a.png":                 "/opt/alex/a.png",
+		"//example.com/a.png":                    "",
+		"https://example.com/a.png":              "",
+	} {
+		if got, _ := markedIn("![图](" + link + ")"); devicePath(link) != want || (len(got) == 1) != (want != "") {
+			t.Errorf("%s: %q %q", link, devicePath(link), got)
+		}
 	}
 }
 
@@ -752,7 +769,7 @@ func TestWhatIsTakenOverBringsItsFilesToo(t *testing.T) {
 // The executor hears once how to let him see something, and only where it is so.
 func TestTheExecutorKnowsHowToShowHimAPicture(t *testing.T) {
 	h, mac, _, _ := ownerPhone(t)
-	const how, where = "![名字](路径)", "隐藏目录和临时目录"
+	const how, where = "![名字](路径)", "Alex 另外给你放文件的那个目录"
 	res := tellFeishu(t, h, "om_a", "讲讲苏州")
 	first := mac.dispatched(1)
 	mac.works(first, "cli-1")

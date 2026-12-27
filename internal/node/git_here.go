@@ -29,7 +29,6 @@ type gitSeen struct {
 	mu     sync.Mutex
 	begun  map[string]string             // what a step is to change: Claude says so only before it does
 	edited map[domain.SessionID][]string // files the executor has changed
-	told   map[domain.SessionID]string
 }
 
 // edits takes note of a file that an executor changes.
@@ -56,21 +55,6 @@ func (g *gitSeen) edits(ev protocol.AdapterEvent) {
 	}
 	list := append(slices.DeleteFunc(g.edited[ev.SessionID], func(p string) bool { return p == path }), path)
 	g.edited[ev.SessionID] = list[max(0, len(list)-editsKept):]
-}
-
-// news returns what is to be said to a turn, which is nothing if an earlier one of
-// the same native conversation was told just that.
-func (g *gitSeen) news(sid domain.SessionID, goesOn bool, text string) string {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if goesOn && g.told[sid] == text {
-		return ""
-	}
-	if g.told == nil {
-		g.told = map[domain.SessionID]string{}
-	}
-	g.told[sid] = text
-	return text
 }
 
 // gitHere names the repositories a turn has to do with that it does not begin in.
@@ -102,7 +86,7 @@ func (d *Daemon) gitHere(ctx context.Context, p protocol.DispatchCommandParams, 
 		}
 	}
 	if len(repos) == 0 {
-		return d.git.news(p.SessionID, p.ResumeRef != "", "")
+		return d.told.news(p.SessionID, "git", p.ResumeRef != "", "")
 	}
 	var lines []string
 	for i, root := range repos[:min(len(repos), reposShown)] {
@@ -126,7 +110,7 @@ func (d *Daemon) gitHere(ctx context.Context, p protocol.DispatchCommandParams, 
 	if more := len(repos) - reposShown; more > 0 {
 		text += "；另外还有 " + strconv.Itoa(more) + " 个"
 	}
-	return d.git.news(p.SessionID, p.ResumeRef != "", text+"。说到提交、分支或改动时，看文件所在的那个仓库，别只看当前目录。")
+	return d.told.news(p.SessionID, "git", p.ResumeRef != "", text+"。说到提交、分支或改动时，看文件所在的那个仓库，别只看当前目录。")
 }
 
 func same(a, b string) bool {
