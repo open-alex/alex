@@ -1424,6 +1424,9 @@ func (h *Hub) HandleFeishuRecall(ctx context.Context, externalMsgID string) (dom
 	}
 	done := domain.Message{ExternalMsgID: externalMsgID, Recalled: true}
 	if words := sentenceWith(ctx, h, externalMsgID); words != externalMsgID { // a picture, which stands in no conversation of its own
+		if h.feishuLive.withdrawPendingPart(words) {
+			return done, nil
+		}
 		if err := takeOff(ctx, h, externalMsgID, words); errors.Is(err, sql.ErrNoRows) {
 			return done, notTakenBack(ctx, h, externalMsgID)
 		} else if err != nil {

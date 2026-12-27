@@ -190,3 +190,21 @@ func TestFeishuMissingPartNeverLooksLikeACompleteBatch(t *testing.T) {
 		t.Fatal("started a conversation with half a batch")
 	}
 }
+
+func TestFeishuRetractingEarlierPartWhileBatchWaits(t *testing.T) {
+	h, mac, mock, conn := album(t, time.Second)
+	conn.shows(t, "om_earlier")
+	conn.shows(t, "om_kept")
+	waitForCondition(t, 3*time.Second, func() bool {
+		return sentenceWith(t.Context(), h, "om_earlier") == "om_kept" && !h.feishuLive.knows("om_earlier")
+	}, "the first picture to be held with the second")
+	takeBackInFeishu(t, conn, "om_earlier")
+	conn.says(t, "om_question", "对照这两张图")
+	next := mac.dispatched(1)
+	if len(next.Attachments) != 0 || !strings.Contains(next.UserPrompt, "这批附件没有送达") {
+		t.Fatalf("retracted material was still submitted: %q with %+v", next.UserPrompt, next.Attachments)
+	}
+	if !strings.Contains(mock.under("om_kept"), "已撤回") {
+		t.Fatalf("withdrawal not explained: %s", mock.under("om_kept"))
+	}
+}

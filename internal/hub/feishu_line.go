@@ -41,20 +41,25 @@ func (k *feishuKept) event(bot *botConnection) FeishuInboundEvent {
 
 // feishuTaken is a message between its arrival and what comes of it.
 type feishuTaken struct {
-	ev     FeishuInboundEvent
-	cfg    domain.FeishuConfig
-	reply  *feishuReply
-	late   bool              // left over from before a restart
-	before *feishuTaken      // what was said before it in a private chat
-	next   chan *feishuTaken // what was said after it
-	gone   chan struct{}     // closed when its author took it back
-	done   chan struct{}     // closed when res says what came of it
-	res    SendResult
-	cancel context.CancelFunc // breaks off, and the row keeps the message for the next start
+	ev       FeishuInboundEvent
+	cfg      domain.FeishuConfig
+	reply    *feishuReply
+	late     bool              // left over from before a restart
+	before   *feishuTaken      // what was said before it in a private chat
+	next     chan *feishuTaken // what was said after it
+	partGone chan struct{}     // while waiting for words, closed if a joined upload was recalled
+	gone     chan struct{}     // closed when its author took it back
+	done     chan struct{}     // closed when res says what came of it
+	res      SendResult
+	cancel   context.CancelFunc // breaks off, and the row keeps the message for the next start
 }
 
 func newFeishuTaken(cfg domain.FeishuConfig, ev FeishuInboundEvent) *feishuTaken {
-	return &feishuTaken{ev: ev, cfg: cfg, cancel: func() {}, next: make(chan *feishuTaken, 1), gone: make(chan struct{}), done: make(chan struct{})}
+	t := &feishuTaken{ev: ev, cfg: cfg, cancel: func() {}, next: make(chan *feishuTaken, 1), gone: make(chan struct{}), done: make(chan struct{})}
+	if ev.wordless() {
+		t.partGone = make(chan struct{})
+	}
+	return t
 }
 
 func (t *feishuTaken) key() string { return t.ev.bot.key(t.ev.MessageID) }
@@ -153,7 +158,12 @@ func workOn(ctx context.Context, m *feishuLiveManager, t *feishuTaken) {
 	if t.late {
 		awaitDevice(ctx, h)
 	}
-	joined := t.ev.ChatType == "p2p" && t.ev.wordless() && len(t.ev.resources) <= feishuMaxParts && t.joinWords(ctx, m)
+	var joined bool
+	var res SendResult
+	var err error
+	if t.ev.ChatType == "p2p" && t.ev.wordless() && len(t.ev.resources) <= feishuMaxParts {
+		joined, err = t.joinWords(ctx, m)
+	}
 	if joined || t.isGone() {
 		t.reply.leave(ctx)
 		return
@@ -161,7 +171,12 @@ func workOn(ctx context.Context, m *feishuLiveManager, t *feishuTaken) {
 	if ctx.Err() != nil {
 		return
 	}
-	res, err := h.startFromFeishu(ctx, t.cfg, t.ev, t.reply)
+	if err == nil {
+		res, err = h.startFromFeishu(ctx, t.cfg, t.ev, t.reply)
+	} else {
+		t.ev.resources = nil // no download or reaction on a recalled message
+		err = unreadBatch(ctx, h, t.reply, t.ev, err)
+	}
 	if ctx.Err() != nil {
 		return // the next start finds out from the row how far it got
 	}
@@ -186,7 +201,7 @@ func (ev FeishuInboundEvent) wordless() bool {
 
 // joinWords waits for what is said after a picture and hands the picture over to
 // it, if it goes with it.
-func (t *feishuTaken) joinWords(ctx context.Context, m *feishuLiveManager) bool {
+func (t *feishuTaken) joinWords(ctx context.Context, m *feishuLiveManager) (bool, error) {
 	wait := m.patience
 	if len(t.ev.resources) > 1 {
 		// Typing a question about several files takes longer than a caption.
@@ -195,31 +210,58 @@ func (t *feishuTaken) joinWords(ctx context.Context, m *feishuLiveManager) bool 
 	}
 	patience := time.NewTimer(wait)
 	defer patience.Stop()
+	var next *feishuTaken
+	withdrawn := t.partGone
 	select {
-	case next := <-t.next:
-		if !next.goesWith(t) {
-			return false
-		}
-		next.ev.resources = slices.Concat(t.ev.resources, next.ev.resources)
-		next.ev.firstPart = t.firstFileAt()
-		// When the text quotes the picture itself, retain any explicit
-		// destination the picture already had.
-		next.ev.ParentID, next.ev.RootID = t.ev.ParentID, t.ev.RootID
-		bg := context.WithoutCancel(ctx)
-		_, _ = m.hub.store.PatchOutbox(bg, next.reply.id, OutboxPayload{Kept: keepEvent(next.ev)})
-		_, _ = m.hub.store.PatchOutbox(bg, t.reply.id, OutboxPayload{With: next.key()})
-		return true
+	case next = <-t.next:
+	case <-withdrawn:
 	case <-patience.C:
 	case <-t.gone:
 	case <-ctx.Done():
 	}
-	return false
+	// Seal the batch under the same lock that accepts a recall. After
+	// this point an already dispatched sentence has its own recall path.
+	m.mu.Lock()
+	t.partGone = nil
+	m.mu.Unlock()
+	select {
+	case <-withdrawn:
+		return false, say.Errorf("这批里有附件已撤回，整批都没有交给助手。需要处理的附件请重新发送。")
+	default:
+	}
+	if next == nil || t.isGone() || !next.goesWith(t) {
+		return false, nil
+	}
+	next.ev.resources = slices.Concat(t.ev.resources, next.ev.resources)
+	next.ev.firstPart = t.firstFileAt()
+	// When the text quotes the picture itself, retain any explicit
+	// destination the picture already had.
+	next.ev.ParentID, next.ev.RootID = t.ev.ParentID, t.ev.RootID
+	bg := context.WithoutCancel(ctx)
+	_, _ = m.hub.store.PatchOutbox(bg, next.reply.id, OutboxPayload{Kept: keepEvent(next.ev)})
+	_, _ = m.hub.store.PatchOutbox(bg, t.reply.id, OutboxPayload{With: next.key()})
+	return true, nil
+}
+
+func (m *feishuLiveManager) withdrawPendingPart(key string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := m.taken[key]
+	if t == nil || t.partGone == nil {
+		return false
+	}
+	select {
+	case <-t.partGone:
+	default:
+		close(t.partGone)
+	}
+	return true
 }
 
 // goesWith tells whether a message belongs to the picture sent right before it.
 // "/stop" does: whoever says that does not want the picture looked at either.
 func (t *feishuTaken) goesWith(picture *feishuTaken) bool {
-	if !t.samePrivateLine(picture) || !withinFileWindow(picture.firstFileAt(), t.ev.sentAt) {
+	if !t.samePrivateLine(picture) || t.ev.sentAt.Before(picture.ev.sentAt) || !withinFileWindow(picture.firstFileAt(), t.ev.sentAt) {
 		return false
 	}
 	if len(picture.ev.resources)+len(t.ev.resources) > feishuMaxParts || !slices.Contains([]string{"text", "post", "image", "file"}, t.ev.MsgType) {

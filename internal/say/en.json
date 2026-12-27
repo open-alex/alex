@@ -2207,6 +2207,7 @@
   "这块盘的格式不支持，例如 ExFAT": "the format of this disk does not allow it, as with ExFAT",
   "这张卡片没显示全，不能在这里批准。请在网页上看全文，或者直接拒绝。": "This card does not show all of it, so it cannot be approved here. Read all of it on the web page, or decline.",
   "这张图片用不了，请换一张 PNG 或 JPEG": "This picture cannot be used. Please try another PNG or JPEG",
+  "这批里有附件已撤回，整批都没有交给助手。需要处理的附件请重新发送。": "One of the attachments in this batch was recalled. None reached the assistant. Please resend the ones you want to use.",
   "这是一个目录，不是文件": "This is a directory, not a file",
   "这是从备份恢复的，不再接着做": "This was restored from a backup, so it does not go on",
   "这是从备份恢复的，可能已经发过": "this comes from a backup and may have been sent already",
