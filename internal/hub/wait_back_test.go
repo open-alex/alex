@@ -291,9 +291,9 @@ func TestWhatWaitedInLineAndIsHisToSee(t *testing.T) {
 	}
 }
 
-// It broke off in its copy, and he does not want it any more. The next one begins, and what it
-// had changed there stays his to decide on. If he only wants it left there for now, he still
-// has it to finish, and the next one waits.
+// It broke off in its copy, and he does not want it any more. The next one begins. What it had
+// changed stays there, and he is not asked about it. If he only wants it left there for now, he
+// still has it to finish, and the next one waits.
 func TestHeDropsWhatBrokeOffInItsCopy(t *testing.T) {
 	broken := func(t *testing.T, half bool) (r *copyRig, top, sum SendResult, does func(words string, actions ...string)) {
 		t.Helper()
@@ -337,9 +337,10 @@ func TestHeDropsWhatBrokeOffInItsCopy(t *testing.T) {
 			if r.holds(r.repo, "top.go") {
 				t.Error("half of it is in his directory")
 			}
-			if half {
-				r.untilItWaits(top, "top.go")
+			if _, there := leftInCopy(t.Context(), r.h, top.ThreadID); there != half {
+				t.Errorf("on record in its copy: %v", there)
 			}
+			r.untilItIsGone(top)
 		})
 	}
 	t.Run("说了放回去，又先别放", func(t *testing.T) {

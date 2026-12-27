@@ -535,13 +535,17 @@ func answeredInTurn(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 	if err := w.lookAt(ctx, h); err != nil || w.goesOn && w.note == "" {
 		return false, true
 	}
-	if left, there := leftInCopy(ctx, h, c.Thread); !c.Dropped && (!w.done || there && left.Turn != "") { // even if he has put that line away
+	left, there := leftInCopy(ctx, h, c.Thread)
+	if !c.Dropped && (!w.done || there && left.Turn != "") { // even if he has put that line away
 		return false, false
 	}
 	c.Phase, c.Detail, c.Asked, c.AskAt = "over", say.T("已回复，结果在原对话里。"), false, time.Time{}
 	ends := domain.MissionCompleted
 	if c.Dropped {
 		ends, c.Detail = domain.MissionArchived, say.T("你说不做了。")
+		if there && left.Turn != "" { // and is not asked about what it left there
+			_ = h.store.SetSystemState(ctx, seenKey+left.Turn, h.now().UTC().Format(time.RFC3339Nano))
+		}
 	}
 	return tellResult(ctx, h, mid, store.ControlChange{State: c, Close: ends, Now: h.now()}) == nil, true
 }
