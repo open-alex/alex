@@ -47,10 +47,11 @@ type ownerNotices struct {
 
 // noticeState is the payload of a row.
 type noticeState struct {
-	Finding *scheduledAnswer `json:"finding,omitempty"`
-	Why     string           `json:"why,omitempty"`  // tells the page what kept the card back
-	Card    string           `json:"card,omitempty"` // the card it went out on, while nobody knows whether that arrived
-	Retry   time.Time        `json:"retry,omitzero"` // Feishu turned it down and gets it again then
+	ApprovalRoute *OutboxPayload   `json:"approval_route,omitempty"`
+	Finding       *scheduledAnswer `json:"finding,omitempty"`
+	Why           string           `json:"why,omitempty"`  // tells the page what kept the card back
+	Card          string           `json:"card,omitempty"` // the card it went out on, while nobody knows whether that arrived
+	Retry         time.Time        `json:"retry,omitzero"` // Feishu turned it down and gets it again then
 
 	Message string `json:"message_id,omitempty"` // the card in Feishu, for an owner who replies to it
 
@@ -267,6 +268,9 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 		if err == nil {
 			for _, c := range card.cases {
 				c.state.Message, c.state.Asks = sent, c.choice != nil && card.id == c.id
+				if c.approval != nil && card.id == c.id && to.ChatType == "p2p" {
+					c.state.ApprovalRoute = &OutboxPayload{ChatID: to.ChatID, ChatType: to.ChatType, OwnerScope: feishuOwnerBinding(h.GetFeishuConfig(ctx))}
+				}
 				c.save(ctx, h)
 				_, _ = h.store.UpdateOutboxStatus(ctx, c.row.ID, "sent", c.row.RetryCount)
 				if c.state.Back { // he asked there and got it there, the page need not call him

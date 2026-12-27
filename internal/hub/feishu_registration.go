@@ -58,6 +58,7 @@ var recommendedFeishuTenantScopes = []string{
 	"im:message:send_as_bot",
 	"im:message:readonly",
 	"im:message.p2p_msg:readonly",
+	"im:message.reactions:read",
 	"im:message.group_at_msg:readonly",
 	"im:message.group_msg",
 	"im:chat:read",
@@ -74,7 +75,7 @@ func DefaultALEXBotAddons() FeishuAppAddons {
 		},
 		Events: &feishuAddonsEvents{
 			Items: &feishuAddonsEventItems{
-				Tenant: []string{"im.message.receive_v1", "im.message.recalled_v1",
+				Tenant: []string{"im.message.receive_v1", "im.message.recalled_v1", "im.message.reaction.created_v1",
 					"im.chat.member.bot.added_v1", "im.chat.member.bot.deleted_v1", "im.chat.disbanded_v1"},
 			},
 		},

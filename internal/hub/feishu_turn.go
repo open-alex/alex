@@ -18,6 +18,7 @@ import (
 // feishuShown is what became of a message from Feishu so far: enough for a Hub
 // that has just started to bring it to an end.
 type feishuShown struct {
+	Answer   string           `json:"answer,omitempty"`   // the static reply or the last relay card
 	Turn     domain.MessageID `json:"turn,omitempty"`     // the message that began the turn which answers this one
 	Card     string           `json:"card,omitempty"`     // the card with the process, as CardKit numbers it
 	Message  string           `json:"message,omitempty"`  // the message that shows the card
