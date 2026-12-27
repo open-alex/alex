@@ -1,19 +1,25 @@
 import { t } from "@lingui/core/macro";
-import { useState } from "react";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import type { MissionDetail } from "@/api/client";
 import { MissionReply } from "@/components/MissionReply";
 import { Icon } from "@/components/look/Icon";
 
-// A quote from the first paragraph, never a verdict inferred from the wording.
-// Leave logs, paths, fenced blocks and structured data in the expandable reply.
-function excerpt(text: string) {
-  const first = text.trim().split(/\n\s*\n/, 1)[0]?.trim();
-  if (!first || /^[[{`~<>|$]/.test(first) || /(?:^|\s)\w+=\S|[\\/][^\s/]+[\\/]|\b(?:mis|thr|ses|cmd|msg)_\w+|[!-~]{48}/.test(first)) return "";
-  const prose = first.replace(/^#{1,6}\s+/, "").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\s+/g, " ");
-  if (prose.includes("|") || prose.includes("](")) return "";
-  const chars = Array.from(prose);
-  return chars.length > 100 ? chars.slice(0,100).join("") + "…" : prose;
+// Quote a paragraph of the reply. Headings, code, tables and logs can
+// precede the actual answer. Never turn a quote into a verification claim.
+function excerpt(text: string, limit = 100) {
+  const preview = text.slice(0, 2400);
+  for (const node of fromMarkdown(preview).children) {
+    if (node.type !== "paragraph" || !node.position) continue;
+    const raw = preview.slice(node.position.start.offset, node.position.end.offset).trim();
+    if (/^[[{`~<>|$]/.test(raw) || /(?:^|\s)\w+=\S|[\\/][^\s/]+[\\/]|\b(?:mis|thr|ses|cmd|msg)_\w+|[!-~]{48}/.test(raw)) continue;
+    if (raw.includes("|") || raw.includes("](") || raw.includes("`")) continue;
+    const prose = raw.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\s+/g, " ");
+    const chars = Array.from(prose);
+    return chars.length > limit ? chars.slice(0, limit).join("") + "…" : prose;
+  }
+  return "";
 }
 
 export function TaskOutcome({ data }: { data: MissionDetail }) {
@@ -23,7 +29,13 @@ export function TaskOutcome({ data }: { data: MissionDetail }) {
   const criteria = data.revisions?.find(r => r.RevisionNo === mission.CurrentRevisionNo)?.Milestones ?? [];
   const rest = criteria.filter((_, i) => !workspace.checked?.includes(i));
   const left = rest.length;
-  const quote = excerpt(answer);
+  const instruction = last?.instruction ?? "";
+  const request = useMemo(() => excerpt(instruction, 40), [instruction]);
+  const quote = useMemo(() => {
+    const paragraph = excerpt(answer);
+    // An executor echoing the prompt has not supplied a conclusion.
+    return paragraph === excerpt(instruction) ? "" : paragraph;
+  }, [answer, instruction]);
   const first = rest[0];
   const prompt = left === 1 && first ? t`还需核对「${first}」` : left ? t`还有 ${left} 项待核对` : t`验收条件已全部勾选`;
   const check = delivery?.steps
@@ -32,7 +44,7 @@ export function TaskOutcome({ data }: { data: MissionDetail }) {
   return (
     <div data-task-outcome className="ax-outcome">
       <div className="ax-outcome-heading"><Icon name="read" className="xs" />{t`本次结果`}</div>
-      {quote ? <p className="ax-quote">{quote}</p> : <p>{t`已收到回复，具体内容可展开查看。`}</p>}
+      <p className="ax-quote">{quote || (request ? t`已回复「${request}」` : t`已收到回复，具体内容可展开查看。`)}</p>
       <div className="ax-proof">{check}</div>
       {mission.Status === "active" && !!criteria.length && !delivery?.unfinished && <p className="ax-next">{prompt}</p>}
       <button type="button" className="ax-show-result" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>

@@ -26,3 +26,13 @@
 @media (max-width: 767px) {
   .look .ax-quick-filter button { min-height: 36px; }
 }
+
+/* Keep the menu scrollable on short windows. Search and unread filters
+   must leave room for conversation rows even after "More" has expanded. */
+@media (min-width: 768px) {
+  .look .sb .sb-top.hm-nav {
+    max-height: min(46vh, max(96px, calc(100dvh - 390px)));
+    scrollbar-width: thin;
+  }
+  .look .sb .sb-top.hm-nav > * { flex-shrink: 0; }
+}

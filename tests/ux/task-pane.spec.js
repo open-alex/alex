@@ -42,6 +42,7 @@ for (const width of [1440,390]) {
     await expect(panel).toContainText("核对发布范围");
     const result = panel.locator("[data-task-outcome]");
     await expect(result).toContainText("没有独立检查记录");
+    await expect(result).toContainText("已回复「检查发布清单」");
     await expect(result).not.toContainText(/cwd=|turn=|mis_|thr_|ack:|\/private\//);
     await button(result, "展开回复").click();
     await expect(result).toContainText("检查发布清单");
@@ -100,6 +101,27 @@ test.describe("阅读实际回复", () => {
       await expect(outcome).toContainText("git log -1");
       await button(outcome,"收起回复").click();
       await expect(review.getByRole("checkbox").first()).toBeChecked();
+    } finally { device.leave(); }
+  });
+
+  test("跳过前置日志、代码块和孤立标题，原文仍能看到", async ({ page, site, request }) => {
+    const device = await connect(site.hub,"review",await pair(request,"review"));
+    try {
+      const pending = seedReview(request);
+      const turn = await device.turn();
+      const text = ["[job turn=42 cwd=/tmp/studio]","", "```text", "不要拿这行作结论", "", "这里仍在代码块里。", "```", "", "## 发布检查", "", "**本轮只核对了版本。**", "", "还需要值班人确认范围。"].join("\n");
+      device.report(turn,"session.started",{});
+      device.report(turn,"assistant.message",{text,mission_item_id:turn.command_id});
+      device.report(turn,"session.completed",{mission_item_id:turn.command_id});
+      const {tid} = await pending;
+      await page.goto("/c/"+tid);
+      await button(page.locator("main"),"逐项验收").click();
+      const outcome = page.locator("[data-task-outcome]");
+      await expect(outcome).toContainText("本轮只核对了版本。");
+      await expect(outcome).not.toContainText(/cwd=|turn=|不要拿|代码块|发布检查/);
+      await button(outcome,"展开回复").click();
+      await expect(outcome).toContainText("不要拿这行作结论");
+      await expect(outcome).toContainText("还需要值班人确认范围。");
     } finally { device.leave(); }
   });
 

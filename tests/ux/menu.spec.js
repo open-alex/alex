@@ -178,7 +178,17 @@ test("矮窗口里更多开着，对话还有地方", async ({ page }) => {
   await page.goto("/");
   await expect(line(page, "设置")).toBeVisible();
   expect(await page.locator(".hm-tree-list").evaluate((el) => el.clientHeight)).toBeGreaterThanOrEqual(120);
+  await still(page);
+  await expect(page.locator(".hm-tree").getByRole("button", {name: /未读/})).toBeVisible();
+  const room = () => page.locator(".hm-tree-list").evaluate(el => el.clientHeight);
+  expect(await room()).toBeGreaterThanOrEqual(120);
   await capture(page, "short");
+  await page.getByRole("button", {name:"在对话里找"}).click();
+  expect(await room(), "查找对话时仍能读到列表").toBeGreaterThanOrEqual(96);
+  await line(page, "设置").focus();
+  await expect(line(page, "设置")).toBeInViewport({ratio:0.98});
+  expect(await room()).toBeGreaterThanOrEqual(96);
+  await capture(page, "short-search");
 });
 
 for (const calm of [false, true])

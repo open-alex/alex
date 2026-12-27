@@ -5201,6 +5201,10 @@ msgstr "已启用 {count}"
 msgid "已回复"
 msgstr "已回复"
 
+#: src/components/home/TaskOutcome.tsx
+msgid "已回复「{request}」"
+msgstr "已回复「{request}」"
+
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/TableReader.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx

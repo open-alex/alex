@@ -5201,6 +5201,10 @@ msgstr "{count} on"
 msgid "已回复"
 msgstr "Replied"
 
+#: src/components/home/TaskOutcome.tsx
+msgid "已回复「{request}」"
+msgstr "Replied to “{request}”"
+
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/TableReader.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
