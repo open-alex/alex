@@ -88,6 +88,47 @@ func TestAHalfIsNotCommittedWithWhatHeSaysNext(t *testing.T) {
 	}
 }
 
+// Stop leaves the changed files on disk. A later request in this same
+// thread, even after a restart, cannot consent to committing those files.
+func TestStopDoesNotApproveAChangeWithTheNextRequest(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		t.Run(map[bool]string{false: "同一会话", true: "重启后"}[restart], func(t *testing.T) {
+			s := newSite(t)
+			tid, turn := s.takesOn(twoColumns)
+			s.edit("login.go", "半截")
+			mustStop(t, s.h, tid, "正在停止")
+			s.ends(turn, "killed")
+			if restart {
+				s.restart()
+			}
+			s.checks("passed")
+			turn = s.turn(tid, "标题也改短一点")
+			s.edit("title.go", "短")
+			s.ends(turn, "done")
+			mid := mustThread(t, s.h, tid).MissionID
+			if len(s.took)+len(s.titles) != 0 {
+				t.Fatalf("检查了 %v，提交了 %v", s.titles, s.took)
+			}
+			s.wants(mid, "等你", "review", bothHeld)
+			s.ends(s.turn(tid, "日志在哪"), "done")
+			if len(s.took) != 0 {
+				t.Fatalf("只问日志却提交了 %v", s.took)
+			}
+			if restart {
+				s.says(tid, "检查并提交", nil)
+			} else {
+				turn = s.turn(tid, "继续")
+				s.edit("login.go", "两列")
+				s.ends(turn, "done")
+			}
+			if left := s.left(); len(left) != 0 {
+				t.Fatalf("仍未提交 %v", left)
+			}
+			s.isOver(mid, true)
+		})
+	}
+}
+
 // Whatever else he has done after it, the half is still one.
 func TestAHalfStaysOneHoweverMuchComesAfterIt(t *testing.T) {
 	s, tid, mid := halfAndMore(t, "出错")

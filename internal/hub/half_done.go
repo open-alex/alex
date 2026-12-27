@@ -16,8 +16,8 @@ import (
 // A turn that broke off has left half of something in the files, and the next one works in
 // the same files. That it ends well says nothing about what broke off before it. So what he
 // has asked for and is only half done stays on record with the change, until it is gone on
-// with, and he says so or presses the button for it. What he stops himself is only
-// on it if it waited its turn: even an answer there can start the next task.
+// with, and he says so or presses the button for it. An explicit stop is not consent to
+// include an unfinished edit in a later, unrelated commit.
 
 // goOnWord is what the page sends for him when he presses the button to go on, and what
 // Alex tells him to say, with a small letter where there are any.
@@ -37,7 +37,7 @@ func noteHalf(ctx context.Context, h *Hub, u *store.HalfDone, sess domain.Sessio
 		if len(u.Half) > 0 {
 			u.Vain = with(u.Vain, did)
 		}
-		if made && (outcome != "interrupted" || waitedItsTurn(ctx, h, did)) {
+		if made {
 			u.Half = with(u.Half, did)
 		}
 	case "put back", "brought back":
