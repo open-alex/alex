@@ -324,6 +324,14 @@ func TestCopyThatWentAnotherWay(t *testing.T) {
 		t.Fatalf("still thinks it is in %s", r.path(res))
 	}
 	r.calls(res, http.MethodPost, "merge", nil, http.StatusConflict, "这条对话没有自己的副本了")
+
+	// Once the missing checkout has been noticed, he can still ask the same
+	// conversation to start afresh in a copy.
+	next, fresh := r.say("另开副本接着做", map[string]any{"thread_id": res.ThreadID, "write_intent": true})
+	if fresh.CWD == r.repo || fresh.CWD == req.CWD || !r.holds(fresh.CWD, "draft.txt") {
+		t.Fatalf("no fresh copy: %s", fresh.CWD)
+	}
+	r.ends(next)
 }
 
 func TestTheDirectoryNobodyChoseIsNamed(t *testing.T) {

@@ -512,16 +512,27 @@ func (d *Daemon) copyAtRest(ctx context.Context, sid domain.SessionID) (Worktree
 	return rec, nil
 }
 
+var missingCopy = say.Later("找不到这条对话原来的副本，这一轮没有开始，也没有改你的目录。请先恢复副本，或核对改动后重新选择工作目录。")
+
 // ownCopy is the one a conversation works in, if it has one, and what became of
 // its files since its last turn.
-func (d *Daemon) ownCopy(ctx context.Context, sid domain.SessionID) (rec WorktreeRecord, since string, err error) {
+func (d *Daemon) ownCopy(ctx context.Context, sid domain.SessionID, expected string) (rec WorktreeRecord, since string, err error) {
 	err = d.journal.db.QueryRowContext(ctx, `SELECT what FROM files_since WHERE session_id=?`, string(sid)).Scan(&since)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return rec, "", err
 	}
 	rec, err = d.journal.worktree(ctx, sid)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && !isOwnDir(rec.WorktreePath) {
+	// A missing directory is not permission to switch back to the original.
+	// Only an explicit merge or discard can leave an older dispatch pointing
+	// at a copy we no longer have.
+	if errors.Is(err, sql.ErrNoRows) {
+		if expected != "" && since != copyBack && since != copyDropped {
+			return WorktreeRecord{}, since, say.Errorf(missingCopy)
+		}
 		return WorktreeRecord{}, since, nil
+	}
+	if err == nil && (!isOwnDir(rec.WorktreePath) || expected != "" && expected != rec.WorktreePath) {
+		return WorktreeRecord{}, since, say.Errorf(missingCopy)
 	}
 	return rec, since, err
 }

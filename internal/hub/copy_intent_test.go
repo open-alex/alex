@@ -159,3 +159,22 @@ func TestCopyDoesNotAuthorizeADirectory(t *testing.T) {
 		t.Fatalf("no handoff: %+v", messagesIn(t, r.h, res.ThreadID))
 	}
 }
+
+func TestRestartKeepsTheExpectedCopy(t *testing.T) {
+	h, mac := knownDesk(t)
+	mac.drop()
+	mac.dirs, mac.git = []string{"/work/app"}, true
+	mac.connect()
+	mustSend(t, h, map[string]any{"prompt": "核对说明", "harness": "cc", "cwd": "/work/app", "write_intent": true})
+	cmd := mac.dispatched(1)
+	const path = "/work/copies/app"
+	mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"worktree_path": path}))
+	h = cutThere(t, h, mac, cmd, true, nil)
+	next := mac.dispatched(2)
+	if next.PriorCommandID != cmd.CommandID || next.Copy != path {
+		t.Fatalf("resumed without its copy: %+v", next)
+	}
+	mac.done(next)
+	settled(t, h, next.ThreadID)
+	mac.noMore(2)
+}

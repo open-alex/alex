@@ -1121,6 +1121,7 @@
   "找不到此记忆": "This memory was not found",
   "找不到这个问题，请到网页上看": "This question cannot be found. Please look on the page",
   "找不到这张卡片是哪句话的，可能已经撤回或挪走了。要做就再说一次。": "Cannot find the message this card belongs to. It may have been taken back or moved. Say it again to have it done.",
+  "找不到这条对话原来的副本，这一轮没有开始，也没有改你的目录。请先恢复副本，或核对改动后重新选择工作目录。": "The original copy for this conversation is missing. This turn did not start and your directory was left unchanged. Restore the copy or review your changes and choose a working directory again.",
   "找不到这段对话的记录，可能已经被清掉了。可以在网页上接着说": "The record of this conversation was not found, it may have been cleared. You can go on in the web page",
   "找不到附件 %s：%w": "attachment %s not found: %w",
   "技能包包含链接、额外文件或超限内容": "The skill package contains links, extra files or too much content",

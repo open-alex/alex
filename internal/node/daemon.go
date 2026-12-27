@@ -862,7 +862,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			fail(err)
 			return
 		}
-		own, since, err := d.ownCopy(ctx, p.SessionID)
+		own, since, err := d.ownCopy(ctx, p.SessionID, p.Copy)
 		if err != nil {
 			fail(err)
 			return
@@ -890,6 +890,12 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			return
 		}
 		defer release()
+		// enter can fall through to the original if the copy disappears
+		// while we wait for its lock.
+		if own.WorktreePath != "" && place != wt {
+			fail(say.Errorf(missingCopy))
+			return
+		}
 		if place != "" {
 			if left := (gitDir{root: place}).brokeOff(ctx); left != nil {
 				d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"notice": left.Error()})
@@ -970,7 +976,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			fail(err)
 			return
 		}
-		own, since, err := d.ownCopy(ctx, p.SessionID)
+		own, since, err := d.ownCopy(ctx, p.SessionID, p.Copy)
 		if err != nil {
 			fail(err)
 			return

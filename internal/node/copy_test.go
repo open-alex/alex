@@ -452,3 +452,35 @@ func TestWhoChecksWhatWasDoneInACopy(t *testing.T) {
 	r.turn("true", resumed)
 	ear.wants(t, r.own(), honest, byItself)
 }
+
+// The directory may disappear between the Hub selecting it and the device
+// starting a resumed turn. Falling back to the original would edit his files.
+func TestMissingCopyNeverWritesInTheOriginal(t *testing.T) {
+	r, git, ear := newCopyRig(t)
+	before := git("status", "--porcelain")
+	r.turn("echo unfinished > count.txt", auto)
+	moved := r.own() + "-moved"
+	if err := os.Rename(r.own(), moved); err != nil {
+		t.Fatal(err)
+	}
+	again := func(p *protocol.DispatchCommandParams) {
+		p.Copy, p.Follows, p.WorktreeMode = r.own(), "ses", "none"
+	}
+	r.begin("echo wrong > leaked.txt", resumed, again)
+	kind, end := r.event(protocol.EventSessionCompleted, protocol.EventSessionError)
+	if after := git("status", "--porcelain"); after != before {
+		t.Fatalf("wrote to the original when the copy was missing: %s", after)
+	}
+	if said, _ := end["message"].(string); kind != protocol.EventSessionError || !strings.Contains(said, "副本") {
+		t.Fatalf("no reason given: %s %+v", kind, end)
+	}
+	if err := os.Rename(moved, r.own()); err != nil {
+		t.Fatal(err)
+	}
+	r.turn("cat count.txt > more.txt", resumed, again)
+	ear.wants(t, r.own(), "你在一份副本里")
+	r.wantBack("count.txt", "more.txt")
+	r.turn("echo done > next.txt", resumed)
+	ear.wants(t, r.repo, "已经放回用户的目录")
+	r.wantText("next.txt", "done\n")
+}
