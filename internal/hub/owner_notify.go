@@ -53,7 +53,11 @@ type noticeState struct {
 	Card          string           `json:"card,omitempty"` // the card it went out on, while nobody knows whether that arrived
 	Retry         time.Time        `json:"retry,omitzero"` // Feishu turned it down and gets it again then
 
-	Message string `json:"message_id,omitempty"` // the card in Feishu, for an owner who replies to it
+	Topic   domain.ThreadID `json:"notice_thread,omitempty"` // when no message or approval ID identifies the conversation
+	Held    bool            `json:"quiet,omitempty"`
+	SentAt  time.Time       `json:"sent_at,omitzero"`
+	Owner   string          `json:"notice_owner,omitempty"`
+	Message string          `json:"message_id,omitempty"` // the card in Feishu, for an owner who replies to it
 
 	Say      domain.MessageID `json:"say,omitempty"`      // it is what this message says, see askedNews
 	Words    string           `json:"words,omitempty"`    // or rather that it is there to be read
@@ -76,28 +80,33 @@ type noticeGroup struct {
 }
 
 type notice struct {
-	id       string // the approval, or the message whose turn stopped
-	label    string // what happened, in a word or two
-	thread   domain.ThreadID
-	title    string
-	node     string
-	why      string
-	next     string
-	detail   string
-	text     string // the whole message, for news that is more than a stop
-	approval *domain.Approval
-	choice   *store.Choice
-	answer   string           // of a scheduled task. It is the message, and no case for the owner
-	old      bool             // was already waiting when notices were first switched on
-	known    string           // why the owner needs no card
-	missed   domain.TriggerID // the schedule that has something later to say
-	recorded bool
-	row      domain.OutboxEntry
-	state    noticeState
+	kind        string // a proactive category. Empty for an answer he requested.
+	destination string // a goal or another page, instead of a conversation
+	id          string // the approval, or the message whose turn stopped
+	label       string // what happened, in a word or two
+	thread      domain.ThreadID
+	title       string
+	node        string
+	why         string
+	next        string
+	detail      string
+	text        string // the whole message, for news that is more than a stop
+	approval    *domain.Approval
+	choice      *store.Choice
+	answer      string           // of a scheduled task. It is the message, and no case for the owner
+	old         bool             // was already waiting when notices were first switched on
+	known       string           // why the owner needs no card
+	missed      domain.TriggerID // the schedule that has something later to say
+	recorded    bool
+	row         domain.OutboxEntry
+	state       noticeState
 }
 
 // path is the page that shows it. A task that never ran has no conversation.
 func (c notice) path() string {
+	if c.destination != "" {
+		return c.destination
+	}
 	if c.thread == "" {
 		return "/automations"
 	}
@@ -160,7 +169,8 @@ func (n *ownerNotices) tick(ctx context.Context) {
 		return
 	}
 	settleChoiceCards(ctx, h)
-	stopped, err := stoppedTurns(ctx, h, since)
+	window := currentDigest(ctx, h, cfg)
+	stopped, err := stoppedTurns(ctx, h, since, window.IDs...)
 	if err != nil {
 		return
 	}
@@ -180,7 +190,20 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	n.deliver(ctx, cfg, slices.Concat(waiting, choices, stopped, voided, missed, answers, receipts, news), true)
+	extra, err := ownerEvents(ctx, h, since, cfg)
+	if err != nil {
+		return
+	}
+	for kind, group := range map[string][]notice{noticeApproval: waiting, noticeChoice: choices, noticeFailure: stopped, noticeBatch: receipts, noticeSchedule: missed} {
+		for i := range group {
+			group[i].kind = kind
+		}
+	}
+	for i := range voided {
+		voided[i].kind = noticeApproval
+	}
+	all := slices.Concat(waiting, choices, stopped, voided, missed, answers, receipts, news, extra)
+	n.deliver(ctx, cfg, all, true)
 }
 
 // deliver sends what is not known yet. If these are all there are, a row that is not
@@ -202,6 +225,7 @@ func (n *ownerNotices) deliver(ctx context.Context, cfg domain.FeishuConfig, lis
 	if err != nil {
 		return
 	}
+	quiet := noticeQuiet(cfg.NoticePreferences, h.now())
 	var due []notice
 	for _, row := range rows {
 		id, ours := strings.CutPrefix(row.IdempotencyKey, noticePrefix)
@@ -210,10 +234,32 @@ func (n *ownerNotices) deliver(ctx context.Context, cfg domain.FeishuConfig, lis
 		}
 		c, ok := cases[id]
 		_ = json.Unmarshal([]byte(row.PayloadJSON), &c.state)
+		if ok && c.kind != "" && c.state.Owner != "" && c.state.Owner != feishuOwnerBinding(cfg) {
+			// A new binding must not receive the old account's deferred alerts.
+			_, _ = h.store.UpdateOutboxStatus(ctx, row.ID, "canceled", row.RetryCount)
+			continue
+		}
 		if ok && c.known == "" {
 			c.row = row
 			if !c.recorded && c.state.Finding != nil {
 				c.save(ctx, h) // keep the original binding while Feishu is away
+			}
+			if c.kind != "" {
+				if c.state.Owner == "" {
+					c.state.Owner = feishuOwnerBinding(cfg)
+					c.save(ctx, h)
+				}
+				if noticeMuted(cfg.NoticePreferences, c.kind) {
+					continue
+				}
+				if quiet {
+					if !c.state.Held {
+						c.state.Held = true
+						c.save(ctx, h)
+					}
+					continue
+				}
+				c.old = c.old || c.state.Held
 			}
 			if !h.now().Before(c.state.Retry) {
 				due = append(due, c)
@@ -226,11 +272,12 @@ func (n *ownerNotices) deliver(ctx context.Context, cfg domain.FeishuConfig, lis
 	h.feishuMgr.mu.Lock()
 	client := h.feishuMgr.activeClient
 	h.feishuMgr.mu.Unlock()
-	if client == nil {
+	if client == nil || len(due) == 0 {
 		return
 	}
 	if !h.now().Before(n.retryAt) {
-		n.send(ctx, client, cfg.OwnerOpenID, due)
+		window := currentDigest(ctx, h, cfg)
+		n.send(ctx, client, cfg.OwnerOpenID, due, window.active(cases, cfg.NoticePreferences)...)
 		return
 	}
 	for _, c := range due { // the next attempt can be minutes away
@@ -245,12 +292,16 @@ func noticesOn(cfg domain.FeishuConfig) bool {
 	return feishuOwnerBinding(cfg) != "" && cfg.PrivateNoticesOn()
 }
 
-func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, owner string, due []notice) {
+func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, owner string, due []notice, previous ...notice) {
 	h := n.hub
 	target := FeishuReplyTarget{ChatID: "open_id:" + owner, ChatType: "p2p", WebBaseURL: webBase(h), LinkOpenMode: feishuLinkOpenSidebarSemi}
 	for queue := groupNotices(due); len(queue) > 0; {
 		card := queue[0]
 		queue = queue[1:]
+		cfg, readErr := readFeishuConfig(ctx, h)
+		if readErr != nil || cfg.OwnerOpenID != owner || !stillWanted(ctx, h, cfg, card) {
+			continue // a preference may have changed while the previous card was in flight
+		}
 		to := backTo(ctx, h, card.cases[0], target)
 		for _, c := range card.cases { // even a crash must not send it as something new
 			if f := c.state.Finding; f != nil {
@@ -259,7 +310,7 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 			c.state.Card = card.id
 			c.save(ctx, h)
 		}
-		sent, err := sendNotice(ctx, h, client, to, card)
+		sent, err := dispatchNotice(ctx, h, client, cfg, to, card, previous)
 		ctx := context.WithoutCancel(ctx)
 		refused := turnedDown(err)
 		if err == nil || refused {
@@ -268,6 +319,12 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 		if err == nil {
 			for _, c := range card.cases {
 				c.state.Message, c.state.Asks = sent, c.choice != nil && card.id == c.id
+				if c.kind != "" {
+					c.state.SentAt, c.state.Owner = h.now(), feishuOwnerBinding(cfg)
+					if c.destination != "" || strings.HasPrefix(c.id, "last-") {
+						c.state.Topic = c.thread
+					}
+				}
 				if c.approval != nil && card.id == c.id && to.ChatType == "p2p" {
 					c.state.ApprovalRoute = &OutboxPayload{ChatID: to.ChatID, ChatType: to.ChatType, OwnerScope: feishuOwnerBinding(h.GetFeishuConfig(ctx))}
 				}
@@ -338,7 +395,7 @@ func groupNotices(due []notice) (out []noticeGroup) {
 			merge = merge || c.old
 		}
 	}
-	if len(fresh) > 3 || merge && len(fresh) > 1 {
+	if len(fresh) > 3 || (merge || all.passive()) && len(fresh) > 1 {
 		fresh = []noticeGroup{all}
 	}
 	return append(fresh, held...)
@@ -357,6 +414,10 @@ func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, targe
 	if card.id == c.id && c.choice != nil {
 		return client.SendInteractiveCard(ctx, target, choiceCard(h, *c.choice, client.Brand()), noticePrefix+card.id)
 	}
+	return client.SendInteractiveCard(ctx, target, privateNoticeCard(card, target, client), noticePrefix+card.id)
+}
+
+func privateNoticeCard(card noticeGroup, target FeishuReplyTarget, client *OpenLarkFeishuClient) map[string]any {
 	link := func(c notice, label string) string {
 		if target.WebBaseURL == "" {
 			return ""
@@ -367,7 +428,7 @@ func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, targe
 	for i := range card.cases {
 		card.cases[i].text = rewriteFeishuMarkdownAppLinks(card.cases[i].text, target.WebBaseURL, client.Brand(), target.LinkOpenMode)
 	}
-	return client.SendInteractiveCard(ctx, target, noticeCard(card, link), noticePrefix+card.id)
+	return noticeCard(card, link)
 }
 
 func noticeCard(card noticeGroup, link func(c notice, label string) string) map[string]any {
@@ -378,6 +439,9 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 	}
 	summary := say.T("%s：%s", cases[0].label, feishuTruncatePlain(cases[0].title, 64))
 	open := func(c notice) string {
+		if c.destination != "" {
+			return link(c, say.T("查看进度"))
+		}
 		if c.thread == "" {
 			return link(c, say.T("打开「自动化」页"))
 		}
@@ -391,7 +455,9 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 		}
 	} else if card.id == c.id {
 		page := say.T("在 Alex 里打开这条对话")
-		if c.thread == "" {
+		if c.destination != "" {
+			page = say.T("在进度页")
+		} else if c.thread == "" {
 			page = say.T("在「自动化」页")
 		}
 		next := strings.Replace(c.next, "%s", cmp.Or(open(c), page), 1)
@@ -501,7 +567,7 @@ WHERE o.status='pending'`, voidPrefix)
 // stoppedTurns lists conversations whose last request ended without a result.
 // Steps a mission runs on its own are left out, and so are runs of a task the owner
 // has deleted or that another one has taken the place of, and every turn already dealt with.
-func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
+func stoppedTurns(ctx context.Context, h *Hub, since time.Time, include ...string) (out []notice, err error) {
 	turns, err := lastTurns(ctx, h, `i.source='chat' AND i.delivery<>'left' AND t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND rtrim(i.updated_at, 'Z')>=?`, sqlTime(since))
 	limits, e := limitWaits(ctx, h)
 	if err = cmp.Or(err, e); err != nil {
@@ -517,7 +583,9 @@ SELECT COALESCE((SELECT status FROM outbox WHERE idempotency_key='notice-'||m.id
 FROM messages m WHERE m.id=?`, c.id).Scan(&status, &shown); err != nil {
 			return nil, err
 		}
-		if c.recorded = status != ""; c.recorded && status != "pending" || turn.seen {
+		c.recorded = status != ""
+		inDigest := status == "sent" && slices.Contains(include, c.id)
+		if turn.seen || c.recorded && status != "pending" && !inDigest {
 			continue
 		}
 		// It is tried again, see triedAgain, and missedRuns says so if that takes too
@@ -635,6 +703,17 @@ func showNotices(ctx context.Context, h *Hub, items []ProgressItem) {
 
 func pageNotice(ctx context.Context, h *Hub, cfg domain.FeishuConfig, online bool, it ProgressItem) *PageNotice {
 	id := cmp.Or(string(it.Approval), it.choiceID(), it.Message)
+	kind := noticeFailure
+	switch {
+	case it.Approval != "":
+		kind = noticeApproval
+	case it.Choice != nil:
+		kind = noticeChoice
+	case it.Trigger != "":
+		kind = noticeSchedule
+	case id == "" && it.Mission != "":
+		id, kind = missionNotice(it)
+	}
 	if id == "" && it.Phase == string(domain.SessionOutcomeUnknown) {
 		id = lastInput(ctx, h, it.Thread)
 	}
@@ -649,6 +728,10 @@ func pageNotice(ctx context.Context, h *Hub, cfg domain.FeishuConfig, online boo
 		return &PageNotice{Text: say.T(why)}
 	case !cfg.PrivateNoticesOn():
 		return nil
+	case noticeMuted(cfg.NoticePreferences, kind):
+		return &PageNotice{Text: say.T("这类私聊提醒已关闭")}
+	case status == "pending" && noticeQuiet(cfg.NoticePreferences, h.now()):
+		return &PageNotice{Text: say.T("免打扰结束时仍需处理才会提醒")}
 	case cfg.Mode != "ws":
 		why = say.T("这种接入方式发不了私聊")
 	case cfg.OwnerOpenID == "":

@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 import { openBar } from "./home.js";
 
 const config = "/api/v1/channels/feishu/config";
@@ -138,3 +138,64 @@ for (const width of [390, 1440]) {
     await expect(card.locator("[data-owner-notice]")).toHaveText(offline);
   });
 }
+
+test.describe("域名里的私聊提醒", () => {
+  test.use({ entry: "domain", sealed: true, hubZone: "Asia/Shanghai" });
+  for (const width of [390, 1440]) {
+    test(width + "px 从设置进入渠道，分类与跨夜免打扰重启后仍在，关闭不代表批准", async ({ page, request, site }) => {
+      test.setTimeout(45_000);
+      await page.setViewportSize({ width, height: 844 });
+      await setUpFeishu(request);
+      const saved = async () => (await (await request.get(config)).json()).notice_preferences;
+      await page.goto("/");
+      await visit(page, "渠道");
+      const approval = page.getByRole("switch", { name: "操作等我批准", exact: true });
+      await expect(approval).toBeChecked();
+      await approval.click();
+      await expect.poll(async () => (await saved())?.muted).toEqual(["approval"]);
+      await expect(page.getByText(/到期仍未批准/)).toBeVisible();
+      const again = page.getByRole("switch", { name: "到期再提醒一次", exact: true });
+      await expect(again).not.toBeChecked();
+      await again.click();
+      await expect.poll(async () => (await saved())?.remind_again).toBe(true);
+      const dnd = page.getByRole("switch", { name: "免打扰时段", exact: true });
+      await expect(dnd).not.toBeChecked();
+      await dnd.click();
+      const begin = page.getByLabel("每天开始", { exact: true });
+      const end = page.getByLabel("每天结束", { exact: true });
+      await expect(begin).toHaveValue("23:00");
+      await expect(end).toHaveValue("08:30");
+      await expect(page.getByText(/第二天 08:30/)).toBeVisible();
+      await begin.fill("07:30");
+      await end.fill("07:30");
+      const save = page.getByRole("button", { name: "保存时段" });
+      await expect(save).toBeDisabled();
+      await expect(page.getByText("开始和结束时间不能相同")).toBeVisible();
+      await begin.fill("22:15");
+      await page.getByRole("switch", { name: "周末另设" }).click();
+      await page.getByLabel("周末结束", { exact: true }).fill("10:15");
+      await page.getByLabel("免打扰时区").selectOption("Asia/Tokyo");
+      await save.click();
+      await expect.poll(async () => (await saved())?.quiet?.weekend?.end).toBe("10:15");
+      await page.getByLabel("群里 @ 它时带上最近几条消息").fill("12");
+      await page.getByRole("button", { name: "保存设置" }).click();
+      await expect.poll(async () => (await (await request.get(config)).json()).context_window).toBe(12);
+      await site.restart();
+      await page.reload();
+      await expect(approval).not.toBeChecked();
+      await expect(dnd).toBeChecked();
+      await expect(again).toBeChecked();
+      await expect(page.getByLabel("平日开始", { exact: true })).toHaveValue("22:15");
+      await expect(page.getByLabel("周末结束", { exact: true })).toHaveValue("10:15");
+      await expect(page.getByLabel("免打扰时区")).toHaveValue("Asia/Tokyo");
+      await save.scrollIntoViewIfNeeded();
+      await fits(page);
+      await capture(page, "quiet-hours");
+      await dnd.click();
+      await expect.poll(async () => (await saved()).quiet.enabled).toBe(false);
+      await page.reload();
+      await expect(dnd).not.toBeChecked();
+      await expect(approval).not.toBeChecked();
+    });
+  }
+});

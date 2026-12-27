@@ -500,6 +500,7 @@ func readFeishuConfig(ctx context.Context, h *Hub) (domain.FeishuConfig, error) 
 			cfg.AllowedChatIDs = saved.AllowedChatIDs
 			cfg.ShowProcess = saved.ShowProcess
 			cfg.PrivateNotices = saved.PrivateNotices
+			cfg.NoticePreferences = saved.NoticePreferences
 		}
 	}
 	if h.vault != nil {
@@ -534,6 +535,12 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 	}
 	if cfg.PrivateNotices == nil { // saved by something that does not know the switch
 		cfg.PrivateNotices = prev.PrivateNotices
+	}
+	if cfg.NoticePreferences == nil { // keep preferences when an older client saves other settings
+		cfg.NoticePreferences = prev.NoticePreferences
+	}
+	if err := checkNoticePreferences(cfg.NoticePreferences); err != nil {
+		return domain.FeishuConfig{}, err
 	}
 	if cfg.AppID != prev.AppID {
 		if err := mainBotFree(ctx, h, cfg.AppID); err != nil {

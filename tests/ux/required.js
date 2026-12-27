@@ -124,7 +124,7 @@ export default class RequiredFlows {
       "permission.spec.js": 32,
       "owner-lane.spec.js": 18,
       "owner-rows.spec.js": 86,
-      "owner-notice.spec.js": 4,
+      "owner-notice.spec.js": 6,
       "answer-stays.spec.js": 12,
       "markdown.spec.js": 7,
       "pictures.spec.js": 5,

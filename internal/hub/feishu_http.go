@@ -23,9 +23,15 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 		})
 	}
 	handle("config", func(w http.ResponseWriter, r *http.Request) {
+		show := func(cfg domain.FeishuConfig) {
+			writeJSON(w, http.StatusOK, struct {
+				domain.FeishuConfig
+				HubZone string `json:"hub_zone"`
+			}{cfg, h.now().Local().Format("MST -07:00")})
+		}
 		switch r.Method {
 		case http.MethodGet:
-			writeJSON(w, http.StatusOK, h.GetFeishuConfig(r.Context()))
+			show(h.GetFeishuConfig(r.Context()))
 		case http.MethodPut, http.MethodPatch:
 			var req struct {
 				domain.FeishuConfig
@@ -41,7 +47,7 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			writeJSON(w, http.StatusOK, saved)
+			show(saved)
 		case http.MethodDelete:
 			if err := h.UnbindFeishu(r.Context()); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)

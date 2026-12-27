@@ -129,6 +129,10 @@ export interface RouteQuestion {
   passed?: boolean;
 }
 
+export type NoticeHours = { start: string; end: string };
+export type QuietHours = NoticeHours & { enabled: boolean; weekend?: NoticeHours; zone?: string };
+export type NoticePreferences = { remind_again?: boolean; muted?: string[]; quiet?: QuietHours };
+
 export interface FeishuConfig {
   enabled: boolean;
   mode: "ws" | "lark_cli" | "http" | string;
@@ -143,6 +147,8 @@ export interface FeishuConfig {
   show_process?: boolean;
   /** Missing means on. */
   private_notices?: boolean;
+  notice_preferences?: NoticePreferences;
+  hub_zone?: string;
   allowed_chat_ids?: string[] | null;
   has_app_secret?: boolean;
 }
