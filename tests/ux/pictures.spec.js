@@ -42,6 +42,20 @@ const answers = (page) => page.locator("[data-turn-answer]");
 const fits = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "没有横着滚").toBeLessThanOrEqual(0);
 const size = (img) => img.evaluate((el) => [el.naturalWidth, el.naturalHeight]);
 
+// 图片退回到文件展示时先显示文件名，点开仍能逐字核对设备上的原路径。
+async function expandPath(answer, path) {
+  const name = path.split("/").at(-1);
+  const open = answer.getByRole("button", { name: "展开文件路径 " + name, exact: true });
+  await expect(open).toHaveAttribute("aria-expanded", "false");
+  await expect(open.locator("code")).toHaveText(name);
+  await expect(answer).not.toContainText(path);
+  await open.click();
+  const close = answer.getByRole("button", { name: "收起文件路径 " + name, exact: true });
+  await expect(close).toHaveAttribute("aria-expanded", "true");
+  await expect(close.locator("code")).toBeVisible();
+  await expect(close.locator("code")).toHaveText(path);
+}
+
 for (const width of [1440, 390])
   test.describe(() => {
     test.use({ entry: "domain", sealed: true, claude, viewport: { width, height: 844 } });
@@ -87,9 +101,15 @@ for (const width of [1440, 390])
       const changed = next.getByRole("img", { name: "改过的登录页", exact: true });
       await expect(changed).toBeInViewport({ ratio: 0.9 });
       expect(await size(changed)).toEqual([640, 360]);
+      await expect(next).toContainText("壁纸 壁纸.png 下载");
+      await expandPath(next, "/tmp/没有/壁纸.png");
       await expect(next).toContainText("壁纸 /tmp/没有/壁纸.png");
       await expect(next.getByRole("alert")).toHaveText("这个文件不在允许取用的目录里，请到设备上拿。");
       await expect(next.getByRole("img")).toHaveCount(1);
+      await next.getByRole("alert").scrollIntoViewIfNeeded();
+      await expect(next.getByRole("alert")).toBeInViewport({ ratio: 0.9 });
+      await fits(page);
+      await capture(page, "picture-path-" + width);
       await page.reload();
       await expect(answers(page).last().getByRole("img", { name: "改过的登录页", exact: true })).toBeVisible();
       const later = page.getByText("这张图后来改过，这是现在的样子。", { exact: true });
@@ -158,7 +178,11 @@ test.describe(() => {
     for (const name of ["甲", "乙"]) await expect.poll(() => size(picture(name)), name).toEqual([1280, 720]);
     await expect.poll(() => size(picture("附件"))).toEqual([320, 180]);
     await expect(answer).toContainText("指南 使用指南.html 下载");
+    await expandPath(answer, "/root/.alex/nodes/lab/work/thr_a/使用指南.html");
+    await expect(answer).toContainText("指南 /root/.alex/nodes/lab/work/thr_a/使用指南.html 下载");
     // Nothing stands in for this one: the device is asked, and says so.
+    await expect(answer).toContainText("没有 没有.png 下载");
+    await expandPath(answer, "/opt/alex/没有.png");
     await expect(answer).toContainText("没有 /opt/alex/没有.png 下载");
     await expect(answer.getByRole("alert")).toHaveText("这个文件不在允许取用的目录里，请到设备上拿。");
     await expect(answer.getByRole("img")).toHaveCount(3);
