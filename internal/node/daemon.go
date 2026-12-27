@@ -934,6 +934,10 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		}
 		if isGit || worktreePath != "" {
 			if err := d.changesEnd(ctx, p.SessionID, true); err != nil {
+				if worktreePath != "" { // do not replace an unfinished merge record
+					fail(say.Errorf("看不清目录里有哪些改动，这一轮没有开始，原因是「%s」", inGitsWords(err)))
+					return
+				}
 				Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, p.SessionID, err)
 			}
 			if worktreePath != "" {

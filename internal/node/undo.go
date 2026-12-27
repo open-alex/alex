@@ -40,8 +40,9 @@ type entry struct{ Mode, Blob string }
 
 // Change is a file on both sides of something. The notes hold it by this name.
 type Change struct {
-	Path    string
-	Was, Is entry
+	Path     string
+	Was, Is  entry
+	Conflict bool `json:"-"` // in turnNote.Theirs, this path was shown as conflicting at the start
 }
 
 // undoFile leads from what the turn left (Is) to what was there before it.

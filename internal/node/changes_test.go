@@ -139,7 +139,16 @@ func (r *changesRig) turn(script string, set ...func(*protocol.DispatchCommandPa
 
 func (r *changesRig) ask() (WorktreeDiff, *protocol.WireError) {
 	r.t.Helper()
-	msg := r.reply(r.send(protocol.MethodTurnChanges, protocol.TurnChangesRequest{SessionID: "ses"}))
+	read := func() protocol.WireMessage {
+		return r.reply(r.send(protocol.MethodTurnChanges, protocol.TurnChangesRequest{SessionID: "ses"}))
+	}
+	msg := read()
+	// On a busy machine the first look may have to finish recording a
+	// previous turn as well. Retry only a timed-out read, never an edit.
+	if msg.Error != nil && msg.Error.Ours && msg.Error.Message == "改动太多，设备没来得及算完" {
+		r.t.Logf("reading changes again: %s", msg.Error.Message)
+		msg = read()
+	}
 	var diff WorktreeDiff
 	if msg.Error == nil {
 		if err := json.Unmarshal(msg.Result, &diff); err != nil {

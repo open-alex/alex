@@ -263,8 +263,11 @@ func TestWhatHeHasGotAndGoneOnWithStaysHis(t *testing.T) {
 // conversation it was from is undone. Then the executor hears of it once more.
 func TestWhatIsPutTogetherAndNoLongerHis(t *testing.T) {
 	t.Parallel()
+	const early = "he takes it back before the device finishes"
+	takeBack := func(r *changesRig) { sh(r.t, r.repo, "git checkout -q -- 账单.md") }
 	for name, goes := range map[string]func(r *changesRig){
-		"he takes it back": func(r *changesRig) { sh(r.t, r.repo, "git checkout -q -- 账单.md") },
+		"he takes it back": takeBack,
+		early:              takeBack,
 		"the other conversation is undone": func(r *changesRig) {
 			var u protocol.TurnUndone
 			for range 2 {
@@ -281,11 +284,32 @@ func TestWhatIsPutTogetherAndNoLongerHis(t *testing.T) {
 			dir := filepath.Join(r.d.cfg.NodeDir, "theirs", "ses")
 			r.turn("echo 口径二 > 账单.md", auto)
 			r.turn("echo 口径三 > 账单.md", func(p *protocol.DispatchCommandParams) { p.SessionID = "ses_two" })
-			r.turn("echo 口径二加三 > 账单.md; echo 账单.md > "+dir+"/merged", resumed)
-			goes(r)
+			join := "echo 口径二加三 > 账单.md; echo 账单.md > " + dir + "/merged"
+			if name == early {
+				r.begin(join+"; "+until(filepath.Join(dir, "go")), resumed)
+				soon(t, "the executor did not combine the files", written(dir, "merged"))
+				goes(r)
+				put(t, dir, "go", "go")
+				if kind, end := r.event(protocol.EventSessionCompleted, protocol.EventSessionError); kind != protocol.EventSessionCompleted {
+					t.Fatalf("the turn failed: %v", end)
+				}
+			} else {
+				r.turn(join, resumed)
+				goes(r)
+			}
 			r.wantText("账单.md", "口径一\n")
-			if diff, _ := r.ask(); !slices.Equal(diff.Clash, []string{"账单.md"}) {
+			diff, why := r.ask()
+			if why != nil {
+				t.Fatalf("reading the copy failed: %+v", why)
+			}
+			if !slices.Equal(diff.Clash, []string{"账单.md"}) {
 				t.Fatalf("brings his change back without a word: %+v", diff)
+			}
+			if name == early {
+				if res, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{}); refused != "" || !slices.Equal(res.Left, diff.Clash) || len(res.Files) != 0 {
+					t.Fatalf("put back despite the conflict: %+v %s", res, refused)
+				}
+				r.wantText("账单.md", "口径一\n")
 			}
 			r.turn("test $(cat "+dir+"/now/账单.md) = 口径一 && echo 口径二 > 账单.md && echo 账单.md > "+dir+"/merged", resumed)
 			ear.wants(t, r.own(), "现在放不回去：账单.md。")

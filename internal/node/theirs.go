@@ -123,6 +123,11 @@ func (rec WorktreeRecord) shows(ctx context.Context, s *standing, dir string) (s
 	})
 	_, err = g.ask(ctx, names.String(), "checkout-index", "-z", "--stdin", "--prefix="+filepath.Join(dir, "now")+"/")
 	files = slices.DeleteFunc(files, s.same)
+	// He may take his side back before the device records the result, including
+	// when a slow Git command leaves it to the next look at the copy.
+	for i := range files {
+		files[i].Conflict = slices.Contains(stuck, files[i].Path)
+	}
 	return stuck, files, err
 }
 
@@ -180,7 +185,7 @@ func (d *Daemon) meets(ctx context.Context, sid domain.SessionID, files []Change
 		if s.same(c) {
 			return s.has[c.Path] == c.Is // he has got it from here
 		}
-		return !wrote[c.Path] || !stuck[c.Path]
+		return !wrote[c.Path] || !c.Conflict && !stuck[c.Path]
 	})
 	if len(files) == 0 {
 		return false, nil

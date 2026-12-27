@@ -146,7 +146,9 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID, late bool
 		return err
 	}
 	if n.Met, err = d.meets(ctx, sid, n.Theirs); err != nil {
-		Log.Printf("%q still takes for apart what %s has put together: %v", d.cfg.NodeName, sid, err)
+		// The next look retries this turn. It still needs the executor's
+		// list of files it combined with the owner's changes.
+		return err
 	}
 	_ = os.RemoveAll(d.theirs(sid))
 	was, err := g.run(ctx, "rev-parse", c.running+"^{tree}")
