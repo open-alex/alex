@@ -148,6 +148,9 @@ GitHub 上 `check` 在同一个 Linux 构建上检查二进制、离线评测和
 
 ### 调度与复现
 
+- 同一合并请求只保留最新一轮 GitHub 检查。主线每个推送各自保留，发布时按实际提交查证。
+- 双机浏览器回归按用例编号核对完整集合，允许顺序不同。相同数量但编号不同、缺少编号、重复或重试通过都会使回归失败。检查结果在每台机器的 `flows.json`，失败时先按文件和行号找对应的录像及轨迹。
+
 - 离线回归、定向检查和 `make test` 会清除 `tests/ux/offline-vars.txt` 中列出的真实考试、实例与手动分片参数。显式 `make e2e-live` 只在真实执行器阶段开启 `ALEX_LIVE_CLI`。真实模型考试仍按各自的说明单独运行。
 - 需要手动分片时，直接给 Playwright 传 `UX_SHARD=1/2` 和 `UX_SHARD=2/2`，收齐两份 blob 后再用 `playwright merge-reports` 合并并交给同一个报告器核对。完整回归要求每台参与的机器都有非空的 `scope=full` 回执，每例只运行一次且通过。定向回执和单独的分片不能代替它。
 - 页面使用锁定的 Playwright 版本和固定的 `--shuffle=alex-v1`。仅 `uncommitted`、`reconnect`、`owner-rows` 将同文件内独立用例交给多个 worker。每条仍独占临时目录、Hub 和设备。视频与过程帧证据照旧。故障先查 `flows.json` 中的入口、文件、行号和耗时，再看同目录 HTML 报告、截图与 trace。用上表的文件选择复查，保留原失败记录。
