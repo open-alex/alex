@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { language } from "@/i18n";
 import type { NodeInfo, VersionInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 
@@ -42,7 +43,7 @@ export function NodeVersion({ node, alex, className = "" }: { node: NodeInfo; al
     <div className={`text-[11px] text-[var(--ink-3)] ${className}`} data-node-version={node.Name}>
       {node.Version ? buildLabel(node.Version, node.Commit) : t`版本未知`}
       {hint && (
-        <span className={node.Status === "online" || node.Refused ? "text-[var(--attention-fg)]" : ""}>，{hint}</span>
+        <span className={node.Status === "online" || node.Refused ? "text-[var(--attention-fg)]" : ""}>{language === "en" ? ", " : "，"}{hint}</span>
       )}
     </div>
   );

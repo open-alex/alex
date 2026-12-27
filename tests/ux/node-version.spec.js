@@ -109,9 +109,16 @@ test.describe("从自己的域名进来", () => {
       await expect(page).toHaveURL(/\/nodes\/nod_/);
       await expect(page.getByText(older)).toBeVisible();
       await capture(page, "refused-detail");
-      const leave = await connect(site.hub, "laptop", tokens.laptop, { version: "3.0.1" });
+      const leave = await connect(site.hub, "laptop", tokens.laptop, { version: "3.0.1", commit: "dev" });
       await expect(page.getByText(older)).toHaveCount(0);
       await expect(page.locator("main").getByText("在线", { exact: true }).locator("visible=true")).not.toHaveCount(0);
+      const config = await (await request.get("/api/v1/config")).json();
+      expect((await request.patch("/api/v1/config", { data: { ...config, language: "en" } })).ok()).toBeTruthy();
+      const unknown = "3.0.1, No commit hash, so it can’t be compared with Alex";
+      await page.reload();
+      await expect(row("laptop")).toHaveText(unknown);
+      await page.goto("/nodes");
+      await expect(row("laptop")).toHaveText(unknown);
       leave();
     });
   }
