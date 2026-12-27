@@ -8,14 +8,40 @@ const GLIDE = 320;
 const lineOf = (flow: HTMLElement, id: string) => flow.querySelector<HTMLElement>(`[data-line="${CSS.escape(id)}"]`);
 const blocksOf = (row: Element) => row.querySelectorAll<HTMLElement>("p, li, pre, tr, h1, h2, h3, h4, h5, h6");
 
+// 只在这一页上复用节点。离开页面保留文字和出现次数，不能把整棵旧的 DOM 树也留下。
+const anchors = new WeakMap<Block, WeakRef<Element>>();
+
 /** 这一行里最上面看得见的一段。 */
-function blockAt(row: Element, from: number): Block | undefined {
-  const same = new Map<string, number>();
-  for (const el of blocksOf(row)) {
+function blockAt(row: Element, from: number, previous?: Block): Block | undefined {
+  const edge = from + 1;
+  const same = previous && anchors.get(previous)?.deref();
+  if (previous && same && row.contains(same) && same.textContent === previous.text) {
+    const at = same.getBoundingClientRect();
+    if (at.top <= edge && at.bottom > edge) {
+      previous.top = at.top - from;
+      return previous;
+    }
+  }
+  const all = blocksOf(row);
+  // 正文按从上到下的顺序排。表格和长回答用二分法，避免滚一行量几百行。
+  // 列表里还能嵌套段落和子列表，父项的下沿可能反而更低。按上沿找，再回到包住它的列表项。
+  let lo = 0, hi = all.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (all[mid].getBoundingClientRect().top <= edge) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo > 0) lo--;
+  while (lo > 0 && all[lo].parentElement?.closest("li")) lo--;
+  for (let i = lo; i < all.length; i++) {
+    const el = all[i], at = el.getBoundingClientRect();
+    if (at.bottom <= edge) continue;
     const text = el.textContent ?? "";
-    const at = el.getBoundingClientRect();
-    if (at.bottom > from + 1) return { text, nth: same.get(text) ?? 0, top: at.top - from };
-    same.set(text, (same.get(text) ?? 0) + 1);
+    let nth = 0;
+    for (let j = 0; j < i; j++) if (all[j].textContent === text) nth++;
+    const block = { text, nth, top: at.top - from };
+    anchors.set(block, new WeakRef(el));
+    return block;
   }
 }
 /** 看得见的从哪儿开始。手机的顶栏浮在上面，它占着的那一截不算。 */
@@ -26,7 +52,12 @@ function goalOf(box: HTMLElement, row: HTMLElement, space: number | "middle") {
   const off = space === "middle" ? Math.max(56, under, (box.clientHeight - row.offsetHeight) / 3) : space + under;
   return Math.max(0, Math.min(box.scrollTop + row.getBoundingClientRect().top - top - off, box.scrollHeight - box.clientHeight));
 }
-const find = (row: Element, { text, nth }: Block) => [...blocksOf(row)].filter((el) => el.textContent === text)[nth];
+function find(row: Element, block: Block) {
+  const same = anchors.get(block)?.deref();
+  if (same && row.contains(same) && same.textContent === block.text) return same;
+  let nth = block.nth;
+  for (const el of blocksOf(row)) if (el.textContent === block.text && nth-- === 0) return el;
+}
 
 /**
  * 正在看的那一段不动：上面接上更早的、下面来了新的、哪一行变高了、正在写的换成了回答，都留在原处。
@@ -79,7 +110,7 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
         if (at.bottom <= from) continue;
         if (at.top >= to) break;
         const { line, part, writing } = row.dataset;
-        now.push({ id: line!, part, top: at.top - from, block: !now.length || writing !== undefined ? blockAt(row, from) : undefined });
+        now.push({ id: line!, part, top: at.top - from, block: !now.length || writing !== undefined ? blockAt(row, from, places.current.find((p) => p.id === line)?.block) : undefined });
       }
     places.current = now;
     edge.current = from;

@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { ToolRunSummary } from "@/api/client";
 import { Clock } from "@/components/home/Clock";
 import type { StepsOpen } from "@/components/home/Reply";
@@ -30,6 +30,9 @@ export function Run({ title, runs, atWork, held, waits, stopNote, doing, took, s
   /** 「停下」前面还能按的。 */
   more?: ReactNode;
 }) {
+  // Fold 在收起动画结束后才卸下列表。收的时候沿用眼前的几步，不能在第一帧换成全部。
+  const [shown, setShown] = useState(open);
+  if (open && shown !== open) setShown(open);
   // 刚写完、还没换成回答的那一会儿，过程不先没掉再回来。
   if (!atWork && !runs.length) return null;
   return (
@@ -47,7 +50,7 @@ export function Run({ title, runs, atWork, held, waits, stopNote, doing, took, s
         {atWork && onStop && <button type="button" className="btn xs ghost hm-stop" disabled={!!stopNote} onClick={onStop}><Icon name="stop" className="xs" /><span>{t`停下`}</span></button>}
       </div>
       <Fold open={!!open && runs.length > 0} part="run">
-        <Steps steps={runs} active={atWork} unsure={!!held && !waits} live={open === "some"} thoughts={open === "all"} onAll={() => onOpen("all")} onOpenDiff={onOpenDiff} />
+        <Steps steps={runs} active={atWork} unsure={!!held && !waits} live={shown === "some"} thoughts={shown === "all"} onAll={() => onOpen("all")} onOpenDiff={onOpenDiff} />
       </Fold>
     </div>
   );

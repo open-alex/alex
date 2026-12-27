@@ -24,6 +24,8 @@ export function Grows({ of, className, children }: { of: string; className?: str
   const box = useRef<HTMLDivElement>(null);
   const was = useRef({ of, height: 0 });
   useLayoutEffect(() => {
+    // 只有摘要和全文互换时需要高度。普通对话每来一段字都不必重新量所有气泡。
+    if (!of) return;
     const height = box.current!.offsetHeight;
     if (was.current.of !== of && Math.abs(height - was.current.height) > 1 && !reducedMotion())
       box.current!.animate([{ height: `${was.current.height}px`, overflow: "clip" }, { height: `${height}px`, overflow: "clip" }], { duration: 300, easing: "cubic-bezier(.22,1,.36,1)" });

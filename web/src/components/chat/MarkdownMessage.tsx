@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { WrapText } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { memo, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkCjk from "remark-cjk-friendly/parseOnly";
@@ -374,7 +374,43 @@ const plugins: Options["remarkPlugins"] = [
 const livePlugins = [...plugins, remarkUnfinished];
 const answerPlugins = [...plugins, remarkPerhapsFiles];
 
-export function MarkdownMessage({
+// 较长的流式回答，在空行后另起正文时把已经写完的部分固定下来。
+// 表格、列表连续的行留在一起。围栏、HTML 和跨段引用需要全文解析，就一直按全文来。
+function pieces(text: string) {
+  const size = 1024;
+  if (text.length <= size || /`{3}|~{3}|<|\]\s*:/u.test(text)) return [text];
+  const parts = [];
+  let start = 0;
+  for (const gap of text.matchAll(/\n\n(?=[\p{L}#]|\*\*)/gu)) {
+    const end = gap.index + 2;
+    if (end - start < size) continue;
+    parts.push(text.slice(start, end));
+    start = end;
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+const MarkdownPart = memo(function MarkdownPart({ text, live, answer, evidence }: {
+  text: string;
+  live: boolean;
+  answer: boolean;
+  evidence: boolean;
+}) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={live ? livePlugins : answer ? answerPlugins : plugins}
+      components={evidence ? evidenceComponents : components}
+      urlTransform={(url) => (LOCAL.test(url) ? url : defaultUrlTransform(url))}
+    >
+      {/* A last line of nothing but a mark is not one yet: a dash would turn the paragraph above it
+          into a heading, and the number of the next item would stand there as text. */}
+      {live ? text.replace(/\n[ \t]*(?:[-=]+|[*+]|\d+[.)]?)$/, "") : text}
+    </ReactMarkdown>
+  );
+});
+
+export const MarkdownMessage = memo(function MarkdownMessage({
   content,
   evidence = false,
   live = false,
@@ -386,17 +422,12 @@ export function MarkdownMessage({
   /** All of it is there. Files it names in code can be fetched, too. */
   answer?: boolean;
 }) {
+  const parts = live ? pieces(content) : [content];
   return (
     <div className="alex-codex-prose min-w-0 max-w-full">
-      <ReactMarkdown
-        remarkPlugins={live ? livePlugins : answer ? answerPlugins : plugins}
-        components={evidence || live ? evidenceComponents : components}
-        urlTransform={(url) => (LOCAL.test(url) ? url : defaultUrlTransform(url))}
-      >
-        {/* A last line of nothing but a mark is not one yet: a dash would turn the paragraph above it
-            into a heading, and the number of the next item would stand there as text. */}
-        {live ? content.replace(/\n[ \t]*(?:[-=]+|[*+]|\d+[.)]?)$/, "") : content}
-      </ReactMarkdown>
+      {parts.map((text, i) => (
+        <MarkdownPart key={i} text={text} live={live && i === parts.length - 1} answer={answer && !live} evidence={evidence || live} />
+      ))}
     </div>
   );
-}
+});

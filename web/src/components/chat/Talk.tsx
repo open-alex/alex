@@ -90,7 +90,12 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
 
   const { byMessage, loose } = useMemo(() => {
     const byMessage = new Map<string, ToolRunSummary[]>();
-    for (const run of runs) if (run.message_id) byMessage.set(run.message_id, [...(byMessage.get(run.message_id) ?? []), run]);
+    for (const run of runs) {
+      if (!run.message_id) continue;
+      const steps = byMessage.get(run.message_id);
+      if (steps) steps.push(run);
+      else byMessage.set(run.message_id, [run]);
+    }
     return { byMessage, loose: placeLooseRuns(runs.filter((r) => !r.message_id), msgs, older) };
   }, [runs, msgs, older]);
 
