@@ -954,15 +954,24 @@ func (c *ownerCall) dropWork(ctx context.Context) (store.OwnerRequest, error) {
 		return done, err
 	}
 	done, err := c.callsOff(ctx)
-	if err != nil {
+	if err != nil && !errors.Is(err, store.ErrNothingWaits) { // it may have begun, and he has stopped it
 		return done, err
 	}
-	control, err := c.h.store.Control(ctx, c.th.MissionID)
-	if err != nil || !control.PutOff || control.Reminder || control.WaitID != "" || control.Uncommitted.Open() {
+	control, e := c.h.store.Control(ctx, c.th.MissionID)
+	if e != nil {
+		return done, e
+	}
+	if err != nil && control.Uncommitted.Open() {
+		return done, notCommitted(control)
+	}
+	if !control.PutOff || control.Reminder || control.WaitID != "" || control.Uncommitted.Open() {
 		return done, err
 	}
-	if only, err := c.onlyForThis(ctx, control); err != nil || !only {
+	if err != nil && (control.Reached != nil || control.Job != nil || len(control.Evidence) > 0) { // it is done, so he means something else
 		return done, err
+	}
+	if only, e := c.onlyForThis(ctx, control); e != nil || !only {
+		return done, cmp.Or(e, err)
 	}
 	control.Asked, control.AskAt = false, time.Time{}
 	return c.dropped(ctx, control, say.T("这件不做了。"))
@@ -990,6 +999,10 @@ func (c *ownerCall) dropped(ctx context.Context, control store.MissionControl, r
 	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: receipt}, nil
 }
 
+func notCommitted(c store.MissionControl) error {
+	return say.Errorf("它改了一半的文件还没有提交：%s。本人不要的话，先把它改的这些改回去；要留着，请他回「检查并提交」", c.Uncommitted.What())
+}
+
 // dropsHalf does it with what broke off. Files that it has changed are his to decide on.
 func (c *ownerCall) dropsHalf(ctx context.Context) (done store.OwnerRequest, meant bool, err error) {
 	left := halfInLine(ctx, c.h, c.th.ID)
@@ -1000,8 +1013,8 @@ func (c *ownerCall) dropsHalf(ctx context.Context) (done store.OwnerRequest, mea
 	if err != nil || control.WaitID != "" {
 		return done, false, err
 	}
-	if u := control.Uncommitted; u.Open() {
-		return done, true, say.Errorf("它改了一半的文件还没有提交：%s。本人不要的话，先把它改的这些改回去；要留着，请他回「检查并提交」", u.What())
+	if control.Uncommitted.Open() {
+		return done, true, notCommitted(control)
 	}
 	what := c.th.Title
 	if words := slices.DeleteFunc(whatHeAsked(ctx, c.h, left.Half), ordersOn); len(words) > 0 {

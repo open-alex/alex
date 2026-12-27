@@ -412,6 +412,45 @@ func TestHeDropsAHalfInLine(t *testing.T) {
 	}
 }
 
+// Its turn had come and he has stopped it himself.
+func TestHeStopsWhatWaitedInLineAndDropsIt(t *testing.T) {
+	for name, half := range map[string]string{"还没改": "", "改了一半": "半截"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, second, third, mid, turn := threeInLine(t)
+			if half != "" {
+				s.edit("title.go", half)
+			}
+			mustStop(t, s.h, second, "")
+			s.settle()
+			s.ends(turn, "killed")
+			first := turn
+			turn = s.turn(second, "算了，验证码不做了")
+			got, no := calls(t, s.h, turn.cmd, ownerRequestTool, map[string]any{"action": "drop"})
+			s.ends(turn, "done")
+			if half != "" {
+				if !strings.Contains(no, "title.go") || !strings.Contains(no, "改回去") {
+					t.Errorf("the model hears %q", no)
+				}
+				s.undo(first)
+				s.settle()
+			} else if got["receipt"] != "这件不做了。" {
+				t.Errorf("he reads %q, and the model %q", got["receipt"], no)
+			}
+			if got := missionStatus(t, s.h, mid); got != domain.MissionArchived {
+				t.Fatalf("%s %+v", got, s.control(mid))
+			}
+			next := s.running()
+			if next == nil || next.cmd.ThreadID != third {
+				t.Fatalf("the third has not begun: %+v", next)
+			}
+			if half == "" && !strings.Contains(next.cmd.UserPrompt, "本人说那件不做了") {
+				t.Errorf("the third hears %q", next.cmd.UserPrompt)
+			}
+		})
+	}
+}
+
 // He does not want it any more before its turn has even come. That ends it as well, and what
 // waits for it begins. The one in front of it has nothing to do with that.
 func TestHeDropsWhatStillWaitsItsTurn(t *testing.T) {
@@ -493,6 +532,30 @@ func TestHeDropsWhatWaitsForATime(t *testing.T) {
 	if turn = s.running(); turn != nil {
 		t.Errorf("it begins all the same: %+v", turn)
 	}
+}
+
+// That is done and only his word is missing. What he does not want is something else that he
+// has said since.
+func TestHeDropsSomethingElseThanWhatIsDone(t *testing.T) {
+	s := newSite(t)
+	s.checks("passed")
+	tid, turn := s.takesOn("十分钟后把标题改短")
+	asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "time", "seconds": 600, "then": "把标题改短"})
+	s.ends(turn, "done")
+	mid := s.about(tid)
+	s.later(11 * time.Minute)
+	s.settle()
+	s.edit("title.go", "短")
+	s.ends(s.running(), "done")
+	s.settle()
+	s.wants(mid, "等你", "confirm", "等你确认是否做完")
+	s.ends(s.turn(tid, "顺便看看日志在哪"), "done")
+	turn = s.turn(tid, "日志不用看了")
+	if _, no := calls(t, s.h, turn.cmd, ownerRequestTool, map[string]any{"action": "drop"}); !strings.Contains(no, "没有还在等的事") {
+		t.Errorf("the model hears %q", no)
+	}
+	s.ends(turn, "done")
+	s.wants(mid, "等你", "confirm", "等你确认是否做完")
 }
 
 // He takes what there is of it as it is, and so it is done, whether he has said something
