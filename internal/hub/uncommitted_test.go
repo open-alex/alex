@@ -895,9 +895,21 @@ func TestAnAnswerIsTheSameWhereverItIsGiven(t *testing.T) {
 					}
 					lane, phase, detail, it := s.shows(mid)
 					came[i] = fmt.Sprintf("派了 %d 次 · %s · %s · %s · %v", n, lane, phase, detail, it.Files)
+					if name == "停到一半" {
+						if len(s.took) != 0 || len(s.left()) != 2 {
+							t.Fatalf("改标题时不该顺带提交已停的登录页，提交了 %v", s.took)
+						}
+						s.wants(mid, "等你", "review", "没做完")
+						s.says(tid, "检查并提交", nil)
+						s.settle()
+					}
 					s.passes(mid)
 				}
-				if came[0] != came[1] || !strings.HasPrefix(came[0], "派了 1 次 · 正在做 · checking") {
+				want := "派了 1 次 · 正在做 · checking"
+				if name == "停到一半" {
+					want = "派了 1 次 · 等你 · review"
+				}
+				if came[0] != came[1] || !strings.HasPrefix(came[0], want) {
 					t.Fatalf("对话里说：%s\n页面上说：%s", came[0], came[1])
 				}
 			})
