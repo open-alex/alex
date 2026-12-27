@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "wouter";
-import { api, type ProgressItem, type ProgressSnapshot } from "@/api/client";
+import { api, type ProgressItem, type ProgressSnapshot, type TimelinePage } from "@/api/client";
 import { TaskOutcome } from "./TaskOutcome";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { Icon } from "@/components/look/Icon";
@@ -11,7 +11,9 @@ import { WaitContext } from "@/components/WaitContext";
 import { forOwner, missionDisplay, stateName, useWorkTitle, waitForMission, waitTime } from "@/lib/workStatus";
 import "./task-pane.css";
 
-export type TaskView = "list" | { id: string; thread?: string; fromList?: boolean };
+type ListView = "list" | "all";
+export type TaskView = ListView | { id: string; thread?: string; fromList?: ListView };
+export type TaskTopic = { title: string; members?: TimelinePage["task_scope"]; loading: boolean };
 type PickTask = (value: TaskView | null) => void;
 
 function lanes(data: ProgressSnapshot) {
@@ -27,33 +29,57 @@ function lanes(data: ProgressSnapshot) {
 
 // The same progress snapshot drives the side pane and the full progress page.
 // Only a selected mission needs its history, result, and acceptance criteria.
-export function TaskPane({ view, pick, data }: { view: TaskView; pick: PickTask; data: ProgressSnapshot }) {
-  const fromList = view !== "list" && view.fromList;
+export function TaskPane({ view, pick, data, topic }: { view: TaskView; pick: PickTask; data: ProgressSnapshot; topic?: TaskTopic }) {
+  const list = typeof view === "string";
+  const fromList = list ? undefined : view.fromList;
+  const waiting = forOwner(data).length;
   const back = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const el = back.current;
     if (!el) return;
     el.focus({preventScroll: true});
     el.scrollIntoView({ block: "nearest" });
-  }, [view]);
+  }, [list ? null : view]);
   return (
-    <div className="ax-tasks" data-task-view={view === "list" ? "list" : "detail"}>
+    <div className="ax-tasks" data-task-view={list ? "list" : "detail"}>
       <div className="ax-tasks-top">
-        <button type="button" className="btn xs ghost" ref={back} onClick={() => pick(fromList ? "list" : null)}>
+        <button type="button" className="btn xs ghost" ref={back} onClick={() => pick(fromList ?? null)}>
           <Icon name="back" className="xs" />{fromList ? t`返回清单` : t`返回现在`}
         </button>
-        <span>{view === "list" ? t`任务清单` : t`任务详情`}</span>
+        <span>{list ? t`任务清单` : t`任务详情`}</span>
       </div>
-      {view === "list" ? <List data={data} pick={pick} /> : <Task key={view.id} selected={view} data={data} />}
+      {topic && waiting > 0 && (
+        <button type="button" className="ax-task-waiting" onClick={() => pick(null)}>
+          <Icon name="clock" className="xs" />{t`全部任务中有 ${waiting} 件等你`}<Icon name="chev" className="xs" />
+        </button>
+      )}
+      {list ? <List data={data} pick={pick} topic={topic} view={view} /> : <Task key={view.id} selected={view} data={data} />}
     </div>
   );
 }
 
-function List({ data, pick }: { data: ProgressSnapshot; pick: PickTask }) {
+function List({ data, pick, topic, view }: { data: ProgressSnapshot; pick: PickTask; topic?: TaskTopic; view: ListView }) {
   const titleOf = useWorkTitle();
-  const groups = lanes(data);
+  const only = !!topic && view === "list";
+  const threads = new Set(topic?.members?.threads);
+  const missions = new Set(topic?.members?.missions);
+  // A concrete thread is authoritative. Mission-only rows (e.g. before
+  // dispatch) may instead match any of the topic's linked missions.
+  const matches = (it: ProgressItem) => it.thread_id ? threads.has(it.thread_id) : !!it.mission_id && missions.has(it.mission_id);
+  const groups = lanes(data)
+    .map(group => only ? { ...group, rows: group.rows.filter(matches) } : group)
+    .filter(group => group.rows.length);
   const conditions = new Map(data.conditions?.map(wait => [wait.id,wait]));
   return <>
+    {topic && (
+      <div className="ax-task-scope">
+        <div role="group" aria-label={t`任务范围`}>
+          <button type="button" aria-pressed={only} onClick={() => pick("list")}>{t`当前话题`}</button>
+          <button type="button" aria-pressed={!only} onClick={() => pick("all")}>{t`全部任务`}</button>
+        </div>
+        {only && topic.title && <span title={topic.title}>{topic.title}</span>}
+      </div>
+    )}
     {groups.map(({ label, key, rows }) => (
       <section key={key} data-task-group={key} aria-label={label}>
         <div className="ax-task-label"><i aria-hidden="true" />{label}<span className="num">{rows.length}</span></div>
@@ -66,13 +92,15 @@ function List({ data, pick }: { data: ProgressSnapshot; pick: PickTask }) {
           const id = it.mission_id;
           const rowKey = [id, it.thread_id, it.message_id, it.approval_id, it.wait_id, i].join("-");
           if (id && !it.approval_id && !it.choice && !it.group_ask)
-            return <button type="button" key={rowKey} className="ax-task-link" aria-label={t`查看任务：${title}`} onClick={() => pick({ id, thread: it.thread_id, fromList: true })}>{inner}</button>;
+            return <button type="button" key={rowKey} className="ax-task-link" aria-label={t`查看任务：${title}`} onClick={() => pick({ id, thread: it.thread_id, fromList: view })}>{inner}</button>;
           const to = it.path || (it.thread_id ? "/c/" + it.thread_id : "/progress?show=" + key);
           return <Link key={rowKey} className="ax-task-link" href={to}>{inner}</Link>;
         })}
       </section>
     ))}
-    {!groups.length && <p className="hm-sub">{t`目前没有任务`}</p>}
+    {!groups.length && <p className="hm-sub" role="status">
+      {!only ? t`目前没有任务` : topic.loading ? t`加载中…` : topic.members ? t`当前话题暂无任务` : t`无法读取话题，请切换到全部任务`}
+    </p>}
     <Link className="hm-to" href="/progress">{t`打开事项页`}</Link>
   </>;
 }

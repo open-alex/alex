@@ -5,7 +5,7 @@ import { Link } from "wouter";
 import { api, type OwnerChoice, type ProgressItem, type ProgressSnapshot } from "@/api/client";
 import { approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
-import { CriteriaStatus, TaskPane, type TaskView } from "./TaskPane";
+import { CriteriaStatus, TaskPane, type TaskTopic, type TaskView } from "./TaskPane";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { Clock } from "@/components/home/Clock";
 import { Acts, Asked } from "@/components/home/Need";
@@ -22,9 +22,12 @@ const SHORT = 5;
 const TOLD_MS = 8000;
 
 /** 等他的（没做完的也在里面）、在做的、还没开始的。同一份清单，桌面放右栏，手机放抽屉。 */
-export function useWork(onGoOn: (thread: string) => void, scope?: string) {
+export function useWork(onGoOn: (thread: string) => void, scope?: string, topic?: TaskTopic | null) {
   const [selected, select] = useState<{ scope?: string; view: TaskView | null }>();
-  const view = selected?.scope === scope ? selected?.view : null;
+  // The timeline passes null when showing every topic. Keep its open list
+  // through navigation, but never carry a selected task into another scope.
+  const keepList = topic !== undefined && typeof selected?.view === "string";
+  const view = selected?.scope === scope ? selected?.view : keepList ? "list" : null;
   const pick = (view: TaskView | null) => select({ scope, view });
   const progress = useWorkStatus();
   const data = progress.data, now = progress.dataUpdatedAt;
@@ -32,7 +35,7 @@ export function useWork(onGoOn: (thread: string) => void, scope?: string) {
   const named = (items: ProgressItem[] = []) => items.map((item) => ({ ...item, title: titleOf(item) }));
   const waits = forOwner(data), doing = data?.doing ?? [], idle = data?.idle ?? [];
   return {
-    data, now, waits, doing, idle, onGoOn, view, pick,
+    data, now, waits, doing, idle, onGoOn, view, pick, topic: topic ?? undefined,
     owner: useOwnerRows(named(waits.slice(0, SHORT)), now),
     runs: useKeptRows(named(doing.slice(0, SHORT)), runKey, now),
     parked: named(idle.slice(0, SHORT)),
@@ -75,7 +78,7 @@ export function Side({ work }: { work: Work }) {
   const { info, unread, nodeName } = useToApprove(owner);
   if (!data) return null;
   if (work.view) return <div className="hm-side" data-work-panel data-now>
-    <TaskPane view={work.view} data={data} pick={work.pick} />
+    <TaskPane view={work.view} data={data} pick={work.pick} topic={work.topic} />
   </div>;
   const goOn = (it: ProgressItem) => onGoOn(it.thread_id!);
   // 事项里没做完的，用「直接干预」接着说。
@@ -272,7 +275,7 @@ export function Strip({ work, open, onOpen }: { work: Work; open: boolean; onOpe
   return (
     <>
       {count > 0 && (
-        <button ref={button} type="button" className="hm-strip" data-work-bar aria-haspopup="dialog" aria-expanded={open} onClick={() => onOpen(true)}>
+        <button ref={button} type="button" className="hm-strip" data-work-bar aria-haspopup="dialog" aria-expanded={open} onClick={() => { if (work.topic) work.pick(null); onOpen(true); }}>
           {waits.length > 0 && <span className="hm-strip-w" data-bar="owner"><span className="companion-panel-dot" data-s="wait" />{t`等你 ${waits.length} 件`}</span>}
           {doing.length > 0 && <span className="hm-strip-r" data-bar="doing"><Spin />{t`正在做 ${doing.length} 件`}</span>}
           <span className="hm-strip-go"><Icon name="up" className="xs" /></span>

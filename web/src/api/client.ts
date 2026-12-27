@@ -1253,6 +1253,8 @@ export interface TimelineAway {
 
 /** 从早到晚。seen、away、goes_on 只有最新的一页才有。 */
 export interface TimelinePage {
+  /** Only on the newest page of a topic. Includes members outside the visible pages. */
+  task_scope?: { threads: string[]; missions?: string[] };
   rows: TimelineRow[] | null;
   before: string;
   seen?: { id: string; at: string };

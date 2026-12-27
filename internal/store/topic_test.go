@@ -104,7 +104,8 @@ func (m *matters) now() (out []string) {
 			continue
 		}
 		seen[in.ID] = true
-		same, err := m.SameTopic(m.t.Context(), id)
+		members, err := m.SameTopic(m.t.Context(), id)
+		same := members.Threads
 		if err != nil || len(same) != in.N {
 			m.t.Fatalf("%v %+v %v", same, in, err)
 		}

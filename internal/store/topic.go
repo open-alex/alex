@@ -98,10 +98,35 @@ func (s *Store) OfNoMatter(ctx context.Context, ids []domain.ThreadID) (map[doma
 	return out, err
 }
 
+// TopicMembers ties the topic timeline and its task filter to the same read.
+// Neither the current timeline page nor the sidebar lists every conversation.
+type TopicMembers struct {
+	Threads  []domain.ThreadID  `json:"threads"`
+	Missions []domain.MissionID `json:"missions,omitempty"`
+}
+
 // SameTopic returns the conversations of the topic that one belongs to, the
 // earliest first. There are none if there is no such conversation.
-func (s *Store) SameTopic(ctx context.Context, id domain.ThreadID) ([]domain.ThreadID, error) {
-	return threadIDs(s.reader.QueryContext(ctx, `SELECT id FROM threads WHERE topic_id=(SELECT topic_id FROM threads WHERE id=?) ORDER BY rowid`, id))
+func (s *Store) SameTopic(ctx context.Context, id domain.ThreadID) (members TopicMembers, err error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT id, coalesce(mission_id,'') FROM threads WHERE topic_id=(SELECT topic_id FROM threads WHERE id=?) ORDER BY rowid`, id)
+	if err != nil {
+		return members, err
+	}
+	defer func() { _ = rows.Close() }()
+	seen := map[domain.MissionID]bool{}
+	for rows.Next() {
+		var thread domain.ThreadID
+		var mid domain.MissionID
+		if err := rows.Scan(&thread, &mid); err != nil {
+			return members, err
+		}
+		members.Threads = append(members.Threads, thread)
+		if mid != "" && !seen[mid] {
+			seen[mid] = true
+			members.Missions = append(members.Missions, mid)
+		}
+	}
+	return members, rows.Err()
 }
 
 func threadIDs(rows *sql.Rows, err error) (ids []domain.ThreadID, _ error) {

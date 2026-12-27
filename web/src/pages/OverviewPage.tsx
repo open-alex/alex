@@ -160,7 +160,11 @@ export function OverviewPage() {
   }, [setText]);
   // 后按的算：引用了一句，就去那一句所在的那条。
   const quote = useCallback((it: Quoted) => choose({ quote: it, into: undefined, direct: false }), [choose]);
-  const work = useWork(goOn, line.of);
+  const work = useWork(goOn, only, matter ? {
+    title: matter.title,
+    members: !line.query.isPlaceholderData ? line.newest?.task_scope : undefined,
+    loading: line.query.isPending || line.query.isPlaceholderData,
+  } : null);
   const toOwner = () => { work.pick(null); setPanel(true); };
   const { recent, citable } = useMemo(() => recentOf(line.rows), [line.rows]);
 

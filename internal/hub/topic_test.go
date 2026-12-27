@@ -502,3 +502,51 @@ func TestLookingBackTellsTheConversationsOfAGoalApart(t *testing.T) {
 		t.Fatalf("%v\n%s", goal["state"], others)
 	}
 }
+
+// A topic can contain conversations outside the visible timeline page. Only the
+// owner's most recent page should expose the IDs needed for its task list.
+func TestTopicTaskMembership(t *testing.T) {
+	h, mac := ownerDesk(t)
+	a := opened(t, h, mac, 1, "第一段", "")
+	b := opened(t, h, mac, 2, "第二段", a)
+	other := opened(t, h, mac, 3, "另一个项目", "")
+	var mid domain.MissionID
+	for _, id := range []domain.ThreadID{a, other} {
+		w := webCall(t, h, "POST", "/api/v1/missions", map[string]string{"title": "核对预算", "goal": "各自核对", "thread_id": string(id)}, viaDomain)
+		var out struct{ Mission domain.Mission }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Mission.ID == "" {
+			t.Fatal(w.Code, w.Body)
+		}
+		if id == a {
+			mid = out.Mission.ID
+		}
+	}
+	const path = "/api/v1/timeline"
+	topic := path + "?limit=1&topic=" + string(b)
+	read := func(url string) []byte {
+		t.Helper()
+		w := webCall(t, h, "GET", url, nil, viaDomain)
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+		return w.Body.Bytes()
+	}
+	var page struct {
+		Before  string
+		Members struct {
+			Threads  []domain.ThreadID
+			Missions []domain.MissionID
+		} `json:"task_scope"`
+	}
+	if err := json.Unmarshal(read(topic), &page); err != nil || page.Before == "" || !slices.Equal(page.Members.Threads, []domain.ThreadID{a, b}) || !slices.Equal(page.Members.Missions, []domain.MissionID{mid}) {
+		t.Fatalf("expected both conversations and only their own mission: %+v (%v)", page, err)
+	}
+	for _, url := range []string{path, topic + "&before=" + page.Before} {
+		if strings.Contains(string(read(url)), `"task_scope"`) {
+			t.Fatal("unexpected membership in", url)
+		}
+	}
+	if w := webCall(t, h, "GET", topic, nil, noOwner); w.Code != 403 || strings.Contains(w.Body.String(), string(mid)) {
+		t.Fatal(w.Code, w.Body)
+	}
+}

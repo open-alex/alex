@@ -98,3 +98,22 @@
 @media (pointer: coarse) {
   .ax-criteria[data-compact-criteria] summary { padding-block: 11px; }
 }
+
+.ax-task-scope { display:grid; min-width:0; gap:8px; }
+.ax-task-scope [role=group] { display:flex; gap:2px; padding:3px; background:var(--task-hover); border-radius:10px; }
+.look .ax-task-scope button {
+  flex:1; padding:6px; cursor:pointer; font:inherit; color:var(--task-muted); text-align:center;
+  background:transparent; border:1px solid transparent; border-radius:8px;
+}
+.look .ax-task-scope [aria-pressed=true] {
+  background:var(--surface); color:var(--ink); border-color:var(--task-hair); font-weight:550;
+}
+.ax-task-scope > span { font-weight:550; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.look .ax-task-waiting {
+  display:flex; align-items:center; gap:6px; padding:8px; font:inherit; cursor:pointer;
+  background:var(--task-hover); color:var(--attention-fg); border:none; border-radius:9px; text-align:left;
+}
+.ax-task-waiting svg:last-child { margin-left:auto; }
+@media (max-width:767.98px) {
+  .look :is(.ax-task-scope button, .ax-task-waiting) { min-height:44px; }
+}

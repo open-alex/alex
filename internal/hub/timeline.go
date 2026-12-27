@@ -116,11 +116,12 @@ type timelineRow struct {
 }
 
 type timelinePageView struct {
-	Rows   []*timelineRow  `json:"rows"`
-	Before string          `json:"before"`
-	Seen   *timelineSeen   `json:"seen,omitempty"`
-	Away   *awayStretch    `json:"away,omitempty"`
-	GoesOn *timelineThread `json:"goes_on,omitempty"`
+	TaskScope *store.TopicMembers `json:"task_scope,omitempty"`
+	Rows      []*timelineRow      `json:"rows"`
+	Before    string              `json:"before"`
+	Seen      *timelineSeen       `json:"seen,omitempty"`
+	Away      *awayStretch        `json:"away,omitempty"`
+	GoesOn    *timelineThread     `json:"goes_on,omitempty"`
 }
 
 // talkPart is what the owner said until Alex answered, and all that Alex did on
@@ -887,16 +888,19 @@ func timelineHandlers(h *Hub, mux *http.ServeMux) {
 			http.Error(w, say.T("列表里没有这个位置，请从头再看"), http.StatusBadRequest)
 			return
 		}
-		var only []domain.ThreadID
+		var members store.TopicMembers
 		if topic := domain.ThreadID(r.URL.Query().Get("topic")); topic != "" {
-			if only, err = h.store.SameTopic(r.Context(), topic); err == nil && only == nil {
+			if members, err = h.store.SameTopic(r.Context(), topic); err == nil && len(members.Threads) == 0 {
 				http.Error(w, say.T("没有找到，请刷新后再试"), http.StatusNotFound)
 				return
 			}
 		}
 		var view timelinePageView
 		if err == nil {
-			view, err = readTimeline(r.Context(), h, before, min(limit, timelineMost), only)
+			view, err = readTimeline(r.Context(), h, before, min(limit, timelineMost), members.Threads)
+			if before == 0 && len(members.Threads) > 0 {
+				view.TaskScope = &members
+			}
 		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
