@@ -397,16 +397,28 @@ func TestALinkInThePlaceOfACopy(t *testing.T) {
 	t.Run("of the directory", func(t *testing.T) {
 		t.Parallel()
 		r, _, ear := newCopyRig(t)
+		put(t, elsewhere, "draft.txt", "not the copy\n")
+		original, target := look(t, r.repo), look(t, elsewhere)
 		r.turn("echo x > new.txt", auto)
 		r.turn("cd /; "+link(r.own(), elsewhere), resumed)
 		if _, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{}); !strings.Contains(refused, "没有自己的副本") {
 			t.Fatalf("puts back what is somewhere else: %q", refused)
 		}
-		r.turn("true", resumed)
+		// Neither the link target nor the original may replace a lost copy.
+		ear.mu.Lock()
+		ear.last = protocol.AdapterStartRequest{}
+		ear.mu.Unlock()
+		r.begin("echo unexpected > draft.txt", resumed)
+		kind, end := r.event(protocol.EventSessionCompleted, protocol.EventSessionError)
+		if said, _ := end["message"].(string); kind != protocol.EventSessionError || end["unsent"] != true || !strings.Contains(said, "找不到这条对话原来的副本") {
+			t.Errorf("expected a missing-copy refusal, got %s %+v", kind, end)
+		}
+		wantOnly(t, nil, original, look(t, r.repo), nil)
+		wantOnly(t, nil, target, look(t, elsewhere), nil)
 		ear.mu.Lock()
 		defer ear.mu.Unlock()
-		if ear.last.Copy != nil || ear.last.CWD != r.repo {
-			t.Fatalf("works in %s, a copy %+v", ear.last.CWD, ear.last.Copy)
+		if ear.last.SessionID != "" {
+			t.Fatalf("started an executor in %s", ear.last.CWD)
 		}
 	})
 	t.Run("of its index", func(t *testing.T) {
