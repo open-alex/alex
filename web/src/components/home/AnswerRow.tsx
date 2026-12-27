@@ -15,6 +15,7 @@ import { Ways } from "@/components/home/Ways";
 import { Words } from "@/components/home/Words";
 import { Fold, Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
+import { TopicAdvice } from "@/components/topics/TopicAdvice";
 import { TopicTool } from "@/components/topics/TopicMenu";
 import { TopicName } from "@/components/topics/TopicName";
 import type { Quoted } from "@/lib/choice";
@@ -80,6 +81,7 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
       below={
         <>
           <Files files={row.attachments} />
+          {row.topic_advice && <TopicAdvice thread={thread.id} advice={row.topic_advice} />}
           {failed && <Failure row={row} onGoOn={onGoOn} />}
           {row.choice && <Ways of={row.choice} />}
           {(more || !!row.steps || row.half || !!row.files?.length) && (

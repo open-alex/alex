@@ -266,6 +266,25 @@ func takesUpAgain(ctx context.Context, h *Hub, req SendRequest, words string, ne
 	if err != nil || len(texts) == 0 {
 		return place{}, 0, false
 	}
+	score := relevance(texts, words)
+	all = slices.DeleteFunc(all, func(p place) bool { return score[p.ID] == 0 })
+	slices.SortStableFunc(all, func(a, b place) int { return cmp.Compare(score[b.ID], score[a.ID]) })
+	all = all[:min(len(all), 4)]
+	if len(all) == 0 {
+		return place{}, 0, false
+	}
+	said, _ := talks(ctx, h, all)
+	v, ok := inPassing(ctx, h, decide.Earlier(said, words), func(ClassifierCandidate) bool { return true }, earlierPatience)
+	_, talk := decide.Target(v.Choice)
+	k := slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk })
+	if !ok || k < 0 || v.Sure < decide.SureEnough {
+		return place{}, 0, false
+	}
+	return all[k], v.Sure, true
+}
+
+// relevance only orders candidates. A classifier must still decide whether any match.
+func relevance(texts map[domain.ThreadID]string, words string) map[domain.ThreadID]float64 {
 	has, in := map[domain.ThreadID]map[string]bool{}, map[string]int{}
 	for id, text := range texts {
 		has[id] = map[string]bool{}
@@ -289,20 +308,7 @@ func takesUpAgain(ctx context.Context, h *Hub, req SendRequest, words string, ne
 			}
 		}
 	}
-	all = slices.DeleteFunc(all, func(p place) bool { return score[p.ID] == 0 })
-	slices.SortStableFunc(all, func(a, b place) int { return cmp.Compare(score[b.ID], score[a.ID]) })
-	all = all[:min(len(all), 4)]
-	if len(all) == 0 {
-		return place{}, 0, false
-	}
-	said, _ := talks(ctx, h, all)
-	v, ok := inPassing(ctx, h, decide.Earlier(said, words), func(ClassifierCandidate) bool { return true }, earlierPatience)
-	_, talk := decide.Target(v.Choice)
-	k := slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk })
-	if !ok || k < 0 || v.Sure < decide.SureEnough {
-		return place{}, 0, false
-	}
-	return all[k], v.Sure, true
+	return score
 }
 
 // byDefault is where a sentence goes that points nowhere, if nobody can tell

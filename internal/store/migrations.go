@@ -327,6 +327,16 @@ CREATE TABLE IF NOT EXISTS topic_moves (
 	PRIMARY KEY (change, thread_id)
 );
 
+CREATE TABLE IF NOT EXISTS topic_reviews (
+	thread_id TEXT PRIMARY KEY,
+	answer_id TEXT NOT NULL,
+	attempts INTEGER NOT NULL,
+	proposed TEXT NOT NULL DEFAULT '',
+	applied TEXT NOT NULL DEFAULT '',
+	dismissed INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_topic_moves_thread ON topic_moves(thread_id);
+
 CREATE INDEX IF NOT EXISTS idx_routes_message ON routes(message_key);
 CREATE INDEX IF NOT EXISTS idx_threads_chat ON threads(chat_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_thread ON sessions(thread_id, updated_at DESC);

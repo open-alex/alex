@@ -1,0 +1,1657 @@
+[
+ {
+  "current": {
+   "title": "保证金排期",
+   "first": "二标那张九月二号截标的表里，保证金改成提前三天",
+   "answer": "已更新节点"
+  },
+  "candidates": [
+   {
+    "title": "办公室搬家",
+    "first": "把七层迁入九层的工位表按组排",
+    "answer": "还没有给后勤留位置"
+   },
+   {
+    "title": "周五讲座",
+    "first": "帮我整理天文馆周五晚讲座的观众问卷",
+    "answer": "已整理第 1 到 8 题"
+   },
+   {
+    "title": "活动表单",
+    "first": "风铃招募表导出缺掉了报名时间",
+    "answer": "只能拿到提交日期"
+   },
+   {
+    "title": "蓝图 OCR",
+    "first": "图纸扫描任务 B17 的识别经常把 8 写成 B",
+    "answer": "需人工样本"
+   },
+   {
+    "title": "监控告警",
+    "first": "风塔 3 号的低温告警在夜间重复发送",
+    "answer": "抖动导致多发"
+   },
+   {
+    "title": "Store sync",
+    "first": "Look into task S-708 where two stores overwrite discounts",
+    "answer": "Sync conflict when both edit"
+   },
+   {
+    "title": "桌面托盘",
+    "first": "Win 端关掉最后一个窗口会丢失托盘图标",
+    "answer": "处理顺序不对"
+   },
+   {
+    "title": "招标截止",
+    "first": "为二标段 9 月 2 日截标做倒排表",
+    "answer": "保证金日期缺失"
+   },
+   {
+    "title": "门禁演示",
+    "first": "准备 23 日的 A 楼门禁演示，把操作说明按角色拆",
+    "answer": "只有访客篇没写完"
+   },
+   {
+    "title": "素材清理",
+    "first": "给海边短片挑出重复素材，暂时保留原片",
+    "answer": "有 12 对重复镜头"
+   }
+  ],
+  "want": "T8",
+  "id": "d01"
+ },
+ {
+  "current": {
+   "title": "重复条目",
+   "first": "春季市集 v2 那七条中保留有签约号的，按这个口径再算",
+   "answer": "摊主总数已更新"
+  },
+  "candidates": [
+   {
+    "title": "名单去重",
+    "first": "春季市集第二版摊主名单有重复手机号",
+    "answer": "重合项剩下 7 条"
+   },
+   {
+    "title": "蓝图 OCR",
+    "first": "图纸扫描任务 B17 的识别经常把 8 写成 B",
+    "answer": "需人工样本"
+   }
+  ],
+  "want": "T1",
+  "id": "d02"
+ },
+ {
+  "current": {
+   "title": "补列",
+   "first": "把风铃报名导出中缺的那一列加到分钟精度",
+   "answer": "导出格式已修"
+  },
+  "candidates": [
+   {
+    "title": "地图掉帧",
+    "first": "城际线路图在拖到西北角时掉帧",
+    "answer": "两个重复瓦片渲染"
+   },
+   {
+    "title": "移动端下载",
+    "first": "安卓 7.6 的离线包下载到 90% 会卡住",
+    "answer": "定位到断点续传的范围计算"
+   },
+   {
+    "title": "活动表单",
+    "first": "风铃招募表导出缺掉了报名时间",
+    "answer": "只能拿到提交日期"
+   },
+   {
+    "title": "教案排版",
+    "first": "六年级科学 C 班浮力课教案太长，压到四页",
+    "answer": "实验图单独占了一页"
+   }
+  ],
+  "want": "T3",
+  "id": "d03"
+ },
+ {
+  "current": {
+   "title": "镜头挑选",
+   "first": "海边短片那 12 对相似镜头里选最清晰的",
+   "answer": "保留清单已给出"
+  },
+  "candidates": [
+   {
+    "title": "地图掉帧",
+    "first": "城际线路图在拖到西北角时掉帧",
+    "answer": "两个重复瓦片渲染"
+   },
+   {
+    "title": "Search typo",
+    "first": "Investigate the zero hits for Aurora SKU A-17",
+    "answer": "The index drops hyphens"
+   },
+   {
+    "title": "Store sync",
+    "first": "Look into task S-708 where two stores overwrite discounts",
+    "answer": "Sync conflict when both edit"
+   },
+   {
+    "title": "周五讲座",
+    "first": "帮我整理天文馆周五晚讲座的观众问卷",
+    "answer": "已整理第 1 到 8 题"
+   },
+   {
+    "title": "门禁演示",
+    "first": "准备 23 日的 A 楼门禁演示，把操作说明按角色拆",
+    "answer": "只有访客篇没写完"
+   },
+   {
+    "title": "素材清理",
+    "first": "给海边短片挑出重复素材，暂时保留原片",
+    "answer": "有 12 对重复镜头"
+   },
+   {
+    "title": "色样偏重",
+    "first": "玫瑰画册的印刷样张 C03 偏红",
+    "answer": "需要印厂提供原色值"
+   }
+  ],
+  "want": "T6",
+  "id": "d04"
+ },
+ {
+  "current": {
+   "title": "接着说",
+   "first": "另一个也补进去",
+   "answer": "我还要核对原来的内容。"
+  },
+  "candidates": [
+   {
+    "title": "Search typo",
+    "first": "Investigate the zero hits for Aurora SKU A-17",
+    "answer": "The index drops hyphens"
+   },
+   {
+    "title": "商品改名",
+    "first": "Aurora A-17 商品显示名改为晨星",
+    "answer": "详情页改好了"
+   },
+   {
+    "title": "监控告警",
+    "first": "风塔 3 号的低温告警在夜间重复发送",
+    "answer": "抖动导致多发"
+   }
+  ],
+  "want": "uncertain",
+  "id": "d05"
+ },
+ {
+  "current": {
+   "title": "活动表单",
+   "first": "风铃签到表缺了结束时间",
+   "answer": "补了离场时间"
+  },
+  "candidates": [
+   {
+    "title": "名单去重",
+    "first": "春季市集第二版摊主名单有重复手机号",
+    "answer": "重合项剩下 7 条"
+   },
+   {
+    "title": "活动表单",
+    "first": "风铃招募表导出缺掉了报名时间",
+    "answer": "只能拿到提交日期"
+   },
+   {
+    "title": "门禁演示",
+    "first": "准备 23 日的 A 楼门禁演示，把操作说明按角色拆",
+    "answer": "只有访客篇没写完"
+   },
+   {
+    "title": "招标截止",
+    "first": "为二标段 9 月 2 日截标做倒排表",
+    "answer": "保证金日期缺失"
+   }
+  ],
+  "want": "other",
+  "id": "d06"
+ },
+ {
+  "current": {
+   "title": "C03 复样",
+   "first": "玫瑰画册 C03 的新色值已到，复核那次偏色",
+   "answer": "偏红已解决"
+  },
+  "candidates": [
+   {
+    "title": "色样偏重",
+    "first": "玫瑰画册的印刷样张 C03 偏红",
+    "answer": "需要印厂提供原色值"
+   },
+   {
+    "title": "蓝图 OCR",
+    "first": "图纸扫描任务 B17 的识别经常把 8 写成 B",
+    "answer": "需人工样本"
+   }
+  ],
+  "want": "T1",
+  "id": "d07"
+ },
+ {
+  "current": {
+   "title": "风塔噪声",
+   "first": "风塔三号夜间噪声告警不够灵敏",
+   "answer": "阈值已调"
+  },
+  "candidates": [
+   {
+    "title": "招标截止",
+    "first": "为二标段 9 月 2 日截标做倒排表",
+    "answer": "保证金日期缺失"
+   },
+   {
+    "title": "监控告警",
+    "first": "风塔 3 号的低温告警在夜间重复发送",
+    "answer": "抖动导致多发"
+   },
+   {
+    "title": "素材清理",
+    "first": "给海边短片挑出重复素材，暂时保留原片",
+    "answer": "有 12 对重复镜头"
+   },
+   {
+    "title": "办公室搬家",
+    "first": "把七层迁入九层的工位表按组排",
+    "answer": "还没有给后勤留位置"
+   },
+   {
+    "title": "色样偏重",
+    "first": "玫瑰画册的印刷样张 C03 偏红",
+    "answer": "需要印厂提供原色值"
+   }
+  ],
+  "want": "other",
+  "id": "d08"
+ },
+ {
+  "current": {
+   "title": "讲座报名",
+   "first": "周五天文馆讲座的报名链接坏了",
+   "answer": "报名表已恢复"
+  },
+  "candidates": [
+   {
+    "title": "色样偏重",
+    "first": "玫瑰画册的印刷样张 C03 偏红",
+    "answer": "需要印厂提供原色值"
+   },
+   {
+    "title": "巡检周报",
+    "first": "给周报第 34 期补一张按区域的延迟图",
+    "answer": "缺华南两天数据"
+   },
+   {
+    "title": "归档脚本",
+    "first": "批次 P90 的归档脚本需要遇到重复文件就跳过",
+    "answer": "重启后忘了上次进度"
+   },
+   {
+    "title": "周五讲座",
+    "first": "帮我整理天文馆周五晚讲座的观众问卷",
+    "answer": "已整理第 1 到 8 题"
+   },
+   {
+    "title": "地图掉帧",
+    "first": "城际线路图在拖到西北角时掉帧",
+    "answer": "两个重复瓦片渲染"
+   }
+  ],
+  "want": "other",
+  "id": "d09"
+ },
+ {
+  "current": {
+   "title": "接着说",
+   "first": "明天用的版本先给我",
+   "answer": "我还要核对原来的内容。"
+  },
+  "candidates": [
+   {
+    "title": "周五讲座",
+    "first": "帮我整理天文馆周五晚讲座的观众问卷",
+    "answer": "已整理第 1 到 8 题"
+   },
+   {
+    "title": "讲座报名",
+    "first": "周五天文馆讲座的报名链接坏了",
+    "answer": "报名表已恢复"
+   },
+   {
+    "title": "图标适配",
+    "first": "同步按钮的新图标放深色背景上看不见",
+    "answer": "需要换轮廓色"
+   }
+  ],
+  "want": "uncertain",
+  "id": "d10"
+ },
+ {
+  "current": {
+   "title": "接着说",
+   "first": "按原来定的来",
+   "answer": "我还要核对原来的内容。"
+  },
+  "candidates": [
+   {
+    "title": "归档脚本",
+    "first": "批次 P90 的归档脚本需要遇到重复文件就跳过",
+    "answer": "重启后忘了上次进度"
+   },
+   {
+    "title": "存储统计",
+    "first": "算一下 P90 归档全年消耗的存储成本",
+    "answer": "已给预算"
+   },
+   {
+    "title": "活动表单",
+    "first": "风铃招募表导出缺掉了报名时间",
+    "answer": "只能拿到提交日期"
+   }
+  ],
+  "want": "uncertain",
+  "id": "d11"
+ },
+ {
+  "current": {
+   "title": "访客接待",
+   "first": "补完 23 日 A 楼门禁那场展示的访客篇",
+   "answer": "说明已齐"
+  },
+  "candidates": [
+   {
+    "title": "归档脚本",
+    "first": "批次 P90 的归档脚本需要遇到重复文件就跳过",
+    "answer": "重启后忘了上次进度"
+   },
+   {
+    "title": "门禁演示",
+    "first": "准备 23 日的 A 楼门禁演示，把操作说明按角色拆",
+    "answer": "只有访客篇没写完"
+   },
+   {
+    "title": "Store sync",
+    "first": "Look into task S-708 where two stores overwrite discounts",
+    "answer": "Sync conflict when both edit"
+   },
+   {
+    "title": "素材清理",
+    "first": "给海边短片挑出重复素材，暂时保留原片",
+    "answer": "有 12 对重复镜头"
+   }
+  ],
+  "want": "T2",
+  "id": "d12"
+ },
+ {
+  "current": {
+   "title": "接着说",
+   "first": "这次只改第二条",
+   "answer": "我还要核对原来的内容。"
+  },
+  "candidates": [
+   {
+    "title": "订阅提醒",
+    "first": "南岸项目续费前要能提前 15 天邮件提醒",
+    "answer": "测试时区还没过"
+   },
+   {
+    "title": "续费价格",
+    "first": "南岸项目到期和供应商谈一下续费价格",
+    "answer": "报价已收齐"
+   },
+   {
+    "title": "门禁演示",
+    "first": "准备 23 日的 A 楼门禁演示，把操作说明按角色拆",
+    "answer": "只有访客篇没写完"
+   }
+  ],
+  "want": "uncertain",
+  "id": "d13"
+ },
+ {
+  "current": {
+   "title": "接着说",
+   "first": "再追一下这件事",
+   "answer": "我还要核对原来的内容。"
+  },
+  "candidates": [
+   {
+    "title": "图标适配",
+    "first": "同步按钮的新图标放深色背景上看不见",
+    "answer": "需要换轮廓色"
+   },
+   {
+    "title": "同步机制",
+    "first": "深色模式下也要同步设备消息",
+    "answer": "后台同步没问题"
+   },
+   {
+    "title": "招标截止",
+    "first": "为二标段 9 月 2 日截标做倒排表",
+    "answer": "保证金日期缺失"
+   }
+  ],
+  "want": "uncertain",
+  "id": "d14"
+ },
+ {
+  "current": {
+   "title": "B17 样本",
+   "first": "这十张是 B17 字符混淆的反例，用它们复核",
+   "answer": "误读率已降低"
+  },
+  "candidates": [
+   {
+    "title": "教案排版",
+    "first": "六年级科学 C 班浮力课教案太长，压到四页",
+    "answer": "实验图单独占了一页"
+   },
+   {
+    "title": "门禁演示",
+    "first": "准备 23 日的 A 楼门禁演示，把操作说明按角色拆",
+    "answer": "只有访客篇没写完"
+   },
+   {
+    "title": "活动表单",
+    "first": "风铃招募表导出缺掉了报名时间",
+    "answer": "只能拿到提交日期"
+   },
+   {
+    "title": "监控告警",
+    "first": "风塔 3 号的低温告警在夜间重复发送",
+    "answer": "抖动导致多发"
+   },
+   {
+    "title": "对账差额",
+    "first": "六月账单的汇总比明细多 137 元",
+    "answer": "有三笔跨月退款需确认"
+   },
+   {
+    "title": "巡检周报",
+    "first": "给周报第 34 期补一张按区域的延迟图",
+    "answer": "缺华南两天数据"
+   },
+   {
+    "title": "图书馆排架",
+    "first": "把海棠图书馆周末的排架任务按楼层分好",
+    "answer": "还差三楼的历史区"
+   },
+   {
+    "title": "蓝图 OCR",
+    "first": "图纸扫描任务 B17 的识别经常把 8 写成 B",
+    "answer": "需人工样本"
+   },
+   {
+    "title": "归档脚本",
+    "first": "批次 P90 的归档脚本需要遇到重复文件就跳过",
+    "answer": "重启后忘了上次进度"
+   },
+   {
+    "title": "桌面托盘",
+    "first": "Win 端关掉最后一个窗口会丢失托盘图标",
+    "answer": "处理顺序不对"
+   }
+  ],
+  "want": "T8",
+  "id": "d15"
+ },
+ {
+  "current": {
+   "title": "样张 C04",
+   "first": "玫瑰画册 C04 有压痕",
+   "answer": "需要换印"
+  },
+  "candidates": [
+   {
+    "title": "教案排版",
+    "first": "六年级科学 C 班浮力课教案太长，压到四页",
+    "answer": "实验图单独占了一页"
+   },
+   {
+    "title": "色样偏重",
+    "first": "玫瑰画册的印刷样张 C03 偏红",
+    "answer": "需要印厂提供原色值"
+   }
+  ],
+  "want": "other",
+  "id": "d16"
+ },
+ {
+  "current": {
+   "title": "前台纸张",
+   "first": "前台收银打印机补一批 80 毫米热敏纸",
+   "answer": "数量已列"
+  },
+  "candidates": [
+   {
+    "title": "百分比舍入",
+    "first": "仓容视图四舍五入后各区相加是 101%",
+    "answer": "最后一区要吸收尾差"
+   },
+   {
+    "title": "名单去重",
+    "first": "春季市集第二版摊主名单有重复手机号",
+    "answer": "重合项剩下 7 条"
+   },
+   {
+    "title": "巡检周报",
+    "first": "给周报第 34 期补一张按区域的延迟图",
+    "answer": "缺华南两天数据"
+   },
+   {
+    "title": "色样偏重",
+    "first": "玫瑰画册的印刷样张 C03 偏红",
+    "answer": "需要印厂提供原色值"
+   },
+   {
+    "title": "素材清理",
+    "first": "给海边短片挑出重复素材，暂时保留原片",
+    "answer": "有 12 对重复镜头"
+   },
+   {
+    "title": "订阅提醒",
+    "first": "南岸项目续费前要能提前 15 天邮件提醒",
+    "answer": "测试时区还没过"
+   },
+   {
+    "title": "窗口打印",
+    "first": "前台收银机打印小票偶尔多出空白尾页",
+    "answer": "复现只在 80 毫米纸上"
+   }
+  ],
+  "want": "other",
+  "id": "d17"
+ },
+ {
+  "current": {
+   "title": "在周末露营计划里算一下总油费",
+   "first": "在周末露营计划里算一下总油费",
+   "answer": "已整理初步结果"
+  },
+  "candidates": [
+   {
+    "title": "百分比舍入",
+    "first": "仓容视图四舍五入后各区相加是 101%",
+    "answer": "最后一区要吸收尾差"
+   },
+   {
+    "title": "对账差额",
+    "first": "六月账单的汇总比明细多 137 元",
+    "answer": "有三笔跨月退款需确认"
+   },
+   {
+    "title": "地图掉帧",
+    "first": "城际线路图在拖到西北角时掉帧",
+    "answer": "两个重复瓦片渲染"
+   },
+   {
+    "title": "教案排版",
+    "first": "六年级科学 C 班浮力课教案太长，压到四页",
+    "answer": "实验图单独占了一页"
+   },
+   {
+    "title": "周五讲座",
+    "first": "帮我整理天文馆周五晚讲座的观众问卷",
+    "answer": "已整理第 1 到 8 题"
+   },
+   {
+    "title": "图书馆排架",
+    "first": "把海棠图书馆周末的排架任务按楼层分好",
+    "answer": "还差三楼的历史区"
+   },
+   {
+    "title": "巡检周报",
+    "first": "给周报第 34 期补一张按区域的延迟图",
+    "answer": "缺华南两天数据"
+   }
+  ],
+  "want": "other",
+  "id": "d18"
+ },
+ {
+  "current": {
+   "title": "下期周报",
+   "first": "第 35 期周报的延迟图换成条形图",
+   "answer": "下期版式已更新"
+  },
+  "candidates": [
+   {
+    "title": "活动表单",
+    "first": "风铃招募表导出缺掉了报名时间",
+    "answer": "只能拿到提交日期"
+   },
+   {
+    "title": "桌面托盘",
+    "first": "Win 端关掉最后一个窗口会丢失托盘图标",
+    "answer": "处理顺序不对"
+   },
+   {
+    "title": "周五讲座",
+    "first": "帮我整理天文馆周五晚讲座的观众问卷",
+    "answer": "已整理第 1 到 8 题"
+   },
+   {
+    "title": "名单去重",
+    "first": "春季市集第二版摊主名单有重复手机号",
+    "answer": "重合项剩下 7 条"
+   },
+   {
+    "title": "图书馆排架",
+    "first": "把海棠图书馆周末的排架任务按楼层分好",
+    "answer": "还差三楼的历史区"
+   },
+   {
+    "title": "巡检周报",
+    "first": "给周报第 34 期补一张按区域的延迟图",
+    "answer": "缺华南两天数据"
+   },
+   {
+    "title": "图标适配",
+    "first": "同步按钮的新图标放深色背景上看不见",
+    "answer": "需要换轮廓色"
+   },
+   {
+    "title": "素材清理",
+    "first": "给海边短片挑出重复素材，暂时保留原片",
+    "answer": "有 12 对重复镜头"
+   }
+  ],
+  "want": "other",
+  "id": "d19"
+ },
+ {
+  "current": {
+   "title": "地图素材",
+   "first": "城际线路图西北角的地名要更新",
+   "answer": "地名已更新"
+  },
+  "candidates": [
+   {
+    "title": "桌面托盘",
+    "first": "Win 端关掉最后一个窗口会丢失托盘图标",
+    "answer": "处理顺序不对"
+   },
+   {
+    "title": "百分比舍入",
+    "first": "仓容视图四舍五入后各区相加是 101%",
+    "answer": "最后一区要吸收尾差"
+   },
+   {
+    "title": "命令行参数",
+    "first": "星辰打包器即将停止支持 --draft，先查哪些脚本会受影响",
+    "answer": "命中四个构建脚本"
+   },
+   {
+    "title": "教案排版",
+    "first": "六年级科学 C 班浮力课教案太长，压到四页",
+    "answer": "实验图单独占了一页"
+   },
+   {
+    "title": "地图掉帧",
+    "first": "城际线路图在拖到西北角时掉帧",
+    "answer": "两个重复瓦片渲染"
+   }
+  ],
+  "want": "other",
+  "id": "d20"
+ },
+ {
+  "current": {
+   "title": "海边配音",
+   "first": "同一部海边短片的旁白音量需要平衡",
+   "answer": "混音已处理"
+  },
+  "candidates": [
+   {
+    "title": "对账差额",
+    "first": "六月账单的汇总比明细多 137 元",
+    "answer": "有三笔跨月退款需确认"
+   },
+   {
+    "title": "图书馆排架",
+    "first": "把海棠图书馆周末的排架任务按楼层分好",
+    "answer": "还差三楼的历史区"
+   },
+   {
+    "title": "门禁演示",
+    "first": "准备 23 日的 A 楼门禁演示，把操作说明按角色拆",
+    "answer": "只有访客篇没写完"
+   },
+   {
+    "title": "窗口打印",
+    "first": "前台收银机打印小票偶尔多出空白尾页",
+    "answer": "复现只在 80 毫米纸上"
+   },
+   {
+    "title": "素材清理",
+    "first": "给海边短片挑出重复素材，暂时保留原片",
+    "answer": "有 12 对重复镜头"
+   },
+   {
+    "title": "命令行参数",
+    "first": "星辰打包器即将停止支持 --draft，先查哪些脚本会受影响",
+    "answer": "命中四个构建脚本"
+   },
+   {
+    "title": "色样偏重",
+    "first": "玫瑰画册的印刷样张 C03 偏红",
+    "answer": "需要印厂提供原色值"
+   }
+  ],
+  "want": "other",
+  "id": "d21"
+ },
+ {
+  "current": {
+   "title": "给兔子诊所的价目表重新排版",
+   "first": "给兔子诊所的价目表重新排版",
+   "answer": "已整理初步结果"
+  },
+  "candidates": [
+   {
+    "title": "图书馆排架",
+    "first": "把海棠图书馆周末的排架任务按楼层分好",
+    "answer": "还差三楼的历史区"
+   },
+   {
+    "title": "窗口打印",
+    "first": "前台收银机打印小票偶尔多出空白尾页",
+    "answer": "复现只在 80 毫米纸上"
+   },
+   {
+    "title": "名单去重",
+    "first": "春季市集第二版摊主名单有重复手机号",
+    "answer": "重合项剩下 7 条"
+   },
+   {
+    "title": "移动端下载",
+    "first": "安卓 7.6 的离线包下载到 90% 会卡住",
+    "answer": "定位到断点续传的范围计算"
+   }
+  ],
+  "want": "other",
+  "id": "d22"
+ },
+ {
+  "current": {
+   "title": "绘制回归",
+   "first": "西北角那两片叠画的问题，再在城际线路图上测移动端",
+   "answer": "拖图顺滑"
+  },
+  "candidates": [
+   {
+    "title": "巡检周报",
+    "first": "给周报第 34 期补一张按区域的延迟图",
+    "answer": "缺华南两天数据"
+   },
+   {
+    "title": "窗口打印",
+    "first": "前台收银机打印小票偶尔多出空白尾页",
+    "answer": "复现只在 80 毫米纸上"
+   },
+   {
+    "title": "地图掉帧",
+    "first": "城际线路图在拖到西北角时掉帧",
+    "answer": "两个重复瓦片渲染"
+   },
+   {
+    "title": "图书馆排架",
+    "first": "把海棠图书馆周末的排架任务按楼层分好",
+    "answer": "还差三楼的历史区"
+   },
+   {
+    "title": "订阅提醒",
+    "first": "南岸项目续费前要能提前 15 天邮件提醒",
+    "answer": "测试时区还没过"
+   }
+  ],
+  "want": "T3",
+  "id": "d23"
+ },
+ {
+  "current": {
+   "title": "接着说",
+   "first": "补上今天的数据",
+   "answer": "我还要核对原来的内容。"
+  },
+  "candidates": [
+   {
+    "title": "蓝图 OCR",
+    "first": "图纸扫描任务 B17 的识别经常把 8 写成 B",
+    "answer": "需人工样本"
+   },
+   {
+    "title": "另批扫描",
+    "first": "B18 图纸扫描也有 8 和 B 混淆，另开一次评测",
+    "answer": "已建对照集"
+   },
+   {
+    "title": "巡检周报",
+    "first": "给周报第 34 期补一张按区域的延迟图",
+    "answer": "缺华南两天数据"
+   }
+  ],
+  "want": "uncertain",
+  "id": "d24"
+ },
+ {
+  "current": {
+   "title": "接着说",
+   "first": "把那部分先放着",
+   "answer": "我还要核对原来的内容。"
+  },
+  "candidates": [
+   {
+    "title": "地图掉帧",
+    "first": "城际线路图在拖到西北角时掉帧",
+    "answer": "两个重复瓦片渲染"
+   },
+   {
+    "title": "地图素材",
+    "first": "城际线路图西北角的地名要更新",
+    "answer": "地名已更新"
+   },
+   {
+    "title": "Store sync",
+    "first": "Look into task S-708 where two stores overwrite discounts",
+    "answer": "Sync conflict when both edit"
+   }
+  ],
+  "want": "uncertain",
+  "id": "d25"
+ },
+ {
+  "current": {
+   "title": "投标准备",
+   "first": "一标段也在九月二日截止，单独算保证金日期",
+   "answer": "一标计划已好"
+  },
+  "candidates": [
+   {
+    "title": "窗口打印",
+    "first": "前台收银机打印小票偶尔多出空白尾页",
+    "answer": "复现只在 80 毫米纸上"
+   },
+   {
+    "title": "图标适配",
+    "first": "同步按钮的新图标放深色背景上看不见",
+    "answer": "需要换轮廓色"
+   },
+   {
+    "title": "招标截止",
+    "first": "为二标段 9 月 2 日截标做倒排表",
+    "answer": "保证金日期缺失"
+   },
+   {
+    "title": "巡检周报",
+    "first": "给周报第 34 期补一张按区域的延迟图",
+    "answer": "缺华南两天数据"
+   },
+   {
+    "title": "移动端下载",
+    "first": "安卓 7.6 的离线包下载到 90% 会卡住",
+    "answer": "定位到断点续传的范围计算"
+   },
+   {
+    "title": "命令行参数",
+    "first": "星辰打包器即将停止支持 --draft，先查哪些脚本会受影响",
+    "answer": "命中四个构建脚本"
+   },
+   {
+    "title": "素材清理",
+    "first": "给海边短片挑出重复素材，暂时保留原片",
+    "answer": "有 12 对重复镜头"
+   },
+   {
+    "title": "活动表单",
+    "first": "风铃招募表导出缺掉了报名时间",
+    "answer": "只能拿到提交日期"
+   },
+   {
+    "title": "Store sync",
+    "first": "Look into task S-708 where two stores overwrite discounts",
+    "answer": "Sync conflict when both edit"
+   },
+   {
+    "title": "监控告警",
+    "first": "风塔 3 号的低温告警在夜间重复发送",
+    "answer": "抖动导致多发"
+   }
+  ],
+  "want": "other",
+  "id": "d26"
+ },
+ {
+  "current": {
+   "title": "跨月退款口径",
+   "first": "那三笔跨月退款只计一次，能把六月差的 137 元对上吗",
+   "answer": "逐笔核对后余额一致"
+  },
+  "candidates": [
+   {
+    "title": "图标适配",
+    "first": "同步按钮的新图标放深色背景上看不见",
+    "answer": "需要换轮廓色"
+   },
+   {
+    "title": "对账差额",
+    "first": "六月账单的汇总比明细多 137 元",
+    "answer": "有三笔跨月退款需确认"
+   },
+   {
+    "title": "色样偏重",
+    "first": "玫瑰画册的印刷样张 C03 偏红",
+    "answer": "需要印厂提供原色值"
+   },
+   {
+    "title": "百分比舍入",
+    "first": "仓容视图四舍五入后各区相加是 101%",
+    "answer": "最后一区要吸收尾差"
+   }
+  ],
+  "want": "T2",
+  "id": "d27"
+ },
+ {
+  "current": {
+   "title": "百分比分配",
+   "first": "排班图也有 101%，这边禁止改最后一项",
+   "answer": "查到了缺失人员"
+  },
+  "candidates": [
+   {
+    "title": "活动表单",
+    "first": "风铃招募表导出缺掉了报名时间",
+    "answer": "只能拿到提交日期"
+   },
+   {
+    "title": "图标适配",
+    "first": "同步按钮的新图标放深色背景上看不见",
+    "answer": "需要换轮廓色"
+   },
+   {
+    "title": "名单去重",
+    "first": "春季市集第二版摊主名单有重复手机号",
+    "answer": "重合项剩下 7 条"
+   },
+   {
+    "title": "门禁演示",
+    "first": "准备 23 日的 A 楼门禁演示，把操作说明按角色拆",
+    "answer": "只有访客篇没写完"
+   },
+   {
+    "title": "百分比舍入",
+    "first": "仓容视图四舍五入后各区相加是 101%",
+    "answer": "最后一区要吸收尾差"
+   },
+   {
+    "title": "归档脚本",
+    "first": "批次 P90 的归档脚本需要遇到重复文件就跳过",
+    "answer": "重启后忘了上次进度"
+   },
+   {
+    "title": "蓝图 OCR",
+    "first": "图纸扫描任务 B17 的识别经常把 8 写成 B",
+    "answer": "需人工样本"
+   },
+   {
+    "title": "监控告警",
+    "first": "风塔 3 号的低温告警在夜间重复发送",
+    "answer": "抖动导致多发"
+   }
+  ],
+  "want": "other",
+  "id": "d28"
+ },
+ {
+  "current": {
+   "title": "重复通知",
+   "first": "夜里风塔三号低温报警，前次提的去抖有没有生效",
+   "answer": "昨晚只发一条"
+  },
+  "candidates": [
+   {
+    "title": "巡检周报",
+    "first": "给周报第 34 期补一张按区域的延迟图",
+    "answer": "缺华南两天数据"
+   },
+   {
+    "title": "移动端下载",
+    "first": "安卓 7.6 的离线包下载到 90% 会卡住",
+    "answer": "定位到断点续传的范围计算"
+   },
+   {
+    "title": "活动表单",
+    "first": "风铃招募表导出缺掉了报名时间",
+    "answer": "只能拿到提交日期"
+   },
+   {
+    "title": "监控告警",
+    "first": "风塔 3 号的低温告警在夜间重复发送",
+    "answer": "抖动导致多发"
+   },
+   {
+    "title": "图标适配",
+    "first": "同步按钮的新图标放深色背景上看不见",
+    "answer": "需要换轮廓色"
+   }
+  ],
+  "want": "T4",
+  "id": "d29"
+ },
+ {
+  "current": {
+   "title": "调研潮汐和月相之间的关系",
+   "first": "调研潮汐和月相之间的关系",
+   "answer": "已整理初步结果"
+  },
+  "candidates": [
+   {
+    "title": "办公室搬家",
+    "first": "把七层迁入九层的工位表按组排",
+    "answer": "还没有给后勤留位置"
+   },
+   {
+    "title": "窗口打印",
+    "first": "前台收银机打印小票偶尔多出空白尾页",
+    "answer": "复现只在 80 毫米纸上"
+   },
+   {
+    "title": "Search typo",
+    "first": "Investigate the zero hits for Aurora SKU A-17",
+    "answer": "The index drops hyphens"
+   },
+   {
+    "title": "命令行参数",
+    "first": "星辰打包器即将停止支持 --draft，先查哪些脚本会受影响",
+    "answer": "命中四个构建脚本"
+   },
+   {
+    "title": "移动端下载",
+    "first": "安卓 7.6 的离线包下载到 90% 会卡住",
+    "answer": "定位到断点续传的范围计算"
+   }
+  ],
+  "want": "other",
+  "id": "d30"
+ },
+ {
+  "current": {
+   "title": "断点偏移修复",
+   "first": "之前那个 Android 7.6 九成卡住的问题补个失败重试",
+   "answer": "补了范围越界回归"
+  },
+  "candidates": [
+   {
+    "title": "移动端下载",
+    "first": "安卓 7.6 的离线包下载到 90% 会卡住",
+    "answer": "定位到断点续传的范围计算"
+   },
+   {
+    "title": "图标适配",
+    "first": "同步按钮的新图标放深色背景上看不见",
+    "answer": "需要换轮廓色"
+   },
+   {
+    "title": "桌面托盘",
+    "first": "Win 端关掉最后一个窗口会丢失托盘图标",
+    "answer": "处理顺序不对"
+   }
+  ],
+  "want": "T1",
+  "id": "d31"
+ },
+ {
+  "current": {
+   "title": "搜索修复",
+   "first": "把 Aurora A-17 搜不到的那处补回短横线处理，验证结果",
+   "answer": "可以找到该 SKU"
+  },
+  "candidates": [
+   {
+    "title": "归档脚本",
+    "first": "批次 P90 的归档脚本需要遇到重复文件就跳过",
+    "answer": "重启后忘了上次进度"
+   },
+   {
+    "title": "活动表单",
+    "first": "风铃招募表导出缺掉了报名时间",
+    "answer": "只能拿到提交日期"
+   },
+   {
+    "title": "命令行参数",
+    "first": "星辰打包器即将停止支持 --draft，先查哪些脚本会受影响",
+    "answer": "命中四个构建脚本"
+   },
+   {
+    "title": "教案排版",
+    "first": "六年级科学 C 班浮力课教案太长，压到四页",
+    "answer": "实验图单独占了一页"
+   },
+   {
+    "title": "Search typo",
+    "first": "Investigate the zero hits for Aurora SKU A-17",
+    "answer": "The index drops hyphens"
+   },
+   {
+    "title": "图标适配",
+    "first": "同步按钮的新图标放深色背景上看不见",
+    "answer": "需要换轮廓色"
+   },
+   {
+    "title": "色样偏重",
+    "first": "玫瑰画册的印刷样张 C03 偏红",
+    "answer": "需要印厂提供原色值"
+   }
+  ],
+  "want": "T5",
+  "id": "d32"
+ },
+ {
+  "current": {
+   "title": "互斥参数",
+   "first": "处理一下星辰打包器找到的四个脚本，去掉那个要废弃的参数",
+   "answer": "构建通过"
+  },
+  "candidates": [
+   {
+    "title": "窗口打印",
+    "first": "前台收银机打印小票偶尔多出空白尾页",
+    "answer": "复现只在 80 毫米纸上"
+   },
+   {
+    "title": "百分比舍入",
+    "first": "仓容视图四舍五入后各区相加是 101%",
+    "answer": "最后一区要吸收尾差"
+   },
+   {
+    "title": "命令行参数",
+    "first": "星辰打包器即将停止支持 --draft，先查哪些脚本会受影响",
+    "answer": "命中四个构建脚本"
+   },
+   {
+    "title": "Search typo",
+    "first": "Investigate the zero hits for Aurora SKU A-17",
+    "answer": "The index drops hyphens"
+   },
+   {
+    "title": "招标截止",
+    "first": "为二标段 9 月 2 日截标做倒排表",
+    "answer": "保证金日期缺失"
+   },
+   {
+    "title": "名单去重",
+    "first": "春季市集第二版摊主名单有重复手机号",
+    "answer": "重合项剩下 7 条"
+   },
+   {
+    "title": "周五讲座",
+    "first": "帮我整理天文馆周五晚讲座的观众问卷",
+    "answer": "已整理第 1 到 8 题"
+   },
+   {
+    "title": "巡检周报",
+    "first": "给周报第 34 期补一张按区域的延迟图",
+    "answer": "缺华南两天数据"
+   }
+  ],
+  "want": "T3",
+  "id": "d33"
+ },
+ {
+  "current": {
+   "title": "浮力讲义",
+   "first": "六年级 C 班浮力那份把实验图缩小，保持四页",
+   "answer": "四页排好了"
+  },
+  "candidates": [
+   {
+    "title": "名单去重",
+    "first": "春季市集第二版摊主名单有重复手机号",
+    "answer": "重合项剩下 7 条"
+   },
+   {
+    "title": "Store sync",
+    "first": "Look into task S-708 where two stores overwrite discounts",
+    "answer": "Sync conflict when both edit"
+   },
+   {
+    "title": "招标截止",
+    "first": "为二标段 9 月 2 日截标做倒排表",
+    "answer": "保证金日期缺失"
+   },
+   {
+    "title": "教案排版",
+    "first": "六年级科学 C 班浮力课教案太长，压到四页",
+    "answer": "实验图单独占了一页"
+   },
+   {
+    "title": "移动端下载",
+    "first": "安卓 7.6 的离线包下载到 90% 会卡住",
+    "answer": "定位到断点续传的范围计算"
+   },
+   {
+    "title": "地图掉帧",
+    "first": "城际线路图在拖到西北角时掉帧",
+    "answer": "两个重复瓦片渲染"
+   }
+  ],
+  "want": "T4",
+  "id": "d34"
+ },
+ {
+  "current": {
+   "title": "接着说",
+   "first": "沿用上次做法再来一遍",
+   "answer": "我还要核对原来的内容。"
+  },
+  "candidates": [
+   {
+    "title": "图书馆排架",
+    "first": "把海棠图书馆周末的排架任务按楼层分好",
+    "answer": "还差三楼的历史区"
+   },
+   {
+    "title": "海棠馆值班",
+    "first": "海棠图书馆前台借阅值班也要按楼层排",
+    "answer": "前台值班人选已齐"
+   },
+   {
+    "title": "办公室搬家",
+    "first": "把七层迁入九层的工位表按组排",
+    "answer": "还没有给后勤留位置"
+   }
+  ],
+  "want": "uncertain",
+  "id": "d35"
+ },
+ {
+  "current": {
+   "title": "工位变更",
+   "first": "给七搬九的座位安排补上后勤 4 人",
+   "answer": "已放在靠窗位置"
+  },
+  "candidates": [
+   {
+    "title": "百分比舍入",
+    "first": "仓容视图四舍五入后各区相加是 101%",
+    "answer": "最后一区要吸收尾差"
+   },
+   {
+    "title": "图书馆排架",
+    "first": "把海棠图书馆周末的排架任务按楼层分好",
+    "answer": "还差三楼的历史区"
+   },
+   {
+    "title": "对账差额",
+    "first": "六月账单的汇总比明细多 137 元",
+    "answer": "有三笔跨月退款需确认"
+   },
+   {
+    "title": "移动端下载",
+    "first": "安卓 7.6 的离线包下载到 90% 会卡住",
+    "answer": "定位到断点续传的范围计算"
+   },
+   {
+    "title": "素材清理",
+    "first": "给海边短片挑出重复素材，暂时保留原片",
+    "answer": "有 12 对重复镜头"
+   },
+   {
+    "title": "色样偏重",
+    "first": "玫瑰画册的印刷样张 C03 偏红",
+    "answer": "需要印厂提供原色值"
+   },
+   {
+    "title": "办公室搬家",
+    "first": "把七层迁入九层的工位表按组排",
+    "answer": "还没有给后勤留位置"
+   },
+   {
+    "title": "监控告警",
+    "first": "风塔 3 号的低温告警在夜间重复发送",
+    "answer": "抖动导致多发"
+   },
+   {
+    "title": "周五讲座",
+    "first": "帮我整理天文馆周五晚讲座的观众问卷",
+    "answer": "已整理第 1 到 8 题"
+   }
+  ],
+  "want": "T7",
+  "id": "d36"
+ },
+ {
+  "current": {
+   "title": "安卓下载文案",
+   "first": "应用市场的 7.6 下载介绍要改一下",
+   "answer": "文案已改"
+  },
+  "candidates": [
+   {
+    "title": "图书馆排架",
+    "first": "把海棠图书馆周末的排架任务按楼层分好",
+    "answer": "还差三楼的历史区"
+   },
+   {
+    "title": "移动端下载",
+    "first": "安卓 7.6 的离线包下载到 90% 会卡住",
+    "answer": "定位到断点续传的范围计算"
+   },
+   {
+    "title": "名单去重",
+    "first": "春季市集第二版摊主名单有重复手机号",
+    "answer": "重合项剩下 7 条"
+   }
+  ],
+  "want": "other",
+  "id": "d37"
+ },
+ {
+  "current": {
+   "title": "接着说",
+   "first": "他说的那个你确认下",
+   "answer": "我还要核对原来的内容。"
+  },
+  "candidates": [
+   {
+    "title": "素材清理",
+    "first": "给海边短片挑出重复素材，暂时保留原片",
+    "answer": "有 12 对重复镜头"
+   },
+   {
+    "title": "海边配音",
+    "first": "同一部海边短片的旁白音量需要平衡",
+    "answer": "混音已处理"
+   },
+   {
+    "title": "地图掉帧",
+    "first": "城际线路图在拖到西北角时掉帧",
+    "answer": "两个重复瓦片渲染"
+   }
+  ],
+  "want": "uncertain",
+  "id": "d38"
+ },
+ {
+  "current": {
+   "title": "启动参数",
+   "first": "星辰运行器启动时也有 --draft，保留它并写帮助",
+   "answer": "帮助已更新"
+  },
+  "candidates": [
+   {
+    "title": "订阅提醒",
+    "first": "南岸项目续费前要能提前 15 天邮件提醒",
+    "answer": "测试时区还没过"
+   },
+   {
+    "title": "蓝图 OCR",
+    "first": "图纸扫描任务 B17 的识别经常把 8 写成 B",
+    "answer": "需人工样本"
+   },
+   {
+    "title": "周五讲座",
+    "first": "帮我整理天文馆周五晚讲座的观众问卷",
+    "answer": "已整理第 1 到 8 题"
+   },
+   {
+    "title": "Store sync",
+    "first": "Look into task S-708 where two stores overwrite discounts",
+    "answer": "Sync conflict when both edit"
+   },
+   {
+    "title": "命令行参数",
+    "first": "星辰打包器即将停止支持 --draft，先查哪些脚本会受影响",
+    "answer": "命中四个构建脚本"
+   },
+   {
+    "title": "Search typo",
+    "first": "Investigate the zero hits for Aurora SKU A-17",
+    "answer": "The index drops hyphens"
+   },
+   {
+    "title": "百分比舍入",
+    "first": "仓容视图四舍五入后各区相加是 101%",
+    "answer": "最后一区要吸收尾差"
+   },
+   {
+    "title": "素材清理",
+    "first": "给海边短片挑出重复素材，暂时保留原片",
+    "answer": "有 12 对重复镜头"
+   }
+  ],
+  "want": "other",
+  "id": "d39"
+ },
+ {
+  "current": {
+   "title": "海棠馆值班",
+   "first": "海棠图书馆前台借阅值班也要按楼层排",
+   "answer": "前台值班人选已齐"
+  },
+  "candidates": [
+   {
+    "title": "图书馆排架",
+    "first": "把海棠图书馆周末的排架任务按楼层分好",
+    "answer": "还差三楼的历史区"
+   },
+   {
+    "title": "巡检周报",
+    "first": "给周报第 34 期补一张按区域的延迟图",
+    "answer": "缺华南两天数据"
+   }
+  ],
+  "want": "other",
+  "id": "d40"
+ },
+ {
+  "current": {
+   "title": "尾页回归",
+   "first": "再打一次八十毫米卷纸核对那张多余尾页有没有消失",
+   "answer": "纸面无多余内容"
+  },
+  "candidates": [
+   {
+    "title": "地图掉帧",
+    "first": "城际线路图在拖到西北角时掉帧",
+    "answer": "两个重复瓦片渲染"
+   },
+   {
+    "title": "监控告警",
+    "first": "风塔 3 号的低温告警在夜间重复发送",
+    "answer": "抖动导致多发"
+   },
+   {
+    "title": "巡检周报",
+    "first": "给周报第 34 期补一张按区域的延迟图",
+    "answer": "缺华南两天数据"
+   },
+   {
+    "title": "窗口打印",
+    "first": "前台收银机打印小票偶尔多出空白尾页",
+    "answer": "复现只在 80 毫米纸上"
+   },
+   {
+    "title": "百分比舍入",
+    "first": "仓容视图四舍五入后各区相加是 101%",
+    "answer": "最后一区要吸收尾差"
+   },
+   {
+    "title": "桌面托盘",
+    "first": "Win 端关掉最后一个窗口会丢失托盘图标",
+    "answer": "处理顺序不对"
+   },
+   {
+    "title": "招标截止",
+    "first": "为二标段 9 月 2 日截标做倒排表",
+    "answer": "保证金日期缺失"
+   }
+  ],
+  "want": "T4",
+  "id": "d41"
+ },
+ {
+  "current": {
+   "title": "会议室预约",
+   "first": "九层会议室周五下午帮我看空位",
+   "answer": "有两个时段"
+  },
+  "candidates": [
+   {
+    "title": "素材清理",
+    "first": "给海边短片挑出重复素材，暂时保留原片",
+    "answer": "有 12 对重复镜头"
+   },
+   {
+    "title": "色样偏重",
+    "first": "玫瑰画册的印刷样张 C03 偏红",
+    "answer": "需要印厂提供原色值"
+   },
+   {
+    "title": "窗口打印",
+    "first": "前台收银机打印小票偶尔多出空白尾页",
+    "answer": "复现只在 80 毫米纸上"
+   },
+   {
+    "title": "监控告警",
+    "first": "风塔 3 号的低温告警在夜间重复发送",
+    "answer": "抖动导致多发"
+   },
+   {
+    "title": "办公室搬家",
+    "first": "把七层迁入九层的工位表按组排",
+    "answer": "还没有给后勤留位置"
+   },
+   {
+    "title": "移动端下载",
+    "first": "安卓 7.6 的离线包下载到 90% 会卡住",
+    "answer": "定位到断点续传的范围计算"
+   },
+   {
+    "title": "巡检周报",
+    "first": "给周报第 34 期补一张按区域的延迟图",
+    "answer": "缺华南两天数据"
+   },
+   {
+    "title": "归档脚本",
+    "first": "批次 P90 的归档脚本需要遇到重复文件就跳过",
+    "answer": "重启后忘了上次进度"
+   },
+   {
+    "title": "订阅提醒",
+    "first": "南岸项目续费前要能提前 15 天邮件提醒",
+    "answer": "测试时区还没过"
+   }
+  ],
+  "want": "other",
+  "id": "d42"
+ },
+ {
+  "current": {
+   "title": "补一个会议录音的降噪实验",
+   "first": "补一个会议录音的降噪实验",
+   "answer": "已整理初步结果"
+  },
+  "candidates": [
+   {
+    "title": "对账差额",
+    "first": "六月账单的汇总比明细多 137 元",
+    "answer": "有三笔跨月退款需确认"
+   },
+   {
+    "title": "活动表单",
+    "first": "风铃招募表导出缺掉了报名时间",
+    "answer": "只能拿到提交日期"
+   },
+   {
+    "title": "监控告警",
+    "first": "风塔 3 号的低温告警在夜间重复发送",
+    "answer": "抖动导致多发"
+   },
+   {
+    "title": "周五讲座",
+    "first": "帮我整理天文馆周五晚讲座的观众问卷",
+    "answer": "已整理第 1 到 8 题"
+   },
+   {
+    "title": "窗口打印",
+    "first": "前台收银机打印小票偶尔多出空白尾页",
+    "answer": "复现只在 80 毫米纸上"
+   },
+   {
+    "title": "Search typo",
+    "first": "Investigate the zero hits for Aurora SKU A-17",
+    "answer": "The index drops hyphens"
+   },
+   {
+    "title": "Store sync",
+    "first": "Look into task S-708 where two stores overwrite discounts",
+    "answer": "Sync conflict when both edit"
+   },
+   {
+    "title": "名单去重",
+    "first": "春季市集第二版摊主名单有重复手机号",
+    "answer": "重合项剩下 7 条"
+   }
+  ],
+  "want": "other",
+  "id": "d43"
+ },
+ {
+  "current": {
+   "title": "接着说",
+   "first": "这个地方再看看",
+   "answer": "我还要核对原来的内容。"
+  },
+  "candidates": [
+   {
+    "title": "移动端下载",
+    "first": "安卓 7.6 的离线包下载到 90% 会卡住",
+    "answer": "定位到断点续传的范围计算"
+   },
+   {
+    "title": "安卓下载文案",
+    "first": "应用市场的 7.6 下载介绍要改一下",
+    "answer": "文案已改"
+   },
+   {
+    "title": "蓝图 OCR",
+    "first": "图纸扫描任务 B17 的识别经常把 8 写成 B",
+    "answer": "需人工样本"
+   }
+  ],
+  "want": "uncertain",
+  "id": "d44"
+ },
+ {
+  "current": {
+   "title": "观众手机号",
+   "first": "春季市集观众抽奖手机号也需要去重",
+   "answer": "完成抽奖名单"
+  },
+  "candidates": [
+   {
+    "title": "名单去重",
+    "first": "春季市集第二版摊主名单有重复手机号",
+    "answer": "重合项剩下 7 条"
+   },
+   {
+    "title": "对账差额",
+    "first": "六月账单的汇总比明细多 137 元",
+    "answer": "有三笔跨月退款需确认"
+   }
+  ],
+  "want": "other",
+  "id": "d45"
+ }
+]

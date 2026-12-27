@@ -32,6 +32,10 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
     const { state, questions } = JSON.parse(raw);
     const { new_message: said, content: note, reply } = JSON.parse(state);
     res.setHeader("Content-Type", "application/json");
+    if (questions.topic) {
+      const [choice, confidence] = service.topic?.(JSON.parse(state), questions.topic) ?? ["uncertain", 0.99];
+      return res.end(JSON.stringify({ answers: { topic: { choice, confidence } } }));
+    }
     if (reply !== undefined) {
       const held = Object.entries({ privacy: secrets, code: inside }).filter(([, words]) => words.some((word) => reply.includes(word))).map(([kind]) => kind);
       return res.end(JSON.stringify({ answers: Object.fromEntries(Object.keys(questions).map((name) => {
@@ -80,7 +84,7 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
   }).listen(0, "127.0.0.1");
   server.unref(); // 用例忘了关也不会拖住整场
   await once(server, "listening");
-  return {
+  const service = {
     asked,
     placed,
     halts,
@@ -88,6 +92,7 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
     url: `http://127.0.0.1:${server.address().port}/v1/systemone`,
     close: () => { server.closeAllConnections(); server.close(); },
   };
+  return service;
 }
 
 const headers = { "X-Alex-Web": "1" };

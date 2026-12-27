@@ -77,6 +77,7 @@ func tiersPage(ctx context.Context, h *Hub) map[string]any {
 // has the name he gave it, and so have the conversations about it. One that began with
 // a look back is named after the first change that comes out of it.
 func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
+	defer considerTopic(ctx, h, id)
 	th, err := h.store.GetThread(ctx, id)
 	if err != nil {
 		return

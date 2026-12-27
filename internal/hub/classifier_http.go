@@ -18,9 +18,11 @@ import (
 )
 
 type classifierView struct {
-	On         bool            `json:"on"`
-	Candidates []candidateView `json:"candidates"`
-	Recent     []routeView     `json:"recent"`
+	TopicMode   string          `json:"topic_mode,omitempty"`
+	TopicPaused bool            `json:"topic_paused,omitempty"`
+	On          bool            `json:"on"`
+	Candidates  []candidateView `json:"candidates"`
+	Recent      []routeView     `json:"recent"`
 }
 
 type candidateView struct {
@@ -35,7 +37,10 @@ type routeView struct {
 }
 
 func viewClassifier(ctx context.Context, h *Hub, c Classifier) classifierView {
-	v := classifierView{On: c.On, Candidates: []candidateView{}, Recent: []routeView{}}
+	v := classifierView{On: c.On, TopicMode: c.TopicMode, Candidates: []candidateView{}, Recent: []routeView{}}
+	if c.TopicMode == "auto" {
+		v.TopicPaused, _ = h.store.TopicPaused(ctx)
+	}
 	for _, one := range c.Candidates {
 		v.Candidates = append(v.Candidates, candidateView{one, one.id()})
 	}
@@ -87,7 +92,11 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/v1/classifier/{id}/try", func(w http.ResponseWriter, r *http.Request) {
 		// It costs a while and perhaps money, so a closed page does not waste it.
-		c, err := tryClassifier(context.WithoutCancel(r.Context()), h, r.PathValue("id"))
+		test := tryClassifier
+		if r.URL.Query().Get("topics") == "1" {
+			test = tryTopics
+		}
+		c, err := test(context.WithoutCancel(r.Context()), h, r.PathValue("id"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

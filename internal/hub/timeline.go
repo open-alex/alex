@@ -67,6 +67,7 @@ type saidFrom struct {
 // that was. What he said has one result, and so has all that Alex went on with by
 // itself after that: the latest.
 type timelineRow struct {
+	TopicAdvice *store.TopicAdvice         `json:"topic_advice,omitempty"`
 	ID          string                     `json:"id"`
 	Kind        string                     `json:"kind"` // said, answer, failed, receipt, result or news
 	At          time.Time                  `json:"at"`
@@ -922,6 +923,9 @@ func mayReadTimeline(h *Hub, w http.ResponseWriter, r *http.Request) bool {
 func readTimeline(ctx context.Context, h *Hub, before int64, limit int, only []domain.ThreadID) (view timelinePageView, err error) {
 	rows, next, err := timelineRows(ctx, h, before, limit, only)
 	if view.Rows = append([]*timelineRow{}, rows...); err != nil {
+		return view, err
+	}
+	if err = topicAdviceOn(ctx, h, rows); err != nil {
 		return view, err
 	}
 	if next > 0 {

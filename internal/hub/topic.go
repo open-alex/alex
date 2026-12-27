@@ -41,9 +41,21 @@ func topicHandlers(h *Hub, mux *http.ServeMux) {
 		}
 	}
 	mux.HandleFunc("PUT /api/v1/threads/{thread}/topic", regroup("with", h.store.FileThread))
-	mux.HandleFunc("DELETE /api/v1/threads/{thread}/topic", regroup("", func(ctx context.Context, id, _ domain.ThreadID) (store.TopicChange, error) {
-		return h.store.SplitThread(ctx, id)
-	}))
+	mux.HandleFunc("DELETE /api/v1/threads/{thread}/topic", func(w http.ResponseWriter, r *http.Request) {
+		id := domain.ThreadID(r.PathValue("thread"))
+		if r.URL.Query().Has("advice") {
+			err := h.store.DismissTopicAdvice(r.Context(), id, domain.ThreadID(r.URL.Query().Get("advice")))
+			if err != nil {
+				answerRegrouped(h, w, r, store.TopicChange{}, err)
+				return
+			}
+			h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
+			writeJSON(w, http.StatusOK, map[string]bool{"dismissed": true})
+			return
+		}
+		c, err := h.store.SplitThread(r.Context(), id)
+		answerRegrouped(h, w, r, c, err)
+	})
 	mux.HandleFunc("POST /api/v1/topics/{thread}/merge", regroup("into", h.store.MergeTopics))
 	mux.HandleFunc("POST /api/v1/topics/changes/{change}/undo", func(w http.ResponseWriter, r *http.Request) {
 		c := store.TopicChange{ID: r.PathValue("change")}

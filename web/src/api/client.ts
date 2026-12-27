@@ -84,6 +84,7 @@ export interface TriggerInfo {
 
 /** 分类器只在 Alex 给的选项里挑一个，不派活。候选要么是地址，要么是执行器加模型。 */
 export interface ClassifierCandidate {
+  topics?: { total: number; same: number; right: number; wrong: number };
   id?: string;
   endpoint?: string;
   harness?: string;
@@ -110,6 +111,8 @@ export interface RouteRecord {
 }
 
 export interface ClassifierConfig {
+  topic_mode?: "" | "suggest" | "auto";
+  topic_paused?: boolean;
   on: boolean;
   candidates: ClassifierCandidate[];
   recent: RouteRecord[];
@@ -1158,6 +1161,7 @@ export interface Regrouped {
 
 /** 本人说的话、Alex 的回答、回执和提醒排成的一条线里的一行。 */
 export interface TimelineRow {
+  topic_advice?: { id: string; title: string; change?: string };
   id: string;
   kind: "said" | "answer" | "failed" | "receipt" | "result" | "news";
   at: string;
@@ -1464,6 +1468,7 @@ export const api = {
     reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }),
   /** 归属的编号都可以是话题的，也可以是里面任何一条对话的。 */
   fileThread: (id: string, into: string) => reqJSON<Regrouped>(`/api/v1/threads/${encodeURIComponent(id)}/topic`, { method: "PUT", headers: webHeaders, body: JSON.stringify({ with: into }) }),
+  dismissTopic: (id: string, target: string) => reqJSON<{ dismissed: boolean }>(`/api/v1/threads/${encodeURIComponent(id)}/topic?advice=${encodeURIComponent(target)}`, { method: "DELETE", headers: webHeaders }),
   splitThread: (id: string) => reqJSON<Regrouped>(`/api/v1/threads/${encodeURIComponent(id)}/topic`, { method: "DELETE", headers: webHeaders }),
   mergeTopic: (id: string, into: string) => reqJSON<Regrouped>(`/api/v1/topics/${encodeURIComponent(id)}/merge`, { method: "POST", headers: webHeaders, body: JSON.stringify({ into }) }),
   undoRegroup: (change: string) => reqJSON<Regrouped>(`/api/v1/topics/changes/${encodeURIComponent(change)}/undo`, { method: "POST", headers: webHeaders }),
@@ -1533,10 +1538,10 @@ export const api = {
   whereSaid: (number: string) => reqJSON<{ thread_id: string }>("/api/v1/chat/said/" + number, soon()),
   intakeSend: (body: SendChatPayload) => say("/api/v1/intake/send", body),
   classifier: () => reqJSON<ClassifierConfig>("/api/v1/classifier"),
-  updateClassifier: (body: Pick<ClassifierConfig, "on" | "candidates"> & { keys?: Record<string, string> }) =>
+  updateClassifier: (body: Pick<ClassifierConfig, "on" | "candidates" | "topic_mode"> & { keys?: Record<string, string> }) =>
     reqJSON<ClassifierConfig>("/api/v1/classifier", { method: "PUT", headers: webHeaders, body: JSON.stringify(body) }),
-  tryClassifier: (id: string) =>
-    reqJSON<ClassifierConfig>(`/api/v1/classifier/${encodeURIComponent(id)}/try`, { method: "POST", headers: webHeaders }),
+  tryClassifier: (id: string, topics = false) =>
+    reqJSON<ClassifierConfig>(`/api/v1/classifier/${encodeURIComponent(id)}/try${topics ? "?topics=1" : ""}`, { method: "POST", headers: webHeaders }),
   pickChoice: (id: string, option: number) =>
     reqJSON<{ choice: OwnerChoice; held: boolean; status_text: string }>(`/api/v1/choices/${encodeURIComponent(id)}/pick`, { method: "POST", headers: webHeaders, body: JSON.stringify({ option }) }),
   dismissChoice: (id: string) => reqJSON<{ choice: OwnerChoice }>(`/api/v1/choices/${encodeURIComponent(id)}/dismiss`, { method: "POST", headers: webHeaders }),
