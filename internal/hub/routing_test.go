@@ -543,6 +543,9 @@ func TestPictureWithoutAWord(t *testing.T) {
 	if cmd := nextDispatch(t, cmds); !strings.Contains(cmd.UserPrompt, "请查看随消息提交的附件") {
 		t.Fatalf("%q", cmd.UserPrompt)
 	}
+	if len(d.questions()) == 0 {
+		t.Fatal("the single image bypassed the classifier")
+	}
 	if _, _, said := d.shown(); said != "(with 1 attached files)" {
 		t.Fatalf("%q", said)
 	}
@@ -603,4 +606,63 @@ func TestMoveWaitsForWhatIsBeingSaid(t *testing.T) {
 	if code := <-moved; code != 200 {
 		t.Fatal(code)
 	}
+}
+
+// A single screenshot can answer a request in the previous conversation.
+// Its placeholder is for the executor only. Without a routing decision,
+// don't guess that a new upload belongs to an old native transcript.
+func TestFeishuSinglePictureGoesWhereTheClassifierSays(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(map[bool]string{true: "requested", false: "no classifier"}[enabled], func(t *testing.T) {
+			h, mac, _, conn := album(t, 0)
+			conn.says(t, "om_help_page", "页面排版乱了")
+			first := mac.dispatched(1)
+			mac.works(first, "native-page")
+			mac.answers(first, "请把乱掉的那一屏截图发我")
+			settled(t, h, first.ThreadID)
+			var d *decider
+			if enabled {
+				d = sorted(t, h)
+				d.says(decide.Say, "页面排版乱了", 0.96)
+			}
+			conn.shows(t, "om_page_image")
+			next := mac.dispatched(2)
+			if (next.ThreadID == first.ThreadID) != enabled || len(next.Attachments) != 1 || next.Attachments[0].Earlier || !strings.Contains(next.UserPrompt, "请查看随消息提交的附件") {
+				t.Fatalf("routed to %s (earlier %s), files %+v, prompt %q", next.ThreadID, first.ThreadID, next.Attachments, next.UserPrompt)
+			}
+			if enabled {
+				if len(d.questions()) == 0 {
+					t.Fatal("no classification")
+				}
+				if _, _, said := d.shown(); said != "(with 1 attached files)" {
+					t.Fatalf("classifier got %q", said)
+				}
+			} else if next.ResumeRef != "" || strings.Contains(next.LedgerBlock, "请把乱掉的那一屏截图发我") {
+				t.Fatal("reused the old conversation without a routing decision")
+			}
+			mac.done(next)
+		})
+	}
+}
+
+// An uncaptioned batch stays separate even with a classifier that would
+// otherwise send every attachment to the previous conversation.
+func TestFeishuWordlessBatchDoesNotResumeAnEarlierAlbum(t *testing.T) {
+	h, mac, _, conn := album(t, 300*time.Millisecond)
+	old := previousAlbum(t, h, mac, conn)
+	d := sorted(t, h)
+	d.says(decide.Say, "旧材料", 1)
+	conn.shows(t, "om_left")
+	conn.shows(t, "om_right")
+	next := mac.dispatched(2)
+	if next.ThreadID == old.ThreadID || next.ResumeRef != "" || len(next.Attachments) != 2 || strings.Contains(next.LedgerBlock, "旧批次核对结果") {
+		t.Fatalf("wrong batch: thread %s, resume %s, files %+v", next.ThreadID, next.ResumeRef, next.Attachments)
+	}
+	for _, file := range next.Attachments {
+		if file.Earlier || file.ID == old.Attachments[0].ID || file.ID == old.Attachments[1].ID {
+			t.Fatalf("old material returned: %+v", file)
+		}
+	}
+	mac.done(next)
+	mac.noMore(2)
 }

@@ -243,7 +243,10 @@ func pointed(req SendRequest, places []place) (choice, why string) {
 	if id := req.quoted.thread(); at(id) {
 		return decide.Say + "_" + string(id), say.T("你引用的消息在这条对话里")
 	}
-	if req.freshFiles {
+	// A single upload without a caption can be the screenshot that an
+	// earlier answer requested. Let the classifier see the attachment
+	// count. Never route a failed batch or several new files this way.
+	if req.freshFiles && (!req.wordless || len(req.AssetIDs) != 1) {
 		return decide.New, say.T("单独处理这批附件")
 	}
 	return "", ""
@@ -441,7 +444,11 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		}
 	}
 	if choice == "" {
-		choice, why = byDefault(places)
+		if req.freshFiles { // no reliable link to a previous conversation
+			choice, why = decide.New, say.T("单独处理这批附件")
+		} else {
+			choice, why = byDefault(places)
+		}
 		log.By, log.Sure = byRule, 0
 	}
 	log.Choice = choice
