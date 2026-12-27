@@ -728,3 +728,41 @@ test("首页选中一条对话完全放开，重启后仍记住，不改变其�
   await expect(await mode(page)).toHaveText("询问");
   await capture(page, "narrowed");
 });
+
+test("首页给选中对话完全放开，回执未到时新开的另一件仍用默认档", async ({ page }) => {
+  await page.goto("/c");
+  await say(page, "整理手册 [FAKE:TIER]");
+  await expect(heard(page, "auto")).toBeVisible();
+  const first = page.url();
+  await page.goto("/");
+  await page.locator("[data-auto-route-toggle]").click();
+  await page.getByRole("menuitemradio", { name: /接着《整理手册/, checked: false }).click();
+  await pick(page, "bypass");
+
+  const pending = Promise.withResolvers(), release = Promise.withResolvers();
+  await page.route("**/api/v1/chat/send", async (route) => {
+    const response = await route.fetch();
+    pending.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  try {
+    await say(page, "加目录 [FAKE:TIER]");
+    await pending.promise;
+    await expect(await mode(page)).toHaveText("自动");
+    await anew(page);
+    await say(page, "另写一份计划 [FAKE:TIER]");
+  } finally {
+    release.resolve();
+  }
+
+  await enter(page, "另写一份计划");
+  await expect(page).not.toHaveURL(first);
+  await expect(heard(page, "auto")).toBeVisible();
+  await page.reload();
+  await expect(await mode(page)).toHaveText("自动");
+  await page.goto(first);
+  await expect(heard(page, "bypass")).toBeVisible();
+  await say(page, "再加一节 [FAKE:TIER]");
+  await expect(heard(page, "bypass")).toHaveCount(2);
+});
