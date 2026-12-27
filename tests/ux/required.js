@@ -163,7 +163,7 @@ export default class RequiredFlows {
       "reading.spec.js": 2,
       "rereads.spec.js": 2,
       "scheduled-files.spec.js": 2,
-      "skin.spec.js": 3,
+      "skin.spec.js": 6,
       "tabs.spec.js": 8,
       "talk.spec.js": 42,
       "timeline-place.spec.js": 44,

@@ -19,6 +19,26 @@
 
 ---
 
+### 外观设置与公开配色示例
+
+「设置 → 外观」分别保存浅色和深色方案。选择「跟随系统」时，浏览器根据系统外观切换这两套设置。换预设会更新当前模式的配色、字体、对比度和半透明侧栏。切换模式不改另一套设置。浏览器中已保存的自定义值优先于预设，旧主题仍能导入。
+
+下表按 OpenAI [外观设置插图](https://learn.chatgpt.com/docs/reference/settings#appearance) 和 [2026 年 3 月 12 日 Codex 更新说明](https://learn.chatgpt.com/docs/changelog#codex-2026-03-12-app) 的[主题对照图](https://learn.chatgpt.com/images/codex/app/themes-side-by-side.webp) 整理。两处的 Dracula 字体不同，Alex 采用设置插图里的 Inter。表中数值是公开示例，不能据此推定每台设备的出厂默认值。Alex 原有的浅色和深色预设也可继续选用。
+
+| 来源 | 模式 | 预设 | 强调色 | 背景色 | 前景色 | 对比度 | 界面字体 | 代码字体 | 半透明侧栏 |
+| --- | --- | --- | --- | --- | --- | ---: | --- | --- | --- |
+| 设置 | 浅色 | Codex | `#0285FF` | `#FFFFFF` | `#0D0D0D` | 45 | 系统 | 默认等宽 | 开 |
+| 设置 | 深色 | Codex | `#339CFF` | `#181818` | `#FFFFFF` | 60 | 系统 | 默认等宽 | 开 |
+| 设置 | 浅色 | Catppuccin | `#8839EF` | `#EFF1F5` | `#4C4F69` | 45 | 系统 | 默认等宽 | 开 |
+| 设置 | 深色 | Dracula | `#FF79C6` | `#282A36` | `#F8F8F2` | 60 | Inter | 默认等宽 | 关 |
+| 更新说明 | 浅色 | Absolutely | `#CC7D5E` | `#F9F9F7` | `#2D2D2B` | 28 | Styrene A | 默认等宽 | 关 |
+| 更新说明 | 深色 | Everforest | `#A7C080` | `#2D353B` | `#D3C6AA` | 15 | Avenir | Menlo | 关 |
+| 更新说明 | 深色 | Matrix | `#1EFF5A` | `#0C170E` | `#B8FFCA` | 27 | ui-monospace | ui-monospace | 关 |
+
+字体由本机提供，缺少时浏览器使用后备字体。`ui-monospace` 使用系统等宽字体。半透明效果遵守系统的「降低透明度」设置。为了让选中项和本人消息在着色背景上仍可读，Alex 会调整这些位置的文字颜色，必要时减淡局部底色，并保留用户填写和导出的原色。
+
+**复制和导入**。在浅色或深色方案中点「复制主题」，在另一个浏览器的同模式「导入」中粘贴并点「应用主题」。剪贴板权限不可用时可以手动复制。Alex 使用自己的 `alex-theme` v1 JSON，外层含 `format`、`version`、`mode` 和 `skin`。其中 `skin` 含 `accent`、`background`、`foreground`、`contrast`、`uiFont`、`codeFont` 和 `translucent`。导入不改变字号、手形光标或另一模式的设置。上述公开说明没有给出 Codex 剪贴板数据格式，未验证跨应用导入。
+
 ## 二、5 分区信息架构（1:1 映射 `v0.1` 真实后端能力）
 
 左侧边栏（支持 `⌘B` 折叠为图标轨）固定为：**搜索（`⌘K`）→ 5 个主导航 → 语义实时快捷区（`等我处理` / `进行中` / `最近对话`）→ 底部账户与主题切换**。移动端（`≤ 767px`）收起侧栏，改为底部 5 Tab 栏。

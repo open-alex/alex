@@ -152,3 +152,163 @@ test("320px 导入自有主题，非法内容不改原值，浅深及字号互�
   await target.scrollIntoViewIfNeeded();
   await capture(page,"phone");
 });
+
+// Public examples are per-mode presets, not a theme file interchange format.
+const examples = {
+  light: {
+    codex: ["#0285FF", "#FFFFFF", "#0D0D0D", 45, "", "", true],
+    catppuccin: ["#8839EF", "#EFF1F5", "#4C4F69", 45, "", "", true],
+    absolutely: ["#CC7D5E", "#F9F9F7", "#2D2D2B", 28, "Styrene A", "", false],
+  },
+  dark: {
+    codex: ["#339CFF", "#181818", "#FFFFFF", 60, "", "", true],
+    dracula: ["#FF79C6", "#282A36", "#F8F8F2", 60, "Inter", "", false],
+    everforest: ["#A7C080", "#2D353B", "#D3C6AA", 15, "Avenir", "Menlo", false],
+    matrix: ["#1EFF5A", "#0C170E", "#B8FFCA", 27, "ui-monospace", "ui-monospace", false],
+  },
+};
+
+test("按公开示例选择明暗主题，逐项回读，在同一模式下复制粘贴", async ({ page }) => {
+  test.setTimeout(45_000);
+  await page.goto(settings);
+  for (const [mode, themes] of Object.entries(examples)) {
+    const box = editor(page, mode), list = preset(page, mode);
+    await page.emulateMedia({ colorScheme: mode });
+    await expect(list).toBeVisible();
+    const available = await list.locator("option").evaluateAll((all) => all.map((o) => o.value));
+    expect.soft(available).toEqual(expect.arrayContaining(["alex", ...Object.keys(themes)]));
+    for (const [id, [accent, background, foreground, contrast, uiFont, codeFont, translucent]] of Object.entries(themes)) {
+      await list.selectOption(id);
+      await colour(page, background);
+      const expected = { accent, background, foreground, contrast, uiFont, codeFont, translucent };
+      for (const [field, value] of [["强调色", accent], ["背景色", background], ["前景色", foreground], ["界面字体", uiFont], ["代码字体", codeFont]]) {
+        await expect(box.getByLabel(field, { exact: true })).toHaveValue(value);
+      }
+      await expect(control(box, "slider", "对比度")).toHaveValue(String(contrast));
+      expect.soft(await control(box, "switch", "半透明侧栏").isChecked(), mode + "/" + id).toBe(translucent);
+      await expect(page.locator("html")).toHaveAttribute("data-translucent", String(translucent));
+      if (id === "matrix") {
+        await expect(box.locator(".skin-sample")).toHaveCSS("font-family", /^ui-monospace[, ]/);
+        await expect(page.locator(".hm-nav a").first()).toHaveCSS("font-family", /^ui-monospace[, ]/);
+      }
+      await box.scrollIntoViewIfNeeded();
+      await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect.getTiming().iterations !== Infinity).map((a) => a.finished)));
+      await capture(page, "theme-" + mode + "-" + id);
+      if (!["absolutely", "matrix"].includes(id)) continue;
+      await control(box, "button", "复制主题").click();
+      await expect(control(box, "button", "已复制")).toBeVisible();
+      await list.selectOption("alex");
+      await control(box, "button", "导入").click();
+      const dialog = page.getByRole("dialog");
+      const input = dialog.getByRole("textbox");
+      await input.focus();
+      await page.keyboard.press("ControlOrMeta+v");
+      await expect(input).not.toHaveValue("");
+      expect(JSON.parse(await input.inputValue())).toEqual({ format: "alex-theme", version: 1, mode, skin: expected });
+      await control(dialog, "button", "应用主题").click();
+      await expect(dialog).toBeHidden();
+      await page.reload();
+      await colour(page, background);
+      await expect(list).toHaveValue(id);
+    }
+  }
+  await expect(preset(page, "light")).toHaveValue("absolutely");
+  await expect(preset(page, "dark")).toHaveValue("matrix");
+  // Previously saved v1 themes may have the old opaque sidebar value.
+  await page.emulateMedia({ colorScheme: "light" });
+  await preset(page, "light").selectOption("codex");
+  const side = control(editor(page, "light"), "switch", "半透明侧栏");
+  await side.click();
+  await page.reload();
+  await expect(side).not.toBeChecked();
+  await expect(page.locator("html")).toHaveAttribute("data-translucent", "false");
+  await expect(preset(page, "dark")).toHaveValue("matrix");
+});
+
+test("复制权限不可用时可手动复制，导入保存失败时弹窗解释且保留原值", async ({ page }) => {
+  await page.goto(settings);
+  const box = editor(page, "light");
+  await preset(page, "light").selectOption("catppuccin");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  });
+  await control(box, "button", "复制主题").click();
+  const dialog = page.getByRole("dialog"), text = dialog.getByRole("textbox");
+  await expect(text).toHaveAttribute("readonly", "");
+  const raw = await text.inputValue();
+  expect(JSON.parse(raw).skin.accent).toBe("#8839EF");
+  await text.focus();
+  expect(await text.evaluate((el) => el.selectionEnd - el.selectionStart)).toBe(raw.length);
+  await page.keyboard.press("Escape");
+  await preset(page, "light").selectOption("codex");
+  await page.evaluate(() => {
+    const persist = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "alex-skin-light") throw new DOMException("Testing a full storage area", "QuotaExceededError");
+      return persist.call(this, key, value);
+    };
+  });
+  await control(box, "button", "导入").click();
+  await text.fill(raw);
+  await control(dialog, "button", "应用主题").click();
+  await expect(dialog).toBeVisible();
+  await expect(text).toHaveValue(raw);
+  await capture(page, "storage-denied");
+  await expect(dialog.getByRole("alert")).toHaveText("浏览器未能保存外观设置。");
+  await page.reload();
+  await expect(preset(page, "light")).toHaveValue("codex");
+});
+
+// Measure the actual painted label and its background, including CSS color-mix.
+const contrastAt = (where) => where.evaluate((el) => {
+  const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  function lightness(css) {
+    ctx.fillStyle = css;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data).map((v) => v / 255)
+      .map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    return .2126 * r + .7152 * g + .0722 * b;
+  }
+  const css = getComputedStyle(el);
+  lightness(getComputedStyle(document.documentElement).getPropertyValue("--surface"));
+  const bg = lightness(css.backgroundColor), fg = lightness(css.color);
+  return { background: css.backgroundColor, color: css.color, contrast: (Math.max(bg, fg) + .05) / (Math.min(bg, fg) + .05) };
+});
+
+test("高对比度和临界前景色下，当前页名称和本人消息仍然可读", async ({ page }) => {
+  const readings = {};
+  const measure = async (label, element) => {
+    await expect(element).toBeVisible();
+    await element.evaluate((el) => Promise.allSettled(el.getAnimations().filter((a) => a.effect.getTiming().iterations !== Infinity).map((a) => a.finished)));
+    readings[label] = await contrastAt(element);
+    expect.soft(readings[label].contrast, label).toBeGreaterThanOrEqual(4.5);
+  };
+  await page.goto(settings);
+  await preset(page, "light").selectOption("catppuccin");
+  await colour(page, "#EFF1F5");
+  await measure("catppuccin", page.locator(".hm-nav a[aria-current=page]"));
+  await measure("catppuccin-settings", page.locator(".settings-layout nav a[aria-current=page]"));
+  for (const [mode, background, foreground, accent] of [
+    ["light", "#FFFFFF", "#767676", "#000000"], ["dark", "#000000", "#757575", "#FFFFFF"],
+    ["light", "#757575", "#000000", "#000000"], ["dark", "#767676", "#FFFFFF", "#FFFFFF"],
+  ]) {
+    await page.goto(settings);
+    await page.emulateMedia({ colorScheme: mode });
+    await control(editor(page, mode), "button", "导入").click();
+    const dialog = page.getByRole("dialog");
+    const skin = { accent, background, foreground, contrast: 100, uiFont: "", codeFont: "", translucent: false };
+    await dialog.getByRole("textbox").fill(JSON.stringify({ format: "alex-theme", version: 1, mode, skin }));
+    await control(dialog, "button", "应用主题").click();
+    await expect(dialog).toBeHidden();
+    await measure(mode + "-" + background.slice(1) + "-settings", page.locator(".settings-layout nav a[aria-current=page]"));
+    await page.goto("/c");
+    await page.locator("main textarea:visible").fill("对照资料确定日期");
+    await control(page, "button", "发送消息").click();
+    await expect(page.locator("[data-turn-answer]").last()).toContainText("ack: 对照资料确定日期");
+    const name = mode + "-" + background.slice(1);
+    await measure(name + "-message", page.locator("[data-user-message]").last());
+    await capture(page, name + "-contrast");
+  }
+  console.log("Measured theme contrast", JSON.stringify(readings));
+  await test.info().attach("measured-contrast.json", { contentType: "application/json", body: JSON.stringify(readings) });
+});

@@ -18,7 +18,7 @@
   --fill-strong: color-mix(in srgb, var(--ink) 9%, transparent);
   --working: var(--skin-action);
   --working-fg: var(--skin-action);
-  --working-soft: color-mix(in srgb, var(--skin-accent) 9%, transparent);
+  --working-soft: color-mix(in srgb, var(--skin-accent) var(--skin-highlight-weight), transparent);
   --attention: var(--skin-attention);
   --attention-fg: var(--skin-attention);
   --success: var(--skin-success);
@@ -60,8 +60,8 @@
   --link: var(--skin-action);
   --focus: var(--skin-action);
   --brand-accent: var(--skin-accent);
-  --selection: color-mix(in srgb, var(--skin-accent) 11%, var(--skin-bg));
-  --selection-text: var(--skin-fg);
+  --selection: var(--skin-selection);
+  --selection-text: var(--skin-selection-ink);
   --button: var(--primary);
   --button-text: var(--on-primary);
   --hairline: var(--skin-hair);
@@ -79,7 +79,7 @@
   --token-command: var(--working);
   --surface-user-message: var(--skin-panel);
   --companion-user-theme-bg: var(--selection);
-  --companion-user-theme-ink: var(--skin-fg);
+  --companion-user-theme-ink: var(--selection-text);
   --companion-user-theme-border: var(--skin-edge);
   --companion-user-theme-accent: var(--skin-action);
   --code-surface: var(--skin-soft);

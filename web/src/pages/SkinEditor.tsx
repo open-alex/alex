@@ -8,7 +8,10 @@ import { setPointer, setSkin, useDark, usePointer, useSkin } from "@/lib/appeara
 import { fontName, hex, palette, parseSkin, presetOf, presets, serializeSkin, type Mode, type Skin } from "@/lib/skin";
 import "./skin-editor.css";
 
-const names: Record<string, string> = { codex: "Codex", catppuccin: "Catppuccin", dracula: "Dracula", alex: "Alex" };
+const names: Record<string, string> = {
+  codex: "Codex", catppuccin: "Catppuccin", absolutely: "Absolutely",
+  dracula: "Dracula", everforest: "Everforest", matrix: "Matrix", alex: "Alex",
+};
 const colors = { accent: t`强调色`, background: t`背景色`, foreground: t`前景色` };
 const fonts = { uiFont: t`界面字体`, codeFont: t`代码字体` };
 const entries = <T extends Record<string, string>>(values: T) => Object.entries(values) as [keyof T, string][];
@@ -129,7 +132,7 @@ function Editor({ mode }: { mode: Mode }) {
           </datalist>
         </div>
       ))}
-      {problem && <p role="alert">{problem}</p>}
+      {problem && !dialog && <p role="alert">{problem}</p>}
       <Switch placement="end" label={t`半透明侧栏`} checked={skin.translucent} onChange={(e) => save({ translucent: e.target.checked })} />
       <label className="skin-contrast">
         <span>{t`对比度`}</span><span>{skin.contrast}</span>
@@ -137,7 +140,7 @@ function Editor({ mode }: { mode: Mode }) {
           onChange={(e) => save({ contrast: e.target.valueAsNumber })} />
       </label>
       <footer>
-        <button type="button" onClick={() => { setDialog("import"); setInvalid(false); setRaw(""); }}><Import size={14} />{t`导入`}</button>
+        <button type="button" onClick={() => { setDialog("import"); setProblem(""); setInvalid(false); setRaw(""); }}><Import size={14} />{t`导入`}</button>
         <button type="button" onClick={copy}>{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? t`已复制` : t`复制主题`}</button>
       </footer>
       <Dialog open={!!dialog} onOpenChange={(open) => { if (!open) setDialog(undefined); }}
@@ -146,8 +149,10 @@ function Editor({ mode }: { mode: Mode }) {
         footer={dialog === "import" && <Button size="sm" onClick={apply}>{t`应用主题`}</Button>}>
         <textarea className="skin-json" aria-label={t`主题 JSON`} readOnly={dialog === "copy"}
           onFocus={(e) => { if (dialog === "copy") e.target.select(); }} value={raw}
-          onChange={(e) => { setRaw(e.target.value); setInvalid(false); }} />
-        {dialog === "import" && invalid && <p className="skin-error" role="alert">{t`主题无效。请检查模式、颜色和字体。原主题没有改动。`}</p>}
+          onChange={(e) => { setRaw(e.target.value); setProblem(""); setInvalid(false); }} />
+        {dialog === "import" && (invalid || problem) && (
+          <p className="skin-error" role="alert">{invalid ? t`主题无效。请检查模式、颜色和字体。原主题没有改动。` : problem}</p>
+        )}
       </Dialog>
     </section>
   );

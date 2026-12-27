@@ -1,5 +1,5 @@
-// The four public examples specify these three colors and contrast. Alex derives
-// its own secondary colors and keeps its own portable, versioned file format.
+// Public Appearance examples are documented in docs/design/ui-ade.md.
+// Alex derives secondary colors and keeps its own versioned clipboard format.
 export type Mode = "light" | "dark";
 export type Skin = {
   accent: string;
@@ -11,18 +11,22 @@ export type Skin = {
   translucent: boolean;
 };
 
-const sample = (accent: string, background: string, foreground: string, contrast: number, uiFont = ""): Skin =>
-  ({ accent, background, foreground, contrast, uiFont, codeFont: "", translucent: false });
+const sample = (accent: string, background: string, foreground: string, contrast: number,
+  options: Partial<Pick<Skin, "uiFont" | "codeFont" | "translucent">> = {}): Skin =>
+  ({ accent, background, foreground, contrast, uiFont: "", codeFont: "", translucent: false, ...options });
 
 export const presets: Record<Mode, Record<string, Skin>> = {
   light: {
-    codex: sample("#0285FF", "#FFFFFF", "#0D0D0D", 45),
-    catppuccin: sample("#8839EF", "#EFF1F5", "#4C4F69", 45),
+    codex: sample("#0285FF", "#FFFFFF", "#0D0D0D", 45, { translucent: true }),
+    catppuccin: sample("#8839EF", "#EFF1F5", "#4C4F69", 45, { translucent: true }),
+    absolutely: sample("#CC7D5E", "#F9F9F7", "#2D2D2B", 28, { uiFont: "Styrene A" }),
     alex: sample("#2E5F94", "#FFFFFF", "#18191D", 45),
   },
   dark: {
-    codex: sample("#339CFF", "#181818", "#FFFFFF", 60),
-    dracula: sample("#FF79C6", "#282A36", "#F8F8F2", 60, "Inter"),
+    codex: sample("#339CFF", "#181818", "#FFFFFF", 60, { translucent: true }),
+    dracula: sample("#FF79C6", "#282A36", "#F8F8F2", 60, { uiFont: "Inter" }),
+    everforest: sample("#A7C080", "#2D353B", "#D3C6AA", 15, { uiFont: "Avenir", codeFont: "Menlo" }),
+    matrix: sample("#1EFF5A", "#0C170E", "#B8FFCA", 27, { uiFont: "ui-monospace", codeFont: "ui-monospace" }),
     alex: sample("#82B7F2", "#18191E", "#EDEFF4", 60),
   },
 };
@@ -82,10 +86,16 @@ export function palette(mode: Mode, skin: Skin) {
   };
   const c = contrast / 100;
   const panel = quiet(.035 + .045 * c);
-  const label = (color: string) => {
+  // On a mid-tone background even pure black or white may stop working
+  // after the tint is applied. In that case keep less of the tint.
+  let tint = 11;
+  while (tint && ratio(high, mix(bg, accent, tint / 100)) < 4.5) tint--;
+  const selection = mix(bg, accent, tint / 100);
+  const label = (color: string, selected = false) => {
     for (let n = 0; n < 30; n++) {
       const adjusted = n === 0 ? color : mix(color, high, n / 30);
-      if (ratio(adjusted, panel) >= 4.5 && ratio(adjusted, bg) >= 4.5) return adjusted;
+      if (ratio(adjusted, panel) >= 4.5 && ratio(adjusted, bg) >= 4.5 &&
+          (!selected || ratio(adjusted, selection) >= 4.5)) return adjusted;
     }
     return high;
   };
@@ -94,7 +104,9 @@ export function palette(mode: Mode, skin: Skin) {
     "--skin-button": button,
     "--skin-bg": bg, "--skin-fg": ink, "--skin-accent": accent,
     "--skin-button-ink": ratio(button, "#FFFFFF") > ratio(button, "#000000") ? "#FFFFFF" : "#000000",
-    "--skin-action": label(accent),
+    "--skin-action": label(accent, true),
+    "--skin-selection": selection, "--skin-selection-ink": label(ink, true),
+    "--skin-highlight-weight": Math.min(9, tint) + "%",
     "--skin-soft": quiet(.015 + .028 * c), "--skin-panel": panel,
     "--skin-rail": quiet(.02 + .045 * c),
     "--skin-muted": label(mix(ink, bg, .43 - .19 * c)),
@@ -107,7 +119,8 @@ export function palette(mode: Mode, skin: Skin) {
     "--skin-danger": label(dark ? "#F0898D" : "#B63B40"),
     "--skin-str": label(dark ? "#63D5BB" : "#127866"),
     "--skin-keyword": label(dark ? "#CEAAFA" : "#8437CA"),
-    "--skin-ui": [skin.uiFont && JSON.stringify(skin.uiFont), '-apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'].filter(Boolean).join(", "),
-    "--skin-code": [skin.codeFont && JSON.stringify(skin.codeFont), 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace'].filter(Boolean).join(", "),
+    // A quoted generic family would look for a font literally named ui-monospace.
+    "--skin-ui": [skin.uiFont === "ui-monospace" ? skin.uiFont : skin.uiFont && JSON.stringify(skin.uiFont), '-apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'].filter(Boolean).join(", "),
+    "--skin-code": [skin.codeFont && skin.codeFont !== "ui-monospace" && JSON.stringify(skin.codeFont), 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace'].filter(Boolean).join(", "),
   };
 }
