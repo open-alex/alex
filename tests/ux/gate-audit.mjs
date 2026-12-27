@@ -1,11 +1,13 @@
 // Exercise the real reporter without starting a browser. The negative fixtures
 // deliberately fail, so capture their output and check the receipt and verdict.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import RequiredFlows from "./required.js";
+import prepare, { seedGo } from "./go-seed.js";
+import { gitToolPath } from "./git-tool.js";
 
 const file = "probe.spec.js";
 const record = (id, ...statuses) => ({
@@ -40,4 +42,58 @@ test("selected UI gate requires exactly one pass and a complete runner", () => {
     console.error = log;
     rmSync(results, { recursive: true, force: true });
   }
+});
+
+test("private caches are independent, and an explicitly chosen Git keeps precedence", async () => {
+  const root = mkdtempSync(join(tmpdir(), "alex-ux-seed-"));
+  const original = process.env;
+  const path = root + delimiter + original.PATH;
+  process.env = { ...original, PATH: path, ALEX_UX_STRICT: "selected", ALEX_UX_FILES: "copy.spec.js" };
+  try {
+    // A real invocation would make this a test of the host's installations.
+    writeFileSync(join(root, "git"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+    writeFileSync(join(root, "go"), `#!/bin/sh
+[ "$*" = "test -c -o fixture.test ." ] && [ "$GOPROXY" = off ] || exit 1
+printf warm > "$GOCACHE/marker"
+`, { mode: 0o700 });
+    assert.equal(gitToolPath(), path);
+    assert.equal(await prepare(), undefined);
+    assert.equal(process.env.ALEX_UX_GO_SEED, undefined);
+    process.env.ALEX_UX_FILES = "hosted.spec.js";
+    assert.equal(await prepare(), undefined);
+    process.env.ALEX_UX_FILES = "uncommitted.spec.js";
+    const done = await prepare();
+    const from = process.env.ALEX_UX_GO_SEED;
+    try {
+      await seedGo(join(root, "one"));
+      await seedGo(join(root, "two"));
+      writeFileSync(join(root, "one/go-build/marker"), "first");
+      assert.equal(readFileSync(join(root, "two/go-build/marker"), "utf8"), "warm");
+      assert.equal(readFileSync(join(from, "marker"), "utf8"), "warm");
+    } finally { await done(); }
+    assert.equal(existsSync(from), false);
+    assert.equal(process.env.PATH, path);
+    process.env.ALEX_UX_FILES = "delivery.spec.js";
+    assert.equal(await prepare(), undefined);
+    assert.equal(process.env.ALEX_UX_GO_SEED, undefined);
+  } finally {
+    process.env = original;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("only the selected Apple Git with its own helpers avoids the launcher", () => {
+  const path = "/custom:/usr/bin:/bin";
+  const read = (cmd, arg) => {
+    if (cmd === "/usr/bin/which") return "/usr/bin/git";
+    if (cmd === "/usr/bin/xcrun") return "/tools/bin/git";
+    return arg === "--exec-path" ? "/tools/libexec/git-core" : "version";
+  };
+  assert.equal(gitToolPath(path, "darwin", read), "/custom:/tools/bin:/usr/bin:/bin");
+  assert.equal(gitToolPath(path, "linux", read), path);
+  for (const part of ["version", "--exec-path"]) {
+    assert.equal(gitToolPath(path, "darwin", (cmd, arg) =>
+      cmd === "/tools/bin/git" && arg === part ? "other" : read(cmd, arg)), path);
+  }
+  assert.equal(gitToolPath(path, "darwin", () => { throw new Error("no tools"); }), path);
 });

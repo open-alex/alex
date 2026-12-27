@@ -45,6 +45,10 @@ def plan(paths):
             if source.is_file():
                 files.add(source.name.removesuffix(".spec.js"))
             continue
+        if path == "tests/ux/git-tool.js":
+            files.add("copy")
+        if path == "tests/ux/go-seed.js":
+            files.update({"hosted", "uncommitted"})
         if path.endswith(".go"):
             pkg = "./" + str(source.parent.relative_to(ROOT))
             tests = source if path.endswith("_test.go") else source.with_name(source.stem + "_test.go")

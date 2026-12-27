@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { asks } from "./tools.js";
+import { gitToolPath } from "./git-tool.js";
 import { folders, mode, openBar, worksIn } from "./home.js";
 
 // Edits files where it was started, the way Claude does, and writes down what it was told.
@@ -58,7 +59,9 @@ async function repository(path) {
   return { path, git, write, read, copies };
 }
 
+let tools;
 const test = base.extend({
+  toolPath: async ({}, use) => use(tools ??= gitToolPath()),
   repo: async ({ hubHome }, use) => use(await repository(join(hubHome, "work", "todo-cli"))),
   told: async ({ hubHome }, use) =>
     use(async () => {
