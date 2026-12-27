@@ -1015,6 +1015,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		NodeID:       node.ID,
 		Dispatch:     dispatch,
 	}
+	if len(req.together) > 0 {
+		turn.waitedAt, turn.firstWord, turn.placed = req.together[0].At, req.together[0].Message, req.placed
+	}
 	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, picked, external); err != nil {
 		if h.releaseWorkdir(sess.ID); req.firing == nil || req.firing.Saved { // or whoever began it takes out what is there
 			closeUnsent(ctx, h, turn, err)
@@ -1053,6 +1056,13 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	if acquired, qPos := h.slots.TryAcquire(turn); !acquired {
 		res.Queued, res.QueuePos = true, qPos
+		return res, nil
+	}
+
+	// A slot can open while a queued request is being rebuilt. That skips
+	// dispatchPromoted, so perform its permission check here as well.
+	if !turn.waitedAt.IsZero() && recheckTier(ctx, h, turn) {
+		res.Queued = true
 		return res, nil
 	}
 

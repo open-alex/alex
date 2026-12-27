@@ -932,7 +932,9 @@ func TestWhatHasNotBegunGoesByWhatIsAllowedByThen(t *testing.T) {
 	// Another conversation has the only slot.
 	full := func(w *tierDesk) protocol.DispatchCommandParams {
 		other, _ := w.conversation(domain.PermAuto)
-		w.h.slots.SetCaps(map[domain.NodeID]int{w.mac.id: 1})
+		if err := setDeviceTurns(w.Context(), w.h, w.mac.id, 1); err != nil {
+			w.Fatal(err)
+		}
 		return w.runs(other)
 	}
 	begins := func(w *tierDesk, title string) {

@@ -380,7 +380,9 @@ func TestTierIsTheSameAfterARestart(t *testing.T) {
 							inSettings(t, w.h, string(had))
 							id, title := w.conversation(had)
 							other, _ := w.conversation(domain.PermAuto)
-							w.h.slots.SetCaps(map[domain.NodeID]int{w.mac.id: 1})
+							if err := setDeviceTurns(t.Context(), w.h, w.mac.id, 1); err != nil {
+								t.Fatal(err)
+							}
 							busy := w.runs(other)
 							var tid domain.ThreadID
 							switch where {
@@ -410,6 +412,9 @@ func TestTierIsTheSameAfterARestart(t *testing.T) {
 							less("before")
 							if reboot {
 								w.h = rebootHub(t, w.h, w.mac, busy.SessionID)
+							}
+							if slots := w.h.slots.Status(w.mac.id); slots.SlotCap != 1 || slots.Active != 1 {
+								t.Fatalf("the other turn must still occupy the only slot: %+v", slots)
 							}
 							less("after")
 							w.mac.done(busy)
@@ -457,6 +462,71 @@ func TestToolsOfOthersAfterARestart(t *testing.T) {
 			h = rebootHub(t, h, mac, cmd.SessionID)
 			if _, refused := calls(t, h, cmd, "alex_extension_list", map[string]any{}); refused == "" {
 				t.Error("it may use what he connected")
+			}
+		})
+	}
+}
+
+// On reconnect the Hub rebuilds a queued request, including a fresh check of
+// its working directory. The owner can narrow the tier while the device is
+// answering. Cover both orders of the answer and the slot becoming free.
+func TestNarrowWhileRestoringAQueuedTurn(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		placed, slotFirst bool
+	}{
+		{"new/probe first", false, false}, {"new/slot first", false, true},
+		{"placed/probe first", true, false}, {"placed/slot first", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newTierDesk(t)
+			ctx := t.Context()
+			inSettings(t, w.h, "auto")
+			var topic domain.ThreadID
+			var title string
+			if tc.placed {
+				topic, title = w.conversation(domain.PermBypass)
+			}
+			other, _ := w.conversation(domain.PermAuto)
+			if err := setDeviceTurns(ctx, w.h, w.mac.id, 1); err != nil {
+				t.Fatal(err)
+			}
+			busy := w.runs(other)
+			const text = "核对两份测试清单"
+			body := map[string]string{"prompt": text, "tier": "workhorse", "permission_mode": "bypass", "cwd": "/work/checklists"}
+			if tc.placed {
+				w.d.says(decide.Say, title, 0.95)
+				body["permission_mode"] = "auto"
+				delete(body, "cwd")
+			} else {
+				w.d.says(decide.New, "", 0.95)
+			}
+			said := speak(t, w.h, "/api/v1/intake/send", body, viaDomain)
+			if !said.Queued || tc.placed && said.ThreadID != topic {
+				t.Fatalf("not queued: %+v", said)
+			}
+			w.mac.looksUp = make(chan struct{})
+			before := w.mac.count(protocol.MethodNodeWorkdirInfo)
+			w.h = rebootHub(t, w.h, w.mac, busy.SessionID)
+			var asked protocol.WorkdirInfo
+			w.mac.wait(protocol.MethodNodeWorkdirInfo, before+1, &asked)
+			inSettings(t, w.h, "default")
+			if tc.slotFirst {
+				w.mac.done(busy)
+				settled(t, w.h, busy.ThreadID)
+			}
+			close(w.mac.looksUp)
+			if !tc.slotFirst {
+				waitForCondition(t, 4*time.Second, func() bool { return w.h.slots.Status(w.mac.id).Queued == 1 }, "the restored turn to be queued")
+				w.mac.done(busy)
+			}
+			got := w.next()
+			wantTurn(t, got, text, domain.PermDefault)
+			wantTier(t, w.h, said.ThreadID, "bypass")
+			w.mac.done(got)
+			w.mac.noMore(w.seen)
+			if said := openThread(t, w.h, said.ThreadID).said(); strings.Count(said, "user: "+text) != 1 {
+				t.Fatalf("expected one copy of the queued words: %s", said)
 			}
 		})
 	}

@@ -223,6 +223,16 @@ func lessNow(ctx context.Context, h *Hub, next QueuedTurn) (d store.Delivery, ti
 		return d, ""
 	}
 	d = turns[i]
+	// A restored turn puts its words at the end of the conversation again.
+	// Their displayed times are new. Permission still goes by the original
+	// request, even if the owner narrowed it while the device checked a path.
+	if !next.waitedAt.IsZero() {
+		req := SendRequest{ThreadID: next.ThreadID, PermissionMode: sess.PermissionMode, message: next.firstWord, placed: next.placed, firing: d.Item.Firing}
+		if tier = turnTier(ctx, h, req, next.waitedAt); narrower(tier, sess.PermissionMode) {
+			return d, tier
+		}
+		return d, ""
+	}
 	msgs, err := h.store.ListMessages(ctx, next.ThreadID, 40)
 	k := slices.IndexFunc(msgs, func(m domain.Message) bool { return m.ID == d.Item.InputID })
 	if err != nil || k < 0 {
@@ -240,6 +250,14 @@ func lessNow(ctx context.Context, h *Hub, next QueuedTurn) (d store.Delivery, ti
 		return d, tier
 	}
 	return d, ""
+}
+
+func recheckTier(ctx context.Context, h *Hub, next QueuedTurn) bool {
+	if d, tier := lessNow(ctx, h, next); tier != "" {
+		go startLess(ctx, h, next, d, tier)
+		return true
+	}
+	return false
 }
 
 // startLess has such a turn begin anew, so that everything about it goes by the

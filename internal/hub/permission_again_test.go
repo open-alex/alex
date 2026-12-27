@@ -615,7 +615,9 @@ func TestWhatWaitedForRoomDuringARestartDoesNotBeginWithMore(t *testing.T) {
 	inSettings(t, w.h, "bypass")
 	id, title := w.conversation(domain.PermBypass)
 	other, _ := w.conversation(domain.PermAuto)
-	w.h.slots.SetCaps(map[domain.NodeID]int{w.mac.id: 1})
+	if err := setDeviceTurns(w.Context(), w.h, w.mac.id, 1); err != nil {
+		w.Fatal(err)
+	}
 	busy := w.runs(other)
 	w.d.says(decide.Say, title, 0.9)
 	if res := w.home(lostWords, noChoice); !res.Queued || res.ThreadID != id {

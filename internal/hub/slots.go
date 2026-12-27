@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -20,6 +21,11 @@ type QueuedTurn struct {
 	NodeID       domain.NodeID
 	Dispatch     protocol.DispatchCommandParams
 	Approval     *domain.Approval // set when a turn waits for a slot to go on after an answer
+
+	// Original first sentence of words rebuilt from a wait. See lessNow.
+	waitedAt  time.Time
+	firstWord domain.MessageID
+	placed    bool
 }
 
 type SlotStatus struct {

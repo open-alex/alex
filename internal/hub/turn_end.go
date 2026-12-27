@@ -419,11 +419,9 @@ func (h *Hub) dispatchPromoted(ctx context.Context, next QueuedTurn) {
 		resumeTurn(ctx, h, next)
 		return
 	}
-	if d, tier := lessNow(ctx, h, next); tier != "" {
-		go startLess(ctx, h, next, d, tier)
-		return
+	if !recheckTier(ctx, h, next) {
+		h.sendPromoted(ctx, next)
 	}
-	h.sendPromoted(ctx, next)
 }
 
 func (h *Hub) sendPromoted(ctx context.Context, next QueuedTurn) {
