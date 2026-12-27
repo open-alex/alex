@@ -639,7 +639,7 @@ func tellWhere(p protocol.DispatchCommandParams, dir, owners, since string) stri
 	case (p.CWD == "" || p.CWD == ".") && p.ResumeRef == "" && p.PermissionMode != domain.PermPlan:
 		said = append(said, fmt.Sprintf("[工作目录] 用户没有选目录，你从 %s 开始。这里没有副本。改了哪个目录里的文件，就在答案里写出那个目录的完整路径。", dir))
 	case p.ResumeRef == "" && p.PermissionMode != domain.PermPlan:
-		said = append(said, fmt.Sprintf("[工作目录] 你直接在用户的目录 %s 里做，没有副本。改动会直接写进他的目录。他要先在副本里改，动手前先用 alex_owner_request 的 work_in_copy，按回执做。", dir))
+		said = append(said, "[工作目录] 直写原目录，没有副本。若要副本，写入前先调 alex_owner_request(work_in_copy)。")
 	}
 	return strings.Join(said, "\n")
 }

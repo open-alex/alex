@@ -31,7 +31,10 @@ func TestWorkInCopyOnHisWord(t *testing.T) {
 			if !strings.Contains(out["note"].(string), "结束") || !strings.Contains(out["note"].(string), "副本") {
 				t.Fatalf("what to do now: %+v", out)
 			}
-			if before.CWD != r.repo || !strings.Contains(before.LedgerBlock, "没有副本") && when != "中途" {
+			if when != "中途" {
+				has(t, before.LedgerBlock, "没有副本", "work_in_copy")
+			}
+			if before.CWD != r.repo {
 				t.Fatalf("not told where it is: %s %s", before.CWD, before.LedgerBlock)
 			}
 			r.hand.events <- protocol.AdapterEvent{SessionID: res.SessionID, Kind: "completed"}
