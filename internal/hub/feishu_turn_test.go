@@ -508,6 +508,13 @@ func TestFeishuCardOutlivesTheHub(t *testing.T) {
 				waitForCondition(t, 3*time.Second, func() bool { return keepsMark(t, h, "om_a") && (!shows || keepsCard(t, h, "om_a")) }, "the work to show")
 				h = tc.then(t, h, mac, cmd)
 				waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 && mock.mark("om_a") == tc.mark }, "the message to be settled, it has "+mock.mark("om_a"))
+				if tc.mark == "ERROR" && tc.want == "执行结果未确认" {
+					for _, fact := range []string{"设备重新连上时，这一轮已经中断", "不会自动重做"} {
+						if !strings.Contains(mock.under("om_a"), fact) {
+							t.Errorf("missing %s in %s", fact, mock.under("om_a"))
+						}
+					}
+				}
 				if n := timesTold(mock, tc.want); n != 1 {
 					t.Errorf("told %d times", n)
 				}

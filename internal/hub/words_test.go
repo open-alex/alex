@@ -91,7 +91,7 @@ func placedInTime(t *testing.T, h *Hub) {
 // once, and the next turn begins with words of its own.
 func TestHalfAnAnswerStays(t *testing.T) {
 	const half, more = "苏州城建于公元前 514 年，", "伍子胥"
-	const unknown = "告知：设备重新连上时，这一轮已经中断，不在它上面跑了。"
+	const unknown = "告知：设备重新连上时，这一轮已经中断。执行结果未确认，不会自动重做。先核对进度，再决定是否继续。"
 	for _, c := range []struct {
 		name, harness string
 		end           func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) *Hub

@@ -132,12 +132,10 @@ func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, 
 }
 
 func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, reason string) bool {
-	content := say.T("设备重新连上时，这一轮已经中断，不在它上面跑了。")
-	result := say.T(feishuResultUnknown)
+	content := say.T("设备重新连上时，这一轮已经中断。执行结果未确认，不会自动重做。先核对进度，再决定是否继续。")
 	switch reason {
 	case orphanChanged:
 		content = say.T("设备重新连上时，这一轮已经中断。你的全局指令、角色、技能或外部服务和它开始时对不上了，所以没有自动接着做。先核对做到了哪一步，要接着做就说「继续」，会按现在的来。")
-		result = content
 	case orphanUnsaved:
 		content = say.T("这一轮在设备上已经结束，但它的收尾没能存下来，所以结果标成未确认。核对后可以接着说。")
 	case orphanGaveWay:
@@ -178,7 +176,7 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 			Direction:  "internal",
 			Content:    content,
 		})
-		closeFeishuTurn(ctx, h, th.ID, sess.ID, "", result)
+		closeFeishuTurn(ctx, h, th.ID, sess.ID, "", content)
 		noteLost(ctx, h, th, sess)
 	}
 	voidApprovals(ctx, h, sess.ID, domain.SessionOutcomeUnknown, void)
