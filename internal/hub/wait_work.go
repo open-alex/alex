@@ -33,12 +33,13 @@ type workState struct {
 	mission domain.MissionID // its open goal
 	closed  bool             // he has confirmed the goal of this conversation, which may have gone on since
 
-	done   bool
-	his    bool   // he has confirmed it
-	goesOn bool   // it is at work, or he has been asked there what comes next
-	broke  bool   // it will not be done unless he has it go on
-	gone   bool   // it will not be done at all
-	note   string // what he reads of it, if it is not simply at work or done
+	done    bool
+	his     bool   // he has confirmed it
+	goesOn  bool   // it is at work, or he has been asked there what comes next
+	broke   bool   // it will not be done unless he has it go on
+	gone    bool   // it will not be done at all
+	dropped bool   // he does not want it any more, and what comes after it does not wait for it
+	note    string // what he reads of it, if it is not simply at work or done
 }
 
 func (h *Hub) checkWork(ctx context.Context, q waitRequest) conditionStatus {
@@ -81,6 +82,9 @@ func workOf(ctx context.Context, h *Hub, q waitRequest) (w workState, err error)
 				return w, err
 			}
 			w.closed = m.Status == domain.MissionCompleted && len(revs) > 0 && revs[len(revs)-1].AuthorID != alexAuthor
+			if w.dropped, err = droppedByHim(ctx, h, m); err != nil {
+				return w, err
+			}
 		}
 	} else {
 		m, revs, err := h.store.GetMission(ctx, q.Mission)
@@ -88,7 +92,10 @@ func workOf(ctx context.Context, h *Hub, q waitRequest) (w workState, err error)
 			return w, err
 		}
 		goal, w.title, w.path = m, m.Title, "/missions/"+string(m.ID)
-		w.gone, w.done = m.Status == domain.MissionArchived, m.Status == domain.MissionCompleted
+		if w.dropped, err = droppedByHim(ctx, h, m); err != nil {
+			return w, err
+		}
+		w.gone, w.done = m.Status == domain.MissionArchived && !w.dropped, m.Status == domain.MissionCompleted || w.dropped
 		w.his = w.done && len(revs) > 0 && revs[len(revs)-1].AuthorID != alexAuthor
 	}
 	w.title = cmp.Or(plainLabel(w.title, 60), say.T("没有名字的那条"))
@@ -112,6 +119,15 @@ func workOf(ctx context.Context, h *Hub, q waitRequest) (w workState, err error)
 		w.mission = ""
 	}
 	return w, err
+}
+
+// droppedByHim tells whether that is why it was put away.
+func droppedByHim(ctx context.Context, h *Hub, m domain.Mission) (bool, error) {
+	if m.Status != domain.MissionArchived {
+		return false, nil
+	}
+	c, err := h.store.Control(ctx, m.ID)
+	return c.Dropped, err
 }
 
 func endsByItself(ctx context.Context, h *Hub, mid domain.MissionID) bool {
@@ -346,6 +362,8 @@ func behindIt(note string) string { return say.T("%s。这一件在等它，还�
 // startNotice stands in the conversation where the next one begins.
 func startNotice(w workState) string {
 	switch {
+	case w.dropped:
+		return say.T("《%s》你说不做了，现在开始这一件。", w.title)
 	case w.his:
 		return say.T("你确认《%s》做完了，现在开始这一件。", w.title)
 	case w.mission != "":
@@ -368,6 +386,8 @@ func checkFirst(w workState) string {
 		text += "（" + strings.Join(at, "，") + "）"
 	}
 	switch {
+	case w.dropped:
+		return text + "。本人说那件不做了，不会有它的结果。这一件要是少了它就做不成，停下来告诉本人差什么；用不上它的结果就直接做。"
 	case w.his:
 		return text + "，本人已经确认它做完了。先用 alex_thread_list 看它的结果，从那里接着做。"
 	case w.mission != "":
@@ -463,6 +483,9 @@ func isHisToConfirm(ctx context.Context, h *Hub, mid domain.MissionID) error {
 }
 
 func doneAlready(w workState) string {
+	if w.dropped {
+		return say.T("%s那条你说不做了，不用等，现在就开始。", w.link())
+	}
 	if w.mission != "" {
 		return say.T("%s那条已经做完了，你还没确认。不用等，现在就开始。", w.link())
 	}
@@ -512,5 +535,9 @@ func answeredInTurn(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 		return false, false
 	}
 	c.Phase, c.Detail, c.Asked, c.AskAt = "over", say.T("已回复，结果在原对话里。"), false, time.Time{}
-	return tellResult(ctx, h, mid, store.ControlChange{State: c, Close: domain.MissionCompleted, Now: h.now()}) == nil, true
+	ends := domain.MissionCompleted
+	if c.Dropped {
+		ends, c.Detail = domain.MissionArchived, say.T("你说不做了。")
+	}
+	return tellResult(ctx, h, mid, store.ControlChange{State: c, Close: ends, Now: h.now()}) == nil, true
 }

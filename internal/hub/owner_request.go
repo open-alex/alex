@@ -919,6 +919,9 @@ func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) 
 	if done, meant, err := cancelsHandover(ctx, c); meant || err != nil {
 		return done, err
 	}
+	if done, meant, err := c.drops(ctx); meant || err != nil {
+		return done, err
+	}
 	control, tr, q, err := c.lastCondition(ctx)
 	if err != nil || control.WaitID == "" {
 		if done, meant, e := c.leavesCopy(ctx); meant || e != nil {
@@ -938,6 +941,32 @@ func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) 
 		receipt = say.T("已取消 %s 的提醒。", clock(c.h.now(), q.At))
 	}
 	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: receipt}, nil
+}
+
+// drops is that he does not want any more what waited its turn and then broke off. What
+// comes after it does not wait for it then. Files that it has changed are his to decide on.
+func (c *ownerCall) drops(ctx context.Context) (done store.OwnerRequest, meant bool, err error) {
+	left := halfInLine(ctx, c.h, c.th.ID)
+	if len(left.Half) == 0 {
+		return done, false, nil
+	}
+	control, err := c.h.store.Control(ctx, c.th.MissionID)
+	if err != nil || control.WaitID != "" {
+		return done, false, err
+	}
+	if u := control.Uncommitted; u.Open() {
+		return done, true, say.Errorf("它改了一半的文件还没有提交：%s。本人不要的话，先把它改的这些改回去；要留着，请他回「检查并提交」", u.What())
+	}
+	control.HalfDone, control.Dropped = store.HalfDone{}, true
+	if _, err = c.h.store.ChangeControl(ctx, c.th.MissionID, store.ControlChange{State: control, Now: c.h.now()}); err != nil {
+		return done, true, err
+	}
+	staysInCopy(ctx, c.h, c.th.ID)
+	what := c.th.Title
+	if words := slices.DeleteFunc(whatHeAsked(ctx, c.h, left.Half), ordersOn); len(words) > 0 {
+		what = words[0]
+	}
+	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: say.T("「%s」不做了。", plainLabel(what, 48))}, true, nil
 }
 
 func (c *ownerCall) takeOver(ctx context.Context) (store.OwnerRequest, error) {

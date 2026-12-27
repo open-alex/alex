@@ -355,6 +355,59 @@ func TestAskingAboutTheHalfInLineDoesNotHoldUpItsDevice(t *testing.T) {
 	}
 }
 
+// He does not want it any more after it broke off, so the third has nothing to wait for. It
+// is not told that the second was done, and neither does he read that.
+func TestHeDropsWhatBrokeOffInLine(t *testing.T) {
+	for how, breaks := range map[string]func(s *site, turn *aTurn){
+		"额度用完": breaksOff["额度用完"], "出错": breaksOff["出错"], "设备断开": func(s *site, turn *aTurn) { s.loses(turn) },
+	} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			s, second, third, mid, turn := threeInLine(t)
+			breaks(s, turn)
+			turn = s.turn(second, "算了，验证码不做了")
+			if !strings.Contains(turn.cmd.LedgerBlock, "前面「给登录页加验证码」没做完") || !strings.Contains(turn.cmd.LedgerBlock, "cancel_wait") {
+				t.Errorf("the model does not hear what he drops: %q", turn.cmd.LedgerBlock)
+			}
+			if got := asks(t, s.h, turn.cmd, map[string]any{"action": "cancel_wait"})["receipt"]; got != "「给登录页加验证码」不做了。" {
+				t.Errorf("he reads %q", got)
+			}
+			s.ends(turn, "done")
+			if got := missionStatus(t, s.h, mid); got != domain.MissionArchived {
+				t.Fatalf("%s %+v", got, s.control(mid))
+			}
+			next := s.running()
+			if next == nil || next.cmd.ThreadID != third || !strings.Contains(next.cmd.UserPrompt, "本人说那件不做了") {
+				t.Fatalf("the third has not begun: %+v", next)
+			}
+			notes := messagesIn(t, s.h, third)
+			if !slices.ContainsFunc(notes, func(m domain.Message) bool {
+				return m.Content == "《按钮改完，给登录页加验证码》你说不做了，现在开始这一件。"
+			}) {
+				t.Errorf("he reads %+v", notes)
+			}
+		})
+	}
+}
+
+// What it has changed is still there, so that has to be settled first.
+func TestHeDropsAHalfInLine(t *testing.T) {
+	s, second, third, mid, turn := threeInLine(t)
+	s.edit("title.go", "半截")
+	s.ends(turn, "failed")
+	half := turn
+	turn = s.turn(second, "算了，验证码不做了")
+	if _, no := calls(t, s.h, turn.cmd, ownerRequestTool, map[string]any{"action": "cancel_wait"}); !strings.Contains(no, "title.go") || !strings.Contains(no, "改回去") {
+		t.Fatalf("the model hears %q", no)
+	}
+	s.ends(turn, "done")
+	s.undo(half)
+	s.settle()
+	if next := s.running(); missionStatus(t, s.h, mid) == domain.MissionActive || next == nil || next.cmd.ThreadID != third {
+		t.Fatalf("%+v, and the third: %+v", s.control(mid), next)
+	}
+}
+
 // He takes what there is of it as it is, and so it is done.
 func TestHeTakesTheHalfInLineAsItIs(t *testing.T) {
 	for how, breaks := range map[string]func(s *site, turn *aTurn){"出错": breaksOff["出错"], "设备断开": func(s *site, turn *aTurn) { s.loses(turn) }} {

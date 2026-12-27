@@ -68,11 +68,14 @@ func alsoIn(tid, own domain.ThreadID) string {
 // to do if this is it. It cannot decide so itself.
 func goalState(ctx context.Context, h *Hub, mid domain.MissionID) string {
 	m, revs, err := h.store.GetMission(ctx, mid)
-	if err != nil || m.Status != domain.MissionActive || len(revs) == 0 || revs[len(revs)-1].AuthorID == alexAuthor {
+	if err != nil || m.Status != domain.MissionActive || len(revs) == 0 {
 		return ""
 	}
 	c, err := h.store.Control(ctx, mid)
-	if err != nil || c.Revision != m.CurrentRevisionNo {
+	if err == nil && c.LeftHalf() && c.WaitID == "" && !c.Uncommitted.Open() {
+		return "[事项状态] " + leftInLine(ctx, h, c) + "只有这句话就是说这件不做了，才用 " + ownerRequestTool + " 的 cancel_wait，有排在它后面的就不再等它。提问、催进度、要你接着做和别的要求都不算。"
+	}
+	if err != nil || c.Revision != m.CurrentRevisionNo || revs[len(revs)-1].AuthorID == alexAuthor {
 		return ""
 	}
 	goal := "[事项状态] 目标「" + plainLabel(revs[len(revs)-1].Goal, 160) + "」"

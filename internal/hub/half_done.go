@@ -149,6 +149,31 @@ func noteHalfInLine(ctx context.Context, h *Hub, mid domain.MissionID, sess doma
 	})
 }
 
+// halfInLine is what is noted there of a conversation.
+func halfInLine(ctx context.Context, h *Hub, tid domain.ThreadID) (left store.HalfDone) {
+	th, err := h.store.GetThread(ctx, tid)
+	if err != nil || th.MissionID == "" {
+		return left
+	}
+	if c, err := h.store.Control(ctx, th.MissionID); err == nil && c.Thread == tid && c.LeftHalf() {
+		left = c.HalfDone
+	}
+	return left
+}
+
+// wouldFinish tells whether a turn that does what this message says leaves nothing of that
+// undone, as far as the words alone show it, see noteHalf.
+func wouldFinish(ctx context.Context, h *Hub, tid domain.ThreadID, left store.HalfDone, said domain.MessageID) bool {
+	if len(left.Half) == 0 {
+		return true
+	}
+	if _, on := wentOnWith(ctx, h, tid, said); on {
+		return true
+	}
+	text, there, _ := requestIn(ctx, h, said)
+	return there && (ordersOn(text) || slices.Equal(whatHeAsked(ctx, h, left.Half), []string{text}))
+}
+
 // settleInLine takes that off the record once he has had it done. It reports whether that is
 // known.
 func settleInLine(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (store.MissionControl, bool) {
@@ -166,6 +191,10 @@ func settleInLine(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mis
 	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
 	if err != nil {
 		return c, false
+	}
+	if w, _ := backWordOf(ctx, h, c.Thread); w.Own { // its turn is over, so that is done in the next round
+		w.Waits = true
+		_ = w.keep(ctx, h, c.Thread)
 	}
 	h.placing.Delete(key)
 	return c, true

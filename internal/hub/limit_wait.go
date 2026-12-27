@@ -513,7 +513,7 @@ func (w limitWait) overtakenBy(f store.Followup) bool {
 // passedBy has what waits go on no more, but keeps what is not done: if what he says next
 // runs out of quota as well, that comes along. What he has put away himself does not.
 func passedBy(ctx context.Context, h *Hub, tid domain.ThreadID, w limitWait) {
-	staysInCopy(ctx, h, tid)
+	brokeInCopy(ctx, h, tid)
 	if !w.Over {
 		overOnCard(ctx, h, w, FeishuTurnStateGivenUp, say.T(waitGivenUp))
 	} else if _, err := h.store.GetSystemState(ctx, seenKey+string(w.last.Item.InputID)); err == nil {

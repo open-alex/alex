@@ -57,7 +57,12 @@ func choseCopy(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 // forgetCopy is for a copy that has gone back or is not there any more.
 func forgetCopy(ctx context.Context, h *Hub, sess domain.Session) error {
 	_, err := h.store.TakeSystemState(ctx, choseCopies+string(sess.ThreadID), "1")
-	return errors.Join(err, h.store.ForgetWorktree(ctx, sess))
+	err = errors.Join(err, h.store.ForgetWorktree(ctx, sess))
+	w, _ := backWordOf(ctx, h, sess.ThreadID)
+	if of, e := h.store.GetSession(ctx, w.Session); e == nil && of.WorktreePath == "" {
+		staysInCopy(ctx, h, sess.ThreadID)
+	}
+	return err
 }
 
 // bringBack has what a conversation is about to change put into the owner's directory
@@ -79,17 +84,31 @@ func bringBack(ctx context.Context, h *Hub, tid domain.ThreadID, entry string) {
 
 // goesBack tells whether what a conversation has in its copy goes to his directory once
 // the next turn of it is over, without another word of his. said is what that is to do.
+// What broke off there goes back once he has had it finished, and stays until then.
 func goesBack(ctx context.Context, h *Hub, tid domain.ThreadID, said domain.MessageID) bool {
 	w, _ := backWordOf(ctx, h, tid)
-	if w.Own {
-		quota, waits, _ := limitWaitIn(ctx, h, tid)
-		return !leftOpen(ctx, h, tid) && (!waits || quota.Next == said)
+	switch {
+	case !w.Own:
+		return w.Waits
+	case leftOpen(ctx, h, tid):
+		return false
 	}
-	return w.Waits
+	if quota, waits, _ := limitWaitIn(ctx, h, tid); waits {
+		return quota.Next == said
+	}
+	return wouldFinish(ctx, h, tid, halfInLine(ctx, h, tid), said)
 }
 
-// staysInCopy is for work that nobody goes on with by itself any more. He sees what is in
-// the copy, as after any other turn that did not come to its end.
+// brokeInCopy is for work that nobody goes on with by itself any more. He sees what is in
+// the copy, as after any other turn that did not come to its end. If it waited its turn, it
+// goes back after all once he has had it finished.
+func brokeInCopy(ctx context.Context, h *Hub, tid domain.ThreadID) {
+	if len(halfInLine(ctx, h, tid).Half) == 0 {
+		staysInCopy(ctx, h, tid)
+	}
+}
+
+// staysInCopy is for what he does not have finished, or takes as it is.
 func staysInCopy(ctx context.Context, h *Hub, tid domain.ThreadID) {
 	if w, raw := backWordOf(ctx, h, tid); w.Own {
 		_, _ = h.store.TakeSystemState(ctx, backWords+string(tid), raw)
@@ -111,7 +130,7 @@ func (c *ownerCall) putBack(ctx context.Context) (store.OwnerRequest, error) {
 	case i < 0 && len(copies) > 1:
 		return none, say.Errorf("这条对话有几份副本，请本人在网页上打开它，选一份放回去")
 	}
-	if w, _ := backWordOf(ctx, c.h, c.th.ID); w.Own && goesBack(ctx, c.h, c.th.ID, "") { // it does, and more
+	if w, _ := backWordOf(ctx, c.h, c.th.ID); w.Own && goesBack(ctx, c.h, c.th.ID, c.turn.Message) { // it does, and more
 		return none, nil
 	}
 	return none, backWord{Session: copies[max(i, 0)].ID, Entry: c.turn.Entry}.keep(ctx, c.h, c.th.ID)
@@ -121,7 +140,7 @@ func (c *ownerCall) putBack(ctx context.Context) (store.OwnerRequest, error) {
 // anything is.
 func (c *ownerCall) commitsBack(ctx context.Context) (bool, error) {
 	w, asked := backWordOf(ctx, c.h, c.th.ID)
-	if asked == "" {
+	if asked == "" || w.Own && !goesBack(ctx, c.h, c.th.ID, c.turn.Message) {
 		return false, nil
 	}
 	sess, err := c.h.store.GetSession(ctx, w.Session)
@@ -201,13 +220,11 @@ func (w backWord) happen(ctx context.Context, h *Hub, th domain.Thread, done boo
 		return
 	}
 	if w.Own {
-		if !done {
-			if waitsIn(ctx, h, []domain.ThreadID{th.ID}) { // its quota, and goes on then
-				_ = w.keep(ctx, h, th.ID)
-			}
+		half := len(halfInLine(ctx, h, th.ID).Half) > 0
+		if !done && !half && !waitsIn(ctx, h, []domain.ThreadID{th.ID}) { // for its quota, to go on then
 			return // he sees what is in the copy, and has it go on or not
 		}
-		if _, err := openChoice(ctx, h, th.ID); err == nil || leftOpen(ctx, h, th.ID) { // what it made is half of something until he has answered
+		if _, err := openChoice(ctx, h, th.ID); !done || half || err == nil || leftOpen(ctx, h, th.ID) { // what it made is half of something until he has answered, or had it finished
 			_ = w.keep(ctx, h, th.ID)
 			return
 		}

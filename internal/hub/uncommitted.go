@@ -242,7 +242,8 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		made = !leftOpen(ctx, h, th.ID) // there may be nothing left to change after his answer
 	} else if !made && u != nil && u.Hold == store.HoldLimit { // or once the quota is back
 		turn, _ := h.store.BegunWith(ctx, command, sess.ID)
-		_, made = wentOnWith(ctx, h, th.ID, turn)
+		_, on := wentOnWith(ctx, h, th.ID, turn)
+		made = on || finished
 	} else if !made && u != nil && u.Hold == store.HoldHalf { // or when he has had the rest of it done
 		made = finished
 	}

@@ -175,6 +175,7 @@ type MissionControl struct {
 	Asked       bool                 `json:"asked,omitempty"`
 	WaitID      domain.TriggerID     `json:"wait_id,omitempty"`
 	PutOff      bool                 `json:"put_off,omitempty"`  // only there because the owner had something put off in a conversation
+	Dropped     bool                 `json:"dropped,omitempty"`  // that broke off once its time had come, and he does not want it any more
 	Reminder    bool                 `json:"reminder,omitempty"` // that something being to tell him so once the time is up
 	Attempt     int                  `json:"attempt,omitempty"`
 	Rechecks    int                  `json:"rechecks,omitempty"`

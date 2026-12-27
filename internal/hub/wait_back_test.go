@@ -169,18 +169,59 @@ func TestWhatWaitedInLineAndIsHisToSee(t *testing.T) {
 			t.Errorf("it is not known what it began with: %+v %+v %v", all, u, err)
 		}
 	})
-	t.Run("没做完", func(t *testing.T) {
-		t.Parallel()
-		r, top, _ := begins(t, "等 del 那条做完，再加 top 命令", false)
-		r.hand.events <- protocol.AdapterEvent{SessionID: top.SessionID, Kind: "error", Text: "exit 1"}
-		waitForCondition(t, 30*time.Second, func() bool {
-			_, asked := backWordOf(t.Context(), r.h, top.ThreadID)
-			return asked == "" && r.h.AtRest(t.Context(), top.ThreadID) && len(r.waits(top)) > 0
-		}, "it to be shown to him")
-		if r.holds(r.repo, "top.go") || r.lines(top, "没有放回去") != 0 {
-			t.Error("half of it is in his directory, or he reads that it is not")
+	// Once he has had it finished it goes back after all, and he need not ask for that.
+	for how, breaks := range map[string]func(r *copyRig, top SendResult){
+		"没做完": func(r *copyRig, top SendResult) {
+			r.hand.events <- protocol.AdapterEvent{SessionID: top.SessionID, Kind: "error", Text: "exit 1"}
+		},
+		"断了联系": func(r *copyRig, top SendResult) {
+			turns, err := r.h.store.LiveTurns(t.Context(), top.ThreadID)
+			sess, e := r.h.store.GetSession(t.Context(), top.SessionID)
+			if err != nil || e != nil || len(turns) != 1 || !giveUp(t.Context(), r.h, sess, turns[0], orphanOnReturn) {
+				t.Fatalf("%+v %v %v", turns, err, e)
+			}
+			r.hand.events <- protocol.AdapterEvent{SessionID: top.SessionID, Kind: "error", Text: "killed"} // it tells so much later
+		},
+	} {
+		for _, finish := range []string{"继续", "等 del 那条做完，再加 top 命令", "top 那个接着弄完"} {
+			t.Run(how+"，"+finish, func(t *testing.T) {
+				t.Parallel()
+				r, top, dir := begins(t, "等 del 那条做完，再加 top 命令", false)
+				in := map[string]any{"thread_id": string(top.ThreadID)}
+				breaks(r, top)
+				waitForCondition(t, 30*time.Second, func() bool { return r.h.AtRest(t.Context(), top.ThreadID) }, "the turn to end")
+				half := func(when string) {
+					t.Helper()
+					r.untilItWaits(top, "top.go")
+					r.h.tickControls(t.Context())
+					putBackWaiting(t.Context(), r.h)
+					if r.holds(r.repo, "top.go") || r.lines(top, "放回去") != 0 {
+						t.Fatalf("%s: half of it is in his directory: %+v", when, messagesIn(t, r.h, top.ThreadID))
+					}
+				}
+				again, req := r.say("top 默认列几个？", in)
+				if strings.Contains(req.LedgerBlock, goesBackItself) {
+					t.Errorf("he only asks something, and the executor hears %q", req.LedgerBlock)
+				}
+				r.ends(again)
+				half("他只问了一句")
+				again, req = r.say(finish, in)
+				if finish != "top 那个接着弄完" && !strings.Contains(req.LedgerBlock, goesBackItself) { // that one takes a model to understand
+					t.Errorf("the executor hears %q", req.LedgerBlock)
+				}
+				r.put(dir, "top.go", "package app\n\nfunc top() { list() }\n")
+				r.ends(again)
+				waitForCondition(t, time.Minute, func() bool {
+					putBackWaiting(t.Context(), r.h)
+					r.h.tickControls(t.Context())
+					return missionStatus(t, r.h, mustThread(t, r.h, top.ThreadID).MissionID) == domain.MissionCompleted
+				}, "it to be over")
+				if r.comesTo(top, "刚完成", "没有推送（top.go）"); len(r.copies(top)) != 0 || !r.holds(r.repo, "top.go") {
+					t.Error("it is not in his directory")
+				}
+			})
 		}
-	})
+	}
 	t.Run("副本里本来就有改动", func(t *testing.T) {
 		t.Parallel()
 		r, top, _ := begins(t, "等 del 那条做完，再加 top 命令", true)
@@ -298,6 +339,25 @@ func TestWhatHeSaidOfOneCopyIsNotOfTheNext(t *testing.T) {
 			}
 			r.itsTurn(behind)
 		})
+	}
+}
+
+// What broke off he throws away together with its copy. The next piece that waits in line
+// there has another one, and that goes back by itself like any other.
+func TestACopyThatHeThrewAwayIsForgotten(t *testing.T) {
+	r := calcRig(t)
+	r.judges()
+	del, _ := r.say("看看 del 命令怎么写", nil)
+	top, dir := r.inLine(del, "等 del 那条做完，再加 top 命令")
+	r.ends(top)
+	r.ends(del)
+	r.itsTurn(top)
+	r.put(dir, "top.go", "package app\n\n// half\n")
+	r.hand.events <- protocol.AdapterEvent{SessionID: top.SessionID, Kind: "error", Text: "exit 1"}
+	r.untilItWaits(top, "top.go")
+	r.calls(top, http.MethodPost, "clean", map[string]any{"force": true, "agreed": "*"}, http.StatusOK, "")
+	if w, _ := backWordOf(t.Context(), r.h, top.ThreadID); w.Own {
+		t.Fatalf("what is gone is still to go back: %+v", w)
 	}
 }
 

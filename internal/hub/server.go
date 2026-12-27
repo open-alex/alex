@@ -959,7 +959,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		EarlierSession: earlierHere(ctx, h, sess),
 		Follows:        place.from,
 		Copy:           place.dir,
-		CopyGoesBack:   goesBack(ctx, h, th.ID, req.message),
+		CopyGoesBack:   goesBack(ctx, h, th.ID, inputMsg.ID),
 		PrefixBlock:    snap.SystemText,
 		LedgerBlock:    deltaBlock,
 		UserPrompt:     req.modelPrompt + news,

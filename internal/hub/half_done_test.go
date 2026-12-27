@@ -201,6 +201,26 @@ func TestHeHasAHalfFinishedThatNeedsNoMore(t *testing.T) {
 	}
 }
 
+// It broke off when all was there already, so the turn after it has nothing left to change.
+func TestHeGoesOnWithNothingLeftToChange(t *testing.T) {
+	for how, breaks := range breaksOff {
+		for _, words := range []string{"继续", twoColumns} {
+			t.Run(how+"，"+words, func(t *testing.T) {
+				t.Parallel()
+				s := newSite(t)
+				s.checks("passed")
+				tid, turn := s.takesOn(twoColumns)
+				s.edit("login.go", "两列")
+				breaks(s, turn)
+				s.ends(s.turn(tid, words), "done")
+				if told := toldIn(t, s.h, tid); len(s.left()) != 0 || len(told) == 0 || !strings.Contains(told[len(told)-1], "已提交") {
+					t.Fatalf("还剩 %v，说的是 %q", s.left(), told)
+				}
+			})
+		}
+	}
+}
+
 // He wants to know whether it passes, half done or not. That is no word to commit the half,
 // however it is said, and he hears what is still missing. Then it is up to him again.
 func TestAHalfThatHeHasCheckedAgain(t *testing.T) {
