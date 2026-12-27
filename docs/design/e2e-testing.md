@@ -141,7 +141,7 @@ make e2e-replay
 | `make regression-fast` | 以 `git diff HEAD` 和未跟踪文件为准，工作树干净时看最近一次提交。运行改过的页面用例、关联模块的页面用例、同名 Go 测试文件。找不到对应测试文件的 Go 包执行 vet。没有匹配页面时运行 CI 的核心路径 | `.alex-test/fast-*/plan.json`、`go.log`（有 Go 检查时）、`browser.log` 和 `selected/report/index.html` |
 | `make regression-fast UX_SPECS='queue-status mission-review'` | 只选列出的页面文件，仍运行其全部适用入口。名称可带 `.spec.js` | 同上，`selected/flows.json` 明记本次范围 |
 | `make regression-ui`、`make regression-feishu` | 全部页面、飞书协议替身，分别用于排障 | 回归目录中的 `local/` 或 `feishu.log` |
-| `make regression`、`make regression-mbp` | 完整离线回归。后者还向第二台同平台 Mac 发送同一程序和测试快照 | `.alex-test/regression-*/`，双机对照 `build.log` 与 `mbp.log` 中的提交与二进制摘要 |
+| `make regression`、`make regression-mbp` | 完整离线回归。后者在安装依赖后将同一程序和测试快照传到第二台同平台 Mac，两机并行运行全部浏览器用例，任一失败都会使回归失败 | `.alex-test/regression-*/`，双机对照 `build.log` 与 `mbp.log` 中的提交与二进制摘要 |
 | `make ci-result` | 读取 GitHub 对当前推送提交的结果 | 输出失败的用例、检查步骤和运行链接 |
 
 GitHub 上 `check` 在同一个 Linux 构建上检查二进制、离线评测和浏览器核心路径。具体文件在 `tests/ux/fast.py` 的 `CI` 集合中，覆盖登录、任务详情、状态同步、排队、验收与表格。门禁要求每条用例只执行一次且通过。浏览器失败会打印 `UX_FAILED` 和文件位置，缺少用例会打印 `UX_MISSING`。Go 分片独立运行，最终 `gates` 即使前置作业失败也会汇总现有证据，并核对所有作业状态。仅定向检查、Linux 未运行或真实订阅未验证都要分别说明。

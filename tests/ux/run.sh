@@ -50,6 +50,12 @@ if [[ $mode != ui ]]; then
   go=$!
 fi
 npm --prefix ux ci --prefer-offline --no-audit --no-fund
+# Both Macs need the installed package and the same binary, never each
+# other's test results. They write reports to independent directories.
+if [[ $mode == mbp ]]; then
+  (bash mbp.sh "$out/mbp" </dev/null 2>&1 | tee "$out/mbp.log") &
+  second_mac=$!
+fi
 (
   cd ux
   PLAYWRIGHT_SKIP_BROWSER_GC=1 ./node_modules/.bin/playwright install --only-shell chromium &&
@@ -67,7 +73,7 @@ if [[ $mode != ui ]]; then
   done
 fi
 if [[ $mode == mbp ]]; then
-  bash mbp.sh "$out/mbp" 2>&1 | tee "$out/mbp.log" || status=1
+  wait "$second_mac" || status=1
 fi
 echo "回归证据 $out"
 exit "$status"

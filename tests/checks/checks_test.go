@@ -370,6 +370,40 @@ func TestRegressionFailsWithAnyOfItsParts(t *testing.T) {
 			}
 		})
 	}
+
+	// Both machines use the installed snapshot. Have each wait for the other
+	// to start. Serial runs cannot pass, nor can a dropped background failure.
+	write(t, filepath.Join(repo, "tests/ux/mbp.sh"), `
+test -x ux/node_modules/.bin/playwright || exit 5
+touch remote-started
+for i in {1..60}; do
+  [[ -e local-started ]] && exit "$MBP"
+  sleep 0.05
+done
+exit 6
+`)
+	write(t, filepath.Join(fake, "npm"), `#!/bin/bash
+mkdir -p ux/node_modules/.bin
+cat >ux/node_modules/.bin/playwright <<'CMD'
+#!/bin/bash
+[[ "$1" == test ]] || exit 0
+touch ../local-started
+for i in {1..60}; do
+  [[ -e ../remote-started ]] && exit "$BROWSER"
+  sleep 0.05
+done
+exit 6
+CMD
+chmod +x ux/node_modules/.bin/playwright
+`)
+	for _, part := range []string{"", "MBP=1", "BROWSER=1"} {
+		t.Run("dual/"+part, func(t *testing.T) {
+			said, code := bash(t, repo, "bash tests/ux/run.sh mbp", "PATH="+fake+":"+os.Getenv("PATH"), "LINUX=0", "GO=0", "GATES=0", "LINT=0", "EVAL=0", "BROWSER=0", "MBP=0", part)
+			if (code == 0) != (part == "") {
+				t.Errorf("dual: %s ended with %d\n%s", part, code, said)
+			}
+		})
+	}
 }
 
 // The Linux half may be over before the regression is.
