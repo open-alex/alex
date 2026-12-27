@@ -138,6 +138,8 @@ func endsByItself(ctx context.Context, h *Hub, mid domain.MissionID) bool {
 
 // lookAt judges a conversation by its latest turn.
 func (w *workState) lookAt(ctx context.Context, h *Hub) error {
+	his, dropped := w.his, w.dropped
+	w.his, w.dropped = false, false // unless nothing was said there since
 	th, err := h.store.GetThread(ctx, w.thread)
 	if err != nil {
 		return err
@@ -176,11 +178,10 @@ func (w *workState) lookAt(ctx context.Context, h *Hub) error {
 	}
 	last := turns[0]
 	if w.closed && last.settled { // however that turn ended
-		w.done = true
+		w.his, w.dropped, w.done = his, dropped, true
 		return nil
 	}
-	w.his, w.dropped = false, false // that was before
-	left := store.ChoiceState("")   // how the last question of that turn ended
+	left := store.ChoiceState("") // how the last question of that turn ended
 	for _, c := range asked {
 		if c.State == store.ChoiceOpen || c.State == store.ChoicePicked && c.Request != "" {
 			w.asksHim(say.T("《%s》在等你选一个做法", w.title))
@@ -527,7 +528,7 @@ func keepWaiting(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 // says that this cannot be told yet. What would keep the next one waiting keeps it open,
 // unless he does not want it any more: what it left in its copy is there for him all the same.
 func answeredInTurn(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (over, later bool) {
-	if left, err := openTasks(ctx, h, mid); err != nil || left > 0 || c.LeftHalf() || !endsByItself(ctx, h, mid) {
+	if left, err := openTasks(ctx, h, mid); err != nil || left > 0 || c.LeftHalf() || !c.Dropped && !endsByItself(ctx, h, mid) {
 		return false, err != nil
 	}
 	w := workState{thread: c.Thread}

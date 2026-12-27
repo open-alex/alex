@@ -256,7 +256,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, say.Errorf("参数不对：%w", err)
 	}
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
-		"goal": c.goal, "later": c.later, "check": c.check, "recheck": c.recheck, "put_back": c.putBack, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait, "drop": c.drop,
+		"goal": c.goal, "later": c.later, "check": c.check, "recheck": c.recheck, "put_back": c.putBack, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait, "drop": c.dropWork,
 		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
 		"schedule": c.schedule, "cancel_schedule": c.cancelSchedule, tellWhenDone: c.tellDone,
 	}[c.q.Action]
@@ -944,9 +944,9 @@ func (c *ownerCall) callsOff(ctx context.Context) (store.OwnerRequest, error) {
 	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: receipt}, nil
 }
 
-// drop is that he does not want any more what waits here for its turn, or broke off once
-// that had come. What comes after it does not wait for it then. A goal of his stays open.
-func (c *ownerCall) drop(ctx context.Context) (store.OwnerRequest, error) {
+// dropWork is that he does not want any more what waits here for its time or turn, or broke off
+// once that had come. What comes after it does not wait for it then. A goal of his stays open.
+func (c *ownerCall) dropWork(ctx context.Context) (store.OwnerRequest, error) {
 	if done, meant, err := cancelsHandover(ctx, c); meant || err != nil {
 		return done, err
 	}
@@ -958,20 +958,36 @@ func (c *ownerCall) drop(ctx context.Context) (store.OwnerRequest, error) {
 		return done, err
 	}
 	control, err := c.h.store.Control(ctx, c.th.MissionID)
-	if err != nil || !control.PutOff || control.Reminder || control.WaitID != "" || control.Uncommitted.Open() || !endsByItself(ctx, c.h, c.th.MissionID) {
+	if err != nil || !control.PutOff || control.Reminder || control.WaitID != "" || control.Uncommitted.Open() {
+		return done, err
+	}
+	if only, err := c.onlyForThis(ctx, control); err != nil || !only {
 		return done, err
 	}
 	control.Asked, control.AskAt = false, time.Time{}
-	return c.dropped(ctx, control, cleanThreadTitle(c.th.Title))
+	return c.dropped(ctx, control, say.T("这件不做了。"))
 }
 
-func (c *ownerCall) dropped(ctx context.Context, control store.MissionControl, what string) (done store.OwnerRequest, err error) {
-	control.HalfDone, control.Dropped = store.HalfDone{}, endsByItself(ctx, c.h, c.th.MissionID)
+// onlyForThis tells whether there is nothing more to the goal here than what he drops.
+func (c *ownerCall) onlyForThis(ctx context.Context, control store.MissionControl) (bool, error) {
+	_, revs, err := c.h.store.GetMission(ctx, c.th.MissionID)
+	if err != nil || len(revs) == 0 {
+		return false, err
+	}
+	last := revs[len(revs)-1]
+	return last.AuthorID == alexAuthor || onlyPutOff(ctx, c.h, control, c.th.MissionID, last.Goal), nil
+}
+
+func (c *ownerCall) dropped(ctx context.Context, control store.MissionControl, receipt string) (done store.OwnerRequest, err error) {
+	control.HalfDone = store.HalfDone{}
+	if control.Dropped, err = c.onlyForThis(ctx, control); err != nil {
+		return done, err
+	}
 	if _, err = c.h.store.ChangeControl(ctx, c.th.MissionID, store.ControlChange{State: control, Now: c.h.now()}); err != nil {
 		return done, err
 	}
 	staysInCopy(ctx, c.h, c.th.ID)
-	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: say.T("「%s」不做了。", plainLabel(what, 48))}, nil
+	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: receipt}, nil
 }
 
 // dropsHalf does it with what broke off. Files that it has changed are his to decide on.
@@ -991,7 +1007,7 @@ func (c *ownerCall) dropsHalf(ctx context.Context) (done store.OwnerRequest, mea
 	if words := slices.DeleteFunc(whatHeAsked(ctx, c.h, left.Half), ordersOn); len(words) > 0 {
 		what = words[0]
 	}
-	done, err = c.dropped(ctx, control, what)
+	done, err = c.dropped(ctx, control, say.T("「%s」不做了。", plainLabel(what, 48)))
 	return done, true, err
 }
 

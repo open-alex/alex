@@ -576,6 +576,17 @@ func TestAConversationHasNothingToConfirm(t *testing.T) {
 			t.Fatal(got)
 		}
 	})
+	t.Run("确认过，又在做别的", func(t *testing.T) { // his word was on something else
+		r := newAfterRig(t)
+		first, mid := r.goal("依赖升级，你负责到底", "依赖升级")
+		r.finish(first)
+		r.confirms(mid)
+		r.opened(r.say(first.ThreadID, "再把锁文件也升一下"))
+		next := r.begins("等我确认依赖升级那条以后再发新版")
+		if out, refused := r.request(next, map[string]any{"action": "wait", "until": "conversation", "thread_id": first.ThreadID, "confirmed": true, "then": "发新版"}); !strings.Contains(refused, "没有可以确认的事项") {
+			t.Errorf("%q %v", refused, out)
+		}
+	})
 }
 
 // It asked him something and he left that, so it is not done. He is told once.

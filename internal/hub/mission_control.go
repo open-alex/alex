@@ -706,7 +706,7 @@ func (h *Hub) trackMissionTurn(ctx context.Context, th domain.Thread, sess domai
 	c.Node = sess.NodeID
 	c.CWD = sess.CWD
 	c.Harness = sess.Harness
-	c.Apart = false
+	c.Apart, c.Dropped = false, false // he has said something more since
 	if c.Phase != "repairing" {
 		c.SetAside()
 		c.Phase = "working"

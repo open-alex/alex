@@ -431,7 +431,7 @@ func TestHeDropsWhatStillWaitsItsTurn(t *testing.T) {
 	third := inLine(second, "验证码做完再写公告", "写公告")
 	mid := s.about(second)
 	turn := s.turn(second, "算了，验证码不做了")
-	if got := asks(t, s.h, turn.cmd, map[string]any{"action": "drop"})["receipt"]; got != "「按钮改完，给登录页加验证码」不做了。" {
+	if got := asks(t, s.h, turn.cmd, map[string]any{"action": "drop"})["receipt"]; got != "这件不做了。" {
 		t.Errorf("he reads %q", got)
 	}
 	s.ends(turn, "done")
@@ -442,6 +442,57 @@ func TestHeDropsWhatStillWaitsItsTurn(t *testing.T) {
 		t.Fatalf("the third has not begun: %+v", next)
 	}
 	s.isOver(front, false)
+}
+
+// He has second thoughts before that is even answered. What comes of it then is not what he
+// dropped, so it is his to see, and what waits for it goes on waiting.
+func TestHeDropsItAndWantsItAfterAll(t *testing.T) {
+	for how, breaks := range map[string]func(s *site, turn *aTurn){"出错": breaksOff["出错"], "额度用完": breaksOff["额度用完"], "只回答": func(s *site, turn *aTurn) { s.ends(turn, "done") }} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			s, second, third, mid, turn := threeInLine(t)
+			s.ends(turn, "failed")
+			turn = s.turn(second, "算了，验证码不做了")
+			asks(t, s.h, turn.cmd, map[string]any{"action": "drop"})
+			s.says(second, "等等，还是做吧", nil)
+			s.ends(turn, "done")
+			if turn = s.running(); turn == nil || turn.cmd.ThreadID != second {
+				t.Fatalf("what he said next has not begun: %+v", turn)
+			}
+			breaks(s, turn)
+			s.settle()
+			want, begins := domain.MissionActive, false
+			if how == "只回答" {
+				want, begins = domain.MissionCompleted, true
+			}
+			if got := missionStatus(t, s.h, mid); got != want {
+				t.Errorf("%s %+v", got, s.control(mid))
+			}
+			if next := s.running(); (next != nil && next.cmd.ThreadID == third) != begins {
+				t.Errorf("the third: %+v", next)
+			}
+		})
+	}
+}
+
+// The same with what he has put off until a time.
+func TestHeDropsWhatWaitsForATime(t *testing.T) {
+	s := newSite(t)
+	tid, turn := s.takesOn("十分钟后把标题改短")
+	asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "time", "seconds": 600, "then": "把标题改短"})
+	s.ends(turn, "done")
+	mid := s.about(tid)
+	turn = s.turn(tid, "算了，别弄了")
+	asks(t, s.h, turn.cmd, map[string]any{"action": "drop"})
+	s.ends(turn, "done")
+	if got := missionStatus(t, s.h, mid); got != domain.MissionArchived {
+		t.Errorf("%s %+v", got, s.control(mid))
+	}
+	s.later(11 * time.Minute)
+	s.settle()
+	if turn = s.running(); turn != nil {
+		t.Errorf("it begins all the same: %+v", turn)
+	}
 }
 
 // He takes what there is of it as it is, and so it is done, whether he has said something
