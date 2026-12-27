@@ -30,7 +30,7 @@ func localExam(t *testing.T, name string, cases any) Endpoint {
 	return Endpoint{URL: url, Model: os.Getenv("ALEX_EXAM_MODEL")}
 }
 
-func TestTopicSet(t *testing.T) {
+func TestLiveTopicSet(t *testing.T) {
 	var cases []TopicCase
 	endpoint := localExam(t, "ALEX_TOPIC_SET", &cases)
 	var score TopicScore

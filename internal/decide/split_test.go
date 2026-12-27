@@ -37,7 +37,7 @@ func TestSplitBoundaries(t *testing.T) {
 	}
 }
 
-func TestSplitSet(t *testing.T) {
+func TestLiveSplitSet(t *testing.T) {
 	var cases []splitCase
 	endpoint := localExam(t, "ALEX_SPLIT_SET", &cases)
 	var same, right, wrong int

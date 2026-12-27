@@ -3,6 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 mode=${1:-all}
 unset ALEX_LIVE_CLI ALEX_HOME ALEX_HUB
+# Private, opt-in classifier exams are never part of the offline matrix.
+unset ALEX_TOPIC_SET ALEX_SPLIT_SET ALEX_EXAM_URL ALEX_EXAM_MODEL ALEX_DECIDE_URL ALEX_DECIDE_KEY_FILE
 mkdir -p .alex-test
 out=$(mktemp -d "$PWD/.alex-test/regression-$(date +%Y%m%d-%H%M%S).XXXXXX")
 echo "回归证据 $out"
