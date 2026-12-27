@@ -600,8 +600,11 @@ if (words.includes("清掉旧数据")) {
   const id = "toolu_" + randomUUID();
   const lead = "Permission for this action was denied by the Claude Code auto mode classifier. Reason: ";
   const advice = " If you have other tasks that don't depend on this action, continue working on those.";
-  line({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command: "rm -rf ../old-data" } }] } });
-  line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: true, content: lead + "[Irreversible Local Destruction] 没有点名这个目录" + advice }] },
+  const long = words.includes("长命令");
+  const command = long ? "echo " + "待核对的文件 ".repeat(35) + "末尾标志" : "rm -rf ../old-data";
+  const reason = "[Irreversible Local Destruction] 没有点名这个目录" + (long ? "，" + "未确认的文件。".repeat(30) + "最后的原因" : "");
+  line({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
+  line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: true, content: lead + reason + advice }] },
     tool_result_meta: [{ id, non_execution_kind: "automode-blocked", refused_by: "auto_mode", denial_words: { lead, advice } }] });
 }
 // Nobody answers for the reviewer: it does none of the steps and gives up.
@@ -686,6 +689,33 @@ test.describe("Claude", () => {
       await page.getByRole("button", { name: /1 次被拦下/ }).click();
       await expect(page.locator('[data-trace-status="blocked"]')).toHaveText("命令 rm -rf ../old-data被拦下");
       await capture(page, "stopped-open");
+      const step = page.locator('[data-trace-status="blocked"]');
+      await step.click();
+      await expect(step).toHaveAttribute("aria-expanded", "true");
+      const detail = page.locator("[data-shell-card]");
+      await expect(detail.locator("pre")).toHaveText("$ rm -rf ../old-data\n[Irreversible Local Destruction] 没有点名这个目录");
+      await step.click();
+      await expect(detail).toBeHidden();
+      await expect(stopped).toContainText("没有点名这个目录");
+      await page.goto("/c");
+      await say(page, "清掉旧数据，长命令");
+      await expect(stopped).toContainText("最后的原因");
+      await expect(stopped).not.toContainText("末尾标志");
+      await page.getByRole("button", { name: /1 次被拦下/ }).click();
+      await step.click();
+      await expect(detail.locator("pre")).toContainText("末尾标志");
+      await expect(detail.locator("pre")).toContainText("最后的原因");
+      await expect(detail).not.toContainText("continue working on those");
+      await expect(detail.getByRole("button", { name: "复制命令与输出" })).toBeVisible();
+      await still(page);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+      await capture(page, "stopped-full-command");
+      const bottom = await detail.locator("pre").evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+        return Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop);
+      });
+      expect(bottom).toBeLessThanOrEqual(1);
+      await capture(page, "stopped-full-reason");
     });
   }
 });

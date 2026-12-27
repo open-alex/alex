@@ -98,10 +98,12 @@ function Step({ step, active, unsure, onOpenDiff }: { step: ToolRunSummary; acti
   const [open, setOpen] = useState(false);
   const { info, running, said, target, verb, object, stats, state } = told(step, active, unsure);
   const out = extractOutputText(step).trim();
-  const diff = info.isFileEdit && !!info.target;
-  const undone = isGivenUp(step.status) ? t`你改了主意，没有执行` : isDeniedStatus(step.status) ? t`你没批准，没有执行` : "";
-  const body = info.isCommand ? [target && `$ ${target}`, out || undone].filter(Boolean).join("\n") : out || (step.input_preview ?? "").trim();
   const blocked = state === "blocked";
+  const diff = !blocked && info.isFileEdit && !!info.target;
+  const undone = isGivenUp(step.status) ? t`你改了主意，没有执行` : isDeniedStatus(step.status) ? t`你没批准，没有执行` : "";
+  const input = (step.input_preview ?? "").trim();
+  const body = info.isCommand ? [target && `$ ${target}`, out || undone].filter(Boolean).join("\n")
+    : blocked ? [target || input, out].filter(Boolean).join("\n") : out || input;
   const line = (
     <>
       <span className="act-ico">{running ? <Spin /> : <Icon name={icons[info.category] ?? "suites"} className="" />}</span>
@@ -120,9 +122,9 @@ function Step({ step, active, unsure, onOpenDiff }: { step: ToolRunSummary; acti
         : body ? <button type="button" className={cls} aria-expanded={open} data-trace-cmd={info.isCommand ? "" : undefined} data-trace-tool={info.isCommand ? undefined : ""} data-trace-status={state} onClick={() => setOpen(!open)}>{line}</button>
         : <div className={cls} data-trace-status={state}>{line}</div>}
       {/* 拦下的不用点开就写明原因。 */}
-      {blocked && <Blocked step={step} />}
-      {body && !blocked && !diff && (
-        <Fold open={open} part="step"><div className="act-body hm-out" data-shell-card={info.isCommand ? "" : undefined}><pre className="tool-in">{body}</pre><Copy text={body} label={t`复制命令与输出`} /></div></Fold>
+      {blocked && !open && <Blocked step={step} />}
+      {body && !diff && (
+        <Fold open={open} part="step"><div className="act-body hm-out" data-shell-card={info.isCommand ? "" : undefined}><pre className="tool-in" style={blocked ? { paddingInlineEnd: 36 } : undefined}>{body}</pre><Copy text={body} label={t`复制命令与输出`} /></div></Fold>
       )}
     </div>
   );

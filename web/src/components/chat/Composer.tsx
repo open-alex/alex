@@ -264,12 +264,12 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
         <Menu key={kind} {...frame} title={t`权限`} wide>
           <div data-perm-popover>
             {c.mode === "plan" && <Note><span data-perm-plan>{t`这条对话现在只读，不改文件。选一档之后才会动手。`}</span></Note>}
-            {/* Antigravity 的那几句写在各档自己下面。 */}
-            {runs.harness !== "agy" && runs.limits.map((why) => <Note key={why}><span className="hm-warn">{why}</span></Note>)}
+            {runs.limits.map((why) => <Note key={why}><span className="hm-warn">{why}</span></Note>)}
             {permissionTiers.map((tier) => {
               const does = tierNote(matrix, tier.id);
+              const restriction = tier.id === "auto" && runs.autoLimit;
               return <Item key={tier.id} data-perm-option={tier.id} icon={tones[tier.id][2] as IconName} name={tier.name} on={tier.id === c.mode || (!c.mode && !talk && tier.id === mode)} tone={tier.id === "bypass" ? "danger" : undefined}
-                sub={<span className={does?.degraded ? "hm-warn" : undefined}>{does?.note || tier.text}</span>} onPick={() => (tier.id === "bypass" && mode !== "bypass" ? go("full") : takeMode(tier.id))} />;
+                sub={<span className={restriction || does?.degraded ? "hm-warn" : undefined}>{restriction || does?.note || tier.text}</span>} onPick={() => (tier.id === "bypass" && mode !== "bypass" ? go("full") : takeMode(tier.id))} />;
             })}
             <Note foot>{permission.scope}{runs.harness && ` · ${matrix?.label || harnessDisplayName(runs.harness)}`}</Note>
           </div>

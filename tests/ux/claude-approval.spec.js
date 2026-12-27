@@ -242,8 +242,9 @@ function limits(entry, width) {
       await expect(await card("local", /Claude/)).not.toContainText("中途问你");
 
       const menu = page.locator("[data-perm-popover]");
-      const open = async (path, harness) => {
-        const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness }], is_default: true } });
+      const limited = (await read(request, "nodes")).nodes.find((n) => n.Name === "full-tier").ID;
+      const open = async (path, harness, only) => {
+        const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness, ...(only && { allowed_node_ids: [only] }) }], is_default: true } });
         expect(tier.ok()).toBeTruthy();
         await page.goto(path);
         await (await mode(page)).click();
@@ -265,7 +266,16 @@ function limits(entry, width) {
         const option = page.locator('[data-perm-option="default"]');
         await expect(option).toContainText("它动手之前不会问你，所以选「询问」时不交给它，换别的执行器来做");
         await expect(option).toBeInViewport({ ratio: 1 });
+        const restriction = "这台设备上的 Antigravity 只能用于「完全放开」。";
+        await expect(menu).toContainText("full-tier：" + restriction);
+        await expect(menu).not.toContainText("older：" + restriction);
         await capture(page, "picker-" + name);
+        await open(path, "agy", limited);
+        const automatic = menu.locator('[data-perm-option="auto"]');
+        await expect(automatic).toContainText(restriction);
+        await expect(automatic).not.toContainText("改文件、跑命令都会直接做");
+        await expect(menu.locator('[data-perm-option="bypass"]')).toBeVisible();
+        await capture(page, "picker-only-full-" + name);
       }
     } finally {
       for (const each of close) each();

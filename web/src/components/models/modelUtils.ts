@@ -199,15 +199,20 @@ export function resolveHarness(nodes: NodeInfo[], nodeRef: string, harness: stri
 }
 
 /** 下一句会交给哪个执行器，以及可能接手的设备上它做不到什么。没有定下设备时，每台各说各的。 */
-export function whoRuns(nodes: NodeInfo[], tiers: ModelTier[], tierId: string, picked: { harness: string; node: string; mode?: PermissionMode }): { harness?: string; limits: string[] } {
+export function whoRuns(nodes: NodeInfo[], tiers: ModelTier[], tierId: string, picked: { harness: string; node: string; mode?: PermissionMode }): { harness?: string; limits: string[]; autoLimit?: string } {
   const tier = tiers.find((x) => x.id === tierId) ?? tiers.find((x) => x.is_default) ?? tiers[0];
   const cand = tier && computeTierAvailability(tier, nodes).activeCandidate;
   const harness = picked.harness || cand?.harness;
   if (!harness) return { limits: [] };
   const hosts = candidateMatchesNodes(picked.harness || !cand ? { harness } : cand, nodes)
     .filter(({ node }) => !picked.node || [node.ID, node.Name].includes(picked.node));
+  // For a choice of devices, identify those where Antigravity cannot
+  // run in Auto. When all are restricted, replace the generic Auto note.
+  if (harness === "agy" && hosts.length && hosts.every(({ harness: h }) => h.Capabilities?.full_access))
+    return { harness, limits: [], autoLimit: cannotAsk(hosts[0].harness) };
   const limits = hosts.flatMap(({ node, harness: h }) => {
-    const text = picked.mode === "bypass" && h.Capabilities?.full_access ? unrestrictedHere(h) : cannotAsk(h);
+    if (h.Harness === "agy" && !h.Capabilities?.full_access) return [];
+    const text = h.Harness !== "agy" && picked.mode === "bypass" && h.Capabilities?.full_access ? unrestrictedHere(h) : cannotAsk(h);
     return text ? [picked.node ? text : t`${node.Name}：${text}`] : [];
   });
   return { harness, limits };
