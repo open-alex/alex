@@ -54,7 +54,7 @@ func TestWhatIsPutOffKeepsTheTierItWasSaidIn(t *testing.T) {
 		want domain.PermissionMode
 		run  func(w *tierDesk, id domain.ThreadID, title string) protocol.DispatchCommandParams
 	}{
-		"in full access, which was for one sentence": {domain.PermAuto, domain.PermAuto, func(w *tierDesk, _ domain.ThreadID, _ string) protocol.DispatchCommandParams {
+		"in the tier chosen for the new conversation": {domain.PermAuto, domain.PermBypass, func(w *tierDesk, _ domain.ThreadID, _ string) protocol.DispatchCommandParams {
 			w.d.says(decide.New, "", 0.95)
 			w.home("过一会儿再动手", domain.PermBypass)
 			w.putOff(w.begun(), words)

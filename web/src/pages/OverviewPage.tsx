@@ -211,7 +211,7 @@ export function OverviewPage() {
           <Composer
             id="home"
             onSend={send}
-            permission={{ usual: st && (st.runtime_config?.default_permission ?? "auto"), once: true, scope: t`只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外` }}
+            permission={{ usual: st && (st.runtime_config?.default_permission ?? "auto"), scope: t`新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句` }}
             into={{ judges: !latest && !!classifierQ.data?.on, goesOn: latest ?? line.newest?.goes_on, only: !!latest, recent: recent.filter((r) => r.id !== latest?.id) }}
             citable={citable}
             over={over}

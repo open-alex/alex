@@ -176,7 +176,7 @@ test("在对话里换一档只影响这一条，刷新后还在，放开一条�
   await page.goto("/settings?section=permission");
   await expect(tier(page, "自动")).toBeChecked();
 
-  // On the home page it is for one sentence.
+  // The home composer resets so a different conversation does not inherit the choice.
   await page.goto("/");
   await anew(page);
   await pick(page, "default");
@@ -200,10 +200,10 @@ for (const width of [390, 1440]) {
       await (await mode(page)).click();
       await page.locator('[data-perm-option="bypass"]').click();
       await expect(banner).toContainText("它能动整台设备，不只是当前目录。");
-      await expect(banner).toContainText(where === "chat" ? "这条对话改文件" : "只管接下来这一句。");
+      await expect(banner).toContainText(where === "home" ? "自动归到旧对话时只管这一句" : "直到你换回来");
       await expect(banner).not.toContainText("就检查并提交");
       const keep = page.getByRole("menuitem", { name: "还是用自动" }), sure = letGo(page);
-      await expect(sure).toHaveText(where === "chat" ? "这条对话完全放开" : "就这一句完全放开");
+      await expect(sure).toHaveText("这条对话完全放开");
       await expect(keep, "回车不会放开").toBeFocused();
       await still(page);
       for (const one of [banner.locator(".hm-note"), keep, sure]) await expect(one).toBeInViewport({ ratio: 1 });
@@ -213,7 +213,7 @@ for (const width of [390, 1440]) {
       await pick(page, "bypass");
       await expect(trigger(page)).toHaveText("完全放开");
       await trigger(page).click();
-      await expect(page.locator("[data-perm-popover]")).toContainText(where === "chat" ? "只改这条对话" : where === "new" ? "「完全放开」只管第一句" : "「完全放开」除外");
+      await expect(page.locator("[data-perm-popover]")).toContainText(where === "chat" ? "只改这条对话" : where === "new" ? "只改这条新对话" : "手动选中的对话会记住这一档");
       await page.locator('[data-perm-option="auto"]').click();
       await expect(await mode(page), "换得回来").toHaveText("自动");
     }
@@ -510,10 +510,9 @@ test.describe("任务在跑时换一档，紧接着再说一句", () => {
 test.describe("新开的对话选了完全放开", () => {
   test.use({ claude: slow });
   for (const [width, from] of [[390, "首页"], [1440, "新对话"]]) {
-    test(width + "px 从" + from + "说的：只有这一句是完全放开，跑的时候看得出这一轮和这条对话各是哪一档，后面的话按设置里的档", async ({ page, hubHome }) => {
+    test(width + "px 从" + from + "说的：后面的话也是完全放开，跑着的时候和刷新以后都写着", async ({ page, hubHome }) => {
       test.setTimeout(60_000);
       const turns = () => (existsSync(join(hubHome, "turns")) ? readFileSync(join(hubHome, "turns"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : []);
-      const both = page.locator("[data-turn-perm]");
       await page.setViewportSize({ width, height: 880 });
       await page.goto(from === "首页" ? "/" : "/c");
       await tierOf(page, "cc");
@@ -523,12 +522,9 @@ test.describe("新开的对话选了完全放开", () => {
       if (from === "首页") await enter(page);
       await expect(page).toHaveURL(/\/c\/./);
       await expect.poll(turns).toEqual([["把旧的都删了", "bypassPermissions"]]);
-      await expect(both).toHaveText("这一轮是「完全放开」，这条对话是「自动」");
-      await expect(await mode(page)).toHaveText("自动");
-      await expect(page.locator("[data-bypass-banner]")).toHaveCount(0);
-      await expect(own(page, "完全放开", "自动")).toBeVisible();
+      await expect(await mode(page)).toHaveText("完全放开");
       await page.reload();
-      await expect(both).toBeVisible();
+      await expect(await mode(page)).toHaveText("完全放开");
       await capture(page, "while-it-runs");
 
       await say(page, "再加一节交接");
@@ -536,11 +532,11 @@ test.describe("新开的对话选了完全放开", () => {
       expect(turns()).toHaveLength(1); // it is not stopped for that
       writeFileSync(join(hubHome, "go"), "");
       await expect(page.getByText("办好了：再加一节交接")).toBeVisible({ timeout: 20_000 });
-      expect(turns()).toEqual([["把旧的都删了", "bypassPermissions"], ["再加一节交接", "auto"]]);
-      await expect(both).toHaveCount(0);
+      expect(turns()).toEqual([["把旧的都删了", "bypassPermissions"], ["再加一节交接", "bypassPermissions"]]);
       await page.reload();
-      await expect(await mode(page)).toHaveText("自动");
-      await expect(own(page, "完全放开", "自动")).toHaveCount(1);
+      await expect(await mode(page)).toHaveText("完全放开");
+      await expect(page.locator("[data-turn-perm]")).toHaveCount(0);
+      await expect(page.getByText(/这条对话仍是/)).toHaveCount(0);
       await capture(page, "in-the-end");
     });
   }
@@ -692,4 +688,43 @@ test.describe("Claude", () => {
       await capture(page, "stopped-open");
     });
   }
+});
+
+test("首页选中一条对话完全放开，重启后仍记住，不改变其他对话和默认档，能换回来", async ({ page, site, request }) => {
+  test.setTimeout(45_000);
+  await page.goto("/c");
+  await say(page, "整理手册 [FAKE:TIER]");
+  await expect(heard(page, "auto")).toBeVisible();
+  const first = page.url();
+  await page.goto("/c");
+  await say(page, "核对日志 [FAKE:TIER]");
+  await expect(heard(page, "auto")).toBeVisible();
+  const other = page.url();
+  await page.goto("/");
+  await page.locator("[data-auto-route-toggle]").click();
+  await page.getByRole("menuitemradio", { name: /接着《整理手册/ }).click();
+  await pick(page, "bypass");
+  await say(page, "加一章 [FAKE:TIER]");
+  await enter(page);
+  await expect(page).toHaveURL(first);
+  await expect(heard(page, "bypass")).toBeVisible();
+  await expect(page.locator("[data-live-activity]")).toHaveCount(0);
+  await site.restart();
+  await page.reload();
+  await expect(await mode(page)).toHaveText("完全放开");
+  await say(page, "加目录 [FAKE:TIER]");
+  await expect(heard(page, "bypass")).toHaveCount(2);
+  await page.goto(other);
+  await expect(await mode(page)).toHaveText("自动");
+  await page.goto("/c");
+  await expect(await mode(page)).toHaveText("自动");
+  expect((await (await request.get("/api/v1/config")).json()).default_permission ?? "auto").toBe("auto");
+  await page.goto(first);
+  await expect(await mode(page)).toHaveText("完全放开");
+  await pick(page, "default");
+  await say(page, "再看一遍 [FAKE:TIER]");
+  await expect(heard(page, "default")).toBeVisible();
+  await page.reload();
+  await expect(await mode(page)).toHaveText("询问");
+  await capture(page, "narrowed");
 });

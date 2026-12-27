@@ -3601,6 +3601,10 @@ msgstr "只改这一份 profile，算一次新的改动，现在这版还能再�
 msgid "只改这条对话，发出下一句时生效。选得更宽，它的目标和还没到点的等待也一起放宽"
 msgstr "只改这条对话，发出下一句时生效。选得更宽，它的目标和还没到点的等待也一起放宽"
 
+#: src/pages/ChatPage.tsx
+msgid "只改这条新对话，直到你换回来"
+msgstr "只改这条新对话，直到你换回来"
+
 #: src/pages/ProfileEditor.tsx
 msgid "只查"
 msgstr "只查"
@@ -3635,14 +3639,6 @@ msgstr "只看这一轮"
 #: src/components/topics/TopicMenu.tsx
 msgid "只看这件事"
 msgstr "只看这件事"
-
-#: src/components/chat/Composer.tsx
-msgid "只管接下来这一句。做的时候改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
-msgstr "只管接下来这一句。做的时候改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
-
-#: src/pages/OverviewPage.tsx
-msgid "只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外"
-msgstr "只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外"
 
 #: src/pages/ProfileEditor.tsx
 msgid "只能从你已经允许的里面选。在群里只用得上标成只查的。"
@@ -4721,10 +4717,6 @@ msgstr "就绪"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "就绪 · {0} 模型"
 msgstr "就绪 · {0} 模型"
-
-#: src/components/chat/Composer.tsx
-msgid "就这一句完全放开"
-msgstr "就这一句完全放开"
 
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/home/Need.tsx
@@ -7050,10 +7042,6 @@ msgstr "新对话 · 默认档位"
 msgid "新对话与未显式指定档位的 CLI 命令将自动使用默认档位及其候选回退链。"
 msgstr "新对话与未显式指定档位的 CLI 命令将自动使用默认档位及其候选回退链。"
 
-#: src/pages/ChatPage.tsx
-msgid "新对话以后都用它，「完全放开」只管第一句"
-msgstr "新对话以后都用它，「完全放开」只管第一句"
-
 #: src/pages/PermissionCard.tsx
 msgid "新对话按这一档动手，网页、飞书私聊、命令行和定时任务都一样。选了马上生效。"
 msgstr "新对话按这一档动手，网页、飞书私聊、命令行和定时任务都一样。选了马上生效。"
@@ -7110,6 +7098,14 @@ msgstr "新开一件"
 #: src/components/models/ClassifierPanel.tsx
 msgid "新开一条"
 msgstr "新开一条"
+
+#: src/pages/OverviewPage.tsx
+msgid "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句"
+msgstr "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句"
+
+#: src/components/chat/Composer.tsx
+msgid "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
+msgstr "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 
 #. placeholder {0}: state(review)
 #: src/pages/InstructionCard.tsx
@@ -11319,8 +11315,8 @@ msgid "这条对话归到哪件事"
 msgstr "这条对话归到哪件事"
 
 #: src/components/chat/Composer.tsx
-msgid "这条对话改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
-msgstr "这条对话改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
+msgid "这条对话改文件、跑命令、联网都不再问你，也不再检查，直到你换回来。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
+msgstr "这条对话改文件、跑命令、联网都不再问你，也不再检查，直到你换回来。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 
 #: src/components/chat/Composer.tsx
 msgid "这条对话现在只读，不改文件。选一档之后才会动手。"

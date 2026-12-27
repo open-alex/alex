@@ -140,7 +140,7 @@ export async function fresh(page) {
 }
 
 /** 选「完全放开」，在同一张单子里先写清楚，再点这一下才放开。点开的对话里管整条，别处只管一句。 */
-export const letGo = (page) => page.getByRole("menuitem", { name: /^(就这一句|这条对话)完全放开$/ });
+export const letGo = (page) => page.getByRole("menuitem", { name: "这条对话完全放开", exact: true });
 
 /** 直接改这一个用例自己的库：把时间往前挪、放进以前的话。 */
 export const within = (home, work) => {
