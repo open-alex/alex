@@ -270,7 +270,14 @@ func TestAHalfThatHeHasCheckedAgain(t *testing.T) {
 // he stops it, what he says next has not finished anything, though none of it has changed
 // a file.
 func TestAHalfThatWasNotFinishedEither(t *testing.T) {
-	for how, ends := range map[string]string{"出错": "failed", "他停下了": "killed"} {
+	for how, over := range map[string]func(*site, *aTurn){
+		"出错":   func(s *site, turn *aTurn) { s.ends(turn, "failed") },
+		"断了联系": (*site).loses,
+		"他停下了": func(s *site, turn *aTurn) {
+			mustStop(s.t, s.h, turn.cmd.ThreadID, "")
+			s.ends(turn, "killed")
+		},
+	} {
 		for _, next := range []string{"日志在哪", "标题也改短一点"} {
 			t.Run(how+"，"+next, func(t *testing.T) {
 				t.Parallel()
@@ -279,11 +286,7 @@ func TestAHalfThatWasNotFinishedEither(t *testing.T) {
 				s.edit("login.go", "半截")
 				s.ends(turn, "failed")
 				s.checks("passed")
-				turn = s.turn(tid, "接着弄")
-				if ends == "killed" {
-					mustStop(t, s.h, tid, "")
-				}
-				s.ends(turn, ends)
+				over(s, s.turn(tid, "接着弄"))
 				if turn = s.turn(tid, next); next != "日志在哪" {
 					s.edit("title.go", "短")
 				}
@@ -299,6 +302,58 @@ func TestAHalfThatWasNotFinishedEither(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// What he said to go on with it ran out of quota as well, and Alex went on with that when it
+// was back. That has been done then, though the turn he said it for was not.
+func TestAHalfThatAlexWentOnWith(t *testing.T) {
+	for name, more := range map[string]string{"又改了一点": "大半", "还没来得及改": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid, turn := s.takesOn(twoColumns)
+			s.edit("login.go", "半截")
+			s.ends(turn, "failed")
+			s.checks("passed")
+			turn = s.turn(tid, "接着弄")
+			if more != "" {
+				s.edit("login.go", more)
+			}
+			s.hitsLimit(turn, 10*time.Hour)
+			was := len(toldIn(t, s.h, tid))
+			turn = s.quotaBack(tid, 10*time.Hour+time.Minute)
+			s.edit("login.go", "两列")
+			s.ends(turn, "done")
+			if left := s.left(); len(left) != 0 {
+				t.Fatalf("还剩 %v：%+v", left, s.control(mustThread(t, s.h, tid).MissionID).Uncommitted)
+			}
+			if told := toldIn(t, s.h, tid)[was:]; len(told) != 1 || !strings.Contains(told[0], "已提交") {
+				t.Fatalf("说的是 %q", told)
+			}
+		})
+	}
+}
+
+// He says it with something else while a turn is at work, and the turn for both breaks off
+// before anybody has looked at the first. It has not been gone on with either.
+func TestAHalfThatHeOnlyAddedTo(t *testing.T) {
+	s := newSite(t)
+	tid, turn := s.takesOn(twoColumns)
+	s.edit("login.go", "半截")
+	s.ends(turn, "failed")
+	s.checks("passed")
+	turn = s.turn(tid, "日志在哪")
+	s.says(tid, "两列也接着弄完", nil)
+	s.says(tid, "按钮再大一点", nil)
+	s.ends(turn, "done") // both of them are the next one
+	s.ends(s.running(), "failed")
+	turn = s.turn(tid, "标题也改短一点")
+	s.edit("title.go", "短")
+	s.ends(turn, "done")
+	s.wants(mustThread(t, s.h, tid).MissionID, "等你", "review", bothHeld)
+	if len(s.took) != 0 {
+		t.Fatalf("提交了 %v", s.took)
 	}
 }
 
@@ -486,6 +541,16 @@ func TestAHalfThatComesOutOfACopy(t *testing.T) {
 			}
 		})
 	}
+	t.Run("在副本里接着弄又断了，再放回去，又说了别的", func(t *testing.T) {
+		t.Parallel()
+		r, res, _ := half(t, "出错")
+		next, _ := r.say("接着弄", map[string]any{"thread_id": string(res.ThreadID)})
+		r.hand.events <- protocol.AdapterEvent{SessionID: next.SessionID, Kind: "error", ErrorClass: domain.ErrAPI5xx, ErrorMessage: "exit 1"}
+		waitForCondition(t, 30*time.Second, func() bool { return len(halfCopyOf(t, r, res).Vain) == 1 }, "it to break off")
+		r.calls(res, http.MethodPost, "merge", nil, http.StatusOK, "放回去了")
+		another(r, res)
+		r.comesTo(res, "等你", "前面「再写上说明」没做完，help.go、title.go 改了还没有检查和提交。")
+	})
 	t.Run("在副本里接着做完，再放回去，又说了别的", func(t *testing.T) {
 		t.Parallel()
 		r, res, req := half(t, "出错")

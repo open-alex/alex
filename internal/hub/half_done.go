@@ -29,17 +29,29 @@ func ordersOn(text string) bool {
 // noteHalf is told of a turn that is over, and whether it has changed something. It notes
 // what is only half done now, and takes off what is not any more. It reports whether that
 // was the last of it.
-func noteHalf(ctx context.Context, h *Hub, u *store.Uncommitted, sess domain.Session, command, outcome string, made bool) (finished bool) {
-	switch {
-	case made && (outcome == "failed" || outcome == "waits"):
-		u.Half = with(u.Half, toDo(ctx, h, sess, command))
-	case made && (outcome == "put back" || outcome == "brought back"):
-		u.Half = with(u.Half, halfIn(ctx, h, sess))
-	case outcome == "done" && len(u.Half) > 0:
+func noteHalf(ctx context.Context, h *Hub, u *store.HalfDone, sess domain.Session, command, outcome string, made bool) (finished bool) {
+	switch outcome {
+	case "failed", "waits", "interrupted":
+		did := toDo(ctx, h, sess, command)
+		if len(u.Half) > 0 {
+			u.Vain = with(u.Vain, did)
+		}
+		if made && outcome != "interrupted" {
+			u.Half = with(u.Half, did)
+		}
+	case "put back", "brought back":
+		if in := halfIn(ctx, h, sess); made {
+			u.Half, u.Vain = with(u.Half, in.Half), with(u.Vain, in.Vain)
+		}
+	case "done":
+		if len(u.Half) == 0 {
+			return false
+		}
 		did := toDo(ctx, h, sess, command)
 		said := whatHeAsked(ctx, h, did)
 		turn, _ := h.store.BegunWith(ctx, command, sess.ID)
 		d, _, _ := h.store.TurnFor(ctx, turn)
+		u.Vain = less(u.Vain, did)
 		u.Half = slices.DeleteFunc(slices.Clone(u.Half), func(id domain.MessageID) bool {
 			text, there, _ := requestIn(ctx, h, id)
 			return slices.Contains(did, id) || there && slices.Contains(said, text)
@@ -48,9 +60,20 @@ func noteHalf(ctx context.Context, h *Hub, u *store.Uncommitted, sess domain.Ses
 		if d.Item.AuthorID == handoverAuthor || slices.ContainsFunc(said, ordersOn) || slices.Contains(said, strings.Join(whatHeAsked(ctx, h, u.Half), "\n\n")) {
 			u.Half = nil
 		}
-		return len(u.Half) == 0
+		if len(u.Half) == 0 {
+			*u = store.HalfDone{}
+			return true
+		}
 	}
 	return false
+}
+
+func less(ids, some []domain.MessageID) []domain.MessageID {
+	return slices.DeleteFunc(slices.Clone(ids), func(id domain.MessageID) bool { return slices.Contains(some, id) })
+}
+
+func sameHalf(a, b store.HalfDone) bool {
+	return slices.Equal(a.Half, b.Half) && slices.Equal(a.Vain, b.Vain)
 }
 
 func with(ids, more []domain.MessageID) []domain.MessageID {
@@ -68,17 +91,17 @@ func with(ids, more []domain.MessageID) []domain.MessageID {
 const halfCopies = "half-in-copy:"
 
 type halfCopy struct {
-	Path string             `json:"path"`
-	Half []domain.MessageID `json:"half"`
+	Path string `json:"path"`
+	store.HalfDone
 }
 
-func halfIn(ctx context.Context, h *Hub, sess domain.Session) []domain.MessageID {
+func halfIn(ctx context.Context, h *Hub, sess domain.Session) store.HalfDone {
 	var in halfCopy
 	raw, err := h.store.GetSystemState(ctx, halfCopies+string(sess.ThreadID))
 	if err != nil || json.Unmarshal([]byte(raw), &in) != nil || sess.WorktreePath == "" || in.Path != sess.WorktreePath {
-		return nil
+		return store.HalfDone{}
 	}
-	return in.Half
+	return in.HalfDone
 }
 
 // noteHalfIn does it with a turn in a copy.
@@ -87,12 +110,11 @@ func noteHalfIn(ctx context.Context, h *Hub, sess domain.Session, command, outco
 		return nil
 	}
 	was := halfIn(ctx, h, sess)
-	u := store.Uncommitted{Half: was}
-	noteHalf(ctx, h, &u, sess, command, outcome, made)
-	if slices.Equal(u.Half, was) {
+	now := was
+	if noteHalf(ctx, h, &now, sess, command, outcome, made); sameHalf(now, was) {
 		return nil
 	}
-	raw, _ := json.Marshal(halfCopy{Path: sess.WorktreePath, Half: u.Half})
+	raw, _ := json.Marshal(halfCopy{sess.WorktreePath, now})
 	return h.store.SetSystemState(ctx, halfCopies+string(sess.ThreadID), string(raw))
 }
 
@@ -118,11 +140,10 @@ func noteHalfInLine(ctx context.Context, h *Hub, mid domain.MissionID, sess doma
 			_, put := putOff(ctx, h, id)
 			return put
 		})
-		u := store.Uncommitted{Half: c.Half}
-		if noteHalf(ctx, h, &u, sess, command, outcome, its); slices.Equal(u.Half, c.Half) {
+		was := c.HalfDone
+		if noteHalf(ctx, h, &c.HalfDone, sess, command, outcome, its); sameHalf(c.HalfDone, was) {
 			return nil
 		}
-		c.Half = u.Half
 		_, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
 		return err
 	})
@@ -137,11 +158,11 @@ func settleInLine(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mis
 	if ctx.Value(nodeReadLoopKey{}) != nil { // whoever is asked may answer on that very loop. The next look is right behind it
 		return c, false
 	}
-	got, key, ok := hadTheRest(ctx, h, mid, []domain.ThreadID{c.Thread}, c.Half)
+	got, key, ok := hadTheRest(ctx, h, mid, []domain.ThreadID{c.Thread}, c.HalfDone)
 	if got != restDone { // the answer stays there until he says something more
 		return c, ok
 	}
-	c.Half = nil
+	c.HalfDone = store.HalfDone{}
 	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
 	if err != nil {
 		return c, false
@@ -202,15 +223,15 @@ func nothingHalf(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 	if err != nil {
 		return c, false
 	}
-	got, key, ok := hadTheRest(ctx, h, mid, u.Threads, u.Half)
+	got, key, ok := hadTheRest(ctx, h, mid, u.Threads, u.HalfDone)
 	if !ok {
 		return c, false
 	}
 	defer h.placing.Delete(key)
 	op := store.ControlChange{Now: h.now(), Also: u.Threads}
 	if got == restDone {
-		c.Half = slices.DeleteFunc(slices.Clone(c.Half), func(id domain.MessageID) bool { return slices.Contains(u.Half, id) })
-		u.Half, u.Heard, c.Uncommitted = nil, "", &u
+		c.Half = less(c.Half, u.Half)
+		u.HalfDone, u.Heard, c.Uncommitted = store.HalfDone{}, "", &u
 		op.State = c
 		if c, err = h.store.ChangeControl(ctx, mid, op); err != nil {
 			return c, false
@@ -240,29 +261,28 @@ const (
 )
 
 // finishing is the key of that question in placing: whether so much of what broke off is
-// done by what he has said up to a message.
+// done by so much of what he has said up to a message.
 type finishing struct {
 	heardUpTo
-	half int
+	half, words int
 }
 
-// hadTheRest finds that out by all he has said in these conversations since. What broke off
-// as well, or was stopped, has not finished anything. The answer may take until a later
-// round, and is there until the key is deleted.
-func hadTheRest(ctx context.Context, h *Hub, mid domain.MissionID, threads []domain.ThreadID, half []domain.MessageID) (got theRest, key finishing, ok bool) {
-	words, err := h.store.OwnersWords(ctx, theOwner, each(threads, half[len(half)-1]))
+// hadTheRest finds that out by all he has said in these conversations since, as far as that
+// has been done. The answer may take until a later round, and is there until the key is
+// deleted.
+func hadTheRest(ctx context.Context, h *Hub, mid domain.MissionID, threads []domain.ThreadID, u store.HalfDone) (got theRest, key finishing, ok bool) {
+	words, err := h.store.OwnersWords(ctx, theOwner, each(threads, u.Half[len(u.Half)-1]))
 	if err != nil {
 		return got, key, false
 	}
 	words = slices.DeleteFunc(words, func(w store.Saying) bool {
-		d, _, err := h.store.TurnFor(ctx, w.ID) // what went into a turn that was at work has none of its own
-		return w.Picked || ordersCheck(w.Text) || err == nil && slices.Contains([]string{"failed", "interrupted", "needs_review"}, d.State)
+		return w.Picked || ordersCheck(w.Text) || slices.Contains(u.Vain, w.ID)
 	})
 	if len(words) == 0 {
 		return restNotDone, key, true
 	}
-	key = finishing{heardUpTo{mid, words[len(words)-1].ID}, len(half)}
-	got, ok = inTime(h, key, smallWait, func() theRest { return hadItDone(context.WithoutCancel(ctx), h, half, words) })
+	key = finishing{heardUpTo{mid, words[len(words)-1].ID}, len(u.Half), len(words)}
+	got, ok = inTime(h, key, smallWait, func() theRest { return hadItDone(context.WithoutCancel(ctx), h, u.Half, words) })
 	return got, key, ok
 }
 

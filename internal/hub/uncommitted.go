@@ -217,6 +217,11 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	was, blind, unsure := c.Uncommitted, c.Blind != nil, len(c.Unseen) > 0
 	c.Blind = nil
 	if !r.Changed() && (was == nil || was.GoesOn()) { // a check goes on, and would find out if somebody else changed something
+		if was != nil && c.Phase != "repairing" {
+			before := was.HalfDone
+			noteHalf(ctx, h, &was.HalfDone, sess, command, outcome, false)
+			blind = blind || !sameHalf(was.HalfDone, before)
+		}
 		if blind {
 			_, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
 		}
@@ -232,7 +237,7 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	}
 	asks := err == nil && outcome == "done" && q.Turn == command // what it made is half of something, and how that goes on is up to him
 	made, gone := c.See(sess.NodeID, r, unsure, beside(ctx, h, mid, sess.NodeID, project.Repository)...)
-	finished := !repair && c.Uncommitted != nil && noteHalf(ctx, h, c.Uncommitted, sess, command, outcome, made)
+	finished := !repair && c.Uncommitted != nil && noteHalf(ctx, h, &c.Uncommitted.HalfDone, sess, command, outcome, made)
 	if u := c.Uncommitted; !made && u != nil && u.Hold == store.HoldChoice && c.Thread == th.ID {
 		made = !leftOpen(ctx, h, th.ID) // there may be nothing left to change after his answer
 	} else if !made && u != nil && u.Hold == store.HoldLimit { // or once the quota is back
@@ -825,6 +830,9 @@ func seeAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 		return settleGone(ctx, h, mid, c, was, fateOf(ctx, h, mid, was, gone, got.Files)) == nil
 	}
 	u.Look = false
+	if turn.ID != "" { // and what it was to do is not done
+		noteHalf(ctx, h, &u.HalfDone, turn, "", "failed", false)
+	}
 	if project.Finish == "verify" {
 		u.Ask, u.Change.DirtyStart = nil, false
 	}
@@ -977,7 +985,7 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (s
 	switch {
 	case commit:
 		if len(u.Half) > 0 || unseen(u) { // he has been told, and takes it as it is
-			c.Half = nil
+			c.HalfDone = store.HalfDone{}
 		}
 		u.Agree()
 		last, err := h.store.LastSaid(ctx, u.Threads)
@@ -986,7 +994,7 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (s
 		}
 		u.LetGo(last)
 	case verify:
-		u.Half = nil // he has read what is not done in them, and that is all he can say
+		u.HalfDone = store.HalfDone{} // he has read what is not done in them, and that is all he can say
 	default:
 		u.Only = len(u.Half) > 0
 	}

@@ -143,8 +143,8 @@ func TestWhatIsPutBackInPartIsNotCommitted(t *testing.T) {
 	}
 }
 
-// judges stands in for a model that is asked whether he wants to see a change first. He
-// does if he has said so in what it is shown.
+// judges stands in for a model that is asked whether he wants to see a change first, or has
+// had one finished. He does if he has said so in what it is shown.
 func (r *copyRig) judges() {
 	r.t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -163,6 +163,10 @@ func (r *copyRig) judges() {
 				}
 			case decide.Let:
 				choice = "not_yet"
+			case decide.Finish:
+				if choice = "not_said"; strings.Contains(q.State, "接着") {
+					choice = "goes_on"
+				}
 			}
 			answers[name] = map[string]any{"choice": choice, "confidence": 0.96, "probabilities": map[string]float64{choice: 0.96}}
 		}
