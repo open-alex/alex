@@ -281,19 +281,29 @@ func (d *Daemon) managedText(p *protocol.DispatchCommandParams, env []string) ([
 	if p.Harness == domain.HarnessCC {
 		clean = append(clean, "CLAUDE_SECURESTORAGE_CONFIG_DIR="+from)
 	}
+	text, err := skillInstructions(p.Skills)
+	if err != nil {
+		return nil, err
+	}
+	p.PrefixBlock += text
+	return clean, nil
+}
+
+// A bounded round uses the very same text-only representation as a managed
+// Claude turn. Scripts and paths that would require file access stay out.
+func skillInstructions(skills []protocol.Skill) (string, error) {
 	var instructions strings.Builder
 	names := map[string]bool{}
-	for _, skill := range p.Skills {
+	for _, skill := range skills {
 		text, ok := skill.Instructions()
 		if !ok || names[skill.Name] {
-			return nil, say.Errorf("技能清单无效或超过上限")
+			return "", say.Errorf("技能清单无效或超过上限")
 		}
 		names[skill.Name] = true
 		instructions.WriteString(text)
 		if instructions.Len() > protocol.MaxSkillText {
-			return nil, say.Errorf("操作规程超过执行器上下文限制")
+			return "", say.Errorf("操作规程超过执行器上下文限制")
 		}
 	}
-	p.PrefixBlock += instructions.String()
-	return clean, nil
+	return instructions.String(), nil
 }

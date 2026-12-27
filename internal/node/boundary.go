@@ -39,7 +39,14 @@ func (d *Daemon) mayContinue(p protocol.DispatchCommandParams) bool {
 		p.ChatNetwork || (p.SkillDigest != "" || len(p.Skills) > 0) && p.SkillDigest != protocol.SkillDigest(p.Skills) {
 		return false
 	}
-	return p.Harness == domain.HarnessFake || p.Harness == domain.HarnessCC && d.grant != nil && p.SkillDigest != "" && !slices.ContainsFunc(p.Skills, func(skill protocol.Skill) bool { return !skill.Valid() || len(skill.Files) > 0 })
+	if p.Harness == domain.HarnessFake {
+		return true
+	}
+	if p.Harness != domain.HarnessCC || d.grant == nil || p.SkillDigest == "" {
+		return false
+	}
+	_, err := skillInstructions(p.Skills)
+	return err == nil
 }
 
 // limits is the grant that a turn of the owner's goes by, or none. He may have said

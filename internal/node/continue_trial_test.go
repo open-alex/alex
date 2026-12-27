@@ -2,6 +2,7 @@ package node
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -45,9 +46,18 @@ func TestContinueTrialDeviceBoundary(t *testing.T) {
 	if !d.mayContinue(p) {
 		t.Fatal("plain text skill rejected")
 	}
-	p.Skills[0].Files = map[string]string{"notes.txt": "notes"}
+	p.Skills[0].Files = map[string]string{"templates/notes.md": "notes"}
 	p.SkillDigest = protocol.SkillDigest(p.Skills)
-	if d.mayContinue(p) {
-		t.Fatal("skill files accepted")
+	if !d.mayContinue(p) || d.limits(p) != d.grant {
+		t.Fatal("read-only template stopped a bounded round or changed its access")
+	}
+	for name, body := range map[string]string{
+		"notes.txt": "notes", "scripts/tool.sh": "exit 1", "assets/big.txt": strings.Repeat("x", protocol.MaxSkillText),
+	} {
+		p.Skills[0].Files = map[string]string{name: body}
+		p.SkillDigest = protocol.SkillDigest(p.Skills)
+		if d.mayContinue(p) {
+			t.Fatalf("accepted invalid resource %s", name)
+		}
 	}
 }
