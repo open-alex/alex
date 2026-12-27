@@ -508,6 +508,24 @@ func startsOfTurns() []startOfTurn {
 				w.mac.done(cmd)
 				return w.next()
 			}},
+		{"the home page, both confirmed parts", anew, []string{"sendParts"},
+			func(_, _, picked domain.PermissionMode) bool { return picked != domain.PermBypass },
+			func(w *tierDesk, _ domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				splitClassifier(w.T, w.h, nil)
+				res := w.home(words+"，另查一下展览的开放时间", picked)
+				if res.Asking == nil {
+					w.Fatalf("split without confirmation: %+v", res)
+				}
+				w.tap(res.Asking.ID, labelled(w.T, res.Asking, "分开做"))
+				first := w.next()
+				w.mac.done(first) // these share the same hosted checkout
+				second := w.next()
+				if first.ThreadID == second.ThreadID || first.PermissionMode != second.PermissionMode || first.By != second.By || !strings.Contains(second.UserPrompt, "另查一下展览的开放时间") {
+					w.Fatal("each part must start independently with the confirmed tier")
+				}
+				wantTier(w.T, w.h, first.ThreadID, string(second.PermissionMode))
+				return second
+			}},
 		{"Feishu, something new", anew, nil, nil,
 			func(w *tierDesk, _ domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
 				w.d.says(decide.New, "", 0.95)
