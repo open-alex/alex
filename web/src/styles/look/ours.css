@@ -104,6 +104,17 @@
   .look .composer textarea.composer-editor::placeholder { opacity: 1; }
   .look .app[data-companion-talk] .companion-composer[data-compact=auto] textarea.composer-editor::placeholder { font-size: inherit; }
 
+  /* The toolbar always needs the full height of its row. Only ease the padding as it unfolds. */
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not(.reduce-motion) .look .composer.companion-composer { transition: border-color var(--motion-feedback), padding-block var(--motion-overlay) var(--ease-standard); }
+  }
+  /* Track the keyboard immediately. Only the space for the floating tabs moves with them. */
+  .look .app[data-tier=mobile] .dock.companion-composer-dock { transition-duration: var(--motion-overlay); }
+  .look[data-kb-open=true] .app[data-tier=mobile] .dock.companion-composer-dock { padding-bottom: 10px; margin-bottom: var(--hm-kb, 0px); transition-duration: var(--motion-feedback); }
+  @media (prefers-reduced-motion: reduce) {
+    .look .app[data-tier=mobile] .dock.companion-composer-dock { transition: none; }
+  }
+
   /* Why something cannot be done, and what went wrong. */
   .look .hm-bad { color: var(--status-error); }
   .look .hm-warn { color: var(--status-attention); }

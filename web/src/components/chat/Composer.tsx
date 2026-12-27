@@ -14,7 +14,6 @@ import { Head, Item, Line, Menu, Note } from "@/components/look/Menu";
 import { effortShort, effortsForSelection, harnessDisplayName } from "@/components/models/modelUtils";
 import { EMPTY_OVERRIDE, goOn, type Offer, type Quoted } from "@/lib/choice";
 import { sendOnEnter } from "@/lib/composer";
-import { reducedMotion } from "@/lib/motion";
 import { matchHarnessMatrix, nameInEffect, permissionTiers, tierName, tierNote } from "@/lib/permission";
 
 /** 能接着说的一条，能引用的一句。 */
@@ -151,8 +150,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   // 手机：没在写就收成一行。权限不是自动的一直露着。
   const [focused, setFocused] = useState(false);
   const expanded = phone && (focused || !!text.trim() || !!quote || files.items.length > 0 || mode !== "auto" || !!actual);
-  const box = useTurn(expanded);
-  useKeyboard(phone && focused);
+  useKeyboard(editor, phone, focused);
   const height = useTall(editor, text, expanded);
 
   /** 手机上选过的，写成一片一片，点叉就恢复。 */
@@ -206,7 +204,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
             </div>
           )}
         </div>
-        <div ref={box} className={"composer" + (phone ? " companion-composer" : "") + (over ? " is-drag" : "") + (tall ? " is-tall" : "")} data-compact={phone ? "auto" : "off"} data-expanded={expanded || undefined} data-perm={perm} data-has={!!text.trim()} data-bypass={mode === "bypass" || undefined} style={{ position: "relative" }}>
+        <div className={"composer" + (phone ? " companion-composer" : "") + (over ? " is-drag" : "") + (tall ? " is-tall" : "")} data-compact={phone ? "auto" : "off"} data-expanded={expanded || undefined} data-perm={perm} data-has={!!text.trim()} data-bypass={mode === "bypass" || undefined} style={{ position: "relative" }}>
           {phone && <span className="composer-surface" aria-hidden="true" />}
           <div className="composer-editor-wrap">
             <textarea ref={editor} rows={1} className="composer-editor" style={{ height }} value={text} disabled={shut} placeholder={over ? t`松开就加进来，单个不超过 32 MB` : placeholder} spellCheck={false} enterKeyHint={phone ? "enter" : "send"} data-empty={!text.trim()}
@@ -462,19 +460,6 @@ function ago(at: string) {
   return min < 1 ? t`刚刚` : min < 60 ? t`${min} 分钟前` : min < 1440 ? t`${Math.floor(min / 60)} 小时前` : t`${Math.floor(min / 1440)} 天前`;
 }
 
-/** 手机上收成一行、又摊开，慢慢长高。 */
-function useTurn(expanded: boolean) {
-  const box = useRef<HTMLDivElement>(null);
-  const was = useRef({ expanded, height: 0 });
-  useLayoutEffect(() => {
-    const el = box.current!, height = el.offsetHeight;
-    if (was.current.expanded !== expanded && was.current.height && !reducedMotion())
-      el.animate([{ height: `${was.current.height}px` }, { height: `${height}px` }], { duration: 220, easing: "cubic-bezier(.22,1,.36,1)" });
-    was.current = { expanded, height };
-  });
-  return box;
-}
-
 /** 写几行就长几行，到头了在里面滚，上限由样式定。量的时候外面那一层先定住，不让上面的对话跟着动。 */
 function useTall(editor: { current: HTMLTextAreaElement | null }, text: string, expanded: boolean) {
   const [tall, setTall] = useState<number>();
@@ -503,19 +488,29 @@ function useTall(editor: { current: HTMLTextAreaElement | null }, text: string, 
 }
 
 /** 手机键盘出来的时候：上面那一条先收着，输入框贴着键盘。 */
-function useKeyboard(on: boolean) {
-  useEffect(() => {
-    const look = document.querySelector<HTMLElement>(".look");
-    if (!on || !look) return;
+function useKeyboard(editor: { current: HTMLTextAreaElement | null }, phone: boolean, focused: boolean) {
+  useLayoutEffect(() => {
+    const look = editor.current?.closest<HTMLElement>(".look");
+    if (!phone || !look) return;
     const view = window.visualViewport;
-    const fit = () => look.style.setProperty("--hm-kb", view && window.innerHeight - view.height > 120 ? `${window.innerHeight - view.height}px` : "0px");
-    look.dataset.kbOpen = "true";
-    fit();
-    view?.addEventListener("resize", fit);
-    return () => {
+    const inset = () => view && view.scale === 1 ? Math.max(0, Math.round(window.innerHeight - view.height - view.offsetTop)) : 0;
+    // 点发送后焦点可能先走，键盘还在收。等可见区域恢复才把底栏放回来。
+    const fit = () => {
+      const height = inset();
+      if (!focused && !height) return clear();
+      look.dataset.kbOpen = "true";
+      look.style.setProperty("--hm-kb", `${height}px`);
+    };
+    const clear = () => {
       delete look.dataset.kbOpen;
       look.style.removeProperty("--hm-kb");
       view?.removeEventListener("resize", fit);
+      view?.removeEventListener("scroll", fit);
     };
-  }, [on]);
+    if (!focused && !inset()) return;
+    fit();
+    view?.addEventListener("resize", fit);
+    view?.addEventListener("scroll", fit);
+    return clear;
+  }, [editor, phone, focused]);
 }

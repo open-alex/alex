@@ -1,0 +1,117 @@
+import { writeFile } from "node:fs/promises";
+import { test, expect, capture } from "./fixture.js";
+
+// 没报出自动权限的 Claude 会在输入框上方留下两行说明。
+const claude = `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] !== "-p") { console.log("2.1.0"); process.exit(0); }
+const id = args.includes("--resume") ? args[args.indexOf("--resume") + 1] : require("node:crypto").randomUUID();
+const line = (v) => console.log(JSON.stringify({ ...v, session_id: id }));
+line({ type: "system", subtype: "init" });
+const text = "Claude 收到了";
+line({ type: "assistant", message: { content: [{ type: "text", text }] } });
+line({ type: "result", subtype: "success", is_error: false, result: text, usage: { input_tokens: 1, output_tokens: 1 } });
+`;
+
+// 等按钮稳定再点会漏掉中间的遮挡。每一帧都量可见范围，在按钮上中下各试一次命中。
+async function observe(page) {
+  await page.evaluate(() => {
+    window.framesSeen = [];
+    const frame = (t) => {
+      if (!window.framesSeen) return;
+      requestAnimationFrame(frame);
+      const box = document.querySelector(".companion-composer");
+      const nav = document.querySelector(".mob-bnav");
+      if (!box || !nav) return;
+      const style = getComputedStyle(nav.closest(".mob-bnav-wrap"));
+      const top = style.visibility === "visible" && +style.opacity > 0 ? nav.getBoundingClientRect().top : innerHeight;
+      const view = visualViewport.height + visualViewport.offsetTop;
+      const bottom = box.getBoundingClientRect().bottom;
+      const controls = [...box.querySelectorAll("textarea, .cbar button")].filter((el) => el.offsetWidth);
+      const bad = [];
+      let low = 0;
+      for (const el of controls) {
+        const b = el.getBoundingClientRect();
+        low = Math.max(low, b.bottom);
+        const misses = [b.top + 5, b.top + b.height / 2, b.bottom - 5].filter((y) => !el.contains(document.elementFromPoint(b.x + b.width / 2, y)));
+        if (b.bottom > Math.min(top, view, bottom) + 0.5 || (!el.disabled && misses.length))
+          bad.push({ name: el.getAttribute("aria-label") || "输入框", bottom: b.bottom, misses });
+      }
+      window.framesSeen.push({ t: Math.round(t), note: !!document.querySelector("[data-perm-note]"), top, view, bottom, low, bad });
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
+// 无头浏览器没有软键盘。分几步缩放可见范围，覆盖键盘先收和输入框先失去焦点两种顺序。
+const keyboard = (page, heights) => page.evaluate(async (heights) => {
+  for (const height of heights) {
+    Object.defineProperty(visualViewport, "height", { value: innerHeight - height, configurable: true });
+    visualViewport.dispatchEvent(new Event("resize"));
+    await new Promise(requestAnimationFrame);
+  }
+}, heights);
+
+const settled = (page) => page.waitForFunction(() => [...document.querySelectorAll(".companion-composer-dock, .companion-composer, .mob-bnav-wrap")]
+  .every((el) => !el.getAnimations().some((a) => a.playState === "running")));
+
+for (const width of [390, 320]) {
+  test.describe(width + "px", () => {
+    test.use({ entry: "domain", claude, viewport: { width, height: 880 }, hasTouch: true, isMobile: width === 320 });
+    for (const calm of [false, true]) test((calm ? "减弱动效" : "正常动效") + "，权限提示出现和键盘收放时，附件、权限和发送始终按得到", async ({ page, request }) => {
+      await page.emulateMedia({ reducedMotion: calm ? "reduce" : "no-preference" });
+      const tier = await request.put("/api/v1/tiers/workhorse", { headers: { "X-Alex-Web": "1" }, data: { candidates: [{ harness: "cc" }], is_default: true } });
+      expect(tier.ok()).toBeTruthy();
+      await page.goto("/c");
+      const box = page.locator("main textarea:visible");
+      const send = page.getByRole("button", { name: "发送消息" });
+      const nav = page.locator(".mob-bnav");
+      await expect(box).toBeVisible();
+      await expect(nav).toBeVisible();
+      await observe(page);
+      await box.fill("先记下");
+      await capture(page, "focus");
+      await send.tap();
+      const note = page.locator("[data-perm-note]");
+      await expect(note).toContainText("询问");
+      expect(await note.evaluate((el) => el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight))).toBeGreaterThan(1.5);
+      await capture(page, "note");
+      await expect(nav).toBeVisible();
+      await settled(page);
+      await capture(page, "rest");
+
+      await box.tap();
+      await box.fill("再记下");
+      await keyboard(page, [96, 192, 336]);
+      await expect(nav).toBeHidden();
+      await settled(page);
+      await capture(page, "keyboard");
+      if (width === 320) {
+        await box.blur();
+        await page.waitForTimeout(180); // 模拟失焦后软键盘仍在原位
+        await expect(nav).toBeHidden();
+      }
+      await keyboard(page, [224, 80, 0]);
+      if (width === 390) await box.blur();
+      await expect(nav).toBeVisible();
+      await settled(page);
+      await capture(page, "typing");
+      const frames = await page.evaluate(() => { const log = window.framesSeen; delete window.framesSeen; return log; });
+      const path = test.info().outputPath("frames.json");
+      await writeFile(path, JSON.stringify(frames, null, 2));
+      await test.info().attach("frames", { path, contentType: "application/json" });
+
+      for (const button of [page.locator("[data-composer-add]"), page.locator("[data-perm-trigger]")]) {
+        await button.tap();
+        await expect(button).toHaveAttribute("aria-expanded", "true");
+        await page.keyboard.press("Escape");
+        await expect(button).toHaveAttribute("aria-expanded", "false");
+      }
+      await send.tap();
+      await expect(page.locator("[data-turn-answer]").filter({ hasText: "Claude 收到了" })).toHaveCount(2);
+      expect(frames.some((f) => f.note && f.top < 880)).toBe(true);
+      expect(frames.some((f) => f.view === 544 && f.low <= 544)).toBe(true);
+      expect(frames.filter((f) => f.bad.length).slice(0, 3), "底栏、键盘或输入框边缘挡住了按钮").toEqual([]);
+    });
+  });
+}
