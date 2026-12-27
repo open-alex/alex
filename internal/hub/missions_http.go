@@ -79,9 +79,16 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 			Constraints []string        `json:"constraints"`
 			Milestones  []string        `json:"milestones"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.Goal) == "" {
-			http.Error(w, "title and goal required", http.StatusBadRequest)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Goal) == "" {
+			http.Error(w, "goal required", http.StatusBadRequest)
 			return
+		}
+		if strings.TrimSpace(req.Title) == "" {
+			req.Title = titleFrom(req.Goal)
+			if req.Title == "" {
+				http.Error(w, "goal required", http.StatusBadRequest)
+				return
+			}
 		}
 		ag, _, err := h.EnsureDefaults(r.Context())
 		if err != nil {

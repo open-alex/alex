@@ -2,12 +2,13 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Archive } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { Link, useLocation } from "wouter";
+import { Link } from "wouter";
 import { api } from "@/api/client";
 import { useStays } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { Head, Item, Line, Menu } from "@/components/look/Menu";
-import { writeChoice, readChoice } from "@/lib/composer";
+import { useProjectTalk } from "./useProjectTalk";
+import "./navigation.css";
 import { useOnly } from "@/components/topics/only";
 import { TopicMenu } from "@/components/topics/TopicMenu";
 import { reducedMotion } from "@/lib/motion";
@@ -61,6 +62,9 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   const { colorOf, paint } = useDots();
   const by: By = layout.tree?.by ?? "project", shut = layout.tree?.shut;
   const [filter, setFilter] = useState<Filter>("all");
+  const [quick, setQuick] = useState<"unread" | "failed" | "">("");
+  const unreadCount = talks.filter((item) => item.unread).length;
+  const failedCount = talks.filter((item) => item.failed).length;
   const seen = useRef<Record<By, string[]>>({ project: [], device: [], state: [], time: [], folder: [] });
   const groups = useMemo(() => grouped(talks, by, seen.current[by]), [talks, by]);
 
@@ -74,13 +78,13 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   };
   const isCurrent = (talk: Talk) => talk.id === current;
   /** 正在找、在筛，对得上的都摊开着，这时候不能收。 */
-  const spread = filter !== "all" || narrowed;
+  const spread = filter !== "all" || narrowed || !!quick;
   const groupOpen = (g: Group) => spread || isOpen(g.key, () => by !== "project" || g.talks.some((x) => active(x) || isCurrent(x) || Date.now() - x.at < QUIET));
   const twigOpen = (twig: Twig) => spread || isOpen(twig.key, () => twig.talks.some((x) => active(x) || isCurrent(x)));
   /** 先记下来的先丢：接口只收这么多。 */
   const store = (change: Record<string, boolean>) => save({ tree: { by, shut: Object.fromEntries(Object.entries({ ...shut, ...change }).slice(-900)) } });
 
-  const shown = groups.map((g) => ({ g, talks: g.talks.filter((x) => passes(x, filter)) })).filter((x) => x.talks.length > 0);
+  const shown = groups.map((g) => ({ g, talks: g.talks.filter((x) => quick === "unread" ? x.unread : quick === "failed" ? x.failed : passes(x, filter)) })).filter((x) => x.talks.length > 0);
   const count = (f: Filter) => (f === "wait" ? (narrowed ? waiting(talks) : owner) : talks.filter((x) => passes(x, f)).length);
   const elsewhere = filter === "wait" && !narrowed ? Math.max(0, owner - waiting(talks)) : 0;
   const allShut = !spread && shown.length > 0 && shown.every(({ g }) => !groupOpen(g));
@@ -104,7 +108,7 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   };
   const [sorting, setSorting] = useState(false);
   const sort = useRef<HTMLButtonElement>(null);
-  const begin = useBegin();
+  const begin = useProjectTalk();
   const only = useOnly();
 
   const rows = () => [...box.current!.querySelectorAll<HTMLElement>("[data-node]")].filter((el) => !el.closest("[inert]"));
@@ -146,7 +150,7 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
     setSorting(false);
     setNarrow({ ...narrow, ...change });
   };
-  const none = words || narrow.node ? t`没有匹配的对话` : narrow.place === "archived" ? t`没有归档的对话` : narrow.place ? t`群里还没有人问过` : EMPTY[filter];
+  const none = quick === "failed" ? t`没有失败的对话` : quick === "unread" ? t`没有未读对话` : words || narrow.node ? t`没有匹配的对话` : narrow.place === "archived" ? t`没有归档的对话` : narrow.place ? t`群里还没有人问过` : EMPTY[filter];
   return (
     <>
       <div className="sbb hm-tree" data-tree="rails">
@@ -167,7 +171,21 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
           setFinding(false);
           finder.current!.focus();
         }} />}
-        <div className="sb-group-mode"><Filters filter={filter} count={count} onPick={setFilter} /></div>
+        {(!!quick || unreadCount > 0 || failedCount > 0) && (
+          <div className="ax-quick-filter" role="group" aria-label={t`快速筛选`}>
+            {(unreadCount > 0 || quick === "unread") && (
+              <button type="button" aria-pressed={quick === "unread"} onClick={() => {
+                setFilter("all"); setQuick(quick === "unread" ? "" : "unread");
+              }}>{t`未读`} <span>{unreadCount}</span></button>
+            )}
+            {(failedCount > 0 || quick === "failed") && (
+              <button type="button" aria-pressed={quick === "failed"} onClick={() => {
+                setFilter("all"); setQuick(quick === "failed" ? "" : "failed");
+              }}>{t`失败`} <span>{failedCount}</span></button>
+            )}
+          </div>
+        )}
+        <div className="sb-group-mode"><Filters filter={quick ? undefined : filter} count={count} onPick={(next) => { setQuick(""); setFilter(next); }} /></div>
         {(narrow.node || narrow.place) && (
           <div className="hm-narrow">
             {narrow.node && <Only name={nodes.find((n) => n.ID === narrow.node)?.Name || narrow.node} icon="monitor" onDrop={() => see({ node: "" })} />}
@@ -251,13 +269,14 @@ const Only = ({ name, icon, onDrop }: { name: string; icon: IconName; onDrop: ()
 );
 
 /** 上面那一排：按眼下怎么样筛。底下那块跟着选中的滑过去。 */
-function Filters({ filter, count, onPick }: { filter: Filter; count: (f: Filter) => number; onPick: (f: Filter) => void }) {
+function Filters({ filter, count, onPick }: { filter?: Filter; count: (f: Filter) => number; onPick: (f: Filter) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<CSSProperties>();
   const [moves, setMoves] = useState(false);
   useLayoutEffect(() => {
     const place = () => {
-      const on = box.current!.querySelector<HTMLElement>("[aria-pressed=true]")!;
+      const on = box.current!.querySelector<HTMLElement>("[aria-pressed=true]");
+      if (!on) return setAt(undefined);
       if (on.offsetWidth) setAt({ "--tw": `${on.offsetWidth}px`, "--th": `${on.offsetHeight}px`, "--tx": `${on.offsetLeft}px`, "--ty": `${on.offsetTop}px` } as CSSProperties);
     };
     place();
@@ -427,25 +446,4 @@ function Leaf({ talk, depth, last, path, beside, current, where, color, asking, 
       </div>
     </div>
   );
-}
-
-/** 项目上的加号：选好在这个项目里另开一件，光标放进总台的输入框。只管接下来这一句，发出去就清掉。项目在哪个目录、哪台设备，照它自己登记的，在线的先用。 */
-function useBegin() {
-  const [, navigate] = useLocation();
-  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects }).data;
-  const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data;
-  const folderOf = (id: string) => {
-    const folders = projects?.find((p) => p.id === id)?.folders ?? [];
-    const on = folders.map((f) => ({ path: f.path, node: nodes?.find((n) => n.ID === f.node_id) }));
-    return on.find((f) => f.node?.Status === "online") ?? on[0];
-  };
-  return {
-    can: (id: string) => !!folderOf(id),
-    go: (id: string) => {
-      const { path, node } = folderOf(id)!, name = node?.Name ?? "";
-      writeChoice("home", { ...readChoice("home"), cwd: path, node: name, cwdNode: name, into: undefined, direct: true });
-      navigate("/");
-      requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("main .composer-editor")?.focus());
-    },
-  };
 }

@@ -1,0 +1,44 @@
+/* One project at a time. Separate the list and work area without outlining
+   every section. Use the active skin's text, focus and surface colors. */
+.ax-projects { overflow-wrap: anywhere; }
+.ax-projects .ax-project-index { padding: 12px 8px; min-width: 0; background: var(--sunken); box-shadow: none; }
+.ax-project-index .ui-crdc__head { padding: 0 10px; }
+.ax-project-index a {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.ax-project-index a:hover { background: var(--fill); }
+.ax-project-index a[aria-current] { background: var(--surface); color: var(--ink); }
+.ax-project-index a span:last-child { font-variant-numeric: tabular-nums; }
+.ax-projects .ax-project-head,
+.ax-projects .ax-project-head > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ax-projects .ax-project-head { justify-content: space-between; gap: 12px; }
+.ax-project-head h2 { font-weight: 600; font-size: 20px; letter-spacing: -.02em; min-width: 0; }
+.ax-project-detail > .ui-crdc {
+  background: transparent;
+  border-radius: 0;
+  border-top: 1px solid var(--hairline);
+  box-shadow: none;
+  padding: 18px 0 8px;
+}
+.ax-project-detail .ui-crdc__head { align-items: center; }
+.ax-project-detail .ui-crdc__title { font-size: 14px; font-weight: 550; }
+.ax-project-filter {
+  max-width: 148px;
+  padding: 4px 6px;
+  font-size: 13px;
+  color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+}
+.ax-projects :is(a,button,select):focus-visible { outline: 2px solid var(--working-fg); outline-offset: 2px; }
+@media (max-width: 1023px) {
+  .ax-projects .ax-project-index { max-height: 28dvh; overflow-y: auto; }
+  .ax-projects .ax-project-index a { min-height: 42px; }
+  .ax-projects .ax-project-detail .ui-crdc__head { min-height: 34px; }
+  .ax-project-filter { min-height: 34px; }
+}

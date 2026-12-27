@@ -66,3 +66,33 @@ func TestMissionListGoesAllTheWay(t *testing.T) {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}
 }
+
+// Giving a goal once is enough. Generating the display name must never
+// shorten the stored instructions or trigger a run.
+func TestMissionTitleCanComeFromTheGoal(t *testing.T) {
+	h, _ := ownerSite(t)
+	const goal = "核对跨设备续聊\n换电脑也能接着上次的任务"
+	for title, want := range map[string]string{"": "核对跨设备续聊 换电脑也能接着上次的任务", "续聊": "续聊"} {
+		body := map[string]string{"goal": goal}
+		if title != "" {
+			body["title"] = title
+		}
+		w := webCall(t, h, "POST", "/api/v1/missions", body, viaDomain)
+		var result struct {
+			Mission domain.Mission
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != http.StatusOK || result.Mission.Title != want {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		m, versions, err := h.store.GetMission(t.Context(), result.Mission.ID)
+		if err != nil || m.Title != want || len(versions) != 1 || versions[0].Goal != goal {
+			t.Fatalf("read back %v %+v: %v", m, versions, err)
+		}
+		if items, err := h.store.ListMissionMailbox(t.Context(), m.ID); err != nil || len(items) != 0 {
+			t.Fatalf("creating the goal dispatched work: %v %v", items, err)
+		}
+	}
+	if got := webCall(t, h, "POST", "/api/v1/missions", map[string]string{"title": "标题", "goal": " "}, viaDomain); got.Code != http.StatusBadRequest {
+		t.Fatalf("blank goal was accepted: %d", got.Code)
+	}
+}

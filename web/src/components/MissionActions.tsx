@@ -96,19 +96,13 @@ export function NewMission({
           >{t`取消`}</Button>
           <Button
             loading={create.isPending}
-            disabled={!title.trim() || !goal.trim()}
+            disabled={!goal.trim()}
             onClick={() => create.mutate()}
           >{t`创建事项`}</Button>
         </div>
       }
     >
       <div className={stack}>
-        <TextField
-          label={t`事项标题`}
-          placeholder={t`例如，修复跨设备续聊`}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
         <TextArea
           label={t`目标`}
           aria-label={t`初始目标描述`}
@@ -116,6 +110,14 @@ export function NewMission({
           value={goal}
           onChange={(e) => setGoal(e.target.value)}
           minRows={2}
+        />
+        <TextField
+          label={t`事项标题`}
+          optional
+          labels={{ optional: t`可选` }}
+          placeholder={t`留空时取目标开头`}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
         />
         <TextArea
           label={t`验收条件（每行一条，可选）`}

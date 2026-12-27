@@ -163,6 +163,11 @@ msgstr "{0} · group “{1}”"
 msgid "{0} · 默认"
 msgstr "{0} · default"
 
+#. placeholder {0}: project.mission_ids.length
+#: src/shell/CommandPalette.tsx
+msgid "{0} 个事项"
+msgstr "{0} work items"
+
 #. placeholder {0}: repos.length
 #: src/pages/RepositoryTreeView.tsx
 msgid "{0} 个仓库"
@@ -1590,10 +1595,6 @@ msgstr "Missions"
 msgid "事项 · 进度概览"
 msgstr "Missions · progress overview"
 
-#: src/pages/ProjectsPage.tsx
-msgid "事项关联对话后，可以在这里继续讨论。"
-msgstr "Once a mission has a linked chat, you can keep discussing it here."
-
 #: src/pages/MissionsPage.tsx
 msgid "事项内容"
 msgstr "Mission details"
@@ -2204,10 +2205,6 @@ msgstr "For example, Alex"
 msgid "例如，使用中文。交付时列出验证证据和未完成项。"
 msgstr "For example: reply in Chinese. When delivering, list the evidence and what is left unfinished."
 
-#: src/components/MissionActions.tsx
-msgid "例如，修复跨设备续聊"
-msgstr "e.g. Fix resuming across devices"
-
 #: src/pages/ProjectsPage.tsx
 msgid "例如，创建「Alex」，把跨设备测试和版本发布放在一起。每个事项都能找到原对话，也可以为不同设备指定工作目录。"
 msgstr "For example, create “Alex” to keep cross-device tests and releases together. Every mission keeps its original chat, and you can set a working directory per device."
@@ -2631,6 +2628,7 @@ msgstr "Select all importable repositories"
 #: src/components/shell/Tree.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/pages/NodesPage.tsx
+#: src/pages/ProjectsPage.tsx
 #: src/pages/TelemetryPage.tsx
 msgid "全部"
 msgstr "All"
@@ -3812,6 +3810,10 @@ msgstr "Usage & health"
 msgid "可观测与用量"
 msgstr "Usage & health"
 
+#: src/components/MissionActions.tsx
+msgid "可选"
+msgstr "Optional"
+
 #: src/pages/InstructionCard.tsx
 msgid "可选 AGENTS.md、CLAUDE.md 或粘贴选段。文件只在浏览器读取，请移除凭据。"
 msgstr "Pick AGENTS.md, CLAUDE.md or paste a passage. The file is read only in your browser; remove any credentials."
@@ -4339,6 +4341,14 @@ msgstr "What you say here belongs to this matter"
 msgid "在那台设备的终端里运行："
 msgstr "Run this in a terminal on that device:"
 
+#: src/pages/ProjectsPage.tsx
+msgid "在项目中对话"
+msgstr "New project chat"
+
+#: src/pages/ProjectsPage.tsx
+msgid "在项目目录里开始的对话会列在这里。"
+msgstr "Conversations started in this project's folders appear here."
+
 #: src/pages/FeishuScan.tsx
 msgid "在飞书里打开"
 msgstr "Open in Feishu"
@@ -4480,6 +4490,7 @@ msgstr "Model tiers"
 msgid "天"
 msgstr "days"
 
+#: src/components/shell/Tree.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "失败"
@@ -5102,6 +5113,7 @@ msgstr "Alex installed"
 #: src/pages/KnowledgePage.tsx
 #: src/pages/MissionsPage.tsx
 #: src/pages/NodeDetailPage.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "已完成"
 msgstr "Completed"
 
@@ -5711,6 +5723,10 @@ msgstr "Working directory: {0}"
 msgid "当前执行器暂未上报模型目录。"
 msgstr "The current executor hasn’t reported a model catalog yet."
 
+#: src/pages/ProjectsPage.tsx
+msgid "当前没有可用的项目目录。"
+msgstr "No project folder is available right now."
+
 #: src/pages/NodesPage.tsx
 msgid "当前没有在线设备"
 msgstr "No device is online"
@@ -5854,6 +5870,10 @@ msgstr "Forget"
 msgid "忘记这条记录？"
 msgstr "Forget this record?"
 
+#: src/components/shell/Tree.tsx
+msgid "快速筛选"
+msgstr "Quick filters"
+
 #: src/components/Meet.tsx
 msgid "怎么合作"
 msgstr "How to work together"
@@ -5900,6 +5920,10 @@ msgstr "Home"
 #: src/components/shell/Nav.tsx
 msgid "总台一直留在菜单里"
 msgstr "Home always stays in the menu"
+
+#: src/components/shell/useProjectTalk.ts
+msgid "总台和新对话都有未发内容，请先处理一份草稿。"
+msgstr "Home and New chat both have drafts. Finish one first."
 
 #: src/components/telemetry/UsageKpis.tsx
 msgid "总计 Token"
@@ -6090,6 +6114,11 @@ msgstr "Open a web page"
 #: src/components/OwnerList.tsx
 msgid "打开自动化"
 msgstr "Open automations"
+
+#. placeholder {0}: project.name
+#: src/shell/CommandPalette.tsx
+msgid "打开项目：{0}"
+msgstr "Open project {0}"
 
 #: src/pages/ChannelsPage.tsx
 msgid "打开飞书开放平台"
@@ -7727,6 +7756,10 @@ msgstr "Turn count unavailable"
 msgid "未设置"
 msgstr "Not set"
 
+#: src/components/shell/Tree.tsx
+msgid "未读"
+msgstr "Unread"
+
 #: src/pages/KnowledgePage.tsx
 msgid "未选择记录"
 msgstr "No record selected"
@@ -7985,10 +8018,15 @@ msgstr "View wait"
 msgid "查看结果"
 msgstr "View result"
 
+#: src/components/shell/useProjectTalk.ts
+msgid "查看草稿"
+msgstr "View draft"
+
 #: src/components/chat/chatUtils.ts
 #: src/components/home/HomeNotices.tsx
 #: src/components/shell/Frame.tsx
 #: src/pages/OverviewPage.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "查看设备"
 msgstr "View devices"
 
@@ -8214,6 +8252,7 @@ msgstr "Saving…"
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProgressPage.tsx
+#: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "正在做"
 msgstr "In progress"
@@ -8675,6 +8714,7 @@ msgid "没有别的对话了"
 msgstr "No other chats"
 
 #: src/pages/MissionsPage.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "没有匹配的事项。"
 msgstr "No matching missions."
 
@@ -8729,6 +8769,10 @@ msgstr "No visible subdirectories. You can choose the current directory."
 msgid "没有在做的"
 msgstr "Nothing in progress"
 
+#: src/components/shell/Tree.tsx
+msgid "没有失败的对话"
+msgstr "No failed conversations"
+
 #: src/pages/FeishuScan.tsx
 msgid "没有完成。"
 msgstr "It did not go through."
@@ -8779,6 +8823,10 @@ msgstr "Nothing new was said. Only its progress was updated."
 #: src/components/OwnerList.tsx
 msgid "没有新进展 · 请决定再等多久或直接干预"
 msgstr "No new progress · decide how much longer to wait, or step in"
+
+#: src/components/shell/Tree.tsx
+msgid "没有未读对话"
+msgstr "No unread conversations"
 
 #: src/components/home/TaskOutcome.tsx
 msgid "没有独立检查记录"
@@ -9035,6 +9083,7 @@ msgstr "Clean up Alex data on this device (optional)"
 
 #: src/pages/CapabilityList.tsx
 #: src/pages/MissionsPage.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "清空筛选"
 msgstr "Clear filters"
 
@@ -9296,6 +9345,10 @@ msgstr "Leave empty to use the device’s first authorized directory"
 #: src/pages/ProgressPage.tsx
 msgid "留空时从仓库读取提交说明"
 msgstr "Leave empty to read the commit message from the repository"
+
+#: src/components/MissionActions.tsx
+msgid "留空时取目标开头"
+msgstr "Leave blank to use the beginning of the goal"
 
 #: src/shell/RemoteAccess.tsx
 msgid "登录"
@@ -9735,6 +9788,7 @@ msgstr "What to wait for"
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/ProgressPage.tsx
+#: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "等你"
 msgstr "Waiting for you"
@@ -9883,6 +9937,7 @@ msgstr "Waiting for me"
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
 #: src/pages/ProgressPage.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "等条件"
 msgstr "Waiting for a condition"
 
@@ -9926,6 +9981,10 @@ msgstr "Filter by source"
 #: src/pages/CapabilityList.tsx
 msgid "筛选状态"
 msgstr "Filter by status"
+
+#: src/pages/ProjectsPage.tsx
+msgid "筛选项目事项"
+msgstr "Filter project work items"
 
 #: src/pages/ChannelsPage.tsx
 msgid "简洁结果卡片"
@@ -12074,6 +12133,7 @@ msgstr "The page was reloaded before the upload finished. Please add it again"
 #: src/components/chat/Composer.tsx
 #: src/components/shell/pages.ts
 #: src/pages/AutomationsPage.tsx
+#: src/shell/CommandPalette.tsx
 msgid "项目"
 msgstr "Projects"
 
@@ -12089,6 +12149,10 @@ msgstr "Project {project}"
 #: src/pages/ProjectsPage.tsx
 msgid "项目事项"
 msgstr "Project missions"
+
+#: src/shell/CommandPalette.tsx
+msgid "项目列表没读到，重新读取"
+msgstr "Retry loading projects"
 
 #: src/pages/ProjectsPage.tsx
 msgid "项目名称"
