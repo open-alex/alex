@@ -644,21 +644,22 @@ type TriggerFault struct {
 
 // FeishuConfig configures the Feishu IM Connector.
 type FeishuConfig struct {
-	Enabled         bool     `json:"enabled"`
-	Mode            string   `json:"mode"`            // "ws" (default) | "lark_cli" | "http"
-	Brand           string   `json:"brand,omitempty"` // "feishu" | "lark"
-	DisplayName     string   `json:"display_name,omitempty"`
-	AppID           string   `json:"app_id,omitempty"`
-	OwnerOpenID     string   `json:"owner_open_id,omitempty"`
-	BaseURL         string   `json:"base_url,omitempty"`
-	BotOpenID       string   `json:"bot_open_id,omitempty"`
-	ContextWindow   int      `json:"context_window,omitempty"`
-	DefaultTier     string   `json:"default_tier,omitempty"`
-	AllowedChatIDs  []string `json:"allowed_chat_ids,omitempty"`
-	ShowProcess     *bool    `json:"show_process,omitempty"`
-	PrivateNotices  *bool    `json:"private_notices,omitempty"` // nil means on
-	VerificationTok string   `json:"-"`
-	HasAppSecret    bool     `json:"has_app_secret,omitempty"`
+	Enabled           bool               `json:"enabled"`
+	Mode              string             `json:"mode"`            // "ws" (default) | "lark_cli" | "http"
+	Brand             string             `json:"brand,omitempty"` // "feishu" | "lark"
+	DisplayName       string             `json:"display_name,omitempty"`
+	AppID             string             `json:"app_id,omitempty"`
+	OwnerOpenID       string             `json:"owner_open_id,omitempty"`
+	BaseURL           string             `json:"base_url,omitempty"`
+	BotOpenID         string             `json:"bot_open_id,omitempty"`
+	ContextWindow     int                `json:"context_window,omitempty"`
+	DefaultTier       string             `json:"default_tier,omitempty"`
+	AllowedChatIDs    []string           `json:"allowed_chat_ids,omitempty"`
+	ShowProcess       *bool              `json:"show_process,omitempty"`
+	PrivateNotices    *bool              `json:"private_notices,omitempty"` // nil means on
+	NoticePreferences *NoticePreferences `json:"notice_preferences,omitempty"`
+	VerificationTok   string             `json:"-"`
+	HasAppSecret      bool               `json:"has_app_secret,omitempty"`
 }
 
 // ShowProcessEnabled reports whether Feishu renders streaming process TurnCards (defaults to false).

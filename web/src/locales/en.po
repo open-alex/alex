@@ -724,6 +724,14 @@ msgstr "{name}: {label}"
 msgid "{name}（{only}）"
 msgstr "{name} ({only})"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "{name}开始"
+msgstr "{name} start"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "{name}结束"
+msgstr "{name} end"
+
 #: src/components/home/HomeNotices.tsx
 msgid "{node} 上的 {name} 启动后没有反应"
 msgstr "{name} on {node} started but isn’t responding"
@@ -797,6 +805,10 @@ msgstr "{score}; asks you before it stops a task"
 #: src/components/nodes/pairing.ts
 msgid "{sec} 秒"
 msgstr "{sec} s"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "{start} 到第二天 {end}"
+msgstr "{start} to {end} the next day"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/pages/ChatPage.tsx
@@ -1623,6 +1635,10 @@ msgstr "Mission waits"
 msgid "事项等待暂时无法读取，请刷新重试。"
 msgstr "Can’t read waiting missions right now. Refresh and try again."
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "事项等我确认完成"
+msgstr "Goals awaiting my confirmation"
+
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
@@ -1852,6 +1868,10 @@ msgstr "Tasks"
 #: src/components/TriggerDrawer.tsx
 msgid "任务名称"
 msgstr "Task name"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "任务失败或暂停"
+msgstr "Failed or paused tasks"
 
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
@@ -2307,6 +2327,10 @@ msgstr "Save skill draft"
 msgid "保存新版本"
 msgstr "Save new version"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "保存时段"
+msgstr "Save hours"
+
 #: src/pages/NodeDetailPage.tsx
 msgid "保存标签"
 msgstr "Save labels"
@@ -2614,6 +2638,14 @@ msgstr "First select “Start listening” below."
 #: src/components/Meet.tsx
 msgid "先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。聊的时候想先办别的事，直接说。"
 msgstr "Let's take a few minutes to get to know each other: what to call you and how you like to work. If something else comes up, just say so."
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "免打扰时区"
+msgstr "Quiet hours time zone"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "免打扰时段"
+msgstr "Quiet hours"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "入口和设备怎么连着"
@@ -3038,6 +3070,10 @@ msgstr "Unsupported directory found"
 msgid "分开，改成自己的"
 msgstr "Stop sharing, use its own"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "分类和免打扰只管主动提醒。原对话的回复、定时结果和你特意要求的提醒仍照常发送。"
+msgstr "These preferences only affect proactive alerts. Replies in the original chat, scheduled results and reminders you requested still arrive as usual."
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "分类器"
 msgstr "Classifier"
@@ -3224,6 +3260,10 @@ msgstr "Until a set time"
 #: src/pages/ProgressPage.tsx
 msgid "到时只查看和回答，不改文件"
 msgstr "Only look and answer then, change no files"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "到期再提醒一次"
+msgstr "Send a final reminder"
 
 #: src/components/chat/ModelRefused.tsx
 msgid "到模型页改"
@@ -3996,6 +4036,14 @@ msgstr "Monday to Friday"
 msgid "周几"
 msgstr "Days"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "周末"
+msgstr "Weekend"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "周末另设"
+msgstr "Use separate weekend hours"
+
 #: src/components/telemetry/UsageKpis.tsx
 msgid "命中率按缓存读取量除以总输入量计算。首条按会话首次上报区分，单轮可能上报多次。"
 msgstr "Hit rate is cache reads divided by total input. “First” means the first report in a session; one turn can report more than once."
@@ -4638,10 +4686,18 @@ msgstr "Scheduled tasks"
 msgid "定时任务和事项的自动推进都在等，你自己发的照常处理。明天自动恢复；现在恢复的话，再花满一个上限会再停。"
 msgstr "Scheduled tasks and missions are waiting. What you send yourself still runs. Work resumes by itself tomorrow. If you resume now, it stops again after another full limit is spent."
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "定时任务没能开始"
+msgstr "Scheduled tasks that could not start"
+
 #: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
 msgid "审批"
 msgstr "Approval"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "审批到期前 2 小时、选择或确认等了 1 天、定时任务晚了 1 小时，各提醒一次。已关闭的分类不发。"
+msgstr "Get a single reminder 2 hours before an approval expires, after 1 day without a choice or confirmation, or when a scheduled task is 1 hour late. Muted categories stay silent."
 
 #: src/pages/ChannelsPage.tsx
 msgid "密钥加密保存"
@@ -4996,6 +5052,10 @@ msgstr "Linked"
 #: src/pages/KnowledgePatrol.tsx
 msgid "已关闭"
 msgstr "Off"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "已关闭审批提醒。到期仍未批准，操作不会执行。"
+msgstr "Approval alerts are off. An action that expires without approval will not run."
 
 #: src/pages/TransitionCard.tsx
 msgid "已准备好"
@@ -5527,6 +5587,10 @@ msgstr "Frequent tools"
 msgid "平常不在这里的"
 msgstr "Not listed here by default"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "平日"
+msgstr "Weekday"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "应用"
 msgstr "Apply"
@@ -5563,6 +5627,10 @@ msgstr "When on, the local model reads the short notes you wrote and suggests th
 #: src/pages/ProfileExtras.tsx
 msgid "开始"
 msgstr "Start"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "开始和结束时间不能相同"
+msgstr "Choose different start and end times"
 
 #: src/pages/MissionsPage.tsx
 msgid "开始执行"
@@ -6473,6 +6541,14 @@ msgstr "Restore to the knowledge base with the same visibility."
 msgid "按固定规则"
 msgstr "By fixed rule"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "按开始日期算，周五和周六使用周末时段。"
+msgstr "Weekend hours apply to periods starting on Friday or Saturday."
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "按所选时区生效"
+msgstr "Uses the selected time zone"
+
 #: src/components/telemetry/Breakdown.tsx
 msgid "按执行器"
 msgstr "By executor"
@@ -6913,6 +6989,10 @@ msgstr "Work on files"
 msgid "操作未执行。请在登录后重试。"
 msgstr "Not done. Sign in and try again."
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "操作等我批准"
+msgstr "Actions awaiting my approval"
+
 #: src/pages/ExtensionCard.tsx
 msgid "支持单一 Alex JSON 清单、只含 alex-extension.json 的 ZIP、受限 .star 和 Claude 的 starlark 事件。原生命令不会执行。"
 msgstr "Supports a single Alex JSON manifest, a ZIP containing only alex-extension.json, a restricted .star file and Claude starlark events. Native commands are not run."
@@ -7134,6 +7214,10 @@ msgstr "Add to my profile"
 msgid "放进闲聊"
 msgstr "Small talk"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "整批任务回执"
+msgstr "Batch summaries"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "整条对话"
 msgstr "Whole conversation"
@@ -7351,6 +7435,10 @@ msgstr "Older records with unknown origin"
 msgid "时序图"
 msgstr "Sequence diagram"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "时段有改动，保存后生效"
+msgstr "Save to apply your changes"
+
 #: src/components/OwnerAsk.tsx
 msgid "时长"
 msgstr "Duration"
@@ -7560,10 +7648,6 @@ msgstr "Somebody asks: “{0}”"
 #: src/components/home/TaskPane.tsx
 msgid "有回复"
 msgstr "Answered"
-
-#: src/pages/PrivateNoticesSwitch.tsx
-msgid "有操作等你批准，或者交代的事中途停下，45 秒没处理就在飞书私聊你一次。其他等你的事只在网页提醒。"
-msgstr "If an action is waiting for your approval, or a task you handed over stops midway, and 45 seconds pass without a response, Alex sends you one direct message on Feishu. Everything else waiting for you shows only as a notice on the web."
 
 #: src/pages/ProfileEditor.tsx
 msgid "有改动没保存"
@@ -8508,6 +8592,7 @@ msgid "每周额度"
 msgstr "Weekly quota"
 
 #: src/components/TriggerDrawer.tsx
+#: src/pages/PrivateNoticesSwitch.tsx
 msgid "每天"
 msgstr "Every day"
 
@@ -9919,6 +10004,10 @@ msgstr "Waiting for the run result. Open the chat to see progress and approvals.
 msgid "等待时不调用模型。到点或条件满足后，继续推进原事项。"
 msgstr "No model is called while waiting. When the time comes or the condition is met, the original mission carries on."
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "等待条件未满足"
+msgstr "Unmet conditions"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "等待连接"
 msgstr "Waiting to connect"
@@ -10098,6 +10187,10 @@ msgstr "Command to take over in a terminal"
 msgid "终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。"
 msgstr "What is said in the terminal is not shown here. To come back, quit the program in the terminal first, then hand it back to Alex. It goes on from the same record and knows what was said there."
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "结束时只提醒仍需处理的事。免打扰不会批准操作，也不会替你做选择。"
+msgstr "Only unresolved items are reported when quiet hours end. Alex will not approve actions or make choices for you."
+
 #: src/shell/CommandPalette.tsx
 msgid "结果"
 msgstr "Results"
@@ -10122,6 +10215,10 @@ msgstr "Result unconfirmed"
 #: src/pages/InstructionCard.tsx
 msgid "给主助理的协作规则。你在网页或飞书私聊里说话都按它来。群聊和没认出是你的消息不带。"
 msgstr "Working rules for the main assistant. They hold whether you write on the web page or in a Feishu direct message. Group chats and messages not recognized as yours never get them."
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "给你 45 秒先在网页处理。10 分钟内的普通提醒合并到同一张卡。"
+msgstr "You have 45 seconds to act on the web first. Routine alerts within 10 minutes share a single card."
 
 #: src/components/topics/TopicMenu.tsx
 msgid "给这件事改名"
@@ -11026,6 +11123,10 @@ msgstr "Follow CLI default ({0})"
 #: src/components/models/TierSheet.tsx
 msgid "跟随 CLI 默认{0}"
 msgstr "Follow CLI default{0}"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "跟随总台电脑（{hubZone}）"
+msgstr "Use the Hub computer’s time zone ({hubZone})"
 
 #: src/components/shell/Frame.tsx
 #: src/pages/AppearanceCard.tsx
@@ -12123,6 +12224,10 @@ msgstr "Needs me"
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "需要我时发私聊"
 msgstr "Message me when I’m needed"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "需要我选择"
+msgstr "Choices I need to make"
 
 #: src/components/shell/Nav.tsx
 #: src/components/shell/Phone.tsx

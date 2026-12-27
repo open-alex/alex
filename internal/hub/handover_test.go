@@ -2008,22 +2008,22 @@ func TestFeishuBringsOneReceiptForEverythingHandedOver(t *testing.T) {
 	r.fail(a, domain.ErrProtocol, "exit 1")
 	r.fail(b, domain.ErrProtocol, "exit 1")
 	r.wait(time.Minute)
-	r.want(2)
+	r.want(1, "整理值班手册", "核对发布清单", "2 件事")
 	id := r.handsOverAll()
 	r.ends(a.ThreadID)
 	carryOn(t.Context(), r.h)
 	r.wait(time.Minute)
-	r.want(2)
+	r.want(1, "整理值班手册", "核对发布清单", "2 件事")
 	r.ends(b.ThreadID)
 	carryOn(t.Context(), r.h)
 	r.wait(0)
-	r.want(3, "回执", "交给我的 2 件过了一遍", "整理值班手册", "核对发布清单", linkTo(a), linkTo(b), linkTo(SendResult{ThreadID: id}))
-	if card := r.cards()[2]; strings.Contains(card, "](/") {
+	r.want(2, "回执", "交给我的 2 件过了一遍", "整理值班手册", "核对发布清单", linkTo(a), linkTo(b), linkTo(SendResult{ThreadID: id}))
+	if card := r.cards()[1]; strings.Contains(card, "](/") {
 		t.Fatalf("a link that leads nowhere from Feishu: %s", card)
 	}
 	r.restart()
 	r.wait(time.Hour)
-	r.want(3)
+	r.want(2)
 }
 
 // Said in Feishu, the stop of it all is told in one line that agrees with itself.

@@ -724,6 +724,14 @@ msgstr "{name}：{label}"
 msgid "{name}（{only}）"
 msgstr "{name}（{only}）"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "{name}开始"
+msgstr "{name}开始"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "{name}结束"
+msgstr "{name}结束"
+
 #: src/components/home/HomeNotices.tsx
 msgid "{node} 上的 {name} 启动后没有反应"
 msgstr "{node} 上的 {name} 启动后没有反应"
@@ -797,6 +805,10 @@ msgstr "{score}，停任务前先问你"
 #: src/components/nodes/pairing.ts
 msgid "{sec} 秒"
 msgstr "{sec} 秒"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "{start} 到第二天 {end}"
+msgstr "{start} 到第二天 {end}"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/pages/ChatPage.tsx
@@ -1623,6 +1635,10 @@ msgstr "事项等待"
 msgid "事项等待暂时无法读取，请刷新重试。"
 msgstr "事项等待暂时无法读取，请刷新重试。"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "事项等我确认完成"
+msgstr "事项等我确认完成"
+
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
@@ -1852,6 +1868,10 @@ msgstr "任务"
 #: src/components/TriggerDrawer.tsx
 msgid "任务名称"
 msgstr "任务名称"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "任务失败或暂停"
+msgstr "任务失败或暂停"
 
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
@@ -2307,6 +2327,10 @@ msgstr "保存技能草稿"
 msgid "保存新版本"
 msgstr "保存新版本"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "保存时段"
+msgstr "保存时段"
+
 #: src/pages/NodeDetailPage.tsx
 msgid "保存标签"
 msgstr "保存标签"
@@ -2614,6 +2638,14 @@ msgstr "先点下面的「启动监听」。"
 #: src/components/Meet.tsx
 msgid "先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。聊的时候想先办别的事，直接说。"
 msgstr "先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。聊的时候想先办别的事，直接说。"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "免打扰时区"
+msgstr "免打扰时区"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "免打扰时段"
+msgstr "免打扰时段"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "入口和设备怎么连着"
@@ -3038,6 +3070,10 @@ msgstr "出现不支持的目录"
 msgid "分开，改成自己的"
 msgstr "分开，改成自己的"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "分类和免打扰只管主动提醒。原对话的回复、定时结果和你特意要求的提醒仍照常发送。"
+msgstr "分类和免打扰只管主动提醒。原对话的回复、定时结果和你特意要求的提醒仍照常发送。"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "分类器"
 msgstr "分类器"
@@ -3224,6 +3260,10 @@ msgstr "到指定时间"
 #: src/pages/ProgressPage.tsx
 msgid "到时只查看和回答，不改文件"
 msgstr "到时只查看和回答，不改文件"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "到期再提醒一次"
+msgstr "到期再提醒一次"
 
 #: src/components/chat/ModelRefused.tsx
 msgid "到模型页改"
@@ -3996,6 +4036,14 @@ msgstr "周一到周五"
 msgid "周几"
 msgstr "周几"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "周末"
+msgstr "周末"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "周末另设"
+msgstr "周末另设"
+
 #: src/components/telemetry/UsageKpis.tsx
 msgid "命中率按缓存读取量除以总输入量计算。首条按会话首次上报区分，单轮可能上报多次。"
 msgstr "命中率按缓存读取量除以总输入量计算。首条按会话首次上报区分，单轮可能上报多次。"
@@ -4638,10 +4686,18 @@ msgstr "定时任务"
 msgid "定时任务和事项的自动推进都在等，你自己发的照常处理。明天自动恢复；现在恢复的话，再花满一个上限会再停。"
 msgstr "定时任务和事项的自动推进都在等，你自己发的照常处理。明天自动恢复；现在恢复的话，再花满一个上限会再停。"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "定时任务没能开始"
+msgstr "定时任务没能开始"
+
 #: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
 msgid "审批"
 msgstr "审批"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "审批到期前 2 小时、选择或确认等了 1 天、定时任务晚了 1 小时，各提醒一次。已关闭的分类不发。"
+msgstr "审批到期前 2 小时、选择或确认等了 1 天、定时任务晚了 1 小时，各提醒一次。已关闭的分类不发。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "密钥加密保存"
@@ -4996,6 +5052,10 @@ msgstr "已关联"
 #: src/pages/KnowledgePatrol.tsx
 msgid "已关闭"
 msgstr "已关闭"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "已关闭审批提醒。到期仍未批准，操作不会执行。"
+msgstr "已关闭审批提醒。到期仍未批准，操作不会执行。"
 
 #: src/pages/TransitionCard.tsx
 msgid "已准备好"
@@ -5527,6 +5587,10 @@ msgstr "常用工具"
 msgid "平常不在这里的"
 msgstr "平常不在这里的"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "平日"
+msgstr "平日"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "应用"
 msgstr "应用"
@@ -5563,6 +5627,10 @@ msgstr "开启后，由本机模型逐条看你录入的短记忆，像是长期
 #: src/pages/ProfileExtras.tsx
 msgid "开始"
 msgstr "开始"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "开始和结束时间不能相同"
+msgstr "开始和结束时间不能相同"
 
 #: src/pages/MissionsPage.tsx
 msgid "开始执行"
@@ -6473,6 +6541,14 @@ msgstr "按原可见范围恢复到知识库。"
 msgid "按固定规则"
 msgstr "按固定规则"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "按开始日期算，周五和周六使用周末时段。"
+msgstr "按开始日期算，周五和周六使用周末时段。"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "按所选时区生效"
+msgstr "按所选时区生效"
+
 #: src/components/telemetry/Breakdown.tsx
 msgid "按执行器"
 msgstr "按执行器"
@@ -6913,6 +6989,10 @@ msgstr "操作文件"
 msgid "操作未执行。请在登录后重试。"
 msgstr "操作未执行。请在登录后重试。"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "操作等我批准"
+msgstr "操作等我批准"
+
 #: src/pages/ExtensionCard.tsx
 msgid "支持单一 Alex JSON 清单、只含 alex-extension.json 的 ZIP、受限 .star 和 Claude 的 starlark 事件。原生命令不会执行。"
 msgstr "支持单一 Alex JSON 清单、只含 alex-extension.json 的 ZIP、受限 .star 和 Claude 的 starlark 事件。原生命令不会执行。"
@@ -7134,6 +7214,10 @@ msgstr "放进我的画像"
 msgid "放进闲聊"
 msgstr "放进闲聊"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "整批任务回执"
+msgstr "整批任务回执"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "整条对话"
 msgstr "整条对话"
@@ -7351,6 +7435,10 @@ msgstr "早期记录，发起人未知"
 msgid "时序图"
 msgstr "时序图"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "时段有改动，保存后生效"
+msgstr "时段有改动，保存后生效"
+
 #: src/components/OwnerAsk.tsx
 msgid "时长"
 msgstr "时长"
@@ -7560,10 +7648,6 @@ msgstr "有人问：「{0}」"
 #: src/components/home/TaskPane.tsx
 msgid "有回复"
 msgstr "有回复"
-
-#: src/pages/PrivateNoticesSwitch.tsx
-msgid "有操作等你批准，或者交代的事中途停下，45 秒没处理就在飞书私聊你一次。其他等你的事只在网页提醒。"
-msgstr "有操作等你批准，或者交代的事中途停下，45 秒没处理就在飞书私聊你一次。其他等你的事只在网页提醒。"
 
 #: src/pages/ProfileEditor.tsx
 msgid "有改动没保存"
@@ -8508,6 +8592,7 @@ msgid "每周额度"
 msgstr "每周额度"
 
 #: src/components/TriggerDrawer.tsx
+#: src/pages/PrivateNoticesSwitch.tsx
 msgid "每天"
 msgstr "每天"
 
@@ -9919,6 +10004,10 @@ msgstr "等待执行结果，可进入对话查看进度和审批。"
 msgid "等待时不调用模型。到点或条件满足后，继续推进原事项。"
 msgstr "等待时不调用模型。到点或条件满足后，继续推进原事项。"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "等待条件未满足"
+msgstr "等待条件未满足"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "等待连接"
 msgstr "等待连接"
@@ -10098,6 +10187,10 @@ msgstr "终端接管命令"
 msgid "终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。"
 msgstr "终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "结束时只提醒仍需处理的事。免打扰不会批准操作，也不会替你做选择。"
+msgstr "结束时只提醒仍需处理的事。免打扰不会批准操作，也不会替你做选择。"
+
 #: src/shell/CommandPalette.tsx
 msgid "结果"
 msgstr "结果"
@@ -10122,6 +10215,10 @@ msgstr "结果未确认"
 #: src/pages/InstructionCard.tsx
 msgid "给主助理的协作规则。你在网页或飞书私聊里说话都按它来。群聊和没认出是你的消息不带。"
 msgstr "给主助理的协作规则。你在网页或飞书私聊里说话都按它来。群聊和没认出是你的消息不带。"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "给你 45 秒先在网页处理。10 分钟内的普通提醒合并到同一张卡。"
+msgstr "给你 45 秒先在网页处理。10 分钟内的普通提醒合并到同一张卡。"
 
 #: src/components/topics/TopicMenu.tsx
 msgid "给这件事改名"
@@ -11026,6 +11123,10 @@ msgstr "跟随 CLI 默认 ({0})"
 #: src/components/models/TierSheet.tsx
 msgid "跟随 CLI 默认{0}"
 msgstr "跟随 CLI 默认{0}"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "跟随总台电脑（{hubZone}）"
+msgstr "跟随总台电脑（{hubZone}）"
 
 #: src/components/shell/Frame.tsx
 #: src/pages/AppearanceCard.tsx
@@ -12123,6 +12224,10 @@ msgstr "需要我"
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "需要我时发私聊"
 msgstr "需要我时发私聊"
+
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "需要我选择"
+msgstr "需要我选择"
 
 #: src/components/shell/Nav.tsx
 #: src/components/shell/Phone.tsx
