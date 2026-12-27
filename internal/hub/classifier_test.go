@@ -84,7 +84,7 @@ func newDecider(t *testing.T) *decider {
 					d.runs = append(d.runs, q.State)
 				case "earlier":
 					d.back = append(d.back, one.Criteria)
-				case "where": // comes at the same time as the one below, with nothing but the sentence
+				case "where", decide.Split: // comes at the same time as the one below, with nothing but the sentence
 				default:
 					d.seen = append(d.seen, q.State)
 				}

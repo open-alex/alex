@@ -45,7 +45,7 @@ export const SaidRow = memo(function SaidRow({ row, latest, answered, onPutBack,
   onAsked: (id: string) => boolean;
 }) {
   const [, navigate] = useLocation();
-  const { route, thread, quote } = row;
+  const { route, thread, quote, also } = row;
   const clean = extractDeltaBlock(row.text).clean;
   const kept = !!row.words && (row.state === "queued" || row.state === "unsent");
   const by = route && routedBy(route.picked ? "owner" : route.by);
@@ -56,7 +56,7 @@ export const SaidRow = memo(function SaidRow({ row, latest, answered, onPutBack,
       onQuote={quote && (() => onAsked(quote.id) || navigate(`/c/${quote.thread.id}?reply=${encodeURIComponent(quote.id)}`))}
       tools={clean && (
         <>
-          {!row.words && <Tool icon="reply" label={t`引用这句`} onClick={() => onQuote({ id: row.id, who: t`你说的`, text: clean.slice(0, 80), thread })} />}
+          {!row.words && !also && <Tool icon="reply" label={t`引用这句`} onClick={() => onQuote({ id: row.id, who: t`你说的`, text: clean.slice(0, 80), thread })} />}
           <Tool icon="edit" label={t`改了重发`} onClick={() => onPutBack(row)} />
           <Copy text={clean} label={t`复制这句话`} />
           <TopicTool thread={thread} />
@@ -67,13 +67,23 @@ export const SaidRow = memo(function SaidRow({ row, latest, answered, onPutBack,
         <From from={row.from} />
         <time dateTime={row.at}>{at}</time>
         <span data-goes-to className="hm-dot" title={[route?.why, by].filter(Boolean).join(" · ") || undefined}>
-          {!route ? t`说在` : (route.picked || route.choice) === "say_new" ? t`新开` : t`归到`}
+          {also ? t`第一件` : !route ? t`说在` : (route.picked || route.choice) === "say_new" ? t`新开` : t`归到`}
           <Link href={`/c/${thread.id}${latest ? "" : `?reply=${encodeURIComponent(row.id)}`}`} className="hm-to" title={t`打开《${thread.title}》`}><span className="ell">{thread.title}</span></Link>
         </span>
         <TopicName of={thread} />
         {!kept && row.state === "queued" && row.note && <span role="status" className="hm-st">{row.note}</span>}
         {route?.movable && <MoveMenu route={route} threadId={thread.id} />}
       </div>
+      {also && (
+        <div className="hm-go">
+          <span data-goes-to>
+            {t`第二件`}
+            <Link href={`/c/${also.thread.id}?reply=${encodeURIComponent(also.id)}`} className="hm-to" title={t`打开《${also.thread.title}》`}><span className="ell">{also.thread.title}</span></Link>
+          </span>
+          <TopicName of={also.thread} />
+          {also.route.movable && <MoveMenu route={also.route} threadId={also.thread.id} />}
+        </div>
+      )}
     </SaidBubble>
   );
 });

@@ -124,7 +124,9 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 						th, _ := h.store.GetThread(ctx, tid)
 						return plainLabel(cleanThreadTitle(th.Title), 24)
 					})
-					q.Passed, _ = h.store.OwnerSpokeSince(ctx, one.At, theOwner)
+					if one.Picked != decide.Split {
+						q.Passed, _ = h.store.OwnerSpokeSince(ctx, one.At, theOwner)
+					}
 					out = append(out, q)
 				}
 			}
@@ -327,6 +329,10 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 	}
 	q := quote{Message: log.Quoted, text: quoteForModel(ctx, h, log.Quoted)}
 	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, by: who.by, ownerBinding: who.ownerBinding, Tier: was.Tier, PermissionMode: log.Permission, placed: to != "", moved: true}
+	origin, prompt := movedPart(ctx, h, log, msg.Content)
+	if origin != "" {
+		req.modelPrompt = prompt
+	}
 	if log.Permission != "" { // it goes along, and opens nothing up there
 		req.PermissionMode = lesser(log.Permission, tierOf(ctx, h, SendRequest{ThreadID: to}))
 	}
@@ -366,6 +372,9 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 	}
 	req.modelPrompt += quotedFrom(ctx, h, req, to)
 	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1, Quoted: log.Quoted, Permission: log.Permission}
+	if origin != "" {
+		next.ID += ".from." + origin
+	}
 	next.Message, req.ExternalMsgID = next.ID, next.ID
 	if to != "" {
 		next.Choice = decide.Say + "_" + string(to)

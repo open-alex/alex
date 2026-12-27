@@ -120,6 +120,7 @@ export interface ClassifierConfig {
 
 /** 分类器没把握时问本人的一道选择题，那句话先留着，选了才办。 */
 export interface RouteQuestion {
+  parts?: { text: string; label: string; sent?: boolean }[];
   id: string;
   said: string;
   text: string;
@@ -1161,6 +1162,7 @@ export interface Regrouped {
 
 /** 本人说的话、Alex 的回答、回执和提醒排成的一条线里的一行。 */
 export interface TimelineRow {
+  also?: { id: string; thread: TimelineRow["thread"]; route: RouteRecord & { movable: boolean } };
   topic_advice?: { id: string; title: string; change?: string };
   id: string;
   kind: "said" | "answer" | "failed" | "receipt" | "result" | "news";

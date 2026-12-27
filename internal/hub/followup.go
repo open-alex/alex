@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -1225,6 +1226,9 @@ func letSessionGo(ctx context.Context, h *Hub, sid domain.SessionID) {
 // same number, because whoever sent it never heard back. If it never went out,
 // it goes on under its old name and in its old conversation.
 func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool, error) {
+	if res, done, err := splitReceipt(ctx, h, *req); done || err != nil {
+		return res, done, err
+	}
 	// Anybody who reads the conversation sees the number, so it does not prove who
 	// said it. Feishu sends its own messages again itself.
 	again := func(it thing) error {
@@ -1576,6 +1580,9 @@ func drop(ctx context.Context, h *Hub, id, _ string) error {
 // only the number of the sentence. The conversation is empty while Alex still
 // asks where the sentence belongs.
 func whereSaid(ctx context.Context, h *Hub, number string) (domain.ThreadID, error) {
+	if log, err := h.store.RouteFor(ctx, number); err == nil && log.Picked == decide.Split {
+		return log.ThreadID, nil
+	}
 	if f, err := h.store.FollowupBy(ctx, "", number); err == nil && f.Status != store.FollowupDropped {
 		return f.ThreadID, nil
 	}

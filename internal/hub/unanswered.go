@@ -19,7 +19,7 @@ func unanswered(r store.Route) (q RouteQuestion, ok bool) {
 	if r.Waiting == "" || r.Picked != "" || json.Unmarshal([]byte(r.Waiting), &kept) != nil {
 		return q, false
 	}
-	return kept.Question, !slices.ContainsFunc(kept.Question.Options, func(o RouteOption) bool {
+	return kept.Question, len(kept.Question.Parts) == 0 && !slices.ContainsFunc(kept.Question.Options, func(o RouteOption) bool {
 		verb, _ := decide.Target(o.Choice)
 		return verb == decide.Stop || verb == decide.StopAll
 	})

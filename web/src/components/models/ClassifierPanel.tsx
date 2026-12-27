@@ -338,7 +338,7 @@ function CandidateCard({ index, last, c, nodes, trying, busy, onChange, onMove, 
 }
 
 const CHOICES: Record<string, string> = {
-  say: t`接着说`, say_new: t`新开一条`, stop: t`停掉`, stop_all: t`全部停下`, overall: t`看全部进度`, recap: t`说说做过哪些事`, chat: t`放进闲聊`, unclear: t`没听准要停哪件`, which: t`没说是哪件`, quote: t`没认出引用的是哪件`, dropped: t`你没发`,
+  split: t`分开做`, say: t`接着说`, say_new: t`新开一条`, stop: t`停掉`, stop_all: t`全部停下`, overall: t`看全部进度`, recap: t`说说做过哪些事`, chat: t`放进闲聊`, unclear: t`没听准要停哪件`, which: t`没说是哪件`, quote: t`没认出引用的是哪件`, dropped: t`你没发`,
 };
 
 function RecentRoutes({ list }: { list: RouteRecord[] }) {

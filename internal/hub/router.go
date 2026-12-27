@@ -368,6 +368,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 				words = strings.TrimSpace(fmt.Sprintf("%s (with %d attached files)", words, n))
 			}
 			q := decide.Route(said, just, words)
+			cuts := askSplit(req, c, just, &q)
 			q.Also = append(q.Also, where.asked...)
 			q.Options = slices.DeleteFunc(q.Options, func(o decide.Option) bool {
 				verb, talk := decide.Target(o.ID)
@@ -380,6 +381,12 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 			}
 			log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
 			if err == nil {
+				if parts := decide.Parts(words, cuts, v.Also[decide.Split]); len(parts) > 0 {
+					if preview, ok := splitPreview(ctx, h, req, parts, v, said, just, near); ok {
+						log.By, log.Choice, log.Sure = v.by.label(), decide.Split, v.Also[decide.Split].Sure
+						return askWhere(ctx, h, req, log, places, preview)
+					}
+				}
 				where.heed(&req, v.Also)
 				named := goWith(ctx, h, &req, "", v.by, v.Also[decide.Executor])
 				at := func(talk string) int { return slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk }) }
@@ -584,6 +591,8 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 
 // RouteQuestion is what Alex asks when it is not sure enough to act.
 type RouteQuestion struct {
+	Parts   []routePart   `json:"parts,omitempty"`
+	Away    bool          `json:"away,omitempty"`
 	ID      string        `json:"id"`
 	Said    string        `json:"said"`
 	Text    string        `json:"text"`
@@ -840,6 +849,21 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 	places, err := reachable(ctx, h, &req, 20)
 	if err != nil {
 		return SendResult{}, req, err
+	}
+	if len(w.Question.Parts) > 0 {
+		req.by.Away = w.Question.Away
+		if log.Picked == decide.Split && choice == "" {
+			// Dropping the remaining piece cannot allow a resend of the first.
+			log.Waiting = ""
+			return SendResult{RouteAction: "dropped"}, req, h.store.SaveRoute(ctx, log)
+		}
+		if log.Picked != "" && choice != "" && log.Picked != choice {
+			return SendResult{}, req, alreadyPicked(sql.ErrNoRows)
+		}
+		if choice == decide.Split {
+			res, err := sendParts(ctx, h, req, log, w, places)
+			return res, req, err
+		}
 	}
 	kept, began := log.Waiting, log.Picked != ""
 	log.Picked = cmp.Or(choice, "dropped")

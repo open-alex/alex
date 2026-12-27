@@ -40,17 +40,26 @@ function Question({ q, onPicked }: { q: RouteQuestion; onPicked: (res: SendChatR
       if (res.route_action !== "dropped") onPicked(res, q.said);
     },
     onSettled: () => {
-      for (const key of ["routeQuestions", "threads", "status"]) void qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ["routeQuestions", "threads", "status", "timeline"]) void qc.invalidateQueries({ queryKey: [key] });
     },
   });
   const busy = pick.isPending;
+  const split = q.parts?.length;
+  const pending = q.parts?.some((part) => part.sent);
   return (
-    <div ref={box} role="region" aria-label={t`没听准：${q.said}`} data-route-question className="companion-vrow">
+    <div ref={box} role="region" aria-label={split ? t`分开做吗？${q.said}` : t`没听准：${q.said}`} data-route-question className="companion-vrow">
       <article className="companion-msg is-companion">
         <div className="companion-msg-companion-col">
           <div className="companion-msg-companion-lead">
             <div className="companion-msg-overline hm-over"><span className="hm-ansof"><Icon name="reply" className="xs" /><span className="ell">「{q.said}」</span></span></div>
-            <div className="companion-msg-row is-companion"><div className="companion-msg-bubble" data-intent="question"><div className="companion-msg-body prose-a"><div className="md"><p>{q.text}</p></div></div></div></div>
+            <div className="companion-msg-row is-companion"><div className="companion-msg-bubble" data-intent="question"><div className="companion-msg-body prose-a"><div className="md"><p>{q.text}</p>
+              {split && <ol>
+                {q.parts!.map((part, i) => <li key={i}>
+                  <span data-split-part className="whitespace-pre-wrap break-words">{part.text}</span>
+                  <div className="hm-sub">{part.sent && t`已发送 · `}{part.label}</div>
+                </li>)}
+              </ol>}
+            </div></div></div></div>
           </div>
           <div className="companion-choice-row" role="group" aria-label={t`选一件`}>
             {q.options.map((o) => (
@@ -58,7 +67,7 @@ function Question({ q, onPicked }: { q: RouteQuestion; onPicked: (res: SendChatR
                 {busy && pick.variables === o.choice && <Spin />}<span>{o.label}</span>
               </button>
             ))}
-            <button type="button" className="companion-choice-pill is-alt" disabled={busy} onClick={() => pick.mutate("")}><span>{t`不发了`}</span></button>
+            <button type="button" className="companion-choice-pill is-alt" disabled={busy} onClick={() => pick.mutate("")}><span>{pending ? t`剩下的不发了` : t`不发了`}</span></button>
           </div>
           {pick.isError && <p role="alert" className="hm-note hm-bad">{pick.error.message}</p>}
         </div>
