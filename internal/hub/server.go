@@ -1179,7 +1179,11 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 
 	case protocol.EventAssistantDelta:
 		h.mu.Lock()
-		structured := sess.Harness == domain.HarnessCC && h.turnPrompt[sess.ID].recognition != nil
+		input := h.turnPrompt[sess.ID]
+		structured := sess.Harness == domain.HarnessCC && input.recognition != nil
+		if n := len(input.words); n > 0 {
+			busPayload["input_message_id"] = input.words[n-1].ID
+		}
 		h.mu.Unlock()
 		if structured {
 			break

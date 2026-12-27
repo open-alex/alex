@@ -240,3 +240,49 @@ test("字停住了还没完，末尾一直写着在做什么、多久了，写�
   await expect(busy(page)).toHaveCount(0);
   expect(shrunk(await frames(page))).toEqual([]);
 });
+
+test.describe("两轮的回答开头一样", () => {
+  test.use({ entry: "domain" });
+  test("第二轮已开写，迟到的上一轮完成事件不重复显示旧回答", async ({ page }) => {
+    test.setTimeout(45_000);
+    // Hold the ordered stream just as the first answer lands. Let the normal
+    // HTTP refresh see that answer, the next question and its partial reply.
+    await page.addInitScript(() => {
+      const listen = EventSource.prototype.addEventListener;
+      const delayed = [];
+      let hold = false, released = false;
+      window.deliverAnswer = () => {
+        released = true;
+        delayed.splice(0).forEach((forward) => forward());
+      };
+      EventSource.prototype.addEventListener = function (name, fn, opts) {
+        if (!["assistant.message", "session.completed", "assistant.delta", "session.started"].includes(name))
+          return listen.call(this, name, fn, opts);
+        return listen.call(this, name, (event) => {
+          if (name === "assistant.message") hold = true;
+          if (!hold || released) return fn.call(this, event);
+          delayed.push(() => fn.call(this, event));
+          if (name === "assistant.delta" && JSON.parse(event.data).text?.includes("第8句")) {
+            this.dispatchEvent(new MessageEvent("thread.updated", { data: event.data }));
+          }
+        }, opts);
+      };
+    });
+    await open(page);
+    await say(page, "讲一段 [PAUSE]");
+    await written(page, "第8句");
+    await say(page, "再讲一段短的 [SHORT] [PAUSE]");
+    await expect(page.locator("[data-waiting]")).toHaveCount(1);
+    await expect(copies(page)).toHaveCount(1, { timeout: 15_000 });
+    await expect(page.locator("[data-user-message]")).toHaveCount(2);
+    const answers = page.locator("[data-turn-answer]");
+    await expect(answers.first()).toContainText("第40句");
+    await expect(answers.nth(1)).toContainText("第8句");
+    await expect(answers.nth(1)).not.toContainText("第9句");
+    await capture(page, "before-stream-catches-up");
+    await page.evaluate(() => window.deliverAnswer());
+    await expect(copies(page)).toHaveCount(2, { timeout: 15_000 });
+    await page.waitForTimeout(600);
+    expect(shrunk(await frames(page))).toEqual([]);
+  });
+});

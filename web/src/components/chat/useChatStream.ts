@@ -5,7 +5,7 @@ import type { api, ToolRunSummary } from "@/api/client";
 import { subscribeToStream } from "@/api/useEvents";
 
 type Detail = Awaited<ReturnType<typeof api.threadDetail>>;
-type Paragraph = { id: string; revision: number; text: string };
+type Paragraph = { id: string; revision: number; text: string; input?: string };
 type Stream = {
   session?: string;
   paragraph?: Paragraph;
@@ -29,6 +29,7 @@ function snapshot(detail?: Detail): Paragraph {
     id: detail?.live_draft_id ?? "",
     revision: detail?.live_draft_revision ?? 0,
     text: detail?.live_draft ?? "",
+    input: detail?.live_draft_id ? detail.messages?.filter((m) => m.SenderType === "user").at(-1)?.ID : undefined,
   };
 }
 
@@ -45,6 +46,35 @@ const over = (live: ToolRunSummary, known?: ToolRunSummary): ToolRunSummary => (
 
 const newer = (live: Paragraph | undefined, saved: Paragraph) =>
   !live || (saved.id === live.id && saved.revision > live.revision) ? saved : live;
+
+// HTTP can already contain the answer, a queued question and part of its
+// reply while SSE still shows the previous answer. A session can answer both
+// questions with the same words. Match only inside the original turn.
+function savedReply(live: Stream, detail: Detail | undefined, saved: Paragraph) {
+  const part = live.paragraph;
+  if (!part?.id || part.id === saved.id) return false;
+  const messages = detail?.messages ?? [];
+  const number = part.id.replace(/^part_/, "msg_");
+  if (messages.some((m) => m.ID === number)) return true; // cut short
+  const matches = (m: (typeof messages)[number]) => {
+    if (m.SenderType !== "assistant" || (live.session && m.SessionID !== live.session)) return false;
+    const text = part.text.trim();
+    return !!text && (m.Content.startsWith(text) || text.endsWith(m.Content));
+  };
+  if (part.input) {
+    const at = messages.findIndex((m) => m.ID === part.input);
+    if (at < 0) return false; // this stream is ahead of the page
+    for (let i = at + 1; i < messages.length; i++) {
+      const m = messages[i]!;
+      if (m.SenderType === "user") break;
+      if (matches(m)) return true;
+    }
+    return false;
+  }
+  // A connection restored after the Hub restarted can lack the opening words.
+  const last = messages.filter((m) => m.SenderType !== "system").at(-1);
+  return !saved.id && !!live.session && !!last && matches(last);
+}
 
 // The Shell owns the one EventSource. Stream deltas bypass the normal query
 // debounce. A snapshot is only needed on entry, reconnect or a missed chunk.
@@ -151,6 +181,7 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
           id,
           revision,
           text: prior.text + String(p.text ?? ""),
+          input: String(p.input_message_id ?? "") || prior.input || (saved.id === id ? saved.input : undefined),
         };
         stream.note = "";
       } else if (type === "tool.started" || type === "tool.completed") {
@@ -210,24 +241,11 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
   }, [thread, qc]);
 
   const kept = view.kept && view.kept.at >= readAt ? view.kept.stream : undefined;
-  const active = view.thread === thread ? (kept ?? view.now) : empty();
+  const saved = snapshot(detail);
+  const active = view.thread === thread ? (kept && !savedReply(kept, detail, saved) ? kept : view.now) : empty();
   const tools = active.tools, read = detail?.tool_runs;
   const liveTools = useMemo(() => Object.fromEntries(Object.entries(tools).map(([id, live]) => [id, over(live, read?.find((r) => r.id === id))])), [tools, read]);
-  const saved = snapshot(detail);
-  // HTTP and SSE are independent. What is being written may be on screen as a
-  // message before the event that ends the turn arrives. Cut short it is stored
-  // under its own number, as an answer under another one.
-  const number = active.paragraph?.id.replace(/^part_/, "msg_");
-  const stored = !!number && detail?.messages?.some((m) => m.ID === number);
-  const p = newer(stored ? undefined : active.paragraph, saved);
-  const last = detail?.messages?.filter((m) => m.SenderType !== "system").at(-1);
-  const committed =
-    !saved.id &&
-    active.session &&
-    last?.SenderType === "assistant" &&
-    last.SessionID === active.session &&
-    // An executor that says a sentence once more is stored with the last of them only.
-    (last.Content.startsWith(p.text) || p.text.endsWith(last.Content));
+  const p = newer(savedReply(active, detail, saved) ? undefined : active.paragraph, saved);
   // Before anything came on this page, what the Hub knows of the turn.
   const known = detail?.where?.last;
   const now = {
@@ -235,5 +253,5 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
     note: active.note ?? known?.text ?? detail?.asking_again ?? "",
     heard: Math.max(active.heard ?? 0, known ? Date.parse(known.at) : 0),
   };
-  return { liveDraft: committed ? "" : p.text, liveTools, activity: now };
+  return { liveDraft: p.text, liveTools, activity: now };
 }
