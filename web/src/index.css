@@ -7,6 +7,7 @@
 @import "./styles/look/phone.css";
 @import "./styles/look/ours.css";
 @import "./styles/pages.css";
+@import "./styles/skin.css";
 
 * {
   box-sizing: border-box;
