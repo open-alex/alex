@@ -636,6 +636,19 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if p.CanAnswer = h.ownerWorkspace(r); p.CanAnswer {
 		p = withHandover(r.Context(), h, p)
+		if len(p.Conditions) > 0 {
+			origins, err := h.store.WaitOrigins(r.Context(), "")
+			if err != nil {
+				http.Error(w, say.T("进度读取失败"), http.StatusInternalServerError)
+				return
+			}
+			for i := range p.Conditions {
+				w := &p.Conditions[i]
+				if o := origins[w.ID]; o != nil && o.Thread == w.Thread && !formerly(r.Context(), h, o.Account) {
+					w.Origin = o
+				}
+			}
+		}
 	}
 	for i, it := range p.Owner {
 		if p.CanAnswer {

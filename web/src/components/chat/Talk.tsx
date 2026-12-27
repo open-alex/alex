@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { WaitReceipt } from "@/components/WaitContext";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Link, useLocation } from "wouter";
@@ -200,6 +201,7 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
           <Reply at={at} copy={m.Content} over={<div className="companion-msg-overline hm-over"><Trig news={news} />{news && <time dateTime={m.CreatedAt} className="hm-sub">{at}</time>}</div>}>
             <WrittenAt value={m.CreatedAt}><TurnOf value={news ? m.SessionID ?? "" : ""}>
               <div className="md hm-c"><MarkdownMessage evidence={!news} content={m.Content} /></div>
+              {!news && <WaitReceipt id={m.ID} />}
             </TurnOf></WrittenAt>
           </Reply>
         );

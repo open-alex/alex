@@ -92,11 +92,7 @@ func sayDue(ctx context.Context, h *Hub, q waitRequest, failed bool) {
 
 // alreadyTold is what a wake has to know if Alex was faster, also if that happened
 // while it was in line for its device.
-func alreadyTold(ctx context.Context, h *Hub, command string) string {
-	id, err := h.store.WaitBehind(ctx, command)
-	if err != nil || id == "" {
-		return ""
-	}
+func alreadyTold(ctx context.Context, h *Hub, id domain.TriggerID) string {
 	at := rang(ctx, h, id)
 	if at.IsZero() {
 		return ""

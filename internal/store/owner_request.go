@@ -106,10 +106,11 @@ func (s *Store) TurnProved(ctx context.Context, session domain.SessionID) (yes b
 
 // OwnerRequest is what one sentence of the owner made Alex do, once.
 type OwnerRequest struct {
-	Receipt string           `json:"receipt"`
-	Mission domain.MissionID `json:"mission_id,omitempty"`
-	Wait    domain.TriggerID `json:"wait_id,omitempty"`
-	Project string           `json:"project_id,omitempty"`
+	Receipt   string           `json:"receipt"`
+	ReceiptID domain.MessageID `json:"receipt_id,omitempty"` // a wait's receipt, not a copy of the sentence
+	Mission   domain.MissionID `json:"mission_id,omitempty"`
+	Wait      domain.TriggerID `json:"wait_id,omitempty"`
+	Project   string           `json:"project_id,omitempty"`
 
 	Schedule domain.TriggerID `json:"schedule_id,omitempty"`
 }
@@ -188,6 +189,53 @@ func (s *Store) WaitAsked(ctx context.Context, id domain.TriggerID) (msg domain.
 	}
 	entry, account, _ = strings.Cut(entry, " ")
 	return msg, entry, account, err
+}
+
+// WaitOrigin links the registered action to the actual message. The text
+// is read only for the owner and never copied into the persistent receipt.
+type WaitOrigin struct {
+	Message  domain.MessageID `json:"message_id"`
+	Receipt  domain.MessageID `json:"receipt_id,omitempty"`
+	Thread   domain.ThreadID  `json:"-"`
+	Account  string           `json:"-"`
+	Text     string           `json:"text,omitempty"`
+	Recalled bool             `json:"recalled,omitempty"`
+	Action   string           `json:"action"`
+}
+
+// WaitOrigins reads the same durable links as WaitAsked in one pass. Ignore
+// page-created waits (no user message) and never guess from nearby messages.
+// Extending an existing wait must not replace its original instruction.
+func (s *Store) WaitOrigins(ctx context.Context, only domain.TriggerID) (map[domain.TriggerID]*WaitOrigin, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT t.id, m.id, m.thread_id, w.value,
+ coalesce(json_extract(r.value,'$.receipt_id'),''), m.recalled,
+ CASE WHEN m.recalled=0 THEN m.content ELSE '' END, t.prompt
+ FROM system_state r
+ JOIN triggers t ON t.id=json_extract(CASE WHEN json_valid(r.value) THEN r.value END,'$.wait_id') AND t.kind='condition'
+ JOIN messages m ON m.id=substr(r.key,15,instr(substr(r.key,15),':')-1) AND m.sender_type='user'
+  AND m.thread_id=json_extract(CASE WHEN json_valid(t.schedule_expr) THEN t.schedule_expr END,'$.thread_id')
+ JOIN system_state w ON w.key='owner-word:'||m.id AND w.value<>''
+ WHERE r.key GLOB 'owner-request:*' AND (r.key GLOB '*:wait' OR r.key GLOB '*:wait.*' OR r.key GLOB '*:extend_wait')
+ AND (?1='' OR t.id=?1) ORDER BY r.rowid`, only)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	found := make(map[domain.TriggerID]*WaitOrigin)
+	for rows.Next() {
+		var id domain.TriggerID
+		var origin WaitOrigin
+		var word string
+		if err := rows.Scan(&id, &origin.Message, &origin.Thread, &word, &origin.Receipt, &origin.Recalled, &origin.Text, &origin.Action); err != nil {
+			return nil, err
+		}
+		if found[id] != nil {
+			continue
+		}
+		_, origin.Account, _ = strings.Cut(word, " ")
+		found[id] = &origin
+	}
+	return found, rows.Err()
 }
 
 // WaitSetIn tells whether a wait was registered in a turn, for something the owner

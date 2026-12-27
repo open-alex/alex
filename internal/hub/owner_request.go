@@ -326,6 +326,9 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		}
 		return ownerRequestResult{OwnerRequest: done, Note: c.goOn}, err
 	}
+	if !again && done.Wait != "" && done.Receipt != "" {
+		done.ReceiptID = domain.MessageID(domain.NewID("msg"))
+	}
 	if err = h.store.FinishOwnerRequest(ctx, c.turn.Message, claim, done); err != nil {
 		return nil, err
 	}
@@ -394,7 +397,7 @@ func tellOwner(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 	if done.Receipt == "" {
 		return nil
 	}
-	if _, err := h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
+	if _, err := h.store.AppendMessage(ctx, domain.Message{ID: done.ReceiptID, ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
 		SenderType: "system", SenderID: receiptSender, Direction: "internal", Content: done.Receipt}); err != nil {
 		return err
 	}

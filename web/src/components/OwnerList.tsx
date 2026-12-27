@@ -449,6 +449,7 @@ export function ProgressCard({
 }) {
   const failed = item.phase === "failed";
   const activeWait = condition?.state === "waiting" && item.phase === "waiting" ? condition : null;
+  const originalTitle = !!item.title && activeWait?.origin?.text === item.title;
   const going = lane === "doing" ? pace(item, now) : "";
   const phase = lane === "owner" && ownerPhase(item);
   const chat = item.path?.startsWith("/c/") || (!item.path && item.thread_id);
@@ -468,12 +469,15 @@ export function ProgressCard({
             </time>
           )}
         </div>
-        <h3 className="text-[14px] font-semibold leading-snug [overflow-wrap:anywhere]">{item.title}</h3>
+        <h3 data-wait-original={originalTitle || undefined} className="text-[14px] font-semibold leading-snug [overflow-wrap:anywhere]">
+          {originalTitle && <span className="mr-2 text-[13px] font-normal text-[var(--ink-2)]">{t`你说的`}</span>}
+          {item.title}
+        </h3>
         {going && <p data-pace className="text-[12.5px] tabular-nums text-[var(--working-fg)]">{t`正在做 · ${going}`}</p>}
         {activeWait ? (
           <>
             {lane === "owner" && <b>{whyAsked(activeWait)}</b>}
-            <WaitContext wait={activeWait} compact />
+            <WaitContext wait={activeWait} compact originalShown={originalTitle} />
           </>
         ) : (
           // “正在执行”已经由上面那一行说得更清楚。

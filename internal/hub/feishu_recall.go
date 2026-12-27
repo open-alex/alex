@@ -43,8 +43,12 @@ func unsay(ctx context.Context, h *Hub, msg domain.Message, words string) error 
 		return err
 	}
 	first := titleFrom(words) // the goal goes by it still when the conversation has another name by now
+	var waitErr error
+	if first != "" && msg.Recalled {
+		waitErr = h.store.UnsayWaitTitle(ctx, msg.ID, first, say.T("已撤回 · %s", msg.CreatedAt.Local().Format("15:04")))
+	}
 	if !named && th.Title != first {
-		return h.store.Unsay(ctx, th.ID, words, first, th.Title)
+		return errors.Join(waitErr, h.store.Unsay(ctx, th.ID, words, first, th.Title))
 	}
 	var next string
 	_ = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE thread_id=? AND sender_type='user' AND sender_id<>'handoff' AND recalled=0 AND content<>'' AND lower(trim(content))<>'/stop' ORDER BY rowid LIMIT 1`, th.ID).Scan(&next)
@@ -55,7 +59,7 @@ func unsay(ctx context.Context, h *Hub, msg domain.Message, words string) error 
 	if err = errors.Join(err, h.store.Unsay(ctx, th.ID, words, first, next), h.store.Unsay(ctx, th.ID, words, th.Title, next)); err == nil {
 		h.feishuLive.rename(ctx, th.ID, next)
 	}
-	return err
+	return errors.Join(waitErr, err)
 }
 
 // nameAgain calls such a conversation by what is said in it next.

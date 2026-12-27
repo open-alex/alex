@@ -39,6 +39,8 @@ type WaitInfo struct {
 	Early     bool             `json:"early,omitempty"` // it begins once other work is done, without his word on that
 	work      bool             // it waits for other work
 	goesOn    bool             // and that is under way
+
+	Origin *store.WaitOrigin `json:"origin,omitempty"` // only the authenticated owner's page
 }
 
 var projectSetupGoal = say.Later("确定项目目标和验收标准")

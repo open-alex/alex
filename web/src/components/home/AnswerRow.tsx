@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { WaitReceipt } from "@/components/WaitContext";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { memo, useEffect, useLayoutEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -121,6 +122,7 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
           </TurnOf>
         )}
       </WrittenAt>
+      {kind === "receipt" && <WaitReceipt id={row.id} />}
       {full?.truncated && <Link href={`/c/${thread.id}?reply=${encodeURIComponent(row.id)}`} className="hm-rest">{t`后面还有，打开对话看完`}</Link>}
     </Reply>
   );

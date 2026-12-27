@@ -32,6 +32,17 @@ func (s *Store) Unsay(ctx context.Context, id domain.ThreadID, words, title, nex
 	return tx.Commit()
 }
 
+// UnsayWaitTitle clears only the automatic title of a mission created by
+// this wait. Never overwrite a renamed mission, its action, or its goal.
+func (s *Store) UnsayWaitTitle(ctx context.Context, message domain.MessageID, title, replacement string) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE missions SET title=?1 WHERE title=?2 AND id=(
+ SELECT w.mission_id FROM system_state r
+ JOIN mission_workspace w ON w.mission_id=json_extract(nullif(r.value,''),'$.mission_id')
+ WHERE r.key=?3 AND json_extract(nullif(w.control_json,''),'$.put_off')=1)`,
+		replacement, title, ownerRequestKey(message, "wait"))
+	return err
+}
+
 // SetAttachments leaves only these files on a message.
 func (s *Store) SetAttachments(ctx context.Context, id domain.MessageID, files []domain.MessageAttachment) error {
 	raw, err := json.Marshal(files)

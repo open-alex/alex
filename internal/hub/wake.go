@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -27,6 +29,28 @@ func inHisName(ctx context.Context, h *Hub, req *SendRequest, wait domain.Trigge
 	}
 	if req.ownerBinding, req.saidAt = webOwner, "web"; entry == "feishu" {
 		req.ownerBinding, req.saidAt = feishuOwnerBinding(h.GetFeishuConfig(ctx)), "feishu"
+	}
+}
+
+// Read at dispatch, not when the wait is met. A message may be recalled
+// while the device queue is full. The original belongs in the context,
+// never as another command or as a new message in the conversation.
+func addWaitOrigin(ctx context.Context, h *Hub, p *protocol.DispatchCommandParams, wait domain.TriggerID) {
+	origins, err := h.store.WaitOrigins(ctx, wait)
+	o := origins[wait]
+	if err != nil || o == nil || o.Thread != p.ThreadID || formerly(ctx, h, o.Account) {
+		return
+	}
+	th, err := h.store.GetThread(ctx, p.ThreadID)
+	if err != nil || !h.localProfileAllowed(ctx, th) {
+		return
+	}
+	if o.Recalled {
+		p.UserPrompt += "\n[Alex 的记录] 原话已撤回。"
+	} else if o.Text != "" {
+		words, _ := json.Marshal(o.Text)
+		p.LedgerBlock += "\n[等待登记时的本人原话] " + string(words)
+		p.UserPrompt += "\n先对照登记的动作与本人当时的原话。若不一致，以本人原话为准。只继续本次等待对应的工作，不重复执行其他请求，不扩大授权。"
 	}
 }
 

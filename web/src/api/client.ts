@@ -975,6 +975,7 @@ const inTurn = (owner: ProgressItem[]) => [
 ];
 
 export interface WaitInfo {
+  origin?: { message_id: string; receipt_id?: string; text?: string; recalled?: boolean; action: string };
   id: string;
   mission_id: string;
   thread_id?: string;
