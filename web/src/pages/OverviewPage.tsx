@@ -141,8 +141,8 @@ export function OverviewPage() {
       const { into, direct } = picked;
       return (external_msg_id) => (into ? api.sendChat({ ...payload, thread_id: into.id, external_msg_id }) : api.intakeSend({ ...payload, force_new_session: direct, external_msg_id }));
     });
-    // 引用和去哪条只管这一句，跟着它走了；没送到会一起回来。
-    if (!again) choose({ quote: undefined, into: undefined, direct: false });
+    // 这一句已带上目的对话和权限。先清掉完全放开，免得回执到来前下一句带到别处。
+    if (!again) choose({ quote: undefined, into: undefined, direct: false, permission: was.permission === "bypass" ? undefined : was.permission });
   };
   /** 断了的那件接着做，就是在它那条里说一声「继续」。框旁边选好的留给他自己的下一句。 */
   const goOn = useCallback((thread_id: string) => {
