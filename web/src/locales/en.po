@@ -9632,6 +9632,10 @@ msgstr "Offline devices"
 msgid "私密"
 msgstr "Private"
 
+#: src/pages/ChannelsPage.tsx
+msgid "私聊里的 OK 还收不到。请补齐表情读取权限和事件订阅。点 OK 不会批准操作。"
+msgstr "Alex cannot receive OK reactions in private chats yet. Add the reaction read permission and event subscription. An OK reaction never approves an operation."
+
 #: src/components/shell/pages.ts
 msgid "称呼"
 msgstr "Name"
@@ -10464,6 +10468,10 @@ msgstr "May I read your past conversations? Waiting for your answer."
 #: src/components/Meet.tsx
 msgid "要不要让我看看你以前和编程工具的对话？"
 msgstr "May I read your past conversations with coding tools?"
+
+#: src/pages/ChannelsPage.tsx
+msgid "要让 Alex 收到私聊里的 OK，请开通 im:message.reactions:read 并订阅 im.message.reaction.created_v1。点 OK 不会批准操作，审批请用卡片上的按钮。"
+msgstr "To receive OK in private chats, grant im:message.reactions:read and subscribe to im.message.reaction.created_v1. An OK reaction never approves an operation. Use the buttons on the approval card."
 
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "规范选项"

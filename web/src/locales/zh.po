@@ -9632,6 +9632,10 @@ msgstr "离线设备"
 msgid "私密"
 msgstr "私密"
 
+#: src/pages/ChannelsPage.tsx
+msgid "私聊里的 OK 还收不到。请补齐表情读取权限和事件订阅。点 OK 不会批准操作。"
+msgstr "私聊里的 OK 还收不到。请补齐表情读取权限和事件订阅。点 OK 不会批准操作。"
+
 #: src/components/shell/pages.ts
 msgid "称呼"
 msgstr "称呼"
@@ -10464,6 +10468,10 @@ msgstr "要不要看以前的对话，等你点一下。"
 #: src/components/Meet.tsx
 msgid "要不要让我看看你以前和编程工具的对话？"
 msgstr "要不要让我看看你以前和编程工具的对话？"
+
+#: src/pages/ChannelsPage.tsx
+msgid "要让 Alex 收到私聊里的 OK，请开通 im:message.reactions:read 并订阅 im.message.reaction.created_v1。点 OK 不会批准操作，审批请用卡片上的按钮。"
+msgstr "要让 Alex 收到私聊里的 OK，请开通 im:message.reactions:read 并订阅 im.message.reaction.created_v1。点 OK 不会批准操作，审批请用卡片上的按钮。"
 
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "规范选项"
