@@ -9,7 +9,8 @@ async function conversation(page, hubHome) {
   await page.goto("/c");
   await page.locator("main textarea").fill("执行两组命令 [FAKE:STREAM]");
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
-  await expect(page.getByText("检查完成，可以继续。", { exact: true })).toBeVisible({ timeout: 20000 });
+  // 最后一段在草稿里也能看到。等正式回答落到消息行，才插入用来量字号的下一条。
+  await expect(page.locator('[id^="reply-"]').getByText("检查完成，可以继续。", { exact: true })).toBeVisible({ timeout: 20000 });
   const thread = new URL(page.url()).pathname.split("/").pop();
   const db = new DatabaseSync(join(hubHome, "alex.db"));
   try {
