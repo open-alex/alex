@@ -36,8 +36,8 @@ export function MissionReview({ missionID, ...props }: Props) {
 }
 
 // A selection refers to one result. A later reply must never inherit it.
-type Selection = { result: string; failed: number[]; note: string };
-type Repair = { request_id: string; result_id: string; thread_id: string; revision: number; failed: number[]; instruction: string };
+type Selection = { result: string; retry?: string; failed: number[]; note: string };
+type Repair = { request_id: string; retry_of?: string; result_id: string; thread_id: string; revision: number; failed: number[]; instruction: string };
 
 function Checklist({ data, disabled, onDone }: Omit<Props, "missionID"> & { data: MissionDetail }) {
   const { mission, workspace, delivery, review } = data;
@@ -65,10 +65,18 @@ function Checklist({ data, disabled, onDone }: Omit<Props, "missionID"> & { data
     onSettled: () => refresh().finally(() => setOptimistic(null)),
   });
   const checked = optimistic?.revision === revision ? optimistic.checked : workspace.checked;
-  const version = { revision, result_id: review?.result_id };
+  // The old array (even an empty one) is part of the write precondition.
+  // Another page can change the checks without changing the reply or revision.
+  const version = { revision, result_id: review?.result_id, expected_checked: workspace.checked ?? [] };
   const canReturn = !!review && mission.Status === "active" &&
     data.threads.some((th) => th.ID === review.thread_id && th.MissionID === id);
-  const draft = selection && selection.result === review?.result_id ? selection : undefined;
+  // Only the Hub can establish that an earlier request never left. Recover
+  // its exact criteria and note. A new dispatch still needs an explicit click.
+  const retry = review?.retry;
+  const retryError = retry && data.mailbox?.find((it) => it.request_id === retry.request_id)?.error;
+  const draft = selection && selection.result === review?.result_id && selection.retry === retry?.request_id
+    ? selection
+    : review && retry ? { result: review.result_id, retry: retry.request_id, failed: retry.failed, note: retry.instruction ?? "" } : undefined;
   const failed = draft?.failed.filter((i) => !checked.includes(i)) ?? [];
   const intent = useRef<{ key: string; id: string } | null>(null);
   const repair = useMutation({
@@ -102,13 +110,17 @@ function Checklist({ data, disabled, onDone }: Omit<Props, "missionID"> & { data
     repair.reset();
     setSelection({
       result: review.result_id,
+      retry: retry?.request_id,
       failed: failed.includes(i) ? failed.filter((n) => n !== i) : [...failed, i].sort((a, b) => a - b),
       note: draft?.note ?? "",
     });
   }
   function send() {
     if (!canReturn || !review || blocked || !failed.length) return;
-    const payload = { revision, result_id: review.result_id, thread_id: review.thread_id, failed, instruction: draft?.note.trim() ?? "" };
+    const payload = {
+      revision, result_id: review.result_id, thread_id: review.thread_id, retry_of: retry?.request_id,
+      failed, instruction: draft?.note.trim() ?? "",
+    };
     const key = JSON.stringify(payload);
     if (intent.current?.key !== key) intent.current = { key, id: crypto.randomUUID() };
     repair.mutate({ ...payload, request_id: intent.current.id });
@@ -177,13 +189,13 @@ function Checklist({ data, disabled, onDone }: Omit<Props, "missionID"> & { data
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className={small}>{t`退回 ${failed.length} 项，保留已通过项`}</span>
                 <Button icon={<Undo2 size={14} />} size="sm" disabled={blocked} loading={repair.isPending} onClick={send}>
-                  {t`退回修改`}
+                  {retry ? t`重试` : t`退回修改`}
                 </Button>
               </div>
             </div>
           )}
-          {receipt && <p role="status" className={small}>{receipt}</p>}
-          <Issue error={repair.error ?? change.error} />
+          {receipt && !retry && <p role="status" className={small}>{receipt}</p>}
+          <Issue error={repair.error ?? change.error ?? (retryError && !repair.isPending ? new Error(retryError) : null)} />
           {mission.Status === "active" && (
             <div className="flex flex-wrap items-center justify-end gap-2">
               {(delivery?.unfinished || leaving) && (

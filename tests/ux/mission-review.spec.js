@@ -9,7 +9,9 @@ const failed = (page, i) => button(page, "未通过：" + checklist[i]);
 const passed = (page, i) => page.getByRole("checkbox", { name: checklist[i], exact: true });
 
 async function review({ page, request, site }, run) {
-  const device = await connect(site.hub, "review", await pair(request, "review"));
+  const token = await pair(request, "review");
+  let device = await connect(site.hub, "review", token);
+  const reconnect = async () => (device = await connect(site.hub, "review", token, { seq: device.seq() }));
   const finish = (turn, text) => {
     device.report(turn, "session.started", {});
     device.report(turn, "assistant.message", { text, mission_item_id: turn.command_id });
@@ -35,7 +37,7 @@ async function review({ page, request, site }, run) {
     await page.reload();
     await expect(passed(page, 0)).toBeChecked();
     await expect(failed(page, 1)).toBeEnabled();
-    await run({ device, first, finish, read, path });
+    await run({ device, reconnect, first, finish, read, path });
   } finally {
     device.leave();
   }
@@ -132,5 +134,86 @@ test("点退回时另一端改了目标，旧意见不派发到新版本", async
     const current = await read();
     expect(current.mission.CurrentRevisionNo).toBe(2);
     expect(current.mailbox).toHaveLength(1);
+  });
+});
+
+// Both pages start with the same checklist. Deliver one write between the
+// other page's click and its request reaching the Hub.
+for (const complete of [false, true]) {
+  test(complete ? "另一端撤销勾选后，旧页不能代为勾回并完成" : "同时从零开始验收，旧页不能覆盖另一端的勾选", async ({ page, request, site }) => {
+    await review({ page, request, site }, async ({ read, path }) => {
+      const before = complete ? [0, 1, 2, 3] : [];
+      if (complete) {
+        for (const index of [1, 2, 3]) await passed(page, index).check();
+      } else {
+        await passed(page, 0).uncheck();
+      }
+      await expect.poll(async () => (await read()).workspace.checked).toEqual(before);
+      const other = await page.context().newPage();
+      await other.goto(page.url());
+      await expect(passed(other, 1)).toBeEnabled();
+      await expect(passed(other, 1)).toBeChecked({ checked: complete });
+      const url = "**" + path + "/workspace";
+      await page.route(url, async (route) => {
+        const changed = other.waitForResponse(url);
+        await passed(other, 1).click();
+        expect((await changed).ok()).toBe(true);
+        await route.continue();
+      }, { times: 1 });
+      const reply = page.waitForResponse(url);
+      if (complete) await button(page, "验收并完成").click();
+      else await passed(page, 0).click();
+      const conflict = await reply;
+      expect(conflict.status()).toBe(409);
+      expect(conflict.request().postDataJSON().expected_checked).toEqual(before);
+      await expect(page.locator("[data-mission-review] [role=alert]")).toContainText("事项已有新进展");
+      await expect(passed(page, 1)).toBeChecked({ checked: !complete });
+      await expect(passed(page, 0)).toBeChecked({ checked: complete });
+      await expect(button(page, "验收并完成")).toBeDisabled();
+      const current = await read();
+      expect(current.workspace.checked).toEqual(complete ? [0, 2, 3] : [1]);
+      expect(current.mission.Status).toBe("active");
+      await other.close();
+    });
+  });
+}
+
+test("设备离线未下发，刷新仍保留返修说明，主动重试只派一次", async ({ page, request, site }) => {
+  test.setTimeout(60_000);
+  await review({ page, request, site }, async ({ device, first, finish, reconnect, read, path }) => {
+    const note = "请把旧链接指向归档页";
+    const card = page.locator("[data-mission-review]");
+    await failed(page, 2).click();
+    await card.getByLabel("补充说明").fill(note);
+    device.leave();
+    await expect.poll(async () => (await (await request.get("/api/v1/status")).json()).nodes_online).toBe(0);
+    const result = page.waitForResponse("**" + path + "/instruct");
+    await button(card, "退回修改").click();
+    const res = await result;
+    expect(res.ok(), await res.text()).toBeTruthy();
+    const { item } = await res.json();
+    expect(item.status).toBe("failed");
+    expect(item.session_id).toBeFalsy();
+    expect(item.command_id).toBeFalsy();
+    expect(item.error).toBeTruthy();
+    await expect(card.getByRole("alert")).toContainText(item.error);
+    await page.reload();
+    await expect(card.getByLabel("补充说明")).toHaveValue(note);
+    await expect(failed(page, 2)).toHaveAttribute("aria-pressed", "true");
+    await expect(card.getByRole("alert")).toContainText(item.error);
+    await capture(page, "retry");
+    const online = await reconnect();
+    const retried = page.waitForRequest("**" + path + "/instruct");
+    await button(card, "重试").click();
+    const body = (await retried).postDataJSON();
+    expect(body.retry_of).toBe(item.request_id);
+    expect(body.request_id).not.toBe(item.request_id);
+    const turn = await online.turn();
+    expect(turn.thread_id).toBe(first.thread_id);
+    expect(turn.user_prompt).toContain("3. " + checklist[2]);
+    expect(turn.user_prompt).toContain(note);
+    finish(turn, "已补归档链接");
+    await expect.poll(async () => (await read()).mailbox.map((it) => it.status)).toEqual(["done", "failed", "done"]);
+    await expect(button(card, "重试")).toHaveCount(0);
   });
 });
