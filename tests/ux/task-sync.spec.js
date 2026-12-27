@@ -106,6 +106,7 @@ test("首页首次读完到实时连接就绪之间，另一入口完成的任�
     ready.resolve();
     await expect(page.locator("[data-answer]")).toHaveCount(1);
     await expect(page.locator("[data-answer]")).toContainText("清单已核对，无缺项");
+    await expect(page.locator("#hm-threads [data-thread]").filter({ hasText: "确认清单" })).toHaveCount(1);
     await expect(page.locator("[data-doing]")).toHaveCount(0);
   } finally {
     ready.resolve();

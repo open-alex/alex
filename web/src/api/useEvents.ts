@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import type { ThreadPage } from "./client";
 import { checkLogin, loginExpired, onLoggedIn } from "./webAccess";
 
 const EVENT_QUERY_KEYS: Record<string, string[]> = {
@@ -124,7 +125,17 @@ export function useHubEvents(): void {
         if (missed) void readAgain();
         // 首次读取和订阅之间，另一入口可能已经把一件事从下发做到结束。
         // 这时第一份进度里甚至没有它。与接上后同时来的事件合并补读一次。
-        else for (const key of ["progress", ...EVENT_QUERY_KEYS["session.completed"]!]) scheduleKey(key);
+        else {
+          let revision: number | undefined;
+          try { revision = JSON.parse((event as MessageEvent<string>).data)?.revision; }
+          catch { /* Older streams may only say they are ready. */ }
+          const lists = qc.getQueriesData<InfiniteData<ThreadPage>>({ queryKey: ["threads", "pages"], type: "active" });
+          // 左栏最多有两百条。订阅和首次查询之间没变化，就不重读整份清单。
+          const current = revision !== undefined && lists.length > 0 && lists.every(([, q]) => q?.pages[0]?.revision === revision);
+          for (const key of ["progress", ...EVENT_QUERY_KEYS["session.completed"]!]) {
+            if (key !== "threads" || !current) scheduleKey(key);
+          }
+        }
         missed = false;
       }
       // 刚接上就断的不算恢复，撑到第一次 ping 才把间隔调回最短，不然会一直每秒重读一遍。

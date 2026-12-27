@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -15,13 +16,16 @@ type SSEEvent struct {
 
 // EventBus broadcasts Hub state transitions to connected Web ADE SSE subscribers.
 type EventBus struct {
-	mu     sync.RWMutex
-	subs   map[chan SSEEvent]struct{}
-	closed bool
+	revision atomic.Uint64 // compare a page read with the moment its stream subscribed
+	mu       sync.RWMutex
+	subs     map[chan SSEEvent]struct{}
+	closed   bool
 }
 
 func NewEventBus() *EventBus {
-	return &EventBus{subs: make(map[chan SSEEvent]struct{})}
+	b := &EventBus{subs: make(map[chan SSEEvent]struct{})}
+	b.revision.Store(uint64(time.Now().UnixMilli()))
+	return b
 }
 
 func (b *EventBus) Subscribe() (chan SSEEvent, func()) {
@@ -58,6 +62,7 @@ func (b *EventBus) Publish(evType string, payload any) {
 	if b == nil {
 		return
 	}
+	b.revision.Add(1)
 	ev := SSEEvent{Type: evType, Payload: payload}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
@@ -84,7 +89,7 @@ func (b *EventBus) ServeSSE(w http.ResponseWriter, r *http.Request) {
 	ch, unsub := b.Subscribe()
 	defer unsub()
 
-	_, _ = fmt.Fprintf(w, "event: ready\ndata: {\"status\":\"ok\"}\n\n")
+	_, _ = fmt.Fprintf(w, "event: ready\ndata: {\"status\":\"ok\",\"revision\":%d}\n\n", b.revision.Load())
 	flusher.Flush()
 
 	ping := time.NewTicker(15 * time.Second)

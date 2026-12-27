@@ -93,6 +93,8 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			http.Error(w, say.T("搜索词太长，最多 %d 个字", longestTitle), http.StatusBadRequest)
 			return
 		}
+		// Sample before reading. A change during the read must count as missed, too.
+		revision := h.bus.revision.Load()
 		page, err := h.store.ListThreadPage(r.Context(), store.ThreadFilter{
 			Words: words, Node: domain.NodeID(q.Get("node")), Archived: q.Get("archived") == "1", Groups: q.Get("groups"),
 			Before: q.Get("before"), Limit: min(limit, 200),
@@ -156,7 +158,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			}
 			items = append(items, item)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"threads": items, "total": page.Total, "next": page.Next})
+		writeJSON(w, http.StatusOK, map[string]any{"threads": items, "total": page.Total, "next": page.Next, "revision": revision})
 	})
 
 	mux.HandleFunc("/api/v1/threads/", func(w http.ResponseWriter, r *http.Request) {

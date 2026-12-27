@@ -694,6 +694,7 @@ export interface ThreadFilter {
 }
 
 export interface ThreadPage {
+  revision?: number;
   threads: ThreadInfo[] | null;
   /** How many fit the filter, on all pages. */
   total?: number;
