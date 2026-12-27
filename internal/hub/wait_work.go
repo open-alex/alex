@@ -300,6 +300,8 @@ func (w *workState) lookAtGoal(ctx context.Context, h *Hub, m domain.Mission) er
 		w.stands(say.T("《%s》还有 %d 个子任务没完成", w.title, f.open))
 	case !tracked && last == nil:
 		w.stands(say.T("《%s》还没有安排下一步", w.title))
+	case c.Dropped: // and is about to be put away
+		w.atWork()
 	case awaitsWord(ctx, h, m, c), !c.Asked && !stalled(h, c) && c.Job == nil && len(c.Evidence) == 0 && onlyReplied(ctx, h, w.thread, current):
 		w.done = true
 	case c.Asked && c.Job == nil && c.AskAt.IsZero(): // he has called off what it waited for

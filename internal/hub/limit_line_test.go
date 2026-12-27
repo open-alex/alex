@@ -451,6 +451,31 @@ func TestHeStopsWhatWaitedInLineAndDropsIt(t *testing.T) {
 	}
 }
 
+// He has said so, and it is not put away yet. The one behind it does not take that for done.
+func TestWhatHeDropsIsNotTakenForDoneMeanwhile(t *testing.T) {
+	s, second, third, _, turn := threeInLine(t)
+	breaksOff["出错"](s, turn)
+	turn = s.turn(second, "算了，验证码不做了")
+	asks(t, s.h, turn.cmd, map[string]any{"action": "drop"})
+	put := func(sql string) {
+		t.Helper()
+		if _, err := s.h.store.Writer().Exec(sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(`CREATE TRIGGER not_yet BEFORE UPDATE OF status ON missions WHEN NEW.status='archived' BEGIN SELECT RAISE(ABORT,'not yet'); END`)
+	s.ends(turn, "done")
+	s.settle()
+	if next := s.running(); next != nil {
+		t.Fatalf("the third begins with %q", next.cmd.UserPrompt)
+	}
+	put(`DROP TRIGGER not_yet`)
+	s.settle()
+	if next := s.running(); next == nil || next.cmd.ThreadID != third || !strings.Contains(next.cmd.UserPrompt, "本人说那件不做了") {
+		t.Fatalf("the third: %+v", next)
+	}
+}
+
 // He does not want it any more before its turn has even come. That ends it as well, and what
 // waits for it begins. The one in front of it has nothing to do with that.
 func TestHeDropsWhatStillWaitsItsTurn(t *testing.T) {
