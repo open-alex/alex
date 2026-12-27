@@ -22,6 +22,10 @@ import (
 const libraryKey = "managed-skills-v1"
 
 type skillItem struct {
+	CanRead bool `json:"can_read_as_text,omitempty"` // response only
+	// Older authorizations covered native files only. Only a fresh approval
+	// may pass their contents to a text-only model as part of its input.
+	ReadAsText bool `json:"read_as_text,omitempty"`
 	protocol.Skill
 	Revision int              `json:"revision"`
 	History  []protocol.Skill `json:"history,omitempty"`
@@ -84,6 +88,7 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var in struct {
 			Action, Markdown, Name string
+			ReadAsText             bool `json:"read_as_text"`
 			Files                  map[string]string
 			Version                int
 			Revision               int
@@ -126,6 +131,8 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 				switch in.Action {
 				case "enable", "disable":
 					v.Items[i].Enabled = in.Action == "enable"
+					text, portable := s.Instructions()
+					v.Items[i].ReadAsText = v.Items[i].Enabled && in.ReadAsText && len(s.Files) > 0 && portable && len(text) <= protocol.MaxSkillText
 				case "rollback":
 					if in.Version < 1 || in.Version > len(s.History) {
 						http.Error(w, say.T("找不到历史版本"), 400)
@@ -179,6 +186,8 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type support struct {
+		Files   bool            `json:"files,omitempty"`
+		Text    bool            `json:"text,omitempty"`
 		Receipt json.RawMessage `json:"receipt,omitempty"`
 		ID      domain.NodeID   `json:"id"`
 		Name    string          `json:"name"`
@@ -188,7 +197,17 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 	states := []support{}
 	for _, n := range nodes {
 		raw, _ := h.store.GetSystemState(ctx, "node-environment:"+string(n.ID))
-		states = append(states, support{json.RawMessage(raw), n.ID, n.Name, h.nodes.managedVersion(n.ID) >= 2, h.nodes.IsOnline(n.ID)})
+		version := h.nodes.managedVersion(n.ID)
+		info := support{Receipt: json.RawMessage(raw), ID: n.ID, Name: n.Name, Managed: version >= 2, Online: h.nodes.IsOnline(n.ID)}
+		info.Files = info.Managed && IsHarnessReady(n, domain.HarnessCodex)
+		info.Text = version >= protocol.ManagedTextResources && (IsHarnessReady(n, domain.HarnessPi) || IsHarnessReady(n, domain.HarnessCC) && !unrestricted(ctx, h, n.ID, domain.HarnessCC, domain.PermPlan))
+		states = append(states, info)
+	}
+	for i, s := range v.Items {
+		if len(s.Files) > 0 {
+			text, ok := s.Instructions()
+			v.Items[i].CanRead = ok && len(text) <= protocol.MaxSkillText
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"library": v, "nodes": states, "digest": protocol.SkillDigest(v.active())})
 }
@@ -203,45 +222,49 @@ type chosenSkills struct {
 	aside  string // what the owner is told about the ones that stay behind
 }
 
-// Beyond this the device itself refuses to put skills into a prompt.
-const maxSkillText = 128 << 10
-
 func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.HarnessKind, mode domain.PermissionMode, by string, owner bool) (c chosenSkills, err error) {
-	var skills []protocol.Skill
+	var skills []skillItem
 	if owner {
 		library, e := h.skillLibrary(ctx)
 		if e != nil {
 			return c, e
 		}
-		skills = library.active()
+		skills = library.Items
 	}
 	granted := h.nodes.managedCodex(n) && slices.Contains([]domain.HarnessKind{domain.HarnessCodex, domain.HarnessCC, domain.HarnessPi}, harness) &&
 		(by == "" || !unrestricted(ctx, h, n, harness, mode))
 	if granted && h.nodes.managedVersion(n) < 2 {
 		return c, say.Errorf("这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次")
 	}
+	files := granted && harness == domain.HarnessCodex
+	textResources := granted && h.nodes.managedVersion(n) >= protocol.ManagedTextResources
 	var needFiles, tooLong []string
 	size := 0
-	for _, s := range skills {
-		files := granted && harness == domain.HarnessCodex
-		if len(s.Files) > 0 && !files {
-			needFiles = append(needFiles, s.Name)
+	for _, item := range skills {
+		if !item.Enabled {
 			continue
 		}
-		if size+len(s.Markdown()) > maxSkillText && !files {
-			tooLong = append(tooLong, s.Name)
-			continue
+		s := item.Skill
+		if !files {
+			text, ok := s.Instructions()
+			if !ok || len(s.Files) > 0 && (!textResources || !item.ReadAsText) {
+				needFiles = append(needFiles, s.Name)
+				continue
+			}
+			if size+len(text) > protocol.MaxSkillText {
+				tooLong = append(tooLong, s.Name)
+				continue
+			}
+			size += len(text)
+			if !granted {
+				c.text += text
+				continue
+			}
 		}
-		size += len(s.Markdown())
-		switch {
-		case granted:
-			c.list = append(c.list, s)
-		default:
-			c.text += "\n\n[已授权的操作规程]\n" + s.Markdown()
-		}
+		c.list = append(c.list, s)
 	}
 	if len(needFiles) > 0 {
-		c.aside = say.T("这一轮没有带上技能 %s：它带着资源文件，只有限定了工作区的设备上的 Codex 能用。其他照常。", strings.Join(needFiles, "、"))
+		c.aside = say.T("这一轮没有带上技能 %s：它带着资源文件，当前设备或授权不支持这种资源。其他照常。", strings.Join(needFiles, "、"))
 	}
 	if len(tooLong) > 0 {
 		c.aside = strings.TrimSpace(c.aside + "\n" + say.T("这一轮没有带上技能 %s：启用的技能加起来太长了。其他照常。", strings.Join(tooLong, "、")))

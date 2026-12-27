@@ -27,6 +27,7 @@ import (
 const Method = "node.connector"
 
 var valid = regexp.MustCompile("^[a-zA-Z0-9_.-]{1,64}$")
+var envName = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_]*$")
 
 type Endpoint struct {
 	Command string   `json:"command" toml:"command"`
@@ -79,7 +80,7 @@ func Parse(raw string) (Ref, error) {
 		JSON map[string]Endpoint `json:"mcpServers" toml:"-"`
 		TOML map[string]Endpoint `json:"-" toml:"mcp_servers"`
 	}
-	err := say.Errorf("只导入选中的一项 Claude JSON 或 Codex TOML。密钥请改为环境变量引用")
+	err := say.Errorf("请用 JSON 或 TOML 只导入一个服务。密钥请改为环境变量名")
 	if strings.HasPrefix(strings.TrimSpace(raw), "{") {
 		dec := json.NewDecoder(strings.NewReader(raw))
 		dec.DisallowUnknownFields()
@@ -92,10 +93,25 @@ func Parse(raw string) (Ref, error) {
 	if len(file.JSON)+len(file.TOML) != 1 {
 		return Ref{}, err
 	}
-	for name, e := range file.JSON {
-		return e.ref(name)
+	entries := file.JSON
+	if len(entries) == 0 {
+		entries = file.TOML
 	}
-	for name, e := range file.TOML {
+	for name, e := range entries {
+		// Apply the same checks after decoding either format. Never retain or
+		// echo a value pasted in a field intended for an environment name.
+		if e.Bearer != "" && !envName.MatchString(e.Bearer) {
+			return Ref{}, err
+		}
+		for _, key := range e.Env {
+			if !envName.MatchString(key) {
+				return Ref{}, err
+			}
+		}
+		encoded, _ := json.Marshal(e)
+		if store.RedactAndBoundPreview(name, len(name)) != name || store.RedactAndBoundPreview(string(encoded), len(encoded)) != string(encoded) {
+			return Ref{}, err
+		}
 		return e.ref(name)
 	}
 	return Ref{}, err

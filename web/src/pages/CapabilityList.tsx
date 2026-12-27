@@ -327,8 +327,8 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
       >
         <p className="mb-3 text-sm">
           {t`${mcp
-            ? t`检查 Codex config.toml、Claude Code .claude.json 与 settings.json 的 MCP 配置。`
-            : t`检查 Claude Code settings.json 与 Codex hooks.json 中的事件映射。`}只返回名称、来源和可导入状态。不会连接服务或执行脚本。`}</p>
+            ? t`一次查找已配置的连接。同名且配置相同的服务合并显示。`
+            : t`一次查找已配置的 Hook。相同事件和脚本合并显示。`}只返回名称、来源和可导入状态。不会连接服务或执行脚本。`}</p>
         <select
           className="ws-input w-full"
           aria-label={t`扫描范围`}

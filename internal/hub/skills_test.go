@@ -205,3 +205,77 @@ func TestASkillWithdrawnWhileATurnWaitsStopsIt(t *testing.T) {
 		t.Errorf("sent after the skill was withdrawn: %v", err)
 	}
 }
+
+func TestPortableSkillResourcesFollowTheOwner(t *testing.T) {
+	k := newTalk(t)
+	device := k.h.nodes.conns["nod_test"]
+	device.registered, device.managedCodex, device.managedVersion = true, true, 3
+	enable := func(i int, name string, files map[string]string) {
+		t.Helper()
+		k.call("POST", "/api/v1/settings/skills", map[string]any{"action": "import", "revision": i * 2, "files": files, "markdown": "---\nname: " + name + "\ndescription: 示例\n---\n按模板写"})
+		k.call("POST", "/api/v1/settings/skills", map[string]any{"action": "enable", "revision": i*2 + 1, "name": name, "read_as_text": true})
+	}
+	enable(0, "day-log", map[string]string{"templates/page.md": "先列产物"})
+	enable(1, "needs-script", map[string]string{"scripts/run.sh": "not a command"})
+	enable(2, "too-large", map[string]string{"assets/pages.md": strings.Repeat("x", 128<<10)})
+	enable(3, "zz-short", nil)
+	for _, harness := range []domain.HarnessKind{domain.HarnessCC, domain.HarnessPi, domain.HarnessCodex} {
+		for _, owner := range []bool{true, false} {
+			c, err := k.h.selectSkills(t.Context(), "nod_test", harness, domain.PermPlan, "", owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !owner {
+				if len(c.list) > 0 || c.aside != "" || c.text != "" {
+					t.Fatal("外部会话得到了技能", harness)
+				}
+				continue
+			}
+			if c.digest != protocol.SkillDigest(c.list) {
+				t.Fatal("wrong digest", harness)
+			}
+			if harness == domain.HarnessCodex {
+				if len(c.list) != 4 {
+					t.Fatal("文件执行器漏发", harness)
+				}
+				continue
+			}
+			if len(c.list) != 2 || c.list[0].Files["templates/page.md"] != "先列产物" || c.list[1].Name != "zz-short" || !strings.Contains(c.aside, "needs-script") || !strings.Contains(c.aside, "too-large") {
+				t.Errorf("只读模板和短技能应当下发，脚本和超长内容应给说明，实际 %s %d 项 %q", harness, len(c.list), c.aside)
+			}
+		}
+	}
+}
+
+func TestTextResourcesNeedExplicitConsentAndAreRevocable(t *testing.T) {
+	k := newTalk(t)
+	device := k.h.nodes.conns["nod_test"]
+	device.registered, device.managedCodex, device.managedVersion = true, true, protocol.ManagedTextResources
+	const path = "/api/v1/settings/skills"
+	k.call("POST", path, map[string]any{"action": "import", "revision": 0, "files": map[string]string{"references/body.txt": "只读示例"}, "markdown": "---\nname: guide\ndescription: 说明\n---\n核对说明"})
+	want := func(n int) {
+		t.Helper()
+		c, err := k.h.selectSkills(t.Context(), "nod_test", domain.HarnessCC, domain.PermPlan, "", true)
+		if err != nil || len(c.list) != n {
+			t.Fatal(n, c.list, err)
+		}
+	}
+	k.call("POST", path, map[string]any{"action": "enable", "revision": 1, "name": "guide"})
+	want(0)
+	k.call("POST", path, map[string]any{"action": "disable", "revision": 2, "name": "guide"})
+	k.call("POST", path, map[string]any{"action": "enable", "revision": 3, "name": "guide", "read_as_text": true})
+	want(1)
+	device.managedVersion = 2
+	want(0)
+	device.managedVersion = protocol.ManagedTextResources
+	cmd := k.send("请核对", map[string]any{"harness": "cc"}, nil)
+	if len(cmd.Skills) != 1 || cmd.Skills[0].Files["references/body.txt"] != "只读示例" || strings.Contains(cmd.PrefixBlock, "只读示例") {
+		t.Fatal("技能资源没有按版本单独下发")
+	}
+	k.answers(cmd, "已核对。")
+	k.call("POST", path, map[string]any{"action": "disable", "revision": 4, "name": "guide"})
+	want(0)
+	if err := k.h.sendQueued(t.Context(), "nod_test", cmd); err == nil || !strings.Contains(err.Error(), "技能授权已更改") {
+		t.Fatalf("旧任务仍能使用撤销的资源: %v", err)
+	}
+}

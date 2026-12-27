@@ -282,12 +282,15 @@ func (d *Daemon) managedText(p *protocol.DispatchCommandParams, env []string) ([
 		clean = append(clean, "CLAUDE_SECURESTORAGE_CONFIG_DIR="+from)
 	}
 	var instructions strings.Builder
+	names := map[string]bool{}
 	for _, skill := range p.Skills {
-		if !skill.Valid() || len(skill.Files) > 0 {
-			return nil, say.Errorf("该执行器仅支持纯文字技能，请选用受管 Codex")
+		text, ok := skill.Instructions()
+		if !ok || names[skill.Name] {
+			return nil, say.Errorf("技能清单无效或超过上限")
 		}
-		instructions.WriteString("\n\n[已授权的操作规程]\n" + skill.Markdown())
-		if instructions.Len() > 128<<10 {
+		names[skill.Name] = true
+		instructions.WriteString(text)
+		if instructions.Len() > protocol.MaxSkillText {
 			return nil, say.Errorf("操作规程超过执行器上下文限制")
 		}
 	}

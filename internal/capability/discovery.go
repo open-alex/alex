@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -97,6 +99,17 @@ func read(src source) ([]byte, error) {
 
 func Discover(q Query) Result {
 	var out Result
+	// The picker exposes names and sources only. Both native formats already
+	// resolve to the same pinned endpoint or restricted event specification.
+	// Merge only equal, admissible configurations on this one device.
+	type found struct {
+		Entry
+		ref  *connector.Ref
+		spec *extension.Spec
+	}
+	var rows []found
+	limited := false
+	byConfig := map[string]int{}
 	var sources []source
 	switch q.Kind {
 	case "mcp":
@@ -132,23 +145,44 @@ func Discover(q Query) Result {
 		add := func(entry Entry, ref *connector.Ref, spec *extension.Spec) {
 			entry.Source = src.label
 			entry.File = src.file
-			if q.Pick != "" && entry.ID != q.Pick {
+			key := ""
+			if entry.Reason == "" {
+				if ref != nil {
+					key = domain.ComputeHash(ref.Name, ref.Kind, ref.Pin)
+				} else if spec != nil {
+					key = domain.ComputeHash(spec.Event, spec.Script)
+				}
+			}
+			if i, ok := byConfig[key]; ok {
+				prev := &rows[i]
+				// A change to any contributor invalidates the combined selection.
+				prev.ID = domain.ComputeHash(prev.ID, entry.ID)
+				if !strings.Contains(prev.Source, src.label) {
+					prev.Source += " / " + src.label
+				}
+				prev.File += " / " + src.file
+				if prev.spec != nil {
+					prev.Name = "hook-" + strings.ToLower(prev.Kind) + "-" + prev.ID[:6]
+					prev.spec.Name = prev.Name
+				}
 				return
 			}
-			if len(out.Items) >= 128 {
-				if len(out.Items) == 128 && len(out.Issues) < 4 {
+			if len(rows) >= 128 {
+				if !limited && len(out.Issues) < 4 {
+					limited = true
 					out.Issues = append(out.Issues, say.T("已达 128 项预览上限"))
 				}
 				return
 			}
-			out.Items = append(out.Items, entry)
-			if q.Pick != "" && entry.Reason == "" {
-				out.Ref = ref
-				out.Spec = spec
+			if key != "" {
+				byConfig[key] = len(rows)
 			}
+			rows = append(rows, found{entry, ref, spec})
 		}
 		if q.Kind == "mcp" {
-			for name, server := range cfg.MCP {
+			// Scanning and selecting must see the same first 128 entries.
+			for _, name := range slices.Sorted(maps.Keys(cfg.MCP)) {
+				server := cfg.MCP[name]
 				if !safeName.MatchString(name) || store.RedactAndBoundPreview(name, len(name)) != name {
 					continue
 				}
@@ -165,7 +199,8 @@ func Discover(q Query) Result {
 			}
 			continue
 		}
-		for event, groups := range cfg.Hooks {
+		for _, event := range slices.Sorted(maps.Keys(cfg.Hooks)) {
+			groups := cfg.Hooks[event]
 			if !safeName.MatchString(event) {
 				continue
 			}
@@ -189,6 +224,15 @@ func Discover(q Query) Result {
 					add(row, nil, &spec)
 				}
 			}
+		}
+	}
+	for _, row := range rows {
+		if q.Pick != "" && row.ID != q.Pick {
+			continue
+		}
+		out.Items = append(out.Items, row.Entry)
+		if q.Pick != "" && row.Reason == "" {
+			out.Ref, out.Spec = row.ref, row.spec
 		}
 	}
 	sort.Slice(out.Items, func(i, j int) bool { return out.Items[i].Name < out.Items[j].Name })

@@ -1305,6 +1305,7 @@ export interface InstructionHistory {
 export interface SkillSource {source: string;skill: string;revision:string}
 export interface SkillPreview {skill?:ManagedSkill;markdown?:string;digest?:string;sources?:SkillSource[]}
 export interface ManagedSkill {
+  can_read_as_text?:boolean; read_as_text?:boolean;
   files?:Record<string,string>;history?:ManagedSkill[];
   name:string; description:string; content:string; revision:number; enabled:boolean;
 }
@@ -1321,7 +1322,7 @@ export interface Connections {
 }
 export interface ManagedLibrary {
   library:{revision:number;items:ManagedSkill[]};
-  digest:string;nodes:{id:string;name:string;managed:boolean;online:boolean;receipt?:{session:string;harness:string;digest:string;names:string[];at:string}}[];
+  digest:string;nodes:{id:string;name:string;managed:boolean;online:boolean;files?:boolean;text?:boolean;receipt?:{session:string;harness:string;digest:string;names:string[];at:string}}[];
 }
 
 export type PreferenceAction = "accept" | "dismiss" | "later" | "revoke";
@@ -1395,7 +1396,7 @@ export const api = {
   managedSkills: () => reqJSON<ManagedLibrary>("/api/v1/settings/skills",{headers:webHeaders,cache:"no-store"}),
   skillPreview: (input:{node?:string;query?:SkillSource;zip?:string;files?:Record<string,string>}) =>
     reqJSON<SkillPreview>("/api/v1/settings/skills/preview",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
-  changeSkill: (input:{action:string;name?:string;markdown?:string;revision:number;files?:Record<string,string>;version?:number}) =>
+  changeSkill: (input:{action:string;read_as_text?:boolean;name?:string;markdown?:string;revision:number;files?:Record<string,string>;version?:number}) =>
     reqJSON<ManagedLibrary>("/api/v1/settings/skills",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   setPreferenceBudget: (input:{daily_calls:number;pin:string}) =>
     reqJSON<PatrolReport>("/api/v1/settings/knowledge/patrol",{method:"PUT",headers:webHeaders,body:JSON.stringify(input)}),

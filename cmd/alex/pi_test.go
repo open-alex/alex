@@ -40,7 +40,9 @@ func TestPiNativeLoopback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	home := t.TempDir()
+	t.Setenv("HOME", home)
 	dir := filepath.Join(home, ".pi", "agent")
+	t.Setenv("PI_CODING_AGENT_DIR", dir)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +68,15 @@ func TestPiNativeLoopback(t *testing.T) {
 	}
 	defer func() { _ = a.Close(ctx) }()
 	req := protocol.AdapterStartRequest{SessionID: "ses_pi", Harness: adapter.HarnessPi, Model: "localtest/qa", Effort: "medium", CWD: home, CleanEnv: []string{"HOME=" + home, "PI_CODING_AGENT_DIR=" + dir, "PATH=" + os.Getenv("PATH")}}
-	for _, prompt := range []string{"@first-message", "--second-message"} {
+	for _, prompt := range []string{"@first-message", "--second-message", "use-the-template"} {
+		if prompt == "use-the-template" {
+			req.SessionID, req.ResumeRef = "ses_pi_resources", ""
+			skill := protocol.Skill{Name: "example", Description: "sample", Content: "use the attached template", Files: map[string]string{"templates/item.md": "portable-example-canary"}}
+			var valid bool
+			if req.PrefixBlock, valid = skill.Instructions(); !valid {
+				t.Fatal("invalid test template")
+			}
+		}
 		req.UserPrompt = prompt
 		if err := a.StartOrResume(ctx, req); err != nil {
 			t.Fatal(err)
@@ -105,7 +115,11 @@ func TestPiNativeLoopback(t *testing.T) {
 		}
 		select {
 		case body := <-requests:
-			if !strings.Contains(body, prompt) || !strings.Contains(body, "@first-message") || strings.Contains(body, `"tools":`) {
+			if prompt == "use-the-template" {
+				if !strings.Contains(body, prompt) || !strings.Contains(body, "portable-example-canary") || !strings.Contains(body, "templates/item.md") || strings.Contains(body, `"tools":`) || strings.Contains(body, "@first-message") {
+					t.Fatal("missing the read-only template, inherited history or unexpected tools")
+				}
+			} else if !strings.Contains(body, prompt) || !strings.Contains(body, "@first-message") || strings.Contains(body, `"tools":`) {
 				t.Fatal("lost prompt, lost session history or unexpected tools")
 			}
 		default:

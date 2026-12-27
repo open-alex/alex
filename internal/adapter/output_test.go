@@ -127,7 +127,13 @@ func TestClaudeWorkspaceFiltersNativeSettingsAndUsesPrivateContext(t *testing.T)
 	if err := os.WriteFile(settings, []byte(`{"permissions":{"additionalDirectories":["/private"],"allow":["Bash"]},"hooks":{"SessionStart":[]},"env":{"MARKER":"config-canary","ANTHROPIC_AUTH_TOKEN":"auth-canary","ANTHROPIC_BASE_URL":"http://127.0.0.1:9999"},"apiKeyHelper":"/usr/bin/true","model":"qa"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	args, cleanup, err := claudeWorkspaceContext(protocol.AdapterStartRequest{PrefixBlock: "prefix-canary", LedgerBlock: "turn-canary"})
+	skill := protocol.Skill{Name: "example", Description: "sample", Content: "sample", Files: map[string]string{"templates/example.md": "resource-canary"}}
+	text, ok := skill.Instructions()
+	if !ok || !strings.Contains(text, "resource-canary") {
+		t.Fatal("missing resource")
+	}
+	prefix := "prefix-canary" + text
+	args, cleanup, err := claudeWorkspaceContext(protocol.AdapterStartRequest{PrefixBlock: prefix, LedgerBlock: "turn-canary"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +157,7 @@ func TestClaudeWorkspaceFiltersNativeSettingsAndUsesPrivateContext(t *testing.T)
 	}
 	path := args[len(args)-1]
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != "prefix-canary" {
+	if err != nil || string(data) != prefix {
 		t.Fatal("wrong context")
 	}
 	if f, e := os.Stat(path); e != nil || f.Mode().Perm()&0077 != 0 {

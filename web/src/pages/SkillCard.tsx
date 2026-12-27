@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Layers } from "lucide-react";
 import { api, type ManagedSkill, type SkillSource } from "@/api/client";
+import { Switch } from "@/components/affect/switch-clean";
 import { Button } from "@/components/affect/button-clean";
 import { FileButton } from "@/components/FileButton";
 import { Card, CardHeader, CardContent } from "@/components/affect/card-clean";
@@ -34,6 +35,7 @@ export function SkillCard() {
     item?: ManagedSkill;
   } | null>(null);
   const [files, setFiles] = useState<Record<string, string>>({});
+  const [readAsText, setReadAsText] = useState(false);
   const [version, setVersion] = useState(1);
   const [sources, setSources] = useState<SkillSource[]>([]);
   const [node, setNode] = useState("");
@@ -67,6 +69,7 @@ export function SkillCard() {
     if (!data) return;
     setFiles(item?.files ?? {});
     setVersion(1);
+    setReadAsText(false);
     setSources([]);
     setNode("");
     setMd(
@@ -83,9 +86,9 @@ export function SkillCard() {
     save.reset();
     setEdit({ action, revision: data.library.revision, item });
   }
-  // Resource files need a device that can lay them out. The rest goes along as text.
+  // Old authorizations covered files only. Text delivery is a separate opt-in.
   const cannot = Object.keys(edit?.item?.files ?? {}).length
-    ? (data?.nodes ?? []).filter((n) => !n.managed).map((n) => n.name).join("、")
+    ? (data?.nodes ?? []).filter((n) => !n.files && !(n.text && readAsText)).map((n) => n.name).join("、")
     : "";
   const importing = edit?.action === "import" || edit?.action === "replace";
   return (
@@ -93,7 +96,7 @@ export function SkillCard() {
       <CardHeader
         icon={<Layers className="size-4" />}
         title={t`能力管理`}
-        description={t`启用后，你在网页或飞书私聊里的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。`}
+        description={t`用于网页和飞书私聊。受管设备可按文件读取，也可单独允许将资源以只读文本交给模型。`}
         action={
           <Button
             size="sm"
@@ -122,6 +125,9 @@ export function SkillCard() {
                 <p>{item.description}</p>
                 <p className={muted}>
                   {t`${Object.keys(item.files ?? {}).length} 个资源文件`}</p>
+                {item.enabled && !!Object.keys(item.files ?? {}).length && (
+                  <p className={muted}>{item.read_as_text ? t`允许随说明发送只读文本` : item.can_read_as_text ? t`只按文件读取。要允许发送只读文本，请撤销后重新启用。` : t`含脚本或超过文本长度限制，只按文件读取。`}</p>
+                )}
                 <div className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--fill)] p-2">
                   {item.content}
                 </div>
@@ -150,7 +156,7 @@ export function SkillCard() {
               </details>
             ))}
             <details className="text-[13px]">
-              <summary className="cursor-pointer">{t`设备 · ${data.nodes.filter((n) => n.managed).length}/${data.nodes.length} 能用带资源文件的技能`}</summary>
+              <summary className="cursor-pointer">{t`设备 · ${data.nodes.filter((n) => n.files || n.text).length}/${data.nodes.length} 能用带资源文件的技能`}</summary>
               <p className={muted}>{t`技能库版本 ${data.digest.slice(0, 12)}。设备下面写的是技能放好的时间，不代表模型用过。`}</p>
               {data.nodes.map((n) => (
                 <div
@@ -159,11 +165,7 @@ export function SkillCard() {
                 >
                   <span>{n.name}</span>
                   <span className={muted}>
-                    {n.managed
-                      ? t`Codex 能用带资源文件的技能`
-                      : n.online
-                        ? t`只能用纯文字的技能`
-                        : t`离线`}
+                    {!n.online ? t`离线` : n.files && n.text ? t`可按文件或只读文本读取` : n.files ? t`可按文件读取` : n.text ? t`可按只读文本读取` : t`只能用纯文字的技能`}
                   </span>
                   {n.receipt && (
                     <p className={muted + " w-full break-words"}>
@@ -209,6 +211,7 @@ export function SkillCard() {
                 edit &&
                 save.mutate({
                   action: edit.action,
+                  read_as_text: edit.action === "enable" && readAsText,
                   name: edit.item?.name,
                   revision: edit.revision,
                   markdown: importing ? md : undefined,
@@ -384,6 +387,18 @@ export function SkillCard() {
           </>
         ) : (
           <>
+            {edit?.action === "enable" && edit.item?.can_read_as_text && (
+              <div className="mb-3">
+                <Switch checked={readAsText} onChange={(e) => setReadAsText(e.target.checked)} label={t`允许随说明发送只读文本`}
+                  description={t`受管的 Claude 和 Pi 会收到下列资源的完整文本。总计最多 128 KiB，含脚本的技能只按文件读取。`} />
+                {Object.entries(files).map(([path, text]) => (
+                  <details key={path} className="break-all text-[12px]">
+                    <summary className="cursor-pointer">{path}</summary>
+                    <pre className="max-h-40 overflow-auto whitespace-pre-wrap">{text}</pre>
+                  </details>
+                ))}
+              </div>
+            )}
             {edit?.action === "enable" && cannot && (
               <p role="note" className="mb-3 text-[13px] text-[var(--ink-2)]">
                 {t`这个技能带着资源文件，${cannot} 上用不了。派到那里的对话照常进行，只是不带它。`}
