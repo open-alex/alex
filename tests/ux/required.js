@@ -182,6 +182,7 @@ export default class RequiredFlows {
       "portable-settings.spec.js": 4,
       "csv-attachments.spec.js": 2,
       "thread-unread.spec.js": 3,
+      "timeline-summary.spec.js": 3,
     };
     // A focused run has its own directory and receipt. It can never replace a full gate.
     const wanted = this.selected ? new Set(this.selected) : null;

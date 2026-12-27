@@ -1201,6 +1201,7 @@ export interface TimelineRow {
   half?: boolean;
   /** 那一轮做了几步，没有就不给。 */
   steps?: number;
+  has_summary?: boolean;
   /** 从派出去到结束，不知道怎么结束的不给。 */
   took_ms?: number;
   /** 那一轮改过的文件，最多 300 个。没有行数就是 0，或者像图片那样数不出来。 */

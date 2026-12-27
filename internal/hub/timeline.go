@@ -93,9 +93,10 @@ type timelineRow struct {
 	Route *timelineRoute `json:"route,omitempty"`
 	Quote *quotedLine    `json:"quote,omitempty"`
 
-	Session domain.SessionID `json:"session_id,omitempty"`
-	To      []saidShort      `json:"to,omitempty"`
-	Steps   int              `json:"steps,omitempty"` // that were taken for it
+	Session    domain.SessionID `json:"session_id,omitempty"`
+	To         []saidShort      `json:"to,omitempty"`
+	Steps      int              `json:"steps,omitempty"` // tools only
+	HasSummary bool             `json:"has_summary,omitempty"`
 
 	// Of all the executors that had it, one after the other.
 	Took  int64               `json:"took_ms,omitempty"`
@@ -600,7 +601,9 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 		default:
 			fits(r, text)
 		}
-		if r.Steps = steps[r.line.ID]; r.step != nil {
+		n := steps[r.line.ID]
+		r.Steps, r.HasSummary = n.Tools, n.HasSummary
+		if r.step != nil {
 			r.Took, r.Files = r.step.work()
 		}
 		for _, l := range r.said {

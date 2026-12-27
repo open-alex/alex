@@ -302,23 +302,48 @@ func NewStretch(answer domain.MessageID, thread domain.ThreadID, from, to time.T
 // lets the index do most of it.
 const startedWithin = `(started_at>=%[1]s AND started_at<=%[2]s||'~' AND rtrim(started_at,'Z')>=%[1]s AND rtrim(started_at,'Z')<=%[2]s)`
 
-// StepsIn counts what was done in each stretch.
-func (s *Store) StepsIn(ctx context.Context, list []Stretch) (map[domain.MessageID]int, error) {
+// StepCounts describes the process button without sending summary text in
+// the list. Only tool calls contribute to the number of steps.
+type StepCounts struct {
+	Tools      int
+	HasSummary bool
+}
+
+// The reasoning tool's output is the public summary provided by the
+// adapter. An activity marker, input preview or other tool is not one.
+// Use the whitespace recognized by JavaScript trim() in both the count
+// and the expanded view. SQLite trim() alone only removes ASCII spaces.
+const visibleTimelineStep = `(kind<>'thinking' OR
+ (tool='reasoning' AND trim(output_preview,char(
+   9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,
+   8232,8233,8239,8287,12288,65279))<>''))`
+
+// Each lookup uses its own index. A single OR on time and message ID
+// would scan a long conversation once for each answer. IN counts a row
+// only once even when it appears in both lookups.
+const timelineStepIDs = `(SELECT rowid FROM tool_runs WHERE thread_id=%[3]s AND ` + startedWithin + `
+ UNION ALL SELECT rowid FROM tool_runs WHERE thread_id=%[3]s AND message_id<>'' AND message_id=%[4]s)`
+
+// StepsIn includes helpers whose results were attached after the answer,
+// just like StepsFor. An empty stretch has the zero value.
+func (s *Store) StepsIn(ctx context.Context, list []Stretch) (map[domain.MessageID]StepCounts, error) {
 	raw, err := json.Marshal(list)
 	if err != nil || len(list) == 0 {
 		return nil, err
 	}
-	rows, err := s.reader.QueryContext(ctx, `SELECT value->>'$.answer',(SELECT count(*) FROM tool_runs WHERE thread_id=k.value->>'$.thread' AND `+
-		fmt.Sprintf(startedWithin, `(k.value->>'$.from')`, `(k.value->>'$.to')`)+`) FROM json_each(?) k`, string(raw))
+	rows, err := s.reader.QueryContext(ctx, `SELECT k.value->>'$.answer',count(*) FILTER (WHERE kind<>'thinking'),max(kind='thinking')
+ FROM json_each(?) k CROSS JOIN tool_runs WHERE tool_runs.rowid IN `+
+		fmt.Sprintf(timelineStepIDs, `(k.value->>'$.from')`, `(k.value->>'$.to')`, `(k.value->>'$.thread')`, `(k.value->>'$.answer')`)+`
+ AND `+visibleTimelineStep+` GROUP BY k.key`, string(raw))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[domain.MessageID]int{}
+	out := map[domain.MessageID]StepCounts{}
 	for rows.Next() {
 		var id domain.MessageID
-		var n int
-		if err = rows.Scan(&id, &n); err != nil {
+		var n StepCounts
+		if err = rows.Scan(&id, &n.Tools, &n.HasSummary); err != nil {
 			return nil, err
 		}
 		out[id] = n
@@ -330,11 +355,19 @@ func (s *Store) StepsIn(ctx context.Context, list []Stretch) (map[domain.Message
 // answer after that.
 func (s *Store) StepsFor(ctx context.Context, in Stretch, most int) ([]domain.ToolRun, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT id,session_id,thread_id,message_id,kind,tool,target,input_preview,output_preview,status,duration_ms,started_at,completed_at,COALESCE(progress_before,''),progress_before IS NULL
- FROM (SELECT rowid AS ordinal,* FROM tool_runs WHERE thread_id=?3 AND (message_id=?4 OR `+fmt.Sprintf(startedWithin, "?1", "?2")+`) ORDER BY rtrim(started_at,'Z') DESC,rowid DESC LIMIT ?5) ORDER BY rtrim(started_at,'Z'),ordinal`,
+ FROM (SELECT rowid AS ordinal,* FROM tool_runs WHERE rowid IN `+fmt.Sprintf(timelineStepIDs, "?1", "?2", "?3", "?4")+`
+ AND `+visibleTimelineStep+` ORDER BY rtrim(started_at,'Z') DESC,rowid DESC LIMIT ?5) ORDER BY rtrim(started_at,'Z'),ordinal`,
 		in.From, in.To, in.Thread, in.Answer, most)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	return scanToolRuns(rows)
+	runs, err := scanToolRuns(rows)
+	for i := range runs {
+		if runs[i].Kind == "thinking" {
+			// No preview fallback or progress text belongs to a summary.
+			runs[i].InputPreview, runs[i].Target, runs[i].ProgressBefore = "", "", ""
+		}
+	}
+	return runs, err
 }

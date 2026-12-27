@@ -64,6 +64,8 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
   const reading = (open || !!steps) && whole.isLoading && !shown;
   // 没做完的，断之前写的要点开才看得到。
   const more = failed ? !!row.wrote : !!row.more;
+  const hasTrace = !!row.steps || !!row.has_summary;
+  const traceLabel = !row.steps ? t`思考摘要` : row.took_ms && !row.has_summary ? t`过程 ${lasted(row.took_ms)}` : t`过程 ${row.steps} 步`;
   const at = hourOf(row.at), quoted = quotable(row);
   return (
     <Reply
@@ -86,16 +88,16 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
           {row.topic_advice && <TopicAdvice thread={thread.id} advice={row.topic_advice} />}
           {failed && <Failure row={row} onGoOn={onGoOn} />}
           {row.choice && <Ways of={row.choice} />}
-          {(more || !!row.steps || row.half || !!row.files?.length) && (
+          {(more || hasTrace || row.half || !!row.files?.length) && (
             <div className="hm-foot">
               {more && (
                 <button type="button" className="companion-msg-foot-btn is-trace" data-f="full" aria-expanded={open} onClick={toggle}>
                   {open && reading ? <Spin /> : <Icon name="down" className="xs" />}<span>{open ? t`收起` : failed ? t`看断之前写的` : t`看全文`}</span>
                 </button>
               )}
-              {!!row.steps && (
+              {hasTrace && (
                 <button type="button" className="companion-msg-foot-btn" data-f="proc" aria-expanded={!!steps} onClick={() => setSteps(steps ? "" : "all")}>
-                  {row.took_ms ? t`过程 ${lasted(row.took_ms)}` : t`过程 ${row.steps} 步`}{steps && reading ? <Spin /> : <Icon name="chev" className="xs" />}
+                  {traceLabel}{steps && reading ? <Spin /> : <Icon name="chev" className="xs" />}
                 </button>
               )}
               {row.files && <Changed files={row.files} onOpen={() => navigate(`/c/${thread.id}?reply=${encodeURIComponent(row.id)}`)} />}
@@ -103,9 +105,9 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
             </div>
           )}
           {whole.isError && !whole.data && (open || !!steps) && <p role="alert" className="hm-note">{t`没读到`} <button type="button" className="btn xs" onClick={() => void whole.refetch()}>{t`重试`}</button></p>}
-          {!!row.steps && (
+          {hasTrace && (
             <Fold open={!!steps && !!shown} part="proc" className="hm-proc">
-              <Steps steps={shown?.tool_runs ?? []} active={false} live={visibleSteps === "some"} notes={!full} onAll={() => setSteps("all")} onOpenDiff={() => navigate(`/c/${thread.id}`)} />
+              <Steps steps={shown?.tool_runs ?? []} thoughts={row.has_summary} active={false} live={visibleSteps === "some"} notes={!full} onAll={() => setSteps("all")} onOpenDiff={() => navigate(`/c/${thread.id}`)} />
               {shown && <Ran {...shown} />}
             </Fold>
           )}

@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS tool_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_tool_runs_session ON tool_runs(session_id, started_at);
 CREATE INDEX IF NOT EXISTS idx_tool_runs_thread ON tool_runs(thread_id, started_at);
+CREATE INDEX IF NOT EXISTS idx_tool_runs_reply ON tool_runs(thread_id, message_id) WHERE message_id<>'';
 
 CREATE TABLE IF NOT EXISTS consumed_grants (
 	approval_id TEXT PRIMARY KEY,
