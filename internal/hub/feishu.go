@@ -1250,7 +1250,8 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	if ev.MsgType == okReaction {
 		return acknowledgeOK(ctx, h, ev, reply)
 	}
-	if text := cannotRead(ev.MsgType); text != "" {
+	forward := ev.MsgType == "merge_forward" && ev.ChatType == "p2p" && binding != "" && ev.ownerBinding != ""
+	if text := cannotRead(ev.MsgType); text != "" && !forward {
 		return SendResult{StatusText: text}, errors.New(text)
 	}
 	persona := ""
@@ -1259,6 +1260,9 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 		if persona, err = bot.persona(ctx, h); err != nil {
 			return SendResult{}, err
 		}
+	}
+	if forward {
+		return readForward(ctx, h, ev, reply, persona, cfg.DefaultTier)
 	}
 	stranger := bot != nil && binding == ""
 	if !stranger && ev.ChatType == "p2p" && ev.MsgType == "text" {
