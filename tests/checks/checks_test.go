@@ -502,6 +502,35 @@ func offlineProbe(t *testing.T, fake string) []string {
 	return append(env, "UX_SHARD=1/2", "ALEX_LIVE_CLI=1")
 }
 
+func TestFastPlanFollowsSharedViews(t *testing.T) {
+	// A missing image falls back to the same file link as ordinary Markdown.
+	// Changing only its display previously missed the picture tests entirely.
+	const probe = `import runpy
+plan = runpy.run_path("../ux/fast.py")["plan"]
+examples = {
+    "components/chat/DeviceFile.tsx": {"pictures", "executors", "markdown"},
+    "components/chat/MarkdownMessage.tsx": {"pictures", "executors", "markdown", "table-reader"},
+    "components/chat/Composer.tsx": {"mobile-composer", "composer"},
+    "components/home/task-pane.css": {"task-pane"},
+    "components/home/reading.css": {"reading"},
+    "lib/skin.ts": {"skin"},
+    "pages/TelemetryPage.tsx": {"usage-work"},
+}
+errors = []
+for path, required in examples.items():
+    picked, _ = plan(["web/src/" + path])
+    if required - picked:
+        errors.append((path, sorted(required - picked)))
+    if path == "lib/skin.ts" and picked != {"skin"}:
+        errors.append((path, "unrelated checks", sorted(picked)))
+if errors:
+    raise SystemExit(str(errors))
+`
+	if out, err := exec.Command("python3", "-c", probe).CombinedOutput(); err != nil {
+		t.Fatalf("inaccurate focused selection: %v\n%s", err, out)
+	}
+}
+
 func TestOfflineEntryPoints(t *testing.T) {
 	repo, fake := t.TempDir(), t.TempDir()
 	for _, name := range []string{"fast.py", "go-tests.sh", "go-names.py", "offline-vars.txt"} {

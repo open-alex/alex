@@ -15,9 +15,16 @@ ROOT = HERE.parent.parent
 CI = {"owner-https", "task-sync", "task-pane", "queue-status", "mission-review", "table-reader"}
 # These are first checks for changed paths, not a substitute for the full run.
 AREAS = {
-    r"mission|reached|queue.status|ownerlist|taskpane|taskoutcome": {"mission-review", "task-pane", "queue-status"},
+    r"mission|reached|queue.status|ownerlist|task-?pane|taskoutcome": {"mission-review", "task-pane", "queue-status"},
     r"chat|timeline|useevents|thread|followup": {"task-sync", "chat-smooth"},
     r"clipboard|markdown|table": {"table-reader", "markdown"},
+    # Images that cannot be rendered use the same file control as Markdown links.
+    r"devicefile|file-reference|filetypeicon|markdownmessage": {"pictures", "executors", "markdown"},
+    r"/(?:use)?composer\.|styles/look/ours\.css": {"composer", "mobile-composer"},
+    r"chat/(?:answer|matter|tablereader)\.|home/reading\.css": {"reading"},
+    r"/(?:skin|appearance)": {"skin"},
+    r"telemetry|execsheet|modelspage": {"usage-work"},
+    r"assistant[_-]?identity|managed_instructions": {"assistant-identity"},
     r"settings|personal|profile": {"settings"},
     r"approval|permission": {"permission"},
     r"worktree|copy|copies": {"copy"},
