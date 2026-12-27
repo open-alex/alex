@@ -171,10 +171,12 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
     init = { ...init, headers };
   }
   const expired = loginExpired();
+  // 路由取消与网络超时都要保留。连接半断时，后续更新还在等这次读取结束。
+  const deadline = write ? undefined : AbortSignal.timeout(60_000);
+  const signal = deadline && init.signal ? AbortSignal.any([init.signal, deadline]) : init.signal ?? deadline;
   const response = await fetch(path, {
     ...init,
-    // 换过网络以后，有的读取永远等不到回音，还一直占着连接，后面的都排不上。
-    signal: init.signal ?? (write ? undefined : AbortSignal.timeout(60_000)),
+    signal,
     ...(identity && {
       headers: headersFor(identity, init.headers),
       redirect: "error" as const,
@@ -184,7 +186,7 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
     // 主动取消的照原样抛出；连不上时浏览器只给一句英文。
     const late = (error as Error).name === "TimeoutError";
     if (late && write) throw new HubError(t`没收到回音，不知道办成没有。先看一眼现在的样子，再决定要不要重来`, 0);
-    if (error instanceof TypeError || (late && !init.signal)) throw new HubError(t`没有连上 Alex，请检查网络后再试`, navigator.onLine ? 0 : -1);
+    if (error instanceof TypeError || (late && deadline?.aborted)) throw new HubError(t`没有连上 Alex，请检查网络后再试`, navigator.onLine ? 0 : -1);
     throw error;
   });
   if (

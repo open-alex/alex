@@ -58,3 +58,30 @@ test("另一件活不断更新时，慢连接仍能读完当前任务的结果�
     device.leave();
   }
 });
+
+test("时间线只丢了一次回包，事件连接没断也会重读到已经完成的任务", async ({ page, request, site }) => {
+  const device = await laptop(request, site);
+  try {
+    const res = await request.post("/api/v1/chat/send", { data: { prompt: "检查今日构建", harness: "fake" } });
+    expect(res.ok()).toBeTruthy();
+    const { thread_id } = await res.json();
+    const task = await device.turn();
+    task.ends("今天的构建已通过");
+    await expect.poll(async () => {
+      const detail = await (await request.get("/api/v1/threads/" + thread_id)).json();
+      return detail.thread.Status;
+    }).toBe("completed");
+    // Keep the actual fetch and cancellation path. Only shorten the one-minute read deadline.
+    await page.addInitScript(() => {
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      AbortSignal.timeout = ms => timeout(ms === 60_000 ? 1200 : ms);
+    });
+    let requests = 0;
+    await page.route("**/api/v1/timeline?*", route => ++requests === 1 ? undefined : route.continue());
+    await page.goto("/");
+    await expect(page.locator("[data-answer]")).toContainText("今天的构建已通过");
+    expect(requests).toBeGreaterThan(1);
+  } finally {
+    device.leave();
+  }
+});
