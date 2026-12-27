@@ -47,19 +47,22 @@ type FeishuMessage struct {
 }
 
 type FeishuInboundEvent struct {
-	resources    []messageResource
-	bot          *botConnection
-	ownerBinding string // set only by the authenticated SDK callback
-	MessageID    string `json:"message_id"`
-	ChatID       string `json:"chat_id"`
-	ParentID     string `json:"parent_id,omitempty"`
-	RootID       string `json:"root_id,omitempty"` // where the chain of replies began
-	ChatType     string `json:"chat_type,omitempty"`
-	ThreadID     string `json:"thread_id,omitempty"`
-	SenderID     string `json:"sender_id"`
-	MsgType      string `json:"msg_type"`
-	Text         string `json:"text"`
-	IsMention    bool   `json:"is_mention"`
+	sentAt            time.Time // trusted SDK creation time, retained only while waiting for the accompanying words
+	firstPart         time.Time
+	afterMissingFiles bool
+	resources         []messageResource
+	bot               *botConnection
+	ownerBinding      string // set only by the authenticated SDK callback
+	MessageID         string `json:"message_id"`
+	ChatID            string `json:"chat_id"`
+	ParentID          string `json:"parent_id,omitempty"`
+	RootID            string `json:"root_id,omitempty"` // where the chain of replies began
+	ChatType          string `json:"chat_type,omitempty"`
+	ThreadID          string `json:"thread_id,omitempty"`
+	SenderID          string `json:"sender_id"`
+	MsgType           string `json:"msg_type"`
+	Text              string `json:"text"`
+	IsMention         bool   `json:"is_mention"`
 
 	// mentions is everyone a connector says was mentioned. Whether that includes
 	// the bot takes its own number, see ownNumber.
@@ -1226,6 +1229,14 @@ func hearFeishu(ctx context.Context, h *Hub, ev FeishuInboundEvent) (*feishuTake
 	if reason := refuseFeishu(ctx, h, cfg, ev); reason != "" {
 		return nil, SendResult{RouteReason: reason}, nil
 	}
+	if ev.sentAt.IsZero() {
+		ev.sentAt = h.now()
+	}
+	// Keep an unreadable member of a batch explicit. Otherwise an image
+	// followed by a malformed file event looks like a complete batch.
+	if (ev.MsgType == "image" || ev.MsgType == "file") && len(ev.resources) == 0 {
+		ev.resources = []messageResource{{Kind: ev.MsgType, From: ev.MessageID}}
+	}
 	again := SendResult{RouteReason: "duplicate external_msg_id ignored"}
 	t := newFeishuTaken(cfg, ev)
 	if !h.feishuLive.announce(t) {
@@ -1305,7 +1316,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	if len(ev.resources) > 0 || ev.MsgType == "image" || ev.MsgType == "file" {
 		var err error
 		if assets, err = readFeishuAttachments(ctx, h, client, ev); err != nil {
-			return SendResult{}, err
+			return SendResult{}, unreadBatch(ctx, h, reply, ev, err)
 		}
 		parts := map[string]string{}
 		for i, part := range ev.resources {
@@ -1375,6 +1386,13 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 		prompt += "\n\n" + quoted
 	}
 
+	// A new private batch must not inherit an old native transcript or
+	// attachments. An explicitly named or quoted conversation still wins.
+	separate := binding != "" && ev.ParentID == "" && threadIDRe.FindString(userText) == ""
+	missing := separate && !fresh && ev.afterMissingFiles && len(assets) == 0
+	if missing {
+		prompt += "\n\n[Alex 附件状态] 这批附件没有送达，本轮没有可供核对的附件。问题涉及这批材料时，请明确说读不到，不要拿历史记录、旧文件或别的对话代替，也不要声称已核对。与材料无关的问题按本句回答。"
+	}
 	chatKey := "main"
 	if stranger || cfg.Mode == "ws" && binding == "" {
 		chatKey = domain.PrivateTrustDomain(bot.key(ev.ChatID))
@@ -1385,6 +1403,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 		feishuRoute:    &reply.route,
 		quoted:         quoted,
 		newTopic:       fresh,
+		freshFiles:     missing || separate && (len(assets) > 1 || ev.wordless()),
 		title:          title,
 		Channel:        "feishu",
 		ExternalChatID: chatKey,

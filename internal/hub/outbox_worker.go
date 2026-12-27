@@ -34,8 +34,9 @@ type OutboxPayload struct {
 	Files []string          `json:"files,omitempty"` // to send instead of words, and below which answer
 	Below domain.OutboxID   `json:"below,omitempty"`
 
-	Parts    map[string]string `json:"parts,omitempty"`    // the files that came in other messages, and in which
-	Recalled string            `json:"recalled,omitempty"` // the message whose author took it back, and is asked whether to stop its work
+	MissingFiles *fileIssue        `json:"missing_files,omitempty"`
+	Parts        map[string]string `json:"parts,omitempty"`    // the files that came in other messages, and in which
+	Recalled     string            `json:"recalled,omitempty"` // the message whose author took it back, and is asked whether to stop its work
 }
 
 // address is where a row goes, without anything of what it says there. Whoever has

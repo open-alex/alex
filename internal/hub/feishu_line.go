@@ -22,17 +22,20 @@ var feishuOnlyParts = say.Later("请查看随消息提交的附件。")
 // in its row until something has come of it.
 type feishuKept struct {
 	FeishuInboundEvent
-	Parts   []messageResource `json:"parts,omitempty"`
-	Binding string            `json:"binding,omitempty"`
+	Parts     []messageResource `json:"parts,omitempty"`
+	Binding   string            `json:"binding,omitempty"`
+	SentAt    time.Time         `json:"sent_at,omitzero"`
+	FirstPart time.Time         `json:"first_part,omitzero"`
 }
 
 func keepEvent(ev FeishuInboundEvent) *feishuKept {
-	return &feishuKept{ev, ev.resources, ev.ownerBinding}
+	return &feishuKept{ev, ev.resources, ev.ownerBinding, ev.sentAt, ev.firstPart}
 }
 
 func (k *feishuKept) event(bot *botConnection) FeishuInboundEvent {
 	ev := k.FeishuInboundEvent
 	ev.resources, ev.ownerBinding, ev.bot = k.Parts, k.Binding, bot
+	ev.sentAt, ev.firstPart = k.SentAt, k.FirstPart
 	return ev
 }
 
@@ -144,12 +147,13 @@ func workOn(ctx context.Context, m *feishuLiveManager, t *feishuTaken) {
 		case <-ctx.Done():
 			return
 		}
-		t.before = nil
 	}
+	t.ev.afterMissingFiles = t.followsMissingFiles(ctx, h)
+	t.before = nil
 	if t.late {
 		awaitDevice(ctx, h)
 	}
-	joined := t.ev.ChatType == "p2p" && t.ev.wordless() && t.joinWords(ctx, m)
+	joined := t.ev.ChatType == "p2p" && t.ev.wordless() && len(t.ev.resources) <= feishuMaxParts && t.joinWords(ctx, m)
 	if joined || t.isGone() {
 		t.reply.leave(ctx)
 		return
@@ -183,7 +187,13 @@ func (ev FeishuInboundEvent) wordless() bool {
 // joinWords waits for what is said after a picture and hands the picture over to
 // it, if it goes with it.
 func (t *feishuTaken) joinWords(ctx context.Context, m *feishuLiveManager) bool {
-	patience := time.NewTimer(m.patience)
+	wait := m.patience
+	if len(t.ev.resources) > 1 {
+		// Typing a question about several files takes longer than a caption.
+		// Ordinary text never enters this wait.
+		wait = min(3*wait, 30*time.Second)
+	}
+	patience := time.NewTimer(wait)
 	defer patience.Stop()
 	select {
 	case next := <-t.next:
@@ -191,9 +201,10 @@ func (t *feishuTaken) joinWords(ctx context.Context, m *feishuLiveManager) bool 
 			return false
 		}
 		next.ev.resources = slices.Concat(t.ev.resources, next.ev.resources)
-		if next.ev.ParentID != "" {
-			next.ev.ParentID, next.ev.RootID = "", "" // it quotes what it now contains
-		}
+		next.ev.firstPart = t.firstFileAt()
+		// When the text quotes the picture itself, retain any explicit
+		// destination the picture already had.
+		next.ev.ParentID, next.ev.RootID = t.ev.ParentID, t.ev.RootID
 		bg := context.WithoutCancel(ctx)
 		_, _ = m.hub.store.PatchOutbox(bg, next.reply.id, OutboxPayload{Kept: keepEvent(next.ev)})
 		_, _ = m.hub.store.PatchOutbox(bg, t.reply.id, OutboxPayload{With: next.key()})
@@ -208,6 +219,9 @@ func (t *feishuTaken) joinWords(ctx context.Context, m *feishuLiveManager) bool 
 // goesWith tells whether a message belongs to the picture sent right before it.
 // "/stop" does: whoever says that does not want the picture looked at either.
 func (t *feishuTaken) goesWith(picture *feishuTaken) bool {
+	if !t.samePrivateLine(picture) || !withinFileWindow(picture.firstFileAt(), t.ev.sentAt) {
+		return false
+	}
 	if len(picture.ev.resources)+len(t.ev.resources) > feishuMaxParts || !slices.Contains([]string{"text", "post", "image", "file"}, t.ev.MsgType) {
 		return false
 	}

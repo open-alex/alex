@@ -243,6 +243,9 @@ func pointed(req SendRequest, places []place) (choice, why string) {
 	if id := req.quoted.thread(); at(id) {
 		return decide.Say + "_" + string(id), say.T("你引用的消息在这条对话里")
 	}
+	if req.freshFiles {
+		return decide.New, say.T("单独处理这批附件")
+	}
 	return "", ""
 }
 

@@ -1,4 +1,5 @@
 {
+  "%w。这批有 %d 张图片和 %d 份文件，整批都没有交给助手。请把这些附件和问题一起重发，或到网页上传。": "%w. This batch has %d images and %d files. None reached the assistant. Please resend the attachments together with your question or upload them on the web.",
   "\n\n<font color='grey'>…（内容较长，完整结果请点击下方查看详情）</font>": "\n\n<font color='grey'>… (long text; tap below for the full result)</font>",
   "\n\n[查看原对话](/c/%s)": "\n\n[See the original chat](/c/%s)",
   "\n\n[查看项目](/projects/%s)": "\n\n[View project](/projects/%s)",
@@ -695,6 +696,7 @@
   "协调回合中断，请核对执行错误": "The coordinating turn was interrupted. Check the error",
   "单次 print 模式，暂不支持每会话 UDS MCP 挂载": "Single-run print mode, no per-session UDS MCP yet",
   "单次时间要写成 2026-12-23 20:00，或 +10m（10 分钟后），现在是 %q": "Write a single time as 2026-12-23 20:00, or +10m (in 10 minutes). It is %q now",
+  "单独处理这批附件": "Handle this batch of attachments separately",
   "历史版本总量超过 16 MiB，请导出后整理": "The earlier versions exceed 16 MiB together. Export and tidy them",
   "原会话连着两次打不开": "the original session failed to open twice in a row",
   "原会话里有你的个人档案，这一轮不能用": "the original session holds your profile, which this turn may not use",

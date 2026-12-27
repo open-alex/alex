@@ -72,6 +72,9 @@ var resourceID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,256}$")
 // of it would make the model work on the wrong thing.
 func readFeishuAttachments(ctx context.Context, h *Hub, client FeishuClient, ev FeishuInboundEvent) ([]string, error) {
 	next := say.T("。请到网页上传，再说要做什么")
+	if len(ev.resources) > 1 {
+		next = "" // the one batch failure explains how to resend everything together
+	}
 	if len(ev.resources) > feishuMaxParts {
 		return nil, say.Errorf("一条消息最多带六个附件，请分几次发")
 	}
@@ -85,7 +88,10 @@ func readFeishuAttachments(ctx context.Context, h *Hub, client FeishuClient, ev 
 		if err != nil {
 			name := say.T("图片")
 			if part.Kind != "image" {
-				name = say.T("附件「%s」", feishuPlainInMD(part.Name))
+				name = say.T("文件")
+				if part.Name != "" {
+					name = say.T("附件「%s」", feishuPlainInMD(part.Name))
+				}
 			}
 			return nil, say.Errorf("%s没读到，%w%s", name, err, next)
 		}

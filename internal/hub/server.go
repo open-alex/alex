@@ -325,6 +325,7 @@ type SendRequest struct {
 	Quote                domain.MessageID      `json:"quote,omitempty"` // what the owner quotes on the page, see quoteOnPage
 	quoted               *quote                // what the owner replied to in Feishu, or quotes on the page
 	newTopic             bool                  // "/new"
+	freshFiles           bool                  // a separate private upload, or a question after a failed batch
 	wordless             bool                  // Prompt is Alex's own, for files that came without a word
 	missionItemID        string                // only assigned by the serialized mission dispatcher
 	Isolation            string                `json:"isolation,omitempty"`
@@ -777,7 +778,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			ownerData.Sends = entry == entryFeishu || (tr.Report == domain.ReportBack || tr.Report == entryFeishu) && noticesOn(h.GetFeishuConfig(ctx))
 		}
 	}
-	if owner && priorSess == nil && !req.moved && ownWords(ctx, h, req) && ag.Name == h.cfg.DefaultAgent && req.firing == nil && th.MissionID == "" {
+	if owner && priorSess == nil && !req.moved && !req.freshFiles && ownWords(ctx, h, req) && ag.Name == h.cfg.DefaultAgent && req.firing == nil && th.MissionID == "" {
 		ownerData.Lately = lately(ctx, h, th, min(latelyLimit, hookLimit-utf8.RuneCountInString(privateContext)))
 	}
 	// A native session retains its earlier model inputs. A turn without

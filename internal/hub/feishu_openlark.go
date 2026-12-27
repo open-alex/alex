@@ -1763,6 +1763,7 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 		// An error here makes Feishu deliver the message again.
 		_, _, err := hearFeishu(evCtx, h, FeishuInboundEvent{bot: bot, resources: messageResources(derefStrPtr(msg.MessageId), msgType, derefStrPtr(msg.Content)),
 			ownerBinding: feishuOwnerBinding(owned),
+			sentAt:       sentAt(msg.CreateTime),
 			MessageID:    derefStrPtr(msg.MessageId),
 			ChatID:       derefStrPtr(msg.ChatId),
 			ParentID:     cmp.Or(derefStrPtr(msg.ParentId), derefStrPtr(msg.RootId)),
