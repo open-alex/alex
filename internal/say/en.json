@@ -1780,6 +1780,7 @@
   "设备上没能启动执行器": "The executor could not be started on the device",
   "设备不可用": "The device is unavailable",
   "设备不可用或配置已变化，请重新扫描": "The device is unavailable or its settings have changed. Scan again",
+  "设备中途断了，这一轮没做完。你在对话里接着说了，没有自动重发。": "The device was cut off, so this turn did not get done. You went on in the conversation, and nothing was sent again.",
   "设备中途断了，这一轮没做完。你让 Alex 接着做，下一轮先看清它做到哪了。": "The device was cut off, so this turn did not get done. You had Alex go on with it, and the next turn looks first how far it got.",
   "设备中途断了，这一轮没做完。它改了哪些文件已经查清，没有自动重发。": "The device broke off, so this turn was not finished. Alex has checked which files it changed and did not send it again.",
   "设备中途断开，原来的执行已经不在了": "The device disconnected midway, and the run is gone",

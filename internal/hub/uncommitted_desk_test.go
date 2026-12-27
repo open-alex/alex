@@ -719,8 +719,7 @@ func (s *site) says(tid domain.ThreadID, text string, more map[string]any) (res 
 	body := map[string]any{"thread_id": tid, "prompt": text}
 	maps.Copy(body, more)
 	w := webCall(s.t, s.h, "POST", "/api/v1/chat/send", body, viaLocal)
-	no := w.Code == 400 && (!s.up && strings.Contains(w.Body.String(), "不在线") ||
-		s.stuck && strings.Contains(w.Body.String(), "请先核对结果")) // a repair got lost, and the device cannot say yet what it did
+	no := w.Code == 400 && !s.up && strings.Contains(w.Body.String(), "不在线")
 	if !no && (w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &res) != nil) {
 		s.t.Fatalf("%q: %d %s", text, w.Code, w.Body)
 	}

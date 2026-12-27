@@ -360,7 +360,7 @@ func begin(ctx context.Context, h *Hub, run string, it coverageItem) bool {
 		return leave(cmp.Or(err, sql.ErrNoRows))
 	}
 	if it.Todo == workCut {
-		if err = settleCut(ctx, h, m.ID); err != nil {
+		if err = settleCut(ctx, h, m.ID, say.T("设备中途断了，这一轮没做完。你让 Alex 接着做，下一轮先看清它做到哪了。")); err != nil {
 			return leave(err)
 		}
 	}
@@ -401,8 +401,8 @@ func ownDoing(ctx context.Context, h *Hub, goal domain.MissionRevision, tid doma
 }
 
 // settleCut closes the books on a run that broke off with its device. The next one is
-// told of it and looks first, and nothing is sent a second time.
-func settleCut(ctx context.Context, h *Hub, mid domain.MissionID) error {
+// told of it and looks first, and nothing is sent a second time. note stays on record.
+func settleCut(ctx context.Context, h *Hub, mid domain.MissionID, note string) error {
 	h.missionMu.Lock()
 	defer h.missionMu.Unlock()
 	items, err := h.store.ListMissionMailbox(ctx, mid)
@@ -411,13 +411,30 @@ func settleCut(ctx context.Context, h *Hub, mid domain.MissionID) error {
 			continue
 		}
 		if err = surelyOver(ctx, h, it); err == nil {
-			err = h.store.EndMissionReview(ctx, mid, it.ID, say.T("设备中途断了，这一轮没做完。你让 Alex 接着做，下一轮先看清它做到哪了。"))
+			err = h.store.EndMissionReview(ctx, mid, it.ID, note)
 		}
 		if err != nil {
 			return err
 		}
 	}
 	return err
+}
+
+// seesTheCut keeps a conversation still while nobody knows how far a step of its goal got.
+// It says there that the step broke off, so the owner has seen that when he goes on, and
+// need not say so once more on the page of the goal.
+func seesTheCut(ctx context.Context, h *Hub, req SendRequest, th domain.Thread) error {
+	if th.MissionID == "" || req.missionItemID != "" {
+		return nil
+	}
+	items, err := h.store.ListMissionMailbox(ctx, th.MissionID)
+	if err != nil || !slices.ContainsFunc(items, func(it store.MissionMailboxItem) bool { return it.ThreadID == th.ID && it.InDoubt() }) {
+		return err
+	}
+	if !ownWords(ctx, h, req) || saidAt(req) == "" {
+		return store.ErrMissionReview
+	}
+	return settleCut(ctx, h, th.MissionID, say.T("设备中途断了，这一轮没做完。你在对话里接着说了，没有自动重发。"))
 }
 
 // asGoal writes down as a goal what the owner asked for in a conversation that

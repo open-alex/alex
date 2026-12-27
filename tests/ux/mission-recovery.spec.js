@@ -260,7 +260,37 @@ test("G08 事项执行中断开 Hub，离线结果补传且下一条只执行一
   }
 });
 
-test("G08 设备与 Hub 同时退出，无回执的指令人工核对后仍不重发", async ({
+const goesOn = {
+  async 事项页核对(page, { base, route, item, count }) {
+    await page.goto(base + "/missions/" + item.mission_id);
+    await expect(
+      page.getByText("执行结果待核对", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "验收并完成" }),
+    ).toBeDisabled();
+    const no = await fetch(base + route + "/review/" + item.id, {
+      method: "POST",
+    });
+    expect(no.status).toBe(403);
+    await page.getByRole("button", { name: "已核对，不重发" }).click();
+    await expect(page.getByText("最近执行 · 已核对")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("最近执行 · 已核对")).toBeVisible();
+    expect(count()).toBe(1);
+  },
+  // The conversation says that it broke off. Whoever goes on there has seen that.
+  async 对话里按继续(page, { base, thread, count }) {
+    await page.goto(base + "/c/" + thread);
+    await expect(page.getByText("这一轮没做完就断了")).toBeVisible();
+    await page.getByRole("button", { name: "继续", exact: true }).click();
+    await expect.poll(count).toBe(2);
+    await expect(page.getByText("请先核对结果")).toHaveCount(0);
+    await expect(page.getByText("这一轮没做完就断了")).toHaveCount(0);
+  },
+};
+for (const [how, then] of Object.entries(goesOn))
+test(`G08 设备与 Hub 同时退出，无回执的指令不重发，${how}后接着用`, async ({
   page,
 }) => {
   const exe = resolve(process.env.UX_BIN || "./bin/alex");
@@ -327,24 +357,9 @@ test("G08 设备与 Hub 同时退出，无回执的指令人工核对后仍不�
       await expect.poll(count).toBe(1);
       await stop("SIGKILL");
       await start();
-      await page.goto(base + "/missions/" + mission.ID);
-      await expect(
-        page.getByText("执行结果待核对", { exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "验收并完成" }),
-      ).toBeDisabled();
-      const no = await fetch(base + route + "/review/" + result.item.id, {
-        method: "POST",
-      });
-      expect(no.status).toBe(403);
-      await page.getByRole("button", { name: "已核对，不重发" }).click();
-      await expect(page.getByText("最近执行 · 已核对")).toBeVisible();
-      await page.reload();
-      await expect(page.getByText("最近执行 · 已核对")).toBeVisible();
+      await then(page, { base, route, item: result.item, thread: result.send_result.thread_id, count });
       const recovered = await (await fetch(base + route)).json();
       expect(recovered.mailbox[0].status).toBe("reviewed");
-      expect(count()).toBe(1);
     } finally {
       journal.close();
     }

@@ -2,12 +2,15 @@ package hub
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // lined has a sentence begin once another conversation is done. It is about to be worked
@@ -284,6 +287,36 @@ func TestWhatWaitedItsTurnIsNotOverIfItsTurnIsLost(t *testing.T) {
 	stays("seen")
 	s.ends(s.turn(tid, "接着做"), "done")
 	s.isOver(mid, true)
+}
+
+// Its conversation says that it broke off, so whatever he says next there is said knowing
+// that. What Alex says there in his place is not, and as long as it may still be going on
+// nobody goes on beside it.
+func TestHeHasSeenThatItBrokeOff(t *testing.T) {
+	s := newSite(t)
+	tid, mid, turn := s.lined(question, nil, nil)
+	s.loses(turn)
+	unseen := func() bool {
+		items, err := s.h.store.ListMissionMailbox(t.Context(), mid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(items, store.MissionMailboxItem.InDoubt)
+	}
+	if _, err := tellConversation(t.Context(), s.h, tid, "提交好了", "提交好了，接着做。", ""); !errors.Is(err, store.ErrMissionReview) || !unseen() {
+		t.Fatalf("Alex went on by itself: %v", err)
+	}
+	s.drop()
+	s.mac.connect(turn.cmd.SessionID)
+	if w := webCall(t, s.h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": tid, "prompt": "继续"}, viaLocal); w.Code != 400 || !strings.Contains(w.Body.String(), "设备仍在执行") || !unseen() {
+		t.Fatalf("it goes on beside the other: %d %s", w.Code, w.Body)
+	}
+	s.drop()
+	s.back()
+	s.ends(s.turn(tid, "继续"), "done")
+	if s.isOver(mid, true); unseen() {
+		t.Fatal("he still has to look into it")
+	}
 }
 
 // Nor is what he has called off before its turn came. It has not been begun.

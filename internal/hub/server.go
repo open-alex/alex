@@ -609,16 +609,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		if err != nil {
 			return SendResult{}, err
 		}
-		if th.MissionID != "" && req.missionItemID == "" {
-			items, e := h.store.ListMissionMailbox(ctx, th.MissionID)
-			if e != nil {
-				return SendResult{}, e
-			}
-			for _, it := range items {
-				if it.ThreadID == th.ID && it.InDoubt() {
-					return SendResult{}, store.ErrMissionReview
-				}
-			}
+		if err = seesTheCut(ctx, h, req, th); err != nil {
+			return SendResult{}, err
 		}
 		if req.MissionID != "" && th.MissionID != req.MissionID {
 			return SendResult{}, say.Errorf("请先将对话关联到当前事项")

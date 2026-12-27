@@ -256,23 +256,6 @@ func TestAnAnswerInACopyIsOverAtOnce(t *testing.T) {
 	r.comesTo(top, "刚完成", "已回复")
 }
 
-// looksOver has him say on the page of a goal that he has looked at what its device has lost.
-func (s *site) looksOver(mid domain.MissionID) {
-	s.t.Helper()
-	items, err := s.h.store.ListMissionMailbox(s.t.Context(), mid)
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	for _, it := range items {
-		if it.Status == "needs_review" {
-			if code, body := s.onPage(mid, "review/"+it.ID, map[string]any{}); code != http.StatusOK {
-				s.t.Fatal(code, body)
-			}
-		}
-	}
-	s.settle()
-}
-
 // The turn of the second breaks off before it has changed anything, and he only asks how far
 // it is. The answer is not what he had put off, so that is not done, and the third still waits.
 func TestAskingAboutWhatBrokeOffInLineDoesNotFinishIt(t *testing.T) {
@@ -286,7 +269,6 @@ func TestAskingAboutWhatBrokeOffInLineDoesNotFinishIt(t *testing.T) {
 				t.Parallel()
 				s, second, third, mid, turn := threeInLine(t)
 				breaks(s, turn)
-				s.looksOver(mid)
 				waits := func(when string) {
 					t.Helper()
 					s.settle()
@@ -381,7 +363,6 @@ func TestHeTakesTheHalfInLineAsItIs(t *testing.T) {
 			s, second, third, mid, turn := threeInLine(t)
 			s.edit("title.go", "半截")
 			breaks(s, turn)
-			s.looksOver(mid)
 			s.ends(s.turn(second, "日志在哪"), "done")
 			if turn = s.running(); turn != nil || len(s.took) != 1 {
 				t.Fatalf("提交了 %v，在做 %+v", s.took, turn)
