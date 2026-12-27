@@ -1,4 +1,4 @@
-import { test, expect, capture, visit } from "./fixture.js";
+import { test, expect, settledPanel, capture, visit } from "./fixture.js";
 
 // Speaks the device protocol. Without a version it behaves like 3.0.0 did: it
 // registers and says nothing about requests it does not know.
@@ -65,7 +65,7 @@ for (const width of [390, 1440]) {
     await expect(page.getByText(/清单已更新/)).toBeVisible();
     await page.getByRole("button", { name: "扫描设备", exact: true }).click();
     await expect(dialog.locator("label").filter({ hasText: "studio" })).toContainText("这台设备上的 Alex 版本太旧，更新后再试");
-    await dialog.evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)));
+    await settledPanel(dialog);
     await capture(page, "scan");
     await dialog.getByRole("button", { name: "取消" }).click();
 

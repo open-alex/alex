@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, settledPanel, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
 import { openBar, more } from "./home.js";
 test.use({ entry: "domain" });
@@ -66,7 +66,7 @@ for (const width of [1440,390]) {
     await expect(review.getByRole("checkbox").first()).toBeChecked();
     await expect(page).toHaveURL("/c/" + tid);
     await expect(panel).toContainText("核对发布范围");
-    await page.locator("[data-task-outcome]").evaluate(el => Promise.all(el.closest("[role=dialog]")?.getAnimations().map(a=>a.finished) ?? []));
+    await settledPanel(page.locator("[data-task-outcome]"), { parentDialog: true });
     await capture(page,"chat-review");
   });
 }
@@ -95,7 +95,7 @@ test.describe("阅读实际回复", () => {
       await expect.poll(async ()=>(await read()).workspace.checked).toEqual([0]);
       await expect(outcome).toContainText("还需核对「列出变更」");
       await expect(outcome).not.toContainText("已完成");
-      await page.locator("[data-task-outcome]").evaluate(el => Promise.all(el.closest("[role=dialog]")?.getAnimations().map(a=>a.finished) ?? []));
+      await settledPanel(page.locator("[data-task-outcome]"), { parentDialog: true });
       await capture(page,"readable");
       await button(outcome,"展开回复").click();
       await expect(outcome).toContainText("git log -1");

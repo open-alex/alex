@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, settledPanel, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { anew, answers, enter } from "./home.js";
 
@@ -136,7 +136,9 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]])
       await expect(menu.getByRole("checkbox")).toHaveCount(2);
       await expect(menu.getByRole("checkbox", { checked: true }), "跟不跟着走由本人定").toHaveCount(0);
       await menu.getByRole("checkbox", { name: "门牌号先空着" }).check();
-      await menu.evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)));
+      await settledPanel(menu);
+      await expect(menu.getByRole("checkbox", { checked: true })).toHaveCount(1);
+      await expect(menu.getByRole("checkbox", { name: "门牌号先空着" })).toBeChecked();
       await capture(page, "along-" + width);
       await menu.getByRole("button", { name: "新开一条" }).click();
       await expect(page).not.toHaveURL(wrong);

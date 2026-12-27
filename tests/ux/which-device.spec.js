@@ -1,4 +1,4 @@
-import { test, expect, capture, visit } from "./fixture.js";
+import { test, expect, settledPanel, capture, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
@@ -36,7 +36,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await button(page, "名称和别名").click();
       const dialog = page.getByRole("dialog");
       await dialog.getByLabel("别名").fill(" 小黑, 编译那台 ");
-      await dialog.evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)));
+      await settledPanel(dialog);
       await capture(page, "alias-" + entry);
       await dialog.getByRole("button", { name: "保存", exact: true }).click();
       await expect(dialog).toBeHidden();

@@ -1,4 +1,4 @@
-import { test, expect, capture, visit, wear } from "./fixture.js";
+import { test, expect, settledPanel, capture, visit, wear } from "./fixture.js";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { writeFile } from "node:fs/promises";
@@ -46,9 +46,7 @@ for (const width of [390, 1440]) {
       await expect(page).toHaveURL(/repositories[?]repo=/);
       await page.reload();
       await expect(sheet).toContainText("github.com/acme/ui");
-      await sheet.evaluate((e) =>
-        Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)),
-      );
+      await settledPanel(sheet);
       await capture(page, "detail");
       await click("关闭详情");
       await click("批量关联");
@@ -299,9 +297,7 @@ for (const width of [390, 1440]) {
       await expect(dialog.locator("code")).toHaveCount(4);
       await expect(dialog).toContainText("附加工作树");
       await expect(dialog.getByRole("link")).toHaveCount(2);
-      await dialog.evaluate((e) =>
-        Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)),
-      );
+      await settledPanel(dialog);
       await capture(page, "multi-detail");
       await page.goBack();
       await expect(dialog).toHaveCount(0);

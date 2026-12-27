@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { test, expect, capture, settingsSection, inMenu, visit } from "./fixture.js";
+import { test, expect, settledPanel, capture, settingsSection, inMenu, visit } from "./fixture.js";
 import { asks } from "./tools.js";
 import { bar, openBar } from "./home.js";
 
@@ -105,7 +105,7 @@ test("英文下定时任务的每一种时间、上次结果、表单和删除�
       expect.soft(await chinese(page), name + " " + width).toEqual([]);
       if (name === "Backup") {
         await expect(drawer.getByText(/^Next: .* 18:30 \(/)).toBeVisible();
-        await drawer.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+        await settledPanel(drawer);
         await capture(page, "form-" + width);
       }
       await drawer.getByRole("button", { name: "Cancel" }).click();

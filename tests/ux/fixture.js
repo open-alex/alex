@@ -176,6 +176,24 @@ export const test = base.extend({
   },
 });
 
+// A transition may be replaced when the selection or dialog size changes.
+// The old Animation.finished rejects on cancellation. Sample the current set
+// again after paint and wait for two quiet frames, not a stale promise.
+export async function settledPanel(locator, { parentDialog = false } = {}) {
+  await expect(locator).toBeVisible();
+  await expect.poll(() => locator.evaluate(async (element, parentDialog) => {
+    const root = parentDialog ? element.closest('[role="dialog"]') ?? element : element;
+    for (let n = 0; n < 2; n++) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      if (!root.isConnected || root.getAnimations({ subtree: !parentDialog }).some(a =>
+        (a.pending || a.playState === "running") && a.effect?.getComputedTiming().endTime !== Infinity
+      )) return false;
+    }
+    return true;
+  }, parentDialog), { message: "面板和替换后的动效都要停稳" }).toBe(true);
+  await expect(locator).toBeVisible();
+}
+
 export async function capture(page, name) {
   const path = test.info().outputPath(name + ".png");
   await page.screenshot({ path });
