@@ -116,17 +116,20 @@ func (h *Hub) ownerProfile() string {
 	if p.Assistant != "" {
 		lines = append(lines, "我给你起的名字是"+p.Assistant+"，自我介绍和提到自己时用它。")
 	}
-	if p.Preferences != "" {
-		lines = append(lines, p.Preferences)
-	}
-	if p.Style != "" {
-		lines = append(lines, "助理风格：\n"+p.Style)
-	}
 	if p.Focus != "" {
 		lines = append(lines, "近期关注：\n"+p.Focus)
 	}
 	if p.Tools != "" {
 		lines = append(lines, "常用工具：\n"+p.Tools)
+	}
+	if p.Preferences != "" || p.Style != "" || p.Projects != "" {
+		lines = append(lines, "[协作方式]")
+	}
+	if p.Preferences != "" {
+		lines = append(lines, p.Preferences)
+	}
+	if p.Style != "" {
+		lines = append(lines, "助理风格：\n"+p.Style)
 	}
 	if p.Projects != "" {
 		lines = append(lines, "各项目的约定，只在做那个项目时用：\n"+p.Projects)

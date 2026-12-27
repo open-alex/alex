@@ -175,6 +175,7 @@ export default class RequiredFlows {
       "wait-work.spec.js": 4,
       "feishu-forward.spec.js": 1,
       "navigation-project.spec.js": 13,
+      "assistant-identity.spec.js": 2,
     };
     // A focused run has its own directory and receipt. It can never replace a full gate.
     const wanted = this.selected ? new Set(this.selected) : null;

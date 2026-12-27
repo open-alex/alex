@@ -20,6 +20,7 @@ import (
 // Immutable revisions live in the Hub DB, outside the searchable knowledge tree.
 // Serializing publication with settingsMu also protects the stale-editor check.
 const instructionPrefix = "owner-instructions:"
+const assistantPrefix = "assistant-description:"
 const instructionMaxBytes = 16 << 10
 
 type instructionVersion struct {
@@ -45,8 +46,13 @@ func readInstruction(raw string) (v storedInstruction, err error) {
 }
 
 func (h *Hub) latestInstructions(ctx context.Context) (storedInstruction, error) {
+	return h.latestDocument(ctx, instructionPrefix)
+}
+
+// Only these two application-owned prefixes are passed by callers.
+func (h *Hub) latestDocument(ctx context.Context, prefix string) (storedInstruction, error) {
 	var raw string
-	err := h.store.Reader().QueryRowContext(ctx, "SELECT value FROM system_state WHERE key GLOB 'owner-instructions:*' ORDER BY key DESC LIMIT 1").Scan(&raw)
+	err := h.store.Reader().QueryRowContext(ctx, "SELECT value FROM system_state WHERE key GLOB ? ORDER BY key DESC LIMIT 1", prefix+"*").Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return storedInstruction{}, nil
 	}
@@ -77,7 +83,17 @@ func beginningOf(ctx context.Context, h *Hub, ag domain.Agent, per domain.Person
 	if b.skills.digest != "" {
 		digest = "\n\n[Alex 托管技能版本] " + b.skills.digest
 	}
-	setup := ag.SystemPrompt + rules + b.skills.text
+	setup := ag.SystemPrompt
+	if ag.Name == h.cfg.DefaultAgent {
+		identity, e := h.latestDocument(ctx, assistantPrefix)
+		if e != nil {
+			return b, e
+		}
+		if identity.On && identity.Markdown != "" {
+			setup += "\n\n[Alex 的身份]\n" + identity.Markdown
+		}
+	}
+	setup += rules + b.skills.text
 	b.texts = []string{setup + links + digest, setup + digest}
 	return b, nil
 }
@@ -136,6 +152,19 @@ func hisSetup(ctx context.Context, h *Hub, instructed, extended bool) (rules, li
 
 func (h *Hub) instructionSettings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	prefix := instructionPrefix
+	switch r.URL.Query().Get("scope") {
+	case "assistant":
+		prefix = assistantPrefix
+		if r.Method == http.MethodPut && !byHisHand(h, r) {
+			http.Error(w, say.T(ownerOnly), http.StatusForbidden)
+			return
+		}
+	case "":
+	default:
+		http.Error(w, say.T("指令格式无效"), http.StatusBadRequest)
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPut:
@@ -155,7 +184,7 @@ func (h *Hub) instructionSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, say.T("请填写指令，或者关掉「对我生效」"), http.StatusBadRequest)
 			return
 		}
-		current, err := h.latestInstructions(ctx)
+		current, err := h.latestDocument(ctx, prefix)
 		if err != nil {
 			http.Error(w, say.T("无法确认当前版本"), http.StatusInternalServerError)
 			return
@@ -165,14 +194,14 @@ func (h *Hub) instructionSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		next := storedInstruction{instructionVersion: input, Web: input.On, Feishu: input.On}
-		if input.On {
+		if input.On && prefix == instructionPrefix {
 			next.OwnerScope = feishuOwnerBinding(h.GetFeishuConfig(ctx))
 		}
 		next.PublishedAt = h.now().UTC().Format(time.RFC3339)
 		next.Revision++
 		data, err := json.Marshal(next)
 		if err == nil {
-			_, err = h.store.Writer().ExecContext(ctx, "INSERT INTO system_state(key,value) VALUES(?,?)", fmt.Sprintf("%s%020d", instructionPrefix, next.Revision), string(data))
+			_, err = h.store.Writer().ExecContext(ctx, "INSERT INTO system_state(key,value) VALUES(?,?)", fmt.Sprintf("%s%020d", prefix, next.Revision), string(data))
 		}
 		if err != nil {
 			http.Error(w, say.T("指令未发布，请重新加载"), http.StatusInternalServerError)
@@ -182,7 +211,7 @@ func (h *Hub) instructionSettings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	rows, err := h.store.Reader().QueryContext(ctx, "SELECT value FROM system_state WHERE key GLOB 'owner-instructions:*' ORDER BY key DESC")
+	rows, err := h.store.Reader().QueryContext(ctx, "SELECT value FROM system_state WHERE key GLOB ? ORDER BY key DESC", prefix+"*")
 	if err != nil {
 		http.Error(w, say.T("无法读取指令"), http.StatusInternalServerError)
 		return

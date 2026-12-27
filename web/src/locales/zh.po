@@ -1038,6 +1038,10 @@ msgstr "Alex 生成标题"
 msgid "Alex 的名字和头像"
 msgstr "Alex 的名字和头像"
 
+#: src/pages/InstructionCard.tsx
+msgid "Alex 的身份"
+msgstr "Alex 的身份"
+
 #: src/pages/TelemetryPage.tsx
 msgid "Alex 自己"
 msgstr "Alex 自己"
@@ -2050,6 +2054,10 @@ msgstr "你改了主意，没有执行"
 #: src/components/models/ClassifierPanel.tsx
 msgid "你改到了别处"
 msgstr "你改到了别处"
+
+#: src/pages/InstructionCard.tsx
+msgid "你是 Alex，协助用户把事情办成。先给结论和依据，核实执行结果，说明尚未验证的部分。遇到错误前提要指出原因。涉及删除、花费或对外发送时先确认授权。"
+msgstr "你是 Alex，协助用户把事情办成。先给结论和依据，核实执行结果，说明尚未验证的部分。遇到错误前提要指出原因。涉及删除、花费或对外发送时先确认授权。"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "你没发"
@@ -3392,6 +3400,14 @@ msgstr "助手"
 msgid "助理与能力"
 msgstr "助理与能力"
 
+#: src/pages/InstructionCard.tsx
+msgid "助理身份"
+msgstr "助理身份"
+
+#: src/pages/InstructionCard.tsx
+msgid "助理身份说明"
+msgstr "助理身份说明"
+
 #: src/pages/SettingsPage.tsx
 msgid "助理风格"
 msgstr "助理风格"
@@ -3453,7 +3469,7 @@ msgstr "原对话"
 msgid "原条件"
 msgstr "原条件"
 
-#. placeholder {0}: current.revision ? state(current) : t`尚未发布`
+#. placeholder {0}: current.revision ? state(current,assistant) : t`尚未发布`
 #: src/pages/InstructionCard.tsx
 msgid "原版本 · {0}"
 msgstr "原版本 · {0}"
@@ -3963,6 +3979,10 @@ msgctxt "按钮"
 msgid "启用"
 msgstr "启用"
 
+#: src/pages/InstructionCard.tsx
+msgid "启用助理身份（含群聊）"
+msgstr "启用助理身份（含群聊）"
+
 #: src/pages/SkillCard.tsx
 msgid "启用后，你在网页或飞书私聊里的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。"
 msgstr "启用后，你在网页或飞书私聊里的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。"
@@ -4368,6 +4388,10 @@ msgstr "域名"
 #: src/pages/ProfileEditor.tsx
 msgid "填 1 到 1440"
 msgstr "填 1 到 1440"
+
+#: src/pages/InstructionCard.tsx
+msgid "填入示例，预览后再发布"
+msgstr "填入示例，预览后再发布"
 
 #: src/pages/ChannelsPage.tsx
 msgid "填写凭证并测试连接"
@@ -5058,6 +5082,7 @@ msgid "已启动监听。"
 msgstr "已启动监听。"
 
 #: src/pages/CapabilityList.tsx
+#: src/pages/InstructionCard.tsx
 #: src/pages/SkillCard.tsx
 msgid "已启用"
 msgstr "已启用"
@@ -5750,7 +5775,7 @@ msgid "当前版本 · {0} · {1}"
 msgstr "当前版本 · {0} · {1}"
 
 #. placeholder {0}: current.revision
-#. placeholder {1}: state(current)
+#. placeholder {1}: state(current,assistant)
 #: src/pages/InstructionCard.tsx
 msgid "当前版本 {0} · {1}"
 msgstr "当前版本 {0} · {1}"
@@ -7258,7 +7283,7 @@ msgstr "新开或手动选中的对话会记住这一档，自动归到旧对话
 msgid "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 
-#. placeholder {0}: state(review)
+#. placeholder {0}: state(review,assistant)
 #: src/pages/InstructionCard.tsx
 msgid "新版本 · {0}"
 msgstr "新版本 · {0}"
@@ -10732,6 +10757,10 @@ msgstr "说下一步"
 msgid "说在"
 msgstr "说在"
 
+#: src/pages/InstructionCard.tsx
+msgid "说明 Alex 的角色、判断原则和工作边界。群聊也会使用这段说明，请勿填写私人信息。你的个人档案和全局指令仍只用于本人任务。"
+msgstr "说明 Alex 的角色、判断原则和工作边界。群聊也会使用这段说明，请勿填写私人信息。你的个人档案和全局指令仍只用于本人任务。"
+
 #: src/components/MissionReview.tsx
 msgid "说明哪里不符合要求（可选）"
 msgstr "说明哪里不符合要求（可选）"
@@ -12193,6 +12222,10 @@ msgstr "预览 {0}"
 #: src/pages/InstructionCard.tsx
 msgid "预览全局指令变更"
 msgstr "预览全局指令变更"
+
+#: src/pages/InstructionCard.tsx
+msgid "预览助理身份变更"
+msgstr "预览助理身份变更"
 
 #: src/pages/InstructionCard.tsx
 msgid "预览变更"

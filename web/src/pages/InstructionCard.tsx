@@ -15,7 +15,7 @@ import { Dialog } from "@/components/affect/dialog-clean";
 import { Switch } from "@/components/affect/switch-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 
-const key = ["ownerInstructions"];
+const historyKey = (assistant: boolean) => [assistant ? "assistantDescription" : "ownerInstructions"];
 const hint = "text-[12px] leading-relaxed text-[var(--ink-3)]";
 const prose =
   "my-1 whitespace-pre-wrap break-words rounded-lg bg-[var(--fill)] p-3 text-[13px]";
@@ -24,20 +24,32 @@ const empty: InstructionVersion = {
   markdown: "",
   on: true,
 };
-const state = (v: InstructionVersion) => (v.on ? t`对我生效` : t`已停用`);
+const state = (v: InstructionVersion, assistant: boolean) =>
+  v.on ? assistant ? t`已启用` : t`对我生效` : t`已停用`;
 
 export function InstructionCard() {
+  const [open, setOpen] = useState(false);
+  return <>
+    <VersionedCard assistant={false} />
+    <details data-identity className="mt-4 min-w-0" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer py-2 font-medium">{t`Alex 的身份`}</summary>
+      {open && <VersionedCard assistant />}
+    </details>
+  </>;
+}
+
+function VersionedCard({ assistant }: { assistant: boolean }) {
   const data = useQuery({
-    queryKey: key,
-    queryFn: api.instructions,
+    queryKey: historyKey(assistant),
+    queryFn: assistant ? api.assistantDescription : api.instructions,
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
-  if (data.data) return <Editor history={data.data} />;
+  if (data.data) return <Editor assistant={assistant} history={data.data} />;
   return (
     <Card>
-      <CardHeader title={t`全局指令`} />
+      <CardHeader title={assistant ? t`助理身份` : t`全局指令`} />
       <CardContent>
         {data.isError ? (
           <Button variant="secondary" onClick={() => void data.refetch()}>{t`重新加载指令`}</Button>
@@ -49,7 +61,7 @@ export function InstructionCard() {
   );
 }
 
-function Editor({ history }: { history: InstructionHistory }) {
+function Editor({ history, assistant }: { history: InstructionHistory; assistant: boolean }) {
   const current = history.versions[0] ?? empty;
   const [draft, setDraft] = useState(current);
   const [review, setReview] = useState<InstructionVersion | null>(null);
@@ -57,9 +69,9 @@ function Editor({ history }: { history: InstructionHistory }) {
   const [warning, setWarning] = useState("");
   const client = useQueryClient();
   const publish = useMutation({
-    mutationFn: api.publishInstructions,
+    mutationFn: assistant ? api.publishDescription : api.publishInstructions,
     onSuccess: (result) => {
-      client.setQueryData(key, result);
+      client.setQueryData(historyKey(assistant), result);
       setDraft(result.versions[0]);
       setReview(null);
     },
@@ -79,9 +91,9 @@ function Editor({ history }: { history: InstructionHistory }) {
   return (
     <Card>
       <CardHeader
-        title={t`全局指令`}
+        title={assistant ? t`助理身份` : t`全局指令`}
         icon={<FileText className="size-4" />}
-        description={t`给主助理的协作规则。你在网页或飞书私聊里说话都按它来。群聊和没认出是你的消息不带。`}
+        description={assistant ? t`说明 Alex 的角色、判断原则和工作边界。群聊也会使用这段说明，请勿填写私人信息。你的个人档案和全局指令仍只用于本人任务。` : t`给主助理的协作规则。你在网页或飞书私聊里说话都按它来。群聊和没认出是你的消息不带。`}
         action={
           <Button
             variant="secondary"
@@ -95,8 +107,9 @@ function Editor({ history }: { history: InstructionHistory }) {
         }
       />
       <CardContent className="flex min-w-0 flex-col gap-4">
+        {assistant && !draft.markdown && <Button size="sm" variant="secondary" onClick={() => setDraft({ ...draft, markdown: t`你是 Alex，协助用户把事情办成。先给结论和依据，核实执行结果，说明尚未验证的部分。遇到错误前提要指出原因。涉及删除、花费或对外发送时先确认授权。` })}>{t`填入示例，预览后再发布`}</Button>}
         <TextArea
-          label={t`Markdown 指令`}
+          label={assistant ? t`助理身份说明` : t`Markdown 指令`}
           minRows={4}
           maxRows={12}
           maxLength={16000}
@@ -108,7 +121,7 @@ function Editor({ history }: { history: InstructionHistory }) {
           }}
         />
         <Switch
-          label={t`对我生效`}
+          label={assistant ? t`启用助理身份（含群聊）` : t`对我生效`}
           placement="end"
           checked={draft.on}
           onChange={(e) => setDraft({ ...draft, on: e.target.checked })}
@@ -118,7 +131,7 @@ function Editor({ history }: { history: InstructionHistory }) {
             {changed
               ? t`有未发布的更改`
               : current.revision
-                ? t`当前版本 ${current.revision} · ${state(current)}`
+                ? t`当前版本 ${current.revision} · ${state(current,assistant)}`
                 : t`尚未发布`}
           </span>
           <div className="flex gap-2">
@@ -148,7 +161,7 @@ function Editor({ history }: { history: InstructionHistory }) {
               >
                 <span className={hint}>{t`版本 ${v.revision} ·`}{" "}
                   {v.published_at && new Date(v.published_at).toLocaleString(locale)}{" "}
-                  · {state(v)}
+                  · {state(v,assistant)}
                 </span>
                 <p className={prose}>{v.markdown || t`空指令`}</p>
                 {i > 0 && (
@@ -226,7 +239,7 @@ function Editor({ history }: { history: InstructionHistory }) {
           if (!open && !publish.isPending) setReview(null);
         }}
         closeLabel={t`关闭`}
-        title={t`预览全局指令变更`}
+        title={assistant ? t`预览助理身份变更` : t`预览全局指令变更`}
         description={t`发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。`}
         footer={
           <div className="flex justify-end gap-2">
@@ -244,10 +257,10 @@ function Editor({ history }: { history: InstructionHistory }) {
       >
         {review && (
           <>
-            <div className={hint}>{t`原版本 · ${current.revision ? state(current) : t`尚未发布`}`}
+            <div className={hint}>{t`原版本 · ${current.revision ? state(current,assistant) : t`尚未发布`}`}
             </div>
             <p className={prose}>{current.markdown || t`无`}</p>
-            <div className={hint}>{t`新版本 · ${state(review)}`}</div>
+            <div className={hint}>{t`新版本 · ${state(review,assistant)}`}</div>
             <p className={prose}>{review.markdown || t`无`}</p>
             {publish.isError && (
               <p className="text-[var(--danger-fg)]" role="alert">
