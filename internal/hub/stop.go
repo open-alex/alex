@@ -55,14 +55,18 @@ func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) 
 			off += say.T("问你的那个问题收起了。")
 		}
 	}
-	stopped, waited, asked := false, false, map[string]bool{}
+	type attempt struct {
+		id      string
+		session domain.SessionID
+	}
+	stopped, waited, asked := false, false, map[attempt]bool{}
 	for {
 		turns, err := h.store.LiveTurns(ctx, tid)
 		if err != nil {
 			return "", "", err
 		}
 		// Another executor may have taken the turn over since the last look.
-		next := slices.IndexFunc(turns, func(d store.Delivery) bool { return !asked[d.Item.ID] })
+		next := slices.IndexFunc(turns, func(d store.Delivery) bool { return !asked[attempt{d.Item.ID, d.Item.SessionID}] })
 		if next < 0 && !waited && ctx.Value(holding{}) == nil {
 			waited = true
 			if asked, err := callOffLimitWait(ctx, h, tid, ""); err != nil || asked != "" && !stopped {
@@ -98,7 +102,7 @@ func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) 
 			return cmp.Or(stopStands(ctx, h, turns), say.T("已停止。")), off + rest, nil
 		}
 		it := turns[next].Item
-		asked[it.ID] = true
+		asked[attempt{it.ID, it.SessionID}] = true
 		reached, err := stopTurn(ctx, h, turns[next], reason)
 		if err != nil {
 			return "", "", err
@@ -113,7 +117,7 @@ func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) 
 func stopTurn(ctx context.Context, h *Hub, d store.Delivery, reason string) (bool, error) {
 	it := d.Item
 	h.decisions.mu.Lock() // an answer goes out before the stop or not at all
-	unsent, err := h.store.RequestStop(ctx, it.ID, h.now())
+	unsent, err := h.store.RequestStopIn(ctx, it.ID, it.SessionID, h.now())
 	h.decisions.mu.Unlock()
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -173,7 +177,8 @@ func endStopped(ctx context.Context, h *Hub, d store.Delivery, unsent bool) erro
 func endHere(ctx context.Context, h *Hub, d store.Delivery, p map[string]any) error {
 	p["command_id"] = d.Item.ID
 	if d.Source == "mission" {
-		p["mission_item_id"] = d.Item.ID
+		p["mission_item_id"] = cmp.Or(d.Item.QuotaCommand, d.Item.ID)
+		p["command_id"] = p["mission_item_id"]
 	}
 	if p["unsent"] == true {
 		_ = h.store.UncountTriggerRun(ctx, d.Item.ID, d.Item.InputID)

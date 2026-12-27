@@ -31,11 +31,12 @@ const (
 )
 
 type limitWait struct {
-	Turn  string             `json:"turn"`  // the one that ran out
-	Said  domain.MessageID   `json:"said"`  // what it was to do
-	Asked []domain.MessageID `json:"asked"` // that, and all else he has asked there that is not done, the earliest first
-	Next  domain.MessageID   `json:"next"`  // what Alex says to go on. It is on record before, so that it says that once
-	At    time.Time          `json:"at"`    // when it ran out
+	Parts []quotaPart        `json:"parts,omitempty"` // only session IDs and the first relevant steps
+	Turn  string             `json:"turn"`            // the one that ran out
+	Said  domain.MessageID   `json:"said"`            // what it was to do
+	Asked []domain.MessageID `json:"asked"`           // that, and all else he has asked there that is not done, the earliest first
+	Next  domain.MessageID   `json:"next"`            // what Alex says to go on. It is on record before, so that it says that once
+	At    time.Time          `json:"at"`              // when it ran out
 	Until time.Time          `json:"until"`
 	Round int                `json:"round"`
 	Over  bool               `json:"over,omitempty"` // it has waited often enough, and he decides
@@ -161,6 +162,9 @@ func waitForQuota(ctx context.Context, h *Hub, th domain.Thread, sess domain.Ses
 		return tell(plain), false, nil
 	}
 	w := limitWait{Turn: it.ID, Said: ledTo(ctx, h, it.InputID), Next: domain.MessageID(domain.NewID("msg")), At: h.now(), Until: time.Unix(broke.resets, 0).UTC(), Round: 1, Copy: sess.WorktreePath, last: last}
+	if len(input.parts) > 1 || len(acts) > 0 {
+		w.Parts = input.parts
+	}
 	was, on := wentOnWith(ctx, h, th.ID, it.InputID)
 	if on {
 		w.Said, w.Round = was.Said, was.Round+1
@@ -372,7 +376,7 @@ func afterLimit(ctx context.Context, h *Hub, w limitWait) (SendRequest, error) {
 	if w.Copy != "" && sess.WorktreePath == "" { // he has put it back meanwhile
 		notice = say.T("额度恢复了，在你的目录里接着做。")
 	}
-	req := SendRequest{Channel: "web", ThreadID: it.ThreadID, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness,
+	req := SendRequest{afterQuota: w.Parts, Channel: "web", ThreadID: it.ThreadID, Nodes: []domain.NodeID{sess.NodeID}, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness,
 		Model: cmp.Or(sess.Model, "default"), Effort: cmp.Or(sess.Effort, "default"), CWD: sess.CWD,
 		PermissionMode: stepTier(ctx, h, store.MissionMailboxItem{ThreadID: it.ThreadID, Permission: sess.PermissionMode}), placed: true,
 		by: speaker{Name: name, Proved: it.Proved}, message: w.Next, Prompt: notice, controlNotice: notice,

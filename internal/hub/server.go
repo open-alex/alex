@@ -75,7 +75,6 @@ type Hub struct {
 	alerts               []string
 	ending               endings // turns being settled right now, see underWay
 	turnPrompt           map[domain.SessionID]turnInput
-	handoffDepth         map[domain.SessionID]int
 	askedAgain           map[domain.SessionID]string
 	feishuClient         FeishuClient
 	feishuMgr            feishuManager
@@ -119,7 +118,6 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		cfg:                 cfg,
 		activeWorkdirs:      make(map[string]map[domain.SessionID]struct{}),
 		turnPrompt:          make(map[domain.SessionID]turnInput),
-		handoffDepth:        make(map[domain.SessionID]int),
 		askedAgain:          make(map[domain.SessionID]string),
 		ending:              endings{now: map[domain.ThreadID]int{}},
 		pairExchangeLimiter: newRateLimiter(),
@@ -286,6 +284,10 @@ func (h *Hub) getPublicHubURL() string {
 
 // Keep transient model context out of the conversation, routing, ledger and FTS.
 type turnInput struct {
+	nodes          []domain.NodeID
+	missionItemID  string
+	ownerEntry     string
+	coordinator    bool
 	recognition    *projectRecognition
 	proposalKey    string
 	extensionOwner bool
@@ -305,6 +307,7 @@ type turnInput struct {
 }
 
 type SendRequest struct {
+	afterQuota           []quotaPart         // already done for the same request before waiting
 	FromChatPage         bool                `json:"from_chat_page,omitempty"` // UI origin only; never grants access
 	Recognition          *projectRecognition `json:"project_recognition,omitempty"`
 	saidAt               string              // where the owner said what is now handed to another executor
@@ -924,7 +927,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	var note, notice string
 	var before []protocol.AttachmentRef
 	if priorSess != nil && sess.CLISessionRef == "" {
-		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, with: req.AssetIDs, why: fresh, clean: clean, taken: req.taken,
+		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, with: req.AssetIDs, why: fresh, clean: clean, taken: req.quotaNote(),
 			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, shared: ownerData.Shared, private: privateContext, task: req.firing != nil})
 	} else if reuseExisting {
 		m := handoff{thread: th, to: sess, said: words[0].ID, shared: ownerData.Shared, private: privateContext}
@@ -1004,9 +1007,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 
 	if req.missionItemID != "" {
 		dispatch.CommandID = req.missionItemID
-		if err := h.store.BindMissionRun(ctx, th.MissionID, req.missionItemID, th.ID, sess.ID, node.ID, inputMsg.ID); err != nil {
-			h.releaseWorkdir(sess.ID)
-			return SendResult{}, err
+		if req.switchedFrom == "" { // a handoff moves the existing binding in QueueDelivery
+			if err := h.store.BindMissionRun(ctx, th.MissionID, req.missionItemID, th.ID, sess.ID, node.ID, inputMsg.ID); err != nil {
+				h.releaseWorkdir(sess.ID)
+				return SendResult{}, err
+			}
 		}
 	}
 	req.observedProject = h.observeProject(ctx, req, th, &dispatch, node.ID)
@@ -1037,12 +1042,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: dispatch.UserPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, small: req.small, unopened: dispatch.ResumeRef != ""}
-	if req.executorSwitchReason == "" {
-		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
-	}
+	h.turnPrompt[sess.ID] = turnInput{nodes: slices.Clone(req.Nodes), missionItemID: req.missionItemID, ownerEntry: req.ownerEntry, coordinator: req.coordinator,
+		recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: dispatch.UserPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, small: req.small, unopened: dispatch.ResumeRef != ""}
 	h.mu.Unlock()
-	noteBegun(ctx, h, sess.ID, req, words)
+	noteBegun(ctx, h, sess, req, words)
 	res := SendResult{
 		ChatID:       chat.ID,
 		ThreadID:     th.ID,
@@ -1137,6 +1140,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 	}
 	var meta turnMeta
 	_ = json.Unmarshal(ev.Payload, &meta)
+	if meta.ID == "" && strings.HasPrefix(meta.Command, "mbx_") {
+		meta.ID = meta.Command
+	}
 	if meta.ID != "" {
 		items, err := h.store.ListMissionMailbox(ctx, th.MissionID)
 		if err != nil {
@@ -1144,7 +1150,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		}
 		valid := false
 		for _, it := range items {
-			if !it.Restored && it.CommandID == meta.ID && it.NodeID == sess.NodeID && it.SessionID == sess.ID && it.ThreadID == th.ID && (it.Status == "in_flight" || it.Status == "needs_review") {
+			if !it.Restored && cmp.Or(it.QuotaCommand, it.CommandID) == meta.ID && (meta.Command == "" || meta.Command == meta.ID) && it.NodeID == sess.NodeID && it.SessionID == sess.ID && it.ThreadID == th.ID && (it.Status == "in_flight" || it.Status == "needs_review") {
+				// Only the current attempt can answer the original instruction.
+				meta.ID, meta.Command = it.ID, it.ID
 				valid = true
 				break
 			}

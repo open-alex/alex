@@ -267,3 +267,50 @@ test.describe("飞书", () => {
     } finally { town.close(); }
   });
 });
+
+test.describe("同一句话连换两家", () => {
+  test.use({ entry: "domain", here: false });
+
+  test("前两家额度用完，第三家看到两边的进度，刷新后仍只有一条原话", async ({ page, request, site }) => {
+    const kinds = ["codex", "cc", "agy"];
+    const office = await connect(site.hub, "office", await pair(request, "office"), {
+      harnesses: kinds.map((Harness) => ({ Harness, Status: "ready", Capabilities: { asks: true } })),
+    });
+    try {
+      const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: kinds.map((harness) => ({ harness })), is_default: true } });
+      expect(tier.ok()).toBeTruthy();
+      const words = "核对四月值班表里的调班记录";
+      await page.goto("/c");
+      await say(page, words);
+      await expect(page).toHaveURL(/\/c\/[^/]+$/);
+      const steps = ["check-weekdays", "check-weekends"];
+      const ids = new Set();
+      for (const [i, kind] of kinds.entries()) {
+        const cmd = await office.turn();
+        expect(cmd.harness).toBe(kind);
+        expect(cmd.user_prompt).toContain(words);
+        expect(ids.has(cmd.command_id)).toBe(false);
+        ids.add(cmd.command_id);
+        office.report(cmd, "session.started", {});
+        if (i < 2) {
+          office.report(cmd, "tool.completed", { id: "trn_" + i, kind: "command", tool: "shell", target: steps[i], status: "ok" });
+          office.report(cmd, "session.error", { error_class: "quota_exhausted", message: "usage limit", resets_at: Math.floor(Date.now() / 1000) + 7200 });
+        } else {
+          for (const step of steps) expect(cmd.ledger_block).toContain(step);
+          office.report(cmd, "assistant.message", { text: "两次调班都已经登记" });
+          office.report(cmd, "session.completed", {});
+        }
+      }
+      for (const reload of [false, true]) {
+        if (reload) await page.reload();
+        await expect(page.getByText("两次调班都已经登记", { exact: true })).toBeVisible();
+        await expect(page.locator("[data-user-message]")).toHaveCount(1);
+        await expect(page.locator("[data-system-notice]").filter({ hasText: /被限流或额度用完了，改由/ })).toHaveCount(2);
+        await expect(noNeed(page)).toHaveCount(0);
+        await expect(page.locator("main")).not.toContainText("等额度恢复后说「继续」");
+      }
+    } finally {
+      office.leave();
+    }
+  });
+});

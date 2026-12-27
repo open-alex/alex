@@ -103,13 +103,29 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 	if off, err := calledOff(ctx, h, p); err != nil || off {
 		return cmp.Or(err, store.ErrStopped)
 	}
+	// A handoff can queue behind another turn that spends the remaining
+	// budget. Check it again just before claiming this attempt.
+	wire := p.CommandID
+	if strings.HasPrefix(p.CommandID, "mbx_") {
+		if err := h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(item,'$.quota_command'),id)
+ FROM instructions WHERE id=? AND session_id=? AND node_id=? AND source='mission'`, p.CommandID, p.SessionID, node).Scan(&wire); err != nil {
+			return err
+		}
+		if wire != p.CommandID {
+			if paused, reason := h.IsBudgetPaused(ctx); paused {
+				return errBudgetPaused(reason)
+			}
+		}
+	}
 	p.OnlyTool, p.HistoryDays = readersLimit(ctx, h, p)
 	if err := h.store.ClaimDelivery(ctx, p.CommandID); err != nil {
 		return err
 	}
 	p.UserPrompt += alreadyTold(ctx, h, p.CommandID) + revisedInLine(ctx, h, p)
-	if err := h.nodes.SendDispatch(ctx, node, p); err != nil {
-		_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
+	original := p.CommandID
+	p.CommandID = wire
+	if err := h.nodes.sendDispatch(ctx, node, original, p); err != nil {
+		_ = h.store.SettleDelivery(context.WithoutCancel(ctx), original, p.SessionID, "needs_review")
 		return err
 	}
 	return nil

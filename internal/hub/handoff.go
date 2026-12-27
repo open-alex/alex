@@ -384,7 +384,7 @@ func (b *noteBody) addNow(ctx context.Context, h *Hub, m handoff) (map[string]bo
 	if m.taken == nil {
 		return nil, nil
 	}
-	acts, err := h.store.ActsAfter(ctx, m.from.ID, m.taken.mark)
+	acts, err := m.taken.actions(ctx, h)
 	now := map[string]bool{}
 	for _, run := range acts {
 		now[run.ID] = true

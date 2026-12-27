@@ -301,3 +301,29 @@ func quarantineRestoredRuns(ctx context.Context, tx *sql.Tx) error {
 	}
 	return nil
 }
+
+// relayMission moves one owner instruction between sessions in the queue
+// transaction. Its FIFO position, request ID and decision remain unchanged.
+// A stop, a stale terminal event or a second claimant cannot move it again.
+func relayMission(ctx context.Context, tx *sql.Tx, d Delivery) error {
+	it := d.Item
+	if d.ProjectID != "" {
+		return ErrStaleControl
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE instructions SET delivery='',item=json_remove(json_set(item,
+ '$.session_id',?1,'$.quota_command',?2),'$.reply_message_id','$.last_answer','$.started_at')
+ WHERE id=?3 AND source='mission' AND mission_id=?4 AND session_id=?5 AND node_id=?6
+ AND status='in_flight' AND delivery='sent' AND files='' AND project_id=''
+ AND json_extract(item,'$.input_message_id')=?7 AND json_extract(item,'$.thread_id')=?8
+ AND json_extract(item,'$.stop_requested_at') IS NULL AND json_extract(item,'$.owner_entry')<>''
+ AND EXISTS(SELECT 1 FROM sessions WHERE id=?5 AND status='paused_quota')
+ AND EXISTS(SELECT 1 FROM missions WHERE id=?4 AND status=?9)`,
+		it.SessionID, domain.NewID("mbx"), it.ID, it.MissionID, d.From, it.NodeID, it.InputID, it.ThreadID, domain.MissionActive)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrStaleControl
+	}
+	return nil
+}

@@ -67,6 +67,12 @@ func returnSteps(ctx context.Context, h *Hub) error {
 		if d.State != "queued" || d.Source != "mission" {
 			continue
 		}
+		// Its predecessor already worked. Rebuilding the original item here
+		// would repeat that work without the handoff note. Let recoverTurn
+		// require review, keeping the owner's original message.
+		if d.Item.QuotaCommand != "" {
+			continue
+		}
 		if err = h.store.ReturnRun(ctx, d.Item.ID); err != nil {
 			return err
 		}

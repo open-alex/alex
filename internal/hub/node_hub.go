@@ -610,10 +610,16 @@ func (nh *NodeHub) isRegistered(id domain.NodeID) bool {
 // turn of a group runs in a room of its own and never comes by here, whether it
 // is said again, was queued or goes on with somebody else.
 func (nh *NodeHub) SendDispatch(ctx context.Context, nodeID domain.NodeID, p protocol.DispatchCommandParams) error {
+	return nh.sendDispatch(ctx, nodeID, p.CommandID, p)
+}
+
+// Busy replies identify the logical turn. The device journal uses the
+// command inside p, which changes when a mission switches executors.
+func (nh *NodeHub) sendDispatch(ctx context.Context, nodeID domain.NodeID, id string, p protocol.DispatchCommandParams) error {
 	if err := notOfAGroup(ctx, nh.store, p.ThreadID); err != nil {
 		return err
 	}
-	return nh.sendMethod(ctx, nodeID, p.CommandID, protocol.MethodDispatchCommand, p)
+	return nh.sendMethod(ctx, nodeID, id, protocol.MethodDispatchCommand, p)
 }
 
 // SendSteer returns once the device has said whether the turn took the words in.

@@ -180,6 +180,11 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 			return err
 		}
 	}
+	if d.Source == "mission" && d.From != "" {
+		if err := relayMission(ctx, tx, d); err != nil {
+			return err
+		}
+	}
 	if d.From != "" { // a scheduled task still runs, so the key stays taken
 		err = tx.QueryRowContext(ctx, `UPDATE trigger_runs SET session_id=? WHERE session_id=? AND state='active' RETURNING key`, it.SessionID, d.From).Scan(&d.CoalesceKey)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -312,9 +317,14 @@ func (s *Store) TakeOver(ctx context.Context, sess domain.Session) ([]Delivery, 
 // restarts. The same write claims a queued turn, so it can no longer be sent.
 // It returns sql.ErrNoRows when the turn has ended already.
 func (s *Store) RequestStop(ctx context.Context, id string, at time.Time) (unsent bool, err error) {
+	return s.RequestStopIn(ctx, id, "", at)
+}
+
+// RequestStopIn does not spend a stop meant for an old session on its successor.
+func (s *Store) RequestStopIn(ctx context.Context, id string, sid domain.SessionID, at time.Time) (unsent bool, err error) {
 	for _, state := range []string{"queued", "sent"} {
 		res, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=?,item=json_set(item,'$.stop_requested_at',?)
- WHERE id=? AND delivery=? AND status='in_flight'`, nowRFC3339(), at.UTC().Format(time.RFC3339Nano), id, state)
+ WHERE id=? AND delivery=? AND status='in_flight' AND (?5='' OR session_id=?5)`, nowRFC3339(), at.UTC().Format(time.RFC3339Nano), id, state, sid)
 		if err != nil {
 			return false, err
 		}

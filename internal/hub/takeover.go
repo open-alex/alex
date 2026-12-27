@@ -12,28 +12,71 @@ import (
 
 // begun is what else a turn started with, for whoever has to go on with it.
 type begun struct {
+	parts  []quotaPart      // in order, including this session
 	words  []domain.Message // as they stand in the conversation
 	assets []string
 	mark   int64 // the last step its session took before
 	goesOn bool  // it was taken over with something done already, which only that note tells
 }
 
-// noteBegun is called before a turn can go out. A turn that was taken over is
-// not handed on again.
-func noteBegun(ctx context.Context, h *Hub, id domain.SessionID, req SendRequest, words []domain.Message) {
+// A family shares its account across machines. Remember the whole chain for
+// this one request, not the session: a new sentence or a due wait begins anew.
+type quotaPart struct {
+	Session domain.SessionID   `json:"session"`
+	Mark    int64              `json:"mark"`
+	kind    domain.HarnessKind // only spent in this round; a due wait starts another
+}
+
+func (b begun) spent(kind domain.HarnessKind) bool {
+	return slices.ContainsFunc(b.parts, func(p quotaPart) bool { return p.kind == kind })
+}
+
+// A successor must see even the first executor's actions, and stay where
+// they took place. The middle executor may not have taken any steps.
+func (b begun) actions(ctx context.Context, h *Hub) ([]domain.ToolRun, error) {
+	var all []domain.ToolRun
+	for _, part := range b.parts {
+		runs, err := h.store.ActsAfter(ctx, part.Session, part.Mark)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, runs...)
+	}
+	return all, nil
+}
+
+// An automatic continuation carries step references across its wait.
+// The note is built from storage only after checking current access.
+func (req SendRequest) quotaNote() *turnInput {
+	if req.taken != nil || len(req.afterQuota) == 0 {
+		return req.taken
+	}
+	return &turnInput{begun: begun{parts: req.afterQuota}}
+}
+
+// noteBegun is called before a turn can go out.
+func noteBegun(ctx context.Context, h *Hub, sess domain.Session, req SendRequest, words []domain.Message) {
+	id := sess.ID
 	mark, _ := h.store.LastStep(ctx, id)
+	var parts []quotaPart
 	goesOn := false
-	if req.taken != nil {
-		acts, err := h.store.ActsAfter(ctx, req.switchedFrom, req.taken.mark)
+	if previous := req.quotaNote(); previous != nil {
+		parts = slices.Clone(previous.parts)
+		acts, err := previous.actions(ctx, h)
 		goesOn = err != nil || len(acts) > 0
+	}
+	// Going on in the same native session does not split its work in two.
+	if n := len(parts); n > 0 && parts[n-1].Session == id {
+		parts[n-1].kind = sess.Harness
+	} else {
+		parts = append(parts, quotaPart{Session: id, Mark: mark, kind: sess.Harness})
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	turn := h.turnPrompt[id]
-	turn.begun = begun{words: words, assets: req.AssetIDs, mark: mark, goesOn: goesOn}
+	turn.begun = begun{parts: parts, words: words, assets: req.AssetIDs, mark: mark, goesOn: goesOn}
 	if req.taken != nil {
 		turn.proposalKey = req.taken.proposalKey
-		h.handoffDepth[id] = 1
 	}
 	h.turnPrompt[id] = turn
 }
@@ -111,14 +154,31 @@ func whyNoNote(ctx context.Context, h *Hub, from domain.Session, shared bool) (s
 
 // needsNote is the same check at the moment the turn goes out to that one.
 func needsNote(ctx context.Context, h *Hub, req SendRequest, prior *domain.Session, shared bool) error {
-	if req.taken == nil || prior == nil {
+	previous := req.quotaNote()
+	if previous == nil || prior == nil {
 		return nil
 	}
-	why, err := whyNoNote(ctx, h, *prior, shared)
-	if err == nil && why != "" {
-		err = refusal(why)
+	for _, part := range previous.parts {
+		from := *prior
+		if part.Session != from.ID {
+			var err error
+			from, err = h.store.GetSession(ctx, part.Session)
+			if err != nil {
+				return err
+			}
+		}
+		if from.ThreadID != prior.ThreadID {
+			return errFollowupGone
+		}
+		why, err := whyNoNote(ctx, h, from, shared)
+		if err != nil {
+			return err
+		}
+		if why != "" {
+			return refusal(why)
+		}
 	}
-	return err
+	return nil
 }
 
 // successor finds who goes on with a turn that hit its limit. If somebody could
@@ -127,22 +187,28 @@ func needsNote(ctx context.Context, h *Hub, req SendRequest, prior *domain.Sessi
 func successor(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, input turnInput) (node domain.Node, cand domain.ModelCandidate, dir, why string, err error) {
 	if input.onlyTool != "" { // it did nothing but use that tool
 		node, cand, err = whoHolds(ctx, h, sess.NodeID, sess.Harness)
+		if input.spent(cand.Harness) || !anyOf(input.nodes).has(node.ID) {
+			err = ErrNoCapable
+		}
 		if err == nil && node.ID != sess.NodeID && input.onlyTool == protocol.HistoryTool {
 			err = ErrNoCapable // that history is on the other device
 		}
 		return node, cand, "", "", err
 	}
-	acts, err := h.store.ActsAfter(ctx, sess.ID, input.mark)
+	acts, err := input.actions(ctx, h)
 	if err != nil {
 		return node, cand, "", "", err
 	}
-	among, err := successors(ctx, h, sess)
-	if err != nil {
-		return node, cand, "", "", err
+	among := spots{sess.NodeID: {dir: sess.CWD}}
+	if input.missionItemID == "" && (len(sess.ScopeRoots) == 0 || slices.Equal(sess.ScopeRoots, []string{sess.CWD})) {
+		if among, err = successors(ctx, h, sess); err != nil {
+			return node, cand, "", "", err
+		}
 	}
+	permitted := anyOf(input.nodes)
 	find := func(among spots, fits func(domain.ModelCandidate, domain.Node) bool) (domain.Node, domain.ModelCandidate, error) {
 		n, c, _, err := h.resolveTierCandidateExcluding(ctx, sess.Tier, "", "", input.labels, func(c domain.ModelCandidate, n domain.Node) bool {
-			return c.Harness != sess.Harness && fits(c, n)
+			return permitted.has(n.ID) && !input.spent(c.Harness) && fits(c, n)
 		}, domain.Session{NodeID: sess.NodeID}, among)
 		return n, c, err
 	}
@@ -214,4 +280,22 @@ func stepName(run domain.ToolRun) string {
 		}
 	}
 	return run.Kind
+}
+
+// A direct instruction on a goal can change executor without changing
+// devices. Automated steps and hosted changes have separate receipts.
+func mayRelayMission(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, id string, input turnInput) bool {
+	if input.ownerEntry == "" || !h.verifiedOwner(ctx, input.ownerBinding) || input.coordinator || sess.WorktreePath != "" || h.held(ctx, th.MissionID) {
+		return false
+	}
+	if paused, _ := h.IsBudgetPaused(ctx); paused {
+		return false
+	}
+	last, _, err := h.store.LastTurn(ctx, th.ID)
+	it := last.Item
+	if err != nil || last.Source != "mission" || last.State != "sent" || it.ID != id || it.SessionID != sess.ID || it.OwnerEntry != input.ownerEntry || it.Others || it.Advance != nil || it.ControlRevision != 0 || it.BoundedRound != 0 || it.ResultID != "" || it.WaitID != "" || it.Restored || it.StopAt != nil {
+		return false
+	}
+	var plain bool
+	return h.store.Reader().QueryRowContext(ctx, `SELECT project_id='' AND files='' FROM instructions WHERE id=?`, id).Scan(&plain) == nil && plain
 }
