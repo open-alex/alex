@@ -82,6 +82,10 @@ func pastTime(at, now time.Time) string {
 // goes there whether or not other notices do. What he asked for on the page goes to
 // his private chat like them. With ring false that is left to those who say it anyway.
 func tellBack(ctx context.Context, h *Hub, f *store.Firing, tr domain.Trigger, id, text string, ring bool) error {
+	return tellScheduled(ctx, h, f, tr, id, text, ring, nil)
+}
+
+func tellScheduled(ctx context.Context, h *Hub, f *store.Firing, tr domain.Trigger, id, text string, ring bool, finding *scheduledAnswer) error {
 	entry, err := h.store.OwnerWord(ctx, tr.AskedIn)
 	if err != nil {
 		return err
@@ -92,9 +96,15 @@ func tellBack(ctx context.Context, h *Hub, f *store.Firing, tr domain.Trigger, i
 	}
 	notice, on, back := "", noticesOn(cfg), entry == entryFeishu
 	if ring && (on || back) || back && !on {
-		notice = noticeState{Say: domain.MessageID(id), Back: back, Schedule: tr.ID}.String()
+		notice = noticeState{Say: domain.MessageID(id), Back: back, Schedule: tr.ID, Finding: finding}.String()
 	}
-	fresh, err := h.store.TellNews(ctx, f, domain.Message{ID: domain.MessageID(id), ThreadID: tr.Thread, Content: text, CreatedAt: h.now().UTC()}, notice)
+	msg := domain.Message{ID: domain.MessageID(id), ThreadID: tr.Thread, Content: text, CreatedAt: h.now().UTC()}
+	if finding != nil {
+		if it, _, ok := finding.run(ctx, h); ok {
+			msg.SessionID = it.SessionID
+		}
+	}
+	fresh, err := h.store.TellNews(ctx, f, msg, notice)
 	if fresh {
 		h.bus.Publish("thread.updated", map[string]any{"thread_id": tr.Thread})
 		h.bus.Publish("trigger.updated", map[string]any{"trigger_id": tr.ID})
@@ -152,7 +162,7 @@ func reportBack(ctx context.Context, h *Hub, list []domain.Trigger) {
 				break
 			}
 			if text != "" {
-				_ = tellBack(ctx, h, nil, tr, "news-"+string(r.Message), text, ring)
+				_ = tellScheduled(ctx, h, nil, tr, "news-"+string(r.Message), text, ring, outputOf(ctx, h, tr, r))
 			}
 			troubled = troubled || r.Status == "done" || text != "" // that was before it worked
 		}

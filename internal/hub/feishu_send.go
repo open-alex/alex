@@ -45,18 +45,32 @@ const (
 // hisAnswer is an answer in the owner's private chat with Alex, by the row of what it
 // answers. Nobody else gets anything from a device.
 type hisAnswer struct {
-	row     domain.OutboxID
-	route   OutboxPayload
-	turn    domain.Message // the one that began it
-	session domain.SessionID
-	node    domain.NodeID
-	tries   int
+	row       domain.OutboxID
+	route     OutboxPayload
+	turn      domain.Message // the one that began it
+	session   domain.SessionID
+	node      domain.NodeID
+	tries     int
+	scheduled string // the exact result eligible for this notice
 }
 
 func answerOf(ctx context.Context, h *Hub, row domain.OutboxID) (a hisAnswer, err error) {
-	var raw string
+	var raw, key string
 	a.row = row
-	if err = h.store.Reader().QueryRowContext(ctx, `SELECT thread_id,payload_json,retry_count FROM outbox WHERE id=?`, row).Scan(&a.turn.ThreadID, &raw, &a.tries); err == nil {
+	if err = h.store.Reader().QueryRowContext(ctx, `SELECT thread_id,payload_json,retry_count,idempotency_key FROM outbox WHERE id=?`, row).Scan(&a.turn.ThreadID, &raw, &a.tries, &key); err == nil {
+		if strings.HasPrefix(key, noticePrefix) {
+			var notice noticeState
+			if json.Unmarshal([]byte(raw), &notice) != nil || notice.Finding == nil || !notice.Finding.allowed(ctx, h) {
+				return a, errCardLost
+			}
+			it, text, ok := notice.Finding.run(ctx, h)
+			if !ok {
+				return a, errCardLost
+			}
+			a.route, a.turn.ID, a.turn.ThreadID = notice.Finding.Route, notice.Finding.Turn, it.ThreadID
+			a.session, a.node, a.scheduled = it.SessionID, it.NodeID, text
+			return a, nil
+		}
 		err = json.Unmarshal([]byte(raw), &a.route)
 	}
 	a.turn.ID = cmp.Or(a.route.Shown.Turn, a.route.Woke)
@@ -85,6 +99,9 @@ type brought struct {
 func bring(ctx context.Context, h *Hub, client FeishuRichClient, row domain.OutboxID, thread domain.ThreadID, md string) (out brought) {
 	var note []string
 	if a, err := answerOf(ctx, h, row); err == nil {
+		if a.scheduled != "" { // never parse a task name or generated notice as the executor's request
+			md, thread = a.scheduled, a.turn.ThreadID
+		}
 		out.of, out.whole = a, a.button(say.T("发全文"), "")
 		marked, shows := markedIn(md)
 		if a.tries > 0 {
@@ -302,6 +319,12 @@ func (a hisAnswer) give(ctx context.Context, h *Hub, path string, tapped bool) (
 	defer release()
 	var data *bytes.Buffer
 	if path != "" {
+		if a.scheduled != "" {
+			marked, _ := markedIn(a.scheduled)
+			if !slices.ContainsFunc(marked, func(link string) bool { return devicePath(link) == path }) {
+				return "", errCardLost
+			}
+		}
 		data, name, err = a.fetch(ctx, h, path, func(f protocol.TurnFileResult) error {
 			switch {
 			case f.Size == 0:
@@ -317,8 +340,10 @@ func (a hisAnswer) give(ctx context.Context, h *Hub, path string, tapped bool) (
 		var th domain.Thread
 		if th, err = h.store.GetThread(ctx, a.turn.ThreadID); err == nil {
 			name = strings.ReplaceAll(cmp.Or(feishuTruncatePlain(cleanThreadTitle(th.Title), 40), say.T("全文")), "/", " ") + ".md"
-			var text string
-			_, text, _, err = answerTo(ctx, h, a.turn)
+			text := a.scheduled
+			if text == "" {
+				_, text, _, err = answerTo(ctx, h, a.turn)
+			}
 			data = bytes.NewBufferString(text)
 		}
 	}
@@ -346,16 +371,27 @@ func (a hisAnswer) give(ctx context.Context, h *Hub, path string, tapped bool) (
 // follow has the files come below their answer, now that it is there. The row outlasts a
 // restart, and there is one for each time the answer was asked for.
 func (b brought) follow(ctx context.Context, h *Hub) {
+	if err := b.queueFiles(ctx, h); err != nil {
+		feishuLog("回答里的文件没能记下来要发: %v", err)
+	}
+}
+
+func (b brought) queueFiles(ctx context.Context, h *Hub) error {
 	if len(b.files) == 0 {
-		return
+		return nil
 	}
 	row := b.of.route.address()
 	row.Files, row.Below = b.files, b.of.row
 	payload, _ := json.Marshal(row)
-	if _, err := h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", ThreadID: b.of.turn.ThreadID, PayloadJSON: string(payload),
-		IdempotencyKey: fmt.Sprint("feishu-files-", b.of.row, ":", b.of.route.Shown.Again)}); err != nil && !errors.Is(err, store.ErrOutboxTaken) {
-		feishuLog("回答里的文件没能记下来要发: %v", err)
+	thread := b.of.turn.ThreadID
+	if b.of.scheduled != "" { // a task's notice is not a Feishu conversation
+		thread = ""
 	}
+	if _, err := h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", ThreadID: thread, PayloadJSON: string(payload),
+		IdempotencyKey: fmt.Sprint("feishu-files-", b.of.row, ":", b.of.route.Shown.Again)}); err != nil && !errors.Is(err, store.ErrOutboxTaken) {
+		return err
+	}
+	return nil
 }
 
 // sendBelow sends the files of an answer. He hears why one did not come, and has it with

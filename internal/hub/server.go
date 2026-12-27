@@ -754,6 +754,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if owner {
 		ownerData.Named, ownerData.Sends = namedRepositories(ctx, h, node.ID, cwd, req.Prompt), said == "feishu"
 	}
+	if req.firing != nil && h.verifiedOwner(ctx, knows) {
+		if tr, err := h.store.GetTrigger(ctx, req.firing.Trigger); err == nil {
+			ownerData.Sends = entry == entryFeishu || (tr.Report == domain.ReportBack || tr.Report == entryFeishu) && noticesOn(h.GetFeishuConfig(ctx))
+		}
+	}
 	if owner && priorSess == nil && !req.moved && ownWords(ctx, h, req) && ag.Name == h.cfg.DefaultAgent && req.firing == nil && th.MissionID == "" {
 		ownerData.Lately = lately(ctx, h, th, min(latelyLimit, hookLimit-utf8.RuneCountInString(privateContext)))
 	}
