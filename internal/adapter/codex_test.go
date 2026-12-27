@@ -227,10 +227,13 @@ func TestCodexGetsNoDirectoryThroughALink(t *testing.T) {
 	if err = errors.Join(err, os.MkdirAll(real, 0o700), os.Symlink("disk", filepath.Dir(link))); err != nil {
 		t.Fatal(err)
 	}
-	req := protocol.AdapterStartRequest{PermissionMode: domain.PermAuto, ScopeRoots: []string{"/work", link}}
+	req := protocol.AdapterStartRequest{PermissionMode: domain.PermAuto, CWD: link, ScopeRoots: []string{"/work", link}}
 	buf := &turnBuffer{}
 	if err := NewCodexAdapter("", "").startTurn(&codexSession{stdin: buf, threadID: "thread"}, req); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), `"cwd":"`+real+`"`) { // the one it works in is one of them, whether it is on the list or not
+		t.Errorf("%s", buf.String())
 	}
 	req.Grant = &protocol.WorkspaceGrant{Work: "/work", Scratch: "/scratch"}
 	for _, got := range []string{buf.String(), strings.Join(codexGrantArgs(req), " ")} {

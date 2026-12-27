@@ -392,6 +392,9 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 			"writableRoots": realDirs(req.ScopeRoots),
 			"networkAccess": req.ChatNetwork,
 		}
+		if req.CWD != "" { // it may write there too, and knows the place only as it was told when the conversation began
+			params["cwd"] = realDirs([]string{req.CWD})[0]
+		}
 	}
 	if req.Outsider != nil {
 		CodexOutsiderParams(params)
