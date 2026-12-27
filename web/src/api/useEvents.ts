@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { ProgressSnapshot } from "./client";
 import { checkLogin, loginExpired, onLoggedIn } from "./webAccess";
 
 const EVENT_QUERY_KEYS: Record<string, string[]> = {
@@ -123,8 +122,9 @@ export function useHubEvents(): void {
       heard();
       if (name === "ready") {
         if (missed) void readAgain();
-        // 清单读完到接上之间有一小段，正在做的可能就在那时做完了，没有人来说。当它刚做完，再读一次。
-        else if (qc.getQueryData<ProgressSnapshot>(["progress"])?.doing.length) for (const k of ["progress", ...EVENT_QUERY_KEYS["session.completed"]!]) scheduleKey(k);
+        // 首次读取和订阅之间，另一入口可能已经把一件事从下发做到结束。
+        // 这时第一份进度里甚至没有它。与接上后同时来的事件合并补读一次。
+        else for (const key of ["progress", ...EVENT_QUERY_KEYS["session.completed"]!]) scheduleKey(key);
         missed = false;
       }
       // 刚接上就断的不算恢复，撑到第一次 ping 才把间隔调回最短，不然会一直每秒重读一遍。

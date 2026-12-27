@@ -173,7 +173,9 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
   const expired = loginExpired();
   // 路由取消与网络超时都要保留。连接半断时，后续更新还在等这次读取结束。
   const deadline = write ? undefined : AbortSignal.timeout(60_000);
-  const signal = deadline && init.signal ? AbortSignal.any([init.signal, deadline]) : init.signal ?? deadline;
+  const signal = deadline && init.signal
+    ? AbortSignal.any?.([init.signal, deadline]) ?? init.signal
+    : init.signal ?? deadline;
   const response = await fetch(path, {
     ...init,
     signal,

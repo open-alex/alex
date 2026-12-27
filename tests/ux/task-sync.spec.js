@@ -85,3 +85,30 @@ test("时间线只丢了一次回包，事件连接没断也会重读到已经�
     device.leave();
   }
 });
+
+test("首页首次读完到实时连接就绪之间，另一入口完成的任务也能同步", async ({ page, request, site }) => {
+  const device = await laptop(request, site);
+  const ready = Promise.withResolvers();
+  try {
+    await page.route("**/api/v1/events", async route => {
+      await ready.promise;
+      await route.continue();
+    });
+    const timeline = page.waitForResponse("**/api/v1/timeline?*");
+    const progress = page.waitForResponse("**/api/v1/progress");
+    await page.goto("/");
+    await Promise.all([timeline, progress]);
+    const send = await request.post("/api/v1/chat/send", { data: { prompt: "确认清单", harness: "fake" } });
+    expect(send.ok()).toBeTruthy();
+    const { thread_id } = await send.json();
+    (await device.turn()).ends("清单已核对，无缺项");
+    await expect.poll(async () => (await (await request.get("/api/v1/threads/" + thread_id)).json()).thread.Status).toBe("completed");
+    ready.resolve();
+    await expect(page.locator("[data-answer]")).toHaveCount(1);
+    await expect(page.locator("[data-answer]")).toContainText("清单已核对，无缺项");
+    await expect(page.locator("[data-doing]")).toHaveCount(0);
+  } finally {
+    ready.resolve();
+    device.leave();
+  }
+});

@@ -52,7 +52,7 @@ export default class RequiredFlows {
       "reconnect.spec.js": 37,
       "stream.spec.js": 11,
       "chat-smooth.spec.js": 4,
-      "task-sync.spec.js": 2,
+      "task-sync.spec.js": 3,
       "queue-status.spec.js": 2,
       "executors.spec.js": 27,
       "attachments.spec.js": 12,
