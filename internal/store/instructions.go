@@ -517,6 +517,9 @@ func (s *Store) ContinueDelivery(ctx context.Context, d Delivery, nextID string)
 	next := old
 	next.ID = nextID
 	next.CommandID = nextID
+	// The prior attempt keeps its device command. Only the new ID may
+	// supply a result for this continuation in the same native session.
+	next.QuotaCommand = ""
 	next.RequestID = ""
 	next.RequestHash = ""
 	next.EnqueuedAt = now

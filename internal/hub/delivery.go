@@ -419,7 +419,10 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 		tag = "mbx"
 	}
 	next := domain.NewID(tag)
-	p := protocol.DispatchCommandParams{By: by, Skills: begins.skills.list, SkillDigest: begins.skills.digest, CommandID: next, PriorCommandID: d.Item.ID, SessionID: sess.ID, ThreadID: th.ID,
+	// The device saved its checkpoint under the command it received, which
+	// can differ from the mailbox ID after an executor switch.
+	prior := cmp.Or(d.Item.QuotaCommand, d.Item.ID)
+	p := protocol.DispatchCommandParams{By: by, Skills: begins.skills.list, SkillDigest: begins.skills.digest, CommandID: next, PriorCommandID: prior, SessionID: sess.ID, ThreadID: th.ID,
 		Harness: sess.Harness, Model: sess.Model, Effort: sess.Effort, PermissionMode: sess.PermissionMode, CWD: sess.CWD,
 		ScopeRoots: sess.ScopeRoots, ResumeRef: sess.CLISessionRef, PrefixBlock: prefix.SystemText, ToolsHash: prefix.ToolsHash, PrefixHash: prefix.PrefixHash,
 		UserPrompt: "这台设备重启过，已重新接入原会话。先核对上次进度，只续做同一目标中尚未完成的部分。不得重复已发生的操作，结果不确定就停下说明。"}
