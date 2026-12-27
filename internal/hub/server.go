@@ -1500,7 +1500,7 @@ func routes(h *Hub) *http.ServeMux {
 				writeJSON(w, http.StatusOK, updated)
 			case http.MethodDelete:
 				force := strings.EqualFold(r.URL.Query().Get("force"), "true") || r.URL.Query().Get("force") == "1"
-				if !force && h.nodes.IsOnline(node.ID) {
+				if !force && h.nodes.hasConnection(node.ID) {
 					http.Error(w, "cannot remove an online node; pass ?force=true to disconnect and remove", http.StatusConflict)
 					return
 				}

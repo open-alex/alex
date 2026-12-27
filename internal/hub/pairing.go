@@ -469,7 +469,7 @@ func (h *Hub) handlePair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
-	if _, err := h.store.PairingPlace(r.Context(), req.Name, "", req.Replace, h.nodes.IsOnline); err != nil {
+	if _, err := h.store.PairingPlace(r.Context(), req.Name, "", req.Replace, h.nodes.hasConnection); err != nil {
 		writePairingError(w, err)
 		return
 	}
@@ -528,7 +528,7 @@ func (h *Hub) handleCreatePairToken(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "node_name required", http.StatusBadRequest)
 		return
 	}
-	replaces, err := h.store.PairingPlace(r.Context(), nodeName, strings.TrimSpace(req.NodeID), req.Replace, h.nodes.IsOnline)
+	replaces, err := h.store.PairingPlace(r.Context(), nodeName, strings.TrimSpace(req.NodeID), req.Replace, h.nodes.hasConnection)
 	if err != nil {
 		writePairingError(w, err)
 		return
@@ -648,7 +648,7 @@ func (h *Hub) handlePairExchange(w http.ResponseWriter, r *http.Request) {
 		nodeName,
 		store.HashToken(nodeTok),
 		h.now(),
-		h.nodes.IsOnline,
+		h.nodes.hasConnection,
 	)
 	if err != nil {
 		writePairingError(w, err)

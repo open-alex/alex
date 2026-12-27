@@ -2,7 +2,6 @@ package hub
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,6 +48,12 @@ type nodeConn struct {
 }
 
 func (nc *nodeConn) send(ctx context.Context, msg protocol.WireMessage) error {
+	nc.wmu.Lock()
+	defer nc.wmu.Unlock()
+	return nc.sendLocked(ctx, msg)
+}
+
+func (nc *nodeConn) sendLocked(ctx context.Context, msg protocol.WireMessage) error {
 	if msg.JSONRPC == "" {
 		msg.JSONRPC = "2.0"
 	}
@@ -57,8 +62,6 @@ func (nc *nodeConn) send(ctx context.Context, msg protocol.WireMessage) error {
 	if err != nil {
 		return err
 	}
-	nc.wmu.Lock()
-	defer nc.wmu.Unlock()
 	// A context cancelled during a write makes the library close the connection.
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
@@ -98,6 +101,7 @@ type NodeHub struct {
 
 	mu          sync.RWMutex
 	conns       map[domain.NodeID]*nodeConn
+	signing     map[domain.NodeID]*nodeConn // replacement protected, not yet usable
 	refused     map[domain.NodeID]int       // the protocol each device spoke when it was turned away
 	strangers   map[domain.NodeID]time.Time // when somebody last came without the credentials
 	pendingRPC  map[string]rpcWaiter
@@ -146,6 +150,7 @@ func NewNodeHub(st *store.Store, gw *MCPGateway, slots *SlotManager, onEvent Eve
 		patience:   10 * time.Second,
 		retry:      time.Second,
 		conns:      make(map[domain.NodeID]*nodeConn),
+		signing:    make(map[domain.NodeID]*nodeConn),
 		refused:    make(map[domain.NodeID]int),
 		strangers:  make(map[domain.NodeID]time.Time),
 		noticeFor:  10 * time.Minute,
@@ -233,14 +238,38 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (nh *NodeHub) attachConn(nodeID domain.NodeID, nc *nodeConn) {
-	nc.since = nh.clock()
+// Publish only the socket whose catalog was committed. Reserve its first
+// write for the registration reply so an immediate dispatch cannot overtake it.
+// A second registration on the same socket refreshes the existing connection.
+func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p protocol.NodeRegisterParams, reply protocol.WireMessage) bool {
+	nodeID := nc.nodeID
+	since := nh.clock()
+	nc.wmu.Lock()
+	defer nc.wmu.Unlock()
 	nh.mu.Lock()
-	defer nh.mu.Unlock()
-	if old := nh.conns[nodeID]; old != nil && old != nc {
-		_ = old.conn.CloseNow()
+	if nh.signing[nodeID] != nc && nh.conns[nodeID] != nc {
+		nh.mu.Unlock()
+		return false
 	}
+	delete(nh.signing, nodeID)
+	nc.managedVersion = p.ManagedVersion
+	nc.managedCodex = p.ManagedCodex
+	nc.workdirProbe = p.WorkdirProbe
+	nc.turnRights = p.TurnRights
+	nc.noteFullAccess(p.Harnesses)
+	nc.projectDirs = p.ProjectDirs
+	nc.outsiders = p.Outsiders
+	nc.boundedWork = p.BoundedWork
+	nc.oneTool = p.OneTool
+	nc.version = p.Version
+	nc.registered = true
+	nc.reportedActive = p.ActiveSessionIDs
+	delete(nh.refused, nodeID)
+	delete(nh.strangers, nodeID)
+	nc.since = since
 	nh.conns[nodeID] = nc
+	nh.mu.Unlock()
+	return nc.sendLocked(ctx, reply) == nil
 }
 
 // since tells for how long a device has been there without a break.
@@ -257,6 +286,9 @@ func (nh *NodeHub) since(nodeID domain.NodeID) (time.Time, bool) {
 func (nh *NodeHub) detachConn(nodeID domain.NodeID, nc *nodeConn) bool {
 	nh.mu.Lock()
 	defer nh.mu.Unlock()
+	if nh.signing[nodeID] == nc {
+		delete(nh.signing, nodeID)
+	}
 	if cur, ok := nh.conns[nodeID]; ok && cur == nc {
 		delete(nh.conns, nodeID)
 		for id, w := range nh.pendingRPC {
@@ -284,6 +316,14 @@ func (nh *NodeHub) IsOnline(nodeID domain.NodeID) bool {
 	return ok
 }
 
+// A device waiting for the catalog transaction cannot take work yet, but
+// removing or replacing it still has to account for the live connection.
+func (nh *NodeHub) hasConnection(nodeID domain.NodeID) bool {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	return nh.conns[nodeID] != nil || nh.signing[nodeID] != nil
+}
+
 // connected lists the devices that can be asked something now.
 func (nh *NodeHub) connected() []domain.NodeID {
 	nh.mu.RLock()
@@ -295,7 +335,10 @@ func (nh *NodeHub) connected() []domain.NodeID {
 func (nh *NodeHub) DisconnectNode(nodeID domain.NodeID) bool {
 	nh.mu.Lock()
 	nc, ok := nh.conns[nodeID]
-	if ok {
+	if !ok {
+		nc, ok = nh.signing[nodeID]
+		delete(nh.signing, nodeID)
+	} else {
 		delete(nh.conns, nodeID)
 		for id, w := range nh.pendingRPC {
 			if w.nodeID == nodeID {
@@ -345,7 +388,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		unlock := nh.transition(nodeID)
 		defer unlock()
 		// The device may have been removed or paired anew since this connection was let in.
-		if n, err := nh.store.GetNode(ctx, nodeID); errors.Is(err, sql.ErrNoRows) || err == nil && n.AuthTokenHash != nc.key {
+		if n, err := nh.store.GetNode(ctx, nodeID); err != nil || n.AuthTokenHash != nc.key {
 			_ = nc.conn.CloseNow()
 			return
 		}
@@ -370,25 +413,13 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			_ = old.conn.CloseNow()
 			nh.notifyNodeChange(ctx, nodeID, false)
 		}
-		nh.mu.Lock()
-		nc.managedVersion = p.ManagedVersion
-		nc.managedCodex = p.ManagedCodex
-		nc.workdirProbe = p.WorkdirProbe
-		nc.turnRights = p.TurnRights
-		nc.noteFullAccess(p.Harnesses)
-		nc.projectDirs = p.ProjectDirs
-		nc.outsiders = p.Outsiders
-		nc.boundedWork = p.BoundedWork
-		nc.oneTool = p.OneTool
-		nc.version = p.Version
-		nc.registered = true
-		nc.reportedActive = p.ActiveSessionIDs
-		delete(nh.refused, nodeID)
-		delete(nh.strangers, nodeID)
-		nh.mu.Unlock()
-		nh.attachConn(nodeID, nc)
+		if !nc.registered {
+			nh.mu.Lock()
+			nh.signing[nodeID] = nc
+			nh.mu.Unlock()
+		}
 		cur, err := nh.store.GetNode(ctx, nodeID)
-		if err == nil {
+		if err == nil && cur.AuthTokenHash == nc.key {
 			// The device numbers its records. One that has fewer of them than were
 			// confirmed lost the last ones or its files, and so does a restored Hub's
 			// own. Its next record is new although the number was used before. What it
@@ -422,8 +453,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 				_ = nh.store.SetNodeSince(ctx, nodeID, store.NodeSince{Program: p.StartedAt, Computer: p.BootedAt})
 			}
 		}
-		if errors.Is(err, sql.ErrNoRows) { // removed or paired anew while it was signing in
-			nh.detachConn(nodeID, nc)
+		if err != nil || cur.AuthTokenHash != nc.key { // lost or failed registration
 			_ = nc.conn.CloseNow()
 			return
 		}
@@ -434,7 +464,10 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			ProtocolVersion: version.ProtocolVersion,
 			LastHubAckedSeq: cur.LastHubEventSeq,
 		})
-		_ = nc.send(ctx, protocol.WireMessage{ID: msg.ID, Result: resBytes})
+		if !nh.finishRegistration(ctx, nc, p, protocol.WireMessage{ID: msg.ID, Result: resBytes}) {
+			_ = nc.conn.CloseNow()
+			return
+		}
 		nh.notifyNodeChange(ctx, nodeID, true)
 		if p.LastNodeEventSeq > cur.LastHubEventSeq {
 			nc.replayThrough = p.LastNodeEventSeq
