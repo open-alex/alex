@@ -34,7 +34,7 @@ export function Matter({ id, thread, onReview }: { id?: string; thread: string; 
       {asks ? (
         <div data-line="matter" className="companion-vrow">
           <section role="region" aria-label={t`这件事等你决定`} className="companion-panel-card is-attention hm-card">
-            <Rows rows={owner}>{(own) => <WorkRow key={own.row.key} own={own} now={now} data={data} ask={owner.ask} onReview={onReview} />}</Rows>
+            <Rows rows={owner}>{(own) => <WorkRow compactCriteria key={own.row.key} own={own} now={now} data={data} ask={owner.ask} onReview={onReview} />}</Rows>
             <Receipt of={owner} />
           </section>
         </div>

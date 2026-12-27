@@ -184,7 +184,7 @@ function ChoiceRow({ own, now, choice: c }: { own: RowProps<ProgressItem>; now: 
 }
 
 /** 没做完、等你确认、等得太久的。 */
-export function WorkRow({ own, now, data, ask, onGoOn, onReview }: { onReview?: () => void; own: RowProps<ProgressItem>; now: number; data: ProgressSnapshot; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void }) {
+export function WorkRow({ own, now, data, ask, onGoOn, onReview, compactCriteria }: { compactCriteria?: boolean; onReview?: () => void; own: RowProps<ProgressItem>; now: number; data: ProgressSnapshot; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void }) {
   const { item } = own.row;
   const wait = data.conditions?.find((w) => w.id === item.wait_id);
   const stuck = wait?.state === "waiting" && item.phase === "waiting" ? wait : undefined;
@@ -214,7 +214,7 @@ export function WorkRow({ own, now, data, ask, onGoOn, onReview }: { onReview?: 
       )}
       {item.notice && <span className="hm-sub"><OwnerNotice notice={item.notice} /></span>}
       <DeliveryChecklist checks={item.evidence} />
-      <CriteriaStatus item={item} onReview={onReview} canAnswer={data.can_answer} />
+      <CriteriaStatus item={item} compact={compactCriteria} onReview={onReview} canAnswer={data.can_answer} />
     </Row>
   );
 }

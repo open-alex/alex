@@ -52,11 +52,12 @@ export function Answer({ id, turn = id, at, text, steps, active, files, half, la
   const { groups, final } = turnParts(steps, text, false);
   const lead = !!(hasTrace && !active && !half && final.trim());
   const took = computeTurnDurationMs(did), news = noted(did, active);
+  const plain = !active && !half && !hasTrace && hasWords(whole);
   // Keep the compact preview and the expanded transcript mutually exclusive
   // throughout the closing transition. A truncated turn retains its last words.
   const showing = useStays(!!open, 320);
   const trace = (hasTrace || half) && (
-    <div className="hm-did" data-trace-disclosure={hasTrace ? "" : undefined}>
+    <div className="hm-did" data-complete-trace={lead || undefined} data-trace-disclosure={hasTrace ? "" : undefined}>
       <div className="hm-foot">
         {hasTrace && (
           <button type="button" data-f="proc" className="companion-msg-foot-btn hm-bits" aria-expanded={!!open} onClick={() => setOpen(open ? "" : "all")}>
@@ -66,6 +67,7 @@ export function Answer({ id, turn = id, at, text, steps, active, files, half, la
         {lead && !showing && groups.some(g => g.text) && (
           <span className="ax-log-preview">{groups.map(g => g.text && <span key={g.id} data-turn-progress>{g.text}</span>)}</span>
         )}
+        {lead && over}
         {half && <span data-unfinished className="hm-sub">{t`停在半截`}</span>}
       </div>
       {!open && did.filter(s => isBlockedStatus(s.status)).map((s, i) => <Blocked key={s.id ?? i} step={s} />)}
@@ -78,7 +80,7 @@ export function Answer({ id, turn = id, at, text, steps, active, files, half, la
     </div>
   );
   return (
-    <Reply at={at} over={over} activity={lead && trace} alone={!hasWords(whole)} copy={text || undefined} onQuote={onQuote}
+    <Reply at={at} over={!lead && !plain && over} tools={plain && over} activity={lead && trace} alone={!hasWords(whole)} copy={text || undefined} onQuote={onQuote}
       below={<><Files files={files} />{!lead && trace}</>}>
       <Words whole={lead ? { text: final, session_id: session } : whole} />
     </Reply>

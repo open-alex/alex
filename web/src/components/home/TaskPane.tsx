@@ -116,19 +116,25 @@ function Task({ selected: { id, thread }, data }: { selected: Exclude<TaskView, 
   );
 }
 
-export function CriteriaStatus({ item, onReview, canAnswer }: { item: ProgressItem; canAnswer: boolean; onReview?: () => void }) {
+export function CriteriaStatus({ item, onReview, canAnswer, compact }: { compact?: boolean; item: ProgressItem; canAnswer: boolean; onReview?: () => void }) {
   const [open, setOpen] = useState(false);
   if (item.phase !== "confirm" || !item.criteria?.length || !item.mission_id) return null;
   const id = item.mission_id, n = item.checked?.length ?? 0, total = item.criteria.length;
+  const status = t`已核对 ${n} / ${total}`;
+  const list = <ul>{item.criteria.map((text,i) => <li key={i}>{item.checked?.includes(i) && "✓ "}{text}</li>)}</ul>;
   return (
-    <div className="ax-criteria">
-      <b>{t`你写的完成标准`}</b>
-      <ul>{item.criteria.map((text,i) => <li key={i}>{item.checked?.includes(i) && "✓ "}{text}</li>)}</ul>
+    <div className="ax-criteria" data-compact-criteria={compact || undefined}>
+      {compact ? (
+        <details>
+          <summary>{status}<Icon name="chev" className="xs" /></summary>
+          {list}
+        </details>
+      ) : <><b>{t`你写的完成标准`}</b>{list}</>}
       <div className="ax-task-links">
         {canAnswer && <button type="button" className="hm-to ax-review-open" aria-expanded={onReview ? undefined : open} onClick={onReview ?? (() => setOpen(!open))}>
           {open ? t`收起验收` : t`逐项验收`}
         </button>}
-        <span>{t`已核对 ${n} / ${total}`}</span>
+        {!compact && <span>{status}</span>}
       </div>
       {canAnswer && !n && <span>{t`点「确认做完」会通过全部条件`}</span>}
       {canAnswer && open && <MissionReview missionID={id} threadID={item.thread_id} />}

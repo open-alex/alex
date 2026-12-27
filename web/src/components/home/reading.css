@@ -112,3 +112,34 @@
   .look [data-look=prose] .hm-did .hm-bits { min-height: 32px; }
   .look [data-look=prose] .companion-msg-body :is(pre,table) { overscroll-behavior-x:contain; }
 }
+
+/* The process, its duration and the executor share one quiet line. Keep
+   interruption and approval notices above the associated work. */
+.look [data-look=prose] [data-complete-trace] > .hm-foot {
+  align-self: stretch;
+  gap: 2px 9px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--hairline);
+}
+.look [data-look=prose] [data-complete-trace] > .hm-foot .hm-bits {
+  font-size: var(--text-nav);
+  padding: 3px 4px 3px 0;
+  border-radius: 6px;
+}
+.look [data-look=prose] [data-complete-trace] .hm-foot > .hm-over {
+  margin-left: auto;
+  flex: 0 1 auto;
+}
+.look [data-look=prose] [data-complete-trace] .hm-over .hm-trig,
+.look [data-look=prose] .companion-msg-side-meta .hm-over .hm-trig {
+  padding-inline: 0;
+}
+.look [data-look=prose] [data-complete-trace] .hm-proc:not([data-open=true]) { margin: 0; }
+.look [data-look=prose] .companion-msg-side-meta .hm-over { margin: 0 3px; }
+.look [data-look=prose] .companion-msg-side-meta .hm-over [data-turn-executor] { font-size: var(--text-micro); }
+.look [data-look=prose] .companion-msg-body .table-preview {
+  width: fit-content;
+  min-width: min(100%, 36rem);
+  max-width: 100%;
+}
+.look [data-look=prose] .companion-msg-body .table-preview table { min-width: 100%; }

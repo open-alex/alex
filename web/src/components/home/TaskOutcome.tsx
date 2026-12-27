@@ -6,16 +6,46 @@ import type { MissionDetail } from "@/api/client";
 import { MissionReply } from "@/components/MissionReply";
 import { Icon } from "@/components/look/Icon";
 
-// Quote a paragraph of the reply. Headings, code, tables and logs can
-// precede the actual answer. Never turn a quote into a verification claim.
+type Paragraph = Extract<ReturnType<typeof fromMarkdown>["children"][number], {type:"paragraph"}>;
+
+// Only visible words, never a link destination. Reject the whole paragraph
+// if stripping a command or path would change what the user reads.
+function inlineWords(nodes: Paragraph["children"]): string | null {
+  let text = "";
+  for (const node of nodes) {
+    switch (node.type) {
+      case "text":
+        text += node.value;
+        break;
+      case "break":
+        text += " ";
+        break;
+      case "inlineCode":
+        if (!/^[\p{L}\p{N}_.$():-]{1,44}$/u.test(node.value)) return null;
+        text += node.value;
+        break;
+      case "link":
+      case "strong":
+      case "emphasis": {
+        const label = inlineWords(node.children);
+        if (label === null) return null;
+        text += label;
+        break;
+      }
+      default:
+        return null;
+    }
+  }
+  return text;
+}
+
+// Keep the source answer available and leave verification to the receipts.
 function excerpt(text: string, limit = 100) {
-  const preview = text.slice(0, 2400);
-  for (const node of fromMarkdown(preview).children) {
-    if (node.type !== "paragraph" || !node.position) continue;
-    const raw = preview.slice(node.position.start.offset, node.position.end.offset).trim();
-    if (/^[[{`~<>|$]/.test(raw) || /(?:^|\s)\w+=\S|[\\/][^\s/]+[\\/]|\b(?:mis|thr|ses|cmd|msg)_\w+|[!-~]{48}/.test(raw)) continue;
-    if (raw.includes("|") || raw.includes("](") || raw.includes("`")) continue;
-    const prose = raw.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\s+/g, " ");
+  for (const node of fromMarkdown(text.slice(0, 2400)).children) {
+    if (node.type !== "paragraph") continue;
+    const prose = inlineWords(node.children)?.replace(/\s+/g, " ").trim();
+    if (!prose || /^[[{`~<>|$]/.test(prose) || /(?:^|\s)\w+=\S|[\\/][^\s/]+[\\/]|\b(?:mis|thr|ses|cmd|msg)_\w+|[!-~]{48}/.test(prose)) continue;
+    if (prose.includes("|") || prose.includes("](") || prose.includes("`")) continue;
     const chars = Array.from(prose);
     return chars.length > limit ? chars.slice(0, limit).join("") + "…" : prose;
   }

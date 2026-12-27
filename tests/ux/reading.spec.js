@@ -45,6 +45,17 @@ for (const width of [390, 1440]) {
       const toggle = trace.getByRole("button", { name:/^过程 2 步/ });
       await expect(toggle).toHaveAttribute("aria-expanded","false");
       expect.soft((await trace.boundingBox()).y).toBeLessThan((await body.boundingBox()).y);
+      const reading = await body.evaluate(el => {
+        const turn = el.closest("article");
+        const measure = part => turn.querySelector(part).getBoundingClientRect();
+        const engine = measure("[data-turn-executor]"), action = measure("[data-f=proc]");
+        const table = measure("table"), open = measure(".table-preview-open");
+        return { labelY: engine.top + engine.height / 2, actionY: action.top + action.height / 2,
+          tableEnd: table.right, openEnd: open.right, columnEnd: el.getBoundingClientRect().right };
+      });
+      await test.info().attach("reading.json", {contentType:"application/json", body:JSON.stringify(reading)});
+      expect.soft(Math.abs(reading.labelY - reading.actionY), "执行器和过程共用一行").toBeLessThan(5);
+      expect.soft(reading.openEnd, "全表入口不能脱离表格").toBeLessThanOrEqual(Math.min(reading.tableEnd,reading.columnEnd)+3);
       await capture(page,"conclusion");
       await toggle.click();
       await expect(trace.locator("[data-trace-thinking]")).toHaveText(["需要在变更清单里核对迁移负责人。"]);

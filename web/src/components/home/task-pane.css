@@ -70,3 +70,29 @@
   .look :is(.ax-task-switch,.ax-criteria .ax-review-open,.ax-tasks-top button,.ax-task-links a) { min-height:42px; display:flex; align-items:center; }
   .ax-tasks { font-size:14px; }
 }
+
+/* The full checklist is editable beside the thread. Leave a summary
+   in the transcript with a local disclosure for quick reference. */
+.ax-criteria[data-compact-criteria] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 12px;
+}
+.ax-criteria[data-compact-criteria] summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 0;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.ax-criteria[data-compact-criteria] summary::-webkit-details-marker { display: none; }
+.ax-criteria[data-compact-criteria] details[open] summary .i { transform: rotate(90deg); }
+.ax-criteria[data-compact-criteria] details[open],
+.ax-criteria[data-compact-criteria] > span,
+.ax-criteria[data-compact-criteria] > [data-mission-review] { flex-basis: 100%; }
+.ax-criteria[data-compact-criteria] summary:hover { color: var(--ink); }
+@media (pointer: coarse) {
+  .ax-criteria[data-compact-criteria] summary { padding-block: 11px; }
+}

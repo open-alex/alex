@@ -85,6 +85,13 @@ test.describe("阅读实际回复", () => {
       device.report(turn,"session.completed",{mission_item_id:turn.command_id});
       const {tid,read} = await seeded;
       await page.goto("/c/"+tid);
+      const inline = page.getByRole("region", { name: "这件事等你决定" });
+      await expect(inline.getByText("核对版本", { exact:true })).toBeHidden();
+      const criteria = inline.locator("summary");
+      await expect(criteria).toContainText("已核对 0 / 2");
+      await criteria.click();
+      await expect(inline.getByText("核对版本", { exact:true })).toBeVisible();
+      await criteria.click();
       await button(page.locator("main"),"逐项验收").click();
       const panel = page.locator("[data-work-panel]");
       const outcome = panel.locator("[data-task-outcome]");
@@ -96,6 +103,11 @@ test.describe("阅读实际回复", () => {
       await expect(outcome).toContainText("还需核对「列出变更」");
       await expect(outcome).not.toContainText("已完成");
       await settledPanel(page.locator("[data-task-outcome]"), { parentDialog: true });
+      if (width===1440) {
+        await expect(criteria).toContainText("已核对 1 / 2");
+        await expect(inline.locator("li:visible")).toHaveCount(0);
+        expect((await inline.boundingBox()).height).toBeLessThan(190);
+      }
       await capture(page,"readable");
       await button(outcome,"展开回复").click();
       await expect(outcome).toContainText("git log -1");
@@ -109,7 +121,7 @@ test.describe("阅读实际回复", () => {
     try {
       const pending = seedReview(request);
       const turn = await device.turn();
-      const text = ["[job turn=42 cwd=/tmp/studio]","", "```text", "不要拿这行作结论", "", "这里仍在代码块里。", "```", "", "## 发布检查", "", "**本轮只核对了版本。**", "", "还需要值班人确认范围。"].join("\n");
+      const text = ["[job turn=42 cwd=/tmp/studio]","", "```text", "不要拿这行作结论", "", "这里仍在代码块里。", "```", "", "## 发布检查", "", "**本轮只核对了版本。** `release.json` 与 [构建报告](https://example.org/checks/preview) 一致。", "", "还需要值班人确认范围。"].join("\n");
       device.report(turn,"session.started",{});
       device.report(turn,"assistant.message",{text,mission_item_id:turn.command_id});
       device.report(turn,"session.completed",{mission_item_id:turn.command_id});
@@ -118,6 +130,8 @@ test.describe("阅读实际回复", () => {
       await button(page.locator("main"),"逐项验收").click();
       const outcome = page.locator("[data-task-outcome]");
       await expect(outcome).toContainText("本轮只核对了版本。");
+      await expect(outcome).toContainText("release.json 与 构建报告 一致。");
+      await expect(outcome).not.toContainText(/example\.org|checks\/preview|\*\*|`/);
       await expect(outcome).not.toContainText(/cwd=|turn=|不要拿|代码块|发布检查/);
       await button(outcome,"展开回复").click();
       await expect(outcome).toContainText("不要拿这行作结论");
