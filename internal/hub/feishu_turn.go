@@ -243,7 +243,7 @@ func closeUntold(ctx context.Context, h *Hub, session domain.SessionID) {
 	}
 	for _, row := range waitingReplies(ctx, h, turn.ID, key) {
 		text, state := howItEnded(ctx, h, turn)
-		_, _ = h.store.PatchOutbox(ctx, row.ID, OutboxPayload{Text: text, Shown: feishuShown{State: state}})
+		_, _ = h.store.FillOutboxReply(ctx, row.ID, OutboxPayload{Text: text, Shown: feishuShown{State: state}})
 	}
 }
 
@@ -307,7 +307,7 @@ func takeUpReply(ctx context.Context, h *Hub, row domain.OutboxEntry, p OutboxPa
 		}
 		text, state = howItEnded(ctx, h, turn)
 	}
-	_, err := h.store.PatchOutbox(ctx, row.ID, OutboxPayload{Text: text, Shown: feishuShown{State: state}})
+	_, err := h.store.FillOutboxReply(ctx, row.ID, OutboxPayload{Text: text, Shown: feishuShown{State: state}})
 	return err
 }
 

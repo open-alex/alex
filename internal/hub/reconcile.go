@@ -104,6 +104,10 @@ func openTurns(ctx context.Context, h *Hub) (map[domain.SessionID]store.Delivery
 // giveUp settles a turn whose ending Alex will not get, with its delivery if it
 // has one.
 func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, reason string) bool {
+	// A restarting card must not infer the result between the session
+	// leaving LiveTurns and the specific reason reaching the reply row.
+	windingUp(h, sess.ThreadID, 1)
+	defer windingUp(h, sess.ThreadID, -1)
 	if d.Source == "mission" {
 		_ = h.store.MarkMissionUnknown(ctx, d.Item.MissionID, d.Item.ID)
 	}

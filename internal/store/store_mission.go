@@ -1041,11 +1041,25 @@ func (s *Store) UpdateOutboxPayload(ctx context.Context, id domain.OutboxID, pay
 // PatchOutbox changes only the parts of payload_json that patch names, so what
 // others wrote into a pending row meanwhile stays.
 func (s *Store) PatchOutbox(ctx context.Context, id domain.OutboxID, patch any) (bool, error) {
+	return s.patchOutbox(ctx, id, patch, false)
+}
+
+// FillOutboxReply only supplies a missing answer. While a startup worker was
+// reconstructing it, the device may have left the actual result in this row.
+func (s *Store) FillOutboxReply(ctx context.Context, id domain.OutboxID, patch any) (bool, error) {
+	return s.patchOutbox(ctx, id, patch, true)
+}
+
+func (s *Store) patchOutbox(ctx context.Context, id domain.OutboxID, patch any, onlyEmpty bool) (bool, error) {
 	raw, err := json.Marshal(patch)
 	if err != nil {
 		return false, err
 	}
-	res, err := s.writer.ExecContext(ctx, `UPDATE outbox SET payload_json=json_patch(payload_json,?), updated_at=? WHERE id=? AND status='pending'`, string(raw), nowRFC3339(), string(id))
+	q := `UPDATE outbox SET payload_json=json_patch(payload_json,?), updated_at=? WHERE id=? AND status='pending'`
+	if onlyEmpty {
+		q += ` AND coalesce(json_extract(payload_json,'$.text'),'')=''`
+	}
+	res, err := s.writer.ExecContext(ctx, q, string(raw), nowRFC3339(), string(id))
 	if err != nil {
 		return false, err
 	}
