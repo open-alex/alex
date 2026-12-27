@@ -976,14 +976,15 @@ func backInLine(ctx context.Context, h *Hub, id string, why error, req *SendRequ
 
 // begunWith lists the sentences a turn was begun with. There are none if it is
 // Alex's own step or cannot be put together again. req is what asked for it, if
-// the caller still has that.
+// the caller still has that. Record Past on insertion: reconciliation can
+// already see a held sentence before waitAgain moves it out of the transcript.
 func begunWith(ctx context.Context, h *Hub, it store.MissionMailboxItem, req *SendRequest) ([]store.Followup, error) {
 	words, err := h.store.FollowupsOf(ctx, it.ID)
 	if err != nil || len(words) > 0 && (it.Firing == nil || unpack(words[0]).firing != nil) {
 		return words, err
 	}
 	if req == nil || it.Firing != nil { // what the owner has said into the run of a task did not begin it
-		f, err := asFollowup(ctx, h, it)
+		f, err := asFollowup(ctx, h, it, it.ID)
 		return append([]store.Followup{f}, words...), err
 	}
 	sess, err := h.store.GetSession(ctx, it.SessionID)
@@ -995,7 +996,7 @@ func begunWith(ctx context.Context, h *Hub, it store.MissionMailboxItem, req *Se
 	}
 	again := *req
 	again.ThreadID = it.ThreadID // it may have begun the conversation
-	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld, At: it.EnqueuedAt, Message: it.InputID, Request: pack(asBefore(ctx, h, again, sess))}
+	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld, At: it.EnqueuedAt, Message: it.InputID, Past: it.ID, Request: pack(asBefore(ctx, h, again, sess))}
 	return []store.Followup{f}, h.store.AddFollowup(ctx, f)
 }
 
@@ -1130,10 +1131,11 @@ func goneBefore(ctx context.Context, h *Hub, f store.Followup) {
 }
 
 // asFollowup stores the sentence a turn was begun with as one that waits.
-func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store.Followup, error) {
+func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem, past string) (store.Followup, error) {
 	if it.Firing != nil {
 		f, err := keptRun(ctx, h, it)
 		if err == nil {
+			f.Past = past
 			err = h.store.AddFollowup(ctx, f)
 		}
 		return f, err
@@ -1167,7 +1169,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	if err = answersInFeishu(ctx, h, &req, m); err != nil {
 		return store.Followup{}, err
 	}
-	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: m.ExternalMsgID, Text: turn.text, Status: store.FollowupHeld, At: turn.asked, Message: m.ID, Request: pack(req)}
+	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: m.ExternalMsgID, Text: turn.text, Status: store.FollowupHeld, At: turn.asked, Message: m.ID, Past: past, Request: pack(req)}
 	_, _ = h.store.PatchOutbox(ctx, replyRow(ctx, h, req), OutboxPayload{Shown: feishuShown{Turn: m.ID}}) // not the copy, which is gone for good
 	return f, h.store.AddFollowup(ctx, f)
 }

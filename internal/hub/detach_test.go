@@ -502,6 +502,41 @@ func TestTheFirstSentenceThatMeetsTheTakeoverStaysInItsConversation(t *testing.T
 	}
 }
 
+// Reconciliation can see a new conversation between the two writes in
+// setAside. Its first sentence belongs to the turn that never left.
+func TestAReconcileDuringTakeoverKeepsTheFirstSentence(t *testing.T) {
+	const text = "整理目录"
+	for name, req := range map[string]*SendRequest{
+		"on its way":   {Prompt: text, Harness: domain.HarnessCC},
+		"in the queue": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, h := t.Context(), newTestHub(t)
+			oneAtATime(t, h)
+			mac := newStopDevice(t, h, "mac")
+			chat(t, h, "先跑这个", nil)
+			mac.dispatched(1)
+			res := chat(t, h, text, map[string]string{"harness": "cc"})
+			sess, err := h.store.GetSession(ctx, res.SessionID)
+			if err != nil || !res.Queued {
+				t.Fatalf("not queued: %+v %v", res, err)
+			}
+			turns, err := h.store.TakeOver(ctx, sess)
+			if err != nil || len(turns) != 1 || turns[0].State != "queued" {
+				t.Fatalf("could not take over the queued turn: %+v %v", turns, err)
+			}
+			it := turns[0].Item
+			words, err := begunWith(ctx, h, it, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			goOn(ctx, h, res.ThreadID, "") // sendWaiting reached this thread
+			waitAgain(ctx, h, it, words)
+			wantWaiting(t, h, res.ThreadID, "held", "交还给 Alex", text)
+		})
+	}
+}
+
 // What waits for the terminal goes out as it was asked for.
 func TestASentenceSetAsideKeepsItsPictureAndItsSettings(t *testing.T) {
 	for name, queued := range map[string]bool{"on its way": false, "in the queue": true} {

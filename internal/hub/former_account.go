@@ -37,7 +37,7 @@ func stillHis(ctx context.Context, h *Hub, turn string) error {
 		return err
 	}
 	if i := slices.IndexFunc(live, func(d store.Delivery) bool { return d.Item.ID == turn }); i >= 0 && len(words) == 0 {
-		if f, err := asFollowup(ctx, h, live[i].Item); err == nil {
+		if f, err := asFollowup(ctx, h, live[i].Item, ""); err == nil {
 			f.Status, f.Turn = store.FollowupSent, turn
 			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
 		}
