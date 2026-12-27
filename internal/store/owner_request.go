@@ -300,3 +300,11 @@ func (s *Store) StoppedInItsTurn(ctx context.Context, mid domain.MissionID, tid 
 		string(mid), string(tid), but).Scan(&yes)
 	return yes, err
 }
+
+// BegunByLastWait tells whether a turn is the one that began when what a mission waited for
+// last had come, or came after it.
+func (s *Store) BegunByLastWait(ctx context.Context, mid domain.MissionID, turn string) (yes bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT COALESCE((SELECT rowid FROM instructions WHERE id=?2)>=(SELECT MIN(rowid) FROM instructions
+ WHERE json_extract(item,'$.wait_id')=(SELECT id FROM triggers WHERE mission_id=?1 AND kind='condition' ORDER BY rowid DESC LIMIT 1)),0)`, string(mid), turn).Scan(&yes)
+	return yes, err
+}

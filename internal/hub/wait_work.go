@@ -543,7 +543,7 @@ func answeredInTurn(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 	ends := domain.MissionCompleted
 	if c.Dropped {
 		ends, c.Detail = domain.MissionArchived, say.T("你说不做了。")
-		if there && left.Turn != "" { // and is not asked about what it left there
+		if its, _ := h.store.BegunByLastWait(ctx, mid, left.First); there && its { // and is not asked about what it left there, only about what was there before
 			_ = h.store.SetSystemState(ctx, seenKey+left.Turn, h.now().UTC().Format(time.RFC3339Nano))
 		}
 	}

@@ -386,6 +386,43 @@ func TestHeDropsWhatBrokeOffInItsCopy(t *testing.T) {
 	})
 }
 
+// What an earlier piece has left in the copy is not what he drops, and he still has to see it,
+// also when the one that he drops has changed something beside it.
+func TestHeDropsTheNextPieceNotWhatIsInTheCopy(t *testing.T) {
+	for name, begun := range map[string]bool{"还没轮到": false, "改了一半": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := calcRig(t)
+			r.judges()
+			top, req := r.say("加一个 top 命令，先放在副本里我看看", map[string]any{"write_intent": true})
+			r.put(req.CWD, "top.go", "package app\n\nfunc top() {}\n")
+			r.ends(top)
+			r.untilItWaits(top, "top.go")
+			lib, _ := r.say("看看 lib 怎么写", map[string]any{"write_intent": true})
+			const then = "等 lib 那条做完，再加 sum 命令"
+			in := map[string]any{"thread_id": string(top.ThreadID)}
+			more, _ := r.say(then, in)
+			asks(t, r.h, protocol.DispatchCommandParams{SessionID: more.SessionID}, map[string]any{"action": "wait", "until": "conversation", "thread_id": lib.ThreadID, "then": then})
+			r.ends(more)
+			if begun {
+				r.ends(lib)
+				next := r.itsTurn(top)
+				r.put(next.CWD, "sum.go", "package app\n\n// half\n")
+				r.hand.events <- protocol.AdapterEvent{SessionID: next.SessionID, Kind: "error", Text: "exit 1"}
+				waitForCondition(t, 30*time.Second, func() bool { return r.h.AtRest(t.Context(), top.ThreadID) }, "the turn to end")
+				r.untilItWaits(top, "sum.go")
+			}
+			more, _ = r.say("sum 不做了", in)
+			asks(t, r.h, protocol.DispatchCommandParams{SessionID: more.SessionID}, map[string]any{"action": "drop"})
+			r.ends(more)
+			waitForCondition(t, 30*time.Second, func() bool {
+				return missionStatus(t, r.h, mustThread(t, r.h, top.ThreadID).MissionID) == domain.MissionArchived
+			}, "it to be over")
+			r.untilItWaits(top, "top.go")
+		})
+	}
+}
+
 // 「在副本里改」 and 「先留在副本里」 are about what he sends then. Once he has seen that and
 // had it put back, the next piece that waits in line in the same conversation is done in his
 // directory, and lets the one behind it begin.

@@ -16,8 +16,9 @@ import (
 // owner's directory yet. Only he can say what becomes of them. The device is asked once
 // a turn is over, so that whoever lists what waits for him need not ask.
 type leftCopy struct {
-	Session domain.SessionID `json:"session_id"` // has the copy
-	Turn    string           `json:"turn"`       // the last one that changed something there, to put it away by
+	Session domain.SessionID `json:"session_id"`      // has the copy
+	Turn    string           `json:"turn"`            // the last one that changed something there, to put it away by
+	First   string           `json:"first,omitempty"` // the first one, of what he has not put away
 	At      time.Time        `json:"at"`
 	Files   []string         `json:"files"`
 }
@@ -78,7 +79,10 @@ func noteCopies(ctx context.Context, h *Hub, tid domain.ThreadID, turn string, w
 		if len(names) == 0 {
 			continue
 		}
-		now := leftCopy{Session: sess.ID, Turn: turn, At: h.now().UTC(), Files: names}
+		now := leftCopy{Session: sess.ID, Turn: turn, First: turn, At: h.now().UTC(), Files: names}
+		if had.Turn != "" && (!wrote || !hasSeen(ctx, h, had.Turn)) {
+			now.First = had.First
+		}
 		if had.Turn != "" && !wrote {
 			now.Turn, now.At = had.Turn, had.At
 		}
