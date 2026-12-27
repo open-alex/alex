@@ -322,8 +322,13 @@ func atTheDoor(h *Hub, w http.ResponseWriter, r *http.Request) bool {
 func (d door) lets(ctx context.Context, h *Hub, r *http.Request, it thing) bool {
 	switch d.who {
 	case theOwnersPage:
+		// The local browser and a tool run under the same OS account.
+		// Use the same device provenance check as for delegated work.
+		if onHisPage(h, r) {
+			return byHisHand(h, r)
+		}
 		by := whoSends(h, r)
-		return onHisPage(h, r) || by.Name != theOwner && may(ctx, h, by, it) == changes
+		return by.Name != theOwner && may(ctx, h, by, it) == changes
 	case onlyTheOwner:
 		return h.ownerWorkspace(r)
 	case theOwnersHand:

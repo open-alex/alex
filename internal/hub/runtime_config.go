@@ -115,7 +115,7 @@ func configHandlers(h *Hub, mux *http.ServeMux) {
 			}
 			tier, _ := chosenTier(req.DefaultPermission)
 			// A program can send this in its own turn, and would give itself more room.
-			if req.DefaultPermission != "" && tier != h.GetRuntimeConfig(r.Context()).DefaultPermission && !onHisPage(h, r) {
+			if req.DefaultPermission != "" && tier != h.GetRuntimeConfig(r.Context()).DefaultPermission && !byHisHand(h, r) {
 				http.Error(w, errPermissionIsHis.Error(), http.StatusForbidden)
 				return
 			}

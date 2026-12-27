@@ -137,3 +137,23 @@ func TestWhoseChildTheCallerIs(t *testing.T) {
 		}
 	}
 }
+
+// A local tool cannot stand in for the owner when the owner is asked to
+// approve a command or make a choice. The fixture has no real requests.
+func TestOwnerDecisionsCheckTheCallingProcess(t *testing.T) {
+	h, _ := ownerSite(t)
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/v1/approvals/apr_local/resolve", "/api/v1/choices/local/pick", "/api/v1/choices/local/dismiss"} {
+		cmd := exec.Command(self)
+		cmd.Args = []string{"alex", "node", "up"}
+		cmd.Env = append(os.Environ(), "ALEX_TEST_CALLS="+srv.URL, "ALEX_TEST_ORIGIN="+srv.URL, "ALEX_TEST_PROGRAM="+self, "ALEX_TEST_PATH="+path, "ALEX_TEST_BODY={}")
+		if out, err := cmd.CombinedOutput(); err != nil || !strings.HasPrefix(string(out), "403 ") {
+			t.Errorf("%s must be refused at the owner boundary: %s (%v)", path, out, err)
+		}
+	}
+}
