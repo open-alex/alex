@@ -80,6 +80,13 @@ func TestSilentDeviceIsAway(t *testing.T) {
 
 func lastSeen(t *testing.T, h *Hub, id domain.NodeID, at time.Time) {
 	t.Helper()
+	// The socket leaves the live set before ServeWS records the disconnect.
+	// Move the clock only after its write to last_seen_at, or that write can
+	// overwrite the simulated outage just as the reconciliation starts.
+	waitForCondition(t, 3*time.Second, func() bool {
+		n, err := h.store.GetNode(t.Context(), id)
+		return err == nil && n.Status == domain.NodeOffline && !h.nodes.IsOnline(id)
+	}, "device disconnect persisted")
 	if _, err := h.store.Writer().ExecContext(t.Context(), "UPDATE nodes SET last_seen_at=? WHERE id=?", at.UTC().Format(time.RFC3339Nano), id); err != nil {
 		t.Fatal(err)
 	}
