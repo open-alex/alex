@@ -29,6 +29,9 @@ func noteChange(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	if err := noteHalfIn(ctx, h, sess, command, outcome, len(did.Files) > 0); err != nil {
 		return err
 	}
+	if err := noteHalfInLine(ctx, h, th.MissionID, sess, command, outcome); err != nil {
+		return err
+	}
 	return insist(func() error { return noteOnce(ctx, h, th, sess, command, outcome, raw) })
 }
 
@@ -973,6 +976,9 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (s
 	verify := c.Job != nil && c.Job.Finish == "verify"
 	switch {
 	case commit:
+		if len(u.Half) > 0 || unseen(u) { // he has been told, and takes it as it is
+			c.Half = nil
+		}
 		u.Agree()
 		last, err := h.store.LastSaid(ctx, u.Threads)
 		if err != nil {

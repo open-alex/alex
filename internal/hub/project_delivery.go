@@ -376,6 +376,9 @@ func (h *Hub) settlePassed(ctx context.Context, c *store.MissionControl, m domai
 	case now.AuthorID != alexAuthor: // the goal is theirs, and so is the word that it is done
 		c.Detail = say.T("%s。", result)
 		return say.T("%s。目标「%s」是否做完由你确认，在这里说做完了，或者到%s确认。", result, plainLabel(m.Title, 48), missionLink(m.ID)), nil
+	case c.LeftHalf(): // this was something else that he asked for since
+		c.Asked, c.Job, c.Evidence, c.Detail = false, nil, nil, leftInLine(ctx, h, *c)
+		return then(say.T("这一处改动%s。", result), c.Detail), nil
 	}
 	c.Phase, c.Asked = "done", false
 	c.Detail = say.T("这一处改动%s。", result)

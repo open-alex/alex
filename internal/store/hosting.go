@@ -175,6 +175,7 @@ type MissionControl struct {
 	Asked       bool                 `json:"asked,omitempty"`
 	WaitID      domain.TriggerID     `json:"wait_id,omitempty"`
 	PutOff      bool                 `json:"put_off,omitempty"`  // only there because the owner had something put off in a conversation
+	Half        []domain.MessageID   `json:"half,omitempty"`     // that, if it broke off when its time came, and what else that turn was to do
 	Reminder    bool                 `json:"reminder,omitempty"` // that something being to tell him so once the time is up
 	Attempt     int                  `json:"attempt,omitempty"`
 	Rechecks    int                  `json:"rechecks,omitempty"`
@@ -190,6 +191,9 @@ type MissionControl struct {
 
 	Permission domain.PermissionMode `json:"permission,omitempty"` // of the turn in which the owner set the goal
 }
+
+// LeftHalf tells whether what was put off has begun and is not done.
+func (c MissionControl) LeftHalf() bool { return c.PutOff && len(c.Half) > 0 }
 
 // Reached is how far a goal had got by its checks before what goes on now. Only
 // another change undoes it, not what is said or looked at in between.

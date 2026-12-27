@@ -103,6 +103,62 @@ func forgetHalfIn(ctx context.Context, h *Hub, tid domain.ThreadID) {
 	}
 }
 
+// noteHalfInLine does it with what had waited its turn, whether it has changed anything or
+// not. Until it is done, what comes after it does not begin.
+func noteHalfInLine(ctx context.Context, h *Hub, mid domain.MissionID, sess domain.Session, command, outcome string) error {
+	if mid == "" {
+		return nil
+	}
+	return insist(func() error {
+		c, err := h.store.Control(ctx, mid)
+		if err != nil || !c.PutOff {
+			return err
+		}
+		its := slices.ContainsFunc(toDo(ctx, h, sess, command), func(id domain.MessageID) bool {
+			_, put := putOff(ctx, h, id)
+			return put
+		})
+		u := store.Uncommitted{Half: c.Half}
+		if noteHalf(ctx, h, &u, sess, command, outcome, its); slices.Equal(u.Half, c.Half) {
+			return nil
+		}
+		c.Half = u.Half
+		_, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
+		return err
+	})
+}
+
+// settleInLine takes that off the record once he has had it done. It reports whether that is
+// known.
+func settleInLine(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (store.MissionControl, bool) {
+	if !c.LeftHalf() {
+		return c, true
+	}
+	if ctx.Value(nodeReadLoopKey{}) != nil { // whoever is asked may answer on that very loop. The next look is right behind it
+		return c, false
+	}
+	got, key, ok := hadTheRest(ctx, h, mid, []domain.ThreadID{c.Thread}, c.Half)
+	if got != restDone { // the answer stays there until he says something more
+		return c, ok
+	}
+	c.Half = nil
+	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
+	if err != nil {
+		return c, false
+	}
+	h.placing.Delete(key)
+	return c, true
+}
+
+// leftInLine says so.
+func leftInLine(ctx context.Context, h *Hub, c store.MissionControl) string {
+	words := slices.DeleteFunc(whatHeAsked(ctx, h, c.Half), ordersOn)
+	if len(words) == 0 {
+		return say.T("前面有一轮没做完。想接着做，在原对话里说一声。")
+	}
+	return say.T("前面「%s」没做完。想接着做，在原对话里说一声。", plainLabel(words[0], 48))
+}
+
 // toDo lists what a turn was to do of what he has asked for: what it began with, what he
 // added since, and all that had waited with it for the quota.
 func toDo(ctx context.Context, h *Hub, sess domain.Session, command string) (ids []domain.MessageID) {
@@ -136,8 +192,11 @@ func whatHeAsked(ctx context.Context, h *Hub, ids []domain.MessageID) (words []s
 // answer.
 func nothingHalf(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (store.MissionControl, bool) {
 	u := *c.Uncommitted
-	if c.Job.Step != "check" || len(u.Half) == 0 || u.Only {
+	if c.Job.Step != "check" || u.Only {
 		return c, true
+	}
+	if len(u.Half) == 0 {
+		return settleInLine(ctx, h, mid, c)
 	}
 	m, _, err := h.store.GetMission(ctx, mid)
 	if err != nil {
@@ -150,10 +209,13 @@ func nothingHalf(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 	defer h.placing.Delete(key)
 	op := store.ControlChange{Now: h.now(), Also: u.Threads}
 	if got == restDone {
+		c.Half = slices.DeleteFunc(slices.Clone(c.Half), func(id domain.MessageID) bool { return slices.Contains(u.Half, id) })
 		u.Half, u.Heard, c.Uncommitted = nil, "", &u
 		op.State = c
-		c, err = h.store.ChangeControl(ctx, mid, op)
-		return c, err == nil
+		if c, err = h.store.ChangeControl(ctx, mid, op); err != nil {
+			return c, false
+		}
+		return settleInLine(ctx, h, mid, c)
 	}
 	heard := got == restNotDone && u.Heard != ""
 	if u.Hold, u.Why = store.HoldHalf, u.Heard; !heard {

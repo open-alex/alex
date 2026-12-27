@@ -255,3 +255,164 @@ func TestAnAnswerInACopyIsOverAtOnce(t *testing.T) {
 	waitForCondition(t, copyLooked/2, func() bool { return missionStatus(t, r.h, mid) == domain.MissionCompleted }, "it to be over")
 	r.comesTo(top, "刚完成", "已回复")
 }
+
+// looksOver has him say on the page of a goal that he has looked at what its device has lost.
+func (s *site) looksOver(mid domain.MissionID) {
+	s.t.Helper()
+	items, err := s.h.store.ListMissionMailbox(s.t.Context(), mid)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for _, it := range items {
+		if it.Status == "needs_review" {
+			if code, body := s.onPage(mid, "review/"+it.ID, map[string]any{}); code != http.StatusOK {
+				s.t.Fatal(code, body)
+			}
+		}
+	}
+	s.settle()
+}
+
+// The turn of the second breaks off before it has changed anything, and he only asks how far
+// it is. The answer is not what he had put off, so that is not done, and the third still waits.
+func TestAskingAboutWhatBrokeOffInLineDoesNotFinishIt(t *testing.T) {
+	for how, breaks := range map[string]func(s *site, turn *aTurn){
+		"额度用完": breaksOff["额度用完"],
+		"出错":   breaksOff["出错"],
+		"设备断开": func(s *site, turn *aTurn) { s.loses(turn) },
+	} {
+		for _, then := range []string{"继续", "给登录页加验证码", "验证码接着做完"} {
+			t.Run(how+"，"+then, func(t *testing.T) {
+				t.Parallel()
+				s, second, third, mid, turn := threeInLine(t)
+				breaks(s, turn)
+				s.looksOver(mid)
+				waits := func(when string) {
+					t.Helper()
+					s.settle()
+					if turn := s.running(); turn != nil {
+						t.Fatalf("%s，开始了：%s", when, turn.cmd.UserPrompt)
+					}
+					s.isOver(mid, false)
+					s.wants(mid, "等你", "review", "「给登录页加验证码」没做完")
+					s.wants(s.about(third), "等你", "waiting", "《按钮改完，给登录页加验证码》没做完")
+				}
+				for _, asks := range []string{"验证码做得怎么样了", "日志在哪"} {
+					s.ends(s.turn(second, asks), "done")
+					waits(asks)
+				}
+				s.ends(s.turn(second, "验证码接着弄"), "failed") // and that comes to nothing
+				s.ends(s.turn(second, "日志在哪"), "done")
+				waits("又断了")
+				s.later(12 * time.Hour)
+				waits("过了半天")
+				s.ends(s.turn(second, then), "done")
+				s.isOver(mid, true)
+				s.wants(mid, "刚完成", "done", "已回复")
+				if next := s.running(); next == nil || next.cmd.ThreadID != third {
+					t.Fatalf("the third has not begun: %+v", next)
+				}
+			})
+		}
+	}
+}
+
+// Something else that he has done there is committed, and that does not finish it either. If
+// it is the thing itself in other words, everything goes on at once.
+func TestWhatIsCommittedAfterItBrokeOffInLine(t *testing.T) {
+	const committed = "这一处改动检查通过，已提交到 mac 的 main，没有推送（title.go）。"
+	for name, tc := range map[string]struct {
+		says, told string
+		over       bool
+	}{
+		"别的":       {says: "标题也改短一点", told: committed + "前面「给登录页加验证码」没做完。想接着做，在原对话里说一声。"},
+		"换个说法让它做完": {says: "验证码接着做完", told: committed, over: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, second, third, mid, turn := threeInLine(t)
+			s.ends(turn, "failed")
+			turn = s.turn(second, tc.says)
+			s.edit("title.go", "改了")
+			s.ends(turn, "done")
+			if told := toldIn(t, s.h, second); len(told) == 0 || told[len(told)-1] != tc.told || !slices.Contains(s.took, "title.go") {
+				t.Fatalf("提交了 %v，说的是 %q", s.took, told)
+			}
+			s.isOver(mid, tc.over)
+			if !tc.over {
+				if turn = s.running(); turn != nil {
+					t.Fatalf("开始了：%s", turn.cmd.UserPrompt)
+				}
+				s.wants(mid, "等你", "review", "前面「给登录页加验证码」没做完")
+				turn = s.turn(second, "继续")
+				s.edit("login.go", "验证码")
+				s.ends(turn, "done")
+				s.isOver(mid, true)
+			}
+			if next := s.running(); next == nil || next.cmd.ThreadID != third {
+				t.Fatalf("the third has not begun: %+v", next)
+			}
+		})
+	}
+}
+
+// A turn ends on the very line that a model on that device answers on. Nobody waits for that
+// there, or all else that the device has to say would wait as well.
+func TestAskingAboutTheHalfInLineDoesNotHoldUpItsDevice(t *testing.T) {
+	s, second, third, mid, turn := threeInLine(t)
+	s.ends(turn, "failed")
+	turn = s.turn(second, "验证码接着做完")
+	began := time.Now()
+	if s.stops(turn, "done"); time.Since(began) >= smallWait {
+		t.Fatalf("the device had to wait for %s", time.Since(began))
+	}
+	s.settle()
+	s.isOver(mid, true)
+	if next := s.running(); next == nil || next.cmd.ThreadID != third {
+		t.Fatalf("the third has not begun: %+v", next)
+	}
+}
+
+// He takes what there is of it as it is, and so it is done.
+func TestHeTakesTheHalfInLineAsItIs(t *testing.T) {
+	for how, breaks := range map[string]func(s *site, turn *aTurn){"出错": breaksOff["出错"], "设备断开": func(s *site, turn *aTurn) { s.loses(turn) }} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			s, second, third, mid, turn := threeInLine(t)
+			s.edit("title.go", "半截")
+			breaks(s, turn)
+			s.looksOver(mid)
+			s.ends(s.turn(second, "日志在哪"), "done")
+			if turn = s.running(); turn != nil || len(s.took) != 1 {
+				t.Fatalf("提交了 %v，在做 %+v", s.took, turn)
+			}
+			s.says(second, "检查并提交", nil)
+			s.isOver(mid, true)
+			if next := s.running(); next == nil || next.cmd.ThreadID != third {
+				t.Fatalf("the third has not begun: %+v", next)
+			}
+		})
+	}
+}
+
+// With a goal of his the word that it is done is his, but what is to begin after it does not
+// wait for that. It does wait until what he had put off is done.
+func TestWhatBrokeOffInLineUnderAGoalOfHis(t *testing.T) {
+	s := newSite(t)
+	tid, mid, turn := s.lined("给登录页加验证码", map[string]any{"goal": "登录改版上线"}, nil)
+	s.ends(turn, "failed")
+	for _, tc := range []struct {
+		says, edit string
+		ready      bool
+	}{{says: "日志在哪"}, {says: "标题也改短一点", edit: "短"}, {says: "日志有多大"}, {says: "验证码接着做完", ready: true}} {
+		turn = s.turn(tid, tc.says)
+		if tc.edit != "" {
+			s.edit("title.go", tc.edit)
+		}
+		s.ends(turn, "done")
+		if got := s.h.checkWork(t.Context(), waitRequest{Kind: "mission", Mission: mid, Early: true}); got.ready != tc.ready {
+			t.Fatalf("「%s」以后，后面的能不能开始：%+v %+v", tc.says, got, s.control(mid))
+		}
+		s.isOver(mid, false)
+	}
+}

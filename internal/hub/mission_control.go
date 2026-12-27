@@ -754,7 +754,14 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	if reminder && status != "failed" && delivery != "failed" {
 		return reminderIsOver(ctx, h, mid, c, say.T("已提醒"))
 	}
-	if again {
+	left := c.LeftHalf()
+	if left && status == "done" && reply != "" && !c.Uncommitted.Open() { // an answer alone does not finish it
+		var known bool
+		if c, known = settleInLine(ctx, h, mid, c); !known {
+			return false
+		}
+	}
+	if again && left == c.LeftHalf() {
 		over := false
 		if status == "done" && reply != "" {
 			over, _ = answeredInTurn(ctx, h, mid, c)
@@ -792,6 +799,8 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 		c.Detail = say.T("这一轮没做完，原因在原对话里。看过以后可以说下一步。")
 	case reply == "":
 		c.Detail = say.T("本轮已结束，缺少回复回执，请核对原对话。")
+	case c.LeftHalf():
+		c.Detail = leftInLine(ctx, h, c)
 	case author == "condition":
 		c.Detail = say.T("条件已满足，原会话已继续并回复。尚无独立交付回执，请核对结果。")
 	default:
