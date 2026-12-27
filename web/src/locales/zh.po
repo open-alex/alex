@@ -1330,6 +1330,10 @@ msgstr "上次用不了"
 msgid "上移"
 msgstr "上移"
 
+#: src/components/Continuation.tsx
+msgid "上轮还有内容要核对，正在等执行位置。"
+msgstr "上轮还有内容要核对，正在等执行位置。"
+
 #. placeholder {0}: m.Ledger.next_action
 #: src/pages/MissionsPage.tsx
 msgid "下一步　{0}"
@@ -1802,6 +1806,10 @@ msgstr "今日花费"
 #: src/pages/KnowledgePage.tsx
 msgid "仍是私密，只有你查得到"
 msgstr "仍是私密，只有你查得到"
+
+#: src/components/Continuation.tsx
+msgid "仍有内容待核对"
+msgstr "仍有内容待核对"
 
 #. placeholder {0}: thread.title
 #: src/components/topics/TopicMenu.tsx
@@ -2584,6 +2592,10 @@ msgstr "停止监听"
 msgid "停止监听或解绑以后，所有 profile 的机器人也一起断开。"
 msgstr "停止监听或解绑以后，所有 profile 的机器人也一起断开。"
 
+#: src/components/Continuation.tsx
+msgid "停止自动推进"
+msgstr "停止自动推进"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "停止识别"
 msgstr "停止识别"
@@ -3294,6 +3306,10 @@ msgstr "别名"
 msgid "别名 · {0}"
 msgstr "别名 · {0}"
 
+#: src/components/Continuation.tsx
+msgid "到原对话答复"
+msgstr "到原对话答复"
+
 #: src/pages/ProgressPage.tsx
 msgid "到指定时间"
 msgstr "到指定时间"
@@ -3526,6 +3542,10 @@ msgstr "历史对话与执行记录会保留。"
 msgid "历史版本"
 msgstr "历史版本"
 
+#: src/components/Continuation.tsx
+msgid "历史记录"
+msgstr "历史记录"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，无需保留终端命令。"
 msgstr "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，无需保留终端命令。"
@@ -3737,6 +3757,11 @@ msgstr "只关现在列着的"
 #: src/pages/ProjectsPage.tsx
 msgid "只列出未归类的事项，关联时不会自动执行。"
 msgstr "只列出未归类的事项，关联时不会自动执行。"
+
+#. placeholder {0}: new Date(until).toLocaleString(locale)
+#: src/components/Continuation.tsx
+msgid "只在 {0} 前安排下一轮。停止后，已写入的文件会保留。"
+msgstr "只在 {0} 前安排下一轮。停止后，已写入的文件会保留。"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "只在 Alex 所在的这台机器上判断，原话不出去。"
@@ -4141,6 +4166,16 @@ msgstr "命令仅可使用一次 · 若新设备尚未刷新 PATH，可用 <0>~/
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "命令仅可使用一次，兑换后自动失效"
 msgstr "命令仅可使用一次，兑换后自动失效"
+
+#. placeholder {0}: r.commands_ok
+#: src/components/Continuation.tsx
+msgid "命令成功 {0} 次"
+msgstr "命令成功 {0} 次"
+
+#. placeholder {0}: r.commands_failed
+#: src/components/Continuation.tsx
+msgid "命令未成功 {0} 次"
+msgstr "命令未成功 {0} 次"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "命令行"
@@ -5124,6 +5159,10 @@ msgstr "已停止引用，24 小时内可撤销"
 msgid "已停止监听。"
 msgstr "已停止监听。"
 
+#: src/components/Continuation.tsx
+msgid "已停止续轮"
+msgstr "已停止续轮"
+
 #: src/pages/RepositoryImport.tsx
 msgid "已停止自动导入，已有项目保留。"
 msgstr "已停止自动导入，已有项目保留。"
@@ -5586,6 +5625,10 @@ msgstr "已经有这台设备。要替换就勾上，不替换就换个名字"
 msgid "已结束的等待 · {0}"
 msgstr "已结束的等待 · {0}"
 
+#: src/components/Continuation.tsx
+msgid "已给出结果"
+msgstr "已给出结果"
+
 #: src/components/chat/chatUtils.ts
 msgid "已编辑"
 msgstr "已编辑"
@@ -5969,6 +6012,10 @@ msgstr "彻底清理"
 msgid "彻底清理回收区记录？"
 msgstr "彻底清理回收区记录？"
 
+#: src/components/Continuation.tsx
+msgid "待你验收"
+msgstr "待你验收"
+
 #: src/pages/NodeDetailPage.tsx
 msgid "待命"
 msgstr "待命"
@@ -6000,6 +6047,10 @@ msgstr "待执行"
 #: src/pages/CapabilityList.tsx
 msgid "待授权"
 msgstr "待授权"
+
+#: src/components/Continuation.tsx
+msgid "待本人核对的验收条件"
+msgstr "待本人核对的验收条件"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "待本人确认"
@@ -6094,6 +6145,7 @@ msgid "思考强度"
 msgstr "思考强度"
 
 #: src/components/chat/Answer.tsx
+#: src/components/home/AnswerRow.tsx
 #: src/components/home/Steps.tsx
 msgid "思考摘要"
 msgstr "思考摘要"
@@ -6263,6 +6315,10 @@ msgstr "打开代码改动标签"
 #: src/components/chat/TalkTop.tsx
 msgid "打开代码改动标签页"
 msgstr "打开代码改动标签页"
+
+#: src/components/Continuation.tsx
+msgid "打开原对话"
+msgstr "打开原对话"
 
 #: src/components/models/ExecSheet.tsx
 msgid "打开完整搜索目录"
@@ -7222,6 +7278,11 @@ msgstr "改写原记忆"
 msgid "改到别的对话"
 msgstr "改到别的对话"
 
+#. placeholder {0}: r.files_changed
+#: src/components/Continuation.tsx
+msgid "改动 {0} 个文件"
+msgstr "改动 {0} 个文件"
+
 #: src/pages/ProgressPage.tsx
 msgid "改动名称（可选）"
 msgstr "改动名称（可选）"
@@ -7656,6 +7717,10 @@ msgstr "暂无记录"
 msgid "暂时无法核对身份，请稍后重试。"
 msgstr "暂时无法核对身份，请稍后重试。"
 
+#: src/components/Continuation.tsx
+msgid "暂时无法继续"
+msgstr "暂时无法继续"
+
 #: src/pages/ProgressPage.tsx
 msgid "暂时没有进行中或需要处理的任务。"
 msgstr "暂时没有进行中或需要处理的任务。"
@@ -7958,6 +8023,10 @@ msgstr "未绑定"
 msgid "未绑定目录"
 msgstr "未绑定目录"
 
+#: src/components/Continuation.tsx
+msgid "未能确认进展"
+msgstr "未能确认进展"
+
 #: src/pages/KnowledgePage.tsx
 msgid "未记录来源"
 msgstr "未记录来源"
@@ -8050,6 +8119,18 @@ msgstr "本次结果"
 #: src/components/chat/threadActivity.ts
 msgid "本轮已结束"
 msgstr "本轮已结束"
+
+#: src/components/Continuation.tsx
+msgid "本轮未成功"
+msgstr "本轮未成功"
+
+#: src/components/Continuation.tsx
+msgid "本轮没有核验记录"
+msgstr "本轮没有核验记录"
+
+#: src/components/Continuation.tsx
+msgid "本轮结束后会核对结果，再决定是否继续。"
+msgstr "本轮结束后会核对结果，再决定是否继续。"
 
 #: src/pages/Groups.tsx
 msgid "机器人停用着"
@@ -8214,6 +8295,10 @@ msgstr "查看授权工具"
 #: src/components/telemetry/UsageByWork.tsx
 msgid "查看更多"
 msgstr "查看更多"
+
+#: src/components/Continuation.tsx
+msgid "查看本轮答复"
+msgstr "查看本轮答复"
 
 #: src/pages/KnowledgePage.tsx
 msgid "查看来源与变更历史"
@@ -8587,6 +8672,7 @@ msgstr "正在换…"
 msgid "正在接着做没完成的"
 msgstr "正在接着做没完成的"
 
+#: src/components/Continuation.tsx
 #: src/pages/MissionsPage.tsx
 msgid "正在推进"
 msgstr "正在推进"
@@ -9031,6 +9117,10 @@ msgstr "没有改动文件。"
 msgid "没有放回去：{0}"
 msgstr "没有放回去：{0}"
 
+#: src/components/Continuation.tsx
+msgid "没有新增执行证据"
+msgstr "没有新增执行证据"
+
 #: src/components/OwnerAsk.tsx
 msgid "没有新的话，只是进度更新过。"
 msgstr "没有新的话，只是进度更新过。"
@@ -9423,6 +9513,14 @@ msgstr "独立事项"
 #: src/pages/AutomationsPage.tsx
 msgid "独立把关"
 msgstr "独立把关"
+
+#: src/components/Continuation.tsx
+msgid "独立检查未通过"
+msgstr "独立检查未通过"
+
+#: src/components/Continuation.tsx
+msgid "独立检查通过"
+msgstr "独立检查通过"
 
 #. placeholder {0}: delivery.passed
 #. placeholder {1}: delivery.steps
@@ -9988,6 +10086,19 @@ msgstr "第 {0} 版"
 msgid "第 {0} 版 · {1} · {2}"
 msgstr "第 {0} 版 · {1} · {2}"
 
+#. placeholder {0}: r.round
+#: src/components/Continuation.tsx
+msgid "第 {0} 轮"
+msgstr "第 {0} 轮"
+
+#: src/components/Continuation.tsx
+msgid "第 {round} 轮"
+msgstr "第 {round} 轮"
+
+#: src/components/Continuation.tsx
+msgid "第 {round} 轮，最多 {limit} 轮"
+msgstr "第 {round} 轮，最多 {limit} 轮"
+
 #: src/components/home/SaidRow.tsx
 msgid "第一件"
 msgstr "第一件"
@@ -10124,6 +10235,10 @@ msgstr "等待 {0} 连接"
 msgid "等待下一次检查"
 msgstr "等待下一次检查"
 
+#: src/components/Continuation.tsx
+msgid "等待下一轮"
+msgstr "等待下一轮"
+
 #: src/components/WaitContext.tsx
 msgid "等待中"
 msgstr "等待中"
@@ -10161,6 +10276,10 @@ msgstr "等待首次检查"
 #: src/shell/CommandPalette.tsx
 msgid "等我"
 msgstr "等我"
+
+#: src/components/Continuation.tsx
+msgid "等本轮执行结果"
+msgstr "等本轮执行结果"
 
 #: src/components/home/TaskPane.tsx
 #: src/components/shell/pages.ts
@@ -10623,6 +10742,10 @@ msgstr "自动扫描范围 · {0}"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "自动探测到的执行器："
 msgstr "自动探测到的执行器："
+
+#: src/components/Continuation.tsx
+msgid "自动推进"
+msgstr "自动推进"
 
 #: src/pages/ProjectCheck.tsx
 msgid "自动检查"
@@ -11518,6 +11641,10 @@ msgstr "还有 {left} 行没显示"
 msgid "还有 {left} 项待核对"
 msgstr "还有 {left} 项待核对"
 
+#: src/components/Continuation.tsx
+msgid "还有内容要核对，继续下一轮"
+msgstr "还有内容要核对，继续下一轮"
+
 #: src/components/OwnerAsk.tsx
 msgid "还有话就到对话里说。"
 msgstr "还有话就到对话里说。"
@@ -11823,6 +11950,11 @@ msgstr "这是助理的关联建议。请核对依据、主仓和工作目录，
 #: src/pages/FeishuAccess.tsx
 msgid "这是我"
 msgstr "这是我"
+
+#. placeholder {0}: record.revision
+#: src/components/Continuation.tsx
+msgid "这是第 {0} 版目标的记录，不代表当前进展。"
+msgstr "这是第 {0} 版目标的记录，不代表当前进展。"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。"
@@ -12374,6 +12506,10 @@ msgstr "需修改"
 #: src/pages/ChannelsPage.tsx
 msgid "需排查"
 msgstr "需排查"
+
+#: src/components/Continuation.tsx
+msgid "需要你答复"
+msgstr "需要你答复"
 
 #: src/components/chat/threadActivity.ts
 msgid "需要审批"

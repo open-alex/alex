@@ -1014,7 +1014,34 @@ export interface ProgressSnapshot {
   can_answer: boolean;
 }
 
+export interface RoundReceipt {
+  round: number;
+  commands_ok: number;
+  commands_failed: number;
+  files_changed: number;
+  check?: string;
+  progress: boolean;
+  failed_turn?: boolean;
+  decision: string;
+  reply_id?: string;
+  summary?: string;
+}
+
 export interface MissionDetail {
+  continuation?: {
+    id: string;
+    thread_id: string;
+    mission_id: string;
+    revision: number;
+    round: number;
+    limit: number;
+    until: string;
+    state: string;
+    reason?: string;
+    historical?: boolean;
+    can_stop?: boolean;
+    evidence: RoundReceipt[];
+  };
   /** The latest completed mission reply, if the owner can return criteria to its conversation. */
   review?: { result_id: string; thread_id: string; retry?: { request_id: string; failed: number[]; instruction: string } };
   delivery?: {
@@ -1036,7 +1063,7 @@ export interface MissionDetail {
   revisions: MissionRevision[] | null;
   tasks: TaskInfo[] | null;
   threads: ThreadInfo[];
-  mailbox: { id: string; request_id?: string; failed?: number[]; result_id?: string; author_id?: string; others?: boolean; advance?: object; session_id?:string; reply_message_id?:string; result?:string; node_id?:string; instruction: string; thread_id?: string; status: string; error?: string; enqueued_at: string }[] | null;
+  mailbox: { id: string; bounded_round?: number; request_id?: string; failed?: number[]; result_id?: string; author_id?: string; others?: boolean; advance?: object; session_id?:string; reply_message_id?:string; result?:string; node_id?:string; instruction: string; thread_id?: string; status: string; error?: string; enqueued_at: string }[] | null;
   workspace: { project_id: string; checked: number[] };
   latest_result: string;
 }
@@ -1623,6 +1650,8 @@ export const api = {
   /** It does not go on by itself any more when its quota is back. */
   noNeed: (threadId: string, turn: string) =>
     reqJSON<{ text: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/wait/${encodeURIComponent(turn)}`, { method: "DELETE", headers: webHeaders, ...soon() }),
+  stopContinuation: (threadId: string, id: string) =>
+    reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/interrupt?continuation=${encodeURIComponent(id)}`, { method: "POST", headers: webHeaders }),
   interruptThread: (threadId: string) =>
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/interrupt`, {
       method: "POST",

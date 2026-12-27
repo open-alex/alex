@@ -204,10 +204,10 @@ func startBatchTrial(ctx context.Context, h *Hub, m domain.Mission, it coverageI
 	r.save(ctx, h)
 }
 
-func (r *continuation) finish(ctx context.Context, h *Hub, state, why string) {
+func (r *continuation) finish(ctx context.Context, h *Hub, state, why string) bool {
 	r.State, r.Reason = state, why
 	if !r.save(ctx, h) {
-		return
+		return false
 	}
 	if r.Step != "" {
 		_ = h.store.CancelStep(ctx, r.Mission, r.Step, why)
@@ -218,6 +218,7 @@ func (r *continuation) finish(ctx context.Context, h *Hub, state, why string) {
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": r.Thread})
 		}
 	}
+	return true
 }
 
 func stopContinuation(ctx context.Context, h *Hub, tid domain.ThreadID) bool {

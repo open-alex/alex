@@ -636,6 +636,10 @@ type refusal string
 func (r refusal) Error() string { return say.T(string(r)) }
 
 func interruptThread(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.ThreadID) {
+	if r.URL.Query().Has("continuation") {
+		interruptContinuation(h, w, r, tid, r.URL.Query().Get("continuation"))
+		return
+	}
 	var body struct {
 		Reason string `json:"reason"`
 	}

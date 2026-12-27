@@ -179,6 +179,10 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 					latest = store.RedactAndBoundPreview(latest, 1200)
 				}
 			}
+			mailbox, prompts := displayRounds(mailbox, h.ownerWorkspace(r))
+			if len(mailbox) > 0 && mailbox[len(mailbox)-1].BoundedRound > 0 {
+				latest = mailbox[len(mailbox)-1].Result
+			}
 			if !h.ownerWorkspace(r) {
 				redactAdvance(mailbox, tasks)
 			}
@@ -199,7 +203,7 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				"consecutive_failures": failures,
 			}
 			if h.ownerWorkspace(r) {
-				if trial := trialOf(r.Context(), h, mid); trial != nil {
+				if trial := continuationForOwner(r.Context(), h, m, prompts); trial != nil {
 					out["continuation"] = trial
 				}
 			}

@@ -30,6 +30,7 @@ import { Link, useParams, useSearch } from "wouter";
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { latestFirst, useMissionPages } from "@/lib/useMissionPages";
 import { Spinner } from "@/components/affect/spinner-clean";
+import { Continuation } from "@/components/Continuation";
 import { api, type MissionDetail } from "@/api/client";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { useDraftById } from "@/lib/useDraftById";
@@ -217,8 +218,10 @@ export function MissionsPage() {
     queryFn: () => api.missionDetail(id!),
     enabled: !!id,
     refetchInterval: (q) =>
+      // A continuation publishes mission.updated at each transition. Do not
+      // keep downloading the entire execution history between rounds.
       q.state.data?.mailbox?.some((it) =>
-        ["in_flight", "pending", "needs_review"].includes(it.status),
+        !it.bounded_round && ["in_flight", "pending", "needs_review"].includes(it.status),
       )
         ? 2000
         : false,
@@ -659,6 +662,7 @@ function Work({
           )}
         </div>
       )}
+      {data.continuation && <Continuation key={data.continuation.id} data={data} />}
       <DeliveryStatus data={data} />
       {!closed && (
         <MissionWait
