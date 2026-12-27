@@ -362,6 +362,12 @@ func afterLimit(ctx context.Context, h *Hub, w limitWait) (SendRequest, error) {
 	if err != nil {
 		return SendRequest{}, err
 	}
+	if th, err := h.store.GetThread(ctx, it.ThreadID); err == nil && th.MissionID != "" { // he may have said on its page what he wants instead
+		if _, revs, err := h.store.GetMission(ctx, th.MissionID); err == nil && len(revs) > 1 && revs[len(revs)-1].CreatedAt.After(said.CreatedAt) {
+			goal, _ := firstLetters(revs[len(revs)-1].Goal, 2000)
+			words += "\n\n他后来把目标改成了「" + goal + "」。"
+		}
+	}
 	notice := say.T("额度恢复了，接着做。")
 	if w.Copy != "" && sess.WorktreePath == "" { // he has put it back meanwhile
 		notice = say.T("额度恢复了，在你的目录里接着做。")

@@ -416,3 +416,19 @@ func TestWhatBrokeOffInLineUnderAGoalOfHis(t *testing.T) {
 		s.isOver(mid, false)
 	}
 }
+
+// He has said on the page meanwhile what he wants instead. The old words alone would have it
+// do what he does not want any more.
+func TestAGoalThatHeChangesWhileItWaitsForTheQuota(t *testing.T) {
+	s := newSite(t)
+	tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+	s.edit("login.go", "半截")
+	s.hitsLimit(turn, 10*time.Hour)
+	if turn = s.quotaBack(tid, 10*time.Hour+time.Minute); strings.Contains(turn.cmd.UserPrompt, "目标") {
+		t.Fatalf("他什么都没改，说的是 %s", turn.cmd.UserPrompt)
+	}
+	s.hitsLimit(turn, 10*time.Hour)
+	s.revises(mid, "登录页和注册页一起上线")
+	turn = s.quotaBack(tid, 10*time.Hour+time.Minute)
+	toldAll(t, turn.cmd.UserPrompt, "登录页你盯到上线", "后来把目标改成了「登录页和注册页一起上线」")
+}
