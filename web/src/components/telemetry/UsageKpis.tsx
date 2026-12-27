@@ -68,7 +68,7 @@ export function UsageKpis({ totals, rangeLabel }: Props) {
         <div className="flex flex-wrap gap-x-6 gap-y-1 font-medium tabular-nums">
           <span>{t`做完 ${totals.succeeded_runs}`}</span>
           <span>{t`失败 ${totals.failed_runs}`}</span>
-          <span>{t`你停下的 ${totals.interrupted_runs}`}</span>
+          <span>{t`中断 ${totals.interrupted_runs}`}</span>
           <span>{t`额度暂停 ${totals.quota_runs}`}</span>
           <span>{t`结果不明 ${totals.unknown_runs}`}</span>
         </div>
@@ -77,7 +77,7 @@ export function UsageKpis({ totals, rangeLabel }: Props) {
           <span>{t`后续记录　${sampleText(totals.subsequent)}`}</span>
           <span>{t`发生缓存读取的记录　${totals.runs ? reusePct + "%" : "—"}`}</span>
         </div>
-        <p className="mt-1 text-[var(--ink-3)]">{t`命中率按缓存读取量除以总输入量计算。首条按会话首次上报区分，单轮可能上报多次。`}</p>
+        <p className="mt-1 text-[var(--ink-3)]">{t`每个会话只统计最后一次状态。命中率按缓存读取量除以总输入量计算。首条按会话首次上报区分，单轮可能上报多次。`}</p>
       </div>
     </div>
   );

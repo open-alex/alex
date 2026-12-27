@@ -182,6 +182,9 @@ func (s *Store) UsageByOrigin(ctx context.Context, rangeStr string, now time.Tim
 	var prefixHits int64
 	byWork := make(map[string]*UsageWork)
 	seen := make(map[usageTurn]bool)
+	// A goal registered during a turn adopts the entire instruction. Earlier
+	// reports may still name the previous, closed goal. Only use that snapshot
+	// when this exact command in this session has no recorded mission.
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT e.node_id,e.harness,e.model,e.input_tokens,e.cached_input_tokens,e.cache_write_tokens,e.output_tokens,e.cost_usd,e.prefix_reused,e.created_at,e.restarted,
      e.session_id<>'' AND e.n=(SELECT prev.rowid FROM usage_events prev
@@ -189,7 +192,7 @@ func (s *Store) UsageByOrigin(ctx context.Context, rangeStr string, now time.Tim
      e.session_id,e.command_id,e.id,coalesce(t.id,''),coalesce(t.title,''),coalesce(m.id,''),coalesce(m.title,'')
      FROM `+turnUsage+` e LEFT JOIN threads t ON t.id=e.thread_id
      LEFT JOIN instructions i ON i.id=e.command_id AND i.session_id=e.session_id
-     LEFT JOIN missions m ON m.id=coalesce(nullif(e.mission_id,''),i.mission_id)
+     LEFT JOIN missions m ON m.id=coalesce(nullif(i.mission_id,''),e.mission_id)
      WHERE e.created_at>=?1 AND (?2='' OR CASE WHEN e.session_id IN ('classifier','thread-title') THEN 'alex' ELSE `+usageOrigin+` END=?2)
      ORDER BY e.created_at,e.n`,
 		sinceStr, source,

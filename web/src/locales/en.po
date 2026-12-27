@@ -1543,6 +1543,11 @@ msgstr "Medium"
 msgid "中 (medium)"
 msgstr "Medium (medium)"
 
+#. placeholder {0}: totals.interrupted_runs
+#: src/components/telemetry/UsageKpis.tsx
+msgid "中断 {0}"
+msgstr "Interrupted {0}"
+
 #: src/pages/ProjectsPage.tsx
 msgid "临时对话和独立事项无需选择项目。"
 msgstr "Temporary chats and standalone missions do not need a project."
@@ -2020,11 +2025,6 @@ msgstr "The last one you talked in today"
 #: src/components/home/SaidRow.tsx
 msgid "你停下了"
 msgstr "You stopped it"
-
-#. placeholder {0}: totals.interrupted_runs
-#: src/components/telemetry/UsageKpis.tsx
-msgid "你停下的 {0}"
-msgstr "Stopped by you {0}"
 
 #: src/components/home/TaskPane.tsx
 msgid "你写的完成标准"
@@ -4137,10 +4137,6 @@ msgstr "Weekend"
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "周末另设"
 msgstr "Use separate weekend hours"
-
-#: src/components/telemetry/UsageKpis.tsx
-msgid "命中率按缓存读取量除以总输入量计算。首条按会话首次上报区分，单轮可能上报多次。"
-msgstr "Hit rate is cache reads divided by total input. “First” means the first report in a session; one turn can report more than once."
 
 #: src/components/home/Steps.tsx
 msgid "命令"
@@ -8716,6 +8712,10 @@ msgstr "Checked every 60 seconds. If the condition is still unmet after an hour,
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "每一档权限和推理强度，各执行器实际用什么、会怎么做。做不到的标着降级。"
 msgstr "What each executor really uses and does for every permission and reasoning level. What it cannot do is marked as degraded."
+
+#: src/components/telemetry/UsageKpis.tsx
+msgid "每个会话只统计最后一次状态。命中率按缓存读取量除以总输入量计算。首条按会话首次上报区分，单轮可能上报多次。"
+msgstr "Only the latest status of each session counts. Hit rate is cache reads divided by total input. “First” means the first report in a session. A turn can report more than once."
 
 #: src/components/Meet.tsx
 msgid "每台设备上你用过的各个编程工具里的对话都会看，由 Alex 当时选中的模型来读。只看你亲手说过的话，密码、密钥和联系方式先遮住。不改任何文件，也不联网。每台写一份小结，合成草稿给你过目。"

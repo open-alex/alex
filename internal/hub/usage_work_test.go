@@ -2,11 +2,13 @@ package hub
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -116,4 +118,103 @@ func TestUsageByWorkAndOrigin(t *testing.T) {
 	if u := get("", func(r *http.Request) { r.Header.Del("X-Alex-Web") }); len(u.Work) > 0 {
 		t.Fatal("private titles outside the owner's page")
 	}
+}
+
+// The first report of an instruction may arrive before a model registers the
+// new goal. One instruction must not count as a turn for two different goals.
+func TestUsageFollowsOneInstructionAcrossGoals(t *testing.T) {
+	h, mac := ownerDesk(t)
+	ctx := t.Context()
+	say := func(tid domain.ThreadID, kind, words string, n int) protocol.DispatchCommandParams {
+		t.Helper()
+		speak(t, h, "/api/v1/chat/send", map[string]string{"thread_id": string(tid), "harness": kind, "prompt": words}, viaDomain)
+		cmd := mac.dispatched(n)
+		mac.works(cmd, "cli-"+string(cmd.SessionID))
+		return cmd
+	}
+	record := func(cmd protocol.DispatchCommandParams, in, cached, write, out int64, usd float64) {
+		t.Helper()
+		mac.spent(cmd, map[string]any{"input_tokens": in, "cached_tokens": cached, "cache_write": write, "output_tokens": out, "cost_usd": usd})
+	}
+	goal := func(cmd protocol.DispatchCommandParams, title string) domain.MissionID {
+		t.Helper()
+		asks(t, h, cmd, map[string]any{"action": "goal", "goal": title})
+		return mustThread(t, h, cmd.ThreadID).MissionID
+	}
+	finish := func(cmd protocol.DispatchCommandParams) {
+		t.Helper()
+		mac.answers(cmd, "核对好了。")
+		settled(t, h, cmd.ThreadID)
+	}
+
+	a := say("", "cc", "核对第一份账单", 1)
+	record(a, 10, 1, 2, 3, .10)
+	first := goal(a, "核对甲")
+	finish(a)
+	if err := h.store.UpdateMissionStatus(ctx, first, domain.MissionCompleted); err != nil {
+		t.Fatal(err)
+	}
+	b := say(a.ThreadID, "cc", "接下来负责另一件事", 2)
+	if a.SessionID != b.SessionID {
+		t.Fatal("fixture needs the same Claude session across goals")
+	}
+	record(b, 20, 2, 4, 6, .30)
+	second := goal(b, "核对乙")
+	if first == second || second == "" {
+		t.Fatalf("goal did not change: %s", second)
+	}
+	record(b, 30, 3, 6, 9, .45)
+	// The device may send the previous report again before it sees the ack.
+	// Use the same source sequence, command and session.
+	replayed, err := json.Marshal(ending(b, map[string]any{"input_tokens": 30, "cached_tokens": 3, "cache_write": 6, "output_tokens": 9, "cost_usd": .45}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = h.processNodeEvent(ctx, protocol.NodeEventParams{NodeID: mac.id, SessionID: b.SessionID, Seq: mac.seq, EventType: protocol.EventUsageReported, Payload: replayed}); err != nil {
+		t.Fatal(err)
+	}
+	finish(b)
+	c := say(a.ThreadID, "agy", "再核对一次", 3)
+	record(c, 40, 4, 0, 7, .4)
+	finish(c)
+	d := say(a.ThreadID, "agy", "核对附件", 4)
+	if d.SessionID != c.SessionID || d.Harness != domain.HarnessAgy {
+		t.Fatal("fixture needs an Antigravity session with two running totals")
+	}
+	record(d, 80, 8, 0, 15, .9)
+	finish(d)
+
+	check := func(h *Hub) {
+		t.Helper()
+		got := webCall(t, h, "GET", "/api/v1/telemetry/usage?range=7d&begun_by=owner", nil, viaDomain)
+		var report store.TelemetryUsageReport
+		if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &report) != nil {
+			t.Fatal(got.Code, got.Body)
+		}
+		if len(report.ByWork) != 2 {
+			t.Fatalf("unexpected work: %+v", report.ByWork)
+		}
+		type counts struct {
+			turns                 int
+			runs, in, cached, out int64
+			cost                  float64
+		}
+		want := map[string]counts{string(first): {1, 1, 13, 1, 3, .1}, string(second): {3, 4, 153, 13, 30, 1.25}}
+		for _, row := range report.ByWork {
+			n := want[row.Key]
+			if row.Kind != "mission" || row.Turns != n.turns || row.Runs != n.runs || row.InputTokens != n.in || row.OutputTokens != n.out || row.TotalTokens != n.in+n.out || row.CachedTokens != n.cached || math.Abs(row.CostUSD-n.cost) > 1e-9 {
+				t.Errorf("work: %+v, want %+v", row, n)
+			}
+			delete(want, row.Key)
+		}
+		if len(want) > 0 || report.Totals.Runs != 5 || report.Totals.InputTokens != 166 || report.Totals.OutputTokens != 33 || math.Abs(report.Totals.TotalCostUSD-1.35) > 1e-9 {
+			t.Fatalf("totals: %+v missing %+v", report.Totals, want)
+		}
+		foot := footer(t, h, a.ThreadID)
+		if foot.InputTokens != 166 || foot.OutputTokens != 33 || math.Abs(foot.CostUSD-1.35) > 1e-9 {
+			t.Fatalf("footer: %+v", foot)
+		}
+	}
+	check(h)
+	check(rebootHub(t, h, mac))
 }
