@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Link, useLocation } from "wouter";
 import { api, type MessageInfo, type OwnerChoice, type RouteRecord, type ToolRunSummary } from "@/api/client";
-import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
+import { HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { Answer } from "@/components/chat/Answer";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { extractDeltaBlock, harnessShortFromSender, placeLooseRuns, sanitizeDisplayText } from "@/components/chat/chatUtils";
@@ -235,9 +235,7 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
     const steps = byMessage.get(m.ID) ?? [], next = msgs[i + 1];
     return (
       <WrittenAt value={m.CreatedAt}><Answer id={m.ID} turn={upon || undefined} at={at} text={m.Content} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} last={!next || next.SenderType === "user"} session={m.SessionID}
-        over={changed && (
-          <div className="companion-msg-overline hm-over"><span className="hm-trig"><ExecutorLogo executor={harness} size="xs" variant="glyph" /><span data-turn-executor>{HARNESS_DISPLAY[harness]?.label || m.SenderID || m.SenderType}</span></span></div>
-        )}
+        executor={changed ? { harness, label: HARNESS_DISPLAY[harness]?.label || m.SenderID || m.SenderType } : undefined}
         onQuote={m.Content ? () => onQuote({ id: m.ID, who: thread.Title, text: m.Content.replace(/\s+/g, " ").slice(0, 80), thread: { id, title: thread.Title } }) : undefined}
         onOpenDiff={onOpenDiff} /></WrittenAt>
     );

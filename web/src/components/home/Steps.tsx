@@ -7,7 +7,7 @@ import { isLikelyFilePath } from "@/components/chat/FileTypeIcon";
 import { cutOffLabel, isAskingStatus, isBlockedStatus, isDeniedStatus, isFailedStatus, isGivenUp, isInterruptedStatus, isRefusedStatus, isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Copy } from "@/components/home/Bubble";
-import { Fold, Spin } from "@/components/look/Fold";
+import { Fold, Spin, useStays } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
 
 const icons: Partial<Record<ToolCategory, IconName>> = {
@@ -104,13 +104,17 @@ function Step({ step, active, unsure, onOpenDiff }: { step: ToolRunSummary; acti
   const input = (step.input_preview ?? "").trim();
   const body = info.isCommand ? [target && `$ ${target}`, out || undone].filter(Boolean).join("\n")
     : blocked ? [target || input, out].filter(Boolean).join("\n") : out || input;
+  // An expanded command is already shown in full in the copyable output.
+  // Keep the button's accessible name and all status/approval details.
+  const expandedCommand = useStays(info.isCommand && open, 320);
+  const result = [said, !running && formatDurationMs(step.duration_ms)].filter(Boolean).join(" · ");
   const line = (
     <>
       <span className="act-ico">{running ? <Spin /> : <Icon name={icons[info.category] ?? "suites"} className="" />}</span>
-      <span className="act-title" title={target || undefined}>{verb} <span className="hm-obj">{object}</span></span>
+      <span className="act-title" title={target || undefined}>{verb} <span className="hm-obj" hidden={expandedCommand}>{object}</span></span>
       <span className="hm-res">
         {stats && <span className="diffn"><span className="p">+{stats.added}</span><span className="m">−{stats.removed}</span></span>}
-        {[said, !running && formatDurationMs(step.duration_ms)].filter(Boolean).join(" · ")}
+        {result}
       </span>
       {(diff || body) && <Icon name="chev" className="xs chv" />}
     </>
@@ -119,7 +123,7 @@ function Step({ step, active, unsure, onOpenDiff }: { step: ToolRunSummary; acti
   return (
     <div className="m tight" data-fresh={active || undefined}>
       {diff ? <button type="button" className={cls} data-trace-edit title={t`${info.target}（点击查看 Diff）`} onClick={() => onOpenDiff(info.target)}>{line}</button>
-        : body ? <button type="button" className={cls} aria-expanded={open} data-trace-cmd={info.isCommand ? "" : undefined} data-trace-tool={info.isCommand ? undefined : ""} data-trace-status={state} onClick={() => setOpen(!open)}>{line}</button>
+        : body ? <button type="button" className={cls} aria-expanded={open} aria-label={expandedCommand ? [verb, object, result].filter(Boolean).join(" ") : undefined} data-trace-cmd={info.isCommand ? "" : undefined} data-trace-tool={info.isCommand ? undefined : ""} data-trace-status={state} onClick={() => setOpen(!open)}>{line}</button>
         : <div className={cls} data-trace-status={state}>{line}</div>}
       {/* 拦下的不用点开就写明原因。 */}
       {blocked && !open && <Blocked step={step} />}

@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, settledPanel } from "./fixture.js";
 import { laptop } from "./device.js";
 
 test.use({ entry: "domain", here: false });
@@ -19,6 +19,22 @@ for (const width of [390, 1440]) {
   test("会话正文使用阅读栏全宽，过程按时间列在结论之前，不重复摘要 " + width, async ({ page, site, request }) => {
     await page.setViewportSize({ width, height: 900 });
     const device = await laptop(request,site);
+    const release = Promise.withResolvers();
+    let switched = false;
+    await page.route("**/api/v1/timeline/*", async route => {
+      if (route.request().method() !== "GET") return route.continue();
+      const reply = await route.fetch();
+      const whole = await reply.json();
+      await release.promise;
+      // The executor's metadata can arrive after the panel has fully opened.
+      await route.fulfill({ response: reply, json: { ...whole,
+        ran: { ...whole.ran, model: "review-7", ...(switched ? { harness: "cc" } : {}) },
+        usage: { input_tokens: 88, cached_input_tokens: 44, output_tokens: 12 },
+      } });
+    });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => { window.copied = text; } } });
+    });
     try {
       await page.goto("/c");
       const identity = page.locator("[data-remote-access]");
@@ -50,6 +66,19 @@ for (const width of [390, 1440]) {
         await expect(current).toHaveClass(/is-running/);
       }
       await capture(page,"streaming");
+      await page.evaluate(() => {
+        const frames = [];
+        let timer;
+        const sample = () => {
+          const answer = document.querySelector("[data-turn-answer] h2");
+          const trace = document.querySelector("[data-complete-trace]");
+          frames.push({ at: performance.now(), y: answer?.getBoundingClientRect().top, trace: trace?.offsetHeight,
+            previews: document.querySelectorAll("[data-turn-progress]").length });
+          timer = requestAnimationFrame(sample);
+        };
+        sample();
+        window.readFrames = () => { cancelAnimationFrame(timer); return frames; };
+      });
       run.ends(response);
       await expect(page.locator('[id^="reply-"] [data-turn-answer] table tbody tr')).toHaveCount(3);
       const body=page.locator('[data-intent="answer"]').last();
@@ -78,12 +107,38 @@ for (const width of [390, 1440]) {
         await expect(current).toBeVisible();
         await expect(current).not.toHaveClass(/is-running/);
       }
+      await settledPanel(trace);
+      const frames = await page.evaluate(() => window.readFrames());
+      await test.info().attach("finish-frames.json", { body: JSON.stringify(frames), contentType: "application/json" });
+      expect.soft(frames.every(frame => frame.y !== undefined && frame.previews === 1), "完成前后没有空帧或双份摘要").toBe(true);
+      const positions = frames.map(frame => frame.y);
+      expect.soft(Math.max(...positions) - Math.min(...positions), "短摘要完成时正文不多出一行").toBeLessThan(8);
       await capture(page,"conclusion");
       await toggle.click();
       await expect(trace.locator("[data-trace-thinking]")).toHaveText(["需要在变更清单里核对迁移负责人。"]);
       await expect(trace.locator("[data-trace-cmd]")).toHaveCount(2);
-      await trace.locator("[data-trace-cmd]").last().click();
+      await settledPanel(trace);
+      const before = (await body.boundingBox()).y;
+      release.resolve();
+      const ran = trace.locator("[data-ran]");
+      await expect(ran).toContainText("laptop");
+      await settledPanel(trace);
+      const after = (await body.boundingBox()).y;
+      expect.soft(Math.abs(after - before), "迟到的执行信息不再挤动正文").toBeLessThan(2);
+      expect.soft(((await trace.innerText()).match(/fake/gi) ?? []).length, "同一执行器只列一次").toBe(1);
+      await expect.soft(ran).toContainText("review-7");
+      await expect(ran).toContainText("日常主力");
+      await expect(ran).toContainText("100 token");
+      await expect(ran).toContainText("缓存 50%");
+      expect(await ran.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      const command = trace.locator("[data-trace-cmd]").last();
+      await command.click();
       await expect(trace.locator("[data-shell-card]")).toContainText("17 passed");
+      await settledPanel(trace);
+      expect.soft((await trace.innerText()).split("npm test").length - 1, "命令完整展开后不再重复标题").toBe(1);
+      await expect(command).toHaveAccessibleName(/npm test/);
+      await trace.getByRole("button", { name: "复制命令与输出" }).click();
+      await expect.poll(() => page.evaluate(() => window.copied)).toBe("$ npm test\n17 passed");
       await expect(page.getByText(brief,{exact:true})).toHaveCount(1);
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
       if (width===1440) {
@@ -97,12 +152,22 @@ for (const width of [390, 1440]) {
         await expect(editor).toHaveValue("稍后继续核对");
         await expect(toggle).toHaveAttribute("aria-expanded","true");
       }
+      await settledPanel(trace);
       await capture(page,"with-steps");
+      await command.click();
+      await expect(trace.locator("[data-shell-card]")).toHaveCount(0);
+      await expect(command.locator(".hm-obj")).toBeVisible();
+      await expect(command).toContainText("npm test");
       await toggle.click();
       await expect(trace.locator("[data-trace-cmd]")).toHaveCount(0);
       await expect(result).toContainText("缓存迁移还需要补一名负责人");
+      switched = true;
       await page.reload();
       await expect(page.locator("[data-turn-answer] table tbody tr")).toHaveCount(3);
-    } finally {device.leave()}
+      await toggle.click();
+      await expect(trace.locator("[data-turn-executor]")).toHaveText("fake");
+      await expect(trace.locator("[data-ran]")).toContainText("Claude Code");
+      await expect(trace.locator("[data-ran] [title]")).toHaveAttribute("title","review-7");
+    } finally {release.resolve();device.leave()}
   });
 }

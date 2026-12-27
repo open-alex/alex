@@ -11,16 +11,18 @@ import { elapsed } from "@/lib/workStatus";
 export const lasted = (ms: number) => (ms < 60_000 ? t`${Math.max(1, Math.round(ms / 1000))} 秒` : elapsed(new Date(0).toISOString(), ms));
 
 /** 过程最下面那一行：谁做的、用哪一档、在哪台设备上、用了多少。没记下的就不写。 */
-export function Ran({ ran, usage }: Pick<TimelineWhole, "ran" | "usage">) {
+export function Ran({ ran, usage, inline }: Pick<TimelineWhole, "ran" | "usage"> & { inline?: boolean }) {
   if (!ran) return null;
   const tokens = usage ? usage.input_tokens + usage.output_tokens : 0;
   const many = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(tokens);
   const kept = usage?.input_tokens ? Math.round((usage.cached_input_tokens / usage.input_tokens) * 100) : 0;
   const model = [ran.tier || ran.model, ran.effort && effortShort(ran.effort)].filter(Boolean).join(" ");
+  const parts = [model, inline && ran.tier && ran.model !== ran.tier && ran.model, ran.node, tokens > 0 && t`${many} token`, kept > 0 && t`缓存 ${kept}%`].filter(Boolean);
+  if (inline) return parts.length ? <span data-ran className="ax-trace-details" title={ran.model}>{parts.join(" · ")}</span> : null;
   return (
     <div className="hm-env" data-ran>
       <span className="logo"><ExecutorLogo executor={ran.harness} size="xs" variant="glyph" /></span>
-      <span title={ran.model}>{[harnessDisplayName(ran.harness), model, ran.node, tokens > 0 && t`${many} token`, kept > 0 && t`缓存 ${kept}%`].filter(Boolean).join(" · ")}</span>
+      <span title={ran.model}>{[harnessDisplayName(ran.harness), ...parts].join(" · ")}</span>
     </div>
   );
 }

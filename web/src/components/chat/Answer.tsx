@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { ReactNode } from "react";
+import { ExecutorLogo } from "@/components/brand/ProductLogo";
 import type { MessageAttachment, ToolRunSummary } from "@/api/client";
 import { computeTurnDurationMs, humanizeToolRun } from "@/components/chat/chatUtils";
 import { turnParts, cutOffLabel, isAskingStatus, isBlockedStatus, isDeniedStatus, isFailedStatus, isGivenUp, isInterruptedStatus, isRefusedStatus, isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
@@ -25,7 +25,7 @@ function noted(steps: ToolRunSummary[], active: boolean) {
 }
 
 /** Alex 在这条对话里写的一段，正文占满阅读栏，过程在结果前面。首页那一行的结论也是这段话。 */
-export function Answer({ id, turn = id, at, text, steps, active, files, half, last, session, over, onQuote, onOpenDiff }: {
+export function Answer({ id, turn = id, at, text, steps, active, files, half, last, session, executor, onQuote, onOpenDiff }: {
   id: string;
   /** 正在做的时候他把过程摊开了，写完换成这一条还是摊开的。 */
   turn?: string;
@@ -40,7 +40,8 @@ export function Answer({ id, turn = id, at, text, steps, active, files, half, la
   /** 这一轮的最后一段。用了哪个模型、多少 token，按一轮记在它上面。 */
   last?: boolean;
   session: string;
-  over?: ReactNode;
+  /** Only name the executor on the first reply and when it changes. */
+  executor?: { harness: string; label: string };
   onQuote?: () => void;
   onOpenDiff: (path?: string) => void;
 }) {
@@ -56,6 +57,14 @@ export function Answer({ id, turn = id, at, text, steps, active, files, half, la
   // Keep the compact preview and the expanded transcript mutually exclusive
   // throughout the closing transition. A truncated turn retains its last words.
   const showing = useStays(!!open, 320);
+  // The history can arrive well after the fold opens. Keep it in the
+  // heading only when it describes this same executor, not a handoff.
+  const over = executor && (
+    <div className="companion-msg-overline hm-over">
+      <span className="hm-trig"><ExecutorLogo executor={executor.harness} size="xs" variant="glyph" /><span data-turn-executor>{executor.label}</span></span>
+    </div>
+  );
+  const same = lead && executor?.harness && ran?.ran?.harness === executor.harness;
   const trace = (hasTrace || half) && (
     <div className="hm-did" data-complete-trace={lead || undefined} data-trace-disclosure={hasTrace ? "" : undefined}>
       <div className="hm-foot">
@@ -67,14 +76,17 @@ export function Answer({ id, turn = id, at, text, steps, active, files, half, la
         {lead && !showing && groups.some(g => g.text) && (
           <span className="ax-log-preview">{groups.map(g => g.text && <span key={g.id} data-turn-progress>{g.text}</span>)}</span>
         )}
-        {lead && over}
+        {lead && over && <div className="ax-trace-source">
+          {over}
+          {same && open && <Ran {...ran} inline />}
+        </div>}
         {half && <span data-unfinished className="hm-sub">{t`停在半截`}</span>}
       </div>
       {!open && did.filter(s => isBlockedStatus(s.status)).map((s, i) => <Blocked key={s.id ?? i} step={s} />)}
       {hasTrace && (
         <Fold open={!!open} part="proc" className="hm-proc">
           <Steps steps={steps} active={active} live={false} notes={lead} thoughts onAll={() => setOpen("all")} onOpenDiff={onOpenDiff} />
-          {ran && <Ran {...ran} />}
+          {ran && !same && <Ran {...ran} />}
         </Fold>
       )}
     </div>
