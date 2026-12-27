@@ -421,6 +421,76 @@ func (c *OpenLarkFeishuClient) GetMessage(ctx context.Context, msgID string) (Fe
 	return convertSDKMessage(items[0]), nil
 }
 
+func hearOK(ctx context.Context, h *Hub, bot *botConnection, cfg domain.FeishuConfig, event *larkim.P2MessageReactionCreatedV1) error {
+	if event == nil || event.EventV2Base == nil || event.EventV2Base.Header == nil || event.EventV2Base.Header.AppID == "" || event.EventV2Base.Header.AppID != cfg.AppID || event.Event == nil {
+		return nil
+	}
+	e := event.Event
+	if e.UserId == nil || e.ReactionType == nil || derefStrPtr(e.OperatorType) != "user" || derefStrPtr(e.ReactionType.EmojiType) != "OK" {
+		return nil
+	}
+	id, who, when := derefStrPtr(e.MessageId), derefStrPtr(e.UserId.OpenId), cmp.Or(derefStrPtr(e.ActionTime), event.EventV2Base.Header.EventID)
+	return takeOK(ctx, h, bot, cfg, id, who, when)
+}
+
+// The SDK returns the wrapper and its children in one response. Only direct
+// children of this wrapper count. No placeholder or attachment key is text.
+func forwardedWords(items []*larkim.Message, ev FeishuInboundEvent) (string, string) {
+	root := false
+	selected, skipped, cut := 0, 0, 0
+	body := make([]rune, 0, 8000)
+	for _, item := range items {
+		if item == nil || item.Deleted != nil && *item.Deleted {
+			continue
+		}
+		if derefStrPtr(item.MessageId) == ev.MessageID {
+			root = derefStrPtr(item.ChatId) == ev.ChatID && derefStrPtr(item.MsgType) == "merge_forward"
+			continue
+		}
+		if derefStrPtr(item.UpperMessageId) != ev.MessageID {
+			continue
+		}
+		typ := derefStrPtr(item.MsgType)
+		if selected >= 50 || len(body) >= 8000 || typ != "text" && typ != "post" {
+			skipped++
+			continue
+		}
+		msg := convertSDKMessage(item)
+		content := strings.TrimSpace(msg.Content)
+		if content == "" || content == feishuPlaceholderCardText {
+			skipped++
+			continue
+		}
+		sender := cmp.Or(strings.Join(strings.Fields(msg.Sender), " "), say.T("转发人未署名"))
+		line := []rune(sender + "：" + content)
+		if len(body) > 0 {
+			body = append(body, '\n')
+		}
+		room := 8000 - len(body)
+		if room == 0 {
+			skipped++
+			continue
+		}
+		if len(line) > room {
+			cut = len(line) - room
+			line = line[:room]
+		}
+		body = append(body, line...)
+		selected++
+	}
+	if !root || selected == 0 {
+		return "", ""
+	}
+	notice := say.T("你转发了聊天记录，已读取其中 %d 条。", selected)
+	if cut > 0 {
+		notice += say.T("最后一条有 %d 个字未显示。", cut)
+	}
+	if skipped > 0 {
+		notice += say.T("另有 %d 条没有读取。", skipped)
+	}
+	return string(body), notice
+}
+
 func (c *OpenLarkFeishuClient) messageItems(ctx context.Context, msgID string) ([]*larkim.Message, error) {
 	req := larkim.NewGetMessageReqBuilder().MessageId(msgID).Build()
 	resp, err := c.client.Im.Message.Get(ctx, req)

@@ -37,6 +37,7 @@ func TestFeishuOKGoesToTheActualReplyOnce(t *testing.T) {
 			chat(t, h, "无关的对话", map[string]string{"harness": "cc"})
 			mac.answers(mac.dispatched(2), "另一份文档")
 			h = rebootHub(t, h, mac)
+			inSettings(t, h, string(domain.PermBypass))
 			conn := connectFeishu(t, h)
 			const card = "om_srv_1"
 			conn.reaction(t, card, "evt-other", "cli_test", "user", "ou_else", "OK")

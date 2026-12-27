@@ -834,6 +834,11 @@ func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {
 func TestEveryStartOfATurnHasARow(t *testing.T) {
 	begins := map[string]bool{"Send": true, "IntakeSend": true, "start": true, "startTurn": true, "sendInto": true, "carryOut": true, "sendQueued": true, "SendDispatch": true, "sendPromoted": true, "sendTogether": true, "keepWords": true}
 	elsewhere := map[string]string{
+		// These events have no owner words or permission picker. The wire
+		// tests send the real envelopes with a full-access default, require
+		// a plan-only dispatch and try a forbidden owner operation.
+		"acknowledgeOK":       "TestFeishuOKGoesToTheActualReplyOnce",
+		"readForward":         "TestFeishuForwardIsQuotedNotAnInstruction",
 		"routeHandlers":       "the taps on a question and on a wrong place, in pickRoute and moveRoute",
 		"routeFromCard":       "the taps in Feishu, in pickRoute",
 		"sendHeld":            "words that waited, in sendTogether",

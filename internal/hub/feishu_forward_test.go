@@ -16,6 +16,7 @@ import (
 
 func TestFeishuForwardIsQuotedNotAnInstruction(t *testing.T) {
 	h, mac, mock, conn := album(t, 0)
+	inSettings(t, h, string(domain.PermBypass))
 	items := []map[string]any{{"message_id": "om_bundle", "chat_id": "oc_dm", "msg_type": "merge_forward"}}
 	add := func(upper, by, words string) {
 		data, _ := json.Marshal(map[string]string{"text": words})

@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 
-	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
-
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -63,20 +61,12 @@ func reactionSource(ctx context.Context, h *Hub, bot *botConnection, card string
 	return a, nil
 }
 
-func hearOK(ctx context.Context, h *Hub, bot *botConnection, cfg domain.FeishuConfig, event *larkim.P2MessageReactionCreatedV1) error {
-	if event == nil || event.EventV2Base == nil || event.EventV2Base.Header == nil || event.EventV2Base.Header.AppID == "" || event.EventV2Base.Header.AppID != cfg.AppID || event.Event == nil {
-		return nil
-	}
-	e := event.Event
-	if e.UserId == nil || e.ReactionType == nil || derefStrPtr(e.OperatorType) != "user" || derefStrPtr(e.ReactionType.EmojiType) != "OK" {
-		return nil
-	}
+func takeOK(ctx context.Context, h *Hub, bot *botConnection, cfg domain.FeishuConfig, id, who, when string) error {
 	main, err := readFeishuConfig(ctx, h)
 	if err != nil {
 		return err
 	}
 	current := bot.settings(main)
-	id, who, when := derefStrPtr(e.MessageId), derefStrPtr(e.UserId.OpenId), cmp.Or(derefStrPtr(e.ActionTime), event.EventV2Base.Header.EventID)
 	if id == "" || when == "" || who == "" || current.AppID != cfg.AppID || who != current.OwnerOpenID || feishuOwnerBinding(current) == "" {
 		return nil
 	}
