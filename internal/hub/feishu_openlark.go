@@ -414,18 +414,26 @@ func convertSDKMessage(m *larkim.Message) FeishuMessage {
 }
 
 func (c *OpenLarkFeishuClient) GetMessage(ctx context.Context, msgID string) (FeishuMessage, error) {
-	req := larkim.NewGetMessageReqBuilder().MessageId(msgID).Build()
-	resp, err := c.client.Im.Message.Get(ctx, req)
+	items, err := c.messageItems(ctx, msgID)
 	if err != nil {
 		return FeishuMessage{}, err
 	}
+	return convertSDKMessage(items[0]), nil
+}
+
+func (c *OpenLarkFeishuClient) messageItems(ctx context.Context, msgID string) ([]*larkim.Message, error) {
+	req := larkim.NewGetMessageReqBuilder().MessageId(msgID).Build()
+	resp, err := c.client.Im.Message.Get(ctx, req)
+	if err != nil {
+		return nil, err
+	}
 	if !resp.Success() {
-		return FeishuMessage{}, newFeishuAPIError("get message", resp.ApiResp, resp.Code, resp.Msg)
+		return nil, newFeishuAPIError("get message", resp.ApiResp, resp.Code, resp.Msg)
 	}
 	if resp.Data == nil || len(resp.Data.Items) == 0 {
-		return FeishuMessage{}, fmt.Errorf("message %s not found", msgID)
+		return nil, fmt.Errorf("message %s not found", msgID)
 	}
-	return convertSDKMessage(resp.Data.Items[0]), nil
+	return resp.Data.Items, nil
 }
 
 func (c *OpenLarkFeishuClient) ListRecentMessages(ctx context.Context, chatID string, limit int) ([]FeishuMessage, string, error) {

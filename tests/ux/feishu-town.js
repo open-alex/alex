@@ -34,7 +34,7 @@ export async function feishuTown() {
     }
     if (at.pathname.endsWith("/tenant_access_token/internal")) return answer({ code: 0, tenant_access_token: "made-up", expire: 7200 });
     if (at.pathname.endsWith("/bot/v3/info")) return answer({ code: 0, bot: { open_id: "ou_bot" } });
-    if (req.method === "GET") return answer({ code: 0, data: { items: at.pathname.endsWith("/im/v1/messages") ? town.said : [] } });
+    if (req.method === "GET") return answer({ code: 0, data: { items: at.pathname.endsWith("/im/v1/messages") ? town.said : town.messages?.get(at.pathname.split("/").at(-1)) ?? [] } });
     if (/\/im\/v1\/(images|files)$/.test(at.pathname)) { // a picture for a card, or a file to send
       const form = await new Response(raw, { headers: { "content-type": req.headers["content-type"] } }).formData();
       const kind = at.pathname.endsWith("images") ? "image" : "file", key = (kind === "image" ? "img" : "file") + "_v3_" + ++ids;
