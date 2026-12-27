@@ -1,4 +1,4 @@
-import { test, expect, capture, visit } from "./fixture.js";
+import { test, expect, capture, visit, settledPanel } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { anew, answers, count, enter, goesTo, mine } from "./home.js";
 
@@ -268,7 +268,14 @@ for (const entry of ["local", "domain"]) {
       await expect(menu).toHaveCSS("opacity", "1");
       await expect(others).toHaveCount(8);
       await expect(target).toHaveCount(0);
-      const line = (await others.first().boundingBox()).height;
+      // Compare the same layout measurement before and after searching. A
+      // translating phone sheet can give a 44px row a 44.000061px viewport box.
+      const heights = async () => {
+        await settledPanel(menu);
+        return others.evaluateAll((rows) => rows.map(row => parseFloat(getComputedStyle(row).height)));
+      };
+      const [line] = await heights();
+      if (entry === "domain") expect(line).toBeGreaterThanOrEqual(44);
       await find.fill("发布清单");
       await expect(target).toBeVisible();
       await find.fill("谁也没说过");
@@ -281,7 +288,8 @@ for (const entry of ["local", "domain"]) {
       await capture(page, "found-older");
       await find.fill("对照原稿");
       await expect(others).toHaveCount(20);
-      const lines = await others.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
+      const lines = await heights();
+      expect(lines).toHaveLength(20);
       expect(Math.min(...lines)).toBeGreaterThanOrEqual(line);
       await expect(target).not.toBeInViewport();
       await others.first().hover();
