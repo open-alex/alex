@@ -73,6 +73,7 @@ type saidFrom struct {
 // that was. What he said has one result, and so has all that Alex went on with by
 // itself after that: the latest.
 type timelineRow struct {
+	UnreadReply bool                       `json:"unread_reply,omitempty"`
 	Also        *alsoSent                  `json:"also,omitempty"`
 	TopicAdvice *store.TopicAdvice         `json:"topic_advice,omitempty"`
 	ID          string                     `json:"id"`
@@ -931,6 +932,19 @@ func readTimeline(ctx context.Context, h *Hub, before int64, limit int, only []d
 	rows, next, err := timelineRows(ctx, h, before, limit, only)
 	if view.Rows = append([]*timelineRow{}, rows...); err != nil {
 		return view, err
+	}
+	var answered []domain.ThreadID
+	for _, row := range rows {
+		if row.Kind == "answer" {
+			answered = append(answered, row.Thread.ID)
+		}
+	}
+	marks, err := h.store.UnreadReplies(ctx, answered)
+	if err != nil {
+		return view, err
+	}
+	for _, row := range rows {
+		row.UnreadReply = row.Kind == "answer" && row.ID == string(marks[row.Thread.ID])
 	}
 	if err = topicAdviceOn(ctx, h, rows); err != nil {
 		return view, err

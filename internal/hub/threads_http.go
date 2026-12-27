@@ -97,7 +97,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		revision := h.bus.revision.Load()
 		page, err := h.store.ListThreadPage(r.Context(), store.ThreadFilter{
 			Words: words, Node: domain.NodeID(q.Get("node")), Archived: q.Get("archived") == "1", Groups: q.Get("groups"),
-			Before: q.Get("before"), Limit: min(limit, 200),
+			Before: q.Get("before"), Limit: min(limit, 200), KeepUnreadReplies: h.ownerWorkspace(r),
 		})
 		if errors.Is(err, store.ErrNoSuchPlace) {
 			http.Error(w, say.T("列表里没有这个位置，请从头再看"), http.StatusBadRequest)
@@ -124,6 +124,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		var projects map[domain.ThreadID]*whichProject
 		var topics map[domain.ThreadID]*store.Topic
 		var noMatter map[domain.ThreadID]bool
+		var unread map[domain.ThreadID]domain.MessageID
 		if h.ownerWorkspace(r) { // as in groupRoutes
 			if groups, err = groupsOf(r.Context(), h, page.Threads); err == nil {
 				projects, err = projectsOf(r.Context(), h, page.Threads, latest)
@@ -134,6 +135,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			if err == nil {
 				noMatter, err = h.store.OfNoMatter(r.Context(), numbersOf(page.Threads))
 			}
+			if err == nil {
+				unread, err = h.store.UnreadReplies(r.Context(), numbersOf(page.Threads))
+			}
 		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -141,6 +145,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		for _, th := range page.Threads {
 			th.Title = cleanThreadTitle(th.Title)
+			th.Unread = th.Unread || unread[th.ID] != ""
 			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: cameFrom(r.Context(), h, th, begun[th.ID]), Group: groups[th.ID], Project: projects[th.ID], Topic: topics[th.ID], NoMatter: noMatter[th.ID]}
 			if sess, ok := latest[th.ID]; ok {
 				item.LatestSession = &threadLatestSessionSummary{
@@ -220,6 +225,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				payload["no_matter"] = true
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
+				if marks, err := h.store.UnreadReplies(r.Context(), []domain.ThreadID{tid}); err == nil && marks[tid] != "" {
+					payload["unread_reply"] = marks[tid]
+				}
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {
 					payload["coverage"] = report
 				}

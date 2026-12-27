@@ -401,6 +401,13 @@ func (s *Store) LeftTurns(ctx context.Context, node domain.NodeID) (list []Missi
 }
 
 func (s *Store) SettleDelivery(ctx context.Context, id string, sid domain.SessionID, status string) error {
+	return s.SettleTurn(ctx, id, sid, status, false)
+}
+
+// SettleTurn can also mark an ordinary answer when it really finished.
+// A stopped process can have completed already, and a handoff can leave
+// intermediate text. Neither is a new result for the owner.
+func (s *Store) SettleTurn(ctx context.Context, id string, sid domain.SessionID, status string, answered bool) error {
 	if id == "" {
 		return nil
 	}
@@ -416,6 +423,11 @@ func (s *Store) SettleDelivery(ctx context.Context, id string, sid domain.Sessio
 		return err
 	}
 	if n, _ := res.RowsAffected(); n > 0 && status != "needs_review" {
+		if answered && status == "done" {
+			if err = markReply(ctx, tx, id, sid); err != nil {
+				return err
+			}
+		}
 		if err = releaseTriggerTx(ctx, tx, "", sid); err != nil {
 			return err
 		}

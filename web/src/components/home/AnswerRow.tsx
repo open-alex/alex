@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { memo, useEffect, useLayoutEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { api, type TimelineRow } from "@/api/client";
+import { useSeen } from "@/components/chat/useSeen";
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Files } from "@/components/home/Bubble";
@@ -50,6 +51,7 @@ const quotable = (row: TimelineRow) => (row.kind === "failed" ? row.wrote : row.
 export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAsked, onGoOn, onQuote }: Props) {
   const [, navigate] = useLocation();
   const { kind, thread } = row;
+  useSeen(thread.id, false, 0, row.unread_reply ? row.id : undefined);
   const failed = kind === "failed", told = kind === "news" || kind === "receipt";
   const turn = row.turn ?? row.id;
   const [open, toggle] = useOpened(turn, watched);

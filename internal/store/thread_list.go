@@ -15,12 +15,13 @@ import (
 // starts at the latest one and leaves out what the owner put away, and what
 // others asked in groups.
 type ThreadFilter struct {
-	Words    string // these, in the title as they are, or all of them in one message
-	Node     domain.NodeID
-	Archived bool
-	Groups   string // GroupsToo or GroupsOnly
-	Before   string // the Next of the page before
-	Limit    int
+	KeepUnreadReplies bool   // only for the owner looking at the conversation list
+	Words             string // these, in the title as they are, or all of them in one message
+	Node              domain.NodeID
+	Archived          bool
+	Groups            string // GroupsToo or GroupsOnly
+	Before            string // the Next of the page before
+	Limit             int
 }
 
 const (
@@ -79,6 +80,10 @@ func (s *Store) ListThreadPage(ctx context.Context, f ThreadFilter) (p ThreadPag
 		return p, err
 	}
 	keep := ` OR ` + openThread
+	if f.KeepUnreadReplies {
+		keep += ` OR EXISTS(SELECT 1 FROM system_state s JOIN messages m ON m.id=s.value
+			WHERE s.key='` + unreadReply + `'||threads.id AND m.thread_id=threads.id AND NOT m.recalled)`
+	}
 	if f.Before != "" {
 		at, row, _ := strings.Cut(f.Before, "~")
 		n, err := strconv.ParseInt(row, 10, 64)

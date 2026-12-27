@@ -23,6 +23,8 @@ func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.Mission
 	d := store.Delivery{Source: "chat", ProjectID: req.observedProject.ID, ExclusiveKey: turn.ExclusiveKey, CoalesceKey: req.firing.Holds(), Firing: req.firing, From: req.switchedFrom,
 
 		Item: store.MissionMailboxItem{ID: id, CommandID: id, ThreadID: turn.ThreadID, SessionID: turn.SessionID, NodeID: turn.NodeID, InputID: input.ID, MissionID: mid, Others: byOthers(ctx, h, req), Proved: whoSays(ctx, h, req).Proved}}
+	d.Item.FromChatPage = req.FromChatPage && req.ownerBinding == webOwner && req.Channel == "web" && !external && !d.Item.Others &&
+		req.missionItemID == "" && req.firing == nil && req.controlNotice == "" && req.Recognition == nil && req.onlyTool == ""
 	for _, f := range req.together {
 		d.Followups = append(d.Followups, f.ID)
 	}
@@ -321,14 +323,14 @@ func recoverTurn(ctx context.Context, h *Hub, d store.Delivery) {
 	giveUp(ctx, h, sess, d, why)
 }
 
-func (h *Hub) finishDelivery(ctx context.Context, sid domain.SessionID, id, status string) error {
+func (h *Hub) finishDelivery(ctx context.Context, sid domain.SessionID, id, status string, answered bool) error {
 	if id == "" {
 		return nil
 	}
 	h.mu.Lock()
 	delete(h.recoveries, id)
 	h.mu.Unlock()
-	return h.store.SettleDelivery(ctx, id, sid, status)
+	return h.store.SettleTurn(ctx, id, sid, status, answered)
 }
 
 func commandID(mission, wire string) string {

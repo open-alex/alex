@@ -439,7 +439,18 @@ func seenThread(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.Threa
 		http.Error(w, say.T("只有本人看过才算看过"), http.StatusForbidden)
 		return
 	}
-	setSeen(r.Context(), h, tid)
+	if r.URL.Query().Has("reply") {
+		seen, err := h.store.SawReply(r.Context(), tid, r.URL.Query().Get("reply"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if seen {
+			h.bus.Publish("reply.seen", map[string]any{"thread_id": tid})
+		}
+	} else {
+		setSeen(r.Context(), h, tid)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

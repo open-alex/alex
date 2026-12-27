@@ -1083,6 +1083,7 @@ export interface TaskInfo {
 }
 
 export interface SendChatPayload {
+  from_chat_page?: boolean;
   project_recognition?:{automatic:boolean;project_id?:string;project_revision?:string;revision:number;name:string;description:string;repository_ids:string[]};
   thread_id?: string;
   mission_id?: string;
@@ -1168,6 +1169,7 @@ export interface Regrouped {
 
 /** 本人说的话、Alex 的回答、回执和提醒排成的一条线里的一行。 */
 export interface TimelineRow {
+  unread_reply?: boolean;
   also?: { id: string; thread: TimelineRow["thread"]; route: RouteRecord & { movable: boolean } };
   topic_advice?: { id: string; title: string; change?: string };
   id: string;
@@ -1487,6 +1489,7 @@ export const api = {
   threadDetail: (id: string, reply = "", signal?: AbortSignal) =>
     reqJSON<{
       thread: ThreadInfo;
+      unread_reply?: string;
       topic?: Topic;
       no_matter?: boolean;
       messages: MessageInfo[] | null;
@@ -1614,8 +1617,8 @@ export const api = {
     }),
   sendFeishuTestMessage: () =>
     reqJSON<{ sent: boolean }>("/api/v1/channels/feishu/test-message", { method: "POST" }),
-  seenThread: (threadId: string) =>
-    reqJSON<unknown>(`/api/v1/threads/${encodeURIComponent(threadId)}/seen`, { method: "POST", headers: webHeaders }),
+  seenThread: (threadId: string, reply?: string) =>
+    reqJSON<unknown>(`/api/v1/threads/${encodeURIComponent(threadId)}/seen${reply ? "?reply=" + encodeURIComponent(reply) : ""}`, { method: "POST", headers: webHeaders }),
   /** It does not go on by itself any more when its quota is back. */
   noNeed: (threadId: string, turn: string) =>
     reqJSON<{ text: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/wait/${encodeURIComponent(turn)}`, { method: "DELETE", headers: webHeaders, ...soon() }),

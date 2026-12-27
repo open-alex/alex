@@ -86,7 +86,9 @@ export function ChatPage() {
     },
   });
 
-  useSeen(activeId, !!detailQ.data?.thread?.Unread, detailQ.dataUpdatedAt);
+  const unreadReply = detailQ.data?.unread_reply;
+  const inWindow = mainTab === "chat" && unreadReply && detailQ.data?.messages?.some((m) => m.ID === unreadReply);
+  useSeen(activeId, !!detailQ.data?.thread?.Unread, detailQ.dataUpdatedAt, inWindow ? unreadReply : undefined);
 
   const sess = detailQ.data?.session ?? null;
   const sessionUsage = detailQ.data?.session_usage ?? null;
@@ -294,7 +296,7 @@ export function ChatPage() {
       away: noOnlineNodes && !canStop ? () => noDevice(qc) : undefined,
       post: async (id, { picked = {} }) => {
         const how = await payload(id, picked);
-        return (external_msg_id) => api.sendChat({ ...how, ...contents(it), external_msg_id });
+        return (external_msg_id) => api.sendChat({ ...how, ...contents(it), external_msg_id, from_chat_page: true });
       },
     });
     // 引用只管这一句，已经跟着它走了；没送到会一起回来。

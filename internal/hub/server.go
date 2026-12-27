@@ -303,6 +303,7 @@ type turnInput struct {
 }
 
 type SendRequest struct {
+	FromChatPage         bool                `json:"from_chat_page,omitempty"` // UI origin only; never grants access
 	Recognition          *projectRecognition `json:"project_recognition,omitempty"`
 	saidAt               string              // where the owner said what is now handed to another executor
 	controlNotice        string
