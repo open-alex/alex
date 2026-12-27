@@ -4,6 +4,12 @@ import { NOW, sample } from "./sidebar.js";
 
 // 首页的样子以定稿的原型为准。这里守着几处量得出来的：换了样式文件、升了 Tailwind、哪个组件又写回自己的字号，这里先红。
 // 数是从原型上量的，改样子先改原型，再改这里。
+// These are the Alex prototype colors, still available as a named preset.
+async function useAlexPalette(page, mode) {
+  await page.goto("/settings?section=appearance");
+  await page.locator(`[data-skin-editor="${mode}"] select`).selectOption("alex");
+  await expect(page.locator("html")).toHaveAttribute("data-skin", "alex");
+}
 const at = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 const thread = (id, title) => ({ id, title });
 const said = (id, minutes, text, on, state = "done") => ({ id, kind: "said", at: at(minutes), text, thread: on, turn: id, from: { entry: "feishu" }, state,
@@ -80,6 +86,7 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
     test.use({ entry: width === 390 ? "domain" : "local", viewport: { width, height: 844 }, colorScheme: theme, hasTouch: width === 390 });
 
     test("首页的字号、圆角、边距、颜色和定稿的原型一样", async ({ page }) => {
+      await useAlexPalette(page, theme);
       await filled(page);
       await page.goto("/");
       await expect(page.locator(".approval-card")).toBeVisible();
@@ -236,6 +243,7 @@ for (const [width, entry] of [[1440, "domain"], [1066, "local"]]) for (const the
     test.use({ entry, viewport: { width, height: 900 }, colorScheme: theme });
 
     test("左栏、标签和右上角的字号、圆角、边距、颜色和定稿的原型一样", async ({ page }) => {
+      await useAlexPalette(page, theme);
       await page.clock.install({ time: new Date(NOW) });
       await sample(page);
       await page.goto("/");
