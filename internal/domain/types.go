@@ -99,6 +99,11 @@ const (
 	SessionDetachedExternal SessionStatus = "detached_external"
 )
 
+// UnderWay tells whether a turn has yet to end.
+func (s SessionStatus) UnderWay() bool {
+	return s == SessionStarting || s == SessionRunning || s == SessionWaitingApproval
+}
+
 type SlotState string
 
 const (

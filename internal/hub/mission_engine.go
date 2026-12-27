@@ -719,7 +719,7 @@ func surelyOver(ctx context.Context, h *Hub, it store.MissionMailboxItem) error 
 	if err != nil {
 		return err
 	}
-	if sess.Status == domain.SessionRunning || sess.Status == domain.SessionStarting || sess.Status == domain.SessionWaitingApproval {
+	if sess.Status.UnderWay() {
 		if !h.reconcileSingleOrphan(ctx, sess, orphanOnReturn) {
 			return say.Errorf("无法释放原会话")
 		}

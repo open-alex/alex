@@ -242,8 +242,8 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		if f.Narrower || cur.StopAt != nil || cutOff(h, cur) {
 			f.Past = cur.ID // said knowing that this turn is as good as over
 		}
-	} else if over, _, _ := h.store.LastTurn(ctx, th.ID); !busy || over.Item.StopAt != nil {
-		f.Past = over.Item.ID // also while its stop is still being recorded
+	} else if over, status, _ := h.store.LastTurn(ctx, th.ID); !busy || over.Item.StopAt != nil || !domain.SessionStatus(status).UnderWay() {
+		f.Past = over.Item.ID // also while its stop is still being recorded, or its copy looked into
 	}
 	if req.PermissionMode != "" && req.ownerBinding == webOwner && h.localProfileAllowed(ctx, th) {
 		if err = keepTier(ctx, h, req, req.PermissionMode, th.ID); err != nil {
@@ -514,7 +514,7 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID, tried ...string)
 	}
 	if busy {
 		for _, f := range held {
-			if f.Again == "" && f.Past == last.Item.ID && last.Item.StopAt == nil && !cutOff(h, last.Item) {
+			if len(turns) > 0 && f.Again == "" && f.Past == last.Item.ID && last.Item.StopAt == nil && !cutOff(h, last.Item) {
 				f.Past = "" // the device is back and still at it
 				_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
 			}

@@ -263,7 +263,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	if act == nil && c.q.Action != listSchedules {
 		return nil, say.Errorf("没有「%s」这个动作", plainLabel(c.q.Action, 40))
 	}
-	live := sess.Status == domain.SessionStarting || sess.Status == domain.SessionRunning || sess.Status == domain.SessionWaitingApproval
+	live := sess.Status.UnderWay()
 	if !live || !h.localProfileAllowed(ctx, th) {
 		return nil, errNotOwner
 	}

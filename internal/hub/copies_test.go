@@ -109,8 +109,10 @@ func (r *copyRig) say(prompt string, more map[string]any) (SendResult, protocol.
 			r.t.Fatalf("another one began: %s", req.SessionID)
 		}
 		return res, req
-	case <-r.t.Context().Done():
-		r.t.Fatal("it never began")
+	case <-time.After(time.Minute):
+		list, err := r.h.store.Followups(r.t.Context(), res.ThreadID)
+		turns, busy, e := underWay(r.t.Context(), r.h, res.ThreadID)
+		r.t.Fatalf("it never began: %s\nkept: %+v %v\nunder way: %+v %v %v\n%+v", w.Body, list, err, turns, busy, e, messagesIn(r.t, r.h, res.ThreadID))
 		return res, protocol.AdapterStartRequest{}
 	}
 }

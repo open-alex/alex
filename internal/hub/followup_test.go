@@ -699,29 +699,36 @@ func TestWordsSaidAfterTheStopGoOut(t *testing.T) {
 	wantWaiting(t, h, res.ThreadID, "unsent", "没有送到", "停之前说的")
 }
 
-// The device has stopped, and Alex is still writing that down.
-func TestWordsSaidWhileAStopIsWrittenDownGoOut(t *testing.T) {
-	h := newTestHub(t)
-	mac := newStopDevice(t, h, "mac")
-	res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
-	mac.dispatched(1)
-	mustStop(t, h, res.ThreadID, "正在停止")
-	writing := func(n int) {
-		h.mu.Lock()
-		h.ending.now[res.ThreadID] += n
-		h.mu.Unlock()
-	}
-	writing(1)
-	mac.killed(mac.dispatched(1))
-	waitForCondition(t, 5*time.Second, func() bool {
-		turns, _, err := underWay(t.Context(), h, res.ThreadID)
-		return err == nil && len(turns) == 0
-	}, "the turn to be off the list")
-	tell(t, h, res.ThreadID, "停之后说的", nil)
-	writing(-1)
-	goOn(t.Context(), h, res.ThreadID, "")
-	if next := mac.dispatched(2); next.UserPrompt != "停之后说的" {
-		t.Fatalf("%q", next.UserPrompt)
+// The device has stopped or given up, and Alex is still busy with that turn.
+func TestWordsSaidWhileAnEndIsWrittenDownGoOut(t *testing.T) {
+	for name, end := range map[string]func(*testing.T, *Hub, *stopDevice, protocol.DispatchCommandParams){
+		"stopped": func(t *testing.T, h *Hub, d *stopDevice, cmd protocol.DispatchCommandParams) {
+			mustStop(t, h, cmd.ThreadID, "正在停止")
+			d.killed(cmd)
+		},
+		"failed": func(_ *testing.T, _ *Hub, d *stopDevice, cmd protocol.DispatchCommandParams) {
+			d.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrProtocol, "message": "exit 1"}))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac")
+			res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+			first := mac.dispatched(1)
+			windingUp(h, res.ThreadID, 1)
+			end(t, h, mac, first)
+			waitForCondition(t, 5*time.Second, func() bool {
+				_, status, err := h.store.LastTurn(t.Context(), res.ThreadID)
+				turns, _, e := underWay(t.Context(), h, res.ThreadID)
+				return err == nil && e == nil && len(turns) == 0 && !domain.SessionStatus(status).UnderWay()
+			}, "the turn to be off the list")
+			tell(t, h, res.ThreadID, "之后说的", nil)
+			windingUp(h, res.ThreadID, -1)
+			goOn(t.Context(), h, res.ThreadID, "")
+			if next := mac.dispatched(2); next.UserPrompt != "之后说的" {
+				t.Fatalf("%q", next.UserPrompt)
+			}
+		})
 	}
 }
 
