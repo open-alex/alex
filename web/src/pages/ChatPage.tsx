@@ -364,7 +364,7 @@ export function ChatPage() {
       {!phone && <h1 className="sr-only">{headerTitle}</h1>}
       <Look side={!paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
         <div className="hm-cols" {...handlers}>
-          <section className="companion-talk-stage hm-talk" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !lost.others.length) || undefined}
+          <section className="companion-talk-stage hm-talk" data-look="prose" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !lost.others.length) || undefined}
             data-has-banner={!!replyID || (phone && diffTabOpen) || undefined} data-has-views={(phone && diffTabOpen) || undefined}>
             <TalkTop
               key={activeId ?? NEW}

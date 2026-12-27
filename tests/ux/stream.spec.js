@@ -16,12 +16,12 @@ const order = async (page) => {
   const timeline = page.locator(
     "[data-turn-progress], [data-trace-disclosure], [data-turn-answer]",
   );
-  // 说的话在一个气泡里按先后排，步骤收在它下面。
+  // 执行过程在最终答复之前。收起保留进度摘要，展开后每句话只出现一次。
   await expect(timeline).toHaveCount(4);
-  await expect(timeline.nth(0)).toHaveText("我先检查项目目录。");
-  await expect(timeline.nth(1)).toHaveText("目录已核对。接下来跑测试。");
-  await expect(timeline.nth(2)).toHaveText("检查完成，可以继续。");
-  await expect(timeline.nth(3)).toContainText("过程 3 步");
+  await expect(timeline.nth(0)).toContainText("过程 3 步");
+  await expect(timeline.nth(1)).toHaveText("我先检查项目目录。");
+  await expect(timeline.nth(2)).toHaveText("目录已核对。接下来跑测试。");
+  await expect(timeline.nth(3)).toHaveText("检查完成，可以继续。");
   await expect(
     page.getByText("检查完成，可以继续。", { exact: true }),
   ).toHaveCount(1);

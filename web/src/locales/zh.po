@@ -5829,6 +5829,11 @@ msgstr "思考中"
 msgid "思考强度"
 msgstr "思考强度"
 
+#: src/components/chat/Answer.tsx
+#: src/components/home/Steps.tsx
+msgid "思考摘要"
+msgstr "思考摘要"
+
 #: src/components/chat/chatUtils.ts
 msgid "思考过程"
 msgstr "思考过程"

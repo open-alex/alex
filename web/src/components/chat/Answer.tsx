@@ -2,14 +2,14 @@ import { t } from "@lingui/core/macro";
 import type { ReactNode } from "react";
 import type { MessageAttachment, ToolRunSummary } from "@/api/client";
 import { computeTurnDurationMs, humanizeToolRun } from "@/components/chat/chatUtils";
-import { cutOffLabel, isAskingStatus, isBlockedStatus, isDeniedStatus, isFailedStatus, isGivenUp, isInterruptedStatus, isRefusedStatus, isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
+import { turnParts, cutOffLabel, isAskingStatus, isBlockedStatus, isDeniedStatus, isFailedStatus, isGivenUp, isInterruptedStatus, isRefusedStatus, isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
 import { Files } from "@/components/home/Bubble";
 import { lasted, Ran } from "@/components/home/Ran";
 import { Reply, useStepsOpen } from "@/components/home/Reply";
-import { Blocked, Steps } from "@/components/home/Steps";
+import { Blocked, Steps, thought } from "@/components/home/Steps";
 import { useWhole } from "@/components/home/useTimeline";
 import { hasWords, Words } from "@/components/home/Words";
-import { Fold, Spin } from "@/components/look/Fold";
+import { Fold, Spin, useStays } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 
 /** 不点开也该知道的：拦下的、你没批准的、没做成的。命令退出码不是 0 多半只是没找到东西，点开再看。 */
@@ -24,7 +24,7 @@ function noted(steps: ToolRunSummary[], active: boolean) {
   ].filter(Boolean);
 }
 
-/** Alex 在这条对话里写的一段，全文都在，做它用的步骤收在下面。首页那一行的结论也是这段话。 */
+/** Alex 在这条对话里写的一段，正文占满阅读栏，过程在结果前面。首页那一行的结论也是这段话。 */
 export function Answer({ id, turn = id, at, text, steps, active, files, half, last, session, over, onQuote, onOpenDiff }: {
   id: string;
   /** 正在做的时候他把过程摊开了，写完换成这一条还是摊开的。 */
@@ -47,34 +47,40 @@ export function Answer({ id, turn = id, at, text, steps, active, files, half, la
   const [open, setOpen] = useStepsOpen(turn);
   const ran = useWhole(id, !!last && !!open).data;
   const whole = { text, tool_runs: steps, session_id: session };
-  const did = steps.filter((s) => s.kind !== "thinking"), said = hasWords(whole);
+  const did = steps.filter(s => s.kind !== "thinking");
+  const hasTrace = did.length > 0 || steps.some(s => s.kind === "thinking" && thought(s));
+  const { groups, final } = turnParts(steps, text, false);
+  const lead = !!(hasTrace && !active && !half && final.trim());
   const took = computeTurnDurationMs(did), news = noted(did, active);
-  return (
-    <Reply at={at} over={over} alone={!said} copy={text || undefined} onQuote={onQuote} below={
-      <>
-        <Files files={files} />
-        {(did.length > 0 || half) && (
-          <div className="hm-did" data-trace-disclosure={did.length ? "" : undefined}>
-            <div className="hm-foot">
-              {did.length > 0 && (
-                <button type="button" data-f="proc" className="companion-msg-foot-btn hm-bits" aria-expanded={!!open} onClick={() => setOpen(open ? "" : "all")}>
-                  {active && <Spin />}{[t`过程 ${did.length} 步`, took >= 1000 && lasted(took), ...news].filter(Boolean).map((bit, i) => <span key={i}>{i > 0 && "· "}{bit}</span>)}<Icon name="chev" className="xs" />
-                </button>
-              )}
-              {half && <span data-unfinished className="hm-sub">{t`停在半截`}</span>}
-            </div>
-            {!open && did.filter((s) => isBlockedStatus(s.status)).map((s, i) => <Blocked key={s.id ?? i} step={s} />)}
-            {did.length > 0 && (
-              <Fold open={!!open} part="proc" className="hm-proc">
-                <Steps steps={steps} active={active} live={false} notes="again" thoughts onAll={() => setOpen("all")} onOpenDiff={onOpenDiff} />
-                {ran && <Ran {...ran} />}
-              </Fold>
-            )}
-          </div>
+  // Keep the compact preview and the expanded transcript mutually exclusive
+  // throughout the closing transition. A truncated turn retains its last words.
+  const showing = useStays(!!open, 320);
+  const trace = (hasTrace || half) && (
+    <div className="hm-did" data-trace-disclosure={hasTrace ? "" : undefined}>
+      <div className="hm-foot">
+        {hasTrace && (
+          <button type="button" data-f="proc" className="companion-msg-foot-btn hm-bits" aria-expanded={!!open} onClick={() => setOpen(open ? "" : "all")}>
+            {active && <Spin />}{[did.length ? t`过程 ${did.length} 步` : t`思考摘要`, took >= 1000 && lasted(took), ...news].filter(Boolean).map((bit, i) => <span key={i}>{i > 0 && "· "}{bit}</span>)}<Icon name="chev" className="xs" />
+          </button>
         )}
-      </>
-    }>
-      <Words whole={whole} />
+        {lead && !showing && groups.some(g => g.text) && (
+          <span className="ax-log-preview">{groups.map(g => g.text && <span key={g.id} data-turn-progress>{g.text}</span>)}</span>
+        )}
+        {half && <span data-unfinished className="hm-sub">{t`停在半截`}</span>}
+      </div>
+      {!open && did.filter(s => isBlockedStatus(s.status)).map((s, i) => <Blocked key={s.id ?? i} step={s} />)}
+      {hasTrace && (
+        <Fold open={!!open} part="proc" className="hm-proc">
+          <Steps steps={steps} active={active} live={false} notes={lead} thoughts onAll={() => setOpen("all")} onOpenDiff={onOpenDiff} />
+          {ran && <Ran {...ran} />}
+        </Fold>
+      )}
+    </div>
+  );
+  return (
+    <Reply at={at} over={over} activity={lead && trace} alone={!hasWords(whole)} copy={text || undefined} onQuote={onQuote}
+      below={<><Files files={files} />{!lead && trace}</>}>
+      <Words whole={lead ? { text: final, session_id: session } : whole} />
     </Reply>
   );
 }

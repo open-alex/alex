@@ -42,7 +42,7 @@ export function stepNow(steps: ToolRunSummary[]) {
   return now && [now.verb, now.object].filter(Boolean).join(" ");
 }
 
-const thought = (step: ToolRunSummary) => sanitizeDisplayText(extractOutputText(step) || step.summary || step.input_preview || "");
+export const thought = (step: ToolRunSummary) => sanitizeDisplayText(extractOutputText(step) || step.summary || step.input_preview || "");
 
 /** 过程，一步一行，点开看它的命令、输出或者改了哪几行。 */
 export function Steps({ steps, active, unsure, live, notes, thoughts, onAll, onOpenDiff }: {
@@ -74,7 +74,7 @@ export function Steps({ steps, active, unsure, live, notes, thoughts, onAll, onO
       {all.slice(before).map((step, i) => (
         <Fragment key={step.id ?? before + i}>
           {notes && step.progress_before?.trim() && <div className="md hm-between" data-turn-progress={notes === "again" ? undefined : ""}><MarkdownMessage content={step.progress_before.trim()} /></div>}
-          {step.kind === "thinking" ? <p className="hm-between hm-sub" data-trace-thinking>{thought(step)}</p> : <Step step={step} active={active} unsure={unsure} onOpenDiff={onOpenDiff} />}
+          {step.kind === "thinking" ? <div className="hm-between hm-sub" data-trace-thinking aria-label={t`思考摘要`}><Icon name="sparkles" className="xs" /><span>{thought(step)}</span></div> : <Step step={step} active={active} unsure={unsure} onOpenDiff={onOpenDiff} />}
         </Fragment>
       ))}
       {!live && waited >= 1000 && <div className="hm-env"><Icon name="hourglass" className="xs" /><span>{t`另等你批准 ${formatTurnDuration(waited)}`}</span></div>}

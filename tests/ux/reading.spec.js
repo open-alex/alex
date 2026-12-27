@@ -1,0 +1,64 @@
+import { test, expect, capture } from "./fixture.js";
+import { laptop } from "./device.js";
+
+test.use({ entry: "domain", here: false });
+const brief = "已找到漏项，先比对两份明细。";
+const response = [
+  "## 审核结论",
+  "本次共核对 3 项，版本和接口通过了测试。**缓存迁移还需要补一名负责人。**",
+  "| 变更 | 影响 | 当前进度 | 对接方 |",
+  "| --- | --- | --- | --- |",
+  "| 数据库升级 | 两个服务 | 通过 | 平台组 |",
+  "| 缓存迁移 | 订单服务 | 待确认 | 待补充 |",
+  "| 客户端协议 | 移动端 | 通过 | 客户端组 |",
+  "",
+  "核对时用的是 `release.json`，可在原对话继续补充。",
+].join("\n");
+
+for (const width of [390, 1440]) {
+  test("会话正文使用阅读栏全宽，过程按时间列在结论之前，不重复摘要 " + width, async ({ page, site, request }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const device = await laptop(request,site);
+    try {
+      await page.goto("/c");
+      await page.locator("main textarea:visible").fill("核对这次发布的三个变更，列出还在等谁。");
+      await page.getByRole("button", { name:"发送消息", exact:true }).click();
+      const run = await device.turn();
+      run.writes(brief);
+      run.uses("run1","git status --short"); run.used("run1","git status --short","release.json");
+      run.thinks("s1","需要在变更清单里核对迁移负责人。");
+      run.thinks("s2","");
+      run.uses("run2","npm test"); run.used("run2","npm test","17 passed");
+      run.writes(response);
+      const result = page.locator("[data-turn-answer]").last();
+      await expect(result.locator("table tbody tr")).toHaveCount(3);
+      await capture(page,"streaming");
+      run.ends(response);
+      await expect(page.locator('[id^="reply-"] [data-turn-answer] table tbody tr')).toHaveCount(3);
+      const body=page.locator('[data-intent="answer"]').last();
+      const sizes=await body.evaluate(el=>({width:el.getBoundingClientRect().width, parent:el.parentElement.getBoundingClientRect().width, pad:parseFloat(getComputedStyle(el).paddingLeft), shape:getComputedStyle(el).backgroundColor}));
+      await test.info().attach("column.json", { contentType:"application/json", body:JSON.stringify(sizes) });
+      expect.soft(sizes.width/sizes.parent).toBeGreaterThan(0.97);
+      expect.soft(sizes.pad).toBeLessThanOrEqual(2);
+      expect.soft(sizes.shape).toBe("rgba(0, 0, 0, 0)");
+      const trace = page.locator("[data-trace-disclosure]").first();
+      const toggle = trace.getByRole("button", { name:/^过程 2 步/ });
+      await expect(toggle).toHaveAttribute("aria-expanded","false");
+      expect.soft((await trace.boundingBox()).y).toBeLessThan((await body.boundingBox()).y);
+      await capture(page,"conclusion");
+      await toggle.click();
+      await expect(trace.locator("[data-trace-thinking]")).toHaveText(["需要在变更清单里核对迁移负责人。"]);
+      await expect(trace.locator("[data-trace-cmd]")).toHaveCount(2);
+      await trace.locator("[data-trace-cmd]").last().click();
+      await expect(trace.locator("[data-shell-card]")).toContainText("17 passed");
+      await expect(page.getByText(brief,{exact:true})).toHaveCount(1);
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+      await capture(page,"with-steps");
+      await toggle.click();
+      await expect(trace.locator("[data-trace-cmd]")).toHaveCount(0);
+      await expect(result).toContainText("缓存迁移还需要补一名负责人");
+      await page.reload();
+      await expect(page.locator("[data-turn-answer] table tbody tr")).toHaveCount(3);
+    } finally {device.leave()}
+  });
+}

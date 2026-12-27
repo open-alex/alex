@@ -1,0 +1,114 @@
+/* The reading rail is also the composer's measure. Only the user's words
+   need a bubble. Metadata belongs below the reply, never beside the text. */
+.look .companion-talk-stage[data-look=prose] {
+  --companion-col-width: var(--reading-width, 780px);
+}
+.look [data-look=prose] .companion-msg-row.is-companion {
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 2px;
+}
+.look [data-look=prose] .companion-msg-bubble[data-intent=answer] {
+  flex: none;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.look [data-look=prose] .companion-msg-bubble .companion-msg-body {
+  width: 100%;
+  align-self: stretch;
+}
+.look [data-look=prose] .companion-msg-companion-col { gap: 4px; }
+.look [data-look=prose] .companion-msg-companion-lead { gap: 4px; }
+.look [data-look=prose] .companion-msg-side-meta.is-companion {
+  align-self: flex-start;
+  display: flex;
+  flex-direction: row;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  transform: none;
+  position: static;
+  pointer-events: auto;
+  opacity: 1;
+}
+.look [data-look=prose] .companion-msg-side-meta.is-companion .companion-msg-hover-time {
+  order: 2;
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+  margin-inline-start: 4px;
+}
+.look [data-look=prose] .is-companion .companion-msg-side-row { flex-wrap:wrap; }
+.look [data-look=prose] .hm-over { padding-left: 0; }
+.look [data-look=prose] .hm-foot { margin: 0; min-height: 23px; }
+.look [data-look=prose] .hm-c { font-weight: 400; }
+.look [data-look=prose] .hm-did { width: 100%; min-width: 0; }
+.look [data-look=prose] .hm-proc { width: 100%; max-width: 100%; }
+.look [data-look=prose] .hm-proc[data-open=false] { margin-top: 0; }
+.look [data-look=prose] .hm-did .hm-foot { gap: 4px; }
+.look [data-look=prose] .hm-did .hm-bits {
+  padding-inline: 0 4px;
+  font-size: var(--text-caption);
+  white-space: normal;
+  text-align: start;
+  height: auto;
+  min-height: 24px;
+  flex-wrap: wrap;
+}
+.look [data-look=prose] .ax-log-preview {
+  flex: 1 1 80px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--secondary);
+  font-size: var(--text-caption);
+}
+.look [data-look=prose] .ax-log-preview > span+span { margin-inline-start: .5em; }
+.look [data-look=prose] .hm-proc .activity-stack {
+  margin: 4px 0 6px 7px;
+  padding: 0 0 0 9px;
+  border-inline-start: 1px solid var(--hairline);
+}
+.look [data-look=prose] .hm-proc [data-trace-thinking] {
+  display:flex;
+  align-items:baseline;
+  gap:8px;
+  margin:0;
+  padding:5px 6px;
+  color:var(--secondary);
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  line-height:1.6;
+}
+.look [data-look=prose] [data-trace-thinking] svg { flex: none; }
+.look [data-look=prose] .hm-proc .hm-between .alex-codex-prose { font-size:inherit; line-height:1.6; }
+.look [data-look=prose] .hm-run .activity-stack,
+.look [data-look=prose] .hm-run .turn-group,
+.look [data-look=prose] .hm-did .hm-out { max-width:100%; min-width:0; }
+.look [data-look=prose] .hm-run .work-head { font-size:var(--text-nav); }
+.look [data-look=prose] .companion-msg-body .alex-codex-prose > :is(h1,h2,h3,h4) {
+  font-weight:600;
+  line-height:1.4;
+  margin:1.15em 0 .45em;
+}
+.look [data-look=prose] .companion-msg-body .alex-codex-prose > :first-child { margin-top:0; }
+.look [data-look=prose] .companion-msg-body .alex-codex-prose > :last-child { margin-bottom:0; }
+.look [data-look=prose] .alex-codex-prose :is(th,td) { vertical-align:top; }
+.look [data-look=prose] .companion-msg-body .alex-codex-prose table { min-width:min(100%,36rem); }
+.look [data-look=prose] .companion-msg-body .alex-codex-prose th { font-weight:550; }
+.look [data-look=prose] .companion-vrow.is-highlighted .companion-msg-bubble[data-intent=answer] {
+  outline:2px solid color-mix(in srgb,var(--brand-accent) 60%,transparent);
+  outline-offset:3px;
+}
+@media(max-width:767px) {
+  .look [data-look=prose] .companion-msg-side-meta.is-companion .companion-msg-side-row { gap:4px; }
+  .look [data-look=prose] .hm-did .hm-bits { min-height: 32px; }
+  .look [data-look=prose] .companion-msg-body :is(pre,table) { overscroll-behavior-x:contain; }
+}

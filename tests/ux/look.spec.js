@@ -59,7 +59,7 @@ async function measures(page, table) {
 
 const both = {
   ".companion-msg-user-bubble": { "font-size": "15px", "line-height": "23.4px", padding: "9px 15px", "border-radius": "22px" },
-  ".companion-msg-bubble": { "border-radius": "22px" },
+  ".companion-msg-bubble": { "border-radius": "0px" },
   ".companion-msg-body p": { "font-size": "15px", "line-height": "24.3px" },
   ".hm-go": { "font-size": "11px" },
   ".companion-msg-foot-btn": { "font-size": "11px" },
@@ -69,9 +69,9 @@ const both = {
   ".companion-failure-card": { "border-radius": "22px" },
 };
 const size = {
-  1440: { ".companion-msg-bubble": { padding: "11px 16px" }, ".topbar": { height: "44px" }, ".tab": { height: "44px" }, ".composer": { "border-radius": "28px", height: "108px" }, ".composer .send": { width: "30px", height: "30px" },
+  1440: { ".companion-msg-bubble": { padding: "2px 0px" }, ".topbar": { height: "44px" }, ".tab": { height: "44px" }, ".composer": { "border-radius": "28px", height: "108px" }, ".composer .send": { width: "30px", height: "30px" },
     ".composer-editor": { "font-size": "15px" }, "[data-owner-card]": { width: "284px", "border-radius": "16px" }, "[data-owner-card] .companion-orow-title": { "font-size": "13.5px" } },
-  390: { ".companion-msg-bubble": { padding: "11px 15px" }, ".mob-scope-pill": { height: "40px" }, ".hm-strip": { height: "32px", "border-radius": "999px", "font-size": "12px" }, ".composer": { height: "52px" }, ".composer .send": { width: "44px", height: "44px" } },
+  390: { ".companion-msg-bubble": { padding: "2px 0px" }, ".mob-scope-pill": { height: "40px" }, ".hm-strip": { height: "32px", "border-radius": "999px", "font-size": "12px" }, ".composer": { height: "52px" }, ".composer .send": { width: "44px", height: "44px" } },
 };
 const colour = {
   light: { ".companion-msg-user-bubble": { "background-color": "color(srgb 0.913725 0.929412 0.960784)", color: "rgb(27, 32, 43)" }, ".companion-msg-body p": { color: "rgb(24, 25, 29)" }, ".hm-go": { color: "rgb(94, 98, 108)" },
@@ -79,13 +79,12 @@ const colour = {
   dark: { ".companion-msg-user-bubble": { "background-color": "color(srgb 0.145098 0.168627 0.211765)", color: "rgb(239, 242, 248)" }, ".companion-msg-body p": { color: "rgb(237, 239, 244)" }, ".hm-go": { color: "rgb(159, 165, 178)" },
     ".approval-card": { "background-color": "color(srgb 0.12549 0.133333 0.160784 / 0.7696)", "border-top-color": "oklab(0.469727 0.0116329 0.0250484)" }, ".companion-failure-card": { "border-top-color": "oklab(0.448806 0.0407883 0.00214981)" } },
 };
-const bubble = { 1440: { light: "color(srgb 0.934375 0.94129 0.955119)", dark: "color(srgb 0.122938 0.130458 0.157265)" }, 390: { light: "color(srgb 0.937788 0.938148 0.939526)", dark: "color(srgb 0.148415 0.152779 0.173119)" } };
 
 for (const width of [1440, 390]) for (const theme of ["light", "dark"])
   test.describe(width + " " + theme, () => {
     test.use({ entry: width === 390 ? "domain" : "local", viewport: { width, height: 844 }, colorScheme: theme, hasTouch: width === 390 });
 
-    test("首页的字号、圆角、边距、颜色和定稿的原型一样", async ({ page }) => {
+    test("首页保留原色、发送气泡和控件，回答改为无底色的通栏正文", async ({ page }) => {
       await useAlexPalette(page, theme);
       await filled(page);
       await page.goto("/");
@@ -93,7 +92,7 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
       await page.waitForTimeout(600); // 等进场的动效走完
       await measures(page, both);
       await measures(page, size[width]);
-      await measures(page, { ...colour[theme], ".companion-msg-bubble": { "background-color": bubble[width][theme] } });
+      await measures(page, { ...colour[theme], ".companion-msg-bubble": { "background-color": "rgba(0, 0, 0, 0)" } });
       expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       await capture(page, "look");
       const answer = page.locator("[data-answer=msg_1a]");
@@ -104,16 +103,18 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
       await capture(page, "ran");
     });
 
-    if (theme === "light") test("回答里的表格、有序列表、代码和长行都在气泡里，放不下的横着滚", async ({ page, request, site }) => {
+    if (theme === "light") test("回答里的表格、有序列表、代码和长行都在阅读栏里，放不下的横着滚", async ({ page, request, site }) => {
       const device = await laptop(request, site);
       const names = ["房间", "搬家前几天装箱", "箱子数量", "易碎品数量", "谁来负责", "放在新家哪里", "预计几点搬完", "备注"];
+      const many = [...names, "签收时间", "验货人", "楼层", "电梯编号"];
       const row = (n) => `| ${["书房", 9 + n, 12, 17, "小李", "二楼靠窗", "下午三点半", "先装不常用的"].join(" | ")} |`;
       const code = 'rsync -a --delete --exclude node_modules --exclude .cache "/Volumes/照片备份/2026/12" "/Volumes/备用硬盘/照片/2026/12" && echo 完成';
       const long = "https://example.com/" + "a1b2c3d4e5".repeat(18);
       await request.post("/api/v1/chat/send", { headers: { "X-Alex-Web": "1" }, data: { prompt: "把搬家清单排好，按最晚哪天要买的先后写，分清哪些是易碎的", harness: "fake" } });
       (await device.turn()).ends([
         "清单排好了，分三步。", "1. 先装不常用的\n2. 再装易碎的\n   - 杯子\n   - 相框\n3. 最后装天天用的", "| | 原来 | 现在 |\n|---|---|---|\n| 字数 | 1,180 | 620 |\n| 步骤 | 没写 | 6 步 |",
-        `| ${names.join(" | ")} |\n|${"---|".repeat(8)}\n${[1, 2, 3].map(row).join("\n")}`, "```bash\n" + code + "\nls\n```", "照着这一页核对：" + long, "核对完了。"].join("\n\n"));
+        `| ${names.join(" | ")} |\n|${"---|".repeat(8)}\n${[1, 2, 3].map(row).join("\n")}`,
+        `| ${many.join(" | ")} |\n|${"---|".repeat(many.length)}\n${row(4)} 明早 | 小王 | 3 | 5 |`, "```bash\n" + code + "\nls\n```", "照着这一页核对：" + long, "核对完了。"].join("\n\n"));
       await page.goto("/");
       const bubble = page.locator("[data-answer] .companion-msg-bubble");
       await page.getByRole("button", { name: "看全文" }).click();
@@ -136,7 +137,10 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
       await expect(small.locator("td")).toHaveCount(6);
       expect(await scrolls(small), "三列的不用滚").toBe(false);
       await expect(wide.locator("td")).toHaveCount(24);
-      expect(await scrolls(wide), "八列的横着滚").toBe(true);
+      expect(await scrolls(wide), "桌面通栏能装下八列，手机只横滚表格").toBe(width === 390);
+      const extra = bubble.locator("table").nth(2);
+      await expect(extra.locator("td")).toHaveCount(12);
+      expect(await scrolls(extra), "十二列超过阅读栏时仅表格横向滚动").toBe(true);
       for (const cell of await wide.locator("tbody tr").first().locator("td").all())
         expect(await cell.evaluate((el) => el.clientWidth), "每一格都还能看").toBeGreaterThan(60);
       const block = bubble.locator("pre").first();
@@ -150,7 +154,7 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
       expect(await scrolls(block), "一行很长的命令横着滚").toBe(true);
       const room = await page.locator("[data-timeline]").boundingBox(), box = await bubble.boundingBox();
       expect(box.x + box.width).toBeLessThanOrEqual(room.x + room.width - 12);
-      for (const it of [small, wide, block]) {
+      for (const it of [small, wide, extra, block]) {
         const frame = await it.evaluate((el) => (el.closest(".ui-codec, .overflow-x-auto") ?? el).getBoundingClientRect().right);
         expect(frame, "没有超出气泡").toBeLessThanOrEqual(box.x + box.width + 1);
       }
