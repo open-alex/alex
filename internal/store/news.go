@@ -176,10 +176,17 @@ func (s *Store) UnreadThreads(ctx context.Context) (n int, err error) {
 // OwnerWord tells through which entry the owner said a sentence, or nothing if
 // nobody proved that it was him.
 func (s *Store) OwnerWord(ctx context.Context, id domain.MessageID) (string, error) {
+	entry, _, err := s.OwnerWordSource(ctx, id)
+	return entry, err
+}
+
+// OwnerWordSource includes the original account, so a queued delivery
+// cannot be addressed to an account bound after the owner spoke.
+func (s *Store) OwnerWordSource(ctx context.Context, id domain.MessageID) (string, string, error) {
 	entry, err := s.GetSystemState(ctx, ownerWordKey(id))
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
-	entry, _, _ = strings.Cut(entry, " ") // his account goes with it
-	return entry, err
+	entry, account, _ := strings.Cut(entry, " ")
+	return entry, account, err
 }

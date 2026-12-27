@@ -49,6 +49,7 @@ func taskAnswers(ctx context.Context, h *Hub, since time.Time) (out []notice, er
 			if c.answer, err = whatItSaid(ctx, h, r.Reply); err != nil {
 				return nil, err
 			}
+			c.state.Finding = outputOf(ctx, h, tr, r)
 			out = append(out, c)
 			break
 		}
@@ -68,13 +69,22 @@ func whatItSaid(ctx context.Context, h *Hub, reply domain.MessageID) (text strin
 }
 
 // sendFinding sends it like any other answer.
-func sendFinding(ctx context.Context, client *OpenLarkFeishuClient, target FeishuReplyTarget, c notice) (string, error) {
+func sendFinding(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, target FeishuReplyTarget, c notice) (string, error) {
 	in := FeishuReplyCardInput{Title: c.title, Markdown: c.answer, State: FeishuTurnStateCompleted, ThreadID: string(c.thread), ChatType: target.ChatType}
 	if target.WebBaseURL != "" {
 		in.WebURL = strings.TrimRight(target.WebBaseURL, "/") + c.path()
 	}
-	cards := BuildFeishuReplyCards(in, FeishuCardLinkOptions{WebBaseURL: target.WebBaseURL, Brand: client.Brand(), LinkOpenMode: target.LinkOpenMode})
-	return client.SendReplyCards(ctx, target, cards, noticePrefix+c.id)
+	var got brought
+	if source := c.state.Finding; source != nil && target.ChatType == "p2p" && !target.Restricted && source.allowed(ctx, h) {
+		got = bring(ctx, h, client, c.row.ID, c.thread, c.answer)
+		in.Whole, in.Markdown = got.whole, in.Markdown+got.note
+	}
+	cards := BuildFeishuReplyCards(in, FeishuCardLinkOptions{WebBaseURL: target.WebBaseURL, Brand: client.Brand(), LinkOpenMode: target.LinkOpenMode, Pictures: got.pictures})
+	sent, err := client.SendReplyCards(ctx, target, cards, noticePrefix+c.id)
+	if err == nil {
+		err = got.queueFiles(context.WithoutCancel(ctx), h)
+	}
+	return sent, err
 }
 
 // missedRuns lists tasks that did not run when they should have. No conversation

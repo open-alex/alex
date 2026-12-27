@@ -343,7 +343,11 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 			case store.NewsSender:
 				kind = "news"
 			}
-			b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: kind, At: l.At, line: l}, talk)
+			row := &timelineRow{ID: string(l.ID), Kind: kind, At: l.At, line: l}
+			if kind == "news" {
+				row.Session = l.Session
+			}
+			b.put(l.ID, row, talk)
 		}
 	}
 	return err

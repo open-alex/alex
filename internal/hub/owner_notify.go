@@ -47,9 +47,10 @@ type ownerNotices struct {
 
 // noticeState is the payload of a row.
 type noticeState struct {
-	Why   string    `json:"why,omitempty"`  // tells the page what kept the card back
-	Card  string    `json:"card,omitempty"` // the card it went out on, while nobody knows whether that arrived
-	Retry time.Time `json:"retry,omitzero"` // Feishu turned it down and gets it again then
+	Finding *scheduledAnswer `json:"finding,omitempty"`
+	Why     string           `json:"why,omitempty"`  // tells the page what kept the card back
+	Card    string           `json:"card,omitempty"` // the card it went out on, while nobody knows whether that arrived
+	Retry   time.Time        `json:"retry,omitzero"` // Feishu turned it down and gets it again then
 
 	Message string `json:"message_id,omitempty"` // the card in Feishu, for an owner who replies to it
 
@@ -209,7 +210,11 @@ func (n *ownerNotices) deliver(ctx context.Context, cfg domain.FeishuConfig, lis
 		c, ok := cases[id]
 		_ = json.Unmarshal([]byte(row.PayloadJSON), &c.state)
 		if ok && c.known == "" {
-			if c.row = row; !h.now().Before(c.state.Retry) {
+			c.row = row
+			if !c.recorded && c.state.Finding != nil {
+				c.save(ctx, h) // keep the original binding while Feishu is away
+			}
+			if !h.now().Before(c.state.Retry) {
 				due = append(due, c)
 			}
 		} else if ok || all && c.state.Say == "" { // news can have come in since the list was made
@@ -245,11 +250,15 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 	for queue := groupNotices(due); len(queue) > 0; {
 		card := queue[0]
 		queue = queue[1:]
+		to := backTo(ctx, h, card.cases[0], target)
 		for _, c := range card.cases { // even a crash must not send it as something new
+			if f := c.state.Finding; f != nil {
+				f.Route.ChatID, f.Route.ChatType, f.Route.ReplyTo, f.Route.FeishuThreadID = to.ChatID, to.ChatType, to.OriginMessageID, to.FeishuThreadID
+			}
 			c.state.Card = card.id
 			c.save(ctx, h)
 		}
-		sent, err := sendNotice(ctx, h, client, backTo(ctx, h, card.cases[0], target), card)
+		sent, err := sendNotice(ctx, h, client, to, card)
 		ctx := context.WithoutCancel(ctx)
 		refused := turnedDown(err)
 		if err == nil || refused {
@@ -336,7 +345,7 @@ func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, targe
 	defer cancel()
 	c := card.cases[0]
 	if c.answer != "" {
-		return sendFinding(ctx, client, target, c)
+		return sendFinding(ctx, h, client, target, c)
 	}
 	if card.id == c.id && c.approval != nil {
 		return h.feishuLive.sendApprovalCard(ctx, h.feishuLive.trackApproval(*c.approval, client, target), c.title)
