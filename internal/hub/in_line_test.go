@@ -12,8 +12,8 @@ import (
 
 // lined has a sentence begin once another conversation is done. It is about to be worked
 // on when this returns. more goes into what is asked of Alex, and meanwhile is what he does
-// while it still waits.
-func (s *site) lined(words string, more map[string]any, meanwhile func(domain.ThreadID)) (domain.ThreadID, domain.MissionID, *aTurn) {
+// while it still waits. If he words it differently by then, that is what it begins with.
+func (s *site) lined(words string, more map[string]any, meanwhile func(domain.ThreadID), then ...string) (domain.ThreadID, domain.MissionID, *aTurn) {
 	s.t.Helper()
 	s.checks("")
 	first, _ := s.asksFor("按钮改大一点")
@@ -34,7 +34,10 @@ func (s *site) lined(words string, more map[string]any, meanwhile func(domain.Th
 	s.checks("passed")
 	s.settle()
 	on := s.running()
-	if on == nil || on.cmd.ThreadID != tid || !strings.Contains(on.cmd.UserPrompt, words) {
+	if len(then) > 0 {
+		words = then[0]
+	}
+	if on == nil || on.cmd.ThreadID != tid || !strings.Contains(on.cmd.UserPrompt, "「"+words+"」") {
 		s.t.Fatalf("it has not begun: %+v", on)
 	}
 	return tid, mid, on
