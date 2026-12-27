@@ -343,6 +343,11 @@ msgstr "{0, plural, one {{0} chat} other {{0} chats}}"
 msgid "{0} 条看不出是不是你写的，没有看"
 msgstr "{0} skipped, not clearly written by you"
 
+#. placeholder {0}: r.runs
+#: src/components/telemetry/UsageByWork.tsx
+msgid "{0} 条记录"
+msgstr "{0} records"
+
 #. placeholder {0}: delivery.unchecked
 #: src/pages/MissionsPage.tsx
 msgid "{0} 条验收条件未勾选"
@@ -402,6 +407,11 @@ msgstr "{0} s"
 #: src/pages/KnowledgePatrol.tsx
 msgid "{0} 组待核实"
 msgstr "{0, plural, one {{0} group} other {{0} groups}} to verify"
+
+#. placeholder {0}: r.turns
+#: src/components/telemetry/UsageByWork.tsx
+msgid "{0} 轮"
+msgstr "{0} turns"
 
 #. placeholder {0}: g.name
 #. placeholder {1}: talks.length
@@ -987,6 +997,10 @@ msgstr "Alex · hooks only"
 msgid "Alex · 仅 HTTP"
 msgstr "Alex · HTTP only"
 
+#: src/components/telemetry/UsageByWork.tsx
+msgid "Alex 判断与归类"
+msgstr "Alex decisions and classification"
+
 #: src/pages/ChannelsPage.tsx
 msgid "Alex 助理"
 msgstr "Alex assistant"
@@ -1011,9 +1025,17 @@ msgstr "Before Alex commits for a project, what you said about that change, the 
 msgid "Alex 没有正常回应（{status}），请稍后再试"
 msgstr "Alex did not answer properly ({status}). Try again later"
 
+#: src/components/telemetry/UsageByWork.tsx
+msgid "Alex 生成标题"
+msgstr "Alex title generation"
+
 #: src/pages/ProfileExtras.tsx
 msgid "Alex 的名字和头像"
 msgstr "Alex's name and picture"
+
+#: src/pages/TelemetryPage.tsx
+msgid "Alex 自己"
+msgstr "Alex"
 
 #. placeholder {0}: buildLabel(alex.version, alex.commit)
 #: src/pages/NodesPage.tsx
@@ -1560,6 +1582,7 @@ msgid "事件映射"
 msgstr "Event mapping"
 
 #: src/components/shell/pages.ts
+#: src/components/telemetry/UsageByWork.tsx
 msgid "事项"
 msgstr "Missions"
 
@@ -1882,12 +1905,6 @@ msgstr "Session start · can block"
 msgid "会话工具桥接"
 msgstr "Session tool bridge"
 
-#. placeholder {0}: totals.succeeded_runs
-#. placeholder {1}: totals.failed_runs
-#: src/components/telemetry/UsageKpis.tsx
-msgid "会话成功 {0} · 失败 {1}"
-msgstr "Sessions succeeded {0} · failed {1}"
-
 #. placeholder {0}: sampleText(totals.first)
 #: src/components/telemetry/UsageKpis.tsx
 msgid "会话首条　{0}"
@@ -1934,6 +1951,7 @@ msgid "低 (low)"
 msgstr "Low (low)"
 
 #: src/components/home/Bubble.tsx
+#: src/pages/TelemetryPage.tsx
 msgid "你"
 msgstr "You"
 
@@ -1948,6 +1966,11 @@ msgstr "The last one you talked in today"
 #: src/components/home/SaidRow.tsx
 msgid "你停下了"
 msgstr "You stopped it"
+
+#. placeholder {0}: totals.interrupted_runs
+#: src/components/telemetry/UsageKpis.tsx
+msgid "你停下的 {0}"
+msgstr "Stopped by you {0}"
 
 #: src/components/home/TaskPane.tsx
 msgid "你写的完成标准"
@@ -2432,6 +2455,11 @@ msgstr "Preferences"
 msgid "偏好识别 · {0}"
 msgstr "Spotting preferences · {0}"
 
+#. placeholder {0}: totals.succeeded_runs
+#: src/components/telemetry/UsageKpis.tsx
+msgid "做完 {0}"
+msgstr "Completed {0}"
+
 #. placeholder {0}: away.done
 #: src/components/home/AwayLine.tsx
 msgid "做完 {0} 件"
@@ -2603,6 +2631,7 @@ msgstr "Select all importable repositories"
 #: src/components/shell/Tree.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/pages/NodesPage.tsx
+#: src/pages/TelemetryPage.tsx
 msgid "全部"
 msgstr "All"
 
@@ -2822,6 +2851,10 @@ msgstr "Dismiss notice"
 #: src/pages/NodeDetailPage.tsx
 msgid "其中 1 个位置留给你刚说的话"
 msgstr "One place is kept for what you say yourself"
+
+#: src/components/telemetry/UsageByWork.tsx
+msgid "其他"
+msgstr "Other"
 
 #. placeholder {0}: pending.hubUrl
 #: src/components/nodes/PairNodeDialog.tsx
@@ -3168,6 +3201,10 @@ msgstr "Delete device {0}"
 #: src/pages/ProfileEditor.tsx
 msgid "删除这份 profile"
 msgstr "Delete this profile"
+
+#: src/pages/TelemetryPage.tsx
+msgid "别人"
+msgstr "Others"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "别名"
@@ -3804,6 +3841,10 @@ msgstr "Rules for each project"
 #: src/components/topics/TopicMenu.tsx
 msgid "合成一件了，叫《{0}》"
 msgstr "Now one topic, “{0}”"
+
+#: src/components/telemetry/UsageByWork.tsx
+msgid "同一事项的对话合计，其余按对话列出。费用只统计执行器已上报的部分。"
+msgstr "Chats in the same mission are grouped. Other chats appear separately. Costs include only amounts reported by executors."
 
 #: src/pages/ProjectRepositories.tsx
 msgid "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
@@ -4444,6 +4485,11 @@ msgstr "days"
 msgid "失败"
 msgstr "Failed"
 
+#. placeholder {0}: totals.failed_runs
+#: src/components/telemetry/UsageKpis.tsx
+msgid "失败 {0}"
+msgstr "Failed {0}"
+
 #: src/components/Meet.tsx
 msgid "好"
 msgstr "OK"
@@ -4572,6 +4618,7 @@ msgstr "Scheduled"
 #: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
 #: src/pages/AutomationsPage.tsx
+#: src/pages/TelemetryPage.tsx
 msgid "定时任务"
 msgstr "Scheduled tasks"
 
@@ -4621,6 +4668,7 @@ msgstr "Contrast"
 #: src/components/shell/Phone.tsx
 #: src/components/shell/TabStrip.tsx
 #: src/components/shell/Tree.tsx
+#: src/components/telemetry/UsageByWork.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -5388,6 +5436,11 @@ msgstr "New session unlocked"
 msgid "已触发预算护栏自动暂停"
 msgstr "Paused automatically by the budget guard"
 
+#. placeholder {0}: totals.sessions
+#: src/components/telemetry/UsageKpis.tsx
+msgid "已记录结果的会话 {0}"
+msgstr "Sessions with an outcome {0}"
+
 #: src/pages/KnowledgePage.tsx
 msgid "已设为可对外，群里问到时 Alex 可以用它"
 msgstr "Public now; Alex may use it when a group asks"
@@ -5637,6 +5690,7 @@ msgid "当前使用内网明文 HTTP（<0>{0}</0>），仅建议在 Tailscale �
 msgstr "This uses plain HTTP on your network (<0>{0}</0>). Only do that over Tailscale or a trusted LAN; use HTTPS on public networks."
 
 #: src/components/telemetry/Breakdown.tsx
+#: src/components/telemetry/UsageByWork.tsx
 msgid "当前区间无明细记录。"
 msgstr "No detailed records in this range."
 
@@ -7228,6 +7282,10 @@ msgstr "No per-session tool mounting"
 msgid "无法加载能力矩阵：{0}"
 msgstr "Can’t load the capability matrix: {0}"
 
+#: src/components/telemetry/UsageByWork.tsx
+msgid "无法确定归属的记录"
+msgstr "Unattributed usage"
+
 #: src/components/chat/TableReader.tsx
 msgid "无法访问剪贴板，请导出 CSV"
 msgstr "Clipboard unavailable. Export CSV instead."
@@ -7255,6 +7313,10 @@ msgstr "Everyday (workhorse)"
 #: src/pages/Groups.tsx
 msgid "早先建的主机器人收不到进群、退群的消息。到飞书开放平台打开这个应用，在「事件与回调」里加上这三个事件，再发布一个版本："
 msgstr "A main bot from some time ago is not told when it joins or leaves a group. Open its app in the Feishu developer console, add these three events under Events & Callbacks and publish a version:"
+
+#: src/pages/TelemetryPage.tsx
+msgid "早期记录，发起人未知"
+msgstr "Older records with unknown origin"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "时序图"
@@ -7575,8 +7637,13 @@ msgstr "Off · {0}"
 msgid "未启用 {0}"
 msgstr "{0} off"
 
+#: src/components/telemetry/UsageByWork.tsx
+msgid "未命名事项"
+msgstr "Untitled mission"
+
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
+#: src/components/telemetry/UsageByWork.tsx
 #: src/shell/CommandPalette.tsx
 msgid "未命名对话"
 msgstr "Untitled chat"
@@ -7651,6 +7718,10 @@ msgstr "No directory"
 #: src/pages/KnowledgePage.tsx
 msgid "未记录来源"
 msgstr "No source recorded"
+
+#: src/components/telemetry/UsageByWork.tsx
+msgid "未记录轮数"
+msgstr "Turn count unavailable"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "未设置"
@@ -7892,6 +7963,10 @@ msgstr "View current instruction"
 #: src/components/chat/chatUtils.ts
 msgid "查看授权工具"
 msgstr "View authorized tools"
+
+#: src/components/telemetry/UsageByWork.tsx
+msgid "查看更多"
+msgstr "Show more"
 
 #: src/pages/KnowledgePage.tsx
 msgid "查看来源与变更历史"
@@ -9968,6 +10043,11 @@ msgstr "Results"
 msgid "结果不明"
 msgstr "Outcome unknown"
 
+#. placeholder {0}: totals.unknown_runs
+#: src/components/telemetry/UsageKpis.tsx
+msgid "结果不明 {0}"
+msgstr "Outcome unknown {0}"
+
 #: src/pages/NodeDetailPage.tsx
 msgid "结果未知"
 msgstr "Outcome unknown"
@@ -10301,6 +10381,10 @@ msgstr "Self-check"
 #: src/components/telemetry/BudgetCard.tsx
 msgid "花到每日上限时停下自动任务。Codex 和 Antigravity 不报价格，用多少都不计入花费，上限管不到它们。拿不到用量只提醒，不停"
 msgstr "Stops automatic work at the daily limit. Codex and Antigravity do not report prices, so what they use is not in the cost and the limit does not hold them back. Missing usage numbers are only pointed out"
+
+#: src/components/telemetry/UsageByWork.tsx
+msgid "花在哪件事"
+msgstr "Usage by mission and chat"
 
 #: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
@@ -10769,6 +10853,10 @@ msgstr "Read knowledge document"
 #: src/components/chat/chatUtils.ts
 msgid "读取飞书历史"
 msgstr "Read Feishu history"
+
+#: src/pages/TelemetryPage.tsx
+msgid "谁发起的"
+msgstr "Started by"
 
 #: src/pages/ProfilesPage.tsx
 msgid "谁把机器人拉进群都行，@ 它才回答，只用这份 profile 里选好的资料，只查不改。没有把握的留给你。"
@@ -12053,6 +12141,11 @@ msgstr "Out of quota, waiting"
 #: src/pages/NodeDetailPage.tsx
 msgid "额度暂停"
 msgstr "Paused: quota"
+
+#. placeholder {0}: totals.quota_runs
+#: src/components/telemetry/UsageKpis.tsx
+msgid "额度暂停 {0}"
+msgstr "Paused at quota limit {0}"
 
 #: src/components/telemetry/QuotaCard.tsx
 msgid "额度没读到。"
