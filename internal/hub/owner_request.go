@@ -256,7 +256,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, say.Errorf("参数不对：%w", err)
 	}
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
-		"goal": c.goal, "later": c.later, "check": c.check, "recheck": c.recheck, "put_back": c.putBack, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
+		"goal": c.goal, "later": c.later, "check": c.check, "recheck": c.recheck, "put_back": c.putBack, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait, "drop": c.drop,
 		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
 		"schedule": c.schedule, "cancel_schedule": c.cancelSchedule, tellWhenDone: c.tellDone,
 	}[c.q.Action]
@@ -919,9 +919,10 @@ func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) 
 	if done, meant, err := cancelsHandover(ctx, c); meant || err != nil {
 		return done, err
 	}
-	if done, meant, err := c.drops(ctx); meant || err != nil {
-		return done, err
-	}
+	return c.callsOff(ctx)
+}
+
+func (c *ownerCall) callsOff(ctx context.Context) (store.OwnerRequest, error) {
 	control, tr, q, err := c.lastCondition(ctx)
 	if err != nil || control.WaitID == "" {
 		if done, meant, e := c.leavesCopy(ctx); meant || e != nil {
@@ -943,9 +944,42 @@ func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) 
 	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: receipt}, nil
 }
 
-// drops is that he does not want any more what waited its turn and then broke off. What
-// comes after it does not wait for it then. Files that it has changed are his to decide on.
-func (c *ownerCall) drops(ctx context.Context) (done store.OwnerRequest, meant bool, err error) {
+// drop is that he does not want any more what waits here for its turn, or broke off once
+// that had come. What comes after it does not wait for it then. A goal of his stays open.
+func (c *ownerCall) drop(ctx context.Context) (store.OwnerRequest, error) {
+	if done, meant, err := cancelsHandover(ctx, c); meant || err != nil {
+		return done, err
+	}
+	if done, meant, err := c.dropsHalf(ctx); meant || err != nil {
+		return done, err
+	}
+	done, err := c.callsOff(ctx)
+	if err != nil {
+		return done, err
+	}
+	control, err := c.h.store.Control(ctx, c.th.MissionID)
+	if err != nil || !control.PutOff || control.Reminder || control.WaitID != "" || control.Uncommitted.Open() || !endsByItself(ctx, c.h, c.th.MissionID) {
+		return done, err
+	}
+	it, _, err := c.h.store.LastWait(ctx, c.th.MissionID)
+	if err != nil {
+		return done, err
+	}
+	control.Asked, control.AskAt = false, time.Time{}
+	return c.dropped(ctx, control, it.Prompt)
+}
+
+func (c *ownerCall) dropped(ctx context.Context, control store.MissionControl, what string) (done store.OwnerRequest, err error) {
+	control.HalfDone, control.Dropped = store.HalfDone{}, endsByItself(ctx, c.h, c.th.MissionID)
+	if _, err = c.h.store.ChangeControl(ctx, c.th.MissionID, store.ControlChange{State: control, Now: c.h.now()}); err != nil {
+		return done, err
+	}
+	staysInCopy(ctx, c.h, c.th.ID)
+	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: say.T("「%s」不做了。", plainLabel(what, 48))}, nil
+}
+
+// dropsHalf does it with what broke off. Files that it has changed are his to decide on.
+func (c *ownerCall) dropsHalf(ctx context.Context) (done store.OwnerRequest, meant bool, err error) {
 	left := halfInLine(ctx, c.h, c.th.ID)
 	if len(left.Half) == 0 {
 		return done, false, nil
@@ -957,16 +991,12 @@ func (c *ownerCall) drops(ctx context.Context) (done store.OwnerRequest, meant b
 	if u := control.Uncommitted; u.Open() {
 		return done, true, say.Errorf("它改了一半的文件还没有提交：%s。本人不要的话，先把它改的这些改回去；要留着，请他回「检查并提交」", u.What())
 	}
-	control.HalfDone, control.Dropped = store.HalfDone{}, true
-	if _, err = c.h.store.ChangeControl(ctx, c.th.MissionID, store.ControlChange{State: control, Now: c.h.now()}); err != nil {
-		return done, true, err
-	}
-	staysInCopy(ctx, c.h, c.th.ID)
 	what := c.th.Title
 	if words := slices.DeleteFunc(whatHeAsked(ctx, c.h, left.Half), ordersOn); len(words) > 0 {
 		what = words[0]
 	}
-	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: say.T("「%s」不做了。", plainLabel(what, 48))}, true, nil
+	done, err = c.dropped(ctx, control, what)
+	return done, true, err
 }
 
 func (c *ownerCall) takeOver(ctx context.Context) (store.OwnerRequest, error) {

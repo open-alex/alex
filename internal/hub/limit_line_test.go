@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"net/http"
 	"slices"
 	"strings"
@@ -366,10 +367,13 @@ func TestHeDropsWhatBrokeOffInLine(t *testing.T) {
 			s, second, third, mid, turn := threeInLine(t)
 			breaks(s, turn)
 			turn = s.turn(second, "算了，验证码不做了")
-			if !strings.Contains(turn.cmd.LedgerBlock, "前面「给登录页加验证码」没做完") || !strings.Contains(turn.cmd.LedgerBlock, "cancel_wait") {
+			if !strings.Contains(turn.cmd.LedgerBlock, "前面「给登录页加验证码」没做完") || !strings.Contains(turn.cmd.LedgerBlock, "的 drop") {
 				t.Errorf("the model does not hear what he drops: %q", turn.cmd.LedgerBlock)
 			}
-			if got := asks(t, s.h, turn.cmd, map[string]any{"action": "cancel_wait"})["receipt"]; got != "「给登录页加验证码」不做了。" {
+			if _, no := calls(t, s.h, turn.cmd, ownerRequestTool, map[string]any{"action": "cancel_wait"}); !strings.Contains(no, "没有还在等的事") {
+				t.Errorf("it does not wait any more, and the model hears %q", no)
+			}
+			if got := asks(t, s.h, turn.cmd, map[string]any{"action": "drop"})["receipt"]; got != "「给登录页加验证码」不做了。" {
 				t.Errorf("he reads %q", got)
 			}
 			s.ends(turn, "done")
@@ -397,7 +401,7 @@ func TestHeDropsAHalfInLine(t *testing.T) {
 	s.ends(turn, "failed")
 	half := turn
 	turn = s.turn(second, "算了，验证码不做了")
-	if _, no := calls(t, s.h, turn.cmd, ownerRequestTool, map[string]any{"action": "cancel_wait"}); !strings.Contains(no, "title.go") || !strings.Contains(no, "改回去") {
+	if _, no := calls(t, s.h, turn.cmd, ownerRequestTool, map[string]any{"action": "drop"}); !strings.Contains(no, "title.go") || !strings.Contains(no, "改回去") {
 		t.Fatalf("the model hears %q", no)
 	}
 	s.ends(turn, "done")
@@ -408,24 +412,66 @@ func TestHeDropsAHalfInLine(t *testing.T) {
 	}
 }
 
-// He takes what there is of it as it is, and so it is done.
+// He does not want it any more before its turn has even come. That ends it as well, and what
+// waits for it begins. The one in front of it has nothing to do with that.
+func TestHeDropsWhatStillWaitsItsTurn(t *testing.T) {
+	s := newSite(t)
+	s.checks("")
+	first, front := s.asksFor("按钮改大一点")
+	inLine := func(after domain.ThreadID, text, then string) domain.ThreadID {
+		t.Helper()
+		tid := another(t, s.h, text, nil).ThreadID
+		s.settle()
+		turn := s.running()
+		asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "conversation", "thread_id": after, "then": then})
+		s.ends(turn, "done")
+		return tid
+	}
+	second := inLine(first, "按钮改完，给登录页加验证码", "给登录页加验证码")
+	third := inLine(second, "验证码做完再写公告", "写公告")
+	mid := s.about(second)
+	turn := s.turn(second, "算了，验证码不做了")
+	if got := asks(t, s.h, turn.cmd, map[string]any{"action": "drop"})["receipt"]; got != "「给登录页加验证码」不做了。" {
+		t.Errorf("he reads %q", got)
+	}
+	s.ends(turn, "done")
+	if got := missionStatus(t, s.h, mid); got != domain.MissionArchived {
+		t.Fatalf("%s %+v", got, s.control(mid))
+	}
+	if next := s.running(); next == nil || next.cmd.ThreadID != third || !strings.Contains(next.cmd.UserPrompt, "本人说那件不做了") {
+		t.Fatalf("the third has not begun: %+v", next)
+	}
+	s.isOver(front, false)
+}
+
+// He takes what there is of it as it is, and so it is done, whether he has said something
+// else there before or not.
 func TestHeTakesTheHalfInLineAsItIs(t *testing.T) {
-	for how, breaks := range map[string]func(s *site, turn *aTurn){"出错": breaksOff["出错"], "设备断开": func(s *site, turn *aTurn) { s.loses(turn) }} {
-		t.Run(how, func(t *testing.T) {
-			t.Parallel()
-			s, second, third, mid, turn := threeInLine(t)
-			s.edit("title.go", "半截")
-			breaks(s, turn)
-			s.ends(s.turn(second, "日志在哪"), "done")
-			if turn = s.running(); turn != nil || len(s.took) != 1 {
-				t.Fatalf("提交了 %v，在做 %+v", s.took, turn)
-			}
-			s.says(second, "检查并提交", nil)
-			s.isOver(mid, true)
-			if next := s.running(); next == nil || next.cmd.ThreadID != third {
-				t.Fatalf("the third has not begun: %+v", next)
-			}
-		})
+	for how, breaks := range map[string]func(s *site, turn *aTurn){
+		"额度用完": breaksOff["额度用完"], "出错": breaksOff["出错"], "设备断开": func(s *site, turn *aTurn) { s.loses(turn) },
+	} {
+		for _, before := range []string{"", "日志在哪"} {
+			t.Run(how+"，"+cmp.Or(before, "直接说"), func(t *testing.T) {
+				t.Parallel()
+				s, second, third, mid, turn := threeInLine(t)
+				s.edit("title.go", "半截")
+				breaks(s, turn)
+				if before != "" {
+					s.ends(s.turn(second, before), "done")
+				}
+				s.settle()
+				if turn = s.running(); turn != nil || len(s.took) != 1 {
+					t.Fatalf("提交了 %v，在做 %+v", s.took, turn)
+				}
+				s.says(second, "检查并提交", nil)
+				s.settle()
+				s.isOver(mid, true)
+				s.wants(mid, "刚完成", "done", "已提交到 mac 的 main")
+				if next := s.running(); next == nil || next.cmd.ThreadID != third {
+					t.Fatalf("the third has not begun: %+v", next)
+				}
+			})
+		}
 	}
 }
 

@@ -31,7 +31,7 @@ type workState struct {
 	path    string // of its page
 	thread  domain.ThreadID
 	mission domain.MissionID // its open goal
-	closed  bool             // he has confirmed the goal of this conversation, which may have gone on since
+	closed  bool             // the goal of this conversation is, which may have gone on since
 
 	done    bool
 	his     bool   // he has confirmed it
@@ -81,10 +81,11 @@ func workOf(ctx context.Context, h *Hub, q waitRequest) (w workState, err error)
 			if err != nil {
 				return w, err
 			}
-			w.closed = m.Status == domain.MissionCompleted && len(revs) > 0 && revs[len(revs)-1].AuthorID != alexAuthor
 			if w.dropped, err = droppedByHim(ctx, h, m); err != nil {
 				return w, err
 			}
+			w.closed = m.Status == domain.MissionCompleted || w.dropped
+			w.his = m.Status == domain.MissionCompleted && len(revs) > 0 && revs[len(revs)-1].AuthorID != alexAuthor
 		}
 	} else {
 		m, revs, err := h.store.GetMission(ctx, q.Mission)
@@ -174,11 +175,12 @@ func (w *workState) lookAt(ctx context.Context, h *Hub) error {
 		return nil
 	}
 	last := turns[0]
-	if w.closed && last.settled {
-		w.his, w.done = true, true
+	if w.closed && last.settled { // however that turn ended
+		w.done = true
 		return nil
 	}
-	left := store.ChoiceState("") // how the last question of that turn ended
+	w.his, w.dropped = false, false // that was before
+	left := store.ChoiceState("")   // how the last question of that turn ended
 	for _, c := range asked {
 		if c.State == store.ChoiceOpen || c.State == store.ChoicePicked && c.Request != "" {
 			w.asksHim(say.T("《%s》在等你选一个做法", w.title))
@@ -522,7 +524,8 @@ func keepWaiting(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 
 // answeredInTurn closes what only had to wait for its turn once it has been answered and
 // there is nothing to commit, as what he asks for right away would not be open either. later
-// says that this cannot be told yet. What would keep the next one waiting keeps it open.
+// says that this cannot be told yet. What would keep the next one waiting keeps it open,
+// unless he does not want it any more: what it left in its copy is there for him all the same.
 func answeredInTurn(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (over, later bool) {
 	if left, err := openTasks(ctx, h, mid); err != nil || left > 0 || c.LeftHalf() || !endsByItself(ctx, h, mid) {
 		return false, err != nil
@@ -531,7 +534,7 @@ func answeredInTurn(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 	if err := w.lookAt(ctx, h); err != nil || w.goesOn && w.note == "" {
 		return false, true
 	}
-	if left, there := leftInCopy(ctx, h, c.Thread); !w.done || there && left.Turn != "" { // even if he has put that line away
+	if left, there := leftInCopy(ctx, h, c.Thread); !c.Dropped && (!w.done || there && left.Turn != "") { // even if he has put that line away
 		return false, false
 	}
 	c.Phase, c.Detail, c.Asked, c.AskAt = "over", say.T("已回复，结果在原对话里。"), false, time.Time{}

@@ -129,7 +129,7 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	was := c
 	c.Uncommitted, c.Unseen = nil, nil // that goes on by itself
 	c.SetAside()
-	c.PutOff = c.PutOff || q.made
+	c.PutOff, c.Dropped = c.PutOff || q.made, false
 	c.Reminder = q.Kind == "time" && q.AnswerOnly && (q.made || c.Reminder)
 	if q.Thread != "" {
 		th, e := h.store.GetThread(ctx, q.Thread)
@@ -763,7 +763,7 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	}
 	if again && left == c.LeftHalf() {
 		over := false
-		if status == "done" && reply != "" {
+		if status == "done" && reply != "" || c.Dropped {
 			over, _ = answeredInTurn(ctx, h, mid, c)
 		}
 		return over
@@ -780,7 +780,7 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 		op.State = c
 		return tellResult(ctx, h, mid, op) == nil
 	}
-	if status == "done" && reply != "" && c.PutOff {
+	if (status == "done" && reply != "" || c.Dropped) && c.PutOff {
 		if over, later := answeredInTurn(ctx, h, mid, c); over || later {
 			return over
 		}

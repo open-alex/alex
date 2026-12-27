@@ -82,6 +82,7 @@ func everyRequest(h *Hub, t *testing.T) []map[string]any {
 		{"action": "wait", "until": "conversation", "thread_id": talk, "then": "继续整理日志"},
 		{"action": "extend_wait", "seconds": 60},
 		{"action": "cancel_wait"},
+		{"action": "drop"},
 		{"action": "take_over"},
 		{"action": "create_project", "name": "蓝鲸"},
 		{"action": "update_profile", "name": "登录页"},

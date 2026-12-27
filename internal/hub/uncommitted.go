@@ -296,6 +296,9 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		case unsure:
 			doubt(u)
 		case commit != "": // but he may have changed his mind since, or wants to see what another conversation did
+			if len(u.Half) > 0 { // he takes it as it is, see checkNow
+				c.HalfDone = store.HalfDone{}
+			}
 			past := maps.Clone(u.Past)
 			if past == nil {
 				past = map[domain.ThreadID]domain.MessageID{}
@@ -981,6 +984,9 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (s
 	}
 	if !c.Held() {
 		return say.T("已经在检查了，结果出来会告诉你。"), nil
+	}
+	if err = settleCut(ctx, h, mid, say.T("设备中途断了，这一轮没做完。你让 Alex 照现在的样子检查。")); err != nil {
+		return "", err
 	}
 	verify := c.Job != nil && c.Job.Finish == "verify"
 	switch {

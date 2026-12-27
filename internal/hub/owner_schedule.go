@@ -45,7 +45,7 @@ func (c *ownerCall) claim() string {
 		return q.Action + ":" + string(q.Schedule)
 	case "later":
 		return q.Action + ":" + domain.ComputeHash(strings.TrimSpace(q.Goal))[:16]
-	case "cancel_wait", "take_over":
+	case "cancel_wait", "drop", "take_over":
 		if q.Everything {
 			return q.Action + ":all"
 		}

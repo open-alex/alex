@@ -291,6 +291,100 @@ func TestWhatWaitedInLineAndIsHisToSee(t *testing.T) {
 	}
 }
 
+// It broke off in its copy, and he does not want it any more. The next one begins, and what it
+// had changed there stays his to decide on. If he only wants it left there for now, he still
+// has it to finish, and the next one waits.
+func TestHeDropsWhatBrokeOffInItsCopy(t *testing.T) {
+	broken := func(t *testing.T, half bool) (r *copyRig, top, sum SendResult, does func(words string, actions ...string)) {
+		t.Helper()
+		r = calcRig(t)
+		r.judges()
+		del, _ := r.say("看看 del 命令怎么写", nil)
+		top, dir := r.inLine(del, "等 del 那条做完，再加 top 命令")
+		r.ends(top)
+		sum, _ = r.inLine(top, "等 top 那条做完，再加 sum 命令")
+		r.ends(sum)
+		r.ends(del)
+		r.itsTurn(top)
+		if half {
+			r.put(dir, "top.go", "package app\n\n// half\n")
+		}
+		r.hand.events <- protocol.AdapterEvent{SessionID: top.SessionID, Kind: "error", Text: "exit 1"}
+		waitForCondition(t, 30*time.Second, func() bool { return r.h.AtRest(t.Context(), top.ThreadID) }, "the turn to end")
+		if half {
+			r.untilItWaits(top, "top.go")
+		}
+		return r, top, sum, func(words string, actions ...string) {
+			t.Helper()
+			res, _ := r.say(words, map[string]any{"thread_id": string(top.ThreadID)})
+			for _, action := range actions {
+				asks(t, r.h, protocol.DispatchCommandParams{SessionID: res.SessionID}, map[string]any{"action": action})
+			}
+			r.ends(res)
+		}
+	}
+	for name, half := range map[string]bool{"还没改": false, "改了一半": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, top, sum, does := broken(t, half)
+			does("算了，top 不做了", "drop")
+			if next := r.itsTurn(sum); !strings.Contains(next.UserPrompt, "本人说那件不做了") {
+				t.Errorf("the next one hears %q", next.UserPrompt)
+			}
+			if got := missionStatus(t, r.h, mustThread(t, r.h, top.ThreadID).MissionID); got != domain.MissionArchived {
+				t.Errorf("%s %+v", got, r.record(top))
+			}
+			if r.holds(r.repo, "top.go") {
+				t.Error("half of it is in his directory")
+			}
+			if half {
+				r.untilItWaits(top, "top.go")
+			}
+		})
+	}
+	t.Run("说了放回去，又先别放", func(t *testing.T) {
+		t.Parallel()
+		r, top, sum, does := broken(t, true)
+		other, _ := r.say("整理台账", nil)
+		does("放回去", "put_back")
+		waitForCondition(t, 30*time.Second, func() bool { return r.lines(top, "等它做完就自动放回去") == 1 }, "to be told")
+		does("先别放了", "cancel_wait")
+		r.ends(other)
+		for range 20 {
+			r.h.tickControls(t.Context())
+			putBackWaiting(t.Context(), r.h)
+			select {
+			case <-r.hand.began:
+				t.Fatal("the next one begins")
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		if _, there := leftInCopy(t.Context(), r.h, top.ThreadID); !there || r.holds(r.repo, "top.go") {
+			t.Error("it was put back all the same")
+		}
+		does("那 top 不做了", "drop")
+		r.itsTurn(sum)
+	})
+	t.Run("放回去并提交", func(t *testing.T) { // he takes the half as it is
+		t.Parallel()
+		r, top, sum, does := broken(t, true)
+		does("放回去并提交", "put_back", "check")
+		r.itsTurn(sum)
+		if r.comesTo(top, "刚完成", "没有推送（top.go）"); !r.holds(r.repo, "top.go") {
+			t.Error("it is not in his directory")
+		}
+	})
+	t.Run("检查并提交", func(t *testing.T) { // that is about his directory, where nothing is
+		t.Parallel()
+		r, top, _, _ := broken(t, true)
+		res, _ := r.say("这样就行，检查提交吧", map[string]any{"thread_id": string(top.ThreadID)})
+		if _, no := calls(t, r.h, protocol.DispatchCommandParams{SessionID: res.SessionID}, ownerRequestTool, map[string]any{"action": "check"}); !strings.Contains(no, "改动还在副本里") {
+			t.Errorf("the model hears %q", no)
+		}
+		r.ends(res)
+	})
+}
+
 // 「在副本里改」 and 「先留在副本里」 are about what he sends then. Once he has seen that and
 // had it put back, the next piece that waits in line in the same conversation is done in his
 // directory, and lets the one behind it begin.

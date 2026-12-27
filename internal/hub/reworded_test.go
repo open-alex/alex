@@ -122,7 +122,7 @@ func TestWhatWaitsIsRewordedAndStillComes(t *testing.T) {
 		s := newSite(t)
 		tid, mid, turn := s.lined(old, nil, func(tid domain.ThreadID) {
 			turn, mid := s.turn(tid, "要图形的，别用短信"), s.about(tid)
-			if note := s.rewords(turn, mid, now); !strings.Contains(note, "还在等") || !strings.Contains(note, now) || !strings.Contains(note, "cancel_wait") {
+			if note := s.rewords(turn, mid, now); !strings.Contains(note, "还在等") || !strings.Contains(note, now) || !strings.Contains(note, "的 drop") {
 				t.Errorf("the model hears %q", note)
 			}
 			s.ends(turn, "done")

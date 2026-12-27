@@ -56,9 +56,9 @@ func reword(ctx context.Context, g *MCPGateway, sess domain.Session, th domain.T
 		return m, rev, "", err
 	}
 	if after := stillToCome(ctx, g.hub, mid); after.id != "" {
-		note = "还在等：" + after.name + "。到时做「" + inFull(after.Instruction) + "」。他不要了，就用 " + ownerRequestTool + " 的 cancel_wait 取消。"
+		note = "还在等：" + after.name + "。到时做「" + inFull(after.Instruction) + "」。他不要了，就用 " + ownerRequestTool + " 的 drop。"
 		if after.AnswerOnly {
-			note += "到时只告诉他或查看，不动手；他要你到时动手做，就取消后用 wait 重新登记。"
+			note += "到时只告诉他或查看，不动手；他要你到时动手做，就用 cancel_wait 取消，再用 wait 重新登记。"
 		}
 	} else if before.id != "" {
 		note = "原来在等：" + before.name + "，到时做「" + inFull(before.Instruction) + "」。目标改了，这个等待已经取消。他还要的话，用 " + ownerRequestTool + " 的 wait 按新的说法重新登记；不要了，就跟他说一声已经取消。"
