@@ -434,7 +434,7 @@ func TestHeStopsWhatWaitedInLineAndDropsIt(t *testing.T) {
 				}
 				s.undo(first)
 				s.settle()
-			} else if got["receipt"] != "这件不做了。" {
+			} else if got["receipt"] != "「给登录页加验证码」不做了。" {
 				t.Errorf("he reads %q, and the model %q", got["receipt"], no)
 			}
 			if got := missionStatus(t, s.h, mid); got != domain.MissionArchived {

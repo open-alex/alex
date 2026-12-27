@@ -337,7 +337,7 @@ func TestWhatIsCalledOffInLineIsNotOver(t *testing.T) {
 	s.settle()
 	s.ticks(30 * time.Minute)
 	s.isOver(mid, false)
-	s.wants(mid, "待开始", "idle", "")
+	s.wants(mid, "等你", "review", "等待已取消")
 }
 
 // A goal that he has set, or said when it is done, is still his to close.

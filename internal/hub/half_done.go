@@ -16,7 +16,8 @@ import (
 // A turn that broke off has left half of something in the files, and the next one works in
 // the same files. That it ends well says nothing about what broke off before it. So what he
 // has asked for and is only half done stays on record with the change, until it is gone on
-// with, and he says so or presses the button for it. What he stops himself is not on it.
+// with, and he says so or presses the button for it. What he stops himself is only
+// on it if it waited its turn: even an answer there can start the next task.
 
 // goOnWord is what the page sends for him when he presses the button to go on, and what
 // Alex tells him to say, with a small letter where there are any.
@@ -36,7 +37,7 @@ func noteHalf(ctx context.Context, h *Hub, u *store.HalfDone, sess domain.Sessio
 		if len(u.Half) > 0 {
 			u.Vain = with(u.Vain, did)
 		}
-		if made && outcome != "interrupted" {
+		if made && (outcome != "interrupted" || waitedItsTurn(ctx, h, did)) {
 			u.Half = with(u.Half, did)
 		}
 	case "put back", "brought back":
@@ -125,6 +126,27 @@ func forgetHalfIn(ctx context.Context, h *Hub, tid domain.ThreadID) {
 	}
 }
 
+func waitedItsTurn(ctx context.Context, h *Hub, did []domain.MessageID) bool {
+	return slices.ContainsFunc(did, func(id domain.MessageID) bool {
+		_, put := putOff(ctx, h, id)
+		return put
+	})
+}
+
+// cancelledInLine identifies the request saved by answerControl. A turn
+// that started and broke off has its own message and remains unfinished.
+func cancelledInLine(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) bool {
+	if !c.LeftHalf() || len(c.Half) != 1 {
+		return false
+	}
+	tr, met, err := h.store.LastWait(ctx, mid)
+	if err != nil || met {
+		return false
+	}
+	asked, _, _, err := h.store.WaitAsked(ctx, tr.ID)
+	return err == nil && asked == c.Half[0]
+}
+
 // noteHalfInLine does it with what had waited its turn, whether it has changed anything or
 // not. Until it is done, what comes after it does not begin.
 func noteHalfInLine(ctx context.Context, h *Hub, mid domain.MissionID, sess domain.Session, command, outcome string) error {
@@ -136,10 +158,10 @@ func noteHalfInLine(ctx context.Context, h *Hub, mid domain.MissionID, sess doma
 		if err != nil || !c.PutOff {
 			return err
 		}
-		its := slices.ContainsFunc(toDo(ctx, h, sess, command), func(id domain.MessageID) bool {
-			_, put := putOff(ctx, h, id)
-			return put
-		})
+		if c.Asked && cancelledInLine(ctx, h, mid, c) {
+			return nil // the receipt for cancelling it, even in the turn that registered it
+		}
+		its := waitedItsTurn(ctx, h, toDo(ctx, h, sess, command))
 		was := c.HalfDone
 		if noteHalf(ctx, h, &c.HalfDone, sess, command, outcome, its); sameHalf(c.HalfDone, was) {
 			return nil

@@ -365,6 +365,8 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 			p.Owner = append(p.Owner, r)
 		case awaitsWord(ctx, h, m, c):
 			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, reached(ctx, h, c)))
+		case calledOff && !active && c.LeftHalf():
+			p.Owner = append(p.Owner, r)
 		case calledOff && !active: // there was a wait, and the owner no longer wants it
 			r.Phase = "idle"
 			p.Idle = append(p.Idle, r)
