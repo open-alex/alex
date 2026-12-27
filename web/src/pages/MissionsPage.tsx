@@ -1,6 +1,7 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
+import { MissionReview } from "@/components/MissionReview";
 import { WorkHeader } from "./WorkHeader";
 import { instructionSummary, isRepair, workCode } from "@/lib/workStatus";
 import { ChevronRight, Search } from "lucide-react";
@@ -22,7 +23,6 @@ import {
   Play,
   MessagesSquare,
   History,
-  CheckCircle2,
   FolderKanban,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -509,17 +509,7 @@ function Work({
   });
   const busy = his.some((i) => ["pending", "in_flight"].includes(i.status));
   const closed = ["completed", "archived"].includes(m.Status);
-  const latest = data.revisions?.at(-1);
-  const criteria = latest?.Milestones || [];
-  const [optimistic, setOptimistic] = useState<number[] | null>(null);
-  const checked = optimistic ?? w.checked;
-  // What is not committed was shown to the owner in this state of the goal. In
-  // another one he has to be told anew.
-  const [leave, setLeave] = useState<string>();
-  const delivery = data.delivery;
-  const leaving = !!leave && leave === delivery?.generation;
   const change = useMutation({
-    onSettled: () => setOptimistic(null),
     mutationFn: (patch: Parameters<typeof api.changeMission>[2]) =>
       api.changeMission(m.ID, m.CurrentRevisionNo, patch),
     onSuccess: async () => {
@@ -899,88 +889,7 @@ function Work({
                 </div>
               </CardContent>
             </Card>
-            <Card>
-              <CardHeader
-                title={t`验收条件`}
-                action={
-                  criteria.length ? (
-                    <Badge>
-                      {checked.length} / {criteria.length}
-                    </Badge>
-                  ) : undefined
-                }
-              />
-              <CardContent>
-                <div className={stack}>
-                  {criteria.length ? (
-                    <>
-                      <progress
-                        className="h-1 w-full overflow-hidden rounded-full accent-[var(--success)] [&::-webkit-progress-bar]:bg-[var(--fill)] [&::-webkit-progress-value]:bg-[var(--success)]"
-                        max={criteria.length}
-                        value={checked.length}
-                      />
-                      {criteria.map((label, i) => (
-                        <label
-                          key={i}
-                          className="flex items-start gap-2 break-words"
-                        >
-                          <input
-                            type="checkbox"
-                            className="mt-0.5 size-4 shrink-0 accent-[var(--success)]"
-                            checked={checked.includes(i)}
-                            disabled={closed || change.isPending}
-                            onChange={(e) => {
-                              const next = e.target.checked
-                                ? [...checked, i]
-                                : checked.filter((x) => x !== i);
-                              setOptimistic(next);
-                              change.mutate({ checked: next });
-                            }}
-                          />
-                          {label}
-                        </label>
-                      ))}
-                    </>
-                  ) : (
-                    <p className={small}>{t`未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。`}</p>
-                  )}
-                  {m.Status === "active" && (
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      {(delivery?.unfinished || leaving) && (
-                        <p className={small + " min-w-0 flex-1"}>
-                          {leaving
-                            ? t`${delivery?.leftover ?? ""}。算做完以后它们留在设备上不动，不会检查也不会提交。`
-                            : t`${delivery?.unfinished ?? ""}。等有了结果再确认做完。`}
-                        </p>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        icon={<CheckCircle2 size={15} />}
-                        disabled={
-                          disabled ||
-                          change.isPending ||
-                          !!delivery?.unfinished ||
-                          checked.length !== criteria.length
-                        }
-                        onClick={() => {
-                          if (delivery?.leftover && !leaving)
-                            setLeave(delivery.generation);
-                          else
-                            change.mutate({
-                              action: "complete",
-                              checked,
-                              leave: leaving ? leave : undefined,
-                            });
-                        }}
-                      >
-                        {leaving ? t`留下这些文件，算做完` : t`验收并完成`}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
+            <MissionReview missionID={m.ID} disabled={disabled || change.isPending} />
           </div>
         )}
         {section === 1 && (
