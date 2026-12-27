@@ -1220,6 +1220,10 @@ msgstr "A profile says what a bot answers, how it talks, and which tools and mat
 msgid "一共有 {0} 个文件放不回去"
 msgstr "{0} files cannot be put back in all"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "一批任务的处理结果"
+msgstr "Results for a batch of tasks"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "一次性令牌"
 msgstr "One-time token"
@@ -7359,10 +7363,6 @@ msgstr "Add to my profile"
 #: src/components/models/ClassifierPanel.tsx
 msgid "放进闲聊"
 msgstr "Small talk"
-
-#: src/pages/PrivateNoticesSwitch.tsx
-msgid "整批任务回执"
-msgstr "Batch summaries"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "整条对话"

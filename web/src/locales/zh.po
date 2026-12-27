@@ -1220,6 +1220,10 @@ msgstr "一份 profile 写清一个机器人解决什么、怎么说话、能用
 msgid "一共有 {0} 个文件放不回去"
 msgstr "一共有 {0} 个文件放不回去"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "一批任务的处理结果"
+msgstr "一批任务的处理结果"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "一次性令牌"
 msgstr "一次性令牌"
@@ -7359,10 +7363,6 @@ msgstr "放进我的画像"
 #: src/components/models/ClassifierPanel.tsx
 msgid "放进闲聊"
 msgstr "放进闲聊"
-
-#: src/pages/PrivateNoticesSwitch.tsx
-msgid "整批任务回执"
-msgstr "整批任务回执"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "整条对话"

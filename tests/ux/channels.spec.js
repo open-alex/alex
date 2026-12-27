@@ -240,6 +240,7 @@ test.describe("域名入口", () => {
       return route.fulfill({ json: { session_id: "again", brand: "feishu", expires_at: new Date(Date.now() + 60000).toISOString(), interval_sec: 1, create_url: "https://example.invalid/", qr_svg: "<svg></svg>" } });
     });
     await page.goto("/channels");
+    await expect(page.getByRole("switch", { name: "一批任务的处理结果", exact: true })).toBeChecked();
     const box = page.getByRole("region", { name: "补权限", exact: true });
     await expect(box).toContainText("比现在新建的少 2 项权限");
     await button("补权限").click();
