@@ -100,14 +100,14 @@ msgstr "(offline)"
 #. placeholder {3}: hoverDay.runs
 #. placeholder {4}: hoverDay.cost > 0 ? ` · $${hoverDay.cost.toFixed(4)}` : ""
 #: src/components/telemetry/UsageHeatmap.tsx
-msgid "{0} · {1} Token（缓存 {2}）· {3} 次{4}"
-msgstr "{0} · {1, plural, one {{1} token} other {{1} tokens}} (cached {2}) · {3, plural, one {{3} run} other {{3} runs}}{4}"
+msgid "{0} · {1} Token（缓存 {2}）· {3} 条记录{4}"
+msgstr "{0} · {1, plural, one {{1} token} other {{1} tokens}} (cached {2}) · {3, plural, one {{3} record} other {{3} records}}{4}"
 
 #. placeholder {0}: many(row.total_tokens)
 #. placeholder {1}: row.runs
 #: src/components/shell/Frame.tsx
-msgid "{0} · {1} 次"
-msgstr "{0} · {1, plural, one {{1} run} other {{1} runs}}"
+msgid "{0} · {1} 条记录"
+msgstr "{0} · {1, plural, one {{1} record} other {{1} records}}"
 
 #. placeholder {0}: nh.Version || "ready"
 #: src/components/models/ExecSheet.tsx
@@ -440,14 +440,14 @@ msgstr "{0}, {1} conversations, {waits} waiting for you"
 
 #. placeholder {0}: cell.day
 #. placeholder {0}: pt.day
-#. placeholder {1}: cell.tokens
+#. placeholder {1}: cell.tokens.toLocaleString(locale)
 #. placeholder {1}: daySum.toLocaleString(locale)
 #. placeholder {2}: cell.runs
 #. placeholder {2}: pt.runs
 #: src/components/telemetry/UsageChart.tsx
 #: src/components/telemetry/UsageHeatmap.tsx
-msgid "{0}: {1} tokens, {2} 次"
-msgstr "{0}: {1, plural, one {{1} token} other {{1} tokens}}, {2, plural, one {{2} run} other {{2} runs}}"
+msgid "{0}: {1} tokens, {2} 条记录"
+msgstr "{0}: {1, plural, one {{1} token} other {{1} tokens}}, {2, plural, one {{2} record} other {{2} records}}"
 
 #. placeholder {0}: node.Name
 #: src/components/models/modelUtils.ts
@@ -9652,7 +9652,9 @@ msgstr "Usage breakdown"
 msgid "用量报表加载失败。"
 msgstr "Could not load the usage report."
 
+#: src/components/models/ExecSheet.tsx
 #: src/components/telemetry/UsageKpis.tsx
+#: src/pages/ModelsPage.tsx
 msgid "用量记录"
 msgstr "Usage records"
 
@@ -11518,10 +11520,6 @@ msgstr "Steps, {0}"
 msgid "过程 {0} 步"
 msgstr "{0, plural, one {{0} step} other {{0} steps}}"
 
-#: src/pages/ModelsPage.tsx
-msgid "运行"
-msgstr "Runs"
-
 #: src/components/chat/chatUtils.ts
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
@@ -11540,10 +11538,6 @@ msgstr "Run command"
 #: src/pages/ChannelsPage.tsx
 msgid "运行模式"
 msgstr "Run mode"
-
-#: src/components/models/ExecSheet.tsx
-msgid "运行轮次"
-msgstr "Turns run"
 
 #: src/components/telemetry/UsageHeatmap.tsx
 msgid "近 {TOTAL_DAYS} 天内有 {activeDays} 天活跃"
