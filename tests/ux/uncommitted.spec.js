@@ -39,9 +39,22 @@ if(act.limit) {
   process.exit(1);
 }
 if(act.fails) {console.log(JSON.stringify({type:"result",is_error:true,api_error_status:500,terminal_reason:"api_error",result:"API Error: 500 upstream"}));process.exit(1);}
+// Keep this executor in the owner's checkout until the other turn has
+// acquired its automatic copy. The independent check starts after it exits.
+if(act.holdCheckout) {
+  console.log(JSON.stringify({type:"stream_event",event:{type:"content_block_delta",delta:{type:"text_delta",text:act.says}}}));
+  const delay=new Int32Array(new SharedArrayBuffer(4));
+  for(let until=Date.now()+90000;!fs.existsSync(__dirname+"/finish-first");) {
+    if(Date.now()>until) throw Error("no second turn");
+    Atomics.wait(delay,0,0,50);
+  }
+}
 if(act.hangs) setTimeout(()=>{},120000);
 else console.log(JSON.stringify({type:"result",result:act.says,usage:{input_tokens:8,output_tokens:6}}));`;
 
+// Keep the first real Go check pending until the second task is on record.
+// Its marker lives outside the checkout in this test's private scratch folder.
+const waitForQueue = -1;
 const calc = (result, seconds = 0) => `package qa\n\nconst seconds = ${seconds}\n\nfunc result() int { return ${result} }\n`;
 
 const test = fixture.extend({
@@ -57,12 +70,27 @@ const test = fixture.extend({
     await writeFile(join(repo, "calc_test.go"), `package qa
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
 
 func TestResult(t *testing.T) {
-	time.Sleep(seconds * time.Second)
+	if seconds == ${waitForQueue} {
+		if err := os.WriteFile(filepath.Join(os.TempDir(), "checking"), []byte("ready"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for until := time.Now().Add(90 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(os.TempDir(), "queued")); err == nil {
+				break
+			} else if !os.IsNotExist(err) || time.Now().After(until) {
+				t.Fatal(err)
+			}
+		}
+	} else {
+		time.Sleep(seconds * time.Second)
+	}
 	if result() != 42 {
 		t.Fatal("calculation mismatch")
 	}
@@ -73,9 +101,20 @@ func TestResult(t *testing.T) {
     await writeFile(join(hubHome, "nodes", "local", "workspace-grant.json"),
       JSON.stringify({ work_root: work, scratch_root: scratch, checkout: repo, verification: "go-test", target_branch: "main" }));
     const owners = async () => [git("status", "--porcelain"), git("diff", "--cached"), git("diff"), await readFile(join(repo, "draft.txt"), "utf8")];
+    const checking = () => expect.poll(() => readFile(join(scratch, "checking"), "utf8").catch(() => ""), { timeout: 45_000 }).toBe("ready");
     await use({
       git,
+      checking,
       head: () => git("rev-parse", "HEAD"),
+      finishFirst: () => writeFile(join(hubHome, "finish-first"), ""),
+      copyContents: async (dir) => {
+        expect(dir.startsWith(join(hubHome, "nodes", "local", "worktrees") + "/")).toBe(true);
+        return readFile(join(dir, "calc.go"), "utf8");
+      },
+      releaseCheck: async () => {
+        await checking();
+        await writeFile(join(scratch, "queued"), "");
+      },
       now: () => readFile(join(repo, "calc.go"), "utf8"),
       told: () => readFile(join(hubHome, "told"), "utf8"),
       plan: (turn, repair = { fails: true }) => writeFile(join(hubHome, "plan.json"), JSON.stringify({ turn, repair })),
@@ -117,6 +156,24 @@ async function host(page, repo) {
 async function say(page, text) {
   await page.locator("textarea:visible").fill(text);
   await page.getByRole("button", { name: "发送消息" }).click();
+}
+
+// The owner did not request a copy. A simultaneous writer requires one,
+// while an independent check takes place in its own checkout.
+async function queueCalculation(page, mode) {
+  const submitted = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/chat/send");
+  await say(page, "等上一处做完，把计算结果改对");
+  const response = await submitted;
+  expect(response.ok()).toBeTruthy();
+  const requested = response.request().postDataJSON().write_intent ?? false;
+  expect(requested).toBe(false);
+  const next = await response.json();
+  expect(next.worktree_mode).toBe(mode);
+  await test.info().attach("queue-placement.json", {
+    body: JSON.stringify({ requested, mode: next.worktree_mode }),
+    contentType: "application/json",
+  });
+  return next.thread_id;
 }
 
 // The owner has begun something of his own in the file as well. The work is done in a
@@ -182,18 +239,20 @@ test.describe("从域名", () => {
   test("排着等前一件的活，做完检查并提交就算完成，不再问他做完没有", async ({ page, repo }) => {
     test.setTimeout(120_000);
     await host(page, repo);
-    await repo.plan({ write: calc(42, 15), says: "先改了一版" });
+    await repo.plan({ write: calc(42, waitForQueue), says: "先改了一版" });
     await say(page, "先改一版计算");
     await expect(page).toHaveURL(/\/c\/thr_/);
     const first = page.url().split("/").at(-1).split("?")[0], before = repo.head();
     await expect(page.getByText("先改了一版").first()).toBeVisible({ timeout: 30_000 });
     await repo.plan({ queues: { thread_id: first, then: "把计算结果改对" }, says: "排好了" });
     await page.goto("/c");
-    await say(page, "等上一处做完，把计算结果改对");
+    await repo.checking();
+    await queueCalculation(page, "none");
     await expect(page.getByText("那条做完，做完就开始这一件").first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("排好了").first()).toBeVisible({ timeout: 30_000 });
     expect(repo.head(), "前一件在检查时就排上了").toBe(before);
     await repo.plan({ write: calc(42), says: "改好了" });
+    await repo.releaseCheck();
     await expect(page.getByText("这一处改动检查通过，已提交到").first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText("由你确认")).toHaveCount(0);
     expect(repo.git("rev-list", "--count", before + "..HEAD")).toBe("2");
@@ -207,7 +266,7 @@ test.describe("从域名", () => {
   test("排着等前一件的活只要回答，答完就算完成，事项页不说没有核实", async ({ page, repo }) => {
     test.setTimeout(120_000);
     await host(page, repo);
-    await repo.plan({ write: calc(42, 15), says: "先改了一版" });
+    await repo.plan({ write: calc(42, waitForQueue), says: "先改了一版" });
     await say(page, "先改一版计算");
     await expect(page).toHaveURL(/\/c\/thr_/);
     const first = page.url().split("/").at(-1).split("?")[0];
@@ -217,6 +276,7 @@ test.describe("从域名", () => {
     await say(page, "等上一处做完，核对计算结果改对没有");
     await expect(page.getByText("排好了").first()).toBeVisible({ timeout: 30_000 });
     await repo.plan({ says: "核对过了，结果是对的" });
+    await repo.releaseCheck();
     await expect(page.getByText("核对过了，结果是对的").first()).toBeVisible({ timeout: 60_000 });
     await page.goto("/progress");
     await expect(lane(page, "done")).toContainText("已回复，结果在原对话里");
@@ -233,26 +293,38 @@ test.describe("从域名", () => {
   test("排着等前一件的活轮到时额度用完，写明几点接着做，到点自己做完再提交，不来问他", async ({ page, repo }) => {
     test.setTimeout(240_000);
     await host(page, repo);
-    await repo.plan({ write: calc(42, 15), says: "先改了一版" });
+    await repo.plan({ holdCheckout: true, write: calc(42, waitForQueue), says: "先改了一版" });
     await say(page, "先改一版计算");
     await expect(page).toHaveURL(/\/c\/thr_/);
     const first = page.url().split("/").at(-1).split("?")[0], before = repo.head();
     await expect(page.getByText("先改了一版").first()).toBeVisible({ timeout: 30_000 });
     await repo.plan({ queues: { thread_id: first, then: "把计算结果改对" }, says: "排好了" });
     await page.goto("/c");
-    await say(page, "等上一处做完，把计算结果改对");
+    const next = await queueCalculation(page, "auto");
+    await repo.finishFirst();
     await expect(page.getByText("排好了").first()).toBeVisible({ timeout: 30_000 });
     await repo.plan({ write: calc(8), limit: 30 });
+    await repo.releaseCheck();
     const stopped = page.locator("[data-stopped]").last();
     await expect(stopped).toContainText(/额度用完了，约 .+ 恢复，到点自己接着做/, { timeout: 60_000 });
     const thread = page.url();
+    const detail = await page.evaluate(async (id) => (await fetch("/api/v1/threads/" + id)).json(), next);
+    expect(detail.session.Status).toBe("paused_quota");
+    const inCopy = await repo.copyContents(detail.session.WorktreePath);
+    expect(inCopy).toBe(calc(8));
+    const original = await repo.now();
+    expect(original).toBe(calc(42, waitForQueue));
+    await test.info().attach("while-waiting.json", {
+      body: JSON.stringify({ state: detail.session.Status, original, inCopy }),
+      contentType: "application/json",
+    });
     await repo.plan({ write: calc(42), says: "改好了" });
     await page.goto("/progress");
     await expect(lane(page, "waiting")).toContainText(/额度用完了，约 .+ 恢复，到点自己接着做/);
     await expect(lane(page, "owner")).toHaveCount(0);
     await capture(page, "queued-limit");
     expect(repo.git("rev-list", "--count", before + "..HEAD"), "做到一半的没有提交").toBe("1");
-    expect(await repo.now(), "半截还在副本里").toBe(calc(42, 15));
+    expect(await repo.now(), "半截还在副本里").toBe(calc(42, waitForQueue));
     await page.goto(thread);
     await expect(page.getByText("额度恢复了，接着做。", { exact: true })).toBeVisible({ timeout: 60_000 });
     await expect.poll(repo.told, { timeout: 30_000 }).toContain("那一轮要做的是：\n\n把计算结果改对");
