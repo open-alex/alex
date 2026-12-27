@@ -3295,6 +3295,7 @@ msgid "加入项目"
 msgstr "Add to project"
 
 #: src/components/home/TaskPane.tsx
+#: src/components/MissionReply.tsx
 #: src/components/shell/Frame.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/Unread.tsx
@@ -3367,6 +3368,10 @@ msgstr "The one-time pairing token and the bootstrap download token were both re
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
 msgstr "The one-time pairing token was revoked on the Hub, so you don’t need to keep the terminal command."
+
+#: src/components/MissionReply.tsx
+msgid "原回复不完整，无法展示或导出完整表格。"
+msgstr "The original reply is incomplete. The full table cannot be displayed or exported."
 
 #: src/components/WaitContext.tsx
 msgid "原对话"
@@ -3822,6 +3827,7 @@ msgid "后来又交代了"
 msgstr "Said since then"
 
 #: src/components/home/TaskPane.tsx
+#: src/components/OwnerList.tsx
 msgid "后续在等这件事"
 msgstr "Waiting for this task"
 
@@ -10640,6 +10646,10 @@ msgstr "Read files"
 msgid "读取失败"
 msgstr "Could not read"
 
+#: src/components/MissionReply.tsx
+msgid "读取完整回复"
+msgstr "Load full reply"
+
 #: src/components/chat/chatUtils.ts
 msgid "读取文件"
 msgstr "Read file"
@@ -11755,6 +11765,7 @@ msgstr "Reset"
 
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/TaskPane.tsx
+#: src/components/MissionReply.tsx
 #: src/components/MissionReview.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/telemetry/BudgetCard.tsx

@@ -3295,6 +3295,7 @@ msgid "加入项目"
 msgstr "加入项目"
 
 #: src/components/home/TaskPane.tsx
+#: src/components/MissionReply.tsx
 #: src/components/shell/Frame.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/Unread.tsx
@@ -3367,6 +3368,10 @@ msgstr "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，�
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
 msgstr "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
+
+#: src/components/MissionReply.tsx
+msgid "原回复不完整，无法展示或导出完整表格。"
+msgstr "原回复不完整，无法展示或导出完整表格。"
 
 #: src/components/WaitContext.tsx
 msgid "原对话"
@@ -3822,6 +3827,7 @@ msgid "后来又交代了"
 msgstr "后来又交代了"
 
 #: src/components/home/TaskPane.tsx
+#: src/components/OwnerList.tsx
 msgid "后续在等这件事"
 msgstr "后续在等这件事"
 
@@ -10640,6 +10646,10 @@ msgstr "读取了文件"
 msgid "读取失败"
 msgstr "读取失败"
 
+#: src/components/MissionReply.tsx
+msgid "读取完整回复"
+msgstr "读取完整回复"
+
 #: src/components/chat/chatUtils.ts
 msgid "读取文件"
 msgstr "读取文件"
@@ -11755,6 +11765,7 @@ msgstr "重置"
 
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/TaskPane.tsx
+#: src/components/MissionReply.tsx
 #: src/components/MissionReview.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/telemetry/BudgetCard.tsx

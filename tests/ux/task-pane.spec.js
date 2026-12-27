@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { test, expect, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
 import { openBar, more } from "./home.js";
@@ -100,5 +101,59 @@ test.describe("阅读实际回复", () => {
       await button(outcome,"收起回复").click();
       await expect(review.getByRole("checkbox").first()).toBeChecked();
     } finally { device.leave(); }
+  });
+
+  test("在右栏、事项页及执行历史查看长表，取完整回复并导出，原回复不完整时禁止误导出", async ({ page, request, site }) => {
+    const device = await connect(site.hub, "review", await pair(request, "review"));
+    try {
+      const seeded = seedReview(request);
+      const turn = await device.turn();
+      const text = ["已核对 100 个组件。", "", "| 组件 | 状态 | 负责人 |", "|---|---|---|",
+        ...Array.from({length:100}, (_,i)=>"| 模块 "+(i+1)+" | 已核对 | 平台组 |")].join("\n");
+      device.report(turn, "session.started", {});
+      device.report(turn, "assistant.message", { text, mission_item_id:turn.command_id });
+      device.report(turn, "session.completed", { mission_item_id:turn.command_id });
+      const {tid,read} = await seeded;
+      const info = await read();
+      expect(info.latest_result).not.toContain("模块 100");
+      await page.goto("/");
+      await openBar(page);
+      const panel = page.locator("[data-work-panel]");
+      await button(panel,"逐项验收").click();
+      const out = panel.locator("[data-task-outcome]");
+      await button(out,"展开回复").click();
+      const table = async (area)=>{
+        await button(area,"查看完整表格").click();
+        const dlg = page.getByRole("dialog",{ name:"完整表格" });
+        await expect(dlg).toContainText("100 / 100 行");
+        await dlg.getByRole("searchbox").fill("模块 100");
+        await expect(dlg.locator("tbody tr")).toHaveCount(1);
+        const file = page.waitForEvent("download");
+        await button(dlg,"导出 CSV").click();
+        const content = await readFile(await (await file).path(),"utf8");
+        expect(content).toContain("模块 100");
+        expect(content).not.toContain("[clipped]");
+        await button(dlg,"关闭").click();
+      };
+      await table(out);
+      await button(out,"收起回复").click();
+      await page.route("**/api/v1/threads/" + tid + "?reply=*", async route => {
+        const res = await route.fetch(), data = await res.json();
+        for (const msg of data.messages) if (msg.SenderType === "assistant") msg.Truncated = true;
+        await route.fulfill({json:data});
+      });
+      await button(out,"展开回复").click();
+      await expect(out).toContainText("原回复不完整");
+      await expect(button(out,"查看完整表格")).toHaveCount(0);
+      await page.unroute("**/api/v1/threads/" + tid + "?reply=*");
+      await page.goto("/missions/"+info.mission.ID);
+      const latest = page.locator("[data-execution-result]").first();
+      await button(latest,"读取完整回复").click();
+      await table(latest);
+      await page.getByText("执行记录",{exact:true}).first().click();
+      const historic = page.locator("[data-execution-result]").last();
+      await button(historic,"读取完整回复").click();
+      await table(historic);
+    } finally {device.leave()}
   });
 });

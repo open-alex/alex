@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useState } from "react";
 import { Link } from "wouter";
 import type { MissionDetail } from "@/api/client";
-import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
+import { MissionReply } from "@/components/MissionReply";
 import { Icon } from "@/components/look/Icon";
 
 // A quote from the first paragraph, never a verdict inferred from the wording.
@@ -39,7 +39,7 @@ export function TaskOutcome({ data }: { data: MissionDetail }) {
         {expanded ? t`收起回复` : t`展开回复`}<Icon name={expanded ? "up" : "down"} className="xs" />
       </button>
       {expanded && <div className="ax-raw">
-        <div className="md hm-c"><MarkdownMessage content={answer} evidence /></div>
+        <div className="md hm-c"><MissionReply item={last} text={answer} expanded /></div>
         {last?.thread_id && message && <Link className="hm-to" href={"/c/" + last.thread_id + "?reply=" + encodeURIComponent(message)}>{t`定位原回复`}</Link>}
       </div>}
     </div>

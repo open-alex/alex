@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
+import { language } from "@/i18n";
 import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { Check, ChevronRight, MessagesSquare, MoveUpRight, Stamp, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -545,6 +546,7 @@ function NoNeedLink({ thread, turn, onReceipt }: { thread: string; turn: string;
 
 export function Holds({ item }: { item: ProgressItem }) {
   if (!item.holds?.length) return null;
+  if (language === "en") return <p data-holds className={small}>{t`后续在等这件事`} · {item.holds.join(", ")}</p>;
   const names = item.holds.map((name) => `「${name}」`).join("");
   return <p data-holds className={small}>{t`后面的${names}在等它`}</p>;
 }

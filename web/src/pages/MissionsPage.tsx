@@ -13,7 +13,7 @@ import {
   isWakePrompt,
   originalInstruction,
 } from "@/lib/workStatus";
-import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
+import { MissionReply } from "@/components/MissionReply";
 import { MissionWait } from "./ProgressPage";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -751,10 +751,7 @@ function Work({
                           className="mt-2 min-w-0 [overflow-wrap:anywhere]"
                           style={{ maxHeight: full || !long ? "none" : "26rem" }}
                         >
-                          <MarkdownMessage
-                            evidence
-                            content={data.latest_result}
-                          />
+                          <MissionReply item={last} text={data.latest_result} />
                         </div>
                       ) : last.reply_message_id &&
                         last.thread_id &&
@@ -934,7 +931,7 @@ function Work({
                           data-execution-result
                           className="mt-1 min-w-0 [overflow-wrap:anywhere]"
                         >
-                          <MarkdownMessage evidence content={it.result} />
+                          <MissionReply item={it} text={it.result} />
                         </div>
                       )}
                       {it.error && <small>{it.error}</small>}
