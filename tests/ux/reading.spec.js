@@ -21,6 +21,17 @@ for (const width of [390, 1440]) {
     const device = await laptop(request,site);
     try {
       await page.goto("/c");
+      const identity = page.locator("[data-remote-access]");
+      await expect(identity).toContainText("已登录 · 本人");
+      await expect(identity.getByRole("button", {name:"退出登录"})).toBeVisible();
+      if (width >= 1320) {
+        await expect(page.locator(".topbar [data-remote-access]")).toHaveCount(1);
+        const bar = await identity.boundingBox(), tabs = await page.getByRole("tablist", { name:"打开着的" }).boundingBox();
+        expect(bar.y+bar.height).toBeLessThanOrEqual(tabs.y+tabs.height);
+        expect(bar.x).toBeGreaterThanOrEqual(tabs.x+tabs.width-1);
+      } else {
+        await expect(page.locator("main [data-remote-access]")).toBeVisible();
+      }
       await page.locator("main textarea:visible").fill("核对这次发布的三个变更，列出还在等谁。");
       await page.getByRole("button", { name:"发送消息", exact:true }).click();
       const run = await device.turn();
@@ -64,6 +75,17 @@ for (const width of [390, 1440]) {
       await expect(trace.locator("[data-shell-card]")).toContainText("17 passed");
       await expect(page.getByText(brief,{exact:true})).toHaveCount(1);
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+      if (width===1440) {
+        const editor=page.locator("main textarea:visible").first();
+        await editor.fill("稍后继续核对");
+        await page.setViewportSize({width:1090,height:900});
+        await expect(page.locator("main [data-remote-access]")).toBeVisible();
+        await expect(editor).toHaveValue("稍后继续核对");
+        await page.setViewportSize({width,height:900});
+        await expect(page.locator(".topbar [data-remote-access]")).toBeVisible();
+        await expect(editor).toHaveValue("稍后继续核对");
+        await expect(toggle).toHaveAttribute("aria-expanded","true");
+      }
       await capture(page,"with-steps");
       await toggle.click();
       await expect(trace.locator("[data-trace-cmd]")).toHaveCount(0);

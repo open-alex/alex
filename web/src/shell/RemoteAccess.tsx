@@ -1,5 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useMedia } from "@/lib/useMedia";
 import { CloudOff, Eye, ShieldCheck } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { observeAccess, signIn, signOut, type Access } from "@/api/webAccess";
@@ -33,7 +35,10 @@ function Cut({ lost, readAt, told }: Trouble) {
   );
 }
 
-export function RemoteAccess({ trouble }: { trouble?: Trouble }) {
+export function RemoteAccess({ trouble, toolbar }: { trouble?: Trouble; toolbar?: HTMLElement | null }) {
+  // Narrow screens and non-owner login forms have their own row. Keep one
+  // source of truth for sign out, reconnection and an expiring session.
+  const wide = useMedia("(min-width: 1320px)");
   const [access, setAccess] = useState<Access>();
   const [open, setOpen] = useState(false);
   const [identity, setIdentity] = useState("");
@@ -106,8 +111,8 @@ export function RemoteAccess({ trouble }: { trouble?: Trouble }) {
       if (!controller.signal.aborted) setPending(false);
     }
   };
-  if (access.owner_session)
-    return (
+  if (access.owner_session) {
+    const badge = (
       <form
         className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-l2)] px-4 py-1 text-xs"
         data-remote-access
@@ -147,6 +152,8 @@ export function RemoteAccess({ trouble }: { trouble?: Trouble }) {
         </button>
       </form>
     );
+    return wide && toolbar ? createPortal(badge, toolbar) : badge;
+  }
   const Icon = access.can_write ? ShieldCheck : Eye;
   return (
     <div

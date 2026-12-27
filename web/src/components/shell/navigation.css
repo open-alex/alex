@@ -36,3 +36,34 @@
   }
   .look .sb .sb-top.hm-nav > * { flex-shrink: 0; }
 }
+
+/* Wide windows already have a status area. Let TabStrip's observer reserve
+   the actual width of the identity and any connection warning alongside it. */
+.look.sh-frame .topbar [data-remote-access] {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  min-height: 32px;
+  max-width: min(28vw, 33em);
+  margin: 0 3px;
+  padding: 0 0 0 10px;
+  background: transparent;
+  border: 0;
+  border-inline-start: 1px solid var(--hairline);
+  color: var(--secondary);
+  font: 400 var(--text-caption)/1.25 var(--aui-font);
+}
+.look.sh-frame .topbar [data-remote-access] button {
+  flex: none;
+  padding: 6px;
+  color: var(--text);
+  text-decoration: none;
+  border-radius: 7px;
+}
+.look.sh-frame .topbar [data-remote-access] button:hover { background: var(--hover); }
+.look.sh-frame .topbar [data-remote-access] button:focus-visible {
+  outline: 2px solid var(--working-fg);
+  outline-offset: -2px;
+}
+.look.sh-frame .topbar [data-remote-access] svg { flex: none; }
