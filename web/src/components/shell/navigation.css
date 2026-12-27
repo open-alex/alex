@@ -1,0 +1,28 @@
+/* Keep the four common filters fixed. Extra filters live with the list,
+   and disappear when there is nothing left to address. */
+.look .hm-tree .ax-quick-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 10px 6px;
+}
+.look .ax-quick-filter button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 7px;
+  padding: 4px 8px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+.look .ax-quick-filter button span { font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.look .ax-quick-filter button:hover,
+.look .ax-quick-filter button[aria-pressed="true"] { background: var(--fill-strong); color: var(--ink); }
+.look .hm-nav .act:focus-visible,
+.look .ax-quick-filter button:focus-visible { outline: 2px solid var(--working-fg); outline-offset: -2px; }
+.look.sh-pal .pal-list [cmdk-item] .grow { min-width: 0; }
+.look.sh-pal .pal-list [cmdk-item] > .r { min-width: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 767px) {
+  .look .ax-quick-filter button { min-height: 36px; }
+}

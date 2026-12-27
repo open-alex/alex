@@ -159,7 +159,7 @@ export function useTextDraft(id: string) {
   return [text, setText] as const;
 }
 
-const isEmpty = (id: string) => !readDraft(id).trim() && !readFiles(id).length;
+export const isEmpty = (id: string) => !readDraft(id).trim() && !readFiles(id).length;
 
 /** 框里没写着什么，也没有给下一句选好什么，也没有话还没着落。 */
 export const isIdle = (id: string) => isEmpty(id) && !readDraft(CHOICE + id) && !readSent(id).length;

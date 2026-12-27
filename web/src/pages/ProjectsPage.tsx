@@ -2,6 +2,8 @@ import { t } from "@lingui/core/macro";
 import { ProjectCheck } from "./ProjectCheck";
 import { ProjectRepositories } from "./ProjectRepositories";
 import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
+import { useProjectTalk } from "@/components/shell/useProjectTalk";
+import "./project-nav.css";
 import { PageHead } from "@/components/shell/PageHead";
 import { threadActivity } from "@/components/chat/threadActivity";
 import {
@@ -310,6 +312,8 @@ export function ProjectsPage() {
     "create" | "edit" | "mission" | "link" | null
   >(null);
   const [mid, setMid] = useState("");
+  const [filter, setFilter] = useState("all");
+  const begin = useProjectTalk();
   const projects = useQuery({
     queryKey: ["projects"],
     queryFn: api.projects,
@@ -335,8 +339,20 @@ export function ProjectsPage() {
   const progress = useWorkStatus().data;
   const mine =
     missions.data?.filter((m) => p?.mission_ids.includes(m.ID)) || [];
-  const chats =
-    threads.data?.filter((t) => p?.mission_ids.includes(t.MissionID)) || [];
+  const chats = threads.data?.filter((th) => p && (th.project?.id === p.id || p.mission_ids.includes(th.MissionID))) ?? [];
+  const filtered = mine.filter((m) => {
+    if (filter === "all") return true;
+    if (filter === "done") return m.Status === "completed";
+    if (filter === "waiting") return progress?.waiting.some((it) => it.mission_id === m.ID);
+    if (filter === "doing") return progress?.doing.some((it) => it.mission_id === m.ID);
+    return progress?.owner.some((it) => it.mission_id === m.ID) || progress?.interrupted?.some((it) => it.mission_id === m.ID);
+  });
+  // A filter or draft applied in one project cannot follow a history move to another.
+  useEffect(() => {
+    setFilter("all");
+    setMid("");
+    if (!draftId) setDialog(null);
+  }, [p?.id, draftId]);
   const independent =
     missions.data?.filter(
       (m) =>
@@ -369,7 +385,7 @@ export function ProjectsPage() {
           onClick={() => setDialog("create")}
         >{t`新建项目`}</Button>
       </PageHead>
-      <div className="mx-auto max-w-[1150px] px-5 py-6 max-md:px-3">
+      <div className="ax-projects mx-auto max-w-[1150px] px-5 py-6 max-md:px-3">
         <Issue error={draft.error || (projects.data ? projects.error : null)} />
         {draftId && inventory.error && <Issue error={inventory.error} />}
         {proposal?.project_id && projects.data && !p && (
@@ -392,13 +408,15 @@ export function ProjectsPage() {
           </div>
         ) : (
           <div className="grid items-start gap-5 lg:grid-cols-[240px_minmax(0,1fr)]">
-            <Card>
+            <Card className="ax-project-index">
               <CardHeader title={t`全部项目`} />
               <CardContent>
                 {list.map((x) => (
                   <Link
                     key={x.id}
                     href={"/projects/" + x.id}
+                    title={x.name}
+                    aria-current={p?.id === x.id ? "page" : undefined}
                     className={
                       row +
                       (p?.id === x.id
@@ -413,17 +431,21 @@ export function ProjectsPage() {
               </CardContent>
             </Card>
             {p ? (
-              <div className={stack}>
-                <div className="flex items-center justify-between gap-3">
-                  <h2 className="break-all text-[22px] font-semibold">
-                    {p.name}
-                  </h2>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setDialog("edit")}
-                  >{t`编辑项目`}</Button>
+              <div className={stack + " ax-project-detail"}>
+                <div className="ax-project-head">
+                  <h2>{p.name}</h2>
+                  <div>
+                    {p.folders.length > 0 && (
+                      <Button size="sm" icon={<Plus size={14} />} disabled={!begin.can(p.id)} onClick={() => begin.go(p.id)}>
+                        {t`在项目中对话`}
+                      </Button>
+                    )}
+                    <Button size="sm" variant="secondary" onClick={() => setDialog("edit")}>{t`编辑项目`}</Button>
+                  </div>
                 </div>
+                {isUnread(nodes) ? <Unread of={nodes} /> : nodes.data && p.folders.length > 0 && !begin.can(p.id) && (
+                  <p className={small}>{t`当前没有可用的项目目录。`} <Link className="text-[var(--working-fg)] hover:underline" href="/nodes">{t`查看设备`}</Link></p>
+                )}
                 {!!p.repositories?.length && (
                   <section className="rounded-xl border border-[var(--hairline)] p-4">
                     <h3 className="mb-2 font-semibold">{t`关联仓库 · ${p.repositories.length}`}
@@ -467,10 +489,18 @@ export function ProjectsPage() {
                   </p>
                 )}
                 <Card>
-                  <CardHeader title={t`项目事项`} />
+                  <CardHeader title={t`项目事项`} action={mine.length > 0 && (
+                    <select className="ax-project-filter" aria-label={t`筛选项目事项`} value={filter} onChange={(e) => setFilter(e.target.value)}>
+                      <option value="all">{t`全部`} · {mine.length}</option>
+                      <option value="owner">{t`等你`}</option>
+                      <option value="doing">{t`正在做`}</option>
+                      <option value="waiting">{t`等条件`}</option>
+                      <option value="done">{t`已完成`}</option>
+                    </select>
+                  )} />
                   <CardContent>
                     <div className="flex flex-wrap gap-2">
-                      <Button size="sm" onClick={() => setDialog("mission")}>{t`新建事项`}</Button>
+                      <Button size="sm" variant={p.folders.length ? "secondary" : "primary"} onClick={() => setDialog("mission")}>{t`新建事项`}</Button>
                       <Button
                         size="sm"
                         variant="secondary"
@@ -481,7 +511,7 @@ export function ProjectsPage() {
                         }}
                       >{t`关联已有事项`}</Button>
                     </div>
-                    {mine.map((m) => (
+                    {filtered.map((m) => (
                       <Link
                         href={"/missions/" + m.ID}
                         key={m.ID}
@@ -495,6 +525,9 @@ export function ProjectsPage() {
                         </span>
                       </Link>
                     ))}
+                    {!!mine.length && !filtered.length && (
+                      <p className={small + " mt-3"}>{t`没有匹配的事项。`} <button type="button" className="text-[var(--working-fg)] hover:underline" onClick={() => setFilter("all")}>{t`清空筛选`}</button></p>
+                    )}
                     {!mine.length && (isUnread(missions) ? <Unread of={missions} /> : (
                       <p className={small + " mt-3"}>{t`还没有事项。可以直接关联已有事项，原对话会一起显示。`}</p>
                     ))}
@@ -512,7 +545,7 @@ export function ProjectsPage() {
                       </Link>
                     ))}
                     {!chats.length && (isUnread(threads) ? <Unread of={threads} /> : (
-                      <p className={small}>{t`事项关联对话后，可以在这里继续讨论。`}</p>
+                      <p className={small}>{t`在项目目录里开始的对话会列在这里。`}</p>
                     ))}
                   </CardContent>
                 </Card>

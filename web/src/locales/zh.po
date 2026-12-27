@@ -163,6 +163,11 @@ msgstr "{0} · 群「{1}」"
 msgid "{0} · 默认"
 msgstr "{0} · 默认"
 
+#. placeholder {0}: project.mission_ids.length
+#: src/shell/CommandPalette.tsx
+msgid "{0} 个事项"
+msgstr "{0} 个事项"
+
 #. placeholder {0}: repos.length
 #: src/pages/RepositoryTreeView.tsx
 msgid "{0} 个仓库"
@@ -1567,10 +1572,6 @@ msgstr "事项"
 msgid "事项 · 进度概览"
 msgstr "事项 · 进度概览"
 
-#: src/pages/ProjectsPage.tsx
-msgid "事项关联对话后，可以在这里继续讨论。"
-msgstr "事项关联对话后，可以在这里继续讨论。"
-
 #: src/pages/MissionsPage.tsx
 msgid "事项内容"
 msgstr "事项内容"
@@ -2181,10 +2182,6 @@ msgstr "例如，Alex"
 msgid "例如，使用中文。交付时列出验证证据和未完成项。"
 msgstr "例如，使用中文。交付时列出验证证据和未完成项。"
 
-#: src/components/MissionActions.tsx
-msgid "例如，修复跨设备续聊"
-msgstr "例如，修复跨设备续聊"
-
 #: src/pages/ProjectsPage.tsx
 msgid "例如，创建「Alex」，把跨设备测试和版本发布放在一起。每个事项都能找到原对话，也可以为不同设备指定工作目录。"
 msgstr "例如，创建「Alex」，把跨设备测试和版本发布放在一起。每个事项都能找到原对话，也可以为不同设备指定工作目录。"
@@ -2603,6 +2600,7 @@ msgstr "全选可导入仓库"
 #: src/components/shell/Tree.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/pages/NodesPage.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "全部"
 msgstr "全部"
 
@@ -3775,6 +3773,10 @@ msgstr "可观测"
 msgid "可观测与用量"
 msgstr "可观测与用量"
 
+#: src/components/MissionActions.tsx
+msgid "可选"
+msgstr "可选"
+
 #: src/pages/InstructionCard.tsx
 msgid "可选 AGENTS.md、CLAUDE.md 或粘贴选段。文件只在浏览器读取，请移除凭据。"
 msgstr "可选 AGENTS.md、CLAUDE.md 或粘贴选段。文件只在浏览器读取，请移除凭据。"
@@ -4298,6 +4300,14 @@ msgstr "在这里说的都归这件"
 msgid "在那台设备的终端里运行："
 msgstr "在那台设备的终端里运行："
 
+#: src/pages/ProjectsPage.tsx
+msgid "在项目中对话"
+msgstr "在项目中对话"
+
+#: src/pages/ProjectsPage.tsx
+msgid "在项目目录里开始的对话会列在这里。"
+msgstr "在项目目录里开始的对话会列在这里。"
+
 #: src/pages/FeishuScan.tsx
 msgid "在飞书里打开"
 msgstr "在飞书里打开"
@@ -4439,6 +4449,7 @@ msgstr "多层模型档位"
 msgid "天"
 msgstr "天"
 
+#: src/components/shell/Tree.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "失败"
@@ -5054,6 +5065,7 @@ msgstr "已安装 Alex"
 #: src/pages/KnowledgePage.tsx
 #: src/pages/MissionsPage.tsx
 #: src/pages/NodeDetailPage.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "已完成"
 msgstr "已完成"
 
@@ -5657,6 +5669,10 @@ msgstr "当前工作目录: {0}"
 msgid "当前执行器暂未上报模型目录。"
 msgstr "当前执行器暂未上报模型目录。"
 
+#: src/pages/ProjectsPage.tsx
+msgid "当前没有可用的项目目录。"
+msgstr "当前没有可用的项目目录。"
+
 #: src/pages/NodesPage.tsx
 msgid "当前没有在线设备"
 msgstr "当前没有在线设备"
@@ -5800,6 +5816,10 @@ msgstr "忘记"
 msgid "忘记这条记录？"
 msgstr "忘记这条记录？"
 
+#: src/components/shell/Tree.tsx
+msgid "快速筛选"
+msgstr "快速筛选"
+
 #: src/components/Meet.tsx
 msgid "怎么合作"
 msgstr "怎么合作"
@@ -5841,6 +5861,10 @@ msgstr "总台"
 #: src/components/shell/Nav.tsx
 msgid "总台一直留在菜单里"
 msgstr "总台一直留在菜单里"
+
+#: src/components/shell/useProjectTalk.ts
+msgid "总台和新对话都有未发内容，请先处理一份草稿。"
+msgstr "总台和新对话都有未发内容，请先处理一份草稿。"
 
 #: src/components/telemetry/UsageKpis.tsx
 msgid "总计 Token"
@@ -6031,6 +6055,11 @@ msgstr "打开网页"
 #: src/components/OwnerList.tsx
 msgid "打开自动化"
 msgstr "打开自动化"
+
+#. placeholder {0}: project.name
+#: src/shell/CommandPalette.tsx
+msgid "打开项目：{0}"
+msgstr "打开项目：{0}"
 
 #: src/pages/ChannelsPage.tsx
 msgid "打开飞书开放平台"
@@ -7651,6 +7680,10 @@ msgstr "未记录来源"
 msgid "未设置"
 msgstr "未设置"
 
+#: src/components/shell/Tree.tsx
+msgid "未读"
+msgstr "未读"
+
 #: src/pages/KnowledgePage.tsx
 msgid "未选择记录"
 msgstr "未选择记录"
@@ -7905,10 +7938,15 @@ msgstr "查看等待"
 msgid "查看结果"
 msgstr "查看结果"
 
+#: src/components/shell/useProjectTalk.ts
+msgid "查看草稿"
+msgstr "查看草稿"
+
 #: src/components/chat/chatUtils.ts
 #: src/components/home/HomeNotices.tsx
 #: src/components/shell/Frame.tsx
 #: src/pages/OverviewPage.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "查看设备"
 msgstr "查看设备"
 
@@ -8134,6 +8172,7 @@ msgstr "正在保存…"
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProgressPage.tsx
+#: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "正在做"
 msgstr "正在做"
@@ -8595,6 +8634,7 @@ msgid "没有别的对话了"
 msgstr "没有别的对话了"
 
 #: src/pages/MissionsPage.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "没有匹配的事项。"
 msgstr "没有匹配的事项。"
 
@@ -8649,6 +8689,10 @@ msgstr "没有可见子目录，可选择当前目录。"
 msgid "没有在做的"
 msgstr "没有在做的"
 
+#: src/components/shell/Tree.tsx
+msgid "没有失败的对话"
+msgstr "没有失败的对话"
+
 #: src/pages/FeishuScan.tsx
 msgid "没有完成。"
 msgstr "没有完成。"
@@ -8699,6 +8743,10 @@ msgstr "没有新的话，只是进度更新过。"
 #: src/components/OwnerList.tsx
 msgid "没有新进展 · 请决定再等多久或直接干预"
 msgstr "没有新进展 · 请决定再等多久或直接干预"
+
+#: src/components/shell/Tree.tsx
+msgid "没有未读对话"
+msgstr "没有未读对话"
 
 #: src/components/home/TaskOutcome.tsx
 msgid "没有独立检查记录"
@@ -8955,6 +9003,7 @@ msgstr "清理该设备上的 Alex 数据（可选）"
 
 #: src/pages/CapabilityList.tsx
 #: src/pages/MissionsPage.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "清空筛选"
 msgstr "清空筛选"
 
@@ -9216,6 +9265,10 @@ msgstr "留空使用设备首个授权目录"
 #: src/pages/ProgressPage.tsx
 msgid "留空时从仓库读取提交说明"
 msgstr "留空时从仓库读取提交说明"
+
+#: src/components/MissionActions.tsx
+msgid "留空时取目标开头"
+msgstr "留空时取目标开头"
 
 #: src/shell/RemoteAccess.tsx
 msgid "登录"
@@ -9651,6 +9704,7 @@ msgstr "等什么"
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/ProgressPage.tsx
+#: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "等你"
 msgstr "等你"
@@ -9799,6 +9853,7 @@ msgstr "等我"
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
 #: src/pages/ProgressPage.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "等条件"
 msgstr "等条件"
 
@@ -9842,6 +9897,10 @@ msgstr "筛选来源"
 #: src/pages/CapabilityList.tsx
 msgid "筛选状态"
 msgstr "筛选状态"
+
+#: src/pages/ProjectsPage.tsx
+msgid "筛选项目事项"
+msgstr "筛选项目事项"
 
 #: src/pages/ChannelsPage.tsx
 msgid "简洁结果卡片"
@@ -11973,6 +12032,7 @@ msgstr "页面刷新时还没传完，请重新添加"
 #: src/components/chat/Composer.tsx
 #: src/components/shell/pages.ts
 #: src/pages/AutomationsPage.tsx
+#: src/shell/CommandPalette.tsx
 msgid "项目"
 msgstr "项目"
 
@@ -11988,6 +12048,10 @@ msgstr "项目 {project}"
 #: src/pages/ProjectsPage.tsx
 msgid "项目事项"
 msgstr "项目事项"
+
+#: src/shell/CommandPalette.tsx
+msgid "项目列表没读到，重新读取"
+msgstr "项目列表没读到，重新读取"
 
 #: src/pages/ProjectsPage.tsx
 msgid "项目名称"

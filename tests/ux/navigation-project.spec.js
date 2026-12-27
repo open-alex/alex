@@ -1,0 +1,173 @@
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { test, expect, capture, visit, openSearch, bar } from "./fixture.js";
+import { openTree, sample, tree, thread, threads } from "./sidebar.js";
+
+test.use({ entry: "domain" });
+const button = (where, name) => where.getByRole("button", { name, exact: true });
+const fits = async (where) => expect(await where.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+
+for (const width of [1440, 390, 320]) {
+  test.describe(width + "px", () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    test("桌面菜单与手机底栏能到达每个页面，包含更多和设置下的入口", async ({ page }) => {
+      test.setTimeout(70_000);
+      await page.goto("/");
+      for (const [name, path] of [
+        ["事项", "/progress"], ["对话", "/c"], ["项目", "/projects"], ["自动化", "/automations"],
+        ["仓库", "/repositories"], ["设备", "/nodes"], ["知识库", "/knowledge"],
+        ["设置", "/settings"], ["渠道", "/channels"], ["Profile", "/profiles"],
+        ["模型", "/models"], ["可观测", "/telemetry"], ["总台", "/"],
+      ]) {
+        await visit(page, name);
+        await expect(page, name).toHaveURL(path);
+        if (name === "项目") {
+          await expect(button(page, "创建第一个项目")).toBeVisible();
+          await fits(page.locator("main"));
+          await capture(page, "projects-empty");
+        } else if (name === "事项") {
+          await page.getByRole("navigation", { name: "事项视图" }).getByRole("link", { name: /全部事项/ }).click();
+          await expect(page).toHaveURL("/missions");
+          await expect(button(page, "新建事项")).toBeVisible();
+          await fits(page.locator("main"));
+        } else if (name === "设备") {
+          await page.locator("main").getByText("local", { exact: true }).filter({ visible: true }).first().click();
+          await expect(page).toHaveURL(/\/nodes\/nod_/);
+        } else if (name === "Profile") {
+          await button(page.locator("main"), "新建").first().click();
+          await expect(page).toHaveURL("/profiles/new");
+        }
+        await fits(bar(page));
+      }
+    });
+
+    test("项目页直接开对话，实际执行目录、项目归属和草稿都对得上", async ({ page, request, hubHome }) => {
+      const name = "离线记账工具", path = join(hubHome, "ledger");
+      await mkdir(path);
+      await page.goto("/");
+      const composer = page.locator("main textarea:visible").first();
+      await composer.fill("总台里没写完的周报");
+      await composer.blur();
+      await visit(page, "项目");
+      await button(page, "新建项目").click();
+      await page.getByLabel("项目名称").fill(name);
+      await button(page, "添加目录").click();
+      await page.getByLabel("设备 1", { exact: true }).selectOption({ label: "local" });
+      await page.getByLabel("目录 1", { exact: true }).fill(path);
+      await button(page, "保存项目").click();
+      await expect(page).toHaveURL(/\/projects\/prj_/);
+      const projectURL = page.url();
+      await capture(page, "project");
+      await button(page.locator("main"), "在项目中对话").click({ timeout: 3500 });
+      await expect(page).toHaveURL("/c");
+      await expect(composer).toHaveValue("");
+      await expect(composer).toBeFocused();
+      await composer.fill("核对记账需求");
+      await button(page, "发送消息").click();
+      await expect(page).toHaveURL(/\/c\/thr_/);
+      const conversation = page.url();
+      const detail = await (await request.get("/api/v1/threads/" + conversation.split("/").at(-1))).json();
+      expect(detail.session.CWD).toBe(path);
+      expect(detail.thread.MissionID).toBeFalsy();
+      await visit(page, "总台");
+      await expect(composer).toHaveValue("总台里没写完的周报");
+      await composer.blur();
+      await (await openSearch(page)).fill(name);
+      await page.getByRole("option", { name: "打开项目：" + name }).click();
+      await expect(page).toHaveURL(projectURL);
+      await page.reload();
+      await page.locator("main").getByRole("link", { name: /核对记账需求/ }).click();
+      await expect(page).toHaveURL(conversation);
+    });
+
+    test("手动新建只填目标，长目标有简短标题且不自动执行", async ({ page, request }) => {
+      const goal = "核对每月预算执行情况并列出差异".repeat(5);
+      await page.goto("/");
+      await visit(page, "事项");
+      await button(page, "新建事项").click();
+      const create = button(page, "创建事项");
+      await expect(create).toBeDisabled();
+      await page.getByLabel("初始目标描述").fill(goal);
+      await expect(create).toBeEnabled({ timeout: 3500 });
+      await create.click();
+      await expect(page).toHaveURL(/\/missions\/mis_/);
+      const detail = await (await request.get("/api/v1/missions/" + page.url().split("/").at(-1))).json();
+      expect(detail.mission.Title).toBe(goal.slice(0, 48) + "...");
+      expect(detail.revisions.at(-1).Goal).toBe(goal);
+      expect(detail.mailbox ?? []).toHaveLength(0);
+      await page.reload();
+      await expect(page.locator("main")).toContainText(goal);
+      await fits(page.locator("main"));
+      await capture(page, "one-goal");
+    });
+  });
+}
+
+for (const width of [1440, 320]) {
+  test("按未读或失败筛选会话，结果不明与主动停止均不算失败 " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    const owner = [{ phase: "failed", thread_id: "thr_move", title: "搬家清单", detail: "上次没有完成" }];
+    const stopped = thread("stopped", "停止的那次", "fake", "家里", 0, "08:22", { Status: "interrupted" });
+    await sample(page, { owner, rows: [stopped, ...threads] });
+    await page.goto("/");
+    await openTree(page);
+    const quick = page.getByRole("group", { name: "快速筛选" });
+    const unread = quick.getByRole("button", { name: /^未读/ });
+    await expect(unread).toBeVisible({ timeout: 3000 });
+    await unread.click();
+    await expect(tree(page)).toContainText("每周书单");
+    await expect(tree(page)).not.toContainText("搬家清单");
+    const failures = quick.getByRole("button", { name: /^失败/ });
+    await expect(failures).toHaveText(/失败\s*1/);
+    await failures.click();
+    await expect(tree(page)).toContainText("搬家清单");
+    await expect(tree(page)).not.toContainText("照片备份");
+    await expect(tree(page)).not.toContainText("停止的那次");
+    await expect(tree(page)).not.toContainText("每周书单");
+    await capture(page, "failed-only");
+    await failures.click();
+    await expect(failures).toHaveAttribute("aria-pressed", "false");
+    await expect(tree(page)).toContainText("每周书单");
+  });
+
+  test("项目搜索失败能重试，长名称不撑宽，空筛选可恢复且切换不带走旧条件 " + width, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 850 });
+    const name = "研发手册" + "超长项目名".repeat(9);
+    const create = async (name) => {
+      const project = await request.post("/api/v1/projects", { data: { name } });
+      expect(project.ok(), await project.text()).toBeTruthy();
+      const { id } = await project.json();
+      const saved = await request.post("/api/v1/missions", { data: { project_id: id, title: name + "验收", goal: "检查示例" } });
+      expect(saved.ok(), await saved.text()).toBeTruthy();
+      return id;
+    };
+    const first = await create(name);
+    const second = await create("其他计划");
+    let down = true;
+    await page.route("**/api/v1/projects", (route) => down ? route.fulfill({ status: 503, body: "稍后再试" }) : route.continue());
+    await page.goto("/");
+    await (await openSearch(page)).fill("研发手册");
+    const retry = page.getByRole("option", { name: "项目列表没读到，重新读取" });
+    await expect(retry).toBeVisible({ timeout: 5000 });
+    down = false;
+    await retry.click();
+    const project = page.getByRole("option", { name: "打开项目：" + name });
+    await expect(project).toBeVisible();
+    await fits(page.locator(".pal-list"));
+    await project.click();
+    await expect(page).toHaveURL("/projects/" + first);
+    await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+    await fits(page.locator("main"));
+    const state = page.getByLabel("筛选项目事项");
+    await state.selectOption("done");
+    await expect(page.locator("main")).toContainText("没有匹配的事项");
+    await button(page, "清空筛选").click();
+    await expect(page.locator("main").getByRole("link", { name: /项目名验收/ })).toBeVisible();
+    await state.selectOption("owner");
+    await page.locator("main").getByRole("link", { name: /其他计划/ }).click();
+    await expect(page).toHaveURL("/projects/" + second);
+    await expect(state).toHaveValue("all");
+    await expect(page.locator("main").getByRole("link", { name: /其他计划验收/ })).toBeVisible();
+  });
+}

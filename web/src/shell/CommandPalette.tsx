@@ -79,6 +79,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
   });
 
   const words = query.trim();
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects, enabled: open && !!words, retry: false });
   const searchQ = useQuery({
     queryKey: ["search", words],
     queryFn: ({ signal }) => api.search(words, signal),
@@ -137,6 +138,8 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
   const parts = asked.split(/\s+/);
   // cmdk keeps the order of groups, and Enter takes the first row. So a task named by what it is doing
   // comes before the pages, and one that only has the words in its title comes after them.
+  const foundProjects = words ? (projects.data ?? []).filter((project) =>
+    parts.every((part) => project.name.toLowerCase().includes(part))).slice(0, RECENT) : [];
   const tasks = (first: boolean) => LANES.map(({ key, title, names }) => {
     const found = (key === "owner" ? forOwner(progress) : progress?.[key] ?? [])
       .map((item) => ({
@@ -181,7 +184,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
     <LookRoot className="sh-pal" left={false} right={false}>
       <div ref={veil} className="veil pal centered" onClick={(e) => e.target === e.currentTarget && onOpenChange(false)}>
         <Command role="dialog" aria-modal="true" aria-label={t`搜索`} label={t`搜索`} className="dlg" value={row} onValueChange={setRow}
-          filter={(value, search, keywords) => /^(msg|task|talk)-/.test(value) ? 1 : defaultFilter(value, search.trim(), keywords)}>
+          filter={(value, search, keywords) => /^(msg|task|talk|project)-/.test(value) ? 1 : defaultFilter(value, search.trim(), keywords)}>
           <div className="input-wrap pal-search-wrap">
             <Icon name="search" />
             <Command.Input autoFocus value={query} onValueChange={setQuery} placeholder={t`搜一件事、一页，或者你说过的话`} />
@@ -216,6 +219,16 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
             </Command.Group>
 
             {tasks(false)}
+            {!!foundProjects.length && (
+              <Command.Group heading={<Heading>{t`项目`}</Heading>}>
+                {foundProjects.map((project) => (
+                  <Command.Item key={project.id} className="mi" value={`project-${project.id}`} aria-label={t`打开项目：${project.name}`} onSelect={() => go("/projects/" + project.id)}>
+                    <Slot><Icon name="folder" /></Slot><span className="grow ell" title={project.name}>{project.name}</span>
+                    <span className="r">{t`${project.mission_ids.length} 个事项`}</span>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            )}
             {words && conversations}
 
             {words.length >= 2 && [...talks].map(([thread, hits]) => (
@@ -231,6 +244,11 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
                 ))}
               </Command.Group>
             ))}
+            {words && projects.isError && (
+              <Command.Item className="mi" value="project-retry" onSelect={() => void projects.refetch()}>
+                <Slot><Icon name="folder" /></Slot><span>{t`项目列表没读到，重新读取`}</span>
+              </Command.Item>
+            )}
           </Command.List>
         </Command>
       </div>
