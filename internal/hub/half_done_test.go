@@ -546,7 +546,9 @@ func TestAHalfThatComesOutOfACopy(t *testing.T) {
 		r, res, _ := half(t, "出错")
 		next, _ := r.say("接着弄", map[string]any{"thread_id": string(res.ThreadID)})
 		r.hand.events <- protocol.AdapterEvent{SessionID: next.SessionID, Kind: "error", ErrorClass: domain.ErrAPI5xx, ErrorMessage: "exit 1"}
-		waitForCondition(t, 30*time.Second, func() bool { return len(halfCopyOf(t, r, res).Vain) == 1 }, "it to break off")
+		waitForCondition(t, 30*time.Second, func() bool {
+			return len(halfCopyOf(t, r, res).Vain) == 1 && r.h.AtRest(t.Context(), res.ThreadID)
+		}, "it to break off")
 		r.calls(res, http.MethodPost, "merge", nil, http.StatusOK, "放回去了")
 		another(r, res)
 		r.comesTo(res, "等你", "前面「再写上说明」没做完，help.go、title.go 改了还没有检查和提交。")
