@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardHeader, CardContent } from "@/components/affect/card-clean";
+import { TextField } from "@/components/affect/text-field-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 
 const key = ["connectors"];
@@ -22,6 +23,9 @@ export function ConnectorCard() {
     gcTime: 0,
   });
   const [config, setConfig] = useState("");
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const [warning, setWarning] = useState("");
   const [node, setNode] = useState("");
   const [open, setOpen] = useState(false);
   const save = useMutation({
@@ -31,17 +35,31 @@ export function ConnectorCard() {
       if (input.Action === "import") {
         setOpen(false);
         setConfig("");
+        setAddress("");
+        setName("");
+        setWarning("");
       }
     },
   });
   function act(Action: string, Name = "", Tool = "") {
     if (!data || save.isPending) return;
+    let raw = config;
+    if (Action === "import" && !raw.trim()) {
+      try {
+        const url = new URL(address.trim());
+        if (url.username || url.password || url.search || url.hash) throw new Error();
+      } catch {
+        setWarning(t`请填写完整服务地址，不要带账号、密码、查询串或片段。`);
+        return;
+      }
+      raw = JSON.stringify({ mcpServers: { [name.trim()]: { url: address.trim() } } });
+    }
     save.mutate({
       Action,
       Name,
       Tool,
       Revision: data.Revision,
-      ...(Action === "import" ? { Config: config, Node: node } : {}),
+      ...(Action === "import" ? { Config: raw, Node: node } : {}),
     });
   }
   return (
@@ -63,7 +81,7 @@ export function ConnectorCard() {
       <CardContent className="flex flex-col gap-3 text-[13px] break-words">
         {open && (
           <>
-            <p>{t`粘贴一个 Claude JSON 或 Codex TOML 服务。请移除密钥和请求头，改用环境变量名。只保存名称、类型和配置摘要。`}</p>
+            <p>{t`填服务名和地址，或粘贴单项 JSON、TOML 配置。密钥改用环境变量名。只保存名称、类型和配置摘要。`}</p>
             <label>{t`执行位置`}{" "}
               <select
                 aria-label={t`MCP 执行位置`}
@@ -78,7 +96,14 @@ export function ConnectorCard() {
                 ))}
               </select>
             </label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <TextField label={t`MCP 服务名`} disabled={!!config.trim()} value={name} placeholder="docs" onChange={(e) => setName(e.target.value)} />
+              <TextField label={t`MCP 服务地址`} type="url" disabled={!!config.trim()} value={address} placeholder="https://example.org/mcp"
+                onChange={(e) => { setAddress(e.target.value); setWarning(""); }} />
+            </div>
+            {warning && <p role="alert" className="text-[var(--danger-fg)]">{warning}</p>}
             <TextArea
+              disabled={!!name.trim() || !!address.trim()}
               label={t`MCP 配置`}
               placeholder={
                 '{"mcpServers":{"docs":{"url":"https://example.org/mcp"}}}'
@@ -90,7 +115,7 @@ export function ConnectorCard() {
             <p className="text-[var(--ink-3)]">{t`执行端须在自己的 connectors.json 中按服务名授权相同配置。stdio 使用绝对程序路径。保存草稿不会连接或执行。`}</p>
             <Button
               size="sm"
-              disabled={!config.trim() || save.isPending}
+              disabled={(!config.trim() && (!name.trim() || !address.trim())) || save.isPending}
               onClick={() => act("import")}
             >{t`保存连接草稿`}</Button>
           </>

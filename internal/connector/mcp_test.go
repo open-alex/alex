@@ -86,3 +86,17 @@ func TestTransports(t *testing.T) {
 		}
 	}
 }
+
+// Both paste formats must enforce the same credential boundary as discovery.
+// No actual values are needed to check the shapes of environment references.
+func TestPasteKeepsOnlyNamedCredentialReferences(t *testing.T) {
+	for _, raw := range []string{
+		`{"mcpServers":{"docs":{"url":"https://example.invalid/docs","bearer_token_env_var":"KEY=sample"}}}`,
+		"[mcp_servers.docs]\ncommand='tool'\nenv_vars=['KEY=sample']",
+		`{"mcpServers":{"docs":{"url":"https://example.invalid/docs","bearer_token_env_var":"Bearer placeholder"}}}`,
+	} {
+		if _, err := Parse(raw); err == nil || strings.Contains(err.Error(), "sample") {
+			t.Errorf("accepted or echoed an invalid credential reference: %v", err)
+		}
+	}
+}

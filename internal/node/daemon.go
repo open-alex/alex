@@ -408,7 +408,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	d.eventMu.Unlock()
 	regID := domain.NewID("reg")
 	regParams, _ := json.Marshal(protocol.NodeRegisterParams{
-		ManagedVersion: 2, ManagedCodex: d.grant != nil,
+		ManagedVersion: protocol.ManagedTextResources, ManagedCodex: d.grant != nil,
 		BoundedWork:      d.grant != nil || d.cfg.Adapters[domain.HarnessFake] != nil,
 		OneTool:          true,
 		WorkdirProbe:     true,

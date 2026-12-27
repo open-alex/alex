@@ -163,3 +163,44 @@ func TestScopedSkillSourceAndTextHarnesses(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedTextReceivesDataWithoutFiles(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	d := Daemon{cfg: DaemonConfig{NodeDir: t.TempDir()}, grant: &protocol.WorkspaceGrant{}}
+	for _, harness := range []domain.HarnessKind{domain.HarnessCC, domain.HarnessPi} {
+		t.Run(string(harness), func(t *testing.T) {
+			p := protocol.DispatchCommandParams{SessionID: "one", Harness: harness, Skills: []protocol.Skill{{Name: "manual", Description: "说明", Content: "按模板写", Files: map[string]string{"templates/page.md": "页眉示例", "references/check.txt": "核对修订时间"}}}}
+			p.SkillDigest = protocol.SkillDigest(p.Skills)
+			env, err := d.managedText(&p, []string{"HOME=" + home})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"按模板写", "页眉示例", "核对修订时间", "templates/page.md"} {
+				if !strings.Contains(p.PrefixBlock, want) || strings.Contains(strings.Join(env, " "), want) {
+					t.Fatal("missing private context or exposed in environment", want)
+				}
+			}
+			if len(d.grant.ReadOnly) != 0 {
+				t.Fatal("changed grant")
+			}
+			if err := filepath.Walk(d.cfg.NodeDir, func(path string, st os.FileInfo, err error) error {
+				if filepath.Base(path) == "page.md" || filepath.Base(path) == "check.txt" {
+					t.Fatal("resource written to disk")
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for _, bad := range []map[string]string{{"templates/../a.txt": "data"}, {"scripts/hello.sh": "script"}, {"assets/huge": strings.Repeat("x", 128<<10)}} {
+				p.Skills[0].Files = bad
+				p.SkillDigest = protocol.SkillDigest(p.Skills)
+				if _, err = d.managedText(&p, nil); err == nil {
+					t.Fatal("accepted unsupported resource")
+				}
+			}
+		})
+	}
+}

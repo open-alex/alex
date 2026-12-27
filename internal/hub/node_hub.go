@@ -750,6 +750,7 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 	extended := managed && nc.managedVersion >= 2
 	bounded := ok && nc.boundedWork
 	full := managed && nc.fullAccess[p.Harness]
+	textResources := managed && nc.managedVersion >= protocol.ManagedTextResources
 	nh.mu.RUnlock()
 	if !ok {
 		return fmt.Errorf("node %q %w", nodeID, errNodeOffline)
@@ -767,6 +768,9 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 	}
 	if isDispatch && p.OnlyTool != "" && !holdsToOne(p.Harness) {
 		return say.Errorf("这一步只能交给 Codex 或 Claude 来做")
+	}
+	if isDispatch && !textResources && p.Harness != domain.HarnessCodex && slices.ContainsFunc(p.Skills, func(s protocol.Skill) bool { return len(s.Files) > 0 }) {
+		return errOldDevice
 	}
 	if isDispatch && p.SkillDigest != "" && (!managed || !extended) {
 		return say.Errorf("这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次")

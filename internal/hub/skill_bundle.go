@@ -86,8 +86,8 @@ func inspectSkill(files map[string]string) (protocol.Skill, error) {
 	if _, err = protocol.CheckSkillFiles(files); err != nil {
 		return s, err
 	}
-	for _, text := range files {
-		if store.RedactAndBoundPreview(text, len(text)) != text {
+	for name, text := range files {
+		if store.RedactAndBoundPreview(text, len(text)) != text || store.RedactAndBoundPreview(name, len(name)) != name {
 			return s, say.Errorf("资源含疑似凭据，拒绝导入")
 		}
 	}

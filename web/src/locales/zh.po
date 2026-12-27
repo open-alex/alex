@@ -502,7 +502,7 @@ msgstr "{0}d 前"
 msgid "{0}以确认的仓库或唯一匹配为起点，核对直接依赖。不新增执行目录，不保存其他未提交的表单变更。"
 msgstr "{0}以确认的仓库或唯一匹配为起点，核对直接依赖。不新增执行目录，不保存其他未提交的表单变更。"
 
-#. placeholder {0}: mcp ? t`检查 Codex config.toml、Claude Code .claude.json 与 settings.json 的 MCP 配置。` : t`检查 Claude Code settings.json 与 Codex hooks.json 中的事件映射。`
+#. placeholder {0}: mcp ? t`一次查找已配置的连接。同名且配置相同的服务合并显示。` : t`一次查找已配置的 Hook。相同事件和脚本合并显示。`
 #: src/pages/CapabilityList.tsx
 msgid "{0}只返回名称、来源和可导入状态。不会连接服务或执行脚本。"
 msgstr "{0}只返回名称、来源和可导入状态。不会连接服务或执行脚本。"
@@ -1101,10 +1101,6 @@ msgstr "CLI 默认"
 msgid "CLI 默认: {0}"
 msgstr "CLI 默认: {0}"
 
-#: src/pages/SkillCard.tsx
-msgid "Codex 能用带资源文件的技能"
-msgstr "Codex 能用带资源文件的技能"
-
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "Git 仓库"
 msgstr "Git 仓库"
@@ -1149,6 +1145,14 @@ msgstr "MCP 服务"
 #: src/pages/ConnectorCard.tsx
 msgid "MCP 服务与知识源"
 msgstr "MCP 服务与知识源"
+
+#: src/pages/ConnectorCard.tsx
+msgid "MCP 服务名"
+msgstr "MCP 服务名"
+
+#: src/pages/ConnectorCard.tsx
+msgid "MCP 服务地址"
+msgstr "MCP 服务地址"
 
 #: src/pages/ExtensionCard.tsx
 msgid "MCP 调用前 · 可拦截"
@@ -1219,6 +1223,14 @@ msgstr "一共有 {0} 个文件放不回去"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "一次性令牌"
 msgstr "一次性令牌"
+
+#: src/pages/CapabilityList.tsx
+msgid "一次查找已配置的 Hook。相同事件和脚本合并显示。"
+msgstr "一次查找已配置的 Hook。相同事件和脚本合并显示。"
+
+#: src/pages/CapabilityList.tsx
+msgid "一次查找已配置的连接。同名且配置相同的服务合并显示。"
+msgstr "一次查找已配置的连接。同名且配置相同的服务合并显示。"
 
 #: src/pages/Groups.tsx
 msgid "一行一个"
@@ -2602,6 +2614,10 @@ msgstr "停用扩展"
 msgid "停用配置"
 msgstr "停用配置"
 
+#: src/pages/SkillCard.tsx
+msgid "允许随说明发送只读文本"
+msgstr "允许随说明发送只读文本"
+
 #: src/components/Meet.tsx
 msgid "先不用"
 msgstr "先不用"
@@ -3706,6 +3722,10 @@ msgstr "取消等待"
 msgid "取消选择"
 msgstr "取消选择"
 
+#: src/pages/SkillCard.tsx
+msgid "受管的 Claude 和 Pi 会收到下列资源的完整文本。总计最多 128 KiB，含脚本的技能只按文件读取。"
+msgstr "受管的 Claude 和 Pi 会收到下列资源的完整文本。总计最多 128 KiB，含脚本的技能只按文件读取。"
+
 #: src/pages/ProgressPage.tsx
 msgid "另一个事项做完"
 msgstr "另一个事项做完"
@@ -3746,6 +3766,10 @@ msgstr "只影响这个浏览器，手机和电脑可以不一样。"
 #: src/pages/ProjectRepositories.tsx
 msgid "只扫描了部分目录"
 msgstr "只扫描了部分目录"
+
+#: src/pages/SkillCard.tsx
+msgid "只按文件读取。要允许发送只读文本，请撤销后重新启用。"
+msgstr "只按文件读取。要允许发送只读文本，请撤销后重新启用。"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "只撤最后一轮。副本里更早几轮的改动不动。"
@@ -3874,6 +3898,18 @@ msgstr "可对外"
 #: src/pages/KnowledgePage.tsx
 msgid "可恢复至 {0}"
 msgstr "可恢复至 {0}"
+
+#: src/pages/SkillCard.tsx
+msgid "可按只读文本读取"
+msgstr "可按只读文本读取"
+
+#: src/pages/SkillCard.tsx
+msgid "可按文件或只读文本读取"
+msgstr "可按文件或只读文本读取"
+
+#: src/pages/SkillCard.tsx
+msgid "可按文件读取"
+msgstr "可按文件读取"
 
 #: src/components/telemetry/OpsCards.tsx
 msgid "可用"
@@ -4026,6 +4062,10 @@ msgstr "后面还有，打开对话看完"
 msgid "后面还有更新的消息，返回最新对话"
 msgstr "后面还有更新的消息，返回最新对话"
 
+#: src/pages/SkillCard.tsx
+msgid "含脚本或超过文本长度限制，只按文件读取。"
+msgstr "含脚本或超过文本长度限制，只按文件读取。"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "听出一句话是接着哪件事、要停哪件，还是一件新事，以及要派到哪台设备、哪个项目。它只做选择，不派活。"
 msgstr "听出一句话是接着哪件事、要停哪件，还是一件新事，以及要派到哪台设备、哪个项目。它只做选择，不派活。"
@@ -4056,10 +4096,6 @@ msgstr "启用"
 #: src/pages/InstructionCard.tsx
 msgid "启用助理身份（含群聊）"
 msgstr "启用助理身份（含群聊）"
-
-#: src/pages/SkillCard.tsx
-msgid "启用后，你在网页或飞书私聊里的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。"
-msgstr "启用后，你在网页或飞书私聊里的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。"
 
 #: src/pages/ExtensionCard.tsx
 msgid "启用扩展"
@@ -4490,6 +4526,10 @@ msgstr "填写复验指令"
 #: src/pages/SettingsPage.tsx
 msgid "填写称呼"
 msgstr "填写称呼"
+
+#: src/pages/ConnectorCard.tsx
+msgid "填服务名和地址，或粘贴单项 JSON、TOML 配置。密钥改用环境变量名。只保存名称、类型和配置摘要。"
+msgstr "填服务名和地址，或粘贴单项 JSON、TOML 配置。密钥改用环境变量名。只保存名称、类型和配置摘要。"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "增量检查"
@@ -8302,14 +8342,6 @@ msgstr "档位名称"
 msgid "检查 {0} 条 · 变化 {1} 条 · 新归档 {2} 条 · 冲突 {3} 组"
 msgstr "检查 {0} 条 · 变化 {1} 条 · 新归档 {2} 条 · 冲突 {3} 组"
 
-#: src/pages/CapabilityList.tsx
-msgid "检查 Claude Code settings.json 与 Codex hooks.json 中的事件映射。"
-msgstr "检查 Claude Code settings.json 与 Codex hooks.json 中的事件映射。"
-
-#: src/pages/CapabilityList.tsx
-msgid "检查 Codex config.toml、Claude Code .claude.json 与 settings.json 的 MCP 配置。"
-msgstr "检查 Codex config.toml、Claude Code .claude.json 与 settings.json 的 MCP 配置。"
-
 #: src/pages/MissionsPage.tsx
 msgid "检查原对话 ↗"
 msgstr "检查原对话 ↗"
@@ -9473,6 +9505,10 @@ msgstr "生成扫码与确认链接"
 msgid "生成配对命令"
 msgstr "生成配对命令"
 
+#: src/pages/SkillCard.tsx
+msgid "用于网页和飞书私聊。受管设备可按文件读取，也可单独允许将资源以只读文本交给模型。"
+msgstr "用于网页和飞书私聊。受管设备可按文件读取，也可单独允许将资源以只读文本交给模型。"
+
 #: src/pages/FeishuScan.tsx
 msgid "用你自己的飞书扫码，谁扫的机器人就认谁。名字和头像在打开的页面里改。"
 msgstr "用你自己的飞书扫码，谁扫的机器人就认谁。名字和头像在打开的页面里改。"
@@ -10233,10 +10269,6 @@ msgstr "管理项目与目录 ↗"
 msgid "类图"
 msgstr "类图"
 
-#: src/pages/ConnectorCard.tsx
-msgid "粘贴一个 Claude JSON 或 Codex TOML 服务。请移除密钥和请求头，改用环境变量名。只保存名称、类型和配置摘要。"
-msgstr "粘贴一个 Claude JSON 或 Codex TOML 服务。请移除密钥和请求头，改用环境变量名。只保存名称、类型和配置摘要。"
-
 #: src/lib/attachments.ts
 msgid "粘贴的长文字"
 msgstr "粘贴的长文字"
@@ -10803,7 +10835,7 @@ msgctxt "导航"
 msgid "设备"
 msgstr "设备"
 
-#. placeholder {0}: data.nodes.filter((n) => n.managed).length
+#. placeholder {0}: data.nodes.filter((n) => n.files || n.text).length
 #. placeholder {1}: data.nodes.length
 #: src/pages/SkillCard.tsx
 msgid "设备 · {0}/{1} 能用带资源文件的技能"
@@ -11024,6 +11056,10 @@ msgstr "请填写一个本机字体名称，留空恢复默认。"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "请填写其他机器可访问的 Hub 地址："
 msgstr "请填写其他机器可访问的 Hub 地址："
+
+#: src/pages/ConnectorCard.tsx
+msgid "请填写完整服务地址，不要带账号、密码、查询串或片段。"
+msgstr "请填写完整服务地址，不要带账号、密码、查询串或片段。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "请填正整数"
