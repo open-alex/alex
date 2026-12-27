@@ -227,6 +227,7 @@ func TestWhatIsMissingIsNamed(t *testing.T) {
 		{map[string]any{"tier": "workhorse", "labels": map[string]string{"display": "no"}}, []string{"没有带「display=no」标签的设备"}, "执行器"},
 		{map[string]any{"harness": "codex"}, []string{"设备都没有装 Codex"}, "在线的"},
 		{map[string]any{"harness": "agy", "labels": map[string]string{"display": "yes"}}, []string{"macbook-pro 上没有装 Antigravity"}, "都没有"},
+		{map[string]any{"harness": "agy", "labels": map[string]string{"display": "no"}}, []string{"没有带「display=no」标签的设备"}, "执行器"},
 		{map[string]any{"harness": "agy", "node": "macbook-pro"}, []string{"macbook-pro 上没有装 Antigravity"}, "都没有"},
 		{map[string]any{"harness": "fake", "node": "nas"}, []string{"没有叫「nas」的设备"}, "执行器"},
 	} {

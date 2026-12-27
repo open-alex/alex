@@ -123,13 +123,19 @@ func willing(n domain.Node, mode domain.PermissionMode) (list []domain.NodeHarne
 
 // whereWilling leaves out the devices on which nobody is, or not the executor that
 // was named, unless that is all of them. It matters only if no device was named.
-func whereWilling(ctx context.Context, h *Hub, among spots, runs domain.HarnessKind, mode domain.PermissionMode) spots {
+func whereWilling(ctx context.Context, h *Hub, among spots, runs domain.HarnessKind, mode domain.PermissionMode, labels map[string]string) spots {
 	nodes, err := h.nodes.byLoad(ctx)
 	if mode != domain.PermDefault && mode != domain.PermBypass && runs != domain.HarnessAgy || err != nil {
 		return among
 	}
 	left := spots{}
+	// A willing executor on an unrelated device must not mask why none of
+	// the devices with the requested labels can take the turn.
+	isolation := strings.ToUpper(strings.TrimSpace(labels["isolation"]))
 	for _, n := range nodes {
+		if !labelsMatch(n.Labels, labels) || isolation != "" && EffectiveNodeIsolation(n) != isolation {
+			continue
+		}
 		on := willing(n, mode)
 		if runs != "" {
 			on = slices.DeleteFunc(on, func(x domain.NodeHarness) bool { return x.Harness != runs })

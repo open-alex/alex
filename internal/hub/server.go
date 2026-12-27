@@ -562,7 +562,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 				reqHarness = domain.HarnessKind(rtCfg.DefaultHarness)
 			}
 			if reqNodeName == "" {
-				among = whereWilling(ctx, h, among, reqHarness, req.PermissionMode)
+				among = whereWilling(ctx, h, among, reqHarness, req.PermissionMode, req.Labels)
 			}
 			if reqNodeName == "" && len(req.Labels) == 0 {
 				reqNodeName = string(defaultNode(ctx, h, req.CWD, reqHarness, among))
