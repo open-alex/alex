@@ -953,7 +953,11 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 					where += said
 				}
 			}
-			if err := d.changesBegin(ctx, p.SessionID, cmp.Or(worktreePath, root), theirs...); err != nil {
+			preview := ""
+			if d.grant != nil && p.PermissionMode == domain.PermBypass && d.limits(p) == nil && p.ObserveRepo == "" && p.Harness != domain.HarnessPi {
+				preview = root
+			}
+			if err := d.beginWithPreview(ctx, p.SessionID, cmp.Or(worktreePath, root), preview, theirs...); err != nil {
 				fail(say.Errorf("看不清目录里有哪些改动，这一轮没有开始，原因是「%s」", inGitsWords(err)))
 				return
 			}

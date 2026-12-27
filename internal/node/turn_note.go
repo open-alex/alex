@@ -35,16 +35,17 @@ CREATE TABLE IF NOT EXISTS turn_places (
 
 // turnNote is what an undo must know about a turn and Git does not keep.
 type turnNote struct {
-	Of      string                 // the snapshot it goes with
-	At      string                 // the commit the owner was at when the turn began
-	Why     why                    // the turn cannot be undone
-	Exact   string                 // an empty tree, if the snapshots hold the files byte for byte
-	Modes   map[string]fs.FileMode // before the turn, where they are not 0644 and, for directories, 0755
-	Ignored []string               // files, and directories with all that is in them, Git did not look at
-	Dirs    []string               // directories with no file Git would keep
-	Left    map[string]fs.FileMode // as Modes, of the changed files after the turn
-	Theirs  []Change               // what the owner had made of his files when it began, if some did not go back, see theirs
-	Met     bool                   // the turn has put some of them together with its own
+	PreviewRepo string                 // original repository of a verified full-access turn, for viewing its diff only
+	Of          string                 // the snapshot it goes with
+	At          string                 // the commit the owner was at when the turn began
+	Why         why                    // the turn cannot be undone
+	Exact       string                 // an empty tree, if the snapshots hold the files byte for byte
+	Modes       map[string]fs.FileMode // before the turn, where they are not 0644 and, for directories, 0755
+	Ignored     []string               // files, and directories with all that is in them, Git did not look at
+	Dirs        []string               // directories with no file Git would keep
+	Left        map[string]fs.FileMode // as Modes, of the changed files after the turn
+	Theirs      []Change               // what the owner had made of his files when it began, if some did not go back, see theirs
+	Met         bool                   // the turn has put some of them together with its own
 }
 
 type why string

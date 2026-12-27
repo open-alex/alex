@@ -65,7 +65,9 @@ By default a device with a workspace grant refuses Full access (完全放开). T
 
 The Hub checks the selected executor’s reported capability before dispatch and again after a queue wait. The device also checks its local grant. A managed device that omits the capability cannot accept the turn. Other permission modes retain their existing limits. Choosing Full access in a new or explicitly selected conversation keeps it there until you change it. That choice leaves the global default and other conversations unchanged.
 
-Older daemons reject unrecognized fields. Remove `full_access` before rolling back to a daemon that predates it.
+A managed checkout can stay active while you work in another repository. To preview a diff outside the workspace, the device must have recorded this repository for the full-access turn, still allow Full access, and list a containing directory in `project-roots.json`. Viewing this diff grants no additional permission to undo, merge, browse or use tools. If the device goes offline or refuses a preview, the Hub cannot read the managed full-access copy directly from disk.
+
+Upgrade the daemon before adding `full_access`. Older daemons reject unrecognized fields. Remove the field before rolling back to a daemon that predates it. A saved capability from an earlier connection cannot authorize a new one.
 
 ## Managed skill sources
 

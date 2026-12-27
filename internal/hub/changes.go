@@ -20,8 +20,8 @@ import (
 func changesOf(ctx context.Context, h *Hub, sess domain.Session, of string) (out node.WorktreeDiff, err error) {
 	err = askChanges(ctx, h, sess, protocol.MethodTurnChanges, protocol.TurnUndoRequest{SessionID: sess.ID, Of: of}, &out)
 	if err != nil {
-		// A directory of its own on this very machine can be read without the device.
-		if rec, e := h.findWorktreeForSession(ctx, sess); e == nil {
+		// Local fallback is for unavailable devices, never a refusal.
+		if rec, ok := h.within(ctx, sess, err); ok {
 			if out, err = node.DiffWorktree(ctx, rec); err == nil {
 				err = out.AddLosses(ctx)
 			}

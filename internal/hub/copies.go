@@ -131,6 +131,14 @@ func (h *Hub) within(ctx context.Context, sess domain.Session, refused error) (n
 	if !errors.Is(refused, errNodeOffline) && !errors.Is(refused, errOldDevice) {
 		return node.WorktreeRecord{}, false
 	}
+	if sess.PermissionMode == domain.PermBypass {
+		// A managed full-access turn may have worked outside its normal
+		// directories. Only the live device can confirm that it still may.
+		n, err := h.store.GetNode(ctx, sess.NodeID)
+		if err != nil || limited(n) || h.nodes.managedCodex(sess.NodeID) {
+			return node.WorktreeRecord{}, false
+		}
+	}
 	rec, err := h.findWorktreeForSession(ctx, sess)
 	return rec, err == nil
 }

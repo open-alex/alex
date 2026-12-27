@@ -101,10 +101,11 @@ func fullHere(on domain.NodeHarness) bool { return on.Capabilities["full_access"
 // A managed device needs both its own opt-in and a verified origin. Check
 // again on dispatch because its grant may have changed while a turn waited.
 func (h *Hub) acceptsFull(n domain.Node, kind domain.HarnessKind, by string) bool {
-	if !limited(n) && !h.nodes.managedCodex(n.ID) {
+	managed, live := h.nodes.managedFull(n.ID, kind)
+	if !managed && !limited(n) {
 		return true
 	}
-	return offersFull(n, kind) && (by == protocol.ByOwner || by == protocol.ByTask)
+	return live && offersFull(n, kind) && (by == protocol.ByOwner || by == protocol.ByTask)
 }
 
 func fullAccessRefusal(node domain.Node) error {

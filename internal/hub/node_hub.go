@@ -33,6 +33,7 @@ type nodeConn struct {
 	registered     bool
 	managedVersion int
 	managedCodex   bool
+	fullAccess     map[domain.HarnessKind]bool // reported by this connection, never restored from a previous one
 	projectDirs    bool
 	workdirProbe   bool // protected by NodeHub.mu
 	turnRights     bool
@@ -358,6 +359,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nc.managedCodex = p.ManagedCodex
 		nc.workdirProbe = p.WorkdirProbe
 		nc.turnRights = p.TurnRights
+		nc.noteFullAccess(p.Harnesses)
 		nc.projectDirs = p.ProjectDirs
 		nc.outsiders = p.Outsiders
 		nc.oneTool = p.OneTool
@@ -442,7 +444,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 	case protocol.MethodNodeHarnesses:
 		var p protocol.RefreshCatalogResult
 		if json.Unmarshal(msg.Params, &p) == nil {
-			_ = nh.setHarnesses(ctx, nodeID, p.Harnesses)
+			_ = nh.catalogFrom(ctx, nodeID, nc, p.Harnesses)
 		}
 
 	case protocol.MethodNodeEvent:
@@ -505,6 +507,29 @@ func (nh *NodeHub) oneTool(id domain.NodeID) bool {
 	defer nh.mu.RUnlock()
 	c := nh.conns[id]
 	return c != nil && c.oneTool
+}
+
+// noteFullAccess runs under NodeHub.mu. Older managed programs neither
+// isolate individual turns nor report an opt-in for each executor.
+func (nc *nodeConn) noteFullAccess(list []domain.NodeHarness) {
+	nc.fullAccess = nil
+	if !nc.managedCodex || nc.managedVersion < 2 || !nc.turnRights {
+		return
+	}
+	nc.fullAccess = make(map[domain.HarnessKind]bool)
+	for _, on := range list {
+		nc.fullAccess[on.Harness] = fullHere(on)
+	}
+}
+
+func (nh *NodeHub) managedFull(id domain.NodeID, kind domain.HarnessKind) (managed, allowed bool) {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	c := nh.conns[id]
+	if c == nil || !c.registered {
+		return false, false
+	}
+	return c.managedCodex, c.fullAccess[kind]
 }
 
 func (nh *NodeHub) managedCodex(id domain.NodeID) bool {
@@ -573,6 +598,7 @@ func (nh *NodeHub) RequestRefreshCatalog(ctx context.Context, nodeID domain.Node
 }
 
 func (nh *NodeHub) refreshCatalog(ctx context.Context, nodeID domain.NodeID) ([]domain.NodeHarness, error) {
+	nc := nh.conn(nodeID)
 	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeRefreshCatalog, nil, adapter.ListLimit+10*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("catalog refresh failed for node %q: %w", nodeID, err)
@@ -581,7 +607,18 @@ func (nh *NodeHub) refreshCatalog(ctx context.Context, nodeID domain.NodeID) ([]
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return nil, fmt.Errorf("invalid refresh catalog response: %w", err)
 	}
-	return parsed.Harnesses, nh.setHarnesses(ctx, nodeID, parsed.Harnesses)
+	return parsed.Harnesses, nh.catalogFrom(ctx, nodeID, nc, parsed.Harnesses)
+}
+
+func (nh *NodeHub) catalogFrom(ctx context.Context, nodeID domain.NodeID, nc *nodeConn, hs []domain.NodeHarness) error {
+	nh.mu.Lock()
+	if nc == nil || nh.conns[nodeID] != nc {
+		nh.mu.Unlock()
+		return errNodeOffline
+	}
+	nc.noteFullAccess(hs)
+	nh.mu.Unlock()
+	return nh.setHarnesses(ctx, nodeID, hs)
 }
 
 func (nh *NodeHub) setHarnesses(ctx context.Context, nodeID domain.NodeID, hs []domain.NodeHarness) error {
@@ -704,15 +741,21 @@ func (nh *NodeHub) dropPendingRPC(rpcID string) {
 }
 
 func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, method string, payload any) error {
+	p, isDispatch := payload.(protocol.DispatchCommandParams)
 	nh.mu.RLock()
 	nc, ok := nh.conns[nodeID]
 	managed := ok && nc.managedCodex
 	extended := managed && nc.managedVersion >= 2
+	full := managed && nc.fullAccess[p.Harness]
 	nh.mu.RUnlock()
 	if !ok {
 		return fmt.Errorf("node %q %w", nodeID, errNodeOffline)
 	}
-	p, isDispatch := payload.(protocol.DispatchCommandParams)
+	// Use the precise connection about to receive the command. It can
+	// have replaced the one the Hub selected before a queue wait.
+	if isDispatch && managed && p.PermissionMode == domain.PermBypass && !full {
+		return errOldDevice
+	}
 	if isDispatch && p.OnlyTool != "" && !nh.oneTool(nodeID) {
 		return errOldDevice
 	}
