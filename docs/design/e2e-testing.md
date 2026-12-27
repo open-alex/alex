@@ -148,6 +148,8 @@ GitHub 上 `check` 在同一个 Linux 构建上检查二进制、离线评测和
 
 ### 调度与复现
 
+- 离线回归、定向检查和 `make test` 会清除 `tests/ux/offline-vars.txt` 中列出的真实考试、实例与手动分片参数。显式 `make e2e-live` 只在真实执行器阶段开启 `ALEX_LIVE_CLI`。真实模型考试仍按各自的说明单独运行。
+- 需要手动分片时，直接给 Playwright 传 `UX_SHARD=1/2` 和 `UX_SHARD=2/2`，收齐两份 blob 后再用 `playwright merge-reports` 合并并交给同一个报告器核对。完整回归要求每台参与的机器都有非空的 `scope=full` 回执，每例只运行一次且通过。定向回执和单独的分片不能代替它。
 - 页面使用锁定的 Playwright 版本和固定的 `--shuffle=alex-v1`。仅 `uncommitted`、`reconnect`、`owner-rows` 将同文件内独立用例交给多个 worker。每条仍独占临时目录、Hub 和设备。视频与过程帧证据照旧。故障先查 `flows.json` 中的入口、文件、行号和耗时，再看同目录 HTML 报告、截图与 trace。用上表的文件选择复查，保留原失败记录。
 - 完整浏览器回归的 `hosted` 和 `uncommitted` 用例共享一次 Go 测试框架的预编译。每台机器在本轮空白临时目录中以 `GOPROXY=off` 和 `go test -c` 生成缓存，每个用例复制到自己的临时目录中使用。保留执行时的 `go test -count=1`。缓存不含真实项目、访问凭据或测试结果，不从本机用户缓存取文件。
 - Go 先列出当前源代码中的顶层测试，再以编译后的名单分配 Hub 工作。先分 GitHub 机器，再在机器内按负载分进程，外层分片与机器 CPU 数无关。历史只影响顺序，新增测试照常执行。Go 任一进程退出异常、清单有漏项、同一顶层测试多次结束、非预期跳过或门禁缺失都会失败。按 `go.log` 的测试名定位 `go-events.jsonl`，复查可用 `go test -race -count=1 ./internal/hub -run '^TestName$'`。

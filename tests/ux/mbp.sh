@@ -19,6 +19,7 @@ tar -czf - -C "$goroot" bin/go pkg/tool pkg/include src lib VERSION go.env |
 [[ "$(remote "GOTOOLCHAIN=local $dir/go/bin/go version")" == "$go_version" ]] || { echo "Go toolchain mismatch"; exit 1; }
 status=0
 remote "set -e; export PATH=$dir/go/bin:/opt/homebrew/bin:\$PATH; cd $dir/ux
+  while IFS= read -r key; do unset \"\$key\"; done < offline-vars.txt
   hostname; node -v; go version; ../bin/alex version; shasum -a 256 ../bin/alex; mkdir ../results
   PLAYWRIGHT_SKIP_BROWSER_GC=1 ./node_modules/.bin/playwright install --only-shell chromium
   ALEX_UX_STRICT=1 UX_BIN=../bin/alex UX_RESULTS=../results ./node_modules/.bin/playwright test --shuffle=alex-v1" </dev/null || status=$?

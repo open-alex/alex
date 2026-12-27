@@ -347,20 +347,49 @@ func TestRegressionFailsWithAnyOfItsParts(t *testing.T) {
 	repo := t.TempDir()
 	write(t, filepath.Join(repo, "tests/ux/run.sh"), read(t, "../ux/run.sh"))
 	for name, body := range map[string]string{
-		"tests/linux.sh":          "exit $LINUX\n",
-		"tests/ux/build.sh":       "mkdir -p \"$1/bin\"\nprintf '#!/bin/bash\\nexit $EVAL\\n' >\"$1/bin/alex\"\nchmod +x \"$1/bin/alex\"\n",
-		"tests/ux/go-tests.sh":    "exit $GO\n",
-		"tests/ux/gates.py":       "import os, sys\nsys.exit(int(os.environ['GATES']))\n",
-		"tests/ux/hub-costs.json": "{}", "tests/ux/go-names.py": "", "tests/ux/mbp.sh": "", "tests/ux/one.spec.js": "", "tests/ux/package.json": "",
+		"tests/ux/offline-vars.txt": read(t, "../ux/offline-vars.txt"),
+		"tests/linux.sh":            "exit $LINUX\n",
+		"tests/ux/build.sh":         "mkdir -p \"$1/bin\"\nprintf '#!/bin/bash\\nexit $EVAL\\n' >\"$1/bin/alex\"\nchmod +x \"$1/bin/alex\"\n",
+		"tests/ux/go-tests.sh":      "exit $GO\n",
+		"tests/ux/gates.py":         "import os, sys\nsys.exit(int(os.environ['GATES']))\n",
+		"tests/ux/hub-costs.json":   "{}", "tests/ux/go-names.py": "", "tests/ux/mbp.sh": "", "tests/ux/one.spec.js": "", "tests/ux/package.json": "",
 		"docs/design/prototypes/managed.html": "", "internal/decide/cases.json": "",
 	} {
 		write(t, filepath.Join(repo, name), body)
 	}
 	fake := t.TempDir()
 	write(t, filepath.Join(fake, "golangci-lint"), "#!/bin/bash\nexit $LINT\n")
-	write(t, filepath.Join(fake, "npm"), "#!/bin/bash\nmkdir -p ux/node_modules/.bin\nprintf '#!/bin/bash\\n[ $1 != test ] || exit $BROWSER\\n' >ux/node_modules/.bin/playwright\nchmod +x ux/node_modules/.bin/playwright\n")
+	write(t, filepath.Join(fake, "npm"), `#!/bin/bash
+mkdir -p ux/node_modules/.bin
+cat >ux/node_modules/.bin/playwright <<'CMD'
+#!/bin/bash
+[[ "$1" == test ]] || exit 0
+for key in $PROBE_KEYS; do
+  [[ -z "${!key-}" ]] || exit 7
+done
+[[ "$RECEIPT" != absent ]] || exit 0
+mkdir -p "$UX_RESULTS"
+printf '{"scope":"%s","tests":[{"attempts":["passed"]}],"missing":[],"failed":[]}\n' "${RECEIPT:-full}" > "$UX_RESULTS/flows.json"
+exit "$BROWSER"
+CMD
+chmod +x ux/node_modules/.bin/playwright
+`)
+	write(t, filepath.Join(fake, "go"), `#!/bin/bash
+[[ "$ALEX_LIVE_CLI" == 1 && "$*" == *TestScenariosLive* ]] || exit 5
+touch "$EXPLICIT"
+`)
+	t.Run("isolate and allow explicit live only", func(t *testing.T) {
+		marker := filepath.Join(t.TempDir(), "live")
+		env := append(offlineProbe(t, fake), "LINUX=0", "GO=0", "GATES=0", "LINT=0", "EVAL=0", "BROWSER=0", "EXPLICIT="+marker)
+		for _, mode := range []string{"ui", "all", "live"} {
+			said, code := bash(t, repo, "bash tests/ux/run.sh "+mode, env...)
+			if _, e := os.Stat(marker); code != 0 || (e == nil) != (mode == "live") {
+				t.Fatalf("%s: %d, marker %v\n%s", mode, code, e, said)
+			}
+		}
+	})
 	for with, want := range map[string]int{
-		"": 0, "LINUX=1": 1, "LINUX=137": 1, "GO=1": 1, "GATES=1": 1, "LINT=1": 1, "EVAL=1": 1, "BROWSER=1": 1,
+		"": 0, "LINUX=1": 1, "LINUX=137": 1, "GO=1": 1, "GATES=1": 1, "LINT=1": 1, "EVAL=1": 1, "BROWSER=1": 1, "RECEIPT=absent": 1, "RECEIPT=selected": 1,
 		"LINUX=3": 0, // this computer cannot; GitHub says it after the push
 	} {
 		t.Run(with, func(t *testing.T) {
@@ -376,6 +405,10 @@ func TestRegressionFailsWithAnyOfItsParts(t *testing.T) {
 	write(t, filepath.Join(repo, "tests/ux/mbp.sh"), `
 test -x ux/node_modules/.bin/playwright || exit 5
 touch remote-started
+mkdir -p "$1"
+if [[ "$REMOTE_RECEIPT" != absent ]];then
+  printf '{"scope":"%s","tests":[{"attempts":["passed"]}],"missing":[],"failed":[]}\n' "${REMOTE_RECEIPT:-full}" > "$1/flows.json"
+fi
 for i in {1..60}; do
   [[ -e local-started ]] && exit "$MBP"
   sleep 0.05
@@ -388,6 +421,8 @@ cat >ux/node_modules/.bin/playwright <<'CMD'
 #!/bin/bash
 [[ "$1" == test ]] || exit 0
 touch ../local-started
+mkdir -p "$UX_RESULTS"
+echo '{"scope":"full","tests":[{"attempts":["passed"]}],"missing":[],"failed":[]}' > "$UX_RESULTS/flows.json"
 for i in {1..60}; do
   [[ -e ../remote-started ]] && exit "$BROWSER"
   sleep 0.05
@@ -396,7 +431,7 @@ exit 6
 CMD
 chmod +x ux/node_modules/.bin/playwright
 `)
-	for _, part := range []string{"", "MBP=1", "BROWSER=1"} {
+	for _, part := range []string{"", "MBP=1", "BROWSER=1", "REMOTE_RECEIPT=absent", "REMOTE_RECEIPT=selected"} {
 		t.Run("dual/"+part, func(t *testing.T) {
 			said, code := bash(t, repo, "bash tests/ux/run.sh mbp", "PATH="+fake+":"+os.Getenv("PATH"), "LINUX=0", "GO=0", "GATES=0", "LINT=0", "EVAL=0", "BROWSER=0", "MBP=0", part)
 			if (code == 0) != (part == "") {
@@ -451,5 +486,61 @@ func TestWorkflowOnGitHub(t *testing.T) {
 	upload, _, _ := strings.Cut(flow[strings.Index(flow, "actions/upload-artifact"):], "\n\n")
 	if !strings.Contains(upload, "if: always()") {
 		t.Errorf("a part that failed leaves nothing for the last job to read:\n%s", upload)
+	}
+}
+
+// Only placeholders reach the stand-ins. Never run a live exam to check
+// whether an offline entry point would have inherited its settings.
+func offlineProbe(t *testing.T, fake string) []string {
+	t.Helper()
+	const keys = "UX_SHARD ALEX_HOME ALEX_HUB ALEX_LIVE_CLI ALEX_ASK_ONCE ALEX_ASK_ALL ALEX_COPY_REPO ALEX_OUTSIDER_LIVE ALEX_TOPIC_SET ALEX_SPLIT_SET ALEX_EXAM_URL ALEX_EXAM_MODEL ALEX_DECIDE_URL ALEX_DECIDE_MODEL ALEX_DECIDE_KEY_FILE ALEX_DECIDE_CASES ALEX_DECIDE_HALF ALEX_DECIDE_ONLY"
+	env := []string{"PATH=" + fake + ":" + os.Getenv("PATH"), "PROBE_KEYS=" + keys}
+	for _, key := range strings.Fields(keys) {
+		env = append(env, key+"=unused")
+	}
+	return append(env, "UX_SHARD=1/2", "ALEX_LIVE_CLI=1")
+}
+
+func TestOfflineEntryPoints(t *testing.T) {
+	repo, fake := t.TempDir(), t.TempDir()
+	for _, name := range []string{"fast.py", "go-tests.sh", "go-names.py", "offline-vars.txt"} {
+		write(t, filepath.Join(repo, "tests/ux", name), read(t, "../ux", name))
+	}
+	// Let the selector discover a live-named Go test. Stand-ins stop before
+	// compilation, dependency installation or browser startup.
+	for _, name := range []string{"owner-https", "task-sync", "task-pane", "queue-status", "mission-review", "table-reader"} {
+		write(t, filepath.Join(repo, "tests/ux", name+".spec.js"), "")
+	}
+	for _, name := range []string{"docs/design/prototypes/managed.html", "internal/decide/cases.json"} {
+		write(t, filepath.Join(repo, name), "")
+	}
+	write(t, filepath.Join(repo, "tests/ux/build.sh"), "exit 1\n")
+	write(t, filepath.Join(repo, "Makefile"), read(t, "../../Makefile"))
+	commitAll(t, repo)
+	write(t, filepath.Join(repo, "internal/decide/topic_test.go"), "package decide\nfunc TestLiveTopicSet() {}\n")
+	const probe = `#!/bin/bash
+echo called > "$PROBE"
+for key in $PROBE_KEYS; do
+  [[ -z "${!key-}" ]] || echo "$key" >> "$PROBE"
+done
+exit 1
+`
+	for _, program := range []string{"go", "npm"} {
+		write(t, filepath.Join(fake, program), probe)
+	}
+	for name, command := range map[string]string{
+		"go":        "bash tests/ux/go-tests.sh rest",
+		"fast":      "python3 tests/ux/fast.py",
+		"ci-binary": "python3 tests/ux/fast.py --ci-binary unused",
+		"make test": "make test",
+	} {
+		t.Run(name, func(t *testing.T) {
+			marker := filepath.Join(t.TempDir(), "keys")
+			env := append(offlineProbe(t, fake), "PROBE="+marker, "UX_SPECS=")
+			_, code := bash(t, repo, command, env...)
+			if seen := read(t, marker); code == 0 || seen != "called\n" {
+				t.Fatalf("expected the stand-in to stop without any live inputs, status %d: %s", code, seen)
+			}
+		})
 	}
 }

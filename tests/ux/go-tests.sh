@@ -15,6 +15,7 @@ set -uo pipefail
 part=${1:-all} share=${2:-1/1}
 case $part:$share in all:1/1 | rest:1/1 | hub:[1-9]/[1-9]) ;; *) echo "usage: go-tests.sh [hub [1/2]|rest]" >&2; exit 2 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
+while IFS= read -r key; do unset "$key"; done < "$here/offline-vars.txt" || exit 1
 hub=internal/hub
 work=$(mktemp -d "${TMPDIR:-/tmp}/alex-go.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT

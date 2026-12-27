@@ -2,9 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 mode=${1:-all}
-unset ALEX_LIVE_CLI ALEX_HOME ALEX_HUB
-# Private, opt-in classifier exams are never part of the offline matrix.
-unset ALEX_TOPIC_SET ALEX_SPLIT_SET ALEX_EXAM_URL ALEX_EXAM_MODEL ALEX_DECIDE_URL ALEX_DECIDE_KEY_FILE
+# Only the explicit live phase below opts in. A manual Playwright shard
+# must never turn into a successful full regression.
+while IFS= read -r key; do unset "$key"; done < tests/ux/offline-vars.txt
 mkdir -p .alex-test
 out=$(mktemp -d "$PWD/.alex-test/regression-$(date +%Y%m%d-%H%M%S).XXXXXX")
 echo "回归证据 $out"
@@ -22,9 +22,9 @@ if [[ $mode != ui ]]; then
   bash tests/linux.sh "$out/linux" >"$out/linux.log" 2>&1 &
   linux=$!
 fi
-cp tests/ux/{mbp.sh,go-tests.sh,go-names.py,hub-costs.json,gates.py} "$scratch/"
+cp tests/ux/{mbp.sh,go-tests.sh,go-names.py,hub-costs.json,gates.py,offline-vars.txt} "$scratch/"
 mkdir "$scratch/ux"
-cp tests/ux/{*.js,package*.json} "$scratch/ux/"
+cp tests/ux/{*.js,package*.json,offline-vars.txt} "$scratch/ux/"
 cp docs/design/prototypes/managed.html internal/decide/cases.json "$scratch/ux/"
 bash tests/ux/build.sh "$scratch" 2>&1 | tee "$out/build.log"
 cd "$scratch"
@@ -76,6 +76,26 @@ if [[ $mode != ui ]]; then
 fi
 if [[ $mode == mbp ]]; then
   wait "$second_mac" || status=1
+fi
+# A zero exit code from a shard, a filtered run or a runner that never
+# completed its reporter is not a full receipt. Check each machine separately.
+full_receipt() {
+  python3 - "$1/flows.json" <<'PYTHON'
+import json, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+try:
+    report = json.loads(path.read_text())
+    if (report["scope"] != "full" or not report["tests"] or report["missing"] or report["failed"]
+            or any(test["attempts"] != ["passed"] for test in report["tests"])):
+        raise ValueError("expected one successful attempt per test in a full run")
+except (OSError, ValueError, KeyError, TypeError) as err:
+    sys.exit(f"UX_MISSING {path}: {err}")
+PYTHON
+}
+full_receipt "$out/local" || status=1
+if [[ $mode == mbp ]]; then
+  full_receipt "$out/mbp" || status=1
 fi
 echo "回归证据 $out"
 exit "$status"

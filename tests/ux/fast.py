@@ -107,7 +107,7 @@ def main():
     parser.add_argument("--ci-binary", type=Path, help="run the mandatory CI browser set on this candidate")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    for key in ("ALEX_LIVE_CLI", "ALEX_HOME", "ALEX_HUB", "UX_SHARD"):
+    for key in (HERE / "offline-vars.txt").read_text().split():
         os.environ.pop(key, None)
     if args.ci_binary:
         files, packages = CI, {}
