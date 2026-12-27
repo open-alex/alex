@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"slices"
@@ -253,21 +254,32 @@ func TestMissionReviewRechecksBeforeDelayedDispatch(t *testing.T) {
 			if err := json.Unmarshal(raw, &item); err != nil {
 				t.Fatal(err)
 			}
-			c, err := d.h.store.Control(t.Context(), d.mid)
-			if err != nil {
-				t.Fatal(err)
-			}
-			c.Phase, c.Revision, c.Thread = "queued", 1, d.item.ThreadID
-			if _, err := d.h.store.ChangeControl(t.Context(), d.mid, store.ControlChange{Now: d.h.now(), State: c, Enqueue: &item}); err != nil {
-				t.Fatal(err)
-			}
-			if how == "目标更新" {
-				d.post("revise", map[string]any{"goal": "新目标，旧版不再返修"}, 200)
-			} else {
-				d.post("workspace", map[string]any{"revision": 1, "checked": []int{1}}, 200)
-			}
-			if _, res, _ := d.h.DispatchNextMissionItem(t.Context(), d.mid); res != nil {
-				t.Fatalf("stale repair dispatched: %+v", res)
+			// The previous turn's goOn can be about to claim another item
+			// even after AtRest. Keep the FIFO closed until the owner has
+			// changed the target, then let either caller claim it.
+			func() {
+				d.h.missionMu.Lock()
+				defer d.h.missionMu.Unlock()
+				ctx := t.Context()
+				c, err := d.h.store.Control(ctx, d.mid)
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.Phase, c.Revision, c.Thread = "queued", 1, d.item.ThreadID
+				if _, err := d.h.store.ChangeControl(ctx, d.mid, store.ControlChange{Now: d.h.now(), State: c, Enqueue: &item}); err != nil {
+					t.Fatal(err)
+				}
+				if how == "目标更新" {
+					_, _, err = d.h.store.ReviseMission(ctx, d.mid, "新目标，旧版不再返修", nil, nil, "owner", "")
+				} else {
+					err = d.h.store.ChangeMission(ctx, d.mid, store.MissionChange{Revision: 1, Checked: &[]int{1}})
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}()
+			if _, res, err := d.h.DispatchNextMissionItem(t.Context(), d.mid); res != nil || err != nil && !errors.Is(err, store.ErrStaleControl) {
+				t.Fatalf("unexpected dispatch of a stale repair: %+v %v", res, err)
 			}
 			items, err := d.h.store.ListMissionMailbox(t.Context(), d.mid)
 			if err != nil || len(items) != 2 || items[1].Status != "cancelled" || items[1].Error == "" {
