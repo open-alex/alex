@@ -507,6 +507,15 @@ func (c *ownerCall) beginsNow(ctx context.Context, q waitRequest) (done store.Ow
 	if err != nil {
 		return done, false, err
 	}
+	if q.InCopy && !q.AnswerOnly {
+		if _, err := c.requestCopy(ctx, checkFirst(w)); err != nil {
+			return done, true, err
+		}
+		if c.sess.WorktreePath == "" {
+			c.goOn = switchToCopy
+			return done, true, nil
+		}
+	}
 	done.Receipt = doneAlready(w)
 	c.goOn = "没有登记等待，因为要等的那件已经做完了，本人也看到了这一句。这一轮就接着做他要的事，不要结束。" + checkFirst(w)
 	return done, true, nil

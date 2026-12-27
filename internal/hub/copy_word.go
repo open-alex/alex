@@ -264,3 +264,76 @@ func (w backWord) wait(ctx context.Context, h *Hub, sess domain.Session) (said d
 	}
 	return said, err
 }
+
+const (
+	switchToCopy  = "还没有切换到副本，不要改文件。现在只说一句将改在副本里，然后结束这一轮。Alex 会在副本里接着做同一句话。"
+	alreadyInCopy = "已经在副本里，接着在这里做，改动留在副本里，等本人看过再放回去。不要再切换。"
+)
+
+var copyTooLate = say.Later("这一轮已经改了你目录里的文件，不能再说只改在副本里。请先核对改动。")
+
+// workInCopy is the owner's equivalent of ticking the copy box. The model
+// must ask before writing: the running process cannot change its checkout.
+func (c *ownerCall) workInCopy(ctx context.Context) (store.OwnerRequest, error) {
+	return c.requestCopy(ctx, "")
+}
+
+func (c *ownerCall) requestCopy(ctx context.Context, check string) (none store.OwnerRequest, err error) {
+	h, sess := c.h, c.sess
+	h.mu.Lock()
+	input := h.turnPrompt[sess.ID]
+	_, mission := h.missionInFlight[sess.ID]
+	h.mu.Unlock()
+	if mission || input.text == "" {
+		return none, say.Errorf("这轮工作已经开始，无法中途切换到副本。请停止改动并如实告知本人。")
+	}
+	if sess.WorktreePath != "" {
+		if err := h.store.SetSystemState(ctx, choseCopies+string(c.th.ID), "1"); err != nil {
+			return none, err
+		}
+		if w, raw := backWordOf(ctx, h, c.th.ID); raw != "" && w.Session == sess.ID || w.Own {
+			if _, err := h.store.TakeSystemState(ctx, backWords+string(c.th.ID), raw); err != nil {
+				return none, err
+			}
+		}
+		c.goOn = alreadyInCopy
+		return none, nil
+	}
+	acts, err := h.store.ActsAfter(ctx, sess.ID, input.mark)
+	if err != nil {
+		return none, err
+	}
+	if slices.ContainsFunc(acts, func(run domain.ToolRun) bool { return len(wrote(run)) != 0 }) {
+		return none, say.Errorf(copyTooLate)
+	}
+	dir := given(sess.CWD)
+	if dir == "" {
+		// A name from a model cannot authorize a new directory.
+		state, err := h.repoState(ctx)
+		if err != nil {
+			return none, err
+		}
+		for _, row := range state.Nodes {
+			if row.Node == sess.NodeID {
+				for _, repo := range row.Data.Copies {
+					if repo.Path == c.q.Name && !repo.DiscoveryOnly {
+						dir = repo.Path
+					}
+				}
+			}
+		}
+		if dir == "" {
+			return none, say.Errorf("没有选目录。请用 name 指定这台设备上已授权仓库的完整路径。仅发现的仓库要先请本人授权，不要直接改。")
+		}
+	}
+	info, err := h.nodes.workdirInfo(ctx, sess.NodeID, dir)
+	if err != nil {
+		return none, err
+	}
+	if info.GitRoot == "" {
+		return none, say.Errorf("%s 不是 Git 仓库，没法开副本。请如实告知本人，不要直接改。", dir)
+	}
+	to := going{Command: c.turn.Command, Node: string(sess.NodeID), Dir: dir, Copy: &info, Check: check,
+		ModelCandidate: domain.ModelCandidate{Harness: sess.Harness, Model: sess.Model, Effort: sess.Effort}, Why: say.T("你要这件事在副本里改")}
+	return none, to.keep(ctx, h, sess.ID)
+}

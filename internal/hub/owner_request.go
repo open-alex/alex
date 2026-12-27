@@ -256,7 +256,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, say.Errorf("参数不对：%w", err)
 	}
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
-		"goal": c.goal, "later": c.later, "check": c.check, "recheck": c.recheck, "put_back": c.putBack, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait, "drop": c.dropWork,
+		"goal": c.goal, "later": c.later, "check": c.check, "recheck": c.recheck, "put_back": c.putBack, "work_in_copy": c.workInCopy, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait, "drop": c.dropWork,
 		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
 		"schedule": c.schedule, "cancel_schedule": c.cancelSchedule, tellWhenDone: c.tellDone,
 	}[c.q.Action]
@@ -341,6 +341,9 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 
 // onceItIsOver tells the model what Alex does when the turn has ended.
 func onceItIsOver(action string) string {
+	if action == "work_in_copy" {
+		return switchToCopy
+	}
 	if action == "put_back" {
 		return "已记下，还没有放。这一轮结束时由 Alex 放回本人的目录并告诉本人放了哪些；那里还有别的对话没做完的话，等它做完就放。他改主意说先不放，用 cancel_wait。不要自己动本人的目录，也不要说已经放回去了。本人这句话里别的事照常做完。"
 	}
@@ -360,6 +363,12 @@ type ownerRequestResult struct {
 // may have been undone since, and the model must not claim otherwise.
 func (c *ownerCall) repeated(ctx context.Context, done store.OwnerRequest) ownerRequestResult {
 	out := ownerRequestResult{OwnerRequest: done, Repeated: true, Note: "这句话已经办过这件事，没有再办一次。要办第二件，请本人再说一句。"}
+	if c.q.Action == "work_in_copy" {
+		out.Note = switchToCopy
+		if c.sess.WorktreePath != "" {
+			out.Note = alreadyInCopy
+		}
+	}
 	if done.Wait != "" {
 		if control, err := c.h.store.Control(ctx, done.Mission); err != nil || control.WaitID != done.Wait {
 			out.Note += "当时登记的等待已经结束、取消或改过，用 alex_mission_status 看现状。"
@@ -822,6 +831,9 @@ func (c *ownerCall) waiting(ctx context.Context, receipt string, q waitRequest) 
 	if err != nil {
 		return store.OwnerRequest{}, err
 	}
+	if q.InCopy && !q.AnswerOnly {
+		receipt += "\n\n" + say.T("改动会留在副本里，等你看过再放回你的目录。")
+	}
 	if q.Kind == "time" {
 		if !q.AnswerOnly {
 			receipt += "\n\n" + say.T("调整或取消在%s。", missionLink(c.th.MissionID))
@@ -831,8 +843,6 @@ func (c *ownerCall) waiting(ctx context.Context, receipt string, q waitRequest) 
 	then := say.T("到时接着做：")
 	if q.AnswerOnly {
 		then = say.T("到时只查看和回答，不改文件：")
-	} else if q.InCopy && q.forWork() {
-		receipt += "\n\n" + say.T("改动会留在副本里，等你看过再放回你的目录。")
 	}
 	return store.OwnerRequest{Mission: c.th.MissionID, Wait: control.WaitID,
 		Receipt: say.T("%s\n\n%s%s\n\n调整或取消在%s。", receipt, then, inFull(q.Instruction), missionLink(c.th.MissionID))}, nil

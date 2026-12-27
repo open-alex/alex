@@ -299,7 +299,10 @@ func handOn(ctx context.Context, h *Hub, th domain.Thread, from domain.Session, 
 		executorSwitchReason: to.Why,
 		switchedFrom:         from.ID,
 	}
-	if brokeOff {
+	if to.Copy != nil {
+		req.WriteIntent, req.copyInfo = true, to.Copy
+	}
+	if brokeOff || to.Copy != nil {
 		req.taken, req.Recognition = &input, input.recognition
 		if !slices.Equal(from.ScopeRoots, []string{from.CWD}) { // what Send adds by itself; given explicitly it means a narrower task
 			req.ScopeRoots = from.ScopeRoots

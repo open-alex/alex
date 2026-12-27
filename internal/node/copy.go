@@ -626,7 +626,9 @@ func tellWhere(p protocol.DispatchCommandParams, dir, owners, since string) stri
 	case since == copyDropped:
 		said = append(said, fmt.Sprintf("[工作目录] 用户没有要你之前那份副本，已经删了，只在副本里的改动也没有了。从现在起直接在用户的目录里做：%s。先看文件现在的样子，再接着做。", dir))
 	case (p.CWD == "" || p.CWD == ".") && p.ResumeRef == "" && p.PermissionMode != domain.PermPlan:
-		said = append(said, fmt.Sprintf("[工作目录] 用户没有选目录，你从 %s 开始。改了哪个目录里的文件，就在答案里写出那个目录的完整路径。", dir))
+		said = append(said, fmt.Sprintf("[工作目录] 用户没有选目录，你从 %s 开始。这里没有副本。改了哪个目录里的文件，就在答案里写出那个目录的完整路径。", dir))
+	case p.ResumeRef == "" && p.PermissionMode != domain.PermPlan:
+		said = append(said, fmt.Sprintf("[工作目录] 你直接在用户的目录 %s 里做，没有副本。改动会直接写进他的目录。他要先在副本里改，动手前先用 alex_owner_request 的 work_in_copy，按回执做。", dir))
 	}
 	return strings.Join(said, "\n")
 }

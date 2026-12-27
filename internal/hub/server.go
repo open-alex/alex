@@ -349,6 +349,7 @@ type SendRequest struct {
 	AgentName            string                `json:"agent,omitempty"`
 	PersonaName          string                `json:"persona,omitempty"`
 	WriteIntent          bool                  `json:"write_intent,omitempty"`
+	copyInfo             *protocol.WorkdirInfo // same-device handoff after a work_in_copy call
 	AutoRoute            bool                  `json:"auto_route,omitempty"`
 	ForceNewSession      bool                  `json:"force_new_session,omitempty"`
 	ExternalMsgID        string                `json:"external_msg_id,omitempty"`
@@ -637,7 +638,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if cwd == "" && priorSess != nil {
 		cwd = priorSess.CWD
 	}
-	cwd, workdir, exclusiveKey, err := workplaceFor(ctx, h, &req, th, priorSess, node, cmp.Or(cwd, "."), among[node.ID])
+	known := among[node.ID]
+	if req.copyInfo != nil && priorSess != nil && node.ID == priorSess.NodeID && cwd == req.CWD {
+		known.info = req.copyInfo
+	}
+	cwd, workdir, exclusiveKey, err := workplaceFor(ctx, h, &req, th, priorSess, node, cmp.Or(cwd, "."), known)
 	if err != nil {
 		return SendResult{}, err
 	}

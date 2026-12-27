@@ -347,12 +347,13 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		} else {
 			prompt += inTier(mode)
 		}
+		apart = wait.InCopy && !wait.AnswerOnly
 		if wait.forWork() {
 			if first, e := workOf(ctx, h, wait); e == nil {
 				begins = startNotice(first)
 				prompt += "\n" + checkFirst(first)
 			}
-			if apart = wait.InCopy && !wait.AnswerOnly; !apart && !wait.AnswerOnly {
+			if !apart && !wait.AnswerOnly {
 				bringBack(ctx, h, claimed.ThreadID, wait.Entry)
 			}
 		}

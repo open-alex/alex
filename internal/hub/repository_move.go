@@ -22,7 +22,9 @@ const goToRepositoryTool = "alex_go_to_repository"
 
 // going is where a turn goes on after it has ended here.
 type going struct {
-	Command   string // the turn that asked for it
+	Command   string                // the turn that asked for it
+	Copy      *protocol.WorkdirInfo // probed before the turn ends: its device cannot answer another RPC on its event loop
+	Check     string                // what to check first when the work it waited for was done already
 	Node, Dir string
 	Closed    string // where the repository is, if the owner has not opened that folder to Alex
 	domain.ModelCandidate
@@ -30,6 +32,24 @@ type going struct {
 }
 
 func goingKey(id domain.SessionID) string { return "going:" + string(id) }
+
+// A request to switch devices and one to start in a copy must not displace
+// one another. The next turn can still ask for the other switch.
+func (to going) keep(ctx context.Context, h *Hub, id domain.SessionID) error {
+	key := goingKey(id)
+	ctx, release := once(ctx, h, key)
+	defer release()
+	raw, err := h.store.GetSystemState(ctx, key)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	var prior going
+	if json.Unmarshal([]byte(raw), &prior) == nil && prior.Command == to.Command {
+		return say.Errorf("这一轮已经安排了切换工作目录。不要改文件，先结束这一轮。")
+	}
+	kept, _ := json.Marshal(to)
+	return h.store.SetSystemState(ctx, key, string(kept))
+}
 
 func goToRepository(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread, raw json.RawMessage) (any, error) {
 	var in struct {
@@ -66,8 +86,7 @@ func goToRepository(ctx context.Context, h *Hub, sess domain.Session, th domain.
 		return nil, err
 	}
 	to.Command, to.Why = turn.Command, why(to.Node)
-	kept, _ := json.Marshal(to)
-	if err = h.store.SetSystemState(ctx, goingKey(sess.ID), string(kept)); err == nil {
+	if err = to.keep(ctx, h, sess.ID); err == nil {
 		err = h.store.FinishOwnerRequest(ctx, turn.Message, goToRepositoryTool, store.OwnerRequest{Receipt: to.Why})
 	}
 	if err != nil {
@@ -253,7 +272,15 @@ func goesElsewhere(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th 
 	if to.Closed != "" {
 		input.modelPrompt += "\n\n[仓库目录] 要去的仓库在 " + to.Node + " 的 " + to.Closed + "，不过只是发现了它，本人没有授权在那里执行。先问他同不同意，同意了再进去。"
 	}
-	if input.text != "" {
+	var changed struct {
+		Files []protocol.TurnFile `json:"files"`
+	}
+	if to.Copy != nil && (json.Unmarshal(ev.Payload, &changed) != nil || len(changed.Files) > 0) {
+		err = say.Errorf(copyTooLate)
+	} else if input.text != "" {
+		if to.Check != "" {
+			input.modelPrompt += "\n" + to.Check
+		}
 		err = handOn(ctx, h, th, asNarrowed(ctx, h, sess, input), input, to, false)
 	}
 	switch {
@@ -263,6 +290,9 @@ func goesElsewhere(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th 
 		_, _ = stoppedAtLimit(ctx, h, th, sess, ev)
 	default:
 		text := say.T("没有换到 %s 上：%s", to.Node, failureReason(ctx, h, err))
+		if to.Copy != nil {
+			text = say.T("没有切换到副本：%s", failureReason(ctx, h, err))
+		}
 		_, _ = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: text})
 		h.feishuLive.addReceipt(sess.ID, text)
 	}

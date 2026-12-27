@@ -21,6 +21,11 @@ const ask=args=>{
   require("node:child_process").execFileSync(alex.command,alex.args,{input,env:{...process.env,...alex.env}});
 };
 console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}));
+if(act.copy && process.cwd()===act.copy) {
+  ask({action:"work_in_copy"});
+  console.log(JSON.stringify({type:"result",result:"准备切换到副本"}));
+  process.exit(0);
+}
 if(act.goal) ask({action:"goal",goal:act.goal});
 if(act.queues) ask({action:"wait",until:"conversation",...act.queues});
 if(act.confirm) ask({action:"confirm_done",generation:fs.readFileSync(0,"utf8").match(/confirm_done，generation 填 (\\w+)/)[1]});
@@ -150,6 +155,25 @@ async function bothWidths(page, name, shown, look) {
 
 test.describe("从域名", () => {
   test.use({ entry: "domain" });
+  test("只在对话里说先改在副本里，原目录不动，看过再放回", async ({ page, repo }) => {
+    test.setTimeout(60_000);
+    await host(page, repo);
+    await folders(page);
+    await expect(page.getByRole("checkbox", { name: "在副本里改，看过再放回这个目录" })).not.toBeChecked();
+    const path = page.getByLabel("自定义 Workdir 路径");
+    await path.fill(repo.path);
+    await path.press("Enter");
+    await repo.plan({ copy: repo.path, write: calc(42), says: "改在了副本里" });
+    await say(page, "把计算结果改对，先改在副本里给我看看，别放回来");
+    const copy = page.locator("[data-copy-notice]");
+    await expect(copy).toContainText("改在一份副本里，还没放回你的目录", { timeout: 30_000 });
+    expect(await repo.now()).toBe(calc(0));
+    await page.reload();
+    await expect(copy).toContainText("1 个文件");
+    await capture(page, "spoken-copy");
+    await copy.getByRole("button", { name: "放回去", exact: true }).click();
+    await expect.poll(repo.now, { timeout: 15_000 }).toBe(calc(42));
+  });
   test("排着等前一件的活，做完检查并提交就算完成，不再问他做完没有", async ({ page, repo }) => {
     test.setTimeout(120_000);
     await host(page, repo);
