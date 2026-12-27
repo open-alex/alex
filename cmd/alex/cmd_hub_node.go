@@ -96,10 +96,15 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 		keyPath := fs.String("recovery-key", cfg.recoveryKeyPath(), "recovery key path")
 		origin := fs.String("owner-origin", "", "require an existing owner's login outside loopback at this HTTPS origin")
 		proxy := fs.String("trusted-proxy", "", "exact /32 or /128 HTTPS reverse proxy peers, comma-separated")
+		trial := fs.String("continue-trial", "", "opt into bounded continuation using this local System One endpoint")
+		model := fs.String("continue-model", "", "exact local classifier model for --continue-trial")
 		localNode := fs.Bool("local-node", true, "auto-start a local compute node attached to this hub")
 		localNodeName := fs.String("local-node-name", "local", "name of the auto-started local node")
 		localHarnesses := fs.String("local-harnesses", "auto", "harnesses for auto-started local node (auto or comma-separated)")
 		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if err := hub.ValidateContinuation(*trial, *model); err != nil {
 			return err
 		}
 		lock, err := lockHubHome(cfg.Home)
@@ -157,6 +162,7 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 			}
 		}
 		h := hub.New(st, vault, hub.Config{
+			ContinueTrial: *trial, ContinueModel: *model,
 			PrivateWeb:  private,
 			ListenAddr:  boundAddrs[0],
 			ListenAddrs: boundAddrs,

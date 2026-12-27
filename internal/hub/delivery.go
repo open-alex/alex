@@ -137,15 +137,31 @@ func calledOff(ctx context.Context, h *Hub, p protocol.DispatchCommandParams) (b
 		return false, err
 	}
 	title, closed := closedGoal(ctx, h, th.MissionID)
-	if !closed {
+	if !closed && !p.BoundedWork {
 		return false, nil
 	}
 	turns, err := h.store.LiveTurns(ctx, p.ThreadID)
 	i := slices.IndexFunc(turns, func(d store.Delivery) bool { return d.Item.ID == p.CommandID })
 	if err != nil || i < 0 {
-		return false, err
+		return p.BoundedWork, err
 	}
 	d, talk := turns[i], false
+	if p.BoundedWork {
+		if !closed && d.Source == "mission" && d.Item.MissionID == th.MissionID && currentStep(ctx, h, d.Item) {
+			if d.Item.BoundedRound == 1 {
+				return false, nil
+			}
+			r := trialOf(ctx, h, th.MissionID)
+			s, err := h.store.GetSession(ctx, p.SessionID)
+			if err == nil && r.active() && r.Thread == p.ThreadID && r.Location == trialLocation(s) {
+				return false, nil
+			}
+		}
+		if unsent, e := h.store.RequestStop(ctx, d.Item.ID, h.now()); e != nil || !unsent {
+			return true, e
+		}
+		return true, endHere(ctx, h, d, map[string]any{"stopped": true, "unsent": true})
+	}
 	if d.Source == "chat" {
 		if err := h.store.Reader().QueryRowContext(ctx, `SELECT sender_id<>'trigger' FROM messages WHERE id=?`, d.Item.InputID).Scan(&talk); err != nil || talk {
 			return false, err
@@ -322,7 +338,7 @@ func (h *Hub) rememberDisconnect(ctx context.Context, node domain.NodeID) {
 // continueInterrupted has a session go on by itself with a turn that its device lost. It
 // returns why not, and nothing if it does.
 func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th domain.Thread, sess domain.Session) (why string) {
-	if !d.Reversible || d.PriorID != "" || d.Item.ReplyID != "" || sess.CLISessionRef == "" || sess.Status != domain.SessionRunning || sess.PermissionMode == domain.PermBypass {
+	if d.Item.BoundedRound != 0 || trialTurn(ctx, h, th.MissionID, d.Item.ID) || !d.Reversible || d.PriorID != "" || d.Item.ReplyID != "" || sess.CLISessionRef == "" || sess.Status != domain.SessionRunning || sess.PermissionMode == domain.PermBypass {
 		return orphanOnReturn
 	}
 	revision, err := h.knowledgeGeneration(ctx)

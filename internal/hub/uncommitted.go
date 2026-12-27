@@ -270,6 +270,12 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	if u == nil {
 		return settleGone(ctx, h, mid, c, was, fateOf(ctx, h, mid, was, gone, r.Files))
 	}
+	if made {
+		u.Trial = u.Trial || trialTurn(ctx, h, goal.ID, command)
+	}
+	if u.Trial {
+		project.Finish = "verify"
+	}
 	if project.Finish == "verify" { // nothing of anybody's is committed
 		u.Ask, u.Change.DirtyStart = nil, false
 	}
@@ -487,6 +493,9 @@ func (h *Hub) projectAt(ctx context.Context, node domain.NodeID, repo string) (s
 // checkNext has a change checked that nothing holds, or finds what does.
 func (h *Hub) checkNext(ctx context.Context, mid domain.MissionID, c *store.MissionControl, p store.HostedProject) {
 	u, now := c.Uncommitted, h.now()
+	if u.Trial {
+		p.Finish = "verify"
+	}
 	switch {
 	case !u.GoesOn() && u.Hold != store.HoldAsk:
 	case u.ComesAfter(beside(ctx, h, mid, u.Node, u.Change.Repository)):

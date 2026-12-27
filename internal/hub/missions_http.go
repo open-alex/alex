@@ -198,6 +198,11 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				"mailbox":              mailbox,
 				"consecutive_failures": failures,
 			}
+			if h.ownerWorkspace(r) {
+				if trial := trialOf(r.Context(), h, mid); trial != nil {
+					out["continuation"] = trial
+				}
+			}
 			if len(mailbox) > 0 && len(revs) > 0 && h.ownerWorkspace(r) {
 				it := mailbox[len(mailbox)-1]
 				head := revs[len(revs)-1]

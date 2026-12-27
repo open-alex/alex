@@ -58,6 +58,7 @@ func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Threa
 	if req.missionItemID != "" || req.PermissionMode == domain.PermPlan || th.MissionID == "" {
 		return heard, ""
 	}
+	stopContinuation(ctx, h, th.ID)
 	if err := unpause(ctx, h, th.MissionID); err != nil {
 		return heard, ""
 	}
@@ -313,6 +314,11 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 			return nil, errors.Join(err, e)
 		}
 		return nil, err
+	}
+	if c.q.Action == "goal" && done.Mission != "" && c.turn.Proved && trialAvailable(ctx, h) {
+		if startGoalTrial(ctx, &c, done.Mission) {
+			done.Receipt += say.T("最多接着做 8 轮，12 小时内有效。你随时可以停下。")
+		}
 	}
 	if c.goOn != "" { // so the same sentence can still have something registered
 		if err = h.store.ReleaseOwnerRequest(ctx, c.turn.Message, claim); err == nil {

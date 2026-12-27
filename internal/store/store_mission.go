@@ -488,6 +488,7 @@ func (s *Store) UpdateMissionStatus(ctx context.Context, missionID domain.Missio
 // MissionMailboxItem represents a persisted FIFO instruction queued for a Mission.
 // One row in instructions. The same command ID is used on the wire.
 type MissionMailboxItem struct {
+	BoundedRound    int              `json:"bounded_round,omitempty"`
 	RetryOf         string           `json:"retry_of,omitempty"`
 	RepairNote      string           `json:"repair_note,omitempty"`
 	ResultID        domain.MessageID `json:"result_id,omitempty"` // the reply he reviewed, distinct from this instruction's reply

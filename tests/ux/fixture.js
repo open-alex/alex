@@ -70,6 +70,7 @@ export const test = base.extend({
   entry: ["local", { option: true }],
   // The Hub's own time zone, for specs where it differs from the browser's.
   hubZone: [undefined, { option: true }],
+  continuationJudge: [undefined, { option: true }],
   // A stand-in for the claude program. With it the local device offers cc as well.
   // One that does not come back from --version counts as stuck and gets no work.
   claude: [undefined, { option: true }],
@@ -88,7 +89,7 @@ export const test = base.extend({
     const home = await realpath(await mkdtemp(join(tmpdir(), "alex-ux-")));
     try { await use(home); } finally { await rm(home, { recursive: true, force: true }); }
   },
-  site: async ({ hubHome: home, entry, hubZone, claude, codex, volume, here, sealed, roots }, use, info) => {
+  site: async ({ hubHome: home, entry, hubZone, continuationJudge, claude, codex, volume, here, sealed, roots }, use, info) => {
     const binary = resolve(process.env.UX_BIN || "./bin/alex");
     const programs = Object.entries({ claude, codex }).filter(([, script]) => script);
     for (const [name, script] of programs) await writeFile(join(home, name), script, { mode: 0o700 });
@@ -104,6 +105,7 @@ export const test = base.extend({
       const start = async (addr) => {
         const before = log.length;
         child = spawn(binary, ["hub", "serve", "--addr", addr, "--local-harnesses", ["fake", claude && "cc", codex && "codex"].filter(Boolean).join(","), "--local-node=" + here,
+          ...(continuationJudge ? ["--continue-trial", continuationJudge.endpoint, "--continue-model", continuationJudge.model] : []),
           ...(hop ? ["--owner-origin", hop.origin, "--trusted-proxy", "127.0.0.1/32"] : [])], options);
         child.stderr.on("data", chunk => { log += chunk; });
         const address = () => log.slice(before).match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];

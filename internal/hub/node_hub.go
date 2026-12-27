@@ -37,6 +37,7 @@ type nodeConn struct {
 	workdirProbe   bool // protected by NodeHub.mu
 	turnRights     bool
 	outsiders      bool
+	boundedWork    bool
 	oneTool        bool
 	version        string
 	nodeID         domain.NodeID
@@ -360,6 +361,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nc.turnRights = p.TurnRights
 		nc.projectDirs = p.ProjectDirs
 		nc.outsiders = p.Outsiders
+		nc.boundedWork = p.BoundedWork
 		nc.oneTool = p.OneTool
 		nc.version = p.Version
 		nc.registered = true
@@ -708,11 +710,15 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 	nc, ok := nh.conns[nodeID]
 	managed := ok && nc.managedCodex
 	extended := managed && nc.managedVersion >= 2
+	bounded := ok && nc.boundedWork
 	nh.mu.RUnlock()
 	if !ok {
 		return fmt.Errorf("node %q %w", nodeID, errNodeOffline)
 	}
 	p, isDispatch := payload.(protocol.DispatchCommandParams)
+	if isDispatch && p.BoundedWork && !bounded {
+		return errOldDevice
+	}
 	if isDispatch && p.OnlyTool != "" && !nh.oneTool(nodeID) {
 		return errOldDevice
 	}
