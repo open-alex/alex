@@ -5,7 +5,7 @@ import { api, type ApprovalInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Card } from "@/components/affect/card-clean";
 import { Button } from "@/components/affect/button-clean";
-import { ApprovalContent, ApprovalFlags, approvalDeadline, rawRequest } from "@/components/approvals/ApprovalContent";
+import { ApprovalContent, ApprovalFlags, canApprove, approvalDeadline, rawRequest } from "@/components/approvals/ApprovalContent";
 import { WrappableCodeBlock } from "@/components/chat/MarkdownMessage";
 import { act, Choices, OwnerReceipt, rowProps, Rows, type RowProps } from "@/components/OwnerList";
 import { useKeptRows } from "@/lib/useOwnerRows";
@@ -26,7 +26,6 @@ export function ThreadApprovals({ approvals, readAt, nodeName }: { approvals: Ap
 
 function ApprovalCard({ own, nodeName }: { own: RowProps<ApprovalInfo>; nodeName: (id: string) => string }) {
   const a = own.row.item;
-  const [whole, setWhole] = useState(false);
   const [raw, setRaw] = useState(false);
   const button = (approved: boolean) => {
     const said = approved ? t`已批准` : t`已拒绝`;
@@ -35,8 +34,7 @@ function ApprovalCard({ own, nodeName }: { own: RowProps<ApprovalInfo>; nodeName
         {...act(own, said)}
         variant={approved ? "primary" : "secondary"}
         data-approve={approved || undefined}
-        // 没看全要批准什么，不让按。
-        disabled={approved && !whole}
+        disabled={approved && !canApprove(a.Shown)}
         onClick={() => own.run(own.row, said, () => api.resolveApproval(a.ID, approved).then(({ saved }) => saved))}
       >
         {approved ? t`批准` : t`拒绝`}
@@ -56,7 +54,7 @@ function ApprovalCard({ own, nodeName }: { own: RowProps<ApprovalInfo>; nodeName
           {nodeName(a.NodeID) && <Badge size="sm">{nodeName(a.NodeID)}</Badge>}
         </div>
         <div className="text-[13.5px] font-medium leading-snug text-[var(--ink)] [overflow-wrap:anywhere]">{a.Shown.title}</div>
-        <ApprovalContent shown={a.Shown} fold={280} onWhole={() => setWhole(true)} />
+        <ApprovalContent shown={a.Shown} fold={280} />
         <details className="text-[12px] text-[var(--ink-3)]" onToggle={(e) => setRaw(e.currentTarget.open)}>
           <summary className="cursor-pointer select-none hover:text-[var(--ink-2)]">{t`查看原始请求数据`}</summary>
           <div className="mt-2">

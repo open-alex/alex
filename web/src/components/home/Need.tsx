@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, type ApprovalInfo, type ApprovalShown } from "@/api/client";
-import { approvalDeadline, rawRequest, useFolded } from "@/components/approvals/ApprovalContent";
+import { approvalDeadline, canApprove, rawRequest, useFolded } from "@/components/approvals/ApprovalContent";
 import { rowProps, Rows, type OwnerAct, type RowProps } from "@/components/OwnerList";
 import { Fold, Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
@@ -42,9 +42,9 @@ export function Way({ label, result, recommended, busy, off, run }: OwnerAct & {
   );
 }
 
-/** 要批准的是什么。没全部露出来以前不能批准，见 onWhole。 */
-export function Asked({ shown, fold, onWhole }: { shown: ApprovalShown; fold: number; onWhole: () => void }) {
-  const { box, open, setOpen, left } = useFolded(shown, onWhole);
+/** 要批准的是什么，太长的折着。 */
+export function Asked({ shown, fold }: { shown: ApprovalShown; fold: number }) {
+  const { box, open, setOpen, left } = useFolded();
   return (
     <div ref={box} className="approval-meta" data-approval-content>
       {shown.parts?.map((part) => {
@@ -86,11 +86,10 @@ export function Needs({ approvals, readAt, nodeName, raw }: { approvals: Approva
 
 function NeedCard({ own, node, raw }: { own: RowProps<ApprovalInfo>; node: string; raw?: boolean }) {
   const { ID, Shown, CreatedAt, Payload } = own.row.item;
-  const [whole, setWhole] = useState(false);
   const [sent, setSent] = useState(false);
   const say = (approved: boolean, said: string) => () => own.run(own.row, said, () => api.resolveApproval(ID, approved).then(({ saved }) => saved));
   const acts: OwnerAct[] = [
-    { label: t`批准`, said: t`已批准`, primary: true, off: !whole, run: say(true, t`已批准`) },
+    { label: t`批准`, said: t`已批准`, primary: true, off: !canApprove(Shown), run: say(true, t`已批准`) },
     { label: t`拒绝`, said: t`已拒绝`, run: say(false, t`已拒绝`) },
   ];
   return (
@@ -106,7 +105,7 @@ function NeedCard({ own, node, raw }: { own: RowProps<ApprovalInfo>; node: strin
           </div>
         </div>
       </div>
-      <Asked shown={Shown} fold={280} onWhole={() => setWhole(true)} />
+      <Asked shown={Shown} fold={280} />
       {raw && (
         <div className="hm-raw">
           <button type="button" className="companion-msg-foot-btn is-trace" aria-expanded={sent} onClick={() => setSent(!sent)}><Icon name="code" className="xs" /><span>{t`查看原始请求数据`}</span></button>

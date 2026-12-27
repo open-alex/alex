@@ -117,7 +117,7 @@ function reads(entry, width) {
       if (name === "home") { await page.goto("/"); await openBar(page); }
       expect((await where.getByText(/^长+$/).textContent()).length, "一个字都没少").toBe(20000);
       await expect(where).toContainText(/还有 \d+ 行没显示/);
-      await expect(where.getByRole("button", { name: "批准" })).toBeDisabled();
+      await expect(where.getByRole("button", { name: "批准" })).toBeEnabled();
       await capture(page, "write-" + name);
       await where.getByRole("button", { name: "展开", exact: true }).click();
       expect(await cut(where)).toBe(false);

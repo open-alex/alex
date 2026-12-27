@@ -51,6 +51,9 @@ func (h *Hub) resolveApprovalWithSource(ctx context.Context, id domain.ApprovalI
 	target.Status, target.Resolver, saved = domain.ApprovalDenied, resolver, say.T("已记下，设备回来后跳过")
 	line := say.T("已记下，设备回来后跳过「%s」。")
 	if approved {
+		if presentApproval(target, "", "").truncated() {
+			return "", say.Errorf("内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。")
+		}
 		target.Status, saved = domain.ApprovalApproved, say.T("已记下，设备回来后执行")
 		line = say.T("已记下，设备回来后执行「%s」。")
 	}
