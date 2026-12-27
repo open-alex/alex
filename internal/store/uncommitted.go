@@ -36,6 +36,9 @@ type Uncommitted struct {
 	Said     domain.MessageID       `json:"said,omitempty"`   // what the first turn that changed them carried out
 	Read     domain.MessageID       `json:"read,omitempty"`   // while it waits for him to let it go: the last thing of his that was read
 	Title    string                 `json:"title,omitempty"`  // what the change does, for its commit
+	Only     bool                   `json:"only,omitempty"`   // he has had them checked with that in them, and has not said that it may be committed
+	Heard    string                 `json:"heard,omitempty"`  // of why they wait, with nothing changed since. He is not told that again
+	HalfDone                        // in them
 
 	// Past is the last message in each of the conversations that does not count any more.
 	// It is about something else, or he has let this go since.
@@ -43,6 +46,12 @@ type Uncommitted struct {
 
 	Permission domain.PermissionMode `json:"permission,omitempty"` // the least of the turns that changed them
 	Proved     bool                  `json:"proved,omitempty"`     // all of these turns surely came of the owner's own doing
+}
+
+// HalfDone is what he has asked for that broke off and is not done yet.
+type HalfDone struct {
+	Half []domain.MessageID `json:"half,omitempty"` // the last one last
+	Vain []domain.MessageID `json:"vain,omitempty"` // what he has said since that broke off as well, or that he stopped. It has finished none of it
 }
 
 // Doubt is why a file may hold something that is not of the goal. Without one that is
@@ -126,8 +135,10 @@ func Names(files []string) string {
 	return text
 }
 
-// LetGo notes that he wants it committed, whatever he has said up to there.
-func (u *Uncommitted) LetGo(upTo map[domain.ThreadID]domain.MessageID) { u.Read, u.Past = "", upTo }
+// LetGo notes that he wants it committed as it is, whatever he has said up to there.
+func (u *Uncommitted) LetGo(upTo map[domain.ThreadID]domain.MessageID) {
+	u.Read, u.Past, u.Only, u.HalfDone = "", upTo, false, HalfDone{}
+}
 
 // What names the files at the start of a sentence.
 func (u *Uncommitted) What() string { return cmp.Or(Names(u.Files), say.T("有些文件")) }

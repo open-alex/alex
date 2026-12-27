@@ -26,7 +26,7 @@ func (s *site) understands(verdicts map[string]string) (asked func() []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.small = func(prompt string) string {
-		if !strings.Contains(prompt, "messages_in_order") {
+		if !strings.Contains(prompt, "messages_in_order") || strings.Contains(prompt, "unfinished_requests") {
 			return ""
 		}
 		got = append(got, prompt)

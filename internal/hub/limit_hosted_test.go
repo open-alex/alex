@@ -322,7 +322,7 @@ func TestSomethingElseInsteadOfTheHalf(t *testing.T) {
 	mid := mustThread(t, s.h, tid).MissionID
 	s.checks("passed")
 	s.ends(s.turn(tid, "日志在哪"), "done")
-	s.wants(mid, "等你", "review", "有一轮没做完，login.go 改了还没有检查和提交。")
+	s.wants(mid, "等你", "review", "前面「把登录页改成两列」没做完，login.go 改了还没有检查和提交。")
 	if len(s.took) != 0 {
 		t.Fatalf("提交了 %v", s.took)
 	}

@@ -402,7 +402,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		case stoppedByOwner(ctx, h, r.Thread, current):
 			r.Phase, r.Detail = "idle", say.T("你停止了上一轮，还没有安排下一步。")
 			p.Idle = append(p.Idle, r)
-		case c.Job == nil && len(c.Evidence) == 0 && (c.AskAt.IsZero() || c.Phase == "working") && onlyReplied(ctx, h, r.Thread, current):
+		case !c.LeftHalf() && c.Job == nil && len(c.Evidence) == 0 && (c.AskAt.IsZero() || c.Phase == "working") && onlyReplied(ctx, h, r.Thread, current):
 			if awaited[m.ID] { // the next one starts from it, and nobody but the owner can tell whether it may
 				p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, say.T("已收到回复，没有独立检查过")))
 				continue

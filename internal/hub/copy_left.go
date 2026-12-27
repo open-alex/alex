@@ -60,11 +60,11 @@ func notInHisDirectory(in node.WorktreeDiff) (names []string) {
 
 // noteCopies looks into the copies of a conversation after a turn, or after some of it
 // was put back. wrote is that this turn changed something, so what he has put away
-// before counts again.
-func noteCopies(ctx context.Context, h *Hub, tid domain.ThreadID, turn string, wrote bool) {
+// before counts again. It reports whether the device has said what is in there.
+func noteCopies(ctx context.Context, h *Hub, tid domain.ThreadID, turn string, wrote bool) bool {
 	copies, err := h.store.CopiesOfThread(ctx, tid)
 	if err != nil || len(copies) == 0 {
-		return
+		return false
 	}
 	raw, _ := h.store.GetSystemState(ctx, leftCopies+string(tid))
 	var had leftCopy
@@ -72,7 +72,7 @@ func noteCopies(ctx context.Context, h *Hub, tid domain.ThreadID, turn string, w
 	for _, sess := range copies {
 		in, err := changesOf(ctx, h, sess, protocol.AllTurns)
 		if err != nil {
-			return // it is as it was, as far as anybody knows
+			return false // it is as it was, as far as anybody knows
 		}
 		names := notInHisDirectory(in)
 		if len(names) == 0 {
@@ -85,9 +85,22 @@ func noteCopies(ctx context.Context, h *Hub, tid domain.ThreadID, turn string, w
 		if now.Turn != "" {
 			now.keep(ctx, h, tid)
 		}
-		return
+		return true
 	}
 	dropCopyNote(ctx, h, tid, raw)
+	return true
+}
+
+// lookedAfter is the key in placing of the last turn whose copies the device has spoken of,
+// so that nobody waits for that any longer.
+type lookedAfter domain.ThreadID
+
+// lookAfter does that once a turn is over, and has what only waited for it settled.
+func lookAfter(ctx context.Context, h *Hub, th domain.Thread, turn string, wrote bool) {
+	if noteCopies(ctx, h, th.ID, turn, wrote) {
+		h.placing.Store(lookedAfter(th.ID), turn)
+		settleAnswered(ctx, h, th.ID, th.MissionID)
+	}
 }
 
 // lookedInCopy corrects what is on record by what a device has just said of the copy.

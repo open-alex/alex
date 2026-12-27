@@ -22,6 +22,16 @@ import (
 // however the turn ended. After a good end it is checked. The model's last
 // sentence never decides whether anything was changed or whether it passed.
 func noteChange(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, command, outcome string, raw json.RawMessage) error {
+	var did struct {
+		Files []protocol.TurnFile `json:"files"`
+	}
+	_ = json.Unmarshal(raw, &did)
+	if err := noteHalfIn(ctx, h, sess, command, outcome, len(did.Files) > 0); err != nil {
+		return err
+	}
+	if err := noteHalfInLine(ctx, h, th.MissionID, sess, command, outcome); err != nil {
+		return err
+	}
 	return insist(func() error { return noteOnce(ctx, h, th, sess, command, outcome, raw) })
 }
 
@@ -207,6 +217,11 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	was, blind, unsure := c.Uncommitted, c.Blind != nil, len(c.Unseen) > 0
 	c.Blind = nil
 	if !r.Changed() && (was == nil || was.GoesOn()) { // a check goes on, and would find out if somebody else changed something
+		if was != nil && c.Phase != "repairing" {
+			before := was.HalfDone
+			noteHalf(ctx, h, &was.HalfDone, sess, command, outcome, false)
+			blind = blind || !sameHalf(was.HalfDone, before)
+		}
 		if blind {
 			_, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
 		}
@@ -222,11 +237,14 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	}
 	asks := err == nil && outcome == "done" && q.Turn == command // what it made is half of something, and how that goes on is up to him
 	made, gone := c.See(sess.NodeID, r, unsure, beside(ctx, h, mid, sess.NodeID, project.Repository)...)
+	finished := !repair && c.Uncommitted != nil && noteHalf(ctx, h, &c.Uncommitted.HalfDone, sess, command, outcome, made)
 	if u := c.Uncommitted; !made && u != nil && u.Hold == store.HoldChoice && c.Thread == th.ID {
 		made = !leftOpen(ctx, h, th.ID) // there may be nothing left to change after his answer
 	} else if !made && u != nil && u.Hold == store.HoldLimit { // or once the quota is back
 		turn, _ := h.store.BegunWith(ctx, command, sess.ID)
 		_, made = wentOnWith(ctx, h, th.ID, turn)
+	} else if !made && u != nil && u.Hold == store.HoldHalf { // or when he has had the rest of it done
+		made = finished
 	}
 	if mid == "" {
 		if c.Uncommitted == nil {
@@ -254,7 +272,9 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	if project.Finish == "verify" { // nothing of anybody's is committed
 		u.Ask, u.Change.DirtyStart = nil, false
 	}
+	again := !made && outcome == "done" && !asks && unseen(u) && u.Heard == "" // he may have had it finished, and is still to say so
 	if made {
+		u.Heard, u.Only = "", u.Only && repair
 		u.Threads = append(slices.DeleteFunc(slices.Clone(u.Threads), func(id domain.ThreadID) bool { return id == th.ID }), th.ID)
 		u.Revision = m.CurrentRevisionNo
 		changedIn(ctx, h, u, sess)
@@ -302,6 +322,11 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		if u.Hold == "" && waitsIn(ctx, h, u.Threads[:len(u.Threads)-1]) { // half of it is from another conversation
 			holdBack(u, store.HoldLimit)
 		}
+	} else if outcome == "done" && len(u.Half) > 0 && (u.Hold == store.HoldHalf || u.Hold == store.HoldLimit && !waitsIn(ctx, h, u.Threads)) && !asks && !stale && !free(sess) && !u.Mixed() {
+		if u.Only = false; u.Hold == store.HoldHalf {
+			u.Heard = u.Why
+		}
+		u.Hold = "" // he may have had it finished though nothing was left to change, see nothingHalf
 	} else if u.Hold == store.HoldLimit && outcome == "done" && !waitsIn(ctx, h, u.Threads) { // he asked for something else instead
 		holdBack(u, store.HoldHalf)
 	} else if u.Hold == store.HoldLimit && (outcome == "failed" || outcome == "interrupted") && !waitsIn(ctx, h, u.Threads) {
@@ -316,10 +341,13 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		c.Phase, c.Asked = "working", false // the next step of the goal goes on from here
 	}
 	tell := ""
-	if !u.GoesOn() && !asks && u.Hold != store.HoldLimit && (made || repair || was.Hold != u.Hold || was.Why != u.Why) {
+	if !u.GoesOn() && !asks && u.Hold != store.HoldLimit && (made || repair || again || was.Hold != u.Hold || was.Why != u.Why) {
 		tell = heldText(c, m)
 	}
-	if err = tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: tell, Now: h.now()}); err == nil && c.Phase == "checking" && c.Job != nil && u.Title == "" && project.Finish != "verify" {
+	if again {
+		u.Heard = u.Why
+	}
+	if err = tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: tell, Now: h.now()}); err == nil && c.Phase == "checking" && c.Job != nil && u.Title == "" && len(u.Half) == 0 && project.Finish != "verify" {
 		titleOfCommit(ctx, h, c, 0)
 	}
 	return err
@@ -508,6 +536,11 @@ func doubt(u *store.Uncommitted) {
 		return
 	}
 	u.Hold, u.Why = store.HoldAsk, say.T("有一轮没能从头看到尾，分不清 %s 是谁改的，先不检查也不提交。", store.Names(u.Ask))
+}
+
+// unseen tells whether that is all he is asked about.
+func unseen(u *store.Uncommitted) bool {
+	return u.Hold == store.HoldAsk && len(u.Ask) > 0 && len(u.Doubts) == 0 && !u.Raised && !u.Change.DirtyStart
 }
 
 // free tells whether nothing was to stop a turn, so that it is not checked either.
@@ -797,6 +830,9 @@ func seeAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 		return settleGone(ctx, h, mid, c, was, fateOf(ctx, h, mid, was, gone, got.Files)) == nil
 	}
 	u.Look = false
+	if turn.ID != "" { // and what it was to do is not done
+		noteHalf(ctx, h, &u.HalfDone, turn, "", "failed", false)
+	}
 	if project.Finish == "verify" {
 		u.Ask, u.Change.DirtyStart = nil, false
 	}
@@ -925,7 +961,7 @@ func watchHeld(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 
 // checkNow has the files checked as they are, because the owner says so. If he wants
 // them committed too, what he was asked about goes along, and nothing that he said
-// before keeps them back.
+// before keeps them back. If he does not say so, what is only half done in them does.
 func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (string, error) {
 	c, err := h.store.Control(ctx, mid)
 	if err != nil {
@@ -945,19 +981,30 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (s
 	if !c.Held() {
 		return say.T("已经在检查了，结果出来会告诉你。"), nil
 	}
-	if commit {
+	verify := c.Job != nil && c.Job.Finish == "verify"
+	switch {
+	case commit:
+		if len(u.Half) > 0 || unseen(u) { // he has been told, and takes it as it is
+			c.HalfDone = store.HalfDone{}
+		}
 		u.Agree()
 		last, err := h.store.LastSaid(ctx, u.Threads)
 		if err != nil {
 			return "", err
 		}
 		u.LetGo(last)
+	case verify:
+		u.HalfDone = store.HalfDone{} // he has read what is not done in them, and that is all he can say
+	default:
+		u.Only = len(u.Half) > 0
 	}
-	for _, tid := range u.Threads { // as they are, and not when more is done to them
+	u.Heard = ""
+	// As they are, and not when more is done to them.
+	for _, tid := range u.Threads {
 		asItIs(ctx, h, tid)
 	}
 	passed := commit && passedCheck(c) && c.Blind == nil
-	commit = commit && (c.Job == nil || c.Job.Finish != "verify")
+	commit = commit && !verify
 	if h.nodes.IsOnline(u.Node) && !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository) && noteNow(ctx, h, mid, u) {
 		passed = false
 	}

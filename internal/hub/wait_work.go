@@ -215,7 +215,8 @@ func (w *workState) lookAt(ctx context.Context, h *Hub) error {
 			w.asksHim(say.T("《%s》的改动还在副本里，没放回你的目录", w.title))
 			return nil
 		}
-		if since := h.now().Sub(last.ended); since >= 0 && since < copyLooked { // the device is still asked what is in there
+		said, _ := h.placing.Load(lookedAfter(w.thread))
+		if since := h.now().Sub(last.ended); said != last.turn && since >= 0 && since < copyLooked { // the device is still asked what is in there
 			w.atWork()
 			return nil
 		}
@@ -272,6 +273,10 @@ func (w *workState) lookAtGoal(ctx context.Context, h *Hub, m domain.Mission) er
 		w.breaks(say.T("《%s》断开了，不知道做完没有", w.title))
 	case c.Held() || c.Blind != nil:
 		w.asksHim(say.T("《%s》的改动还没提交，在等你看", w.title))
+	case c.LeftHalf() && c.Phase == "working": // it is just being found out whether he has had it finished
+		w.atWork()
+	case c.LeftHalf():
+		w.breaks(say.T("《%s》没做完", w.title))
 	case f.open > 0:
 		w.stands(say.T("《%s》还有 %d 个子任务没完成", w.title, f.open))
 	case !tracked && last == nil:
@@ -496,7 +501,7 @@ func keepWaiting(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 // there is nothing to commit, as what he asks for right away would not be open either. later
 // says that this cannot be told yet. What would keep the next one waiting keeps it open.
 func answeredInTurn(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (over, later bool) {
-	if left, err := openTasks(ctx, h, mid); err != nil || left > 0 || !endsByItself(ctx, h, mid) {
+	if left, err := openTasks(ctx, h, mid); err != nil || left > 0 || c.LeftHalf() || !endsByItself(ctx, h, mid) {
 		return false, err != nil
 	}
 	w := workState{thread: c.Thread}

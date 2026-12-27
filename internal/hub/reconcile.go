@@ -109,6 +109,9 @@ func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, 
 		state = "left" // it is done again, so its end changes nothing any more
 	}
 	_ = h.store.SettleDelivery(ctx, d.Item.ID, sess.ID, state)
+	if th, err := h.store.GetThread(ctx, sess.ThreadID); err == nil && done && state != "left" {
+		_ = noteHalfInLine(ctx, h, th.MissionID, sess, d.Item.ID, "failed")
+	}
 	// Its own ending names it. The next one in this conversation is not of it.
 	h.mu.Lock()
 	delete(h.missionInFlight, sess.ID)

@@ -119,7 +119,9 @@ func (h *Hub) pollProjectJob(ctx context.Context, mid domain.MissionID, c store.
 	for until := time.Now().Add(commitPatience); ; {
 		r, ok := jobDue(ctx, h, mid, c)
 		if ok && r.Status == "" {
-			c, ok = titled(ctx, h, mid, c)
+			if c, ok = nothingHalf(ctx, h, mid, c); ok {
+				c, ok = titled(ctx, h, mid, c)
+			}
 			if ok = ok && (c.Job.Step != "integrate" || letCommit(ctx, h, mid, c)); ok {
 				r, ok = askJob(ctx, h, mid, c)
 			}
@@ -251,6 +253,12 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 			build.Summary = r.Commit + " · " + r.BinaryHash
 			recordEvidence(&c, "构建", build, now)
 		}
+		if len(u.Half) > 0 { // he wanted to know, and has not said that it may be committed
+			u.Only, u.Hold, u.Why = false, store.HoldHalf, halfPassed(ctx, h, u)
+			c.Rest(now, now)
+			op.Tell = heldText(c, m)
+			break
+		}
 		g, last, ok := mayCommit(ctx, h, mid, u)
 		if !ok {
 			return // and ask again
@@ -368,6 +376,9 @@ func (h *Hub) settlePassed(ctx context.Context, c *store.MissionControl, m domai
 	case now.AuthorID != alexAuthor: // the goal is theirs, and so is the word that it is done
 		c.Detail = say.T("%s。", result)
 		return say.T("%s。目标「%s」是否做完由你确认，在这里说做完了，或者到%s确认。", result, plainLabel(m.Title, 48), missionLink(m.ID)), nil
+	case c.LeftHalf(): // this was something else that he asked for since
+		c.Asked, c.Job, c.Evidence, c.Detail = false, nil, nil, leftInLine(ctx, h, *c)
+		return then(say.T("这一处改动%s。", result), c.Detail), nil
 	}
 	c.Phase, c.Asked = "done", false
 	c.Detail = say.T("这一处改动%s。", result)

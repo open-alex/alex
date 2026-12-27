@@ -133,11 +133,13 @@ func waitForQuota(ctx context.Context, h *Hub, th domain.Thread, sess domain.Ses
 		return tell(plain), false, err
 	}
 	it := last.Item
-	// A step of a goal and a scheduled task have rules of their own for what comes after a
-	// failure, what others ask is not taken up again, and without limits nothing begins
-	// that he does not look at.
-	if broke.class != domain.ErrQuotaExhaust || broke.resets == 0 || it.ID != command || last.Source != "chat" || it.Firing != nil || it.Others || input.onlyTool != "" || free(sess) || !h.localProfileAllowed(ctx, th) {
+	// What others ask is not taken up again, and without limits nothing begins that he does
+	// not look at.
+	if broke.class != domain.ErrQuotaExhaust || broke.resets == 0 || it.ID != command || it.Others || input.onlyTool != "" || free(sess) || !h.localProfileAllowed(ctx, th) {
 		return tell(plain), false, nil
+	}
+	if his, err := asksHimself(ctx, h, last); err != nil || !his {
+		return tell(plain), false, err
 	}
 	asked, err := h.store.ChoicesIn(ctx, th.ID)
 	if err != nil {
@@ -180,6 +182,43 @@ func waitForQuota(ctx context.Context, h *Hub, th domain.Thread, sess domain.Ses
 	return tell(stopLineIn(ctx, h, th.ID, string(domain.SessionPausedQuota), broke.String())), !w.Over, nil
 }
 
+// asksHimself tells whether a turn does what he has asked for in the conversation, right
+// away or once its turn has come. The other steps of a goal and a scheduled task have rules
+// of their own for what comes after a failure, and so has a reminder, see ring.
+func asksHimself(ctx context.Context, h *Hub, d store.Delivery) (bool, error) {
+	switch {
+	case d.Item.Firing != nil:
+		return false, nil
+	case d.Source == "chat":
+		return true, nil
+	case d.Item.AuthorID != "condition":
+		return false, nil
+	}
+	_, entry, _, err := h.store.WaitAsked(ctx, d.Item.WaitID)
+	if err != nil || entry == "" {
+		return false, err
+	}
+	q, err := waitSpec(ctx, h, d.Item.WaitID)
+	return err == nil && !q.tellsHim(), nil
+}
+
+// putOff is what he had put off, for the message that says that its turn has come.
+func putOff(ctx context.Context, h *Hub, id domain.MessageID) (what string, yes bool) {
+	d, _, err := h.store.TurnFor(ctx, id)
+	return d.Item.Instruction, err == nil && d.Item.AuthorID == "condition"
+}
+
+// requestIn is what a message asks for, unless it was taken back.
+func requestIn(ctx context.Context, h *Hub, id domain.MessageID) (words string, there bool, err error) {
+	if err = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND recalled=0`, id).Scan(&words); errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if what, put := putOff(ctx, h, id); put {
+		words = what
+	}
+	return words, err == nil, err
+}
+
 // ledTo is the message that a turn came of. Where it went to the device that has its
 // repository, the same words were said there in another one.
 func ledTo(ctx context.Context, h *Hub, turn domain.MessageID) domain.MessageID {
@@ -201,7 +240,7 @@ func wentOnWith(ctx context.Context, h *Hub, tid domain.ThreadID, turn domain.Me
 // was to do, or he stops it, nothing of that is on record any more, see nothingLeft.
 func undone(ctx context.Context, h *Hub, tid domain.ThreadID, was limitWait, turn string) ([]domain.MessageID, error) {
 	rows, err := h.store.Reader().QueryContext(ctx, `SELECT i.id,json_extract(i.item,'$.input_message_id') FROM instructions i JOIN sessions s ON s.id=i.session_id
- WHERE s.thread_id=?1 AND i.source='chat' AND i.delivery<>'' AND json_extract(i.item,'$.firing') IS NULL AND NOT coalesce(json_extract(i.item,'$.others'),0)
+ WHERE s.thread_id=?1 AND (i.source='chat' OR json_extract(i.item,'$.author_id')='condition') AND i.delivery<>'' AND json_extract(i.item,'$.firing') IS NULL AND NOT coalesce(json_extract(i.item,'$.others'),0)
  AND (i.id=?2 OR i.rowid>(SELECT rowid FROM instructions WHERE id=?3)) ORDER BY i.rowid`, tid, turn, was.Turn)
 	if err != nil {
 		return nil, err
@@ -224,16 +263,13 @@ func undone(ctx context.Context, h *Hub, tid domain.ThreadID, was limitWait, tur
 	}
 	asked := slices.Clone(was.Asked)
 	for _, b := range since {
-		var said []domain.MessageID
-		list, err := h.store.FollowupsOf(ctx, b.turn)
+		first := ledTo(ctx, h, b.with)
+		if first == was.Next {
+			first = ""
+		}
+		said, err := madeOf(ctx, h, b.turn, first)
 		if err != nil {
 			return nil, err
-		}
-		for _, f := range list {
-			said = append(said, f.Message)
-		}
-		if first := ledTo(ctx, h, b.with); first != was.Next && !slices.Contains(said, first) {
-			said = slices.Insert(said, 0, first)
 		}
 		for _, id := range said {
 			if !slices.Contains(asked, id) {
@@ -242,6 +278,19 @@ func undone(ctx context.Context, h *Hub, tid domain.ThreadID, was limitWait, tur
 		}
 	}
 	return asked, nil
+}
+
+// madeOf lists the sentences that a turn is made of as he said them: the one it began with,
+// if there is one, and what went into it besides.
+func madeOf(ctx context.Context, h *Hub, turn string, first domain.MessageID) (said []domain.MessageID, err error) {
+	list, err := h.store.FollowupsOf(ctx, turn)
+	for _, f := range list {
+		said = append(said, f.Message)
+	}
+	if first != "" && !slices.Contains(said, first) {
+		said = slices.Insert(said, 0, first)
+	}
+	return said, err
 }
 
 // waitsIn tells whether anything that was changed in these conversations is still to be
@@ -295,6 +344,9 @@ func afterLimit(ctx context.Context, h *Hub, w limitWait) (SendRequest, error) {
 	name, e := h.store.SaidBy(ctx, it.InputID)
 	entry, e2 := h.store.OwnerWord(ctx, it.InputID)
 	account, e3 := h.store.AskedBy(ctx, it.ID)
+	if it.WaitID != "" {
+		_, _, account, e3 = h.store.WaitAsked(ctx, it.WaitID)
+	}
 	near, _, _, e4 := h.store.MessageWindow(ctx, it.ThreadID, 1, string(w.Said))
 	if err = cmp.Or(err, e, e2, e3, e4); err != nil {
 		return SendRequest{}, err
@@ -309,6 +361,12 @@ func afterLimit(ctx context.Context, h *Hub, w limitWait) (SendRequest, error) {
 	words, err := stillToDo(ctx, h, w)
 	if err != nil {
 		return SendRequest{}, err
+	}
+	if th, err := h.store.GetThread(ctx, it.ThreadID); err == nil && th.MissionID != "" { // he may have said on its page what he wants instead
+		if _, revs, err := h.store.GetMission(ctx, th.MissionID); err == nil && len(revs) > 1 && revs[len(revs)-1].CreatedAt.After(said.CreatedAt) {
+			goal, _ := firstLetters(revs[len(revs)-1].Goal, 2000)
+			words += "\n\n他后来把目标改成了「" + goal + "」。"
+		}
 	}
 	notice := say.T("额度恢复了，接着做。")
 	if w.Copy != "" && sess.WorktreePath == "" { // he has put it back meanwhile
@@ -328,11 +386,17 @@ func afterLimit(ctx context.Context, h *Hub, w limitWait) (SendRequest, error) {
 			req.ownerBinding, req.saidAt = whoseConversation(ctx, h, it.ThreadID)
 		}
 	}
-	if said.SenderID == "feishu" {
-		if err = answersInFeishu(ctx, h, &req, said); req.feishuRoute != nil {
-			req.Channel, req.ExternalMsgID = "feishu", "limit-"+string(w.Next) // it is answered in a card of its own
-			req.feishuRoute.Shown.Again = -int(h.now().UnixMilli())            // which Feishu would not show under the number of the first
+	err = answersInFeishu(ctx, h, &req, said)
+	if _, put := putOff(ctx, h, said.ID); put && err == nil { // he hears of that wherever he talks with Alex
+		if route, there := privateRoute(ctx, h, it.ThreadID); there {
+			th, e := h.store.GetThread(ctx, it.ThreadID)
+			chat, e2 := h.store.GetChat(ctx, th.ChatID)
+			req.ExternalChatID, req.feishuRoute, err = chat.ExternalChatID, &route, cmp.Or(e, e2)
 		}
+	}
+	if req.feishuRoute != nil {
+		req.Channel, req.ExternalMsgID = "feishu", "limit-"+string(w.Next) // it is answered in a card of its own
+		req.feishuRoute.Shown.Again = -int(h.now().UnixMilli())            // which Feishu would not show under the number of the first
 	}
 	return req, err
 }
@@ -342,12 +406,12 @@ func afterLimit(ctx context.Context, h *Hub, w limitWait) (SendRequest, error) {
 func stillToDo(ctx context.Context, h *Hub, w limitWait) (string, error) {
 	var said []string
 	for _, id := range w.Asked {
-		near, _, _, err := h.store.MessageWindow(ctx, w.last.Item.ThreadID, 1, string(id))
+		words, there, err := requestIn(ctx, h, id)
 		if err != nil {
 			return "", err
 		}
-		if len(near) == 1 && near[0].ID == id && !near[0].Recalled {
-			said = append(said, near[0].Content)
+		if there {
+			said = append(said, words)
 		}
 	}
 	if len(said) == 1 {
@@ -449,6 +513,7 @@ func (w limitWait) overtakenBy(f store.Followup) bool {
 // passedBy has what waits go on no more, but keeps what is not done: if what he says next
 // runs out of quota as well, that comes along. What he has put away himself does not.
 func passedBy(ctx context.Context, h *Hub, tid domain.ThreadID, w limitWait) {
+	staysInCopy(ctx, h, tid)
 	if !w.Over {
 		overOnCard(ctx, h, w, FeishuTurnStateGivenUp, say.T(waitGivenUp))
 	} else if _, err := h.store.GetSystemState(ctx, seenKey+string(w.last.Item.InputID)); err == nil {
@@ -479,6 +544,7 @@ func asItIs(ctx context.Context, h *Hub, tid domain.ThreadID) {
 	}
 	dropLimitWait(ctx, h, tid)
 	if waits && !w.Over {
+		staysInCopy(ctx, h, tid)
 		overOnCard(ctx, h, w, FeishuTurnStateGivenUp, say.T(waitGivenUp))
 		go goOn(context.WithoutCancel(ctx), h, tid, "")
 	}
@@ -513,6 +579,7 @@ func giveUpLimitWait(ctx context.Context, h *Hub, tid domain.ThreadID, turn stri
 		}
 		was = w
 		dropLimitWait(ctx, h, tid)
+		staysInCopy(ctx, h, tid)
 		id := w.last.Item.InputID
 		return id, h.store.SetSystemState(ctx, seenKey+string(id), h.now().Format(time.RFC3339Nano))
 	}()

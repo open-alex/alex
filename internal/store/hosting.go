@@ -189,7 +189,12 @@ type MissionControl struct {
 	Told        domain.MessageID     `json:"told,omitempty"`   // his sentence that was answered with what is left over
 
 	Permission domain.PermissionMode `json:"permission,omitempty"` // of the turn in which the owner set the goal
+
+	HalfDone // of what was put off, once its time has come
 }
+
+// LeftHalf tells whether what was put off has begun and is not done.
+func (c MissionControl) LeftHalf() bool { return c.PutOff && len(c.Half) > 0 }
 
 // Reached is how far a goal had got by its checks before what goes on now. Only
 // another change undoes it, not what is said or looked at in between.

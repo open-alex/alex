@@ -90,18 +90,7 @@ func readWords(ctx context.Context, h *Hub, files []string, words []store.Saying
 	if len(words) > wordsAtOnce {
 		return goAhead{lost: true}
 	}
-	var said []decide.Told
-	whole := true
-	for i, w := range words {
-		text := store.RedactAndBoundPreview(w.Text, math.MaxInt)
-		one := decide.Told{Text: bothEnds(text, wordEnd)}
-		whole = whole && one.Text == text
-		if i == 0 || w.Before != words[i-1].Before {
-			before := []rune(strings.Join(strings.Fields(store.RedactAndBoundPreview(w.Before, math.MaxInt)), " "))
-			one.Before = string(before[max(0, len(before)-80):]) // a question comes at the end
-		}
-		said = append(said, one)
-	}
+	said, whole := toldBefore(words)
 	q := decide.KeepBack(files[:min(8, len(files))], said)
 	if waits {
 		q = decide.LetGo(files[:min(8, len(files))], said)
@@ -126,6 +115,23 @@ func readWords(ctx context.Context, h *Hub, files []string, words []store.Saying
 		kept = !kept
 	}
 	return goAhead{kept: kept && sure, lost: kept && !sure || !kept && !whole}
+}
+
+// toldBefore is what he has said as a model is shown it, each with what he had been told
+// before. whole is false where something in the middle of a long one is left out.
+func toldBefore(words []store.Saying) (said []decide.Told, whole bool) {
+	whole = true
+	for i, w := range words {
+		text := store.RedactAndBoundPreview(w.Text, math.MaxInt)
+		one := decide.Told{Text: bothEnds(text, wordEnd)}
+		whole = whole && one.Text == text
+		if i == 0 || w.Before != words[i-1].Before {
+			before := []rune(strings.Join(strings.Fields(store.RedactAndBoundPreview(w.Before, math.MaxInt)), " "))
+			one.Before = string(before[max(0, len(before)-80):]) // a question comes at the end
+		}
+		said = append(said, one)
+	}
+	return said, whole
 }
 
 // judged puts a question about his words to whoever is there. Without anybody who ever

@@ -224,6 +224,8 @@ func (s *site) finds(msg protocol.WireMessage) any {
 			return &protocol.WireError{Code: -32003, Message: "claude 没有启动"}
 		case text == "takes too long":
 			return protocol.AskOnceResult{Failed: "30 秒没有回答"}
+		case text == "" && strings.Contains(q.Prompt, "unfinished_requests"):
+			text = goesOnWith(q.Prompt)
 		case text == "" && strings.Contains(q.Prompt, "messages_in_order"):
 			text = `{"choice":"commit","sure":0.99}` // he has said nothing against it
 		}
@@ -238,6 +240,16 @@ func (s *site) finds(msg protocol.WireMessage) any {
 		return out
 	}
 	return nil
+}
+
+// goesOnWith stands in for a model that is asked whether he has had something finished.
+func goesOnWith(prompt string) string {
+	_, said, _ := strings.Cut(prompt, `"messages_in_order"`)
+	said, _, _ = strings.Cut(said, "]")
+	if strings.Contains(said, "接着") {
+		return `{"choice":"goes_on","sure":0.95}`
+	}
+	return `{"choice":"not_said","sure":0.95}`
 }
 
 func (s *site) job(q protocol.ProjectJob) protocol.ProjectResult {
