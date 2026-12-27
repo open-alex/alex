@@ -118,7 +118,14 @@
   .look [data-said].hm-acts > .btn { visibility: hidden; }
   .look .hm-said { position: absolute; inset: 0 auto 0 34px; display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-caption); color: var(--secondary); outline: none; }
   .look .approval-acts > .hm-said { left: 0; }
-  @media (pointer: coarse), (max-width: 767px) { .look [data-choices].hm-acts > .btn { min-height: 40px; flex: 1; } .look [data-choices].hm-acts > .btn:only-of-type { flex: none; min-width: 96px; } }
+  @media (pointer: coarse), (max-width: 767px) {
+    .look [data-choices].hm-acts > .btn { min-height: 40px; flex: 1; }
+    /* Let the action label take its space before fitting the detail link beside it. */
+    .look [data-choices].hm-sw-acts:not(.hm-ways) > .btn {
+      flex-basis: auto; height: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+    }
+    .look [data-choices].hm-acts > .btn:only-of-type { flex: none; min-width: 96px; }
+  }
 
   /* Ways to go on, one below the other, each with what comes of it. */
   .look .hm-acts.hm-ways { flex-direction: column; align-items: stretch; gap: 6px; }

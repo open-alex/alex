@@ -50,7 +50,10 @@
   border-bottom: 1px solid var(--border);
 }
 .table-reader th { position: sticky; top: 0; padding: 3px 8px; color: var(--ink-2); background: var(--surface-l2); }
-.table-reader th button { white-space: normal; text-align: left; justify-content: start; width: 100%; }
+.table-reader th button {
+  white-space: normal; text-align: left; justify-content: start;
+  width: max-content; min-width: 100%; max-width: min(36ch, 75vw);
+}
 .table-reader th:not([aria-sort=none]) { color: var(--working-fg); }
 .table-reader th[aria-sort=none] svg { opacity: .6; }
 .table-reader footer {
