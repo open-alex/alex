@@ -370,7 +370,7 @@ for key in $PROBE_KEYS; do
 done
 [[ "$RECEIPT" != absent ]] || exit 0
 mkdir -p "$UX_RESULTS"
-printf '{"scope":"%s","tests":[{"attempts":["passed"]}],"missing":[],"failed":[]}\n' "${RECEIPT:-full}" > "$UX_RESULTS/flows.json"
+printf '{"scope":"%s","tests":[{"id":"first","attempts":["passed"]},{"id":"second","attempts":["passed"]}],"missing":[],"failed":[],"known":[]}\n' "${RECEIPT:-full}" > "$UX_RESULTS/flows.json"
 exit "$BROWSER"
 CMD
 chmod +x ux/node_modules/.bin/playwright
@@ -408,7 +408,7 @@ test -x ux/node_modules/.bin/playwright || exit 5
 touch remote-started
 mkdir -p "$1"
 if [[ "$REMOTE_RECEIPT" != absent ]];then
-  printf '{"scope":"%s","tests":[{"attempts":["passed"]}],"missing":[],"failed":[]}\n' "${REMOTE_RECEIPT:-full}" > "$1/flows.json"
+  printf '{"scope":"%s","tests":[{"id":"second","attempts":["passed"]},{"id":"%s","attempts":["passed"]}],"missing":[],"failed":[],"known":[]}\n' "${REMOTE_RECEIPT:-full}" "${REMOTE_ID-first}" > "$1/flows.json"
 fi
 for i in {1..60}; do
   [[ -e local-started ]] && exit "$MBP"
@@ -423,7 +423,7 @@ cat >ux/node_modules/.bin/playwright <<'CMD'
 [[ "$1" == test ]] || exit 0
 touch ../local-started
 mkdir -p "$UX_RESULTS"
-echo '{"scope":"full","tests":[{"attempts":["passed"]}],"missing":[],"failed":[]}' > "$UX_RESULTS/flows.json"
+echo '{"scope":"full","tests":[{"id":"first","attempts":["passed"]},{"id":"second","attempts":["passed"]}],"missing":[],"failed":[],"known":[]}' > "$UX_RESULTS/flows.json"
 for i in {1..60}; do
   [[ -e ../remote-started ]] && exit "$BROWSER"
   sleep 0.05
@@ -432,7 +432,7 @@ exit 6
 CMD
 chmod +x ux/node_modules/.bin/playwright
 `)
-	for _, part := range []string{"", "MBP=1", "BROWSER=1", "REMOTE_RECEIPT=absent", "REMOTE_RECEIPT=selected"} {
+	for _, part := range []string{"", "MBP=1", "BROWSER=1", "REMOTE_RECEIPT=absent", "REMOTE_RECEIPT=selected", "REMOTE_ID=unrelated", "REMOTE_ID=second", "REMOTE_ID="} {
 		t.Run("dual/"+part, func(t *testing.T) {
 			said, code := bash(t, repo, "bash tests/ux/run.sh mbp", "PATH="+fake+":"+os.Getenv("PATH"), "LINUX=0", "GO=0", "GATES=0", "LINT=0", "EVAL=0", "BROWSER=0", "MBP=0", part)
 			if (code == 0) != (part == "") {
@@ -460,6 +460,9 @@ func TestRegressionCleansUpAfterAnEndedHalf(t *testing.T) {
 // and the last word is a no if a part before it failed.
 func TestWorkflowOnGitHub(t *testing.T) {
 	flow := read(t, "../../.github/workflows/ci.yml")
+	if !strings.Contains(flow, "github.event.pull_request.number || github.run_id") || !strings.Contains(flow, "cancel-in-progress: ${{ github.event_name == 'pull_request' }}") {
+		t.Error("superseded PR checks must not compete with new ones or cancel checks of a main commit")
+	}
 	for _, use := range regexp.MustCompile(`uses: (\S+)`).FindAllStringSubmatch(flow, -1) {
 		if !strings.HasPrefix(use[1], "actions/") && !regexp.MustCompile(`@[0-9a-f]{40}$`).MatchString(use[1]) {
 			t.Errorf("%s can change under us", use[1])
