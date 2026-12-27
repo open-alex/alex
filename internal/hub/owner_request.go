@@ -66,7 +66,7 @@ func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Threa
 		return heard, ""
 	}
 	if c.WaitID != "" {
-		if _, err = h.answerControl(ctx, th.MissionID, ownerAnswer{Generation: c.Generation}, true); err == nil {
+		if _, err = h.answerControl(ctx, th.MissionID, ownerAnswer{Generation: c.Generation, answering: true}, true); err == nil {
 			answered = answeredWait(ctx, h, c.WaitID)
 		}
 		return heard, answered

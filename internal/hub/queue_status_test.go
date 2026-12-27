@@ -149,3 +149,45 @@ func TestWaitingForTheSamePredecessorWithADifferentRequest(t *testing.T) {
 	s.ends(turn, "done")
 	s.wants(mid, "等你", "review", "没做完")
 }
+
+// Answering a stalled wait dispatches the instruction right away. Cancelling
+// the same wait only withdraws its automatic start.
+func TestAnsweringAnOverdueWaitInLine(t *testing.T) {
+	for _, action := range []string{"answer", "cancel-wait"} {
+		t.Run(action, func(t *testing.T) {
+			s := newSite(t)
+			first := addMission(t, s.h, "按钮改大一点")
+			tid, turn := s.takesOn("按钮改完再" + question)
+			asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "mission", "mission_id": first, "then": question})
+			s.ends(turn, "done")
+			mid := s.about(tid)
+			s.later(stallInterval + time.Minute)
+			s.settle()
+			s.wants(mid, "等你", "waiting", "")
+			if action == "cancel-wait" {
+				if code, body := s.onPage(mid, action, map[string]any{"generation": s.control(mid).Generation}); code != http.StatusOK {
+					t.Fatal(code, body)
+				}
+				s.ends(s.turn(tid, "日志在哪"), "done")
+				s.wants(mid, "等你", "review", "没做完")
+				return
+			}
+			if code, body := s.replies(mid, "不用等了，现在核对文档"); code != http.StatusOK {
+				t.Fatal(code, body)
+			}
+			s.settle()
+			if turn = s.running(); turn == nil || turn.cmd.ThreadID != tid || !strings.Contains(turn.cmd.UserPrompt, question) {
+				t.Fatalf("the answer did not carry the original request: %+v", turn)
+			}
+			s.ends(turn, "done")
+			s.isOver(mid, true)
+			if code, body := s.confirms(first, ""); code != http.StatusOK {
+				t.Fatal(code, body)
+			}
+			s.settle()
+			if turn = s.running(); turn != nil {
+				t.Fatalf("the wait ran a second time: %q", turn.cmd.UserPrompt)
+			}
+		})
+	}
+}

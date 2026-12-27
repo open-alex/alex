@@ -54,6 +54,7 @@ type ownerAnswer struct {
 	Instruction string                `json:"instruction,omitempty"`
 	tier        domain.PermissionMode // what the wait was put off with
 	proved      bool                  // see speaker
+	answering   bool                  // replying to the pending question consumes the wait as this turn starts
 }
 
 func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.MissionID, action string) {
@@ -581,7 +582,7 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 		receipt := say.T("等待已取消。可以直接交代下一步。")
 		if !c.Return() {
 			c.Phase, c.Detail, c.Asked, c.AskAt = "review", receipt, true, time.Time{}
-			if c.PutOff && !c.LeftHalf() && endsByItself(ctx, h, mid) {
+			if !q.answering && c.PutOff && !c.LeftHalf() && endsByItself(ctx, h, mid) {
 				// Only the automatic start was cancelled. No turn has begun yet,
 				// so keep the original request until he resumes or drops it.
 				asked, _, _, e := h.store.WaitAsked(ctx, c.WaitID)
