@@ -724,7 +724,12 @@ async function answerLost(page, site) {
   let sent = 0;
   await page.route(/\/api\/v1\/(chat|intake)\/send$/, async (r) => {
     if (sent++) return r.continue();
-    await (await r.fetch()).body();
+    // 让 Hub 收到 POST，但让浏览器在收到确认前失去下行链路。
+    // 等到 fetch 结束才断开，事件流有时已经让网页看到了真实消息。
+    for (const stream of site.live) stream.silence();
+    const ack = await r.fetch();
+    expect(ack.ok()).toBe(true);
+    await ack.body();
     cutOff(site);
     return r.abort();
   });
@@ -751,6 +756,37 @@ test("发送途中断开、话其实已经送到，不回到输入框，接上�
   await expect(answer(page, "断开时说的一句")).toHaveCount(1);
   await shot(page, "arrived");
   expect(sent()).toBe(1);
+});
+
+test("发送回执晚于事件流、随后丢失，已看到的消息不再提示重发", async ({ page, site }) => {
+  await chat(page, site, "先记一句");
+  await waitLive(site);
+  let sent = 0;
+  const words = "先从事件流看到了";
+  let release;
+  const late = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/v1/chat/send", async route => {
+    sent++;
+    const ack = await route.fetch();
+    expect(ack.ok()).toBe(true);
+    await late;
+    return route.abort();
+  });
+  await box(page).fill(words);
+  await button(page, "发送消息").click();
+  try {
+    await expect(said(page, words)).toHaveCount(1);
+    await expect(page.locator("[data-sending]")).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(answer(page, words)).toHaveCount(1);
+  await expect(page.locator("[data-sending], [data-unheard]")).toHaveCount(0);
+  await expect(box(page)).toHaveValue("");
+  await page.reload();
+  await expect(said(page, words)).toHaveCount(1);
+  await expect(answer(page, words)).toHaveCount(1);
+  expect(sent).toBe(1);
 });
 
 test("开新对话和在首页发的，发送途中断开、其实已经送到，接上以后带去看或写明送到了，断开后又写的字还在", async ({ page, site }) => {
