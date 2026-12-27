@@ -43,9 +43,11 @@ type ProgressItem struct {
 
 	// What it takes to close a goal that waits for the owner's word: the version
 	// of it he saw, and what he named as proof that it is done.
-	Revision int      `json:"revision,omitempty"`
-	Criteria []string `json:"criteria,omitempty"`
-	Holds    []string `json:"holds,omitempty"` // what waits for this one to be done
+	Revision int              `json:"revision,omitempty"`
+	Criteria []string         `json:"criteria,omitempty"`
+	Checked  []int            `json:"checked,omitempty"`
+	ResultID domain.MessageID `json:"result_id,omitempty"`
+	Holds    []string         `json:"holds,omitempty"` // what waits for this one to be done
 
 	// What it changed and has not committed, and what the owner can do about it.
 	Files    []string `json:"files,omitempty"`
@@ -364,7 +366,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 			r.Phase, r.Generation = "review", ""
 			p.Owner = append(p.Owner, r)
 		case awaitsWord(ctx, h, m, c):
-			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, reached(ctx, h, c)))
+			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, current, reached(ctx, h, c)))
 		case calledOff && !active && c.LeftHalf():
 			p.Owner = append(p.Owner, r)
 		case calledOff && !active: // there was a wait, and the owner no longer wants it
@@ -406,7 +408,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 			p.Idle = append(p.Idle, r)
 		case !c.LeftHalf() && c.Job == nil && len(c.Evidence) == 0 && (c.AskAt.IsZero() || c.Phase == "working") && onlyReplied(ctx, h, r.Thread, current):
 			if awaited[m.ID] { // the next one starts from it, and nobody but the owner can tell whether it may
-				p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, say.T("已收到回复，没有独立检查过")))
+				p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, current, say.T("已收到回复，没有独立检查过")))
 				continue
 			}
 			// A reply is not an approval request. Preserve the unfinished
@@ -580,10 +582,20 @@ func awaitsWord(ctx context.Context, h *Hub, m domain.Mission, c store.MissionCo
 	return err == nil && f.open == 0
 }
 
-func askWhetherDone(ctx context.Context, h *Hub, m domain.Mission, r ProgressItem, reached string) ProgressItem {
+func askWhetherDone(ctx context.Context, h *Hub, m domain.Mission, r ProgressItem, current *store.MissionMailboxItem, reached string) ProgressItem {
 	r.Phase, r.Detail, r.Revision = "confirm", say.T("%s。等你确认是否做完。", reached), m.CurrentRevisionNo
-	if _, revs, err := h.store.GetMission(ctx, m.ID); err == nil && len(revs) > 0 {
+	if _, revs, err := h.store.GetMission(ctx, m.ID); err == nil && len(revs) > 0 && revs[len(revs)-1].RevisionNo == r.Revision {
 		r.Criteria = revs[len(revs)-1].Milestones
+		if current != nil && r.Thread == current.ThreadID && current.ReplyID != "" && h.canReview(ctx, m, *current) {
+			r.ResultID = current.ReplyID
+		}
+		if w, err := h.store.MissionWorkspace(ctx, m.ID, r.Revision); err == nil {
+			for i := range r.Criteria {
+				if slices.Contains(w.Checked, i) {
+					r.Checked = append(r.Checked, i)
+				}
+			}
+		}
 	}
 	return r
 }

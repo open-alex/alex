@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,6 +13,36 @@ import (
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
+
+// Do not let JSON null select the first criterion by decoding it as int(0).
+type reviewSelection []int
+
+func (f *reviewSelection) UnmarshalJSON(raw []byte) error {
+	var indices []*int
+	if err := json.Unmarshal(raw, &indices); err != nil {
+		return err
+	}
+	*f = make(reviewSelection, len(indices))
+	for n, i := range indices {
+		if i == nil {
+			return store.ErrStaleControl
+		}
+		(*f)[n] = *i
+	}
+	return nil
+}
+
+func (r MissionInstructRequest) review() bool {
+	return r.Revision != 0 || r.ResultID != "" || r.Failed != nil || r.RetryOf != ""
+}
+
+func (h *Hub) canReview(ctx context.Context, m domain.Mission, it store.MissionMailboxItem) bool {
+	if it.Others || it.ThreadID == "" || it.Status != "done" && (it.Status != "failed" || it.ResultID == "") {
+		return false
+	}
+	th, err := h.store.GetThread(ctx, it.ThreadID)
+	return err == nil && h.localProfileAllowed(ctx, th) && h.store.CanReview(ctx, m.ID, m.CurrentRevisionNo, it)
+}
 
 func missionHandlers(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/missions", func(w http.ResponseWriter, r *http.Request) {
@@ -151,7 +182,7 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 			if f, e := h.deliveryFacts(r.Context(), m); e == nil {
 				delivery = f.public(h.ownerWorkspace(r))
 			}
-			writeJSON(w, http.StatusOK, map[string]any{
+			out := map[string]any{
 				"mission": m, "workspace": workspace, "latest_result": latest,
 				"delivery":             delivery,
 				"revisions":            revs,
@@ -159,7 +190,23 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				"tasks":                tasks,
 				"mailbox":              mailbox,
 				"consecutive_failures": failures,
-			})
+			}
+			if len(mailbox) > 0 && len(revs) > 0 && h.ownerWorkspace(r) {
+				it := mailbox[len(mailbox)-1]
+				head := revs[len(revs)-1]
+				box := store.SummarizeMailbox(mailbox, m.CurrentRevisionNo, head.CreatedAt)
+				if head.RevisionNo != m.CurrentRevisionNo || box.Latest == nil || box.Latest.ID != it.ID {
+					out["latest_result"] = ""
+				} else if h.canReview(r.Context(), m, it) {
+					review := map[string]any{"thread_id": it.ThreadID, "result_id": it.ReplyID}
+					if it.Status == "failed" {
+						review["result_id"] = it.ResultID
+						review["retry"] = map[string]any{"failed": it.Failed, "instruction": it.RepairNote, "request_id": it.RequestID}
+					}
+					out["review"] = review
+				}
+			}
+			writeJSON(w, http.StatusOK, out)
 			return
 		}
 		if len(parts) == 2 && parts[1] == "threads" && r.Method == http.MethodPost {
@@ -217,7 +264,7 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		if len(parts) == 2 && parts[1] == "instruct" && r.Method == http.MethodPost {
 			var req MissionInstructRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Instruction) == "" {
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !req.review() && strings.TrimSpace(req.Instruction) == "" {
 				http.Error(w, "instruction required", http.StatusBadRequest)
 				return
 			}
@@ -230,6 +277,9 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 			}
 			req.AuthorID, req.others = author(h, r), !mayRevise(h, r, mid)
 			switch {
+			case req.review() && (req.ownerEntry == "" || req.others):
+				http.Error(w, say.T("请在本人网页管理事项"), http.StatusForbidden)
+				return
 			case req.others && strings.TrimSpace(req.Goal) != "":
 				http.Error(w, say.T(notYourGoal), http.StatusForbidden)
 				return
@@ -243,7 +293,7 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				return
 			}
 			if err != nil {
-				if errors.Is(err, store.ErrMissionReview) || strings.Contains(err.Error(), "request_id") || strings.Contains(err.Error(), ErrMissionPaused.Error()) {
+				if errors.Is(err, store.ErrStaleControl) || errors.Is(err, store.ErrMissionReview) || strings.Contains(err.Error(), "request_id") || strings.Contains(err.Error(), ErrMissionPaused.Error()) {
 					http.Error(w, err.Error(), http.StatusConflict)
 					return
 				}

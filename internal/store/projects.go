@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -214,13 +215,15 @@ func (s *Store) MissionWorkspace(ctx context.Context, mid domain.MissionID, revi
 }
 
 type MissionChange struct {
-	Revision  int             `json:"revision"`
-	ProjectID *string         `json:"project_id"`
-	Checked   *[]int          `json:"checked"`
-	Action    string          `json:"action"`
-	Leave     string          `json:"leave"` // the state in which the owner was told what it leaves uncommitted, and he wants it closed all the same
-	Frees     domain.ThreadID `json:"-"`     // a conversation that had to do with it only until now
-	Word      *Word           `json:"-"`
+	ExpectedChecked *[]int           `json:"expected_checked,omitempty"`
+	ResultID        domain.MessageID `json:"result_id,omitempty"`
+	Revision        int              `json:"revision"`
+	ProjectID       *string          `json:"project_id"`
+	Checked         *[]int           `json:"checked"`
+	Action          string           `json:"action"`
+	Leave           string           `json:"leave"` // the state in which the owner was told what it leaves uncommitted, and he wants it closed all the same
+	Frees           domain.ThreadID  `json:"-"`     // a conversation that had to do with it only until now
+	Word            *Word            `json:"-"`
 }
 
 // Word is the sentence that says a goal is done, if the owner said so instead of
@@ -248,6 +251,27 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 	}
 	if rev != c.Revision || status == domain.MissionArchived {
 		return say.Errorf("事项已变更，请刷新页面")
+	}
+	if c.ExpectedChecked != nil {
+		var raw string
+		var current []int
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT checked_json FROM mission_workspace WHERE mission_id=? AND revision=?),'[]')`, mid, rev).Scan(&raw); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(raw), &current); err != nil {
+			return err
+		}
+		expected := slices.Clone(*c.ExpectedChecked)
+		slices.Sort(expected)
+		slices.Sort(current)
+		if !slices.Equal(slices.Compact(expected), slices.Compact(current)) {
+			return ErrStaleControl
+		}
+	}
+	if c.ResultID != "" {
+		if _, err := reviewOf(ctx, tx, mid, rev, c.ResultID, "", ""); err != nil {
+			return err
+		}
 	}
 	state, err := ParseControl(control)
 	if err != nil {

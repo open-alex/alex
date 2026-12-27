@@ -437,6 +437,11 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 			return c, e
 		}
 		next := *item
+		if next.ResultID != "" {
+			if e = prepareRepair(ctx, tx, mid, c.Revision, &next); e != nil {
+				return c, e
+			}
+		}
 		next.ID = domain.NewID("mbx")
 		next.MissionID = mid
 		next.ControlRevision = c.Revision

@@ -488,6 +488,10 @@ func (s *Store) UpdateMissionStatus(ctx context.Context, missionID domain.Missio
 // MissionMailboxItem represents a persisted FIFO instruction queued for a Mission.
 // One row in instructions. The same command ID is used on the wire.
 type MissionMailboxItem struct {
+	RetryOf         string           `json:"retry_of,omitempty"`
+	RepairNote      string           `json:"repair_note,omitempty"`
+	ResultID        domain.MessageID `json:"result_id,omitempty"` // the reply he reviewed, distinct from this instruction's reply
+	Failed          []int            `json:"failed,omitempty"`    // indices in that revision
 	WaitID          domain.TriggerID `json:"wait_id,omitempty"`
 	ProjectScope    string           `json:"project_scope,omitempty"`
 	ControlRevision int              `json:"control_revision,omitempty"`
@@ -642,6 +646,19 @@ func (s *Store) ClaimNextMissionMailboxItem(ctx context.Context, missionID domai
 		return nil, nil
 	}
 	now := time.Now().UTC()
+	if items[idx].ResultID != "" {
+		if stale, err := staleRepair(ctx, tx, &items[idx], now); err != nil {
+			return nil, err
+		} else if stale {
+			if err = saveMailboxTx(ctx, tx, missionID, items); err != nil {
+				return nil, err
+			}
+			if err = tx.Commit(); err != nil {
+				return nil, err
+			}
+			return &items[idx], ErrStaleControl
+		}
+	}
 	if a := items[idx].Advance; a != nil {
 		a.State = "running"
 		if a.TaskID != "" {

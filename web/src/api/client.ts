@@ -905,6 +905,8 @@ export interface ProgressItem {
   /** For "confirm": the version of the goal it is about, and what the owner named as proof that it is done. */
   revision?: number;
   criteria?: string[];
+  checked?: number[];
+  result_id?: string;
   ask_at?: string;
   next_check?: string;
   evidence?: DeliveryCheck[];
@@ -992,6 +994,8 @@ export interface ProgressSnapshot {
 }
 
 export interface MissionDetail {
+  /** The latest completed mission reply, if the owner can return criteria to its conversation. */
+  review?: { result_id: string; thread_id: string; retry?: { request_id: string; failed: number[]; instruction: string } };
   delivery?: {
     verified: boolean;
     passed: number;
@@ -1011,7 +1015,7 @@ export interface MissionDetail {
   revisions: MissionRevision[] | null;
   tasks: TaskInfo[] | null;
   threads: ThreadInfo[];
-  mailbox: { id: string; author_id?: string; others?: boolean; advance?: object; session_id?:string; reply_message_id?:string; result?:string; node_id?:string; instruction: string; thread_id?: string; status: string; error?: string; enqueued_at: string }[] | null;
+  mailbox: { id: string; request_id?: string; failed?: number[]; result_id?: string; author_id?: string; others?: boolean; advance?: object; session_id?:string; reply_message_id?:string; result?:string; node_id?:string; instruction: string; thread_id?: string; status: string; error?: string; enqueued_at: string }[] | null;
   workspace: { project_id: string; checked: number[] };
   latest_result: string;
 }
@@ -1636,7 +1640,7 @@ export const api = {
     reqJSON<{thread_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/threads`, {
       method:"POST", headers:webHeaders, body:JSON.stringify({thread_id}),
     }),
-  changeMission: (id:string, revision:number, data:{project_id?:string; checked?:number[]; action?:string; leave?:string}) =>
+  changeMission: (id:string, revision:number, data:{project_id?:string; checked?:number[]; action?:string; leave?:string; result_id?:string; expected_checked?:number[]}) =>
     reqJSON<{mission_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/workspace`, {
       method:"POST", headers:webHeaders, body:JSON.stringify({revision,...data}), ...soon(),
     }),
@@ -1644,8 +1648,8 @@ export const api = {
     reqJSON<{item_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/review/${encodeURIComponent(item)}`, {
       method:"POST",headers:webHeaders,body:"{}",
     }),
-  instructMission: (id:string, data:{request_id:string;instruction:string; thread_id?:string; node?:string; cwd?:string; tier?:string; resume?:boolean}) =>
-    reqJSON<{dispatched:boolean; item:{status:string;error?:string};send_result?:SendChatResult}>(`/api/v1/missions/${encodeURIComponent(id)}/instruct`, {
+  instructMission: (id:string, data:{request_id:string;instruction:string; thread_id?:string; node?:string; cwd?:string; tier?:string; resume?:boolean; revision?:number; result_id?:string; failed?:number[]; retry_of?:string}) =>
+    reqJSON<{dispatched:boolean; item:{id:string;thread_id?:string;request_id?:string;instruction:string;failed?:number[];result_id?:string;status:string;error?:string};send_result?:SendChatResult}>(`/api/v1/missions/${encodeURIComponent(id)}/instruct`, {
       method:"POST", headers:webHeaders, body:JSON.stringify(data),
     }),
   reviseMission: (id: string, goal: string, reason: string, milestones: string[]=[], constraints:string[]=[]) =>

@@ -28,6 +28,10 @@ var ErrMissionPaused = errors.New("mission is paused after consecutive failures"
 
 // MissionInstructRequest represents POST /api/v1/missions/{id}/instruct.
 type MissionInstructRequest struct {
+	RetryOf     string             `json:"retry_of,omitempty"`
+	Revision    int                `json:"revision,omitempty"`
+	ResultID    domain.MessageID   `json:"result_id,omitempty"`
+	Failed      reviewSelection    `json:"failed,omitempty"`
 	RequestID   string             `json:"request_id,omitempty"`
 	ownerEntry  string             // where the owner said it, if they did
 	proved      bool               // see speaker
@@ -68,7 +72,15 @@ type missionFlightRef struct {
 // If the Mission is paused after 3 consecutive failures, callers must set Resume=true to reset and continue.
 func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, req MissionInstructRequest) (MissionInstructResult, error) {
 	instruction := strings.TrimSpace(req.Instruction)
-	if instruction == "" {
+	review := req.review()
+	if review {
+		if req.ownerEntry != "web" || req.others || req.Revision < 1 || req.ResultID == "" || len(req.Failed) == 0 ||
+			req.ThreadID == "" || strings.TrimSpace(req.RequestID) == "" || req.Resume || req.Goal != "" ||
+			req.NodeName != "" || req.CWD != "" || req.Harness != "" || req.Model != "" || req.Effort != "" || req.Tier != "" ||
+			len(req.Milestones)+len(req.Constraints) > 0 || req.Reason != "" {
+			return MissionInstructResult{}, say.Errorf("请从当前结果中选择未通过的验收条件")
+		}
+	} else if instruction == "" {
 		return MissionInstructResult{}, fmt.Errorf("instruction required")
 	}
 
@@ -101,6 +113,10 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 			return MissionInstructResult{Mission: m, Item: old}, nil
 		}
 		needsReview = needsReview || old.InDoubt()
+	}
+	if review && (m.CurrentRevisionNo != req.Revision || m.Status != domain.MissionActive) {
+		h.missionMu.Unlock()
+		return MissionInstructResult{}, store.ErrStaleControl
 	}
 	if needsReview {
 		h.missionMu.Unlock()
@@ -156,6 +172,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 	}
 
 	item := store.MissionMailboxItem{
+		ResultID: req.ResultID, Failed: req.Failed, RetryOf: req.RetryOf,
 		ThreadID: req.ThreadID, RequestID: req.RequestID, RequestHash: hash,
 		Instruction: instruction,
 		Goal:        req.Goal,
@@ -180,7 +197,10 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		h.missionMu.Unlock()
 		return MissionInstructResult{}, err
 	}
-	if (req.ownerEntry != "" || req.AuthorID == handoverAuthor && brokeOff(c, req.afterCut)) && controlHeld(h, c) {
+	if review && c.Revision == 0 {
+		c.Revision = m.CurrentRevisionNo
+	}
+	if review || (req.ownerEntry != "" || req.AuthorID == handoverAuthor && brokeOff(c, req.afterCut)) && controlHeld(h, c) {
 		// An explicit owner instruction supersedes a wait or a stalled
 		// attempt, and what he handed over goes on where it broke off. Cancel the old condition and queue its replacement in
 		// one transaction, retaining the caller's idempotency key.
@@ -198,7 +218,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		}
 		now := h.now()
 		resumeState(&c, thread, now, false)
-		_, err = h.store.ChangeControl(ctx, missionID, store.ControlChange{State: c, FinishWait: c.WaitID, Enqueue: &item, Override: true, Now: now})
+		_, err = h.store.ChangeControl(ctx, missionID, store.ControlChange{State: c, FinishWait: c.WaitID, Enqueue: &item, Override: !review, Now: now})
 		if err == nil {
 			h.publishControl(missionID)
 			outstanding, _ := h.store.ListMissionMailbox(ctx, missionID)
@@ -294,7 +314,10 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	claimed, err := h.store.ClaimNextMissionMailboxItem(ctx, missionID, append(occupied(ctx, h, missionID), unfit...)...)
 	if err != nil || claimed == nil {
 		h.missionMu.Unlock()
-		return nil, nil, err
+		if claimed != nil && claimed.Status == "cancelled" {
+			h.publishControl(missionID)
+		}
+		return claimed, nil, err
 	}
 	h.mu.Lock()
 	h.missionDispatching[missionID] = claimed.ID
@@ -316,7 +339,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		mode = stepTier(ctx, h, *claimed)
 	}
 	timed, apart, begins := false, false, ""
-	if m.Ledger.Objective != "" { // the title may be what he once asked for, which reads like asking again
+	if m.Ledger.Objective != "" && claimed.ResultID == "" { // the title may be what he once asked for, which reads like asking again
 		prompt = fmt.Sprintf("[Mission %s rev.%d] %s\n\n%s", m.ID, m.CurrentRevisionNo, shorten(m.Ledger.Objective, 48), claimed.Instruction)
 	}
 	if claimed.AuthorID == "condition" && claimed.ControlRevision > 0 {
@@ -446,6 +469,11 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		h.missionMu.Unlock()
 		if settleErr != nil {
 			return claimed, nil, settleErr
+		}
+		if claimed.ResultID != "" {
+			if c, e := h.store.Control(ctx, missionID); e == nil {
+				h.settleIdleTurn(ctx, missionID, c)
+			}
 		}
 		h.publishMissionOutcome(missionID, claimed.ID, true, consecutive, paused, claimed.Error)
 		notDone(ctx, h, *claimed)
