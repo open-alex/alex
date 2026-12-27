@@ -360,7 +360,7 @@ func begin(ctx context.Context, h *Hub, run string, it coverageItem) bool {
 		return leave(cmp.Or(err, sql.ErrNoRows))
 	}
 	if it.Todo == workCut {
-		if err = settleCut(ctx, h, m.ID, say.T("设备中途断了，这一轮没做完。你让 Alex 接着做，下一轮先看清它做到哪了。")); err != nil {
+		if err = settleCut(ctx, h, m.ID, say.T("设备中途断了，这一轮没做完。你让 Alex 接着做，下一轮先看清它做到哪了。"), false); err != nil {
 			return leave(err)
 		}
 	}
@@ -401,8 +401,9 @@ func ownDoing(ctx context.Context, h *Hub, goal domain.MissionRevision, tid doma
 }
 
 // settleCut closes the books on a run that broke off with its device. The next one is
-// told of it and looks first, and nothing is sent a second time. note stays on record.
-func settleCut(ctx context.Context, h *Hub, mid domain.MissionID, note string) error {
+// told of it and looks first, and nothing is sent a second time. note stays on record. sure
+// says that its device need not be asked whether it is still at it.
+func settleCut(ctx context.Context, h *Hub, mid domain.MissionID, note string, sure bool) error {
 	h.missionMu.Lock()
 	defer h.missionMu.Unlock()
 	items, err := h.store.ListMissionMailbox(ctx, mid)
@@ -410,7 +411,10 @@ func settleCut(ctx context.Context, h *Hub, mid domain.MissionID, note string) e
 		if !it.InDoubt() {
 			continue
 		}
-		if err = surelyOver(ctx, h, it); err == nil {
+		if !sure {
+			err = surelyOver(ctx, h, it)
+		}
+		if err == nil {
 			err = h.store.EndMissionReview(ctx, mid, it.ID, note)
 		}
 		if err != nil {
@@ -434,7 +438,7 @@ func seesTheCut(ctx context.Context, h *Hub, req SendRequest, th domain.Thread) 
 	if !ownWords(ctx, h, req) || saidAt(req) == "" {
 		return store.ErrMissionReview
 	}
-	return settleCut(ctx, h, th.MissionID, say.T("设备中途断了，这一轮没做完。你在对话里接着说了，没有自动重发。"))
+	return settleCut(ctx, h, th.MissionID, say.T("设备中途断了，这一轮没做完。你在对话里接着说了，没有自动重发。"), false)
 }
 
 // asGoal writes down as a goal what the owner asked for in a conversation that

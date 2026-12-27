@@ -985,7 +985,8 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (s
 	if !c.Held() {
 		return say.T("已经在检查了，结果出来会告诉你。"), nil
 	}
-	if err = settleCut(ctx, h, mid, say.T("设备中途断了，这一轮没做完。你让 Alex 照现在的样子检查。")); err != nil {
+	// A device that is away again was back in between, or nobody would know of these files.
+	if err = settleCut(ctx, h, mid, say.T("设备中途断了，这一轮没做完。你让 Alex 照现在的样子检查。"), !h.nodes.IsOnline(u.Node)); err != nil {
 		return "", err
 	}
 	verify := c.Job != nil && c.Job.Finish == "verify"

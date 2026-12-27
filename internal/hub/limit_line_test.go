@@ -475,6 +475,26 @@ func TestHeTakesTheHalfInLineAsItIs(t *testing.T) {
 	}
 }
 
+// The device had come back without that turn, and is away again when he says so. That is kept
+// for when it is there, and settles as much then.
+func TestHeTakesTheHalfWhileItsDeviceIsAway(t *testing.T) {
+	s, second, third, mid, turn := threeInLine(t)
+	s.edit("title.go", "半截")
+	s.loses(turn)
+	s.drop()
+	if res, _ := s.says(second, "检查并提交", nil); !strings.Contains(res.StatusText, "等它回来就检查，通过就提交") {
+		t.Errorf("he reads %q", res.StatusText)
+	}
+	s.isOver(mid, false)
+	s.later(time.Hour)
+	s.back()
+	s.settle()
+	s.isOver(mid, true)
+	if next := s.running(); next == nil || next.cmd.ThreadID != third {
+		t.Fatalf("the third has not begun: %+v", next)
+	}
+}
+
 // With a goal of his the word that it is done is his, but what is to begin after it does not
 // wait for that. It does wait until what he had put off is done.
 func TestWhatBrokeOffInLineUnderAGoalOfHis(t *testing.T) {
