@@ -26,12 +26,14 @@ import (
 // options Alex gives it. No conversation or task can be put on it, so it is
 // kept apart from them. It is off until the owner turns it on.
 type Classifier struct {
+	TopicMode  string                `json:"topic_mode,omitempty"`
 	On         bool                  `json:"on"`
 	Candidates []ClassifierCandidate `json:"candidates"`
 }
 
 // ClassifierCandidate is an executor with a model, or an address.
 type ClassifierCandidate struct {
+	Topics *decide.TopicScore `json:"topics,omitempty"`
 	domain.ModelCandidate
 	Endpoint string           `json:"endpoint,omitempty"`
 	Trial    *ClassifierTrial `json:"trial,omitempty"`
@@ -167,6 +169,9 @@ func saveClassifier(ctx context.Context, h *Hub, next Classifier, keys map[strin
 		return old, say.Errorf("先加一个候选，再开启")
 	}
 	clean := Classifier{On: next.On, Candidates: []ClassifierCandidate{}}
+	if next.TopicMode == "auto" || next.TopicMode == "suggest" {
+		clean.TopicMode = next.TopicMode
+	}
 	inUse := map[string]bool{}
 	for i, c := range next.Candidates {
 		one := ClassifierCandidate{}
@@ -192,6 +197,7 @@ func saveClassifier(ctx context.Context, h *Hub, next Classifier, keys map[strin
 		}
 		if k := slices.IndexFunc(old.Candidates, func(o ClassifierCandidate) bool { return o.id() == one.id() }); k >= 0 {
 			one.Trial = old.Candidates[k].Trial
+			one.Topics = old.Candidates[k].Topics
 		}
 		clean.Candidates = append(clean.Candidates, one)
 	}

@@ -104,6 +104,7 @@ export function ClassifierRow({ nodes }: { nodes: NodeInfo[] }) {
 function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig; nodes: NodeInfo[]; onClose: () => void }) {
   const qc = useQueryClient();
   const [on, setOn] = useState(config.on);
+  const [mode, setMode] = useState(config.topic_mode ?? "");
   const [list, setList] = useState<Draft[]>(config.candidates);
 
   useEffect(() => {
@@ -115,21 +116,23 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
   const took = (next: ClassifierConfig) => {
     qc.setQueryData(["classifier"], next);
     setOn(next.on);
+    setMode(next.topic_mode ?? "");
     setList(next.candidates);
   };
   const store = () =>
     api.updateClassifier({
       on,
+      topic_mode: mode,
       candidates: list.map(({ endpoint, harness, model, effort }) => ({ endpoint, harness, model, effort })),
       keys: Object.fromEntries(list.flatMap((c) => (c.endpoint && c.key ? [[c.endpoint, c.key]] : []))),
     });
   const save = useMutation({ mutationFn: store, onSuccess: (next) => { took(next); onClose(); } });
   // 先存下来再试，试的就是之后要用的。
   const trial = useMutation({
-    mutationFn: async (index: number) => {
+    mutationFn: async ({ index, topics }: { index: number; topics?: boolean }) => {
       const saved = await store();
       took(saved);
-      return api.tryClassifier(saved.candidates[index]!.id!);
+      return api.tryClassifier(saved.candidates[index]!.id!, topics);
     },
     onSuccess: took,
   });
@@ -137,7 +140,7 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
   const failed = save.error ?? trial.error;
 
   const change = (i: number, patch: Partial<Draft>) =>
-    setList((l) => l.map((c, k) => (k === i ? { ...c, ...patch, trial: undefined, id: undefined } : c)));
+    setList((l) => l.map((c, k) => (k === i ? { ...c, ...patch, trial: undefined, topics: undefined, id: undefined } : c)));
   const move = (i: number, by: number) =>
     setList((l) => {
       const next = [...l];
@@ -168,6 +171,17 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
             />
           </div>
 
+          {on && (mode || list.some((one) => reach(one.endpoint ?? "") === "here")) && (
+            <section className="flex flex-col gap-3">
+              <Switch placement="end" size="sm" label={t`建议把同一件事的对话归到一起`}
+                description={t`仅用本机分类器比较同一私人入口中最多 10 条对话的标题、首句和结论。归类只影响显示。`}
+                checked={!!mode} disabled={busy} onChange={(e) => setMode(e.target.checked ? "suggest" : "")} />
+              {mode && <Switch placement="end" size="sm" label={t`把握高时自动归类`}
+                description={config.topic_paused ? t`最近 20 次自动归类里已纠正 3 次，自动归类暂停了。现在只给建议。` : t`只有通过话题测试的本机模型才能自动归类。其他情况只给建议。`}
+                checked={mode === "auto"} disabled={busy} onChange={(e) => setMode(e.target.checked ? "auto" : "suggest")} />}
+            </section>
+          )}
+
           <section className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-semibold text-[var(--ink-2)]">{t`候选`}</span>
@@ -184,8 +198,10 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
                 onChange={(patch) => change(i, patch)}
                 onMove={(by) => move(i, by)}
                 onRemove={() => setList((l) => l.filter((_, k) => k !== i))}
-                onTry={() => trial.mutate(i)}
-                trying={trial.isPending && trial.variables === i}
+                onTry={() => trial.mutate({ index: i })}
+                onTopics={mode && reach(c.endpoint ?? "") === "here" ? () => trial.mutate({ index: i, topics: true }) : undefined}
+                trying={trial.isPending && !trial.variables.topics && trial.variables.index === i}
+                tryingTopics={trial.isPending && !!trial.variables.topics && trial.variables.index === i}
                 busy={busy}
               />
             ))}
@@ -216,9 +232,11 @@ interface CardProps {
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
   onTry: () => void;
+  onTopics?: () => void;
+  tryingTopics: boolean;
 }
 
-function CandidateCard({ index, last, c, nodes, trying, busy, onChange, onMove, onRemove, onTry }: CardProps) {
+function CandidateCard({ index, last, c, nodes, trying, busy, onChange, onMove, onRemove, onTry, onTopics, tryingTopics }: CardProps) {
   const byAddress = !c.harness;
   const found = allDiscoveredHarnesses(nodes).filter((h) => ANSWERERS.includes(h));
   const harnesses = found.length > 0 ? found : ANSWERERS;
@@ -302,12 +320,25 @@ function CandidateCard({ index, last, c, nodes, trying, busy, onChange, onMove, 
         </span>
         <Button variant="secondary" size="sm" disabled={busy || (byAddress && (!c.endpoint || !c.model))} loading={trying} onClick={onTry}>{t`存下并试一下`}</Button>
       </div>
+      {onTopics && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span role="status" className="min-w-0 flex-1 text-[12px] text-[var(--ink-2)]">
+            {tryingTopics ? t`正在用模拟对话测试话题归类` : c.topics ? (
+              <>
+                {t`应归 ${c.topics.same} 组，归对 ${c.topics.right} 组，误归 ${c.topics.wrong} 组`}
+                {c.topics.right * 2 < c.topics.same || c.topics.wrong > 1 ? t`，只给建议` : t`，已通过`}
+              </>
+            ) : t`话题还没试过，只给建议`}
+          </span>
+          <Button variant="secondary" size="sm" disabled={busy || !c.model} loading={tryingTopics} onClick={onTopics}>{t`存下并测试话题`}</Button>
+        </div>
+      )}
     </div>
   );
 }
 
 const CHOICES: Record<string, string> = {
-  say: t`接着说`, say_new: t`新开一条`, stop: t`停掉`, stop_all: t`全部停下`, overall: t`看全部进度`, recap: t`说说做过哪些事`, chat: t`放进闲聊`, unclear: t`没听准要停哪件`, which: t`没说是哪件`, quote: t`没认出引用的是哪件`, dropped: t`你没发`,
+  split: t`分开做`, say: t`接着说`, say_new: t`新开一条`, stop: t`停掉`, stop_all: t`全部停下`, overall: t`看全部进度`, recap: t`说说做过哪些事`, chat: t`放进闲聊`, unclear: t`没听准要停哪件`, which: t`没说是哪件`, quote: t`没认出引用的是哪件`, dropped: t`你没发`,
 };
 
 function RecentRoutes({ list }: { list: RouteRecord[] }) {

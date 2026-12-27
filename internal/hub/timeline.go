@@ -39,6 +39,12 @@ type timelineThread struct {
 	NoMatter bool `json:"no_matter,omitempty"` // it can be put into no topic
 }
 
+type alsoSent struct {
+	ID     string         `json:"id"`
+	Thread timelineThread `json:"thread"`
+	Route  *timelineRoute `json:"route"`
+}
+
 type timelineRoute struct {
 	store.Route
 	Why     string `json:"why"`
@@ -67,6 +73,8 @@ type saidFrom struct {
 // that was. What he said has one result, and so has all that Alex went on with by
 // itself after that: the latest.
 type timelineRow struct {
+	Also        *alsoSent                  `json:"also,omitempty"`
+	TopicAdvice *store.TopicAdvice         `json:"topic_advice,omitempty"`
 	ID          string                     `json:"id"`
 	Kind        string                     `json:"kind"` // said, answer, failed, receipt, result or news
 	At          time.Time                  `json:"at"`
@@ -924,6 +932,10 @@ func readTimeline(ctx context.Context, h *Hub, before int64, limit int, only []d
 	if view.Rows = append([]*timelineRow{}, rows...); err != nil {
 		return view, err
 	}
+	if err = topicAdviceOn(ctx, h, rows); err != nil {
+		return view, err
+	}
+	view.Rows = togetherOnTimeline(view.Rows)
 	if next > 0 {
 		view.Before = strconv.FormatInt(next, 10)
 	}

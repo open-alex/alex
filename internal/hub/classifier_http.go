@@ -18,9 +18,11 @@ import (
 )
 
 type classifierView struct {
-	On         bool            `json:"on"`
-	Candidates []candidateView `json:"candidates"`
-	Recent     []routeView     `json:"recent"`
+	TopicMode   string          `json:"topic_mode,omitempty"`
+	TopicPaused bool            `json:"topic_paused,omitempty"`
+	On          bool            `json:"on"`
+	Candidates  []candidateView `json:"candidates"`
+	Recent      []routeView     `json:"recent"`
 }
 
 type candidateView struct {
@@ -35,7 +37,10 @@ type routeView struct {
 }
 
 func viewClassifier(ctx context.Context, h *Hub, c Classifier) classifierView {
-	v := classifierView{On: c.On, Candidates: []candidateView{}, Recent: []routeView{}}
+	v := classifierView{On: c.On, TopicMode: c.TopicMode, Candidates: []candidateView{}, Recent: []routeView{}}
+	if c.TopicMode == "auto" {
+		v.TopicPaused, _ = h.store.TopicPaused(ctx)
+	}
 	for _, one := range c.Candidates {
 		v.Candidates = append(v.Candidates, candidateView{one, one.id()})
 	}
@@ -87,7 +92,11 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/v1/classifier/{id}/try", func(w http.ResponseWriter, r *http.Request) {
 		// It costs a while and perhaps money, so a closed page does not waste it.
-		c, err := tryClassifier(context.WithoutCancel(r.Context()), h, r.PathValue("id"))
+		test := tryClassifier
+		if r.URL.Query().Get("topics") == "1" {
+			test = tryTopics
+		}
+		c, err := test(context.WithoutCancel(r.Context()), h, r.PathValue("id"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -115,7 +124,9 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 						th, _ := h.store.GetThread(ctx, tid)
 						return plainLabel(cleanThreadTitle(th.Title), 24)
 					})
-					q.Passed, _ = h.store.OwnerSpokeSince(ctx, one.At, theOwner)
+					if one.Picked != decide.Split {
+						q.Passed, _ = h.store.OwnerSpokeSince(ctx, one.At, theOwner)
+					}
 					out = append(out, q)
 				}
 			}
@@ -318,6 +329,10 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 	}
 	q := quote{Message: log.Quoted, text: quoteForModel(ctx, h, log.Quoted)}
 	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, by: who.by, ownerBinding: who.ownerBinding, Tier: was.Tier, PermissionMode: log.Permission, placed: to != "", moved: true}
+	origin, prompt := movedPart(ctx, h, log, msg.Content)
+	if origin != "" {
+		req.modelPrompt = prompt
+	}
 	if log.Permission != "" { // it goes along, and opens nothing up there
 		req.PermissionMode = lesser(log.Permission, tierOf(ctx, h, SendRequest{ThreadID: to}))
 	}
@@ -357,6 +372,9 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 	}
 	req.modelPrompt += quotedFrom(ctx, h, req, to)
 	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1, Quoted: log.Quoted, Permission: log.Permission}
+	if origin != "" {
+		next.ID += ".from." + origin
+	}
 	next.Message, req.ExternalMsgID = next.ID, next.ID
 	if to != "" {
 		next.Choice = decide.Say + "_" + string(to)

@@ -59,6 +59,14 @@ msgstr "---\n"
 msgid "，"
 msgstr "，"
 
+#: src/components/models/ClassifierPanel.tsx
+msgid "，只给建议"
+msgstr "，只给建议"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "，已通过"
+msgstr "，已通过"
+
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
@@ -1417,6 +1425,7 @@ msgstr "不指定"
 msgid "不支持"
 msgstr "不支持"
 
+#: src/components/topics/TopicAdvice.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "不是一件事"
 msgstr "不是一件事"
@@ -1724,6 +1733,10 @@ msgstr "仅查看 {0}"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "仅查看本人主目录内会话仓库的元数据，不读取正文或授权执行。定时更新时不可用。"
 msgstr "仅查看本人主目录内会话仓库的元数据，不读取正文或授权执行。定时更新时不可用。"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "仅用本机分类器比较同一私人入口中最多 10 条对话的标题、首句和结论。归类只影响显示。"
+msgstr "仅用本机分类器比较同一私人入口中最多 10 条对话的标题、首句和结论。归类只影响显示。"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "仅资料关联"
@@ -2954,6 +2967,10 @@ msgstr "最早的一句"
 msgid "最近 {n} 天"
 msgstr "最近 {n} 天"
 
+#: src/components/models/ClassifierPanel.tsx
+msgid "最近 20 次自动归类里已纠正 3 次，自动归类暂停了。现在只给建议。"
+msgstr "最近 20 次自动归类里已纠正 3 次，自动归类暂停了。现在只给建议。"
+
 #: src/components/shell/Frame.tsx
 msgid "最近 24 小时暂无用量记录。"
 msgstr "最近 24 小时暂无用量记录。"
@@ -3045,6 +3062,15 @@ msgstr "出现不支持的目录"
 #: src/pages/ProfileEditor.tsx
 msgid "分开，改成自己的"
 msgstr "分开，改成自己的"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "分开做"
+msgstr "分开做"
+
+#. placeholder {0}: q.said
+#: src/components/RouteQuestions.tsx
+msgid "分开做吗？{0}"
+msgstr "分开做吗？{0}"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "分类器"
@@ -3352,6 +3378,10 @@ msgstr "副本里有 {0} 个提交，只带回内容，不带提交记录。"
 #: src/components/telemetry/QuotaCard.tsx
 msgid "剩 {0}%"
 msgstr "剩 {0}%"
+
+#: src/components/RouteQuestions.tsx
+msgid "剩下的不发了"
+msgstr "剩下的不发了"
 
 #: src/components/home/Reply.tsx
 msgid "办好了"
@@ -3692,6 +3722,10 @@ msgstr "只改这条对话，发出下一句时生效。选得更宽，它的目
 #: src/pages/ChatPage.tsx
 msgid "只改这条新对话，直到你换回来"
 msgstr "只改这条新对话，直到你换回来"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "只有通过话题测试的本机模型才能自动归类。其他情况只给建议。"
+msgstr "只有通过话题测试的本机模型才能自动归类。其他情况只给建议。"
 
 #: src/pages/ProfileEditor.tsx
 msgid "只查"
@@ -4074,6 +4108,10 @@ msgstr "和{0}共用的部分留给对方。"
 #: src/pages/ProfilesPage.tsx
 msgid "和{0}共用说话方式"
 msgstr "和{0}共用说话方式"
+
+#: src/components/topics/TopicAdvice.tsx
+msgid "和《{title}》是同一件事吗？"
+msgstr "和《{title}》是同一件事吗？"
 
 #: src/pages/ChannelsPage.tsx
 msgid "和其他系统互发消息"
@@ -4532,6 +4570,10 @@ msgstr "好"
 #: src/components/home/TaskPane.tsx
 msgid "子任务"
 msgstr "子任务"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "存下并测试话题"
+msgstr "存下并测试话题"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "存下并试一下"
@@ -5060,6 +5102,10 @@ msgstr "已发到「{0}」"
 msgid "已发到群里"
 msgstr "已发到群里"
 
+#: src/components/RouteQuestions.tsx
+msgid "已发送 · "
+msgstr "已发送 · "
+
 #: src/components/WaitContext.tsx
 msgid "已取消"
 msgstr "已取消"
@@ -5453,6 +5499,10 @@ msgstr "已结束的等待 · {0}"
 msgid "已编辑"
 msgstr "已编辑"
 
+#: src/components/topics/TopicAdvice.tsx
+msgid "已自动归到《{title}》"
+msgstr "已自动归到《{title}》"
+
 #: src/components/telemetry/BudgetCard.tsx
 msgid "已自动暂停"
 msgstr "已自动暂停"
@@ -5552,6 +5602,13 @@ msgstr "常用工具"
 msgid "平常不在这里的"
 msgstr "平常不在这里的"
 
+#. placeholder {0}: c.topics.same
+#. placeholder {1}: c.topics.right
+#. placeholder {2}: c.topics.wrong
+#: src/components/models/ClassifierPanel.tsx
+msgid "应归 {0} 组，归对 {1} 组，误归 {2} 组"
+msgstr "应归 {0} 组，归对 {1} 组，误归 {2} 组"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "应用"
 msgstr "应用"
@@ -5575,6 +5632,10 @@ msgstr "建议对应的仓库清单已变化，请重新识别。"
 #: src/pages/ProjectsPage.tsx
 msgid "建议所对应的项目已不存在。"
 msgstr "建议所对应的项目已不存在。"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "建议把同一件事的对话归到一起"
+msgstr "建议把同一件事的对话归到一起"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "开启分类器"
@@ -5657,6 +5718,14 @@ msgstr "归到"
 #: src/components/topics/TopicMenu.tsx
 msgid "归到《{0}》了"
 msgstr "归到《{0}》了"
+
+#: src/components/topics/TopicAdvice.tsx
+msgid "归到《{title}》了"
+msgstr "归到《{title}》了"
+
+#: src/components/topics/TopicAdvice.tsx
+msgid "归到一起"
+msgstr "归到一起"
 
 #: src/components/chat/Composer.tsx
 msgid "归到哪件"
@@ -6068,9 +6137,9 @@ msgstr "打开"
 msgid "打开 Lark 控制台"
 msgstr "打开 Lark 控制台"
 
+#. placeholder {0}: also.thread.title
 #. placeholder {0}: item.title
 #. placeholder {0}: row.thread.title
-#. placeholder {0}: thread.title
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Reply.tsx
 #: src/components/home/ResultRow.tsx
@@ -6417,6 +6486,10 @@ msgstr "把主数据库一直同步到另一个位置。能重建的检索索引
 #: src/components/models/ClassifierPanel.tsx
 msgid "把握 {0}%"
 msgstr "把握 {0}%"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "把握高时自动归类"
+msgstr "把握高时自动归类"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "把改动放回 {theirs}？"
@@ -6878,6 +6951,10 @@ msgstr "撤回上一次"
 #: src/components/topics/useRegroup.ts
 msgid "撤回了，和原来一样"
 msgstr "撤回了，和原来一样"
+
+#: src/components/topics/TopicAdvice.tsx
+msgid "撤回自动归类"
+msgstr "撤回自动归类"
 
 #: src/pages/ConnectorCard.tsx
 msgid "撤权并清除知识"
@@ -8430,6 +8507,10 @@ msgstr "正在核对…"
 msgid "正在核对设备目录…"
 msgstr "正在核对设备目录…"
 
+#: src/components/models/ClassifierPanel.tsx
+msgid "正在用模拟对话测试话题归类"
+msgstr "正在用模拟对话测试话题归类"
+
 #: src/components/Meet.tsx
 msgid "正在看"
 msgstr "正在看"
@@ -9794,6 +9875,14 @@ msgstr "第 {0} 版"
 msgid "第 {0} 版 · {1} · {2}"
 msgstr "第 {0} 版 · {1} · {2}"
 
+#: src/components/home/SaidRow.tsx
+msgid "第一件"
+msgstr "第一件"
+
+#: src/components/home/SaidRow.tsx
+msgid "第二件"
+msgstr "第二件"
+
 #: src/pages/ProfilesPage.tsx
 msgid "等主机器人连上"
 msgstr "等主机器人连上"
@@ -10724,6 +10813,10 @@ msgstr "试运行 Hook"
 #: src/components/home/HomeNotices.tsx
 msgid "话照样可以写。现在发的先留在这一页，有设备连上就交给它。"
 msgstr "话照样可以写。现在发的先留在这一页，有设备连上就交给它。"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "话题还没试过，只给建议"
+msgstr "话题还没试过，只给建议"
 
 #: src/lib/permission.ts
 msgid "询问"

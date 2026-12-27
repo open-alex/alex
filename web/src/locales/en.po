@@ -59,6 +59,14 @@ msgstr "---\n"
 msgid "，"
 msgstr ", "
 
+#: src/components/models/ClassifierPanel.tsx
+msgid "，只给建议"
+msgstr ". Suggestions only"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "，已通过"
+msgstr ". Passed"
+
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
@@ -1417,6 +1425,7 @@ msgstr "None"
 msgid "不支持"
 msgstr "Not supported"
 
+#: src/components/topics/TopicAdvice.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "不是一件事"
 msgstr "Not part of this"
@@ -1724,6 +1733,10 @@ msgstr "View only {0}"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "仅查看本人主目录内会话仓库的元数据，不读取正文或授权执行。定时更新时不可用。"
 msgstr "Looks only at metadata of repositories used by sessions within your home directory; does not read content or authorize execution. Unavailable for scheduled updates."
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "仅用本机分类器比较同一私人入口中最多 10 条对话的标题、首句和结论。归类只影响显示。"
+msgstr "Only a classifier on this computer compares titles, first messages and conclusions from up to 10 conversations in the same private channel. Grouping only affects the display."
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "仅资料关联"
@@ -2954,6 +2967,10 @@ msgstr "The very first message"
 msgid "最近 {n} 天"
 msgstr "Last {n} days"
 
+#: src/components/models/ClassifierPanel.tsx
+msgid "最近 20 次自动归类里已纠正 3 次，自动归类暂停了。现在只给建议。"
+msgstr "Automatic grouping is paused after 3 corrections in the last 20 groups. You'll only see suggestions."
+
 #: src/components/shell/Frame.tsx
 msgid "最近 24 小时暂无用量记录。"
 msgstr "No usage recorded in the last 24 hours."
@@ -3045,6 +3062,15 @@ msgstr "Unsupported directory found"
 #: src/pages/ProfileEditor.tsx
 msgid "分开，改成自己的"
 msgstr "Stop sharing, use its own"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "分开做"
+msgstr "Do separately"
+
+#. placeholder {0}: q.said
+#: src/components/RouteQuestions.tsx
+msgid "分开做吗？{0}"
+msgstr "Do these separately? {0}"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "分类器"
@@ -3352,6 +3378,10 @@ msgstr "The copy has {0} commits. Their content is put back, the commits are not
 #: src/components/telemetry/QuotaCard.tsx
 msgid "剩 {0}%"
 msgstr "{0}% left"
+
+#: src/components/RouteQuestions.tsx
+msgid "剩下的不发了"
+msgstr "Skip the rest"
 
 #: src/components/home/Reply.tsx
 msgid "办好了"
@@ -3692,6 +3722,10 @@ msgstr "Only for this conversation, from your next message on. If you allow more
 #: src/pages/ChatPage.tsx
 msgid "只改这条新对话，直到你换回来"
 msgstr "Applies only to this new conversation until you change it."
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "只有通过话题测试的本机模型才能自动归类。其他情况只给建议。"
+msgstr "Only a local model that passes the topic test can group automatically. Otherwise, you'll only get suggestions."
 
 #: src/pages/ProfileEditor.tsx
 msgid "只查"
@@ -4074,6 +4108,10 @@ msgstr "What it shares with {0} stays with them."
 #: src/pages/ProfilesPage.tsx
 msgid "和{0}共用说话方式"
 msgstr "Shares how it talks with {0}"
+
+#: src/components/topics/TopicAdvice.tsx
+msgid "和《{title}》是同一件事吗？"
+msgstr "Same task as “{title}”?"
 
 #: src/pages/ChannelsPage.tsx
 msgid "和其他系统互发消息"
@@ -4532,6 +4570,10 @@ msgstr "OK"
 #: src/components/home/TaskPane.tsx
 msgid "子任务"
 msgstr "Subtasks"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "存下并测试话题"
+msgstr "Save and test topics"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "存下并试一下"
@@ -5060,6 +5102,10 @@ msgstr "Posted to “{0}”"
 msgid "已发到群里"
 msgstr "Posted to the group"
 
+#: src/components/RouteQuestions.tsx
+msgid "已发送 · "
+msgstr "Sent · "
+
 #: src/components/WaitContext.tsx
 msgid "已取消"
 msgstr "Canceled"
@@ -5453,6 +5499,10 @@ msgstr "Ended waits · {0}"
 msgid "已编辑"
 msgstr "Edited"
 
+#: src/components/topics/TopicAdvice.tsx
+msgid "已自动归到《{title}》"
+msgstr "Automatically grouped under “{title}”"
+
 #: src/components/telemetry/BudgetCard.tsx
 msgid "已自动暂停"
 msgstr "Paused automatically"
@@ -5552,6 +5602,13 @@ msgstr "Frequent tools"
 msgid "平常不在这里的"
 msgstr "Not listed here by default"
 
+#. placeholder {0}: c.topics.same
+#. placeholder {1}: c.topics.right
+#. placeholder {2}: c.topics.wrong
+#: src/components/models/ClassifierPanel.tsx
+msgid "应归 {0} 组，归对 {1} 组，误归 {2} 组"
+msgstr "{0} expected matches, {1} correct, {2} wrong"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "应用"
 msgstr "Apply"
@@ -5575,6 +5632,10 @@ msgstr "The repository list this suggestion was based on has changed. Identify a
 #: src/pages/ProjectsPage.tsx
 msgid "建议所对应的项目已不存在。"
 msgstr "The project this suggestion was for no longer exists."
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "建议把同一件事的对话归到一起"
+msgstr "Suggest grouping conversations about the same task"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "开启分类器"
@@ -5657,6 +5718,14 @@ msgstr "In"
 #: src/components/topics/TopicMenu.tsx
 msgid "归到《{0}》了"
 msgstr "Moved to “{0}”"
+
+#: src/components/topics/TopicAdvice.tsx
+msgid "归到《{title}》了"
+msgstr "Grouped under “{title}”"
+
+#: src/components/topics/TopicAdvice.tsx
+msgid "归到一起"
+msgstr "Group together"
 
 #: src/components/chat/Composer.tsx
 msgid "归到哪件"
@@ -6068,9 +6137,9 @@ msgstr "Open"
 msgid "打开 Lark 控制台"
 msgstr "Open the Lark console"
 
+#. placeholder {0}: also.thread.title
 #. placeholder {0}: item.title
 #. placeholder {0}: row.thread.title
-#. placeholder {0}: thread.title
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Reply.tsx
 #: src/components/home/ResultRow.tsx
@@ -6417,6 +6486,10 @@ msgstr "Keeps the main database synced to another place. Search indexes that can
 #: src/components/models/ClassifierPanel.tsx
 msgid "把握 {0}%"
 msgstr "Confidence {0}%"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "把握高时自动归类"
+msgstr "Group automatically when confident"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "把改动放回 {theirs}？"
@@ -6878,6 +6951,10 @@ msgstr "Undo the last change"
 #: src/components/topics/useRegroup.ts
 msgid "撤回了，和原来一样"
 msgstr "Undone, back as it was"
+
+#: src/components/topics/TopicAdvice.tsx
+msgid "撤回自动归类"
+msgstr "Undo automatic grouping"
 
 #: src/pages/ConnectorCard.tsx
 msgid "撤权并清除知识"
@@ -8430,6 +8507,10 @@ msgstr "Checking…"
 msgid "正在核对设备目录…"
 msgstr "Checking the device’s directories…"
 
+#: src/components/models/ClassifierPanel.tsx
+msgid "正在用模拟对话测试话题归类"
+msgstr "Testing topic grouping on sample conversations"
+
 #: src/components/Meet.tsx
 msgid "正在看"
 msgstr "reading"
@@ -9794,6 +9875,14 @@ msgstr "Version {0}"
 msgid "第 {0} 版 · {1} · {2}"
 msgstr "Version {0} · {1} · {2}"
 
+#: src/components/home/SaidRow.tsx
+msgid "第一件"
+msgstr "First task"
+
+#: src/components/home/SaidRow.tsx
+msgid "第二件"
+msgstr "Second task"
+
 #: src/pages/ProfilesPage.tsx
 msgid "等主机器人连上"
 msgstr "Waiting for the main bot"
@@ -10724,6 +10813,10 @@ msgstr "Trial run hook"
 #: src/components/home/HomeNotices.tsx
 msgid "话照样可以写。现在发的先留在这一页，有设备连上就交给它。"
 msgstr "You can write as usual. What you send now stays on this page and goes to a device as soon as one connects."
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "话题还没试过，只给建议"
+msgstr "Topics haven't been tested. Suggestions only"
 
 #: src/lib/permission.ts
 msgid "询问"
