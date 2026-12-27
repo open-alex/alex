@@ -76,7 +76,9 @@ export function useHubEvents(): void {
     let hiddenAt = 0;
     let missed = false;
     const refreshes = new Map<string, number>();
-    let threads = { busy: false, again: false, at: 0 }; // 正在读，读的时候又变了，上次读完的时候
+    const reading = new Map<string, boolean>(); // 在读的任务数据，值表示期间是否又收到变化
+    let threadsAt = 0;
+    let disposed = false;
 
     // 第一次还没读完的，invalidateQueries 不会重来，只等那一次；它带回来的可能还是变化之前的样子，读完再读一次。
     const readAgain = async (queryKey?: string[]) => {
@@ -85,25 +87,34 @@ export function useHubEvents(): void {
       for (const q of early) void qc.invalidateQueries({ queryKey: q.queryKey, exact: true }, { cancelRefetch: false });
     };
 
-    // 正在读的那次不打断，网慢的时候老是打断就一直读不完。它带回来的可能是变化之前的样子，所以完了还要再读一次。
-    const readThreads = async () => {
-      // 没有人在看就先记着，页面回到前台时 react-query 自己会读记着的这些。
-      if (document.visibilityState === "hidden") return qc.invalidateQueries({ queryKey: ["threads"], refetchType: "none" });
-      threads.busy = true;
-      await readAgain(["threads"]);
-      const { again } = threads;
-      threads = { busy: false, again: false, at: Date.now() };
-      if (again) scheduleKey("threads");
+    // 多件事会一起发状态。慢连接上重复取消同一个请求会使对话一直停在旧状态。
+    // 每一类读完再补一次，读取期间发生的所有变化都包含在补读里。
+    const readTask = async (key: string) => {
+      if (key === "threads" && document.visibilityState === "hidden") {
+        return qc.invalidateQueries({ queryKey: [key], refetchType: "none" });
+      }
+      reading.set(key, false);
+      try {
+        await readAgain([key]);
+      } finally {
+        if (key === "threads") threadsAt = Date.now();
+        const again = reading.get(key);
+        reading.delete(key);
+        if (again && !disposed) scheduleKey(key);
+      }
     };
 
     const scheduleKey = (key: string) => {
       if (refreshes.has(key)) return;
-      const heavy = key === "threads";
-      if (heavy && threads.busy) return void (threads.again = true);
+      if (reading.has(key)) {
+        reading.set(key, true);
+        return;
+      }
       const tid = window.setTimeout(() => {
         refreshes.delete(key);
-        void (heavy ? readThreads() : readAgain([key]));
-      }, Math.max(INVALIDATE_DEBOUNCE_MS, heavy ? threads.at + THREADS_EVERY_MS - Date.now() : 0));
+        if (key === "thread" || key === "threads" || key === "timeline" || key === "progress") void readTask(key);
+        else void readAgain([key]);
+      }, Math.max(INVALIDATE_DEBOUNCE_MS, key === "threads" ? threadsAt + THREADS_EVERY_MS - Date.now() : 0));
       refreshes.set(key, tid);
     };
 
@@ -187,6 +198,7 @@ export function useHubEvents(): void {
     reconnectIfCut = () => { if (es?.readyState !== EventSource.OPEN) reconnect(); };
     const forget = onLoggedIn(reconnect);
     return () => {
+      disposed = true;
       forget();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", reconnect);
