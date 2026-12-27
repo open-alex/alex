@@ -515,6 +515,7 @@ examples = {
     "components/home/reading.css": {"reading"},
     "lib/skin.ts": {"skin"},
     "pages/TelemetryPage.tsx": {"usage-work"},
+    "api/useEvents.ts": {"task-sync", "feishu-access"},
 }
 errors = []
 for path, required in examples.items():

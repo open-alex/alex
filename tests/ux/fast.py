@@ -17,6 +17,7 @@ CI = {"owner-https", "task-sync", "task-pane", "queue-status", "mission-review",
 AREAS = {
     r"mission|reached|queue.status|ownerlist|task-?pane|taskoutcome": {"mission-review", "task-pane", "queue-status"},
     r"chat|timeline|useevents|thread|followup": {"task-sync", "chat-smooth"},
+    r"useevents|/groups\.tsx|group_owner|group_run|feishu_access": {"feishu-access"},
     r"clipboard|markdown|table": {"table-reader", "markdown"},
     # Images that cannot be rendered use the same file control as Markdown links.
     r"devicefile|file-reference|filetypeicon|markdownmessage": {"pictures", "executors", "markdown"},

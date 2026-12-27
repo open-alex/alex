@@ -113,7 +113,7 @@ export function useHubEvents(): void {
       }
       const tid = window.setTimeout(() => {
         refreshes.delete(key);
-        if (key === "thread" || key === "threads" || key === "timeline" || key === "progress") void readTask(key);
+        if (key === "thread" || key === "threads" || key === "timeline" || key === "progress" || key === "groups") void readTask(key);
         else void readAgain([key]);
       }, Math.max(INVALIDATE_DEBOUNCE_MS, key === "threads" ? threadsAt + THREADS_EVERY_MS - Date.now() : 0));
       refreshes.set(key, tid);
@@ -133,7 +133,9 @@ export function useHubEvents(): void {
           const lists = qc.getQueriesData<InfiniteData<ThreadPage>>({ queryKey: ["threads", "pages"], type: "active" });
           // 左栏最多有两百条。订阅和首次查询之间没变化，就不重读整份清单。
           const current = revision !== undefined && lists.length > 0 && lists.every(([, q]) => q?.pages[0]?.revision === revision);
-          for (const key of ["progress", ...EVENT_QUERY_KEYS["session.completed"]!]) {
+          // 群列表首读会在后台补齐群名，更新可能早于订阅。沿用同一次补读，
+          // 无人查看群列表时不发请求。
+          for (const key of ["progress", "groups", ...EVENT_QUERY_KEYS["session.completed"]!]) {
             if (key !== "threads" || !current) scheduleKey(key);
           }
         }

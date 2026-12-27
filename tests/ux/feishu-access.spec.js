@@ -11,15 +11,30 @@ for (const width of [390, 1440]) {
     const g = await group(request, { open: ["oc_kept"], judged: false });
     const config = async () => (await request.get(feishu + "config")).json();
     const heard = (words) => g.said.filter((raw) => raw.includes(words)).length;
+    const subscribe = Promise.withResolvers();
     try {
       // 没有本机分类器，回答就没法检查，哪个群都不回答，页面写明。
       await g.asks("发布到哪一步了", "oc_kept");
       await g.asks("帮我把发布分支推一下");
       await page.setViewportSize({ width, height: 900 });
+      // The first list starts a background lookup. Let the name arrive
+      // before the page has subscribed, so it cannot receive that update.
+      if (width === 1440) await page.route("**/api/v1/events", async route => {
+        await subscribe.promise;
+        await route.continue();
+      }, { times: 1 });
       await page.goto("/channels");
       const section = page.getByRole("region", { name: "在哪些群里回答" });
       await expect(section.getByRole("alert")).toContainText("本机的分类器没有开");
       const ops = section.locator("[data-group=oc_ops]"), kept = section.locator("[data-group=oc_kept]");
+      if (width === 1440) {
+        await expect(ops).toContainText("没取到群名");
+        await expect.poll(async () => {
+          const list = await (await request.get("/api/v1/groups")).json();
+          return list.groups.find(group => group.chat_id === "oc_ops")?.name;
+        }).toBe("发布值班");
+        subscribe.resolve();
+      }
       await expect(ops).toContainText("发布值班");
       await expect(ops).toContainText("关着");
       await expect(kept).toContainText("开着");
@@ -62,6 +77,7 @@ for (const width of [390, 1440]) {
       expect(heard("还在吗") + heard("还在不在")).toBe(0);
       expect((await config()).allowed_chat_ids ?? []).toHaveLength(0);
     } finally {
+      subscribe.resolve();
       g.close();
     }
   });
