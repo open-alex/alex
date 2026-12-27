@@ -415,7 +415,7 @@ for (const width of [1440, 390])
   test.describe("域名入口 " + width, () => {
     test.use({ entry: "domain", viewport: { width, height: 844 } });
 
-    test(width + "px 命令没显示全就写还有几行，看全之前不能批准，可以拒绝，对话页也一样", async ({ page, request }) => {
+    test(width + "px 命令没显示全就写还有几行，想看就展开，折着也能直接批准，对话页也一样", async ({ page, request }) => {
       const thread = await send(request, "清理磁盘 [FAKE:APPROVAL]");
       await long(page);
       for (const [path, card] of [["/", "[data-approval-row]"], ["/progress", "[data-approval-row]"], ["/c/" + thread, "[data-approval-card]"]]) {
@@ -426,8 +426,7 @@ for (const width of [1440, 390])
         const height = await row.locator("[data-approval-content] pre").evaluate((pre) => pre.clientHeight);
         expect(hidden, "一共 25 行，每行 18 像素，上边空 4").toBe(25 - Math.round((height - 4) / 18));
         await expect(button(row, "拒绝")).toBeEnabled();
-        await expect(button(row, "批准")).toBeDisabled();
-        await button(row, "批准").click({ force: true });
+        await expect(button(row, "批准")).toBeEnabled();
         await capture(page, "folded" + path.replace(/\W+/g, "-").slice(0, 6));
         await button(row, "展开").click();
         await expect(row.getByText("rm -rf /data/releases")).toBeVisible();
@@ -435,7 +434,13 @@ for (const width of [1440, 390])
         await expect(button(row, "批准")).toBeEnabled();
       }
       await capture(page, "open");
-      await button(page.locator("[data-approval-card]"), "批准").click();
+      // 折着，一下就批准。
+      await visit(page, "/");
+      const row = page.locator("[data-approval-row]");
+      await expect(row).toContainText(/还有 \d+ 行没显示/);
+      await button(row, "批准").click();
+      await expect.poll(() => waiting(request)).toBe("");
+      await page.goto("/c/" + thread);
       await expect(page.getByText(/ack: 清理磁盘/)).toBeVisible();
     });
 

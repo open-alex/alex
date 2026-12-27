@@ -11,15 +11,6 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 )
 
-// says checks that a conversation tells once, and last, what a turn has for itself.
-func (w *tierDesk) says(id domain.ThreadID, turn, has domain.PermissionMode) {
-	w.Helper()
-	line := fmt.Sprintf("system: 这一轮按「%s」执行，这条对话仍是「%s」。", tierName(turn), tierName(has))
-	if said := openThread(w.T, w.h, id).said(); strings.Count(said, line) != 1 {
-		w.Errorf("want once %q:\n%s", line, said)
-	}
-}
-
 // takenOver has the program of a turn reach its limit. Another one goes on in the same tier.
 func (w *tierDesk) takenOver(cmd protocol.DispatchCommandParams) {
 	w.Helper()
@@ -31,37 +22,40 @@ func (w *tierDesk) takenOver(cmd protocol.DispatchCommandParams) {
 	w.mac.done(took)
 }
 
-// Full access for the sentence that begins a conversation is for that sentence.
-// The conversation goes on with what the settings have. Ask is remembered.
-func TestFullAccessForANewConversationIsForOneSentence(t *testing.T) {
+// The owner makes a choice for this conversation only, including on its first turn.
+func TestAConversationKeepsWhatItBeginsWith(t *testing.T) {
 	const first, second = "把旧的都删了", "再加一节交接"
 	begins := func(w *tierDesk, tier domain.PermissionMode) protocol.DispatchCommandParams {
+		before := w.h.defaultTier(w.Context())
 		w.d.says(decide.New, "", 0.95)
 		w.home(first, tier)
+		if got := w.h.defaultTier(w.Context()); got != before {
+			w.Fatalf("selecting a conversation changed the default: %s", got)
+		}
 		cmd := w.begun()
 		wantTurn(w.T, cmd, first, tier)
 		return cmd
 	}
-	for name, run := range map[string]func(w *tierDesk, settings domain.PermissionMode){
-		"then it is over": func(w *tierDesk, settings domain.PermissionMode) {
+	for name, run := range map[string]func(w *tierDesk){
+		"then it is over": func(w *tierDesk) {
 			cmd := begins(w, domain.PermBypass)
 			w.mac.done(cmd)
 			tell(w.T, w.h, cmd.ThreadID, second, nil)
-			wantTurn(w.T, w.next(), second, settings)
-			w.says(cmd.ThreadID, domain.PermBypass, settings)
+			wantTurn(w.T, w.next(), second, domain.PermBypass)
+			wantTier(w.T, w.h, cmd.ThreadID, "bypass")
 		},
-		"more is said while it runs": func(w *tierDesk, settings domain.PermissionMode) {
+		"more is said while it runs": func(w *tierDesk) {
 			cmd := begins(w, domain.PermBypass)
-			wantTier(w.T, w.h, cmd.ThreadID, string(settings)) // so the next one has less, and that is no reason to stop it
+			wantTier(w.T, w.h, cmd.ThreadID, "bypass")
 			tell(w.T, w.h, cmd.ThreadID, second, nil)
 			w.quiet()
 			if n := w.mac.count(protocol.MethodInterruptTurn); n != 0 {
 				w.Fatal("the turn in full access was stopped")
 			}
 			w.mac.done(cmd)
-			wantTurn(w.T, w.next(), second, settings)
+			wantTurn(w.T, w.next(), second, domain.PermBypass)
 		},
-		"he takes it back while it runs": func(w *tierDesk, _ domain.PermissionMode) {
+		"he takes it back while it runs": func(w *tierDesk) {
 			cmd := begins(w, domain.PermBypass)
 			tell(w.T, w.h, cmd.ThreadID, second, picks(domain.PermDefault))
 			w.mac.stopped(1)
@@ -69,17 +63,17 @@ func TestFullAccessForANewConversationIsForOneSentence(t *testing.T) {
 			wantTurn(w.T, w.next(), second, domain.PermDefault)
 			wantTier(w.T, w.h, cmd.ThreadID, "default")
 		},
-		"the device was too busy at first": func(w *tierDesk, settings domain.PermissionMode) {
+		"the device was too busy at first": func(w *tierDesk) {
 			w.d.says(decide.New, "", 0.95)
 			w.home(first, domain.PermBypass)
 			w.busy(w.next())
 			cmd := w.next()
 			wantTurn(w.T, cmd, first, domain.PermBypass)
-			w.says(cmd.ThreadID, domain.PermBypass, settings)
+			wantTier(w.T, w.h, cmd.ThreadID, "bypass")
 			w.mac.done(cmd)
-			wantTurn(w.T, w.runs(cmd.ThreadID), "先核对名单", settings)
+			wantTurn(w.T, w.runs(cmd.ThreadID), "先核对名单", domain.PermBypass)
 		},
-		"it is sent again under its number": func(w *tierDesk, settings domain.PermissionMode) {
+		"it is sent again under its number": func(w *tierDesk) {
 			number := map[string]string{"harness": "", "tier": "workhorse", "permission_mode": "bypass", "external_msg_id": "web_first"}
 			id := chat(w.T, w.h, first, number).ThreadID
 			cmd := w.begun()
@@ -88,9 +82,9 @@ func TestFullAccessForANewConversationIsForOneSentence(t *testing.T) {
 			}
 			w.quiet()
 			w.mac.done(cmd)
-			wantTurn(w.T, w.runs(id), "先核对名单", settings)
+			wantTurn(w.T, w.runs(id), "先核对名单", domain.PermBypass)
 		},
-		"it never went out, and is sent again under its number": func(w *tierDesk, settings domain.PermissionMode) {
+		"it never went out, and is sent again under its number": func(w *tierDesk) {
 			number := map[string]any{"prompt": first, "tier": "workhorse", "permission_mode": "bypass", "external_msg_id": "web_first"}
 			breakSessions(w.T, w.h, true)
 			if got := webCall(w.T, w.h, "POST", "/api/v1/chat/send", number, nil); got.Code < 400 {
@@ -102,24 +96,24 @@ func TestFullAccessForANewConversationIsForOneSentence(t *testing.T) {
 			}
 			cmd := w.next()
 			wantTurn(w.T, cmd, first, domain.PermBypass)
-			wantTier(w.T, w.h, cmd.ThreadID, string(settings))
+			wantTier(w.T, w.h, cmd.ThreadID, "bypass")
 			w.mac.done(cmd)
-			wantTurn(w.T, w.runs(cmd.ThreadID), "先核对名单", settings)
+			wantTurn(w.T, w.runs(cmd.ThreadID), "先核对名单", domain.PermBypass)
 		},
 		// The sentence is the same, so whoever takes it over may do as much.
-		"somebody takes over": func(w *tierDesk, settings domain.PermissionMode) {
+		"somebody takes over": func(w *tierDesk) {
 			cmd := begins(w, domain.PermBypass)
 			w.takenOver(cmd)
-			wantTier(w.T, w.h, cmd.ThreadID, string(settings))
-			wantTurn(w.T, w.runs(cmd.ThreadID), "先核对名单", settings)
+			wantTier(w.T, w.h, cmd.ThreadID, "bypass")
+			wantTurn(w.T, w.runs(cmd.ThreadID), "先核对名单", domain.PermBypass)
 		},
 		// It goes on in a new session then, but with the same people.
-		"somebody takes over the next one": func(w *tierDesk, settings domain.PermissionMode) {
+		"somebody takes over the next one": func(w *tierDesk) {
 			cmd := begins(w, domain.PermBypass)
 			w.mac.done(cmd)
 			w.takenOver(w.runs(cmd.ThreadID))
 		},
-		"he picks it there as well": func(w *tierDesk, _ domain.PermissionMode) {
+		"he picks it there as well": func(w *tierDesk) {
 			cmd := begins(w, domain.PermBypass)
 			w.mac.done(cmd)
 			tell(w.T, w.h, cmd.ThreadID, second, picks(domain.PermBypass))
@@ -127,7 +121,7 @@ func TestFullAccessForANewConversationIsForOneSentence(t *testing.T) {
 			wantTurn(w.T, w.runs(cmd.ThreadID), "先核对名单", domain.PermBypass)
 			wantTier(w.T, w.h, cmd.ThreadID, "bypass")
 		},
-		"a conversation that begins with ask": func(w *tierDesk, _ domain.PermissionMode) {
+		"a conversation that begins with ask": func(w *tierDesk) {
 			cmd := begins(w, domain.PermDefault)
 			w.mac.done(cmd)
 			inSettings(w.T, w.h, "auto")
@@ -140,12 +134,49 @@ func TestFullAccessForANewConversationIsForOneSentence(t *testing.T) {
 				w := newTierDesk(t)
 				w.mac.can(domain.HarnessFake, "asks", true)
 				inSettings(t, w.h, string(settings))
-				run(w, settings)
+				run(w)
 				if n := threadCount(t, w.h); n != 1 {
 					t.Errorf("%d conversations", n)
 				}
 			})
 		}
+	}
+}
+
+// A selection on the web is local to one conversation, even before a second turn there.
+// A new private chat and an independent schedule still go by the settings.
+func TestFullAccessDoesNotChangeOtherEntrances(t *testing.T) {
+	for _, entry := range []string{"web", "schedule", "feishu"} {
+		t.Run(entry, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			inSettings(t, h, "default")
+			id := chat(t, h, "核对清单", map[string]string{"permission_mode": "bypass", "harness": "cc"}).ThreadID
+			first := mac.dispatched(1)
+			wantTurn(t, first, "核对清单", domain.PermBypass)
+			mac.done(first)
+			settled(t, h, id)
+			wantTier(t, h, id, "bypass")
+			if h.defaultTier(t.Context()) != domain.PermDefault {
+				t.Fatal("the default changed")
+			}
+			switch entry {
+			case "web":
+				speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "起草文档"}, viaDomain)
+			case "schedule":
+				comesDue(t, h, newTask(t, h, nil))
+			case "feishu":
+				_, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_scope", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "起草文档", ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			next := mac.dispatched(2)
+			if next.PermissionMode != domain.PermDefault {
+				t.Fatalf("%s was given %s", entry, next.PermissionMode)
+			}
+			mac.done(next)
+			wantTier(t, h, id, "bypass")
+		})
 	}
 }
 
@@ -172,8 +203,9 @@ func (d *stopDevice) can(kind domain.HarnessKind, what string, value any) {
 	}
 }
 
-// A device that is limited to certain directories turns full access down. So it
-// goes to another one that can do it, and with none it says so before it begins.
+// A device that is limited to certain directories turns full access down, unless the
+// owner has said there that it may. So it goes to another one that can do it, and with
+// none it says so before it begins.
 func TestFullAccessPassesOverALimitedDevice(t *testing.T) {
 	const words, refused = "整理值班手册", "限定的 限定了目录，不能用「完全放开」。换一台设备，或者改用「询问」或「自动」"
 	sends := map[string]func(t *testing.T, h *Hub, tier string) (int, string){
@@ -226,6 +258,15 @@ func TestFullAccessPassesOverALimitedDevice(t *testing.T) {
 				}
 			}
 			kept.noMore(1)
+			// The owner has said on that device that it may.
+			free.away()
+			kept.can(domain.HarnessCC, "full_access", true)
+			if code, body := send(t, h, "bypass"); code != 200 {
+				t.Fatalf("%d %s", code, body)
+			}
+			if cmd := kept.dispatched(2); cmd.PermissionMode != domain.PermBypass || cmd.SkillDigest != "" {
+				t.Fatalf("in %s, in a home of its own: %q", cmd.PermissionMode, cmd.SkillDigest)
+			}
 		})
 	}
 }
@@ -254,10 +295,14 @@ func TestANamedExecutorGoesWhereItAsks(t *testing.T) {
 	}
 }
 
-// Nor does somebody on such a device take over a turn in full access.
+// A limited device can take over a full-access turn only when it explicitly opts in.
 func TestALimitedDeviceDoesNotTakeOverInFullAccess(t *testing.T) {
-	for _, tier := range []domain.PermissionMode{domain.PermBypass, domain.PermAuto} {
-		t.Run(string(tier), func(t *testing.T) {
+	for _, c := range []struct {
+		tier domain.PermissionMode
+		may  bool
+	}{{domain.PermBypass, false}, {domain.PermBypass, true}, {domain.PermAuto, false}} {
+		tier := c.tier
+		t.Run(fmt.Sprintf("%s, may %t", tier, c.may), func(t *testing.T) {
 			h := newTestHub(t)
 			h.nodes.DisconnectNode("nod_test")
 			onlyThese(t, h, domain.HarnessCodex, domain.HarnessCC)
@@ -265,10 +310,11 @@ func TestALimitedDeviceDoesNotTakeOverInFullAccess(t *testing.T) {
 			kept := newStopDevice(t, h, "kept", runs(domain.HarnessCC))
 			kept.can(domain.HarnessCC, "edits", "/work")
 			kept.can(domain.HarnessCC, "asks", true)
+			kept.can(domain.HarnessCC, "full_access", c.may)
 			res := chat(t, h, lostWords, map[string]string{"harness": "", "tier": "workhorse", "permission_mode": string(tier)})
 			first := mac.dispatched(1)
 			mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
-			if tier != domain.PermBypass {
+			if tier != domain.PermBypass || c.may {
 				if took := kept.dispatched(1); took.PermissionMode != tier {
 					t.Fatalf("in %s", took.PermissionMode)
 				}
@@ -356,4 +402,73 @@ func (w *tierDesk) reminded(id domain.ThreadID, before func()) {
 	if last, err := w.h.store.GetLatestSessionByThread(w.Context(), id); err != nil || last.PermissionMode != domain.PermPlan {
 		w.Fatalf("wrong fixture: %s %v", last.PermissionMode, err)
 	}
+}
+
+func TestOldManagedNodeAndPerExecutorFullAccess(t *testing.T) {
+	h := newTestHub(t)
+	h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+	h.nodes.DisconnectNode("nod_test")
+	d := newStopDevice(t, h, "limited", runs(domain.HarnessCC, domain.HarnessCodex, domain.HarnessAgy), func(d *stopDevice, _ *domain.Node) { d.grant = true })
+	send := func(kind, mode, refusal string) {
+		t.Helper()
+		r := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"node": "limited", "harness": kind, "permission_mode": mode, "prompt": "检查清单"}, viaDomain)
+		if (r.Code == 200) != (refusal == "") || !strings.Contains(r.Body.String(), refusal) {
+			t.Fatalf("%s %s: %d %s", kind, mode, r.Code, r.Body)
+		}
+	}
+	send("cc", "bypass", "限定了目录")
+	d.can(domain.HarnessAgy, "full_access", true)
+	send("codex", "bypass", "限定了目录")
+	send("agy", "auto", "不支持设备要求的目录隔离")
+	d.noMore(0)
+	send("agy", "bypass", "")
+	cmd := d.dispatched(1)
+	if cmd.By != protocol.ByOwner || cmd.PermissionMode != domain.PermBypass || cmd.Harness != domain.HarnessAgy {
+		t.Fatalf("wrong turn: %+v", cmd)
+	}
+	d.done(cmd)
+	settled(t, h, cmd.ThreadID)
+	onlyThese(t, h, domain.HarnessAgy, domain.HarnessCC)
+	r := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": cmd.ThreadID, "node_name": "limited", "harness": "agy", "permission_mode": "auto", "prompt": "接下来按目录限制来检查"}, viaDomain)
+	if r.Code != 200 {
+		t.Fatalf("back to auto: %d %s", r.Code, r.Body)
+	}
+	next := d.dispatched(2)
+	if next.ThreadID != cmd.ThreadID || next.Harness != domain.HarnessCC || next.PermissionMode != domain.PermAuto || next.SkillDigest == "" {
+		t.Fatalf("back to auto with %s in %s, managed: %t", next.Harness, next.PermissionMode, next.SkillDigest != "")
+	}
+	d.done(next)
+}
+
+// A queued turn still needs the device's permission when its slot opens.
+// Withdrawing it leaves the following, restricted turn free to run.
+func TestQueuedFullAccessRechecksTheGrant(t *testing.T) {
+	h := newTestHub(t)
+	h.nodes.DisconnectNode("nod_test")
+	oneAtATime(t, h)
+	d := newStopDevice(t, h, "limited", runs(domain.HarnessCC), func(d *stopDevice, _ *domain.Node) { d.grant = true })
+	d.can(domain.HarnessCC, "full_access", true)
+	send := func(words, mode string) SendResult {
+		t.Helper()
+		return chat(t, h, words, map[string]string{"harness": "cc", "permission_mode": mode})
+	}
+	send("先看一遍", "auto")
+	busy := d.dispatched(1)
+	waiting := send("核对其它目录的清单", "bypass")
+	later := send("再看这个目录", "auto")
+	if !waiting.Queued || !later.Queued {
+		t.Fatal("both requests should wait for the device")
+	}
+	d.can(domain.HarnessCC, "full_access", false)
+	d.done(busy)
+	next := d.dispatched(2)
+	if next.ThreadID != later.ThreadID || next.PermissionMode != domain.PermAuto || next.SkillDigest == "" {
+		t.Fatalf("after revocation: %s in %s", next.UserPrompt, next.PermissionMode)
+	}
+	d.done(next)
+	settled(t, h, waiting.ThreadID)
+	if got := openThread(t, h, waiting.ThreadID); got.Session.Status != domain.SessionFailed || !strings.Contains(got.said(), "限定了目录") {
+		t.Fatalf("withdrawn turn: %s %s", got.Session.Status, got.said())
+	}
+	d.noMore(2)
 }

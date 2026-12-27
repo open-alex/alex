@@ -94,8 +94,8 @@ func fromOutside(ctx context.Context, h *Hub, req *SendRequest) {
 // from the moment he says it: a sentence that waited has done so already. picked
 // is what the sentence brought, and req has what it gets.
 //
-// Full access for the sentence that a conversation begins with is for that one
-// alone. What comes after it goes by the settings.
+// An explicit pick on the owner's page also holds for a new conversation.
+// Words placed in an existing conversation by Alex keep their one-turn scope.
 func keepTier(ctx context.Context, h *Hub, req SendRequest, picked domain.PermissionMode, id domain.ThreadID) error {
 	if req.switchedFrom != "" { // that turn goes on in the tier it began with
 		return nil
@@ -104,7 +104,7 @@ func keepTier(ctx context.Context, h *Hub, req SendRequest, picked domain.Permis
 		return h.store.SetSystemState(ctx, tierKey(id), string(domain.PermPlan))
 	}
 	tier := domain.NormalizePermissionMode(req.PermissionMode)
-	once := tier == domain.PermBypass && (req.ThreadID == "" || beganWith(ctx, h, id, req.message))
+	once := tier == domain.PermBypass && req.ownerBinding != webOwner && (req.ThreadID == "" || beganWith(ctx, h, id, req.message))
 	mine := picked != "" && req.ownerBinding == webOwner && !req.placed && req.followup == "" && req.missionItemID == "" && !once
 	if kept, err := keptTier(ctx, h, id); !mine && (err != nil || kept != "") {
 		return nil

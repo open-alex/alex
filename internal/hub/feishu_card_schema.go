@@ -798,23 +798,23 @@ func BuildFeishuApprovalCard(in FeishuApprovalCardInput, linkOpts FeishuCardLink
 	return card
 }
 
-// buildFeishuApprovalCard also tells whether the card shows all that is asked
-// for. Without that it cannot be approved there.
-func buildFeishuApprovalCard(in FeishuApprovalCardInput, linkOpts FeishuCardLinkOptions) (card map[string]any, whole bool) {
+// A private preview may be approved when the full request is available on
+// the linked page. The callback checks the same rule, including for old cards.
+func buildFeishuApprovalCard(in FeishuApprovalCardInput, linkOpts FeishuCardLinkOptions) (card map[string]any, canApprove bool) {
 	presented := presentApproval(in.Approval, in.NodeName, in.ThreadTitle)
 	summaryLimit := feishuMaxApprovalSummaryRune
-	card, whole = assembleFeishuApprovalCard(in, presented, linkOpts, summaryLimit)
+	card, canApprove = assembleFeishuApprovalCard(in, presented, linkOpts, summaryLimit)
 	for !withinFeishuSafeCardLimits(card) && summaryLimit > feishuMinApprovalSummaryRune {
 		summaryLimit = max(feishuMinApprovalSummaryRune, summaryLimit*2/3)
-		card, whole = assembleFeishuApprovalCard(in, presented, linkOpts, summaryLimit)
+		card, canApprove = assembleFeishuApprovalCard(in, presented, linkOpts, summaryLimit)
 	}
 	if !withinFeishuSafeCardLimits(card) {
-		card, whole = assembleFeishuApprovalCard(in, presented, linkOpts, feishuFallbackSummaryRune)
+		card, canApprove = assembleFeishuApprovalCard(in, presented, linkOpts, feishuFallbackSummaryRune)
 	}
-	return card, whole
+	return card, canApprove
 }
 
-func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval, linkOpts FeishuCardLinkOptions, detailLimit int) (card map[string]any, whole bool) {
+func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval, linkOpts FeishuCardLinkOptions, detailLimit int) (card map[string]any, canApprove bool) {
 	title := feishuTruncatePlain(approvalHeadline(p), 110)
 	headerLine := fmt.Sprintf("**%s**", feishuEscapeInlineMD(title)) + feishuApprovalTags(p)
 
@@ -841,6 +841,7 @@ func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval,
 		wrappedURL = wrapFeishuAppLink(in.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
 	}
 	preview, whole := buildFeishuApprovalPreview(p, detailLimit, in.Restricted, linkOpts)
+	canApprove = !p.truncated() && (whole || !in.Restricted && wrappedURL != "")
 	elements = append(elements, preview...)
 	if !whole {
 		elements = append(elements, map[string]any{"tag": "markdown", "element_id": "approval_unseen", "content": readElsewhere(p, wrappedURL), "text_size": "notation", "margin": "6px 0px 0px 0px"})
@@ -883,7 +884,7 @@ func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval,
 		return map[string]any{"tag": "column", "width": "auto", "vertical_align": "center", "elements": []map[string]any{button}}
 	}
 	buttons := []map[string]any{column(approveBtn), column(denyBtn)}
-	if !whole {
+	if !canApprove {
 		buttons = buttons[1:]
 	}
 	elements = append(elements, map[string]any{
@@ -911,13 +912,16 @@ func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval,
 			"padding":          feishuTraceBodyPadding,
 			"elements":         elements,
 		},
-	}, whole
+	}, canApprove
 }
 
-// readElsewhere says why a request cannot be approved on its card, and where it
-// can be read. Of what Alex did not keep the page has not all either.
+func (p presentedApproval) truncated() bool {
+	return slices.ContainsFunc(p.Parts, func(part approvalPart) bool { return part.Hidden > 0 })
+}
+
+// A card preview has a link to read the rest; a discarded part is lost everywhere.
 func readElsewhere(p presentedApproval, link string) string {
-	if slices.ContainsFunc(p.Parts, func(part approvalPart) bool { return part.Hidden > 0 }) {
+	if p.truncated() {
 		text := say.T("内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。")
 		if link != "" {
 			text += say.T("[去网页看更多](%s)", link)
@@ -927,7 +931,7 @@ func readElsewhere(p presentedApproval, link string) string {
 	if link == "" {
 		return say.T("没看全的不能在这里批准。请在网页上看全文，或者直接拒绝。")
 	}
-	return say.T("没看全的不能在这里批准。[去网页看全文](%s)，或者直接拒绝。", link)
+	return say.T("这里没显示全。[去网页看全文](%s)", link)
 }
 
 // BuildFeishuResolvedApprovalCard locks an approval card after resolution by keeping the title

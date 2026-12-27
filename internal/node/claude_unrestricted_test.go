@@ -80,7 +80,7 @@ func TestClaudeWhereTheOwnerDoesNotRestrictIt(t *testing.T) {
 	g := testGrants(t)["hosted"]
 	sh(t, g.Work, "git init -q; git init -q app")
 	loose := *g
-	loose.ClaudeUnrestricted = true
+	loose.ClaudeUnrestricted, loose.FullAccess = true, true
 	const (
 		begins = "-p --output-format=stream-json --verbose --include-partial-messages "
 		held   = begins + "--strict-mcp-config --system-prompt-snapshot=off "
@@ -110,6 +110,7 @@ func TestClaudeWhereTheOwnerDoesNotRestrictIt(t *testing.T) {
 		{"his, only looks", domain.PermPlan, "owner", g.Checkout, "", "", free + "plan --strict-mcp-config" + alex},
 		{"his, elsewhere", domain.PermAuto, "owner", g.Work, "", "", free + "auto" + seen + " --strict-mcp-config" + asks},
 		{"for a task of his", domain.PermAuto, "task", g.Checkout, "", "", free + "auto" + seen + " --strict-mcp-config" + asks},
+		{"his, in full access", domain.PermBypass, "owner", g.Checkout, "", "", free + "bypassPermissions" + seen + " --strict-mcp-config" + alex + " --settings FILE"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p := protocol.DispatchCommandParams{By: c.by, PermissionMode: c.mode, CWD: c.cwd, ScopeRoots: []string{c.cwd}, SkillDigest: c.hub}
@@ -141,17 +142,26 @@ func TestClaudeWhereTheOwnerDoesNotRestrictIt(t *testing.T) {
 	if got := startsClaude(t, &loose, protocol.DispatchCommandParams{PermissionMode: domain.PermAuto, CWD: g.Checkout, ScopeRoots: []string{g.Checkout}}); !strings.Contains(got.args, "--restricted --tools Read,Glob,Grep,Edit,Write") {
 		t.Errorf("for nobody known it starts with %s", got.args)
 	}
+	onlyClaude, onlyFull := *g, *g
+	onlyClaude.ClaudeUnrestricted, onlyFull.FullAccess = true, true
+	const noFull = "这台设备限定了目录，不能用「完全放开」"
 	for name, c := range map[string]struct {
-		mode domain.PermissionMode
-		cwd  string
-		want string
+		grant *protocol.WorkspaceGrant
+		by    string
+		mode  domain.PermissionMode
+		cwd   string
+		want  string
 	}{
-		"full access":             {domain.PermBypass, g.Checkout, "这台设备限定了目录，不能用「完全放开」"},
-		"a directory out of them": {domain.PermAuto, own, "这个目录不在这台设备限定的范围里"},
+		"full access, which takes a word of its own": {&onlyClaude, "owner", domain.PermBypass, g.Checkout, noFull},
+		"full access for nobody known":               {&loose, "", domain.PermBypass, g.Checkout, noFull},
+		"a directory out of them":                    {&loose, "owner", domain.PermAuto, own, "这个目录不在这台设备限定的范围里"},
 	} {
-		if got := startsClaude(t, &loose, protocol.DispatchCommandParams{By: "owner", PermissionMode: c.mode, CWD: c.cwd, ScopeRoots: []string{c.cwd}}); got.args != "" || !strings.Contains(got.told, c.want) {
+		if got := startsClaude(t, c.grant, protocol.DispatchCommandParams{By: c.by, PermissionMode: c.mode, CWD: c.cwd, ScopeRoots: []string{c.cwd}}); got.args != "" || !strings.Contains(got.told, c.want) {
 			t.Errorf("%s: started with %q, says %q", name, got.args, got.told)
 		}
+	}
+	if got := startsClaude(t, &onlyFull, protocol.DispatchCommandParams{By: "owner", PermissionMode: domain.PermAuto, CWD: g.Checkout, ScopeRoots: []string{g.Checkout}}); !strings.Contains(got.args, "--restricted") {
+		t.Errorf("full access says nothing of the other tiers, and by itself it starts with %s", got.args)
 	}
 }
 

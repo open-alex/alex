@@ -3,7 +3,7 @@ import { Trans } from "@lingui/react/macro";
 import { language } from "@/i18n";
 import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { Check, ChevronRight, MessagesSquare, MoveUpRight, Stamp, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type ApprovalInfo, type GroupAsk, type OwnerChoice, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
 import { CriteriaStatus } from "@/components/home/TaskPane";
@@ -11,7 +11,7 @@ import { agreesTo, looksFirst } from "@/components/chat/chatUtils";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
-import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
+import { ApprovalContent, ApprovalFlags, canApprove, approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { useNoNeed } from "@/components/home/NoNeed";
 import { Issue, small, useRefreshWork } from "@/components/MissionActions";
@@ -212,12 +212,12 @@ const buttons = (own: RowProps<ProgressItem>, acts: OwnerAct[]) => acts.map(({ l
   <Button key={label} {...act(own, said)} variant={primary ? "primary" : "secondary"} disabled={off} onClick={run}>{label}</Button>
 ));
 
-/** 批准和拒绝。没看全要批准什么，不让批准。 */
-export function approvalActs(item: ProgressItem, own: RowProps<ProgressItem>, info: ApprovalInfo | undefined, whole: boolean): OwnerAct[] {
+/** 批准和拒绝。 */
+export function approvalActs(item: ProgressItem, own: RowProps<ProgressItem>, info: ApprovalInfo | undefined): OwnerAct[] {
   const say = (approved: boolean, said: string, receipt: string) => () =>
     own.run(own.row, said, () => api.resolveApproval(item.approval_id!, approved).then(({ saved }) => saved || receipt));
   return [
-    { label: t`批准`, said: t`已批准`, primary: true, off: !info || !whole, run: say(true, t`已批准`, t`已批准「${item.title}」`) },
+    { label: t`批准`, said: t`已批准`, primary: true, off: !info || !canApprove(info.Shown), run: say(true, t`已批准`, t`已批准「${item.title}」`) },
     { label: t`拒绝`, said: t`已拒绝`, off: !info, run: say(false, t`已拒绝`, t`已拒绝「${item.title}」`) },
   ];
 }
@@ -237,7 +237,6 @@ function ApprovalRow({
   now: number;
   nodeName: (id: string) => string;
 }) {
-  const [whole, setWhole] = useState(false);
   const title = info?.Shown.title ?? item.detail;
   return (
     <article data-progress-card data-approval-row {...rowProps(own)} className={row}>
@@ -256,7 +255,7 @@ function ApprovalRow({
           )}
           {info?.NodeID && <Badge size="sm">{nodeName(info.NodeID)}</Badge>}
         </div>
-        {info ? <ApprovalContent shown={info.Shown} fold={76} onWhole={() => setWhole(true)} /> : unread}
+        {info ? <ApprovalContent shown={info.Shown} fold={76} /> : unread}
         <div className="flex flex-wrap gap-x-3 text-[11.5px] text-[var(--ink-3)]">
           <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span>
           {info && <span data-approval-deadline>{approvalDeadline(info)}</span>}
@@ -270,7 +269,7 @@ function ApprovalRow({
         )}
       </div>
       <Choices own={own}>
-        {buttons(own, approvalActs(item, own, info, whole))}
+        {buttons(own, approvalActs(item, own, info))}
       </Choices>
     </article>
   );

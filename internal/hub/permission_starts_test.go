@@ -60,7 +60,7 @@ func (w *tierDesk) conversation(tier domain.PermissionMode) (domain.ThreadID, st
 	title := fmt.Sprintf("整理第 %d 份值班手册", w.made)
 	id := chat(w.T, w.h, title, map[string]string{"harness": "", "tier": "workhorse", "permission_mode": string(lesser(tier, domain.PermAuto))}).ThreadID
 	w.mac.done(w.next())
-	if tier == domain.PermBypass { // which the first sentence of a conversation gets for itself only
+	if tier == domain.PermBypass { // choose this after it has joined the default hosted project
 		tell(w.T, w.h, id, "放开做", picks(tier))
 		w.mac.done(w.next())
 	}
@@ -807,12 +807,8 @@ func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {
 					} else {
 						wantTier(t, w.h, id, string(has))
 					}
-					if way.kind == anew || way.kind == toNew { // full access is for the first sentence only
-						kept := want
-						if kept == domain.PermBypass {
-							kept = settings
-						}
-						wantTier(t, w.h, cmd.ThreadID, string(kept))
+					if way.kind == anew || way.kind == toNew {
+						wantTier(t, w.h, cmd.ThreadID, string(want))
 					}
 					shown, _ := shownTier(t, w.h, cmd.ThreadID)
 					line := fmt.Sprintf("这一轮按「%s」执行，这条对话仍是「%s」。", tierName(cmd.PermissionMode), tierName(domain.PermissionMode(shown)))

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -22,11 +23,13 @@ func codexOnline(ctx context.Context, h *Hub, req SendRequest, th domain.Thread,
 
 // notThere tells why an executor is not the one for a turn in this tier. Where the
 // owner wants to be asked first, it would write and run commands without a word. And
-// a device that is limited to certain directories turns full access down.
+// a device that is limited to certain directories may turn full access down.
 func notThere(node domain.Node, harness domain.HarnessKind, mode domain.PermissionMode) error {
 	switch {
-	case mode == domain.PermBypass && limited(node):
-		return refusal(say.T("%s 限定了目录，不能用「完全放开」。换一台设备，或者改用「询问」或「自动」", node.Name))
+	case mode == domain.PermBypass && !takesFull(node, harness):
+		return fullAccessRefusal(node)
+	case harness == domain.HarnessAgy && mode != domain.PermBypass && offersFull(node, harness):
+		return refusal(say.T("当前 agy 不支持设备要求的目录隔离，请使用可限制工作区的执行器。"))
 	case mode != domain.PermDefault:
 	case harness == domain.HarnessAgy:
 		return refusal(say.T("Antigravity 动手之前不会问你，所以选「询问」时不交给它。换一个执行器，或者在网页上换一档权限再发"))
@@ -36,15 +39,20 @@ func notThere(node domain.Node, harness domain.HarnessKind, mode domain.Permissi
 	return nil
 }
 
-// onToOneThatAsks has a conversation go on with somebody else whose executor
-// would not ask where the owner wants that now. The page names the executor and
+// onToOneThatAsks switches away from Antigravity when it cannot ask first
+// or keep to the directories required now. The page names the executor and
 // the device it has with every sentence, so these are no choice of the owner's.
 // If nobody asks there, it goes to a device that has the same directory.
 func onToOneThatAsks(ctx context.Context, h *Hub, req *SendRequest, last *domain.Session) (why string) {
 	tier := strings.TrimSpace(req.Tier)
-	if last == nil || last.Harness != domain.HarnessAgy || req.Harness != "" && (req.Harness != last.Harness || tier != "") || notThere(domain.Node{}, last.Harness, req.PermissionMode) == nil {
+	if last == nil || last.Harness != domain.HarnessAgy || req.Harness != "" && (req.Harness != last.Harness || tier != "") || req.PermissionMode == domain.PermBypass {
 		return ""
 	}
+	previous, _ := h.store.GetNode(ctx, last.NodeID)
+	if notThere(previous, last.Harness, req.PermissionMode) == nil {
+		return ""
+	}
+	limitedAgy := offersFull(previous, last.Harness)
 	if tier == "" {
 		req.Tier, req.Harness, req.Model, req.Effort = cmp.Or(last.Tier, "default"), "", "", ""
 	}
@@ -55,20 +63,52 @@ func onToOneThatAsks(ctx context.Context, h *Hub, req *SendRequest, last *domain
 			among, err := successors(ctx, h, *last)
 			if n, _, _, e := h.resolveTierCandidate(ctx, req.Tier, "", "", req.Labels, who, among); err == nil && e == nil && n.ID != last.NodeID {
 				req.NodeName, req.CWD = string(n.ID), cmp.Or(among[n.ID].dir, req.CWD)
+				if limitedAgy {
+					return say.T("Antigravity 不能限制工作目录，换到 %s 接着做", n.Name)
+				}
 				return say.T("Antigravity 动手之前不会问你，换到 %s 接着做", n.Name)
 			}
 		}
 	}
+	if limitedAgy {
+		return say.T("Antigravity 不能限制工作目录，换了别的执行器接着做")
+	}
 	return say.T("Antigravity 动手之前不会问你，换了别的执行器接着做")
 }
 
-// limited tells whether a device lets nobody out of certain directories. Codex and
-// Claude say so, and it holds for the others there too.
+// A grant applies to the entire device. Older devices reported just the
+// directories Claude and Codex can edit. The opt-in is per executor.
 func limited(n domain.Node) bool {
 	return slices.ContainsFunc(n.Harnesses, func(on domain.NodeHarness) bool {
 		_, told := on.Capabilities["edits"]
-		return told
+		_, opted := on.Capabilities["full_access"]
+		return told || opted
 	})
+}
+
+// takesFull tells whether an executor works in full access on a device. Where the device
+// is limited to certain directories the owner has to have said there that it may.
+func takesFull(n domain.Node, kind domain.HarnessKind) bool {
+	return !limited(n) || offersFull(n, kind)
+}
+
+func offersFull(n domain.Node, kind domain.HarnessKind) bool {
+	return slices.ContainsFunc(n.Harnesses, func(on domain.NodeHarness) bool { return on.Harness == kind && fullHere(on) })
+}
+
+func fullHere(on domain.NodeHarness) bool { return on.Capabilities["full_access"] == true }
+
+// A managed device needs both its own opt-in and a verified origin. Check
+// again on dispatch because its grant may have changed while a turn waited.
+func (h *Hub) acceptsFull(n domain.Node, kind domain.HarnessKind, by string) bool {
+	if !limited(n) && !h.nodes.managedCodex(n.ID) {
+		return true
+	}
+	return offersFull(n, kind) && (by == protocol.ByOwner || by == protocol.ByTask)
+}
+
+func fullAccessRefusal(node domain.Node) error {
+	return refusal(say.T("%s 限定了目录，不能用「完全放开」。换一台设备，或者改用「询问」或「自动」", node.Name))
 }
 
 // willing leaves out who is not the one for a turn in this tier.
@@ -85,7 +125,7 @@ func willing(n domain.Node, mode domain.PermissionMode) (list []domain.NodeHarne
 // was named, unless that is all of them. It matters only if no device was named.
 func whereWilling(ctx context.Context, h *Hub, among spots, runs domain.HarnessKind, mode domain.PermissionMode) spots {
 	nodes, err := h.nodes.byLoad(ctx)
-	if mode != domain.PermDefault && mode != domain.PermBypass || err != nil {
+	if mode != domain.PermDefault && mode != domain.PermBypass && runs != domain.HarnessAgy || err != nil {
 		return among
 	}
 	left := spots{}

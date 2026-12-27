@@ -139,13 +139,12 @@ function Row({ own, icon, tone, title, sub, to, from, acts, children, ...rest }:
 
 function ApprovalRow({ own, now, info, unread, nodeName }: { own: RowProps<ProgressItem>; now: number; info: ReturnType<ReturnType<typeof useToApprove>["info"]>; unread: ReactNode; nodeName: (id: string) => string }) {
   const { item } = own.row;
-  const [whole, setWhole] = useState(false);
   return (
-    <Row own={own} icon="shield" tone="attention" title={info?.Shown.title ?? item.detail} to={pathOf(item)} data-approval-row acts={approvalActs(item, own, info, whole)}
+    <Row own={own} icon="shield" tone="attention" title={info?.Shown.title ?? item.detail} to={pathOf(item)} data-approval-row acts={approvalActs(item, own, info)}
       sub={<>{info?.Shown.kind ?? t`审批`}{info?.NodeID && ` · ${nodeName(info.NodeID)}`} · <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span></>}
       from={<span className="hm-sub" title={t`所属对话：${item.title}`}>{item.title}</span>}>
       {info?.Shown.flags && <span className="approval-eyebrow">{info.Shown.flags.map((flag) => <span key={flag} className="approval-risk-badge">{flag}</span>)}</span>}
-      {info ? <Asked shown={info.Shown} fold={76} onWhole={() => setWhole(true)} /> : unread}
+      {info ? <Asked shown={info.Shown} fold={76} /> : unread}
       {info && <span data-approval-deadline className="hm-sub">{approvalDeadline(info)}</span>}
       {item.notice && <span className="hm-sub"><OwnerNotice notice={item.notice} /></span>}
       <Holds item={item} />

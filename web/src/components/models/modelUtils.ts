@@ -142,7 +142,9 @@ export function harnessUsable(h: NodeHarness): boolean {
 
 /** 动手之前不会来问你的执行器，说明它在这里能做到哪一步；会问的返回空。edits 是限定了目录的设备报的，说明它在哪里会直接改文件。 */
 export function cannotAsk(h: NodeHarness): string {
-  if (h.Harness === "agy") return t`不能中途问你，碰到要批准的步骤按它自己的规则处理。`;
+  if (h.Harness === "agy") return h.Capabilities?.full_access
+    ? t`这台设备上的 Antigravity 只能用于「完全放开」。`
+    : t`不能中途问你，碰到要批准的步骤按它自己的规则处理。`;
   const edits = h.Capabilities?.edits;
   if (h.Harness === "codex" && typeof edits === "string") return t`这台设备限定了目录，目录里的文件会直接改，不会先问。`;
   if (h.Harness !== "cc" || h.Capabilities?.asks) return "";
@@ -152,11 +154,13 @@ export function cannotAsk(h: NodeHarness): string {
     : t`这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。`;
 }
 
-/** 设备限定了目录，但主人在那台设备上放开了这个执行器。设备页要说出来，不然旁边 Codex 的那句会让人以为它也被限定着。 */
+/** 设备限定了目录，但主人在那台设备上放开了什么。设备页要说出来，不然旁边 Codex 的那句会让人以为都被限定着。 */
 export function unrestrictedHere(h: NodeHarness): string {
-  return h.Harness === "cc" && h.Capabilities?.unrestricted
-    ? t`这台设备限定了目录，但你放开了 Claude：替你做事时，它能运行命令、联网，也能读写你的账号在这台设备上碰得到的所有文件。`
-    : "";
+  return [
+    h.Harness === "cc" && h.Capabilities?.unrestricted &&
+      t`这台设备限定了目录，但你放开了 Claude：替你做事时，它能运行命令、联网，也能读写你的账号在这台设备上碰得到的所有文件。`,
+    h.Harness !== "pi" && h.Capabilities?.full_access && t`你许可了「完全放开」：选这一档时，它不受目录限制。`,
+  ].filter(Boolean).join(" ");
 }
 
 /** 在线设备上现在能接活、默认模型也没被拒过的执行器。 */
@@ -195,7 +199,7 @@ export function resolveHarness(nodes: NodeInfo[], nodeRef: string, harness: stri
 }
 
 /** 下一句会交给哪个执行器，以及可能接手的设备上它做不到什么。没有定下设备时，每台各说各的。 */
-export function whoRuns(nodes: NodeInfo[], tiers: ModelTier[], tierId: string, picked: { harness: string; node: string }): { harness?: string; limits: string[] } {
+export function whoRuns(nodes: NodeInfo[], tiers: ModelTier[], tierId: string, picked: { harness: string; node: string; mode?: PermissionMode }): { harness?: string; limits: string[] } {
   const tier = tiers.find((x) => x.id === tierId) ?? tiers.find((x) => x.is_default) ?? tiers[0];
   const cand = tier && computeTierAvailability(tier, nodes).activeCandidate;
   const harness = picked.harness || cand?.harness;
@@ -203,7 +207,7 @@ export function whoRuns(nodes: NodeInfo[], tiers: ModelTier[], tierId: string, p
   const hosts = candidateMatchesNodes(picked.harness || !cand ? { harness } : cand, nodes)
     .filter(({ node }) => !picked.node || [node.ID, node.Name].includes(picked.node));
   const limits = hosts.flatMap(({ node, harness: h }) => {
-    const text = cannotAsk(h);
+    const text = picked.mode === "bypass" && h.Capabilities?.full_access ? unrestrictedHere(h) : cannotAsk(h);
     return text ? [picked.node ? text : t`${node.Name}：${text}`] : [];
   });
   return { harness, limits };

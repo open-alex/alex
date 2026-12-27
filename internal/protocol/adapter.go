@@ -23,8 +23,11 @@ type WorkspaceGrant struct {
 	// ClaudeUnrestricted is the owner's word that the directories above do not hold
 	// Claude while it works for him. It then goes by the tier alone, as on a device
 	// without a grant: it runs commands, searches the web and sees all that his account
-	// does. Full access stays refused, and nobody else gets more by it.
+	// does. Nobody else gets more by it.
 	ClaudeUnrestricted bool `json:"claude_unrestricted,omitempty"`
+	// FullAccess is his word that a turn in full access is held by nothing here either,
+	// whoever carries it out for him. Without it the device refuses that tier.
+	FullAccess bool `json:"full_access,omitempty"`
 
 	GitConfig string `json:"-"` // says whose commits they are, written by the device for one session
 }

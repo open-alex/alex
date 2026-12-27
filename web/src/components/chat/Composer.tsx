@@ -279,10 +279,10 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
       return (
         <Menu key={kind} {...frame} title={t`完全放开`} wide>
           <div data-bypass-banner>
-            <Note>{permission.once
-              ? t`只管接下来这一句。做的时候改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。`
-              : t`这条对话改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。`}</Note>
-            <Item icon="bolt" tone="danger" name={permission.once ? t`就这一句完全放开` : t`这条对话完全放开`} onPick={() => takeMode("bypass")} />
+            <Note>{home
+              ? t`新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。`
+              : t`这条对话改文件、跑命令、联网都不再问你，也不再检查，直到你换回来。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。`}</Note>
+            <Item icon="bolt" tone="danger" name={t`这条对话完全放开`} onPick={() => takeMode("bypass")} />
             <Item icon={tones[mode][2]} data-first name={t`还是用${tierName(mode)}`} onPick={close} />
           </div>
         </Menu>

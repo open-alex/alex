@@ -1141,8 +1141,8 @@ func (m *feishuLiveManager) sendApprovalCard(ctx context.Context, ref *feishuApp
 	return msgID, err
 }
 
-// requestCard is the card of a request, and whether it shows all that is asked for.
-func requestCard(ctx context.Context, h *Hub, apr domain.Approval, target FeishuReplyTarget, brand, title string) (card map[string]any, whole bool) {
+// requestCard is the card of a request, and whether the owner can approve it there.
+func requestCard(ctx context.Context, h *Hub, apr domain.Approval, target FeishuReplyTarget, brand, title string) (card map[string]any, canApprove bool) {
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" {
 		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(apr.ThreadID)
@@ -1160,7 +1160,7 @@ func requestCard(ctx context.Context, h *Hub, apr domain.Approval, target Feishu
 	})
 }
 
-// notAllShown returns the card of a request that leaves some of it out. Alex
+// notAllShown returns the card when the rest cannot be reviewed. Alex
 // takes no yes from there: a card that was sent before an update may still have
 // the button for it.
 func (m *feishuLiveManager) notAllShown(ctx context.Context, apr domain.Approval) map[string]any {
@@ -1176,7 +1176,7 @@ func (m *feishuLiveManager) notAllShown(ctx context.Context, apr domain.Approval
 		target = FeishuReplyTarget{WebBaseURL: webBase(m.hub), LinkOpenMode: feishuLinkOpenSidebarSemi}
 	}
 	th, _ := m.hub.store.GetThread(ctx, apr.ThreadID)
-	if card, whole := requestCard(ctx, m.hub, apr, target, m.hub.GetFeishuConfig(ctx).Brand, th.Title); !whole {
+	if card, canApprove := requestCard(ctx, m.hub, apr, target, m.hub.GetFeishuConfig(ctx).Brand, th.Title); !canApprove {
 		return card
 	}
 	return nil

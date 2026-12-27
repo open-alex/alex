@@ -562,8 +562,8 @@ func TestShownTierIsTheOneInEffect(t *testing.T) {
 			}
 			mac.event(cmd.SessionID, protocol.EventSessionStarted, tc.started)
 			tier, actual := shownTier(t, h, res.ThreadID)
-			if want := string(lesser(domain.PermissionMode(tc.asked), domain.PermAuto)); tier != want { // full access is for this turn only
-				t.Errorf("the conversation is in %s, want %s", tier, want)
+			if tier != tc.asked {
+				t.Errorf("the conversation is in %s, want %s", tier, tc.asked)
 			}
 			if tc.mode == "" && tc.note == "" {
 				if actual != nil {

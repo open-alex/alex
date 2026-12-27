@@ -17,8 +17,6 @@ export interface Box {
     actual?: TierInEffect | null;
     /** 选回原来那档就等于没选。首页的话可能接到别的对话里去，那里原来是哪档不知道，所以选了就算。 */
     same?: boolean;
-    /** 只管接下来这一句。 */
-    once?: boolean;
     /** 选了管到哪儿，写在选单最下面。 */
     scope: string;
   };
@@ -47,6 +45,7 @@ export function useComposer({ id, permission, session, sessionNode, problem }: B
   const now = session && !choice.tier ? runsOn(session, nodes) : undefined;
   const usable = tiersIn(mode, tiers);
   const runs = whoRuns(nodes, usable, tierId, {
+    mode,
     harness: override.harness || (stays && stays.Harness) || "",
     node: override.node || (stays && stays.NodeID) || "",
   });

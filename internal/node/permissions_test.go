@@ -48,18 +48,18 @@ func TestWorkspaceGrant(t *testing.T) {
 	if err = os.Symlink(prod, link); err != nil {
 		t.Fatal(err)
 	}
-	if err = checkWorkspace(g, work, []string{work}, domain.PermDefault); err != nil {
+	if err = checkWorkspace(g, work, []string{work}); err != nil {
 		t.Fatal(err)
 	}
 	for _, outside := range []string{prod, link, nodeDir, root, ".", tmp} {
-		if checkWorkspace(g, work, []string{outside}, domain.PermDefault) == nil || checkWorkspace(g, outside, nil, domain.PermPlan) == nil {
+		if checkWorkspace(g, work, []string{outside}) == nil || checkWorkspace(g, outside, nil) == nil {
 			t.Errorf("scope escape %s", outside)
 		}
 	}
-	if checkWorkspace(g, work, nil, domain.PermBypass) == nil {
+	if noFullAccess(g, domain.PermBypass) == nil {
 		t.Fatal("bypass accepted")
 	}
-	if checkWorkspace(nil, prod, nil, domain.PermBypass) != nil {
+	if noFullAccess(nil, domain.PermBypass) != nil {
 		t.Fatal("unconfigured node changed")
 	}
 }
@@ -231,9 +231,9 @@ func TestLimitedDeviceSaysWhyItTurnsAJobDown(t *testing.T) {
 	}
 	g := &protocol.WorkspaceGrant{Work: work}
 	for want, got := range map[string]error{
-		"这台设备限定了目录，不能用「完全放开」。换成「询问」或「自动」，或者换一台设备": checkWorkspace(g, work, nil, domain.PermBypass),
-		"这个目录不在这台设备限定的范围里：/":                      checkWorkspace(g, "/", nil, domain.PermDefault),
-		"这个目录不在这台设备限定的范围里：repo":                   checkWorkspace(g, "repo", nil, domain.PermDefault),
+		"这台设备限定了目录，不能用「完全放开」。换成「询问」或「自动」，或者换一台设备": noFullAccess(g, domain.PermBypass),
+		"这个目录不在这台设备限定的范围里：/":                      checkWorkspace(g, "/", nil),
+		"这个目录不在这台设备限定的范围里：repo":                   checkWorkspace(g, "repo", nil),
 	} {
 		if got == nil || got.Error() != want {
 			t.Errorf("the device says %v, want %s", got, want)
@@ -280,6 +280,52 @@ func TestChatNetworkBoundaries(t *testing.T) {
 		change(&x)
 		if d.chatNetwork(x) {
 			t.Fatalf("unexpected network %+v", x)
+		}
+	}
+}
+
+func TestFullAccessRequiresTheDeviceAndAProvedTurn(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	grant := testGrants(t)["full"]
+	d := &Daemon{grant: grant, cfg: DaemonConfig{NodeDir: t.TempDir()}}
+	outside := t.TempDir()
+	var candidates []domain.NodeHarness
+	for _, kind := range []domain.HarnessKind{domain.HarnessCC, domain.HarnessCodex, domain.HarnessAgy, domain.HarnessPi} {
+		candidates = append(candidates, domain.NodeHarness{Harness: kind})
+		for _, by := range []string{protocol.ByOwner, protocol.ByTask, protocol.ByOutsider, ""} {
+			for _, mode := range []domain.PermissionMode{domain.PermDefault, domain.PermAuto, domain.PermPlan, domain.PermBypass} {
+				p := protocol.DispatchCommandParams{Harness: kind, By: by, PermissionMode: mode, ThreadID: askedThread, CWD: outside, SessionID: "ses_test"}
+				want := (by == protocol.ByOwner || by == protocol.ByTask) && mode == domain.PermBypass
+				if err := d.checkTurnWorkspace(p, outside, []string{outside}); (err == nil) != want {
+					t.Errorf("%s %s %s: %v", kind, by, mode, err)
+				}
+				if !want {
+					continue
+				}
+				b, err := d.boundaryFor(p, protocol.Asked{By: by}, false, nil)
+				if err != nil || !b.Own || b.Grant != nil || b.Mode != domain.PermBypass || b.Commands != (kind != domain.HarnessPi) {
+					t.Errorf("%s: %+v %v", kind, b, err)
+				}
+				p.SkillDigest = "from a managed run"
+				if d.checkTurnWorkspace(p, outside, nil) == nil {
+					t.Errorf("%s: changed the limits of an existing managed turn", kind)
+				}
+			}
+		}
+	}
+	got := d.availableHarnesses(candidates)
+	if len(got) != len(candidates) {
+		t.Fatalf("missing executor: %+v", got)
+	}
+	for _, on := range got {
+		if on.Capabilities["full_access"] != true {
+			t.Errorf("not advertised: %+v", on)
+		}
+	}
+	d.grant.FullAccess = false
+	for _, on := range d.availableHarnesses(got) {
+		if on.Harness == domain.HarnessAgy || on.Capabilities["full_access"] == true {
+			t.Errorf("catalog overrides grant: %+v", on)
 		}
 	}
 }

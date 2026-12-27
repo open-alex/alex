@@ -25,20 +25,26 @@ func (d *Daemon) boundaryFor(p protocol.DispatchCommandParams, asked protocol.As
 		return d.outsiderBoundary(p, asked)
 	}
 	p.By = asked.By
-	if d.limits(p) == nil || ownerChat && asked.By == protocol.ByOwner && p.ObserveRepo == "" {
+	if d.limits(p) == nil || ownerChat && asked.By == protocol.ByOwner && p.ObserveRepo == "" && domain.NormalizePermissionMode(p.PermissionMode) != domain.PermBypass {
 		return ownBoundary(p, asked.By)
 	}
 	return d.grantBoundary(p, asked.By, inCopy)
 }
 
 // limits is the grant that a turn of the owner's goes by, or none. He may have said
-// in it that it does not hold Claude when that works for him. The Hub has to vouch
-// for that, and to know of it: if it wants the turn in a home of its own, the
-// conversation is there too. Where the work is, and that full access is refused, is
-// checked against the grant all the same, see checkWorkspace.
+// in it that it does not hold Claude when that works for him, or nobody in full access.
+// The Hub has to vouch for him, and to know of it: if it wants the turn in a home of its
+// own, the conversation is there too. Only full access also exempts the starting
+// directory, see checkTurnWorkspace.
 func (d *Daemon) limits(p protocol.DispatchCommandParams) *protocol.WorkspaceGrant {
-	if d.grant != nil && d.grant.ClaudeUnrestricted && p.Harness == domain.HarnessCC && p.SkillDigest == "" &&
-		(p.By == protocol.ByOwner || p.By == protocol.ByTask) && domain.NormalizePermissionMode(p.PermissionMode) != domain.PermBypass {
+	if d.grant == nil || p.SkillDigest != "" || p.By != protocol.ByOwner && p.By != protocol.ByTask {
+		return d.grant
+	}
+	free := d.grant.ClaudeUnrestricted && p.Harness == domain.HarnessCC
+	if domain.NormalizePermissionMode(p.PermissionMode) == domain.PermBypass {
+		free = d.grant.FullAccess && p.OnlyTool == ""
+	}
+	if free {
 		return nil
 	}
 	return d.grant
@@ -74,8 +80,8 @@ func ownBoundary(p protocol.DispatchCommandParams, by string) (protocol.Boundary
 
 func (d *Daemon) grantBoundary(p protocol.DispatchCommandParams, by string, inCopy *protocol.OwnCopy) (protocol.Boundary, error) {
 	g, mode := d.grant, domain.NormalizePermissionMode(p.PermissionMode)
-	if mode == domain.PermBypass {
-		return protocol.Boundary{}, fmt.Errorf("workspace grant forbids bypass")
+	if err := noFullAccess(g, mode); err != nil {
+		return protocol.Boundary{}, err
 	}
 	b := protocol.Boundary{By: by, Grant: g, Mode: mode, Env: slices.DeleteFunc(ownEnv(), func(name string) bool {
 		return name == "HOME" || strings.HasPrefix(name, "XDG_") || strings.HasPrefix(name, "CODEX_") || strings.HasPrefix(name, "CLAUDE_")

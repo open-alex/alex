@@ -77,9 +77,9 @@ func testGrants(t *testing.T) map[string]*protocol.WorkspaceGrant {
 			t.Fatal(err)
 		}
 	}
-	loopback, network, claude := hosted, hosted, hosted
-	loopback.Loopback, network.ChatNetwork, claude.ClaudeUnrestricted = true, true, true
-	return map[string]*protocol.WorkspaceGrant{"none": nil, "plain": &g, "hosted": &hosted, "loopback": &loopback, "network": &network, "claude": &claude}
+	loopback, network, claude, full := hosted, hosted, hosted, hosted
+	loopback.Loopback, network.ChatNetwork, claude.ClaudeUnrestricted, full.FullAccess = true, true, true, true
+	return map[string]*protocol.WorkspaceGrant{"none": nil, "plain": &g, "hosted": &hosted, "loopback": &loopback, "network": &network, "claude": &claude, "full": &full}
 }
 
 // Which of the three limits applies: "own" is the owner's own environment,
@@ -117,6 +117,11 @@ func TestWhoseLimits(t *testing.T) {
 				b, err := d.boundaryFor(p, protocol.Asked{By: c.by}, ownerChat, nil)
 				if err != nil {
 					t.Fatal(err)
+				}
+				full := p
+				full.PermissionMode = domain.PermBypass
+				if free, err := d.boundaryFor(full, protocol.Asked{By: c.by}, false, nil); c.none == "own" && (err == nil && free.Own) != (g == nil || g.FullAccess) || c.none != "own" && free.By != protocol.ByOutsider {
+					t.Errorf("%q hosted=%t grant=%s in full access: %+v %v", c.by, c.hosted, name, free, err)
 				}
 				got := map[bool]string{true: "own", false: "grant"}[b.Own]
 				if b.By == protocol.ByOutsider {
