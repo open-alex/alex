@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -102,4 +103,49 @@ func TestReplacingACancelledWaitInLine(t *testing.T) {
 	}
 	s.ends(turn, "done")
 	s.isOver(mid, true)
+}
+
+// A different wait can run in the same conversation without picking up the
+// work whose automatic start he cancelled.
+func TestAnotherWaitDoesNotFinishTheCancelledWorkInLine(t *testing.T) {
+	s, second, third, mid := stoppedInLine(t, true)
+	turn := s.turn(second, "等两分钟看一下日志")
+	asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "看日志"})
+	s.ends(turn, "done")
+	s.later(3 * time.Minute)
+	s.settle()
+	turn = s.running()
+	if turn == nil || turn.cmd.ThreadID != second || !strings.Contains(turn.cmd.UserPrompt, "看日志") {
+		t.Fatalf("the new request never began: %+v", turn)
+	}
+	s.ends(turn, "done")
+	if next := s.running(); next != nil {
+		t.Fatalf("the log answer started %q", next.cmd.UserPrompt)
+	}
+	s.wants(mid, "等你", "review", "没做完")
+	s.ends(s.turn(second, "继续"), "done")
+	s.isOver(mid, true)
+	if next := s.running(); next == nil || next.cmd.ThreadID != third {
+		t.Fatalf("the original task did not release its successor: %+v", next)
+	}
+}
+
+// The predecessor alone is not enough to identify the cancelled request.
+func TestWaitingForTheSamePredecessorWithADifferentRequest(t *testing.T) {
+	s := newSite(t)
+	_, mid, turn := s.lined(question, nil, func(tid domain.ThreadID) {
+		mid := s.about(tid)
+		first, err := waitSpec(t.Context(), s.h, s.control(mid).WaitID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, body := s.onPage(mid, "cancel-wait", map[string]any{"generation": s.control(mid).Generation}); code != http.StatusOK {
+			t.Fatal(code, body)
+		}
+		turn := s.turn(tid, "按钮改完后看一下日志")
+		asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "conversation", "thread_id": first.After, "then": "看日志"})
+		s.ends(turn, "done")
+	}, "看日志")
+	s.ends(turn, "done")
+	s.wants(mid, "等你", "review", "没做完")
 }

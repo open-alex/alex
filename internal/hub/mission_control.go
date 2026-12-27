@@ -110,6 +110,14 @@ var gitObject = regexp.MustCompile(`^[a-fA-F0-9]{7,64}$`)
 var branchText = regexp.MustCompile(`^refs/(heads|remotes)/[a-zA-Z0-9_./-]+$`)
 var checkName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
+// resumesInLine matches the same instruction and predecessor. He may give
+// that wait more time. Another request in the same conversation is separate.
+func (q waitRequest) resumesInLine(was waitRequest) bool {
+	return q.forWork() && q.Kind == was.Kind && q.Thread == was.Thread &&
+		q.Mission == was.Mission && q.After == was.After && q.Early == was.Early && q.Released == was.Released &&
+		q.Instruction == was.Instruction && q.AnswerOnly == was.AnswerOnly && q.InCopy == was.InCopy
+}
+
 func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequest) (string, error) {
 	m, _, err := h.store.GetMission(ctx, mid)
 	if err != nil || m.Status != domain.MissionActive {
@@ -129,11 +137,6 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	was := c
 	c.Uncommitted, c.Unseen = nil, nil // that goes on by itself
 	c.SetAside()
-	// Re-registering a cancelled wait replaces the unfinished request. There is
-	// no turn to resume yet. A turn that actually began still has to be finished.
-	if cancelledInLine(ctx, h, mid, c) {
-		c.HalfDone = store.HalfDone{}
-	}
 	c.PutOff, c.Dropped = c.PutOff || q.made, false
 	c.Reminder = q.Kind == "time" && q.AnswerOnly && (q.made || c.Reminder)
 	if q.Thread != "" {
@@ -163,6 +166,9 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	desc, due, err := waitTerms(ctx, h, m, &q, project, bound)
 	if err != nil {
 		return "", err
+	}
+	if q.resumesInLine(cancelledInLine(ctx, h, mid, c)) {
+		c.HalfDone = store.HalfDone{}
 	}
 	c.Revision = m.CurrentRevisionNo
 	c.Since = now

@@ -135,16 +135,23 @@ func waitedItsTurn(ctx context.Context, h *Hub, did []domain.MessageID) bool {
 
 // cancelledInLine identifies the request saved by answerControl. A turn
 // that started and broke off has its own message and remains unfinished.
-func cancelledInLine(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) bool {
+func cancelledInLine(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) waitRequest {
 	if !c.LeftHalf() || len(c.Half) != 1 {
-		return false
+		return waitRequest{}
 	}
 	tr, met, err := h.store.LastWait(ctx, mid)
 	if err != nil || met {
-		return false
+		return waitRequest{}
 	}
 	asked, _, _, err := h.store.WaitAsked(ctx, tr.ID)
-	return err == nil && asked == c.Half[0]
+	if err != nil || asked != c.Half[0] {
+		return waitRequest{}
+	}
+	q, err := waitSpec(ctx, h, tr.ID)
+	if err != nil {
+		return waitRequest{}
+	}
+	return q
 }
 
 // noteHalfInLine does it with what had waited its turn, whether it has changed anything or
@@ -158,7 +165,7 @@ func noteHalfInLine(ctx context.Context, h *Hub, mid domain.MissionID, sess doma
 		if err != nil || !c.PutOff {
 			return err
 		}
-		if c.Asked && cancelledInLine(ctx, h, mid, c) {
+		if c.Asked && cancelledInLine(ctx, h, mid, c).id != "" {
 			return nil // the receipt for cancelling it, even in the turn that registered it
 		}
 		its := waitedItsTurn(ctx, h, toDo(ctx, h, sess, command))
