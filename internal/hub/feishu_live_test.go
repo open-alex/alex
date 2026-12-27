@@ -62,12 +62,13 @@ type mockFeishuOpenAPI struct {
 	inbox             []string         // new messages that arrived, whether or not Alex knows
 	groups            []map[string]any // what the bot sees under im/v1/chats
 	createFailures    int              // refuse this many direct messages first
-	resourceStatus    int              // answer to downloading an attachment
-	picture           []byte           // or the picture there is
-	slow              string           // paths that end like this are answered only after a while
-	until             chan struct{}    // or, if it is set, once it is closed
-	uploaded          []mockUpload     // pictures and files it took in, but for the spinner
-	uploadCode        int              // what taking one in gets instead of success
+	resources         map[string]mockResource
+	resourceStatus    int           // answer to downloading an attachment
+	picture           []byte        // or the picture there is
+	slow              string        // paths that end like this are answered only after a while
+	until             chan struct{} // or, if it is set, once it is closed
+	uploaded          []mockUpload  // pictures and files it took in, but for the spinner
+	uploadCode        int           // what taking one in gets instead of success
 }
 
 type mockUpload struct{ Key, Kind, Name, Data string }
@@ -220,6 +221,7 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			m.rxSeq++ // counted along with the calls, see mark
 		}
 		reaction, call := m.rxSeq, len(m.calls)-1
+		resource, hasResource := m.resources[r.URL.Path]
 		slow, until := m.slow != "" && strings.HasSuffix(r.URL.Path, m.slow), m.until
 		m.mu.Unlock()
 		if slow && until != nil {
@@ -352,6 +354,10 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 				hook(id)
 			}
 			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":%q}}`, id)
+
+		case hasResource:
+			w.Header().Set("Content-Type", resource.contentType)
+			_, _ = w.Write(resource.body)
 
 		case strings.Contains(r.URL.Path, "/resources/") && m.resourceStatus != 0:
 			w.Header().Set("Content-Type", "image/png")

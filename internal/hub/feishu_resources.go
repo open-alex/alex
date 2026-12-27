@@ -121,11 +121,18 @@ func (c *OpenLarkFeishuClient) download(ctx context.Context, assets *AssetStore,
 	if resp.ContentLength > assets.maxBytes {
 		return "", say.Errorf("文件超过 %d MB", assets.maxBytes>>20)
 	}
-	mime := strings.Split(resp.Header.Get("Content-Type"), ";")[0]
-	switch mime {
-	case "image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf", "text/plain", "application/octet-stream":
-	default:
-		return "", say.Errorf("这种格式我还读不了")
+	declared := resp.Header.Get("Content-Type")
+	mime := strings.ToLower(strings.TrimSpace(strings.SplitN(declared, ";", 2)[0]))
+	isCSV, err := csvAttachment(part.Name, declared)
+	if err != nil {
+		return "", err
+	}
+	if !isCSV {
+		switch mime {
+		case "image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf", "text/plain", "application/octet-stream":
+		default:
+			return "", say.Errorf("这种格式我还读不了")
+		}
 	}
 	name := part.Name
 	if part.Kind == "image" {
@@ -134,8 +141,15 @@ func (c *OpenLarkFeishuClient) download(ctx context.Context, assets *AssetStore,
 		}
 		name += "." + strings.TrimPrefix(mime, "image/")
 	}
+	// Preserve the declared charset for the same CSV check as web uploads.
+	if isCSV {
+		mime = declared
+	}
 	a, e := assets.Store(ctx, io.LimitReader(resp.Body, assets.maxBytes+1), name, mime, "", "", domain.VisibilityPrivate)
 	if e != nil {
+		if say.Ours(e) {
+			return "", e
+		}
 		feishuLog("附件没存下来: %v", e)
 		return "", say.Errorf("没能存下来，可能是文件太大或磁盘满了")
 	}

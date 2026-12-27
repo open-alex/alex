@@ -238,6 +238,8 @@
   "Antigravity 动手之前不会问你，所以选「询问」时不交给它。换一个执行器，或者在网页上换一档权限再发": "Antigravity does not ask you before it acts, so in Ask it gets no work. Choose another executor, or another permission on the web page, and send it again",
   "Antigravity 动手之前不会问你，换了别的执行器接着做": "Antigravity does not ask you before it acts, so another executor carries on",
   "Antigravity 动手之前不会问你，换到 %s 接着做": "Antigravity does not ask you before it acts, so %s carries on",
+  "CSV 单条记录超过 1 MiB，请拆短后再发": "A CSV record exceeds 1 MiB. Shorten the record and resend the file.",
+  "CSV 格式无效，请用 UTF-8 编码并检查引号和每行的列数": "Invalid CSV. Use UTF-8 and check the quotes and the number of columns in each row.",
   "Claude CLI 不支持 none，已降级为 low": "Claude CLI does not support none, lowered to low",
   "Claude 启动时没有报自己带着什么（%s），没法核对，这一轮没有进行": "Claude did not report at its start what it has (%s), so it could not be checked and this answer was not given",
   "Claude 没能判断这一步安不安全，所以没有执行": "Claude could not tell whether this step is safe, so it did not run",

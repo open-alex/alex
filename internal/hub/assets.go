@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -71,6 +72,10 @@ func (a *AssetStore) Store(
 	if a.baseDir == "" {
 		return domain.Asset{}, fmt.Errorf("asset baseDir required")
 	}
+	isCSV, err := csvAttachment(name, contentType)
+	if err != nil {
+		return domain.Asset{}, err
+	}
 	now := time.Now().UTC()
 	id := domain.NewID("ast")
 	relDir := filepath.Join(now.Format("2006"), now.Format("01"))
@@ -100,6 +105,16 @@ func (a *AssetStore) Store(
 	if written > a.maxBytes {
 		_ = tmp.Close()
 		return domain.Asset{}, say.Errorf("文件超过 %d MB", a.maxBytes>>20)
+	}
+	if isCSV {
+		if err := checkCSV(io.NewSectionReader(tmp, 0, written)); err != nil {
+			_ = tmp.Close()
+			return domain.Asset{}, err
+		}
+		contentType = csvMediaType
+		if strings.TrimSpace(name) == "" {
+			name = "attachment.csv"
+		}
 	}
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
@@ -214,7 +229,9 @@ func (a *AssetStore) HandleUpload(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		status := http.StatusInternalServerError
-		if say.Ours(err) {
+		if errors.Is(err, errCSVFormat) {
+			status = http.StatusBadRequest
+		} else if say.Ours(err) {
 			status = http.StatusRequestEntityTooLarge
 		}
 		http.Error(w, err.Error(), status)
