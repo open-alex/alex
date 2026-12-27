@@ -1,3 +1,4 @@
+import { seedGo } from "./go-seed.js";
 import { test as fixture, expect, capture } from "./fixture.js";
 import { commitLine, small } from "./small.js";
 import { execFileSync } from "node:child_process";
@@ -48,6 +49,7 @@ const test = fixture.extend({
   repo: async ({ hubHome }, use) => {
     const work = join(hubHome, "work"), repo = join(work, "repo"), scratch = join(hubHome, "scratch");
     await Promise.all([mkdir(repo, { recursive: true }), mkdir(scratch), mkdir(join(hubHome, "nodes", "local"), { recursive: true })]);
+    await seedGo(scratch);
     const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=QA", "-c", "user.email=qa@local", "-C", repo, ...args], { encoding: "utf8" }).trim();
     git("init", "-q", "-b", "main");
     await writeFile(join(repo, "go.mod"), "module qa\n\ngo 1.23\n");
@@ -94,6 +96,9 @@ func TestResult(t *testing.T) {
     await use(site);
   },
 });
+
+// Each test has a private checkout, device, server and grant.
+test.describe.configure({ mode: "parallel" });
 
 // host opens the page and does there what its forms do.
 async function host(page, repo) {

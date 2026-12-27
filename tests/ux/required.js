@@ -3,7 +3,8 @@ import { basename, join } from "node:path";
 
 // A deleted spec or a suite full of skips must not silently turn a gate green.
 export default class RequiredFlows {
-  constructor({ results, strict }) {
+  constructor({ results, strict, selected }) {
+    this.selected = selected;
     this.results = results;
     this.strict = strict;
   }
@@ -17,6 +18,10 @@ export default class RequiredFlows {
     const tests = this.tests.map((test) => ({
       // Count the other runs of a case apart, or they would hide a deleted local one.
       file: again(test) + basename(test.location.file),
+      id: test.id,
+      line: test.location.line,
+      suite: test.titlePath().slice(3, -1),
+      durationMs: test.results.reduce((ms, result) => ms + result.duration, 0),
       title: test.title,
       attempts: test.results.map((r) => r.status),
       known: test.results.flatMap((r) => r.annotations).filter((a) => a.type === "known").map((a) => a.description),
@@ -142,16 +147,31 @@ export default class RequiredFlows {
       "有量 progress.spec.js": 1,
       "有量 projects.spec.js": 1,
     };
-    const missing = Object.keys(required).filter(
-      (file) => tests.filter((t) => t.file === file).length < required[file],
-    );
+    // A focused run has its own directory and receipt. It can never replace a full gate.
+    const wanted = this.selected ? new Set(this.selected) : null;
+    const expected = new Map(Object.entries(required).filter(([file]) => !wanted || wanted.has(file.split(" ").at(-1))));
+    if (wanted) for (const file of wanted) if (!expected.has(file)) expected.set(file, 1);
+    const missing = [], ids = new Set(), count = new Map();
+    for (const test of tests) {
+      if (ids.has(test.id)) {
+        missing.push("duplicate: " + test.file + ":" + test.line + " " + test.title);
+        continue;
+      }
+      ids.add(test.id);
+      count.set(test.file, (count.get(test.file) ?? 0) + 1);
+    }
+    for (const [file, minimum] of expected) if ((count.get(file) ?? 0) < minimum) missing.push(file);
+    if (!expected.size || !tests.length) missing.push("empty test selection");
+    if (result.status !== "passed" && !failed.length) missing.push("runner: " + result.status);
     mkdirSync(this.results, { recursive: true });
     writeFileSync(
       join(this.results, "flows.json"),
-      JSON.stringify({ tests, failed, missing, known }, null, 2),
+      JSON.stringify({ scope: wanted ? "selected" : "full", tests, failed, missing, known }, null, 2),
     );
     if (failed.length || missing.length) {
-      console.error("Incomplete UI regression", { failed, missing });
+      for (const test of failed) console.error(`UX_FAILED ${test.file}:${test.line} ${test.title} (${test.attempts.join(", ") || "not run"})`);
+      for (const file of missing) console.error("UX_MISSING " + file);
+      console.error("Incomplete UI regression", join(this.results, "report/index.html"));
       if (result.status === "passed") return { status: "failed" };
     }
   }

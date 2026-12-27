@@ -237,7 +237,9 @@ with (out / "go-events.jsonl").open("w") as events:
             continue
         events.write(line)
         if name and "/" not in name:
-            ended.add((record["Package"], name))
+            if (package, name) in ended:
+                failed.append(f"{package}.{name} ended more than once")
+            ended.add((package, name))
         if action == "skip" and name:
             skipped.append(name)
             if bound.get((package, name), sys.platform) != sys.platform:

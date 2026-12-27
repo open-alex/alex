@@ -4,7 +4,7 @@
 #   go-tests.sh        all of them
 #   go-tests.sh hub    internal/hub. It takes longer than the others together, so its
 #                      tests are dealt out over a few processes.
-#   go-tests.sh hub 1/2    every second test of it, for one of two machines
+#   go-tests.sh hub 1/2    one cost-balanced share for the first of two machines
 #   go-tests.sh rest   all other packages
 # Both have more than go test's ten minutes a package, which are there to end a test
 # that hangs, not to say how many there may be: a busy machine needs longer for
@@ -15,37 +15,39 @@ set -uo pipefail
 part=${1:-all} share=${2:-1/1}
 case $part:$share in all:1/1 | rest:1/1 | hub:[1-9]/[1-9]) ;; *) echo "usage: go-tests.sh [hub [1/2]|rest]" >&2; exit 2 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
-hub=$(go list ./internal/hub)
+hub=internal/hub
 work=$(mktemp -d "${TMPDIR:-/tmp}/alex-go.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 broken() { echo "{\"Action\":\"fail\",\"Package\":\"$1\"}"; exit 1; }
 
-python3 "$here/go-names.py" list >"$work/listed" || broken "$hub"
+python3 "$here/go-names.py" list "$work/packages" >"$work/listed" || broken "$hub"
 cat "$work/listed"
+hub=$(grep '/internal/hub$' "$work/packages") || broken internal/hub
 
 running=()
 [[ $part == rest ]] || go test -race -c -o "$work/hub.test" ./internal/hub >&2 || broken "$hub"
 if [[ $part != hub ]]; then
-  go list ./... | grep -vx "$hub" | xargs go test -race -count=1 -timeout=30m -json >"$work/out.rest" &
+  grep -Fvx "$hub" "$work/packages" | xargs go test -race -count=1 -timeout=30m -json >"$work/out.rest" &
   running+=($!)
 fi
 if [[ $part != rest ]]; then
   # Its tests wait more than they compute, so a few more of them than there are processors.
   parts=${ALEX_HUB_PROCESSES:-$(($(getconf _NPROCESSORS_ONLN) + 1))}
+  [[ $parts =~ ^[1-9][0-9]*$ ]] || broken "$hub"
   ((parts <= 5)) || parts=5
   cd internal/hub || exit 1
-  "$work/hub.test" -test.list . | grep -E '^(Test|Example|Fuzz)' |
-    awk -v n="${share#*/}" -v i="${share%/*}" 'NR % n == i % n' >"$work/names"
-  [[ -s "$work/names" ]] || broken "$hub"
-  for ((i = 0; i < parts; i++)); do
-    names=$(awk -v n="$parts" -v i="$i" 'NR % n == i' "$work/names" | paste -sd'|' -)
+  "$work/hub.test" -test.list . |
+    python3 "$here/go-names.py" split "$work" "$share" "$parts" >"$work/groups" || broken "$hub"
+  i=0
+  while IFS= read -r names; do
+    [[ -n "$names" ]] || broken "$hub"
     go tool test2json -t -p "$hub" "$work/hub.test" -test.count=1 -test.timeout=30m -test.paniconexit0 -test.v=test2json -test.run "^($names)\$" >"$work/out.hub.$i" &
     running+=($!)
-  done
+    i=$((i+1))
+  done <"$work/groups"
 fi
 status=0
 for pid in "${running[@]}"; do wait "$pid" || status=1; done
-cat "$work"/out.*
 # A test of this part without a result counts as failed: its process died, or
 # nobody started it.
 cat "$work"/out.* | python3 "$here/go-names.py" missing "$work/listed" "$part" "$hub" ${2:+"$work/names"} || status=1

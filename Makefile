@@ -75,3 +75,8 @@ linux:
 .PHONY: ci-result
 ci-result:
 	@python3 scripts/ci_result.py
+
+# 未提交的改动，工作树干净时看最近一次提交。只作定位，不替代完整回归。
+.PHONY: regression-fast
+regression-fast:
+	python3 tests/ux/fast.py

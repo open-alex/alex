@@ -1,31 +1,95 @@
-"""Which Go tests there are, and whether each of them came to an end.
-
-  go-names.py list                          names them, one event each
-  go-names.py missing LISTED PART HUB [NAMES]
-                                            reads the events of a run and adds a
-                                            failure for each one without a result,
-                                            of those in NAMES if only they were to run
-"""
+"""Inventory, partition and audit the Go tests, including tests in broken packages."""
+import datetime
 import json
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 # Strings and comments. Some of them hold Go tests that are not ours to run.
 ASIDE = re.compile(r"""`[^`]*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])+'|//[^\n]*|/\*.*?\*/""", re.S)
 TEST = re.compile(r"^func ((?:Test|Fuzz)(?:[^a-z(\s][^(]*)?)\(", re.M)
-FILES = '{{$p := .}}{{range .TestGoFiles}}{{$p.ImportPath}} {{$p.Dir}}/{{.}}{{"\\n"}}{{end}}{{range .XTestGoFiles}}{{$p.ImportPath}} {{$p.Dir}}/{{.}}{{"\\n"}}{{end}}'
+FILES = '{{$p := .}}{{$p.ImportPath}}{{"\\n"}}{{range .TestGoFiles}}{{$p.ImportPath}} {{$p.Dir}}/{{.}}{{"\\n"}}{{end}}{{range .XTestGoFiles}}{{$p.ImportPath}} {{$p.Dir}}/{{.}}{{"\\n"}}{{end}}'
 
 
-def listed():
-    """Read from the source, because a test program that does not build names none."""
+def listed(dest=None):
+    """One go list for packages and source names. A broken test binary lists nothing."""
     found = subprocess.run(["go", "list", "-race", "-f", FILES, "./..."], check=True, stdout=subprocess.PIPE, text=True).stdout
-    for line in filter(None, found.split("\n")):
-        package, path = line.split(" ", 1)
+    packages = []
+    for line in filter(None, found.splitlines()):
+        package, _, path = line.partition(" ")
+        if not path:
+            packages.append(package)
+            continue
         with open(path, encoding="utf-8") as source:
             for name in TEST.findall(ASIDE.sub(" ", source.read())):
                 if name != "TestMain":
                     print(json.dumps({"Action": "listed", "Package": package, "Test": name}))
+    if dest:
+        Path(dest).write_text("\n".join(packages) + "\n")
+
+
+def costs(*events):
+    """Refresh relative cost hints from independent full runs, without storing logs.
+
+    Hub events are concatenated per process. The elapsed field on a parent
+    omits its parallel subtests. Use gaps between top-level completions instead.
+    """
+    samples = {}
+    for path in events:
+        batch = []
+        saw_hub = False
+        with open(path) as records:
+            for line in records:
+                row = json.loads(line)
+                if not row["Package"].endswith("/internal/hub"):
+                    continue
+                at = datetime.datetime.fromisoformat(row["Time"]).timestamp()
+                if "Test" in row:
+                    if "/" not in row["Test"]:
+                        batch.append((row["Test"], at))
+                    continue
+                if row["Action"] != "pass":
+                    raise ValueError("use a completed, passing Hub run")
+                saw_hub = True
+                previous = at - row["Elapsed"]
+                for name, stop in batch:
+                    samples.setdefault(name, []).append(max(0, stop - previous))
+                    previous = stop
+                batch.clear()
+        if batch or not saw_hub or not samples:
+            raise ValueError("incomplete Hub events")
+    # One unit for a typical short test. Keep only the expensive outliers.
+    groups = {}
+    for name, values in samples.items():
+        mean = sum(values) / len(values)
+        if mean >= 12:
+            groups.setdefault(round(mean / 2), []).append(name)
+    print(json.dumps({n: sorted(groups[n]) for n in sorted(groups, reverse=True)}, indent=2))
+
+
+def balance(names, count, weights):
+    """Greedy longest-first packing. Never filter by history."""
+    loads, buckets = [0] * count, [[] for _ in range(count)]
+    for name in sorted(names, key=lambda k: (-weights.get(k, 1), k)):
+        index = min(range(count), key=lambda i: (loads[i], i))
+        loads[index] += weights.get(name, 1)
+        buckets[index].append(name)
+    return buckets
+
+
+def split(out, share, workers):
+    index, total = map(int, share.split("/"))
+    names = [line.strip() for line in sys.stdin if re.match(r"^(Test|Example|Fuzz)", line)]
+    if not 1 <= index <= total <= len(names) or len(names) != len(set(names)):
+        raise ValueError("invalid Hub share or test inventory")
+    groups = json.loads(Path(__file__).with_name("hub-costs.json").read_text())
+    weights = {name: int(n) for n, group in groups.items() for name in group}
+    # The outer split cannot depend on how many cores each runner has.
+    mine = balance(names, total, weights)[index - 1]
+    (Path(out) / "names").write_text("\n".join(mine) + "\n")
+    for group in balance(mine, min(len(mine), int(workers)), weights):
+        print("|".join(group))
 
 
 def missing(names, part, hub, share=None):
@@ -38,6 +102,7 @@ def missing(names, part, hub, share=None):
     ended, unread = set(), 0
     sys.stdin.reconfigure(errors="replace")
     for line in sys.stdin:
+        sys.stdout.write(line)
         try:
             one = json.loads(line)
             if one["Action"] in ("pass", "fail", "skip"):
@@ -51,4 +116,4 @@ def missing(names, part, hub, share=None):
 
 
 if __name__ == "__main__":
-    sys.exit(listed() if sys.argv[1] == "list" else missing(*sys.argv[2:]))
+    sys.exit({"list": listed, "split": split, "costs": costs, "missing": missing}[sys.argv[1]](*sys.argv[2:]))
