@@ -178,6 +178,7 @@ export default class RequiredFlows {
       "assistant-identity.spec.js": 2,
       "split.spec.js": 2,
       "topic-advice.spec.js": 3,
+      "continue-trial.spec.js": 1,
     };
     // A focused run has its own directory and receipt. It can never replace a full gate.
     const wanted = this.selected ? new Set(this.selected) : null;

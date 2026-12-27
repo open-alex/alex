@@ -31,13 +31,24 @@ func (d *Daemon) boundaryFor(p protocol.DispatchCommandParams, asked protocol.As
 	return d.grantBoundary(p, asked.By, inCopy)
 }
 
+// Autonomous steps never use a native shell or an unrestricted runtime.
+// An isolated Claude has only the grant's file tools. A general-purpose
+// shell, even without network, could remove the owner's files.
+func (d *Daemon) mayContinue(p protocol.DispatchCommandParams) bool {
+	if p.By != protocol.ByTask || domain.NormalizePermissionMode(p.PermissionMode) == domain.PermBypass || p.OnlyTool != "" ||
+		p.ChatNetwork || (p.SkillDigest != "" || len(p.Skills) > 0) && p.SkillDigest != protocol.SkillDigest(p.Skills) {
+		return false
+	}
+	return p.Harness == domain.HarnessFake || p.Harness == domain.HarnessCC && d.grant != nil && p.SkillDigest != "" && !slices.ContainsFunc(p.Skills, func(skill protocol.Skill) bool { return !skill.Valid() || len(skill.Files) > 0 })
+}
+
 // limits is the grant that a turn of the owner's goes by, or none. He may have said
 // in it that it does not hold Claude when that works for him, or nobody in full access.
 // The Hub has to vouch for him, and to know of it: if it wants the turn in a home of its
 // own, the conversation is there too. Only full access also exempts the starting
 // directory, see checkTurnWorkspace.
 func (d *Daemon) limits(p protocol.DispatchCommandParams) *protocol.WorkspaceGrant {
-	if d.grant == nil || p.SkillDigest != "" || p.By != protocol.ByOwner && p.By != protocol.ByTask {
+	if p.BoundedWork || d.grant == nil || p.SkillDigest != "" || p.By != protocol.ByOwner && p.By != protocol.ByTask {
 		return d.grant
 	}
 	free := d.grant.ClaudeUnrestricted && p.Harness == domain.HarnessCC

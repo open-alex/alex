@@ -297,6 +297,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		if it := box.Latest; !stuck && it != nil && it.Status == "failed" && it.SessionID == "" && !c.Since.After(settledAt(*it)) {
 			last, stuck = neverSent(ctx, h, *it), true
 		}
+		trial := recentTrial(ctx, h, m)
 		active := running[m.ID].ID != ""
 		calledOff := c.Asked && c.Phase == "review" && c.Job == nil && c.WaitID == "" && box.Queued == nil && !c.Uncommitted.Open()
 		if calledOff && active {
@@ -355,6 +356,12 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 			}
 			r.Detail += say.T("想接着做，在原对话里说一声。")
 			p.Owner = append(p.Owner, r)
+		case trial.active():
+			r.Thread = trial.Thread
+			if !r.Checking && r.Phase != "offline" {
+				r.Phase, r.Detail = "working", say.T("按你的交代接着做，第 %d 轮，最多 8 轮。", trial.Round)
+			}
+			p.Doing = append(p.Doing, r)
 		case stuck && last.waits && !active:
 			if !rung || last.limit {
 				r.Detail = last.Detail
@@ -365,6 +372,13 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		case rung && !stuck:
 			r.Phase, r.Generation = "review", ""
 			p.Owner = append(p.Owner, r)
+		case trial != nil && !active && !c.Uncommitted.Open() && c.WaitID == "" && box.Queued == nil && box.Running == nil:
+			if trial.complete() {
+				p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, current, say.T("已给出结果")))
+			} else {
+				r.Phase, r.Detail = "review", trial.Reason
+				p.Owner = append(p.Owner, r)
+			}
 		case awaitsWord(ctx, h, m, c):
 			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, current, reached(ctx, h, c)))
 		case calledOff && !active && c.LeftHalf():

@@ -52,14 +52,16 @@ func (c ownerCoverage) keeps() []coverageItem {
 // coverageRun is Alex going through the list by itself. Each piece gets one
 // turn. Whether it is finished then is for the owner to say.
 type coverageRun struct {
-	ID      string         `json:"id"`
-	Until   time.Time      `json:"until"`
-	Idle    time.Time      `json:"idle,omitzero"`     // since when nothing could begin
-	Why     string         `json:"why,omitempty"`     // nothing more begins, because of this
-	Stopped bool           `json:"stopped,omitempty"` // by the owner
-	Proved  bool           `json:"proved,omitempty"`  // whoever had a hand in it, see speaker
-	Ended   time.Time      `json:"ended,omitzero"`
-	Items   []coverageItem `json:"items"`
+	TrialJudge string           `json:"trial_judge,omitempty"`
+	Trial      domain.MessageID `json:"trial,omitempty"`
+	ID         string           `json:"id"`
+	Until      time.Time        `json:"until"`
+	Idle       time.Time        `json:"idle,omitzero"`     // since when nothing could begin
+	Why        string           `json:"why,omitempty"`     // nothing more begins, because of this
+	Stopped    bool             `json:"stopped,omitempty"` // by the owner
+	Proved     bool             `json:"proved,omitempty"`  // whoever had a hand in it, see speaker
+	Ended      time.Time        `json:"ended,omitzero"`
+	Items      []coverageItem   `json:"items"`
 }
 
 type coverageItem struct {
@@ -146,6 +148,11 @@ func takeOver(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time,
 		return "", err
 	}
 	run, before := newRun(h), was.items()
+	if !on && proved && trialAvailable(ctx, h) {
+		if last, err := h.store.LastAsked(ctx, tid); err == nil && !last.Unproved && last.By == theOwner {
+			run.Trial, run.TrialJudge = last.Message, trialJudge(h)
+		}
+	}
 	if on {
 		if run = *was.Run; run.Why != "" {
 			return stillEnding(run), nil
@@ -248,6 +255,9 @@ func takeNamed(ctx context.Context, h *Hub, tid domain.ThreadID, id string, prov
 	run.Idle, run.Proved = time.Time{}, run.Proved && proved
 	if err = saveCoverage(ctx, h, at, asList(h, run, c.Kept)); err != nil {
 		return "", err
+	}
+	if run.Trial != "" {
+		return say.T("「%s」接着做，最多 8 轮，最后等你验收。", plainLabel(it.Title, 48)), nil
 	}
 	return say.T("「%s」接着做，只做一轮，做完在回执里告诉你。", plainLabel(it.Title, 48)), nil
 }
@@ -357,6 +367,9 @@ func takeOld(ctx context.Context, h *Hub, tid domain.ThreadID, since time.Time, 
 		return "", err
 	}
 	text := say.T("放了很久的里，这 %d 件也接着做，每件只做一轮：", len(meant)) + "\n"
+	if run.Trial != "" {
+		text = say.T("放了很久的里，这 %d 件也接着做，每件最多 8 轮。", len(meant)) + "\n"
+	}
 	for _, r := range rows {
 		text += r.line()
 	}
@@ -683,6 +696,7 @@ type HandoverView struct {
 	Note  string        `json:"note,omitempty"`
 	Moved *openedFrom   `json:"moved_to,omitempty"`
 	Items []HandoverRow `json:"items"`
+	trial bool
 	at    time.Time
 }
 
@@ -739,7 +753,7 @@ func viewOf(ctx context.Context, h *Hub, c ownerCoverage) (v HandoverView, err e
 	if len(items) == 0 {
 		return v, nil
 	}
-	v = HandoverView{State: "list", at: c.At}
+	v = HandoverView{State: "list", at: c.At, trial: run.Trial != ""}
 	if v.Items, err = rowsOf(ctx, h, *run, items); err != nil || c.Run == nil {
 		return v, err
 	}
@@ -845,6 +859,9 @@ func rowsOf(ctx context.Context, h *Hub, run coverageRun, items []coverageItem) 
 		}
 		if run.ID != "" {
 			row.Label = say.T(pieceNames[row.rank()].name)
+			if run.Trial != "" && (row.State == pieceAnswered || row.State == pieceConfirm) {
+				row.Label = say.T("等你验收")
+			}
 		}
 		row.To = "/c/" + string(row.Thread)
 		if row.Mission != "" && (row.Thread == "" || row.State == pieceLeft || row.State == pieceQueued) {
@@ -1102,7 +1119,9 @@ func whatWasTaken(ctx context.Context, h *Hub, c ownerCoverage) (string, error) 
 	}
 	head := say.T("没完成的有 %d 件。", len(v.Items))
 	mine := n[pieceQueued] + n[pieceDoing]
-	if mine > 0 {
+	if mine > 0 && c.Run.Trial != "" {
+		head += say.T("我接着做其中 %d 件，同时最多两件，每件最多 8 轮，最后等你验收。", mine)
+	} else if mine > 0 {
 		head += say.T("我接着做其中 %d 件，同时最多做两件，每件只做一轮，做完停下等你看，要你批准的也停下等你。发布、推送、部署、删除、付费和对外发送都不做，留给你。", mine)
 	} else {
 		head += say.T("没有我能接着做的。")

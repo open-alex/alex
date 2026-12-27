@@ -46,6 +46,9 @@ func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) 
 		if off, err = callOffHandover(ctx, h, tid); err != nil {
 			return "", "", err
 		}
+		if stopContinuation(ctx, h, tid) {
+			off += say.T("不再接着做了。")
+		}
 		if asked, err := endChoice(ctx, h, tid, store.ChoiceStopped); err != nil {
 			return "", "", err
 		} else if asked {

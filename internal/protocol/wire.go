@@ -162,9 +162,10 @@ type NodeRegisterParams struct {
 	ManagedCodex     bool                 `json:"managed_codex,omitempty"`
 	ProjectDirs      bool                 `json:"project_dirs,omitempty"`
 	WorkdirProbe     bool                 `json:"workdir_probe,omitempty"`
-	Outsiders        bool                 `json:"outsiders,omitempty"`   // knows MethodAnswerOutsider
-	TurnRights       bool                 `json:"turn_rights,omitempty"` // a turn may do less, or more again, than the one before it in its session
-	OneTool          bool                 `json:"one_tool,omitempty"`    // keeps to DispatchCommandParams.OnlyTool
+	Outsiders        bool                 `json:"outsiders,omitempty"`    // knows MethodAnswerOutsider
+	TurnRights       bool                 `json:"turn_rights,omitempty"`  // a turn may do less, or more again, than the one before it in its session
+	BoundedWork      bool                 `json:"bounded_work,omitempty"` // enforces the restricted workspace for autonomous rounds
+	OneTool          bool                 `json:"one_tool,omitempty"`     // keeps to DispatchCommandParams.OnlyTool
 	ProtocolVersion  int                  `json:"protocol_version"`
 	NodeName         string               `json:"node_name"`
 	Labels           map[string]string    `json:"labels"`
@@ -208,6 +209,7 @@ type StagedAttachment struct {
 }
 
 type DispatchCommandParams struct {
+	BoundedWork    bool                  `json:"bounded_work,omitempty"`
 	By             string                `json:"by,omitempty"` // ByOwner or ByTask, and nothing where the Hub does not vouch for that
 	Skills         []Skill               `json:"skills,omitempty"`
 	SkillDigest    string                `json:"skill_digest,omitempty"`

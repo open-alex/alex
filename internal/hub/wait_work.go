@@ -256,6 +256,13 @@ func (w *workState) lookAtGoal(ctx context.Context, h *Hub, m domain.Mission) er
 	if w.thread = cmp.Or(w.thread, c.Thread); w.thread == "" && current != nil {
 		w.thread = current.ThreadID
 	}
+	if trial := recentTrial(ctx, h, m); trial.active() {
+		w.atWork()
+		return nil
+	} else if trial != nil && !trial.complete() {
+		w.asksHim(trial.Reason)
+		return nil
+	}
 	tracked := c.Phase != "" && c.Revision == m.CurrentRevisionNo
 	unsent := last != nil && last.Status == "failed" && last.SessionID == "" && !c.Since.After(settledAt(*last))
 	switch {
