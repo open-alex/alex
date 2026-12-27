@@ -752,7 +752,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	}
 
 	var deliveryErr error
-	anew, kept := true, ""
+	anew, kept, last := true, "", ""
 	if sess != nil {
 		cardBytes := 0
 		if tmpCard := BuildFeishuTurnCard(snap, opts); tmpCard != nil {
@@ -776,7 +776,8 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 				Visibility: target.Visibility,
 				Whole:      got.whole,
 			}, links)
-			if _, rErr := t.client.SendReplyCards(bgCtx, relayTarget, cards, "relay:"+t.seed); rErr != nil && deliveryErr == nil {
+			var rErr error
+			if last, rErr = t.client.SendReplyCards(bgCtx, relayTarget, cards, "relay:"+t.seed); rErr != nil && deliveryErr == nil {
 				deliveryErr = rErr
 			}
 		} else {
@@ -807,7 +808,6 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			Visibility:   target.Visibility,
 			Whole:        got.whole,
 		}, links)
-		var last string
 		last, deliveryErr = t.client.SendReplyCards(bgCtx, target, cards, "final:"+t.seed)
 		if snap.State == FeishuTurnStateResting && len(cards) == 1 {
 			kept = last // what it says is over some day, see overOnCard
@@ -828,7 +828,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, reaction)
 		if outboxID != "" {
 			if anew && feishuAgain(bgCtx, m.hub, outboxID) == again {
-				_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Card: kept, Shown: feishuShown{Anew: true}})
+				_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Card: kept, Shown: feishuShown{Anew: true, Answer: last}})
 			}
 			_ = m.hub.store.CloseOutbox(bgCtx, outboxID, status, again)
 		}
@@ -1105,8 +1105,12 @@ func (m *feishuLiveManager) OnApprovalRequested(ctx context.Context, apr domain.
 		defer cancel()
 
 		m.reactions.SetState(bgCtx, client, target.OriginMessageID, FeishuReactionWaitingHuman)
-		if _, err := m.sendApprovalCard(bgCtx, ref, th.Title); err == nil {
-			recordNotice(bgCtx, m.hub, string(apr.ID), "sent", "")
+		if sent, err := m.sendApprovalCard(bgCtx, ref, th.Title); err == nil {
+			state := noticeState{Message: sent}
+			if route, ok := privateRoute(bgCtx, m.hub, th.ID); ok && route.ChatID == target.ChatID && route.ChatType == target.ChatType {
+				state.ApprovalRoute = &route
+			}
+			_, _ = m.hub.store.CreateOutbox(bgCtx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: noticePrefix + string(apr.ID), PayloadJSON: state.String(), Status: "sent"})
 		}
 	})
 }

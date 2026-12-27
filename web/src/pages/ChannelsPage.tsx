@@ -45,6 +45,7 @@ const RECOMMENDED_SCOPES = [
   "im:message:send_as_bot",
   "im:message:readonly",
   "im:message.p2p_msg:readonly",
+  "im:message.reactions:read",
   "im:message.group_at_msg:readonly",
   "im:message.group_msg",
   "im:chat:read",
@@ -56,6 +57,7 @@ const RECOMMENDED_SCOPES = [
 const RECOMMENDED_EVENTS = [
   "im.message.receive_v1",
   "im.message.recalled_v1",
+  "im.message.reaction.created_v1",
   "im.chat.member.bot.added_v1",
   "im.chat.member.bot.deleted_v1",
   "im.chat.disbanded_v1",
@@ -752,6 +754,9 @@ export function ChannelsPage() {
                     <div className="text-[12.5px] text-[var(--ink-3)]"><Trans>
                       在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<strong>使用长连接接收事件</strong>（无需填 Webhook URL），订阅 <code className="font-mono">im.message.receive_v1</code> 与 <code className="font-mono">im.message.recalled_v1</code>，最后<strong>创建版本并发布</strong>。
                     </Trans></div>
+                    <p className="m-0 text-[12.5px] text-[var(--ink-2)] [overflow-wrap:anywhere]">
+                      {t`要让 Alex 收到私聊里的 OK，请开通 im:message.reactions:read 并订阅 im.message.reaction.created_v1。点 OK 不会批准操作，审批请用卡片上的按钮。`}
+                    </p>
                     <CodeBlock code={scopesJSON} language="json" filename="scopes.json" wrap maxHeight={210} />
                   </div>
                 </div>
@@ -1077,6 +1082,11 @@ export function ChannelsPage() {
                           <p className="m-0 text-[12.5px] leading-relaxed text-[var(--ink-2)]" title={status.lacks?.join("\n")}>
                             {t`这个机器人建得早，比现在新建的少 ${status.lacks?.length ?? 0} 项权限。群里后来才补上的 @、有人撤回消息、它被拉进群，这些它可能收不到。`}
                           </p>
+                          {status.lacks?.some((item) => item === "im:message.reactions:read" || item === "im.message.reaction.created_v1") && (
+                            <p className="m-0 text-[12.5px] text-[var(--ink-2)] [overflow-wrap:anywhere]">
+                              {t`私聊里的 OK 还收不到。请补齐表情读取权限和事件订阅。点 OK 不会批准操作。`}
+                            </p>
+                          )}
                           <Button className="self-start" size="sm" variant="secondary" onClick={() => setAdding(true)}>{t`补权限`}</Button>
                         </>
                       )}

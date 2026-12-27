@@ -1247,6 +1247,9 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	if client == nil {
 		return SendResult{}, say.Errorf("机器人正在重新连接，请稍后再发一次")
 	}
+	if ev.MsgType == okReaction {
+		return acknowledgeOK(ctx, h, ev, reply)
+	}
 	if text := cannotRead(ev.MsgType); text != "" {
 		return SendResult{StatusText: text}, errors.New(text)
 	}

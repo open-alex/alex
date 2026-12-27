@@ -75,6 +75,9 @@ func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, owner
 	if ev.ChatType == "p2p" && ev.SenderID != "" && ev.SenderID == cfg.OwnerOpenID && ev.ownerBinding == feishuOwnerBinding(cfg) {
 		route.OwnerScope = owner
 	}
+	if ev.MsgType == okReaction && route.OwnerScope != "" {
+		route.ReplyTo = ev.ParentID
+	}
 	r := replyTo(ctx, h, route)
 	r.key = "feishu-reply-" + ev.bot.key(ev.MessageID)
 	kept := r.route
