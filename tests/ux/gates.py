@@ -1,7 +1,7 @@
 """Translate go test -json into a release-gate receipt. A skip never counts as a pass.
 
   --part            the events of one part of go-tests.sh, which cannot have every gate
-  --without NAMES   tests that may be skipped here because what they need is not installed
+  --without TestPiNativeLoopback   permit the native Pi check to skip only if Pi is missing
 
 A test that only one system can do says so when it skips: "only on darwin". Elsewhere
 that is accepted, and listed under "elsewhere". There it has to run.
@@ -15,7 +15,7 @@ from pathlib import Path
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("out", type=Path)
 parser.add_argument("--part", action="store_true")
-parser.add_argument("--without", nargs="+", default=[])
+parser.add_argument("--without", nargs="+", choices=["TestPiNativeLoopback"], default=[])
 args = parser.parse_args()
 out = args.out
 milestones = {
@@ -208,9 +208,28 @@ required.update({key: [] for key in extra.values()})
 milestones["v0.4"] = [key for key in extra.values() if key.startswith("V04_")]
 milestones["v0.5"] = [key for key in extra.values() if key.startswith("V05_")]
 milestones["v3.0"] = [key for key in extra.values() if key.startswith("Alex3_")]
+
+
+def optional(package, name, reason):
+    # An unavailable test prerequisite does not excuse a broken test fixture.
+    if name == "TestPiNativeLoopback":
+        return (name in args.without and package == "github.com/open-alex/alex/cmd/alex"
+                and reason == "pi not installed")
+    top = name.partition("/")[0]
+    if top == "TestScenariosLive":
+        return reason.startswith("set ALEX_LIVE_CLI=1 to execute live CLI gate")
+    if top == "TestAskOnceLive":
+        return reason == "needs a real executor"
+    if top == "TestLiveRepoCopyTime":
+        return reason == "needs a repository"
+    if top in {"TestLiveSplitSet", "TestLiveTopicSet"}:
+        return reason == "no local exam requested"
+    return top.startswith("TestLive") and reason == "needs a real model"
+
+
 skipped = []
 failed = []
-elsewhere, bound = [], {}
+elsewhere, reasons, unexpected = [], {}, set()
 listed, ended = set(), set()
 sys.stdin.reconfigure(errors="replace")
 with (out / "go-events.jsonl").open("w") as events:
@@ -228,8 +247,8 @@ with (out / "go-events.jsonl").open("w") as events:
         if action == "listed":
             listed.add((package, name))
         if action == "output":
-            if only := re.search(r"_test\.go:\d+: only on (\w+)", record.get("Output", "")):
-                bound[package, name] = only[1]
+            if why := re.search(r"_test\.go:\d+: (.+)", record.get("Output", "")):
+                reasons[package, name] = why[1].strip()
             if not name or record.get("Output","").startswith(("--- FAIL", "    ", "panic:", "WARNING:")):
                 print(record.get("Output", ""), end="")
             continue
@@ -242,8 +261,12 @@ with (out / "go-events.jsonl").open("w") as events:
             ended.add((package, name))
         if action == "skip" and name:
             skipped.append(name)
-            if bound.get((package, name), sys.platform) != sys.platform:
+            reason = reasons.get((package, name), "")
+            only = re.match(r"only on (darwin|linux)(?:$|:)", reason)
+            if only and only[1] != sys.platform:
                 elsewhere.append(name)
+            elif not optional(package, name, reason):
+                unexpected.add(name)
         if action == "fail":
             failed.append(name or record.get("Package"))
         if action != "pass":
@@ -268,14 +291,14 @@ if not any(n.startswith("TestScenariosS/") for n in required["G06"]):
     missing.append("G06_watchdog")
 if args.part:
     missing = []
+    if not ended:
+        failed.append("the part ended without running any tests")
 else:
     failed += [f"{name} was not run" for _, name in sorted(listed - ended)]
 if not listed:
     failed.append("the tests were not listed")
-# These need a real model or executor, and have it in their names; tests/live runs them on purpose.
-live = re.compile(r"TestLive|TestScenariosLive$|TestAskOnceLive$")
-unexpected = sorted(n for n in set(skipped) - set(elsewhere) if not live.match(n.split("/")[0]) and n not in args.without)
-report = dict(scope="offline", tests=len(listed), ended=len(ended), milestones=milestones, passed=required, skipped=skipped, elsewhere=elsewhere, unexpected=unexpected, missing=missing, failed=failed)
+unexpected = sorted(unexpected)
+report = dict(scope="part" if args.part else "offline", tests=len(listed), ended=len(ended), milestones=milestones, passed=required, skipped=skipped, elsewhere=elsewhere, unexpected=unexpected, missing=missing, failed=failed)
 (out / "gates.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
 print(len(listed), "Go tests,", len(ended), "came to an end" + (" in this part" if args.part else ""))
 print("Gate receipt", out / "gates.json", "missing", missing, "failed", failed, "skipped", skipped, "unexpected", unexpected)

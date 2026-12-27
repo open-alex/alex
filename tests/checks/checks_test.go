@@ -544,3 +544,64 @@ exit 1
 		})
 	}
 }
+
+// A platform skip in one package must not cover a same-named skipped test in
+// another. A named live or native test can also skip for an unrelated reason.
+func TestSkippedTestsNeedTheirOwnReason(t *testing.T) {
+	other := "darwin"
+	if runtime.GOOS == other {
+		other = "linux"
+	}
+	const app = "github.com/open-alex/alex/cmd/alex"
+	for _, c := range []struct {
+		title, pkg, name, reason string
+		alsoElsewhere, allowed   bool
+	}{
+		{"same name", "example.test/p", "TestRoom", "no room", true, false},
+		{"unrelated live prefix", "example.test/p", "TestLivePanel", "broken fixture", false, false},
+		{"missing native Pi", app, "TestPiNativeLoopback", "pi not installed", false, true},
+		{"broken native Pi", app, "TestPiNativeLoopback", "bad installation", false, false},
+		{"Pi name reused", "example.test/p", "TestPiNativeLoopback", "pi not installed", false, false},
+	} {
+		t.Run(c.title, func(t *testing.T) {
+			out := t.TempDir()
+			var events strings.Builder
+			add := func(pkg, reason string) {
+				for _, action := range []string{"listed", "output", "skip"} {
+					r := map[string]string{"Package": pkg, "Action": action, "Test": c.name}
+					if action == "output" {
+						r["Output"] = "    audit_test.go:10: " + reason + "\n"
+					}
+					if e := json.NewEncoder(&events).Encode(r); e != nil {
+						t.Fatal(e)
+					}
+				}
+			}
+			if c.alsoElsewhere {
+				add("example.test/q", "only on "+other)
+			}
+			add(c.pkg, c.reason)
+			write(t, filepath.Join(out, "in"), events.String())
+			said, code := bash(t, out, `python3 "$GATES" "$OUT" --part --without TestPiNativeLoopback < in`, "GATES="+script(t, "ux/gates.py"), "OUT="+out)
+			var report struct {
+				Scope      string
+				Unexpected []string
+				Passed     map[string][]string
+			}
+			if err := json.Unmarshal([]byte(read(t, out, "gates.json")), &report); err != nil {
+				t.Fatal(err)
+			}
+			if (code == 0) != c.allowed || (len(report.Unexpected) == 0) != c.allowed {
+				t.Errorf("wrong skip result: %s", said)
+			}
+			if report.Scope != "part" {
+				t.Errorf("partial receipt marked %q", report.Scope)
+			}
+			for gate, names := range report.Passed {
+				if len(names) > 0 {
+					t.Errorf("skip counted towards %s: %v", gate, names)
+				}
+			}
+		})
+	}
+}
