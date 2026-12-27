@@ -1479,6 +1479,10 @@ msgstr "不用换"
 msgid "不用看"
 msgstr "不用看"
 
+#: src/components/WaitContext.tsx
+msgid "不符合原意？去事项页取消等待"
+msgstr "不符合原意？去事项页取消等待"
+
 #: src/components/Meet.tsx
 msgid "不等了，先写草稿"
 msgstr "不等了，先写草稿"
@@ -1916,6 +1920,10 @@ msgstr "任务清单"
 msgid "任务结束 · 记录"
 msgstr "任务结束 · 记录"
 
+#: src/components/home/TaskPane.tsx
+msgid "任务范围"
+msgstr "任务范围"
+
 #: src/components/chat/TalkTop.tsx
 #: src/components/home/TaskPane.tsx
 msgid "任务详情"
@@ -2191,6 +2199,8 @@ msgstr "你许可了「完全放开」：选这一档时，它不受目录限制
 
 #: src/components/chat/Talk.tsx
 #: src/components/home/SaidRow.tsx
+#: src/components/OwnerList.tsx
+#: src/components/WaitContext.tsx
 msgid "你说的"
 msgstr "你说的"
 
@@ -2718,6 +2728,14 @@ msgstr "全部 {0} 个档位主选就绪 · {readyHarnessCount} 类执行器在�
 #: src/shell/CommandPalette.tsx
 msgid "全部事项"
 msgstr "全部事项"
+
+#: src/components/home/TaskPane.tsx
+msgid "全部任务"
+msgstr "全部任务"
+
+#: src/components/home/TaskPane.tsx
+msgid "全部任务中有 {waiting} 件等你"
+msgstr "全部任务中有 {waiting} 件等你"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "全部停下"
@@ -3578,6 +3596,10 @@ msgstr "原计划"
 #: src/pages/MissionsPage.tsx
 msgid "原设备"
 msgstr "原设备"
+
+#: src/components/WaitContext.tsx
+msgid "原话已撤回"
+msgstr "原话已撤回"
 
 #: src/pages/AutomationsPage.tsx
 msgid "去「渠道」页"
@@ -6009,6 +6031,14 @@ msgstr "当前版本 {0} · {1}"
 msgid "当前筛选下没有设备"
 msgstr "当前筛选下没有设备"
 
+#: src/components/home/TaskPane.tsx
+msgid "当前话题"
+msgstr "当前话题"
+
+#: src/components/home/TaskPane.tsx
+msgid "当前话题暂无任务"
+msgstr "当前话题暂无任务"
+
 #: src/pages/CapabilityList.tsx
 msgid "影响主助理在你自己对话里的后续执行。仅使用已试运行的版本。"
 msgstr "影响主助理在你自己对话里的后续执行。仅使用已试运行的版本。"
@@ -7612,6 +7642,10 @@ msgstr "无法确定归属的记录"
 msgid "无法访问剪贴板，请导出 CSV"
 msgstr "无法访问剪贴板，请导出 CSV"
 
+#: src/components/home/TaskPane.tsx
+msgid "无法读取话题，请切换到全部任务"
+msgstr "无法读取话题，请切换到全部任务"
+
 #: src/pages/SkillCard.tsx
 msgid "无自定义技能"
 msgstr "无自定义技能"
@@ -8309,6 +8343,10 @@ msgstr "查看授权工具"
 msgid "查看更多"
 msgstr "查看更多"
 
+#: src/components/WaitContext.tsx
+msgid "查看本人原话"
+msgstr "查看本人原话"
+
 #: src/components/Continuation.tsx
 msgid "查看本轮答复"
 msgstr "查看本轮答复"
@@ -8316,6 +8354,10 @@ msgstr "查看本轮答复"
 #: src/pages/KnowledgePage.tsx
 msgid "查看来源与变更历史"
 msgstr "查看来源与变更历史"
+
+#: src/components/WaitContext.tsx
+msgid "查看登记的完整动作"
+msgstr "查看登记的完整动作"
 
 #: src/components/chat/chatUtils.ts
 msgid "查看知识关联"

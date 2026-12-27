@@ -87,7 +87,7 @@ export default class RequiredFlows {
       "away.spec.js": 8,
       "stuck.spec.js": 2,
       "usage.spec.js": 3,
-      "limits.spec.js": 13,
+      "limits.spec.js": 14,
       "changes.spec.js": 4,
       "undo.spec.js": 13,
       "copy.spec.js": 36,
@@ -184,6 +184,8 @@ export default class RequiredFlows {
       "thread-unread.spec.js": 3,
       "timeline-summary.spec.js": 3,
       "mobile-composer.spec.js": 4,
+      "topic-tasks.spec.js": 4,
+      "wait-origin.spec.js": 2,
     };
     // A focused run has its own directory and receipt. It can never replace a full gate.
     const wanted = this.selected ? new Set(this.selected) : null;
