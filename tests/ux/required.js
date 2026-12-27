@@ -58,7 +58,7 @@ export default class RequiredFlows {
       "stream.spec.js": 11,
       "chat-smooth.spec.js": 4,
       "task-sync.spec.js": 3,
-      "task-pane.spec.js": 6,
+      "task-pane.spec.js": 7,
       "narrow-work.spec.js": 2,
       "mission-review.spec.js": 7,
       "table-reader.spec.js": 3,

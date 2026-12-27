@@ -53,6 +53,8 @@
 .ax-outcome-heading,.ax-show-result { display:flex; align-items:center; gap:6px; }
 .ax-outcome-heading { color:var(--task-muted); font-size:12px; font-weight:550; }
 .ax-outcome .ax-quote { margin:7px 0; font-size:14px; line-height:1.6; font-weight:500; }
+.ax-outcome .ax-points { list-style:disc; margin:6px 0 10px; padding-inline-start:17px; line-height:1.65; }
+.ax-points li::marker { color:var(--task-muted); }
 .ax-outcome .ax-proof { font-size:12px; color:var(--task-muted); }
 .ax-outcome .ax-next { margin:10px 0 4px; font-size:13px; color:var(--attention-fg); font-weight:550; }
 .ax-outcome .ax-show-result { padding:6px 0 0; border:0; background:none; font-size:12px; color:var(--task-action); cursor:pointer; }

@@ -161,12 +161,12 @@ function Checklist({ data, disabled, onDone }: Omit<Props, "missionID"> & { data
                     {canReturn && !checked.includes(i) && (
                       <button
                         type="button"
-                        aria-label={t`未通过：${label}`}
+                        aria-label={failed.includes(i) ? t`取消标记：${label}` : t`标为需修改：${label}`}
                         aria-pressed={failed.includes(i)}
                         className="shrink-0 rounded-md border border-[var(--hairline)] px-2 py-1 text-xs text-[var(--ink-2)] hover:bg-[var(--fill)] disabled:opacity-50 aria-pressed:border-[var(--danger-fg)] aria-pressed:bg-[var(--danger-soft)] aria-pressed:text-[var(--danger-fg)]"
                         disabled={blocked}
                         onClick={() => select(i)}
-                      >{failed.includes(i) ? t`需修改` : t`未通过`}</button>
+                      >{failed.includes(i) ? t`取消标记` : t`标为需修改`}</button>
                     )}
                   </div>
                 ))}

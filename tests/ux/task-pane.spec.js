@@ -96,12 +96,16 @@ test.describe("阅读实际回复", () => {
       const panel = page.locator("[data-work-panel]");
       const outcome = panel.locator("[data-task-outcome]");
       await expect(outcome).toContainText("已核对发布版本，变更清单还缺一项。");
+      await expect(outcome.getByRole("listitem")).toHaveText(["版本号与构建记录一致。", "还需补上缓存迁移的负责人。"]);
+      await expect(outcome.getByText("还需补上缓存迁移的负责人。")).toBeInViewport();
       await expect(outcome).not.toContainText("git log");
       const review = panel.locator("[data-mission-review]");
       await review.getByRole("checkbox").first().check();
       await expect.poll(async ()=>(await read()).workspace.checked).toEqual([0]);
       await expect(outcome).toContainText("还需核对「列出变更」");
-      await expect(outcome).not.toContainText("已完成");
+      await expect(panel).not.toContainText("未通过");
+      await expect(outcome).not.toContainText(/已完成|操作记录/);
+      await expect(button(review, "标为需修改：列出变更")).toBeInViewport();
       await settledPanel(page.locator("[data-task-outcome]"), { parentDialog: true });
       if (width===1440) {
         await expect(criteria).toContainText("已核对 1 / 2");
@@ -111,8 +115,34 @@ test.describe("阅读实际回复", () => {
       await capture(page,"readable");
       await button(outcome,"展开回复").click();
       await expect(outcome).toContainText("git log -1");
+      await expect(outcome.getByText("还需补上缓存迁移的负责人。")).toHaveCount(1);
       await button(outcome,"收起回复").click();
       await expect(review.getByRole("checkbox").first()).toBeChecked();
+    } finally { device.leave(); }
+  });
+
+  test("只有清单的回复保留原话和顺序，不露出路径、命令或多余条目", async ({ page, site, request }) => {
+    const device = await connect(site.hub,"review",await pair(request,"review"));
+    try {
+      const pending = seedReview(request);
+      const turn = await device.turn();
+      const text = [
+        "## 核对记录", "", "1. cwd=/tmp/work", "2. `git status`", "3. /tmp/trace.log",
+        "4. **版本正确**。", "5. [迁移表](https://example.org/private) 缺负责人。",
+        "6. `release.json` 已复核。", "7. 其他信息请查附件。",
+      ].join("\n");
+      device.report(turn,"session.started",{});
+      device.report(turn,"assistant.message",{text,mission_item_id:turn.command_id});
+      device.report(turn,"session.completed",{mission_item_id:turn.command_id});
+      const {tid} = await pending;
+      await page.goto("/c/"+tid);
+      await button(page.locator("main"),"逐项验收").click();
+      const outcome = page.locator("[data-task-outcome]");
+      await expect(outcome.getByRole("listitem")).toHaveText(["版本正确。","迁移表 缺负责人。","release.json 已复核。"]);
+      await expect(outcome).not.toContainText(/tmp|git status|example\.org|其他信息|已回复/);
+      await button(outcome,"展开回复").click();
+      await expect(outcome).toContainText("其他信息请查附件。");
+      await expect(outcome).toContainText("/tmp/trace.log");
     } finally { device.leave(); }
   });
 

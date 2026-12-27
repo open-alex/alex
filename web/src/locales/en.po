@@ -3725,6 +3725,14 @@ msgstr "If you cancel, it will not start automatically when the condition is met
 msgid "取消导入"
 msgstr "Cancel import"
 
+#: src/components/MissionReview.tsx
+msgid "取消标记"
+msgstr "Unmark"
+
+#: src/components/MissionReview.tsx
+msgid "取消标记：{label}"
+msgstr "Unmark — {label}"
+
 #: src/components/OwnerList.tsx
 msgid "取消等待"
 msgstr "Cancel waiting"
@@ -8058,13 +8066,8 @@ msgid "未选择记录"
 msgstr "No record selected"
 
 #: src/components/home/Steps.tsx
-#: src/components/MissionReview.tsx
 msgid "未通过"
 msgstr "Failed"
-
-#: src/components/MissionReview.tsx
-msgid "未通过：{label}"
-msgstr "Mark as failed — {label}"
 
 #: src/pages/MissionsPage.tsx
 msgid "本人"
@@ -8363,6 +8366,14 @@ msgstr "View the project’s repositories"
 #: src/components/shell/Frame.tsx
 msgid "查看飞书"
 msgstr "Open Feishu"
+
+#: src/components/MissionReview.tsx
+msgid "标为需修改"
+msgstr "Mark for revision"
+
+#: src/components/MissionReview.tsx
+msgid "标为需修改：{label}"
+msgstr "Mark for revision — {label}"
 
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
@@ -12508,10 +12519,6 @@ msgstr "Paused by rate limit"
 #: src/components/TriggerDrawer.tsx
 msgid "隔多久"
 msgstr "Interval"
-
-#: src/components/MissionReview.tsx
-msgid "需修改"
-msgstr "Needs changes"
 
 #: src/pages/ChannelsPage.tsx
 msgid "需排查"

@@ -5,7 +5,7 @@ test.use({ entry: "domain", here: false });
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const checklist = ["列出发布日期", "手机上能打开", "保留旧链接", "加入联系方式"];
-const failed = (page, i) => button(page, "未通过：" + checklist[i]);
+const failed = (page, i) => page.getByRole("button", { name: new RegExp("^(标为需修改|取消标记)：" + checklist[i] + "$") });
 const passed = (page, i) => page.getByRole("checkbox", { name: checklist[i], exact: true });
 
 async function review({ page, request, site }, run) {
@@ -47,6 +47,13 @@ for (const width of [1440, 390]) {
   test("逐条验收，只把未通过的项目退回原对话，复验后完成 " + width, async ({ page, request, site }) => {
     await page.setViewportSize({ width, height: 900 });
     await review({ page, request, site }, async ({ device, first, finish, read }) => {
+      await expect(failed(page, 1)).toHaveText("标为需修改");
+      await failed(page, 1).click();
+      await expect(failed(page, 1)).toHaveText("取消标记");
+      await failed(page, 1).click();
+      await expect(failed(page, 1)).toHaveAttribute("aria-pressed", "false");
+      await expect(button(page, "退回修改")).toHaveCount(0);
+      expect((await read()).mailbox).toHaveLength(1);
       await failed(page, 1).click();
       await failed(page, 3).click();
       await expect(failed(page, 1)).toHaveAttribute("aria-pressed", "true");

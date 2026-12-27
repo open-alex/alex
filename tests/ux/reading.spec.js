@@ -43,6 +43,12 @@ for (const width of [390, 1440]) {
       run.writes(response);
       const result = page.locator("[data-turn-answer]").last();
       await expect(result.locator("table tbody tr")).toHaveCount(3);
+      const activity = page.locator("[data-work-panel] [data-doing-card]");
+      const current = page.locator('[role=treeitem][data-thread][aria-current=true]');
+      if (width === 1440) {
+        await expect(activity.locator('[data-bar="doing"]')).toBeVisible();
+        await expect(current).toHaveClass(/is-running/);
+      }
       await capture(page,"streaming");
       run.ends(response);
       await expect(page.locator('[id^="reply-"] [data-turn-answer] table tbody tr')).toHaveCount(3);
@@ -67,6 +73,11 @@ for (const width of [390, 1440]) {
       await test.info().attach("reading.json", {contentType:"application/json", body:JSON.stringify(reading)});
       expect.soft(Math.abs(reading.labelY - reading.actionY), "执行器和过程共用一行").toBeLessThan(5);
       expect.soft(reading.openEnd, "全表入口不能脱离表格").toBeLessThanOrEqual(Math.min(reading.tableEnd,reading.columnEnd)+3);
+      if (width === 1440) {
+        await expect(activity).toContainText("没有在做的");
+        await expect(current).toBeVisible();
+        await expect(current).not.toHaveClass(/is-running/);
+      }
       await capture(page,"conclusion");
       await toggle.click();
       await expect(trace.locator("[data-trace-thinking]")).toHaveText(["需要在变更清单里核对迁移负责人。"]);

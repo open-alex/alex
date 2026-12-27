@@ -3725,6 +3725,14 @@ msgstr "取消后不会在条件满足时自动开始，已有工作和记录会
 msgid "取消导入"
 msgstr "取消导入"
 
+#: src/components/MissionReview.tsx
+msgid "取消标记"
+msgstr "取消标记"
+
+#: src/components/MissionReview.tsx
+msgid "取消标记：{label}"
+msgstr "取消标记：{label}"
+
 #: src/components/OwnerList.tsx
 msgid "取消等待"
 msgstr "取消等待"
@@ -8058,13 +8066,8 @@ msgid "未选择记录"
 msgstr "未选择记录"
 
 #: src/components/home/Steps.tsx
-#: src/components/MissionReview.tsx
 msgid "未通过"
 msgstr "未通过"
-
-#: src/components/MissionReview.tsx
-msgid "未通过：{label}"
-msgstr "未通过：{label}"
 
 #: src/pages/MissionsPage.tsx
 msgid "本人"
@@ -8363,6 +8366,14 @@ msgstr "查看项目仓库关系"
 #: src/components/shell/Frame.tsx
 msgid "查看飞书"
 msgstr "查看飞书"
+
+#: src/components/MissionReview.tsx
+msgid "标为需修改"
+msgstr "标为需修改"
+
+#: src/components/MissionReview.tsx
+msgid "标为需修改：{label}"
+msgstr "标为需修改：{label}"
 
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
@@ -12508,10 +12519,6 @@ msgstr "限流暂停"
 #: src/components/TriggerDrawer.tsx
 msgid "隔多久"
 msgstr "隔多久"
-
-#: src/components/MissionReview.tsx
-msgid "需修改"
-msgstr "需修改"
 
 #: src/pages/ChannelsPage.tsx
 msgid "需排查"

@@ -39,17 +39,41 @@ function inlineWords(nodes: Paragraph["children"]): string | null {
   return text;
 }
 
-// Keep the source answer available and leave verification to the receipts.
-function excerpt(text: string, limit = 100) {
+function prose(node: Paragraph) {
+  const line = inlineWords(node.children)?.replace(/\s+/g, " ").trim();
+  if (!line || /^[[{`~<>|$]/.test(line) || /(?:^|\s)\w+=\S|[\\/][^\s/]+[\\/]|\b(?:mis|thr|ses|cmd|msg)_\w+|[!-~]{48}/.test(line)) return "";
+  if (line.includes("|") || line.includes("](") || line.includes("`")) return "";
+  return line;
+}
+
+function shorten(text: string, limit: number) {
+  const chars = Array.from(text);
+  return chars.length > limit ? chars.slice(0, limit).join("") + "…" : text;
+}
+
+// Quote a paragraph and its immediately following points, or a standalone
+// list. Don't join unrelated sections or turn these words into check results.
+function excerpt(text: string) {
+  let lead = "";
+  const points: string[] = [];
   for (const node of fromMarkdown(text.slice(0, 2400)).children) {
-    if (node.type !== "paragraph") continue;
-    const prose = inlineWords(node.children)?.replace(/\s+/g, " ").trim();
-    if (!prose || /^[[{`~<>|$]/.test(prose) || /(?:^|\s)\w+=\S|[\\/][^\s/]+[\\/]|\b(?:mis|thr|ses|cmd|msg)_\w+|[!-~]{48}/.test(prose)) continue;
-    if (prose.includes("|") || prose.includes("](") || prose.includes("`")) continue;
-    const chars = Array.from(prose);
-    return chars.length > limit ? chars.slice(0, limit).join("") + "…" : prose;
+    if (node.type === "list") {
+      let space = 140 - Array.from(lead).length;
+      for (const item of node.children) {
+        const first = item.children[0];
+        if (first?.type !== "paragraph") continue;
+        const line = prose(first);
+        if (!line) continue;
+        if (points.length === 3 || space < 16) break;
+        points.push(shorten(line, Math.min(space, 70)));
+        space -= Array.from(line).length;
+      }
+      if (points.length) break;
+    }
+    if (lead) break;
+    if (node.type === "paragraph") lead = shorten(prose(node), 100);
   }
-  return "";
+  return { lead, points };
 }
 
 export function TaskOutcome({ data }: { data: MissionDetail }) {
@@ -60,12 +84,12 @@ export function TaskOutcome({ data }: { data: MissionDetail }) {
   const rest = criteria.filter((_, i) => !workspace.checked?.includes(i));
   const left = rest.length;
   const instruction = last?.instruction ?? "";
-  const request = useMemo(() => excerpt(instruction, 40), [instruction]);
-  const quote = useMemo(() => {
-    const paragraph = excerpt(answer);
-    // An executor echoing the prompt has not supplied a conclusion.
-    return paragraph === excerpt(instruction) ? "" : paragraph;
-  }, [answer, instruction]);
+  const promptText = useMemo(() => excerpt(instruction), [instruction]);
+  const request = shorten(promptText.lead || promptText.points[0] || "", 40);
+  const quote = useMemo(() => excerpt(answer), [answer]);
+  // An executor echoing the prompt has not supplied a conclusion.
+  const lead = quote.lead !== promptText.lead ? quote.lead : "";
+  const points = quote.points.filter(line => !promptText.points.includes(line));
   const first = rest[0];
   const prompt = left === 1 && first ? t`还需核对「${first}」` : left ? t`还有 ${left} 项待核对` : t`验收条件已全部勾选`;
   const check = delivery?.steps
@@ -74,7 +98,10 @@ export function TaskOutcome({ data }: { data: MissionDetail }) {
   return (
     <div data-task-outcome className="ax-outcome">
       <div className="ax-outcome-heading"><Icon name="read" className="xs" />{t`本次结果`}</div>
-      <p className="ax-quote">{quote || (request ? t`已回复「${request}」` : t`已收到回复，具体内容可展开查看。`)}</p>
+      {!expanded && <>
+        {(lead || !points.length) && <p className="ax-quote">{lead || (request ? t`已回复「${request}」` : t`已收到回复，具体内容可展开查看。`)}</p>}
+        {!!points.length && <ul className="ax-points">{points.map((line, i) => <li key={i}>{line}</li>)}</ul>}
+      </>}
       <div className="ax-proof">{check}</div>
       {mission.Status === "active" && !!criteria.length && !delivery?.unfinished && <p className="ax-next">{prompt}</p>}
       <button type="button" className="ax-show-result" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
