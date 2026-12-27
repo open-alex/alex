@@ -136,7 +136,7 @@ function Dock() {
         {usage?.by_harness?.map((row) => (
           <div key={row.key} className="hm-used">
             <span className="logo"><ExecutorLogo executor={row.key} size="xs" variant="glyph" /></span><span className="ell">{HARNESS_DISPLAY[row.key]?.label ?? row.label}</span>
-            <span className="num">{t`${many(row.total_tokens)} · ${row.runs} 次`}</span>
+            <span className="num">{t`${many(row.total_tokens)} · ${row.runs} 条记录`}</span>
           </div>
         ))}
         <Line />

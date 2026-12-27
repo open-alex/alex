@@ -90,7 +90,7 @@ export function UsageHeatmap({ daily }: Props) {
         title={t`72 天活跃热力图`}
         description={
           hoverDay
-            ? t`${hoverDay.day} · ${formatTokens(hoverDay.tokens)} Token（缓存 ${formatTokens(hoverDay.cached)}）· ${hoverDay.runs} 次${hoverDay.cost > 0 ? ` · $${hoverDay.cost.toFixed(4)}` : ""}`
+            ? t`${hoverDay.day} · ${formatTokens(hoverDay.tokens)} Token（缓存 ${formatTokens(hoverDay.cached)}）· ${hoverDay.runs} 条记录${hoverDay.cost > 0 ? ` · $${hoverDay.cost.toFixed(4)}` : ""}`
             : activeDays > 0
               ? t`近 ${TOTAL_DAYS} 天内有 ${activeDays} 天活跃`
               : t`近 ${TOTAL_DAYS} 天暂无活动记录`
@@ -121,8 +121,8 @@ export function UsageHeatmap({ daily }: Props) {
                   onMouseLeave={() => setHoverDay(null)}
                   onFocus={() => setHoverDay(cell)}
                   onBlur={() => setHoverDay(null)}
-                  title={`${cell.day}: ${cell.tokens.toLocaleString(locale)} tokens · ${cell.runs} runs`}
-                  aria-label={t`${cell.day}: ${cell.tokens} tokens, ${cell.runs} 次`}
+                  title={t`${cell.day}: ${cell.tokens.toLocaleString(locale)} tokens, ${cell.runs} 条记录`}
+                  aria-label={t`${cell.day}: ${cell.tokens.toLocaleString(locale)} tokens, ${cell.runs} 条记录`}
                   className="aspect-square w-full rounded-[4px] border border-[var(--border)]/50 transition-transform hover:scale-110 focus:outline-none focus:ring-1 focus:ring-[var(--working)]"
                   style={{ background: levelColor(cell.level) }}
                 />

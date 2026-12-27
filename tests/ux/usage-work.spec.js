@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit, settledPanel } from "./fixture.js";
 import { connect, pair } from "./device.js";
 
 for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
@@ -8,13 +8,13 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
     test("用量归到事项和对话，能按发起人筛选并回原处", async ({ page, request, site }) => {
       test.setTimeout(60_000);
       const device = await connect(site.hub, "usage", await pair(request, "usage"));
-      const send = async (path, data, input) => {
+      const send = async (path, data, input, cost_usd) => {
         const response = await request.post("/api/v1/" + path, { data });
         expect(response.ok(), await response.text()).toBeTruthy();
         const turn = await device.turn();
         const mission = path.includes("missions/") ? { mission_item_id: turn.command_id } : {};
         device.report(turn, "session.started", mission);
-        for (const n of input) device.report(turn, "usage.reported", { ...mission, model: "fake", input_tokens: n, output_tokens: 1 });
+        for (const n of input) device.report(turn, "usage.reported", { ...mission, model: "fake", input_tokens: n, output_tokens: 1, cost_usd });
         device.report(turn, "assistant.message", { ...mission, text: "核对过了" });
         device.report(turn, "session.completed", mission);
         await expect.poll(async () => (await (await request.get("/api/v1/threads/" + turn.thread_id)).json()).session.Status).toBe("completed");
@@ -30,7 +30,9 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
         const other = await request.post("/api/v1/missions", { data: { title: "手册核对", goal: "对照附录" } });
         const second = (await other.json()).mission.ID;
         await send("missions/" + second + "/instruct", { request_id: "first", instruction: "查附录" }, [20, 40]);
-        const thread = await send("chat/send", { prompt: "单独整理一份笔记", harness: "fake" }, [400]);
+        // Only the separate conversation on desktop reports a price.
+        const paid = entry === "local";
+        const thread = await send("chat/send", { prompt: "单独整理一份笔记", harness: "fake" }, [400], paid ? 0.125 : undefined);
         await page.goto("/telemetry");
         const section = page.getByRole("region", { name: "花在哪件事" });
         await expect(section).toBeVisible();
@@ -49,11 +51,25 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
         await section.scrollIntoViewIfNeeded();
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
         await capture(page, "usage-work-" + width);
+        const heat = page.getByRole("img", { name: "近 72 天用量热力矩阵" });
+        const day = heat.locator("button").last();
+        await day.focus();
+        await expect(day).toHaveAttribute("title", /\d+ 条记录$/);
+        await expect(day).toHaveAccessibleName(/\d+ 条记录$/);
+        await expect(page.getByText(/Token（缓存 .*条记录/)).toBeVisible();
+        const bars = page.locator('button[aria-label*="tokens, "]:not([title])');
+        await expect(bars.last()).toHaveAccessibleName(/\d+ 条记录$/);
         const csv = page.waitForEvent("download");
         await page.getByRole("button", { name: /CSV/ }).click();
         const exported = await readFile(await (await csv).path(), "utf8");
         expect(exported).toContain("by_work," + id + ",手册核对,3,600,0,3,");
         expect(exported).toContain("by_work," + second + ",手册核对,2,60,0,2,");
+        const rows = exported.split("\n").slice(1);
+        for (const group of ["daily", "by_harness", "by_model", "by_node", "by_work"]) {
+          const costs = rows.filter((line) => line.startsWith(group + ",")).map((line) => line.split(",").at(-1));
+          expect.soft(costs, group).toContain(paid ? "0.125000" : "");
+          expect.soft(costs, group).not.toContain("0.000000");
+        }
         await page.getByLabel("谁发起的").selectOption("schedule");
         await expect(section.locator("[data-usage-work]")).toHaveCount(0);
         await page.getByLabel("谁发起的").selectOption("owner");
@@ -61,6 +77,18 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
         await expect(appendix).toContainText("62 Token");
         await work.getByRole("link").click();
         await expect(page).toHaveURL("/missions/" + id);
+
+        // Six reports across four turns. The model card and its drawer both show reports.
+        await visit(page, "模型");
+        const overview = page.locator("section").filter({ has: page.getByRole("heading", { name: "执行器概览" }) });
+        const card = overview.locator("[data-interactive]").filter({ hasText: "Fake" });
+        await expect.soft(card).toContainText(/用量记录\s*6/);
+        await card.click();
+        const sheet = page.getByRole("complementary", { name: "Fake 执行器详情" });
+        await expect.soft(sheet).toContainText(/用量记录\s*6/);
+        await expect(sheet).toContainText(paid ? /估算花费\s*\$0\.1250/ : /估算花费\s*—/);
+        await settledPanel(sheet);
+        await capture(page, "usage-executor-" + width);
       } finally {
         device.leave();
       }

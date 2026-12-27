@@ -644,7 +644,7 @@ test.describe("域名入口的侧栏用量", () => {
       await expect.soft(popup).toHaveAccessibleName("近 24 小时用量", { timeout: 2000 });
       await expect.soft(popup).toContainText("当前区间未上报费用", { timeout: 2000 });
       await expect.soft(popup).not.toContainText("$0.00", { timeout: 2000 });
-      await expect(popup).toContainText("322 · 2 次");
+      await expect(popup).toContainText("322 · 2 条记录");
       await capture(page, "rolling-day-unreported");
       report("reported", 0, 10, 0.25);
       await page.reload();

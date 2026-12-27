@@ -441,7 +441,7 @@ export function ModelsPage() {
 
                           <div className="grid grid-cols-3 gap-2 border-t border-[var(--hairline)] pt-2.5 text-[11px]">
                             <div>
-                              <div className="text-[var(--ink-3)]">{t`运行`}</div>
+                              <div className="text-[var(--ink-3)]">{t`用量记录`}</div>
                               <div className="font-mono font-medium tabular-nums">{usage?.runs ?? 0}</div>
                             </div>
                             <div>
@@ -451,7 +451,7 @@ export function ModelsPage() {
                             <div>
                               <div className="text-[var(--ink-3)]">{t`估算`}</div>
                               <div className="font-mono font-medium tabular-nums">
-                                {(usage?.cost_usd ?? 0) > 0 ? `$${usage!.cost_usd.toFixed(3)}` : "—"}
+                                {usage && usage.cost_usd > 0 ? `$${usage.cost_usd.toFixed(3)}` : "—"}
                               </div>
                             </div>
                           </div>

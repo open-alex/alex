@@ -100,7 +100,7 @@ export function UsageChart({ daily, rangeLabel }: Props) {
                       onMouseLeave={() => setHoverIdx(null)}
                       onFocus={() => setHoverIdx(rawIdx)}
                       onBlur={() => setHoverIdx(null)}
-                      aria-label={t`${pt.day}: ${daySum.toLocaleString(locale)} tokens, ${pt.runs} 次`}
+                      aria-label={t`${pt.day}: ${daySum.toLocaleString(locale)} tokens, ${pt.runs} 条记录`}
                       className={`group flex h-full min-w-0 flex-1 flex-col items-center justify-end rounded-t px-px focus:outline-none ${
                         active ? "bg-[var(--fill)]/70" : ""
                       }`}

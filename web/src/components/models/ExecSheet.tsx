@@ -155,7 +155,7 @@ export function ExecSheet({
             <div className="text-[11.5px] font-semibold text-[var(--ink-3)]">{t`累计使用与缓存命中`}</div>
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-                <div className="text-[11px] text-[var(--ink-3)]">{t`运行轮次`}</div>
+                <div className="text-[11px] text-[var(--ink-3)]">{t`用量记录`}</div>
                 <div className="mt-0.5 font-mono text-[15px] font-semibold tabular-nums">{usage?.runs ?? 0}</div>
               </div>
               <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
@@ -165,7 +165,7 @@ export function ExecSheet({
               <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
                 <div className="text-[11px] text-[var(--ink-3)]">{t`估算花费`}</div>
                 <div className="mt-0.5 font-mono text-[15px] font-semibold tabular-nums">
-                  ${(usage?.cost_usd ?? 0).toFixed(4)}
+                  {usage && usage.cost_usd > 0 ? `$${usage.cost_usd.toFixed(4)}` : "—"}
                 </div>
               </div>
             </div>
