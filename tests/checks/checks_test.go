@@ -239,7 +239,7 @@ if [ "$1" = kill ]; then
 	exit
 fi
 [ "$1 $2 $3" = "run --rm --name" ] || exit 0
-[ "$DIES" = 0 ] || exit 137
+[ "$RUN_EXIT" = 0 ] || exit "$RUN_EXIT"
 [ "$HANGS" = 0 ] || { echo $$ >"$BOXES/new" && mv "$BOXES/new" "$BOXES/$4" && exec sleep 100; }
 for one in "$@"; do
 	case $one in *:/out) out=${one%:/out} ;; *:/src:ro) src=${one%:/src:ro} ;; esac
@@ -255,7 +255,7 @@ cd "$src" && sed "s#/out#$out#g" ci-linux.sh >run.sh && exec bash -o pipefail ru
 	fake := t.TempDir()
 	write(t, filepath.Join(fake, "container"), container)
 	return repo, commitAll(t, repo), append(os.Environ(), "PATH="+fake+":"+os.Getenv("PATH"), "ALEX_LINUX_CACHE="+t.TempDir(), "BOXES="+t.TempDir(),
-		"NO_SERVICE=0", "NO_IMAGE=0", "TESTS_FAIL=0", "BINARY_FAILS=0", "DIES=0", "HANGS=0")
+		"NO_SERVICE=0", "NO_IMAGE=0", "TESTS_FAIL=0", "BINARY_FAILS=0", "RUN_EXIT=0", "HANGS=0")
 }
 
 type linuxResult struct{ Result, Reason, Commit, Tests, Binary string }
@@ -282,7 +282,8 @@ func TestLinuxAlwaysLeavesAResult(t *testing.T) {
 		{"image is missing", "NO_IMAGE=1", 3, "not_run", "golang:bookworm", "not_run", "not_run"},
 		{"a test fails", "TESTS_FAIL=1", 1, "failed", "Go 用例", "failed", "passed"},
 		{"the program fails", "BINARY_FAILS=1", 1, "failed", "发布程序", "passed", "failed"},
-		{"the container dies", "DIES=1", 137, "failed", "137", "not_run", "not_run"},
+		{"the container dies", "RUN_EXIT=137", 137, "failed", "137", "not_run", "not_run"},
+		{"container exits with reserved code", "RUN_EXIT=3", 1, "failed", "退出码 3", "not_run", "not_run"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := filepath.Join(t.TempDir(), "linux")

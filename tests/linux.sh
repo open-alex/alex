@@ -94,4 +94,5 @@ elif grep -qs '"binary": "failed"' "$out/parts.json"; then
 else
   reason="容器中途断了，退出码 $ended"
 fi
-[[ $result == passed ]] || exit "$((ended == 0 ? 1 : ended))"
+# run.sh treats 3 as not_run. Keep the container's actual code in the reason.
+[[ $result == passed ]] || exit "$((ended == 0 || ended == 3 ? 1 : ended))"
