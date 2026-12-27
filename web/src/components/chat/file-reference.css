@@ -1,0 +1,51 @@
+/* The path is still selectable when clipboard access is unavailable.
+   Names wrap within the reading column rather than widening the answer. */
+.ax-file-ref {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 7px;
+  vertical-align: baseline;
+  max-width: 100%;
+  margin-block: 2px;
+}
+.ax-file-ref .ax-file-name {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  padding: 1px 7px;
+  border-radius: 8px;
+  background: var(--surface-l2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--ink);
+  text-align: start;
+}
+.ax-file-ref .ax-file-name svg { flex-shrink: 0; }
+.alex-codex-prose .ax-file-ref .ax-file-name code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: .9em;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  unicode-bidi: isolate;
+}
+.ax-file-ref button.ax-file-name:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.ax-file-name[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.ax-file-ref button:focus-visible { outline: 2px solid var(--working-fg); outline-offset: 1px; }
+.ax-file-ref [role=alert] { flex-basis: 100%; order: 1; }
+@media (pointer: coarse) {
+  .ax-file-ref button { min-height: 36px; }
+}
+.ax-file-ref.ax-code-file { display: inline; margin: 0; }
+.ax-code-file > button[aria-expanded] {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: text-bottom;
+  padding-inline: 3px;
+  color: var(--ink-2);
+}
+.ax-code-file > button[aria-expanded=true] svg { transform: rotate(90deg); }
+.ax-code-file > button[aria-expanded=true] + code { user-select: all; }

@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { WrapText } from "lucide-react";
+import { ChevronDown, WrapText } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from "react-markdown";
 import remarkBreaks from "remark-breaks";
@@ -13,6 +13,8 @@ import { isJson } from "./chatUtils";
 import { DeviceFile, DevicePicture, FileInCode, readablePath } from "./DeviceFile";
 import { useDiagram } from "./useDiagram";
 import { ReadableTable } from "./TableReader";
+import { FileTypeIcon } from "./FileTypeIcon";
+import "./file-reference.css";
 
 const headButton = "inline-flex h-[24px] items-center gap-1 rounded-[5px] px-1.5 text-[11px] transition-colors";
 const quiet = "text-[var(--ink-3)] hover:bg-[var(--fill)] hover:text-[var(--ink)]";
@@ -204,6 +206,7 @@ function leadsTo(target = "", picture = false): { file?: string; page?: string }
 // itself. Never resolve these paths on the server.
 function ResultLink({ href: target, children, title, file, handed }: ComponentPropsWithoutRef<"a"> & { file?: string; handed?: boolean }) {
   const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready");
+  const [revealed, reveal] = useState<string>();
   const { file: path, page: href } = file ? { file } : leadsTo(target);
   if (href) {
     const away = /^https?:/i.test(href) && !(href + "/").startsWith(window.location.origin + "/");
@@ -220,31 +223,49 @@ function ResultLink({ href: target, children, title, file, handed }: ComponentPr
     );
   }
   if (!path) return <span>{children}</span>;
+  const name = path.split("/").at(-1) || path;
+  const canExpand = name !== path && path !== "./" + name;
+  const expanded = revealed === path;
+  const visiblePath = copy === "manual" || expanded || (!canExpand && !handed) ? path : name;
   const copyPath = async () => {
     try {
       await navigator.clipboard.writeText(path);
       setCopy("copied");
     } catch {
+      reveal(path);
       setCopy("manual");
     }
   };
   return (
     <span data-checkout-file className="[overflow-wrap:anywhere]">
-      {/* What he is handed is his by its name. Where it lies matters when he has to fetch it there. */}
-      {children} <code className="select-all" title={path}>{handed && copy !== "manual" ? path.split("/").at(-1) : path}</code>{" "}
-      <DeviceFile path={path} />
-      <button
-        type="button"
-        className="whitespace-nowrap text-[12px] text-[var(--working-fg)] hover:underline"
-        onClick={copyPath}
-        aria-live="polite"
-      >
-        {copy === "copied"
-          ? t`已复制路径`
-          : copy === "manual"
-            ? t`请选择路径复制`
-            : t`复制路径`}
-      </button>
+      {children !== name && <>{children}{" "}</>}
+      <span className="ax-file-ref">
+        {canExpand && copy !== "manual" ? (
+          <button type="button" className="ax-file-name" title={path} aria-expanded={expanded}
+            aria-label={expanded ? t`收起文件路径 ${name}` : t`展开文件路径 ${name}`}
+            onClick={() => reveal(expanded ? undefined : path)}>
+            <FileTypeIcon path={name} /><code>{visiblePath}</code>
+            <ChevronDown size={12} aria-hidden="true" />
+          </button>
+        ) : (
+          <span className="ax-file-name">
+            <FileTypeIcon path={name} /><code className="select-all" title={path}>{visiblePath}</code>
+          </span>
+        )}{" "}
+        <DeviceFile path={path} />
+        <button
+          type="button"
+          className="whitespace-nowrap text-[12px] text-[var(--working-fg)] hover:underline"
+          onClick={copyPath}
+          aria-live="polite"
+        >
+          {copy === "copied"
+            ? t`已复制路径`
+            : copy === "manual"
+              ? t`请选择路径复制`
+              : t`复制路径`}
+        </button>
+      </span>
     </span>
   );
 }
@@ -268,14 +289,8 @@ const components: Components = {
     const fenced = String(children ?? "").endsWith("\n");
     const isBlock = Boolean(match) || raw.includes("\n") || raw.length > (fenced ? 100 : 300);
     if (!isBlock) {
-      return (
-        <>
-          <code className={className} {...rest}>
-            {children}
-          </code>
-          {file !== undefined && <FileInCode text={raw} />}
-        </>
-      );
+      const code = <code className={className} {...rest}>{children}</code>;
+      return file === undefined ? code : <FileInCode key={raw} text={raw}>{code}</FileInCode>;
     }
     const lang = match?.[1] ?? (isJson(raw) ? "json" : undefined);
     if (lang?.toLowerCase() === "mermaid") return <Diagram code={raw} unfinished={"data-unfinished" in rest} />;

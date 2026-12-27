@@ -5044,6 +5044,11 @@ msgstr "Show reply"
 msgid "展开完整结果"
 msgstr "Show the full result"
 
+#: src/components/chat/DeviceFile.tsx
+#: src/components/chat/MarkdownMessage.tsx
+msgid "展开文件路径 {name}"
+msgstr "Show full path for {name}"
+
 #: src/components/chat/Composer.tsx
 msgid "展开输入框高度"
 msgstr "Make the input taller"
@@ -7230,6 +7235,11 @@ msgstr "Show fewer models"
 #: src/pages/ProjectRepositories.tsx
 msgid "收起扫描"
 msgstr "Collapse scan"
+
+#: src/components/chat/DeviceFile.tsx
+#: src/components/chat/MarkdownMessage.tsx
+msgid "收起文件路径 {name}"
+msgstr "Hide full path for {name}"
 
 #: src/components/RouteQuestions.tsx
 msgid "收起早先没听准的"

@@ -290,7 +290,15 @@ function flows(entry, width) {
       const answer = page.locator("[data-turn-answer]").filter({ hasText: "做好了" });
       const [made, other, full] = [0, 1, 2].map((n) => answer.locator("[data-checkout-file]").nth(n));
       await expect(made).toContainText("./从零装修手册.html");
+      await expect(full).toContainText("从零装修手册.html");
+      await expect(full).not.toContainText(/thr_|\/private\/|\/var\//);
+      expect((await full.boundingBox()).height).toBeLessThan(52);
+      await capture(page,"file-links");
+      await full.getByRole("button",{name:/^展开文件路径/}).click();
       await expect(full).toContainText(/手册 \/.+\/从零装修手册\.html/);
+      await expect(full.locator("code")).toBeVisible();
+      await full.getByRole("button",{name:/^收起文件路径/}).click();
+      await expect(full).not.toContainText(/thr_|\/private\/|\/var\//);
       for (const one of [made, full]) {
         const download = page.waitForEvent("download");
         await button(one, "下载").click();
@@ -315,7 +323,13 @@ function flows(entry, width) {
       const files = answer.locator("[data-file-in-code]");
       const check = async () => {
         await expect(files).toHaveCount(4);
+        await expect(answer).not.toContainText(/thr_|\/private\/|\/var\//);
+        const reveal = answer.getByRole("button",{name:"展开文件路径 清单.md"});
+        await reveal.click();
         await expect(answer.locator("code:has(+ [data-file-in-code])")).toHaveText(["清单.md", "清单.md:1", /^\/.+\/清单\.md$/, /^\.\/清单\.md\s*$/]);
+        await answer.getByRole("button",{name:"收起文件路径 清单.md"}).click();
+        await expect(answer).toContainText("/etc/hosts"); // Not a served file.
+        await expect(answer).not.toContainText(/thr_|\/private\/|\/var\//);
         for (const i of [0, 1, 2, 3]) {
           const download = page.waitForEvent("download");
           await files.nth(i).click();

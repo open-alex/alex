@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { Download } from "lucide-react";
+import { ChevronRight, Download } from "lucide-react";
 import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { hubRequest } from "@/api/webAccess";
@@ -53,7 +53,8 @@ async function askDevice(turn: string) {
 }
 
 /** 写成代码的一段如果是设备上取得到的文件，后面给一个下载。是不是由设备说，不看它长什么样。 */
-export function FileInCode({ text }: { text: string }) {
+export function FileInCode({ text, children }: { text: string; children?: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
   const turn = use(TurnOf);
   const had = useSyncExternalStore(watch, () => !!there.get(turn)?.has(text));
   useEffect(() => {
@@ -63,7 +64,24 @@ export function FileInCode({ text }: { text: string }) {
     toAsk.set(turn, new Set([text]));
     window.setTimeout(() => void askDevice(turn), 50);
   }, [turn, text]);
-  return had ? <DeviceFile path={text} small /> : null;
+  if (!had) return children ?? null;
+  const name = text.split("/").at(-1);
+  // A code sample or an unconfirmed path must never be rewritten. For a
+  // known long file reference, leave its exact text selectable on demand.
+  if (children && name && name !== text && text.length > 44) {
+    return (
+      <span className="ax-file-ref ax-code-file">
+        <button type="button" aria-expanded={expanded} title={text}
+          aria-label={expanded ? t`收起文件路径 ${name}` : t`展开文件路径 ${name}`}
+          onClick={() => setExpanded(!expanded)}>
+          <ChevronRight size={13} aria-hidden="true" />
+        </button>
+        {expanded ? children : <code title={text}>{name}</code>}
+        <DeviceFile path={text} small />
+      </span>
+    );
+  }
+  return <>{children}<DeviceFile path={text} small /></>;
 }
 
 async function fetchFile(turn: string, path: string) {

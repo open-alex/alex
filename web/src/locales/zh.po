@@ -5044,6 +5044,11 @@ msgstr "展开回复"
 msgid "展开完整结果"
 msgstr "展开完整结果"
 
+#: src/components/chat/DeviceFile.tsx
+#: src/components/chat/MarkdownMessage.tsx
+msgid "展开文件路径 {name}"
+msgstr "展开文件路径 {name}"
+
 #: src/components/chat/Composer.tsx
 msgid "展开输入框高度"
 msgstr "展开输入框高度"
@@ -7230,6 +7235,11 @@ msgstr "收起多余模型"
 #: src/pages/ProjectRepositories.tsx
 msgid "收起扫描"
 msgstr "收起扫描"
+
+#: src/components/chat/DeviceFile.tsx
+#: src/components/chat/MarkdownMessage.tsx
+msgid "收起文件路径 {name}"
+msgstr "收起文件路径 {name}"
 
 #: src/components/RouteQuestions.tsx
 msgid "收起早先没听准的"

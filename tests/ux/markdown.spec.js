@@ -81,8 +81,27 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const files = answer.locator("[data-checkout-file]");
       await expect(files).toHaveCount(2);
+      await expect(files.first()).toContainText("weekly-report.ics");
+      await expect(files.first()).not.toContainText("/private/tmp/");
+      await expect(files.last()).not.toContainText("/Users/me/");
+      for (const file of [files.first(), files.last()]) {
+        const reveal = file.getByRole("button", {name:/^展开文件路径/});
+        await expect(reveal).toHaveAttribute("aria-expanded", "false");
+        await reveal.press("Enter");
+        await expect(file.locator("button[aria-expanded]")).toHaveAttribute("aria-expanded","true");
+      }
       await expect(files.first()).toContainText("周报 /private/tmp/work/weekly-report.ics 下载 复制路径");
       await expect(files.last()).toContainText("菜单 /Users/me/菜单.md 下载 复制路径");
+      await capture(page,"paths-expanded");
+      for (const file of [files.first(),files.last()]) await file.getByRole("button", {name:/^收起文件路径/}).click();
+      await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable:true, value:{writeText:async (text)=>{window.lastCopied=text}} }));
+      await files.first().getByRole("button", {name:"复制路径"}).click();
+      await expect.poll(()=>page.evaluate(()=>window.lastCopied)).toBe("/private/tmp/work/weekly-report.ics");
+      await page.evaluate(()=>{navigator.clipboard.writeText=async ()=>{throw new Error("not available")}});
+      await files.last().getByRole("button", {name:"复制路径"}).click();
+      await expect(files.last()).toContainText("请选择路径复制");
+      await expect(files.last().locator("code")).toHaveText("/Users/me/菜单.md");
+      await page.evaluate(()=>{delete navigator.clipboard});
       await answer.locator("ol").first().scrollIntoViewIfNeeded();
       await capture(page, "markdown");
 
