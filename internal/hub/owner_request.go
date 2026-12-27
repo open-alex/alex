@@ -968,6 +968,9 @@ func (c *ownerCall) dropWork(ctx context.Context) (store.OwnerRequest, error) {
 		if control.Uncommitted.Open() {
 			return done, notCommitted(control)
 		}
+		if control.Reached != nil || control.Job != nil || len(control.Evidence) > 0 { // he has had it committed since
+			return done, err
+		}
 	}
 	if !control.PutOff || control.Reminder || control.WaitID != "" || control.Uncommitted.Open() {
 		return done, err

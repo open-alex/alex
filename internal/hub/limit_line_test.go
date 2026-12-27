@@ -629,6 +629,38 @@ func TestHeDropsSomethingElseThanWhatIsAnswered(t *testing.T) {
 	}
 }
 
+// He has stopped it halfway and then had it committed as it is. That is done, so what he does
+// not want is something else, and what comes after it need not wait.
+func TestHeDropsSomethingElseThanWhatHeHadCommitted(t *testing.T) {
+	s := newSite(t)
+	s.checks("passed")
+	tid, turn := s.takesOn("十分钟后把标题改短")
+	asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "time", "seconds": 600, "then": "把标题改短"})
+	s.ends(turn, "done")
+	mid := s.about(tid)
+	s.later(11 * time.Minute)
+	s.settle()
+	s.edit("title.go", "短")
+	turn = s.running()
+	mustStop(t, s.h, tid, "")
+	s.settle()
+	s.ends(turn, "killed")
+	s.settle()
+	s.says(tid, "检查并提交", nil)
+	s.settle()
+	s.wants(mid, "等你", "confirm", "等你确认是否做完")
+	turn = s.turn(tid, "日志不用看了")
+	if got, no := calls(t, s.h, turn.cmd, ownerRequestTool, map[string]any{"action": "drop"}); !strings.Contains(no, "没有还在等的事") {
+		t.Errorf("he reads %q, and the model %q", got["receipt"], no)
+	}
+	s.ends(turn, "done")
+	s.settle()
+	_, turn = s.takesOn("标题改完再写公告")
+	if got := asks(t, s.h, turn.cmd, map[string]any{"action": "wait", "until": "mission", "mission_id": string(mid), "then": "写公告"})["receipt"].(string); !strings.Contains(got, "已经做完了") {
+		t.Errorf("the next one waits: %q", got)
+	}
+}
+
 // He takes what there is of it as it is, and so it is done, whether he has said something
 // else there before or not.
 func TestHeTakesTheHalfInLineAsItIs(t *testing.T) {
