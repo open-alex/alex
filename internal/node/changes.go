@@ -87,10 +87,15 @@ func enter(ctx context.Context, dirs ...string) (string, func(), error) {
 
 // changesBegin remembers what the checkout looked like before a turn.
 func (d *Daemon) changesBegin(ctx context.Context, sid domain.SessionID, root string, theirs ...Change) error {
+	return d.beginWithPreview(ctx, sid, root, "", theirs...)
+}
+
+func (d *Daemon) beginWithPreview(ctx context.Context, sid domain.SessionID, root, preview string, theirs ...Change) error {
 	if err := d.arrive(ctx, sid, root); err != nil {
 		return err
 	}
 	g, n := asTheyAre(ctx, root)
+	n.PreviewRepo = preview
 	n.Why, n.Theirs = cmp.Or(n.Why, g.unfinished(ctx)), theirs
 	g.index = d.turnIndex(sid)
 	if err := os.MkdirAll(filepath.Dir(g.index), 0o700); err != nil {
@@ -197,7 +202,13 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID, late bool
 
 // lastTurn finds what is noted of a conversation's work on this device, and the
 // directory of its own if it still has one.
-func (d *Daemon) lastTurn(ctx context.Context, sid domain.SessionID) (c turnChanges, own WorktreeRecord, running bool, err error) {
+func (d *Daemon) lastTurn(ctx context.Context, sid domain.SessionID) (turnChanges, WorktreeRecord, bool, error) {
+	return d.lookupTurn(ctx, sid, nil)
+}
+
+// A preview is read-only. Undoing or putting changes back always goes
+// through lastTurn, which requires the ordinary workspace grant.
+func (d *Daemon) lookupTurn(ctx context.Context, sid domain.SessionID, preview *WorktreeDiff) (c turnChanges, own WorktreeRecord, running bool, err error) {
 	if rec, err := d.journal.worktree(ctx, sid); err == nil && isOwnDir(rec.WorktreePath) {
 		own = rec
 	}
@@ -219,7 +230,10 @@ func (d *Daemon) lastTurn(ctx context.Context, sid domain.SessionID) (c turnChan
 	// does not keep the owner from the work that was done for him there.
 	if own.WorktreePath == "" || d.grant != nil {
 		if err := d.mayShow(where); err != nil {
-			return c, own, running, err
+			if preview == nil || !d.canPreview(ctx, sid, c, where) {
+				return c, own, running, err
+			}
+			preview.UndoNote = say.T("这个仓库只允许查看改动，不能从这里撤销")
 		}
 	}
 	if !running && c.running != "" { // the device lost power, or the turn left too much to look through
@@ -235,11 +249,11 @@ func (d *Daemon) lastTurn(ctx context.Context, sid domain.SessionID) (c turnChan
 // turnChanges is what the owner sees of a conversation's work on this device: of
 // all its turns or of the last one, see protocol.TurnUndoRequest.
 func (d *Daemon) turnChanges(ctx context.Context, sid domain.SessionID, of string) (out WorktreeDiff, err error) {
-	c, own, running, err := d.lastTurn(ctx, sid)
+	c, own, running, err := d.lookupTurn(ctx, sid, &out)
 	if err != nil {
 		return out, err
 	}
-	if !running && c.before != "" {
+	if !running && c.before != "" && out.UndoNote == "" {
 		n, err := d.journal.note(ctx, sid, c.after)
 		if err != nil {
 			return out, err
@@ -289,6 +303,25 @@ func (d *Daemon) turnChanges(ctx context.Context, sid domain.SessionID, of strin
 		out.Files, out.Diff, out.Clipped, err = gitDir{root: c.root}.between(ctx, c.before, c.after)
 	}
 	return out, err
+}
+
+// A full-access turn can work elsewhere while another repository is
+// managed. A readback requires its own local record, the current grant and
+// an explicitly browsable directory. A Hub-supplied path is never enough.
+func (d *Daemon) canPreview(ctx context.Context, sid domain.SessionID, c turnChanges, root string) bool {
+	if d.grant == nil || !d.grant.FullAccess || root == "" {
+		return false
+	}
+	n, err := d.journal.note(ctx, sid, cmp.Or(c.running, c.after))
+	if err != nil || n.PreviewRepo != root {
+		return false
+	}
+	path, err := filepath.EvalSymlinks(root)
+	if err != nil || path != root {
+		return false
+	}
+	roots, err := projectRoots(d.cfg.NodeDir)
+	return err == nil && withinProjectRoot(roots, path) != ""
 }
 
 // mayShow keeps a look at changes within the directories this device was opened for.

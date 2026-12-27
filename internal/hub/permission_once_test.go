@@ -198,7 +198,12 @@ func (d *stopDevice) can(kind domain.HarnessKind, what string, value any) {
 			n.Harnesses[i].Capabilities = caps
 		}
 	}
-	if err = d.h.store.UpsertNode(d.t.Context(), n); err != nil {
+	if d.grant {
+		err = d.h.nodes.catalogFrom(d.t.Context(), d.id, d.h.nodes.conn(d.id), n.Harnesses)
+	} else {
+		err = d.h.store.UpsertNode(d.t.Context(), n)
+	}
+	if err != nil {
 		d.t.Fatal(err)
 	}
 }
@@ -236,7 +241,7 @@ func TestFullAccessPassesOverALimitedDevice(t *testing.T) {
 			h.nodes.DisconnectNode("nod_test")
 			onlyThese(t, h, domain.HarnessCC)
 			// The one that sorts first is limited, so that nothing but the tier speaks for the other.
-			kept := newStopDevice(t, h, "a", runs(domain.HarnessCC), func(_ *stopDevice, n *domain.Node) { n.Name = "限定的" })
+			kept := newStopDevice(t, h, "a", runs(domain.HarnessCC), func(d *stopDevice, n *domain.Node) { n.Name, d.grant, d.rights = "限定的", true, true })
 			kept.can(domain.HarnessCC, "edits", "/work")
 			if code, body := send(t, h, "bypass"); code == 200 || !strings.Contains(body, refused) {
 				t.Fatalf("%d %s, want %s", code, body, refused)
@@ -307,7 +312,7 @@ func TestALimitedDeviceDoesNotTakeOverInFullAccess(t *testing.T) {
 			h.nodes.DisconnectNode("nod_test")
 			onlyThese(t, h, domain.HarnessCodex, domain.HarnessCC)
 			mac := newStopDevice(t, h, "mac", runs(domain.HarnessCodex))
-			kept := newStopDevice(t, h, "kept", runs(domain.HarnessCC))
+			kept := newStopDevice(t, h, "kept", runs(domain.HarnessCC), func(d *stopDevice, _ *domain.Node) { d.grant, d.rights = true, true })
 			kept.can(domain.HarnessCC, "edits", "/work")
 			kept.can(domain.HarnessCC, "asks", true)
 			kept.can(domain.HarnessCC, "full_access", c.may)
@@ -408,7 +413,7 @@ func TestOldManagedNodeAndPerExecutorFullAccess(t *testing.T) {
 	h := newTestHub(t)
 	h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
 	h.nodes.DisconnectNode("nod_test")
-	d := newStopDevice(t, h, "limited", runs(domain.HarnessCC, domain.HarnessCodex, domain.HarnessAgy), func(d *stopDevice, _ *domain.Node) { d.grant = true })
+	d := newStopDevice(t, h, "limited", runs(domain.HarnessCC, domain.HarnessCodex, domain.HarnessAgy), func(d *stopDevice, _ *domain.Node) { d.grant, d.rights = true, true })
 	send := func(kind, mode, refusal string) {
 		t.Helper()
 		r := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"node": "limited", "harness": kind, "permission_mode": mode, "prompt": "检查清单"}, viaDomain)
@@ -446,7 +451,7 @@ func TestQueuedFullAccessRechecksTheGrant(t *testing.T) {
 	h := newTestHub(t)
 	h.nodes.DisconnectNode("nod_test")
 	oneAtATime(t, h)
-	d := newStopDevice(t, h, "limited", runs(domain.HarnessCC), func(d *stopDevice, _ *domain.Node) { d.grant = true })
+	d := newStopDevice(t, h, "limited", runs(domain.HarnessCC), func(d *stopDevice, _ *domain.Node) { d.grant, d.rights = true, true })
 	d.can(domain.HarnessCC, "full_access", true)
 	send := func(words, mode string) SendResult {
 		t.Helper()

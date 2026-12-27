@@ -320,3 +320,43 @@ test.describe("项目绑定的仓库", () => {
     expect(repo.git("diff", "--stat", start, "HEAD")).toBe("");
   });
 });
+
+test.describe("同一台设备上的另一仓库", () => {
+  test.use({ granted: true, sealed: true, entry: "domain" });
+  test("从已选对话看完全放开这一轮的改动，不开放撤销，设备收回许可后不再显示", async ({ page, request, repo, site, hubHome }) => {
+    test.setTimeout(60_000);
+    const other = join(hubHome, "another");
+    await mkdir(other);
+    const git = gitIn(other);
+    git("init", "-q", "-b", "main");
+    await writeFile(join(other, "calc.go"), before);
+    git("add", ".");
+    git("commit", "-qm", "start");
+    const file = join(hubHome, "nodes", "local", "workspace-grant.json");
+    const grant = JSON.parse(await readFile(file, "utf8"));
+    await writeFile(file, JSON.stringify({ ...grant, full_access: true }));
+    await site.restart();
+    const sent = await request.post("/api/v1/chat/send", {
+      data: { prompt: "改第一行", harness: "cc", cwd: other, permission_mode: "bypass" },
+    });
+    expect(sent.ok(), await sent.text()).toBeTruthy();
+    const { thread_id, session_id } = await sent.json();
+    const panel = await changesTab(page, thread_id);
+    await expect(panel).toContainText("这个仓库只允许查看改动，不能从这里撤销");
+    await expect(button(panel, "撤销上轮")).toHaveCount(0);
+    expect(await readFile(join(other, "calc.go"), "utf8")).toBe(after);
+    expect(await repo.read("calc.go")).toBe(before);
+    await capture(page, "another-repo");
+    await writeFile(file, JSON.stringify(grant));
+    await site.restart();
+    const denied = page.waitForResponse((r) => r.url().includes("/sessions/" + session_id + "/worktree/diff"), { timeout: 12_000 });
+    await page.goto("/c/" + thread_id);
+    await expect(page.getByText("改好了").first()).toBeVisible();
+    const result = await denied;
+    expect(result.status()).toBe(409);
+    expect(await result.text()).toContain("超出该设备允许的目录范围");
+    await expect(page.locator("[data-tab-diff]")).toHaveCount(0);
+    await expect(panel).toHaveCount(0);
+    await capture(page, "revoked");
+  });
+});
