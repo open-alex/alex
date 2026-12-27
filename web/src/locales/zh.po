@@ -1795,19 +1795,6 @@ msgstr "仅资料关联，不可执行"
 msgid "今天"
 msgstr "今天"
 
-#: src/components/shell/Frame.tsx
-msgid "今天 —"
-msgstr "今天 —"
-
-#. placeholder {0}: many(tokens)
-#: src/components/shell/Frame.tsx
-msgid "今天 {0} token"
-msgstr "今天 {0} token"
-
-#: src/components/shell/Frame.tsx
-msgid "今日用量"
-msgstr "今日用量"
-
 #: src/components/telemetry/BudgetCard.tsx
 msgid "今日花费"
 msgstr "今日花费"
@@ -1983,7 +1970,7 @@ msgstr "传一张图片当头像"
 msgid "估 ${0}"
 msgstr "估 ${0}"
 
-#. placeholder {0}: (all?.total_cost_usd ?? 0).toFixed(2)
+#. placeholder {0}: cost < 0.01 ? cost.toPrecision(2) : cost.toFixed(2)
 #: src/components/shell/Frame.tsx
 msgid "估 ${0} · 订阅制仅作参考口径"
 msgstr "估 ${0} · 订阅制仅作参考口径"
@@ -5908,6 +5895,7 @@ msgstr "当前使用内网明文 HTTP（<0>{0}</0>），仅建议在 Tailscale �
 msgid "当前区间无明细记录。"
 msgstr "当前区间无明细记录。"
 
+#: src/components/shell/Frame.tsx
 #: src/components/telemetry/UsageKpis.tsx
 msgid "当前区间未上报费用"
 msgstr "当前区间未上报费用"
@@ -11420,6 +11408,19 @@ msgstr "近 {TOTAL_DAYS} 天内有 {activeDays} 天活跃"
 #: src/components/telemetry/UsageHeatmap.tsx
 msgid "近 {TOTAL_DAYS} 天暂无活动记录"
 msgstr "近 {TOTAL_DAYS} 天暂无活动记录"
+
+#: src/components/shell/Frame.tsx
+msgid "近 24 小时 —"
+msgstr "近 24 小时 —"
+
+#. placeholder {0}: many(tokens)
+#: src/components/shell/Frame.tsx
+msgid "近 24 小时 {0} token"
+msgstr "近 24 小时 {0} token"
+
+#: src/components/shell/Frame.tsx
+msgid "近 24 小时用量"
+msgstr "近 24 小时用量"
 
 #: src/pages/TelemetryPage.tsx
 msgid "近 30 天"

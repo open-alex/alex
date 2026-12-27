@@ -112,6 +112,7 @@ function Dock() {
   const [open, setOpen] = useState<"look" | "usage">();
   const usage = useQuery({ queryKey: ["telemetry", "usage", "24h"], queryFn: () => api.telemetryUsage("24h"), refetchInterval: 30_000 }).data;
   const all = usage?.totals, tokens = (all?.input_tokens ?? 0) + (all?.output_tokens ?? 0);
+  const cost = all?.total_cost_usd ?? 0;
   const compact = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 });
   // 中文的“万”和后面的字之间一样要空一格，不然和数字粘在一起。
   const many = (n: number) => compact.formatToParts(n).map((part) => part.type === "compact" && locale === "zh-CN" ? " " + part.value.trim() : part.value).join("");
@@ -121,8 +122,8 @@ function Dock() {
   return (
     <div className="sb-dock">
       <button ref={me} type="button" className="avatar is-dock" aria-haspopup="menu" aria-expanded={open === "look"} aria-label={t`外观`} title={t`外观`} onClick={() => setOpen(open === "look" ? undefined : "look")}><Icon name="user" /></button>
-      <button ref={use} type="button" className="hm-usage" data-now aria-haspopup="dialog" aria-expanded={open === "usage"} aria-label={t`今日用量`} onClick={() => setOpen(open === "usage" ? undefined : "usage")}>
-        <span className="ell">{usage ? t`今天 ${many(tokens)} token` : t`今天 —`}</span>{saved && <span className="hm-sub">{saved}</span>}
+      <button ref={use} type="button" className="hm-usage" data-now aria-haspopup="dialog" aria-expanded={open === "usage"} aria-label={t`近 24 小时用量`} onClick={() => setOpen(open === "usage" ? undefined : "usage")}>
+        <span className="ell">{usage ? t`近 24 小时 ${many(tokens)} token` : t`近 24 小时 —`}</span>{saved && <span className="hm-sub">{saved}</span>}
       </button>
       <Menu open={open === "look"} onClose={close} anchor={me} title={t`外观`}>
         {themes.map(([to, name, icon]) => <Item key={to} icon={icon} name={name} on={theme === to} onPick={() => {
@@ -130,7 +131,7 @@ function Dock() {
           close();
         }} />)}
       </Menu>
-      <Menu open={open === "usage"} onClose={close} anchor={use} title={t`今日用量`} role="dialog">
+      <Menu open={open === "usage"} onClose={close} anchor={use} title={t`近 24 小时用量`} role="dialog">
         {!usage?.by_harness?.length && <Note>{t`最近 24 小时暂无用量记录。`}</Note>}
         {usage?.by_harness?.map((row) => (
           <div key={row.key} className="hm-used">
@@ -140,7 +141,7 @@ function Dock() {
         ))}
         <Line />
         <div className="hm-used"><span>{t`输入缓存命中率`}</span><span className="num">{all?.input_tokens ? Math.round((all.cache_hit_rate ?? 0) * 100) + "%" : "—"}</span></div>
-        <Note>{t`估 $${(all?.total_cost_usd ?? 0).toFixed(2)} · 订阅制仅作参考口径`}</Note>
+        {all && <Note>{cost > 0 ? t`估 $${cost < 0.01 ? cost.toPrecision(2) : cost.toFixed(2)} · 订阅制仅作参考口径` : t`当前区间未上报费用`}</Note>}
         <Item icon="target" name={t`查看可观测`} onPick={() => {
           close();
           navigate("/telemetry");

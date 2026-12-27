@@ -541,7 +541,7 @@ test("预算暂停后巡检说得出原因，并恢复自动派发", async ({ pa
   await input(page).fill("预算测试");
   await input(page).press("Control+Enter");
   await expect(page.getByText(/ack: 预算测试/)).toBeVisible();
-  await page.getByRole("button", { name: /今日用量/ }).click();
+  await page.getByRole("button", { name: /近 24 小时用量/ }).click();
   await button(page, "查看可观测").click();
   await expect(page.getByText("已自动暂停")).toBeVisible();
   await button(page, "立即巡检").click();
@@ -616,7 +616,45 @@ test("区分输入缓存命中率和有读取的记录占比，首条与后续�
   await expect(page.getByText(/会话首条.*0.0%/)).toBeVisible();
   await expect(page.getByText(/后续记录.*1 条/)).toBeVisible();
   await expect(page.getByText(/发生缓存读取的记录.*50.0%/)).toBeVisible();
-  await page.getByRole("button",{name:/今日用量/}).click();
+  await page.getByRole("button",{name:/近 24 小时用量/}).click();
   await expect(page.getByText(Math.round(pct)+"%",{exact:true})).toBeVisible();
   await capture(page,"cache-rates");
+});
+
+test.describe("域名入口的侧栏用量", () => {
+  // Keep the Hub between 06:00 and 18:00. The 23-hour-old event belongs to
+  // yesterday on its clock regardless of when this test runs.
+  test.use({ entry: "domain", hubZone: new Date().getUTCHours() < 12 ? "Etc/GMT-6" : "Etc/GMT+6" });
+  test("跨日只计近 24 小时，未上报费用时不写零", async ({ page, request, hubHome }) => {
+    const db = new DatabaseSync(join(hubHome, "alex.db"));
+    try {
+      const add = db.prepare("INSERT INTO usage_events(id,session_id,thread_id,node_id,harness,model,input_tokens,output_tokens,cost_usd,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)");
+      const report = (id, hours, tokens, cost) => add.run(id, "ses_" + id, "thr_" + id, "nod_usage", "codex", "fake", tokens, 1, cost, new Date(Date.now() - hours * 3600_000).toISOString());
+      report("outside", 25, 5000, 3);
+      report("yesterday", 23, 300, 0);
+      report("today", 1, 20, 0);
+      const json = await (await request.get("/api/v1/telemetry/usage?range=24h")).json();
+      expect(json.daily.map((day) => day.input_tokens)).toEqual([300, 20]);
+      expect(json.totals.total_cost_usd).toBe(0);
+      await page.goto("/");
+      const usage = page.locator(".sb-dock .hm-usage");
+      await expect.soft(usage).toContainText("近 24 小时 322 token", { timeout: 3000 });
+      await usage.click();
+      const popup = page.getByRole("dialog").filter({ hasText: "输入缓存命中率" });
+      await expect.soft(popup).toHaveAccessibleName("近 24 小时用量", { timeout: 2000 });
+      await expect.soft(popup).toContainText("当前区间未上报费用", { timeout: 2000 });
+      await expect.soft(popup).not.toContainText("$0.00", { timeout: 2000 });
+      await expect(popup).toContainText("322 · 2 次");
+      await capture(page, "rolling-day-unreported");
+      report("reported", 0, 10, 0.25);
+      await page.reload();
+      await expect(usage).toContainText("333 token");
+      await usage.click();
+      await expect(popup).toContainText("$0.25");
+      await expect(popup).not.toContainText("当前区间未上报费用");
+      await capture(page, "rolling-day-reported");
+    } finally {
+      db.close();
+    }
+  });
 });

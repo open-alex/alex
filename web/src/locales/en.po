@@ -1795,19 +1795,6 @@ msgstr "Reference link only, cannot run"
 msgid "今天"
 msgstr "Today"
 
-#: src/components/shell/Frame.tsx
-msgid "今天 —"
-msgstr "Today —"
-
-#. placeholder {0}: many(tokens)
-#: src/components/shell/Frame.tsx
-msgid "今天 {0} token"
-msgstr "Today {0} tokens"
-
-#: src/components/shell/Frame.tsx
-msgid "今日用量"
-msgstr "Usage today"
-
 #: src/components/telemetry/BudgetCard.tsx
 msgid "今日花费"
 msgstr "Today’s spend"
@@ -1983,7 +1970,7 @@ msgstr "Upload a picture"
 msgid "估 ${0}"
 msgstr "Est. ${0}"
 
-#. placeholder {0}: (all?.total_cost_usd ?? 0).toFixed(2)
+#. placeholder {0}: cost < 0.01 ? cost.toPrecision(2) : cost.toFixed(2)
 #: src/components/shell/Frame.tsx
 msgid "估 ${0} · 订阅制仅作参考口径"
 msgstr "Est. ${0} · subscription plans: for reference only"
@@ -5908,6 +5895,7 @@ msgstr "This uses plain HTTP on your network (<0>{0}</0>). Only do that over Tai
 msgid "当前区间无明细记录。"
 msgstr "No detailed records in this range."
 
+#: src/components/shell/Frame.tsx
 #: src/components/telemetry/UsageKpis.tsx
 msgid "当前区间未上报费用"
 msgstr "No cost reported in this range"
@@ -11420,6 +11408,19 @@ msgstr "Active on {activeDays} of the last {TOTAL_DAYS} days"
 #: src/components/telemetry/UsageHeatmap.tsx
 msgid "近 {TOTAL_DAYS} 天暂无活动记录"
 msgstr "No activity in the last {TOTAL_DAYS} days"
+
+#: src/components/shell/Frame.tsx
+msgid "近 24 小时 —"
+msgstr "Last 24h —"
+
+#. placeholder {0}: many(tokens)
+#: src/components/shell/Frame.tsx
+msgid "近 24 小时 {0} token"
+msgstr "Last 24h {0} tokens"
+
+#: src/components/shell/Frame.tsx
+msgid "近 24 小时用量"
+msgstr "Usage in the last 24 hours"
 
 #: src/pages/TelemetryPage.tsx
 msgid "近 30 天"

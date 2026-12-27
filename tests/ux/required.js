@@ -111,7 +111,7 @@ export default class RequiredFlows {
       "pairing.spec.js": 1,
       "projects.spec.js": 5,
       "resources.spec.js": 8,
-      "workspace.spec.js": 27,
+      "workspace.spec.js": 28,
       "automations.spec.js": 17,
       "schedule.spec.js": 5,
       "palette.spec.js": 6,
