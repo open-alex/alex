@@ -29,6 +29,10 @@ func (h *Hub) ReconcileOrphanSessions(ctx context.Context, nodeID domain.NodeID,
 	if err != nil {
 		return 0, err
 	}
+	turns, err := openTurns(ctx, h)
+	if err != nil {
+		return 0, err
+	}
 	cutoff := h.now().Add(-minAge)
 	reconciled := 0
 	for _, sess := range running {
@@ -41,7 +45,7 @@ func (h *Hub) ReconcileOrphanSessions(ctx context.Context, nodeID domain.NodeID,
 		if !sess.UpdatedAt.IsZero() && sess.UpdatedAt.After(cutoff) {
 			continue
 		}
-		if h.reconcileSingleOrphan(ctx, sess, orphanOnReturn) {
+		if giveUp(ctx, h, sess, turns[sess.ID], orphanOnReturn) {
 			reconciled++
 		}
 	}

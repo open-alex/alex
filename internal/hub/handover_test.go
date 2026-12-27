@@ -1352,6 +1352,32 @@ func TestNothingIsGoneOnWithThatStillRuns(t *testing.T) {
 	d.stands(id, "汇总反馈", "left", "没能开始：设备仍在执行")
 }
 
+// A device can be back before it is noted what it was at when it dropped off. Its turn is
+// over all the same, and what he says next goes out.
+func TestADeviceIsBackBeforeItIsNotedThatItLeft(t *testing.T) {
+	d := newOpenDesk(t)
+	tid := chat(t, d.h, "汇总反馈", withCC(nil)).ThreadID
+	d.mac.works(d.next(), "a")
+	d.mac.drop()
+	waitForCondition(t, 5*time.Second, func() bool {
+		d.h.mu.Lock()
+		defer d.h.mu.Unlock()
+		noted := len(d.h.recoveries) > 0
+		clear(d.h.recoveries)
+		return noted
+	}, "it to be noted")
+	d.later(time.Minute)
+	d.mac.connect()
+	waitForCondition(t, 5*time.Second, func() bool {
+		open, err := d.h.store.OpenDeliveries(t.Context())
+		return err == nil && len(open) == 0
+	}, "the turn to be over")
+	tell(t, d.h, tid, "接着汇总", nil)
+	if next := d.next(); next.UserPrompt != "接着汇总" {
+		t.Fatal(next.UserPrompt)
+	}
+}
+
 // It means all of it wherever he says so, also where something waits, and that goes on
 // waiting.
 func TestAllOfItIsCalledOffFromWhereSomethingWaits(t *testing.T) {
