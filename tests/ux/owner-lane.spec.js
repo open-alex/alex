@@ -215,7 +215,7 @@ for (const width of [1440, 390])
       await expect(homeCards(page)).toHaveCount(0);
       expect(sent).toEqual([
         ["answer", { generation: "gen_ready", instruction: "再补一段鉴权说明" }],
-        ["workspace", { revision: 3, action: "complete", checked: [0, 1] }],
+        ["workspace", { revision: 3, action: "complete", checked: [0, 1], expected_checked: [] }],
       ]);
       await capture(page, "confirmed");
     });

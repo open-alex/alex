@@ -31,6 +31,7 @@ interface Props {
   waits: boolean;
   onNew?: () => void;
   onSources: () => void;
+  onTask?: () => void;
   /** 转到终端，现在不能转的没有。 */
   onTerminal?: () => void;
   moving: boolean;
@@ -61,6 +62,7 @@ export function TalkTop(props: Props) {
       {thread && (mission.href
         ? <Link href={mission.href} className="btn xs ghost hm-mission" aria-label={t`查看关联事项`} title={mission.title}><Icon name="target" className="xs" /><span className="ell">{mission.title}</span></Link>
         : <button type="button" className="btn xs ghost" onClick={mission.open}><Icon name="target" className="xs" />{t`关联事项`}</button>)}
+      {props.onTask && <button type="button" className="ibtn sm" aria-label={t`任务详情`} title={t`任务详情`} onClick={props.onTask}><Icon name="list" /></button>}
       {thread && <button ref={button} type="button" className={topic ? "btn xs ghost hm-mission" : "ibtn sm"} aria-haspopup="menu" aria-expanded={asking} aria-label={about} title={about} onClick={() => setAsking(!asking)}><Icon name={noMatter ? "edit" : "suites"} className="xs" />{topic && <span className="ell">{topic.title}</span>}</button>}
       <span className="hm-sp" />
       {views}
@@ -79,7 +81,7 @@ export function TalkTop(props: Props) {
 }
 
 /** 手机的顶栏。左边回总台，右边新开一条，其余在「更多」里。别的对话在底栏的「对话」里。 */
-function PhoneTop({ title, thread, topic, noMatter, harness, node, usage, diff, onNew, onSources, onTerminal, mission, views, button, about, onAbout, children }: Props & { mission: ReturnType<typeof useThreadMission>; views: ReactNode; button: RefObject<HTMLButtonElement | null>; about: string; onAbout: () => void; children: ReactNode }) {
+function PhoneTop({ title, thread, topic, noMatter, harness, node, usage, diff, onNew, onSources, onTerminal, onTask, mission, views, button, about, onAbout, children }: Props & { mission: ReturnType<typeof useThreadMission>; views: ReactNode; button: RefObject<HTMLButtonElement | null>; about: string; onAbout: () => void; children: ReactNode }) {
   const [, navigate] = useLocation();
   const [open, setOpen] = useState(false);
   const then = (go: () => void) => () => {
@@ -101,6 +103,7 @@ function PhoneTop({ title, thread, topic, noMatter, harness, node, usage, diff, 
         </div>
         <Menu open={open} onClose={() => setOpen(false)} anchor={button} title={t`更多`} bare>
           {diff && <Item icon="branch" name={diff.shown ? t`关闭代码改动标签` : t`代码改动`} onPick={then(diff.shown ? diff.onClose : diff.onOpen)} />}
+          {onTask && <Item icon="list" name={t`任务详情`} onPick={then(onTask)} />}
           <Item icon="target" name={mission.href ? t`查看关联事项` : t`关联事项`} sub={mission.href && mission.title} onPick={then(() => (mission.href ? navigate(mission.href) : mission.open()))} />
           <Item icon={noMatter ? "edit" : "suites"} name={topic ? topic.title : noMatter ? about : t`归到哪件事…`} sub={topic && t`${topic.n} 条对话`} aria-label={about} onPick={then(onAbout)} />
           <Item icon="spec" name={t`辅助信息与工程详情`} onPick={then(onSources)} />

@@ -13,7 +13,7 @@ import { useOwnerRows } from "@/lib/useOwnerRows";
 import { useWorkStatus, waitForMission } from "@/lib/workStatus";
 
 /** 这条对话归的那件事：等他决定的就在这里按，还在等的、在检查的写一句。行和右栏是同一种。 */
-export function Matter({ id, thread }: { id?: string; thread: string }) {
+export function Matter({ id, thread, onReview }: { id?: string; thread: string; onReview?: () => void }) {
   const { data, dataUpdatedAt: now } = useWorkStatus(!!id);
   const owner = useOwnerRows(
     data?.owner.filter((item) => item.mission_id === id && !!item.generation && !item.approval_id && !item.choice && (!item.thread_id || item.thread_id === thread)).slice(0, 1) ?? [],
@@ -34,7 +34,7 @@ export function Matter({ id, thread }: { id?: string; thread: string }) {
       {asks ? (
         <div data-line="matter" className="companion-vrow">
           <section role="region" aria-label={t`这件事等你决定`} className="companion-panel-card is-attention hm-card">
-            <Rows rows={owner}>{(own) => <WorkRow key={own.row.key} own={own} now={now} data={data} ask={owner.ask} />}</Rows>
+            <Rows rows={owner}>{(own) => <WorkRow key={own.row.key} own={own} now={now} data={data} ask={owner.ask} onReview={onReview} />}</Rows>
             <Receipt of={owner} />
           </section>
         </div>

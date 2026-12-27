@@ -1,0 +1,72 @@
+/* The task pane lives in the existing right rail and phone sheet. */
+.ax-tasks, .ax-criteria, .ax-task-switch {
+  --task-hair: var(--border);
+  --task-muted: var(--ink-2);
+  --task-hover: var(--fill);
+  --task-action: var(--working-fg);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.look :is(.ax-tasks,.ax-criteria,.ax-task-switch) {
+  --task-hair: var(--hairline);
+  --task-muted: var(--secondary);
+  --task-hover: var(--hover, var(--fill));
+  --task-action: var(--status-working, var(--working-fg));
+}
+.ax-tasks { display:flex; flex-direction:column; gap:14px; font-size:13px; line-height:1.55; }
+.ax-tasks-top, .ax-task-label, .ax-task-links, .ax-task-switch {
+  display:flex; align-items:center; gap:7px; flex-wrap:wrap;
+}
+.ax-tasks-top, .ax-task-switch { justify-content:space-between; }
+.ax-tasks-top { border-bottom:1px solid var(--task-hair); padding:0 2px 8px; }
+.ax-tasks-top > span { font-weight:600; color:var(--task-muted); }
+.look .ax-task-switch {
+  width:100%; padding:6px 8px; border:0; border-radius:8px; background:transparent;
+  color:var(--task-muted); font-size:13px; cursor:pointer;
+}
+.ax-task-switch span { margin-right:auto; }
+.look .ax-task-link {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; width:100%;
+  text-align:left; align-items:center; gap:3px 8px; border:0;
+  border-radius:9px; background:transparent; color:inherit; cursor:pointer;
+  text-decoration:none; padding:9px 8px; font:inherit;
+}
+.look :is(.ax-task-switch,.ax-task-link):hover { background:var(--task-hover); }
+.ax-task-link > span { font-weight:500; }
+.ax-task-link small { grid-column:1; }
+.ax-task-link small, .ax-task-link > span {
+  overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+}
+.ax-task-link > svg { grid-row:1/3; grid-column:2; color:var(--task-muted); }
+.ax-task-label { font-size:12px; color:var(--task-muted); font-weight:550; padding:0 8px; }
+.ax-task-label span { margin-left:auto; font-weight:400; font-variant-numeric:tabular-nums; }
+.ax-task-label i { height:7px; width:7px; border-radius:50%; background:var(--task-muted); }
+[data-task-group=owner] .ax-task-label i { background:var(--status-attention, var(--attention-fg)); }
+[data-task-group=doing] .ax-task-label i { background:var(--task-action); }
+[data-task-group=done] .ax-task-label i { background:var(--status-success,var(--success-fg)); }
+.ax-task-detail { min-width:0; display:flex; flex-direction:column; gap:13px; }
+.ax-task-detail .ax-task-label { padding:0; }
+.ax-task-detail h3 { font-size:15px; font-weight:600; margin:5px 0; line-height:1.45; }
+.ax-task-detail p { margin:4px 0; }
+.ax-task-detail small, .ax-task-link small { display:block; font-size:12px; color:var(--task-muted); }
+.ax-outcome { padding:12px; border-radius:13px; border:1px solid var(--task-hair); background:var(--surface); }
+.ax-outcome-heading,.ax-show-result { display:flex; align-items:center; gap:6px; }
+.ax-outcome-heading { color:var(--task-muted); font-size:12px; font-weight:550; }
+.ax-outcome .ax-quote { margin:7px 0; font-size:14px; line-height:1.6; font-weight:500; }
+.ax-outcome .ax-proof { font-size:12px; color:var(--task-muted); }
+.ax-outcome .ax-next { margin:10px 0 4px; font-size:13px; color:var(--attention-fg); font-weight:550; }
+.ax-outcome .ax-show-result { padding:6px 0 0; border:0; background:none; font-size:12px; color:var(--task-action); cursor:pointer; }
+.ax-outcome .ax-raw { border-top:1px solid var(--task-hair); padding-top:8px; margin-top:8px; }
+.ax-outcome .ax-raw .alex-codex-prose { font-size:13px; }
+@media (pointer:coarse) { .ax-outcome .ax-show-result { min-height:44px; } }
+.ax-task-links { font-size:12.5px; gap:5px 12px; }
+.ax-criteria { color:var(--task-muted); width:100%; margin-top:4px; font-size:12px; }
+.ax-criteria ul { margin:3px 0 4px; list-style:disc; padding-inline-start:16px; }
+.ax-criteria .ax-review-open { padding:3px 0; font-weight:550; color:var(--task-action); background:none; border:none; cursor:pointer; }
+.ax-criteria > [data-mission-review] { margin-top:8px; }
+.ax-task-detail [data-mission-review] { font-size:13px; }
+.ax-task-detail [data-mission-review] :is(button,textarea) { max-width:100%; }
+@media (max-width:767.98px) {
+  .look :is(.ax-task-switch,.ax-criteria .ax-review-open,.ax-tasks-top button,.ax-task-links a) { min-height:42px; display:flex; align-items:center; }
+  .ax-tasks { font-size:14px; }
+}

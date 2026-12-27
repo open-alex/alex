@@ -60,6 +60,7 @@ interface Props {
   /** 停下重来，不能停的时候没有。 */
   onAgain?: () => void;
   onGoOn?: () => void;
+  onReview?: () => void;
   onNew: () => void;
   /** 一句话放回输入框。 */
   onFill: (words: Pick<MessageInfo, "Content" | "Attachments">) => void;
@@ -78,7 +79,7 @@ const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
   (m.SenderID === "hub-interrupted" || (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content)));
 
 /** 点开的一条对话，从早到晚。说过的话、回答、步骤和卡片，和首页是同一套。 */
-export function Talk({ detail, readAt, reply, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onNew, onFill, onPutBack, onTake, onQuote, onOpenDiff, onError, children }: Props) {
+export function Talk({ detail, readAt, reply, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onPutBack, onTake, onQuote, onOpenDiff, onError, children }: Props) {
   const [, navigate] = useLocation();
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
   const { thread, session: sess, older_messages: older, newer_messages: past } = detail;
@@ -296,7 +297,7 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
         <div data-line="handover" className="companion-vrow"><HandoverCard key={"handover-" + id} id={id} list={detail.handover} repeated={repeated} stopping={!!stopNote} onStop={onStop} onError={onError} /></div>
       )}
       {!past && <MeetPanel thread={id} onDraft={() => toLine("meet", 12)} />}
-      {!past && <Matter key={id} id={thread.MissionID} thread={id} />}
+      {!past && <Matter key={id} id={thread.MissionID} thread={id} onReview={onReview} />}
       {toPick && <div data-line="choice" className="companion-vrow"><Ways key={toPick.id} of={toPick} /></div>}
       {!past && <div data-line="asks" className="companion-vrow hm-asks"><Needs key={"approvals " + id} approvals={asked} readAt={readAt} nodeName={nodeName} raw /></div>}
       {waiting.map((w) => (

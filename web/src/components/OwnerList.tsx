@@ -5,6 +5,7 @@ import { Check, ChevronRight, MessagesSquare, MoveUpRight, Stamp, X } from "luci
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type ApprovalInfo, type GroupAsk, type OwnerChoice, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
+import { CriteriaStatus } from "@/components/home/TaskPane";
 import { agreesTo, looksFirst } from "@/components/chat/chatUtils";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
@@ -397,11 +398,16 @@ export function progressActs(item: ProgressItem, own: RowProps<ProgressItem>, { 
   if (!canAnswer) return [];
   const seen = () => api.seen(item.message_id!).then(() => t`「${item.title}」不再列在这里`);
   const complete = () =>
-    api.changeMission(item.mission_id!, item.revision!, { action: "complete", checked: (item.criteria ?? []).map((_, i) => i) }).then(() => t`已确认做完「${item.title}」`);
+    api.changeMission(item.mission_id!, item.revision!, {
+      action: "complete", checked: (item.criteria ?? []).map((_, i) => i),
+      expected_checked: item.checked ?? [], result_id: item.result_id,
+    }).then(() => t`已确认做完「${item.title}」`);
   const recheck = () => api.controlMission(item.mission_id!, "answer", { generation: item.generation, instruction: item.recheck }).then((res) => res.receipt);
   const copied = item.phase === "copy";
+  // Once he has accepted part of the work, only the detailed review can finish it.
+  const partial = !!item.checked?.length && item.checked.length < (item.criteria?.length ?? 0);
   const all: (OwnerAct | false | undefined | "" | 0)[] = [
-    (allow || item.message_id) && confirm && item.revision && { label: t`确认做完`, said: t`已确认做完`, primary: true, run: () => own.run(own.row, t`已确认做完`, complete) },
+    (allow || item.message_id) && confirm && !partial && item.revision && { label: t`确认做完`, said: t`已确认做完`, primary: true, run: () => own.run(own.row, t`已确认做完`, complete) },
     allow && item.recheck && { label: item.recheck, said: t`已安排检查`, primary: true, run: () => own.run(own.row, t`已安排检查`, recheck) },
     allow && { label: askTitle("instruction", item), primary: !confirm && !item.recheck, run: () => ask(item, "instruction") },
     allow && !confirm && item.ask_at && { label: askTitle("extend", item), run: () => ask(item, "extend") },
@@ -442,8 +448,6 @@ export function ProgressCard({
   own?: RowProps<ProgressItem>;
 }) {
   const failed = item.phase === "failed";
-  const confirm = item.phase === "confirm";
-  const criteria = item.criteria ?? [];
   const activeWait = condition?.state === "waiting" && item.phase === "waiting" ? condition : null;
   const going = lane === "doing" ? pace(item, now) : "";
   const phase = lane === "owner" && ownerPhase(item);
@@ -492,12 +496,7 @@ export function ProgressCard({
           </p>
         )}
         <DeliveryChecklist checks={item.evidence} />
-        {confirm && criteria.length > 0 && (
-          <div className="mt-1.5 text-[12.5px] text-[var(--ink-2)]">
-            {t`你写的完成标准`}
-            <ul className="m-0 list-disc pl-5">{criteria.map((text, i) => <li key={i}>{text}</li>)}</ul>
-          </div>
-        )}
+        <CriteriaStatus item={item} canAnswer={canAnswer} />
       </div>
       {lane === "waiting" && !item.limit && (
         <p className={small}>

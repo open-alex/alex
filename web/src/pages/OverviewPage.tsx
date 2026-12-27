@@ -160,8 +160,8 @@ export function OverviewPage() {
   }, [setText]);
   // 后按的算：引用了一句，就去那一句所在的那条。
   const quote = useCallback((it: Quoted) => choose({ quote: it, into: undefined, direct: false }), [choose]);
-  const work = useWork(goOn);
-  const toOwner = useCallback(() => setPanel(true), []);
+  const work = useWork(goOn, line.of);
+  const toOwner = () => { work.pick(null); setPanel(true); };
   const { recent, citable } = useMemo(() => recentOf(line.rows), [line.rows]);
 
   const { over, handlers } = useDrop(files.add);
@@ -180,7 +180,7 @@ export function OverviewPage() {
       {!phone && <h1 className="sr-only">{t`总台`}</h1>}
       <Look side={<Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
         <section className="companion-talk-stage" data-phone-talk={phone || undefined} data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={empty || undefined} data-has-banner={!!notices || !!matter || undefined} {...handlers}>
-          {phone && <PhoneTop alex={alex} conn={conn} online={online} cut={cut} />}
+          {phone && <PhoneTop alex={alex} conn={conn} online={online} cut={cut} tasks={() => { work.pick("list"); setPanel(true); }} />}
           <Slides of={line.of} ms={240} fresh still find={inSight}>
             <Timeline
               key={line.of}
@@ -230,7 +230,7 @@ export function OverviewPage() {
 type Face = ReturnType<typeof useAlex>;
 
 /** 手机的顶栏，浮在对话上面。 */
-function PhoneTop({ alex, conn, online, cut }: { alex: Face; conn: string; online: string; cut: boolean }) {
+function PhoneTop({ alex, conn, online, cut, tasks }: { tasks: () => void; alex: Face; conn: string; online: string; cut: boolean }) {
   const [, navigate] = useLocation();
   const theme = useTheme();
   const me = useRef<HTMLButtonElement>(null);
@@ -242,6 +242,7 @@ function PhoneTop({ alex, conn, online, cut }: { alex: Face; conn: string; onlin
       <button ref={me} type="button" className="mob-scope-pill" aria-haspopup="menu" aria-expanded={open} aria-label={t`外观`} onClick={() => setOpen(!open)}><AlexFace {...alex} size={20} tile /><span className="ell">{alex.name}</span></button>
       <span className="mob-top-sp" />
       <div className="mob-gcluster">
+        <button type="button" className="mob-ibtn" aria-label={t`任务清单`} onClick={tasks}><Icon name="list" /></button>
         <button type="button" className="mob-ibtn" aria-label={t`搜索`} onClick={() => openPalette()}><Icon name="search" /></button>
         <button type="button" data-now={cut ? undefined : ""} className="mob-host-btn is-pill host-chip" data-conn={conn} data-phase={conn} title={t`查看设备`} onClick={() => navigate("/nodes")}>
           <span className={"mob-host-btn-dot host-chip-dot" + (conn === "live" ? " ok" : "")} data-conn={conn} data-phase={conn} /><span className="mob-host-btn-meta host-chip-name">{online}</span>

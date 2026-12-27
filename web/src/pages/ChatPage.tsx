@@ -327,7 +327,12 @@ export function ChatPage() {
       post: async (_, it) => (external_msg_id) => api.sendChat({ ...contents(it), thread_id, external_msg_id }),
     });
   }, [qc, noOnlineNodes]);
-  const work = useWork(goOnIn);
+  const work = useWork(goOnIn, activeId);
+  const task = detailQ.data?.thread.MissionID;
+  const openTask = task && !paneOpen ? () => {
+    work.pick({ id: task, thread: activeId });
+    setPanel(true);
+  } : undefined;
 
   const quote = useCallback((it: Quoted) => choose({ quote: it }), [choose]);
   const citable = useMemo(() => {
@@ -357,7 +362,7 @@ export function ChatPage() {
     <div className="relative flex min-h-0 flex-1">
       {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
       {!phone && <h1 className="sr-only">{headerTitle}</h1>}
-      <Look side={!paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length}>
+      <Look side={!paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
         <div className="hm-cols" {...handlers}>
           <section className="companion-talk-stage hm-talk" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !lost.others.length) || undefined}
             data-has-banner={!!replyID || (phone && diffTabOpen) || undefined} data-has-views={(phone && diffTabOpen) || undefined}>
@@ -381,6 +386,7 @@ export function ChatPage() {
               }}
               waits={asked.length > 0}
               onNew={phone ? handleNewChat : undefined}
+              onTask={openTask}
               onSources={() => {
                 setPaneFilePath(undefined);
                 setPaneTab("sources");
@@ -425,6 +431,7 @@ export function ChatPage() {
                     notices={replyID && <div className="hm-banner"><Banner icon={<Icon name="search" />} title={reading ? jump?.older ? t`正在看以前说的` : t`正在看这条消息前后的对话` : t`没有找到这条消息`} acts={<button type="button" className="btn xs" onClick={() => navigate("/c/" + activeId)}>{t`返回最新对话`}</button>} /></div>}
                     onStop={() => interruptMut.mutate(activeId)}
                     onAgain={canStop && !stopNote && !sending && !composerBlockedByDetach ? askAgain : undefined}
+                    onReview={openTask}
                     onGoOn={sending || composerBlockedByDetach ? undefined : () => send(t`继续`)}
                     onNew={handleNewChat}
                     onFill={fillIn}

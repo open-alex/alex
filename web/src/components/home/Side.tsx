@@ -5,6 +5,7 @@ import { Link } from "wouter";
 import { api, type OwnerChoice, type ProgressItem, type ProgressSnapshot } from "@/api/client";
 import { approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
+import { CriteriaStatus, TaskPane, type TaskView } from "./TaskPane";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { Clock } from "@/components/home/Clock";
 import { Acts, Asked } from "@/components/home/Need";
@@ -21,14 +22,17 @@ const SHORT = 5;
 const TOLD_MS = 8000;
 
 /** 等他的（没做完的也在里面）、在做的、还没开始的。同一份清单，桌面放右栏，手机放抽屉。 */
-export function useWork(onGoOn: (thread: string) => void) {
+export function useWork(onGoOn: (thread: string) => void, scope?: string) {
+  const [selected, select] = useState<{ scope?: string; view: TaskView | null }>();
+  const view = selected?.scope === scope ? selected?.view : null;
+  const pick = (view: TaskView | null) => select({ scope, view });
   const progress = useWorkStatus();
   const data = progress.data, now = progress.dataUpdatedAt;
   const titleOf = useWorkTitle();
   const named = (items: ProgressItem[] = []) => items.map((item) => ({ ...item, title: titleOf(item) }));
   const waits = forOwner(data), doing = data?.doing ?? [], idle = data?.idle ?? [];
   return {
-    data, now, waits, doing, idle, onGoOn,
+    data, now, waits, doing, idle, onGoOn, view, pick,
     owner: useOwnerRows(named(waits.slice(0, SHORT)), now),
     runs: useKeptRows(named(doing.slice(0, SHORT)), runKey, now),
     parked: named(idle.slice(0, SHORT)),
@@ -70,17 +74,23 @@ export function Side({ work }: { work: Work }) {
   const { data, now, waits, doing, idle, owner, runs, parked, onGoOn } = work;
   const { info, unread, nodeName } = useToApprove(owner);
   if (!data) return null;
+  if (work.view) return <div className="hm-side" data-work-panel data-now>
+    <TaskPane view={work.view} data={data} pick={work.pick} />
+  </div>;
   const goOn = (it: ProgressItem) => onGoOn(it.thread_id!);
   // 事项里没做完的，用「直接干预」接着说。
   const goesOn = (it: ProgressItem) => brokeOff(it) && !!it.thread_id && !it.mission_id;
   return (
     <div className="hm-side" data-work-panel data-now>
+      <button type="button" className="ax-task-switch" onClick={() => work.pick("list")}>
+        <Icon name="list" /><span>{t`任务清单`}</span><Icon name="chev" className="xs" />
+      </button>
       <Card name={t`等你`} bar="owner" dot="wait" count={waits.length} attention all={data.owner.length ? "owner" : "outcome_unknown"} data-owner-card>
         <Rows rows={owner}>
           {(own) => own.row.item.approval_id ? <ApprovalRow key={own.row.key} own={own} now={now} info={info(own.row.item)} unread={unread} nodeName={nodeName} />
             : own.row.item.group_ask ? <GroupAskRow key={own.row.key} own={own} now={now} onWrite={() => owner.ask(own.row.item, "reply")} />
             : own.row.item.choice ? <ChoiceRow key={own.row.key} own={own} now={now} choice={own.row.item.choice} />
-            : <WorkRow key={own.row.key} own={own} now={now} data={data} ask={owner.ask} onGoOn={goesOn(own.row.item) ? goOn : undefined} />}
+            : <WorkRow key={own.row.key} own={own} now={now} data={data} ask={owner.ask} onReview={() => work.pick({id: own.row.item.mission_id!, thread: own.row.item.thread_id})} onGoOn={goesOn(own.row.item) ? goOn : undefined} />}
         </Rows>
         {!waits.length && !owner.rows.length && <p className="companion-quiet-note">{t`没有要你定的`}</p>}
         <Receipt of={owner} />
@@ -175,7 +185,7 @@ function ChoiceRow({ own, now, choice: c }: { own: RowProps<ProgressItem>; now: 
 }
 
 /** 没做完、等你确认、等得太久的。 */
-export function WorkRow({ own, now, data, ask, onGoOn }: { own: RowProps<ProgressItem>; now: number; data: ProgressSnapshot; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void }) {
+export function WorkRow({ own, now, data, ask, onGoOn, onReview }: { onReview?: () => void; own: RowProps<ProgressItem>; now: number; data: ProgressSnapshot; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void }) {
   const { item } = own.row;
   const wait = data.conditions?.find((w) => w.id === item.wait_id);
   const stuck = wait?.state === "waiting" && item.phase === "waiting" ? wait : undefined;
@@ -205,9 +215,7 @@ export function WorkRow({ own, now, data, ask, onGoOn }: { own: RowProps<Progres
       )}
       {item.notice && <span className="hm-sub"><OwnerNotice notice={item.notice} /></span>}
       <DeliveryChecklist checks={item.evidence} />
-      {item.phase === "confirm" && !!item.criteria?.length && (
-        <div className="hm-sub">{t`你写的完成标准`}<ul>{item.criteria.map((text, i) => <li key={i}>{text}</li>)}</ul></div>
-      )}
+      <CriteriaStatus item={item} onReview={onReview} canAnswer={data.can_answer} />
     </Row>
   );
 }
@@ -254,7 +262,7 @@ export function Strip({ work, open, onOpen }: { work: Work; open: boolean; onOpe
   const count = waits.length + doing.length;
   const lists = [owner, runs];
   // 都办完了，办好的那句看得清了就自己收起来。
-  const over = open && !count && !lists.some((list) => list.rows.length || list.problem), told = lists.some((list) => list.receipt);
+  const over = open && !work.view && !count && !lists.some((list) => list.rows.length || list.problem), told = lists.some((list) => list.receipt);
   const close = useRef(onOpen);
   close.current = onOpen;
   useEffect(() => {
@@ -271,7 +279,9 @@ export function Strip({ work, open, onOpen }: { work: Work; open: boolean; onOpe
           <span className="hm-strip-go"><Icon name="up" className="xs" /></span>
         </button>
       )}
-      <Sheet open={open} onClose={() => onOpen(false)} anchor={button} title={t`现在`}><Capped work={work}><Side work={work} /></Capped></Sheet>
+      <Sheet open={open} onClose={() => onOpen(false)} anchor={button} title={t`现在`}>
+        {work.view ? <Side work={work} /> : <Capped work={work}><Side work={work} /></Capped>}
+      </Sheet>
     </>
   );
 }

@@ -61,6 +61,7 @@ msgstr ", "
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/home/Side.tsx
+#: src/components/home/TaskPane.tsx
 #: src/components/OwnerList.tsx
 msgid "、"
 msgstr ", "
@@ -431,12 +432,12 @@ msgid "{0}：{text}"
 msgstr "{0}: {text}"
 
 #. placeholder {0}: delivery?.unfinished ?? ""
-#: src/pages/MissionsPage.tsx
+#: src/components/MissionReview.tsx
 msgid "{0}。等有了结果再确认做完。"
 msgstr "{0}. Confirm once there is a result."
 
 #. placeholder {0}: delivery?.leftover ?? ""
-#: src/pages/MissionsPage.tsx
+#: src/components/MissionReview.tsx
 msgid "{0}。算做完以后它们留在设备上不动，不会检查也不会提交。"
 msgstr "{0}. If you call it done, they stay on the device as they are, unchecked and uncommitted."
 
@@ -524,6 +525,10 @@ msgstr "Decided by {by}"
 #: src/components/chat/Answer.tsx
 msgid "{changed} 次你改了主意"
 msgstr "{changed} given up as you changed your mind"
+
+#: src/components/chat/TableReader.tsx
+msgid "{count} / {total} 行"
+msgstr "{count} / {total} rows"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "{count} 台设备"
@@ -1201,6 +1206,7 @@ msgstr "The last run is still going, so nothing new was started"
 msgid "上一轮还没跑完，等它做完再跑一次"
 msgstr "The last run is still going. Another one starts when it ends"
 
+#: src/components/chat/TableReader.tsx
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "上一页"
 msgstr "Previous page"
@@ -1270,6 +1276,7 @@ msgstr "Next: send a first message to check"
 msgid "下一步指令"
 msgstr "Next instruction"
 
+#: src/components/chat/TableReader.tsx
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "下一页"
 msgstr "Next page"
@@ -1586,6 +1593,7 @@ msgstr "Can’t read waiting missions right now. Refresh and try again."
 
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Side.tsx
+#: src/components/home/TaskPane.tsx
 #: src/components/OwnerList.tsx
 #: src/pages/ProgressPage.tsx
 msgid "事项详情"
@@ -1805,9 +1813,20 @@ msgstr "Tasks"
 msgid "任务名称"
 msgstr "Task name"
 
+#: src/components/home/Side.tsx
+#: src/components/home/TaskPane.tsx
+#: src/pages/OverviewPage.tsx
+msgid "任务清单"
+msgstr "Task list"
+
 #: src/pages/ExtensionCard.tsx
 msgid "任务结束 · 记录"
 msgstr "Task end · logged"
+
+#: src/components/chat/TalkTop.tsx
+#: src/components/home/TaskPane.tsx
+msgid "任务详情"
+msgstr "Task details"
 
 #. placeholder {0}: less.length
 #: src/components/chat/WorktreeDrawer.tsx
@@ -1914,8 +1933,7 @@ msgstr "The last one you talked in today"
 msgid "你停下了"
 msgstr "You stopped it"
 
-#: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
+#: src/components/home/TaskPane.tsx
 msgid "你写的完成标准"
 msgstr "What you said counts as done"
 
@@ -2706,6 +2724,7 @@ msgstr "Linked project"
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/MediaAttachments.tsx
+#: src/components/chat/TableReader.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/look/Menu.tsx
 #: src/components/models/ExecSheet.tsx
@@ -3018,6 +3037,7 @@ msgstr "Just now"
 msgid "刚失败"
 msgstr "Recently failed"
 
+#: src/components/home/TaskPane.tsx
 #: src/components/shell/pages.ts
 #: src/pages/ProgressPage.tsx
 msgid "刚完成"
@@ -3274,6 +3294,7 @@ msgstr "Add to editor"
 msgid "加入项目"
 msgstr "Add to project"
 
+#: src/components/home/TaskPane.tsx
 #: src/components/shell/Frame.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/Unread.tsx
@@ -3800,6 +3821,10 @@ msgstr "Day after tomorrow"
 msgid "后来又交代了"
 msgstr "Said since then"
 
+#: src/components/home/TaskPane.tsx
+msgid "后续在等这件事"
+msgstr "Waiting for this task"
+
 #: src/components/WaitContext.tsx
 msgid "后续工作"
 msgstr "Follow-up work"
@@ -4186,6 +4211,7 @@ msgstr "In a browser"
 msgid "在等{0}"
 msgstr "Waiting for {0}"
 
+#: src/components/home/TaskPane.tsx
 #: src/components/WaitContext.tsx
 msgid "在等{target}"
 msgstr "Waiting for {target}"
@@ -4304,6 +4330,10 @@ msgstr "Copy"
 msgid "复制命令与输出"
 msgstr "Copy command and output"
 
+#: src/components/chat/TableReader.tsx
+msgid "复制和导出包含筛选后的所有行"
+msgstr "Copy and export include all matching rows"
+
 #: src/components/chat/CopyButton.tsx
 #: src/components/home/Bubble.tsx
 msgid "复制回复内容"
@@ -4316,6 +4346,10 @@ msgstr "Copy conversation ID"
 #: src/components/models/CatalogDialog.tsx
 msgid "复制模型 ID"
 msgstr "Copy model ID"
+
+#: src/components/chat/TableReader.tsx
+msgid "复制表格"
+msgstr "Copy table"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "复制路径"
@@ -4370,6 +4404,10 @@ msgstr "Failed"
 #: src/components/Meet.tsx
 msgid "好"
 msgstr "OK"
+
+#: src/components/home/TaskPane.tsx
+msgid "子任务"
+msgstr "Subtasks"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "存下并试一下"
@@ -4471,6 +4509,14 @@ msgstr "Checklist · {passed}/{0}"
 #: src/pages/ModelsPage.tsx
 msgid "完整模型目录"
 msgstr "Full model catalog"
+
+#: src/components/chat/TableReader.tsx
+msgid "完整表格"
+msgstr "Full table"
+
+#: src/components/home/TaskOutcome.tsx
+msgid "定位原回复"
+msgstr "Go to original reply"
 
 #: src/pages/MissionsPage.tsx
 msgid "定位回复"
@@ -4587,6 +4633,7 @@ msgstr "Import skill"
 msgid "导入草稿"
 msgstr "Import as draft"
 
+#: src/components/chat/TableReader.tsx
 #: src/pages/TelemetryPage.tsx
 msgid "导出 CSV"
 msgstr "Export CSV"
@@ -4697,6 +4744,10 @@ msgstr "Show all {0} lines"
 #: src/components/models/ExecSheet.tsx
 msgid "展开其余 {0} 个模型"
 msgstr "{0, plural, one {Show {0} more model} other {Show {0} more models}}"
+
+#: src/components/home/TaskOutcome.tsx
+msgid "展开回复"
+msgstr "Show reply"
 
 #: src/pages/MissionsPage.tsx
 msgid "展开完整结果"
@@ -4913,6 +4964,7 @@ msgid "已回复"
 msgstr "Replied"
 
 #: src/components/chat/MarkdownMessage.tsx
+#: src/components/chat/TableReader.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/nodes/PairNodeDialog.tsx
@@ -5092,6 +5144,10 @@ msgstr "Reminded you: “{0}”"
 msgid "已撤销引用，原记忆保留"
 msgstr "Reference removed; the original memory is kept"
 
+#: src/components/home/TaskOutcome.tsx
+msgid "已收到回复，具体内容可展开查看。"
+msgstr "A reply is available. Expand it to see the details."
+
 #: src/pages/ProgressPage.tsx
 msgid "已收到回复，未核实独立交付。"
 msgstr "A reply was received, but independent delivery was not verified."
@@ -5155,6 +5211,10 @@ msgstr "Marked finished; independent delivery not verified"
 #: src/lib/workStatus.ts
 msgid "已核对"
 msgstr "Verified"
+
+#: src/components/home/TaskPane.tsx
+msgid "已核对 {n} / {total}"
+msgstr "Reviewed {n} / {total}"
 
 #: src/pages/MissionsPage.tsx
 msgid "已核对，不重发"
@@ -5304,6 +5364,14 @@ msgstr "Ran"
 msgid "已运行 {0} 次"
 msgstr "Ran {0, plural, one {{0} time} other {{0} times}}"
 
+#: src/components/MissionReview.tsx
+msgid "已退回原对话，等待执行。"
+msgstr "Sent back to the original conversation and queued."
+
+#: src/components/MissionReview.tsx
+msgid "已退回原对话修改。"
+msgstr "Sent back to the original conversation for changes."
+
 #. placeholder {0}: selected.length
 #: src/pages/RepositoriesPage.tsx
 msgid "已选 {0} 个仓库"
@@ -5328,6 +5396,10 @@ msgstr "Trying again. The answer goes straight to the group"
 #: src/pages/KnowledgePatrol.tsx
 msgid "已驳回，原记忆保留"
 msgstr "Dismissed; the original memory is kept"
+
+#: src/components/MissionReview.tsx
+msgid "已验收并完成"
+msgstr "Accepted and completed"
 
 #: src/components/MissionActions.tsx
 msgid "希望完成什么？"
@@ -5594,6 +5666,7 @@ msgid "待导入 {available}"
 msgstr "{available} to import"
 
 #: src/components/home/Side.tsx
+#: src/components/home/TaskPane.tsx
 #: src/lib/workStatus.ts
 #: src/pages/ProgressPage.tsx
 msgid "待开始"
@@ -5845,6 +5918,10 @@ msgstr "Open {0}"
 msgid "打开「对我生效」"
 msgstr "Turn on “Applies to me”"
 
+#: src/components/home/TaskPane.tsx
+msgid "打开事项页"
+msgstr "Open progress"
+
 #: src/components/chat/TalkTop.tsx
 msgid "打开代码改动标签"
 msgstr "Open the code changes tab"
@@ -5858,6 +5935,7 @@ msgid "打开完整搜索目录"
 msgstr "Open full catalog search"
 
 #: src/components/home/Side.tsx
+#: src/components/home/TaskPane.tsx
 #: src/components/OwnerAsk.tsx
 #: src/components/OwnerList.tsx
 #: src/pages/ProgressPage.tsx
@@ -6722,6 +6800,10 @@ msgstr "Collapse {name}"
 msgid "收起原始状态 JSON"
 msgstr "Hide raw state JSON"
 
+#: src/components/home/TaskOutcome.tsx
+msgid "收起回复"
+msgstr "Hide reply"
+
 #: src/components/models/ExecSheet.tsx
 msgid "收起多余模型"
 msgstr "Show fewer models"
@@ -6745,6 +6827,10 @@ msgstr "Make the input shorter"
 #: src/components/home/Run.tsx
 msgid "收起过程"
 msgstr "Hide steps"
+
+#: src/components/home/TaskPane.tsx
+msgid "收起验收"
+msgstr "Hide review"
 
 #: src/components/shell/Nav.tsx
 msgid "收进更多"
@@ -7072,6 +7158,10 @@ msgstr "No per-session tool mounting"
 msgid "无法加载能力矩阵：{0}"
 msgstr "Can’t load the capability matrix: {0}"
 
+#: src/components/chat/TableReader.tsx
+msgid "无法访问剪贴板，请导出 CSV"
+msgstr "Clipboard unavailable. Export CSV instead."
+
 #: src/pages/SkillCard.tsx
 msgid "无自定义技能"
 msgstr "No custom skills"
@@ -7130,6 +7220,10 @@ msgstr "Display name"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "显示名称 · 自动生成设备 ID：<0>{previewId}</0>"
 msgstr "Display name · device ID generated automatically: <0>{previewId}</0>"
+
+#: src/components/chat/TableReader.tsx
+msgid "显示打开时的内容。回答还在更新，重新打开可查看最新内容。"
+msgstr "This view is a snapshot. Reopen the table to see new rows as the reply continues."
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "显示隐藏目录"
@@ -7302,6 +7396,10 @@ msgstr "Someone sent the bot a direct message and it didn’t answer"
 msgid "有人问：「{0}」"
 msgstr "Somebody asks: “{0}”"
 
+#: src/components/home/TaskPane.tsx
+msgid "有回复"
+msgstr "Answered"
+
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "有操作等你批准，或者交代的事中途停下，45 秒没处理就在飞书私聊你一次。其他等你的事只在网页提醒。"
 msgstr "If an action is waiting for your approval, or a task you handed over stops midway, and 45 seconds pass without a response, Alex sends you one direct message on Feishu. Everything else waiting for you shows only as a notice on the web."
@@ -7383,7 +7481,7 @@ msgstr "The service says it only reads"
 msgid "未关联项目"
 msgstr "Not linked to a project"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/MissionReview.tsx
 msgid "未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。"
 msgstr "No acceptance criteria are listed. Check the result against the goal. You can add some under “Adjust goal”."
 
@@ -7493,8 +7591,13 @@ msgid "未选择记录"
 msgstr "No record selected"
 
 #: src/components/home/Steps.tsx
+#: src/components/MissionReview.tsx
 msgid "未通过"
 msgstr "Failed"
+
+#: src/components/MissionReview.tsx
+msgid "未通过：{label}"
+msgstr "Mark as failed — {label}"
 
 #: src/pages/MissionsPage.tsx
 msgid "本人"
@@ -7551,6 +7654,10 @@ msgstr "This only produces suggestions. If you edit the project description, sav
 #: src/pages/RepositoryScanDialog.tsx
 msgid "本次只读识别其他会话仓库"
 msgstr "Identify other session repositories, read-only, this time only"
+
+#: src/components/home/TaskOutcome.tsx
+msgid "本次结果"
+msgstr "This result"
 
 #: src/components/chat/threadActivity.ts
 msgid "本轮已结束"
@@ -7644,6 +7751,10 @@ msgstr "View repository list"
 msgid "查看仓库详情"
 msgstr "View repository details"
 
+#: src/components/home/TaskPane.tsx
+msgid "查看任务：{title}"
+msgstr "View task — {title}"
+
 #. placeholder {0}: data[id].length
 #: src/pages/ProgressPage.tsx
 msgid "查看全部 · {0}"
@@ -7687,6 +7798,10 @@ msgstr "View usage & health"
 #: src/components/nodes/PendingPairLine.tsx
 msgid "查看命令"
 msgstr "View command"
+
+#: src/components/chat/TableReader.tsx
+msgid "查看完整表格"
+msgstr "View full table"
 
 #: src/components/chat/chatUtils.ts
 msgid "查看对话列表"
@@ -7947,6 +8062,7 @@ msgid "正在保存…"
 msgstr "Saving…"
 
 #: src/components/home/Side.tsx
+#: src/components/home/TaskPane.tsx
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
@@ -8435,6 +8551,10 @@ msgstr "No matching chats"
 msgid "没有匹配的模型。"
 msgstr "No matching models."
 
+#: src/components/chat/TableReader.tsx
+msgid "没有匹配的行"
+msgstr "No matching rows"
+
 #: src/pages/CapabilityList.tsx
 msgid "没有匹配的配置。"
 msgstr "No matching configurations."
@@ -8515,6 +8635,10 @@ msgstr "Nothing new was said. Only its progress was updated."
 msgid "没有新进展 · 请决定再等多久或直接干预"
 msgstr "No new progress · decide how much longer to wait, or step in"
 
+#: src/components/home/TaskOutcome.tsx
+msgid "没有独立检查记录"
+msgstr "No independent check recorded"
+
 #: src/pages/MissionsPage.tsx
 msgid "没有独立检查记录，是你看过以后点的完成。"
 msgstr "No independent check on record. You looked at it and marked it done."
@@ -8522,6 +8646,10 @@ msgstr "No independent check on record. You looked at it and marked it done."
 #: src/pages/ProgressPage.tsx
 msgid "没有登记中的等待"
 msgstr "No waits registered"
+
+#: src/components/MissionReview.tsx
+msgid "没有确认送达，请先查看执行记录。"
+msgstr "Delivery is unconfirmed. Check the run history first."
 
 #: src/components/shell/Tree.tsx
 msgid "没有等你的"
@@ -8796,6 +8924,10 @@ msgstr "Scroll to the latest message"
 msgid "灰色"
 msgstr "Grey"
 
+#: src/components/home/TaskPane.tsx
+msgid "点「确认做完」会通过全部条件"
+msgstr "Confirming completion accepts every item."
+
 #: src/components/telemetry/OpsCards.tsx
 msgid "点「立即巡检」看一遍，结果列在这里。"
 msgstr "Choose “Check now” to look, and what it finds is listed here."
@@ -8870,6 +9002,12 @@ msgstr "Standalone mission"
 #: src/pages/AutomationsPage.tsx
 msgid "独立把关"
 msgstr "Second opinion"
+
+#. placeholder {0}: delivery.passed
+#. placeholder {1}: delivery.steps
+#: src/components/home/TaskOutcome.tsx
+msgid "独立检查通过 {0} / {1} 项"
+msgstr "Independent checks passed: {0} / {1}"
 
 #: src/components/home/Side.tsx
 #: src/components/look/Look.tsx
@@ -8986,7 +9124,7 @@ msgstr "Profile candidates"
 msgid "留下"
 msgstr "Stay"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/MissionReview.tsx
 msgid "留下这些文件，算做完"
 msgstr "Leave these files, call it done"
 
@@ -9029,6 +9167,10 @@ msgstr "Register wait"
 #: src/components/nodes/TopologyStage.tsx
 msgid "监听中"
 msgstr "Listening"
+
+#: src/components/home/TaskPane.tsx
+msgid "目前没有任务"
+msgstr "No tasks yet"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "目录"
@@ -9392,6 +9534,11 @@ msgstr "Check now"
 msgid "立即重连"
 msgstr "Reconnect now"
 
+#. placeholder {0}: column + 1
+#: src/components/chat/TableReader.tsx
+msgid "第 {0} 列"
+msgstr "Column {0}"
+
 #. placeholder {0}: v.revision
 #: src/pages/ProfileEditor.tsx
 msgid "第 {0} 版"
@@ -9418,6 +9565,7 @@ msgid "等什么"
 msgstr "What to wait for"
 
 #: src/components/home/Side.tsx
+#: src/components/home/TaskPane.tsx
 #: src/components/shell/pages.ts
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
@@ -9564,6 +9712,7 @@ msgstr "Waiting for the first check"
 msgid "等我"
 msgstr "Waiting for me"
 
+#: src/components/home/TaskPane.tsx
 #: src/components/shell/pages.ts
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
@@ -9600,6 +9749,10 @@ msgstr "Filter subdirectories"
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "筛选当前层的文件夹"
 msgstr "Filter folders at this level"
+
+#: src/components/chat/TableReader.tsx
+msgid "筛选所有列"
+msgstr "Filter all columns"
 
 #: src/pages/CapabilityList.tsx
 msgid "筛选来源"
@@ -10094,6 +10247,10 @@ msgstr "Blue"
 msgid "补充本轮上下文"
 msgstr "Adds context to this turn"
 
+#: src/components/MissionReview.tsx
+msgid "补充说明"
+msgstr "Additional feedback"
+
 #: src/pages/ChannelsPage.tsx
 msgid "补好了，机器人还是这一个。"
 msgstr "Added. It is still the same bot."
@@ -10105,6 +10262,10 @@ msgstr "Add permissions"
 #: src/pages/FeishuScan.tsx
 msgid "补权限的二维码"
 msgstr "QR code to add permissions"
+
+#: src/components/chat/TableReader.tsx
+msgid "表格内容"
+msgstr "Table contents"
 
 #: src/components/home/Steps.tsx
 msgid "被拦下"
@@ -10322,6 +10483,10 @@ msgstr "Say what is next"
 msgid "说在"
 msgstr "In"
 
+#: src/components/MissionReview.tsx
+msgid "说明哪里不符合要求（可选）"
+msgstr "Describe what needs to change (optional)"
+
 #: src/components/models/TierSheet.tsx
 msgid "说明适合哪类任务"
 msgstr "Say what kind of tasks it suits"
@@ -10371,6 +10536,10 @@ msgstr "Authorize a tool first"
 #: src/pages/ExtensionCard.tsx
 msgid "请先试运行"
 msgstr "Run a trial first"
+
+#: src/components/MissionReview.tsx
+msgid "请到事项页核对当前结果"
+msgstr "Review the current result on the work item page"
 
 #: src/pages/MissionsPage.tsx
 msgid "请在当前事项的原工作区复验上一次未通过的检查，回报结果和证据。不要提交或部署。"
@@ -10754,9 +10923,14 @@ msgstr "Back to the latest chat"
 msgid "返回正文"
 msgstr "Back to the text"
 
+#: src/components/home/TaskPane.tsx
 #: src/pages/RepositoriesPage.tsx
 msgid "返回清单"
 msgstr "Back to list"
+
+#: src/components/home/TaskPane.tsx
+msgid "返回现在"
+msgstr "Back to Now"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "返回设备列表"
@@ -10802,6 +10976,10 @@ msgstr "{hidden} more"
 #: src/components/home/Need.tsx
 msgid "还有 {left} 行没显示"
 msgstr "{left} more lines not shown"
+
+#: src/components/home/TaskOutcome.tsx
+msgid "还有 {left} 项待核对"
+msgstr "{left} items to review"
 
 #: src/components/OwnerAsk.tsx
 msgid "还有话就到对话里说。"
@@ -10918,6 +11096,10 @@ msgstr "Not checked yet"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "Not tried yet; asks you before it stops a task"
+
+#: src/components/home/TaskOutcome.tsx
+msgid "还需核对「{first}」"
+msgstr "Still to review: “{first}”"
 
 #: src/components/chat/HandoverCard.tsx
 msgid "这一件不做了，其余照旧"
@@ -11282,6 +11464,15 @@ msgstr "Non-zero exit code"
 msgid "退回"
 msgstr "Go back"
 
+#. placeholder {0}: failed.length
+#: src/components/MissionReview.tsx
+msgid "退回 {0} 项，保留已通过项"
+msgstr "Items to revise: {0}. Passed items stay checked."
+
+#: src/components/MissionReview.tsx
+msgid "退回修改"
+msgstr "Request changes"
+
 #. placeholder {0}: quote(parted)
 #: src/pages/ProfileEditor.tsx
 msgid "退回后是自己的一份，不再和{0}共用。"
@@ -11418,6 +11609,10 @@ msgstr "Choose scope"
 #: src/pages/ProjectsPage.tsx
 msgid "选择设备"
 msgstr "Choose a device"
+
+#: src/components/home/TaskPane.tsx
+msgid "逐项验收"
+msgstr "Review items"
 
 #: src/pages/ChannelsPage.tsx
 msgid "通用 Webhook / 自定义渠道"
@@ -11559,6 +11754,8 @@ msgid "重置"
 msgstr "Reset"
 
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/TaskPane.tsx
+#: src/components/MissionReview.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/telemetry/BudgetCard.tsx
 #: src/components/telemetry/OpsCards.tsx
@@ -11619,6 +11816,10 @@ msgstr "Paused by rate limit"
 #: src/components/TriggerDrawer.tsx
 msgid "隔多久"
 msgstr "Interval"
+
+#: src/components/MissionReview.tsx
+msgid "需修改"
+msgstr "Needs changes"
 
 #: src/pages/ChannelsPage.tsx
 msgid "需排查"
@@ -11826,11 +12027,11 @@ msgstr "Dismiss candidate"
 msgid "验收　{0}"
 msgstr "Acceptance: {0}"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/MissionReview.tsx
 msgid "验收并完成"
 msgstr "Accept and finish"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/MissionReview.tsx
 msgid "验收条件"
 msgstr "Acceptance criteria"
 
@@ -11841,6 +12042,10 @@ msgstr "Acceptance criteria (one per line, optional)"
 #: src/pages/MissionsPage.tsx
 msgid "验收条件（每行一条）"
 msgstr "Acceptance criteria (one per line)"
+
+#: src/components/home/TaskOutcome.tsx
+msgid "验收条件已全部勾选"
+msgstr "All acceptance criteria checked"
 
 #: src/components/models/modelUtils.ts
 msgid "高"

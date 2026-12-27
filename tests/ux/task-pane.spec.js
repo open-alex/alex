@@ -1,0 +1,104 @@
+import { test, expect, capture } from "./fixture.js";
+import { connect, pair } from "./device.js";
+import { openBar, more } from "./home.js";
+test.use({ entry: "domain" });
+
+async function seedReview(request) {
+  const post = async (route, data) => {
+    const response = await request.post("/api/v1/" + route, { data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  };
+  const { mission } = await post("missions", { title: "发布准备", goal: "核对发布范围", milestones: ["核对版本", "列出变更"] });
+  const mid = mission.ID;
+  await post("missions/" + mid + "/instruct", { request_id: "read-" + mid, instruction: "检查发布清单" });
+  const next = await post("missions", { title: "写发布说明", goal: "把结论写入文档" });
+  await post("missions/" + next.mission.ID + "/wait", { kind: "mission", mission_id: mid, instruction: "再写最终说明" });
+  const state = async () => (await request.get("/api/v1/progress")).json();
+  await expect.poll(async () => (await state()).owner.find(i => i.mission_id === mid)?.phase).toBe("confirm");
+  const read = async () => (await request.get("/api/v1/missions/" + mid)).json();
+  return { read, tid: (await read()).threads[0].ID };
+}
+const button = (el, name) => el.getByRole("button", { name, exact: true });
+
+for (const width of [1440,390]) {
+  test("总台旁查看任务、等待条件和逐项验收，切回对话后保留输入 " + width, async ({ page, request }) => {
+    await page.setViewportSize({width,height:900});
+    const { read, tid } = await seedReview(request);
+    await page.goto("/");
+    const compose = page.locator("main textarea:visible").first();
+    await compose.fill("下次再讨论的草稿");
+    if (width === 390) await compose.blur();
+    await openBar(page);
+    const panel = page.locator("[data-work-panel]");
+    await button(panel,"任务清单").click({timeout:4000});
+    await expect(panel.getByText("写发布说明", {exact:true})).toBeVisible();
+    await capture(page, "task-list");
+    await button(panel,"查看任务：写发布说明").click();
+    await expect(panel.locator("[data-wait-context]")).toContainText("发布准备");
+    await button(panel,"返回清单").click();
+    await button(panel,"查看任务：发布准备").click();
+    await expect(panel).toContainText("核对发布范围");
+    const result = panel.locator("[data-task-outcome]");
+    await expect(result).toContainText("没有独立检查记录");
+    await expect(result).not.toContainText(/cwd=|turn=|mis_|thr_|ack:|\/private\//);
+    await button(result, "展开回复").click();
+    await expect(result).toContainText("检查发布清单");
+    await button(result, "收起回复").click();
+    const review = panel.locator("[data-mission-review]");
+    await review.getByRole("checkbox").first().check();
+    await expect.poll(async () => (await read()).workspace.checked).toEqual([0]);
+    await expect(button(review, "验收并完成")).toBeDisabled();
+    await expect(page).toHaveURL("/");
+    expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+    await expect(result).toContainText("还需核对「列出变更」");
+    await capture(page, "review-beside");
+    await button(panel,"返回清单").click();
+    await button(panel,"返回现在").click();
+    await expect(panel.getByText("已核对 1 / 2", {exact:true})).toBeVisible();
+    await expect(button(panel,"确认做完")).toHaveCount(0);
+    if (width === 390) await button(page.getByRole("dialog", {name:"现在"}),"关闭").click();
+    await expect(compose).toHaveValue("下次再讨论的草稿");
+    await page.goto("/c/" + tid);
+    await more(page, "任务详情");
+    await expect(review.getByRole("checkbox").first()).toBeChecked();
+    await expect(page).toHaveURL("/c/" + tid);
+    await expect(panel).toContainText("核对发布范围");
+    await page.locator("[data-task-outcome]").evaluate(el => Promise.all(el.closest("[role=dialog]")?.getAnimations().map(a=>a.finished) ?? []));
+    await capture(page,"chat-review");
+  });
+}
+
+test.describe("阅读实际回复", () => {
+  test.use({here:false});
+  for (const width of [1440,390]) test("结论和待核对项优先，技术细节展开后再读 " + width, async ({ page, site, request }) => {
+    await page.setViewportSize({width,height:900});
+    const device = await connect(site.hub,"review",await pair(request,"review"));
+    try {
+      const seeded = seedReview(request);
+      const turn = await device.turn();
+      const text = "**已核对发布版本，变更清单还缺一项。**\n\n- 版本号与构建记录一致。\n- 还需补上缓存迁移的负责人。\n\n操作记录\n\n```sh\ngit log -1\n```";
+      device.report(turn,"session.started",{});
+      device.report(turn,"assistant.message",{text,mission_item_id:turn.command_id});
+      device.report(turn,"session.completed",{mission_item_id:turn.command_id});
+      const {tid,read} = await seeded;
+      await page.goto("/c/"+tid);
+      await button(page.locator("main"),"逐项验收").click();
+      const panel = page.locator("[data-work-panel]");
+      const outcome = panel.locator("[data-task-outcome]");
+      await expect(outcome).toContainText("已核对发布版本，变更清单还缺一项。");
+      await expect(outcome).not.toContainText("git log");
+      const review = panel.locator("[data-mission-review]");
+      await review.getByRole("checkbox").first().check();
+      await expect.poll(async ()=>(await read()).workspace.checked).toEqual([0]);
+      await expect(outcome).toContainText("还需核对「列出变更」");
+      await expect(outcome).not.toContainText("已完成");
+      await page.locator("[data-task-outcome]").evaluate(el => Promise.all(el.closest("[role=dialog]")?.getAnimations().map(a=>a.finished) ?? []));
+      await capture(page,"readable");
+      await button(outcome,"展开回复").click();
+      await expect(outcome).toContainText("git log -1");
+      await button(outcome,"收起回复").click();
+      await expect(review.getByRole("checkbox").first()).toBeChecked();
+    } finally { device.leave(); }
+  });
+});
