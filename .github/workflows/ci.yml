@@ -48,6 +48,12 @@ jobs:
           curl --retry 8 --retry-connrefused --fail http://127.0.0.1:19740/healthz
           curl -fsS http://127.0.0.1:19740/ | grep -F '<title>Alex</title>'
 
+      - name: Check critical browser flows on the release binary
+        shell: bash
+        run: |
+          node --test tests/ux/gate-audit.mjs
+          python3 tests/ux/fast.py --ci-binary bin/alex --out "$RUNNER_TEMP/browser"
+
   # internal/hub takes several times as long as all other packages together, so it has
   # four machines of its own. The regression runs the same script.
   tests:
@@ -81,7 +87,7 @@ jobs:
   # have to have run every test there is, and every gate of a release. When one
   # failed, this still says what is missing, and fails too.
   gates:
-    needs: tests
+    needs: [check, tests]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -93,6 +99,6 @@ jobs:
       - name: Every test and every gate
         shell: bash
         run: cat parts/*/events.jsonl | python3 tests/ux/gates.py "$RUNNER_TEMP" --without TestPiNativeLoopback
-      - name: Neither part failed
+      - name: All checks passed
         if: always()
-        run: test "${{ needs.tests.result }}" = success
+        run: test "${{ needs.tests.result }}" = success && test "${{ needs.check.result }}" = success

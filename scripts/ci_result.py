@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-FAILURE = re.compile(r"(--- FAIL: \S+|panic: test timed out.*|FAIL\t\S+|##\[error\].*)")
+FAILURE = re.compile(r"(UX_(?:FAILED|MISSING) [^\r\n]*|--- FAIL: \S+|panic: test timed out.*|FAIL\t\S+|##\[error\].*)")
 
 
 class Unknown(Exception):

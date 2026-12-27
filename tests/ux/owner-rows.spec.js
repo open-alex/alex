@@ -7,6 +7,8 @@ import { test, expect, capture } from "./fixture.js";
 import { openBar } from "./home.js";
 
 // “等你”里一按就生效，所以按下去的必须是看着的那一条。
+test.describe.configure({ mode: "parallel" });
+
 /** 首页的清单收在输入框上面那一行里，先摊开。 */
 const visit = async (page, path) => {
   await page.goto(path);

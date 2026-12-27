@@ -21,7 +21,7 @@ status=0
 remote "set -e; export PATH=$dir/go/bin:/opt/homebrew/bin:\$PATH; cd $dir/ux
   hostname; node -v; go version; ../bin/alex version; shasum -a 256 ../bin/alex; mkdir ../results
   PLAYWRIGHT_SKIP_BROWSER_GC=1 ./node_modules/.bin/playwright install --only-shell chromium
-  ALEX_UX_STRICT=1 UX_BIN=../bin/alex UX_RESULTS=../results ./node_modules/.bin/playwright test" </dev/null || status=$?
+  ALEX_UX_STRICT=1 UX_BIN=../bin/alex UX_RESULTS=../results ./node_modules/.bin/playwright test --shuffle=alex-v1" </dev/null || status=$?
 mkdir -p "$1"
 remote "cd $dir/results && COPYFILE_DISABLE=1 tar -czf - ." </dev/null | tar -xzf - -C "$1"
 exit "$status"

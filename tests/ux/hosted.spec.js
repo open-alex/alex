@@ -1,3 +1,4 @@
+import { seedGo } from "./go-seed.js";
 import { test, expect } from "@playwright/test";
 import { ownerHTTPS } from "./fixture.js";
 import { small } from "./small.js";
@@ -145,6 +146,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
   try {
     await mkdir(repo, { recursive: true });
     await mkdir(scratch);
+    await seedGo(scratch);
     await writeFile(join(root, "claude"), peer(needOwner, steps, given), { mode: 0o700 });
     const expose = (name) =>
       symlink(

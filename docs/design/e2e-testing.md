@@ -131,3 +131,24 @@ make e2e-live
 # v0.2 起补充：针对已录制协议流跑 R 层回放验证
 make e2e-replay
 ```
+
+### 日常改动与完整验收
+
+先用定向检查定位本次改动。发布前仍要在同一提交上跑完整回归，回读浏览器、Go、lint、评测和 Linux 证据。
+
+| 入口 | 选择范围 | 证据 |
+| --- | --- | --- |
+| `make regression-fast` | 以 `git diff HEAD` 和未跟踪文件为准，工作树干净时看最近一次提交。运行改过的页面用例、关联模块的页面用例、同名 Go 测试文件。找不到对应测试文件的 Go 包执行 vet。没有匹配页面时运行 CI 的核心路径 | `.alex-test/fast-*/plan.json`、`go.log`（有 Go 检查时）、`browser.log` 和 `selected/report/index.html` |
+| `make regression-fast UX_SPECS='queue-status mission-review'` | 只选列出的页面文件，仍运行其全部适用入口。名称可带 `.spec.js` | 同上，`selected/flows.json` 明记本次范围 |
+| `make regression-ui`、`make regression-feishu` | 全部页面、飞书协议替身，分别用于排障 | 回归目录中的 `local/` 或 `feishu.log` |
+| `make regression`、`make regression-mbp` | 完整离线回归。后者还向第二台同平台 Mac 发送同一程序和测试快照 | `.alex-test/regression-*/`，双机对照 `build.log` 与 `mbp.log` 中的提交与二进制摘要 |
+| `make ci-result` | 读取 GitHub 对当前推送提交的结果 | 输出失败的用例、检查步骤和运行链接 |
+
+GitHub 上 `check` 在同一个 Linux 构建上检查二进制、离线评测和浏览器核心路径。具体文件在 `tests/ux/fast.py` 的 `CI` 集合中，覆盖登录、任务详情、状态同步、排队、验收与表格。门禁要求每条用例只执行一次且通过。浏览器失败会打印 `UX_FAILED` 和文件位置，缺少用例会打印 `UX_MISSING`。Go 分片独立运行，最终 `gates` 即使前置作业失败也会汇总现有证据，并核对所有作业状态。仅定向检查、Linux 未运行或真实订阅未验证都要分别说明。
+
+### 调度与复现
+
+- 页面使用锁定的 Playwright 版本和固定的 `--shuffle=alex-v1`。仅 `uncommitted`、`reconnect`、`owner-rows` 将同文件内独立用例交给多个 worker。每条仍独占临时目录、Hub 和设备。视频与过程帧证据照旧。故障先查 `flows.json` 中的入口、文件、行号和耗时，再看同目录 HTML 报告、截图与 trace。用上表的文件选择复查，保留原失败记录。
+- 完整浏览器回归的 `hosted` 和 `uncommitted` 用例共享一次 Go 测试框架的预编译。每台机器在本轮空白临时目录中以 `GOPROXY=off` 和 `go test -c` 生成缓存，每个用例复制到自己的临时目录中使用。保留执行时的 `go test -count=1`。缓存不含真实项目、访问凭据或测试结果，不从本机用户缓存取文件。
+- Go 先列出当前源代码中的顶层测试，再以编译后的名单分配 Hub 工作。先分 GitHub 机器，再在机器内按负载分进程，外层分片与机器 CPU 数无关。历史只影响顺序，新增测试照常执行。Go 任一进程退出异常、清单有漏项、同一顶层测试多次结束、非预期跳过或门禁缺失都会失败。按 `go.log` 的测试名定位 `go-events.jsonl`，复查可用 `go test -race -count=1 ./internal/hub -run '^TestName$'`。
+- `hub-costs.json` 仅保存慢测试的相对权重。要更新时使用一轮或多轮完整、Hub 通过的本机 `go-events.jsonl`，运行 `python3 tests/ux/go-names.py costs 路径... > /tmp/alex-hub-weights.json`，核对只有测试名称和相对权重，再替换仓库中的权重文件。不要提交原始日志。测试名过期不会改变运行范围。

@@ -168,6 +168,18 @@ func TestGatesReportWhatNobodyRan(t *testing.T) {
 	}
 }
 
+func TestGatesRejectRepeatedResults(t *testing.T) {
+	out := t.TempDir()
+	write(t, filepath.Join(out, "in"), `{"Action":"listed","Package":"p","Test":"TestA"}
+{"Action":"pass","Package":"p","Test":"TestA"}
+{"Action":"pass","Package":"p","Test":"TestA"}
+`)
+	said, code := bash(t, out, `python3 "$GATES" "$OUT" --part <in`, "GATES="+script(t, "ux/gates.py"), "OUT="+out)
+	if code == 0 || !slices.Contains(receiptIn(t, out).Failed, "p.TestA ended more than once") {
+		t.Fatalf("repeated test accepted: %s", said)
+	}
+}
+
 // A test that skips is one that nobody ran, unless it needs a real model, or a system
 // that this is not.
 func TestGatesReportWhatWasSkipped(t *testing.T) {
@@ -189,9 +201,13 @@ func TestGatesReportWhatWasSkipped(t *testing.T) {
 	} {
 		out := t.TempDir()
 		name, _, _ := strings.Cut(c.test, "/")
+		var parent string
+		if c.test != name {
+			parent = `{"Action":"pass","Package":"p","Test":"` + name + `"}` + "\n"
+		}
 		write(t, filepath.Join(out, "in"), `{"Action":"listed","Package":"p","Test":"`+name+`"}`+"\n"+
 			`{"Action":"output","Package":"p","Test":"`+c.test+`","Output":"    a_test.go:7: `+c.says+`\n"}`+"\n"+
-			`{"Action":"skip","Package":"p","Test":"`+c.test+`"}`+"\n"+`{"Action":"pass","Package":"p","Test":"`+name+`"}`+"\n")
+			`{"Action":"skip","Package":"p","Test":"`+c.test+`"}`+"\n"+parent)
 		said, code := bash(t, out, `python3 "$GATES" "$OUT" --part <in`, "GATES="+script(t, "ux/gates.py"), "OUT="+out)
 		if got := receiptIn(t, out); (code == 0) != c.fine || !slices.Equal(got.Skipped, []string{c.test}) {
 			t.Errorf("%s (%s): ended with %d, %+v\n%s", c.test, c.says, code, got, said)
@@ -331,11 +347,11 @@ func TestRegressionFailsWithAnyOfItsParts(t *testing.T) {
 	repo := t.TempDir()
 	write(t, filepath.Join(repo, "tests/ux/run.sh"), read(t, "../ux/run.sh"))
 	for name, body := range map[string]string{
-		"tests/linux.sh":       "exit $LINUX\n",
-		"tests/ux/build.sh":    "mkdir -p \"$1/bin\"\nprintf '#!/bin/bash\\nexit $EVAL\\n' >\"$1/bin/alex\"\nchmod +x \"$1/bin/alex\"\n",
-		"tests/ux/go-tests.sh": "exit $GO\n",
-		"tests/ux/gates.py":    "import os, sys\nsys.exit(int(os.environ['GATES']))\n",
-		"tests/ux/go-names.py": "", "tests/ux/mbp.sh": "", "tests/ux/one.spec.js": "", "tests/ux/package.json": "",
+		"tests/linux.sh":          "exit $LINUX\n",
+		"tests/ux/build.sh":       "mkdir -p \"$1/bin\"\nprintf '#!/bin/bash\\nexit $EVAL\\n' >\"$1/bin/alex\"\nchmod +x \"$1/bin/alex\"\n",
+		"tests/ux/go-tests.sh":    "exit $GO\n",
+		"tests/ux/gates.py":       "import os, sys\nsys.exit(int(os.environ['GATES']))\n",
+		"tests/ux/hub-costs.json": "{}", "tests/ux/go-names.py": "", "tests/ux/mbp.sh": "", "tests/ux/one.spec.js": "", "tests/ux/package.json": "",
 		"docs/design/prototypes/managed.html": "", "internal/decide/cases.json": "",
 	} {
 		write(t, filepath.Join(repo, name), body)
@@ -392,10 +408,10 @@ func TestWorkflowOnGitHub(t *testing.T) {
 		t.Errorf("%d steps read the tests", piped)
 	}
 	_, gates, found := strings.Cut(flow, "\n  gates:")
-	if !found || !strings.Contains(gates, "\n    needs: tests\n") || !strings.Contains(gates, "\n    if: always()\n") {
+	if !found || !strings.Contains(gates, "\n    needs: [check, tests]\n") || !strings.Contains(gates, "\n    if: always()\n") {
 		t.Fatalf("the last job is left out when a part failed:\n%s", gates)
 	}
-	if !strings.Contains(gates, `run: test "${{ needs.tests.result }}" = success`) {
+	if !strings.Contains(gates, `run: test "${{ needs.tests.result }}" = success && test "${{ needs.check.result }}" = success`) || !strings.Contains(flow, "python3 tests/ux/fast.py --ci-binary bin/alex") {
 		t.Errorf("a part that failed does not fail the last job:\n%s", gates)
 	}
 	upload, _, _ := strings.Cut(flow[strings.Index(flow, "actions/upload-artifact"):], "\n\n")

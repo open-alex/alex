@@ -20,7 +20,7 @@ if [[ $mode != ui ]]; then
   bash tests/linux.sh "$out/linux" >"$out/linux.log" 2>&1 &
   linux=$!
 fi
-cp tests/ux/{mbp.sh,go-tests.sh,go-names.py,gates.py} "$scratch/"
+cp tests/ux/{mbp.sh,go-tests.sh,go-names.py,hub-costs.json,gates.py} "$scratch/"
 mkdir "$scratch/ux"
 cp tests/ux/{*.js,package*.json} "$scratch/ux/"
 cp docs/design/prototypes/managed.html internal/decide/cases.json "$scratch/ux/"
@@ -53,7 +53,7 @@ npm --prefix ux ci --prefer-offline --no-audit --no-fund
 (
   cd ux
   PLAYWRIGHT_SKIP_BROWSER_GC=1 ./node_modules/.bin/playwright install --only-shell chromium &&
-  ALEX_UX_STRICT=1 UX_BIN=../bin/alex UX_RESULTS="$out/local" ./node_modules/.bin/playwright test
+  ALEX_UX_STRICT=1 UX_BIN=../bin/alex UX_RESULTS="$out/local" ./node_modules/.bin/playwright test --shuffle=alex-v1
 ) 2>&1 | tee "$out/local.log" || status=1
 if [[ $mode != ui ]]; then
   wait "$go" || status=1

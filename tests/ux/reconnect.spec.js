@@ -129,6 +129,7 @@ const test = base.extend({
     await page.goto("about:blank");
   },
 });
+test.describe.configure({ mode: "parallel" });
 test.use({ ignoreHTTPSErrors: true, trace: "off" });
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
