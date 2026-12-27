@@ -169,3 +169,23 @@ func TestLiveWords(t *testing.T) {
 		})
 	}
 }
+
+// An unrestricted first answer must not erase the user's review condition.
+// No verdict here certifies that a change was actually committed.
+func TestExplicitReviewStandsAlongsideTheCommitQuestion(t *testing.T) {
+	q := KeepBack([]string{"report.csv"}, []Told{{Text: "只把表格发给我，不要推送、部署或提交。"}})
+	if len(q.Also) != 1 || q.Also[0].State == nil || q.Also[0].Name != "user_review" {
+		t.Fatal("missing review question")
+	}
+	a, err := Read(q, `{"kept":{"choice":"commit","sure":0.97},"user_review":{"choice":"wait","sure":0.95}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hold, sure := Keeps(a); !hold || !sure {
+		t.Fatalf("lost the restriction: %+v", a)
+	}
+	a.Also["user_review"] = Answer{Choice: wait, Sure: .61}
+	if hold, sure := Keeps(a); !hold || sure {
+		t.Fatalf("did not ask about ambiguous restriction: %+v", a)
+	}
+}

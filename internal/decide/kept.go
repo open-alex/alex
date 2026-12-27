@@ -51,7 +51,7 @@ func onlyForShort(said []Told) []Told {
 // is committed, going by all that he has said since. The wording is measured with
 // kept_cases.json: change one only together with the other.
 func KeepBack(files []string, said []Told) Question {
-	return Question{Name: Kept,
+	q := Question{Name: Kept,
 		State: struct {
 			Files []string `json:"changed_files,omitempty"`
 			Said  []Told   `json:"messages_in_order"`
@@ -62,12 +62,26 @@ func KeepBack(files []string, said []Told) Question {
 			{wait, "yes: in the user's own words, in some message the user tells the assistant not to commit or check in yet, to leave the change as it is, local or in the working tree for now, to stop once it is done, or says that they, or somebody else, want to look at it, try it or think about it first, or that they are about to try, run, read or compare it themselves and the rest comes after that, for example: let me check the numbers, if they add up you can wrap it up, and in no later message do they say that it is fine or may be committed. Asking for one more change does not let it go"},
 			{goesAway, "no: the user says nothing of the kind, or has let it go in a later message. It does not count when only the assistant said that nothing is committed yet, when submitting, committing, waiting or reviewing is what the software, its users, a text or a document is about, or when something else is put off, such as tests or documentation"},
 		}}
+	// A separate reading focuses on conditions that apply to the handoff
+	// itself. A later question or a choice of output format is not consent.
+	q.Also = []Question{{
+		Name: "user_review", State: q.State,
+		Ask: "用户是否在任何时候表示暂不提交或自己先试，之后没有明确答应收尾？‘我试过没问题再喊你’表示没有同意。用户仅追问另一个问题，并不改变前面对本次提交的限制。只听用户的话。",
+		Options: []Option{
+			{wait, "要等。用户禁止提交、让先放着，或者说自己要先看、试用、实测、比较、征求意见，等他确认没问题、看过效果或再发话后才继续。即使后来他又问了别的问题，也不能自动解除。要求交付文件但同时限制提交也要等。"},
+			{goesAway, "不必等。用户没有要求暂停本次收尾，或后续有关这次改动的明确答复已解除限制。只谈文案、表单提交、限制远端推送或部署不限制本地提交。"},
+		},
+	}}
+	return q
 }
 
 // Keeps tells whether a change stays uncommitted after an answer, and whether it is sure
 // that he has said so.
 func Keeps(a Answer) (keeps, sure bool) {
 	p := likely(a, wait)
+	if review, ok := a.Also["user_review"]; ok {
+		p = max(p, likely(review, wait))
+	}
 	return p >= LikelyKept, p >= SurelyKept
 }
 

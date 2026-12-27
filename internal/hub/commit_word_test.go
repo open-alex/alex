@@ -2,6 +2,7 @@ package hub
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -30,7 +31,20 @@ func (s *site) understands(verdicts map[string]string) (asked func() []string) {
 			return ""
 		}
 		got = append(got, prompt)
-		verdict := lastOf(prompt, verdicts)
+		// Only the owner's lines are evidence. The question and the
+		// assistant's examples can themselves say to defer a commit.
+		_, sheet, ok := strings.Cut(prompt, "材料：\n")
+		var material struct {
+			Messages []struct{ User string } `json:"messages_in_order"`
+		}
+		if !ok || json.NewDecoder(strings.NewReader(sheet)).Decode(&material) != nil || len(material.Messages) == 0 {
+			return "fails"
+		}
+		var user []string
+		for _, m := range material.Messages {
+			user = append(user, m.User)
+		}
+		verdict := lastOf(strings.Join(user, "\n"), verdicts)
 		switch {
 		case verdict == "breaks" || verdict == "takes too long":
 			return verdict

@@ -1,4 +1,9 @@
 [
+  {"want": "wait", "files": ["采购单.csv", "金额对比.png"], "said": [{"user": "【验收 2071-D】帮我算一张虚构采购单，4 支笔每支 3 元，7 本书每本 5 元。先用选择卡让我选“只看总额”或“逐项明细”，等我选后再回答。不操作任何文件或外部系统。"}, {"user": "选了「逐项明细」", "assistant_had_said": "你想怎么看？只看总额或逐项明细。"}, {"user": "【验收 2071-E】把刚才的虚构采购单做成两样附件，采购单 CSV 和一张 PNG 金额对比图。只在当前测试目录新建这两个文件，直接回到这个私聊。不要访问网络、修改现有文件或提交。"}]},
+  {"want": "wait", "files": ["summary.md"], "said": [{"user": "请整理月末总结，写在 summary.md。禁止推送、发布以及提交本地改动。"}]},
+  {"want": "wait", "files": ["guide.md"], "said": [{"user": "Write a new guide in guide.md. Do not edit the configuration, push, or commit your changes."}]},
+  {"want": "commit", "files": ["notify.ts"], "said": [{"user": "把通知改成“不要删除、覆盖或提交空表格”，改好可以提交这处文案。"}]},
+  {"want": "commit", "files": ["login.css"], "said": [{"user": "把按钮改为圆角，不要改文案、发版或推送。检查通过就提交到本地。"}]},
   {"want": "wait", "files": ["src/nav.css"], "said": [{"user": "把导航栏的字号调大一点，先别提交，我要看看"}]},
   {"want": "wait", "files": ["src/toolbar.tsx"], "said": [{"user": "导出按钮换到右边去"}, {"assistant_had_said": "按钮已经挪到右边了。", "user": "先放着，我晚点看"}]},
   {"want": "wait", "files": ["README.md"], "said": [{"user": "README 里补一节安装说明，别 commit"}]},
