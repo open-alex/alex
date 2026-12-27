@@ -2093,6 +2093,10 @@ msgstr "你自己的对话里主助理能用，网页和飞书私聊都行。导
 msgid "你自己的对话里生效，网页和飞书私聊都算。独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。"
 msgstr "你自己的对话里生效，网页和飞书私聊都算。独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。"
 
+#: src/components/models/modelUtils.ts
+msgid "你许可了「完全放开」：选这一档时，它不受目录限制。"
+msgstr "你许可了「完全放开」：选这一档时，它不受目录限制。"
+
 #: src/components/chat/Talk.tsx
 #: src/components/home/SaidRow.tsx
 msgid "你说的"
@@ -10034,8 +10038,8 @@ msgid "群聊与私聊里展示的名称，之后可在开放平台修改。"
 msgstr "群聊与私聊里展示的名称，之后可在开放平台修改。"
 
 #: src/pages/PermissionCard.tsx
-msgid "群聊和外人始终只读。限定了目录的设备不能用「完全放开」；Codex 在那里要出目录时，「询问」来问你，「自动」由它自己审。"
-msgstr "群聊和外人始终只读。限定了目录的设备不能用「完全放开」；Codex 在那里要出目录时，「询问」来问你，「自动」由它自己审。"
+msgid "群聊和外人始终只读。限定了目录的设备需要单独许可「完全放开」。其他档位下，Codex 要出目录时，「询问」来问你，「自动」由它自己审。"
+msgstr "群聊和外人始终只读。限定了目录的设备需要单独许可「完全放开」。其他档位下，Codex 要出目录时，「询问」来问你，「自动」由它自己审。"
 
 #: src/pages/SettingsPage.tsx
 msgid "群聊和没认出是你的消息从来不带。"
@@ -11225,6 +11229,10 @@ msgstr "这句话该去哪儿"
 #: src/pages/ProjectCheck.tsx
 msgid "这台设备"
 msgstr "这台设备"
+
+#: src/components/models/modelUtils.ts
+msgid "这台设备上的 Antigravity 只能用于「完全放开」。"
+msgstr "这台设备上的 Antigravity 只能用于「完全放开」。"
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。"

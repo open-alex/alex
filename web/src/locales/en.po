@@ -2093,6 +2093,10 @@ msgstr "Your main assistant can use these in your own conversations, on the web 
 msgid "你自己的对话里生效，网页和飞书私聊都算。独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。"
 msgstr "Applies in your own conversations, on the web page and in Feishu direct messages. Separate process, 2 second limit. It handles only the given text and can’t use the network, read or write files, or stand in for an approval."
 
+#: src/components/models/modelUtils.ts
+msgid "你许可了「完全放开」：选这一档时，它不受目录限制。"
+msgstr "You enabled Full access on this device. That mode removes its directory limits."
+
 #: src/components/chat/Talk.tsx
 #: src/components/home/SaidRow.tsx
 msgid "你说的"
@@ -10034,8 +10038,8 @@ msgid "群聊与私聊里展示的名称，之后可在开放平台修改。"
 msgstr "The name shown in group chats and direct messages. You can change it later on the developer platform."
 
 #: src/pages/PermissionCard.tsx
-msgid "群聊和外人始终只读。限定了目录的设备不能用「完全放开」；Codex 在那里要出目录时，「询问」来问你，「自动」由它自己审。"
-msgstr "Groups and other people are always read-only. A device limited to certain directories cannot use Full access. When Codex has to leave them there, Ask asks you and Auto lets Codex review the step itself."
+msgid "群聊和外人始终只读。限定了目录的设备需要单独许可「完全放开」。其他档位下，Codex 要出目录时，「询问」来问你，「自动」由它自己审。"
+msgstr "Groups and guests remain read-only. Devices with directory limits require separate permission for Full access. Outside those directories Codex asks you in Ask mode and reviews its own steps in Auto mode."
 
 #: src/pages/SettingsPage.tsx
 msgid "群聊和没认出是你的消息从来不带。"
@@ -11225,6 +11229,10 @@ msgstr "Where should this go?"
 #: src/pages/ProjectCheck.tsx
 msgid "这台设备"
 msgstr "This device"
+
+#: src/components/models/modelUtils.ts
+msgid "这台设备上的 Antigravity 只能用于「完全放开」。"
+msgstr "Antigravity on this device is only available in Full access mode."
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。"

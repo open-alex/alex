@@ -398,7 +398,7 @@ export function NodeDetailPage() {
                                 {note}
                               </div>
                             )}
-                            {(cannotAsk(h) || unrestrictedHere(h)) && <div className="text-[11.5px] text-[var(--ink-3)]">{cannotAsk(h) || unrestrictedHere(h)}</div>}
+                            {(cannotAsk(h) || unrestrictedHere(h)) && <div className="text-[11.5px] text-[var(--ink-3)]">{[cannotAsk(h), unrestrictedHere(h)].filter(Boolean).join(" ")}</div>}
                           </button>
                         );
                       })}

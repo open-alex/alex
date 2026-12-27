@@ -45,6 +45,7 @@ export function useComposer({ id, permission, session, sessionNode, problem }: B
   const now = session && !choice.tier ? runsOn(session, nodes) : undefined;
   const usable = tiersIn(mode, tiers);
   const runs = whoRuns(nodes, usable, tierId, {
+    mode,
     harness: override.harness || (stays && stays.Harness) || "",
     node: override.node || (stays && stays.NodeID) || "",
   });

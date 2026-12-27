@@ -86,12 +86,26 @@ func (d *Daemon) chatNetwork(p protocol.DispatchCommandParams) bool {
 		(d.grant == nil || d.grant.ChatNetwork)
 }
 
-func checkWorkspace(g *protocol.WorkspaceGrant, cwd string, scopes []string, mode domain.PermissionMode) error {
-	if g == nil {
+// noFullAccess turns full access down for a turn that these limits hold.
+func noFullAccess(limits *protocol.WorkspaceGrant, mode domain.PermissionMode) error {
+	if limits == nil || domain.NormalizePermissionMode(mode) != domain.PermBypass {
 		return nil
 	}
-	if domain.NormalizePermissionMode(mode) == domain.PermBypass {
-		return say.Errorf("这台设备限定了目录，不能用「完全放开」。换成「询问」或「自动」，或者换一台设备")
+	return say.Errorf("这台设备限定了目录，不能用「完全放开」。换成「询问」或「自动」，或者换一台设备")
+}
+
+// Only the independently granted full-access tier can start outside Work.
+// Claude's separate exemption does not change its allowed starting directory.
+func (d *Daemon) checkTurnWorkspace(p protocol.DispatchCommandParams, cwd string, scopes []string) error {
+	if domain.NormalizePermissionMode(p.PermissionMode) == domain.PermBypass {
+		return noFullAccess(d.limits(p), p.PermissionMode)
+	}
+	return checkWorkspace(d.grant, cwd, scopes)
+}
+
+func checkWorkspace(g *protocol.WorkspaceGrant, cwd string, scopes []string) error {
+	if g == nil {
+		return nil
 	}
 	for _, p := range append([]string{cwd}, scopes...) {
 		real, err := filepath.EvalSymlinks(p)
@@ -103,21 +117,21 @@ func checkWorkspace(g *protocol.WorkspaceGrant, cwd string, scopes []string, mod
 	return nil
 }
 
-// Agy's directory flag is additive, not an isolation boundary. A granted
-// node cannot offer an executor without an enforceable file boundary.
+// Agy cannot isolate directories. A managed device can only offer it
+// for verified full-access turns, checked again by execDispatch.
 func (d *Daemon) availableHarnesses(list []domain.NodeHarness) []domain.NodeHarness {
 	out := make([]domain.NodeHarness, 0, len(list))
 	for _, candidate := range list {
 		switch candidate.Harness {
 		case domain.HarnessAgy:
-			if d.grant != nil {
+			if d.grant != nil && !d.grant.FullAccess {
 				continue
 			}
 		case domain.HarnessCC:
 			// Under a grant Claude cannot ask the owner, and changes files in
 			// one directory at most. A device that says nothing predates asking.
 			// Where the owner does not restrict it, that still holds for everybody
-			// else, and "edits" also tells that there is no full access here.
+			// else, and "edits" also tells that the device is a limited one.
 			caps := map[string]any{"asks": d.grant == nil || d.grant.ClaudeUnrestricted}
 			if d.grant != nil {
 				caps["edits"] = d.grant.ClaudeEdits()
@@ -143,6 +157,13 @@ func (d *Daemon) availableHarnesses(list []domain.NodeHarness) []domain.NodeHarn
 				caps["edits"] = d.grant.Work
 			}
 			maps.Copy(caps, candidate.Capabilities)
+			candidate.Capabilities = caps
+		}
+		if d.grant != nil {
+			// Only the local grant may opt in, never a model catalog.
+			caps := map[string]any{}
+			maps.Copy(caps, candidate.Capabilities)
+			caps["full_access"] = d.grant.FullAccess
 			candidate.Capabilities = caps
 		}
 		out = append(out, candidate)

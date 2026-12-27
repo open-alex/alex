@@ -233,6 +233,8 @@
   "Alex 接着做这一件，只做一轮，做完等你看。": "Alex goes on with this one for a single turn, then waits for you to look.",
   "Alex 没有开着，这条过了半天才看到，没有再回。": "Alex was not running and only saw this half a day later, so it was not answered.",
   "Antigravity 动手之前不会问你，所以选「询问」时不交给它。换一个执行器，或者在网页上换一档权限再发": "Antigravity does not ask you before it acts, so in Ask it gets no work. Choose another executor, or another permission on the web page, and send it again",
+  "Antigravity 不能限制工作目录，换了别的执行器接着做": "Antigravity cannot restrict the working directory, so another executor carries on",
+  "Antigravity 不能限制工作目录，换到 %s 接着做": "Antigravity cannot restrict the working directory, so %s carries on",
   "Antigravity 动手之前不会问你，换了别的执行器接着做": "Antigravity does not ask you before it acts, so another executor carries on",
   "Antigravity 动手之前不会问你，换到 %s 接着做": "Antigravity does not ask you before it acts, so %s carries on",
   "Claude CLI 不支持 none，已降级为 low": "Claude CLI does not support none, lowered to low",

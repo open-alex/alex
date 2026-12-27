@@ -197,10 +197,25 @@ func TestForWhomClaudeIsNotRestricted(t *testing.T) {
 		}
 	}
 	var want []string
-	for _, c := range []struct {
+	type start struct {
 		who, start string
 		say        func() domain.ThreadID
-	}{
+	}
+	begin := func(all []start) {
+		t.Helper()
+		for _, c := range all {
+			tid := c.say()
+			if v := s.ends(tid, domain.SessionCompleted, domain.SessionFailed); v.Session.Status != domain.SessionCompleted {
+				t.Errorf("%s: ended as %s:\n%s", c.who, v.Session.Status, v.said())
+			}
+			want = append(want, c.start)
+			if got := s.read("starts"); !slices.Equal(got, want) {
+				t.Errorf("%s: started as %v, want %v", c.who, got, want)
+				want = got
+			}
+		}
+	}
+	begin([]start{
 		{"the owner, who wants to be asked", "free-default", page("default", viaLocal)},
 		{"the owner", "free-auto", page("auto", viaLocal)},
 		{"the owner from outside", "free-auto", page("auto", viaDomain)},
@@ -212,20 +227,27 @@ func TestForWhomClaudeIsNotRestricted(t *testing.T) {
 		{"any other model", "held-default", turn(SendRequest{by: speaker{Name: "model", Proved: true}, PermissionMode: domain.PermAuto})},
 		{"nobody known", "held-default", turn(SendRequest{PermissionMode: domain.PermAuto})},
 		{"the next step of a goal", "held-plan", turn(SendRequest{by: speaker{Name: itself, Proved: true}, settles: true, PermissionMode: domain.PermPlan})},
-	} {
-		tid := c.say()
-		if v := s.ends(tid, domain.SessionCompleted, domain.SessionFailed); v.Session.Status != domain.SessionCompleted {
-			t.Errorf("%s: ended as %s:\n%s", c.who, v.Session.Status, v.said())
-		}
-		want = append(want, c.start)
-		if got := s.read("starts"); !slices.Equal(got, want) {
-			t.Errorf("%s: started as %v, want %v", c.who, got, want)
-			want = got
-		}
-	}
+	})
 	w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "看看", "harness": "cc", "node": "mac", "cwd": ".", "permission_mode": "bypass", "confirmed": true}, viaLocal)
 	if w.Code < 400 || !strings.Contains(w.Body.String(), "限定了目录，不能用「完全放开」") {
 		t.Errorf("full access: %d %s", w.Code, w.Body)
+	}
+	s.wantStarts(want...)
+
+	// Full access takes a word of its own, whatever holds in the other tiers.
+	s.grant.FullAccess = true
+	s.lets(false)
+	inSettings(t, h, "bypass")
+	begin([]start{
+		{"the owner in full access", "free-bypassPermissions", page("bypass", viaLocal)},
+		{"by the settings, from outside", "free-bypassPermissions", page("", viaDomain)},
+		{"by itself", "held-default", page("auto", viaLocal)},
+		{"Alex, for a schedule of his", "free-bypassPermissions", turn(SendRequest{by: speaker{Name: itself, Proved: true}, PermissionMode: domain.PermBypass})},
+	})
+	for _, by := range []speaker{{}, {Name: "model", Helps: true}, {Name: "cli"}} {
+		if _, err := h.startTurn(t.Context(), SendRequest{by: by, Prompt: "看看", NodeName: "mac", Harness: domain.HarnessCC, CWD: ".", PermissionMode: domain.PermBypass}); err == nil {
+			t.Fatalf("allowed an unverified caller: %+v", by)
+		}
 	}
 	s.wantStarts(want...)
 }

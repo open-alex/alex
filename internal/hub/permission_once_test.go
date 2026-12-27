@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -202,8 +203,9 @@ func (d *stopDevice) can(kind domain.HarnessKind, what string, value any) {
 	}
 }
 
-// A device that is limited to certain directories turns full access down. So it
-// goes to another one that can do it, and with none it says so before it begins.
+// A device that is limited to certain directories turns full access down, unless the
+// owner has said there that it may. So it goes to another one that can do it, and with
+// none it says so before it begins.
 func TestFullAccessPassesOverALimitedDevice(t *testing.T) {
 	const words, refused = "整理值班手册", "限定的 限定了目录，不能用「完全放开」。换一台设备，或者改用「询问」或「自动」"
 	sends := map[string]func(t *testing.T, h *Hub, tier string) (int, string){
@@ -256,6 +258,15 @@ func TestFullAccessPassesOverALimitedDevice(t *testing.T) {
 				}
 			}
 			kept.noMore(1)
+			// The owner has said on that device that it may.
+			free.away()
+			kept.can(domain.HarnessCC, "full_access", true)
+			if code, body := send(t, h, "bypass"); code != 200 {
+				t.Fatalf("%d %s", code, body)
+			}
+			if cmd := kept.dispatched(2); cmd.PermissionMode != domain.PermBypass || cmd.SkillDigest != "" {
+				t.Fatalf("in %s, in a home of its own: %q", cmd.PermissionMode, cmd.SkillDigest)
+			}
 		})
 	}
 }
@@ -284,10 +295,14 @@ func TestANamedExecutorGoesWhereItAsks(t *testing.T) {
 	}
 }
 
-// Nor does somebody on such a device take over a turn in full access.
+// A limited device can take over a full-access turn only when it explicitly opts in.
 func TestALimitedDeviceDoesNotTakeOverInFullAccess(t *testing.T) {
-	for _, tier := range []domain.PermissionMode{domain.PermBypass, domain.PermAuto} {
-		t.Run(string(tier), func(t *testing.T) {
+	for _, c := range []struct {
+		tier domain.PermissionMode
+		may  bool
+	}{{domain.PermBypass, false}, {domain.PermBypass, true}, {domain.PermAuto, false}} {
+		tier := c.tier
+		t.Run(fmt.Sprintf("%s, may %t", tier, c.may), func(t *testing.T) {
 			h := newTestHub(t)
 			h.nodes.DisconnectNode("nod_test")
 			onlyThese(t, h, domain.HarnessCodex, domain.HarnessCC)
@@ -295,10 +310,11 @@ func TestALimitedDeviceDoesNotTakeOverInFullAccess(t *testing.T) {
 			kept := newStopDevice(t, h, "kept", runs(domain.HarnessCC))
 			kept.can(domain.HarnessCC, "edits", "/work")
 			kept.can(domain.HarnessCC, "asks", true)
+			kept.can(domain.HarnessCC, "full_access", c.may)
 			res := chat(t, h, lostWords, map[string]string{"harness": "", "tier": "workhorse", "permission_mode": string(tier)})
 			first := mac.dispatched(1)
 			mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
-			if tier != domain.PermBypass {
+			if tier != domain.PermBypass || c.may {
 				if took := kept.dispatched(1); took.PermissionMode != tier {
 					t.Fatalf("in %s", took.PermissionMode)
 				}
@@ -386,4 +402,73 @@ func (w *tierDesk) reminded(id domain.ThreadID, before func()) {
 	if last, err := w.h.store.GetLatestSessionByThread(w.Context(), id); err != nil || last.PermissionMode != domain.PermPlan {
 		w.Fatalf("wrong fixture: %s %v", last.PermissionMode, err)
 	}
+}
+
+func TestOldManagedNodeAndPerExecutorFullAccess(t *testing.T) {
+	h := newTestHub(t)
+	h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+	h.nodes.DisconnectNode("nod_test")
+	d := newStopDevice(t, h, "limited", runs(domain.HarnessCC, domain.HarnessCodex, domain.HarnessAgy), func(d *stopDevice, _ *domain.Node) { d.grant = true })
+	send := func(kind, mode, refusal string) {
+		t.Helper()
+		r := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"node": "limited", "harness": kind, "permission_mode": mode, "prompt": "检查清单"}, viaDomain)
+		if (r.Code == 200) != (refusal == "") || !strings.Contains(r.Body.String(), refusal) {
+			t.Fatalf("%s %s: %d %s", kind, mode, r.Code, r.Body)
+		}
+	}
+	send("cc", "bypass", "限定了目录")
+	d.can(domain.HarnessAgy, "full_access", true)
+	send("codex", "bypass", "限定了目录")
+	send("agy", "auto", "不支持设备要求的目录隔离")
+	d.noMore(0)
+	send("agy", "bypass", "")
+	cmd := d.dispatched(1)
+	if cmd.By != protocol.ByOwner || cmd.PermissionMode != domain.PermBypass || cmd.Harness != domain.HarnessAgy {
+		t.Fatalf("wrong turn: %+v", cmd)
+	}
+	d.done(cmd)
+	settled(t, h, cmd.ThreadID)
+	onlyThese(t, h, domain.HarnessAgy, domain.HarnessCC)
+	r := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": cmd.ThreadID, "node_name": "limited", "harness": "agy", "permission_mode": "auto", "prompt": "接下来按目录限制来检查"}, viaDomain)
+	if r.Code != 200 {
+		t.Fatalf("back to auto: %d %s", r.Code, r.Body)
+	}
+	next := d.dispatched(2)
+	if next.ThreadID != cmd.ThreadID || next.Harness != domain.HarnessCC || next.PermissionMode != domain.PermAuto || next.SkillDigest == "" {
+		t.Fatalf("back to auto with %s in %s, managed: %t", next.Harness, next.PermissionMode, next.SkillDigest != "")
+	}
+	d.done(next)
+}
+
+// A queued turn still needs the device's permission when its slot opens.
+// Withdrawing it leaves the following, restricted turn free to run.
+func TestQueuedFullAccessRechecksTheGrant(t *testing.T) {
+	h := newTestHub(t)
+	h.nodes.DisconnectNode("nod_test")
+	oneAtATime(t, h)
+	d := newStopDevice(t, h, "limited", runs(domain.HarnessCC), func(d *stopDevice, _ *domain.Node) { d.grant = true })
+	d.can(domain.HarnessCC, "full_access", true)
+	send := func(words, mode string) SendResult {
+		t.Helper()
+		return chat(t, h, words, map[string]string{"harness": "cc", "permission_mode": mode})
+	}
+	send("先看一遍", "auto")
+	busy := d.dispatched(1)
+	waiting := send("核对其它目录的清单", "bypass")
+	later := send("再看这个目录", "auto")
+	if !waiting.Queued || !later.Queued {
+		t.Fatal("both requests should wait for the device")
+	}
+	d.can(domain.HarnessCC, "full_access", false)
+	d.done(busy)
+	next := d.dispatched(2)
+	if next.ThreadID != later.ThreadID || next.PermissionMode != domain.PermAuto || next.SkillDigest == "" {
+		t.Fatalf("after revocation: %s in %s", next.UserPrompt, next.PermissionMode)
+	}
+	d.done(next)
+	settled(t, h, waiting.ThreadID)
+	if got := openThread(t, h, waiting.ThreadID); got.Session.Status != domain.SessionFailed || !strings.Contains(got.said(), "限定了目录") {
+		t.Fatalf("withdrawn turn: %s %s", got.Session.Status, got.said())
+	}
+	d.noMore(2)
 }

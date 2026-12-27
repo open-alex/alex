@@ -781,7 +781,7 @@ func (d *Daemon) resolveApproval(ctx context.Context, p protocol.ResolveApproval
 
 // execDispatch gets a turn to its executor. fetching ends early when the turn is stopped.
 func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.DispatchCommandParams, open func()) {
-	if d.grant != nil && p.Harness == domain.HarnessAgy {
+	if p.Harness == domain.HarnessAgy && d.limits(p) != nil {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
 			"error_class": domain.ErrPolicyBlocked, "message": say.T("当前 agy 不支持设备要求的目录隔离，请使用可限制工作区的执行器。"),
 		})
@@ -838,7 +838,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 	var worktreePath, where string
 	var inCopy *protocol.OwnCopy
 	var observed *observation
-	if err := checkWorkspace(box.grant, cwd, scopes, p.PermissionMode); err != nil {
+	if err := box.checkTurnWorkspace(p, cwd, scopes); err != nil {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrPolicyBlocked, "message": err.Error()})
 		return
 	}

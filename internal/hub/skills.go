@@ -206,7 +206,7 @@ type chosenSkills struct {
 // Beyond this the device itself refuses to put skills into a prompt.
 const maxSkillText = 128 << 10
 
-func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.HarnessKind, by string, owner bool) (c chosenSkills, err error) {
+func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.HarnessKind, mode domain.PermissionMode, by string, owner bool) (c chosenSkills, err error) {
 	var skills []protocol.Skill
 	if owner {
 		library, e := h.skillLibrary(ctx)
@@ -216,7 +216,7 @@ func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.
 		skills = library.active()
 	}
 	granted := h.nodes.managedCodex(n) && slices.Contains([]domain.HarnessKind{domain.HarnessCodex, domain.HarnessCC, domain.HarnessPi}, harness) &&
-		(by == "" || !unrestricted(ctx, h, n, harness))
+		(by == "" || !unrestricted(ctx, h, n, harness, mode))
 	if granted && h.nodes.managedVersion(n) < 2 {
 		return c, say.Errorf("这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次")
 	}
@@ -253,11 +253,13 @@ func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.
 }
 
 // unrestricted tells whether the owner has said on a device that its grant does not
-// hold this executor while it works for him. It goes by his own settings there, as on
-// a device without a grant, and not in a home that is set up for it.
-func unrestricted(ctx context.Context, h *Hub, id domain.NodeID, harness domain.HarnessKind) bool {
+// hold this executor while it works for him in this tier. It goes by his own settings
+// there, as on a device without a grant, and not in a home that is set up for it.
+func unrestricted(ctx context.Context, h *Hub, id domain.NodeID, harness domain.HarnessKind, mode domain.PermissionMode) bool {
 	n, err := h.store.GetNode(ctx, id)
-	return err == nil && slices.ContainsFunc(n.Harnesses, func(on domain.NodeHarness) bool { return on.Harness == harness && isUnrestricted(on) })
+	return err == nil && slices.ContainsFunc(n.Harnesses, func(on domain.NodeHarness) bool {
+		return on.Harness == harness && (isUnrestricted(on) && mode != domain.PermBypass || fullHere(on) && mode == domain.PermBypass)
+	})
 }
 
 func isUnrestricted(on domain.NodeHarness) bool { return on.Capabilities["unrestricted"] == true }
@@ -266,7 +268,9 @@ func isUnrestricted(on domain.NodeHarness) bool { return on.Capabilities["unrest
 // cannot be read counts as such.
 func anyUnrestricted(ctx context.Context, h *Hub) bool {
 	all, err := h.store.ListNodes(ctx)
-	return err != nil || slices.ContainsFunc(all, func(n domain.Node) bool { return slices.ContainsFunc(n.Harnesses, isUnrestricted) })
+	return err != nil || slices.ContainsFunc(all, func(n domain.Node) bool {
+		return slices.ContainsFunc(n.Harnesses, func(on domain.NodeHarness) bool { return isUnrestricted(on) || fullHere(on) })
+	})
 }
 
 // managed tells whether a session ran in a home that a device had set up for it.

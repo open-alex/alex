@@ -73,8 +73,27 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 		_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
 		return say.Errorf("等的时候有记忆或个人档案被删掉，这句没有发出去，请重新发送")
 	}
+	// Recheck after a queue wait: the device can have restarted with an
+	// older agent or a narrower grant since this turn was created.
+	if p.PermissionMode == domain.PermBypass {
+		current, err := h.store.GetNode(ctx, node)
+		if err != nil {
+			return err
+		}
+		if !h.acceptsFull(current, p.Harness, p.By) {
+			cause := fullAccessRefusal(current)
+			if th, e := h.store.GetThread(ctx, p.ThreadID); e == nil {
+				_, _ = h.store.AppendMessage(ctx, domain.Message{
+					ChatID: th.ChatID, ThreadID: th.ID, SessionID: p.SessionID,
+					SenderType: "system", SenderID: "hub", Direction: "internal",
+					Content: say.T("没发出去：%s", failureReason(ctx, h, cause)),
+				})
+			}
+			return cause
+		}
+	}
 	if len(p.Skills) > 0 {
-		if now, e := h.selectSkills(ctx, node, p.Harness, p.By, true); e != nil || now.digest != p.SkillDigest {
+		if now, e := h.selectSkills(ctx, node, p.Harness, p.PermissionMode, p.By, true); e != nil || now.digest != p.SkillDigest {
 			_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
 			return say.Errorf("排队期间技能授权已更改，请核对后再发送")
 		}

@@ -207,6 +207,7 @@ function limits(entry, width) {
       await device(request, site.hub, "granted", [ready("cc", { asks: false, edits: "" }), ready("codex", { asks: true, edits: "/work" })]),
       await device(request, site.hub, "checkout", [ready("cc", { asks: false, edits: "/work/site" })]),
       await device(request, site.hub, "older", [ready("cc"), ready("agy")]),
+      await device(request, site.hub, "full-tier", [ready("cc", { asks: false, edits: "", full_access: true }), ready("codex", { asks: true, edits: "/work", full_access: true }), ready("agy", { full_access: true })]),
       await device(request, site.hub, "opened", [ready("cc", { asks: true, edits: "", unrestricted: true }), ready("codex", { asks: true, edits: "/work" })]),
     ];
     try {
@@ -227,6 +228,13 @@ function limits(entry, width) {
       await expect(await card("opened", /Claude/)).toContainText(free);
       await expect(await card("opened", /Codex/)).toContainText(changes);
       await capture(page, "opened");
+      const full = "你许可了「完全放开」：选这一档时，它不受目录限制。";
+      await expect(await card("full-tier", /Claude/)).toContainText(onlyReads);
+      await expect(await card("full-tier", /Claude/)).toContainText(full);
+      await expect(await card("full-tier", /Codex/)).toContainText(full);
+      await expect(await card("full-tier", /Antigravity|AGY/i)).toContainText("只能用于「完全放开」");
+      await capture(page, "device-opt-in");
+      await expect(await card("granted", /Codex/)).not.toContainText(full);
       await expect(await card("checkout", /Claude/)).toContainText(oneDirectory);
       await expect(await card("older", /Claude/)).toContainText("这台设备的 Alex 版本较旧，它在这里不能中途问你");
       await expect(await card("older", /Antigravity|AGY/i)).toContainText("不能中途问你，碰到要批准的步骤按它自己的规则处理。");

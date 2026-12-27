@@ -631,6 +631,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			fresh = cmp.Or(fresh, say.T("认不出是不是本人，只能用只读权限"))
 		}
 	}
+	if req.PermissionMode == domain.PermBypass && !h.acceptsFull(node, harness, vouched(whoSays(ctx, h, req), req.settles)) {
+		return SendResult{}, fullAccessRefusal(node)
+	}
 	if err := cmp.Or(notThere(node, harness, req.PermissionMode), runsFor(ctx, h, req, th.MissionID)); err != nil {
 		return SendResult{}, err
 	}
@@ -713,7 +716,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	mainAssistant := ag.Name == h.cfg.DefaultAgent && (per.ID == ag.DefaultPersonaID || store.ProfileVoice(per))
 	extensionOwner := mainAssistant && speaks
 	by := vouched(whoSays(ctx, h, req), req.settles)
-	begins, err := beginningOf(ctx, h, ag, per, node.ID, harness, by, his)
+	begins, err := beginningOf(ctx, h, ag, per, node.ID, harness, req.PermissionMode, by, his)
 	if err != nil {
 		return SendResult{}, err
 	}
