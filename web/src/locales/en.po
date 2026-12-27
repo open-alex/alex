@@ -1518,6 +1518,14 @@ msgstr "First choice is degraded or cooling down after a rate limit ({degradedCo
 msgid "主题"
 msgstr "Theme"
 
+#: src/pages/SkinEditor.tsx
+msgid "主题 JSON"
+msgstr "Theme JSON"
+
+#: src/pages/SkinEditor.tsx
+msgid "主题无效。请检查模式、颜色和字体。原主题没有改动。"
+msgstr "Invalid theme. Check the mode, colors and fonts. Your existing theme is unchanged."
+
 #: src/components/chat/CopyNotice.tsx
 msgid "之前改在另一份副本里，还没放回你的目录"
 msgstr "Edited in another copy before, and not in your directory yet"
@@ -1652,6 +1660,10 @@ msgstr "When"
 msgid "什么都不问，也不检查"
 msgstr "Asks nothing and checks nothing"
 
+#: src/pages/SkinEditor.tsx
+msgid "仅使用 Alex 导出的同模式主题 JSON。字体需在本机安装，导入不改变字号。"
+msgstr "Use a theme copied from Alex in the same mode. Fonts must be installed locally. Importing keeps your font sizes."
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "仅保存开启后完成的本人事项目标与修订原因，默认私密。关闭后保留已有归档。"
 msgstr "Saves only the goals and revision reasons of your missions finished after it is turned on, private by default. Turning it off keeps what is already archived."
@@ -1783,6 +1795,10 @@ msgstr "Proxy settings follow HTTPS_PROXY / NO_PROXY automatically. For a self-s
 #: src/pages/AppearanceCard.tsx
 msgid "代码和命令输出"
 msgstr "Code and command output"
+
+#: src/pages/SkinEditor.tsx
+msgid "代码字体"
+msgstr "Code font"
 
 #: src/components/chat/TalkTop.tsx
 #: src/components/chat/WorktreeDrawer.tsx
@@ -2124,9 +2140,17 @@ msgstr "Start it directly with <0>~/.local/bin/alex</0> so a new terminal that h
 msgid "使用 key=value 逗号分隔，路由与候选链可基于标签匹配设备。"
 msgstr "Use comma-separated key=value. Routing and candidate chains can match devices by label."
 
+#: src/pages/SkinEditor.tsx
+msgid "使用中"
+msgstr "Active"
+
 #: src/shell/RemoteAccess.tsx
 msgid "使用已登记的身份和访问令牌。仅保留在当前页面，刷新或退出即清除。"
 msgstr "Uses a registered identity and access token. Kept only on this page; cleared on refresh or sign-out."
+
+#: src/pages/SkinEditor.tsx
+msgid "使用手形光标"
+msgstr "Use pointer cursors"
 
 #. placeholder {0}: (modelSearch[idx] ?? "").trim()
 #: src/components/models/TierSheet.tsx
@@ -2736,6 +2760,7 @@ msgstr "Linked project"
 #: src/pages/ProfilePicks.tsx
 #: src/pages/RepositoryImport.tsx
 #: src/pages/SkillCard.tsx
+#: src/pages/SkinEditor.tsx
 msgid "关闭"
 msgstr "Close"
 
@@ -3243,6 +3268,10 @@ msgstr "Go to manual / advanced setup"
 msgid "前往渠道管理"
 msgstr "Go to channel management"
 
+#: src/pages/SkinEditor.tsx
+msgid "前景色"
+msgstr "Foreground"
+
 #: src/pages/ProgressPage.tsx
 msgid "前置事项"
 msgstr "Prerequisite mission"
@@ -3335,6 +3364,10 @@ msgstr "Includes: {0}"
 #: src/components/models/modelUtils.ts
 msgid "北京时间"
 msgstr "Beijing time"
+
+#: src/pages/SkinEditor.tsx
+msgid "半透明侧栏"
+msgstr "Translucent sidebar"
 
 #: src/components/OwnerAsk.tsx
 msgid "单位"
@@ -4326,6 +4359,10 @@ msgstr "Fallback #{n}"
 msgid "复制"
 msgstr "Copy"
 
+#: src/pages/SkinEditor.tsx
+msgid "复制主题"
+msgstr "Copy theme"
+
 #: src/components/home/Steps.tsx
 msgid "复制命令与输出"
 msgstr "Copy command and output"
@@ -4568,6 +4605,10 @@ msgstr "Applies to me"
 msgid "对方的账号和填着的 <0>{0}</0> 对不上。换过机器人或接法以后，你的账号编号也会变。"
 msgstr "That account doesn’t match the <0>{0}</0> you entered. Your account ID also changes when you switch bots or the way you connect."
 
+#: src/pages/SkinEditor.tsx
+msgid "对比度"
+msgstr "Contrast"
+
 #: src/components/chat/TalkTop.tsx
 #: src/components/OwnerList.tsx
 #: src/components/shell/pages.ts
@@ -4601,6 +4642,7 @@ msgid "对话附件与媒体"
 msgstr "Chat attachments and media"
 
 #: src/pages/InstructionCard.tsx
+#: src/pages/SkinEditor.tsx
 msgid "导入"
 msgstr "Import"
 
@@ -4611,6 +4653,10 @@ msgstr "Import Markdown"
 #: src/pages/ConnectorCard.tsx
 msgid "导入 MCP"
 msgstr "Import MCP"
+
+#: src/pages/SkinEditor.tsx
+msgid "导入{title}"
+msgstr "Import {title}"
 
 #: src/pages/CapabilityList.tsx
 msgid "导入后先检查工具并逐项授权。暂停连接会保留授权并停止调用和知识引用。"
@@ -4968,6 +5014,7 @@ msgstr "Replied"
 #: src/components/chat/ToolRunSummaryBar.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/nodes/PairNodeDialog.tsx
+#: src/pages/SkinEditor.tsx
 msgid "已复制"
 msgstr "Copied"
 
@@ -5417,6 +5464,10 @@ msgstr "Not listed here by default"
 msgid "应用"
 msgstr "Apply"
 
+#: src/pages/SkinEditor.tsx
+msgid "应用主题"
+msgstr "Apply theme"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "延后七天"
 msgstr "Postpone 7 days"
@@ -5501,6 +5552,10 @@ msgstr "Quote this answer"
 #: src/pages/ChatPage.tsx
 msgid "强制开启新会话"
 msgstr "Force a new session"
+
+#: src/pages/SkinEditor.tsx
+msgid "强调色"
+msgstr "Accent"
 
 #: src/components/home/SaidRow.tsx
 msgid "归到"
@@ -6295,6 +6350,10 @@ msgstr "Persistent (persistent)"
 #: src/components/telemetry/OpsCards.tsx
 msgid "持续备份"
 msgstr "Continuous backup"
+
+#: src/pages/SkinEditor.tsx
+msgid "指向可点击的按钮或链接时显示手形。"
+msgstr "Use a hand cursor when hovering over buttons and links."
 
 #: src/components/chat/BrokenOff.tsx
 msgid "按「继续」就接着做。"
@@ -8786,6 +8845,10 @@ msgstr "Flowchart"
 msgid "浅色"
 msgstr "light"
 
+#: src/pages/SkinEditor.tsx
+msgid "浅色主题"
+msgstr "Light theme"
+
 #: src/pages/ChannelsPage.tsx
 msgid "测试会私聊你一张卡片"
 msgstr "The test sends you a card in a direct message"
@@ -8810,6 +8873,10 @@ msgstr "Test connection"
 #: src/pages/ChannelsPage.tsx
 msgid "测试连接通过"
 msgstr "Connection test passed"
+
+#: src/pages/SkinEditor.tsx
+msgid "浏览器未能保存外观设置。"
+msgstr "Your browser could not save these appearance settings."
 
 #: src/pages/ProjectsPage.tsx
 msgid "浏览目录"
@@ -8841,6 +8908,10 @@ msgstr "Message channels"
 #: src/shell/CommandPalette.tsx
 msgid "深色"
 msgstr "dark"
+
+#: src/pages/SkinEditor.tsx
+msgid "深色主题"
+msgstr "Dark theme"
 
 #: src/pages/SettingsPage.tsx
 msgid "添加"
@@ -9119,6 +9190,10 @@ msgstr "The order in the tier decides"
 #: src/pages/KnowledgePatrol.tsx
 msgid "画像候选"
 msgstr "Profile candidates"
+
+#: src/pages/SkinEditor.tsx
+msgid "界面字体"
+msgstr "UI font"
 
 #: src/pages/ProfileEditor.tsx
 msgid "留下"
@@ -9826,6 +9901,10 @@ msgstr "System-managed"
 msgid "系统管理 1"
 msgstr "1 system-managed"
 
+#: src/pages/SkinEditor.tsx
+msgid "系统默认"
+msgstr "System default"
+
 #: src/pages/KnowledgePage.tsx
 msgid "纠正"
 msgstr "Correct"
@@ -10079,6 +10158,10 @@ msgstr "What we talked about and what I read both match your profile."
 msgid "聊过的都还在，可以再试一次，也可以换个模型再试。"
 msgstr "Our talk is still here. Try again, or switch to another model first."
 
+#: src/pages/SkinEditor.tsx
+msgid "背景色"
+msgstr "Background"
+
 #: src/pages/KnowledgePage.tsx
 msgid "能不能对外"
 msgstr "May others see it?"
@@ -10175,6 +10258,10 @@ msgstr "Choose device automatically"
 #: src/pages/MissionsPage.tsx
 msgid "自动选择设备 · 项目的目录"
 msgstr "Pick a device automatically · the project's folder"
+
+#: src/pages/SkinEditor.tsx
+msgid "自定义"
+msgstr "Custom"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "自定义 Hub 地址"
@@ -10545,6 +10632,10 @@ msgstr "Review the current result on the work item page"
 msgid "请在当前事项的原工作区复验上一次未通过的检查，回报结果和证据。不要提交或部署。"
 msgstr "Re-run the check that failed last time in this mission’s original workspace, and report the result and evidence. Do not commit or deploy."
 
+#: src/pages/SkinEditor.tsx
+msgid "请填写一个本机字体名称，留空恢复默认。"
+msgstr "Enter one local font name or leave blank to use the default."
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "请填写其他机器可访问的 Hub 地址："
 msgstr "Enter a Hub address other machines can reach:"
@@ -10552,6 +10643,10 @@ msgstr "Enter a Hub address other machines can reach:"
 #: src/pages/ChannelsPage.tsx
 msgid "请填正整数"
 msgstr "Enter a whole number above zero"
+
+#: src/pages/SkinEditor.tsx
+msgid "请手动复制主题"
+msgstr "Copy theme manually"
 
 #: src/lib/composer.tsx
 msgid "请查看附件内容并给出分析。"
@@ -10609,6 +10704,14 @@ msgstr "Choose a Markdown file under 16 KiB."
 #: src/pages/SkillCard.tsx
 msgid "请选择仅含技能说明和受支持文本资源的目录。"
 msgstr "Choose a directory that contains only skill instructions and supported text resources."
+
+#: src/pages/SkinEditor.tsx
+msgid "请选择浅字深底，文字对比度至少为 4.5∶1。"
+msgstr "Choose light text on a dark background with at least 4.5:1 contrast."
+
+#: src/pages/SkinEditor.tsx
+msgid "请选择深字浅底，文字对比度至少为 4.5∶1。"
+msgstr "Choose dark text on a light background with at least 4.5:1 contrast."
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "请选择路径复制"
@@ -11546,6 +11649,10 @@ msgstr "Choose Markdown file"
 msgid "选择 SKILL.md、目录或固定版本的 Git ZIP。仅读取文本资源，不自动运行脚本。替换及回滚后需重新启用。"
 msgstr "Choose SKILL.md, a directory or a version-pinned Git ZIP. Only text resources are read; scripts are not run. Re-enable after replacing or rolling back."
 
+#: src/pages/SkinEditor.tsx
+msgid "选择{label}"
+msgstr "Pick {label}"
+
 #: src/pages/ProgressPage.tsx
 msgid "选择另一事项"
 msgstr "Choose another mission"
@@ -11682,6 +11789,10 @@ msgstr "Set up model tiers and executors"
 #: src/components/chat/Composer.tsx
 msgid "配置已变更，发送后将开启新会话并继承工作状态"
 msgstr "Settings changed. Sending will start a new session that carries over the working state"
+
+#: src/pages/SkinEditor.tsx
+msgid "配色预设"
+msgstr "Color preset"
 
 #: src/components/home/SaidRow.tsx
 msgid "重发"
@@ -11907,6 +12018,10 @@ msgstr "Preview global instructions changes"
 msgid "预览变更"
 msgstr "Preview changes"
 
+#: src/pages/SkinEditor.tsx
+msgid "颜色请填六位十六进制值，例如 #0285FF。"
+msgstr "Enter a six-digit hex color, such as #0285FF."
+
 #: src/components/telemetry/QuotaCard.tsx
 msgid "额度"
 msgstr "Quota"
@@ -12127,6 +12242,10 @@ msgstr "Default model"
 #: src/pages/ModelsPage.tsx
 msgid "默认派发策略"
 msgstr "Default dispatch policy"
+
+#: src/pages/SkinEditor.tsx
+msgid "默认等宽字体"
+msgstr "Default monospace"
 
 #: src/components/shell/twigs.ts
 msgid "默认设备"

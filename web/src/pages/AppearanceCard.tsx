@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { SkinEditor } from "./SkinEditor";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
@@ -44,6 +45,7 @@ export function AppearanceCard() {
             { value: "dark", label: t`深色` },
           ]}
         />
+        <SkinEditor />
         <Size kind="text" label={t`对话正文`} />
         <Size kind="code" label={t`代码和命令输出`} />
         <section aria-label={t`示例`} className="flex min-w-0 flex-col gap-3 rounded-lg border border-[var(--hairline)] p-3">
