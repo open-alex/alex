@@ -190,6 +190,20 @@ func TestHisNextSentenceWaitsForTheQuotaToo(t *testing.T) {
 			s.edit("title.go", "短")
 			s.checks("passed")
 			s.ends(turn, "done")
+			if before == "停下了" {
+				// Only the request to shorten the title resumed. Quota
+				// recovery never approves the earlier stopped login change.
+				mid := mustThread(t, s.h, tid).MissionID
+				s.wants(mid, "等你", "review", bothHeld)
+				if len(s.took) != 0 || len(s.left()) != 2 {
+					t.Fatalf("额度恢复后误提交了 %v，剩下 %v", s.took, s.left())
+				}
+				s.says(tid, "检查并提交", nil)
+				s.settle()
+				if len(s.took) != 2 {
+					t.Fatalf("明确同意后提交了 %v", s.took)
+				}
+			}
 			if left := s.left(); len(left) != 0 {
 				t.Fatalf("还剩 %v：%+v", left, s.control(mustThread(t, s.h, tid).MissionID))
 			}
