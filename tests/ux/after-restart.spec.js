@@ -44,14 +44,20 @@ test("排着的那句和做到一半的那一轮，重启以后自己接着做�
   await page.goto("/c");
   await say("先跑这个");
   const busy = await handed();
+  // Dispatch can precede the send acknowledgement. Reloading /c during
+  // that gap deliberately restores the first thread instead of opening a new one.
+  await expect(page).toHaveURL(new RegExp("/c/" + busy.thread_id + "$"));
   await page.goto("/c");
   await say("再写一份说明");
   await expect(page).toHaveURL(/\/c\/thr_/);
+  const queued = new URL(page.url()).pathname.split("/").at(-1);
+  expect(queued).not.toBe(busy.thread_id);
   await expect(page.locator("main")).toContainText("排队");
   await site.restart();
   await back();
   answers(busy, "跑好了");
   const first = await handed();
+  expect(first.thread_id).toBe(queued);
   expect(first.user_prompt).toContain("再写一份说明");
   expect(first.prefix_block).toContain("交付时附核验记录");
 
