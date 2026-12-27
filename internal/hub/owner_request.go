@@ -961,12 +961,8 @@ func (c *ownerCall) drop(ctx context.Context) (store.OwnerRequest, error) {
 	if err != nil || !control.PutOff || control.Reminder || control.WaitID != "" || control.Uncommitted.Open() || !endsByItself(ctx, c.h, c.th.MissionID) {
 		return done, err
 	}
-	it, _, err := c.h.store.LastWait(ctx, c.th.MissionID)
-	if err != nil {
-		return done, err
-	}
 	control.Asked, control.AskAt = false, time.Time{}
-	return c.dropped(ctx, control, it.Prompt)
+	return c.dropped(ctx, control, cleanThreadTitle(c.th.Title))
 }
 
 func (c *ownerCall) dropped(ctx context.Context, control store.MissionControl, what string) (done store.OwnerRequest, err error) {

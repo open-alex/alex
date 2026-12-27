@@ -431,7 +431,7 @@ func TestHeDropsWhatStillWaitsItsTurn(t *testing.T) {
 	third := inLine(second, "验证码做完再写公告", "写公告")
 	mid := s.about(second)
 	turn := s.turn(second, "算了，验证码不做了")
-	if got := asks(t, s.h, turn.cmd, map[string]any{"action": "drop"})["receipt"]; got != "「给登录页加验证码」不做了。" {
+	if got := asks(t, s.h, turn.cmd, map[string]any{"action": "drop"})["receipt"]; got != "「按钮改完，给登录页加验证码」不做了。" {
 		t.Errorf("he reads %q", got)
 	}
 	s.ends(turn, "done")
