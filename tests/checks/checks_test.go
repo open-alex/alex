@@ -519,6 +519,8 @@ examples = {
     "lib/skin.ts": {"skin"},
     "pages/TelemetryPage.tsx": {"usage-work"},
     "api/useEvents.ts": {"task-sync", "feishu-access"},
+    "components/WaitContext.tsx": {"wait-origin"},
+    "components/home/TaskPane.tsx": {"topic-tasks", "task-pane"},
 }
 errors = []
 for path, required in examples.items():
@@ -529,6 +531,14 @@ for path, required in examples.items():
         errors.append((path, "unrelated checks", sorted(picked)))
 if errors:
     raise SystemExit(str(errors))
+for path, spec in {
+    "internal/hub/quota_relay_test.go": "limits",
+    "internal/hub/takeover.go": "limits",
+    "internal/hub/project_delivery.go": "uncommitted",
+    "internal/hub/delivery.go": "wait-origin",
+}.items():
+    if spec not in plan([path])[0]:
+        raise SystemExit("did not select " + spec + " for " + path)
 `
 	if out, err := exec.Command("python3", "-c", probe).CombinedOutput(); err != nil {
 		t.Fatalf("inaccurate focused selection: %v\n%s", err, out)

@@ -16,6 +16,10 @@ CI = {"owner-https", "task-sync", "task-pane", "queue-status", "mission-review",
 # These are first checks for changed paths, not a substitute for the full run.
 AREAS = {
     r"mission|reached|queue.status|ownerlist|task-?pane|taskoutcome": {"mission-review", "task-pane", "queue-status"},
+    r"task-?pane|/(?:hub|store)/topic[._]|/timeline\.go|/overviewpage\.tsx": {"topic-tasks"},
+    r"waitcontext|wait_origin|progress_waits|owner_request|/(?:wake|delivery)\.go": {"wait-origin"},
+    r"quota_relay|limit_wait|/(?:takeover|handoff|turn_end|mission_run)\.go": {"limits"},
+    r"project_delivery|uncommitted|check_wakeup|commit_word": {"uncommitted"},
     r"chat|timeline|useevents|thread|followup": {"task-sync", "chat-smooth"},
     r"useevents|/groups\.tsx|group_owner|group_run|feishu_access": {"feishu-access"},
     r"clipboard|markdown|table": {"table-reader", "markdown"},

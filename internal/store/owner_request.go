@@ -220,7 +220,7 @@ func (s *Store) WaitOrigins(ctx context.Context, only domain.TriggerID) (map[dom
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	found := make(map[domain.TriggerID]*WaitOrigin)
 	for rows.Next() {
 		var id domain.TriggerID
