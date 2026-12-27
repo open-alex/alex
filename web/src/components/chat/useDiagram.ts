@@ -10,9 +10,10 @@ type Result = Drawn | Wrong | "failed";
 const known = new Map<string, Drawn | Wrong>();
 
 const theme = () => document.documentElement.dataset.theme;
+const drawingTheme = () => document.documentElement.dataset.diagramTheme ?? theme();
 const onTheme = (changed: () => void) => {
   const observer = new MutationObserver(changed);
-  observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+  observer.observe(document.documentElement, { attributeFilter: ["data-theme", "data-diagram-theme"] });
   return () => observer.disconnect();
 };
 
@@ -87,7 +88,7 @@ export function inPlace(block: HTMLElement, change: () => void) {
 
 /** The diagram a piece of Mermaid stands for, in the colours of the page. Nothing while there is only its code to show. */
 export function useDiagram(code: string, unfinished: boolean, block: RefObject<HTMLElement | null>): Result | undefined {
-  const key = useSyncExternalStore(onTheme, theme) + code;
+  const key = useSyncExternalStore(onTheme, drawingTheme) + code;
   const [shown, setShown] = useState<{ code: string; result?: Result }>({ code, result: known.get(key) });
   useEffect(() => {
     if (unfinished) return;

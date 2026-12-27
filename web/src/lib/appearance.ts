@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { palette, parseSkin, presetOf, presets, serializeSkin, validSkin, type Mode, type Skin } from "./skin";
 
 /** 外观只记在这个浏览器里，手机和电脑各记各的。载入时就用上，页面露面前已经是对的。 */
 const root = document.documentElement;
@@ -16,13 +17,52 @@ const chosen = localStorage.getItem("alex-theme");
 let theme: Theme = chosen === "dark" || chosen === "light" ? chosen : "system";
 const isDark = () => theme === "dark" || (theme === "system" && night.matches);
 
+const key = (mode: Mode) => "alex-skin-" + mode;
+const readSkin = (mode: Mode) => parseSkin(mode, localStorage.getItem(key(mode))) ?? presets[mode].codex;
+const skins = { light: readSkin("light"), dark: readSkin("dark") };
+let pointer = localStorage.getItem("alex-pointer") !== "off";
+
 function paint() {
-  root.dataset.theme = isDark() ? "dark" : "light";
-  root.classList.toggle("dark", isDark());
+  const mode = isDark() ? "dark" : "light";
+  const skin = skins[mode];
+  root.dataset.theme = mode;
+  root.classList.toggle("dark", mode === "dark");
+  root.dataset.skin = presetOf(mode, skin);
+  root.dataset.translucent = String(skin.translucent);
+  root.dataset.pointer = String(pointer);
+  for (const [name, color] of Object.entries(palette(mode, skin))) root.style.setProperty(name, color);
+  root.dataset.diagramTheme = JSON.stringify([mode, skin.background, skin.foreground, skin.contrast, skin.uiFont]);
   tell();
 }
 paint();
 night.addEventListener("change", paint);
+
+export const useSkin = (mode: Mode) => useSyncExternalStore(watch, () => skins[mode]);
+export const usePointer = () => useSyncExternalStore(watch, () => pointer);
+
+export function setSkin(mode: Mode, skin: Skin) {
+  if (!validSkin(mode, skin)) return false;
+  localStorage.setItem(key(mode), serializeSkin(mode, skin));
+  skins[mode] = skin;
+  paint();
+  return true;
+}
+
+export function setPointer(on: boolean) {
+  localStorage.setItem("alex-pointer", on ? "on" : "off");
+  pointer = on;
+  paint();
+}
+
+window.addEventListener("storage", (event) => {
+  if (event.storageArea !== localStorage || event.key !== null && !["alex-theme", "alex-pointer", key("light"), key("dark")].includes(event.key)) return;
+  const choice = localStorage.getItem("alex-theme");
+  theme = choice === "light" || choice === "dark" ? choice : "system";
+  pointer = localStorage.getItem("alex-pointer") !== "off";
+  skins.light = readSkin("light");
+  skins.dark = readSkin("dark");
+  paint();
+});
 
 export function setTheme(to: Theme) {
   theme = to;

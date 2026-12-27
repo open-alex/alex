@@ -4,6 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Alex</title>
+    <!-- Paint the blank window in the saved color while the application bundle loads. -->
+    <style>html:not([data-skin]),html:not([data-skin]) :is(body,#root){background:var(--launch-bg)}</style>
+    <script>
+      try {
+        const choice = localStorage.getItem("alex-theme");
+        const dark = choice === "dark" || (choice !== "light" && matchMedia("(prefers-color-scheme:dark)").matches);
+        const mode = dark ? "dark" : "light";
+        const bg = JSON.parse(localStorage.getItem("alex-skin-" + mode))?.skin?.background;
+        document.documentElement.style.setProperty("--launch-bg", /^#[0-9a-f]{6}$/i.test(bg) ? bg : dark ? "#181818" : "#FFFFFF");
+      } catch {}
+    </script>
     <!-- Which styles win over which. The components from affectUI bring their own styles and each names an order, without the look. The first one counts, and React puts them behind this. -->
     <style data-precedence="default">@layer properties, theme, base, look, components, utilities;</style>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231b2327'/%3E%3Cpath d='M8 24 15 8h2l7 16m-13-5h10' stroke='white' stroke-width='2.5' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />

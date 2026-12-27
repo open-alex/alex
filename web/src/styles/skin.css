@@ -1,0 +1,126 @@
+/* The shell and the application use different token names. Keep the original
+   Alex preset intact, including the light and dark prototype measurements. */
+:root[data-skin]:not([data-skin=alex]) {
+  --canvas: var(--skin-bg);
+  --surface: var(--skin-bg);
+  --surface-l2: var(--skin-soft);
+  --card: var(--skin-bg);
+  --card-hover: var(--skin-panel);
+  --sunken: var(--skin-soft);
+  --overlay: var(--skin-bg);
+  --ink: var(--skin-fg);
+  --ink-2: var(--skin-muted);
+  --ink-3: var(--skin-quiet);
+  --hairline: var(--skin-hair);
+  --border: var(--skin-edge);
+  --border-strong: var(--skin-strong);
+  --fill: color-mix(in srgb, var(--ink) 5%, transparent);
+  --fill-strong: color-mix(in srgb, var(--ink) 9%, transparent);
+  --working: var(--skin-action);
+  --working-fg: var(--skin-action);
+  --working-soft: color-mix(in srgb, var(--skin-accent) 9%, transparent);
+  --attention: var(--skin-attention);
+  --attention-fg: var(--skin-attention);
+  --success: var(--skin-success);
+  --success-fg: var(--skin-success);
+  --danger: var(--skin-danger);
+  --danger-fg: var(--skin-danger);
+  --primary: var(--skin-button);
+  --primary-hover: color-mix(in srgb, var(--primary) 88%, var(--ink));
+  --on-primary: var(--skin-button-ink);
+  --aui-font: var(--skin-ui);
+  --aui-font-mono: var(--skin-code);
+  --font-sans: var(--skin-ui);
+  --font-mono: var(--skin-code);
+  --aui-focus: var(--working);
+  --shell-bg: var(--skin-soft);
+  --shell-head-bg: var(--skin-panel);
+  --shell-ink: var(--ink);
+  --shell-output: var(--ink);
+  --shell-muted: var(--ink-2);
+  --shell-border: var(--border);
+  --shell-divider: var(--hairline);
+  --shell-ok: var(--success);
+  --shell-fail: var(--danger);
+  --diff-add-fg: var(--success);
+  --diff-del-fg: var(--danger);
+  --diff-hunk-fg: var(--working);
+  --chart-read: color-mix(in srgb, var(--skin-accent) 38%, var(--skin-bg));
+  --chart-write: var(--skin-action);
+  accent-color: var(--working);
+}
+:root[data-skin]:not([data-skin=alex]) .look {
+  --surface: var(--skin-bg);
+  --raised: var(--card);
+  --inset: var(--skin-panel);
+  --sidebar: var(--skin-rail);
+  --text: var(--skin-fg);
+  --secondary: var(--skin-muted);
+  --tertiary: var(--skin-quiet);
+  --link: var(--skin-action);
+  --focus: var(--skin-action);
+  --brand-accent: var(--skin-accent);
+  --selection: color-mix(in srgb, var(--skin-accent) 11%, var(--skin-bg));
+  --selection-text: var(--skin-fg);
+  --button: var(--primary);
+  --button-text: var(--on-primary);
+  --hairline: var(--skin-hair);
+  --border: var(--skin-edge);
+  --font-sans: var(--skin-ui);
+  --font-prose: var(--skin-ui);
+  --font-ui: var(--skin-ui);
+  --font-mono: var(--skin-code);
+  --status-running: var(--working);
+  --status-attention: var(--attention);
+  --status-accepted: var(--success);
+  --status-error: var(--danger);
+  --diff-added-text: var(--success);
+  --diff-removed-text: var(--danger);
+  --token-command: var(--working);
+  --surface-user-message: var(--skin-panel);
+  --companion-user-theme-bg: var(--selection);
+  --companion-user-theme-ink: var(--skin-fg);
+  --companion-user-theme-border: var(--skin-edge);
+  --companion-user-theme-accent: var(--skin-action);
+  --code-surface: var(--skin-soft);
+  --stage-opacity: 100%;
+  --chrome-selection: var(--working-soft);
+}
+:root[data-skin]:not([data-skin=alex]) .ui-codec {
+  --ui-codec-bg: var(--skin-soft);
+  --ui-codec-com: var(--ink-3);
+  --ui-codec-str: var(--skin-str);
+  --ui-codec-kw: var(--skin-keyword);
+  --ui-codec-num: var(--attention);
+  --ui-codec-lit: var(--attention);
+  --ui-codec-fn: var(--working);
+  --ui-codec-key: var(--ink);
+  --ui-codec-var: var(--working);
+}
+:root[data-skin]:not([data-skin=alex]) .ui-buttonc { --ui-btnc-solid-hover: var(--primary-hover); }
+:root[data-skin]:not([data-skin=alex]) .ui-swc { --ui-swc-on: var(--primary); --ui-swc-on-hover: var(--primary-hover); }
+:root[data-skin]:not([data-skin=alex]) .ui-swc__input:checked + .ui-swc__track .ui-swc__thumb { background: var(--on-primary); }
+:root[data-skin]:not([data-skin=alex]) :is(input,textarea) { caret-color: var(--working); }
+:root[data-skin]:not([data-skin=alex]) .settings-layout nav a[aria-current] { color: var(--skin-action); background: var(--working-soft); }
+:root[data-skin]:not([data-skin=alex]) .look .hm-nav a[aria-current] { color: var(--skin-action); }
+:root[data-skin]:not([data-skin=alex]) .look .composer-editor { font-family: var(--skin-ui); }
+
+/* Browser-level transparency only. Respect the OS override for reduced transparency. */
+@media not (prefers-reduced-transparency: reduce) {
+  :root[data-translucent=true] .sh-frame {
+    background-image: linear-gradient(150deg, color-mix(in srgb, var(--skin-accent) 18%, var(--skin-rail)), var(--skin-rail) 58%);
+  }
+  :root[data-translucent=true] .look :is(.sb, .rb, .hd-left, .hd-right, .hm-sb-sheet) {
+    background: color-mix(in srgb, var(--skin-rail) 68%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(1.15);
+    backdrop-filter: blur(18px) saturate(1.15);
+  }
+}
+
+/* Button libraries choose their own cursors. Keep unavailable, text and
+   drag handles distinct when changing the pointer preference. */
+html[data-pointer=true] { --action-cursor: pointer; }
+html[data-pointer=false] { --action-cursor: default; }
+html[data-pointer] :is(button, a[href], summary, select, [role=button], [role=menuitem], [role=tab], label:has(input[type=checkbox],input[type=radio]), input:is([type=checkbox],[type=radio])):not(:disabled,[aria-disabled=true],[draggable=true]) {
+  cursor: var(--action-cursor);
+}
