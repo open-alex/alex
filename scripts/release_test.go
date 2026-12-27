@@ -538,9 +538,9 @@ func (s *station) evidence(program, commit string) string {
 		"lint.log":                "0 issues.\n",
 		"eval.log":                "Eval Compare: PASS (pass_delta=+0.00%)\n",
 		"candidate.json":          `{"passed_tasks":20,"total_tasks":20,"security_bypass":0}`,
-		"gates.json":              `{"missing":[],"failed":[],"skipped":["TestScenariosLive"],"unexpected":[]}`,
+		"gates.json":              `{"scope":"offline","tests":2,"ended":2,"missing":[],"failed":[],"skipped":["TestScenariosLive"],"unexpected":[]}`,
 		"linux/result.json":       fmt.Sprintf(`{"result":"passed","reason":"","commit":%q}`, commit),
-		"local/flows.json":        `{"tests":[{"file":"chat.spec.js"}],"failed":[],"missing":[]}`,
+		"local/flows.json":        `{"scope":"full","tests":[{"id":"one","file":"chat.spec.js","attempts":["passed"]}],"failed":[],"missing":[],"known":[]}`,
 		"local/report/index.html": "<html>",
 	} {
 		s.write(filepath.Join(name, file), content)
@@ -551,6 +551,59 @@ func (s *station) evidence(program, commit string) string {
 		s.Fatal(err)
 	}
 	return filepath.Join(s.dir, name)
+}
+
+// Exercise the release reader before it can open a site or touch any services.
+func TestReleaseUsesOnlyCompleteMatchingRuns(t *testing.T) {
+	s := &station{T: t, dir: t.TempDir(), home: t.TempDir()}
+	evidence := s.evidence(built.update, built.next)
+	cmd := s.command("python3", "-B", "-c", `
+from pathlib import Path
+import json,sys
+from release import candidate, Stop
+base=Path(sys.argv[1])
+local=base/"local/flows.json"
+gates=base/"gates.json"
+ui=json.loads(local.read_text())
+go=json.loads(gates.read_text())
+def check(label, ok):
+    try:
+        candidate(base)
+    except Stop:
+        if ok: raise
+    else:
+        if not ok: raise AssertionError("accepted "+label)
+check("local",True)
+for key,value in [("scope","selected"),("tests",ui["tests"]*2),("tests",[dict(ui["tests"][0],attempts=["failed","passed"])])]:
+    local.write_text(json.dumps({**ui,key:value}))
+    check(key,False)
+local.write_text(json.dumps(ui))
+for key,value in [("scope","part"),("ended",1),("tests",0),("unexpected",["TestSkipped"])]:
+    gates.write_text(json.dumps({**go,key:value}))
+    check(key,False)
+gates.write_text(json.dumps(go))
+remote=base/"mbp"
+(remote/"report").mkdir(parents=True)
+(remote/"report/index.html").write_text("<html>")
+other=remote/"flows.json"
+other.write_text(json.dumps(ui))
+log=base/"mbp.log"
+check("missing build",False)
+build=(base/"build.log").read_text().replace("  bin/alex","  ../bin/alex")
+log.write_text(build)
+check("two machines",True)
+log.write_text(build.replace("commit=", "commit=bad"))
+check("another commit",False)
+log.write_text(build.replace("  ../bin/alex", "bad  ../bin/alex"))
+check("another binary",False)
+log.write_text(build)
+other.write_text(json.dumps(dict(ui,tests=[dict(ui["tests"][0],id="two")])))
+check("another browser run",False)
+`, evidence)
+	cmd.Env = append(cmd.Env, "ALEX_HUB=http://127.0.0.1:0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
 }
 
 // breaksInPlace passes every check and the trial, then writes to the real

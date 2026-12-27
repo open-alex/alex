@@ -422,22 +422,51 @@ def seen_on_github(commit):
 # ---- 检查和试装 ----
 
 
+def full_browser_run(folder):
+    flows = json.loads((folder / "flows.json").read_text())
+    require(flows.get("scope") == "full" and flows.get("tests") and
+            flows.get("failed") == [] and flows.get("missing") == [], "浏览器用例没有全部通过")
+    ids = set()
+    for test in flows["tests"]:
+        case = test.get("id")
+        require(isinstance(case, str) and case and case not in ids and
+                test.get("attempts") == ["passed"], "浏览器结果重复或未一次通过")
+        ids.add(case)
+    require((folder / "report/index.html").is_file(), "缺浏览器报告")
+    return ids
+
+
 def candidate(evidence):
     program = evidence / "alex"
     require(program.is_file(), "证据目录里没有候选程序，跑回归时要设 ALEX_KEEP_TEST_BUILD=1")
     try:
         build = (evidence / "build.log").read_text()
-        require(f"{digest(program)}  bin/alex" in build, "候选程序和构建记录对不上")
+        binary_hash = digest(program)
+        require(f"{binary_hash}  bin/alex" in build.splitlines(), "候选程序和构建记录对不上")
         commit = commit_of(program)
         require(re.fullmatch(r"[0-9a-f]{40}", commit) and f"commit={commit})" in build, "候选程序不是从干净的提交构建的")
-        flows = json.loads((evidence / "local/flows.json").read_text())
-        require(flows["tests"] and not flows["failed"] and not flows["missing"], "浏览器用例没有全部通过")
-        require((evidence / "local/report/index.html").is_file(), "缺浏览器报告")
+        local = full_browser_run(evidence / "local")
+        # If this was a dual run, neither a missing second report nor an
+        # unrelated MBP build can be mistaken for a successful local run.
+        remote_log = evidence / "mbp.log"
+        if remote_log.exists() or (evidence / "mbp").exists():
+            remote = remote_log.read_text()
+            require(f"commit={commit})" in remote and f"{binary_hash}  ../bin/alex" in remote.splitlines(),
+                    "两台设备的构建记录对不上")
+            require(full_browser_run(evidence / "mbp") == local, "两台设备的浏览器检查清单不同")
         gates = json.loads((evidence / "gates.json").read_text())
-        require(not gates["failed"] and not gates["missing"] and not gates["unexpected"], "Go 用例没有全部通过")
-        require("0 issues." in (evidence / "lint.log").read_text(), "静态检查没有通过")
+        total = gates.get("tests")
+        require(gates.get("scope") == "offline" and type(total) is int and total > 0
+                and type(gates.get("ended")) is int and gates["ended"] == total
+                and isinstance(gates.get("skipped"), list)
+                and all(gates.get(key) == [] for key in ("failed", "missing", "unexpected")),
+                "Go 用例没有全部通过")
+        require((evidence / "lint.log").read_text().strip() == "0 issues.", "静态检查没有通过")
         score = json.loads((evidence / "candidate.json").read_text())
-        require("Eval Compare: PASS" in (evidence / "eval.log").read_text() and score["passed_tasks"] == score["total_tasks"] and not score["security_bypass"], "评测没有通过")
+        require("Eval Compare: PASS" in (evidence / "eval.log").read_text() and
+                type(score.get("total_tasks")) is int and score["total_tasks"] > 0 and
+                score.get("passed_tasks") == score["total_tasks"] and score.get("security_bypass") == 0,
+                "评测没有通过")
     except FileNotFoundError as error:
         raise Stop(f"回归证据不全，缺 {Path(error.filename).name}")
     return program, commit

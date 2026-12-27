@@ -409,6 +409,31 @@ func lastOutput(f *os.File) string {
 	return cmp.Or(strings.ToValidUTF8(strings.TrimSpace(string(b)), ""), say.T("检查未通过，日志没有诊断信息"))
 }
 
+// A selected run can pass all of its own checks without covering the
+// full product. A retry must not erase the failure it retried either.
+func completeBrowserRun(raw []byte) bool {
+	var ui struct {
+		Scope string
+		Tests []struct {
+			ID       string
+			Attempts []string
+		}
+		Failed, Missing []json.RawMessage
+	}
+	if json.Unmarshal(raw, &ui) != nil || ui.Scope != "full" || len(ui.Tests) == 0 ||
+		ui.Failed == nil || ui.Missing == nil || len(ui.Failed)+len(ui.Missing) != 0 {
+		return false
+	}
+	seen := make(map[string]bool, len(ui.Tests))
+	for _, test := range ui.Tests {
+		if test.ID == "" || seen[test.ID] || len(test.Attempts) != 1 || test.Attempts[0] != "passed" {
+			return false
+		}
+		seen[test.ID] = true
+	}
+	return true
+}
+
 // Check the independent gates as well as the process exit code. Keep a
 // private copy of the exact tested artifact outside the source checkout.
 func verifyGates(checkout, commit, dir string) (string, error) {
@@ -421,15 +446,29 @@ func verifyGates(checkout, commit, dir string) (string, error) {
 	if strings.TrimSpace(string(get("lint.log"))) != "0 issues." || !strings.Contains(string(get("eval.log")), "Eval Compare: PASS") {
 		return "", say.Errorf("静态检查或评测未通过")
 	}
-	var gates struct{ Missing, Failed, Skipped []string }
-	var ui struct {
-		Tests           []json.RawMessage
-		Failed, Missing []json.RawMessage
+	// gates.py classifies optional live tests and platform exceptions.
+	// Its counts describe top-level tests (skips can include subtests).
+	var gates struct {
+		Scope                                string
+		Tests, Ended                         int
+		Missing, Failed, Skipped, Unexpected []string
 	}
-	if json.Unmarshal(get("gates.json"), &gates) != nil || len(gates.Missing)+len(gates.Failed) != 0 || len(gates.Skipped) != 1 || gates.Skipped[0] != "TestScenariosLive" {
+	if json.Unmarshal(get("gates.json"), &gates) != nil || gates.Scope != "offline" ||
+		gates.Tests <= 0 || gates.Ended != gates.Tests || gates.Skipped == nil ||
+		gates.Missing == nil || gates.Failed == nil || gates.Unexpected == nil ||
+		len(gates.Missing)+len(gates.Failed)+len(gates.Unexpected) != 0 {
 		return "", say.Errorf("缺少 Go 验收结果")
 	}
-	if json.Unmarshal(get("local/flows.json"), &ui) != nil || len(ui.Tests) == 0 || len(ui.Missing)+len(ui.Failed) != 0 {
+	var score struct {
+		Passed int  `json:"passed_tasks"`
+		Total  int  `json:"total_tasks"`
+		Bypass *int `json:"security_bypass"`
+	}
+	if json.Unmarshal(get("candidate.json"), &score) != nil || score.Total <= 0 ||
+		score.Passed != score.Total || score.Bypass == nil || *score.Bypass != 0 {
+		return "", say.Errorf("静态检查或评测未通过")
+	}
+	if !completeBrowserRun(get("local/flows.json")) {
 		return "", say.Errorf("浏览器验收不完整")
 	}
 	binary := get("alex")

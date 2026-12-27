@@ -19,7 +19,9 @@
 
 ## 试装
 
-先用 `ALEX_KEEP_TEST_BUILD=1 make regression` 得到证据目录，里面有候选程序。
+用 `ALEX_KEEP_TEST_BUILD=1 make regression` 得到含候选程序的证据目录。需要双机时运行 `ALEX_KEEP_TEST_BUILD=1 make regression-mbp`。发布检查只接受完整的离线回归。每个浏览器用例必须有唯一编号且只运行一次并通过。双机时还要核对两份报告的编号、提交和程序摘要。开发中的定向检查不能用于试装。
+
+Go 验收读取 `gates.json` 中的完整清单、结束数、缺失项、失败项和异常跳过。显式在线测试和平台限定测试按测试清单判定，不按固定的跳过数量判定。
 
 ```sh
 python3 scripts/release.py --site SITE.json --evidence EVIDENCE_DIR
