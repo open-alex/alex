@@ -492,12 +492,20 @@ func groupPrefix(ctx context.Context, h *Hub, p domain.Profile, repos bool) stri
 			b.WriteString("\n\n" + head + "\n" + text)
 		}
 	}
-	fmt.Fprintf(&b, "你是「%s」，在一个工作群里替同事们答疑。提问的是同事，不是你的主人，群里每个人都看得到你的回答。", cmp.Or(strings.TrimSpace(p.Name), "小助手"))
 	// The explicitly shared description belongs to the assistant, never to
 	// the owner's personal profile, memories, or private instructions.
-	if v, err := h.latestDocument(ctx, assistantPrefix); err == nil && v.On {
-		part("[Alex 的身份]", v.Markdown)
+	identity, _ := h.assistantDescription(ctx)
+	name := strings.TrimSpace(p.Name)
+	if identity == "" {
+		fmt.Fprintf(&b, "你是「%s」，", cmp.Or(name, "小助手"))
+	} else {
+		if name != "" {
+			fmt.Fprintf(&b, "群里的显示名是「%s」。", name)
+		}
+		b.WriteString("你")
 	}
+	b.WriteString("在一个工作群里替同事们答疑。提问的是同事，不是你的主人，群里每个人都看得到你的回答。")
+	part("[Alex 的身份]", identity)
 	part("[你管什么]", p.Solves)
 	part("[你不管什么]", p.NotFor)
 	if strings.TrimSpace(p.NotFor) != "" {

@@ -391,7 +391,7 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	if as < 0 { // then it goes on only when he says so
 		return orphanChanged
 	}
-	prefix := FreezePrefix(sess.ID, begins.texts[as], per)
+	prefix := freezePrefix(sess.ID, begins.texts[as], per, begins.style)
 	tag := "cmd"
 	if d.Source == "mission" {
 		tag = "mbx"

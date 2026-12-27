@@ -244,7 +244,7 @@ func (h *Hub) EnsureDefaults(ctx context.Context) (domain.Agent, domain.Persona,
 	ag := domain.Agent{
 		ID:           domain.AgentID(domain.NewID("agt")),
 		Name:         h.cfg.DefaultAgent,
-		SystemPrompt: "You are Alex, a persistent multi-device engineering chief of staff.",
+		SystemPrompt: defaultAgentPrompt,
 		DefaultModel: "default",
 	}
 	per := domain.Persona{
@@ -862,9 +862,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	var snap domain.PrefixSnapshot
 	if reuseExisting {
 		sess = *priorSess
-		snap = FreezePrefix(sess.ID, ag.SystemPrompt, per)
+		snap = freezePrefix(sess.ID, ag.SystemPrompt, per, begins.style)
 	} else {
-		snap = FreezePrefix(req.firing.NewSession(), ag.SystemPrompt, per)
+		snap = freezePrefix(req.firing.NewSession(), ag.SystemPrompt, per, begins.style)
 	}
 
 	wdKey := WorkdirLockKey(node.ID, workdir)

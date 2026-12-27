@@ -62,9 +62,20 @@ func (h *Hub) latestDocument(ctx context.Context, prefix string) (storedInstruct
 	return readInstruction(raw)
 }
 
-// beginning is what a session is told at its start, apart from how Alex talks.
+// The assistant description is shared. Never infer its presence from a
+// heading in somebody's private instructions or a skill.
+func (h *Hub) assistantDescription(ctx context.Context) (string, error) {
+	v, err := h.latestDocument(ctx, assistantPrefix)
+	if err != nil || !v.On {
+		return "", err
+	}
+	return strings.TrimSpace(v.Markdown), nil
+}
+
+// beginning is what a session is told at its start.
 type beginning struct {
 	skills chosenSkills
+	style  string
 	texts  []string // the second is how it began in Feishu before he had his extensions there too
 }
 
@@ -84,13 +95,20 @@ func beginningOf(ctx context.Context, h *Hub, ag domain.Agent, per domain.Person
 		digest = "\n\n[Alex 托管技能版本] " + b.skills.digest
 	}
 	setup := ag.SystemPrompt
+	b.style = personaStyle(per)
 	if ag.Name == h.cfg.DefaultAgent {
-		identity, e := h.latestDocument(ctx, assistantPrefix)
+		identity, e := h.assistantDescription(ctx)
 		if e != nil {
 			return b, e
 		}
-		if identity.On && identity.Markdown != "" {
-			setup += "\n\n[Alex 的身份]\n" + identity.Markdown
+		if identity != "" {
+			if setup == defaultAgentPrompt {
+				setup = ""
+			}
+			if builtIn(per) {
+				b.style = assistantRules
+			}
+			setup += "\n\n[Alex 的身份]\n" + identity
 		}
 	}
 	setup += rules + b.skills.text

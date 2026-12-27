@@ -273,9 +273,13 @@ func (m *SlotManager) startable(node domain.NodeID) (ready []QueuedTurn) {
 
 // FreezePrefix puts together what a session is told before anything else.
 func FreezePrefix(sessionID domain.SessionID, agentPrompt string, per domain.Persona) domain.PrefixSnapshot {
+	return freezePrefix(sessionID, agentPrompt, per, personaStyle(per))
+}
+
+func freezePrefix(sessionID domain.SessionID, agentPrompt string, per domain.Persona, style string) domain.PrefixSnapshot {
 	return domain.PrefixSnapshot{
 		SessionID:  sessionID,
-		SystemText: prefixText(agentPrompt, personaStyle(per)),
+		SystemText: prefixText(agentPrompt, style),
 		ToolsHash:  protocol.ToolsManifestHash(),
 		PrefixHash: instructionsHash(agentPrompt, per),
 	}
