@@ -850,7 +850,13 @@ func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {
 // Whoever adds a function that begins turns has to say in which row above it is
 // tried, or else nobody knows whether it keeps to the tiers.
 func TestEveryStartOfATurnHasARow(t *testing.T) {
-	begins := map[string]bool{"Send": true, "IntakeSend": true, "start": true, "startTurn": true, "sendInto": true, "carryOut": true, "sendQueued": true, "SendDispatch": true, "sendPromoted": true, "sendTogether": true, "keepWords": true}
+	begins := map[string]bool{
+		"Send": true, "IntakeSend": true, "start": true, "startTurn": true, "sendInto": true,
+		"carryOut": true, "sendQueued": true, "sendPromoted": true, "sendTogether": true, "keepWords": true,
+		// A queued handoff keeps the original receipt but may send a new
+		// command ID. Both paths issue a real device command.
+		"SendDispatch": true, "sendDispatch": true,
+	}
 	elsewhere := map[string]string{
 		// These events have no owner words or permission picker. The wire
 		// tests send the real envelopes with a full-access default, require

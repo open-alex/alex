@@ -65,6 +65,10 @@ def plan(paths):
             pkg = "./" + str(source.parent.relative_to(ROOT))
             tests = source if path.endswith("_test.go") else source.with_name(source.stem + "_test.go")
             focus = packages.setdefault(pkg, set())
+            # The source audit covers entry points across files, including
+            # a new helper without its own test or a removed call site.
+            if pkg == "./internal/hub" and not path.endswith("_test.go"):
+                focus.add("TestEveryStartOfATurnHasARow")
             if tests.is_file():
                 body = names["ASIDE"].sub(" ", tests.read_text())
                 focus.update(t for t in names["TEST"].findall(body) if t != "TestMain")
@@ -145,6 +149,9 @@ def main():
         # claiming that an empty test selection passed.
         if package == "./tests/checks" or tests:
             match = ["-run", "^(" + "|".join(sorted(tests)) + ")$"] if tests and package != "./tests/checks" else []
+            if package == "./internal/hub" and tests == {"TestEveryStartOfATurnHasARow"}:
+                # Preserve the full package vet for an otherwise unpaired file.
+                match.insert(0, "-vet=all")
             cmd = ["go", "test", "-count=1", "-race", "-timeout=30m", *match, package]
         else:
             cmd = ["go", "vet", package]

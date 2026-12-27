@@ -90,6 +90,8 @@ extra = {
     "TestCodexNamedPermissions": "Alex3_CodexDefault",
     "TestCodexDarwinLaunchResolvesOnlyTheHelper": "Alex3_CodexHelper",
     "TestTierRespectsDefaultNodeAndSessionAffinity": "Alex3_TierPlacement",
+    "TestEveryStartOfATurnHasARow": "Alex3_DispatchInventory",
+    "TestNoTurnBeginsWithMoreThanTheOwnerSees": "Alex3_DispatchPermissions",
     "TestAlexCredentialPreviews": "Alex3_Redactions",
     "TestPrivateWebProtectsOwner": "Alex3_PrivateWeb",
     "TestMCPGatewayRemoteFSAndDaemonEndToEnd": "RemoteFS",

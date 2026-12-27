@@ -539,6 +539,11 @@ for path, spec in {
 }.items():
     if spec not in plan([path])[0]:
         raise SystemExit("did not select " + spec + " for " + path)
+# A new dispatch path can appear in a file with no paired tests.
+for name in ("delivery.go", "takeover.go", "new_entry.go"):
+    _, go = plan(["internal/hub/" + name])
+    if "TestEveryStartOfATurnHasARow" not in go["./internal/hub"]:
+        raise SystemExit("dispatch entry coverage missing for " + name)
 `
 	if out, err := exec.Command("python3", "-c", probe).CombinedOutput(); err != nil {
 		t.Fatalf("inaccurate focused selection: %v\n%s", err, out)
