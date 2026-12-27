@@ -307,6 +307,10 @@ export interface UsageTotals {
   first: CacheSample;
   subsequent: CacheSample;
   runs: number;
+  sessions: number;
+  interrupted_runs: number;
+  quota_runs: number;
+  unknown_runs: number;
   succeeded_runs: number;
   failed_runs: number;
   input_tokens: number;
@@ -365,7 +369,14 @@ export interface QuotaTold {
   at: string;
 }
 
+export interface UsageWork extends UsageBreakdownRow {
+  kind: "mission" | "thread" | "internal" | "unknown";
+  turns: number;
+  unknown_turns?: boolean;
+}
+
 export interface TelemetryUsageReport {
+  by_work?: UsageWork[];
   range: "24h" | "7d" | "30d" | "90d" | string;
   since: string;
   totals: UsageTotals;
@@ -1667,8 +1678,8 @@ export const api = {
       throw noReply(e) ? new HubError(t`没收到回音，请看它还在不在等批准`, 0) : e;
     }),
   telemetry: () => reqJSON<TelemetrySummary>("/api/v1/telemetry"),
-  telemetryUsage: (range: "24h" | "7d" | "30d" | "90d" = "7d") =>
-    reqJSON<TelemetryUsageReport>(`/api/v1/telemetry/usage?range=${encodeURIComponent(range)}`),
+  telemetryUsage: (range: "24h" | "7d" | "30d" | "90d" = "7d", origin = "") =>
+    reqJSON<TelemetryUsageReport>(`/api/v1/telemetry/usage?range=${encodeURIComponent(range)}${origin ? "&begun_by=" + encodeURIComponent(origin) : ""}`, { headers: webHeaders }),
   quotas: () => reqJSON<{ harness: string; told: QuotaTold[] }[]>("/api/v1/telemetry/quotas"),
   capabilities: () =>
     reqJSON<{ capabilities: HarnessCapabilityMatrix[] }>("/api/v1/capabilities").then(

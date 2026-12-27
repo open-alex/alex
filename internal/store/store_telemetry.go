@@ -18,7 +18,7 @@ import (
 // began, so the total they went on from comes off, see usageBaseline; Codex and Pi
 // report every request by itself. input_tokens includes cache reads and writes, which
 // Claude and Antigravity report apart. Sources and versions: TestEachTurnCountsOnce.
-const turnUsage = `(SELECT rowid AS n,id,session_id,thread_id,node_id,harness,model,prefix_reused,created_at,context_tokens,context_window,restarted,command_id,
+const turnUsage = `(SELECT rowid AS n,id,session_id,thread_id,mission_id,node_id,harness,model,prefix_reused,created_at,context_tokens,context_window,restarted,command_id,
   input_tokens-was_input+IIF(harness IN ('cc','agy'),cached_input_tokens,0)-was_cached+IIF(harness='cc',cache_write_tokens,0) AS input_tokens,
   cached_input_tokens-was_cached AS cached_input_tokens,cache_write_tokens,
   output_tokens-was_output AS output_tokens,cost_usd-was_cost AS cost_usd
@@ -42,6 +42,10 @@ type UsageTotals struct {
 	First             CacheSample `json:"first"`
 	Subsequent        CacheSample `json:"subsequent"`
 	Runs              int64       `json:"runs"`
+	Sessions          int64       `json:"sessions"`
+	InterruptedRuns   int64       `json:"interrupted_runs"`
+	QuotaRuns         int64       `json:"quota_runs"`
+	UnknownRuns       int64       `json:"unknown_runs"`
 	SucceededRuns     int64       `json:"succeeded_runs"`
 	FailedRuns        int64       `json:"failed_runs"`
 	InputTokens       int64       `json:"input_tokens"`
@@ -82,6 +86,7 @@ type UsageBreakdownRow struct {
 
 // TelemetryUsageReport is returned by GET /api/v1/telemetry/usage.
 type TelemetryUsageReport struct {
+	ByWork       []UsageWork         `json:"by_work,omitempty"`
 	Range        string              `json:"range"`
 	Since        string              `json:"since"`
 	Totals       UsageTotals         `json:"totals"`
@@ -122,6 +127,10 @@ func parseUsageRange(raw string, now time.Time) (label string, since time.Time, 
 
 // GetTelemetryUsage aggregates usage_events, sessions, and nodes for Alex-grade observability.
 func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time.Time) (TelemetryUsageReport, error) {
+	return s.UsageByOrigin(ctx, rangeStr, now, "")
+}
+
+func (s *Store) UsageByOrigin(ctx context.Context, rangeStr string, now time.Time, source string) (TelemetryUsageReport, error) {
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
@@ -152,24 +161,10 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 		_ = nRows.Close()
 	}
 
-	// Compute succeeded/failed run counts from sessions within window.
-	if sRows, err := s.reader.QueryContext(ctx,
-		`SELECT status, COUNT(*) FROM sessions WHERE updated_at >= ? GROUP BY status`,
-		sinceStr,
-	); err == nil {
-		for sRows.Next() {
-			var st string
-			var cnt int64
-			if sRows.Scan(&st, &cnt) == nil {
-				switch st {
-				case "completed":
-					rep.Totals.SucceededRuns += cnt
-				case "failed", "outcome_unknown":
-					rep.Totals.FailedRuns += cnt
-				}
-			}
-		}
-		_ = sRows.Close()
+	// A session can have many usage reports or none. Count its last
+	// outcome once, without treating an interruption as an execution error.
+	if err := s.usageOutcomes(ctx, &rep.Totals, sinceStr, source); err != nil {
+		return rep, err
 	}
 
 	// Pre-populate daily buckets so charts & heatmaps have contiguous dates.
@@ -185,13 +180,19 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 	byModel := make(map[string]*UsageBreakdownRow)
 	byNode := make(map[string]*UsageBreakdownRow)
 	var prefixHits int64
-
+	byWork := make(map[string]*UsageWork)
+	seen := make(map[usageTurn]bool)
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT node_id,harness,model,input_tokens,cached_input_tokens,cache_write_tokens,output_tokens,cost_usd,prefix_reused,created_at,restarted,
+		`SELECT e.node_id,e.harness,e.model,e.input_tokens,e.cached_input_tokens,e.cache_write_tokens,e.output_tokens,e.cost_usd,e.prefix_reused,e.created_at,e.restarted,
      e.session_id<>'' AND e.n=(SELECT prev.rowid FROM usage_events prev
-       WHERE prev.session_id=e.session_id ORDER BY prev.rowid LIMIT 1),e.session_id<>''
-     FROM `+turnUsage+` e WHERE created_at>=? ORDER BY created_at,n`,
-		sinceStr,
+       WHERE prev.session_id=e.session_id ORDER BY prev.rowid LIMIT 1),e.session_id<>'',
+     e.session_id,e.command_id,e.id,coalesce(t.id,''),coalesce(t.title,''),coalesce(m.id,''),coalesce(m.title,'')
+     FROM `+turnUsage+` e LEFT JOIN threads t ON t.id=e.thread_id
+     LEFT JOIN instructions i ON i.id=e.command_id AND i.session_id=e.session_id
+     LEFT JOIN missions m ON m.id=coalesce(nullif(e.mission_id,''),i.mission_id)
+     WHERE e.created_at>=?1 AND (?2='' OR CASE WHEN e.session_id IN ('classifier','thread-title') THEN 'alex' ELSE `+usageOrigin+` END=?2)
+     ORDER BY e.created_at,e.n`,
+		sinceStr, source,
 	)
 	if err != nil {
 		return rep, err
@@ -219,7 +220,8 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 		var cost float64
 		var reused int
 		var first, identified bool
-		if err := rows.Scan(&nodeID, &harness, &model, &inTok, &cached, &cacheWrite, &outTok, &cost, &reused, &createdAt, &restarted, &first, &identified); err != nil {
+		var who usageAt
+		if err := rows.Scan(&nodeID, &harness, &model, &inTok, &cached, &cacheWrite, &outTok, &cost, &reused, &createdAt, &restarted, &first, &identified, &who.session, &who.command, &who.event, &who.thread, &who.title, &who.mission, &who.goal); err != nil {
 			return rep, err
 		}
 		if first {
@@ -227,6 +229,7 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 		} else if identified {
 			rep.Totals.Subsequent.add(inTok, cached)
 		}
+		who.add(byWork, seen, inTok, cached, outTok, cost)
 		rep.Totals.Runs++
 		rep.Totals.InputTokens += inTok
 		rep.Totals.CachedInputTokens += cached
@@ -305,6 +308,16 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 	rep.ByHarness = sortedBreakdown(byHarness)
 	rep.ByModel = sortedBreakdown(byModel)
 	rep.ByNode = sortedBreakdown(byNode)
+	for _, row := range byWork {
+		rep.ByWork = append(rep.ByWork, *row)
+	}
+	sort.Slice(rep.ByWork, func(i, j int) bool {
+		a, b := rep.ByWork[i], rep.ByWork[j]
+		if a.TotalTokens != b.TotalTokens {
+			return a.TotalTokens > b.TotalTokens
+		}
+		return a.Key < b.Key
+	})
 	return rep, nil
 }
 

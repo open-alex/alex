@@ -48,7 +48,7 @@ export function UsageKpis({ totals, rangeLabel }: Props) {
           <div className="mt-1.5 font-mono text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
             {totals.runs}
           </div>
-          <div className="mt-1 truncate text-[11px] tabular-nums text-[var(--ink-3)]">{t`会话成功 ${totals.succeeded_runs} · 失败 ${totals.failed_runs}`}
+          <div className="mt-1 truncate text-[11px] tabular-nums text-[var(--ink-3)]">{t`已记录结果的会话 ${totals.sessions}`}
           </div>
         </CardContent>
       </Card>
@@ -66,6 +66,13 @@ export function UsageKpis({ totals, rangeLabel }: Props) {
       </Card>
       <div className="col-span-full rounded-xl border border-[var(--hairline)] bg-[var(--surface-l2)] px-4 py-3 text-[12px]">
         <div className="flex flex-wrap gap-x-6 gap-y-1 font-medium tabular-nums">
+          <span>{t`做完 ${totals.succeeded_runs}`}</span>
+          <span>{t`失败 ${totals.failed_runs}`}</span>
+          <span>{t`你停下的 ${totals.interrupted_runs}`}</span>
+          <span>{t`额度暂停 ${totals.quota_runs}`}</span>
+          <span>{t`结果不明 ${totals.unknown_runs}`}</span>
+        </div>
+        <div className="mt-1 flex flex-wrap gap-x-6 gap-y-1 tabular-nums text-[var(--ink-3)]">
           <span>{t`会话首条　${sampleText(totals.first)}`}</span>
           <span>{t`后续记录　${sampleText(totals.subsequent)}`}</span>
           <span>{t`发生缓存读取的记录　${totals.runs ? reusePct + "%" : "—"}`}</span>
