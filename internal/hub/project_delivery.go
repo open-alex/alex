@@ -112,10 +112,58 @@ func (h *Hub) projectScope(ctx context.Context, p store.HostedProject, mid domai
 	return domain.ComputeHash(p.ID, string(payload), string(goal.ID), string(goal.CurrentRevisionID))
 }
 
+// One start and up to three status reads. Long checks, restarts, and a full
+// notification queue fall back to the ordinary maintenance scan.
+const quickProjectReads = 4
+
+func canCheckSoon(c store.MissionControl) bool {
+	u := c.Uncommitted
+	return c.Phase == "checking" && u.Open() && u.Hold == "" && c.WaitID == "" &&
+		c.Blind == nil && c.Gone == nil && len(c.Unseen) == 0 && (c.Job == nil || c.Job.Step == "check")
+}
+
+func (h *Hub) checkSoon(mid domain.MissionID, c store.MissionControl) {
+	if !canCheckSoon(c) {
+		return
+	}
+	select {
+	case h.projectChecks <- mid:
+	default:
+	}
+}
+
+// A notification carries no authority. Re-read the same queue and observe
+// the same per-device priority as the regular sweep. Never fast-forward an
+// unrelated wait, held change, or staging release.
+func (h *Hub) pollRecentChecks(ctx context.Context, recent map[domain.MissionID]int) {
+	all, err := h.store.Controls(ctx)
+	if err != nil {
+		clear(recent)
+		return
+	}
+	next := firstProjectJobs(all)
+	for mid, remaining := range recent {
+		c := all[mid]
+		u := c.Uncommitted
+		if ctx.Err() != nil || !canCheckSoon(c) || next[u.Node] != mid {
+			delete(recent, mid)
+			continue
+		}
+		if u.Look || c.Job == nil {
+			seeAgain(ctx, h, mid, c)
+		} else if h.pollProjectJob(ctx, mid, c) && remaining > 1 {
+			recent[mid] = remaining - 1
+			continue
+		}
+		delete(recent, mid)
+	}
+}
+
 // pollProjectJob takes the next step with a change that nothing holds. That it
 // was asked about, because it took long, does not keep the answer away. A commit
 // follows its check at once: until then the files lie there as if nobody cared.
-func (h *Hub) pollProjectJob(ctx context.Context, mid domain.MissionID, c store.MissionControl) {
+// It returns true only for a running check needing another read.
+func (h *Hub) pollProjectJob(ctx context.Context, mid domain.MissionID, c store.MissionControl) bool {
 	for until := time.Now().Add(commitPatience); ; {
 		r, ok := jobDue(ctx, h, mid, c)
 		if ok && r.Status == "" {
@@ -127,15 +175,18 @@ func (h *Hub) pollProjectJob(ctx context.Context, mid domain.MissionID, c store.
 			}
 		}
 		if !ok {
-			return
+			return false
 		}
 		going := r.Status == "running" || r.Status == "switching"
+		if going && c.Job.Step == "check" {
+			return true
+		}
 		if !going {
 			h.recordProjectResult(ctx, mid, c, r)
 		}
 		var err error
 		if c, err = h.store.Control(ctx, mid); err != nil || c.Job == nil || c.Job.Step != "integrate" || time.Now().After(until) {
-			return
+			return false
 		}
 		if going {
 			time.Sleep(commitPatience / 20)
@@ -171,11 +222,28 @@ func jobDue(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionCo
 	return r, !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository)
 }
 
+// Only the short dispatch decision and the stop share this line. Never
+// keep the owner waiting while a model considers the commit message.
+type projectSend domain.MissionID
+
+// A scan may have waited on another device or on a title. A stale answer
+// is already rejected by ChangeControl, but a stale command must not leave.
+func currentProjectStep(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) bool {
+	live, err := h.store.Control(ctx, mid)
+	return err == nil && live.Generation == c.Generation && live.Job != nil && live.Job.ID == c.Job.ID && live.Job.Step == c.Job.Step && live.Uncommitted.Open() && live.Uncommitted.Hold == ""
+}
+
 // askJob asks the device how far it is with a step, which starts it. It is about the files
 // as they were when they were seen, though others may have gone on from there.
 func askJob(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (r protocol.ProjectResult, ok bool) {
 	u, q := c.Uncommitted, *c.Job
 	q.Over = u.WrittenOver(beside(ctx, h, mid, u.Node, u.Change.Repository))
+	line := inLine(h, projectSend(mid))
+	line.Lock()
+	defer line.Unlock()
+	if !currentProjectStep(ctx, h, mid, c) {
+		return r, false
+	}
 	data, err := h.nodes.callRPC(ctx, u.Node, protocol.MethodProjectJob, q, 4*time.Second)
 	ok = err == nil && json.Unmarshal(data, &r) == nil
 	return r, ok

@@ -1061,8 +1061,18 @@ func TestEveryConversationHearsTheResult(t *testing.T) {
 func TestStopEndsACheck(t *testing.T) {
 	s := newSite(t)
 	tid, mid := underCheck(s)
+	previous := s.control(mid)
 	mustStop(t, s.h, tid, "已停下检查，login.go 改了还没有提交。想接着做，在这里说一声。不用再改的话，回「检查并提交」。")
 	s.checks("passed")
+	// A hint sent just before the stop must not revive the check.
+	before := s.mac.count(protocol.MethodProjectJob)
+	pending := map[domain.MissionID]int{mid: quickProjectReads}
+	s.h.pollRecentChecks(t.Context(), pending)
+	// Simulate a scan blocked on another device after reading that job.
+	s.h.pollProjectJob(t.Context(), mid, previous)
+	if len(pending) != 0 || s.mac.count(protocol.MethodProjectJob) != before {
+		t.Fatal("a stale wakeup reissued a stopped job")
+	}
 	s.later(2 * time.Hour)
 	s.settle()
 	it := s.wants(mid, "等你", "review", "你停下了检查，login.go 改了还没有提交")

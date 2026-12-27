@@ -50,6 +50,7 @@ func tellResult(ctx context.Context, h *Hub, mid domain.MissionID, op store.Cont
 		return err
 	}
 	h.publishControl(mid)
+	h.checkSoon(mid, c)
 	for _, tid := range op.Listeners() {
 		followUpInFeishu(ctx, h, tid, "check-"+c.Generation+alsoIn(tid, c.Thread), op.Tell)
 	}

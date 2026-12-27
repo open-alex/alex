@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -237,8 +238,12 @@ func (h *Hub) StartBackground(ctx context.Context) {
 			}
 		}()
 	}
+	// A device can take seconds to report a checkout. Keep those RPCs
+	// off the clock that expires approvals and fires scheduled work.
+	maintenance := make(chan struct{}, 1)
+	go h.runProjectControls(ctx, maintenance)
 	go func() {
-		failuresSince(ctx, h) // counts from the first start, not from the first look at the page
+		failuresSince(ctx, h)
 		tick := time.NewTicker(10 * time.Second)
 		defer tick.Stop()
 		for {
@@ -246,7 +251,10 @@ func (h *Hub) StartBackground(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				h.tickControls(ctx)
+				select {
+				case maintenance <- struct{}{}:
+				default: // one complete scan is already pending
+				}
 				h.TickTriggers(ctx)
 				h.drainReadyTriggers(ctx)
 				h.drainPendingMissions(ctx)
@@ -254,4 +262,31 @@ func (h *Hub) StartBackground(ctx context.Context) {
 			}
 		}
 	}()
+}
+
+// Both passes use the same worker. Never race two deliveries for a checkout.
+func (h *Hub) runProjectControls(ctx context.Context, maintenance <-chan struct{}) {
+	recent := make(map[domain.MissionID]int)
+	var check <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case mid := <-h.projectChecks:
+			if recent[mid] == 0 {
+				recent[mid] = quickProjectReads
+			}
+			if check == nil {
+				check = time.After(250 * time.Millisecond)
+			}
+		case <-check:
+			check = nil
+			h.pollRecentChecks(ctx, recent)
+			if len(recent) > 0 {
+				check = time.After(time.Second)
+			}
+		case <-maintenance:
+			h.tickControls(ctx)
+		}
+	}
 }

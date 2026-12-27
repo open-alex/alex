@@ -83,6 +83,7 @@ type Hub struct {
 	outboxWorker         *OutboxWorker
 	groups               groupDesk
 	missionMu            sync.Mutex
+	projectChecks        chan domain.MissionID
 	missionInFlight      map[domain.SessionID]missionFlightRef
 	recoveries           map[string]store.Delivery
 	missionDispatching   map[domain.MissionID]string
@@ -125,6 +126,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		pairBootLimiter:     newRateLimiter(),
 		artifactCache:       make(map[string]cachedArtifact),
 		missionInFlight:     make(map[domain.SessionID]missionFlightRef),
+		projectChecks:       make(chan domain.MissionID, 64),
 		recoveries:          map[string]store.Delivery{},
 		missionDispatching:  make(map[domain.MissionID]string),
 		budget:              &budgetManager{reported: map[domain.SessionID]bool{}},

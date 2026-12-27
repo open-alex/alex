@@ -1046,6 +1046,7 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, commit bool) (s
 		}
 	}
 	h.publishControl(mid)
+	h.checkSoon(mid, c)
 	switch away := offline(ctx, h, u.Node); {
 	case away != "" && commit:
 		return say.T("已记下。%s，等它回来就检查，通过就提交。", away), nil
@@ -1104,6 +1105,9 @@ func stopCheck(ctx context.Context, h *Hub, tid domain.ThreadID) (string, error)
 	if err != nil || mid == "" {
 		return "", err
 	}
+	line := inLine(h, projectSend(mid))
+	line.Lock()
+	defer line.Unlock()
 	u, now := c.Uncommitted, h.now()
 	if c.Job != nil && c.Job.Step != "check" && commitBegun(ctx, h, c.Job) {
 		return say.T("检查已经通过，正在提交，停不下来。提交完会告诉你。"), nil

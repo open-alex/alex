@@ -181,6 +181,12 @@ func letCommit(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 		awaitWord(ctx, h, mid, c, g, last)
 		return false
 	}
+	line := inLine(h, projectSend(mid))
+	line.Lock()
+	defer line.Unlock()
+	if !currentProjectStep(ctx, h, mid, c) {
+		return false
+	}
 	h.placing.Delete(heardUpTo{mid, last})
 	return h.store.Committed(ctx, soFar(u, last)) == nil && h.store.SetSystemState(ctx, jobKey(c.Job.ID), string(mid)) == nil
 }

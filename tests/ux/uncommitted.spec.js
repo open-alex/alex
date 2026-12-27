@@ -677,12 +677,21 @@ test.describe("从域名", () => {
   test("模型出错中断后让它检查并提交，页面跟着检查结果走", async ({ page, repo }) => {
     test.setTimeout(240_000);
     await host(page, repo);
+    const before = repo.head();
     await repo.plan({ goal: "计算结果改对", write: calc(42), fails: true });
     await say(page, "把计算结果改对，你盯到做完");
     const card = waiting(page);
     await expect(card).toContainText("没做完：模型服务出错", { timeout: 60_000 });
+    expect(repo.head()).toBe(before);
+    const start = performance.now();
     await card.getByRole("button", { name: "检查并提交" }).click();
     await expect(card).toContainText("检查通过，已提交到", { timeout: 120_000 });
+    const elapsedMs = Math.round(performance.now() - start);
+    expect(repo.git("rev-list", "--count", before + "..HEAD")).toBe("1");
+    expect(repo.git("show", "HEAD:calc.go")).toBe(calc(42).trim());
+    await test.info().attach("review-to-commit.json", {
+      body: JSON.stringify({ elapsedMs }), contentType: "application/json",
+    });
     await bothWidths(page, "after-failure", card, async () => {
       await expect(card).not.toContainText("没做完：");
       await expect(page.getByText("没做完：")).toHaveText(["没做完：模型服务出错"]); // only what that turn itself came to
