@@ -1,5 +1,5 @@
 import { decider, useDecider } from "./decider.js";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, settledPanel } from "./fixture.js";
 import { mine, reach, settled, tools, within } from "./home.js";
 import { frames, NOW, openTree, sample, still, thread, threads, tree } from "./sidebar.js";
 
@@ -13,7 +13,10 @@ const small = (page) => page.viewportSize().width < 768;
 const seen = (page) => page.evaluate(() => [...document.querySelectorAll("#hm-threads [role=treeitem]")].filter((el) => !el.closest("[inert]")).slice(1).map((el) => "·".repeat(el.ariaLevel - 2) + el.querySelector(".t").textContent + (el.querySelector(".has-kids .s")?.textContent ?? el.dataset.topic ? " " + el.querySelector(".s").textContent : "")).join(" / "));
 /** 点开这一行的选单。桌面指过去才有那个按钮，手机一直在。 */
 async function ask(page, id) {
-  if (!small(page)) await node(page, id).hover();
+  if (!small(page)) {
+    await settledPanel(tree(page));
+    await node(page, id).hover();
+  }
   await node(page, id).locator("[data-ask]").click();
   await expect(page.getByRole("menu").last()).toBeVisible();
 }
@@ -241,6 +244,9 @@ test("从气泡旁边归到一件事里，能搜；上一次改的在选单里�
   await expect(named(page, "写这周的周报")).toHaveCount(0);
   await expect(named(page, "整理值班手册")).toHaveText("3 条");
 
+  // Undo reaches the message labels and the sidebar independently. Wait
+  // for the restored row above the topic before aiming at its menu.
+  await expect.poll(() => seen(page)).toMatch(/^写这周的周报 \/ 整理值班手册 3 条/);
   await ask(page, "t:" + id.a);
   await pick(page, /^和别的合成一件/);
   await page.getByRole("dialog", { name: "和哪件合成一件" }).getByRole("button", { name: "写这周的周报" }).click();
