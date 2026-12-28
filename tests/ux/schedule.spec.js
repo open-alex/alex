@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
 import { asks } from "./tools.js";
@@ -29,7 +29,7 @@ async function follow(page, text) {
 
 // It is time now. The Hub looks every ten seconds.
 function due(home, name, late = 1000) {
-  const db = new DatabaseSync(join(home, "alex.db"));
+  const db = openFixtureDatabase(join(home, "alex.db"));
   try {
     const at = new Date(Date.now() - late).toISOString().replace(/\.\d+/, ""); // the Hub writes no zeros at the end of a fraction
     expect(db.prepare("UPDATE triggers SET next_run_at=? WHERE name=?").run(at, name).changes).toBe(1);

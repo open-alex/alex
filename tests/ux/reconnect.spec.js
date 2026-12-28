@@ -7,7 +7,7 @@ import http from "node:http";
 import https from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { settingsSection, visit } from "./fixture.js";
 import { count, mine, tally } from "./home.js";
 
@@ -22,13 +22,8 @@ const test = base.extend({
     const binary = resolve(process.env.UX_BIN || "./bin/alex");
     const options = { cwd: home, env: { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home } };
     const accounts = (work) => {
-      const db = new DatabaseSync(join(home, "owner-access.db"));
-      try {
-        // The live Hub may still be checking the cookie when we expire it.
-        // Give SQLite the same lock budget as internal/store/web_access.go.
-        db.exec("PRAGMA busy_timeout=5000");
-        return work(db);
-      } finally { db.close(); }
+      const db = openFixtureDatabase(join(home, "owner-access.db"));
+      try { return work(db); } finally { db.close(); }
     };
     const site = { token: randomUUID(), badGateways: 0, live: new Set(), asked: [], all: [] };
     let hub, proxy, log = "";

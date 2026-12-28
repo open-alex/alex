@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture, settingsSection } from "./fixture.js";
@@ -327,7 +327,7 @@ test("Alex 有事等你决定，答复时选了询问，就按询问接着做，
   await expect(page.getByText(/接着做：确认交付物/)).toBeVisible();
   const { waiting } = await (await request.get("/api/v1/progress", { headers: { "X-Alex-Web": "1" } })).json();
   // Its time to ask has come.
-  const db = new DatabaseSync(join(hubHome, "alex.db"));
+  const db = openFixtureDatabase(join(hubHome, "alex.db"));
   try {
     expect(db.prepare("UPDATE mission_workspace SET control_json=json_set(control_json,'$.ask_at',?) WHERE mission_id=?")
       .run(new Date(Date.now() - 2000).toISOString(), waiting[0].mission_id).changes).toBe(1);

@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { decider } from "./decider.js";
 import { feishuTown } from "./feishu-town.js";
 import { capture, ownerHTTPS, visit } from "./fixture.js";
@@ -20,7 +20,7 @@ async function alex(page) {
   execFileSync(binary, ["hub", "init"], options);
   // A service he has connected, with two of its three tools allowed. Not while the Hub runs.
   const service = (tail) => {
-    const db = new DatabaseSync(join(home, "alex.db"));
+    const db = openFixtureDatabase(join(home, "alex.db"));
     const tool = (Name, Digest, ReadOnly) => ({ Name, Digest, ReadOnly });
     db.prepare("INSERT OR REPLACE INTO system_state(key,value) VALUES('owner-connectors-v1',?)").run(JSON.stringify({ Items: {
       logs: { Origin: "http", Allowed: { search: true, tail: true }, Tools: [tool("search", "s1", true), tool("tail", tail, true), tool("drop", "d1", false)] },

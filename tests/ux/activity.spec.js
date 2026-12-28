@@ -1,7 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 import { arrange, inGroup, openTree, seek, talk } from "./sidebar.js";
 import { asks } from "./tools.js";
-import { DatabaseSync } from "node:sqlite";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
 const headers = { "X-Alex-Web": "1" };
 const button = (el, name) => el.getByRole("button", { name, exact: true });
@@ -121,7 +121,7 @@ test("等待结束后恢复原话，事项最新和历史结果按 Markdown 显�
     )
     .toBe(2);
   const m = (await detail()).thread.MissionID;
-  const db = new DatabaseSync(join(hubHome, "alex.db"));
+  const db = openFixtureDatabase(join(hubHome, "alex.db"));
   const result =
     "**核对完成**\n\n| 核对项 | 结果 |\n|---|---|\n| 浏览器 | 通过 |\n\n- 已复查 `origin/main`\n- [查看进度](/progress)\n\n![不应加载](https://example.invalid/track.png)";
   try {
@@ -191,7 +191,7 @@ test("旧等待不会被五十条新对话挤走，五十条之外的也都在�
   await button(page, "发送消息").click();
   await expect(page.getByText(/接着做：核对手机布局/)).toBeVisible();
   const id = page.url().split("/").at(-1);
-  const db = new DatabaseSync(join(hubHome, "alex.db"));
+  const db = openFixtureDatabase(join(hubHome, "alex.db"));
   try {
     const insert = db.prepare(
       "INSERT INTO threads(id,chat_id,agent_id,persona_id,title,status,slot_state,created_at,updated_at) SELECT ?,chat_id,agent_id,persona_id,?,?,'released',created_at,? FROM threads WHERE id=?",

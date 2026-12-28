@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
 
@@ -17,7 +17,7 @@ const saved = async (request, name) => (await (await request.get("/api/v1/trigge
 
 // Rows an earlier version left behind, which this one no longer lets anybody make.
 function change(home, sql, ...values) {
-  const db = new DatabaseSync(join(home, "alex.db"));
+  const db = openFixtureDatabase(join(home, "alex.db"));
   try {
     expect(db.prepare(sql).run(...values).changes).toBe(1);
   } finally {

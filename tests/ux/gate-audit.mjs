@@ -8,6 +8,32 @@ import { test } from "node:test";
 import RequiredFlows from "./required.js";
 import prepare, { seedGo } from "./go-seed.js";
 import { gitToolPath } from "./git-tool.js";
+import { openFixtureDatabase } from "./fixture-db.js";
+import { once } from "node:events";
+import { Worker } from "node:worker_threads";
+
+test("fixture writes wait for a concurrent Hub transaction without duplicating rows", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "alex-test-writer-"));
+  const path = join(dir, "test.db");
+  const db = openFixtureDatabase(path);
+  const writer = new Worker(`
+    const { DatabaseSync } = require("node:sqlite");
+    const { workerData, parentPort } = require("node:worker_threads");
+    const db = new DatabaseSync(workerData);
+    db.exec("CREATE TABLE messages(body TEXT); BEGIN IMMEDIATE; INSERT INTO messages VALUES ('hub')");
+    parentPort.postMessage("locked");
+    setTimeout(() => { db.exec("COMMIT"); db.close(); }, 200);
+  `, { eval: true, workerData: path });
+  try {
+    await once(writer, "message");
+    db.exec("BEGIN IMMEDIATE; INSERT INTO messages VALUES ('fixture'); COMMIT");
+    assert.deepEqual(db.prepare("SELECT body FROM messages ORDER BY rowid").all().map(x => x.body), ["hub", "fixture"]);
+  } finally {
+    await writer.terminate();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const file = "probe.spec.js";
 const record = (id, ...statuses) => ({

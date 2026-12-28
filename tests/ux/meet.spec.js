@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { test, expect, capture, handedOver } from "./fixture.js";
 import { pair } from "./device.js";
 import { enter } from "./home.js";
@@ -340,7 +340,7 @@ test("同意卡放过了一天就作废，不会照着旧卡去看", async ({ pa
   await say(page, "叫我小周");
   await button(page, "看看以前的对话").click();
   await expect(button(page, "可以看")).toBeVisible();
-  const db = new DatabaseSync(join(hubHome, "alex.db"));
+  const db = openFixtureDatabase(join(hubHome, "alex.db"));
   try {
     const row = db.prepare("SELECT value FROM system_state WHERE key='meet'").get();
     db.prepare("UPDATE system_state SET value=? WHERE key='meet'").run(JSON.stringify({ ...JSON.parse(row.value), until: ago(1) }));

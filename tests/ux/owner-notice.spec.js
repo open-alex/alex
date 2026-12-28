@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
 import { test, expect, capture, visit } from "./fixture.js";
 import { openBar } from "./home.js";
@@ -21,7 +21,7 @@ async function askForApproval(request) {
 }
 
 function change(home, sql, ...values) {
-  const db = new DatabaseSync(join(home, "alex.db"));
+  const db = openFixtureDatabase(join(home, "alex.db"));
   try {
     expect(db.prepare(sql).run(...values).changes).toBe(1);
   } finally {

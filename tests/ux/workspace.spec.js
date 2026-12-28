@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { test, expect, capture, wear, openSearch, searchBox, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { answers, enter, fresh, goes, openBar } from "./home.js";
@@ -19,14 +19,16 @@ async function ask(page, text) {
 // Writes the lines into the open conversation, mine and the assistant's in turn.
 function addTalk(page, hubHome, lines) {
   const thread = new URL(page.url()).pathname.split("/").pop();
-  const db = new DatabaseSync(join(hubHome, "alex.db"));
+  const db = openFixtureDatabase(join(hubHome, "alex.db"));
   try {
+    db.exec("BEGIN IMMEDIATE");
     const add = db.prepare("INSERT INTO messages(id,thread_id,sender_type,sender_id,direction,content,created_at) VALUES(?,?,?,?,?,?,?)");
     lines.forEach((text, i) => {
       const mine = i % 2 === 0;
       add.run("msg_long" + i, thread, mine ? "user" : "assistant", mine ? "web" : "fake", mine ? "inbound" : "outbound",
         text, new Date(Date.now() + i).toISOString());
     });
+    db.exec("COMMIT");
   } finally {
     db.close();
   }
@@ -669,7 +671,7 @@ test.describe("域名入口的侧栏用量", () => {
   // yesterday on its clock regardless of when this test runs.
   test.use({ entry: "domain", hubZone: new Date().getUTCHours() < 12 ? "Etc/GMT-6" : "Etc/GMT+6" });
   test("跨日只计近 24 小时，未上报费用时不写零", async ({ page, request, hubHome }) => {
-    const db = new DatabaseSync(join(hubHome, "alex.db"));
+    const db = openFixtureDatabase(join(hubHome, "alex.db"));
     try {
       const add = db.prepare("INSERT INTO usage_events(id,session_id,thread_id,node_id,harness,model,input_tokens,output_tokens,cost_usd,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)");
       const report = (id, hours, tokens, cost) => add.run(id, "ses_" + id, "thr_" + id, "nod_usage", "codex", "fake", tokens, 1, cost, new Date(Date.now() - hours * 3600_000).toISOString());

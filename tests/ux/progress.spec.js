@@ -2,7 +2,7 @@ import { test, expect, capture, bar, openMore, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { asks } from "./tools.js";
-import { DatabaseSync } from "node:sqlite";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
 import { anew, answers, count, enter, goesTo, halted, lineShut, mine, place, tally, threadOf } from "./home.js";
 import { arrange, inGroup, openTree } from "./sidebar.js";
@@ -30,7 +30,7 @@ const create = async (request, title) => {
   return (await r.json()).mission.ID;
 };
 const askNow = (home, id) => {
-  const db = new DatabaseSync(join(home, "alex.db"));
+  const db = openFixtureDatabase(join(home, "alex.db"));
   try {
     const r = db
       .prepare(
@@ -135,7 +135,7 @@ for (const mobile of [false, true]) {
 
 // Its time has come.
 const due = (home, id) => {
-  const db = new DatabaseSync(join(home, "alex.db"));
+  const db = openFixtureDatabase(join(home, "alex.db"));
   try {
     const at = new Date(Date.now() - 2000).toISOString();
     expect(db.prepare("UPDATE triggers SET next_run_at=?1,schedule_expr=json_set(schedule_expr,'$.at',?1) WHERE mission_id=?2 AND enabled=1").run(at, id).changes).toBe(1);
@@ -1070,8 +1070,8 @@ test.describe("三千件事项", () => {
 
   test("看进行中的不去翻早就做完的，来了更新只重读一次；找很少见的，翻几页就停下来问", async ({ page, request, hubHome }) => {
     test.setTimeout(90_000);
-    const db = new DatabaseSync(join(hubHome, "alex.db"));
-    db.exec("PRAGMA busy_timeout=5000; BEGIN");
+    const db = openFixtureDatabase(join(hubHome, "alex.db"));
+    db.exec("BEGIN IMMEDIATE");
     const agent = db.prepare("SELECT id FROM agents").get().id;
     const mission = db.prepare("INSERT INTO missions(id,agent_id,title,status,current_revision_no,current_revision_id,ledger_json,created_at,updated_at) VALUES(?,?,?,?,1,?,?,?,?)");
     const revision = db.prepare("INSERT INTO mission_revisions(id,mission_id,revision_no,goal,created_at) VALUES(?,?,1,?,?)");

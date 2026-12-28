@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { expect } from "@playwright/test";
 
 // Stands in for Feishu: it makes an application for every scan and keeps the
@@ -117,9 +117,8 @@ export async function ownerInFeishu(request, home, town) {
   town.scan();
   await expect.poll(async () => (await call("POST", `profiles/${id}/bot/${scan.session_id}`)).status, { timeout: 15000 }).toBe("completed");
   await expect.poll(() => town.lines.size, { timeout: 15000 }).toBe(1);
-  const db = new DatabaseSync(join(home, "alex.db"));
+  const db = openFixtureDatabase(join(home, "alex.db"));
   try {
-    db.exec("PRAGMA busy_timeout=5000");
     db.exec("UPDATE profiles SET persona_id=(SELECT default_persona_id FROM agents WHERE name='alex')");
     db.exec("UPDATE system_state SET value=json_set(value,'$.mode','ws','$.app_id','cli_main') WHERE key='feishu_config'");
   } finally { db.close(); }

@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
 import { expect } from "./fixture.js";
 
@@ -144,9 +144,8 @@ export const letGo = (page) => page.getByRole("menuitem", { name: "这条对话�
 
 /** 直接改这一个用例自己的库：把时间往前挪、放进以前的话。 */
 export const within = (home, work) => {
-  const db = new DatabaseSync(join(home, "alex.db"));
+  const db = openFixtureDatabase(join(home, "alex.db"));
   try {
-    db.exec("PRAGMA busy_timeout=5000");
     return work(db);
   } finally { db.close(); }
 };

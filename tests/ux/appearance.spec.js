@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
 import { test, expect, capture, settingsSection, visit, wear } from "./fixture.js";
 
@@ -12,7 +12,7 @@ async function conversation(page, hubHome) {
   // 最后一段在草稿里也能看到。等正式回答落到消息行，才插入用来量字号的下一条。
   await expect(page.locator('[id^="reply-"]').getByText("检查完成，可以继续。", { exact: true })).toBeVisible({ timeout: 20000 });
   const thread = new URL(page.url()).pathname.split("/").pop();
-  const db = new DatabaseSync(join(hubHome, "alex.db"));
+  const db = openFixtureDatabase(join(hubHome, "alex.db"));
   try {
     db.prepare("INSERT INTO messages(id,thread_id,sender_type,sender_id,direction,content,created_at) VALUES(?,?,?,?,?,?,?)")
       .run("msg_sizes", thread, "assistant", "fake", "outbound", "改好了，先看 `make regression` 的结果。\n\n```bash\nmake regression --only 登录页\n```", new Date(Date.now() + 1000).toISOString());

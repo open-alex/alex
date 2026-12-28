@@ -1,7 +1,7 @@
 import { test, expect, capture, visit } from "./fixture.js";
 import { connect, pair } from "./device.js";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { count, mine, openBar, tally } from "./home.js";
 import { talk } from "./sidebar.js";
 
@@ -73,7 +73,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
 
     test(width + "px 一条存不下的记录只少这一条，设备不掉线，断掉的一轮写明原因", async ({ page, request, site, hubHome }) => {
       await page.setViewportSize({ width, height: 900 });
-      const db = new DatabaseSync(join(hubHome, "alex.db"));
+      const db = openFixtureDatabase(join(hubHome, "alex.db"));
       try { db.exec("CREATE TRIGGER refuse BEFORE INSERT ON messages WHEN NEW.content='bad' BEGIN SELECT RAISE(ABORT,'not a valid record'); END"); } finally { db.close(); }
       const token = await pair(request, "laptop");
       const laptop = await connect(site.hub, "laptop", token);
