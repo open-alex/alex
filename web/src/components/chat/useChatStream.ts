@@ -148,9 +148,12 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
         // detail query. Match the stream we actually painted first.
         const active = stream.session ?? latest.current.detail?.session?.ID;
         if (session && active && session !== active) return;
-        // useHubEvents already schedules one read for this burst. Keep what
-        // we painted until that snapshot, without cancelling it on each event.
-        return letGo(false);
+        // With cached detail, useHubEvents coalesces the whole burst. Without
+        // it, invalidation joins the pre-reply GET instead of replacing it.
+        // Start one recovery; the following end event must not cancel it.
+        letGo(false);
+        if (latest.current.detail === undefined && !recovering) recover();
+        return;
       }
       if (session) {
         if (stream.session && stream.session !== session) letGo();

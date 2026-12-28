@@ -32,29 +32,39 @@ for (const width of [1440, 390]) {
     };
     const line = page.locator("[data-summed-up]");
     const answer = (text) => page.locator("[data-turn-answer]").filter({ hasText: text });
-    const inOrder = async (...parts) => {
-      const at = await Promise.all(parts.map(async (p) => (await p.boundingBox()).y));
-      expect([...at].sort((a, b) => a - b)).toEqual(at);
+    const asked = page.locator("[data-user-message]").filter({ hasText: "把值班手册写完" });
+    const saved = page.locator('[id^="reply-"] [data-turn-answer]').filter({ hasText: "都读完了" });
+    const inOrder = async () => {
+      // The live draft and the saved reply can have identical text. Read all
+      // three positions in one frame once the draft has given way to the reply.
+      await expect(saved).toBeVisible();
+      await expect(page.locator("[data-live-activity]")).toHaveCount(0);
+      await expect(answer("都读完了")).toBeVisible();
+      await expect(line).toHaveCount(1);
+      await expect.poll(() => asked.or(line).or(saved).evaluateAll(nodes => {
+        const [question, notice, reply] = ["[data-user-message]", "[data-summed-up]", "[data-turn-answer]"].map(selector => {
+          const matches = nodes.filter(node => node.matches(selector));
+          if (matches.length !== 1 || !matches[0].checkVisibility({ visibilityProperty: true })) return NaN;
+          const box = matches[0].getBoundingClientRect();
+          return box.width && box.height ? box.top : NaN;
+        });
+        return question < notice && notice < reply;
+      }), { message: "提问、压缩提示和已保存的回复各出现一次，按顺序从上到下显示" }).toBe(true);
     };
     await say("把值班手册写完");
-    const asked = page.locator("[data-user-message]").filter({ hasText: "把值班手册写完" });
 
     // It says so while the turn goes on.
     await expect(line).toHaveText("前面的内容已压缩");
     await expect(line).toBeInViewport({ ratio: 1 });
     await expect(answer("都读完了")).toHaveCount(0);
     await capture(page, "at-work");
-    await expect(answer("都读完了")).toBeVisible();
-    await expect(line).toHaveCount(1);
-    await inOrder(asked, line, answer("都读完了"));
+    await inOrder();
 
     await page.reload();
     await expect(line).toHaveCount(1);
     await site.restart();
     await page.reload();
-    await expect(answer("都读完了")).toBeVisible();
-    await expect(line).toHaveCount(1);
-    await inOrder(asked, line, answer("都读完了"));
+    await inOrder();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await capture(page, "later");
 

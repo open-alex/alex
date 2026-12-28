@@ -31,19 +31,6 @@ export type AgentTreeProps = {
 const walk = (a: TreeAgent): TreeAgent[] => [a, ...(a.children ?? []).flatMap(walk)];
 const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Position of an element inside the tree, from offsets – so transforms and zoom don't throw it off */
-const place = (el: HTMLElement, box: HTMLElement) => {
-  let x = 0;
-  let y = 0;
-  let node: HTMLElement | null = el;
-  while (node && node !== box) {
-    x += node.offsetLeft;
-    y += node.offsetTop;
-    node = node.offsetParent as HTMLElement | null;
-  }
-  return { x, y, w: el.offsetWidth, h: el.offsetHeight };
-};
-
 /* ---------- Icons ---------- */
 
 /* Status glyphs, chevron: Hugeicons Free (MIT, © Hugeicons, hugeicons.com); the loader is a plain arc */
@@ -100,11 +87,9 @@ type Link = { join?: boolean; id: string; d: string; dot: [number, number]; mute
 type Shown = { agent: TreeAgent; kids: Shown[]; leaving?: number };
 type Ghost = { shown: Shown; parent: string; index: number };
 
-/** Motion: how long cards take to leave and to move, and the beat between cards that go together */
+/** Motion: how long cards take to leave, and the beat between cards that go together */
 const EXIT = 280;
-const MOVE = 420;
 const STAGGER = 60;
-const EASE = "cubic-bezier(0.32, 0.72, 0.24, 1)";
 const flat = (s: Shown): Shown[] => [s, ...s.kids.flatMap(flat)];
 /** How many levels hang below an agent */
 const depthOf = (s: Shown): number => Math.max(0, ...s.kids.map((k) => depthOf(k) + 1));
@@ -183,7 +168,7 @@ export function AgentTree({ root, result, title, foldLabel, expandLabel }: Agent
     const next: Link[] = [];
     const R = 8;
     // The bar under the root runs at one height for every child: halfway down to the row the cards sit in –
-    // not to each card, which may still be rising in or gliding, or the bar would split into steps
+    // not to each card, which may still be rising in, or the bar would split into steps
     const row = box.querySelector<HTMLElement>(":scope > .ui-agt__level");
     const rowTop = row ? at(row).y : null;
     const visit = (s: Shown, depth: number) => {
@@ -209,7 +194,7 @@ export function AgentTree({ root, result, title, foldLabel, expandLabel }: Agent
             const sg = Math.sign(dx);
             // Each drop starts at the card, so it draws itself in one stroke from the top – no gap at the stem while both draw.
             // A muted drop starts at the bar instead, so its gray never covers the blue stem; a card a few pixels off center
-            // (still gliding in) hangs straight down rather than with a tiny kink
+            // (still entering) hangs straight down rather than with a tiny kink
             // Off to the side, the first bend is rounded too – as round as the one down into the card
             const r1 = Math.max(0, Math.min(R, Math.abs(dx) / 2 - r, (mid - y1) / 2));
             const from = muted ? `M${x1} ${mid}` : `M${x1} ${y1}V${mid - r1}Q${x1} ${mid} ${x1 + sg * r1} ${mid}`;
@@ -298,7 +283,7 @@ export function AgentTree({ root, result, title, foldLabel, expandLabel }: Agent
   const latest = useRef(measure);
   latest.current = measure;
 
-  // While cards rise, glide or leave, the connectors are measured every frame
+  // While cards rise or leave, the connectors are measured every frame
   const until = useRef(0);
   const raf = useRef(0);
   const follow = (ms: number) => {
@@ -319,27 +304,9 @@ export function AgentTree({ root, result, title, foldLabel, expandLabel }: Agent
     [],
   );
 
-  /* ---------- Motion: cards glide to their new place ---------- */
-
-  const lastPos = useRef(new Map<string, { x: number; y: number }>());
-  useLayoutEffect(() => {
-    const box = boxRef.current;
-    if (!box) return;
-    let moved = false;
-    for (const [id, el] of nodes.current) {
-      const p = place(el, box);
-      const before = lastPos.current.get(id);
-      const far = before ? Math.max(Math.abs(before.x - p.x), Math.abs(before.y - p.y)) : 0;
-      if (room && before && far > 0.5 && !reduced()) {
-        el.animate([{ translate: `${before.x - p.x}px ${before.y - p.y}px` }, { translate: "0px 0px" }], { duration: MOVE, easing: EASE });
-        moved = true;
-      }
-      if (room) lastPos.current.set(id, p);
-    }
-    for (const id of [...lastPos.current.keys()]) if (!nodes.current.has(id)) lastPos.current.delete(id);
-    if (moved) follow(MOVE + 40);
-  });
-
+  // A resize can turn a row into a stack. Reflow the nodes and result
+  // together: translating the nodes back to their old positions would cover
+  // the new result. Entry and exit still animate in their own slots.
   /* ---------- Motion: what leaves the tree fades out, a beat after each other, bottom first ---------- */
 
   const prevVisible = useRef<Shown | null>(null);
@@ -366,7 +333,7 @@ export function AgentTree({ root, result, title, foldLabel, expandLabel }: Agent
     setGhosts((gs) => [...gs.filter((g) => !ids.has(g.shown.agent.id)), ...batch]);
     const total = EXIT + (order.length - 1) * STAGGER;
     window.setTimeout(() => setGhosts((gs) => gs.filter((g) => !ids.has(g.shown.agent.id))), total + 30);
-    follow(total + MOVE + 60);
+    follow(total + 60);
   });
 
   useLayoutEffect(() => {

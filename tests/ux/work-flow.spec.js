@@ -456,4 +456,31 @@ test("回看多次分工，四个分支和不完整的回复在窄屏也能区�
       }
     }
   }
+
+  // Open the window back up with motion enabled. The stacked cards must
+  // never fly across each other or the result as they return to one row.
+  await page.emulateMedia({ reducedMotion: "no-preference", colorScheme: "dark" });
+  const clock = await page.context().newCDPSession(page);
+  try {
+    await clock.send("Animation.setPlaybackRate", { playbackRate: 0.25 });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(dialog.locator(".ui-agt")).toHaveAttribute("data-wide", "");
+    const overlap = await dialog.locator(".ui-agt__tree").evaluate(async tree => {
+      for (let frame = 0; frame < 12; frame++) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const boxes = [...tree.querySelectorAll(".ui-agt__node,.ui-agt__result")].map(n => n.getBoundingClientRect());
+        if (boxes.length !== 5) return "missing card";
+        for (const [i, a] of boxes.entries()) {
+          if (boxes.slice(i + 1).some(b => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+              Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)) return { frame, card: i };
+        }
+      }
+      return null;
+    });
+    expect(overlap, "窗口变宽时，分支不能挡住别的分支和汇总").toBeNull();
+  } finally {
+    await clock.send("Animation.setPlaybackRate", { playbackRate: 1 });
+    await clock.detach();
+  }
+  await checkLayout(dialog, 3);
 });
