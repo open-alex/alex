@@ -480,7 +480,33 @@ export interface BudgetStatus {
   pause_reason?: string;
 }
 
+export interface PatrolError {
+  id: string;
+  version: string;
+  title: string;
+  node: string;
+  harness: string;
+  events: number;
+  threads: number;
+  latest: string;
+  thread_id: string;
+  message_id: string;
+  goal: string;
+  checks: string[];
+  baseline?: { mission_id: string; events: number; threads: number };
+}
+
+export interface PatrolReview {
+  proposals: RSIProposal[];
+  acknowledged: RSIProposal[];
+  failures: PatrolError[];
+  tracked: { title: string; status: string; events: number; threads: number; baseline: NonNullable<PatrolError["baseline"]> }[];
+}
+
 export interface RSIProposal {
+  id: string;
+  version: string;
+  quiet_until?: string;
   kind: string;
   title: string;
   evidence: string;
@@ -1796,6 +1822,9 @@ export const api = {
   updateBudget: (body: { daily_cost_limit_usd: number; max_consecutive_usage_unknown: number }) =>
     reqJSON<BudgetStatus>("/api/v1/budget", { method: "PATCH", body: JSON.stringify(body) }),
   resumeBudget: () => reqJSON<BudgetStatus>("/api/v1/budget/resume", { method: "POST" }),
+  patrolReview: () => reqJSON<PatrolReview>("/api/v1/rsi/proposals?review=1", { headers: webHeaders, cache: "no-store" }),
+  reviewFinding: (body: { action: "acknowledge" | "restore" | "record"; id: string; version: string }) =>
+    reqJSON<{ mission_id: string }>("/api/v1/rsi/review", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   rsiProposals: () =>
     reqJSON<{ proposals: RSIProposal[] }>("/api/v1/rsi/proposals").then((r) => r.proposals),
   runRSIPatrol: () =>

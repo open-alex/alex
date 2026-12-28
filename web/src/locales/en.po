@@ -276,6 +276,11 @@ msgstr "{0, plural, one {{0} device} other {{0} devices}} · {1, plural, one {{1
 msgid "{0} 台设备在线"
 msgstr "{0, plural, one {{0} device online} other {{0} devices online}}"
 
+#. placeholder {0}: waitTime(item.quiet_until)
+#: src/components/telemetry/Patrol.tsx
+msgid "{0} 后恢复"
+msgstr "Resumes after {0}"
+
 #. placeholder {0}: r.name
 #: src/pages/CapabilityList.tsx
 msgid "{0} 启用状态"
@@ -606,6 +611,10 @@ msgstr "{disp, plural, one {{disp} session} other {{disp} sessions}}"
 #: src/components/shell/Tree.tsx
 msgid "{elsewhere} 件在「事项」里"
 msgstr "{elsewhere} under Missions"
+
+#: src/components/telemetry/Patrol.tsx
+msgid "{events} 次 · {threads} 条对话"
+msgstr "{events} occurrences · {threads} chats"
 
 #: src/components/chat/Answer.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
@@ -2436,6 +2445,14 @@ msgstr "Save limit"
 msgid "保存中…"
 msgstr "Saving…"
 
+#: src/components/telemetry/Patrol.tsx
+msgid "保存为事项"
+msgstr "Save as mission"
+
+#: src/components/telemetry/Patrol.tsx
+msgid "保存事项"
+msgstr "Save mission"
+
 #: src/pages/ProfileEditor.tsx
 msgid "保存以后，在这里扫码建机器人。"
 msgstr "Save first, then scan a code here to make the bot."
@@ -2478,6 +2495,10 @@ msgstr "Save skill draft"
 #: src/pages/MissionsPage.tsx
 msgid "保存新版本"
 msgstr "Save new version"
+
+#: src/components/telemetry/Patrol.tsx
+msgid "保存时"
+msgstr "When saved"
 
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "保存时段"
@@ -3072,6 +3093,10 @@ msgstr "Other"
 #: src/components/chat/FlowDialog.tsx
 msgid "其他子会话"
 msgstr "Other subtasks"
+
+#: src/components/telemetry/Patrol.tsx
+msgid "其他已保存的排查"
+msgstr "Other saved investigations"
 
 #. placeholder {0}: pending.hubUrl
 #: src/components/nodes/PairNodeDialog.tsx
@@ -3929,6 +3954,7 @@ msgstr "Brought \"{0}\" back"
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/telemetry/BudgetCard.tsx
+#: src/components/telemetry/Patrol.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/components/TriggerDrawer.tsx
 #: src/pages/AutomationsPage.tsx
@@ -3995,6 +4021,10 @@ msgstr "Devices not shown in the diagram: {extraCount}"
 #: src/components/home/Steps.tsx
 msgid "另等你批准 {0}"
 msgstr "plus {0} waiting for you"
+
+#: src/components/telemetry/Patrol.tsx
+msgid "只保存排查目标和验收条件。由你在事项中选择何时下发。"
+msgstr "Save the investigation goal and acceptance criteria. You decide when to start work from the mission."
 
 #: src/pages/Groups.tsx
 msgid "只关现在列着的"
@@ -5436,6 +5466,7 @@ msgid "已从扫描结果导入"
 msgstr "Imported from scan"
 
 #: src/components/MeetPortrait.tsx
+#: src/components/telemetry/Patrol.tsx
 #: src/components/TriggerDrawer.tsx
 msgid "已保存"
 msgstr "Saved"
@@ -5811,6 +5842,7 @@ msgid "已收到回复，未核实独立交付。"
 msgstr "A reply was received, but independent delivery was not verified."
 
 #: src/components/OwnerList.tsx
+#: src/components/telemetry/Patrol.tsx
 msgid "已收起"
 msgstr "Put away"
 
@@ -6323,6 +6355,10 @@ msgstr "No cost reported in this range"
 msgid "当前命令地址仅本机可达（Loopback）"
 msgstr "The command address is reachable only from this machine (loopback)"
 
+#: src/components/telemetry/Patrol.tsx
+msgid "当前基线"
+msgstr "Current baseline"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "当前对话"
 msgstr "Current conversation"
@@ -6595,6 +6631,10 @@ msgstr "Resume and run"
 #: src/components/Meet.tsx
 msgid "恢复建议稿"
 msgstr "Restore suggested draft"
+
+#: src/components/telemetry/Patrol.tsx
+msgid "恢复提醒"
+msgstr "Restore reminder"
 
 #: src/components/topics/TopicNotes.tsx
 msgid "恢复沿用"
@@ -7231,6 +7271,10 @@ msgstr "Import projects by directory"
 msgid "按设备"
 msgstr "By device"
 
+#: src/components/telemetry/Patrol.tsx
+msgid "按设备和执行器列出最多的三类，排除主动停止、限流和额度问题。"
+msgstr "Top three issues by device and executor. Excludes manual stops, rate limits and quota issues."
+
 #: src/lib/permission.ts
 msgid "按设备规则"
 msgstr "By the device’s rules"
@@ -7671,6 +7715,10 @@ msgstr "Supported effort levels (Effort)"
 msgid "收起"
 msgstr "Collapse"
 
+#: src/components/telemetry/Patrol.tsx
+msgid "收起 30 天"
+msgstr "Hide for 30 days"
+
 #: src/components/shell/Tree.tsx
 msgid "收起{name}"
 msgstr "Collapse {name}"
@@ -7890,6 +7938,10 @@ msgstr "Whole conversation"
 msgid "整理一份文档"
 msgstr "Tidy up a document"
 
+#: src/components/telemetry/Patrol.tsx
+msgid "整理为事项"
+msgstr "Create mission"
+
 #: src/pages/SkillCard.tsx
 msgid "文件太大，请只选择技能说明。"
 msgstr "File too large. Choose only the skill instructions."
@@ -8082,6 +8134,10 @@ msgstr "Clipboard unavailable. Export CSV instead."
 #: src/components/home/TaskPane.tsx
 msgid "无法读取话题，请切换到全部任务"
 msgstr "This topic could not be loaded. Switch to All tasks."
+
+#: src/components/telemetry/Patrol.tsx
+msgid "无法读取巡检记录"
+msgstr "Couldn’t load self-check results"
 
 #: src/pages/SkillCard.tsx
 msgid "无自定义技能"
@@ -8731,6 +8787,7 @@ msgid "查看 {0} 个资源文件"
 msgstr "View {0, plural, one {{0} resource file} other {{0} resource files}}"
 
 #: src/components/MissionActions.tsx
+#: src/components/telemetry/Patrol.tsx
 #: src/components/WaitContext.tsx
 msgid "查看事项"
 msgstr "View mission"
@@ -8763,6 +8820,10 @@ msgstr "See all · {count}"
 #: src/components/chat/TalkTop.tsx
 msgid "查看关联事项"
 msgstr "View linked mission"
+
+#: src/components/telemetry/Patrol.tsx
+msgid "查看最近一次"
+msgstr "View latest"
 
 #: src/components/chat/chatUtils.ts
 msgid "查看凭据清单"
@@ -9343,6 +9404,7 @@ msgstr "Trying 20 sentences"
 
 #: src/components/MeetPortrait.tsx
 #: src/components/telemetry/DailyFeedback.tsx
+#: src/components/telemetry/Patrol.tsx
 #: src/components/telemetry/QuotaCard.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProfilePicks.tsx
@@ -9687,7 +9749,7 @@ msgstr "No matching rows"
 msgid "没有匹配的配置。"
 msgstr "No matching configurations."
 
-#: src/components/telemetry/OpsCards.tsx
+#: src/components/telemetry/Patrol.tsx
 msgid "没有发现要处理的。"
 msgstr "Nothing needs attention."
 
@@ -10107,7 +10169,7 @@ msgstr "Grey"
 msgid "点「确认做完」会通过全部条件"
 msgstr "Confirming completion accepts every item."
 
-#: src/components/telemetry/OpsCards.tsx
+#: src/components/telemetry/Patrol.tsx
 msgid "点「立即巡检」看一遍，结果列在这里。"
 msgstr "Choose “Check now” to look, and what it finds is listed here."
 
@@ -10463,7 +10525,7 @@ msgstr "Changed right in your directory"
 msgid "相关对话"
 msgstr "Related chats"
 
-#: src/components/telemetry/OpsCards.tsx
+#: src/components/telemetry/Patrol.tsx
 msgid "看一遍缓存、执行器、花费和最近的失败，不调用模型。"
 msgstr "Looks at the cache, executors, spending and recent failures. No model is called."
 
@@ -10571,6 +10633,7 @@ msgstr "Knowledge base and trash"
 msgid "知识目录"
 msgstr "Knowledge index"
 
+#: src/components/telemetry/Patrol.tsx
 #: src/components/topics/TopicNotes.tsx
 msgid "知道了"
 msgstr "Got it"
@@ -10792,7 +10855,7 @@ msgstr "Idle"
 msgid "立即检查"
 msgstr "Check now"
 
-#: src/components/telemetry/OpsCards.tsx
+#: src/components/telemetry/Patrol.tsx
 msgid "立即巡检"
 msgstr "Check now"
 
@@ -11564,7 +11627,7 @@ msgstr "Write a cron expression"
 msgid "自己的"
 msgstr "Its own"
 
-#: src/components/telemetry/OpsCards.tsx
+#: src/components/telemetry/Patrol.tsx
 msgid "自检"
 msgstr "Self-check"
 
@@ -11694,6 +11757,10 @@ msgstr "Noted. It is passed on as soon as the conversation can take it"
 #: src/components/telemetry/Breakdown.tsx
 msgid "记录"
 msgstr "Records"
+
+#: src/components/telemetry/Patrol.tsx
+msgid "记录已变化，请关闭后重新查看。"
+msgstr "These records have changed. Close and reopen to review them."
 
 #: src/components/shell/pages.ts
 #: src/pages/KnowledgePage.tsx
@@ -12302,7 +12369,7 @@ msgid "边做边更新卡片，步骤可以展开，也能中途停下"
 msgstr "The card updates while it works. You can expand the steps and stop it midway"
 
 #. placeholder {0}: patrol.error.message
-#: src/components/telemetry/OpsCards.tsx
+#: src/components/telemetry/Patrol.tsx
 msgid "巡检失败：{0}"
 msgstr "Checkup failed: {0}"
 
@@ -12353,6 +12420,14 @@ msgstr "Active on {activeDays} of the last {TOTAL_DAYS} days"
 #: src/components/telemetry/UsageHeatmap.tsx
 msgid "近 {TOTAL_DAYS} 天暂无活动记录"
 msgstr "No activity in the last {TOTAL_DAYS} days"
+
+#: src/components/telemetry/Patrol.tsx
+msgid "近 14 天可见记录"
+msgstr "Visible in the past 14 days"
+
+#: src/components/telemetry/Patrol.tsx
+msgid "近 14 天的失败"
+msgstr "Failures in the last 14 days"
 
 #: src/components/shell/Frame.tsx
 msgid "近 24 小时 —"
@@ -13338,6 +13413,7 @@ msgstr "Reset"
 #: src/components/telemetry/BudgetCard.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 #: src/components/telemetry/OpsCards.tsx
+#: src/components/telemetry/Patrol.tsx
 #: src/components/telemetry/QuotaCard.tsx
 #: src/components/Unread.tsx
 #: src/pages/ChatPage.tsx
@@ -13645,6 +13721,7 @@ msgid "验收并完成"
 msgstr "Accept and finish"
 
 #: src/components/MissionReview.tsx
+#: src/components/telemetry/Patrol.tsx
 msgid "验收条件"
 msgstr "Acceptance criteria"
 

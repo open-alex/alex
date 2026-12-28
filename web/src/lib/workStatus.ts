@@ -45,15 +45,12 @@ export function waitForMission(data: ProgressSnapshot | undefined, id: string) {
   return records.find((w) => w.state === "waiting") ?? records[0];
 }
 
-export function missionDisplay(m: MissionInfo, status?: ProgressSnapshot) {
+// Resolve the live lane before falling back to the lifecycle state.
+// A newly saved mission can be active without a single dispatch.
+export function missionLane(id: string, status?: ProgressSnapshot) {
   const isIn = (key: "owner" | "waiting" | "doing" | "idle" | "replied" | "interrupted") =>
-    status?.[key]?.some((row) => row.mission_id === m.ID);
-  const wait = waitForMission(status, m.ID);
-  const title =
-    wait?.title && m.CurrentRevisionNo === 1
-      ? wait.title
-      : originalInstruction(m.Title);
-  const label = isIn("owner")
+    status?.[key]?.some((row) => row.mission_id === id);
+  return isIn("owner")
     ? t`等你`
     : isIn("waiting")
       ? t`等条件`
@@ -65,7 +62,16 @@ export function missionDisplay(m: MissionInfo, status?: ProgressSnapshot) {
             ? t`待开始`
             : isIn("interrupted")
               ? t`已中断`
-              : stateName(m.Status);
+              : undefined;
+}
+
+export function missionDisplay(m: MissionInfo, status?: ProgressSnapshot) {
+  const wait = waitForMission(status, m.ID);
+  const title =
+    wait?.title && m.CurrentRevisionNo === 1
+      ? wait.title
+      : originalInstruction(m.Title);
+  const label = missionLane(m.ID, status) ?? stateName(m.Status);
   return { title, label, wait };
 }
 

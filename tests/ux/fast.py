@@ -36,6 +36,7 @@ FEATURE_FLOWS = {
     r"/lib/appearance[.]ts": {"appearance"},
     r"/chat/composer[.]tsx|/styles/look/(?:phone|ours)[.]css": {"mobile-composer"},
     r"/meet(?:[_./-]|portrait)": {"meet", "work-flow"},
+    r"/(?:hub/(?:rsi|patrol_(?:review|receipt)|turn_end)|store/patrol_(?:mission|failures|receipt))(?:_test)?[.]go|/telemetry/(?:opscards|patrol)[.]tsx|/lib/workstatus[.]ts": {"patrol"},
     r"/(?:elsewhere|device_return)(?:_test)?[.]go": {"no-device"},
     r"/(?:hub/(?:reconcile|delivery|kept_answer)|store/store_tool_runs)(?:_test)?[.]go": {"away"},
     r"nodeupgrade|nodeversion|device_update": {"node-upgrade", "node-version"},
