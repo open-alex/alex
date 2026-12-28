@@ -165,15 +165,22 @@ for (const { name, path, sendName } of boxes) {
     await expect(box(page)).toHaveValue("别弄丢我");
     prompts.length = 0;
 
-    let arrived;
-    await page.route(SEND, (r) => { arrived = r.fetch(); }, { times: 1 });
+    let pending;
+    await page.route(SEND, (r) => { pending = r; }, { times: 1 });
     await expect(button(page, sendName)).toBeEnabled();
     await box(page).press("Enter");
-    await expect.poll(() => Boolean(arrived)).toBe(true);
-    expect((await arrived).ok()).toBe(true);
-    // Until they have their answer, the words stand above the box.
+    await expect.poll(() => Boolean(pending)).toBe(true);
+    // Check the pending row before the server can publish the same message.
     await expect(page.locator("[data-sending]")).toContainText("别弄丢我");
     await expect(box(page)).toHaveValue("");
+    // Deliver the request but withhold its HTTP response. The home timeline
+    // can already confirm it via events. It must replace the pending row.
+    expect((await pending.fetch()).ok()).toBe(true);
+    if (path === "/") {
+      await expect(mine(page, "别弄丢我")).toBeVisible();
+      await expect(page.locator("[data-sending]")).toHaveCount(0);
+      await expect(page.locator("[data-user-message]").filter({ hasText: "别弄丢我" })).toHaveCount(1);
+    }
     await page.reload();
     await replied(page, "别弄丢我");
     await go(page, path);
