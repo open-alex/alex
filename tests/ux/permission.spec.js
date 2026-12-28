@@ -195,6 +195,8 @@ for (const width of [390, 1440]) {
       if (where === "chat") {
         await say(page, "整理值班手册");
         await expect(page.getByText("ack: 整理值班手册")).toBeVisible();
+        // 回复可能比手机输入框收起更快。等「自动」收起来，再点输入框展开。
+        if (width === 390) await expect(trigger(page)).toHaveCount(0);
       }
       const banner = page.locator("[data-bypass-banner]");
       await (await mode(page)).click();
