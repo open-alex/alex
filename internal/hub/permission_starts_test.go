@@ -45,6 +45,49 @@ func (w *tierDesk) next() protocol.DispatchCommandParams {
 	return w.mac.dispatched(w.seen)
 }
 
+// A limit event may start the next executor or save a wake-up before
+// NodeHub.take acknowledges the sequence. Wait on the wire instead of
+// polling the entire device catalog while the Hub is processing the event.
+func (w *tierDesk) limitEvent(cmd protocol.DispatchCommandParams, payload map[string]any) {
+	w.Helper()
+	d := w.mac
+	d.mu.Lock()
+	seen := len(d.got)
+	d.mu.Unlock()
+	start := time.Now()
+	seq := d.emit(cmd.SessionID, protocol.EventSessionError, ending(cmd, payload))
+	var confirmed int64
+	var replay bool
+	for {
+		d.mu.Lock()
+		arrived := slices.Clone(d.got[seen:])
+		seen = len(d.got)
+		d.mu.Unlock()
+		for _, msg := range arrived {
+			if msg.ID == "again" {
+				replay = true
+			}
+			if msg.Method == protocol.MethodAckEvents {
+				var ack protocol.AckEventsParams
+				if err := json.Unmarshal(msg.Params, &ack); err != nil {
+					w.Fatalf("invalid event ack for %s session %s seq %d: %v", cmd.CommandID, cmd.SessionID, seq, err)
+				}
+				confirmed = max(confirmed, ack.UpToSeq)
+			}
+		}
+		if confirmed >= seq || time.Since(start) >= 10*time.Second {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	// An acknowledgement alone is not proof the sequence was committed.
+	n, err := w.h.store.GetNode(w.Context(), d.id)
+	if err != nil || confirmed < seq || n.LastHubEventSeq < seq {
+		w.Fatalf("limit event %v on %s after %s: command=%s session=%s seq=%d ack=%d stored=%d replay=%t err=%v",
+			payload["error_class"], d.id, time.Since(start), cmd.CommandID, cmd.SessionID, seq, confirmed, n.LastHubEventSeq, replay, err)
+	}
+}
+
 // quiet checks that nothing goes out that the case does not know of.
 func (w *tierDesk) quiet() {
 	w.Helper()
@@ -301,7 +344,7 @@ func startsOfTurns() []startOfTurn {
 			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
 				tell(w.T, w.h, id, words, map[string]any{"tier": "workhorse", "permission_mode": picked})
 				cmd := w.next()
-				w.mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+				w.limitEvent(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"})
 				took := w.next()
 				if took.Harness == cmd.Harness {
 					w.Fatalf("nobody took over: %+v", took)
@@ -318,7 +361,7 @@ func startsOfTurns() []startOfTurn {
 					if cmd.PermissionMode == domain.PermBypass { // it does not, see TestFullAccessDoesNotGoOnAfterALimit
 						return cmd
 					}
-					w.mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit", "resets_at": back.Unix()}))
+					w.limitEvent(cmd, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit", "resets_at": back.Unix()})
 				}
 				waitForCondition(w.T, 5*time.Second, func() bool { return w.h.AtRest(w.Context(), id) }, "the turn to end")
 				w.h.SetClock(func() time.Time { return back.Add(time.Minute) })
