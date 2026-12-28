@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // A detached maintenance process can recreate objects/pack after an
@@ -18,7 +19,7 @@ func TestLedgerWaitsForGitMaintenance(t *testing.T) {
 	probe := `#!/bin/sh
 printf '%s\n' "$*" >> "$HOME/commands"
 `
-	if err := os.WriteFile(filepath.Join(root, "git"), []byte(probe), 0o700); err != nil {
+	if err := testprog.WriteFile(filepath.Join(root, "git"), []byte(probe), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", root)
