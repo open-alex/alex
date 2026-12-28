@@ -51,3 +51,32 @@ func TestGitTurnSnapshot(t *testing.T) {
 		t.Fatalf("unexpected ListTurnRefs order: %v err=%v", refs, err)
 	}
 }
+
+// The Linux image and the hosted runner both need this capability. An
+// ordinary add must normalize the fixture; an undo snapshot must not.
+func TestUndoSnapshotUsesRawBytes(t *testing.T) {
+	ctx := t.Context()
+	repo, git := repository(t)
+	version := git("version")
+	put(t, repo, ".gitattributes", "*.txt text eol=lf\n")
+	put(t, repo, "line.txt", "one\r\ntwo\r\n")
+	raw := git("hash-object", "--no-filters", "line.txt")
+	if git("-c", "core.safecrlf=false", "hash-object", "--path=line.txt", "line.txt") == raw {
+		t.Fatalf("%s: fixture did not exercise CRLF conversion", version)
+	}
+	g, n := asTheyAre(ctx, repo)
+	if n.Exact == "" {
+		t.Fatalf("%s: undo requires git --attr-source and GIT_ATTR_SOURCE: %v", version, n.refusal())
+	}
+	g.index = filepath.Join(t.TempDir(), "index")
+	_, commit, err := g.snapshot(ctx, "raw", 1, g.head(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := git("rev-parse", commit+":line.txt"); got != raw {
+		t.Fatalf("%s: undo snapshot changed line endings: %s, want %s", version, got, raw)
+	}
+	if got := git("ls-files", "--", "line.txt", ".gitattributes"); got != "" {
+		t.Fatalf("changed the owner's index: %s", got)
+	}
+}

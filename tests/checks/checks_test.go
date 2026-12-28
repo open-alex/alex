@@ -270,6 +270,12 @@ func linuxResultIn(t *testing.T, dir string) (got linuxResult) {
 
 // A release needs to know whether Linux passed, failed or never had a say.
 func TestLinuxAlwaysLeavesAResult(t *testing.T) {
+	// Keep the image in step with the hosted runner's go-version-file.
+	version := regexp.MustCompile(`(?m)^go ([0-9]+[.][0-9]+[.][0-9]+)$`).FindStringSubmatch(read(t, "../../go.mod"))
+	if version == nil {
+		t.Fatal("missing Go patch version in go.mod")
+	}
+	image := "golang:" + version[1] + "-trixie"
 	repo, commit, env := linuxHere(t)
 	for _, tc := range []struct {
 		name, with    string
@@ -279,7 +285,7 @@ func TestLinuxAlwaysLeavesAResult(t *testing.T) {
 	}{
 		{"passed", "", 0, "passed", "", "passed", "passed"},
 		{"service is off", "NO_SERVICE=1", 3, "not_run", "容器服务没有开", "not_run", "not_run"},
-		{"image is missing", "NO_IMAGE=1", 3, "not_run", "golang:bookworm", "not_run", "not_run"},
+		{"image is missing", "NO_IMAGE=1", 3, "not_run", image, "not_run", "not_run"},
 		{"a test fails", "TESTS_FAIL=1", 1, "failed", "Go 用例", "failed", "passed"},
 		{"the program fails", "BINARY_FAILS=1", 1, "failed", "发布程序", "passed", "failed"},
 		{"the container dies", "RUN_EXIT=137", 137, "failed", "137", "not_run", "not_run"},

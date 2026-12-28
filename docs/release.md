@@ -52,7 +52,9 @@ python3 scripts/release.py --site SITE.json --evidence EVIDENCE_DIR apply
 
 正式站跑在 macOS 上，GitHub 上的检查跑在 Linux 上，设备两种都有，两边会不一样。
 
-推送前，`make regression` 会顺带在本机的 Linux 容器里跑同一份 Go 用例和发布程序检查，过程在证据目录的 `linux.log`，结论在 `linux/result.json`：通过、没通过，或者没跑和原因。它需要 macOS 的 `container` 服务和 `golang:bookworm` 镜像，都不会自动启动或下载。缺了哪样，回归不因此失败，结论写成没跑。单独跑用 `make linux`；给已有的证据目录补跑用 `bash tests/linux.sh EVIDENCE_DIR/linux`，工作目录要停在同一个提交上，没有改动。
+推送前，`make regression` 会顺带在本机的 Linux 容器里跑同一份 Go 用例和发布程序检查，过程在证据目录的 `linux.log`，结论在 `linux/result.json`：通过、没通过，或者没跑和原因。它需要 macOS 的 `container` 服务和 `golang:1.27.4-trixie` 镜像，都不会自动启动或下载。缺了哪样，回归不因此失败，结论写成没跑。单独跑用 `make linux`；给已有的证据目录补跑用 `bash tests/linux.sh EVIDENCE_DIR/linux`，工作目录要停在同一个提交上，没有改动。
+
+镜像的 Go 补丁版本跟随 `go.mod`。选择 Trixie 是因为撤销快照依赖 Git 的 `--attr-source` 和 `GIT_ATTR_SOURCE`，以便按原始字节保留换行。Bookworm 自带的 Git 2.39 不支持这项能力。Linux 日志记录 Git 版本，容器和 GitHub 的 `ubuntu-latest` 都运行 `TestUndoSnapshotUsesRawBytes`，用强制转换换行的仓库核对快照和原文件一致。
 
 推送到 `main` 后运行：
 

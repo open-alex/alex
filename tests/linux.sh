@@ -8,7 +8,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=${1:?pass a directory for the results}
-image=golang:bookworm
+# Match go.mod. Trixie's Git supports the attribute override needed to
+# preserve original bytes in an undo snapshot. Bookworm's Git 2.39 does not.
+image=golang:1.27.4-trixie
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 rm -f -- "$out"/{result,parts,gates}.json
@@ -59,6 +61,7 @@ for line in step.split("\n"):
 PY
 cat >"$work/src/ci-linux.sh" <<'SH'
 tests=passed binary=passed
+git --version
 bash tests/ux/go-tests.sh | python3 tests/ux/gates.py /out --without TestPiNativeLoopback || tests=failed
 echo "== 发布程序和离线评测"
 bash -e ci-binary.sh || binary=failed
