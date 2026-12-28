@@ -139,11 +139,14 @@ export const test = base.extend({
       };
       const online = async (at) => (await (await fetch(at + "/api/v1/status")).json()).nodes_online;
       const url = await start("127.0.0.1:0");
+      // Local registration usually follows the listening notice by a few
+      // milliseconds. Only shorten the first retry, keeping the normal backoff.
+      const pollOnline = () => expect.poll(() => online(url), { intervals: [35, 250, 500, 1000] });
       // The same data at the same address, as after an update.
       const restart = async () => {
         await stop(child);
         await start(new URL(url).host);
-        await expect.poll(() => online(url)).toBeGreaterThanOrEqual(Number(here));
+        await pollOnline().toBeGreaterThanOrEqual(Number(here));
       };
       if (volume) for (const { id, name } of devices.filter((d) => d.name !== "local" && !d.away)) {
         const own = join(home, "devices", id);
@@ -151,7 +154,7 @@ export const test = base.extend({
         others.set(id, spawn(binary, ["node", "up", "--hub-url", url, "--node-id", id, "--name", name, "--harnesses", "fake", "--token", tokenOf({ id })],
           { cwd: own, env: { ...options.env, HOME: own, ALEX_HOME: own }, stdio: "ignore" }));
       }
-      await expect.poll(() => online(url)).toBe(Number(here) + others.size);
+      await pollOnline().toBe(Number(here) + others.size);
       const setup = await fetch(url + "/api/v1/tiers/workhorse", {
         method: "PUT", headers: { Origin: url, "X-Alex-Web": "1" }, body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
       });

@@ -1220,6 +1220,7 @@ test.describe("域名入口", () => {
 
   test("按下去一直没有回音，半分钟内就说没收到回音，清单接着能用", async ({ page, request }) => {
     test.setTimeout(90_000);
+    // 单条审批保留真实墙钟，和下面的并发超时对照。
     await send(request, "甲：推送发布分支 [FAKE:APPROVAL]");
     await visit(page, "/");
     const row = page.locator("[data-approval-row]");
@@ -1234,25 +1235,40 @@ test.describe("域名入口", () => {
 
   test("先放着、确认做完、说下一步都一直没有回音，半分钟内各自写出来，都还能再按", async ({ page, request }) => {
     test.setTimeout(120_000);
+    await page.clock.install();
     await fail(request, "甲整理值班手册");
     for (const title of ["乙整理接口文档", "丙整理发布说明"]) await ready(request, title);
     await page.goto("/progress");
     const row = (name) => page.locator("[data-row]").filter({ hasText: name });
     await expect(page.locator("[data-row]")).toHaveCount(3);
     await expect(button(row("甲整理"), "先放着")).toBeEnabled();
-    for (const path of ["seen", "workspace", "answer"]) await page.route("**/" + path, () => {}, { times: 1 });
+    const targets = ["**/seen", "**/workspace", "**/answer"];
+    for (const path of targets) await page.route(path, () => {}, { times: 1 });
     await button(row("丙整理"), "说下一步").click();
     const dialog = page.getByRole("dialog", { name: "说下一步" });
     await dialog.getByLabel("你希望怎么做").fill("把第三节补上");
+    // 三个操作在同一时刻交出。确认请求都已发出，再推进浏览器的超时时钟。
+    const started = await page.evaluate(() => Date.now() + 1000);
+    await page.clock.pauseAt(new Date(started));
+    const sent = Promise.all(targets.map(path => page.waitForRequest(path)));
     await button(dialog, "交给原事项").click();
     await button(row("甲整理"), "先放着").dispatchEvent("click");
     await button(row("乙整理"), "确认做完").dispatchEvent("click");
+    await sent;
+    await page.clock.runFor(100);
     await expect(row("甲整理").locator("[aria-busy=true]")).toHaveCount(1);
     await expect(row("乙整理").locator("[aria-busy=true]")).toHaveCount(1);
+    await page.clock.fastForward(24_999 - 100);
+    await expect(row("甲整理").locator("[aria-busy=true]")).toHaveCount(1);
+    await expect(row("乙整理").locator("[aria-busy=true]")).toHaveCount(1);
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    await page.clock.runFor(1);
+    await page.clock.resume();
     await expect(dialog.getByRole("alert")).toContainText("没等到回音", { timeout: 32_000 });
     await expect(button(row("甲整理"), "先放着")).toBeEnabled({ timeout: 5000 });
     await expect(button(row("乙整理"), "确认做完")).toBeEnabled({ timeout: 5000 });
     await expect(page.locator("[data-progress-lane=owner]").getByRole("alert")).toHaveText("没收到回音，以下面的清单为准");
+    expect(await page.evaluate(() => Date.now()) - started).toBeLessThanOrEqual(32_000);
     await button(dialog, "交给原事项").click();
     await expect(dialog).toHaveCount(0);
     await button(row("甲整理"), "先放着").click();

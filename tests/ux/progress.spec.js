@@ -631,15 +631,29 @@ for (const width of [1440, 390])
 
     test(width + "px 首页的话一直没有回音，半分钟内写出来，自己问清楚：送到了就写交代得怎样，没送到就回到框里，不做两遍", async ({ page, request }) => {
       test.setTimeout(120_000);
+      await page.clock.install();
       await page.goto("/");
       // 送到了，回音一直不来，一时也问不到，线上也读不到。
       const open = await lineShut(page);
       await page.route(SAID, (r) => r.abort("connectionreset"));
-      await page.route("**/api/v1/intake/send", async (r) => { await r.fetch(); }, { times: 1 });
+      const delivered = Promise.withResolvers();
+      await page.route("**/api/v1/intake/send", r => delivered.resolve(r.fetch()), { times: 1 });
       await box(page).fill("核对发布清单");
+      const started = await page.evaluate(() => Date.now() + 1000);
+      await page.clock.pauseAt(new Date(started));
       await button(page, "发送").click();
+      // 真正发给 Hub，但不给页面回包。到 25 秒前仍要显示正在发送。
+      expect((await delivered.promise).ok()).toBe(true);
+      await page.clock.runFor(100);
       await expect(going(page)).toContainText("正在看放到哪");
+      await page.clock.fastForward(24_999 - 100);
+      await expect(going(page)).toContainText("正在看放到哪");
+      const checking = page.waitForRequest(SAID);
+      await page.clock.runFor(1);
+      await page.clock.resume();
+      await checking;
       await expect(going(page)).toContainText(line(UNHEARD, "核对发布清单"), { timeout: 32_000 });
+      expect(await page.evaluate(() => Date.now()) - started).toBeLessThanOrEqual(32_000);
       await expect(box(page)).toHaveValue("");
       await capture(page, "no-reply");
       await page.unroute(SAID);
