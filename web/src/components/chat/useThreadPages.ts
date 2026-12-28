@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { useRoute } from "wouter";
 import { api, type ThreadFilter, type ThreadInfo, type ThreadPage } from "@/api/client";
 import { useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "./threadActivity";
@@ -68,8 +69,9 @@ export function useThreadList(query: string, { node = "", archived = false, grou
   const list = useThreadPages({ node, archived, groups }, enabled, size);
   const found = useThreadPages({ q: asked, node, archived, groups: groups ?? (inGroups ? "too" : undefined) }, enabled && asked !== "");
   const progress = useWorkStatus().data;
+  const [home] = useRoute("/");
   const read = useMemo(() => {
-    const activities = new Map([...list.rows, ...(asked ? found.rows : [])].map((th) => [th.ID, threadActivity(th, progress)]));
+    const activities = new Map([...list.rows, ...(asked ? found.rows : [])].map((th) => [th.ID, threadActivity(th, progress, home)]));
     if (!words) return { rows: list.rows, activities, total: list.total };
     const says = (th: ThreadInfo) =>
       [activities.get(th.ID)?.search, th.ID, th.group?.name, th.group?.by, th.latest_session?.node_name || th.latest_session?.node_id, th.latest_session?.harness].some((v) => v?.toLowerCase().includes(words));
@@ -77,7 +79,7 @@ export function useThreadList(query: string, { node = "", archived = false, grou
     const known = new Set(hits.map((th) => th.ID));
     const rows = [...hits, ...list.rows.filter((th) => !known.has(th.ID) && says(th))].sort((a, b) => changed(b) - changed(a));
     return { rows, activities, total: Math.max(rows.length, (found.more && found.total) || 0) };
-  }, [list.rows, list.total, found.rows, found.total, found.more, progress, words, asked]);
+  }, [list.rows, list.total, found.rows, found.total, found.more, progress, words, asked, home]);
   const source = asked ? found : list;
   return { ...source, ...read, words, asked, current: source.current && asked === words };
 }

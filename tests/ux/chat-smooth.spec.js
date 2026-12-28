@@ -135,6 +135,14 @@ for (const width of [1440, 390]) {
       const result = "清单已更新。";
       turn.writes(result);
       await expect(page.locator("[data-doing] [data-turn-answer]")).toContainText(result);
+      const task = page.locator("#hm-threads [data-thread]").filter({ hasText: "逐组核对清单" });
+      const running = page.locator('.sb-seg [data-v="run"] .num');
+      const panel = page.locator("[data-work-panel] [data-doing-card]");
+      if (width === 1440) {
+        await expect(task).toHaveClass(/is-running/);
+        await expect(running).toHaveText("1");
+        await expect(panel).toContainText("逐组核对清单");
+      }
       await watch(live);
       turn.ends(result);
       const row = page.locator("[data-answer]");
@@ -149,6 +157,12 @@ for (const width of [1440, 390]) {
       expect(frames.some(f => f.answer && f.height > 0 && f.height < frames[0].height)).toBe(true);
       expect(frames.every(f => f.answers === 1 && f.size === result.length), "收起时结论始终可读且只有一份").toBe(true);
       await capture(page, "compact");
+      if (width === 1440) {
+        await expect(panel).toContainText("没有在做的");
+        await expect(task, "总台答完后左栏不应再等整页刷新").toHaveAttribute("title", /已回复/, { timeout: 450 });
+        await expect(task).not.toHaveClass(/is-running/);
+        await expect(running).toBeEmpty();
+      }
       await toggle.click();
       await expect(fold.locator("[data-trace-cmd]")).toHaveCount(12);
       await expect(fold.locator("[data-ran]")).toBeVisible();

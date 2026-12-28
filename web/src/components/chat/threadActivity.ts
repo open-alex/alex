@@ -14,7 +14,7 @@ export type Activity = {
   held?: "queued" | "offline";
 };
 
-export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
+export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot, home = false): Activity {
   const get = (list: ProgressSnapshot["owner"] | undefined) =>
     list?.find((v) => v.thread_id === th.ID);
   // Match the conversation, not just its mission. A second thread sharing
@@ -55,6 +55,12 @@ export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
   if (owner) return status("owner", owner.approval_id ? t`需要审批` : owner.detail);
   if (doing && ["offline", "queued"].includes(doing.phase))
     return { ...status("doing", doing.detail), held: doing.phase as Activity["held"] };
+  // 总台的清单隔两秒才重读。右栏的 replied 来自已结束的最后一轮，
+  // 只用比这条对话更新的回执，不能拿上一轮的回答盖住新指令。
+  if (home && !doing && !waiting && done?.phase === "replied" &&
+      ["starting", "queued", "running", "waiting_approval"].includes(th.Status) &&
+      Date.parse(done.since) > Date.parse(th.UpdatedAt))
+    return status("ended", done.detail || t`已回复`);
   if (th.Status === "starting") return status("doing", t`正在启动`);
   if (th.Status === "queued") return status("doing", t`排队中`);
   if (th.Status === "running") return status("doing", t`执行中`);

@@ -1,4 +1,5 @@
 import { test, expect } from "./fixture.js";
+import { laptop } from "./device.js";
 
 // 左栏一次读两百条对话。几件事一起在做时变化来得很密，不能来一个读一回。
 const line = (page, name) => page.locator("#hm-threads [data-thread]").filter({ hasText: name });
@@ -60,4 +61,43 @@ test("清单读完、实时更新还没接上的那一小段里做完的，接�
   letIn();
   await page.waitForTimeout(2500);
   expect(reads, "都做完了，只读打开时那一次").toHaveLength(1);
+});
+
+test.describe("域名入口", () => {
+  test.use({ entry: "domain", here: false, viewport: { width: 1440, height: 900 } });
+  test("总台收到上一轮进度时，同一对话的新指令仍在进行中", async ({ page, request, site }) => {
+    const device = await laptop(request, site);
+    try {
+      const ask = async (prompt, thread_id) => {
+        const res = await request.post("/api/v1/chat/send", { data: { prompt, thread_id, harness: "fake" } });
+        expect(res.ok()).toBeTruthy();
+        return (await res.json()).thread_id;
+      };
+      const id = await ask("核对清单");
+      (await device.turn()).ends("第一份已完成。");
+      let old;
+      await expect.poll(async () => {
+        old = await (await request.get("/api/v1/progress")).json();
+        return old.done?.some(item => item.thread_id === id && item.phase === "replied");
+      }).toBe(true);
+      expect(await ask("继续核对第二份", id)).toBe(id);
+      const next = await device.turn();
+      next.writes("正在核对第二份。");
+      // 只让进度落后一轮。实际清单和时间线都已收到第二条指令。
+      await page.route("**/api/v1/progress", route => route.fulfill({ json: old }));
+      const receipt = page.waitForResponse("**/api/v1/progress");
+      await page.goto("/");
+      await receipt;
+      await expect(page.locator(`[data-doing-thread="${id}"]`)).toContainText("正在核对第二份。");
+      const row = page.locator(`#hm-threads [data-thread="${id}"]`);
+      await expect(row).toHaveClass(/is-running/);
+      await expect(page.locator('.sb-seg [data-v="run"] .num')).toHaveText("1");
+      await page.unroute("**/api/v1/progress");
+      next.ends("第二份也已完成。");
+      await expect(page.locator("[data-answer]").filter({ hasText: "第二份也已完成。" })).toHaveCount(1);
+      await expect(row).toHaveAttribute("title", /已回复/);
+    } finally {
+      device.leave();
+    }
+  });
 });

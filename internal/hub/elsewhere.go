@@ -212,7 +212,15 @@ func goesOn(ctx context.Context, h *Hub, req *SendRequest, last domain.Session) 
 	if to := nodeNamed(ctx, h, same.NodeName); to != "" && to != last.NodeID || req.switchedFrom != "" {
 		return nil, nil
 	}
-	if err := waitForReturn(ctx, h, req, last.NodeID); err != nil || h.nodes.IsOnline(last.NodeID) {
+	// firstFit retries placement to consider other devices. We already
+	// waited for this session's device on the first pass. A second grace
+	// period would double the 30 seconds we promised for this message.
+	if req.home == nil || req.home.last == nil || req.home.last.ID != last.ID {
+		if err := waitForReturn(ctx, h, req, last.NodeID); err != nil {
+			return nil, err
+		}
+	}
+	if err := ctx.Err(); err != nil || h.nodes.IsOnline(last.NodeID) {
 		return nil, err
 	}
 	own, dir := anyOf([]domain.NodeID{last.NodeID}), given(same.CWD)

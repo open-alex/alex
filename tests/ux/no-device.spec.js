@@ -166,6 +166,38 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
       desk.leave();
     });
 
+    if (entry === "domain") test("原设备没回来，三十秒后同一句只换一次设备，不再多等一轮", async ({ page, request, site }) => {
+      const before = Date.now();
+      const { first, desk, posts } = await saidToOneJustGone({ page, request, site });
+      const waiting = Date.now();
+      try {
+        // Start the clock after the Hub has named the missing device. Leave
+        // room for the notice's 500ms delay and for a busy browser.
+        const sent = desk.turn();
+        let timer;
+        const timeout = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("超过原设备等待期限，仍未换到在线设备")), 38_000);
+        });
+        const second = await Promise.race([sent, timeout]).finally(() => clearTimeout(timer));
+        const elapsed = Date.now() - waiting;
+        expect(elapsed).toBeGreaterThanOrEqual(26_000);
+        expect(second.thread_id).toBe(first.thread_id);
+        expect(second.user_prompt).toContain("再补一页目录");
+        desk.report(second, "session.started", {});
+        desk.report(second, "assistant.message", { text: "目录已经补上了。" });
+        desk.report(second, "session.completed", {});
+        await expect(going(page)).toHaveCount(0);
+        await expect(page.locator("[data-user-message]")).toHaveText(["整理值班手册", "再补一页目录"]);
+        await expect(page.getByText("目录已经补上了。", { exact: true })).toBeVisible();
+        expect(posts).toEqual(["再补一页目录"]);
+        expect(await unsure(page)).toEqual([]);
+        console.log({ waitingToFallbackMs: elapsed, totalMs: Date.now() - before });
+        await capture(page, "fallback");
+      } finally {
+        desk.leave();
+      }
+    });
+
     test(`改过的文件在那台上，等满三十秒没回来，写明原因，字回到框里，没有发到别处 ${entry} ${width}`, async ({ page, request, site }) => {
       const { desk, posts } = await saidToOneJustGone({ page, request, site }, true);
       await expect(page.locator("main")).toContainText("改过的文件在 laptop 上，它现在不在线。等它连上后再发一次，或者新开一条说", { timeout: 40_000 });

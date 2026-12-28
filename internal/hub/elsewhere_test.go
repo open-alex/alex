@@ -383,6 +383,9 @@ func TestAConversationGoesOnElsewhere(t *testing.T) {
 			}
 			mac.answers(mac.dispatched(1), "九点")
 			mac.drop()
+			// Exercise the placement rule after the grace period. Return timing
+			// itself is covered by TestADeviceThatJustDroppedOffIsWaitedFor.
+			h.SetClock(func() time.Time { return time.Now().Add(2 * justGone) })
 			d.says(decide.Say, "昨天的会几点开的", 0.99)
 			next := tell(t, h, begun.ThreadID, "都有谁来")
 			cmd := mbp.dispatched(1)
@@ -410,6 +413,9 @@ func TestWhatThePageRepeatsNamesNoDevice(t *testing.T) {
 	th := chat(t, h, "整理会议纪要", map[string]string{"harness": "cc", "node": "mac"}).ThreadID
 	mac.rest(1)
 	mac.drop()
+	// Exercise the placement rule after the grace period. Return timing
+	// itself is covered by TestADeviceThatJustDroppedOffIsWaitedFor.
+	h.SetClock(func() time.Time { return time.Now().Add(2 * justGone) })
 	w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]string{"thread_id": string(th), "prompt": "再短一点", "node": "mac", "tier": "workhorse"}, viaLocal)
 	if w.Code < 400 || !strings.Contains(w.Body.String(), "mac 不在线") {
 		t.Fatal(w.Code, w.Body)
@@ -457,6 +463,9 @@ func TestWhatLiesOnADeviceStaysThere(t *testing.T) {
 			th := chat(t, h, "整理会议纪要", map[string]string{"node": "mac"}).ThreadID
 			end(mac, mac.dispatched(1))
 			mac.drop()
+			// Exercise the placement rule after the grace period. Return timing
+			// itself is covered by TestADeviceThatJustDroppedOffIsWaitedFor.
+			h.SetClock(func() time.Time { return time.Now().Add(2 * justGone) })
 			webCall(t, h, "POST", "/api/v1/chat/send", map[string]string{"thread_id": string(th), "prompt": "再短一点", "tier": "workhorse"}, viaLocal)
 			sendWaiting(t.Context(), h)
 			mbp.none(t)
@@ -1063,10 +1072,26 @@ func TestADeviceThatJustDroppedOffIsWaitedFor(t *testing.T) {
 			} else {
 				h.SetClock(func() time.Time { return time.Now().Add(waitsReturn) })
 			}
-			if res := <-sent; res.ThreadID != first.ThreadID || res.NodeName != deviceName(on.id) {
-				t.Fatalf("%+v", res)
+			select {
+			case res := <-sent:
+				if res.ThreadID != first.ThreadID || res.NodeName != deviceName(on.id) {
+					t.Fatalf("%+v", res)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the return window has elapsed; another wait for this same message is not allowed")
 			}
 			on.dispatched(turn)
+			for len(changes) > 0 {
+				if c := <-changes; c.Type == "send.waiting" {
+					t.Fatal("one message announced more than one wait")
+				}
+			}
+			on.noMore(turn)
+			if back {
+				mac.none(t)
+			} else {
+				far.noMore(1)
+			}
 		})
 	}
 }
