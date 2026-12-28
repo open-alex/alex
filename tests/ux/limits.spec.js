@@ -153,8 +153,11 @@ for (const width of [1440, 390])
 
     test("前一件在等额度，后一件继续等，写明几点，不来问他，前一件接着做完它就开始 " + width, async ({ page, request }) => {
       test.setTimeout(120_000);
-      await hits(page, "依赖升级 [FAKE:LIMIT:1:40]");
+      // 只改替身报的恢复时刻。Hub 仍按真实时钟巡查，要留出完整的等待周期。
+      await hits(page, "依赖升级 [FAKE:LIMIT:1:20]");
       const first = (await (await request.get("/api/v1/threads")).json()).threads[0].ID;
+      const detail = async () => (await request.get("/api/v1/threads/" + first)).json();
+      const resumed = (thread) => thread.messages.filter(m => m.SenderID === "hub-control" && m.Content === "额度恢复了，接着做。");
       const named = await request.patch("/api/v1/threads/" + first, { headers: { "X-Alex-Web": "1" }, data: { title: "依赖升级" } });
       expect(named.ok(), await named.text()).toBeTruthy();
       await page.goto("/c");
@@ -168,10 +171,22 @@ for (const width of [1440, 390])
       await expect(page.locator("[data-progress-lane=waiting] article")).toHaveCount(2);
       await fits(page);
       await capture(page, "next-waits-too");
-      expect((await progress(request)).owner ?? [], "不来问他").toEqual([]);
+      const before = await progress(request);
+      expect(before.owner ?? [], "不来问他").toEqual([]);
+      const wait = before.waiting.find(i => i.thread_id === first && i.limit);
+      const due = Date.parse(wait?.next_check);
+      const paused = await detail();
+      expect(paused.session.Status).toBe("paused_quota");
+      expect(resumed(paused)).toHaveLength(0);
+      expect(due, "核对等待状态时额度还没恢复").toBeGreaterThan(Date.now());
       await page.goto(next);
       await expect(page.getByText("《依赖升级》那条做完了，现在开始这一件。").first()).toBeVisible({ timeout: 80_000 });
       expect((await progress(request)).owner ?? []).toEqual([]);
+      const finished = await detail();
+      const continued = resumed(finished);
+      expect(continued, "前一件只续跑一次").toHaveLength(1);
+      expect(Date.parse(continued[0].CreatedAt)).toBeGreaterThanOrEqual(due);
+      expect(finished.messages.filter(m => m.SenderType === "assistant" && !m.Unfinished)).toHaveLength(1);
       await capture(page, "next-begun");
     });
   });

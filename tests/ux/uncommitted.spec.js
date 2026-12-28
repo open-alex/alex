@@ -16,6 +16,7 @@ const fs=require("node:fs"),after=n=>process.argv[process.argv.indexOf(n)+1];
 const plan=JSON.parse(fs.readFileSync(__dirname+"/plan.json","utf8"));${small("plan.turn.wait","plan.turn.title")}
 fs.writeFileSync(__dirname+"/told",process.argv.at(-1));
 const act=process.argv.at(-1).includes("独立检查 go-test 未通过")?plan.repair:plan.turn;
+if(act.trackLimit) fs.appendFileSync(__dirname+"/quota-turns",JSON.stringify({step:act.limit?"limited":"resumed",at:Date.now()})+"\\n");
 const ask=args=>{
   const alex=JSON.parse(fs.readFileSync(after("--mcp-config"),"utf8")).mcpServers.alex;
   const input=[["initialize",{}],["tools/call",{name:"alex_owner_request",arguments:args}]].map(([method,params],i)=>JSON.stringify({jsonrpc:"2.0",id:i+1,method,params})+"\\n").join("");
@@ -118,6 +119,7 @@ func TestResult(t *testing.T) {
       },
       now: () => readFile(join(repo, "calc.go"), "utf8"),
       told: () => readFile(join(hubHome, "told"), "utf8"),
+      quotaTurns: async () => (await readFile(join(hubHome, "quota-turns"), "utf8")).trim().split("\n").map(s => JSON.parse(s)),
       plan: (turn, repair = { fails: true }) => writeFile(join(hubHome, "plan.json"), JSON.stringify({ turn, repair })),
       path: repo,
       busy: async () => {
@@ -291,7 +293,7 @@ test.describe("从域名", () => {
     });
   });
 
-  test("排着等前一件的活轮到时额度用完，写明几点接着做，到点自己做完再提交，不来问他", async ({ page, repo }) => {
+  test("排着等前一件的活轮到时额度用完，写明几点接着做，到点自己做完再提交，不来问他", async ({ page, request, repo }) => {
     test.setTimeout(240_000);
     await host(page, repo);
     await repo.plan({ holdCheckout: true, write: calc(42, waitForQueue), says: "先改了一版" });
@@ -304,7 +306,7 @@ test.describe("从域名", () => {
     const next = await queueCalculation(page, "auto");
     await repo.finishFirst();
     await expect(page.getByText("排好了").first()).toBeVisible({ timeout: 30_000 });
-    await repo.plan({ write: calc(8), limit: 30 });
+    await repo.plan({ write: calc(8), limit: 20, trackLimit: true });
     await repo.releaseCheck();
     const stopped = page.locator("[data-stopped]").last();
     await expect(stopped).toContainText(/额度用完了，约 .+ 恢复，到点自己接着做/, { timeout: 60_000 });
@@ -319,19 +321,26 @@ test.describe("从域名", () => {
       body: JSON.stringify({ state: detail.session.Status, original, inCopy }),
       contentType: "application/json",
     });
-    await repo.plan({ write: calc(42), says: "改好了" });
+    await repo.plan({ write: calc(42), says: "改好了", trackLimit: true });
     await page.goto("/progress");
     await expect(lane(page, "waiting")).toContainText(/额度用完了，约 .+ 恢复，到点自己接着做/);
     await expect(lane(page, "owner")).toHaveCount(0);
     await capture(page, "queued-limit");
     expect(repo.git("rev-list", "--count", before + "..HEAD"), "做到一半的没有提交").toBe("1");
     expect(await repo.now(), "半截还在副本里").toBe(calc(42, waitForQueue));
+    const status = await (await request.get("/api/v1/progress")).json();
+    const due = Date.parse(status.waiting.find(i => i.thread_id === next && i.limit)?.next_check);
+    expect((await repo.quotaTurns()).map(t => t.step)).toEqual(["limited"]);
+    expect(due, "核对原目录和副本时依然在等额度").toBeGreaterThan(Date.now());
     await page.goto(thread);
     await expect(page.getByText("额度恢复了，接着做。", { exact: true })).toBeVisible({ timeout: 60_000 });
     await expect.poll(repo.told, { timeout: 30_000 }).toContain("那一轮要做的是：\n\n把计算结果改对");
     await expect(page.getByText("这一处改动检查通过，已提交到").first()).toBeVisible({ timeout: 60_000 });
     expect(repo.git("rev-list", "--count", before + "..HEAD")).toBe("2");
     expect(await repo.now()).toBe(calc(42));
+    const attempts = await repo.quotaTurns();
+    expect(attempts.map(t => t.step)).toEqual(["limited", "resumed"]);
+    expect(attempts[1].at, "执行器在额度恢复后才重启本轮").toBeGreaterThanOrEqual(due);
     await bothWidths(page, "queued-limit-done", page.getByText("这一处改动检查通过，已提交到").first(), async () => {
       await expect(page.locator("main")).not.toContainText("在这里说一声");
       await expect(waiting(page)).toHaveCount(0);
