@@ -204,6 +204,8 @@ for (const width of [390, 1440]) {
       await visit(page, "设置");
       await settingsSection(page, "permission", "权限");
       await expect(page.locator('[data-permission="bypass"]')).toBeVisible();
+      await expect(page.getByText(/已绑定的飞书私聊中新开的对话/)).toBeVisible();
+      await expect(page.getByText(/可在模型页移除不信任的执行器或模型/)).toBeVisible();
       await captureProof(page, "initial-permission-" + width);
       for (const tier of ["auto", "default", "bypass"]) {
         await page.locator('[data-tier="' + tier + '"]').click();

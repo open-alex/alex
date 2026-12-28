@@ -4893,6 +4893,10 @@ msgstr "Install and trial run"
 msgid "完全放开"
 msgstr "Full access"
 
+#: src/pages/PermissionCard.tsx
+msgid "完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在模型页移除不信任的执行器或模型。"
+msgstr "Full Access lets executors run commands and read or write files your account can access. Remove executors or models you do not trust under Models."
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "完成"
 msgstr "Done"
@@ -5654,10 +5658,6 @@ msgstr "Display mode, number of messages and default tier are updated."
 #: src/pages/KnowledgePage.tsx
 msgid "已替代 · {0} · {1}"
 msgstr "Replaced · {0} · {1}"
-
-#: src/pages/PermissionCard.tsx
-msgid "已有的对话不变。要改哪一条，在它的输入框下面选。"
-msgstr "Existing conversations stay as they are. Change one below its own input box."
 
 #: src/pages/ChannelsPage.tsx
 msgid "已有自建应用，填写 App ID / App Secret"
@@ -7671,10 +7671,6 @@ msgstr "New chat · default tier"
 #: src/pages/ModelsPage.tsx
 msgid "新对话与未显式指定档位的 CLI 命令将自动使用默认档位及其候选回退链。"
 msgstr "New chats and CLI commands that name no tier use the default tier and its fallback chain."
-
-#: src/pages/PermissionCard.tsx
-msgid "新对话按这一档动手，网页、飞书私聊、命令行和定时任务都一样。选了马上生效。"
-msgstr "How far new conversations go by themselves, on the web, in Feishu direct messages, on the command line and in scheduled tasks alike. Takes effect right away."
 
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ProfileEditor.tsx
@@ -9871,6 +9867,10 @@ msgstr "Generate QR code and confirm link"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "生成配对命令"
 msgstr "Generate pairing command"
+
+#: src/pages/PermissionCard.tsx
+msgid "用于你在网页、已绑定的飞书私聊中新开的对话，以及你新建的任务。已有对话保留原权限。"
+msgstr "Applies to new conversations on the web, your linked Feishu direct messages and new tasks you create. Existing conversations keep their permissions."
 
 #: src/pages/SkillCard.tsx
 msgid "用于网页和飞书私聊。受管设备可按文件读取，也可单独允许将资源以只读文本交给模型。"

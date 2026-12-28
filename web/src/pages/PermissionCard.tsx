@@ -37,7 +37,7 @@ export function PermissionCard() {
     <Card>
       <CardHeader
         title={t`权限`}
-        description={t`新对话按这一档动手，网页、飞书私聊、命令行和定时任务都一样。选了马上生效。`}
+        description={t`用于你在网页、已绑定的飞书私聊中新开的对话，以及你新建的任务。已有对话保留原权限。`}
       />
       <CardContent className="flex flex-col gap-4">
         <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0 md:grid-cols-3" disabled={!chosen || save.isPending} data-permission={chosen}>
@@ -70,7 +70,7 @@ export function PermissionCard() {
 
         <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-[12.5px] leading-relaxed text-[var(--ink-2)]">
           <li>{t`新安装时默认「完全放开」。想让 Alex 先检查风险，选「自动」。想在动手前批准，选「询问」。`}</li>
-          <li>{t`已有的对话不变。要改哪一条，在它的输入框下面选。`}</li>
+          <li>{t`完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在模型页移除不信任的执行器或模型。`}</li>
           <li>{t`「自动」可能不问你就推送到当前仓库。`}</li>
           <li>{t`选「完全放开」后，托管项目不会自动检查和交付，可以在对话里让它检查并提交。`}</li>
           <li>{t`群聊和外人始终只读。限定了目录的设备需要单独许可「完全放开」。其他档位下，Codex 要出目录时，「询问」来问你，「自动」由它自己审。`}</li>
