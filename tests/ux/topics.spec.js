@@ -13,11 +13,19 @@ const small = (page) => page.viewportSize().width < 768;
 const seen = (page) => page.evaluate(() => [...document.querySelectorAll("#hm-threads [role=treeitem]")].filter((el) => !el.closest("[inert]")).slice(1).map((el) => "·".repeat(el.ariaLevel - 2) + el.querySelector(".t").textContent + (el.querySelector(".has-kids .s")?.textContent ?? el.dataset.topic ? " " + el.querySelector(".s").textContent : "")).join(" / "));
 /** 点开这一行的选单。桌面指过去才有那个按钮，手机一直在。 */
 async function ask(page, id) {
-  if (!small(page)) {
+  const more = node(page, id).locator("[data-ask]");
+  if (small(page)) await more.click();
+  else {
     await settledPanel(tree(page));
-    await node(page, id).hover();
+    // A short sidebar can scroll as the button slides into place, leaving
+    // the pointer over a different row. Reacquire the same conversation.
+    await expect(async () => {
+      await node(page, id).hover();
+      await settledPanel(node(page, id));
+      await expect(more).toBeVisible({ timeout: 1000 });
+      await more.click({ timeout: 1500 });
+    }).toPass({ timeout: 7000 });
   }
-  await node(page, id).locator("[data-ask]").click();
   await expect(page.getByRole("menu").last()).toBeVisible();
 }
 /** 线上现在有哪几句是他说的。 */
@@ -365,8 +373,7 @@ test("挑哪件事的时候先列八件，写明别的要搜", async ({ page }) 
   await page.goto("/");
   await expect(tree(page).getByRole("treeitem").nth(1)).toBeVisible();
   const row = tree(page).locator("[data-thread]").first();
-  await row.hover();
-  await row.locator("[data-ask]").click();
+  await ask(page, await row.getAttribute("data-thread"));
   await pick(page, /^归到哪件事/);
   const dialog = page.getByRole("dialog", { name: "归到哪件事" });
   await expect(dialog.locator(".mi")).toHaveCount(8);
@@ -475,8 +482,22 @@ for (const calm of [false, true])
         if (calm) expect(faint).toBe(1);
         else expect(faint, "没有了的、又回来的，下面跟着换了位置的都淡入").toBeLessThan(0.9);
       };
-      await mine(page, "补上缺的电话").evaluate((el) => el.scrollIntoView({ block: "start" }));
-      await page.locator("[data-timeline]").evaluate((el) => el.scrollBy(0, -30));
+      // Scroll as a reader does. A direct scrollTop write can race the refresh
+      // after Undo and snap back to the latest answer. The link must already
+      // be on screen before sampling so click() cannot scroll it into place.
+      const anchor = mine(page, "补上缺的电话");
+      const offset = () => anchor.evaluate(el => {
+        const pane = el.closest("[data-timeline]");
+        const inset = parseFloat(getComputedStyle(pane).scrollPaddingTop) || 0;
+        return el.getBoundingClientRect().top - pane.getBoundingClientRect().top - inset - 30;
+      });
+      await page.locator("[data-timeline]").hover();
+      await expect(async () => {
+        const dy = await offset();
+        if (Math.abs(dy) > 1) await page.mouse.wheel(0, dy);
+        await expect.poll(async () => Math.abs(await offset()), { timeout: 1200 }).toBeLessThanOrEqual(1);
+        await expect(named(page, "补上缺的电话")).toBeInViewport({ ratio: 1, timeout: 1000 });
+      }).toPass({ timeout: 7000 });
       stays(await watch(async () => {
         await named(page, "补上缺的电话").click();
         await expect.poll(() => lines(page)).toHaveLength(4);
