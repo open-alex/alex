@@ -708,6 +708,9 @@ func TestFastPlanFollowsSharedViews(t *testing.T) {
 	const probe = `import runpy
 plan = runpy.run_path("../ux/fast.py")["plan"]
 examples = {
+    "components/chat/ContextUsageRing.tsx": {"usage", "usage-work"},
+    "components/shell/Frame.tsx": {"workspace"},
+    "lib/usageCost.ts": {"usage", "usage-work", "workspace"},
     "components/chat/DeviceFile.tsx": {"pictures", "executors", "markdown"},
     "components/chat/MarkdownMessage.tsx": {"pictures", "executors", "markdown", "table-reader"},
     "components/chat/Composer.tsx": {"mobile-composer", "composer"},
@@ -784,6 +787,16 @@ for path, spec in {
 }.items():
     if spec not in plan([path])[0]:
         raise SystemExit("did not select " + spec + " for " + path)
+for path, pkg, required in [
+    ("internal/store/storetest/storetest.go", "./internal/store", "TestEmptyTestStoresAreIndependent"),
+    ("internal/hub/intake.go", "./internal/hub", "TestUsageCostPresenceFromDevice"),
+    ("internal/adapter/pi.go", "./internal/adapter", "TestNativeCostPresence"),
+]:
+    files, packages = plan([path, "web/src/lib/skin.ts"])
+    if required not in packages.get(pkg, set()):
+        raise SystemExit("missing related test " + required)
+    if "storetest" not in path and not {"usage", "usage-work"} <= files:
+        raise SystemExit("missing usage flow for " + path)
 # A new dispatch path can appear in a file with no paired tests.
 for name in ("delivery.go", "takeover.go", "new_entry.go"):
     _, go = plan(["internal/hub/" + name])

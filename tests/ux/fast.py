@@ -29,6 +29,9 @@ FEATURE_FLOWS = {
     r"/(?:decide/(?:route[.]go|cases[.]json)|hub/(?:assessment_route|router|classifier)[_.])": {"classifier"},
     r"flow-?dialog|agent-(?:tree|fleet)|/parallel(?:_test)?[.]go|/(?:talktop|talk|chatpage)[.]tsx|/hub/threads_http[.]go": {"work-flow"},
     r"/(?:usechatstream|useevents)[.]ts$": {"stream", "rereads"},
+    r"/(?:usagecost[.]ts|telemetry/|(?:telemetrypage|contextusagering|execsheet|modelspage)[.]tsx)": {"usage", "usage-work"},
+    r"/(?:store_telemetry|usage_work|claude_usage|budget|hub/intake|adapter/pi|protocol/adapter|node/(?:daemon|ask_once|outsider))(?:_test)?[.]go": {"usage", "usage-work"},
+    r"/chat/composer[.]tsx|/styles/look/(?:phone|ours)[.]css": {"mobile-composer"},
     r"/meet(?:[_./-]|portrait)": {"meet", "work-flow"},
     r"/(?:elsewhere|device_return)(?:_test)?[.]go": {"no-device"},
     r"nodeupgrade|nodeversion|device_update": {"node-upgrade", "node-version"},
@@ -59,7 +62,7 @@ AREAS = {
     r"home/reading\.css": {"conversation", "chat-smooth"},
     r"/(?:skin|appearance)": {"skin"},
     r"telemetry|execsheet|modelspage": {"usage-work"},
-    r"usageheatmap": {"workspace"},
+    r"usageheatmap|/shell/frame[.]tsx|/usagecost[.]ts": {"workspace"},
     r"assistant[_-]?identity|managed_instructions": {"assistant-identity"},
     r"settings|personal|profile": {"settings"},
     r"approval|permission": {"permission"},
@@ -174,6 +177,12 @@ def plan(paths):
             files.add("copy")
         if path == "tests/ux/go-seed.js":
             files.update({"hosted", "uncommitted"})
+        if path == "internal/store/storetest/storetest.go":
+            packages.setdefault("./internal/store", set()).add("TestEmptyTestStoresAreIndependent")
+        if path in ("internal/hub/intake.go", "internal/protocol/adapter.go", "internal/node/daemon.go"):
+            packages.setdefault("./internal/hub", set()).add("TestUsageCostPresenceFromDevice")
+        if path in ("internal/adapter/claude_usage.go", "internal/adapter/pi.go"):
+            packages.setdefault("./internal/adapter", set()).update({"TestNativeCostPresence", "TestClaudeZeroInputUsage"})
         if path.endswith(".go"):
             pkg = "./" + str(source.parent.relative_to(ROOT))
             tests = source if path.endswith("_test.go") else source.with_name(source.stem + "_test.go")

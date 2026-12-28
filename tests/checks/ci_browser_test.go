@@ -46,10 +46,16 @@ assert expected == selected, (selected, expected)
 	managed := commitAll(t, repo)
 	check(talk, "work-flow")
 	write(t, filepath.Join(repo, "docs/design/prototypes/managed.html"), "changed")
-	commitAll(t, repo)
+	cost := commitAll(t, repo)
 	check(managed, "managed-preview")
+	write(t, filepath.Join(repo, "web/src/lib/usageCost.ts"), "changed")
+	composer := commitAll(t, repo)
+	check(cost, "usage usage-work")
+	write(t, filepath.Join(repo, "web/src/components/chat/Composer.tsx"), "changed")
+	commitAll(t, repo)
+	check(composer, "mobile-composer")
 	for _, missing := range []string{"", strings.Repeat("0", 40), "--output=bad"} {
-		check(missing, "work-flow slots stop takeover meet node-upgrade node-version classifier no-device stream rereads managed-preview")
+		check(missing, "work-flow slots stop takeover meet node-upgrade node-version classifier no-device stream rereads managed-preview usage usage-work mobile-composer")
 	}
 	workflow := read(t, "../../.github/workflows/ci.yml")
 	for _, part := range []string{"github.event.pull_request.base.sha || github.event.before", `--ci-base "$BASE_SHA"`,
