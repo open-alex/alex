@@ -1,3 +1,4 @@
+import { estimate } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import { useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -13,7 +14,7 @@ export function ContextUsageRing({ usage }: { usage?: SessionUsageSummary | null
   if (!usage) return null;
   const pct = Math.round(Math.min(1, Math.max(0, usage.context_ratio)) * 100), kept = Math.round(usage.cache_hit_rate * 100);
   const filled = t`已用 ${formatTokens(usage.latest_input_tokens)}，上限 ${formatTokens(usage.context_window)}（${pct}%）`;
-  const cost = usage.cost_usd > 0 && t`估 $${usage.cost_usd.toFixed(2)}`;
+  const cost = estimate(usage);
   return (
     <>
       {/* Not every executor says how full its context is. */}

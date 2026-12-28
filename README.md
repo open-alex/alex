@@ -24,7 +24,8 @@ Open [the local demo](http://127.0.0.1:19740/). This example uses an isolated ho
 ## Working with Alex
 
 - **Progress** separates ongoing work, decisions, external conditions and deliveries. A reply alone does not verify delivery.
-- **Conversations** group by status and display streaming updates alongside collapsible tools.
+- **Conversations** group by status and show streaming updates alongside collapsible tools. Open a branch under **Subtasks and summary** to inspect its instructions, tools and reply, then return to the same round’s summary.
+- **Usage & health** shows usage by mission, conversation, executor and device. A reported zero is distinct from an unknown price. Totals and budgets include only reported amounts. The CSV keeps `cost_usd` blank for unknown amounts and adds `cost_reports` for the number of priced records.
 - **Projects** can link multiple repositories, select a primary repository, and keep separate aliases for the same repository in different projects. The editor suggests candidates using names and dependency manifests. The owner’s web assistant can prepare a review link. In a dedicated recognition run the Hub independently checks exact anchors and direct manifest dependencies before adding metadata-only links. Ambiguous matches require confirmation. Saving the project verifies executable folders again. A metadata-only reference never grants access to the checkout.
 - **Missions** groups the progress overview and the searchable list. Open an item to check its current status, evidence and linked conversations.
 - **Knowledge** offers a searchable directory, Markdown pages, linked records and revision history.

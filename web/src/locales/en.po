@@ -99,7 +99,7 @@ msgstr "(offline)"
 #. placeholder {1}: formatTokens(hoverDay.tokens)
 #. placeholder {2}: formatTokens(hoverDay.cached)
 #. placeholder {3}: hoverDay.runs
-#. placeholder {4}: hoverDay.cost > 0 ? ` · $${hoverDay.cost.toFixed(4)}` : ""
+#. placeholder {4}: hoverDay.cost
 #: src/components/telemetry/UsageHeatmap.tsx
 msgid "{0} · {1} Token（缓存 {2}）· {3} 条记录{4}"
 msgstr "{0} · {1, plural, one {{1} token} other {{1} tokens}} (cached {2}) · {3, plural, one {{3} record} other {{3} records}}{4}"
@@ -549,6 +549,10 @@ msgstr "Decided by {by}"
 #: src/components/chat/Answer.tsx
 msgid "{changed} 次你改了主意"
 msgstr "{changed} given up as you changed your mind"
+
+#: src/components/shell/Frame.tsx
+msgid "{cost} · 订阅制仅作参考口径"
+msgstr "{cost} · Subscription estimates are for reference only"
 
 #: src/components/chat/TableReader.tsx
 msgid "{count} / {total} 行"
@@ -2085,16 +2089,9 @@ msgstr "Upload"
 msgid "传一张图片当头像"
 msgstr "Upload a picture"
 
-#. placeholder {0}: usage.cost_usd.toFixed(2)
-#: src/components/chat/ContextUsageRing.tsx
-#: src/components/chat/TalkTop.tsx
-msgid "估 ${0}"
-msgstr "Est. ${0}"
-
-#. placeholder {0}: cost < 0.01 ? cost.toPrecision(2) : cost.toFixed(2)
-#: src/components/shell/Frame.tsx
-msgid "估 ${0} · 订阅制仅作参考口径"
-msgstr "Est. ${0} · subscription plans: for reference only"
+#: src/lib/usageCost.ts
+msgid "估 {amount}"
+msgstr "Est. {amount}"
 
 #: src/pages/ModelsPage.tsx
 msgid "估算"
@@ -7380,6 +7377,10 @@ msgid "接着说，等它做完这一轮就交给它…"
 msgstr "Go on, it gets this once the turn is done…"
 
 #: src/pages/ChatPage.tsx
+msgid "接着说…"
+msgstr "Reply…"
+
+#: src/pages/ChatPage.tsx
 msgid "接着说《{headerTitle}》"
 msgstr "Go on with “{headerTitle}”"
 
@@ -10142,6 +10143,7 @@ msgstr "Version unknown"
 msgid "版本过旧"
 msgstr "Update needed"
 
+#: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/pages/CapabilityList.tsx
 #: src/pages/NodesPage.tsx
@@ -11541,10 +11543,6 @@ msgstr "Its own"
 msgid "自检"
 msgstr "Self-check"
 
-#: src/components/telemetry/BudgetCard.tsx
-msgid "花到每日上限时停下自动任务。Codex 和 Antigravity 不报价格，用多少都不计入花费，上限管不到它们。拿不到用量只提醒，不停"
-msgstr "Stops automatic work at the daily limit. Codex and Antigravity do not report prices, so what they use is not in the cost and the limit does not hold them back. Missing usage numbers are only pointed out"
-
 #: src/components/telemetry/UsageByWork.tsx
 msgid "花在哪件事"
 msgstr "Usage by mission and chat"
@@ -12152,6 +12150,10 @@ msgstr "Account quotas"
 #: src/components/telemetry/Breakdown.tsx
 msgid "费用"
 msgstr "Cost"
+
+#: src/lib/usageCost.ts
+msgid "费用已报 {n}/{total} 条"
+msgstr "Cost reported for {n}/{total} records"
 
 #: src/pages/ProfileEditor.tsx
 msgid "资料"
@@ -13455,6 +13457,10 @@ msgstr "Estimated cost"
 #: src/components/telemetry/BudgetCard.tsx
 msgid "预算加载失败。"
 msgstr "Couldn’t load the budget."
+
+#: src/components/telemetry/BudgetCard.tsx
+msgid "预算只累计已上报的费用。Codex 和 Antigravity 不报价格时，费用不会计入上限。达到上限会暂停自动任务，缺少用量时只提醒。"
+msgstr "Only reported costs count toward the budget. When Codex or Antigravity omits a price, it does not count toward the limit. Reaching the limit pauses automatic tasks. Missing usage only triggers a reminder."
 
 #: src/components/chat/MediaAttachments.tsx
 msgid "预览"

@@ -1,3 +1,4 @@
+import { coverage, price } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play, Wallet } from "lucide-react";
@@ -51,7 +52,7 @@ export function BudgetCard() {
     <Card>
       <CardHeader
         title={t`每日预算`}
-        description={t`花到每日上限时停下自动任务。Codex 和 Antigravity 不报价格，用多少都不计入花费，上限管不到它们。拿不到用量只提醒，不停`}
+        description={t`预算只累计已上报的费用。Codex 和 Antigravity 不报价格时，费用不会计入上限。达到上限会暂停自动任务，缺少用量时只提醒。`}
         action={
           <div className="flex items-center gap-2">
             {b && (
@@ -111,17 +112,18 @@ export function BudgetCard() {
         ) : (
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-1.5">
+              <div data-budget-spent="" className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between text-[12.5px]">
                   <span className="inline-flex items-center gap-1.5 text-[var(--ink-2)]">
                     <Wallet className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
                     <span>{t`今日花费`}</span>
                   </span>
                   <span className="font-mono font-medium tabular-nums text-[var(--ink)]">
-                    ${b.daily_spend_usd.toFixed(4)}
+                    {price(b)}
                     {b.daily_cost_limit_usd > 0 ? ` / $${b.daily_cost_limit_usd.toFixed(2)}` : t`（无上限）`}
                   </span>
                 </div>
+                {coverage(b) && <div className="text-xs text-[var(--ink-3)]">{coverage(b)}</div>}
                 <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--sunken)]">
                   <div
                     className="h-full rounded-full transition-all"

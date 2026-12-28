@@ -103,6 +103,20 @@
   .look .composer textarea.composer-editor { field-sizing: fixed; }
   .look .composer textarea.composer-editor::placeholder { opacity: 1; }
   .look .app[data-companion-talk] .companion-composer[data-compact=auto] textarea.composer-editor::placeholder { font-size: inherit; }
+  .look .composer .composer-editor-wrap:has(> [data-rest-hint]) textarea.composer-editor::placeholder { opacity: 0; }
+  .look .composer-editor-wrap > [data-rest-hint] {
+    position: absolute;
+    inset: 0 6px 0 2px;
+    pointer-events: none;
+    user-select: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--draft-label, var(--secondary));
+    font-family: var(--font-prose);
+    font-size: max(16px, var(--text-title));
+    line-height: var(--composer-rest-control);
+  }
 
   /* On phones reserve the remaining space for the end of the question,
      the expand button, and any notice about the actual permission level. */

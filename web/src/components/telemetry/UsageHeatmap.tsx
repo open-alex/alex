@@ -1,3 +1,4 @@
+import { costSuffix } from "@/lib/usageCost";
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useMemo, useState } from "react";
@@ -33,8 +34,10 @@ function levelColor(level: number): string {
   }
 }
 
+type HeatDay = { day: string; tokens: number; runs: number; cost: string; cached: number };
+
 export function UsageHeatmap({ daily }: Props) {
-  const [hoverDay, setHoverDay] = useState<{ day: string; tokens: number; runs: number; cost: number; cached: number } | null>(null);
+  const [hoverDay, setHoverDay] = useState<HeatDay | null>(null);
 
   const cells = useMemo(() => {
     const byDay = new Map<string, UsageDailyPoint>();
@@ -42,7 +45,7 @@ export function UsageHeatmap({ daily }: Props) {
       byDay.set(pt.day.slice(0, 10), pt);
     }
     const today = new Date();
-    const list: { day: string; tokens: number; runs: number; cost: number; cached: number }[] = [];
+    const list: HeatDay[] = [];
     for (let i = TOTAL_DAYS - 1; i >= 0; i--) {
       const dt = new Date(today);
       dt.setDate(today.getDate() - i);
@@ -53,7 +56,7 @@ export function UsageHeatmap({ daily }: Props) {
         day: key,
         tokens,
         runs: found?.runs ?? 0,
-        cost: found?.cost_usd ?? 0,
+        cost: costSuffix(found),
         cached: found?.cached_tokens ?? 0,
       });
     }
@@ -132,7 +135,7 @@ export function UsageHeatmap({ daily }: Props) {
             below the grid without moving the day under the pointer. */}
         <p className="mt-2 min-h-[2lh] text-[var(--ui-crdc-muted)]" aria-live="polite">
           {hoverDay
-            ? t`${hoverDay.day} · ${formatTokens(hoverDay.tokens)} Token（缓存 ${formatTokens(hoverDay.cached)}）· ${hoverDay.runs} 条记录${hoverDay.cost > 0 ? ` · $${hoverDay.cost.toFixed(4)}` : ""}`
+            ? t`${hoverDay.day} · ${formatTokens(hoverDay.tokens)} Token（缓存 ${formatTokens(hoverDay.cached)}）· ${hoverDay.runs} 条记录${hoverDay.cost}`
             : activeDays > 0
               ? t`近 ${TOTAL_DAYS} 天内有 ${activeDays} 天活跃`
               : t`近 ${TOTAL_DAYS} 天暂无活动记录`}

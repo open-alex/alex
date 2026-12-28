@@ -1,3 +1,4 @@
+import { costCells } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
@@ -49,46 +50,41 @@ function csvCell(v: string | number): string {
   return s;
 }
 
-// Match the on-screen cost columns. The API uses zero for unreported amounts.
-function csvCost(usd: number): string {
-  return usd > 0 ? usd.toFixed(6) : "";
-}
-
 function exportUsageCSV(report: TelemetryUsageReport) {
   const lines: string[] = [
-    ["section", "key", "label", "runs", "input_tokens", "cached_tokens", "output_tokens", "cost_usd"].join(","),
+    ["section", "key", "label", "runs", "input_tokens", "cached_tokens", "output_tokens", "cost_usd", "cost_reports"].join(","),
   ];
   for (const d of report.daily) {
     lines.push(
-      ["daily", d.day, d.day, d.runs, d.input_tokens, d.cached_tokens, d.output_tokens, csvCost(d.cost_usd)]
+      ["daily", d.day, d.day, d.runs, d.input_tokens, d.cached_tokens, d.output_tokens, ...costCells(d)]
         .map(csvCell)
         .join(","),
     );
   }
   for (const r of report.by_harness) {
     lines.push(
-      ["by_harness", r.key, r.label, r.runs, r.input_tokens, r.cached_tokens, r.output_tokens, csvCost(r.cost_usd)]
+      ["by_harness", r.key, r.label, r.runs, r.input_tokens, r.cached_tokens, r.output_tokens, ...costCells(r)]
         .map(csvCell)
         .join(","),
     );
   }
   for (const r of report.by_model) {
     lines.push(
-      ["by_model", r.key, r.label, r.runs, r.input_tokens, r.cached_tokens, r.output_tokens, csvCost(r.cost_usd)]
+      ["by_model", r.key, r.label, r.runs, r.input_tokens, r.cached_tokens, r.output_tokens, ...costCells(r)]
         .map(csvCell)
         .join(","),
     );
   }
   for (const r of report.by_node) {
     lines.push(
-      ["by_node", r.key, r.label, r.runs, r.input_tokens, r.cached_tokens, r.output_tokens, csvCost(r.cost_usd)]
+      ["by_node", r.key, r.label, r.runs, r.input_tokens, r.cached_tokens, r.output_tokens, ...costCells(r)]
         .map(csvCell)
         .join(","),
     );
   }
   for (const r of report.by_work ?? []) {
     lines.push(
-      ["by_work", r.key, workName(r), r.runs, r.input_tokens, r.cached_tokens, r.output_tokens, csvCost(r.cost_usd)]
+      ["by_work", r.key, workName(r), r.runs, r.input_tokens, r.cached_tokens, r.output_tokens, ...costCells(r)]
         .map(csvCell)
         .join(","),
     );

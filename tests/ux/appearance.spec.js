@@ -97,6 +97,13 @@ test.describe("域名入口", () => {
       expect(both.prose).toBe(bigger.prose);
       if (width === 1440) await tabInView(page);
       await capture(page, "largest-both");
+      if (width === 390) {
+        const hint = page.locator("[data-rest-hint]");
+        await expect(hint).toBeVisible();
+        await expect(page.locator("main textarea:visible")).toHaveAccessibleName(/^接着说《执行两组命令.*》$/);
+        expect(await px(hint)).toBeCloseTo(both.input, 1);
+        expect(await hint.evaluate(el => el.scrollWidth - el.clientWidth), "放大字号的提示也能读全").toBeLessThanOrEqual(1);
+      }
       for (const path of [talk, "/", "/missions", "/knowledge", "/settings?section=appearance"]) {
         await page.goto(path);
         await expect(page.locator("main, h1").first()).toBeVisible();

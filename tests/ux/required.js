@@ -173,7 +173,7 @@ export default class RequiredFlows {
       "timeline.spec.js": 68,
       "topics.spec.js": 23,
       "tree.spec.js": 16,
-      "usage-work.spec.js": 2,
+      "usage-work.spec.js": 3,
       "wait-work.spec.js": 4,
       "feishu-forward.spec.js": 1,
       "navigation-project.spec.js": 13,

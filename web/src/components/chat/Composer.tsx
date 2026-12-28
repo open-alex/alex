@@ -31,7 +31,7 @@ const lastOf = (dir: string) => dir.split("/").filter(Boolean).at(-1) ?? dir;
 interface Props extends Pick<Box, "id" | "permission" | "problem"> {
   onSend: () => void;
   sendLabel?: string;
-  placeholder: string;
+  placeholder: string | { full: string; compact: string };
   /** 首页才有：这句归到哪件。 */
   into?: {
     /** 有分类器，去哪条由 Alex 判断。 */
@@ -156,6 +156,9 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   // 手机上，读消息时只占一行。完全放开、询问、只读和实际权限变化始终可见。
   const [focused, setFocused] = useState(false);
   const expanded = phone && (focused || !!text.trim() || !!quote || files.items.length > 0);
+  // 保留原生占位符和完整的对话名称。只有正在读消息时，才在权限按钮旁显示短提示。
+  const hint = over ? t`松开就加进来，单个不超过 32 MB` : typeof placeholder === "string" ? placeholder : placeholder.full;
+  const compactHint = phone && !expanded && !over && !text && typeof placeholder !== "string" ? placeholder.compact : undefined;
   useKeyboard(editor, phone, focused);
   const height = useTall(editor, text, expanded);
 
@@ -216,8 +219,11 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
         <div className={"composer" + (phone ? " companion-composer" : "") + (over ? " is-drag" : "") + (tall ? " is-tall" : "")} data-compact={phone ? "auto" : "off"} data-expanded={expanded || undefined} data-perm={perm} data-has={!!text.trim()} data-bypass={mode === "bypass" || undefined} style={{ position: "relative" }}>
           {phone && <span className="composer-surface" aria-hidden="true" />}
           <div className="composer-editor-wrap">
-            <textarea ref={editor} rows={1} className="composer-editor" style={{ height }} value={text} disabled={shut} placeholder={over ? t`松开就加进来，单个不超过 32 MB` : placeholder} spellCheck={false} enterKeyHint={phone ? "enter" : "send"} data-empty={!text.trim()}
+            <textarea ref={editor} rows={1} className="composer-editor" style={{ height }} value={text} disabled={shut}
+              placeholder={hint} aria-label={typeof placeholder === "string" ? undefined : hint}
+              spellCheck={false} enterKeyHint={phone ? "enter" : "send"} data-empty={!text.trim()}
               onChange={(e) => setText(e.target.value)} onPaste={files.onPaste} onKeyDown={sendOnEnter(submit)} onFocus={() => setFocused(true)} onBlur={() => window.setTimeout(() => setFocused(document.activeElement === editor.current), 90)} />
+            {compactHint && <span data-rest-hint="" aria-hidden="true">{compactHint}</span>}
             {talk && !phone && <button type="button" className="ibtn sm hm-tall" aria-label={tall ? t`收起输入框高度` : t`展开输入框高度`} title={tall ? t`收起输入框高度` : t`展开输入框高度`} onClick={() => setTall(!tall)}><Icon name={tall ? "down" : "up"} className="xs" /></button>}
           </div>
           <div className="cbar" data-mobile={phone || undefined}>

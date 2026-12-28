@@ -1,3 +1,4 @@
+import { coverage, price } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ChevronRight, RefreshCw, Search } from "lucide-react";
@@ -458,7 +459,8 @@ export function ModelsPage() {
                             <div>
                               <div className="text-[var(--ink-3)]">{t`估算`}</div>
                               <div className="font-mono font-medium tabular-nums">
-                                {usage && usage.cost_usd > 0 ? `$${usage.cost_usd.toFixed(3)}` : "—"}
+                                {price(usage, 3)}
+                                {coverage(usage) && <div className="font-sans text-[11px] leading-snug text-[var(--ink-3)]">{coverage(usage)}</div>}
                               </div>
                             </div>
                           </div>

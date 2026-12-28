@@ -1,3 +1,4 @@
+import { costSuffix } from "@/lib/usageCost";
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -59,7 +60,7 @@ export function UsageChart({ daily, rangeLabel }: Props) {
           focused ? (
             <span className="font-mono text-[11.5px] tabular-nums text-[var(--ink-2)]">
               {shortDay(focused.day)} · {formatTokens(focused.input_tokens + focused.output_tokens)}
-              {focused.cost_usd > 0 ? ` · $${focused.cost_usd.toFixed(4)}` : ""}
+              {costSuffix(focused)}
             </span>
           ) : (
             <span className="text-[11.5px] text-[var(--ink-3)]">{t`悬停柱条查看详情`}</span>

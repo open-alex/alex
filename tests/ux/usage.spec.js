@@ -54,7 +54,7 @@ test("对话底部每一轮只算一次，换了执行器两家都在；上下�
   await runBy(page, { on: "office", by: "Antigravity" });
   await turn(page, "换个执行器看", { input_tokens: 2000, output_tokens: 100 });
   await turn(page, "再看最后一段", { input_tokens: 2500, cached_tokens: 1500, output_tokens: 200 });
-  await expect(foot(page)).toHaveText("118.6K tok · 缓存 97% · 估 $0.12");
+  await expect(foot(page)).toHaveText("118.6K tok · 缓存 97% · 估 $0.12 · 费用已报 2/4 条");
   await expect(page.locator("[data-context-ring]")).toHaveCount(0);
   await widths(page, "both");
 });
@@ -66,7 +66,7 @@ test("预算按真花掉的停，恢复后再花满一份才停；用量页先�
   await button(page, "调整上限").click();
   await page.getByLabel("每日费用上限").fill("0.35");
   await button(page, "保存上限").click();
-  await expect(page.getByText("$0.0000 / $0.35")).toBeVisible();
+  await expect(page.getByText("— / $0.35")).toBeVisible();
   await expect(page.getByText(/变小过/)).toHaveCount(0);
 
   await page.goto("/c");

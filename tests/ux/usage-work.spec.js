@@ -91,9 +91,11 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
         expect(exported).toContain(`,${computer},6,1060,0,6,`);
         expect(exported).toContain("by_work," + id + ",手册核对,3,600,0,3,");
         expect(exported).toContain("by_work," + second + ",手册核对,2,60,0,2,");
-        const rows = exported.split("\n").slice(1);
+        const [header, ...rows] = exported.split("\n");
+        const amountColumn = header.split(",").indexOf("cost_usd");
+        expect(amountColumn).toBe(7);
         for (const group of ["daily", "by_harness", "by_model", "by_node", "by_work"]) {
-          const costs = rows.filter((line) => line.startsWith(group + ",")).map((line) => line.split(",").at(-1));
+          const costs = rows.filter((line) => line.startsWith(group + ",")).map((line) => line.split(",")[amountColumn]);
           expect.soft(costs, group).toContain(paid ? "0.125000" : "");
           expect.soft(costs, group).not.toContain("0.000000");
         }
@@ -125,3 +127,76 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
     });
   });
 }
+
+// An old node always sent a numeric zero, including when the provider
+// hadn't reported an amount. Only the new explicit flag disambiguates it.
+test.describe("费用来源", () => {
+  test.use({ entry: "domain", viewport: { width: 390, height: 850 }, here: false });
+  test("已报零、旧版零和缺失费用分别回读，混合账单显示覆盖范围并可导出", async ({ page, request, site }) => {
+    const device = await connect(site.hub, computer, await pair(request, computer), {
+      harnesses: [{ Harness: "codex", Status: "ready", Capabilities: { catalog: { ...catalog, updated_at: new Date().toISOString() } } }],
+    });
+    const api = async path => {
+      const response = await request.get("/api/v1/" + path);
+      expect(response.ok()).toBe(true);
+      return response.json();
+    };
+    const send = async (prompt, costs) => {
+      const response = await request.post("/api/v1/chat/send", { data: { prompt, harness: "codex", model } });
+      expect(response.ok(), await response.text()).toBeTruthy();
+      const turn = await device.turn();
+      device.report(turn, "session.started", {});
+      for (const cost of costs) device.report(turn, "usage.reported", { model, input_tokens: 8, output_tokens: 3, ...cost });
+      device.report(turn, "assistant.message", { text: "核对完毕" });
+      device.report(turn, "session.completed", {});
+      await expect.poll(async () => (await api("threads/" + turn.thread_id)).session.Status).toBe("completed");
+      return turn.thread_id;
+    };
+    const reported = { cost_usd: 0, cost_reported: true };
+    let free, missing, mixed;
+    try {
+      free = await send("核对会议室安排", [reported]);
+      await page.goto("/telemetry");
+      const kpi = page.getByText("预估费用", { exact: true }).locator("..");
+      await expect(kpi).toContainText("$0.0000");
+      await expect(page.locator("[data-budget-spent]")).toContainText("$0.0000");
+      missing = await send("准备本周小结", [{ cost_usd: 0 }, {}]);
+      mixed = await send("整理项目票据", [{ cost_usd: 0.125 }, reported, {}]);
+    } finally {
+      device.leave();
+    }
+    await site.restart();
+    await page.reload();
+    const report = await api("telemetry/usage?range=7d");
+    expect(report.totals).toMatchObject({ total_cost_usd: 0.125, runs: 6, cost_reports: 3 });
+    for (const rows of [report.by_harness, report.by_model, report.by_node, report.daily]) {
+      expect(rows.filter(r => r.runs)).toEqual([expect.objectContaining({ cost_usd: 0.125, runs: 6, cost_reports: 3 })]);
+    }
+    expect(await api("budget")).toMatchObject({daily_spend_usd: 0.125, cost_reports: 3, cost_records: 6});
+    const work = id => page.locator('[data-usage-work="' + id + '"]');
+    for (const [id, amount, count, total] of [[free, 0, 1, 1], [missing, 0, 0, 2], [mixed, 0.125, 2, 3]]) {
+      expect((await api("threads/" + id)).session_usage).toMatchObject({cost_usd: amount, cost_reports: count, turns: total});
+      expect(report.by_work.find(r => r.key === id)).toMatchObject({cost_usd: amount, cost_reports: count, runs: total, turns: 1});
+    }
+    await expect(page.getByText("预估费用", { exact: true }).locator("..")).toContainText("3/6");
+    await expect(page.locator("[data-budget-spent]")).toContainText("3/6");
+    await expect(work(free)).toContainText("$0.0000");
+    await expect(work(missing)).not.toContainText("$");
+    await expect(work(mixed)).toContainText("$0.1250");
+    await expect(work(mixed)).toContainText("2/3");
+    await page.getByText("预估费用", { exact: true }).scrollIntoViewIfNeeded();
+    await captureProof(page, "reporting-share");
+    await work(mixed).evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+    await captureProof(page, "reported-costs");
+    const csv = page.waitForEvent("download");
+    await page.getByRole("button", { name: /CSV/ }).click();
+    const content = await readFile(await (await csv).path(), "utf8");
+    const [heading, ...data] = content.trim().split(/\r?\n/).map(l => l.split(","));
+    expect(heading.slice(-2)).toEqual(["cost_usd", "cost_reports"]);
+    const cells = id => data.find(r => r[0] === "by_work" && r[1] === id).slice(-2);
+    expect(cells(free)).toEqual(["0.000000", "1"]);
+    expect(cells(missing)).toEqual(["", "0"]);
+    expect(cells(mixed)).toEqual(["0.125000", "2"]);
+  });
+});

@@ -1,3 +1,4 @@
+import { coverage, price, reportedUSD } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import type { CacheSample, UsageTotals } from "@/api/client";
 import { Card, CardContent } from "@/components/affect/card-clean";
@@ -21,9 +22,9 @@ export function UsageKpis({ totals, rangeLabel }: Props) {
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Card>
-        <CardContent className="p-4">
+        <CardContent>
           <div className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`总计 Token`}</div>
-          <div className="mt-1.5 font-mono text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
+          <div className="mt-1.5 font-mono text-[20px] sm:text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
             {formatTokens(totalTokens)}
           </div>
           <div className="mt-1 text-[11px] leading-snug tabular-nums text-[var(--ink-3)]">{t`输入 ${formatTokens(totals.input_tokens)} · 输出 ${formatTokens(totals.output_tokens)}`}
@@ -32,35 +33,35 @@ export function UsageKpis({ totals, rangeLabel }: Props) {
       </Card>
 
       <Card>
-        <CardContent className="p-4">
+        <CardContent>
           <div className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`输入缓存命中率`}</div>
-          <div className="mt-1.5 font-mono text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
+          <div className="mt-1.5 font-mono text-[20px] sm:text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
             {totals.input_tokens ? (totals.cache_hit_rate * 100).toFixed(1) + "%" : "—"}
           </div>
-          <div className="mt-1 truncate text-[11px] tabular-nums text-[var(--ink-3)]">{t`缓存读 ${formatTokens(cached)} · 写 ${formatTokens(totals.cache_write_tokens)}`}
+          <div className="mt-1 text-[11px] tabular-nums text-[var(--ink-3)]">{t`缓存读 ${formatTokens(cached)} · 写 ${formatTokens(totals.cache_write_tokens)}`}
           </div>
         </CardContent>
       </Card>
 
       <Card>
-        <CardContent className="p-4">
+        <CardContent>
           <div className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`用量记录`}</div>
-          <div className="mt-1.5 font-mono text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
+          <div className="mt-1.5 font-mono text-[20px] sm:text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
             {totals.runs}
           </div>
-          <div className="mt-1 truncate text-[11px] tabular-nums text-[var(--ink-3)]">{t`已记录结果的会话 ${totals.sessions}`}
+          <div className="mt-1 text-[11px] tabular-nums text-[var(--ink-3)]">{t`已记录结果的会话 ${totals.sessions}`}
           </div>
         </CardContent>
       </Card>
 
       <Card>
-        <CardContent className="p-4">
+        <CardContent>
           <div className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`预估费用`}</div>
-          <div className="mt-1.5 font-mono text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
-            {totals.total_cost_usd > 0 ? `$${totals.total_cost_usd.toFixed(4)}` : "—"}
+          <div className="mt-1.5 font-mono text-[20px] sm:text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
+            {price(totals)}
           </div>
-          <div className="mt-1 truncate text-[11px] text-[var(--ink-3)]">
-            {totals.total_cost_usd > 0 ? t`${rangeLabel}累计已上报账单` : t`当前区间未上报费用`}
+          <div className="mt-1 text-[11px] leading-snug text-[var(--ink-3)]">
+            {reportedUSD(totals) === undefined ? t`当前区间未上报费用` : coverage(totals) || t`${rangeLabel}累计已上报账单`}
           </div>
         </CardContent>
       </Card>

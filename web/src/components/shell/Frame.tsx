@@ -1,3 +1,4 @@
+import { estimate } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -112,7 +113,7 @@ function Dock() {
   const [open, setOpen] = useState<"look" | "usage">();
   const usage = useQuery({ queryKey: ["telemetry", "usage", "24h"], queryFn: () => api.telemetryUsage("24h"), refetchInterval: 30_000 }).data;
   const all = usage?.totals, tokens = (all?.input_tokens ?? 0) + (all?.output_tokens ?? 0);
-  const cost = all?.total_cost_usd ?? 0;
+  const cost = all && estimate(all);
   const compact = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 });
   // 中文的“万”和后面的字之间一样要空一格，不然和数字粘在一起。
   const many = (n: number) => compact.formatToParts(n).map((part) => part.type === "compact" && locale === "zh-CN" ? " " + part.value.trim() : part.value).join("");
@@ -141,7 +142,7 @@ function Dock() {
         ))}
         <Line />
         <div className="hm-used"><span>{t`输入缓存命中率`}</span><span className="num">{all?.input_tokens ? Math.round((all.cache_hit_rate ?? 0) * 100) + "%" : "—"}</span></div>
-        {all && <Note>{cost > 0 ? t`估 $${cost < 0.01 ? cost.toPrecision(2) : cost.toFixed(2)} · 订阅制仅作参考口径` : t`当前区间未上报费用`}</Note>}
+        {all && <Note>{cost ? t`${cost} · 订阅制仅作参考口径` : t`当前区间未上报费用`}</Note>}
         <Item icon="target" name={t`查看可观测`} onPick={() => {
           close();
           navigate("/telemetry");

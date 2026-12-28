@@ -80,7 +80,28 @@ for (const width of [390, 320]) {
       await settled(page);
       await capture(page, "rest");
 
+      const fullHint = "接着说《先记下》";
+      await expect(box).toHaveAttribute("placeholder", fullHint);
+      // 整页不横向滚动也可能只露出半个字。按真实字体量空框里可见的那句话。
+      const fit = await box.evaluate(el => {
+        const hint = el.parentElement.querySelector("[data-rest-hint]") ?? el;
+        const style = getComputedStyle(hint);
+        const canvas = document.createElement("canvas").getContext("2d");
+        canvas.font = [style.fontWeight, style.fontSize, style.fontFamily].join(" ");
+        const text = hint === el ? el.placeholder : hint.textContent;
+        return { text, needed: canvas.measureText(text).width,
+          space: hint.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) };
+      });
+      expect(fit.needed, fit.text).toBeLessThanOrEqual(fit.space + 1);
+      await expect(box).toHaveAccessibleName(fullHint);
+      const rest = page.locator("[data-rest-hint]");
+      await expect(rest).toHaveText("接着说…");
+      await expect(rest).toBeVisible();
+      expect(await box.evaluate(el => getComputedStyle(el, "::placeholder").opacity)).toBe("0");
       await box.tap();
+      await expect(rest).toHaveCount(0);
+      await expect(box).toHaveAttribute("placeholder", fullHint);
+      expect(await box.evaluate(el => getComputedStyle(el, "::placeholder").opacity)).toBe("1");
       await box.fill("再记下");
       await keyboard(page, [96, 192, 336]);
       await expect(nav).toBeHidden();
@@ -112,6 +133,23 @@ for (const width of [390, 320]) {
       expect(frames.some((f) => f.note && f.top < 880)).toBe(true);
       expect(frames.some((f) => f.view === 544 && f.low <= 544)).toBe(true);
       expect(frames.filter((f) => f.bad.length).slice(0, 3), "底栏、键盘或输入框边缘挡住了按钮").toEqual([]);
+
+      if (width === 320 && calm) {
+        const talk = page.url();
+        await page.goto("/settings?section=appearance");
+        await page.locator('[data-skin-editor="light"] select').selectOption("catppuccin");
+        await page.goto(talk);
+        await expect(page.locator("html")).toHaveAttribute("data-skin", "catppuccin");
+        await expect(rest).toBeVisible();
+        await expect(box).toHaveAccessibleName(/^接着说《.+》$/);
+        expect(await rest.evaluate(el => {
+          const input = el.parentElement.querySelector("textarea");
+          return el.scrollWidth <= el.clientWidth + 1 &&
+            getComputedStyle(el).fontFamily === getComputedStyle(input).fontFamily &&
+            getComputedStyle(el).color === getComputedStyle(input, "::placeholder").color;
+        }), "换肤后沿用输入框字体与占位色，文字仍然完整").toBe(true);
+        await capture(page, "rest-skin");
+      }
     });
   });
 }

@@ -547,7 +547,7 @@ export function ChatPage() {
                                   ? t`接着说，它马上就能听到…`
                                   : t`接着说，等它做完这一轮就交给它…`
                               : activeId
-                                ? t`接着说《${headerTitle}》`
+                                ? { full: t`接着说《${headerTitle}》`, compact: t`接着说…` }
                                 : t`描述任务，或拖入/粘贴图片与文件…`
                     }
                     above={

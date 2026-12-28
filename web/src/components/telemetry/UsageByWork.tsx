@@ -1,3 +1,4 @@
+import { coverage, price, reportedUSD } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import { useState } from "react";
 import { Link } from "wouter";
@@ -39,7 +40,8 @@ export function UsageByWork({ report }: { report: TelemetryUsageReport }) {
                 </div>
                 <div className="text-right font-mono tabular-nums">
                   <div>{formatTokens(r.total_tokens)} Token</div>
-                  {r.cost_usd > 0 && <div className="text-xs text-[var(--ink-3)]">${r.cost_usd.toFixed(4)}</div>}
+                  {reportedUSD(r) !== undefined && <div className="text-xs text-[var(--ink-3)]">{price(r)}</div>}
+                  {coverage(r) && <div className="font-sans text-[11px] text-[var(--ink-3)]">{coverage(r)}</div>}
                 </div>
               </div>
             );

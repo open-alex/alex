@@ -99,7 +99,7 @@ msgstr "（离线）"
 #. placeholder {1}: formatTokens(hoverDay.tokens)
 #. placeholder {2}: formatTokens(hoverDay.cached)
 #. placeholder {3}: hoverDay.runs
-#. placeholder {4}: hoverDay.cost > 0 ? ` · $${hoverDay.cost.toFixed(4)}` : ""
+#. placeholder {4}: hoverDay.cost
 #: src/components/telemetry/UsageHeatmap.tsx
 msgid "{0} · {1} Token（缓存 {2}）· {3} 条记录{4}"
 msgstr "{0} · {1} Token（缓存 {2}）· {3} 条记录{4}"
@@ -549,6 +549,10 @@ msgstr "{by} 判断"
 #: src/components/chat/Answer.tsx
 msgid "{changed} 次你改了主意"
 msgstr "{changed} 次你改了主意"
+
+#: src/components/shell/Frame.tsx
+msgid "{cost} · 订阅制仅作参考口径"
+msgstr "{cost} · 订阅制仅作参考口径"
 
 #: src/components/chat/TableReader.tsx
 msgid "{count} / {total} 行"
@@ -2085,16 +2089,9 @@ msgstr "传一张"
 msgid "传一张图片当头像"
 msgstr "传一张图片当头像"
 
-#. placeholder {0}: usage.cost_usd.toFixed(2)
-#: src/components/chat/ContextUsageRing.tsx
-#: src/components/chat/TalkTop.tsx
-msgid "估 ${0}"
-msgstr "估 ${0}"
-
-#. placeholder {0}: cost < 0.01 ? cost.toPrecision(2) : cost.toFixed(2)
-#: src/components/shell/Frame.tsx
-msgid "估 ${0} · 订阅制仅作参考口径"
-msgstr "估 ${0} · 订阅制仅作参考口径"
+#: src/lib/usageCost.ts
+msgid "估 {amount}"
+msgstr "估 {amount}"
 
 #: src/pages/ModelsPage.tsx
 msgid "估算"
@@ -7380,6 +7377,10 @@ msgid "接着说，等它做完这一轮就交给它…"
 msgstr "接着说，等它做完这一轮就交给它…"
 
 #: src/pages/ChatPage.tsx
+msgid "接着说…"
+msgstr "接着说…"
+
+#: src/pages/ChatPage.tsx
 msgid "接着说《{headerTitle}》"
 msgstr "接着说《{headerTitle}》"
 
@@ -10142,6 +10143,7 @@ msgstr "版本未知"
 msgid "版本过旧"
 msgstr "版本过旧"
 
+#: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/pages/CapabilityList.tsx
 #: src/pages/NodesPage.tsx
@@ -11541,10 +11543,6 @@ msgstr "自己的"
 msgid "自检"
 msgstr "自检"
 
-#: src/components/telemetry/BudgetCard.tsx
-msgid "花到每日上限时停下自动任务。Codex 和 Antigravity 不报价格，用多少都不计入花费，上限管不到它们。拿不到用量只提醒，不停"
-msgstr "花到每日上限时停下自动任务。Codex 和 Antigravity 不报价格，用多少都不计入花费，上限管不到它们。拿不到用量只提醒，不停"
-
 #: src/components/telemetry/UsageByWork.tsx
 msgid "花在哪件事"
 msgstr "花在哪件事"
@@ -12152,6 +12150,10 @@ msgstr "账号额度"
 #: src/components/telemetry/Breakdown.tsx
 msgid "费用"
 msgstr "费用"
+
+#: src/lib/usageCost.ts
+msgid "费用已报 {n}/{total} 条"
+msgstr "费用已报 {n}/{total} 条"
 
 #: src/pages/ProfileEditor.tsx
 msgid "资料"
@@ -13455,6 +13457,10 @@ msgstr "预估费用"
 #: src/components/telemetry/BudgetCard.tsx
 msgid "预算加载失败。"
 msgstr "预算加载失败。"
+
+#: src/components/telemetry/BudgetCard.tsx
+msgid "预算只累计已上报的费用。Codex 和 Antigravity 不报价格时，费用不会计入上限。达到上限会暂停自动任务，缺少用量时只提醒。"
+msgstr "预算只累计已上报的费用。Codex 和 Antigravity 不报价格时，费用不会计入上限。达到上限会暂停自动任务，缺少用量时只提醒。"
 
 #: src/components/chat/MediaAttachments.tsx
 msgid "预览"

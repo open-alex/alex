@@ -1,3 +1,4 @@
+import { estimate } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, useLocation } from "wouter";
@@ -114,7 +115,7 @@ function PhoneTop({ title, thread, topic, noMatter, harness, node, usage, diff, 
           {!!usage?.turns && (
             <>
               <Line />
-              <Item icon="clock" name={t`查看可观测`} sub={[usage.context_window && t`上下文 ${Math.round(usage.context_ratio * 100)}%`, `${formatTokens(usage.total_tokens)} tok`, t`缓存 ${Math.round(usage.cache_hit_rate * 100)}%`, usage.cost_usd > 0 && t`估 $${usage.cost_usd.toFixed(2)}`].filter(Boolean).join(" · ")} onPick={then(() => navigate("/telemetry"))} />
+              <Item icon="clock" name={t`查看可观测`} sub={[usage.context_window && t`上下文 ${Math.round(usage.context_ratio * 100)}%`, `${formatTokens(usage.total_tokens)} tok`, t`缓存 ${Math.round(usage.cache_hit_rate * 100)}%`, estimate(usage)].filter(Boolean).join(" · ")} onPick={then(() => navigate("/telemetry"))} />
             </>
           )}
         </Menu>

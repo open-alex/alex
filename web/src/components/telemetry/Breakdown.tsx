@@ -1,3 +1,4 @@
+import { coverage, price } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import { useState } from "react";
 import type { TelemetryUsageReport, UsageBreakdownRow } from "@/api/client";
@@ -102,7 +103,8 @@ export function Breakdown({ report }: Props) {
                         {formatTokens(r.total_tokens)}
                       </td>
                       <td className="whitespace-nowrap py-2.5 text-right font-mono text-[12px] tabular-nums text-[var(--ink)]">
-                        {r.cost_usd > 0 ? `$${r.cost_usd.toFixed(4)}` : "—"}
+                        {price(r)}
+                        {coverage(r) && <div className="font-sans text-[11px] leading-snug text-[var(--ink-3)]">{coverage(r)}</div>}
                       </td>
                     </tr>
                   );

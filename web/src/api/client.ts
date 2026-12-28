@@ -16,6 +16,7 @@ export interface TelemetrySummary {
   cache_write_tokens: number;
   output_tokens: number;
   total_cost_usd: number;
+  cost_reports?: number;
   prefix_reused_count: number;
   prefix_reuse_rate: number;
 }
@@ -330,6 +331,7 @@ export interface UsageTotals {
   cache_write_tokens: number;
   output_tokens: number;
   total_cost_usd: number;
+  cost_reports?: number;
   prefix_reuse_rate: number;
 }
 
@@ -337,6 +339,7 @@ export interface UsageDailyPoint {
   day: string;
   runs: number;
   cost_usd: number;
+  cost_reports?: number;
   input_tokens: number;
   cached_tokens: number;
   output_tokens: number;
@@ -353,6 +356,7 @@ export interface UsageBreakdownRow {
   output_tokens: number;
   total_tokens: number;
   cost_usd: number;
+  cost_reports?: number;
   restarts?: number;
 }
 
@@ -363,6 +367,7 @@ export interface SessionUsageSummary {
   output_tokens: number;
   total_tokens: number;
   cost_usd: number;
+  cost_reports?: number;
   cache_hit_rate: number;
   latest_input_tokens: number;
   context_window: number;
@@ -467,6 +472,8 @@ export interface BudgetStatus {
   max_consecutive_usage_unknown: number;
   daily_date?: string;
   daily_spend_usd: number;
+  cost_reports?: number;
+  cost_records?: number;
   consecutive_usage_unknown: number;
   today_usage_unknown_count?: number;
   paused: boolean;
@@ -592,6 +599,7 @@ export interface HarnessUsage {
   cached_tokens: number;
   output_tokens: number;
   cost_usd: number;
+  cost_reports?: number;
 }
 
 export interface Availability {
