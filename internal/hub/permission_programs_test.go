@@ -149,6 +149,21 @@ func programCalls() []programCall {
 		{"/api/v1/nodes/", "has the device do more at once", true, false, frees(func(w *tierDesk, _ protocol.DispatchCommandParams) (int, string) {
 			return w.calls("PATCH", "/api/v1/nodes/mac", map[string]any{"name": "mac", "turns": 3})
 		})},
+		// A refused switch can resume the owner's queue via startQueued.
+		// A program may neither begin the transfer nor disturb that queue.
+		{"POST /api/v1/nodes/{device}/upgrade", "device update with work waiting", true, false, frees(func(w *tierDesk, _ protocol.DispatchCommandParams) (int, string) {
+			before := w.h.slots.Status(w.mac.id)
+			if before.Active != 1 || before.Queued != 1 {
+				w.Fatalf("expected one active and one queued turn: %+v", before)
+			}
+			code, body := w.calls("POST", "/api/v1/nodes/"+string(w.mac.id)+"/upgrade", upgradeRequest{
+				Action: "install", From: strings.Repeat("a", 40), SHA256: strings.Repeat("b", 64),
+			})
+			if code != 403 || w.mac.count(protocol.MethodDeviceUpdate) != 0 || w.h.slots.Status(w.mac.id) != before {
+				w.Fatalf("device update from a program: %d %s, slots %+v", code, body, w.h.slots.Status(w.mac.id))
+			}
+			return code, body
+		})},
 		{"/api/v1/settings/meet", "gets to know the owner", true, false, func(w *tierDesk, _ domain.ThreadID, _, _ string) (int, string) {
 			return w.calls("POST", "/api/v1/settings/meet", map[string]any{"action": "begin"})
 		}},

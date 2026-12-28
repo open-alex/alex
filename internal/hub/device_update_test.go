@@ -3,13 +3,13 @@ package hub
 import (
 	"encoding/json"
 	"errors"
-	"github.com/open-alex/alex/internal/protocol"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/version"
 )
 
@@ -26,9 +26,14 @@ func TestDeviceUpgradeRequiresOwnerPage(t *testing.T) {
 		func(r *http.Request) { r.Header.Set("Origin", "https://someone.invalid") },
 		func(r *http.Request) { r.RemoteAddr = "192.0.2.12:4920" },
 	} {
-		if got := webCall(t, h, "POST", path, map[string]string{"action": "install"}, edit); got.Code != 403 {
-			t.Fatalf("untrusted caller %d %s", got.Code, got.Body)
+		for _, action := range []string{"plan", "download", "install"} {
+			if got := webCall(t, h, "POST", path, upgradeRequest{Action: action}, edit); got.Code != http.StatusForbidden {
+				t.Fatalf("untrusted %s caller %d %s", action, got.Code, got.Body)
+			}
 		}
+	}
+	if mac.count(protocol.MethodDeviceUpdate) != 0 || mac.count(protocol.MethodDispatchCommand) != 0 {
+		t.Fatal("plan or untrusted request reached the device")
 	}
 	if got := webCall(t, h, "POST", path, map[string]string{"action": "install", "path": "/tmp/test"}, viaLocal); got.Code != 400 {
 		t.Fatalf("accepted client path %d", got.Code)
@@ -152,7 +157,7 @@ func TestDeviceUpgradeQueuesAcrossSwitch(t *testing.T) {
 				t.Fatal("no commit request")
 			}
 			firstTurn := chat(t, h, "第一条", map[string]string{"node": "studio"})
-			second := chat(t, h, "第二条", map[string]string{"node": "studio"})
+			second := chat(t, h, "第二条", map[string]string{"node": "studio", "permission_mode": "default"})
 			if !firstTurn.Queued || !second.Queued || firstTurn.QueuePos != 1 || second.QueuePos != 2 {
 				t.Fatalf("not queued: %+v %+v", firstTurn, second)
 			}
@@ -191,12 +196,15 @@ func TestDeviceUpgradeQueuesAcrossSwitch(t *testing.T) {
 					t.Fatalf("registration lost limit: %+v", n)
 				}
 			}
-			if got := mac.dispatched(1); got.ThreadID != firstTurn.ThreadID {
-				t.Fatal("wrong first turn")
+			one, two := mac.dispatched(1), mac.dispatched(2)
+			if one.ThreadID != firstTurn.ThreadID || two.ThreadID != second.ThreadID {
+				t.Fatal("switch changed the order or destination of queued turns")
 			}
-			if got := mac.dispatched(2); got.ThreadID != second.ThreadID {
-				t.Fatal("wrong second turn")
+			if one.By != protocol.ByOwner || two.By != protocol.ByOwner {
+				t.Fatalf("switch changed owner provenance: %q, %q", one.By, two.By)
 			}
+			wantTurn(t, one, "第一条", domain.PermBypass)
+			wantTurn(t, two, "第二条", domain.PermDefault)
 			if h.slots.beginSwitch(mac.id, h.nodes.conn(mac.id)) {
 				t.Fatal("accepted update while running")
 			}

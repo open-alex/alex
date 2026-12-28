@@ -442,6 +442,8 @@ func TestWhatHeSaidOfOneCopyIsNotOfTheNext(t *testing.T) {
 			t.Parallel()
 			r := calcRig(t)
 			first, _ := r.say("看看 del 命令怎么写", nil)
+			// The avg conversation must start while lib and sum are both still open.
+			r.h.slots.SetCaps(map[domain.NodeID]int{first.NodeID: 3})
 			top, _ := r.inLine(first, "等 del 那条做完，再加 top 命令", how)
 			r.ends(top)
 			r.ends(first)
