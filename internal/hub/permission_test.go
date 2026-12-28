@@ -233,13 +233,20 @@ func TestOwnerDefaultInTheHostedProject(t *testing.T) {
 	wantTurn(t, mac.dispatched(2), "再核对一遍", domain.PermBypass)
 }
 
-// A command can echo the owner's config when changing the model, and it can
-// point at a full-access conversation. Neither is proof of the owner's intent.
+// A command may change the model. Neither that nor naming an existing
+// full-access conversation lets it claim the owner's implicit tier.
 func TestImplicitFullAccessIsOnlyForTheOwner(t *testing.T) {
 	h, mac := ownerDesk(t)
-	patch := map[string]any{"default_model": "new-model", "default_permission": "bypass"}
+	patch := map[string]any{"default_model": "new-model"}
 	if w := webCall(t, h, "PATCH", "/api/v1/config", patch, everybody["alex 命令"]); w.Code != http.StatusOK || h.GetRuntimeConfig(t.Context()).DefaultPermission != "" {
 		t.Fatalf("unrelated update chose a tier: %d %s", w.Code, w.Body)
+	}
+	if got := h.GetRuntimeConfig(t.Context()).DefaultModel; got != "new-model" {
+		t.Fatalf("model change was lost: %q", got)
+	}
+	patch["default_permission"] = "bypass"
+	if w := webCall(t, h, "PATCH", "/api/v1/config", patch, everybody["alex 命令"]); w.Code != http.StatusForbidden || h.GetRuntimeConfig(t.Context()).DefaultPermission != "" {
+		t.Fatalf("command changed the owner's tier: %d %s", w.Code, w.Body)
 	}
 	res := chat(t, h, "核实账单", map[string]string{"harness": "cc"})
 	first := mac.dispatched(1)
