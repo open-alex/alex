@@ -191,25 +191,29 @@ test.describe("域名入口 · 下一个等你处理的对话", () => {
       await expect(next).toBeVisible();
       await page.keyboard.press("Control+Alt+a");
       await expect(box(page)).toBeFocused();
+      // The API lists newest first. The owner sees the oldest approval
+      // first, to keep an incoming item from moving the one being acted on.
+      const shown = page.locator('[cmdk-item][data-value^="task-owner-"]');
+      await expect(shown.first()).toHaveAttribute("data-value", "task-owner-" + initial[2]);
       await next.click();
-      await expect(page).toHaveURL("/c/" + two);
-      await expect(page.locator("[data-approval-card]")).toHaveCount(2);
-      await expect(editor).toHaveValue("");
-      await expect(file).toHaveCount(0);
-      await editor.fill("只留给第二台设备");
-      await page.keyboard.press("Control+Alt+a");
       await expect(page).toHaveURL("/c/" + one);
       await expect(page.locator("[data-approval-card]")).toHaveCount(1);
       await expect(editor).toHaveValue("");
-      await page.keyboard.press("Meta+Alt+a");
+      await expect(file).toHaveCount(0);
+      await editor.fill("只留给第一台设备");
+      await page.keyboard.press("Control+Alt+a");
       await expect(page).toHaveURL("/c/" + two);
-      await expect(editor).toHaveValue("只留给第二台设备");
+      await expect(page.locator("[data-approval-card]")).toHaveCount(2);
+      await expect(editor).toHaveValue("");
+      await page.keyboard.press("Meta+Alt+a");
+      await expect(page).toHaveURL("/c/" + one);
+      await expect(editor).toHaveValue("只留给第一台设备");
       await page.keyboard.press("Meta+Shift+p");
       await expect(box(page)).toBeFocused();
       await box(page).fill(action);
       await expect(next).toHaveAttribute("aria-selected", "true");
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL("/c/" + one);
+      await expect(page).toHaveURL("/c/" + two);
       await page.goto("/c");
       await expect(editor).toHaveValue("新对话的未发草稿");
       await expect(file).toBeVisible();

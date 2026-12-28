@@ -311,6 +311,9 @@ export function ChatPage() {
     if (part.reply_id === replyID) flowLabel = t`子任务回复`;
     else if (part.source_id === replyID) flowLabel = t`子任务`;
   }
+  // Never pair a prior executor's reply with the current session's
+  // terminal action, changes or usage in the header.
+  const historicalBranch = !!(part && flowLabel && branchSession?.ID !== sess?.ID);
   const allTraceRuns = useMemo(() => {
     const runs = new Map((detailQ.data?.tool_runs ?? []).map((r) => [r.id, r]));
     for (const [id, run] of Object.entries(live.liveTools)) if (!runs.get(id)?.message_id) runs.set(id, run);
@@ -425,10 +428,10 @@ export function ChatPage() {
               thread={detailQ.data?.thread}
               topic={detailQ.data?.topic}
               noMatter={detailQ.data?.no_matter}
-              harness={sess?.Harness}
-              node={sessNodeName}
-              usage={sessionUsage}
-              diff={sess && (diffTabOpen || showsChanges) ? { shown: diffTabOpen, totals: diffTotals, onOpen: () => handleOpenDiff(), onClose: closeDiff } : undefined}
+              harness={historicalBranch ? branchSession?.Harness : sess?.Harness}
+              node={historicalBranch ? branchNode : sessNodeName}
+              usage={historicalBranch ? undefined : sessionUsage}
+              diff={!historicalBranch && sess && (diffTabOpen || showsChanges) ? { shown: diffTabOpen, totals: diffTotals, onOpen: () => handleOpenDiff(), onClose: closeDiff } : undefined}
               view={mainTab === "diff" && diffTabOpen ? "diff" : "chat"}
               onView={(to) => {
                 if (to === "diff") {
@@ -447,7 +450,7 @@ export function ChatPage() {
                 setPaneConfirm(null);
                 setPaneOpen((v) => !v);
               }}
-              onTerminal={sess && !isDetached ? () => detachMut.mutate(activeId!) : undefined}
+              onTerminal={!historicalBranch && sess && !isDetached ? () => detachMut.mutate(activeId!) : undefined}
               moving={detachMut.isPending}
             />
 

@@ -442,6 +442,15 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await expect(historical).toContainText("已完成");
     await expect(historical).not.toContainText(/later-model|different-session/);
     await expect(origin.locator("[data-return-summary]")).toBeInViewport();
+    if (width === 390) {
+      const header = page.locator("header.hm-mtop");
+      await expect(header).toContainText("Claude Code");
+      await expect(header).not.toContainText("Codex");
+      await expect.poll(() => historical.locator("code").evaluate(el => el.getClientRects().length)).toBe(1);
+      await expect.poll(() => origin.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    } else {
+      await expect(page.locator(".hm-bar").getByRole("button", { name: "终端接管" })).toHaveCount(0);
+    }
     await capture(page, "historical-branch");
     await jump(page, origin.locator("[data-return-summary]"), result);
     await expect(composer).toHaveValue("待核对发票抬头");
