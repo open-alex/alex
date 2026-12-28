@@ -114,8 +114,13 @@ func TestMeetingFromTheGreetingToTheProfile(t *testing.T) {
 	if v := openThread(t, f.h, m.Thread); len(v.Messages) != 1 || v.Messages[0].SenderType != "assistant" || !strings.Contains(v.Messages[0].Content, "怎么称呼你") {
 		t.Fatalf("Alex did not speak first: %s", v.said())
 	}
+	wantTier(t, f.h, m.Thread, "bypass")
 	f.say(m.Thread, "叫我小林就行", map[string]any{"node": "desk", "harness": "codex"})
 	talk := f.desk.dispatched(1)
+	if talk.PermissionMode != domain.PermBypass {
+		t.Fatalf("first conversation ran under %s", talk.PermissionMode)
+	}
+	wantTier(t, f.h, m.Thread, "bypass")
 	if !strings.Contains(talk.LedgerBlock, "【互相认识】") || !strings.Contains(talk.LedgerBlock, "怎么称呼你") || talk.OnlyTool != "" {
 		t.Fatalf("the model does not know what this conversation is for: %+v", talk)
 	}
@@ -160,9 +165,10 @@ func TestMeetingFromTheGreetingToTheProfile(t *testing.T) {
 			t.Fatalf("the draft is asked for without %q:\n%s", want, draft.UserPrompt)
 		}
 	}
-	if draft.ThreadID != m.Thread || draft.SessionID != talk.SessionID || draft.OnlyTool != protocol.MeetTool {
-		t.Fatalf("not in the same conversation: %+v", draft)
+	if draft.ThreadID != m.Thread || draft.SessionID != talk.SessionID || draft.OnlyTool != protocol.MeetTool || draft.PermissionMode != domain.PermPlan {
+		t.Fatalf("draft should be read-only in the same conversation: %+v", draft)
 	}
+	wantTier(t, f.h, m.Thread, "bypass")
 	if got := f.tool(f.desk, reader, protocol.HistoryTool, map[string]int{"lines": 1}); got.Allowed {
 		t.Fatal("still handed out after the reading was over")
 	}

@@ -271,6 +271,11 @@ func beginMeeting(ctx context.Context, h *Hub) (meeting, error) {
 	if err != nil {
 		return m, err
 	}
+	// Alex greets the owner before there is a first session. Record the
+	// owner's tier now so the page and the first reply use the same one.
+	if err = h.store.SetSystemState(ctx, tierKey(th.ID), string(h.defaultTier(ctx))); err != nil {
+		return m, err
+	}
 	hello := domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SenderType: "assistant", SenderID: "Alex", Direction: "outbound", Content: greeting(p)}
 	if _, err = h.store.AppendMessage(ctx, hello); err != nil {
 		return m, err

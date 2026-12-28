@@ -123,7 +123,11 @@ func TestEverySentenceOfTheMeetingComesWithWhatItIsFor(t *testing.T) {
 	var last protocol.DispatchCommandParams
 	for i, said := range []string{"叫我小林就行", "我是做后端的", "先帮我看看磁盘还剩多少"} {
 		f.say(m.Thread, said, map[string]any{"node": "desk", "harness": "cc"})
-		last = f.desk.dispatched(i + 1)
+		cmd := f.desk.dispatched(i + 1)
+		if cmd.By != protocol.ByOwner || cmd.PermissionMode != domain.PermBypass || i > 0 && cmd.SessionID != last.SessionID {
+			t.Fatalf("turn %d: %q in %q on %s, previous session %s", i+1, cmd.By, cmd.PermissionMode, cmd.SessionID, last.SessionID)
+		}
+		last = cmd
 		if !strings.Contains(last.LedgerBlock, "【互相认识】") || !strings.Contains(last.LedgerBlock, "末尾") {
 			t.Fatalf("%q came with %q", said, last.LedgerBlock)
 		}
