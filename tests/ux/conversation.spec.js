@@ -196,6 +196,23 @@ test("很长的原话整段留在对话里，折起后能展开看全，搜索�
     await capture(page, "long-words-open-" + width);
     await less.click();
     await expect(open).toBeInViewport();
+
+    // A refresh can repaint the folded button in the same frame as the
+    // reader moves to it, before the browser delivers its scroll event.
+    const latest = button(page, "滚动到最新消息");
+    const pane = page.getByRole("region", { name: "对话记录" });
+    await pane.hover();
+    await page.mouse.wheel(0, await pane.evaluate((el) => el.scrollHeight));
+    await expect(latest).toBeHidden();
+    await expect.poll(() => pane.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(2);
+    await open.evaluate((el) => {
+      el.scrollIntoView({ block: "center" });
+      // Re-report the current state without changing the button or layout.
+      el.setAttribute("aria-expanded", el.getAttribute("aria-expanded"));
+    });
+    await expect(latest).toBeVisible();
+    await expect(end).toBeInViewport({ ratio: 1 });
+    await expect(open).toBeInViewport({ ratio: 1 });
   }
 
   await page.keyboard.press("Control+k");

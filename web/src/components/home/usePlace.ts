@@ -158,8 +158,15 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
     if (led) {
       box.scrollTop = goalOf(box, led, landed.current!.space);
       follow.current = gap() <= 2;
-    } else if (follow.current) box.scrollTop = box.scrollHeight;
-    else if (pinned.current?.at.isConnected && performance.now() < pinned.current.until) shift(pinned.current.at, pinned.current.top - from);
+    } else if (follow.current) {
+      // A focus change or scrollIntoView moves the pane immediately. Before
+      // the scroll event, a refresh can run this observer with follow still
+      // set. When the old end and viewport are unchanged, let onScroll see
+      // the reader's move instead of writing the old position back.
+      const end = box.scrollHeight - box.clientHeight;
+      if (box.clientHeight === tall.current && Math.abs(end - top.current) <= 2 && box.scrollTop < end - 2) return;
+      box.scrollTop = box.scrollHeight;
+    } else if (pinned.current?.at.isConnected && performance.now() < pinned.current.until) shift(pinned.current.at, pinned.current.top - from);
     else {
       const rowOf = ({ id, part }: Pick<Place, "id" | "part">) =>
         lineOf(flow.current!, id) ?? (part ? flow.current!.querySelector<HTMLElement>(`[data-part="${CSS.escape(part)}"]`) : null);
