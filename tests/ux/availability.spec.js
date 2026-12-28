@@ -220,9 +220,14 @@ for (const width of [390, 1440]) {
     try {
       expect((await api(request, "/api/v1/config")).default_permission).toBe("bypass");
       await page.goto("/");
-      await expect(await mode(page)).toHaveText("完全放开");
+      // Full Access must be visible without focusing the editor. Opening
+      // it while status is pending would hide the phone's navigation bar.
+      const visibleMode = page.locator("[data-perm-trigger]:visible");
+      await expect(visibleMode).toHaveText("完全放开");
+      await expect(visibleMode).toBeEnabled();
+      await expect(input(page)).not.toBeFocused();
       await visit(page, "对话");
-      await expect(await mode(page)).toHaveText("完全放开");
+      await expect(visibleMode).toHaveText("完全放开");
       const first = await device.say(page, "核对下周值班表", { permission_mode: "bypass" });
       expect(first.permission_mode).toBeUndefined();
       await (await mode(page)).click();
