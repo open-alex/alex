@@ -1,6 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { mine, settled } from "./home.js";
+import { checkRouteWidth } from "./route-width.js";
 
 test.use({ entry: "domain" });
 
@@ -21,7 +22,10 @@ for (const width of [390, 1440]) {
       await expect(ask.locator("[data-split-part]")).toHaveText([left, right]);
       await expect(ask.getByRole("combobox"), "没有可换的旧对话时不列空菜单").toHaveCount(0);
       await expect(page.locator("[data-answer]")).toHaveCount(0);
-      await capture(page, "before-send");
+      await expect(page.locator("[data-mine]")).toHaveCount(0);
+      await expect(ask.locator("li .hm-sub")).toHaveText(["新开一条对话", "新开一条对话"]);
+      await expect(ask.getByRole("button")).toHaveText(["分开做", "合成一件", "不发了"]);
+      await checkRouteWidth(page, ask, "before-send", "before-send");
       await page.reload();
       const separate = width === 1440;
       await ask.getByRole("button", { name: separate ? "分开做" : "合成一件" }).click();
