@@ -48,7 +48,13 @@ func recordChange(ctx context.Context, dir, id, action, digest string) error {
 		return errors.New("invalid local history")
 	}
 	run := func(args ...string) error {
-		cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "commit.gpgSign=false"}, args...)...)
+		// Keep automatic maintenance inside the ledger write. Otherwise a
+		// detached Git can still modify the ledger after the lock is released.
+		config := []string{
+			"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "commit.gpgSign=false",
+			"-c", "maintenance.autoDetach=false", "-c", "gc.autoDetach=false",
+		}
+		cmd := exec.CommandContext(ctx, "git", append(config, args...)...)
 		cmd.Dir = ledger
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + ledger, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=Alex", "GIT_AUTHOR_EMAIL=knowledge@example.invalid", "GIT_COMMITTER_NAME=Alex", "GIT_COMMITTER_EMAIL=knowledge@example.invalid"}
 		return cmd.Run()

@@ -4,10 +4,40 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
 )
+
+// A detached maintenance process can recreate objects/pack after an
+// archive has finished and its temporary ledger is being removed.
+func TestLedgerWaitsForGitMaintenance(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "knowledge")
+	probe := `#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/commands"
+`
+	if err := os.WriteFile(filepath.Join(root, "git"), []byte(probe), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root)
+	if err := recordChange(t.Context(), dir, "sample", "write", "digest"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(ledgerPath(dir), "commands"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), " commit ") {
+		t.Fatalf("missing commit: %s", raw)
+	}
+	for line := range strings.Lines(string(raw)) {
+		if !strings.Contains(line, "-c maintenance.autoDetach=false ") || !strings.Contains(line, "-c gc.autoDetach=false ") {
+			t.Fatalf("ledger command can outlive its caller: %s", line)
+		}
+	}
+}
 
 func TestArchivesCannotDisplaceCurrentMatches(t *testing.T) {
 	ctx := t.Context()
