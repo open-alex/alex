@@ -460,6 +460,10 @@ test("回看多次分工，四个分支和不完整的回复在窄屏也能区�
   // Open the window back up with motion enabled. The stacked cards must
   // never fly across each other or the result as they return to one row.
   await page.emulateMedia({ reducedMotion: "no-preference", colorScheme: "dark" });
+  // Changing the motion preference starts fresh sheet and card animations.
+  // Changing CDP playback speed while their start time is still pending can
+  // move it seconds into the future. Slow only the resize under test.
+  await checkLayout(dialog, 3);
   const clock = await page.context().newCDPSession(page);
   try {
     await clock.send("Animation.setPlaybackRate", { playbackRate: 0.25 });

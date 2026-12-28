@@ -374,6 +374,11 @@ export function AgentTree({ root, result, title, foldLabel, expandLabel }: Agent
     return (
       <div
         className="ui-agt__node"
+        onAnimationEnd={event => {
+          // Re-enabling motion or resuming a hidden tab can delay the final
+          // frame past the tracking window. Snap each link to the actual edge.
+          if (event.target === event.currentTarget && event.animationName === "ui-agt-rise") latest.current();
+        }}
         data-status={a.status}
         data-depth={depth}
         data-leaving={leaving ? "" : undefined}
