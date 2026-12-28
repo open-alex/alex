@@ -72,6 +72,9 @@ func (h *Hub) dailyFeedback(w http.ResponseWriter, r *http.Request) {
 			list[i].Title = plainLabel(cleanThreadTitle(list[i].Title), 120)
 		}
 	}
+	for i := range report.Premises {
+		report.Premises[i].Title = plainLabel(cleanThreadTitle(report.Premises[i].Title), 120)
+	}
 	for i := range report.Inactive {
 		report.Inactive[i].Title = plainLabel(report.Inactive[i].Title, 120)
 	}

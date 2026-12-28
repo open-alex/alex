@@ -565,6 +565,10 @@ msgstr "{count, plural, one {{count} model} other {{count} models}}"
 msgid "{count} 模型（缓存）"
 msgstr "{count, plural, one {{count} model} other {{count} models}} (cached)"
 
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "{count} 次"
+msgstr "{count, plural, one {# request} other {# requests}}"
+
 #. placeholder {0}: a.Behind
 #: src/components/approvals/ApprovalContent.tsx
 msgid "{deadline} · 同一目录还有 {0} 件任务在等它"
@@ -606,6 +610,10 @@ msgstr "{files} changed"
 #: src/components/home/Timeline.tsx
 msgid "{fresh} 条新的"
 msgstr "{fresh} new"
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "{from} 00:00 至 {through}，按 Hub 当地时间"
+msgstr "From {from} 00:00 to {through}, Hub local time"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "{host} (局域网)"
@@ -649,6 +657,7 @@ msgstr "{min} min"
 msgid "{min} 分钟前"
 msgstr "{min}m ago"
 
+#: src/components/telemetry/DailyFeedback.tsx
 #: src/lib/workStatus.ts
 msgid "{minutes} 分钟"
 msgstr "{minutes} min"
@@ -813,6 +822,10 @@ msgstr "{score}; asks you before it stops a task"
 #: src/components/nodes/pairing.ts
 msgid "{sec} 秒"
 msgstr "{sec} s"
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "{seconds} 秒"
+msgstr "{seconds, plural, one {# second} other {# seconds}}"
 
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "{start} 到第二天 {end}"
@@ -985,6 +998,10 @@ msgstr "<0>On your phone</0>: open the Feishu / Lark app, scan the QR code on th
 #: src/pages/ChannelsPage.tsx
 msgid "<0>桌面端</0>：也可以直接点下方「在飞书打开确认」。"
 msgstr "<0>On desktop</0>: or select “Open in Feishu to confirm” below."
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "14 天没有新记录"
+msgstr "No updates for 14 days"
 
 #: src/pages/TelemetryPage.tsx
 msgid "24 小时"
@@ -1429,6 +1446,10 @@ msgstr "Stop using"
 msgid "不到 1 分钟"
 msgstr "under a minute"
 
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "不到 1 秒"
+msgstr "Under a second"
+
 #: src/components/RouteQuestions.tsx
 msgid "不发了"
 msgstr "Don’t send"
@@ -1669,6 +1690,10 @@ msgstr "Could not load the mission. Check the link or pick another mission."
 msgid "事项已结束"
 msgstr "Mission closed"
 
+#: src/pages/KnowledgePage.tsx
+msgid "事项归档"
+msgstr "Task archive"
+
 #: src/components/MissionActions.tsx
 msgid "事项标题"
 msgstr "Mission title"
@@ -1754,10 +1779,6 @@ msgstr "Asks nothing and checks nothing"
 msgid "仅使用 Alex 导出的同模式主题 JSON。字体需在本机安装，导入不改变字号。"
 msgstr "Use a theme copied from Alex in the same mode. Fonts must be installed locally. Importing keeps your font sizes."
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "仅保存开启后完成的本人事项目标与修订原因，默认私密。关闭后保留已有归档。"
-msgstr "Saves only the goals and revision reasons of your missions finished after it is turned on, private by default. Turning it off keeps what is already archived."
-
 #: src/pages/RepositoryTreeView.tsx
 msgid "仅发现"
 msgstr "Found only"
@@ -1770,9 +1791,17 @@ msgstr "Found only, not authorized to run"
 msgid "仅向现有项目追加资料关联。"
 msgstr "Only adds reference links to the existing project."
 
+#: src/pages/KnowledgePatrol.tsx
+msgid "仅归档开启后完成的本人事项，私密保存目标、修订原因和可核验的最终回复摘录。关闭后保留已有归档。"
+msgstr "Privately save the goal, revision notes and a verified final reply excerpt for your tasks completed after you turn this on. Turning it off keeps existing archives."
+
 #: src/api/webAccess.ts
 msgid "仅支持当前实例的接口。"
 msgstr "This instance’s API only."
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "仅本人查看。打开这页时汇总私有对话和事项，不调用模型，不保存报告，也不推送。"
+msgstr "Only you can see this. Opening this page summarizes your private chats and missions. No model calls, saved reports or notifications."
 
 #: src/pages/CapabilityList.tsx
 msgid "仅查看"
@@ -1810,6 +1839,10 @@ msgstr "Reference link only, cannot run"
 #: src/pages/Groups.tsx
 msgid "今天"
 msgstr "Today"
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "今天有新记录涉及先前的决定。请对照两条原话，原决定仍在生效。"
+msgstr "A new note may affect an earlier decision. Compare the two messages. The decision is still in effect."
 
 #: src/components/telemetry/BudgetCard.tsx
 msgid "今日花费"
@@ -3401,6 +3434,7 @@ msgstr "Will remind you: {0}"
 msgid "到点自动继续"
 msgstr "Continues automatically on schedule"
 
+#: src/components/telemetry/DailyFeedback.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/ModelsPage.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -3449,6 +3483,7 @@ msgstr "Go to manual / advanced setup"
 msgid "前往渠道管理"
 msgstr "Go to channel management"
 
+#: src/components/telemetry/DailyFeedback.tsx
 #: src/components/topics/TopicNotes.tsx
 msgid "前提可能变了"
 msgstr "This assumption may have changed"
@@ -3603,6 +3638,10 @@ msgstr "The one-time pairing token and the bootstrap download token were both re
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
 msgstr "The one-time pairing token was revoked on the Hub, so you don’t need to keep the terminal command."
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "原决定"
+msgstr "Original decision"
 
 #: src/components/MissionReply.tsx
 msgid "原回复不完整，无法展示或导出完整表格。"
@@ -3832,6 +3871,10 @@ msgstr "Only the ones listed now"
 #: src/pages/ProjectsPage.tsx
 msgid "只列出未归类的事项，关联时不会自动执行。"
 msgstr "Lists only uncategorized missions. Linking does not run anything."
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "只列未结事项，包括你让 Alex 先记下的事。"
+msgstr "Open missions, including those you asked Alex to save for later."
 
 #. placeholder {0}: new Date(until).toLocaleString(locale)
 #: src/components/Continuation.tsx
@@ -4072,6 +4115,14 @@ msgstr "Now one topic, “{0}”"
 #: src/components/telemetry/UsageByWork.tsx
 msgid "同一事项的对话合计，其余按对话列出。费用只统计执行器已上报的部分。"
 msgstr "Chats in the same mission are grouped. Other chats appear separately. Costs include only amounts reported by executors."
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "同一话题下至少 2 条请求以失败结束。"
+msgstr "Topics with at least 2 failed requests."
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "同一话题下至少 3 次请求，重复回执只计一次。"
+msgstr "Topics with at least 3 requests. Duplicate receipts count only once."
 
 #: src/pages/ProjectRepositories.tsx
 msgid "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
@@ -5132,6 +5183,10 @@ msgstr "Show the full result"
 msgid "展开文件路径 {name}"
 msgstr "Show full path for {name}"
 
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "展开话题，点时间查看原记录。"
+msgstr "Expand a topic and select a time to see the original message."
+
 #: src/components/chat/Composer.tsx
 msgid "展开输入框高度"
 msgstr "Make the input taller"
@@ -5274,6 +5329,10 @@ msgstr "Linked"
 msgid "已关闭"
 msgstr "Off"
 
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "已关闭。开启后可以查看昨天到现在的记录、近一周反复提及的话题和长期没动的事项。"
+msgstr "Off. Turn this on to see activity since yesterday, recurring topics this week and missions without recent updates."
+
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "已关闭审批提醒。到期仍未批准，操作不会执行。"
 msgstr "Approval alerts are off. An action that expires without approval will not run."
@@ -5415,6 +5474,10 @@ msgstr "Done"
 #: src/pages/MissionsPage.tsx
 msgid "已完成　{x}"
 msgstr "Finished: {x}"
+
+#: src/pages/KnowledgePage.tsx
+msgid "已完结"
+msgstr "Completed"
 
 #. placeholder {0}: result.added
 #: src/pages/RepositoryImport.tsx
@@ -6897,6 +6960,10 @@ msgstr "By device"
 msgid "按设备规则"
 msgstr "By the device’s rules"
 
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "按话题汇总每条请求最后一次派发到结束的用时，含等待。缺少起止时间的请求只计次数。"
+msgstr "Each topic shows elapsed time from final dispatch to completion, including waits. Requests without both timestamps count toward totals only."
+
 #: src/pages/CapabilityList.tsx
 msgid "按需启用"
 msgstr "On demand"
@@ -7567,6 +7634,10 @@ msgstr "Documents"
 msgid "断开并删除"
 msgstr "Disconnect and delete"
 
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "新原话"
+msgstr "New message"
+
 #: src/components/models/TierSheet.tsx
 msgid "新发起对话未指定档位时默认使用此配置。"
 msgstr "Used by default when a new chat doesn’t specify a tier."
@@ -7705,6 +7776,10 @@ msgstr "Can’t load the capability matrix: {0}"
 msgid "无法确定归属的记录"
 msgstr "Unattributed usage"
 
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "无法确认每日反馈的状态。"
+msgstr "Could not check your daily feedback settings."
+
 #: src/components/chat/TableReader.tsx
 msgid "无法访问剪贴板，请导出 CSV"
 msgstr "Clipboard unavailable. Export CSV instead."
@@ -7771,6 +7846,10 @@ msgstr "Tomorrow"
 #: src/components/shell/twigs.ts
 msgid "昨天"
 msgstr "Yesterday"
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "昨天到现在"
+msgstr "Since yesterday"
 
 #: src/pages/ChannelsPage.tsx
 msgid "显示名称"
@@ -8064,12 +8143,14 @@ msgstr "Off · {0}"
 msgid "未启用 {0}"
 msgstr "{0} off"
 
+#: src/components/telemetry/DailyFeedback.tsx
 #: src/components/telemetry/UsageByWork.tsx
 msgid "未命名事项"
 msgstr "Untitled mission"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
+#: src/components/telemetry/DailyFeedback.tsx
 #: src/components/telemetry/UsageByWork.tsx
 #: src/shell/CommandPalette.tsx
 msgid "未命名对话"
@@ -8354,6 +8435,14 @@ msgstr "View linked mission"
 #: src/components/chat/chatUtils.ts
 msgid "查看凭据清单"
 msgstr "View credentials list"
+
+#: src/pages/KnowledgePage.tsx
+msgid "查看原事项"
+msgstr "View original task"
+
+#: src/pages/KnowledgePage.tsx
+msgid "查看原回复"
+msgstr "View original reply"
 
 #: src/pages/MissionsPage.tsx
 msgid "查看原始状态 JSON（高级）"
@@ -8879,6 +8968,7 @@ msgstr "Polling automatically"
 msgid "正在试 20 句"
 msgstr "Trying 20 sentences"
 
+#: src/components/telemetry/DailyFeedback.tsx
 #: src/components/telemetry/QuotaCard.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProfilePicks.tsx
@@ -8978,6 +9068,11 @@ msgstr "Update the list hourly"
 #: src/pages/RepositoryImport.tsx
 msgid "每小时检查一次。仅导入开启后新增的仓库，现有仓库请手动勾选。同名项目会加编号。"
 msgstr "Checked hourly. Only repositories added after you turn it on are imported; tick existing ones by hand. Projects with the same name get a number."
+
+#: src/components/shell/pages.ts
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "每日反馈"
+msgstr "Daily feedback"
 
 #: src/components/telemetry/UsageChart.tsx
 msgid "每日用量趋势"
@@ -9291,6 +9386,10 @@ msgstr "No waits registered"
 msgid "没有确认送达，请先查看执行记录。"
 msgstr "Delivery is unconfirmed. Check the run history first."
 
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "没有符合条件的事项。"
+msgstr "No matching missions."
+
 #: src/components/shell/Tree.tsx
 msgid "没有等你的"
 msgstr "Nothing is waiting for you"
@@ -9314,6 +9413,10 @@ msgstr "nothing to put back"
 #: src/pages/ProjectRepositories.tsx
 msgid "没有足够依据，请指定一个已知仓库再识别。"
 msgstr "Not enough evidence. Name a known repository and identify again."
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "没有达到 3 次的话题。"
+msgstr "No topic reached 3 requests."
 
 #: src/api/webAccess.ts
 msgid "没有连上 Alex，请检查网络后再试"
@@ -9748,6 +9851,10 @@ msgstr "Scan with your own Feishu account to confirm. The bot stays the same and
 #: src/pages/ProfileExtras.tsx
 msgid "用名字的头一个字"
 msgstr "First letter of the name"
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "用时未记录"
+msgstr "Time unavailable"
 
 #: src/pages/KnowledgePage.tsx
 msgid "用检查清单模板开始"
@@ -10246,6 +10353,14 @@ msgstr "Version {0} · {1} · {2}"
 #: src/components/Continuation.tsx
 msgid "第 {0} 轮"
 msgstr "Round {0}"
+
+#: src/components/RouteQuestions.tsx
+msgid "第 {number} 件的去向"
+msgstr "Destination for part {number}"
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "第 {number} 次"
+msgstr "Request {number}"
 
 #: src/components/Continuation.tsx
 msgid "第 {round} 轮"
@@ -11707,6 +11822,14 @@ msgstr "Last 30 days"
 msgid "近 7 天"
 msgstr "Last 7 days"
 
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "近 7 天多次提及"
+msgstr "Recurring topics in the past 7 days"
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "近 7 天多次未完成"
+msgstr "Repeated failures in the past 7 days"
+
 #: src/components/telemetry/UsageHeatmap.tsx
 msgid "近 72 天用量热力矩阵"
 msgstr "Usage heatmap for the last 72 days"
@@ -11744,6 +11867,10 @@ msgstr "Back to list"
 #: src/components/home/TaskPane.tsx
 msgid "返回现在"
 msgstr "Back to Now"
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "返回用量"
+msgstr "Back to usage"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "返回设备列表"
@@ -12161,6 +12288,10 @@ msgstr "Look at this one first: open the conversation and press “Put back” t
 #: src/components/Meet.tsx
 msgid "这段时间没有你说过的话"
 msgstr "you said nothing in this period"
+
+#: src/components/telemetry/DailyFeedback.tsx
+msgid "这段时间没有可统计的本人请求。"
+msgstr "No eligible requests from you during this period."
 
 #: src/pages/FeishuAccess.tsx
 msgid "这里会换成新的。"
@@ -12609,6 +12740,7 @@ msgstr "Reset"
 #: src/components/MissionReview.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/telemetry/BudgetCard.tsx
+#: src/components/telemetry/DailyFeedback.tsx
 #: src/components/telemetry/OpsCards.tsx
 #: src/components/telemetry/QuotaCard.tsx
 #: src/components/Unread.tsx

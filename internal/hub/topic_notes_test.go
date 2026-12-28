@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -129,6 +130,7 @@ func TestTopicNotePremiseIsAdvisory(t *testing.T) {
 	}
 	save(page.Sources[1].Message, "没有手机用户")
 	heard := make(chan string, 4)
+	var unsure atomic.Bool
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			State     string
@@ -137,8 +139,14 @@ func TestTopicNotePremiseIsAdvisory(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		if req.Questions["premise"] != nil {
 			heard <- req.State
+		} else if req.Questions["reported"] != nil && strings.Contains(req.State, "prior_records") {
+			t.Error("the factuality question received unrelated history")
 		}
-		_, _ = w.Write([]byte(`{"answers":{"premise":{"choice":"P1","confidence":0.99}}}`))
+		if unsure.Load() {
+			_, _ = w.Write([]byte(`{"answers":{"premise":{"choice":"P1","confidence":0.99},"reported":{"choice":"uncertain","confidence":0.99}}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"answers":{"premise":{"choice":"P1","confidence":0.99},"reported":{"choice":"fact","confidence":0.99}}}`))
 	}))
 	defer stub.Close()
 	c := map[string]any{"endpoint": stub.URL + "/v1/systemone", "model": "test-model"}
@@ -158,10 +166,39 @@ func TestTopicNotePremiseIsAdvisory(t *testing.T) {
 	if len(seen) != 2 || !seen[0].Active || !seen[1].Active || seen[1].ChangedBy != seen[0].Message {
 		t.Fatalf("invalid alert: %+v", seen)
 	}
+	daily := func(want int) {
+		t.Helper()
+		w := webCall(t, h, "GET", "/api/v1/settings/daily", nil, viaDomain)
+		var d struct {
+			Report struct {
+				Premises []struct{ Before, After struct{ Message string } }
+			}
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &d) != nil || len(d.Report.Premises) != want {
+			t.Fatalf("daily count %d: %d %s", want, w.Code, w.Body)
+		}
+		if want > 0 && (d.Report.Premises[0].Before.Message != seen[1].Message || d.Report.Premises[0].After.Message != seen[0].Message) {
+			t.Fatal("daily report points to unrelated messages")
+		}
+	}
+	if w := webCall(t, h, "PUT", "/api/v1/settings/daily", map[string]bool{"enabled": true}, viaDomain); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	daily(1)
 	ack := map[string]any{"action": "acknowledge", "topic": topic, "message": seen[1].Message, "revision": seen[1].Revision}
 	if w := webCall(t, h, "POST", path, ack, viaDomain); w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
+	daily(0)
+	// Even a very confident association is insufficient when the new
+	// statement is a question rather than a report of fact.
+	unsure.Store(true)
+	th, err := h.store.GetThread(t.Context(), b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.comparePremises(t.Context(), th, feishuOwnerBinding(h.GetFeishuConfig(t.Context())), domain.ThreadID(topic), domain.MessageID(seen[0].Message))
+	daily(0)
 	for _, n := range readNotebook(t, h, b).Notes {
 		if !n.Active || n.ChangedBy != "" {
 			t.Fatalf("acknowledging a suggestion changed the decision: %+v", n)

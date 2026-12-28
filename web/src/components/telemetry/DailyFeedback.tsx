@@ -16,6 +16,7 @@ type Feedback = {
   report?: {
     from: string; through: string;
     recent: Topic[]; repeated: Topic[]; failures: Topic[];
+    premises?: { title: string; before: Source; after: Source }[];
     inactive: { id: string; title: string; last: string }[];
   };
 };
@@ -94,6 +95,18 @@ function Report({ report }: { report: NonNullable<Feedback["report"]> }) {
         </div></CardContent>
       </Card>
     </div>
+    {!!report.premises?.length && <Card as="section" data-daily-premise>
+      <CardHeader title={t`前提可能变了`} description={t`今天有新记录涉及先前的决定。请对照两条原话，原决定仍在生效。`} />
+      <CardContent><div className={records}>
+        {report.premises.map(row => <div key={row.before.message} className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 text-[13px]">
+          <span className="min-w-0 break-words font-medium">{row.title || t`未命名对话`}</span>
+          <div className="flex items-center gap-4">
+            <Link className={link} href={sourceLink(row.before)}>{t`原决定`}<ArrowUpRight size={14} aria-hidden /></Link>
+            <Link className={link} href={sourceLink(row.after)}>{t`新原话`}<ArrowUpRight size={14} aria-hidden /></Link>
+          </div>
+        </div>)}
+      </div></CardContent>
+    </Card>}
     {failures.length > 0 && <Card as="section">
       <CardHeader title={t`近 7 天多次未完成`} description={t`同一话题下至少 2 条请求以失败结束。`} />
       <CardContent><Topics items={failures} empty="" /></CardContent>

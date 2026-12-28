@@ -103,10 +103,25 @@ test("新原话让旧前提存疑，保留两条决定，只向本人提示", as
     await expect(dlg.getByText("已停用")).toHaveCount(0);
     await settledPanel(dlg);
     await capture(page, "changed");
+    const enabled = await request.put("/api/v1/settings/daily", { data: { enabled: true } });
+    expect(enabled.ok()).toBe(true);
+    const daily = await page.context().newPage();
+    await daily.goto("/telemetry?section=daily");
+    const compare = daily.locator("[data-daily-premise]");
+    await expect(compare).toContainText("前提可能变了");
+    await expect(compare.getByRole("link")).toHaveCount(2);
+    const links = await compare.getByRole("link").evaluateAll(all => all.map(a => a.getAttribute("href")));
+    expect(new Set(links).size).toBe(2);
+    expect(links.every(href => href.startsWith("/c/" + id + "?reply=msg_"))).toBe(true);
+    await capture(daily, "daily-premise");
     await button("知道了").click();
     await expect(hint).toHaveCount(0);
     await expect(dlg.locator("[data-topic-note]")).toHaveCount(2);
     expect(called).toBe(1);
+    await daily.reload();
+    await expect(daily.locator("[data-daily-report]")).toBeVisible();
+    await expect(compare).toHaveCount(0);
+    await daily.close();
   } finally {
     model.close();
   }

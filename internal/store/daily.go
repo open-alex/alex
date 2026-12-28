@@ -20,6 +20,7 @@ type DailyFeedback struct {
 	Repeated []DailyTopic   `json:"repeated"`
 	Failures []DailyTopic   `json:"failures"`
 	Inactive []InactiveGoal `json:"inactive"`
+	Premises []DailyPremise `json:"premises,omitempty"`
 }
 
 type DailyTopic struct {
@@ -33,6 +34,12 @@ type DailyRecord struct {
 	Thread  domain.ThreadID  `json:"thread"`
 	Message domain.MessageID `json:"message"`
 	At      string           `json:"at"`
+}
+
+type DailyPremise struct {
+	Title  string      `json:"title"`
+	Before DailyRecord `json:"before"`
+	After  DailyRecord `json:"after"`
 }
 
 type InactiveGoal struct {
@@ -156,6 +163,9 @@ func (s *Store) OwnerDaily(ctx context.Context, now time.Time, agent, binding st
 	}
 	report.Recent, report.Repeated, report.Failures = recent.list(1), repeated.list(3), failures.list(2)
 	report.Inactive, err = inactiveGoals(ctx, tx, agent, binding, now.AddDate(0, 0, -14))
+	if err == nil {
+		report.Premises, err = dailyPremises(ctx, tx, agent, binding, today, now)
+	}
 	return report, err
 }
 
@@ -196,4 +206,31 @@ func inactiveGoals(ctx context.Context, tx *sql.Tx, agent, binding string, cutof
 		}
 	}
 	return out, rows.Err()
+}
+
+// A hint appears on the day it was raised, only while both sources are
+// still in the same private topic. No note text or premise is copied.
+func dailyPremises(ctx context.Context, tx *sql.Tx, agent, binding string, from, through time.Time) ([]DailyPremise, error) {
+	rows, err := tx.QueryContext(ctx, dailySources+`, current_notes AS (
+ SELECT n.message_id,n.thread_id,t.title,t.topic_id,n.changed_at,n.changed_by,m.created_at
+ FROM topic_notes n JOIN private t ON t.id=n.thread_id JOIN messages m ON m.id=n.message_id AND m.thread_id=t.id
+ WHERE n.kind='decision' AND n.active=1 AND m.sender_type='user' AND m.recalled=0
+ AND NOT EXISTS (SELECT 1 FROM routes WHERE message_key=m.external_msg_id AND m.external_msg_id<>'' AND moved_to<>'')
+ AND NOT EXISTS (SELECT 1 FROM system_state WHERE key='`+repeatedKey+`'||m.id))
+ SELECT a.title,a.thread_id,a.message_id,a.created_at,b.thread_id,b.message_id,b.created_at FROM current_notes a
+ JOIN current_notes b ON a.changed_by=b.message_id AND b.topic_id=a.topic_id
+ WHERE rtrim(a.changed_at,'Z') BETWEEN ?3 AND ?4 ORDER BY a.changed_at DESC`, agent, binding, dailyStamp(from), dailyStamp(through))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var changes []DailyPremise
+	for rows.Next() {
+		var n DailyPremise
+		if err := rows.Scan(&n.Title, &n.Before.Thread, &n.Before.Message, &n.Before.At, &n.After.Thread, &n.After.Message, &n.After.At); err != nil {
+			return nil, err
+		}
+		changes = append(changes, n)
+	}
+	return changes, rows.Err()
 }

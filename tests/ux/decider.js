@@ -32,6 +32,7 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
     const { state, questions } = JSON.parse(raw);
     const { new_message: said, content: note, reply } = JSON.parse(state);
     res.setHeader("Content-Type", "application/json");
+    if (questions.reported) return res.end(JSON.stringify({ answers: { reported: { choice: "fact", confidence: 0.99 } } }));
     if (questions.premise) {
       const [choice, confidence] = service.premise?.(JSON.parse(state)) ?? ["none", 1];
       return res.end(JSON.stringify({ answers: { premise: { choice, confidence } } }));
