@@ -75,6 +75,9 @@ func TestSplitAfterPreview(t *testing.T) {
 	if first.ThreadID == second.ThreadID {
 		t.Fatal("两段都进了一处")
 	}
+	if first.PermissionMode != domain.PermBypass || second.PermissionMode != domain.PermBypass {
+		t.Fatalf("new conversations lost the owner's default: %s, %s", first.PermissionMode, second.PermissionMode)
+	}
 	for _, p := range []string{first.UserPrompt, second.UserPrompt} {
 		if !strings.Contains(p, words) {
 			t.Fatal("派发时丢失原话", p)
@@ -117,7 +120,7 @@ func TestSplitLeavesExplicitChoicesAndFilesAlone(t *testing.T) {
 	c := Classifier{On: true, Candidates: []ClassifierCandidate{{Reach: "here"}}}
 	for _, req := range []SendRequest{
 		{AssetIDs: []string{"file"}}, {Quote: "quoted"}, {feishuRoute: &OutboxPayload{ChatType: "group"}},
-		{PermissionMode: domain.PermBypass}, {MissionID: "goal"}, {modelPrompt: "转发材料"},
+		{PermissionMode: domain.PermBypass}, {PermissionMode: "full_access"}, {MissionID: "goal"}, {modelPrompt: "转发材料"},
 	} {
 		req.ownerBinding, req.Channel, req.Prompt = webOwner, "web", "问展览还有几天，另查天气"
 		if cuts := askSplit(req, c, decide.Just{}, &decide.Question{}); len(cuts) != 0 {
@@ -237,6 +240,7 @@ func TestSplitSameDestinationIsOneRequest(t *testing.T) {
 
 func TestSplitMovePreservesCommonConditions(t *testing.T) {
 	h, mac := ownerDesk(t)
+	hostedAt(t, h, mac.id)
 	splitClassifier(t, h, nil)
 	res := atHome(t, h, "整理骑行清单，另写场地说明。都用英文", withCC(nil))
 	if res.Asking == nil {
@@ -246,13 +250,22 @@ func TestSplitMovePreservesCommonConditions(t *testing.T) {
 	if code, body := pick(t, h, id, decide.Split, viaDomain); code != 200 {
 		t.Fatal(code, body)
 	}
-	mac.answers(mac.dispatched(1), "已整理。")
-	mac.answers(mac.dispatched(2), "已写好。")
+	for i, answer := range []string{"已整理。", "已写好。"} {
+		cmd := mac.dispatched(i + 1)
+		if cmd.CWD != hostedRepo || cmd.PermissionMode != domain.PermBypass {
+			t.Fatalf("split part %d: %s at %s", i+1, cmd.PermissionMode, cmd.CWD)
+		}
+		mac.answers(cmd, answer)
+	}
 	w := webCall(t, h, "POST", "/api/v1/routes/"+partID(id, 0)+"/move", map[string]any{"thread_id": ""}, viaDomain)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
-	if prompt := mac.dispatched(3).UserPrompt; !strings.Contains(prompt, "本段原话：\n整理骑行清单，\n") || !strings.Contains(prompt, "都用英文") {
+	moved := mac.dispatched(3)
+	if moved.CWD != hostedRepo || moved.PermissionMode != domain.PermBypass {
+		t.Fatalf("moved part: %s at %s", moved.PermissionMode, moved.CWD)
+	}
+	if prompt := moved.UserPrompt; !strings.Contains(prompt, "本段原话：\n整理骑行清单，\n") || !strings.Contains(prompt, "都用英文") {
 		t.Fatal("更换去向后丢失分工或共同条件", prompt)
 	}
 }

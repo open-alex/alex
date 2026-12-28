@@ -28,7 +28,7 @@ type routePart struct {
 // Never turn a one-turn permission or an explicit destination into two.
 func askSplit(req SendRequest, c Classifier, just decide.Just, q *decide.Question) []int {
 	if req.ownerBinding != webOwner || req.Channel != "web" || req.feishuRoute != nil || req.Quote != "" || req.quoted != nil ||
-		len(req.AssetIDs) > 0 || req.modelPrompt != "" || req.MissionID != "" || req.PermissionMode == domain.PermBypass ||
+		len(req.AssetIDs) > 0 || req.modelPrompt != "" || req.MissionID != "" || domain.NormalizePermissionMode(req.PermissionMode) == domain.PermBypass ||
 		req.Recognition != nil || just.In == decide.Which || slices.ContainsFunc(c.Candidates, func(one ClassifierCandidate) bool { return one.Reach != "here" }) {
 		return nil
 	}
@@ -163,6 +163,8 @@ func sendParts(ctx context.Context, h *Hub, req SendRequest, log store.Route, w 
 		sub := req
 		if verb, _ := decide.Target(part.Choice); verb != decide.Stop {
 			sub.PermissionMode = partTier(ctx, h, part.Choice, least(part.Limit, req.PermissionMode, h.defaultTier(ctx)))
+			// This is the preview's ceiling, not a separate permission pick.
+			sub.placed = true
 			one.Permission = sub.PermissionMode
 		}
 		sub.Prompt, sub.ExternalMsgID = part.Text, child

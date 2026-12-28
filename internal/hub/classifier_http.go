@@ -327,17 +327,17 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 		return SendResult{}, err
 	}
 	q := quote{Message: log.Quoted, text: quoteForModel(ctx, h, log.Quoted)}
-	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, by: who.by, ownerBinding: who.ownerBinding, Tier: was.Tier, PermissionMode: log.Permission, placed: to != "", moved: true}
+	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, by: who.by, ownerBinding: who.ownerBinding, Tier: was.Tier, placed: to != "", moved: true}
 	origin, prompt := movedPart(ctx, h, log, msg.Content)
 	if parent, _ := originalPart(log.ID); parent != "" {
 		verb, _ := decide.Target(log.Choice)
 		if origin == "" || verb == decide.Stop || who.ownerBinding != webOwner || !splitTarget(ctx, h, from) {
 			return SendResult{}, refusal(say.T("原来的对话已经变了，请重新确认去处。"))
 		}
-		req.modelPrompt = prompt
+		req.modelPrompt, req.placed = prompt, true
 	}
 	if log.Permission != "" { // it goes along, and opens nothing up there
-		req.PermissionMode = lesser(log.Permission, tierOf(ctx, h, SendRequest{ThreadID: to}))
+		req.PermissionMode = lesser(log.Permission, tierOf(ctx, h, req))
 	}
 	req.PermissionMode = turnTier(ctx, h, req, log.At)
 	for _, a := range msg.Attachments {

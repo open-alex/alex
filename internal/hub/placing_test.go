@@ -108,6 +108,7 @@ func TestSentenceReachesTheTurnThatRuns(t *testing.T) {
 // said on the home page gets no more there than the home page shows.
 func TestNoGuessLeadsToFullAccess(t *testing.T) {
 	h, mac := ownerDesk(t)
+	inSettings(t, h, "auto")
 	d := sorted(t, h)
 	free := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	mac.rest(1)

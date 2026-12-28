@@ -82,6 +82,9 @@ func availableSplit(ctx context.Context, h *Hub, q *RouteQuestion) {
 // The owner's pick cannot take broader rights from another destination.
 // Keep a stricter limit if the owner switches away and then back.
 func partTier(ctx context.Context, h *Hub, choice string, limit domain.PermissionMode) domain.PermissionMode {
+	if choice == decide.New {
+		return least(limit, h.defaultTier(ctx))
+	}
 	_, id := decide.Target(choice)
 	return least(limit, tierOf(ctx, h, SendRequest{ThreadID: domain.ThreadID(id)}))
 }
