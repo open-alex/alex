@@ -4,7 +4,7 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, settledPanel } from "./fixture.js";
 import { copies, count, openBar } from "./home.js";
 
 test.use({ trace: "off" }); // the pairing credential must not end up in a report
@@ -117,8 +117,18 @@ for (const width of [390, 1440])
         if (path === "/") await openBar(page);
         const row = page.locator("[data-approval-row]");
         await expect(row).toContainText("git push origin main");
-        const [no, yes] = await Promise.all(["拒绝", "批准"].map((name) => row.getByRole("button", { name, exact: true }).boundingBox()));
-        expect(Math.min(no.height, yes.height)).toBeGreaterThanOrEqual(width === 390 ? 40 : 32);
+        // 抽屉进入视口时可能还在上移，清单刚变动的按钮也暂时不能按。
+        await settledPanel(row, { parentDialog: width === 390 && path === "/" });
+        const buttons = ["拒绝", "批准"].map(name => row.getByRole("button", { name, exact: true }));
+        await Promise.all(buttons.map(button => expect(button).toBeEnabled()));
+        const [no, yes] = await Promise.all(buttons.map(button => button.evaluate(el => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return { x, y, width, height, layoutHeight: el.offsetHeight };
+        })));
+        const minimum = width === 390 ? 40 : 32;
+        expect(Math.min(no.layoutHeight, yes.layoutHeight)).toBeGreaterThanOrEqual(minimum);
+        // 视口坐标相减可能给出 39.999939。仅容纳小于 1/1024 CSS 像素的舍入误差。
+        expect(Math.min(no.height, yes.height)).toBeGreaterThan(minimum - 1 / 1024);
         expect(no.x - yes.x - yes.width, "批准在左，拒绝在右，隔开").toBeGreaterThanOrEqual(12);
         expect(Math.abs(no.y - yes.y), "排在同一行").toBeLessThanOrEqual(1);
         if (width === 390) expect(Math.abs(no.width - yes.width)).toBeLessThanOrEqual(1);

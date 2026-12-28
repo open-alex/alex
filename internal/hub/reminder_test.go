@@ -545,13 +545,26 @@ func TestAnInstructionBesideAReminder(t *testing.T) {
 	k.remindMe("两分钟后提醒我给猫喂药", "给猫喂药")
 	mid := mustThread(t, k.h, k.tid).MissionID
 	wake := k.due()
+	var reconnect func()
 	k.does(wake, "该喂药了", func() {
 		k.call("POST", "/api/v1/missions/"+string(mid)+"/instruct", map[string]any{"instruction": "写一份照顾猫的清单", "thread_id": k.tid})
-		k.away()
+		reconnect = k.away()
 	})
 	k.h.tickControls(t.Context())
 	if lane, item := k.board(mid); lane != "等你" || !strings.HasPrefix(item.Detail, "没做完：TestNode 不在线。") {
 		t.Errorf("filed under %q: %+v", lane, item)
+	}
+	// Reconnecting must not silently replay the instruction just reported
+	// to the owner as failed. A separate background project queue may resume.
+	reconnect()
+	k.h.drainPendingMissions(t.Context())
+	items, err := k.h.store.ListMissionMailbox(t.Context(), mid)
+	if err != nil || len(items) == 0 {
+		t.Fatalf("missing instruction: %v", err)
+	}
+	last := items[len(items)-1]
+	if last.Status != "failed" || last.Instruction != "写一份照顾猫的清单" || last.SessionID != "" {
+		t.Fatalf("the offline instruction was lost or retried: %+v", last)
 	}
 }
 

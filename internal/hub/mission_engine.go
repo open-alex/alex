@@ -698,14 +698,14 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 		return
 	}
 	for _, mid := range ids {
-		h.drainMission(ctx, mid)
+		h.drainMission(ctx, mid, "")
 	}
 }
 
 // Both the periodic sweep and a delayed end-of-turn callback can find a new
 // pending item after its device has disconnected. Check readiness before
 // claiming it. A direct instruction still receives its immediate error.
-func (h *Hub) drainMission(ctx context.Context, mid domain.MissionID) {
+func (h *Hub) drainMission(ctx context.Context, mid domain.MissionID, ended domain.ThreadID) {
 	items, err := h.store.ListMissionMailbox(ctx, mid)
 	if err != nil {
 		return
@@ -719,7 +719,12 @@ func (h *Hub) drainMission(ctx context.Context, mid domain.MissionID) {
 		if it.Status != "pending" {
 			continue
 		}
-		if canTake(ctx, h, it) != nil {
+		// A direct owner instruction sent to this very conversation while it
+		// was busy has had to wait for that turn to finish. Try it once now,
+		// so a lost device is reported to the owner instead of remaining
+		// "working". A scheduler wake or an unbound project queue must wait.
+		direct := ended != "" && it.ThreadID == ended && it.OwnerEntry != "" && !it.Others && it.WaitID == ""
+		if !direct && canTake(ctx, h, it) != nil {
 			unfit = append(unfit, it.ID)
 		} else {
 			ready = true

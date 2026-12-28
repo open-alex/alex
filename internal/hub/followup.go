@@ -864,7 +864,7 @@ func goOn(ctx context.Context, h *Hub, tid domain.ThreadID, mid domain.MissionID
 		sendHeld(ctx, h, tid)
 	}()
 	if mid != "" {
-		h.drainMission(ctx, mid)
+		h.drainMission(ctx, mid, tid)
 		settleAnswered(ctx, h, tid, mid)
 	}
 }
