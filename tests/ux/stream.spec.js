@@ -308,7 +308,10 @@ test.describe(() => {
       active.push(turn.session_id);
       device.report(turn, "session.started", {});
       const url = "/api/v1/threads/" + turn.thread_id;
-      const first = "已核对交期。", second = "正在核对费用。", final = "周三交付，含税共 123 元。";
+      const first = "已核对交期。", second = "正在核对费用。";
+      const rest = ["商品", " 120", " 元", "，", "运费", " 3", " 元", "。"];
+      // The executor's final message includes the text it streamed.
+      const final = first + second + rest.join("") + "周三交付，含税共 123 元。";
       device.report(turn, "assistant.delta", { text: first });
       const detail = async () => (await request.get(url)).json();
       await expect.poll(async () => (await detail()).live_draft).toBe(first);
@@ -327,7 +330,7 @@ test.describe(() => {
       await expect.poll(() => held[1]?.snapshot.live_draft, "没收到首段，必须发起补读").toBe(first + second);
       expect(held.every(h => h.snapshot.thread.Status === "running")).toBe(true);
       // More fragments in the same gap must not spawn a request per event.
-      for (let i = 0; i < 8; i++) device.report(turn, "assistant.delta", { text: "核算中。" });
+      for (const text of rest) device.report(turn, "assistant.delta", { text });
       device.report(turn, "assistant.message", { text: final });
       device.report(turn, "session.completed", {});
       active.length = 0;
