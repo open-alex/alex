@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Parse the entire run before starting jobs. If this file is edited during
+# a long regression, Bash must not resume partway through the next version.
+{
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 mode=${1:-all}
@@ -114,3 +117,4 @@ for ids in others:
 PYTHON
 echo "回归证据 $out"
 exit "$status"
+}

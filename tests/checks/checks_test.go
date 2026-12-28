@@ -446,6 +446,9 @@ mkdir -p ux/node_modules/.bin
 cat >ux/node_modules/.bin/playwright <<'CMD'
 #!/bin/bash
 [[ "$1" == test ]] || exit 0
+if [[ -n "${EDIT_DURING_RUN:-}" ]]; then
+  printf '%16384s\nexit 17\n' ' ' > "$EDIT_DURING_RUN"
+fi
 for key in $PROBE_KEYS; do
   [[ -z "${!key-}" ]] || exit 7
 done
@@ -481,6 +484,18 @@ touch "$EXPLICIT"
 			}
 		})
 	}
+
+	t.Run("the launcher changes while the browser is open", func(t *testing.T) {
+		// Edit a disposable second copy. The running shell must still finish
+		// its own receipt checks, never execute the replacement.
+		path := filepath.Join(repo, "tests/ux/launcher.sh")
+		write(t, path, read(t, "../ux/run.sh"))
+		said, code := bash(t, repo, "bash tests/ux/launcher.sh", "PATH="+fake+":"+os.Getenv("PATH"),
+			"LINUX=0", "GO=0", "GATES=0", "LINT=0", "EVAL=0", "BROWSER=0", "EDIT_DURING_RUN="+path)
+		if code != 0 || strings.Count(said, "回归证据 ") != 2 || !strings.HasSuffix(read(t, path), "exit 17\n") {
+			t.Fatalf("lost the running script: %d\n%s", code, said)
+		}
+	})
 
 	// Both machines use the installed snapshot. Have each wait for the other
 	// to start. Serial runs cannot pass, nor can a dropped background failure.
