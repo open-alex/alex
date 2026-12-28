@@ -176,6 +176,22 @@ func (d *phoneDesk) gets(id string, names ...string) {
 	}
 }
 
+// DONE acknowledges the text. The separate file job still has to fetch all
+// chunks from the device and upload them before it can post the reply.
+func (d *phoneDesk) getsUploaded(id, name string, size int) {
+	d.Helper()
+	start := time.Now()
+	waitForCondition(d.T, 20*time.Second, func() bool {
+		return len(d.mock.took()) > 0
+	}, fmt.Sprintf("upload of %s (%d bytes) after the text reply", name, size))
+	up := d.mock.took()
+	if len(up) != 1 || up[0].Name != name || len(up[0].Data) != size {
+		d.Fatalf("expected one upload of %s (%d bytes), got %d uploads, first %q (%d bytes)", name, size, len(up), up[0].Name, len(up[0].Data))
+	}
+	d.Logf("received %s (%d bytes) after %s, checking the file reply", name, size, time.Since(start))
+	d.gets(id, name)
+}
+
 // settled is whether no answer and no file waits to be sent.
 func (d *phoneDesk) settled() bool {
 	rows, err := d.h.store.ListOutbox(d.Context(), "pending")
@@ -271,7 +287,7 @@ func TestAFileHeAsksForComesByItself(t *testing.T) {
 				t.Fatal(err)
 			}
 			d.asks("om_a", "把昨天那份报告发我", "在这里：![装修报告](<昨天/装修 报告.pdf>)\n\n数字改在 [底稿](底稿.md) 里，见 `底稿.md:3`。", func() { d.makes("底稿.md", "# 底稿") })
-			d.gets("om_a", "装修 报告.pdf")
+			d.getsUploaded("om_a", "装修 报告.pdf", len(report))
 			if up := d.mock.took(); len(up) != 1 || up[0].Kind != "pdf" || up[0].Data != report {
 				t.Fatalf("Feishu got %d files", len(up))
 			}
@@ -354,7 +370,7 @@ func TestWhatNoCardShowsComesAsAFile(t *testing.T) {
 			d := newPhoneDesk(t, false)
 			feishuOnline(t, d.h)
 			d.asks("om_a", "截个图发我看看", "截好了：![登录页](shot.png)", func() { d.makes("shot.png", picture) })
-			d.gets("om_a", "shot.png")
+			d.getsUploaded("om_a", "shot.png", len(picture))
 			if up := d.mock.took(); len(up) != 1 || up[0].Data != picture || d.mock.countPathContains("/im/v1/images", "") > d.spinners() {
 				t.Errorf("Feishu got %d", len(up))
 			}
