@@ -53,7 +53,7 @@ const test = base.extend({
       return res.json();
     }),
 });
-test.use({ entry: "domain", claude });
+test.use({ initialPermission: "auto", entry: "domain", claude });
 
 // A path is long and has no spaces. All of it is to be read.
 const fits = async (box) => expect(await box.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

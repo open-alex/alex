@@ -74,7 +74,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 });
 `;
 
-test.use({ claude, codex, trace: "off" });
+test.use({ claude, codex, initialPermission: "auto", trace: "off" });
 
 function asksFirst(entry, width) {
   test(`Claude 用完额度由 Codex 接着做，改文件前先来问，同意才写 ${entry} ${width}`, async ({ page, request, hubHome }) => {
@@ -124,9 +124,9 @@ function asksFirst(entry, width) {
   });
 }
 
-// Nobody has chosen a permission here. That is auto, before and after the change.
+// An explicit Auto preference survives a handoff.
 function goesOnInAuto(entry, width) {
-  test(`没选过权限时，Codex 按「自动」接着做，不来问 ${entry} ${width}`, async ({ page, request, hubHome }) => {
+  test(`设置选了自动时，Codex 按「自动」接着做，不来问 ${entry} ${width}`, async ({ page, request, hubHome }) => {
     await page.setViewportSize({ width, height: 880 });
     const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }, { harness: "codex" }], is_default: true } });
     expect(tier.ok()).toBeTruthy();

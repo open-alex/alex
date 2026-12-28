@@ -58,6 +58,7 @@ const waitForQueue = -1;
 const calc = (result, seconds = 0) => `package qa\n\nconst seconds = ${seconds}\n\nfunc result() int { return ${result} }\n`;
 
 const test = fixture.extend({
+  initialPermission: "auto",
   claude,
   repo: async ({ hubHome }, use) => {
     const work = join(hubHome, "work"), repo = join(work, "repo"), scratch = join(hubHome, "scratch");

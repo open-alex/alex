@@ -23,7 +23,7 @@ fs.appendFileSync(process.env.HOME + "/turns", JSON.stringify({ words, mode, pro
   line({ type: "result", is_error: false, result: text, usage: { input_tokens: 1, output_tokens: 1 } });
 })();
 `;
-test.use({ claude, entry: "domain" });
+test.use({ initialPermission: "auto", claude, entry: "domain" });
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const box = (page) => page.locator("main textarea:visible");

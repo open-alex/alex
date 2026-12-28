@@ -196,6 +196,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     );
     if (browser) hop = await ownerHTTPS(root, { cwd: root });
     await start();
+    await api("config", { default_permission: "auto" }, "PATCH");
     if (hop) hop.hub = base;
     site = base;
     const viaDomain = async () => {

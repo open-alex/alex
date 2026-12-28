@@ -4,7 +4,7 @@ import { captureProof, example } from "./demo-device.js";
 import { test, expect, capture } from "./fixture.js";
 import { asks } from "./tools.js";
 
-test.use({
+test.use({ initialPermission: "auto",
   entry: "domain",
   continuationJudge: async ({}, use) => {
     const judge = http.createServer(async (req, res) => {

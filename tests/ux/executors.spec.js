@@ -4,6 +4,8 @@ import { connect, pair } from "./device.js";
 import { test, expect, capture, inMenu } from "./fixture.js";
 import { efforts, letGo, models, option, runBy, unfold } from "./home.js";
 
+test.use({ initialPermission: "auto" });
+
 // Answers the way the real one does. The words decide what it does with the turn.
 const claude = `#!${process.execPath}
 const args = process.argv.slice(2);

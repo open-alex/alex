@@ -6,6 +6,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+test.use({ initialPermission: "auto" });
+
 test.use({ entry: "domain" });
 
 async function says(page, text) {

@@ -5,7 +5,7 @@ import { asking as claude } from "./asking.js";
 import { test, expect, capture } from "./fixture.js";
 import { bar, mine as said, mode, openBar, waits } from "./home.js";
 
-test.use({ claude, trace: "off" });
+test.use({ initialPermission: "auto", claude, trace: "off" });
 
 const web = { "X-Alex-Web": "1" };
 const read = async (request, path) => (await request.get("/api/v1/" + path, { headers: web })).json();

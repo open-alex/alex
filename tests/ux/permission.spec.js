@@ -9,6 +9,8 @@ import { test, expect, capture, settingsSection } from "./fixture.js";
 import { asks } from "./tools.js";
 import { anew, enter, letGo, lineShut, mode } from "./home.js";
 
+test.use({ initialPermission: "auto" });
+
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const trigger = (page) => page.locator("[data-perm-trigger]:visible");
 const tier = (page, name) => page.getByRole("radio", { name: new RegExp("^" + name) });

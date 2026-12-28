@@ -75,7 +75,7 @@ const test = base.extend({
       return res.json();
     }),
 });
-test.use({ entry: "domain", claude });
+test.use({ initialPermission: "auto", entry: "domain", claude });
 test.describe.configure({ timeout: 90_000 }); // each look at a copy starts Git some forty times
 const expect = soon.configure({ timeout: 20_000 });
 

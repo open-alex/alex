@@ -70,6 +70,9 @@ export const test = base.extend({
   entry: ["local", { option: true }],
   // The Hub's own time zone, for specs where it differs from the browser's.
   hubZone: [undefined, { option: true }],
+  // Only scenarios for a pre-existing policy set this. A clean Hub keeps
+  // its real default, including after a restart.
+  initialPermission: [undefined, { option: true }],
   toolPath: [undefined, { option: true }],
   continuationJudge: [undefined, { option: true }],
   // A stand-in for the claude program. With it the local device offers cc as well.
@@ -90,7 +93,7 @@ export const test = base.extend({
     const home = await realpath(await mkdtemp(join(tmpdir(), "alex-ux-")));
     try { await use(home); } finally { await rm(home, { recursive: true, force: true }); }
   },
-  site: async ({ hubHome: home, entry, hubZone, toolPath, continuationJudge, claude, codex, volume, here, sealed, roots }, use, info) => {
+  site: async ({ hubHome: home, entry, hubZone, initialPermission, toolPath, continuationJudge, claude, codex, volume, here, sealed, roots }, use, info) => {
     const binary = resolve(process.env.UX_BIN || "./bin/alex");
     const programs = Object.entries({ claude, codex }).filter(([, script]) => script);
     for (const [name, script] of programs) await writeFile(join(home, name), script, { mode: 0o700 });
@@ -132,6 +135,13 @@ export const test = base.extend({
         method: "PUT", headers: { Origin: url, "X-Alex-Web": "1" }, body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
       });
       expect(setup.ok).toBeTruthy();
+      if (initialPermission) {
+        const set = await fetch(url + "/api/v1/config", {
+          method: "PATCH", headers: { Origin: url, "X-Alex-Web": "1", "Content-Type": "application/json" },
+          body: JSON.stringify({ default_permission: initialPermission }),
+        });
+        expect(set.ok, await set.text()).toBeTruthy();
+      }
       if (hop) hop.hub = url;
       await use({ url: hop?.origin ?? url, token: hop?.token, hub: url, leave: (id) => stop(others.get(id)), restart, rest: () => hop?.rest() }); // devices connect to hub
     } finally {

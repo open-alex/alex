@@ -3,6 +3,8 @@ import { decider, useDecider } from "./decider.js";
 import { asks, looks } from "./tools.js";
 import { anew, answers, enter, mode } from "./home.js";
 
+test.use({ initialPermission: "auto" });
+
 // The owner's own sentences, said the way the owner says them. Every case runs
 // on localhost and again through the signed-in HTTPS entry.
 const button = (page, name) => page.getByRole("button", { name, exact: true });

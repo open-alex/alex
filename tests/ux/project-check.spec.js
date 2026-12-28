@@ -15,6 +15,7 @@ console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}
 console.log(JSON.stringify({type:"result",result:"改好了",usage:{input_tokens:8,output_tokens:6}}));`;
 
 const test = fixture.extend({
+  initialPermission: "auto",
   claude,
   verification: ["command", { option: true }],
   repo: async ({ hubHome, verification }, use) => {

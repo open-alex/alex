@@ -190,6 +190,8 @@ export default class RequiredFlows {
       "daily.spec.js": 4,
       "split-routes.spec.js": 3,
       "topic-notes.spec.js": 3,
+      "availability.spec.js": 4,
+      "feishu-day.spec.js": 1,
     };
     // A focused run has its own directory and receipt. It can never replace a full gate.
     const wanted = this.selected ? new Set(this.selected) : null;

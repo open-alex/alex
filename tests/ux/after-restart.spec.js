@@ -3,7 +3,7 @@ import { connect, pair } from "./device.js";
 import { waits } from "./home.js";
 
 // Alex 换新版本要重启，电脑也会重启。没发出去的话和做到一半的事，回来以后自己接着，不用他再说一遍。
-test.use({ entry: "domain", here: false, viewport: { width: 1440, height: 900 } });
+test.use({ initialPermission: "auto", entry: "domain", here: false, viewport: { width: 1440, height: 900 } });
 
 test("排着的那句和做到一半的那一轮，重启以后自己接着做，都带着他的全局指令；中途改了指令就停下写明", async ({ page, request, site }) => {
   test.setTimeout(90_000); // Alex 重启一次，设备重启两次

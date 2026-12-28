@@ -12,7 +12,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 # These files run with the fake device and a real browser over the owner entry.
-CI = {"owner-https", "task-sync", "task-pane", "queue-status", "mission-review", "table-reader"}
+CI = {"owner-https", "task-sync", "task-pane", "queue-status", "mission-review", "table-reader", "availability", "feishu-day"}
 # These are first checks for changed paths, not a substitute for the full run.
 AREAS = {
     r"mission|reached|queue.status|ownerlist|task-?pane|taskoutcome": {"mission-review", "task-pane", "queue-status"},
@@ -39,6 +39,8 @@ AREAS = {
     r"assistant[_-]?identity|managed_instructions": {"assistant-identity"},
     r"settings|personal|profile": {"settings"},
     r"approval|permission": {"permission"},
+    r"availability|/tiers[.]go|modelspage|useRunner|runtime_config|/node_hub[.]go": {"availability"},
+    r"permission|availability|runtime_config|/adapter/(?:codex|claude)[.]go": {"feishu-day"},
     r"permission|followup|/lib/composer\.": {"followup"},
     r"worktree|copy|copies": {"copy"},
     r"shell/|palette|menu": {"palette", "menu"},

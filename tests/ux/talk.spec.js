@@ -298,7 +298,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
 
 for (const [entry, width] of [["domain", 1440], ["local", 390]])
   test.describe("改了文件的 " + entry + " " + width, () => {
-    test.use({ entry, claude: asking, viewport: { width, height: 844 } });
+    test.use({ entry, initialPermission: "auto", claude: asking, viewport: { width, height: 844 } });
 
     test("上面写着谁在哪台设备上做、改了几行；看着改动时有要批准的，标签上写着，点回去就看到；卡上能看原始请求", async ({ page, request, hubHome }) => {
       // Three CLI turns, two approval receipts and the Git diff share

@@ -5,7 +5,7 @@ import { answers, count, mine, openBar, place, runBy, settled } from "./home.js"
 import { asks } from "./tools.js";
 
 // 额度用完、又没有别家能接的，到它自己报的时刻接着做。替身几秒后就恢复，或者两小时后才恢复。
-test.use({ entry: "domain" });
+test.use({ initialPermission: "auto", entry: "domain" });
 
 const twoHours = "[FAKE:LIMIT:1:7200]";
 const waitsLine = /^额度用完了，约 (\d\d-\d\d )?\d\d:\d\d 恢复，到点自己接着做/;

@@ -370,6 +370,7 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
     send({id,result:{thread:{id:params.threadId||"qa-"+process.pid},sandbox:{type},approvalPolicy,approvalsReviewer}});
   }
   if (method==="turn/start") {
+    require("node:fs").appendFileSync(process.env.HOME+"/turn-policies", JSON.stringify([params.sandboxPolicy?.type,params.approvalPolicy])+"\\n");
     send({method:"item/completed",params:{item:{type:"agentMessage",text:"回归任务完成"}}});
     send({method:"turn/completed",params:{turn:{status:"completed"}}});
   }
@@ -391,7 +392,7 @@ test("在设置里选的权限重启后还在，网页和飞书私聊新开的�
     await writeFile(join(home, "codex"), obeys, { mode: 0o700 });
     execFileSync(binary, ["hub", "init"], opts);
     for (const next of ["询问", "完全放开", "自动", ""]) {
-      const now = ["自动", "询问", "完全放开", "自动"][at];
+      const now = ["完全放开", "询问", "完全放开", "自动"][at];
       let log = "";
       const hub = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", "codex"], opts);
       const exit = once(hub, "exit");
@@ -412,11 +413,19 @@ test("在设置里选的权限重启后还在，网页和飞书私聊新开的�
         await page.locator("main textarea").fill("整理值班手册");
         await page.getByRole("button", { name: "发送消息", exact: true }).click();
         await expect(page.getByText("回归任务完成", { exact: true })).toBeVisible();
-        const said = await page.request.post(feishu + "webhook", { headers, data: { chat_id: "oc_" + at, chat_type: "p2p", sender_id: "ou_qa", message_id: "om_" + at, msg_type: "text", text: "起草发布说明" } });
+        const said = await page.request.post(feishu + "webhook", { headers, data: { chat_id: "oc_" + at, chat_type: "p2p", sender_id: "ou_qa", message_id: "om_" + at, msg_type: "text", text: "看下今天我能做什么" } });
         await page.goto(url + "/c/" + (await said.json()).thread_id);
         await expect(page.getByText("回归任务完成", { exact: true })).toBeVisible();
-        told.push(native[now], native[now]);
+        // This HTTP fixture has no signed owner binding. Its first message
+        // cannot inherit the implicit owner grant. feishu-day covers the
+        // authenticated private chat over the bot connection.
+        const hook = at === 0 ? "自动" : now;
+        told.push(native[now], native[hook]);
         expect(await calls()).toEqual(told);
+        const policies = (await readFile(join(home, "turn-policies"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
+        const actual = { "询问": ["readOnly", "on-request"], "自动": ["workspaceWrite", "on-request"], "完全放开": ["dangerFullAccess", "never"] };
+        expect(policies.slice(-2)).toEqual([actual[now], actual[hook]]);
+        expect(policies).toHaveLength(told.length);
 
         if (next) {
           await page.goto(url + "/settings?section=permission");
