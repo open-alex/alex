@@ -55,6 +55,10 @@ export async function ownerHTTPS(home, options) {
       req.pipe(forward);
     },
   );
+  // Bound idle sockets to the fixture lifetime. Node's default 5 s + 1 s
+  // timer can close an idle connection while the next assertion reuses it.
+  // Scenarios that exercise a disconnect explicitly call rest() below.
+  proxy.keepAliveTimeout = 0;
   proxy.listen(0, "127.0.0.1");
   await once(proxy, "listening");
   hop.origin = "https://127.0.0.1:" + proxy.address().port;
