@@ -15,10 +15,32 @@ const response = [
   "核对时用的是 `release.json`，可在原对话继续补充。",
 ].join("\n");
 
+// Check the rendered table edges, not only the outer answer bubble: a
+// shrink-wrapped preview can leave half the reading column empty.
+async function tableEdges(page, phase) {
+  const rect = await page.locator("[data-turn-answer] table").last().evaluate(table => {
+    const edges = el => {
+      const { left, right, width } = el.getBoundingClientRect();
+      return { left, right, width, center: (left + right) / 2 };
+    };
+    const composer = document.querySelector("main .companion-composer-dock .composer");
+    return { table: edges(table), viewport: edges(table.closest("[data-table]")),
+      body: edges(table.closest("[data-turn-answer]")), input: edges(composer), screen: innerWidth };
+  });
+  await test.info().attach(phase + "-table.json", {contentType:"application/json", body:JSON.stringify(rect)});
+  const { body, table, viewport, input, screen } = rect;
+  for (const part of [viewport, table]) {
+    expect.soft(Math.abs(part.left - body.left), phase + "：左侧对齐正文").toBeLessThanOrEqual(1);
+    expect.soft(Math.abs(part.right - body.right), phase + "：右侧铺满正文").toBeLessThanOrEqual(1);
+    expect.soft(Math.abs(part.center - input.center), phase + "：与输入框共用中线").toBeLessThanOrEqual(2);
+  }
+  if (screen === 1440) expect.soft(Math.abs(body.width - input.width), phase + "：桌面正文宽度").toBeLessThanOrEqual(2);
+}
+
 for (const width of [390, 1440]) {
   test("会话正文使用阅读栏全宽，过程按时间列在结论之前，不重复摘要 " + width, async ({ page, site, request }) => {
     await page.setViewportSize({ width, height: 900 });
-    const device = await laptop(request,site);
+    const device = await laptop(request, site, { harnesses: [{ Harness: "codex", Status: "ready", Capabilities: { asks: true } }] });
     const release = Promise.withResolvers();
     let switched = false;
     await page.route("**/api/v1/timeline/*", async route => {
@@ -36,6 +58,8 @@ for (const width of [390, 1440]) {
       Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => { window.copied = text; } } });
     });
     try {
+      const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "codex" }], is_default: true } });
+      expect(tier.ok()).toBeTruthy();
       await page.goto("/c");
       const identity = page.locator("[data-remote-access]");
       await expect(identity).toContainText("已登录 · 本人");
@@ -65,6 +89,7 @@ for (const width of [390, 1440]) {
         await expect(activity.locator('[data-bar="doing"]')).toBeVisible();
         await expect(current).toHaveClass(/is-running/);
       }
+      await tableEdges(page,"stream");
       await capture(page,"streaming");
       await page.evaluate(() => {
         const frames = [];
@@ -113,6 +138,7 @@ for (const width of [390, 1440]) {
       expect.soft(frames.every(frame => frame.y !== undefined && frame.previews === 1), "完成前后没有空帧或双份摘要").toBe(true);
       const positions = frames.map(frame => frame.y);
       expect.soft(Math.max(...positions) - Math.min(...positions), "短摘要完成时正文不多出一行").toBeLessThan(8);
+      await tableEdges(page,"final");
       await capture(page,"conclusion");
       await toggle.click();
       await expect(trace.locator("[data-trace-thinking]")).toHaveText(["需要在变更清单里核对迁移负责人。"]);
@@ -125,7 +151,7 @@ for (const width of [390, 1440]) {
       await settledPanel(trace);
       const after = (await body.boundingBox()).y;
       expect.soft(Math.abs(after - before), "迟到的执行信息不再挤动正文").toBeLessThan(2);
-      expect.soft(((await trace.innerText()).match(/fake/gi) ?? []).length, "同一执行器只列一次").toBe(1);
+      expect.soft(((await trace.innerText()).match(/codex/gi) ?? []).length, "同一执行器只列一次").toBe(1);
       await expect.soft(ran).toContainText("review-7");
       await expect(ran).toContainText("日常主力");
       await expect(ran).toContainText("100 token");
@@ -153,6 +179,7 @@ for (const width of [390, 1440]) {
         await expect(toggle).toHaveAttribute("aria-expanded","true");
       }
       await settledPanel(trace);
+      await tableEdges(page,"tools");
       await capture(page,"with-steps");
       await command.click();
       await expect(trace.locator("[data-shell-card]")).toHaveCount(0);
@@ -165,7 +192,7 @@ for (const width of [390, 1440]) {
       await page.reload();
       await expect(page.locator("[data-turn-answer] table tbody tr")).toHaveCount(3);
       await toggle.click();
-      await expect(trace.locator("[data-turn-executor]")).toHaveText("fake");
+      await expect(trace.locator("[data-turn-executor]")).toHaveText("Codex");
       await expect(trace.locator("[data-ran]")).toContainText("Claude Code");
       await expect(trace.locator("[data-ran] [title]")).toHaveAttribute("title","review-7");
     } finally {release.resolve();device.leave()}
