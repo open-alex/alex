@@ -76,7 +76,7 @@ func connectClaude(t *testing.T, ctx context.Context, cli, shim string, tune ...
 	for _, set := range tune {
 		set(d)
 	}
-	go func() { _ = d.Run(ctx) }()
+	t.Cleanup(runTestDaemon(ctx, d))
 	select {
 	case h := <-ready:
 		return d, h

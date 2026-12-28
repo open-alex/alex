@@ -46,8 +46,9 @@ func TestDeviceLooksForItsHubWhenItGoesQuiet(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.beat, d.silence = 50*time.Millisecond, 400*time.Millisecond
-	go func() { _ = d.Run(t.Context()) }()
 	defer func() { _ = d.Close(t.Context()) }()
+	stop := runTestDaemon(t.Context(), d)
+	defer stop()
 
 	first := <-arrived
 	select {

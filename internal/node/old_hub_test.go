@@ -64,7 +64,8 @@ func TestNewDeviceWorksWithOldHubAndRefusesUnknownRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = d.Close(context.Background()) }()
-	go func() { _ = d.Run(ctx) }()
+	stop := runTestDaemon(ctx, d)
+	defer stop()
 
 	for _, id := range []string{"q1", "q2"} {
 		select {

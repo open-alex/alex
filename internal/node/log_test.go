@@ -1,13 +1,14 @@
 package node
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -16,6 +17,15 @@ import (
 
 	"github.com/open-alex/alex/internal/protocol"
 )
+
+// Close waits for device jobs, not the reconnect loop. Stop and join Run
+// before returning from a test that shares the package logger with the next one.
+func runTestDaemon(parent context.Context, d *Daemon) func() {
+	ctx, cancel := context.WithCancel(parent)
+	var loop sync.WaitGroup
+	loop.Go(func() { _ = d.Run(ctx) })
+	return func() { cancel(); loop.Wait() }
+}
 
 // The log is read the next morning, next to the Hub's, to learn when the device was gone.
 func TestEveryLineOfTheDeviceLogHasItsTime(t *testing.T) {
@@ -44,16 +54,19 @@ func TestEveryLineOfTheDeviceLogHasItsTime(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	read, write := io.Pipe()
-	Log.SetOutput(write)
-	defer Log.SetOutput(os.Stderr)
-	defer func() { _ = read.Close() }()
 	d, err := NewDaemon(t.Context(), DaemonConfig{NodeName: "mac", NodeDir: t.TempDir(), HubWSURL: "ws" + strings.TrimPrefix(srv.URL, "http")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	go func() { _ = d.Run(t.Context()) }()
 	defer func() { _ = d.Close(t.Context()) }()
+	read, write := io.Pipe()
+	previous := Log.Writer()
+	Log.SetOutput(write)
+	defer Log.SetOutput(previous)
+	stop := runTestDaemon(t.Context(), d)
+	defer stop()
+	// A failing assertion can leave Run blocked writing another line.
+	defer func() { _ = read.Close() }()
 
 	stamped := regexp.MustCompile(`^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d alex node "mac" `)
 	buf := make([]byte, 4096)

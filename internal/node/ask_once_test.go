@@ -93,7 +93,8 @@ func TestAskOnceDoesNotOutliveTheProgram(t *testing.T) {
 	}
 	life, leave := context.WithCancel(t.Context())
 	defer leave()
-	go func() { _ = d.Run(life) }()
+	stop := runTestDaemon(life, d)
+	defer stop()
 	asked := func() int {
 		raw, _ := os.ReadFile(pid)
 		n, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
