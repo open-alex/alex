@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -28,7 +27,7 @@ type quietNotice struct {
 	Version string
 }
 
-func (h *Hub) patrolQuiet(ctx context.Context) (map[string]quietNotice, error) {
+func patrolQuiet(ctx context.Context, h *Hub) (map[string]quietNotice, error) {
 	state := map[string]quietNotice{}
 	raw, err := h.store.GetSystemState(ctx, patrolQuietKey)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -45,12 +44,12 @@ func (h *Hub) patrolQuiet(ctx context.Context) (map[string]quietNotice, error) {
 
 // Caller holds rsiMu. Keep the observations separate from the owner's choice
 // so a refresh cannot undo it or move the 30-day deadline.
-func (h *Hub) patrolNotices(ctx context.Context) ([]RSIProposal, []RSIProposal, error) {
-	findings, err := h.savedNotices(ctx)
+func patrolNotices(ctx context.Context, h *Hub) ([]RSIProposal, []RSIProposal, error) {
+	findings, err := savedNotices(ctx, h)
 	if err != nil {
 		return nil, nil, err
 	}
-	state, err := h.patrolQuiet(ctx)
+	state, err := patrolQuiet(ctx, h)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -93,7 +92,7 @@ type trackedFailure struct {
 
 // A session can fail more than once, recover, and change its model. Count
 // the original events, then rank only the conversations still visible today.
-func (h *Hub) patrolGroups(ctx context.Context) ([]patrolGroup, []trackedFailure, error) {
+func patrolGroups(ctx context.Context, h *Hub) ([]patrolGroup, []trackedFailure, error) {
 	until := h.now()
 	failures, err := h.store.PatrolFailures(ctx, until.AddDate(0, 0, -14), until)
 	if err != nil {
@@ -190,61 +189,11 @@ func (h *Hub) patrolGroups(ctx context.Context) ([]patrolGroup, []trackedFailure
 	return groups, tracked, nil
 }
 
-func (h *Hub) showPatrolReview(w http.ResponseWriter, r *http.Request) {
-	if !h.ownerWorkspace(r) || !onHisPage(h, r) {
-		http.Error(w, say.T(ownerOnly), http.StatusForbidden)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	ctx := r.Context()
-	h.rsiMu.Lock()
-	shown, quiet, err := h.patrolNotices(ctx)
-	h.rsiMu.Unlock()
-	if err != nil {
-		http.Error(w, say.T("暂时无法读取巡检记录。"), http.StatusInternalServerError)
-		return
-	}
-	groups, tracked, err := h.patrolGroups(ctx)
-	if err != nil {
-		http.Error(w, say.T("暂时无法读取巡检记录。"), http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"proposals": shown, "acknowledged": quiet, "failures": groups, "tracked": tracked})
-}
-
-var errPatrolChanged = errors.New("patrol changed")
-
-type patrolChange struct {
-	Action  string `json:"action"`
-	ID      string `json:"id"`
-	Version string `json:"version"`
-}
-
-func (h *Hub) changePatrolReview(w http.ResponseWriter, r *http.Request) {
-	var change patrolChange
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&change); err != nil || change.ID == "" || change.Version == "" ||
-		!slices.Contains([]string{"record", "acknowledge", "restore"}, change.Action) {
-		http.Error(w, say.T("无法识别这次巡检操作。"), http.StatusBadRequest)
-		return
-	}
-	h.rsiMu.Lock()
-	id, err := h.applyPatrolChange(r.Context(), change)
-	h.rsiMu.Unlock()
-	switch {
-	case errors.Is(err, errPatrolChanged):
-		http.Error(w, say.T("巡检结果已更新，请刷新后再试。"), http.StatusConflict)
-	case err != nil:
-		http.Error(w, say.T("没有保存这次操作，请重试。"), http.StatusInternalServerError)
-	default:
-		writeJSON(w, http.StatusOK, map[string]any{"mission_id": id})
-	}
-}
-
 // All changes are manual. The owner gets a normal, unassigned mission with
 // review criteria. Nothing is dispatched, moved, approved or sent here.
-func (h *Hub) applyPatrolChange(ctx context.Context, change patrolChange) (domain.MissionID, error) {
+func applyPatrolChange(ctx context.Context, h *Hub, change patrolChange) (domain.MissionID, error) {
 	if change.Action == "record" {
-		groups, _, err := h.patrolGroups(ctx)
+		groups, _, err := patrolGroups(ctx, h)
 		if err != nil {
 			return "", err
 		}
@@ -273,7 +222,7 @@ func (h *Hub) applyPatrolChange(ctx context.Context, change patrolChange) (domai
 		}
 		return "", errPatrolChanged
 	}
-	shown, quiet, err := h.patrolNotices(ctx)
+	shown, quiet, err := patrolNotices(ctx, h)
 	if err != nil {
 		return "", err
 	}
@@ -285,7 +234,7 @@ func (h *Hub) applyPatrolChange(ctx context.Context, change patrolChange) (domai
 		if item.ID != change.ID || item.Version != change.Version {
 			continue
 		}
-		state, err := h.patrolQuiet(ctx)
+		state, err := patrolQuiet(ctx, h)
 		if err != nil {
 			return "", err
 		}

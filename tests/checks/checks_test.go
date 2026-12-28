@@ -802,6 +802,10 @@ for name in ("delivery.go", "takeover.go", "new_entry.go"):
     _, go = plan(["internal/hub/" + name])
     if not {"TestEveryStartOfATurnHasARow", "TestEveryAddressThatBeginsTurnsIsTried"} <= go["./internal/hub"]:
         raise SystemExit("dispatch entry coverage missing for " + name)
+    if "TestHubDoesNotGrow" not in go.get("./internal/archtest", set()):
+        raise SystemExit("Hub growth check missing for " + name)
+if "./internal/archtest" in plan(["internal/hub/isolated_test.go"])[1]:
+    raise SystemExit("a test-only edit does not add production methods")
 `
 	if out, err := exec.Command("python3", "-c", probe).CombinedOutput(); err != nil {
 		t.Fatalf("inaccurate focused selection: %v\n%s", err, out)

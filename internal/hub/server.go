@@ -1916,67 +1916,7 @@ func routes(h *Hub) *http.ServeMux {
 		writeJSON(w, http.StatusOK, st)
 	})
 
-	// Self-checks never dispatch or approve work.
-	mux.HandleFunc("POST /api/v1/rsi/review", h.changePatrolReview)
-	mux.HandleFunc("/api/v1/rsi/proposals", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		if r.URL.Query().Get("review") == "1" {
-			h.showPatrolReview(w, r)
-			return
-		}
-		list, err := h.ListRSIProposals(r.Context())
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"proposals": list})
-	})
-	mux.HandleFunc("/api/v1/rsi/patrol", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		created, err := h.RunRSIPatrol(r.Context())
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"created": created})
-	})
-	mux.HandleFunc("/api/v1/rsi/proposals/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		path := strings.TrimPrefix(r.URL.Path, "/api/v1/rsi/proposals/")
-		parts := strings.Split(strings.Trim(path, "/"), "/")
-		if len(parts) != 2 || parts[1] != "resolve" {
-			http.NotFound(w, r)
-			return
-		}
-		var req struct {
-			Approved bool   `json:"approved"`
-			Resolver string `json:"resolver"`
-			Note     string `json:"note"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid json", http.StatusBadRequest)
-			return
-		}
-		p, err := h.ResolveRSIProposal(r.Context(), parts[0], req.Approved, req.Resolver, req.Note)
-		if err != nil {
-			code := http.StatusBadRequest
-			if strings.Contains(err.Error(), "not found") {
-				code = http.StatusNotFound
-			}
-			http.Error(w, err.Error(), code)
-			return
-		}
-		writeJSON(w, http.StatusOK, p)
-	})
+	patrolRoutes(h, mux)
 
 	// v0.4.0: Litestream incremental WAL backup status & config (strictly excludes cache/sag2.db).
 	mux.HandleFunc("/api/v1/backup/litestream/status", func(w http.ResponseWriter, r *http.Request) {

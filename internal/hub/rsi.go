@@ -38,11 +38,11 @@ type RSIProposal struct {
 func (h *Hub) ListRSIProposals(ctx context.Context) ([]RSIProposal, error) {
 	h.rsiMu.Lock()
 	defer h.rsiMu.Unlock()
-	shown, _, err := h.patrolNotices(ctx)
+	shown, _, err := patrolNotices(ctx, h)
 	return shown, err
 }
 
-func (h *Hub) savedNotices(ctx context.Context) ([]RSIProposal, error) {
+func savedNotices(ctx context.Context, h *Hub) ([]RSIProposal, error) {
 	found := []RSIProposal{}
 	raw, err := h.store.GetSystemState(ctx, rsiFoundKey)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -137,7 +137,7 @@ func (h *Hub) RunRSIPatrol(ctx context.Context) ([]RSIProposal, error) {
 	if err := h.store.SetSystemState(ctx, rsiFoundKey, string(raw)); err != nil {
 		return nil, err
 	}
-	shown, _, err := h.patrolNotices(ctx)
+	shown, _, err := patrolNotices(ctx, h)
 	return shown, err
 }
 
