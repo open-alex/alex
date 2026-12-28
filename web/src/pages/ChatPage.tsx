@@ -10,6 +10,7 @@ import { CopyNotice } from "@/components/chat/CopyNotice";
 import { useDrop } from "@/components/chat/DropFiles";
 import { Talk, type TalkHandle } from "@/components/chat/Talk";
 import { TalkTop } from "@/components/chat/TalkTop";
+import { FlowDialog, flowActive } from "@/components/chat/FlowDialog";
 import { threadActivity } from "@/components/chat/threadActivity";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { useSeen } from "@/components/chat/useSeen";
@@ -58,6 +59,7 @@ export function ChatPage() {
   /** 送到了、对话里还没读到的那几句，先照样子留着，读到了再换下来，中间不空一下。 */
   const [landed, setLanded] = useState<{ it: Sent; thread: string; at: number }[]>([]);
   const [panel, setPanel] = useState(false);
+  const [flowOpen, setFlowOpen] = useState(false);
   const talk = useRef<TalkHandle>(null);
   const phone = usePhone();
   const newTalk = useNewTalk();
@@ -82,6 +84,7 @@ export function ChatPage() {
     queryFn: ({ signal }) => api.threadDetail(activeId!,replyID,signal),
     enabled: !!activeId,
     refetchInterval: (q) => {
+      if (flowOpen && q.state.data?.flows?.some(flowActive)) return 3000;
       const state = q.state.data?.handover?.state;
       return state === "going" || state === "ending" ? 5000 : state ? 20000 : false;
     },
@@ -134,6 +137,7 @@ export function ChatPage() {
     setMainTab("chat");
     setDiffTabOpen(false);
     setDiffTabDismissed(false);
+    setFlowOpen(false);
     setErrMsg(null);
   }, [activeId]);
 
@@ -400,6 +404,7 @@ export function ChatPage() {
               waits={asked.length > 0}
               onNew={phone ? handleNewChat : undefined}
               onTask={openTask}
+              onFlow={detailQ.data?.flows?.length ? () => { setFlowOpen(true); void detailQ.refetch(); } : undefined}
               onSources={() => {
                 setPaneFilePath(undefined);
                 setPaneTab("sources");
@@ -552,6 +557,9 @@ export function ChatPage() {
               </>
             )}
           </section>
+          {activeId && !!detailQ.data?.flows?.length && (
+            <FlowDialog key={activeId} thread={activeId} flows={detailQ.data.flows} open={flowOpen} onOpenChange={setFlowOpen} />
+          )}
           {/* 挨在右边的一栏，窄的时候盖住整页。 */}
           <WorktreeDrawer
             open={paneOpen}

@@ -678,6 +678,18 @@ export interface ThreadLatestSession {
   status?: string;
 }
 
+export interface WorkFlow {
+  id: string;
+  kind: "parallel" | "meet";
+  root: string;
+  title: string;
+  state: string;
+  parts: { title: string; state: string; thread_id?: string; reply_id?: string; why?: string }[];
+  reply_id?: string;
+  why?: string;
+  at?: string;
+}
+
 export interface ThreadInfo {
   ID: string;
   ChatID: string;
@@ -1561,6 +1573,7 @@ export const api = {
       /** The handover below, as an answer about the progress puts it. */
       coverage?: string;
       handover?: Handover;
+      flows?: WorkFlow[];
       /** The conversation this one was opened from. */
       came_from?: { id: string; title: string };
       stop_note?: string;
@@ -1667,6 +1680,8 @@ export const api = {
     reqJSON<{ text: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/wait/${encodeURIComponent(turn)}`, { method: "DELETE", headers: webHeaders, ...soon() }),
   stopContinuation: (threadId: string, id: string) =>
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/interrupt?continuation=${encodeURIComponent(id)}`, { method: "POST", headers: webHeaders }),
+  interruptFlow: (root: string, flow: string) =>
+    reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(root)}/interrupt?flow=${encodeURIComponent(flow)}`, { method: "POST", headers: webHeaders }),
   interruptThread: (threadId: string) =>
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/interrupt`, {
       method: "POST",
