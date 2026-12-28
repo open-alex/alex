@@ -520,6 +520,7 @@ func TestAnOldClaudeDoesNotTakeOver(t *testing.T) {
 // Feishu shows no tier, so it says when a turn does not have the conversation's.
 func TestFeishuSaysThatATurnHasItsOwnTier(t *testing.T) {
 	h, mac, mock := feishuDesk(t)
+	inSettings(t, h, "auto")
 	onlyThese(t, h, domain.HarnessCC)
 	d := sorted(t, h)
 	free := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})

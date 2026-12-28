@@ -429,6 +429,7 @@ func TestWorkWaitsForWorkThatWaitsForItsQuota(t *testing.T) {
 	}
 	begin := func(t *testing.T) (*afterRig, SendResult, SendResult) {
 		r := newAfterRig(t)
+		inSettings(t, r.h, "auto")
 		letHimIn(t, r.h)
 		first := r.begins("依赖升级")
 		return r, first, r.after(first.ThreadID, "等依赖升级那条做完再发新版", next)
@@ -443,6 +444,7 @@ func TestWorkWaitsForWorkThatWaitsForItsQuota(t *testing.T) {
 	})
 	t.Run("已经在等额度的时候才说", func(t *testing.T) {
 		r := newAfterRig(t)
+		inSettings(t, r.h, "auto")
 		letHimIn(t, r.h)
 		first := r.begins("依赖升级")
 		says := limit(r, first)
@@ -473,6 +475,7 @@ func TestWorkWaitsForWorkThatWaitsForItsQuota(t *testing.T) {
 // It would go on in his own directory once the copy is gone, and he wants no more of it.
 func TestACopyThatIsThrownAwayDoesNotGoOn(t *testing.T) {
 	r := newCopyRig(t)
+	inSettings(t, r.h, "auto")
 	letHimIn(t, r.h)
 	first, _ := r.say("整理台账", nil)
 	second, req := r.say("写周报", nil)
@@ -505,6 +508,7 @@ func TestACopyThatIsThrownAwayDoesNotGoOn(t *testing.T) {
 // He wants to hear of it when it is done, and not that it has stopped for a while.
 func TestAWaitForTheQuotaIsNoResult(t *testing.T) {
 	r := newAfterRig(t)
+	inSettings(t, r.h, "auto")
 	letHimIn(t, r.h)
 	at := r.begins("把导出功能发出去，好了告诉我")
 	r.awayRig.asks(at, map[string]any{"action": "tell_when_done"})

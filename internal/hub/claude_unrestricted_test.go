@@ -62,6 +62,7 @@ func newLimitedSite(t *testing.T) *limitedSite {
 	t.Helper()
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	s := &limitedSite{resumeSite: newResumeSite(t, "本机", domain.HarnessCC)}
+	inSettings(t, s.hub.Load(), "auto")
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -649,6 +650,7 @@ func TestWhatUnrestrictedClaudeChangesIsCheckedAndCommitted(t *testing.T) {
 	for name, apart := range map[string]bool{"in the checkout": false, "in a copy": true} {
 		t.Run(name, func(t *testing.T) {
 			s := newHostedSite(t)
+			inSettings(t, s.hub.Load(), "auto")
 			s.leave()
 			file := filepath.Join(s.dir, "node", "workspace-grant.json")
 			raw, err := os.ReadFile(file)

@@ -95,6 +95,7 @@ func TestCacheOrdinaryWebInputExact(t *testing.T) {
 func TestDMVerifiedReplayWithStaleTitle(t *testing.T) {
 	ctx := t.Context()
 	h, _, cmds, send := verifiedDMFixture(t)
+	inSettings(t, h, "auto")
 	if err := h.writeSettings(t.Context(), personalSettings{On: true, Name: "林舟"}); err != nil {
 		t.Fatal(err)
 	}

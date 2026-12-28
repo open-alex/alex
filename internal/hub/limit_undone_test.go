@@ -363,6 +363,7 @@ func TestACopyThatIsPutBackGoesOnInHisDirectory(t *testing.T) {
 	for _, how := range []string{"放回去", "放回去，副本留着"} {
 		t.Run(how, func(t *testing.T) {
 			r := newCopyRig(t)
+			inSettings(t, r.h, "auto")
 			letHimIn(t, r.h)
 			res, copied := r.halfInCopy("写周报", "周报.md", "半截\n")
 			keep := how != "放回去"

@@ -31,6 +31,7 @@ func TestConversationsAboutNoDirectoryKeepApart(t *testing.T) {
 		}
 		started, places := "/", filepath.Join(own, "work")
 		if granted {
+			inSettings(t, h, "auto")
 			started, places = work, filepath.Join(work, "conversations")
 			grant, _ := json.Marshal(protocol.WorkspaceGrant{Work: work, Scratch: scratch})
 			if err := os.WriteFile(filepath.Join(own, "workspace-grant.json"), grant, 0o600); err != nil {

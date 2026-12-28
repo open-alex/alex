@@ -586,6 +586,7 @@ func TestDoneIsAboutThoseWords(t *testing.T) {
 // committed.
 func (r *awayRig) hosted() {
 	r.Helper()
+	inSettings(r.T, r.h, "auto")
 	id, err := r.h.store.SaveProject(r.Context(), store.Project{Name: "app", Folders: []store.ProjectFolder{{NodeID: "nod_test", Path: hostedRepo, VCS: "git"}}})
 	if err == nil {
 		err = r.h.store.SetProjectPolicy(r.Context(), id, &store.ProjectPolicy{NodeID: "nod_test", Repository: hostedRepo, Check: "go-test", Finish: "commit", Branch: "main", Default: true})

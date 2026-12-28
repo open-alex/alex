@@ -13,6 +13,7 @@ import (
 func knownDesk(t *testing.T) (*Hub, *stopDevice) {
 	t.Helper()
 	h, mac := ownerDesk(t)
+	inSettings(t, h, "auto")
 	h.cfg.HomeDir = t.TempDir()
 	setTestNow(h, evening(-30))
 	for path, body := range map[string]map[string]any{

@@ -69,6 +69,7 @@ type openDesk struct {
 
 func newOpenDesk(t *testing.T) *openDesk {
 	h, mac := ownerDesk(t)
+	inSettings(t, h, "auto")
 	setTestNow(h, time.Now())
 	return &openDesk{t: t, h: h, mac: mac}
 }

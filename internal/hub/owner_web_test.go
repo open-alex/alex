@@ -304,6 +304,7 @@ func phoneSite(t *testing.T) (*Hub, *mockFeishuOpenAPI, <-chan protocol.Dispatch
 	mock := newMockFeishuOpenAPI(t)
 	cmds := make(chan protocol.DispatchCommandParams, 8)
 	h, _ := setupFeishuHubWithDispatch(t, mock, false, cmds)
+	inSettings(t, h, "auto")
 	t.Cleanup(func() { h.StopFeishu(context.Background()) })
 	h.cfg.HomeDir = t.TempDir()
 	h.nodes.patience = 20 * time.Millisecond // nobody is there to answer

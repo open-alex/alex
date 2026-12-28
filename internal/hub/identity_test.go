@@ -35,6 +35,7 @@ func TestFeishuOwnerIdentityDispatch(t *testing.T) {
 	mock := newMockFeishuOpenAPI(t)
 	commands := make(chan protocol.DispatchCommandParams, 8)
 	h, _ := setupFeishuHubWithDispatch(t, mock, false, commands)
+	inSettings(t, h, "auto")
 	defer h.StopFeishu(context.Background())
 	h.cfg.HomeDir = t.TempDir()
 	openFeishuGroup(t, h, "oc_group")

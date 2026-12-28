@@ -450,6 +450,7 @@ func TestFeishuOwnerClaimsTheAccountThatWasRefused(t *testing.T) {
 	ctx := t.Context()
 	commands := make(chan protocol.DispatchCommandParams, 1)
 	h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, commands)
+	inSettings(t, h, "auto")
 	defer h.StopFeishu(context.Background())
 	cfg := h.GetFeishuConfig(ctx)
 	cfg.OwnerOpenID = ""

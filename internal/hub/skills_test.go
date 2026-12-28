@@ -108,6 +108,7 @@ func TestSkillsReachADeviceThatCannotSetThemUp(t *testing.T) {
 // executor has no use for.
 func TestSkillsAreLaidOutUnderAGrant(t *testing.T) {
 	k := newTalk(t)
+	inSettings(t, k.h, "auto")
 	device := k.h.nodes.conns["nod_test"]
 	device.registered, device.managedCodex, device.managedVersion = true, true, 2
 	for i, s := range []struct {
@@ -192,6 +193,7 @@ func TestSkillsGoAlongAsLongAsTheyFit(t *testing.T) {
 // What a turn waiting for its device was given may have been withdrawn since.
 func TestASkillWithdrawnWhileATurnWaitsStopsIt(t *testing.T) {
 	k := newTalk(t)
+	inSettings(t, k.h, "auto")
 	device := k.h.nodes.conns["nod_test"]
 	device.registered, device.managedCodex, device.managedVersion = true, true, 2
 	k.call("POST", "/api/v1/settings/skills", map[string]any{"action": "import", "revision": 0, "markdown": "---\nname: day-log\ndescription: 说明\n---\n照做"})
@@ -208,6 +210,7 @@ func TestASkillWithdrawnWhileATurnWaitsStopsIt(t *testing.T) {
 
 func TestPortableSkillResourcesFollowTheOwner(t *testing.T) {
 	k := newTalk(t)
+	inSettings(t, k.h, "auto")
 	device := k.h.nodes.conns["nod_test"]
 	device.registered, device.managedCodex, device.managedVersion = true, true, 3
 	enable := func(i int, name string, files map[string]string) {
@@ -249,6 +252,7 @@ func TestPortableSkillResourcesFollowTheOwner(t *testing.T) {
 
 func TestTextResourcesNeedExplicitConsentAndAreRevocable(t *testing.T) {
 	k := newTalk(t)
+	inSettings(t, k.h, "auto")
 	device := k.h.nodes.conns["nod_test"]
 	device.registered, device.managedCodex, device.managedVersion = true, true, protocol.ManagedTextResources
 	const path = "/api/v1/settings/skills"

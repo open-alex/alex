@@ -935,6 +935,7 @@ func TestAQuestionOffersOnlyStopsThatAreLeft(t *testing.T) {
 func TestAnOldQuestionStillStopsWhatItWasAbout(t *testing.T) {
 	ask := func(t *testing.T, titles ...string) (*Hub, *stopDevice, []domain.ThreadID, func() RouteQuestion) {
 		h, mac := ownerDesk(t)
+		inSettings(t, h, "auto")
 		d := sorted(t, h)
 		var ids []domain.ThreadID
 		for i, title := range titles {

@@ -86,6 +86,7 @@ func TestFilesComeAfterALimit(t *testing.T) {
 	for _, reboot := range []bool{false, true} {
 		t.Run(fmt.Sprint(reboot), func(t *testing.T) {
 			h, mac, p := filesDesk(t)
+			inSettings(t, h, "auto")
 			d := &quotaDesk{relay: &relay{T: t, h: h, mac: mac}, start: time.Now()}
 			d.clocked(h)
 			d.res = tellFeishu(t, h, "om_a", "整理值班手册发我")
@@ -113,6 +114,7 @@ func TestFilesComeOnceItGoesOnAfterARestart(t *testing.T) {
 	for _, hub := range []bool{false, true} {
 		t.Run(fmt.Sprint("half done ", hub), func(t *testing.T) {
 			h, mac, d := filesDesk(t)
+			inSettings(t, h, "auto")
 			tellFeishu(t, h, "om_a", "整理值班手册发我")
 			cmd := mac.dispatched(1)
 			waitForCondition(t, 3*time.Second, func() bool { return keepsCard(t, h, "om_a") }, "the card")

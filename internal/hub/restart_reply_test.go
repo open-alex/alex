@@ -17,6 +17,7 @@ func TestFeishuRestartDoesNotReplaceTheReasonWithAnOldRead(t *testing.T) {
 		t.Run(map[bool]string{true: "card", false: "reply"}[show], func(t *testing.T) {
 			ctx := t.Context()
 			h, mac, mock, _ := ownerPhone(t)
+			inSettings(t, h, "auto")
 			showProcess(t, h, show)
 			tellFeishu(t, h, "om_first", "整理本周的巡检记录")
 			cmd := mac.dispatched(1)

@@ -203,6 +203,7 @@ func TestASpokenScheduleGoesByWhatIsAllowedThen(t *testing.T) {
 // program turn a conversation with what it asks for, at once or after waiting.
 func TestOnlyWhatTheOwnerPicksTurnsAConversation(t *testing.T) {
 	h, mac := ownerDesk(t)
+	inSettings(t, h, "auto")
 	res, first := firstTurn(t, h, mac)
 	if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": res.ThreadID, "prompt": "只看一眼", "permission_mode": "plan"}, notThePage); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
@@ -310,6 +311,7 @@ func TestAMovedSentenceBeginsByTheSettings(t *testing.T) {
 	for _, tier := range []string{"default", "bypass"} {
 		t.Run(tier, func(t *testing.T) {
 			h, mac := ownerDesk(t)
+			inSettings(t, h, "auto")
 			d := sorted(t, h)
 			a := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 			mac.rest(1)

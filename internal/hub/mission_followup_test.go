@@ -209,6 +209,7 @@ func TestWordsWhileTheWorkIsCheckedJoinIt(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := newHostedSite(t)
+			inSettings(t, s.hub.Load(), "auto")
 			s.flag("hold", true)
 			s.flag("slow", c.early)
 			first := s.say("", "修复计算结果", viaLocal)

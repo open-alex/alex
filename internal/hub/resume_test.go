@@ -550,6 +550,7 @@ func TestContinueWhileTheDeviceIsAway(t *testing.T) {
 func TestClaudeKeepsWhatItIsToldUnderAGrant(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	s := newResumeSite(t, "本机", domain.HarnessCC)
+	inSettings(t, s.hub.Load(), "auto")
 	s.leave()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

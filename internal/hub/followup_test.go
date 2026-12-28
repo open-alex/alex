@@ -174,7 +174,7 @@ func TestOtherSettingsWaitForTheNextTurn(t *testing.T) {
 			t.Parallel()
 			h := newTestHub(t)
 			mac := newStopDevice(t, h, "mac")
-			res := chat(t, h, "整理值班手册", nil)
+			res := chat(t, h, "整理值班手册", map[string]string{"permission_mode": "auto"})
 			first := mac.dispatched(1)
 			tell(t, h, res.ThreadID, "想仔细一点", more)
 			wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "想仔细一点")

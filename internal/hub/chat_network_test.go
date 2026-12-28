@@ -26,6 +26,7 @@ func TestWebChatNetwork(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			commands := make(chan protocol.DispatchCommandParams, 1)
 			h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, commands)
+			inSettings(t, h, "auto")
 			defer h.StopFeishu(context.Background())
 			r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/chat/send", strings.NewReader(`{"prompt":"查一下今天的公开报价","node":"TestNode","harness":"codex"`+tc.extra+`}`))
 			r.RemoteAddr = "127.0.0.1:1234"

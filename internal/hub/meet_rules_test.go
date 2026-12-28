@@ -26,6 +26,7 @@ func (f *firstMeeting) breaks(d *stopDevice, cmd protocol.DispatchCommandParams)
 // its permission and its session.
 func TestTheStepsOfAMeetingReadAndNobodyJudgesThem(t *testing.T) {
 	f := newMeeting(t)
+	inSettings(t, f.h, "auto")
 	judge := sorted(t, f.h)
 	m := f.talked()
 	talk, before := f.desk.dispatched(1), judge.heard()

@@ -30,6 +30,7 @@ func newQuotaDesk(t *testing.T, then ...map[string]any) *quotaDesk {
 	t.Helper()
 	d := &quotaDesk{relay: newRelay(t, then...), start: time.Now()}
 	letHimIn(t, d.h)
+	inSettings(t, d.h, "auto")
 	d.clocked(d.h)
 	return d
 }
@@ -530,6 +531,7 @@ func TestFeishuWaitsForTheQuotaToo(t *testing.T) {
 	for _, what := range []string{"到点", "不用了", "重启后到点", "重启后不用了"} {
 		t.Run(what, func(t *testing.T) {
 			h, mac, mock := feishuDesk(t)
+			inSettings(t, h, "auto")
 			d := &quotaDesk{relay: &relay{T: t, h: h, mac: mac}, start: time.Now()}
 			d.clocked(h)
 			d.res = tellFeishu(t, h, "om_a", "整理值班手册")
@@ -604,6 +606,7 @@ func TestTheCardOfAWaitThatIsOver(t *testing.T) {
 					mock.cardKitCreateCode = 99991672
 				}
 				h, _ := setupFeishuLiveHub(t, mock, kind != "不看过程")
+				inSettings(t, h, "auto")
 				t.Cleanup(func() { h.StopFeishu(context.Background()) })
 				h.nodes.DisconnectNode("nod_test")
 				mac := newStopDevice(t, h, "mac")
@@ -651,6 +654,7 @@ func TestTheCardOfAnAnswerStaysAsItIs(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			mock := newMockFeishuOpenAPI(t)
 			h, _ := setupFeishuLiveHub(t, mock, kind != "不看过程")
+			inSettings(t, h, "auto")
 			t.Cleanup(func() { h.StopFeishu(context.Background()) })
 			h.nodes.DisconnectNode("nod_test")
 			mac := newStopDevice(t, h, "mac")
@@ -689,6 +693,7 @@ func TestTheCardOfAnAnswerStaysAsItIs(t *testing.T) {
 // Its card may open only after the turn has ended. It looks like that from the first moment.
 func TestTheCardOfAWaitNeverSaysThatItFailed(t *testing.T) {
 	h, mac, mock := feishuDesk(t)
+	inSettings(t, h, "auto")
 	open := make(chan struct{})
 	mock.mu.Lock()
 	mock.slow, mock.until = "/messages/om_a/reactions", open
@@ -983,6 +988,7 @@ func TestTheWaitsCountWhoeverTakesOver(t *testing.T) {
 // is his sentence still, and is answered where he said it.
 func TestAWaitIsAboutHisSentenceWhereverItWent(t *testing.T) {
 	h, mac, mock := feishuDesk(t)
+	inSettings(t, h, "auto")
 	far := newStopDevice(t, h, "far", func(d *stopDevice, _ *domain.Node) { d.dirs = []string{"/work/todo-cli"} })
 	onRecord(t, h, map[*stopDevice][]protocol.RepositoryIdentity{far: {checkout("/work/todo-cli", "")}})
 	if _, err := h.UpdateRuntimeConfig(t.Context(), domain.RuntimeConfig{DefaultNode: "mac"}); err != nil {

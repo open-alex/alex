@@ -123,6 +123,7 @@ func TestWhatHeDoesAboutWhatWaitedItsTurn(t *testing.T) {
 // of it after that. It has no more room then than it had before.
 func TestWhatHePutOffInFeishuGoesOnAfterTheQuota(t *testing.T) {
 	h, mac, mock := feishuDesk(t)
+	inSettings(t, h, "auto")
 	h.StartOutboxWorker(t.Context())
 	t.Cleanup(h.StopOutboxWorker)
 	d := &quotaDesk{relay: &relay{T: t, h: h, mac: mac}, start: time.Now()}

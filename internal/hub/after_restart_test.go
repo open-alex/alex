@@ -266,6 +266,7 @@ func TestFeishuGoesOnAfterARestart(t *testing.T) {
 		for _, queued := range []bool{true, false} {
 			t.Run(fmt.Sprint(name, queued), func(t *testing.T) {
 				h, mac, _, _ := ownerPhone(t)
+				inSettings(t, h, "auto")
 				h.cfg.HomeDir = t.TempDir()
 				connects(t, h)
 				if was.wrote {
@@ -340,6 +341,7 @@ func TestHalfDoneStopsWhereHeChangedSomething(t *testing.T) {
 // In Feishu that is what its card ends with.
 func TestFeishuSaysWhyHalfDoneStops(t *testing.T) {
 	h, mac, mock, _ := ownerPhone(t)
+	inSettings(t, h, "auto")
 	tellFeishu(t, h, "om_a", "看一遍巡检日志")
 	cmd := mac.dispatched(1)
 	h = cutThere(t, h, mac, cmd, true, func(h *Hub) {

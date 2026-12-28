@@ -22,6 +22,7 @@ type timer struct {
 func newTimer(t *testing.T) *timer {
 	t.Helper()
 	k := &timer{talk: newTalk(t)}
+	inSettings(t, k.h, "auto")
 	k.device(func(nc *nodeConn) { nc.turnRights = true })
 	k.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
 	var s personalSettings

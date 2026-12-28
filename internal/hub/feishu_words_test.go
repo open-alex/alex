@@ -150,6 +150,7 @@ func TestFeishuHasTheSameWordsOnce(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, mac, mock, _ := ownerPhone(t)
+			inSettings(t, h, "auto")
 			res := tellFeishu(t, h, "om_a", "讲讲苏州")
 			cmd := mac.dispatched(1)
 			waitForCondition(t, 3*time.Second, func() bool { return keepsCard(t, h, "om_a") }, "the card")

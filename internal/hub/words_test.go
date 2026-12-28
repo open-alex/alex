@@ -183,6 +183,7 @@ func TestHalfAnAnswerStays(t *testing.T) {
 // it says then is no continuation of the broken sentence.
 func TestADeviceThatStartedAgainSpeaksAnew(t *testing.T) {
 	h := newTestHub(t)
+	inSettings(t, h, "auto")
 	mac := newStopDevice(t, h, "mac")
 	res := mustSend(t, h, map[string]any{"prompt": "讲讲苏州", "harness": "cc"})
 	cmd := mac.dispatched(1)

@@ -144,6 +144,7 @@ func TestWhatIsMadeForThePhoneIsNoWorkOnTheProject(t *testing.T) {
 		}
 	})
 	d.work = repo
+	inSettings(t, d.h, "auto")
 	r := &copyRig{t: t, h: d.h, repo: repo}
 	d.makes("go.mod", "module app\n\ngo 1.23\n")
 	d.makes("calc.go", calc())

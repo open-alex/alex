@@ -55,6 +55,7 @@ func newCopyRigWith(t *testing.T, check string) *copyRig {
 		t.Fatal(err)
 	}
 	if check != "" {
+		inSettings(t, h, "auto")
 		grant, _ := json.Marshal(protocol.WorkspaceGrant{Work: repo, Scratch: scratch, Checkout: repo, Verification: check, TargetBranch: "main"})
 		if err := os.WriteFile(filepath.Join(nodeDir, "workspace-grant.json"), grant, 0o600); err != nil {
 			t.Fatal(err)

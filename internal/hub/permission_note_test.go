@@ -68,6 +68,7 @@ func TestFeishuSaysTheTierWithoutACardAndDropsItAtATakeover(t *testing.T) {
 	begin := func(t *testing.T, process bool, list ...domain.HarnessKind) (*stopDevice, *mockFeishuOpenAPI, protocol.DispatchCommandParams) {
 		mock := newMockFeishuOpenAPI(t)
 		h, _ := setupFeishuLiveHub(t, mock, process)
+		inSettings(t, h, "auto")
 		t.Cleanup(func() { h.StopFeishu(context.Background()) })
 		h.nodes.DisconnectNode("nod_test")
 		mac := newStopDevice(t, h, "mac", runs(list...))
@@ -116,6 +117,7 @@ func TestFeishuCardTakesTheTierNoteBack(t *testing.T) {
 	}
 
 	h, mac, mock := feishuDesk(t)
+	inSettings(t, h, "auto")
 	onlyThese(t, h, domain.HarnessCC)
 	tellFeishu(t, h, "om_1", "整理值班手册")
 	cmd := mac.dispatched(1)
