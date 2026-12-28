@@ -1598,6 +1598,10 @@ msgstr "个人档案"
 msgid "个人档案共用已关闭。可以在这里查阅记录，不会自动带入对话。"
 msgstr "个人档案共用已关闭。可以在这里查阅记录，不会自动带入对话。"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "个人画像"
+msgstr "个人画像"
+
 #: src/components/MeetPortrait.tsx
 msgid "个人画像 · 已保存"
 msgstr "个人画像 · 已保存"
@@ -1645,10 +1649,6 @@ msgstr "主助理 · 默认人格。群聊不可用。"
 #: src/components/chat/TalkTop.tsx
 msgid "主区视图标签"
 msgstr "主区视图标签"
-
-#: src/components/chat/FlowDialog.tsx
-msgid "主对话"
-msgstr "主对话"
 
 #: src/pages/Groups.tsx
 msgid "主机器人进了群，这里却没有？"
@@ -3277,6 +3277,11 @@ msgstr "分开做"
 #: src/components/RouteQuestions.tsx
 msgid "分开做吗？{0}"
 msgstr "分开做吗？{0}"
+
+#. placeholder {0}: i + 1
+#: src/components/chat/FlowDialog.tsx
+msgid "分支 {0}"
+msgstr "分支 {0}"
 
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "分类和免打扰只管主动提醒。原对话的回复、定时结果和你特意要求的提醒仍照常发送。"
@@ -5307,6 +5312,10 @@ msgstr "展开全部 {0} 行"
 msgid "展开其余 {0} 个模型"
 msgstr "展开其余 {0} 个模型"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "展开分支"
+msgstr "展开分支"
+
 #: src/components/home/TaskOutcome.tsx
 msgid "展开回复"
 msgstr "展开回复"
@@ -6062,8 +6071,8 @@ msgid "平日"
 msgstr "平日"
 
 #: src/components/chat/FlowDialog.tsx
-msgid "并行分工"
-msgstr "并行分工"
+msgid "并排"
+msgstr "并排"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "并行分支"
@@ -7627,6 +7636,10 @@ msgstr "收起"
 msgid "收起{name}"
 msgstr "收起{name}"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "收起分支"
+msgstr "收起分支"
+
 #: src/pages/MissionsPage.tsx
 msgid "收起原始状态 JSON"
 msgstr "收起原始状态 JSON"
@@ -8741,6 +8754,10 @@ msgstr "查看原对话 ↗"
 msgid "查看原话"
 msgstr "查看原话"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "查看原问题"
+msgstr "查看原问题"
+
 #: src/components/chat/ContextUsageRing.tsx
 #: src/components/chat/TalkTop.tsx
 #: src/components/shell/Frame.tsx
@@ -8881,6 +8898,10 @@ msgstr "标签"
 #: src/pages/KnowledgePage.tsx
 msgid "标题"
 msgstr "标题"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "树状"
+msgstr "树状"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "校验并安装"
@@ -9863,6 +9884,10 @@ msgstr "流式过程卡片"
 #: src/components/chat/TalkTop.tsx
 msgid "流程图"
 msgstr "流程图"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "流程图布局"
+msgstr "流程图布局"
 
 #: src/components/shell/Frame.tsx
 #: src/pages/AppearanceCard.tsx
@@ -11639,6 +11664,7 @@ msgstr "记忆已保存"
 msgid "设为默认档位"
 msgstr "设为默认档位"
 
+#: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/telemetry/Breakdown.tsx
 #: src/pages/ModelsPage.tsx
@@ -11759,10 +11785,6 @@ msgstr "设备离线，请切换设备或等待重新连接。"
 #: src/pages/NodeDetailPage.tsx
 msgid "设备能力标签"
 msgstr "设备能力标签"
-
-#: src/components/chat/FlowDialog.tsx
-msgid "设备读取"
-msgstr "设备读取"
 
 #: src/components/home/HomeNotices.tsx
 msgid "设备都断开了，正在等它们回来"

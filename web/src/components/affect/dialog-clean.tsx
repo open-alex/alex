@@ -60,6 +60,8 @@ type Shared = Omit<ComponentPropsWithoutRef<"dialog">, "title" | "open" | "child
 };
 
 export type DialogProps = Shared & {
+  /** View controls outside the heading, before the close button. */
+  headerActions?: ReactNode;
   /** The content – it scrolls when it is taller than the window */
   children?: ReactNode;
   /** The actions, aligned to the end – they stay in view while the content scrolls */
@@ -221,6 +223,7 @@ type LayerProps = Omit<Shared, "defaultOpen" | "onOpenChange" | "trigger"> & {
   onDismiss: () => void;
   closeOnBackdrop: boolean;
   opener: RefObject<HTMLElement | null>;
+  headerActions?: ReactNode;
   alert?: boolean;
   busy?: boolean;
   close?: { label: string; onClick: () => void };
@@ -245,6 +248,7 @@ function Layer({
   alert,
   busy,
   close,
+  headerActions,
   footer,
   children,
   className,
@@ -406,6 +410,7 @@ function Layer({
               </p>
             )}
           </div>
+          {headerActions}
           {close && (
             <button type="button" className="ui-dlgc__close" aria-label={close.label} title={close.label} onClick={close.onClick}>
               {/* Cancel01 – Hugeicons Free (MIT, © Hugeicons, hugeicons.com) */}

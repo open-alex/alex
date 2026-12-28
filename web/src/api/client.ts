@@ -684,6 +684,7 @@ export interface ThreadLatestSession {
 export interface WorkFlow {
   id: string;
   kind: "parallel" | "meet";
+  source_id?: string;
   root: string;
   title: string;
   state: string;

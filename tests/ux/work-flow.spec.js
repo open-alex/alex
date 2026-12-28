@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { test, expect, capture, settledPanel } from "./fixture.js";
 
 const question = "分别核对交付时间和费用，再给我一个建议。";
+const original = question + "时间方面，请确认仓库说的到货日期是否包括卸货和签收；费用方面，请核对运费、税费有没有遗漏。两份结论不一致时说明原因，别把暂时没有确认的事写成确定的承诺。最后请列出周三收货前还需要我确认的事项。";
 const plan = { action: "parallel", parts: [
   { title: "时间核查", question: "核对仓库确认的到货时间" },
   { title: "费用核查", question: "比较含税报价与预算上限" },
@@ -25,7 +26,7 @@ const result = text => emit({type:"result", result:text, usage:{input_tokens:3,o
 const plan = ${JSON.stringify(plan)}, answers = ${JSON.stringify(answers)};
 emit({type:"system",subtype:"init",session_id:arg("--resume") || "private-flow-" + process.pid,permissionMode:mode});
 if (prompt.includes("核查结果（JSON）")) {
-  if (!answers.every(a => prompt.includes(a)) || !prompt.includes(${JSON.stringify(question)})) throw Error("incomplete synthesis input");
+  if (!answers.every(a => prompt.includes(a)) || !prompt.includes(${JSON.stringify(original)})) throw Error("incomplete synthesis input");
   log("summary");
   result(${JSON.stringify(final)});
 } else if (prompt.includes("只读核查员")) {
@@ -55,6 +56,91 @@ test.use({ entry: "domain", sealed: true });
 const button = (where, name) => where.getByRole("button", { name, exact: true });
 const diagram = (page) => page.getByRole("dialog", { name: "流程图", exact: true });
 const part = (dialog, number) => dialog.locator(`[data-flow-part="${number}"]`);
+const layout = (dialog, name) => dialog.getByRole("radiogroup", { name: "流程图布局" }).getByRole("radio", { name, exact: true });
+
+// Compare screen coordinates, including the transform of the SVG. Several
+// connectors may share the trunk, but none may cross the inside of a card.
+async function checkLayout(dialog, mode, count = 2) {
+  await expect(layout(dialog, mode === "tree" ? "树状" : "并排")).toBeChecked();
+  await expect(dialog.getByRole("tree", { name: count === 1 ? "参与设备" : "并行分支", exact: true })).toBeVisible();
+  const map = dialog.locator(`[data-layout="${mode}"]`);
+  await expect(map.locator("[data-flow-part]")).toHaveCount(count);
+  await settledPanel(dialog);
+  await expect.poll(() => map.evaluate((map, { mode, count }) => {
+    const tree = mode === "tree";
+    const graph = map.querySelector(tree ? ".ui-agt" : ".ui-agf");
+    if (!graph) return "missing graph";
+    const wide = graph.hasAttribute("data-wide");
+    if (count === 2 && map.clientWidth >= 320 && !wide) return "unexpected stacked layout";
+    const boxes = [...graph.querySelectorAll(tree ? ".ui-agt__node" : ".ui-agf__main,.ui-agf__sub")].map(n => n.getBoundingClientRect());
+    const [root, ...children] = boxes;
+    if (boxes.length !== count + 1 || boxes.some(b => !b.width || !b.height)) return "missing node";
+    const body = map.closest(".ui-dlgc__body");
+    if (!body || body.scrollWidth > body.clientWidth + 1) return "horizontal overflow";
+    const summary = map.closest("[data-work-flow]").querySelector("[data-flow-summary]").getBoundingClientRect();
+    if (boxes.some(b => b.bottom > summary.top + 1)) return "summary overlaps nodes";
+    for (const [i, b] of boxes.entries()) {
+      if (boxes.slice(i + 1).some(c => Math.min(b.right, c.right) > Math.max(b.left, c.left) + 1
+        && Math.min(b.bottom, c.bottom) > Math.max(b.top, c.top) + 1)) return `overlap at node ${i}`;
+    }
+    if (wide && tree && count > 1 && Math.abs(children[0].top - children[1].top) > 2) return "tree children not aligned";
+    if (children.some(b => wide && !tree ? b.left < root.right : b.top < root.bottom)) return "wrong direction";
+    const paths = [...graph.querySelectorAll(tree ? "path.ui-agt__link" : "path.ui-agf__link")];
+    // The wide tree uses an extra vertical stem between root and branches.
+    if (paths.length !== count + Number(wide && tree)) return `got ${paths.length} links`;
+    const touches = (p, b) => p.x >= b.left - 2 && p.x <= b.right + 2 && p.y >= b.top - 2 && p.y <= b.bottom + 2;
+    const connected = new Set();
+    let fromRoot = false;
+    for (const path of paths) {
+      const len = path.getTotalLength(), matrix = path.getScreenCTM();
+      const css = getComputedStyle(path);
+      if (!matrix || len < 1 || css.stroke === "none" || !path.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return "invisible link";
+      const at = d => path.getPointAtLength(d).matrixTransform(matrix);
+      fromRoot ||= touches(at(0), root);
+      const to = at(len);
+      children.forEach((child, i) => { if (touches(to, child)) connected.add(i); });
+      for (let d = 0; d <= len; d += 1) {
+        const p = at(d);
+        const crossed = boxes.findIndex(b => p.x > b.left + 2 && p.x < b.right - 2 && p.y > b.top + 2 && p.y < b.bottom - 2);
+        if (crossed !== -1) return `wire crosses node ${crossed}`;
+      }
+    }
+    return fromRoot && connected.size === count ? "ok" : "detached connector";
+  }, { mode, count }), { message: `${mode} 连线应连接每个分支，节点和线不能重叠` }).toBe("ok");
+}
+
+async function switchLayout(dialog, mode, count = 2) {
+  await layout(dialog, mode === "tree" ? "树状" : "并排").click();
+  await checkLayout(dialog, mode, count);
+}
+
+async function foldBranches(page, dialog) {
+  const collapse = button(dialog, "收起分支");
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await collapse.click();
+  const expand = button(dialog, "展开分支");
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  await expect(dialog.locator("[data-flow-part],path.ui-agt__link")).toHaveCount(0);
+  await expect(dialog.locator("[data-flow-root]")).toBeVisible();
+  await expect(dialog.locator("[data-flow-summary]")).toHaveAttribute("data-state", "waiting");
+  // Slow only the compositor while sampling a real expansion, as in motion.spec.js.
+  const clock = await page.context().newCDPSession(page);
+  try {
+    await clock.send("Animation.setPlaybackRate", { playbackRate: 0.35 });
+    await expand.click();
+    await page.waitForFunction(() => {
+      const card = document.querySelector('.ui-agt__node[data-depth="1"]');
+      const opacity = card && Number(getComputedStyle(card).opacity);
+      return opacity > 0.08 && opacity < 0.95;
+    }, null, { timeout: 4000 });
+    await capture(page, "expanding");
+  } finally {
+    await clock.send("Animation.setPlaybackRate", { playbackRate: 1 });
+    await clock.detach();
+  }
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await checkLayout(dialog, "tree");
+}
 const detail = async (request, id) => {
   const res = await request.get("/api/v1/threads/" + id);
   expect(res.ok()).toBeTruthy();
@@ -86,12 +172,12 @@ async function jump(page, from, path) {
   await expect(page).toHaveURL(path);
 }
 
-async function begin(page, request, hubHome) {
+async function begin(page, request, hubHome, source = question) {
   expect((await request.patch("/api/v1/nodes/local", { data: { turns: 4 } })).ok()).toBeTruthy();
   expect((await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }], is_default: true } })).ok()).toBeTruthy();
   await page.goto("/c");
   await expect(button(page, "查看流程图")).toHaveCount(0);
-  await page.locator("main textarea:visible").fill(question);
+  await page.locator("main textarea:visible").fill(source);
   await button(page, "发送消息").click();
   await expect(page).toHaveURL(/\/c\/thr_/);
   const root = new URL(page.url()).pathname.split("/").at(-1);
@@ -103,7 +189,9 @@ async function begin(page, request, hubHome) {
   const graph = dialog.locator("[data-work-flow]");
   await expect(graph).toHaveAttribute("data-state", "running");
   const flow = (await detail(request, root)).flows[0];
-  expect(flow).toMatchObject({ kind: "parallel", root, state: "running", title: question });
+  const title = source === question ? question : source.slice(0, 40) + "…";
+  expect(flow).toMatchObject({ kind: "parallel", root, state: "running", title });
+  expect(flow.source_id).toMatch(/^msg_/);
   expect(flow.parts.map(p => p.title)).toEqual(plan.parts.map(p => p.title));
   const ids = flow.parts.map(p => p.thread_id);
   expect(new Set([root, ...ids]).size).toBe(3);
@@ -120,15 +208,25 @@ async function begin(page, request, hubHome) {
     await expect(part(dialog, i + 1)).toHaveAttribute("data-state", "running");
   }
   await expect(button(dialog, "停止分工")).toBeEnabled();
-  return { root, ids, dialog, id: flow.id };
+  return { root, ids, dialog, id: flow.id, sourceID: flow.source_id };
 }
 
 for (const width of [390, 1440]) test.describe(width + "px", () => {
   test.use({ claude, viewport: { width, height: 900 }, hasTouch: width < 768, isMobile: width < 768 });
   test("主问题分开核查，回看两个分支与同一条汇总，重启后链接不丢", async ({ page, request, hubHome, site }) => {
     test.setTimeout(90_000);
-    const { root, ids, dialog, id } = await begin(page, request, hubHome);
+    const { root, ids, dialog, id, sourceID } = await begin(page, request, hubHome, original);
+    await checkLayout(dialog, "tree");
     await capture(page, "active");
+    await foldBranches(page, dialog);
+    await switchLayout(dialog, "fleet");
+    await capture(page, "fleet");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await settledPanel(dialog);
+    await capture(page, "fleet-dark");
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await jump(page, part(dialog, 1), "/c/" + ids[0]);
     await openFlow(page);
     await expect(part(dialog, 1)).toHaveAttribute("aria-current", "page");
@@ -143,13 +241,10 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-state", "done", { timeout: 25_000 });
     await expect(dialog.locator("[data-flow-summary]")).toHaveAttribute("data-state", "done");
     await expect(dialog.locator("[data-flow-summary]")).toContainText(final);
-    await expect(dialog.locator(".wf-rail .wf-wire")).toHaveCount(4);
-    const dots = await dialog.locator(".wf-rail .wf-ring").evaluateAll(rows => rows.map(el => el.getBoundingClientRect().y));
-    expect(dots).toHaveLength(4);
-    expect(dots.every((y, i) => !i || y > dots[i-1])).toBeTruthy();
+    await checkLayout(dialog, "tree");
     await expect(button(dialog, "停止分工")).toHaveCount(0);
     const finished = (await detail(request, root)).flows[0];
-    expect(finished).toMatchObject({ id, root, state: "done" });
+    expect(finished).toMatchObject({ id, root, state: "done", source_id: sourceID });
     expect(finished.reply_id).toMatch(/^msg_/);
     const result = "/c/" + root + "?reply=" + finished.reply_id;
     await expect(dialog.locator("[data-flow-summary]")).toHaveAttribute("href", result);
@@ -161,12 +256,24 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     }
     await settledPanel(dialog);
     await capture(page, "finished");
+    await switchLayout(dialog, "fleet");
+    await expect(dialog.locator("[data-flow-summary]")).toHaveAttribute("href", result);
+    await capture(page, "fleet-finished");
     await button(dialog, "关闭").click();
     await expect(diagram(page)).toHaveCount(0);
     await site.restart();
     await page.reload();
     await openFlow(page);
     await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-work-flow", id);
+    const source = dialog.locator("[data-flow-source]");
+    await expect(source).toBeVisible();
+    await jump(page, source, "/c/" + root + "?reply=" + sourceID);
+    const found = page.locator(`#reply-${sourceID}.is-highlighted [data-user-message]`);
+    await expect(found).toContainText(original);
+    await expect(found).toBeInViewport();
+    await capture(page, "original");
+    await openFlow(page);
+    await switchLayout(dialog, "fleet");
     await jump(page, part(dialog, 2), "/c/" + ids[1] + "?reply=" + finished.parts[1].reply_id);
     await expect(page.getByRole("main")).toContainText(answers[1]);
     await openFlow(page);
@@ -230,12 +337,23 @@ test("重新认识只在同意后读取历史，流程图能返回访谈主对�
   expect(flow.parts[0]).toMatchObject({ state: "done", title: "local" });
   await openFlow(page);
   const dialog = diagram(page);
-  await expect(dialog.getByRole("list", { name: "参与设备" })).toBeVisible();
+  await checkLayout(dialog, "tree", 1);
   await expect(button(dialog, "停止分工")).toHaveCount(0);
   await capture(page, "meeting");
+  await switchLayout(dialog, "fleet", 1);
+  await capture(page, "meeting-fleet");
+  await button(dialog, "关闭").click();
+  await expect(dialog).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await openFlow(page);
+  await switchLayout(dialog, "tree", 1);
+  await capture(page, "meeting-390");
+  await switchLayout(dialog, "fleet", 1);
+  await capture(page, "meeting-fleet-390");
   await jump(page, part(dialog, 1), "/c/" + flow.parts[0].thread_id);
   await openFlow(page);
   await jump(page, dialog.locator("[data-flow-root]"), "/c/" + root);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await button(page, "不保存").click();
   await expect(page.getByRole("region", { name: "画像回顾" })).toContainText("未采用");
   await page.reload();
@@ -245,4 +363,53 @@ test("重新认识只在同意后读取历史，流程图能返回访谈主对�
   await expect(dialog).not.toContainText("改数据库之前先问我");
   await expect(part(dialog, 1)).toHaveAttribute("href", "/c/" + flow.parts[0].thread_id);
   await capture(page, "meeting-history");
+});
+
+// Exercise the rendering of several existing records without scheduling more
+// model calls. The real dispatch and restart are covered above.
+test("回看多次分工，四个分支和不完整的回复在窄屏也能区分", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/c");
+  await page.locator("main textarea:visible").fill("梳理周三的交付事项");
+  await button(page, "发送消息").click();
+  await expect(page.getByText("ack: 梳理周三的交付事项")).toBeVisible();
+  const root = new URL(page.url()).pathname.split("/").at(-1);
+  const parts = [
+    { title: "到货日期与仓库签收时间核对", state: "done", preview: "周三到货，下午四点前可以签收。" },
+    { title: "预算与含税报价", state: "done", detail: "这条核查问题不能代替已撤回的回复" },
+    { title: "运输费用", state: "failed", why: "没有收到可核对的回复" },
+    { title: "发票抬头", state: "stopped" },
+  ];
+  const flows = [4, 3].map(n => ({
+    id: "flow-" + n, kind: "parallel", root, title: "交付核查 " + n, state: "partial", parts: parts.slice(0, n),
+  }));
+  await page.route("**/api/v1/threads/" + root, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), flows } });
+  });
+  await page.reload();
+  const dialog = await openFlow(page);
+  const records = dialog.getByRole("combobox", { name: "分工记录" });
+  await checkLayout(dialog, "tree", 4);
+  await expect(dialog.locator(".ui-agt")).toHaveAttribute("data-wide", "");
+  await expect(dialog).not.toContainText(parts[1].detail);
+  await expect(part(dialog, 2)).not.toHaveAttribute("href", /./);
+  await expect(part(dialog, 3)).toContainText(parts[2].why);
+  await expect(dialog.locator("[data-flow-summary]")).toContainText("部分完成");
+  await capture(page, "four-branches");
+  await records.selectOption("flow-3");
+  await checkLayout(dialog, "tree", 3);
+  await expect(dialog.locator(".ui-agt")).toHaveAttribute("data-wide", "");
+  await expect(dialog).not.toContainText(parts[3].title);
+  await switchLayout(dialog, "fleet", 3);
+  await records.selectOption("flow-4");
+  await checkLayout(dialog, "fleet", 4);
+  await page.setViewportSize({ width: 390, height: 780 });
+  await checkLayout(dialog, "fleet", 4);
+  await capture(page, "four-narrow");
+  await switchLayout(dialog, "tree", 4);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await checkLayout(dialog, "tree", 4);
+  await switchLayout(dialog, "fleet", 4);
 });

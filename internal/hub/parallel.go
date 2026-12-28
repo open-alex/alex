@@ -42,6 +42,7 @@ type workFlow struct {
 	ID      string           `json:"id"`
 	Kind    string           `json:"kind"`
 	Root    domain.ThreadID  `json:"root"`
+	Source  domain.MessageID `json:"source_id,omitempty"`
 	Title   string           `json:"title"`
 	Detail  string           `json:"detail,omitempty"`
 	Preview string           `json:"preview,omitempty"`
@@ -140,7 +141,7 @@ func activeParallel(ctx context.Context, h *Hub, id domain.ThreadID) (parallelWo
 // changes keys atomically, including when a device or the Hub restarts.
 func (j *parallelWork) persist(ctx context.Context, h *Hub, finished bool) error {
 	// Only the owner read path may attach view text.
-	j.Flow.Preview, j.Flow.Detail = "", ""
+	j.Flow.Source, j.Flow.Preview, j.Flow.Detail = "", "", ""
 	for i := range j.Flow.Parts {
 		j.Flow.Parts[i].Preview, j.Flow.Parts[i].Detail = "", ""
 	}
@@ -590,7 +591,11 @@ func flowsFor(ctx context.Context, h *Hub, th domain.Thread) []workFlow {
 			f.State, f.At, devs = past.State, past.At, past.Devices
 		}
 		for _, d := range devs {
-			f.Parts = append(f.Parts, flowStep{Title: d.Name, Thread: d.Thread, State: d.State, Why: d.Why})
+			title := flowText(d.Name, 60)
+			if title == "" {
+				title = "…"
+			}
+			f.Parts = append(f.Parts, flowStep{Title: title, Thread: d.Thread, State: d.State, Why: meetFlowReason(d)})
 		}
 		if len(f.Parts) > 0 {
 			include(f)
@@ -640,12 +645,44 @@ func guardParallel(ctx context.Context, h *Hub, p protocol.DispatchCommandParams
 	return store.ErrStopped
 }
 
+// The history reader's error can quote a device path, part of a personal
+// record or a failed prompt. Reconstruct only known user-facing reasons,
+// including for old reviews whose free-form error text is already on disk.
+func meetFlowReason(d meetDevice) string {
+	switch d.State {
+	case "away":
+		return say.T("不在线")
+	case "old":
+		return say.T("这台设备版本旧，还不能收集")
+	case "late":
+		if d.Why == say.T("没等到它") {
+			return say.T("没等到它")
+		}
+		return say.T("到时间还没看完")
+	case "failed":
+		if d.Why == say.T("没有能用的执行器") {
+			return say.T("没有能用的执行器")
+		}
+		return say.T("没有收到可核对的回复")
+	case "stopped":
+		return say.T("已停止")
+	}
+	return ""
+}
+
+const flowSlashValue = `(?:A/B|[0-9]+/[0-9]+|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2}|[0-9]{1,2}/[0-9]{1,2}/(?:[0-9]{2}|[0-9]{4}))`
+
 // A graph is a quick reading aid. Never present internal prompt blocks,
 // code, file locations or tool output as a human answer.
 var (
 	flowInternal = regexp.MustCompile("(?i)</?(?:alex[_-]|external_data|think|system|tool[_-]|assistant)|\\[alex\\]|\x60\x60\x60|~~~|核查结果（JSON）|你是这一项的只读核查员")
-	flowPath     = regexp.MustCompile(`(?i)(?:https?://|file:/{1,3}|(?:[a-z]:|~|\.{1,2}|[a-z_.][\w.-]*)?[/\\])[^\s，。；！？、（）()\[\]<>]*`)
-	flowTags     = regexp.MustCompile(`<[^>]*>|\*\*|__|~~`)
+	// Match a complete token, including quotes around paths with spaces.
+	// A ratio or date is safe only as a whole, never as part of a path.
+	flowPath = regexp.MustCompile(`(?i)"[^"\n]*[/\\][^"\n]*"|'[^'\n]*[/\\][^'\n]*'|“[^”\n]*[/\\][^”\n]*”|` +
+		"\x60[^\x60\\n]*[/\\\\][^\x60\\n]*\x60|" +
+		`(?:[a-z][a-z0-9+.-]*://|(?:[a-z]:|[\w.~\p{Han}-]+)?[/\\])[^\s，。；！？、（）()\[\]<>,;]*`)
+	flowRatio = regexp.MustCompile(`^\p{Han}*` + flowSlashValue + `(?:\p{Han}+` + flowSlashValue + `)*\p{Han}*[.!?]?$`)
+	flowTags  = regexp.MustCompile(`<[^>]*>|\*\*|__|~~`)
 )
 
 func flowText(s string, limit int) string {
@@ -659,8 +696,13 @@ func flowText(s string, limit int) string {
 	}
 	s = protocol.Scrub(s)
 	s = feishuAnyLink.ReplaceAllString(s, "$1")
-	s = flowPath.ReplaceAllString(s, " ")
 	s = flowTags.ReplaceAllString(s, "")
+	s = flowPath.ReplaceAllStringFunc(s, func(token string) string {
+		if plain := strings.Trim(token, "\"'“”\x60"); flowRatio.MatchString(plain) {
+			return plain
+		}
+		return " "
+	})
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return ' '
@@ -746,6 +788,9 @@ SELECT w.job,w.part,substr(CASE WHEN w.part=-1 THEN o.content ELSE coalesce(m.co
 		f := &jobs[k].Flow
 		if i < 0 {
 			visible[k] = true
+			// The query has checked this exact, unrecalled owner message in
+			// the root. Never locate the original by a shortened display title.
+			f.Source = jobs[k].Word
 			f.Detail = flowText(words, 90)
 			f.Title = shorten(f.Detail, 40)
 			f.Reply, f.Preview = reply, flowText(answer, 90)

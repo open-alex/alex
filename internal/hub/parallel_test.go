@@ -185,10 +185,14 @@ func TestParallelPartialResult(t *testing.T) {
 func TestParallelPreviewStaysWithTheReply(t *testing.T) {
 	h, mac, first, f := startChecks(t)
 	ctx := t.Context()
+	job, err := activeParallel(ctx, h, f.Root)
+	if err != nil || job.Word == "" {
+		t.Fatal("missing source", err)
+	}
 	get := func(id domain.ThreadID) workFlow {
 		t.Helper()
 		flows := getFlows(t, h, id)
-		if len(flows) != 1 || flows[0].ID != f.ID {
+		if len(flows) != 1 || flows[0].ID != f.ID || flows[0].Source != job.Word {
 			t.Fatalf("wrong flow on %s: %+v", id, flows)
 		}
 		return flows[0]
@@ -212,7 +216,7 @@ func TestParallelPreviewStaysWithTheReply(t *testing.T) {
 	checkPrivate := func(key string) {
 		t.Helper()
 		raw, err := h.store.GetSystemState(ctx, key)
-		if err != nil || strings.Contains(raw, `"preview"`) || strings.Contains(raw, `"detail"`) || strings.Contains(raw, "周三送达") || strings.Contains(raw, "可以下单") {
+		if err != nil || strings.Contains(raw, `"source_id"`) || strings.Contains(raw, `"preview"`) || strings.Contains(raw, `"detail"`) || strings.Contains(raw, "周三送达") || strings.Contains(raw, "可以下单") {
 			t.Fatal("saved a copy of a display-only excerpt", err)
 		}
 	}
@@ -267,6 +271,12 @@ func TestParallelPreviewStaysWithTheReply(t *testing.T) {
 	if got := get(f.Root); got.Preview != "" || got.Reply != "" {
 		t.Fatal("unverified reply shown")
 	}
+	change("UPDATE messages SET recalled=1 WHERE id=?", job.Word)
+	for _, id := range []domain.ThreadID{f.Root, a.ThreadID, b.ThreadID} {
+		if got := getFlows(t, h, id); len(got) != 0 {
+			t.Fatalf("withdrawn source in archived flow: %+v", got)
+		}
+	}
 }
 
 func TestParallelTextIsPlainAndBounded(t *testing.T) {
@@ -274,6 +284,12 @@ func TestParallelTextIsPlainAndBounded(t *testing.T) {
 		{"### **确认收到** [清单](https://example.invalid/path)\n[Alex] 私有说明", "确认收到 清单"},
 		{"\n<alex_delta>内部</alex_delta>核对完毕 <external_data>资料</external_data>", "核对完毕"},
 		{"具体见 /tmp/private/file 和 C:\\work\\source\\notes.md", "具体见 和"},
+		{"已完成1/2，A/B测试安排在6/19。", "已完成1/2，A/B测试安排在6/19。"},
+		{"本周 3/4，日期 2026/12/29、12/29/26。", "本周 3/4，日期 2026/12/29、12/29/26。"},
+		{"**A/B** 对比 [6/19](/tmp/private/date) 有 12/13 项。", "A/B 对比 6/19 有 12/13 项。"},
+		{"核对 ./A/B ../6/19 foo/3/4 报价记录/秘密/9/1 /2026/12/29 A/B/结果 1/2.txt 6/19/data 已完成", "核对 已完成"},
+		{"比对 \"/private/用户 甲/9/1\" ‘备注’ “C:\\工作 记录\\A\\B” https://example.invalid/2026/12/29 成功", "比对 ‘备注’ 成功"},
+		{"查看 \\server\\private\\1\\2 file:///tmp/private/A/B C:/A/B 内部A/B/材料 已结束", "查看 已结束"},
 		{"不要外发 <alex_delta>内部说明", "不要外发"},
 		{"核查完成。\n```sh\ncat /private/test\n```", "核查完成。"},
 		{"密码=ExampleSecret123", "密码=[REDACTED]"},
@@ -293,17 +309,88 @@ func TestMeetingGraphHasNoExcerpts(t *testing.T) {
 	}
 	if _, err = changeMeeting(t.Context(), h, func(v *meeting) error {
 		v.State = meetDraft
-		v.Devices = []meetDevice{{Name: "laptop", State: "done", Report: "这段个人历史不得进入流程图"}}
+		v.Devices = []meetDevice{
+			{Name: "laptop", State: "done", Report: "这段个人历史不得进入流程图", Why: "用户隐私不该出现在完成状态"},
+			{Name: "second", State: "failed", Why: "用户隐私 /tmp/private/contact.txt 换成新资料"},
+			{Name: "old", State: "old", Why: "设备版本过低，用户隐私"},
+			{Name: "offline", State: "away", Why: "用户隐私"},
+			{Name: "later", State: "late", Why: "没等到它"},
+			{Name: "busy", State: "waiting", Why: "用户隐私"},
+			{Name: "unsupported", State: "failed", Why: "没有能用的执行器"},
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	flows := getFlows(t, h, m.Thread)
-	if len(flows) != 1 || flows[0].Kind != "meet" || len(flows[0].Parts) != 1 {
+	if len(flows) != 1 || flows[0].Kind != "meet" || len(flows[0].Parts) != 7 {
 		t.Fatalf("missing meeting: %+v", flows)
 	}
+	for i, want := range []string{"", "没有收到可核对的回复", "这台设备版本旧，还不能收集", "不在线", "没等到它", "", "没有能用的执行器"} {
+		if got := flows[0].Parts[i].Why; got != want {
+			t.Errorf("device %d has unexpected reason %q", i, got)
+		}
+	}
 	raw, err := json.Marshal(flows)
-	if err != nil || strings.Contains(string(raw), "这段个人历史") || strings.Contains(string(raw), `"detail"`) || strings.Contains(string(raw), `"preview"`) {
+	if err != nil || strings.Contains(string(raw), "用户隐私") || strings.Contains(string(raw), "private") || strings.Contains(string(raw), `"source_id"`) || strings.Contains(string(raw), "这段个人历史") || strings.Contains(string(raw), `"detail"`) || strings.Contains(string(raw), `"preview"`) {
 		t.Fatalf("exposed a private meeting excerpt: %s %v", raw, err)
+	}
+}
+
+// A title and the short description can both omit the owner's decisive last
+// sentence. An owner following the graph's link must still find that sentence.
+func TestParallelSourceOpensTheWholeQuestion(t *testing.T) {
+	h, mac := ownerDesk(t)
+	ctx := t.Context()
+	words := strings.Repeat("分别核对两份材料的时间、费用和交付条件。", 6) + "只给我结论，别联系其他人。"
+	thread := chat(t, h, words, map[string]string{"node": "mac", "harness": "cc"}).ThreadID
+	first := mac.dispatched(1)
+	mac.works(first, "owner")
+	asks(t, h, first, independentChecks())
+	job, err := activeParallel(ctx, h, thread)
+	if err != nil || job.Word == "" {
+		t.Fatal("missing original", err)
+	}
+	// View fields must not become scheduler input, even if supplied by
+	// previously read data.
+	job.Flow.Source = "msg_stale"
+	if err := job.persist(ctx, h, false); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := activeParallel(ctx, h, thread)
+	if err != nil || stored.Flow.Source != "" {
+		t.Fatal("stored display reference", err)
+	}
+	flows := getFlows(t, h, thread)
+	if len(flows) != 1 || flows[0].Source != job.Word || !strings.HasSuffix(flows[0].Detail, "…") || flows[0].Title == words {
+		t.Fatalf("truncated source not linked: %+v", flows)
+	}
+	reply := webCall(t, h, "GET", "/api/v1/threads/"+string(thread)+"?reply="+string(flows[0].Source), nil, viaDomain)
+	var view struct{ Messages []domain.Message }
+	if reply.Code != 200 || json.Unmarshal(reply.Body.Bytes(), &view) != nil {
+		t.Fatalf("open question: %d", reply.Code)
+	}
+	found := false
+	for _, m := range view.Messages {
+		if m.ID == job.Word && m.ThreadID == thread && m.SenderType == "user" && !m.Recalled && m.Content == words {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("link did not return the full owner message")
+	}
+	for _, test := range []struct {
+		name  string
+		alter func(*parallelWork)
+	}{
+		{"missing", func(j *parallelWork) { j.Word = "msg_missing" }},
+		{"former owner", func(j *parallelWork) { j.Accounts = []string{"no-longer-bound"} }},
+		{"unrelated root", func(j *parallelWork) { j.Flow.Root = "thr_other" }},
+	} {
+		candidate := stored
+		test.alter(&candidate)
+		if g := parallelViews(ctx, h, thread, thread, []parallelWork{candidate}); len(g) != 0 {
+			t.Errorf("unverified source %s: %+v", test.name, g)
+		}
 	}
 }
