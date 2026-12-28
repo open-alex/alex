@@ -406,15 +406,19 @@ func TestWhoGetsThroughADoor(t *testing.T) {
 	addBoss(t, h)
 	his := thingsOf(t, h, cmds, viaLocal)
 	lets := map[who]string{
-		theOwnersPage: "本人网页 本人域名",
-		onlyTheOwner:  "本人网页 本人域名 alex 命令",
-		theOwnersHand: "本人网页 本人域名 alex 命令",
-		ownerFromAfar: "本人网页 本人域名 alex 命令 本人令牌",
-		whoseItIs:     "本人网页 本人域名 alex 命令 本人令牌",
-		whoeverSpeaks: "本人网页 本人域名 alex 命令 裸请求 协作者 本人令牌",
-		anybody:       "本人网页 本人域名 alex 命令 裸请求 协作者 本人令牌",
+		theOwnersPage:     "本人网页 本人域名",
+		ownerSettingsPage: "本人网页 本人域名",
+		onlyTheOwner:      "本人网页 本人域名 alex 命令",
+		theOwnersHand:     "本人网页 本人域名 alex 命令",
+		ownerFromAfar:     "本人网页 本人域名 alex 命令 本人令牌",
+		whoseItIs:         "本人网页 本人域名 alex 命令 本人令牌",
+		whoeverSpeaks:     "本人网页 本人域名 alex 命令 裸请求 协作者 本人令牌",
+		anybody:           "本人网页 本人域名 alex 命令 裸请求 协作者 本人令牌",
 	}
 	for pattern, d := range doors {
+		if _, ok := lets[d.who]; !ok {
+			t.Fatalf("missing access matrix for %s", pattern)
+		}
 		method, path, has := strings.Cut(pattern, " ")
 		if !has {
 			method, path = "POST", pattern
