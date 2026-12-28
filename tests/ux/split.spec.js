@@ -19,6 +19,7 @@ for (const width of [390, 1440]) {
       const ask = page.locator("[data-route-question]");
       await expect(ask).toContainText(words);
       await expect(ask.locator("[data-split-part]")).toHaveText([left, right]);
+      await expect(ask.getByRole("combobox"), "没有可换的旧对话时不列空菜单").toHaveCount(0);
       await expect(page.locator("[data-answer]")).toHaveCount(0);
       await capture(page, "before-send");
       await page.reload();

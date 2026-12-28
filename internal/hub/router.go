@@ -601,13 +601,15 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 
 // RouteQuestion is what Alex asks when it is not sure enough to act.
 type RouteQuestion struct {
-	Parts   []routePart   `json:"parts,omitempty"`
-	Away    bool          `json:"away,omitempty"`
-	ID      string        `json:"id"`
-	Said    string        `json:"said"`
-	Text    string        `json:"text"`
-	Options []RouteOption `json:"options"`
-	Passed  bool          `json:"passed,omitempty"` // the owner has said something else since
+	Destinations []RouteOption `json:"destinations,omitempty"`
+	Revision     int           `json:"revision,omitempty"`
+	Parts        []routePart   `json:"parts,omitempty"`
+	Away         bool          `json:"away,omitempty"`
+	ID           string        `json:"id"`
+	Said         string        `json:"said"`
+	Text         string        `json:"text"`
+	Options      []RouteOption `json:"options"`
+	Passed       bool          `json:"passed,omitempty"` // the owner has said something else since
 }
 
 type RouteOption struct {
@@ -835,7 +837,8 @@ func askWhere(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 
 // pickRoute carries out what the owner chose. who proves who that is and comes
 // from the tap, not from the stored sentence. An empty choice drops it.
-func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) (SendResult, SendRequest, error) {
+func pickRoute(ctx context.Context, h *Hub, id string, pick routePick, who SendRequest) (SendResult, SendRequest, error) {
+	choice := pick.Choice
 	if !h.verifiedOwner(ctx, who.ownerBinding) {
 		return SendResult{}, SendRequest{}, refusal(say.T("只有本人能选"))
 	}
@@ -848,7 +851,16 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 	if err != nil {
 		return SendResult{}, SendRequest{}, err
 	}
-	if choice != "" && !slices.ContainsFunc(w.Question.Options, func(o RouteOption) bool { return o.Choice == choice }) {
+	if len(w.Question.Parts) > 0 && (who.ownerBinding != webOwner || w.Feishu != nil || log.Channel != "web" || w.Request.Channel != "web") {
+		return SendResult{}, SendRequest{}, refusal(say.T("只有本人能选"))
+	}
+	if w.Question.Revision != pick.Revision {
+		return SendResult{}, SendRequest{}, refusal(say.T("原来的对话已经变了，请重新确认去处。"))
+	}
+	if choice != "change_part" && (pick.Part != 0 || pick.To != "") {
+		return SendResult{}, SendRequest{}, refusal(say.T("没有这个选项"))
+	}
+	if choice != "" && choice != "change_part" && !slices.ContainsFunc(w.Question.Options, func(o RouteOption) bool { return o.Choice == choice }) {
 		return SendResult{}, SendRequest{}, refusal(say.T("没有这个选项"))
 	}
 	req := w.Request
@@ -859,6 +871,10 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 	places, err := reachable(ctx, h, &req, 20)
 	if err != nil {
 		return SendResult{}, req, err
+	}
+	if choice == "change_part" {
+		res, err := changePart(ctx, h, log, w, pick, places)
+		return res, req, err
 	}
 	if len(w.Question.Parts) > 0 {
 		req.by.Away = w.Question.Away
@@ -873,6 +889,11 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 		if choice == decide.Split {
 			res, err := sendParts(ctx, h, req, log, w, places)
 			return res, req, err
+		}
+		// "Combine" still means the original, single destination, which
+		// could have closed while the owner was choosing.
+		if choice != "" && choice != decide.New && !currentSplitChoice(ctx, h, choice, places) {
+			return SendResult{}, req, refusal(say.T("原来的对话已经变了，请重新确认去处。"))
 		}
 	}
 	kept, began := log.Waiting, log.Picked != ""

@@ -170,6 +170,9 @@ func TestSplitResumesAfterFirstPart(t *testing.T) {
 	if waiting := waitingOnPage(t, h, viaDomain); len(waiting) != 1 || waiting[0].Passed {
 		t.Fatal("只送达第一段，第二段仍在等重试，不能把确认藏到早先的问题里", waiting)
 	}
+	if code, _ := pickSplitPart(t, h, log.ID, 0, 1, decide.New, viaDomain); code == 200 {
+		t.Fatal("已发出的第一段不能再改")
+	}
 	if code, _ := pick(t, h, log.ID, decide.New, viaDomain); code == 200 {
 		t.Fatal("已经发了一段，不能再派发整句")
 	}
@@ -199,6 +202,14 @@ func TestSplitStopsOnlyThatWork(t *testing.T) {
 	res := atHome(t, h, "停一下手册，另查展期", withCC(nil))
 	if res.Asking == nil || !strings.Contains(res.Asking.Parts[0].Label, "停掉") {
 		t.Fatal("没有在动手前说清要停哪一项", res)
+	}
+	for _, change := range []struct {
+		part int
+		to   string
+	}{{1, decide.New}, {2, decide.Say + "_" + string(first.ThreadID)}} {
+		if code, _ := pickSplitPart(t, h, res.Asking.ID, 0, change.part, change.to, viaDomain); code == 200 {
+			t.Fatal("停止段被篡改，或把另一段送去了要停止的对话")
+		}
 	}
 	if code, body := pick(t, h, res.Asking.ID, decide.Split, viaDomain); code != 200 {
 		t.Fatal(code, body)

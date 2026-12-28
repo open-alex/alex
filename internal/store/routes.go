@@ -67,6 +67,21 @@ func (s *Store) RouteByID(ctx context.Context, id string) (Route, error) {
 	return oneRoute(scanRoutes(s.reader.QueryContext(ctx, `SELECT `+routeColumns+` FROM routes WHERE id=?`, id)))
 }
 
+// ActivePartRoute resolves the one current copy of a split message. An
+// explicit move can refer back to the original, but a withdrawn original
+// or withdrawal of that current copy must never revive an older version.
+func (s *Store) ActivePartRoute(ctx context.Context, part string) (Route, error) {
+	suffix := ".from." + part
+	list, err := scanRoutes(s.reader.QueryContext(ctx, `SELECT `+routeColumns+` FROM routes
+ WHERE moved_to='' AND channel='web' AND id=message_key AND (id=?1 OR substr(id,-length(?2))=?2)
+ AND EXISTS (SELECT 1 FROM messages WHERE external_msg_id=?1 AND sender_type='user' AND recalled=0)
+ LIMIT 2`, part, suffix))
+	if err == nil && len(list) != 1 {
+		return Route{}, sql.ErrNoRows
+	}
+	return oneRoute(list, err)
+}
+
 // RouteFor finds the latest record of a sentence by its own number.
 func (s *Store) RouteFor(ctx context.Context, message string) (Route, error) {
 	return oneRoute(scanRoutes(s.reader.QueryContext(ctx, `SELECT `+routeColumns+` FROM routes WHERE message_key=? AND message_key<>'' ORDER BY rowid DESC LIMIT 1`, message)))

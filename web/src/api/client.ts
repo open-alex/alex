@@ -120,7 +120,9 @@ export interface ClassifierConfig {
 
 /** 分类器没把握时问本人的一道选择题，那句话先留着，选了才办。 */
 export interface RouteQuestion {
-  parts?: { text: string; label: string; sent?: boolean }[];
+  parts?: { text: string; choice: string; label: string; sent?: boolean }[];
+  destinations?: { choice: string; label: string }[];
+  revision?: number;
   id: string;
   said: string;
   text: string;
@@ -1593,8 +1595,8 @@ export const api = {
   dismissChoice: (id: string) => reqJSON<{ choice: OwnerChoice }>(`/api/v1/choices/${encodeURIComponent(id)}/dismiss`, { method: "POST", headers: webHeaders }),
   routeQuestions: () => reqJSON<RouteQuestion[]>("/api/v1/routes/waiting", { headers: webHeaders }),
   /** choice 留空就是这句不发了。 */
-  pickRoute: (id: string, choice: string) =>
-    reqJSON<SendChatResult>(`/api/v1/routes/${encodeURIComponent(id)}/pick`, { method: "POST", headers: webHeaders, body: JSON.stringify({ choice }) }),
+  pickRoute: (id: string, choice: string, revision?: number, edit?: { part: number; to: string }) =>
+    reqJSON<SendChatResult>(`/api/v1/routes/${encodeURIComponent(id)}/pick`, { method: "POST", headers: webHeaders, body: JSON.stringify({ choice, revision, ...edit }) }),
   /** 这句之后，本人在同一条对话里接着说的。 */
   saidAfter: (id: string) => reqJSON<{ id: string; text: string }[]>(`/api/v1/routes/${encodeURIComponent(id)}/after`, { headers: webHeaders }),
   /** threadId 留空就是另开一条；withThem 是跟着一起挪走的后面几句。 */

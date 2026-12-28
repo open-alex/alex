@@ -124,6 +124,7 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 						th, _ := h.store.GetThread(ctx, tid)
 						return plainLabel(cleanThreadTitle(th.Title), 24)
 					})
+					availableSplit(ctx, h, &q)
 					if one.Picked != decide.Split {
 						q.Passed, _ = h.store.OwnerSpokeSince(ctx, one.At, theOwner)
 					}
@@ -134,12 +135,10 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, out)
 	})
 	mux.HandleFunc("POST /api/v1/routes/{id}/pick", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Choice string `json:"choice"`
-		}
+		var body routePick
 		answerRoute(h, w, r, &body, func(ctx context.Context, who SendRequest) (SendResult, error) {
-			res, req, err := pickRoute(ctx, h, r.PathValue("id"), body.Choice, who)
-			if err == nil {
+			res, req, err := pickRoute(ctx, h, r.PathValue("id"), body, who)
+			if err == nil && body.Choice != "change_part" {
 				followPicked(ctx, h, req, res)
 			}
 			return res, err
@@ -330,7 +329,11 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 	q := quote{Message: log.Quoted, text: quoteForModel(ctx, h, log.Quoted)}
 	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, by: who.by, ownerBinding: who.ownerBinding, Tier: was.Tier, PermissionMode: log.Permission, placed: to != "", moved: true}
 	origin, prompt := movedPart(ctx, h, log, msg.Content)
-	if origin != "" {
+	if parent, _ := originalPart(log.ID); parent != "" {
+		verb, _ := decide.Target(log.Choice)
+		if origin == "" || verb == decide.Stop || who.ownerBinding != webOwner || !splitTarget(ctx, h, from) {
+			return SendResult{}, refusal(say.T("原来的对话已经变了，请重新确认去处。"))
+		}
 		req.modelPrompt = prompt
 	}
 	if log.Permission != "" { // it goes along, and opens nothing up there
@@ -359,8 +362,11 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 		if !h.localProfileAllowed(ctx, th) {
 			return SendResult{}, refusal(say.T("「%s」是群里的对话，别人也看得到，不能直接挪过去。真要在那里说，打开它自己发", title))
 		}
+		if origin != "" && !splitTarget(ctx, h, th) {
+			return SendResult{}, refusal(say.T("原来的对话已经变了，请重新确认去处。"))
+		}
 		req.Tier = "" // as that conversation has it
-	} else if q.text == "" { // a quote already says what it is about
+	} else if q.text == "" && origin == "" { // a quote already says what it is about
 		before, err := cameBefore(ctx, h, msg)
 		if err != nil {
 			return SendResult{}, err
@@ -373,7 +379,13 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 	req.modelPrompt += quotedFrom(ctx, h, req, to)
 	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1, Quoted: log.Quoted, Permission: log.Permission}
 	if origin != "" {
+		if len(after) > 0 || strings.Contains(log.ID, ".with.") {
+			// The moved message now contains additional words and is no
+			// longer the exact original piece for combining on the timeline.
+			next.ID += ".with"
+		}
 		next.ID += ".from." + origin
+		next.Permission = req.PermissionMode
 	}
 	next.Message, req.ExternalMsgID = next.ID, next.ID
 	if to != "" {

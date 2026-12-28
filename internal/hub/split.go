@@ -16,10 +16,11 @@ import (
 )
 
 type routePart struct {
-	Text   string `json:"text"`
-	Choice string `json:"choice"`
-	Label  string `json:"label"`
-	Sent   bool   `json:"sent,omitempty"`
+	Limit  domain.PermissionMode `json:"limit,omitempty"`
+	Text   string                `json:"text"`
+	Choice string                `json:"choice"`
+	Label  string                `json:"label"`
+	Sent   bool                  `json:"sent,omitempty"`
 }
 
 // The independent confirmation is available in the owner's home composer.
@@ -70,8 +71,7 @@ func splitPreview(ctx context.Context, h *Hub, req SendRequest, parts []string, 
 				return RouteQuestion{}, false
 			}
 			p := near[k]
-			chat, err := h.store.GetChat(ctx, p.ChatID)
-			if err != nil || chat.Channel != "web" {
+			if !splitTarget(ctx, h, p.Thread) {
 				return RouteQuestion{}, false
 			}
 			part.Choice = verb + "_" + string(p.ID)
@@ -90,6 +90,9 @@ func splitPreview(ctx context.Context, h *Hub, req SendRequest, parts []string, 
 		default:
 			return RouteQuestion{}, false
 		}
+		if verb != decide.Stop {
+			part.Limit = partTier(ctx, h, part.Choice, tierOf(ctx, h, req))
+		}
 		q.Parts = append(q.Parts, part)
 	}
 	_, first := decide.Target(q.Parts[0].Choice)
@@ -97,6 +100,7 @@ func splitPreview(ctx context.Context, h *Hub, req SendRequest, parts []string, 
 	if first != "" && first == second {
 		return RouteQuestion{}, false
 	}
+	q.Destinations = splitDestinations(ctx, h, near)
 	q.Options = []RouteOption{{decide.Split, say.T("分开做")}, {whole, say.T("合成一件")}}
 	return q, true
 }
@@ -120,7 +124,7 @@ func sendParts(ctx context.Context, h *Hub, req SendRequest, log store.Route, w 
 			continue
 		}
 		i := slices.IndexFunc(places, func(p place) bool { return string(p.ID) == id && !p.shared && !p.aside })
-		if i < 0 {
+		if i < 0 || !splitTarget(ctx, h, places[i].Thread) {
 			return SendResult{}, refusal(say.T("原来的对话已经变了，请重新确认去处。"))
 		}
 		if verb == decide.Stop {
@@ -157,6 +161,10 @@ func sendParts(ctx context.Context, h *Hub, req SendRequest, log store.Route, w 
 		child := partID(log.ID, i)
 		one := store.Route{ID: child, At: log.At, Channel: log.Channel, Message: child, By: byOwner, Choice: part.Choice, Permission: log.Permission, Sure: 1}
 		sub := req
+		if verb, _ := decide.Target(part.Choice); verb != decide.Stop {
+			sub.PermissionMode = partTier(ctx, h, part.Choice, least(part.Limit, req.PermissionMode, h.defaultTier(ctx)))
+			one.Permission = sub.PermissionMode
+		}
 		sub.Prompt, sub.ExternalMsgID = part.Text, child
 		sub.modelPrompt = partPrompt(part.Text, req.Prompt)
 		// A child that was committed just before a crash needs only the parent
@@ -220,38 +228,57 @@ func splitReceipt(ctx context.Context, h *Hub, req SendRequest) (SendResult, boo
 		if err = json.Unmarshal([]byte(log.Waiting), &w); err != nil {
 			return SendResult{}, true, err
 		}
+		availableSplit(ctx, h, &w.Question)
 		return SendResult{RouteAction: "ask", Asking: &w.Question}, true, nil
 	}
 	return SendResult{RouteAction: decide.Split, ThreadID: log.ThreadID}, true, nil
 }
 
-// If one part was moved, filtered or falls on another page, leave each
-// visible message alone. Only combine the original two, with both routes.
+// Corrections retain the original child key, not another copy of the message.
+func originalPart(id string) (parent, part string) {
+	if _, from, moved := strings.Cut(id, ".from."); moved {
+		id = from
+	}
+	parent, part, ok := strings.Cut(id, ".part")
+	if !ok || (part != "1" && part != "2") {
+		return "", ""
+	}
+	return parent, part
+}
+
+// Only combine two complete, visible, owner-authored rows from this page.
+// Keep the route and message ID of each current copy. Never fetch a sibling
+// from another page, a filtered topic, or a recalled or superseded message.
 func togetherOnTimeline(rows []*timelineRow) []*timelineRow {
-	first := map[string]*timelineRow{}
-	for _, r := range rows {
-		if r.Kind == "said" && r.Route != nil && r.Words == "" {
-			if id, ok := strings.CutSuffix(r.Route.ID, ".part1"); ok {
-				first[id] = r
-			}
+	seen := map[string]int{}
+	for i, r := range rows {
+		if r.Kind != "said" || r.Route == nil || r.Words != "" || r.More || r.line.Gone || !r.Route.Movable || r.Route.MovedTo != "" || len(r.Attachments) != 0 || strings.Contains(r.Route.ID, ".with.") {
+			continue
 		}
+		parent, part := originalPart(r.Route.ID)
+		if parent == "" {
+			continue
+		}
+		j, found := seen[parent]
+		if !found {
+			seen[parent] = i
+			continue
+		}
+		first, second := rows[j], r
+		if _, other := originalPart(first.Route.ID); first.Also != nil || part == other {
+			continue
+		}
+		if part == "1" {
+			// The first piece moved after the second one had an answer.
+			// Keep the question where it was, above both answers.
+			first, second = r, rows[j]
+			first.At, first.From = second.At, second.From
+		}
+		first.Text += second.Text
+		first.Also = &alsoSent{ID: second.ID, Thread: second.Thread, Route: second.Route}
+		rows[j], rows[i] = first, nil
 	}
-	if len(first) == 0 {
-		return rows
-	}
-	return slices.DeleteFunc(rows, func(r *timelineRow) bool {
-		if r.Kind != "said" || r.Route == nil || r.Words != "" {
-			return false
-		}
-		id, ok := strings.CutSuffix(r.Route.ID, ".part2")
-		a := first[id]
-		if !ok || a == nil || a.Also != nil {
-			return false
-		}
-		a.Text += r.Text
-		a.Also = &alsoSent{ID: r.ID, Thread: r.Thread, Route: r.Route}
-		return true
-	})
+	return slices.DeleteFunc(rows, func(r *timelineRow) bool { return r == nil })
 }
 
 // A correction can move just one part. Keep its shared conditions even
@@ -259,24 +286,21 @@ func togetherOnTimeline(rows []*timelineRow) []*timelineRow {
 // Only Hub-issued route IDs have a part suffix. Recheck both the author and
 // the audience before reading the other half back into a model prompt.
 func movedPart(ctx context.Context, h *Hub, log store.Route, text string) (origin, prompt string) {
-	origin = log.ID
-	if _, from, moved := strings.Cut(origin, ".from."); moved {
-		origin = from
-	}
-	parent, part, ok := strings.Cut(origin, ".part")
-	if !ok || (part != "1" && part != "2") {
+	parent, part := originalPart(log.ID)
+	if parent == "" {
 		return "", ""
 	}
+	origin = parent + ".part" + part
 	sibling := partID(parent, 0)
 	if part == "1" {
 		sibling = partID(parent, 1)
 	}
-	r, err := h.store.RouteByID(ctx, sibling)
-	if err != nil || r.Channel != "web" || r.Message != sibling {
+	r, err := h.store.ActivePartRoute(ctx, sibling)
+	if err != nil || strings.Contains(r.ID, ".with.") {
 		return "", ""
 	}
-	m, err := h.store.GetMessageByExternalID(ctx, sibling)
-	if err != nil || m.ThreadID != r.ThreadID || m.Recalled || m.SenderType != "user" {
+	m, err := h.store.GetMessageByExternalID(ctx, r.Message)
+	if err != nil || m.ThreadID != r.ThreadID || m.Recalled || m.Truncated || m.SenderType != "user" {
 		return "", ""
 	}
 	if his, err := h.store.IsOwnerWord(ctx, m.ID); err != nil || !his {
