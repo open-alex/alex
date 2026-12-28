@@ -198,5 +198,16 @@ test.describe("费用来源", () => {
     expect(cells(free)).toEqual(["0.000000", "1"]);
     expect(cells(missing)).toEqual(["", "0"]);
     expect(cells(mixed)).toEqual(["0.125000", "2"]);
+    const paused = await request.patch("/api/v1/budget", { data: { daily_cost_limit_usd: 0.10 } });
+    expect(paused.ok()).toBeTruthy();
+    await page.reload();
+    await page.getByRole("button", { name: "立即巡检", exact: true }).click();
+    const finding = page.locator("[data-finding=budget]");
+    await expect(finding).toContainText("今天有 3/6 条用量记录上报费用，合计 $0.1250。");
+    await expect(finding).toContainText("自动派发已停下");
+    await finding.scrollIntoViewIfNeeded();
+    await captureProof(page, "budget-coverage");
+    await page.reload();
+    await expect(finding).toContainText("3/6");
   });
 });

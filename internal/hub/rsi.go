@@ -74,11 +74,24 @@ func (h *Hub) RunRSIPatrol(ctx context.Context) ([]RSIProposal, error) {
 		}
 	}
 	if b := h.GetBudgetStatus(ctx); b.Paused || b.TodayUsageUnknownCount >= 2 {
-		evidence := say.T("今天已花 $%.2f，%d 次没有用量记录。", b.DailySpendUSD, b.TodayUsageUnknownCount)
+		// A usage record can omit its price. A turn with no usage record
+		// at all is counted separately and must not be priced as free.
+		evidence := say.T("今天还没有上报费用。")
+		switch {
+		case b.CostReports > 0 && b.CostReports < b.CostRecords:
+			evidence = say.T("今天有 %d/%d 条用量记录上报费用，合计 $%.4f。", b.CostReports, b.CostRecords, b.DailySpendUSD)
+		case b.CostReports > 0:
+			evidence = say.T("今天已上报费用 $%.4f。", b.DailySpendUSD)
+		}
+		if b.TodayUsageUnknownCount > 0 {
+			evidence += say.T("另有 %d 次没有用量记录。", b.TodayUsageUnknownCount)
+		}
+		advice := say.T("请核对执行器的用量记录和账单。")
 		if b.Paused {
 			evidence += say.T("自动派发已停下。")
+			advice = say.T("核对每日上限，再决定要不要恢复自动派发。")
 		}
-		add("budget", "critical", say.T("花费需要看一眼"), evidence, say.T("核对每日上限，再决定要不要恢复自动派发。"))
+		add("budget", "critical", say.T("花费需要看一眼"), evidence, advice)
 	}
 	failed, err := failedTurns(ctx, h)
 	if err != nil {

@@ -64,8 +64,11 @@ assert expected == selected, (selected, expected)
 	origin := commitAll(t, repo)
 	check(typing, "composer")
 	write(t, filepath.Join(repo, "internal/hub/origin.go"), "changed")
-	commitAll(t, repo)
+	beforePatrol := commitAll(t, repo)
 	check(origin, "work-flow")
+	write(t, filepath.Join(repo, "internal/hub/rsi.go"), "changed")
+	commitAll(t, repo)
+	check(beforePatrol, "usage usage-work")
 	for _, missing := range []string{"", strings.Repeat("0", 40), "--output=bad"} {
 		check(missing, "work-flow slots stop takeover meet node-upgrade node-version classifier no-device stream rereads managed-preview usage usage-work mobile-composer composer palette appearance")
 	}

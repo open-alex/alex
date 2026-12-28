@@ -175,6 +175,51 @@ func TestPatrolTellsWithoutAsking(t *testing.T) {
 	}
 }
 
+func TestPatrolCountsOnlyReportedCharges(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.Local)
+	h.SetClock(func() time.Time { return now })
+	for range 2 {
+		if err := h.noteTurnEnded(ctx, "ses_no_usage", true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want string) {
+		t.Helper()
+		found, err := h.RunRSIPatrol(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range found {
+			if f.Kind != "budget" {
+				continue
+			}
+			if f.Evidence != want+"另有 2 次没有用量记录。" || strings.Contains(f.Recommendation, "恢复") {
+				t.Fatalf("unexpected patrol result: %+v", f)
+			}
+			return
+		}
+		t.Fatal("missing budget finding")
+	}
+	charge := func(amount float64, reported bool) {
+		t.Helper()
+		if err := h.store.RecordUsage(ctx, domain.UsageEvent{
+			SessionID: "ses_cost", ThreadID: "thr_cost", NodeID: "nod_cost", Harness: domain.HarnessCC,
+			CreatedAt: now, InputTokens: 10, PrefixReused: true, CostReported: reported, CostUSD: amount,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("今天还没有上报费用。")
+	charge(0, true)
+	check("今天已上报费用 $0.0000。")
+	charge(0, false)
+	check("今天有 1/2 条用量记录上报费用，合计 $0.0000。")
+	charge(0.0025, false)
+	check("今天有 2/3 条用量记录上报费用，合计 $0.0025。")
+}
+
 // An older version put them up for approval.
 func TestOldPatrolRequestsAreWithdrawn(t *testing.T) {
 	h := newTestHub(t)
