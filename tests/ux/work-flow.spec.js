@@ -23,22 +23,23 @@ const prompt = arg("--"), mode = arg("--permission-mode");
 const log = (what) => fs.appendFileSync(__dirname + "/flow-calls", JSON.stringify({what,mode}) + "\\n");
 const emit = body => console.log(JSON.stringify(body));
 const result = text => emit({type:"result", result:text, usage:{input_tokens:3,output_tokens:2}});
+const finish = (id, text) => {
+  if (!fs.existsSync(__filename)) return;
+  if (!fs.existsSync(__dirname + "/release-" + id)) return setTimeout(() => finish(id, text), 40);
+  result(text);
+};
 const plan = ${JSON.stringify(plan)}, answers = ${JSON.stringify(answers)};
 emit({type:"system",subtype:"init",session_id:arg("--resume") || "private-flow-" + process.pid,permissionMode:mode});
 if (prompt.includes("核查结果（JSON）")) {
   if (!answers.every(a => prompt.includes(a)) || !prompt.includes(${JSON.stringify(original)})) throw Error("incomplete synthesis input");
   log("summary");
-  result(${JSON.stringify(final)});
+  finish("summary", ${JSON.stringify(final)});
 } else if (prompt.includes("只读核查员")) {
   const tasks = plan.parts.map(p => prompt.includes(p.question));
   if (tasks.filter(Boolean).length !== 1) throw Error("branch received unrelated work");
   const i = tasks.indexOf(true);
   log("branch-" + i);
-  (function finish() {
-    if (!fs.existsSync(__filename)) return;
-    if (!fs.existsSync(__dirname + "/release-" + i)) return setTimeout(finish, 40);
-    result(answers[i]);
-  })();
+  finish(i, answers[i]);
 } else if (prompt.includes(${JSON.stringify(question)})) {
   const alex = JSON.parse(fs.readFileSync(arg("--mcp-config"), "utf8")).mcpServers.alex;
   const input = [["initialize",{}],["tools/call",{name:"alex_owner_request",arguments:plan}]]
@@ -56,62 +57,74 @@ test.use({ entry: "domain", sealed: true });
 const button = (where, name) => where.getByRole("button", { name, exact: true });
 const diagram = (page) => page.getByRole("dialog", { name: "流程图", exact: true });
 const part = (dialog, number) => dialog.locator(`[data-flow-part="${number}"]`);
-const layout = (dialog, name) => dialog.getByRole("radiogroup", { name: "流程图布局" }).getByRole("radio", { name, exact: true });
-
-// Compare screen coordinates, including the transform of the SVG. Several
-// connectors may share the trunk, but none may cross the inside of a card.
-async function checkLayout(dialog, mode, count = 2) {
-  await expect(layout(dialog, mode === "tree" ? "树状" : "并排")).toBeChecked();
-  await expect(dialog.getByRole("tree", { name: count === 1 ? "参与设备" : "并行分支", exact: true })).toBeVisible();
-  const map = dialog.locator(`[data-layout="${mode}"]`);
-  await expect(map.locator("[data-flow-part]")).toHaveCount(count);
+// Measure on screen after the panel has settled. All branches must reach the
+// same result, including stacked cards and the shortcut when collapsed.
+async function checkLayout(dialog, count = 2) {
+  const map = dialog.locator(".wf-map");
+  await expect(map).toHaveAttribute("data-layout", "tree");
+  await expect(dialog.getByRole("radiogroup", { name: "流程图布局" })).toHaveCount(0);
+  await expect(dialog.locator(".ui-agf,[data-layout=fleet]")).toHaveCount(0);
+  const graph = map.getByRole("tree", { name: count === 1 ? "参与设备" : "并行分支", exact: true });
+  await expect(graph).toBeVisible();
+  await expect(graph.locator("[data-flow-part]")).toHaveCount(count);
+  await expect(graph.locator(".ui-agt__node [data-flow-root]")).toHaveCount(1);
+  await expect(dialog.locator("[data-flow-summary]")).toHaveCount(1);
+  await expect(graph.locator(".ui-agt__result [data-flow-summary]")).toBeVisible();
   await settledPanel(dialog);
-  await expect.poll(() => map.evaluate((map, { mode, count }) => {
-    const tree = mode === "tree";
-    const graph = map.querySelector(tree ? ".ui-agt" : ".ui-agf");
-    if (!graph) return "missing graph";
-    const wide = graph.hasAttribute("data-wide");
+  await expect.poll(() => graph.evaluate((tree, count) => {
+    if (!tree.matches(".ui-agt__tree")) return "missing tree";
+    const wide = tree.closest(".ui-agt").hasAttribute("data-wide");
+    const map = tree.closest(".wf-map"), body = tree.closest(".ui-dlgc__body");
     if (count === 2 && map.clientWidth >= 320 && !wide) return "unexpected stacked layout";
-    const boxes = [...graph.querySelectorAll(tree ? ".ui-agt__node" : ".ui-agf__main,.ui-agf__sub")].map(n => n.getBoundingClientRect());
-    const [root, ...children] = boxes;
-    if (boxes.length !== count + 1 || boxes.some(b => !b.width || !b.height)) return "missing node";
-    const body = map.closest(".ui-dlgc__body");
     if (!body || body.scrollWidth > body.clientWidth + 1) return "horizontal overflow";
-    const summary = map.closest("[data-work-flow]").querySelector("[data-flow-summary]").getBoundingClientRect();
-    if (boxes.some(b => b.bottom > summary.top + 1)) return "summary overlaps nodes";
+    const nodes = [...tree.querySelectorAll(".ui-agt__node")];
+    const results = tree.querySelectorAll(".ui-agt__result");
+    if (nodes.length !== count + 1 || results.length !== 1 || results[0].closest(".ui-agt__node")) return "missing or duplicated card";
+    const boxes = [...nodes, results[0]].map(n => n.getBoundingClientRect());
+    const root = boxes[0], children = boxes.slice(1, -1), summary = boxes.at(-1);
+    if (boxes.some(b => !b.width || !b.height)) return "empty card";
+    if (boxes.slice(0, -1).some(b => b.bottom > summary.top)) return "summary not below branches";
     for (const [i, b] of boxes.entries()) {
       if (boxes.slice(i + 1).some(c => Math.min(b.right, c.right) > Math.max(b.left, c.left) + 1
-        && Math.min(b.bottom, c.bottom) > Math.max(b.top, c.top) + 1)) return `overlap at node ${i}`;
+        && Math.min(b.bottom, c.bottom) > Math.max(b.top, c.top) + 1)) return `overlap at card ${i}`;
     }
-    if (wide && tree && count > 1 && Math.abs(children[0].top - children[1].top) > 2) return "tree children not aligned";
-    if (children.some(b => wide && !tree ? b.left < root.right : b.top < root.bottom)) return "wrong direction";
-    const paths = [...graph.querySelectorAll(tree ? "path.ui-agt__link" : "path.ui-agf__link")];
-    // The wide tree uses an extra vertical stem between root and branches.
-    if (paths.length !== count + Number(wide && tree)) return `got ${paths.length} links`;
-    const touches = (p, b) => p.x >= b.left - 2 && p.x <= b.right + 2 && p.y >= b.top - 2 && p.y <= b.bottom + 2;
-    const connected = new Set();
+    if (wide && children.some(b => Math.abs(b.top - children[0].top) > 2)) return "tree children not aligned";
+    if (children.some(b => b.top < root.bottom)) return "wrong direction";
+    const links = [...tree.querySelectorAll("path.ui-agt__link")];
+    const joins = [...tree.querySelectorAll("path.ui-agt__join")];
+    // Wide trees have a shared vertical stem above the branch drops.
+    if (links.length !== count + Number(wide && count > 0)) return `got ${links.length} links`;
+    if (joins.length !== Math.max(1, count)) return `got ${joins.length} joins`;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches &&
+        [...nodes, ...links, ...joins].some(el => getComputedStyle(el).animationName !== "none")) return "motion still enabled";
+    const edge = (p, b) => p.x >= b.left - 2 && p.x <= b.right + 2 && p.y >= b.top - 2 && p.y <= b.bottom + 2
+      && Math.min(Math.abs(p.x - b.left), Math.abs(p.x - b.right), Math.abs(p.y - b.top), Math.abs(p.y - b.bottom)) <= 2;
+    const incoming = new Set(), outgoing = new Set();
     let fromRoot = false;
-    for (const path of paths) {
+    for (const path of [...links, ...joins]) {
       const len = path.getTotalLength(), matrix = path.getScreenCTM();
       const css = getComputedStyle(path);
-      if (!matrix || len < 1 || css.stroke === "none" || !path.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return "invisible link";
+      if (!matrix || len < 1 || css.stroke === "none" || !parseFloat(css.strokeWidth) || !Number(css.strokeOpacity)
+        || !path.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return "invisible connector";
       const at = d => path.getPointAtLength(d).matrixTransform(matrix);
-      fromRoot ||= touches(at(0), root);
-      const to = at(len);
-      children.forEach((child, i) => { if (touches(to, child)) connected.add(i); });
+      const start = at(0), end = at(len);
+      if (path.matches(".ui-agt__join")) {
+        const i = (count ? children : [root]).findIndex(b => edge(start, b));
+        if (i < 0 || !edge(end, summary) || Math.abs(end.y - summary.top) > 2) return "detached join";
+        outgoing.add(i);
+      } else {
+        fromRoot ||= edge(start, root) && Math.abs(start.y - root.bottom) <= 2;
+        const i = children.findIndex(b => edge(end, b));
+        if (i >= 0) incoming.add(i);
+      }
       for (let d = 0; d <= len; d += 1) {
         const p = at(d);
         const crossed = boxes.findIndex(b => p.x > b.left + 2 && p.x < b.right - 2 && p.y > b.top + 2 && p.y < b.bottom - 2);
-        if (crossed !== -1) return `wire crosses node ${crossed}`;
+        if (crossed !== -1) return `wire crosses card ${crossed}`;
       }
     }
-    return fromRoot && connected.size === count ? "ok" : "detached connector";
-  }, { mode, count }), { message: `${mode} 连线应连接每个分支，节点和线不能重叠` }).toBe("ok");
-}
-
-async function switchLayout(dialog, mode, count = 2) {
-  await layout(dialog, mode === "tree" ? "树状" : "并排").click();
-  await checkLayout(dialog, mode, count);
+    return (!count || fromRoot) && incoming.size === count && outgoing.size === joins.length ? "ok" : "incomplete wiring";
+  }, count), { message: "每个分支都要从主问题连到同一条汇总，连线不能横穿卡片" }).toBe("ok");
 }
 
 async function foldBranches(page, dialog) {
@@ -123,6 +136,8 @@ async function foldBranches(page, dialog) {
   await expect(dialog.locator("[data-flow-part],path.ui-agt__link")).toHaveCount(0);
   await expect(dialog.locator("[data-flow-root]")).toBeVisible();
   await expect(dialog.locator("[data-flow-summary]")).toHaveAttribute("data-state", "waiting");
+  await checkLayout(dialog, 0);
+  await capture(page, "collapsed");
   // Slow only the compositor while sampling a real expansion, as in motion.spec.js.
   const clock = await page.context().newCDPSession(page);
   try {
@@ -139,7 +154,7 @@ async function foldBranches(page, dialog) {
     await clock.detach();
   }
   await expect(collapse).toHaveAttribute("aria-expanded", "true");
-  await checkLayout(dialog, "tree");
+  await checkLayout(dialog);
 }
 const detail = async (request, id) => {
   const res = await request.get("/api/v1/threads/" + id);
@@ -216,15 +231,13 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
   test("主问题分开核查，回看两个分支与同一条汇总，重启后链接不丢", async ({ page, request, hubHome, site }) => {
     test.setTimeout(90_000);
     const { root, ids, dialog, id, sourceID } = await begin(page, request, hubHome, original);
-    await checkLayout(dialog, "tree");
+    await checkLayout(dialog);
     await capture(page, "active");
     await foldBranches(page, dialog);
-    await switchLayout(dialog, "fleet");
-    await capture(page, "fleet");
     await page.emulateMedia({ colorScheme: "dark" });
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    await settledPanel(dialog);
-    await capture(page, "fleet-dark");
+    await checkLayout(dialog);
+    await capture(page, "active-dark");
     await page.emulateMedia({ colorScheme: "light" });
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await jump(page, part(dialog, 1), "/c/" + ids[0]);
@@ -236,12 +249,37 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await writeFile(join(hubHome, "release-0"), "");
     await expect(part(dialog, 1)).toHaveAttribute("data-state", "done", { timeout: 20_000 });
     await expect(part(dialog, 2)).toHaveAttribute("data-state", "running");
+    const summary = dialog.locator("[data-flow-summary]");
+    await expect(summary).toHaveAttribute("data-state", "waiting");
+    await expect(summary).not.toHaveAttribute("href", /./);
+    await expect(part(dialog, 1)).toContainText(answers[0]);
+    await checkLayout(dialog);
+    await capture(page, "one-ready");
     expect(await calls(hubHome)).toHaveLength(3);
     await writeFile(join(hubHome, "release-1"), "");
+
+    // Hold the final CLI response until the graph and its receipt agree.
+    await expect.poll(async () => (await calls(hubHome)).at(-1), { timeout: 25_000 }).toEqual({ what: "summary", mode: "plan" });
+    await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-state", "merging", { timeout: 20_000 });
+    await expect(summary).toHaveAttribute("data-state", "merging");
+    await expect(summary).toContainText("汇总中");
+    await expect(summary).not.toContainText(final);
+    await expect(summary).not.toHaveAttribute("href", /./);
+    const merging = (await detail(request, root)).flows[0];
+    expect(merging).toMatchObject({ id, root, state: "merging", source_id: sourceID });
+    expect(merging.reply_id).toBeFalsy();
+    for (const [i, p] of merging.parts.entries()) {
+      expect(p).toMatchObject({ thread_id: ids[i], state: "done", preview: answers[i] });
+      expect(p.reply_id).toMatch(/^msg_/);
+      await expect(part(dialog, i + 1)).toHaveAttribute("href", "/c/" + ids[i] + "?reply=" + p.reply_id);
+    }
+    await checkLayout(dialog);
+    await capture(page, "merging");
+    await writeFile(join(hubHome, "release-summary"), "");
     await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-state", "done", { timeout: 25_000 });
     await expect(dialog.locator("[data-flow-summary]")).toHaveAttribute("data-state", "done");
     await expect(dialog.locator("[data-flow-summary]")).toContainText(final);
-    await checkLayout(dialog, "tree");
+    await checkLayout(dialog);
     await expect(button(dialog, "停止分工")).toHaveCount(0);
     const finished = (await detail(request, root)).flows[0];
     expect(finished).toMatchObject({ id, root, state: "done", source_id: sourceID });
@@ -256,9 +294,11 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     }
     await settledPanel(dialog);
     await capture(page, "finished");
-    await switchLayout(dialog, "fleet");
-    await expect(dialog.locator("[data-flow-summary]")).toHaveAttribute("href", result);
-    await capture(page, "fleet-finished");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await checkLayout(dialog);
+    await expect(summary).toHaveAttribute("href", result);
+    await capture(page, "finished-dark");
     await button(dialog, "关闭").click();
     await expect(diagram(page)).toHaveCount(0);
     await site.restart();
@@ -273,7 +313,7 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await expect(found).toBeInViewport();
     await capture(page, "original");
     await openFlow(page);
-    await switchLayout(dialog, "fleet");
+    await checkLayout(dialog);
     await jump(page, part(dialog, 2), "/c/" + ids[1] + "?reply=" + finished.parts[1].reply_id);
     await expect(page.getByRole("main")).toContainText(answers[1]);
     await openFlow(page);
@@ -301,6 +341,9 @@ test.describe("定向停止", () => {
     await page.reload();
     await openFlow(page);
     await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-state", "stopped");
+    await expect(dialog.locator("[data-flow-summary]")).toHaveAttribute("data-state", "stopped");
+    await checkLayout(dialog);
+    await capture(page, "stopped");
     expect((await detail(request, root)).flows[0].reply_id).toBeFalsy();
     expect(await calls(hubHome)).toHaveLength(3);
   });
@@ -337,19 +380,15 @@ test("重新认识只在同意后读取历史，流程图能返回访谈主对�
   expect(flow.parts[0]).toMatchObject({ state: "done", title: "local" });
   await openFlow(page);
   const dialog = diagram(page);
-  await checkLayout(dialog, "tree", 1);
+  await checkLayout(dialog, 1);
   await expect(button(dialog, "停止分工")).toHaveCount(0);
   await capture(page, "meeting");
-  await switchLayout(dialog, "fleet", 1);
-  await capture(page, "meeting-fleet");
   await button(dialog, "关闭").click();
   await expect(dialog).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 900 });
   await openFlow(page);
-  await switchLayout(dialog, "tree", 1);
+  await checkLayout(dialog, 1);
   await capture(page, "meeting-390");
-  await switchLayout(dialog, "fleet", 1);
-  await capture(page, "meeting-fleet-390");
   await jump(page, part(dialog, 1), "/c/" + flow.parts[0].thread_id);
   await openFlow(page);
   await jump(page, dialog.locator("[data-flow-root]"), "/c/" + root);
@@ -362,6 +401,7 @@ test("重新认识只在同意后读取历史，流程图能返回访谈主对�
   await expect(dialog.locator("[data-flow-summary]")).toContainText("未采用");
   await expect(dialog).not.toContainText("改数据库之前先问我");
   await expect(part(dialog, 1)).toHaveAttribute("href", "/c/" + flow.parts[0].thread_id);
+  await checkLayout(dialog, 1);
   await capture(page, "meeting-history");
 });
 
@@ -391,25 +431,29 @@ test("回看多次分工，四个分支和不完整的回复在窄屏也能区�
   await page.reload();
   const dialog = await openFlow(page);
   const records = dialog.getByRole("combobox", { name: "分工记录" });
-  await checkLayout(dialog, "tree", 4);
-  await expect(dialog.locator(".ui-agt")).toHaveAttribute("data-wide", "");
-  await expect(dialog).not.toContainText(parts[1].detail);
-  await expect(part(dialog, 2)).not.toHaveAttribute("href", /./);
-  await expect(part(dialog, 3)).toContainText(parts[2].why);
-  await expect(dialog.locator("[data-flow-summary]")).toContainText("部分完成");
-  await capture(page, "four-branches");
-  await records.selectOption("flow-3");
-  await checkLayout(dialog, "tree", 3);
-  await expect(dialog.locator(".ui-agt")).toHaveAttribute("data-wide", "");
-  await expect(dialog).not.toContainText(parts[3].title);
-  await switchLayout(dialog, "fleet", 3);
-  await records.selectOption("flow-4");
-  await checkLayout(dialog, "fleet", 4);
-  await page.setViewportSize({ width: 390, height: 780 });
-  await checkLayout(dialog, "fleet", 4);
-  await capture(page, "four-narrow");
-  await switchLayout(dialog, "tree", 4);
-  await page.setViewportSize({ width: 320, height: 700 });
-  await checkLayout(dialog, "tree", 4);
-  await switchLayout(dialog, "fleet", 4);
+  for (const width of [1440, 390, 320]) {
+    const theme = width === 390 ? "light" : "dark";
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : width === 390 ? 780 : 700 });
+    for (const count of [4, 3]) {
+      await records.selectOption("flow-" + count);
+      await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-work-flow", "flow-" + count);
+      await checkLayout(dialog, count);
+      if (width === 1440) await expect(dialog.locator(".ui-agt")).toHaveAttribute("data-wide", "");
+      if (count === 3) await expect(dialog).not.toContainText(parts[3].title);
+      else await expect(part(dialog, 4)).toHaveAttribute("data-state", "stopped");
+      await expect(dialog).not.toContainText(parts[1].detail);
+      await expect(part(dialog, 2)).not.toHaveAttribute("href", /./);
+      await expect(part(dialog, 3)).toContainText(parts[2].why);
+      const summary = dialog.locator("[data-flow-summary]");
+      await expect(summary).toHaveAttribute("data-state", "partial");
+      await expect(summary).toContainText("部分完成");
+      await capture(page, `partial-${count}-${width}`);
+      if (width < 768) {
+        await summary.scrollIntoViewIfNeeded();
+        await capture(page, `partial-${count}-${width}-summary`);
+      }
+    }
+  }
 });

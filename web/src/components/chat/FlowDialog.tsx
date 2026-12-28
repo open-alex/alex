@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Bot, CircleStop, Columns2, GitMerge, Monitor, Network, Workflow } from "lucide-react";
+import { ArrowUpRight, Bot, CircleStop, Monitor, Workflow } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type WorkFlow } from "@/api/client";
@@ -10,7 +10,6 @@ import { Button } from "@/components/affect/button-clean";
 import { useAlex } from "@/api/meet";
 import { AlexFace } from "@/components/AlexFace";
 import type { TreeAgent, TreeAgentStatus } from "@/components/affect/agent-tree";
-import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { locale } from "@/i18n";
 import "./flow-dialog.css";
 
@@ -32,10 +31,7 @@ function statusText(state: string) {
 const stamp = (flow: WorkFlow) => flow.at && Number.isFinite(Date.parse(flow.at))
   ? new Date(flow.at).toLocaleString(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 
-type Layout = "tree" | "fleet";
-
 const AgentTree = lazy(() => import("@/components/affect/agent-tree").then(m => ({ default: m.AgentTree })));
-const AgentFleet = lazy(() => import("@/components/affect/agent-fleet").then(m => ({ default: m.AgentFleet })));
 
 function agentStatus(state: string): TreeAgentStatus {
   switch (state) {
@@ -51,8 +47,8 @@ function agentStatus(state: string): TreeAgentStatus {
 const url = (id: string, message?: string) =>
   "/c/" + encodeURIComponent(id) + (message ? "?reply=" + encodeURIComponent(message) : "");
 
-function Diagram({ flow, thread, layout, close }: {
-  flow: WorkFlow; thread: string; layout: Layout; close: () => void;
+function Diagram({ flow, thread, close }: {
+  flow: WorkFlow; thread: string; close: () => void;
 }) {
   const alex = useAlex();
   const meet = flow.kind === "meet";
@@ -95,10 +91,12 @@ function Diagram({ flow, thread, layout, close }: {
   // when the full request is one click away.
   const source = flow.detail || flow.title || t`主问题`;
   const lead = flow.source_id && source.length > 54 && source.match(/^.{12,48}?[。！？]|^.{22,90}?[.!?](?=\s)/u);
+  const assigned = !meet && ["running", "merging", "done", "partial"].includes(flow.state);
   const root: TreeAgent = {
     id: flow.id, name: alex.name, task: lead ? lead[0] : source,
     avatar: <AlexFace {...alex} tile size={25} />,
     ...card(flow.state, flow.root),
+    ...(assigned && { status: "done" as const, statusLabel: t`已分工` }),
     children: parts.map((part, i) => {
       const pending = ["planned", "waiting", "running", "reading", "offered"].includes(part.state);
       const question = pending && part.detail !== part.title ? part.detail : undefined;
@@ -113,28 +111,32 @@ function Diagram({ flow, thread, layout, close }: {
   };
 
   return (
-    <div className="wf-map" data-layout={layout}>
-      {layout === "tree"
-        ? <AgentTree root={root} title={label} foldLabel={t`收起分支`} expandLabel={t`展开分支`} />
-        : <AgentFleet agents={[root]} open={root.id} title={label} />}
+    <div className="wf-map" data-layout="tree">
+      <AgentTree root={root} title={label} foldLabel={t`收起分支`} expandLabel={t`展开分支`}
+        result={<Summary flow={flow} thread={thread} close={close} />} />
     </div>
   );
 }
 
 function Summary({ flow, thread, close }: { flow: WorkFlow; thread: string; close: () => void }) {
+  const alex = useAlex();
   const state = ["planned", "waiting", "running", "reading", "asking", "talking"].includes(flow.state)
     ? "waiting" : flow.state;
-  const content = flow.why || flow.preview;
   const action = flow.reply_id ? t`查看汇总回复` : thread !== flow.root ? t`回到主对话` : "";
+  const meet = flow.kind === "meet";
+  const content = flow.why || flow.preview;
+  const live = state === "merging" || state === "writing";
+  const tone = state === "done" ? "success" : live ? "info" :
+    ["failed", "stuck"].includes(state) ? "danger" : ["partial", "draft"].includes(state) ? "warning" : "neutral";
   const data = { className: "wf-summary", "data-flow-summary": true, "data-state": state };
   const body = <>
     <span className="wf-result-title">
-      <GitMerge size={16} aria-hidden="true" />
-      {flow.kind === "meet" ? t`个人画像` : t`汇总`}
-      {(state !== "done" || !content) && <span className="wf-status">{statusText(state)}</span>}
-      {action && <span className="wf-result-open">{action} <ArrowUpRight size={14} /></span>}
+      <AlexFace {...alex} tile size={24} />
+      <span className="wf-result-name">{alex.name} · {meet ? t`个人画像` : t`汇总`}</span>
+      <Badge size="md" tone={tone} live={live}>{statusText(state)}</Badge>
     </span>
     {content && <span className="wf-conclusion" dir="auto">{content}</span>}
+    {action && <span className="wf-result-open">{action} <ArrowUpRight size={14} /></span>}
   </>;
   return action
     ? <Link {...data} href={url(flow.root, flow.reply_id)} onClick={close}>{body}</Link>
@@ -148,7 +150,6 @@ export function FlowDialog({ thread, flows, open, onOpenChange }: {
   onOpenChange: (open: boolean) => void;
 }) {
   const qc = useQueryClient();
-  const [layout, setLayout] = useState<Layout>("tree");
   const [chosen, setChosen] = useState<string>();
   const flow = flows.find((f) => f.id === chosen) ?? flows[0];
   const focus = useRef<HTMLDivElement>(null);
@@ -177,15 +178,10 @@ export function FlowDialog({ thread, flows, open, onOpenChange }: {
       <Badge size="md" tone={tone} live={flowActive(flow)}>{done}/{total}</Badge>
     </span>
   </span>;
-  const controls = <SegmentedControl<Layout> size="md" variant="tray" value={layout} onChange={setLayout}
-    aria-label={t`流程图布局`} options={[
-      { value: "tree", label: t`树状`, icon: <Network size={15} /> },
-      { value: "fleet", label: t`并排`, icon: <Columns2 size={15} /> },
-    ]} />;
-  const width = layout === "fleet" || total < 3 ? 696 : total === 3 ? 900 : 1140;
+  const width = total < 3 ? 660 : total === 3 ? 900 : 1140;
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={title} closeLabel={t`关闭`} initialFocus={focus}
-      className="wf-dialog" width={width} headerActions={controls}
+      className="wf-dialog" width={width}
       footer={canStop && <Button variant="secondary" size="sm" icon={<CircleStop size={15} />} disabled={stop.isPending} onClick={() => stop.mutate(flow)}>
           {stop.isPending && mine ? t`正在停止…` : t`停止分工`}
         </Button>}>
@@ -197,9 +193,8 @@ export function FlowDialog({ thread, flows, open, onOpenChange }: {
           </select>
         )}
         <Suspense fallback={<div className="wf-map" aria-busy="true" />}>
-          <Diagram key={flow.id} flow={flow} thread={thread} layout={layout} close={close} />
+          <Diagram key={flow.id} flow={flow} thread={thread} close={close} />
         </Suspense>
-        <Summary flow={flow} thread={thread} close={close} />
         {mine && stop.error && <p role="alert" className="wf-error">{stop.error.message}</p>}
       </div>
     </Dialog>

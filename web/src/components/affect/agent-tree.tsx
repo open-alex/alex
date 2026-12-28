@@ -21,6 +21,8 @@ export type TreeAgent = {
 
 export type AgentTreeProps = {
   root: TreeAgent;
+  /** The same lead's answer, shared by all parallel branches. */
+  result?: ReactNode;
   title: string;
   foldLabel: string;
   expandLabel: string;
@@ -93,7 +95,7 @@ const Chevron = () => (
   </svg>
 );
 
-type Link = { id: string; d: string; dot: [number, number]; muted: boolean; leaving?: number; enter: number };
+type Link = { join?: boolean; id: string; d: string; dot: [number, number]; muted: boolean; leaving?: number; enter: number };
 /** An agent as it is shown: its sub-agents after folding, and – while it fades out – the delay it leaves with */
 type Shown = { agent: TreeAgent; kids: Shown[]; leaving?: number };
 type Ghost = { shown: Shown; parent: string; index: number };
@@ -107,8 +109,9 @@ const flat = (s: Shown): Shown[] => [s, ...s.kids.flatMap(flat)];
 /** How many levels hang below an agent */
 const depthOf = (s: Shown): number => Math.max(0, ...s.kids.map((k) => depthOf(k) + 1));
 
-export function AgentTree({ root, title, foldLabel, expandLabel }: AgentTreeProps) {
+export function AgentTree({ root, result, title, foldLabel, expandLabel }: AgentTreeProps) {
   const boxRef = useRef<HTMLDivElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
   const [folded, setFolded] = useState<string[]>([]);
   const toggle = (id: string) => {
     setFolded(ids => ids.includes(id) ? ids.filter(c => c !== id) : [...ids, id]);
@@ -163,6 +166,7 @@ export function AgentTree({ root, title, foldLabel, expandLabel }: AgentTreeProp
   const firstSeen = useRef(new Map<string, number>());
   const shape = JSON.stringify([
     wide,
+    !!result,
     folded,
     shownAll.map((s) => [s.agent.id, s.agent.status, s.leaving ?? "", s.kids.map((k) => k.agent.id)]),
   ]);
@@ -208,7 +212,7 @@ export function AgentTree({ root, title, foldLabel, expandLabel }: AgentTreeProp
             // (still gliding in) hangs straight down rather than with a tiny kink
             // Off to the side, the first bend is rounded too – as round as the one down into the card
             const r1 = Math.max(0, Math.min(R, Math.abs(dx) / 2 - r, (mid - y1) / 2));
-            const from = muted ? `M${x1 + sg * r1} ${mid}` : `M${x1} ${y1}V${mid - r1}Q${x1} ${mid} ${x1 + sg * r1} ${mid}`;
+            const from = muted ? `M${x1} ${mid}` : `M${x1} ${y1}V${mid - r1}Q${x1} ${mid} ${x1 + sg * r1} ${mid}`;
             const d = Math.abs(dx) < 12 ? `${muted ? `M${x1} ${mid}` : `M${x1} ${y1}V${mid}`}V${y2}` : `${from}H${x2 - sg * r}Q${x2} ${mid} ${x2} ${mid + r}V${y2}`;
             next.push({ ...base, d, dot: [x1, y1] });
             // The stem, once per parent – it stays while any child is still there
@@ -235,6 +239,44 @@ export function AgentTree({ root, title, foldLabel, expandLabel }: AgentTreeProp
       }
     };
     visit(shown, 0);
+    // A join is a shared result, not another child of each branch. Draw one
+    // return path per visible leaf, even while cards are moving or folding.
+    if (resultRef.current) {
+      const end = at(resultRef.current);
+      const column = !wide && shown.kids.length > 0;
+      const x2 = end.x + end.w / 2;
+      const y2 = end.y;
+      const bottom = row ? at(row) : null;
+      const mid = bottom ? (bottom.y + bottom.h + y2) / 2 : y2;
+      for (const leaf of shownAll.filter(s => s.kids.length === 0)) {
+        const el = nodes.current.get(leaf.agent.id);
+        if (!el) continue;
+        const b = at(el);
+        let d: string;
+        if (column) {
+          // Stacked cards receive on the left and return along the clear
+          // right margin. The final turn lands on top of the result.
+          const x = b.x + b.w, y = b.y + b.h / 2;
+          const rail = end.x + end.w - 10;
+          const r = Math.max(0, Math.min(R, rail - x, (mid - y) / 2, (y2 - mid) / 2));
+          d = `M${x} ${y}H${rail-r}Q${rail} ${y} ${rail} ${y+r}V${mid-r}Q${rail} ${mid} ${rail-r} ${mid}H${x2+r}Q${x2} ${mid} ${x2} ${mid+r}V${y2}`;
+        } else {
+          const x = b.x + b.w / 2, y = b.y + b.h;
+          const sign = Math.sign(x2 - x);
+          const r = Math.max(0, Math.min(R, Math.abs(x2 - x) / 2, (mid - y) / 2, (y2 - mid) / 2));
+          d = Math.abs(x2 - x) < 1 ? `M${x} ${y}V${y2}`
+            : `M${x} ${y}V${mid-r}Q${x} ${mid} ${x+sign*r} ${mid}H${x2-sign*r}Q${x2} ${mid} ${x2} ${mid+r}V${y2}`;
+        }
+        const { id, status } = leaf.agent;
+        next.push({
+          id: id + ">result", join: true, d, dot: [x2, y2],
+          muted: status !== "done", leaving: leaf.leaving,
+          enter: (enterDelay.current.get(id) ?? 0) + 340,
+        });
+      }
+    }
+    // Keep an arrived result visible over the still-pending parts of the common stem.
+    next.sort((a, b) => Number(b.muted) - Number(a.muted));
     // A connector that is gone draws itself again when it comes back
     for (const id of [...firstSeen.current.keys()]) if (!next.some((l) => l.id === id)) firstSeen.current.delete(id);
     // Measured every frame while cards move – but only a real change re-renders the tree, so a still tree costs nothing
@@ -457,7 +499,7 @@ export function AgentTree({ root, title, foldLabel, expandLabel }: AgentTreeProp
               <path
                 d={l.d}
                 pathLength={1}
-                className="ui-agt__link"
+                className={l.join ? "ui-agt__join" : "ui-agt__link"}
                 style={{ animationDelay: `${l.leaving !== undefined ? l.leaving : Math.max(0, l.enter - 160)}ms` }}
               />
             </g>
@@ -471,6 +513,12 @@ export function AgentTree({ root, title, foldLabel, expandLabel }: AgentTreeProp
         {shown.kids.length > 0 && (
           <div className="ui-agt__level" role="group">
             {shown.kids.map((k) => hang(k, 1))}
+          </div>
+        )}
+
+        {result && (
+          <div className="ui-agt__result" ref={resultRef} role="treeitem">
+            {result}
           </div>
         )}
 
@@ -539,10 +587,12 @@ const css = /* css */ `
 /* ----- The tree ----- */
 .ui-agt__tree { position: relative; display: grid; justify-items: center; }
 .ui-agt__links { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
-.ui-agt__link { fill: none; stroke: var(--ui-agt-link); stroke-width: 1.75; stroke-linecap: round; transition: stroke 240ms ease; }
-.ui-agt__links [data-muted] .ui-agt__link { stroke: var(--ui-agt-link-muted); }
-.ui-agt__links [data-fresh] .ui-agt__link { stroke-dasharray: 1 1; stroke-dashoffset: 1; animation: ui-agt-draw 420ms var(--ui-agt-ease) both; }
+.ui-agt :is(.ui-agt__link,.ui-agt__join) { fill: none; stroke: var(--ui-agt-link); stroke-width: 1.75; stroke-linecap: round; transition: stroke 240ms ease; }
+.ui-agt__links [data-muted] :is(.ui-agt__link,.ui-agt__join) { stroke: var(--ui-agt-link-muted); }
+.ui-agt__links [data-fresh] :is(.ui-agt__link,.ui-agt__join) { stroke-dasharray: 1 1; stroke-dashoffset: 1; animation: ui-agt-draw 420ms var(--ui-agt-ease) both; }
 .ui-agt__dots { z-index: 2; }
+.ui-agt__result { position: relative; z-index: 1; min-width: 0; margin-top: 40px; }
+.ui-agt__links [data-muted]:not([data-fresh]):not([data-leaving]) .ui-agt__join { stroke-dasharray: 0.035 0.03; }
 .ui-agt__dot { fill: var(--ui-agt-dot, #ffffff); stroke: var(--ui-agt-link); stroke-width: 1.75; transition: stroke 240ms ease; }
 .ui-agt__dot[data-muted] { stroke: var(--ui-agt-link-muted); }
 
@@ -573,7 +623,7 @@ const css = /* css */ `
 .ui-agt__card { display: grid; gap: 6px; min-width: 0; padding: 9px 10px 10px 10px; border-radius: calc(var(--aui-radius-lg, 16px) - 4px); background: var(--aui-surface, var(--ui-agt-card)); box-shadow: var(--aui-shadow-card, 0 0 0 1px var(--ui-agt-line), 0 1px 2px rgba(0, 0, 0, 0.04)); transition: box-shadow 200ms ease; }
 /* Leaving: the card fades and sinks a little, its connector pulls back into the parent */
 .ui-agt__node[data-leaving] { animation: ui-agt-leave ${EXIT}ms var(--ui-agt-ease) forwards; pointer-events: none; }
-.ui-agt__links [data-leaving] .ui-agt__link { stroke-dasharray: 1 1; stroke-dashoffset: 0; animation: ui-agt-retract ${EXIT}ms var(--ui-agt-ease) forwards; }
+.ui-agt__links [data-leaving] :is(.ui-agt__link,.ui-agt__join) { stroke-dasharray: 1 1; stroke-dashoffset: 0; animation: ui-agt-retract ${EXIT}ms var(--ui-agt-ease) forwards; }
 .ui-agt__dot[data-leaving] { animation: ui-agt-fade ${EXIT}ms ease forwards; }
 .ui-agt__node[data-status="queued"], .ui-agt__node[data-status="stopped"] { opacity: 0.6; }
 .ui-agt__top { display: flex; align-items: center; gap: 8px; min-width: 0; }

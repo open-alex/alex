@@ -5489,6 +5489,10 @@ msgstr "已关闭审批提醒。到期仍未批准，操作不会执行。"
 msgid "已准备好"
 msgstr "已准备好"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "已分工"
+msgstr "已分工"
+
 #: src/lib/workStatus.ts
 msgid "已创建"
 msgstr "已创建"
@@ -6069,10 +6073,6 @@ msgstr "平常不在这里的"
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "平日"
 msgstr "平日"
-
-#: src/components/chat/FlowDialog.tsx
-msgid "并排"
-msgstr "并排"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "并行分支"
@@ -8899,10 +8899,6 @@ msgstr "标签"
 msgid "标题"
 msgstr "标题"
 
-#: src/components/chat/FlowDialog.tsx
-msgid "树状"
-msgstr "树状"
-
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "校验并安装"
 msgstr "校验并安装"
@@ -9884,10 +9880,6 @@ msgstr "流式过程卡片"
 #: src/components/chat/TalkTop.tsx
 msgid "流程图"
 msgstr "流程图"
-
-#: src/components/chat/FlowDialog.tsx
-msgid "流程图布局"
-msgstr "流程图布局"
 
 #: src/components/shell/Frame.tsx
 #: src/pages/AppearanceCard.tsx
