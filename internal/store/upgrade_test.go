@@ -71,7 +71,7 @@ func TestADatabaseOfTheProgramBeforeComesOutLikeANewOne(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fresh, _ := openTestStore(t)
+	fresh, _ := testStoreUsing(t, Open)
 	want := parts(t, fresh.Reader())
 	for range 2 { // and once more, as after the next restart
 		s, err := Open(t.Context(), path)

@@ -10,13 +10,21 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store/storetest"
 )
+
+var openEmptyStore = storetest.NewOpener(Open)
 
 func openTestStore(t *testing.T) (*Store, string) {
 	t.Helper()
+	return testStoreUsing(t, openEmptyStore)
+}
+
+func testStoreUsing(t *testing.T, open func(context.Context, string) (*Store, error)) (*Store, string) {
+	t.Helper()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "alex.db")
-	s, err := Open(context.Background(), dbPath)
+	s, err := open(context.Background(), dbPath)
 	if err != nil {
 		t.Fatalf("Open store: %v", err)
 	}
@@ -98,7 +106,7 @@ func TestMessageSearchAcrossThreads(t *testing.T) {
 
 func TestVaultEncryptionAndBackupRestoreSafeLanding(t *testing.T) {
 	ctx := context.Background()
-	s, dir := openTestStore(t)
+	s, dir := testStoreUsing(t, Open)
 
 	key, encoded, err := GenerateRecoveryKey()
 	if err != nil {
@@ -189,7 +197,7 @@ func TestVaultEncryptionAndBackupRestoreSafeLanding(t *testing.T) {
 
 func TestV2MigrationRecallAndTriggerCRUD(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTestStore(t)
+	s, _ := testStoreUsing(t, Open)
 
 	// Re-running migrate must be idempotent.
 	if err := s.migrate(ctx); err != nil {
@@ -282,7 +290,7 @@ func TestV2MigrationRecallAndTriggerCRUD(t *testing.T) {
 
 func TestV4MigrationTrustDomainIsolationAndVisibility(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTestStore(t)
+	s, _ := testStoreUsing(t, Open)
 
 	// Re-running v4 migration is idempotent.
 	if err := s.migrate(ctx); err != nil {
@@ -344,7 +352,7 @@ func TestV4MigrationTrustDomainIsolationAndVisibility(t *testing.T) {
 
 func TestV5ToolRunsConsumedGrantsAndResolvedAt(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTestStore(t)
+	s, _ := testStoreUsing(t, Open)
 
 	// Re-running v5 migration must be idempotent.
 	if err := s.migrate(ctx); err != nil {
@@ -436,7 +444,7 @@ func TestV5ToolRunsConsumedGrantsAndResolvedAt(t *testing.T) {
 
 func TestV6MessageAttachmentsRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTestStore(t)
+	s, _ := testStoreUsing(t, Open)
 	if err := s.migrate(ctx); err != nil {
 		t.Fatalf("idempotent migrate v6: %v", err)
 	}

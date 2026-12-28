@@ -25,9 +25,11 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+var openEmptyStore = storetest.NewOpener(store.Open)
+
 func newTestHub(t *testing.T) *Hub {
 	t.Helper()
-	st, err := storetest.Open(context.Background(), filepath.Join(t.TempDir(), "alex.db"))
+	st, err := openEmptyStore(context.Background(), filepath.Join(t.TempDir(), "alex.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

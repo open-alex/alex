@@ -22,6 +22,8 @@ import (
 	"github.com/open-alex/alex/internal/store/storetest"
 )
 
+var openEmptyStore = storetest.NewOpener(store.Open)
+
 type fakeClock struct {
 	mu  sync.Mutex
 	now time.Time
@@ -88,7 +90,7 @@ func NewSandbox(t *testing.T, slotCap int, liveAdapters bool) *Sandbox {
 	}
 
 	dbPath := filepath.Join(root, "alex.db")
-	st, err := storetest.Open(ctx, dbPath)
+	st, err := openEmptyStore(ctx, dbPath)
 	if err != nil {
 		cancel()
 		t.Fatal(err)

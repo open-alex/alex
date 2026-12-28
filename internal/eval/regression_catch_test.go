@@ -6,13 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/store/storetest"
 )
 
 func TestEvalBaselineAndCatchInjectedRegressions(t *testing.T) {
 	ctx := context.Background()
 	suitePath := filepath.Join("..", "..", "evals", "suite_v1.yaml")
-	openStore = storetest.Open
+	openStore = storetest.NewOpener(store.Open)
 
 	baseline, err := RunSuite(ctx, suitePath, FaultInjection{})
 	if err != nil {
