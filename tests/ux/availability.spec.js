@@ -37,6 +37,9 @@ async function paired(site, request) {
       device = await link(device.seq());
     },
     close: () => device.leave(),
+    reportPi: () => device.tell("node.harnesses", {
+      harnesses: [...harnesses, ready("pi", "pi-default", "qwen3-8b", "qwen3-14b")],
+    }),
     async say(page, words, expected) {
       await input(page).fill(words);
       const posting = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/v1/chat/send"));
@@ -154,6 +157,27 @@ for (const width of [390, 1440]) {
       const pair = { harness: "codex", model: "gpt-5.3-codex" };
       const custom = await device.say(page, "请核对周末安排", pair);
       expect(custom).toMatchObject(pair);
+
+      // Pi reports a placeholder when it cannot name its default. Once a
+      // model is removed, choose an explicit model or restore the default.
+      device.reportPi();
+      await page.goto("/models");
+      await open();
+      await edit("移除", "Pi · qwen3-8b");
+      await draft.goto("/c");
+      await runBy(draft, { by: "Pi" });
+      await input(draft).fill("核对周一交接记录");
+      await expect(blocked).toBeVisible();
+      await expect(button(draft, "发送消息")).toBeDisabled();
+      const pi = await models(draft);
+      await expect(pi.getByRole("radio", { name: /默认|pi-default|qwen3-8b/ })).toHaveCount(0);
+      await pi.getByLabel("搜索模型").fill("PI-DEFAULT");
+      await pi.getByLabel("搜索模型").press("Enter");
+      await expect(pi.getByRole("radio", { name: /使用自定义/ })).toHaveCount(0);
+      await pi.getByLabel("搜索模型").fill("");
+      await pi.getByRole("radio", { name: "qwen3-14b" }).click();
+      await expect(blocked).toHaveCount(0);
+      await expect(button(draft, "发送消息")).toBeEnabled();
     } finally {
       await draft.close();
       device.close();

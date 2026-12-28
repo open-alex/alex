@@ -78,7 +78,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const target = { harness: effectiveHarness, allowed_node_ids: effectiveNode === "auto" ? undefined : [effectiveNode] };
   const noChoice = !now && !override.harness && !override.model && activeTier?.candidates.length === 0;
   const blocked = noChoice || !effectiveHarness || c.available.blocked({ ...target, model: effectiveModel });
-  const cannotPick = (id: string) => !effectiveHarness || c.available.disallowed(effectiveHarness, id);
+  const cannotPick = (id: string) => !effectiveHarness || c.available.blocked({ ...target, model: id });
   const noDefault = c.available.blocked(target);
   const submit = () => { if (!blocked) onSend(); };
   const capabilities = useQuery({ queryKey: ["capabilities"], queryFn: api.capabilities, staleTime: 60_000 }).data;

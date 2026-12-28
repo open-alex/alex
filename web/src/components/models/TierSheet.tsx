@@ -57,7 +57,7 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [tier, onClose]);
 
-  const { harnesses, nodes, blocked, disallowed } = useAvailability(devices);
+  const { harnesses, nodes, blocked } = useAvailability(devices);
 
   const saveMut = useMutation({
     mutationFn: () =>
@@ -322,7 +322,7 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
                             {!cand.model && <Badge size="sm" tone="info">{t`当前`}</Badge>}
                           </button>
                           {(modelSearch[idx] ?? "").trim() &&
-                            !disallowed(cand.harness, q) && !allModels.some((m) => m.id === (modelSearch[idx] ?? "").trim()) && (
+                            !blocked({ ...cand, model: q }) && !allModels.some((m) => m.id === (modelSearch[idx] ?? "").trim()) && (
                               <button
                                 type="button"
                                 onClick={() => {

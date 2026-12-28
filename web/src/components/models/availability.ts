@@ -12,6 +12,13 @@ export const sameModel = (a: string, b: string) => a.trim().toLowerCase() === b.
 export const removed = (list: Availability, h: string, id: string) =>
   list.disabled_models.some((m) => program(m.harness) === program(h) && sameModel(m.model, id));
 
+// The Pi adapter omits --model for pi-default. A placeholder cannot
+// establish the identity of a model on a restricted executor.
+function implicit(harness: string, model = "") {
+  const id = model.trim().toLowerCase();
+  return !id || id === "default" || id === "auto" || (program(harness) === "pi" && id === "pi-default");
+}
+
 const empty: Availability = { disabled_harnesses: [], disabled_models: [] };
 
 /** The Hub retains the device reports and the owner's saved order. Only pickers
@@ -34,7 +41,6 @@ export function useUnavailableTiers(tiers: ModelTier[]) {
 function choices(devices: NodeInfo[], list: Availability) {
   const off = (h: string) => list.disabled_harnesses.some((id) => program(id) === program(h));
   const restricted = (h: string) => list.disabled_models.some((m) => program(m.harness) === program(h));
-  const disallowed = (h: string, id: string) => off(h) || removed(list, h, id);
   const harnesses = allDiscoveredHarnesses(devices).filter((h) => !off(h));
   const nodes = !list.disabled_models.length && !list.disabled_harnesses.length ? devices : devices.map((node) => ({
     ...node,
@@ -42,8 +48,10 @@ function choices(devices: NodeInfo[], list: Availability) {
       if (!restricted(h.Harness)) return h;
       const catalog = h.Capabilities?.catalog;
       const id = catalog?.default_model || catalog?.models?.find((m) => m.is_default)?.id;
-      const defaultRemoved = !id || removed(list, h.Harness, id);
-      const models = catalog?.models?.filter((m) => !removed(list, h.Harness, m.id));
+      const defaultRemoved = !id || implicit(h.Harness, id) || removed(list, h.Harness, id) ||
+        (program(h.Harness) === "pi" && removed(list, h.Harness, "pi-default"));
+      const models = catalog?.models?.filter((m) =>
+        !removed(list, h.Harness, m.id) && !(defaultRemoved && implicit(h.Harness, m.id)));
       return { ...h, defaultRemoved, Capabilities: { ...h.Capabilities, catalog: {
         ...catalog, models, default_model: defaultRemoved ? undefined : id,
       } } };
@@ -54,11 +62,11 @@ function choices(devices: NodeInfo[], list: Availability) {
   function blocked({ harness, model, allowed_node_ids: scope }: ModelCandidate) {
     if (off(harness)) return true;
     if (!restricted(harness)) return false;
-    if (model && model !== "default") return removed(list, harness, model);
+    if (model && !implicit(harness, model)) return removed(list, harness, model);
     return !nodes.some((n) => (!scope?.length || scope.includes(n.ID) || scope.includes(n.Name)) &&
       n.Harnesses?.some((h) => program(h.Harness) === program(harness) && !h.defaultRemoved));
   }
   const tiers = (all: ModelTier[]) => !list.disabled_models.length && !list.disabled_harnesses.length ? all :
     all.map((tier) => ({ ...tier, candidates: tier.candidates.filter((c) => !blocked(c)) }));
-  return { list, nodes, harnesses, off, disallowed, blocked, tiers };
+  return { list, nodes, harnesses, off, blocked, tiers };
 }
