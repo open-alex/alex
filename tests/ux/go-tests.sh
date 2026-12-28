@@ -39,13 +39,8 @@ if [[ $part != rest ]]; then
   cd internal/hub || exit 1
   "$work/hub.test" -test.list . |
     python3 "$here/go-names.py" split "$work" "$share" "$parts" >"$work/groups" || broken "$hub"
-  i=0
-  while IFS= read -r names; do
-    [[ -n "$names" ]] || broken "$hub"
-    go tool test2json -t -p "$hub" "$work/hub.test" -test.count=1 -test.timeout=30m -test.paniconexit0 -test.v=test2json -test.run "^($names)\$" >"$work/out.hub.$i" &
-    running+=($!)
-    i=$((i+1))
-  done <"$work/groups"
+  python3 "$here/go-names.py" run "$work" "$hub" "$parts" &
+  running+=($!)
 fi
 status=0
 for pid in "${running[@]}"; do wait "$pid" || status=1; done

@@ -111,6 +111,42 @@ func TestGoTestsReportWhatDidNotEnd(t *testing.T) {
 	}
 }
 
+// A full local run has more batches than workers. A failed batch must not
+// cancel the remaining names, or prevent its failure reaching the gate.
+func TestHubBatchesFinishAfterFailure(t *testing.T) {
+	dir, out := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(dir, "go.mod"), "module example.test/m\n\ngo 1.24\n")
+	var src strings.Builder
+	src.WriteString("package hub\nimport \"testing\"\nfunc TestBatch0(t *testing.T){ t.Fail() }\n")
+	for i := 1; i < 12; i++ {
+		src.WriteString("func TestBatch" + strconv.Itoa(i) + "(t *testing.T){}\n")
+	}
+	write(t, filepath.Join(dir, "internal/hub/a_test.go"), src.String())
+	log, code := bash(t, dir, `bash "$TESTS" hub | python3 "$GATES" "$OUT" --part; test "${PIPESTATUS[*]}" = "1 1"`,
+		"TESTS="+script(t, "ux/go-tests.sh"), "GATES="+script(t, "ux/gates.py"), "OUT="+out, "ALEX_HUB_PROCESSES=2")
+	got := receiptIn(t, out)
+	if code != 0 || got.Tests != 12 || !slices.Contains(got.Failed, "TestBatch0") {
+		t.Fatalf("batch failure not reported: %+v\n%s", got, log)
+	}
+	var batches, tests int
+	for _, line := range strings.Split(strings.TrimSpace(read(t, out, "go-events.jsonl")), "\n") {
+		var event struct{ Action, Test string }
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Action == "pass" || event.Action == "fail" {
+			if event.Test == "" {
+				batches++
+			} else if event.Action == "pass" {
+				tests++
+			}
+		}
+	}
+	if batches <= 2 || batches > 8 || tests != 11 {
+		t.Fatalf("got %d batches on two workers, %d tests passed\n%s", batches, tests, log)
+	}
+}
+
 // What is dealt out over several machines is run by one of them, and by no other.
 func TestGoTestsAreDealtOutOnce(t *testing.T) {
 	dir := t.TempDir()

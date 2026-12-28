@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 # Strings and comments. Some of them hold Go tests that are not ours to run.
@@ -88,8 +89,33 @@ def split(out, share, workers):
     # The outer split cannot depend on how many cores each runner has.
     mine = balance(names, total, weights)[index - 1]
     (Path(out) / "names").write_text("\n".join(mine) + "\n")
-    for group in balance(mine, min(len(mine), int(workers)), weights):
+    # A single workstation takes all four Hub shares. Let the next free
+    # worker take a fresh batch without changing the cap on active workers.
+    # On CI the matrix already splits this load across separate machines.
+    batches = int(workers) * (4 if total == 1 else 1)
+    for group in balance(mine, min(len(mine), batches), weights):
         print("|".join(group))
+
+
+def run_batches(out, package, workers):
+    root = Path(out)
+    groups = (root / "groups").read_text().splitlines()
+    if not groups or not all(groups):
+        raise ValueError("empty Hub batch")
+
+    def run_one(batch):
+        index, names = batch
+        args = ["go", "tool", "test2json", "-t", "-p", package, str(root / "hub.test"),
+                "-test.count=1", "-test.timeout=30m", "-test.paniconexit0", "-test.v=test2json",
+                "-test.run", "^(" + names + ")$"]
+        with (root / f"out.hub.{index}").open("wb") as events:
+            return subprocess.run(args, stdout=events).returncode
+
+    # Collect every result, even after an early failure. Keeping each stream
+    # intact also lets the cost estimator use the correct batch start time.
+    with ThreadPoolExecutor(max_workers=int(workers)) as pool:
+        codes = list(pool.map(run_one, enumerate(groups)))
+    return int(any(codes))
 
 
 def missing(names, part, hub, share=None):
@@ -116,4 +142,4 @@ def missing(names, part, hub, share=None):
 
 
 if __name__ == "__main__":
-    sys.exit({"list": listed, "split": split, "costs": costs, "missing": missing}[sys.argv[1]](*sys.argv[2:]))
+    sys.exit({"list": listed, "split": split, "run": run_batches, "costs": costs, "missing": missing}[sys.argv[1]](*sys.argv[2:]))
