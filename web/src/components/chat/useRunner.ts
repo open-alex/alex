@@ -1,10 +1,10 @@
 import { useMemo } from "react";
 import type { ModelTier, NodeInfo } from "@/api/client";
-import { allDiscoveredHarnesses, computeTierAvailability, effortsForSelection, resolveHarness } from "@/components/models/modelUtils";
+import { computeTierAvailability, effortsForSelection, resolveHarness } from "@/components/models/modelUtils";
 import { goOn, hasComposerOverride, type ComposerOverride, type Running } from "@/lib/choice";
 
 /** Which program, device and model the next sentence goes to, with what the owner picked and what the tier picks for the rest. */
-export function useRunner({ tiers, nodes, selectedTierId, override, now }: { tiers: ModelTier[]; nodes: NodeInfo[]; selectedTierId: string; override: ComposerOverride; /** 点开的那条对话正用着的。 */ now?: Running }) {
+export function useRunner({ tiers, nodes, harnesses, selectedTierId, override, now }: { harnesses: string[]; tiers: ModelTier[]; nodes: NodeInfo[]; selectedTierId: string; override: ComposerOverride; /** 点开的那条对话正用着的。 */ now?: Running }) {
   const defaultTier = tiers.find((tier) => tier.is_default) ?? tiers[0];
   const activeTier = tiers.find((tier) => tier.id === selectedTierId) ?? defaultTier;
   // Mirror the Hub's override policy. Another harness's first-choice
@@ -24,11 +24,10 @@ export function useRunner({ tiers, nodes, selectedTierId, override, now }: { tie
 
   const isOverridden = hasComposerOverride(override);
   const onlineNodes = useMemo(() => nodes.filter((n) => n.Status === "online"), [nodes]);
-  const harnesses = useMemo(() => allDiscoveredHarnesses(nodes), [nodes]);
 
   const next = now ? goOn(now, override, nodes, activeTier) : {
     node: override.node || tierAvail?.activeNode?.Name,
-    harness: override.harness || tierAvail?.activeCandidate?.harness || harnesses[0] || "codex",
+    harness: override.harness || tierAvail?.activeCandidate?.harness || harnesses[0] || "",
     model: override.model || tierAvail?.activeCandidate?.model || "",
     effort: override.effort || tierAvail?.activeCandidate?.effort || "",
   };

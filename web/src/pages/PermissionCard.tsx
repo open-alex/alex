@@ -1,12 +1,12 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Hand, ShieldOff, Sparkles } from "lucide-react";
+import { Check, Hand, ShieldOff, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { api } from "@/api/client";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { AlertDialog } from "@/components/affect/dialog-clean";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { permissionTiers, tierNote, type Tier } from "@/lib/permission";
+import { initialPermission, permissionTiers, tierNote, type Tier } from "@/lib/permission";
 
 const icons = { default: Hand, auto: Sparkles, bypass: ShieldOff };
 
@@ -24,7 +24,7 @@ export function PermissionCard() {
       void qc.invalidateQueries({ queryKey: ["status"] });
     },
   });
-  const chosen = config.data && (config.data.default_permission ?? "auto");
+  const chosen = config.data && (config.data.default_permission ?? initialPermission);
   const shown = save.isPending ? save.variables : chosen;
   const pick = (tier: Tier) => {
     if (tier === chosen) return;
@@ -57,7 +57,9 @@ export function PermissionCard() {
                   strokeWidth={1.75}
                 />
                 <span className="min-w-0">
-                  <span className="block text-[13px] font-medium text-[var(--ink)]">{name}</span>
+                  <span className="flex items-center gap-2 text-[13px] font-medium text-[var(--ink)]">
+                    {name}{shown === id && <Check aria-hidden className="size-4 text-[var(--working-fg)]" />}
+                  </span>
                   <span className="mt-0.5 block text-[12px] leading-snug text-[var(--ink-3)]">{text}</span>
                 </span>
               </label>
@@ -67,6 +69,7 @@ export function PermissionCard() {
         {error && <p role="alert" className="m-0 text-[12px] text-[var(--danger-fg)]">{error.message}</p>}
 
         <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-[12.5px] leading-relaxed text-[var(--ink-2)]">
+          <li>{t`新安装时默认「完全放开」。想让 Alex 先检查风险，选「自动」。想在动手前批准，选「询问」。`}</li>
           <li>{t`已有的对话不变。要改哪一条，在它的输入框下面选。`}</li>
           <li>{t`「自动」可能不问你就推送到当前仓库。`}</li>
           <li>{t`选「完全放开」后，托管项目不会自动检查和交付，可以在对话里让它检查并提交。`}</li>

@@ -166,7 +166,7 @@ export function unrestrictedHere(h: NodeHarness): string {
 /** 在线设备上现在能接活、默认模型也没被拒过的执行器。 */
 export function workingHarnesses(nodes: NodeInfo[]): string[] {
   const all = nodes.filter((n) => n.Status === "online").flatMap((n) => n.Harnesses ?? []);
-  return [...new Set(all.filter((h) => harnessUsable(h) && !h.Capabilities?.refused_models?.includes("")).map((h) => h.Harness))];
+  return [...new Set(all.filter((h) => harnessUsable(h) && !h.defaultRemoved && !h.Capabilities?.refused_models?.includes("")).map((h) => h.Harness))];
 }
 
 /** 选了「询问」，动手之前不会问的执行器就不会接这句话，和 Hub 挑人时一样。一个都不剩时原样返回，由 Hub 说明原因。 */
@@ -269,17 +269,18 @@ function candidateMatchesNodes(cand: ModelCandidate, nodes: NodeInfo[]) {
       }
     }
     const nh = (n.Harnesses ?? []).find((h) => h.Harness === cand.harness);
-    if (nh) matches.push({ node: n, harness: nh });
+    if (nh && (!nh.defaultRemoved || (cand.model && cand.model !== "default"))) matches.push({ node: n, harness: nh });
   }
   return matches;
 }
 
-export function computeTierAvailability(tier: ModelTier, nodes: NodeInfo[]): TierAvailability {
+export function computeTierAvailability(tier: ModelTier, nodes: NodeInfo[], skip?: (c: ModelCandidate) => boolean): TierAvailability {
   let recoveringHit: { cand: ModelCandidate; node: NodeInfo; idx: number } | null = null;
   let fallbackHit: { cand: ModelCandidate; node: NodeInfo; idx: number } | null = null;
 
   for (let i = 0; i < tier.candidates.length; i++) {
     const cand = tier.candidates[i]!;
+    if (skip?.(cand)) continue;
     const matches = candidateMatchesNodes(cand, nodes);
     for (const { node, harness } of matches) {
       if (harnessUsable(harness)) {

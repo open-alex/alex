@@ -12,7 +12,8 @@ import { Select } from "@/components/affect/select-clean";
 import { Switch } from "@/components/affect/switch-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { routedBy } from "@/lib/routes";
-import { allDiscoveredHarnesses, effortLabel, effortsForSelection, formatRelativeTime, harnessDisplayName, resolveCatalog } from "./modelUtils";
+import { useAvailability } from "./availability";
+import { effortLabel, effortsForSelection, formatRelativeTime, harnessDisplayName, resolveCatalog } from "./modelUtils";
 
 /** 别的执行器做不到不带工具只答一次。 */
 const ANSWERERS = ["cc", "codex"];
@@ -106,6 +107,8 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
   const [on, setOn] = useState(config.on);
   const [mode, setMode] = useState(config.topic_mode ?? "");
   const [list, setList] = useState<Draft[]>(config.candidates);
+  const available = useAvailability(nodes);
+  const blocked = list.some((c) => c.harness && available.blocked({ harness: c.harness, model: c.model }));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -202,11 +205,12 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
                 onTopics={mode && reach(c.endpoint ?? "") === "here" ? () => trial.mutate({ index: i, topics: true }) : undefined}
                 trying={trial.isPending && !trial.variables.topics && trial.variables.index === i}
                 tryingTopics={trial.isPending && !!trial.variables.topics && trial.variables.index === i}
-                busy={busy}
+                busy={busy || blocked}
               />
             ))}
           </section>
 
+          {blocked && <p role="alert" className="m-0 text-[12px] text-[var(--attention-fg)]">{t`此候选已移除或默认模型不可用。请换一个候选，或到模型页恢复。`}</p>}
           {failed && <div role="alert" className="rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-3 py-2 text-[12px] text-[var(--danger-fg)]">{failed.message}</div>}
 
           <RecentRoutes list={config.recent} />
@@ -214,7 +218,7 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--hairline)] px-5 py-3">
           <Button variant="secondary" size="sm" onClick={onClose}>{t`取消`}</Button>
-          <Button variant="primary" size="sm" disabled={busy} loading={save.isPending} onClick={() => save.mutate()}>{t`保存`}</Button>
+          <Button variant="primary" size="sm" disabled={busy || (on && blocked)} loading={save.isPending} onClick={() => save.mutate()}>{t`保存`}</Button>
         </div>
       </aside>
     </div>
@@ -238,8 +242,9 @@ interface CardProps {
 
 function CandidateCard({ index, last, c, nodes, trying, busy, onChange, onMove, onRemove, onTry, onTopics, tryingTopics }: CardProps) {
   const byAddress = !c.harness;
-  const found = allDiscoveredHarnesses(nodes).filter((h) => ANSWERERS.includes(h));
-  const harnesses = found.length > 0 ? found : ANSWERERS;
+  const available = useAvailability(nodes);
+  const found = available.harnesses.filter((h) => ANSWERERS.includes(h));
+  const harnesses = found.length > 0 ? found : ANSWERERS.filter((h) => !available.off(h));
   const cat = byAddress ? undefined : resolveCatalog(nodes, "", c.harness!);
   const n = index + 1;
   const trial = trialText(c);
@@ -264,7 +269,7 @@ function CandidateCard({ index, last, c, nodes, trying, busy, onChange, onMove, 
         onChange={(v) => onChange(v === "address" ? { harness: undefined, effort: undefined, endpoint: "", model: "" } : { harness: harnesses[0], endpoint: undefined, model: "", effort: "" })}
         options={[
           { value: "address", label: t`模型地址` },
-          { value: "executor", label: t`Claude 或 Codex` },
+          { value: "executor", label: t`Claude 或 Codex`, disabled: !harnesses.length },
         ]}
       />
 
@@ -306,7 +311,7 @@ function CandidateCard({ index, last, c, nodes, trying, busy, onChange, onMove, 
             label={t`模型`}
             aria-label={t`候选 #${n} 模型`}
             value={c.model || "default"}
-            options={[{ value: "default", label: t`跟随默认` }, ...(cat?.models ?? []).map((m) => ({ value: m.id, label: m.label || m.id }))]}
+            options={[{ value: "default", label: t`跟随默认`, disabled: available.blocked({ harness: c.harness! }) }, ...(cat?.models ?? []).map((m) => ({ value: m.id, label: m.label || m.id }))]}
             onChange={(v) => onChange({ model: v === "default" ? "" : v, effort: "" })}
           />
         </div>

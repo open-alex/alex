@@ -28,7 +28,8 @@ import { useNewTalk, write } from "@/components/shell/useNewTalk";
 import { useAttachments } from "@/lib/attachments";
 import { goOn, overrideOf, runsOn, tierOf, useChoice, type Choice, type Offer, type Quoted } from "@/lib/choice";
 import { contents, isGoing, NEW, noDevice, readSent, send as handOver, sentence, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
-import { tierName } from "@/lib/permission";
+import { useAvailability } from "@/components/models/availability";
+import { initialPermission, tierName } from "@/lib/permission";
 import { useFailure } from "@/lib/useFailure";
 import { useWorkStatus } from "@/lib/workStatus";
 
@@ -69,7 +70,7 @@ export function ChatPage() {
   const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
 
   const nodes = nodesQ.data ?? [];
-  const tiers = tiersQ.data?.tiers ?? [];
+  const tiers = useAvailability(nodes).tiers(tiersQ.data?.tiers ?? []);
   const noOnlineNodes = !!statusQ.data && statusQ.data.nodes_online === 0;
 
   // True empty new-chat view when visiting /c without a threadId
@@ -136,7 +137,7 @@ export function ChatPage() {
     setErrMsg(null);
   }, [activeId]);
 
-  const chosenPerm = statusQ.data && (statusQ.data.runtime_config?.default_permission ?? "auto");
+  const chosenPerm = statusQ.data && (statusQ.data.runtime_config?.default_permission ?? initialPermission);
   const currentPerm = activeId ? detailQ.data?.permission_mode : chosenPerm;
   const pickedPerm = choice.permission ?? sentPerm;
   const permissionActual = pickedPerm ? null : detailQ.data?.permission_actual;

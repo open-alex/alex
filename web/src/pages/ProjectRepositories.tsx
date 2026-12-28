@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { useAvailability } from "@/components/models/availability";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -43,6 +44,7 @@ export function ProjectRepositories({
   const [auto, setAuto] = useState(true);
   const [ask, setAsk] = useState(false);
   const [harness, setHarness] = useState("codex");
+  const { blocked } = useAvailability(nodes.data ?? []);
   const data = inventory.data;
   const groups = data?.Groups ?? [];
   const [selectedNodes, setSelectedNodes] = useState<string[]>();
@@ -267,12 +269,13 @@ export function ProjectRepositories({
                 value={harness}
                 onChange={(e) => setHarness(e.target.value)}
               >
-                <option value="codex">Codex</option>
-                <option value="cc">Claude Code</option>
+                {blocked({ harness }) && <option disabled value={harness}>{t`请换一个执行器`}</option>}
+                {!blocked({ harness: "codex" }) && <option value="codex">Codex</option>}
+                {!blocked({ harness: "cc" }) && <option value="cc">Claude Code</option>}
               </select>
               <Button
                 size="sm"
-                disabled={agent.isPending}
+                disabled={agent.isPending || blocked({ harness })}
                 onClick={() => agent.mutate()}
               >{t`确认发起分析`}</Button>
             </div>

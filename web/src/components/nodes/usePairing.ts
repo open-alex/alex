@@ -177,7 +177,7 @@ export function usePairing(dialogOpen: boolean): PairingState {
       });
       if (persist && !isLoopbackUrl(clean)) {
         try {
-          const cur = statusQ.data?.runtime_config ?? {};
+          const { default_permission: _permission, ...cur } = statusQ.data?.runtime_config ?? {};
           await api.updateConfig({ ...cur, public_hub_url: clean });
           void qc.invalidateQueries({ queryKey: ["status"] });
         } catch {

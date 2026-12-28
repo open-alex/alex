@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Plus, Search, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type ModelCandidate, type ModelTier, type NodeInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
@@ -12,8 +12,8 @@ import { Switch } from "@/components/affect/switch-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { ExecutorLogo } from "@/components/brand/ProductLogo";
+import { useAvailability } from "./availability";
 import {
-  allDiscoveredHarnesses,
   effortLabel,
   effortsForSelection,
   harnessDisplayName,
@@ -27,7 +27,7 @@ interface Props {
   onSaved?: () => void;
 }
 
-export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
+export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -57,7 +57,7 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [tier, onClose]);
 
-  const harnesses = useMemo(() => allDiscoveredHarnesses(nodes), [nodes]);
+  const { harnesses, nodes, blocked, disallowed } = useAvailability(devices);
 
   const saveMut = useMutation({
     mutationFn: () =>
@@ -103,7 +103,8 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
 
   const addBackup = () => {
     const primaryH = candidates[0]?.harness;
-    const altH = harnesses.find((h) => h !== primaryH) ?? harnesses[0] ?? "codex";
+    const altH = harnesses.find((h) => h !== primaryH) ?? harnesses[0];
+    if (!altH) return;
     const nextIdx = candidates.length;
     setCandidates((prev) => [...prev, { harness: altH, model: "", effort: "medium" }]);
     setExpandedIdx(nextIdx);
@@ -187,6 +188,7 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
                 variant="secondary"
                 size="sm"
                 icon={<Plus className="size-3.5" strokeWidth={1.75} />}
+                disabled={!harnesses.length}
                 onClick={addBackup}
               >{t`添加备用`}</Button>
             </div>
@@ -256,6 +258,7 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
                     </div>
                   </div>
 
+                  {blocked(cand) && <p role="alert" className="m-0 px-3 pb-2 text-[12px] text-[var(--attention-fg)]">{t`此候选已移除或默认模型不可用。请换一个候选，或到模型页恢复。`}</p>}
                   {expanded && (
                     <div className="flex flex-col gap-3 border-t border-[var(--hairline)] bg-[var(--card)] px-3.5 py-3">
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -309,6 +312,7 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
                         <div className="max-h-[168px] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1">
                           <button
                             type="button"
+                            disabled={blocked({ ...cand, model: "" })}
                             onClick={() => updateCand(idx, { model: "" })}
                             className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] ${
                               !cand.model ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]" : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
@@ -318,7 +322,7 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
                             {!cand.model && <Badge size="sm" tone="info">{t`当前`}</Badge>}
                           </button>
                           {(modelSearch[idx] ?? "").trim() &&
-                            !allModels.some((m) => m.id === (modelSearch[idx] ?? "").trim()) && (
+                            !disallowed(cand.harness, q) && !allModels.some((m) => m.id === (modelSearch[idx] ?? "").trim()) && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -401,7 +405,7 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
           <Button
             variant="primary"
             size="sm"
-            disabled={saveMut.isPending || candidates.length === 0}
+            disabled={saveMut.isPending || candidates.length === 0 || candidates.some(blocked)}
             onClick={() => saveMut.mutate()}
           >
             {saveMut.isPending ? t`保存中…` : t`保存档位`}

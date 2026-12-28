@@ -17,6 +17,7 @@ import { Select } from "@/components/affect/select-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { ExecutorLogo, HARNESS_DISPLAY, stripAlexDelta } from "@/components/brand/ProductLogo";
+import { useAvailability } from "@/components/models/availability";
 import { CatalogDialog } from "@/components/models/CatalogDialog";
 import { ExecSheet } from "@/components/models/ExecSheet";
 import { cannotAsk, formatRelativeTime, healthBadgeMeta, healthNote, unrestrictedHere } from "@/components/models/modelUtils";
@@ -105,6 +106,7 @@ export function NodeDetailPage() {
   const node = detailQ.data?.node;
   const sessions = detailQ.data?.sessions ?? [];
   const allNodes = allNodesQ.data ?? [];
+  const available = useAvailability(allNodes);
 
   const usageByHarness = useMemo(() => {
     const map = new Map<string, HarnessUsage>();
@@ -593,9 +595,10 @@ export function NodeDetailPage() {
       />
 
       <CatalogDialog
-        open={catalogOpen}
+        open={catalogOpen && !!available.harnesses.length}
         onOpenChange={setCatalogOpen}
-        nodes={allNodes}
+        harnesses={available.harnesses}
+        nodes={available.nodes}
         initialHarness={catalogHarness}
       />
     </div>

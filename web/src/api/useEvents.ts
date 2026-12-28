@@ -40,6 +40,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "trigger.fired": ["triggers", "status"],
   "trigger.coalesced": ["triggers", "status"],
   "tiers.updated": ["timeline", "tiers", "classifier", "config", "status"],
+  "availability.updated": ["availability", "tiers"],
   "config.updated": ["timeline", "tiers", "classifier", "config", "status"],
   "timeline.updated": ["timeline"],
 };

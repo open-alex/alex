@@ -15,6 +15,7 @@ import { Select } from "@/components/affect/select-clean";
 import { Switch } from "@/components/affect/switch-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { TextField } from "@/components/affect/text-field-clean";
+import { useAvailability } from "@/components/models/availability";
 import { formatRelativeTime, harnessDisplayName } from "@/components/models/modelUtils";
 import { useAskBeforeLeaving } from "@/lib/leaving";
 import { ProfileBot } from "./ProfileBot";
@@ -84,10 +85,11 @@ function useChoices() {
   const docs = useQuery({ queryKey: ["knowledge"], queryFn: api.knowledge, ...once });
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, ...once });
   const models = new Map<string, Choice<ProfileModel>>();
-  for (const h of nodes.data?.flatMap((n) => n.Harnesses ?? []) ?? []) {
+  const available = useAvailability(nodes.data ?? []);
+  for (const h of available.nodes.flatMap((n) => n.Harnesses ?? [])) {
     const group = harnessDisplayName(h.Harness);
     const list = h.Capabilities?.catalog?.models ?? [];
-    for (const m of list.length ? list : [{ id: "", label: t`默认模型` }]) {
+    for (const m of list.length || h.defaultRemoved ? list : [{ id: "", label: t`默认模型` }]) {
       const value = { harness: h.Harness, model: m.id };
       models.set(modelKey(value), { key: modelKey(value), label: m.label || m.id, group, value });
     }

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, type PermissionMode, type SessionInfo, type TierInEffect } from "@/api/client";
+import { useAvailability } from "@/components/models/availability";
 import { tiersIn, whoRuns } from "@/components/models/modelUtils";
 import { notSent } from "@/components/Unheard";
 import { useAttachments } from "@/lib/attachments";
@@ -33,7 +34,8 @@ export function useComposer({ id, permission, session, sessionNode, problem }: B
   const { choice, choose, override } = useChoice(id);
   const lost = useSent(id);
 
-  const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
+  const available = useAvailability(useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? []);
+  const { nodes } = available;
   const tiers = useQuery({ queryKey: ["tiers"], queryFn: api.tiers }).data?.tiers ?? [];
   const tierId = tierOf(choice, tiers);
 
@@ -43,7 +45,7 @@ export function useComposer({ id, permission, session, sessionNode, problem }: B
   // Where the owner wants to be asked, Antigravity hands over to somebody who does.
   const stays = !choice.tier && !(mode === "default" && session?.Harness === "agy") && session;
   const now = session && !choice.tier ? runsOn(session, nodes) : undefined;
-  const usable = tiersIn(mode, tiers);
+  const usable = tiersIn(mode, available.tiers(tiers));
   const runs = whoRuns(nodes, usable, tierId, {
     mode,
     harness: override.harness || (stays && stays.Harness) || "",
@@ -55,5 +57,5 @@ export function useComposer({ id, permission, session, sessionNode, problem }: B
   const device = sessionNode || override.node;
   const written = text.trim().length > 0 || files.assetIds.length > 0;
   const wrong = problem ?? (lost.box && notSent(lost.box));
-  return { text, setText, files, choice, choose, override, lost, nodes, usable, tierId, mode, actual, stays, now, runs, willHandoff, cwd, device, written, wrong };
+  return { available, text, setText, files, choice, choose, override, lost, nodes, usable, tierId, mode, actual, stays, now, runs, willHandoff, cwd, device, written, wrong };
 }

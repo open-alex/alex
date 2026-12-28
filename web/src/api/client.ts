@@ -25,7 +25,7 @@ export interface RuntimeConfig {
   default_harness?: string;
   default_model?: string;
   default_effort?: string;
-  /** Left out until the owner chooses one, which means auto. */
+  /** The effective default. Other settings must not write this back. */
   default_permission?: PermissionMode;
   public_hub_url?: string;
   /** 没有就是中文。 */
@@ -594,6 +594,11 @@ export interface HarnessUsage {
   cost_usd: number;
 }
 
+export interface Availability {
+  disabled_harnesses: string[];
+  disabled_models: { harness: string; model: string }[];
+}
+
 export interface ModelCandidate {
   harness: string;
   model?: string;
@@ -610,6 +615,8 @@ export interface ModelTier {
 }
 
 export interface NodeHarness {
+  /** Set only on a local copy used by the pickers. */
+  defaultRemoved?: boolean;
   NodeID: string;
   Harness: string;
   Version: string;
@@ -1464,6 +1471,9 @@ export const api = {
   /** 有没有连上就看它。八秒没有回音就算没连上。 */
   status: () => reqJSON<HubStatus>("/api/v1/status", { signal: AbortSignal.timeout(8_000) }),
   config: () => reqJSON<RuntimeConfig>("/api/v1/config"),
+  availability: () => reqJSON<Availability>("/api/v1/settings/availability"),
+  saveAvailability: (body: Availability) =>
+    reqJSON<Availability>("/api/v1/settings/availability", { method: "PUT", body: JSON.stringify(body) }),
   updateConfig: (body: RuntimeConfig & { confirmed?: boolean }) =>
     reqJSON<RuntimeConfig>("/api/v1/config", { method: "PATCH", body: JSON.stringify(body) }),
   nodes: () => reqJSON<{ nodes: NodeInfo[] | null }>("/api/v1/nodes").then((r) => r.nodes ?? []),

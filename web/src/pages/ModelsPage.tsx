@@ -15,7 +15,6 @@ import { ClassifierRow } from "@/components/models/ClassifierPanel";
 import { CatalogDialog } from "@/components/models/CatalogDialog";
 import { ExecSheet } from "@/components/models/ExecSheet";
 import {
-  allDiscoveredHarnesses,
   computeTierAvailability,
   effortShort,
   formatTokens,
@@ -24,6 +23,8 @@ import {
   resolveCandidateModelLabel,
   resolveCatalog,
 } from "@/components/models/modelUtils";
+import { AvailabilityPanel } from "@/components/models/AvailabilityPanel";
+import { useAvailability } from "@/components/models/availability";
 import { TierSheet } from "@/components/models/TierSheet";
 
 function candidateNodeLabels(allowedIds: string[] | null | undefined, nodes: NodeInfo[]): string {
@@ -44,10 +45,11 @@ export function ModelsPage() {
   const [catalogHarness, setCatalogHarness] = useState<string | undefined>(undefined);
   const [refreshMsg, setRefreshMsg] = useState<string | null>(null);
 
-  const nodes = nodesQ.data ?? [];
+  const devices = nodesQ.data ?? [];
+  const available = useAvailability(devices);
+  const { nodes, harnesses } = available;
   const tiers = tiersQ.data?.tiers ?? [];
   const usageList = tiersQ.data?.harness_usage ?? [];
-  const harnesses = useMemo(() => allDiscoveredHarnesses(nodes), [nodes]);
   const onlineNodes = useMemo(() => nodes.filter((n) => n.Status === "online"), [nodes]);
 
   const usageByHarness = useMemo(() => {
@@ -87,8 +89,9 @@ export function ModelsPage() {
       : t`这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题`;
 
   // Overall AiBanner verdict
-  const defaultTier = tiers.find((t) => t.is_default) ?? tiers[0];
-  const tierStates = tiers.map((t) => ({ tier: t, avail: computeTierAvailability(t, nodes) }));
+  const enabled = available.tiers(tiers);
+  const defaultTier = enabled.find((t) => t.is_default) ?? enabled[0];
+  const tierStates = tiers.map((t) => ({ tier: t, avail: computeTierAvailability(t, nodes, available.blocked) }));
   const brokenCount = tierStates.filter((x) => x.avail.state === "unavailable").length;
   const degradedCount = tierStates.filter((x) => x.avail.state === "fallback_only" || x.avail.state === "recovering").length;
   const readyHarnessCount = harnesses.filter((h) =>
@@ -109,12 +112,14 @@ export function ModelsPage() {
     onlineNodes.length === 0
       ? t`当前没有在线设备，所有档位均不可派发`
       : brokenCount > 0
-        ? t`${brokenCount} 个档位暂无可用候选，请检查执行器健康状态`
+        ? tiers.some((tier) => tier.candidates.some(available.blocked)) ? t`派发时跳过已移除的候选。` : t`${brokenCount} 个档位暂无可用候选，请检查执行器健康状态`
         : degradedCount > 0
           ? t`主选存在降级或限流冷却（${degradedCount} 个档位使用备用候选）`
           : t`全部 ${tiers.length} 个档位主选就绪 · ${readyHarnessCount} 类执行器在线可用`;
 
-  const bannerSub = defaultTier
+  const bannerSub = defaultTier && !defaultTier.candidates.length
+    ? t`默认档位的候选已移除，请恢复或更换候选。`
+    : defaultTier
     ? t`默认档位「${defaultTier.name}」优先走 ${harnessDisplayName(defaultTier.candidates[0]?.harness)} · ${resolveCandidateModelLabel(defaultTier.candidates[0] ?? { harness: "codex" }, nodes)} · ${effortShort(defaultTier.candidates[0]?.effort)}。`
     : t`正在加载档位配置…`;
 
@@ -124,6 +129,7 @@ export function ModelsPage() {
         <Button
           variant="secondary"
           size="sm"
+          disabled={!harnesses.length}
           icon={<Search className="size-3.5" strokeWidth={1.75} />}
           onClick={() => {
             setCatalogHarness(harnesses[0]);
@@ -147,6 +153,7 @@ export function ModelsPage() {
 
       <div className="page-body">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
+          <AvailabilityPanel nodes={devices} tiers={tiers} />
           {/* 1. Verdict Banner (Alex AiBanner) */}
           {nodesQ.data && tiersQ.data && <div
             className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border px-4 py-3 text-[13px] ${
@@ -195,7 +202,7 @@ export function ModelsPage() {
               <Card>
                 <CardHeader
                   title={t`设备 × 执行器可用矩阵`}
-                  description={t`哪台设备上的哪个执行器出了问题，就只停用那一个，别的照常用。点任意一格看详情和它有哪些模型。`}
+                  description={t`点任意一格看设备状态和模型。需要在所有设备上移除或恢复，请展开上方的管理选项。`}
                 />
                 <CardContent>
                   {nodes.length === 0 ? (
@@ -289,7 +296,7 @@ export function ModelsPage() {
                                         <span className="font-mono text-[11px] tabular-nums whitespace-nowrap text-[var(--ink-3)]">{t`${count} 模型`}</span>
                                       </div>
                                       <div className="mt-1 truncate font-mono text-[11px] text-[var(--ink-2)]">
-                                        {nh.Capabilities?.catalog?.default_model || nh.Version || t`CLI 默认`}
+                                        {nh.defaultRemoved ? t`请手选模型` : nh.Capabilities?.catalog?.default_model || nh.Version || t`CLI 默认`}
                                       </div>
                                     </td>
                                   );
@@ -423,7 +430,7 @@ export function ModelsPage() {
                               <span className="rounded bg-[var(--sunken)] px-1.5 py-0.5 font-mono tabular-nums">
                                 {t`${cat?.supported_efforts?.length ?? 0} 档强度`}</span>
                               {uniqueDefaults.size <= 1 && (
-                                <span className="max-w-full truncate font-mono text-[11px] text-[var(--ink-3)]">{t`默认 ${defaultPairs[0]?.defModel || cat?.default_model || "CLI"}`}
+                                <span className="max-w-full truncate font-mono text-[11px] text-[var(--ink-3)]">{available.blocked({ harness: h }) ? t`请手选模型` : t`默认 ${defaultPairs[0]?.defModel || cat?.default_model || "CLI"}`}
                                 </span>
                               )}
                             </div>
@@ -469,7 +476,7 @@ export function ModelsPage() {
                     title={t`默认派发策略`}
                     description={t`新对话与未显式指定档位的 CLI 命令将自动使用默认档位及其候选回退链。`}
                     action={
-                      <Button variant="secondary" size="sm" onClick={() => setEditingTier(defaultTier)}>{t`调整默认档位`}</Button>
+                      <Button variant="secondary" size="sm" onClick={() => setEditingTier(tiers.find((tier) => tier.id === defaultTier.id)!)}>{t`调整默认档位`}</Button>
                     }
                   />
                   <CardContent>
@@ -528,6 +535,7 @@ export function ModelsPage() {
                               <Badge size="sm" tone={avail.tone} dot>{avail.label}</Badge>
                             </div>
                             <div className="mt-0.5 text-[12px] text-[var(--ink-3)]">{tier.description}</div>
+                            {tier.candidates.some(available.blocked) && <div className="text-[12px] text-[var(--attention-fg)]">{t`派发时跳过已移除的候选。`}</div>}
                             {tier.id === "fast" && titles && <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">{titles}</div>}
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
                               {primary && (
@@ -602,11 +610,12 @@ export function ModelsPage() {
       <TierSheet
         tier={editingTier}
         onClose={() => setEditingTier(null)}
-        nodes={nodes}
+        nodes={devices}
       />
 
       <CatalogDialog
-        open={catalogOpen}
+        harnesses={harnesses}
+        open={catalogOpen && !!harnesses.length}
         onOpenChange={setCatalogOpen}
         nodes={nodes}
         initialHarness={catalogHarness}

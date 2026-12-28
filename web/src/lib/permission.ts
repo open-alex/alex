@@ -3,6 +3,9 @@ import type { HarnessCapabilityMatrix, PermissionMode, TierInEffect } from "@/ap
 
 export type Tier = Exclude<PermissionMode, "plan">;
 
+// Shown only when the Hub has no saved choice. Send only explicit overrides.
+export const initialPermission: Tier = "bypass";
+
 /** What the owner chooses from, everywhere the same. Alex itself also reads without changing anything. */
 export const permissionTiers: { id: Tier; name: string; text: string }[] = [
   { id: "default", name: t`询问`, text: t`动手之前先问你` },

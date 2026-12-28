@@ -72,9 +72,15 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const c = useComposer({ id, permission, session, sessionNode: talk?.node, problem });
   const { text, setText, files, choice, choose, override, nodes, usable, tierId, actual, stays, runs, willHandoff, wrong, written } = c;
   const now = stays ? c.now : undefined;
-  const mode = c.mode ?? "auto";
+  const mode = c.mode;
   const { activeTier, isOverridden, onlineNodes, harnesses, effectiveNode, effectiveHarness, effectiveModel, runner, catalog, defaultModel, efforts, effectiveEffort } =
-    useRunner({ tiers: usable, nodes, selectedTierId: tierId, override, now });
+    useRunner({ tiers: usable, nodes, harnesses: c.available.harnesses, selectedTierId: tierId, override, now });
+  const target = { harness: effectiveHarness, allowed_node_ids: effectiveNode === "auto" ? undefined : [effectiveNode] };
+  const noChoice = !now && !override.harness && !override.model && activeTier?.candidates.length === 0;
+  const blocked = noChoice || !effectiveHarness || c.available.blocked({ ...target, model: effectiveModel });
+  const cannotPick = (id: string) => !effectiveHarness || c.available.disallowed(effectiveHarness, id);
+  const noDefault = c.available.blocked(target);
+  const submit = () => { if (!blocked) onSend(); };
   const capabilities = useQuery({ queryKey: ["capabilities"], queryFn: api.capabilities, staleTime: 60_000 }).data;
   const matrix = matchHarnessMatrix(capabilities, runs.harness);
   const talks = useQuery({ queryKey: ["threads"], queryFn: api.threads }).data;
@@ -124,8 +130,8 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   /** 只把这一项放开，它会用哪个。 */
   const usually = (part: "model" | "effort") => (now ? goOn(now, { ...override, [part]: "" }, nodes, activeTier)[part] : "");
   const takeMode = (to: (typeof permissionTiers)[number]["id"]) => pick({ permission: permission.same && to === permission.usual ? undefined : to });
-  const degraded = !!actual || !!tierNote(matrix, mode)?.degraded;
-  const [perm, tone, permIcon] = tones[mode];
+  const degraded = !!actual || (!!mode && !!tierNote(matrix, mode)?.degraded);
+  const [perm, tone, permIcon] = mode ? tones[mode] : (["pending", "calm", "lock"] as const);
 
   const chip = (kind: Kind, icon: ReactNode, name: string, label: string, more: Record<string, unknown> = {}) => (
     <button type="button" className={"chip" + (more.cls ? ` ${more.cls}` : "")} disabled={!!more.off} aria-haspopup="menu" aria-expanded={menu.open && menu.kind === kind} aria-label={t`${name}：${label}`} title={(more.title as string) ?? t`${name}：${label}`}
@@ -133,12 +139,12 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
       {icon}<span className="lbl-opt">{label}</span>{more.dot ? <span role="img" aria-label={t`和选的不完全一样`} className="companion-panel-dot" data-s="wait" /> : null}<Icon name="down" className="xs" />
     </button>
   );
-  const permChip = chip("perm", <Icon name={mode === "bypass" ? "bolt" : permIcon} />, t`权限`, c.mode || !talk ? nameInEffect(mode, actual) : t`权限`, { off: !c.mode && !!talk, cls: "perm-chip hm-perm", "data-perm": perm, "data-tone": tone, "data-perm-trigger": "", dot: degraded });
+  const permChip = chip("perm", <Icon name={mode === "bypass" ? "bolt" : permIcon} />, t`权限`, mode ? nameInEffect(mode, actual) : t`加载中…`, { off: !mode, cls: "perm-chip hm-perm", "data-perm": perm, "data-tone": tone, "data-perm-trigger": "", dot: degraded });
   const send = (
     <>
       {stop && <button type="button" className="send" aria-label={t`停止执行`} title={t`停止执行`} disabled={stop.settling} onClick={stop.onStop}><Icon name="stop" /></button>}
       {(!stop || written) && (
-        <button type="button" className="send morph" aria-label={sendLabel} title={away ? t`先放着，连上就发` : phone ? sendLabel : t`回车发送，Shift+回车换行`} disabled={shut || !files.ready || !written} onClick={() => onSend()}>
+        <button type="button" className="send morph" aria-label={sendLabel} title={away ? t`先放着，连上就发` : phone ? sendLabel : t`回车发送，Shift+回车换行`} disabled={shut || blocked || !files.ready || !written} onClick={submit}>
           <span className="sg"><Icon name="up" /><Icon name="play" className="" /></span>
         </button>
       )}
@@ -149,7 +155,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
 
   // 手机：没在写就收成一行。权限不是自动的一直露着。
   const [focused, setFocused] = useState(false);
-  const expanded = phone && (focused || !!text.trim() || !!quote || files.items.length > 0 || mode !== "auto" || !!actual);
+  const expanded = phone && (focused || !!text.trim() || !!quote || files.items.length > 0 || (!!mode && mode !== "auto") || !!actual);
   useKeyboard(editor, phone, focused);
   const height = useTall(editor, text, expanded);
 
@@ -171,8 +177,11 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
       <div className="dock-in">
         {above}
         <div className="hm-extra">
-          {willHandoff && <p className="hm-note" data-will-move>{t`配置已变更，发送后将开启新会话并继承工作状态`}</p>}
-          {offer && offer.harness !== runs.harness && <Offered offer={offer} onDrop={onOfferDone} onTake={() => {
+          {blocked && <p role="alert" data-unavailable-choice className="hm-note hm-warn">
+            {noChoice ? t`这一档的候选都已移除，请换一档或手选执行器和模型。` : t`当前执行器或模型不可用，请换一个或到模型页恢复。`}
+          </p>}
+          {!blocked && willHandoff && <p className="hm-note" data-will-move>{t`配置已变更，发送后将开启新会话并继承工作状态`}</p>}
+          {offer && !c.available.blocked({ harness: offer.harness }) && offer.harness !== runs.harness && <Offered offer={offer} onDrop={onOfferDone} onTake={() => {
             choose({ harness: offer.harness, model: "", effort: "" });
             setText((typed) => typed || offer.said);
             onOfferDone();
@@ -208,7 +217,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
           {phone && <span className="composer-surface" aria-hidden="true" />}
           <div className="composer-editor-wrap">
             <textarea ref={editor} rows={1} className="composer-editor" style={{ height }} value={text} disabled={shut} placeholder={over ? t`松开就加进来，单个不超过 32 MB` : placeholder} spellCheck={false} enterKeyHint={phone ? "enter" : "send"} data-empty={!text.trim()}
-              onChange={(e) => setText(e.target.value)} onPaste={files.onPaste} onKeyDown={sendOnEnter(() => onSend())} onFocus={() => setFocused(true)} onBlur={() => window.setTimeout(() => setFocused(document.activeElement === editor.current), 90)} />
+              onChange={(e) => setText(e.target.value)} onPaste={files.onPaste} onKeyDown={sendOnEnter(submit)} onFocus={() => setFocused(true)} onBlur={() => window.setTimeout(() => setFocused(document.activeElement === editor.current), 90)} />
             {talk && !phone && <button type="button" className="ibtn sm hm-tall" aria-label={tall ? t`收起输入框高度` : t`展开输入框高度`} title={tall ? t`收起输入框高度` : t`展开输入框高度`} onClick={() => setTall(!tall)}><Icon name={tall ? "down" : "up"} className="xs" /></button>}
           </div>
           <div className="cbar" data-mobile={phone || undefined}>
@@ -257,7 +266,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
     const frame = { open, onClose: close, anchor };
     // 点开的对话里没有「自动」可以选回去，要一个能都放开的。
     const again = session && (isOverridden || !!choice.tier) && <><Line /><Item icon="undo" name={t`重置`} sub={t`接着用这条对话现在的`} onPick={() => pick({ tier: "", ...EMPTY_OVERRIDE })} /></>;
-    if (kind === "perm")
+    if (kind === "perm" && mode)
       return (
         <Menu key={kind} {...frame} title={t`权限`} wide>
           <div data-perm-popover>
@@ -266,14 +275,14 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
             {permissionTiers.map((tier) => {
               const does = tierNote(matrix, tier.id);
               const restriction = tier.id === "auto" && runs.autoLimit;
-              return <Item key={tier.id} data-perm-option={tier.id} icon={tones[tier.id][2] as IconName} name={tier.name} on={tier.id === c.mode || (!c.mode && !talk && tier.id === mode)} tone={tier.id === "bypass" ? "danger" : undefined}
+              return <Item key={tier.id} data-perm-option={tier.id} icon={tones[tier.id][2] as IconName} name={tier.name} on={tier.id === mode} tone={tier.id === "bypass" ? "danger" : undefined}
                 sub={<span className={restriction || does?.degraded ? "hm-warn" : undefined}>{restriction || does?.note || tier.text}</span>} onPick={() => (tier.id === "bypass" && mode !== "bypass" ? go("full") : takeMode(tier.id))} />;
             })}
             <Note foot>{permission.scope}{runs.harness && ` · ${matrix?.label || harnessDisplayName(runs.harness)}`}</Note>
           </div>
         </Menu>
       );
-    if (kind === "full")
+    if (kind === "full" && mode)
       return (
         <Menu key={kind} {...frame} title={t`完全放开`} wide>
           <div data-bypass-banner>
@@ -323,7 +332,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
       return (
         <Menu key={kind} {...frame} title={t`档位`}>
           <div role="group" aria-label={t`档位`}>
-            {usable.map((tier) => <Item key={tier.id} icon="target" name={tier.is_default ? t`${tier.name} · 默认` : tier.name} sub={tier.description} on={!now && tier.id === activeTier?.id} onPick={() => pick({ tier: tier.id, harness: "", node: "", model: "", effort: "" })} />)}
+            {usable.filter((tier) => tier.candidates.length > 0).map((tier) => <Item key={tier.id} icon="target" name={tier.is_default ? t`${tier.name} · 默认` : tier.name} sub={tier.description} on={!now && tier.id === activeTier?.id} onPick={() => pick({ tier: tier.id, harness: "", node: "", model: "", effort: "" })} />)}
           </div>
           <Line />
           <Item icon="suites" name={t`模型`} value={effectiveModel && effectiveModel !== "default" ? effectiveModel : t`默认 (${defaultModel})`} onPick={() => go("model")} />
@@ -336,7 +345,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
         </Menu>
       );
     if (kind === "model")
-      return <Model key={kind} frame={frame} models={catalog?.models ?? []} refused={runner?.Capabilities?.refused_models ?? []} usual={defaultModel} value={!now ? override.model : effectiveModel === "default" ? "" : effectiveModel}
+      return <Model key={kind} frame={frame} blocked={cannotPick} noDefault={noDefault} models={catalog?.models ?? []} refused={runner?.Capabilities?.refused_models ?? []} usual={defaultModel} value={!now ? override.model : effectiveModel === "default" ? "" : effectiveModel}
         onPick={(to) => pick({ model: now ? unless(to || "default", usually("model")) : to, effort: effortsForSelection(catalog, to).includes(override.effort) ? override.effort : "" })} />;
     if (kind === "cite")
       return (
@@ -358,7 +367,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
         <Item icon="monitor" name={t`执行器和设备`} value={doer} onPick={() => go("exec")} />
         <Item icon="target" name={t`档位`} value={[activeTier?.name, override.effort && effortShort(override.effort)].filter(Boolean).join(" ")} onPick={() => go("tier")} />
         <Item icon="suites" name={t`模型`} value={now ? model : override.model || t`默认`} onPick={() => go("model")} />
-        <Item icon={tones[mode][2] as IconName} name={t`权限`} value={nameInEffect(mode, actual)} onPick={() => go("perm")} />
+        <Item icon={permIcon} name={t`权限`} disabled={!mode} value={mode ? nameInEffect(mode, actual) : t`加载中…`} onPick={() => go("perm")} />
       </Menu>
     );
   }
@@ -423,18 +432,19 @@ function Project({ frame, cwd, device, settled, workDir, copied, inCopy, onCopy,
 }
 
 /** 一个执行器的模型：能搜，能填目录里没有的。上次被账号拒绝的排在最后，照样能再选。 */
-function Model({ frame, models, refused, usual, value, onPick }: { frame: Frame; models: { id: string; label: string; is_default?: boolean }[]; refused: string[]; usual: string; value: string; onPick: (model: string) => void }) {
+function Model({ frame, models, refused, usual, value, onPick, blocked, noDefault }: { blocked: (id: string) => boolean; noDefault: boolean; frame: Frame; models: { id: string; label: string; is_default?: boolean }[]; refused: string[]; usual: string; value: string; onPick: (model: string) => void }) {
   const [search, setSearch] = useState("");
   const typed = search.trim();
   const shown = models.filter((m) => `${m.id} ${m.label}`.toLowerCase().includes(typed.toLowerCase())).sort((a, b) => Number(refused.includes(a.id)) - Number(refused.includes(b.id)));
-  const own = [value, typed].filter((id, i, all) => id && all.indexOf(id) === i && !models.some((m) => m.id === id));
+  const own = [value, typed].filter((id, i, all) => id && !blocked(id) && all.indexOf(id) === i && !models.some((m) => m.id === id));
   const failed = (id: string) => refused.includes(id) && t`上次用不了`;
   return (
     <Menu {...frame} title={t`模型`} role="dialog" wide>
       <div data-model-picker>
-        <Seek value={search} onChange={setSearch} label={t`搜索模型`} placeholder={t`搜索模型或输入自定义 ID…`} onEnter={() => (typed || value) && onPick(shown.length === 1 ? shown[0]!.id : typed || value)} />
+        <Seek value={search} onChange={setSearch} label={t`搜索模型`} placeholder={t`搜索模型或输入自定义 ID…`} onEnter={() => (typed || value) && !blocked(typed || value) && onPick(shown.length === 1 ? shown[0]!.id : typed || value)} />
         <div role="radiogroup" aria-label={t`模型`}>
-          <Item icon="target" name={t`默认 (${usual})`} sub={failed("") || t`由档位里排好的顺序决定`} on={!value} onPick={() => onPick("")} />
+          {!noDefault && <Item icon="target" name={t`默认 (${usual})`} sub={failed("") || t`由档位里排好的顺序决定`} on={!value} onPick={() => onPick("")} />}
+          {typed && blocked(typed) && <Note>{t`这个模型已移除，请换一个或到模型页恢复。`}</Note>}
           {own.map((id) => <Item key={id} icon="edit" name={value === id ? id : t`使用自定义: ${id}`} sub={failed(id)} on={value === id} onPick={() => onPick(id)} />)}
           {shown.map((m) => <Item key={m.id} icon="suites" name={m.id} sub={failed(m.id) || (m.is_default ? t`默认` : undefined)} on={value === m.id} onPick={() => onPick(m.id)} />)}
         </div>

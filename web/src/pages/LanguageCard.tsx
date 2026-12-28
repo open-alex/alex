@@ -9,7 +9,8 @@ import { followLanguage, language, type Language } from "@/i18n";
 export function LanguageCard() {
   const save = useMutation({
     mutationFn: async (next: Language) => {
-      await api.updateConfig({ ...(await api.config()), language: next === "en" ? "en" : undefined });
+      const { default_permission: _permission, ...config } = await api.config();
+      await api.updateConfig({ ...config, language: next === "en" ? "en" : undefined });
       return next;
     },
     onSuccess: followLanguage,

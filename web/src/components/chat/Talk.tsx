@@ -32,6 +32,7 @@ import { useTimeline } from "@/components/home/useTimeline";
 import { Ways } from "@/components/home/Ways";
 import { hasWords, Words } from "@/components/home/Words";
 import { MeetPanel } from "@/components/Meet";
+import { useAvailability } from "@/components/models/availability";
 import { harnessDisplayName, workingHarnesses } from "@/components/models/modelUtils";
 import type { Quoted } from "@/lib/choice";
 import { routedBy } from "@/lib/routes";
@@ -83,6 +84,7 @@ const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
 export function Talk({ detail, readAt, reply, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onPutBack, onTake, onQuote, onOpenDiff, onError, children }: Props) {
   const [, navigate] = useLocation();
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
+  const available = useAvailability(nodes);
   const { thread, session: sess, older_messages: older, newer_messages: past } = detail;
   const id = thread.ID, msgs = useMemo(() => detail.messages ?? [], [detail.messages]);
   const found = turned ? "" : reply;
@@ -209,7 +211,7 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
         const mine = sess?.ID === m.SessionID;
         return (
           <ModelRefused harness={harnessShortFromSender(m.SenderID, sess?.Harness)} model={mine ? (sess?.Model ?? "") : undefined} content={m.Content}
-            others={workingHarnesses(nodes).filter((h) => h !== sess?.Harness)}
+            others={workingHarnesses(available.nodes).filter((h) => h !== sess?.Harness)}
             onTake={mine && m === msgs.at(-1) ? (harness) => {
               onTake(harness);
               onPutBack(m);

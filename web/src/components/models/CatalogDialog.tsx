@@ -7,17 +7,17 @@ import { Dialog } from "@/components/affect/dialog-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { ExecutorLogo } from "@/components/brand/ProductLogo";
-import { allDiscoveredHarnesses, harnessDisplayName, resolveCatalog } from "./modelUtils";
+import { harnessDisplayName, resolveCatalog } from "./modelUtils";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   nodes: NodeInfo[];
+  harnesses: string[];
   initialHarness?: string;
 }
 
-export function CatalogDialog({ open, onOpenChange, nodes, initialHarness }: Props) {
-  const harnesses = useMemo(() => allDiscoveredHarnesses(nodes), [nodes]);
+export function CatalogDialog({ open, onOpenChange, nodes, initialHarness, harnesses }: Props) {
   const [selected, setSelected] = useState(initialHarness || harnesses[0] || "codex");
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);

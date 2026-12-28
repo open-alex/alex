@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { PrivateNoticesSwitch } from "./PrivateNoticesSwitch";
+import { useUnavailableTiers } from "@/components/models/availability";
 import { PageHead } from "@/components/shell/PageHead";
 import { isUnread, Unread } from "@/components/Unread";
 import {
@@ -138,11 +139,12 @@ export function ChannelsPage() {
     return configured ? "connected" : "empty";
   }, [viewMode, configured]);
 
+  const disabledTiers = useUnavailableTiers(tiersQ.data?.tiers ?? []);
   const tierOptions = useMemo(() => {
     const list = tiersQ.data?.tiers ?? [];
     if (list.length === 0) return [{ value: "workhorse", label: t`日常主力 (workhorse)` }];
-    return list.map((t) => ({ value: t.id, label: `${t.name} (${t.id})` }));
-  }, [tiersQ.data]);
+    return list.map((t) => ({ value: t.id, label: `${t.name} (${t.id})`, disabled: disabledTiers.has(t.id) }));
+  }, [tiersQ.data, disabledTiers]);
 
   const scopesJSON = status?.scopes_json || JSON.stringify({ scopes: { tenant: RECOMMENDED_SCOPES, user: [] } }, null, 2);
 
@@ -835,6 +837,7 @@ export function ChannelsPage() {
                           onChange={setManualTier}
                           aria-label={t`飞书默认档位`}
                         />
+                        {disabledTiers.has(manualTier) && <span className="text-[12px] text-[var(--attention-fg)]">{t`默认档位的候选已移除，请恢复或更换候选。`}</span>}
                       </div>
                     </div>
 
@@ -938,7 +941,7 @@ export function ChannelsPage() {
                   <Button
                     variant="primary"
                     loading={saveManualMut.isPending}
-                    disabled={!savedCfg || saveManualMut.isPending || !manualReady || !validWindow(manualWindow)}
+                    disabled={!savedCfg || disabledTiers.has(manualTier) || saveManualMut.isPending || !manualReady || !validWindow(manualWindow)}
                     onClick={() => saveManualMut.mutate()}
                   >
                     {t`保存并启动`}
@@ -1044,6 +1047,7 @@ export function ChannelsPage() {
                         }}
                         aria-label={t`飞书默认执行档位`}
                       />
+                      {disabledTiers.has(quickTier) && <span className="text-[12px] text-[var(--attention-fg)]">{t`默认档位的候选已移除，请恢复或更换候选。`}</span>}
                     </div>
                     <div className="flex flex-col gap-1.5 sm:col-span-2">
                       <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`消息展示模式`}</label>
@@ -1116,7 +1120,7 @@ export function ChannelsPage() {
                             size="sm"
                             variant="primary"
                             loading={saveQuickMut.isPending}
-                            disabled={!savedCfg || saveQuickMut.isPending || !validWindow(quickWindow)}
+                            disabled={!savedCfg || disabledTiers.has(quickTier) || saveQuickMut.isPending || !validWindow(quickWindow)}
                             onClick={() => saveQuickMut.mutate()}
                           >{t`保存设置`}</Button>
                         )}

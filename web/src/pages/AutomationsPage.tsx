@@ -17,6 +17,7 @@ import { IconButton } from "@/components/affect/icon-button-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { BudgetNotice } from "@/components/BudgetNotice";
+import { useUnavailableTiers } from "@/components/models/availability";
 import { TriggerDrawer, type TriggerEdit } from "@/components/TriggerDrawer";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
 import { formatDayTime, formatRunTime } from "@/components/models/modelUtils";
@@ -126,8 +127,9 @@ export function AutomationsPage() {
   const pausedRestoreCount = triggers.filter((tr) => tr.paused_by_restore && !byHand(tr)).length;
   const feishuRunning = feishuStQ.data?.running ?? false;
 
+  const disabledTiers = useUnavailableTiers(tiers);
   const tierOptions = tiers.length > 0
-    ? tiers.map((tier) => ({ value: tier.id, label: tier.is_default ? t`${tier.name} · 默认` : tier.name, description: tier.id }))
+    ? tiers.map((tier) => ({ value: tier.id, label: tier.is_default ? t`${tier.name} · 默认` : tier.name, description: tier.id, disabled: disabledTiers.has(tier.id) }))
     : [
         { value: "fast", label: t`便宜快速`, description: "fast" },
         { value: "workhorse", label: t`日常主力`, description: "workhorse" },

@@ -33,7 +33,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved }: TriggerEdit & {
-  tiers: { value: string; label: string; description?: string }[];
+  tiers: { value: string; label: string; description?: string; disabled?: boolean }[];
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
@@ -48,6 +48,7 @@ export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved 
   // 没选过就跟着时间走：只跑一次的多半是提醒，要发到手机上。
   const [report, setReport] = useState(trigger ? trigger.report || "web" : "");
   const reminds = trigger?.action === "remind"; // 只说一句话，没有执行器，也就没有档位和项目可选
+  const removed = !reminds && tiers.some((item) => item.value === tier && item.disabled);
   const goesTo = report || (plan.every === "once" ? "feishu" : "web");
   const change = (p: Partial<Plan>) => setPlan((was) => ({ ...was, ...p }));
 
@@ -257,6 +258,7 @@ export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved 
               </Field>
             </div>
           )}
+          {removed && <p role="alert" className="m-0 text-[12px] text-[var(--attention-fg)]">{t`此候选已移除或默认模型不可用。请换一个候选，或到模型页恢复。`}</p>}
           {unreachable && (
             <p className="m-0 text-[11.5px] text-[var(--attention-fg)]">
               <Trans>飞书私聊还没接通，接通前只在网页看得到。到<Link href="/channels" className="text-inherit underline underline-offset-2">「渠道」页</Link>接上。</Trans>
@@ -272,7 +274,7 @@ export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved 
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--hairline)] px-5 py-3">
           <Button variant="secondary" size="sm" onClick={onClose}>{t`取消`}</Button>
-          <Button variant="primary" size="sm" disabled={!prompt.trim() || !expr || save.isPending} onClick={() => save.mutate()}>
+          <Button variant="primary" size="sm" disabled={!prompt.trim() || !expr || removed || save.isPending} onClick={() => save.mutate()}>
             {!trigger ? (save.isPending ? t`创建中…` : t`创建`) : then === "enable" ? t`保存并启用` : then === "resume" ? t`保存并恢复` : t`保存`}
           </Button>
         </div>

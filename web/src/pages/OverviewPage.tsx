@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { api, type RouteQuestion, type TimelineRow } from "@/api/client";
 import { useAlex } from "@/api/meet";
+import { initialPermission } from "@/lib/permission";
 import { AlexFace } from "@/components/AlexFace";
 import { useDrop } from "@/components/chat/DropFiles";
 import { Composer, type Citable, type Recent } from "@/components/chat/Composer";
@@ -215,7 +216,7 @@ export function OverviewPage() {
           <Composer
             id="home"
             onSend={send}
-            permission={{ usual: st && (st.runtime_config?.default_permission ?? "auto"), scope: t`新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句` }}
+            permission={{ usual: st && (st.runtime_config?.default_permission ?? initialPermission), scope: t`新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。自动接到旧对话时，沿用两者中更严格的一档` }}
             into={{ judges: !latest && !!classifierQ.data?.on, goesOn: latest ?? line.newest?.goes_on, only: !!latest, recent: recent.filter((r) => r.id !== latest?.id) }}
             citable={citable}
             over={over}
