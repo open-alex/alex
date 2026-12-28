@@ -213,6 +213,12 @@ func TestParallelPreviewStaysWithTheReply(t *testing.T) {
 	if active.Parts[0].Preview != "周三送达，仓库已确认。" || active.Parts[1].Preview != "" || active.Preview != "" {
 		t.Fatalf("unfinished flow showed the wrong answers: %+v", active)
 	}
+	for i, p := range active.Parts {
+		input, err := h.store.GetMessageByExternalID(ctx, job.key(i))
+		if err != nil || p.Source == "" || p.Source != input.ID || input.ThreadID != p.Thread || input.SenderID != "hub-control" {
+			t.Fatalf("branch %d does not point to its own control input: %+v %v", i, p, err)
+		}
+	}
 	checkPrivate := func(key string) {
 		t.Helper()
 		raw, err := h.store.GetSystemState(ctx, key)
@@ -250,6 +256,24 @@ func TestParallelPreviewStaysWithTheReply(t *testing.T) {
 			t.Fatalf("fixture updated %d rows: %v", n, err)
 		}
 	}
+	hidden := func() {
+		t.Helper()
+		if p := get(f.Root).Parts[0]; p.Thread != "" || p.Source != "" || p.Reply != "" || p.Detail != "" || p.Preview != "" {
+			t.Fatalf("inaccessible branch still linked: %+v", p)
+		}
+		if len(getFlows(t, h, a.ThreadID)) != 0 {
+			t.Fatal("inaccessible child still has a route to the parent")
+		}
+	}
+	change("UPDATE messages SET recalled=1 WHERE id=?", done.Parts[0].Source)
+	hidden()
+	change("UPDATE messages SET recalled=0 WHERE id=?", done.Parts[0].Source)
+	change("UPDATE threads SET came_from='' WHERE id=?", a.ThreadID)
+	hidden()
+	change("UPDATE threads SET came_from=? WHERE id=?", f.Root, a.ThreadID)
+	change("UPDATE chats SET trust_domain='ext:test' WHERE id=(SELECT chat_id FROM threads WHERE id=?)", a.ThreadID)
+	hidden()
+	change("UPDATE chats SET trust_domain='owner' WHERE id=(SELECT chat_id FROM threads WHERE id=?)", a.ThreadID)
 	for _, flag := range []string{"unfinished", "truncated", "recalled"} {
 		change("UPDATE messages SET "+flag+"=1 WHERE id=?", done.Reply)
 		if got := get(f.Root); got.Preview != "" || got.Reply != "" {
@@ -354,11 +378,12 @@ func TestParallelSourceOpensTheWholeQuestion(t *testing.T) {
 	// View fields must not become scheduler input, even if supplied by
 	// previously read data.
 	job.Flow.Source = "msg_stale"
+	job.Flow.Parts[0].Source = "msg_stale"
 	if err := job.persist(ctx, h, false); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := activeParallel(ctx, h, thread)
-	if err != nil || stored.Flow.Source != "" {
+	if err != nil || stored.Flow.Source != "" || stored.Flow.Parts[0].Source != "" {
 		t.Fatal("stored display reference", err)
 	}
 	flows := getFlows(t, h, thread)
@@ -392,5 +417,112 @@ func TestParallelSourceOpensTheWholeQuestion(t *testing.T) {
 		if g := parallelViews(ctx, h, thread, thread, []parallelWork{candidate}); len(g) != 0 {
 			t.Errorf("unverified source %s: %+v", test.name, g)
 		}
+	}
+}
+
+// Keep one genuine completed job and put enough other jobs with the same
+// title after it to move both its original and its result off the first page.
+func TestParallelHistoryAcrossWindows(t *testing.T) {
+	h, mac, first, f := startChecks(t)
+	ctx := t.Context()
+	mac.answers(first, "分头核对。")
+	a, b := mac.dispatched(2), mac.dispatched(3)
+	mac.works(a, "time")
+	mac.works(b, "cost")
+	mac.answers(a, "周三送达")
+	mac.answers(b, "含税 123 元")
+	last := mac.dispatched(4)
+	mac.works(last, "joined")
+	mac.answers(last, "可以按预算采购。")
+	var original workFlow
+	waitForCondition(t, 5*time.Second, func() bool {
+		advanceParallel(ctx, h)
+		rows := getFlows(t, h, f.Root)
+		if len(rows) != 1 || rows[0].State != "done" {
+			return false
+		}
+		original = rows[0]
+		return original.Reply != "" && original.Source != "" && original.Parts[0].Source != ""
+	}, "one complete run with verified source links")
+
+	add := func(thread domain.ThreadID) domain.MessageID {
+		t.Helper()
+		m, err := h.store.AppendMessage(ctx, domain.Message{
+			ThreadID: thread, SenderType: "user", SenderID: "web", Direction: "inbound", Content: original.Title,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.ID
+	}
+	for range 24 {
+		id := domain.NewID("flow")
+		job := parallelWork{Word: add(f.Root), Flow: workFlow{ID: id, Kind: "parallel", Root: f.Root, State: "stopped", Parts: []flowStep{{Title: "时间"}, {Title: "费用"}}}}
+		raw, err := json.Marshal(job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.store.SetSystemState(ctx, savedFlows(f.Root)+id, string(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	verify := func(flows []workFlow) {
+		t.Helper()
+		hits := 0
+		for _, got := range flows {
+			if got.ID == original.ID {
+				hits++
+				if got.Source != original.Source || got.Reply != original.Reply || got.Preview != original.Preview ||
+					len(got.Parts) != 2 || got.Parts[0] != original.Parts[0] || got.Parts[1] != original.Parts[1] {
+					t.Fatalf("wrong historical targets: %+v", got)
+				}
+			}
+		}
+		if hits != 1 {
+			t.Fatalf("found original flow %d times among %d", hits, len(flows))
+		}
+	}
+	verify(getFlows(t, h, f.Root))
+	for range 101 {
+		add(f.Root)
+		add(a.ThreadID)
+	}
+	if latest := getFlows(t, h, f.Root); len(latest) != 20 {
+		t.Fatalf("unexpected unanchored history size %d", len(latest))
+	}
+	for _, id := range []domain.MessageID{original.Source, original.Reply} {
+		w := webCall(t, h, "GET", "/api/v1/threads/"+string(f.Root)+"?reply="+string(id), nil, viaDomain)
+		var view struct{ Flows []workFlow }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &view) != nil {
+			t.Fatalf("open historical message %s: %d", id, w.Code)
+		}
+		verify(view.Flows)
+	}
+	for _, id := range []domain.ThreadID{a.ThreadID, b.ThreadID} {
+		flows := getFlows(t, h, id)
+		if len(flows) != 1 {
+			t.Fatalf("branch has %d historical jobs", len(flows))
+		}
+		verify(flows)
+	}
+	// A window can contain just the result or just the owner's input.
+	for _, m := range []domain.Message{{ID: original.Source, SenderType: "user"}, {ID: original.Reply, SenderType: "assistant"}} {
+		jobs := parallelHistory(ctx, h, f.Root, f.Root, []domain.Message{m}, true)
+		verify(parallelViews(ctx, h, f.Root, f.Root, jobs))
+	}
+	// Archiving one branch removes only its links and excerpts, including
+	// from the old graph that is still visible to its sibling.
+	if _, err := h.store.Writer().ExecContext(ctx, "UPDATE threads SET archived_at=? WHERE id=?", time.Now().UTC().Format(time.RFC3339Nano), a.ThreadID); err != nil {
+		t.Fatal(err)
+	}
+	flows := getFlows(t, h, b.ThreadID)
+	if len(flows) != 1 || flows[0].Reply != original.Reply || flows[0].Parts[1] != original.Parts[1] {
+		t.Fatalf("lost unrelated links: %+v", flows)
+	}
+	if part := flows[0].Parts[0]; part.Thread != "" || part.Source != "" || part.Reply != "" || part.Preview != "" || part.Detail != "" {
+		t.Fatalf("archived branch still visible: %+v", part)
+	}
+	if leaked := getFlows(t, h, a.ThreadID); len(leaked) != 0 {
+		t.Fatalf("archived branch read its parent: %+v", leaked)
 	}
 }

@@ -34,6 +34,7 @@ type flowStep struct {
 	Preview string           `json:"preview,omitempty"`
 	State   string           `json:"state"`
 	Thread  domain.ThreadID  `json:"thread_id,omitempty"`
+	Source  domain.MessageID `json:"source_id,omitempty"`
 	Reply   domain.MessageID `json:"reply_id,omitempty"`
 	Why     string           `json:"why,omitempty"`
 }
@@ -143,7 +144,7 @@ func (j *parallelWork) persist(ctx context.Context, h *Hub, finished bool) error
 	// Only the owner read path may attach view text.
 	j.Flow.Source, j.Flow.Preview, j.Flow.Detail = "", "", ""
 	for i := range j.Flow.Parts {
-		j.Flow.Parts[i].Preview, j.Flow.Parts[i].Detail = "", ""
+		j.Flow.Parts[i].Source, j.Flow.Parts[i].Preview, j.Flow.Parts[i].Detail = "", "", ""
 	}
 	f := j.Flow
 	key := liveFlow(f.Root)
@@ -548,7 +549,7 @@ func (j *parallelWork) advance(ctx context.Context, h *Hub) {
 
 // A child points back to its actual parent via the immutable thread origin.
 // No title heuristics, and no access to hidden reports through the graph.
-func flowsFor(ctx context.Context, h *Hub, th domain.Thread) []workFlow {
+func flowsFor(ctx context.Context, h *Hub, th domain.Thread, window []domain.Message, newer bool) []workFlow {
 	root := th.ID
 	if origins, err := h.store.Origins(ctx, []domain.ThreadID{th.ID}); err == nil && origins[th.ID].From != "" {
 		root = origins[th.ID].From
@@ -563,21 +564,11 @@ func flowsFor(ctx context.Context, h *Hub, th domain.Thread) []workFlow {
 			out = append(out, f)
 		}
 	}
-	var jobs []parallelWork
-	if job, err := activeParallel(ctx, h, root); err == nil {
-		jobs = append(jobs, job)
-	}
-	prefix := savedFlows(root)
-	rows, err := h.store.Reader().QueryContext(ctx, `SELECT value FROM system_state WHERE key>=? AND key<? ORDER BY rowid DESC LIMIT 20`, prefix, prefix+"~")
-	if err == nil {
-		for rows.Next() {
-			var v string
-			var job parallelWork
-			if rows.Scan(&v) == nil && json.Unmarshal([]byte(v), &job) == nil {
-				jobs = append(jobs, job)
-			}
-		}
-		_ = rows.Close()
+	live, liveErr := activeParallel(ctx, h, root)
+	jobs := parallelHistory(ctx, h, root, th.ID, window, newer)
+	// If the job finished between the two reads, keep only the completed copy.
+	if liveErr == nil && !slices.ContainsFunc(jobs, func(j parallelWork) bool { return j.Flow.ID == live.Flow.ID }) {
+		jobs = slices.Insert(jobs, 0, live)
 	}
 	for _, f := range parallelViews(ctx, h, root, th.ID, jobs) {
 		include(f)
@@ -599,6 +590,88 @@ func flowsFor(ctx context.Context, h *Hub, th domain.Thread) []workFlow {
 		}
 		if len(f.Parts) > 0 {
 			include(f)
+		}
+	}
+	return out
+}
+
+// The historical payload has no reverse index. A branch's first control
+// message already carries its job key. This is only a lookup hint; parallelViews
+// checks the original, branch, ticket and reply against the current database.
+func parallelHistory(ctx context.Context, h *Hub, root, viewing domain.ThreadID, window []domain.Message, newer bool) []parallelWork {
+	prefix := savedFlows(root)
+	if viewing != root {
+		var ticket string
+		err := h.store.Reader().QueryRowContext(ctx, `SELECT external_msg_id FROM messages
+ WHERE thread_id=? AND sender_type='system' AND sender_id='hub-control' AND recalled=0
+ AND external_msg_id GLOB 'parallel:*:[0-3]' ORDER BY created_at LIMIT 1`, viewing).Scan(&ticket)
+		if err != nil {
+			return nil
+		}
+		id, _, _ := strings.Cut(strings.TrimPrefix(ticket, "parallel:"), ":")
+		raw, err := h.store.GetSystemState(ctx, prefix+id)
+		var job parallelWork
+		if err != nil || id == "" || json.Unmarshal([]byte(raw), &job) != nil || job.Flow.ID != id {
+			return nil
+		}
+		return []parallelWork{job}
+	}
+
+	// Job ids are time-ordered ULIDs. Use the primary key, not a sort over
+	// the entire archive. Every job starts with a distinct owner message, so
+	// a trailing window of N messages can contain at most N more recent jobs.
+	const recent = 20
+	limit := recent
+	if !newer {
+		limit += len(window)
+	}
+	anchors := make(map[domain.MessageID]bool)
+	for _, m := range window {
+		if !m.Recalled && (m.SenderType == "user" || m.SenderType == "assistant") {
+			anchors[m.ID] = true
+		}
+	}
+	rows, err := h.store.Reader().QueryContext(ctx, `SELECT key,value FROM system_state
+ WHERE key>=? AND key<? ORDER BY key DESC LIMIT ?`, prefix, prefix+"~", limit)
+	if err != nil {
+		return nil
+	}
+	var out []parallelWork
+	var oldest string
+	for rows.Next() {
+		var key, raw string
+		var job parallelWork
+		if rows.Scan(&key, &raw) != nil || json.Unmarshal([]byte(raw), &job) != nil || key != prefix+job.Flow.ID {
+			continue
+		}
+		if len(out) < recent || anchors[job.Word] || anchors[job.Flow.Reply] {
+			out = append(out, job)
+			oldest = key
+		}
+	}
+	_ = rows.Close()
+	if !newer || len(out) < recent || len(anchors) == 0 {
+		return out
+	}
+	// Only a reader paging into older messages needs this root-local fallback.
+	// Match the exact input or output, never a title or a neighbouring turn.
+	ids, err := json.Marshal(anchors)
+	if err != nil {
+		return out
+	}
+	rows, err = h.store.Reader().QueryContext(ctx, `WITH visible AS (SELECT key FROM json_each(?3))
+ SELECT key,value FROM system_state WHERE key>=?1 AND key<?2 AND CASE WHEN json_valid(value) THEN
+ json_extract(value,'$.Word') IN visible OR json_extract(value,'$.Flow.reply_id') IN visible END
+ ORDER BY key DESC`, prefix, oldest, string(ids))
+	if err != nil {
+		return out
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var key, raw string
+		var job parallelWork
+		if rows.Scan(&key, &raw) == nil && json.Unmarshal([]byte(raw), &job) == nil && key == prefix+job.Flow.ID {
+			out = append(out, job)
 		}
 	}
 	return out
@@ -735,12 +808,16 @@ func parallelViews(ctx context.Context, h *Hub, root, viewing domain.ThreadID, j
 			continue
 		}
 		refs = append(refs, reference{k, -1, j.Word, f.Reply, root, j.key(-1)})
+		jobs[k].Flow.Parts = slices.Clone(f.Parts)
 		for i, p := range f.Parts {
-			// A recalled or moved message can leave the step without a result
-			// link. Never preserve stale fields when the join fails.
-			f.Parts[i].Reply, f.Parts[i].Detail, f.Parts[i].Preview = "", "", ""
+			// Thread ids are navigation targets too. Reconstruct all links
+			// from validated rows, not the saved graph.
+			view := &jobs[k].Flow.Parts[i]
+			view.Thread, view.Source, view.Reply, view.Detail, view.Preview = "", "", "", "", ""
 			if p.Thread != "" && p.Thread != root {
 				refs = append(refs, reference{k, i, j.Word, p.Reply, p.Thread, j.key(i)})
+			} else if p.Thread == "" && i < len(j.Questions) {
+				view.Detail = flowText(j.Questions[i], 90)
 			}
 		}
 	}
@@ -758,12 +835,14 @@ func parallelViews(ctx context.Context, h *Hub, root, viewing domain.ThreadID, j
  json_extract(value,'$.Thread') AS tid, json_extract(value,'$.Key') AS ticket,
  json_extract(value,'$.Reply') AS reply, json_extract(value,'$.Word') AS word FROM json_each(?1)
 )
-SELECT w.job,w.part,substr(CASE WHEN w.part=-1 THEN o.content ELSE coalesce(m.content,'') END,1,1200),
+SELECT w.job,w.part,t.id,c.trust_domain,coalesce(m.id,''),
+ substr(CASE WHEN w.part=-1 THEN o.content ELSE coalesce(m.content,'') END,1,1200),
  coalesce(r.id,''),coalesce(substr(r.content,1,1200),'')
  FROM wanted w JOIN messages o ON o.id=w.word AND o.thread_id=?2
  AND o.recalled=0 AND o.sender_type='user'
  JOIN threads t ON t.id=w.tid AND t.archived_at='' AND
  ((w.part=-1 AND t.id=?2) OR (w.part>=0 AND t.came_from=?2 AND t.begun_by='owner'))
+ JOIN chats c ON c.id=t.chat_id AND (w.part=-1 OR c.channel='trigger')
  LEFT JOIN messages m ON m.external_msg_id=w.ticket AND m.external_msg_id<>''
  AND m.thread_id=t.id AND m.sender_type='system' AND m.sender_id='hub-control' AND m.recalled=0
  LEFT JOIN messages r ON r.id=w.reply AND r.thread_id=t.id AND r.sender_type='assistant'
@@ -772,7 +851,8 @@ SELECT w.job,w.part,substr(CASE WHEN w.part=-1 THEN o.content ELSE coalesce(m.co
  AND json_extract(i.item,'$.input_message_id')=m.id
  AND json_extract(i.item,'$.reply_message_id')=r.id
  AND json_extract(i.item,'$.proved')=1 AND coalesce(json_extract(i.item,'$.others'),0)=0)
- WHERE NOT EXISTS (SELECT 1 FROM system_state WHERE key='history-thread:'||t.id)`, string(raw), root)
+ WHERE (w.part=-1 OR m.id IS NOT NULL)
+ AND NOT EXISTS (SELECT 1 FROM system_state WHERE key='history-thread:'||t.id)`, string(raw), root)
 	if err != nil {
 		return nil
 	}
@@ -780,10 +860,14 @@ SELECT w.job,w.part,substr(CASE WHEN w.part=-1 THEN o.content ELSE coalesce(m.co
 	visible := make([]bool, len(jobs))
 	for rows.Next() {
 		var k, i int
-		var words, answer string
-		var reply domain.MessageID
-		if rows.Scan(&k, &i, &words, &reply, &answer) != nil {
+		var words, answer, trust string
+		var tid domain.ThreadID
+		var source, reply domain.MessageID
+		if rows.Scan(&k, &i, &tid, &trust, &source, &words, &reply, &answer) != nil {
 			return nil
+		}
+		if domain.IsExternalTrustDomain(trust) {
+			continue
 		}
 		f := &jobs[k].Flow
 		if i < 0 {
@@ -797,6 +881,7 @@ SELECT w.job,w.part,substr(CASE WHEN w.part=-1 THEN o.content ELSE coalesce(m.co
 			f.Why = flowText(f.Why, 150)
 		} else {
 			p := &f.Parts[i]
+			p.Thread, p.Source = tid, source
 			p.Detail = flowText(words, 90)
 			p.Reply, p.Preview = reply, flowText(answer, 90)
 		}
@@ -806,16 +891,13 @@ SELECT w.job,w.part,substr(CASE WHEN w.part=-1 THEN o.content ELSE coalesce(m.co
 	}
 	var out []workFlow
 	for k, j := range jobs {
-		if !visible[k] {
+		if !visible[k] || viewing != root && !slices.ContainsFunc(j.Flow.Parts, func(p flowStep) bool { return p.Thread == viewing }) {
 			continue
 		}
 		for i := range j.Flow.Parts {
 			p := &j.Flow.Parts[i]
 			p.Title = flowText(p.Title, 60)
 			p.Why = flowText(p.Why, 150)
-			if p.Thread == "" && i < len(j.Questions) {
-				p.Detail = flowText(j.Questions[i], 90)
-			}
 		}
 		out = append(out, j.Flow)
 	}

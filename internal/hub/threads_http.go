@@ -226,7 +226,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if onHisPage(h, r) {
-					if flows := flowsFor(r.Context(), h, th); len(flows) > 0 {
+					if flows := flowsFor(r.Context(), h, th, msgs, newer); len(flows) > 0 {
 						payload["flows"] = flows
 					}
 				}
