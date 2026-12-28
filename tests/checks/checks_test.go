@@ -114,6 +114,7 @@ func TestGoTestsReportWhatDidNotEnd(t *testing.T) {
 // A full local run has more batches than workers. A failed batch must not
 // cancel the remaining names, or prevent its failure reaching the gate.
 func TestHubBatchesFinishAfterFailure(t *testing.T) {
+	t.Parallel()
 	dir, out := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(dir, "go.mod"), "module example.test/m\n\ngo 1.24\n")
 	var src strings.Builder
@@ -149,6 +150,7 @@ func TestHubBatchesFinishAfterFailure(t *testing.T) {
 
 // What is dealt out over several machines is run by one of them, and by no other.
 func TestGoTestsAreDealtOutOnce(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "go.mod"), "module example.test/m\n\ngo 1.24\n")
 	write(t, filepath.Join(dir, "internal/hub/a_test.go"), "package hub\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\nfunc TestB(t *testing.T) { t.Fail() }\nfunc TestC(t *testing.T) {}\nfunc TestD(t *testing.T) {}\nfunc TestE(t *testing.T) {}\n")
@@ -336,6 +338,7 @@ func linuxResultIn(t *testing.T, dir string) (got linuxResult) {
 
 // A release needs to know whether Linux passed, failed or never had a say.
 func TestLinuxAlwaysLeavesAResult(t *testing.T) {
+	t.Parallel()
 	// Keep the image in step with the hosted runner's go-version-file.
 	version := regexp.MustCompile(`(?m)^go ([0-9]+[.][0-9]+[.][0-9]+)$`).FindStringSubmatch(read(t, "../../go.mod"))
 	if version == nil {
@@ -384,6 +387,7 @@ func TestLinuxAlwaysLeavesAResult(t *testing.T) {
 // Check the budget the container actually receives and the two commands run
 // inside it. Its getconf may count a processor outside the CPU quota.
 func TestLinuxWorkerBudget(t *testing.T) {
+	t.Parallel()
 	repo, _, env := linuxHere(t)
 	bin := t.TempDir()
 	write(t, filepath.Join(bin, "getconf"), `#!/bin/bash
@@ -463,6 +467,7 @@ echo "$PROBE_RAM"
 
 // Its parts run side by side. Whichever of them fails, the regression has failed.
 func TestRegressionFailsWithAnyOfItsParts(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	write(t, filepath.Join(repo, "tests/ux/run.sh"), read(t, "../ux/run.sh"))
 	for name, body := range map[string]string{

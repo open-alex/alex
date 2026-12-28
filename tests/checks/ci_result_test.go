@@ -10,6 +10,7 @@ import (
 // Run the real CLI in a throwaway checkout, also when the regression snapshot
 // has no .git. Only the two read commands below are available on fake GitHub.
 func TestCIResult(t *testing.T) {
+	t.Parallel()
 	const commit = "0123456789abcdef0123456789abcdef01234567"
 	const url = "https://example.invalid/repo/actions/runs/7"
 	const job = `{"name":"tests (hub 2/4)","databaseId":125,"conclusion":"failure","url":"https://example.invalid/job/999","completedAt":"2026-01-01T12:01:00Z"}`

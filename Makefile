@@ -60,7 +60,7 @@ regression-mbp:
 
 .PHONY: regression-watch
 regression-watch:
-	node tests/ux/watch.js
+	node tests/ux/watch.js $(if $(filter 1,$(FULL)),--full)
 
 .PHONY: litestream-check
 litestream-check:
@@ -92,10 +92,10 @@ ci-check:
 # 未提交的改动，工作树干净时看最近一次提交。只作定位，不替代完整回归。
 .PHONY: regression-fast
 regression-fast:
-	python3 tests/ux/fast.py
+	python3 tests/ux/fast.py $(if $(REUSE_FROM),--reuse-from "$(REUSE_FROM)")
 
 # 快速定位上一轮未通过的场景。结果写入新的定向目录。
 .PHONY: regression-failed
 regression-failed:
 	@test -n "$(FROM)" || { echo "请指定 FROM=.alex-test/regression-…"; exit 2; }
-	python3 tests/ux/fast.py --failed-from "$(FROM)" $(if $(filter 1,$(RETRY_FILES)),--retry-files)
+	python3 tests/ux/fast.py --failed-from "$(FROM)" $(if $(REUSE_FROM),--reuse-from "$(REUSE_FROM)") $(if $(filter 1,$(RETRY_FILES)),--retry-files)

@@ -13,6 +13,7 @@ import (
 // Use a tiny checkout and a local Playwright stand-in. The real selector,
 // Git and Go handle receipts, commit identity and the names actually run.
 func TestFastRetry(t *testing.T) {
+	t.Parallel()
 	repo, fake := t.TempDir(), t.TempDir()
 	for _, file := range []string{"fast.py", "offline-vars.txt", "gates.py"} {
 		write(t, filepath.Join(repo, "tests/ux", file), read(t, "../ux", file))
@@ -22,6 +23,7 @@ func TestFastRetry(t *testing.T) {
 		write(t, filepath.Join(repo, file), "")
 	}
 	write(t, filepath.Join(repo, ".gitignore"), ".alex-test/\n")
+	write(t, filepath.Join(repo, "Makefile"), "ci-check:\n\t@echo CI_PROBE; exit $$CHECK_CODE\n")
 	write(t, filepath.Join(repo, "go.mod"), "module github.com/open-alex/alex\n\ngo 1.23\n")
 	write(t, filepath.Join(repo, "cmd/alex/main.go"), "package main\nfunc main() { panic(\"do not execute this binary\") }\n")
 	write(t, filepath.Join(repo, "internal/example/example_test.go"), `package example
@@ -38,7 +40,11 @@ func TestSkipped(t *testing.T) { t.Skip("unavailable") }
 func TestUnrelated(t *testing.T) { t.Fatal("wrong selection") }
 `)
 	write(t, filepath.Join(repo, "tests/ux/build.sh"), `mkdir -p "$1/bin"
-echo rebuilt > "$1/bin/alex"
+if [[ -n "$SEED_BIN" ]]; then
+  cp "$SEED_BIN" "$1/bin/alex" && printf '%s' "$SEED_LOG"
+else
+  echo rebuilt > "$1/bin/alex"
+fi
 `)
 	write(t, filepath.Join(fake, "npm"), `#!/bin/bash
 mkdir -p node_modules/.bin && ln -s "$PROBE" node_modules/.bin/playwright
@@ -62,10 +68,11 @@ fi
 		t.Fatalf("empty selection: %d %s", code, out)
 	}
 	root := filepath.Join(repo, ".alex-test", "regression-20260101-010101.local")
-	probe := func(dir string) (string, int) {
-		return bash(t, repo, `python3 tests/ux/fast.py --failed-from "$SOURCE"`, "SOURCE="+dir, "GOPROXY=off",
-			"PATH="+fake+":"+os.Getenv("PATH"), "PROBE="+filepath.Join(fake, "playwright"),
-			"UX_SPECS=unrelated", "ALEX_LIVE_CLI=1", "UX_SHARD=1/2")
+	probe := func(dir string, extra ...string) (string, int) {
+		env := []string{"SOURCE=" + dir, "GOPROXY=off",
+			"PATH=" + fake + ":" + os.Getenv("PATH"), "PROBE=" + filepath.Join(fake, "playwright"),
+			"UX_SPECS=unrelated", "ALEX_LIVE_CLI=1", "UX_SHARD=1/2", "CHECK_CODE=0"}
+		return bash(t, repo, `python3 tests/ux/fast.py --failed-from "$SOURCE"`, append(env, extra...)...)
 	}
 	run := func(dir string, success bool, want string) {
 		t.Helper()
@@ -126,8 +133,76 @@ fi
 
 	t.Run("exact_browser_ids", func(t *testing.T) { checkExactRetries(t, repo, fake) })
 
+	t.Run("retained_fast_build", func(t *testing.T) {
+		// Drive the real Makefile, independently of the failed browser receipt.
+		check := func(target, reuse, keep string, reused bool) string {
+			t.Helper()
+			out, code := bash(t, repo, `make -f "$LAUNCHER" "$TARGET"`, "LAUNCHER="+script(t, "../Makefile"), "TARGET="+target,
+				"PATH="+fake+":"+os.Getenv("PATH"), "PROBE="+filepath.Join(fake, "playwright"), "GOPROXY=off",
+				"UX_SPECS=a b", "SEED_BIN="+outside, "SEED_LOG="+log, "FROM="+root, "REUSE_FROM="+reuse, "ALEX_KEEP_TEST_BUILD="+keep)
+			_, dir, found := strings.Cut(out, "定向检查结果 ")
+			dir, _, _ = strings.Cut(dir, "\n")
+			if code != 0 || !found || !strings.Contains(out, "selected a.spec.js b.spec.js") ||
+				strings.Contains(out, "复用已核验构建") != reused || strings.Contains(out, "+ bash ") == reused {
+				t.Fatalf("%s reuse=%t, exit %d: %s", target, reused, code, out)
+			}
+			return dir
+		}
+		first := check("regression-fast", "", "1", false)
+		if info, err := os.Stat(filepath.Join(first, "alex")); err != nil || info.Mode().Perm() != 0o700 ||
+			sha256.Sum256([]byte(read(t, first, "alex"))) != sum || read(t, first, "build.log") != log {
+			t.Fatalf("invalid retained binary or build log: %v", err)
+		}
+		second := check("regression-fast", first, "0", true)
+		check("regression-failed", second, "0", true)
+		write(t, filepath.Join(first, "alex"), "tampered")
+		check("regression-fast", first, "0", false)
+		write(t, filepath.Join(repo, "new.go"), "package example\n")
+		check("regression-fast", second, "0", false)
+		commitAll(t, repo)
+		check("regression-fast", second, "0", false)
+	})
+
 	quick := t.TempDir()
 	selected := strings.Replace(local, "full", "selected", 1)
+	t.Run("do_not_drop_a_failed_vet_during_browser_retry", func(t *testing.T) {
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, "plan.json"), `{"specs":["a.spec.js"],"go":{"./internal/example":[]}}`)
+		write(t, filepath.Join(dir, "selected/flows.json"), selected)
+		write(t, filepath.Join(dir, "go.log"), "vet: missing import")
+		run(dir, false, "上轮 Go 检查")
+		write(t, filepath.Join(dir, "timings.json"), `{"go":{"exit":1}}`)
+		run(dir, false, "上轮 Go 检查")
+		write(t, filepath.Join(dir, "timings.json"), `{"go":{"exit":0}}`)
+		run(dir, true, "selected a.spec.js")
+	})
+	t.Run("mixed_ci_retry", func(t *testing.T) {
+		for _, tc := range []struct{ ci, ui, goFailed, failAgain bool }{
+			{true, false, false, true}, {true, true, false, false}, {false, true, false, false}, {true, false, true, false},
+		} {
+			dir := t.TempDir()
+			exit := map[bool]string{true: "1", false: "0"}
+			write(t, filepath.Join(dir, "plan.json"), `{"specs":["a.spec.js"],"ci_check":true}`)
+			write(t, filepath.Join(dir, "timings.json"), `{"ci_check":{"exit":`+exit[tc.ci]+`},"browser":{"exit":`+exit[tc.ui]+`}}`)
+			receipt := selected
+			if !tc.ui {
+				receipt = strings.Replace(receipt, `"failed","passed"`, `"passed"`, 1)
+			}
+			write(t, filepath.Join(dir, "selected/flows.json"), receipt)
+			if tc.goFailed {
+				write(t, filepath.Join(dir, "go-events.jsonl"), failed)
+			}
+			out, code := probe(dir, "CHECK_CODE="+exit[tc.failAgain])
+			if (code != 0) != tc.failAgain || strings.Contains(out, "CI_PROBE") != tc.ci ||
+				strings.Contains(out, "+ npm ") != tc.ui || strings.Contains(out, "+ go test ") != tc.goFailed {
+				t.Fatalf("wrong retry for %+v, exit %d: %s", tc, code, out)
+			}
+			if tc.failAgain {
+				_, again, _ := strings.Cut(out, "定向检查结果 ")
+				run(strings.TrimSpace(again), true, "CI_PROBE")
+			}
+		}
+	})
 	write(t, filepath.Join(quick, "selected/flows.json"), selected)
 	run(quick, true, "selected a.spec.js")
 	// A sibling test in the same file is no substitute for a lost case.

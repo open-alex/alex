@@ -50,3 +50,33 @@ assert expected == selected, (selected, expected)
 		}
 	}
 }
+
+// Only CI edits may avoid a product build. Mixed edits must run both lanes.
+func TestWatchScope(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	for _, file := range []string{"fast.py", "go-names.py", "offline-vars.txt"} {
+		write(t, filepath.Join(repo, "tests/ux", file), read(t, "../ux", file))
+	}
+	write(t, filepath.Join(repo, "tests/ux/build.sh"), "echo BUILD_PROBE; exit 2\n")
+	write(t, filepath.Join(repo, "tests/ux/sample.spec.js"), "")
+	write(t, filepath.Join(repo, "Makefile"), "ci-check:\n\t@echo CI_PROBE; exit $$CHECK_CODE\n")
+	commitAll(t, repo)
+	write(t, filepath.Join(repo, "tests/ux/watch.js"), "// edit\n")
+	for _, tc := range []struct {
+		batch, checkCode string
+		fail, ci, build  bool
+	}{
+		{`{"discover":true,"paths":[]}`, "0", false, true, false},
+		{`{"discover":false,"paths":[".github/workflows/ci.yml"]}`, "1", true, true, false},
+		{`{"discover":false,"paths":["tests/ux/sample.spec.js"]}`, "0", true, false, true},
+		{`{"discover":false,"paths":["tests/ux/fast.py","tests/ux/sample.spec.js"]}`, "0", true, true, true},
+		{`{"discover":false,"paths":["../other.go"]}`, "0", true, false, false},
+	} {
+		out, code := bash(t, repo, `printf '%s' "$BATCH" | python3 tests/ux/fast.py --watch`,
+			"BATCH="+tc.batch, "CHECK_CODE="+tc.checkCode, "UX_SPECS=unrelated")
+		if (code != 0) != tc.fail || strings.Contains(out, "CI_PROBE") != tc.ci || strings.Contains(out, "BUILD_PROBE") != tc.build {
+			t.Fatalf("watch %s exit %d: %s", tc.batch, code, out)
+		}
+	}
+}

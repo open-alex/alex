@@ -38,7 +38,7 @@ AREAS = {
     r"waitcontext|wait_origin|progress_waits|owner_request|/(?:wake|delivery)\.go": {"wait-origin"},
     r"quota_relay|limit_wait|/(?:takeover|handoff|turn_end|mission_run)\.go": {"limits"},
     r"project_delivery|uncommitted|check_wakeup|commit_word": {"uncommitted"},
-    r"useevents|usechatstream": {"rereads", "stream", "reading"},
+    r"useevents|usechatstream": {"rereads", "stream", "reading", "conversation"},
     r"/home/(?:answerrow|doingrow|left)[.]": {"chat-smooth", "timeline-summary"},
     r"/shell/(?:tabstrip|navigation)[.]": {"tabs", "appearance"},
     r"chat|timeline|useevents|thread|followup": {"task-sync", "chat-smooth"},
@@ -100,6 +100,37 @@ def changed():
     return dirty or paths("diff-tree", "--root", "-r", "-m", "--no-commit-id", "--name-only", "-z", "HEAD")
 
 
+# Only control-plane edits can omit a product build. Unknown changes and
+# shared browser fixtures keep the normal fallback. Never apply this shortcut
+# to the GitHub release binary, a requested spec or a receipt-based retry.
+CI_FILES = {
+    ".github/workflows/ci.yml", "Makefile", "tests/linux.sh", "scripts/ci_result.py",
+    *("tests/ux/" + file for file in (
+        "watch.js", "fast.py", "go-tests.sh", "go-names.py", "hub-costs.json",
+        "gates.py", "gate-audit.mjs", "run.sh", "mbp.sh", "offline-vars.txt",
+    )),
+}
+
+
+def check_script(path):
+    return path in CI_FILES or (path.startswith("tests/checks/") and path.endswith(".go"))
+
+
+def watched(batch):
+    if (not isinstance(batch, dict) or not isinstance(batch.get("discover"), bool)
+            or not isinstance(batch.get("paths"), list)):
+        raise ValueError("监听变更清单格式不符")
+    files = set()
+    for path in batch["paths"]:
+        if (not isinstance(path, str) or "\0" in path or path.startswith("-")
+                or any(p in ("", ".", "..") for p in path.split("/"))):
+            raise ValueError("监听路径无效")
+        files.add(path)
+    if batch["discover"] or not files:
+        files.update(changed())
+    return files
+
+
 def plan(paths):
     files, packages = set(), {}
     names = runpy.run_path(str(HERE / "go-names.py"))
@@ -157,6 +188,10 @@ def failed_from(source):
     previous = json.loads(plan_path.read_text()) if plan_path.is_file() else {"specs": []}
     if not isinstance(previous["specs"], list):
         raise ValueError(f"{plan_path} 缺少页面清单")
+    retry_ci = False
+    if previous.get("ci_check"):
+        timing = source / "timings.json"
+        retry_ci = not timing.is_file() or json.loads(timing.read_text())["ci_check"]["exit"] != 0
     needs_ui = bool(previous["specs"]) or (source / "browser.log").exists()
     if (source / "build.log").exists() and not any((source / end / "flows.json").is_file() for end in ("local", "mbp")):
         needs_ui = True
@@ -204,6 +239,10 @@ def failed_from(source):
             expected.add(name)
 
     events = source / "go-events.jsonl"
+    if previous.get("go") and not events.is_file():
+        timing = source / "timings.json"
+        if not timing.is_file() or json.loads(timing.read_text())["go"]["exit"] != 0:
+            raise ValueError("上轮 Go 检查缺少完整通过回执，请先核对 go.log 并单独复验")
     if events.is_file():
         completed = False
         with events.open() as records:
@@ -249,19 +288,19 @@ def failed_from(source):
             raise ValueError(f"Go 检查未通过但没有 {events}，请按 go.log 单独复验")
     if lost := package_failures - packages.keys():
         raise ValueError(f"Go 仅有包级失败，请检查编译日志并单独复验 {sorted(lost)}")
-    if not files and not packages:
+    if not files and not packages and not retry_ci:
         raise ValueError("没有可定位的失败用例，请指定含浏览器或 Go 失败回执的回归根目录")
     # A missing file has no reliable ID inventory. Keep the original per-file
     # minimums for the whole retry, including older reporter formats.
     exact = bool(required_ids) and not missing_files and all(
         re.fullmatch(r"[0-9a-f]{20}-[0-9a-f]{20}", key) for key in required_ids)
-    return files, packages, expected, required_ids, exact
+    return files, packages, expected, required_ids, exact, retry_ci
 
 
 def saved_candidate(source, out):
     """Reuse only this checkout's retained binary. Validate a private copy before running it."""
     binary, log = source / "alex", source / "build.log"
-    if (source.parent != ROOT / ".alex-test" or not re.fullmatch(r"regression-\d{8}-\d{6}\.[A-Za-z0-9]+", source.name)
+    if (source.parent != ROOT / ".alex-test" or not re.fullmatch(r"regression-\d{8}-\d{6}\.[A-Za-z0-9]+|fast-[a-z0-9_]{8}", source.name)
             or any(not f.is_file() or f.is_symlink() for f in (binary, log))):
         return None
     try:
@@ -313,6 +352,9 @@ def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
             if run(["bash", HERE / "build.sh", root], out / "build.log"):
                 return 1
             binary = root / "bin/alex"
+            if os.environ.get("ALEX_KEEP_TEST_BUILD") == "1" and out.parent == ROOT / ".alex-test":
+                shutil.copyfile(binary, out / "alex")
+                (out / "alex").chmod(0o700)
         ux = root / "ux"
         ux.mkdir()
         for source in [*HERE.glob("*.js"), *HERE.glob("package*.json"), ROOT / "docs/design/prototypes/managed.html",
@@ -370,34 +412,49 @@ def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--watch", action="store_true", help=argparse.SUPPRESS)
     mode.add_argument("--failed-from", type=Path, metavar="DIR", help="本机定向复验上一轮未通过的页面用例和 Go 顶层测试")
     mode.add_argument("--ci-binary", type=Path, help="run the mandatory CI browser set on this candidate")
     parser.add_argument("--ci-base", help="compare CI changes to this commit, retaining every critical browser check")
     parser.add_argument("--retry-files", action="store_true", help="按完整文件复验失败的页面场景")
+    parser.add_argument("--reuse-from", type=Path, help="先核验本工作树上次保留的相同提交构建，不匹配时自动重建")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     for key in (HERE / "offline-vars.txt").read_text().split():
         os.environ.pop(key, None)
     source = args.failed_from.resolve() if args.failed_from else None
+    check_ci = False
     expected, required_ids, exact = set(), {}, False
+    if args.reuse_from and args.ci_binary:
+        parser.error("GitHub 浏览器检查必须使用本轮指定程序")
     if args.ci_base is not None and not args.ci_binary:
         parser.error("--ci-base requires --ci-binary")
     if args.retry_files and not source:
         parser.error("--retry-files 仅用于 --failed-from")
     if source:
         try:
-            files, packages, expected, required_ids, exact = failed_from(source)
+            files, packages, expected, required_ids, exact, check_ci = failed_from(source)
             exact = exact and not args.retry_files
         except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.CalledProcessError) as err:
             parser.error(f"无法安全复验 {source}: {err}")
     elif args.ci_binary:
         files, packages = ci_specs(args.ci_base), {}
-    elif explicit := os.environ.get("UX_SPECS"):
+    elif not args.watch and (explicit := os.environ.get("UX_SPECS")):
         files, packages = set(f.removesuffix(".spec.js") for f in explicit.split()), {}
     else:
-        files, packages = plan(changed())
+        try:
+            paths = watched(json.load(sys.stdin)) if args.watch else changed()
+        except ValueError as error:
+            parser.error(str(error))
+        check_ci = any(map(check_script, paths))
+        if check_ci and all(map(check_script, paths)):
+            print("仅 CI 编排变化，运行 make ci-check", flush=True)
+            return subprocess.call(["make", "ci-check"], cwd=ROOT)
+        files, packages = plan(paths)
+        if check_ci:
+            packages.pop("./tests/checks", None)  # ci-check includes the same race suite
     specs = sorted(f + ".spec.js" for f in files)
-    if not specs and not (source and packages):
+    if not specs and not (source and (packages or check_ci)):
         parser.error("没有选中页面文件")
     if not all(re.fullmatch(r"[a-zA-Z0-9_-]+\.spec\.js", f) and (HERE / f).is_file()
                and not (HERE / f).is_symlink() for f in specs):
@@ -409,6 +466,8 @@ def main():
     out = Path(tempfile.mkdtemp(prefix="fast-", dir=destination)).resolve()
     print("定向检查，不作发布证据", out, flush=True)
     selection = {"specs": specs, "go": {p: sorted(t) for p, t in packages.items()}}
+    if check_ci:
+        selection["ci_check"] = True
     binary = args.ci_binary.resolve() if args.ci_binary else None
     if source:
         print("仅在本机复验失败的浏览器与 Go 测试，不替代双机、Linux、lint 和 eval", flush=True)
@@ -420,10 +479,16 @@ def main():
                 print(f"精确复验 {len(required_ids)} 个页面用例，保留原项目入口", flush=True)
             else:
                 print(f"按完整文件复验 {len(specs)} 个页面文件", flush=True)
-            binary = saved_candidate(source, out)
-            selection["binary"] = "retained" if binary else "rebuild"
-            if not binary:
-                print("不满足原构建复用条件，将从当前工作树重新构建", flush=True)
+    reuse = args.reuse_from.resolve() if args.reuse_from else source
+    if reuse and specs:
+        binary = saved_candidate(reuse, out)
+        selection["binary"] = "retained" if binary else "rebuild"
+        if not binary:
+            print("不满足原构建复用条件，将从当前工作树重新构建", flush=True)
+        else:
+            # A subsequent retry can verify this receipt without traversing
+            # arbitrary paths in earlier plans.
+            (out / "build.log").write_text((reuse / "build.log").read_text())
     (out / "plan.json").write_text(json.dumps(selection, indent=2))
     # Independent logs and outcomes. Always finish both checks, including
     # when the first one fails. Never use a failed Go check to skip the UI.
@@ -438,6 +503,8 @@ def main():
     start = time.monotonic()
     with ThreadPoolExecutor(max_workers=2) as pool:
         checks = []
+        if check_ci:
+            checks.append(pool.submit(timed, "ci_check", run, ["make", "ci-check"], out / "ci-check.log"))
         if packages:
             checks.append(pool.submit(timed, "go", check_go, packages, out, source))
         if specs:

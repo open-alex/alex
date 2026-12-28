@@ -9,7 +9,9 @@ import RequiredFlows from "./required.js";
 import prepare, { seedGo } from "./go-seed.js";
 import { gitToolPath } from "./git-tool.js";
 import { openFixtureDatabase } from "./fixture-db.js";
-import { once } from "node:events";
+import { once, EventEmitter } from "node:events";
+import { Writable } from "node:stream";
+import { watchChanges } from "./watch.js";
 import { Worker } from "node:worker_threads";
 import browserHealth, { exercise } from "./browser-health.js";
 
@@ -220,5 +222,58 @@ test("only an exact retry uses an ID manifest, and the full gate still requires 
   } finally {
     console.error = original;
     rmSync(results, { recursive: true, force: true });
+  }
+});
+
+test("watch retains edits during a failed run; only explicit full mode launches all lanes", { timeout: 5000 }, async () => {
+  const listeners = new Map(), runs = new EventEmitter();
+  const observe = (dir, ...args) => {
+    listeners.set(dir, args.at(-1));
+    return { close: () => listeners.delete(dir) };
+  };
+  function launch(cmd, args) {
+    const child = new EventEmitter(), run = { cmd, args, child };
+    if (cmd === "python3") {
+      child.stdin = new Writable({ write(chunk, enc, next) {
+        run.changes = JSON.parse(chunk);
+        runs.emit("run", run);
+        next();
+      } });
+    } else runs.emit("run", run);
+    return child;
+  }
+  const start = full => watchChanges({ full, observe, launch, delay: 5, log: () => {} });
+  const stop = start(false);
+  try {
+    const [first] = await once(runs, "run");
+    assert.equal(first.cmd, "python3");
+    assert.deepEqual(first.args, ["tests/ux/fast.py", "--watch"]);
+    assert.deepEqual(first.changes, { discover: true, paths: [] });
+    listeners.get(".github/workflows")("rename", "ci.yml");
+    listeners.get("internal")("change", "webui/dist/index.html");
+    listeners.get("tests")("change", "ux/node_modules/file.js");
+    listeners.get("tests")("change", "ux/fast.py");
+    listeners.get("tests")("change", "ux/fast.py");
+    listeners.get("web/src")("change", "components/Meet.tsx");
+    // A debounce expiring before the child exits must not discard edits.
+    await new Promise(resolve => setTimeout(resolve, 25));
+    const next = once(runs, "run");
+    first.child.emit("close", 1);
+    const [second] = await next;
+    assert.deepEqual(second.changes, { discover: false,
+      paths: [".github/workflows/ci.yml", "tests/ux/fast.py", "web/src/components/Meet.tsx"] });
+    second.child.emit("close", 0);
+  } finally {
+    stop();
+  }
+  assert.equal(listeners.size, 0);
+  const stopFull = start(true);
+  try {
+    const [full] = await once(runs, "run");
+    assert.equal(full.cmd, "bash");
+    assert.deepEqual(full.args, ["tests/ux/run.sh", "all"]);
+    full.child.emit("close", 0);
+  } finally {
+    stopFull();
   }
 });
