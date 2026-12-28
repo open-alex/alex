@@ -602,6 +602,7 @@ examples = {
     "lib/composer.tsx": {"followup"},
     "lib/skin.ts": {"skin"},
     "pages/TelemetryPage.tsx": {"usage-work"},
+    "components/telemetry/UsageHeatmap.tsx": {"workspace", "usage-work"},
     "api/useEvents.ts": {"task-sync", "feishu-access"},
     "components/WaitContext.tsx": {"wait-origin"},
     "components/topics/TopicNotes.tsx": {"topic-notes", "daily"},

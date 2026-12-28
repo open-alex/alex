@@ -35,6 +35,7 @@ AREAS = {
     r"home/reading\.css": {"conversation", "chat-smooth"},
     r"/(?:skin|appearance)": {"skin"},
     r"telemetry|execsheet|modelspage": {"usage-work"},
+    r"usageheatmap": {"workspace"},
     r"assistant[_-]?identity|managed_instructions": {"assistant-identity"},
     r"settings|personal|profile": {"settings"},
     r"approval|permission": {"permission"},
