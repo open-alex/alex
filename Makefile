@@ -98,4 +98,4 @@ regression-fast:
 .PHONY: regression-failed
 regression-failed:
 	@test -n "$(FROM)" || { echo "请指定 FROM=.alex-test/regression-…"; exit 2; }
-	python3 tests/ux/fast.py --failed-from "$(FROM)"
+	python3 tests/ux/fast.py --failed-from "$(FROM)" $(if $(filter 1,$(RETRY_FILES)),--retry-files)

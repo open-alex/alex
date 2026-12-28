@@ -29,6 +29,7 @@ import "testing"
 func TestFixed(t *testing.T) {
 	t.Run("子场景", func(t *testing.T) {
 		t.Run("literal.*[one]", func(t *testing.T) {})
+		t.Run("path//with/slash/", func(t *testing.T) {})
 		t.Run("跳过", func(t *testing.T) { t.Skip("unavailable") })
 	})
 }
@@ -47,6 +48,9 @@ mkdir -p node_modules/.bin && ln -s "$PROBE" node_modules/.bin/playwright
 [[ "$1" == test && "$ALEX_UX_STRICT" == selected && -f "$UX_BIN" && -z "$ALEX_LIVE_CLI$UX_SHARD" ]] || exit 7
 echo "selected $ALEX_UX_FILES"
 mkdir -p "$UX_RESULTS"
+if [[ -n "$EXPECTED_IDS" ]]; then
+  exec python3 "$PROBE.ids.py" "$@"
+fi
 if [ -f "$PROBE.empty" ]; then
   echo '{"scope":"selected","failed":[],"missing":[],"tests":[]}' > "$UX_RESULTS/flows.json"
 else
@@ -120,6 +124,8 @@ fi
 	write(t, filepath.Join(root, "build.log"), fmt.Sprintf("alex 3.0.1 (protocol=1, commit=%s)\n%x  bin/alex\n", head, sha256.Sum256([]byte(read(t, binary)))))
 	run(root, true, "重新构建")
 
+	t.Run("exact_browser_ids", func(t *testing.T) { checkExactRetries(t, repo, fake) })
+
 	quick := t.TempDir()
 	selected := strings.Replace(local, "full", "selected", 1)
 	write(t, filepath.Join(quick, "selected/flows.json"), selected)
@@ -160,6 +166,8 @@ fi
 		if code != 0 || !strings.Contains(out, "-run ^(TestFixed)$ ") || !strings.Contains(out, `"Test":"TestFixed/子场景/literal.*[one]"`) {
 			t.Fatalf("subtest name must stay out of the test command: %s", out)
 		}
+		write(t, event, child("path//with/slash/"))
+		run(onlyGo, true, "TestFixed/子场景/path//with/slash/")
 		raw := child("删除") + child("跳过") + failed
 		write(t, event, raw)
 		out, code = probe(onlyGo)
@@ -226,4 +234,139 @@ fi
 	write(t, filepath.Join(onlyGo, "selected/flows.json"), `{"scope":"selected","tests":[],"failed":[],"missing":[]}`)
 	run(onlyGo, false, "没有执行记录")
 	run(t.TempDir(), false, "没有可定位的失败")
+}
+
+// A selected ID includes both the project and the containing describes. The
+// reporter must not accept a different test with the same file and title.
+func checkExactRetries(t *testing.T, repo, fake string) {
+	t.Helper()
+	// Check the CLI and reporter inputs independently of the output receipt.
+	// The real last-run reporter overwrites the supplied file at the end.
+	write(t, filepath.Join(fake, "playwright.ids.py"), `import json, os, sys
+from pathlib import Path
+env = os.environ
+want = sorted(json.loads(env["EXPECTED_IDS"]))
+args = sys.argv[1:]
+assert sorted(json.loads(env.get("ALEX_UX_RETRY_IDS") or "[]")) == want
+if want:
+    assert args.count("--last-failed") == args.count("--last-failed-file") == 1
+    selection = Path(args[args.index("--last-failed-file") + 1])
+    assert selection.is_absolute() and selection.is_file() and not selection.is_symlink()
+    assert selection.resolve().is_relative_to(Path.cwd().parent.resolve())
+    assert not selection.resolve().is_relative_to(Path(env["SOURCE"]).resolve())
+    assert sorted(json.loads(selection.read_text())["failedTests"]) == want
+    selection.write_text('{"status":"passed","failedTests":[]}')
+else:
+    assert "--last-failed" not in args and "--last-failed-file" not in args
+    assert not env.get("PLAYWRIGHT_LAST_RUN_OUTPUT_FILE")
+print("checked retry inputs")
+(Path(env["UX_RESULTS"]) / "flows.json").write_text(env["PROBE_RESULT"])
+sys.exit(int(env["PROBE_EXIT"]))
+`)
+	const local = "aaaaaaaaaaaaaaaaaaaa-11111111111111111111"
+	const domain = "aaaaaaaaaaaaaaaaaaaa-22222222222222222222"
+	const volume = "bbbbbbbbbbbbbbbbbbbb-33333333333333333333"
+	const sibling = "aaaaaaaaaaaaaaaaaaaa-44444444444444444444"
+	const other = "bbbbbbbbbbbbbbbbbbbb-55555555555555555555"
+	row := func(id, file string, attempts ...string) string {
+		data, err := json.Marshal(map[string]any{"id": id, "file": file, "attempts": attempts, "title": "同名"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	a := row(local, "a.spec.js", "passed")
+	b := row(domain, "域名 a.spec.js", "passed")
+	c := row(volume, "有量 b.spec.js", "passed")
+	d := row(sibling, "a.spec.js", "passed")
+	e := row(other, "b.spec.js", "passed")
+	failed := row(local, "a.spec.js", "failed")
+	failedVolume := row(volume, "有量 b.spec.js", "timedOut")
+	// Overlap between machines and between failed[] and tests[] is normal.
+	first := `{"scope":"full","tests":[` + failed + `,` + b + `,` + failedVolume + `],"failed":[` + failed + `,` + failedVolume + `],"missing":[]}`
+	second := `{"scope":"full","tests":[` + a + `,` + row(domain, "域名 a.spec.js", "failed", "passed") + `,` + failedVolume + `],"failed":[],"missing":[]}`
+	exact := strings.Join([]string{c, b, a}, ",")
+	full := exact + "," + d + "," + e
+	for _, tc := range []struct {
+		name, rows string
+		ok         bool
+	}{
+		{"passed", exact, true},
+		{"omitted", a + "," + c, false},
+		{"extra", exact + "," + d, false},
+		{"sibling instead", d + "," + b + "," + c, false},
+		{"duplicate", exact + "," + b, false},
+		{"swapped projects", row(domain, "a.spec.js", "passed") + "," + row(local, "域名 a.spec.js", "passed") + "," + c, false},
+		{"retried", a + "," + row(domain, "域名 a.spec.js", "failed", "passed") + "," + c, false},
+		{"skipped", a + "," + row(domain, "域名 a.spec.js", "skipped") + "," + c, false},
+		{"runner failed", exact, false},
+		{"force files", full, true},
+		{"missing file", full, true},
+		{"legacy id", strings.ReplaceAll(full, domain, "legacy"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := filepath.Join(t.TempDir(), "旧 [报告] 目录")
+			input := second
+			want := `["` + local + `","` + domain + `","` + volume + `"]`
+			cmd := `python3 tests/ux/fast.py --failed-from "$SOURCE"`
+			exit := "0"
+			switch tc.name {
+			case "force files":
+				want = "[]"
+				cmd += " --retry-files"
+			case "missing file":
+				want = "[]"
+				input = strings.Replace(input, `"missing":[]`, `"missing":["b.spec.js"]`, 1)
+			case "legacy id":
+				want = "[]"
+				input = strings.ReplaceAll(input, domain, "legacy")
+			case "runner failed":
+				exit = "19"
+			}
+			write(t, filepath.Join(source, "local/flows.json"), first)
+			write(t, filepath.Join(source, "mbp/flows.json"), input)
+			write(t, filepath.Join(source, ".last-run.json"), "untouched")
+			said, code := bash(t, repo, cmd, "SOURCE="+source, "PATH="+fake+":"+os.Getenv("PATH"), "PROBE="+filepath.Join(fake, "playwright"),
+				"GOPROXY=off", "ALEX_LIVE_CLI=1", "UX_SHARD=1/2", "UX_SPECS=unrelated",
+				"PLAYWRIGHT_LAST_RUN_OUTPUT_FILE="+filepath.Join(source, ".last-run.json"),
+				"ALEX_UX_RETRY_IDS="+`["`+sibling+`"]`, "EXPECTED_IDS="+want, "PROBE_EXIT="+exit,
+				"PROBE_RESULT="+`{"scope":"selected","failed":[],"missing":[],"tests":[`+tc.rows+`]}`)
+			if (code == 0) != tc.ok || !strings.Contains(said, "checked retry inputs") {
+				t.Fatalf("unexpected retry result %d: %s", code, said)
+			}
+			if tc.name == "runner failed" || tc.name == "swapped projects" || tc.name == "extra" {
+				// A second retry must not hide a broken browser selection behind
+				// an unrelated Go failure in the same evidence directory.
+				line, _, _ := strings.Cut(said, "\n")
+				_, result, found := strings.Cut(line, "定向检查，不作发布证据 ")
+				if !found {
+					t.Fatal("missing output location", said)
+				}
+				write(t, filepath.Join(result, "go-events.jsonl"), `{"Action":"fail","Package":"github.com/open-alex/alex/internal/example","Test":"TestFixed"}`)
+				out, code := bash(t, repo, `python3 tests/ux/fast.py --failed-from "$SOURCE"`, "SOURCE="+result, "GOPROXY=off")
+				if code == 0 || !strings.Contains(out, "无法安全复验") || strings.Contains(out, "+ go test") {
+					t.Fatal("subsequent retry ignored the browser failure", out)
+				}
+			}
+			if read(t, source, "local/flows.json") != first || read(t, source, "mbp/flows.json") != input || read(t, source, ".last-run.json") != "untouched" {
+				t.Fatal("original evidence was overwritten")
+			}
+		})
+	}
+	// Invalid evidence cannot supply a test selector or invoke the runner.
+	for name, sourceRow := range map[string]string{
+		"missing id":     row("", "域名 a.spec.js", "failed"),
+		"conflicting id": row(local, "域名 a.spec.js", "failed"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			source := t.TempDir()
+			write(t, filepath.Join(source, "local/flows.json"), first)
+			write(t, filepath.Join(source, "mbp/flows.json"), `{"scope":"full","tests":[`+sourceRow+`],"failed":[],"missing":[]}`)
+			out, code := bash(t, repo, `python3 tests/ux/fast.py --failed-from "$SOURCE"`,
+				"SOURCE="+source, "GOPROXY=off", "PROBE="+filepath.Join(fake, "playwright"), "PATH="+fake+":"+os.Getenv("PATH"))
+			if code == 0 || !strings.Contains(out, "无法安全复验") || strings.Contains(out, "+ npm") {
+				t.Fatalf("invalid ID reached the runner: %d %s", code, out)
+			}
+		})
+	}
 }

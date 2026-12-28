@@ -1,0 +1,49 @@
+package checks
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestCIBrowserSelection(t *testing.T) {
+	repo := t.TempDir()
+	write(t, filepath.Join(repo, "tests/ux/fast.py"), read(t, "../ux", "fast.py"))
+	original := filepath.Join(repo, "web/src/components/chat/FlowDialog.tsx")
+	write(t, original, "before")
+	base := commitAll(t, repo)
+	write(t, filepath.Join(repo, "docs/note.md"), "unrelated")
+	docs := commitAll(t, repo)
+	check := func(before, added string) {
+		t.Helper()
+		probe := `import os,runpy
+f = runpy.run_path("tests/ux/fast.py")
+expected = f["CI"] | set(os.environ["EXTRA"].split())
+selected = f["ci_specs"](os.environ["BEFORE"])
+assert expected == selected, (selected, expected)
+`
+		if out, code := bash(t, repo, "python3 -c '"+probe+"'", "BEFORE="+before, "EXTRA="+added); code != 0 {
+			t.Fatalf("browser selection: %s", out)
+		}
+	}
+	check(base, "")
+	// A renamed file still affects the old feature. New rules may only
+	// add to the permanent checks, even for a force-push with no base.
+	if err := os.Rename(original, filepath.Join(repo, "web/src/components/chat/new.tsx")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(repo, "internal/hub/slots.go"), "changed")
+	commitAll(t, repo)
+	check(docs, "work-flow slots stop takeover")
+	for _, missing := range []string{"", strings.Repeat("0", 40), "--output=bad"} {
+		check(missing, "work-flow slots stop takeover meet node-upgrade node-version")
+	}
+	workflow := read(t, "../../.github/workflows/ci.yml")
+	for _, part := range []string{"github.event.pull_request.base.sha || github.event.before", `--ci-base "$BASE_SHA"`,
+		"/browser/fast-*/plan.json", "/browser/fast-*/selected/flows.json"} {
+		if !strings.Contains(workflow, part) {
+			t.Errorf("missing CI browser step %s", part)
+		}
+	}
+}

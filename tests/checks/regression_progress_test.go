@@ -1,0 +1,127 @@
+package checks
+
+import (
+	"bufio"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Producers do not close their logs until the terminal has shown all four
+// lanes. A replay after wait, duplicate parent failures and test output
+// containing private data must all be distinguishable.
+func TestRegressionReportsBeforeEachLaneEnds(t *testing.T) {
+	repo := t.TempDir()
+	const barrier = `
+for i in {1..200}; do
+  if [[ -f "$READY" ]]; then echo case-payload-tail; exit 0; fi
+  sleep 0.05
+done
+echo TOO_LATE
+exit 9
+`
+	const goFailure = `
+echo 'GO_FAILED fixture TestHere/case-payload child_test.go:7 cleanup_test.go:98' >&2
+echo 'GO_FAILED fixture TestHere' >&2
+echo 'GO_FAILED fixture ' >&2
+echo '1 of 2 Go tests came to an end' >&2
+` + barrier
+	const browser = `#!/bin/bash
+if [[ $1 == install ]]; then exit 0; fi
+mkdir -p "$UX_RESULTS"
+echo '{"scope":"full","tests":[{"id":"case-payload","file":"one.spec.js","line":8,"attempts":["failed"]}],"failed":[{}],"missing":[]}' >"$UX_RESULTS/flows.json"
+echo '  ✘    8 [本机] › one.spec.js:8:3 › case-payload'
+echo 'UX_FAILED one.spec.js:8 case-payload (failed)'
+` + barrier
+	const preflight = `
+mkdir -p "$1"
+echo '{"scope":"full","tests":[],"failed":[],"missing":["one.spec.js","two.spec.js"]}' >"$1/flows.json"
+echo 'Error: INFRA browser preflight failed, UI regression incomplete: case-payload' >&2
+echo '  > 80 | throw new Error("INFRA browser preflight failed, UI regression incomplete: case-payload")'
+echo 'UX_MISSING one.spec.js'
+echo 'UX_MISSING two.spec.js'
+` + barrier
+	for file, body := range map[string]string{
+		"tests/ux/run.sh":           read(t, "../ux/run.sh"),
+		"tests/ux/offline-vars.txt": read(t, "../ux/offline-vars.txt"),
+		"tests/ux/build.sh":         "mkdir -p \"$1/bin\"; printf '#!/bin/bash\\nexit 0\\n' > \"$1/bin/alex\"; chmod +x \"$1/bin/alex\"\n",
+		"tests/ux/go-tests.sh":      goFailure, "tests/linux.sh": goFailure,
+		"tests/ux/gates.py": "import sys\nprint(sys.stdin.read())\n",
+		"tests/ux/mbp.sh":   preflight, "fake/playwright": browser,
+		"fake/npm":                "#!/bin/bash\nmkdir -p ux/node_modules/.bin; cp \"$TOOLS/playwright\" ux/node_modules/.bin/\n",
+		"fake/golangci-lint":      "#!/bin/bash\nexit 0\n",
+		"tests/ux/hub-costs.json": "{}", "tests/ux/go-names.py": "",
+		"tests/ux/one.spec.js": "", "tests/ux/package.json": "",
+		"docs/design/prototypes/managed.html": "", "internal/decide/cases.json": "",
+	} {
+		write(t, filepath.Join(repo, file), body)
+	}
+
+	fake, ready := filepath.Join(repo, "fake"), filepath.Join(repo, "ready")
+	cmd := exec.CommandContext(t.Context(), "bash", "tests/ux/run.sh", "mbp")
+	cmd.Dir, cmd.Env = repo, append(os.Environ(), "TOOLS="+fake, "PATH="+fake+":"+os.Getenv("PATH"), "READY="+ready, "UX_RESULTS=")
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stderr = cmd.Stdout
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	var evidence string
+	want := map[string]bool{
+		"[go] GO_FAILED child_test.go:7": true, "[linux] GO_FAILED child_test.go:7": true,
+		"[go] GO_MISSING 1 of 2 Go tests came to an end":    true,
+		"[linux] GO_MISSING 1 of 2 Go tests came to an end": true,
+		"[local] UX_FAILED one.spec.js:8":                   true,
+		"[mbp] INFRA browser preflight failed mbp.log":      true,
+		"[mbp] UX_MISSING mbp/flows.json":                   true,
+	}
+	lines := bufio.NewScanner(pipe)
+	for lines.Scan() {
+		line := lines.Text()
+		log.WriteString(line + "\n")
+		if path, ok := strings.CutPrefix(line, "回归证据 "); ok {
+			evidence = path
+		}
+		delete(want, line)
+		if len(want) == 0 && ready != "" {
+			write(t, ready, "")
+			ready = ""
+		}
+	}
+	if err = cmd.Wait(); err == nil || cmd.ProcessState.ExitCode() != 1 || lines.Err() != nil || ready != "" {
+		t.Fatalf("status %v, scanner %v\n%s", err, lines.Err(), log.String())
+	}
+	said := log.String()
+	for marker, n := range map[string]int{"case-payload": 0, "UX_MISSING": 1, "UX_FAILED": 1, "INFRA": 1, "GO_FAILED": 2, "GO_MISSING": 2} {
+		if strings.Count(said, marker) != n {
+			t.Fatalf("expected %d copies of %s:\n%s", n, marker, said)
+		}
+	}
+	for _, name := range []string{"go", "linux", "local", "mbp"} {
+		raw := read(t, evidence, name+".log")
+		if !strings.Contains(raw, "case-payload-tail") || strings.Count(raw, "case-payload") < 2 {
+			t.Errorf("truncated %s log: %q", name, raw)
+		}
+	}
+
+	// The command can exit successfully with a bad receipt and no list output.
+	// A retry, an omitted attempt and a skipped test must all keep the gate red.
+	write(t, filepath.Join(fake, "playwright"), `#!/bin/bash
+if [[ $1 == install ]]; then exit 0; fi
+mkdir -p "$UX_RESULTS"
+echo '{"scope":"full","tests":[{"id":"a","attempts":'"${PROBE}"'}],"failed":[],"missing":[]}' >"$UX_RESULTS/flows.json"
+`)
+	for attempts, kind := range map[string]string{
+		`["failed","passed"]`: "UX_FAILED", `["timedOut"]`: "UX_FAILED", `[]`: "UX_MISSING", `["skipped"]`: "UX_MISSING",
+	} {
+		said, code := bash(t, repo, "bash tests/ux/run.sh ui", "TOOLS="+fake, "PATH="+fake+":"+os.Getenv("PATH"), "PROBE="+attempts)
+		if code != 1 || !strings.Contains(said, kind) || strings.Count(said, "UX_") != 1 {
+			t.Errorf("attempts %s ended with %d\n%s", attempts, code, said)
+		}
+	}
+}

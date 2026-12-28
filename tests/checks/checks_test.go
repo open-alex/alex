@@ -632,7 +632,7 @@ func TestWorkflowOnGitHub(t *testing.T) {
 // whether an offline entry point would have inherited its settings.
 func offlineProbe(t *testing.T, fake string) []string {
 	t.Helper()
-	const keys = "UX_SHARD ALEX_HOME ALEX_HUB ALEX_LIVE_CLI ALEX_ASK_ONCE ALEX_ASK_ALL ALEX_COPY_REPO ALEX_OUTSIDER_LIVE ALEX_TOPIC_SET ALEX_SPLIT_SET ALEX_EXAM_URL ALEX_EXAM_MODEL ALEX_DECIDE_URL ALEX_DECIDE_MODEL ALEX_DECIDE_KEY_FILE ALEX_DECIDE_CASES ALEX_DECIDE_HALF ALEX_DECIDE_ONLY"
+	const keys = "UX_SHARD PLAYWRIGHT_LAST_RUN_OUTPUT_FILE ALEX_UX_RETRY_IDS ALEX_HOME ALEX_HUB ALEX_LIVE_CLI ALEX_ASK_ONCE ALEX_ASK_ALL ALEX_COPY_REPO ALEX_OUTSIDER_LIVE ALEX_TOPIC_SET ALEX_SPLIT_SET ALEX_EXAM_URL ALEX_EXAM_MODEL ALEX_DECIDE_URL ALEX_DECIDE_MODEL ALEX_DECIDE_KEY_FILE ALEX_DECIDE_CASES ALEX_DECIDE_HALF ALEX_DECIDE_ONLY"
 	env := []string{"PATH=" + fake + ":" + os.Getenv("PATH"), "PROBE_KEYS=" + keys}
 	for _, key := range strings.Fields(keys) {
 		env = append(env, key+"=unused")
@@ -672,6 +672,29 @@ for path, required in examples.items():
         errors.append((path, sorted(required - picked)))
     if path == "lib/skin.ts" and picked != {"skin"}:
         errors.append((path, "unrelated checks", sorted(picked)))
+# Check single-file changes, then pair them with a known, unrelated
+# selection: a fallback to the default CI set must not mask a missing rule.
+queue = {"slots", "stop", "takeover"}
+for path, required in {
+    "web/src/components/chat/FlowDialog.tsx": {"work-flow"},
+    "web/src/components/chat/flow-dialog.css": {"work-flow"},
+    "web/src/components/affect/agent-tree.tsx": {"work-flow"},
+    "web/src/components/affect/agent-fleet.tsx": {"work-flow"},
+    "internal/hub/parallel.go": {"work-flow"},
+    "web/src/components/MeetPortrait.tsx": {"meet"},
+    "web/src/components/meet-portrait.css": {"meet"},
+    "internal/hub/meet_review.go": {"meet"},
+    "web/src/components/nodes/NodeUpgrade.tsx": {"node-upgrade"},
+    "internal/node/device_update.go": {"node-upgrade"},
+    "internal/hub/device_update.go": {"node-upgrade"},
+    "web/src/components/nodes/NodeCapacity.tsx": queue,
+    "internal/domain/node_resources.go": queue,
+    "internal/hub/slots.go": queue,
+}.items():
+    alone, _ = plan([path])
+    together, _ = plan([path, "web/src/lib/skin.ts"])
+    if required - alone or (required | {"skin"}) - together:
+        errors.append((path, sorted(required - alone), sorted((required | {"skin"}) - together)))
 if errors:
     raise SystemExit(str(errors))
 for helper, affected in {
@@ -700,7 +723,7 @@ for path, spec in {
 # A new dispatch path can appear in a file with no paired tests.
 for name in ("delivery.go", "takeover.go", "new_entry.go"):
     _, go = plan(["internal/hub/" + name])
-    if "TestEveryStartOfATurnHasARow" not in go["./internal/hub"]:
+    if not {"TestEveryStartOfATurnHasARow", "TestEveryAddressThatBeginsTurnsIsTried"} <= go["./internal/hub"]:
         raise SystemExit("dispatch entry coverage missing for " + name)
 `
 	if out, err := exec.Command("python3", "-c", probe).CombinedOutput(); err != nil {

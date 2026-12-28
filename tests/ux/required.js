@@ -3,7 +3,8 @@ import { basename, join } from "node:path";
 
 // A deleted spec or a suite full of skips must not silently turn a gate green.
 export default class RequiredFlows {
-  constructor({ results, strict, selected }) {
+  constructor({ results, strict, selected, retryIds }) {
+    this.retryIds = selected ? retryIds : undefined;
     this.selected = selected;
     this.results = results;
     this.strict = strict;
@@ -208,7 +209,16 @@ export default class RequiredFlows {
       ids.add(test.id);
       count.set(test.file, (count.get(test.file) ?? 0) + 1);
     }
-    for (const [file, minimum] of expected) if ((count.get(file) ?? 0) < minimum) missing.push(file);
+    if (this.retryIds !== undefined) {
+      const requested = new Set(this.retryIds);
+      if (!requested.size || requested.size !== this.retryIds.length) missing.push("invalid retry selection");
+      for (const id of requested) if (!ids.has(id)) missing.push("absent ID: " + id);
+      for (const test of tests) {
+        if (!requested.has(test.id) || !wanted.has(test.file.split(" ").at(-1))) missing.push("unexpected ID: " + test.id);
+      }
+    } else {
+      for (const [file, minimum] of expected) if ((count.get(file) ?? 0) < minimum) missing.push(file);
+    }
     if (!expected.size || !tests.length) missing.push("empty test selection");
     if (result.status !== "passed" && !failed.length) missing.push("runner: " + result.status);
     mkdirSync(this.results, { recursive: true });

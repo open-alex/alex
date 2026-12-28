@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test";
 import { resolve } from "node:path";
 
 const selected = process.env.ALEX_UX_STRICT === "selected" ? (process.env.ALEX_UX_FILES || "").split(/\s+/).filter(Boolean) : undefined;
+const retryIds = selected && process.env.ALEX_UX_RETRY_IDS ? JSON.parse(process.env.ALEX_UX_RETRY_IDS) : undefined;
 const results = resolve(process.env.UX_RESULTS || "../../.alex-test/ux");
 // UX_SHARD=1/2 runs one half, for two computers at the same time. A half proves nothing by
 // itself: merge-reports puts them together and hands all of them to required.js.
@@ -14,7 +15,7 @@ export default defineConfig({
   reporter: parts ? [["list"], ["blob", { outputDir: results + "/blob" }]] : [
     ["list"],
     ["html", { outputFolder: results + "/report", open: "never" }],
-    ["./required.js", { results, strict: !!process.env.ALEX_UX_STRICT, selected }],
+    ["./required.js", { results, strict: !!process.env.ALEX_UX_STRICT, selected, retryIds }],
   ],
   timeout: 25000,
   expect: { timeout: 7000 },

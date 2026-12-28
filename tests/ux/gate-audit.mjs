@@ -190,3 +190,35 @@ test("only the selected Apple Git with its own helpers avoids the launcher", () 
   }
   assert.equal(gitToolPath(path, "darwin", () => { throw new Error("no tools"); }), path);
 });
+
+test("only an exact retry uses an ID manifest, and the full gate still requires every file", () => {
+  const results = mkdtempSync(join(tmpdir(), "alex-retry-"));
+  const original = console.error;
+  const one = record("first", "passed"), two = record("second", "passed");
+  for (const row of [one, two]) row.location.file = "progress.spec.js";
+  try {
+    console.error = () => {};
+    for (const [selected, retryIds, tests, pass] of [
+      [["progress.spec.js"], ["first"], [one], true],
+      [["progress.spec.js"], ["first", "second"], [one], false],
+      [["progress.spec.js"], ["first"], [one, two], false],
+      [["progress.spec.js"], ["first"], [two], false],
+      [["progress.spec.js"], ["first", "first"], [one], false],
+      [["progress.spec.js"], [], [one], false],
+      [["stop.spec.js"], ["first"], [one], false],
+      [["progress.spec.js"], undefined, [one], false],
+      [undefined, ["first"], [one], false],
+    ]) {
+      const gate = new RequiredFlows({ results, strict: true, selected, retryIds });
+      gate.onBegin({}, { allTests: () => tests });
+      const status = gate.onEnd({status: "passed"});
+      const receipt = JSON.parse(readFileSync(join(results, "flows.json"), "utf8"));
+      assert.equal(receipt.scope, selected ? "selected" : "full");
+      assert.equal(!receipt.failed.length && !receipt.missing.length, pass);
+      assert.equal((status?.status ?? "passed") === "passed", pass);
+    }
+  } finally {
+    console.error = original;
+    rmSync(results, { recursive: true, force: true });
+  }
+});

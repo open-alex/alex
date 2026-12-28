@@ -141,12 +141,17 @@ make e2e-replay
 | `make ci-check` | 只改 CI 编排时先检查工作流、分片、漏测和失败识别。执行 Node 门禁自检及 `tests/checks` 竞态用例，已安装 actionlint 时附加静态核对。涉及具体业务场景时再定向运行相关用例 | 直接输出结果，无需全量编译、浏览器或第二台设备，不生成发布回执 |
 | `make regression-fast` | 以 `git diff HEAD` 和未跟踪文件为准，工作树干净时看最近一次提交。运行改过的页面用例、关联模块的页面用例、同名 Go 测试文件。找不到对应测试文件的 Go 包执行 vet。没有匹配页面时运行 CI 的核心路径 | `.alex-test/fast-*/plan.json`、`go.log`（有 Go 检查时）、`browser.log` 和 `selected/report/index.html` |
 | `make regression-fast UX_SPECS='queue-status mission-review'` | 只选列出的页面文件，仍运行其全部适用入口。名称可带 `.spec.js` | 同上，`selected/flows.json` 明记本次范围 |
-| `make regression-failed FROM=.alex-test/regression-…` | 从一次回归的本机及 MBP 结果取失败文件并集，连同失败的 Go 顶层测试在本机复验。也接受上次定向结果目录。不会改写原回执 | 新的 `.alex-test/fast-*/plan.json` 记录来源、入选文件、入口、用例 ID 和构建方式 |
+| `make regression-failed FROM=.alex-test/regression-…` | 按本机和 MBP 失败用例 ID 的并集复验，核对项目入口和文件。Go 复验所属顶层测试，核对原失败子场景。也接受上次定向结果目录，原回执保留 | 新的 `.alex-test/fast-*/plan.json` 记录来源、入选文件、入口、用例 ID 和构建方式 |
+| `make regression-failed FROM=.alex-test/regression-… RETRY_FILES=1` | 扩大到失败用例所在的完整文件，包括全部适用入口。旧格式 ID 或缺少整份文件时自动使用此范围 | 同样保留原 ID 核对，定向结果不能用于发布 |
 | `make regression-ui`、`make regression-feishu` | 全部页面、飞书协议替身，分别用于排障 | 回归目录中的 `local/` 或 `feishu.log` |
 | `make regression`、`make regression-mbp` | 完整离线回归。后者在安装依赖后将同一程序和测试快照传到第二台同平台 Mac，两机并行运行全部浏览器用例，任一失败都会使回归失败 | `.alex-test/regression-*/`，双机对照 `build.log` 与 `mbp.log` 中的提交与二进制摘要 |
 | `make ci-result` | 读取 GitHub 对当前推送提交的结果 | 输出首轮与总耗时、失败任务、首轮链接和复验建议。只读，不会触发重跑 |
 
-GitHub 上 `check` 在同一个 Linux 构建上检查二进制、离线评测和浏览器核心路径。具体文件在 `tests/ux/fast.py` 的 `CI` 集合中，覆盖登录、任务详情、状态同步、排队、验收与表格。门禁要求每条用例只执行一次且通过。浏览器失败会打印 `UX_FAILED` 和文件位置，缺少用例会打印 `UX_MISSING`。Go 分片独立运行，最终 `gates` 即使前置作业失败也会汇总现有证据，并核对所有作业状态。仅定向检查、Linux 未运行或真实订阅未验证都要分别说明。
+定向复验并行运行 Go 和页面检查，任一方失败都保留另一方的结果。查看 `timings.json` 可核对各自耗时、退出码和总耗时。Playwright 读取一次性失败清单，报告器和复验命令分别核对 ID。漏测、额外用例、重复、入口错配、跳过及失败后重试通过都不能算通过。原记录缺失且无法确认范围时停止复验，并指出缺项。
+
+完整回归在终端显示各端的失败位置和进度。各项检查的原始输出仍在同名日志中。用 `UX_FAILED` 定位执行失败，用 `UX_MISSING` 定位未执行或清单不符，用 `INFRA` 定位浏览器环境故障。
+
+GitHub 上 `check` 在同一个 Linux 构建上检查二进制、离线评测和浏览器核心路径。具体文件在 `tests/ux/fast.py` 的 `CI` 集合中，覆盖登录、任务详情、状态同步、排队、验收与表格。按 PR 基准提交或推送前的提交比较变更，另加受影响的设备、槽位、画像和任务分工用例。无法比较时四组都跑。浏览器失败时，`browser-retry` 产物保留计划和用例回执一天。下载后将 `FROM` 指向含 `plan.json` 的目录可在本机复验。门禁要求每条用例只执行一次且通过。浏览器失败会打印 `UX_FAILED` 和文件位置，缺少用例会打印 `UX_MISSING`。Go 分片独立运行，最终 `gates` 即使前置作业失败也会汇总现有证据，并核对所有作业状态。仅定向检查、Linux 未运行或真实订阅未验证都要分别说明。
 
 ### 怎样决定要跑哪些检查
 

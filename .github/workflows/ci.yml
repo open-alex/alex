@@ -55,9 +55,22 @@ jobs:
 
       - name: Check critical browser flows on the release binary
         shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           node --test tests/ux/gate-audit.mjs
-          python3 tests/ux/fast.py --ci-binary bin/alex --out "$RUNNER_TEMP/browser"
+          python3 tests/ux/fast.py --ci-binary bin/alex --ci-base "$BASE_SHA" --out "$RUNNER_TEMP/browser"
+      # Only the selection and the reporter's case manifest, never screenshots,
+      # videos, traces, temporary databases or a downloaded executable.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-retry-${{ github.sha }}-attempt${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/browser/fast-*/plan.json
+            ${{ runner.temp }}/browser/fast-*/selected/flows.json
+          if-no-files-found: warn
+          retention-days: 1
 
   # This lane can start immediately. It never waits for the Hub toolchain
   # or for Web validation. Retain a failed attempt separately on re-run.

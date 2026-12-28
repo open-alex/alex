@@ -1,5 +1,6 @@
 """Focused offline checks. Results are deliberately separate from a release receipt."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -10,13 +11,21 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 # These files run with the fake device and a real browser over the owner entry.
 CI = {"owner-https", "task-sync", "task-pane", "queue-status", "mission-review", "table-reader", "availability", "feishu-day"}
 # These are first checks for changed paths, not a substitute for the full run.
+FEATURE_FLOWS = {
+    r"flow-?dialog|agent-(?:tree|fleet)|/parallel(?:_test)?[.]go|/talktop[.]tsx": {"work-flow"},
+    r"/meet(?:[_./-]|portrait)": {"meet", "work-flow"},
+    r"nodeupgrade|nodeversion|device_update": {"node-upgrade", "node-version"},
+    r"nodecapacity|node_resources|/resources_(?:linux|darwin)|/cgroup|/slots[._]|node_slots": {"slots", "stop", "takeover"},
+}
 AREAS = {
+    **FEATURE_FLOWS,
     r"mission|reached|queue.status|ownerlist|task-?pane|taskoutcome": {"mission-review", "task-pane", "queue-status"},
     r"task-?pane|/(?:hub|store)/topic[._]|/timeline\.go|/overviewpage\.tsx": {"topic-tasks"},
     r"topic[-_]?notes|topicmenu": {"topic-notes", "daily"},
@@ -50,6 +59,30 @@ AREAS = {
     r"project": {"projects"},
     r"access|login|auth": {"owner-https"},
 }
+
+
+def ci_specs(base):
+    """Keep the unconditional CI checks. A missing comparison can only add work."""
+    if base is None:
+        return CI
+    feature_specs = set().union(*FEATURE_FLOWS.values())
+    if re.fullmatch(r"[0-9a-f]{40}", base):
+        diff = subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--"],
+                              cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if diff.returncode == 0:
+            selected = CI.copy()
+            for file in os.fsdecode(diff.stdout).split("\0"):
+                if file.startswith("tests/ux/") and file.endswith(".spec.js"):
+                    name = Path(file).name.removesuffix(".spec.js")
+                    if name in feature_specs:
+                        selected.add(name)
+                elif file.startswith(("web/src/", "internal/")):
+                    for pattern, specs in FEATURE_FLOWS.items():
+                        if re.search(pattern, file, re.I):
+                            selected.update(specs)
+            return selected
+    print("无法核对变更基准，增加所有设备、队列、画像和分工检查", flush=True)
+    return CI | feature_specs
 
 
 def changed():
@@ -88,7 +121,7 @@ def plan(paths):
             # The source audit covers entry points across files, including
             # a new helper without its own test or a removed call site.
             if pkg == "./internal/hub" and not path.endswith("_test.go"):
-                focus.add("TestEveryStartOfATurnHasARow")
+                focus.update(("TestEveryStartOfATurnHasARow", "TestEveryAddressThatBeginsTurnsIsTried"))
             if tests.is_file():
                 body = names["ASIDE"].sub(" ", tests.read_text())
                 focus.update(t for t in names["TEST"].findall(body) if t != "TestMain")
@@ -107,7 +140,8 @@ MODULE = "github.com/open-alex/alex"
 def failed_from(source):
     """Only take file and test names from receipts. Never take paths or commands."""
     files, packages, failed, package_failures = set(), {}, set(), set()
-    expected, required_ids = set(), set()
+    expected, required_ids = set(), {}
+    missing_files = False
     # A focused run records the plan before building. A build or npm failure
     # can leave no selected/ directory, even when Go also failed.
     plan_path = source / "plan.json"
@@ -129,17 +163,30 @@ def failed_from(source):
             raise ValueError(f"{path} 范围或格式不符")
         if not data["tests"] and not data["failed"] and not data["missing"]:
             raise ValueError(f"{path} 没有执行记录，请核对浏览器预检和启动日志")
+        seen = {row["id"]: row["file"] for row in data["tests"]}
+        if len(seen) != len(data["tests"]) or any(not isinstance(i, str) or not i.strip() for i in seen):
+            raise ValueError(f"{path} 用例 ID 缺失或重复")
+        rows = data["failed"] + [r for r in data["tests"] if r["attempts"] != ["passed"]]
         if folder == "selected":
             # A reporter can mark siblings green when a required test was
             # renamed or removed. Do not then silently retry only Go.
-            absent = set(previous.get("required_ids", [])) - {r["id"] for r in data["tests"]}
+            absent = set(previous.get("required_ids", [])) - seen.keys()
             if absent:
                 raise ValueError(f"{path} 缺失上轮复验用例 ID {sorted(absent)}")
-        rows = data["failed"] + [r for r in data["tests"] if r["attempts"] != ["passed"]]
+            planned = previous.get("id_files", {})
+            if ((previous.get("browser_scope") == "ids" and seen != planned)
+                    or any(seen.get(key) != value for key, value in planned.items())):
+                raise ValueError(f"{path} 上轮复验的用例、文件或入口不符")
+            timings = source / "timings.json"
+            if timings.is_file() and not rows and not data["missing"]:
+                if json.loads(timings.read_text())["browser"]["exit"] != 0:
+                    raise ValueError(f"{path} 浏览器失败但没有可定位的用例，不能只复验 Go")
+        missing_files |= bool(data["missing"])
         for row in rows:
             if not isinstance(row.get("id"), str) or not row["id"].strip():
                 raise ValueError(f"{path} 缺少失败用例的 ID")
-            required_ids.add(row["id"])
+            if required_ids.setdefault(row["id"], row["file"]) != row["file"]:
+                raise ValueError(f"{path} 同一用例 ID 指向不同入口或文件")
         for name in [row["file"] for row in rows] + data["missing"]:
             match = re.fullmatch(r"(?:(?:域名|有量) )?([A-Za-z0-9_][A-Za-z0-9_-]*)\.spec\.js", name)
             if not match:
@@ -165,9 +212,11 @@ def failed_from(source):
                 if not name:
                     package_failures.add("./" + rel)
                     continue
-                top = name.split("/", 1)[0]
+                top, separator, child = name.partition("/")
+                # Go preserves slashes in a subtest label, including consecutive
+                # and trailing slashes. Only the top-level name goes to -run.
                 if (not re.fullmatch(r"(?:Test|Fuzz)\w*", top) or top == "TestMain"
-                        or not all(part.strip() for part in name.split("/"))):
+                        or (separator and not child.strip("/ ")) or re.search(r"[\x00-\x1f\x7f]", name)):
                     raise ValueError(f"无法定位 Go 测试 {name!r}")
                 packages.setdefault("./" + rel, set()).update((top, name))
         if not completed:
@@ -193,7 +242,11 @@ def failed_from(source):
         raise ValueError(f"Go 仅有包级失败，请检查编译日志并单独复验 {sorted(lost)}")
     if not files and not packages:
         raise ValueError("没有可定位的失败用例，请指定含浏览器或 Go 失败回执的回归根目录")
-    return files, packages, expected, required_ids
+    # A missing file has no reliable ID inventory. Keep the original per-file
+    # minimums for the whole retry, including older reporter formats.
+    exact = bool(required_ids) and not missing_files and all(
+        re.fullmatch(r"[0-9a-f]{20}-[0-9a-f]{20}", key) for key in required_ids)
+    return files, packages, expected, required_ids, exact
 
 
 def saved_candidate(source, out):
@@ -239,11 +292,12 @@ def run(command, log, cwd=ROOT, **env):
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace") as job:
         for line in job.stdout:
             output.write(line)
+            output.flush()
             print(line, end="", flush=True)
         return job.wait()
 
 
-def browser(specs, out, binary, expected=(), required_ids=()):
+def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
     with tempfile.TemporaryDirectory(prefix="alex-quick-") as temp:
         root = Path(temp)
         if not binary:
@@ -263,9 +317,18 @@ def browser(specs, out, binary, expected=(), required_ids=()):
         if run([pw, "install", *deps, "--only-shell", "chromium"], log, ux, PLAYWRIGHT_SKIP_BROWSER_GC="1"):
             return 1
         match = "/(" + "|".join(re.escape(name) for name in specs) + ")$"
-        status = run([pw, "test", "--workers=2", "--shuffle=alex-v1", match], log, ux,
-                     ALEX_UX_STRICT="selected", ALEX_UX_FILES=" ".join(specs), UX_BIN=str(binary),
-                     UX_RESULTS=str(out / "selected"))
+        args = [pw, "test", "--workers=2", "--shuffle=alex-v1", match]
+        env = {}
+        if exact:
+            # Playwright rewrites its last-run file. Never point at the source
+            # receipt. The reporter and the parent independently check the IDs.
+            ids = sorted(required_ids)
+            last = root / "retry.json"
+            last.write_text(json.dumps({"status": "failed", "failedTests": ids}))
+            args.extend(["--last-failed", "--last-failed-file", str(last)])
+            env["ALEX_UX_RETRY_IDS"] = json.dumps(ids)
+        status = run(args, log, ux, ALEX_UX_STRICT="selected", ALEX_UX_FILES=" ".join(specs),
+                     UX_BIN=str(binary), UX_RESULTS=str(out / "selected"), **env)
         report = out / "selected/flows.json"
         if not report.is_file():
             print("UX_MISSING selected/flows.json")
@@ -273,17 +336,23 @@ def browser(specs, out, binary, expected=(), required_ids=()):
         try:
             flow = json.loads(report.read_text())
             rows = flow["tests"]
-            ran = {row["file"] for row in rows if row["attempts"] == ["passed"]}
-            missing = (set(specs) | set(expected)) - ran
-            seen = {row["id"] for row in rows}
-            lost = set(required_ids) - seen
+            seen = {row["id"]: row["file"] for row in rows}
+            lost = set(required_ids) - seen.keys()
             if lost or len(seen) != len(rows) or not all(isinstance(i, str) and i.strip() for i in seen):
                 print("UX_MISSING 用例 ID 缺失或重复", report, sorted(lost))
                 return 1
-            if missing or any(row["attempts"] != ["passed"] for row in rows):
-                print("UX_MISSING 未全部一次通过，请核对", report, sorted(missing))
+            if (exact and seen != required_ids) or (
+                    isinstance(required_ids, dict) and any(seen[key] != name for key, name in required_ids.items())):
+                print("UX_MISSING 用例 ID、文件或入口与复验计划不符", report)
                 return 1
-            return int(bool(status or flow["scope"] != "selected" or flow["failed"] != [] or flow["missing"] != []))
+            missing = (set(expected) if exact else set(specs) | set(expected)) - set(seen.values())
+            if missing or flow["missing"] or flow["scope"] != "selected":
+                print("UX_MISSING 复验清单不完整", report, sorted(missing))
+                return 1
+            if flow["failed"] or any(row["attempts"] != ["passed"] for row in rows):
+                print("UX_FAILED 并非全部一次通过", report)
+                return 1
+            return int(bool(status))
         except (OSError, ValueError, TypeError, KeyError) as err:
             print("UX_MISSING 浏览器回执无效", report, err)
             return 1
@@ -292,21 +361,28 @@ def browser(specs, out, binary, expected=(), required_ids=()):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--failed-from", type=Path, metavar="DIR", help="本机定向复验上一轮未通过的页面文件和 Go 顶层测试")
+    mode.add_argument("--failed-from", type=Path, metavar="DIR", help="本机定向复验上一轮未通过的页面用例和 Go 顶层测试")
     mode.add_argument("--ci-binary", type=Path, help="run the mandatory CI browser set on this candidate")
+    parser.add_argument("--ci-base", help="compare CI changes to this commit, retaining every critical browser check")
+    parser.add_argument("--retry-files", action="store_true", help="按完整文件复验失败的页面场景")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     for key in (HERE / "offline-vars.txt").read_text().split():
         os.environ.pop(key, None)
     source = args.failed_from.resolve() if args.failed_from else None
-    expected, required_ids = set(), set()
+    expected, required_ids, exact = set(), {}, False
+    if args.ci_base is not None and not args.ci_binary:
+        parser.error("--ci-base requires --ci-binary")
+    if args.retry_files and not source:
+        parser.error("--retry-files 仅用于 --failed-from")
     if source:
         try:
-            files, packages, expected, required_ids = failed_from(source)
+            files, packages, expected, required_ids, exact = failed_from(source)
+            exact = exact and not args.retry_files
         except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.CalledProcessError) as err:
             parser.error(f"无法安全复验 {source}: {err}")
     elif args.ci_binary:
-        files, packages = CI, {}
+        files, packages = ci_specs(args.ci_base), {}
     elif explicit := os.environ.get("UX_SPECS"):
         files, packages = set(f.removesuffix(".spec.js") for f in explicit.split()), {}
     else:
@@ -326,14 +402,45 @@ def main():
     selection = {"specs": specs, "go": {p: sorted(t) for p, t in packages.items()}}
     binary = args.ci_binary.resolve() if args.ci_binary else None
     if source:
-        print("仅在本机复验失败的浏览器文件与 Go 测试，不替代双机、Linux、lint 和 eval", flush=True)
+        print("仅在本机复验失败的浏览器与 Go 测试，不替代双机、Linux、lint 和 eval", flush=True)
         selection.update(scope="selected", failed_from=str(source), required_files=sorted(expected), required_ids=sorted(required_ids))
         if specs:
+            selection["browser_scope"] = "ids" if exact else "files"
+            selection["id_files"] = required_ids
+            if exact:
+                print(f"精确复验 {len(required_ids)} 个页面用例，保留原项目入口", flush=True)
+            else:
+                print(f"按完整文件复验 {len(specs)} 个页面文件", flush=True)
             binary = saved_candidate(source, out)
             selection["binary"] = "retained" if binary else "rebuild"
             if not binary:
                 print("不满足原构建复用条件，将从当前工作树重新构建", flush=True)
     (out / "plan.json").write_text(json.dumps(selection, indent=2))
+    # Independent logs and outcomes. Always finish both checks, including
+    # when the first one fails. Never use a failed Go check to skip the UI.
+    timings = {}
+
+    def timed(name, check, *args):
+        start = time.monotonic()
+        result = check(*args)
+        timings[name] = {"seconds": round(time.monotonic() - start, 3), "exit": result}
+        return result
+
+    start = time.monotonic()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        checks = []
+        if packages:
+            checks.append(pool.submit(timed, "go", check_go, packages, out, source))
+        if specs:
+            checks.append(pool.submit(timed, "browser", browser, specs, out, binary, expected, required_ids, exact))
+        outcomes = [check.result() for check in checks]
+    timings["seconds"] = round(time.monotonic() - start, 3)
+    (out / "timings.json").write_text(json.dumps(timings, indent=2))
+    print("定向检查结果", out)
+    return int(any(outcomes))
+
+
+def check_go(packages, out, source):
     status = 0
     for package, tests in packages.items():
         # If there is no paired test file, vet the complete package instead of
@@ -346,7 +453,7 @@ def main():
             cmd = ["go", "test", "-count=1", "-race", "-timeout=30m", "-json", "-run", match, package]
         elif package == "./tests/checks" or tests:
             match = ["-run", "^(" + "|".join(sorted(tests)) + ")$"] if tests and package != "./tests/checks" else []
-            if package == "./internal/hub" and tests == {"TestEveryStartOfATurnHasARow"}:
+            if package == "./internal/hub" and tests == {"TestEveryStartOfATurnHasARow", "TestEveryAddressThatBeginsTurnsIsTried"}:
                 # Preserve the full package vet for an otherwise unpaired file.
                 match.insert(0, "-vet=all")
             cmd = ["go", "test", "-count=1", "-race", "-timeout=30m", *match, package]
@@ -377,9 +484,6 @@ def main():
         if pending:
             print("Go 未通过或没有运行", sorted(pending))
             status = 1
-    if specs and browser(specs, out, binary, expected, required_ids):
-        status = 1
-    print("定向检查结果", out)
     return status
 
 

@@ -20,9 +20,107 @@ fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/alex-run.XXXXXXXX")
 linux=
 trap '[[ -z $linux ]] || kill "$linux" 2>/dev/null || true; rm -rf -- "$scratch"' EXIT
+# Keep the byte stream for diagnosis. Only print locations, never assertion
+# payloads, subtest parameters, host names or the same errors again at the end.
+cat >"$scratch/progress.py" <<'PYTHON'
+import json, re, sys
+from pathlib import Path
+
+lane, out = sys.argv[1], Path(sys.argv[2])
+seen, roots = set(), set()
+
+def report(kind, where):
+    if (kind, where) not in seen:
+        seen.add((kind, where))
+        sys.stdout.write(f"[{lane}] {kind} {where}\n")
+
+spec = r"(?:(?:域名|有量) )?[A-Za-z0-9_-]+\.spec\.js:\d+"
+done = 0
+sys.stdin.reconfigure(errors="replace")
+for raw in sys.stdin:
+    line = re.sub(r"\x1b\[[0-9;]*m", "", raw).strip()
+    if lane in ("go", "linux"):
+        if line.startswith("GO_FAILED "):
+            root = re.match(r"GO_FAILED \S+ (Test[A-Za-z0-9_]+)", line)
+            where = re.search(r"\s([A-Za-z0-9_]+_test\.go:\d+)\b", line)
+            if where or (root and root[1] not in roots):
+                report("GO_FAILED", where[1] if where else root[1])
+            if root:
+                roots.add(root[1])
+            elif not seen:
+                report("GO_FAILED", lane + ".log")
+        elif counts := re.fullmatch(r"(\d+) of (\d+) Go tests came to an end", line):
+            if counts[1] != counts[2] or counts[2] == "0":
+                report("GO_MISSING", line)
+            else:
+                print(f"[{lane}] {line}")
+        elif line.startswith("Gate receipt ") and not seen:
+            # A gate is also absent when the test proving it failed.
+            if " failed [] " not in line:
+                report("GO_FAILED", lane + ".log")
+            elif " missing [] " not in line or not line.endswith(" unexpected []"):
+                report("GO_MISSING", lane + ".log")
+        continue
+    if match := re.match(r"Running \d+ tests? using \d+ workers?", line):
+        print(f"[{lane}] {match[0]}")
+    if match := re.match(r"([✓✘])\s+\d+ \[(本机|域名|有量)\] › (" + spec + "):", line):
+        done += 1
+        if done % 100 == 0:
+            print(f"[{lane}] 已完成 {done} 条")
+        if match[1] == "✘":
+            report("UX_FAILED", ("" if match[2] == "本机" else match[2] + " ") + match[3])
+    if match := re.match(r"UX_FAILED (" + spec + r") .*\((?:failed|timedOut)\)", line):
+        report("UX_FAILED", match[1])
+    if re.match(r"(?:Error:\s+)?INFRA ", line):
+        what = "browser preflight failed " if "browser preflight failed" in line else ""
+        report("INFRA", what + lane + ".log")
+    if line.startswith("UX_MISSING "):
+        report("UX_MISSING", lane + "/flows.json")
+
+if lane in ("go", "linux"):
+    sys.exit(0)
+
+# A failed attempt is a result. A missing, skipped or duplicate test cannot
+# pass either, but belongs to the inventory check. Inspect both on each Mac.
+try:
+    data = json.loads((out / lane / "flows.json").read_text())
+    tests, failed, missing = data["tests"], data["failed"], data["missing"]
+    if data["scope"] != "full" or not tests or not all(isinstance(v, list) for v in (tests, failed, missing)):
+        raise ValueError
+    ids, bad, absent = set(), 0, 0
+    for row in tests:
+        key, attempts = row["id"], row["attempts"]
+        if not isinstance(key, str) or not key.strip() or key in ids or not isinstance(attempts, list):
+            raise ValueError
+        ids.add(key)
+        if attempts != ["passed"]:
+            where = f"{row.get('file')}:{row.get('line')}"
+            ran = any(a in ("failed", "timedOut") for a in attempts)
+            bad += int(ran)
+            absent += int(not ran)
+            report("UX_FAILED" if ran else "UX_MISSING", where if re.fullmatch(spec, where) else lane + "/flows.json")
+    if len(failed) > bad + absent:
+        bad = len(failed) - absent
+        report("UX_FAILED", lane + "/flows.json")
+    if missing:
+        report("UX_MISSING", lane + "/flows.json")
+    print(f"[{lane}] 共 {len(ids)} 条，失败 {bad} 条，未完成 {absent} 条，清单缺项 {len(missing)} 条")
+    Path(__file__).with_name(lane + ".ids").write_text(json.dumps(sorted(ids)))
+except (OSError, ValueError, TypeError, KeyError):
+    report("UX_MISSING", lane + "/flows.json")
+    sys.exit(1)
+sys.exit(int(bool(failed or missing or bad or absent)))
+PYTHON
+progress() {
+  tee "$out/$1.log" | python3 -u "$scratch/progress.py" "$1" "$out"
+}
 # GitHub runs the Go checks on Linux. What only fails there has to come out before the push.
 if [[ $mode != ui ]]; then
-  bash tests/linux.sh "$out/linux" >"$out/linux.log" 2>&1 &
+  # Keep the launcher PID and its exit status (including not_run = 3).
+  mkfifo "$scratch/linux.pipe"
+  progress linux <"$scratch/linux.pipe" &
+  linux_log=$!
+  bash tests/linux.sh "$out/linux" >"$scratch/linux.pipe" 2>&1 &
   linux=$!
 fi
 cp tests/ux/{mbp.sh,go-tests.sh,go-names.py,hub-costs.json,gates.py,offline-vars.txt} "$scratch/"
@@ -38,14 +136,14 @@ fi
 # The Go checks and the browser share nothing but the program, so they run side by side.
 checks() {
   local failed=0
-  golangci-lint run ./... >"$out/lint.log" 2>&1 || failed=1
-  bash go-tests.sh | python3 gates.py "$out" >"$out/go.log" 2>&1 || failed=1
+  golangci-lint run ./... >"$out/lint.log" 2>&1 || { echo "检查失败 lint.log"; failed=1; }
+  { bash go-tests.sh | python3 gates.py "$out"; } 2>&1 | progress go || { echo "检查失败 go.log"; failed=1; }
   {
     bin/alex eval run --suite evals/suite_v1.yaml --out "$out/candidate.json" &&
     bin/alex eval compare evals/results/baseline_v0.1.json "$out/candidate.json"
-  } >"$out/eval.log" 2>&1 || failed=1
+  } >"$out/eval.log" 2>&1 || { echo "检查失败 eval.log"; failed=1; }
   if [[ $mode == live ]]; then
-    ALEX_LIVE_CLI=1 go test -count=1 -v ./tests/e2e -run '^TestScenariosLive$' >"$out/live.log" 2>&1 || failed=1
+    ALEX_LIVE_CLI=1 go test -count=1 -v ./tests/e2e -run '^TestScenariosLive$' >"$out/live.log" 2>&1 || { echo "检查失败 live.log"; failed=1; }
   fi
   return "$failed"
 }
@@ -65,59 +163,38 @@ if [[ $mode == mbp ]]; then
   if [[ -s "$out/linux/result.json" ]] && grep -Eq '"result"[[:space:]]*:[[:space:]]*"not_run"' "$out/linux/result.json"; then
     workers=33%
   fi
-  (bash mbp.sh "$out/mbp" </dev/null 2>&1 | tee "$out/mbp.log") &
+  (bash mbp.sh "$out/mbp" </dev/null 2>&1 | progress mbp) &
   second_mac=$!
 fi
 (
   cd ux
   PLAYWRIGHT_SKIP_BROWSER_GC=1 ./node_modules/.bin/playwright install --only-shell chromium &&
   ALEX_UX_STRICT=1 UX_BIN=../bin/alex UX_RESULTS="$out/local" ./node_modules/.bin/playwright test --shuffle=alex-v1 --workers="$workers"
-) 2>&1 | tee "$out/local.log" || status=1
+) 2>&1 | progress local || { echo "检查失败 local.log"; status=1; }
+if [[ $mode == mbp ]]; then
+  wait "$second_mac" || { echo "检查失败 mbp.log"; status=1; }
+  # Compare as soon as both inventories arrive. A missing receipt was
+  # already reported by its lane and is not a difference between two lists.
+  if [[ ! -s local.ids || ! -s mbp.ids ]]; then
+    status=1
+  elif ! cmp -s local.ids mbp.ids; then
+    echo "UX_MISSING 两台设备的浏览器用例清单不一致"
+    status=1
+  fi
+fi
 if [[ $mode != ui ]]; then
   wait "$go" || status=1
   linux_ended=0
   wait "$linux" || linux_ended=$?
   linux=
   # 3 says that this computer cannot. Then make ci-result has to show it after the push.
-  [[ $linux_ended == 0 || $linux_ended == 3 ]] || status=1
-  for log in lint go eval live linux; do
-    if [[ -f "$out/$log.log" ]]; then echo "== $log"; cat "$out/$log.log"; fi
-  done
+  wait "$linux_log" || status=1
+  case $linux_ended in
+    0) echo "Linux 通过" ;;
+    3) echo "Linux 未运行，请核对 linux.log 和 GitHub 结果" ;;
+    *) echo "检查失败 linux.log"; status=1 ;;
+  esac
 fi
-if [[ $mode == mbp ]]; then
-  wait "$second_mac" || status=1
-fi
-# The reporter checks the manifest for each machine. Cross-check the actual
-# IDs too: an unrelated case can keep the counts equal. Order is immaterial.
-receipts=("$out/local/flows.json")
-if [[ $mode == mbp ]]; then
-  receipts+=("$out/mbp/flows.json")
-fi
-python3 - "${receipts[@]}" <<'PYTHON' || status=1
-import json, sys
-from pathlib import Path
-
-def completed(path):
-    try:
-        data = json.loads(path.read_text())
-        if (data["scope"] != "full" or not isinstance(data["tests"], list) or not data["tests"]
-                or data["missing"] != [] or data["failed"] != []):
-            raise ValueError("expected a full browser run")
-        ids = set()
-        for row in data["tests"]:
-            key = row["id"]
-            if not isinstance(key, str) or not key.strip() or key in ids or row["attempts"] != ["passed"]:
-                raise ValueError("expected one successful attempt per distinct ID")
-            ids.add(key)
-        return ids
-    except (OSError, ValueError, TypeError, KeyError) as err:
-        sys.exit(f"UX_MISSING {path}: {err}")
-
-first, *others = map(completed, map(Path, sys.argv[1:]))
-for ids in others:
-    if first != ids:
-        sys.exit(f"UX_MISSING two different browser inventories: only local {sorted(first - ids)[:8]}, only MBP {sorted(ids - first)[:8]}")
-PYTHON
 echo "回归证据 $out"
 exit "$status"
 }
