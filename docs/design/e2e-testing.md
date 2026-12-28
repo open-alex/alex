@@ -138,6 +138,7 @@ make e2e-replay
 
 | 入口 | 选择范围 | 证据 |
 | --- | --- | --- |
+| `make ci-check` | 只改 CI 编排时先检查工作流、分片、漏测和失败识别。执行 Node 门禁自检及 `tests/checks` 竞态用例，已安装 actionlint 时附加静态核对。涉及具体业务场景时再定向运行相关用例 | 直接输出结果，无需全量编译、浏览器或第二台设备，不生成发布回执 |
 | `make regression-fast` | 以 `git diff HEAD` 和未跟踪文件为准，工作树干净时看最近一次提交。运行改过的页面用例、关联模块的页面用例、同名 Go 测试文件。找不到对应测试文件的 Go 包执行 vet。没有匹配页面时运行 CI 的核心路径 | `.alex-test/fast-*/plan.json`、`go.log`（有 Go 检查时）、`browser.log` 和 `selected/report/index.html` |
 | `make regression-fast UX_SPECS='queue-status mission-review'` | 只选列出的页面文件，仍运行其全部适用入口。名称可带 `.spec.js` | 同上，`selected/flows.json` 明记本次范围 |
 | `make regression-failed FROM=.alex-test/regression-…` | 从一次回归的本机及 MBP 结果取失败文件并集，连同失败的 Go 顶层测试在本机复验。也接受上次定向结果目录。不会改写原回执 | 新的 `.alex-test/fast-*/plan.json` 记录来源、入选文件、入口、用例 ID 和构建方式 |
@@ -146,6 +147,14 @@ make e2e-replay
 | `make ci-result` | 读取 GitHub 对当前推送提交的结果 | 输出首轮与总耗时、失败任务、首轮链接和复验建议。只读，不会触发重跑 |
 
 GitHub 上 `check` 在同一个 Linux 构建上检查二进制、离线评测和浏览器核心路径。具体文件在 `tests/ux/fast.py` 的 `CI` 集合中，覆盖登录、任务详情、状态同步、排队、验收与表格。门禁要求每条用例只执行一次且通过。浏览器失败会打印 `UX_FAILED` 和文件位置，缺少用例会打印 `UX_MISSING`。Go 分片独立运行，最终 `gates` 即使前置作业失败也会汇总现有证据，并核对所有作业状态。仅定向检查、Linux 未运行或真实订阅未验证都要分别说明。
+
+### 怎样决定要跑哪些检查
+
+先列出改动可能破坏的行为，再选最小的验证范围。只有 CI 脚本变动时，先用正常和故障输入检查选择器、分片和汇总。涉及页面夹具时，再运行该夹具的相关场景。共享模块影响不明时应扩大验证范围，说明还有哪些影响无法排除。主线和发布所需的完整检查保持不变。CI 专项入口仅供本地开发，不会改变 GitHub 上的触发条件。
+
+比较两轮效率时，用相同事件、平台、测试 ID 和断言范围，注明缓存冷热及并发差异。分开列出排队、等待整轮结果的时间、各作业占用机器的累计时间和失败复验的额外时间。优先处理拖住整轮结束的任务。减少构建次数的收益要扣除上传、下载和等待前置作业的成本。验收时同时注入失败、漏项、重复和异常跳过，确认汇总仍能拒绝。
+
+这些取舍参考了 [StarSling 的测试选择](https://starsling.dev/ci-playbooks/techniques/select-affected-tests)、[分片均衡](https://starsling.dev/ci-playbooks/techniques/balance-test-shards)、[并发测量](https://starsling.dev/ci-playbooks/techniques/tune-test-workers) 和 [GitHub Actions 效率报告指南](https://github.com/github/awesome-copilot/blob/main/skills/github-actions-efficiency/references/reporting.md)。
 
 ### 调度与复现
 

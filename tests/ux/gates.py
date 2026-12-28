@@ -1,5 +1,6 @@
 """Translate go test -json into a release-gate receipt. A skip never counts as a pass.
 
+  --list-test-gates print the mapping for focused failure diagnosis, without creating a receipt
   --part            the events of one part of go-tests.sh, which cannot have every gate
   --without TestPiNativeLoopback   permit the native Pi check to skip only if Pi is missing
 
@@ -16,8 +17,6 @@ parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.R
 parser.add_argument("out", type=Path)
 parser.add_argument("--part", action="store_true")
 parser.add_argument("--without", nargs="+", choices=["TestPiNativeLoopback"], default=[])
-args = parser.parse_args()
-out = args.out
 milestones = {
     "v0.1": [f"G{i:02d}" for i in range(1, 13)],
     "v0.2": ["G21", *[f"G{i}" for i in range(23, 29)]],
@@ -206,6 +205,11 @@ extra = {
     "TestRequestLeavesTheDeviceMasked": "ApprovalMasked",
     "TestWordsTheRunningTurnDidNotTake": "SteerDelivery",
 }
+if sys.argv[1:] == ["--list-test-gates"]:
+    print(json.dumps(extra))
+    sys.exit(0)
+args = parser.parse_args()
+out = args.out
 required.update({key: [] for key in extra.values()})
 milestones["v0.4"] = [key for key in extra.values() if key.startswith("V04_")]
 milestones["v0.5"] = [key for key in extra.values() if key.startswith("V05_")]

@@ -76,6 +76,19 @@ linux:
 ci-result:
 	@python3 scripts/ci_result.py
 
+# CI 编排的本地检查。只测脚本和门禁，不能生成发布回执。
+.PHONY: ci-check
+ci-check:
+	@echo "CI 专项检查，不作发布证据"
+	@set -u; result=0; \
+	while IFS= read -r key; do unset "$$key"; done < tests/ux/offline-vars.txt; \
+	if command -v actionlint >/dev/null 2>&1; then \
+	  actionlint .github/workflows/ci.yml || result=1; \
+	else echo "未安装 actionlint，未做额外的工作流静态检查"; fi; \
+	node --test tests/ux/gate-audit.mjs || result=1; \
+	go test -count=1 -race ./tests/checks || result=1; \
+	exit "$$result"
+
 # 未提交的改动，工作树干净时看最近一次提交。只作定位，不替代完整回归。
 .PHONY: regression-fast
 regression-fast:

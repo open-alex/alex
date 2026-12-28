@@ -14,7 +14,7 @@ import (
 // Git and Go handle receipts, commit identity and the names actually run.
 func TestFastRetry(t *testing.T) {
 	repo, fake := t.TempDir(), t.TempDir()
-	for _, file := range []string{"fast.py", "offline-vars.txt"} {
+	for _, file := range []string{"fast.py", "offline-vars.txt", "gates.py"} {
 		write(t, filepath.Join(repo, "tests/ux", file), read(t, "../ux", file))
 	}
 	for _, file := range []string{"docs/design/prototypes/managed.html", "internal/decide/cases.json",
@@ -32,6 +32,7 @@ func TestFixed(t *testing.T) {
 		t.Run("跳过", func(t *testing.T) { t.Skip("unavailable") })
 	})
 }
+func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {}
 func TestSkipped(t *testing.T) { t.Skip("unavailable") }
 func TestUnrelated(t *testing.T) { t.Fatal("wrong selection") }
 `)
@@ -134,6 +135,24 @@ fi
 	onlyGo := t.TempDir()
 	event := filepath.Join(onlyGo, "go-events.jsonl")
 	write(t, filepath.Join(onlyGo, "plan.json"), `{"specs":[]}`)
+	t.Run("failed_required_test_is_in_the_inventory", func(t *testing.T) {
+		dir := t.TempDir()
+		const name = "TestNoTurnBeginsWithMoreThanTheOwnerSees"
+		const receipt = `{"tests":1,"ended":1,"failed":["TestNoTurnBeginsWithMoreThanTheOwnerSees"],"missing":["Alex3_DispatchPermissions"],"unexpected":[]}`
+		gates := filepath.Join(dir, "gates.json")
+		write(t, filepath.Join(dir, "go-events.jsonl"), strings.Replace(failed, "TestFixed/子场景", name, 1))
+		write(t, gates, receipt)
+		run(dir, true, name)
+		for _, invalid := range []string{
+			strings.Replace(receipt, "Alex3_DispatchPermissions", "OtherGate", 1),
+			strings.Replace(receipt, `"ended":1`, `"ended":0`, 1),
+			strings.Replace(receipt, `"unexpected":[]`, `"unexpected":["TestOther"]`, 1),
+			strings.Replace(receipt, `"failed":["TestNoTurnBeginsWithMoreThanTheOwnerSees"]`, `"failed":[]`, 1),
+		} {
+			write(t, gates, invalid)
+			run(dir, false, "无法安全复验")
+		}
+	})
 	t.Run("exact_subtests", func(t *testing.T) {
 		child := func(name string) string { return strings.Replace(failed, "子场景", "子场景/"+name, 1) }
 		write(t, event, child("literal.*[one]"))

@@ -8,6 +8,7 @@ import re
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
@@ -174,7 +175,15 @@ def failed_from(source):
     gates = source / "gates.json"
     if gates.is_file():
         data = json.loads(gates.read_text())
-        unknown = (set(data["failed"]) - failed) | set(data["missing"]) | set(data["unexpected"])
+        # gates.py also reports a named gate as missing when the test that
+        # owns it ran and failed. Resolve only explicit, observed failures.
+        missing = set(data["missing"])
+        if missing:
+            names = json.loads(subprocess.check_output([sys.executable, HERE / "gates.py", "--list-test-gates"]))
+            for name in failed.intersection(data["failed"]):
+                if name in names:
+                    missing.discard(names[name])
+        unknown = (set(data["failed"]) - failed) | missing | set(data["unexpected"])
         if unknown or not data["tests"] or data["tests"] != data["ended"]:
             raise ValueError(f"Go 回执不完整或有无法定位的失败，请核对 {gates} 和 {events} {sorted(unknown)!r}")
     elif not events.exists() and (source / "go.log").exists():
@@ -294,7 +303,7 @@ def main():
     if source:
         try:
             files, packages, expected, required_ids = failed_from(source)
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as err:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.CalledProcessError) as err:
             parser.error(f"无法安全复验 {source}: {err}")
     elif args.ci_binary:
         files, packages = CI, {}

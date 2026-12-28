@@ -287,21 +287,27 @@ test("旁观事项明确预览范围，从原对话定位回复，仓库文件�
   await page.route("**/api/v1/web/access", (route) =>
     route.fulfill({ json: { remote: true, can_write: false } }),
   );
-  await page.reload();
-  await expect(page.locator("[data-execution-result]")).toHaveCount(0);
-  const hint = page.locator("[data-reply-source]");
-  await expect(hint).toContainText("本人可在此预览");
-  await expect(hint).toContainText("原对话");
-  await capture(page, "observer");
-  await hint.getByRole("link", { name: /定位回复/ }).click();
-  await expect(page).toHaveURL(
-    "/c/" + item.thread_id + "?reply=" + item.reply_message_id,
-  );
-  const reply = page.locator("#reply-" + item.reply_message_id);
-  await expect(reply).toContainText("核对报告");
-  await expect(reply.locator('a[href*="README.md"]')).toHaveCount(0);
-  await expect(button(reply, "复制路径")).toBeVisible();
-  await capture(page, "source-path");
+  try {
+    await page.reload();
+    await expect(page.locator("[data-execution-result]")).toHaveCount(0);
+    const hint = page.locator("[data-reply-source]");
+    await expect(hint).toContainText("本人可在此预览");
+    await expect(hint).toContainText("原对话");
+    await capture(page, "observer");
+    await hint.getByRole("link", { name: /定位回复/ }).click();
+    await expect(page).toHaveURL(
+      "/c/" + item.thread_id + "?reply=" + item.reply_message_id,
+    );
+    const reply = page.locator("#reply-" + item.reply_message_id);
+    await expect(reply).toContainText("核对报告");
+    await expect(reply.locator('a[href*="README.md"]')).toHaveCount(0);
+    await expect(button(reply, "复制路径")).toBeVisible();
+    await capture(page, "source-path");
+  } finally {
+    // A progress refresh can outlive the final screenshot. Let route.fetch()
+    // finish reading the body before Playwright disposes the browser context.
+    await page.unrouteAll({ behavior: "wait" });
+  }
 });
 
 test.describe("域名入口", () => {

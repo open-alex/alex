@@ -1,5 +1,6 @@
 # Alex 回归
 
+- 只改 CI 编排、报告器或测试夹具时，先跑 `make ci-check`，再定向验证受影响的用例。修单个失败用 `make regression-failed FROM=原证据目录`。迭代中不为每次脚本修改重复启动全量。发布前仍须同一候选提交完整验收，不能拼接定向结果。分层说明见 `docs/design/e2e-testing.md`。
 - 修改用户可见行为时，用用户操作复现问题，补充对应断言。完成后由执行改动的 Agent 运行 `make regression`，报告失败场景和本次证据目录。并行编辑时只提交自己的文件。
 - 调试可先跑 `make regression-ui` 或 `make regression-feishu`。需要本机与 MBP 同构建复验时用 `make regression-mbp`。命令会创建独立快照，不改在用的服务、数据库和 `internal/webui/dist`。
 - 动效检查要看过程帧和终态。浏览器报告在本次目录的 `local/report/index.html` 和 `mbp/report/index.html`。飞书模拟端收到的卡片时间线和 GIF 在 `feishu/`。明确区分协议检查和真实客户端验收。
