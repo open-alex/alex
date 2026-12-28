@@ -175,12 +175,22 @@ func TestWhatWaitedInLineAndIsHisToSee(t *testing.T) {
 			r.hand.events <- protocol.AdapterEvent{SessionID: top.SessionID, Kind: "error", Text: "exit 1"}
 		},
 		"断了联系": func(r *copyRig, top SendResult) {
+			t := r.t
 			turns, err := r.h.store.LiveTurns(t.Context(), top.ThreadID)
 			sess, e := r.h.store.GetSession(t.Context(), top.SessionID)
 			if err != nil || e != nil || len(turns) != 1 || !giveUp(t.Context(), r.h, sess, turns[0], orphanOnReturn) {
 				t.Fatalf("%+v %v %v", turns, err, e)
 			}
 			r.hand.events <- protocol.AdapterEvent{SessionID: top.SessionID, Kind: "error", Text: "killed"} // it tells so much later
+			// giveUp leaves the Hub at rest before the device has finished.
+			// Wait for this turn's late report, then for any busy heartbeat to clear.
+			waitForCondition(t, 30*time.Second, func() bool {
+				last, _, err := r.h.store.LastTurn(t.Context(), top.ThreadID)
+				return err == nil && last.Item.ID == turns[0].Item.ID && last.Item.SessionID == sess.ID && last.State == "failed"
+			}, "the device to report the interrupted turn's failure")
+			waitForCondition(t, time.Minute, func() bool {
+				return r.h.nodes.confirmsIdle(sess.NodeID, sess.ID)
+			}, "the device to confirm the session is idle")
 		},
 	} {
 		for _, finish := range []string{"继续", "等 del 那条做完，再加 top 命令", "top 那个接着弄完"} {
