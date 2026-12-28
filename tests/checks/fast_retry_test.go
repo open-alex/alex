@@ -15,7 +15,7 @@ import (
 func TestFastRetry(t *testing.T) {
 	t.Parallel()
 	repo, fake := t.TempDir(), t.TempDir()
-	for _, file := range []string{"fast.py", "offline-vars.txt", "gates.py"} {
+	for _, file := range []string{"fast.py", "offline-vars.txt", "gates.py", "go-names.py"} {
 		write(t, filepath.Join(repo, "tests/ux", file), read(t, "../ux", file))
 	}
 	for _, file := range []string{"docs/design/prototypes/managed.html", "internal/decide/cases.json",
@@ -165,6 +165,93 @@ fi
 
 	quick := t.TempDir()
 	selected := strings.Replace(local, "full", "selected", 1)
+	t.Run("mixed_watch_emits_named_results", func(t *testing.T) {
+		write(t, filepath.Join(repo, "internal/example/named_test.go"), `package example
+import "testing"
+func TestNamed(t *testing.T) { t.Run("one", func(t *testing.T) { t.Log("not part of a receipt") }) }
+func TestLiveTopicSet(t *testing.T) { t.Skip("no local exam requested") }
+`)
+		write(t, filepath.Join(repo, "internal/helper/helper.go"), "package helper\n")
+		out, code := bash(t, repo, `printf '%s' "$BATCH" | python3 tests/ux/fast.py --watch`,
+			`BATCH={"discover":false,"paths":["tests/ux/fast.py","tests/ux/a.spec.js","internal/example/named_test.go","internal/helper/helper.go"]}`,
+			"CHECK_CODE=1", "PATH="+fake+":"+os.Getenv("PATH"), "PROBE="+filepath.Join(fake, "playwright"), "GOPROXY=off")
+		_, result, found := strings.Cut(out, "定向检查结果 ")
+		if !found || code == 0 || !strings.Contains(out, "CI_PROBE") || !strings.Contains(out, "+ go vet ./internal/helper") || !strings.Contains(out, "selected a.spec.js") {
+			t.Fatalf("mixed run: %d %s", code, out)
+		}
+		dir := strings.TrimSpace(result)
+		events := read(t, dir, "go-events.jsonl")
+		for _, name := range []string{"TestNamed", "TestNamed/one", "TestLiveTopicSet"} {
+			if strings.Count(events, `"Test":"`+name+`"`) != 1 {
+				t.Fatalf("missing or repeated %s: %s", name, events)
+			}
+		}
+		for line := range strings.SplitSeq(strings.TrimSpace(events), "\n") {
+			var event map[string]string
+			if json.Unmarshal([]byte(line), &event) != nil || event["Package"] != "github.com/open-alex/alex/internal/example" {
+				t.Fatalf("invalid terminal event: %s", line)
+			}
+			want := "pass"
+			if event["Test"] == "TestLiveTopicSet" {
+				want = "skip"
+			}
+			if event["Action"] != want {
+				t.Fatalf("want %s: %s", want, line)
+			}
+			for key := range event {
+				if key != "Action" && key != "Package" && key != "Test" {
+					t.Fatalf("unnecessary event data: %s", line)
+				}
+			}
+		}
+		if out, code = probe(dir); code != 0 || !strings.Contains(out, "CI_PROBE") || strings.Contains(out, "+ go ") || strings.Contains(out, "+ npm ") {
+			t.Fatalf("only ci-check should run again: %d %s", code, out)
+		}
+		// Even the right test name cannot explain a different skip. A failed
+		// test explicitly requested again must run regardless of the reason.
+		raw := read(t, dir, "go.log")
+		broken := strings.ReplaceAll(raw, "no local exam requested", "broken fixture")
+		write(t, filepath.Join(dir, "go.log"), broken)
+		run(dir, false, "缺失上轮 Go 检查结果")
+		// Only the invalid skip should become an explicit retry.
+		write(t, filepath.Join(dir, "go.log"), raw+strings.ReplaceAll(broken, "TestLiveTopicSet", "TestLiveSplitSet"))
+		const audit = `import os,runpy,pathlib
+allowed = runpy.run_path("tests/ux/fast.py")["allowed_skips"]
+pkg = "github.com/open-alex/alex/internal/example"
+valid, invalid = (pkg, "TestLiveTopicSet"), (pkg, "TestLiveSplitSet")
+assert allowed(pathlib.Path(os.environ["LOG"]), {valid, invalid}) == {valid}
+`
+		if out, code = bash(t, repo, "python3 -c '"+audit+"'", "LOG="+filepath.Join(dir, "go.log")); code != 0 {
+			t.Fatal(out)
+		}
+		write(t, filepath.Join(dir, "go.log"), raw)
+		write(t, filepath.Join(dir, "plan.json"), `{"scope":"selected","failed_from":"prior",`+strings.TrimPrefix(read(t, dir, "plan.json"), "{"))
+		run(dir, false, "缺失上轮 Go 检查结果")
+	})
+	t.Run("truncated_mixed_run", func(t *testing.T) {
+		const plan = `{"specs":["a.spec.js"],"required_files":["域名 a.spec.js"],"ci_check":true,"go":{"./internal/example":["TestFixed","TestFixed/子场景"]}}`
+		child := strings.Replace(failed, "fail", "pass", 1)
+		parent := strings.Replace(child, "/子场景", "", 1)
+		for _, tc := range []struct{ name, rows, page, exit string }{
+			{"missing child", parent, selected, "0"},
+			{"missing parent", child, selected, "0"},
+			{"skipped child", parent + strings.Replace(child, "pass", "skip", 1), selected, "0"},
+			{"other package", parent + strings.Replace(child, "internal/example", "internal/helper", 1), selected, "0"},
+			{"duplicate", parent + child + parent, selected, "0"},
+			{"unexplained exit", parent + child, selected, "1"},
+			{"switched entry", parent + child, strings.Replace(selected, "域名 a", "a", 1), "0"},
+		} {
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, "plan.json"), plan)
+			write(t, filepath.Join(dir, "go-events.jsonl"), tc.rows)
+			write(t, filepath.Join(dir, "selected/flows.json"), tc.page)
+			write(t, filepath.Join(dir, "timings.json"), `{"go":{"exit":`+tc.exit+`},"browser":{"exit":1},"ci_check":{"exit":1}}`)
+			out, code := probe(dir)
+			if code == 0 || !strings.Contains(out, "无法安全复验") || strings.Contains(out, "CI_PROBE") || strings.Contains(out, "+ npm ") || strings.Contains(out, "+ go ") {
+				t.Fatalf("%s: accepted incomplete evidence: %d %s", tc.name, code, out)
+			}
+		}
+	})
 	t.Run("do_not_drop_a_failed_vet_during_browser_retry", func(t *testing.T) {
 		dir := t.TempDir()
 		write(t, filepath.Join(dir, "plan.json"), `{"specs":["a.spec.js"],"go":{"./internal/example":[]}}`)

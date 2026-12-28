@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 
 const trees = ["cmd", "internal", "web/src", "tests", ".github/workflows", "scripts"];
 const files = ["Makefile", "go.mod", "go.sum", "web/package.json", "web/package-lock.json",
-               "web/index.html", "web/vite.config.ts", "web/tsconfig.json", "web/lingui.config.ts", "web/words.mjs"];
+               "web/index.html", "web/vite.config.ts", "web/tsconfig.json", "web/lingui.config.ts", "web/words.mjs",
+               "docs/design/prototypes/managed.html"];
 
 export function watchChanges({ full = false, launch = spawn, observe = watch, delay = 1500, log = console.log } = {}) {
   let running, timer, stopping = false, discover = true;
@@ -43,7 +44,7 @@ export function watchChanges({ full = false, launch = spawn, observe = watch, de
   }
   // Watch parent directories so atomic saves do not detach individual files.
   const watchers = trees.map(dir => observe(dir, { recursive: true }, (_, path) => schedule(path && dir + "/" + path)));
-  for (const dir of [".", "web"]) {
+  for (const dir of [".", "web", "docs/design/prototypes"]) {
     watchers.push(observe(dir, (_, name) => {
       if (!name) return schedule();
       const path = dir === "." ? name : dir + "/" + name;

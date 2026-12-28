@@ -17,6 +17,13 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 # These files run with the fake device and a real browser over the owner entry.
 CI = {"owner-https", "task-sync", "task-pane", "queue-status", "mission-review", "table-reader", "availability", "feishu-day"}
+MANAGED = "docs/design/prototypes/managed.html"
+# Shared inputs still need the core flows when an unrelated, more specific
+# edit is saved in the same batch. Feature-specific helpers stay focused.
+SHARED = {"tests/ux/" + name for name in (
+    "fixture.js", "fixture-db.js", "device.js", "seed.js", "browser-health.js",
+    "playwright.config.js", "required.js", "package.json", "package-lock.json",
+)}
 # These are first checks for changed paths, not a substitute for the full run.
 FEATURE_FLOWS = {
     r"/(?:decide/(?:route[.]go|cases[.]json)|hub/(?:assessment_route|router|classifier)[_.])": {"classifier"},
@@ -67,11 +74,18 @@ AREAS = {
 }
 
 
+def changed_spec(path):
+    source = ROOT / path
+    if source.parent != HERE or not source.is_file() or source.is_symlink():
+        raise SystemExit(f"UX_MISSING 页面用例已删除、改名或不可用：{path}")
+    return source.name.removesuffix(".spec.js")
+
+
 def ci_specs(base):
     """Keep the unconditional CI checks. A missing comparison can only add work."""
     if base is None:
         return CI
-    feature_specs = set().union(*FEATURE_FLOWS.values())
+    feature_specs = {"managed-preview"}.union(*FEATURE_FLOWS.values())
     if re.fullmatch(r"[0-9a-f]{40}", base):
         diff = subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--"],
                               cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -79,9 +93,11 @@ def ci_specs(base):
             selected = CI.copy()
             for file in os.fsdecode(diff.stdout).split("\0"):
                 if file.startswith("tests/ux/") and file.endswith(".spec.js"):
-                    name = Path(file).name.removesuffix(".spec.js")
+                    name = changed_spec(file)
                     if name in feature_specs:
                         selected.add(name)
+                elif file == MANAGED:
+                    selected.add("managed-preview")
                 elif file == "tests/ux/decider.js":
                     selected.add("classifier")
                 elif file.startswith(("web/src/", "internal/")):
@@ -97,8 +113,8 @@ def changed():
     def paths(*args):
         return set(filter(None, subprocess.check_output(["git", *args], cwd=ROOT).decode().split("\0")))
 
-    dirty = paths("diff", "--name-only", "-z", "HEAD", "--") | paths("ls-files", "-z", "--others", "--exclude-standard")
-    return dirty or paths("diff-tree", "--root", "-r", "-m", "--no-commit-id", "--name-only", "-z", "HEAD")
+    dirty = paths("diff", "--name-only", "--no-renames", "-z", "HEAD", "--") | paths("ls-files", "-z", "--others", "--exclude-standard")
+    return dirty or paths("diff-tree", "--root", "-r", "-m", "--no-commit-id", "--name-only", "--no-renames", "-z", "HEAD")
 
 
 # Only control-plane edits can omit a product build. Unknown changes and
@@ -137,10 +153,13 @@ def plan(paths):
     names = runpy.run_path(str(HERE / "go-names.py"))
     for path in sorted(paths):
         source = ROOT / path
-        if path.endswith(".spec.js"):
-            if source.is_file():
-                files.add(source.name.removesuffix(".spec.js"))
+        if path.startswith("tests/ux/") and path.endswith(".spec.js"):
+            files.add(changed_spec(path))
             continue
+        if path in SHARED:
+            files.update(CI)
+        if path == MANAGED:
+            files.add("managed-preview")
         if path == "tests/ux/decider.js":
             files.add("classifier")
         if path == "tests/ux/route-width.js":
@@ -178,6 +197,62 @@ def plan(paths):
 MODULE = "github.com/open-alex/alex"
 
 
+def go_names(packages):
+    """The identities a focused run must account for, including literal subtests."""
+    names = set()
+    for pkg, tests in packages.items():
+        if not pkg.startswith("./") or not isinstance(tests, (list, set)):
+            raise ValueError("Go 检查清单格式不符")
+        for name in tests:
+            if not isinstance(name, str) or not name:
+                raise ValueError("Go 用例名称无效")
+            names.add((MODULE + pkg[1:], name))
+    return names
+
+
+def allowed_skips(log, skipped):
+    """Only an initial selection may contain optional, platform-specific checks.
+    Reuse the release gate's exact rules, including its check of the reason.
+    Never infer an exception from the test name or a bare 'skip' in the receipt.
+    """
+    if not skipped or not log.is_file():
+        return set()
+    rows, seen = [], set()
+    with log.open() as lines:
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(row, dict) or row.get("Action") not in ("output", "skip"):
+                continue
+            key = row.get("Package"), row.get("Test")
+            if key not in skipped:
+                continue
+            if row["Action"] == "skip":
+                rows.append(json.dumps({"Action": "listed", "Package": key[0], "Test": key[1]}) + "\n")
+                seen.add(key)
+            rows.append(line)
+    if seen != skipped:
+        return set()
+    with tempfile.TemporaryDirectory(prefix="alex-skips-") as tmp:
+        args = [sys.executable, HERE / "gates.py", tmp, "--part"]
+        if sys.platform == "linux" and not shutil.which("pi"):
+            args.extend(["--without", "TestPiNativeLoopback"])
+        audit = subprocess.run(args, input="".join(rows), text=True, stdout=subprocess.DEVNULL)
+        if audit.returncode == 0:
+            return skipped
+        # A broken fixture must not force an unrelated optional live check
+        # into the explicit retry. Only separate them on a complete audit.
+        report = Path(tmp) / "gates.json"
+        if audit.returncode == 1 and report.is_file():
+            data = json.loads(report.read_text())
+            if (data["unexpected"] and not data["failed"] and not data["missing"]
+                    and data["ended"] == data["tests"] == len(skipped)):
+                return {key for key in skipped if key[1] not in data["unexpected"]}
+        return set()
+
+
 def failed_from(source):
     """Only take file and test names from receipts. Never take paths or commands."""
     files, packages, failed, package_failures = set(), {}, set(), set()
@@ -189,10 +264,11 @@ def failed_from(source):
     previous = json.loads(plan_path.read_text()) if plan_path.is_file() else {"specs": []}
     if not isinstance(previous["specs"], list):
         raise ValueError(f"{plan_path} 缺少页面清单")
+    timing = source / "timings.json"
+    timings = json.loads(timing.read_text()) if timing.is_file() else None
     retry_ci = False
     if previous.get("ci_check"):
-        timing = source / "timings.json"
-        retry_ci = not timing.is_file() or json.loads(timing.read_text())["ci_check"]["exit"] != 0
+        retry_ci = timings is None or timings["ci_check"]["exit"] != 0
     needs_ui = bool(previous["specs"]) or (source / "browser.log").exists()
     if (source / "build.log").exists() and not any((source / end / "flows.json").is_file() for end in ("local", "mbp")):
         needs_ui = True
@@ -222,9 +298,15 @@ def failed_from(source):
             if ((previous.get("browser_scope") == "ids" and seen != planned)
                     or any(seen.get(key) != value for key, value in planned.items())):
                 raise ValueError(f"{path} 上轮复验的用例、文件或入口不符")
-            timings = source / "timings.json"
-            if timings.is_file() and not rows and not data["missing"]:
-                if json.loads(timings.read_text())["browser"]["exit"] != 0:
+            # An explicitly missing file can be retried. An entry that vanished
+            # silently is not proof it passed, even if its sibling did.
+            accounted = set(seen.values()) | set(data["missing"])
+            lost = set(previous.get("required_files", [])) - accounted
+            lost |= set(previous["specs"]) - {file.rsplit(" ", 1)[-1] for file in accounted}
+            if lost:
+                raise ValueError(f"{path} 缺失上轮计划的页面或入口 {sorted(lost)}")
+            if timings is not None and not rows and not data["missing"]:
+                if timings["browser"]["exit"] != 0:
                     raise ValueError(f"{path} 浏览器失败但没有可定位的用例，不能只复验 Go")
         missing_files |= bool(data["missing"])
         for row in rows:
@@ -240,16 +322,22 @@ def failed_from(source):
             expected.add(name)
 
     events = source / "go-events.jsonl"
-    if previous.get("go") and not events.is_file():
-        timing = source / "timings.json"
-        if not timing.is_file() or json.loads(timing.read_text())["go"]["exit"] != 0:
-            raise ValueError("上轮 Go 检查缺少完整通过回执，请先核对 go.log 并单独复验")
+    go_plan = previous.get("go", {})
+    required = go_names(go_plan)
+    observed, skipped = set(), set()
     if events.is_file():
         completed = False
         with events.open() as records:
             for line in records:
                 row = json.loads(line)
                 completed |= row["Action"] in ("pass", "fail", "skip")
+                key = (row.get("Package"), row.get("Test"))
+                if key in required and row["Action"] == "skip":
+                    skipped.add(key)
+                if key in required and row["Action"] in ("pass", "fail"):
+                    if key in observed:
+                        raise ValueError(f"{events} 上轮 Go 用例重复结束 {key}")
+                    observed.add(key)
                 if row["Action"] != "fail":
                     continue
                 pkg, name = row["Package"], row.get("Test", "")
@@ -270,6 +358,19 @@ def failed_from(source):
                 packages.setdefault("./" + rel, set()).update((top, name))
         if not completed:
             raise ValueError(f"{events} 中没有完成的 Go 测试记录")
+    if not previous.get("failed_from") and previous.get("scope") != "selected":
+        observed.update(allowed_skips(source / "go.log", skipped - observed))
+    if required - observed:
+        raise ValueError(f"{events} 缺失上轮 Go 检查结果 {sorted(required - observed)}")
+    # Vet and whole-package checks have no named cases. Their success still
+    # needs proof. A nonzero exit with only passes cannot be retried as UI-only.
+    if go_plan:
+        result = (timings or {}).get("go", {})
+        codes = result.get("packages", {})
+        unproved = [pkg for pkg, tests in go_plan.items() if not tests and codes.get(pkg) != 0]
+        unexplained = any(code != 0 and pkg not in packages for pkg, code in codes.items())
+        if unexplained or (result.get("exit") != 0 and (not packages or unproved)):
+            raise ValueError("上轮 Go 检查缺少完整通过回执，请先核对 go.log 并单独复验")
     gates = source / "gates.json"
     if gates.is_file():
         data = json.loads(gates.read_text())
@@ -493,7 +594,7 @@ def main():
     (out / "plan.json").write_text(json.dumps(selection, indent=2))
     # Independent logs and outcomes. Always finish both checks, including
     # when the first one fails. Never use a failed Go check to skip the UI.
-    timings = {}
+    timings, package_exits = {}, {}
 
     def timed(name, check, *args):
         start = time.monotonic()
@@ -507,54 +608,59 @@ def main():
         if check_ci:
             checks.append(pool.submit(timed, "ci_check", run, ["make", "ci-check"], out / "ci-check.log"))
         if packages:
-            checks.append(pool.submit(timed, "go", check_go, packages, out, source))
+            checks.append(pool.submit(timed, "go", check_go, packages, out, source, package_exits))
         if specs:
             checks.append(pool.submit(timed, "browser", browser, specs, out, binary, expected, required_ids, exact))
         outcomes = [check.result() for check in checks]
+    if package_exits:
+        timings["go"]["packages"] = package_exits
     timings["seconds"] = round(time.monotonic() - start, 3)
     (out / "timings.json").write_text(json.dumps(timings, indent=2))
     print("定向检查结果", out)
     return int(any(outcomes))
 
 
-def check_go(packages, out, source):
+def check_go(packages, out, source, package_exits):
     status = 0
     for package, tests in packages.items():
         # If there is no paired test file, vet the complete package instead of
         # claiming that an empty test selection passed.
-        if source:
-            # Only validated top-level identifiers enter -run. Subtest names
-            # are literal evidence keys, never command arguments or patterns.
+        if tests or package == "./tests/checks":
+            # Only top-level names enter -run. Subtest names stay literal.
             roots = {name.partition("/")[0] for name in tests}
-            match = "^(" + "|".join(sorted(roots)) + ")$"
-            cmd = ["go", "test", "-count=1", "-race", "-timeout=30m", "-json", "-run", match, package]
-        elif package == "./tests/checks" or tests:
-            match = ["-run", "^(" + "|".join(sorted(tests)) + ")$"] if tests and package != "./tests/checks" else []
-            if package == "./internal/hub" and tests == {"TestEveryStartOfATurnHasARow", "TestEveryAddressThatBeginsTurnsIsTried"}:
+            match = ["-json", "-run", "^(" + "|".join(sorted(roots)) + ")$"] if tests else []
+            if not source and package == "./internal/hub" and tests == {"TestEveryStartOfATurnHasARow", "TestEveryAddressThatBeginsTurnsIsTried"}:
                 # Preserve the full package vet for an otherwise unpaired file.
                 match.insert(0, "-vet=all")
             cmd = ["go", "test", "-count=1", "-race", "-timeout=30m", *match, package]
         else:
             cmd = ["go", "vet", package]
-        if run(cmd, out / "go.log"):
+        package_exits[package] = run(cmd, out / "go.log")
+        if package_exits[package]:
             status = 1
-    if source and packages:
+    if any(packages.values()):
         # A deleted or renamed test makes go test -run exit successfully
         # without doing any work. A passing parent doesn't prove a failed
         # descendant still exists or actually ran.
-        pending = {(MODULE + p[1:], name) for p, tests in packages.items() for name in tests}
+        pending, skipped = go_names(packages), set()
         with (out / "go.log").open() as log, (out / "go-events.jsonl").open("w") as events:
             for line in log:
                 try:
                     row = json.loads(line)
                 except ValueError:
                     continue
-                if row.get("Action") in ("pass", "skip", "fail"):
-                    events.write(line)
+                if isinstance(row, dict) and row.get("Action") in ("pass", "skip", "fail"):
+                    event = {k: row[k] for k in ("Action", "Package", "Test") if k in row}
+                    print(json.dumps(event, ensure_ascii=False, separators=(",", ":")), file=events)
                     if row["Action"] == "fail":
                         status = 1
-                    if row["Action"] != "skip":
-                        pending.discard((row.get("Package"), row.get("Test")))
+                    key = row.get("Package"), row.get("Test")
+                    if row["Action"] == "skip":
+                        skipped.add(key)
+                    else:
+                        pending.discard(key)
+            if not source:
+                pending -= allowed_skips(out / "go.log", pending & skipped)
             for pkg, name in sorted(pending):
                 # Keep a missing name in the next retry's input too.
                 print(json.dumps({"Action": "fail", "Package": pkg, "Test": name, "Reason": "not run"}, ensure_ascii=False), file=events)

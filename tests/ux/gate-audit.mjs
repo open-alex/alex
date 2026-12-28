@@ -250,6 +250,8 @@ test("watch retains edits during a failed run; only explicit full mode launches 
     assert.deepEqual(first.args, ["tests/ux/fast.py", "--watch"]);
     assert.deepEqual(first.changes, { discover: true, paths: [] });
     listeners.get(".github/workflows")("rename", "ci.yml");
+    listeners.get("docs/design/prototypes")("change", "other.html");
+    listeners.get("docs/design/prototypes")("rename", "managed.html");
     listeners.get("internal")("change", "webui/dist/index.html");
     listeners.get("tests")("change", "ux/node_modules/file.js");
     listeners.get("tests")("change", "ux/fast.py");
@@ -261,7 +263,7 @@ test("watch retains edits during a failed run; only explicit full mode launches 
     first.child.emit("close", 1);
     const [second] = await next;
     assert.deepEqual(second.changes, { discover: false,
-      paths: [".github/workflows/ci.yml", "tests/ux/fast.py", "web/src/components/Meet.tsx"] });
+      paths: [".github/workflows/ci.yml", "docs/design/prototypes/managed.html", "tests/ux/fast.py", "web/src/components/Meet.tsx"] });
     second.child.emit("close", 0);
   } finally {
     stop();

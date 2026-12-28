@@ -43,10 +43,13 @@ assert expected == selected, (selected, expected)
 	talk := commitAll(t, repo)
 	check(stream, "stream rereads")
 	write(t, filepath.Join(repo, "web/src/components/chat/Talk.tsx"), "changed")
-	commitAll(t, repo)
+	managed := commitAll(t, repo)
 	check(talk, "work-flow")
+	write(t, filepath.Join(repo, "docs/design/prototypes/managed.html"), "changed")
+	commitAll(t, repo)
+	check(managed, "managed-preview")
 	for _, missing := range []string{"", strings.Repeat("0", 40), "--output=bad"} {
-		check(missing, "work-flow slots stop takeover meet node-upgrade node-version classifier no-device stream rereads")
+		check(missing, "work-flow slots stop takeover meet node-upgrade node-version classifier no-device stream rereads managed-preview")
 	}
 	workflow := read(t, "../../.github/workflows/ci.yml")
 	for _, part := range []string{"github.event.pull_request.base.sha || github.event.before", `--ci-base "$BASE_SHA"`,
@@ -67,7 +70,7 @@ func TestWatchScope(t *testing.T) {
 	write(t, filepath.Join(repo, "tests/ux/build.sh"), "echo BUILD_PROBE; exit 2\n")
 	write(t, filepath.Join(repo, "tests/ux/sample.spec.js"), "")
 	write(t, filepath.Join(repo, "Makefile"), "ci-check:\n\t@echo CI_PROBE; exit $$CHECK_CODE\n")
-	commitAll(t, repo)
+	base := commitAll(t, repo)
 	write(t, filepath.Join(repo, "tests/ux/watch.js"), "// edit\n")
 	for _, tc := range []struct {
 		batch, checkCode string
@@ -77,12 +80,45 @@ func TestWatchScope(t *testing.T) {
 		{`{"discover":false,"paths":[".github/workflows/ci.yml"]}`, "1", true, true, false},
 		{`{"discover":false,"paths":["tests/ux/sample.spec.js"]}`, "0", true, false, true},
 		{`{"discover":false,"paths":["tests/ux/fast.py","tests/ux/sample.spec.js"]}`, "0", true, true, true},
+		{`{"discover":false,"paths":["tests/ux/gone.spec.js","tests/ux/sample.spec.js"]}`, "0", true, false, false},
 		{`{"discover":false,"paths":["../other.go"]}`, "0", true, false, false},
 	} {
 		out, code := bash(t, repo, `printf '%s' "$BATCH" | python3 tests/ux/fast.py --watch`,
 			"BATCH="+tc.batch, "CHECK_CODE="+tc.checkCode, "UX_SPECS=unrelated")
 		if (code != 0) != tc.fail || strings.Contains(out, "CI_PROBE") != tc.ci || strings.Contains(out, "BUILD_PROBE") != tc.build {
 			t.Fatalf("watch %s exit %d: %s", tc.batch, code, out)
+		}
+	}
+	// A specific file must not erase a shared fixture's core checks. It also
+	// must not pull them in for a purely feature-specific edit.
+	const mixed = `import runpy
+f = runpy.run_path("tests/ux/fast.py")
+plan = f["plan"]
+one = "tests/ux/sample.spec.js"
+assert plan([one])[0] == {"sample"}
+assert plan([one, "docs/design/prototypes/managed.html"])[0] == {"sample", "managed-preview"}
+for path in ("fixture.js", "device.js", "required.js", "playwright.config.js"):
+    assert plan([one, "tests/ux/" + path])[0] == f["CI"] | {"sample"}
+`
+	if out, code := bash(t, repo, "python3 -c '"+mixed+"'"); code != 0 {
+		t.Fatal(out)
+	}
+	// Even with Git rename detection enabled, losing the old file must be
+	// visible before a build or any part of a retry starts.
+	if out, code := bash(t, repo, "git config diff.renames true && git mv tests/ux/sample.spec.js tests/ux/renamed.spec.js"); code != 0 {
+		t.Fatal(out)
+	}
+	for _, mode := range []string{"staged", "committed", "ci"} {
+		args := ""
+		switch mode {
+		case "committed":
+			commitAll(t, repo)
+		case "ci":
+			args = " --ci-binary unused --ci-base " + base
+		}
+		out, code := bash(t, repo, "python3 tests/ux/fast.py"+args, "UX_SPECS=")
+		if code == 0 || !strings.Contains(out, "UX_MISSING") || !strings.Contains(out, "sample.spec.js") || strings.Contains(out, "BUILD_PROBE") {
+			t.Fatalf("%s rename went unnoticed: %d %s", mode, code, out)
 		}
 	}
 }
