@@ -1,5 +1,6 @@
 import { once } from "node:events";
 import http from "node:http";
+import { captureProof, example } from "./demo-device.js";
 import { test, expect, capture } from "./fixture.js";
 import { asks } from "./tools.js";
 
@@ -113,13 +114,15 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("从事项详情按停当前交代，重启后不重发，旁观者看不到续轮信息", async ({ page, request, site, continuationJudge, outsider }) => {
+example("从事项详情按停当前交代，重启后不重发，旁观者看不到续轮信息", async ({ page, request, site, continuationJudge, outsider, prepare }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 860 });
   expect((await request.put("/api/v1/classifier", { data: { on: true, candidates: [continuationJudge] } })).ok()).toBeTruthy();
   const goal = "核对每周会议纪要";
   await page.goto("/c");
-  await page.locator("textarea:visible").fill(asks("纪要核对负责到底", "goal", { goal, milestones: ["核对到会人员"] }) + " [FAKE:SLOW]");
+  const prompt = "每周会议纪要请你负责到底，先核对到会人员。";
+  await prepare({ prompt, goal, milestones: ["核对到会人员"], title: "会议纪要核对" });
+  await page.locator("textarea:visible").fill(prompt);
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page.locator("[data-owner-receipt]")).toContainText("最多接着做 8 轮");
   const thread = new URL(page.url()).pathname.split("/").pop();
@@ -135,14 +138,16 @@ test("从事项详情按停当前交代，重启后不重发，旁观者看不�
   const box = page.getByRole("region", { name: "自动推进", exact: true });
   const stop = box.getByRole("button", { name: "停止自动推进" });
   await expect(stop).toBeVisible();
-  await capture(page, "working");
+  await captureProof(page, "working");
   const sent = page.waitForRequest((r) => r.url().includes("/interrupt?continuation="));
   await stop.click();
   expect(new URL((await sent).url()).searchParams.get("continuation")).toBe(continuation.id);
   await expect(box).toContainText("已停止");
   await expect(stop).toHaveCount(0);
   await expect.poll(async () => (await (await request.get("/api/v1/threads/" + thread)).json()).session.Status).toBe("interrupted");
-  await capture(page, "stopped");
+  // The progress header has its own subscription. Wait for it to catch up too.
+  await expect(page.locator(".ws-detail").getByText("等你", { exact: true })).toBeVisible();
+  await captureProof(page, "stopped");
   await site.restart();
   await page.reload();
   await expect(box).toContainText("已停止");

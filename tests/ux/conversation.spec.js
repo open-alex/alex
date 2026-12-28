@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { captureProof, example } from "./demo-device.js";
 import { test, expect, capture, searchBox } from "./fixture.js";
 import { letGo, models, more, runBy } from "./home.js";
 import { act, arrange, openTree, seek, talk, tree } from "./sidebar.js";
@@ -184,15 +185,50 @@ test("很长的原话整段留在对话里，折起后能展开看全，搜索�
   await expect(folded).toHaveCount(0);
 });
 
-test("一整段没有换行的长话，折起来也露出开头和结尾", async ({ page }) => {
+example("一整段没有换行的长话，折起来也露出开头和结尾", async ({ page, prepare }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/c");
-  const words = "昨天部署以后首页打开很慢。" + "日志里全是同一行超时，前后隔了大约三秒。".repeat(60) + "是不是缓存没热起来？";
+  const words = [
+    "昨天部署以后首页打开很慢。第一次进去，导航栏和头像几乎马上就能看到，下面三块内容却是空的，要等好几秒才会一起出来。刷新以后又很快，切到订单页再回来也很快。我想让你先帮我理一理排查顺序，先别改配置。",
+    "昨天傍晚发的版本改了两件事。一是把原先分别请求的推荐列表和库存信息合并到首页接口里，二是把店铺配置的缓存时间从一小时改成十分钟。发布时没有清理缓存，也没手工预热。",
+    "我先拿自己的账号试了几次。办公室电脑用的是有线网络，第一次打开等了六秒多。刷新大概四百毫秒，再刷几次也差不多。把标签页关掉马上再开，还是很快。过了午休再打开，又碰到了一次。",
+    "手机用的是移动网络。我退出账号重新登录以后，第一次进首页等了差不多七秒。就在这时候，同事也用他的账号打开同一家店铺，他那里只等了一秒。换到另一家店铺，他也要等好几秒。",
+    "为了确认是不是手机的问题，我让同事把第二家店铺的链接发给我。他刚看完的那一页，在我这里反而很快。我们又反过来试了一遍，我先打开一家之前都没去过的店铺，然后让他进去，他那边也比我快。",
+    "浏览器里我看了一下请求时间。首页的图片体积没什么变化，脚本和样式也都很快。慢的那一次，主要时间都花在等首页接口返回第一个字节，等它返回以后，图片很快就出来了。那次没有看到明显的前端报错。",
+    "服务端日志里我看到同一家店铺有两次超时，前后隔了大约三秒。最后请求还是成功了，页面没有弹错误。对照同一家店铺第二次访问的日志，那两条超时都没有出现。现在还不知道超时的是哪个下游。",
+    "我们也看了数据库监控。那个时间段没有明显的慢查询，连接数离上限还很远。缓存服务的整体命中率在发布前后都差不多，但图上是所有业务的汇总，单看这条曲线，应该分不清首页和订单页。",
+    "有个细节我不确定有没有关系。老店铺的首页通常比新开店铺快，但是昨天晚上也有一家老店铺卡了六秒多。我没有记下那家店铺之前最后一次访问的时间，所以暂时没法判断它是不是刚好超过了十分钟。",
+    "我今天能拿到首页接口的请求记录，也能请同事查某个时间段的库存服务日志。线上不能为了排查清理缓存，也别对外发消息。要是需要做对照，先说清楚用哪个测试环境，分别记什么数据，怎样才算复现。",
+    "如果是合并接口以后某一步重试了两次，我想先知道为什么第二次访问没触发。要是确实和缓存有关，也想确认到底是店铺配置，还是推荐列表或库存那边的缓存。最好给一个不用改代码就能先做的检查。",
+    "另外，店铺有两类。一类只有一间仓库，另一类要把几个仓库的库存合在一起。慢请求里两类都有。我还没有核对这些请求有没有走到同一台服务上，也不清楚第二次访问是不是恰好换了一台。",
+    "我把昨天那组请求的时间记在值班表里了，前后间隔不到一分钟。我们可以把同一家店铺的两次请求放在一起看。要不要也请同事找一组没有超时的请求，再比较一下它们在配置服务和库存服务上分别花了多久？",
+    "这次只排查原因，不用先改缓存时间，也不要重启任何服务。如果下游重试和缓存都有关系，请把它们各自起的作用说清楚。日志里那两次超时都隔了大约三秒，是不是缓存没热起来？",
+  ].join("");
+  const reply = [
+    "昨天部署后，**同一家店铺第二次打开就变快**，这条线索比整体命中率更有用。但六秒的等待也可能来自下游重试，光看耗时还不能确定原因。",
+    "### 先对照同一家店铺的两次请求",
+    "找出那次六秒的慢请求和紧跟着的快请求。按请求编号，把首页、店铺配置、推荐和库存的记录排在一起，先看哪一步多出了那两段三秒。",
+    "### 怎样判断",
+    "如果慢请求先读缓存未命中，随后查询配置并写入，而快请求直接命中，就能把差异定位到这份缓存。再对比写入和超时的先后顺序，确认慢的是首次读取，还是首次读取触发的下游重试。",
+    "如果两次都命中缓存，只有慢请求多调了两次库存服务，就应该先查库存接口的重试记录。",
+    "### 顺手核对两件事",
+    "先看前后两次请求落在哪台服务上。如果不同机器都能复用第二次查询结果，就优先查共享缓存。要是只有同一台机器再次访问才快，再检查进程内缓存。两次请求需要采用相同的店铺、账号和接口参数，这样差异才容易解释。",
+    "再找同一时段的正常请求作对照。请同事提供库存接口的开始、结束和重试时间，保留请求编号就够了，不需要订单明细。按时间顺序把两次超时标出来，看看它们是先后发生，还是同时开始。这会影响总耗时的判断。",
+    "### 在测试环境复核",
+    "选择一间测试店铺，连续访问两次，再等十分钟后访问第三次。记录每次的缓存命中状态、下游请求次数和首字节时间。先做这组对照，线上缓存保持原样。",
+  ].join("\n\n");
+  expect(words).not.toContain("\n");
+  expect(words.length).toBeGreaterThan(1200);
+  const title = "首页首次打开很慢";
+  await prepare({ prompt: words, reply, title });
   await draft(page).fill(words);
   await button(page, "发送消息").click();
   const said = page.locator("[data-user-message]").first();
   const open = said.getByRole("button", { name: /^展开全文，共 .+ 字$/ });
-  await expect(page.locator("[data-turn-answer]")).toContainText("ack: 昨天部署"); // 回答一来，页面会跟到它的末尾
+  const answer = page.locator("[data-turn-answer]");
+  await expect(answer).toContainText("昨天部署后，");
+  await expect(answer).toContainText("线上缓存保持原样。"); // 收到完整回答，页面会跟到它的末尾
+  await expect(draft(page)).toHaveAttribute("placeholder", `接着说《${title}》`);
   // Hovering the off-screen question scrolls it into view before the wheel
   // event can arrive. Start inside the visible pane, as a reader would.
   const latest = button(page, "滚动到最新消息");
@@ -202,11 +238,17 @@ test("一整段没有换行的长话，折起来也露出开头和结尾", async
   // mouse.wheel returns before scrolling finishes. Wait for the page to
   // acknowledge manual reading before moving to the original question.
   await expect(latest).toBeVisible();
-  await open.scrollIntoViewIfNeeded();
+  await page.mouse.wheel(0, -2000);
+  await expect(open).toBeInViewport({ ratio: 1 });
   expect((await said.boundingBox()).height).toBeLessThan(520);
   await expect(said.getByText("昨天部署以后首页打开很慢")).toBeVisible();
   await expect(said.getByText(/是不是缓存没热起来？$/)).toBeInViewport({ ratio: 1 });
-  await capture(page, "one-paragraph-folded");
+  await expect(said).toBeInViewport({ ratio: 1 });
+  // The floating day label fades over the first line after a manual scroll.
+  const day = page.locator(".hm-date");
+  await expect(day).toHaveAttribute("data-on", "false");
+  await expect(day).toHaveCSS("opacity", "0");
+  await captureProof(page, "one-paragraph-folded");
   await open.click();
   await expect(said.getByText(words, { exact: true })).toBeVisible();
 });

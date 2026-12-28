@@ -1,3 +1,4 @@
+import { captureProof, example } from "./demo-device.js";
 import { test, expect, capture, wear } from "./fixture.js";
 
 test.use({ entry: "domain", colorScheme: "light", permissions: ["clipboard-read", "clipboard-write"] });
@@ -56,7 +57,7 @@ test("浅深预设各自保存，系统和侧栏共用同一套选择，首帧�
   await colour(page, "#181818");
 });
 
-test("改字体、三色和对比度后，总台、菜单、项目、输入框、代码与图使用同一主题", async ({ page }) => {
+example("改字体、三色和对比度后，总台、菜单、项目、输入框、代码与图使用同一主题", async ({ page, prepare }) => {
   await page.goto(settings);
   await expect(preset(page,"light")).toBeVisible();
   await edit(page, "背景色", "#FFFAF0");
@@ -91,9 +92,26 @@ test("改字体、三色和对比度后，总台、菜单、项目、输入框�
   await expect(page.locator(".hm-nav a").first()).toHaveCSS("font-family", /Georgia/);
   await expect(page.locator(".app-name")).toHaveCSS("color", "rgb(34, 25, 50)");
   await page.goto("/c");
-  await page.locator("main textarea:visible").fill("照着说：\n\n正文\n\n```js\nconsole.log(42)\n```\n\n```mermaid\nflowchart LR\n A[开始] --> B[结束]\n```");
+  const prompt = "订单什么时候能发货？给我一段 JavaScript 示例，再画张流程图。";
+  const reply = [
+    "订单需要同时满足两个条件：已付款、有库存。",
+    "",
+    "```js",
+    "const canShip = order => order.paid && order.stock > 0;",
+    "```",
+    "",
+    "```mermaid",
+    "flowchart LR",
+    "  A[收到订单] --> B{已付款且有库存？}",
+    "  B -->|是| C[安排发货]",
+    "  B -->|否| D[暂缓发货]",
+    "```",
+  ].join("\n");
+  await prepare({ prompt, reply, title: "订单发货条件" });
+  await page.locator("main textarea:visible").fill(prompt);
   await control(page, "button", "发送消息").click();
   const answer = page.locator("[data-turn-answer]").last();
+  await expect(answer).toContainText("已付款、有库存");
   await expect(answer.locator("p").first()).toHaveCSS("font-family", /Georgia/);
   await expect(answer.locator("pre").first()).toHaveCSS("font-family", /Courier New/);
   const img = answer.locator("[data-diagram] figure img");
@@ -113,7 +131,11 @@ test("改字体、三色和对比度后，总台、菜单、项目、输入框�
     return { text: has(34, 25, 50), background: has(255, 250, 240) };
   });
   expect(painted).toEqual({ text: true, background: true });
-  await capture(page, "reply");
+  await expect(page.locator("[data-work-panel] [data-doing-card]")).toContainText("没有在做的");
+  const current = page.locator('[role="treeitem"][data-thread][aria-current="true"]');
+  await expect(current).toBeVisible();
+  await expect(current).not.toHaveClass(/is-running/);
+  await captureProof(page, "reply");
 });
 
 test("320px 导入自有主题，非法内容不改原值，浅深及字号互不覆盖", async ({ page }) => {
