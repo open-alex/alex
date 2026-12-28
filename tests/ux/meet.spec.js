@@ -366,6 +366,53 @@ test("同意卡放过了一天就作废，不会照着旧卡去看", async ({ pa
   await capture(page, "expired");
 });
 
+test.describe("同意卡的收起回执", () => {
+  test.use({ entry: "domain", viewport: { width: 390, height: 844 } });
+  test("说明写不进去时旧同意无效，重启恢复后只有一条收起说明", async ({ page, hubHome, site, request }) => {
+    test.setTimeout(50_000);
+    await past(hubHome, "claude", "shop", 1, "不授权的历史");
+    await begin(page);
+    await say(page, "叫我小周");
+    await button(page, "看看以前的对话").click();
+    await expect(button(page, "可以看")).toBeVisible();
+    const before = await own(page, "/meet");
+    expect(before.state).toBe("asking");
+    const read = async () => (await (await request.get("/api/v1/threads/" + before.thread_id)).json()).messages;
+    const prior = (await read()).map(m => m.ID);
+    const db = openFixtureDatabase(join(hubHome, "alex.db"));
+    try {
+      db.exec("CREATE TRIGGER no_receipt BEFORE INSERT ON messages WHEN NEW.sender_id='hub-receipt' AND instr(NEW.content,'没有看')>0 BEGIN SELECT RAISE(ABORT,'disk'); END");
+      db.prepare("UPDATE system_state SET value=json_set(value,'$.until',?) WHERE key='meet'").run(ago(1));
+    } finally { db.close(); }
+    const denied = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/api/v1/settings/meet"));
+    await button(page, "可以看").click();
+    expect((await denied).status()).toBe(409);
+    await site.restart();
+    await page.reload();
+    await expect(panel(page)).toHaveAttribute("data-meet", "asking");
+    expect((await own(page, "/meet")).state).toBe("asking");
+    expect((await read()).map(m => m.ID)).toEqual(prior);
+    const fixed = openFixtureDatabase(join(hubHome, "alex.db"));
+    try { fixed.exec("DROP TRIGGER no_receipt"); } finally { fixed.close(); }
+    // A device watcher can close the expired card here too. Even a retry of
+    // the stale consent request is never permission to read a new history.
+    const rejected = await request.post("/api/v1/settings/meet", {
+      data: { action: "allow", days: 30, thread_id: before.thread_id, devices: ["local"] },
+    });
+    expect(rejected.status()).toBe(409);
+    await expect.poll(async () => (await own(page, "/meet")).state).toBe("talking");
+    const after = await read();
+    const extra = after.filter(m => !prior.includes(m.ID));
+    expect(extra).toHaveLength(1);
+    expect(extra[0]).toMatchObject({ SenderID: "hub-receipt", SenderType: "system", Content: expect.stringContaining("什么都没有看") });
+    await page.reload();
+    await expect(page.getByText(/看以前对话的卡片放了一天没有点/)).toHaveCount(1);
+    await expect(button(page, "看看以前的对话")).toBeEnabled();
+    await expect(page.getByRole("main")).not.toContainText("不授权的历史");
+    await capture(page, "expiry-recovered");
+  });
+});
+
 test("写草稿时点停止就停在那里，由本人再试；这时说的别的话留到下一轮", async ({ page }) => {
   test.setTimeout(60_000);
   await begin(page);

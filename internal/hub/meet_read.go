@@ -114,6 +114,42 @@ func allowReading(ctx context.Context, h *Hub, m *meeting, q meetRequest) error 
 	return nil
 }
 
+// An earlier timer may be racing a fresh request, even in the same
+// conversation. Report an expiry only for the card that timed out.
+func expireMeeting(ctx context.Context, h *Hub, snapshot meeting) {
+	defer meetTurn(h, "record")()
+	before, err := h.store.GetSystemState(ctx, meetKey)
+	if err != nil {
+		return
+	}
+	var m meeting
+	if json.Unmarshal([]byte(before), &m) != nil || m.State != meetAsking || m.Thread != snapshot.Thread ||
+		!m.Until.Equal(snapshot.Until) || !h.now().After(m.Until) {
+		return
+	}
+	th, err := h.store.GetThread(ctx, m.Thread)
+	if err != nil {
+		return
+	}
+	m.State, m.Until = meetTalking, time.Time{}
+	after, err := json.Marshal(m)
+	if err != nil {
+		return
+	}
+	changed, err := h.store.SwapStateWithNotice(context.WithoutCancel(ctx), meetKey, before, string(after), domain.Message{
+		ChatID: th.ChatID, ThreadID: th.ID, SenderType: "system", SenderID: receiptSender, Direction: "internal",
+		Content: say.T("看以前对话的卡片放了一天没有点，已经收起，什么都没有看。想看的时候再点「看看以前的对话」。"),
+	})
+	if err != nil {
+		deviceLog.Printf("the expired meeting card of %s was not closed: %v", th.ID, err)
+		return
+	}
+	if changed {
+		h.bus.Publish("meet.updated", map[string]any{"thread_id": th.ID})
+		h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
+	}
+}
+
 // meetGoesOn takes the next step that is up to Alex. Everything it goes by is on
 // record, so it may be called at any time and after a restart.
 func meetGoesOn(ctx context.Context, h *Hub) {
@@ -124,15 +160,7 @@ func meetGoesOn(ctx context.Context, h *Hub) {
 	}
 	switch {
 	case m.State == meetAsking && h.now().After(m.Until): // no answer is no consent
-		if _, err = changeMeeting(ctx, h, func(m *meeting) error {
-			if m.State != meetAsking {
-				return errMeetMoved
-			}
-			m.State, m.Until = meetTalking, time.Time{}
-			return nil
-		}); err == nil {
-			_ = noteIn(ctx, h, m.Thread, say.T("看以前对话的卡片放了一天没有点，已经收起，什么都没有看。想看的时候再点「看看以前的对话」。"))
-		}
+		expireMeeting(ctx, h, m)
 	case m.State == meetReading:
 		for _, d := range m.Devices {
 			if d.open() {

@@ -48,12 +48,36 @@ func (s *Store) TakeSystemState(ctx context.Context, key, value string) (bool, e
 
 // SwapSystemState puts something else under a key, if what is kept there is still that.
 func (s *Store) SwapSystemState(ctx context.Context, key, value, next string) (bool, error) {
-	res, err := s.writer.ExecContext(ctx, `UPDATE system_state SET value=? WHERE key=? AND value=?`, next, key, value)
+	return swapSystemState(ctx, s.writer, key, value, next)
+}
+
+func swapSystemState(ctx context.Context, writer messageWriter, key, value, next string) (bool, error) {
+	res, err := writer.ExecContext(ctx, `UPDATE system_state SET value=? WHERE key=? AND value=?`, next, key, value)
 	if err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()
 	return n == 1, err
+}
+
+// SwapStateWithNotice makes the new state visible only when its explanation
+// is durable. Another writer winning the race leaves no notice behind.
+func (s *Store) SwapStateWithNotice(ctx context.Context, key, before, after string, notice domain.Message) (bool, error) {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if changed, err := swapSystemState(ctx, tx, key, before, after); err != nil || !changed {
+		return false, err
+	}
+	if _, err := appendMessage(ctx, tx, notice); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // SystemStates lists what is kept under the keys that begin with prefix, by what

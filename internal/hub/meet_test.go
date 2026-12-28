@@ -437,3 +437,60 @@ func TestWhatHeTookOutIsNotOfferedAgain(t *testing.T) {
 		t.Fatalf("forgotten: %v", m.Out)
 	}
 }
+
+// A missing receipt must not close the card, and keeping the expired card
+// until the write succeeds must not extend the owner's time to consent.
+func TestMeetingExpiryAndNoticeCommitTogether(t *testing.T) {
+	f := newMeeting(t)
+	ctx := t.Context()
+	old := f.talked().meeting
+	if old.State != meetAsking || old.Until.IsZero() {
+		t.Fatal("the history request did not open")
+	}
+	turns := count(t, f.h, "instructions")
+	check := func(state string, until time.Time, notices int) {
+		t.Helper()
+		m := f.look()
+		if m.Thread != old.Thread || m.State != state || !m.Until.Equal(until) {
+			t.Fatalf("card is %s until %v, want %s until %v", m.State, m.Until, state, until)
+		}
+		var got int
+		for _, msg := range openThread(t, f.h, old.Thread).Messages {
+			if msg.SenderType == "system" && msg.SenderID == receiptSender && strings.Contains(msg.Content, "没有看") {
+				got++
+			}
+		}
+		if got != notices {
+			t.Fatalf("got %d expiry notices, want %d", got, notices)
+		}
+		if count(t, f.h, "instructions") != turns || f.desk.count(protocol.MethodDispatchCommand) != 1 || f.laptop.count(protocol.MethodDispatchCommand) != 0 {
+			t.Fatal("work was queued or dispatched without consent")
+		}
+	}
+
+	mend := broken(t, f.h, "INSERT ON messages WHEN NEW.sender_id='hub-receipt' AND instr(NEW.content,'没有看')>0")
+	late := int64(consentStands + time.Hour)
+	f.passed.Store(late)
+	meetGoesOn(ctx, f.h)
+	check(meetAsking, old.Until, 0)
+	f.press(409, map[string]any{"action": "allow", "days": 30, "devices": []string{"nod_desk"}})
+	meetGoesOn(ctx, f.h)
+	check(meetAsking, old.Until, 0)
+	mend()
+	for range 3 {
+		meetGoesOn(ctx, f.h)
+		check(meetTalking, time.Time{}, 1)
+	}
+
+	fresh := f.press(200, map[string]any{"action": "ask"})
+	if fresh.Thread != old.Thread || !fresh.Until.After(old.Until) {
+		t.Fatal("the replacement card needs its own deadline on the same thread")
+	}
+	// Hold back the normal watcher. With both deadlines in the past, only
+	// matching the snapshot can keep the first expiry from closing the second.
+	defer meetTurn(f.h, "steps")()
+	defer f.passed.Store(late)
+	f.passed.Store(2 * late)
+	expireMeeting(ctx, f.h, old)
+	check(meetAsking, fresh.Until, 1)
+}
