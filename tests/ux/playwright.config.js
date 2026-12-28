@@ -8,7 +8,7 @@ const results = resolve(process.env.UX_RESULTS || "../../.alex-test/ux");
 const [part, parts] = (process.env.UX_SHARD || "").split("/").map(Number);
 export default defineConfig({
   outputDir: results + "/artifacts",
-  globalSetup: process.env.ALEX_UX_STRICT === "1" || selected ? "./go-seed.js" : undefined,
+  globalSetup: process.env.ALEX_UX_STRICT === "1" || selected ? ["./browser-health.js", "./go-seed.js"] : undefined,
   forbidOnly: !!process.env.ALEX_UX_STRICT,
   shard: parts ? { current: part, total: parts } : null,
   reporter: parts ? [["list"], ["blob", { outputDir: results + "/blob" }]] : [

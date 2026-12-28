@@ -1,5 +1,6 @@
 """Focused offline checks. Results are deliberately separate from a release receipt."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -99,6 +100,114 @@ def plan(paths):
     return files or CI, packages
 
 
+MODULE = "github.com/open-alex/alex"
+
+
+def failed_from(source):
+    """Only take file and test names from receipts. Never take paths or commands."""
+    files, packages, failed, package_failures = set(), {}, set(), set()
+    expected, required_ids = set(), set()
+    for folder in ("local", "mbp", "selected"):
+        path = source / folder / "flows.json"
+        if not path.is_file():
+            if path.parent.exists() or (source / (folder + ".log")).exists():
+                raise ValueError(f"{path} 缺失，无法核对该端的失败用例")
+            continue
+        data = json.loads(path.read_text())
+        scope = "selected" if folder == "selected" else "full"
+        if data.get("scope") != scope or not all(isinstance(data[key], list) for key in ("failed", "missing", "tests")):
+            raise ValueError(f"{path} 范围或格式不符")
+        if not data["tests"] and not data["failed"] and not data["missing"]:
+            raise ValueError(f"{path} 没有执行记录，请核对浏览器预检和启动日志")
+        rows = data["failed"] + [r for r in data["tests"] if r["attempts"] != ["passed"]]
+        for row in rows:
+            if not isinstance(row.get("id"), str) or not row["id"].strip():
+                raise ValueError(f"{path} 缺少失败用例的 ID")
+            required_ids.add(row["id"])
+        for name in [row["file"] for row in rows] + data["missing"]:
+            match = re.fullmatch(r"(?:(?:域名|有量) )?([A-Za-z0-9_][A-Za-z0-9_-]*)\.spec\.js", name)
+            if not match:
+                raise ValueError(f"{path} 无法定位页面用例 {name!r}")
+            files.add(match[1])
+            expected.add(name)
+
+    events = source / "go-events.jsonl"
+    if events.is_file():
+        completed = False
+        with events.open() as records:
+            for line in records:
+                row = json.loads(line)
+                completed |= row["Action"] in ("pass", "fail", "skip")
+                if row["Action"] != "fail":
+                    continue
+                pkg, name = row["Package"], row.get("Test", "")
+                rel = pkg.removeprefix(MODULE + "/")
+                if (pkg == rel or not re.fullmatch(r"[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*", rel)
+                        or not (ROOT / rel).is_dir() or (ROOT / rel).resolve() != ROOT / rel):
+                    raise ValueError(f"无法定位项目内的 Go 包 {pkg!r}")
+                failed.add(name or pkg)
+                if not name:
+                    package_failures.add("./" + rel)
+                    continue
+                top = name.split("/", 1)[0]
+                if not re.fullmatch(r"(?:Test|Fuzz)\w*", top) or top == "TestMain":
+                    raise ValueError(f"无法定位 Go 顶层测试 {name!r}")
+                packages.setdefault("./" + rel, set()).add(top)
+        if not completed:
+            raise ValueError(f"{events} 中没有完成的 Go 测试记录")
+    gates = source / "gates.json"
+    if gates.is_file():
+        data = json.loads(gates.read_text())
+        unknown = (set(data["failed"]) - failed) | set(data["missing"]) | set(data["unexpected"])
+        if unknown or not data["tests"] or data["tests"] != data["ended"]:
+            raise ValueError(f"Go 回执不完整或有无法定位的失败，请核对 {gates} 和 {events} {sorted(unknown)!r}")
+    elif not events.exists() and (source / "go.log").exists():
+        if re.search(r"(?m)^(?:FAIL\b|.*--- FAIL:)", (source / "go.log").read_text()):
+            raise ValueError(f"Go 检查未通过但没有 {events}，请按 go.log 单独复验")
+    if lost := package_failures - packages.keys():
+        raise ValueError(f"Go 仅有包级失败，请检查编译日志并单独复验 {sorted(lost)}")
+    if not files and not packages:
+        raise ValueError("没有可定位的失败用例，请指定含浏览器或 Go 失败回执的回归根目录")
+    return files, packages, expected, required_ids
+
+
+def saved_candidate(source, out):
+    """Reuse only this checkout's retained binary. Validate a private copy before running it."""
+    binary, log = source / "alex", source / "build.log"
+    if (source.parent != ROOT / ".alex-test" or not re.fullmatch(r"regression-\d{8}-\d{6}\.[A-Za-z0-9]+", source.name)
+            or any(not f.is_file() or f.is_symlink() for f in (binary, log))):
+        return None
+    try:
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+        head = git("rev-parse", "HEAD")
+        if git("status", "--porcelain", "--untracked-files=normal"):
+            return None
+        text = log.read_text()
+        commits = re.findall(r"^alex [\d.]+ \(protocol=\d+, commit=([^)]+)\)$", text, re.M)
+        sums = re.findall(r"^([a-f0-9]{64})  bin/alex$", text, re.M)
+        if commits != [head] or len(sums) != 1:
+            return None
+        raw = binary.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != sums[0]:
+            return None
+        # Inspect the Go build stamp without executing the old program. A
+        # matching text log alone is not sufficient to run an arbitrary file.
+        copy = out / "alex"
+        copy.write_bytes(raw)
+        metadata = subprocess.check_output(["go", "version", "-m", copy], text=True, stderr=subprocess.DEVNULL)
+        stamp = re.escape(MODULE + "/internal/version.Commit=" + head)
+        if ("\tpath\t" + MODULE + "/cmd/alex" not in metadata.splitlines()
+                or not re.search(stamp + r'(?=[\s"]|$)', metadata)):
+            copy.unlink()
+            return None
+        copy.chmod(0o700)
+        print(f"复用已核验构建 {head} {sums[0]}", flush=True)
+        return copy
+    except (OSError, UnicodeError, subprocess.CalledProcessError):
+        return None
+
+
 def run(command, log, cwd=ROOT, **env):
     print("+", " ".join(map(str, command)), flush=True)
     with log.open("a") as output, subprocess.Popen(command, cwd=cwd, env={**os.environ, **env},
@@ -109,7 +218,7 @@ def run(command, log, cwd=ROOT, **env):
         return job.wait()
 
 
-def browser(specs, out, binary):
+def browser(specs, out, binary, expected=(), required_ids=()):
     with tempfile.TemporaryDirectory(prefix="alex-quick-") as temp:
         root = Path(temp)
         if not binary:
@@ -136,36 +245,78 @@ def browser(specs, out, binary):
         if not report.is_file():
             print("UX_MISSING selected/flows.json")
             return 1
-        flow = json.loads(report.read_text())
-        return int(bool(status or flow["scope"] != "selected" or flow["failed"] or flow["missing"]))
+        try:
+            flow = json.loads(report.read_text())
+            rows = flow["tests"]
+            ran = {row["file"] for row in rows if row["attempts"] == ["passed"]}
+            missing = (set(specs) | set(expected)) - ran
+            seen = {row["id"] for row in rows}
+            lost = set(required_ids) - seen
+            if lost or len(seen) != len(rows) or not all(isinstance(i, str) and i.strip() for i in seen):
+                print("UX_MISSING 用例 ID 缺失或重复", report, sorted(lost))
+                return 1
+            if missing or any(row["attempts"] != ["passed"] for row in rows):
+                print("UX_MISSING 未全部一次通过，请核对", report, sorted(missing))
+                return 1
+            return int(bool(status or flow["scope"] != "selected" or flow["failed"] != [] or flow["missing"] != []))
+        except (OSError, ValueError, TypeError, KeyError) as err:
+            print("UX_MISSING 浏览器回执无效", report, err)
+            return 1
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ci-binary", type=Path, help="run the mandatory CI browser set on this candidate")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--failed-from", type=Path, metavar="DIR", help="本机定向复验上一轮未通过的页面文件和 Go 顶层测试")
+    mode.add_argument("--ci-binary", type=Path, help="run the mandatory CI browser set on this candidate")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     for key in (HERE / "offline-vars.txt").read_text().split():
         os.environ.pop(key, None)
-    if args.ci_binary:
+    source = args.failed_from.resolve() if args.failed_from else None
+    expected, required_ids = set(), set()
+    if source:
+        try:
+            files, packages, expected, required_ids = failed_from(source)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as err:
+            parser.error(f"无法安全复验 {source}: {err}")
+    elif args.ci_binary:
         files, packages = CI, {}
     elif explicit := os.environ.get("UX_SPECS"):
         files, packages = set(f.removesuffix(".spec.js") for f in explicit.split()), {}
     else:
         files, packages = plan(changed())
     specs = sorted(f + ".spec.js" for f in files)
-    if not files or not all(re.fullmatch(r"[a-zA-Z0-9_-]+\.spec\.js", f) and (HERE / f).is_file() for f in specs):
+    if not specs and not (source and packages):
+        parser.error("没有选中页面文件")
+    if not all(re.fullmatch(r"[a-zA-Z0-9_-]+\.spec\.js", f) and (HERE / f).is_file()
+               and not (HERE / f).is_symlink() for f in specs):
         raise SystemExit("找不到指定的页面用例 " + str(specs))
     destination = args.out or ROOT / ".alex-test"
+    if source and destination.resolve().is_relative_to(source):
+        parser.error("复验输出不能写入原回归目录")
     destination.mkdir(exist_ok=True, parents=True)
     out = Path(tempfile.mkdtemp(prefix="fast-", dir=destination)).resolve()
     print("定向检查，不作发布证据", out, flush=True)
-    (out / "plan.json").write_text(json.dumps({"specs": specs, "go": {p: sorted(t) for p, t in packages.items()}}, indent=2))
+    selection = {"specs": specs, "go": {p: sorted(t) for p, t in packages.items()}}
+    binary = args.ci_binary.resolve() if args.ci_binary else None
+    if source:
+        print("仅在本机复验失败的浏览器文件与 Go 测试，不替代双机、Linux、lint 和 eval", flush=True)
+        selection.update(scope="selected", failed_from=str(source), required_files=sorted(expected), required_ids=sorted(required_ids))
+        if specs:
+            binary = saved_candidate(source, out)
+            selection["binary"] = "retained" if binary else "rebuild"
+            if not binary:
+                print("不满足原构建复用条件，将从当前工作树重新构建", flush=True)
+    (out / "plan.json").write_text(json.dumps(selection, indent=2))
     status = 0
     for package, tests in packages.items():
         # If there is no paired test file, vet the complete package instead of
         # claiming that an empty test selection passed.
-        if package == "./tests/checks" or tests:
+        if source:
+            match = "^(" + "|".join(sorted(tests)) + ")$"
+            cmd = ["go", "test", "-count=1", "-race", "-timeout=30m", "-json", "-run", match, package]
+        elif package == "./tests/checks" or tests:
             match = ["-run", "^(" + "|".join(sorted(tests)) + ")$"] if tests and package != "./tests/checks" else []
             if package == "./internal/hub" and tests == {"TestEveryStartOfATurnHasARow"}:
                 # Preserve the full package vet for an otherwise unpaired file.
@@ -175,7 +326,29 @@ def main():
             cmd = ["go", "vet", package]
         if run(cmd, out / "go.log"):
             status = 1
-    if browser(specs, out, args.ci_binary.resolve() if args.ci_binary else None):
+    if source and packages:
+        # A deleted or renamed test makes go test -run exit successfully
+        # without doing any work. Check the names that actually finished.
+        pending = {(MODULE + p[1:], name) for p, tests in packages.items() for name in tests}
+        with (out / "go.log").open() as log, (out / "go-events.jsonl").open("w") as events:
+            for line in log:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if row.get("Action") in ("pass", "skip", "fail"):
+                    events.write(line)
+                    if row["Action"] == "fail":
+                        status = 1
+                    if row["Action"] != "skip":
+                        pending.discard((row.get("Package"), row.get("Test")))
+            for pkg, name in sorted(pending):
+                # Keep a missing name in the next retry's input too.
+                print(json.dumps({"Action": "fail", "Package": pkg, "Test": name, "Reason": "not run"}), file=events)
+        if pending:
+            print("Go 未通过或没有运行", sorted(pending))
+            status = 1
+    if specs and browser(specs, out, binary, expected, required_ids):
         status = 1
     print("定向检查结果", out)
     return status

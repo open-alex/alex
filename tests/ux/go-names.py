@@ -1,7 +1,9 @@
 """Inventory, partition and audit the Go tests, including tests in broken packages."""
 import datetime
+import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -91,10 +93,68 @@ def split(out, share, workers):
     (Path(out) / "names").write_text("\n".join(mine) + "\n")
     # A single workstation takes all four Hub shares. Let the next free
     # worker take a fresh batch without changing the cap on active workers.
-    # On CI the matrix already splits this load across separate machines.
-    batches = int(workers) * (4 if total == 1 else 1)
+    # CI also needs more than one batch per worker. A slow test must not
+    # leave other workers idle for the rest of their share.
+    batches = int(workers) * (4 if total == 1 else 5)
     for group in balance(mine, min(len(mine), batches), weights):
         print("|".join(group))
+
+
+def identity(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as binary:
+        for chunk in iter(lambda: binary.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return {"commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+            "toolchain": subprocess.check_output(["go", "version"], text=True).strip(),
+            "sha256": digest.hexdigest()}
+
+
+def seal(folder):
+    root = Path(folder)
+    (root / "build.json").write_text(json.dumps(identity(root / "hub.test")) + "\n")
+
+
+def unseal(folder, dest):
+    # Artifacts are scoped to this run. Never silently recompile a missing
+    # or different program, and check the private copy before making it executable.
+    root = Path(folder)
+    shutil.copyfile(root / "hub.test", dest)
+    if identity(Path(dest)) != json.loads((root / "build.json").read_text()):
+        raise ValueError("Hub test binary, revision or Go toolchain mismatch")
+    Path(dest).chmod(0o700)
+
+
+def merge(folder, count):
+    # Only canonical streams from this workflow run are admissible. Never
+    # fall back to a historical attempt if a rerun lost its stream.
+    expected = {"events-rest", *(f"events-{i}" for i in range(int(count)))}
+    present = {p.name for p in Path(folder).iterdir()}
+    if present != expected:
+        missing = sorted(p.removeprefix("events-") for p in expected - present)
+        raise ValueError(f"missing test lanes: {missing}, unexpected: {sorted(present - expected)}")
+    for lane in sorted(expected):
+        path = Path(folder) / lane / "events.jsonl"
+        if not path.stat().st_size:
+            raise ValueError("empty test artifact " + str(path))
+        with path.open("rb") as source:
+            shutil.copyfileobj(source, sys.stdout.buffer)
+
+
+def watch(path, source=None):
+    # Show a failure as it happens. The unmodified stream, including every
+    # subsequent batch, is still required by missing(), gates.py and costs().
+    with open(path, "wb") as events:
+        for line in source if source is not None else sys.stdin.buffer:
+            events.write(line)
+            if b'"fail"' not in line:
+                continue
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict) and event.get("Action") == "fail":
+                print("GO_FAILED", event.get("Package", ""), event.get("Test", ""), file=sys.stderr, flush=True)
 
 
 def run_batches(out, package, workers):
@@ -108,8 +168,9 @@ def run_batches(out, package, workers):
         args = ["go", "tool", "test2json", "-t", "-p", package, str(root / "hub.test"),
                 "-test.count=1", "-test.timeout=30m", "-test.paniconexit0", "-test.v=test2json",
                 "-test.run", "^(" + names + ")$"]
-        with (root / f"out.hub.{index}").open("wb") as events:
-            return subprocess.run(args, stdout=events).returncode
+        with subprocess.Popen(args, stdout=subprocess.PIPE) as process:
+            watch(root / f"out.hub.{index}", process.stdout)
+            return process.wait()
 
     # Collect every result, even after an early failure. Keeping each stream
     # intact also lets the cost estimator use the correct batch start time.
@@ -142,4 +203,6 @@ def missing(names, part, hub, share=None):
 
 
 if __name__ == "__main__":
-    sys.exit({"list": listed, "split": split, "run": run_batches, "costs": costs, "missing": missing}[sys.argv[1]](*sys.argv[2:]))
+    actions = {"list": listed, "split": split, "run": run_batches, "costs": costs, "missing": missing,
+               "seal": seal, "unseal": unseal, "watch": watch, "merge": merge}
+    sys.exit(actions[sys.argv[1]](*sys.argv[2:]))

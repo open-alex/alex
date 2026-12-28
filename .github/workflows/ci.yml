@@ -59,40 +59,110 @@ jobs:
           node --test tests/ux/gate-audit.mjs
           python3 tests/ux/fast.py --ci-binary bin/alex --out "$RUNNER_TEMP/browser"
 
-  # internal/hub takes several times as long as all other packages together, so it has
-  # four machines of its own. The regression runs the same script.
-  tests:
+  # This lane can start immediately. It never waits for the Hub toolchain
+  # or for Web validation. Retain a failed attempt separately on re-run.
+  rest:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [hub 1/4, hub 2/4, hub 3/4, hub 4/4, rest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          # A cache apart from the other job, which compiles nothing with the race detector.
           cache-dependency-path: |
             go.sum
             tests/ux/go-tests.sh
+      - name: Other packages with race detector
+        shell: bash
+        run: bash tests/ux/go-tests.sh rest | tee "$RUNNER_TEMP/events.jsonl" | python3 tests/ux/gates.py "$RUNNER_TEMP" --part --without TestPiNativeLoopback
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: events-rest
+          path: ${{ runner.temp }}/events.jsonl
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-rest-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/events.jsonl
+          if-no-files-found: error
+          retention-days: 1
+
+  # Compile the race-instrumented Hub test program once for this specific
+  # revision. The four runners still discover, execute and audit their tests.
+  hub-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tests/ux/go-tests.sh
+      - name: Compile Hub with race detector
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/hub"
+          go test -race -c -o "$RUNNER_TEMP/hub/hub.test" ./internal/hub
+          python3 tests/ux/go-names.py seal "$RUNNER_TEMP/hub"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hub-race-${{ github.sha }}
+          path: ${{ runner.temp }}/hub
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 1
+          retention-days: 1
+
+  tests:
+    needs: hub-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [hub 1/4, hub 2/4, hub 3/4, hub 4/4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tests/ux/go-tests.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: hub-race-${{ github.sha }}
+          path: ${{ runner.temp }}/hub
       - name: Tests with race detector
         shell: bash
-        # Pi is not installed here. Its protocol is replayed all the same.
-        run: bash tests/ux/go-tests.sh ${{ matrix.part }} | tee "$RUNNER_TEMP/events.jsonl" | python3 tests/ux/gates.py "$RUNNER_TEMP" --part --without TestPiNativeLoopback
+        run: bash tests/ux/go-tests.sh ${{ matrix.part }} "$RUNNER_TEMP/hub" | tee "$RUNNER_TEMP/events.jsonl" | python3 tests/ux/gates.py "$RUNNER_TEMP" --part --without TestPiNativeLoopback
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: events-${{ strategy.job-index }}
           path: ${{ runner.temp }}/events.jsonl
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/events.jsonl
+          if-no-files-found: error
           retention-days: 1
 
-  # One of them may lose a test, or both may leave out the same. Together they
-  # have to have run every test there is, and every gate of a release. When one
-  # failed, this still says what is missing, and fails too.
+  # Re-running failed jobs leaves successful lanes on their original attempt.
+  # One canonical artifact per lane. On failure keep an independent archive
+  # per attempt outside this pattern. Never search archives for a missing pass.
   gates:
-    needs: [check, tests]
+    needs: [check, hub-build, tests, rest]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -100,10 +170,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          pattern: events-*
           path: parts
       - name: Every test and every gate
         shell: bash
-        run: cat parts/*/events.jsonl | python3 tests/ux/gates.py "$RUNNER_TEMP" --without TestPiNativeLoopback
+        run: python3 tests/ux/go-names.py merge parts 4 | python3 tests/ux/gates.py "$RUNNER_TEMP" --without TestPiNativeLoopback
       - name: All checks passed
         if: always()
-        run: test "${{ needs.tests.result }}" = success && test "${{ needs.check.result }}" = success
+        run: test "${{ needs.tests.result }}" = success && test "${{ needs.check.result }}" = success && test "${{ needs.hub-build.result }}" = success && test "${{ needs.rest.result }}" = success

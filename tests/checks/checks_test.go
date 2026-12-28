@@ -158,18 +158,42 @@ func TestGoTestsAreDealtOutOnce(t *testing.T) {
 	if parts == nil {
 		t.Fatal("the workflow deals out nothing")
 	}
+	// Same artifact for each Hub share, just like the hosted run. The rest
+	// lane is independent of the Hub build and starts immediately.
+	artifact := t.TempDir()
+	env := []string{"TESTS=" + script(t, "ux/go-tests.sh"), "GATES=" + script(t, "ux/gates.py"),
+		"NAMES=" + script(t, "ux/go-names.py"), "HUB_BUILD=" + artifact, "ALEX_HUB_PROCESSES=2"}
+	if said, code := bash(t, dir, `set -e
+git init -q .
+git -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit --allow-empty -qm init
+go test -race -c -o "$HUB_BUILD/hub.test" ./internal/hub
+python3 "$NAMES" seal "$HUB_BUILD"`, env...); code != 0 {
+		t.Fatalf("shared Hub build: %s", said)
+	}
 	ran := map[string]int{}
-	for part := range strings.SplitSeq(parts[1], ", ") {
+	for part := range strings.SplitSeq(parts[1]+", rest", ", ") {
 		out := t.TempDir()
-		said, _ := bash(t, dir, `bash "$TESTS" $PART | python3 "$GATES" "$OUT" --part`,
-			"TESTS="+script(t, "ux/go-tests.sh"), "GATES="+script(t, "ux/gates.py"), "OUT="+out, "PART="+part, "ALEX_HUB_PROCESSES=2")
+		said, code := bash(t, dir, `set -o pipefail
+if [[ "$PART" == rest ]]; then bash "$TESTS" rest; else bash "$TESTS" $PART "$HUB_BUILD"; fi | python3 "$GATES" "$OUT" --part`,
+			append(env, "OUT="+out, "PART="+part)...)
 		events, bad := read(t, out, "go-events.jsonl"), false
 		for _, one := range regexp.MustCompile(`"Action": ?"(?:pass|fail)".*"Test": ?"(Test[A-F])"`).FindAllStringSubmatch(events, -1) {
 			ran[one[1]]++
 			bad = bad || one[1] == "TestB"
 		}
-		if failed := receiptIn(t, out).Failed; slices.Contains(failed, "TestB") != bad || !bad && len(failed) > 0 {
+		if failed := receiptIn(t, out).Failed; (code != 0) != bad || slices.Contains(failed, "TestB") != bad || !bad && len(failed) > 0 {
 			t.Errorf("%s failed with %v\n%s", part, failed, said)
+		}
+	}
+	for _, corruption := range []string{
+		`git -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit --allow-empty -qm later`,
+		`python3 "$NAMES" seal "$HUB_BUILD"; printf '{}' >"$HUB_BUILD/build.json"`,
+		`python3 "$NAMES" seal "$HUB_BUILD"; printf X >>"$HUB_BUILD/hub.test"`,
+	} {
+		said, code := bash(t, dir, "set -e\n"+corruption+`
+bash "$TESTS" hub 1/4 "$HUB_BUILD"`, env...)
+		if code == 0 || !strings.Contains(said, "mismatch") {
+			t.Errorf("accepted different revision or binary: %s", said)
 		}
 	}
 	for _, name := range []string{"TestA", "TestB", "TestC", "TestD", "TestE", "TestF"} {
@@ -576,19 +600,31 @@ func TestWorkflowOnGitHub(t *testing.T) {
 			}
 		}
 	}
-	if piped != 2 {
+	if piped != 3 {
 		t.Errorf("%d steps read the tests", piped)
 	}
 	_, gates, found := strings.Cut(flow, "\n  gates:")
-	if !found || !strings.Contains(gates, "\n    needs: [check, tests]\n") || !strings.Contains(gates, "\n    if: always()\n") {
+	if !found || !strings.Contains(gates, "\n    needs: [check, hub-build, tests, rest]\n") || !strings.Contains(gates, "\n    if: always()\n") {
 		t.Fatalf("the last job is left out when a part failed:\n%s", gates)
 	}
 	if !strings.Contains(gates, `run: test "${{ needs.tests.result }}" = success && test "${{ needs.check.result }}" = success`) || !strings.Contains(flow, "python3 tests/ux/fast.py --ci-binary bin/alex") {
 		t.Errorf("a part that failed does not fail the last job:\n%s", gates)
 	}
-	upload, _, _ := strings.Cut(flow[strings.Index(flow, "actions/upload-artifact"):], "\n\n")
-	if !strings.Contains(upload, "if: always()") {
-		t.Errorf("a part that failed leaves nothing for the last job to read:\n%s", upload)
+	for _, job := range []string{"hub-build", "rest"} {
+		if !strings.Contains(gates, `test "${{ needs.`+job+`.result }}" = success`) {
+			t.Error(job + " does not fail the gate")
+		}
+	}
+	if strings.Count(flow, "go test -race -c ") != 1 || strings.Count(flow, "hub-race-${{ github.sha }}") != 2 ||
+		!strings.Contains(flow, `go-tests.sh ${{ matrix.part }} "$RUNNER_TEMP/hub"`) ||
+		!strings.Contains(flow, "part: [hub 1/4, hub 2/4, hub 3/4, hub 4/4]") ||
+		!strings.Contains(flow, "go-tests.sh rest |") || !strings.Contains(gates, "go-names.py merge parts 4 ") {
+		t.Fatal("expected one Hub build, four consumers and an independent rest lane")
+	}
+	if strings.Count(flow, "uses: actions/upload-artifact@v4\n        if: always()") != 2 ||
+		strings.Count(flow, "-${{ github.run_attempt }}") != 2 || strings.Count(flow, "name: failed-") != 2 ||
+		strings.Count(flow, "overwrite: true") != 3 || !strings.Contains(gates, "pattern: events-*") {
+		t.Fatal("a failed lane or previous attempt would lose its event stream")
 	}
 }
 

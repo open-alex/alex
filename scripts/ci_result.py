@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """等 GitHub 上一个提交的检查跑完，没过就说出哪里没过。推送后运行 make ci-result。
 
-  ci_result.py [提交]     不写就是当前提交
+  ci_result.py [提交]     不写就是当前提交。只读检查结果和复验记录，不触发重跑。
 
 退出码 0 是通过，1 是没过，2 是查不到结果。
 """
@@ -10,9 +10,13 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+FIRST = re.compile(r"(?:INFRA|GO_FAILED)\s+.+|missing test lanes: \[[^\]]+\]|empty test artifact .+")
+NO_BUILD = re.compile(r"Artifact not found for name:\s*hub-race-([a-f0-9]{40})\b", re.I)
+NO_LANES = re.compile(r"missing test lanes:\s*\[([^\]\r\n]+)\]")
 FAILURE = re.compile(r"(UX_(?:FAILED|MISSING) [^\r\n]*|--- FAIL: \S+|panic: test timed out.*|FAIL\t\S+|##\[error\].*)")
 
 
@@ -20,9 +24,9 @@ class Unknown(Exception):
     """查不到结果，原因直接给人看。"""
 
 
-def gh(*command):
+def gh(*command, timeout=60):
     try:
-        done = subprocess.run(["gh", *command], cwd=REPO, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
+        done = subprocess.run(["gh", *command], cwd=REPO, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Unknown(f"gh 用不了：{error}")
     if done.returncode:
@@ -32,29 +36,159 @@ def gh(*command):
 
 def latest(commit):
     # 只看推送后的检查。合并请求的检查也挂在这个提交名下，跑的却是它和目标分支合起来的样子。
-    found = json.loads(gh("run", "list", "--workflow", "ci.yml", "--event", "push", "--commit", commit, "--limit", "1", "--json", "databaseId,status,conclusion,url"))
-    return found[0] if found else None
+    try:
+        found = json.loads(gh("run", "list", "--workflow", "ci.yml", "--event", "push", "--commit", commit,
+                              "--branch", "main", "--limit", "1", "--json", "databaseId,status,conclusion,url"))
+    except ValueError as error:
+        raise Unknown("GitHub 检查列表不是有效的 JSON") from error
+    if not isinstance(found, list) or len(found) > 1:
+        raise Unknown("GitHub 检查列表格式不符")
+    if not found:
+        return None
+    run = found[0]
+    if (not isinstance(run, dict) or type(run.get("databaseId")) is not int or run["databaseId"] <= 0
+            or not isinstance(run.get("url"), str) or not run["url"].strip()
+            or run.get("status") not in ("completed", "queued", "in_progress", "waiting", "pending", "requested")
+            or (run["status"] == "completed" and (not isinstance(run.get("conclusion"), str) or not run["conclusion"].strip()))):
+        raise Unknown("GitHub 检查记录缺少有效的编号、链接、状态或结论")
+    return run
 
 
 def failed(run):
     return bool(run) and run["status"] == "completed" and run["conclusion"] != "success"
 
 
-def reasons(run):
-    """没过的用例、包和步骤。日志取不到不影响结论。"""
+def failed_log(run):
     try:
-        log = gh("run", "view", str(run["databaseId"]), "--log-failed")
+        return gh("run", "view", str(run["databaseId"]), "--log-failed")
     except Unknown:
         return ""
-    return "\n".join(list(dict.fromkeys(match[1] for match in map(FAILURE.search, log.splitlines()) if match))[:20])
 
 
-def verdict(commit, run):
+def reasons(log):
+    """先说探针或分片给出的原因。预检阻止执行的用例没有业务失败。"""
+    priority, rest = {}, {}
+    for line in log.splitlines():
+        if match := FIRST.search(line):
+            priority[match[0]] = None
+        elif match := FAILURE.search(line):
+            rest[match[1]] = None
+    if any(line.startswith("INFRA ") for line in priority):
+        rest = {line: None for line in rest if not (line.startswith("UX_FAILED ") and line.endswith("(not run)"))}
+    first = sorted(priority, key=lambda text: not text.startswith("INFRA "))
+    return "\n".join([*first, *rest][:20])
+
+
+def verdict(commit, run, log=None):
     """一句结论，没过时带上原因。"""
     if not failed(run):
         return f"{commit[:8]} 在 GitHub 上的检查通过了：{run['url']}"
     how = "" if run["conclusion"] == "failure" else f"（{run['conclusion']}）"
-    return f"{commit[:8]} 在 GitHub 上的检查没有通过{how}：{run['url']}\n{reasons(run)}".rstrip()
+    why = reasons(failed_log(run) if log is None else log)
+    return f"{commit[:8]} 在 GitHub 上的检查没有通过{how}：{run['url']}\n{why}".rstrip()
+
+
+def details(commit, run, *, first=False):
+    """只给命令行补充说明。旧版 gh 没有 attempt 字段时仍使用完整检查的结论。"""
+    fields = "databaseId,headSha,headBranch,event,status,conclusion,attempt,createdAt,updatedAt,jobs"
+    attempt = ["--attempt", "1"] if first else []
+    try:
+        info = json.loads(gh("run", "view", str(run["databaseId"]), *attempt, "--json", fields, timeout=10))
+    except (Unknown, ValueError):
+        return {}
+    # 从列表读到完成后，有人可能又开始了一轮。不同提交或未完成的明细不能混入。
+    if (not isinstance(info, dict) or info.get("databaseId") != run["databaseId"]
+            or info.get("event") != "push" or info.get("headBranch") != "main" or info.get("headSha") != commit
+            or info.get("status") != "completed" or not info.get("conclusion")
+            or type(info.get("attempt")) is not int or info["attempt"] < 1
+            or (first and info["attempt"] != 1) or (not first and info.get("conclusion") != run["conclusion"])):
+        return {}
+    if not isinstance(info.get("jobs"), list):
+        info["jobs"] = []
+    return info
+
+
+def elapsed(start, info):
+    """从首次排队到这一轮最后一个任务结束的时间。并行任务不累加。"""
+    def parse(value):
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+    try:
+        ends = [parse(job["completedAt"]) for job in info.get("jobs", []) if isinstance(job, dict) and job.get("completedAt")]
+        end = max(ends) if ends else parse(info["updatedAt"])
+        seconds = int((end - parse(start)).total_seconds())
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return "未知"
+    minutes, rest = divmod(seconds, 60)
+    return f"{minutes}分{rest:02d}秒" if seconds >= 0 else "未知"
+
+
+def missing_artifacts(commit, log, jobs):
+    """只认本次日志明确报缺的依赖。失败任务自己会重建的产物除外。"""
+    names = {j["name"] for j in jobs if isinstance(j.get("name"), str)}
+    rebuilt = "hub-build" in names
+    if not rebuilt and commit in NO_BUILD.findall(log):
+        return "Hub 测试程序"
+    missing = {lane for group in NO_LANES.findall(log) for lane in re.findall(r"'(?:events-)?(rest|\d+)'", group)}
+    missing.update(re.findall(r"empty test artifact (?:\S*/)?events-(rest|\d+)/events\.jsonl", log))
+    if not missing or not names:
+        return ""
+    # 矩阵的工件从 0 编号，页面上的 hub 1/4 从 1 编号。
+    if names & {"rest", "tests (rest)"}:
+        missing.discard("rest")
+    if rebuilt:
+        missing &= {"rest"}
+    for name in names:
+        if match := re.fullmatch(r"tests \(hub (\d+)/\d+\)", name):
+            missing.discard(str(int(match[1]) - 1))
+    return "分片记录 " + "、".join("events-" + lane for lane in sorted(missing)) if missing else ""
+
+
+def past_retention(start):
+    try:
+        began = datetime.fromisoformat(start.replace("Z", "+00:00"))
+        return datetime.now(timezone.utc) - began >= timedelta(days=1)
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def report(commit, run):
+    """保留首轮失败的线索。只给复验命令提示，从不发起重跑。"""
+    log = failed_log(run) if failed(run) else ""
+    print(verdict(commit, run, log), flush=True)
+    current = details(commit, run)
+    count = current.get("attempt", 0)
+    first = details(commit, run, first=True) if count > 1 else current
+    start = first.get("createdAt") or current.get("createdAt")
+    if current:
+        print(f"共 {count} 轮，首轮耗时 {elapsed(start, first)}，总耗时 {elapsed(start, current)}（含排队及复验间隔）")
+    if failed(run) or count > 1:
+        result = "未通过" if failed(first) else "通过" if first else "结果未取得"
+        print(f"首轮{result}  {run['url'].rstrip('/')}/attempts/1")
+
+    def show_failed(label, info):
+        jobs = [j for j in info.get("jobs", []) if isinstance(j, dict)
+                and j.get("conclusion") in ("failure", "timed_out", "cancelled", "startup_failure", "action_required")]
+        for job in jobs:
+            name = job.get("name") or "未命名任务"
+            kind = "分片" if name == "rest" or str(name).startswith("tests (") else "任务"
+            print(f"{label}未通过的{kind}  {name}  {job.get('url', '')}".rstrip())
+        return jobs
+
+    if count > 1:
+        show_failed("首轮", first)
+    if failed(run):
+        jobs = show_failed("本轮", current)
+        if missing := missing_artifacts(commit, log, jobs):
+            print(f"本次检查缺少所需工件（{missing}），只复验失败任务不能补齐。可用 gh run rerun {run['databaseId']} 重跑整次检查。")
+            return
+        if current and past_retention(start):
+            print("首次排队已超过 1 天，Hub 测试程序和分片记录只保留 1 天，复验时可能已过期。")
+        # gates 依赖所有上游任务，重跑失败的分片会连带重跑汇总。
+        direct = [job for job in jobs if job.get("name") != "gates"]
+        job_id = direct[0].get("databaseId") if len(direct) == 1 else None
+        target = f"--job {job_id}" if type(job_id) is int and job_id > 0 else f"{run['databaseId']} --failed"
+        print(f"若确认是临时故障，可用 gh run rerun {target} 只复验失败任务和依赖它的检查。")
 
 
 def wait(commit, appear=0, finish=3600):
@@ -85,7 +219,7 @@ def main():
     except Unknown as error:
         print(f"没看到 GitHub 上的检查结果：{error}", file=sys.stderr)
         return 2
-    print(verdict(commit, run))
+    report(commit, run)
     return int(failed(run))
 
 

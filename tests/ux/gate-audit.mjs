@@ -11,6 +11,73 @@ import { gitToolPath } from "./git-tool.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
+import browserHealth, { exercise } from "./browser-health.js";
+
+test("only strict runs probe Chromium and a second failure leaves the gate incomplete", async () => {
+  const original = process.env.ALEX_UX_STRICT;
+  const use = { launchOptions: { args: ["--ignore-certificate-errors"] }, viewport: { width: 1440, height: 900 }, locale: "zh-CN" };
+  const config = { projects: [{ use }] };
+  let calls = 0;
+  const down = async () => { calls++; throw new Error("no frames"); };
+  try {
+    delete process.env.ALEX_UX_STRICT;
+    await browserHealth(config, down);
+    assert.equal(calls, 0);
+    process.env.ALEX_UX_STRICT = "1";
+    await assert.rejects(browserHealth(config, down), /INFRA.*incomplete.*no frames/);
+    assert.equal(calls, 2);
+    process.env.ALEX_UX_STRICT = "selected";
+    await browserHealth(config, async (options) => {
+      assert.deepEqual(options, use);
+      if (++calls === 3) throw new Error("temporary failure");
+    });
+    assert.equal(calls, 4);
+  } finally {
+    if (original === undefined) delete process.env.ALEX_UX_STRICT;
+    else process.env.ALEX_UX_STRICT = original;
+  }
+});
+
+test("the probe requires two frames, a working click and a PNG, and closes the browser on failure", async () => {
+  for (const fault of ["frames", "click", "screenshot", null]) {
+    let closed = 0, frames = 0, clicked = false, captured = false;
+    const page = {
+      setDefaultTimeout() {},
+      async setContent() {},
+      evaluate: (render) => {
+        const previous = globalThis.requestAnimationFrame;
+        try {
+          globalThis.requestAnimationFrame = (fn) => {
+            if (++frames === 2 && fault === "frames") return;
+            fn();
+          };
+          return render();
+        } finally {
+          if (previous === undefined) delete globalThis.requestAnimationFrame;
+          else globalThis.requestAnimationFrame = previous;
+        }
+      },
+      getByRole: () => ({
+        click: async () => { clicked = true; },
+        textContent: async () => clicked && fault !== "click" ? "clicked" : "ready",
+      }),
+      screenshot: async () => {
+        captured = true;
+        const png = Buffer.alloc(24);
+        png.write("PNG", 1);
+        return fault === "screenshot" ? Buffer.alloc(0) : png;
+      },
+    };
+    const chromium = { launch: async () => ({ newPage: async () => page, close: async () => { closed++; } }) };
+    const probe = exercise(chromium, {}, 25);
+    if (fault) await assert.rejects(probe, new RegExp(fault));
+    else await probe;
+    assert.equal(frames, 2);
+    assert.equal(clicked, fault !== "frames");
+    assert.equal(captured, !fault || fault === "screenshot");
+    assert.equal(closed, 1);
+  }
+});
 
 test("fixture writes wait for a concurrent Hub transaction without duplicating rows", async () => {
   const dir = mkdtempSync(join(tmpdir(), "alex-test-writer-"));

@@ -80,3 +80,9 @@ ci-result:
 .PHONY: regression-fast
 regression-fast:
 	python3 tests/ux/fast.py
+
+# 快速定位上一轮未通过的场景。结果写入新的定向目录。
+.PHONY: regression-failed
+regression-failed:
+	@test -n "$(FROM)" || { echo "请指定 FROM=.alex-test/regression-…"; exit 2; }
+	python3 tests/ux/fast.py --failed-from "$(FROM)"

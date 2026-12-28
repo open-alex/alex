@@ -71,6 +71,9 @@ async function readAt(page, words) {
   return at;
 }
 
+// Each case owns its Hub, browser context and clock. Let idle workers
+// pick up the 44 desktop and phone cases without raising the worker cap.
+test.describe.configure({ mode: "parallel" });
 for (const [entry, width] of [["domain", 1440], ["local", 390]])
   test.describe(entry + " " + width, () => {
     test.use({ entry, here: false, viewport: { width, height: 844 }, hasTouch: width === 390 });
