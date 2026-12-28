@@ -14,6 +14,7 @@ export interface Page {
 
 export const HOME = "/";
 const SETTINGS = "/settings";
+export const dailyPage: Page = { path: "/telemetry?section=daily", name: t`每日反馈`, icon: "calendarClock", under: SETTINGS };
 
 /** 能打开的页面就这一份名单。左栏的菜单、标签、搜索都照它写。 */
 export const PAGES: Page[] = [

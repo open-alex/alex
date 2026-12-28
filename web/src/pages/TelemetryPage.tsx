@@ -2,6 +2,10 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { useState } from "react";
+import { Link, useSearch } from "wouter";
+import { useOwnerPage } from "@/api/webAccess";
+import { dailyPage } from "@/components/shell/pages";
+import { DailyFeedback } from "@/components/telemetry/DailyFeedback";
 import { api, type TelemetryUsageReport } from "@/api/client";
 import { PageHead } from "@/components/shell/PageHead";
 import { Button } from "@/components/affect/button-clean";
@@ -101,6 +105,13 @@ function exportUsageCSV(report: TelemetryUsageReport) {
 }
 
 export function TelemetryPage() {
+  const owner = useOwnerPage();
+  const daily = new URLSearchParams(useSearch()).get("section") === "daily";
+  if (daily && owner) return <DailyFeedback />;
+  return <UsagePage owner={owner} />;
+}
+
+function UsagePage({ owner }: { owner: boolean }) {
   const [origin, setOrigin] = useState("");
   const [range, setRange] = useState<UsageRange>("7d");
 
@@ -155,17 +166,20 @@ export function TelemetryPage() {
             />
           </div>
 
-          <label className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--ink-2)]">
-            {t`谁发起的`}
-            <select aria-label={t`谁发起的`} value={origin} onChange={(event) => setOrigin(event.target.value)} className="max-w-full rounded-md border border-[var(--hairline)] bg-[var(--surface)] px-2 py-1.5 text-[var(--ink)]">
-              <option value="">{t`全部`}</option>
-              <option value="owner">{t`你`}</option>
-              <option value="alex">{t`Alex 自己`}</option>
-              <option value="schedule">{t`定时任务`}</option>
-              <option value="other">{t`别人`}</option>
-              <option value="unknown">{t`早期记录，发起人未知`}</option>
-            </select>
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--ink-2)]">
+              {t`谁发起的`}
+              <select aria-label={t`谁发起的`} value={origin} onChange={(event) => setOrigin(event.target.value)} className="max-w-full rounded-md border border-[var(--hairline)] bg-[var(--surface)] px-2 py-1.5 text-[var(--ink)]">
+                <option value="">{t`全部`}</option>
+                <option value="owner">{t`你`}</option>
+                <option value="alex">{t`Alex 自己`}</option>
+                <option value="schedule">{t`定时任务`}</option>
+                <option value="other">{t`别人`}</option>
+                <option value="unknown">{t`早期记录，发起人未知`}</option>
+              </select>
+            </label>
+            {owner && <Link href={dailyPage.path} className="inline-flex min-h-10 items-center gap-2 text-[13px] font-medium text-[var(--ink)] hover:underline">{dailyPage.name}<span aria-hidden="true">↗</span></Link>}
+          </div>
 
           {reportQ.isError && !report ? (
             <div role="alert" className="flex items-center gap-3 py-8 text-[13px] text-[var(--danger-fg)]">{t`用量报表加载失败。`}<Button size="sm" variant="secondary" onClick={() => void reportQ.refetch()}>{t`重试`}</Button>

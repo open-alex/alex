@@ -1745,6 +1745,8 @@ func routes(h *Hub) *http.ServeMux {
 		writeJSON(w, http.StatusOK, map[string]any{"capabilities": adapter.BuildCapabilitiesMatrix()})
 	})
 
+	mux.HandleFunc("GET /api/v1/settings/daily", h.dailyFeedback)
+	mux.HandleFunc("PUT /api/v1/settings/daily", h.dailyFeedback)
 	mux.HandleFunc("/api/v1/telemetry/usage", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

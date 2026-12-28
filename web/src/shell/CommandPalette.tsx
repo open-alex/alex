@@ -9,7 +9,8 @@ import { ExecutorLogo } from "@/components/brand/ProductLogo";
 import { stripTitleMarkdown } from "@/components/chat/chatUtils";
 import { Icon } from "@/components/look/Icon";
 import { LookRoot } from "@/components/look/Look";
-import { arranged, cut, PAGES, pageOf, type Page } from "@/components/shell/pages";
+import { useOwnerPage } from "@/api/webAccess";
+import { arranged, cut, dailyPage, PAGES, pageOf, type Page } from "@/components/shell/pages";
 import { when } from "@/components/shell/twigs";
 import { useLayout } from "@/components/shell/useLayout";
 import { brokeOff, forOwner, originalInstruction, useWorkStatus } from "@/lib/workStatus";
@@ -60,6 +61,7 @@ export const paletteOpens = (open: () => void) => {
 };
 
 export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSidebar, dark }: Props) {
+  const ownerPage = useOwnerPage();
   const [query, setQuery] = useState("");
   const [, navigate] = useLocation();
   const inMore = cut(arranged(useLayout().layout.menu))[1];
@@ -134,6 +136,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
     navigate(`/c/${hit.ThreadID}?reply=${encodeURIComponent(hit.ID)}`, { state: { words: words.split(/\s+/) } });
   };
 
+  const pages = PAGES.flatMap((p) => p.path === "/repositories" ? [p, ALL_WORK] : ownerPage && p.path === "/telemetry" ? [p, dailyPage] : [p]);
   const asked = words.toLowerCase();
   const parts = asked.split(/\s+/);
   // cmdk keeps the order of groups, and Enter takes the first row. So a task named by what it is doing
@@ -199,7 +202,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
             {!words && conversations}
 
             {words && <Command.Group heading={<Heading>{t`页面`}</Heading>}>
-              {PAGES.flatMap((page) => [page, ...(page.path === "/repositories" ? [ALL_WORK] : [])]).map(({ path, name, full, icon, words, under }) => (
+              {pages.map(({ path, name, full, icon, words, under }) => (
                 <Command.Item key={path} className="mi" value={(full ?? name) + " " + path} keywords={words} onSelect={() => go(path)}>
                   <Slot><Icon name={icon} /></Slot><span className="grow ell">{full ?? name}</span>{(under || inMore.includes(path)) && <span className="r">{under ? t`在${pageOf(under).name}里` : t`在更多里`}</span>}
                 </Command.Item>

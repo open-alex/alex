@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { useSyncExternalStore } from "react";
 export type Access = {
   remote: boolean;
   can_write?: boolean;
@@ -17,6 +18,20 @@ let listener: ((mode: Access, prompt?: string) => void) | undefined;
 /** 这一页是从域名打开的。 */
 export const atDomain = () => !!access?.remote;
 const guest: Access = { remote: true, can_write: false };
+
+// React to expiry and sign-out without sharing the credential with any page.
+const pageListeners = new Set<() => void>();
+function updateAccess(mode?: Access) {
+  access = mode;
+  for (const changed of pageListeners) changed();
+}
+function watchPage(changed: () => void) {
+  pageListeners.add(changed);
+  return () => { pageListeners.delete(changed); };
+}
+const onOwnerPage = () => !!access && !credential && !access.expired &&
+  (access.remote ? access.owner_session === true : ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname));
+export const useOwnerPage = () => useSyncExternalStore(watchPage, onOwnerPage);
 
 function headersFor(identity: Credential, headers?: HeadersInit) {
   const next = new Headers(headers);
@@ -50,7 +65,7 @@ export function observeAccess(onChange: NonNullable<typeof listener>) {
   void check(undefined, controller.signal)
     .then((value) => {
       if (controller.signal.aborted || credential) return;
-      access = value;
+      updateAccess(value);
       onChange(value);
     })
     .catch(() => {
@@ -62,7 +77,7 @@ export function observeAccess(onChange: NonNullable<typeof listener>) {
     window.removeEventListener("pagehide", signOut);
     listener = undefined;
     credential = undefined;
-    access = undefined;
+    updateAccess(undefined);
   };
 }
 
@@ -94,7 +109,7 @@ async function askLogin(): Promise<"ok" | "expired" | "down"> {
   }
   const back = loginExpired() && !value.expired;
   if (!credential) {
-    access = value;
+    updateAccess(value);
     listener?.(value);
   }
   if (back) for (const fn of loggedIn) fn();
@@ -113,14 +128,14 @@ export async function signIn(id: string, token: string, signal: AbortSignal) {
   if (!value.can_write)
     throw new Error(t`这个身份只有查看权限。请使用可操作的身份登录。`);
   credential = identity;
-  access = value;
+  updateAccess(value);
   listener?.(value);
 }
 
 export function signOut() {
   credential = undefined;
   if (access?.remote) {
-    access = guest;
+    updateAccess(guest);
     listener?.(guest);
   }
 }
@@ -158,7 +173,7 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
       : t`当前为远端只读，登录后请重新操作。`;
     if (identity === credential) {
       credential = undefined;
-      access = guest;
+      updateAccess(guest);
       listener?.(guest, text);
     }
     return new Error(t`操作未执行。请在登录后重试。`);

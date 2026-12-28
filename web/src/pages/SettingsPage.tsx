@@ -45,7 +45,8 @@ import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 
 import { Switch } from "@/components/affect/switch-clean";
 import { Icon } from "@/components/look/Icon";
-import { PAGES } from "@/components/shell/pages";
+import { useOwnerPage } from "@/api/webAccess";
+import { dailyPage, PAGES } from "@/components/shell/pages";
 
 const icon = "size-4 shrink-0";
 const errorClass = "text-[12.5px] text-[var(--danger-fg)]";
@@ -294,7 +295,7 @@ const links = [
 ];
 
 /** 收在设置里、自己有地址的几页。 */
-const inside = PAGES.filter((p) => p.under === "/settings");
+const subpages = PAGES.filter((p) => p.under === "/settings");
 const sections = [
   ["profile", t`个人档案`, UserRound],
   ["scope", t`使用范围`, ShieldCheck],
@@ -309,6 +310,7 @@ const sections = [
   ["more", t`其他设置`, Settings],
 ] as const;
 export function SettingsPage() {
+  const inside = useOwnerPage() ? [...subpages, dailyPage] : subpages;
   const profile = useQuery({
     queryKey: profileKey,
     queryFn: api.settings,
