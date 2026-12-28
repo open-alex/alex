@@ -33,6 +33,12 @@ async function given(page, lanes) {
   });
 }
 
+// A late progress refresh may still be reading the Hub's response after
+// the last screenshot. Drain only this spec's routes before closing its page.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 /** 做完了一轮、后面还有一件在等它，所以要问本人算不算做完。 */
 async function ready(request, title) {
   const { mission } = await post(request, "missions", { title, goal: title, milestones: ["接口文档改完"] });
