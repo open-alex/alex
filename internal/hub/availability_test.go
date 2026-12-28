@@ -196,6 +196,17 @@ func TestAvailabilityAfterQueueAndInBackground(t *testing.T) {
 	}
 	tierHas(t, h, "fast", domain.ModelCandidate{Harness: "cc"}, domain.ModelCandidate{Harness: "fake", Model: "old"})
 	changeAvailability(t, h, availability{Harnesses: []string{"cc"}, Models: []domain.ModelRef{{Harness: "fake", Model: "old"}}})
+	// The catalog now reports a safe default. It cannot vouch for the
+	// model the first process chose for itself before the change.
+	if err := h.nodes.setHarnesses(ctx, mac.id, []domain.NodeHarness{
+		{Harness: "fake", Status: "ready", Capabilities: map[string]any{"catalog": domain.HarnessCatalog{DefaultModel: "new"}}},
+		{Harness: "cc", Status: "ready"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.nodes.SendSteer(ctx, mac.id, protocol.SteerTurnParams{SessionID: first.SessionID, Prompt: "再改一点"}); !errors.As(err, new(refusal)) {
+		t.Fatalf("steering an earlier default: %v", err)
+	}
 	mac.done(first)
 	waitForCondition(t, 5*time.Second, func() bool {
 		s, err := h.store.GetSession(ctx, later.SessionID)
@@ -222,7 +233,51 @@ func TestAvailabilityAfterQueueAndInBackground(t *testing.T) {
 	if _, err := inOutsideRoom(ctx, h, mac.id, protocol.OutsiderParams{Turn: protocol.DispatchCommandParams{Harness: "cc"}}); !errors.As(err, new(refusal)) {
 		t.Fatalf("late group reply: %v", err)
 	}
-	if mac.count(protocol.MethodAskOnce) != 0 || mac.count(protocol.MethodAnswerOutsider) != 0 || mac.count(protocol.MethodDispatchCommand) != 1 {
+	if mac.count(protocol.MethodSteerTurn) != 0 || mac.count(protocol.MethodAskOnce) != 0 || mac.count(protocol.MethodAnswerOutsider) != 0 || mac.count(protocol.MethodDispatchCommand) != 1 {
 		t.Fatal("the device received excluded work")
+	}
+}
+
+// With the first turn under way, the owner rules out one whole executor
+// and one model of the next. A quota handoff must still use the right one.
+func TestAvailabilityQuotaHandoff(t *testing.T) {
+	r := newRelay(t, map[string]any{"harness": "agy"}, map[string]any{"harness": "cc", "model": "old"}, map[string]any{"harness": "cc", "model": "new"})
+	r.begin(nil)
+	changeAvailability(t, r.h, availability{Harnesses: []string{"agy"}, Models: []domain.ModelRef{{Harness: "cc", Model: "old"}}})
+	r.limit()
+	got := r.mac.dispatched(2)
+	if got.Harness != domain.HarnessCC || got.Model != "new" || got.UserPrompt != r.cmd.UserPrompt {
+		t.Fatalf("handoff to %s %s for %q", got.Harness, got.Model, got.UserPrompt)
+	}
+	r.mac.done(got)
+}
+
+func TestAvailabilityCatalogRefreshDoesNotRestoreAnything(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac", func(d *stopDevice, _ *domain.Node) { d.stateNow = "ready" })
+	a := availability{Harnesses: []string{"cc"}, Models: []domain.ModelRef{{Harness: "fake", Model: "old"}}}
+	changeAvailability(t, h, a)
+	if w := webCall(t, h, "POST", "/api/v1/nodes/"+string(mac.id)+"/refresh-catalog", nil, nil); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	if got := changeAvailability(t, h, availability{}); !reflect.DeepEqual(got, a) {
+		t.Fatalf("after refresh: %+v", got)
+	}
+	removedChoice(t, h, map[string]string{"harness": "cc"}, "移除")
+	removedChoice(t, h, map[string]string{"harness": "fake", "model": "old"}, "移除")
+	if err := h.store.SetSystemState(t.Context(), availabilityKey, "{"); err != nil {
+		t.Fatal(err)
+	}
+	removedChoice(t, h, map[string]string{"harness": "cc"}, "读不到移除清单")
+	if err := h.nodes.SendDispatch(t.Context(), mac.id, protocol.DispatchCommandParams{Harness: "cc"}); err == nil {
+		t.Fatal("sent with unreadable exclusions")
+	}
+	if mac.count(protocol.MethodDispatchCommand) != 0 {
+		t.Fatal("a removed choice reached the device")
+	}
+	changeAvailability(t, h, availability{Harnesses: []string{}, Models: []domain.ModelRef{}})
+	chat(t, h, "现在再试试", map[string]string{"harness": "cc"})
+	if mac.rest(1).Harness != "cc" {
+		t.Fatal("restore did not take effect")
 	}
 }

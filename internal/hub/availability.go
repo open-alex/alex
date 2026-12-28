@@ -228,7 +228,10 @@ func (nh *NodeHub) sendChecked(ctx context.Context, nc *nodeConn, id, method str
 				if e != nil {
 					return e
 				}
-				_, err = resolve(s.Harness, s.Model)
+				// A turn already running with an unspecified model may have
+				// started before the current catalog was reported. Steering
+				// cannot pin a new model on that process.
+				_, err = a.model(domain.Node{}, s.Harness, s.Model)
 			default:
 				return errOldDevice
 			}

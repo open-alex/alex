@@ -294,7 +294,9 @@ func (h *Hub) resolveTierCandidateExcluding(
 	if err != nil {
 		return domain.Node{}, domain.ModelCandidate{}, false, err
 	}
-	if overrideModel != "" {
+	// Apply exclusions to what will actually be sent, including an
+	// explicit replacement for a removed model in the saved tier.
+	if overrideModel != "" && !available.empty() {
 		for i := range candidates {
 			candidates[i].Model = overrideModel
 			if strings.EqualFold(overrideModel, "default") {
