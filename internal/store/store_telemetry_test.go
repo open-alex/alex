@@ -436,6 +436,7 @@ func TestEachTurnCountsOnce(t *testing.T) {
 			check(s)
 			// One that recorded these reports before it knew to compare them.
 			if _, err := s.writer.ExecContext(ctx, `DROP TRIGGER usage_events_baseline;
+ALTER TABLE usage_events DROP COLUMN cost_reported;
 ALTER TABLE usage_events DROP COLUMN restarted;
 ALTER TABLE usage_events DROP COLUMN was_input;
 ALTER TABLE usage_events DROP COLUMN was_cached;
@@ -452,6 +453,158 @@ ALTER TABLE usage_events DROP COLUMN was_cost`); err != nil {
 			from = "old"
 			check(old)
 		})
+	}
+}
+
+func TestUsageCostReports(t *testing.T) {
+	ctx := t.Context()
+	s, _ := openTestStore(t)
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.Local)
+	// Several reports in one instruction. An interrupted request has no
+	// price. An unchanged total is a reported price with a zero increment.
+	for i, r := range []struct {
+		total, delta float64
+		reported     bool
+	}{
+		{0.5, 0.5, true}, {0, 0, false}, {0.7, 0.2, true}, {0.7, 0, true},
+	} {
+		u := domain.UsageEvent{
+			ID: fmt.Sprint("u", i), SessionID: "s", ThreadID: "th", CommandID: "same",
+			Harness: domain.HarnessCC, Model: "m", NodeID: "node", CostUSD: r.total,
+			InputTokens: 10, CreatedAt: now.Add(time.Duration(i-5) * time.Minute),
+		}
+		if err := s.RecordUsage(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RecordUsage(ctx, u); !Refused(err) {
+			t.Fatalf("replayed event %s: %v", u.ID, err)
+		}
+		got, err := s.TurnUsage(ctx, u.ID)
+		if err != nil || got.CostReported != r.reported || math.Abs(got.CostUSD-r.delta) > 1e-9 {
+			t.Fatalf("report %s: %+v, %v", u.ID, got, err)
+		}
+	}
+	check := func(where string, cost float64, reports, records int64) {
+		t.Helper()
+		if records != 4 || reports != 3 || math.Abs(cost-0.7) > 1e-9 {
+			t.Errorf("%s: $%v from %d/%d reports", where, cost, reports, records)
+		}
+	}
+	rep, err := s.GetTelemetryUsage(ctx, "24h", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("totals", rep.Totals.TotalCostUSD, rep.Totals.CostReports, rep.Totals.Runs)
+	if len(rep.Daily) != 2 || rep.Daily[0].CostReports != 0 || rep.Daily[0].Runs != 0 {
+		t.Fatalf("daily: %+v", rep.Daily)
+	}
+	check("today", rep.Daily[1].CostUSD, rep.Daily[1].CostReports, rep.Daily[1].Runs)
+	if len(rep.ByWork) != 1 || rep.ByWork[0].Turns != 1 {
+		t.Fatalf("expected one instruction: %+v", rep.ByWork)
+	}
+	check("work", rep.ByWork[0].CostUSD, rep.ByWork[0].CostReports, rep.ByWork[0].Runs)
+	for name, rows := range map[string][]UsageBreakdownRow{"model": rep.ByModel, "node": rep.ByNode, "harness": rep.ByHarness} {
+		if len(rows) != 1 || rows[0].Restarts != 0 {
+			t.Fatalf("%s: %+v", name, rows)
+		}
+		check(name, rows[0].CostUSD, rows[0].CostReports, rows[0].Runs)
+	}
+	sum, err := s.GetThreadUsageSummary(ctx, "th", "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("session", sum.CostUSD, sum.CostReports, sum.Turns)
+	status, err := s.GetTelemetrySummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("status", status.TotalCostUSD, status.CostReports, status.EventCount)
+	models, err := s.GetHarnessUsageSummary(ctx)
+	if err != nil || len(models) != 1 {
+		t.Fatalf("models: %+v, %v", models, err)
+	}
+	check("models", models[0].CostUSD, models[0].CostReports, models[0].Runs)
+	from, until := now.Add(-4*time.Minute), now.Add(-2*time.Minute)
+	part, err := s.SpendingBetween(ctx, from, until)
+	if err != nil || part.CostRecords != 2 || part.CostReports != 1 || math.Abs(part.CostUSD-0.2) > 1e-9 {
+		t.Fatalf("budget window: %+v, %v", part, err)
+	}
+	if usd, err := s.SpentBetween(ctx, from, until); err != nil || usd != part.CostUSD {
+		t.Fatalf("old budget API: %v, %v", usd, err)
+	}
+	if empty, err := s.SpendingBetween(ctx, now, now.Add(time.Hour)); err != nil || empty != (CostSummary{}) {
+		t.Fatalf("empty budget window: %+v, %v", empty, err)
+	}
+}
+
+func TestUsageCostMigration(t *testing.T) {
+	ctx := t.Context()
+	s, _ := testStoreUsing(t, Open)
+	path := s.Path()
+	reopen := func() {
+		t.Helper()
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		next, err := Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = next.Close() })
+		s = next
+	}
+	oldWriter := func(id string, cost float64) {
+		t.Helper()
+		if _, err := s.writer.ExecContext(ctx, `INSERT INTO usage_events(id,session_id,thread_id,node_id,harness,model,cost_usd,created_at)
+ VALUES(?,'old','th','node','cc','m',?,?)`, id, cost, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldWriter("start", 0.5)
+	oldWriter("missing", 0)
+	// A recent database already has the per-turn baseline, but no reporting
+	// column. Its old trigger must be replaced in the same upgrade.
+	if _, err := s.writer.ExecContext(ctx, `DROP TRIGGER usage_events_baseline;
+ALTER TABLE usage_events DROP COLUMN cost_reported;
+CREATE TRIGGER usage_events_baseline AFTER INSERT ON usage_events BEGIN SELECT RAISE(ABORT,'stale trigger'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	reopen()
+	oldWriter("resume", 0.7)
+	oldWriter("legacy zero", 0)
+	price := func(id string, cost float64) {
+		t.Helper()
+		if err := s.RecordUsage(ctx, domain.UsageEvent{
+			ID: id, SessionID: "old", ThreadID: "th", Harness: domain.HarnessCC,
+			Model: "m", CostUSD: cost, CostReported: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	price("reset", 0)
+	reopen()
+	price("after reset", 0.7)
+	// Even a compatible pre-reset amount (0.5) is no longer the base.
+	price("lower", 0.6)
+	price("lower again", 0.3)
+	reopen()
+	for _, want := range []struct {
+		id       string
+		reported bool
+		delta    float64
+	}{
+		{"start", true, 0.5}, {"missing", false, 0}, {"resume", true, 0.2}, {"legacy zero", false, 0},
+		{"reset", true, 0}, {"after reset", true, 0.7}, {"lower", true, 0.6}, {"lower again", true, 0.3},
+	} {
+		got, err := s.TurnUsage(ctx, want.id)
+		if err != nil || got.CostReported != want.reported || math.Abs(got.CostUSD-want.delta) > 1e-9 {
+			t.Errorf("%s: %+v, %v", want.id, got, err)
+		}
+	}
+	rep, err := s.GetTelemetryUsage(ctx, "7d", time.Now())
+	if err != nil || rep.Totals.Runs != 8 || rep.Totals.CostReports != 6 || math.Abs(rep.Totals.TotalCostUSD-2.3) > 1e-9 ||
+		len(rep.ByHarness) != 1 || rep.ByHarness[0].Restarts != 3 {
+		t.Fatalf("migrated totals: %+v, %+v, %v", rep.Totals, rep.ByHarness, err)
 	}
 }
 
@@ -578,5 +731,24 @@ func TestAgyReportsItsCacheBesideItsInput(t *testing.T) {
 	}
 	if row := rep.ByHarness[0]; row.InputTokens != 22844 || row.CachedTokens != 20512 {
 		t.Fatalf("%+v", row)
+	}
+}
+
+func TestBadPriceCannotReduceSpending(t *testing.T) {
+	s, _ := openTestStore(t)
+	ctx := t.Context()
+	for i, price := range []float64{0.5, -0.1, math.NaN(), math.Inf(1)} {
+		if err := s.RecordUsage(ctx, domain.UsageEvent{ID: fmt.Sprint(i), Harness: domain.HarnessPi, CostReported: true, CostUSD: price}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The numeric ledger of a previous program may already contain a negative
+	// amount. Preserve that raw value, but never use it as a refund.
+	if _, err := s.writer.ExecContext(ctx, `INSERT INTO usage_events(id,session_id,thread_id,node_id,harness,model,cost_usd,created_at) VALUES('legacy-negative','old','th','node','pi','m',-0.2,?)`, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := s.GetTelemetrySummary(ctx)
+	if err != nil || sum.TotalCostUSD != 0.5 || sum.EventCount != 5 || sum.CostReports != 1 {
+		t.Fatalf("got %+v %v", sum, err)
 	}
 }

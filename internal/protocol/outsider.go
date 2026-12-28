@@ -42,12 +42,13 @@ type OutsiderParams struct {
 }
 
 type OutsiderResult struct {
-	Text   string `json:"text"`
-	Ref    string `json:"ref,omitempty"` // what the executor calls the conversation
-	Model  string `json:"model,omitempty"`
-	Input  int64  `json:"input_tokens"`
-	Cached int64  `json:"cached_input_tokens"`
-	Output int64  `json:"output_tokens"`
+	Text    string   `json:"text"`
+	Ref     string   `json:"ref,omitempty"` // what the executor calls the conversation
+	Model   string   `json:"model,omitempty"`
+	Input   int64    `json:"input_tokens"`
+	Cached  int64    `json:"cached_input_tokens"`
+	Output  int64    `json:"output_tokens"`
+	CostUSD *float64 `json:"cost_usd,omitempty"` // nil if unknown. Claude reports the session total.
 	// Failed is why there is no answer. It is for the owner and never for the group.
 	Failed string            `json:"failed,omitempty"`
 	Class  domain.ErrorClass `json:"class,omitempty"`

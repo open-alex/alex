@@ -54,7 +54,7 @@ type UsageWork struct {
 type usageAt struct{ session, command, event, thread, title, mission, goal string }
 type usageTurn struct{ work, session, command string }
 
-func (u usageAt) add(all map[string]*UsageWork, seen map[usageTurn]bool, in, cached, out int64, cost float64) {
+func (u usageAt) add(all map[string]*UsageWork, seen map[usageTurn]bool, in, cached, out int64, cost float64, reported int64) {
 	kind, id, label := "unknown", "unknown", ""
 	switch {
 	case u.mission != "":
@@ -70,12 +70,7 @@ func (u usageAt) add(all map[string]*UsageWork, seen map[usageTurn]bool, in, cac
 		row = &UsageWork{Kind: kind, UsageBreakdownRow: UsageBreakdownRow{Key: id, Label: label}}
 		all[key] = row
 	}
-	row.Runs++
-	row.InputTokens += in
-	row.CachedTokens += cached
-	row.OutputTokens += out
-	row.TotalTokens += in + out
-	row.CostUSD += cost
+	row.add(in, cached, out, cost, reported)
 	turn := usageTurn{key, u.session, u.command}
 	if u.command == "" {
 		row.UnknownTurns = true

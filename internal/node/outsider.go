@@ -165,6 +165,7 @@ func (d *Daemon) inRoom(ctx context.Context, q protocol.OutsiderParams) (out pro
 	if err != nil {
 		return fail(domain.ErrNotRun, err)
 	}
+	var usage replyUsage
 	for {
 		select {
 		case <-ctx.Done():
@@ -186,9 +187,7 @@ func (d *Daemon) inRoom(ctx context.Context, q protocol.OutsiderParams) (out pro
 				out.Text = strings.TrimSpace(ev.Text)
 			case ev.Kind == "usage":
 				out.Model = ev.Model
-				out.Input += ev.InputTokens + ev.CacheWrite
-				out.Cached += ev.CachedTokens
-				out.Output += ev.OutputTokens
+				out.Input, out.Cached, out.Output, out.CostUSD = usage.add(p.Harness, ev)
 			case ev.Kind == "completed" && out.Text == "":
 				return fail(domain.ErrProtocol, say.Errorf("没有回答"))
 			case ev.Kind == "completed":

@@ -45,16 +45,21 @@ func (u *claudeUsage) result(raw map[string]any) (protocol.AdapterEvent, bool) {
 		return protocol.AdapterEvent{}, false
 	}
 	in := inputOf(usage)
+	output := int64FromAny(usage["output_tokens"])
+	// A failed invocation can return all-zero placeholders even though
+	// we observed input earlier. That zero is not a new cumulative total.
+	failed, _ := raw["is_error"].(bool)
+	placeholder := failed && in == (claudeInput{}) && output == 0
 	if in == (claudeInput{}) { // all zero after a crash, or if there was nothing to resume
 		in = u.sum()
 	}
 	u.steps = nil
 	ev := u.report(in)
-	ev.OutputTokens = int64FromAny(usage["output_tokens"])
-	ev.CostUSD, _ = raw["total_cost_usd"].(float64)
+	ev.OutputTokens = output
+	ev.CostUSD, ev.CostReported = protocol.UsageCost(raw["total_cost_usd"], !placeholder)
 	models, _ := raw["modelUsage"].(map[string]any)
 	ev.ContextWindow = u.window(models)
-	return ev, in != (claudeInput{}) || ev.CostUSD > 0
+	return ev, in != (claudeInput{}) || output > 0 || ev.CostReported
 }
 
 // window is the limit of the model whose request filled the context last. Helpers and

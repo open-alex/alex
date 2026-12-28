@@ -406,7 +406,7 @@ func askRoom(ctx context.Context, h *Hub, j *groupJob, a answerer, sess domain.S
 	if ctx.Err() != nil {
 		return "", true, "", ctx.Err()
 	}
-	costOf(ctx, h, j, sess, got)
+	costOf(ctx, h, j, sess, q.Turn, got)
 	if err != nil {
 		h.circuit.RecordFailure(a.node.ID, sess.Harness, cmp.Or(got.Class, domain.ErrNotReady), err.Error())
 		h.circuit.RestsUntil(a.node.ID, sess.Harness, time.Unix(believable(got.Resets, h.now()), 0))
@@ -423,13 +423,18 @@ func askRoom(ctx context.Context, h *Hub, j *groupJob, a answerer, sess domain.S
 }
 
 // costOf puts what an answer cost on the question and on the bill.
-func costOf(ctx context.Context, h *Hub, j *groupJob, sess domain.Session, got protocol.OutsiderResult) {
-	if got.Input+got.Cached+got.Output == 0 {
+func costOf(ctx context.Context, h *Hub, j *groupJob, sess domain.Session, turn protocol.DispatchCommandParams, got protocol.OutsiderResult) {
+	cost, reported := replyCost(got.CostUSD)
+	if !reported && got.Input+got.Cached+got.Output == 0 {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
 	_ = h.groups.working(ctx, h, j, func(a *domain.GroupAsk) { a.Tokens += got.Input + got.Cached + got.Output })
+	// Rewrites and new isolated rooms have their own cumulative totals.
+	// Keep the original thread and session for attribution, never a raw CLI ref.
+	scope := domain.ComputeHash(string(turn.SessionID), cmp.Or(got.Ref, turn.ResumeRef, turn.CommandID))
 	if err := h.store.RecordUsage(ctx, domain.UsageEvent{SessionID: sess.ID, ThreadID: j.ask.ThreadID, NodeID: sess.NodeID, Harness: sess.Harness, Model: cmp.Or(got.Model, sess.Model),
+		CostUSD: cost, CostReported: reported, CostScope: scope, CommandID: turn.CommandID,
 		InputTokens: got.Input, CachedInputTokens: got.Cached, OutputTokens: got.Output, PrefixReused: got.Cached > 0}); err != nil {
 		feishuLog("群里那一轮的用量没记下来: %v", err)
 	}
@@ -442,7 +447,9 @@ func inOutsideRoom(ctx context.Context, h *Hub, node domain.NodeID, q protocol.O
 		var raw json.RawMessage
 		raw, err = h.nodes.callRPC(ctx, node, protocol.MethodAnswerOutsider, q, q.Limit+30*time.Second)
 		if err == nil {
-			if err = json.Unmarshal(raw, &got); err == nil && got.Failed != "" {
+			if err = json.Unmarshal(raw, &got); err != nil {
+				got.CostUSD = nil
+			} else if got.Failed != "" {
 				// This is kept and shown, and a program likes to name the account.
 				got.Failed = decide.Known{Logins: hisLogins(h, node)}.WithoutLogins(ctx, got.Failed)
 				err = errors.New(got.Failed)
@@ -482,7 +489,7 @@ func rewriteApart(ctx context.Context, h *Hub, j *groupJob, prompt string) (stri
 	}
 	got, err := inOutsideRoom(ctx, h, sess.NodeID, q)
 	leaveRoom(ctx, h, domain.GroupAsk{SessionID: sess.ID, ThreadID: apart}, true)
-	costOf(ctx, h, j, sess, got)
+	costOf(ctx, h, j, sess, q.Turn, got)
 	if err != nil {
 		reason, raw := whyNoAnswer(got.Class, err)
 		return "", errors.New(strings.TrimSpace(say.T("没能换个说法：%s", reason) + "\n\n" + raw))

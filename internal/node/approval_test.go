@@ -330,7 +330,10 @@ func TestWhatTheHubGoesByIsTold(t *testing.T) {
 		{protocol.AdapterEvent{Kind: "message", Text: "南京", GoesOn: true, Unfinished: true}, protocol.EventAssistantMessage, map[string]any{"goes_on": true, "unfinished": true}},
 		{protocol.AdapterEvent{Kind: "message", Text: "南京", GoesOn: true}, protocol.EventAssistantMessage, map[string]any{"goes_on": true, "unfinished": false}},
 		{protocol.AdapterEvent{Kind: "message", Text: "南京"}, protocol.EventAssistantMessage, map[string]any{"goes_on": nil}},
-		{protocol.AdapterEvent{Kind: "usage", InputTokens: 3, ContextTokens: 61000}, protocol.EventUsageReported, map[string]any{"context_tokens": 61000.0}},
+		{protocol.AdapterEvent{Kind: "usage", InputTokens: 3, ContextTokens: 61000}, protocol.EventUsageReported, map[string]any{"context_tokens": 61000.0, "cost_usd": 0.0, "cost_reported": false}},
+		{protocol.AdapterEvent{Kind: "usage", CostReported: true}, protocol.EventUsageReported, map[string]any{"cost_usd": 0.0, "cost_reported": true}},
+		{protocol.AdapterEvent{Kind: "usage", CostUSD: 0.25}, protocol.EventUsageReported, map[string]any{"cost_usd": 0.25, "cost_reported": true}},
+		{protocol.AdapterEvent{Kind: "usage", CostUSD: -1, CostReported: true}, protocol.EventUsageReported, map[string]any{"cost_usd": 0.0, "cost_reported": false}},
 		{protocol.AdapterEvent{Kind: "error", ErrorClass: domain.ErrAPI5xx, ErrorMessage: noAccount}, protocol.EventSessionError, map[string]any{"error_class": string(domain.ErrQuotaExhaust), "resets_at": 1798000021.0}},
 	} {
 		c.ev.SessionID = "ses"

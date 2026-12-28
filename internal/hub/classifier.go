@@ -503,6 +503,9 @@ func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCa
 	}
 	if err == nil {
 		err = json.Unmarshal(raw, &got)
+		if err != nil {
+			got.CostUSD = nil
+		}
 	}
 	if got.Failed != "" {
 		err = errors.New(got.Failed)
@@ -510,7 +513,9 @@ func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCa
 	if err != nil && got.Input+got.Cached == 0 {
 		got.Input = int64(domain.EstimateTokens(prompt) + askOverhead[c.Harness])
 	}
-	_ = h.store.RecordUsage(context.WithoutCancel(ctx), domain.UsageEvent{SessionID: purpose, NodeID: node, Harness: c.Harness, Model: cmp.Or(got.Model, c.Model),
+	// The purpose groups independent invocations; it is not a CLI session.
+	cost, reported := replyCost(got.CostUSD)
+	_ = h.store.RecordUsage(context.WithoutCancel(ctx), domain.UsageEvent{SessionID: purpose, CostUSD: cost, CostReported: reported, NodeID: node, Harness: c.Harness, Model: cmp.Or(got.Model, c.Model),
 		InputTokens: got.Input, CachedInputTokens: got.Cached, OutputTokens: got.Output})
 	return got, err
 }

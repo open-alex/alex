@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,10 +33,10 @@ func TestAskOnce(t *testing.T) {
 	ask := func(prompt string) (protocol.AskOnceResult, error) {
 		return d.askOnce(t.Context(), protocol.AskOnceParams{Harness: domain.HarnessCC, Prompt: prompt})
 	}
-	if got, err := ask("[FAKE:PICK:say_T1:0.9]"); err != nil || got.Text != `{"choice":"say_T1","sure":0.9}` || got.Input == 0 {
+	if got, err := ask("[FAKE:PICK:say_T1:0.9]"); err != nil || got.Text != `{"choice":"say_T1","sure":0.9}` || got.Input == 0 || got.CostUSD == nil || *got.CostUSD != 0.001 {
 		t.Fatalf("got %+v %v", got, err)
 	}
-	if _, err := ask("[FAKE:429]"); err == nil || !strings.Contains(err.Error(), "429") {
+	if got, err := ask("[FAKE:429]"); err == nil || !strings.Contains(err.Error(), "429") || got.CostUSD != nil {
 		t.Fatalf("got %v", err)
 	}
 	if _, err := ask("[FAKE:APPROVAL]"); err == nil || !strings.Contains(err.Error(), "想用工具") {
@@ -54,6 +55,79 @@ func TestAskOnce(t *testing.T) {
 		t.Fatal("an executor that cannot do without tools was asked")
 	} else if got.Failed != "" {
 		t.Fatal("it was never asked, so it costs nothing")
+	}
+}
+
+// Both RPCs carry a single optional amount. Exercise the translation from
+// adapter events through the wire, including zero and incomplete totals.
+func TestReplyUsageOnWire(t *testing.T) {
+	t.Parallel()
+	type price struct {
+		usd      float64
+		reported bool
+	}
+	for _, tc := range []struct {
+		name     string
+		kind     domain.HarnessKind
+		prices   []price
+		input    int64
+		expected any
+	}{
+		{"equal totals", domain.HarnessCC, []price{{0.5, true}, {0.5, true}}, 24, 0.5},
+		{"latest covers gap", domain.HarnessCC, []price{{0.5, true}, {}, {0.7, true}}, 36, 0.7},
+		{"missing last", domain.HarnessCC, []price{{0.5, true}, {}}, 24, nil},
+		{"reset", domain.HarnessCC, []price{{0.5, true}, {0, true}}, 24, 0.0},
+		{"all cumulative", domain.HarnessAgy, []price{{0.5, true}, {0.8, true}}, 10, 0.8},
+		{"per request", domain.HarnessPi, []price{{0.25, true}, {0.5, true}}, 20, 0.75},
+		{"incomplete", domain.HarnessPi, []price{{}, {0.25, true}}, 20, nil},
+		{"unpriced", domain.HarnessCodex, []price{{}}, 12, nil},
+		{"legacy positive", domain.HarnessCC, []price{{0.5, false}}, 12, 0.5},
+		{"negative", domain.HarnessCC, []price{{-1, true}}, 12, nil},
+		{"invalid", domain.HarnessCC, []price{{math.NaN(), true}}, 12, nil},
+		{"infinite", domain.HarnessCC, []price{{math.Inf(1), true}}, 12, nil},
+		{"overflow", domain.HarnessPi, []price{{math.MaxFloat64, true}, {math.MaxFloat64, true}}, 20, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var u replyUsage
+			var in, cached, out int64
+			var cost *float64
+			for _, p := range tc.prices {
+				in, cached, out, cost = u.add(tc.kind, protocol.AdapterEvent{
+					Kind: "usage", InputTokens: 10, CachedTokens: 4, CacheWrite: 2, OutputTokens: 1,
+					CostUSD: p.usd, CostReported: p.reported,
+				})
+			}
+			rows := int64(len(tc.prices))
+			if tc.kind == domain.HarnessAgy {
+				rows = 1
+			}
+			if in != tc.input || cached != 4*rows || out != rows {
+				t.Fatalf("wrong tokens: input=%d cached=%d output=%d", in, cached, out)
+			}
+			for _, reply := range []any{protocol.AskOnceResult{CostUSD: cost}, protocol.OutsiderResult{CostUSD: cost}} {
+				raw, err := json.Marshal(reply)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var fields map[string]any
+				if err := json.Unmarshal(raw, &fields); err != nil {
+					t.Fatal(err)
+				}
+				if got, present := fields["cost_usd"]; got != tc.expected || present != (tc.expected != nil) {
+					t.Fatalf("%T: %s, want cost %v", reply, raw, tc.expected)
+				}
+			}
+		})
+	}
+	var once protocol.AskOnceResult
+	var group protocol.OutsiderResult
+	for _, result := range []any{&once, &group} {
+		if err := json.Unmarshal([]byte(`{"text":"ok","input_tokens":3}`), result); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if once.CostUSD != nil || group.CostUSD != nil || once.Input != 3 || group.Input != 3 {
+		t.Fatalf("legacy reply changed: %+v %+v", once, group)
 	}
 }
 

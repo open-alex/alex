@@ -3,7 +3,7 @@ package node
 import (
 	"context"
 	"encoding/json"
-
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,6 +88,7 @@ func (d *Daemon) askOnce(ctx context.Context, q protocol.AskOnceParams) (out pro
 			out.Text, out.Failed = "", err.Error()
 		}
 	}()
+	var usage replyUsage
 	for {
 		select {
 		case <-ctx.Done():
@@ -104,12 +105,42 @@ func (d *Daemon) askOnce(ctx context.Context, q protocol.AskOnceParams) (out pro
 				out.Text = strings.TrimSpace(ev.Text)
 			case ev.Kind == "usage":
 				out.Model = ev.Model
-				out.Input += ev.InputTokens + ev.CacheWrite
-				out.Cached += ev.CachedTokens
-				out.Output += ev.OutputTokens
+				out.Input, out.Cached, out.Output, out.CostUSD = usage.add(q.Harness, ev)
 			case ev.Kind == "completed":
 				return out, nil
 			}
 		}
 	}
+}
+
+// An RPC returns one receipt. Keep cumulative amounts for the Hub to compare
+// across turns. A per-request sum is only known when every request was priced.
+type replyUsage struct {
+	input, cached, output int64
+	cost                  float64
+	incomplete            bool
+}
+
+func (u *replyUsage) add(kind domain.HarnessKind, ev protocol.AdapterEvent) (int64, int64, int64, *float64) {
+	if kind == domain.HarnessAgy {
+		u.input, u.cached, u.output = ev.InputTokens, ev.CachedTokens, ev.OutputTokens
+	} else {
+		u.input += ev.InputTokens
+		if kind != domain.HarnessPi { // Pi already includes cache writes in input
+			u.input += ev.CacheWrite
+		}
+		u.cached += ev.CachedTokens
+		u.output += ev.OutputTokens
+	}
+	usd, known := protocol.UsageCost(ev.CostUSD, ev.CostReported)
+	if kind == domain.HarnessCC || kind == domain.HarnessAgy {
+		u.cost, u.incomplete = usd, !known
+	} else {
+		u.cost += usd
+		u.incomplete = u.incomplete || !known
+	}
+	if u.incomplete || math.IsInf(u.cost, 0) {
+		return u.input, u.cached, u.output, nil
+	}
+	return u.input, u.cached, u.output, &u.cost
 }

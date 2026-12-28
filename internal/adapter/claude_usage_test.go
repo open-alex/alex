@@ -29,10 +29,10 @@ func TestClaudeKilledTurnSaysWhatItTookIn(t *testing.T) {
 	t.Parallel()
 	turns := recorded(t, "claude/usage_killed.ndjson", `"subtype":"init"`)
 	for i, want := range []protocol.AdapterEvent{
-		{InputTokens: 2, CachedTokens: 14552, CacheWrite: 12116, OutputTokens: 4, CostUSD: 0.06357840000000001, ContextTokens: 26670, ContextWindow: 1_000_000},
+		{InputTokens: 2, CachedTokens: 14552, CacheWrite: 12116, OutputTokens: 4, CostUSD: 0.06357840000000001, CostReported: true, ContextTokens: 26670, ContextWindow: 1_000_000},
 		{InputTokens: 4, CachedTokens: 26668, CacheWrite: 92, ContextTokens: 26764},
-		{InputTokens: 4, CachedTokens: 26760, CacheWrite: 344, OutputTokens: 341, CostUSD: 0.07748640000000001, ContextTokens: 27108, ContextWindow: 1_000_000},
-		{InputTokens: 2, CachedTokens: 27104, CacheWrite: 1271, OutputTokens: 7, CostUSD: 0.08941020000000001, ContextTokens: 28377, ContextWindow: 1_000_000},
+		{InputTokens: 4, CachedTokens: 26760, CacheWrite: 344, OutputTokens: 341, CostUSD: 0.07748640000000001, CostReported: true, ContextTokens: 27108, ContextWindow: 1_000_000},
+		{InputTokens: 2, CachedTokens: 27104, CacheWrite: 1271, OutputTokens: 7, CostUSD: 0.08941020000000001, CostReported: true, ContextTokens: 28377, ContextWindow: 1_000_000},
 	} {
 		used := claudeUsed(t, "cat <<'EOF'\n"+turns[i]+"EOF\nkill -9 $$")
 		want.SessionID, want.Kind, want.Model, want.PrefixReused = "ses", "usage", "claude-model-replay", true
@@ -97,7 +97,7 @@ func TestClaudeContextLimitIsOfTheModelThatEnds(t *testing.T) {
 func TestClaudeResultOfNothing(t *testing.T) {
 	t.Parallel()
 	const nothing = `echo '{"type":"result","subtype":"error_during_execution","is_error":true,"total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0},"modelUsage":{}}'`
-	if used := claudeUsed(t, begun+step("m1", "null", `{"input_tokens":10,"cache_read_input_tokens":300}`)+nothing); len(used) != 1 || used[0].InputTokens != 10 || used[0].CachedTokens != 300 {
+	if used := claudeUsed(t, begun+step("m1", "null", `{"input_tokens":10,"cache_read_input_tokens":300}`)+nothing); len(used) != 1 || used[0].InputTokens != 10 || used[0].CachedTokens != 300 || used[0].CostReported {
 		t.Errorf("%+v", used)
 	}
 	if used := claudeUsed(t, nothing); len(used) != 0 {

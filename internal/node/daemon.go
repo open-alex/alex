@@ -1298,13 +1298,15 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"payload":     protocol.MaskApproval(ev.ApprovalBody),
 		})
 	case "usage":
+		cost, reported := protocol.UsageCost(ev.CostUSD, ev.CostReported)
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventUsageReported, map[string]any{
 			"model":          ev.Model,
 			"input_tokens":   ev.InputTokens,
 			"cached_tokens":  ev.CachedTokens,
 			"cache_write":    ev.CacheWrite,
 			"output_tokens":  ev.OutputTokens,
-			"cost_usd":       ev.CostUSD,
+			"cost_usd":       cost,
+			"cost_reported":  reported,
 			"context_tokens": ev.ContextTokens,
 			"context_window": ev.ContextWindow,
 			"prefix_reused":  ev.PrefixReused,

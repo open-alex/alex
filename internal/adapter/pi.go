@@ -291,7 +291,7 @@ func ParsePiStreamLine(sid domain.SessionID, model, line string) (ev *protocol.A
 			event.OutputTokens = int64FromAny(usage["output"])
 			event.PrefixReused = event.CachedTokens > 0
 			cost, _ := usage["cost"].(map[string]any)
-			event.CostUSD, _ = cost["total"].(float64)
+			event.CostUSD, event.CostReported = protocol.UsageCost(cost["total"], true)
 		}
 		return event, false, false, "", ""
 	case "auto_retry_start":
@@ -357,7 +357,7 @@ func ParsePiStreamLine(sid domain.SessionID, model, line string) (ev *protocol.A
 			inTok := int64FromAny(usage["input_tokens"])
 			cached := int64FromAny(usage["cached_tokens"])
 			outTok := int64FromAny(usage["output_tokens"])
-			cost, _ := usage["cost_usd"].(float64)
+			cost, reported := protocol.UsageCost(usage["cost_usd"], true)
 			return &protocol.AdapterEvent{
 				SessionID: sid,
 				Kind:      "usage", Text: text,
@@ -366,6 +366,7 @@ func ParsePiStreamLine(sid domain.SessionID, model, line string) (ev *protocol.A
 				CachedTokens: cached,
 				OutputTokens: outTok,
 				CostUSD:      cost,
+				CostReported: reported,
 				PrefixReused: cached > 0,
 			}, true, false, "", ""
 		}

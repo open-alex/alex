@@ -14,11 +14,12 @@ type AskOnceParams struct {
 }
 
 type AskOnceResult struct {
-	Text   string `json:"text"`
-	Model  string `json:"model,omitempty"`
-	Input  int64  `json:"input_tokens"`
-	Cached int64  `json:"cached_input_tokens"`
-	Output int64  `json:"output_tokens"`
+	Text    string   `json:"text"`
+	Model   string   `json:"model,omitempty"`
+	Input   int64    `json:"input_tokens"`
+	Cached  int64    `json:"cached_input_tokens"`
+	Output  int64    `json:"output_tokens"`
+	CostUSD *float64 `json:"cost_usd,omitempty"` // nil when no complete price was reported
 	// Failed is why there is no answer. The question was put all the same, so the
 	// tokens above are spent as far as the executor told.
 	Failed string `json:"failed,omitempty"`

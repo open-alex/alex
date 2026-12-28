@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"context"
+	"math"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -107,6 +108,7 @@ type AdapterEvent struct {
 	CacheWrite     int64
 	OutputTokens   int64
 	CostUSD        float64
+	CostReported   bool  // distinguishes an explicitly reported zero from a missing price
 	ContextTokens  int64 // of "usage": all that went into the last request, 0 if not known
 	ContextWindow  int64 // of "usage": the most this model takes, 0 if not known
 	PrefixReused   bool
@@ -116,6 +118,17 @@ type AdapterEvent struct {
 	ResetsFor      string // the models that quota is for, if it is not for all of them
 	Quota          []QuotaWindow
 	Cut            []CutShort // what ran in the background when the turn was stopped
+}
+
+// UsageCost accepts only a finite, nonnegative JSON number. Native formats
+// report zero directly. Older nodes always sent cost_usd, so a zero on the
+// wire needs the additional cost_reported flag.
+func UsageCost(value any, explicitZero bool) (float64, bool) {
+	usd, ok := value.(float64)
+	if !ok || usd < 0 || math.IsInf(usd, 0) || math.IsNaN(usd) {
+		return 0, false
+	}
+	return usd, usd > 0 || explicitZero
 }
 
 // QuotaWindow is how far one quota of an account was used up when its executor last

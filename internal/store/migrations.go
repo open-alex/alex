@@ -365,16 +365,18 @@ CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_events(created_at, prefix_
 // to take off. The database does it itself, so that rows an older program writes after
 // a step back are right too. The total to go on from is the latest one that is not
 // larger, since a larger one may hold what the saved conversation has lost again, see
-// TestEachTurnCountsOnce. A report without a cost is what a killed Claude turn or one
-// that could not resume leaves, and is no total at all.
+// TestEachTurnCountsOnce. An absent Claude cost is no total at all. An explicit
+// zero, however, is a new baseline that later totals cannot reach behind.
 const (
 	usageBaseline = `ALTER TABLE usage_events ADD COLUMN was_input INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE usage_events ADD COLUMN was_cached INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE usage_events ADD COLUMN was_output INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE usage_events ADD COLUMN was_cost REAL NOT NULL DEFAULT 0;
 ALTER TABLE usage_events ADD COLUMN restarted INTEGER NOT NULL DEFAULT 0;
-` + noteLastTotal + `;
+` + noteLastTotal
+	usageTrigger = `DROP TRIGGER IF EXISTS usage_events_baseline;
 CREATE TRIGGER usage_events_baseline AFTER INSERT ON usage_events BEGIN
+UPDATE usage_events SET cost_reported=1 WHERE id=NEW.id AND NEW.cost_usd>0 AND NEW.cost_usd<=1.7976931348623157e308 AND NEW.cost_reported=0;
 ` + noteLastTotal + ` AND usage_events.id=NEW.id;
 END;`
 	noteLastTotal = `UPDATE usage_events SET was_cost=IFNULL(p.cost_usd,0),was_input=IIF(p.harness='agy',p.input_tokens,0),
@@ -384,11 +386,49 @@ FROM (SELECT e.id,
     (SELECT b.rowid ` + earlierTotals + ` AND b.cost_usd<=e.cost_usd AND (e.harness='cc' OR
         b.input_tokens<=e.input_tokens AND b.cached_input_tokens<=e.cached_input_tokens AND b.output_tokens<=e.output_tokens)
       ORDER BY b.rowid DESC LIMIT 1) AS base
-  FROM usage_events e WHERE e.harness IN ('cc','agy') AND IIF(e.harness='cc',e.cost_usd,e.input_tokens+e.output_tokens)>0) x
+  FROM usage_events e WHERE e.session_id NOT IN ('','classifier','thread-title') AND e.harness IN ('cc','agy') AND IIF(e.harness='cc',e.cost_reported,e.input_tokens+e.output_tokens)>0) x
   LEFT JOIN usage_events p ON p.rowid=x.base
 WHERE usage_events.id=x.id`
-	earlierTotals = `FROM usage_events b WHERE b.session_id=e.session_id AND b.rowid<e.rowid AND IIF(b.harness='cc',b.cost_usd,b.input_tokens+b.output_tokens)>0`
+	earlierTotals = `FROM usage_events b WHERE b.session_id=e.session_id AND b.harness=e.harness AND b.cost_scope=e.cost_scope AND b.rowid<e.rowid AND IIF(b.harness='cc',b.cost_reported,b.input_tokens+b.output_tokens)>0`
 )
+
+// Install the new trigger atomically with its columns. A database that already
+// has per-turn deltas only needs the reporting flag, not a replay of its ledger.
+func (s *Store) migrateUsage(ctx context.Context) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var costs, scope, baseline bool
+	if err := tx.QueryRowContext(ctx, `SELECT max(name='cost_reported'),max(name='cost_scope'),max(name='restarted')
+FROM pragma_table_info('usage_events')`).Scan(&costs, &scope, &baseline); err != nil {
+		return err
+	}
+	if !costs {
+		// Old writers used zero both for missing prices and for free requests.
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE usage_events ADD COLUMN cost_reported INTEGER NOT NULL DEFAULT 0 CHECK(cost_reported IN (0,1));
+UPDATE usage_events SET cost_reported=1 WHERE cost_usd>0 AND cost_usd<=1.7976931348623157e308`); err != nil {
+			return err
+		}
+	}
+	if !scope {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE usage_events ADD COLUMN cost_scope TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	if !baseline {
+		if _, err := tx.ExecContext(ctx, usageBaseline); err != nil {
+			return err
+		}
+	}
+	if !costs || !scope || !baseline {
+		if _, err := tx.ExecContext(ctx, usageTrigger); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
 
 func newerSchemaError(version int) error {
 	return say.Errorf("数据库是第 %d 版，这个程序只认识到第 %d 版，没有改动它。请换用新版程序", version, SchemaVersion)
@@ -459,7 +499,6 @@ UPDATE threads SET begun_by='schedule' WHERE chat_id IN (SELECT id FROM chats WH
 		{"messages", "unfinished", `ALTER TABLE messages ADD COLUMN unfinished INTEGER NOT NULL DEFAULT 0`},
 		{"usage_events", "context_tokens", `ALTER TABLE usage_events ADD COLUMN context_tokens INTEGER NOT NULL DEFAULT 0`},
 		{"usage_events", "context_window", `ALTER TABLE usage_events ADD COLUMN context_window INTEGER NOT NULL DEFAULT 0`},
-		{"usage_events", "restarted", usageBaseline},
 		{"usage_events", "command_id", `ALTER TABLE usage_events ADD COLUMN command_id TEXT NOT NULL DEFAULT ''`}, // the turn that reported it
 		{"triggers", "name", `ALTER TABLE triggers ADD COLUMN name TEXT NOT NULL DEFAULT ''`},
 		{"triggers", "prompt", `ALTER TABLE triggers ADD COLUMN prompt TEXT NOT NULL DEFAULT ''`},
@@ -496,6 +535,9 @@ CREATE INDEX idx_threads_topic ON threads(topic_id)`},
 		if err := s.ensureColumn(ctx, m.table, m.col, m.ddl); err != nil {
 			return fmt.Errorf("migrate %s.%s: %w", m.table, m.col, err)
 		}
+	}
+	if err := s.migrateUsage(ctx); err != nil {
+		return fmt.Errorf("migrate usage_events: %w", err)
 	}
 	// What the owner put away comes back by itself when somebody speaks in it, when
 	// work starts there or when it needs him, whichever way that is written down.

@@ -67,6 +67,44 @@ func claudeSaid(total float64) map[string]any {
 	return map[string]any{"input_tokens": 10, "output_tokens": 5, "cost_usd": total}
 }
 
+// Old devices wrote zero even when the executor supplied no price. The
+// presence flag can disambiguate a numeric zero, never supply one by itself.
+func TestUsageCostPresenceFromDevice(t *testing.T) {
+	h, mac := ownerDesk(t)
+	chat(t, h, "核对用量", map[string]string{"harness": "pi"})
+	cmd := mac.dispatched(1)
+	for i, tc := range []struct {
+		name   string
+		fields map[string]any
+		usd    float64
+		known  bool
+	}{
+		{"old zero", map[string]any{"cost_usd": 0}, 0, false},
+		{"old priced", map[string]any{"cost_usd": 0.25}, 0.25, true},
+		{"reported zero", map[string]any{"cost_usd": 0, "cost_reported": true}, 0, true},
+		{"unknown", map[string]any{"cost_usd": 0, "cost_reported": false}, 0, false},
+		{"flag only", map[string]any{"cost_reported": true}, 0, false},
+		{"null", map[string]any{"cost_usd": nil, "cost_reported": true}, 0, false},
+		{"string", map[string]any{"cost_usd": "0", "cost_reported": true}, 0, false},
+		{"invalid flag", map[string]any{"cost_usd": 0, "cost_reported": "true"}, 0, false},
+		{"negative", map[string]any{"cost_usd": -2, "cost_reported": true}, 0, false},
+		{"new priced", map[string]any{"cost_usd": 0.5, "cost_reported": true}, 0.5, true},
+	} {
+		tc.fields["input_tokens"] = i + 1
+		mac.spent(cmd, tc.fields)
+		var usd float64
+		var known bool
+		err := h.store.Reader().QueryRowContext(t.Context(), "SELECT cost_usd,cost_reported FROM usage_events WHERE command_id=? AND input_tokens=?", cmd.CommandID, i+1).Scan(&usd, &known)
+		if err != nil || usd != tc.usd || known != tc.known {
+			t.Errorf("%s: got (%g,%t), want (%g,%t): %v", tc.name, usd, known, tc.usd, tc.known, err)
+		}
+	}
+	mac.done(cmd)
+	if day := h.GetBudgetStatus(t.Context()).DailySpendUSD; day != 0.75 {
+		t.Errorf("invalid amounts changed the budget: %g", day)
+	}
+}
+
 // Claude says after every turn what the whole conversation has cost, also after one
 // the owner stopped. A turn that had to be killed says nothing, or only what its
 // requests took in: the next total goes on from the one before it, and what the
@@ -306,5 +344,78 @@ func TestContextShowsOnlyWhatWasReported(t *testing.T) {
 	mac.done(cmd)
 	if u := footer(t, h, res.ThreadID); u.Turns != 3 || u.LatestInputTokens != 0 || u.ContextWindow != 0 || u.ContextRatio != 0 {
 		t.Fatalf("%+v, want three reports and no context for an executor that does not say", u)
+	}
+}
+
+// These sessions are reporting labels, not one ongoing Claude conversation.
+func TestCostOfIndependentQuestions(t *testing.T) {
+	h := newTestHub(t)
+	prices := make(chan any, 5)
+	mac := newStopDevice(t, h, "costs", func(d *stopDevice, _ *domain.Node) {
+		d.version = "test"
+		d.answer = func(m protocol.WireMessage) any {
+			if m.Method != protocol.MethodAskOnce {
+				return nil
+			}
+			return map[string]any{"text": "OK", "model": "small", "input_tokens": 10, "cost_usd": <-prices}
+		}
+	})
+	candidate := ClassifierCandidate{ModelCandidate: domain.ModelCandidate{Harness: domain.HarnessCC, Model: "small"}}
+	for _, purpose := range []domain.SessionID{classifierKey, titleKey} {
+		for _, cost := range []any{0.20, 0.30, 0, nil, "wrong"} {
+			prices <- cost
+			_, err := askExecutor(t.Context(), h, mac.id, candidate, purpose, "核对这句话", 3*time.Second)
+			if (err != nil) != (cost == "wrong") {
+				t.Fatalf("price %v: %v", cost, err)
+			}
+		}
+		summary, err := h.store.GetThreadUsageSummary(t.Context(), "", purpose)
+		if err != nil || summary.CostUSD != 0.50 || summary.CostReports != 3 || summary.Turns != 5 {
+			t.Fatalf("%s: %+v %v", purpose, summary, err)
+		}
+	}
+	if got := h.GetBudgetStatus(t.Context()); got.DailySpendUSD != 1 || got.CostReports != 6 || got.CostRecords != 10 {
+		t.Fatalf("budget %+v", got)
+	}
+}
+
+func TestCostOfGroupRooms(t *testing.T) {
+	g := newGroupTown(t, func(q protocol.OutsiderParams) protocol.OutsiderResult {
+		result := repeats(q)
+		price := 0.2
+		switch wordsOf(q) {
+		case "核对第二份":
+			price = 0.4
+		case "核对第三份":
+			price = 0.6
+			result.Ref = "new-room"
+		case "核对第四份":
+			price = 0.7
+			result.Ref = "new-room"
+		}
+		result.CostUSD = &price
+		return result
+	})
+	onlyThese(t, g.h, domain.HarnessCC)
+	first := g.ask(saying{text: "核对第一份"})
+	g.hears(first, "答：核对第一份")
+	original := g.question(1).Turn
+	if original.Harness != domain.HarnessCC {
+		t.Fatalf("want cumulative price test with Claude, got %s", original.Harness)
+	}
+	for i, words := range []string{"核对第二份", "核对第三份", "核对第四份"} {
+		id := g.ask(saying{text: words, root: first})
+		g.hears(id, "答："+words)
+		if got := g.question(i + 2).Turn.SessionID; got != original.SessionID {
+			t.Fatal("expected one logical session")
+		}
+	}
+	sum, err := g.h.store.GetThreadUsageSummary(t.Context(), original.ThreadID, original.SessionID)
+	if err != nil || sum.CostReports != 4 || math.Abs(sum.CostUSD-1.1) > 1e-8 {
+		t.Fatalf("%+v %v", sum, err)
+	}
+	var leaked int
+	if err := g.h.store.Reader().QueryRowContext(t.Context(), `SELECT count(*) FROM usage_events WHERE cost_scope LIKE '%new-room%' OR cost_scope LIKE '%ref_%'`).Scan(&leaked); err != nil || leaked != 0 {
+		t.Fatalf("raw executor reference in ledger: %d %v", leaked, err)
 	}
 }

@@ -199,20 +199,30 @@ func keepNotice(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
 }
 
+// One-shot and group replies carry optional numeric prices. Older devices
+// omit the field altogether, including when they supplied token counts.
+func replyCost(price *float64) (float64, bool) {
+	if price == nil {
+		return 0, false
+	}
+	return protocol.UsageCost(*price, true)
+}
+
 func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
 	if ev.EventType == protocol.EventQuotaReported {
 		return keepQuotas(ctx, h, ev, sess)
 	}
 	var p struct {
-		Model        string  `json:"model"`
-		InputTokens  int64   `json:"input_tokens"`
-		CachedTokens int64   `json:"cached_tokens"`
-		CacheWrite   int64   `json:"cache_write"`
-		OutputTokens int64   `json:"output_tokens"`
-		CostUSD      float64 `json:"cost_usd"`
-		PrefixReused bool    `json:"prefix_reused"`
-		Context      int64   `json:"context_tokens"`
-		Window       int64   `json:"context_window"`
+		Model        string `json:"model"`
+		InputTokens  int64  `json:"input_tokens"`
+		CachedTokens int64  `json:"cached_tokens"`
+		CacheWrite   int64  `json:"cache_write"`
+		OutputTokens int64  `json:"output_tokens"`
+		CostUSD      any    `json:"cost_usd"`
+		CostReported bool   `json:"cost_reported"`
+		PrefixReused bool   `json:"prefix_reused"`
+		Context      int64  `json:"context_tokens"`
+		Window       int64  `json:"context_window"`
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
 	if p.Model == "" {
@@ -222,6 +232,7 @@ func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th doma
 	if id == "" {
 		id = domain.NewID("usg")
 	}
+	cost, reported := protocol.UsageCost(p.CostUSD, p.CostReported)
 	err := h.store.RecordUsage(ctx, domain.UsageEvent{
 		ID:                id,
 		SessionID:         sess.ID,
@@ -234,7 +245,8 @@ func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th doma
 		CachedInputTokens: p.CachedTokens,
 		CacheWriteTokens:  p.CacheWrite,
 		OutputTokens:      p.OutputTokens,
-		CostUSD:           p.CostUSD,
+		CostUSD:           cost,
+		CostReported:      reported,
 		PrefixReused:      p.PrefixReused,
 		ContextTokens:     p.Context,
 		ContextWindow:     p.Window,

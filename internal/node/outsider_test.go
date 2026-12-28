@@ -159,8 +159,11 @@ func TestOutsiderQuestionIsAnsweredOnce(t *testing.T) {
 	if r := askOutside(t, d, late); r.Class != domain.ErrTimeout {
 		t.Errorf("%+v", r)
 	}
-	if r := askOutside(t, d, question("q2", "thr_1", "[FAKE:RECALL]")); strings.Count(r.Text, "pears") != 1 {
-		t.Errorf("asked more than once: %s", r.Text)
+	q := question("q2", "thr_1", "[FAKE:RECALL]")
+	for range 2 {
+		if r := askOutside(t, d, q); strings.Count(r.Text, "pears") != 1 || r.CostUSD == nil || *r.CostUSD != 0.001 {
+			t.Errorf("missing or duplicated answer and price: %+v", r)
+		}
 	}
 
 	put(question("q3", "thr_1", "[FAKE:SLOW]"))

@@ -304,6 +304,7 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 		CachedTokens:  cachedTok,
 		OutputTokens:  int64(domain.EstimateTokens(outText)),
 		CostUSD:       0.001,
+		CostReported:  true,
 		ContextTokens: inTok,
 		ContextWindow: 200_000,
 		PrefixReused:  prefixReused,

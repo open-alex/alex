@@ -358,6 +358,7 @@ type HarnessUsage struct {
 	CachedTokens int64       `json:"cached_tokens"`
 	OutputTokens int64       `json:"output_tokens"`
 	CostUSD      float64     `json:"cost_usd"`
+	CostReports  int64       `json:"cost_reports"`
 }
 
 type NodeHarness struct {
@@ -703,6 +704,8 @@ type UsageEvent struct {
 	CacheWriteTokens  int64
 	OutputTokens      int64
 	CostUSD           float64
+	CostReported      bool   // an explicit zero is a price, too
+	CostScope         string // opaque identity of a cumulative counter within this session
 	PrefixReused      bool
 	ContextTokens     int64 // all that went into the last request, 0 if not known
 	ContextWindow     int64 // the most it can take, 0 if not known
