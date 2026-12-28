@@ -661,7 +661,7 @@ func (h *Hub) RecoverMissionMailboxes(ctx context.Context) (int, error) {
 
 // canTake tells why no device can take a step of a goal right now.
 func canTake(ctx context.Context, h *Hub, it store.MissionMailboxItem) error {
-	req := SendRequest{MissionID: it.MissionID, ThreadID: it.ThreadID, NodeName: it.NodeName, Tier: it.Tier, Harness: domain.HarnessKind(it.Harness), CWD: it.CWD, by: ofStep(it)}
+	req := SendRequest{MissionID: it.MissionID, ThreadID: it.ThreadID, NodeName: it.NodeName, Tier: it.Tier, Harness: domain.HarnessKind(it.Harness), Model: it.Model, CWD: it.CWD, by: ofStep(it)}
 	if it.NodeName == "" && it.Tier == "" { // it goes on wherever its conversation is by now
 		if last, err := h.store.GetLatestSessionByThread(ctx, it.ThreadID); err == nil {
 			if last, err = goesOnIn(ctx, h, req, last); err == nil {
@@ -680,7 +680,7 @@ func canTake(ctx context.Context, h *Hub, it store.MissionMailboxItem) error {
 		switch {
 		case errors.Is(err, ErrNoCapable):
 		case it.Tier != "":
-			if _, _, _, err = h.resolveTierCandidate(ctx, it.Tier, req.NodeName, req.Harness, nil, domain.Session{PermissionMode: mode}, among); nobodyWouldAsk(ctx, h, it, mode, err) {
+			if _, _, _, err = h.resolveTierModel(ctx, it.Tier, req.NodeName, req.Harness, strings.TrimSpace(req.Model), nil, domain.Session{PermissionMode: mode}, among); nobodyWouldAsk(ctx, h, it, mode, err) {
 				err = nil // it has to go out to say so
 			}
 		default:

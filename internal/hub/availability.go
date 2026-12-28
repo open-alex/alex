@@ -156,8 +156,12 @@ func catalogDefault(n domain.Node, kind domain.HarnessKind) string {
 	return ""
 }
 
-func implicitModel(model string) bool {
-	return model == "" || strings.EqualFold(model, "default") || strings.EqualFold(model, "auto")
+// Pi's fallback catalog names a placeholder. The adapter omits --model
+// for pi-default, so it cannot establish which model the CLI will use.
+func implicitModel(kind domain.HarnessKind, model string) bool {
+	model = strings.TrimSpace(model)
+	return model == "" || strings.EqualFold(model, "default") || strings.EqualFold(model, "auto") ||
+		kind == domain.HarnessPi && strings.EqualFold(model, "pi-default")
 }
 
 // model returns the exact choice to send. Once a model was excluded the CLI
@@ -174,14 +178,18 @@ func (a availability) model(n domain.Node, kind domain.HarnessKind, model string
 		return model, nil
 	}
 	model = strings.TrimSpace(model)
-	if implicitModel(model) {
+	useDefault := implicitModel(kind, model)
+	if useDefault {
 		model = catalogDefault(n, kind)
-		if implicitModel(model) {
-			return "", refusal(say.T("无法确认 %s 的默认模型是否可用。请手动选择模型", feishuFriendlyHarnessName(id)))
+	}
+	for _, m := range a.Models {
+		removedDefault := useDefault && kind == domain.HarnessPi && strings.EqualFold(m.Model, "pi-default")
+		if m.Harness == id && (removedDefault || strings.EqualFold(m.Model, model)) {
+			return "", refusal(say.T("已移除 %s 的模型 %s。请换一个模型，或在模型页恢复", feishuFriendlyHarnessName(id), m.Model))
 		}
 	}
-	if slices.ContainsFunc(a.Models, func(m domain.ModelRef) bool { return m.Harness == id && strings.EqualFold(m.Model, model) }) {
-		return "", refusal(say.T("已移除 %s 的模型 %s。请换一个模型，或在模型页恢复", feishuFriendlyHarnessName(id), model))
+	if implicitModel(kind, model) {
+		return "", refusal(say.T("无法确认 %s 的默认模型是否可用。请手动选择模型", feishuFriendlyHarnessName(id)))
 	}
 	return model, nil
 }
@@ -205,7 +213,7 @@ func (nh *NodeHub) sendChecked(ctx context.Context, nc *nodeConn, id, method str
 		if !a.empty() {
 			resolve := func(kind domain.HarnessKind, model string) (string, error) {
 				var n domain.Node
-				if a.restricted(kind) && implicitModel(strings.TrimSpace(model)) {
+				if a.restricted(kind) && implicitModel(kind, model) {
 					n, err = nh.store.GetNode(ctx, nc.nodeID)
 					if err != nil {
 						return "", err
@@ -268,7 +276,7 @@ func (a availability) whereAvailable(ctx context.Context, h *Hub, among spots, k
 	if a.empty() {
 		return among, nil
 	}
-	if kind != "" && (!a.restricted(kind) || !implicitModel(model) || a.removed(kind)) {
+	if kind != "" && (!a.restricted(kind) || !implicitModel(kind, model) || a.removed(kind)) {
 		_, err := a.model(domain.Node{}, kind, model)
 		return among, err
 	}
@@ -324,7 +332,7 @@ func checkContinuation(ctx context.Context, h *Hub, req SendRequest, last domain
 	if model == "" && kind == last.Harness {
 		model = last.Model
 	}
-	if !implicitModel(model) {
+	if !implicitModel(kind, model) {
 		_, err = a.model(domain.Node{}, kind, model)
 	} else if kind == last.Harness && req.NodeName == "" {
 		var n domain.Node

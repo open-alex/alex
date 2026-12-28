@@ -77,20 +77,35 @@ func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, 
 		req.maybe = domain.HarnessKind(id)
 		return false
 	}
-	picked, found := req.Tier, false
+	picked, selected := req.Tier, ""
 	req.Harness, req.Model, req.Effort, req.Tier = domain.HarnessKind(id), "", "", ""
 	for _, t := range h.GetModelTiers(ctx) {
 		i := slices.IndexFunc(t.Candidates, func(c domain.ModelCandidate) bool { return c.Harness == req.Harness })
 		switch here := t.ID == picked; {
 		case i < 0 && here && !t.IsDefault:
 			req.aside = say.T("「%s」这一档里没有 %s，这次用的是它平时的模型。", say.T(t.Name), feishuFriendlyHarnessName(id))
-		case i >= 0 && (here || t.IsDefault && !found):
-			found = here
+		case i >= 0 && (here || t.IsDefault && selected == ""):
+			selected = t.ID
 			req.Model, req.Effort = t.Candidates[i].Model, t.Candidates[i].Effort
 		}
 	}
 	if last, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil && nodeNamed(ctx, h, req.NodeName) == last.NodeID {
 		req.NodeName = "" // the page repeats where the conversation is
+	}
+	// He named the executor, not its first model. Stay within the chosen
+	// tier and executor even if every one of its models was removed.
+	available, err := h.nodes.availability(ctx)
+	if err != nil || selected == "" || !available.restricted(req.Harness) {
+		return true
+	}
+	stay := domain.Session{PermissionMode: req.PermissionMode}
+	node := string(nodeNamed(ctx, h, req.NodeName))
+	n, c, _, err := h.resolveTierCandidate(ctx, selected, node, req.Harness, req.Labels, stay, anyOf(req.Nodes))
+	if err != nil {
+		return true // leave the original choice in place so dispatch tells him why
+	}
+	if model, err := available.model(n, c.Harness, c.Model); err == nil {
+		req.Model, req.Effort = model, c.Effort
 	}
 	return true
 }
