@@ -20,13 +20,13 @@ AREAS = {
     r"topic[-_]?notes|topicmenu": {"topic-notes", "daily"},
     r"daily|telemetrypage": {"daily"},
     r"knowledge|archive_(?:reply|results)|sag2/(?:store|governance)": {"archive-results", "knowledge"},
-    r"/split[._]|routequestion": {"split", "split-routes"},
+    r"/split[._]|routequestion|styles/look/ours\.css": {"split", "split-routes"},
     r"waitcontext|wait_origin|progress_waits|owner_request|/(?:wake|delivery)\.go": {"wait-origin"},
     r"quota_relay|limit_wait|/(?:takeover|handoff|turn_end|mission_run)\.go": {"limits"},
     r"project_delivery|uncommitted|check_wakeup|commit_word": {"uncommitted"},
     r"chat|timeline|useevents|thread|followup": {"task-sync", "chat-smooth"},
     r"useevents|/groups\.tsx|group_owner|group_run|feishu_access": {"feishu-access"},
-    r"clipboard|markdown|table": {"table-reader", "markdown"},
+    r"clipboard|markdown|table|home/reading\.css": {"table-reader", "markdown"},
     # Images that cannot be rendered use the same file control as Markdown links.
     r"devicefile|file-reference|filetypeicon|markdownmessage": {"pictures", "executors", "markdown"},
     r"/(?:use)?composer\.|styles/look/ours\.css": {"composer", "mobile-composer"},
@@ -61,6 +61,10 @@ def plan(paths):
             if source.is_file():
                 files.add(source.name.removesuffix(".spec.js"))
             continue
+        if path == "tests/ux/route-width.js":
+            files.update({"split", "split-routes"})
+        if path == "tests/ux/topic-device.js":
+            files.update({"topic-tasks", "topic-notes", "topic-advice"})
         if path == "tests/ux/git-tool.js":
             files.add("copy")
         if path == "tests/ux/go-seed.js":

@@ -515,7 +515,8 @@ examples = {
     "components/chat/MarkdownMessage.tsx": {"pictures", "executors", "markdown", "table-reader"},
     "components/chat/Composer.tsx": {"mobile-composer", "composer"},
     "components/home/task-pane.css": {"task-pane"},
-    "components/home/reading.css": {"reading"},
+    "components/home/reading.css": {"reading", "table-reader"},
+    "styles/look/ours.css": {"composer", "mobile-composer", "split", "split-routes"},
     "lib/skin.ts": {"skin"},
     "pages/TelemetryPage.tsx": {"usage-work"},
     "api/useEvents.ts": {"task-sync", "feishu-access"},
@@ -523,7 +524,6 @@ examples = {
     "components/topics/TopicNotes.tsx": {"topic-notes", "daily"},
     "components/telemetry/DailyFeedback.tsx": {"daily"},
     "pages/KnowledgePatrol.tsx": {"archive-results"},
-
     "components/home/TaskPane.tsx": {"topic-tasks", "task-pane"},
 }
 errors = []
@@ -535,6 +535,13 @@ for path, required in examples.items():
         errors.append((path, "unrelated checks", sorted(picked)))
 if errors:
     raise SystemExit(str(errors))
+for helper, affected in {
+    "route-width.js": {"split", "split-routes"},
+    "topic-device.js": {"topic-tasks", "topic-notes", "topic-advice"},
+}.items():
+    picked, _ = plan(["tests/ux/" + helper])
+    if picked != affected:
+        raise SystemExit("unexpected helper selection for " + helper + ": " + str(sorted(picked)))
 for path, spec in {
     "internal/hub/quota_relay_test.go": "limits",
     "internal/hub/split_routes.go": "split-routes",
