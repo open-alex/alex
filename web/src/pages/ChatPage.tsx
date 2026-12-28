@@ -10,7 +10,7 @@ import { CopyNotice } from "@/components/chat/CopyNotice";
 import { useDrop } from "@/components/chat/DropFiles";
 import { Talk, type TalkHandle } from "@/components/chat/Talk";
 import { TalkTop } from "@/components/chat/TalkTop";
-import { FlowDialog, flowActive } from "@/components/chat/FlowDialog";
+import { FlowDialog, FlowOrigin, branchOf, flowActive } from "@/components/chat/FlowDialog";
 import { threadActivity } from "@/components/chat/threadActivity";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { useSeen } from "@/components/chat/useSeen";
@@ -84,12 +84,14 @@ export function ChatPage() {
     queryFn: ({ signal }) => api.threadDetail(activeId!,replyID,signal),
     enabled: !!activeId,
     refetchInterval: (q) => {
-      if (flowOpen && q.state.data?.flows?.some(flowActive)) return 3000;
+      if (q.state.data?.flows?.some(f => flowActive(f) &&
+        (flowOpen || (mainTab === "chat" && f.kind === "parallel")))) return 3000;
       const state = q.state.data?.handover?.state;
       return state === "going" || state === "ending" ? 5000 : state ? 20000 : false;
     },
   });
 
+  const branch = branchOf(detailQ.data?.flows, activeId);
   const unreadReply = detailQ.data?.unread_reply;
   const inWindow = mainTab === "chat" && unreadReply && detailQ.data?.messages?.some((m) => m.ID === unreadReply);
   useSeen(activeId, !!detailQ.data?.thread?.Unread, detailQ.dataUpdatedAt, inWindow ? unreadReply : undefined);
@@ -276,6 +278,13 @@ export function ChatPage() {
     ? (nodes.find((n) => n.ID === sess.NodeID)?.Name ?? sess.NodeID)
     : "";
 
+  // threadDetail returns the latest session. Never attribute a later
+  // session's model, device or id to a reply from an earlier one.
+  const branchMessage = branch?.part.reply_id || branch?.part.source_id;
+  const branchSession = branchMessage && sess && msgs.some(m => m.ID === branchMessage && m.SessionID === sess.ID && !m.Recalled)
+    ? sess : undefined;
+  const branchTarget = !!branch && !!replyID && reading && !past && !jump?.words?.length && !jump?.older &&
+    (replyID === branch.part.reply_id || replyID === branch.part.source_id);
   const allTraceRuns = useMemo(() => {
     const runs = new Map((detailQ.data?.tool_runs ?? []).map((r) => [r.id, r]));
     for (const [id, run] of Object.entries(live.liveTools)) if (!runs.get(id)?.message_id) runs.set(id, run);
@@ -382,7 +391,7 @@ export function ChatPage() {
       <Look side={!paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
         <div className="hm-cols" {...handlers}>
           <section className="companion-talk-stage hm-talk" data-look="prose" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !lost.others.length) || undefined}
-            data-has-banner={!!replyID || (phone && diffTabOpen) || undefined} data-has-views={(phone && diffTabOpen) || undefined}>
+            data-has-banner={!!replyID || !!branch || (phone && diffTabOpen) || undefined} data-has-views={(phone && diffTabOpen) || undefined}>
             <TalkTop
               key={activeId ?? NEW}
               title={headerTitle}
@@ -446,7 +455,12 @@ export function ChatPage() {
                     runs={allTraceRuns}
                     stopNote={stopNote}
                     canStop={canStop}
-                    notices={replyID && <div className="hm-banner"><Banner icon={<Icon name="search" />} title={reading ? jump?.older ? t`正在看以前说的` : t`正在看这条消息前后的对话` : t`没有找到这条消息`} acts={<button type="button" className="btn xs" onClick={() => navigate("/c/" + activeId)}>{t`返回最新对话`}</button>} /></div>}
+                    notices={<>
+                      {branch && <FlowOrigin branch={branch} session={branchSession} node={sessNodeName} />}
+                      {replyID && !branchTarget && <div className="hm-banner"><Banner icon={<Icon name="search" />}
+                        title={reading ? jump?.older ? t`正在看以前说的` : t`正在看这条消息前后的对话` : t`没有找到这条消息`}
+                        acts={<button type="button" className="btn xs" onClick={() => navigate("/c/" + activeId)}>{t`返回最新对话`}</button>} /></div>}
+                    </>}
                     onStop={() => interruptMut.mutate(activeId)}
                     onAgain={canStop && !stopNote && !sending && !composerBlockedByDetach ? askAgain : undefined}
                     onReview={openTask}

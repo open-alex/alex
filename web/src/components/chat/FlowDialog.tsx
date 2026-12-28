@@ -1,9 +1,10 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Bot, CircleStop, Monitor, Workflow } from "lucide-react";
+import { ArrowUpRight, Bot, ChevronDown, CircleStop, GitBranch, Monitor, Workflow } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import { api, type WorkFlow } from "@/api/client";
+import { harnessDisplayName } from "@/components/models/modelUtils";
+import { api, type SessionInfo, type WorkFlow } from "@/api/client";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
@@ -47,8 +48,8 @@ function agentStatus(state: string): TreeAgentStatus {
 const url = (id: string, message?: string) =>
   "/c/" + encodeURIComponent(id) + (message ? "?reply=" + encodeURIComponent(message) : "");
 
-function Diagram({ flow, thread, close }: {
-  flow: WorkFlow; thread: string; close: () => void;
+function Diagram({ flow, thread, close, inline = false }: {
+  flow: WorkFlow; thread: string; close?: () => void; inline?: boolean;
 }) {
   const alex = useAlex();
   const meet = flow.kind === "meet";
@@ -60,7 +61,7 @@ function Diagram({ flow, thread, close }: {
     const root = index === undefined;
     const current = id === thread;
     const target = id && (!current || reply) ? url(id, reply) : undefined;
-    const action = root ? t`回到主对话` : reply ? t`查看回复` : t`查看对话`;
+    const action = root ? t`回到主对话` : !meet ? t`查看子会话` : reply ? t`查看回复` : t`查看对话`;
     const data = {
       className: "wf-face",
       "data-state": state,
@@ -72,7 +73,7 @@ function Diagram({ flow, thread, close }: {
       ? <Link {...data} href={target} title={action} onClick={close}>{face}<span className="sr-only">{action}</span></Link>
       : <div {...data}>{face}</div>;
     let foot: ReactNode = null;
-    if (root && current && flow.source_id) {
+    if (!inline && root && current && flow.source_id) {
       foot = <Link className="wf-meta" data-flow-source href={url(flow.root, flow.source_id)} onClick={close}>
         {t`查看原问题`} <ArrowUpRight size={13} />
       </Link>;
@@ -81,7 +82,7 @@ function Diagram({ flow, thread, close }: {
         {current && <span className="wf-current">{t`当前对话`}</span>}
         {action} <ArrowUpRight size={13} />
       </span>;
-    } else if (current) {
+    } else if (current && !inline) {
       foot = <span className="wf-meta">{t`当前对话`}</span>;
     }
     return { status: agentStatus(state), statusLabel: statusText(state), frame, foot };
@@ -93,7 +94,7 @@ function Diagram({ flow, thread, close }: {
   const lead = flow.source_id && source.length > 54 && source.match(/^.{12,48}?[。！？]|^.{22,90}?[.!?](?=\s)/u);
   const assigned = !meet && ["running", "merging", "done", "partial"].includes(flow.state);
   const root: TreeAgent = {
-    id: flow.id, name: alex.name, task: lead ? lead[0] : source,
+    id: flow.id, name: alex.name, task: inline ? "" : lead ? lead[0] : source,
     avatar: <AlexFace {...alex} tile size={25} />,
     ...card(flow.state, flow.root),
     ...(assigned && { status: "done" as const, statusLabel: t`已分工` }),
@@ -105,26 +106,26 @@ function Diagram({ flow, thread, close }: {
         name: part.title || (meet ? t`设备` : t`分支 ${i + 1}`),
         task: part.why || part.preview || question || "",
         avatar: meet ? <Monitor size={16} /> : <Bot size={17} />,
-        ...card(part.state, part.thread_id, part.reply_id, i),
+        ...card(part.state, part.thread_id, part.reply_id || (inline && !pending ? part.source_id : undefined), i),
       };
     }),
   };
 
   return (
     <div className="wf-map" data-layout="tree">
-      <AgentTree root={root} title={label} foldLabel={t`收起分支`} expandLabel={t`展开分支`}
-        result={<Summary flow={flow} thread={thread} close={close} />} />
+      <AgentTree root={root} embedded={inline} title={label} foldLabel={t`收起分支`} expandLabel={t`展开分支`}
+        result={<Summary flow={flow} thread={thread} close={close} inline={inline} />} />
     </div>
   );
 }
 
-function Summary({ flow, thread, close }: { flow: WorkFlow; thread: string; close: () => void }) {
+function Summary({ flow, thread, close, inline }: { flow: WorkFlow; thread: string; close?: () => void; inline: boolean }) {
   const alex = useAlex();
   const state = ["planned", "waiting", "running", "reading", "asking", "talking"].includes(flow.state)
     ? "waiting" : flow.state;
   const action = flow.reply_id ? t`查看汇总回复` : thread !== flow.root ? t`回到主对话` : "";
   const meet = flow.kind === "meet";
-  const content = flow.why || flow.preview;
+  const content = flow.why || (!inline && flow.preview);
   const live = state === "merging" || state === "writing";
   const tone = state === "done" ? "success" : live ? "info" :
     ["failed", "stuck"].includes(state) ? "danger" : ["partial", "draft"].includes(state) ? "warning" : "neutral";
@@ -141,6 +142,75 @@ function Summary({ flow, thread, close }: { flow: WorkFlow; thread: string; clos
   return action
     ? <Link {...data} href={url(flow.root, flow.reply_id)} onClick={close}>{body}</Link>
     : <div {...data}>{body}</div>;
+}
+
+/** Only the Hub's verified parent-child relation can provide a return target.
+ * A conversation copied from another conversation is not itself a parallel job. */
+export function branchOf(flows: WorkFlow[] | undefined, thread?: string) {
+  if (!thread) return;
+  for (const flow of flows ?? []) {
+    if (flow.kind !== "parallel" || !flow.source_id || flow.root === thread) continue;
+    const part = flow.parts?.find(p => p.thread_id === thread);
+    if (part) return { flow, part };
+  }
+}
+
+export function FlowOrigin({ branch, session, node }: {
+  branch: NonNullable<ReturnType<typeof branchOf>>;
+  session?: SessionInfo;
+  node: string;
+}) {
+  const { flow, part } = branch;
+  const [expanded, setExpanded] = useState(false);
+  const others = flow.parts.filter(p => p.thread_id && p.thread_id !== part.thread_id);
+  return <div className="wf-context" data-flow-origin={flow.id}>
+    <nav className="wf-origin" aria-label={t`子会话`}>
+      <button type="button" className="wf-origin-name" aria-expanded={expanded}
+        aria-label={t`子会话详情`} title={t`子会话详情`} onClick={() => setExpanded(!expanded)}>
+        <GitBranch size={15} aria-hidden />
+        <span className="wf-origin-title" dir="auto">{part.title}</span>
+        <ChevronDown size={14} aria-hidden />
+      </button>
+      <span className="wf-origin-state">{statusText(part.state)}</span>
+      <Link data-flow-source href={url(flow.root, flow.source_id)}>{t`查看原问题`}</Link>
+      {flow.reply_id && <Link data-return-summary href={url(flow.root, flow.reply_id)}>
+        {t`回到汇总`} <ArrowUpRight size={13} aria-hidden />
+      </Link>}
+    </nav>
+    {expanded && <div className="wf-session" data-flow-session="">
+      {session && <dl>
+        <dt>{t`执行器`}</dt><dd>{harnessDisplayName(session.Harness)}</dd>
+        {node && <><dt>{t`设备`}</dt><dd>{node}</dd></>}
+        {session.Model && <><dt>{t`模型`}</dt><dd>{session.Model}</dd></>}
+        <dt>{t`会话编号`}</dt><dd><code>{session.ID}</code></dd>
+      </dl>}
+      {others.length > 0 && <div className="wf-siblings">
+        <span>{t`其他子会话`}</span>
+        {others.map(p => <Link key={p.thread_id} href={url(p.thread_id!, p.reply_id)}>
+          {p.title} <ArrowUpRight size={13} aria-hidden />
+        </Link>)}
+      </div>}
+    </div>}
+  </div>;
+}
+
+/** Show the latest work in place. Older turns keep a compact disclosure
+ * until explicitly opened. The rich answer stays in its normal message row. */
+export function InlineFlow({ flow, open, onOpen }: { flow: WorkFlow; open: boolean; onOpen: (open: boolean) => void }) {
+  const parts = flow.parts ?? [];
+  const count = parts.filter(p => p.state === "done").length;
+  return <section className="companion-vrow wf-dialog wf-inline" data-inline-flow={flow.id}
+    data-state={flow.state} data-line={"flow-" + flow.id}>
+    <button type="button" className="wf-switch" aria-expanded={open} onClick={() => onOpen(!open)}>
+      <Workflow size={15} aria-hidden />
+      <span>{t`分工与汇总`}</span>
+      <span className="wf-inline-state">{count}/{parts.length} · {statusText(flow.state)}</span>
+      <ChevronDown size={14} aria-hidden />
+    </button>
+    {open && <Suspense fallback={<div className="wf-map" aria-busy="true" />}>
+      <Diagram flow={flow} thread={flow.root} inline />
+    </Suspense>}
+  </section>;
 }
 
 export function FlowDialog({ thread, flows, open, onOpenChange }: {

@@ -38,6 +38,11 @@ if (prompt.includes("核查结果（JSON）")) {
   const tasks = plan.parts.map(p => prompt.includes(p.question));
   if (tasks.filter(Boolean).length !== 1) throw Error("branch received unrelated work");
   const i = tasks.indexOf(true);
+  const tool = "read-" + i;
+  emit({type:"assistant",message:{id:"inspect-"+i,content:[{type:"tool_use",id:tool,name:"Read",
+    input:{file_path:i === 0 ? "签收单.md" : "含税报价单.md"}}]},parent_tool_use_id:null});
+  emit({type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:tool,
+    content:i === 0 ? "仓库可签收" : "含运费与税费"}]},parent_tool_use_id:null});
   log("branch-" + i);
   finish(i, answers[i]);
 } else if (prompt.includes(${JSON.stringify(question)})) {
@@ -74,7 +79,7 @@ async function checkLayout(dialog, count = 2) {
   await expect.poll(() => graph.evaluate((tree, count) => {
     if (!tree.matches(".ui-agt__tree")) return "missing tree";
     const wide = tree.closest(".ui-agt").hasAttribute("data-wide");
-    const map = tree.closest(".wf-map"), body = tree.closest(".ui-dlgc__body");
+    const map = tree.closest(".wf-map"), body = tree.closest(".ui-dlgc__body, .companion-stream-scroll");
     if (count === 2 && map.clientWidth >= 320 && !wide) return "unexpected stacked layout";
     if (!body || body.scrollWidth > body.clientWidth + 1) return "horizontal overflow";
     const nodes = [...tree.querySelectorAll(".ui-agt__node")];
@@ -144,7 +149,7 @@ async function foldBranches(page, dialog) {
     await clock.send("Animation.setPlaybackRate", { playbackRate: 0.35 });
     await expand.click();
     await page.waitForFunction(() => {
-      const card = document.querySelector('.ui-agt__node[data-depth="1"]');
+      const card = document.querySelector('dialog[open] .ui-agt__node[data-depth="1"]');
       const opacity = card && Number(getComputedStyle(card).opacity);
       return opacity > 0.08 && opacity < 0.95;
     }, null, { timeout: 4000 });
@@ -200,6 +205,10 @@ async function begin(page, request, hubHome, source = question) {
   const started = await calls(hubHome);
   expect(started[0].what).toBe("parent");
   expect(started.slice(1).map(c => c.mode)).toEqual(["plan", "plan"]);
+  const inline = page.locator("main [data-inline-flow]");
+  await expect(inline).toHaveCount(1);
+  await expect(inline.locator("a[data-flow-part]")).toHaveCount(2);
+  await expect(inline.locator("[data-flow-summary]")).toHaveAttribute("data-state", "waiting");
   const dialog = await openFlow(page);
   const graph = dialog.locator("[data-work-flow]");
   await expect(graph).toHaveAttribute("data-state", "running");
@@ -241,6 +250,11 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await page.emulateMedia({ colorScheme: "light" });
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await jump(page, part(dialog, 1), "/c/" + ids[0]);
+    const origin = page.locator("main [data-flow-origin]");
+    await expect(origin).toHaveAttribute("data-flow-origin", id);
+    await expect(origin).toContainText(plan.parts[0].title);
+    await expect(origin.locator("[data-flow-source]")).toHaveAttribute("href", "/c/" + root + "?reply=" + sourceID);
+    await expect(origin.locator("[data-return-summary]")).toHaveCount(0);
     await openFlow(page);
     await expect(part(dialog, 1)).toHaveAttribute("aria-current", "page");
     await expect(button(dialog, "停止分工")).toHaveCount(0);
@@ -303,6 +317,64 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await expect(diagram(page)).toHaveCount(0);
     await site.restart();
     await page.reload();
+    const inline = page.locator(`main [data-inline-flow="${id}"]`);
+    await expect(inline).toBeVisible();
+    await expect(inline.locator("[data-flow-summary]")).toHaveAttribute("href", result);
+    await expect(page.locator("main").getByText(final, { exact: true })).toHaveCount(1);
+    await checkLayout(inline);
+    await capture(page, "inline-branches");
+    // Keep the original draft and follow each real thread, not a local copy of the preview.
+    const composer = page.locator("main textarea:visible");
+    await composer.fill("待核对发票抬头");
+    for (const [i, branch] of finished.parts.entries()) {
+      const link = part(inline, i + 1);
+      await expect(link).toContainText("查看子会话");
+      await jump(page, link, "/c/" + ids[i] + "?reply=" + branch.reply_id);
+      await expect(origin).toHaveAttribute("data-flow-origin", id);
+      await expect(origin).toContainText(plan.parts[i].title);
+      const info = await detail(request, ids[i]);
+      const message = info.messages.find(m => m.ID === branch.reply_id);
+      expect(message.SessionID).toBeTruthy();
+      expect(message.SessionID).toBe(info.session.ID);
+      await expect(page.locator(`#reply-${branch.reply_id} [data-turn-answer]`)).toHaveText(answers[i]);
+      await expect(page.locator("main [data-inline-flow]")).toHaveCount(0);
+      await expect(page.getByText(answers[1-i], { exact: true })).toHaveCount(0);
+      const steps = page.locator("main [data-trace-disclosure]");
+      await expect(steps).toHaveCount(1);
+      const reveal = steps.locator("button[aria-expanded]").first();
+      if (await reveal.getAttribute("aria-expanded") === "false") await reveal.click();
+      await expect(reveal).toHaveAttribute("aria-expanded", "true");
+      const tool = steps.locator("[data-trace-status]").filter({ hasText: i === 0 ? "签收单.md" : "含税报价单.md" });
+      await expect(tool).toBeVisible();
+      await expect(steps).not.toContainText(i === 0 ? "含税报价单.md" : "签收单.md");
+      await button(origin, "子会话详情").click();
+      const sessionInfo = origin.locator("[data-flow-session]");
+      await expect(sessionInfo.locator("code")).toHaveText(message.SessionID);
+      await expect(sessionInfo).toContainText("Claude Code");
+      await expect(sessionInfo).not.toContainText("private-flow-");
+      const sibling = finished.parts[1-i];
+      await expect(sessionInfo.getByRole("link")).toHaveAttribute("href", "/c/" + sibling.thread_id + "?reply=" + sibling.reply_id);
+      await expect(origin.locator("[data-return-summary]")).toBeInViewport();
+      await settledPanel(steps);
+      await expect(tool).toBeInViewport();
+      await capture(page, "child-" + i);
+      if (i === 1) {
+        await jump(page, sessionInfo.getByRole("link"), "/c/" + sibling.thread_id + "?reply=" + sibling.reply_id);
+        await expect(origin).toContainText(plan.parts[0].title);
+        await expect(page.locator(`#reply-${sibling.reply_id} [data-turn-answer]`)).toHaveText(answers[0]);
+      }
+      await jump(page, origin.locator("[data-return-summary]"), result);
+      await expect(page.locator(`#reply-${finished.reply_id}.is-highlighted [data-turn-answer]`)).toHaveText(final);
+      await expect(composer).toHaveValue("待核对发票抬头");
+    }
+    await checkLayout(inline);
+    await capture(page, "back-to-summary");
+    const disclosure = inline.locator(".wf-switch");
+    await disclosure.click();
+    await expect(inline.locator("[data-flow-part]")).toHaveCount(0);
+    await expect(page.locator("main").getByText(final, { exact: true })).toHaveCount(1);
+    await disclosure.click();
+    await checkLayout(inline);
     await openFlow(page);
     await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-work-flow", id);
     const source = dialog.locator("[data-flow-source]");
@@ -398,6 +470,7 @@ test("重新认识只在同意后读取历史，流程图能返回访谈主对�
   await page.reload();
   await openFlow(page);
   await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-state", "skipped");
+  await expect(page.locator("main [data-inline-flow], main [data-flow-origin]")).toHaveCount(0);
   await expect(dialog.locator("[data-flow-summary]")).toContainText("未采用");
   await expect(dialog).not.toContainText("改数据库之前先问我");
   await expect(part(dialog, 1)).toHaveAttribute("href", "/c/" + flow.parts[0].thread_id);

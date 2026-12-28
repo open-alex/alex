@@ -9,6 +9,7 @@ import { Answer } from "@/components/chat/Answer";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { extractDeltaBlock, harnessShortFromSender, placeLooseRuns, sanitizeDisplayText } from "@/components/chat/chatUtils";
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
+import { InlineFlow, branchOf } from "@/components/chat/FlowDialog";
 import { HandoverCard } from "@/components/chat/HandoverCard";
 import { isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
 import { Matter } from "@/components/chat/Matter";
@@ -87,6 +88,26 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
   const available = useAvailability(nodes);
   const { thread, session: sess, older_messages: older, newer_messages: past } = detail;
   const id = thread.ID, msgs = useMemo(() => detail.messages ?? [], [detail.messages]);
+  // Keep the join next to the actual rich answer. Until it exists (or
+  // when reading a page with just the question), attach to its source.
+  const [openFlows, setOpenFlows] = useState<Record<string, boolean>>({});
+  const placements = useMemo(() => {
+    const byLine = new Map<string, NonNullable<ThreadDetail["flows"]>>();
+    const flows = detail.flows?.filter(f => f.kind === "parallel" && f.root === id && f.source_id);
+    if (flows?.length) {
+      const present = new Map(msgs.map(m => [m.ID, m]));
+      for (const flow of flows) {
+        const source = present.get(flow.source_id!);
+        const answer = flow.reply_id && present.get(flow.reply_id);
+        if (source?.Recalled) continue;
+        const line = answer && answer.SenderType === "assistant" && !answer.Recalled ? answer :
+          source?.SenderType === "user" ? source : undefined;
+        if (line) byLine.set(line.ID, [...(byLine.get(line.ID) ?? []), flow]);
+      }
+    }
+    return byLine;
+  }, [detail.flows, id, msgs]);
+  const lastQuestion = placements.size ? msgs.filter(m => m.SenderType === "user").at(-1)?.ID : undefined;
   const found = turned ? "" : reply;
   const place = usePlace(() => {}, useRef({ follow: !reply, places: [] }).current);
   const { pane, toEnd, toLine, look } = place;
@@ -259,7 +280,7 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
         if (past) navigate(`/c/${id}`);
         else pane.current?.querySelector("[data-approval-card]")?.scrollIntoView({ behavior: "smooth", block: "end" });
       } } : undefined}>
-      {detail.came_from && (
+      {detail.came_from && !branchOf(detail.flows, id) && (
         <div className="companion-vrow"><Line icon="branch"><Link href={"/c/" + detail.came_from.id} data-came-from className="companion-msg-system-link">{t`从「${detail.came_from.title}」开出来的`}</Link></Line></div>
       )}
       {older && msgs[0] && (
@@ -271,15 +292,21 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
         // Whoever took a turn over was asked the same once more.
         if (m.SenderID === "handoff") return null;
         const before = loose.before.get(m.ID);
+        const diagrams = placements.get(m.ID)?.map(flow =>
+          <InlineFlow key={flow.id} flow={flow}
+            open={openFlows[flow.id] ?? (flow.source_id === lastQuestion || flow.source_id === found || flow.reply_id === found || (!lastQuestion && m === final))}
+            onOpen={next => setOpenFlows(old => ({ ...old, [flow.id]: next }))} />);
         return (
           <Fragment key={m.ID}>
             {settled.before.get(m.ID)?.map((c) => <div key={c.id} data-line={c.id} className="companion-vrow"><Ways of={c} /></div>)}
             <Day at={m.CreatedAt} before={msgs[i - 1]?.CreatedAt} />
             {before && <div data-line={"before " + m.ID} className="companion-vrow"><Answer id={"before " + m.ID} text="" steps={before} active={going(before)} session={m.SessionID} onOpenDiff={onOpenDiff} /></div>}
+            {m.SenderType === "assistant" && diagrams}
             <div id={"reply-" + m.ID} data-line={m.ID} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
               {m.ID === found && <span className="hm-found">{t`找到的这条`}</span>}
               {row(m, i)}
             </div>
+            {m.SenderType === "user" && diagrams}
           </Fragment>
         );
       })}

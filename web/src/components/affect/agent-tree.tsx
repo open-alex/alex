@@ -20,6 +20,8 @@ export type TreeAgent = {
 };
 
 export type AgentTreeProps = {
+  /** Message history has its own disclosure. Paint an existing run immediately. */
+  embedded?: boolean;
   root: TreeAgent;
   /** The same lead's answer, shared by all parallel branches. */
   result?: ReactNode;
@@ -94,7 +96,7 @@ const flat = (s: Shown): Shown[] => [s, ...s.kids.flatMap(flat)];
 /** How many levels hang below an agent */
 const depthOf = (s: Shown): number => Math.max(0, ...s.kids.map((k) => depthOf(k) + 1));
 
-export function AgentTree({ root, result, title, foldLabel, expandLabel }: AgentTreeProps) {
+export function AgentTree({ root, result, title, foldLabel, expandLabel, embedded = false }: AgentTreeProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const [folded, setFolded] = useState<string[]>([]);
@@ -287,7 +289,7 @@ export function AgentTree({ root, result, title, foldLabel, expandLabel }: Agent
   const until = useRef(0);
   const raf = useRef(0);
   const follow = (ms: number) => {
-    if (reduced()) return;
+    if (embedded || reduced()) return;
     until.current = Math.max(until.current, performance.now() + ms);
     if (raf.current) return;
     const loop = () => {
@@ -316,7 +318,7 @@ export function AgentTree({ root, result, title, foldLabel, expandLabel }: Agent
     mounted.current = true;
     // Cards that are gone for good start over when they come back
     for (const id of [...enterDelay.current.keys()]) if (!shownAll.some((s) => s.agent.id === id && s.leaving === undefined)) enterDelay.current.delete(id);
-    if (!prev || reduced()) return;
+    if (!prev || embedded || reduced()) return;
     const removed: Ghost[] = [];
     const scan = (s: Shown) =>
       s.kids.forEach((k, index) => {
@@ -383,7 +385,7 @@ export function AgentTree({ root, result, title, foldLabel, expandLabel }: Agent
         data-depth={depth}
         data-leaving={leaving ? "" : undefined}
         aria-hidden={leaving || undefined}
-        style={{ animationDelay: `${leaving ? s.leaving : enterDelay.current.get(a.id) ?? 0}ms` }}
+        style={embedded ? { animation: "none" } : { animationDelay: `${leaving ? s.leaving : enterDelay.current.get(a.id) ?? 0}ms` }}
         ref={(el) => {
           if (el) nodes.current.set(a.id, el);
           else nodes.current.delete(a.id);
@@ -407,7 +409,7 @@ export function AgentTree({ root, result, title, foldLabel, expandLabel }: Agent
         )}
         <div className="ui-agt__meta">
           {a.foot}
-          {kids.length > 0 && (
+          {!embedded && kids.length > 0 && (
             <button
               type="button"
               className="ui-agt__fold"
@@ -467,7 +469,7 @@ export function AgentTree({ root, result, title, foldLabel, expandLabel }: Agent
       <div ref={boxRef} className="ui-agt__tree" role="tree" aria-label={title} style={{ ["--ui-agt-depth" as string]: depth }}>
         <svg className="ui-agt__links" width={size.w} height={size.h} aria-hidden="true">
           {links.map((l) => (
-            <g key={l.id} data-muted={l.muted ? "" : undefined} data-fresh={fresh.has(l.id) && l.leaving === undefined && !reduced() ? "" : undefined} data-leaving={l.leaving !== undefined ? "" : undefined}>
+            <g key={l.id} data-muted={l.muted ? "" : undefined} data-fresh={!embedded && fresh.has(l.id) && l.leaving === undefined && !reduced() ? "" : undefined} data-leaving={l.leaving !== undefined ? "" : undefined}>
               <path
                 d={l.d}
                 pathLength={1}
@@ -479,7 +481,7 @@ export function AgentTree({ root, result, title, foldLabel, expandLabel }: Agent
         </svg>
 
         {/* The root on top, the first level side by side (or indented when narrow), the rest hanging below */}
-        <div className="ui-agt__root" role="treeitem" aria-expanded={root.children?.length ? !folded.includes(root.id) : undefined} aria-label={`${root.name}: ${root.statusLabel}`}>
+        <div className="ui-agt__root" role="treeitem" aria-expanded={!embedded && root.children?.length ? !folded.includes(root.id) : undefined} aria-label={`${root.name}: ${root.statusLabel}`}>
           {card(shown, 0)}
         </div>
         {shown.kids.length > 0 && (

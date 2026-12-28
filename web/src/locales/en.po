@@ -2068,6 +2068,10 @@ msgstr "Session start · can block"
 msgid "会话工具桥接"
 msgstr "Session tool bridge"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "会话编号"
+msgstr "Session ID"
+
 #. placeholder {0}: sampleText(totals.first)
 #: src/components/telemetry/UsageKpis.tsx
 msgid "会话首条　{0}"
@@ -3064,6 +3068,10 @@ msgstr "One place is kept for what you say yourself"
 msgid "其他"
 msgstr "Other"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "其他子会话"
+msgstr "Other subtasks"
+
 #. placeholder {0}: pending.hubUrl
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "其他机器无法连接 <0>{0}</0>。"
@@ -3260,6 +3268,10 @@ msgstr "Time"
 #: src/pages/SkillCard.tsx
 msgid "出现不支持的目录"
 msgstr "Unsupported directory found"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "分工与汇总"
+msgstr "Subtasks and summary"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "分工记录"
@@ -4540,6 +4552,10 @@ msgstr "Back to the chat"
 msgid "回到总台"
 msgstr "Back to Home"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "回到汇总"
+msgstr "Back to summary"
+
 #: src/components/OwnerList.tsx
 msgid "回到群里"
 msgstr "Answer in the group"
@@ -4952,6 +4968,14 @@ msgstr "OK"
 #: src/components/home/TaskPane.tsx
 msgid "子任务"
 msgstr "Subtasks"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "子会话"
+msgstr "Subtask conversation"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "子会话详情"
+msgstr "Subtask session details"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "存下并测试话题"
@@ -6798,6 +6822,7 @@ msgid "执行位置"
 msgstr "Runs on"
 
 #: src/components/chat/Composer.tsx
+#: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/telemetry/Breakdown.tsx
@@ -8772,6 +8797,10 @@ msgstr "View command"
 msgid "查看回复"
 msgstr "View reply"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "查看子会话"
+msgstr "Open subtask conversation"
+
 #: src/components/chat/TableReader.tsx
 msgid "查看完整表格"
 msgstr "View full table"
@@ -9001,6 +9030,7 @@ msgid "概览"
 msgstr "Overview"
 
 #: src/components/chat/Composer.tsx
+#: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/telemetry/Breakdown.tsx
