@@ -242,6 +242,12 @@ fi
 [ "$RUN_EXIT" = 0 ] || exit "$RUN_EXIT"
 [ "$HANGS" = 0 ] || { echo $$ >"$BOXES/new" && mv "$BOXES/new" "$BOXES/$4" && exec sleep 100; }
 for one in "$@"; do
+	[[ $one == bash ]] && break
+	case $prev in
+	-c) export BOX_CPUS="$one" ;;
+	-e) case "$one" in ALEX_LINUX_CPUS=*) export "$one" ;; esac ;;
+	esac
+	prev=$one
 	case $one in *:/out) out=${one%:/out} ;; *:/src:ro) src=${one%:/src:ro} ;; esac
 done
 cd "$src" && sed "s#/out#$out#g" ci-linux.sh >run.sh && exec bash -o pipefail run.sh
@@ -315,7 +321,40 @@ func TestLinuxAlwaysLeavesAResult(t *testing.T) {
 	})
 }
 
-// The container would go on by itself and hold two processors and 8 GB.
+// Check the budget the container actually receives and the two commands run
+// inside it. Its getconf may count a processor outside the CPU quota.
+func TestLinuxWorkerBudget(t *testing.T) {
+	repo, _, env := linuxHere(t)
+	bin := t.TempDir()
+	write(t, filepath.Join(bin, "getconf"), `#!/bin/bash
+[[ "$1" == _NPROCESSORS_ONLN && "$HOST_CPUS" != unavailable ]] || exit 1
+echo "$HOST_CPUS"
+`)
+	write(t, filepath.Join(repo, "tests/ux/go-tests.sh"), `echo "$BOX_CPUS $ALEX_HUB_PROCESSES $GOMAXPROCS" > "$BUDGET"
+echo '{}'
+`)
+	ci := filepath.Join(repo, ".github/workflows/ci.yml")
+	write(t, ci, strings.Replace(read(t, ci), `test "$BINARY_FAILS" = 0`, `echo "$GOMAXPROCS $ALEX_HUB_PROCESSES" >> "$BUDGET"`, 1))
+	for _, tc := range []struct{ host, want string }{
+		{"18", "6 5 5"}, {"96", "6 5 5"}, {"15", "5 4 5"}, {"12", "4 3 4"},
+		{"8", "3 3 3"}, {"4", "2 3 2"}, {"1", "2 3 2"}, {"unexpected", "2 3 2"}, {"unavailable", "2 3 2"},
+	} {
+		t.Run(tc.host, func(t *testing.T) {
+			out := t.TempDir()
+			record := filepath.Join(out, "budget")
+			said, code := bash(t, repo, `PATH="$PROBE:$PATH" bash tests/linux.sh "$OUT"`, append(slices.Clone(env), "OUT="+out, "PROBE="+bin, "BUDGET="+record,
+				"HOST_CPUS="+tc.host, "GOMAXPROCS=7", "ALEX_HUB_PROCESSES=9")...)
+			if code != 0 || linuxResultIn(t, out).Result != "passed" {
+				t.Fatal(code, said)
+			}
+			if got := strings.TrimSpace(read(t, record)); got != tc.want+"\n7 9" {
+				t.Errorf("got %q, want %q for the tests and the original environment for the build", got, tc.want)
+			}
+		})
+	}
+}
+
+// The container would otherwise keep its allocated processors and 8 GB.
 func TestLinuxEndsItsContainer(t *testing.T) {
 	repo, _, env := linuxHere(t)
 	out, boxes := t.TempDir(), t.TempDir()

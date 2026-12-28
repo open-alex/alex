@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What GitHub checks on Linux, before the push: the same scripts on the files as they
-# are here, in a container with the two processors GitHub's machine has.
+# are here. A single local container runs the jobs GitHub spreads across machines.
 #   tests/linux.sh OUT_DIR
 # Ends with 3 when this computer cannot run it. It never starts or fetches anything
 # by itself. Whatever happens, OUT_DIR/result.json says passed, failed or not_run and
@@ -45,6 +45,13 @@ cannot() {
 command -v container >/dev/null || cannot "这台电脑没有 container"
 container system status >/dev/null 2>&1 || cannot "容器服务没有开，要跑先运行 container system start"
 container image inspect "$image" >/dev/null 2>&1 || cannot "没有 $image 镜像，要跑先运行 container image pull $image"
+# The guest may report more online CPUs than its quota. Budget from the
+# host instead, leaving room for the concurrent macOS browser and Go jobs.
+host=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || host=1
+[[ $host =~ ^[1-9][0-9]*$ ]] || host=1
+cpus=$(((host + 2) / 3))
+((cpus >= 2)) || cpus=2
+((cpus <= 6)) || cpus=6
 work=$(mktemp -d "${TMPDIR:-/tmp}/alex-linux.XXXXXXXX")
 mkdir "$work/src"
 git ls-files -z --cached --others --exclude-standard |
@@ -62,7 +69,14 @@ PY
 cat >"$work/src/ci-linux.sh" <<'SH'
 tests=passed binary=passed
 git --version
-bash tests/ux/go-tests.sh | python3 tests/ux/gates.py /out --without TestPiNativeLoopback || tests=failed
+# Retain parallelism for tests that spend most of their time waiting on I/O.
+# Scope these limits to the test command. The release build runs afterwards.
+shards=$((ALEX_LINUX_CPUS - 1))
+((shards >= 3)) || shards=3
+jobs=$ALEX_LINUX_CPUS
+((jobs <= 5)) || jobs=5
+echo "== Linux CPUs=$ALEX_LINUX_CPUS ALEX_HUB_PROCESSES=$shards GOMAXPROCS=$jobs"
+ALEX_HUB_PROCESSES=$shards GOMAXPROCS=$jobs bash tests/ux/go-tests.sh | python3 tests/ux/gates.py /out --without TestPiNativeLoopback || tests=failed
 echo "== 发布程序和离线评测"
 bash -e ci-binary.sh || binary=failed
 printf '{"tests": "%s", "binary": "%s"}\n' "$tests" "$binary" >/out/parts.json
@@ -75,7 +89,7 @@ go mod download
 # GitHub does not run as root either. Root may read and stop what others may not.
 # A new container's clock is some tenths of a second ahead and set right half a minute later.
 # It must not go back while tests compare times, so it begins a little behind.
-container run --rm --name "$name" -c 2 -m 8G --cap-add CAP_SYS_TIME -e "NOW=$(date +%s)" \
+container run --rm --name "$name" -c "$cpus" -m 8G -e "ALEX_LINUX_CPUS=$cpus" --cap-add CAP_SYS_TIME -e "NOW=$(date +%s)" \
   -v "$work/src:/src:ro" -v "$downloads:/downloads:ro" -v "$cache:/cache" -v "$out:/out" \
   -e "GITHUB_SHA=$(git rev-parse HEAD)" "$image" bash -c '
     set -e

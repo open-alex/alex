@@ -56,6 +56,8 @@ python3 scripts/release.py --site SITE.json --evidence EVIDENCE_DIR apply
 
 镜像的 Go 补丁版本跟随 `go.mod`。选择 Trixie 是因为撤销快照依赖 Git 的 `--attr-source` 和 `GIT_ATTR_SOURCE`，以便按原始字节保留换行。Bookworm 自带的 Git 2.39 不支持这项能力。Linux 日志记录 Git 版本，容器和 GitHub 的 `ubuntu-latest` 都运行 `TestUndoSnapshotUsesRawBytes`，用强制转换换行的仓库核对快照和原文件一致。
 
+本机的 Linux 容器同时运行 Hub 分片和其他包。它取宿主机在线逻辑核数的三分之一，向上取整，最少 2 核，最多 6 核，读取失败时取 2 核。Hub 分片数取容器核数减一，限制在 3 至 5 个。每个 Go 测试进程的 `GOMAXPROCS` 取容器核数，上限为 5。18 核机器分配 6 核、5 个 Hub 分片，每个测试进程最多用 5 核。实际参数写入 `linux.log`。发布程序的构建和 GitHub 的并行度不受影响。
+
 推送到 `main` 后运行：
 
 ```sh
