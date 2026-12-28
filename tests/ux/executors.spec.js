@@ -289,12 +289,16 @@ function flows(entry, width) {
     test(name("它做好的文件显示中文名，点一下就拿到；不给的说为什么"), async ({ page }) => {
       await page.goto("/c");
       await say(page, "写一份手册");
-      const answer = page.locator("[data-turn-answer]").filter({ hasText: "做好了" });
+      // The streamed draft can be replaced between reading the name and
+      // measuring the link. Exercise the saved message, including both downloads.
+      const answer = page.locator('[id^="reply-"] [data-turn-answer]').filter({ hasText: "做好了" });
+      await expect(answer).toBeVisible();
+      await expect(page.locator("[data-live-activity]")).toHaveCount(0);
       const [made, other, full] = [0, 1, 2].map((n) => answer.locator("[data-checkout-file]").nth(n));
       await expect(made).toContainText("./从零装修手册.html");
       await expect(full).toContainText("从零装修手册.html");
       await expect(full).not.toContainText(/thr_|\/private\/|\/var\//);
-      expect((await full.boundingBox()).height).toBeLessThan(52);
+      await expect.poll(async () => (await full.boundingBox())?.height || Infinity).toBeLessThan(52);
       await capture(page,"file-links");
       await full.getByRole("button",{name:/^展开文件路径/}).click();
       await expect(full).toContainText(/手册 \/.+\/从零装修手册\.html/);
