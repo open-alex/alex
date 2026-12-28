@@ -301,6 +301,9 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
     test.use({ entry, claude: asking, viewport: { width, height: 844 } });
 
     test("上面写着谁在哪台设备上做、改了几行；看着改动时有要批准的，标签上写着，点回去就看到；卡上能看原始请求", async ({ page, request, hubHome }) => {
+      // Three CLI turns, two approval receipts and the Git diff share
+      // this budget. Keep the per-interaction assertions at their usual limit.
+      test.setTimeout(45_000);
       const repo = join(hubHome, "ledger");
       const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args]);
       await mkdir(repo);
