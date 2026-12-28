@@ -11,9 +11,9 @@ const claude = `#!${process.execPath}
 if (process.argv.includes("--version")) process.exit(0);
 const fs = require("node:fs");
 const line = (v) => console.log(JSON.stringify(v));
-line({ type: "system", subtype: "init", session_id: "native" });
 const words = process.argv.at(-1).trim().split("\\n").at(-1);
 const mode = process.argv[process.argv.indexOf("--permission-mode") + 1];
+line({ type: "system", subtype: "init", session_id: "native", permissionMode: mode });
 fs.appendFileSync(process.env.HOME + "/turns", JSON.stringify({ words, mode, prompt: process.argv.at(-1) }) + "\\n");
 (function finish() {
   if (!fs.existsSync(__filename)) return;
@@ -131,6 +131,51 @@ test("改成询问再说一句，先停下在做的，再按询问接着", async
   await finish(hubHome);
   await expect(page.getByText("办好了：先别动文件，只看看")).toBeVisible();
   await capture(page, "asks-first");
+});
+
+test("换权限后回执丢失，刷新时紧接着发的两句按同一档合并，原话都到达且只执行一次", async ({ page, hubHome }) => {
+  // Widening leaves the first turn running. This gives us a deterministic
+  // queue while the owner reloads and continues before the receipt arrives.
+  await page.goto("/settings?section=permission");
+  await page.locator('[data-tier="default"]').click();
+  await expect(page.locator('[data-permission="default"]')).toBeVisible();
+  await busy(page, hubHome);
+  expect(turns(hubHome)[0].mode).toBe("default");
+  await (await mode(page)).click();
+  await page.locator('[data-perm-option="auto"]').click();
+  const sent = [], release = Promise.withResolvers();
+  page.on("request", r => { if (r.url().endsWith("/chat/send")) sent.push(r.postDataJSON()); });
+  await page.route("**/api/v1/chat/said/**", r => r.abort());
+  await page.route("**/api/v1/chat/send", async route => {
+    expect((await route.fetch()).ok()).toBeTruthy();
+    await route.abort();
+  }, { times: 1 });
+  const first = "先补上交接日期", second = "然后列出联系人";
+  await say(page, first);
+  await expect(page.locator("[data-sending]")).toContainText("没等到回音");
+  await page.unroute("**/api/v1/chat/said/**");
+  await page.route("**/api/v1/chat/said/**", async route => {
+    await release.promise;
+    await route.continue();
+  });
+  try {
+    await page.reload();
+    await expect(await mode(page)).toHaveText("自动");
+    await expect(page.locator("[data-sending]")).toContainText(first);
+    await say(page, second);
+    await expect(box(page)).toHaveValue("");
+  } finally { release.resolve(); }
+  await expect(waiting(page)).toHaveCount(2);
+  expect(sent.map(r => [r.prompt, r.permission_mode])).toEqual([[first, "auto"], [second, "auto"]]);
+  await finish(hubHome);
+  await expect(page.getByText("办好了：" + second)).toBeVisible();
+  const runs = turns(hubHome);
+  expect(runs).toHaveLength(2);
+  expect(runs[1].mode).toBe("auto");
+  expect(runs[1].prompt.trim()).toMatch(/先补上交接日期\s+然后列出联系人$/);
+  await page.reload();
+  for (const text of [first, second]) await expect(said(page, text)).toHaveCount(1);
+  await expect(await mode(page)).toHaveText("自动");
 });
 
 test("发出去了但没等到回音就刷新，自己问到送到了，不回到框里让人再发一遍，只做一次", async ({ page, hubHome }) => {

@@ -487,13 +487,21 @@ test.describe("任务在跑时换一档，紧接着再说一句", () => {
       await say(page, "整理值班手册");
       await expect.poll(() => turns().length).toBe(1);
       await pick(page, now);
+      const accepted = page.waitForResponse(r => r.url().endsWith("/chat/send") && r.request().postDataJSON()?.prompt === "换一档接着做");
       await say(page, "换一档接着做");
       await expect(box).toHaveValue("");
-      // Until it has read the conversation again, the page sends the pick along with
-      // the next sentence too, and the two become one turn. This one is to go without.
+      // An empty composer only tells us the browser started sending. Reload
+      // after the receipt here. followup.spec.js also covers a lost receipt.
+      const got = await accepted;
+      expect(got.ok()).toBeTruthy();
+      expect(got.request().postDataJSON().permission_mode).toBe(now);
+      expect(await got.finished()).toBeNull();
+      await expect(page.locator("[data-sending]")).toHaveCount(0);
       await page.reload();
       await expect(trigger(page)).toHaveText(label);
+      const next = page.waitForRequest(r => r.url().endsWith("/chat/send") && r.postDataJSON()?.prompt === "把旧的都删了");
       await say(page, "把旧的都删了");
+      expect((await next).postDataJSON().permission_mode).toBeUndefined();
       await expect(box).toHaveValue("");
       await expect(trigger(page)).toHaveText(label);
       if (now === "default") await expect.poll(() => turns().length, { timeout: 20_000 }).toBe(2); // the running one was stopped
