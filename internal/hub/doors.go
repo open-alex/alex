@@ -32,13 +32,14 @@ type door struct {
 type who int
 
 const (
-	theOwnersPage who = iota + 1 // the owner on his page: it gives a model more rights. Others for what they began, with a token
-	onlyTheOwner                 // the owner, on his page or with the alex command on this machine
-	theOwnersHand                // the same, but no executor there that passes for him, see calledByExecutor
-	ownerFromAfar                // the owner, also with a registered owner's token
-	whoseItIs                    // whoever the thing named in the path belongs to, see may
-	whoeverSpeaks                // anybody has a say. In the owner's work a turn of theirs only reads, see byOthers, and they choose no wider tier, see widens
-	anybody                      // it touches nothing of the owner's
+	theOwnersPage     who = iota + 1 // the owner on his page: it gives a model more rights. Others for what they began, with a token
+	ownerSettingsPage                // device-wide choices only the owner can change on the page, never a delegated object
+	onlyTheOwner                     // the owner, on his page or with the alex command on this machine
+	theOwnersHand                    // the same, but no executor there that passes for him, see calledByExecutor
+	ownerFromAfar                    // the owner, also with a registered owner's token
+	whoseItIs                        // whoever the thing named in the path belongs to, see may
+	whoeverSpeaks                    // anybody has a say. In the owner's work a turn of theirs only reads, see byOthers, and they choose no wider tier, see widens
+	anybody                          // it touches nothing of the owner's
 )
 
 var (
@@ -64,8 +65,8 @@ var doors = map[string]door{
 	"POST /api/v1/projects/browse":               {who: onlyTheOwner},
 	"PUT /api/v1/projects/policy":                {who: onlyTheOwner},
 	"PUT /api/v1/settings/daily":                 {who: onlyTheOwner},
-	"PATCH /api/v1/settings/availability":        {who: theOwnersPage, say: settingsAreHis},
-	"PUT /api/v1/settings/availability":          {who: theOwnersPage, say: settingsAreHis},
+	"PATCH /api/v1/settings/availability":        {who: ownerSettingsPage, say: settingsAreHis},
+	"PUT /api/v1/settings/availability":          {who: ownerSettingsPage, say: settingsAreHis},
 	"PUT /api/v1/settings":                       {who: onlyTheOwner},
 	"PUT /api/v1/settings/instructions":          {who: onlyTheOwner},
 	"POST /api/v1/settings/knowledge":            {who: onlyTheOwner},
@@ -325,6 +326,8 @@ func atTheDoor(h *Hub, w http.ResponseWriter, r *http.Request) bool {
 
 func (d door) lets(ctx context.Context, h *Hub, r *http.Request, it thing) bool {
 	switch d.who {
+	case ownerSettingsPage:
+		return byHisHand(h, r)
 	case theOwnersPage:
 		// The local browser and a tool run under the same OS account.
 		// Use the same device provenance check as for delegated work.
