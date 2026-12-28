@@ -88,13 +88,6 @@ export function UsageHeatmap({ daily }: Props) {
     <Card className="min-w-0">
       <CardHeader
         title={t`72 天活跃热力图`}
-        description={
-          hoverDay
-            ? t`${hoverDay.day} · ${formatTokens(hoverDay.tokens)} Token（缓存 ${formatTokens(hoverDay.cached)}）· ${hoverDay.runs} 条记录${hoverDay.cost > 0 ? ` · $${hoverDay.cost.toFixed(4)}` : ""}`
-            : activeDays > 0
-              ? t`近 ${TOTAL_DAYS} 天内有 ${activeDays} 天活跃`
-              : t`近 ${TOTAL_DAYS} 天暂无活动记录`
-        }
         action={
           <div className="flex items-center gap-1 text-[10.5px] text-[var(--ink-3)]" aria-hidden="true">
             <span>{t`少`}</span>
@@ -130,6 +123,15 @@ export function UsageHeatmap({ daily }: Props) {
             </div>
           ))}
         </div>
+        {/* Reserve a second line on narrow cards. Longer readings can wrap
+            below the grid without moving the day under the pointer. */}
+        <p className="mt-2 min-h-[2lh] text-[var(--ui-crdc-muted)]" aria-live="polite">
+          {hoverDay
+            ? t`${hoverDay.day} · ${formatTokens(hoverDay.tokens)} Token（缓存 ${formatTokens(hoverDay.cached)}）· ${hoverDay.runs} 条记录${hoverDay.cost > 0 ? ` · $${hoverDay.cost.toFixed(4)}` : ""}`
+            : activeDays > 0
+              ? t`近 ${TOTAL_DAYS} 天内有 ${activeDays} 天活跃`
+              : t`近 ${TOTAL_DAYS} 天暂无活动记录`}
+        </p>
       </CardContent>
     </Card>
   );

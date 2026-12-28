@@ -532,6 +532,54 @@ test("报表加载失败时可重试，成功恢复后可以导出", async ({ pa
   await expect(button(page, "导出 CSV")).toBeEnabled();
 });
 
+// A wrapping readout must not push a neighboring day beneath a stationary
+// pointer. Measure centers because the hovered square itself scales slightly.
+async function hoverLastDay(page) {
+  const grid = page.getByLabel("近 72 天用量热力矩阵");
+  await expect(grid.locator("button")).toHaveCount(72);
+  const cell = grid.locator("button").last();
+  await page.mouse.move(0, 0);
+  // Wait for the mobile navigation and the one-column report before scrolling.
+  if (page.viewportSize().width < 768) await expect(page.locator(".mob-bnav")).toBeVisible();
+  await grid.evaluate(async el => {
+    await new Promise(requestAnimationFrame);
+    el.scrollIntoView({ block: "center", behavior: "instant" });
+  });
+  await expect(cell).toBeInViewport();
+  const sample = count => cell.evaluate(async (el, count) => {
+    const card = el.closest(".ui-crdc");
+    const frames = [];
+    for (let i = 0; i < count; i++) {
+      await new Promise(requestAnimationFrame);
+      const rect = el.getBoundingClientRect();
+      const box = card.getBoundingClientRect();
+      frames.push({
+        y: (rect.top + rect.bottom) / 2 - box.top,
+        height: box.height,
+        header: card.querySelector(".ui-crdc__head").getBoundingClientRect().height,
+        hovered: el.matches(":hover"),
+      });
+    }
+    return frames;
+  }, count);
+  const [before] = await sample(1);
+  await cell.hover();
+  const date = (await cell.getAttribute("aria-label")).split(":")[0];
+  const frames = await sample(6);
+  await test.info().attach("day-" + page.viewportSize().width + ".json", { body: JSON.stringify({ date, before, frames }), contentType: "application/json" });
+  expect(Math.max(...frames.map(f => Math.abs(f.y - before.y))), "悬停的格子位置保持不变").toBeLessThanOrEqual(1);
+  expect(frames.every(f => f.hovered), "鼠标下始终是同一天").toBe(true);
+  expect(Math.max(...frames.map(f => Math.abs(f.height - before.height))), "读数换行不挤动下方的卡片").toBeLessThanOrEqual(1);
+  const reading = page.getByText(date, { exact: false }).filter({ hasText: /Token（缓存/ });
+  await expect(reading).toBeVisible();
+  expect(await reading.evaluate(el => el.scrollWidth - el.clientWidth), "读数完整可见").toBeLessThanOrEqual(1);
+  const label = await reading.boundingBox();
+  const safeBottom = page.viewportSize().width < 768
+    ? (await page.locator(".mob-bnav").boundingBox()).y
+    : page.viewportSize().height;
+  expect(label.y + label.height, "底栏不遮挡日期和用量").toBeLessThanOrEqual(safeBottom);
+}
+
 test("预算暂停后巡检说得出原因，并恢复自动派发", async ({ page, request }) => {
   const budget = await request.patch("/api/v1/budget", {
     data: { daily_cost_limit_usd: 0.001, max_consecutive_usage_unknown: 3 },
@@ -550,12 +598,7 @@ test("预算暂停后巡检说得出原因，并恢复自动派发", async ({ pa
   await expect(page.getByText("护栏正常")).toBeVisible();
   const status = await (await request.get("/api/v1/budget")).json();
   expect(status.paused).toBe(false);
-  const grid = page.getByLabel("近 72 天用量热力矩阵");
-  await expect(grid.locator("button")).toHaveCount(72);
-  const cell = grid.locator("button").last();
-  await cell.hover();
-  const date = (await cell.getAttribute("aria-label")).split(":")[0];
-  await expect(page.getByText(date, { exact: false }).filter({ hasText: /Token（缓存/ })).toBeVisible();
+  await hoverLastDay(page);
   await page.getByText("高级：备份哪些文件").click();
   await expect(page.getByText(/包含：.*alex.db/)).toBeVisible();
   await capture(page, "patrol");
@@ -653,6 +696,13 @@ test.describe("域名入口的侧栏用量", () => {
       await expect(popup).toContainText("$0.25");
       await expect(popup).not.toContainText("当前区间未上报费用");
       await capture(page, "rolling-day-reported");
+      await button(page, "查看可观测").click();
+      for (const width of [1440, 390, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await hoverLastDay(page);
+        expect(await page.locator("main").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await capture(page, "heat-" + width);
+      }
     } finally {
       db.close();
     }
