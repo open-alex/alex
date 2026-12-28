@@ -72,6 +72,11 @@ async function begin(page) {
   await expect(page).toHaveURL(/\/c\/thr_/);
   await expect(page.getByText(/^你好，我是 Alex。[^]*我怎么称呼你？/)).toBeVisible();
 }
+async function sources(page, timeout = 15_000) {
+  const details = panel(page).locator("[data-draft-sources]");
+  await expect(details).toBeVisible({ timeout });
+  if (!(await details.evaluate((e) => e.open))) await details.locator("summary").click();
+}
 const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
 for (const [entry, width] of [["local", 1440], ["domain", 390]])
@@ -113,6 +118,9 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       await expect(page.getByText("草稿在下面，改一改再点保存。")).toBeAttached();
       await expect(page.getByText(/这条对话仍是/), "写草稿是 Alex 自己安排的一轮，不提它按哪一档").toHaveCount(0);
       await expect(panel(page).getByRole("heading", { name: "我记下的，你看对不对" }), "从头看起，最后一句话到了也不跳到末尾").toBeInViewport();
+      await expect(panel(page).getByLabel("编辑整篇画像")).toHaveValue(/回答先给结论/);
+      await expect(panel(page).locator("[data-draft-sources]")).not.toHaveAttribute("open", "");
+      await sources(page);
       await expect(line(page, "小林")).toContainText("称呼你");
       await expect(line(page, "阿福")).toContainText("你叫我");
       const conclusion = line(page, "回答先给结论");
@@ -136,6 +144,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       // 改到一半去别的页，再回来，刷新一下，改的都在。
       const meeting = new URL(page.url()).pathname;
       const edited = async () => {
+        await sources(page);
         await expect(line(page, "改数据库和发消息之前先问我")).toBeVisible();
         await expect(page.locator("[data-draft-line][data-out]")).toContainText("这个项目的报告一律用中文写");
       };
@@ -147,7 +156,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       await page.reload();
       await edited();
       await capture(page, "4-draft-edited");
-      await panel(page).getByRole("button", { name: /^保存这 \d 条$/ }).click();
+      await panel(page).getByRole("button", { name: "保存画像" }).click();
       await expect(page.getByText(/^已存进个人档案，共 \d 条/)).toBeVisible();
       await expect(panel(page)).toHaveCount(0);
       expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.includes("meet."))), "存好就不再留着").toEqual([]);
@@ -183,6 +192,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       await button(page, "看看以前的对话").click();
       await button(page, "可以看").click();
       await expect(panel(page)).toHaveAttribute("data-meet", "draft", { timeout: 40_000 });
+      await sources(page);
       await expect(line(page, "改数据库之前先问我")).toBeVisible();
       await expect(panel(page).getByLabel("改这一条：这个项目的报告一律用中文写")).toHaveCount(0);
     });
@@ -232,7 +242,7 @@ test("已经在用的人不弹招呼；重新认识只列不一样的，刷新�
   await expect(page.locator("[data-draft-line]")).toHaveCount(1);
   await site.restart();
   await page.reload();
-  await panel(page).getByRole("button", { name: "保存这 1 条" }).click();
+  await panel(page).getByRole("button", { name: "保存画像" }).click();
   await expect(page.getByText(/^已存进个人档案，共 1 条/)).toBeVisible();
   await page.goto("/settings");
   const prefs = page.getByLabel("沟通偏好", { exact: true });
@@ -298,12 +308,13 @@ test("中途说别的事先办那件；不用看就不看，只记聊到的", as
   await button(page, "不用看").click();
   await expect(panel(page)).toHaveAttribute("data-meet", "talking");
   await button(page, "写成草稿").click();
+  await sources(page);
   await expect(line(page, "小周")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("[data-draft-line]")).toHaveCount(1);
   await expect(page.getByRole("main")).not.toContainText("这句不该被看到");
   const { threads } = await (await request.get("/api/v1/threads")).json();
   expect(threads.map((t) => t.Title ?? t.title).filter((t) => t.includes("历史对话")), "没有哪台设备被看过").toEqual([]);
-  await button(page, "都不要").click();
+  await button(page, "不保存").click();
   await expect(panel(page)).toHaveCount(0);
   expect((await own(page, "")).name ?? "").toBe("");
 });
@@ -328,6 +339,7 @@ test("看到一半停掉一台，另一台的照样写成草稿；重启不会�
   await capture(page, "reading-conversation");
   await button(page, "停止执行").click();
   await page.goBack();
+  await sources(page, 30_000);
   await expect(line(page, "改数据库之前先问我")).toBeVisible({ timeout: 30_000 });
   await expect(line(page, "报告用中文写")).toHaveCount(0);
   await panel(page).getByText("看过哪些设备").click();
@@ -369,6 +381,7 @@ test("写草稿时点停止就停在那里，由本人再试；这时说的别�
   await expect(panel(page)).toHaveAttribute("data-meet", "writing");
   await expect(button(page, "停止执行")).toBeVisible();
   await send(page, "顺便看看今天的日程");
+  await sources(page, 20_000);
   await expect(line(page, "小周")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("ack: 顺便看看今天的日程"), "写完草稿就轮到它").toBeVisible();
   await expect(line(page, "小周"), "草稿还在").toBeVisible();
@@ -408,5 +421,88 @@ test.describe("从域名进来", () => {
     await expect(look).toBeVisible();
     expect(await wide(page)).toBeLessThanOrEqual(1);
     await capture(page, "face-390");
+  });
+});
+
+test.describe("画像正文与个人回顾", () => {
+  test.use({ entry: "domain" });
+  test("重新认识时编辑整篇，不保存也能在原对话回看；新画像和历史分开，草稿可清除", async ({ page, site }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/settings");
+    const old = "和我合作时，回答请先给结论。";
+    await page.getByLabel("我的称呼").fill("小林");
+    await page.getByLabel("沟通偏好", { exact: true }).fill(old);
+    await button(page, "保存并启用").click();
+    await expect(page.getByRole("status")).toContainText("已保存");
+    const original = await own(page, "");
+    const proposed = "我负责产品交付，最近在整理值班流程。\n\n和我讨论工作时，请先给结论，再指出风险。";
+    const draft = { action: "draft", story: proposed, lines: [
+      { section: "working", text: "回答先给结论，再指出风险", replaces: old, basis: [{ quote: "先告诉我结论和风险" }] },
+    ] };
+    const meet = async () => {
+      await page.getByRole("region", { name: "重新认识一下" }).getByRole("button", { name: "开始" }).click();
+      await expect(page.getByText(/^我们重新认识一下/)).toBeVisible();
+      await send(page, `我负责产品交付，最近在整理值班流程。先告诉我结论和风险 [FAKE:TOOL:alex_meet:${JSON.stringify(draft)}]`);
+      const editor = panel(page).getByLabel("编辑整篇画像");
+      await expect(editor).toHaveValue(proposed);
+      await panel(page).getByText("对照现在的画像").click();
+      await expect(panel(page).locator("details[open]")).toContainText(old);
+      await panel(page).getByText("对照现在的画像").click();
+      return editor;
+    };
+    const untouched = "我正在梳理夜班交接的流程。\n\n遇到临时变动，请优先说明影响，再给出能落地的建议。";
+    const editor = await meet();
+    await panel(page).screenshot({ path: test.info().outputPath("portrait-proposed.png") });
+    await editor.fill(untouched);
+    const path = new URL(page.url()).pathname;
+    await page.reload();
+    await expect(panel(page).getByLabel("编辑整篇画像")).toHaveValue(untouched);
+    await capture(page, "portrait-edit");
+    await button(page, "不保存").click();
+    const review = page.getByRole("region", { name: "画像回顾" });
+    await expect(review).toContainText("未采用");
+    expect(await own(page, "")).toEqual(original);
+    expect(await own(page, "/versions")).toHaveLength(0);
+    expect(JSON.stringify(await own(page, "/meet?history=1"))).not.toContain("夜班交接");
+    await site.restart();
+    await page.goto("/c");
+    await send(page, "说说我的偏好 [FAKE:NOTE]");
+    await expect(handedOver(page)).toContainText(old);
+    expect(await handedOver(page).innerText()).not.toContain("夜班交接");
+    await page.goto("/settings");
+    await expect(page.getByRole("region", { name: "认识记录" })).toContainText("未采用");
+    const accepted = "我负责产品交付，平时偏好先看结论。\n\n讨论方案时，请把风险单独说明。";
+    await (await meet()).fill(accepted);
+    await button(page, "保存画像").click();
+    await expect(review).toContainText("已保存");
+    expect((await own(page, "")).preferences).toBe(accepted);
+    await page.goto("/settings");
+    await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue(accepted);
+    const history = page.getByRole("region", { name: "认识记录" });
+    await expect(history.getByRole("link")).toHaveCount(2);
+    await history.getByRole("link").filter({ hasText: "未采用" }).click();
+    await expect(page).toHaveURL(path);
+    await button(review, "回看这次记录").click();
+    await expect(review.locator(".meet-article").first()).toHaveText(untouched);
+    await review.getByText("比较原稿").click();
+    await expect(review).toContainText("我负责产品交付");
+    await review.getByText("变更与原话依据").click();
+    await expect(review).toContainText("先告诉我结论和风险");
+    await expect(review).toContainText(old);
+    expect(await wide(page)).toBeLessThanOrEqual(1);
+    await capture(page, "portrait-history");
+    await review.screenshot({ path: test.info().outputPath("portrait-review.png") });
+    await button(review, "清除这次记录").click();
+    await button(page, "取消").click();
+    await expect(review.locator(".meet-article").first()).toHaveText(untouched);
+    await button(review, "清除这次记录").click();
+    await button(page, "确认清除").click();
+    await expect(review).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText(/^我们重新认识一下/)).toBeVisible();
+    await expect(review).toHaveCount(0);
+    expect(await own(page, "/meet?history=1")).toHaveLength(1);
+    expect((await own(page, "")).preferences).toBe(accepted);
   });
 });

@@ -133,6 +133,7 @@ func bare(s string) string {
 func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMessage) (any, error) {
 	var q struct {
 		Action string      `json:"action"`
+		Story  string      `json:"story"`
 		Lines  []draftLine `json:"lines"`
 	}
 	if err := json.Unmarshal(raw, &q); err != nil {
@@ -144,6 +145,10 @@ func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMes
 	}
 	if len(q.Lines) > 40 {
 		return nil, say.Errorf("一共最多 40 条，请挑以后真用得上的")
+	}
+	q.Story = strings.TrimSpace(q.Story)
+	if utf8.RuneCountInString(q.Story) > 2000 || history.Mask(q.Story) != q.Story || strings.Contains(q.Story, "[REDACTED]") {
+		return nil, say.Errorf("请将画像控制在 2000 字内，并移除密码、密钥和联系方式")
 	}
 	now, err := meetingNow(ctx, h)
 	if err != nil {
@@ -190,6 +195,7 @@ func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMes
 				continue // the model's own words, passed off as his
 			}
 			b.Quote = cutRunes(history.Mask(strings.TrimSpace(b.Quote)), 200)
+			b.Device, b.Date, b.Project = cutRunes(history.Mask(b.Device), 80), cutRunes(history.Mask(b.Date), 40), cutRunes(history.Mask(b.Project), 100)
 			if l.Basis = append(l.Basis, b); len(l.Basis) == 5 {
 				break
 			}
@@ -215,6 +221,12 @@ func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMes
 		case q.Action == "draft":
 			draft = slices.DeleteFunc(draft, func(l draftLine) bool { return l.Text != "" && slices.Contains(m.Out, l.Text) })
 			m.State, m.Draft, m.Note = meetDraft, draft, ""
+			m.Revision, m.DraftID, m.Story = p.Revision, domain.NewID("draft"), ""
+			// Never offer a prose version that might reintroduce a discarded fact
+			// or overwrite a profile which was not shared with this writer.
+			if len(draft) > 0 && len(draft) == len(q.Lines) && (!m.Again || p.On) && !slices.ContainsFunc(m.Out, func(text string) bool { return text != "" && strings.Contains(q.Story, text) }) {
+				m.Story = q.Story
+			}
 		default:
 			return say.Errorf("没有「%s」这个动作", plainLabel(q.Action, 40))
 		}
@@ -231,44 +243,6 @@ func (m *meeting) refuse(texts []string) {
 		}
 	}
 	m.Out = m.Out[max(0, len(m.Out)-60):]
-}
-
-// saveDraft writes what the owner saw when he clicked, his own changes included.
-func saveDraft(ctx context.Context, h *Hub, q meetRequest) (meeting, error) {
-	h.settingsMu.Lock()
-	defer h.settingsMu.Unlock()
-	m, err := meetingNow(ctx, h)
-	if err != nil || m.State != meetDraft {
-		return m, cmp.Or(err, errMeetMoved)
-	}
-	before, err := h.readSettings()
-	if err != nil {
-		return m, err
-	}
-	p := before
-	for _, l := range q.Lines {
-		l.Text, l.Project = strings.TrimSpace(l.Text), strings.TrimSpace(l.Project)
-		if err := l.check(); err != nil {
-			return m, err
-		}
-		p.put(l)
-	}
-	if err := h.saveProfile(ctx, before, &p); err != nil {
-		return m, err
-	}
-	m, err = changeMeeting(ctx, h, func(m *meeting) error {
-		m.refuse(q.Out)
-		*m = meeting{State: meetDone, Thread: m.Thread, Again: m.Again, Saved: h.now(), Out: m.Out}
-		return nil
-	})
-	if err != nil {
-		return m, err
-	}
-	told := say.T("已存进个人档案，共 %d 条。随时可以在[个人档案](/settings)里改，也能退回上一版。", len(q.Lines))
-	if !p.On {
-		told += notShared()
-	}
-	return m, noteIn(ctx, h, m.Thread, told)
 }
 
 // noteIn leaves a line of Alex's own in a conversation.

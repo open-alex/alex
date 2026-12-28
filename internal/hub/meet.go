@@ -40,17 +40,24 @@ const (
 )
 
 type meeting struct {
-	State   string          `json:"state"`
-	Thread  domain.ThreadID `json:"thread_id,omitempty"`
-	Again   bool            `json:"again,omitempty"` // he is known already
-	Until   time.Time       `json:"until,omitzero"`
-	Days    int             `json:"days,omitempty"`
-	Devices []meetDevice    `json:"devices,omitempty"`
-	Draft   []draftLine     `json:"draft,omitempty"`
-	Note    string          `json:"note,omitempty"` // Alex has to be told this once the conversation is at rest
-	Saved   time.Time       `json:"saved,omitzero"`
-	Tucked  string          `json:"tucked,omitempty"` // the home page does not show it as long as it is at this step
-	Out     []string        `json:"out,omitempty"`    // lines he took out of a draft, kept so that they are not offered again
+	// A line explicitly removed while declining a draft may suppress a
+	// repeated suggestion, but must never be quoted to a later writer.
+	LocalOut map[string]domain.ThreadID `json:"local_out,omitempty"`
+	Reviewed bool                       `json:"reviewed,omitempty"`
+	State    string                     `json:"state"`
+	Thread   domain.ThreadID            `json:"thread_id,omitempty"`
+	Again    bool                       `json:"again,omitempty"` // he is known already
+	Until    time.Time                  `json:"until,omitzero"`
+	Days     int                        `json:"days,omitempty"`
+	Devices  []meetDevice               `json:"devices,omitempty"`
+	DraftID  string                     `json:"draft_id,omitempty"`
+	Story    string                     `json:"story,omitempty"`
+	Revision string                     `json:"profile_revision,omitempty"`
+	Draft    []draftLine                `json:"draft,omitempty"`
+	Note     string                     `json:"note,omitempty"` // Alex has to be told this once the conversation is at rest
+	Saved    time.Time                  `json:"saved,omitzero"`
+	Tucked   string                     `json:"tucked,omitempty"` // the home page does not show it as long as it is at this step
+	Out      []string                   `json:"out,omitempty"`    // lines he took out of a draft, kept so that they are not offered again
 }
 
 type meetDevice struct {
@@ -114,6 +121,10 @@ func changeMeeting(ctx context.Context, h *Hub, change func(*meeting) error) (me
 var errMeetMoved = say.Errorf("这一步已经过去了，请看最新的卡片")
 
 type meetRequest struct {
+	Preview string          `json:"preview"`
+	Thread  domain.ThreadID `json:"thread_id"`
+	DraftID string          `json:"draft_id"`
+	Story   *string         `json:"story"`
 	Action  string          `json:"action"`
 	Devices []domain.NodeID `json:"devices"`
 	Days    int             `json:"days"`
@@ -136,6 +147,10 @@ func (h *Hub) meetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if r.Method == http.MethodGet && (r.URL.Query().Has("history") || r.URL.Query().Has("review")) {
+		h.reviewHandler(w, r)
+		return
+	}
 	m, err := meetingNow(ctx, h)
 	if r.Method == http.MethodGet && err == nil && (m.State == "" || m.State == meetOffered) {
 		m, err = offerMeeting(ctx, h, m)
@@ -147,7 +162,9 @@ func (h *Hub) meetHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		m, err = decideMeeting(ctx, h, q)
-		go meetGoesOn(context.WithoutCancel(ctx), h)
+		if q.Action != "clear_review" {
+			go meetGoesOn(context.WithoutCancel(ctx), h)
+		}
 	}
 	switch {
 	case errors.Is(err, errMeetMoved):
@@ -196,22 +213,14 @@ func decideMeeting(ctx context.Context, h *Hub, q meetRequest) (meeting, error) 
 	switch q.Action {
 	case "begin":
 		return beginMeeting(ctx, h)
-	case "save":
-		return saveDraft(ctx, h, q)
+	case "save", "skip":
+		return finishMeeting(ctx, h, q)
+	case "clear_review":
+		return clearReview(ctx, h, q.Thread)
 	}
-	var stop []domain.ThreadID
 	m, err := changeMeeting(ctx, h, func(m *meeting) error {
 		in := func(states ...string) bool { return slices.Contains(states, m.State) }
 		switch {
-		case q.Action == "skip" && !in(meetSkipped, meetDone):
-			for _, d := range m.Devices {
-				if d.State == "reading" {
-					stop = append(stop, d.Thread)
-				}
-			}
-			// Nothing was agreed to be kept, so nothing is.
-			m.refuse(q.Out)
-			m.State, m.Devices, m.Draft, m.Note = meetSkipped, nil, nil, ""
 		case q.Action == "ask" && in(meetTalking, meetStuck, meetDraft):
 			askHistory(h, m)
 		case q.Action == "allow" && in(meetAsking):
@@ -229,9 +238,6 @@ func decideMeeting(ctx context.Context, h *Hub, q meetRequest) (meeting, error) 
 		}
 		return nil
 	})
-	for _, tid := range stop {
-		_, _ = h.InterruptThread(ctx, tid, "meeting skipped")
-	}
 	return m, err
 }
 
@@ -282,7 +288,7 @@ func beginMeeting(ctx context.Context, h *Hub) (meeting, error) {
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
 	return changeMeeting(ctx, h, func(m *meeting) error {
-		*m = meeting{State: meetTalking, Thread: th.ID, Again: again(p), Out: m.Out}
+		*m = meeting{State: meetTalking, Thread: th.ID, Again: again(p), Out: m.Out, LocalOut: m.LocalOut}
 		return nil
 	})
 }

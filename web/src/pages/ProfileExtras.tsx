@@ -5,10 +5,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ImagePlus } from "lucide-react";
 import { Link } from "wouter";
 import { api, type PersonalSettings } from "@/api/client";
-import { meetApi, useAlex, useMeeting } from "@/api/meet";
+import { meetApi, useAlex, useMeeting, useMeetingHistory } from "@/api/meet";
 import { AlexFace, DRAWN } from "@/components/AlexFace";
 import { Button } from "@/components/affect/button-clean";
 import { useBeginMeeting } from "@/components/Meet";
+import { PortraitHistory } from "@/components/MeetPortrait";
 
 const hint = "text-[12px] text-[var(--ink-3)] leading-relaxed";
 const block = "border-t border-[var(--hairline)] py-[18px]";
@@ -106,7 +107,7 @@ export function MeetAgain({ saved, dirty }: { saved: PersonalSettings; dirty: bo
         <div className="min-w-0 flex-1 basis-60">
           <strong className={heading}>{known ? t`重新认识一下` : t`互相认识`}</strong>
           <p className={hint + " m-0 mt-1"}>
-            {known ? t`聊几句，你同意的话再看看最近的对话。只列出和档案不一样的地方，点了保存才会改。` : t`聊几句，你同意的话再看看以前的对话，写成草稿给你过目。点了保存才会写进来。`}
+            {known ? t`聊几句，你同意的话再看看最近的对话。把变化写进一篇完整画像，点了保存才会改档案。` : t`聊几句，你同意的话再看看以前的对话，写成草稿给你过目。点了保存才会写进来。`}
           </p>
         </div>
         <Button size="sm" variant="secondary" disabled={dirty} loading={begin.isPending} onClick={() => begin.mutate({ action: "begin" })}>{going ? t`接着聊` : t`开始`}</Button>
@@ -117,8 +118,11 @@ export function MeetAgain({ saved, dirty }: { saved: PersonalSettings; dirty: bo
 }
 
 export function ProfileExtras({ saved, dirty }: { saved: PersonalSettings; dirty: boolean }) {
+  const history = useMeetingHistory();
   return (
     <>
+      <PortraitHistory items={history.data ?? []} />
+      {history.error && <p role="alert" className={alert}>{history.error.message}</p>}
       <section className={block}>
         <p className={hint + " m-0"}>{t`也可以在对话里直接说，比如「以后叫我小林」「以后回答先给结论」。Alex 照你的原话改这里，并当场告诉你改了什么。`}</p>
         <Link className={hint + " underline underline-offset-4"} href="/knowledge">{t`管理知识库中的偏好候选`}</Link>
@@ -157,6 +161,10 @@ function Versions({ saved, dirty }: { saved: PersonalSettings; dirty: boolean })
             <div key={v.id} data-profile-version className="mt-3 flex items-start gap-3 border-t border-[var(--hairline)] pt-3">
               <div className="min-w-0 flex-1 text-[13px] [overflow-wrap:anywhere]">
                 <span className="font-medium">{t`${at} 以前`}</span>
+                {v.profile.preferences && <details>
+                  <summary className="cursor-pointer py-1">{t`阅读当时的画像`}</summary>
+                  <p className="meet-article">{v.profile.preferences}</p>
+                </details>}
                 {returns.map((l) => <p key={"+" + l} className="m-0 text-[var(--ink-2)]">{t`会回来：${l}`}</p>)}
                 {leaves.map((l) => <p key={"-" + l} className="m-0 text-[var(--ink-3)]">{t`会没了：${l}`}</p>)}
                 {!returns.length && !leaves.length && <p className={hint + " m-0"}>{t`内容和现在一样`}</p>}

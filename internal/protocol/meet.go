@@ -33,7 +33,8 @@ func meetTool() ToolPolicy {
 			"Only in the conversation that is for this: ask_history shows the card on which he picks devices to look at, draft shows all that was learnt about him for him to change and save.",
 		InputSchema: map[string]any{"type": "object", "required": []string{"action"}, "additionalProperties": false, "properties": map[string]any{
 			"action": map[string]any{"type": "string", "enum": []string{"ask_history", "draft"}},
-			"lines": map[string]any{"type": "array", "description": "For draft: every line, one statement each.", "items": map[string]any{
+			"story":  map[string]any{"type": "string", "description": "For draft: a coherent first-person portrait in the owner's language, in natural paragraphs, covering the current work, priorities and ways to collaborate. Keep still-valid preferences. No bullet lists. Only use supported facts. At most 2000 characters."},
+			"lines": map[string]any{"type": "array", "description": "Evidence for the portrait and individual changes for the owner to verify. Include the quotes behind them.", "items": map[string]any{
 				"type": "object", "required": []string{"section", "text"}, "additionalProperties": false, "properties": map[string]any{
 					"section":  map[string]any{"type": "string", "enum": []string{"name", "alex", "doing", "working", "project"}, "description": "name: what to call the owner. alex: what he calls you. doing: what he works on. working: how he likes to work with you. project: a rule of one project."},
 					"text":     map[string]any{"type": "string", "description": "In his language, at most 120 characters. For name and alex only the name."},

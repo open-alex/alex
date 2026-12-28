@@ -60,11 +60,13 @@ const fields = [
   ["projects", t`各项目的约定`, 2000],
 ] as const;
 function ReadingField({
+  article,
   label,
   value,
   limit,
   change,
 }: {
+  article: boolean;
   label: string;
   value: string;
   limit: number;
@@ -86,7 +88,7 @@ function ReadingField({
   return (
     <section className="profile-field">
       <div className="flex items-center justify-between">
-        <strong>{label}</strong>
+        <strong>{article ? t`我的画像` : label}</strong>
         <button
           type="button"
           aria-label={t`编辑${label}`}
@@ -96,7 +98,9 @@ function ReadingField({
           {value ? t`编辑` : t`添加`}
         </button>
       </div>
+      {article && <p className={hint + " m-0"}>{t`写下你的工作、关注点和沟通偏好。可以直接编辑整篇正文。`}</p>}
       <textarea
+        className={article ? "meet-article" : undefined}
         aria-label={label}
         ref={el}
         rows={1}
@@ -182,6 +186,7 @@ function PersonalForm({
             {fields.map(([key, label, limit]) => (
               <ReadingField
                 key={key}
+                article={key === "preferences"}
                 label={label}
                 value={draft[key] ?? ""}
                 limit={limit}

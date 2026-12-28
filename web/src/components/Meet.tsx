@@ -1,9 +1,12 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { meetApi, useAlex, useMeeting, type DraftLine, type Meeting, type MeetDevice } from "@/api/meet";
+import { api } from "@/api/client";
+import { useOwnerPage } from "@/api/webAccess";
+import { portrait, PortraitEditor, PortraitReview } from "./MeetPortrait";
+import { meetApi, useAlex, useMeeting, useMeetingHistory, type DraftLine, type Meeting, type MeetDevice } from "@/api/meet";
 import { AlexFace } from "@/components/AlexFace";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
@@ -95,6 +98,8 @@ function Act({ primary, ghost, spins, off, onClick, children }: { primary?: bool
 /** 那条对话里的下一步。同意、保存、不要，只认这里的按钮。 */
 export function MeetPanel({ thread, onDraft }: { thread?: string; /** 草稿写好了，从头看起。 */ onDraft: () => void }) {
   const m = useMeeting().data;
+  const owner = useOwnerPage();
+  const history = useMeetingHistory();
   const box = useRef<HTMLDivElement>(null);
   const step = m?.thread_id === thread ? m?.state : undefined;
   useLayoutEffect(() => {
@@ -102,7 +107,12 @@ export function MeetPanel({ thread, onDraft }: { thread?: string; /** 草稿写�
     else if (step === "draft") onDraft();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
-  if (!m || !thread || m.thread_id !== thread) return null;
+  if (!owner || !m || !thread) return null;
+  const review = history.data?.find((item) => item.thread_id === thread);
+  if (review) return <div data-line="meet" className="companion-vrow"><PortraitReview item={review} key={thread} /></div>;
+  if (m.thread_id !== thread) return null;
+  if (!m.reviewed && (step === "skipped" || step === "done"))
+    return <div className="companion-vrow hm-sub">{t`旧版没有保留这次草稿，仍可回看对话原文。`}</div>;
   const view: Partial<Record<Meeting["state"], ReactNode>> = {
     talking: <Talking />,
     asking: <Consent m={m} key={m.until} />,
@@ -222,11 +232,20 @@ const same = (l: DraftLine) => JSON.stringify([l.section, l.project, l.replaces,
 function Draft({ m }: { m: Meeting }) {
   // 改到一半离开这一页、刷新，或者 Alex 又交来一份，改过的那几条都还在。
   const [stash, setStash] = useTextDraft("meet." + m.thread_id);
+  const profile = useQuery({ queryKey: ["personalSettings"], queryFn: api.settings, enabled: !!m.again, retry: false, gcTime: 0 });
   const changed = JSON.parse(stash || "{}") as Record<string, { text?: string; out?: boolean }>;
   const lines = (m.draft ?? []).map((l) => ({ ...l, out: false, ...changed[same(l)] }));
   const decide = useDecide((now) => (now.state === "done" || now.state === "skipped") && setStash(""));
   const kept = lines.filter((l) => !l.out && (l.text.trim() || l.replaces));
   const count = kept.length;
+  const storyKey = "body:" + (m.draft_id ?? "old");
+  const edited = changed[storyKey]?.text;
+  const factsChanged = (m.draft ?? []).some((line) => changed[same(line)]);
+  const proposed = factsChanged ? undefined : m.story;
+  const story = edited ?? proposed;
+  const display = story ?? portrait(kept, profile.data?.preferences);
+  const pending = decide.isPending || (!!m.again && !profile.data);
+  const review = { thread_id: m.thread_id, draft_id: m.draft_id, story, preview: story === undefined ? display : undefined, lines: kept.map(({ out: _, basis: __, ...line }) => line) };
   const out = (m.draft ?? []).flatMap((l, i) => (lines[i]?.out ? [l.text] : []));
   const groups = [
     [t`怎么称呼`, ["name", "alex"]],
@@ -235,27 +254,41 @@ function Draft({ m }: { m: Meeting }) {
     [t`各项目的约定`, ["project"]],
   ] as const;
   const change = (l: DraftLine, to: { text?: string; out?: boolean }) => setStash(JSON.stringify({ ...changed, [same(l)]: { ...changed[same(l)], ...to } }));
+  const write = (text?: string) => setStash(JSON.stringify({ ...changed, [storyKey]: { text } }));
   if (!lines.length) {
     return (
       <Panel state="draft" title={t`没有要改的`}>
         <p className="hm-sub">{m.again ? t`聊到的和看到的，和现在的档案都对得上。` : t`这次没有听到可以记下的。`}</p>
-        <div className="hm-acts"><Act spins={decide.isPending} onClick={() => decide.mutate({ action: "skip" })}>{t`好`}</Act></div>
+        <div className="hm-acts"><Act spins={decide.isPending} onClick={() => decide.mutate({ action: "skip", ...review })}>{t`好`}</Act></div>
         <Problem error={decide.error} />
       </Panel>
     );
   }
   return (
-    <Panel state="draft" title={m.again ? t`和现在的档案不一样的地方` : t`我记下的，你看对不对`}>
-      <p className="hm-sub">{t`点一下文字就能改，不要的去掉，以后不再提。你点了保存才会写进个人档案。`}</p>
-      {groups.map(([title, sections]) => {
-        const rows = lines.map((l, i) => [l, i] as const).filter(([l]) => (sections as readonly string[]).includes(l.section));
-        return rows.length > 0 && (
-          <div key={title}>
-            <h4 className="hm-sub">{title}</h4>
-            {rows.map(([l, i]) => <Line key={i} line={l} change={(to) => change(m.draft![i], to)} />)}
-          </div>
-        );
-      })}
+    <Panel state="draft" title={m.again ? t`更新后的个人画像` : t`我记下的，你看对不对`}>
+      <p className="hm-sub">{t`这是草稿。可以直接改整篇，也可以展开核对每处变化和原话。`}</p>
+      {profile.error && m.again && <Problem error={profile.error} />}
+      {(!m.again || profile.data) && <PortraitEditor value={display} onChange={write} />}
+      {m.again && !!profile.data?.preferences && <details className="hm-sub">
+        <summary>{t`对照现在的画像`}</summary>
+        <div className="meet-article">{profile.data.preferences}</div>
+      </details>}
+      {edited !== undefined && <div className="hm-acts">
+        <span className="hm-sub">{t`已编辑整篇。恢复建议稿后可再逐项调整。`}</span>
+        <Act ghost off={pending} onClick={() => write()}>{t`恢复建议稿`}</Act>
+      </div>}
+      <details data-draft-sources>
+        <summary>{t`变更与原话依据`}</summary>
+        {groups.map(([title, sections]) => {
+          const rows = lines.map((l, i) => [l, i] as const).filter(([l]) => (sections as readonly string[]).includes(l.section));
+          return rows.length > 0 && (
+            <div key={title}>
+              <h4 className="hm-sub">{title}</h4>
+              {rows.map(([l, i]) => <Line key={i} line={l} locked={edited !== undefined || pending} change={(to) => change(m.draft![i], to)} />)}
+            </div>
+          );
+        })}
+      </details>
       {!!m.devices?.length && (
         <details className="hm-sub">
           <summary>{t`看过哪些设备`}</summary>
@@ -263,17 +296,18 @@ function Draft({ m }: { m: Meeting }) {
         </details>
       )}
       <div className="hm-acts">
-        <Act primary spins={decide.isPending && decide.variables.action === "save"} off={!count || decide.isPending} onClick={() => decide.mutate({ action: "save", lines: kept.map(({ out: _, basis: __, ...l }) => l), out })}>{t`保存这 ${count} 条`}</Act>
-        <Act off={decide.isPending} onClick={() => decide.mutate({ action: "skip", out })}>{t`都不要`}</Act>
+        <Act primary spins={decide.isPending && decide.variables.action === "save"} off={!count || pending || (story !== undefined && !story.trim())} onClick={() => decide.mutate({ action: "save", ...review, out })}>{t`保存画像`}</Act>
+        <Act off={decide.isPending} onClick={() => decide.mutate({ action: "skip", ...review })}>{t`不保存`}</Act>
         {!m.devices?.length && <Act ghost off={decide.isPending} onClick={() => decide.mutate({ action: "ask" })}>{t`看看以前的对话`}</Act>}
       </div>
-      <p className="hm-sub">{t`存好以后，你在网页和飞书私聊里说话，我都照着做。随时能改，也能退回上一版。群里和别人那里不会提。`}</p>
+      {story !== undefined && <p className="hm-sub">{t`保存会用整篇正文更新沟通偏好。称呼、近期关注和项目约定按上面的变更单独保存。`}</p>}
+      <p className="hm-sub">{t`不保存不会改动档案。草稿仅本人可在这条对话里回看或清除。`}</p>
       <Problem error={decide.error} />
     </Panel>
   );
 }
 
-function Line({ line: l, change }: { line: DraftLine & { out: boolean }; change: (to: { text?: string; out?: boolean }) => void }) {
+function Line({ line: l, change, locked }: { locked: boolean; line: DraftLine & { out: boolean }; change: (to: { text?: string; out?: boolean }) => void }) {
   const [shown, setShown] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const fit = () => {
@@ -283,8 +317,9 @@ function Line({ line: l, change }: { line: DraftLine & { out: boolean }; change:
   };
   useLayoutEffect(() => {
     fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
+    const size = new ResizeObserver(fit);
+    if (field.current?.parentElement) size.observe(field.current.parentElement);
+    return () => size.disconnect();
   }, [l.text, l.out]);
   const gone = !l.text && !!l.replaces;
   const lead = { name: t`称呼你`, alex: t`你叫我`, project: l.project }[l.section as string];
@@ -294,11 +329,11 @@ function Line({ line: l, change }: { line: DraftLine & { out: boolean }; change:
         {lead && <span className="approval-risk-badge ell">{lead}</span>}
         <div className="hm-line-text">
           {l.out || gone ? <p>{gone ? t`去掉「${l.replaces ?? ""}」` : l.text}</p>
-            : <textarea ref={field} aria-label={t`改这一条：${l.text}`} rows={1} maxLength={l.section === "name" || l.section === "alex" ? 24 : 160} value={l.text} onChange={(e) => change({ text: e.target.value.replace(/\n/g, "") })} />}
+            : <textarea disabled={locked} ref={field} aria-label={t`改这一条：${l.text}`} rows={1} maxLength={l.section === "name" || l.section === "alex" ? 24 : 160} value={l.text} onChange={(e) => change({ text: e.target.value.replace(/\n/g, "") })} />}
           {l.replaces && !gone && !l.out && <p className="hm-sub">{t`换掉「${l.replaces}」`}</p>}
         </div>
         {!!l.basis?.length && <button type="button" aria-expanded={shown} className="btn xs ghost" onClick={() => setShown(!shown)}>{t`依据`}</button>}
-        <button type="button" className="ibtn sm" aria-label={l.out ? t`放回来` : t`去掉这一条`} title={l.out ? t`放回来` : t`去掉这一条`} onClick={() => change({ out: !l.out })}><Icon name={l.out ? "undo" : "x"} className="xs" /></button>
+        <button type="button" disabled={locked} className="ibtn sm" aria-label={l.out ? t`放回来` : t`去掉这一条`} title={l.out ? t`放回来` : t`去掉这一条`} onClick={() => change({ out: !l.out })}><Icon name={l.out ? "undo" : "x"} className="xs" /></button>
       </div>
       {shown && (
         <ul className="hm-draft">
