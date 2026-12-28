@@ -23,7 +23,12 @@ const test = base.extend({
     const options = { cwd: home, env: { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home } };
     const accounts = (work) => {
       const db = new DatabaseSync(join(home, "owner-access.db"));
-      try { return work(db); } finally { db.close(); }
+      try {
+        // The live Hub may still be checking the cookie when we expire it.
+        // Give SQLite the same lock budget as internal/store/web_access.go.
+        db.exec("PRAGMA busy_timeout=5000");
+        return work(db);
+      } finally { db.close(); }
     };
     const site = { token: randomUUID(), badGateways: 0, live: new Set(), asked: [], all: [] };
     let hub, proxy, log = "";
