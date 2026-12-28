@@ -3547,6 +3547,7 @@ msgstr "Add to editor"
 msgid "加入项目"
 msgstr "Add to project"
 
+#: src/components/chat/Composer.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/MissionReply.tsx
 #: src/components/shell/Frame.tsx
@@ -4398,10 +4399,6 @@ msgstr "Not quite what was chosen"
 #: src/components/TriggerDrawer.tsx
 msgid "哪一天"
 msgstr "Date"
-
-#: src/pages/ModelsPage.tsx
-msgid "哪台设备上的哪个执行器出了问题，就只停用那一个，别的照常用。点任意一格看详情和它有哪些模型。"
-msgstr "When an executor has trouble on one device, only that one is paused. Everything else keeps working. Select a cell for details and its models."
 
 #: src/lib/schedule.ts
 msgid "四"
@@ -5742,6 +5739,14 @@ msgstr "Marked as done"
 msgid "已确认做完「{0}」"
 msgstr "Marked “{0}” as done"
 
+#: src/components/models/AvailabilityPanel.tsx
+msgid "已移除"
+msgstr "Removed"
+
+#: src/components/models/AvailabilityPanel.tsx
+msgid "已移除 {count} 项"
+msgstr "Removed ({count})"
+
 #. placeholder {0}: elapsed(CreatedAt, Date.now())
 #: src/components/home/Need.tsx
 msgid "已等 {0}"
@@ -6108,6 +6113,10 @@ msgstr "The command address is reachable only from this machine (loopback)"
 msgid "当前工作目录: {0}"
 msgstr "Working directory: {0}"
 
+#: src/components/chat/Composer.tsx
+msgid "当前执行器或模型不可用，请换一个或到模型页恢复。"
+msgstr "This executor or model is unavailable. Choose another or restore it under Models."
+
 #: src/components/models/CatalogDialog.tsx
 msgid "当前执行器暂未上报模型目录。"
 msgstr "The current executor hasn’t reported a model catalog yet."
@@ -6335,9 +6344,14 @@ msgstr "Home and New chat both have drafts. Finish one first."
 msgid "总计 Token"
 msgstr "Total tokens"
 
+#: src/components/models/AvailabilityPanel.tsx
 #: src/pages/AutomationsPage.tsx
 msgid "恢复"
 msgstr "Resume"
+
+#: src/components/models/AvailabilityPanel.tsx
+msgid "恢复 {name}"
+msgstr "Restore {name}"
 
 #: src/pages/MissionsPage.tsx
 msgid "恢复并执行"
@@ -7642,6 +7656,10 @@ msgstr "New message"
 msgid "新发起对话未指定档位时默认使用此配置。"
 msgstr "Used by default when a new chat doesn’t specify a tier."
 
+#: src/pages/PermissionCard.tsx
+msgid "新安装时默认「完全放开」。想让 Alex 先检查风险，选「自动」。想在动手前批准，选「询问」。"
+msgstr "New installations use Full Access by default. Choose Auto for risk checks or Ask to approve actions yourself."
+
 #: src/pages/ChatPage.tsx
 msgid "新对话"
 msgstr "New chat"
@@ -7711,13 +7729,13 @@ msgstr "Start something new"
 msgid "新开一条"
 msgstr "Start a new one"
 
-#: src/pages/OverviewPage.tsx
-msgid "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句"
-msgstr "New conversations and ones you select remember this setting. An automatic match to an existing conversation uses it for this turn only."
-
 #: src/components/chat/Composer.tsx
 msgid "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "New conversations and ones you select remember this setting. An automatic match uses it for this turn only. File changes, commands and network access run without approval or checks across the entire device. For managed projects, request checks and a commit explicitly."
+
+#: src/pages/OverviewPage.tsx
+msgid "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。自动接到旧对话时，沿用两者中更严格的一档"
+msgstr "New and manually selected conversations remember this permission. When routed automatically, only this message is affected and the stricter permission applies."
 
 #. placeholder {0}: state(review,assistant)
 #: src/pages/InstructionCard.tsx
@@ -8389,6 +8407,10 @@ msgstr "Drop to attach, up to 32 MB each"
 msgid "查一件事"
 msgstr "Look something up"
 
+#: src/components/models/AvailabilityPanel.tsx
+msgid "查找执行器或模型"
+msgstr "Find an executor or model"
+
 #: src/components/chat/chatUtils.ts
 msgid "查找文件"
 msgstr "Find files"
@@ -8999,6 +9021,12 @@ msgstr "Running"
 msgid "正在连接"
 msgstr "Connecting"
 
+#: src/components/models/ClassifierPanel.tsx
+#: src/components/models/TierSheet.tsx
+#: src/components/TriggerDrawer.tsx
+msgid "此候选已移除或默认模型不可用。请换一个候选，或到模型页恢复。"
+msgstr "This candidate has been removed or its default model is unavailable. Choose another or restore it under Models."
+
 #: src/pages/NodeDetailPage.tsx
 msgid "此设备暂无历史会话。"
 msgstr "No past sessions on this device."
@@ -9510,6 +9538,10 @@ msgstr "Share with “{0}”"
 msgid "活是在设备上做的，先到设备页接入一台。"
 msgstr "Work is done on devices. Connect one on the Devices page first."
 
+#: src/pages/ModelsPage.tsx
+msgid "派发时跳过已移除的候选。"
+msgstr "Removed candidates are skipped when dispatching."
+
 #: src/components/nodes/TopologyStage.tsx
 msgid "派活和记录都在这里"
 msgstr "Work is handed out and recorded here"
@@ -9691,6 +9723,10 @@ msgstr "Choose “Check now” to look, and what it finds is listed here."
 #: src/components/Meet.tsx
 msgid "点一下文字就能改，不要的去掉，以后不再提。你点了保存才会写进个人档案。"
 msgstr "Click a line to edit it. What you leave out will not be brought up again. Nothing goes into your profile until you save."
+
+#: src/pages/ModelsPage.tsx
+msgid "点任意一格看设备状态和模型。需要在所有设备上移除或恢复，请展开上方的管理选项。"
+msgstr "Select a cell to see device status and models. Use the controls above to remove or restore options on all devices."
 
 #: src/pages/ModelsPage.tsx
 msgid "点击任意档位配置名称、是否设为默认、以及有序的主选 / 备用候选链。"
@@ -10277,6 +10313,7 @@ msgstr "I call you"
 msgid "移出我的画像"
 msgstr "Remove from my profile"
 
+#: src/components/models/AvailabilityPanel.tsx
 #: src/components/topics/TopicNotes.tsx
 msgid "移除"
 msgstr "Remove"
@@ -10286,6 +10323,14 @@ msgstr "Remove"
 #: src/components/chat/MediaAttachments.tsx
 msgid "移除 {0}"
 msgstr "Remove {0}"
+
+#: src/components/models/AvailabilityPanel.tsx
+msgid "移除 {name}"
+msgstr "Remove {name}"
+
+#: src/components/models/AvailabilityPanel.tsx
+msgid "移除后，所有设备都不再用它接新任务。历史记录和档位配置会保留，在这里点「恢复」就能再用。移除执行器时，单独移除过的模型也会保留原来的设置。"
+msgstr "Removed items will receive no new tasks on any device. History and tier settings stay intact. Choose Restore to use an item again. Restoring an executor keeps individually removed models turned off."
 
 #: src/pages/NodeDetailPage.tsx
 msgid "移除后将清除 Hub 上的设备记录与熔断状态。"
@@ -10626,6 +10671,10 @@ msgstr "Manage repositories"
 #: src/pages/RepositoryTreeView.tsx
 msgid "管理关联"
 msgstr "Manage links"
+
+#: src/components/models/AvailabilityPanel.tsx
+msgid "管理可用的执行器和模型"
+msgstr "Manage available executors and models"
 
 #: src/pages/SkillCard.tsx
 msgid "管理技能"
@@ -11456,6 +11505,14 @@ msgstr "Enter a whole number above zero"
 msgid "请手动复制主题"
 msgstr "Copy theme manually"
 
+#: src/pages/ModelsPage.tsx
+msgid "请手选模型"
+msgstr "Select a model"
+
+#: src/pages/ProjectRepositories.tsx
+msgid "请换一个执行器"
+msgstr "Choose another executor"
+
 #: src/lib/composer.tsx
 msgid "请查看附件内容并给出分析。"
 msgstr "Look at the attachment and give me your analysis."
@@ -12021,6 +12078,10 @@ msgstr "No notes yet"
 msgid "还没有设备。"
 msgstr "No devices yet."
 
+#: src/components/models/AvailabilityPanel.tsx
+msgid "还没有设备报来执行器。"
+msgstr "No device has reported an executor yet."
+
 #: src/pages/ProfileEditor.tsx
 msgid "还没有设备报来模型。"
 msgstr "No device has reported its models yet."
@@ -12052,6 +12113,10 @@ msgstr "Still to review: “{first}”"
 #: src/components/chat/HandoverCard.tsx
 msgid "这一件不做了，其余照旧"
 msgstr "Leave this one out, the rest goes on"
+
+#: src/components/chat/Composer.tsx
+msgid "这一档的候选都已移除，请换一档或手选执行器和模型。"
+msgstr "All candidates in this tier were removed. Choose another tier or select an executor and model."
 
 #: src/pages/ModelsPage.tsx
 msgid "这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题"
@@ -12113,6 +12178,10 @@ msgstr "This service is paused"
 #: src/pages/ChannelsPage.tsx
 msgid "这个机器人建得早，比现在新建的少 {0} 项权限。群里后来才补上的 @、有人撤回消息、它被拉进群，这些它可能收不到。"
 msgstr "This bot was made earlier and lacks {0} permissions that a new one gets. It may miss mentions added by editing, recalled messages, and being added to a group."
+
+#: src/components/chat/Composer.tsx
+msgid "这个模型已移除，请换一个或到模型页恢复。"
+msgstr "This model has been removed. Choose another or restore it under Models."
 
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
@@ -13120,6 +13189,11 @@ msgstr "Default run tier"
 #: src/pages/ModelsPage.tsx
 msgid "默认档位「{0}」优先走 {1} · {2} · {3}。"
 msgstr "Default tier “{0}” goes first to {1} · {2} · {3}."
+
+#: src/pages/ChannelsPage.tsx
+#: src/pages/ModelsPage.tsx
+msgid "默认档位的候选已移除，请恢复或更换候选。"
+msgstr "Restore or replace the removed candidates in the default tier."
 
 #: src/components/chat/Composer.tsx
 #: src/components/chat/WorktreeDrawer.tsx
