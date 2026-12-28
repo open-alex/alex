@@ -90,10 +90,21 @@ const test = base.extend({
             site.badGateways--;
             return fail();
           }
+          // Let this POST through, then disconnect the browser before
+          // the Hub commits it. A live event or a concurrent detail read
+          // would otherwise confirm delivery before we lose the HTTP reply.
+          if (site.loseOnSend && req.method === "POST" && /\/api\/v1\/(chat|intake)\/send$/.test(req.url)) {
+            site.loseOnSend = false;
+            cutOff(site);
+          }
           const forward = http.request(site.desktop + req.url, {
             method: req.method,
             headers: { ...req.headers, "x-forwarded-proto": "https", "x-forwarded-for": "192.0.2.5" },
           }, (reply) => {
+            if (site.loseOnSend === false && site.refuse && req.method === "GET" && req.url.startsWith("/api/v1/")) {
+              reply.destroy();
+              return fail();
+            }
             ask.status = reply.statusCode;
             res.writeHead(reply.statusCode, reply.headers);
             reply.pipe(res);
@@ -727,15 +738,13 @@ for (const home of [false, true]) test((home ? "首页：" : "") + "断开时说
 // 话已经到了 Hub，回音在路上断了。
 async function answerLost(page, site) {
   let sent = 0;
+  site.loseOnSend = true;
   await page.route(/\/api\/v1\/(chat|intake)\/send$/, async (r) => {
     if (sent++) return r.continue();
-    // 让 Hub 收到 POST，但让浏览器在收到确认前失去下行链路。
-    // 等到 fetch 结束才断开，事件流有时已经让网页看到了真实消息。
-    for (const stream of site.live) stream.silence();
     const ack = await r.fetch();
     expect(ack.ok()).toBe(true);
     await ack.body();
-    cutOff(site);
+    expect(site.loseOnSend).toBe(false);
     return r.abort();
   });
   return () => sent;
