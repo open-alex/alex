@@ -55,6 +55,14 @@ type claudeAgain struct {
 	spoken numbering // what it says goes on from there
 }
 
+// Both the turn and any login renewal use the model the Hub cleared for it.
+func withClaudeModel(args []string, model string) []string {
+	if model == "" || model == "default" {
+		return args
+	}
+	return append(args, "--model", model)
+}
+
 func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.AdapterStartRequest, from claudeAgain) {
 	if req.OnlyTool != "" {
 		req.PermissionMode = domain.PermPlan
@@ -99,9 +107,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	if req.OneShot {
 		args = append(args, "--no-session-persistence")
 	}
-	if req.Model != "" && req.Model != "default" {
-		args = append(args, "--model", req.Model)
-	}
+	args = withClaudeModel(args, req.Model)
 	if eff := TranslateEffort(domain.HarnessCC, req.Model, req.Effort); eff.Native != "" {
 		args = append(args, "--effort", eff.Native)
 	}

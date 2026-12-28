@@ -281,3 +281,30 @@ func TestAvailabilityCatalogRefreshDoesNotRestoreAnything(t *testing.T) {
 		t.Fatal("restore did not take effect")
 	}
 }
+
+func TestAvailabilityPinsTheOutsiderModel(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac", func(d *stopDevice, _ *domain.Node) {
+		d.version = "test"
+		d.rooms = func(protocol.OutsiderParams) protocol.OutsiderResult { return protocol.OutsiderResult{Text: "ok"} }
+	})
+	ctx := t.Context()
+	changeAvailability(t, h, availability{Harnesses: []string{}, Models: []domain.ModelRef{{Harness: "cc", Model: "haiku"}}})
+	q := protocol.OutsiderParams{Turn: protocol.DispatchCommandParams{Harness: domain.HarnessCC, Model: "haiku"}}
+	if _, err := inOutsideRoom(ctx, h, mac.id, q); !errors.As(err, new(refusal)) {
+		t.Fatalf("removed group model: %v", err)
+	}
+	catalog := domain.HarnessCatalog{DefaultModel: "sonnet"}
+	if err := h.nodes.setHarnesses(ctx, mac.id, []domain.NodeHarness{{Harness: "cc", Status: "ready", Capabilities: map[string]any{"catalog": catalog}}}); err != nil {
+		t.Fatal(err)
+	}
+	q.Turn.Model = "default"
+	if _, err := inOutsideRoom(ctx, h, mac.id, q); err != nil {
+		t.Fatal(err)
+	}
+	var sent protocol.OutsiderParams
+	mac.wait(protocol.MethodAnswerOutsider, 1, &sent)
+	if sent.Turn.Model != "sonnet" || mac.count(protocol.MethodAnswerOutsider) != 1 {
+		t.Fatalf("owner removed haiku, device got %q", sent.Turn.Model)
+	}
+}

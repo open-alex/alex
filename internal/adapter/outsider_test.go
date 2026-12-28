@@ -268,7 +268,7 @@ func TestClaudeRenewsALoginBeforeSomebodyElseIsAnswered(t *testing.T) {
 			t.Fatal(err)
 		}
 		ad := NewClaudeAdapter(program(t, `: > "$CLAUDE_CONFIG_DIR/ran"`+"\n"+c.does), "")
-		login, err := ad.LoginForOthers(t.Context(), []string{"PATH=/usr/bin:/bin", "CLAUDE_CONFIG_DIR=" + own, "NEXT=" + kept("new", time.Hour)}, nil, own)
+		login, err := ad.LoginForOthers(t.Context(), []string{"PATH=/usr/bin:/bin", "CLAUDE_CONFIG_DIR=" + own, "NEXT=" + kept("new", time.Hour)}, nil, own, "sonnet")
 		_, never := os.Stat(ran)
 		if login.Token != c.token && c.token != "" || (err == nil) != (c.token != "") || (never == nil) != c.runs {
 			t.Errorf("%s: %+v, %v, it ran: %t", name, login, err, never == nil)

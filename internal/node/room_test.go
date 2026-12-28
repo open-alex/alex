@@ -93,7 +93,7 @@ func (l lab) enter(t *testing.T, harness domain.HarnessKind, thread string, repo
 	if err != nil {
 		t.Fatal(err)
 	}
-	env, err := (&Daemon{}).enterRoom(t.Context(), b, harness, repos, base)
+	env, err := (&Daemon{}).enterRoom(t.Context(), b, harness, "", repos, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func TestRoomThatCannotBe(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = d.enterRoom(t.Context(), b, domain.HarnessCC, repos, nil)
+		_, err = d.enterRoom(t.Context(), b, domain.HarnessCC, "", repos, nil)
 		return b, err
 	}
 	b, err := room("plain", l.repo, filepath.Join(l.root, "outside"))
@@ -278,11 +278,11 @@ func TestRoomThatCannotBe(t *testing.T) {
 		t.Error("went into a room that others can look into")
 	}
 	for name, other := range map[string]protocol.Boundary{"none": {}, "the owner's": {By: protocol.ByOwner, Home: l.home, Read: []string{"/"}}} {
-		if _, err := d.enterRoom(t.Context(), other, domain.HarnessCC, nil, nil); err == nil {
+		if _, err := d.enterRoom(t.Context(), other, domain.HarnessCC, "", nil, nil); err == nil {
 			t.Errorf("%s was made a room", name)
 		}
 	}
-	if _, err := d.enterRoom(t.Context(), b, domain.HarnessCC, []string{l.repo}, nil); err == nil {
+	if _, err := d.enterRoom(t.Context(), b, domain.HarnessCC, "", []string{l.repo}, nil); err == nil {
 		t.Error("a repository the boundary knows nothing of")
 	}
 }
@@ -331,7 +331,7 @@ func TestClaudeLoginForOthers(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		env, err := d.enterRoom(t.Context(), b, domain.HarnessCC, nil, c.env)
+		env, err := d.enterRoom(t.Context(), b, domain.HarnessCC, "", nil, c.env)
 		if (err != nil) != (c.gets == "none") || err != nil && (!strings.Contains(err.Error(), "claude setup-token") || len(marks(err.Error())) > 0) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -349,7 +349,7 @@ func TestClaudeLoginForOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.enterRoom(t.Context(), b, domain.HarnessCodex, nil, nil); err != nil {
+	if _, err := d.enterRoom(t.Context(), b, domain.HarnessCodex, "", nil, nil); err != nil {
 		t.Errorf("it is no matter of Codex: %v", err)
 	}
 }

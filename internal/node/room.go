@@ -23,7 +23,7 @@ func commitForOthers(string) string { return "HEAD" }
 // returns the environment to start the executor with. repos are the ones the
 // boundary was decided for. The executor finds its own earlier conversation
 // there, but neither the owner's settings nor those of another conversation.
-func (d *Daemon) enterRoom(ctx context.Context, b protocol.Boundary, harness domain.HarnessKind, repos, base []string) (env []string, err error) {
+func (d *Daemon) enterRoom(ctx context.Context, b protocol.Boundary, harness domain.HarnessKind, model string, repos, base []string) (env []string, err error) {
 	if b.By != protocol.ByOutsider || b.Home == "" || len(repos) != len(b.Read)-1 {
 		return nil, errors.New("not a room for an outsider")
 	}
@@ -37,7 +37,7 @@ func (d *Daemon) enterRoom(ctx context.Context, b protocol.Boundary, harness dom
 		if claude == nil {
 			claude = adapter.NewClaudeAdapter("", "")
 		}
-		if login, err = claude.LoginForOthers(ctx, BuildCleanEnv(base, nil), environ(b, base), own); err != nil {
+		if login, err = claude.LoginForOthers(ctx, BuildCleanEnv(base, nil), environ(b, base), own, model); err != nil {
 			return nil, err
 		}
 	}

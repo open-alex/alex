@@ -129,7 +129,7 @@ func (d *Daemon) inRoom(ctx context.Context, q protocol.OutsiderParams) (out pro
 	if err = sweepRooms(time.Now().Add(-keepRoom)); err != nil {
 		Log.Printf("%q cannot clear old rooms: %v", d.cfg.NodeName, err)
 	}
-	env, err := d.enterRoom(ctx, b, p.Harness, q.Asked.Repos, os.Environ())
+	env, err := d.enterRoom(ctx, b, p.Harness, p.Model, q.Asked.Repos, os.Environ())
 	if err != nil {
 		return fail(domain.ErrNotReady, err)
 	}

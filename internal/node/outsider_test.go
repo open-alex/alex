@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -214,5 +215,68 @@ func TestADeviceSaysWhichAddressIsHis(t *testing.T) {
 	says("claude", `echo "third@example.com is not signed in properly" >&2; exit 1`)
 	if got := ask("first@example.com"); !strings.Contains(got, "Claude") || strings.Contains(got, "@") {
 		t.Errorf("got %s", got)
+	}
+}
+
+// The Hub has already pinned this turn to an available model. Refreshing the
+// subscription must not silently run a different one in the owner's account.
+func TestClaudeOutsiderRenewsWithTheDispatchedModel(t *testing.T) {
+	l := newLab(t)
+	for _, key := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"} {
+		t.Setenv(key, "")
+	}
+	if err := os.WriteFile(filepath.Join(l.claude, "settings.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const script = `#!/bin/sh
+set -eu
+root=$(dirname "$0")
+case " $* " in
+*" --safe-mode "*)
+	[ "$HOME" = "$root/home" ] || exit 2
+	printf '%s\n' "$@" >"$root/renew"
+	echo '{"claudeAiOauth":{"accessToken":"MARK-NEW","refreshToken":"MARK-REFRESH","expiresAt":4102444800000}}' >"$HOME/.claude/.credentials.json"
+	;;
+*)
+	[ "$HOME" != "$root/home" ] && [ "$PWD" = "$HOME/work" ] && [ "$CLAUDE_CODE_OAUTH_TOKEN" = MARK-NEW ] || exit 3
+	printf '%s\n' "$@" >"$root/answer"
+	echo '{"type":"system","subtype":"init","session_id":"one","tools":["Read"],"mcp_servers":[],"skills":[],"permissionMode":"default"}'
+	echo '{"type":"result","result":"ok"}'
+	;;
+esac
+`
+	bin := filepath.Join(l.root, "claude")
+	if err := testprog.WriteFile(bin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{cfg: DaemonConfig{Adapters: map[domain.HarnessKind]protocol.HarnessAdapter{domain.HarnessCC: adapter.NewClaudeAdapter(bin, "")}}}
+	for _, model := range []string{"sonnet", "", "default"} {
+		if err := os.WriteFile(filepath.Join(l.claude, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"MARK-OLD","expiresAt":1}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		q := question("q", "thread", "MARK-QUESTION")
+		q.Turn.Harness, q.Turn.Model = domain.HarnessCC, model
+		if got := d.inRoom(t.Context(), q); got.Text != "ok" || got.Failed != "" {
+			t.Fatalf("answer with %q: %+v", model, got)
+		}
+		args := func(name string) string {
+			t.Helper()
+			data, err := os.ReadFile(filepath.Join(l.root, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(data)
+		}
+		renew, answer := args("renew"), args("answer")
+		want := ""
+		if model == "sonnet" {
+			want = "--model\nsonnet\n"
+		}
+		if renew != "-p\n--safe-mode\n"+want+"--tools\n\n--no-session-persistence\n--\nSay ok.\n" {
+			t.Errorf("unsafe or wrong renewal for %q: %q", model, renew)
+		}
+		if !strings.Contains(answer, "--restricted\n") || !strings.Contains(answer, want) || strings.Contains(answer, "--model\n") != (want != "") {
+			t.Errorf("wrong answer flags for %q: %q", model, answer)
+		}
 	}
 }

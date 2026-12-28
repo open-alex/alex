@@ -193,19 +193,22 @@ func ClaudeLoginForOthers(env []string, own string) (login ClaudeLogin, err erro
 	return login, nil
 }
 
-// renewPatience is for one word from the smallest model.
+// renewPatience bounds the fixed, tool-free renewal prompt.
 const renewPatience = 45 * time.Second
 
 // LoginForOthers has the owner's own Claude renew a login that has run out, by
-// using it once as he would. his is his environment, env that of the room.
-func (a *ClaudeAdapter) LoginForOthers(ctx context.Context, his, env []string, own string) (ClaudeLogin, error) {
+// using it once as he would. Only the selected model goes along, never the
+// question. his is his environment, env that of the room.
+func (a *ClaudeAdapter) LoginForOthers(ctx context.Context, his, env []string, own, model string) (ClaudeLogin, error) {
 	login, err := ClaudeLoginForOthers(env, own)
 	if err != nil || !login.stale() {
 		return login, err
 	}
 	asked, cancel := context.WithTimeout(ctx, renewPatience)
 	defer cancel()
-	cmd := exec.CommandContext(asked, a.BinaryPath, "-p", "--safe-mode", "--model", "haiku", "--tools", "", "--no-session-persistence", "--", "Say ok.")
+	args := withClaudeModel([]string{"-p", "--safe-mode"}, model)
+	args = append(args, "--tools", "", "--no-session-persistence", "--", "Say ok.")
+	cmd := exec.CommandContext(asked, a.BinaryPath, args...)
 	StopWithTree(asked, cmd)
 	cmd.Env, cmd.Dir = his, os.TempDir()
 	_ = cmd.Run() // what counts is whether there is a new one
