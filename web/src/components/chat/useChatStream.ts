@@ -124,30 +124,33 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
       });
     };
     /** What comes next is another piece. The one on the page stays until it can be read. */
-    const letGo = () => {
+    const letGo = (refresh = true) => {
       const { detail, readAt } = latest.current;
       const paragraph = newer(stream.paragraph, snapshot(detail));
       kept = { stream: kept && kept.at >= readAt ? kept.stream : { ...stream, paragraph }, at: Date.now() };
       stream = empty();
       show();
-      void refreshDetail();
+      if (refresh) void refreshDetail();
     };
     const unsubscribe = subscribeToStream((type, p) => {
       // The first snapshot may have been read before this SSE subscription.
       if (type === "ready") return letGo();
-      if (p.thread_id !== thread) return;
+      if (p.thread_id !== thread || (type === "session.reconciled" && p.status === "resuming")) return;
       const session = String(p.session_id ?? "");
-      const terminal =
+      // A saved reply can be followed by more work in the same turn.
+      const savedOrEnded =
         type === "assistant.message" ||
         type === "session.completed" ||
         type === "session.error" ||
         type === "session.reconciled";
-      if (terminal) {
+      if (savedOrEnded) {
         // A new executor can finish before its session appears in the
         // detail query. Match the stream we actually painted first.
         const active = stream.session ?? latest.current.detail?.session?.ID;
         if (session && active && session !== active) return;
-        return letGo();
+        // useHubEvents already schedules one read for this burst. Keep what
+        // we painted until that snapshot, without cancelling it on each event.
+        return letGo(false);
       }
       if (session) {
         if (stream.session && stream.session !== session) letGo();

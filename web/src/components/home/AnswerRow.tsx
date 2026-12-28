@@ -21,6 +21,7 @@ import { TopicAdvice } from "@/components/topics/TopicAdvice";
 import { TopicTool } from "@/components/topics/TopicMenu";
 import { TopicName } from "@/components/topics/TopicName";
 import type { Quoted } from "@/lib/choice";
+import { reducedMotion } from "@/lib/motion";
 import { left } from "./left";
 import { hourOf } from "./SaidRow";
 import { useWhole } from "./useTimeline";
@@ -45,6 +46,20 @@ function useOpened(turn: string, watched = false) {
   return [open, () => setOpen(!open)] as const;
 }
 
+// 正在做的一行换成回答时，先按原来的范围画一帧，再让 Fold 收完。
+// 已经点选过的过程、没做完的事都保持原样。
+function useClosingPreview(fromLive: boolean) {
+  const [closing, setClosing] = useState(() => fromLive && !reducedMotion());
+  useLayoutEffect(() => {
+    if (!closing) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setClosing(false));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [closing]);
+  return closing;
+}
+
 /** 引用它时交哪个编号。只在时间线上有的、断的时候一个字都没写的，不能引用。 */
 const quotable = (row: TimelineRow) => (row.kind === "failed" ? row.wrote : row.id.endsWith(":end") ? undefined : row.id);
 
@@ -56,7 +71,12 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
   const failed = kind === "failed", told = kind === "news" || kind === "receipt";
   const turn = row.turn ?? row.id;
   const [open, toggle] = useOpened(turn, watched);
-  const [steps, setSteps] = useStepsOpen(turn);
+  const live = left.shown.get(turn);
+  const preview = !!live?.preview && !left.steps.has(turn);
+  // 被拦下、未获批准或没做完的步骤仍然露出来。
+  const complete = kind === "answer" && !row.half && !!live?.tool_runs?.every(step => step.kind === "thinking" || step.status === "ok");
+  const [steps, setSteps] = useStepsOpen(turn, preview && !complete ? "some" : "");
+  const closing = useClosingPreview(preview && complete && !!row.steps);
   const visibleSteps = useShownSteps(steps);
   const whole = useWhole(failed ? row.wrote ?? row.id : row.id, open || !!steps);
   useLayoutEffect(() => void (whole.data && left.shown.set(turn, whole.data)), [turn, whole.data]);
@@ -107,9 +127,9 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
           )}
           {whole.isError && !whole.data && (open || !!steps) && <p role="alert" className="hm-note">{t`没读到`} <button type="button" className="btn xs" onClick={() => void whole.refetch()}>{t`重试`}</button></p>}
           {hasTrace && (
-            <Fold open={!!steps && !!shown} part="proc" className="hm-proc">
-              <Steps steps={shown?.tool_runs ?? []} thoughts={row.has_summary} active={false} live={visibleSteps === "some"} notes={!full} onAll={() => setSteps("all")} onOpenDiff={() => navigate(`/c/${thread.id}`)} />
-              {shown && <Ran {...shown} />}
+            <Fold open={(!!steps || closing) && !!shown} part="proc" className={visibleSteps ? "hm-proc" : "hm-run"}>
+              <Steps steps={shown?.tool_runs ?? []} thoughts={!!visibleSteps && row.has_summary} active={false} live={visibleSteps !== "all"} notes={!!visibleSteps && !full} onAll={() => setSteps("all")} onOpenDiff={() => navigate(`/c/${thread.id}`)} />
+              {visibleSteps && shown && <Ran {...shown} />}
             </Fold>
           )}
         </>

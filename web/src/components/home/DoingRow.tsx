@@ -34,13 +34,12 @@ export function DoingRow({ row, first, latest, onOwner }: {
     return { ...last, before: parts, session_id: detail?.session?.ID, tool_runs: [...wrote.flatMap((w) => w.steps), ...tail] };
   }, [wrote, tail, liveDraft, detail]);
   const words = (latest || !!steps) && hasWords(whole);
-  // 摊开着的，回答来了也摊开着；收起来的也照样收着。
+  // 看着它写出来的正文继续看全文。过程是否常开由本人点选，自动预览只留到收起。
   useLayoutEffect(() => void left.opened.set(turn, latest || !!steps), [turn, latest, steps]);
-  useLayoutEffect(() => void left.steps.set(turn, steps), [turn, steps]);
   // 答完就换成时间线上的一行，读到它的全文以前先用这里写着的。
   useLayoutEffect(() => {
-    if (whole.id || whole.text || whole.tool_runs.length) left.shown.set(turn, whole);
-  }, [turn, whole]);
+    if (whole.id || whole.text || whole.tool_runs.length) left.shown.set(turn, { ...whole, preview: steps === "some" && !left.steps.has(turn) });
+  }, [turn, whole, steps]);
   const stop = useMutation({
     mutationFn: () => api.interruptThread(thread),
     onSettled: () => ["thread", "timeline", "progress"].forEach((key) => void qc.invalidateQueries({ queryKey: [key] })),

@@ -1,5 +1,5 @@
 import { laptop } from "./device.js";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, settledPanel } from "./fixture.js";
 
 test.use({ here: false, entry: "domain" });
 
@@ -19,8 +19,8 @@ const opened = (fold) => fold.evaluate(async (el) => {
 // 不限制每帧用时，满载时也应该只读眼前的一小段。
 async function watch(fold) {
   await opened(fold);
-  await fold.evaluate((fold) => {
-    const el = fold.closest("[data-talk], [data-timeline]");
+  await fold.evaluate((initial) => {
+    const el = initial.closest("[data-talk], [data-timeline]");
     const measure = HTMLTableRowElement.prototype.getBoundingClientRect;
     let reads = 0;
     HTMLTableRowElement.prototype.getBoundingClientRect = function () {
@@ -30,9 +30,13 @@ async function watch(fold) {
     const frames = [];
     let frame;
     const sample = (t) => {
+      // 总台收到结果时，正在做的那一行换成正式回复。继续量新行里的过程。
+      const fold = initial.isConnected ? initial : el.querySelector('[data-answer] [data-fold="proc"]');
       frames.push({
-        t, reads, height: fold.offsetHeight, steps: fold.querySelectorAll("[data-trace-cmd]").length,
+        t, reads, height: fold?.offsetHeight ?? 0, steps: fold?.querySelectorAll("[data-trace-cmd]").length ?? 0,
+        answer: !!fold?.closest("[data-answer]"),
         top: el.scrollTop, gap: el.scrollHeight - el.scrollTop - el.clientHeight,
+        answers: el.querySelectorAll("[data-turn-answer]").length,
         size: el.querySelector("[data-turn-answer]")?.textContent.length,
       });
       reads = 0;
@@ -56,6 +60,7 @@ async function checkFrames(page) {
   expect.soft(max("steps"), "收起过程中不应突然把前面的步骤全挂上来").toBe(4);
   expect.soft(max("height"), "收起不应把正在看的内容先向上推").toBeLessThanOrEqual(frames[0].height + 1);
   expect.soft(max("reads"), "每帧不从第一行量到正在读的那一行").toBeLessThan(rows / 2);
+  return frames;
 }
 
 function checkGroups(turn) {
@@ -115,6 +120,48 @@ for (const width of [1440, 390]) {
     }
   });
 
+  test(`首页答完自动收起最近几步，保留正文和完整过程入口 ${width}`, async ({ page, request, site }) => {
+    const device = await laptop(request, site);
+    try {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/");
+      await page.locator("main textarea:visible").fill("逐组核对清单");
+      await page.getByRole("button", { name: "发送", exact: true }).click();
+      const turn = await device.turn();
+      checkGroups(turn);
+      const live = page.locator('[data-doing] [data-fold="run"]');
+      await expect(live.locator("[data-earlier-steps]")).toContainText("还有 8 步");
+      await expect(live.locator("[data-trace-cmd]")).toHaveCount(4);
+      const result = "清单已更新。";
+      turn.writes(result);
+      await expect(page.locator("[data-doing] [data-turn-answer]")).toContainText(result);
+      await watch(live);
+      turn.ends(result);
+      const row = page.locator("[data-answer]");
+      const toggle = row.locator('[data-f="proc"]'), fold = row.locator('[data-fold="proc"]');
+      await expect(row.locator("[data-turn-answer]")).toContainText(result);
+      await expect(toggle).toHaveAccessibleName(/^过程 /);
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(toggle).toBeInViewport({ ratio: 1 });
+      await expect(fold.locator("[data-steps]")).toHaveCount(0);
+      await expect(fold).toBeHidden();
+      const frames = await checkFrames(page);
+      expect(frames.some(f => f.answer && f.height > 0 && f.height < frames[0].height)).toBe(true);
+      expect(frames.every(f => f.answers === 1 && f.size === result.length), "收起时结论始终可读且只有一份").toBe(true);
+      await capture(page, "compact");
+      await toggle.click();
+      await expect(fold.locator("[data-trace-cmd]")).toHaveCount(12);
+      await expect(fold.locator("[data-ran]")).toBeVisible();
+      await opened(fold);
+      await fold.locator("[data-trace-cmd]").first().click();
+      await expect(fold.locator("[data-shell-card] pre")).toHaveText("$ echo 1\n1");
+      await settledPanel(fold);
+      await capture(page, "first-output");
+    } finally {
+      device.leave();
+    }
+  });
+
   test(`首页答完保留最近几步，收起不闪出全量，再展开能看全 ${width}`, async ({ page, request, site }) => {
     const device = await laptop(request, site);
     try {
@@ -125,6 +172,12 @@ for (const width of [1440, 390]) {
       const turn = await device.turn();
       checkGroups(turn);
       await expect(page.locator("[data-doing] [data-earlier-steps]")).toContainText("还有 8 步");
+      // 本人明确重新展开的最近几步，不能随默认预览一起收掉。
+      const doing = page.locator("[data-doing]");
+      await doing.getByRole("button", { name: "收起过程", exact: true }).click();
+      await expect(doing.locator("[data-steps]")).toHaveCount(0);
+      await doing.getByRole("button", { name: "过程", exact: true }).click();
+      await expect(doing.locator("[data-trace-cmd]")).toHaveCount(4);
       turn.ends("清单已更新。");
       const row = page.locator("[data-answer]");
       const fold = row.locator('[data-fold="proc"]');

@@ -53,13 +53,20 @@ for (const mobile of [false, true]) {
         page.getByText("目录已核对。接下来跑测试。", { exact: true }),
       ).toBeVisible();
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
-      // 手机上点一下气泡才出来。
       await expect(page.getByRole("button", { name: "停止执行" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "发送消息", exact: true })).toBeVisible();
+      // 手机上点一下气泡才出来。
       if (mobile) await page.getByText("检查完成，可以继续。", { exact: true }).click();
       await expect(
         page.getByRole("button", { name: "复制回复内容" }),
       ).toHaveCount(1);
       await order(page);
+      if (!mobile) {
+        const row = page.locator('[role=treeitem][data-thread][aria-current=true]');
+        await expect(row).toBeVisible();
+        await expect(row).not.toHaveClass(/is-running/);
+        await expect(page.locator("[data-work-panel] [data-doing-card]")).toContainText("没有在做的");
+      }
       await capture(page, "completed");
       await page.reload();
       await order(page);
@@ -199,7 +206,7 @@ test("先读到已保存的回答、后收到结束事件时同一段只显示�
   page,
 }) => {
   // Simulate SSE delivery behind the already committed HTTP read. Only hold
-  // the two terminal events. Every delta and tool transition is real.
+  // the reply and its completion. Every delta and tool transition is real.
   await page.addInitScript(() => {
     const listen = EventSource.prototype.addEventListener;
     const deferred = [];
@@ -284,6 +291,95 @@ test("进入对话时第一个慢快照不能盖过随后到达的结束回执",
   await expect(page.locator("[data-system-notice]")).toHaveCount(1);
   await expect(page.locator("[data-turn-answer]")).toHaveCount(0);
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
+});
+
+test.describe(() => {
+  test.use({ entry: "domain", here: false, viewport: { width: 1440, height: 900 } });
+
+  test("中途回复仍可停止，结束后两栏及时同步，旧回执不能清掉下一轮", async ({ page, request, site }) => {
+    const active = [];
+    const device = await connect(site.hub, "laptop", await pair(request, "laptop"), { active_session_ids: active });
+    const stale = Promise.withResolvers(), release = Promise.withResolvers();
+    const stop = page.getByRole("button", { name: "停止执行" });
+    const row = page.locator('[role=treeitem][data-thread][aria-current=true]');
+    const panel = page.locator("[data-work-panel] [data-doing-card]");
+    const list = /\/api\/v1\/threads\?.*limit=200/;
+    try {
+      await page.addInitScript(() => {
+        const Source = window.EventSource;
+        window.EventSource = class extends Source {
+          constructor(...args) {
+            super(...args);
+            this.addEventListener("session.completed", ({ data }) => {
+              window.repeatEnd = () => this.dispatchEvent(new MessageEvent("session.completed", { data }));
+            }, { once: true });
+          }
+        };
+      });
+      const send = async (text) => {
+        await page.locator("main textarea:visible").fill(text);
+        await page.getByRole("button", { name: "发送消息", exact: true }).click();
+        const turn = await device.turn();
+        active.push(turn.session_id);
+        device.report(turn, "session.started", { cli_session_ref: "same-session" });
+        await expect(stop).toBeVisible();
+        await expect(row).toHaveClass(/is-running/);
+        await expect(panel.locator('[data-bar="doing"]')).toBeVisible();
+        return turn;
+      };
+      await page.goto("/c");
+      const first = await send("核对交付时间");
+      // 留住结束前读到的清单，保证结束事件落在一次慢读里。
+      await page.route(list, async route => {
+        const response = await route.fetch();
+        stale.resolve((await response.json()).threads.find(t => t.ID === first.thread_id)?.Status);
+        await release.promise;
+        await route.fulfill({ response });
+      }, { times: 1 });
+      device.report(first, "assistant.message", { text: "周五能交付。" });
+      await expect(page.locator("[data-turn-answer]")).toHaveText("周五能交付。");
+      expect(await stale.promise).toBe("running");
+      await expect(stop).toBeVisible();
+      await expect(row).toHaveClass(/is-running/);
+      const reads = [];
+      page.on("request", r => { if (list.test(r.url())) reads.push(Date.now()); });
+      device.report(first, "session.completed", {});
+      await page.waitForFunction(() => !!window.repeatEnd);
+      active.length = 0;
+      await page.evaluate(() => { window.repeatEnd(); window.repeatEnd(); });
+      await expect(stop).toHaveCount(0);
+      await expect(panel).toContainText("没有在做的");
+      expect(reads, "不能取消在途的清单读取").toHaveLength(0);
+      const released = Date.now();
+      release.resolve();
+      await expect(row).not.toHaveClass(/is-running/);
+      await expect(row).toBeVisible();
+      expect(reads, "合并结束回执，只补一次清单").toHaveLength(1);
+      const refreshMs = reads[0] - released;
+      console.log({ refreshMs, requestsAfterRelease: reads.length });
+      expect(refreshMs, "完成后不再等待两秒限流").toBeLessThan(1500);
+
+      const next = await send("再核对运输时间");
+      expect(next.session_id).toBe(first.session_id);
+      device.report(next, "assistant.delta", { text: "正在核对运输记录。" });
+      await expect(page.getByText("正在核对运输记录。", { exact: true })).toBeVisible();
+      const checked = page.waitForRequest("**/api/v1/threads/" + next.thread_id);
+      await page.evaluate(() => window.repeatEnd());
+      const snapshot = await (await checked).response();
+      expect((await snapshot.json()).thread.Status).toBe("running");
+      await expect(stop).toBeVisible();
+      await expect(row).toHaveClass(/is-running/);
+      await expect(panel.locator('[data-bar="doing"]')).toBeVisible();
+      await expect(page.getByText("正在核对运输记录。", { exact: true })).toBeVisible();
+      device.report(next, "session.error", { error_class: "protocol_error", message: "interrupted" });
+      await expect(stop).toHaveCount(0);
+      await expect(row).not.toHaveClass(/is-running/);
+      await expect(panel).toContainText("没有在做的");
+    } finally {
+      release.resolve();
+      device.leave();
+    }
+  });
 });
 
 test.describe(() => {

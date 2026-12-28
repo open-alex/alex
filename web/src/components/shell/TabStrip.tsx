@@ -26,7 +26,8 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
   const see = () => {
     const el = strip.current!, on = el.querySelector<HTMLElement>("[aria-selected=true]")!;
     // 总台粘在左边，别的滚到它底下就看不见了。
-    const home = el.querySelector<HTMLElement>("[data-tid=home]")!.offsetWidth;
+    const home = Math.ceil(el.querySelector<HTMLElement>("[data-tid=home]")!.getBoundingClientRect().width);
+    el.style.setProperty("--pinned-tab-width", home + "px");
     if (on.dataset.tid !== "home") {
       const from = on.offsetLeft, to = from + on.offsetWidth;
       if (from < el.scrollLeft + home) el.scrollLeft = from - home;
@@ -43,6 +44,7 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
   useEffect(() => {
     const el = strip.current!, room = new ResizeObserver(() => latest.current());
     room.observe(el);
+    room.observe(el.querySelector("[data-tid=home]")!);
     // 鼠标滚轮是竖着的，这一条只能横着走。
     const wheel = (e: WheelEvent) => {
       if (el.scrollWidth <= el.clientWidth || e.deltaX) return;

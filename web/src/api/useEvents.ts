@@ -58,6 +58,8 @@ export function subscribeToStream(handler: StreamHandler) {
 /** Alex 又有回音了，而实时更新还断着：不等下一次重试，现在就接上。 */
 export let reconnectIfCut = () => {};
 const INVALIDATE_DEBOUNCE_MS = 180;
+// 设备结束一轮时常紧接着发来数条更新。合并这一小批，当前会话的三处状态一起读。
+const TURN_ENDED_MS = 32;
 // 左栏那份对话一次就是两百条。几件事一起在做时变个不停，读完一次隔这么久再读下一次。
 const THREADS_EVERY_MS = 2000;
 const RETRY_MIN_MS = 1000;
@@ -78,8 +80,8 @@ export function useHubEvents(): void {
     let delay = RETRY_MIN_MS;
     let hiddenAt = 0;
     let missed = false;
-    const refreshes = new Map<string, number>();
-    const reading = new Map<string, boolean>(); // 在读的任务数据，值表示期间是否又收到变化
+    const refreshes = new Map<string, { timer: number; due: number }>();
+    const reading = new Map<string, "clean" | "changed" | "urgent">();
     let threadsAt = 0;
     let disposed = false;
 
@@ -87,7 +89,7 @@ export function useHubEvents(): void {
     const readAgain = async (queryKey?: string[]) => {
       const early = qc.getQueryCache().findAll({ queryKey, type: "active", fetchStatus: "fetching", predicate: q => q.state.data === undefined });
       await qc.invalidateQueries({ queryKey });
-      for (const q of early) void qc.invalidateQueries({ queryKey: q.queryKey, exact: true }, { cancelRefetch: false });
+      await Promise.all(early.map(q => qc.invalidateQueries({ queryKey: q.queryKey, exact: true }, { cancelRefetch: false })));
     };
 
     // 多件事会一起发状态。慢连接上重复取消同一个请求会使对话一直停在旧状态。
@@ -96,29 +98,36 @@ export function useHubEvents(): void {
       if (key === "threads" && document.visibilityState === "hidden") {
         return qc.invalidateQueries({ queryKey: [key], refetchType: "none" });
       }
-      reading.set(key, false);
+      reading.set(key, "clean");
       try {
         await readAgain([key]);
       } finally {
         if (key === "threads") threadsAt = Date.now();
         const again = reading.get(key);
         reading.delete(key);
-        if (again && !disposed) scheduleKey(key);
+        if (again && again !== "clean" && !disposed) scheduleKey(key, again === "urgent");
       }
     };
 
-    const scheduleKey = (key: string) => {
-      if (refreshes.has(key)) return;
-      if (reading.has(key)) {
-        reading.set(key, true);
+    const scheduleKey = (key: string, urgent = false) => {
+      const inFlight = reading.get(key);
+      if (inFlight) {
+        reading.set(key, urgent || inFlight === "urgent" ? "urgent" : "changed");
         return;
+      }
+      const now = Date.now();
+      const due = urgent ? now + TURN_ENDED_MS : Math.max(now + INVALIDATE_DEBOUNCE_MS, key === "threads" ? threadsAt + THREADS_EVERY_MS : 0);
+      const waiting = refreshes.get(key);
+      if (waiting) {
+        if (waiting.due <= due) return;
+        window.clearTimeout(waiting.timer);
       }
       const tid = window.setTimeout(() => {
         refreshes.delete(key);
         if (key === "thread" || key === "threads" || key === "timeline" || key === "progress" || key === "groups") void readTask(key);
         else void readAgain([key]);
-      }, Math.max(INVALIDATE_DEBOUNCE_MS, key === "threads" ? threadsAt + THREADS_EVERY_MS - Date.now() : 0));
-      refreshes.set(key, tid);
+      }, due - now);
+      refreshes.set(key, { timer: tid, due });
     };
 
     const onEvent = (event: Event) => {
@@ -146,14 +155,21 @@ export function useHubEvents(): void {
       // 刚接上就断的不算恢复，撑到第一次 ping 才把间隔调回最短，不然会一直每秒重读一遍。
       if (name === "ping") delay = RETRY_MIN_MS;
       const keys = EVENT_QUERY_KEYS[name];
-      for (const k of keys ?? []) scheduleKey(k);
+      let payload: Record<string, unknown> | undefined;
+      if (STREAM_EVENTS.has(name) || name === "session.detached") {
+        try { payload = JSON.parse((event as MessageEvent<string>).data); }
+        catch { /* Still refresh the usual queries for an older stream. */ }
+      }
+      // 一条回答后面还可能接着做。只在 Hub 结束这一轮后提前回读，其他对话仍限频。
+      // 同一个 session 可能已接手下一轮，不能用迟到的事件直接把它标成完成。
+      const ended = name === "session.completed" || name === "session.error" || name === "session.detached" ||
+        (name === "session.reconciled" && payload?.status === "outcome_unknown");
+      const here = ended && !!payload?.thread_id && window.location.pathname === `/c/${payload.thread_id}`;
+      for (const k of keys ?? []) scheduleKey(k, here && (k === "thread" || k === "threads"));
       // 改动看不到多半是因为设备不在线，它一进一出就重问一次。
       if (name === "node.updated") void qc.invalidateQueries({ queryKey: ["worktree-diff"], predicate: q => q.state.status === "error" });
-      if (name !== "reply.seen" && keys?.some(k => ["missions", "threads", "approvals", "triggers"].includes(k))) scheduleKey("progress");
+      if (name !== "reply.seen" && keys?.some(k => ["missions", "threads", "approvals", "triggers"].includes(k))) scheduleKey("progress", here);
       if (!STREAM_EVENTS.has(name) || !subscribers.size) return;
-      let payload;
-      try { payload = JSON.parse((event as MessageEvent<string>).data); }
-      catch { return; }
       if (payload && typeof payload === "object") {
         for (const fn of subscribers) fn(name, payload);
       }
@@ -221,7 +237,7 @@ export function useHubEvents(): void {
       window.removeEventListener("offline", offline);
       reconnectIfCut = () => {};
       close();
-      for (const tid of refreshes.values()) window.clearTimeout(tid);
+      for (const { timer } of refreshes.values()) window.clearTimeout(timer);
     };
   }, [qc]);
 }

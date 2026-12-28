@@ -1,6 +1,6 @@
 import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
-import { test, expect, capture, settingsSection, visit, wear } from "./fixture.js";
+import { test, expect, capture, settingsSection, settledPanel, visit, wear } from "./fixture.js";
 
 const px = (locator, prop = "fontSize") => locator.evaluate((el, prop) => parseFloat(getComputedStyle(el)[prop]), prop);
 
@@ -26,6 +26,7 @@ async function sizes(page) {
   if (await step.getAttribute("aria-expanded") === "false") await step.click();
   if (!(await page.locator("[data-shell-card]").first().isVisible())) await page.locator("[data-trace-cmd]").first().click();
   await expect(page.locator("[data-shell-card]").first()).toBeVisible();
+  await settledPanel(page.locator("[data-trace-disclosure]").first());
   const prose = page.locator(".alex-codex-prose").filter({ hasText: "改好了" });
   return {
     prose: await px(prose.locator("p").first()),
@@ -35,6 +36,23 @@ async function sizes(page) {
     block: await px(prose.locator("pre")),
     shell: await px(page.locator("[data-shell-card]").first().locator("pre")),
   };
+}
+
+async function tabInView(page) {
+  const selected = page.getByRole("tablist", { name: "打开着的" }).getByRole("tab", { selected: true });
+  await expect(selected).toHaveAttribute("title", /^执行两组命令/);
+  await expect(page.locator(".topbar [data-remote-access]")).toBeVisible();
+  await expect.poll(() => selected.evaluate(tab => {
+    const rect = el => el.getBoundingClientRect();
+    const left = rect(tab.parentElement.querySelector("[data-tid=home]")).right;
+    const right = rect(document.querySelector(".topbar")).left;
+    const title = tab.querySelector(".tt");
+    const visible = [tab, tab.querySelector(".amark"), title, tab.querySelector(".x")].every(el => {
+      const r = rect(el);
+      return r.left >= left - 1 && r.right <= right + 1 && r.width > 0;
+    });
+    return visible && rect(title).width >= 2 * parseFloat(getComputedStyle(title).fontSize);
+  }), { message: "总台和右上角之间看得见选中会话、执行器、标题开头及关闭按钮" }).toBe(true);
 }
 
 const slide = async (page, name, key) => {
@@ -67,6 +85,7 @@ test.describe("域名入口", () => {
       const bigger = await sizes(page);
       for (const part of ["prose", "inline", "mine", "input"]) expect(bigger[part], part).toBeCloseTo(before[part] * 1.5, 1);
       for (const part of ["block", "shell"]) expect(bigger[part], part).toBe(before[part]);
+      if (width === 1440) await tabInView(page);
       await capture(page, "largest-conversation");
 
       await page.goto("/settings?section=appearance");
@@ -76,6 +95,7 @@ test.describe("域名入口", () => {
       const both = await sizes(page);
       for (const part of ["block", "shell"]) expect(both[part], part).toBeCloseTo(before[part] * 1.5, 1);
       expect(both.prose).toBe(bigger.prose);
+      if (width === 1440) await tabInView(page);
       await capture(page, "largest-both");
       for (const path of [talk, "/", "/missions", "/knowledge", "/settings?section=appearance"]) {
         await page.goto(path);
