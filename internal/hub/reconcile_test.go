@@ -337,3 +337,93 @@ func TestAbandonedWebRequestKeepsDeviceOnline(t *testing.T) {
 		}
 	}
 }
+
+// The device answered before its helper was cut off. If the interruption
+// cannot be recorded, the very same delivery must still be recoverable.
+func TestOrphanNoticeAndTurnSettleTogether(t *testing.T) {
+	ctx := t.Context()
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理值班手册", nil)
+	cmd := mac.dispatched(1)
+	const answer = "手册已整理，附录还在核对。"
+	mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "ref-1", "checkpoint_ready": true}))
+	mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": answer}))
+	mac.event(cmd.SessionID, protocol.EventToolStarted, ending(cmd, map[string]any{"id": "appendix", "kind": "command", "tool": "Bash"}))
+	mac.drop()
+
+	sess := must(h.store.GetSession(ctx, res.SessionID))
+	d := must(openTurns(ctx, h))[sess.ID]
+	if d.Source != "chat" || d.Item.ID != cmd.CommandID || d.State != "sent" || !d.Reversible || d.Item.ReplyID == "" {
+		t.Fatal("missing the sent chat turn with its recorded answer")
+	}
+	check := func(settled bool) {
+		t.Helper()
+		status, slot, tool, delivery, item := domain.SessionRunning, domain.SlotActive, "running", "sent", "in_flight"
+		wantNotices := 0
+		if settled {
+			status, slot, tool, delivery, item = domain.SessionOutcomeUnknown, domain.SlotReleased, "interrupted", "needs_review", "needs_review"
+			wantNotices = 1
+		}
+		v := openThread(t, h, res.ThreadID)
+		if v.Session.ID != sess.ID || v.Session.Status != status || v.Thread.Status != string(status) || v.Thread.SlotState != slot || h.AtRest(ctx, res.ThreadID) != settled {
+			t.Fatalf("settled=%v: session %s, thread %s, slot %s", settled, v.Session.Status, v.Thread.Status, v.Thread.SlotState)
+		}
+		answers, notices := 0, 0
+		for _, m := range v.Messages {
+			switch {
+			case m.SenderType == "assistant":
+				answers++
+				if m.ID != d.Item.ReplyID || m.Content != answer {
+					t.Fatal("the original answer was replaced")
+				}
+			case m.SenderID == "hub-interrupted":
+				notices++
+				if m.SenderType != "system" || m.SessionID != sess.ID || !strings.Contains(m.Content, "已经中断") {
+					t.Fatal("wrong interruption notice")
+				}
+			}
+		}
+		if answers != 1 || notices != wantNotices {
+			t.Fatalf("settled=%v: %d answers, %d notices", settled, answers, notices)
+		}
+		runs := must(h.store.ListToolRunsBySession(ctx, sess.ID, 10))
+		if len(runs) != 1 || runs[0].ID != "appendix" || runs[0].Status != tool || (runs[0].CompletedAt != nil) != settled {
+			t.Fatalf("settled=%v: expected the helper to be %s", settled, tool)
+		}
+		got, _, err := h.store.LastTurn(ctx, res.ThreadID)
+		if err != nil || got.Item.ID != d.Item.ID || got.Item.ReplyID != d.Item.ReplyID || got.State != delivery || got.Item.Status != item {
+			t.Fatalf("settled=%v: delivery %s, item %s, error %v", settled, got.State, got.Item.Status, err)
+		}
+	}
+	check(false)
+	for _, fault := range []string{
+		"INSERT ON messages WHEN NEW.sender_id='hub-interrupted'",
+		"UPDATE OF status ON tool_runs WHEN NEW.id='appendix'",
+		"UPDATE OF delivery ON instructions WHEN NEW.delivery='needs_review'",
+	} {
+		mend := broken(t, h, fault)
+		if giveUp(ctx, h, sess, d, orphanOnReturn) {
+			t.Fatalf("settled with failed write: %s", fault)
+		}
+		check(false)
+		if pending := must(openTurns(ctx, h))[sess.ID]; pending.Item.ID != d.Item.ID || !pending.Reversible {
+			t.Fatal("the failed write removed the turn from recovery")
+		}
+		mend()
+	}
+	stale := d
+	stale.Item.ID = "earlier-command"
+	if giveUp(ctx, h, sess, stale, orphanOnReturn) {
+		t.Fatal("an older command interrupted the active turn")
+	}
+	check(false)
+	if !giveUp(ctx, h, sess, d, orphanOnReturn) {
+		t.Fatal("could not settle the same turn after the write was repaired")
+	}
+	check(true)
+	if giveUp(ctx, h, sess, d, orphanOnReturn) {
+		t.Fatal("settled an already interrupted turn twice")
+	}
+	check(true)
+}

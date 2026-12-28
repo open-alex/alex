@@ -214,9 +214,47 @@ func (s *Store) ThreadWindow(ctx context.Context, threadID domain.ThreadID, limi
 		return ThreadWindow{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	w, err := readThreadWindow(ctx, tx, threadID, limit, target)
+	if err != nil {
+		return ThreadWindow{}, err
+	}
+	return w, tx.Commit()
+}
+
+// ThreadSnapshot reads the header and the body at the same database version.
+// In particular a reconnect can settle the turn while the owner opens it.
+type ThreadSnapshot struct {
+	Thread  domain.Thread
+	Session *domain.Session
+	Window  ThreadWindow
+}
+
+func (s *Store) ThreadSnapshot(ctx context.Context, threadID domain.ThreadID, limit int, target string) (ThreadSnapshot, error) {
+	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return ThreadSnapshot{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var view ThreadSnapshot
+	if view.Thread, err = readThread(ctx, tx, threadID); err != nil {
+		return ThreadSnapshot{}, err
+	}
+	if session, err := latestSession(ctx, tx, threadID); err == nil {
+		view.Session = &session
+	} else if err != sql.ErrNoRows {
+		return ThreadSnapshot{}, err
+	}
+	if view.Window, err = readThreadWindow(ctx, tx, threadID, limit, target); err != nil {
+		return ThreadSnapshot{}, err
+	}
+	return view, tx.Commit()
+}
+
+func readThreadWindow(ctx context.Context, tx *sql.Tx, threadID domain.ThreadID, limit int, target string) (ThreadWindow, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 100
 	}
+	var err error
 	var w ThreadWindow
 	w.Messages, w.Older, w.Newer, err = messageWindow(ctx, tx, threadID, limit, target)
 	if err != nil {
@@ -242,7 +280,7 @@ func (s *Store) ThreadWindow(ctx context.Context, threadID domain.ThreadID, limi
 			return ThreadWindow{}, err
 		}
 	}
-	return w, tx.Commit()
+	return w, nil
 }
 
 // Only replies read in the same transaction can authorize attached tools.
@@ -395,6 +433,10 @@ func (s *Store) ListSessionsByStatus(ctx context.Context, status domain.SessionS
 // FinalizeRunningToolRuns transitions any still-running tool runs for sessionID
 // to finalStatus with a computed duration_ms and completed_at timestamp.
 func (s *Store) FinalizeRunningToolRuns(ctx context.Context, sessionID domain.SessionID, finalStatus string, completedAt time.Time) (int64, error) {
+	return finalizeRunningToolRuns(ctx, s.reader, s.writer, sessionID, finalStatus, completedAt)
+}
+
+func finalizeRunningToolRuns(ctx context.Context, reader instructionReader, writer messageWriter, sessionID domain.SessionID, finalStatus string, completedAt time.Time) (int64, error) {
 	if sessionID == "" {
 		return 0, nil
 	}
@@ -409,7 +451,7 @@ func (s *Store) FinalizeRunningToolRuns(ctx context.Context, sessionID domain.Se
 		startedAt  string
 		durationMS int64
 	}
-	rows, err := s.reader.QueryContext(ctx,
+	rows, err := reader.QueryContext(ctx,
 		`SELECT id, started_at, duration_ms
 		 FROM tool_runs
 		 WHERE session_id = ? AND status IN ('running', 'pending', 'started')`,
@@ -445,8 +487,8 @@ func (s *Store) FinalizeRunningToolRuns(ctx context.Context, sessionID domain.Se
 				}
 			}
 		}
-		res, err := s.writer.ExecContext(ctx,
-			`UPDATE tool_runs SET status = ?, completed_at = ?, duration_ms = ? WHERE id = ?`,
+		res, err := writer.ExecContext(ctx,
+			`UPDATE tool_runs SET status = ?, completed_at = ?, duration_ms = ? WHERE id = ? AND status IN ('running','pending','started')`,
 			finalStatus, doneStr, dur, p.id,
 		)
 		if err != nil {

@@ -426,6 +426,13 @@ func (s *Store) SettleTurn(ctx context.Context, id string, sid domain.SessionID,
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := settleTurnTx(ctx, tx, id, sid, status, answered); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func settleTurnTx(ctx context.Context, tx *sql.Tx, id string, sid domain.SessionID, status string, answered bool) error {
 	res, err := tx.ExecContext(ctx, `UPDATE instructions SET delivery=?,queue_json='',updated_at=?,
 	item=CASE WHEN source='chat' THEN json_set(item,'$.status',?,'$.processed_at',?) ELSE item END
 	WHERE session_id=? AND delivery IN ('queued','sent','needs_review') AND (id=? OR json_extract(item,'$.stop_requested_at') IS NOT NULL)`, status, nowRFC3339(), status, nowRFC3339(), sid, id)
@@ -442,7 +449,7 @@ func (s *Store) SettleTurn(ctx context.Context, id string, sid domain.SessionID,
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) LinkChatReply(ctx context.Context, id string, sid domain.SessionID, mid domain.MessageID) error {

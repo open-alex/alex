@@ -92,7 +92,20 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await laptop.turn();
       laptop.leave();
       await expect(page.locator("[data-live-activity]").getByRole("status")).toHaveText(lost);
+      // A later refetch must not fix up a terminal snapshot that came without
+      // its explanation. Inspect the first such response the page receives.
+      const terminal = page.waitForResponse(async response => {
+        if (new URL(response.url()).pathname !== "/api/v1/threads/" + thread_id || !response.ok()) return false;
+        return (await response.json().catch(() => null))?.session?.Status === "outcome_unknown";
+      });
       const again = await connect(site.hub, "laptop", token, { seq: laptop.seq() });
+      const snapshot = await (await terminal).json();
+      expect(snapshot.thread.Status).toBe("outcome_unknown");
+      expect(snapshot.thread.SlotState).toBe("released");
+      const notices = snapshot.messages.filter(m => m.SenderID === "hub-interrupted" && m.SessionID === snapshot.session.ID);
+      expect(notices).toHaveLength(1);
+      expect(notices[0].Content).toContain("设备重新连上时，这一轮已经中断");
+      expect(snapshot.messages.filter(m => m.Content === "报表做好了")).toHaveLength(1);
       await expect(page.locator("[data-orphan-banner]")).toContainText("设备重新连上时，这一轮已经中断");
       await expect(page.locator("[data-orphan-banner]")).not.toContainText("槽位");
       expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);

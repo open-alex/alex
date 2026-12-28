@@ -37,6 +37,7 @@ FEATURE_FLOWS = {
     r"/chat/composer[.]tsx|/styles/look/(?:phone|ours)[.]css": {"mobile-composer"},
     r"/meet(?:[_./-]|portrait)": {"meet", "work-flow"},
     r"/(?:elsewhere|device_return)(?:_test)?[.]go": {"no-device"},
+    r"/(?:hub/(?:reconcile|delivery|kept_answer)|store/store_tool_runs)(?:_test)?[.]go": {"away"},
     r"nodeupgrade|nodeversion|device_update": {"node-upgrade", "node-version"},
     r"nodecapacity|node_resources|/resources_(?:linux|darwin)|/cgroup|/slots[._]|node_slots": {"slots", "stop", "takeover"},
 }

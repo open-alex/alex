@@ -322,8 +322,8 @@ func (h *Hub) reconcileDeliveries(ctx context.Context, nodeID domain.NodeID, act
 		if !recovering {
 			continue
 		}
-		if !alive[it.SessionID] {
-			recoverTurn(ctx, h, d)
+		if !alive[it.SessionID] && !recoverTurn(ctx, h, d) {
+			continue // retain the recovery marker if the interruption could not be recorded
 		}
 		// Last, because afterCut goes by what became of the turn once this is gone.
 		h.mu.Lock()
@@ -332,30 +332,29 @@ func (h *Hub) reconcileDeliveries(ctx context.Context, nodeID domain.NodeID, act
 	}
 }
 
-func recoverTurn(ctx context.Context, h *Hub, d store.Delivery) {
+func recoverTurn(ctx context.Context, h *Hub, d store.Delivery) bool {
 	it := d.Item
 	th, err := h.store.GetThread(ctx, it.ThreadID)
 	if err != nil {
-		return
+		return false
 	}
 	sess, err := h.store.GetSession(ctx, it.SessionID)
 	if err != nil {
-		return
+		return false
 	}
 	if d.State == "queued" && waitsAnew(ctx, h, d) {
-		return
+		return true
 	}
 	why := orphanOnReturn
 	if d.State == "sent" {
 		if why = h.continueInterrupted(ctx, d, th, sess); why == "" {
-			return
+			return true
 		}
 	}
 	if errors.Is(stoppedBefore(ctx, h, it.SessionID), store.ErrStopped) {
-		_ = endStopped(ctx, h, d, false)
-		return
+		return endStopped(ctx, h, d, false) == nil
 	}
-	giveUp(ctx, h, sess, d, why)
+	return giveUp(ctx, h, sess, d, why)
 }
 
 func (h *Hub) finishDelivery(ctx context.Context, sid domain.SessionID, id, status string, answered bool) error {

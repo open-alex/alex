@@ -109,30 +109,24 @@ func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, 
 	// leaving LiveTurns and the specific reason reaching the reply row.
 	windingUp(h, sess.ThreadID, 1)
 	defer windingUp(h, sess.ThreadID, -1)
-	if d.Source == "mission" {
-		_ = h.store.MarkMissionUnknown(ctx, d.Item.MissionID, d.Item.ID)
+	if !h.reconcileTurn(ctx, sess, d, reason) {
+		return false
 	}
-	done := h.reconcileSingleOrphan(ctx, sess, reason)
-	state := "needs_review"
-	if reason == orphanGaveWay {
-		state = "left" // it is done again, so its end changes nothing any more
-	}
-	_ = h.store.SettleDelivery(ctx, d.Item.ID, sess.ID, state)
-	if th, err := h.store.GetThread(ctx, sess.ThreadID); err == nil && done && state != "left" {
+	if th, err := h.store.GetThread(ctx, sess.ThreadID); err == nil && reason != orphanGaveWay {
 		_ = noteHalfInLine(ctx, h, th.MissionID, sess, d.Item.ID, "failed")
 		brokeInCopy(ctx, h, th.ID)
 	}
-	// Its own ending names it. The next one in this conversation is not of it.
-	h.mu.Lock()
-	delete(h.missionInFlight, sess.ID)
-	h.mu.Unlock()
 	if c, err := h.store.Control(ctx, d.Item.MissionID); err == nil && c.Reminder {
 		h.settleIdleTurn(ctx, d.Item.MissionID, c) // or it would keep the owner from talking
 	}
-	return done
+	return true
 }
 
 func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, reason string) bool {
+	return h.reconcileTurn(ctx, sess, store.Delivery{}, reason)
+}
+
+func (h *Hub) reconcileTurn(ctx context.Context, sess domain.Session, d store.Delivery, reason string) bool {
 	content := say.T("设备重新连上时，这一轮已经中断。执行结果未确认，不会自动重做。先核对进度，再决定是否继续。")
 	switch reason {
 	case orphanCopy:
@@ -148,40 +142,33 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 	}
 	// Once the turn reads as over, a Feishu card may be closed with what is there.
 	th, err := h.store.GetThread(ctx, sess.ThreadID)
-	if err == nil {
-		if err := keepDraft(ctx, h, th, sess, true, ""); err != nil {
-			deviceLog.Printf("the last words of %s are not kept yet: %v", sess.ID, err)
-		}
+	if err != nil {
+		return false
+	}
+	if err := keepDraft(ctx, h, th, sess, true, ""); err != nil {
+		deviceLog.Printf("the last words of %s are not kept yet: %v", sess.ID, err)
+		return false
 	}
 	void := voidUnasked
 	if onlyWaits(ctx, h, sess) {
 		void = voidWaited
 	}
-	if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionOutcomeUnknown, "", "", ""); err != nil {
+	changed, err := h.store.InterruptOrphan(ctx, sess, th, content, h.now(), d, reason == orphanGaveWay)
+	if err != nil {
+		deviceLog.Printf("the interruption of %s was not stored: %v", sess.ID, err)
+	}
+	if !changed {
 		return false
 	}
-	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, "interrupted", h.now())
 	h.releaseWorkdir(sess.ID)
 	h.mu.Lock()
 	delete(h.missionInFlight, sess.ID) // the next turn there is another one, and must not end in its name
 	h.mu.Unlock()
-	if err == nil {
-		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "outcome_unknown")
-		for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {
-			h.dispatchPromoted(ctx, next)
-		}
-		_, _ = h.store.AppendMessage(ctx, domain.Message{
-			ChatID:     th.ChatID,
-			ThreadID:   th.ID,
-			SessionID:  sess.ID,
-			SenderType: "system",
-			SenderID:   "hub-interrupted",
-			Direction:  "internal",
-			Content:    content,
-		})
-		closeFeishuTurn(ctx, h, th.ID, sess.ID, "", content)
-		noteLost(ctx, h, th, sess)
+	for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {
+		h.dispatchPromoted(ctx, next)
 	}
+	closeFeishuTurn(ctx, h, th.ID, sess.ID, "", content)
+	noteLost(ctx, h, th, sess)
 	voidApprovals(ctx, h, sess.ID, domain.SessionOutcomeUnknown, void)
 	h.bus.Publish("session.reconciled", map[string]any{
 		"session_id": sess.ID,

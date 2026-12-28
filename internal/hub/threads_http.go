@@ -178,25 +178,19 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		tid := domain.ThreadID(parts[0])
 		if len(parts) == 1 && r.Method == http.MethodGet {
-			th, err := h.store.GetThread(r.Context(), tid)
-			if err != nil {
+			view, err := h.store.ThreadSnapshot(r.Context(), tid, 100, r.URL.Query().Get("reply"))
+			if errors.Is(err, sql.ErrNoRows) {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
-			th.Title = cleanThreadTitle(th.Title)
-			// The status before the messages: an answer is saved first and its
-			// turn marked finished after, so finished always comes with it.
-			var latestSess *domain.Session
-			if s, sErr := h.store.GetLatestSessionByThread(r.Context(), tid); sErr == nil {
-				s.PermissionMode = asLeft(r.Context(), h, s)
-				latestSess = &s
-			}
-			// The message, its draft and its steps may all change in one commit.
-			// A reader must see either side of that commit, never part of each.
-			window, err := h.store.ThreadWindow(r.Context(), tid, 100, r.URL.Query().Get("reply"))
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
+			}
+			th, latestSess, window := view.Thread, view.Session, view.Window
+			th.Title = cleanThreadTitle(th.Title)
+			if latestSess != nil {
+				latestSess.PermissionMode = asLeft(r.Context(), h, *latestSess)
 			}
 			msgs, older, newer := window.Messages, window.Older, window.Newer
 			restoreAnswers(r.Context(), h, msgs)

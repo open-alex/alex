@@ -34,6 +34,13 @@ func (s *Store) editRun(ctx context.Context, mid domain.MissionID, id string, ed
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := editRunTx(ctx, tx, mid, id, edit); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func editRunTx(ctx context.Context, tx *sql.Tx, mid domain.MissionID, id string, edit func(*MissionMailboxItem) error) error {
 	items, err := loadMailboxTx(ctx, tx, mid)
 	if err != nil {
 		return err
@@ -53,7 +60,7 @@ func (s *Store) editRun(ctx context.Context, mid domain.MissionID, id string, ed
 		if err := saveMailboxTx(ctx, tx, mid, items); err != nil {
 			return err
 		}
-		return tx.Commit()
+		return nil
 	}
 	return sql.ErrNoRows
 }
@@ -146,17 +153,19 @@ func (s *Store) SettleMissionRun(ctx context.Context, mid domain.MissionID, id, 
 }
 
 func (s *Store) MarkMissionUnknown(ctx context.Context, mid domain.MissionID, id string) error {
-	return s.editRun(ctx, mid, id, func(it *MissionMailboxItem) error {
-		if it.Status != "in_flight" {
-			return say.Errorf("指令状态已变更")
-		}
-		if it.Advance != nil {
-			it.Advance.State = "needs_review"
-		}
-		it.Status = "needs_review"
-		it.Error = say.T("设备执行结果未确认，已阻止自动重发")
-		return nil
-	})
+	return s.editRun(ctx, mid, id, markUnknown)
+}
+
+func markUnknown(it *MissionMailboxItem) error {
+	if it.Status != "in_flight" {
+		return say.Errorf("指令状态已变更")
+	}
+	if it.Advance != nil {
+		it.Advance.State = "needs_review"
+	}
+	it.Status = "needs_review"
+	it.Error = say.T("设备执行结果未确认，已阻止自动重发")
+	return nil
 }
 
 // Reviewing acknowledges the uncertainty, it never retries the old action.

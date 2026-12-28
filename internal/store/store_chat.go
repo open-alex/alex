@@ -153,15 +153,85 @@ func (s *Store) MoveTurn(ctx context.Context, id domain.SessionID, to domain.Ses
 	return true, tx.Commit()
 }
 
+// InterruptOrphan commits the notice together with the terminal state. A
+// concurrent read must not see a finished session without the explanation,
+// even if the tool history takes time to finish or a write fails.
+func (s *Store) InterruptOrphan(ctx context.Context, sess domain.Session, th domain.Thread, content string, at time.Time, d Delivery, left bool) (bool, error) {
+	if th.ID != sess.ThreadID || content == "" {
+		return false, errors.New("invalid interruption notice")
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, `UPDATE sessions SET status=?, updated_at=?
+ WHERE id=? AND thread_id=? AND node_id=? AND status IN ('starting','running','waiting_approval')`,
+		domain.SessionOutcomeUnknown, nowRFC3339(), sess.ID, th.ID, sess.NodeID)
+	if err != nil {
+		return false, err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return false, err // already settled or carried on in a terminal
+	}
+	if _, err = tx.ExecContext(ctx, setThreadState, domain.SlotReleased, domain.SessionOutcomeUnknown, nowRFC3339(), sess.ID); err != nil {
+		return false, err
+	}
+	if _, err = finalizeRunningToolRuns(ctx, tx, tx, sess.ID, "interrupted", at); err != nil {
+		return false, err
+	}
+	if _, err = appendMessage(ctx, tx, domain.Message{
+		ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
+		SenderType: "system", SenderID: "hub-interrupted", Direction: "internal", Content: content,
+	}); err != nil {
+		return false, err
+	}
+	// Never let a stale recovery report settle a later command that reused
+	// this native session. A failed checkpoint continuation may already
+	// have replaced the original command and settled its own delivery.
+	if id := d.Item.ID; id != "" {
+		var outstanding string
+		err := tx.QueryRowContext(ctx, `SELECT id FROM instructions
+ WHERE session_id=? AND status='in_flight' AND delivery IN ('queued','sent')
+ ORDER BY rowid DESC LIMIT 1`, sess.ID).Scan(&outstanding)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
+		if outstanding != "" && outstanding != id {
+			return false, nil
+		}
+		if outstanding == id && d.Source == "mission" {
+			if err := editRunTx(ctx, tx, d.Item.MissionID, id, markUnknown); err != nil {
+				return false, err
+			}
+		}
+		state := "needs_review"
+		if left {
+			state = "left"
+		}
+		if err := settleTurnTx(ctx, tx, id, sess.ID, state, false); err != nil {
+			return false, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *Store) SetThreadPersona(ctx context.Context, id domain.ThreadID, persona domain.PersonaID) error {
 	_, err := s.writer.ExecContext(ctx, `UPDATE threads SET persona_id=? WHERE id=?`, persona, id)
 	return err
 }
 
 func (s *Store) GetThread(ctx context.Context, id domain.ThreadID) (domain.Thread, error) {
+	return readThread(ctx, s.reader, id)
+}
+
+func readThread(ctx context.Context, db reviewReader, id domain.ThreadID) (domain.Thread, error) {
 	var th domain.Thread
 	var tid, cid, aid, pid, mid, nid, wid, ss, cAt, uAt string
-	err := s.reader.QueryRowContext(ctx,
+	err := db.QueryRowContext(ctx,
 		`SELECT id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at, unread
 		 FROM threads WHERE id=?`, string(id),
 	).Scan(&tid, &cid, &aid, &pid, &mid, &nid, &wid, &th.Title, &th.Status, &ss, &th.QueueRank, &cAt, &uAt, &th.Unread)
@@ -281,15 +351,19 @@ const lastBegun = ` ORDER BY MAX(rtrim(created_at,'Z'),COALESCE((SELECT value FR
 // is the one begun or taken up last. An older one may still report from a device
 // that was away, so when it was last updated says nothing.
 func (s *Store) GetLatestSessionByThread(ctx context.Context, threadID domain.ThreadID) (domain.Session, error) {
+	return latestSession(ctx, s.reader, threadID)
+}
+
+func latestSession(ctx context.Context, db reviewReader, threadID domain.ThreadID) (domain.Session, error) {
 	var id string
-	err := s.reader.QueryRowContext(ctx,
+	err := db.QueryRowContext(ctx,
 		`SELECT id FROM sessions WHERE thread_id=?`+lastBegun,
 		string(threadID),
 	).Scan(&id)
 	if err != nil {
 		return domain.Session{}, err
 	}
-	return s.GetSession(ctx, domain.SessionID(id))
+	return readSession(ctx, db, domain.SessionID(id))
 }
 
 // LastSaidSession is the last session of a conversation that the owner had a say in.
@@ -440,9 +514,13 @@ func (s *Store) ForgetWorktree(ctx context.Context, sess domain.Session) error {
 }
 
 func (s *Store) GetSession(ctx context.Context, id domain.SessionID) (domain.Session, error) {
+	return readSession(ctx, s.reader, id)
+}
+
+func readSession(ctx context.Context, db reviewReader, id domain.SessionID) (domain.Session, error) {
 	var sess domain.Session
 	var sid, tid, nid, hk, hf, pm, scopesJSON, st, ledgerJSON, cAt, uAt string
-	err := s.reader.QueryRowContext(ctx,
+	err := db.QueryRowContext(ctx,
 		`SELECT id, thread_id, node_id, harness, model, effort, tier, handoff_from_session_id, permission_mode, cwd, worktree_path, scope_roots_json, status, cli_session_ref, cli_resume_cmd, prefix_hash, tools_hash, ledger_json, created_at, updated_at
 		 FROM sessions WHERE id=?`, string(id),
 	).Scan(&sid, &tid, &nid, &hk, &sess.Model, &sess.Effort, &sess.Tier, &hf, &pm, &sess.CWD, &sess.WorktreePath,
