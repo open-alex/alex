@@ -13,6 +13,7 @@ import (
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // ToolRunSummary matches the Web ADE ToolRunSummaryBar REST contract.
@@ -166,14 +167,34 @@ func (h *Hub) isLocalNode(ctx context.Context, nodeID domain.NodeID) bool {
 // BuildThreadExtras returns persisted tool_runs (falling back to in-memory) for
 // GET /api/v1/threads/{id}.
 func (h *Hub) BuildThreadExtras(ctx context.Context, sess domain.Session) ThreadExtras {
-	var runs []ToolRunSummary
-	if dbRuns, err := h.store.ListToolRunsByThread(ctx, sess.ThreadID, 200); err == nil && len(dbRuns) > 0 {
-		h.restorePublicProgress(ctx, dbRuns)
-		runs = toolRunsShown(dbRuns)
-	} else {
-		runs = listToolRuns(sess.ID)
+	window, err := h.store.ThreadWindow(ctx, sess.ThreadID, 100, "")
+	if err != nil {
+		return ThreadExtras{}
 	}
-	return ThreadExtras{ToolRuns: runs}
+	return ThreadExtras{ToolRuns: h.windowTools(ctx, sess, window)}
+}
+
+func (h *Hub) windowTools(ctx context.Context, sess domain.Session, window store.ThreadWindow) []ToolRunSummary {
+	if !window.AllowMemory || window.Newer || len(window.ToolRuns) > 0 {
+		h.restorePublicProgress(ctx, window.ToolRuns)
+		return toolRunsShown(window.ToolRuns)
+	}
+	// Legacy in-memory entries can lack a session id. Their bucket is
+	// scoped to this session, and an attached entry still needs its reply.
+	visible := make(map[string]bool)
+	for _, m := range window.Messages {
+		if m.ThreadID == sess.ThreadID && m.SessionID == sess.ID && m.SenderType == "assistant" && !m.Recalled {
+			visible[string(m.ID)] = true
+		}
+	}
+	runs := listToolRuns(sess.ID)
+	out := runs[:0]
+	for _, r := range runs {
+		if (r.SessionID == "" || r.SessionID == string(sess.ID)) && (r.MessageID == "" || visible[r.MessageID]) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func toolRunsShown(list []domain.ToolRun) []ToolRunSummary {

@@ -690,7 +690,20 @@ export interface WorkFlow {
   state: string;
   preview?: string;
   detail?: string;
-  parts: { title: string; state: string; thread_id?: string; source_id?: string; reply_id?: string; why?: string; preview?: string; detail?: string }[];
+  parts: {
+    title: string;
+    state: string;
+    thread_id?: string;
+    source_id?: string;
+    reply_id?: string;
+    session_id?: string;
+    harness?: string;
+    node_id?: string;
+    model?: string;
+    why?: string;
+    preview?: string;
+    detail?: string;
+  }[];
   reply_id?: string;
   why?: string;
   at?: string;

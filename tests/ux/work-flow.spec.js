@@ -336,6 +336,9 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
       const message = info.messages.find(m => m.ID === branch.reply_id);
       expect(message.SessionID).toBeTruthy();
       expect(message.SessionID).toBe(info.session.ID);
+      expect(branch.session_id).toBe(message.SessionID);
+      expect(branch.harness).toBe(info.session.Harness);
+      expect(branch.node_id).toBe(info.session.NodeID);
       await expect(page.locator(`#reply-${branch.reply_id} [data-turn-answer]`)).toHaveText(answers[i]);
       await expect(page.locator("main [data-inline-flow]")).toHaveCount(0);
       await expect(page.getByText(answers[1-i], { exact: true })).toHaveCount(0);
@@ -395,6 +398,46 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     const jobs = await calls(hubHome);
     expect(jobs).toHaveLength(4);
     expect(jobs.at(-1)).toEqual({ what: "summary", mode: "plan" });
+
+    // The history link stays on the exact run, even if the same question
+    // was asked again and that later run can still be stopped.
+    await page.route("**/api/v1/threads/" + root + "?reply=*", async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const later = { ...finished, id: "later", state: "running", source_id: "later-question", reply_id: undefined, preview: "" };
+      await route.fulfill({ response, json: { ...body, flows: [later, ...body.flows] } });
+    });
+    await page.reload();
+    await openFlow(page);
+    await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-work-flow", id);
+    await expect(button(dialog, "停止分工")).toHaveCount(0);
+    const records = dialog.getByRole("combobox", { name: "分工记录" });
+    await records.selectOption("later");
+    await expect(button(dialog, "停止分工")).toBeVisible();
+    await button(dialog, "关闭").click();
+    await openFlow(page);
+    await expect(records).toHaveValue(id);
+    // Simulate a subsequent executor session. The identity on the source
+    // receipt, not the newest session, describes the historical work.
+    await page.route("**/api/v1/threads/" + ids[0] + "?reply=*", async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body,
+        session: { ...body.session, ID: "different-session", Model: "later-model", Harness: "codex" },
+      } });
+    });
+    await jump(page, part(dialog, 1), "/c/" + ids[0] + "?reply=" + finished.parts[0].reply_id);
+    if (width === 390) await page.setViewportSize({ width: 320, height: 800 });
+    await button(origin, "子会话详情").click();
+    const historical = origin.locator("[data-flow-session]");
+    await expect(historical.locator("code")).toHaveText(finished.parts[0].session_id);
+    await expect(historical).toContainText("Claude Code");
+    await expect(historical).toContainText("已完成");
+    await expect(historical).not.toContainText(/later-model|different-session/);
+    await expect(origin.locator("[data-return-summary]")).toBeInViewport();
+    await capture(page, "historical-branch");
+    await jump(page, origin.locator("[data-return-summary]"), result);
+    await expect(composer).toHaveValue("待核对发票抬头");
   });
 });
 

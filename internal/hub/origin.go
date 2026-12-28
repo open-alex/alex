@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -72,6 +74,15 @@ type openedFrom struct {
 	Title string          `json:"title"`
 }
 
+// A child usually inherits the parent's topic. Do not give back the very
+// same id and title under a different field if the origin is no longer visible.
+func visibleOriginTopic(topic *store.Topic, begun store.Origin, from *openedFrom) *store.Topic {
+	if topic != nil && topic.ID == begun.From && from == nil {
+		return nil
+	}
+	return topic
+}
+
 func originsOf(ctx context.Context, h *Hub, list []domain.Thread) map[domain.ThreadID]store.Origin {
 	begun, _ := h.store.Origins(ctx, numbersOf(list))
 	return begun
@@ -85,15 +96,102 @@ func numbersOf(list []domain.Thread) []domain.ThreadID {
 	return ids
 }
 
-// cameFrom says where a conversation was opened from. What others can read
-// names no private conversation, not even by its title.
-func cameFrom(ctx context.Context, h *Hub, th domain.Thread, begun store.Origin) *openedFrom {
-	if begun.From == "" || !h.localProfileAllowed(ctx, th) {
+// A generic link must never bring the parent's title back after a recall
+// or a rebind. For parallel work require the same evidence as parallelViews.
+// Resolve both ends of all the other links together, also for a page of 200.
+func cameFrom(ctx context.Context, h *Hub, begun map[domain.ThreadID]store.Origin, ownerPage bool) map[domain.ThreadID]*openedFrom {
+	var children []domain.ThreadID
+	for id, origin := range begun {
+		if origin.From != "" {
+			children = append(children, id)
+		}
+	}
+	if !ownerPage || len(children) == 0 {
 		return nil
 	}
-	from, err := h.store.GetThread(ctx, begun.From)
+	ids, err := json.Marshal(children)
 	if err != nil {
 		return nil
 	}
-	return &openedFrom{ID: from.ID, Title: cleanThreadTitle(from.Title)}
+	// The ticket is an index hint, not proof of a relationship. Even a
+	// recalled control still identifies a branch. Before dispatch the only
+	// other owner children on trigger/main are the private interview threads.
+	rows, err := h.store.Reader().QueryContext(ctx, `SELECT t.id,p.id,p.title,
+ t.chat_id,c.channel,c.trust_domain,p.chat_id,pc.channel,pc.trust_domain,
+ m.id IS NOT NULL OR (c.channel='trigger' AND c.external_chat_id='main' AND t.begun_by='owner'
+  AND NOT EXISTS (SELECT 1 FROM system_state WHERE key='history-thread:'||t.id)),
+ coalesce(job.value,'')
+ FROM threads t JOIN threads p ON p.id=t.came_from
+ JOIN chats c ON c.id=t.chat_id JOIN chats pc ON pc.id=p.chat_id
+ LEFT JOIN messages m ON m.rowid=(
+   SELECT x.rowid FROM messages x WHERE x.thread_id=t.id AND x.sender_type='system'
+   AND x.sender_id='hub-control' AND x.external_msg_id GLOB 'parallel:*:[0-3]' ORDER BY x.created_at LIMIT 1)
+ LEFT JOIN system_state job ON m.id IS NOT NULL AND job.key IN (
+   ?2||p.id,?3||p.id||':'||substr(m.external_msg_id,10,length(m.external_msg_id)-11))
+ WHERE t.id IN (SELECT value FROM json_each(?1)) AND t.archived_at='' AND p.archived_at=''`,
+		string(ids), liveFlowPrefix, "parallel-done:")
+	if err != nil {
+		return nil
+	}
+	links := map[domain.ThreadID]*openedFrom{}
+	feishu := map[domain.ThreadID]domain.ChatID{}
+	branches := map[domain.ThreadID]bool{}
+	var jobs []parallelWork
+	seen := map[string]bool{}
+	for rows.Next() {
+		var child, parent domain.ThreadID
+		var chat, parentChat domain.ChatID
+		var title, channel, trust, parentChannel, parentTrust, raw string
+		var branch bool
+		if rows.Scan(&child, &parent, &title, &chat, &channel, &trust, &parentChat,
+			&parentChannel, &parentTrust, &branch, &raw) != nil {
+			_ = rows.Close()
+			return nil
+		}
+		if parent != begun[child].From || domain.IsExternalTrustDomain(trust) || domain.IsExternalTrustDomain(parentTrust) {
+			continue
+		}
+		if channel == "feishu" {
+			feishu[child] = chat
+		}
+		if parentChannel == "feishu" {
+			feishu[parent] = parentChat
+		}
+		links[child] = &openedFrom{ID: parent, Title: cleanThreadTitle(title)}
+		if branch {
+			branches[child] = true
+			var job parallelWork
+			if json.Unmarshal([]byte(raw), &job) == nil && job.Flow.Root == parent && !seen[job.Flow.ID] {
+				seen[job.Flow.ID] = true
+				jobs = append(jobs, job)
+			}
+		}
+	}
+	_ = rows.Close()
+	if rows.Err() != nil {
+		return nil
+	}
+	// Legacy Feishu conversations can mix destinations. Reuse the binding
+	// check once per distinct endpoint, after releasing the rows above.
+	hidden := map[domain.ThreadID]bool{}
+	for id, chat := range feishu {
+		hidden[id] = !h.localProfileAllowed(ctx, domain.Thread{ID: id, ChatID: chat})
+	}
+	for child, from := range links {
+		if hidden[child] || hidden[from.ID] {
+			delete(links, child)
+		}
+	}
+	jobs = slices.DeleteFunc(jobs, func(j parallelWork) bool { return hidden[j.Flow.Root] })
+	for _, flow := range verifiedParallelViews(ctx, h, jobs) {
+		for _, part := range flow.Parts {
+			if from := links[part.Thread]; from != nil && from.ID == flow.Root {
+				delete(branches, part.Thread)
+			}
+		}
+	}
+	for id := range branches {
+		delete(links, id)
+	}
+	return links
 }

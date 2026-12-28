@@ -42,6 +42,21 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const device = await laptop(request, site, { harnesses: [{ Harness: "codex", Status: "ready", Capabilities: { asks: true } }] });
     const release = Promise.withResolvers();
+    // Observe the real HTTP responses without delaying their delivery. A
+    // tool cannot point to a reply the same window has not received yet.
+    const windows = [];
+    page.on("requestfinished", req => {
+      if (req.method() !== "GET" || !/^\/api\/v1\/threads\/thr_[^/]+$/.test(new URL(req.url()).pathname)) return;
+      windows.push(req.response().then(res => res.json()).then(detail => {
+        const messages = new Map((detail.messages ?? []).map(m => [m.ID, m]));
+        const attached = (detail.tool_runs ?? []).filter(t => t.message_id);
+        return {
+          draft: !!detail.live_draft_id,
+          attached: attached.length,
+          orphan: attached.filter(t => messages.get(t.message_id)?.SessionID !== t.session_id).length,
+        };
+      }).catch(() => ({ unreadable: true })));
+    });
     let switched = false;
     await page.route("**/api/v1/timeline/*", async route => {
       if (route.request().method() !== "GET") return route.continue();
@@ -188,6 +203,10 @@ for (const width of [390, 1440]) {
       await toggle.click();
       await expect(trace.locator("[data-trace-cmd]")).toHaveCount(0);
       await expect(result).toContainText("缓存迁移还需要补一名负责人");
+      const observed = await Promise.all(windows);
+      await test.info().attach("thread-windows.json", { contentType: "application/json", body: JSON.stringify(observed) });
+      expect(observed.some(s => s.attached === 4 && !s.draft)).toBe(true);
+      expect(observed.every(s => s.orphan === 0), "不能有步骤指向同一份快照之外的回复").toBe(true);
       switched = true;
       await page.reload();
       await expect(page.locator("[data-turn-answer] table tbody tr")).toHaveCount(3);

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -190,6 +191,94 @@ func (s *Store) ListToolRunsByThread(ctx context.Context, threadID domain.Thread
 		 ORDER BY rtrim(started_at,'Z'),ordinal`,
 		string(threadID), limit,
 	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanToolRuns(rows)
+}
+
+// ThreadWindow is a single view of the conversation. A reply must not acquire
+// the tools of a draft while the page is still reading that draft.
+type ThreadWindow struct {
+	Messages     []domain.Message
+	Older, Newer bool
+	Draft        Draft
+	ToolRuns     []domain.ToolRun
+	AllowMemory  bool
+}
+
+func (s *Store) ThreadWindow(ctx context.Context, threadID domain.ThreadID, limit int, target string) (ThreadWindow, error) {
+	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return ThreadWindow{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if limit <= 0 || limit > 100 {
+		limit = 100
+	}
+	var w ThreadWindow
+	w.Messages, w.Older, w.Newer, err = messageWindow(ctx, tx, threadID, limit, target)
+	if err != nil {
+		return ThreadWindow{}, err
+	}
+	// A link can point into the last page. Keep its current turn live, but
+	// never append the live tail to an earlier page.
+	if !w.Newer {
+		w.Draft, err = openDraft(ctx, tx, threadID, "")
+		if err != nil {
+			return ThreadWindow{}, err
+		}
+	}
+	w.ToolRuns, err = windowRuns(ctx, tx, threadID, w, target)
+	if err != nil {
+		return ThreadWindow{}, err
+	}
+	if !w.Newer && len(w.ToolRuns) == 0 {
+		// An empty filtered window must not bring back an invisible reply
+		// through a copy kept in memory.
+		err = tx.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM tool_runs WHERE thread_id=?)`, threadID).Scan(&w.AllowMemory)
+		if err != nil {
+			return ThreadWindow{}, err
+		}
+	}
+	return w, tx.Commit()
+}
+
+// Only replies read in the same transaction can authorize attached tools.
+// Select at most 200 row ids before fetching previews, giving the requested
+// reply first claim on that budget. Return them in their original order.
+func windowRuns(ctx context.Context, db instructionReader, threadID domain.ThreadID, w ThreadWindow, target string) ([]domain.ToolRun, error) {
+	replies := make(map[domain.MessageID]domain.SessionID)
+	for _, m := range w.Messages {
+		if m.SenderType == "assistant" && m.SessionID != "" && !m.Recalled {
+			replies[m.ID] = m.SessionID
+		}
+	}
+	ids, err := json.Marshal(replies)
+	if err != nil {
+		return nil, err
+	}
+	// An interrupted turn can have tools without a reply. On the last
+	// page keep those since its first message. Seek to the whole second
+	// first (indexed), then compare fractional timestamps without the Z.
+	var since string
+	if w.Older && len(w.Messages) > 0 {
+		since = w.Messages[0].CreatedAt.UTC().Format(time.RFC3339Nano)
+	}
+	rows, err := db.QueryContext(ctx, `WITH candidates AS (
+ SELECT r.rowid AS rid,r.started_at AS started,r.message_id=?3 AS chosen
+ FROM json_each(?2) v CROSS JOIN tool_runs r
+ WHERE r.thread_id=?1 AND r.message_id<>'' AND r.message_id=v.key AND r.session_id=v.value
+ UNION ALL
+ SELECT rowid,started_at,0 FROM tool_runs
+ WHERE ?4 AND thread_id=?1 AND message_id='' AND started_at>=substr(?5,1,19) AND rtrim(started_at,'Z')>=rtrim(?5,'Z')
+)
+SELECT id,session_id,thread_id,message_id,kind,tool,target,input_preview,output_preview,status,duration_ms,started_at,completed_at,
+ COALESCE(progress_before,''),progress_before IS NULL
+ FROM tool_runs WHERE rowid IN (
+ SELECT rid FROM candidates ORDER BY chosen DESC,rtrim(started,'Z') DESC,rid DESC LIMIT 200)
+ ORDER BY rtrim(started_at,'Z'),rowid`, threadID, string(ids), target, !w.Newer, since)
 	if err != nil {
 		return nil, err
 	}

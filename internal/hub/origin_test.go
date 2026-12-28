@@ -126,3 +126,81 @@ func TestAGroupDoesNotLearnWhereAConversationCameFrom(t *testing.T) {
 		}
 	}
 }
+
+// A hidden parent must not reappear under the inherited topic on either
+// surface. Check only this child's row: the owner may see other conversations.
+func checkParallelOrigin(t *testing.T, h *Hub, child, root domain.ThreadID, visible, archived bool) {
+	t.Helper()
+	check := func(where string, raw []byte) {
+		t.Helper()
+		var v struct {
+			From  *openedFrom  `json:"came_from"`
+			Topic *store.Topic `json:"topic"`
+			Flows []workFlow   `json:"flows"`
+		}
+		if err := json.Unmarshal(raw, &v); err != nil {
+			t.Fatal(err)
+		}
+		if visible {
+			if v.From == nil || v.From.ID != root || v.From.Title == "" || v.Topic == nil || v.Topic.ID != root {
+				t.Fatalf("%s lost an authorized origin or topic: %+v", where, v)
+			}
+			if where == "detail" && (len(v.Flows) != 1 || v.Flows[0].Root != root) {
+				t.Fatalf("missing verified parent flow on %s", child)
+			}
+		} else if v.From != nil || v.Topic != nil && v.Topic.ID == root || len(v.Flows) > 0 {
+			t.Fatalf("%s revealed the hidden parent: %+v", where, v)
+		}
+	}
+	detail := webCall(t, h, "GET", "/api/v1/threads/"+string(child), nil, viaDomain)
+	if detail.Code != http.StatusOK {
+		t.Fatalf("child detail: %d", detail.Code)
+	}
+	check("detail", detail.Body.Bytes())
+	path := "/api/v1/threads?groups=too&limit=200"
+	if archived {
+		path += "&archived=1"
+	}
+	res := webCall(t, h, "GET", path, nil, viaDomain)
+	var list struct{ Threads []json.RawMessage }
+	if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &list) != nil {
+		t.Fatalf("child list: %d", res.Code)
+	}
+	for _, raw := range list.Threads {
+		var row domain.Thread
+		if err := json.Unmarshal(raw, &row); err != nil {
+			t.Fatal(err)
+		}
+		if row.ID == child {
+			check("list", raw)
+			return
+		}
+	}
+	t.Fatalf("child %s not present in the expected list", child)
+}
+
+func TestParallelOriginAfterOwnerRebind(t *testing.T) {
+	h, mac := ownerDesk(t)
+	root := tellFeishu(t, h, "om_parent", "比较两份采购清单，核对交付时间和费用。").ThreadID
+	first := mac.dispatched(1)
+	mac.works(first, "origin")
+	asks(t, h, first, independentChecks())
+	mac.answers(first, "分两项核对。")
+	a, b := mac.dispatched(2), mac.dispatched(3)
+	mac.works(a, "branch-a")
+	mac.works(b, "branch-b")
+	mac.answers(a, "周三到货。")
+	mac.answers(b, "含税 123 元。")
+	summary := mac.dispatched(4)
+	mac.works(summary, "summary")
+	mac.answers(summary, "可在预算内采购。")
+	waitForCondition(t, 5*time.Second, func() bool {
+		advanceParallel(t.Context(), h)
+		flows := getFlows(t, h, root)
+		return len(flows) == 1 && flows[0].State == "done"
+	}, "a completed flow from the original owner")
+	checkParallelOrigin(t, h, a.ThreadID, root, true, false)
+	bindTo(t, h, "ou_replacement")
+	checkParallelOrigin(t, h, a.ThreadID, root, false, false)
+	checkParallelOrigin(t, h, b.ThreadID, root, false, false)
+}

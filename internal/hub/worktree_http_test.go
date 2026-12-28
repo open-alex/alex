@@ -190,3 +190,25 @@ func TestWorktreeHTTPContract(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowToolsFallbackDoesNotRestoreHiddenRuns(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	sess := domain.Session{ID: domain.SessionID(domain.NewID("ses")), ThreadID: "thread"}
+	RecordToolRun(sess.ID, ToolRunSummary{ID: "legacy", Tool: "read", Status: "ok"})
+	RecordToolRun(sess.ID, ToolRunSummary{ID: "unrelated", Tool: "read", MessageID: "other"})
+	t.Cleanup(func() { toolRunsMu.Lock(); delete(toolRunsBy, sess.ID); toolRunsMu.Unlock() })
+	if got := h.BuildThreadExtras(ctx, sess).ToolRuns; len(got) != 1 || got[0].ID != "legacy" {
+		t.Fatalf("legacy runs: %+v", got)
+	}
+	m, err := h.store.AppendMessage(ctx, domain.Message{ThreadID: sess.ThreadID, SessionID: sess.ID, SenderType: "assistant", Recalled: true, Content: "已撤回"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = h.store.UpsertToolRun(ctx, domain.ToolRun{ID: "hidden", SessionID: sess.ID, ThreadID: sess.ThreadID, MessageID: m.ID, Tool: "read"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.BuildThreadExtras(ctx, sess).ToolRuns; len(got) != 0 {
+		t.Fatalf("fallback restored hidden steps: %+v", got)
+	}
+}

@@ -4,7 +4,7 @@ import { ArrowUpRight, Bot, ChevronDown, CircleStop, GitBranch, Monitor, Workflo
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { harnessDisplayName } from "@/components/models/modelUtils";
-import { api, type SessionInfo, type WorkFlow } from "@/api/client";
+import { api, type WorkFlow } from "@/api/client";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
@@ -157,8 +157,8 @@ export function branchOf(flows: WorkFlow[] | undefined, thread?: string) {
 
 export function FlowOrigin({ branch, session, node }: {
   branch: NonNullable<ReturnType<typeof branchOf>>;
-  session?: SessionInfo;
-  node: string;
+  session?: { ID: string; Harness?: string; Model?: string };
+  node?: string;
 }) {
   const { flow, part } = branch;
   const [expanded, setExpanded] = useState(false);
@@ -178,12 +178,13 @@ export function FlowOrigin({ branch, session, node }: {
       </Link>}
     </nav>
     {expanded && <div className="wf-session" data-flow-session="">
-      {session && <dl>
-        <dt>{t`执行器`}</dt><dd>{harnessDisplayName(session.Harness)}</dd>
+      <dl>
+        <dt>{t`状态`}</dt><dd>{statusText(part.state)}</dd>
+        {session?.Harness && <><dt>{t`执行器`}</dt><dd>{harnessDisplayName(session.Harness)}</dd></>}
         {node && <><dt>{t`设备`}</dt><dd>{node}</dd></>}
-        {session.Model && <><dt>{t`模型`}</dt><dd>{session.Model}</dd></>}
-        <dt>{t`会话编号`}</dt><dd><code>{session.ID}</code></dd>
-      </dl>}
+        {session?.Model && <><dt>{t`模型`}</dt><dd>{session.Model}</dd></>}
+        {session && <><dt>{t`会话编号`}</dt><dd><code>{session.ID}</code></dd></>}
+      </dl>
       {others.length > 0 && <div className="wf-siblings">
         <span>{t`其他子会话`}</span>
         {others.map(p => <Link key={p.thread_id} href={url(p.thread_id!, p.reply_id)}>
@@ -213,7 +214,8 @@ export function InlineFlow({ flow, open, onOpen }: { flow: WorkFlow; open: boole
   </section>;
 }
 
-export function FlowDialog({ thread, flows, open, onOpenChange }: {
+export function FlowDialog({ thread, flows, open, onOpenChange, anchor }: {
+  anchor?: string;
   thread: string;
   flows: WorkFlow[];
   open: boolean;
@@ -221,7 +223,11 @@ export function FlowDialog({ thread, flows, open, onOpenChange }: {
 }) {
   const qc = useQueryClient();
   const [chosen, setChosen] = useState<string>();
-  const flow = flows.find((f) => f.id === chosen) ?? flows[0];
+  const anchored = anchor ? flows.find(f => f.root === thread
+    ? f.source_id === anchor || f.reply_id === anchor
+    : f.parts?.some(p => p.thread_id === thread && (p.source_id === anchor || p.reply_id === anchor))) : undefined;
+  const selected = flows.find(f => f.id === chosen);
+  const flow = selected ?? anchored ?? flows[0];
   const focus = useRef<HTMLDivElement>(null);
   const stop = useMutation({
     mutationFn: (job: WorkFlow) => api.interruptFlow(job.root, job.id),
@@ -237,9 +243,13 @@ export function FlowDialog({ thread, flows, open, onOpenChange }: {
   const parts = flow.parts ?? [];
   const total = parts.length;
   const done = parts.filter((part) => part.state === "done").length;
-  const canStop = flow.kind === "parallel" && thread === flow.root && flow.state !== "stopping" && flowActive(flow);
+  const canStop = (!anchor || !!selected || !!anchored) && flow.kind === "parallel" && thread === flow.root && flow.state !== "stopping" && flowActive(flow);
   const mine = stop.variables?.id === flow.id;
-  const close = () => onOpenChange(false);
+  const change = (next: boolean) => {
+    if (!next) setChosen(undefined);
+    onOpenChange(next);
+  };
+  const close = () => change(false);
   const tone = flow.state === "done" ? "success" : flowActive(flow) ? "info" : ["failed", "partial", "stuck"].includes(flow.state) ? "warning" : "neutral";
   const title = <span className="wf-title">
     <Workflow size={17} strokeWidth={1.9} aria-hidden="true" />
@@ -250,7 +260,7 @@ export function FlowDialog({ thread, flows, open, onOpenChange }: {
   </span>;
   const width = total < 3 ? 660 : total === 3 ? 900 : 1140;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={title} closeLabel={t`关闭`} initialFocus={focus}
+    <Dialog open={open} onOpenChange={change} title={title} closeLabel={t`关闭`} initialFocus={focus}
       className="wf-dialog" width={width}
       footer={canStop && <Button variant="secondary" size="sm" icon={<CircleStop size={15} />} disabled={stop.isPending} onClick={() => stop.mutate(flow)}>
           {stop.isPending && mine ? t`正在停止…` : t`停止分工`}

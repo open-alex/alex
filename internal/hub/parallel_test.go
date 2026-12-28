@@ -218,11 +218,15 @@ func TestParallelPreviewStaysWithTheReply(t *testing.T) {
 		if err != nil || p.Source == "" || p.Source != input.ID || input.ThreadID != p.Thread || input.SenderID != "hub-control" {
 			t.Fatalf("branch %d does not point to its own control input: %+v %v", i, p, err)
 		}
+		cmd := []protocol.DispatchCommandParams{a, b}[i]
+		if p.SessionID != cmd.SessionID || p.Harness != cmd.Harness || p.NodeID != mac.id || p.Model != cmd.Model {
+			t.Fatalf("branch %d has the wrong executor: %+v", i, p)
+		}
 	}
 	checkPrivate := func(key string) {
 		t.Helper()
 		raw, err := h.store.GetSystemState(ctx, key)
-		if err != nil || strings.Contains(raw, `"source_id"`) || strings.Contains(raw, `"preview"`) || strings.Contains(raw, `"detail"`) || strings.Contains(raw, "周三送达") || strings.Contains(raw, "可以下单") {
+		if err != nil || strings.Contains(raw, `"source_id"`) || strings.Contains(raw, `"session_id"`) || strings.Contains(raw, `"preview"`) || strings.Contains(raw, `"detail"`) || strings.Contains(raw, "周三送达") || strings.Contains(raw, "可以下单") {
 			t.Fatal("saved a copy of a display-only excerpt", err)
 		}
 	}
@@ -238,6 +242,7 @@ func TestParallelPreviewStaysWithTheReply(t *testing.T) {
 	key := savedFlows(f.Root) + f.ID
 	checkPrivate(key)
 	done := get(b.ThreadID)
+	checkParallelOrigin(t, h, a.ThreadID, f.Root, true, false)
 	if done.Preview != "可以下单。预算说明" || done.Parts[1].Preview != "采购合计 123 元。" || done.Parts[1].Detail != "核对 B 方案的费用" {
 		t.Fatalf("summary and detail are not separate: %+v", done)
 	}
@@ -258,7 +263,8 @@ func TestParallelPreviewStaysWithTheReply(t *testing.T) {
 	}
 	hidden := func() {
 		t.Helper()
-		if p := get(f.Root).Parts[0]; p.Thread != "" || p.Source != "" || p.Reply != "" || p.Detail != "" || p.Preview != "" {
+		if p := get(f.Root).Parts[0]; p.Thread != "" || p.Source != "" || p.Reply != "" || p.Detail != "" || p.Preview != "" ||
+			p.SessionID != "" || p.Harness != "" || p.NodeID != "" || p.Model != "" {
 			t.Fatalf("inaccessible branch still linked: %+v", p)
 		}
 		if len(getFlows(t, h, a.ThreadID)) != 0 {
@@ -267,6 +273,7 @@ func TestParallelPreviewStaysWithTheReply(t *testing.T) {
 	}
 	change("UPDATE messages SET recalled=1 WHERE id=?", done.Parts[0].Source)
 	hidden()
+	checkParallelOrigin(t, h, a.ThreadID, f.Root, false, false)
 	change("UPDATE messages SET recalled=0 WHERE id=?", done.Parts[0].Source)
 	change("UPDATE threads SET came_from='' WHERE id=?", a.ThreadID)
 	hidden()
@@ -282,13 +289,13 @@ func TestParallelPreviewStaysWithTheReply(t *testing.T) {
 		change("UPDATE messages SET "+flag+"=0 WHERE id=?", done.Reply)
 	}
 	change("UPDATE messages SET recalled=1 WHERE id=?", done.Parts[0].Reply)
-	if got := get(f.Root); got.Parts[0].Preview != "" || got.Parts[0].Reply != "" || got.Parts[1].Preview != done.Parts[1].Preview {
+	if got := get(f.Root); got.Parts[0].Preview != "" || got.Parts[0].Reply != "" || got.Parts[0].SessionID != "" || got.Parts[1].Preview != done.Parts[1].Preview {
 		t.Fatalf("stale or unrelated reply: %+v", got)
 	}
 	// The payload must not be enough to substitute a different thread or
 	// another reply from the same thread without the completed instruction.
 	change(`UPDATE system_state SET value=json_set(value,'$.Flow.parts[1].reply_id',?) WHERE key=?`, done.Reply, key)
-	if got := get(f.Root); got.Parts[1].Preview != "" || got.Parts[1].Reply != "" {
+	if got := get(f.Root); got.Parts[1].Preview != "" || got.Parts[1].Reply != "" || got.Parts[1].SessionID != "" {
 		t.Fatal("foreign reply shown")
 	}
 	change(`UPDATE instructions SET item=json_remove(item,'$.reply_message_id') WHERE json_extract(item,'$.reply_message_id')=?`, done.Reply)
@@ -296,6 +303,7 @@ func TestParallelPreviewStaysWithTheReply(t *testing.T) {
 		t.Fatal("unverified reply shown")
 	}
 	change("UPDATE messages SET recalled=1 WHERE id=?", job.Word)
+	checkParallelOrigin(t, h, b.ThreadID, f.Root, false, false)
 	for _, id := range []domain.ThreadID{f.Root, a.ThreadID, b.ThreadID} {
 		if got := getFlows(t, h, id); len(got) != 0 {
 			t.Fatalf("withdrawn source in archived flow: %+v", got)
@@ -379,11 +387,14 @@ func TestParallelSourceOpensTheWholeQuestion(t *testing.T) {
 	// previously read data.
 	job.Flow.Source = "msg_stale"
 	job.Flow.Parts[0].Source = "msg_stale"
+	job.Flow.Parts[0].SessionID, job.Flow.Parts[0].Harness = "ses_stale", domain.HarnessCodex
+	job.Flow.Parts[0].NodeID, job.Flow.Parts[0].Model = "nod_stale", "stale"
 	if err := job.persist(ctx, h, false); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := activeParallel(ctx, h, thread)
-	if err != nil || stored.Flow.Source != "" || stored.Flow.Parts[0].Source != "" {
+	if err != nil || stored.Flow.Source != "" || stored.Flow.Parts[0].Source != "" || stored.Flow.Parts[0].SessionID != "" ||
+		stored.Flow.Parts[0].Harness != "" || stored.Flow.Parts[0].NodeID != "" || stored.Flow.Parts[0].Model != "" {
 		t.Fatal("stored display reference", err)
 	}
 	flows := getFlows(t, h, thread)
@@ -444,6 +455,25 @@ func TestParallelHistoryAcrossWindows(t *testing.T) {
 		original = rows[0]
 		return original.Reply != "" && original.Source != "" && original.Parts[0].Source != ""
 	}, "one complete run with verified source links")
+
+	// Another session in the branch is not evidence of who did the check.
+	later, err := h.store.CreateSession(ctx, domain.Session{
+		ThreadID: a.ThreadID, NodeID: "nod_later", Harness: domain.HarnessPi, Model: "later-model",
+		Status: domain.SessionCompleted, CLISessionRef: "unrelated-private-ref", CLIResumeCmd: "unrelated-resume-command",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now, err := h.store.GetLatestSessionByThread(ctx, a.ThreadID); err != nil || now.ID != later.ID {
+		t.Fatalf("test needs a different latest session: %s %v", now.ID, err)
+	}
+	if p := original.Parts[0]; p.SessionID != a.SessionID || p.Harness != a.Harness || p.NodeID != mac.id || p.Model != a.Model {
+		t.Fatalf("wrong executor for original branch: %+v", p)
+	}
+	if raw, err := json.Marshal(getFlows(t, h, a.ThreadID)); err != nil || strings.Contains(string(raw), "unrelated-") ||
+		strings.Contains(string(raw), "cli_session_ref") || strings.Contains(string(raw), "只读核查员") {
+		t.Fatal("flow included a different session, CLI data or the internal instruction", err)
+	}
 
 	add := func(thread domain.ThreadID) domain.MessageID {
 		t.Helper()
@@ -525,4 +555,5 @@ func TestParallelHistoryAcrossWindows(t *testing.T) {
 	if leaked := getFlows(t, h, a.ThreadID); len(leaked) != 0 {
 		t.Fatalf("archived branch read its parent: %+v", leaked)
 	}
+	checkParallelOrigin(t, h, a.ThreadID, f.Root, false, true)
 }

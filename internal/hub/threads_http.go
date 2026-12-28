@@ -120,6 +120,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		items := make([]threadListItem, 0, len(page.Threads))
 		begun := originsOf(r.Context(), h, page.Threads)
+		parents := cameFrom(r.Context(), h, begun, h.ownerWorkspace(r) && onHisPage(h, r))
 		var groups map[domain.ThreadID]*whichGroup
 		var projects map[domain.ThreadID]*whichProject
 		var topics map[domain.ThreadID]*store.Topic
@@ -146,7 +147,8 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		for _, th := range page.Threads {
 			th.Title = cleanThreadTitle(th.Title)
 			th.Unread = th.Unread || unread[th.ID] != ""
-			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: cameFrom(r.Context(), h, th, begun[th.ID]), Group: groups[th.ID], Project: projects[th.ID], Topic: topics[th.ID], NoMatter: noMatter[th.ID]}
+			topic := visibleOriginTopic(topics[th.ID], begun[th.ID], parents[th.ID])
+			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: parents[th.ID], Group: groups[th.ID], Project: projects[th.ID], Topic: topic, NoMatter: noMatter[th.ID]}
 			if sess, ok := latest[th.ID]; ok {
 				item.LatestSession = &threadLatestSessionSummary{
 					SessionID:      sess.ID,
@@ -188,11 +190,18 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				s.PermissionMode = asLeft(r.Context(), h, s)
 				latestSess = &s
 			}
-			msgs, older, newer, _ := h.store.MessageWindow(r.Context(), tid, 100, r.URL.Query().Get("reply"))
+			// The message, its draft and its steps may all change in one commit.
+			// A reader must see either side of that commit, never part of each.
+			window, err := h.store.ThreadWindow(r.Context(), tid, 100, r.URL.Query().Get("reply"))
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			msgs, older, newer := window.Messages, window.Older, window.Newer
 			restoreAnswers(r.Context(), h, msgs)
 			h.labelPriorControlMessages(r.Context(), th, msgs)
 			allAprs, _ := h.store.ListApprovals(r.Context(), "")
-			draft, _ := h.store.OpenDraft(r.Context(), tid, "")
+			draft := window.Draft
 			payload := map[string]any{
 				"thread":              th,
 				"messages":            msgs,
@@ -218,7 +227,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				payload["read_only"] = err.Error()
 			}
 			showCarried(msgs)
-			if from := cameFrom(r.Context(), h, th, originsOf(r.Context(), h, []domain.Thread{th})[tid]); from != nil {
+			begun := originsOf(r.Context(), h, []domain.Thread{th})
+			from := cameFrom(r.Context(), h, begun, h.ownerWorkspace(r) && onHisPage(h, r))[tid]
+			if from != nil {
 				payload["came_from"] = from
 			}
 			if none, err := h.store.OfNoMatter(r.Context(), []domain.ThreadID{tid}); err == nil && none[tid] && h.ownerWorkspace(r) {
@@ -242,8 +253,10 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				if asked, err := choicesIn(r.Context(), h, tid); err == nil && len(asked) > 0 {
 					payload["choices"] = asked
 				}
-				if topics, err := topicsOf(r.Context(), h, tid); err == nil && topics[tid] != nil {
-					payload["topic"] = topics[tid]
+				if topics, err := topicsOf(r.Context(), h, tid); err == nil {
+					if topic := visibleOriginTopic(topics[tid], begun[tid], from); topic != nil {
+						payload["topic"] = topic
+					}
 				}
 			}
 			if latestSess != nil {
@@ -253,8 +266,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 					shown.CLIResumeCmd = own.CLIResumeCmd // whoever takes the conversation over goes on where the owner was
 				}
 				payload["session"] = shown
-				extras := h.BuildThreadExtras(r.Context(), *latestSess)
-				payload["tool_runs"] = extras.ToolRuns
+				payload["tool_runs"] = h.windowTools(r.Context(), *latestSess, window)
 				payload["permission_actual"] = tierInEffect(r.Context(), h, *latestSess)
 				if usageSummary, uErr := h.store.GetThreadUsageSummary(r.Context(), tid, latestSess.ID); uErr == nil {
 					payload["session_usage"] = usageSummary

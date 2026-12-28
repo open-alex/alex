@@ -278,11 +278,16 @@ export function ChatPage() {
     ? (nodes.find((n) => n.ID === sess.NodeID)?.Name ?? sess.NodeID)
     : "";
 
-  // threadDetail returns the latest session. Never attribute a later
-  // session's model, device or id to a reply from an earlier one.
-  const branchMessage = branch?.part.reply_id || branch?.part.source_id;
-  const branchSession = branchMessage && sess && msgs.some(m => m.ID === branchMessage && m.SessionID === sess.ID && !m.Recalled)
-    ? sess : undefined;
+  // The active session can have changed since the work was assigned.
+  // Prefer the Hub's verified branch metadata. Older Hubs only provide
+  // metadata for the latest session, so require an exact message match.
+  const part = branch?.part;
+  const branchMessage = part?.reply_id || part?.source_id;
+  const branchSession = part?.session_id
+    ? { ID: part.session_id, Harness: part.harness, Model: part.model, NodeID: part.node_id }
+    : branchMessage && sess && msgs.some(m => m.ID === branchMessage && m.SessionID === sess.ID && !m.Recalled)
+      ? sess : undefined;
+  const branchNode = nodes.find(n => n.ID === branchSession?.NodeID)?.Name || branchSession?.NodeID;
   const branchTarget = !!branch && !!replyID && reading && !past && !jump?.words?.length && !jump?.older &&
     (replyID === branch.part.reply_id || replyID === branch.part.source_id);
   const allTraceRuns = useMemo(() => {
@@ -456,7 +461,7 @@ export function ChatPage() {
                     stopNote={stopNote}
                     canStop={canStop}
                     notices={<>
-                      {branch && <FlowOrigin branch={branch} session={branchSession} node={sessNodeName} />}
+                      {branch && <FlowOrigin branch={branch} session={branchSession} node={branchNode} />}
                       {replyID && !branchTarget && <div className="hm-banner"><Banner icon={<Icon name="search" />}
                         title={reading ? jump?.older ? t`正在看以前说的` : t`正在看这条消息前后的对话` : t`没有找到这条消息`}
                         acts={<button type="button" className="btn xs" onClick={() => navigate("/c/" + activeId)}>{t`返回最新对话`}</button>} /></div>}
@@ -572,7 +577,7 @@ export function ChatPage() {
             )}
           </section>
           {activeId && !!detailQ.data?.flows?.length && (
-            <FlowDialog key={activeId} thread={activeId} flows={detailQ.data.flows} open={flowOpen} onOpenChange={setFlowOpen} />
+            <FlowDialog key={activeId + replyID} anchor={replyID} thread={activeId} flows={detailQ.data.flows} open={flowOpen} onOpenChange={setFlowOpen} />
           )}
           {/* 挨在右边的一栏，窄的时候盖住整页。 */}
           <WorktreeDrawer
