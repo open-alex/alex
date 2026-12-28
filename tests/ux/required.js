@@ -188,7 +188,7 @@ export default class RequiredFlows {
       "wait-origin.spec.js": 2,
       "archive-results.spec.js": 2,
       "daily.spec.js": 4,
-      "split-routes.spec.js": 2,
+      "split-routes.spec.js": 3,
       "topic-notes.spec.js": 3,
     };
     // A focused run has its own directory and receipt. It can never replace a full gate.
