@@ -412,10 +412,25 @@ func TestOrphanNoticeAndTurnSettleTogether(t *testing.T) {
 		}
 		mend()
 	}
+	if _, _, _, err := h.store.AppendDraft(ctx, res.ThreadID, sess.ID, 1, "", "正在核对附录"); err != nil {
+		t.Fatal(err)
+	}
 	stale := d
 	stale.Item.ID = "earlier-command"
 	if giveUp(ctx, h, sess, stale, orphanOnReturn) {
 		t.Fatal("an older command interrupted the active turn")
+	}
+	draft := must(h.store.OpenDraft(ctx, res.ThreadID, sess.ID))
+	if draft.Text != "正在核对附录" {
+		t.Fatal("an older command closed the new draft")
+	}
+	mend := broken(t, h, "INSERT ON messages WHEN NEW.sender_id='hub-interrupted'")
+	if giveUp(ctx, h, sess, d, orphanOnReturn) || must(h.store.OpenDraft(ctx, res.ThreadID, sess.ID)).ID != draft.ID {
+		t.Fatal("lost the draft on rollback")
+	}
+	mend()
+	if err := h.store.DropDraft(ctx, res.ThreadID, draft); err != nil {
+		t.Fatal(err)
 	}
 	check(false)
 	if !giveUp(ctx, h, sess, d, orphanOnReturn) {

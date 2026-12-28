@@ -125,10 +125,14 @@ func upsertToolRun(ctx context.Context, db interface {
 // before a notice belong to a turn that ended there, not to this reply. Those from
 // before the owner cut in stay above his words, where they were when he said them.
 func (s *Store) AttachToolRunsToMessage(ctx context.Context, sessionID domain.SessionID, messageID domain.MessageID) error {
+	return attachToolRuns(ctx, s.writer, sessionID, messageID)
+}
+
+func attachToolRuns(ctx context.Context, db messageWriter, sessionID domain.SessionID, messageID domain.MessageID) error {
 	if sessionID == "" || messageID == "" {
 		return nil
 	}
-	_, err := s.writer.ExecContext(ctx,
+	_, err := db.ExecContext(ctx,
 		`UPDATE tool_runs SET message_id=?1 WHERE session_id=?2 AND message_id='' AND started_at > coalesce((
 			SELECT max(created_at) FROM messages
 			WHERE thread_id=tool_runs.thread_id AND session_id=?2 AND sender_type='system'),'')

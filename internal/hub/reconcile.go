@@ -145,20 +145,32 @@ func (h *Hub) reconcileTurn(ctx context.Context, sess domain.Session, d store.De
 	if err != nil {
 		return false
 	}
-	if err := keepDraft(ctx, h, th, sess, true, ""); err != nil {
-		deviceLog.Printf("the last words of %s are not kept yet: %v", sess.ID, err)
+	draft, err := h.store.OpenDraft(ctx, th.ID, sess.ID)
+	if err != nil {
 		return false
 	}
+	last := draftMessage(ctx, h, th, sess, draft, true, "")
 	void := voidUnasked
 	if onlyWaits(ctx, h, sess) {
 		void = voidWaited
 	}
-	changed, err := h.store.InterruptOrphan(ctx, sess, th, content, h.now(), d, reason == orphanGaveWay)
+	changed, err := h.store.InterruptOrphan(ctx, store.Interruption{
+		Session: sess, Thread: th, Delivery: d, Notice: content, At: h.now(),
+		Left: reason == orphanGaveWay, Draft: draft, Unfinished: last,
+	})
 	if err != nil {
 		deviceLog.Printf("the interruption of %s was not stored: %v", sess.ID, err)
 	}
 	if !changed {
 		return false
+	}
+	if last.ID != "" {
+		if h.feishuLive != nil {
+			h.feishuLive.OnAssistantMessage(sess.ID, last.ID, last.Content, "")
+		}
+		if err := mend(ctx, h, th.ID, sess.ID, last.ID, allSaid(draft.Said), false); err != nil {
+			deviceLog.Printf("the last words of %s could not be joined: %v", sess.ID, err)
+		}
 	}
 	h.releaseWorkdir(sess.ID)
 	h.mu.Lock()

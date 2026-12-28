@@ -153,11 +153,24 @@ func (s *Store) MoveTurn(ctx context.Context, id domain.SessionID, to domain.Ses
 	return true, tx.Commit()
 }
 
+// Interruption records what was still open when a device returned without a turn.
+type Interruption struct {
+	Session    domain.Session
+	Thread     domain.Thread
+	Delivery   Delivery
+	Notice     string
+	At         time.Time
+	Left       bool
+	Draft      Draft
+	Unfinished domain.Message
+}
+
 // InterruptOrphan commits the notice together with the terminal state. A
 // concurrent read must not see a finished session without the explanation,
 // even if the tool history takes time to finish or a write fails.
-func (s *Store) InterruptOrphan(ctx context.Context, sess domain.Session, th domain.Thread, content string, at time.Time, d Delivery, left bool) (bool, error) {
-	if th.ID != sess.ThreadID || content == "" {
+func (s *Store) InterruptOrphan(ctx context.Context, stop Interruption) (bool, error) {
+	sess, th, d := stop.Session, stop.Thread, stop.Delivery
+	if th.ID != sess.ThreadID || stop.Notice == "" {
 		return false, errors.New("invalid interruption notice")
 	}
 	tx, err := s.writer.BeginTx(ctx, nil)
@@ -165,48 +178,78 @@ func (s *Store) InterruptOrphan(ctx context.Context, sess domain.Session, th dom
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `UPDATE sessions SET status=?, updated_at=?
- WHERE id=? AND thread_id=? AND node_id=? AND status IN ('starting','running','waiting_approval')`,
-		domain.SessionOutcomeUnknown, nowRFC3339(), sess.ID, th.ID, sess.NodeID)
+	// A terminal report can be saved before its instruction. Repair that
+	// gap only for the precise delivery that is still open. Never settle a
+	// newer command in the same native session, or take it from a terminal.
+	id := d.Item.ID
+	result, err := tx.ExecContext(ctx, `UPDATE sessions SET status=?1, updated_at=?2
+ WHERE id=?3 AND thread_id=?4 AND node_id=?5 AND status NOT IN ('detached_external','outcome_unknown')
+ AND (status IN ('starting','running','waiting_approval') OR EXISTS (
+    SELECT 1 FROM instructions WHERE id=?6 AND session_id=?3 AND status='in_flight' AND delivery IN ('sent','queued')))
+ AND (?6='' OR NOT EXISTS (
+    SELECT 1 FROM instructions WHERE session_id=?3 AND id<>?6 AND status='in_flight' AND delivery IN ('sent','queued')))`,
+		domain.SessionOutcomeUnknown, nowRFC3339(), sess.ID, th.ID, sess.NodeID, id)
 	if err != nil {
 		return false, err
 	}
 	if n, err := result.RowsAffected(); err != nil || n == 0 {
-		return false, err // already settled or carried on in a terminal
+		return false, err
+	}
+	// Only replace the exact draft read before opening this transaction.
+	// A late tool event may have consumed it in the meantime.
+	var current string
+	var revision int
+	err = tx.QueryRowContext(ctx, `SELECT id,revision FROM drafts WHERE thread_id=? AND session_id=? ORDER BY revision DESC LIMIT 1`, th.ID, sess.ID).Scan(&current, &revision)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	if current != stop.Draft.ID || revision != stop.Draft.Revision {
+		return false, nil
+	}
+	if current != "" {
+		if m := stop.Unfinished; m.ID != "" {
+			if m.ThreadID != th.ID || m.SessionID != sess.ID || !m.Unfinished {
+				return false, errors.New("draft does not match interrupted turn")
+			}
+			if _, err = appendMessage(ctx, tx, m); err != nil {
+				return false, err
+			}
+			if err = attachToolRuns(ctx, tx, sess.ID, m.ID); err != nil {
+				return false, err
+			}
+		}
+		if err = dropDraft(ctx, tx, th.ID, stop.Draft); err != nil {
+			return false, err
+		}
 	}
 	if _, err = tx.ExecContext(ctx, setThreadState, domain.SlotReleased, domain.SessionOutcomeUnknown, nowRFC3339(), sess.ID); err != nil {
 		return false, err
 	}
-	if _, err = finalizeRunningToolRuns(ctx, tx, tx, sess.ID, "interrupted", at); err != nil {
+	if _, err = finalizeRunningToolRuns(ctx, tx, tx, sess.ID, "interrupted", stop.At); err != nil {
 		return false, err
 	}
 	if _, err = appendMessage(ctx, tx, domain.Message{
 		ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
-		SenderType: "system", SenderID: "hub-interrupted", Direction: "internal", Content: content,
+		SenderType: "system", SenderID: "hub-interrupted", Direction: "internal", Content: stop.Notice,
 	}); err != nil {
 		return false, err
 	}
-	// Never let a stale recovery report settle a later command that reused
-	// this native session. A failed checkpoint continuation may already
-	// have replaced the original command and settled its own delivery.
-	if id := d.Item.ID; id != "" {
-		var outstanding string
-		err := tx.QueryRowContext(ctx, `SELECT id FROM instructions
- WHERE session_id=? AND status='in_flight' AND delivery IN ('queued','sent')
- ORDER BY rowid DESC LIMIT 1`, sess.ID).Scan(&outstanding)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return false, err
-		}
-		if outstanding != "" && outstanding != id {
-			return false, nil
-		}
-		if outstanding == id && d.Source == "mission" {
-			if err := editRunTx(ctx, tx, d.Item.MissionID, id, markUnknown); err != nil {
+	if id != "" {
+		// A failed checkpoint continuation may already have replaced the
+		// original command and settled its own delivery.
+		if d.Source == "mission" {
+			var open bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE id=? AND session_id=? AND status='in_flight')`, id, sess.ID).Scan(&open); err != nil {
 				return false, err
+			}
+			if open {
+				if err := editRunTx(ctx, tx, d.Item.MissionID, id, markUnknown); err != nil {
+					return false, err
+				}
 			}
 		}
 		state := "needs_review"
-		if left {
+		if stop.Left {
 			state = "left"
 		}
 		if err := settleTurnTx(ctx, tx, id, sess.ID, state, false); err != nil {

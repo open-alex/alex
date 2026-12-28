@@ -51,14 +51,11 @@ func keepDraft(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessio
 	if err != nil || d.ID == "" {
 		return err
 	}
-	text, _, _ := joinAnswer(d.Said, "", "")
-	text = strings.TrimSpace(strings.TrimSuffix(text, strings.TrimSpace(why)))
-	if text == "" {
+	m := draftMessage(ctx, h, th, sess, d, unfinished, why)
+	if m.ID == "" {
 		return h.store.DropDraft(ctx, th.ID, d)
 	}
-	m, half, err := h.store.SettleDraft(ctx, fit(ctx, h, domain.Message{ID: domain.MessageID("msg_" + strings.TrimPrefix(d.ID, "part_")),
-		ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "assistant", SenderID: string(sess.Harness), Direction: "outbound",
-		Content: text, Unfinished: unfinished, CreatedAt: d.Began}), d, "", nil)
+	m, half, err := h.store.SettleDraft(ctx, m, d, "", nil)
 	if err != nil {
 		return err
 	}
@@ -67,6 +64,20 @@ func keepDraft(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessio
 		h.feishuLive.OnAssistantMessage(sess.ID, m.ID, m.Content, half)
 	}
 	return mend(ctx, h, th.ID, sess.ID, m.ID, allSaid(d.Said), !unfinished)
+}
+
+func draftMessage(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, d store.Draft, unfinished bool, why string) domain.Message {
+	if d.ID == "" {
+		return domain.Message{}
+	}
+	text, _, _ := joinAnswer(d.Said, "", "")
+	text = strings.TrimSpace(strings.TrimSuffix(text, strings.TrimSpace(why)))
+	if text == "" {
+		return domain.Message{}
+	}
+	return fit(ctx, h, domain.Message{ID: domain.MessageID("msg_" + strings.TrimPrefix(d.ID, "part_")),
+		ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "assistant", SenderID: string(sess.Harness), Direction: "outbound",
+		Content: text, Unfinished: unfinished, CreatedAt: d.Began})
 }
 
 // allSaid is all of a turn so far, what stands in front of its steps included.
