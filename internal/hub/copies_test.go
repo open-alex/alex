@@ -402,7 +402,11 @@ func TestCopyStaysWithTheConversation(t *testing.T) {
 			if err != nil {
 				r.t.Fatal(err)
 			}
-			r.calls(SendResult{SessionID: "ses_never"}, http.MethodGet, "diff", nil, http.StatusOK, `"path":"new.txt"`)
+			res := SendResult{SessionID: "ses_never"}
+			var diff worktreeDiffResp
+			if err := json.Unmarshal(r.calls(res, http.MethodGet, "diff", nil, http.StatusOK, `"path":"new.txt"`), &diff); err != nil || !diff.Isolated || diff.WorktreePath != own || diff.CanUndo {
+				r.t.Fatalf("the session that never ran lost the original copy: %v", err)
+			}
 		},
 		"and nobody has looked at that": func(r *copyRig, first SendResult, own string) {
 			sess, err := r.h.store.GetSession(r.t.Context(), first.SessionID)

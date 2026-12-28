@@ -203,18 +203,49 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID, late bool
 // lastTurn finds what is noted of a conversation's work on this device, and the
 // directory of its own if it still has one.
 func (d *Daemon) lastTurn(ctx context.Context, sid domain.SessionID) (turnChanges, WorktreeRecord, bool, error) {
-	return d.lookupTurn(ctx, sid, nil)
+	return d.lookupTurn(ctx, sid, nil, "")
 }
 
 // A preview is read-only. Undoing or putting changes back always goes
 // through lastTurn, which requires the ordinary workspace grant.
-func (d *Daemon) lookupTurn(ctx context.Context, sid domain.SessionID, preview *WorktreeDiff) (c turnChanges, own WorktreeRecord, running bool, err error) {
-	if rec, err := d.journal.worktree(ctx, sid); err == nil && isOwnDir(rec.WorktreePath) {
-		own = rec
+func (d *Daemon) lookupTurn(ctx context.Context, sid domain.SessionID, preview *WorktreeDiff, copyPath string) (c turnChanges, own WorktreeRecord, running bool, err error) {
+	var rec WorktreeRecord
+	if preview != nil && copyPath != "" {
+		// The previous turn's background diff and the page can ask about the
+		// same copy under different session ids. Look up the recorded copy in
+		// one read; moving it between sessions would make the other read miss it.
+		err = d.journal.db.QueryRowContext(ctx, `SELECT worktree_path, repo_root, session_id
+			FROM active_worktrees WHERE worktree_path=?`, copyPath).Scan(&rec.WorktreePath, &rec.RepoRoot, &rec.SessionID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return c, own, false, err
+		}
 	}
+	// An obsolete path from the Hub must not hide the session's current copy.
+	if rec.WorktreePath == "" || !isOwnDir(rec.WorktreePath) {
+		rec, err = d.journal.worktree(ctx, sid)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return c, own, false, err
+		}
+		if err != nil || !isOwnDir(rec.WorktreePath) {
+			rec = WorktreeRecord{}
+		}
+	}
+	own = rec
 	d.mu.Lock()
 	_, running = d.activeCommands[sid]
+	_, busy := d.activeCommands[domain.SessionID(own.SessionID)]
 	d.mu.Unlock()
+	if own.WorktreePath != "" && own.SessionID != string(sid) {
+		// The request may name a session that never reached this device.
+		// Neither its turn nor its preview grant belongs to this copy.
+		if busy {
+			return c, own, true, inUseError{say.Errorf("这条对话还在做，先停下它")}
+		}
+		if d.grant != nil {
+			err = d.mayShow(own.RepoRoot)
+		}
+		return c, own, running, err
+	}
 	c, err = d.journal.changes(ctx, sid)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return c, own, running, err
@@ -248,8 +279,12 @@ func (d *Daemon) lookupTurn(ctx context.Context, sid domain.SessionID, preview *
 
 // turnChanges is what the owner sees of a conversation's work on this device: of
 // all its turns or of the last one, see protocol.TurnUndoRequest.
-func (d *Daemon) turnChanges(ctx context.Context, sid domain.SessionID, of string) (out WorktreeDiff, err error) {
-	c, own, running, err := d.lookupTurn(ctx, sid, &out)
+func (d *Daemon) turnChanges(ctx context.Context, sid domain.SessionID, of string) (WorktreeDiff, error) {
+	return d.readTurnChanges(ctx, sid, of, "")
+}
+
+func (d *Daemon) readTurnChanges(ctx context.Context, sid domain.SessionID, of, copyPath string) (out WorktreeDiff, err error) {
+	c, own, running, err := d.lookupTurn(ctx, sid, &out, copyPath)
 	if err != nil {
 		return out, err
 	}
@@ -365,7 +400,7 @@ func (d *Daemon) serveChanges(ctx context.Context, c *websocket.Conn, msg protoc
 	switch {
 	case err != nil || q.SessionID == "":
 		err = errors.New("invalid params")
-	case q.Copy != "" && q.Of != protocol.LastTurn && msg.Method != protocol.MethodTurnUndo:
+	case q.Copy != "" && q.Of != protocol.LastTurn && (msg.Method == protocol.MethodPutBack || msg.Method == protocol.MethodDropCopy):
 		err = d.finds(ctx, q.SessionID, q.Copy)
 	}
 	switch {
@@ -376,6 +411,8 @@ func (d *Daemon) serveChanges(ctx context.Context, c *websocket.Conn, msg protoc
 		result, err = d.putBack(ctx, q)
 	case msg.Method == protocol.MethodDropCopy:
 		result, err = d.dropCopy(ctx, q)
+	case q.Copy != "" && q.Of != protocol.LastTurn:
+		result, err = d.readTurnChanges(ctx, q.SessionID, q.Of, q.Copy)
 	default:
 		result, err = d.turnChanges(ctx, q.SessionID, q.Of)
 	}

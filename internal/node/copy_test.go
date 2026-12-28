@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -323,6 +324,40 @@ func TestTheConversationKeepsItsCopy(t *testing.T) {
 	r.turn("cat again.txt", func(p *protocol.DispatchCommandParams) { p.PermissionMode = domain.PermPlan })
 	ear.wants(t, own, "你在一份副本里")
 	r.wantBack("again.txt", "new.txt")
+}
+
+func TestCopyPreviewDoesNotBorrowAnotherTurn(t *testing.T) {
+	t.Parallel()
+	r, _, _ := newCopyRig(t)
+	r.turn("echo other > unrelated.txt")
+	if diff := r.wantFiles("added unrelated.txt +1 -0"); !diff.CanUndo {
+		t.Fatal("the requesting session has no undo to distinguish")
+	}
+	r.turn("echo x > new.txt", auto, func(p *protocol.DispatchCommandParams) { p.SessionID = "ses_first" })
+	own := filepath.Join(r.d.cfg.NodeDir, "worktrees", "ses_first")
+	q := protocol.TurnUndoRequest{SessionID: "ses", Copy: own, Of: protocol.AllTurns}
+	msg := r.reply(r.send(protocol.MethodTurnChanges, q))
+	var diff WorktreeDiff
+	if msg.Error != nil || json.Unmarshal(msg.Result, &diff) != nil || !diff.Isolated || diff.WorktreePath != own ||
+		diff.CanUndo || len(diff.Files) != 1 || diff.Files[0].Path != "new.txt" {
+		t.Fatalf("the preview mixed two sessions: %v", msg.Error)
+	}
+	if sid, err := r.d.journal.has(t.Context(), own); err != nil || sid != "ses_first" {
+		t.Fatalf("preview reassigned the copy to %q: %v", sid, err)
+	}
+	// A stale path from the Hub cannot replace the device's recorded copy.
+	if diff, err := r.d.readTurnChanges(t.Context(), "ses_first", q.Of, r.repo); err != nil || diff.WorktreePath != own || !diff.Isolated {
+		t.Fatalf("lost the session's current copy: %v", err)
+	}
+	d := &Daemon{cfg: DaemonConfig{NodeDir: r.d.cfg.NodeDir}, journal: r.d.journal, activeCommands: map[domain.SessionID]string{"ses_first": "busy"}}
+	if _, err := d.readTurnChanges(t.Context(), q.SessionID, q.Of, own); !errors.As(err, new(inUseError)) {
+		t.Fatalf("expected the copy's holder to be busy: %v", err)
+	}
+	delete(d.activeCommands, "ses_first")
+	d.grant = testGrants(t)["full"]
+	if _, err := d.readTurnChanges(t.Context(), q.SessionID, q.Of, own); err == nil || !strings.Contains(err.Error(), "超出该设备允许的目录范围") {
+		t.Fatalf("expected the copy to be outside the grant: %v", err)
+	}
 }
 
 func TestCopyOfARepositoryWithNothingInIt(t *testing.T) {
