@@ -225,7 +225,9 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
     const box = pane.current!;
     // 输入框收起来、上面又多出一条，挤在同一下里：他没动手，位置是被浏览器收回来的，不是他往上翻。
     // 输入框收起来的头一帧还是原来那么高，看不出这一块变过高，要看它是不是正在动。
-    const squeezed = box.clientHeight !== tall.current || !!box.closest(".companion-talk-stage")?.querySelector(".composer")?.getAnimations().length;
+    // 权限档位读回来时只变边框颜色，阅读区没变高，不能把刚翻到的原话拉回底部。
+    const squeezed = box.clientHeight !== tall.current || box.closest(".companion-talk-stage")?.querySelector(".composer")
+      ?.getAnimations().some((a) => "transitionProperty" in a && String(a.transitionProperty).startsWith("padding-"));
     if (follow.current && squeezed && performance.now() - hand.current > 500) {
       settle();
       [top.current, tall.current] = [box.scrollTop, box.clientHeight];

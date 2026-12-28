@@ -135,6 +135,26 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   await expect(page).toHaveURL("/telemetry");
 });
 
+// The permission control must remain readable and operable without using
+// a whole second row for an empty editor or a long conversation title.
+async function readingOnPhone(page, label) {
+  const permission = page.locator("[data-perm-trigger]");
+  await expect(permission).toHaveAttribute("data-perm", "full");
+  await expect(permission).toHaveText(label);
+  await expect(permission).toBeInViewport({ ratio: 1 });
+  const geometry = await permission.evaluate((button) => {
+    const box = button.getBoundingClientRect();
+    return {
+      size: Math.min(box.width, box.height),
+      height: button.closest(".composer").getBoundingClientRect().height,
+      hit: button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
+    };
+  });
+  expect(geometry.size).toBeGreaterThanOrEqual(44);
+  expect(geometry.height).toBeLessThanOrEqual(60);
+  expect(geometry.hit).toBe(true);
+}
+
 test("很长的原话整段留在对话里，折起后能展开看全，搜索能跳到中间那句", async ({ page, request }) => {
   await page.goto("/c");
   const lines = Array.from({ length: 700 }, (_, i) => "第 " + (i + 1) + " 条要求，按清单逐项核对后再往下做。");
@@ -163,6 +183,7 @@ test("很长的原话整段留在对话里，折起后能展开看全，搜索�
     // 折起来也看得到真正问的那句，和开头隔着没露出来的一大段。
     const end = said.getByText(asked);
     await expect(end).toBeInViewport({ ratio: 1 });
+    if (width === 390) await readingOnPhone(page, "完全放开");
     expect((await end.boundingBox()).height).toBeLessThan(200);
     expect((await said.innerText()).replace(/\s/g, "")).toContain(words.replace(/\s/g, ""));
     await capture(page, "long-words-folded-" + width);
@@ -244,6 +265,9 @@ example("一整段没有换行的长话，折起来也露出开头和结尾", as
   await expect(said.getByText("昨天部署以后首页打开很慢")).toBeVisible();
   await expect(said.getByText(/是不是缓存没热起来？$/)).toBeInViewport({ ratio: 1 });
   await expect(said).toBeInViewport({ ratio: 1 });
+  await readingOnPhone(page, "自动");
+  await expect(page.locator("[data-perm-note]")).toContainText("现在按「自动」执行");
+  await expect(page.locator("[data-perm-note]")).toBeInViewport({ ratio: 1 });
   // The floating day label fades over the first line after a manual scroll.
   const day = page.locator(".hm-date");
   await expect(day).toHaveAttribute("data-on", "false");

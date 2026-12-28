@@ -139,7 +139,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
       {icon}<span className="lbl-opt">{label}</span>{more.dot ? <span role="img" aria-label={t`和选的不完全一样`} className="companion-panel-dot" data-s="wait" /> : null}<Icon name="down" className="xs" />
     </button>
   );
-  const permChip = chip("perm", <Icon name={mode === "bypass" ? "bolt" : permIcon} />, t`权限`, mode ? nameInEffect(mode, actual) : t`加载中…`, { off: !mode, cls: "perm-chip hm-perm", "data-perm": perm, "data-tone": tone, "data-perm-trigger": "", dot: degraded });
+  const permChip = chip("perm", <Icon name={mode === "bypass" ? "bolt" : permIcon} />, t`权限`, mode ? nameInEffect(mode, actual) : t`加载中…`, { off: !mode, cls: "perm-chip hm-perm", "data-perm": perm, "data-tone": tone, "data-perm-trigger": "", "data-always": (mode && mode !== "auto") || !!actual || undefined, dot: degraded });
   const send = (
     <>
       {stop && <button type="button" className="send" aria-label={t`停止执行`} title={t`停止执行`} disabled={stop.settling} onClick={stop.onStop}><Icon name="stop" /></button>}
@@ -153,9 +153,9 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const [tall, setTall] = useState(false);
   useEffect(() => setTall(false), [id]);
 
-  // 手机：没在写就收成一行。权限不是自动的一直露着。
+  // 手机上，读消息时只占一行。完全放开、询问、只读和实际权限变化始终可见。
   const [focused, setFocused] = useState(false);
-  const expanded = phone && (focused || !!text.trim() || !!quote || files.items.length > 0 || (!!mode && mode !== "auto") || !!actual);
+  const expanded = phone && (focused || !!text.trim() || !!quote || files.items.length > 0);
   useKeyboard(editor, phone, focused);
   const height = useTall(editor, text, expanded);
 

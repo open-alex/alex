@@ -2,7 +2,7 @@ import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
-const FOLD = 220;
+const FOLD = "var(--folded-start, 220px)";
 // 上百万字排一遍要好几秒。这么长的，折着时只画看得见的开头。
 const HUGE = 20_000;
 const PEEK = 4_000;

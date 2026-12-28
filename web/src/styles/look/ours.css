@@ -104,6 +104,18 @@
   .look .composer textarea.composer-editor::placeholder { opacity: 1; }
   .look .app[data-companion-talk] .companion-composer[data-compact=auto] textarea.composer-editor::placeholder { font-size: inherit; }
 
+  /* On phones reserve the remaining space for the end of the question,
+     the expand button, and any notice about the actual permission level. */
+  .look .companion-talk-stage[data-phone-talk] { --folded-start: clamp(110px, 18svh, 220px); }
+
+  /* Keep the current access level beside the send button, even when the
+     editor is at rest. A long thread title must not grow the empty box. */
+  .look .app[data-companion-talk] .composer[data-compact=auto]:not([data-expanded]) .cbar[data-mobile=true] > .r > .hm-perm[data-always] {
+    display: inline-flex;
+    min-height: var(--composer-rest-control);
+    padding-inline: 4px;
+  }
+
   /* The toolbar always needs the full height of its row. Only ease the padding as it unfolds. */
   @media (prefers-reduced-motion: no-preference) {
     :root:not(.reduce-motion) .look .composer.companion-composer { transition: border-color var(--motion-feedback), padding-block var(--motion-overlay) var(--ease-standard); }
