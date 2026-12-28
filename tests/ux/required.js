@@ -186,6 +186,7 @@ export default class RequiredFlows {
       "mobile-composer.spec.js": 4,
       "topic-tasks.spec.js": 4,
       "wait-origin.spec.js": 2,
+      "work-flow.spec.js": 4,
       "archive-results.spec.js": 2,
       "daily.spec.js": 4,
       "split-routes.spec.js": 3,
