@@ -538,6 +538,7 @@ if errors:
 for helper, affected in {
     "route-width.js": {"split", "split-routes"},
     "topic-device.js": {"topic-tasks", "topic-notes", "topic-advice"},
+    "demo-device.js": {"conversation", "continue-trial", "skin"},
 }.items():
     picked, _ = plan(["tests/ux/" + helper])
     if picked != affected:

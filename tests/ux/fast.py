@@ -65,6 +65,8 @@ def plan(paths):
             files.update({"split", "split-routes"})
         if path == "tests/ux/topic-device.js":
             files.update({"topic-tasks", "topic-notes", "topic-advice"})
+        if path == "tests/ux/demo-device.js":
+            files.update({"conversation", "continue-trial", "skin"})
         if path == "tests/ux/git-tool.js":
             files.add("copy")
         if path == "tests/ux/go-seed.js":
