@@ -497,6 +497,10 @@ UPDATE threads SET begun_by='schedule' WHERE chat_id IN (SELECT id FROM chats WH
 		{"messages", "external_msg_id", `ALTER TABLE messages ADD COLUMN external_msg_id TEXT NOT NULL DEFAULT ''`},
 		{"messages", "recalled", `ALTER TABLE messages ADD COLUMN recalled INTEGER NOT NULL DEFAULT 0`},
 		{"messages", "unfinished", `ALTER TABLE messages ADD COLUMN unfinished INTEGER NOT NULL DEFAULT 0`},
+		// NULL means an older writer, before ordinary messages explicitly wrote ''.
+		{"messages", "error_class", `ALTER TABLE messages ADD COLUMN error_class TEXT`},
+		{"messages", "error_instruction", `ALTER TABLE messages ADD COLUMN error_instruction TEXT NOT NULL DEFAULT ''`},
+		{"messages", "error_command", `ALTER TABLE messages ADD COLUMN error_command TEXT NOT NULL DEFAULT ''`},
 		{"usage_events", "context_tokens", `ALTER TABLE usage_events ADD COLUMN context_tokens INTEGER NOT NULL DEFAULT 0`},
 		{"usage_events", "context_window", `ALTER TABLE usage_events ADD COLUMN context_window INTEGER NOT NULL DEFAULT 0`},
 		{"usage_events", "command_id", `ALTER TABLE usage_events ADD COLUMN command_id TEXT NOT NULL DEFAULT ''`}, // the turn that reported it
@@ -576,6 +580,10 @@ END`); err != nil {
 		`CREATE INDEX IF NOT EXISTS idx_messages_ext_id ON messages(external_msg_id) WHERE external_msg_id != ''`,
 	); err != nil {
 		return fmt.Errorf("create idx_messages_ext_id: %w", err)
+	}
+	if _, err := s.writer.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_messages_patrol ON messages(rtrim(created_at,'Z'))
+ WHERE sender_type='system' AND direction='outbound' AND recalled=0 AND error_class IS NOT ''`); err != nil {
+		return fmt.Errorf("create idx_messages_patrol: %w", err)
 	}
 	if _, err := s.writer.ExecContext(ctx,
 		`INSERT OR REPLACE INTO system_state(key, value) VALUES ('schema_version', '3')`,

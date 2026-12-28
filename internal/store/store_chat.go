@@ -664,6 +664,10 @@ func (s *Store) Coverage(ctx context.Context, id domain.ThreadID) (string, error
 }
 
 func appendMessage(ctx context.Context, db messageWriter, m domain.Message) (domain.Message, error) {
+	return appendMessageWithClass(ctx, db, m, "", FailureCommand{})
+}
+
+func appendMessageWithClass(ctx context.Context, db messageWriter, m domain.Message, class domain.ErrorClass, command FailureCommand) (domain.Message, error) {
 	if m.ID == "" {
 		m.ID = domain.MessageID(domain.NewID("msg"))
 	}
@@ -687,11 +691,11 @@ func appendMessage(ctx context.Context, db messageWriter, m domain.Message) (dom
 		}
 	}
 	_, err := db.ExecContext(ctx,
-		`INSERT INTO messages(id, chat_id, thread_id, session_id, sender_type, sender_id, direction, content, attachments_json, external_msg_id, recalled, truncated, transcript_ref, token_estimate, created_at, unfinished)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO messages(id, chat_id, thread_id, session_id, sender_type, sender_id, direction, content, attachments_json, external_msg_id, recalled, truncated, transcript_ref, token_estimate, created_at, unfinished, error_class, error_instruction, error_command)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		string(m.ID), string(m.ChatID), string(m.ThreadID), string(m.SessionID),
 		m.SenderType, m.SenderID, m.Direction, m.Content, string(attBytes), m.ExternalMsgID, recInt, trInt, m.TranscriptRef, m.TokenEstimate,
-		m.CreatedAt.UTC().Format(time.RFC3339Nano), m.Unfinished,
+		m.CreatedAt.UTC().Format(time.RFC3339Nano), m.Unfinished, class, command.Instruction, command.Wire,
 	)
 	return m, err
 }

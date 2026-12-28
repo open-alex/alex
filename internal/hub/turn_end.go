@@ -31,6 +31,21 @@ func whyFailed(ev protocol.NodeEventParams) string {
 	return p.Message
 }
 
+// A journal sequence is local to its device. A replay may come from an older
+// agent with no command ID. The original wire ID still matters for patrol:
+// processNodeEvent has already resolved a quota handoff to its mailbox ID.
+func failureReceipt(ev protocol.NodeEventParams, sess domain.Session, meta, wire turnMeta) (domain.MessageID, store.FailureCommand) {
+	instruction := commandID(meta.ID, meta.Command)
+	old := domain.MessageID(recordID("msg_", instruction, ev))
+	if ev.NodeID == "" || ev.NodeID != sess.NodeID || ev.SessionID != sess.ID || ev.Seq <= 0 {
+		return old, store.FailureCommand{}
+	}
+	id := "msg_" + domain.ComputeHash("device-error", string(ev.NodeID), string(sess.ID), fmt.Sprint(ev.Seq))[:26]
+	return domain.MessageID(id), store.FailureCommand{
+		Instruction: instruction, Wire: cmp.Or(wire.Command, wire.ID), PreviousID: old,
+	}
+}
+
 // finishTurn settles everything a terminal event touches.
 func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
 	stopNotice, stopped, settled, err := settleStop(ctx, h, sess, meta, ev)
@@ -74,6 +89,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	case ev.EventType == protocol.EventSessionError:
 		outcome, toolFinal, cardState = "failed", "failed", FeishuTurnStateFailed
 		var p struct {
+			turnMeta
 			ErrorClass domain.ErrorClass `json:"error_class"`
 			Message    string            `json:"message"`
 			ResetsAt   int64             `json:"resets_at"`
@@ -100,8 +116,14 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			thStatus = "failed"
 		}
 		errContent, _, _ := domain.BoundTaskReport(broke.String(), "") // it can be all a program ever printed
-		_, _ = h.store.AppendMessage(ctx, domain.Message{
-			ID:         domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
+		// A local dispatch failure has no authenticated device event.
+		class := p.ErrorClass
+		if ev.NodeID == "" || ev.NodeID != sess.NodeID || ev.SessionID != sess.ID || ev.Seq <= 0 {
+			class = ""
+		}
+		messageID, origin := failureReceipt(ev, sess, meta, p.turnMeta)
+		if _, err := h.store.AppendCommandFailure(ctx, domain.Message{
+			ID:         messageID,
 			ChatID:     th.ChatID,
 			ThreadID:   th.ID,
 			SessionID:  sess.ID,
@@ -109,7 +131,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			SenderID:   string(sess.Harness),
 			Direction:  "outbound",
 			Content:    errContent,
-		})
+		}, class, origin); err != nil {
+			return err
+		}
 		h.mu.Lock()
 		h.alerts = append(h.alerts, fmt.Sprintf("%s (%s): %s", sess.ID, p.ErrorClass, p.Message))
 		if len(h.alerts) > 5 {
