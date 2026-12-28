@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -27,23 +29,27 @@ type parallelQuestion struct {
 }
 
 type flowStep struct {
-	Title  string           `json:"title"`
-	State  string           `json:"state"`
-	Thread domain.ThreadID  `json:"thread_id,omitempty"`
-	Reply  domain.MessageID `json:"reply_id,omitempty"`
-	Why    string           `json:"why,omitempty"`
+	Title   string           `json:"title"`
+	Detail  string           `json:"detail,omitempty"`
+	Preview string           `json:"preview,omitempty"`
+	State   string           `json:"state"`
+	Thread  domain.ThreadID  `json:"thread_id,omitempty"`
+	Reply   domain.MessageID `json:"reply_id,omitempty"`
+	Why     string           `json:"why,omitempty"`
 }
 
 type workFlow struct {
-	ID    string           `json:"id"`
-	Kind  string           `json:"kind"`
-	Root  domain.ThreadID  `json:"root"`
-	Title string           `json:"title"`
-	State string           `json:"state"`
-	Parts []flowStep       `json:"parts"`
-	Reply domain.MessageID `json:"reply_id,omitempty"`
-	Why   string           `json:"why,omitempty"`
-	At    time.Time        `json:"at,omitzero"`
+	ID      string           `json:"id"`
+	Kind    string           `json:"kind"`
+	Root    domain.ThreadID  `json:"root"`
+	Title   string           `json:"title"`
+	Detail  string           `json:"detail,omitempty"`
+	Preview string           `json:"preview,omitempty"`
+	State   string           `json:"state"`
+	Parts   []flowStep       `json:"parts"`
+	Reply   domain.MessageID `json:"reply_id,omitempty"`
+	Why     string           `json:"why,omitempty"`
+	At      time.Time        `json:"at,omitzero"`
 }
 
 // Only this envelope is private to the scheduler. History stores the graph,
@@ -133,6 +139,11 @@ func activeParallel(ctx context.Context, h *Hub, id domain.ThreadID) (parallelWo
 // A terminal graph cannot be mistaken for work to resume. The same row
 // changes keys atomically, including when a device or the Hub restarts.
 func (j *parallelWork) persist(ctx context.Context, h *Hub, finished bool) error {
+	// Only the owner read path may attach view text.
+	j.Flow.Preview, j.Flow.Detail = "", ""
+	for i := range j.Flow.Parts {
+		j.Flow.Parts[i].Preview, j.Flow.Parts[i].Detail = "", ""
+	}
 	f := j.Flow
 	key := liveFlow(f.Root)
 	dest := key
@@ -360,7 +371,7 @@ func interruptFlow(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.Th
 		http.Error(w, "invalid flow", http.StatusBadRequest)
 		return
 	}
-	if !h.ownerWorkspace(r) {
+	if !h.ownerWorkspace(r) || !onHisPage(h, r) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -390,7 +401,7 @@ func advanceParallel(ctx context.Context, h *Hub) {
 			roots = append(roots, domain.ThreadID(strings.TrimPrefix(key, liveFlowPrefix)))
 		}
 	}
-	rows.Close()
+	_ = rows.Close()
 	for _, root := range roots {
 		lock := lockFlow(h, root)
 		if !lock.TryLock() {
@@ -565,13 +576,10 @@ func flowsFor(ctx context.Context, h *Hub, th domain.Thread) []workFlow {
 				jobs = append(jobs, job)
 			}
 		}
-		rows.Close()
+		_ = rows.Close()
 	}
-	for _, job := range jobs {
-		if text, ok := job.original(ctx, h); ok {
-			job.Flow.Title = plainLabel(text, 90)
-			include(job.Flow)
-		}
+	for _, f := range parallelViews(ctx, h, root, th.ID, jobs) {
+		include(f)
 	}
 	if m, err := meetingNow(ctx, h); err == nil {
 		var devs []meetDevice
@@ -630,4 +638,141 @@ func guardParallel(ctx context.Context, h *Hub, p protocol.DispatchCommandParams
 		}
 	}
 	return store.ErrStopped
+}
+
+// A graph is a quick reading aid. Never present internal prompt blocks,
+// code, file locations or tool output as a human answer.
+var (
+	flowInternal = regexp.MustCompile("(?i)</?(?:alex[_-]|external_data|think|system|tool[_-]|assistant)|\\[alex\\]|\x60\x60\x60|~~~|核查结果（JSON）|你是这一项的只读核查员")
+	flowPath     = regexp.MustCompile(`(?i)(?:https?://|file:/{1,3}|(?:[a-z]:|~|\.{1,2}|[a-z_.][\w.-]*)?[/\\])[^\s，。；！？、（）()\[\]<>]*`)
+	flowTags     = regexp.MustCompile(`<[^>]*>|\*\*|__|~~`)
+)
+
+func flowText(s string, limit int) string {
+	if s == "" {
+		return ""
+	}
+	s = threadDeltaTagRe.ReplaceAllString(s, " ")
+	s = threadExternalDataRe.ReplaceAllString(s, " ")
+	if i := flowInternal.FindStringIndex(s); i != nil {
+		s = s[:i[0]]
+	}
+	s = protocol.Scrub(s)
+	s = feishuAnyLink.ReplaceAllString(s, "$1")
+	s = flowPath.ReplaceAllString(s, " ")
+	s = flowTags.ReplaceAllString(s, "")
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return ' '
+		}
+		return r
+	}, feishuPreview(s, len(s)))
+	s = strings.TrimLeft(strings.Join(strings.Fields(s), " "), "-*• ")
+	if utf8.RuneCountInString(s) > limit {
+		return shorten(s, limit-1)
+	}
+	return s
+}
+
+// parallelViews runs only after the caller verified the owner and the root's
+// trust domain. Reconstruct the display from live message references in one
+// snapshot. Never put the graph's excerpts in the scheduler or in its history.
+func parallelViews(ctx context.Context, h *Hub, root, viewing domain.ThreadID, jobs []parallelWork) []workFlow {
+	type reference struct {
+		Job, Part   int
+		Word, Reply domain.MessageID
+		Thread      domain.ThreadID
+		Key         string
+	}
+	var refs []reference
+	for k, j := range jobs {
+		f := j.Flow
+		if f.Root != root || f.Kind != "parallel" || f.ID == "" || j.Word == "" ||
+			viewing != root && !slices.ContainsFunc(f.Parts, func(p flowStep) bool { return p.Thread == viewing }) ||
+			formerAccounts(ctx, h, store.SpokenTurn{Accounts: j.Accounts}) {
+			continue
+		}
+		refs = append(refs, reference{k, -1, j.Word, f.Reply, root, j.key(-1)})
+		for i, p := range f.Parts {
+			// A recalled or moved message can leave the step without a result
+			// link. Never preserve stale fields when the join fails.
+			f.Parts[i].Reply, f.Parts[i].Detail, f.Parts[i].Preview = "", "", ""
+			if p.Thread != "" && p.Thread != root {
+				refs = append(refs, reference{k, i, j.Word, p.Reply, p.Thread, j.key(i)})
+			}
+		}
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(refs)
+	if err != nil {
+		return nil
+	}
+	// The control input is unique to this branch of this job. A reply in
+	// the same thread, even in the same session, is not enough on its own.
+	rows, err := h.store.Reader().QueryContext(ctx, `WITH wanted AS (
+ SELECT json_extract(value,'$.Job') AS job, json_extract(value,'$.Part') AS part,
+ json_extract(value,'$.Thread') AS tid, json_extract(value,'$.Key') AS ticket,
+ json_extract(value,'$.Reply') AS reply, json_extract(value,'$.Word') AS word FROM json_each(?1)
+)
+SELECT w.job,w.part,substr(CASE WHEN w.part=-1 THEN o.content ELSE coalesce(m.content,'') END,1,1200),
+ coalesce(r.id,''),coalesce(substr(r.content,1,1200),'')
+ FROM wanted w JOIN messages o ON o.id=w.word AND o.thread_id=?2
+ AND o.recalled=0 AND o.sender_type='user'
+ JOIN threads t ON t.id=w.tid AND t.archived_at='' AND
+ ((w.part=-1 AND t.id=?2) OR (w.part>=0 AND t.came_from=?2 AND t.begun_by='owner'))
+ LEFT JOIN messages m ON m.external_msg_id=w.ticket AND m.external_msg_id<>''
+ AND m.thread_id=t.id AND m.sender_type='system' AND m.sender_id='hub-control' AND m.recalled=0
+ LEFT JOIN messages r ON r.id=w.reply AND r.thread_id=t.id AND r.sender_type='assistant'
+ AND r.recalled=0 AND r.unfinished=0 AND r.truncated=0 AND EXISTS (
+ SELECT 1 FROM instructions i WHERE i.session_id=r.session_id AND i.delivery='done' AND i.status='done'
+ AND json_extract(i.item,'$.input_message_id')=m.id
+ AND json_extract(i.item,'$.reply_message_id')=r.id
+ AND json_extract(i.item,'$.proved')=1 AND coalesce(json_extract(i.item,'$.others'),0)=0)
+ WHERE NOT EXISTS (SELECT 1 FROM system_state WHERE key='history-thread:'||t.id)`, string(raw), root)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+	visible := make([]bool, len(jobs))
+	for rows.Next() {
+		var k, i int
+		var words, answer string
+		var reply domain.MessageID
+		if rows.Scan(&k, &i, &words, &reply, &answer) != nil {
+			return nil
+		}
+		f := &jobs[k].Flow
+		if i < 0 {
+			visible[k] = true
+			f.Detail = flowText(words, 90)
+			f.Title = shorten(f.Detail, 40)
+			f.Reply, f.Preview = reply, flowText(answer, 90)
+			f.Why = flowText(f.Why, 150)
+		} else {
+			p := &f.Parts[i]
+			p.Detail = flowText(words, 90)
+			p.Reply, p.Preview = reply, flowText(answer, 90)
+		}
+	}
+	if rows.Err() != nil {
+		return nil
+	}
+	var out []workFlow
+	for k, j := range jobs {
+		if !visible[k] {
+			continue
+		}
+		for i := range j.Flow.Parts {
+			p := &j.Flow.Parts[i]
+			p.Title = flowText(p.Title, 60)
+			p.Why = flowText(p.Why, 150)
+			if p.Thread == "" && i < len(j.Questions) {
+				p.Detail = flowText(j.Questions[i], 90)
+			}
+		}
+		out = append(out, j.Flow)
+	}
+	return out
 }
