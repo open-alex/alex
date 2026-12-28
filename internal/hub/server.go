@@ -1475,6 +1475,7 @@ func routes(h *Hub) *http.ServeMux {
 		writeJSON(w, http.StatusOK, map[string]any{"nodes": list})
 	})
 
+	mux.HandleFunc("POST /api/v1/nodes/{device}/upgrade", h.deviceUpgrade)
 	mux.HandleFunc("/api/v1/nodes/pair/tokens", h.handleCreatePairToken)
 	mux.HandleFunc("/api/v1/nodes/pair/exchange", h.handlePairExchange)
 	mux.HandleFunc("/api/v1/nodes/pair/install.sh", h.handleGetPairingInstallScript)

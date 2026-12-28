@@ -40,6 +40,9 @@ type nodeConn struct {
 	boundedWork    bool
 	oneTool        bool
 	version        string
+	commit         string
+	updatePlatform string
+	transferring   bool
 	nodeID         domain.NodeID
 	key            string // hash of the credentials it was let in with
 	conn           *websocket.Conn
@@ -263,6 +266,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.boundedWork = p.BoundedWork
 	nc.oneTool = p.OneTool
 	nc.version = p.Version
+	nc.commit, nc.updatePlatform = p.Commit, p.UpdatePlatform
 	nc.registered = true
 	nc.reportedActive = p.ActiveSessionIDs
 	delete(nh.refused, nodeID)
@@ -736,9 +740,15 @@ var (
 )
 
 func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method string, params any, timeout time.Duration) (json.RawMessage, error) {
+	return nh.callOn(ctx, nodeID, nil, method, params, timeout)
+}
+
+// Pin each update block to one registration. A reconnect or re-pair
+// invalidates any bytes in flight.
+func (nh *NodeHub) callOn(ctx context.Context, nodeID domain.NodeID, expected *nodeConn, method string, params any, timeout time.Duration) (json.RawMessage, error) {
 	nh.mu.Lock()
 	nc, ok := nh.conns[nodeID]
-	if !ok {
+	if !ok || expected != nil && expected != nc {
 		nh.mu.Unlock()
 		return nil, fmt.Errorf("node %q %w", nodeID, errNodeOffline)
 	}

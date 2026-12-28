@@ -483,6 +483,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 
 	case "up":
 		fs := flag.NewFlagSet("node up", flag.ContinueOnError)
+		allowUpdate := fs.Bool("allow-update", false, "let the owner update this standalone node over WSS while idle (stored pairing only)")
 		nodeIDFlag := fs.String("node-id", "", "stable node ID (defaults to --name)")
 		nameFlag := fs.String("name", "", "human-readable node name")
 		hubURLFlag := fs.String("hub-url", "", "Hub base URL (e.g. http://100.64.0.10:9740)")
@@ -499,6 +500,9 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		nodeName := strings.TrimSpace(*nameFlag)
 		tok := strings.TrimSpace(*tokFlag)
 		pairTok := cmp.Or(strings.TrimSpace(*pairTokFlag), strings.TrimSpace(os.Getenv("ALEX_PAIR_TOKEN")))
+		if *allowUpdate && (tok != "" || pairTok != "") {
+			return fmt.Errorf("--allow-update requires stored credentials; start again without --token or --pair-token")
+		}
 		// Without a name it is the one called like this computer, unless only another
 		// has run here. New credentials say nothing about whose folder they go into.
 		if nodeName == "" && (tok != "" || pairTok != "" || readLine(filepath.Join(cfg.Home, "nodes", hn), "token") != "") {
@@ -593,6 +597,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		defer stop()
 
 		d, err := node.NewDaemon(sigCtx, node.DaemonConfig{
+			AllowUpdate: *allowUpdate,
 			NodeID:      nodeID,
 			OtherIDs:    otherIDs,
 			NodeName:    nodeName,
@@ -617,6 +622,11 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		defer func(closeCtx context.Context) { _ = d.Close(closeCtx) }(context.WithoutCancel(ctx))
 		node.Log.Printf("%q starting (id=%s uds=per-session hub=%s harnesses=%s)", nodeName, nodeID, hubWS, strings.Join(hsNames, ","))
 		err = d.Run(sigCtx)
+		if errors.Is(err, node.ErrProgramUpdated) {
+			stop()
+			_ = d.Close(context.WithoutCancel(ctx))
+			return node.RestartUpdated(exe)
+		}
 		if errors.Is(err, context.Canceled) {
 			return nil
 		}

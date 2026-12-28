@@ -1,0 +1,19 @@
+package protocol
+
+import "github.com/open-alex/alex/internal/domain"
+
+// MethodDeviceUpdate never carries a command, URL, argument list or file
+// name. Blocks are scoped to the authenticated connection. A final empty
+// block commits a completely received and independently verified program.
+const MethodDeviceUpdate = "hub.update_program"
+
+const UpdateBlockSize = 1 << 20
+const MaxProgramSize = 256 << 20
+
+type DeviceUpdate struct {
+	Target     domain.BootstrapTarget `json:"target"`
+	FromCommit string                 `json:"from_commit"`
+	Offset     int64                  `json:"offset"`
+	Block      []byte                 `json:"block,omitempty"`
+	Cancel     bool                   `json:"cancel,omitempty"`
+}

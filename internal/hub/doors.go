@@ -133,6 +133,7 @@ var doors = map[string]door{
 	"PUT /api/v1/nodes/{device}":                    {who: ownerFromAfar},
 	"DELETE /api/v1/nodes/{device}":                 {who: ownerFromAfar},
 	"POST /api/v1/nodes/{device}/refresh-catalog":   {who: ownerFromAfar},
+	"POST /api/v1/nodes/{device}/upgrade":           {who: ownerSettingsPage},
 	"PUT /api/v1/tiers/{tier}":                      {who: ownerFromAfar},
 	"PATCH /api/v1/tiers/{tier}":                    {who: ownerFromAfar},
 	"PUT /api/v1/classifier":                        {who: ownerFromAfar},

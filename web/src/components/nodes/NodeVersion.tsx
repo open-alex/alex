@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { language } from "@/i18n";
 import type { NodeInfo, VersionInfo } from "@/api/client";
+import { NodeUpgrade } from "./NodeUpgrade";
 import { Badge } from "@/components/affect/badge-clean";
 
 export const cannotConnect = (node: NodeInfo) => Boolean(node.Refused && !node.Refused.Stranger);
@@ -40,11 +41,14 @@ function versionHint(node: NodeInfo, alex?: VersionInfo): string {
 export function NodeVersion({ node, alex, className = "" }: { node: NodeInfo; alex?: VersionInfo; className?: string }) {
   const hint = versionHint(node, alex);
   return (
+    <>
     <div className={`text-[11px] text-[var(--ink-3)] ${className}`} data-node-version={node.Name}>
       {node.Version ? buildLabel(node.Version, node.Commit) : t`版本未知`}
       {hint && (
         <span className={node.Status === "online" || node.Refused ? "text-[var(--attention-fg)]" : ""}>{language === "en" ? ", " : "，"}{hint}</span>
       )}
     </div>
+    <NodeUpgrade node={node} current={!!alex && node.Version===alex.version && node.Commit===alex.commit && node.Status==="online"} />
+    </>
   );
 }

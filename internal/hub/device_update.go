@@ -1,0 +1,291 @@
+package hub
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/version"
+)
+
+// No download address, install path or command comes from the browser. Its
+// digest identifies the exact program offered when the owner opened the page.
+type upgradeRequest struct {
+	Action string `json:"action"`
+	SHA256 string `json:"sha256"`
+	From   string `json:"from"`
+}
+type upgradePlan struct {
+	State    string                   `json:"state"`
+	Platform string                   `json:"platform"`
+	Version  string                   `json:"version"`
+	Commit   string                   `json:"commit"`
+	Target   version.Info             `json:"target"`
+	Packages []domain.BootstrapTarget `json:"packages"`
+}
+
+// A launch directory can be inside a project. Do not trust its bin/releases
+// for remote installs. Prefer the Hub program for its own architecture.
+func (h *Hub) upgradePrograms() []resolvedBootstrapTarget {
+	var out []resolvedBootstrapTarget
+	if !version.Release(version.Version, version.Commit) {
+		return out
+	}
+	for _, p := range supportedBootstrapPlatforms {
+		var paths []string
+		if !h.cfg.DisableSelfBinaryBootstrap && p.goos == runtime.GOOS && p.goarch == runtime.GOARCH {
+			if exe, e := os.Executable(); e == nil {
+				paths = append(paths, exe)
+			}
+		}
+		add := func(dir string) {
+			if dir != "" {
+				paths = append(paths, filepath.Join(dir, "alex-"+p.goos+"-"+p.goarch))
+			}
+		}
+		add(h.cfg.ReleasesDir)
+		if h.cfg.HomeDir != "" {
+			add(filepath.Join(h.cfg.HomeDir, "releases"))
+		}
+		for _, path := range paths {
+			art, err := h.hashFileCached(path)
+			if err != nil || art.size > protocol.MaxProgramSize || art.build.Version != version.Version || art.build.Commit != version.Commit {
+				continue
+			}
+			f, err := os.Open(path)
+			if err != nil {
+				continue
+			}
+			matches := version.MatchesRelease(f, p.goos, p.goarch, art.build.Version, art.build.Commit)
+			_ = f.Close()
+			if matches {
+				out = append(out, resolvedBootstrapTarget{path: path, meta: domain.BootstrapTarget{GOOS: p.goos, GOARCH: p.goarch, Version: art.build.Version, Commit: art.build.Commit, SHA256: art.sha256, SizeBytes: art.size}})
+				break
+			}
+		}
+	}
+	return out
+}
+
+func (h *Hub) upgradeBusy(ctx context.Context, id domain.NodeID) bool {
+	s := h.slots.Status(id)
+	if s.Queued+s.Active+s.WaitingApproval != 0 {
+		return true
+	}
+	turns, err := h.store.LiveTurns(ctx, "")
+	for _, turn := range turns {
+		if turn.Item.NodeID == id {
+			return true
+		}
+	}
+	return err != nil
+}
+
+func (h *Hub) planUpgrade(ctx context.Context, n domain.Node, targets []resolvedBootstrapTarget) (upgradePlan, *nodeConn) {
+	plan := upgradePlan{Version: n.Version, Commit: n.Commit, Target: version.Current(), Packages: []domain.BootstrapTarget{}}
+	if os, arch := n.Labels["os"], n.Labels["arch"]; os != "" && arch != "" {
+		plan.Platform = os + "/" + arch
+	}
+	h.nodes.mu.RLock()
+	conn := h.nodes.conns[n.ID]
+	var capable, occupied, transferring bool
+	if conn != nil && conn.registered {
+		plan.Version, plan.Commit = conn.version, conn.commit
+		capable = conn.updatePlatform != ""
+		if capable {
+			plan.Platform = conn.updatePlatform
+		}
+		occupied = len(conn.reportedActive) > 0
+		transferring = conn.transferring
+	} else {
+		conn = nil
+	}
+	h.nodes.mu.RUnlock()
+	for _, one := range targets {
+		if plan.Platform == "" || plan.Platform == one.meta.GOOS+"/"+one.meta.GOARCH {
+			plan.Packages = append(plan.Packages, one.meta)
+		}
+	}
+	switch {
+	case h.isLocalNode(ctx, n.ID):
+		plan.State = "local"
+	case transferring:
+		plan.State = "installing"
+	case conn != nil && plan.Version == plan.Target.Version && plan.Commit == plan.Target.Commit && version.Release(plan.Version, plan.Commit):
+		plan.State = "current"
+	case version.Advances(plan.Target.Version, plan.Version):
+		plan.State = "newer"
+	case conn == nil:
+		plan.State = "offline"
+	case occupied || h.upgradeBusy(ctx, n.ID):
+		plan.State = "busy"
+	case plan.Platform != "":
+		if len(plan.Packages) == 0 {
+			plan.State = "unavailable"
+		} else if capable && version.Release(plan.Version, plan.Commit) && version.Advances(plan.Version, plan.Target.Version) && plan.Commit != plan.Target.Commit {
+			plan.State = "ready"
+		} else {
+			plan.State = "manual"
+		}
+	default:
+		plan.State = "unknown"
+	}
+	return plan, conn
+}
+
+func (h *Hub) deviceUpgrade(w http.ResponseWriter, r *http.Request) {
+	setBootstrapSecurityHeaders(w)
+	ctx := r.Context()
+	n, err := h.store.GetNode(ctx, domain.NodeID(r.PathValue("device")))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	var req upgradeRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&req) != nil || dec.Decode(&struct{}{}) != io.EOF {
+		http.Error(w, "invalid update request", 400)
+		return
+	}
+	targets := h.upgradePrograms()
+	plan, conn := h.planUpgrade(ctx, n, targets)
+	if req.Action == "plan" {
+		writeJSON(w, 200, plan)
+		return
+	}
+	if req.Action != "install" && req.Action != "download" {
+		http.Error(w, "invalid update action", 400)
+		return
+	}
+	if req.From != plan.Commit || req.SHA256 == "" || plan.State == "current" || plan.State == "newer" || plan.State == "local" || plan.State == "installing" || req.Action == "install" && plan.State != "ready" {
+		writeJSON(w, 409, plan)
+		return
+	}
+	for _, one := range targets {
+		item := one.meta
+		if req.SHA256 != item.SHA256 || plan.Platform != "" && item.GOOS+"/"+item.GOARCH != plan.Platform {
+			continue
+		}
+		f, e := os.Open(one.path)
+		if e != nil {
+			http.Error(w, "release unavailable", 409)
+			return
+		}
+		defer func() { _ = f.Close() }()
+		sum := sha256.New()
+		size, err := io.Copy(sum, io.LimitReader(f, protocol.MaxProgramSize+1))
+		if err != nil || size != item.SizeBytes || hex.EncodeToString(sum.Sum(nil)) != item.SHA256 {
+			http.Error(w, "artifact integrity check failed", 409)
+			return
+		}
+		if _, err = f.Seek(0, io.SeekStart); err != nil {
+			http.Error(w, "release unavailable", 409)
+			return
+		}
+		if req.Action == "download" {
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", "attachment; filename=alex-"+item.GOOS+"-"+item.GOARCH)
+			w.Header().Set("X-Alex-Release-SHA256", item.SHA256)
+			w.Header().Set("Content-Length", strconv.FormatInt(item.SizeBytes, 10))
+			_, _ = io.Copy(w, f)
+			return
+		}
+		if err = h.pushProgram(ctx, n.ID, conn, item, plan.Commit, f); err != nil {
+			plan.State = "failed"
+			if errors.Is(err, errUpdateBusy) {
+				plan.State = "busy"
+			}
+			if errors.Is(err, errNoReply) {
+				plan.State = "uncertain"
+			}
+			writeJSON(w, 409, plan)
+			return
+		}
+		// Receipt only confirms delivery. The browser must see the replacement
+		// register on the same device ID with the advertised version and commit.
+		plan.State = "restart"
+		writeJSON(w, http.StatusAccepted, plan)
+		return
+	}
+	http.Error(w, "release no longer available", 409)
+}
+
+var errUpdateBusy = errors.New("device busy during update")
+
+func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, meta domain.BootstrapTarget, from string, src io.Reader) error {
+	nh := h.nodes
+	nh.mu.Lock()
+	if c == nil || nh.conns[id] != c || c.transferring || len(c.reportedActive) > 0 || c.updatePlatform != meta.GOOS+"/"+meta.GOARCH || c.commit != from {
+		nh.mu.Unlock()
+		return errUpdateBusy
+	}
+	c.transferring = true
+	nh.mu.Unlock()
+	defer func() { nh.mu.Lock(); c.transferring = false; nh.mu.Unlock() }()
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	req := protocol.DeviceUpdate{Target: meta, FromCommit: from}
+	transfer := func() error {
+		reply, err := nh.callOn(ctx, id, c, protocol.MethodDeviceUpdate, req, 12*time.Second)
+		if err != nil {
+			var refused *protocol.WireError
+			if errors.As(err, &refused) && refused.Code == protocol.CodeBusy {
+				return errUpdateBusy
+			}
+			return err
+		}
+		var ack struct {
+			OK bool `json:"ok"`
+		}
+		if json.Unmarshal(reply, &ack) != nil || !ack.OK {
+			return errNoReply
+		}
+		return nil
+	}
+	sent := false
+	defer func() {
+		if sent || req.Offset == 0 {
+			return
+		}
+		clean, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer stop()
+		_, _ = nh.callOn(clean, id, c, protocol.MethodDeviceUpdate, protocol.DeviceUpdate{Cancel: true}, time.Second)
+	}()
+	buf := make([]byte, protocol.UpdateBlockSize)
+	for req.Offset < meta.SizeBytes {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+		req.Block = buf[:min(int64(len(buf)), meta.SizeBytes-req.Offset)]
+		if _, err := io.ReadFull(src, req.Block); err != nil {
+			return err
+		}
+		if err := transfer(); err != nil {
+			return err
+		}
+		req.Offset += int64(len(req.Block))
+	}
+	if h.upgradeBusy(ctx, id) {
+		return errUpdateBusy
+	}
+	req.Block = nil
+	if err := transfer(); err != nil {
+		return err
+	}
+	sent = true
+	return nil
+}

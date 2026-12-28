@@ -31,6 +31,7 @@ import (
 )
 
 type DaemonConfig struct {
+	AllowUpdate     bool // Explicit, local opt-in of a standalone node up process.
 	NodeID          string
 	OtherIDs        []string // tried in turn when the Hub refuses the device under NodeID
 	NodeName        string
@@ -56,9 +57,10 @@ type Daemon struct {
 	eventMu        sync.Mutex // journal order, reconnect replay and live delivery
 	activeCommands map[domain.SessionID]string
 	dirSlots       chan struct{}
-	jobs           sync.WaitGroup
-	lines          sync.Map // a lock for each kind of request to a session
-	moving         sync.Map // a lock for each session's changes
+	jobs           nodeJobs
+	update         programTransfer // current WS reader only
+	lines          sync.Map        // a lock for each kind of request to a session
+	moving         sync.Map        // a lock for each session's changes
 	cfg            DaemonConfig
 	journal        *Journal
 	closed         bool
@@ -297,6 +299,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 		}
 		started := time.Now()
 		err := d.connectOnce(ctx)
+		if errors.Is(err, ErrProgramUpdated) {
+			return err
+		}
 		var delay time.Duration
 		if errors.Is(err, ErrProtocolMismatch) {
 			protoDelay = nextProtoBackoff(protoDelay)
@@ -381,6 +386,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		return err
 	}
 	c.SetReadLimit(protocol.MaxWSFrameBytes)
+	defer d.update.discard()
 	d.mu.Lock()
 	d.conn = c
 	d.mu.Unlock()
@@ -408,6 +414,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	d.eventMu.Unlock()
 	regID := domain.NewID("reg")
 	regParams, _ := json.Marshal(protocol.NodeRegisterParams{
+		UpdatePlatform: d.updatePlatform(),
 		ManagedVersion: protocol.ManagedTextResources, ManagedCodex: d.grant != nil,
 		BoundedWork:      d.grant != nil || d.cfg.Adapters[domain.HarnessFake] != nil,
 		OneTool:          true,
@@ -551,6 +558,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	}
 
 	switch msg.Method {
+	case protocol.MethodDeviceUpdate:
+		return d.receiveProgram(ctx, c, msg)
 	case protocol.MethodDispatchCommand:
 		var p protocol.DispatchCommandParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
