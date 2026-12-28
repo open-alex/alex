@@ -539,8 +539,14 @@ func TestCodexAsksWhereTheOwnerWantsToBeAsked(t *testing.T) {
 		s.Helper()
 		var turns []string
 		waitForCondition(s.T, 15*time.Second, func() bool {
-			raw, _ := os.ReadFile(filepath.Join(s.dir, "told"))
-			turns = slices.DeleteFunc(strings.Split(string(raw), "\n"), func(line string) bool { return !strings.Contains(line, `"turn/start"`) })
+			raw, err := os.ReadFile(filepath.Join(s.dir, "told"))
+			if err != nil && !os.IsNotExist(err) {
+				s.Fatal(err)
+			}
+			// The stand-in may still be appending a long request when we see "turn/start".
+			turns = slices.DeleteFunc(strings.SplitAfter(string(raw), "\n"), func(line string) bool {
+				return !strings.HasSuffix(line, "\n") || !strings.Contains(line, `"turn/start"`)
+			})
 			return len(turns) >= n
 		}, "Codex to be given turn "+fmt.Sprint(n))
 		var msg struct{ Params map[string]any }
