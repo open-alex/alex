@@ -322,6 +322,7 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await expect(inline.locator("[data-flow-summary]")).toHaveAttribute("href", result);
     await expect(page.locator("main").getByText(final, { exact: true })).toHaveCount(1);
     await checkLayout(inline);
+    await expect(page.locator("main [data-system-notice]").filter({ hasText: "正在汇总" })).toHaveCount(0);
     await capture(page, "inline-branches");
     // Keep the original draft and follow each real thread, not a local copy of the preview.
     const composer = page.locator("main textarea:visible");
@@ -332,6 +333,9 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
       await jump(page, link, "/c/" + ids[i] + "?reply=" + branch.reply_id);
       await expect(origin).toHaveAttribute("data-flow-origin", id);
       await expect(origin).toContainText(plan.parts[i].title);
+      await expect(button(origin, "子会话详情").getByText("子会话详情", { exact: true })).toBeVisible();
+      await expect(page.locator("main [data-flow-label]")).toHaveText("子任务回复");
+      await expect(page.locator("main .hm-banner")).toHaveCount(0);
       const info = await detail(request, ids[i]);
       const message = info.messages.find(m => m.ID === branch.reply_id);
       expect(message.SessionID).toBeTruthy();
@@ -368,6 +372,8 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
       }
       await jump(page, origin.locator("[data-return-summary]"), result);
       await expect(page.locator(`#reply-${finished.reply_id}.is-highlighted [data-turn-answer]`)).toHaveText(final);
+      await expect(page.locator("main [data-flow-label]")).toHaveText("汇总回复");
+      await expect(page.locator("main .hm-banner")).toHaveCount(0);
       await expect(composer).toHaveValue("待核对发票抬头");
     }
     await checkLayout(inline);
@@ -386,6 +392,7 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     const found = page.locator(`#reply-${sourceID}.is-highlighted [data-user-message]`);
     await expect(found).toContainText(original);
     await expect(found).toBeInViewport();
+    await expect(page.locator("main [data-flow-label]")).toHaveText("原问题");
     await capture(page, "original");
     await openFlow(page);
     await checkLayout(dialog);

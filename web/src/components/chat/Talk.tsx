@@ -9,7 +9,7 @@ import { Answer } from "@/components/chat/Answer";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { extractDeltaBlock, harnessShortFromSender, placeLooseRuns, sanitizeDisplayText } from "@/components/chat/chatUtils";
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
-import { InlineFlow, branchOf } from "@/components/chat/FlowDialog";
+import { InlineFlow, branchOf, flowActive } from "@/components/chat/FlowDialog";
 import { HandoverCard } from "@/components/chat/HandoverCard";
 import { isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
 import { Matter } from "@/components/chat/Matter";
@@ -50,6 +50,7 @@ interface Props {
   readAt: number;
   /** 从搜索或首页点过来，要找的那一句，和它里面搜的字。 */
   reply: string;
+  flowLabel?: string;
   /** 不是找到的，是往前翻到的。 */
   older?: boolean;
   words: string[];
@@ -82,7 +83,7 @@ const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
   (m.SenderID === "hub-interrupted" || (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content)));
 
 /** 点开的一条对话，从早到晚。说过的话、回答、步骤和卡片，和首页是同一套。 */
-export function Talk({ detail, readAt, reply, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onPutBack, onTake, onQuote, onOpenDiff, onError, children }: Props) {
+export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onPutBack, onTake, onQuote, onOpenDiff, onError, children }: Props) {
   const [, navigate] = useLocation();
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
   const available = useAvailability(nodes);
@@ -91,7 +92,8 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
   // Keep the join next to the actual rich answer. Until it exists (or
   // when reading a page with just the question), attach to its source.
   const [openFlows, setOpenFlows] = useState<Record<string, boolean>>({});
-  const placements = useMemo(() => {
+  const { placements, joined } = useMemo(() => {
+    const joined = new Set<string>();
     const byLine = new Map<string, NonNullable<ThreadDetail["flows"]>>();
     const flows = detail.flows?.filter(f => f.kind === "parallel" && f.root === id && f.source_id);
     if (flows?.length) {
@@ -103,9 +105,10 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
         const line = answer && answer.SenderType === "assistant" && !answer.Recalled ? answer :
           source?.SenderType === "user" ? source : undefined;
         if (line) byLine.set(line.ID, [...(byLine.get(line.ID) ?? []), flow]);
+        if (line && line === answer && !flowActive(flow)) joined.add(`parallel:${flow.id}:-1`);
       }
     }
-    return byLine;
+    return { placements: byLine, joined };
   }, [detail.flows, id, msgs]);
   const lastQuestion = placements.size ? msgs.filter(m => m.SenderType === "user").at(-1)?.ID : undefined;
   const found = turned ? "" : reply;
@@ -214,6 +217,9 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
     }
 
     if (m.SenderType === "system") {
+      // Once the answer and diagram are visible, the dispatch notice would
+      // still say “merging”. Keep it when directly addressed or recalled.
+      if (m.SenderID === "hub-control" && m.ExternalMsgID && joined.has(m.ExternalMsgID) && m.ID !== reply) return null;
       if (m === lastBreak) return brokenOff(m);
       if (m.SenderID === "hub-compacted") return <Line icon="collapseAll" data-summed-up=""><span>{m.Content}</span></Line>; // by the executor, to go on with less
       if (tellsOfBreak(m)) return <Line icon="stop" data-historical-interrupt=""><span>{t`上一轮没做完就断了`}</span></Line>;
@@ -303,7 +309,7 @@ export function Talk({ detail, readAt, reply, older: turned, words, live, runs, 
             {before && <div data-line={"before " + m.ID} className="companion-vrow"><Answer id={"before " + m.ID} text="" steps={before} active={going(before)} session={m.SessionID} onOpenDiff={onOpenDiff} /></div>}
             {m.SenderType === "assistant" && diagrams}
             <div id={"reply-" + m.ID} data-line={m.ID} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
-              {m.ID === found && <span className="hm-found">{t`找到的这条`}</span>}
+              {m.ID === found && <span className="hm-found" data-flow-label={flowLabel ? "" : undefined}>{flowLabel ?? t`找到的这条`}</span>}
               {row(m, i)}
             </div>
             {m.SenderType === "user" && diagrams}

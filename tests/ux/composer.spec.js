@@ -1,7 +1,9 @@
 import { once } from "node:events";
 import http from "node:http";
+import { join } from "node:path";
 import { test, expect, capture, inMenu } from "./fixture.js";
-import { enter, mine } from "./home.js";
+import { openFixtureDatabase } from "./fixture-db.js";
+import { enter, mine, reach } from "./home.js";
 import { talk } from "./sidebar.js";
 
 // 首页和对话页的输入框是同一套规则，同一组动作各走一遍。
@@ -233,6 +235,100 @@ for (const { name, path, sendName } of boxes) {
     }
   });
 }
+
+test.describe(() => {
+  test.use({ entry: "domain" });
+  test("空框按上键只放回本页手输的上一句，引用、附件和子会话不带回", async ({ page, request, hubHome }) => {
+    const prompts = sends(page);
+    const editor = box(page);
+    const up = async (value = "") => {
+      await editor.press("ArrowUp");
+      await expect(editor).toHaveValue(value);
+    };
+    const say = async (words) => {
+      await editor.fill(words);
+      await button(page, "发送消息").click();
+      await expect(page.locator('[id^="reply-"] [data-turn-answer]').filter({ hasText: "ack: " + words.split("\n")[0] })).toBeVisible();
+      return new URL(page.url()).pathname.split("/").pop();
+    };
+    await page.goto("/c");
+    await expect(page.locator("[data-remote-access]")).toContainText("已登录 · 本人");
+    await up();
+    const words = "核对采购交期\n列出仓库的收货时段";
+    const first = await say(words);
+    await editor.fill("  ");
+    await up("  ");
+    await editor.fill("一行\n另一行");
+    await up("一行\n另一行");
+    await editor.fill("");
+    // 输入法选字、按住上键不放和组合键都要把按键留给浏览器。
+    expect(await editor.evaluate(el =>
+      [{ isComposing: true }, { keyCode: 229 }, { repeat: true }, { altKey: true }, { shiftKey: true }, { ctrlKey: true }, { metaKey: true }]
+        .every(opts => el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true, ...opts }))),
+    )).toBe(true);
+    await expect(editor).toHaveValue("");
+    const row = page.locator(".companion-vrow").filter({ has: page.locator("[data-user-message]") }).first();
+    await reach(page, row, button(row, "引用这句"));
+    await expect(page.locator("[data-quoting]")).toBeVisible();
+    await up();
+    await button(page, "去掉引用").click();
+    await page.locator("input[type=file]").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("brief") });
+    await expect(page.locator("[data-pending-attachments]")).toContainText("notes.txt");
+    await up();
+    await button(page, "移除 notes.txt").click();
+
+    const permission = page.locator("[data-perm-trigger]");
+    await permission.click();
+    await page.locator('[data-perm-option="auto"]').click();
+    await expect(permission).toHaveText("自动");
+    await up(words);
+    await expect(editor).toBeFocused();
+    await expect(permission).toHaveText("自动");
+    await expect(page.locator("[data-pending-attachments], [data-quoting]")).toHaveCount(0);
+    expect(prompts).toEqual([words]);
+    await editor.fill("");
+    await button(page, "新建对话").click();
+    await expect(page).toHaveURL("/c");
+    await up();
+    const second = await say("计算含税费用");
+    expect(second).not.toBe(first);
+    await up("计算含税费用");
+    await editor.fill("");
+
+    // 只在临时库补上派生关系。保留这页已确认的编号，检查子会话也不会误用它。
+    const db = openFixtureDatabase(join(hubHome, "alex.db"));
+    try {
+      expect(db.prepare("UPDATE threads SET came_from=? WHERE id=?").run(first, second).changes).toBe(1);
+    } finally { db.close(); }
+    expect((await request.patch("/api/v1/threads/" + second, { data: { title: "采购费用核查" } })).ok()).toBeTruthy();
+    const parent = page.locator("[data-came-from]");
+    await expect(parent).toBeVisible();
+    await up();
+    await parent.click();
+    await expect(page).toHaveURL("/c/" + first);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(editor).toHaveAttribute("aria-keyshortcuts", "ArrowUp");
+    await up(words);
+    await editor.fill("");
+    expect(prompts).toEqual([words, "计算含税费用"]);
+
+    // 最新输入已撤回，不能跳过它把第一句带回来。只是回环 Hub 的隐藏操作。
+    const last = "再核对运费";
+    await say(last);
+    await up(last);
+    await editor.fill("");
+    const detail = await (await request.get("/api/v1/threads/" + first)).json();
+    const message = detail.messages.find(m => m.SenderType === "user" && m.Content === last);
+    expect((await request.post("/api/v1/channels/feishu/recall", { data: { message_id: message.ExternalMsgID } })).ok()).toBeTruthy();
+    await expect(page.locator("#reply-" + message.ID)).toContainText("正文已隐藏");
+    await up();
+    await say("补充验收时间");
+    await page.reload();
+    await expect(answer(page, "补充验收时间")).toBeVisible();
+    await up();
+    expect(prompts).toEqual([words, "计算含税费用", last, "补充验收时间"]);
+  });
+});
 
 test("草稿按对话分开，互不串也互不清", async ({ page, request }) => {
   const [first, second] = [await start(request, "第一组"), await start(request, "第二组")];

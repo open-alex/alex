@@ -19,6 +19,7 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onToggleTheme: () => void;
+  onNextConversation: () => void;
   /** 手机上没有左栏 */
   onToggleSidebar?: () => void;
   dark: boolean;
@@ -60,7 +61,7 @@ export const paletteOpens = (open: () => void) => {
   return () => { openPalette = () => {}; };
 };
 
-export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSidebar, dark }: Props) {
+export function CommandPalette({ open, onOpenChange, onToggleTheme, onNextConversation, onToggleSidebar, dark }: Props) {
   const ownerPage = useOwnerPage();
   const [query, setQuery] = useState("");
   const [, navigate] = useLocation();
@@ -210,6 +211,15 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
             </Command.Group>}
 
             <Command.Group heading={<Heading>{t`操作`}</Heading>}>
+              <Command.Item className="mi" value={t`下一个等你处理的对话`} aria-label={t`下一个等你处理的对话`}
+                aria-keyshortcuts="Meta+Alt+A Control+Alt+A" onSelect={() => {
+                  onOpenChange(false);
+                  onNextConversation();
+                }}>
+                <Slot><Icon name="chat" /></Slot>
+                <span className="grow ell">{t`下一个等你处理的对话`}</span>
+                <span aria-hidden className="r hidden sm:inline">{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘⌥A" : "Ctrl+Alt+A"}</span>
+              </Command.Item>
               <Command.Item className="mi" onSelect={() => go("/models")}><Slot><Icon name="sparkles" /></Slot><span className="grow ell">{t`配置多层模型与执行器`}</span></Command.Item>
               <Command.Item className="mi" onSelect={() => {
                 onToggleTheme();

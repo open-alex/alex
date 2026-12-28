@@ -169,6 +169,7 @@ export function FlowOrigin({ branch, session, node }: {
         aria-label={t`子会话详情`} title={t`子会话详情`} onClick={() => setExpanded(!expanded)}>
         <GitBranch size={15} aria-hidden />
         <span className="wf-origin-title" dir="auto">{part.title}</span>
+        <span className="wf-details-label">{t`子会话详情`}</span>
         <ChevronDown size={14} aria-hidden />
       </button>
       <span className="wf-origin-state">{statusText(part.state)}</span>

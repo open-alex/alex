@@ -3,16 +3,25 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useSyncExternalStore, type KeyboardEvent, type SetStateAction } from "react";
 import { api, type HubStatus, type SendChatResult } from "@/api/client";
 import { subscribeToStream } from "@/api/useEvents";
-import { answered, HubError } from "@/api/webAccess";
+import { answered, HubError, onLoggedIn } from "@/api/webAccess";
 import type { PendingAttachment } from "@/components/chat/MediaAttachments";
 import type { Choice } from "./choice";
 import { forgetAllAttachments, isReady, keep, readFiles, release, revive, useAttachments, writeFiles, type Kept } from "./attachments";
 
 /** 首页和对话页共用：回车发送；Shift+回车，或触屏上的回车换行；⌘/Ctrl+回车总是发送。 */
-export function sendOnEnter(send: () => void) {
+export function sendOnEnter(send: () => void, restore?: () => void) {
   return (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // 选字的回车不是发送。Safari 先结束组字才发出这个键，isComposing 已经是 false，只剩键码 229。
-    if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.key === "ArrowUp") {
+      const el = e.currentTarget;
+      if (!restore || e.defaultPrevented || e.repeat || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey ||
+        el.disabled || el.readOnly || el.value !== "" || el !== document.activeElement) return;
+      e.preventDefault();
+      restore();
+      return;
+    }
+    if (e.key !== "Enter") return;
     const newline = e.shiftKey || e.altKey || window.matchMedia("(pointer: coarse)").matches;
     if (newline && !e.metaKey && !e.ctrlKey) return;
     e.preventDefault();
@@ -83,6 +92,13 @@ const SENT = "alex.sent.";
 /** 框旁边选好的项也是一份草稿，见 choice.ts。 */
 export const CHOICE = "choice.";
 const drafts = new Map<string, string>();
+// The visible sender name alone cannot prove that a person typed this
+// request. Keep just the last acknowledged composer id per conversation
+// for this sign-in. Never keep another copy of the words or attachments.
+let typed = new Map<string, string>();
+export const typedHere = (thread: string, number?: string) => !!number && typed.get(thread) === number;
+const forgetTyped = () => { typed = new Map(); };
+onLoggedIn(forgetTyped);
 const sent = new Map<string, Sent[]>();
 /** 这一页正在管的编号。刷新以后就没有了。 */
 const live = new Set<string>();
@@ -310,6 +326,8 @@ async function ask(number: string) {
 }
 
 type Way = {
+  /** Direct typing in a personal conversation, not a generated command or retry. */
+  typedInChat?: boolean;
   /** 现在能不能交出去，不能就先留在这一页。 */
   away?: () => boolean;
   /** 轮到它了，备好要交的东西。id 是它这时候在哪个输入框，前一句刚开出对话的，已经是那条对话。没有 post 就是交过了，只问送到没有。 */
@@ -322,9 +340,11 @@ type Way = {
  * 把一句话交出去，一直管到有着落。同一个输入框里按先后一句一句交，前一句没送到，后面的就先停下，免得没头没尾地送过去。
  * 没等到回音的不当成没送到，按编号问清楚了再说。
  */
-export async function send(id: string, it: Sent, { away, post, arrived }: Way) {
+export async function send(id: string, it: Sent, { away, post, arrived, typedInChat }: Way) {
   const { number } = it;
   if (live.has(number)) return;
+  // A response from before a login change writes only to the old map.
+  const receipts = typedInChat ? typed : undefined;
   live.add(number);
   let over!: (failed?: string) => void;
   const queue = it.to ?? it.apart ?? id;
@@ -370,6 +390,7 @@ export async function send(id: string, it: Sent, { away, post, arrived }: Way) {
     release(got.it.files);
     if (!got.it.apart) writeChoice(got.id, changed(got.it.picked, readChoice(got.id)));
     if (got.id === NEW && res.thread_id) follow(got.it, res.thread_id);
+    if (res.thread_id) receipts?.set(res.thread_id, number);
     arrived(res, got.id, got.it);
   } catch (e) {
     failed = number;
@@ -407,6 +428,7 @@ export const isGoing = (it: Sent) => it.at !== "lost" && it.at !== "box";
 
 /** 退出登录时用，之后页面会整页重载。 */
 export function forgetTextDrafts() {
+  forgetTyped();
   drafts.clear();
   sent.clear();
   forgetAllAttachments();

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
 import { useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import { api, type CopyInfo, type MessageInfo, type PermissionMode } from "@/api/client";
+import { useOwnerPage } from "@/api/webAccess";
 import { extractDeltaBlock, withDecisions } from "@/components/chat/chatUtils";
 import { Composer, type Citable } from "@/components/chat/Composer";
 import { CopyNotice } from "@/components/chat/CopyNotice";
@@ -28,7 +29,7 @@ import { OwnerAsk } from "@/components/OwnerAsk";
 import { useNewTalk, write } from "@/components/shell/useNewTalk";
 import { useAttachments } from "@/lib/attachments";
 import { goOn, overrideOf, runsOn, tierOf, useChoice, type Choice, type Offer, type Quoted } from "@/lib/choice";
-import { contents, isGoing, NEW, noDevice, readSent, send as handOver, sentence, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
+import { contents, isGoing, NEW, noDevice, readSent, send as handOver, sentence, take, tierToSend, typedHere, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { useAvailability } from "@/components/models/availability";
 import { initialPermission, tierName } from "@/lib/permission";
 import { useFailure } from "@/lib/useFailure";
@@ -274,6 +275,17 @@ export function ChatPage() {
   const stopping = isDetached ? stopNote : undefined;
   const composerBlockedByDetach = isDetached && !forceNewOnDetached;
   const shut = composerBlockedByDetach || threadUnavailable;
+  const owner = useOwnerPage();
+  const directChat = owner && mainTab === "chat" && !replyID && !jump?.older && !past && !branch && !isDetached &&
+    !detailQ.isError && (!activeId || (detailQ.data?.thread.ID === activeId && !detailQ.data.read_only &&
+      !detailQ.data.thread.group && !detailQ.data.came_from));
+  // Do not walk past an inaccessible or withdrawn request to an older one.
+  const recent = useMemo(() => msgs.filter(m => m.SenderType === "user").at(-1), [msgs]);
+  const previous = directChat && activeId && !lost.all.length && !detailQ.data?.followups?.length && recent &&
+    recent.ThreadID === activeId && recent.SenderID === "web" && recent.Direction === "inbound" &&
+    !recent.Recalled && !recent.Truncated && !recent.Unfinished && !recent.Attachments?.length &&
+    typedHere(recent.ThreadID, recent.ExternalMsgID)
+    ? () => extractDeltaBlock(recent.Content).clean : undefined;
   const sessNodeName = sess
     ? (nodes.find((n) => n.ID === sess.NodeID)?.Name ?? sess.NodeID)
     : "";
@@ -288,8 +300,17 @@ export function ChatPage() {
     : branchMessage && sess && msgs.some(m => m.ID === branchMessage && m.SessionID === sess.ID && !m.Recalled)
       ? sess : undefined;
   const branchNode = nodes.find(n => n.ID === branchSession?.NodeID)?.Name || branchSession?.NodeID;
-  const branchTarget = !!branch && !!replyID && reading && !past && !jump?.words?.length && !jump?.older &&
-    (replyID === branch.part.reply_id || replyID === branch.part.source_id);
+  // Derive the landing label from the verified flow and message IDs only.
+  // Search, paging and missing messages keep their own navigation.
+  const landing = replyID && reading && !jump?.words?.length && !jump?.older;
+  const flowTarget = landing && detailQ.data?.flows?.find(f => f.kind === "parallel" && f.root === activeId &&
+    (f.reply_id === replyID || f.source_id === replyID));
+  let flowLabel: string | undefined;
+  if (flowTarget) flowLabel = flowTarget.reply_id === replyID ? t`汇总回复` : t`原问题`;
+  else if (landing && part) {
+    if (part.reply_id === replyID) flowLabel = t`子任务回复`;
+    else if (part.source_id === replyID) flowLabel = t`子任务`;
+  }
   const allTraceRuns = useMemo(() => {
     const runs = new Map((detailQ.data?.tool_runs ?? []).map((r) => [r.id, r]));
     for (const [id, run] of Object.entries(live.liveTools)) if (!runs.get(id)?.message_id) runs.set(id, run);
@@ -320,6 +341,7 @@ export function ChatPage() {
     // 他刚说的那句排在最后，不管正翻到哪儿都看得见。别的都不会把页面拉下去。
     requestAnimationFrame(() => talk.current?.toEnd());
     void handOver(draftId, it, {
+      typedInChat: directChat && !what && !choice.quote && !it.files.length && !!it.text.trim() && currentPerm !== "plan",
       arrived,
       // 有一轮在做时，总台会替本人把话留着。
       away: noOnlineNodes && !canStop ? () => noDevice(qc) : undefined,
@@ -454,6 +476,7 @@ export function ChatPage() {
                     detail={detailQ.data}
                     readAt={detailQ.dataUpdatedAt}
                     reply={replyID}
+                    flowLabel={flowLabel}
                     older={jump?.older}
                     words={jump?.words ?? NO_WORDS}
                     live={live}
@@ -462,7 +485,7 @@ export function ChatPage() {
                     canStop={canStop}
                     notices={<>
                       {branch && <FlowOrigin branch={branch} session={branchSession} node={branchNode} />}
-                      {replyID && !branchTarget && <div className="hm-banner"><Banner icon={<Icon name="search" />}
+                      {replyID && (!flowLabel || past) && <div className="hm-banner"><Banner icon={<Icon name="search" />}
                         title={reading ? jump?.older ? t`正在看以前说的` : t`正在看这条消息前后的对话` : t`没有找到这条消息`}
                         acts={<button type="button" className="btn xs" onClick={() => navigate("/c/" + activeId)}>{t`返回最新对话`}</button>} /></div>}
                     </>}
@@ -518,7 +541,7 @@ export function ChatPage() {
                     id={draftId}
                     onSend={() => send()}
                     sendLabel={t`发送消息`}
-                    talk={{ session: sess, node: sessNodeName, workDir: detailQ.data?.work_dir, inCopy, shut, stop: canStop ? { settling: !!stopNote, onStop: () => interruptMut.mutate(activeId!) } : undefined }}
+                    talk={{ session: sess, node: sessNodeName, workDir: detailQ.data?.work_dir, inCopy, shut, previous, stop: canStop ? { settling: !!stopNote, onStop: () => interruptMut.mutate(activeId!) } : undefined }}
                     citable={citable}
                     over={over}
                     away={noOnlineNodes && !canStop}

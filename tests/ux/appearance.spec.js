@@ -64,6 +64,35 @@ const slide = async (page, name, key) => {
 
 test.describe("域名入口", () => {
   test.use({ entry: "domain" });
+  test("在另一标签页调整正文与代码字号，会话同步且不丢输入", async ({ page, context, hubHome }) => {
+    const talk = await conversation(page, hubHome);
+    await page.goto(talk);
+    const article = page.locator(".alex-codex-prose").filter({ hasText: "改好了" });
+    const prose = article.locator("p").first(), code = article.locator("pre").first();
+    await expect(code).toBeVisible();
+    const before = { text: await px(prose), code: await px(code) };
+    const composer = page.locator("main textarea:visible");
+    await composer.fill("还需要核对一份记录");
+    await page.evaluate(() => { window.originalEditor = document.querySelector("main textarea"); });
+    const settings = await context.newPage();
+    try {
+      await settings.goto("/settings?section=appearance");
+      await slide(settings, "对话正文", "End");
+      await expect.poll(() => px(prose)).toBeCloseTo(before.text * 1.5, 1);
+      expect(await px(code)).toBe(before.code);
+      await slide(settings, "代码和命令输出", "Home");
+      await expect.poll(() => px(code)).toBeCloseTo(before.code * 0.85, 1);
+      expect(await px(prose)).toBeCloseTo(before.text * 1.5, 1);
+      await capture(page, "other-tab-sized");
+      await settings.getByRole("button", { name: "恢复默认字号" }).click();
+      await expect.poll(() => px(prose)).toBe(before.text);
+      await expect.poll(() => px(code)).toBe(before.code);
+      await expect(composer).toHaveValue("还需要核对一份记录");
+      expect(await composer.evaluate(el => el === window.originalEditor)).toBe(true);
+    } finally {
+      await settings.close();
+    }
+  });
   for (const width of [390, 1440])
     test(width + "px 对话正文和代码的字号分开调，刷新后还在，页面不横向滚动", async ({ page, hubHome }) => {
       await page.setViewportSize({ width, height: 860 });

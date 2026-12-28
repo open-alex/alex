@@ -1368,6 +1368,10 @@ msgstr "Move up"
 msgid "上轮还有内容要核对，正在等执行位置。"
 msgstr "Some items still need checking. Waiting for a free slot."
 
+#: src/shell/CommandPalette.tsx
+msgid "下一个等你处理的对话"
+msgstr "Next chat needing attention"
+
 #. placeholder {0}: m.Ledger.next_action
 #: src/pages/MissionsPage.tsx
 msgid "下一步　{0}"
@@ -3798,6 +3802,10 @@ msgstr "Original message recalled"
 msgid "原话或记录已变，请取消后重新选择。"
 msgstr "The source or note has changed. Cancel and choose again."
 
+#: src/pages/ChatPage.tsx
+msgid "原问题"
+msgstr "Original question"
+
 #: src/pages/AutomationsPage.tsx
 msgid "去「渠道」页"
 msgstr "Open Channels"
@@ -4963,8 +4971,13 @@ msgid "好"
 msgstr "OK"
 
 #: src/components/home/TaskPane.tsx
+#: src/pages/ChatPage.tsx
 msgid "子任务"
 msgstr "Subtasks"
+
+#: src/pages/ChatPage.tsx
+msgid "子任务回复"
+msgstr "Subtask reply"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "子会话"
@@ -8213,6 +8226,10 @@ msgstr "No verified package is available for this platform."
 msgid "暂时没有进行中或需要处理的任务。"
 msgstr "Nothing is in progress or needs attention."
 
+#: src/shell/Shell.tsx
+msgid "暂时读不到待处理对话"
+msgstr "Can’t load chats needing attention right now"
+
 #: src/components/models/ExecSheet.tsx
 msgid "暂未探测到模型目录，可点击下方按钮全部设备刷新。"
 msgstr "No model catalog detected yet. Use the button below to refresh all devices."
@@ -9498,6 +9515,10 @@ msgstr "Summary"
 msgid "汇总中"
 msgstr "Summarizing"
 
+#: src/pages/ChatPage.tsx
+msgid "汇总回复"
+msgstr "Combined reply"
+
 #: src/pages/SettingsPage.tsx
 msgid "沟通偏好"
 msgstr "Communication preferences"
@@ -9622,6 +9643,10 @@ msgstr "Drop the changes that were not put back, too"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "没有丢掉：{0}"
 msgstr "Not discarded: {0}"
+
+#: src/shell/Shell.tsx
+msgid "没有其他等你处理的对话"
+msgstr "No other chats need your attention"
 
 #: src/components/home/AnswerRow.tsx
 msgid "没有写明原因"

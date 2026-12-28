@@ -213,7 +213,7 @@
 @media (max-width: 365px) {
   .wf-origin-state, .wf-origin > svg { display: none; }
 }
-.wf-context { flex: none; min-width: 0; }
+.wf-context { flex: none; min-width: 0; container: flow-origin / inline-size; }
 .wf-origin-name {
   display: flex;
   align-items: center;
@@ -225,6 +225,20 @@
   cursor: pointer;
 }
 .wf-origin-name svg { flex: none; }
+.wf-details-label { color: var(--aui-info); white-space: nowrap; flex: none; }
+.wf-origin-name:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 2px; border-radius: 6px; }
+/* The phone header already names the child. Keep the action readable. */
+@container flow-origin (max-width: 540px) {
+  .wf-origin-title { display: none; }
+  .wf-origin-name { min-height: 42px; }
+}
+@container flow-origin (max-width: 390px) {
+  .wf-origin-state { display: none; }
+  .wf-origin { flex-wrap: wrap; row-gap: 0; }
+}
+@container flow-origin (max-width: 340px) {
+  .wf-origin-name > svg:first-child { display: none; }
+}
 .wf-origin-name[aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
 .wf-origin-name:hover .wf-origin-title, .wf-session a { color: var(--aui-info); }
 .wf-session {

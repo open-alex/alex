@@ -1,24 +1,30 @@
 import { followLanguage } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { api } from "@/api/client";
 import { reconnectIfCut, useHubEvents } from "@/api/useEvents";
 import { Seats, usePhone, useSeat } from "@/components/look/Look";
 import { Frame } from "@/components/shell/Frame";
 import { Phone } from "@/components/shell/Phone";
+import { threadAt } from "@/components/shell/pages";
+import { toast } from "@/components/shell/Toast";
 import { setTheme, useDark } from "@/lib/appearance";
 import { forOwner } from "@/lib/workStatus";
 import { RemoteAccess } from "./RemoteAccess";
 import { CommandPalette, paletteOpens } from "./CommandPalette";
+
+function modalOpen() {
+  return !!document.querySelector('dialog[open], [aria-modal="true"]:not([inert]):not([hidden]), .hm-menu:not([inert])');
+}
 
 export function Shell({ children }: { children: ReactNode }) {
   useHubEvents();
   // Use one fallback timer for the sidebar, status panels and conversation list.
   const progress = useQuery({ queryKey: ["progress"], queryFn: api.progress, refetchInterval: 20000 });
   const ownerCount = forOwner(progress.data).length;
-  const [pathname] = useLocation();
+  const [pathname, navigate] = useLocation();
   const phone = usePhone();
   const [left, turnLeft] = useSeat("left", "900px");
   const [right, sit] = useState(false);
@@ -29,21 +35,69 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => paletteOpens(() => setPaletteOpen(true)), []);
   const dark = useDark();
 
+  // The left tree may be filtered or paged. Use the same order as the
+  // owner's work list and visit each thread at most once in a cycle.
+  const pending = useRef<symbol | null>(null);
+  const refetch = progress.refetch;
+  useEffect(() => () => { pending.current = null; }, [pathname]);
+  const nextConversation = useCallback(async () => {
+    if (pending.current) return;
+    const request = Symbol();
+    pending.current = request;
+    const from = window.location.href;
+    const stillHere = () => pending.current === request && window.location.href === from;
+    try {
+      const response = await refetch({ cancelRefetch: false, throwOnError: true });
+      if (!stillHere() || modalOpen()) return;
+      if (!response.data || response.isError || response.isPaused) {
+        toast(t`暂时读不到待处理对话`, { bad: true });
+        return;
+      }
+      const ids = [...new Set(forOwner(response.data).flatMap(row => row.thread_id ? [row.thread_id] : []))];
+      const current = threadAt(pathname);
+      const index = current ? ids.indexOf(current) : -1;
+      const target = ids[index + 1] ?? ids[0];
+      if (!target || target === current) {
+        toast(t`没有其他等你处理的对话`);
+        return;
+      }
+      navigate("/c/" + encodeURIComponent(target));
+    } catch {
+      if (stillHere()) toast(t`暂时读不到待处理对话`, { bad: true });
+    } finally {
+      if (pending.current === request) pending.current = null;
+    }
+  }, [navigate, pathname, refetch]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || e.getModifierState("AltGraph")) return;
+      if (e.key === "Escape") {
+        pending.current = null;
+        setPaletteOpen(false);
+        return;
+      }
+      if (e.metaKey === e.ctrlKey) return;
+      const key = e.key.toLowerCase();
+      if (e.altKey) {
+        // On macOS Option+A can produce a non-ASCII key value.
+        if (e.shiftKey || (e.code !== "KeyA" && key !== "a") || paletteOpen || modalOpen()) return;
+        if (e.target instanceof Element && e.target.closest('input, select, textarea:not(.composer-editor), [contenteditable="true"]')) return;
         e.preventDefault();
+        void nextConversation();
+      } else if ((!e.shiftKey && key === "k") || (e.shiftKey && key === "p")) {
+        if (!paletteOpen && modalOpen()) return;
+        e.preventDefault();
+        pending.current = null;
         setPaletteOpen((v) => !v);
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+      } else if (!e.shiftKey && key === "b") {
         e.preventDefault();
         turnLeft();
-      } else if (e.key === "Escape") {
-        setPaletteOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [turnLeft]);
+  }, [turnLeft, nextConversation, paletteOpen]);
 
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: (q) => (q.state.errorUpdatedAt > q.state.dataUpdatedAt ? 2000 : 10000) });
   const qc = useQueryClient();
@@ -83,6 +137,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
+        onNextConversation={nextConversation}
         onToggleTheme={() => setTheme(dark ? "light" : "dark")}
         onToggleSidebar={phone ? undefined : turnLeft}
         dark={dark}

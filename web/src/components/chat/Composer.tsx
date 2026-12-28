@@ -52,6 +52,8 @@ interface Props extends Pick<Box, "id" | "permission" | "problem"> {
     inCopy?: boolean;
     /** 现在说不了：在终端里，或者对话没读到。 */
     shut?: boolean;
+    /** Read the visible text of the last confirmed, manually sent request. */
+    previous?: () => string;
     stop?: { settling: boolean; onStop: () => void };
   };
   citable: Citable[];
@@ -94,6 +96,9 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const picker = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const quote = choice.quote;
+  const previous = talk?.previous;
+  const restore = previous && !shut && mode && mode !== "plan" && actual?.mode !== "plan" &&
+    !over && !quote && !files.items.length && !text && !menu.open ? () => setText(previous()) : undefined;
 
   const close = () => setMenu((was) => ({ ...was, open: false }));
   const go = (kind: Kind) => setMenu({ kind, open: true });
@@ -222,7 +227,8 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
             <textarea ref={editor} rows={1} className="composer-editor" style={{ height }} value={text} disabled={shut}
               placeholder={hint} aria-label={typeof placeholder === "string" ? undefined : hint}
               spellCheck={false} enterKeyHint={phone ? "enter" : "send"} data-empty={!text.trim()}
-              onChange={(e) => setText(e.target.value)} onPaste={files.onPaste} onKeyDown={sendOnEnter(submit)} onFocus={() => setFocused(true)} onBlur={() => window.setTimeout(() => setFocused(document.activeElement === editor.current), 90)} />
+              aria-keyshortcuts={restore ? "ArrowUp" : undefined}
+              onChange={(e) => setText(e.target.value)} onPaste={files.onPaste} onKeyDown={sendOnEnter(submit, restore)} onFocus={() => setFocused(true)} onBlur={() => window.setTimeout(() => setFocused(document.activeElement === editor.current), 90)} />
             {compactHint && <span data-rest-hint="" aria-hidden="true">{compactHint}</span>}
             {talk && !phone && <button type="button" className="ibtn sm hm-tall" aria-label={tall ? t`收起输入框高度` : t`展开输入框高度`} title={tall ? t`收起输入框高度` : t`展开输入框高度`} onClick={() => setTall(!tall)}><Icon name={tall ? "down" : "up"} className="xs" /></button>}
           </div>

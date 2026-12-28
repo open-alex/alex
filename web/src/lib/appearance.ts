@@ -55,7 +55,17 @@ export function setPointer(on: boolean) {
 }
 
 window.addEventListener("storage", (event) => {
-  if (event.storageArea !== localStorage || event.key !== null && !["alex-theme", "alex-pointer", key("light"), key("dark")].includes(event.key)) return;
+  if (event.storageArea !== localStorage) return;
+  // An already-open conversation should follow the settings tab, without
+  // reloading its messages or recomputing the theme on every slider tick.
+  if (event.key === null || event.key === "alex-size-text" || event.key === "alex-size-code") {
+    readSizes();
+    if (event.key !== null) {
+      tell();
+      return;
+    }
+  }
+  if (event.key !== null && !["alex-theme", "alex-pointer", key("light"), key("dark")].includes(event.key)) return;
   const choice = localStorage.getItem("alex-theme");
   theme = choice === "light" || choice === "dark" ? choice : "system";
   pointer = localStorage.getItem("alex-pointer") !== "off";
@@ -83,8 +93,11 @@ function size(kind: Lettering, to: number) {
   if (percent[kind] === 100) root.style.removeProperty("--type-scale-" + kind);
   else root.style.setProperty("--type-scale-" + kind, String(percent[kind] / 100));
 }
-size("text", Number(localStorage.getItem("alex-size-text")));
-size("code", Number(localStorage.getItem("alex-size-code")));
+function readSizes() {
+  size("text", Number(localStorage.getItem("alex-size-text")));
+  size("code", Number(localStorage.getItem("alex-size-code")));
+}
+readSizes();
 
 export function setSize(kind: Lettering, to: number) {
   size(kind, to);
