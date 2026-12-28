@@ -69,13 +69,31 @@ for (const width of [390, 1440]) {
     const main = "Codex · gpt-5.4";
     const off = { disabled_harnesses: ["cc"], disabled_models: [{ harness: "codex", model: "gpt-5.4" }] };
     try {
+      // Pick only a model while the executor is automatic. After Codex
+      // disappears, this ID cannot be sent to the remaining Claude candidate.
+      await draft.goto("/c");
+      await (await models(draft)).getByRole("radio", { name: /^gpt-5\.4(?!-)/ }).click();
+      await input(draft).fill("请核对本周日程");
+      await page.goto("/");
+      await visit(page, "模型");
+      await open();
+      await edit("移除", "Codex");
+      const blocked = draft.locator("[data-unavailable-choice]");
+      await expect(blocked).toBeVisible();
+      await draft.reload();
+      await expect(blocked).toBeVisible();
+      await expect(button(draft, "发送消息")).toBeDisabled();
+      await expect(input(draft)).toHaveValue("请核对本周日程");
+      await option(draft, "档位");
+      await draft.getByRole("group", { name: "档位" }).getByRole("menuitemradio", { name: /^日常主力/ }).click();
+      await expect(blocked).toHaveCount(0);
+      const automatic = await device.say(draft, "请核对本周日程", { harness: "cc", model: "claude-sonnet-4-6" });
+      expect([automatic.tier, automatic.harness, automatic.model]).toEqual(["workhorse", undefined, undefined]);
+      await edit("恢复", "Codex");
       await draft.goto("/c");
       await runBy(draft, { by: "Codex" });
       await (await models(draft)).getByRole("radio", { name: /^gpt-5\.4(?!-)/ }).click();
       await input(draft).fill("请核对这周的值班表");
-      await page.goto("/");
-      await visit(page, "模型");
-      await open();
       await edit("移除", main);
       await edit("移除", "Claude Code");
       expect(await api(request, point)).toEqual(off);
@@ -127,6 +145,15 @@ for (const width of [390, 1440]) {
       await expect(page.getByRole("menuitemradio", { name: /Claude Code/ })).toBeVisible();
       await page.keyboard.press("Escape");
       await device.say(page, "请再核对一次值班安排", { harness: "codex", model: "gpt-5.4" });
+      // A custom ID is also a deliberate choice of this executor.
+      await page.goto("/c");
+      const picker = await models(page);
+      await expect(picker.getByRole("radio", { name: /^gpt-5\.4-mini/ })).toBeVisible();
+      await picker.getByLabel("搜索模型").fill("gpt-5.3-codex");
+      await picker.getByLabel("搜索模型").press("Enter");
+      const pair = { harness: "codex", model: "gpt-5.3-codex" };
+      const custom = await device.say(page, "请核对周末安排", pair);
+      expect(custom).toMatchObject(pair);
     } finally {
       await draft.close();
       device.close();

@@ -16,7 +16,9 @@ export const EMPTY_OVERRIDE: ComposerOverride = { node: "", harness: "", model: 
 export const hasComposerOverride = (o: ComposerOverride) => Boolean(o.node || o.harness || o.model || o.effort);
 
 /** 本人在一个输入框旁边亲手选过的项。没动过的不在里面，默认的不算选过。 */
-export interface Choice extends Partial<ComposerOverride> {
+export interface Choice extends Omit<Partial<ComposerOverride>, "model"> {
+  /** 自动选执行器时，手选的模型跟着它的执行器一起存。旧草稿和还原默认仍是字符串。 */
+  model?: string | { id: string; harness: string };
   tier?: string;
   permission?: PermissionMode;
   cwd?: string;
@@ -46,7 +48,9 @@ export interface Offer {
   said: string;
 }
 
-export const overrideOf = ({ node = "", harness = "", model = "", effort = "" }: Choice): ComposerOverride => ({ node, harness, model, effort });
+export function overrideOf({ node = "", harness = "", model = "", effort = "" }: Choice): ComposerOverride {
+  return typeof model === "string" ? { node, harness, model, effort } : { node, harness: model.harness, model: model.id, effort };
+}
 
 /**
  * 选择和草稿一样留在当前标签页：去别的页看一眼、刷新，回来都还在。送到了就清掉，按下以后又动过的留给下一句，见 composer.tsx。

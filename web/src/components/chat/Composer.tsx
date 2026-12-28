@@ -346,7 +346,15 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
       );
     if (kind === "model")
       return <Model key={kind} frame={frame} blocked={cannotPick} noDefault={noDefault} models={catalog?.models ?? []} refused={runner?.Capabilities?.refused_models ?? []} usual={defaultModel} value={!now ? override.model : effectiveModel === "default" ? "" : effectiveModel}
-        onPick={(to) => pick({ model: now ? unless(to || "default", usually("model")) : to, effort: effortsForSelection(catalog, to).includes(override.effort) ? override.effort : "" })} />;
+        onPick={(to) => {
+          const id = now ? unless(to || "default", usually("model")) : to;
+          // A catalog ID belongs to its executor. A later fallback must not
+          // take this model with it. Choosing a tier clears the whole pair.
+          pick({
+            model: id && id !== "default" ? { id, harness: effectiveHarness } : id,
+            effort: effortsForSelection(catalog, to).includes(override.effort) ? override.effort : "",
+          });
+        }} />;
     if (kind === "cite")
       return (
         <Menu key={kind} {...frame} title={t`引用`} wide>
