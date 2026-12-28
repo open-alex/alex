@@ -21,7 +21,7 @@ AREAS = {
     r"daily|telemetrypage": {"daily"},
     r"knowledge|archive_(?:reply|results)|sag2/(?:store|governance)": {"archive-results", "knowledge"},
     r"/split[._]|routequestion|styles/look/ours\.css": {"split", "split-routes"},
-    r"styles/look/ours\.css": {"choices", "handover", "task-pane"},
+    r"styles/look/ours\.css": {"choices", "handover", "task-pane", "wait-origin"},
     r"waitcontext|wait_origin|progress_waits|owner_request|/(?:wake|delivery)\.go": {"wait-origin"},
     r"quota_relay|limit_wait|/(?:takeover|handoff|turn_end|mission_run)\.go": {"limits"},
     r"project_delivery|uncommitted|check_wakeup|commit_word": {"uncommitted"},
@@ -38,6 +38,7 @@ AREAS = {
     r"assistant[_-]?identity|managed_instructions": {"assistant-identity"},
     r"settings|personal|profile": {"settings"},
     r"approval|permission": {"permission"},
+    r"permission|followup|/lib/composer\.": {"followup"},
     r"worktree|copy|copies": {"copy"},
     r"shell/|palette|menu": {"palette", "menu"},
     r"trigger|schedule|automation": {"automations"},
@@ -66,7 +67,7 @@ def plan(paths):
         if path == "tests/ux/route-width.js":
             files.update({"split", "split-routes"})
         if path == "tests/ux/card-width.js":
-            files.update({"choices", "handover", "task-pane"})
+            files.update({"choices", "handover", "task-pane", "wait-origin"})
         if path == "tests/ux/topic-device.js":
             files.update({"topic-tasks", "topic-notes", "topic-advice"})
         if path == "tests/ux/demo-device.js":

@@ -516,7 +516,8 @@ examples = {
     "components/chat/Composer.tsx": {"mobile-composer", "composer"},
     "components/home/task-pane.css": {"task-pane"},
     "components/home/reading.css": {"reading", "table-reader", "conversation", "chat-smooth"},
-    "styles/look/ours.css": {"composer", "mobile-composer", "split", "split-routes", "choices", "handover", "task-pane"},
+    "styles/look/ours.css": {"composer", "mobile-composer", "split", "split-routes", "choices", "handover", "task-pane", "wait-origin"},
+    "lib/composer.tsx": {"followup"},
     "lib/skin.ts": {"skin"},
     "pages/TelemetryPage.tsx": {"usage-work"},
     "api/useEvents.ts": {"task-sync", "feishu-access"},
@@ -537,7 +538,7 @@ if errors:
     raise SystemExit(str(errors))
 for helper, affected in {
     "route-width.js": {"split", "split-routes"},
-    "card-width.js": {"choices", "handover", "task-pane"},
+    "card-width.js": {"choices", "handover", "task-pane", "wait-origin"},
     "topic-device.js": {"topic-tasks", "topic-notes", "topic-advice"},
     "demo-device.js": {"conversation", "continue-trial", "skin"},
 }.items():
@@ -547,6 +548,7 @@ for helper, affected in {
 for path, spec in {
     "internal/hub/quota_relay_test.go": "limits",
     "internal/hub/split_routes.go": "split-routes",
+    "internal/hub/permission.go": "followup",
     "internal/store/topic_notes.go": "topic-notes",
     "internal/hub/archive_results.go": "archive-results",
     "internal/hub/takeover.go": "limits",
