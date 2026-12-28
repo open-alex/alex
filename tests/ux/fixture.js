@@ -112,9 +112,30 @@ export const test = base.extend({
           ...(continuationJudge ? ["--continue-trial", continuationJudge.endpoint, "--continue-model", continuationJudge.model] : []),
           ...(hop ? ["--owner-origin", hop.origin, "--trusted-proxy", "127.0.0.1/32"] : [])], options);
         child.stderr.on("data", chunk => { log += chunk; });
-        const address = () => log.slice(before).match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
-        await expect.poll(address).toBeTruthy();
-        return address();
+        // The Hub announces its bound port. Wake on that line instead of
+        // sleeping through an already completed startup or restart.
+        const server = child;
+        return new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => done(null, new Error("Hub did not announce its port")), 7000);
+          function done(url, error) {
+            clearTimeout(timeout);
+            server.stderr.off("data", check);
+            server.off("exit", exited);
+            server.off("error", failed);
+            if (error) reject(error);
+            else resolve(url);
+          }
+          function check() {
+            const url = log.slice(before).match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)\s/)?.[1];
+            if (url) done(url);
+          }
+          function exited(code) { failed(new Error("Hub exited before listening: " + code)); }
+          function failed(error) { done(null, error); }
+          server.stderr.on("data", check);
+          server.once("exit", exited);
+          server.once("error", failed);
+          check();
+        });
       };
       const online = async (at) => (await (await fetch(at + "/api/v1/status")).json()).nodes_online;
       const url = await start("127.0.0.1:0");

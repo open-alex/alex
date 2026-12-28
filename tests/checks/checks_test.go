@@ -430,7 +430,7 @@ func TestRegressionFailsWithAnyOfItsParts(t *testing.T) {
 	write(t, filepath.Join(repo, "tests/ux/run.sh"), read(t, "../ux/run.sh"))
 	for name, body := range map[string]string{
 		"tests/ux/offline-vars.txt": read(t, "../ux/offline-vars.txt"),
-		"tests/linux.sh":            "exit $LINUX\n",
+		"tests/linux.sh":            "if [[ $LINUX == 3 ]]; then mkdir -p \"$1\"; echo '{\"result\":\"not_run\"}' >\"$1/result.json\"; fi\nexit $LINUX\n",
 		"tests/ux/build.sh":         "mkdir -p \"$1/bin\"\nprintf '#!/bin/bash\\nexit $EVAL\\n' >\"$1/bin/alex\"\nchmod +x \"$1/bin/alex\"\n",
 		"tests/ux/go-tests.sh":      "exit $GO\n",
 		"tests/ux/gates.py":         "import os, sys\nsys.exit(int(os.environ['GATES']))\n",
@@ -518,7 +518,9 @@ cat >ux/node_modules/.bin/playwright <<'CMD'
 #!/bin/bash
 [[ "$1" == test ]] || exit 0
 touch ../local-started
-[[ "$*" == *"--workers=25%"* ]] || exit 8
+want=25%
+if [[ "$LINUX" == 3 ]]; then want=33%; fi
+[[ "$*" == *"--workers=$want"* ]] || exit 8
 mkdir -p "$UX_RESULTS"
 echo '{"scope":"full","tests":[{"id":"first","attempts":["passed"]},{"id":"second","attempts":["passed"]}],"missing":[],"failed":[],"known":[]}' > "$UX_RESULTS/flows.json"
 for i in {1..60}; do
@@ -529,10 +531,10 @@ exit 6
 CMD
 chmod +x ux/node_modules/.bin/playwright
 `)
-	for _, part := range []string{"", "MBP=1", "BROWSER=1", "REMOTE_RECEIPT=absent", "REMOTE_RECEIPT=selected", "REMOTE_ID=unrelated", "REMOTE_ID=second", "REMOTE_ID="} {
+	for _, part := range []string{"", "LINUX=3", "MBP=1", "BROWSER=1", "REMOTE_RECEIPT=absent", "REMOTE_RECEIPT=selected", "REMOTE_ID=unrelated", "REMOTE_ID=second", "REMOTE_ID="} {
 		t.Run("dual/"+part, func(t *testing.T) {
 			said, code := bash(t, repo, "bash tests/ux/run.sh mbp", "PATH="+fake+":"+os.Getenv("PATH"), "LINUX=0", "GO=0", "GATES=0", "LINT=0", "EVAL=0", "BROWSER=0", "MBP=0", part)
-			if (code == 0) != (part == "") {
+			if (code == 0) != (part == "" || part == "LINUX=3") {
 				t.Errorf("dual: %s ended with %d\n%s", part, code, said)
 			}
 		})

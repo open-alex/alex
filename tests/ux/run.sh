@@ -59,9 +59,12 @@ workers=33%
 # Both Macs need the installed package and the same binary, never each
 # other's test results. They write reports to independent directories.
 if [[ $mode == mbp ]]; then
-  # Only the host also runs the Go race detector and Linux VM. Leave
-  # headroom for input, animation and network events during dual runs.
+  # Leave headroom while the Linux VM shares the host. If its reported
+  # status is already not_run, the browser can use its normal share.
   workers=25%
+  if [[ -s "$out/linux/result.json" ]] && grep -Eq '"result"[[:space:]]*:[[:space:]]*"not_run"' "$out/linux/result.json"; then
+    workers=33%
+  fi
   (bash mbp.sh "$out/mbp" </dev/null 2>&1 | tee "$out/mbp.log") &
   second_mac=$!
 fi
