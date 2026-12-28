@@ -20,7 +20,8 @@ CI = {"owner-https", "task-sync", "task-pane", "queue-status", "mission-review",
 # These are first checks for changed paths, not a substitute for the full run.
 FEATURE_FLOWS = {
     r"/(?:decide/(?:route[.]go|cases[.]json)|hub/(?:assessment_route|router|classifier)[_.])": {"classifier"},
-    r"flow-?dialog|agent-(?:tree|fleet)|/parallel(?:_test)?[.]go|/talktop[.]tsx": {"work-flow"},
+    r"flow-?dialog|agent-(?:tree|fleet)|/parallel(?:_test)?[.]go|/(?:talktop|talk|chatpage)[.]tsx|/hub/threads_http[.]go": {"work-flow"},
+    r"/(?:usechatstream|useevents)[.]ts$": {"stream", "rereads"},
     r"/meet(?:[_./-]|portrait)": {"meet", "work-flow"},
     r"/(?:elsewhere|device_return)(?:_test)?[.]go": {"no-device"},
     r"nodeupgrade|nodeversion|device_update": {"node-upgrade", "node-version"},

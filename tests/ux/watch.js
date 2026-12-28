@@ -11,7 +11,7 @@ export function watchChanges({ full = false, launch = spawn, observe = watch, de
   let running, timer, stopping = false, discover = true;
   const pending = new Set();
   function schedule(path) {
-    if (stopping || (path && /(^|\/)(node_modules|dist|\.DS_Store)(\/|$)/.test(path))) return;
+    if (stopping || (path && /(^|\/)(node_modules|dist|__pycache__|\.DS_Store)(\/|$)/.test(path))) return;
     if (path) pending.add(path);
     else discover = true;
     clearTimeout(timer);
