@@ -135,7 +135,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 		{Overall, "user asks what the assistant itself is working on, what waits for the user or how all of its work is going, and names no repository, project, person or topic. Not when the user wants work to go on"},
 		{Recap, "user asks to look back: what was done, finished or not finished over some time (today, yesterday, the last days, this week, lately), or what came of something older than all listed conversations, and names no repository, project, person or topic"},
 		{Chat, small},
-		{New, "a separate request unrelated to the listed conversations, asking what is going on in some repository, project or service, asking to stop some other service, program or schedule, or asking the assistant to take over and push forward everything unfinished"},
+		{New, "a separate request unrelated to the listed conversations, asking what is going on in some repository, project or service, asking to stop some other service, program or schedule, or asking the assistant to take over and push forward everything unfinished. Includes the user asking what they can or should do, how to plan or prioritize their day, and requests to check their calendar or messages."},
 	})
 	return Question{
 		Ask:     "What should be done with new_message?",
