@@ -42,14 +42,24 @@ type decider struct {
 	back  []map[string]string // the conversations from further back it was asked about
 }
 
+// Only the fixed answer key is shared. Every mock still has its own
+// endpoint, calls, fault injection, and runs the actual classifier trial.
+var builtInAnswers = sync.OnceValue(func() map[string]string {
+	right := map[string]string{}
+	for _, c := range decide.Cases() {
+		state, err := json.MarshalIndent(c.State, "", " ")
+		if err != nil {
+			panic(err)
+		}
+		right[string(state)] = c.Want[0]
+	}
+	return right
+})
+
 func newDecider(t *testing.T) *decider {
 	t.Helper()
 	d := &decider{}
-	right := map[string]string{}
-	for _, c := range decide.Cases() {
-		state, _ := json.MarshalIndent(c.State, "", " ")
-		right[string(state)] = c.Want[0]
-	}
+	right := builtInAnswers()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			State     string `json:"state"`

@@ -737,9 +737,13 @@ func (w *tierDesk) retry(id domain.ThreadID) {
 	if _, err := w.h.store.CreateOutbox(w.Context(), domain.OutboxEntry{Channel: "feishu", ThreadID: id, IdempotencyKey: "feishu-reply-" + card, PayloadJSON: string(payload), Status: "sent"}); err != nil {
 		w.Fatal(err)
 	}
-	if resp := tap(w.T, w.h, card, map[string]any{"action": "retry", "thread_id": string(id)}); resp.Toast == nil || resp.Toast.Type != "success" {
-		w.Fatalf("%+v", resp.Toast)
+	resp := tap(w.T, w.h, card, map[string]any{"action": "retry", "thread_id": string(id)})
+	if !retryAccepted(resp) {
+		w.Fatalf("unexpected retry receipt: %+v", resp)
 	}
+	// The caller still takes this command with w.next() and checks the
+	// original words and effective tier, even if Feishu already timed out.
+	retryDispatch(w.T, w.h, w.mac, w.seen+1, id, card, card)
 }
 
 // No turn begins with more than the owner picked for it or, if he picked nothing,

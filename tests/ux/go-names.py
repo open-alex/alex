@@ -161,12 +161,14 @@ def watch(path, source=None):
                 # Do not duplicate raw payloads or multi-line failure messages.
                 match = re.search(r"([a-zA-Z0-9_]+_test[.]go:[0-9]+):", str(event.get("Output", "")))
                 if match:
-                    locations[key] = match[1]
+                    # A deferred diagnostic often follows the actual assertion.
+                    first = locations.get(key, (match[1],))[0]
+                    locations[key] = (first,) if first == match[1] else (first, match[1])
             if event.get("Action") == "fail":
                 # On some filesystems the default buffer is 128 KiB. Let the
                 # failing assertion be read immediately, even in a long batch.
                 events.flush()
-                print("GO_FAILED", *key, locations.pop(key, ""), file=sys.stderr, flush=True)
+                print("GO_FAILED", *key, *locations.pop(key, ()), file=sys.stderr, flush=True)
 
 
 def run_batches(out, package, workers):
