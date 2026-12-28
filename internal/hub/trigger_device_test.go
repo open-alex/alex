@@ -17,6 +17,7 @@ func waitsOnMac(t *testing.T, how string, fields map[string]any, with ...func(*s
 	t.Helper()
 	h, mac = ownerDesk(t)
 	setTestNow(h, evening(-30))
+	inSettings(t, h, "auto")
 	body := map[string]any{"name": "交周报", "kind": "once", "schedule_expr": "2026-12-23 20:00", "prompt": "提醒我交周报"}
 	for k, v := range fields {
 		body[k] = v
@@ -308,6 +309,7 @@ func TestRunOnAnotherDeviceGetsNoMoreRoom(t *testing.T) {
 					}
 					h, mac := ownerDesk(t)
 					setTestNow(h, evening(-60))
+					inSettings(t, h, "auto")
 					newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "0 * * * *", "mode": mode})
 					var hub awake
 					minutes(t, h, &hub, 0, 0)
