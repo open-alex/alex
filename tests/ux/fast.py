@@ -130,7 +130,7 @@ def changed():
 CI_FILES = {
     ".github/workflows/ci.yml", "Makefile", "tests/linux.sh", "scripts/ci_result.py",
     *("tests/ux/" + file for file in (
-        "watch.js", "fast.py", "go-tests.sh", "go-names.py", "hub-costs.json",
+        "watch.js", "fast.py", "linux-retry.py", "go-tests.sh", "go-names.py", "hub-costs.json",
         "gates.py", "gate-audit.mjs", "run.sh", "mbp.sh", "offline-vars.txt",
     )),
 }
@@ -275,6 +275,8 @@ def failed_from(source):
     # can leave no selected/ directory, even when Go also failed.
     plan_path = source / "plan.json"
     previous = json.loads(plan_path.read_text()) if plan_path.is_file() else {"specs": []}
+    if previous.get("scope") == "selected-linux":
+        raise ValueError("Linux 定向结果不作为本机复验依据，请指定原回归根目录")
     if not isinstance(previous["specs"], list):
         raise ValueError(f"{plan_path} 缺少页面清单")
     timing = source / "timings.json"
@@ -355,6 +357,8 @@ def failed_from(source):
         if pending["binary"] == "failed":
             print("Linux 发布程序或离线评测失败", flush=True)
         print("Linux 仍需另行复验，本机结果不能证明 Linux 通过", flush=True)
+        if roots:
+            print("仅复验 Linux 失败的 Go 用例可用 make regression-failed-linux FROM=原回归目录", flush=True)
     if not files and not packages and not retry_ci and not pending:
         raise ValueError("没有可定位的失败用例，请指定含浏览器或 Go 失败回执的回归根目录")
     # A missing file has no reliable ID inventory. Keep the original per-file

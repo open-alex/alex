@@ -143,6 +143,7 @@ make e2e-replay
 | `make regression-fast` | 以 `git diff HEAD` 和未跟踪文件为准，工作树干净时看最近一次提交。运行改过的页面用例、关联模块的页面用例、同名 Go 测试文件。找不到对应测试文件的 Go 包执行 vet。仅 CI 编排变动时走专项检查。其余没有匹配页面时运行 CI 的核心路径 | `.alex-test/fast-*/plan.json`、`go.log`（有 Go 检查时）、`browser.log` 和 `selected/report/index.html` |
 | `make regression-fast UX_SPECS='queue-status mission-review'` | 只选列出的页面文件，仍运行其全部适用入口。名称可带 `.spec.js` | 同上，`selected/flows.json` 明记本次范围 |
 | `make regression-failed FROM=.alex-test/regression-…` | 按本机和 MBP 失败用例 ID 的并集复验，核对项目入口和文件。Go 复验所属顶层测试，核对原失败子场景。也接受上次定向结果目录，原回执保留 | 新的 `.alex-test/fast-*/plan.json` 记录来源、入选文件、入口、用例 ID 和构建方式 |
+| `make regression-failed-linux FROM=.alex-test/regression-…` | 在本机已有的 Linux 容器服务里复验原 Linux 失败的 Go 顶层用例，核对原有全部子项。也可直接指定原 `linux/` 或 `make linux` 的结果目录 | 独立的 `.alex-test/fast-linux-*/`，只用于定位 Linux Go 问题，不能作为完整 Linux 或发布回执 |
 | `make regression-failed FROM=.alex-test/regression-… RETRY_FILES=1` | 扩大到失败用例所在的完整文件，包括全部适用入口。旧格式 ID 或缺少整份文件时自动使用此范围 | 同样保留原 ID 核对，定向结果不能用于发布 |
 | `make regression-ui`、`make regression-feishu` | 全部页面、飞书协议替身，分别用于排障 | 回归目录中的 `local/` 或 `feishu.log` |
 | `make regression`、`make regression-mbp` | 完整离线回归。后者在安装依赖后将同一程序和测试快照传到第二台同平台 Mac，两机并行运行全部浏览器用例，任一失败都会使回归失败 | `.alex-test/regression-*/`，双机对照 `build.log` 与 `mbp.log` 中的提交与二进制摘要 |
@@ -151,6 +152,14 @@ make e2e-replay
 定向复验并行运行 Go 和页面检查，任一方失败都保留另一方的结果。查看 `timings.json` 可核对各自耗时、退出码和总耗时。Playwright 读取一次性失败清单，报告器和复验命令分别核对 ID。漏测、额外用例、重复、入口错配、跳过及失败后重试通过都不能算通过。原记录缺失且无法确认范围时停止复验，并指出缺项。
 
 有 Linux 回执时，先分别核对两个系统的 Go 结果，再把失败用例合并到本机复验计划。两端都失败的同一顶层用例只在本机跑一次，仍逐一核对失败的子场景。原 Linux 的失败保存在 `plan.json` 的 `linux_pending` 中。本机通过但 Linux 待复验时，脚本退出码为 3，`make` 会报告非零。后续本机定向复验继续保留这一状态，Linux 结果请从同提交的独立验证中读取。原 Linux 为 `not_run` 时单独提示未运行。
+
+#### 单独复验 Linux 失败的 Go 用例
+
+`make regression-failed-linux` 从原始 `result.json`、`gates.json` 和 `go-events.jsonl` 核对 Linux 的失败范围。只向 Go 传递校验过的包名和顶层名。子用例名按原文逐项核对，包括上次通过的同级场景。若父项或子项消失、重复、跳过，或者测试包、容器没有正常退出，复验就会失败。不会从本机的定向计划反查路径，也不会修改早先的待验标记。
+
+复验使用当前工作树的独立快照，包含未忽略的新文件，排除 Git 元数据和回归证据。容器禁用网络，使用普通用户、只读源码和本机已缓存的 Go 依赖，复用 Linux 编译缓存，开启竞态检测并禁用测试结果缓存。命令只检查已有服务与对应 Go 版本的本地镜像，不启停服务、不拉取镜像。缺少依赖时请核对缓存。
+
+在新目录里查看 `plan.json` 的原提交、当前提交、快照摘要和用例清单。未提交的改动标为 `-dirty`。`go.log` 保留原始输出，`go-events.jsonl` 记录终态，`container.log` 保存容器诊断。脚本通过时返回 0，复验失败返回 1，输入回执无法使用返回 2，执行条件未满足或原发布程序、离线评测仍待核对时返回 3。`make` 只保证非零表示未通过。复验目录创建后可在 `timings.json` 查看脚本、容器及各 Go 包的退出码。
 
 完整回归在终端显示各端的失败位置和进度。各项检查的原始输出仍在同名日志中。用 `UX_FAILED` 定位执行失败，用 `UX_MISSING` 定位未执行或清单不符，用 `INFRA` 定位浏览器环境故障。
 

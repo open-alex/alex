@@ -99,3 +99,9 @@ regression-fast:
 regression-failed:
 	@test -n "$(FROM)" || { echo "请指定 FROM=.alex-test/regression-…"; exit 2; }
 	python3 tests/ux/fast.py --failed-from "$(FROM)" $(if $(REUSE_FROM),--reuse-from "$(REUSE_FROM)") $(if $(filter 1,$(RETRY_FILES)),--retry-files)
+
+# 只复验原 Linux 失败的 Go 用例，保留整轮结果。
+.PHONY: regression-failed-linux
+regression-failed-linux:
+	@test -n "$$FROM" || { echo "请指定 FROM=.alex-test/regression-…"; exit 2; }
+	python3 -B tests/ux/linux-retry.py "$$FROM"
