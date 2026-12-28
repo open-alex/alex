@@ -619,12 +619,13 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		if err != nil {
 			return err
 		}
-		defer func(closeCtx context.Context) { _ = d.Close(closeCtx) }(context.WithoutCancel(ctx))
+		closeNode := sync.OnceFunc(func() { _ = d.Close(context.WithoutCancel(ctx)) })
+		defer closeNode()
 		node.Log.Printf("%q starting (id=%s uds=per-session hub=%s harnesses=%s)", nodeName, nodeID, hubWS, strings.Join(hsNames, ","))
 		err = d.Run(sigCtx)
 		if errors.Is(err, node.ErrProgramUpdated) {
 			stop()
-			_ = d.Close(context.WithoutCancel(ctx))
+			closeNode()
 			return node.RestartUpdated(exe)
 		}
 		if errors.Is(err, context.Canceled) {

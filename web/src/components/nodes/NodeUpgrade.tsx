@@ -58,7 +58,8 @@ function command(pkg: BootstrapTarget) {
     'test "${sum%% *}" = "' + pkg.sha256 + '"',
     'chmod 700 "$tmp"',
     '"$tmp" version',
-    'cp -p "$bin" "$tmp.previous"',
+    'test ! -d "$bin.previous"',
+    'ln "$bin" "$tmp.previous"',
     'mv -f "$tmp.previous" "$bin.previous"',
     'mv -f "$tmp" "$bin"',
     ")",
@@ -173,7 +174,7 @@ function UpgradeDialog({ node, close }: { node: NodeInfo; close: () => void }) {
                   </Button>)}
                   {item && /^[0-9a-f]{64}$/.test(item.sha256) && <>
                     <p>{t`在那台设备上停止原来的 Alex 节点，在下载目录运行下面的命令。它会校验安装包，只替换 ~/.local/bin/alex。自定义安装目录请先核对路径。`}</p>
-                    <CodeBlock code={command(item)} language="sh" filename={t`校验并安装`} maxHeight={148} labels={{copy:t`复制命令`,copied:t`已复制`}} />
+                    <CodeBlock code={command(item)} language="sh" filename={t`校验并安装`} wrap maxHeight={160} labels={{copy:t`复制命令`,copied:t`已复制`}} />
                     <p>{t`用原服务或原启动方式重启节点，不用重新配对。若启动失败，停止节点后用同目录的 alex.previous 恢复旧程序。`}</p>
                   </>}
                   <p className="text-[12px] text-[var(--ink-3)]">{t`下次需要远程升级时，在独立节点的 node up 启动参数中加 --allow-update，使用已保存的配对和 WSS 连接。`}</p>

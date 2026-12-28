@@ -92,8 +92,8 @@ func (h *Hub) upgradeBusy(ctx context.Context, id domain.NodeID) bool {
 	return err != nil
 }
 
-func (h *Hub) planUpgrade(ctx context.Context, n domain.Node, targets []resolvedBootstrapTarget) (upgradePlan, *nodeConn) {
-	plan := upgradePlan{Version: n.Version, Commit: n.Commit, Target: version.Current(), Packages: []domain.BootstrapTarget{}}
+func (h *Hub) planUpgrade(ctx context.Context, n domain.Node, targets []resolvedBootstrapTarget, current version.Info) (upgradePlan, *nodeConn) {
+	plan := upgradePlan{Version: n.Version, Commit: n.Commit, Target: current, Packages: []domain.BootstrapTarget{}}
 	if os, arch := n.Labels["os"], n.Labels["arch"]; os != "" && arch != "" {
 		plan.Platform = os + "/" + arch
 	}
@@ -156,21 +156,21 @@ func (h *Hub) deviceUpgrade(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&req) != nil || dec.Decode(&struct{}{}) != io.EOF {
-		http.Error(w, "invalid update request", 400)
+		http.Error(w, "invalid update request", http.StatusBadRequest)
 		return
 	}
 	targets := h.upgradePrograms()
-	plan, conn := h.planUpgrade(ctx, n, targets)
+	plan, conn := h.planUpgrade(ctx, n, targets, version.Current())
 	if req.Action == "plan" {
-		writeJSON(w, 200, plan)
+		writeJSON(w, http.StatusOK, plan)
 		return
 	}
 	if req.Action != "install" && req.Action != "download" {
-		http.Error(w, "invalid update action", 400)
+		http.Error(w, "invalid update action", http.StatusBadRequest)
 		return
 	}
-	if req.From != plan.Commit || req.SHA256 == "" || plan.State == "current" || plan.State == "newer" || plan.State == "local" || plan.State == "installing" || req.Action == "install" && plan.State != "ready" {
-		writeJSON(w, 409, plan)
+	if req.From != plan.Commit || req.SHA256 == "" || plan.State == "current" || plan.State == "newer" || plan.State == "local" || plan.State == "busy" || plan.State == "installing" || req.Action == "install" && plan.State != "ready" {
+		writeJSON(w, http.StatusConflict, plan)
 		return
 	}
 	for _, one := range targets {
@@ -180,18 +180,18 @@ func (h *Hub) deviceUpgrade(w http.ResponseWriter, r *http.Request) {
 		}
 		f, e := os.Open(one.path)
 		if e != nil {
-			http.Error(w, "release unavailable", 409)
+			http.Error(w, "release unavailable", http.StatusConflict)
 			return
 		}
 		defer func() { _ = f.Close() }()
 		sum := sha256.New()
 		size, err := io.Copy(sum, io.LimitReader(f, protocol.MaxProgramSize+1))
 		if err != nil || size != item.SizeBytes || hex.EncodeToString(sum.Sum(nil)) != item.SHA256 {
-			http.Error(w, "artifact integrity check failed", 409)
+			http.Error(w, "artifact integrity check failed", http.StatusConflict)
 			return
 		}
 		if _, err = f.Seek(0, io.SeekStart); err != nil {
-			http.Error(w, "release unavailable", 409)
+			http.Error(w, "release unavailable", http.StatusConflict)
 			return
 		}
 		if req.Action == "download" {
@@ -210,7 +210,7 @@ func (h *Hub) deviceUpgrade(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, errNoReply) {
 				plan.State = "uncertain"
 			}
-			writeJSON(w, 409, plan)
+			writeJSON(w, http.StatusConflict, plan)
 			return
 		}
 		// Receipt only confirms delivery. The browser must see the replacement
@@ -219,7 +219,7 @@ func (h *Hub) deviceUpgrade(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusAccepted, plan)
 		return
 	}
-	http.Error(w, "release no longer available", 409)
+	http.Error(w, "release no longer available", http.StatusConflict)
 }
 
 var errUpdateBusy = errors.New("device busy during update")
@@ -256,7 +256,7 @@ func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, me
 	}
 	sent := false
 	defer func() {
-		if sent || req.Offset == 0 {
+		if sent {
 			return
 		}
 		clean, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Second)

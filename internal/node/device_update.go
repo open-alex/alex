@@ -41,12 +41,12 @@ func (j *nodeJobs) Go(work func()) {
 var ErrProgramUpdated = errors.New("restart after updating this device")
 var errBusyUpdating = errors.New("node is not idle")
 
-func (d *Daemon) updatePlatform() string {
-	if !d.cfg.AllowUpdate || d.cfg.InHub || !version.Release(version.Version, version.Commit) {
+func (d *Daemon) updatePlatform(build version.Info) string {
+	if !d.cfg.AllowUpdate || d.cfg.InHub || !version.Release(build.Version, build.Commit) {
 		return ""
 	}
 	u, err := url.Parse(d.cfg.HubWSURL)
-	if err != nil || u.Host == "" || u.User != nil || u.Scheme != "wss" && !(u.Scheme == "ws" && net.ParseIP(u.Hostname()).IsLoopback()) {
+	if err != nil || u.Host == "" || u.User != nil || u.Scheme != "wss" && (u.Scheme != "ws" || !net.ParseIP(u.Hostname()).IsLoopback()) {
 		return ""
 	}
 	return runtime.GOOS + "/" + runtime.GOARCH
@@ -79,7 +79,7 @@ func (d *Daemon) receiveProgram(ctx context.Context, c *websocket.Conn, msg prot
 	// block including the final empty block, which replaces the program.
 	d.mu.Lock()
 	switch {
-	case d.updatePlatform() == "" || d.conn != c || d.nodeID == "":
+	case d.updatePlatform(version.Current()) == "" || d.conn != c || d.nodeID == "":
 		err = errors.New("updates disabled")
 	case q.Cancel:
 		d.update.discard()

@@ -16,9 +16,7 @@ import (
 )
 
 func TestDeviceUpdateTrust(t *testing.T) {
-	old := version.Current()
-	version.Version, version.Commit = "3.0.20", strings.Repeat("1", 40)
-	defer func() { version.Version, version.Commit = old.Version, old.Commit }()
+	current := version.Info{Version: "3.0.20", Commit: strings.Repeat("1", 40)}
 	for _, tc := range []struct {
 		url                 string
 		enabled, local, yes bool
@@ -30,7 +28,7 @@ func TestDeviceUpdateTrust(t *testing.T) {
 		{"wss://example.invalid/ws/node", true, false, true},
 	} {
 		d := Daemon{cfg: DaemonConfig{AllowUpdate: tc.enabled, InHub: tc.local, HubWSURL: tc.url}}
-		if (d.updatePlatform() != "") != tc.yes {
+		if (d.updatePlatform(current) != "") != tc.yes {
 			t.Fatal(tc)
 		}
 	}

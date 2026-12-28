@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"strings"
 )
 
 // Release accepts an exact tagged-by-the-build-script identity, never a
@@ -58,5 +57,5 @@ func MatchesRelease(f io.ReaderAt, os, arch, label, commit string) bool {
 		}
 	}
 	build := Of(f)
-	return platform == os && chip == arch && build.Version == label && strings.EqualFold(build.Commit, commit)
+	return platform == os && chip == arch && build.Version == label && build.Commit == commit
 }

@@ -414,7 +414,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	d.eventMu.Unlock()
 	regID := domain.NewID("reg")
 	regParams, _ := json.Marshal(protocol.NodeRegisterParams{
-		UpdatePlatform: d.updatePlatform(),
+		UpdatePlatform: d.updatePlatform(version.Current()),
 		ManagedVersion: protocol.ManagedTextResources, ManagedCodex: d.grant != nil,
 		BoundedWork:      d.grant != nil || d.cfg.Adapters[domain.HarnessFake] != nil,
 		OneTool:          true,
@@ -630,7 +630,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		}
 
 	case extension.Method:
-		go d.serveExtension(ctx, c, msg)
+		d.finishes(func() { d.serveExtension(ctx, c, msg) })
 	case protocol.MethodTurnChanges, protocol.MethodTurnUndo, protocol.MethodPutBack, protocol.MethodDropCopy:
 		d.finishes(func() { d.serveChanges(ctx, c, msg) }) // it is at the owner's files
 	case capability.Method:
@@ -658,7 +658,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	case protocol.MethodSkillSource:
 		go d.serveSkillSources(ctx, c, msg)
 	case protocol.MethodProjectJob:
-		go d.serveJob(ctx, c, msg)
+		d.finishes(func() { d.serveJob(ctx, c, msg) })
 	case protocol.MethodProjectProbe:
 		go d.serveProbe(ctx, c, msg)
 	case protocol.MethodTurnFile:
@@ -666,13 +666,13 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	case protocol.MethodNodeFSRead:
 		go answer(ctx, d, c, msg, d.readFile)
 	case protocol.MethodNodeFSWrite:
-		go answer(ctx, d, c, msg, d.writeFile)
+		d.finishes(func() { answer(ctx, d, c, msg, d.writeFile) })
 	case protocol.MethodNodeWorkdirInfo:
 		go answer(ctx, d, c, msg, lookAtDir(ctx))
 	case protocol.MethodAskOnce:
 		d.finishes(func() { d.serveAskOnce(ctx, c, msg) }) // it has an executor of its own
 	case protocol.MethodAnswerOutsider:
-		go answer(ctx, d, c, msg, d.answerOutsider)
+		d.finishes(func() { answer(ctx, d, c, msg, d.answerOutsider) })
 	case protocol.MethodLeaveOutsider:
 		go answer(ctx, d, c, msg, d.leaveOutsider)
 	case protocol.MethodHisLogins:
