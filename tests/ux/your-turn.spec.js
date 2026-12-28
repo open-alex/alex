@@ -6,7 +6,7 @@ import { waits } from "./home.js";
 
 // What waits for the owner's yes or no is in front of them, and what they said
 // is told as that, not as something gone wrong.
-test.use({ claude, trace: "off" });
+test.use({ initialPermission: "auto", claude, trace: "off" });
 
 const box = (page) => page.locator("main textarea:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });

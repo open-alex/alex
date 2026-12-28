@@ -228,7 +228,7 @@ const hosted = test.extend({
 });
 
 hosted.describe(() => {
-  hosted.use({ entry: "domain", sealed: true, claude: maker, viewport: { width: 1440, height: 844 } });
+  hosted.use({ initialPermission: "auto", entry: "domain", sealed: true, claude: maker, viewport: { width: 1440, height: 844 } });
 
   hosted("只要看一眼的图、只要拿走的文件，不算对仓库的改动：看得到，仓库里没有，也没有提交；Alex 重启以后还在", async ({ page, request, site, ledger }) => {
     hosted.setTimeout(90_000);

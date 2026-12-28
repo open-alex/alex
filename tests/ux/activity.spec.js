@@ -47,6 +47,7 @@ for (const width of [1440, 390])
       });
       await post(request, baseURL, "chat/send", {
         prompt: "需要授权 [FAKE:APPROVAL]",
+        permission_mode: "auto",
         harness: "fake",
       });
       await post(request, baseURL, "chat/send", {

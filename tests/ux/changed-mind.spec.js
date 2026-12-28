@@ -6,7 +6,7 @@ import { test, expect, capture } from "./fixture.js";
 
 // A step waits for approval, and the owner says to do something else. That is as
 // good as a no, and the words are what the no is about. A yes takes the button.
-test.use({ claude, trace: "off" });
+test.use({ initialPermission: "auto", claude, trace: "off" });
 
 const box = (page) => page.locator("main textarea:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });

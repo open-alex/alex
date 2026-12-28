@@ -51,7 +51,7 @@ const test = base.extend({
     await use(home);
   },
 });
-test.use({ entry: "domain", claude });
+test.use({ initialPermission: "auto", entry: "domain", claude });
 
 async function begun(page, request, hubHome, prompt) {
   expect((await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }], is_default: true } })).ok()).toBeTruthy();
