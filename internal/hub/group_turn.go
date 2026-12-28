@@ -217,8 +217,15 @@ func whoAnswers(ctx context.Context, h *Hub, p domain.Profile, last domain.Sessi
 		return len(p.Devices) > 0 && !slices.ContainsFunc(p.Devices, func(d domain.ProfileItem) bool { return d.ID == string(n.ID) })
 	}
 	noRepos := func(n domain.Node) bool { return where != nil && len(where[n.ID]) < len(p.Repos) }
+	available, err := h.nodes.availability(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	canAnswer := func(c domain.ModelCandidate, n domain.Node) bool {
+		return allowed(c, n) && IsHarnessReady(n, c.Harness) && available.allows(n, c)
+	}
 	noExecutor := func(n domain.Node) bool {
-		return !slices.ContainsFunc(by, func(c domain.ModelCandidate) bool { return allowed(c, n) && IsHarnessReady(n, c.Harness) })
+		return !slices.ContainsFunc(by, func(c domain.ModelCandidate) bool { return canAnswer(c, n) })
 	}
 	for _, n := range nodes {
 		justNow := h.now().Sub(n.LastSeenAt) < askReconnect || h.now().Sub(h.startedAt) < askReconnect
@@ -245,7 +252,7 @@ func whoAnswers(ctx context.Context, h *Hub, p domain.Profile, last domain.Sessi
 	for _, resting := range []bool{false, true} {
 		for _, c := range by {
 			for _, n := range nodes {
-				if !allowed(c, n) || !IsHarnessReady(n, c.Harness) || h.circuit.IsBlocked(n.ID, c.Harness) != resting || slices.Contains(refusedModels(ctx, h, n.ID, c.Harness), c.Model) {
+				if !canAnswer(c, n) || h.circuit.IsBlocked(n.ID, c.Harness) != resting || slices.Contains(refusedModels(ctx, h, n.ID, c.Harness), c.Model) {
 					continue
 				}
 				a := answerer{node: n, by: c}

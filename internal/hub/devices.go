@@ -19,6 +19,10 @@ func deviceList(ctx context.Context, h *Hub, asking domain.Session) (map[string]
 	if err != nil {
 		return nil, err
 	}
+	available, err := h.nodes.availability(ctx)
+	if err != nil {
+		return nil, err
+	}
 	live, err := h.store.LiveTurns(ctx, "")
 	if err != nil {
 		return nil, err
@@ -57,7 +61,7 @@ func deviceList(ctx context.Context, h *Hub, asking domain.Session) (map[string]
 		}
 		var executors []map[string]any
 		for _, x := range n.Harnesses {
-			one := map[string]any{"name": feishuFriendlyHarnessName(string(x.Harness)), "usable": online && IsHarnessReady(n, x.Harness)}
+			one := map[string]any{"name": feishuFriendlyHarnessName(string(x.Harness)), "usable": online && !available.removed(x.Harness) && IsHarnessReady(n, x.Harness)}
 			if x.Version != "" {
 				one["version"] = x.Version
 			}

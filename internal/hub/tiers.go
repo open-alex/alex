@@ -219,12 +219,16 @@ func (h *Hub) resolveTierCandidate(
 	ctx context.Context, tierID, overrideNode string, overrideHarness domain.HarnessKind,
 	reqLabels map[string]string, stay domain.Session, among spots,
 ) (domain.Node, domain.ModelCandidate, bool, error) {
+	return h.resolveTierModel(ctx, tierID, overrideNode, overrideHarness, "", reqLabels, stay, among)
+}
+
+func (h *Hub) resolveTierModel(ctx context.Context, tierID, overrideNode string, overrideHarness domain.HarnessKind, model string, reqLabels map[string]string, stay domain.Session, among spots) (domain.Node, domain.ModelCandidate, bool, error) {
 	// A tier selects a model, not a different default workstation. Give
 	// an existing session, explicit target and placement labels priority.
 	if stay.NodeID == "" && overrideNode == "" && len(reqLabels) == 0 {
 		stay.NodeID = defaultNode(ctx, h, stay.CWD, "", among)
 	}
-	return h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, reqLabels, nil, stay, among)
+	return h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, model, reqLabels, nil, stay, among)
 }
 
 func (h *Hub) resolveTierCandidateExcluding(
@@ -232,6 +236,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 	tierID string,
 	overrideNode string,
 	overrideHarness domain.HarnessKind,
+	overrideModel string,
 	reqLabels map[string]string,
 	fits func(domain.ModelCandidate, domain.Node) bool,
 	stay domain.Session,
@@ -285,6 +290,19 @@ func (h *Hub) resolveTierCandidateExcluding(
 		}
 	}
 
+	available, err := h.nodes.availability(ctx)
+	if err != nil {
+		return domain.Node{}, domain.ModelCandidate{}, false, err
+	}
+	if overrideModel != "" {
+		for i := range candidates {
+			candidates[i].Model = overrideModel
+			if strings.EqualFold(overrideModel, "default") {
+				candidates[i].Model = ""
+			}
+		}
+	}
+	var excluded error
 	// Pass 0: the executor a conversation is on, even in cooldown. No other knows what was said there.
 	// Pass 1: healthy / half_open (skip active cooldown circuit-broken pairs).
 	// Pass 2: also one that did not list its models. It may be slow, or broken.
@@ -302,6 +320,10 @@ func (h *Hub) resolveTierCandidateExcluding(
 			eligible := make([]domain.Node, 0, len(nodes))
 			for _, n := range nodes {
 				if !allowed(cand, n) || notThere(n, wantHarness, stay.PermissionMode) != nil {
+					continue
+				}
+				if _, why := available.model(n, wantHarness, cand.Model); why != nil {
+					excluded = why
 					continue
 				}
 				if fits != nil && !fits(cand, n) {
@@ -328,13 +350,16 @@ func (h *Hub) resolveTierCandidateExcluding(
 	}
 	if mode := stay.PermissionMode; mode != "" {
 		stay.PermissionMode = ""
-		if n, c, _, err := h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, reqLabels, fits, stay, among); err == nil {
+		if n, c, _, err := h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, overrideModel, reqLabels, fits, stay, among); err == nil {
 			why := notThere(n, c.Harness, mode)
 			if why != nil && overrideHarness == "" {
 				why = refusal(say.T("现在没有别的执行器能用。%s", why.Error()))
 			}
 			return domain.Node{}, domain.ModelCandidate{}, false, why
 		}
+	}
+	if excluded != nil {
+		return domain.Node{}, domain.ModelCandidate{}, false, excluded
 	}
 	var runs []domain.HarnessKind
 	may := spots{}

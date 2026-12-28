@@ -517,10 +517,14 @@ func nodeForQuestion(ctx context.Context, h *Hub, c ClassifierCandidate) (domain
 	if err != nil {
 		return "", err
 	}
+	available, err := h.nodes.availability(ctx)
+	if err != nil {
+		return "", err
+	}
 	first := h.GetRuntimeConfig(ctx).DefaultNode
 	nodes = slices.DeleteFunc(nodes, func(n domain.Node) bool {
 		named := func(id domain.NodeID) bool { return id == n.ID || id == domain.NodeID(n.Name) }
-		return len(c.AllowedNodeIDs) > 0 && !slices.ContainsFunc(c.AllowedNodeIDs, named) || h.circuit != nil && h.circuit.IsBlocked(n.ID, c.Harness)
+		return !available.allows(n, c.ModelCandidate) || len(c.AllowedNodeIDs) > 0 && !slices.ContainsFunc(c.AllowedNodeIDs, named) || h.circuit != nil && h.circuit.IsBlocked(n.ID, c.Harness)
 	})
 	for i := range nodes {
 		if first != "" && (nodes[i].Name == first || string(nodes[i].ID) == first) {

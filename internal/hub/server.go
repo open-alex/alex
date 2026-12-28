@@ -414,6 +414,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if err := notOfAGroup(ctx, h.store, req.ThreadID); err != nil {
 		return SendResult{}, err
 	}
+	available, err := h.nodes.availability(ctx)
+	if err != nil {
+		return SendResult{}, err
+	}
 	rtCfg := h.GetRuntimeConfig(ctx)
 	picked := req.PermissionMode
 	req.PermissionMode = tierOf(ctx, h, req)
@@ -537,7 +541,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			stay.CWD = req.CWD
 		}
 		stay.PermissionMode = req.PermissionMode
-		node, cand, fallbackUsed, err = resolveNow(ctx, h, tierUsed, reqNodeName, reqHarness, req.Labels, stay, among)
+		node, cand, fallbackUsed, err = resolveNow(ctx, h, tierUsed, reqNodeName, reqHarness, rawModel, req.Labels, stay, among)
 		if err != nil {
 			return SendResult{}, err
 		}
@@ -571,6 +575,22 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			if reqHarness == "" && rtCfg.DefaultHarness != "" {
 				reqHarness = domain.HarnessKind(rtCfg.DefaultHarness)
 			}
+		}
+		switch {
+		case modelReset:
+			model = ""
+		case rawModel != "":
+			model = rawModel
+		case priorSess != nil && reqHarness == priorSess.Harness:
+			model = priorSess.Model
+		case priorSess == nil && rtCfg.DefaultModel != "" && (rtCfg.DefaultHarness == "" || string(reqHarness) == rtCfg.DefaultHarness):
+			model = rtCfg.DefaultModel
+		}
+		among, err = available.whereAvailable(ctx, h, among, reqHarness, model)
+		if err != nil {
+			return SendResult{}, err
+		}
+		if priorSess == nil {
 			if reqNodeName == "" {
 				among = whereWilling(ctx, h, among, reqHarness, req.PermissionMode, req.Labels)
 			}
@@ -585,18 +605,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 		harness = reqHarness
 		if harness == "" {
-			harness = cmp.Or(chooseDefaultHarness(willing(node, req.PermissionMode)), chooseDefaultHarness(node.Harnesses))
-		}
-
-		switch {
-		case modelReset:
-			model = ""
-		case rawModel != "":
-			model = rawModel
-		case priorSess != nil && harness == priorSess.Harness:
-			model = priorSess.Model
-		case priorSess == nil && rtCfg.DefaultModel != "" && (rtCfg.DefaultHarness == "" || string(harness) == rtCfg.DefaultHarness):
-			model = rtCfg.DefaultModel
+			choices := node
+			choices.Harnesses = available.eligibleHere(node, model)
+			harness = cmp.Or(chooseDefaultHarness(willing(choices, req.PermissionMode)), chooseDefaultHarness(choices.Harnesses))
 		}
 
 		switch {
@@ -609,6 +620,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		case priorSess == nil && rtCfg.DefaultEffort != "":
 			effort = rtCfg.DefaultEffort
 		}
+	}
+	if model, err = available.model(node, harness, model); err != nil {
+		return SendResult{}, err
 	}
 	effort = canonicalEffort(effort)
 	if tierUsed == "" && priorSess != nil && harness == priorSess.Harness && model == priorSess.Model && effort == priorSess.Effort {
@@ -1372,6 +1386,7 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/progress", h.progressHTTP)
 	mux.HandleFunc("/api/v1/projects/policy", h.projectPolicy)
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/availability", availabilityHandler(h))
 	mux.HandleFunc("/api/v1/settings/meet", h.meetHandler)
 	mux.HandleFunc("/api/v1/settings/look", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/layout", h.settingsHandler)

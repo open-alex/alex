@@ -45,11 +45,15 @@ func whoToName(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 	awaited := func(id domain.NodeID) bool {
 		return slices.ContainsFunc(open, func(d store.Delivery) bool { return d.Item.NodeID == id })
 	}
+	available, err := h.nodes.availability(ctx)
+	if err != nil {
+		return nil
+	}
 	var others []decide.Spot
 	for _, n := range nodes {
 		for _, x := range n.Harnesses {
 			id := string(x.Harness)
-			if x.Harness != now && (h.nodes.IsOnline(n.ID) || awaited(n.ID)) && !slices.ContainsFunc(others, func(s decide.Spot) bool { return s.ID == id }) {
+			if x.Harness != now && !available.removed(x.Harness) && (h.nodes.IsOnline(n.ID) || awaited(n.ID)) && !slices.ContainsFunc(others, func(s decide.Spot) bool { return s.ID == id }) {
 				others = append(others, decide.Spot{ID: id, Name: feishuFriendlyHarnessName(id), Known: alsoCalled[x.Harness]})
 			}
 		}

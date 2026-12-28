@@ -1,0 +1,228 @@
+package hub
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+const availabilityPath = "/api/v1/settings/availability"
+
+func changeAvailability(t *testing.T, h *Hub, a availability) availability {
+	t.Helper()
+	method := http.MethodPut
+	if a.Harnesses == nil && a.Models == nil {
+		method = http.MethodGet
+	}
+	w := webCall(t, h, method, availabilityPath, a, nil)
+	var got availability
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		t.Fatalf("%s: %d %s", method, w.Code, w.Body)
+	}
+	return got
+}
+
+func removedChoice(t *testing.T, h *Hub, more map[string]string, why string) {
+	t.Helper()
+	body := map[string]string{"prompt": "请核对最新结果"}
+	for k, v := range more {
+		body[k] = v
+	}
+	w := webCall(t, h, "POST", "/api/v1/chat/send", body, nil)
+	if w.Code < 400 || w.Code >= 500 || !strings.Contains(w.Body.String(), why) {
+		t.Fatalf("choice %+v: %d %s, want %q", more, w.Code, w.Body, why)
+	}
+}
+
+func TestAvailabilityPersistsWithoutRewritingEarlierChoices(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	cfg, err := h.UpdateRuntimeConfig(ctx, domain.RuntimeConfig{DefaultHarness: "cc", DefaultModel: "opus", DefaultEffort: "high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tierHas(t, h, "workhorse", domain.ModelCandidate{Harness: "cc", Model: "opus"})
+	tiers := h.GetModelTiers(ctx)
+	all := availability{Harnesses: []string{}, Models: []domain.ModelRef{}}
+	if got := changeAvailability(t, h, availability{}); !reflect.DeepEqual(got, all) {
+		t.Fatal("old database:", got)
+	}
+	updates, done := h.bus.Subscribe()
+	defer done()
+	list := availability{Harnesses: []string{" Claude ", "CC", "Antigravity", "agy"}, Models: []domain.ModelRef{
+		{Harness: "cc", Model: "opus"}, {Harness: "claude", Model: " OPUS "}, {Harness: "fake", Model: "opus"},
+	}}
+	want := availability{Harnesses: []string{"cc", "agy"}, Models: []domain.ModelRef{list.Models[0], list.Models[2]}}
+	for range 2 {
+		if got := changeAvailability(t, h, list); !reflect.DeepEqual(got, want) {
+			t.Fatalf("%+v", got)
+		}
+	}
+	select {
+	case update := <-updates:
+		if update.Type != "availability.updated" || !reflect.DeepEqual(update.Payload, want) {
+			t.Fatalf("published %+v", update)
+		}
+	default:
+		t.Fatal("other pages were not told")
+	}
+	for _, edit := range []func(*http.Request){
+		func(r *http.Request) { r.Header.Set(fromTheCommandLine, "1") },
+		func(r *http.Request) { r.RemoteAddr = "192.0.2.10:1234" },
+		func(r *http.Request) { r.Header.Del("X-Alex-Web") },
+	} {
+		if w := webCall(t, h, "PUT", availabilityPath, all, edit); w.Code != http.StatusForbidden {
+			t.Fatalf("untrusted restore: %d %s", w.Code, w.Body)
+		}
+	}
+	for _, bad := range []any{
+		nil, map[string]any{}, map[string]any{"disabled_harnesses": []string{}},
+		availability{Harnesses: []string{" "}, Models: all.Models},
+		availability{Harnesses: all.Harnesses, Models: []domain.ModelRef{{Harness: "fake", Model: ""}}},
+	} {
+		if w := webCall(t, h, "PUT", availabilityPath, bad, nil); w.Code != http.StatusBadRequest {
+			t.Fatalf("accepted %+v: %d %s", bad, w.Code, w.Body)
+		}
+	}
+	h = restarted(t, h)
+	if got := changeAvailability(t, h, availability{}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after restart: %+v", got)
+	}
+	mac := newStopDevice(t, h, "mac")
+	removedChoice(t, h, nil, "移除")
+	removedChoice(t, h, map[string]string{"tier": "workhorse"}, "移除")
+	changeAvailability(t, h, availability{Harnesses: all.Harnesses, Models: want.Models})
+	removedChoice(t, h, nil, "opus")
+	if h.GetRuntimeConfig(ctx) != cfg || !reflect.DeepEqual(h.GetModelTiers(ctx), tiers) {
+		t.Fatal("removing or restoring an executor rewrote a saved choice")
+	}
+	changeAvailability(t, h, all)
+	chat(t, h, "换回平时用的", map[string]string{"harness": ""})
+	if got := mac.rest(1); got.Harness != "cc" || got.Model != "opus" {
+		t.Fatalf("restored as %s %s", got.Harness, got.Model)
+	}
+}
+
+func TestAvailabilityExplicitSwitchResumeAndAutomaticChoice(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	top := chat(t, h, "写个提纲", map[string]string{"model": "old"})
+	first := mac.dispatched(1)
+	list := availability{Harnesses: []string{"cc", "agy"}, Models: []domain.ModelRef{{Harness: "fake", Model: "old"}}}
+	changeAvailability(t, h, list)
+	// A running turn can still end. No further words go to its executor.
+	thread := map[string]string{"thread_id": string(top.ThreadID)}
+	removedChoice(t, h, thread, "移除")
+	if err := h.nodes.SendSteer(t.Context(), mac.id, protocol.SteerTurnParams{SessionID: first.SessionID, Prompt: "再改一点"}); !errors.As(err, new(refusal)) {
+		t.Fatalf("steering: %v", err)
+	}
+	mac.done(first)
+	waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), top.ThreadID) }, "the first turn to end")
+	removedChoice(t, h, thread, "移除")
+	removedChoice(t, h, map[string]string{"thread_id": string(top.ThreadID), "harness": "cc"}, "移除")
+	removedChoice(t, h, map[string]string{"harness": "fake", "model": " OLD "}, "移除")
+	removedChoice(t, h, map[string]string{"harness": "fake", "model": "default"}, "手动选择")
+	if mac.count(protocol.MethodSteerTurn) != 0 || mac.count(protocol.MethodDispatchCommand) != 1 {
+		t.Fatal("removed executor or model heard more words")
+	}
+	tell(t, h, top.ThreadID, "换一个型号", map[string]any{"harness": "fake", "model": "new"})
+	if next := mac.rest(2); next.Model != "new" || next.Harness != "fake" || next.ResumeRef != "" {
+		t.Fatalf("switch: %+v", next)
+	}
+	chat(t, h, "找一个可用的执行器", map[string]string{"harness": "auto"})
+	if next := mac.rest(3); next.Harness != "pi" {
+		t.Fatalf("automatic pick: %s", next.Harness)
+	}
+}
+
+func TestAvailabilityTierDefaultAndFallback(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	mac := newStopDevice(t, h, "mac")
+	other := newStopDevice(t, h, "other")
+	// The same executor uses a different default on each device.
+	for _, d := range []*stopDevice{mac, other} {
+		catalog := domain.HarnessCatalog{DefaultModel: "old"}
+		if d == other {
+			catalog = domain.HarnessCatalog{Models: []domain.ModelOption{{ID: "old"}, {ID: "new", IsDefault: true}}}
+		}
+		if err := h.nodes.setHarnesses(ctx, d.id, []domain.NodeHarness{
+			{Harness: "fake", Status: "ready", Capabilities: map[string]any{"catalog": catalog}},
+			{Harness: "cc", Status: "ready"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tierHas(t, h, "workhorse", domain.ModelCandidate{Harness: "cc"}, domain.ModelCandidate{Harness: "fake", Model: "old"}, domain.ModelCandidate{Harness: "fake"})
+	changeAvailability(t, h, availability{Harnesses: []string{"cc"}, Models: []domain.ModelRef{{Harness: "fake", Model: "old"}}})
+	removedChoice(t, h, map[string]string{"harness": "fake", "node": "mac"}, "移除")
+	removedChoice(t, h, map[string]string{"harness": "fake", "model": "old", "tier": "workhorse"}, "移除")
+	removedChoice(t, h, map[string]string{"harness": "cc", "tier": "workhorse"}, "移除")
+	res := chat(t, h, "按档位来", map[string]string{"tier": "workhorse", "harness": ""})
+	if next := other.rest(1); !res.FallbackUsed || next.Harness != "fake" || next.Model != "new" {
+		t.Fatalf("tier chose %s %s, fallback %t", next.Harness, next.Model, res.FallbackUsed)
+	}
+	chat(t, h, "这次我自己选", map[string]string{"node": "mac", "tier": "workhorse", "model": "new"})
+	if next := mac.rest(1); next.Model != "new" || next.Harness != "fake" {
+		t.Fatalf("explicit choice: %s %s", next.Harness, next.Model)
+	}
+	tierHas(t, h, "workhorse", domain.ModelCandidate{Harness: "cc"}, domain.ModelCandidate{Harness: "fake", Model: "old"})
+	if _, _, _, err := h.resolveTierCandidate(ctx, "workhorse", "", "", nil, domain.Session{NodeID: mac.id, Harness: "cc"}, nil); !errors.As(err, new(refusal)) {
+		t.Fatal("warm session or last resort bypassed an exclusion", err)
+	}
+}
+
+func TestAvailabilityAfterQueueAndInBackground(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	oneAtATime(t, h)
+	mac := newStopDevice(t, h, "mac", func(d *stopDevice, _ *domain.Node) {
+		d.version = "test"
+		d.rooms = func(protocol.OutsiderParams) protocol.OutsiderResult { return protocol.OutsiderResult{} }
+	})
+	chat(t, h, "先做这件", nil)
+	first := mac.dispatched(1)
+	later := chat(t, h, "随后再做", map[string]string{"harness": "cc", "model": "opus"})
+	if !later.Queued {
+		t.Fatal("second turn did not wait")
+	}
+	tierHas(t, h, "fast", domain.ModelCandidate{Harness: "cc"}, domain.ModelCandidate{Harness: "fake", Model: "old"})
+	changeAvailability(t, h, availability{Harnesses: []string{"cc"}, Models: []domain.ModelRef{{Harness: "fake", Model: "old"}}})
+	mac.done(first)
+	waitForCondition(t, 5*time.Second, func() bool {
+		s, err := h.store.GetSession(ctx, later.SessionID)
+		return err == nil && s.Status == domain.SessionFailed
+	}, "a turn removed while queued to be returned")
+	if _, _, ok := titleCandidate(ctx, h); ok {
+		t.Fatal("title would be sent to an excluded candidate")
+	}
+	c := ClassifierCandidate{ModelCandidate: domain.ModelCandidate{Harness: "fake", Model: "old"}}
+	if _, err := nodeForQuestion(ctx, h, c); err == nil {
+		t.Fatal("classifier found an excluded candidate")
+	}
+	if _, err := askExecutor(ctx, h, mac.id, c, "title", "整理标题", time.Second); !errors.As(err, new(refusal)) {
+		t.Fatalf("late question: %v", err)
+	}
+	n, err := h.store.GetNode(ctx, mac.id)
+	if err != nil || slices.ContainsFunc(readersOn(ctx, h, n), func(c domain.ModelCandidate) bool { return c.Harness == "cc" }) {
+		t.Fatalf("meeting readers: %v", err)
+	}
+	p := domain.Profile{ProfileContent: domain.ProfileContent{Models: []domain.ModelRef{{Harness: "cc", Model: "opus"}}}}
+	if candidates, _, err := whoAnswers(ctx, h, p, domain.Session{}); err == nil || len(candidates) > 0 {
+		t.Fatal("group profile used a removed executor")
+	}
+	if _, err := inOutsideRoom(ctx, h, mac.id, protocol.OutsiderParams{Turn: protocol.DispatchCommandParams{Harness: "cc"}}); !errors.As(err, new(refusal)) {
+		t.Fatalf("late group reply: %v", err)
+	}
+	if mac.count(protocol.MethodAskOnce) != 0 || mac.count(protocol.MethodAnswerOutsider) != 0 || mac.count(protocol.MethodDispatchCommand) != 1 {
+		t.Fatal("the device received excluded work")
+	}
+}

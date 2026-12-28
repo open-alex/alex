@@ -147,6 +147,9 @@ func sendInto(ctx context.Context, h *Hub, req SendRequest) (SendResult, error) 
 	if err = cmp.Or(err, e, e2); err != nil {
 		return SendResult{}, err
 	}
+	if err := checkContinuation(ctx, h, req, last); err != nil {
+		return SendResult{}, err
+	}
 	defer givesWay(ctx, h, req.ThreadID)() // whoever says something decides what is done there
 	waiting = slices.DeleteFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupUnsent })
 	turns, busy, waiting := ahead(ctx, h, req, req.ThreadID, turns, waiting)
@@ -442,7 +445,7 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 		if f.Instead {
 			defer giveUpSteps(ctx, h, sid) // once the words are known to be there
 		}
-	case errors.As(err, &refused) || errors.Is(err, errNodeOffline) || errors.Is(err, errOldDevice):
+	case errors.As(err, &refused) || errors.As(err, new(refusal)) || errors.Is(err, errNodeOffline) || errors.Is(err, errOldDevice):
 		f.Status, f.Turn, f.Instead = store.FollowupHeld, "", false
 	default:
 		return f

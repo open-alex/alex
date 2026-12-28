@@ -52,8 +52,11 @@ func smallWork(ctx context.Context, h *Hub) []domain.ModelCandidate {
 // just failed.
 func mayNameLater(ctx context.Context, h *Hub) bool {
 	nodes, err := h.store.ListNodes(ctx)
-	return err != nil || slices.ContainsFunc(smallWork(ctx, h), func(m domain.ModelCandidate) bool {
-		return slices.ContainsFunc(nodes, func(n domain.Node) bool { return allowed(m, n) && IsHarnessReady(n, m.Harness) })
+	available, readErr := h.nodes.availability(ctx)
+	return err != nil || readErr != nil || slices.ContainsFunc(smallWork(ctx, h), func(m domain.ModelCandidate) bool {
+		return slices.ContainsFunc(nodes, func(n domain.Node) bool {
+			return allowed(m, n) && available.allows(n, m) && IsHarnessReady(n, m.Harness)
+		})
 	})
 }
 

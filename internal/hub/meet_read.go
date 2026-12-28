@@ -73,6 +73,10 @@ func whoHolds(ctx context.Context, h *Hub, at domain.NodeID, not domain.HarnessK
 // readersOn lists who can read on a device: the models the owner prefers first,
 // and only programs that can be held to a single tool.
 func readersOn(ctx context.Context, h *Hub, n domain.Node) (out []domain.ModelCandidate) {
+	available, err := h.nodes.availability(ctx)
+	if err != nil {
+		return nil
+	}
 	var list []domain.ModelCandidate
 	for _, tier := range h.GetModelTiers(ctx) {
 		if tier.IsDefault {
@@ -83,7 +87,7 @@ func readersOn(ctx context.Context, h *Hub, n domain.Node) (out []domain.ModelCa
 		list = append(list, domain.ModelCandidate{Harness: kind})
 	}
 	for _, c := range list {
-		if holdsToOne(c.Harness) && IsHarnessReady(n, c.Harness) && !slices.ContainsFunc(out, func(o domain.ModelCandidate) bool { return o.Harness == c.Harness }) {
+		if holdsToOne(c.Harness) && IsHarnessReady(n, c.Harness) && available.allows(n, c) && !slices.ContainsFunc(out, func(o domain.ModelCandidate) bool { return o.Harness == c.Harness }) {
 			out = append(out, c)
 		}
 	}

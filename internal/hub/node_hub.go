@@ -83,13 +83,14 @@ type rpcWaiter struct {
 // NodeHub manages authenticated WSS connections from registered Nodes,
 // node selection by capability/labels, and lossless event ACK tracking.
 type NodeHub struct {
-	store        *store.Store
-	slots        *SlotManager
-	gateway      *MCPGateway
-	onEvent      EventHandler
-	onNodeChange func(ctx context.Context, nodeID domain.NodeID, online bool)
-	onReconcile  func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID)
-	onAnswer     func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) // to a request nobody waits on
+	availabilityMu sync.RWMutex
+	store          *store.Store
+	slots          *SlotManager
+	gateway        *MCPGateway
+	onEvent        EventHandler
+	onNodeChange   func(ctx context.Context, nodeID domain.NodeID, online bool)
+	onReconcile    func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID)
+	onAnswer       func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) // to a request nobody waits on
 
 	onLeftOut  func(ctx context.Context, ev protocol.NodeEventParams)
 	onStranger func(nodeID domain.NodeID)
@@ -537,6 +538,16 @@ func (nh *NodeHub) SelectNode(ctx context.Context, preferred domain.NodeID, harn
 	if err != nil {
 		return domain.Node{}, err
 	}
+	if harness != "" {
+		a, err := nh.availability(ctx)
+		if err != nil {
+			return domain.Node{}, err
+		}
+		if a.removed(harness) {
+			_, err = a.model(domain.Node{}, harness, "")
+			return domain.Node{}, err
+		}
+	}
 	return SelectNodeForTask(nodes, nh.IsOnline, SelectionRequest{PreferredNode: preferred, Harness: harness, Labels: reqLabels, Among: among})
 }
 
@@ -741,21 +752,7 @@ func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method str
 	nh.pendingRPC[rpcID] = rpcWaiter{nodeID: nodeID, ch: ch}
 	nh.mu.Unlock()
 
-	var paramBytes json.RawMessage
-	if params != nil {
-		b, err := json.Marshal(params)
-		if err != nil {
-			nh.dropPendingRPC(rpcID)
-			return nil, err
-		}
-		paramBytes = b
-	}
-
-	if err := nc.send(ctx, protocol.WireMessage{
-		ID:     rpcID,
-		Method: method,
-		Params: paramBytes,
-	}); err != nil {
+	if err := nh.sendChecked(ctx, nc, rpcID, method, params); err != nil {
 		nh.dropPendingRPC(rpcID)
 		return nil, err
 	}
@@ -829,15 +826,10 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 	if isDispatch && p.SkillDigest != "" && (!managed || !extended) {
 		return say.Errorf("这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次")
 	}
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-	if err := nc.send(ctx, protocol.WireMessage{
-		ID:     id,
-		Method: method,
-		Params: b,
-	}); err != nil {
+	if err := nh.sendChecked(ctx, nc, id, method, payload); err != nil {
+		if errors.As(err, new(refusal)) || say.Ours(err) {
+			return err
+		}
 		return fmt.Errorf("node %q %w: %w", nodeID, errNodeOffline, err)
 	}
 	return nil

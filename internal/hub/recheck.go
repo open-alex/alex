@@ -21,11 +21,11 @@ func selectNow(ctx context.Context, h *Hub, device domain.NodeID, runs domain.Ha
 	return n, err
 }
 
-func resolveNow(ctx context.Context, h *Hub, tier, device string, runs domain.HarnessKind, labels map[string]string, stay domain.Session, among spots) (domain.Node, domain.ModelCandidate, bool, error) {
-	n, c, fell, err := h.resolveTierCandidate(ctx, tier, device, runs, labels, stay, among)
+func resolveNow(ctx context.Context, h *Hub, tier, device string, runs domain.HarnessKind, model string, labels map[string]string, stay domain.Session, among spots) (domain.Node, domain.ModelCandidate, bool, error) {
+	n, c, fell, err := h.resolveTierModel(ctx, tier, device, runs, model, labels, stay, among)
 	if errors.As(err, new(unfit)) {
 		lookAgain(ctx, h, domain.NodeID(device), runs, among)
-		return h.resolveTierCandidate(ctx, tier, device, runs, labels, stay, among)
+		return h.resolveTierModel(ctx, tier, device, runs, model, labels, stay, among)
 	}
 	return n, c, fell, err
 }
