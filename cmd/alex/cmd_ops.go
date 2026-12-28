@@ -522,9 +522,9 @@ func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {
 	if *effort != "\x00" {
 		cur.DefaultEffort = *effort
 	}
-	if *perm != "" { // the Hub says no, in the owner's language
-		cur.DefaultPermission = *perm
-	}
+	// Do not echo the effective owner permission when only updating the
+	// model. An explicit --perm still reaches the Hub for its localized error.
+	cur.DefaultPermission = *perm
 	var saved domain.RuntimeConfig
 	if err := requestJSON(ctx, http.MethodPatch, cfg.HubURL+"/api/v1/config", cur, &saved, true); err != nil {
 		return err

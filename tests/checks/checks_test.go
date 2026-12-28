@@ -677,7 +677,7 @@ func TestOfflineEntryPoints(t *testing.T) {
 	}
 	// Let the selector discover a live-named Go test. Stand-ins stop before
 	// compilation, dependency installation or browser startup.
-	for _, name := range []string{"owner-https", "task-sync", "task-pane", "queue-status", "mission-review", "table-reader"} {
+	for _, name := range []string{"owner-https", "task-sync", "task-pane", "queue-status", "mission-review", "table-reader", "availability", "feishu-day"} {
 		write(t, filepath.Join(repo, "tests/ux", name+".spec.js"), "")
 	}
 	for _, name := range []string{"docs/design/prototypes/managed.html", "internal/decide/cases.json"} {

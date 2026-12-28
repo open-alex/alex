@@ -125,7 +125,7 @@ func configHandlers(h *Hub, mux *http.ServeMux) {
 			was := h.GetRuntimeConfig(r.Context()).DefaultPermission
 			// Older clients echo the displayed value when saving unrelated fields.
 			// Echoing an implicit default never makes it an explicit setting.
-			if was == "" && tier == string(domain.PermBypass) && !req.Confirmed {
+			if was == "" && tier == string(domain.PermBypass) && !req.Confirmed && r.Header.Get(fromTheCommandLine) == "" {
 				req.DefaultPermission = ""
 			}
 			if req.DefaultPermission != "" && tier != was && !byHisHand(h, r) {
