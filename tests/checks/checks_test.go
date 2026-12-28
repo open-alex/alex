@@ -515,8 +515,8 @@ examples = {
     "components/chat/MarkdownMessage.tsx": {"pictures", "executors", "markdown", "table-reader"},
     "components/chat/Composer.tsx": {"mobile-composer", "composer"},
     "components/home/task-pane.css": {"task-pane"},
-    "components/home/reading.css": {"reading", "table-reader"},
-    "styles/look/ours.css": {"composer", "mobile-composer", "split", "split-routes"},
+    "components/home/reading.css": {"reading", "table-reader", "conversation", "chat-smooth"},
+    "styles/look/ours.css": {"composer", "mobile-composer", "split", "split-routes", "choices", "handover", "task-pane"},
     "lib/skin.ts": {"skin"},
     "pages/TelemetryPage.tsx": {"usage-work"},
     "api/useEvents.ts": {"task-sync", "feishu-access"},
@@ -537,6 +537,7 @@ if errors:
     raise SystemExit(str(errors))
 for helper, affected in {
     "route-width.js": {"split", "split-routes"},
+    "card-width.js": {"choices", "handover", "task-pane"},
     "topic-device.js": {"topic-tasks", "topic-notes", "topic-advice"},
     "demo-device.js": {"conversation", "continue-trial", "skin"},
 }.items():

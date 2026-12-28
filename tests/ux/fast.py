@@ -21,6 +21,7 @@ AREAS = {
     r"daily|telemetrypage": {"daily"},
     r"knowledge|archive_(?:reply|results)|sag2/(?:store|governance)": {"archive-results", "knowledge"},
     r"/split[._]|routequestion|styles/look/ours\.css": {"split", "split-routes"},
+    r"styles/look/ours\.css": {"choices", "handover", "task-pane"},
     r"waitcontext|wait_origin|progress_waits|owner_request|/(?:wake|delivery)\.go": {"wait-origin"},
     r"quota_relay|limit_wait|/(?:takeover|handoff|turn_end|mission_run)\.go": {"limits"},
     r"project_delivery|uncommitted|check_wakeup|commit_word": {"uncommitted"},
@@ -31,6 +32,7 @@ AREAS = {
     r"devicefile|file-reference|filetypeicon|markdownmessage": {"pictures", "executors", "markdown"},
     r"/(?:use)?composer\.|styles/look/ours\.css": {"composer", "mobile-composer"},
     r"chat/(?:answer|matter|tablereader)\.|home/reading\.css": {"reading"},
+    r"home/reading\.css": {"conversation", "chat-smooth"},
     r"/(?:skin|appearance)": {"skin"},
     r"telemetry|execsheet|modelspage": {"usage-work"},
     r"assistant[_-]?identity|managed_instructions": {"assistant-identity"},
@@ -63,6 +65,8 @@ def plan(paths):
             continue
         if path == "tests/ux/route-width.js":
             files.update({"split", "split-routes"})
+        if path == "tests/ux/card-width.js":
+            files.update({"choices", "handover", "task-pane"})
         if path == "tests/ux/topic-device.js":
             files.update({"topic-tasks", "topic-notes", "topic-advice"})
         if path == "tests/ux/demo-device.js":

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { test as base, expect, settledPanel, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
+import { checkCardWidth } from "./card-width.js";
 import { openBar, more } from "./home.js";
 
 const test = base.extend({
@@ -109,11 +110,13 @@ test.describe("阅读实际回复", () => {
     const {tid,read} = await seeded;
     await page.goto("/c/"+tid);
     const inline = page.getByRole("region", { name: "这件事等你决定" });
+    await checkCardWidth(inline, "review");
     await expect(inline.getByText("核对版本", { exact:true })).toBeHidden();
     const criteria = inline.locator("summary");
     await expect(criteria).toContainText("已核对 0 / 2");
     await criteria.click();
     await expect(inline.getByText("核对版本", { exact:true })).toBeVisible();
+    await checkCardWidth(inline, "expanded-review");
     await criteria.click();
     await button(page.locator("main"),"逐项验收").click();
     const panel = page.locator("[data-work-panel]");
