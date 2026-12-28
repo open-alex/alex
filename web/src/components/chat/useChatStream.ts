@@ -89,8 +89,7 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
     setView({ thread, now: stream });
     if (!thread) return;
     let frame = 0;
-    let recovering = false;
-    let again = false;
+    let recovery: { reason: "gap" | "saved"; again: boolean } | undefined;
     let closed = false;
     const show = () => {
       cancelAnimationFrame(frame);
@@ -113,14 +112,20 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
       });
       if (!closed) return qc.invalidateQueries({ queryKey });
     };
-    // Words that came while it was being read may not be in what was read.
-    const recover = () => {
-      again = recovering;
-      if (recovering) return;
-      recovering = true;
+    // More gaps need at most one follow-up. A saved reply can supersede
+    // the missing-fragment GET, but its own end event joins the same read.
+    const recover = (reason: "gap" | "saved" = "gap") => {
+      if (recovery && reason === "gap") {
+        recovery.again = true;
+        return;
+      }
+      if (recovery?.reason === "saved") return;
+      const pending = { reason, again: false };
+      recovery = pending;
       void refreshDetail().finally(() => {
-        recovering = false;
-        if (again && !closed) recover();
+        if (recovery !== pending) return; // the cancelled GET settled late
+        recovery = undefined;
+        if (pending.again && !closed) recover();
       });
     };
     /** What comes next is another piece. The one on the page stays until it can be read. */
@@ -150,9 +155,8 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
         if (session && active && session !== active) return;
         // With cached detail, useHubEvents coalesces the whole burst. Without
         // it, invalidation joins the pre-reply GET instead of replacing it.
-        // Start one recovery; the following end event must not cancel it.
         letGo(false);
-        if (latest.current.detail === undefined && !recovering) recover();
+        if (latest.current.detail === undefined) recover("saved");
         return;
       }
       if (session) {

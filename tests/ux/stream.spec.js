@@ -296,6 +296,63 @@ test("进入对话时第一个慢快照不能盖过随后到达的结束回执",
 test.describe(() => {
   test.use({ entry: "domain", here: false, viewport: { width: 1440, height: 900 } });
 
+  test("首次详情和缺段补读都未返回时，最终答复先到且只出现一次", async ({ page, request, site }) => {
+    const active = [];
+    const device = await connect(site.hub, "laptop", await pair(request, "laptop"), { active_session_ids: active });
+    const held = [];
+    let reads = 0;
+    try {
+      const sent = await request.post("/api/v1/chat/send", { data: { prompt: "核对周三交付清单", harness: "fake" } });
+      expect(sent.ok()).toBeTruthy();
+      const turn = await device.turn();
+      active.push(turn.session_id);
+      device.report(turn, "session.started", {});
+      const url = "/api/v1/threads/" + turn.thread_id;
+      const first = "已核对交期。", second = "正在核对费用。", final = "周三交付，含税共 123 元。";
+      device.report(turn, "assistant.delta", { text: first });
+      const detail = async () => (await request.get(url)).json();
+      await expect.poll(async () => (await detail()).live_draft).toBe(first);
+      await Promise.all([page.waitForResponse("**/api/v1/events"), page.goto("/c")]);
+      await page.route("**" + url, async route => {
+        if (route.request().method() !== "GET" || ++reads > 2) return route.continue();
+        // Both responses come from the Hub. Neither may reach the page
+        // before the real completed reply, even if its client aborted it.
+        const response = await route.fetch();
+        held.push({ route, response, snapshot: await response.json() });
+      });
+      const row = page.locator(`[role=treeitem][data-thread="${turn.thread_id}"]`);
+      await row.click();
+      await expect.poll(() => held[0]?.snapshot.live_draft).toBe(first);
+      device.report(turn, "assistant.delta", { text: second });
+      await expect.poll(() => held[1]?.snapshot.live_draft, "没收到首段，必须发起补读").toBe(first + second);
+      expect(held.every(h => h.snapshot.thread.Status === "running")).toBe(true);
+      // More fragments in the same gap must not spawn a request per event.
+      for (let i = 0; i < 8; i++) device.report(turn, "assistant.delta", { text: "核算中。" });
+      device.report(turn, "assistant.message", { text: final });
+      device.report(turn, "session.completed", {});
+      active.length = 0;
+      await expect.poll(async () => (await detail()).thread.Status).toBe("completed");
+      const answer = page.locator('[id^="reply-"] [data-turn-answer]');
+      await expect(answer).toHaveText([final]);
+      await expect(answer).toBeVisible();
+      await expect(page.locator("[data-live-activity]")).toHaveCount(0);
+      await capture(page, "before-slow-reads");
+      for (const { route, response } of held.splice(0).reverse()) {
+        await route.fulfill({ response });
+        const late = await route.request().response();
+        if (late) await late.finished();
+        else expect(route.request().failure()?.errorText).toMatch(/abort|cancel/i);
+      }
+      await expect(page.locator("[data-turn-answer]")).toHaveText([final]);
+      await expect(page.locator("[data-live-activity]")).toHaveCount(0);
+      await expect(row).not.toHaveClass(/is-running/);
+      expect(reads, "两次被挂起的读取之外，结束与缺段事件只能合并补读").toBeLessThanOrEqual(5);
+    } finally {
+      await Promise.all(held.map(({ route, response }) => route.fulfill({ response }).catch(() => {})));
+      device.leave();
+    }
+  });
+
   test("中途回复仍可停止，结束后两栏及时同步，旧回执不能清掉下一轮", async ({ page, request, site }) => {
     const active = [];
     const device = await connect(site.hub, "laptop", await pair(request, "laptop"), { active_session_ids: active });
