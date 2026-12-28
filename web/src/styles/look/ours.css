@@ -138,6 +138,13 @@
     .look [data-choices].hm-acts > .btn:only-of-type { flex: none; min-width: 96px; }
   }
 
+  /* Route questions are forms. Keep the quote, destinations and actions on the reading column. */
+  .look [data-route-question] :is(.companion-msg-overline, .companion-msg-bubble[data-intent=question], .companion-choice-row) {
+    width: 100%; max-width: 100%; min-width: 0; text-align: start;
+  }
+  .look [data-route-question] .hm-ansof { padding-inline-start: 0; }
+  .look [data-route-question] .companion-choice-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+
   /* Ways to go on, one below the other, each with what comes of it. */
   .look .hm-acts.hm-ways { flex-direction: column; align-items: stretch; gap: 6px; }
   .look .hm-ways > .btn { flex: none; align-self: flex-start; }
