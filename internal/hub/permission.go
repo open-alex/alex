@@ -231,11 +231,17 @@ func lessNow(ctx context.Context, h *Hub, next QueuedTurn) (d store.Delivery, ti
 		return d, ""
 	}
 	d = turns[i]
+	// A task queued behind another turn keeps its original proof. Rechecking
+	// it as a new unsigned request would send it back to the queue forever.
+	req := SendRequest{ThreadID: next.ThreadID, PermissionMode: sess.PermissionMode, firing: d.Item.Firing}
+	if req.firing != nil {
+		req.by = speaker{Name: itself, Proved: d.Item.Proved}
+	}
 	// A restored turn puts its words at the end of the conversation again.
 	// Their displayed times are new. Permission still goes by the original
 	// request, even if the owner narrowed it while the device checked a path.
 	if !next.waitedAt.IsZero() {
-		req := SendRequest{ThreadID: next.ThreadID, PermissionMode: sess.PermissionMode, message: next.firstWord, placed: next.placed, firing: d.Item.Firing}
+		req.message, req.placed = next.firstWord, next.placed
 		if tier = turnTier(ctx, h, req, next.waitedAt); narrower(tier, sess.PermissionMode) {
 			return d, tier
 		}
@@ -248,7 +254,7 @@ func lessNow(ctx context.Context, h *Hub, next QueuedTurn) (d store.Delivery, ti
 	}
 	m := msgs[k]
 	h.mu.Lock()
-	req := SendRequest{ThreadID: next.ThreadID, PermissionMode: sess.PermissionMode, message: m.ID, placed: h.turnPrompt[sess.ID].placed, firing: d.Item.Firing}
+	req.message, req.placed = m.ID, h.turnPrompt[sess.ID].placed
 	h.mu.Unlock()
 	if th, err := h.store.GetThread(ctx, next.ThreadID); err == nil && !req.placed && m.ExternalMsgID != "" { // the Hub may have restarted
 		log, _ := h.store.RouteFor(ctx, m.ExternalMsgID)

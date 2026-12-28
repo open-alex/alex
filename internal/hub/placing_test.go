@@ -22,6 +22,7 @@ import (
 func hostedDesk(t *testing.T) (*Hub, *stopDevice) {
 	t.Helper()
 	h, mac := ownerDesk(t)
+	inSettings(t, h, "auto")
 	id, err := h.store.SaveProject(t.Context(), store.Project{Name: "app", Folders: []store.ProjectFolder{{NodeID: mac.id, Path: hostedRepo, VCS: "git"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -704,6 +705,9 @@ func TestAScheduledTaskStoppedInLineDoesNotCount(t *testing.T) {
 		if ran == 0 {
 			mac.done(busy)
 			first := mac.dispatched(2) // which stays counted
+			if first.By != protocol.ByTask || first.PermissionMode != domain.PermBypass {
+				t.Fatalf("queued task ran as %q under %q", first.By, first.PermissionMode)
+			}
 			mac.done(first)
 			settled(t, h, first.ThreadID)
 			chat(t, h, "又有别的事占着", map[string]string{"harness": "cc"})
