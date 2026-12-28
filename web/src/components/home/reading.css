@@ -3,6 +3,14 @@
 .look .companion-talk-stage[data-look=prose] {
   --companion-col-width: var(--reading-width, 780px);
 }
+/* In a narrow thread the floating button would cover the ends of lines.
+   Give its touch target a row only while the reader is away from the end. */
+.look [data-look=prose][data-view=thread][data-phone-talk] .jump-dock[data-visible=true] {
+  position: static;
+  flex: none;
+  width: 100%;
+  justify-content: center;
+}
 .look [data-look=prose] .companion-msg-row.is-companion {
   display: flex;
   align-items: stretch;

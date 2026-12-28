@@ -248,9 +248,24 @@ example("一整段没有换行的长话，折起来也露出开头和结尾", as
   const day = page.locator(".hm-date");
   await expect(day).toHaveAttribute("data-on", "false");
   await expect(day).toHaveCSS("opacity", "0");
+  const dock = await latest.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    const scroll = button.closest(".companion-stream-wrap").querySelector(".companion-stream-scroll");
+    return {
+      overlap: scroll.getBoundingClientRect().bottom - rect.top,
+      size: Math.min(rect.width, rect.height),
+      hit: button.contains(document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2)),
+    };
+  });
+  expect(dock.overlap, "回到最新不遮住正在读的文字").toBeLessThanOrEqual(1);
+  expect(dock.size).toBeGreaterThanOrEqual(44);
+  expect(dock.hit).toBe(true);
   await captureProof(page, "one-paragraph-folded");
   await open.click();
   await expect(said.getByText(words, { exact: true })).toBeVisible();
+  await latest.click();
+  await expect(latest).toBeHidden();
+  await expect(answer.getByText(/线上缓存保持原样。$/)).toBeInViewport({ ratio: 1 });
 });
 
 test("终端接管后禁止继续发消息，强制新会话后恢复", async ({ page, request }) => {
