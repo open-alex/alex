@@ -1,3 +1,4 @@
+import { checkCardWidth } from "./card-width.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
@@ -35,7 +36,15 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await expect(receipt).toContainText("做完就开始这一件");
     await expect(receipt.locator("[data-wait-original]")).toContainText(original);
     await expect(receipt.locator("[data-wait-original]")).toBeVisible();
+    const details = page.locator('[data-line="matter"] section').filter({ has: page.locator('[data-wait-context="waiting"]') });
+    await expect(details).toContainText("在等《依赖升级》那条做完");
+    await expect(details).toContainText(action);
+    await checkCardWidth(details, "wait");
     await capture(page, "receipt");
+    const originalText = details.locator("[data-wait-original]");
+    await originalText.locator("summary").click();
+    await expect(originalText.getByText(original, { exact: true })).toBeVisible();
+    await checkCardWidth(details, "wait-open");
     await site.restart();
     await page.reload();
     await expect(receipt.locator("[data-wait-original]")).toContainText(original);

@@ -313,9 +313,9 @@
   .look .composer.is-tall .composer-editor { min-height: 120px; max-height: min(480px, 48dvh); }
   /* Cards in a conversation that ask or tell something of their own. They stand where Alex speaks. */
   .look .hm-card { width: 100%; max-width: 600px; padding: 12px 14px; }
-  /* In the conversation, forms and checklists follow the reading column.
-     Keep the compact size for one-line notices. */
-  .look [data-look=prose] .companion-stream-inner .hm-card:not(.is-line) { max-width: 100%; }
+  /* Waiting details use the same row layout as short status messages. */
+  .look [data-look=prose] .companion-stream-inner .hm-card:not(.is-line),
+  .look [data-look=prose] .companion-stream-inner .hm-card:has(> [data-wait-context]) { max-width: 100%; }
   .look .companion-composer-dock .hm-card { max-width: none; margin-bottom: 8px; }
   .look .hm-card.is-line { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px 8px 12px; }
   .look .hm-card.is-line > .companion-orow-copy { flex: 1 1 240px; }
