@@ -475,18 +475,30 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
     });
 
     test("发到一半没网，其实送到了：没问清楚以前不放回框里，也不说没送到；断着时又发的一句排着，网回来自己发，都只做一遍", async ({ page, context, request }) => {
-      await open(page, request);
-      const release = await hold(page, async (r) => { await r.fetch(); await context.setOffline(true); await r.abort("internetdisconnected"); });
+      const live = "**/api/v1/events";
+      await Promise.all([page.waitForResponse(live), open(page, request)]);
+      const sent = Promise.withResolvers();
+      await page.route(SEND, sent.resolve, { times: 1 });
       await box(page).fill("把发布说明发出去");
       await press(page);
       await box(page).fill("再整理手册");
-      release();
+      const post = await sent.promise;
+      // 先让浏览器断网，实时订阅和后台回读都看不到新消息。
+      // 代理仍会把已发出的 POST 送到 Hub，回执在路上丢了。
+      await context.setOffline(true);
+      await page.waitForFunction(() => !navigator.onLine);
+      const accepted = await post.fetch();
+      expect(accepted.status()).toBe(200);
+      await post.abort("internetdisconnected");
       await expect(going(page)).toContainText(/把发布说明发出去\s*没等到回音，不知道送到没有/);
       await expect(box(page)).toHaveValue("再整理手册");
       await press(page);
       await expect(going(page).nth(1)).toContainText(/再整理手册\s*等前一句有了着落就发/);
+      await expect(unsent(page)).toHaveCount(0);
+      await expect(said(page)).toHaveText(["先开一条"]);
+      expect(await told(request)).toEqual([["先开一条", "把发布说明发出去"]]);
       await capture(page, "cut-off");
-      await context.setOffline(false);
+      await Promise.all([page.waitForResponse(live), context.setOffline(false)]);
       await expect(going(page)).toHaveCount(0);
       await expect(said(page)).toHaveText(["先开一条", "把发布说明发出去", "再整理手册"]);
       await expect(box(page)).toHaveValue("");
