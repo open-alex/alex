@@ -105,8 +105,8 @@ export function UsageHeatmap({ daily }: Props) {
       <CardContent>
         <div className="grid grid-cols-12 gap-1.5" role="img" aria-label={t`近 72 天用量热力矩阵`}>
           {cols.map((col, ci) => (
-            <div key={ci} className="flex flex-col gap-1.5">
-              {col.map((cell) => (
+            <div key={ci} className="@container flex flex-col gap-1.5">
+              {col.map((cell, row) => (
                 <button
                   key={cell.day}
                   type="button"
@@ -117,7 +117,12 @@ export function UsageHeatmap({ daily }: Props) {
                   title={t`${cell.day}: ${cell.tokens.toLocaleString(locale)} tokens, ${cell.runs} 条记录`}
                   aria-label={t`${cell.day}: ${cell.tokens.toLocaleString(locale)} tokens, ${cell.runs} 条记录`}
                   className="aspect-square w-full rounded-[4px] border border-[var(--border)]/50 transition-transform hover:scale-110 focus:outline-none focus:ring-1 focus:ring-[var(--working)]"
-                  style={{ background: levelColor(cell.level) }}
+                  style={{
+                    background: levelColor(cell.level),
+                    // Keep the readout in view on focus. Each remaining square
+                    // is as high as its column is wide, plus the row gap.
+                    scrollMarginBlockEnd: `calc(${col.length - row - 1} * (100cqi + 0.375rem) + 2lh + 0.5rem)`,
+                  }}
                 />
               ))}
             </div>

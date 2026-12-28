@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
-import { test, expect, capture, wear, openSearch, searchBox, visit } from "./fixture.js";
+import { test, expect, capture, settledPanel, wear, openSearch, searchBox, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { answers, enter, fresh, goes, openBar } from "./home.js";
 
@@ -541,13 +541,40 @@ async function hoverLastDay(page) {
   await expect(grid.locator("button")).toHaveCount(72);
   const cell = grid.locator("button").last();
   await page.mouse.move(0, 0);
-  // Wait for the mobile navigation and the one-column report before scrolling.
-  if (page.viewportSize().width < 768) await expect(page.locator(".mob-bnav")).toBeVisible();
-  await grid.evaluate(async el => {
-    await new Promise(requestAnimationFrame);
-    el.scrollIntoView({ block: "center", behavior: "instant" });
-  });
-  await expect(cell).toBeInViewport();
+  const mobile = page.viewportSize().width < 768;
+  const nav = page.locator(".mob-bnav");
+  if (mobile) await expect(nav).toBeVisible();
+  // A viewport change leaves the previous square shrinking under the pointer.
+  // Wait for the responsive layout and that transition before placing the grid.
+  await settledPanel(grid);
+  const date = (await cell.getAttribute("aria-label")).split(":")[0];
+  const readout = day => page.getByText(day, { exact: false }).filter({ hasText: /Token（缓存/ });
+  const clearOfBar = async reading => {
+    await expect(reading).toBeVisible();
+    const label = await reading.boundingBox();
+    const safeBottom = mobile ? (await nav.boundingBox()).y : page.viewportSize().height;
+    expect(label.y + label.height, "底栏不遮挡日期和用量").toBeLessThanOrEqual(safeBottom);
+    expect(await reading.evaluate(el => el.scrollWidth - el.clientWidth), "读数完整可见").toBeLessThanOrEqual(1);
+    return { bottom: label.y + label.height, safeBottom };
+  };
+  const focused = [];
+  if (mobile) {
+    // All squares are on screen, with the reading behind the floating bar.
+    // Tabbing to the last day or a day farther up must reveal its reading.
+    for (const index of [-1, -3]) {
+      const target = grid.locator("button").nth(index);
+      await grid.locator("button").nth(index - 1).focus();
+      await grid.evaluate(el => el.scrollIntoView({ block: "end", behavior: "instant" }));
+      await page.keyboard.press("Tab");
+      await expect(target).toBeFocused();
+      const day = (await target.getAttribute("aria-label")).split(":")[0];
+      focused.push({ day, ...await clearOfBar(readout(day)) });
+      if (index === -1) await capture(page, "heat-keyboard-" + page.viewportSize().width);
+      await target.blur();
+    }
+  }
+  await grid.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await expect(cell).toBeInViewport({ ratio: 1 });
   const sample = count => cell.evaluate(async (el, count) => {
     const card = el.closest(".ui-crdc");
     const frames = [];
@@ -557,6 +584,8 @@ async function hoverLastDay(page) {
       const box = card.getBoundingClientRect();
       frames.push({
         y: (rect.top + rect.bottom) / 2 - box.top,
+        center: (rect.top + rect.bottom) / 2,
+        scroll: el.closest(".page-body").scrollTop,
         height: box.height,
         header: card.querySelector(".ui-crdc__head").getBoundingClientRect().height,
         hovered: el.matches(":hover"),
@@ -565,21 +594,16 @@ async function hoverLastDay(page) {
     return frames;
   }, count);
   const [before] = await sample(1);
-  await cell.hover();
-  const date = (await cell.getAttribute("aria-label")).split(":")[0];
+  // A real pointer does not re-align the last square to the viewport edge.
+  await cell.hover({ scroll: "none" });
   const frames = await sample(6);
-  await test.info().attach("day-" + page.viewportSize().width + ".json", { body: JSON.stringify({ date, before, frames }), contentType: "application/json" });
+  await test.info().attach("day-" + page.viewportSize().width + ".json", { body: JSON.stringify({ date, focused, before, frames }), contentType: "application/json" });
   expect(Math.max(...frames.map(f => Math.abs(f.y - before.y))), "悬停的格子位置保持不变").toBeLessThanOrEqual(1);
   expect(frames.every(f => f.hovered), "鼠标下始终是同一天").toBe(true);
   expect(Math.max(...frames.map(f => Math.abs(f.height - before.height))), "读数换行不挤动下方的卡片").toBeLessThanOrEqual(1);
-  const reading = page.getByText(date, { exact: false }).filter({ hasText: /Token（缓存/ });
-  await expect(reading).toBeVisible();
-  expect(await reading.evaluate(el => el.scrollWidth - el.clientWidth), "读数完整可见").toBeLessThanOrEqual(1);
-  const label = await reading.boundingBox();
-  const safeBottom = page.viewportSize().width < 768
-    ? (await page.locator(".mob-bnav").boundingBox()).y
-    : page.viewportSize().height;
-  expect(label.y + label.height, "底栏不遮挡日期和用量").toBeLessThanOrEqual(safeBottom);
+  expect(Math.max(...frames.map(f => Math.abs(f.center - before.center))), "悬停时格子在屏幕上的位置保持不变").toBeLessThanOrEqual(1);
+  expect(frames.every(f => f.scroll === before.scroll), "悬停不滚动报表").toBe(true);
+  await clearOfBar(readout(date));
 }
 
 test("预算暂停后巡检说得出原因，并恢复自动派发", async ({ page, request }) => {
@@ -604,6 +628,8 @@ test("预算暂停后巡检说得出原因，并恢复自动派发", async ({ pa
   await page.getByText("高级：备份哪些文件").click();
   await expect(page.getByText(/包含：.*alex.db/)).toBeVisible();
   await capture(page, "patrol");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await hoverLastDay(page);
 });
 
 test("建完一个再建，时间从默认的每天九点开始", async ({ page }) => {
