@@ -27,10 +27,13 @@ SHARED = {"tests/ux/" + name for name in (
 # These are first checks for changed paths, not a substitute for the full run.
 FEATURE_FLOWS = {
     r"/(?:decide/(?:route[.]go|cases[.]json)|hub/(?:assessment_route|router|classifier)[_.])": {"classifier"},
-    r"flow-?dialog|agent-(?:tree|fleet)|/parallel(?:_test)?[.]go|/(?:talktop|talk|chatpage)[.]tsx|/hub/threads_http[.]go": {"work-flow"},
+    r"flow-?dialog|agent-(?:tree|fleet)|/parallel(?:_test)?[.]go|/(?:talktop|talk|chatpage)[.]tsx|/hub/(?:threads_http|origin)[.]go": {"work-flow"},
     r"/(?:usechatstream|useevents)[.]ts$": {"stream", "rereads"},
     r"/(?:usagecost[.]ts|telemetry/|(?:telemetrypage|contextusagering|execsheet|modelspage)[.]tsx)": {"usage", "usage-work"},
     r"/(?:store_telemetry|usage_work|claude_usage|budget|hub/intake|adapter/pi|protocol/adapter|node/(?:daemon|ask_once|outsider))(?:_test)?[.]go": {"usage", "usage-work"},
+    r"/(?:chat|lib)/composer[.]tsx|/chatpage[.]tsx": {"composer"},
+    r"/shell/(?:shell|commandpalette)[.]tsx": {"palette"},
+    r"/lib/appearance[.]ts": {"appearance"},
     r"/chat/composer[.]tsx|/styles/look/(?:phone|ours)[.]css": {"mobile-composer"},
     r"/meet(?:[_./-]|portrait)": {"meet", "work-flow"},
     r"/(?:elsewhere|device_return)(?:_test)?[.]go": {"no-device"},
@@ -264,7 +267,7 @@ def allowed_skips(log, skipped):
 
 def failed_from(source):
     """Only take file and test names from receipts. Never take paths or commands."""
-    files, packages, failed, package_failures = set(), {}, set(), set()
+    files = set()
     expected, required_ids = set(), {}
     missing_files = False
     # A focused run records the plan before building. A build or npm failure
@@ -330,7 +333,67 @@ def failed_from(source):
             files.add(match[1])
             expected.add(name)
 
+    # Audit each lane before merging. A local failure must not explain a
+    # missing Linux result (or vice versa), even for the same package and test.
+    standalone = source.name == "linux" and (source / "result.json").is_file()
+    packages = {} if standalone else go_failures(source, previous, timings)
+    linux = source if standalone else source / "linux"
+    pending = previous.get("linux_pending")
+    if (timings or {}).get("linux", {}).get("status") == "pending" and not pending:
+        raise ValueError(f"{plan_path} 缺失待复验的 Linux 清单")
+    if linux.exists() or (source / "linux.log").exists():
+        other, pending = linux_failures(linux)
+        for pkg, names in other.items():
+            packages.setdefault(pkg, set()).update(names)
+    if pending:
+        # A second local retry carries the platform obligation forward. It
+        # does not follow any path in an earlier plan or redo local passes.
+        roots = sorted({f"{pkg} {name.partition('/')[0]}" for pkg, name in go_names(pending["go"])})
+        for root in roots:
+            print("Linux 失败用例", root, flush=True)
+        if pending["binary"] == "failed":
+            print("Linux 发布程序或离线评测失败", flush=True)
+        print("Linux 仍需另行复验，本机结果不能证明 Linux 通过", flush=True)
+    if not files and not packages and not retry_ci and not pending:
+        raise ValueError("没有可定位的失败用例，请指定含浏览器或 Go 失败回执的回归根目录")
+    # A missing file has no reliable ID inventory. Keep the original per-file
+    # minimums for the whole retry, including older reporter formats.
+    exact = bool(required_ids) and not missing_files and all(
+        re.fullmatch(r"[0-9a-f]{20}-[0-9a-f]{20}", key) for key in required_ids)
+    return files, packages, expected, required_ids, exact, retry_ci, pending
+
+
+def linux_failures(folder):
+    result = folder / "result.json"
+    if not result.is_file():
+        raise ValueError(f"缺失 Linux 结果 {result}，请先核对是否已完成")
+    data = json.loads(result.read_text())
+    state, tests, binary = data.get("result"), data.get("tests"), data.get("binary")
+    if state == tests == binary == "not_run" and not (folder / "gates.json").exists():
+        print("原回归 Linux 未运行，需核对 GitHub 结果", flush=True)
+        return {}, None
+    if (tests not in ("passed", "failed") or binary not in ("passed", "failed")
+            or state != ("passed" if tests == binary == "passed" else "failed")):
+        raise ValueError(f"Linux 结果不完整或矛盾，请核对 {result} 和 linux.log")
+    if not (folder / "go-events.jsonl").is_file() or not (folder / "gates.json").is_file():
+        raise ValueError(f"Linux 缺失 Go 回执，请核对 {folder} 的 go-events.jsonl 和 gates.json")
+    try:
+        packages = go_failures(folder, {}, None)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as err:
+        raise ValueError(f"Linux Go 回执无法核对：{err}") from err
+    if bool(packages) != (tests == "failed"):
+        raise ValueError(f"Linux 失败用例与 {result} 不符，请核对 linux.log")
+    if state == "passed":
+        return {}, None
+    return packages, {"source": str(folder), "go": {p: sorted(t) for p, t in packages.items()}, "binary": binary}
+
+
+def go_failures(source, previous, timings):
+    packages, failed, package_failures = {}, set(), set()
     events = source / "go-events.jsonl"
+    gates = source / "gates.json"
+    full = gates.is_file()
+    ended, skipped_names = set(), []
     go_plan = previous.get("go", {})
     required = go_names(go_plan)
     observed, skipped = set(), set()
@@ -341,6 +404,12 @@ def failed_from(source):
                 row = json.loads(line)
                 completed |= row["Action"] in ("pass", "fail", "skip")
                 key = (row.get("Package"), row.get("Test"))
+                if full and key[1] and row["Action"] == "skip":
+                    skipped_names.append(key[1])
+                if full and key[1] and "/" not in key[1] and row["Action"] in ("pass", "fail", "skip"):
+                    if key in ended:
+                        raise ValueError(f"{events} 上轮 Go 用例重复结束 {key}")
+                    ended.add(key)
                 if key in required and row["Action"] == "skip":
                     skipped.add(key)
                 if key in required and row["Action"] in ("pass", "fail"):
@@ -380,8 +449,7 @@ def failed_from(source):
         unexplained = any(code != 0 and pkg not in packages for pkg, code in codes.items())
         if unexplained or (result.get("exit") != 0 and (not packages or unproved)):
             raise ValueError("上轮 Go 检查缺少完整通过回执，请先核对 go.log 并单独复验")
-    gates = source / "gates.json"
-    if gates.is_file():
+    if full:
         data = json.loads(gates.read_text())
         # gates.py also reports a named gate as missing when the test that
         # owns it ran and failed. Resolve only explicit, observed failures.
@@ -391,21 +459,19 @@ def failed_from(source):
             for name in failed.intersection(data["failed"]):
                 if name in names:
                     missing.discard(names[name])
-        unknown = (set(data["failed"]) - failed) | missing | set(data["unexpected"])
-        if unknown or not data["tests"] or data["tests"] != data["ended"]:
+        unknown = (set(data["failed"]) ^ failed) | missing | set(data["unexpected"])
+        if (unknown or not data["tests"] or data["tests"] != data["ended"] or len(ended) != data["ended"]
+                or sorted(skipped_names) != sorted(data.get("skipped", []))
+                or data.get("scope", "offline") != "offline"):
             raise ValueError(f"Go 回执不完整或有无法定位的失败，请核对 {gates} 和 {events} {sorted(unknown)!r}")
+    elif (source / "go.log").exists() and not (source / "plan.json").exists():
+        raise ValueError(f"缺失本机 Go 完整回执，请核对 {gates} 和 {events}")
     elif not events.exists() and (source / "go.log").exists():
         if re.search(r"(?m)^(?:FAIL\b|.*--- FAIL:)", (source / "go.log").read_text()):
             raise ValueError(f"Go 检查未通过但没有 {events}，请按 go.log 单独复验")
     if lost := package_failures - packages.keys():
         raise ValueError(f"Go 仅有包级失败，请检查编译日志并单独复验 {sorted(lost)}")
-    if not files and not packages and not retry_ci:
-        raise ValueError("没有可定位的失败用例，请指定含浏览器或 Go 失败回执的回归根目录")
-    # A missing file has no reliable ID inventory. Keep the original per-file
-    # minimums for the whole retry, including older reporter formats.
-    exact = bool(required_ids) and not missing_files and all(
-        re.fullmatch(r"[0-9a-f]{20}-[0-9a-f]{20}", key) for key in required_ids)
-    return files, packages, expected, required_ids, exact, retry_ci
+    return packages
 
 
 def saved_candidate(source, out):
@@ -535,6 +601,7 @@ def main():
         os.environ.pop(key, None)
     source = args.failed_from.resolve() if args.failed_from else None
     check_ci = False
+    pending = None
     expected, required_ids, exact = set(), {}, False
     if args.reuse_from and args.ci_binary:
         parser.error("GitHub 浏览器检查必须使用本轮指定程序")
@@ -544,7 +611,7 @@ def main():
         parser.error("--retry-files 仅用于 --failed-from")
     if source:
         try:
-            files, packages, expected, required_ids, exact, check_ci = failed_from(source)
+            files, packages, expected, required_ids, exact, check_ci, pending = failed_from(source)
             exact = exact and not args.retry_files
         except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.CalledProcessError) as err:
             parser.error(f"无法安全复验 {source}: {err}")
@@ -565,6 +632,9 @@ def main():
         if check_ci:
             packages.pop("./tests/checks", None)  # ci-check includes the same race suite
     specs = sorted(f + ".spec.js" for f in files)
+    if pending and not (specs or packages or check_ci):
+        print("本机没有待复验用例，Linux 仍待复验（退出码 3）")
+        return 3
     if not specs and not (source and (packages or check_ci)):
         parser.error("没有选中页面文件")
     if not all(re.fullmatch(r"[a-zA-Z0-9_-]+\.spec\.js", f) and (HERE / f).is_file()
@@ -583,6 +653,8 @@ def main():
     if source:
         print("仅在本机复验失败的浏览器与 Go 测试，不替代双机、Linux、lint 和 eval", flush=True)
         selection.update(scope="selected", failed_from=str(source), required_files=sorted(expected), required_ids=sorted(required_ids))
+        if pending:
+            selection.update(retry_platform=sys.platform, linux_pending=pending)
         if specs:
             selection["browser_scope"] = "ids" if exact else "files"
             selection["id_files"] = required_ids
@@ -624,9 +696,15 @@ def main():
     if package_exits:
         timings["go"]["packages"] = package_exits
     timings["seconds"] = round(time.monotonic() - start, 3)
+    status = 1 if any(outcomes) else 3 if pending else 0
+    if pending:
+        timings["linux"] = {"status": "pending"}
+        local = "失败" if status == 1 else "通过"
+        print(f"本机定向复验{local}，Linux 仍待复验（退出码 {status}）")
+    timings["exit"] = status
     (out / "timings.json").write_text(json.dumps(timings, indent=2))
     print("定向检查结果", out)
-    return int(any(outcomes))
+    return status
 
 
 def check_go(packages, out, source, package_exits):

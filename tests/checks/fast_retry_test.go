@@ -108,6 +108,116 @@ fi
 		t.Fatal(err)
 	}
 	run(root, true, "复用已核验构建")
+	t.Run("platform_receipts", func(t *testing.T) {
+		// Linux and the host may both fail on the same test. Each gate
+		// must agree with its own events before we union the local retry.
+		const linuxFailed = `{"result":"failed","tests":"failed","binary":"passed"}`
+		const linuxPassed = `{"result":"passed","tests":"passed","binary":"passed"}`
+		const linuxNotRun = `{"result":"not_run","tests":"not_run","binary":"not_run"}`
+		const gate = `{"scope":"offline","tests":1,"ended":1,"missing":[],"unexpected":[],"failed":["TestFixed/子场景","TestFixed","github.com/open-alex/alex/internal/example"]}`
+		const passed = `{"scope":"offline","tests":1,"ended":1,"missing":[],"unexpected":[],"failed":[]}`
+		parent := strings.Replace(failed, "/子场景", "", 1)
+		good := strings.Replace(parent, "fail", "pass", 1)
+		skip := strings.NewReplacer("pass", "skip", "TestFixed", "TestLiveTopicSet").Replace(good)
+		optional := strings.Replace(passed, `"unexpected":[]`, `"skipped":["TestLiveTopicSet"],"unexpected":[]`, 1)
+		bad := failed + parent + pkg
+		lane := func(path, events, gates, result string) {
+			t.Helper()
+			for file, body := range map[string]string{"go-events.jsonl": events, "gates.json": gates, "result.json": result} {
+				if body != "" {
+					write(t, filepath.Join(path, file), body)
+				}
+			}
+		}
+		both := filepath.Join(repo, ".alex-test", "regression-20260101-010101.both")
+		lane(both, bad, gate, "")
+		lane(filepath.Join(both, "linux"), bad, gate, linuxFailed)
+		write(t, filepath.Join(both, "local/flows.json"), local)
+		write(t, filepath.Join(both, "mbp/flows.json"), strings.Replace(local, `"failed","passed"`, `"passed"`, 1))
+		write(t, filepath.Join(both, "alex"), read(t, binary))
+		write(t, filepath.Join(both, "build.log"), log)
+		out, code := probe(both)
+		_, result, found := strings.Cut(out, "定向检查结果 ")
+		if code != 3 || !found || strings.Count(out, "Linux 失败用例 ") != 1 || !strings.Contains(out, "Linux 仍待复验") ||
+			strings.Count(out, "+ go test ") != 1 || !strings.Contains(out, "-run ^(TestFixed)$ ") ||
+			!strings.Contains(out, "selected a.spec.js") || !strings.Contains(out, "复用已核验构建") {
+			t.Fatalf("merged retry: %d %s", code, out)
+		}
+		dir := strings.TrimSpace(result)
+		linuxSource, err := filepath.EvalSymlinks(filepath.Join(both, "linux"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan struct {
+			Platform string `json:"retry_platform"`
+			Go       map[string][]string
+			Pending  struct {
+				Source string
+				Go     map[string][]string
+			} `json:"linux_pending"`
+		}
+		if err := json.Unmarshal([]byte(read(t, dir, "plan.json")), &plan); err != nil ||
+			plan.Platform == "" || plan.Pending.Source != linuxSource ||
+			strings.Join(plan.Pending.Go["./internal/example"], ",") != "TestFixed,TestFixed/子场景" ||
+			strings.Join(plan.Go["./internal/example"], ",") != "TestFixed,TestFixed/子场景" {
+			t.Fatalf("wrong origins: %+v %v", plan, err)
+		}
+		if !strings.Contains(read(t, dir, "timings.json"), `"exit": 3`) || read(t, dir, "build.log") != log ||
+			sha256.Sum256([]byte(read(t, dir, "alex"))) != sum || read(t, both, "linux/go-events.jsonl") != bad {
+			t.Fatal("lost status, retained candidate or Linux evidence")
+		}
+		if out, code = probe(dir); code != 3 || !strings.Contains(out, "Linux 仍待复验") || strings.Contains(out, "+ go ") || strings.Contains(out, "+ npm ") {
+			t.Fatalf("a second local pass cannot settle Linux: %d %s", code, out)
+		}
+		// Only the guest failed. Its tests still get a local probe. A
+		// local failure must keep exit 1 instead of the pending-only code.
+		for _, tc := range []struct {
+			name string
+			code int
+		}{{"TestFixed", 3}, {"TestSkipped", 1}} {
+			dir := t.TempDir()
+			lane(dir, good, passed, "")
+			lane(filepath.Join(dir, "linux"), strings.ReplaceAll(bad, "TestFixed", tc.name), strings.ReplaceAll(gate, "TestFixed", tc.name), linuxFailed)
+			if tc.code == 3 {
+				write(t, filepath.Join(dir, "local/flows.json"), local)
+			}
+			out, code := probe(dir)
+			if code != tc.code || !strings.Contains(out, "-run ^("+tc.name+")$ ") || strings.Contains(out, "+ npm ") != (tc.code == 3) || !strings.Contains(out, "Linux 仍待复验") {
+				t.Fatalf("guest-only %s: %d %s", tc.name, code, out)
+			}
+		}
+		for _, tc := range []struct {
+			name, events, gates, state, want string
+			code                             int
+		}{
+			{"guest passed", good, passed, linuxPassed, "selected a.spec.js", 0},
+			{"guest allowed skip", skip, optional, linuxPassed, "selected a.spec.js", 0},
+			{"optional guest", "", "", linuxNotRun, "Linux 未运行", 0},
+			{"guest binary", good, passed, `{"result":"failed","tests":"passed","binary":"failed"}`, "Linux 发布程序", 3},
+			{"missing result", bad, gate, "", "缺失 Linux 结果", 2},
+			{"missing gates", bad, "", linuxFailed, "Linux 缺失 Go 回执", 2},
+			{"missing events", "", gate, linuxFailed, "Linux 缺失 Go 回执", 2},
+			{"duplicate on guest", bad + parent, gate, linuxFailed, "重复结束", 2},
+			{"unrecorded skip", skip, passed, linuxPassed, "回执不完整", 2},
+			{"lost parent", failed + pkg, gate, linuxFailed, "回执不完整", 2},
+			{"mismatched status", bad, gate, linuxPassed, "不符", 2},
+			{"guest unexpected skip", good, strings.Replace(passed, `"unexpected":[]`, `"unexpected":["TestFixed"]`, 1), linuxPassed, "回执不完整", 2},
+			{"guest missing gate", good, strings.Replace(passed, `"missing":[]`, `"missing":["G01"]`, 1), linuxPassed, "回执不完整", 2},
+			{"host failure cannot explain guest", good, gate, linuxFailed, "回执不完整", 2},
+		} {
+			dir := t.TempDir()
+			if tc.code == 2 {
+				lane(dir, bad, gate, "")
+			}
+			write(t, filepath.Join(dir, "local/flows.json"), local)
+			lane(filepath.Join(dir, "linux"), tc.events, tc.gates, tc.state)
+			out, code := probe(dir)
+			if code != tc.code || !strings.Contains(out, tc.want) || strings.Contains(out, "+ go ") ||
+				strings.Contains(out, "+ npm ") != (tc.code != 2) {
+				t.Fatalf("%s: %d %s", tc.name, code, out)
+			}
+		}
+	})
 	write(t, filepath.Join(root, "build.log"), strings.Replace(log, head, strings.Repeat("a", 40), 1))
 	run(root, true, "重新构建")
 	write(t, filepath.Join(root, "build.log"), log)
