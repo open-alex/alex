@@ -3,8 +3,12 @@ package version
 import (
 	"debug/buildinfo"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"syscall"
 )
 
 // Release accepts an exact tagged-by-the-build-script identity, never a
@@ -58,4 +62,36 @@ func MatchesRelease(f io.ReaderAt, os, arch, label, commit string) bool {
 	}
 	build := Of(f)
 	return platform == os && chip == arch && build.Version == label && build.Commit == commit
+}
+
+// OpenProgram accepts a program in a private installation or release folder.
+// Build flags alone do not establish trust: a symlink into a checkout or
+// another account's writable directory must not become an update source.
+func OpenProgram(path string) (*os.File, error) {
+	unsafe := errors.New("untrusted program or directory")
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return nil, unsafe
+	}
+	owner := func(info os.FileInfo) bool {
+		st, ok := info.Sys().(*syscall.Stat_t)
+		return ok && (st.Uid == 0 || int(st.Uid) == os.Geteuid()) && info.Mode().Perm()&0022 == 0
+	}
+	dir, err := os.Lstat(filepath.Dir(path))
+	if err != nil || !dir.IsDir() || !owner(dir) {
+		return nil, unsafe
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || !owner(info) {
+		return nil, unsafe
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) || !owner(opened) {
+		_ = f.Close()
+		return nil, unsafe
+	}
+	return f, nil
 }

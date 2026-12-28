@@ -59,15 +59,13 @@ func (h *Hub) upgradePrograms() []resolvedBootstrapTarget {
 			add(filepath.Join(h.cfg.HomeDir, "releases"))
 		}
 		for _, path := range paths {
-			art, err := h.hashFileCached(path)
-			if err != nil || art.size > protocol.MaxProgramSize || art.build.Version != version.Version || art.build.Commit != version.Commit {
-				continue
-			}
-			f, err := os.Open(path)
+			f, err := version.OpenProgram(path)
 			if err != nil {
 				continue
 			}
-			matches := version.MatchesRelease(f, p.goos, p.goarch, art.build.Version, art.build.Commit)
+			art, err := h.hashFileCached(path)
+			matches := err == nil && art.size <= protocol.MaxProgramSize && art.build.Version == version.Version && art.build.Commit == version.Commit &&
+				version.MatchesRelease(f, p.goos, p.goarch, art.build.Version, art.build.Commit)
 			_ = f.Close()
 			if matches {
 				out = append(out, resolvedBootstrapTarget{path: path, meta: domain.BootstrapTarget{GOOS: p.goos, GOARCH: p.goarch, Version: art.build.Version, Commit: art.build.Commit, SHA256: art.sha256, SizeBytes: art.size}})
@@ -94,15 +92,15 @@ func (h *Hub) upgradeBusy(ctx context.Context, id domain.NodeID) bool {
 
 func (h *Hub) planUpgrade(ctx context.Context, n domain.Node, targets []resolvedBootstrapTarget, current version.Info) (upgradePlan, *nodeConn) {
 	plan := upgradePlan{Version: n.Version, Commit: n.Commit, Target: current, Packages: []domain.BootstrapTarget{}}
-	if os, arch := n.Labels["os"], n.Labels["arch"]; os != "" && arch != "" {
-		plan.Platform = os + "/" + arch
-	}
 	h.nodes.mu.RLock()
 	conn := h.nodes.conns[n.ID]
-	var capable, occupied, transferring bool
+	var embedded, capable, occupied, transferring bool
 	if conn != nil && conn.registered {
 		plan.Version, plan.Commit = conn.version, conn.commit
-		capable = conn.updatePlatform != ""
+		// Device labels can be edited, survive disconnects and include any
+		// user-defined values. They confer neither authority nor a platform.
+		embedded, plan.Platform = conn.inHub, conn.programPlatform
+		capable = conn.updatePlatform != "" && (plan.Platform == "" || plan.Platform == conn.updatePlatform)
 		if capable {
 			plan.Platform = conn.updatePlatform
 		}
@@ -118,7 +116,7 @@ func (h *Hub) planUpgrade(ctx context.Context, n domain.Node, targets []resolved
 		}
 	}
 	switch {
-	case h.isLocalNode(ctx, n.ID):
+	case embedded:
 		plan.State = "local"
 	case transferring:
 		plan.State = "installing"
@@ -178,7 +176,7 @@ func (h *Hub) deviceUpgrade(w http.ResponseWriter, r *http.Request) {
 		if req.SHA256 != item.SHA256 || plan.Platform != "" && item.GOOS+"/"+item.GOARCH != plan.Platform {
 			continue
 		}
-		f, e := os.Open(one.path)
+		f, e := version.OpenProgram(one.path)
 		if e != nil {
 			http.Error(w, "release unavailable", http.StatusConflict)
 			return
@@ -227,7 +225,7 @@ var errUpdateBusy = errors.New("device busy during update")
 func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, meta domain.BootstrapTarget, from string, src io.Reader) error {
 	nh := h.nodes
 	nh.mu.Lock()
-	if c == nil || nh.conns[id] != c || c.transferring || len(c.reportedActive) > 0 || c.updatePlatform != meta.GOOS+"/"+meta.GOARCH || c.commit != from {
+	if c == nil || nh.conns[id] != c || c.inHub || c.transferring || len(c.reportedActive) > 0 || c.updatePlatform != meta.GOOS+"/"+meta.GOARCH || c.commit != from {
 		nh.mu.Unlock()
 		return errUpdateBusy
 	}
@@ -279,13 +277,28 @@ func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, me
 		}
 		req.Offset += int64(len(req.Block))
 	}
-	if h.upgradeBusy(ctx, id) {
+	if h.upgradeBusy(ctx, id) || !h.slots.beginSwitch(id, c) {
 		return errUpdateBusy
 	}
+	// The final block commits the program. No later turn may reach this
+	// socket until we know it explicitly refused the switch. Lost replies
+	// require a new registration, even if the old program is still running.
 	req.Block = nil
-	if err := transfer(); err != nil {
-		return err
-	}
 	sent = true
-	return nil
+	err := transfer()
+	var refused *protocol.WireError
+	switch {
+	case errors.Is(err, errUpdateBusy), errors.As(err, &refused), errors.Is(err, errOldDevice), errors.Is(err, errNodeOffline):
+		if h.slots.cancelSwitch(id, c) {
+			startQueued(context.WithoutCancel(ctx), h, id)
+		}
+	default:
+		// Close only the socket to which the last block went. This also
+		// forces reconciliation if we lost the confirmation at the boundary.
+		_ = c.conn.CloseNow()
+		if err != nil {
+			return errNoReply
+		}
+	}
+	return err
 }

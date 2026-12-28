@@ -40,6 +40,7 @@ type SlotStatus struct {
 const turnsPerDevice, maxTurnsPerDevice = 4, 20
 
 type deviceSlots struct {
+	retiring        *nodeConn // reserve the final program switch until the next registration
 	resources       domain.NodeResources
 	active          map[domain.SessionID]struct{}
 	waitingApproval map[domain.SessionID]struct{}
@@ -115,7 +116,45 @@ func (m *SlotManager) describe(n *domain.Node) {
 	}
 }
 
+// beginSwitch atomically fences all slot admission (including promotions
+// caused by a higher limit). Do not hold the slot lock during transfer.
+func (m *SlotManager) beginSwitch(node domain.NodeID, conn *nodeConn) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(node)
+	if conn == nil || d.retiring != nil || len(d.active)+len(d.waitingApproval)+len(d.queue) != 0 {
+		return false
+	}
+	d.retiring = conn
+	return true
+}
+
+// An explicit refusal leaves the old program usable. A late refusal from
+// a previous connection cannot unfreeze a subsequent installation.
+func (m *SlotManager) cancelSwitch(node domain.NodeID, conn *nodeConn) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(node)
+	if d.retiring != conn || conn == nil {
+		return false
+	}
+	d.retiring = nil
+	return true
+}
+
+func (m *SlotManager) registered(node domain.NodeID, conn *nodeConn) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(node)
+	if d.retiring != conn {
+		d.retiring = nil
+	}
+}
+
 func (m *SlotManager) hasRoom(node domain.NodeID, background bool) bool {
+	if m.on(node).retiring != nil {
+		return false
+	}
 	room := m.capOf(node)
 	if background {
 		room = max(1, room-1)

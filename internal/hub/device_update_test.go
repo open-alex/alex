@@ -1,9 +1,13 @@
 package hub
 
 import (
+	"encoding/json"
+	"errors"
+	"github.com/open-alex/alex/internal/protocol"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/version"
@@ -81,12 +85,122 @@ func TestDeviceUpgradeNeedsLiveConsent(t *testing.T) {
 	c.transferring = false
 	c.updatePlatform = ""
 	h.nodes.mu.Unlock()
-	n.Labels = map[string]string{"os": "linux", "arch": "arm64"}
-	if plan, _ := h.planUpgrade(ctx, n, targets, current); plan.State != "manual" {
+	n.Labels = map[string]string{"local": "true", "os": "darwin", "arch": "amd64", "update_platform": "linux/arm64"}
+	if plan, _ := h.planUpgrade(ctx, n, targets, current); plan.State != "unknown" || plan.Platform != "" || len(plan.Packages) != 1 {
+		t.Fatal(plan)
+	}
+	h.nodes.mu.Lock()
+	c.programPlatform = "linux/arm64"
+	h.nodes.mu.Unlock()
+	if plan, _ := h.planUpgrade(ctx, n, targets, current); plan.State != "manual" || plan.Platform != "linux/arm64" {
+		t.Fatal(plan)
+	}
+	h.nodes.mu.Lock()
+	c.inHub = true
+	c.updatePlatform = "linux/arm64"
+	h.nodes.mu.Unlock()
+	if plan, _ := h.planUpgrade(ctx, n, targets, current); plan.State != "local" {
 		t.Fatal(plan)
 	}
 	mac.drop()
 	if plan, conn := h.planUpgrade(ctx, n, targets, current); plan.State != "offline" || conn != nil {
 		t.Fatal(plan)
+	}
+}
+
+// Hold the committing block in flight, rather than sleeping and hoping to hit
+// the narrow gap between replacement and reconnect. A capacity edit cannot
+// admit the new turn to the retiring socket.
+func TestDeviceUpgradeQueuesAcrossSwitch(t *testing.T) {
+	for _, outcome := range []string{"confirmed", "refused", "lost"} {
+		t.Run(outcome, func(t *testing.T) {
+			h := newTestHub(t)
+			ctx := t.Context()
+			final := make(chan string, 1)
+			mac := newStopDevice(t, h, "studio", func(d *stopDevice, _ *domain.Node) {
+				d.resources = domain.NodeResources{CPUMillis: 2000, MemoryBytes: 8 << 30}
+				d.answer = func(msg protocol.WireMessage) any {
+					if msg.Method != protocol.MethodDeviceUpdate {
+						return nil
+					}
+					var q protocol.DeviceUpdate
+					if json.Unmarshal(msg.Params, &q) != nil {
+						return &protocol.WireError{Code: -32602}
+					}
+					if len(q.Block) == 0 && !q.Cancel {
+						final <- msg.ID
+						return laterOn{}
+					}
+					return map[string]bool{"ok": true}
+				}
+			})
+			first := h.nodes.conn(mac.id)
+			from := strings.Repeat("a", 40)
+			h.nodes.mu.Lock()
+			first.version, first.commit, first.updatePlatform = "3.0.1", from, "linux/arm64"
+			h.nodes.mu.Unlock()
+			reply := make(chan error, 1)
+			go func() {
+				reply <- h.pushProgram(ctx, mac.id, first, domain.BootstrapTarget{Version: "3.0.2", Commit: strings.Repeat("b", 40), GOOS: "linux", GOARCH: "arm64", SizeBytes: 3}, from, strings.NewReader("abc"))
+			}()
+			var id string
+			select {
+			case id = <-final:
+			case err := <-reply:
+				t.Fatal("upgrade ended before committing", err)
+			case <-time.After(4 * time.Second):
+				t.Fatal("no commit request")
+			}
+			firstTurn := chat(t, h, "第一条", map[string]string{"node": "studio"})
+			second := chat(t, h, "第二条", map[string]string{"node": "studio"})
+			if !firstTurn.Queued || !second.Queued || firstTurn.QueuePos != 1 || second.QueuePos != 2 {
+				t.Fatalf("not queued: %+v %+v", firstTurn, second)
+			}
+			if err := setDeviceTurns(ctx, h, mac.id, 4); err != nil {
+				t.Fatal(err)
+			}
+			if m := h.slots.Status(mac.id); m.Active != 0 || m.Queued != 2 || m.SlotCap != 4 || mac.count(protocol.MethodDispatchCommand) != 0 {
+				t.Fatalf("ran during update: %+v", m)
+			}
+			switch outcome {
+			case "refused":
+				mac.send(protocol.WireMessage{ID: id, Error: &protocol.WireError{Code: protocol.CodeBusy}}, nil)
+			case "confirmed":
+				mac.send(protocol.WireMessage{ID: id, Result: json.RawMessage(`{"ok":true}`)}, nil)
+			case "lost":
+				mac.drop()
+			}
+			err := <-reply
+			if outcome == "refused" {
+				if !errors.Is(err, errUpdateBusy) {
+					t.Fatal("lost refusal", err)
+				}
+			} else {
+				if outcome == "confirmed" && err != nil || outcome == "lost" && !errors.Is(err, errNoReply) {
+					t.Fatal("wrong receipt", err)
+				}
+				waitForCondition(t, 4*time.Second, func() bool { return !h.nodes.IsOnline(mac.id) }, "retiring socket closed")
+				if mac.count(protocol.MethodDispatchCommand) != 0 {
+					t.Fatal("sent to old program")
+				}
+				mac.resources = domain.NodeResources{CPUMillis: 6000, MemoryBytes: 16 << 30}
+				mac.connect()
+				n := domain.Node{ID: mac.id}
+				h.slots.describe(&n)
+				if n.SlotCap != 4 || n.AutoSlotCap != 3 || n.SlotSource != "manual" {
+					t.Fatalf("registration lost limit: %+v", n)
+				}
+			}
+			if got := mac.dispatched(1); got.ThreadID != firstTurn.ThreadID {
+				t.Fatal("wrong first turn")
+			}
+			if got := mac.dispatched(2); got.ThreadID != second.ThreadID {
+				t.Fatal("wrong second turn")
+			}
+			if h.slots.beginSwitch(mac.id, h.nodes.conn(mac.id)) {
+				t.Fatal("accepted update while running")
+			}
+			mac.noMore(2)
+		})
 	}
 }

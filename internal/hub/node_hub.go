@@ -25,29 +25,31 @@ import (
 )
 
 type nodeConn struct {
-	replayThrough  int64 // read loop only, as are the next two
-	stuck          stuck
-	outdated       bool // reportedActive is from before the trouble; the next report brings a new one
-	reportedActive []domain.SessionID
-	registered     bool
-	managedVersion int
-	managedCodex   bool
-	fullAccess     map[domain.HarnessKind]bool // reported by this connection, never restored from a previous one
-	projectDirs    bool
-	workdirProbe   bool // protected by NodeHub.mu
-	turnRights     bool
-	outsiders      bool
-	boundedWork    bool
-	oneTool        bool
-	version        string
-	commit         string
-	updatePlatform string
-	transferring   bool
-	nodeID         domain.NodeID
-	key            string // hash of the credentials it was let in with
-	conn           *websocket.Conn
-	since          time.Time // by the Hub's clock
-	wmu            sync.Mutex
+	replayThrough   int64 // read loop only, as are the next two
+	stuck           stuck
+	outdated        bool // reportedActive is from before the trouble; the next report brings a new one
+	reportedActive  []domain.SessionID
+	registered      bool
+	managedVersion  int
+	managedCodex    bool
+	fullAccess      map[domain.HarnessKind]bool // reported by this connection, never restored from a previous one
+	projectDirs     bool
+	workdirProbe    bool // protected by NodeHub.mu
+	turnRights      bool
+	outsiders       bool
+	boundedWork     bool
+	oneTool         bool
+	version         string
+	commit          string
+	updatePlatform  string
+	programPlatform string
+	inHub           bool
+	transferring    bool
+	nodeID          domain.NodeID
+	key             string // hash of the credentials it was let in with
+	conn            *websocket.Conn
+	since           time.Time // by the Hub's clock
+	wmu             sync.Mutex
 }
 
 func (nc *nodeConn) send(ctx context.Context, msg protocol.WireMessage) error {
@@ -267,6 +269,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.oneTool = p.OneTool
 	nc.version = p.Version
 	nc.commit, nc.updatePlatform = p.Commit, p.UpdatePlatform
+	nc.inHub, nc.programPlatform = p.InHub, p.ProgramPlatform
 	nc.registered = true
 	nc.reportedActive = p.ActiveSessionIDs
 	delete(nh.refused, nodeID)
@@ -274,7 +277,13 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.since = since
 	nh.conns[nodeID] = nc
 	nh.mu.Unlock()
-	return nc.sendLocked(ctx, reply) == nil
+	if nc.sendLocked(ctx, reply) != nil {
+		return false
+	}
+	// The new capacity is in place and this socket has acknowledged its
+	// registration. Reconciliation starts the queued turns in order.
+	nh.slots.registered(nodeID, nc)
+	return true
 }
 
 // since tells for how long a device has been there without a break.

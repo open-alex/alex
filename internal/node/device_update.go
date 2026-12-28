@@ -144,13 +144,13 @@ func (p *programTransfer) receive(exe string, q protocol.DeviceUpdate, from vers
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 {
 		return errors.New("unsafe program location")
 	}
-	before, err := os.Open(exe)
+	before, err := version.OpenProgram(exe)
 	if err != nil {
 		return err
 	}
-	old := version.Of(before)
+	valid := version.MatchesRelease(before, runtime.GOOS, runtime.GOARCH, from.Version, from.Commit)
 	_ = before.Close()
-	if old.Version != from.Version || old.Commit != from.Commit {
+	if !valid {
 		return errors.New("installed program changed")
 	}
 	if err = p.file.Chmod(info.Mode().Perm()); err != nil {
@@ -159,8 +159,34 @@ func (p *programTransfer) receive(exe string, q protocol.DeviceUpdate, from vers
 	if err = p.file.Sync(); err != nil {
 		return err
 	}
+	staged, err := p.file.Stat()
+	if err != nil {
+		return err
+	}
+	pathInfo, err := os.Lstat(p.file.Name())
+	if err != nil || !os.SameFile(staged, pathInfo) {
+		return errors.New("staged program changed")
+	}
 	if err = p.file.Close(); err != nil {
 		return err
+	}
+	// Refuse to replace a different file the owner saved under that name.
+	if prior, e := os.Lstat(exe + ".previous"); e == nil {
+		if os.SameFile(info, prior) {
+			return os.Rename(p.file.Name(), exe)
+		}
+		backup, e := version.OpenProgram(exe + ".previous")
+		if e != nil {
+			return e
+		}
+		meta := version.Of(backup)
+		valid = version.MatchesRelease(backup, runtime.GOOS, runtime.GOARCH, meta.Version, meta.Commit)
+		_ = backup.Close()
+		if !valid {
+			return errors.New("unrecognized backup")
+		}
+	} else if !os.IsNotExist(e) {
+		return e
 	}
 	// Keep one previous program without an interval where exe is missing.
 	backup := p.file.Name() + ".previous"

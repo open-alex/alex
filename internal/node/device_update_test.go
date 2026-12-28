@@ -106,6 +106,21 @@ func TestDeviceUpdateProgram(t *testing.T) {
 			t.Fatalf("replaced on %s", fail)
 		}
 	}
+	if err := os.WriteFile(exe+".previous", []byte("not a backup"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := transfer(target, after); err == nil {
+		t.Fatal("overwrote unrelated backup")
+	}
+	if data, err := os.ReadFile(exe + ".previous"); err != nil || string(data) != "not a backup" {
+		t.Fatal("original backup changed")
+	}
+	if err := os.Remove(exe + ".previous"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(exe, exe+".previous"); err != nil {
+		t.Fatal(err)
+	} // power loss just before replacement
 	if err := transfer(target, after); err != nil {
 		t.Fatal(err)
 	}
@@ -121,4 +136,47 @@ func TestDeviceUpdateProgram(t *testing.T) {
 	if entries, _ := filepath.Glob(filepath.Join(home, ".alex-update-*")); len(entries) > 0 {
 		t.Fatal(entries)
 	}
+}
+
+func TestDeviceUpdateRejectsUntrustedPaths(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "release")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "alex")
+	if err := os.WriteFile(path, []byte("program"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(name string, ok bool) {
+		t.Helper()
+		f, err := version.OpenProgram(name)
+		if f != nil {
+			_ = f.Close()
+		}
+		if (err == nil) != ok {
+			t.Fatalf("%s %v", name, err)
+		}
+	}
+	check(path, true)
+	check("bin/alex", false)
+	if err := os.Symlink(dir, filepath.Join(home, "link")); err != nil {
+		t.Fatal(err)
+	}
+	check(filepath.Join(home, "link", "alex"), false)
+	if err := os.Symlink(path, filepath.Join(dir, "other")); err != nil {
+		t.Fatal(err)
+	}
+	check(filepath.Join(dir, "other"), false)
+	if err := os.Chmod(dir, 0777); err != nil {
+		t.Fatal(err)
+	}
+	check(path, false)
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0666); err != nil {
+		t.Fatal(err)
+	}
+	check(path, false)
 }
