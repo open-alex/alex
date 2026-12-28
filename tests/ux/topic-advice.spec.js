@@ -1,17 +1,22 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, captureTopicPage as capture } from "./topic-device.js";
+import { expect } from "./fixture.js";
 import { decider } from "./decider.js";
 import { answers, fresh, mine } from "./home.js";
 
-test.use({ entry: "domain" });
+test.use({ entry: "domain", here: false });
 
 for (const width of [390, 1440]) {
-  test(width + "px 同一件事另开对话，建议能接受或拒绝，刷新还能纠正", async ({ page, request, site }) => {
+  test(width + "px 同一件事另开对话，建议能接受或拒绝，刷新还能纠正", async ({ page, request, desk }) => {
     await page.setViewportSize({ width, height: 880 });
     const classifier = await decider();
     const a = "整理新同事入职手册", b = "把入职指南里领电脑那节补全";
+    const replies = {
+      [a]: "入职手册分为报到、设备领取和账号开通三节。领取电脑的地点和所需证件还有待补充。",
+      [b]: "已补充领用流程。新同事办理报到后，带工牌到二楼服务台领取电脑，当场核对设备编号并签收。",
+    };
     try {
       const set = await request.put("/api/v1/classifier", {
-        headers: { "X-Alex-Web": "1" }, data: { on: true, topic_mode: "suggest", candidates: [{ endpoint: classifier.url, model: "test-model" }] },
+        headers: { "X-Alex-Web": "1" }, data: { on: true, topic_mode: "suggest", candidates: [{ endpoint: classifier.url, model: "local-topics" }] },
       });
       expect(set.ok()).toBe(true);
       classifier.topic = () => ["T1", 0.98];
@@ -20,7 +25,8 @@ for (const width of [390, 1440]) {
         if (text === b) await fresh(page);
         await page.locator("main textarea:visible").fill(text);
         await page.getByRole("button", { name: "发送", exact: true }).click();
-        await expect(answers(page, "ack: " + text)).toBeVisible();
+        await desk.answer(text, replies[text]);
+        await expect(answers(page, replies[text])).toBeVisible();
       }
       const advice = page.locator("[data-topic-advice]");
       await expect(advice).toContainText(a);
@@ -30,9 +36,9 @@ for (const width of [390, 1440]) {
       if (width === 390) {
         await advice.getByRole("button", { name: "不是一件事" }).click();
         await expect(advice).toHaveCount(0);
-        await site.restart();
+        await desk.restart();
         await page.goto("/");
-        await expect(answers(page, "ack: " + b)).toBeVisible();
+        await expect(answers(page, replies[b])).toBeVisible();
         await expect(advice).toHaveCount(0);
         await expect(mine(page, b).locator("[data-topic-name]")).toHaveCount(0);
       } else {
@@ -43,7 +49,7 @@ for (const width of [390, 1440]) {
         await page.locator(".toast").getByRole("button", { name: "撤回" }).click();
         await expect(mine(page, b).locator("[data-topic-name]")).toHaveCount(0);
         await page.reload();
-        await expect(answers(page, "ack: " + b)).toBeVisible();
+        await expect(answers(page, replies[b])).toBeVisible();
         await expect(advice).toHaveCount(0);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -57,7 +63,7 @@ test("模型页能单独试话题，没通过时只给建议，保存后重开�
   const classifier = await decider();
   try {
     const set = await request.put("/api/v1/classifier", {
-      headers: { "X-Alex-Web": "1" }, data: { on: true, candidates: [{ endpoint: classifier.url, model: "test-model" }] },
+      headers: { "X-Alex-Web": "1" }, data: { on: true, candidates: [{ endpoint: classifier.url, model: "local-topics" }] },
     });
     expect(set.ok()).toBe(true);
     await page.goto("/models");

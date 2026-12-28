@@ -1,17 +1,15 @@
-import { test, expect, capture, settledPanel } from "./fixture.js";
+import { test, captureTopicPage as capture } from "./topic-device.js";
+import { expect, settledPanel } from "./fixture.js";
 import { openTree, tree } from "./sidebar.js";
 import { decider } from "./decider.js";
 
-test.use({ entry: "domain" });
+test.use({ entry: "domain", here: false });
 
 for (const width of [1440, 390]) {
-  test(width + "px 从原话保存决定与前提，重启后可回查、停用和移除", async ({ page, request, site }) => {
+  test(width + "px 从原话保存决定与前提，重启后可回查、停用和移除", async ({ page, request, desk }) => {
     await page.setViewportSize({ width, height: 900 });
     const phrase = "先导出 PDF，表格下周再看";
-    const sent = await request.post("/api/v1/chat/send", { data: { prompt: phrase, harness: "fake" } });
-    expect(sent.ok()).toBeTruthy();
-    const { thread_id: id } = await sent.json();
-    await expect.poll(async () => (await (await request.get("/api/v1/threads/" + id)).json()).thread.Status).toBe("completed");
+    const id = await desk.send(phrase, "本周先准备适合手机阅读的 PDF，表格下周再核对。");
     const note = page.getByRole("dialog", { name: "决定与经验" });
     const action = (name) => note.getByRole("button", { name, exact: true });
     const show = async () => {
@@ -40,7 +38,7 @@ for (const width of [1440, 390]) {
     await expect(card.getByRole("link", { name: "查看原话" })).toHaveAttribute("href", new RegExp("/c/" + id + "\\?reply=msg_"));
     await settledPanel(note);
     await capture(page, "saved");
-    await site.restart();
+    await desk.restart();
     await show();
     await expect(card).toHaveCount(1);
     await action("编辑").click();
@@ -62,22 +60,15 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("新原话让旧前提存疑，保留两条决定，只向本人提示", async ({ page, request }) => {
+test("新原话让旧前提存疑，保留两条决定，只向本人提示", async ({ page, request, desk }) => {
   const first = "先开发桌面版", last = "手机访问量已达一半";
-  const send = async (prompt, thread_id) => {
-    const res = await request.post("/api/v1/chat/send", { data: { prompt, thread_id, harness: "fake" } });
-    expect(res.ok()).toBeTruthy();
-    const id = (await res.json()).thread_id;
-    await expect.poll(async () => (await (await request.get("/api/v1/threads/" + id)).json()).thread.Status).toBe("completed");
-    return id;
-  };
-  const id = await send(first);
-  await send(last, id);
+  const id = await desk.send(first, "先安排桌面版的开发和验收，移动端暂时保留在需求清单里。");
+  await desk.send(last, "手机访问已占一半，建议重新评估移动端的优先级。此前的排期先保留，等你确认后再调整。", id);
   const model = await decider();
   let called = 0;
   model.premise = () => { called++; return ["P1", 0.99]; };
   try {
-    const set = await request.put("/api/v1/classifier", { data: { on: true, topic_mode: "suggest", candidates: [{ endpoint: model.url, model: "test-model" }] } });
+    const set = await request.put("/api/v1/classifier", { data: { on: true, topic_mode: "suggest", candidates: [{ endpoint: model.url, model: "local-topics" }] } });
     expect(set.ok()).toBeTruthy();
     await page.goto("/");
     const row = tree(page).locator('[data-thread="' + id + '"]');

@@ -1,46 +1,7 @@
-import { test as base, expect, capture, settledPanel } from "./fixture.js";
-import { connect, pair } from "./device.js";
+import { expect, settledPanel } from "./fixture.js";
+import { test, captureTopicPage } from "./topic-device.js";
 import { mine, openBar } from "./home.js";
 
-// A scripted device speaks the real Hub protocol. It sends the same content
-// that is later read back on the timeline, without invoking an external model.
-const test = base.extend({
-  send: async ({ request, site }, use) => {
-    const name = "laptop";
-    const active = [];
-    const device = await connect(site.hub, name, await pair(request, name), {
-      harnesses: [{ Harness: "cc", Status: "ready", Capabilities: { asks: true } }],
-      active_session_ids: active,
-    });
-    try {
-      const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }], is_default: true } });
-      expect(tier.ok(), await tier.text()).toBe(true);
-      await use(async (prompt, reply) => {
-        const response = await request.post("/api/v1/chat/send", { data: { prompt, harness: "cc" } });
-        expect(response.ok(), await response.text()).toBe(true);
-        const { thread_id } = await response.json();
-        const turn = await device.turn();
-        expect(turn.thread_id).toBe(thread_id);
-        active.push(turn.session_id);
-        device.report(turn, "session.started", {});
-        if (reply.command) {
-          device.report(turn, "approval.requested", {
-            approval_id: "apr_contract", kind: "tool_permission",
-            payload: JSON.stringify({ tool: "Bash", args: { command: reply.command } }),
-          });
-        } else {
-          device.report(turn, "assistant.message", { text: reply });
-          device.report(turn, "session.completed", {});
-          active.pop();
-          await expect.poll(async () => (await (await request.get("/api/v1/threads/" + thread_id)).json()).thread.Status).toBe("completed");
-        }
-        return thread_id;
-      });
-    } finally {
-      device.leave();
-    }
-  },
-});
 test.use({ entry: "domain", here: false });
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
@@ -51,8 +12,7 @@ async function captureTopic(page, name) {
   const visible = await page.locator("body").innerText();
   expect(visible).toContain("首付款为合同金额的 30%");
   expect(visible).toContain("报价单没有注明是否含税");
-  expect(visible).not.toMatch(/\[FAKE|\bfake\b|\bcwd=|\back:|\/private\/|alex-ux-|\b(?:thr|ses|msg|mis|cmd|apr|nod)_[a-z0-9]+/i);
-  await capture(page, name);
+  await captureTopicPage(page, name);
 }
 
 const subject = "整理合同里的付款和交付安排。";
@@ -85,14 +45,15 @@ for (const width of [390, 1440]) {
     if (phone) await button(page.getByRole("dialog", { name: "现在" }), "关闭").click();
   };
 
-  test(width + "px 话题任务按编号关联，跨项目同名不混，切换范围不丢草稿和其他审批", async ({ page, request, send }) => {
+  test(width + "px 话题任务按编号关联，跨项目同名不混，切换范围不丢草稿和其他审批", async ({ page, request, desk }) => {
+    const { send } = desk;
     test.setTimeout(45000);
     await page.setViewportSize({ width, height: 900 });
     const { a, b } = await topic(request, send);
     const id = await goal(request, b, "外贸项目");
     const other = await send("查一下内销合同的交货日期。", "内销合同约定 5 月 15 日交货。");
     await goal(request, other, "内销项目");
-    const approval = await send("把修订后的合同模板推送到共享仓库。", { command: "git push origin contract-template" });
+    const approval = await send("把修订后的合同模板推送到共享仓库。", { id: "apr_contract", command: "git push origin contract-template" });
     const progress = async () => (await (await request.get("/api/v1/progress")).json());
     await expect.poll(async () => (await progress()).owner.some(row => row.thread_id === approval && row.approval_id === "apr_contract")).toBe(true);
     await page.goto("/");
@@ -154,7 +115,8 @@ for (const width of [390, 1440]) {
     expect((await progress()).owner.some(row => row.thread_id === approval)).toBe(true);
   });
 
-  test(width + "px 话题没有相关任务，仍能看到全部任务且不混入同名会话", async ({ page, request, send }) => {
+  test(width + "px 话题没有相关任务，仍能看到全部任务且不混入同名会话", async ({ page, request, desk }) => {
+    const { send } = desk;
     await page.setViewportSize({ width, height: 900 });
     const { b } = await topic(request, send);
     const mid = await goal(request, b, "采购项目");
