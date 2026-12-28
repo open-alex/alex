@@ -698,32 +698,39 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 		return
 	}
 	for _, mid := range ids {
-		items, err := h.store.ListMissionMailbox(ctx, mid)
-		if err != nil {
+		h.drainMission(ctx, mid)
+	}
+}
+
+// Both the periodic sweep and a delayed end-of-turn callback can find a new
+// pending item after its device has disconnected. Check readiness before
+// claiming it. A direct instruction still receives its immediate error.
+func (h *Hub) drainMission(ctx context.Context, mid domain.MissionID) {
+	items, err := h.store.ListMissionMailbox(ctx, mid)
+	if err != nil {
+		return
+	}
+	var unfit []string
+	ready := false
+	for _, it := range items {
+		if it.Status == "in_flight" && !it.Others || it.InDoubt() {
+			break
+		}
+		if it.Status != "pending" {
 			continue
 		}
-		var unfit []string
-		ready := false
-		for _, it := range items {
-			if it.Status == "in_flight" && !it.Others || it.InDoubt() {
-				break
-			}
-			if it.Status != "pending" {
-				continue
-			}
-			if canTake(ctx, h, it) != nil {
-				unfit = append(unfit, it.ID)
-			} else {
-				ready = true
-			}
-			if !it.Others { // his go out in order
-				break
-			}
+		if canTake(ctx, h, it) != nil {
+			unfit = append(unfit, it.ID)
+		} else {
+			ready = true
 		}
-		if ready {
-			h.missionMu.Lock()
-			_, _, _ = h.dispatchNextMissionItemLocked(ctx, mid, "", unfit)
+		if !it.Others { // his go out in order
+			break
 		}
+	}
+	if ready {
+		h.missionMu.Lock()
+		_, _, _ = h.dispatchNextMissionItemLocked(ctx, mid, "", unfit)
 	}
 }
 

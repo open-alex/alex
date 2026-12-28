@@ -181,16 +181,30 @@ func TestMissionWorksWhereItsProjectIs(t *testing.T) {
 		t.Fatalf("%+v", it)
 	}
 	// What is in the queue already waits for the device. It is no failed attempt.
-	if _, _, err := h.store.EnqueueMissionMailbox(t.Context(), billing, store.MissionMailboxItem{Instruction: "核对九月的账", Harness: "fake", Status: "pending"}); err != nil {
+	queued, _, err := h.store.EnqueueMissionMailbox(t.Context(), billing, store.MissionMailboxItem{Instruction: "核对九月的账", Harness: "fake", Status: "pending"})
+	if err != nil {
 		t.Fatal(err)
 	}
+	// A delayed end-of-turn wake may run after the node disconnected.
+	// It must follow the same eligibility check as the scheduler.
+	goOn(t.Context(), h, cmd.ThreadID, billing)
 	h.drainPendingMissions(t.Context())
+	items, err := h.store.ListMissionMailbox(t.Context(), billing)
+	if err != nil || !slices.ContainsFunc(items, func(it store.MissionMailboxItem) bool {
+		return it.ID == queued.ID && it.Status == "pending" && it.StartedAt == nil && it.Error == ""
+	}) {
+		t.Fatalf("offline wake consumed the queue: %+v (%v)", items, err)
+	}
+	if failures, err := h.store.GetMissionFailureCount(t.Context(), billing); err != nil || failures != 1 {
+		t.Fatalf("only the direct offline request should fail: %d (%v)", failures, err)
+	}
 	mac.none(t)
 	far.connect()
 	h.drainPendingMissions(t.Context())
-	if cmd := far.dispatched(2); cmd.CWD != "/work/far" {
-		t.Fatalf("%+v", cmd)
+	if cmd := far.dispatched(2); cmd.CWD != "/work/far" || cmd.CommandID != queued.ID {
+		t.Fatalf("wrong placement for %s: %+v", queued.ID, cmd)
 	}
+	far.noMore(2)
 
 	// Two repositories on two devices: the main one counts.
 	id := project(t, h, "登录网关",
