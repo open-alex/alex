@@ -120,13 +120,13 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		items := make([]threadListItem, 0, len(page.Threads))
 		begun := originsOf(r.Context(), h, page.Threads)
-		parents := cameFrom(r.Context(), h, begun, h.ownerWorkspace(r) && onHisPage(h, r))
 		var groups map[domain.ThreadID]*whichGroup
 		var projects map[domain.ThreadID]*whichProject
 		var topics map[domain.ThreadID]*store.Topic
 		var noMatter map[domain.ThreadID]bool
 		var unread map[domain.ThreadID]domain.MessageID
-		if h.ownerWorkspace(r) { // as in groupRoutes
+		owner := h.ownerWorkspace(r)
+		if owner { // as in groupRoutes
 			if groups, err = groupsOf(r.Context(), h, page.Threads); err == nil {
 				projects, err = projectsOf(r.Context(), h, page.Threads, latest)
 			}
@@ -144,11 +144,12 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		origins := cameFrom(r.Context(), h, begun, topics, owner && onHisPage(h, r))
 		for _, th := range page.Threads {
 			th.Title = cleanThreadTitle(th.Title)
 			th.Unread = th.Unread || unread[th.ID] != ""
-			topic := visibleOriginTopic(topics[th.ID], begun[th.ID], parents[th.ID])
-			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: parents[th.ID], Group: groups[th.ID], Project: projects[th.ID], Topic: topic, NoMatter: noMatter[th.ID]}
+			origin := origins[th.ID]
+			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: origin.from, Group: groups[th.ID], Project: projects[th.ID], Topic: origin.topic, NoMatter: noMatter[th.ID]}
 			if sess, ok := latest[th.ID]; ok {
 				item.LatestSession = &threadLatestSessionSummary{
 					SessionID:      sess.ID,
@@ -227,11 +228,6 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				payload["read_only"] = err.Error()
 			}
 			showCarried(msgs)
-			begun := originsOf(r.Context(), h, []domain.Thread{th})
-			from := cameFrom(r.Context(), h, begun, h.ownerWorkspace(r) && onHisPage(h, r))[tid]
-			if from != nil {
-				payload["came_from"] = from
-			}
 			if none, err := h.store.OfNoMatter(r.Context(), []domain.ThreadID{tid}); err == nil && none[tid] && h.ownerWorkspace(r) {
 				payload["no_matter"] = true
 			}
@@ -253,10 +249,14 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				if asked, err := choicesIn(r.Context(), h, tid); err == nil && len(asked) > 0 {
 					payload["choices"] = asked
 				}
-				if topics, err := topicsOf(r.Context(), h, tid); err == nil {
-					if topic := visibleOriginTopic(topics[tid], begun[tid], from); topic != nil {
-						payload["topic"] = topic
-					}
+				begun := originsOf(r.Context(), h, []domain.Thread{th})
+				topics, _ := topicsOf(r.Context(), h, tid)
+				origin := cameFrom(r.Context(), h, begun, topics, onHisPage(h, r))[tid]
+				if origin.from != nil {
+					payload["came_from"] = origin.from
+				}
+				if origin.topic != nil {
+					payload["topic"] = origin.topic
 				}
 			}
 			if latestSess != nil {

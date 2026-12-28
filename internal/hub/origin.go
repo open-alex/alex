@@ -74,13 +74,11 @@ type openedFrom struct {
 	Title string          `json:"title"`
 }
 
-// A child usually inherits the parent's topic. Do not give back the very
-// same id and title under a different field if the origin is no longer visible.
-func visibleOriginTopic(topic *store.Topic, begun store.Origin, from *openedFrom) *store.Topic {
-	if topic != nil && topic.ID == begun.From && from == nil {
-		return nil
-	}
-	return topic
+// A topic keeps the name of its first conversation after it is archived.
+// A link back to that conversation and permission to show its name differ.
+type originView struct {
+	from  *openedFrom
+	topic *store.Topic
 }
 
 func originsOf(ctx context.Context, h *Hub, list []domain.Thread) map[domain.ThreadID]store.Origin {
@@ -99,15 +97,18 @@ func numbersOf(list []domain.Thread) []domain.ThreadID {
 // A generic link must never bring the parent's title back after a recall
 // or a rebind. For parallel work require the same evidence as parallelViews.
 // Resolve both ends of all the other links together, also for a page of 200.
-func cameFrom(ctx context.Context, h *Hub, begun map[domain.ThreadID]store.Origin, ownerPage bool) map[domain.ThreadID]*openedFrom {
+func cameFrom(ctx context.Context, h *Hub, begun map[domain.ThreadID]store.Origin, topics map[domain.ThreadID]*store.Topic, ownerPage bool) map[domain.ThreadID]originView {
+	views := map[domain.ThreadID]originView{}
 	var children []domain.ThreadID
 	for id, origin := range begun {
-		if origin.From != "" {
+		if topic := topics[id]; origin.From != "" || topic != nil && topic.ID != id {
 			children = append(children, id)
+		} else if topic != nil {
+			views[id] = originView{topic: topic}
 		}
 	}
 	if !ownerPage || len(children) == 0 {
-		return nil
+		return views
 	}
 	ids, err := json.Marshal(children)
 	if err != nil {
@@ -116,40 +117,52 @@ func cameFrom(ctx context.Context, h *Hub, begun map[domain.ThreadID]store.Origi
 	// The ticket is an index hint, not proof of a relationship. Even a
 	// recalled control still identifies a branch. Before dispatch the only
 	// other owner children on trigger/main are the private interview threads.
-	rows, err := h.store.Reader().QueryContext(ctx, `SELECT t.id,p.id,p.title,
+	// A manually grouped conversation need not have a parent. Its topic can
+	// supply a name, but never prove a parallel branch or create a backlink.
+	rows, err := h.store.Reader().QueryContext(ctx, `SELECT t.id,p.id,p.title,t.came_from,t.archived_at<>'' OR p.archived_at<>'',
  t.chat_id,c.channel,c.trust_domain,p.chat_id,pc.channel,pc.trust_domain,
  m.id IS NOT NULL OR (c.channel='trigger' AND c.external_chat_id='main' AND t.begun_by='owner'
   AND NOT EXISTS (SELECT 1 FROM system_state WHERE key='history-thread:'||t.id)),
  coalesce(job.value,'')
- FROM threads t JOIN threads p ON p.id=t.came_from
+ FROM threads t JOIN threads p ON p.id=coalesce(nullif(t.came_from,''),t.topic_id)
  JOIN chats c ON c.id=t.chat_id JOIN chats pc ON pc.id=p.chat_id
  LEFT JOIN messages m ON m.rowid=(
    SELECT x.rowid FROM messages x WHERE x.thread_id=t.id AND x.sender_type='system'
    AND x.sender_id='hub-control' AND x.external_msg_id GLOB 'parallel:*:[0-3]' ORDER BY x.created_at LIMIT 1)
  LEFT JOIN system_state job ON m.id IS NOT NULL AND job.key IN (
    ?2||p.id,?3||p.id||':'||substr(m.external_msg_id,10,length(m.external_msg_id)-11))
- WHERE t.id IN (SELECT value FROM json_each(?1)) AND t.archived_at='' AND p.archived_at=''`,
+ WHERE t.id IN (SELECT value FROM json_each(?1))`,
 		string(ids), liveFlowPrefix, "parallel-done:")
 	if err != nil {
 		return nil
 	}
 	links := map[domain.ThreadID]*openedFrom{}
+	nameOnly := map[domain.ThreadID]bool{}
 	feishu := map[domain.ThreadID]domain.ChatID{}
 	branches := map[domain.ThreadID]bool{}
 	var jobs []parallelWork
 	seen := map[string]bool{}
 	for rows.Next() {
-		var child, parent domain.ThreadID
+		var child, parent, origin domain.ThreadID
 		var chat, parentChat domain.ChatID
 		var title, channel, trust, parentChannel, parentTrust, raw string
-		var branch bool
-		if rows.Scan(&child, &parent, &title, &chat, &channel, &trust, &parentChat,
+		var branch, archived bool
+		if rows.Scan(&child, &parent, &title, &origin, &archived, &chat, &channel, &trust, &parentChat,
 			&parentChannel, &parentTrust, &branch, &raw) != nil {
 			_ = rows.Close()
 			return nil
 		}
-		if parent != begun[child].From || domain.IsExternalTrustDomain(trust) || domain.IsExternalTrustDomain(parentTrust) {
+		if origin != begun[child].From || domain.IsExternalTrustDomain(trust) || domain.IsExternalTrustDomain(parentTrust) {
 			continue
+		}
+		if origin == "" && (topics[child] == nil || topics[child].ID != parent) {
+			continue
+		}
+		if archived || origin == "" {
+			if branch {
+				continue
+			}
+			nameOnly[child] = true
 		}
 		if channel == "feishu" {
 			feishu[child] = chat
@@ -190,8 +203,14 @@ func cameFrom(ctx context.Context, h *Hub, begun map[domain.ThreadID]store.Origi
 			}
 		}
 	}
-	for id := range branches {
-		delete(links, id)
+	for id, from := range links {
+		if branches[id] {
+			continue
+		}
+		if nameOnly[id] {
+			from = nil
+		}
+		views[id] = originView{from: from, topic: topics[id]}
 	}
-	return links
+	return views
 }

@@ -210,6 +210,7 @@ func TestParallelPreviewStaysWithTheReply(t *testing.T) {
 		return get(f.Root).Parts[0].State == "done"
 	}, "first branch committed")
 	active := get(a.ThreadID)
+	checkParallelOrigin(t, h, a.ThreadID, f.Root, true, false)
 	if active.Parts[0].Preview != "周三送达，仓库已确认。" || active.Parts[1].Preview != "" || active.Preview != "" {
 		t.Fatalf("unfinished flow showed the wrong answers: %+v", active)
 	}
@@ -277,9 +278,20 @@ func TestParallelPreviewStaysWithTheReply(t *testing.T) {
 	change("UPDATE messages SET recalled=0 WHERE id=?", done.Parts[0].Source)
 	change("UPDATE threads SET came_from='' WHERE id=?", a.ThreadID)
 	hidden()
+	checkParallelOrigin(t, h, a.ThreadID, f.Root, false, false)
+	change("UPDATE threads SET came_from=? WHERE id=?", b.ThreadID, a.ThreadID)
+	checkParallelOrigin(t, h, a.ThreadID, f.Root, false, false)
+	checkParallelOrigin(t, h, b.ThreadID, f.Root, true, false)
 	change("UPDATE threads SET came_from=? WHERE id=?", f.Root, a.ThreadID)
+	// The ordinary archived topic rule must never revive a parallel origin.
+	change("UPDATE threads SET archived_at=? WHERE id=?", time.Now().UTC().Format(time.RFC3339Nano), f.Root)
+	checkParallelOrigin(t, h, a.ThreadID, f.Root, false, false)
+	checkParallelOrigin(t, h, b.ThreadID, f.Root, false, false)
+	change("UPDATE threads SET archived_at='' WHERE id=?", f.Root)
+	checkParallelOrigin(t, h, a.ThreadID, f.Root, true, false)
 	change("UPDATE chats SET trust_domain='ext:test' WHERE id=(SELECT chat_id FROM threads WHERE id=?)", a.ThreadID)
 	hidden()
+	checkParallelOrigin(t, h, a.ThreadID, f.Root, false, false)
 	change("UPDATE chats SET trust_domain='owner' WHERE id=(SELECT chat_id FROM threads WHERE id=?)", a.ThreadID)
 	for _, flag := range []string{"unfinished", "truncated", "recalled"} {
 		change("UPDATE messages SET "+flag+"=1 WHERE id=?", done.Reply)

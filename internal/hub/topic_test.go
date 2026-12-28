@@ -164,6 +164,20 @@ func TestTheOwnerSaysWhatBelongsTogether(t *testing.T) {
 	if w := webCall(t, h, "GET", "/api/v1/threads/"+string(c), nil, viaDomain); json.Unmarshal(w.Body.Bytes(), &page) != nil || page.Topic == nil || *page.Topic != (store.Topic{ID: a, Title: "值班手册", N: 3}) {
 		t.Fatal(w.Body)
 	}
+	// B was opened directly from the archived conversation, C from B.
+	// Both still use A's name, but only C has an active parent to open.
+	for _, id := range []domain.ThreadID{b, c} {
+		detail := webCall(t, h, "GET", "/api/v1/threads/"+string(id), nil, viaDomain)
+		for where, raw := range map[string]string{"list": inTheList(t, h, id), "detail": detail.Body.String()} {
+			var row threadListItem
+			if json.Unmarshal([]byte(raw), &row) != nil || row.Topic == nil || *row.Topic != *page.Topic {
+				t.Fatalf("%s: missing historical topic on %s", where, id)
+			}
+			if id == b && row.CameFrom != nil || id == c && (row.CameFrom == nil || row.CameFrom.ID != b) {
+				t.Fatalf("%s: unexpected origin for %s: %+v", where, id, row.CameFrom)
+			}
+		}
+	}
 }
 
 // A sentence that quotes says which matter that was about, though only the other
