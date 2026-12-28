@@ -520,6 +520,10 @@ examples = {
     "pages/TelemetryPage.tsx": {"usage-work"},
     "api/useEvents.ts": {"task-sync", "feishu-access"},
     "components/WaitContext.tsx": {"wait-origin"},
+    "components/topics/TopicNotes.tsx": {"topic-notes", "daily"},
+    "components/telemetry/DailyFeedback.tsx": {"daily"},
+    "pages/KnowledgePatrol.tsx": {"archive-results"},
+
     "components/home/TaskPane.tsx": {"topic-tasks", "task-pane"},
 }
 errors = []
@@ -533,6 +537,9 @@ if errors:
     raise SystemExit(str(errors))
 for path, spec in {
     "internal/hub/quota_relay_test.go": "limits",
+    "internal/hub/split_routes.go": "split-routes",
+    "internal/store/topic_notes.go": "topic-notes",
+    "internal/hub/archive_results.go": "archive-results",
     "internal/hub/takeover.go": "limits",
     "internal/hub/project_delivery.go": "uncommitted",
     "internal/hub/delivery.go": "wait-origin",
