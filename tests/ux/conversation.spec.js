@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { captureProof, example } from "./demo-device.js";
-import { test, expect, capture, searchBox } from "./fixture.js";
+import { test, expect, capture, searchBox, settledPanel } from "./fixture.js";
 import { letGo, models, more, runBy } from "./home.js";
 import { act, arrange, openTree, seek, talk, tree } from "./sidebar.js";
 
@@ -135,6 +135,14 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   await expect(page).toHaveURL("/telemetry");
 });
 
+// Translating a 44px button can report 43.99994 CSS pixels. Check layout
+// and the rendered target at Chromium's 1/64px layout precision.
+function checkTouchTarget({ layout, size, hit }) {
+  expect(layout).toBeGreaterThanOrEqual(44);
+  expect(Math.round(size * 64)).toBeGreaterThanOrEqual(44 * 64);
+  expect(hit).toBe(true);
+}
+
 // The permission control must remain readable and operable without using
 // a whole second row for an empty editor or a long conversation title.
 async function readingOnPhone(page, label) {
@@ -145,14 +153,14 @@ async function readingOnPhone(page, label) {
   const geometry = await permission.evaluate((button) => {
     const box = button.getBoundingClientRect();
     return {
+      layout: Math.min(button.offsetWidth, button.offsetHeight),
       size: Math.min(box.width, box.height),
       height: button.closest(".composer").getBoundingClientRect().height,
       hit: button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
     };
   });
-  expect(geometry.size).toBeGreaterThanOrEqual(44);
+  checkTouchTarget(geometry);
   expect(geometry.height).toBeLessThanOrEqual(60);
-  expect(geometry.hit).toBe(true);
 }
 
 test("很长的原话整段留在对话里，折起后能展开看全，搜索能跳到中间那句", async ({ page, request }) => {
@@ -289,18 +297,19 @@ example("一整段没有换行的长话，折起来也露出开头和结尾", as
   const day = page.locator(".hm-date");
   await expect(day).toHaveAttribute("data-on", "false");
   await expect(day).toHaveCSS("opacity", "0");
+  await settledPanel(latest);
   const dock = await latest.evaluate(button => {
     const rect = button.getBoundingClientRect();
     const scroll = button.closest(".companion-stream-wrap").querySelector(".companion-stream-scroll");
     return {
       overlap: scroll.getBoundingClientRect().bottom - rect.top,
+      layout: Math.min(button.offsetWidth, button.offsetHeight),
       size: Math.min(rect.width, rect.height),
       hit: button.contains(document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2)),
     };
   });
   expect(dock.overlap, "回到最新不遮住正在读的文字").toBeLessThanOrEqual(1);
-  expect(dock.size).toBeGreaterThanOrEqual(44);
-  expect(dock.hit).toBe(true);
+  checkTouchTarget(dock);
   await captureProof(page, "one-paragraph-folded");
   await open.click();
   await expect(said.getByText(words, { exact: true })).toBeVisible();
