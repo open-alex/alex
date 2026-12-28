@@ -75,6 +75,7 @@ msgid "、"
 msgstr ", "
 
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/MeetPortrait.tsx
 msgid "。"
 msgstr ". "
 
@@ -569,6 +570,10 @@ msgstr "{count, plural, one {{count} model} other {{count} models}} (cached)"
 msgid "{count} 次"
 msgstr "{count, plural, one {# request} other {# requests}}"
 
+#: src/components/nodes/NodeCapacity.tsx
+msgid "{cpu} 核 CPU"
+msgstr "{cpu} CPU cores"
+
 #. placeholder {0}: a.Behind
 #: src/components/approvals/ApprovalContent.tsx
 msgid "{deadline} · 同一目录还有 {0} 件任务在等它"
@@ -797,6 +802,10 @@ msgstr "{onlineInstalled}/{0} devices online and available · {1, plural, one {{
 #: src/pages/AutomationsPage.tsx
 msgid "{pausedRestoreCount} 个定时任务是从备份恢复的，先停着"
 msgstr "{pausedRestoreCount, plural, one {{pausedRestoreCount} scheduled task came from a backup and is paused} other {{pausedRestoreCount} scheduled tasks came from a backup and are paused}}"
+
+#: src/components/nodes/NodeCapacity.tsx
+msgid "{ram} 内存"
+msgstr "{ram} RAM"
 
 #: src/components/telemetry/UsageChart.tsx
 msgid "{rangeLabel}内暂无 Token 用量数据。"
@@ -1237,6 +1246,10 @@ msgstr "A profile says what a bot answers, how it talks, and which tools and mat
 msgid "一共有 {0} 个文件放不回去"
 msgstr "{0} files cannot be put back in all"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "一分钟内没有收到新版的连接，请检查设备上的 Alex 服务。"
+msgstr "The device has not reconnected with the new version after one minute. Check its Alex service."
+
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "一批任务的处理结果"
 msgstr "Results for a batch of tasks"
@@ -1391,6 +1404,10 @@ msgstr "Next: {0}"
 msgid "下次检查 {0}"
 msgstr "Next check {0}"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "下次需要远程升级时，在独立节点的 node up 启动参数中加 --allow-update，使用已保存的配对和 WSS 连接。"
+msgstr "To allow remote updates, add --allow-update to the standalone node up command and use a saved pairing over WSS."
+
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/shell/Nav.tsx
@@ -1409,17 +1426,35 @@ msgstr "Download"
 msgid "下载 {0}"
 msgstr "Download {0}"
 
+#. placeholder {0}: PLATFORM_LABELS[targetPlatformKey(pkg)]
+#. placeholder {1}: formatBytes(pkg.size_bytes)
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "下载 {0} · {1}"
+msgstr "Download {0} · {1}"
+
 #: src/components/chat/MediaAttachments.tsx
 msgid "下载原图"
 msgstr "Download original"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "下载未通过校验，请重试。"
+msgstr "Download verification failed. Try again."
 
 #: src/pages/AutomationsPage.tsx
 msgid "不会自动运行"
 msgstr "Never runs by itself"
 
+#: src/components/Meet.tsx
+msgid "不保存"
+msgstr "Don’t save"
+
 #: src/pages/ProfileEditor.tsx
 msgid "不保存，离开"
 msgstr "Leave without saving"
+
+#: src/components/Meet.tsx
+msgid "不保存不会改动档案。草稿仅本人可在这条对话里回看或清除。"
+msgstr "Leaving the draft unsaved keeps your profile unchanged. Only you can review or clear the draft in this conversation."
 
 #: src/components/chat/HandoverCard.tsx
 msgid "不做"
@@ -1563,6 +1598,14 @@ msgstr "Profile"
 msgid "个人档案共用已关闭。可以在这里查阅记录，不会自动带入对话。"
 msgstr "Profile sharing is off. You can read notes here, but they will not be used in conversations."
 
+#: src/components/MeetPortrait.tsx
+msgid "个人画像 · 已保存"
+msgstr "Profile · Saved"
+
+#: src/components/MeetPortrait.tsx
+msgid "个人画像 · 未采用"
+msgstr "Profile · Not applied"
+
 #: src/components/OwnerList.tsx
 msgid "个人的事"
 msgstr "somebody’s private matters"
@@ -1603,6 +1646,10 @@ msgstr "Main assistant · default persona. Not available in group chats."
 msgid "主区视图标签"
 msgstr "Main view tabs"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "主对话"
+msgstr "Main conversation"
+
 #: src/pages/Groups.tsx
 msgid "主机器人进了群，这里却没有？"
 msgstr "The main bot is in a group that is not listed here?"
@@ -1623,6 +1670,10 @@ msgstr "First choice available"
 #: src/pages/ModelsPage.tsx
 msgid "主选存在降级或限流冷却（{degradedCount} 个档位使用备用候选）"
 msgstr "First choice is degraded or cooling down after a rate limit ({degradedCount, plural, one {{degradedCount} tier is} other {{degradedCount} tiers are}} using a fallback)"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "主问题"
+msgstr "Original question"
 
 #: src/pages/AppearanceCard.tsx
 msgid "主题"
@@ -1731,6 +1782,7 @@ msgid "二维码过期了。"
 msgstr "The code has expired."
 
 #: src/components/Meet.tsx
+#: src/components/MeetPortrait.tsx
 #: src/pages/ProfileExtras.tsx
 msgid "互相认识"
 msgstr "Getting to know each other"
@@ -1754,6 +1806,10 @@ msgstr "Handoff list · latest progress"
 #: src/components/OwnerAsk.tsx
 msgid "交给原事项"
 msgstr "Hand to the original mission"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "交谈中"
+msgstr "In conversation"
 
 #: src/pages/ChatPage.tsx
 msgid "交还给 Alex"
@@ -2385,6 +2441,10 @@ msgstr "Save first, then scan a code here to make the bot."
 msgid "保存以后和「{0}」用同一份，改哪边两边都变。"
 msgstr "Once saved, it shares this with “{0}”. A change on either side changes both."
 
+#: src/components/Meet.tsx
+msgid "保存会用整篇正文更新沟通偏好。称呼、近期关注和项目约定按上面的变更单独保存。"
+msgstr "Saving updates your communication preferences with the full text. Your names, focus and project guidelines follow the individual changes above."
+
 #: src/pages/ChannelsPage.tsx
 msgid "保存并启动"
 msgstr "Save and start"
@@ -2430,6 +2490,10 @@ msgstr "Save tier"
 msgid "保存检查"
 msgstr "Save check"
 
+#: src/components/Meet.tsx
+msgid "保存画像"
+msgstr "Save profile"
+
 #: src/pages/KnowledgePage.tsx
 msgid "保存纠正"
 msgstr "Save correction"
@@ -2450,10 +2514,6 @@ msgstr "Save memory"
 #: src/pages/SettingsPage.tsx
 msgid "保存设置"
 msgstr "Save settings"
-
-#: src/components/Meet.tsx
-msgid "保存这 {count} 条"
-msgstr "Save these {count}"
 
 #: src/pages/ConnectorCard.tsx
 msgid "保存连接草稿"
@@ -2631,6 +2691,10 @@ msgstr "Stop it"
 #: src/components/chat/HandoverCard.tsx
 msgid "停止"
 msgstr "Stop"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "停止分工"
+msgstr "Stop parallel work"
 
 #: src/components/chat/Composer.tsx
 msgid "停止执行"
@@ -2916,12 +2980,14 @@ msgid "关联项目"
 msgstr "Linked project"
 
 #: src/components/chat/DeviceFile.tsx
+#: src/components/chat/FlowDialog.tsx
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/chat/TableReader.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/look/Menu.tsx
 #: src/components/models/ExecSheet.tsx
+#: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/topics/TopicNotes.tsx
@@ -2990,7 +3056,7 @@ msgstr "Close details"
 msgid "关闭通知"
 msgstr "Dismiss notice"
 
-#: src/pages/NodeDetailPage.tsx
+#: src/components/nodes/NodeCapacity.tsx
 msgid "其中 1 个位置留给你刚说的话"
 msgstr "One place is kept for what you say yourself"
 
@@ -3138,6 +3204,10 @@ msgstr "Max"
 msgid "最高 (max)"
 msgstr "Max (max)"
 
+#: src/pages/SettingsPage.tsx
+msgid "写下你的工作、关注点和沟通偏好。可以直接编辑整篇正文。"
+msgstr "Describe your work, priorities and communication preferences. Edit the full text here."
+
 #: src/pages/MissionsPage.tsx
 msgid "写下目标，关联已有对话或发起新对话。每次执行的结果都能回到这里，最后由你验收。"
 msgstr "Write down the goal, then link an existing chat or start a new one. The result of each run comes back here, and you do the final acceptance."
@@ -3175,6 +3245,10 @@ msgstr "Decision"
 msgid "决定与经验"
 msgstr "Decisions and lessons"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "准备中"
+msgstr "Preparing"
+
 #: src/components/chat/chatUtils.ts
 msgid "准备项目关联建议"
 msgstr "Prepare project link suggestions"
@@ -3186,6 +3260,10 @@ msgstr "Time"
 #: src/pages/SkillCard.tsx
 msgid "出现不支持的目录"
 msgstr "Unsupported directory found"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "分工记录"
+msgstr "Work history"
 
 #: src/pages/ProfileEditor.tsx
 msgid "分开，改成自己的"
@@ -3600,6 +3678,23 @@ msgstr "Includes: {0}"
 msgid "北京时间"
 msgstr "Beijing time"
 
+#. placeholder {0}: node.Name
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "升级 {0} 上的 Alex"
+msgstr "Update Alex on {0}"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "升级会短暂断开这台设备。原配对和设置保留，旧程序会在原处备份为 .previous。"
+msgstr "This device will disconnect briefly. Your pairing and settings stay in place. A backup of the old program will have the .previous suffix."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "升级方式"
+msgstr "Update options"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "升级设备上的 Alex"
+msgstr "Update Alex on this device"
+
 #: src/pages/SkinEditor.tsx
 msgid "半透明侧栏"
 msgstr "Translucent sidebar"
@@ -3623,6 +3718,10 @@ msgstr "Expires soon ({left} left)"
 #: src/pages/MissionsPage.tsx
 msgid "历史对话与执行记录会保留。"
 msgstr "Past chats and run history are kept."
+
+#: src/components/MeetPortrait.tsx
+msgid "历史来源"
+msgstr "Source conversations"
 
 #: src/pages/SkillCard.tsx
 msgid "历史版本"
@@ -3728,6 +3827,10 @@ msgstr "Take a look"
 msgid "去知识库管理"
 msgstr "Manage in knowledge base"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "参与设备"
+msgstr "Participating devices"
+
 #: src/pages/RepositoryScanDialog.tsx
 msgid "参考原生会话工作目录"
 msgstr "Refer to native session working directories"
@@ -3797,6 +3900,7 @@ msgid "取回了《{0}》"
 msgstr "Brought \"{0}\" back"
 
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/MeetPortrait.tsx
 #: src/components/MissionActions.tsx
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
@@ -3851,6 +3955,11 @@ msgstr "Deselect"
 #: src/pages/SkillCard.tsx
 msgid "受管的 Claude 和 Pi 会收到下列资源的完整文本。总计最多 128 KiB，含脚本的技能只按文件读取。"
 msgstr "Managed Claude and Pi will receive the full text of these resources, up to 128 KiB in total. Skills with scripts require file access."
+
+#: src/components/Meet.tsx
+#: src/components/MeetPortrait.tsx
+msgid "变更与原话依据"
+msgstr "Changes and supporting quotes"
 
 #: src/pages/ProgressPage.tsx
 msgid "另一个事项做完"
@@ -4033,6 +4142,10 @@ msgstr "May explain code details"
 msgid "可关联对话"
 msgstr "Chats you can link"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "可在与总台相同的提交上运行 make build-releases，将匹配的程序放入总台的 releases 目录，再重新核对。"
+msgstr "Run make build-releases at the same commit as the Hub. Place the matching program in the Hub’s releases directory and check again."
+
 #: src/pages/KnowledgePage.tsx
 msgid "可对外"
 msgstr "Public"
@@ -4137,11 +4250,11 @@ msgstr "added by a colleague"
 msgid "同意对外"
 msgstr "Make public"
 
-#: src/pages/NodeDetailPage.tsx
+#: src/components/nodes/NodeCapacity.tsx
 msgid "同时最多"
 msgstr "At most"
 
-#: src/pages/NodeDetailPage.tsx
+#: src/components/nodes/NodeCapacity.tsx
 msgid "同时最多做几件"
 msgstr "How many tasks at once"
 
@@ -4376,10 +4489,6 @@ msgstr "Part of the topic \"{0}\", {1} chats"
 msgid "和现在的内容一样。"
 msgstr "The same as now."
 
-#: src/components/Meet.tsx
-msgid "和现在的档案不一样的地方"
-msgstr "What differs from your profile"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "和这一轮之前比"
 msgstr "compared with before this turn"
@@ -4403,6 +4512,10 @@ msgstr "Date"
 #: src/lib/schedule.ts
 msgid "四"
 msgstr "Thu"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "回到主对话"
+msgstr "Back to main conversation"
 
 #: src/components/home/Stream.tsx
 #: src/components/home/Timeline.tsx
@@ -4453,6 +4566,10 @@ msgstr "Roll back skill"
 #: src/pages/ExtensionCard.tsx
 msgid "回滚至 v{0} 草稿"
 msgstr "Roll back to v{0} draft"
+
+#: src/components/MeetPortrait.tsx
+msgid "回看这次记录"
+msgstr "Review this session"
 
 #: src/pages/ProfileEditor.tsx
 msgid "回答的时候"
@@ -4507,6 +4624,12 @@ msgstr "Run it in a terminal on “{0}”. It returns to the original directory 
 msgid "在「{0}」里说一件事"
 msgstr "Ask for something in “{0}”"
 
+#. placeholder {0}: l.project ?? ""
+#. placeholder {1}: l.text
+#: src/components/MeetPortrait.tsx
+msgid "在「{0}」项目中，{1}"
+msgstr "In the {0} project, {1}"
+
 #: src/pages/ChannelsPage.tsx
 msgid "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"
 msgstr "Under “Permission management → Bulk import/export”, paste the JSON below. Under “Events and callbacks”, choose <0>Receive events through a persistent connection</0> (no Webhook URL needed), subscribe to <1>im.message.receive_v1</1> and <2>im.message.recalled_v1</2>, then <3>create a version and publish</3>."
@@ -4534,6 +4657,10 @@ msgstr "Work in a copy, and put it back here after a look"
 #: src/pages/MissionsPage.tsx
 msgid "在原对话中执行"
 msgstr "Run in the original chat"
+
+#: src/components/MeetPortrait.tsx
+msgid "在原对话回看当时的草稿、修改和依据。未采用的草稿不会用于后续对话。"
+msgstr "Review the draft, edits and sources in the original conversation. Unused drafts stay out of future conversations."
 
 #: src/pages/Groups.tsx
 msgid "在哪些群里回答"
@@ -4632,6 +4759,10 @@ msgstr "Run the command on the device you want to add. It connects to Alex with 
 msgid "在这里说的都归这件"
 msgstr "What you say here belongs to this matter"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "在那台设备上停止原来的 Alex 节点，在下载目录运行下面的命令。它会校验安装包，只替换 ~/.local/bin/alex。自定义安装目录请先核对路径。"
+msgstr "Stop the Alex node on that device and run the following command in the download folder. It verifies the file and only replaces ~/.local/bin/alex. Check the path first if you use a custom location."
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "在那台设备的终端里运行："
 msgstr "Run this in a terminal on that device:"
@@ -4723,6 +4854,10 @@ msgstr "Copy"
 msgid "复制主题"
 msgstr "Copy theme"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "复制命令"
+msgstr "Copy command"
+
 #: src/components/home/Steps.tsx
 msgid "复制命令与输出"
 msgstr "Copy command and output"
@@ -4793,6 +4928,7 @@ msgstr "Model tiers"
 msgid "天"
 msgstr "days"
 
+#: src/components/chat/FlowDialog.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -4819,10 +4955,6 @@ msgstr "Save and test topics"
 #: src/components/models/ClassifierPanel.tsx
 msgid "存下并试一下"
 msgstr "Save and try"
-
-#: src/components/Meet.tsx
-msgid "存好以后，你在网页和飞书私聊里说话，我都照着做。随时能改，也能退回上一版。群里和别人那里不会提。"
-msgstr "Once saved, I follow this on the web and in your Feishu direct messages. You can change it or go back any time. It is never mentioned in groups or to other people."
 
 #: src/components/OwnerAsk.tsx
 msgid "它会接着做。还有话就等它再问你，或者到对话里说。"
@@ -4991,6 +5123,10 @@ msgstr "That account doesn’t match the <0>{0}</0> you entered. Your account ID
 #: src/pages/SkinEditor.tsx
 msgid "对比度"
 msgstr "Contrast"
+
+#: src/components/Meet.tsx
+msgid "对照现在的画像"
+msgstr "Compare current profile"
 
 #: src/components/chat/TalkTop.tsx
 #: src/components/OwnerList.tsx
@@ -5256,6 +5392,7 @@ msgstr "Taken over by you · replied"
 msgid "已从扫描结果导入"
 msgstr "Imported from scan"
 
+#: src/components/MeetPortrait.tsx
 #: src/components/TriggerDrawer.tsx
 msgid "已保存"
 msgstr "Saved"
@@ -5281,6 +5418,7 @@ msgid "已停下"
 msgstr "Stopped"
 
 #: src/components/chat/chatUtils.ts
+#: src/components/chat/FlowDialog.tsx
 #: src/components/chat/threadActivity.ts
 #: src/components/nodes/TopologyStage.tsx
 #: src/components/WaitContext.tsx
@@ -5428,6 +5566,7 @@ msgstr "Replied to “{request}”"
 #: src/components/chat/TableReader.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
+#: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/pages/SkinEditor.tsx
 msgid "已复制"
@@ -5458,6 +5597,7 @@ msgid "已安装 Alex"
 msgstr "Alex installed"
 
 #: src/components/chat/chatUtils.ts
+#: src/components/chat/FlowDialog.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/KnowledgePage.tsx
@@ -5471,6 +5611,10 @@ msgstr "Completed"
 msgctxt "筛选"
 msgid "已完成"
 msgstr "Done"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "已完成 {done}/{total}"
+msgstr "{done}/{total} complete"
 
 #: src/pages/MissionsPage.tsx
 msgid "已完成　{x}"
@@ -5707,6 +5851,10 @@ msgstr "Met"
 msgid "已用 {0}，上限 {1}（{pct}%）"
 msgstr "{0} used of {1} ({pct}%)"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "已由新安排接替"
+msgstr "Superseded"
+
 #. placeholder {0}: access.id ?? ""
 #: src/shell/RemoteAccess.tsx
 msgid "已登录 · {0} · 可操作"
@@ -5794,6 +5942,10 @@ msgstr "Results ready"
 msgid "已编辑"
 msgstr "Edited"
 
+#: src/components/Meet.tsx
+msgid "已编辑整篇。恢复建议稿后可再逐项调整。"
+msgstr "You edited the full text. Restore the suggested draft to adjust individual details."
+
 #: src/components/topics/TopicAdvice.tsx
 msgid "已自动归到《{title}》"
 msgstr "Automatically grouped under “{title}”"
@@ -5814,6 +5966,10 @@ msgstr "New session unlocked"
 msgid "已触发预算护栏自动暂停"
 msgstr "Paused automatically by the budget guard"
 
+#: src/components/nodes/NodeCapacity.tsx
+msgid "已计入容器限制"
+msgstr "Container limits applied"
+
 #. placeholder {0}: totals.sessions
 #: src/components/telemetry/UsageKpis.tsx
 msgid "已记录结果的会话 {0}"
@@ -5827,9 +5983,17 @@ msgstr "Public now; Alex may use it when a group asks"
 msgid "已识别 Bot："
 msgstr "Bot found:"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "已超时"
+msgstr "Timed out"
+
 #: src/pages/AutomationsPage.tsx
 msgid "已跑完"
 msgstr "Finished"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "已跳过"
+msgstr "Skipped"
 
 #: src/components/chat/threadActivity.ts
 msgid "已转交终端"
@@ -5901,6 +6065,14 @@ msgstr "Not listed here by default"
 msgid "平日"
 msgstr "Weekday"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "并行分工"
+msgstr "Parallel work"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "并行分支"
+msgstr "Parallel branches"
+
 #. placeholder {0}: c.topics.same
 #. placeholder {1}: c.topics.right
 #. placeholder {2}: c.topics.wrong
@@ -5923,6 +6095,10 @@ msgstr "Postpone 7 days"
 #: src/pages/FeishuScan.tsx
 msgid "建机器人的二维码"
 msgstr "Code for making the bot"
+
+#: src/components/MeetPortrait.tsx
+msgid "建议去掉"
+msgstr "Proposed removal"
 
 #: src/pages/ProjectsPage.tsx
 msgid "建议对应的仓库清单已变化，请重新识别。"
@@ -6108,6 +6284,10 @@ msgstr "No cost reported in this range"
 msgid "当前命令地址仅本机可达（Loopback）"
 msgstr "The command address is reachable only from this machine (loopback)"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "当前对话"
+msgstr "Current conversation"
+
 #. placeholder {0}: talk.workDir
 #: src/components/chat/Composer.tsx
 msgid "当前工作目录: {0}"
@@ -6120,6 +6300,10 @@ msgstr "This executor or model is unavailable. Choose another or restore it unde
 #: src/components/models/CatalogDialog.tsx
 msgid "当前执行器暂未上报模型目录。"
 msgstr "The current executor hasn’t reported a model catalog yet."
+
+#: src/components/MeetPortrait.tsx
+msgid "当前档案"
+msgstr "Current profile"
 
 #: src/pages/ProjectsPage.tsx
 msgid "当前没有可用的项目目录。"
@@ -6168,6 +6352,14 @@ msgstr "Current topic"
 #: src/components/home/TaskPane.tsx
 msgid "当前话题暂无任务"
 msgstr "No tasks in this topic yet"
+
+#: src/components/MeetPortrait.tsx
+msgid "当时保存的内容"
+msgstr "Saved at the time"
+
+#: src/components/MeetPortrait.tsx
+msgid "当时的草稿"
+msgstr "Draft at the time"
 
 #: src/pages/CapabilityList.tsx
 msgid "影响主助理在你自己对话里的后续执行。仅使用已试运行的版本。"
@@ -6340,6 +6532,10 @@ msgstr "Home always stays in the menu"
 msgid "总台和新对话都有未发内容，请先处理一份草稿。"
 msgstr "Home and New chat both have drafts. Finish one first."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "总台版本"
+msgstr "Hub version"
+
 #: src/components/telemetry/UsageKpis.tsx
 msgid "总计 Token"
 msgstr "Total tokens"
@@ -6356,6 +6552,10 @@ msgstr "Restore {name}"
 #: src/pages/MissionsPage.tsx
 msgid "恢复并执行"
 msgstr "Resume and run"
+
+#: src/components/Meet.tsx
+msgid "恢复建议稿"
+msgstr "Restore suggested draft"
 
 #: src/components/topics/TopicNotes.tsx
 msgid "恢复沿用"
@@ -6394,9 +6594,17 @@ msgstr "Me"
 msgid "我们聊到一半，随时可以接着聊。"
 msgstr "We were in the middle of a talk. Pick it up any time."
 
+#: src/components/MeetPortrait.tsx
+msgid "我会叫你{assistant}。"
+msgstr "I’ll call you {assistant}."
+
 #: src/components/OwnerList.tsx
 msgid "我来回"
 msgstr "Write an answer"
+
+#: src/pages/SettingsPage.tsx
+msgid "我的画像"
+msgstr "My profile"
 
 #: src/pages/SettingsPage.tsx
 msgid "我的称呼"
@@ -6429,6 +6637,10 @@ msgstr "Conversation: {0}"
 msgid "所属项目"
 msgstr "Project"
 
+#: src/components/nodes/NodeCapacity.tsx
+msgid "手动上限"
+msgstr "Manual limit"
+
 #: src/pages/FeishuAccess.tsx
 msgid "手动填写"
 msgstr "Enter manually"
@@ -6449,6 +6661,7 @@ msgstr "Connect an existing app manually"
 msgid "手动接入已有飞书 / Lark 应用"
 msgstr "Connect an existing Feishu / Lark app manually"
 
+#: src/components/nodes/NodeUpgrade.tsx
 #: src/pages/RepositoriesPage.tsx
 msgid "手动更新"
 msgstr "Manual updates"
@@ -6529,6 +6742,10 @@ msgstr "Open the left sidebar, {owner} waiting for you"
 #: src/pages/ChannelsPage.tsx
 msgid "打开开放平台控制台创建应用，在「添加应用能力」里启用「机器人」。"
 msgstr "Open the developer console, create an app, and turn on “Bot” under “Add app capabilities”."
+
+#: src/components/MeetPortrait.tsx
+msgid "打开当时的对话"
+msgstr "Open source conversation"
 
 #: src/components/shell/TabStrip.tsx
 msgid "打开着的"
@@ -6912,6 +7129,10 @@ msgstr "By fixed rule"
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "按开始日期算，周五和周六使用周末时段。"
 msgstr "Weekend hours apply to periods starting on Friday or Saturday."
+
+#: src/components/nodes/NodeCapacity.tsx
+msgid "按总台指定的上限运行。"
+msgstr "Uses the limit set on the Hub."
 
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "按所选时区生效"
@@ -7356,6 +7577,10 @@ msgstr "Undo changes"
 msgid "撤销画像引用"
 msgstr "Remove profile reference"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "撰写中"
+msgstr "Writing"
+
 #: src/pages/CapabilityList.tsx
 #: src/pages/NodesPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -7434,6 +7659,10 @@ msgstr "Hide the earlier ones"
 #: src/pages/MissionsPage.tsx
 msgid "收起结果"
 msgstr "Hide result"
+
+#: src/components/MeetPortrait.tsx
+msgid "收起记录"
+msgstr "Collapse session"
 
 #: src/components/chat/Composer.tsx
 msgid "收起输入框高度"
@@ -7733,6 +7962,10 @@ msgstr "New conversations and ones you select remember this setting. An automati
 msgid "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。自动接到旧对话时，沿用两者中更严格的一档"
 msgstr "New and manually selected conversations remember this permission. When routed automatically, only this message is affected and the stricter permission applies."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "新版已送达，等待设备重新连接并报告版本…"
+msgstr "Update delivered. Waiting for the device to reconnect and report its version…"
+
 #. placeholder {0}: state(review,assistant)
 #: src/pages/InstructionCard.tsx
 msgid "新版本 · {0}"
@@ -7821,6 +8054,10 @@ msgstr "Everyday"
 #: src/pages/ChannelsPage.tsx
 msgid "日常主力 (workhorse)"
 msgstr "Everyday (workhorse)"
+
+#: src/components/Meet.tsx
+msgid "旧版没有保留这次草稿，仍可回看对话原文。"
+msgstr "The previous version did not retain this draft. You can still read the conversation."
 
 #: src/pages/Groups.tsx
 msgid "早先建的主机器人收不到进群、退群的消息。到飞书开放平台打开这个应用，在「事件与回调」里加上这三个事件，再发布一个版本："
@@ -7933,6 +8170,10 @@ msgstr "Can’t verify your identity right now. Try again in a moment."
 msgid "暂时无法继续"
 msgstr "Unable to continue for now"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "暂时没有可验证的同平台安装包。"
+msgstr "No verified package is available for this platform."
+
 #: src/pages/ProgressPage.tsx
 msgid "暂时没有进行中或需要处理的任务。"
 msgstr "Nothing is in progress or needs attention."
@@ -7971,6 +8212,10 @@ msgstr "Change project"
 #: src/components/chat/chatUtils.ts
 msgid "更新任务进展"
 msgstr "Update task progress"
+
+#: src/components/Meet.tsx
+msgid "更新后的个人画像"
+msgstr "Updated profile"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "更新所选设备的仓库清单，不会创建项目或修改权限。"
@@ -8207,6 +8452,10 @@ msgstr "This CLI wasn’t detected"
 msgid "未接入"
 msgstr "Not connected"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "未收到设备的最终确认。请重新读取版本，确认后再试。"
+msgstr "The device has not confirmed installation. Check its version before trying again."
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "未构建"
 msgstr "Not built"
@@ -8237,6 +8486,10 @@ msgstr "Not set"
 msgid "未绑定目录"
 msgstr "No directory"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "未能完成升级。请重新核对版本和设备状态，或使用下方的手动更新方式。"
+msgstr "Could not complete the update. Check the version and device status again, or update manually below."
+
 #: src/components/Continuation.tsx
 msgid "未能确认进展"
 msgstr "Progress could not be verified"
@@ -8257,6 +8510,10 @@ msgstr "Not set"
 msgid "未读"
 msgstr "Unread"
 
+#: src/components/MeetPortrait.tsx
+msgid "未读完"
+msgstr "Not finished"
+
 #: src/pages/KnowledgePage.tsx
 msgid "未选择记录"
 msgstr "No record selected"
@@ -8264,6 +8521,10 @@ msgstr "No record selected"
 #: src/components/home/Steps.tsx
 msgid "未通过"
 msgstr "Failed"
+
+#: src/components/MeetPortrait.tsx
+msgid "未采用"
+msgstr "Not applied"
 
 #: src/pages/MissionsPage.tsx
 msgid "本人"
@@ -8493,9 +8754,17 @@ msgstr "View usage & health"
 msgid "查看命令"
 msgstr "View command"
 
+#: src/components/chat/FlowDialog.tsx
+msgid "查看回复"
+msgstr "View reply"
+
 #: src/components/chat/TableReader.tsx
 msgid "查看完整表格"
 msgstr "View full table"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "查看对话"
+msgstr "View conversation"
 
 #: src/components/chat/chatUtils.ts
 msgid "查看对话列表"
@@ -8536,6 +8805,14 @@ msgstr "View this round’s reply"
 #: src/pages/KnowledgePage.tsx
 msgid "查看来源与变更历史"
 msgstr "View source and change history"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "查看汇总回复"
+msgstr "View final reply"
+
+#: src/components/chat/TalkTop.tsx
+msgid "查看流程图"
+msgstr "View flowchart"
 
 #: src/components/WaitContext.tsx
 msgid "查看登记的完整动作"
@@ -8607,6 +8884,10 @@ msgstr "Labels"
 #: src/pages/KnowledgePage.tsx
 msgid "标题"
 msgstr "Title"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "校验并安装"
+msgstr "Verify and install"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "核实后将按当前名称新建项目。"
@@ -8772,6 +9053,10 @@ msgstr "Discarding…"
 msgid "正在交出去"
 msgstr "Handing it over"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在传送新版程序，请等待设备重新连接。"
+msgstr "Sending the update. Please wait for the device to reconnect."
+
 #: src/pages/KnowledgePage.tsx
 msgid "正在使用"
 msgstr "In use"
@@ -8782,10 +9067,10 @@ msgstr "Saving…"
 
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
+#: src/components/nodes/NodeCapacity.tsx
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
-#: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProgressPage.tsx
 #: src/pages/ProjectsPage.tsx
@@ -8822,6 +9107,10 @@ msgstr "In progress {slotActive}/{slotCap}"
 #: src/components/home/HomeNotices.tsx
 msgid "正在做的不会停。话可以先写，连上再发。"
 msgstr "Work in progress does not stop. You can write now and send once connected."
+
+#: src/components/chat/FlowDialog.tsx
+msgid "正在停止…"
+msgstr "Stopping…"
 
 #: src/components/home/DoingRow.tsx
 #: src/pages/ChatPage.tsx
@@ -8938,6 +9227,10 @@ msgstr "Checking backup status…"
 msgid "正在核对…"
 msgstr "Checking…"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在核对设备和可用安装包…"
+msgstr "Checking the device and available packages…"
+
 #: src/pages/RepositoryImport.tsx
 msgid "正在核对设备目录…"
 msgstr "Checking the device’s directories…"
@@ -8986,6 +9279,7 @@ msgstr "Polling automatically"
 msgid "正在试 20 句"
 msgstr "Trying 20 sentences"
 
+#: src/components/MeetPortrait.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 #: src/components/telemetry/QuotaCard.tsx
 #: src/pages/ProfileEditor.tsx
@@ -9023,6 +9317,11 @@ msgstr "Connecting"
 msgid "此候选已移除或默认模型不可用。请换一个候选，或到模型页恢复。"
 msgstr "This candidate has been removed or its default model is unavailable. Choose another or restore it under Models."
 
+#. placeholder {0}: line.replaces
+#: src/components/MeetPortrait.tsx
+msgid "此前写的是「{0}」"
+msgstr "Previously “{0}”"
+
 #: src/pages/NodeDetailPage.tsx
 msgid "此设备暂无历史会话。"
 msgstr "No past sessions on this device."
@@ -9030,6 +9329,10 @@ msgstr "No past sessions on this device."
 #: src/pages/ModelsPage.tsx
 msgid "此设备未探测到"
 msgstr "Not detected on this device"
+
+#: src/components/nodes/NodeCapacity.tsx
+msgid "每 2 核、每 4 GiB 各算一件，取较小值，最少 1 件、最多 16 件。只上报一项时按该项计算。"
+msgstr "One task per 2 cores or 4 GiB of RAM, whichever allows fewer tasks. Automatic limits range from 1 to 16. If only one resource is reported, Alex uses it alone."
 
 #: src/pages/ProgressPage.tsx
 msgid "每 60 秒检查一次。一小时仍未满足时询问你，条件先满足则自动继续。"
@@ -9137,6 +9440,18 @@ msgstr "Newer than Alex"
 #: src/components/nodes/NodeVersion.tsx
 msgid "比 Alex 旧，要更新"
 msgstr "Older than Alex; needs an update"
+
+#: src/components/MeetPortrait.tsx
+msgid "比较原稿"
+msgstr "Compare original"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "汇总"
+msgstr "Summary"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "汇总中"
+msgstr "Summarizing"
 
 #: src/pages/SettingsPage.tsx
 msgid "沟通偏好"
@@ -9546,7 +9861,9 @@ msgstr "Work is handed out and recorded here"
 msgid "流式过程卡片"
 msgstr "Streaming progress card"
 
+#: src/components/chat/FlowDialog.tsx
 #: src/components/chat/MarkdownMessage.tsx
+#: src/components/chat/TalkTop.tsx
 msgid "流程图"
 msgstr "Flowchart"
 
@@ -9679,6 +9996,14 @@ msgstr "Clear search"
 msgid "清除清单"
 msgstr "Clear list"
 
+#: src/components/MeetPortrait.tsx
+msgid "清除这次认识记录？"
+msgstr "Clear this profile session?"
+
+#: src/components/MeetPortrait.tsx
+msgid "清除这次记录"
+msgstr "Clear this session"
+
 #: src/components/shell/pages.ts
 msgid "渠道"
 msgstr "Channels"
@@ -9715,10 +10040,6 @@ msgstr "Confirming completion accepts every item."
 #: src/components/telemetry/OpsCards.tsx
 msgid "点「立即巡检」看一遍，结果列在这里。"
 msgstr "Choose “Check now” to look, and what it finds is listed here."
-
-#: src/components/Meet.tsx
-msgid "点一下文字就能改，不要的去掉，以后不再提。你点了保存才会写进个人档案。"
-msgstr "Click a line to edit it. What you leave out will not be brought up again. Nothing goes into your profile until you save."
 
 #: src/pages/ModelsPage.tsx
 msgid "点任意一格看设备状态和模型。需要在所有设备上移除或恢复，请展开上方的管理选项。"
@@ -9767,10 +10088,15 @@ msgstr "Version {0} ·"
 msgid "版本历史 · {0}"
 msgstr "Version history · {0}"
 
+#: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/NodeVersion.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "版本未知"
 msgstr "Version unknown"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "版本过旧"
+msgstr "Update needed"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/pages/CapabilityList.tsx
@@ -9781,6 +10107,10 @@ msgstr "Status"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "状态图"
 msgstr "State diagram"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "状态未知"
+msgstr "Unknown status"
 
 #: src/components/MissionActions.tsx
 #: src/pages/MissionsPage.tsx
@@ -9884,6 +10214,10 @@ msgstr "Scan with your own Feishu: the bot belongs to whoever scans. You can cha
 msgid "用你自己的飞书扫码确认。机器人不换，群也不用重拉，只补上缺的。"
 msgstr "Scan with your own Feishu account to confirm. The bot stays the same and stays in its groups. Only what is missing is added."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "用原服务或原启动方式重启节点，不用重新配对。若启动失败，停止节点后用同目录的 alex.previous 恢复旧程序。"
+msgstr "Restart the original service or use the same startup method. No new pairing is needed. If startup fails, stop the node and restore alex.previous from the same folder."
+
 #: src/pages/ProfileExtras.tsx
 msgid "用名字的头一个字"
 msgstr "First letter of the name"
@@ -9929,6 +10263,10 @@ msgstr "The order in the tier decides"
 #: src/pages/KnowledgePatrol.tsx
 msgid "画像候选"
 msgstr "Profile candidates"
+
+#: src/components/MeetPortrait.tsx
+msgid "画像回顾"
+msgstr "Profile review"
 
 #: src/pages/SkinEditor.tsx
 msgid "界面字体"
@@ -10101,6 +10439,7 @@ msgid "看它在哪些群里"
 msgstr "See which groups it is in"
 
 #: src/components/Meet.tsx
+#: src/components/MeetPortrait.tsx
 msgid "看完了"
 msgstr "done"
 
@@ -10196,6 +10535,10 @@ msgstr "Delete device “{0}”?"
 msgid "确认加入画像"
 msgstr "Add to profile"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "确认升级并重启"
+msgstr "Update and restart"
+
 #: src/pages/AutomationsPage.tsx
 msgid "确认原来那台电脑不再运行它们，再逐个点「恢复」，免得同一件事做两遍。"
 msgstr "Make sure the old computer no longer runs them, then resume them one by one, so nothing is done twice."
@@ -10251,6 +10594,10 @@ msgstr "Put back"
 msgid "确认断开并删除在线设备「{0}」？"
 msgstr "Disconnect and delete the online device “{0}”?"
 
+#: src/components/MeetPortrait.tsx
+msgid "确认清除"
+msgstr "Confirm removal"
+
 #. placeholder {0}: regSession.user_code
 #: src/pages/ChannelsPage.tsx
 msgid "确认码：<0>{0}</0>"
@@ -10272,6 +10619,7 @@ msgstr "The confirm link has expired"
 msgid "示例"
 msgstr "Sample"
 
+#: src/components/chat/FlowDialog.tsx
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/modelUtils.ts
 #: src/components/models/TierSheet.tsx
@@ -10340,6 +10688,10 @@ msgstr "Removing it clears the device and its failure record from the Hub."
 #: src/pages/ProjectsPage.tsx
 msgid "移除目录关联 {0}"
 msgstr "Remove directory link {0}"
+
+#: src/components/MeetPortrait.tsx
+msgid "移除这次回看的草稿、修改和依据。个人档案、已保存版本和原对话不变。清除后不能恢复。"
+msgstr "Remove the draft, edits and supporting quotes from this session. Your profile, saved versions and original conversation stay unchanged. This cannot be undone."
 
 #: src/pages/ConnectorCard.tsx
 msgid "移除连接"
@@ -10555,6 +10907,7 @@ msgstr "Waiting for the next check"
 msgid "等待下一轮"
 msgstr "Waiting for the next round"
 
+#: src/components/chat/FlowDialog.tsx
 #: src/components/WaitContext.tsx
 msgid "等待中"
 msgstr "Waiting"
@@ -10563,6 +10916,10 @@ msgstr "Waiting"
 #: src/pages/ChannelsPage.tsx
 msgid "等待你在{0}中确认创建"
 msgstr "Waiting for you to confirm in {0}"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "等待回应"
+msgstr "Awaiting a reply"
 
 #: src/components/approvals/ThreadApprovals.tsx
 #: src/lib/workStatus.ts
@@ -10580,6 +10937,10 @@ msgstr "No model is called while waiting. When the time comes or the condition i
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "等待条件未满足"
 msgstr "Unmet conditions"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "等待确认"
+msgstr "Awaiting confirmation"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "等待连接"
@@ -10895,6 +11256,10 @@ msgstr "Edit links"
 msgid "编辑定时任务"
 msgstr "Edit scheduled task"
 
+#: src/components/MeetPortrait.tsx
+msgid "编辑整篇画像"
+msgstr "Edit full profile"
+
 #: src/pages/NodeDetailPage.tsx
 msgid "编辑标签"
 msgstr "Edit labels"
@@ -10980,8 +11345,8 @@ msgid "聊几句，你同意的话再看看以前的对话，写成草稿给你�
 msgstr "A short talk and, if you allow it, a look at your past conversations. You get a draft to check, and nothing is stored here until you save it."
 
 #: src/pages/ProfileExtras.tsx
-msgid "聊几句，你同意的话再看看最近的对话。只列出和档案不一样的地方，点了保存才会改。"
-msgstr "A short talk and, if you allow it, a look at recent conversations. Only what differs from your profile is listed, and nothing changes until you save."
+msgid "聊几句，你同意的话再看看最近的对话。把变化写进一篇完整画像，点了保存才会改档案。"
+msgstr "Talk through recent changes and, if you agree, review recent conversations. You’ll get a complete draft. Your profile only changes when you save."
 
 #: src/components/Meet.tsx
 msgid "聊到的和看到的，和现在的档案都对得上。"
@@ -11029,6 +11394,10 @@ msgstr "Redacted diagnostic snapshot (no token / credentials)"
 msgid "自动"
 msgstr "Auto"
 
+#: src/components/nodes/NodeCapacity.tsx
+msgid "自动 · {auto}"
+msgstr "Auto · {auto}"
+
 #. placeholder {0}: b.pause_reason ?? ""
 #: src/components/BudgetNotice.tsx
 #: src/components/home/HomeNotices.tsx
@@ -11054,6 +11423,10 @@ msgstr "Automations and routing"
 #: src/pages/RepositoryImport.tsx
 msgid "自动导入新仓库"
 msgstr "Import new repositories automatically"
+
+#: src/components/nodes/NodeCapacity.tsx
+msgid "自动建议 {auto} 件"
+msgstr "Suggested limit · {auto}"
 
 #: src/components/chat/Composer.tsx
 msgid "自动归类"
@@ -11140,6 +11513,10 @@ msgstr "Draft"
 #: src/components/Meet.tsx
 msgid "草稿写好了，等你看一遍再存。"
 msgstr "The draft is ready for you to check and save."
+
+#: src/components/chat/FlowDialog.tsx
+msgid "草稿待确认"
+msgstr "Draft ready for review"
 
 #: src/components/Meet.tsx
 msgid "草稿没写出来"
@@ -11231,6 +11608,14 @@ msgstr "Unbind"
 msgid "解除关联"
 msgstr "Unlink"
 
+#: src/components/nodes/NodeCapacity.tsx
+msgid "计算依据"
+msgstr "How this is calculated"
+
+#: src/components/MeetPortrait.tsx
+msgid "认识记录"
+msgstr "Profile sessions"
+
 #: src/pages/ProjectRepositories.tsx
 msgid "让 Agent 归纳"
 msgstr "Let an agent summarize"
@@ -11298,6 +11683,10 @@ msgstr "Device × executor availability"
 msgid "设备：{effectiveNode} · 执行器：{0}"
 msgstr "Device: {effectiveNode} · executor: {0}"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备上的版本更新，请先更新总台。"
+msgstr "The device has a newer version. Update the Hub first."
+
 #: src/pages/MissionsPage.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "设备不可用"
@@ -11320,6 +11709,10 @@ msgstr "Device name"
 msgid "设备名称「<0>{0}</0>」已保留，点击下方「重新生成」即可获取一组新的命令。"
 msgstr "The device name “<0>{0}</0>” is kept. Click “Regenerate” below for a new set of commands."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备已在线，版本与提交号均和 Alex 一致。"
+msgstr "Connected. Both the version and commit match the Hub."
+
 #: src/pages/ProgressPage.tsx
 msgid "设备已登记的检查名"
 msgstr "Check name registered on the device"
@@ -11327,6 +11720,22 @@ msgstr "Check name registered on the device"
 #: src/pages/ExtensionCard.tsx
 msgid "设备插件 · 文本处理"
 msgstr "Device plugin · text processing"
+
+#: src/components/nodes/NodeCapacity.tsx
+msgid "设备未上报硬件信息，沿用默认上限。"
+msgstr "This device did not report its resources. Alex uses the default limit."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备未连接。可以先下载程序，重启设备上的 Alex 后再核对版本。"
+msgstr "Device offline. You can download the program now and check the version once Alex restarts."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备没有报告平台。先在那台电脑运行 uname -sm，再选对应的安装包。"
+msgstr "No platform reported. Run uname -sm on the device and choose the matching package."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备没有确认收到更新，请重新读取版本。"
+msgstr "The device did not acknowledge the update. Check its version again."
 
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
@@ -11336,6 +11745,10 @@ msgstr "No device connected. Write as usual, it is sent once one is back…"
 #: src/components/Unheard.tsx
 msgid "设备没连上，连上就发，这一页先别关"
 msgstr "No device connected. Sent once one is back, keep this page open"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备版本"
+msgstr "Device version"
 
 #: src/pages/CapabilityList.tsx
 #: src/pages/ModelsPage.tsx
@@ -11349,6 +11762,10 @@ msgstr "Device is offline. Switch devices or wait for it to reconnect."
 #: src/pages/NodeDetailPage.tsx
 msgid "设备能力标签"
 msgstr "Device capability labels"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "设备读取"
+msgstr "Reading on devices"
 
 #: src/components/home/HomeNotices.tsx
 msgid "设备都断开了，正在等它们回来"
@@ -11481,9 +11898,17 @@ msgstr "Run a trial first"
 msgid "请到事项页核对当前结果"
 msgstr "Review the current result on the work item page"
 
+#: src/components/MeetPortrait.tsx
+msgid "请叫我{name}。"
+msgstr "Please call me {name}."
+
 #: src/pages/MissionsPage.tsx
 msgid "请在当前事项的原工作区复验上一次未通过的检查，回报结果和证据。不要提交或部署。"
 msgstr "Re-run the check that failed last time in this mission’s original workspace, and report the result and evidence. Do not commit or deploy."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "请在本人网页操作。"
+msgstr "Use the owner’s web page."
 
 #: src/pages/SkinEditor.tsx
 msgid "请填写一个本机字体名称，留空恢复默认。"
@@ -11599,6 +12024,10 @@ msgstr "{0} tokens read, {1} written, all on this computer at no cost."
 #: src/pages/SkillCard.tsx
 msgid "读取 ZIP 失败"
 msgstr "Could not read ZIP"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "读取中"
+msgstr "Reading"
 
 #: src/components/chat/chatUtils.ts
 msgid "读取了文件"
@@ -12241,6 +12670,14 @@ msgstr "This device"
 msgid "这台设备上的 Antigravity 只能用于「完全放开」。"
 msgstr "Antigravity on this device is only available in Full access mode."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备与总台共用程序，请随总台一起更新。"
+msgstr "This device shares the Hub’s program. Update it with the Hub."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备没有启用远程升级，或无法确认版本先后。请在设备上手动更新，保留原配对。"
+msgstr "Remote updates are off, or version order is unclear. Update manually on this device to keep the existing pairing."
+
 #: src/components/models/modelUtils.ts
 msgid "这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。"
 msgstr "Alex on this device is older. Here it cannot ask you midway, and steps that need approval are skipped."
@@ -12248,6 +12685,10 @@ msgstr "Alex on this device is older. Here it cannot ask you midway, and steps t
 #: src/components/nodes/NodeVersion.tsx
 msgid "这台设备要更新"
 msgstr "This device needs an update"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备还有任务、排队或审批，等它空闲后再升级。"
+msgstr "Wait until the device has no running or queued tasks or pending approvals."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "这台设备还没安装 Alex？"
@@ -12309,6 +12750,10 @@ msgstr "This is me"
 msgid "这是第 {0} 版目标的记录，不代表当前进展。"
 msgstr "This record is for goal version {0}. It may no longer reflect current progress."
 
+#: src/components/Meet.tsx
+msgid "这是草稿。可以直接改整篇，也可以展开核对每处变化和原话。"
+msgstr "Edit this draft directly, or review each change and its supporting quotes."
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。"
 msgstr "Other conversations worked in this directory meanwhile. Some of the files below may be theirs."
@@ -12349,6 +12794,14 @@ msgstr "Files of this conversation are kept in:"
 #: src/components/Meet.tsx
 msgid "这次没有听到可以记下的。"
 msgstr "There was nothing to note this time."
+
+#: src/components/MeetPortrait.tsx
+msgid "这次没有形成画像正文。"
+msgstr "This session didn’t produce a draft."
+
+#: src/components/MeetPortrait.tsx
+msgid "这次没有改动个人档案。仅本人可回看，不会带入后续对话。"
+msgstr "Your profile stayed unchanged. Only you can see this record. It won’t be used in future conversations."
 
 #: src/components/OwnerList.tsx
 msgid "这次要先看过再放：打开这条对话，在上面点「放回去」"
@@ -12391,6 +12844,7 @@ msgstr "Process returned · {0}"
 msgid "进行与等待"
 msgstr "In progress and waiting"
 
+#: src/components/chat/FlowDialog.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 msgid "进行中"
@@ -12688,9 +13142,9 @@ msgstr "Your message goes back to the input box. You can also pick another model
 msgid "部分启用"
 msgstr "Partly on"
 
-#: src/components/Meet.tsx
-msgid "都不要"
-msgstr "Discard all"
+#: src/components/chat/FlowDialog.tsx
+msgid "部分完成"
+msgstr "Partially complete"
 
 #: src/components/Meet.tsx
 msgid "都停掉"
@@ -12774,6 +13228,10 @@ msgstr "Reopen mission"
 msgid "重新扫码接入"
 msgstr "Scan again to reconnect"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "重新核对"
+msgstr "Check again"
+
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/nodes/PendingPairLine.tsx
 msgid "重新生成"
@@ -12787,6 +13245,7 @@ msgstr "Generate a new QR code"
 msgid "重新登录"
 msgstr "Sign in again"
 
+#: src/components/MeetPortrait.tsx
 #: src/pages/ProfileExtras.tsx
 msgid "重新认识一下"
 msgstr "Get to know each other again"
@@ -12825,6 +13284,10 @@ msgstr "Retry"
 #: src/pages/SettingsPage.tsx
 msgid "长期记忆"
 msgstr "Long-term memory"
+
+#: src/pages/ProfileExtras.tsx
+msgid "阅读当时的画像"
+msgstr "Read this version"
 
 #: src/components/chat/Composer.tsx
 msgid "附件、引用和其他选项"
@@ -12876,6 +13339,10 @@ msgstr "Needs attention"
 #: src/components/Continuation.tsx
 msgid "需要你答复"
 msgstr "Your reply is needed"
+
+#: src/components/chat/FlowDialog.tsx
+msgid "需要处理"
+msgstr "Needs attention"
 
 #: src/components/chat/threadActivity.ts
 msgid "需要审批"
