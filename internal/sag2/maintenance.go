@@ -215,13 +215,13 @@ func (idx *Index) Shelf(ctx context.Context, agent string, picked map[string]str
 	idx.mutate.Lock()
 	defer idx.mutate.Unlock()
 	for id, digest := range picked {
-		if doc, err := idx.ReadDoc(ctx, id, domain.VisibilityPrivate); err == nil && doc.Status == "active" && doc.Digest() == digest && (doc.AgentID == agent || doc.AgentID == "shared") {
+		if doc, err := idx.ReadDoc(ctx, id, domain.VisibilityPrivate); err == nil && doc.Status == "active" && doc.Kind != "archive" && doc.Digest() == digest && (doc.AgentID == agent || doc.AgentID == "shared") {
 			also = append(also, id)
 		}
 	}
 	slices.Sort(also)
 	var public string
-	err = idx.reader.QueryRowContext(ctx, `SELECT coalesce(group_concat(id||' '||body_hash,char(10) ORDER BY id),'') FROM sag2_docs d WHERE agent_id IN (?,'shared') AND status='active' AND visibility_rank=?
+	err = idx.reader.QueryRowContext(ctx, `SELECT coalesce(group_concat(id||' '||body_hash,char(10) ORDER BY id),'') FROM sag2_docs d WHERE agent_id IN (?,'shared') AND status='active' AND kind<>'archive' AND visibility_rank=?
  AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=d.id AND x.until_unix<=unixepoch())`, agent, domain.VisibilityExternalSafe).Scan(&public)
 	for _, id := range also {
 		public += "\n" + id + " " + picked[id]

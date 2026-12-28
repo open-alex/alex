@@ -155,7 +155,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			}
 		}
 		input := string(req.Arguments)
-		if isProjectTool(req.ToolName) || strings.HasPrefix(req.ToolName, "alex_extension_") || req.ToolName == "alex_kb_search" || req.ToolName == "alex_im_history" || req.ToolName == "alex_im_search" || req.ToolName == protocol.MeetTool {
+		if isProjectTool(req.ToolName) || strings.HasPrefix(req.ToolName, "alex_extension_") || req.ToolName == "alex_kb_search" || req.ToolName == "alex_kb_read" || req.ToolName == "alex_im_history" || req.ToolName == "alex_im_search" || req.ToolName == protocol.MeetTool {
 			target, input, outPreview = "", "", ""
 		}
 		run := domain.ToolRun{
@@ -624,11 +624,18 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 				AgentID:           string(th.AgentID),
 				Query:             args.Query,
 				MaxVisibilityRank: effectiveMax,
+				IncludeArchive:    effectiveMax == domain.VisibilityPrivate && g.maySearchArchive(ctx, sess, th, trustDomain),
+				ArchiveAllowed:    func(source string) bool { return g.hub.visibleArchive(ctx, th.AgentID, source) },
 				Limit:             args.Limit,
 				MaxHops:           2,
 			})
 			if err != nil {
 				return nil, err
+			}
+			for i, hit := range sr.Hits {
+				if hit.Kind == "archive" {
+					sr.Hits[i].Title = say.T("已完结 · %s", hit.Title)
+				}
 			}
 			return map[string]any{
 				"trust_domain":        trustDomain,
@@ -669,6 +676,9 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 			doc, err := idx.ReadDoc(ctx, docID, maxAllowed)
 			if err != nil {
 				return nil, err
+			}
+			if doc.Kind == "archive" && (!g.maySearchArchive(ctx, sess, th, trustDomain) || !g.hub.visibleArchive(ctx, th.AgentID, doc.SourceRef)) {
+				return nil, fmt.Errorf("document unavailable")
 			}
 			if doc.Status != "active" || (doc.AgentID != "shared" && doc.AgentID != string(th.AgentID)) {
 				return nil, fmt.Errorf("document unavailable")
@@ -730,7 +740,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 			return nil, fmt.Errorf("sag2 index not configured")
 		}
 		doc, err := idx.ReadDoc(ctx, docID, domain.VisibilityPrivate)
-		if err != nil || doc.AgentID != string(th.AgentID) {
+		if err != nil || doc.AgentID != string(th.AgentID) || doc.Kind == "archive" && !g.maySearchArchive(ctx, sess, th, trustDomain) {
 			return nil, fmt.Errorf("document unavailable")
 		}
 		out := map[string]any{"doc_id": docID}

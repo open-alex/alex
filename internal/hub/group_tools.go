@@ -105,7 +105,7 @@ func groupTool(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 			most = domain.VisibilityPrivate
 		}
 		doc, err := idx.ReadDoc(ctx, in.DocID, most)
-		if err != nil || doc.Status != "active" || doc.AgentID != "shared" && doc.AgentID != string(th.AgentID) {
+		if err != nil || doc.Kind == "archive" || doc.Status != "active" || doc.AgentID != "shared" && doc.AgentID != string(th.AgentID) {
 			return nil, fmt.Errorf("document unavailable")
 		}
 		return map[string]string{"doc_id": doc.ID, "title": doc.Title, "body": doc.Body}, nil

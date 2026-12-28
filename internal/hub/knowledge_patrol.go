@@ -83,54 +83,83 @@ func (h *Hub) archiveCompleted(ctx context.Context, id domain.AgentID, idx *sag2
 	}
 	rows, e := h.store.Reader().QueryContext(ctx, `SELECT m.id, m.title, m.current_revision_no,r.id,r.goal,r.reason,m.updated_at
  FROM missions m JOIN mission_revisions r ON r.id=m.current_revision_id AND r.mission_id=m.id
- WHERE m.agent_id=? AND m.status='completed' AND m.updated_at>=?
+ WHERE m.agent_id=? AND m.status='completed' AND r.author_id='owner' AND rtrim(m.updated_at,'Z')>=rtrim(?,'Z')
  AND NOT EXISTS(SELECT 1 FROM system_state s WHERE s.key='knowledge-archived:'||r.id)
- AND NOT EXISTS(SELECT 1 FROM threads t JOIN chats c ON t.chat_id=c.id WHERE t.mission_id=m.id AND c.trust_domain LIKE 'ext:%')
+ AND NOT EXISTS(SELECT 1 FROM threads t JOIN chats c ON t.chat_id=c.id WHERE t.mission_id=m.id AND (c.trust_domain LIKE 'ext:%' OR c.external_chat_id LIKE 'ext:%'))
  ORDER BY m.updated_at,m.id LIMIT 100`, id, since.UTC().Format(time.RFC3339Nano))
 	if e != nil {
 		return 0, e
 	}
-	defer func() { _ = rows.Close() }()
-	n := 0
+	// Close the cursor before checking replies or writing receipts. A single
+	// reader must suffice, even when other requests are waiting for a reader.
+	type candidate struct {
+		mid, title, rid, goal, reason, at string
+		rev                               int
+	}
+	var batch []candidate
 	for rows.Next() {
-		var mid, title, rid, goal, reason, at string
-		var rev int
-		if e = rows.Scan(&mid, &title, &rev, &rid, &goal, &reason, &at); e != nil {
-			return n, e
+		var c candidate
+		if e = rows.Scan(&c.mid, &c.title, &c.rev, &c.rid, &c.goal, &c.reason, &c.at); e != nil {
+			_ = rows.Close()
+			return 0, e
 		}
-		stamp, err := time.Parse(time.RFC3339Nano, at)
+		batch = append(batch, c)
+	}
+	if e = rows.Close(); e != nil {
+		return 0, e
+	}
+	if e = rows.Err(); e != nil {
+		return 0, e
+	}
+	n := 0
+	for _, c := range batch {
+		stamp, err := time.Parse(time.RFC3339Nano, c.at)
 		if err != nil {
 			return n, err
 		}
 		if stamp.Before(since) {
 			continue
 		}
-		key := "knowledge-archived:" + rid
-		docID := "archive_" + domain.ComputeHash(string(id), mid, rid)
-		ref := "mission:" + mid + "#" + rid
+		key := "knowledge-archived:" + c.rid
+		docID := "archive_" + domain.ComputeHash(string(id), c.mid, c.rid)
+		ref := "mission:" + c.mid + "#" + c.rid
 		// Reconcile a crash between writing the archive and saving its receipt.
 		existing, err := idx.ReadDoc(ctx, docID, domain.VisibilityPrivate)
 		if errors.Is(err, sql.ErrNoRows) {
-			body := say.T("事项标记完成 · 第 %d 版 · %s\n\n目标 · %s", rev, at, store.RedactAndBoundPreview(goal, 2000))
-			if reason != "" && reason != "initial mission creation" {
-				body += say.T("\n\n修订依据 · %s", store.RedactAndBoundPreview(reason, 800))
+			body := say.T("事项标记完成 · 第 %d 版 · %s\n\n目标 · %s", c.rev, stamp.Local().Format("2006-01-02 15:04 MST"), store.RedactAndBoundPreview(c.goal, 2000))
+			if c.reason != "" && c.reason != "initial mission creation" {
+				body += say.T("\n\n修订依据 · %s", store.RedactAndBoundPreview(c.reason, 800))
 			}
-			body += say.T("\n\n此处保留当时的目标。交付结果以原事项验收记录为准。")
-			_, _, err = idx.WriteDoc(ctx, sag2.Document{AgentID: string(id), ID: docID, Kind: "archive", Title: store.RedactAndBoundPreview(title, 256), Body: body, VisibilityRank: domain.VisibilityPrivate, TrustOrigin: domain.TrustDomainOwner, SourceRef: ref}, 1)
-			if err != nil {
-				return n, err
+			it, lookupErr := h.archiveReply(ctx, id, domain.MissionID(c.mid), c.rid, "")
+			if lookupErr != nil {
+				return n, lookupErr
 			}
-			n++
+			if it.ReplyID != "" {
+				ref += "/" + string(it.ThreadID) + "/" + string(it.ReplyID)
+				body += say.T("\n\n最终回复摘录 · %s", it.Result)
+			} else {
+				body += say.T("\n\n没有可核验的最终回复，请查看原事项。")
+			}
+			written, writeErr := idx.ArchiveOnce(ctx, sag2.Document{
+				AgentID: string(id), ID: docID, Kind: "archive", Title: store.RedactAndBoundPreview(c.title, 256),
+				Body: body, VisibilityRank: domain.VisibilityPrivate, TrustOrigin: domain.TrustDomainOwner, SourceRef: ref,
+			})
+			if writeErr != nil {
+				return n, writeErr
+			}
+			if written {
+				n++
+			}
 		} else if err != nil {
 			return n, err
-		} else if existing.AgentID != string(id) || existing.SourceRef != ref {
+		} else if existing.AgentID != string(id) || existing.Kind != "archive" || (existing.SourceRef != ref && !strings.HasPrefix(existing.SourceRef, ref+"/")) {
 			return n, errors.New("archive receipt mismatch")
 		}
 		if e = h.store.SetSystemState(ctx, key, docID); e != nil {
 			return n, e
 		}
 	}
-	return n, rows.Err()
+	return n, nil
 }
 
 func (h *Hub) inspectKnowledge(ctx context.Context, agent domain.AgentID, idx *sag2.Index, state *patrolState) error {

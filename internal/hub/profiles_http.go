@@ -170,7 +170,7 @@ func profileChoices(ctx context.Context, h *Hub) (domain.ProfileContent, error) 
 			return c, err
 		}
 		for _, d := range docs {
-			if d.Status == "active" {
+			if d.Status == "active" && d.Kind != "archive" {
 				c.Docs = append(c.Docs, domain.ProfileItem{ID: d.ID, Name: d.Title, Digest: d.Digest})
 			}
 		}

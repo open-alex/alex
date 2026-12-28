@@ -99,12 +99,14 @@ type SearchRequest struct {
 	MaxVisibilityRank int
 	Also              []string // documents that count whatever their rank
 	IncludeArchive    bool
+	ArchiveAllowed    func(source string) bool // optional source validation, in addition to visibility and agent checks
 	Limit             int
 	MaxHops           int // clamped <= 2
 }
 
 // SearchHit is a single ranked chunk returned by SAG2 retrieval.
 type SearchHit struct {
+	Kind           string  `json:"kind,omitempty"`
 	DocID          string  `json:"doc_id"`
 	Title          string  `json:"title"`
 	Path           string  `json:"path"`
@@ -518,6 +520,10 @@ func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold fl
 	}
 	doc.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	doc.Body = strings.TrimSpace(doc.Body)
+	if doc.Kind == "archive" {
+		// ParseMarkdown normalizes Windows line endings on a read or rebuild.
+		doc.Body = strings.ReplaceAll(doc.Body, "\r\n", "\n")
+	}
 	extractDeterministicLinks(&doc)
 
 	supersededID := replace
@@ -689,32 +695,45 @@ func (idx *Index) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 		}
 	}
 
-	// The cache may lag behind Markdown edits. A document reclassified
-	// as private must immediately disappear from lower-visibility snippets.
-	if maxVis < domain.VisibilityPrivate {
+	// A deleted archive must also disappear while its index is stale. Check
+	// its Markdown and the source receipt before scoring, expansion or LIMIT.
+	if maxVis < domain.VisibilityPrivate || req.IncludeArchive {
 		visible := hits[:0]
 		for _, hit := range hits {
-			most := maxVis
-			if slices.Contains(req.Also, hit.DocID) {
-				most = domain.VisibilityPrivate
+			if hit.Kind == "archive" {
+				doc, err := idx.ReadDoc(ctx, hit.DocID, maxVis)
+				if err != nil || doc.Status != "active" || doc.Kind != "archive" || doc.AgentID != agentID || doc.SourceRef != hit.SourceRef || doc.Title != hit.Title || (req.ArchiveAllowed != nil && !req.ArchiveAllowed(hit.SourceRef)) {
+					continue
+				}
+			} else if maxVis < domain.VisibilityPrivate {
+				most := maxVis
+				if slices.Contains(req.Also, hit.DocID) {
+					most = domain.VisibilityPrivate
+				}
+				if _, err := idx.ReadDoc(ctx, hit.DocID, most); err != nil {
+					continue
+				}
 			}
-			if _, err := idx.ReadDoc(ctx, hit.DocID, most); err == nil {
-				visible = append(visible, hit)
-			}
+			visible = append(visible, hit)
 		}
 		hits = visible
 	}
 	// Optional EvidenceSelector scoring.
 	if idx.scorer != nil && len(hits) > 0 {
-		scoredAny := false
+		tried, scoredAny := false, false
 		for i := range hits {
+			// Never forward private results to an optional scorer.
+			if hits[i].Kind == "archive" {
+				continue
+			}
+			tried = true
 			if sc, sErr := idx.scorer(ctx, req.Query, hits[i]); sErr == nil {
 				scoredAny = true
 				hits[i].Score = sc*0.8 + hits[i].Score*0.2
 			}
 		}
 		scorerOK = scoredAny
-		if !scoredAny && res.DegradeFallback == "" {
+		if tried && !scoredAny && res.DegradeFallback == "" {
 			res.DegradeFallback = "scorer unavailable"
 		}
 	}
@@ -731,7 +750,13 @@ func (idx *Index) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 	}
 
 	// Expand the strongest evidence, not the pre-rerank BM25 order.
-	sort.SliceStable(hits, func(i, j int) bool { return hits[i].Score > hits[j].Score })
+	better := func(i, j int) bool {
+		if (hits[i].Kind == "archive") != (hits[j].Kind == "archive") {
+			return hits[j].Kind == "archive"
+		}
+		return hits[i].Score > hits[j].Score
+	}
+	sort.SliceStable(hits, better)
 	// Hop 2: deterministic <=2-hop link expansion strictly constrained by maxVis.
 	seenDocs := make(map[string]bool, len(hits))
 	for _, h := range hits {
@@ -758,6 +783,7 @@ func (idx *Index) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 			seenDocs[doc.ID] = true
 			related = append(related, doc.Path)
 			hits = append(hits, SearchHit{
+				Kind:           doc.Kind,
 				DocID:          doc.ID,
 				Title:          doc.Title,
 				Path:           doc.Path,
@@ -771,9 +797,7 @@ func (idx *Index) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 		}
 	}
 
-	sort.SliceStable(hits, func(i, j int) bool {
-		return hits[i].Score > hits[j].Score
-	})
+	sort.SliceStable(hits, better)
 	if len(hits) > limit {
 		hits = hits[:limit]
 	}
@@ -812,9 +836,10 @@ func (idx *Index) searchBM25(ctx context.Context, agentID, query string, maxVis 
 		   AND (d.visibility_rank <= ? OR d.id IN (SELECT value FROM json_each(?)))
      AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=d.id AND x.until_unix<=unixepoch())
      AND (d.kind <> 'memory' OR NOT EXISTS(`+saidSince+` AND n.visibility_rank<=?))
-   ORDER BY rank ASC,d.id,c.id
+     AND (d.kind<>'archive' OR (? AND d.agent_id=? AND d.visibility_rank=? AND d.trust_origin='owner'))
+   ORDER BY d.kind='archive',rank ASC,d.id,c.id
 		 LIMIT ?`,
-		ftsExpr, agentID, maxVis, string(more), maxVis, limit*2,
+		ftsExpr, agentID, maxVis, string(more), maxVis, includeArchive && maxVis == domain.VisibilityPrivate, agentID, domain.VisibilityPrivate, limit*2,
 	)
 	if err != nil {
 		return nil, err
@@ -828,9 +853,7 @@ func (idx *Index) searchBM25(ctx context.Context, agentID, query string, maxVis 
 		if err := rows.Scan(&h.DocID, &h.Title, &h.Path, &h.Heading, &h.Snippet, &h.VisibilityRank, &h.TrustOrigin, &h.SourceRef, &kind, &bm25Rank); err != nil {
 			return nil, err
 		}
-		if !includeArchive && kind == "archive" {
-			continue
-		}
+		h.Kind = kind
 		if h.VisibilityRank > maxVis && !slices.Contains(also, h.DocID) {
 			continue
 		}
@@ -856,12 +879,13 @@ func (idx *Index) ReadDoc(ctx context.Context, docID string, maxVisibilityRank i
 	}
 	maxVis := clampMaxVisibility(maxVisibilityRank)
 	var doc Document
+	var bodyHash string
 	err := idx.reader.QueryRowContext(ctx,
-		`SELECT id, agent_id, path, title, kind, visibility_rank, trust_origin, status, superseded_by, source_ref, updated_at
+		`SELECT id, agent_id, path, title, kind, visibility_rank, trust_origin, status, superseded_by, source_ref, updated_at, body_hash
 		 FROM sag2_docs
 		 WHERE id = ? AND visibility_rank <= ?`,
 		docID, maxVis,
-	).Scan(&doc.ID, &doc.AgentID, &doc.Path, &doc.Title, &doc.Kind, &doc.VisibilityRank, &doc.TrustOrigin, &doc.Status, &doc.SupersededBy, &doc.SourceRef, &doc.UpdatedAt)
+	).Scan(&doc.ID, &doc.AgentID, &doc.Path, &doc.Title, &doc.Kind, &doc.VisibilityRank, &doc.TrustOrigin, &doc.Status, &doc.SupersededBy, &doc.SourceRef, &doc.UpdatedAt, &bodyHash)
 	if err != nil {
 		return doc, err
 	}
@@ -881,6 +905,12 @@ func (idx *Index) ReadDoc(ctx context.Context, docID string, maxVisibilityRank i
 	parsed := ParseMarkdown(string(raw), doc.ID, doc.AgentID)
 	if parsed.ID != doc.ID || parsed.AgentID != doc.AgentID || parsed.VisibilityRank > maxVis {
 		return Document{}, fmt.Errorf("document metadata changed, rebuild the knowledge index")
+	}
+	if doc.Kind == "archive" {
+		sum := sha256.Sum256([]byte(parsed.Body))
+		if parsed.Kind != doc.Kind || parsed.SourceRef != doc.SourceRef || hex.EncodeToString(sum[:]) != bodyHash {
+			return Document{}, fmt.Errorf("archive changed, rebuild the knowledge index")
+		}
 	}
 	parsed.Path = doc.Path
 	parsed.Status = doc.Status
@@ -928,7 +958,7 @@ func (idx *Index) LinksForAgent(ctx context.Context, agentID, docID string, maxH
 				 WHERE l.src_doc_id = ?
 				   AND l.visibility_rank <= ?
 				   AND d.visibility_rank <= ?
-				   AND d.status = 'active' AND origin.status='active' AND origin.visibility_rank<=?
+				   AND d.kind<>'archive' AND origin.kind<>'archive' AND d.status = 'active' AND origin.status='active' AND origin.visibility_rank<=?
  AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id IN (d.id,origin.id) AND x.until_unix<=unixepoch())
 				   AND (?='' OR (origin.agent_id IN (?,'shared') AND d.agent_id IN (?,'shared')))
 				 ORDER BY l.dst_doc_id, l.rel`,

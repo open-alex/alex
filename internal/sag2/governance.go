@@ -149,3 +149,31 @@ func (idx *Index) PurgeForgotten(ctx context.Context, agent, id, version string)
 	}
 	return nil
 }
+
+// ArchiveOnce respects the independent local ledger even when a restored
+// Hub database predates the archive and its later removal. The same lock
+// protects forgetting, restoring and writing. Only an explicit restore can
+// bring an old document back.
+func (idx *Index) ArchiveOnce(ctx context.Context, doc Document) (bool, error) {
+	if doc.Kind != "archive" || doc.ID == "" || doc.ID != safeFilePart(doc.ID) || doc.AgentID == "" || doc.AgentID == "shared" || doc.VisibilityRank != domain.VisibilityPrivate || doc.TrustOrigin != domain.TrustDomainOwner {
+		return false, errors.New("invalid private archive")
+	}
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	if err := idx.ready(); err != nil {
+		return false, err
+	}
+	for _, file := range []string{
+		filepath.Join(ledgerPath(idx.knowledgeDir), ledgerName(doc.ID)),
+		filepath.Join(idx.knowledgeDir, ".trash", doc.ID+".md"),
+		filepath.Join(idx.knowledgeDir, docPath(doc)),
+	} {
+		if _, err := os.Lstat(file); err == nil {
+			return false, nil
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
+	}
+	_, _, err := idx.writeDoc(ctx, doc, 1, "")
+	return err == nil, err
+}

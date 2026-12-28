@@ -7,10 +7,12 @@ import (
 	"errors"
 
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/say"
 
 	"github.com/open-alex/alex/internal/store"
@@ -77,6 +79,9 @@ func (h *Hub) knowledgeHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, say.T("读取知识失败，请核对索引与原文"), http.StatusServiceUnavailable)
 		return
 	}
+	list = slices.DeleteFunc(list, func(d sag2.Entry) bool {
+		return d.Kind == "archive" && d.Status != "forgotten" && !h.visibleArchive(ctx, ag.ID, d.Source)
+	})
 	writeJSON(w, http.StatusOK, list)
 }
 

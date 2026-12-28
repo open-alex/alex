@@ -29,11 +29,25 @@ const category = (d: KnowledgeEntry) =>
           ? t`归档`
           : t`文档`;
 const source = (d: KnowledgeEntry) =>
-  d.source === "local-settings"
+  d.kind === "archive" ? t`事项归档` : d.source === "local-settings"
     ? t`本人录入`
     : d.source === "owner-confirmed"
       ? t`本人确认`
       : d.source || t`未记录来源`;
+function ArchiveLinks({ entry }: { entry: KnowledgeEntry }) {
+  if (entry.kind !== "archive" || entry.status !== "active") return null;
+  // Only link to known local routes. Never interpret the answer as a URL.
+  const match = /^mission:([\w-]+)#[\w-]+(?:\/([\w-]+)\/([\w-]+))?$/.exec(entry.source);
+  if (!match) return null;
+  const [, id, thread, reply] = match;
+  return (
+    <div className="flex flex-wrap gap-x-5 gap-y-2 pt-3 text-sm">
+      <Link className="underline underline-offset-4" href={"/missions/" + id}>{t`查看原事项`}</Link>
+      {thread && reply && <Link className="underline underline-offset-4" href={"/c/" + thread + "?reply=" + reply}>{t`查看原回复`}</Link>}
+    </div>
+  );
+}
+
 const titles = {
   add: t`新建页面`,
   correct: t`纠正知识`,
@@ -113,7 +127,7 @@ export function KnowledgePage() {
         .join(" ")
         .toLowerCase()
         .includes(text.trim().toLowerCase()),
-  );
+  ).sort((a, b) => Number(a.kind === "archive") - Number(b.kind === "archive"));
   const row = list.find((d) => d.id === chosen) ?? list[0];
   const mobileDetail = !!row && !directory;
   const used = !!row && inProfile(row);
@@ -339,6 +353,7 @@ export function KnowledgePage() {
                             <FileText size={14} />
                             <span>
                               {d.title}
+                              {d.kind === "archive" && d.status === "active" && <small className="ml-2 text-[var(--ink-3)]">{t`已完结`}</small>}
                               {d.status === "expired" && (
                                 <span className="block text-[var(--attention-fg)]">{t`已过期`}</span>
                               )}
@@ -405,7 +420,7 @@ export function KnowledgePage() {
                         ? t`已停止引用`
                         : row.status === "expired"
                           ? t`待核实`
-                          : t`正在使用`}
+                          : row.kind === "archive" ? t`已完结` : t`正在使用`}
                     </span>
                     <span className={muted}>
                       {source(row)} ·{" "}
@@ -420,6 +435,7 @@ export function KnowledgePage() {
                           t`私密`)}
                     </span>
                   </div>
+                  <ArchiveLinks entry={row} />
                   {row.valid_until && (
                     <p className={muted}>
                       {row.status === "expired"
@@ -485,7 +501,7 @@ export function KnowledgePage() {
                         </div>
                       )}
                       <div className="wiki-body">
-                        <ReactMarkdown
+                        {row.kind === "archive" ? <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{row.content}</div> : <ReactMarkdown
                           remarkPlugins={[remarkGfm]}
                           components={{
                             img: ({ alt }) => <span>{alt}</span>,
@@ -502,7 +518,7 @@ export function KnowledgePage() {
                           }}
                         >
                           {row.content}
-                        </ReactMarkdown>
+                        </ReactMarkdown>}
                       </div>
                       {used && settings.data && (
                         <p className={muted + " mb-3"}>

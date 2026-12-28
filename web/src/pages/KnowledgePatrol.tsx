@@ -94,7 +94,7 @@ export function KnowledgePatrol({
               checked={!data.since.startsWith("0001-")}
               disabled={busy}
               onChange={(e) => action.mutate(e.target.checked)}
-              description={t`仅保存开启后完成的本人事项目标与修订原因，默认私密。关闭后保留已有归档。`}
+              description={t`仅归档开启后完成的本人事项，私密保存目标、修订原因和可核验的最终回复摘录。关闭后保留已有归档。`}
             />
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <Button
