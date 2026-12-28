@@ -181,3 +181,111 @@ func TestRestartKeepsTheExpectedCopy(t *testing.T) {
 	settled(t, h, next.ThreadID)
 	mac.noMore(2)
 }
+
+// The tool has acknowledged the switch but its caller is still in the original
+// checkout. Neither a new executor nor a wake-up may resume that checkout.
+func TestLimitBeforeSwitchingToCopy(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		class domain.ErrorClass
+		relay bool
+	}{
+		{"another executor", domain.ErrQuotaExhaust, true},
+		{"rate limit", domain.ErrRateLimit, true},
+		{"no credit", domain.ErrNoCredit, true},
+		{"quota comes back", domain.ErrQuotaExhaust, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newQuotaDesk(t)
+			if tc.relay {
+				d.tier(map[string]any{"harness": "cc"})
+			}
+			const dir, words = "/work/app", "改一下手册，先留在副本里给我看"
+			d.mac.drop()
+			d.mac.dirs, d.mac.git = []string{dir}, true
+			d.mac.connect()
+			d.begin(map[string]any{"cwd": dir, "prompt": words})
+			first, _, err := d.h.store.LastTurn(t.Context(), d.cmd.ThreadID)
+			if err != nil || first.Item.InputID == "" || first.Item.ID != d.cmd.CommandID {
+				t.Fatalf("missing original turn: %+v %v", first, err)
+			}
+			for range 2 {
+				if got := asks(t, d.h, d.cmd, map[string]any{"action": "work_in_copy"}); got["note"] != switchToCopy {
+					t.Fatalf("did not request a switch: %v", got)
+				}
+			}
+			d.step("trn_copy", "mcp", ownerRequestTool, "work_in_copy", "ok")
+			d.mac.event(d.cmd.SessionID, protocol.EventSessionError, ending(d.cmd, map[string]any{
+				"error_class": tc.class, "message": "limit", "resets_at": d.start.Add(time.Hour).Unix(),
+			}))
+			// Compare both views before advancing the Hub clock past the reset.
+			s := d.told()
+			d.later(2 * time.Hour)
+			if d.mac.count(protocol.MethodDispatchCommand) > 1 {
+				next := d.mac.dispatched(2)
+				t.Fatalf("resumed before switching to a copy: %s cwd=%q mode=%q copy=%q", next.Harness, next.CWD, next.WorktreeMode, next.Copy)
+			}
+			d.mac.noMore(1)
+			if s.Wait != "" || !strings.Contains(s.Next, "在副本里改") || !strings.Contains(s.Next, "原目录") {
+				t.Fatalf("no safe way to resume: %+v", s)
+			}
+			last, _, err := d.h.store.LastTurn(t.Context(), d.cmd.ThreadID)
+			v := openThread(t, d.h, d.cmd.ThreadID)
+			if err != nil || last.Item.InputID != first.Item.InputID || last.Item.ID != first.Item.ID || strings.Count(v.said(), "user: "+words) != 1 {
+				t.Fatalf("lost the original request: %+v %v\n%s", last, err, v.said())
+			}
+			// Only a fresh owner instruction starts the copy, under the same grant.
+			mustSend(t, d.h, map[string]any{"thread_id": d.cmd.ThreadID, "prompt": words, "write_intent": true, "tier": "workhorse"})
+			next := d.mac.dispatched(2)
+			if next.ThreadID != d.cmd.ThreadID || next.SessionID == d.cmd.SessionID || next.CWD != dir || next.WorktreeMode != "auto" ||
+				next.By != protocol.ByOwner || next.PermissionMode != d.cmd.PermissionMode || !strings.Contains(next.UserPrompt, words) {
+				t.Fatalf("wrong retry: %+v", next)
+			}
+			d.mac.done(next)
+			d.mac.noMore(2)
+		})
+	}
+}
+
+func TestRestartBeforeSwitchingToCopy(t *testing.T) {
+	h, mac := knownDesk(t)
+	mac.drop()
+	mac.dirs, mac.git = []string{"/work/app"}, true
+	mac.connect()
+	res := mustSend(t, h, map[string]any{"prompt": "请在副本里改手册", "harness": "cc", "cwd": "/work/app"})
+	cmd := mac.dispatched(1)
+	mac.works(cmd, "cli-1")
+	asks(t, h, cmd, map[string]any{"action": "work_in_copy"})
+	h = cutThere(t, h, mac, cmd, true, nil)
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mac.count(protocol.MethodDispatchCommand) > 1 || h.AtRest(t.Context(), res.ThreadID)
+	}, "the interrupted switch to be reconciled")
+	mac.noMore(1)
+	if text := openThread(t, h, res.ThreadID).said(); !strings.Contains(text, "在副本里改") || !strings.Contains(text, "原目录") {
+		t.Fatalf("no recovery instructions: %s", text)
+	}
+}
+
+// No directory was open in the owner's DM. The named checkout is known, but
+// resuming the old session there would still violate the request for a copy.
+func TestCopyLimitAnswersTheOriginalFeishuMessage(t *testing.T) {
+	h, mac, mock, _ := ownerPhone(t)
+	const id, dir, words = "om_copy_limit", "/work/manual", "请在副本里更新手册"
+	mac.drop()
+	mac.dirs, mac.git = []string{dir}, true
+	mac.connect()
+	onRecord(t, h, map[*stopDevice][]protocol.RepositoryIdentity{mac: {checkout(dir, "")}})
+	res := tellFeishu(t, h, id, words)
+	first := mac.dispatched(1)
+	mac.works(first, "cc-1")
+	asks(t, h, first, map[string]any{"action": "work_in_copy", "name": dir})
+	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+	waitForCondition(t, 5*time.Second, func() bool {
+		return strings.Contains(mock.under(id), "在副本里改")
+	}, "safe recovery advice under the original message")
+	msg, err := h.store.GetMessageByExternalID(t.Context(), id)
+	if err != nil || msg.Content != words || msg.ThreadID != res.ThreadID || first.By != protocol.ByOwner || strings.Contains(mock.under(id), "说「继续」") {
+		t.Fatalf("wrong reply or permission: %+v %v %s", msg, err, mock.under(id))
+	}
+	mac.noMore(1)
+}

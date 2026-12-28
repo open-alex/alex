@@ -82,7 +82,8 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		_ = json.Unmarshal(ev.Payload, &p)
 		p.ResetsAt = believable(p.ResetsAt, h.now())
 		p.Message = fitToShow(p.ErrorClass, p.Message) // an older device sends it as it is
-		missionErrMsg, broke = p.Message, trouble{p.ErrorClass, p.ResetsAt, p.Message}
+		missionErrMsg, broke = p.Message, trouble{class: p.ErrorClass, resets: p.ResetsAt, report: p.Message}
+		broke.copyPending = pendingCopy(ctx, h, sess.ID, commandID(meta.ID, meta.Command))
 		h.circuit.RecordFailure(sess.NodeID, sess.Harness, broke.class, p.Message)
 		if p.ResetsFor == "" {
 			h.circuit.RestsUntil(sess.NodeID, sess.Harness, time.Unix(p.ResetsAt, 0))
@@ -154,7 +155,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	delete(h.turnPrompt, sess.ID)
 	h.mu.Unlock()
 	// If somebody else may go on with it, the conversation has not come to an end yet.
-	open := st == domain.SessionPausedQuota && !limitedTrial && sess.Tier != "" && meta.ID == savedPrompt.missionItemID && (meta.ID == "" || mayRelayMission(ctx, h, th, sess, meta.ID, savedPrompt))
+	open := st == domain.SessionPausedQuota && !limitedTrial && !broke.copyPending && sess.Tier != "" && meta.ID == savedPrompt.missionItemID && (meta.ID == "" || mayRelayMission(ctx, h, th, sess, meta.ID, savedPrompt))
 	if !open {
 		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
 	}
@@ -168,7 +169,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		h.dispatchPromoted(ctx, next)
 	}
 	// G27: automatic cross-candidate handoff when a tiered session hits rate limit / quota exhaustion.
-	takenOver := goesElsewhere(ctx, h, ev, th, sess, commandID(meta.ID, meta.Command), savedPrompt)
+	// Keep an unfinished copy request until this failure is durable. A
+	// replay after a restart must not take it for an ordinary quota pause.
+	takenOver := !broke.copyPending && goesElsewhere(ctx, h, ev, th, sess, commandID(meta.ID, meta.Command), savedPrompt)
 	var alone string
 	if open {
 		if takenOver, alone = h.attemptQuotaHandoff(ctx, th, sess, savedPrompt, commandID(meta.ID, meta.Command)); !takenOver {
@@ -182,7 +185,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		}
 		if stopNotice != "" {
 			outcome, missionErrMsg, cardState = "interrupted", "", FeishuTurnStateCanceled
-		} else if limitedTrial {
+		} else if limitedTrial || broke.copyPending {
 			waits = false
 		} else if ended, waits, err = waitForQuota(ctx, h, th, sess, commandID(meta.ID, meta.Command), broke, savedPrompt, alone); err != nil {
 			return err

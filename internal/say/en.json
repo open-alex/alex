@@ -153,6 +153,7 @@
   "%s改好它，不然下次还是跑不成": "%s and fix it, or the next run will not happen either",
   "%s核对一下目录，再重新说一遍": "%s and check the directory, then ask again",
   "%s核对做到了哪一步，再说「继续」": "%s, check how far it got, then say “continue”",
+  "%s核对原目录。尚未切换到副本，这一轮已暂停。请选择仓库并勾选「在副本里改」，再重发原要求": "%s and check the original directory. This turn paused before switching to a copy. Select the repository, choose “Work in a copy” and resend the original request",
   "%s没读到，%w%s": "%s could not be read: %w%s",
   "%s看看原因，再说「继续」": "%s, look at the reason, then say “continue”",
   "%s看看原因，改好后再启用": "%s to see why, fix it and turn it on again",

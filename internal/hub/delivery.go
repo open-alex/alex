@@ -394,6 +394,9 @@ func (h *Hub) rememberDisconnect(ctx context.Context, node domain.NodeID) {
 // continueInterrupted has a session go on by itself with a turn that its device lost. It
 // returns why not, and nothing if it does.
 func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th domain.Thread, sess domain.Session) (why string) {
+	if pendingCopy(ctx, h, sess.ID, d.Item.ID) {
+		return orphanCopy
+	}
 	if d.Item.BoundedRound != 0 || trialTurn(ctx, h, th.MissionID, d.Item.ID) || !d.Reversible || d.PriorID != "" || d.Item.ReplyID != "" || sess.CLISessionRef == "" || sess.Status != domain.SessionRunning || sess.PermissionMode == domain.PermBypass {
 		return orphanOnReturn
 	}

@@ -71,9 +71,10 @@ func notSent(h *Hub, r *http.Request, err error) string {
 // trouble is what a broken turn leaves in its conversation: what kind it was,
 // when a used up quota is back, and the executor's own words.
 type trouble struct {
-	class  domain.ErrorClass
-	resets int64
-	report string
+	class       domain.ErrorClass
+	resets      int64
+	report      string
+	copyPending bool
 }
 
 func (t trouble) String() string {
@@ -83,6 +84,9 @@ func (t trouble) String() string {
 		if t.resets != 0 {
 			tag += fmt.Sprintf(" resets=%d", t.resets)
 		}
+	}
+	if t.copyPending {
+		tag += " pending-copy"
 	}
 	return tag + "] " + t.report
 }
@@ -103,6 +107,7 @@ func readTrouble(message string) (t trouble, ok bool) {
 		return trouble{report: message}, false
 	}
 	_, _ = fmt.Sscanf(tag, "[error: %s resets=%d", &t.class, &t.resets)
+	t.copyPending = strings.HasSuffix(tag, " pending-copy")
 	t.report = strings.TrimSpace(report)
 	return t, true
 }
@@ -158,7 +163,14 @@ func whyStopped(status, message string, now time.Time) stopping {
 	default:
 		s.Why, s.Open = say.T("执行器报了错"), true
 	}
+	if t.copyPending {
+		s.Next = copyRecovery()
+	}
 	return s
+}
+
+func copyRecovery() string {
+	return say.T("%s核对原目录。尚未切换到副本，这一轮已暂停。请选择仓库并勾选「在副本里改」，再重发原要求")
 }
 
 // stopWords leaves a blank in next for how to open the conversation.

@@ -33,6 +33,18 @@ type going struct {
 
 func goingKey(id domain.SessionID) string { return "going:" + string(id) }
 
+// Until the executor ends its turn successfully, the copy it asked for
+// does not exist yet. Neither the session's CWD nor its checkpoint is a
+// safe place to resume that command. A later request has its own command.
+func pendingCopy(ctx context.Context, h *Hub, id domain.SessionID, command string) bool {
+	raw, err := h.store.GetSystemState(ctx, goingKey(id))
+	if errors.Is(err, sql.ErrNoRows) || err == nil && raw == "" {
+		return false
+	}
+	var to going
+	return err != nil || json.Unmarshal([]byte(raw), &to) != nil || to.Command == command && to.Copy != nil
+}
+
 // A request to switch devices and one to start in a copy must not displace
 // one another. The next turn can still ask for the other switch.
 func (to going) keep(ctx context.Context, h *Hub, id domain.SessionID) error {

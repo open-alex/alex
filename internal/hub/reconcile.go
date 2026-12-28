@@ -59,6 +59,7 @@ const (
 	orphanGaveWay  = "node did not come back before the task was due again"
 	orphanUnsaved  = "the ending could not be stored"
 	orphanChanged  = "what it began with has changed"
+	orphanCopy     = "interrupted before switching to a copy"
 )
 
 // ReconcileOfflineOrphans gives up the turns of devices nothing was heard from
@@ -134,6 +135,8 @@ func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, 
 func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, reason string) bool {
 	content := say.T("设备重新连上时，这一轮已经中断。执行结果未确认，不会自动重做。先核对进度，再决定是否继续。")
 	switch reason {
+	case orphanCopy:
+		content = say.T("%s。", here(copyRecovery()))
 	case orphanChanged:
 		content = say.T("设备重新连上时，这一轮已经中断。你的全局指令、角色、技能或外部服务和它开始时对不上了，所以没有自动接着做。先核对做到了哪一步，要接着做就说「继续」，会按现在的来。")
 	case orphanUnsaved:
