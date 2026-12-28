@@ -61,7 +61,7 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
       return { choice, confidence: sure, probabilities: { [choice]: sure } };
     };
     if (questions.order) return res.end(JSON.stringify({ answers: { order: orders(0.98) } }));
-    if (questions.act?.criteria.none && !questions.act.criteria.say_new) {
+    if (questions.act?.criteria.none && !questions.act.criteria.say_new && !questions.act.criteria.assessment) {
       halts.push({ said, state });
       return res.end(JSON.stringify({ answers: { act: orders(0.98) } }));
     }
@@ -87,7 +87,8 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
     }
     const options = questions.act.criteria;
     asked.push({ said, options, state, key: req.headers.authorization });
-    const [verb, title, sure = 0.98] = hears[said] ?? [(await trialAnswer(said, state)) ?? "say_new"];
+    const [verb, title, sure = 0.98] = (options.assessment && service.replyKind?.(said))
+      || hears[said] || [(await trialAnswer(said, state)) ?? "say_new"];
     const choice = title ? Object.keys(options).find((id) => id.startsWith(verb + "_T") && options[id].includes(title)) ?? "没有这个选项" : verb;
     res.end(JSON.stringify({ answers: { act: { choice, confidence: sure, probabilities: { [choice]: sure } } }, usage: { input_tokens: 700, output_tokens: 1 } }));
   }).listen(0, "127.0.0.1");

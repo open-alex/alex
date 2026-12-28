@@ -19,6 +19,7 @@ ROOT = HERE.parent.parent
 CI = {"owner-https", "task-sync", "task-pane", "queue-status", "mission-review", "table-reader", "availability", "feishu-day"}
 # These are first checks for changed paths, not a substitute for the full run.
 FEATURE_FLOWS = {
+    r"/(?:decide/(?:route[.]go|cases[.]json)|hub/(?:assessment_route|router|classifier)[_.])": {"classifier"},
     r"flow-?dialog|agent-(?:tree|fleet)|/parallel(?:_test)?[.]go|/talktop[.]tsx": {"work-flow"},
     r"/meet(?:[_./-]|portrait)": {"meet", "work-flow"},
     r"nodeupgrade|nodeversion|device_update": {"node-upgrade", "node-version"},
@@ -76,12 +77,14 @@ def ci_specs(base):
                     name = Path(file).name.removesuffix(".spec.js")
                     if name in feature_specs:
                         selected.add(name)
+                elif file == "tests/ux/decider.js":
+                    selected.add("classifier")
                 elif file.startswith(("web/src/", "internal/")):
                     for pattern, specs in FEATURE_FLOWS.items():
                         if re.search(pattern, file, re.I):
                             selected.update(specs)
             return selected
-    print("无法核对变更基准，增加所有设备、队列、画像和分工检查", flush=True)
+    print("无法核对变更基准，增加设备、队列、画像、分工和路由检查", flush=True)
     return CI | feature_specs
 
 
@@ -102,6 +105,8 @@ def plan(paths):
             if source.is_file():
                 files.add(source.name.removesuffix(".spec.js"))
             continue
+        if path == "tests/ux/decider.js":
+            files.add("classifier")
         if path == "tests/ux/route-width.js":
             files.update({"split", "split-routes"})
         if path == "tests/ux/card-width.js":

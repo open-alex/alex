@@ -99,7 +99,7 @@ export default class RequiredFlows {
       "restart.spec.js": 4,
       "after-restart.spec.js": 1,
       "feishu-chat.spec.js": 6,
-      "classifier.spec.js": 23,
+      "classifier.spec.js": 25,
       "feishu-access.spec.js": 6,
       "chat.spec.js": 23,
       "stop.spec.js": 11,

@@ -34,10 +34,13 @@ assert expected == selected, (selected, expected)
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(repo, "internal/hub/slots.go"), "changed")
-	commitAll(t, repo)
+	routing := commitAll(t, repo)
 	check(docs, "work-flow slots stop takeover")
+	write(t, filepath.Join(repo, "internal/decide/route.go"), "changed")
+	commitAll(t, repo)
+	check(routing, "classifier")
 	for _, missing := range []string{"", strings.Repeat("0", 40), "--output=bad"} {
-		check(missing, "work-flow slots stop takeover meet node-upgrade node-version")
+		check(missing, "work-flow slots stop takeover meet node-upgrade node-version classifier")
 	}
 	workflow := read(t, "../../.github/workflows/ci.yml")
 	for _, part := range []string{"github.event.pull_request.base.sha || github.event.before", `--ci-base "$BASE_SHA"`,

@@ -1,5 +1,6 @@
 import { test, expect, capture, visit, settledPanel } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
+import { connect, pair } from "./device.js";
 import { anew, answers, count, enter, goesTo, mine } from "./home.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -351,4 +352,55 @@ test("自动化页不再有路由器卡片，定时任务说得清是新开还�
   await button(page, "新建定时任务").click();
   await page.getByRole("combobox", { name: "每次运行" }).click();
   await expect(page.getByRole("option", { name: "接着上次的对话" })).toBeVisible();
+});
+
+test.describe("域名入口的评价、进度和回顾", () => {
+  test.use({ entry: "domain", here: false });
+
+  for (const width of [390, 1440]) {
+    test(width + "px 刚看过进度，接着问看法会收到回答；复核不清先问，刷新后仍能选择", async ({ page, request, site }) => {
+      const progress = "有几件事还等着我处理？";
+      const opinion = "你觉得这个工具用起来最不顺手的地方在哪里？";
+      const unsure = "那整体呢？";
+      await page.setViewportSize({ width, height: 844 });
+      service = await decider({
+        [progress]: ["overall", "", .99], [opinion]: ["overall", "", .674406], [unsure]: ["overall", "", .63],
+      });
+      service.replyKind = text => text === opinion ? ["assessment", "", .92] : ["none", "", .97];
+      const device = await connect(site.hub, "laptop", await pair(request, "laptop"));
+      const answer = async (text, response) => {
+        const turn = await device.turn();
+        expect(turn.user_prompt).toContain(text);
+        device.report(turn, "session.started", {});
+        device.report(turn, "assistant.message", { text: response });
+        device.report(turn, "session.completed", {});
+        await enter(page, text);
+        await expect(page.getByText(response, { exact: true })).toBeVisible();
+      };
+      try {
+        await useDecider(request, service);
+        await say(page, progress);
+        await expect(answers(page, "没有在等你的")).toBeVisible();
+        await say(page, opinion);
+        await answer(opinion, "我会先改任务切换。用户看完进度，应该能一键回到刚才的对话。");
+        const route = service.asked.filter(x => x.said === opinion);
+        expect(route).toHaveLength(2);
+        expect(JSON.parse(route[1].state)).toEqual({ new_message: opinion });
+        expect(service.asked.filter(x => x.said === progress)).toHaveLength(1);
+        await say(page, unsure);
+        const ask = question(page, unsure);
+        await expect(ask).toContainText("你想听我的看法，还是了解任务进展？");
+        for (const choice of ["听听你的看法", "看全部进度", "说说做过哪些事", "当成一件新的事"]) {
+          await expect(button(ask, choice)).toBeVisible();
+        }
+        await expect(button(ask, "停止")).toHaveCount(0);
+        await capture(page, "reply-choice");
+        await page.reload();
+        await button(ask, "听听你的看法").click();
+        await answer(unsure, "整体上，任务交接很清楚，切换对话还可以更顺手。");
+      } finally {
+        device.leave();
+      }
+    });
+  }
 });

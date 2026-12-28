@@ -381,6 +381,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 				k := slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk })
 				return verb == decide.Say && k >= 0 && near[k].aside
 			})
+			started := time.Now()
 			v, err := choose(ctx, h, c, q)
 			if ctx.Err() != nil {
 				return SendResult{}, ctx.Err()
@@ -392,6 +393,12 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 						log.By, log.Choice, log.Sure = v.by.label(), decide.Split, v.Also[decide.Split].Sure
 						return askWhere(ctx, h, req, log, places, preview)
 					}
+				}
+				// Precedence: explicit targets, stop, a new thread and splitting
+				// are already resolved. A doubtful status card must not apply
+				// guessed destinations or attach a critique to an old task.
+				if decide.ReviewOverall(v.Answer) {
+					return reviewProgress(ctx, h, req, places, log, v, words, started)
 				}
 				where.heed(&req, v.Also)
 				named := goWith(ctx, h, &req, "", v.by, v.Also[decide.Executor])
@@ -457,6 +464,36 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		answeredInWords(ctx, h, asked, question, choice)
 	}
 	return res, err
+}
+
+// A second opinion uses only the time left for the original classifier.
+// Ambiguity and an unavailable reviewer both need the owner's choice. Falling
+// back to the most recent conversation could redirect a live task.
+func reviewProgress(ctx context.Context, h *Hub, req SendRequest, places []place, log store.Route, v verdict, words string, started time.Time) (SendResult, error) {
+	review, cancel := context.WithDeadline(ctx, started.Add(routePatience(v.by)))
+	defer cancel()
+	var answer decide.Answer
+	err := review.Err()
+	if err == nil {
+		answer, err = askCandidate(review, h, v.by, decide.ReplyKind(words))
+	}
+	if ctx.Err() != nil {
+		return SendResult{}, ctx.Err()
+	}
+	log.By, log.Choice, log.Sure, log.MS = v.by.label(), v.Choice, v.Sure, time.Since(started).Milliseconds()
+	if choice := decide.ReviewedReply(answer); err == nil && review.Err() == nil && choice != "" {
+		log.Choice, log.Sure = choice, answer.Sure
+		return carryOut(ctx, h, req, log, places, say.T("按意思判断"))
+	}
+	return askWhere(ctx, h, req, log, places, RouteQuestion{
+		Text: say.T("你想听我的看法，还是了解任务进展？"),
+		Options: []RouteOption{
+			{decide.Chat, say.T("听听你的看法")},
+			{decide.Overall, say.T("看全部进度")},
+			{decide.Recap, say.T("说说做过哪些事")},
+			{decide.New, say.T("当成一件新的事")},
+		},
+	})
 }
 
 // carryOut does what was chosen and keeps a record of it.

@@ -398,6 +398,27 @@ func startsOfTurns() []startOfTurn {
 				w.home(words, picked)
 				return w.next()
 			}},
+		{"the home page after reviewing a progress decision", put, []string{"reviewProgress"}, anyTier,
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				// This chat already has its own tier. Choosing to answer in it
+				// may not widen that tier or inherit an unrelated task's rights.
+				route := store.Route{ID: domain.NewID("rte"), Message: domain.NewID("msg"), ThreadID: id, At: w.h.now(), Channel: "web", By: byOwner, Choice: decide.Chat}
+				if err := w.h.store.SaveRoute(w.Context(), route); err != nil {
+					w.Fatal(err)
+				}
+				w.d.mu.Lock()
+				w.d.pick = func(options map[string]string, _ string) (string, float64) {
+					if options["assessment"] != "" {
+						return "assessment", .96
+					}
+					return decide.Overall, .61
+				}
+				w.d.mu.Unlock()
+				if res := w.home(words, picked); res.ThreadID != id {
+					w.Fatalf("review chose a different chat: %+v", res)
+				}
+				return w.next()
+			}},
 		{"the home page while a turn runs", put, nil, anyTier,
 			func(w *tierDesk, id domain.ThreadID, title, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
 				cmd := w.runs(id)

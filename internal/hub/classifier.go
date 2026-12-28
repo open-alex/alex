@@ -449,14 +449,17 @@ func ownWords(ctx context.Context, h *Hub, req SendRequest) bool {
 	return req.controlNotice == "" && h.verifiedOwner(ctx, req.ownerBinding) && (req.feishuRoute == nil || req.feishuRoute.ChatType == "p2p")
 }
 
+func routePatience(c ClassifierCandidate) time.Duration {
+	if c.Endpoint != "" {
+		return addressPatience
+	}
+	return executorPatience
+}
+
 // askRoute asks what to do with a sentence, and which work to stop once more if
 // that is all that is left open. Both together get the time of one.
 func askRoute(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Question) (decide.Answer, error) {
-	patience := executorPatience
-	if c.Endpoint != "" {
-		patience = addressPatience
-	}
-	ctx, cancel := context.WithTimeout(ctx, patience)
+	ctx, cancel := context.WithTimeout(ctx, routePatience(c))
 	defer cancel()
 	return decide.Ask(ctx, q, func(ctx context.Context, q decide.Question) (decide.Answer, error) { return askCandidate(ctx, h, c, q) })
 }

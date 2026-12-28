@@ -124,7 +124,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 	if len(stops) > 0 {
 		also = append(also, isOrder(talks, just, said))
 	}
-	small := "small talk, a question about the assistant itself, or a quick general question that has nothing to do with the user's work or with just_before"
+	small := "small talk, an opinion or question about the assistant itself, or a general question unrelated to the user's work or just_before"
 	switch just.In {
 	case Overall:
 		small += "; or merely that the user has seen the overall progress"
@@ -132,7 +132,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 		small += "; or that what the user meant is none of those offered in just_before"
 	}
 	options := slices.Concat(stops, says, []Option{
-		{Overall, "user asks what the assistant itself is working on, what waits for the user or how all of its work is going, and names no repository, project, person or topic. Not when the user wants work to go on"},
+		{Overall, "current tasks across conversations: what runs, is blocked or waits for the user. Excludes opinions, requests to continue work and questions about a specific topic or project"},
 		{Recap, "user asks to look back: what was done, finished or not finished over some time (today, yesterday, the last days, this week, lately), or what came of something older than all listed conversations, and names no repository, project, person or topic"},
 		{Chat, small},
 		{New, "a separate request unrelated to the listed conversations, asking what is going on in some repository, project or service, asking to stop some other service, program or schedule, or asking the assistant to take over and push forward everything unfinished. Includes the user asking what they can or should do, how to plan or prioritize their day, and requests to check their calendar or messages."},
@@ -143,6 +143,42 @@ func route(talks []Talk, just Just, open, message string) Question {
 		State:   said,
 		Also:    also,
 	}
+}
+
+// ReviewOverall limits a second question to borderline decisions which would
+// otherwise return a progress card. Settled can also combine overall + recap.
+func ReviewOverall(a Answer) bool {
+	return a.Choice == Overall && a.Sure < SureEnough && Settled(a, false)
+}
+
+// ReplyKind separates the requested answer from the routing inventory. Device
+// names, conversation titles and other questions are deliberately absent.
+func ReplyKind(message string) Question {
+	return Question{
+		Ask: "What kind of answer does the user explicitly request in new_message?",
+		State: struct {
+			Message string `json:"new_message"`
+		}{message},
+		Options: []Option{
+			{"assessment", "an opinion, judgement or critique of the assistant or a product, such as its strengths and shortcomings"},
+			{Overall, "a current inventory of the assistant's tasks across conversations, including work in progress and items waiting for the user"},
+			{Recap, "a retrospective of what the assistant did or delivered over a period of time"},
+			{none, "a different request, a request to take action, or insufficient information to tell"},
+		},
+	}
+}
+
+// A review can narrow the reply type, never choose a task, tool or device.
+func ReviewedReply(a Answer) string {
+	if a.Sure >= SureEnough && a.Sure <= 1 {
+		switch a.Choice {
+		case "assessment":
+			return Chat
+		case Overall, Recap:
+			return a.Choice
+		}
+	}
+	return ""
 }
 
 // none is offered when only stopping is asked about, so that a sentence that
