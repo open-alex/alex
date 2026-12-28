@@ -4,8 +4,8 @@ import { test, expect, capture, settledPanel } from "./fixture.js";
 
 const question = "分别核对交付时间和费用，再给我一个建议。";
 const plan = { action: "parallel", parts: [
-  { title: "时间核查", question: "独立问题 A" },
-  { title: "费用核查", question: "独立问题 B" },
+  { title: "时间核查", question: "核对仓库确认的到货时间" },
+  { title: "费用核查", question: "比较含税报价与预算上限" },
 ] };
 const answers = ["周三送达，仓库已经确认。", "含税合计 123 元。"];
 const final = "建议周三收货，123 元在预算内。";
@@ -112,6 +112,7 @@ async function begin(page, request, hubHome) {
   await expect(dialog.locator("[data-flow-root]")).toHaveAttribute("aria-current", "page");
   await expect(dialog.locator("[data-flow-part]")).toHaveCount(2);
   await expect(dialog.locator("[data-flow-summary]")).toHaveCount(1);
+  await expect(dialog.locator("[data-flow-summary]")).toHaveAttribute("data-state", "waiting");
   for (const [i, id] of ids.entries()) {
     expect(id).toMatch(/^thr_/);
     await expect(part(dialog, i + 1)).toContainText(plan.parts[i].title);
@@ -141,6 +142,11 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await writeFile(join(hubHome, "release-1"), "");
     await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-state", "done", { timeout: 25_000 });
     await expect(dialog.locator("[data-flow-summary]")).toHaveAttribute("data-state", "done");
+    await expect(dialog.locator("[data-flow-summary]")).toContainText(final);
+    await expect(dialog.locator(".wf-rail .wf-wire")).toHaveCount(4);
+    const dots = await dialog.locator(".wf-rail .wf-ring").evaluateAll(rows => rows.map(el => el.getBoundingClientRect().y));
+    expect(dots).toHaveLength(4);
+    expect(dots.every((y, i) => !i || y > dots[i-1])).toBeTruthy();
     await expect(button(dialog, "停止分工")).toHaveCount(0);
     const finished = (await detail(request, root)).flows[0];
     expect(finished).toMatchObject({ id, root, state: "done" });
@@ -150,6 +156,7 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     for (const [i, p] of finished.parts.entries()) {
       expect(p).toMatchObject({ state: "done", thread_id: ids[i] });
       expect(p.reply_id).toMatch(/^msg_/);
+      await expect(part(dialog, i + 1)).toContainText(answers[i]);
       await expect(part(dialog, i + 1)).toHaveAttribute("href", "/c/" + ids[i] + "?reply=" + p.reply_id);
     }
     await settledPanel(dialog);
@@ -229,4 +236,13 @@ test("重新认识只在同意后读取历史，流程图能返回访谈主对�
   await jump(page, part(dialog, 1), "/c/" + flow.parts[0].thread_id);
   await openFlow(page);
   await jump(page, dialog.locator("[data-flow-root]"), "/c/" + root);
+  await button(page, "不保存").click();
+  await expect(page.getByRole("region", { name: "画像回顾" })).toContainText("未采用");
+  await page.reload();
+  await openFlow(page);
+  await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-state", "skipped");
+  await expect(dialog.locator("[data-flow-summary]")).toContainText("未采用");
+  await expect(dialog).not.toContainText("改数据库之前先问我");
+  await expect(part(dialog, 1)).toHaveAttribute("href", "/c/" + flow.parts[0].thread_id);
+  await capture(page, "meeting-history");
 });

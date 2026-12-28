@@ -5991,10 +5991,6 @@ msgstr "已超时"
 msgid "已跑完"
 msgstr "已跑完"
 
-#: src/components/chat/FlowDialog.tsx
-msgid "已跳过"
-msgstr "已跳过"
-
 #: src/components/chat/threadActivity.ts
 msgid "已转交终端"
 msgstr "已转交终端"
@@ -8522,6 +8518,7 @@ msgstr "未选择记录"
 msgid "未通过"
 msgstr "未通过"
 
+#: src/components/chat/FlowDialog.tsx
 #: src/components/MeetPortrait.tsx
 msgid "未采用"
 msgstr "未采用"

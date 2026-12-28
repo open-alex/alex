@@ -5991,10 +5991,6 @@ msgstr "Timed out"
 msgid "已跑完"
 msgstr "Finished"
 
-#: src/components/chat/FlowDialog.tsx
-msgid "已跳过"
-msgstr "Skipped"
-
 #: src/components/chat/threadActivity.ts
 msgid "已转交终端"
 msgstr "Handed to terminal"
@@ -8522,6 +8518,7 @@ msgstr "No record selected"
 msgid "未通过"
 msgstr "Failed"
 
+#: src/components/chat/FlowDialog.tsx
 #: src/components/MeetPortrait.tsx
 msgid "未采用"
 msgstr "Not applied"

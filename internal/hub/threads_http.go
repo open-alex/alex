@@ -225,8 +225,10 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				payload["no_matter"] = true
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
-				if flows := flowsFor(r.Context(), h, th); len(flows) > 0 {
-					payload["flows"] = flows
+				if onHisPage(h, r) {
+					if flows := flowsFor(r.Context(), h, th); len(flows) > 0 {
+						payload["flows"] = flows
+					}
 				}
 				if marks, err := h.store.UnreadReplies(r.Context(), []domain.ThreadID{tid}); err == nil && marks[tid] != "" {
 					payload["unread_reply"] = marks[tid]

@@ -687,7 +687,9 @@ export interface WorkFlow {
   root: string;
   title: string;
   state: string;
-  parts: { title: string; state: string; thread_id?: string; reply_id?: string; why?: string }[];
+  preview?: string;
+  detail?: string;
+  parts: { title: string; state: string; thread_id?: string; reply_id?: string; why?: string; preview?: string; detail?: string }[];
   reply_id?: string;
   why?: string;
   at?: string;
