@@ -204,28 +204,29 @@ func answerKept(ctx context.Context, h *Hub, c store.MissionControl) string {
 }
 
 type ownerRequestArgs struct {
-	Action      string           `json:"action"`
-	Goal        string           `json:"goal"`
-	Milestones  []string         `json:"milestones"`
-	Name        string           `json:"name"`
-	Assistant   string           `json:"assistant"`
-	Preferences []string         `json:"preferences"`
-	Replaces    []string         `json:"replaces"`
-	Until       string           `json:"until"`
-	Seconds     int64            `json:"seconds"`
-	At          string           `json:"at"`
-	Commit      string           `json:"commit"`
-	Branch      string           `json:"branch"`
-	Mission     domain.MissionID `json:"mission_id"`
-	Thread      domain.ThreadID  `json:"thread_id"`
-	Confirmed   bool             `json:"confirmed"`
-	Generation  string           `json:"generation"`
-	Released    bool             `json:"released"`
-	Then        string           `json:"then"`
-	AnswerOnly  bool             `json:"answer_only"`
-	InCopy      bool             `json:"in_copy"`
-	Times       int              `json:"times"`
-	Everything  bool             `json:"everything"`
+	Parts       []parallelQuestion `json:"parts"`
+	Action      string             `json:"action"`
+	Goal        string             `json:"goal"`
+	Milestones  []string           `json:"milestones"`
+	Name        string             `json:"name"`
+	Assistant   string             `json:"assistant"`
+	Preferences []string           `json:"preferences"`
+	Replaces    []string           `json:"replaces"`
+	Until       string             `json:"until"`
+	Seconds     int64              `json:"seconds"`
+	At          string             `json:"at"`
+	Commit      string             `json:"commit"`
+	Branch      string             `json:"branch"`
+	Mission     domain.MissionID   `json:"mission_id"`
+	Thread      domain.ThreadID    `json:"thread_id"`
+	Confirmed   bool               `json:"confirmed"`
+	Generation  string             `json:"generation"`
+	Released    bool               `json:"released"`
+	Then        string             `json:"then"`
+	AnswerOnly  bool               `json:"answer_only"`
+	InCopy      bool               `json:"in_copy"`
+	Times       int                `json:"times"`
+	Everything  bool               `json:"everything"`
 
 	What       string           `json:"what"`
 	Cron       string           `json:"cron"`
@@ -257,7 +258,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, say.Errorf("参数不对：%w", err)
 	}
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
-		"goal": c.goal, "later": c.later, "check": c.check, "recheck": c.recheck, "put_back": c.putBack, "work_in_copy": c.workInCopy, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait, "drop": c.dropWork,
+		"parallel": c.parallel, "goal": c.goal, "later": c.later, "check": c.check, "recheck": c.recheck, "put_back": c.putBack, "work_in_copy": c.workInCopy, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait, "drop": c.dropWork,
 		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
 		"schedule": c.schedule, "cancel_schedule": c.cancelSchedule, tellWhenDone: c.tellDone,
 	}[c.q.Action]
@@ -337,6 +338,9 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	}
 	if err = tellOwner(ctx, h, sess, th, done); err != nil {
 		return nil, err
+	}
+	if c.q.Action == "parallel" {
+		return ownerRequestResult{OwnerRequest: done, Note: "已登记核查。简短说明分工后就结束当前轮次，释放槽位。不要等待或轮询。各分支返回后 Alex 将自动回到这条对话，请届时综合回答。"}, nil
 	}
 	if done.Receipt == "" {
 		return ownerRequestResult{OwnerRequest: done, Note: onceItIsOver(c.q.Action)}, nil

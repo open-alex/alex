@@ -927,6 +927,7 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 	go lookAfter(after, h, th, turn, wrote)
 	goOn(ctx, h, th.ID, th.MissionID)
 	go watchMeeting(context.WithoutCancel(ctx), h)
+	go advanceParallel(context.WithoutCancel(ctx), h)
 	return nil
 }
 

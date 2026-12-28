@@ -218,6 +218,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 				sendWaiting(ctx, h)
 				putBackWaiting(ctx, h)
 				watchMeeting(ctx, h)
+				advanceParallel(ctx, h)
 			}
 		}
 	}()

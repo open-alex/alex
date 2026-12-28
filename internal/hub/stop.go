@@ -46,6 +46,11 @@ func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) 
 		if off, err = callOffHandover(ctx, h, tid); err != nil {
 			return "", "", err
 		}
+		if stopped, e := stopParallel(ctx, h, tid, ""); e != nil {
+			return "", "", e
+		} else if stopped {
+			off += say.T("已请求停止分工，不再汇总")
+		}
 		if stopContinuation(ctx, h, tid) {
 			off += say.T("不再接着做了。")
 		}
@@ -641,6 +646,10 @@ type refusal string
 func (r refusal) Error() string { return say.T(string(r)) }
 
 func interruptThread(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.ThreadID) {
+	if r.URL.Query().Has("flow") {
+		interruptFlow(h, w, r, tid, r.URL.Query().Get("flow"))
+		return
+	}
 	if r.URL.Query().Has("continuation") {
 		interruptContinuation(h, w, r, tid, r.URL.Query().Get("continuation"))
 		return

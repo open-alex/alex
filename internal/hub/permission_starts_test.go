@@ -874,6 +874,7 @@ func TestEveryStartOfATurnHasARow(t *testing.T) {
 		"startLess":           "TestWhatHasNotBegunGoesByWhatIsAllowedByThen",
 		"takeAlong":           "TestOtherWordsStillWait: a turn that runs takes the words in, with what it has",
 		"continueInterrupted": "",
+		"dispatch":            "TestAgentPlansParallelWork: only read-only child and synthesis commands",
 		"startReading":        "TestTheStepsOfAMeetingReadAndNobodyJudgesThem",
 		"start":               "every row whose words go to a device, through Send, sendInto or sendTogether",
 	}

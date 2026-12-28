@@ -15,7 +15,7 @@ export function flowActive(flow: WorkFlow) {
 function FlowState({ state }: { state: string }) {
   const labels: Record<string, string> = {
     planned: t`准备中`, waiting: t`等待中`, running: t`进行中`, merging: t`汇总中`,
-    done: t`已完成`, partial: t`部分完成`, failed: t`失败`, stopped: t`已停止`,
+    done: t`已完成`, partial: t`部分完成`, failed: t`失败`, stopping: t`正在停止…`, stopped: t`已停止`,
     superseded: t`已由新安排接替`, reading: t`读取中`, writing: t`撰写中`,
     draft: t`草稿待确认`, skipped: t`已跳过`, asking: t`等待确认`, stuck: t`需要处理`,
     talking: t`交谈中`, away: t`离线`, old: t`版本过旧`, late: t`已超时`, offered: t`等待回应`,

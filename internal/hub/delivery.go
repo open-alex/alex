@@ -118,6 +118,9 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 		}
 	}
 	p.OnlyTool, p.HistoryDays = readersLimit(ctx, h, p)
+	if err := guardParallel(ctx, h, p); err != nil {
+		return err
+	}
 	if err := h.store.ClaimDelivery(ctx, p.CommandID); err != nil {
 		return err
 	}
@@ -430,6 +433,9 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	p.CopyGoesBack = goesBack(ctx, h, th.ID, d.Item.InputID)
 	p.OnlyTool = singleTool(ctx, h, th.ID, sess.ID)
 	p.OnlyTool, p.HistoryDays = readersLimit(ctx, h, p)
+	if err := guardParallel(ctx, h, p); err != nil {
+		return orphanOnReturn
+	}
 	if !h.restoreObservation(ctx, d, th, &p) {
 		return orphanOnReturn
 	}
