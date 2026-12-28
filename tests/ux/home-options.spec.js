@@ -91,9 +91,9 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       });
       expect((await device.turn()).model).toBe("my-own-model");
       await unfold(page);
-      await expect(page.locator("[data-perm-trigger]:visible")).toHaveText("自动");
+      await expect(page.locator("[data-perm-trigger]:visible")).toHaveText("完全放开");
       if (phone) await expect(page.locator("[data-chosen]")).toHaveCount(0);
-      else await expect(page.locator(".composer .chip .lbl-opt")).toHaveText(["自动", "不绑定目录", /^接着《/, "自动"]);
+      else await expect(page.locator(".composer .chip .lbl-opt")).toHaveText(["完全放开", "不绑定目录", /^接着《/, "自动"]);
       device.leave();
     });
 

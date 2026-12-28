@@ -155,6 +155,9 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       );
     if (missingTool) {
       await expose("git");
+      // Only the project checker (Go) is missing. The Hub still needs to
+      // verify that the browser choosing Auto is not an executor process.
+      await expose("ps");
       opts.env.PATH = root;
     }
     git("init", "-q", "-b", "main");

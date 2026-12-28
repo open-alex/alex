@@ -216,7 +216,7 @@ test("查进度的事项到点接着做只读汇报，不获得托管写权限",
   const db = new DatabaseSync(join(hubHome, "alex.db"), { readOnly: true });
   const ran = db.prepare("SELECT permission_mode FROM sessions WHERE thread_id=? ORDER BY rowid DESC LIMIT 1").get(tid);
   db.close();
-  expect([ran.permission_mode, tr.session.PermissionMode]).toEqual(["plan", "auto"]);
+  expect([ran.permission_mode, tr.session.PermissionMode]).toEqual(["plan", "bypass"]);
   expect(
     tr.messages.filter((x) => x.SenderType === "user").map((x) => x.Content),
   ).toEqual([question, wait]);
