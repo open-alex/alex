@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test as base, expect, capture } from "./fixture.js";
-import { more, waits } from "./home.js";
+import { fillLocalSlots, more, waits } from "./home.js";
 
 const id = "0b7a51c6-6f0e-4d7b-9d0c-1f2e3d4c5b6a";
 
@@ -175,10 +175,12 @@ for (const width of [390, 1440]) {
 }
 
 base("还没轮到的那句话在终端接管时留着，交还给 Alex 后接着处理", async ({ page, request }) => {
-  const ask = async (prompt) => (await (await request.post("/api/v1/chat/send", { data: { prompt, harness: "fake" } })).json()).thread_id;
-  const busy = [];
-  for (const n of ["一", "二", "三", "四"]) busy.push(await ask("占位" + n + " [FAKE:SLOW]"));
-  await page.goto("/c/" + (await ask("排在后面的事")));
+  const busy = await fillLocalSlots(request);
+  const sent = await request.post("/api/v1/chat/send", { data: { prompt: "排在后面的事", harness: "fake" } });
+  expect(sent.ok()).toBeTruthy();
+  const queued = await sent.json();
+  expect(queued).toMatchObject({ queued: true, queue_pos: 1 });
+  await page.goto("/c/" + queued.thread_id);
   await more(page, "终端接管");
 
   const words = waits(page, "排在后面的事");

@@ -44,6 +44,24 @@ const askNow = (home, id) => {
   }
 };
 
+// Step past the tick that asked the owner, not into the interval between
+// expiry and that tick. Otherwise askOwner can rotate the generation while
+// the user is typing. TestOneHourQuestionAfterRestartAndExtension exercises
+// the clock, the tick itself and stale replies against the real scheduler.
+const markWaitAsked = (home, id) => {
+  const db = openFixtureDatabase(join(home, "alex.db"));
+  try {
+    const result = db.prepare(`UPDATE mission_workspace
+      SET control_json=json_set(control_json, '$.ask_at', ?2, '$.asked', json('true'))
+      WHERE mission_id=?1 AND json_extract(control_json, '$.wait_id') <> ''
+        AND NOT coalesce(json_extract(control_json, '$.asked'), 0)`)
+      .run(id, new Date(Date.now() - 2000).toISOString());
+    expect(result.changes).toBe(1);
+  } finally {
+    db.close();
+  }
+};
+
 for (const mobile of [false, true]) {
   test(
     (mobile ? "手机" : "桌面") +
@@ -73,7 +91,7 @@ for (const mobile of [false, true]) {
       await expect(waiting).toContainText("构建通过后发版");
       await expect(waiting).toContainText("发版后的检查");
       await capture(page, "wait");
-      askNow(hubHome, b);
+      markWaitAsked(hubHome, b);
       await page.reload();
       const card = page
         .locator("[data-progress-lane=owner] article")
@@ -91,7 +109,7 @@ for (const mobile of [false, true]) {
         new Date(delayed.waiting[0].ask_at).getTime() - Date.now(),
       ).toBeGreaterThan(7190000);
       expect(delayed.owner.every((i) => i.mission_id !== b)).toBe(true);
-      askNow(hubHome, b);
+      markWaitAsked(hubHome, b);
       await page.reload();
       await button(card, "直接干预").click();
       const answer = page.getByRole("dialog", { name: "直接干预" });

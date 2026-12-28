@@ -33,6 +33,25 @@ export async function settled(page) {
 }
 /** 排着还没送到的话，连同下面写着在等什么的那张卡。不写是哪句就是全部。 */
 export const waits = (page, text = "") => page.locator(".companion-vrow").filter({ has: page.locator("[data-waiting]") }).filter({ has: page.locator("[data-user-message]").filter({ hasText: text }) });
+
+// Only tests needing a full queue set a manual capacity. The actual automatic
+// limit varies with the CPU and memory of the machine running the suite.
+export async function fillLocalSlots(request) {
+  const slots = ["一", "二", "三", "四"];
+  const configured = await request.patch("/api/v1/nodes/local", { data: { turns: slots.length } });
+  expect(configured.ok()).toBeTruthy();
+  const busy = [];
+  for (const n of slots) {
+    const sent = await request.post("/api/v1/chat/send", { data: { prompt: "占位" + n + " [FAKE:SLOW]", harness: "fake" } });
+    expect(sent.ok()).toBeTruthy();
+    const result = await sent.json();
+    expect(result.queued).toBe(false);
+    busy.push(result.thread_id);
+  }
+  const status = await (await request.get("/api/v1/status")).json();
+  expect(status.slot_status).toMatchObject({ slot_cap: slots.length, active: slots.length, queued: 0 });
+  return busy;
+}
 /** 线上读得到那句，就已经算送到了。要看还不知道送到没有时写什么，先让线上也读不到；返回的放开它。 */
 export async function lineShut(page) {
   let open;

@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { runBy, waits } from "./home.js";
+import { fillLocalSlots, runBy, waits } from "./home.js";
 
 // Pressing stop in the conversation: what is stopped, what the page says
 // meanwhile, and what becomes of the words around it.
@@ -112,11 +112,7 @@ for (const width of [390, 1440]) {
 }
 
 test("还在排队的也能停：移出队列，前面的做完也不会再跑它", async ({ page, request }) => {
-  const busy = [];
-  for (const prompt of ["占位一 [FAKE:SLOW]", "占位二 [FAKE:SLOW]", "占位三 [FAKE:SLOW]", "占位四 [FAKE:SLOW]"]) {
-    const sent = await request.post("/api/v1/chat/send", { data: { prompt, harness: "fake" } });
-    busy.push((await sent.json()).thread_id);
-  }
+  const busy = await fillLocalSlots(request);
   await ask(page, "排在后面的事");
   const waiting = async () => (await read(request, "status")).slot_status;
   expect((await waiting()).queued).toBe(1);
