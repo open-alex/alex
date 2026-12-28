@@ -70,6 +70,10 @@ const test = base.extend({
           const ask = { path: req.url, status: 0, at: Date.now() };
           site.all.push(ask);
           if (site.hole) return; // 请求收下了，永远没有回音
+          if (site.holdOnce === req.url) {
+            site.holdOnce = undefined;
+            return;
+          }
           if (site.refuse && req.url.startsWith("/api/v1/")) {
             ask.status = 502;
             res.writeHead(502, { "content-type": "text/html" });
@@ -290,6 +294,20 @@ test("手机切到后台时连接悄悄断了，回来马上接上", async ({ pa
 
 test("页面一直开着没动，连接悄悄断了会自己发现；好好的连接再安静也不重连", async ({ page, site, context }) => {
   test.setTimeout(90000);
+  // 同一上下文的两页共用时钟。只记录页面收到的事件，不替 Hub 构造心跳。
+  await page.clock.install();
+  await context.addInitScript(() => {
+    const Source = window.EventSource;
+    window.EventSource = class extends Source {
+      addEventListener(name, ...args) {
+        super.addEventListener(name, () => {
+          window.heardAt = Date.now();
+          if (name === "ping") window.pingAt = window.heardAt;
+        });
+        return super.addEventListener(name, ...args);
+      }
+    };
+  });
   const thread = await chat(page, site, "离开座位前的一句");
   await waitLive(site);
   const [dead] = site.live;
@@ -299,7 +317,21 @@ test("页面一直开着没动，连接悄悄断了会自己发现；好好的�
   await waitLive(site, 2);
   const [, healthy] = site.live;
   dead.silence();
-  await page.waitForTimeout(40_000);
+  const last = await page.evaluate(() => window.heardAt);
+  expect(last).toBeGreaterThan(0);
+  // 在静默阈值前停住两页，只让真实的 15 秒心跳在健康页重置计时。
+  await page.clock.pauseAt(new Date(last + 34_900));
+  await expect.poll(() => other.evaluate(() => window.pingAt ?? 0), { timeout: 25_000 }).toBeGreaterThanOrEqual(last + 34_900);
+  expect(await page.evaluate(() => window.heardAt)).toBe(last);
+  expect(site.live.has(dead), "静默不足 35 秒，不应重连").toBe(true);
+  expect(site.live.has(healthy)).toBe(true);
+  await page.clock.runFor(200);
+  await expect.poll(() => site.live.has(dead)).toBe(false);
+  expect(site.live.has(healthy)).toBe(true);
+  expect(site.live.size, "第一次重连还要等一秒").toBe(1);
+  await page.clock.runFor(1000);
+  await expect.poll(() => site.live.size, { timeout: 5000 }).toBe(2);
+  await page.clock.resume();
   await site.say(thread, "过了一会儿电脑上说的");
   await expect(answer(page, "过了一会儿电脑上说的")).toBeVisible();
   await expect(answer(other, "过了一会儿电脑上说的")).toBeVisible();
@@ -535,22 +567,54 @@ test("各页读不到时都写没读到，不写成没有，重试能读回来",
 
 test("请求发出去一直没有回音，三十秒内写明连不上，通了以后自己接上", async ({ page, site }) => {
   test.setTimeout(150000);
+  await page.clock.install();
   await page.goto(site.origin + "/");
   await login(page, site);
   await waitLive(site);
   await page.waitForTimeout(3000);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+  const cut = await page.evaluate(() => Date.now());
+  const check = page.waitForRequest(site.origin + "/api/v1/status", { timeout: 5000 });
+  const from = site.all.length;
   site.hole = true;
   for (const stream of site.live) stream.silence();
-  await expect(lost(page)).toHaveText(/^连不上 Alex，下面是 \d\d:\d\d 的内容，正在重连$/, { timeout: 30000 });
+  // 代理仍收得到请求，但不再回答。状态每十秒检查一次，单次超时为八秒。
+  await page.clock.fastForward(10_000);
+  const stalled = await check;
+  await expect.poll(() => site.all.slice(from).some(r => r.path === "/api/v1/status" && r.status === 0)).toBe(true);
+  await page.clock.fastForward(7999);
+  expect(stalled.failure()).toBeNull();
+  await expect(lost(page)).toHaveCount(0);
+  const expired = page.waitForEvent("requestfailed", { predicate: r => r === stalled, timeout: 5000 });
+  await page.clock.runFor(1);
+  await expired;
+  await page.clock.runFor(100);
+  await expect(lost(page)).toHaveText(/^连不上 Alex，下面是 \d\d:\d\d 的内容，正在重连$/);
+  expect(await page.evaluate(() => Date.now()) - cut).toBeLessThanOrEqual(30_000);
   await shot(page, "no-answer");
   // 断着的时候点开没去过的一页，通了以后要读得到。
   await page.getByRole("link", { name: "项目", exact: true }).click();
-  await page.waitForTimeout(12000);
+  await page.clock.runFor(12_000);
   await expect(lost(page)).toBeVisible();
+  const restored = site.all.length;
   site.hole = false;
   await site.post("/api/v1/projects", { name: "没有回音时建的项目" });
-  await expect(lost(page)).toHaveCount(0, { timeout: 60000 });
-  await expect(page.getByText("没有回音时建的项目").first()).toBeVisible({ timeout: 60000 });
+  // 浏览器仍有请求占着连接。逐秒运行定时器，给回环代理留下真实响应时间。
+  // 两个恢复条件各自限时一分钟，不刷新页面，也不主动补发请求。
+  async function waitUntil(ready) {
+    for (let seconds = 0; seconds < 60 && !await ready(); seconds++) {
+      await page.clock.runFor(1000);
+      await page.waitForTimeout(100);
+    }
+  }
+  const project = page.getByText("没有回音时建的项目").first();
+  await waitUntil(async () => await lost(page).count() === 0);
+  await expect(lost(page)).toHaveCount(0);
+  await waitUntil(() => project.isVisible());
+  await expect(project).toBeVisible();
+  for (const path of ["/api/v1/status", "/api/v1/projects"])
+    expect(site.all.slice(restored).some(r => r.path === path && r.status === 200), path).toBe(true);
+  await page.clock.resume();
 });
 
 test("登录过期后在另一个窗口登录，这个窗口自己接上实时更新，断开那会儿的也补上", async ({ page, site, context }) => {
@@ -850,13 +914,38 @@ test("档位还没读到时断开又恢复，发出去的话照样带着默认�
 
 test("断了一阵，等下一次重连要很久了；一恢复，实时更新马上接上", async ({ page, site }) => {
   test.setTimeout(60000);
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const Source = window.EventSource;
+    window.EventSource = class extends Source {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener("error", () => { window.disconnected = true; });
+      }
+    };
+  });
   await chat(page, site, "先记一句");
   await waitLive(site);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 2000)));
   const from = site.all.length;
+  const attempts = () => site.all.slice(from).filter(r => r.path === ACCESS);
   cutOff(site);
-  // 每次重连前先问登录。问过四次以后，下一次要等十几秒。
-  await expect.poll(() => site.all.slice(from).filter((r) => r.path === ACCESS).length, { timeout: 30000, intervals: [50] }).toBe(4);
+  await expect.poll(() => page.evaluate(() => !!window.disconnected)).toBe(true);
+  // 每次断开先等退避时间，再经真实代理核对登录。等这次 502 返回才推进下一段。
+  for (const [n, delay] of [1000, 2000, 4000, 8000].entries()) {
+    await page.clock.runFor(delay - 1);
+    expect(attempts(), "提前请求登录").toHaveLength(n);
+    const reply = page.waitForResponse(site.origin + ACCESS, { timeout: 5000 });
+    await page.clock.runFor(1);
+    const response = await reply;
+    expect(response.status()).toBe(502);
+    expect(await response.text()).toContain("502 Bad Gateway");
+    expect(attempts()).toHaveLength(n + 1);
+  }
+  expect(attempts()).toHaveLength(4);
+  // 下一次退避要 16 秒。恢复网络后应该能在五秒内经状态检查主动接回。
   site.refuse = false;
+  await page.clock.resume();
   await expect.poll(() => site.live.size, { timeout: 5000 }).toBe(1);
 });
 
@@ -909,13 +998,52 @@ test("请求发得出去、回音永远不来，二十秒内写明；那时打�
 
 test("只有一样读不到回音，一分钟后自己重读，不会一直转下去", async ({ page, site }) => {
   test.setTimeout(120000);
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const Source = window.EventSource;
+    window.EventSource = class extends Source {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener("project.updated", () => { window.projectUpdate = Date.now(); });
+      }
+    };
+  });
   await chat(page, site, "先记一句");
-  let asked = 0;
-  await page.route(site.origin + "/api/v1/triggers", (r) => (asked++ ? r.continue() : undefined));
+  await waitLive(site);
+  const [live] = site.live;
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 2000)));
+  const path = "/api/v1/triggers", url = site.origin + path;
+  const from = site.all.length;
+  const requests = () => site.all.slice(from).filter(r => r.path === path);
+  site.holdOnce = path;
+  const pending = page.waitForRequest(url, { timeout: 5000 });
   await page.getByRole("link", { name: /^自动化/ }).first().click();
-  await expect(page.locator("main").getByText("正在加载…")).toBeVisible();
-  await expect(page.getByText("还没有定时任务")).toBeVisible({ timeout: 75000 });
-  expect(asked).toBeGreaterThan(1);
+  const request = await pending;
+  const started = await page.evaluate(() => Date.now());
+  const loading = page.locator("main").getByText("正在加载…");
+  await page.clock.runFor(100);
+  await expect(loading).toBeVisible();
+  await expect.poll(() => requests().length).toBe(1);
+  // 一分钟内只有这一项收不到回音。用另一个真实操作保持事件流，避免静默重连触发提前补读。
+  const status = page.waitForResponse(site.origin + "/api/v1/status");
+  await page.clock.fastForward(29_900);
+  expect((await status).ok()).toBe(true);
+  await site.post("/api/v1/projects", { name: "定时任务还在加载时建的项目" });
+  await expect.poll(() => page.evaluate(() => window.projectUpdate)).toBe(started + 30_000);
+  await page.clock.fastForward(29_999);
+  await expect(loading).toBeVisible();
+  expect(requests()).toHaveLength(1);
+  expect(request.failure()).toBeNull();
+  expect(site.live.has(live)).toBe(true);
+  const expired = page.waitForEvent("requestfailed", { predicate: r => r === request, timeout: 5000 });
+  await page.clock.runFor(1);
+  await expired;
+  expect(await page.evaluate(() => Date.now())).toBe(started + 60_000);
+  await page.clock.resume();
+  await expect(page.getByText("还没有定时任务")).toBeVisible({ timeout: 15_000 });
+  expect(requests().length).toBeGreaterThan(1);
+  expect(requests().at(-1).status).toBe(200);
+  expect(site.live.has(live)).toBe(true);
 });
 
 test("实时更新悄悄断了，叫停以后，写到一半的那段只有存下来的一份", async ({ page, site }) => {

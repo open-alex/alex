@@ -448,6 +448,19 @@ func TestLinuxEndsItsContainer(t *testing.T) {
 	}
 }
 
+// The launcher's resource probes must see the fixture, never the CI host.
+func fakeBrowserResources(t *testing.T, bin string) {
+	t.Helper()
+	write(t, filepath.Join(bin, "getconf"), `#!/bin/bash
+[[ "$*" == _NPROCESSORS_ONLN && "$PROBE_CPUS" != unavailable ]] || exit 1
+echo "$PROBE_CPUS"
+`)
+	write(t, filepath.Join(bin, "sysctl"), `#!/bin/bash
+[[ "$*" == "-n hw.memsize" && "$PROBE_RAM" != unavailable ]] || exit 1
+echo "$PROBE_RAM"
+`)
+}
+
 // Its parts run side by side. Whichever of them fails, the regression has failed.
 func TestRegressionFailsWithAnyOfItsParts(t *testing.T) {
 	repo := t.TempDir()
@@ -464,12 +477,14 @@ func TestRegressionFailsWithAnyOfItsParts(t *testing.T) {
 		write(t, filepath.Join(repo, name), body)
 	}
 	fake := t.TempDir()
+	fakeBrowserResources(t, fake)
 	write(t, filepath.Join(fake, "golangci-lint"), "#!/bin/bash\nexit $LINT\n")
 	write(t, filepath.Join(fake, "npm"), `#!/bin/bash
 mkdir -p ux/node_modules/.bin
 cat >ux/node_modules/.bin/playwright <<'CMD'
 #!/bin/bash
 [[ "$1" == test ]] || exit 0
+[[ "$*" == *"--workers=33%"* ]] || exit 8
 if [[ -n "${EDIT_DURING_RUN:-}" ]]; then
   printf '%16384s\nexit 17\n' ' ' > "$EDIT_DURING_RUN"
 fi
@@ -523,6 +538,18 @@ touch "$EXPLICIT"
 
 	// Both machines use the installed snapshot. Have each wait for the other
 	// to start. Serial runs cannot pass, nor can a dropped background failure.
+	write(t, filepath.Join(repo, "tests/linux.sh"), `
+mkdir -p "$1"
+case "$LINUX" in
+  3) echo '{"result":"not_run"}' > "$1/result.json"; exit 3 ;;
+  done) echo '{"result":"passed"}' > "$1/result.json"; exit 0 ;;
+esac
+for i in {1..100}; do
+  [[ -e "$1/../local.log" ]] && exit "$LINUX"
+  sleep 0.05
+done
+exit 9
+`)
 	write(t, filepath.Join(repo, "tests/ux/mbp.sh"), `
 test -x ux/node_modules/.bin/playwright || exit 5
 touch remote-started
@@ -537,14 +564,20 @@ done
 exit 6
 `)
 	write(t, filepath.Join(fake, "npm"), `#!/bin/bash
+if [[ "$LINUX" == 3 || "$LINUX" == done ]]; then
+  for i in {1..60}; do
+    [[ -s "$ALEX_MOTION_EVIDENCE/../linux/result.json" ]] && break
+    sleep 0.05
+  done
+fi
 mkdir -p ux/node_modules/.bin
 cat >ux/node_modules/.bin/playwright <<'CMD'
 #!/bin/bash
 [[ "$1" == test ]] || exit 0
 touch ../local-started
-want=25%
+want=${WANT_WORKERS:-25%}
 if [[ "$LINUX" == 3 ]]; then want=33%; fi
-[[ "$*" == *"--workers=$want"* ]] || exit 8
+[[ " $* " == *" --workers=$want "* ]] || exit 8
 mkdir -p "$UX_RESULTS"
 echo '{"scope":"full","tests":[{"id":"first","attempts":["passed"]},{"id":"second","attempts":["passed"]}],"missing":[],"failed":[],"known":[]}' > "$UX_RESULTS/flows.json"
 for i in {1..60}; do
@@ -555,11 +588,35 @@ exit 6
 CMD
 chmod +x ux/node_modules/.bin/playwright
 `)
+	dual := []string{"PATH=" + fake + ":" + os.Getenv("PATH"), "LINUX=0", "GO=0", "GATES=0", "LINT=0", "EVAL=0", "BROWSER=0", "MBP=0",
+		"PROBE_CPUS=8", "PROBE_RAM=34359738368", "WANT_WORKERS=25%", "ALEX_UX_LOW_LOAD=0"}
 	for _, part := range []string{"", "LINUX=3", "MBP=1", "BROWSER=1", "REMOTE_RECEIPT=absent", "REMOTE_RECEIPT=selected", "REMOTE_ID=unrelated", "REMOTE_ID=second", "REMOTE_ID="} {
 		t.Run("dual/"+part, func(t *testing.T) {
-			said, code := bash(t, repo, "bash tests/ux/run.sh mbp", "PATH="+fake+":"+os.Getenv("PATH"), "LINUX=0", "GO=0", "GATES=0", "LINT=0", "EVAL=0", "BROWSER=0", "MBP=0", part)
+			said, code := bash(t, repo, "bash tests/ux/run.sh mbp", append(slices.Clone(dual), part)...)
 			if (code == 0) != (part == "" || part == "LINUX=3") {
 				t.Errorf("dual: %s ended with %d\n%s", part, code, said)
+			}
+		})
+	}
+	for _, tc := range []struct{ cpus, ram, linux, low, want, reason string }{
+		{"18", "34359738368", "0", "0", "5", "至少 18 核"},
+		{"32", "68719476736", "0", "0", "5", "至少 18 核"},
+		{"18", "68719476736", "0", "1", "4", "手动减载"},
+		{"17", "68719476736", "0", "0", "25%", "少于 18"},
+		{"6", "68719476736", "0", "1", "25%", "少于 18"},
+		{"18", "34359738367", "0", "0", "4", "内存不足"},
+		{"18", "unavailable", "0", "0", "4", "无法核实"},
+		{"18", "64 GiB", "0", "0", "4", "无法核实"},
+		{"unavailable", "68719476736", "0", "0", "25%", "未能核实"},
+		{"18+1", "68719476736", "0", "0", "25%", "未能核实"},
+		{"18", "68719476736", "done", "0", "25%", "未确认"},
+		{"18", "68719476736", "3", "0", "33%", "Linux 未运行"},
+	} {
+		t.Run("workers/"+tc.cpus+"/"+tc.ram+"/"+tc.linux, func(t *testing.T) {
+			env := append(slices.Clone(dual), "PROBE_CPUS="+tc.cpus, "PROBE_RAM="+tc.ram, "LINUX="+tc.linux, "ALEX_UX_LOW_LOAD="+tc.low, "WANT_WORKERS="+tc.want)
+			said, code := bash(t, repo, "bash tests/ux/run.sh mbp", env...)
+			if code != 0 || !strings.Contains(said, "--workers="+tc.want+"，") || !strings.Contains(said, tc.reason) {
+				t.Fatalf("worker budget %+v: %d\n%s", tc, code, said)
 			}
 		})
 	}
@@ -690,6 +747,8 @@ for path, required in {
     "web/src/components/nodes/NodeCapacity.tsx": queue,
     "internal/domain/node_resources.go": queue,
     "internal/hub/slots.go": queue,
+    "internal/hub/elsewhere.go": {"no-device"},
+    "internal/hub/device_return.go": {"no-device"},
 }.items():
     alone, _ = plan([path])
     together, _ = plan([path, "web/src/lib/skin.ts"])

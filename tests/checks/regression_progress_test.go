@@ -60,6 +60,7 @@ echo 'UX_MISSING two.spec.js'
 	}
 
 	fake, ready := filepath.Join(repo, "fake"), filepath.Join(repo, "ready")
+	fakeBrowserResources(t, fake)
 	cmd := exec.CommandContext(t.Context(), "bash", "tests/ux/run.sh", "mbp")
 	cmd.Dir, cmd.Env = repo, append(os.Environ(), "TOOLS="+fake, "PATH="+fake+":"+os.Getenv("PATH"), "READY="+ready, "UX_RESULTS=")
 	pipe, err := cmd.StdoutPipe()

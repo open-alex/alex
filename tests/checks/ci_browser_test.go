@@ -40,7 +40,7 @@ assert expected == selected, (selected, expected)
 	commitAll(t, repo)
 	check(routing, "classifier")
 	for _, missing := range []string{"", strings.Repeat("0", 40), "--output=bad"} {
-		check(missing, "work-flow slots stop takeover meet node-upgrade node-version classifier")
+		check(missing, "work-flow slots stop takeover meet node-upgrade node-version classifier no-device")
 	}
 	workflow := read(t, "../../.github/workflows/ci.yml")
 	for _, part := range []string{"github.event.pull_request.base.sha || github.event.before", `--ci-base "$BASE_SHA"`,

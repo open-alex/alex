@@ -112,7 +112,7 @@ except (OSError, ValueError, TypeError, KeyError):
 sys.exit(int(bool(failed or missing or bad or absent)))
 PYTHON
 progress() {
-  tee "$out/$1.log" | python3 -u "$scratch/progress.py" "$1" "$out"
+  tee -a "$out/$1.log" | python3 -u "$scratch/progress.py" "$1" "$out"
 }
 # GitHub runs the Go checks on Linux. What only fails there has to come out before the push.
 if [[ $mode != ui ]]; then
@@ -154,18 +154,41 @@ if [[ $mode != ui ]]; then
 fi
 npm --prefix ux ci --prefer-offline --no-audit --no-fund
 workers=33%
+budget="常规本机配额"
 # Both Macs need the installed package and the same binary, never each
 # other's test results. They write reports to independent directories.
 if [[ $mode == mbp ]]; then
-  # Leave headroom while the Linux VM shares the host. If its reported
-  # status is already not_run, the browser can use its normal share.
+  # Keep the VM's headroom on smaller machines. Five is no more than
+  # Playwright's usual 33% on 18+ cores. ALEX_UX_LOW_LOAD=1 caps it at four.
   workers=25%
+  budget="双机常规配额，未确认 Linux 同跑"
   if [[ -s "$out/linux/result.json" ]] && grep -Eq '"result"[[:space:]]*:[[:space:]]*"not_run"' "$out/linux/result.json"; then
     workers=33%
+    budget="Linux 未运行，使用常规本机配额"
+  elif [[ ! -e "$out/linux/result.json" ]] && kill -0 "$linux" 2>/dev/null; then
+    cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || cpus=
+    if [[ ! $cpus =~ ^[1-9][0-9]{0,5}$ ]]; then
+      budget="Linux 同跑，未能核实在线核数"
+    elif (( cpus < 18 )); then
+      budget="Linux 同跑，在线核数少于 18"
+    elif [[ ${ALEX_UX_LOW_LOAD:-0} == 1 ]]; then
+      workers=4
+      budget="Linux 同跑，ALEX_UX_LOW_LOAD=1 手动减载"
+    else
+      memory=$(sysctl -n hw.memsize 2>/dev/null) || memory=
+      if [[ $memory =~ ^[1-9][0-9]{0,17}$ ]] && (( memory >= 32 * 1024 * 1024 * 1024 )); then
+        workers=5
+        budget="Linux 同跑，至少 18 核和 32 GiB 内存"
+      else
+        workers=4
+        budget="Linux 同跑，内存不足 32 GiB 或无法核实"
+      fi
+    fi
   fi
   (bash mbp.sh "$out/mbp" </dev/null 2>&1 | progress mbp) &
   second_mac=$!
 fi
+printf '[local] Playwright --workers=%s，%s\n' "$workers" "$budget" | tee "$out/local.log"
 (
   cd ux
   PLAYWRIGHT_SKIP_BROWSER_GC=1 ./node_modules/.bin/playwright install --only-shell chromium &&

@@ -22,6 +22,7 @@ FEATURE_FLOWS = {
     r"/(?:decide/(?:route[.]go|cases[.]json)|hub/(?:assessment_route|router|classifier)[_.])": {"classifier"},
     r"flow-?dialog|agent-(?:tree|fleet)|/parallel(?:_test)?[.]go|/talktop[.]tsx": {"work-flow"},
     r"/meet(?:[_./-]|portrait)": {"meet", "work-flow"},
+    r"/(?:elsewhere|device_return)(?:_test)?[.]go": {"no-device"},
     r"nodeupgrade|nodeversion|device_update": {"node-upgrade", "node-version"},
     r"nodecapacity|node_resources|/resources_(?:linux|darwin)|/cgroup|/slots[._]|node_slots": {"slots", "stop", "takeover"},
 }
