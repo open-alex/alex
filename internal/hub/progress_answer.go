@@ -75,10 +75,16 @@ func progressThread(ctx context.Context, h *Hub, req SendRequest, owner bool) (d
 	if chat, err = h.store.UpsertChat(ctx, chat); err != nil {
 		return "", err
 	}
-	return h.store.AnswersThread(ctx, domain.Thread{
+	id, err := h.store.AnswersThread(ctx, domain.Thread{
 		ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: title,
 		Status: "completed", SlotState: domain.SlotReleased, CreatedAt: now, UpdatedAt: now,
 	}, from)
+	if err == nil && owner {
+		// Progress and stop receipts can share a thread for days before the
+		// first turn. A later receipt must not change its original tier.
+		_, err = h.store.Writer().ExecContext(ctx, "INSERT OR IGNORE INTO system_state(key,value) VALUES(?,?)", tierKey(id), h.initialTier(ctx, req))
+	}
+	return id, err
 }
 
 func conversationsSummary(threads []domain.Thread) string {

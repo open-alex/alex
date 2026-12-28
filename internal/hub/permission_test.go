@@ -680,3 +680,29 @@ func TestFeishuCardSaysWhatAutoStopped(t *testing.T) {
 		t.Fatal(body)
 	}
 }
+
+// A status reply opens a conversation without starting an executor. The owner
+// can go there later and start work with the tier the page showed all along.
+func TestOwnerCanStartWorkInAReceiptThread(t *testing.T) {
+	h, mac := ownerDesk(t)
+	reply := sayOnWeb(viaDomain)(t, h, "", "/stop")
+	if reply.ThreadID == "" || reply.SessionID != "" {
+		t.Fatalf("expected only a receipt: %+v", reply)
+	}
+	wantTier(t, h, reply.ThreadID, "bypass")
+	inSettings(t, h, "auto")
+	progressAsked(t, h, "现在在做什么")
+	if again := sayInFeishu(t, h, "", "现在在做什么"); again.ThreadID != reply.ThreadID || again.SessionID != "" {
+		t.Fatalf("progress reply went elsewhere: %+v", again)
+	}
+	wantTier(t, h, reply.ThreadID, "bypass")
+	for i, text := range []string{"整理核对记录", "再做一次"} {
+		sayOnWeb(viaDomain)(t, h, reply.ThreadID, text)
+		cmd := mac.dispatched(i + 1)
+		if cmd.By != protocol.ByOwner || cmd.PermissionMode != domain.PermBypass {
+			t.Fatalf("turn %d: %q in %q", i+1, cmd.By, cmd.PermissionMode)
+		}
+		wantTier(t, h, reply.ThreadID, "bypass")
+		mac.done(cmd)
+	}
+}
