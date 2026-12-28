@@ -1,3 +1,4 @@
+import { checkCardWidth } from "./card-width.js";
 import { test, expect, capture } from "./fixture.js";
 import { count, enter, mine, openBar, settled } from "./home.js";
 
@@ -53,6 +54,7 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       await expect(card(page).locator(".hm-tag"), "只标他推荐的那个").toHaveCount(1);
       await expect(way(card(page), "先发一版").locator(".hm-tag")).toHaveText("推荐");
       await expect(count(page, "owner")).toContainText("1");
+      await checkCardWidth(card(page), "line");
       await capture(page, "line");
 
       await openBar(page);
@@ -81,6 +83,7 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       await enter(page, "把导出功能发出去");
       await expect(page).toHaveURL(/\/c\/thr_/);
       await expect(card(page)).toHaveCount(1);
+      await checkCardWidth(card(page), "talk");
       await capture(page, "talk");
       await way(card(page), "等做全").click();
       await expect(over(page)).toContainText("选了「等做全」");

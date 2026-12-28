@@ -1,3 +1,4 @@
+import { checkCardWidth } from "./card-width.js";
 import { test, expect, capture } from "./fixture.js";
 import { arrange, inGroup } from "./sidebar.js";
 import { asks } from "./tools.js";
@@ -43,6 +44,7 @@ for (const width of [1440, 390]) {
     await expect(list).toContainText("正在接着做没完成的");
     await expect(page.locator("textarea:visible")).toHaveAttribute("placeholder", /不用等这些做完/); // nothing runs here itself
     await expect(group("queued")).toContainText("清理旧分支");
+    await checkCardWidth(list, "list");
     await capture(page, "list");
 
     // One is taken out before its turn.
@@ -56,6 +58,7 @@ for (const width of [1440, 390]) {
     await expect(group("queued")).toContainText("清理旧分支");
     expect(await wide(page)).toBeLessThanOrEqual(1);
     await list.scrollIntoViewIfNeeded();
+    await checkCardWidth(list, "under-way");
     await capture(page, "under-way");
 
     await list.getByRole("button", { name: "停止", exact: true }).click();
