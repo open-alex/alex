@@ -202,7 +202,7 @@ func TestFeishuApprovalFromPreview(t *testing.T) {
 				resp := r.tap("apr_long", "approve")
 				if kept {
 					if resp.Toast == nil || resp.Toast.Content != "已批准该操作" || resp.Card == nil {
-						t.Fatalf("%+v", resp)
+						t.Fatalf("toast=%+v card=%t", resp.Toast, resp.Card != nil)
 					}
 					if list, _ := r.h.store.ListApprovals(t.Context(), "pending"); len(list) != 0 {
 						t.Fatal("it still waits for an answer")
@@ -210,7 +210,7 @@ func TestFeishuApprovalFromPreview(t *testing.T) {
 					return
 				}
 				if resp.Toast == nil || resp.Toast.Type != "warning" || !strings.Contains(resp.Toast.Content, "没显示全") || resp.Card == nil {
-					t.Fatalf("%+v", resp)
+					t.Fatalf("toast=%+v card=%t", resp.Toast, resp.Card != nil)
 				}
 				if raw, _ := json.Marshal(resp.Card.Data); strings.Contains(string(raw), `"decision":"approve"`) || !strings.Contains(string(raw), `"decision":"deny"`) {
 					t.Errorf("the card has the wrong buttons: %s", raw)
@@ -222,7 +222,7 @@ func TestFeishuApprovalFromPreview(t *testing.T) {
 					t.Fatal("it does not wait for an answer any more")
 				}
 				if resp = r.tap("apr_long", "deny"); resp.Toast == nil || resp.Toast.Content != "已拒绝该操作" {
-					t.Fatalf("%+v", resp)
+					t.Fatalf("toast=%+v card=%t", resp.Toast, resp.Card != nil)
 				}
 			})
 		}

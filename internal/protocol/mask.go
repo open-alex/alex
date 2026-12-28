@@ -9,10 +9,19 @@ import (
 
 var secretRe = regexp.MustCompile(`(?i)(Bearer\s+[A-Za-z0-9._\-+/=]{12,}|sk-[A-Za-z0-9\-_]{12,}|ghp_[A-Za-z0-9]{16,}|(?:alex_(?:node|boot|pair|tok|ses)|c3[pbn])_[A-Za-z0-9_-]{16,})`)
 
+// Each alternative in secretRe needs a hyphen, an underscore, or one
+// of the five ASCII whitespace bytes matched by Go's \s. Large opaque
+// fields without any of these cannot match. Scan the whole field before
+// clipping: a secret can straddle the byte limit.
+const secretSeparators = "-_ \t\n\f\r"
+
 // CoverAndCut hides common secret tokens and keeps what fits, up to a rune
 // boundary. rest is how many characters it left out.
 func CoverAndCut(s string, maxBytes int) (kept string, rest int) {
-	kept = secretRe.ReplaceAllString(s, "[REDACTED]")
+	kept = s
+	if len(s) <= 4096 || strings.ContainsAny(s, secretSeparators) {
+		kept = secretRe.ReplaceAllString(s, "[REDACTED]")
+	}
 	if len(kept) <= maxBytes {
 		return kept, 0
 	}

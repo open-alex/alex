@@ -55,12 +55,24 @@ python3 "$NAMES" merge . 2 | python3 "$GATES" "$OUT" --part`
 
 func TestEarlyGoFailureKeepsTheWholeStream(t *testing.T) {
 	out := t.TempDir()
-	const records = `{"Action":"fail","Package":"one","Test":"TestFirst"}
+	const records = `{"Action":"output","Package":"one","Test":"TestFirst","Output":"    sample_test.go:83: long example message"}
+{"Action":"fail","Package":"one","Test":"TestFirst"}
 {"Action":"pass","Package":"one","Test":"TestLater"}
 `
 	write(t, filepath.Join(out, "events"), records)
-	log, status := bash(t, out, `python3 "$NAMES" watch out < events`, "NAMES="+script(t, "ux/go-names.py"))
-	if status != 0 || !strings.Contains(log, "GO_FAILED one TestFirst") || read(t, out, "out") != records {
+	// A long batch must not keep the first assertion in a user-space buffer.
+	log, status := bash(t, out, `python3 - "$NAMES" <<'PY'
+from pathlib import Path
+import sys,runpy
+lines = Path("events").read_bytes().splitlines(keepends=True)
+def stream():
+    yield from lines[:2]
+    if Path("out").read_bytes() != b"".join(lines[:2]):
+        sys.exit("the failing assertion is still buffered")
+    yield from lines[2:]
+runpy.run_path(sys.argv[1])["watch"]("out", stream())
+PY`, "NAMES="+script(t, "ux/go-names.py"))
+	if status != 0 || strings.TrimSpace(log) != "GO_FAILED one TestFirst sample_test.go:83" || read(t, out, "out") != records {
 		t.Fatalf("missing failure notice or lost later events: %s", log)
 	}
 }

@@ -62,6 +62,7 @@ jobs:
   # This lane can start immediately. It never waits for the Hub toolchain
   # or for Web validation. Retain a failed attempt separately on re-run.
   rest:
+    name: tests (rest)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -72,6 +73,7 @@ jobs:
           cache-dependency-path: |
             go.sum
             tests/ux/go-tests.sh
+            tests/ux/gates.py
       - name: Other packages with race detector
         shell: bash
         run: bash tests/ux/go-tests.sh rest | tee "$RUNNER_TEMP/events.jsonl" | python3 tests/ux/gates.py "$RUNNER_TEMP" --part --without TestPiNativeLoopback

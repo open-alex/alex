@@ -107,10 +107,19 @@ def failed_from(source):
     """Only take file and test names from receipts. Never take paths or commands."""
     files, packages, failed, package_failures = set(), {}, set(), set()
     expected, required_ids = set(), set()
+    # A focused run records the plan before building. A build or npm failure
+    # can leave no selected/ directory, even when Go also failed.
+    plan_path = source / "plan.json"
+    previous = json.loads(plan_path.read_text()) if plan_path.is_file() else {"specs": []}
+    if not isinstance(previous["specs"], list):
+        raise ValueError(f"{plan_path} 缺少页面清单")
+    needs_ui = bool(previous["specs"]) or (source / "browser.log").exists()
+    if (source / "build.log").exists() and not any((source / end / "flows.json").is_file() for end in ("local", "mbp")):
+        needs_ui = True
     for folder in ("local", "mbp", "selected"):
         path = source / folder / "flows.json"
         if not path.is_file():
-            if path.parent.exists() or (source / (folder + ".log")).exists():
+            if path.parent.exists() or (source / (folder + ".log")).exists() or (folder == "selected" and needs_ui):
                 raise ValueError(f"{path} 缺失，无法核对该端的失败用例")
             continue
         data = json.loads(path.read_text())
@@ -119,6 +128,12 @@ def failed_from(source):
             raise ValueError(f"{path} 范围或格式不符")
         if not data["tests"] and not data["failed"] and not data["missing"]:
             raise ValueError(f"{path} 没有执行记录，请核对浏览器预检和启动日志")
+        if folder == "selected":
+            # A reporter can mark siblings green when a required test was
+            # renamed or removed. Do not then silently retry only Go.
+            absent = set(previous.get("required_ids", [])) - {r["id"] for r in data["tests"]}
+            if absent:
+                raise ValueError(f"{path} 缺失上轮复验用例 ID {sorted(absent)}")
         rows = data["failed"] + [r for r in data["tests"] if r["attempts"] != ["passed"]]
         for row in rows:
             if not isinstance(row.get("id"), str) or not row["id"].strip():
@@ -150,9 +165,10 @@ def failed_from(source):
                     package_failures.add("./" + rel)
                     continue
                 top = name.split("/", 1)[0]
-                if not re.fullmatch(r"(?:Test|Fuzz)\w*", top) or top == "TestMain":
-                    raise ValueError(f"无法定位 Go 顶层测试 {name!r}")
-                packages.setdefault("./" + rel, set()).add(top)
+                if (not re.fullmatch(r"(?:Test|Fuzz)\w*", top) or top == "TestMain"
+                        or not all(part.strip() for part in name.split("/"))):
+                    raise ValueError(f"无法定位 Go 测试 {name!r}")
+                packages.setdefault("./" + rel, set()).update((top, name))
         if not completed:
             raise ValueError(f"{events} 中没有完成的 Go 测试记录")
     gates = source / "gates.json"
@@ -314,7 +330,10 @@ def main():
         # If there is no paired test file, vet the complete package instead of
         # claiming that an empty test selection passed.
         if source:
-            match = "^(" + "|".join(sorted(tests)) + ")$"
+            # Only validated top-level identifiers enter -run. Subtest names
+            # are literal evidence keys, never command arguments or patterns.
+            roots = {name.partition("/")[0] for name in tests}
+            match = "^(" + "|".join(sorted(roots)) + ")$"
             cmd = ["go", "test", "-count=1", "-race", "-timeout=30m", "-json", "-run", match, package]
         elif package == "./tests/checks" or tests:
             match = ["-run", "^(" + "|".join(sorted(tests)) + ")$"] if tests and package != "./tests/checks" else []
@@ -328,7 +347,8 @@ def main():
             status = 1
     if source and packages:
         # A deleted or renamed test makes go test -run exit successfully
-        # without doing any work. Check the names that actually finished.
+        # without doing any work. A passing parent doesn't prove a failed
+        # descendant still exists or actually ran.
         pending = {(MODULE + p[1:], name) for p, tests in packages.items() for name in tests}
         with (out / "go.log").open() as log, (out / "go-events.jsonl").open("w") as events:
             for line in log:
@@ -344,7 +364,7 @@ def main():
                         pending.discard((row.get("Package"), row.get("Test")))
             for pkg, name in sorted(pending):
                 # Keep a missing name in the next retry's input too.
-                print(json.dumps({"Action": "fail", "Package": pkg, "Test": name, "Reason": "not run"}), file=events)
+                print(json.dumps({"Action": "fail", "Package": pkg, "Test": name, "Reason": "not run"}, ensure_ascii=False), file=events)
         if pending:
             print("Go 未通过或没有运行", sorted(pending))
             status = 1

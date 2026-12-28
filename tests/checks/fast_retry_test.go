@@ -2,6 +2,7 @@ package checks
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,7 +26,12 @@ func TestFastRetry(t *testing.T) {
 	write(t, filepath.Join(repo, "cmd/alex/main.go"), "package main\nfunc main() { panic(\"do not execute this binary\") }\n")
 	write(t, filepath.Join(repo, "internal/example/example_test.go"), `package example
 import "testing"
-func TestFixed(t *testing.T) {}
+func TestFixed(t *testing.T) {
+	t.Run("子场景", func(t *testing.T) {
+		t.Run("literal.*[one]", func(t *testing.T) {})
+		t.Run("跳过", func(t *testing.T) { t.Skip("unavailable") })
+	})
+}
 func TestSkipped(t *testing.T) { t.Skip("unavailable") }
 func TestUnrelated(t *testing.T) { t.Fatal("wrong selection") }
 `)
@@ -51,11 +57,14 @@ fi
 		t.Fatalf("empty selection: %d %s", code, out)
 	}
 	root := filepath.Join(repo, ".alex-test", "regression-20260101-010101.local")
-	run := func(dir string, success bool, want string) {
-		t.Helper()
-		out, code := bash(t, repo, `python3 tests/ux/fast.py --failed-from "$SOURCE"`, "SOURCE="+dir, "GOPROXY=off",
+	probe := func(dir string) (string, int) {
+		return bash(t, repo, `python3 tests/ux/fast.py --failed-from "$SOURCE"`, "SOURCE="+dir, "GOPROXY=off",
 			"PATH="+fake+":"+os.Getenv("PATH"), "PROBE="+filepath.Join(fake, "playwright"),
 			"UX_SPECS=unrelated", "ALEX_LIVE_CLI=1", "UX_SHARD=1/2")
+	}
+	run := func(dir string, success bool, want string) {
+		t.Helper()
+		out, code := probe(dir)
 		if (code == 0) != success || !strings.Contains(out, want) {
 			t.Fatalf("expected success=%t and %q, got %d\n%s", success, want, code, out)
 		}
@@ -124,8 +133,64 @@ fi
 	run(quick, false, "无法安全复验")
 	onlyGo := t.TempDir()
 	event := filepath.Join(onlyGo, "go-events.jsonl")
-	write(t, event, failed)
-	run(onlyGo, true, "TestFixed")
+	write(t, filepath.Join(onlyGo, "plan.json"), `{"specs":[]}`)
+	t.Run("exact_subtests", func(t *testing.T) {
+		child := func(name string) string { return strings.Replace(failed, "子场景", "子场景/"+name, 1) }
+		write(t, event, child("literal.*[one]"))
+		out, code := probe(onlyGo)
+		if code != 0 || !strings.Contains(out, "-run ^(TestFixed)$ ") || !strings.Contains(out, `"Test":"TestFixed/子场景/literal.*[one]"`) {
+			t.Fatalf("subtest name must stay out of the test command: %s", out)
+		}
+		raw := child("删除") + child("跳过") + failed
+		write(t, event, raw)
+		out, code = probe(onlyGo)
+		if code == 0 || !strings.Contains(out, "没有运行") {
+			t.Fatalf("parent pass hid lost subtests: %s", out)
+		}
+		first, _, _ := strings.Cut(out, "\n")
+		_, next, ok := strings.Cut(first, "定向检查，不作发布证据 ")
+		if !ok || read(t, event) != raw {
+			t.Fatalf("unsaved or overwritten retry evidence: %s", out)
+		}
+		events := read(t, next, "go-events.jsonl")
+		missing := map[string]bool{"TestFixed/子场景/删除": true, "TestFixed/子场景/跳过": true}
+		for line := range strings.SplitSeq(strings.TrimSpace(events), "\n") {
+			var row struct{ Action, Test string }
+			if err := json.Unmarshal([]byte(line), &row); err != nil {
+				t.Fatal(err)
+			}
+			if row.Action == "fail" {
+				delete(missing, row.Test)
+			}
+		}
+		if len(missing) > 0 {
+			t.Fatalf("retry lost %v: %s", missing, events)
+		}
+		if out, code = probe(next); code == 0 || !strings.Contains(out, "没有运行") {
+			t.Fatal("a further retry hid missing children", out)
+		}
+	})
+	for _, source := range []string{"browser.log", "plan.json", "build.log"} {
+		t.Run("browser_never_started_"+source, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, "go-events.jsonl"), failed)
+			write(t, filepath.Join(dir, source), `{"specs":["a.spec.js"]}`)
+			if out, code := probe(dir); code == 0 || !strings.Contains(out, "缺失") || strings.Contains(out, "+ go test") {
+				t.Fatal("a failed browser start was mistaken for a Go-only selection", out)
+			}
+		})
+	}
+	t.Run("lost_previous_browser_id", func(t *testing.T) {
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, "go-events.jsonl"), failed)
+		write(t, filepath.Join(dir, "plan.json"), `{"specs":["a.spec.js"],"required_ids":["removed"]}`)
+		write(t, filepath.Join(dir, "selected/flows.json"), `{"scope":"selected","tests":[{"id":"sibling","file":"a.spec.js","attempts":["passed"]}],"failed":[],"missing":[]}`)
+		if out, code := probe(dir); code == 0 || !strings.Contains(out, "removed") || strings.Contains(out, "+ go test") {
+			t.Fatal("a lost browser ID was mistaken for a Go-only selection", out)
+		}
+	})
+	write(t, event, strings.Replace(failed, "子场景", "", 1))
+	run(onlyGo, false, "无法安全复验")
 	write(t, event, strings.Replace(failed, "TestFixed", "TestGone", 1))
 	run(onlyGo, false, "没有运行")
 	write(t, event, strings.Replace(failed, "TestFixed", "TestSkipped", 1))

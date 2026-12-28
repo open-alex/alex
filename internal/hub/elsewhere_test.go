@@ -631,7 +631,7 @@ func goesRightAfter(t *testing.T, name, moment string) string {
 // entry, and what the goal waited for cannot set it off a second time.
 func TestAnAnswerWaitsForItsDevice(t *testing.T) {
 	const words = "不等了，直接部署"
-	begin := func(t *testing.T, entry string) (h *Hub, mac, mbp *stopDevice, tid domain.ThreadID, mid, target domain.MissionID) {
+	begin := func(t *testing.T, entry string, ownGoal bool) (h *Hub, mac, mbp *stopDevice, tid domain.ThreadID, mid, target domain.MissionID) {
 		h, mac, mbp = twoDesks(t, hasDirs())
 		res, no := ask(t, h, entry, "", "支付改造做完后部署到演练站")
 		if no != "" {
@@ -639,7 +639,11 @@ func TestAnAnswerWaitsForItsDevice(t *testing.T) {
 		}
 		cmd := mac.dispatched(1)
 		target = addMission(t, h, "支付改造")
-		asks(t, h, cmd, map[string]any{"action": "wait", "until": "mission", "mission_id": target, "then": "部署到演练站"})
+		q := map[string]any{"action": "wait", "until": "mission", "mission_id": target, "then": "部署到演练站"}
+		if ownGoal {
+			q["goal"] = "完成支付改造的演练并核对验收回执"
+		}
+		asks(t, h, cmd, q)
 		mac.done(cmd)
 		waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to end")
 		tid, mid = res.ThreadID, mustThread(t, h, res.ThreadID).MissionID
@@ -655,45 +659,72 @@ func TestAnAnswerWaitsForItsDevice(t *testing.T) {
 		mac.drop()
 		return h, mac, mbp, tid, mid, target
 	}
+	// A goal of his waits for him to confirm. A temporary mission made
+	// only to queue the next turn closes after the answer. Both may look
+	// like a reply before reconciliation has seen the end of the turn.
 	for entry := range ownerEntries {
-		t.Run(entry, func(t *testing.T) {
-			h, mac, mbp, tid, mid, target := begin(t, entry)
-			res, no := ask(t, h, entry, tid, words)
-			if no != "" || !strings.Contains(res.StatusText, "mac 不在线，等它回来再发") {
-				t.Fatalf("not kept: %q %+v", no, res)
-			}
-			wantWaiting(t, h, tid, "held", "mac 不在线，等它回来再发", words)
-			lanes, it := placed(t, h, ofMission(mid))
-			if !slices.Equal(lanes, []string{"正在做"}) || !strings.Contains(it.Detail, "已收到你的答复") || !strings.Contains(it.Detail, "mac 不在线") {
-				t.Fatalf("%v %+v", lanes, it)
-			}
-			// What it waited for comes true meanwhile. His word stands.
-			if err := h.store.ChangeMission(t.Context(), target, store.MissionChange{Action: "complete", Checked: &[]int{}, Revision: 1}); err != nil {
-				t.Fatal(err)
-			}
-			setTestNow(h, h.now().Add(5*time.Minute))
-			h.tickControls(t.Context())
-			sendWaiting(t.Context(), h)
-			mac.connect()
-			sendWaiting(t.Context(), h)
-			cmd := mac.dispatched(2)
-			if cmd.ThreadID != tid || !strings.HasPrefix(cmd.UserPrompt, words) || !strings.Contains(cmd.UserPrompt, "这句话答复的是") {
-				t.Fatalf("%+v", cmd)
-			}
-			h.tickControls(t.Context())
-			mac.done(cmd)
-			waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), tid) }, "the turn to end")
-			h.tickControls(t.Context())
-			h.drainPendingMissions(t.Context())
-			mac.noMore(2)
-			mbp.none(t)
-			if lanes, _ := placed(t, h, ofMission(mid)); !slices.Equal(lanes, []string{"已回复"}) {
-				t.Fatalf("%v", lanes)
-			}
-		})
+		for _, tc := range []struct {
+			name        string
+			ownGoal     bool
+			phase, lane string
+		}{
+			{entry, true, "review", "已回复"},
+			{"只排队/" + entry, false, "over", "刚完成"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				h, mac, mbp, tid, mid, target := begin(t, entry, tc.ownGoal)
+				if endsByItself(t.Context(), h, mid) == tc.ownGoal {
+					t.Fatal("unexpected ownership of the waiting mission")
+				}
+				res, no := ask(t, h, entry, tid, words)
+				if no != "" || !strings.Contains(res.StatusText, "mac 不在线，等它回来再发") {
+					t.Fatalf("not kept: %q %+v", no, res)
+				}
+				wantWaiting(t, h, tid, "held", "mac 不在线，等它回来再发", words)
+				lanes, it := placed(t, h, ofMission(mid))
+				if !slices.Equal(lanes, []string{"正在做"}) || !strings.Contains(it.Detail, "已收到你的答复") || !strings.Contains(it.Detail, "mac 不在线") {
+					t.Fatalf("%v %+v", lanes, it)
+				}
+				// What it waited for comes true meanwhile. His word stands.
+				if err := h.store.ChangeMission(t.Context(), target, store.MissionChange{Action: "complete", Checked: &[]int{}, Revision: 1}); err != nil {
+					t.Fatal(err)
+				}
+				setTestNow(h, h.now().Add(5*time.Minute))
+				h.tickControls(t.Context())
+				sendWaiting(t.Context(), h)
+				mac.connect()
+				sendWaiting(t.Context(), h)
+				cmd := mac.dispatched(2)
+				if cmd.ThreadID != tid || !strings.HasPrefix(cmd.UserPrompt, words) || !strings.Contains(cmd.UserPrompt, "这句话答复的是") {
+					t.Fatalf("%+v", cmd)
+				}
+				h.tickControls(t.Context())
+				mac.done(cmd)
+				waitForCondition(t, 3*time.Second, func() bool {
+					if !h.AtRest(t.Context(), tid) {
+						return false
+					}
+					h.tickControls(t.Context())
+					h.drainPendingMissions(t.Context())
+					c := controlOf(t, h, tid)
+					return c.Phase == "review" || c.Phase == "over"
+				}, "the turn and its mission to settle")
+				// A later sweep must not change the final lane or dispatch twice.
+				h.tickControls(t.Context())
+				h.drainPendingMissions(t.Context())
+				mac.noMore(2)
+				mbp.none(t)
+				if lanes, item := placed(t, h, ofMission(mid)); !slices.Equal(lanes, []string{tc.lane}) || item.Verified {
+					t.Fatalf("want %s without independent verification, got %v %+v", tc.lane, lanes, item)
+				}
+				if c := controlOf(t, h, tid); c.Phase != tc.phase || c.WaitID != "" {
+					t.Fatalf("unexpected final control %+v", c)
+				}
+			})
+		}
 	}
 	t.Run("撤回了就还在问", func(t *testing.T) {
-		h, _, _, tid, mid, _ := begin(t, "本机")
+		h, _, _, tid, mid, _ := begin(t, "本机", false)
 		if _, no := ask(t, h, "本机", tid, words); no != "" {
 			t.Fatal(no)
 		}

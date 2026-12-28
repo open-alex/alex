@@ -144,17 +144,29 @@ def merge(folder, count):
 def watch(path, source=None):
     # Show a failure as it happens. The unmodified stream, including every
     # subsequent batch, is still required by missing(), gates.py and costs().
+    locations = {}
     with open(path, "wb") as events:
         for line in source if source is not None else sys.stdin.buffer:
             events.write(line)
-            if b'"fail"' not in line:
+            if b'"fail"' not in line and b"_test.go:" not in line:
                 continue
             try:
                 event = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(event, dict) and event.get("Action") == "fail":
-                print("GO_FAILED", event.get("Package", ""), event.get("Test", ""), file=sys.stderr, flush=True)
+            if not isinstance(event, dict):
+                continue
+            key = str(event.get("Package", "")), str(event.get("Test", ""))
+            if event.get("Action") == "output":
+                # Do not duplicate raw payloads or multi-line failure messages.
+                match = re.search(r"([a-zA-Z0-9_]+_test[.]go:[0-9]+):", str(event.get("Output", "")))
+                if match:
+                    locations[key] = match[1]
+            if event.get("Action") == "fail":
+                # On some filesystems the default buffer is 128 KiB. Let the
+                # failing assertion be read immediately, even in a long batch.
+                events.flush()
+                print("GO_FAILED", *key, locations.pop(key, ""), file=sys.stderr, flush=True)
 
 
 def run_batches(out, package, workers):
