@@ -7,18 +7,7 @@ import { Reading } from "@/components/Unread";
 import { Button } from "@/components/affect/button-clean";
 import { ExecutorLogo } from "@/components/brand/ProductLogo";
 import { harnessDisplayName } from "./modelUtils";
-import { program, removed, sameModel, useAvailability } from "./availability";
-
-type Change = { harness: string; model?: string; restore: boolean };
-
-function change(list: Availability, { harness, model, restore }: Change): Availability {
-  if (!model) {
-    const keep = list.disabled_harnesses.filter((h) => program(h) !== harness);
-    return { ...list, disabled_harnesses: restore ? keep : [...keep, harness] };
-  }
-  const keep = list.disabled_models.filter((m) => program(m.harness) !== harness || !sameModel(m.model, model));
-  return { ...list, disabled_models: restore ? keep : [...keep, { harness, model }] };
-}
+import { program, removed, useAvailability } from "./availability";
 
 // Merge the catalogs of all devices. An offline or unpaired machine must
 // never be needed to restore an entry.
@@ -50,11 +39,12 @@ export function AvailabilityPanel({ nodes, tiers }: { nodes: NodeInfo[]; tiers: 
   const [search, setSearch] = useState("");
   const qc = useQueryClient();
   const save = useMutation({
-    mutationFn: async (edit: Change) => api.saveAvailability(change(await api.availability(), edit)),
-    onSuccess: (saved) => {
-      qc.setQueryData(["availability"], saved);
-      void qc.invalidateQueries({ queryKey: ["tiers"] });
-    },
+    mutationFn: api.changeAvailability,
+    // A delayed reply can predate a change from a second tab.
+    onSuccess: () => Promise.all([
+      qc.invalidateQueries({ queryKey: ["availability"] }),
+      qc.invalidateQueries({ queryKey: ["tiers"] }),
+    ]),
   });
   if (!owner) return null;
   if (!query.data) return <Reading of={query} />;

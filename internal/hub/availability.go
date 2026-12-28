@@ -84,43 +84,103 @@ func (nh *NodeHub) availability(ctx context.Context) (availability, error) {
 	return a.normalized()
 }
 
+// A PATCH names one item. Missing model means the whole executor. An
+// explicit null or empty model must never restore an entire executor.
+func readAvailabilityChange(r *http.Request) (availability, *bool, error) {
+	var list availability
+	var edit struct {
+		Harness string          `json:"harness"`
+		Model   json.RawMessage `json:"model"`
+		Restore *bool           `json:"restore"`
+	}
+	var body any = &list
+	if r.Method == http.MethodPatch {
+		body = &edit
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if dec.Decode(body) != nil || dec.Decode(new(any)) != io.EOF {
+		return availability{}, nil, errors.New("invalid json")
+	}
+	if r.Method == http.MethodPatch {
+		if edit.Restore == nil {
+			return availability{}, nil, errors.New("restore must be a boolean")
+		}
+		list = availability{Harnesses: []string{}, Models: []domain.ModelRef{}}
+		if edit.Model == nil {
+			list.Harnesses = append(list.Harnesses, edit.Harness)
+		} else {
+			var model string
+			if err := json.Unmarshal(edit.Model, &model); err != nil {
+				return availability{}, nil, errors.New("invalid model")
+			}
+			list.Models = append(list.Models, domain.ModelRef{Harness: edit.Harness, Model: model})
+		}
+	}
+	list, err := list.normalized()
+	return list, edit.Restore, err
+}
+
+// PUT replaces the list. PATCH starts with the last committed list, under
+// the same lock used to check requests on their way to a device.
+func (h *Hub) saveAvailability(ctx context.Context, list availability, restore *bool) (availability, error) {
+	h.nodes.availabilityMu.Lock()
+	defer h.nodes.availabilityMu.Unlock()
+	if restore != nil {
+		current, err := h.nodes.availability(ctx)
+		if err != nil {
+			return availability{}, err
+		}
+		if !*restore {
+			current.Harnesses = append(current.Harnesses, list.Harnesses...)
+			current.Models = append(current.Models, list.Models...)
+			if current, err = current.normalized(); err != nil {
+				return availability{}, err
+			}
+		} else if len(list.Harnesses) > 0 {
+			current.Harnesses = slices.DeleteFunc(current.Harnesses, func(id string) bool { return id == list.Harnesses[0] })
+		} else {
+			target := list.Models[0]
+			current.Models = slices.DeleteFunc(current.Models, func(m domain.ModelRef) bool {
+				return m.Harness == target.Harness && strings.EqualFold(m.Model, target.Model)
+			})
+		}
+		list = current
+	}
+	raw, _ := json.Marshal(list)
+	if err := h.store.SetSystemState(ctx, availabilityKey, string(raw)); err != nil {
+		return availability{}, err
+	}
+	saved, err := h.nodes.availability(context.WithoutCancel(ctx))
+	if err == nil {
+		h.bus.Publish("availability.updated", saved)
+	}
+	return saved, err
+}
+
 func availabilityHandler(h *Hub) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
+		var a availability
+		var err error
 		switch r.Method {
 		case http.MethodGet:
-			a, err := h.nodes.availability(ctx)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+			a, err = h.nodes.availability(r.Context())
+		case http.MethodPut, http.MethodPatch:
+			list, restore, invalid := readAvailabilityChange(r)
+			if invalid != nil {
+				http.Error(w, invalid.Error(), http.StatusBadRequest)
 				return
 			}
-			writeJSON(w, http.StatusOK, a)
-		case http.MethodPut:
-			var a availability
-			dec := json.NewDecoder(r.Body)
-			dec.DisallowUnknownFields()
-			if dec.Decode(&a) != nil || dec.Decode(new(any)) != io.EOF {
-				http.Error(w, "invalid json", http.StatusBadRequest)
-				return
-			}
-			a, err := a.normalized()
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			raw, _ := json.Marshal(a)
-			h.nodes.availabilityMu.Lock()
-			err = h.store.SetSystemState(ctx, availabilityKey, string(raw))
-			h.nodes.availabilityMu.Unlock()
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			h.bus.Publish("availability.updated", a)
-			writeJSON(w, http.StatusOK, a)
+			a, err = h.saveAvailability(r.Context(), list, restore)
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
 		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, a)
 	}
 }
 

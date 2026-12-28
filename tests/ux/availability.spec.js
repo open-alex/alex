@@ -64,7 +64,7 @@ for (const width of [390, 1440]) {
     const device = await paired(site, request);
     const draft = await page.context().newPage();
     await draft.setViewportSize({ width, height: 870 });
-    const open = () => page.locator("summary").filter({ hasText: "管理可用的执行器和模型" }).click();
+    const open = (tab = page) => tab.locator("summary").filter({ hasText: "管理可用的执行器和模型" }).click();
     const edit = async (action, name) => {
       await button(page, action + " " + name).click();
       await expect(button(page, (action === "移除" ? "恢复" : "移除") + " " + name)).toBeEnabled();
@@ -97,9 +97,38 @@ for (const width of [390, 1440]) {
       await runBy(draft, { by: "Codex" });
       await (await models(draft)).getByRole("radio", { name: /^gpt-5\.4(?!-)/ }).click();
       await input(draft).fill("请核对这周的值班表");
-      await edit("移除", main);
-      await edit("移除", "Claude Code");
-      expect(await api(request, point)).toEqual(off);
+      // Hold the first tab's write until another tab has saved its change.
+      // Both started from an empty list. Neither may undo what the other did.
+      const other = await page.context().newPage();
+      const release = Promise.withResolvers();
+      const write = (r) => r.url().endsWith(point) && r.method() !== "GET";
+      const hold = async (route) => {
+        if (write(route.request())) await release.promise;
+        await route.continue();
+      };
+      try {
+        await other.goto("/models");
+        await open(other);
+        await page.route("**" + point, hold);
+        const first = page.waitForRequest(write);
+        await button(page, "移除 " + main).click();
+        const model = await first;
+        const second = other.waitForRequest(write);
+        await button(other, "移除 Claude Code").click();
+        await expect(button(other, "恢复 Claude Code")).toBeEnabled();
+        release.resolve();
+        await expect(button(page, "恢复 " + main)).toBeEnabled();
+        expect(await api(request, point)).toEqual(off);
+        expect(model.method()).toBe("PATCH");
+        expect(model.postDataJSON()).toEqual({ harness: "codex", model: "gpt-5.4", restore: false });
+        expect((await second).postDataJSON()).toEqual({ harness: "cc", restore: false });
+        await expect(button(other, "恢复 " + main)).toBeEnabled();
+        await expect(button(page, "恢复 Claude Code")).toBeEnabled();
+      } finally {
+        release.resolve();
+        await page.unroute("**" + point, hold);
+        await other.close();
+      }
       await expect(draft.locator("[data-unavailable-choice]")).toBeVisible();
       await expect(button(draft, "发送消息")).toBeDisabled();
       await input(draft).press("Control+Enter");

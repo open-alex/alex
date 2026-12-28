@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -82,6 +83,17 @@ func TestAvailabilityPersistsWithoutRewritingEarlierChoices(t *testing.T) {
 		if w := webCall(t, h, "PUT", availabilityPath, all, edit); w.Code != http.StatusForbidden {
 			t.Fatalf("untrusted restore: %d %s", w.Code, w.Body)
 		}
+		if w := webCall(t, h, "PATCH", availabilityPath, map[string]any{"harness": "cc", "restore": true}, edit); w.Code != http.StatusForbidden {
+			t.Fatalf("untrusted patch: %d %s", w.Code, w.Body)
+		}
+	}
+	for _, bad := range []map[string]any{
+		{"harness": "cc"}, {"harness": "cc", "restore": true, "model": nil},
+		{"harness": "cc", "restore": true, "model": ""}, {"harness": "", "restore": false},
+	} {
+		if w := webCall(t, h, "PATCH", availabilityPath, bad, nil); w.Code != http.StatusBadRequest {
+			t.Fatalf("accepted patch %+v: %d %s", bad, w.Code, w.Body)
+		}
 	}
 	for _, bad := range []any{
 		nil, map[string]any{}, map[string]any{"disabled_harnesses": []string{}},
@@ -99,6 +111,40 @@ func TestAvailabilityPersistsWithoutRewritingEarlierChoices(t *testing.T) {
 	mac := newStopDevice(t, h, "mac")
 	removedChoice(t, h, nil, "移除")
 	removedChoice(t, h, map[string]string{"tier": "workhorse"}, "移除")
+	// Two pages edit the same starting list. The response of the later
+	// write must already contain both edits, even after repeating them.
+	changes := []map[string]any{
+		{"harness": " Claude ", "restore": true},
+		{"harness": "Codex", "model": "  gpt-5  ", "restore": false},
+	}
+	both := availability{Harnesses: []string{"agy"}, Models: append(slices.Clone(want.Models), domain.ModelRef{Harness: "codex", Model: "gpt-5"})}
+	for range 2 {
+		var concurrent sync.WaitGroup
+		var replies [2]availability
+		start := make(chan struct{})
+		for i, body := range changes {
+			concurrent.Go(func() {
+				<-start
+				w := webCall(t, h, "PATCH", availabilityPath, body, nil)
+				if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &replies[i]) != nil {
+					t.Errorf("patch %+v: %d %s", body, w.Code, w.Body)
+				}
+			})
+		}
+		close(start)
+		concurrent.Wait()
+		if !reflect.DeepEqual(replies[0], both) && !reflect.DeepEqual(replies[1], both) {
+			t.Fatalf("neither write saw both changes: %+v", replies)
+		}
+		if got := changeAvailability(t, h, availability{}); !reflect.DeepEqual(got, both) {
+			t.Fatalf("concurrent updates: %+v", got)
+		}
+	}
+	w := webCall(t, h, "PATCH", availabilityPath, map[string]any{"harness": "codex", "model": "GPT-5", "restore": true}, nil)
+	var restored availability
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &restored) != nil || !reflect.DeepEqual(restored, availability{Harnesses: []string{"agy"}, Models: want.Models}) {
+		t.Fatalf("restoring one model: %d %s", w.Code, w.Body)
+	}
 	changeAvailability(t, h, availability{Harnesses: all.Harnesses, Models: want.Models})
 	removedChoice(t, h, nil, "opus")
 	if h.GetRuntimeConfig(ctx) != cfg || !reflect.DeepEqual(h.GetModelTiers(ctx), tiers) {

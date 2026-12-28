@@ -1472,8 +1472,8 @@ export const api = {
   status: () => reqJSON<HubStatus>("/api/v1/status", { signal: AbortSignal.timeout(8_000) }),
   config: () => reqJSON<RuntimeConfig>("/api/v1/config"),
   availability: () => reqJSON<Availability>("/api/v1/settings/availability"),
-  saveAvailability: (body: Availability) =>
-    reqJSON<Availability>("/api/v1/settings/availability", { method: "PUT", body: JSON.stringify(body) }),
+  changeAvailability: (body: { harness: string; model?: string; restore: boolean }) =>
+    reqJSON<Availability>("/api/v1/settings/availability", { method: "PATCH", body: JSON.stringify(body) }),
   updateConfig: (body: RuntimeConfig & { confirmed?: boolean }) =>
     reqJSON<RuntimeConfig>("/api/v1/config", { method: "PATCH", body: JSON.stringify(body) }),
   nodes: () => reqJSON<{ nodes: NodeInfo[] | null }>("/api/v1/nodes").then((r) => r.nodes ?? []),
