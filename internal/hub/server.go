@@ -1916,10 +1916,15 @@ func routes(h *Hub) *http.ServeMux {
 		writeJSON(w, http.StatusOK, st)
 	})
 
-	// v0.4.0: Low-token RSI Patrol & Approval-gated proposals.
+	// Self-checks never dispatch or approve work.
+	mux.HandleFunc("POST /api/v1/rsi/review", h.changePatrolReview)
 	mux.HandleFunc("/api/v1/rsi/proposals", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if r.URL.Query().Get("review") == "1" {
+			h.showPatrolReview(w, r)
 			return
 		}
 		list, err := h.ListRSIProposals(r.Context())

@@ -140,6 +140,7 @@ var doors = map[string]door{
 	"POST /api/v1/classifier/{candidate}/try":       {who: ownerFromAfar},
 	"PATCH /api/v1/budget":                          {who: ownerFromAfar},
 	"POST /api/v1/budget/resume":                    {who: ownerFromAfar},
+	"POST /api/v1/rsi/review":                       {who: ownerSettingsPage},
 	"POST /api/v1/rsi/patrol":                       {who: ownerFromAfar},
 	"POST /api/v1/rsi/proposals/{proposal}/resolve": {who: ownerFromAfar},
 	"POST /api/v1/backup/litestream/config":         {who: ownerFromAfar},
