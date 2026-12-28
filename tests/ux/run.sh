@@ -52,16 +52,20 @@ if [[ $mode != ui ]]; then
   go=$!
 fi
 npm --prefix ux ci --prefer-offline --no-audit --no-fund
+workers=33%
 # Both Macs need the installed package and the same binary, never each
 # other's test results. They write reports to independent directories.
 if [[ $mode == mbp ]]; then
+  # Only the host also runs the Go race detector and Linux VM. Leave
+  # headroom for input, animation and network events during dual runs.
+  workers=25%
   (bash mbp.sh "$out/mbp" </dev/null 2>&1 | tee "$out/mbp.log") &
   second_mac=$!
 fi
 (
   cd ux
   PLAYWRIGHT_SKIP_BROWSER_GC=1 ./node_modules/.bin/playwright install --only-shell chromium &&
-  ALEX_UX_STRICT=1 UX_BIN=../bin/alex UX_RESULTS="$out/local" ./node_modules/.bin/playwright test --shuffle=alex-v1
+  ALEX_UX_STRICT=1 UX_BIN=../bin/alex UX_RESULTS="$out/local" ./node_modules/.bin/playwright test --shuffle=alex-v1 --workers="$workers"
 ) 2>&1 | tee "$out/local.log" || status=1
 if [[ $mode != ui ]]; then
   wait "$go" || status=1

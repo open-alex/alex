@@ -503,6 +503,7 @@ cat >ux/node_modules/.bin/playwright <<'CMD'
 #!/bin/bash
 [[ "$1" == test ]] || exit 0
 touch ../local-started
+[[ "$*" == *"--workers=25%"* ]] || exit 8
 mkdir -p "$UX_RESULTS"
 echo '{"scope":"full","tests":[{"id":"first","attempts":["passed"]},{"id":"second","attempts":["passed"]}],"missing":[],"failed":[],"known":[]}' > "$UX_RESULTS/flows.json"
 for i in {1..60}; do
