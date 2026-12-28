@@ -157,6 +157,7 @@ func (w WorkdirInfo) Missing() bool { return w.Exists != nil && !*w.Exists }
 
 type NodeRegisterParams struct {
 	UpdatePlatform   string               `json:"update_platform,omitempty"` // only an opted-in standalone process reports its real target
+	Resources        domain.NodeResources `json:"resources,omitzero"`
 	Version          string               `json:"version,omitempty"`
 	Commit           string               `json:"commit,omitempty"`
 	ManagedVersion   int                  `json:"managed_version,omitempty"`

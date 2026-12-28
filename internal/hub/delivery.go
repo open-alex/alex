@@ -249,6 +249,16 @@ func (h *Hub) restoreObservation(ctx context.Context, d store.Delivery, th domai
 // not decide that a node or a model died just because the Hub restarted.
 func (h *Hub) prepareDeliveries(ctx context.Context) (map[string]bool, error) {
 	h.slots.SetCaps(deviceTurns(ctx, h))
+	// Until devices reconnect, keep their last reported capacity visible.
+	nodes, err := h.store.ListNodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range nodes {
+		if since, err := h.store.GetNodeSince(ctx, n.ID); err == nil {
+			h.slots.setResources(n.ID, since.Resources)
+		}
+	}
 	keepLeftDrafts(ctx, h, "", nil)
 	deliveries, err := h.store.OpenDeliveries(ctx)
 	if err != nil {

@@ -106,7 +106,7 @@ export default class RequiredFlows {
       "own-words.spec.js": 2,
       "seam.spec.js": 3,
       "followup.spec.js": 8,
-      "slots.spec.js": 3,
+      "slots.spec.js": 5,
       "which-device.spec.js": 7,
       "channels.spec.js": 10,
       "pairing.spec.js": 1,

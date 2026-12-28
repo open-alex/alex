@@ -13,7 +13,7 @@ import { CodeBlock } from "@/components/affect/code-block-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
-import { Select } from "@/components/affect/select-clean";
+import { NodeCapacity } from "@/components/nodes/NodeCapacity";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { ExecutorLogo, HARNESS_DISPLAY, stripAlexDelta } from "@/components/brand/ProductLogo";
@@ -180,7 +180,10 @@ export function NodeDetailPage() {
       alex_commit: node.Commit,
       labels: node.Labels ?? {},
       active_slots: node.ActiveSlots ?? 0,
-      slot_cap: node.SlotCap ?? 2,
+      slot_cap: node.SlotCap,
+      slot_source: node.SlotSource,
+      automatic_slots: node.AutoSlotCap,
+      resources: node.Resources,
       last_seen_at: node.LastSeenAt,
       last_hub_event_seq: node.LastHubEventSeq,
       harnesses: (node.Harnesses ?? []).map((h) => ({
@@ -279,22 +282,7 @@ export function NodeDetailPage() {
             </Card>
             <Card>
               <CardContent>
-                <div className="text-[11.5px] text-[var(--ink-3)]">{t`正在做`}</div>
-                <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">
-                  {node.ActiveSlots ?? 0}<span className="text-[13px] font-normal text-[var(--ink-3)]">/{node.SlotCap ?? 0}</span>
-                </div>
-                <div className="mt-1 flex items-center gap-2 text-[11px] text-[var(--ink-3)]">
-                  <span>{t`同时最多`}</span>
-                  <Select
-                    size="sm"
-                    aria-label={t`同时最多做几件`}
-                    value={String(node.SlotCap ?? "")}
-                    disabled={updateMetaMut.isPending}
-                    options={Array.from({ length: 20 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))}
-                    onChange={(turns) => updateMetaMut.mutate({ turns: Number(turns) })}
-                  />
-                </div>
-                {(node.SlotCap ?? 0) > 1 && <div className="mt-1 text-[11px] text-[var(--ink-3)]">{t`其中 1 个位置留给你刚说的话`}</div>}
+                <NodeCapacity node={node} saving={updateMetaMut.isPending} onChange={(choice) => updateMetaMut.mutate(choice)} />
               </CardContent>
             </Card>
             <Card>

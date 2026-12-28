@@ -35,12 +35,12 @@ type SlotStatus struct {
 	Queued          int `json:"queued"`
 }
 
-// turnsPerDevice is how many turns a device runs at once until the owner says
-// otherwise. Background work leaves the last place free, so that a question is
-// answered while it is busy.
+// turnsPerDevice is the fallback for older devices. Background work leaves
+// the last place free when there are at least two slots.
 const turnsPerDevice, maxTurnsPerDevice = 4, 20
 
 type deviceSlots struct {
+	resources       domain.NodeResources
 	active          map[domain.SessionID]struct{}
 	waitingApproval map[domain.SessionID]struct{}
 	writers         map[domain.SessionID]string // the directory a turn has to itself
@@ -53,13 +53,14 @@ type deviceSlots struct {
 type SlotManager struct {
 	mu      sync.Mutex
 	cap     int
+	fixed   bool                  // explicit Hub setting (e.g. offline evaluation)
 	caps    map[domain.NodeID]int // devices the owner gave another number
 	devices map[domain.NodeID]*deviceSlots
 	away    func(domain.NodeID) bool // its queue waits until it is back
 }
 
 func NewSlotManager(perDevice int) *SlotManager {
-	return &SlotManager{cap: cmp.Or(perDevice, turnsPerDevice), caps: map[domain.NodeID]int{}, devices: map[domain.NodeID]*deviceSlots{}}
+	return &SlotManager{cap: cmp.Or(perDevice, turnsPerDevice), fixed: perDevice > 0, caps: map[domain.NodeID]int{}, devices: map[domain.NodeID]*deviceSlots{}}
 }
 
 func (m *SlotManager) on(node domain.NodeID) *deviceSlots {
@@ -71,7 +72,48 @@ func (m *SlotManager) on(node domain.NodeID) *deviceSlots {
 	return d
 }
 
-func (m *SlotManager) capOf(node domain.NodeID) int { return cmp.Or(m.caps[node], m.cap) }
+// Reported resources and the owner's override are independent. A registration
+// must never overwrite a simultaneous edit. No in-flight slot is revoked.
+func (m *SlotManager) setResources(node domain.NodeID, r domain.NodeResources) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r.CPUMillis <= 0 {
+		r.CPUMillis, r.CPULimited = 0, false
+	}
+	if r.MemoryBytes <= 0 {
+		r.MemoryBytes, r.MemoryLimited = 0, false
+	}
+	m.on(node).resources = r
+}
+
+func (m *SlotManager) automatic(node domain.NodeID) (int, string) {
+	if m.fixed {
+		return m.cap, "configured"
+	}
+	if n := m.on(node).resources.RecommendedSlots(); n > 0 {
+		return n, "hardware"
+	}
+	return m.cap, "default"
+}
+
+func (m *SlotManager) capOf(node domain.NodeID) int {
+	auto, _ := m.automatic(node)
+	return cmp.Or(m.caps[node], auto)
+}
+
+// describe uses the same lock as admission so that the source, capacity and
+// active count on the owner page always refer to a single snapshot.
+func (m *SlotManager) describe(n *domain.Node) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(n.ID)
+	n.Resources, n.ActiveSlots = d.resources, len(d.active)
+	n.AutoSlotCap, n.SlotSource = m.automatic(n.ID)
+	n.SlotCap = n.AutoSlotCap
+	if manual := m.caps[n.ID]; manual > 0 {
+		n.SlotCap, n.SlotSource = manual, "manual"
+	}
+}
 
 func (m *SlotManager) hasRoom(node domain.NodeID, background bool) bool {
 	room := m.capOf(node)

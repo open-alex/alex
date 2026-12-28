@@ -455,7 +455,10 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			cur.LastSeenAt = time.Now().UTC()
 			if err = nh.store.UpdateNode(ctx, cur); err == nil {
 				_ = nh.store.SetNodeProgram(ctx, nodeID, p.Version, p.Commit)
-				_ = nh.store.SetNodeSince(ctx, nodeID, store.NodeSince{Program: p.StartedAt, Computer: p.BootedAt})
+				_ = nh.store.SetNodeSince(ctx, nodeID, store.NodeSince{Program: p.StartedAt, Computer: p.BootedAt, Resources: p.Resources})
+				// Set the limit before publishing the socket: the first dispatch
+				// must already see this device's own capacity.
+				nh.slots.setResources(nodeID, p.Resources)
 			}
 		}
 		if err != nil || cur.AuthTokenHash != nc.key { // lost or failed registration
@@ -531,7 +534,7 @@ func (nh *NodeHub) byLoad(ctx context.Context) ([]domain.Node, error) {
 	nodes, err := nh.store.ListNodes(ctx)
 	for i := range nodes {
 		s := nh.slots.Status(nodes[i].ID)
-		nodes[i].ActiveSlots = s.Active + s.Queued
+		nodes[i].ActiveSlots, nodes[i].SlotCap = s.Active+s.Queued, s.SlotCap
 	}
 	return nodes, err
 }

@@ -212,7 +212,7 @@ func whoAnswers(ctx context.Context, h *Hub, p domain.Profile, last domain.Sessi
 	if err != nil {
 		return nil, nil, err
 	}
-	slices.SortStableFunc(nodes, func(a, b domain.Node) int { return cmp.Compare(a.ActiveSlots, b.ActiveSlots) })
+	slices.SortStableFunc(nodes, compareNodeLoad)
 	notPicked := func(n domain.Node) bool {
 		return len(p.Devices) > 0 && !slices.ContainsFunc(p.Devices, func(d domain.ProfileItem) bool { return d.ID == string(n.ID) })
 	}

@@ -643,6 +643,9 @@ export interface NodeInfo {
   Harnesses: NodeHarness[] | null;
   ActiveSlots?: number;
   SlotCap?: number;
+  AutoSlotCap?: number;
+  SlotSource?: "manual" | "hardware" | "default" | "configured";
+  Resources?: { cpu_millis?: number; memory_bytes?: number; cpu_limited?: boolean; memory_limited?: boolean };
 }
 
 export interface NodeDetailResponse {
@@ -1501,7 +1504,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ node_name, node_id, ttl_seconds, replace }),
     }),
-  updateNode: (id: string, body: { name?: string; labels?: Record<string, string>; turns?: number }) =>
+  updateNode: (id: string, body: { name?: string; labels?: Record<string, string>; turns?: number; auto_turns?: true }) =>
     reqJSON<NodeInfo>(`/api/v1/nodes/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: JSON.stringify(body),

@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -91,6 +92,18 @@ func chooseDefaultHarness(harnesses []domain.NodeHarness) domain.HarnessKind {
 	return ""
 }
 
+// Prefer the smaller fraction in use. A one-slot device with one active
+// turn must not win over a device with two active turns and room for more.
+// A negative load means keep the conversation on its current executor.
+func compareNodeLoad(a, b domain.Node) int {
+	if a.ActiveSlots >= 0 && b.ActiveSlots >= 0 {
+		if order := cmp.Compare(a.ActiveSlots*cmp.Or(b.SlotCap, turnsPerDevice), b.ActiveSlots*cmp.Or(a.SlotCap, turnsPerDevice)); order != 0 {
+			return order
+		}
+	}
+	return cmp.Compare(a.ActiveSlots, b.ActiveSlots)
+}
+
 // SelectNodeForTask chooses an online Node matching all hard constraints.
 // Isolation L1 is strictly Fail-Closed: if no online L1 node qualifies, ErrNoCapable is returned
 // and L0 nodes are never selected as fallback.
@@ -133,8 +146,8 @@ func SelectNodeForTask(nodes []domain.Node, isOnline func(domain.NodeID) bool, r
 		if a, b := unlisted(candidates[i], req.Harness), unlisted(candidates[j], req.Harness); a != b {
 			return b
 		}
-		if candidates[i].ActiveSlots != candidates[j].ActiveSlots {
-			return candidates[i].ActiveSlots < candidates[j].ActiveSlots
+		if order := compareNodeLoad(candidates[i], candidates[j]); order != 0 {
+			return order < 0
 		}
 		return candidates[i].Name < candidates[j].Name
 	})

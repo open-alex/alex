@@ -1524,16 +1524,25 @@ func routes(h *Hub) *http.ServeMux {
 				writeJSON(w, http.StatusOK, map[string]any{"node": node, "sessions": items})
 			case http.MethodPatch, http.MethodPut:
 				var body struct {
-					Name   string            `json:"name"`
-					Labels map[string]string `json:"labels"`
-					Turns  *int              `json:"turns"`
+					Name      string            `json:"name"`
+					Labels    map[string]string `json:"labels"`
+					Turns     *int              `json:"turns"`
+					Automatic bool              `json:"auto_turns"`
 				}
 				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 					http.Error(w, "invalid json", http.StatusBadRequest)
 					return
 				}
-				if body.Turns != nil {
-					if err := setDeviceTurns(r.Context(), h, node.ID, *body.Turns); err != nil {
+				if body.Turns != nil || body.Automatic {
+					turns := 0
+					if body.Turns != nil {
+						if body.Automatic || *body.Turns < 1 {
+							http.Error(w, say.T("参数错误"), http.StatusBadRequest)
+							return
+						}
+						turns = *body.Turns
+					}
+					if err := setDeviceTurns(r.Context(), h, node.ID, turns); err != nil {
 						http.Error(w, err.Error(), http.StatusBadRequest)
 						return
 					}

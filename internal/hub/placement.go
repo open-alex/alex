@@ -470,18 +470,24 @@ const deviceTurnsKey = "device_turns"
 func deviceTurns(ctx context.Context, h *Hub) map[domain.NodeID]int {
 	caps := map[domain.NodeID]int{}
 	raw, _ := h.store.GetSystemState(ctx, deviceTurnsKey)
-	_ = json.Unmarshal([]byte(raw), &caps)
+	if json.Unmarshal([]byte(raw), &caps) != nil || caps == nil {
+		return map[domain.NodeID]int{}
+	}
 	return caps
 }
 
 func setDeviceTurns(ctx context.Context, h *Hub, node domain.NodeID, turns int) error {
-	if turns < 1 || turns > maxTurnsPerDevice {
+	if turns < 0 || turns > maxTurnsPerDevice {
 		return say.Errorf("同时做几件要在 1 到 %d 之间", maxTurnsPerDevice)
 	}
 	h.settingsMu.Lock()
 	defer h.settingsMu.Unlock()
 	caps := deviceTurns(ctx, h)
-	caps[node] = turns
+	if turns == 0 {
+		delete(caps, node)
+	} else {
+		caps[node] = turns
+	}
 	raw, err := json.Marshal(caps)
 	if err == nil {
 		err = h.store.SetSystemState(ctx, deviceTurnsKey, string(raw))

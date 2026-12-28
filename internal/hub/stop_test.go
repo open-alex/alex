@@ -59,6 +59,7 @@ type stopDevice struct {
 	// what it says about its executors when it connects, and when asked again
 	state, stateNow string
 	version         string // an older device program does not say
+	resources       domain.NodeResources
 
 	mu   sync.Mutex
 	conn *websocket.Conn
@@ -128,7 +129,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 		managed = 2
 	}
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
-		ManagedCodex: d.grant, ManagedVersion: managed,
+		ManagedCodex: d.grant, ManagedVersion: managed, Resources: d.resources,
 		Version:         build,
 		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil, OneTool: !d.old, TurnRights: d.rights,
 		Harnesses: harnesses, Outsiders: d.rooms != nil,

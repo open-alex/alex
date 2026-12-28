@@ -272,6 +272,9 @@ type Node struct {
 	Harnesses       []NodeHarness
 	ActiveSlots     int
 	SlotCap         int
+	AutoSlotCap     int           `json:",omitempty"`
+	SlotSource      string        `json:",omitempty"`
+	Resources       NodeResources `json:",omitzero"`
 	CreatedAt       time.Time
 }
 

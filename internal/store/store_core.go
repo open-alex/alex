@@ -282,8 +282,9 @@ const nodeSinceKey = "node-since:"
 // NodeSince is when the program of a device was started and when the computer
 // was, as the device said when it came last. Either may be unknown.
 type NodeSince struct {
-	Program  time.Time `json:"program,omitzero"`
-	Computer time.Time `json:"computer,omitzero"`
+	Resources domain.NodeResources `json:"resources,omitzero"`
+	Program   time.Time            `json:"program,omitzero"`
+	Computer  time.Time            `json:"computer,omitzero"`
 }
 
 func (s *Store) SetNodeSince(ctx context.Context, nodeID domain.NodeID, since NodeSince) error {
