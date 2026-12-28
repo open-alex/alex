@@ -671,7 +671,7 @@ func canTake(ctx context.Context, h *Hub, it store.MissionMailboxItem) error {
 	}
 	mode := domain.PermPlan
 	if it.OwnerEntry != "" {
-		mode = tierOf(ctx, h, SendRequest{ThreadID: it.ThreadID})
+		mode = tierOf(ctx, h, req)
 	} else if it.Advance == nil || it.Advance.Phase == "work" {
 		mode = stepTier(ctx, h, it)
 	}

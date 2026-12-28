@@ -450,7 +450,7 @@ func TestATierGoesAlongEveryTimeASentenceIsMoved(t *testing.T) {
 
 // What the owner chose cannot be read, so Alex asks him first.
 func TestSettingsThatCannotBeReadAskFirst(t *testing.T) {
-	for _, broken := range []string{`{"default_permission":"bypass"`, `{"default_permission":7}`, `[]`} {
+	for _, broken := range []string{`{"default_permission":"bypass"`, `{"default_permission":7}`, `[]`, `null`} {
 		w := newTierDesk(t)
 		inSettings(t, w.h, "bypass")
 		if err := w.h.store.SetSystemState(t.Context(), runtimeConfigKey, broken); err != nil {
@@ -472,7 +472,7 @@ func TestSettingsThatCannotBeReadAskFirst(t *testing.T) {
 	}
 	// Nothing chosen yet is not the same.
 	h, _ = ownerDesk(t)
-	if tier := h.defaultTier(t.Context()); tier != domain.PermAuto {
+	if tier := h.defaultTier(t.Context()); tier != domain.PermBypass {
 		t.Errorf("without a choice it is %s", tier)
 	}
 }

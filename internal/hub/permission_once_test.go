@@ -243,8 +243,10 @@ func TestFullAccessPassesOverALimitedDevice(t *testing.T) {
 			// The one that sorts first is limited, so that nothing but the tier speaks for the other.
 			kept := newStopDevice(t, h, "a", runs(domain.HarnessCC), func(d *stopDevice, n *domain.Node) { n.Name, d.grant, d.rights = "限定的", true, true })
 			kept.can(domain.HarnessCC, "edits", "/work")
-			if code, body := send(t, h, "bypass"); code == 200 || !strings.Contains(body, refused) {
-				t.Fatalf("%d %s, want %s", code, body, refused)
+			for _, pick := range []string{"", "bypass"} {
+				if code, body := send(t, h, pick); code == 200 || !strings.Contains(body, refused) {
+					t.Fatalf("%q: %d %s, want %s", pick, code, body, refused)
+				}
 			}
 			if n := threadCount(t, h); n != 0 {
 				t.Errorf("%d conversations for nothing", n)

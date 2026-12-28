@@ -137,7 +137,11 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 			return nil
 		}
 	}
-	if tier := tierOf(ctx, h, *req); tier == domain.PermPlan || tier == domain.PermBypass || req.CWD != "" && req.CWD != "." || req.ProjectID != "" {
+	// An implicit tier doesn't opt out of the default project. An explicit
+	// full-access choice still leaves the working directory to the owner.
+	tier := tierOf(ctx, h, *req)
+	explicitFull := tier == domain.PermBypass && (req.PermissionMode != "" || h.GetRuntimeConfig(ctx).DefaultPermission != "")
+	if explicitFull || tier == domain.PermPlan || req.CWD != "" && req.CWD != "." || req.ProjectID != "" {
 		return nil
 	}
 	if req.MissionID != "" {

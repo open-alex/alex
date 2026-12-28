@@ -96,7 +96,7 @@ fi
 		{"pi", "pi", "--no-tools"},
 		{"codex", "codex", "app-server"},
 	} {
-		res := start(tc.kind, other, "bypass")
+		res := start(tc.kind, other, "") // owner default, no per-turn override
 		if res.Queued {
 			t.Fatalf("%s queued behind work in another directory", tc.kind)
 		}
@@ -111,8 +111,11 @@ fi
 		if tc.kind == "cc" {
 			changed = res
 		}
-		if tc.kind == "codex" && !strings.Contains(string(must(os.ReadFile(filepath.Join(s.dir, "told")))), "dangerFullAccess") {
-			t.Fatal("Codex did not receive full access")
+		if tc.kind == "codex" {
+			told := string(must(os.ReadFile(filepath.Join(s.dir, "told"))))
+			if !strings.Contains(told, `"type":"dangerFullAccess"`) || !strings.Contains(told, `"approvalPolicy":"never"`) {
+				t.Fatal("Codex did not receive full access without approvals")
+			}
 		}
 		next := speak(t, h, "/api/v1/chat/send", map[string]string{
 			"thread_id": string(res.ThreadID), "node": "mac", "harness": tc.kind, "prompt": "继续核对",

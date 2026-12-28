@@ -48,11 +48,23 @@ func TestSettingsHoldThreeTiers(t *testing.T) {
 			t.Fatalf("kept %q which means %q, want %q and %q", got, h.defaultTier(t.Context()), want, means)
 		}
 	}
-	kept("", domain.PermAuto) // never chosen
+	kept("", domain.PermBypass) // never chosen
+	for _, path := range []string{"/api/v1/config", "/api/v1/status"} {
+		if got := webCall(t, h, "GET", path, nil, nil); got.Code != 200 || !strings.Contains(got.Body.String(), `"default_permission":"bypass"`) {
+			t.Fatalf("%s: %d %s", path, got.Code, got.Body)
+		}
+	}
+	// Older pages echo all the fields they read even when changing only the language.
+	if code, body := save(map[string]any{"language": "en", "default_permission": "bypass"}); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	kept("", domain.PermBypass)
+	save(map[string]any{"language": "", "default_permission": "auto"})
+	kept("auto", domain.PermAuto)
 	if code, body := save(map[string]any{"default_permission": "bypass"}); code != http.StatusConflict || !strings.Contains(body, "先确认") {
 		t.Fatalf("%d %s", code, body)
 	}
-	kept("", domain.PermAuto)
+	kept("auto", domain.PermAuto)
 	if code, body := save(map[string]any{"default_permission": "full_access", "confirmed": true}); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
@@ -186,7 +198,10 @@ func TestEveryEntranceFollowsTheSettings(t *testing.T) {
 				say(t, h)
 				want := domain.PermissionMode(tier)
 				if tier == "" {
-					want = domain.PermAuto
+					want = domain.PermBypass
+					if name == "command line" {
+						want = domain.PermAuto
+					}
 				}
 				if cmd := mac.dispatched(1); cmd.PermissionMode != want {
 					t.Fatalf("works in %q, want %q", cmd.PermissionMode, want)
@@ -196,10 +211,67 @@ func TestEveryEntranceFollowsTheSettings(t *testing.T) {
 	}
 }
 
+// A verified private message still starts in the default project. Its tier is
+// kept independently of later settings, including across a restart.
+func TestOwnerDefaultInTheHostedProject(t *testing.T) {
+	h, mac := ownerDesk(t)
+	hostedAt(t, h, mac.id)
+	res := tellFeishu(t, h, "om_screen", "查看登录页截图")
+	first := mac.dispatched(1)
+	if first.By != protocol.ByOwner || first.PermissionMode != domain.PermBypass || first.CWD != hostedRepo || first.ObserveRepo != hostedRepo {
+		t.Fatalf("private message: %q in %q at %q, observing %q", first.By, first.PermissionMode, first.CWD, first.ObserveRepo)
+	}
+	mac.done(first)
+	settled(t, h, res.ThreadID)
+	inSettings(t, h, "auto")
+	h = rebootHub(t, h, mac)
+	wantTier(t, h, res.ThreadID, "bypass")
+	if h.defaultTier(t.Context()) != domain.PermAuto {
+		t.Fatal("lost the owner's explicit auto setting")
+	}
+	tell(t, h, res.ThreadID, "再核对一遍", nil)
+	wantTurn(t, mac.dispatched(2), "再核对一遍", domain.PermBypass)
+}
+
+// A command can echo the owner's config when changing the model, and it can
+// point at a full-access conversation. Neither is proof of the owner's intent.
+func TestImplicitFullAccessIsOnlyForTheOwner(t *testing.T) {
+	h, mac := ownerDesk(t)
+	patch := map[string]any{"default_model": "new-model", "default_permission": "bypass"}
+	if w := webCall(t, h, "PATCH", "/api/v1/config", patch, everybody["alex 命令"]); w.Code != http.StatusOK || h.GetRuntimeConfig(t.Context()).DefaultPermission != "" {
+		t.Fatalf("unrelated update chose a tier: %d %s", w.Code, w.Body)
+	}
+	res := chat(t, h, "核实账单", map[string]string{"harness": "cc"})
+	first := mac.dispatched(1)
+	wantTurn(t, first, "核实账单", domain.PermBypass)
+	mac.done(first)
+	settled(t, h, res.ThreadID)
+	for _, id := range []domain.ThreadID{"", res.ThreadID} {
+		body := map[string]any{"thread_id": id, "prompt": "另一项", "permission_mode": "full_access"}
+		if got := webCall(t, h, "POST", "/api/v1/chat/send", body, notThePage); got.Code == http.StatusOK || !strings.Contains(got.Body.String(), "只能在网页上") {
+			t.Fatalf("program got more: %d %s", got.Code, got.Body)
+		}
+	}
+	tier := turnTier(t.Context(), h, taskSays(domain.Trigger{State: domain.TriggerState{Unproved: true}}, &store.Firing{}), h.now())
+	if tier != domain.PermAuto {
+		t.Fatalf("unsigned schedule got %s", tier)
+	}
+	got := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": res.ThreadID, "prompt": "再看一遍"}, notThePage)
+	if got.Code != http.StatusOK {
+		t.Fatalf("%d %s", got.Code, got.Body)
+	}
+	second := mac.dispatched(2)
+	if second.By != "" || second.PermissionMode != domain.PermAuto {
+		t.Fatalf("program continued as %q under %q", second.By, second.PermissionMode)
+	}
+	wantTier(t, h, res.ThreadID, "bypass")
+}
+
 // A conversation keeps its tier when the settings change, when it goes on in a
 // new session and when another program takes over. Only the owner changes it.
 func TestConversationKeepsItsTier(t *testing.T) {
 	h, mac := ownerDesk(t)
+	inSettings(t, h, "auto")
 	res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	mac.done(mac.dispatched(1))
 	inSettings(t, h, "bypass")
@@ -279,6 +351,7 @@ func TestAnOldDeviceTakesAutoAndNotAskForCodex(t *testing.T) {
 	} {
 		t.Run(string(harness), func(t *testing.T) {
 			h, mac, _ := desk(t, harness)
+			inSettings(t, h, "auto")
 			res := chat(t, h, "整理值班手册", tier)
 			cmd := mac.dispatched(1)
 			if cmd.PermissionMode != domain.PermAuto {

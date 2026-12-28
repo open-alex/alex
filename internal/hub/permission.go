@@ -19,12 +19,19 @@ func tierKey(id domain.ThreadID) string { return "permission:" + string(id) }
 
 func actualKey(id domain.SessionID) string { return "permission-actual:" + string(id) }
 
-// defaultTier is what the owner chose in the settings, and auto until he does.
+// defaultTier is the tier shown to the owner for a new conversation.
 func (h *Hub) defaultTier(ctx context.Context) domain.PermissionMode {
-	if tier := h.GetRuntimeConfig(ctx).DefaultPermission; tier != "" {
-		return domain.PermissionMode(tier)
+	return domain.PermissionMode(ownerDefaults(h.GetRuntimeConfig(ctx)).DefaultPermission)
+}
+
+// A program can call Alex from inside another turn. Only a proved request
+// from the owner or work on their behalf gets full access by default.
+func (h *Hub) initialTier(ctx context.Context, req SendRequest) domain.PermissionMode {
+	cfg := h.GetRuntimeConfig(ctx)
+	if cfg.DefaultPermission == "" && vouched(whoSays(ctx, h, req), req.settles) == "" {
+		return domain.PermAuto
 	}
-	return domain.PermAuto
+	return domain.PermissionMode(ownerDefaults(cfg).DefaultPermission)
 }
 
 // tierOf is the tier the next turn gets: the one that came with it, or the one
@@ -35,7 +42,7 @@ func tierOf(ctx context.Context, h *Hub, req SendRequest) domain.PermissionMode 
 		return domain.NormalizePermissionMode(req.PermissionMode)
 	}
 	if req.ThreadID == "" {
-		return h.defaultTier(ctx)
+		return h.initialTier(ctx, req)
 	}
 	if kept, err := keptTier(ctx, h, req.ThreadID); err != nil {
 		return domain.PermDefault
@@ -46,7 +53,7 @@ func tierOf(ctx context.Context, h *Hub, req SendRequest) domain.PermissionMode 
 	// then, and it stays that where he did.
 	last, err := h.store.LastSaidSession(ctx, req.ThreadID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return h.defaultTier(ctx)
+		return h.initialTier(ctx, req)
 	} else if err != nil {
 		return domain.PermDefault
 	}
@@ -72,7 +79,7 @@ func widens(ctx context.Context, h *Hub, req SendRequest) error {
 	req.PermissionMode = ""
 	without := tierOf(ctx, h, req)
 	if req.program {
-		without = lesser(without, h.defaultTier(ctx))
+		without = lesser(without, h.initialTier(ctx, req))
 	}
 	if asked == "" || req.ownerBinding == webOwner || req.missionItemID != "" || !narrower(without, asked) {
 		return nil
@@ -182,12 +189,13 @@ func narrowedSince(ctx context.Context, h *Hub, id domain.ThreadID, said time.Ti
 func turnTier(ctx context.Context, h *Hub, req SendRequest, said time.Time) domain.PermissionMode {
 	settings := req.placed || beganWith(ctx, h, req.ThreadID, req.message)
 	tier := req.PermissionMode
-	there := tierOf(ctx, h, SendRequest{ThreadID: req.ThreadID})
+	req.PermissionMode = ""
+	there := tierOf(ctx, h, req)
 	if req.firing != nil { // a program can write a schedule and set it off, whatever its conversation has
-		return least(tier, askedWith(ctx, h, req.firing.Trigger), h.defaultTier(ctx), there)
+		return least(tier, askedWith(ctx, h, req.firing.Trigger), h.initialTier(ctx, req), there)
 	}
 	if req.placed && tier == "" {
-		tier = lesser(h.defaultTier(ctx), there)
+		tier = lesser(h.initialTier(ctx, req), there)
 	}
 	if settings && narrowedSince(ctx, h, "", said) {
 		tier = lesser(cmp.Or(tier, there), h.defaultTier(ctx))
@@ -357,7 +365,8 @@ func stepTier(ctx context.Context, h *Hub, step store.MissionMailboxItem) domain
 	if step.AuthorID == handoverAuthor {
 		step.Permission = domain.PermAuto
 	}
-	return lesser(cmp.Or(step.Permission, h.defaultTier(ctx)), tierOf(ctx, h, SendRequest{ThreadID: step.ThreadID}))
+	req := SendRequest{ThreadID: step.ThreadID, by: ofStep(step)}
+	return lesser(cmp.Or(step.Permission, h.initialTier(ctx, req)), tierOf(ctx, h, req))
 }
 
 // askedWith is the same for a task that the owner asked for in a conversation. It is

@@ -1432,7 +1432,7 @@ func routes(h *Hub) *http.ServeMux {
 			"pending_approvals":  len(pendingAprs),
 			"telemetry":          reuse,
 			"unread_threads":     unread,
-			"runtime_config":     h.GetRuntimeConfig(r.Context()),
+			"runtime_config":     ownerDefaults(h.GetRuntimeConfig(r.Context())),
 			"public_hub_url":     h.getPublicHubURL(),
 			"listen_addr":        h.cfg.ListenAddr,
 			"listen_addrs":       h.listenAddrs(),

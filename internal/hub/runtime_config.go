@@ -26,9 +26,9 @@ func (h *Hub) GetRuntimeConfig(ctx context.Context) domain.RuntimeConfig {
 	if errors.Is(err, sql.ErrNoRows) || err == nil && strings.TrimSpace(raw) == "" {
 		return domain.RuntimeConfig{}
 	}
-	var cfg domain.RuntimeConfig
-	if err != nil || json.Unmarshal([]byte(raw), &cfg) != nil {
-		cfg.DefaultPermission = string(domain.PermDefault) // nobody knows what he chose, so Alex asks
+	var cfg *domain.RuntimeConfig
+	if err != nil || json.Unmarshal([]byte(raw), &cfg) != nil || cfg == nil {
+		return domain.RuntimeConfig{DefaultPermission: string(domain.PermDefault)} // unreadable: ask first
 	}
 	if cfg.DefaultPermission != "" {
 		tier := domain.NormalizePermissionMode(domain.PermissionMode(cfg.DefaultPermission))
@@ -37,6 +37,13 @@ func (h *Hub) GetRuntimeConfig(ctx context.Context) domain.RuntimeConfig {
 		}
 		cfg.DefaultPermission = string(tier)
 	}
+	return *cfg
+}
+
+// ownerDefaults is what the page shows for new work. Keep the stored value
+// empty until the owner actually picks a tier: other callers have no such default.
+func ownerDefaults(cfg domain.RuntimeConfig) domain.RuntimeConfig {
+	cfg.DefaultPermission = cmp.Or(cfg.DefaultPermission, string(domain.PermBypass))
 	return cfg
 }
 
@@ -83,7 +90,7 @@ func (h *Hub) UpdateRuntimeConfig(ctx context.Context, cfg domain.RuntimeConfig)
 	if err != nil {
 		return domain.RuntimeConfig{}, err
 	}
-	if narrower(domain.PermissionMode(cmp.Or(tier, string(domain.PermAuto))), h.defaultTier(ctx)) {
+	if narrower(domain.PermissionMode(ownerDefaults(clean).DefaultPermission), h.defaultTier(ctx)) {
 		if err := noteNarrowed(ctx, h, ""); err != nil {
 			return domain.RuntimeConfig{}, err
 		}
@@ -95,7 +102,7 @@ func (h *Hub) UpdateRuntimeConfig(ctx context.Context, cfg domain.RuntimeConfig)
 	h.publicHubURL = pubURL
 	h.mu.Unlock()
 	say.Use(clean.Language)
-	h.bus.Publish("config.updated", clean)
+	h.bus.Publish("config.updated", ownerDefaults(clean))
 	return clean, nil
 }
 
@@ -103,7 +110,7 @@ func configHandlers(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/config", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
-			writeJSON(w, http.StatusOK, h.GetRuntimeConfig(r.Context()))
+			writeJSON(w, http.StatusOK, ownerDefaults(h.GetRuntimeConfig(r.Context())))
 		case http.MethodPatch, http.MethodPut:
 			var req struct {
 				domain.RuntimeConfig
@@ -115,7 +122,13 @@ func configHandlers(h *Hub, mux *http.ServeMux) {
 			}
 			tier, _ := chosenTier(req.DefaultPermission)
 			// A program can send this in its own turn, and would give itself more room.
-			if req.DefaultPermission != "" && tier != h.GetRuntimeConfig(r.Context()).DefaultPermission && !byHisHand(h, r) {
+			was := h.GetRuntimeConfig(r.Context()).DefaultPermission
+			// Older clients echo the displayed value when saving unrelated fields.
+			// Echoing an implicit default never makes it an explicit setting.
+			if was == "" && tier == string(domain.PermBypass) && !req.Confirmed {
+				req.DefaultPermission = ""
+			}
+			if req.DefaultPermission != "" && tier != was && !byHisHand(h, r) {
 				http.Error(w, errPermissionIsHis.Error(), http.StatusForbidden)
 				return
 			}
@@ -132,7 +145,7 @@ func configHandlers(h *Hub, mux *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			writeJSON(w, http.StatusOK, saved)
+			writeJSON(w, http.StatusOK, ownerDefaults(saved))
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
