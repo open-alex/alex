@@ -88,6 +88,13 @@ for (const width of [1440, 1066, 390]) {
 
 test("第一次读这条对话读得慢，读的时候才来的审批卡照样出来", async ({ page }) => {
   const asked = page.waitForResponse(async (r) => r.url().endsWith("/api/v1/status") && (await r.json()).pending_approvals > 0);
+  // The executor can ask before the send response has opened the thread.
+  // Deliver the progress update first, when there is no detail query yet.
+  await page.route("**/api/v1/chat/send", async (route) => {
+    const response = await route.fetch();
+    await asked;
+    await route.fulfill({ response });
+  }, { times: 1 });
   let first = true;
   await page.route(/\/api\/v1\/threads\/thr_[^/?]+(\?|$)/, async (route) => {
     if (!first) return route.continue();
@@ -101,6 +108,7 @@ test("第一次读这条对话读得慢，读的时候才来的审批卡照样�
   await send(page, "检查提交 [FAKE:APPROVAL]");
   await expect(page.locator("[data-approval-card]")).toContainText("git push origin main");
   expect(first).toBe(false);
+  await expect(page.locator("[data-approval-card]")).toHaveCount(1);
 });
 
 for (const width of [1440, 390]) {

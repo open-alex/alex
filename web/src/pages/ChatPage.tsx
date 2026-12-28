@@ -279,6 +279,16 @@ export function ChatPage() {
   }, [detailQ.data, live.liveTools]);
 
   const workStatus = useWorkStatus().data;
+  // An approval can reach the work list before the send response opens
+  // this thread. In that order there was no detail query to invalidate.
+  // Check once per missing ID, never revive a decision from a stale list.
+  const missingApproval = activeId && detailQ.data && workStatus?.owner?.find(
+    (item) => item.thread_id === activeId && item.approval_id && !detailQ.data?.approvals?.some((a) => a.ID === item.approval_id),
+  )?.approval_id;
+  useEffect(() => {
+    if (missingApproval) void qc.invalidateQueries({ queryKey: ["thread", activeId, replyID], exact: true });
+  }, [qc, activeId, replyID, missingApproval]);
+
   const headerTitle = activeId
     ? (detailQ.data?.thread ? threadActivity(detailQ.data.thread, workStatus).title : t`对话`)
     : t`新对话`;
