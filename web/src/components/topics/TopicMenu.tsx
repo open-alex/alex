@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { Archive, ArchiveRestore } from "lucide-react";
+import { Archive, ArchiveRestore, Bookmark } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useLocation } from "wouter";
 import { api, type Regrouped, type ThreadInfo, type Topic } from "@/api/client";
@@ -11,6 +11,8 @@ import { Icon } from "@/components/look/Icon";
 import { usePhone } from "@/components/look/Look";
 import { Head, Item, Line, Menu, Note, Seek } from "@/components/look/Menu";
 import { toast } from "@/components/shell/Toast";
+import { useWorkStatus } from "@/lib/workStatus";
+import { TopicNotes } from "./TopicNotes";
 import { onlyPath, useOnly } from "./only";
 import { lastOf, takeBack, useRegroup } from "./useRegroup";
 
@@ -42,7 +44,9 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
   const only = useOnly();
-  const [step, setStep] = useState<"" | "file" | "merge" | "name" | "title">("");
+  const canKeep = useWorkStatus(false).data?.can_answer && !thread?.no_matter && !own?.archived;
+  const noteSource = thread?.id ?? topic?.id;
+  const [step, setStep] = useState<"" | "file" | "merge" | "name" | "title" | "notes">("");
   const regroup = useRegroup((at) => {
     onClose();
     onDone?.(at);
@@ -58,6 +62,8 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
   const busy = regroup.isPending || change.isPending, error = regroup.error ?? change.error;
   const wrong = error && <p role="alert" className="hm-note hm-bad">{error.message}</p>;
 
+  if (open && step === "notes" && canKeep && noteSource)
+    return <TopicNotes key={noteSource} thread={noteSource} title={topic?.title ?? thread?.title ?? ""} close={onClose} />;
   if (step === "name" && topic) return <Rename key={step} {...frame} title={t`给这件事改名`} label={t`名字`} id={topic.id} was={topic.title} />;
   if (step === "title" && thread) return <Rename key={step} {...frame} title={t`给这条对话改名`} label={t`对话名字`} id={thread.id} was={thread.title} />;
   if (step === "merge" && topic)
@@ -93,6 +99,7 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
       }} />}
       {topic && <Item icon="context" name={t`和别的合成一件…`} disabled={busy} onPick={() => setStep("merge")} />}
       {topic && <Item icon="edit" name={t`给这件事改名…`} disabled={busy} onPick={() => setStep("name")} />}
+      {canKeep && noteSource && <Item icon={<Bookmark className="i sm" aria-hidden="true" />} name={t`决定与经验`} disabled={busy} onPick={() => setStep("notes")} />}
       {was && <Line />}
       {was && <Item icon="undo" name={t`撤回上一次`} sub={was.did} onPick={() => {
         onClose();

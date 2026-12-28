@@ -1421,6 +1421,10 @@ msgstr "不允许"
 msgid "不再只看「{name}」"
 msgstr "不再只看「{name}」"
 
+#: src/components/topics/TopicNotes.tsx
+msgid "不再沿用"
+msgstr "不再沿用"
+
 #: src/lib/workStatus.ts
 msgid "不到 1 分钟"
 msgstr "不到 1 分钟"
@@ -1533,6 +1537,10 @@ msgstr "个人"
 #: src/pages/SettingsPage.tsx
 msgid "个人档案"
 msgstr "个人档案"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "个人档案共用已关闭。可以在这里查阅记录，不会自动带入对话。"
+msgstr "个人档案共用已关闭。可以在这里查阅记录，不会自动带入对话。"
 
 #: src/components/OwnerList.tsx
 msgid "个人的事"
@@ -1834,6 +1842,10 @@ msgstr "从《{0}》里拿出来了"
 #: src/components/chat/Talk.tsx
 msgid "从「{0}」开出来的"
 msgstr "从「{0}」开出来的"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "从原话添加"
+msgstr "从原话添加"
 
 #: src/pages/MissionsPage.tsx
 msgid "从对话中关联"
@@ -2393,6 +2405,10 @@ msgstr "保存纠正"
 msgid "保存网段"
 msgstr "保存网段"
 
+#: src/components/topics/TopicNotes.tsx
+msgid "保存记录"
+msgstr "保存记录"
+
 #: src/pages/KnowledgePage.tsx
 msgid "保存记忆"
 msgstr "保存记忆"
@@ -2875,6 +2891,7 @@ msgstr "关联项目"
 #: src/components/models/ExecSheet.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/shell/Nav.tsx
+#: src/components/topics/TopicNotes.tsx
 #: src/pages/ChannelsPage.tsx
 #: src/pages/InstructionCard.tsx
 #: src/pages/KnowledgePage.tsx
@@ -3115,6 +3132,15 @@ msgstr "写在你定它的那条对话里"
 #: src/components/Meet.tsx
 msgid "写成草稿"
 msgstr "写成草稿"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "决定"
+msgstr "决定"
+
+#: src/components/topics/TopicMenu.tsx
+#: src/components/topics/TopicNotes.tsx
+msgid "决定与经验"
+msgstr "决定与经验"
 
 #: src/components/chat/chatUtils.ts
 msgid "准备项目关联建议"
@@ -3375,6 +3401,7 @@ msgstr "到点提醒你：{0}"
 msgid "到点自动继续"
 msgstr "到点自动继续"
 
+#: src/components/topics/TopicNotes.tsx
 #: src/pages/ModelsPage.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
@@ -3421,6 +3448,10 @@ msgstr "前往手动/高级配置"
 #: src/pages/ChannelsPage.tsx
 msgid "前往渠道管理"
 msgstr "前往渠道管理"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "前提可能变了"
+msgstr "前提可能变了"
 
 #: src/pages/SkinEditor.tsx
 msgid "前景色"
@@ -3485,6 +3516,7 @@ msgstr "加入项目"
 #: src/components/MissionReply.tsx
 #: src/components/shell/Frame.tsx
 #: src/components/shell/Tree.tsx
+#: src/components/topics/TopicNotes.tsx
 #: src/components/Unread.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/OverviewPage.tsx
@@ -3576,6 +3608,14 @@ msgstr "原一次性配对令牌已在 Hub 原子失效，无需保留终端命�
 msgid "原回复不完整，无法展示或导出完整表格。"
 msgstr "原回复不完整，无法展示或导出完整表格。"
 
+#: src/components/topics/TopicNotes.tsx
+msgid "原因"
+msgstr "原因"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "原因（可选）"
+msgstr "原因（可选）"
+
 #: src/components/WaitContext.tsx
 msgid "原对话"
 msgstr "原对话"
@@ -3600,6 +3640,10 @@ msgstr "原设备"
 #: src/components/WaitContext.tsx
 msgid "原话已撤回"
 msgstr "原话已撤回"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "原话或记录已变，请取消后重新选择。"
+msgstr "原话或记录已变，请取消后重新选择。"
 
 #: src/pages/AutomationsPage.tsx
 msgid "去「渠道」页"
@@ -3719,6 +3763,7 @@ msgstr "取回了《{0}》"
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/telemetry/BudgetCard.tsx
+#: src/components/topics/TopicNotes.tsx
 #: src/components/TriggerDrawer.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/CapabilityList.tsx
@@ -3833,6 +3878,10 @@ msgstr "只改这条对话，发出下一句时生效。选得更宽，它的目
 msgid "只改这条新对话，直到你换回来"
 msgstr "只改这条新对话，直到你换回来"
 
+#: src/components/topics/TopicNotes.tsx
+msgid "只有同一话题的本人对话会参考生效中的记录，最多 8 条。原话撤回后不再沿用。"
+msgstr "只有同一话题的本人对话会参考生效中的记录，最多 8 条。原话撤回后不再沿用。"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "只有通过话题测试的本机模型才能自动归类。其他情况只给建议。"
 msgstr "只有通过话题测试的本机模型才能自动归类。其他情况只给建议。"
@@ -3871,6 +3920,10 @@ msgstr "只看这一轮"
 #: src/components/topics/TopicMenu.tsx
 msgid "只看这件事"
 msgstr "只看这件事"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "只移除记录，保留原话。"
+msgstr "只移除记录，保留原话。"
 
 #: src/pages/ProfileEditor.tsx
 msgid "只能从你已经允许的里面选。在群里只用得上标成只查的。"
@@ -5202,6 +5255,7 @@ msgstr "已停止续轮"
 msgid "已停止自动导入，已有项目保留。"
 msgstr "已停止自动导入，已有项目保留。"
 
+#: src/components/topics/TopicNotes.tsx
 #: src/pages/InstructionCard.tsx
 #: src/pages/ProfilesPage.tsx
 msgid "已停用"
@@ -5297,6 +5351,10 @@ msgstr "已启用"
 #: src/pages/CapabilityList.tsx
 msgid "已启用 {count}"
 msgstr "已启用 {count}"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "已启用本机话题分类器，保存时会核对先前的前提。只提示，不自动修改。"
+msgstr "已启用本机话题分类器，保存时会核对先前的前提。只提示，不自动修改。"
 
 #: src/components/chat/threadActivity.ts
 msgid "已回复"
@@ -6222,6 +6280,10 @@ msgstr "恢复"
 msgid "恢复并执行"
 msgstr "恢复并执行"
 
+#: src/components/topics/TopicNotes.tsx
+msgid "恢复沿用"
+msgstr "恢复沿用"
+
 #: src/components/BudgetNotice.tsx
 #: src/components/home/HomeNotices.tsx
 msgid "恢复自动任务"
@@ -7063,6 +7125,7 @@ msgid "搜一件事、一页，或者你说过的话"
 msgstr "搜一件事、一页，或者你说过的话"
 
 #: src/components/shell/Phone.tsx
+#: src/components/topics/TopicNotes.tsx
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProfilePicks.tsx
 #: src/shell/CommandPalette.tsx
@@ -7121,6 +7184,10 @@ msgstr "搜索对话"
 #: src/components/models/TierSheet.tsx
 msgid "搜索探测到的模型或输入自定义模型 ID…"
 msgstr "搜索探测到的模型或输入自定义模型 ID…"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "搜索本人原话"
+msgstr "搜索本人原话"
 
 #: src/components/chat/Composer.tsx
 msgid "搜索模型"
@@ -8305,6 +8372,10 @@ msgstr "查看原始请求数据"
 msgid "查看原对话 ↗"
 msgstr "查看原对话 ↗"
 
+#: src/components/topics/TopicNotes.tsx
+msgid "查看原话"
+msgstr "查看原话"
+
 #: src/components/chat/ContextUsageRing.tsx
 #: src/components/chat/TalkTop.tsx
 #: src/components/shell/Frame.tsx
@@ -8338,6 +8409,10 @@ msgstr "查看当前指令"
 #: src/components/chat/chatUtils.ts
 msgid "查看授权工具"
 msgstr "查看授权工具"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "查看新原话"
+msgstr "查看新原话"
 
 #: src/components/telemetry/UsageByWork.tsx
 msgid "查看更多"
@@ -9123,6 +9198,10 @@ msgstr "没有可关联的独立事项"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "没有可扫描的设备，请先连接设备。"
 msgstr "没有可扫描的设备，请先连接设备。"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "没有可添加的本人原话。"
+msgstr "没有可添加的本人原话。"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "没有可见子目录，可选择当前目录。"
@@ -9939,6 +10018,10 @@ msgstr "知识库与回收区"
 msgid "知识目录"
 msgstr "知识目录"
 
+#: src/components/topics/TopicNotes.tsx
+msgid "知道了"
+msgstr "知道了"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "确认丢掉"
 msgstr "确认丢掉"
@@ -10030,6 +10113,10 @@ msgstr "确认断开并删除在线设备「{0}」？"
 msgid "确认码：<0>{0}</0>"
 msgstr "确认码：<0>{0}</0>"
 
+#: src/components/topics/TopicNotes.tsx
+msgid "确认移除"
+msgstr "确认移除"
+
 #: src/pages/ChannelsPage.tsx
 msgid "确认解绑"
 msgstr "确认解绑"
@@ -10082,6 +10169,10 @@ msgstr "称呼你"
 #: src/pages/KnowledgePage.tsx
 msgid "移出我的画像"
 msgstr "移出我的画像"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "移除"
+msgstr "移除"
 
 #. placeholder {0}: it.file.name
 #: src/components/chat/Composer.tsx
@@ -10509,6 +10600,10 @@ msgstr "终端接管命令"
 msgid "终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。"
 msgstr "终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。"
 
+#: src/components/topics/TopicNotes.tsx
+msgid "经验"
+msgstr "经验"
+
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "结束时只提醒仍需处理的事。免打扰不会批准操作，也不会替你做选择。"
 msgstr "结束时只提醒仍需处理的事。免打扰不会批准操作，也不会替你做选择。"
@@ -10610,6 +10705,7 @@ msgstr "缓存读 / 命中率"
 msgid "缓存读取"
 msgstr "缓存读取"
 
+#: src/components/topics/TopicNotes.tsx
 #: src/pages/SettingsPage.tsx
 msgid "编辑"
 msgstr "编辑"
@@ -11790,6 +11886,10 @@ msgstr "还没有登录。在这台设备上登录后，直接发一句就行。
 msgid "还没有能引用的"
 msgstr "还没有能引用的"
 
+#: src/components/topics/TopicNotes.tsx
+msgid "还没有记录"
+msgstr "还没有记录"
+
 #: src/pages/ProfileEditor.tsx
 msgid "还没有设备。"
 msgstr "还没有设备。"
@@ -12226,6 +12326,14 @@ msgstr "退回这一版"
 msgid "适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。"
 msgstr "适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。"
 
+#: src/components/topics/TopicNotes.tsx
+msgid "适用前提"
+msgstr "适用前提"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "适用前提（可选）"
+msgstr "适用前提（可选）"
+
 #. placeholder {0}: builtin[2]
 #: src/pages/CapabilityList.tsx
 msgid "适用端 · {0}"
@@ -12238,6 +12346,10 @@ msgstr "选「完全放开」后，托管项目不会自动检查和交付，可
 #: src/components/RouteQuestions.tsx
 msgid "选一件"
 msgstr "选一件"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "选一句你说过的话，记住当时为什么这样定。"
+msgstr "选一句你说过的话，记住当时为什么这样定。"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "选中建议仓库"

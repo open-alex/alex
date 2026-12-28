@@ -1,0 +1,6 @@
+@media (max-width: 767px), (pointer: coarse) {
+  .ax-note-dialog .ui-buttonc,
+  .ax-note-dialog a { min-height: 40px; }
+  .ax-note-dialog a { display: inline-flex; align-items: center; }
+  .ax-note-dialog input, .ax-note-dialog textarea { font-size: 16px; }
+}

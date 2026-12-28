@@ -29,6 +29,8 @@ type regrouped struct {
 }
 
 func topicHandlers(h *Hub, mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/threads/{thread}/topic-notes", h.topicNotesHTTP)
+	mux.HandleFunc("POST /api/v1/threads/{thread}/topic-notes", h.topicNotesHTTP)
 	regroup := func(field string, do func(ctx context.Context, id, other domain.ThreadID) (store.TopicChange, error)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			body := map[string]domain.ThreadID{}

@@ -772,6 +772,24 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 	}
 	ownerData := askedBy(req, h.ownerTurnData(ctx, knows, ag, req.Prompt))
+	topicStamp := ""
+	if ownerData.Shared && mainAssistant && speaks && !external && req.firing == nil && !req.boundedWork && h.localProfileAllowed(ctx, th) {
+		notes, stamp, e := topicExcerpts(ctx, h, th)
+		if e != nil {
+			return SendResult{}, e
+		}
+		if req.adding == nil {
+			ownerData.Memories = append(ownerData.Memories, notes...)
+		}
+		topicStamp = stamp
+	}
+	if priorSess != nil && !clean {
+		if match, e := topicStampMatches(ctx, h, priorSess.ID, topicStamp); e != nil {
+			return SendResult{}, e
+		} else if !match {
+			fresh, clean = say.T("原会话里有你的个人档案，这一轮不能用"), true
+		}
+	}
 	privateContext := ownerData.render()
 	if err := needsNote(ctx, h, req, priorSess, ownerData.Shared); err != nil {
 		return SendResult{}, err
@@ -961,6 +979,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
 	marks := map[string]string{}
+	if err := pinTopicStamp(ctx, h, sess.ID, topicStamp); err != nil {
+		h.releaseWorkdir(sess.ID)
+		return SendResult{}, err
+	}
 	if privateContext != "" {
 		marks["personalized:"] = "1"
 	}

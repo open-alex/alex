@@ -327,6 +327,19 @@ CREATE TABLE IF NOT EXISTS topic_moves (
 	PRIMARY KEY (change, thread_id)
 );
 
+CREATE TABLE IF NOT EXISTS topic_notes (
+ message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+ thread_id TEXT NOT NULL,
+ revision TEXT NOT NULL,
+ kind TEXT NOT NULL,
+ reason TEXT NOT NULL DEFAULT '',
+ premise TEXT NOT NULL DEFAULT '',
+ active INTEGER NOT NULL DEFAULT 1,
+ changed_by TEXT NOT NULL DEFAULT '',
+ changed_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_topic_notes_thread ON topic_notes(thread_id);
+
 CREATE TABLE IF NOT EXISTS topic_reviews (
 	thread_id TEXT PRIMARY KEY,
 	answer_id TEXT NOT NULL,
@@ -526,6 +539,12 @@ END`); err != nil {
 		`INSERT OR REPLACE INTO system_state(key, value) VALUES ('schema_version', '3')`,
 	); err != nil {
 		return fmt.Errorf("bump schema_version: %w", err)
+	}
+	if _, err := s.writer.ExecContext(ctx, `CREATE TRIGGER IF NOT EXISTS topic_notes_recall AFTER UPDATE OF recalled ON messages WHEN new.recalled=1 BEGIN
+ UPDATE topic_notes SET changed_by='',changed_at='' WHERE changed_by=new.id;
+ DELETE FROM topic_notes WHERE message_id=new.id;
+END;`); err != nil {
+		return fmt.Errorf("topic note recall: %w", err)
 	}
 	if err := s.migrateV4(ctx); err != nil {
 		return err
