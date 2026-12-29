@@ -42,13 +42,19 @@ const paint = (page, css) => page.evaluate((css) => css.map((c) => {
   pen.fillRect(0, 0, 1, 1);
   return [...pen.getImageData(0, 0, 1, 1).data];
 }), css);
+// Chromium's OKLab serialization can differ by a few last digits on macOS and Linux.
+// Keep the complete shadow geometry and compare the color components at six decimals.
+const normalizeShadow = (value) => value.replace(/oklab\(([^)]*)\)/g, (_, color) =>
+  `oklab(${color.replace(/-?\d+\.\d+/g, (part) => Number(part).toFixed(6))})`);
+
 async function measures(page, table) {
   for (const [where, want] of Object.entries(table)) {
     const el = page.locator(where).first();
     await expect(el, where).toBeVisible();
     for (const [prop, value] of Object.entries(want)) {
       const got = await el.evaluate((n, p) => getComputedStyle(n).getPropertyValue(p), prop);
-      if (!/color/.test(prop)) expect.soft(got, `${where} ${prop}`).toBe(value);
+      if (prop === "box-shadow") expect.soft(normalizeShadow(got), `${where} ${prop}`).toBe(normalizeShadow(value));
+      else if (!/color/.test(prop)) expect.soft(got, `${where} ${prop}`).toBe(value);
       else {
         const [a, b] = await paint(page, [got, value]);
         for (let i = 0; i < 4; i++) expect.soft(Math.abs(a[i] - b[i]), `${where} ${prop} ${got} 应当是 ${value}`).toBeLessThanOrEqual(3);
@@ -70,7 +76,7 @@ const both = {
 };
 const size = {
   1440: { ".companion-msg-bubble": { padding: "2px 0px" }, ".topbar": { height: "44px" }, ".tab": { height: "44px" }, ".composer": { "border-radius": "28px", height: "108px" }, ".composer .send": { width: "30px", height: "30px" },
-    ".composer-editor": { "font-size": "15px" }, "[data-owner-card]": { width: "284px", "border-radius": "16px" }, "[data-owner-card] .companion-orow-title": { "font-size": "13.5px" } },
+    ".composer-editor": { "font-size": "15px" }, "[data-owner-card]": { "border-radius": "16px" }, "[data-owner-card] .companion-orow-title": { "font-size": "13.5px" } },
   390: { ".companion-msg-bubble": { padding: "2px 0px" }, ".mob-scope-pill": { height: "40px" }, ".hm-strip": { height: "32px", "border-radius": "999px", "font-size": "12px" }, ".composer": { height: "52px" }, ".composer .send": { width: "44px", height: "44px" } },
 };
 const colour = {
@@ -92,6 +98,16 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
       await page.waitForTimeout(600); // 等进场的动效走完
       await measures(page, both);
       await measures(page, size[width]);
+      if (width === 1440) {
+        const card = page.locator("[data-owner-card]");
+        const widths = await card.evaluate((el) => {
+          const scroller = el.closest(".companion-activity"), outer = el.closest(".rbody");
+          return { card: el.getBoundingClientRect().width, scrollbar: scroller.offsetWidth - scroller.clientWidth,
+            extraGutter: outer.offsetWidth - outer.clientWidth };
+        });
+        expect(widths.extraGutter, "外层不重复留滚动条位置").toBe(0);
+        expect(widths.card, "待办卡占满可用内容区").toBeCloseTo(284 - widths.scrollbar, 0);
+      }
       await measures(page, { ...colour[theme], ".companion-msg-bubble": { "background-color": "rgba(0, 0, 0, 0)" } });
       expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       await capture(page, "look");

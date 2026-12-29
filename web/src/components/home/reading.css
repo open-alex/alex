@@ -1,7 +1,16 @@
+/* The inner activity pane owns the scrollbar. The outer hidden container
+   must not reserve a second gutter on desktops with classic scrollbars. */
+.look .rbody:has(> .rb-wb) { scrollbar-gutter: auto; }
+
 /* The reading rail is also the composer's measure. Only the user's words
    need a bubble. Metadata belongs below the reply, never beside the text. */
 .look .companion-talk-stage[data-look=prose] {
   --companion-col-width: var(--reading-width, 780px);
+}
+@media (hover: hover) and (pointer: fine) {
+  .look .app:not([data-tier=mobile]) [data-look=prose] > .companion-composer-dock > .dock-in {
+    width: calc(100% - var(--companion-scroll-gutter, 0px));
+  }
 }
 /* In a narrow thread the floating button would cover the ends of lines.
    Give its touch target a row only while the reader is away from the end. */

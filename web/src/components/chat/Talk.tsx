@@ -288,7 +288,10 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     <Stream place={place} notices={notices} data-talk={id}
       jump={need ? { on: true, name: need, caption: need, lit: true, mark: "approval", go: () => {
         if (past) navigate(`/c/${id}`);
-        else pane.current?.querySelector("[data-approval-card]")?.scrollIntoView({ behavior: "smooth", block: "end" });
+        else {
+          const yes = pane.current?.querySelector<HTMLElement>(".hm-asks [data-approval-card] .btn.primary");
+          if (yes) place.reveal(yes);
+        }
       } } : undefined}>
       {detail.came_from && !branchOf(detail.flows, id) && (
         <div className="companion-vrow"><Line icon="branch"><Link href={"/c/" + detail.came_from.id} data-came-from className="companion-msg-system-link">{t`从「${detail.came_from.title}」开出来的`}</Link></Line></div>

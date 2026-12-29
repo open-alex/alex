@@ -603,8 +603,9 @@ test.describe("从域名", () => {
     await panel.getByRole("button", { name: "确认撤销", exact: true }).click();
     await expect.poll(repo.now).toBe(half(0));
     await page.locator("main").getByRole("tab", { name: "对话", exact: true }).click();
-    await bothWidths(page, "back-and-undone", page.getByText("改动已经回到原样，没有要提交的了。").first(), async () => {
-      await expect(page.getByText("改动已经回到原样，没有要提交的了。").first()).toBeVisible();
+    const undone = page.getByText("改动已经回到原样，没有要提交的了。").filter({ visible: true }).first();
+    await bothWidths(page, "back-and-undone", undone, async () => {
+      await expect(undone).toBeVisible();
       await expect(page.getByText("没提交的文件 ·")).toHaveCount(0);
     });
     await page.goto("/progress");

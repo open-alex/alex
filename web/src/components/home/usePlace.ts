@@ -128,16 +128,24 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
     gliding.current = 0;
   };
   /** 滑过去，终点在路上变了就跟着变。太远的先跳到两屏以内。 */
-  const glide = useCallback((goal: () => number) => {
+  const glide = useCallback((goal: () => number | undefined) => {
     const box = pane.current!;
     stop();
+    const first = goal();
+    if (first === undefined) return;
     const began = performance.now();
     const most = box.clientHeight * 2;
-    const far = Math.max(-most, Math.min(most, goal() - box.scrollTop));
+    const far = Math.max(-most, Math.min(most, first - box.scrollTop));
     const step = () => {
+      const at = goal();
+      if (at === undefined) {
+        stop();
+        look();
+        return;
+      }
       const t = reducedMotion() ? 1 : Math.min(1, (performance.now() - began) / GLIDE);
       gliding.current = t < 1 ? requestAnimationFrame(step) : 0;
-      box.scrollTop = goal() - far * (1 - t) ** 3;
+      box.scrollTop = at - far * (1 - t) ** 3;
       look();
     };
     step();
@@ -297,6 +305,14 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
       follow.current = true;
       if (now) settle();
       else glide(() => pane.current!.scrollHeight - pane.current!.clientHeight);
+    },
+    /** 显式跳到一处控件；内容刷新时，由同一个滚动控制保持跳转。 */
+    reveal: (target: HTMLElement) => {
+      const box = pane.current;
+      if (!box?.contains(target)) return;
+      mine();
+      follow.current = false;
+      glide(() => box.contains(target) ? goalOf(box, target, "middle") : undefined);
     },
     /** 把这一行放到眼前，离上沿 space 那么远，middle 是放在中间偏上。没有这一行就什么都不做。 */
     toLine: (id: string, space: number | "middle", smooth = false) => {

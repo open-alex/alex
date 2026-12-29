@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { locale } from "@/i18n";
 import { Icon } from "@/components/look/Icon";
@@ -44,6 +44,20 @@ interface Props extends HTMLAttributes<HTMLDivElement> {
 export function Stream({ place, notices, hint, jump = { on: place.more, name: t`滚动到最新消息`, caption: t`回到最新`, lit: false, go: () => place.toEnd() }, none, children, ...rest }: Props) {
   const phone = usePhone();
   const { pane, flow } = place;
+  useLayoutEffect(() => {
+    const box = pane.current, stage = box?.closest<HTMLElement>(".companion-talk-stage");
+    if (!box || !stage) return;
+    // The transcript reserves symmetric gutters on desktop. Overlay scrollbars
+    // take no space; keep the sibling composer on the same actual reading rail.
+    const measure = () => stage.style.setProperty("--companion-scroll-gutter", `${box.offsetWidth - box.clientWidth}px`);
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(box);
+    return () => {
+      observer.disconnect();
+      stage.style.removeProperty("--companion-scroll-gutter");
+    };
+  }, [pane]);
   /** 手机上没有悬停，点一下气泡才出来引用、复制那几样。 */
   const reveal = (e: MouseEvent) => {
     const on = e.target as Element, bubble = on.closest(".companion-msg-user-bubble, .companion-msg-bubble");
