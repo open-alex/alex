@@ -263,22 +263,12 @@ msgstr "{0} 句不是你写的，没有算"
 msgid "{0} 句对 {1} 句 · 误停 {2} · 一般 {3}"
 msgstr "{0} 句对 {1} 句 · 误停 {2} · 一般 {3}"
 
-#. placeholder {0}: st.nodes_online
-#: src/pages/OverviewPage.tsx
-msgid "{0} 台在线"
-msgstr "{0} 台在线"
-
 #. placeholder {0}: ids.length
 #. placeholder {1}: locations.length
 #. placeholder {2}: repo.Sessions
 #: src/pages/RepositoryTreeView.tsx
 msgid "{0} 台设备 · {1} 个目录 · {2} 个会话"
 msgstr "{0} 台设备 · {1} 个目录 · {2} 个会话"
-
-#. placeholder {0}: st.nodes_online
-#: src/components/shell/Frame.tsx
-msgid "{0} 台设备在线"
-msgstr "{0} 台设备在线"
 
 #. placeholder {0}: waitTime(item.quiet_until)
 #: src/components/telemetry/Patrol.tsx
@@ -3697,12 +3687,10 @@ msgstr "加入项目"
 #: src/components/chat/Composer.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/MissionReply.tsx
-#: src/components/shell/Frame.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/components/Unread.tsx
 #: src/pages/AutomationsPage.tsx
-#: src/pages/OverviewPage.tsx
 msgid "加载中…"
 msgstr "加载中…"
 
@@ -5005,6 +4993,10 @@ msgstr "复制链接"
 msgid "外观"
 msgstr "外观"
 
+#: src/components/shell/Frame.tsx
+msgid "外观和退出登录"
+msgstr "外观和退出登录"
+
 #: src/shell/CommandPalette.tsx
 msgid "外部群"
 msgstr "外部群"
@@ -5987,10 +5979,6 @@ msgstr "已由新安排接替"
 #: src/shell/RemoteAccess.tsx
 msgid "已登录 · {0} · 可操作"
 msgstr "已登录 · {0} · 可操作"
-
-#: src/shell/RemoteAccess.tsx
-msgid "已登录 · 本人"
-msgstr "已登录 · 本人"
 
 #. placeholder {0}: pages.rows.length
 #: src/pages/MissionsPage.tsx
@@ -9028,10 +9016,6 @@ msgstr "查看项目"
 msgid "查看项目仓库关系"
 msgstr "查看项目仓库关系"
 
-#: src/components/shell/Frame.tsx
-msgid "查看飞书"
-msgstr "查看飞书"
-
 #: src/components/MissionReview.tsx
 msgid "标为需修改"
 msgstr "标为需修改"
@@ -9982,11 +9966,9 @@ msgid "没说是哪件"
 msgstr "没说是哪件"
 
 #: src/components/home/AnswerRow.tsx
-#: src/components/shell/Frame.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/Unread.tsx
 #: src/pages/AutomationsPage.tsx
-#: src/pages/OverviewPage.tsx
 msgid "没读到"
 msgstr "没读到"
 
@@ -13182,13 +13164,10 @@ msgid "连通性探测"
 msgstr "连通性探测"
 
 #: src/shell/RemoteAccess.tsx
-msgid "退出失败"
-msgstr "退出失败"
-
-#: src/shell/RemoteAccess.tsx
 msgid "退出失败，请重试。"
 msgstr "退出失败，请重试。"
 
+#: src/components/shell/SignOut.tsx
 #: src/shell/RemoteAccess.tsx
 msgid "退出登录"
 msgstr "退出登录"
@@ -13728,10 +13707,6 @@ msgstr "额度没读到。"
 msgid "飞书"
 msgstr "飞书"
 
-#: src/components/shell/Frame.tsx
-msgid "飞书 —"
-msgstr "飞书 —"
-
 #. placeholder {0}: from.bot
 #: src/components/home/SaidRow.tsx
 msgid "飞书 · {0}"
@@ -13765,20 +13740,12 @@ msgstr "飞书已停止"
 msgid "飞书异常"
 msgstr "飞书异常"
 
-#: src/components/shell/Frame.tsx
-msgid "飞书未接入"
-msgstr "飞书未接入"
-
 #: src/components/shell/pages.ts
 #: src/pages/ChannelsPage.tsx
 #: src/pages/ProfileBot.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "飞书机器人"
 msgstr "飞书机器人"
-
-#: src/components/shell/Frame.tsx
-msgid "飞书正常"
-msgstr "飞书正常"
 
 #: src/components/shell/Frame.tsx
 msgid "飞书没填账号"

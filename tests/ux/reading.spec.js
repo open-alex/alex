@@ -1,4 +1,4 @@
-import { test, expect, capture, settledPanel } from "./fixture.js";
+import { test, expect, capture, openAccount, settledPanel } from "./fixture.js";
 import { laptop } from "./device.js";
 import { openNow } from "./sidebar.js";
 
@@ -78,16 +78,9 @@ for (const width of [390, 1440]) {
       expect(tier.ok()).toBeTruthy();
       await page.goto("/c");
       const identity = page.locator("[data-remote-access]");
-      await expect(identity).toContainText("已登录 · 本人");
-      await expect(identity.getByRole("button", {name:"退出登录"})).toBeVisible();
-      if (width >= 1320) {
-        await expect(page.locator(".topbar [data-remote-access]")).toHaveCount(1);
-        const bar = await identity.boundingBox(), tabs = await page.getByRole("tablist", { name:"打开着的" }).boundingBox();
-        expect(bar.y+bar.height).toBeLessThanOrEqual(tabs.y+tabs.height);
-        expect(bar.x).toBeGreaterThanOrEqual(tabs.x+tabs.width-1);
-      } else {
-        await expect(page.locator("main [data-remote-access]")).toBeVisible();
-      }
+      await expect((await openAccount(page)).getByRole("menuitem", {name:"退出登录",exact:true})).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(identity).toHaveCount(0);
       await page.locator("main textarea:visible").fill("核对这次发布的三个变更，列出还在等谁。");
       await page.getByRole("button", { name:"发送消息", exact:true }).click();
       const run = await device.turn();
@@ -189,10 +182,10 @@ for (const width of [390, 1440]) {
         const editor=page.locator("main textarea:visible").first();
         await editor.fill("稍后继续核对");
         await page.setViewportSize({width:1090,height:900});
-        await expect(page.locator("main [data-remote-access]")).toBeVisible();
+        await expect(identity).toHaveCount(0);
         await expect(editor).toHaveValue("稍后继续核对");
         await page.setViewportSize({width,height:900});
-        await expect(page.locator(".topbar [data-remote-access]")).toBeVisible();
+        await expect(identity).toHaveCount(0);
         await expect(editor).toHaveValue("稍后继续核对");
         await expect(toggle).toHaveAttribute("aria-expanded","true");
       }

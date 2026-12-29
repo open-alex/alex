@@ -2,13 +2,14 @@ import { t } from "@lingui/core/macro";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMedia } from "@/lib/useMedia";
-import { CloudOff, Eye, ShieldCheck } from "lucide-react";
+import { CloudOff, Eye, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { observeAccess, signIn, signOut, type Access } from "@/api/webAccess";
 import { forgetTextDrafts } from "@/lib/composer";
 import { clockTime } from "@/lib/workStatus";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
+import { toast } from "@/components/shell/Toast";
 import { TextField } from "@/components/affect/text-field-clean";
 
 const signedOut = new BroadcastChannel("alex.signed-out");
@@ -35,9 +36,34 @@ function Cut({ lost, readAt, told }: Trouble) {
   );
 }
 
+/** 刷新会先到登录页，登录后回到这一页，输入框里写到一半的话还在。搜索和筛选条件不带回来。 */
+function Expired() {
+  return (
+    <>
+      <ShieldAlert className="size-3.5 shrink-0 text-[var(--attention-fg)]" />
+      <span role="alert" className="min-w-0 flex-1 font-medium text-[var(--attention-fg)]">{t`登录已过期，这一页不再更新`}</span>
+      <button type="button" className="shrink-0 px-2 py-1 underline" onClick={() => window.location.reload()}>{t`重新登录`}</button>
+    </>
+  );
+}
+
+/** 本人退出登录，开着的别的标签页一起退。 */
+export async function leave() {
+  try {
+    const r = await fetch("/api/v1/auth/logout", { method: "POST", headers: { "X-Alex-Web": "1" }, redirect: "error" });
+    // 401 是登录早已过期，和退出了一样。
+    if (!r.ok && r.status !== 401) throw new Error(r.statusText);
+    forgetTextDrafts();
+    signedOut.postMessage("");
+    window.location.replace("/");
+  } catch {
+    toast(t`退出失败，请重试。`, { bad: true });
+  }
+}
+
 export function RemoteAccess({ trouble, toolbar }: { trouble?: Trouble; toolbar?: HTMLElement | null }) {
-  // Narrow screens and non-owner login forms have their own row. Keep one
-  // source of truth for sign out, reconnection and an expiring session.
+  // Wide windows have room in the top bar. Narrow screens and non-owner
+  // login forms have their own row.
   const wide = useMedia("(min-width: 1320px)");
   const [access, setAccess] = useState<Access>();
   const [open, setOpen] = useState(false);
@@ -71,15 +97,21 @@ export function RemoteAccess({ trouble, toolbar }: { trouble?: Trouble; toolbar?
   }, []);
 
   const cut = trouble && !access?.expired && <Cut {...trouble} />;
-  // 本机打开时平时没有这一条。慢慢推开和收起，不让下面的内容猛地一跳。
-  if (!access?.remote)
+  const owner = !!access?.remote && !!access.owner_session;
+  // 本机打开，或者本人登录着，平时没有这一条。退出登录在菜单里，登录过期了在这里写明。
+  if (!access?.remote || owner) {
+    const note = access?.expired ? <Expired /> : !trouble?.told && cut;
+    const mark = owner && note ? { "data-remote-access": "" } : {};
+    if (owner && wide && toolbar) return note ? createPortal(<div {...mark}>{note}</div>, toolbar) : null;
+    // 慢慢推开和收起，不让下面的内容猛地一跳。
     return (
-      <div className={"grid shrink-0 transition-[grid-template-rows,visibility] duration-200 ease-[var(--aui-ease)] motion-reduce:transition-none " + (cut && !trouble?.told ? "grid-rows-[1fr]" : "invisible grid-rows-[0fr]")}>
+      <div className={"grid shrink-0 transition-[grid-template-rows,visibility] duration-200 ease-[var(--aui-ease)] motion-reduce:transition-none " + (note ? "grid-rows-[1fr]" : "invisible grid-rows-[0fr]")}>
         <div className="min-h-0 overflow-hidden">
-          <div className="flex h-8 items-center border-b border-[var(--border)] bg-[var(--surface-l2)] px-4 text-xs">{cut}</div>
+          <div {...mark} className={"flex min-h-8 items-center gap-2 border-b border-[var(--border)] px-4 text-xs " + (access?.expired ? "bg-[var(--attention-soft)]" : "bg-[var(--surface-l2)]")}>{note}</div>
         </div>
       </div>
     );
+  }
   const close = () => {
     verifying.current?.abort();
     setPending(false);
@@ -111,49 +143,6 @@ export function RemoteAccess({ trouble, toolbar }: { trouble?: Trouble; toolbar?
       if (!controller.signal.aborted) setPending(false);
     }
   };
-  if (access.owner_session) {
-    const badge = (
-      <form
-        className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-l2)] px-4 py-1 text-xs"
-        data-remote-access
-        onSubmit={async (e) => {
-          e.preventDefault();
-          // 刷新会先到登录页，登录后回到这一页，输入框里写到一半的话还在。搜索和筛选条件不带回来。
-          if (access.expired) return window.location.reload();
-          try {
-            const r = await fetch("/api/v1/auth/logout", {
-              method: "POST",
-              headers: { "X-Alex-Web": "1" },
-              redirect: "error",
-            });
-            // 401 是登录早已过期，和退出了一样。
-            if (!r.ok && r.status !== 401) throw new Error(t`退出失败`);
-            forgetTextDrafts();
-            signedOut.postMessage("");
-            window.location.replace("/");
-          } catch {
-            setProblem(t`退出失败，请重试。`);
-          }
-        }}
-      >
-        {cut || (
-          <>
-            <ShieldCheck size={14} />
-            {access.expired ? (
-              <span role="alert" className="flex-1">{t`登录已过期，这一页不再更新`}</span>
-            ) : (
-              <span className="flex-1">{t`已登录 · 本人`}</span>
-            )}
-          </>
-        )}
-        {problem && <span role="alert">{problem}</span>}
-        <button type="submit" className={"px-2 py-1 underline" + (cut ? " invisible" : "")}>
-          {access.expired ? t`重新登录` : t`退出登录`}
-        </button>
-      </form>
-    );
-    return wide && toolbar ? createPortal(badge, toolbar) : badge;
-  }
   const Icon = access.can_write ? ShieldCheck : Eye;
   return (
     <div
