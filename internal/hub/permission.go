@@ -417,7 +417,8 @@ const (
 func noteTier(ctx context.Context, h *Hub, sess domain.Session, says *domain.PermissionMode, why string) error {
 	now := ""
 	switch {
-	case sess.PermissionMode == domain.PermBypass && (says == nil || why == protocol.TierUnreported) &&
+	// A later, explicit mode supersedes an earlier missing-report marker.
+	case sess.PermissionMode == domain.PermBypass && (says == nil || *says == "" && why == protocol.TierUnreported) &&
 		(sess.Harness == domain.HarnessAgy || sess.Harness == domain.HarnessCodex || sess.Harness == domain.HarnessCC):
 		now = protocol.TierUnreported
 	case says == nil && sess.PermissionMode == domain.PermAuto:
