@@ -38,7 +38,7 @@ FEATURE_FLOWS = {
     r"/meet(?:[_./-]|portrait)": {"meet", "work-flow"},
     r"/(?:hub/(?:rsi|patrol_(?:review|receipt|http)|turn_end)|store/patrol_(?:mission|failures|receipt))(?:_test)?[.]go|/telemetry/(?:opscards|patrol)[.]tsx|/lib/workstatus[.]ts": {"patrol"},
     r"/(?:elsewhere|device_return)(?:_test)?[.]go": {"no-device"},
-    r"/(?:hub/(?:reconcile|delivery|kept_answer)|store/store_tool_runs)(?:_test)?[.]go": {"away"},
+    r"/(?:hub/(?:reconcile|delivery|kept_answer|chat_progress)|store/(?:store_tool_runs|store_chat))(?:_test)?[.]go": {"away"},
     r"nodeupgrade|nodeversion|device_update": {"node-upgrade", "node-version"},
     r"nodecapacity|node_resources|/resources_(?:linux|darwin)|/cgroup|/slots[._]|node_slots": {"slots", "stop", "takeover"},
 }
@@ -182,6 +182,18 @@ def plan(paths):
             files.add("copy")
         if path == "tests/ux/go-seed.js":
             files.update({"hosted", "uncommitted"})
+        # A draft changes hands between the store, a returning device and
+        # Feishu. Neither package's same-name file covers that boundary.
+        if path in ("internal/hub/reconcile.go", "internal/hub/chat_progress.go", "internal/hub/turn_end.go",
+                    "internal/store/store_chat.go", "internal/store/store_draft.go", "internal/store/store_tool_runs.go"):
+            packages.setdefault("./internal/hub", set()).update({
+                "TestHalfAnAnswerStays", "TestAnswersDoNotRunTogether",
+                "TestTheAnswerOutlivesTheDeviceProgram", "TestOrphanNoticeAndTurnSettleTogether",
+            })
+        if path in ("internal/hub/meet_read.go", "internal/hub/meet.go", "internal/store/store_core.go"):
+            packages.setdefault("./internal/hub", set()).update({
+                "TestMeetingRefusedSkippedOrLeftAlone", "TestMeetingExpiryAndNoticeCommitTogether",
+            })
         if path == "internal/store/storetest/storetest.go":
             packages.setdefault("./internal/store", set()).add("TestEmptyTestStoresAreIndependent")
         if path in ("internal/hub/intake.go", "internal/protocol/adapter.go", "internal/node/daemon.go"):

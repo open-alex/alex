@@ -797,6 +797,14 @@ for path, pkg, required in [
         raise SystemExit("missing related test " + required)
     if "storetest" not in path and not {"usage", "usage-work"} <= files:
         raise SystemExit("missing usage flow for " + path)
+for src in ("internal/store/store_chat.go", "internal/hub/reconcile.go"):
+    pages, go = plan([src])
+    if "away" not in pages or not {"TestHalfAnAnswerStays", "TestAnswersDoNotRunTogether",
+                                    "TestTheAnswerOutlivesTheDeviceProgram", "TestOrphanNoticeAndTurnSettleTogether"} <= go["./internal/hub"]:
+        raise SystemExit("missing interruption coverage for " + src)
+for src in ("internal/hub/meet_read.go", "internal/store/store_core.go"):
+    if not {"TestMeetingRefusedSkippedOrLeftAlone", "TestMeetingExpiryAndNoticeCommitTogether"} <= plan([src])[1]["./internal/hub"]:
+        raise SystemExit("missing consent expiry coverage for " + src)
 # A new dispatch path can appear in a file with no paired tests.
 for name in ("delivery.go", "takeover.go", "new_entry.go"):
     _, go = plan(["internal/hub/" + name])

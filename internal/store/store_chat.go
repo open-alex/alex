@@ -178,23 +178,6 @@ func (s *Store) InterruptOrphan(ctx context.Context, stop Interruption) (bool, e
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	// A terminal report can be saved before its instruction. Repair that
-	// gap only for the precise delivery that is still open. Never settle a
-	// newer command in the same native session, or take it from a terminal.
-	id := d.Item.ID
-	result, err := tx.ExecContext(ctx, `UPDATE sessions SET status=?1, updated_at=?2
- WHERE id=?3 AND thread_id=?4 AND node_id=?5 AND status NOT IN ('detached_external','outcome_unknown')
- AND (status IN ('starting','running','waiting_approval') OR EXISTS (
-    SELECT 1 FROM instructions WHERE id=?6 AND session_id=?3 AND status='in_flight' AND delivery IN ('sent','queued')))
- AND (?6='' OR NOT EXISTS (
-    SELECT 1 FROM instructions WHERE session_id=?3 AND id<>?6 AND status='in_flight' AND delivery IN ('sent','queued')))`,
-		domain.SessionOutcomeUnknown, nowRFC3339(), sess.ID, th.ID, sess.NodeID, id)
-	if err != nil {
-		return false, err
-	}
-	if n, err := result.RowsAffected(); err != nil || n == 0 {
-		return false, err
-	}
 	// Only replace the exact draft read before opening this transaction.
 	// A late tool event may have consumed it in the meantime.
 	var current string
@@ -222,9 +205,6 @@ func (s *Store) InterruptOrphan(ctx context.Context, stop Interruption) (bool, e
 			return false, err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, setThreadState, domain.SlotReleased, domain.SessionOutcomeUnknown, nowRFC3339(), sess.ID); err != nil {
-		return false, err
-	}
 	if _, err = finalizeRunningToolRuns(ctx, tx, tx, sess.ID, "interrupted", stop.At); err != nil {
 		return false, err
 	}
@@ -232,6 +212,29 @@ func (s *Store) InterruptOrphan(ctx context.Context, stop Interruption) (bool, e
 		ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
 		SenderType: "system", SenderID: "hub-interrupted", Direction: "internal", Content: stop.Notice,
 	}); err != nil {
+		return false, err
+	}
+	// SQLite triggers see each statement, even inside a transaction. The
+	// draft must already be a message when they observe the final status.
+	// Losing the conditional update rolls back all the prepared writes.
+	// A terminal report can be saved before its instruction. Repair that
+	// gap only for the precise delivery that is still open. Never settle a
+	// newer command in the same native session, or take it from a terminal.
+	id := d.Item.ID
+	result, err := tx.ExecContext(ctx, `UPDATE sessions SET status=?1, updated_at=?2
+ WHERE id=?3 AND thread_id=?4 AND node_id=?5 AND status NOT IN ('detached_external','outcome_unknown')
+ AND (status IN ('starting','running','waiting_approval') OR EXISTS (
+    SELECT 1 FROM instructions WHERE id=?6 AND session_id=?3 AND status='in_flight' AND delivery IN ('sent','queued')))
+ AND (?6='' OR NOT EXISTS (
+    SELECT 1 FROM instructions WHERE session_id=?3 AND id<>?6 AND status='in_flight' AND delivery IN ('sent','queued')))`,
+		domain.SessionOutcomeUnknown, nowRFC3339(), sess.ID, th.ID, sess.NodeID, id)
+	if err != nil {
+		return false, err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return false, err
+	}
+	if _, err = tx.ExecContext(ctx, setThreadState, domain.SlotReleased, domain.SessionOutcomeUnknown, nowRFC3339(), sess.ID); err != nil {
 		return false, err
 	}
 	if id != "" {
