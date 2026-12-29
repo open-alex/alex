@@ -1,3 +1,4 @@
+import { useProfileField } from "@/lib/useProfileField";
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -309,19 +310,8 @@ function Draft({ m }: { m: Meeting }) {
 
 function Line({ line: l, change, locked }: { locked: boolean; line: DraftLine & { out: boolean }; change: (to: { text?: string; out?: boolean }) => void }) {
   const [shown, setShown] = useState(false);
-  const field = useRef<HTMLTextAreaElement>(null);
-  const fit = () => {
-    if (!field.current) return;
-    field.current.style.height = "auto";
-    field.current.style.height = `${field.current.scrollHeight}px`;
-  };
-  useLayoutEffect(() => {
-    fit();
-    const size = new ResizeObserver(fit);
-    if (field.current?.parentElement) size.observe(field.current.parentElement);
-    return () => size.disconnect();
-  }, [l.text, l.out]);
   const gone = !l.text && !!l.replaces;
+  const field = useProfileField(l.text, 0, l.out || gone);
   const lead = { name: t`称呼你`, alex: t`你叫我`, project: l.project }[l.section as string];
   return (
     <div data-draft-line={l.section} data-out={l.out || undefined} className="hm-line">

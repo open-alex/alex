@@ -20,11 +20,16 @@ function layout(hint) {
   const area = editor.getBoundingClientRect();
   const buttons = [...hint.closest(".composer").querySelectorAll(".cbar button")].filter(el => el.offsetWidth);
   const bad = [];
+  const rect = hint.getBoundingClientRect();
+  if (rect.left < 0 || rect.top < 0 || rect.right > innerWidth || rect.bottom > innerHeight)
+    bad.push({ outside: rect.toJSON() });
   const range = document.createRange();
   range.selectNodeContents(hint);
   const lines = [...range.getClientRects()];
   if (!lines.length) bad.push("没有可读文字");
   for (const line of lines) {
+    if (line.left < 0 || line.top < 0 || line.right > innerWidth || line.bottom > innerHeight)
+      bad.push({ outsideLine: line.toJSON() });
     if (line.left < area.left - 1 || line.right > area.right + 1 || line.top < area.top - 1 || line.bottom > area.bottom + 1)
       bad.push({ clipped: line.toJSON(), editor: area.toJSON() });
     if (document.elementFromPoint(line.left + line.width / 2, line.top + line.height / 2) !== editor)
@@ -57,7 +62,9 @@ async function sizes(page, settings, id, compact, full) {
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(hint).toHaveCSS("font-size", scale === 150 ? "24px" : "16px");
-      await expect(hint).toBeInViewport({ ratio: 1 });
+      // WebKit rounds the intersection ratio for fractional line heights.
+      // layout() checks the complete rectangle, every line and every hit target.
+      await expect(hint).toBeInViewport();
       await expect(page.locator("[data-composer-add]")).toBeVisible();
       await expect(page.locator(".companion-composer").getByRole("button", { name: "停止执行", exact: true })).toBeVisible();
       if (id === "now") await expect(page.locator("[data-perm-trigger]")).toBeVisible();

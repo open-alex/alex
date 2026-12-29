@@ -30,6 +30,10 @@ test("侧栏进入设置，编辑称呼、沟通偏好、助理风格，打开�
   await expect(style).toHaveValue("像工程搭档一样，指出风险。");
   await expect(share(page)).toBeChecked();
   await settingsSection(page,"profile","个人档案");
+  for (const field of [name, preferences, style]) {
+    await expect(field).toBeVisible();
+    await expect.poll(() => field.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  }
   await capture(page, "owner-settings");
   await name.fill("不应保存");
   await button(page, "撤销更改").click();

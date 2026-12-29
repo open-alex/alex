@@ -11,7 +11,7 @@ import {
   BookMarked,
   Type,
 } from "lucide-react";
-import { useRef, useLayoutEffect } from "react";
+import { useProfileField } from "@/lib/useProfileField";
 import "./library.css";
 import { AlexLook, MeetAgain, ProfileExtras } from "./ProfileExtras";
 import { TransitionCard } from "./TransitionCard";
@@ -72,19 +72,7 @@ function ReadingField({
   limit: number;
   change: (v: string) => void;
 }) {
-  const el = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    const input = el.current;
-    if (!input) return;
-    const fit = () => {
-      input.style.height = "auto";
-      input.style.height = input.scrollHeight + 2 + "px";
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(input.parentElement!);
-    return () => observer.disconnect();
-  }, [value]);
+  const el = useProfileField(value, 2);
   return (
     <section className="profile-field">
       <div className="flex items-center justify-between">

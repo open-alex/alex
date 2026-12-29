@@ -26,6 +26,7 @@ SHARED = {"tests/ux/" + name for name in (
 )}
 # These are first checks for changed paths, not a substitute for the full run.
 FEATURE_FLOWS = {
+    r"/useprofilefield[.]ts$": {"settings", "meet", "restart"},
     r"/home/useplace[.]ts$": {"timeline", "chat-smooth", "reading"},
     r"/(?:decide/(?:route[.]go|cases[.]json)|hub/(?:assessment_route|router|classifier)[_.])": {"classifier"},
     r"flow-?dialog|agent-(?:tree|fleet)|/parallel(?:_test)?[.]go|/(?:talktop|talk|chatpage)[.]tsx|/hub/(?:threads_http|origin)[.]go": {"work-flow"},

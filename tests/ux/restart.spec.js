@@ -236,6 +236,11 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await button("保存设置").click();
           await expect(page.getByRole("status")).toContainText("已保存");
           await page.goto(url + thread);
+          // Only hold the refresh of an already loaded thread. Holding the
+          // initial detail would block the send itself on a cold page.
+          await expect(page.locator('[id^="reply-"] [data-turn-answer]')).toHaveText([
+            "回归任务完成", "档案和记忆齐全，已收到上一轮回答",
+          ]);
           // The new Claude session may finish over SSE while the detail
           // query still points to the previous session. Force that ordering.
           const detail = url + "/api/v1/threads/" + thread.split("/").at(-1);
