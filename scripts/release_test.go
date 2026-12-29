@@ -1348,6 +1348,21 @@ func TestReleaseWaitsForWork(t *testing.T) {
 	s.expectLive(built.next)
 }
 
+// The device runs what Alex works on, so leaving it up leaves the work going.
+func TestReleaseKeepsTasksRunning(t *testing.T) {
+	s := newStation(t)
+	s.change(filepath.Join(s.home, "alex.db"), "INSERT INTO approvals(id,session_id,thread_id,node_id,kind,expires_at,created_at) VALUES('apr_1','s','t','n','command','2999-01-01T00:00:00Z',?)", time.Now().UTC().Format(time.RFC3339Nano))
+	out, err := s.release("", 30, "--evidence", s.evidence(built.update, built.next), "--keep-tasks", "apply")
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	s.expect(out, "没有重启，任务没有打断")
+	if calls := s.calls(); !strings.Contains(calls, "bootout hub") || strings.Contains(calls, "node") {
+		t.Errorf("only the Hub was to be restarted:\n%s", calls)
+	}
+	s.expectLive(built.next)
+}
+
 // A suggestion of the nightly check waits for days and outlives a restart.
 func TestReleaseIsNotHeldUpByASuggestion(t *testing.T) {
 	s := newStation(t)
