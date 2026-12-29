@@ -1,0 +1,76 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// FiledByAlex is who put a conversation in a project when what is said there told so.
+const FiledByAlex = "alex"
+
+const projectAsked = "project-asked:" // and the conversation
+
+// Filed is the project in which a conversation is listed. It is no more than that: where
+// the work is done, what is checked there and which goal it is for go by other records.
+// By the owner and without a project it stays in none.
+type Filed struct {
+	Project string
+	By      string
+}
+
+// FiledThreads tells where these conversations were put.
+func (s *Store) FiledThreads(ctx context.Context, ids []domain.ThreadID) (map[domain.ThreadID]Filed, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,project_id,project_by FROM threads WHERE project_by<>'' AND id IN (SELECT value FROM json_each(?))`, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[domain.ThreadID]Filed{}
+	for rows.Next() {
+		var id domain.ThreadID
+		var at Filed
+		if err := rows.Scan(&id, &at.Project, &at.By); err != nil {
+			return nil, err
+		}
+		out[id] = at
+	}
+	return out, rows.Err()
+}
+
+// FileInProject lists a conversation in a project, or in none. The others about the same
+// matter go along, or it would be in two places. What the owner chose nobody else
+// changes, and sql.ErrNoRows says so, as it does if there is no such conversation or project.
+func (s *Store) FileInProject(ctx context.Context, id domain.ThreadID, to Filed) error {
+	res, err := s.writer.ExecContext(ctx, `UPDATE threads SET project_id=?1,project_by=?2
+		WHERE (id=?3 OR topic_id<>'' AND topic_id=(SELECT topic_id FROM threads WHERE id=?3)) AND (?2=?4 OR project_by<>?4)
+		AND (?1='' OR EXISTS(SELECT 1 FROM projects WHERE id=?1))`, to.Project, to.By, string(id), ByOwner.By)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return errors.Join(err, sql.ErrNoRows)
+	}
+	return nil
+}
+
+// AskForProject reports whether to ask what project a conversation is about, and counts
+// it. Upto is all that the question is made of, and none is asked twice. There are three
+// for each set of projects.
+func (s *Store) AskForProject(ctx context.Context, id domain.ThreadID, upto, projects string) (bool, error) {
+	res, err := s.writer.ExecContext(ctx, `INSERT INTO system_state(key,value) SELECT ?1,json_object('times',1,'upto',?2,'among',?3) FROM threads WHERE id=?4 AND project_by=''
+		ON CONFLICT(key) DO UPDATE SET value=json_object('times',iif(json_extract(value,'$.among')=?3,json_extract(value,'$.times')+1,1),'upto',?2,'among',?3)
+		WHERE json_extract(value,'$.among')<>?3 OR json_extract(value,'$.times')<?5 AND json_extract(value,'$.upto')<>?2`, projectAsked+string(id), upto, projects, string(id), titleTries)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}

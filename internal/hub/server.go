@@ -1082,6 +1082,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: dispatch.UserPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, small: req.small, unopened: dispatch.ResumeRef != ""}
 	h.mu.Unlock()
 	noteBegun(ctx, h, sess, req, words)
+	if req.ThreadID == "" && said != "" && ownWords(ctx, h, req) && req.firing == nil {
+		go nameBegun(context.WithoutCancel(ctx), h, th.ID)
+	}
 	res := SendResult{
 		ChatID:       chat.ID,
 		ThreadID:     th.ID,

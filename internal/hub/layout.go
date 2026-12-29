@@ -117,33 +117,52 @@ func (h *Hub) layoutHandler(w http.ResponseWriter, r *http.Request) {
 type whichProject struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	By   string `json:"by,omitempty"` // "alex" if only what is said there told, so that he can put it right
 }
 
-// projectsOf tells which project each conversation belongs to: the one its goal is
-// linked to, or else the one whose folder it works in.
+// projectsOf tells which project each conversation belongs to: the one the owner put it
+// in, or else the one its goal is linked to, the one whose folder it works in, or the
+// one that what is said there is about.
 func projectsOf(ctx context.Context, h *Hub, list []domain.Thread, latest map[domain.ThreadID]domain.Session) (map[domain.ThreadID]*whichProject, error) {
 	projects, err := h.store.ListProjects(ctx)
 	if err != nil {
 		return nil, err
 	}
+	filed, err := h.store.FiledThreads(ctx, numbersOf(list))
+	if err != nil {
+		return nil, err
+	}
 	var folders []store.HostedProject
+	names := map[string]string{}
 	byGoal := map[domain.MissionID]*whichProject{}
 	for _, p := range projects {
+		names[p.ID] = p.Name
 		for _, f := range p.Folders {
 			folders = append(folders, store.HostedProject{ID: p.ID, Name: p.Name, ProjectPolicy: store.ProjectPolicy{NodeID: f.NodeID, Repository: f.Path}})
 		}
 		for _, goal := range p.MissionIDs {
-			byGoal[goal] = &whichProject{p.ID, p.Name}
+			byGoal[goal] = &whichProject{ID: p.ID, Name: p.Name}
 		}
 	}
 	out := map[domain.ThreadID]*whichProject{}
 	for _, th := range list {
+		at := filed[th.ID]
+		known := names[at.Project] != ""
+		if at.By == store.ByOwner.By && (known || at.Project == "") {
+			if known {
+				out[th.ID] = &whichProject{ID: at.Project, Name: names[at.Project]}
+			}
+			continue
+		}
 		if in := byGoal[th.MissionID]; in != nil {
 			out[th.ID] = in
 		} else if sess, ok := latest[th.ID]; ok {
 			if p, ok := store.MatchProject(folders, sess.NodeID, append([]string{sess.CWD}, sess.ScopeRoots...)); ok {
-				out[th.ID] = &whichProject{p.ID, p.Name}
+				out[th.ID] = &whichProject{ID: p.ID, Name: p.Name}
 			}
+		}
+		if out[th.ID] == nil && known {
+			out[th.ID] = &whichProject{ID: at.Project, Name: names[at.Project], By: at.By}
 		}
 	}
 	return out, nil

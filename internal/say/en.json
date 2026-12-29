@@ -2452,5 +2452,7 @@
   "，它改文件、跑命令都会直接做，拦不拦由它自己定": ", which edits files and runs commands right away and decides by itself what to stop",
   "，未核实独立交付": "; its delivery was not checked independently",
   "：": ": ",
-  "；": "; "
+  "；": "; ",
+  "对话归在哪个项目，只有本人能改": "Only the owner can change which project a conversation is in",
+  "没有说归到哪个项目": "No project was given"
 }

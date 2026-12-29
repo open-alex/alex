@@ -448,6 +448,11 @@ msgstr "{0}，{1} 条对话"
 msgid "{0}，{1} 条对话，{waits} 件等你"
 msgstr "{0}，{1} 条对话，{waits} 件等你"
 
+#. placeholder {0}: own.filing.now.name
+#: src/components/topics/TopicMenu.tsx
+msgid "{0}，Alex 归的"
+msgstr "{0}，Alex 归的"
+
 #. placeholder {0}: cell.day
 #. placeholder {0}: pt.day
 #. placeholder {1}: cell.tokens.toLocaleString(locale)
@@ -903,6 +908,16 @@ msgstr "{words}，连同从它开出来的 {0} 条"
 msgid "《{0}》 · {1} 条"
 msgstr "《{0}》 · {1} 条"
 
+#. placeholder {0}: thread.title
+#: src/components/topics/TopicMenu.tsx
+msgid "《{0}》不归项目了"
+msgstr "《{0}》不归项目了"
+
+#. placeholder {0}: thread.title
+#: src/components/topics/TopicMenu.tsx
+msgid "《{0}》归到「{name}」了"
+msgstr "《{0}》归到「{name}」了"
+
 #. placeholder {0}: topic.title
 #: src/components/topics/TopicMenu.tsx
 msgid "《{0}》整件并过去，以后用选中那件的名字。"
@@ -1083,6 +1098,11 @@ msgstr "Alex 在项目目录里改完文件后，另拿一份干净的副本跑�
 #: src/pages/KnowledgePage.tsx
 msgid "Alex 想把这一条设为可对外。同意以后，群里的同事问到时，它可以拿这段内容回答。现在只有你查得到。"
 msgstr "Alex 想把这一条设为可对外。同意以后，群里的同事问到时，它可以拿这段内容回答。现在只有你查得到。"
+
+#. placeholder {0}: now.name
+#: src/components/topics/TopicMenu.tsx
+msgid "Alex 按内容归到了「{0}」。只影响列在哪里，不换目录和会话。"
+msgstr "Alex 按内容归到了「{0}」。只影响列在哪里，不换目录和会话。"
 
 #: src/components/chat/Talk.tsx
 msgid "Alex 放在这里"
@@ -1544,6 +1564,10 @@ msgstr "不回了"
 #: src/pages/ChannelsPage.tsx
 msgid "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 msgstr "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "不归项目"
+msgstr "不归项目"
 
 #: src/components/TriggerDrawer.tsx
 msgid "不指定"
@@ -4100,6 +4124,10 @@ msgstr "只在支持的私有上下文请求中按需加载，不会读取个人
 msgid "只在网页看"
 msgstr "只在网页看"
 
+#: src/components/topics/TopicMenu.tsx
+msgid "只影响列在哪里，不换目录和会话。"
+msgstr "只影响列在哪里，不换目录和会话。"
+
 #: src/pages/AppearanceCard.tsx
 msgid "只影响这个浏览器，手机和电脑可以不一样。"
 msgstr "只影响这个浏览器，手机和电脑可以不一样。"
@@ -6330,6 +6358,14 @@ msgstr "归到哪件事"
 #: src/components/topics/TopicMenu.tsx
 msgid "归到哪件事…"
 msgstr "归到哪件事…"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "归到项目"
+msgstr "归到项目"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "归到项目…"
+msgstr "归到项目…"
 
 #: src/components/shell/pages.ts
 #: src/components/topics/TopicMenu.tsx
@@ -12756,6 +12792,10 @@ msgstr "还没有资料，先到<0>知识库</0>里添。"
 #: src/pages/Groups.tsx
 msgid "还没有进过群。"
 msgstr "还没有进过群。"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "还没有项目"
+msgstr "还没有项目"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "还没检查过"

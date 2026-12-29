@@ -535,6 +535,8 @@ UPDATE approvals SET heard_at=resolved_at WHERE resolved_at IS NOT NULL AND NOT 
 CREATE INDEX idx_threads_topic ON threads(topic_id)`},
 		{"threads", "topic_by", `ALTER TABLE threads ADD COLUMN topic_by TEXT NOT NULL DEFAULT ''`},
 		{"threads", "pinned_at", `ALTER TABLE threads ADD COLUMN pinned_at TEXT NOT NULL DEFAULT ''`},
+		{"threads", "project_id", `ALTER TABLE threads ADD COLUMN project_id TEXT NOT NULL DEFAULT ''`},
+		{"threads", "project_by", `ALTER TABLE threads ADD COLUMN project_by TEXT NOT NULL DEFAULT ''`},
 	}
 	for _, m := range migrations {
 		if err := s.ensureColumn(ctx, m.table, m.col, m.ddl); err != nil {
