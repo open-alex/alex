@@ -95,6 +95,7 @@ test.describe("域名入口", () => {
   });
   for (const width of [390, 1440])
     test(width + "px 对话正文和代码的字号分开调，刷新后还在，页面不横向滚动", async ({ page, hubHome }) => {
+      test.setTimeout(75_000); // 前后十多次整页跳转，单步期限不变
       await page.setViewportSize({ width, height: 860 });
       const talk = await conversation(page, hubHome);
       const before = await sizes(page);

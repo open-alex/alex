@@ -271,7 +271,8 @@ export async function visit(page, name) {
       const box = page.locator("main textarea:visible");
       await expect(box).toBeFocused();
       await box.evaluate((el) => el.blur()); // 收起键盘，底栏才回来
-    } else if (await bar(page).getByRole("link", exact).count()) await bar(page).getByRole("link", exact).click();
+      // 键盘收放时底栏会短暂隐藏，链接仍在页面里。按归属判断，别把隐藏误认成收进了「更多」。
+    } else if (await page.locator(".mob-bnav a").filter({ hasText: new RegExp(`^${name}\\d*$`) }).count()) await bar(page).getByRole("link", exact).click();
     else {
       await (await openMore(page)).getByRole("menuitem", { name: new RegExp("^" + name) }).click();
       await expect(page.locator(".rsheet")).toHaveCount(0);
