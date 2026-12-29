@@ -142,7 +142,8 @@ make e2e-replay
 | `make regression-watch` | 首次检查当前改动，此后合并每批保存的路径，按改动定向复验。纯 CI 编排只运行 `make ci-check`，混合业务改动还会验证关联场景。需要每次全量时显式使用 `FULL=1` | 各批独立保留，不替代发布回归 |
 | `make regression-fast` | 以 `git diff HEAD` 和未跟踪文件为准，工作树干净时看最近一次提交。运行改过的页面用例、关联模块的页面用例、同名 Go 测试文件。找不到对应测试文件的 Go 包执行 vet。仅 CI 编排变动时走专项检查。其余没有匹配页面时运行 CI 的核心路径 | `.alex-test/fast-*/plan.json`、`go.log`（有 Go 检查时）、`browser.log` 和 `selected/report/index.html` |
 | `make regression-fast UX_SPECS='queue-status mission-review'` | 只选列出的页面文件，仍运行其全部适用入口。名称可带 `.spec.js` | 同上，`selected/flows.json` 明记本次范围 |
-| `make regression-failed FROM=.alex-test/regression-…` | 按本机和 MBP 失败用例 ID 的并集复验，核对项目入口和文件。Go 复验所属顶层测试，核对原失败子场景。也接受上次定向结果目录，原回执保留 | 新的 `.alex-test/fast-*/plan.json` 记录来源、入选文件、入口、用例 ID 和构建方式 |
+| `make regression-failed FROM=.alex-test/regression-…` | 在本机按两台 Mac 失败用例 ID 的并集复验，核对项目入口和文件。Go 复验所属顶层测试，核对原失败子场景。也接受上次本机定向结果目录，原回执保留 | 新的 `.alex-test/fast-*/plan.json` 记录来源、入选文件、入口、用例 ID 和构建方式 |
+| `make regression-failed-mbp FROM=.alex-test/regression-…` | 只在原 MBP 复验这台机器的失败用例，使用原 Playwright ID、文件和项目入口。接受原双机整轮目录，可指定 `REUSE_FROM` | 新的 `.alex-test/fast-mbp-*/`，回读 `plan.json`、`mbp.log`、`mbp/flows.json` 和 `timings.json` |
 | `make regression-failed-linux FROM=.alex-test/regression-…` | 在本机已有的 Linux 容器服务里复验原 Linux 失败的 Go 顶层用例，核对原有全部子项。也可直接指定原 `linux/` 或 `make linux` 的结果目录 | 独立的 `.alex-test/fast-linux-*/`，只用于定位 Linux Go 问题，不能作为完整 Linux 或发布回执 |
 | `make regression-failed FROM=.alex-test/regression-… RETRY_FILES=1` | 扩大到失败用例所在的完整文件，包括全部适用入口。旧格式 ID 或缺少整份文件时自动使用此范围 | 同样保留原 ID 核对，定向结果不能用于发布 |
 | `make regression-webkit` | 补充执行 WebKit 的域名会话、任务结果、分工、主题、设置、窄屏提示和长文检查。加 `REUSE_FROM=.alex-test/fast-…` 可指定本工作树同提交保留程序，摘要或提交不符会停止 | 独立的 `.alex-test/webkit-*/report/index.html` 和 `flows.json`。检查全部项目和编号，仅证明 WebKit 引擎及模拟视口 |
@@ -153,6 +154,12 @@ make e2e-replay
 定向复验并行运行 Go 和页面检查，任一方失败都保留另一方的结果。查看 `timings.json` 可核对各自耗时、退出码和总耗时。Playwright 读取一次性失败清单，报告器和复验命令分别核对 ID。漏测、额外用例、重复、入口错配、跳过及失败后重试通过都不能算通过。原记录缺失且无法确认范围时停止复验，并指出缺项。
 
 有 Linux 回执时，先分别核对两个系统的 Go 结果，再把失败用例合并到本机复验计划。两端都失败的同一顶层用例只在本机跑一次，仍逐一核对失败的子场景。原 Linux 的失败保存在 `plan.json` 的 `linux_pending` 中。本机通过但 Linux 待复验时，脚本退出码为 3，`make` 会报告非零。后续本机定向复验继续保留这一状态，Linux 结果请从同提交的独立验证中读取。原 Linux 为 `not_run` 时单独提示未运行。
+
+#### 在原 MBP 复验
+
+原 `build.log` 和 `mbp.log` 的版本、提交与程序摘要须一致，以 `mbp/flows.json` 的完整失败清单为准。默认先核对本工作树保留的原程序，不匹配时从当前工作树构建。显式指定的 `REUSE_FROM` 必须通过同一干净提交和程序摘要校验。复验仍通过 `ALEX_MBP_HOST` 指定的现有连接执行，校验目标主机名与原记录一致且不同于本机，主机改名后需重新做双机验收。
+
+计划分别记录原程序和复验程序的身份。只有远端进程正常结束、本轮执行标记和程序摘要匹配、`scope=selected` 且原失败 ID 和入口逐项一次通过，才报告 MBP 定向通过。工作树未提交的改动会标记 `-dirty`。原回执保持不变，发布仍取同一候选的完整双机验收。
 
 #### 单独复验 Linux 失败的 Go 用例
 

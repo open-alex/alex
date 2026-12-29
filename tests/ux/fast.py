@@ -139,7 +139,7 @@ CI_FILES = {
     ".github/workflows/ci.yml", "Makefile", "tests/linux.sh", "scripts/ci_result.py",
     *("tests/ux/" + file for file in (
         "watch.js", "fast.py", "linux-retry.py", "browser_batches.py", "browser-costs.json", "browser-inventory.js", "go-tests.sh", "go-names.py", "hub-costs.json",
-        "gates.py", "gate-audit.mjs", "run.sh", "mbp.sh", "offline-vars.txt",
+        "gates.py", "gate-audit.mjs", "run.sh", "mbp.sh", "mbp_retry.py", "offline-vars.txt",
     )),
 }
 
@@ -296,6 +296,8 @@ def failed_from(source):
     # can leave no selected/ directory, even when Go also failed.
     plan_path = source / "plan.json"
     previous = json.loads(plan_path.read_text()) if plan_path.is_file() else {"specs": []}
+    if previous.get("scope") == "selected-mbp":
+        raise ValueError("MBP 定向结果不作为本机复验依据，请指定原回归根目录")
     if previous.get("scope") == "selected-linux":
         raise ValueError("Linux 定向结果不作为本机复验依据，请指定原回归根目录")
     if not isinstance(previous["specs"], list):
@@ -503,7 +505,7 @@ def go_failures(source, previous, timings):
 def saved_candidate(source, out):
     """Reuse only this checkout's retained binary. Validate a private copy before running it."""
     binary, log = source / "alex", source / "build.log"
-    if (source.parent != ROOT / ".alex-test" or not re.fullmatch(r"regression-\d{8}-\d{6}\.[A-Za-z0-9]+|fast-[a-z0-9_]{8}", source.name)
+    if (source.parent != ROOT / ".alex-test" or not re.fullmatch(r"regression-\d{8}-\d{6}\.[A-Za-z0-9]+|fast-(?:mbp-)?[a-z0-9_]{8}", source.name)
             or any(not f.is_file() or f.is_symlink() for f in (binary, log))):
         return None
     try:
