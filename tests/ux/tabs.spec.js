@@ -1,7 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 import { frames, NOW, sample, still, thread, threads } from "./sidebar.js";
 
-// 顶上的标签：总台固定在最前，每条打开的对话一格，菜单里的页共用一格。选中的是哪个只看地址。
+// 顶上的标签：总台固定在最前，每条打开的对话一格，新对话一格，菜单里的页共用一格。选中的是哪个只看地址。用起来和 Chrome 的一样。
 const strip = (page) => page.getByRole("tablist", { name: "打开着的" });
 const tabs = (page) => strip(page).getByRole("tab");
 const tab = (page, name) => strip(page).getByRole("tab", { name, exact: true });
@@ -110,14 +110,14 @@ test("先变窄再横着滚，四个字的名字不截断", async ({ page }) => 
   await capture(page, "eight");
 });
 
-test("选中的标签和正文连成一片，左栏收起后正文到窗口左边", async ({ page }) => {
+test("选中的标签填了底色、整栏高都点得到，左栏收起后正文到窗口左边", async ({ page }) => {
   await sample(page);
   await page.goto("/");
   await row(page, "搬家清单").click();
   await still(page);
   const join = () => page.evaluate(() => {
     const on = document.querySelector(".tab[aria-selected=true]"), main = document.querySelector("main");
-    return [getComputedStyle(on).backgroundColor, Math.round(on.getBoundingClientRect().bottom - main.getBoundingClientRect().top), Math.round(main.getBoundingClientRect().left)];
+    return [getComputedStyle(on.querySelector(".tab-content")).backgroundColor, Math.round(on.getBoundingClientRect().bottom - main.getBoundingClientRect().top), Math.round(main.getBoundingClientRect().left)];
   });
   const [paper, gap, left] = await join();
   expect(gap).toBe(0);
@@ -131,6 +131,101 @@ test("选中的标签和正文连成一片，左栏收起后正文到窗口左�
   expect((await join())[2], "收着也记得").toBe(0);
   await page.getByRole("button", { name: "打开左侧栏" }).click();
   await expect.poll(async () => (await join())[2]).toBe(304);
+});
+
+test("一样宽、叉一直在，加号挨着最后一个，开的新对话自己占一格", async ({ page }) => {
+  await sample(page);
+  await page.goto("/settings");
+  await row(page, "搬家清单").click();
+  await row(page, "阳台浇水提醒").click();
+  await page.mouse.move(700, 600);
+  await still(page);
+  const boxes = await strip(page).locator(".tab:not([data-tid=home])").evaluateAll((all) => all.map((el) => [el.offsetWidth, getComputedStyle(el.querySelector(".x")).opacity > 0.5]));
+  expect(boxes).toEqual([[220, true], [220, true], [220, true]]);
+  const plus = page.getByRole("button", { name: "新标签", exact: true });
+  const last = async () => { const [a, b] = [await tabs(page).last().boundingBox(), await plus.boundingBox()]; return b.x - a.x - a.width; };
+  expect(await last()).toBeGreaterThanOrEqual(0);
+  expect(await last()).toBeLessThan(8);
+  await capture(page, "three");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await still(page);
+  await capture(page, "three-dark");
+  await plus.click();
+  await expect(page).toHaveURL(/\/c$/);
+  await expect(page.locator("main .composer-editor")).toBeFocused();
+  expect(await names(page), "设置还在，不被顶掉").toEqual(["总台", "设置", "搬家清单", "阳台浇水提醒", "新对话"]);
+  await tab(page, "搬家清单").click();
+  await tab(page, "新对话").click();
+  await row(page, "照片备份").click();
+  await expect.poll(() => names(page), "从新对话去了一条，就用那一格").toEqual(["总台", "设置", "搬家清单", "阳台浇水提醒", "照片备份"]);
+});
+
+test("拖着排，别的当场让开，排到哪儿刷新后还在；Esc 放回去，总台前面排不进去", async ({ page }) => {
+  await sample(page);
+  await page.goto("/");
+  for (const name of ["搬家清单", "阳台浇水提醒", "照片备份"]) await row(page, name).click();
+  await still(page);
+  const middle = async (name) => { const b = await tab(page, name).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const [x, y] = await middle("照片备份"), [first] = await middle("搬家清单");
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 60, y, { steps: 4 });
+  await page.mouse.move(first, y, { steps: 12 });
+  await expect.poll(async () => (await middle("搬家清单"))[0], "让开一格").toBeCloseTo(first + 220, 0);
+  await capture(page, "dragging");
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  expect(await names(page)).toEqual(["总台", "搬家清单", "阳台浇水提醒", "照片备份"]);
+  await still(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(100, y, { steps: 15 });
+  await expect.poll(async () => (await middle("搬家清单"))[0]).toBeCloseTo(first + 220, 0);
+  await page.mouse.up();
+  const now = ["总台", "照片备份", "搬家清单", "阳台浇水提醒"];
+  await expect.poll(() => names(page)).toEqual(now);
+  await expect(page).toHaveURL(/\/c\/thr_photo$/);
+  await page.reload();
+  await expect.poll(() => names(page)).toEqual(now);
+  // 按下就选中。
+  await page.mouse.move(...(await middle("搬家清单")));
+  await page.mouse.down();
+  await expect(chosen(page)).toHaveAttribute("title", "搬家清单");
+  await page.mouse.up();
+  await page.keyboard.press("Alt+ArrowRight");
+  await expect.poll(() => names(page), "键盘也能挪").toEqual(["总台", "照片备份", "阳台浇水提醒", "搬家清单"]);
+});
+
+test("连着关几个，下一个叉就在手底下，指针离开才变宽", async ({ page }) => {
+  await page.clock.install({ time: new Date(NOW) });
+  await sample(page);
+  await page.goto("/");
+  for (const name of ["搬家清单", "阳台浇水提醒", "照片备份", "菜谱整理", "周报模板", "值班手册"]) await row(page, name).click();
+  await tab(page, "搬家清单").click();
+  const cross = await chosen(page).getByRole("button").boundingBox(), at = [cross.x + cross.width / 2, cross.y + cross.height / 2];
+  for (const left of [6, 5, 4]) {
+    await page.mouse.click(...at);
+    await expect(tabs(page)).toHaveCount(left);
+  }
+  const held = (await chosen(page).boundingBox()).width;
+  await page.mouse.move(700, 600);
+  await expect.poll(async () => (await chosen(page).boundingBox()).width).toBeGreaterThan(held + 20);
+});
+
+test("箭头里看全名、按名字找、回车就到", async ({ page }) => {
+  await sample(page);
+  await page.goto("/");
+  for (const name of ["搬家清单", "阳台浇水提醒", "照片备份"]) await row(page, name).click();
+  await page.getByRole("button", { name: "查找标签" }).click();
+  const box = page.getByRole("dialog", { name: "打开着的" });
+  await expect(box.getByRole("radio")).toHaveCount(4);
+  await expect(box.getByRole("radio", { checked: true })).toHaveText("照片备份");
+  await capture(page, "find");
+  await box.getByPlaceholder("按名字找").fill("浇水");
+  await expect(box.getByRole("radio")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(box).toHaveCount(0);
+  await expect(chosen(page)).toHaveAttribute("title", "阳台浇水提醒");
 });
 
 test.describe("手机", () => {
@@ -150,7 +245,7 @@ test.describe("手机", () => {
 test.describe("旧地址", () => {
   test.use({ entry: "domain" });
   // 地址，菜单上亮的那一项，标签上写的，页面自己的标题
-  const pages = [["/progress", "事项", "事项", "事项"], ["/missions", "事项", "事项", "事项"], ["/c", "对话", "对话", "新对话"], ["/projects", "项目", "项目", "项目"], ["/automations", "自动化", "自动化", "自动化与渠道"], ["/repositories", "仓库", "仓库", "仓库"],
+  const pages = [["/progress", "事项", "事项", "事项"], ["/missions", "事项", "事项", "事项"], ["/c", "对话", "新对话", "新对话"], ["/projects", "项目", "项目", "项目"], ["/automations", "自动化", "自动化", "自动化与渠道"], ["/repositories", "仓库", "仓库", "仓库"],
     ["/nodes", "设备", "设备", "设备"], ["/knowledge", "知识库", "知识库", "知识库"], ["/settings", "设置", "设置", "设置"], ["/channels", "设置", "渠道", "渠道"], ["/profiles", "设置", "Profile", "Profile"], ["/models", "设置", "模型", "模型与执行器"], ["/telemetry", "设置", "可观测", "可观测与用量"]];
   for (const width of [1440, 1066])
     test(width + "px 都落在自己那一页，菜单上亮的、标签上写的对得上", async ({ page }) => {
