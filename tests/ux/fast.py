@@ -37,7 +37,8 @@ FEATURE_FLOWS = {
     r"/(?:hub/(?:missions_http|timeline)|store/(?:store_mission|mission_run|timeline))(?:_test)?[.]go|/(?:taskoutcome|missionreply|markdownmessage|answer|answerrow|resultrow|words|talk|tablereader)[.]tsx": {"partial-table"},
     r"/(?:chat|lib)/composer[.]tsx|/chatpage[.]tsx": {"composer", "composer-hints"},
     r"/(?:skin[.]css|skin[.]ts)$": {"skin"},
-    r"/(?:lib/permission[.]ts|adapter/(?:agy|permission)(?:_test)?[.]go|hub/permission(?:_test)?[.]go)$": {"permission-receipt"},
+    r"/(?:lib/permission[.]ts|adapter/(?:agy|permission|claude)(?:_test)?[.]go|hub/permission(?:_note)?(?:_test)?[.]go|chat/composer[.]tsx)$": {"permission-receipt"},
+    r"/adapter/(?:permission|claude)(?:_test)?[.]go$": {"mobile-composer"},
     r"/(?:hub/(?:quota_relay|limit_wait)|node/limits)(?:_test)?[.]go": {"limits"},
     r"/(?:hub/(?:uncommitted|uncommitted_desk|project_delivery)|node/project_job)(?:_test)?[.]go": {"uncommitted"},
     r"/shell/(?:shell|commandpalette)[.]tsx": {"palette"},
@@ -139,7 +140,7 @@ def changed():
 CI_FILES = {
     ".github/workflows/ci.yml", "Makefile", "tests/linux.sh", "scripts/ci_result.py",
     *("tests/ux/" + file for file in (
-        "watch.js", "fast.py", "linux-retry.py", "browser_batches.py", "browser-costs.json", "browser-inventory.js", "go-tests.sh", "go-names.py", "hub-costs.json",
+        "watch.js", "fast.py", "web_cache.py", "linux-retry.py", "browser_batches.py", "browser-costs.json", "browser-inventory.js", "go-tests.sh", "go-names.py", "hub-costs.json",
         "gates.py", "gate-audit.mjs", "run.sh", "mbp.sh", "mbp_retry.py", "offline-vars.txt",
     )),
 }
@@ -562,7 +563,7 @@ def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
     with tempfile.TemporaryDirectory(prefix="alex-quick-") as temp:
         root = Path(temp)
         if not binary:
-            if run(["bash", HERE / "build.sh", root], out / "build.log"):
+            if run(["bash", HERE / "build.sh", root, "--quick-web"], out / "build.log"):
                 return 1
             binary = root / "bin/alex"
             if os.environ.get("ALEX_KEEP_TEST_BUILD") == "1" and out.parent == ROOT / ".alex-test":

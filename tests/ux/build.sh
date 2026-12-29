@@ -11,9 +11,14 @@ cp -R tests/{e2e,scenarios,fixtures,checks,linux.sh} "$dest/tests/"
 cp tests/ux/*.{sh,py} tests/ux/{hub-costs.json,browser-costs.json,browser-inventory.js,offline-vars.txt} "$dest/tests/ux/"
 cp -R evals .github "$dest/"
 cp -R web/{src,index.html,package.json,package-lock.json,tsconfig.json,vite.config.ts,lingui.config.ts,words.mjs} "$dest/web/"
+helper="$PWD/tests/ux/web_cache.py"
 cd "$dest"
-npm --prefix web ci --prefer-offline --no-fund --no-audit
-npm --prefix web run build
+if [[ ${2:-} == --quick-web ]]; then
+  python3 -B "$helper"
+else
+  npm --prefix web ci --prefer-offline --no-fund --no-audit
+  npm --prefix web run build
+fi
 go build -ldflags "$flags" -o bin/alex ./cmd/alex
 bin/alex version
 shasum -a 256 bin/alex
