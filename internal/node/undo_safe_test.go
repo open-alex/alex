@@ -13,8 +13,10 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -370,20 +372,42 @@ func TestUndoIsNotOfferedWhenOneWorkedAroundIt(t *testing.T) {
 	}
 }
 
+// Concurrent hdiutil invocations can block each other even for different
+// images. Only serialize the short disk operations, not the actual tests.
+// A stalled command must identify its stage and fail this case before the
+// package-wide deadline kills the test program and leaves the child behind.
+var testImageMu sync.Mutex
+
+func testImageCommand(ctx context.Context, args ...string) error {
+	testImageMu.Lock()
+	defer testImageMu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "hdiutil", args...)
+	cmd.WaitDelay = 2 * time.Second
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("hdiutil %s: %w: %s", args[0], errors.Join(err, ctx.Err()), out)
+	}
+	return nil
+}
+
 // newDisk makes a disk of its own, of the kind asked for.
 func newDisk(t *testing.T, size, kind string) string {
 	t.Helper()
 	place := filepath.Join(t.TempDir(), "disk")
 	image := filepath.Join(t.TempDir(), "disk.dmg")
-	run := func(name string, args ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(t.Context(), name, args...).CombinedOutput(); err != nil {
-			t.Fatalf("%s %v: %v: %s", name, args, err, out)
-		}
+	if err := testImageCommand(t.Context(), "create", "-quiet", "-size", size, "-fs", kind, "-volname", "alex-test", image); err != nil {
+		t.Fatalf("create %s image of %s: %v", kind, size, err)
 	}
-	run("hdiutil", "create", "-quiet", "-size", size, "-fs", kind, "-volname", "alex-test", image)
-	run("hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", place, image)
-	t.Cleanup(func() { _ = exec.Command("hdiutil", "detach", "-quiet", "-force", place).Run() })
+	if err := testImageCommand(t.Context(), "attach", "-quiet", "-nobrowse", "-mountpoint", place, image); err != nil {
+		t.Fatalf("attach %s image of %s: %v", kind, size, err)
+	}
+	t.Cleanup(func() {
+		if err := testImageCommand(context.Background(), "detach", "-quiet", "-force", place); err != nil {
+			t.Errorf("detach %s image of %s: %v", kind, size, err)
+		}
+	})
 	real, err := filepath.EvalSymlinks(place)
 	if err != nil {
 		t.Fatal(err)
