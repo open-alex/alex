@@ -369,15 +369,11 @@ func startsOfTurns() []startOfTurn {
 				sendWaiting(w.Context(), w.h)
 				return w.next()
 			}},
-		{"the device restarted and goes on by itself", there, []string{"continueInterrupted"},
-			func(_, _, picked domain.PermissionMode) bool { return picked != domain.PermBypass },
+		{"the device restarted and goes on by itself", there, []string{"continueInterrupted"}, anyTier,
 			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
 				tell(w.T, w.h, id, words, picks(picked))
 				cmd := w.next()
-				if cmd.PermissionMode == domain.PermBypass { // it does not, see TestFullAccessDoesNotGoOnByItself
-					return cmd
-				}
-				w.mac.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "cli-" + string(cmd.SessionID), "checkpoint_ready": true})
+				w.mac.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "cli-" + string(cmd.SessionID), "checkpoint_ready": true, "unrestricted": true})
 				w.mac.drop()
 				w.mac.connect()
 				waitForCondition(w.T, 5*time.Second, func() bool {
@@ -1147,7 +1143,8 @@ func TestWhatHasNotBegunGoesByWhatIsAllowedByThen(t *testing.T) {
 	}
 }
 
-// A turn in full access that was cut off does not go on by itself.
+// A turn in full access that was cut off does not go on by itself unless its device says
+// that it may, see TestFullAccessGoesOnAfterItsDeviceRestarted. Older ones do not.
 func TestFullAccessDoesNotGoOnByItself(t *testing.T) {
 	for _, tier := range []domain.PermissionMode{domain.PermAuto, domain.PermBypass} {
 		t.Run(string(tier), func(t *testing.T) {

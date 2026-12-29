@@ -154,6 +154,7 @@ type sessionAccess struct {
 	stopped    bool // the owner asked for this turn to end
 	stuck      bool // its CLI never got going and is being ended
 	checkpoint bool
+	free       bool // see unrestricted
 	change     *observation
 }
 
@@ -283,6 +284,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		ads = append(ads, ad)
 	}
 	d.mu.Unlock()
+	d.endLeftBehind(ctx)
 	d.leaves(ctx, "")
 	d.unlock()
 	// Start event pumps for each adapter once.
@@ -1094,7 +1096,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		return
 	}
 	a := d.access[p.SessionID]
-	a.socket, a.checkpoint, a.change = socket, checkpoint != "", observed
+	a.socket, a.checkpoint, a.free, a.change = socket, checkpoint != "", box == d && d.unrestricted(p), observed
 	a.roots = append([]string(nil), scopes...)
 	if p.CWD == "" || p.CWD == "." {
 		a.dir = cwd
@@ -1344,9 +1346,15 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 	defer d.eventMu.Unlock()
 	d.mu.Lock()
 	id := d.activeCommands[sessionID]
-	canResume := d.access[sessionID].checkpoint
+	canResume, free := d.access[sessionID].checkpoint, d.access[sessionID].free
 	stopped := false
 	over := eventType == protocol.EventSessionCompleted || eventType == protocol.EventSessionError
+	if over && (d.closed || ctx.Err() != nil) {
+		// This program is ending, and its executors with it. That is no end of the
+		// turn: it goes on once the device is back.
+		d.mu.Unlock()
+		return
+	}
 	if over {
 		if a, ok := d.access[sessionID]; ok {
 			stopped = a.stopped
@@ -1364,6 +1372,9 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 			data["command_id"] = id
 			if eventType == protocol.EventSessionStarted && canResume {
 				data["checkpoint_ready"] = true
+				if free {
+					data["unrestricted"] = true
+				}
 			}
 			if strings.HasPrefix(id, "mbx_") {
 				data["mission_item_id"] = id

@@ -328,8 +328,10 @@ func TestContinueReachesTheSameNativeSession(t *testing.T) {
 		}},
 		{"设备重启", "busy", func(s *resumeSite, tid domain.ThreadID) {
 			s.leave()
+			s.mood("fine")
 			s.arrive()
-			s.ends(tid, domain.SessionOutcomeUnknown)
+			s.ends(tid, domain.SessionCompleted) // by itself
+			s.busyWith(3)
 		}},
 	}
 	run := func(entry string, harness domain.HarnessKind) {
@@ -352,10 +354,14 @@ func TestContinueReachesTheSameNativeSession(t *testing.T) {
 						t.Fatalf("another conversation took over (%s)", next.RouteReason)
 					}
 					v := s.ends(first.ThreadID, domain.SessionCompleted)
-					if got := s.turns(); len(got) != 3 || got[1] != got[0] || got[2] != got[0] {
-						t.Errorf("the executor was handed %v, want the same one three times", got)
+					heard, times := "端口用 8080 开始改配置 继续", 3
+					if c.name == "设备重启" {
+						heard, times = "端口用 8080 开始改配置 ", 4
 					}
-					if answer := v.Messages[len(v.Messages)-1].Content; !strings.Contains(answer, "端口用 8080 开始改配置 继续") {
+					if got := s.turns(); len(got) != times || len(slices.Compact(slices.Clone(got))) != 1 {
+						t.Errorf("the executor was handed %v, want the same one %d times", got, times)
+					}
+					if answer := v.Messages[len(v.Messages)-1].Content; !strings.Contains(answer, heard) || !strings.HasSuffix(strings.TrimSpace(answer), "继续") {
 						t.Errorf("it only remembers: %s", answer)
 					}
 					if v.Session.ID != first.SessionID || v.Session.Harness != harness {

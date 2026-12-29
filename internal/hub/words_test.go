@@ -196,9 +196,9 @@ func TestADeviceThatStartedAgainSpeaksAnew(t *testing.T) {
 		t.Fatalf("%+v", next)
 	}
 	mac.says(next, "1", "我先核对日志和进程。")
-	wantWords(t, h, res.ThreadID, "我：讲讲苏州", "半截：脚本还在运行，我会继续等这次运行", "正在说：我先核对日志和进程。")
+	wantWords(t, h, res.ThreadID, "我：讲讲苏州", "半截：脚本还在运行，我会继续等这次运行", "告知：设备重启过，已接着做。", "正在说：我先核对日志和进程。")
 	mac.answers(next, "我先核对日志和进程。")
-	wantWords(t, h, res.ThreadID, "我：讲讲苏州", "半截：脚本还在运行，我会继续等这次运行", "答：我先核对日志和进程。")
+	wantWords(t, h, res.ThreadID, "我：讲讲苏州", "半截：脚本还在运行，我会继续等这次运行", "告知：设备重启过，已接着做。", "答：我先核对日志和进程。")
 }
 
 // Whoever takes over is told how far the first one came, and the page keeps it.

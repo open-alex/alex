@@ -363,7 +363,7 @@ func retireApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended do
 }
 
 func voidApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended domain.SessionStatus, resolver string) {
-	how, finished := say.T("任务已停下"), false
+	how, finished, goesOn := say.T("任务已停下"), false, ended == domain.SessionRunning
 	switch ended {
 	case domain.SessionInterrupted:
 		how, resolver = say.T("已叫停"), "stopped"
@@ -372,6 +372,8 @@ func voidApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended doma
 		how = say.T("对话已转到终端")
 	case domain.SessionCompleted:
 		how, finished = say.T("这一轮已经结束"), true
+	case domain.SessionRunning: // it goes on after its device was restarted, and the program asks again
+		how = say.T("设备重启过")
 	default:
 		return
 	}
@@ -381,8 +383,11 @@ func voidApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended doma
 	}
 	for _, a := range list {
 		text, note, by := say.T("%s，等你批准的「%s」没有执行。要继续就直接说。", how, "%s"), "", resolver
+		if goesOn {
+			text = say.T("%s，等你批准的「%s」没有执行。接着做时还要用到，会再问你。", how, "%s")
+		}
 		switch {
-		case a.Status == domain.ApprovalPending && (!finished || !isToolAsk(a.ID)):
+		case a.Status == domain.ApprovalPending && (!finished && !goesOn || !isToolAsk(a.ID)):
 		case a.Status == domain.ApprovalApproved && !a.Heard && !finished && !isToolAsk(a.ID):
 			text, note, by = say.T("%s，设备没有确认收到你的批准，「%s」可能没有执行，请先核对。", how, "%s"), say.T("设备没有确认收到，请先核对"), "unconfirmed"
 		default:

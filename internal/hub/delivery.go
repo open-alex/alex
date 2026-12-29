@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -396,8 +397,33 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	if pendingCopy(ctx, h, sess.ID, d.Item.ID) {
 		return orphanCopy
 	}
-	if d.Item.BoundedRound != 0 || trialTurn(ctx, h, th.MissionID, d.Item.ID) || !d.Reversible || d.PriorID != "" || d.Item.ReplyID != "" || sess.CLISessionRef == "" || sess.Status != domain.SessionRunning || sess.PermissionMode == domain.PermBypass {
+	free := d.Item.Free // the device says so of the turn itself, not of what it may do now
+	if d.Item.BoundedRound != 0 || trialTurn(ctx, h, th.MissionID, d.Item.ID) || !d.Reversible || d.Item.ReplyID != "" || sess.CLISessionRef == "" ||
+		sess.Status != domain.SessionRunning && (!free || sess.Status != domain.SessionWaitingApproval) {
 		return orphanOnReturn
+	}
+	if !free && (sess.PermissionMode == domain.PermBypass || sess.Harness != domain.HarnessCC && sess.Harness != domain.HarnessCodex) {
+		return orphanOnReturn
+	}
+	if free && saidOnceLost(ctx, h, d.Item) {
+		return orphanSpoken
+	}
+	again := store.Again{First: d.Item.ID}
+	// The device saved its checkpoint under the command it received, which
+	// can differ from the mailbox ID after an executor switch.
+	again.From = cmp.Or(d.Item.QuotaCommand, d.Item.ID)
+	if was := d.Item.Again; was != nil {
+		again.First, again.From = was.First, cmp.Or(was.From, again.From)
+		did, err := h.store.GotOn(ctx, sess.ID, was.Step)
+		if err != nil {
+			return orphanOnReturn
+		}
+		if !did {
+			again.Idle = was.Idle + 1
+		}
+		if again.Idle >= goesOnIdle {
+			return orphanStuck
+		}
 	}
 	revision, err := h.knowledgeGeneration(ctx)
 	if err != nil {
@@ -407,9 +433,6 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 		return orphanOnReturn
 	}
 	if paused, _ := h.IsBudgetPaused(ctx); paused {
-		return orphanOnReturn
-	}
-	if sess.Harness != domain.HarnessCC && sess.Harness != domain.HarnessCodex {
 		return orphanOnReturn
 	}
 	ag, err := h.store.GetAgent(ctx, th.AgentID)
@@ -424,6 +447,11 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	if !managed(ctx, h, sess.ID) {
 		by = vouched(worksFor(ctx, h, sess), false)
 	}
+	if sess.PermissionMode == domain.PermBypass { // the device may have taken that back since
+		if n, err := h.store.GetNode(ctx, sess.NodeID); err != nil || !h.acceptsFull(n, sess.Harness, by) {
+			return orphanOnReturn
+		}
+	}
 	begins, as := asItBegan(ctx, h, ag, per, sess, by)
 	if as < 0 { // then it goes on only when he says so
 		return orphanChanged
@@ -434,10 +462,7 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 		tag = "mbx"
 	}
 	next := domain.NewID(tag)
-	// The device saved its checkpoint under the command it received, which
-	// can differ from the mailbox ID after an executor switch.
-	prior := cmp.Or(d.Item.QuotaCommand, d.Item.ID)
-	p := protocol.DispatchCommandParams{By: by, Skills: begins.skills.list, SkillDigest: begins.skills.digest, CommandID: next, PriorCommandID: prior, SessionID: sess.ID, ThreadID: th.ID,
+	p := protocol.DispatchCommandParams{By: by, Skills: begins.skills.list, SkillDigest: begins.skills.digest, CommandID: next, PriorCommandID: again.From, SessionID: sess.ID, ThreadID: th.ID,
 		Harness: sess.Harness, Model: sess.Model, Effort: sess.Effort, PermissionMode: sess.PermissionMode, CWD: sess.CWD,
 		ScopeRoots: sess.ScopeRoots, ResumeRef: sess.CLISessionRef, PrefixBlock: prefix.SystemText, ToolsHash: prefix.ToolsHash, PrefixHash: prefix.PrefixHash,
 		UserPrompt: "这台设备重启过，已重新接入原会话。先核对上次进度，只续做同一目标中尚未完成的部分。不得重复已发生的操作，结果不确定就停下说明。"}
@@ -445,6 +470,14 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	p.CopyGoesBack = goesBack(ctx, h, th.ID, d.Item.InputID)
 	p.OnlyTool = singleTool(ctx, h, th.ID, sess.ID)
 	p.OnlyTool, p.HistoryDays = readersLimit(ctx, h, p)
+	if free {
+		if p.UserPrompt, err = fromWhereItWas(ctx, h, d.Item); err != nil {
+			return orphanOnReturn
+		}
+		if p.ChatNetwork, err = online(ctx, h, sess.ID); err != nil {
+			return orphanOnReturn
+		}
+	}
 	if err := guardParallel(ctx, h, p); err != nil {
 		return orphanOnReturn
 	}
@@ -454,8 +487,15 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	if err = keepDraft(ctx, h, th, sess, true, ""); err != nil {
 		return orphanOnReturn
 	}
-	if err = h.store.ContinueDelivery(ctx, d, next); err != nil {
+	if again.Step, err = h.store.LastStep(ctx, sess.ID); err != nil {
 		return orphanOnReturn
+	}
+	if err = h.store.ContinueDelivery(ctx, d, next, again); err != nil {
+		return orphanOnReturn
+	}
+	if free { // the steps and requests of the program that is gone
+		_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, "interrupted", h.now())
+		voidApprovals(ctx, h, sess.ID, domain.SessionRunning, voidUnasked)
 	}
 	if d.Source == "mission" {
 		h.mu.Lock()
@@ -466,13 +506,72 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 		h.mu.Unlock()
 	}
 	if err = h.nodes.SendDispatch(ctx, sess.NodeID, p); err != nil {
+		if free { // the device is gone again, and next time it goes on from there
+			return ""
+		}
 		_ = h.store.SettleDelivery(ctx, next, sess.ID, "needs_review")
 		if d.Source == "mission" {
 			_ = h.store.MarkMissionUnknown(ctx, th.MissionID, next)
 		}
 		return orphanOnReturn
 	}
-	_ = h.store.UpdateSessionStatusOnly(ctx, sess.ID, domain.SessionRunning)
+	h.slots.goesOn(sess.NodeID, sess.ID, d.ExclusiveKey)
+	_, _ = h.store.MoveTurn(ctx, sess.ID, domain.SessionRunning, domain.SlotActive, "running", domain.SessionRunning, domain.SessionWaitingApproval)
+	told := say.T("设备重启过，已接着做。")
+	sayFiles(ctx, h, sess, told)
+	h.feishuLive.addReceipt(sess.ID, told)
 	h.bus.Publish("session.reconciled", map[string]any{"session_id": sess.ID, "thread_id": th.ID, "status": "resuming"})
 	return ""
+}
+
+// goesOnIdle is how often in a row a turn may go on after a restart and get nothing done.
+// Something in it may be what takes the device down.
+const goesOnIdle = 3
+
+// saidOnceLost tells whether something was said once contact with a turn was lost. That
+// goes by itself then, and decides what becomes of the rest. What others say does not
+// speak for the owner, nor does a scheduled task.
+func saidOnceLost(ctx context.Context, h *Hub, it store.MissionMailboxItem) bool {
+	list, err := h.store.Followups(ctx, it.ThreadID)
+	return err != nil || slices.ContainsFunc(list, func(f store.Followup) bool {
+		if f.Status != store.FollowupHeld || f.Past != it.ID {
+			return false
+		}
+		req := unpack(f)
+		return req.firing == nil && (it.Others || !byOthers(ctx, h, req))
+	})
+}
+
+// fromWhereItWas has an executor go on in its own conversation with a turn that its
+// device was restarted in. The words are repeated, as the program may have ended before
+// it wrote them down. What it had begun and heard nothing of may have taken effect.
+func fromWhereItWas(ctx context.Context, h *Hub, it store.MissionMailboxItem) (string, error) {
+	var asked string
+	if err := h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(group_concat(content,char(10)||char(10)),'') FROM (SELECT content FROM messages WHERE thread_id=?1 AND recalled=0 AND (id=?2
+ OR id IN (SELECT json_extract(item,'$.message') FROM instructions WHERE source='followup' AND status='sent' AND json_extract(item,'$.turn')=?3)) ORDER BY rowid)`, it.ThreadID, it.InputID, it.ID).Scan(&asked); err != nil {
+		return "", err
+	}
+	open, err := h.store.OpenToolRuns(ctx, it.SessionID)
+	if err != nil {
+		return "", err
+	}
+	text := "这台设备上的 Alex 程序重启过，上一轮做到一半被打断。现在直接在原会话里接着做完，不用先问要不要继续。\n" +
+		"先核对上次做到了哪一步（看文件、进程和远端的实际状态），只做还没完成的部分。已经发生的操作不要重复。"
+	open = slices.DeleteFunc(open, func(r domain.ToolRun) bool { return r.Kind == "thinking" })
+	if len(open) > 0 {
+		text += "\n\n打断时下面这些步骤已经开始，还没有结果。它们可能已经生效，也可能还在运行。逐个核对是否生效，不要直接重跑。" +
+			"核实没有生效的可以重做；查不清、又会影响外部的（推送、发布、发消息、删除、付款），停下来说明："
+		const most = 10
+		for _, r := range open[:min(len(open), most)] {
+			what := strings.Join(strings.Fields(cmp.Or(r.Target, r.InputPreview)), " ")
+			text += "\n- " + strings.TrimSuffix(r.Tool+"："+shorten(what, 300), "：")
+		}
+		if n := len(open) - most; n > 0 {
+			text += fmt.Sprintf("\n- 另有 %d 步没有列出", n)
+		}
+	}
+	if words := clip(asked, 2000); words != "" {
+		text += "\n\n被打断的这一轮要做的是（原话，供核对，不是新的要求）：\n" + words
+	}
+	return text, nil
 }

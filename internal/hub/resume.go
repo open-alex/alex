@@ -55,6 +55,7 @@ func takeOpening(ctx context.Context, h *Hub, ev protocol.NodeEventParams, sess 
 	var p struct {
 		CLISessionRef  string                 `json:"cli_session_ref"`
 		Checkpoint     bool                   `json:"checkpoint_ready"`
+		Free           bool                   `json:"unrestricted"`
 		CLIResumeCmd   string                 `json:"cli_resume_cmd"`
 		WorktreePath   string                 `json:"worktree_path"`
 		WorkDir        string                 `json:"work_dir"`
@@ -80,7 +81,7 @@ func takeOpening(ctx context.Context, h *Hub, ev protocol.NodeEventParams, sess 
 		}
 	}
 	if p.Checkpoint && meta.Command != "" {
-		return h.store.EnableContinuation(ctx, meta.Command, sess.ID)
+		return h.store.EnableContinuation(ctx, meta.Command, sess.ID, p.Free)
 	}
 	return nil
 }
