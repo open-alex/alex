@@ -254,7 +254,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       device.leave();
     });
 
-    test("途中补一句，已经写出来的一帧都不没，展开的过程也不收起来；答完以后看全文，补话之前写的也在", async ({ page, request, site }) => {
+    test("途中补一句，那张卡一帧都不没，还是原来那一张；答完以后看全文，补话之前写的也在", async ({ page, request, site }) => {
       const device = await laptop(request, site, { answers: { "hub.steer_turn": () => ({}) } });
       await page.goto("/");
       await say(page, "整理值班手册");
@@ -264,19 +264,15 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       job.used("t1", "ls 手册");
       job.writes("第一章理好了。");
       await expect(doing(page)).toContainText("第一章理好了。");
-      await expect(doing(page), "最近几步本来就列着").toContainText("ls 手册");
-      await button(doing(page), "收起过程").click();
+      await expect(doing(page)).toContainText("1 步");
       await expect(doing(page)).not.toContainText("ls 手册");
-      await button(doing(page), "过程").click();
-      await expect(doing(page)).toContainText("ls 手册");
       await doing(page).evaluate((el) => (el.same = true));
       await settled(page);
       await page.waitForTimeout(600);
       await page.evaluate(() => {
         window.lost = [];
         const step = () => {
-          const now = document.querySelector("[data-timeline]").innerText;
-          for (const words of ["先看看现在有什么。", "ls 手册", "第一章理好了。"]) if (!now.includes(words)) window.lost.push(words);
+          if (!document.querySelector("[data-doing] [data-task-card]")?.innerText.includes("整理值班手册")) window.lost.push("卡");
           window.filming = requestAnimationFrame(step);
         };
         step();
@@ -289,13 +285,12 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await page.waitForTimeout(700);
       job.writes("按新的要求接着写。");
       await expect(doing(page)).toContainText("按新的要求接着写。");
-      expect(await lost(), "补话前后写着的一帧都没少").toEqual([]);
+      expect(await lost(), "补话前后那张卡一帧都没少").toEqual([]);
       expect(await doing(page).evaluate((el) => el.same), "还是原来那一行").toBe(true);
       await capture(page, "added");
+      await page.evaluate(() => cancelAnimationFrame(window.filming));
       job.ends("按新的要求接着写。四章都写好了。");
       await expect(answers(page)).toContainText("四章都写好了。");
-      await page.waitForTimeout(500);
-      expect(await lost(), "答完也没少").toEqual([]);
       await page.reload();
       await expect(answers(page)).toContainText("四章都写好了。");
       await expect(answers(page)).not.toContainText("第一章理好了。");
@@ -598,7 +593,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       device.leave();
     });
 
-    test("补话以后隔好几秒才停顿，之前用的那几步一直在", async ({ page, request, site }) => {
+    test("补话以后隔好几秒才停顿，之前用的那几步一直算在卡上", async ({ page, request, site }) => {
       const device = await laptop(request, site, { answers: { "hub.steer_turn": () => ({}) } });
       await page.goto("/");
       await say(page, "整理值班手册");
@@ -606,17 +601,17 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       const steps = ["ls 手册", "wc 手册"];
       for (const it of steps) job.uses(it, it);
       job.used(steps[0], steps[0]);
-      for (const it of steps) await expect(doing(page)).toContainText(it);
+      await expect(doing(page)).toContainText("2 步");
       await settled(page);
-      await page.evaluate((steps) => {
+      await page.evaluate(() => {
         window.lost = [];
         const step = () => {
-          const now = document.querySelector("[data-timeline]").innerText;
-          window.lost.push(...steps.filter((it) => !now.includes(it)));
+          const now = document.querySelector("[data-doing] [data-task-steps]")?.innerText;
+          if (now !== "2 步") window.lost.push(now);
           requestAnimationFrame(step);
         };
         step();
-      }, steps);
+      });
       await say(page, "改成四章");
       await page.waitForTimeout(3500);
       expect(await page.evaluate(() => window.lost)).toEqual([]);
@@ -645,7 +640,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
         read();
         await page.unroute(whole);
         const row = page.locator("[data-doing], [data-live-activity]").first();
-        await expect(row).toContainText("已运行 " + run);
+        await expect(row).toContainText(path === "/" ? "1 步" : "已运行 " + run);
         await expect(row).toContainText(words);
       }
       device.leave();

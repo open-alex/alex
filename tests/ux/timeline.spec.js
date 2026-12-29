@@ -180,15 +180,15 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
   test.describe("在跑的时候 " + entry + " " + width, () => {
     test.use({ entry, here: false, viewport: { width, height: 844 } });
 
-    test("在做的那句下面看得到正在干什么，写出来的字一直在眼前，做完就换成回答；过程能收能开", async ({ page, request, site }) => {
+    test("在做的那句下面是一张卡，写着做到哪、能停下；做完只留结论，全文点开看，过程到对话里看", async ({ page, request, site }) => {
       const device = await laptop(request, site);
       await page.goto("/");
       await say(page, "整理值班手册");
       const job = await device.turn();
       const doing = page.locator("[data-doing]");
       job.uses("t1", "ls 手册");
-      await expect(doing.locator(".work-digest")).toContainText("正在运行 ls 手册");
-      await expect(doing.locator("[data-trace-cmd]")).toContainText("正在运行 ls 手册");
+      await expect(doing.locator("[data-task-card]")).toContainText("正在运行 ls 手册");
+      await expect(doing.locator("[data-trace-cmd]")).toHaveCount(0);
       await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
       await openBar(page);
       await expect(page.locator("[data-doing-card] article")).toContainText("整理值班手册");
@@ -196,18 +196,14 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       job.used("t1", "ls 手册", "第一节.md\n第二节.md");
       for (let i = 1; i <= 40; i++) job.writes(`第 ${i} 条已经理好。\n\n`);
       await expect(doing).toContainText("第 40 条已经理好。");
-      await expect(doing.getByText("第 40 条已经理好。")).toBeInViewport();
+      await expect(doing, "只写最近一句").not.toContainText("第 39 条已经理好。");
       await expect(button(doing, "停下")).toBeInViewport({ ratio: 1 });
       await fits(page);
       await capture(page, "writing");
-      await button(doing, "收起过程").click();
-      await expect(doing).not.toContainText("ls 手册");
-      await expect(doing, "收起来的只有步骤，写出来的字还在").toContainText("第 40 条已经理好。");
-      await button(doing, "过程").click();
-      await expect(doing).toContainText("ls 手册");
       job.ends(Array.from({ length: 40 }, (_, i) => `第 ${i + 1} 条已经理好。`).join("\n\n"));
       await expect(doing).toHaveCount(0);
-      await expect(answers(page).getByText("第 40 条已经理好。"), "看着它写完的，不收起来").toBeInViewport();
+      await expect(answers(page)).toContainText("第 1 条已经理好。");
+      await expect(answers(page)).not.toContainText(/ls 手册|第 40 条/);
       await expect(bar(page)).toHaveCount(0);
       await capture(page, "answered");
       await page.reload();
@@ -216,10 +212,11 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await button(answers(page), "看全文").click();
       await expect(answers(page)).toContainText("第 40 条已经理好。");
       await answers(page).getByRole("button", { name: /^过程 \d+ 秒$/ }).click();
-      await expect(answers(page)).toContainText("ls 手册");
-      await expect(answers(page).getByText("第二节.md")).toBeHidden();
-      await answers(page).locator("[data-trace-cmd]").click();
-      await expect(answers(page).locator("[data-shell-card]"), "点开这一步看得到它的输出").toContainText("$ ls 手册\n第一节.md\n第二节.md");
+      await expect(page).toHaveURL(/\/c\/thr_/);
+      const step = page.locator("[data-trace-cmd]");
+      await expect(step).toContainText("ls 手册");
+      await step.click();
+      await expect(page.locator("[data-shell-card]"), "点开这一步看得到它的输出").toContainText("$ ls 手册\n第一节.md\n第二节.md");
       device.leave();
     });
 

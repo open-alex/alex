@@ -865,6 +865,10 @@ msgstr "{seconds} 秒"
 msgid "{start} 到第二天 {end}"
 msgstr "{start} 到第二天 {end}"
 
+#: src/components/home/TaskCard.tsx
+msgid "{steps} 步"
+msgstr "{steps} 步"
+
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/pages/ChatPage.tsx
 msgid "{stopping}停下以后，这里给出终端命令。"
@@ -2688,6 +2692,10 @@ msgstr "做完 {0}"
 msgid "做完 {0} 件"
 msgstr "做完 {0} 件"
 
+#: src/components/home/DoingRow.tsx
+msgid "做完了"
+msgstr "做完了"
+
 #: src/pages/AutomationsPage.tsx
 msgid "做完发到飞书私聊"
 msgstr "做完发到飞书私聊"
@@ -2710,6 +2718,7 @@ msgstr "做的时候用表情示意，做完发一张卡片"
 
 #: src/components/home/Run.tsx
 #: src/components/home/Side.tsx
+#: src/components/home/TaskCard.tsx
 msgid "停下"
 msgstr "停下"
 
@@ -3533,6 +3542,10 @@ msgstr "别名 · {0}"
 #: src/components/Continuation.tsx
 msgid "到原对话答复"
 msgstr "到原对话答复"
+
+#: src/components/home/AnswerRow.tsx
+msgid "到对话里看过程"
+msgstr "到对话里看过程"
 
 #: src/pages/ProgressPage.tsx
 msgid "到指定时间"
@@ -6795,6 +6808,10 @@ msgstr "打开 Lark 控制台"
 #: src/components/home/Side.tsx
 msgid "打开《{0}》"
 msgstr "打开《{0}》"
+
+#: src/components/home/TaskCard.tsx
+msgid "打开《{title}》"
+msgstr "打开《{title}》"
 
 #: src/pages/SettingsPage.tsx
 msgid "打开「对我生效」"
@@ -11041,6 +11058,7 @@ msgstr "等你和正在做"
 
 #: src/components/chat/Answer.tsx
 #: src/components/chat/TalkTop.tsx
+#: src/components/home/DoingRow.tsx
 #: src/components/home/Run.tsx
 #: src/components/home/Steps.tsx
 #: src/components/shell/twigs.ts

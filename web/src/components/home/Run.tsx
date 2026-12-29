@@ -7,7 +7,7 @@ import { Steps } from "@/components/home/Steps";
 import { Fold, Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 
-/** 正在做的那一轮：是谁、在做什么、多久了，能停下，点开看最近几步。首页和对话页是同一个。 */
+/** 正在做的那一轮：是谁、在做什么、多久了，能停下，点开看最近几步。只在对话页，总台上是一张 TaskCard。 */
 export function Run({ title, runs, atWork, held, waits, stopNote, doing, took, since, open, last, onOpen, onStop, onOpenDiff, more }: {
   title: string;
   runs: ToolRunSummary[];

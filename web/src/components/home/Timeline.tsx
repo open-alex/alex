@@ -144,8 +144,8 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
         const { id, kind, turn = id, thread } = row;
         const before = rows[i - 1], after = rows[i + 1], said = kind === "said", told = kind === "news" || kind === "receipt" || kind === "result";
         const { came, fresh } = known.current!.get(id)!;
-        // 他刚说的那句，回答一来就是全的，不用再点一下。
-        const watched = left.opened.get(turn) ?? (came && !!row.more && !!row.to?.some((s) => s.id === lastSaid));
+        // 当场答他的，一来就是全的，不用再点一下。动手做的只写结论。
+        const watched = left.opened.get(turn) ?? (came && !!row.more && !row.steps && !!row.to?.some((s) => s.id === lastSaid));
         const goes = said && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? id) === id;
         return [
           <Day key={"day " + id} at={row.at} before={before?.at} />,
@@ -160,7 +160,7 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
                   follows={id !== awayAt && (row.to?.length ?? 0) <= 1 && before?.kind === "said" && before.turn === row.turn} />}
           </div>,
           said && row.state === "stopped" && (!!row.note || !settled.has(turn)) && <div key={"stopped " + id} className="companion-vrow"><Stopped row={row} onGoOn={onGoOn} /></div>,
-          goes && <div key={"doing " + turn} data-line={"doing " + turn} data-part={turn} data-writing="" data-doing={turn} data-doing-thread={thread.id} className="companion-vrow hm-run"><DoingRow row={row} first={first.get(turn) ?? id} latest={id === lastSaid} onOwner={onOwner} /></div>,
+          goes && <div key={"doing " + turn} data-line={"doing " + turn} data-part={turn} data-writing="" data-doing={turn} data-doing-thread={thread.id} className="companion-vrow hm-run"><DoingRow row={row} first={first.get(turn) ?? id} onOwner={onOwner} /></div>,
         ];
       })}
       {children}
