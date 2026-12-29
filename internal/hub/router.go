@@ -395,9 +395,9 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 					}
 				}
 				// Precedence: explicit targets, stop, a new thread and splitting
-				// are already resolved. A doubtful status card or interface
-				// complaint must not attach a critique to an old task.
-				if decide.ReviewOverall(v.Answer, req.Prompt) {
+				// are already resolved. A doubtful status card must not apply
+				// guessed destinations or attach a critique to an old task.
+				if decide.ReviewOverall(v.Answer) {
 					return reviewProgress(ctx, h, req, places, log, v, words, started)
 				}
 				where.heed(&req, v.Also)
@@ -481,21 +481,9 @@ func reviewProgress(ctx context.Context, h *Hub, req SendRequest, places []place
 		return SendResult{}, ctx.Err()
 	}
 	log.By, log.Choice, log.Sure, log.MS = v.by.label(), v.Choice, v.Sure, time.Since(started).Milliseconds()
-	feedback := decide.InterfaceFeedback(req.Prompt)
-	if choice := decide.ReviewedReply(answer); err == nil && review.Err() == nil && choice != "" && (!feedback || choice == decide.Chat) {
+	if choice := decide.ReviewedReply(answer); err == nil && review.Err() == nil && choice != "" {
 		log.Choice, log.Sure = choice, answer.Sure
 		return carryOut(ctx, h, req, log, places, say.T("按意思判断"))
-	}
-	if feedback {
-		return askWhere(ctx, h, req, log, places, RouteQuestion{
-			Text: say.T("你是在反馈界面的问题，还是想看当前任务进度？"),
-			Options: []RouteOption{
-				{decide.Chat, say.T("讨论界面问题")},
-				{decide.New, say.T("当成一件新的事")},
-				{decide.Overall, say.T("看全部进度")},
-				{decide.Recap, say.T("说说做过哪些事")},
-			},
-		})
 	}
 	return askWhere(ctx, h, req, log, places, RouteQuestion{
 		Text: say.T("你想听我的看法，还是了解任务进展？"),
@@ -526,8 +514,6 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 		if verb == decide.Recap {
 			why = say.T("回顾做过的事")
 			req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt) + recapPrompt(h.now())
-		} else if decide.InterfaceFeedback(req.Prompt) {
-			why, req.title = say.T("反馈界面问题"), say.T("产品反馈")
 		} else {
 			why, req.title = say.T("随口一问，放在闲聊里"), say.T("闲聊")
 		}

@@ -34,8 +34,7 @@ func TestAssessmentRouteInOwnerDM(t *testing.T) {
 		{"none", opinion, "none", .99, "ask", false},
 		{"unavailable", opinion, "down", 0, "ask", false},
 		{"clear progress", progress, "", 0, decide.Overall, false},
-		{"UI feedback", feedback, "assessment", .98, decide.Chat, false},
-		{"UI feedback misread twice", feedback, decide.Overall, .99, "ask", false},
+		{"interface", feedback, "", 0, decide.New, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -55,8 +54,8 @@ func TestAssessmentRouteInOwnerDM(t *testing.T) {
 				if options["assessment"] != "" {
 					return tc.review, tc.confidence
 				}
-				if tc.review == "" || strings.HasPrefix(tc.name, "UI feedback") {
-					return decide.Overall, .994
+				if tc.review == "" {
+					return tc.want, .99
 				}
 				if tc.review == "down" {
 					d.mu.Lock()

@@ -357,28 +357,30 @@ test("自动化页不再有路由器卡片，定时任务说得清是新开还�
 test.describe("域名入口的评价、进度和回顾", () => {
   test.use({ entry: "domain", here: false });
 
-  test("总台把会话树不好读当成界面反馈，而不是查询所有进度", async ({ page, request, site }) => {
-    const feedback = "Alex 这个会话树，看不出来谁在执行，谁已经执行完了，也看不出来谁在等谁";
-    const progress = "总台现在有哪些任务在做？";
-    service = await decider({ [feedback]: ["overall", "", .994], [progress]: ["overall", "", .99] });
-    service.replyKind = text => text === feedback ? ["assessment", "", .98] : undefined;
+  test("说界面哪里不好、想照谁的样子改，单独开一条去做，不进闲聊，也不当成问进度", async ({ page, request, site }) => {
+    const small = "中午吃点啥好";
+    const feedback = "侧栏里一堆小圆点，分不清哪个在跑、哪个在等我";
+    service = await decider({ [small]: ["chat", "", .99], [feedback]: ["say_new", "", .99] });
     const device = await connect(site.hub, "laptop", await pair(request, "laptop"));
     try {
       await useDecider(request, service);
+      const done = async (text) => {
+        const turn = await device.turn();
+        device.report(turn, "session.started", {});
+        device.report(turn, "assistant.message", { text });
+        device.report(turn, "session.completed", {});
+        return turn;
+      };
+      await say(page, small);
+      const chat = await done("吃面。");
       await say(page, feedback);
-      const turn = await device.turn();
+      const turn = await done("圆点改成带字的状态。");
       expect(turn.user_prompt).toContain(feedback);
-      const repro = "你说的是会话树没把状态和等待对象写清楚，不是在问有几件事在跑。";
-      device.report(turn, "session.started", {});
-      device.report(turn, "assistant.message", { text: repro });
-      device.report(turn, "session.completed", {});
-      await enter(page, feedback);
-      await expect(page.getByText(repro, { exact: true })).toBeVisible();
-      await expect(page.locator("main")).not.toContainText("现在没有在做的事");
-      expect(service.asked.filter((q) => q.said === feedback)).toHaveLength(2);
-      await say(page, progress);
-      await expect(answers(page, "现在没有在做的事")).toBeVisible();
-      expect(service.asked.filter((q) => q.said === progress)).toHaveLength(1);
+      expect(turn.thread_id, "不接在闲聊后面").not.toBe(chat.thread_id);
+      const { threads } = await (await request.get("/api/v1/threads")).json();
+      const title = (id) => { const t = threads.find((t) => (t.ID ?? t.id) === id); return t.Title ?? t.title; };
+      expect(title(chat.thread_id)).toBe("闲聊");
+      expect(title(turn.thread_id)).not.toMatch(/闲聊|产品反馈/);
     } finally {
       device.leave();
     }

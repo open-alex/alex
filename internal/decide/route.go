@@ -124,7 +124,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 	if len(stops) > 0 {
 		also = append(also, isOrder(talks, just, said))
 	}
-	small := "small talk, product feedback, or a general question about the assistant or unrelated to current work and just_before"
+	small := "small talk, a general question unrelated to the user's work or just_before, or the assistant's opinion of itself; nothing to look into or change"
 	switch just.In {
 	case Overall:
 		small += "; or merely that the user has seen the overall progress"
@@ -132,10 +132,10 @@ func route(talks []Talk, just Just, open, message string) Question {
 		small += "; or that what the user meant is none of those offered in just_before"
 	}
 	options := slices.Concat(stops, says, []Option{
-		{Overall, "a current list of tasks across conversations: running, blocked or waiting for the user. Not UI feedback, continuation or a specific task or project"},
+		{Overall, "a current list of tasks across conversations: running, blocked or waiting for the user. Not how it looks, continuation or a specific task or project"},
 		{Recap, "user asks to look back: what was done, finished or not finished over some time (today, yesterday, the last days, this week, lately), or what came of something older than all listed conversations, and names no repository, project, person or topic"},
 		{Chat, small},
-		{New, "a separate request unrelated to the listed conversations, asking what is going on in some repository, project or service, asking to stop some other service, program or schedule, or asking the assistant to take over and push forward everything unfinished. Includes the user asking what they can or should do, how to plan or prioritize their day, and requests to check their calendar or messages."},
+		{New, "a separate request unrelated to the listed conversations, asking what is going on in some repository, project or service, asking to stop some other service, program or schedule, or asking the assistant to take over and push forward everything unfinished. Includes what the user likes, dislikes or wants different in a product or its interface; the user asking what they can or should do, how to plan or prioritize their day, and requests to check their calendar or messages."},
 	})
 	return Question{
 		Ask:     "What should be done with new_message?",
@@ -145,22 +145,10 @@ func route(talks []Talk, just Just, open, message string) Question {
 	}
 }
 
-// InterfaceFeedback is a narrow veto on answering with a task snapshot. It
-// cannot choose a route: a report can also be a request to make a change.
-func InterfaceFeedback(message string) bool {
-	message = strings.ToLower(message)
-	return containsAny(message, "会话树", "对话树", "会话列表", "对话列表", "总台", "界面", "页面", "左栏", "右栏", "sidebar", "interface", "conversation tree", "dashboard") &&
-		containsAny(message, "看不出", "看不到", "看不清", "分不清", "没显示", "不显示", "不好用", "用不了", "太难用", "can't tell", "cannot tell", "can't see", "doesn't show", "does not show", "unusable")
-}
-
-func containsAny(text string, terms ...string) bool {
-	return slices.ContainsFunc(terms, func(term string) bool { return strings.Contains(text, term) })
-}
-
-// ReviewOverall also checks confident decisions when the text reports an
-// interface problem. A high score is not permission to discard the report.
-func ReviewOverall(a Answer, message string) bool {
-	return a.Choice == Overall && (InterfaceFeedback(message) || a.Sure < SureEnough && Settled(a, false))
+// ReviewOverall limits a second question to borderline decisions which would
+// otherwise return a progress card. Settled can also combine overall + recap.
+func ReviewOverall(a Answer) bool {
+	return a.Choice == Overall && a.Sure < SureEnough && Settled(a, false)
 }
 
 // ReplyKind separates the requested answer from the routing inventory. Device
@@ -172,7 +160,7 @@ func ReplyKind(message string) Question {
 			Message string `json:"new_message"`
 		}{message},
 		Options: []Option{
-			{"assessment", "an opinion, judgement or feedback about the assistant or a product, including telling it that the interface hides or does not explain states; not asking for a current task list"},
+			{"assessment", "an opinion, judgement or critique of the assistant or a product, such as its strengths and shortcomings"},
 			{Overall, "a current inventory of the assistant's tasks across conversations, including work in progress and items waiting for the user"},
 			{Recap, "a retrospective of what the assistant did or delivered over a period of time"},
 			{none, "a different request, a request to take action, or insufficient information to tell"},
