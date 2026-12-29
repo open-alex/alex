@@ -147,8 +147,19 @@ function checkTouchTarget({ layout, size, hit }) {
 // a whole second row for an empty editor or a long conversation title.
 async function readingOnPhone(page, label) {
   const permission = page.locator("[data-perm-trigger]");
-  await expect(permission).toHaveAttribute("data-perm", "full");
+  // Both conversations requested Full Access. The demo CLI explicitly
+  // reports auto, so its icon and colour must agree with the effective tier.
+  const actual = label === "自动" ? "auto" : "full";
+  await expect(permission).toHaveAttribute("data-perm", actual);
   await expect(permission).toHaveText(label);
+  await expect(permission.locator("[data-ic]").first()).toHaveAttribute("data-ic", actual === "auto" ? "checks" : "bolt");
+  const thread = new URL(page.url()).pathname.split("/").at(-1);
+  const response = await page.request.get("/api/v1/threads/" + thread, { headers: { "X-Alex-Web": "1" } });
+  expect(response.ok()).toBeTruthy();
+  const { permission_mode, permission_actual } = await response.json();
+  expect(permission_mode).toBe("bypass");
+  if (actual === "auto") expect(permission_actual?.mode).toBe("auto");
+  else expect(permission_actual).toBeNull();
   await expect(permission).toBeInViewport({ ratio: 1 });
   const geometry = await permission.evaluate((button) => {
     const box = button.getBoundingClientRect();
