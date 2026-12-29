@@ -94,6 +94,12 @@ ci-check:
 regression-fast:
 	python3 tests/ux/fast.py $(if $(REUSE_FROM),--reuse-from "$(REUSE_FROM)")
 
+# 开发分支快速上线：定向检查，通过就试装并切换。完整回归和 GitHub 检查在合入 main 时跑。
+SITE ?= $(HOME)/.config/alex/release-site.json
+.PHONY: ship
+ship:
+	python3 -u scripts/ship.py --site "$(SITE)"
+
 # 补充 WebKit 验收。和 Chromium、双机验收分开记录。
 .PHONY: regression-webkit
 regression-webkit:

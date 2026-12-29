@@ -3,6 +3,7 @@
 
   release.py --site 登记文件 --evidence 回归证据目录          只检查和试装
   release.py --site 登记文件 --evidence 回归证据目录 apply    试装通过后切换
+  release.py --site 登记文件 --evidence 定向检查目录 --quick apply    开发分支快速上线，见 make ship
 
 没换成不退回旧版：说明原因，留在原地。修好后再跑一次 apply，正式站停着也能换。
 被打断了，也是再跑一次同一条命令。这时它已经不能换的话，不换，但先把正式站拉起来。
@@ -381,10 +382,10 @@ def in_container(evidence, commit):
     return (result, reason) if tested == commit else ("not_run", f"跑的是另一个提交 {tested[:8]}")
 
 
-def on_github(evidence, commit, ci_branch):
+def on_github(evidence, commit):
     """GitHub 上跑完并通过没有，和一句说明。明确没通过就停下：正式站停着也一样，没有开关能放行。"""
     try:
-        found = ci_result.latest(commit, ci_branch)
+        found = ci_result.latest(commit)
     except ci_result.Unknown as error:
         return False, f"GitHub 上查不到：{error}"
     finally:
@@ -396,30 +397,24 @@ def on_github(evidence, commit, ci_branch):
     return False, "GitHub 上还没跑完" if found else "GitHub 上还没有这个提交"
 
 
-def on_linux(evidence, commit, ci_branch):
+def on_linux(evidence, commit):
     """这个提交在 Linux 上通过没有，和一句说明。只认本机通过，或者本机没跑而 GitHub 上通过。哪一边跑挂了都直接停下。"""
     result, reason = in_container(evidence, commit)
     require(result != "failed", f"候选提交在本机的 Linux 容器里没有通过：{reason}。详情在证据目录的 linux.log，重跑用 bash tests/linux.sh {evidence / 'linux'}。")
-    passed, there = on_github(evidence, commit, ci_branch)
+    passed, there = on_github(evidence, commit)
     if result == "passed":
         return True, "Linux：本机跑过，通过。"
     return passed, f"Linux：本机没有跑（{reason}），{there}。"
 
 
-def github_for_switch(evidence, commit, ci_branch):
-    passed, reason = on_github(evidence, commit, ci_branch)
-    if ci_branch != "main":
-        require(passed, f"{ci_branch} 的候选必须先通过 GitHub 检查：{reason}")
-
-
-def seen_on_github(commit, ci_branch):
+def seen_on_github(commit):
     """换完以后：看到通过才算发布完。"""
     checkpoint()
     for number in INTERRUPTS:  # 往后没有要收尾的，按了就直接退
         signal.signal(number, signal.SIG_DFL)
     say("在等 GitHub 上的检查跑完。正式站已经换好，这时中断不影响它。")
     try:
-        found = ci_result.wait(commit, branch=ci_branch)
+        found = ci_result.wait(commit)
     except ci_result.Unknown as error:
         raise Stop(f"正式站已经换好，但没看到 GitHub 上的检查结果：{error}。推送后再跑一次同一条命令，只补这一步。")
     require(not ci_result.failed(found), ci_result.verdict(commit, found) + "\n正式站已经换好，带着这个问题在运行。修好后再发一版。")
@@ -429,9 +424,9 @@ def seen_on_github(commit, ci_branch):
 # ---- 检查和试装 ----
 
 
-def full_browser_run(folder):
+def browser_run(folder, scope="full"):
     flows = json.loads((folder / "flows.json").read_text())
-    require(flows.get("scope") == "full" and flows.get("tests") and
+    require(flows.get("scope") == scope and flows.get("tests") and
             flows.get("failed") == [] and flows.get("missing") == [], "浏览器用例没有全部通过")
     ids = set()
     for test in flows["tests"]:
@@ -443,7 +438,8 @@ def full_browser_run(folder):
     return ids
 
 
-def candidate(evidence):
+def candidate(evidence, quick=False):
+    """quick 只认定向检查：同一个干净的提交，选中的页面和 Go 用例全部一次通过。"""
     program = evidence / "alex"
     require(program.is_file(), "证据目录里没有候选程序，跑回归时要设 ALEX_KEEP_TEST_BUILD=1")
     try:
@@ -452,7 +448,11 @@ def candidate(evidence):
         require(f"{binary_hash}  bin/alex" in build.splitlines(), "候选程序和构建记录对不上")
         commit = commit_of(program)
         require(re.fullmatch(r"[0-9a-f]{40}", commit) and f"commit={commit})" in build, "候选程序不是从干净的提交构建的")
-        local = full_browser_run(evidence / "local")
+        if quick:
+            require(json.loads((evidence / "timings.json").read_text()).get("exit") == 0, "定向检查没有全部通过")
+            browser_run(evidence / "selected", "selected")
+            return program, commit
+        local = browser_run(evidence / "local")
         # If this was a dual run, neither a missing second report nor an
         # unrelated MBP build can be mistaken for a successful local run.
         remote_log = evidence / "mbp.log"
@@ -460,7 +460,7 @@ def candidate(evidence):
             remote = remote_log.read_text()
             require(f"commit={commit})" in remote and f"{binary_hash}  ../bin/alex" in remote.splitlines(),
                     "两台设备的构建记录对不上")
-            require(full_browser_run(evidence / "mbp") == local, "两台设备的浏览器检查清单不同")
+            require(browser_run(evidence / "mbp") == local, "两台设备的浏览器检查清单不同")
         gates = json.loads((evidence / "gates.json").read_text())
         total = gates.get("tests")
         require(gates.get("scope") == "offline" and type(total) is int and total > 0
@@ -550,8 +550,8 @@ def rehearse(site, new, commit, trial):
     }
 
 
-def check(site, evidence, last, keep, interrupt, without_linux, ci_branch):
-    program, commit = candidate(evidence)
+def check(site, evidence, last, keep, interrupt, without_linux, quick):
+    program, commit = candidate(evidence, quick)
     try:
         now = look(site)
     except NO_ANSWER:
@@ -569,7 +569,7 @@ def check(site, evidence, last, keep, interrupt, without_linux, ci_branch):
         return None
     ancestor = finish(["git", "-C", REPO, "merge-base", "--is-ancestor", installed, commit])
     require(ancestor.returncode == 0, f"候选提交 {commit[:8]} 不包含正式站现在的提交 {installed[:8]}，换过去会丢掉已经上线的改动")
-    proven, linux = on_linux(evidence, commit, ci_branch)
+    proven, linux = (True, "快速上线：只做过定向检查。完整回归、Linux 和 GitHub 检查在合入 main 时跑。") if quick else on_linux(evidence, commit)
     if not proven and without_linux:
         linux += "没有 Linux 的结果，加了 --without-linux，照样换。"
     elif not proven:
@@ -583,7 +583,7 @@ def check(site, evidence, last, keep, interrupt, without_linux, ci_branch):
     except OSError as error:
         raise Stop(f"记录目录写不进去：{error}")
     new, trial = folder / "alex.new", folder / "trial"
-    record = {"phase": "checking", "from": installed, "to": commit, "started_at": clock(), "linux": linux, "ci_branch": ci_branch, "feishu": last["feishu"] if broken and "feishu" in last else bool(now and now.feishu)}
+    record = {"phase": "checking", "from": installed, "to": commit, "started_at": clock(), "linux": linux, "quick": quick, "feishu": last["feishu"] if broken and "feishu" in last else bool(now and now.feishu)}
     note(folder, record)
     passed = False
     try:
@@ -591,7 +591,6 @@ def check(site, evidence, last, keep, interrupt, without_linux, ci_branch):
         shutil.copy2(program, new)
         found = record["trial"] = rehearse(site, new, commit, trial)
         if keep:
-            github_for_switch(evidence, commit, ci_branch)  # 试装期间，检查状态可能变了
             os.replace(trial / "before.zip", folder / "before.zip")
         passed = True
     except Exception as error:
@@ -735,17 +734,13 @@ def update_device(site, device, program, commit, interrupt):
     return True
 
 
-def update_devices(site, program, commit, interrupt, ci_branch):
-    if site.remotes:
+def update_devices(site, program, commit, interrupt, quick):
+    if site.remotes and not quick:
         try:
-            run = ci_result.latest(commit, ci_branch)
-        except ci_result.Unknown as error:
-            if ci_branch != "main":
-                raise Stop(f"查不到 {ci_branch} 的 GitHub 检查，其他设备不更新：{error}") from error
+            run = ci_result.latest(commit)
+        except ci_result.Unknown:
             run = None
         require(not ci_result.failed(run), "这个提交在 GitHub 上没有通过，其他设备不更新。")
-        if ci_branch != "main":
-            require(run and run["status"] == "completed", f"{ci_branch} 的候选还没有通过 GitHub 检查，其他设备不更新。")
     left = []
     for device in site.remotes:
         try:
@@ -796,7 +791,7 @@ def main():
     parser.add_argument("--evidence", type=Path, required=True, help="make regression 的证据目录")
     parser.add_argument("--interrupt", action="store_true", help="打断还在跑、排队或等审批的事")
     parser.add_argument("--without-linux", action="store_true", help="没有 Linux 上的结果也换，只用于急修。明确没通过的不放行")
-    parser.add_argument("--ci-branch", choices=ci_result.BRANCHES, default="main", help="核对该分支的推送检查，预发布须在切换前通过")
+    parser.add_argument("--quick", action="store_true", help="开发分支快速上线：只认定向检查，不等 GitHub 和 Linux。试装、备份和回读照旧")
     parser.add_argument("action", nargs="?", choices=("check", "apply"), default="check")
     args = parser.parse_args()
     os.umask(0o077)
@@ -826,7 +821,7 @@ def main():
                 last, halfway, unread = record, path.parent, ""
         try:
             require(not unread, unread)
-            checked = check(site, evidence, last, apply, args.interrupt, args.without_linux, args.ci_branch)
+            checked = check(site, evidence, last, apply, args.interrupt, args.without_linux, args.quick)
             if apply and checked:
                 about_to_switch(site, *checked)
         except BaseException as error:
@@ -843,10 +838,10 @@ def main():
             switch(site, *checked)
         elif last.get("phase") == "switching":
             note(halfway, last, phase="done", finished_at=clock())
-        program, commit = candidate(evidence)
+        program, commit = candidate(evidence, args.quick)
         left = []
         try:
-            update_devices(site, program, commit, args.interrupt, args.ci_branch)
+            update_devices(site, program, commit, args.interrupt, args.quick)
         except Stop as error:
             left.append(str(error))
         # 换完了再备安装包：备不成不影响正式站，只是设备页暂时没有别的平台的程序可给。
@@ -860,10 +855,11 @@ def main():
             say(absent)
         if refused:
             left.append("没有备好设备安装包：" + "；".join(refused) + "。设备页暂时不能给这些平台的设备换程序。")
-    try:
-        seen_on_github(commit, args.ci_branch)
-    except Stop as error:
-        left.append(str(error))
+    if not args.quick:
+        try:
+            seen_on_github(commit)
+        except Stop as error:
+            left.append(str(error))
     require(not left, "\n".join(left))
 
 

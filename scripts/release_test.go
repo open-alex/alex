@@ -1617,31 +1617,54 @@ func TestReleaseLooksAtTheChecksOnGitHub(t *testing.T) {
 	s.expect(out, "不用换", "GitHub 上的检查通过了")
 }
 
-func TestReleasePreviewRequiresItsOwnPushCheckBeforeSwitching(t *testing.T) {
+// A branch under development goes out on focused checks alone. What it does to the
+// station stays the same: the trial, the copy of the data, and nobody asks GitHub.
+func TestReleaseQuicklyOnFocusedChecks(t *testing.T) {
 	s := newStation(t)
 	evidence := s.evidence(built.update, built.next)
-	s.write("fake/gh", strings.Replace(fakeGitHub, "if [ -e github-first ]; then", `
-	case " $* " in
-		*" --branch release/preview --limit "*) ;;
-		*) exit 2 ;;
-	esac
-	if [ -e github-first ]; then`, 1))
-	args := []string{"--evidence", evidence, "--ci-branch", "release/preview", "apply"}
-	s.write("github-list", githubPending)
-	out, err := s.release("", 30, args...)
-	if err == nil {
-		t.Fatal("changed production before the preview check finished")
+	s.write("fake/gh", "#!/bin/sh\necho asked >> \"$(dirname \"$0\")/asked\"\nexit 2\n")
+	flows, err := os.ReadFile(filepath.Join(evidence, "local/flows.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	s.expect(out, "release/preview 的候选必须先通过", "正式站没有动")
-	s.expectLive(built.old)
-
-	s.onGitHub("completed", "success")
-	out, err = s.release("", 30, args...)
+	focused := filepath.Join(evidence, "selected")
+	if err := os.Rename(filepath.Join(evidence, "local"), focused); err != nil {
+		t.Fatal(err)
+	}
+	put := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(evidence, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := []string{"--evidence", evidence, "--quick", "apply"}
+	refused := func(why string) {
+		t.Helper()
+		out, err := s.release("", 30, args...)
+		if err == nil {
+			t.Fatalf("released although %s", why)
+		}
+		s.expect(out, why, "正式站没有动")
+		s.expectLive(built.old)
+	}
+	put("timings.json", `{"exit":0}`)
+	refused("浏览器用例没有全部通过") // the scope still says full
+	put("selected/flows.json", strings.Replace(string(flows), `"full"`, `"selected"`, 1))
+	put("timings.json", `{"exit":1}`)
+	refused("定向检查没有全部通过")
+	put("timings.json", `{"exit":0}`)
+	if out, err := s.release("", 30, "--evidence", evidence, "apply"); err == nil {
+		t.Fatalf("focused checks passed for a full run: %s", out)
+	}
+	out, err := s.release("", 30, args...)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	s.expect(out, "已换到 "+built.next[:8], "GitHub 上的检查通过了")
+	s.expect(out, "已换到 "+built.next[:8], "快速上线：只做过定向检查", "切换前的数据库和备份留在")
 	s.expectLive(built.next)
+	if _, err := os.Stat(filepath.Join(s.dir, "fake/asked")); err == nil {
+		t.Error("GitHub was asked about a branch that it does not check")
+	}
 }
 
 // The trial opens a copy of private data. A killed check must not leave that

@@ -15,7 +15,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-BRANCHES = ("main", "release/preview")
 FIRST = re.compile(r"(?:INFRA|GO_FAILED)\s+.+|missing test lanes: \[[^\]]+\]|empty test artifact .+")
 NO_BUILD = re.compile(r"Artifact not found for name:\s*hub-race-([a-f0-9]{40})\b", re.I)
 NO_LANES = re.compile(r"missing test lanes:\s*\[([^\]\r\n]+)\]")
@@ -43,11 +42,11 @@ def gh(*command, timeout=60):
     return done.stdout
 
 
-def latest(commit, branch="main"):
+def latest(commit):
     # 只看推送后的检查。合并请求的检查也挂在这个提交名下，跑的却是它和目标分支合起来的样子。
     try:
         found = json.loads(gh("run", "list", "--workflow", "ci.yml", "--event", "push", "--commit", commit,
-                              "--branch", branch, "--limit", "1", "--json", "databaseId,status,conclusion,url"))
+                              "--branch", "main", "--limit", "1", "--json", "databaseId,status,conclusion,url"))
     except ValueError as error:
         raise Unknown("GitHub 检查列表不是有效的 JSON") from error
     if not isinstance(found, list) or len(found) > 1:
@@ -97,7 +96,7 @@ def verdict(commit, run, log=None):
     return f"{commit[:8]} 在 GitHub 上的检查没有通过{how}：{run['url']}\n{why}".rstrip()
 
 
-def details(commit, run, *, first=False, branch="main"):
+def details(commit, run, *, first=False):
     """只给命令行补充说明。旧版 gh 没有 attempt 字段时仍使用完整检查的结论。"""
     fields = "databaseId,headSha,headBranch,event,status,conclusion,attempt,createdAt,updatedAt,jobs"
     attempt = ["--attempt", "1"] if first else []
@@ -107,7 +106,7 @@ def details(commit, run, *, first=False, branch="main"):
         return {}
     # 从列表读到完成后，有人可能又开始了一轮。不同提交或未完成的明细不能混入。
     if (not isinstance(info, dict) or info.get("databaseId") != run["databaseId"]
-            or info.get("event") != "push" or info.get("headBranch") != branch or info.get("headSha") != commit
+            or info.get("event") != "push" or info.get("headBranch") != "main" or info.get("headSha") != commit
             or info.get("status") != "completed" or not info.get("conclusion")
             or type(info.get("attempt")) is not int or info["attempt"] < 1
             or (first and info["attempt"] != 1) or (not first and info.get("conclusion") != run["conclusion"])):
@@ -215,16 +214,16 @@ def billing_hold(info):
     return False
 
 
-def report(commit, run, branch="main"):
+def report(commit, run):
     """保留首轮失败的线索。只给复验命令提示，从不发起重跑。"""
-    current = details(commit, run, branch=branch)
+    current = details(commit, run)
     held = failed(run) and billing_hold(current)
     # A mixed attempt can still have actual test failures to report.
     no_steps = held and all(isinstance(job, dict) and job.get("steps") == [] for job in current["jobs"])
     log = failed_log(run) if failed(run) and not no_steps else ""
     print(verdict(commit, run, log), flush=True)
     count = current.get("attempt", 0)
-    first = details(commit, run, first=True, branch=branch) if count > 1 else current
+    first = details(commit, run, first=True) if count > 1 else current
     start = first.get("createdAt") or current.get("createdAt")
     if current:
         print(f"共 {count} 轮，首轮耗时 {elapsed(start, first)}，总耗时 {elapsed(start, current)}（含排队及复验间隔）")
@@ -267,13 +266,13 @@ def report(commit, run, branch="main"):
         print(f"若确认是临时故障，可用 gh run rerun {target} 只复验失败任务和依赖它的检查。")
 
 
-def wait(commit, appear=0, finish=WAIT_LIMIT, *, branch="main"):
+def wait(commit, appear=0, finish=WAIT_LIMIT):
     """跑完才返回。appear 是刚推送后等它出现的秒数。"""
     began, run = time.monotonic(), None
     last_seen, next_message = None, 0
     while True:
         try:
-            run = latest(commit, branch) or run
+            run = latest(commit) or run
         except Unknown:  # 等的途中断一次网不算数
             if not run:
                 raise
@@ -293,7 +292,6 @@ def wait(commit, appear=0, finish=WAIT_LIMIT, *, branch="main"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("commit", nargs="?", default="HEAD")
-    parser.add_argument("--branch", choices=BRANCHES, default="main")
     args = parser.parse_args()
     name = args.commit
     found = subprocess.run(["git", "rev-parse", "--verify", name + "^{commit}"], cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -301,11 +299,11 @@ def main():
     try:
         if not commit:
             raise Unknown(f"没有 {name} 这个提交")
-        run = wait(commit, appear=60, branch=args.branch)
+        run = wait(commit, appear=60)
     except Unknown as error:
         print(f"没看到 GitHub 上的检查结果：{error}", file=sys.stderr)
         return 2
-    report(commit, run, args.branch)
+    report(commit, run)
     return int(failed(run))
 
 

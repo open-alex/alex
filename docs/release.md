@@ -50,9 +50,23 @@ python3 scripts/release.py --site SITE.json --evidence EVIDENCE_DIR apply
 
 正式站换好后更新 `remotes`。某台设备关机、休眠、还有事在跑，或者它的服务没写 `ALEX_HOME`，只会说明它没有更新，不影响正式站；之后再跑一次同一条命令，只补没更新的设备。换完打开「设备」页核对：Alex 和每台设备都写着版本和提交号，不同的会标出来。不在 `remotes` 里的设备要各自更新，程序用 `make build-releases` 生成。
 
-## 不合并 `main` 的预发布
+## 快速上线
 
-把候选提交推到 `release/preview`，GitHub 会运行推送检查，并执行完整的浏览器清单，不按推送差异缩减。用 `python3 scripts/ci_result.py --branch release/preview` 查看当前提交的结果，再以 `--ci-branch release/preview` 试装和切换。预发布必须在切换前看到该提交的 GitHub 检查通过，即使本机 Linux 已经通过也不能略过。回到 `main` 发布时须保留已上线的提交祖先，不要 squash 或 rebase 掉它们。
+开发分支平时这样上线，在工作树根目录提交后运行：
+
+```sh
+make ship
+```
+
+它按正式站现在的提交以来的改动，选出相关的页面和 Go 用例跑一遍，用同一个提交构建程序；全部一次通过就试装并切换。登记文件默认是 `~/.config/alex/release-site.json`，别处的用 `SITE=…` 指定。
+
+| 照旧 | 不做，合入 `main` 时再做 |
+| --- | --- |
+| 干净的提交、包含正式站现在的提交 | 完整回归、双机、评测 |
+| 用正式库的副本试装，停站后留一份原始数据库 | 本机 Linux 容器 |
+| 等正式站空下来，换完核对提交号、设备和飞书 | GitHub 检查。`ci.yml` 只在推到 `main` 和向 `main` 提合并请求时运行 |
+
+代价是定向检查没选到的地方坏了，要到上线后或合入 `main` 时才会发现。合入 `main` 时保留已上线的提交，不要 squash 或 rebase。
 
 ## 从设备页更新独立节点
 

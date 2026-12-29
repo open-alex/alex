@@ -126,10 +126,12 @@ def ci_specs(base):
     return CI | feature_specs | {changed_spec(str(path.relative_to(ROOT))) for path in HERE.glob("*.spec.js")}
 
 
-def changed():
+def changed(since=None):
     def paths(*args):
         return set(filter(None, subprocess.check_output(["git", *args], cwd=ROOT).decode().split("\0")))
 
+    if since:
+        return paths("diff", "--name-only", "--no-renames", "-z", since, "HEAD", "--")
     dirty = paths("diff", "--name-only", "--no-renames", "-z", "HEAD", "--") | paths("ls-files", "-z", "--others", "--exclude-standard")
     return dirty or paths("diff-tree", "--root", "-r", "-m", "--no-commit-id", "--name-only", "--no-renames", "-z", "HEAD")
 
@@ -569,6 +571,7 @@ def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
             if os.environ.get("ALEX_KEEP_TEST_BUILD") == "1" and out.parent == ROOT / ".alex-test":
                 shutil.copyfile(binary, out / "alex")
                 (out / "alex").chmod(0o700)
+                shutil.copytree(root / "platform-releases", out / "releases")
         ux = root / "ux"
         copy_browser_sources(ux)
         pw = "./node_modules/.bin/playwright"
@@ -630,6 +633,7 @@ def main():
     parser.add_argument("--ci-base", help="compare CI changes to this commit, retaining every critical browser check")
     parser.add_argument("--retry-files", action="store_true", help="按完整文件复验失败的页面场景")
     parser.add_argument("--reuse-from", type=Path, help="先核验本工作树上次保留的相同提交构建，不匹配时自动重建")
+    parser.add_argument("--since", metavar="COMMIT", help="按这个提交以来的全部改动选用例，快速上线时填正式站现在的提交")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     for key in (HERE / "offline-vars.txt").read_text().split():
@@ -667,7 +671,7 @@ def main():
         files, packages = set(f.removesuffix(".spec.js") for f in explicit.split()), {}
     else:
         try:
-            paths = watched(json.load(sys.stdin)) if args.watch else changed()
+            paths = watched(json.load(sys.stdin)) if args.watch else changed(args.since)
         except ValueError as error:
             parser.error(str(error))
         check_ci = any(map(check_script, paths))
