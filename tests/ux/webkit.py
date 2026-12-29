@@ -10,7 +10,7 @@ import tempfile
 from fast import HERE, ROOT, copy_browser_sources, run, saved_candidate
 
 EXPECTED = {
-    "WebKit chat": 1, "WebKit reading": 2, "WebKit work-flow": 5, "WebKit composer-hints": 2,
+    "WebKit rereads": 1, "WebKit chat": 1, "WebKit reading": 2, "WebKit work-flow": 5, "WebKit composer-hints": 2,
     "WebKit skin": 2, "WebKit settings": 2, "WebKit restart": 1, "WebKit task-pane": 2,
     "WebKit permission-receipt": 2, "WebKit task-session": 1, "WebKit partial-table": 1, "WebKit-390 words": 1, "WebKit-320 words": 1,
 }

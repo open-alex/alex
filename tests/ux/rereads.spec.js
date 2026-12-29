@@ -101,3 +101,51 @@ test.describe("域名入口", () => {
     }
   });
 });
+
+test.describe("离开与恢复", () => {
+  test.use({ entry: "domain" });
+  test("刷新前停止旧会话回读，取消离开后重新连接且草稿仍在", async ({ page, request }) => {
+    // Observe the native stream without replacing the network or its events.
+    await page.addInitScript(() => {
+      const Native = window.EventSource;
+      window.EventSource = class extends Native {
+        constructor(url, options) {
+          super(url, options);
+          if (new URL(url, location.href).pathname === "/api/v1/events") window.testStream = this;
+        }
+      };
+    });
+    await page.goto("/c");
+    const opened = () => page.evaluate(() => window.testStream?.readyState === EventSource.OPEN);
+    await expect.poll(opened).toBe(true);
+    const box = page.locator("main textarea:visible");
+    await box.fill("留在原对话的内容");
+    const [closed, stream, refreshed] = await Promise.all([
+      page.evaluate(() => {
+        const event = new Event("beforeunload", { cancelable: true });
+        window.addEventListener("beforeunload", e => e.preventDefault(), { once: true });
+        window.dispatchEvent(event);
+        return event.defaultPrevented && window.testStream.readyState === EventSource.CLOSED;
+      }),
+      page.waitForResponse("**/api/v1/events", { timeout: 7000 }),
+      page.waitForResponse("**/api/v1/status", { timeout: 7000 }),
+    ]);
+    expect(closed && stream.ok() && refreshed.ok()).toBe(true);
+    await expect.poll(opened).toBe(true);
+    await expect(box).toHaveValue("留在原对话的内容");
+    await send(request, "取消离开后核对任务");
+    await expect(line(page, "取消离开后核对任务")).toBeVisible();
+
+    // A real navigation can start loading its response before pagehide.
+    // Observe the old document in that gap, then recheck the new one.
+    await page.evaluate(() => {
+      window.addEventListener("beforeunload", () => {
+        sessionStorage.setItem("test-closed-before-hide", String(window.testStream.readyState === EventSource.CLOSED));
+      }, { once: true });
+    });
+    await page.reload();
+    expect(await page.evaluate(() => sessionStorage.getItem("test-closed-before-hide"))).toBe("true");
+    await expect.poll(opened).toBe(true);
+    await expect(line(page, "取消离开后核对任务")).toBeVisible();
+  });
+});

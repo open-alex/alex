@@ -84,6 +84,7 @@ export function useHubEvents(): void {
     const reading = new Map<string, "clean" | "changed" | "urgent">();
     let threadsAt = 0;
     let suspended = false;
+    let resumeTimer = 0;
 
     // 第一次还没读完的，invalidateQueries 不会重来，只等那一次；它带回来的可能还是变化之前的样子，读完再读一次。
     const readAgain = async (queryKey?: string[]) => {
@@ -231,6 +232,7 @@ export function useHubEvents(): void {
     // 整页跳转不会先卸载 React。WebKit 销毁旧文档时，延迟回读可能正好发出请求。
     // 进入往返缓存也先停订阅，返回时重新核验登录并补读错过的变化。
     const suspend = () => {
+      window.clearTimeout(resumeTimer);
       suspended = true;
       close();
       for (const { timer } of refreshes.values()) window.clearTimeout(timer);
@@ -238,11 +240,25 @@ export function useHubEvents(): void {
     };
     const resume = () => {
       if (!suspended) return;
+      window.clearTimeout(resumeTimer);
       suspended = false;
       reconnect();
     };
 
+    // WebKit can stop accepting requests before pagehide. Stop scheduling
+    // at the start of a full navigation, without requesting a confirmation.
+    // If the reader stays (an unsaved edit or an aborted navigation), the
+    // original document must resume. pagehide cancels this fallback.
+    const leaving = (event: BeforeUnloadEvent) => {
+      suspend();
+      resumeTimer = window.setTimeout(() => {
+        if (event.defaultPrevented) resume();
+        else resumeTimer = window.setTimeout(resume, QUIET_MS);
+      }, INVALIDATE_DEBOUNCE_MS);
+    };
+
     void connect();
+    window.addEventListener("beforeunload", leaving);
     window.addEventListener("pagehide", suspend);
     window.addEventListener("pageshow", resume);
     document.addEventListener("visibilitychange", onVisibility);
@@ -253,6 +269,7 @@ export function useHubEvents(): void {
     return () => {
       suspend();
       forget();
+      window.removeEventListener("beforeunload", leaving);
       window.removeEventListener("pagehide", suspend);
       window.removeEventListener("pageshow", resume);
       document.removeEventListener("visibilitychange", onVisibility);
