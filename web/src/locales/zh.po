@@ -3029,6 +3029,11 @@ msgstr "共 {totalModels} 个模型"
 msgid "共享"
 msgstr "共享"
 
+#. placeholder {0}: some.length
+#: src/components/shell/TabStrip.tsx
+msgid "关了 {0} 个标签"
+msgstr "关了 {0} 个标签"
+
 #: src/pages/Groups.tsx
 msgid "关掉这 {open} 个群？"
 msgstr "关掉这 {open} 个群？"
@@ -3099,6 +3104,7 @@ msgstr "关联项目"
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/shell/Nav.tsx
+#: src/components/shell/TabStrip.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/ChannelsPage.tsx
 #: src/pages/InstructionCard.tsx
@@ -3122,6 +3128,18 @@ msgstr "关闭 {name}"
 msgid "关闭代码改动标签"
 msgstr "关闭代码改动标签"
 
+#: src/components/shell/TabStrip.tsx
+msgid "关闭做完且看过的"
+msgstr "关闭做完且看过的"
+
+#: src/components/shell/TabStrip.tsx
+msgid "关闭其他"
+msgstr "关闭其他"
+
+#: src/components/shell/TabStrip.tsx
+msgid "关闭右侧全部"
+msgstr "关闭右侧全部"
+
 #: src/components/look/Look.tsx
 msgid "关闭右侧栏"
 msgstr "关闭右侧栏"
@@ -3133,6 +3151,10 @@ msgstr "关闭右侧面板"
 #: src/components/models/TierSheet.tsx
 msgid "关闭后可限定此候选仅在勾选的设备上执行。"
 msgstr "关闭后可限定此候选仅在勾选的设备上执行。"
+
+#: src/components/shell/TabStrip.tsx
+msgid "关闭左侧全部"
+msgstr "关闭左侧全部"
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/ExecSheet.tsx
@@ -4225,6 +4247,10 @@ msgstr "只看《{title}》"
 #: src/components/shell/Tree.tsx
 msgid "只看一台设备"
 msgstr "只看一台设备"
+
+#: src/components/shell/TabStrip.tsx
+msgid "只看一眼，双击留下来"
+msgstr "只看一眼，双击留下来"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "只看你和编程工具的对话在哪些目录里进行，不读内容。默认只列已授权目录里的仓库。"
@@ -7788,6 +7814,7 @@ msgid "撤权并清除知识"
 msgstr "撤权并清除知识"
 
 #: src/components/shell/Nav.tsx
+#: src/components/shell/TabStrip.tsx
 msgid "撤销"
 msgstr "撤销"
 
@@ -7798,6 +7825,10 @@ msgstr "撤销上轮"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "撤销中…"
 msgstr "撤销中…"
+
+#: src/components/shell/TabStrip.tsx
+msgid "撤销关闭"
+msgstr "撤销关闭"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "撤销最后一轮的改动？"
@@ -9192,6 +9223,7 @@ msgstr "标为需修改"
 msgid "标为需修改：{label}"
 msgstr "标为需修改：{label}"
 
+#: src/components/shell/TabStrip.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
 msgid "标签"
@@ -13850,6 +13882,10 @@ msgstr "项目"
 #: src/components/chat/Composer.tsx
 msgid "项目 {project}"
 msgstr "项目 {project}"
+
+#: src/components/shell/TabStrip.tsx
+msgid "项目「{name}」，{n} 个标签"
+msgstr "项目「{name}」，{n} 个标签"
 
 #: src/pages/ProjectsPage.tsx
 msgid "项目事项"

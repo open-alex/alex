@@ -15,6 +15,7 @@ import { reducedMotion } from "@/lib/motion";
 import { COLORS, useDots } from "./dots";
 import { Mark } from "./Mark";
 import { play, Slides } from "./motion";
+import { keep } from "./tabs";
 import { active, grouped, owed, owedTogether, passes, STATES, together, twigs, waiting, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
 import { useFiling } from "./useFiling";
 import { useLayout } from "./useLayout";
@@ -484,7 +485,8 @@ function Leaf({ talk, depth, last = false, path, beside, current, where, color, 
             {onPin && <button type="button" className="ibtn" data-pin aria-label={talk.pinned ? t`取消置顶「${title}」` : t`置顶「${title}」`} title={pin} tabIndex={-1} onClick={onPin}><Icon name="pin" /></button>}
           </Ask>
           {depth < 3 && <span className="hm-nochev" />}
-          <Link href={`/c/${id}`} className="hm-open" tabIndex={-1} aria-hidden="true" draggable={false} />
+          {/* 点一下是看一眼，标签下次就让给别的；双击留下来。第二下不再多记一步，后退一次就回得去。 */}
+          <Link href={`/c/${id}`} state={{ glance: true }} replace={current} className="hm-open" tabIndex={-1} aria-hidden="true" draggable={false} onDoubleClick={() => keep(id)} />
         </span>
       </div>
     </div>
