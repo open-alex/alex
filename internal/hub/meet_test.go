@@ -174,8 +174,11 @@ func TestMeetingFromTheGreetingToTheProfile(t *testing.T) {
 	}
 	lines := []map[string]any{
 		{"section": "name", "text": "小林"}, {"section": "alex", "text": "阿力"},
-		{"section": "working", "text": "先说结论", "times": 2, "basis": []map[string]string{{"quote": "先说…结论", "device": "desk"}, {"quote": "备课、出卷子、写评语", "device": "desk"}}},
-		{"section": "working", "text": "改之前先问"}, {"section": "project", "text": "接口改动要写迁移说明", "project": "天气站"},
+		{"section": "working", "text": "先说结论", "times": 2, "stated": true, "basis": []map[string]string{{"quote": "先说…结论", "device": "desk"}, {"quote": "备课、出卷子、写评语", "device": "desk"}}},
+		{"section": "working", "text": "改之前先问", "stated": true, "basis": []map[string]string{{"quote": "先问我", "device": "laptop"}}},
+		{"section": "doing", "text": "天气站的接口改版", "basis": []map[string]string{{"quote": "先说结论", "device": "desk"}}},
+		{"section": "nature", "text": "谨慎", "basis": []map[string]string{{"quote": "先问我", "date": "12-21"}}},
+		{"section": "nature", "text": "喜欢绿色"},
 	}
 	if got := f.tool(f.desk, draft, protocol.MeetTool, map[string]any{"action": "draft", "lines": []map[string]any{{"section": "working", "text": "用 sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 登录"}}}); got.Allowed {
 		t.Fatal("a key got into the draft")
@@ -183,8 +186,16 @@ func TestMeetingFromTheGreetingToTheProfile(t *testing.T) {
 	if got := f.tool(f.desk, draft, protocol.MeetTool, map[string]any{"action": "draft", "lines": []map[string]any{{"section": "working", "text": "用 password=[REDACTED] 登录"}}}); got.Allowed {
 		t.Fatal("a line about a masked password got into the draft")
 	}
-	if got := f.tool(f.desk, draft, protocol.MeetTool, map[string]any{"action": "draft", "lines": lines}); !got.Allowed {
-		t.Fatalf("no draft: %s", got.Reason)
+	for _, text := range []string{"我喜欢先说结论", "他改之前要先问", "改库前要本人点头"} {
+		if got := f.tool(f.desk, draft, protocol.MeetTool, map[string]any{"action": "draft", "lines": []map[string]any{{"section": "working", "text": text, "stated": true, "basis": []map[string]string{{"quote": "先问我"}}}}}); got.Allowed || !strings.Contains(got.Reason, "谁的角度") {
+			t.Fatalf("%q has a point of view: %+v", text, got)
+		}
+	}
+	if got := f.tool(f.desk, draft, protocol.MeetTool, map[string]any{"action": "draft", "lines": lines[5:]}); got.Allowed {
+		t.Fatal("a draft of nothing but guesses")
+	}
+	if got := f.tool(f.desk, draft, protocol.MeetTool, map[string]any{"action": "draft", "lines": lines}); !got.Allowed || !strings.Contains(string(got.Result), "谨慎；喜欢绿色") {
+		t.Fatalf("no draft, or not told what is missing in it: %s %s", got.Reason, got.Result)
 	}
 	f.desk.answers(draft, "草稿在下面。")
 	m = f.reaches(meetDraft)
@@ -197,20 +208,29 @@ func TestMeetingFromTheGreetingToTheProfile(t *testing.T) {
 	// He changes one line, takes one out, and saves the rest.
 	kept := slices.Delete(slices.Clone(m.Draft), 3, 4)
 	kept[2].Text = "先说结论，再说理由"
+	f.press(400, map[string]any{"action": "save", "lines": []map[string]any{{"section": "project", "text": "报告用英文"}}})
 	if m = f.press(200, map[string]any{"action": "save", "lines": kept}); m.State != meetDone {
 		t.Fatalf("not done: %+v", m)
 	}
 	p := f.profile()
-	if p.Name != "小林" || p.Assistant != "阿力" || p.Preferences != "先说结论，再说理由" || p.Projects != "【天气站】接口改动要写迁移说明" || !p.On {
+	if p.Name != "小林" || p.Assistant != "阿力" || p.Preferences != "先说结论，再说理由" || p.Focus != "天气站的接口改版" || p.FocusAt != f.now().Format(time.DateOnly) || p.Nature != "" || !p.On {
 		t.Fatalf("profile is %+v", p)
 	}
 	f.press(409, map[string]any{"action": "save", "lines": kept})
 	f.say(m.Thread, "你好", nil)
 	next := f.desk.dispatched(4)
-	for _, want := range []string{"我的称呼是小林", "我给你起的名字是阿力", "先说结论，再说理由", "【天气站】接口改动要写迁移说明"} {
+	for _, want := range []string{"称呼：小林", "助理的名字：阿力。", `协作与节奏：\n先说结论，再说理由`, "近期关注（" + p.FocusAt + " 记下，只说明在忙什么，不代表长期偏好）", "天气站的接口改版"} {
 		if !strings.Contains(next.LedgerBlock, want) {
 			t.Fatalf("the executor is not told %q: %s", want, next.LedgerBlock)
 		}
+	}
+	// What he is busy with goes out of date. What he is like does not.
+	f.passed.Store(int64(31 * 24 * time.Hour))
+	if text := f.h.ownerProfile(); strings.Contains(text, "天气站") || !strings.Contains(text, "先说结论，再说理由") {
+		t.Fatalf("a month later: %s", text)
+	}
+	if f.profile().Focus != "天气站的接口改版" {
+		t.Fatal("taken out of the profile behind his back")
 	}
 	if strings.Contains(next.LedgerBlock, "【互相认识】") {
 		t.Fatal("the meeting is over, and the model still thinks it is on")
@@ -328,11 +348,11 @@ func TestReadingGoesOnWhateverHappensToADevice(t *testing.T) {
 	f.desk.dispatched(5)
 }
 
-// Getting to know each other again shows only what is new, and a line may take
-// the place of an old one.
-func TestMeetingAgainKeepsWhatIsThere(t *testing.T) {
+// Getting to know each other again writes the whole portrait anew. Every line that is
+// there goes somewhere, and what he is like is kept apart from what he does.
+func TestMeetingAgainPutsEveryLineInItsPlace(t *testing.T) {
 	f := newMeeting(t)
-	if w := webCall(t, f.h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "小林", "preferences": "回答短一点\n用中文\n周末别打扰", "style": "少用术语", "on": true}, nil); w.Code != 200 {
+	if w := webCall(t, f.h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "小林", "preferences": "回答短一点\n用中文\n周末别打扰", "focus": "界面要简洁\n订单系统", "style": "少用术语", "projects": "【天气站】报告用中文", "on": true}, nil); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
 	if m := f.look(); m.State != "" {
@@ -346,27 +366,41 @@ func TestMeetingAgainKeepsWhatIsThere(t *testing.T) {
 	f.desk.answers(f.desk.dispatched(1), "记下了，写成草稿给你看。")
 	f.press(200, map[string]any{"action": "write"})
 	draft := f.desk.dispatched(2)
-	if !strings.Contains(draft.UserPrompt, "回答短一点") {
-		t.Fatalf("the model does not see what is there: %s", draft.UserPrompt)
+	for _, want := range []string{"working 协作与节奏：\n回答短一点", "doing 近期关注：\n界面要简洁", "助理风格：\n少用术语"} {
+		if !strings.Contains(draft.UserPrompt, want) {
+			t.Fatalf("the model does not see %q: %s", want, draft.UserPrompt)
+		}
+	}
+	if strings.Contains(draft.UserPrompt, "天气站") {
+		t.Fatal("a rule of one project went into the portrait")
 	}
 	said := []map[string]string{{"quote": "现在可以说长一点了"}}
-	if got := f.tool(f.desk, draft, protocol.MeetTool, map[string]any{"action": "draft", "lines": []map[string]any{{"section": "working", "text": "喜欢绿色"}}}); got.Allowed {
-		t.Fatal("a change was taken without anything he said")
-	}
-	f.tool(f.desk, draft, protocol.MeetTool, map[string]any{"action": "draft", "lines": []map[string]any{
+	lines := []map[string]any{
 		{"section": "name", "text": "小林"}, {"section": "working", "text": "用中文"},
-		{"section": "working", "text": "可以说长一点", "replaces": "回答短一点", "basis": said},
-		{"section": "working", "text": "先问再动手", "replaces": "少用术语", "basis": said},
-		{"section": "working", "text": "", "replaces": "周末别打扰", "basis": said},
-		{"section": "working", "text": "", "replaces": "没有这一行", "basis": said},
-	}})
+		{"section": "working", "text": "可以说长一点", "replaces": []string{"回答短一点", "没有这一行"}, "stated": true, "basis": said},
+		{"section": "working", "text": "少用术语，用大白话", "replaces": []string{"少用术语"}},
+		{"section": "taste", "text": "界面要简洁"},
+		{"section": "doing", "text": "订单系统"},
+		{"section": "taste", "text": "喜欢绿色"},
+	}
+	send := func() protocol.MCPProxyResponse {
+		t.Helper()
+		return f.tool(f.desk, draft, protocol.MeetTool, map[string]any{"action": "draft", "lines": lines})
+	}
+	if got := send(); got.Allowed || !strings.Contains(got.Reason, "还没有去处：周末别打扰。") {
+		t.Fatalf("a line was passed over without a word: %+v", got)
+	}
+	lines = append(lines, map[string]any{"section": "working", "text": "", "replaces": []string{"周末别打扰"}})
+	if got := send(); !got.Allowed {
+		t.Fatal(got.Reason)
+	}
 	f.desk.answers(draft, "草稿在下面。")
-	if m = f.reaches(meetDraft); len(m.Draft) != 3 {
-		t.Fatalf("shows what he has already: %+v", m.Draft)
+	if m = f.reaches(meetDraft); len(m.Draft) != 7 || !slices.Equal(m.Draft[2].Replaces, []string{"回答短一点"}) || !slices.Equal(m.Draft[4].Replaces, []string{"界面要简洁"}) {
+		t.Fatalf("draft is %+v", m.Draft)
 	}
 	f.press(200, map[string]any{"action": "save", "lines": m.Draft})
 	p := f.profile()
-	if p.Preferences != "可以说长一点\n用中文\n先问再动手" || p.Style != "" || p.Name != "小林" {
+	if p.Preferences != "可以说长一点\n用中文\n少用术语，用大白话" || p.Style != "" || p.Taste != "界面要简洁" || p.Focus != "订单系统" || p.Name != "小林" || p.Projects != "【天气站】报告用中文" {
 		t.Fatalf("profile is %+v", p)
 	}
 
@@ -390,7 +424,7 @@ func TestMeetingAgainKeepsWhatIsThere(t *testing.T) {
 		list()
 	}
 	back()
-	if p = f.profile(); p.Preferences != before || p.Style != "少用术语" || !p.On {
+	if p = f.profile(); p.Preferences != before || p.Style != "少用术语" || p.Taste != "" || p.Focus != "界面要简洁\n订单系统" || !p.On {
 		t.Fatalf("went back to %+v", p)
 	}
 	for range 6 {
@@ -419,16 +453,16 @@ func TestWhatHeTookOutIsNotOfferedAgain(t *testing.T) {
 		return draft, f.reaches(meetDraft)
 	}
 	const out = "不喜欢打电话"
-	lines := []map[string]any{{"section": "working", "text": "先说结论", "basis": said}, {"section": "working", "text": out, "basis": said}}
+	lines := []map[string]any{{"section": "working", "text": "先说结论", "stated": true, "basis": said}, {"section": "working", "text": out, "stated": true, "basis": said}}
 	if _, m := round(1, lines...); len(m.Draft) != 2 {
 		t.Fatalf("%+v", m.Draft)
 	}
 	f.press(200, map[string]any{"action": "save", "lines": lines[:1], "out": []string{out, "从来没有这一条"}})
-	draft, m := round(3, append(lines, map[string]any{"section": "working", "text": "周末别打扰", "basis": said})...)
+	draft, m := round(3, append(lines, map[string]any{"section": "working", "text": "周末别打扰", "stated": true, "basis": said})...)
 	if !strings.Contains(draft.UserPrompt, out) || strings.Contains(draft.UserPrompt, "从来没有这一条") {
 		t.Fatalf("the model is not told what he does not want: %s", draft.UserPrompt)
 	}
-	if len(m.Draft) != 1 || m.Draft[0].Text != "周末别打扰" {
+	if len(m.Draft) != 2 || m.Draft[1].Text != "周末别打扰" {
 		t.Fatalf("offered again: %+v", m.Draft)
 	}
 	// Refusing the whole draft keeps what he had taken out of it before.

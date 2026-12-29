@@ -69,7 +69,7 @@ for (const width of [390, 1440]) {
       await settingsSection(page,"scope","使用范围");
       await expect(share(page)).not.toBeChecked();
       await settingsSection(page,"profile","个人档案");
-      await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue(
+      await expect(page.getByLabel("协作与节奏", { exact: true })).toHaveValue(
         "",
       );
       await page.getByRole("link", { name: "管理知识库中的偏好候选" }).click();

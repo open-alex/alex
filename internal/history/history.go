@@ -25,6 +25,8 @@ const (
 	maxRow  = 1 << 20 // a longer row is a tool result or a pasted file
 	maxKept = 4000    // bytes of one sentence; Around has the rest
 	maxSaid = 20000
+	alike   = 30 // characters with which several conversations begin
+	several = 3
 )
 
 // Said is one thing the owner typed.
@@ -43,9 +45,10 @@ type Said struct {
 type Found struct {
 	Lines  []Said
 	Talks  int
-	Unsure int       // rows that do not say who wrote them
-	Unread int       // conversations that could not be read
-	From   time.Time // with a limit reached, what is older was not looked at
+	Unsure int         // rows that do not say who wrote them
+	Unread int         // conversations that could not be read
+	From   time.Time   // with a limit reached, what is older was not looked at
+	made   map[int]int // conversations begun with a form, and how many share it
 }
 
 // record is one row in the terms that all tools share.
@@ -59,12 +62,14 @@ type record struct {
 type source struct {
 	dir   func() string
 	deep  bool // files are in folders by day
+	one   bool // one file has the sentences of all conversations
 	parse func(row []byte, all bool) (record, bool)
 }
 
 var sources = []source{
 	{dir: func() string { return under("CLAUDE_CONFIG_DIR", ".claude", "projects") }, parse: claudeRow},
 	{dir: func() string { return under("CODEX_HOME", ".codex", "sessions") }, deep: true, parse: codexRow},
+	{dir: func() string { return under("", ".gemini", filepath.Join("antigravity-cli", "history.jsonl")) }, one: true, parse: agyRow},
 }
 
 func under(variable, folder, name string) string {
@@ -91,6 +96,12 @@ func files(since time.Time) (list []file, unread int) {
 		root := s.dir()
 		if real, err := filepath.EvalSymlinks(root); err == nil {
 			root = real
+		}
+		if s.one {
+			if info, err := os.Stat(root); err == nil && info.Mode().IsRegular() && !info.ModTime().Before(since) {
+				list = append(list, file{root, i, info.ModTime()})
+			}
+			continue
 		}
 		_ = filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
 			rel, _ := filepath.Rel(root, path)
@@ -205,7 +216,33 @@ func Read(ctx context.Context, since time.Time) Found {
 		s.Talk = numbers[s.talk]
 	}
 	out.Talks = len(numbers)
+	out.made = forms(out.Lines)
 	return out
+}
+
+// forms finds the conversations that begin with the same words as several others.
+// A person does not type a long opening again and again. An agent that hands out
+// work does, and so does a schedule.
+func forms(lines []Said) map[int]int {
+	begun, by := map[int]bool{}, map[string][]int{}
+	for _, s := range lines {
+		if begun[s.Talk] {
+			continue
+		}
+		begun[s.Talk] = true
+		if r := []rune(strings.Join(strings.Fields(s.Text), " ")); len(r) >= alike {
+			by[string(r[:alike])] = append(by[string(r[:alike])], s.Talk)
+		}
+	}
+	made := map[int]int{}
+	for _, talks := range by {
+		for _, talk := range talks {
+			if len(talks) >= several {
+				made[talk] = len(talks)
+			}
+		}
+	}
+	return made
 }
 
 // Dirs counts the conversations in each directory. What was said in them is not
@@ -214,6 +251,9 @@ func Dirs(ctx context.Context, since time.Time) map[string]int {
 	out := map[string]int{}
 	list, _ := files(since)
 	for _, f := range list {
+		if sources[f.source].one {
+			continue
+		}
 		_ = rows(ctx, f, false, func(_ int, r record) bool {
 			if !r.skip && r.dir != "" {
 				out[r.dir]++
@@ -257,8 +297,10 @@ func rows(ctx context.Context, f file, all bool, each func(int, record) bool) er
 		rec, ok := sources[f.source].parse(bytes.TrimSpace(row), all)
 		// A conversation that was branched off has the first row of the other one too.
 		if ok && (!rec.skip || talk == "") {
-			talk, dir = cmp.Or(talk, rec.talk), cmp.Or(rec.dir, dir)
-			rec.talk, rec.dir = cmp.Or(talk, f.path), dir
+			if !sources[f.source].one {
+				talk, dir = cmp.Or(talk, rec.talk), cmp.Or(rec.dir, dir)
+				rec.talk, rec.dir = cmp.Or(talk, f.path), dir
+			}
 			if (rec.skip || rec.text != "" || rec.unsure) && !each(n, rec) {
 				return nil
 			}

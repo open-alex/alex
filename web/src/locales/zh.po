@@ -75,7 +75,6 @@ msgid "、"
 msgstr "、"
 
 #: src/components/chat/WorktreeDrawer.tsx
-#: src/components/MeetPortrait.tsx
 msgid "。"
 msgstr "。"
 
@@ -247,9 +246,14 @@ msgstr "{0} 分钟"
 
 #. placeholder {0}: s.total
 #. placeholder {1}: s.talks
-#: src/components/Meet.tsx
+#: src/components/MeetPortrait.tsx
 msgid "{0} 句，出自 {1} 段对话"
 msgstr "{0} 句，出自 {1} 段对话"
+
+#. placeholder {0}: s.others
+#: src/components/MeetPortrait.tsx
+msgid "{0} 句不是你写的，没有算"
+msgstr "{0} 句不是你写的，没有算"
 
 #. placeholder {0}: trial.of
 #. placeholder {1}: trial.right
@@ -358,7 +362,7 @@ msgid "{0} 条对话"
 msgstr "{0} 条对话"
 
 #. placeholder {0}: s.unsure
-#: src/components/Meet.tsx
+#: src/components/MeetPortrait.tsx
 msgid "{0} 条看不出是不是你写的，没有看"
 msgstr "{0} 条看不出是不是你写的，没有看"
 
@@ -394,7 +398,7 @@ msgid "{0} 模型"
 msgstr "{0} 模型"
 
 #. placeholder {0}: s.unread
-#: src/components/Meet.tsx
+#: src/components/MeetPortrait.tsx
 msgid "{0} 段没读出来"
 msgstr "{0} 段没读出来"
 
@@ -530,6 +534,14 @@ msgstr "{answered} 次 · {0} token"
 #: src/pages/ProfileExtras.tsx
 msgid "{at} 以前"
 msgstr "{at} 以前"
+
+#: src/pages/SettingsPage.tsx
+msgid "{at} 记下，只说明最近在忙什么，满 30 天不再带进对话。"
+msgstr "{at} 记下，只说明最近在忙什么，满 30 天不再带进对话。"
+
+#: src/pages/SettingsPage.tsx
+msgid "{at} 记下，已经过期，不再带进对话。改一改就重新算起。"
+msgstr "{at} 记下，已经过期，不再带进对话。改一改就重新算起。"
 
 #: src/components/models/modelUtils.ts
 msgid "{at}（{zone}）"
@@ -1485,6 +1497,10 @@ msgstr "不做「{0}」"
 msgid "不允许"
 msgstr "不允许"
 
+#: src/components/MeetPortrait.tsx
+msgid "不再保留"
+msgstr "不再保留"
+
 #: src/components/shell/Tree.tsx
 msgid "不再只看「{name}」"
 msgstr "不再只看「{name}」"
@@ -1948,6 +1964,10 @@ msgstr "从《{0}》里拿出来了"
 msgid "从「{0}」开出来的"
 msgstr "从「{0}」开出来的"
 
+#: src/components/MeetPortrait.tsx
+msgid "从你说过的话里归纳的"
+msgstr "从你说过的话里归纳的"
+
 #: src/components/topics/TopicNotes.tsx
 msgid "从原话添加"
 msgstr "从原话添加"
@@ -2160,10 +2180,6 @@ msgstr "你写的时候这件事有了变化。"
 msgid "你叫我"
 msgstr "你叫我"
 
-#: src/components/Meet.tsx
-msgid "你在做什么"
-msgstr "你在做什么"
-
 #: src/components/OwnerList.tsx
 msgid "你在别处说的、打算的事"
 msgstr "你在别处说的、打算的事"
@@ -2221,6 +2237,10 @@ msgstr "你改了主意，没有执行"
 #: src/components/models/ClassifierPanel.tsx
 msgid "你改到了别处"
 msgstr "你改到了别处"
+
+#: src/components/MeetPortrait.tsx
+msgid "你明说过"
+msgstr "你明说过"
 
 #: src/pages/InstructionCard.tsx
 msgid "你是 Alex，协助用户把事情办成。先给结论和依据，核实执行结果，说明尚未验证的部分。遇到错误前提要指出原因。涉及删除、花费或对外发送时先确认授权。"
@@ -2463,10 +2483,6 @@ msgstr "保存以后，在这里扫码建机器人。"
 #: src/pages/ProfileEditor.tsx
 msgid "保存以后和「{0}」用同一份，改哪边两边都变。"
 msgstr "保存以后和「{0}」用同一份，改哪边两边都变。"
-
-#: src/components/Meet.tsx
-msgid "保存会用整篇正文更新沟通偏好。称呼、近期关注和项目约定按上面的变更单独保存。"
-msgstr "保存会用整篇正文更新沟通偏好。称呼、近期关注和项目约定按上面的变更单独保存。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "保存并启动"
@@ -3091,6 +3107,7 @@ msgstr "关闭通知"
 msgid "其中 1 个位置留给你刚说的话"
 msgstr "其中 1 个位置留给你刚说的话"
 
+#: src/components/MeetPortrait.tsx
 #: src/components/telemetry/UsageByWork.tsx
 msgid "其他"
 msgstr "其他"
@@ -3243,10 +3260,6 @@ msgstr "最高"
 msgid "最高 (max)"
 msgstr "最高 (max)"
 
-#: src/pages/SettingsPage.tsx
-msgid "写下你的工作、关注点和沟通偏好。可以直接编辑整篇正文。"
-msgstr "写下你的工作、关注点和沟通偏好。可以直接编辑整篇正文。"
-
 #: src/pages/MissionsPage.tsx
 msgid "写下目标，关联已有对话或发起新对话。每次执行的结果都能回到这里，最后由你验收。"
 msgstr "写下目标，关联已有对话或发起新对话。每次执行的结果都能回到这里，最后由你验收。"
@@ -3283,6 +3296,10 @@ msgstr "决定"
 #: src/components/topics/TopicNotes.tsx
 msgid "决定与经验"
 msgstr "决定与经验"
+
+#: src/lib/facets.ts
+msgid "决策习惯"
+msgstr "决策习惯"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "准备中"
@@ -3747,6 +3764,10 @@ msgstr "升级设备上的 Alex"
 msgid "半透明侧栏"
 msgstr "半透明侧栏"
 
+#: src/lib/facets.ts
+msgid "协作与节奏"
+msgstr "协作与节奏"
+
 #: src/components/OwnerAsk.tsx
 msgid "单位"
 msgstr "单位"
@@ -3815,6 +3836,11 @@ msgstr "原对话"
 msgid "原条件"
 msgstr "原条件"
 
+#. placeholder {0}: old.join("」「")
+#: src/components/Meet.tsx
+msgid "原来的「{0}」照旧保留"
+msgstr "原来的「{0}」照旧保留"
+
 #. placeholder {0}: current.revision ? state(current,assistant) : t`尚未发布`
 #: src/pages/InstructionCard.tsx
 msgid "原版本 · {0}"
@@ -3861,8 +3887,10 @@ msgstr "去扫码"
 msgid "去掉 {0}"
 msgstr "去掉 {0}"
 
-#. placeholder {0}: l.replaces ?? ""
+#. placeholder {0}: (l.replaces ?? []).join("」「")
+#. placeholder {0}: old.join("」「")
 #: src/components/Meet.tsx
+#: src/components/MeetPortrait.tsx
 msgid "去掉「{0}」"
 msgstr "去掉「{0}」"
 
@@ -4013,11 +4041,6 @@ msgstr "取消选择"
 msgid "受管的 Claude 和 Pi 会收到下列资源的完整文本。总计最多 128 KiB，含脚本的技能只按文件读取。"
 msgstr "受管的 Claude 和 Pi 会收到下列资源的完整文本。总计最多 128 KiB，含脚本的技能只按文件读取。"
 
-#: src/components/Meet.tsx
-#: src/components/MeetPortrait.tsx
-msgid "变更与原话依据"
-msgstr "变更与原话依据"
-
 #: src/pages/ProgressPage.tsx
 msgid "另一个事项做完"
 msgstr "另一个事项做完"
@@ -4123,7 +4146,7 @@ msgid "只看你和编程工具的对话在哪些目录里进行，不读内容�
 msgstr "只看你和编程工具的对话在哪些目录里进行，不读内容。默认只列已授权目录里的仓库。"
 
 #. placeholder {0}: new Date(s.from * 1000).toLocaleDateString(locale)
-#: src/components/Meet.tsx
+#: src/components/MeetPortrait.tsx
 msgid "只看到 {0} 以后的"
 msgstr "只看到 {0} 以后的"
 
@@ -4285,7 +4308,6 @@ msgstr "各执行器自己最近一次报的。Codex 每轮都报，Claude Code 
 msgid "各设备安装与熔断状态"
 msgstr "各设备安装与熔断状态"
 
-#: src/components/Meet.tsx
 #: src/pages/SettingsPage.tsx
 msgid "各项目的约定"
 msgstr "各项目的约定"
@@ -4668,10 +4690,10 @@ msgstr "图片"
 msgid "图片预览"
 msgstr "图片预览"
 
-#. placeholder {0}: l.times
-#: src/components/Meet.tsx
-msgid "在 {0} 段对话里说过"
-msgstr "在 {0} 段对话里说过"
+#. placeholder {0}: line.times
+#: src/components/MeetPortrait.tsx
+msgid "在 {0} 段对话里看到"
+msgstr "在 {0} 段对话里看到"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "在 Alex 中显示的设备名称"
@@ -4696,12 +4718,6 @@ msgstr "在「{0}」那台设备的终端里运行，会回到原来的目录接
 #: src/components/shell/Tree.tsx
 msgid "在「{0}」里说一件事"
 msgstr "在「{0}」里说一件事"
-
-#. placeholder {0}: l.project ?? ""
-#. placeholder {1}: l.text
-#: src/components/MeetPortrait.tsx
-msgid "在「{0}」项目中，{1}"
-msgstr "在「{0}」项目中，{1}"
 
 #: src/pages/ChannelsPage.tsx
 msgid "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"
@@ -5182,6 +5198,10 @@ msgstr "审批到期前 2 小时、选择或确认等了 1 天、定时任务晚
 msgid "审批后送达"
 msgstr "审批后送达"
 
+#: src/lib/facets.ts
+msgid "审美"
+msgstr "审美"
+
 #: src/pages/ChannelsPage.tsx
 msgid "密钥加密保存"
 msgstr "密钥加密保存"
@@ -5211,10 +5231,6 @@ msgstr "对方的账号和填着的 <0>{0}</0> 对不上。换过机器人或接
 #: src/pages/SkinEditor.tsx
 msgid "对比度"
 msgstr "对比度"
-
-#: src/components/Meet.tsx
-msgid "对照现在的画像"
-msgstr "对照现在的画像"
 
 #: src/components/chat/TalkTop.tsx
 #: src/components/OwnerList.tsx
@@ -6041,10 +6057,6 @@ msgstr "已给出结果"
 msgid "已编辑"
 msgstr "已编辑"
 
-#: src/components/Meet.tsx
-msgid "已编辑整篇。恢复建议稿后可再逐项调整。"
-msgstr "已编辑整篇。恢复建议稿后可再逐项调整。"
-
 #: src/components/topics/TopicAdvice.tsx
 msgid "已自动归到《{title}》"
 msgstr "已自动归到《{title}》"
@@ -6186,10 +6198,6 @@ msgstr "延后七天"
 #: src/pages/FeishuScan.tsx
 msgid "建机器人的二维码"
 msgstr "建机器人的二维码"
-
-#: src/components/MeetPortrait.tsx
-msgid "建议去掉"
-msgstr "建议去掉"
 
 #: src/pages/ProjectsPage.tsx
 msgid "建议对应的仓库清单已变化，请重新识别。"
@@ -6448,14 +6456,6 @@ msgstr "当前话题"
 msgid "当前话题暂无任务"
 msgstr "当前话题暂无任务"
 
-#: src/components/MeetPortrait.tsx
-msgid "当时保存的内容"
-msgstr "当时保存的内容"
-
-#: src/components/MeetPortrait.tsx
-msgid "当时的草稿"
-msgstr "当时的草稿"
-
 #: src/pages/CapabilityList.tsx
 msgid "影响主助理在你自己对话里的后续执行。仅使用已试运行的版本。"
 msgstr "影响主助理在你自己对话里的后续执行。仅使用已试运行的版本。"
@@ -6575,17 +6575,9 @@ msgstr "忘记这条记录？"
 msgid "快速筛选"
 msgstr "快速筛选"
 
-#: src/components/Meet.tsx
-msgid "怎么合作"
-msgstr "怎么合作"
-
 #: src/pages/FeishuAccess.tsx
 msgid "怎么填："
 msgstr "怎么填："
-
-#: src/components/Meet.tsx
-msgid "怎么称呼"
-msgstr "怎么称呼"
 
 #: src/pages/ProfileEditor.tsx
 msgid "怎么说话"
@@ -6613,6 +6605,10 @@ msgstr "思考摘要"
 #: src/components/chat/chatUtils.ts
 msgid "思考过程"
 msgstr "思考过程"
+
+#: src/lib/facets.ts
+msgid "性格"
+msgstr "性格"
 
 #: src/components/shell/pages.ts
 #: src/pages/OverviewPage.tsx
@@ -6652,10 +6648,6 @@ msgstr "恢复 {name}"
 #: src/pages/MissionsPage.tsx
 msgid "恢复并执行"
 msgstr "恢复并执行"
-
-#: src/components/Meet.tsx
-msgid "恢复建议稿"
-msgstr "恢复建议稿"
 
 #: src/components/telemetry/Patrol.tsx
 msgid "恢复提醒"
@@ -6698,17 +6690,9 @@ msgstr "我"
 msgid "我们聊到一半，随时可以接着聊。"
 msgstr "我们聊到一半，随时可以接着聊。"
 
-#: src/components/MeetPortrait.tsx
-msgid "我会叫你{assistant}。"
-msgstr "我会叫你{assistant}。"
-
 #: src/components/OwnerList.tsx
 msgid "我来回"
 msgstr "我来回"
-
-#: src/pages/SettingsPage.tsx
-msgid "我的画像"
-msgstr "我的画像"
 
 #: src/pages/SettingsPage.tsx
 msgid "我的称呼"
@@ -7104,6 +7088,10 @@ msgstr "找到的这条"
 msgid "技术信息"
 msgstr "技术信息"
 
+#: src/lib/facets.ts
+msgid "技术取向"
+msgstr "技术取向"
+
 #: src/pages/RepositoryTreeView.tsx
 msgid "技术栈"
 msgstr "技术栈"
@@ -7367,7 +7355,7 @@ msgstr "换到另一条对话接着做"
 msgid "换回默认模型"
 msgstr "换回默认模型"
 
-#. placeholder {0}: l.replaces
+#. placeholder {0}: old.join("」「")
 #: src/components/Meet.tsx
 msgid "换掉「{0}」"
 msgstr "换掉「{0}」"
@@ -7899,6 +7887,11 @@ msgstr "改用 {other}"
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
 msgstr "改用手动填写"
+
+#. placeholder {0}: dropped.length
+#: src/components/MeetPortrait.tsx
+msgid "改过或去掉的 {0} 条"
+msgstr "改过或去掉的 {0} 条"
 
 #. placeholder {0}: l.text
 #: src/components/Meet.tsx
@@ -8652,10 +8645,6 @@ msgstr "未设置"
 msgid "未读"
 msgstr "未读"
 
-#: src/components/MeetPortrait.tsx
-msgid "未读完"
-msgstr "未读完"
-
 #: src/pages/KnowledgePage.tsx
 msgid "未选择记录"
 msgstr "未选择记录"
@@ -9403,7 +9392,7 @@ msgstr "正在核对设备目录…"
 msgid "正在用模拟对话测试话题归类"
 msgstr "正在用模拟对话测试话题归类"
 
-#: src/components/Meet.tsx
+#: src/components/MeetPortrait.tsx
 msgid "正在看"
 msgstr "正在看"
 
@@ -9482,11 +9471,6 @@ msgstr "正在连接"
 msgid "此候选已移除或默认模型不可用。请换一个候选，或到模型页恢复。"
 msgstr "此候选已移除或默认模型不可用。请换一个候选，或到模型页恢复。"
 
-#. placeholder {0}: line.replaces
-#: src/components/MeetPortrait.tsx
-msgid "此前写的是「{0}」"
-msgstr "此前写的是「{0}」"
-
 #: src/pages/NodeDetailPage.tsx
 msgid "此设备暂无历史会话。"
 msgstr "此设备暂无历史会话。"
@@ -9512,8 +9496,8 @@ msgid "每个会话只统计最后一次状态。命中率按缓存读取量除�
 msgstr "每个会话只统计最后一次状态。命中率按缓存读取量除以总输入量计算。首条按会话首次上报区分，单轮可能上报多次。"
 
 #: src/components/Meet.tsx
-msgid "每台设备上你用过的各个编程工具里的对话都会看，由 Alex 当时选中的模型来读。只看你亲手说过的话，密码、密钥和联系方式先遮住。不改任何文件，也不联网。每台写一份小结，合成草稿给你过目。"
-msgstr "每台设备上你用过的各个编程工具里的对话都会看，由 Alex 当时选中的模型来读。只看你亲手说过的话，密码、密钥和联系方式先遮住。不改任何文件，也不联网。每台写一份小结，合成草稿给你过目。"
+msgid "每台设备上你用过的各个编程工具里的对话都会看，还有你在这里跟 Alex 说过的话，由 Alex 当时选中的模型来读。先分清哪些是你说的，别的 Agent 和程序发的不算。密码、密钥和联系方式先遮住。不改任何文件，也不联网。每台写一份小结，合成草稿给你过目。"
+msgstr "每台设备上你用过的各个编程工具里的对话都会看，还有你在这里跟 Alex 说过的话，由 Alex 当时选中的模型来读。先分清哪些是你说的，别的 Agent 和程序发的不算。密码、密钥和联系方式先遮住。不改任何文件，也不联网。每台写一份小结，合成草稿给你过目。"
 
 #: src/components/TriggerDrawer.tsx
 msgid "每周几"
@@ -9606,10 +9590,6 @@ msgstr "比 Alex 新"
 msgid "比 Alex 旧，要更新"
 msgstr "比 Alex 旧，要更新"
 
-#: src/components/MeetPortrait.tsx
-msgid "比较原稿"
-msgstr "比较原稿"
-
 #: src/components/chat/FlowDialog.tsx
 msgid "汇总"
 msgstr "汇总"
@@ -9621,10 +9601,6 @@ msgstr "汇总中"
 #: src/pages/ChatPage.tsx
 msgid "汇总回复"
 msgstr "汇总回复"
-
-#: src/pages/SettingsPage.tsx
-msgid "沟通偏好"
-msgstr "沟通偏好"
 
 #: src/components/chat/Composer.tsx
 #: src/components/chat/MediaAttachments.tsx
@@ -9946,7 +9922,7 @@ msgstr "没有选"
 msgid "没有需要你决定的事"
 msgstr "没有需要你决定的事"
 
-#: src/components/Meet.tsx
+#: src/components/MeetPortrait.tsx
 msgid "没看成"
 msgstr "没看成"
 
@@ -10017,6 +9993,10 @@ msgstr "没送到：{why}"
 #: src/pages/ProfileEditor.tsx
 msgid "沿用「{0}」"
 msgstr "沿用「{0}」"
+
+#: src/components/MeetPortrait.tsx
+msgid "沿用现在的档案"
+msgstr "沿用现在的档案"
 
 #: src/components/home/HomeNotices.tsx
 msgid "活是在设备上做的，先到设备页接入一台。"
@@ -10331,6 +10311,11 @@ msgstr "现在提醒一次"
 msgid "现在没有能放回去的"
 msgstr "现在没有能放回去的"
 
+#. placeholder {0}: left.length
+#: src/components/Meet.tsx
+msgid "现在的档案里还有 {0} 条，保存后照旧保留"
+msgstr "现在的档案里还有 {0} 条，保存后照旧保留"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "现在看不到改动"
 msgstr "现在看不到改动"
@@ -10572,7 +10557,7 @@ msgstr "看一遍缓存、执行器、花费和最近的失败，不调用模型
 
 #. placeholder {0}: s.lines
 #. placeholder {1}: s.total
-#: src/components/Meet.tsx
+#: src/components/MeetPortrait.tsx
 msgid "看了 {0} 句，共 {1} 句"
 msgstr "看了 {0} 句，共 {1} 句"
 
@@ -10612,7 +10597,6 @@ msgstr "看多久以来的"
 msgid "看它在哪些群里"
 msgstr "看它在哪些群里"
 
-#: src/components/Meet.tsx
 #: src/components/MeetPortrait.tsx
 msgid "看完了"
 msgstr "看完了"
@@ -10824,6 +10808,7 @@ msgstr "私密"
 msgid "私聊里的 OK 还收不到。请补齐表情读取权限和事件订阅。点 OK 不会批准操作。"
 msgstr "私聊里的 OK 还收不到。请补齐表情读取权限和事件订阅。点 OK 不会批准操作。"
 
+#: src/components/MeetPortrait.tsx
 #: src/components/shell/pages.ts
 msgid "称呼"
 msgstr "称呼"
@@ -11152,7 +11137,7 @@ msgstr "等条件"
 msgid "等条件再开始"
 msgstr "等条件再开始"
 
-#: src/components/Meet.tsx
+#: src/components/MeetPortrait.tsx
 msgid "等着开始"
 msgstr "等着开始"
 
@@ -11436,10 +11421,6 @@ msgstr "编辑关联"
 msgid "编辑定时任务"
 msgstr "编辑定时任务"
 
-#: src/components/MeetPortrait.tsx
-msgid "编辑整篇画像"
-msgstr "编辑整篇画像"
-
 #: src/pages/NodeDetailPage.tsx
 msgid "编辑标签"
 msgstr "编辑标签"
@@ -11525,8 +11506,8 @@ msgid "聊几句，你同意的话再看看以前的对话，写成草稿给你�
 msgstr "聊几句，你同意的话再看看以前的对话，写成草稿给你过目。点了保存才会写进来。"
 
 #: src/pages/ProfileExtras.tsx
-msgid "聊几句，你同意的话再看看最近的对话。把变化写进一篇完整画像，点了保存才会改档案。"
-msgstr "聊几句，你同意的话再看看最近的对话。把变化写进一篇完整画像，点了保存才会改档案。"
+msgid "聊几句，你同意的话再看看最近的对话。把整份画像重写一遍，性格、偏好和近期关注分开写，点了保存才会改档案。"
+msgstr "聊几句，你同意的话再看看最近的对话。把整份画像重写一遍，性格、偏好和近期关注分开写，点了保存才会改档案。"
 
 #: src/components/Meet.tsx
 msgid "聊到的和看到的，和现在的档案都对得上。"
@@ -12081,10 +12062,6 @@ msgstr "请先试运行"
 msgid "请到事项页核对当前结果"
 msgstr "请到事项页核对当前结果"
 
-#: src/components/MeetPortrait.tsx
-msgid "请叫我{name}。"
-msgstr "请叫我{name}。"
-
 #: src/pages/MissionsPage.tsx
 msgid "请在当前事项的原工作区复验上一次未通过的检查，回报结果和证据。不要提交或部署。"
 msgstr "请在当前事项的原工作区复验上一次未通过的检查，回报结果和证据。不要提交或部署。"
@@ -12369,6 +12346,10 @@ msgstr "跨会话发送"
 msgid "跨执行器检索已探测到的原生 CLI 模型与支持的推理强度，点击 ID 可复制。"
 msgstr "跨执行器检索已探测到的原生 CLI 模型与支持的推理强度，点击 ID 可复制。"
 
+#: src/lib/facets.ts
+msgid "身份"
+msgstr "身份"
+
 #: src/shell/RemoteAccess.tsx
 msgid "身份 ID"
 msgstr "身份 ID"
@@ -12523,9 +12504,13 @@ msgstr "近 90 天"
 msgid "近期会话"
 msgstr "近期会话"
 
-#: src/pages/SettingsPage.tsx
+#: src/lib/facets.ts
 msgid "近期关注"
 msgstr "近期关注"
+
+#: src/components/Meet.tsx
+msgid "近期关注只说明最近在忙什么，满 30 天不再带进对话。其他各项长期有效，随时可以在个人档案里改。"
+msgstr "近期关注只说明最近在忙什么，满 30 天不再带进对话。其他各项长期有效，随时可以在个人档案里改。"
 
 #: src/components/OwnerAsk.tsx
 #: src/pages/ChannelsPage.tsx
@@ -12954,8 +12939,8 @@ msgid "这是第 {0} 版目标的记录，不代表当前进展。"
 msgstr "这是第 {0} 版目标的记录，不代表当前进展。"
 
 #: src/components/Meet.tsx
-msgid "这是草稿。可以直接改整篇，也可以展开核对每处变化和原话。"
-msgstr "这是草稿。可以直接改整篇，也可以展开核对每处变化和原话。"
+msgid "这是草稿。每条都能直接改，不像你的就去掉，点「依据」看原话。"
+msgstr "这是草稿。每条都能直接改，不像你的就去掉，点「依据」看原话。"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。"
@@ -12999,8 +12984,8 @@ msgid "这次没有听到可以记下的。"
 msgstr "这次没有听到可以记下的。"
 
 #: src/components/MeetPortrait.tsx
-msgid "这次没有形成画像正文。"
-msgstr "这次没有形成画像正文。"
+msgid "这次没有形成画像。"
+msgstr "这次没有形成画像。"
 
 #: src/components/MeetPortrait.tsx
 msgid "这次没有改动个人档案。仅本人可回看，不会带入后续对话。"
@@ -13010,7 +12995,7 @@ msgstr "这次没有改动个人档案。仅本人可回看，不会带入后续
 msgid "这次要先看过再放：打开这条对话，在上面点「放回去」"
 msgstr "这次要先看过再放：打开这条对话，在上面点「放回去」"
 
-#: src/components/Meet.tsx
+#: src/components/MeetPortrait.tsx
 msgid "这段时间没有你说过的话"
 msgstr "这段时间没有你说过的话"
 
@@ -13492,10 +13477,6 @@ msgstr "重试"
 #: src/pages/SettingsPage.tsx
 msgid "长期记忆"
 msgstr "长期记忆"
-
-#: src/pages/ProfileExtras.tsx
-msgid "阅读当时的画像"
-msgstr "阅读当时的画像"
 
 #: src/components/chat/Composer.tsx
 msgid "附件、引用和其他选项"

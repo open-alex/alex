@@ -155,7 +155,7 @@ func (f *FakeAdapter) fail(sid domain.SessionID, class domain.ErrorClass, msg st
 }
 
 func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req protocol.AdapterStartRequest, turnNum int, prefixReused bool, heard string) {
-	p := req.UserPrompt
+	p := fakeSaid.ReplaceAllString(req.UserPrompt, "") // what was said elsewhere is material
 
 	if m := fakeQuota.FindStringSubmatch(p); m != nil {
 		percent, _ := strconv.ParseFloat(m[2], 64)

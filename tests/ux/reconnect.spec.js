@@ -378,7 +378,7 @@ async function cutAndFail(page, site, path, times) {
 test("设置写到一半断开过，接上后有一次没读到，写好的字都还在，也能保存", async ({ page, site }) => {
   await page.goto(site.origin + "/settings");
   await login(page, site);
-  const preferences = page.getByRole("textbox", { name: "沟通偏好", exact: true });
+  const preferences = page.getByRole("textbox", { name: "协作与节奏", exact: true });
   const instructions = page.getByRole("textbox", { name: "Markdown 指令" });
   await preferences.fill("写到一半的偏好");
   await settingsSection(page, "instructions", "全局指令");

@@ -12,6 +12,7 @@ import {
   Type,
 } from "lucide-react";
 import { useProfileField } from "@/lib/useProfileField";
+import { FACETS, stale } from "@/lib/facets";
 import "./library.css";
 import { AlexLook, MeetAgain, ProfileExtras } from "./ProfileExtras";
 import { TransitionCard } from "./TransitionCard";
@@ -53,20 +54,19 @@ const errorClass = "text-[12.5px] text-[var(--danger-fg)]";
 const hint = "text-[12px] leading-relaxed text-[var(--ink-3)]";
 const profileKey = ["personalSettings"];
 const fields = [
-  ["preferences", t`沟通偏好`, 2000],
+  ...FACETS.map(([, field, label]) => [field, label, field === "preferences" ? 2000 : 1000] as const),
   ["style", t`助理风格`, 1000],
-  ["focus", t`近期关注`, 1000],
   ["tools", t`常用工具`, 1000],
   ["projects", t`各项目的约定`, 2000],
 ] as const;
 function ReadingField({
-  article,
+  note,
   label,
   value,
   limit,
   change,
 }: {
-  article: boolean;
+  note?: string;
   label: string;
   value: string;
   limit: number;
@@ -76,7 +76,7 @@ function ReadingField({
   return (
     <section className="profile-field">
       <div className="flex items-center justify-between">
-        <strong>{article ? t`我的画像` : label}</strong>
+        <strong>{label}</strong>
         <button
           type="button"
           aria-label={t`编辑${label}`}
@@ -86,9 +86,8 @@ function ReadingField({
           {value ? t`编辑` : t`添加`}
         </button>
       </div>
-      {article && <p className={hint + " m-0"}>{t`写下你的工作、关注点和沟通偏好。可以直接编辑整篇正文。`}</p>}
+      {note && <p className={hint + " m-0"}>{note}</p>}
       <textarea
-        className={article ? "meet-article" : undefined}
         aria-label={label}
         ref={el}
         rows={1}
@@ -101,6 +100,8 @@ function ReadingField({
   );
 }
 
+const focusNote = (at: string) => stale(at) ? t`${at} 记下，已经过期，不再带进对话。改一改就重新算起。` : t`${at} 记下，只说明最近在忙什么，满 30 天不再带进对话。`;
+
 function PersonalForm({
   saved,
   scope,
@@ -111,15 +112,7 @@ function PersonalForm({
   const qc = useQueryClient();
   const [edits, setDraft] = useState<PersonalSettings | null>(null);
   const draft = edits ?? saved;
-  const dirty =
-    draft.name !== saved.name ||
-    draft.preferences !== saved.preferences ||
-    draft.style !== saved.style ||
-    draft.focus !== saved.focus ||
-    draft.tools !== saved.tools ||
-    draft.assistant !== saved.assistant ||
-    draft.projects !== saved.projects ||
-    draft.on !== saved.on;
+  const dirty = draft.on !== saved.on || (["name", "assistant", ...fields.map(([key]) => key)] as const).some((key) => (draft[key] ?? "") !== (saved[key] ?? ""));
   useEffect(() => {
     if (!dirty) setDraft(null);
   }, [dirty, edits]);
@@ -174,7 +167,7 @@ function PersonalForm({
             {fields.map(([key, label, limit]) => (
               <ReadingField
                 key={key}
-                article={key === "preferences"}
+                note={key === "focus" && saved.focus_at ? focusNote(saved.focus_at) : undefined}
                 label={label}
                 value={draft[key] ?? ""}
                 limit={limit}

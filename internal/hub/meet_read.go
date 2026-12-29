@@ -232,7 +232,7 @@ func lookAt(ctx context.Context, h *Hub, m meeting, d meetDevice) {
 		}
 		switch {
 		case err == nil && sess.Status == domain.SessionCompleted && strings.TrimSpace(last) != "":
-			changeDevice(ctx, h, d.ID, func(d *meetDevice) { d.State, d.Why, d.Report = "done", "", cutRunes(last, 6000) })
+			changeDevice(ctx, h, d.ID, func(d *meetDevice) { d.State, d.Why, d.Report = "done", "", cutRunes(last, 16000) })
 		case err == nil && sess.Status == domain.SessionInterrupted:
 			end("stopped", say.T("你停掉了"))
 		default:
@@ -284,7 +284,7 @@ func startReading(ctx context.Context, h *Hub, m meeting, d meetDevice) {
 		changeDevice(ctx, h, d.ID, func(now *meetDevice) { now.State, now.Thread, now.Tried = "reading", d.Thread, d.Tried })
 		notice := say.T("看看最近 %d 天你在这台设备上对编程工具说过的话。只看，不改任何东西，也不联网。看完写一份小结交给主助理。", m.Days)
 		_, err := h.Send(ctx, SendRequest{by: speaker{Name: itself}, placed: true, ThreadID: d.Thread, Channel: "trigger", NodeName: string(d.ID), Harness: c.Harness, Model: c.Model, Effort: c.Effort,
-			PermissionMode: domain.PermPlan, Prompt: notice, controlNotice: notice, modelPrompt: fmt.Sprintf(readingWords, m.Days), onlyTool: protocol.HistoryTool})
+			PermissionMode: domain.PermPlan, Prompt: notice, controlNotice: notice, modelPrompt: fmt.Sprintf(readingWords, m.Days, facets(false)), onlyTool: protocol.HistoryTool})
 		if err == nil {
 			return
 		}

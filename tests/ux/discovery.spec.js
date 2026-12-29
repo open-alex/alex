@@ -22,7 +22,7 @@ for (const width of [390, 1440]) {
         await page.goto("/settings");
         await expect(page.getByLabel("我的称呼")).toHaveValue("老周");
         await expect(page.getByText("也可以在对话里直接说")).toBeVisible();
-        await page.getByLabel("沟通偏好", { exact: true }).fill("回答先给结论\n用中文");
+        await page.getByLabel("协作与节奏", { exact: true }).fill("回答先给结论\n用中文");
         await btn(page, "保存设置").click();
         await expect(page.getByRole("status")).toContainText("已保存");
 
@@ -33,12 +33,12 @@ for (const width of [390, 1440]) {
 
         await page.goto("/settings");
         await expect(page.getByLabel("我的称呼")).toHaveValue("周工");
-        await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue("用中文\n说话可以稍微详细一点");
+        await expect(page.getByLabel("协作与节奏", { exact: true })).toHaveValue("用中文\n说话可以稍微详细一点");
         await capture(page, "profile-page");
         await page.getByText("以前的版本").click();
         await btn(page, "退回这一版").first().click();
         await expect(page.getByLabel("我的称呼")).toHaveValue("老周");
-        await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue("回答先给结论\n用中文");
+        await expect(page.getByLabel("协作与节奏", { exact: true })).toHaveValue("回答先给结论\n用中文");
       });
     });
   test(

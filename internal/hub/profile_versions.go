@@ -93,9 +93,8 @@ func (h *Hub) profileVersionsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, say.T("设置已在其他位置更新，请刷新后再保存"), http.StatusConflict)
 		return
 	}
-	p, old := now, kept[i].Profile
-	p.Name, p.Assistant, p.Preferences, p.Style = old.Name, old.Assistant, old.Preferences, old.Style
-	p.Focus, p.Tools, p.Projects = old.Focus, old.Tools, old.Projects
+	p := kept[i].Profile
+	p.On, p.Revision = now.On, now.Revision
 	if profileLoses(now, p) {
 		err = noteForgotten(r.Context(), h)
 	}

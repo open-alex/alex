@@ -51,10 +51,10 @@ type meeting struct {
 	Days     int                        `json:"days,omitempty"`
 	Devices  []meetDevice               `json:"devices,omitempty"`
 	DraftID  string                     `json:"draft_id,omitempty"`
-	Story    string                     `json:"story,omitempty"`
 	Revision string                     `json:"profile_revision,omitempty"`
 	Draft    []draftLine                `json:"draft,omitempty"`
-	Note     string                     `json:"note,omitempty"` // Alex has to be told this once the conversation is at rest
+	Note     string                     `json:"note,omitempty"`   // Alex has to be told this once the conversation is at rest
+	Nudged   bool                       `json:"nudged,omitempty"` // it was told once which lines of the profile it had passed over
 	Saved    time.Time                  `json:"saved,omitzero"`
 	Tucked   string                     `json:"tucked,omitempty"` // the home page does not show it as long as it is at this step
 	Out      []string                   `json:"out,omitempty"`    // lines he took out of a draft, kept so that they are not offered again
@@ -121,10 +121,8 @@ func changeMeeting(ctx context.Context, h *Hub, change func(*meeting) error) (me
 var errMeetMoved = say.Errorf("这一步已经过去了，请看最新的卡片")
 
 type meetRequest struct {
-	Preview string          `json:"preview"`
 	Thread  domain.ThreadID `json:"thread_id"`
 	DraftID string          `json:"draft_id"`
-	Story   *string         `json:"story"`
 	Action  string          `json:"action"`
 	Devices []domain.NodeID `json:"devices"`
 	Days    int             `json:"days"`
@@ -294,7 +292,7 @@ func beginMeeting(ctx context.Context, h *Hub) (meeting, error) {
 }
 
 func again(p personalSettings) bool {
-	return strings.TrimSpace(p.Name+p.Assistant+p.Preferences+p.Style+p.Focus+p.Tools+p.Projects) != ""
+	return slices.ContainsFunc(p.texts(), func(text *string) bool { return strings.TrimSpace(*text) != "" })
 }
 
 func greeting(p personalSettings) string {

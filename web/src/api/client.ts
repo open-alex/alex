@@ -1412,7 +1412,14 @@ export interface RepositoryScan {
  watches:Record<string,{root:string;last:string;added:number;problem?:string}>
 }
 export interface PersonalSettings {
+  who: string;
+  nature: string;
+  deciding: string;
+  taste: string;
+  craft: string;
   focus: string;
+  /** 哪天写下的，由服务器记。 */
+  focus_at: string;
   tools: string;
   name: string;
   preferences: string;

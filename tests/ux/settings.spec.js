@@ -5,14 +5,14 @@ const settingsURL = "/api/v1/settings";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const share = (p) => p.getByRole("switch", { name: "对我生效" });
 
-test("侧栏进入设置，编辑称呼、沟通偏好、助理风格，打开「对我生效」，刷新回读后可关闭", async ({ page }) => {
+test("侧栏进入设置，编辑称呼、协作与节奏、助理风格，打开「对我生效」，刷新回读后可关闭", async ({ page }) => {
   await page.goto("/");
   await expect(await inMenu(page, "设置")).toBeVisible({ timeout: 2000 });
   await visit(page, "设置");
   await expect(page).toHaveURL("/settings");
   await expect(page.getByRole("heading", { name: "设置", exact: true })).toBeVisible();
   const name = page.getByLabel("我的称呼");
-  const preferences = page.getByLabel("沟通偏好",{exact:true});
+  const preferences = page.getByLabel("协作与节奏",{exact:true});
   const style = page.getByLabel("助理风格",{exact:true});
   await settingsSection(page,"scope","使用范围");
   await expect(share(page)).not.toBeChecked();
@@ -214,7 +214,7 @@ test("从聊天询问身份，助手知道为什么没有档案，打开「对�
   await expect(page.getByRole("status")).toContainText("已保存");
   await ask();
   await expect(
-    page.getByText(/^带来的记录：[^]*我的称呼是小舟/),
+    page.getByText(/^带来的记录：[^]*称呼：小舟/),
   ).toBeVisible();
   const result = await page.request.get(
     "/api/v1/threads/" + new URL(page.url()).pathname.split("/").at(-1),
@@ -244,12 +244,12 @@ test.describe("从域名进来", () => {
     await capture(page, "saved-not-in-use");
     await heard(page, /^带来的记录：[^]*没有让个人档案生效，可以在「设置 → 使用范围」打开/);
     await page.goto("/settings");
-    await page.getByLabel("沟通偏好", { exact: true }).fill("先说结论");
+    await page.getByLabel("协作与节奏", { exact: true }).fill("先说结论");
     await button(page, "保存设置").click();
     await button(page, "打开「对我生效」").click();
     await expect(status).toContainText("已保存，下轮生效");
     await expect(button(page, "打开「对我生效」")).toHaveCount(0);
-    await heard(page, /^带来的记录：[^]*我的称呼是小舟/);
+    await heard(page, /^带来的记录：[^]*称呼：小舟/);
     await page.goto("/settings?section=scope");
     await expect(share(page)).toBeChecked();
     await page.reload();
@@ -296,7 +296,7 @@ test.describe("从域名进来", () => {
     await capture(page, "first-save");
     await button(page, "保存并启用").click();
     await expect(page.getByRole("status")).toContainText("已保存，下轮生效");
-    await heard(page, /^带来的记录：[^]*我的称呼是小舟/);
+    await heard(page, /^带来的记录：[^]*称呼：小舟/);
     await page.goto("/settings?section=scope");
     await page.getByText("对我生效", { exact: true }).click();
     await button(page, "保存设置").click();

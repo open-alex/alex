@@ -18,26 +18,25 @@ func TestMeetReviewIsSeparateFromTheProfile(t *testing.T) {
 	}
 	before := f.profile()
 	m, writer := f.writes()
-	if !m.Again || !strings.Contains(writer.UserPrompt, "story") {
+	if !m.Again || !strings.Contains(writer.UserPrompt, "没有视角") {
 		t.Fatal("missing portrait instruction")
 	}
-	const proposed = "我更喜欢先听结论，再看细节。"
 	const edit = "这句仅在试写时出现，后续不能带上。"
 	const fact = "建议先给个人判断"
-	message := map[string]any{"action": "draft", "story": proposed, "lines": []map[string]any{
-		{"section": "working", "text": fact, "replaces": old, "basis": []map[string]string{{"quote": "先说结论", "device": "desk"}, {"quote": "没有这句"}}},
+	message := map[string]any{"action": "draft", "lines": []map[string]any{
+		{"section": "working", "text": fact, "replaces": []string{old}, "basis": []map[string]string{{"quote": "先说结论", "device": "desk"}, {"quote": "没有这句"}}},
 	}}
 	if got := f.tool(f.desk, writer, protocol.MeetTool, message); !got.Allowed {
 		t.Fatal(got.Reason)
 	}
 	f.desk.answers(writer, "请看草稿。")
 	draft := f.reaches(meetDraft)
-	if draft.DraftID == "" || draft.Story != proposed || len(draft.Draft) != 1 || len(draft.Draft[0].Basis) != 1 {
+	if draft.DraftID == "" || len(draft.Draft) != 1 || len(draft.Draft[0].Basis) != 1 {
 		t.Fatalf("unexpected draft: %+v", draft)
 	}
 	f.press(409, map[string]any{"action": "skip", "thread_id": m.Thread, "draft_id": "old"})
-	done := f.press(200, map[string]any{"action": "skip", "thread_id": m.Thread, "draft_id": draft.DraftID, "story": edit, "out": []string{fact}})
-	if done.State != meetSkipped || len(done.Draft) != 0 || done.Story != "" || len(done.Devices) > 0 || f.profile() != before || len(keptBefore(f.h.profileVersions())) != 0 {
+	done := f.press(200, map[string]any{"action": "skip", "thread_id": m.Thread, "draft_id": draft.DraftID, "lines": []map[string]any{{"section": "working", "text": edit, "replaces": []string{old}}}, "out": []string{fact}})
+	if done.State != meetSkipped || len(done.Draft) != 0 || len(done.Devices) > 0 || f.profile() != before || len(keptBefore(f.h.profileVersions())) != 0 {
 		t.Fatalf("skip modified personal settings or left a live card: %+v", done)
 	}
 	summary, ok := meetingHistoryFor(t.Context(), f.h, m.Thread)
@@ -58,7 +57,7 @@ func TestMeetReviewIsSeparateFromTheProfile(t *testing.T) {
 	f.h = New(f.h.store, f.h.vault, f.h.cfg)
 	w := webCall(t, f.h, "GET", url, nil, nil)
 	var saved meetReview
-	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(w.Body.Bytes(), &saved) != nil || saved.Story != proposed || saved.Edited != edit || len(saved.Draft) != 1 || len(saved.Draft[0].Basis) != 1 || saved.Draft[0].Basis[0].Quote != "先说结论" || saved.Draft[0].Replaces != old {
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(w.Body.Bytes(), &saved) != nil || len(saved.Lines) != 1 || saved.Lines[0].Text != edit || len(saved.Draft) != 1 || len(saved.Draft[0].Basis) != 1 || saved.Draft[0].Basis[0].Quote != "先说结论" || saved.Draft[0].Replaces[0] != old {
 		t.Fatalf("wrong review: %d %s", w.Code, w.Body)
 	}
 	if strings.Contains(w.Body.String(), `"report":`) {
@@ -72,14 +71,14 @@ func TestMeetReviewIsSeparateFromTheProfile(t *testing.T) {
 	if next.Thread == m.Thread {
 		t.Fatal("old meeting reopened")
 	}
-	for _, content := range []string{edit, proposed, fact} {
-		for where, s := range map[string]string{"index": index.Body.String(), "profile": f.h.ownerProfile(), "original chat": openThread(t, f.h, m.Thread).said(), "writer": writingWordsFor(f.h, next.meeting)} {
+	for _, content := range []string{edit, fact} {
+		for where, s := range map[string]string{"index": index.Body.String(), "profile": f.h.ownerProfile(), "original chat": openThread(t, f.h, m.Thread).said(), "writer": writingWordsFor(t.Context(), f.h, next.meeting)} {
 			if strings.Contains(s, content) {
 				t.Errorf("%s contains unapproved proposal %q", where, content)
 			}
 		}
 	}
-	f.press(409, map[string]any{"action": "save", "thread_id": m.Thread, "draft_id": draft.DraftID, "story": edit})
+	f.press(409, map[string]any{"action": "save", "thread_id": m.Thread, "draft_id": draft.DraftID})
 	for range 2 {
 		f.press(200, clear)
 	}
@@ -100,27 +99,28 @@ func TestMeetReviewIsSeparateFromTheProfile(t *testing.T) {
 func TestMeetReviewAdoptsOnlyConfirmedText(t *testing.T) {
 	f := newMeeting(t)
 	m, writer := f.writes()
-	const proposal = "我希望结论先行。"
-	const approved = "我在做产品交付。\n\n请把风险写在开头。"
+	const approved = "风险写在开头"
 	const origin = "先说结论"
-	rows := []map[string]any{{"section": "working", "text": origin}}
-	if got := f.tool(f.desk, writer, protocol.MeetTool, map[string]any{"action": "draft", "lines": rows, "story": "password=auTJ2atw492XA7"}); got.Allowed {
-		t.Fatal("secret reached draft")
-	}
-	if got := f.tool(f.desk, writer, protocol.MeetTool, map[string]any{"action": "draft", "lines": rows, "story": proposal}); !got.Allowed {
+	rows := []map[string]any{{"section": "working", "text": origin, "stated": true, "basis": []map[string]string{{"quote": origin}}}}
+	if got := f.tool(f.desk, writer, protocol.MeetTool, map[string]any{"action": "draft", "lines": rows}); !got.Allowed {
 		t.Fatal(got.Reason)
 	}
 	f.desk.answers(writer, "请看草稿")
 	current := f.reaches(meetDraft)
-	f.press(409, map[string]any{"action": "save", "thread_id": "other", "story": approved})
-	f.press(200, map[string]any{"action": "save", "thread_id": m.Thread, "draft_id": current.DraftID, "story": approved, "lines": rows})
+	save := func(code int, thread domain.ThreadID, text string) {
+		t.Helper()
+		f.press(code, map[string]any{"action": "save", "thread_id": thread, "draft_id": current.DraftID, "lines": []map[string]any{{"section": "working", "text": text}}})
+	}
+	save(409, "other", approved)
+	save(400, m.Thread, "password=auTJ2atw492XA7")
+	save(200, m.Thread, approved)
 	if p := f.profile(); p.Preferences != approved || !p.On {
 		t.Fatalf("wrong profile %+v", p)
 	}
-	if text := f.h.ownerProfile(); !strings.Contains(text, approved) || strings.Contains(text, proposal) || strings.Contains(text, origin) {
+	if text := f.h.ownerProfile(); !strings.Contains(text, approved) || strings.Contains(text, origin) {
 		t.Fatal(text)
 	}
-	f.press(409, map[string]any{"action": "save", "thread_id": m.Thread, "story": proposal})
+	save(409, m.Thread, origin)
 	if v, ok := meetingHistoryFor(t.Context(), f.h, m.Thread); !ok || v.State != meetDone {
 		t.Fatal("missing saved state")
 	}
@@ -137,7 +137,7 @@ func TestMeetReviewAdoptsOnlyConfirmedText(t *testing.T) {
 func TestMeetReviewRejectsStaleAndUnknownDrafts(t *testing.T) {
 	f := newMeeting(t)
 	m, writer := f.writes()
-	if got := f.tool(f.desk, writer, protocol.MeetTool, map[string]any{"action": "draft", "lines": []draftLine{{Section: "working", Text: "先说结论"}}}); !got.Allowed {
+	if got := f.tool(f.desk, writer, protocol.MeetTool, map[string]any{"action": "draft", "lines": []map[string]any{{"section": "working", "text": "先说结论", "stated": true, "basis": []map[string]string{{"quote": "先说结论"}}}}}); !got.Allowed {
 		t.Fatal(got.Reason)
 	}
 	f.desk.answers(writer, "请看草稿")
@@ -145,7 +145,7 @@ func TestMeetReviewRejectsStaleAndUnknownDrafts(t *testing.T) {
 	if w := webCall(t, f.h, "PUT", "/api/v1/settings", map[string]any{"revision": "new", "preferences": "新的设置"}, nil); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
-	f.press(400, map[string]any{"action": "save", "thread_id": m.Thread, "draft_id": current.DraftID, "story": "先说结论"})
+	f.press(400, map[string]any{"action": "save", "thread_id": m.Thread, "draft_id": current.DraftID, "lines": []map[string]any{{"section": "working", "text": "先说结论"}}})
 	if f.profile().Preferences != "新的设置" {
 		t.Fatal("stale proposal overwrote the current profile")
 	}

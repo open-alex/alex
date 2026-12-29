@@ -12,7 +12,9 @@ import (
 )
 
 var (
-	fakeListed = regexp.MustCompile(`(?m)^#\d+ · (\d\d-\d\d) \S+ · 对话 (\d+) · (.*)\n(.*)$`)
+	fakeTalk   = regexp.MustCompile(`(?m)^== 对话 (\d+) · (.*?) · .*$`)
+	fakeListed = regexp.MustCompile(`(?m)^#\d+ (\d\d-\d\d) \S+ (.*)$`)
+	fakeSaid   = regexp.MustCompile(`(?s)<本人在别的对话里对你说过的话>.*</本人在别的对话里对你说过的话>`)
 	fakeReport = regexp.MustCompile(`(?s)<小结 设备="([^"]*)"[^>]*>\n(.*?)\n</小结>`)
 	fakeNames  = map[string]*regexp.Regexp{"name": regexp.MustCompile(`叫我([^\s，。；]+?)(?:就行|吧|[\s，。；]|$)`), "alex": regexp.MustCompile(`叫你([^\s，。；]+?)(?:就行|吧|[\s，。；]|$)`)}
 )
@@ -29,14 +31,27 @@ func wait(ctx context.Context, d time.Duration) {
 // shown counts as one thing learnt.
 func (f *FakeAdapter) meet(ctx context.Context, req protocol.AdapterStartRequest, heard string) string {
 	if req.OnlyTool == protocol.HistoryTool {
-		text := f.toolText(ctx, req, req.OnlyTool, `{"page":1}`)
+		text := f.toolText(ctx, req, req.OnlyTool, `{"list":true}`)
+		if strings.Contains(heard, "[FAKE:LIST]") {
+			return text
+		}
+		var not []string // it takes whoever calls himself a coordinator for an agent
+		for _, talk := range strings.Split(text, "== ")[1:] {
+			if m := fakeTalk.FindStringSubmatch("== " + talk); m != nil && strings.Contains(talk, "协调者：") {
+				not = append(not, m[1])
+			}
+		}
+		text = f.toolText(ctx, req, req.OnlyTool, `{"page":1,"not":[`+strings.Join(not, ",")+`]}`)
 		if strings.Contains(text, "[FAKE:SLOW]") {
 			wait(ctx, 20*time.Second)
 		}
-		var out []string
-		for _, m := range fakeListed.FindAllStringSubmatch(text, -1) {
-			if !strings.Contains(m[4], "[FAKE:") && !strings.Contains(m[4], "[REDACTED]") {
-				out = append(out, "- "+strings.Join([]string{m[4], m[1], m[3], "对话 " + m[2]}, "｜"))
+		var out, talk []string
+		for _, row := range strings.Split(text, "\n") {
+			if m := fakeTalk.FindStringSubmatch(row); m != nil {
+				talk = m
+			}
+			if m := fakeListed.FindStringSubmatch(row); m != nil && talk != nil && !strings.Contains(row, "[FAKE:") && !strings.Contains(row, "[REDACTED]") {
+				out = append(out, "- "+strings.Join([]string{m[2], m[1], talk[2], "对话 " + talk[1]}, "｜"))
 			}
 		}
 		if len(out) == 0 {
@@ -56,7 +71,7 @@ func (f *FakeAdapter) meet(ctx context.Context, req protocol.AdapterStartRequest
 	type line struct {
 		Section string  `json:"section"`
 		Text    string  `json:"text"`
-		Project string  `json:"project,omitempty"`
+		Stated  bool    `json:"stated,omitempty"`
 		Times   int     `json:"times,omitempty"`
 		Basis   []basis `json:"basis,omitempty"`
 	}
@@ -76,9 +91,9 @@ func (f *FakeAdapter) meet(ctx context.Context, req protocol.AdapterStartRequest
 			}
 			l := known[part[0]]
 			if l == nil {
-				l = &line{Section: "working", Text: part[0]}
-				if strings.Contains(part[0], "这个项目") {
-					l.Section, l.Project = "project", path.Base(part[2])
+				l = &line{Section: "working", Text: part[0], Stated: true}
+				if strings.Contains(part[0], "最近") {
+					l.Section = "doing"
 				}
 				known[part[0]], lines = l, append(lines, l)
 			}
@@ -87,7 +102,11 @@ func (f *FakeAdapter) meet(ctx context.Context, req protocol.AdapterStartRequest
 		}
 	}
 	args, _ := json.Marshal(map[string]any{"action": "draft", "lines": lines})
-	if said := f.toolText(ctx, req, req.OnlyTool, string(args)); !strings.Contains(said, "卡片") {
+	said := f.toolText(ctx, req, req.OnlyTool, string(args))
+	if strings.Contains(said, "没有去处") { // and it has nothing to say about those lines
+		said = f.toolText(ctx, req, req.OnlyTool, string(args))
+	}
+	if !strings.Contains(said, "卡片") {
 		return "没有写成：" + said
 	}
 	return "草稿在下面，改一改再点保存。"

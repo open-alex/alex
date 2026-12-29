@@ -73,6 +73,9 @@ func TestHistoryIsHandedOutOnlyWhileTheHubAgrees(t *testing.T) {
 	if said := turn("yes", 30, true); !strings.Contains(said, "先说结论再说理由") || !strings.Contains(said, "~/shop") {
 		t.Fatalf("the reader got %s", said)
 	}
+	if said := turn("list", 30, true, `[FAKE:LIST]`); !strings.Contains(said, "对话目录") || !strings.Contains(said, "开头：先说结论再说理由") {
+		t.Fatalf("the reader cannot tell who leads: %s", said)
+	}
 	if said := turn("none", 0, true); strings.Contains(said, "结论") {
 		t.Fatalf("handed out without a number of days: %s", said)
 	}
@@ -82,7 +85,20 @@ func TestHistoryIsHandedOutOnlyWhileTheHubAgrees(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(work, "*")); len(left) != 0 {
 		t.Fatalf("left in the owner's folder: %v", left)
 	}
-	if got, _ := filepath.Glob(filepath.Join(d.cfg.NodeDir, "apart", "*", "work")); len(got) != 4 {
+	if got, _ := filepath.Glob(filepath.Join(d.cfg.NodeDir, "apart", "*", "work")); len(got) != 5 {
 		t.Fatalf("not set apart: %v", got)
+	}
+}
+
+// How much was read is counted from the pages that were handed out, not from the
+// number of the last one.
+func TestOnlyPagesHandedOutCountAsRead(t *testing.T) {
+	for _, c := range []struct {
+		given map[int]int
+		want  string
+	}{{map[int]int{3: 9}, "还没看的页：1、2。"}, {map[int]int{1: 9, 2: 9, 3: 4}, "每一页都看过了。"}} {
+		if got := unseen(3, c.given); got != c.want {
+			t.Errorf("%v: %s", c.given, got)
+		}
 	}
 }

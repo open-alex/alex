@@ -71,12 +71,12 @@ func (c *ownerCall) updateProfile(ctx context.Context) (store.OwnerRequest, erro
 	for _, line := range out {
 		line = strings.TrimSpace(line)
 		switch {
-		case p.Name != "" && line == calledHim+p.Name+"。": // as the profile puts it to the model
+		case p.Name != "" && line == calledHim+p.Name: // as the profile puts it to the model
 			if p.Name = ""; name != "" {
 				continue
 			}
 		case p.has(line):
-			p.put(draftLine{Section: "working", Replaces: line})
+			p.put(draftLine{Section: "working", Replaces: []string{line}})
 		default:
 			return none, say.Errorf("档案里没有「%s」这一行。replaces 要照抄档案里的整行", plainLabel(line, 60))
 		}

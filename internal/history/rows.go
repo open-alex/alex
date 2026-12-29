@@ -2,6 +2,7 @@ package history
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"strings"
 	"time"
@@ -91,7 +92,7 @@ func codexRow(row []byte, all bool) (record, bool) {
 	case m.Type == "turn_context":
 		return r, p.CWD != ""
 	case m.Type == "event_msg" && p.Type == "user_message":
-		r.text = strings.TrimSpace(p.Message)
+		r.text = request(strings.TrimSpace(p.Message))
 		r.owner = !wrapped(r.text)
 		return r, true
 	case m.Type != "response_item" || p.Type != "message":
@@ -105,17 +106,44 @@ func codexRow(row []byte, all bool) (record, bool) {
 		}
 		parts = append(parts, c.Text)
 	}
-	r.text = strings.TrimSpace(strings.Join(parts, "\n"))
+	r.text = request(strings.TrimSpace(strings.Join(parts, "\n")))
 	r.owner = !r.model
 	return r, r.text != ""
 }
 
+// Antigravity keeps one list of everything typed at its prompt. Its own commands
+// and those for the shell have a type.
+func agyRow(row []byte, _ bool) (record, bool) {
+	var m struct {
+		Display, Workspace, ConversationID, Type string
+		Timestamp                                json.Number // milliseconds
+	}
+	if json.Unmarshal(row, &m) != nil || m.Type != "" {
+		return record{}, false
+	}
+	ms, err := m.Timestamp.Int64()
+	r := record{talk: cmp.Or(m.ConversationID, m.Workspace, "-"), dir: m.Workspace, at: time.UnixMilli(ms), text: strings.TrimSpace(m.Display)}
+	r.owner = err == nil && r.text != "" && !wrapped(r.text)
+	return r, r.owner
+}
+
+// request takes off what the Codex app writes above the words when files came along.
+func request(text string) string {
+	if strings.HasPrefix(text, "# Files mentioned by the user:") {
+		if _, said, ok := strings.Cut(text, "\n## My request"); ok {
+			_, said, _ = strings.Cut(said, "\n")
+			return strings.TrimSpace(said)
+		}
+	}
+	return text
+}
+
 // wrapped tells text that a program put in the place of what a person says. It
-// always comes in one pair of tags or, from Codex, under one fixed heading.
+// always comes in one pair of tags or, from Codex, under a fixed heading.
 func wrapped(text string) bool {
 	text = strings.TrimSpace(text)
 	return strings.HasPrefix(text, "<") && strings.HasSuffix(text, ">") && strings.Contains(text, "</") ||
-		strings.HasPrefix(text, "# AGENTS.md instructions")
+		strings.HasPrefix(text, "# AGENTS.md instructions") || strings.HasPrefix(text, "Side conversation boundary.")
 }
 
 // words are the text parts of a message. Pictures and tool results are left out.

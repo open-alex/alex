@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 const defaultAgentPrompt = "You are Alex, a persistent multi-device engineering chief of staff."
@@ -103,7 +105,7 @@ func feishuOwnerBinding(cfg domain.FeishuConfig) string {
 	return domain.ComputeHash("feishu-owner-v1", normalizeFeishuBrand(cfg.Brand), cfg.AppID, cfg.OwnerOpenID)
 }
 
-const calledHim = "我的称呼是"
+const calledHim = "称呼："
 
 // ownerProfile is what he has written down for Alex. Only the owner is told, and what
 // proved that it is him makes no difference.
@@ -113,30 +115,27 @@ func (h *Hub) ownerProfile() string {
 		return ""
 	}
 	var lines []string
-	if p.Name != "" {
-		lines = append(lines, calledHim+p.Name+"。")
+	add := func(head, text string) {
+		if text != "" {
+			lines = append(lines, head+text)
+		}
 	}
+	add(calledHim, p.Name)
 	if p.Assistant != "" {
-		lines = append(lines, "我给你起的名字是"+p.Assistant+"，自我介绍和提到自己时用它。")
+		add("助理的名字：", p.Assistant+"。自我介绍和提到自己时用它。")
 	}
-	if p.Focus != "" {
-		lines = append(lines, "近期关注：\n"+p.Focus)
+	for _, f := range protocol.Facets {
+		field, _ := p.section(f.Section)
+		switch {
+		case f.Section != "doing":
+			add(f.Name+"：\n", *field)
+		case p.fresh(h.now()):
+			add(f.Name+"（"+cmp.Or(p.FocusAt, "没有写日期")+" 记下，只说明在忙什么，不代表长期偏好）：\n", *field)
+		}
 	}
-	if p.Tools != "" {
-		lines = append(lines, "常用工具：\n"+p.Tools)
-	}
-	if p.Preferences != "" || p.Style != "" || p.Projects != "" {
-		lines = append(lines, "[协作方式]")
-	}
-	if p.Preferences != "" {
-		lines = append(lines, p.Preferences)
-	}
-	if p.Style != "" {
-		lines = append(lines, "助理风格：\n"+p.Style)
-	}
-	if p.Projects != "" {
-		lines = append(lines, "各项目的约定，只在做那个项目时用：\n"+p.Projects)
-	}
+	add("助理风格：\n", p.Style)
+	add("常用工具：\n", p.Tools)
+	add("各项目的约定，只在做那个项目时用：\n", p.Projects)
 	if p.Name == "" {
 		lines = append(lines, "档案里没有填写称呼，上文没写就不要猜。")
 	}

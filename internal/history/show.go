@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,9 +13,9 @@ import (
 )
 
 const (
-	pageSize = 36_000  // bytes; Codex cuts the middle out of a tool result past 40,000
-	listed   = 216_000 // bytes in all pages together
-	oneLine  = 500
+	pageSize = 9_000   // bytes; for a model it does not know Codex cuts the middle out of a result past 10,000
+	listed   = 360_000 // bytes in all pages together
+	oneLine  = 300
 	nearby   = 8
 )
 
@@ -61,62 +62,140 @@ func place(dir string) string {
 
 // Seen is how much of it a reader has been given.
 type Seen struct {
-	Lines  int   `json:"lines"` // given on this page and the ones before
+	Lines  int   `json:"lines"` // on the pages that were handed out
 	Total  int   `json:"total"`
 	Talks  int   `json:"talks"`
+	Pages  int   `json:"pages,omitempty"`
 	From   int64 `json:"from,omitempty"` // what is older was left out
 	Unsure int   `json:"unsure,omitempty"`
 	Unread int   `json:"unread,omitempty"`
+	Others int   `json:"others,omitempty"` // sentences in conversations that somebody else led
 }
 
-// Page shows the latest sentences first.
-func (f Found) Page(n int) (string, Seen) {
-	var pages []string
-	var page strings.Builder
-	seen := Seen{Total: len(f.Lines), Talks: f.Talks, Unsure: f.Unsure, Unread: f.Unread}
+// talk is one conversation, its sentences from old to new.
+type talk struct {
+	number int
+	said   []int // places in Lines
+}
+
+// talks lists the conversations, the latest first, but for those begun with a form
+// and those that a reader found to be somebody else's.
+func (f Found) talks(not []int) (list []*talk, others int) {
+	by := map[int]*talk{}
+	for i := len(f.Lines) - 1; i >= 0; i-- {
+		n := f.Lines[i].Talk
+		if f.made[n] > 0 || slices.Contains(not, n) {
+			others++
+			continue
+		}
+		if by[n] == nil {
+			by[n] = &talk{number: n}
+			list = append(list, by[n])
+		}
+		by[n].said = append(by[n].said, i)
+	}
+	for _, t := range list {
+		slices.Reverse(t.said)
+	}
+	return list, others
+}
+
+func (f Found) title(t *talk) string {
+	first, last := f.Lines[t.said[0]], f.Lines[t.said[len(t.said)-1]]
+	return fmt.Sprintf("== 对话 %d · %s · %s 至 %s · %d 句", t.number, place(first.Dir), first.At.Local().Format("01-02"), last.At.Local().Format("01-02"), len(t.said))
+}
+
+// sheet is a page while it is filled.
+type sheet struct {
+	text  string
+	lines int
+}
+
+// fill adds a line to the last page, or to a new one that begins with top.
+func fill(pages []sheet, line, top string, lines int) []sheet {
+	const around = 700 // bytes for what stands above and below
+	if n := len(pages); n == 0 || pages[n-1].text != "" && len(pages[n-1].text)+len(line)+around > pageSize {
+		pages = append(pages, sheet{text: top})
+	}
+	last := &pages[len(pages)-1]
+	last.text, last.lines = last.text+line, last.lines+lines
+	return pages
+}
+
+// List tells the conversations apart: where and when each was, and how it began
+// and went on. Who is speaking in them is for the reader to find out.
+func (f Found) List(n int) (string, Seen) {
+	list, others := f.talks(nil)
+	var pages []sheet
+	for _, t := range list {
+		all := 0
+		for _, i := range t.said {
+			all += len([]rune(f.Lines[i].Text))
+		}
+		text := fmt.Sprintf("%s，平均 %d 字\n  开头：%s\n", f.title(t), all/len(t.said), short(f.Lines[t.said[0]].Text, 70))
+		if k := len(t.said); k > 2 {
+			text += "  后来：" + short(f.Lines[t.said[k/2]].Text, 70) + "\n"
+		}
+		pages = fill(pages, text, "", 0)
+	}
+	n = max(1, n)
+	head := fmt.Sprintf("对话目录，第 %d 页，共 %d 页。", n, max(1, len(pages)))
+	if n == 1 && others > 0 {
+		head += fmt.Sprintf("另有 %d 段的开头和好几段别的一样，是程序发的，没有列。", len(f.made))
+	}
+	seen := Seen{Talks: len(list), Pages: len(pages), Others: others}
+	if n > len(pages) {
+		return head + "\n这一页没有内容。", seen
+	}
+	return head + "\n\n" + pages[n-1].text, seen
+}
+
+// Page shows what was said in the conversations, one after the other, without those
+// in not. Seen.Lines is of this page only.
+func (f Found) Page(n int, not []int) (string, Seen) {
+	list, others := f.talks(not)
+	seen := Seen{Talks: len(list), Unsure: f.Unsure, Unread: f.Unread, Others: others}
 	if !f.From.IsZero() {
 		seen.From = f.From.Unix()
 	}
-	size, total, given := 0, 0, 0
-	for i := len(f.Lines) - 1; i >= 0; i-- {
-		s := f.Lines[i]
-		line := fmt.Sprintf("#%d · %s · 对话 %d · %s\n%s\n", i+1, s.At.Local().Format("01-02 15:04"), s.Talk, place(s.Dir), short(s.Text, oneLine))
-		if total+len(line) > listed {
-			seen.From = f.Lines[i+1].At.Unix()
-			break
+	var pages []sheet
+	total := 0
+	for _, t := range list {
+		seen.Total += len(t.said)
+		if total > listed {
+			seen.From = max(seen.From, f.Lines[t.said[len(t.said)-1]].At.Unix())
+			continue
 		}
-		if size+len(line) > pageSize && size > 0 {
-			pages = append(pages, page.String())
-			page.Reset()
-			size = 0
+		title := f.title(t)
+		for k, i := range t.said {
+			line, top := fmt.Sprintf("#%d %s %s\n", i+1, f.Lines[i].At.Local().Format("01-02 15:04"), short(f.Lines[i].Text, oneLine)), title+"（接上一页）\n"
+			if k == 0 {
+				line, top = title+"\n"+line, ""
+			}
+			pages = fill(pages, line, top, 1)
+			total += len(line)
 		}
-		page.WriteString(line)
-		size, total, given = size+len(line), total+len(line), given+1
-		if len(pages) < max(1, n) {
-			seen.Lines = given
+	}
+	seen.Pages = len(pages)
+	n = max(1, n)
+	head := fmt.Sprintf("第 %d 页，共 %d 页。", n, max(1, len(pages)))
+	if n == 1 {
+		head += fmt.Sprintf("共 %d 句，出自 %d 段对话，按对话排，最近的在前。", seen.Total, seen.Talks)
+		if seen.From != 0 {
+			head += fmt.Sprintf("只列到 %s，更早的没有列。", time.Unix(seen.From, 0).Format("2006-01-02"))
 		}
-	}
-	if size > 0 {
-		pages = append(pages, page.String())
-	}
-	var head strings.Builder
-	fmt.Fprintf(&head, "本人亲手输入的话共 %d 句，出自 %d 段对话。这里从新到旧，第 %d 页，共 %d 页。\n", len(f.Lines), f.Talks, max(1, n), max(1, len(pages)))
-	if seen.From != 0 {
-		fmt.Fprintf(&head, "只列到 %s，更早的没有列。\n", time.Unix(seen.From, 0).Format("2006-01-02"))
-	}
-	if f.Unsure > 0 {
-		fmt.Fprintf(&head, "另有 %d 条看不出是不是本人写的，没有列。\n", f.Unsure)
-	}
-	if f.Unread > 0 {
-		fmt.Fprintf(&head, "有 %d 段对话没有读出来。\n", f.Unread)
-	}
-	if n < 1 {
-		n = 1
+		if f.Unsure > 0 {
+			head += fmt.Sprintf("另有 %d 条看不出是不是本人写的，没有列。", f.Unsure)
+		}
+		if f.Unread > 0 {
+			head += fmt.Sprintf("有 %d 段对话没有读出来。", f.Unread)
+		}
 	}
 	if n > len(pages) {
-		return head.String() + "这一页没有内容。", seen
+		return head + "\n这一页没有内容。", seen
 	}
-	return head.String() + "\n" + pages[n-1], seen
+	seen.Lines = pages[n-1].lines
+	return head + "\n\n" + pages[n-1].text, seen
 }
 
 // Around shows what was said before and after a sentence, by both sides.
@@ -129,6 +208,9 @@ func (f Found) Around(ctx context.Context, number int) string {
 	var out []string
 	after := 0
 	err := rows(ctx, file{path: s.path, source: s.source}, true, func(n int, r record) bool {
+		if r.talk != s.talk {
+			return true
+		}
 		who := "对方"
 		if r.owner {
 			who = "本人"

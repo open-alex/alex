@@ -10,6 +10,7 @@ import { AlexFace, DRAWN } from "@/components/AlexFace";
 import { Button } from "@/components/affect/button-clean";
 import { useBeginMeeting } from "@/components/Meet";
 import { PortraitHistory } from "@/components/MeetPortrait";
+import { FACETS, linesIn } from "@/lib/facets";
 
 const hint = "text-[12px] text-[var(--ink-3)] leading-relaxed";
 const block = "border-t border-[var(--hairline)] py-[18px]";
@@ -99,7 +100,7 @@ export function AlexLook({ name, change }: { name: string; change: (name: string
 export function MeetAgain({ saved, dirty }: { saved: PersonalSettings; dirty: boolean }) {
   const meeting = useMeeting().data;
   const begin = useBeginMeeting();
-  const known = [saved.name, saved.assistant, saved.preferences, saved.style, saved.focus, saved.tools, saved.projects].some((s) => s?.trim());
+  const known = linesOf(saved).length > 0;
   const going = meeting && !["", "offered", "skipped", "done"].includes(meeting.state);
   return (
     <section className={block} aria-label={known ? t`重新认识一下` : t`互相认识`}>
@@ -107,7 +108,7 @@ export function MeetAgain({ saved, dirty }: { saved: PersonalSettings; dirty: bo
         <div className="min-w-0 flex-1 basis-60">
           <strong className={heading}>{known ? t`重新认识一下` : t`互相认识`}</strong>
           <p className={hint + " m-0 mt-1"}>
-            {known ? t`聊几句，你同意的话再看看最近的对话。把变化写进一篇完整画像，点了保存才会改档案。` : t`聊几句，你同意的话再看看以前的对话，写成草稿给你过目。点了保存才会写进来。`}
+            {known ? t`聊几句，你同意的话再看看最近的对话。把整份画像重写一遍，性格、偏好和近期关注分开写，点了保存才会改档案。` : t`聊几句，你同意的话再看看以前的对话，写成草稿给你过目。点了保存才会写进来。`}
           </p>
         </div>
         <Button size="sm" variant="secondary" disabled={dirty} loading={begin.isPending} onClick={() => begin.mutate({ action: "begin" })}>{going ? t`接着聊` : t`开始`}</Button>
@@ -132,8 +133,8 @@ export function ProfileExtras({ saved, dirty }: { saved: PersonalSettings; dirty
   );
 }
 
-const columns = ["name", "assistant", "preferences", "style", "focus", "tools", "projects"] as const;
-const linesOf = (p: PersonalSettings) => columns.flatMap((c) => (p[c] ?? "").split("\n")).map((l) => l.trim()).filter(Boolean);
+const columns = ["name", "assistant", ...FACETS.map(([, field]) => field), "style", "tools", "projects"] as const;
+const linesOf = (p: PersonalSettings) => columns.flatMap((c) => linesIn(p[c]));
 
 /** 退回哪一版，先看清会回来什么、会没了什么。 */
 function Versions({ saved, dirty }: { saved: PersonalSettings; dirty: boolean }) {
@@ -161,10 +162,6 @@ function Versions({ saved, dirty }: { saved: PersonalSettings; dirty: boolean })
             <div key={v.id} data-profile-version className="mt-3 flex items-start gap-3 border-t border-[var(--hairline)] pt-3">
               <div className="min-w-0 flex-1 text-[13px] [overflow-wrap:anywhere]">
                 <span className="font-medium">{t`${at} 以前`}</span>
-                {v.profile.preferences && <details>
-                  <summary className="cursor-pointer py-1">{t`阅读当时的画像`}</summary>
-                  <p className="meet-article">{v.profile.preferences}</p>
-                </details>}
                 {returns.map((l) => <p key={"+" + l} className="m-0 text-[var(--ink-2)]">{t`会回来：${l}`}</p>)}
                 {leaves.map((l) => <p key={"-" + l} className="m-0 text-[var(--ink-3)]">{t`会没了：${l}`}</p>)}
                 {!returns.length && !leaves.length && <p className={hint + " m-0"}>{t`内容和现在一样`}</p>}

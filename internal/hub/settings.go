@@ -81,7 +81,13 @@ func (h *Hub) ownerBrowserRequest(r *http.Request) bool {
 const maxProfileBytes = 32768
 
 type personalSettings struct {
-	Focus       string `json:"focus" yaml:"focus,omitempty"`
+	Who         string `json:"who" yaml:"who,omitempty"` // from here to Craft: what he is like, see protocol.Facets
+	Nature      string `json:"nature" yaml:"nature,omitempty"`
+	Deciding    string `json:"deciding" yaml:"deciding,omitempty"`
+	Taste       string `json:"taste" yaml:"taste,omitempty"`
+	Craft       string `json:"craft" yaml:"craft,omitempty"`
+	Focus       string `json:"focus" yaml:"focus,omitempty"`       // what he is busy with, which says nothing about what he is like
+	FocusAt     string `json:"focus_at" yaml:"focus_at,omitempty"` // the day that was written
 	Tools       string `json:"tools" yaml:"tools,omitempty"`
 	Name        string `json:"name" yaml:"name"`
 	Preferences string `json:"preferences" yaml:"-"`
@@ -279,6 +285,7 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, say.T("称呼、偏好或助理风格超出长度限制"), http.StatusBadRequest)
 			return
 		}
+		p.dates(current, h.now())
 		if profileLoses(current, p) {
 			err = noteForgotten(ctx, h)
 		}

@@ -8,14 +8,15 @@ export type MeetDevice = {
   state: "waiting" | "reading" | "done" | "stopped" | "late" | "failed" | "away" | "old";
   why?: string;
   thread_id?: string;
-  seen?: { lines: number; total: number; talks: number; from?: number; unsure?: number; unread?: number };
+  seen?: { lines: number; total: number; talks: number; from?: number; unsure?: number; unread?: number; /** 别的 Agent 和程序写的 */ others?: number };
 };
 
 export type DraftLine = {
-  section: "name" | "alex" | "doing" | "working" | "project";
+  section: "name" | "alex" | "who" | "nature" | "deciding" | "taste" | "craft" | "working" | "doing";
   text: string;
-  project?: string;
-  replaces?: string;
+  replaces?: string[];
+  /** 本人明说过。不是的话，是从许多事里归纳的。 */
+  stated?: boolean;
   times?: number;
   basis?: { quote: string; date?: string; device?: string; project?: string }[];
 };
@@ -31,7 +32,6 @@ export type Meeting = {
   draft_id?: string;
   reviewed?: boolean;
   profile_revision?: string;
-  story?: string;
   draft?: DraftLine[];
   tucked?: string;
 };
@@ -48,8 +48,6 @@ export type MeetHistory = {
 export type MeetReview = {
   summary: MeetHistory;
   draft?: DraftLine[];
-  story?: string;
-  edited?: string;
   lines?: DraftLine[];
 };
 
@@ -61,7 +59,7 @@ export const meetApi = {
   now: () => reqJSON<Meeting>("/api/v1/settings/meet", { headers: webHeaders, cache: "no-store" }),
   history: () => reqJSON<MeetHistory[]>("/api/v1/settings/meet?history=1", { headers: webHeaders, cache: "no-store" }),
   review: (id: string) => reqJSON<MeetReview>("/api/v1/settings/meet?review=" + encodeURIComponent(id), { headers: webHeaders, cache: "no-store" }),
-  decide: (input: { action: string; thread_id?: string; draft_id?: string; story?: string; preview?: string; devices?: string[]; days?: number; lines?: DraftLine[]; out?: string[] }) =>
+  decide: (input: { action: string; thread_id?: string; draft_id?: string; devices?: string[]; days?: number; lines?: DraftLine[]; out?: string[] }) =>
     reqJSON<Meeting>("/api/v1/settings/meet", post(input)),
   versions: () => reqJSON<KeptProfile[]>("/api/v1/settings/versions", { headers: webHeaders, cache: "no-store" }),
   goBack: (id: string, revision: string) => reqJSON<PersonalSettings>("/api/v1/settings/versions", post({ id, revision })),

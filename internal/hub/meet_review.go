@@ -30,10 +30,8 @@ type meetHistory struct {
 
 type meetReview struct {
 	Summary meetHistory `json:"summary"`
-	Draft   []draftLine `json:"draft,omitempty"`
-	Story   string      `json:"story,omitempty"`  // what Alex proposed
-	Edited  string      `json:"edited,omitempty"` // the text the owner saw
-	Lines   []draftLine `json:"lines,omitempty"`  // reviewed edits, no client-supplied evidence
+	Draft   []draftLine `json:"draft,omitempty"` // what Alex proposed
+	Lines   []draftLine `json:"lines,omitempty"` // reviewed edits, no client-supplied evidence
 }
 
 // meetingHistoryFor reads only the closing step and device progress. The
@@ -192,30 +190,22 @@ func finishMeeting(ctx context.Context, h *Hub, q meetRequest) (meeting, error) 
 	review := meetReview{}
 	var told string
 	if m.State == meetDraft {
-		review.Draft, review.Story = m.Draft, m.Story
-		// Preview is a display-only rendering for older writers. It must
-		// never replace the owner's profile.
-		review.Edited = cutRunes(history.Mask(strings.TrimSpace(q.Preview)), 8000)
-		if q.Story != nil {
-			story := strings.TrimSpace(*q.Story)
-			if save && (story == "" || len([]rune(story)) > 2000 || history.Mask(story) != story || strings.Contains(story, "[REDACTED]")) {
-				return m, say.Errorf("请将画像控制在 2000 字内，并移除密码、密钥和联系方式")
-			}
-			review.Edited = cutRunes(history.Mask(story), 2000)
-		}
+		review.Draft = m.Draft
 		for _, l := range q.Lines {
-			l.Text, l.Project, l.Basis = strings.TrimSpace(l.Text), strings.TrimSpace(l.Project), nil
+			l.Text, l.Basis = strings.TrimSpace(l.Text), nil
 			if err = l.check(); err != nil {
 				return m, err
 			}
-			if history.Mask(l.line()) != l.line() || strings.Contains(l.line(), "[REDACTED]") {
+			if history.Mask(l.Text) != l.Text || strings.Contains(l.Text, "[REDACTED]") {
 				if !save {
 					continue
 				}
 				return m, say.Errorf("请移除草稿中的密码、密钥和联系方式")
 			}
-			if l.Replaces != "" && !slices.ContainsFunc(m.Draft, func(line draftLine) bool { return line.Replaces == l.Replaces }) {
-				return m, errMeetMoved
+			for _, old := range l.Replaces {
+				if !slices.ContainsFunc(m.Draft, func(line draftLine) bool { return slices.Contains(line.Replaces, old) }) {
+					return m, errMeetMoved
+				}
 			}
 			review.Lines = append(review.Lines, l)
 		}
@@ -243,17 +233,15 @@ func finishMeeting(ctx context.Context, h *Hub, q meetRequest) (meeting, error) 
 		for _, l := range review.Lines {
 			p.put(l)
 		}
-		if q.Story != nil {
-			p.Preferences = review.Edited
+		p.dates(before, h.now())
+		if slices.ContainsFunc(review.Lines, func(l draftLine) bool { return l.Section == "doing" && l.Text != "" }) {
+			p.FocusAt = h.now().Local().Format(time.DateOnly) // also where the same is still going on
 		}
 		if err = h.saveProfile(ctx, before, &p); err != nil {
 			return m, err
 		}
 		end.State, end.Saved = meetDone, summary.At
 		told = say.T("已存进个人档案，共 %d 条。随时可以在[个人档案](/settings)里改，也能退回上一版。", len(review.Lines))
-		if q.Story != nil {
-			told = say.T("已保存这篇个人画像。可以在[个人档案](/settings)里继续编辑或退回上一版。")
-		}
 		if !p.On {
 			told += notShared()
 		}

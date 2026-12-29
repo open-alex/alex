@@ -117,8 +117,8 @@ func TestOnlyWhatTheOwnerTypedInEitherToolByTime(t *testing.T) {
 	if got.Talks != 3 || got.Unsure != 1 || got.Unread != 0 || !got.From.IsZero() {
 		t.Fatalf("counts = %+v", got)
 	}
-	page, seen := got.Page(1)
-	for _, want := range []string{"共 5 句，出自 3 段对话", "另有 1 条看不出", "#1 · ", "~/shop", "/work/api"} {
+	page, seen := got.Page(1, nil)
+	for _, want := range []string{"共 5 句，出自 3 段对话", "另有 1 条看不出", "\n#1 12-20 ", "~/shop", "/work/api"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q:\n%s", want, page)
 		}
@@ -198,21 +198,86 @@ func TestSaysHowFarItGot(t *testing.T) {
 	}
 	write(t, filepath.Join(claude, "-shop", "a.jsonl"), rows...)
 	found := Read(t.Context(), noon.Add(-time.Hour))
-	first, seen := found.Page(1)
-	if seen.Total != 400 || seen.Lines >= 60 || !strings.Contains(first, "只列到 ") || !strings.Contains(first, "第 399 句") {
+	first, seen := found.Page(1, nil)
+	if seen.Total != 400 || seen.Lines == 0 || seen.Pages < 2 || !strings.Contains(first, "第 0 句") {
 		t.Fatalf("first page: %+v\n%.300s", seen, first)
 	}
-	// Codex cuts a tool result that is longer, right through the middle.
-	if len(first) > 40<<10 || len(first) < 30<<10 {
-		t.Errorf("a page of Chinese is %d bytes long", len(first))
+	// Codex cuts a tool result that is longer than 10,000 bytes, right through the
+	// middle, and the reader would never know.
+	all := 0
+	for n := 1; n <= seen.Pages; n++ {
+		text, on := found.Page(n, nil)
+		if all += on.Lines; len(text) > 9500 {
+			t.Errorf("page %d is %d bytes long", n, len(text))
+		}
 	}
-	if _, last := found.Page(99); last.Lines < 150 || last.Lines >= 400 || last.From == 0 {
-		t.Fatalf("all pages: %+v", last)
+	if all != 400 {
+		t.Errorf("%d of 400 sentences are on some page", all)
+	}
+	if text, on := found.Page(99, nil); on.Lines != 0 || !strings.Contains(text, "没有内容") {
+		t.Errorf("a page that is not there: %+v %s", on, text)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if none := Read(ctx, noon.Add(-time.Hour)); none.From.IsZero() || len(none.Lines) != 0 {
 		t.Fatalf("cut off at once: %+v", none)
+	}
+}
+
+// Not everything typed into a tool is from the owner. An agent hands out work there,
+// and a schedule sends the same request every night.
+func TestTheReaderTellsWhoLeads(t *testing.T) {
+	claude, codex := home(t)
+	at := func(m int) time.Time { return noon.Add(time.Duration(m) * time.Minute) }
+	const form = "不要提问；遇到选择就选最稳妥的选项，把假设写进交付说明，然后继续。你是组员 "
+	for i := range 3 {
+		talk := fmt.Sprint("card-", i)
+		write(t, filepath.Join(claude, "-lane", talk+".jsonl"), typed(talk, talk, form+talk, at(i)), typed(talk, talk+"b", "多出的文件先报我再改", at(i+10)))
+	}
+	for i := range 3 { // short ones are what a person says again and again
+		talk := fmt.Sprint("go-", i)
+		write(t, filepath.Join(claude, "-shop", talk+".jsonl"), typed(talk, talk, "继续", at(20+i)))
+	}
+	write(t, filepath.Join(claude, "-shop", "led.jsonl"), typed("led", "l1", "协调者：你的分支已经合入，先待命", at(30)), typed("led", "l2", "协调者：接着做头像", at(31)), typed("led", "l3", "协调者：写完交付说明", at(32)))
+	write(t, filepath.Join(codex, "rollout-1.jsonl"), meta("mine", nil),
+		asked("m1", "# Files mentioned by the user:\n\n## a.png: /tmp/a.png\n\n## My request:\n这块太花了，简洁一点", "user", at(40)),
+		asked("m2", "Side conversation boundary. Everything before this is history.", "user", at(41)))
+	put(t, filepath.Join(os.Getenv("HOME"), ".gemini", "antigravity-cli", "history.jsonl"), strings.Join([]string{
+		`{"display":"配色再淡一点","timestamp":` + fmt.Sprint(at(50).UnixMilli()) + `,"workspace":"` + os.Getenv("HOME") + `/draw","conversationId":"g1"}`,
+		`{"display":"/usage","type":"slash_command","timestamp":` + fmt.Sprint(at(51).UnixMilli()) + `,"workspace":"/x","conversationId":"g1"}`,
+		`{"display":"动画要丝滑","timestamp":"` + fmt.Sprint(at(52).UnixMilli()) + `","workspace":"` + os.Getenv("HOME") + `/draw","conversationId":"g2"}`,
+		`{"display":"很久以前","timestamp":1000,"workspace":"/x","conversationId":"g3"}`,
+	}, "\n"))
+
+	got := Read(t.Context(), noon.Add(-time.Hour))
+	list, seen := got.List(1)
+	for _, want := range []string{"另有 3 段的开头和好几段别的一样", "~/draw", "开头：协调者：你的分支已经合入，先待命", "后来：协调者：接着做头像", "开头：这块太花了，简洁一点", "开头：继续"} {
+		if !strings.Contains(list, want) {
+			t.Errorf("the list lacks %q:\n%s", want, list)
+		}
+	}
+	if strings.Contains(list, "组员") || strings.Contains(list, "Side conversation") || strings.Contains(list, "/usage") || seen.Talks != 7 || seen.Others != 6 {
+		t.Errorf("%+v:\n%s", seen, list)
+	}
+	led := 0
+	for _, l := range got.Lines {
+		if strings.HasPrefix(l.Text, "协调者") {
+			led = l.Talk
+		}
+	}
+	page, seen := got.Page(1, []int{led})
+	if strings.Contains(page, "协调者") || strings.Contains(page, "先报我") || !strings.Contains(page, "配色再淡一点") || !strings.Contains(page, "动画要丝滑") || seen.Lines != 6 || seen.Total != 6 || seen.Others != 9 {
+		t.Errorf("%+v:\n%s", seen, page)
+	}
+	for i, l := range got.Lines {
+		if l.Text == "配色再淡一点" {
+			if near := got.Around(t.Context(), i+1); !strings.Contains(near, "→ ") || strings.Contains(near, "丝滑") {
+				t.Errorf("around it is another conversation:\n%s", near)
+			}
+		}
+	}
+	if dirs := Dirs(t.Context(), noon.Add(-time.Hour)); dirs[os.Getenv("HOME")+"/shop"] != 7 || dirs[os.Getenv("HOME")+"/draw"] != 0 {
+		t.Errorf("dirs = %v", dirs)
 	}
 }
 

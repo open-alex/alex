@@ -4,24 +4,25 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"path"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/history"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
 type draftLine struct {
-	Section  string `json:"section"`
-	Text     string `json:"text"`
-	Project  string `json:"project,omitempty"`
-	Replaces string `json:"replaces,omitempty"`
-	Times    int    `json:"times,omitempty"`
+	Section  string   `json:"section"`
+	Text     string   `json:"text"`
+	Replaces []string `json:"replaces,omitempty"`
+	Stated   bool     `json:"stated,omitempty"` // his own word for it, not gathered from what he did
+	Times    int      `json:"times,omitempty"`
 	Basis    []struct {
 		Quote   string `json:"quote"`
 		Date    string `json:"date,omitempty"`
@@ -30,34 +31,39 @@ type draftLine struct {
 	} `json:"basis,omitempty"`
 }
 
-// line is how it stands in the profile.
-func (l draftLine) line() string {
-	if l.Section == "project" {
-		return "【" + l.Project + "】" + l.Text
-	}
-	return l.Text
-}
-
 func (l draftLine) check() error {
-	if l.Text == "" && l.Replaces != "" {
-		return nil // that line goes, and nothing takes its place
+	if l.Text == "" && len(l.Replaces) > 0 {
+		return nil // those lines go, and nothing takes their place
 	}
 	most := 160
-	switch l.Section {
-	case "name", "alex":
+	if l.Section == "name" || l.Section == "alex" {
 		most = maxName
-	case "project":
-		if l.Project == "" || utf8.RuneCountInString(l.Project) > 60 {
-			return say.Errorf("「%s」要写明是哪个项目的，项目名最多 60 个字", plainLabel(l.Text, 60))
-		}
-	case "doing", "working":
-	default:
+	} else if !slices.ContainsFunc(protocol.Facets, func(f protocol.Facet) bool { return f.Section == l.Section }) {
 		return say.Errorf("没有「%s」这一类", plainLabel(l.Section, 20))
 	}
-	if n := utf8.RuneCountInString(l.Text); n == 0 || n > most || strings.ContainsAny(l.Text+l.Project, "\r\n") {
+	if n := utf8.RuneCountInString(l.Text); n == 0 || n > most || strings.ContainsAny(l.Text, "\r\n") {
 		return say.Errorf("「%s」要写成一行，最多 %d 个字", plainLabel(l.Text, 60), most)
 	}
 	return nil
+}
+
+// sees tells whether a line of the portrait is told from somebody's point of view.
+func (l draftLine) sees() bool {
+	return strings.Contains(l.Text, "本人") || slices.ContainsFunc([]string{"我", "你", "他", "她", "TA", "I ", "You ", "He ", "She "}, func(who string) bool { return strings.HasPrefix(l.Text, who) })
+}
+
+// thin tells whether there is too little to go by. What he is like takes his word
+// for it, or things he said on different days: one remark about one job is about
+// that job.
+func (l draftLine) thin() bool {
+	if l.Section == "name" || l.Section == "alex" || len(l.Replaces) > 0 {
+		return false
+	}
+	days := map[string]bool{}
+	for _, b := range l.Basis {
+		days[b.Date] = true
+	}
+	return len(days) == 0 || len(days) < 2 && !l.Stated && l.Section != "who" && l.Section != "doing"
 }
 
 const maxName = 24
@@ -69,54 +75,111 @@ func (p *personalSettings) section(name string) (*string, int) {
 		return &p.Name, 64
 	case "alex":
 		return &p.Assistant, maxName
+	case "who":
+		return &p.Who, 1000
+	case "nature":
+		return &p.Nature, 1000
+	case "deciding":
+		return &p.Deciding, 1000
+	case "taste":
+		return &p.Taste, 1000
+	case "craft":
+		return &p.Craft, 1000
 	case "doing":
 		return &p.Focus, 1000
-	case "project":
-		return &p.Projects, 2000
 	}
 	return &p.Preferences, 2000
 }
 
+// texts are all parts of a profile, his name and that of Alex first.
+func (p *personalSettings) texts() []*string {
+	return []*string{&p.Name, &p.Assistant, &p.Who, &p.Nature, &p.Deciding, &p.Taste, &p.Craft, &p.Preferences, &p.Focus, &p.Style, &p.Tools, &p.Projects}
+}
+
 // fits holds the limits of a profile, whoever writes it.
 func (p *personalSettings) fits() bool {
-	for text, most := range map[*string]int{&p.Name: 64, &p.Assistant: maxName, &p.Preferences: 2000, &p.Style: 1000, &p.Focus: 1000, &p.Tools: 1000, &p.Projects: 2000} {
-		if *text = strings.TrimSpace(*text); utf8.RuneCountInString(*text) > most {
+	most := map[*string]int{&p.Style: 1000, &p.Tools: 1000, &p.Projects: 2000}
+	for _, name := range []string{"name", "alex", "who", "nature", "deciding", "taste", "craft", "working", "doing"} {
+		text, n := p.section(name)
+		most[text] = n
+	}
+	for text, n := range most {
+		if *text = strings.TrimSpace(*text); utf8.RuneCountInString(*text) > n {
 			return false
 		}
 	}
 	return !strings.ContainsAny(p.Name+p.Assistant, "\r\n")
 }
 
-func (p *personalSettings) has(line string) bool {
-	return slices.ContainsFunc([]string{p.Preferences, p.Style, p.Focus, p.Tools, p.Projects}, func(text string) bool {
-		return slices.Contains(strings.Split(text, "\n"), line)
-	})
+// What he is busy with is told for a month. After that it is no news.
+const focusLasts = 30 * 24 * time.Hour
+
+// dates notes when he wrote down what he is busy with.
+func (p *personalSettings) dates(before personalSettings, now time.Time) {
+	if p.FocusAt = before.FocusAt; p.Focus != before.Focus {
+		p.FocusAt = now.Local().Format(time.DateOnly)
+	}
+	if p.Focus == "" {
+		p.FocusAt = ""
+	}
 }
 
+func (p *personalSettings) fresh(now time.Time) bool {
+	at, err := time.ParseInLocation(time.DateOnly, p.FocusAt, time.Local)
+	return err != nil || now.Sub(at) < focusLasts // one from before there was a date stays until he changes it
+}
+
+func (p *personalSettings) has(line string) bool {
+	return slices.ContainsFunc(p.texts()[2:], func(text *string) bool { return slices.Contains(strings.Split(*text, "\n"), line) })
+}
+
+// put writes a line where it belongs, in the place of those that it replaces there.
 func (p *personalSettings) put(l draftLine) {
 	field, _ := p.section(l.Section)
 	if l.Section == "name" || l.Section == "alex" {
 		*field = l.Text
 		return
 	}
-	known := p.has(l.line())
-	for _, text := range []*string{field, &p.Preferences, &p.Style, &p.Focus, &p.Tools, &p.Projects} {
-		lines := strings.Split(*text, "\n")
-		i := slices.Index(lines, l.Replaces)
-		if l.Replaces == "" || i < 0 {
-			continue
+	placed := l.Text == ""
+	for _, text := range p.texts()[2:] {
+		var lines []string
+		for _, line := range strings.Split(*text, "\n") {
+			if !slices.Contains(l.Replaces, line) {
+				lines = append(lines, line)
+			} else if text == field && !placed {
+				lines, placed = append(lines, l.Text), true
+			}
 		}
-		if text == field && l.Text != "" && !known {
-			lines[i] = l.line()
-			*text = strings.Join(lines, "\n")
-			return
+		*text = strings.Join(lines, "\n")
+	}
+	if !placed && !p.has(l.Text) {
+		*field = strings.TrimSpace(*field + "\n" + l.Text)
+	}
+}
+
+// portrait is what the profile says about him, part by part. How the assistant should
+// be is told with it: most of that is how he likes to work.
+func (p *personalSettings) portrait() (parts []protocol.Facet, lines [][]string) {
+	add := func(f protocol.Facet, text string) {
+		said := slices.DeleteFunc(strings.Split(text, "\n"), func(line string) bool { return strings.TrimSpace(line) == "" })
+		if len(said) > 0 {
+			parts, lines = append(parts, f), append(lines, said)
 		}
-		*text = strings.Join(slices.Delete(lines, i, i+1), "\n")
-		break
 	}
-	if l.Text != "" && !known {
-		*field = strings.TrimSpace(*field + "\n" + l.line())
+	for _, f := range protocol.Facets {
+		field, _ := p.section(f.Section)
+		add(f, *field)
 	}
+	add(protocol.Facet{Name: "助理风格"}, p.Style)
+	return parts, lines
+}
+
+// passedOver lists the lines about him that a draft says nothing about.
+func (p *personalSettings) passedOver(draft []draftLine) []string {
+	_, lines := p.portrait()
+	return slices.DeleteFunc(slices.Concat(lines...), func(line string) bool {
+		return slices.ContainsFunc(draft, func(l draftLine) bool { return l.Text == line || slices.Contains(l.Replaces, line) })
+	})
 }
 
 // bare leaves the letters and digits, so that a quote is known in other punctuation.
@@ -133,7 +196,6 @@ func bare(s string) string {
 func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMessage) (any, error) {
 	var q struct {
 		Action string      `json:"action"`
-		Story  string      `json:"story"`
 		Lines  []draftLine `json:"lines"`
 	}
 	if err := json.Unmarshal(raw, &q); err != nil {
@@ -145,10 +207,6 @@ func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMes
 	}
 	if len(q.Lines) > 40 {
 		return nil, say.Errorf("一共最多 40 条，请挑以后真用得上的")
-	}
-	q.Story = strings.TrimSpace(q.Story)
-	if utf8.RuneCountInString(q.Story) > 2000 || history.Mask(q.Story) != q.Story || strings.Contains(q.Story, "[REDACTED]") {
-		return nil, say.Errorf("请将画像控制在 2000 字内，并移除密码、密钥和联系方式")
 	}
 	now, err := meetingNow(ctx, h)
 	if err != nil {
@@ -163,29 +221,31 @@ func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMes
 	for _, d := range now.Devices {
 		words.WriteString(d.Report + "\n")
 	}
+	words.WriteString(saidToAlex(ctx, h, now))
 	for _, msg := range msgs {
 		if msg.SenderType == "user" && !others[msg.ID] {
 			words.WriteString(msg.Content + "\n")
 		}
 	}
 	heard := bare(words.String())
-	draft := []draftLine{}
+	draft, thin := []draftLine{}, []string{}
 	for _, l := range q.Lines {
-		l.Text, l.Project, l.Replaces = strings.TrimSpace(l.Text), strings.TrimSpace(l.Project), strings.TrimSpace(l.Replaces)
-		if len(l.Basis) > 0 && l.Section == "project" { // the models put it there, or write the directory
-			l.Project = cmp.Or(l.Project, strings.TrimSpace(l.Basis[0].Project))
-		}
-		if l.Project != "" {
-			l.Project = path.Base(l.Project)
+		l.Text = strings.TrimSpace(l.Text)
+		l.Replaces = slices.DeleteFunc(l.Replaces, func(old string) bool { return !p.has(old) })
+		if l.Text == "" && len(l.Replaces) == 0 {
+			continue
 		}
 		if err := l.check(); err != nil {
 			return nil, err
 		}
-		if !p.has(l.Replaces) {
-			l.Replaces = ""
+		if l.sees() {
+			return nil, say.Errorf("「%s」是从谁的角度说的。画像只客观描述，不写我、你、他或本人，请改好再整份交一次", plainLabel(l.Text, 60))
 		}
-		if history.Mask(l.line()) != l.line() || strings.Contains(l.line(), "[REDACTED]") {
+		if history.Mask(l.Text) != l.Text || strings.Contains(l.Text, "[REDACTED]") {
 			return nil, say.Errorf("「%s」里面像是有密码、密钥或联系方式，不能写进草稿", plainLabel(l.Text, 60))
+		}
+		if p.has(l.Text) && !slices.Contains(l.Replaces, l.Text) {
+			l.Replaces = append(l.Replaces, l.Text) // the same, and perhaps in a better place
 		}
 		basis := l.Basis
 		l.Basis = nil
@@ -200,10 +260,16 @@ func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMes
 				break
 			}
 		}
-		if known := p.has(l.line()) || l.Text == p.Name || l.Text == p.Assistant; l.Text == "" && l.Replaces != "" || l.Text != "" && !known {
-			draft = append(draft, l)
+		if l.thin() {
+			thin = append(thin, l.Text)
+			continue
 		}
+		draft = append(draft, l)
 	}
+	if len(draft) == 0 && len(thin) > 0 {
+		return nil, say.Errorf("每一条都缺依据。归纳出来的要有两句以上、不同日子的原话，本人明说的写 stated，再附上那一句")
+	}
+	var left []string
 	_, err = changeMeeting(ctx, h, func(m *meeting) error {
 		switch {
 		case m.Thread != tid || !m.under():
@@ -216,23 +282,25 @@ func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMes
 			return say.Errorf("现在是写草稿的时候，请用 draft 交上来")
 		case q.Action == "ask_history":
 			askHistory(h, m)
-		case q.Action == "draft" && m.Again && slices.ContainsFunc(draft, func(l draftLine) bool { return len(l.Basis) == 0 }):
-			return say.Errorf("和档案不一样的每一条，都要在 basis 里写上本人的原话")
+		case q.Action == "draft" && m.Again && p.On && !m.Nudged && len(draft) > 0 && len(p.passedOver(draft)) > 0:
+			left, m.Nudged = p.passedOver(draft), true
 		case q.Action == "draft":
 			draft = slices.DeleteFunc(draft, func(l draftLine) bool { return l.Text != "" && slices.Contains(m.Out, l.Text) })
 			m.State, m.Draft, m.Note = meetDraft, draft, ""
-			m.Revision, m.DraftID, m.Story = p.Revision, domain.NewID("draft"), ""
-			// Never offer a prose version that might reintroduce a discarded fact
-			// or overwrite a profile which was not shared with this writer.
-			if len(draft) > 0 && len(draft) == len(q.Lines) && (!m.Again || p.On) && !slices.ContainsFunc(m.Out, func(text string) bool { return text != "" && strings.Contains(q.Story, text) }) {
-				m.Story = q.Story
-			}
+			m.Revision, m.DraftID = p.Revision, domain.NewID("draft")
 		default:
 			return say.Errorf("没有「%s」这个动作", plainLabel(q.Action, 40))
 		}
 		return nil
 	})
-	return map[string]string{"note": "卡片已经放在这条对话里，等本人点。你不用再复述一遍。"}, err
+	if err == nil && len(left) > 0 {
+		return nil, say.Errorf("现在的档案里这几行还没有去处：%s。仍然成立的改写进对的方面，不成立的交一条 text 留空的，都把原来那行抄进 replaces，再整份交一次", strings.Join(left, "；"))
+	}
+	note := "卡片已经放在这条对话里，等本人点。你不用再复述一遍。"
+	if len(thin) > 0 {
+		note += "这几条依据不够，没有放进去：" + strings.Join(thin, "；") + "。"
+	}
+	return map[string]string{"note": note}, err
 }
 
 // refuse keeps the lines he took out, so that they are not offered again.

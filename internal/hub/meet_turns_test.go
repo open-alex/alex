@@ -259,21 +259,41 @@ web_enabled: true
 	whole("saved", p.Preferences)
 }
 
-// Models write down the project where the quote is from, and leave it out of the
-// line itself. That is no reason to lose the line.
-func TestAProjectRuleTakesTheProjectOfItsQuote(t *testing.T) {
+// What he said to Alex himself is his word too, once he agreed to have it looked at.
+// The conversations of others and what he took back are not.
+func TestWhatHeSaidToAlexCountsForThePortrait(t *testing.T) {
 	f := newMeeting(t)
-	_, draft := f.writes()
-	line := func(basis ...map[string]string) map[string]any {
-		return map[string]any{"action": "draft", "lines": []map[string]any{{"section": "project", "text": "提交说明一律用英文", "basis": basis}}}
+	const his = "图表的颜色别太花"
+	th := f.say("", his, map[string]any{"node": "desk", "harness": "codex"}).ThreadID
+	f.desk.answers(f.desk.dispatched(1), "好的。")
+	m := f.press(200, map[string]any{"action": "begin"})
+	if got := saidToAlex(t.Context(), f.h, m.meeting); got != "" {
+		t.Fatalf("looked at before he agreed: %s", got)
 	}
-	if got := f.tool(f.desk, draft, protocol.MeetTool, line(map[string]string{"quote": "先说结论"})); got.Allowed {
-		t.Fatal("a rule of no project")
+	f.press(200, map[string]any{"action": "ask"})
+	f.press(200, map[string]any{"action": "allow", "days": 30, "devices": []string{"nod_laptop"}})
+	f.laptop.answers(f.laptop.dispatched(1), "没有看到可写的")
+	waitForCondition(t, 5*time.Second, func() bool {
+		return f.desk.count(protocol.MethodDispatchCommand)+f.laptop.count(protocol.MethodDispatchCommand) == 3
+	}, "the draft to be asked for")
+	d := f.desk
+	if d.count(protocol.MethodDispatchCommand) < 2 {
+		d = f.laptop
 	}
-	if got := f.tool(f.desk, draft, protocol.MeetTool, line(map[string]string{"quote": "先说结论", "project": "~/work/shop/"})); !got.Allowed {
+	draft := d.dispatched(2)
+	if !strings.Contains(draft.UserPrompt, "「"+his+"」") {
+		t.Fatalf("not among the material: %s", draft.UserPrompt)
+	}
+	line := func(quote string) map[string]any {
+		return map[string]any{"action": "draft", "lines": []map[string]any{{"section": "taste", "text": "配色偏好克制", "stated": true, "basis": []map[string]string{{"quote": quote}}}}}
+	}
+	if got := f.tool(d, draft, protocol.MeetTool, line("颜色要鲜艳")); got.Allowed {
+		t.Fatal("a quote that is nowhere")
+	}
+	if got := f.tool(d, draft, protocol.MeetTool, line(his)); !got.Allowed {
 		t.Fatal(got.Reason)
 	}
-	if m := f.look(); len(m.Draft) != 1 || m.Draft[0].Project != "shop" {
+	if m := f.look(); len(m.Draft) != 1 || m.Draft[0].Basis[0].Quote != his || th == m.Thread {
 		t.Fatalf("%+v", m.Draft)
 	}
 }

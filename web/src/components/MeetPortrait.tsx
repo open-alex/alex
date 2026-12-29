@@ -1,46 +1,46 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { locale } from "@/i18n";
-import { meetApi, type DraftLine, type MeetHistory } from "@/api/meet";
+import { meetApi, type DraftLine, type MeetDevice, type MeetHistory } from "@/api/meet";
+import { FACETS } from "@/lib/facets";
 import { AlertDialog } from "@/components/affect/dialog-clean";
 import "./meet-portrait.css";
 
-// Older writers only supply evidence. Group related sentences into paragraphs,
-// keeping existing preferences and each project boundary intact.
-export function portrait(lines: DraftLine[], previous = "") {
-  const inSection = (section: DraftLine["section"]) => lines.filter((l) => l.section === section && l.text.trim());
-  const sentence = (value: string) => /[。！？.!?…]$/.test(value.trim()) ? value.trim() : value.trim() + t`。`;
-  const name = inSection("name").at(-1)?.text;
-  const assistant = inSection("alex").at(-1)?.text;
-  const keeping = previous.split("\n").filter((line) => line.trim() && !lines.some((l) => l.replaces === line));
-  const between = locale.startsWith("zh") ? "" : " ";
-  const work = inSection("doing").map((l) => sentence(l.text)).join(between);
-  const together = [...keeping, ...inSection("working").map((l) => l.text)].map(sentence).join(between);
-  const project = inSection("project").map((l) => sentence(t`在「${l.project ?? ""}」项目中，${l.text}`)).join(between);
-  return [
-    [name && t`请叫我${name}。`, assistant && t`我会叫你${assistant}。`, work].filter(Boolean).join(between),
-    together,
-    project,
-  ].filter(Boolean).join("\n\n");
+/** 画像按方面分组。称呼排在最前，要去掉的旧内容排在最后。 */
+export function Facets<L extends DraftLine>({ lines, row }: { lines: L[]; row: (line: L, i: number) => ReactNode }) {
+  const at = lines.map((l, i) => [l, i] as const);
+  const known = ["name", "alex", ...FACETS.map(([section]) => section)] as string[];
+  const groups: [string, (l: L) => boolean][] = [
+    [t`称呼`, (l) => l.section === "name" || l.section === "alex"],
+    ...FACETS.map(([section, , title]) => [title, (l: L) => l.section === section && !!(l.text || !l.replaces)] as [string, (l: L) => boolean]),
+    [t`其他`, (l) => !known.includes(l.section)],
+    [t`不再保留`, (l) => !l.text && !!l.replaces],
+  ];
+  return groups.map(([title, belongs]) => {
+    const rows = at.filter(([l]) => belongs(l));
+    return rows.length > 0 && (
+      <section key={title} aria-label={title} className="meet-facet">
+        <h4>{title}</h4>
+        {rows.map(([l, i]) => row(l, i))}
+      </section>
+    );
+  });
 }
 
-export function PortraitEditor({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    const area = ref.current;
-    if (!area) return;
-    const fit = () => {
-      area.style.height = "auto";
-      area.style.height = area.scrollHeight + 2 + "px";
-    };
-    fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, [value]);
-  return <textarea className="meet-article" aria-label={t`编辑整篇画像`} ref={ref} value={value} maxLength={2000} rows={3} onChange={(e) => onChange(e.target.value)} />;
+/** 一条的依据：本人的原话，和它是明说的还是归纳的。 */
+export function Basis({ line }: { line: DraftLine }) {
+  return (
+    <ul className="hm-draft">
+      <li>{line.stated ? t`你明说过` : line.basis?.length ? t`从你说过的话里归纳的` : t`沿用现在的档案`}{!!line.times && line.times > 1 && " · " + t`在 ${line.times} 段对话里看到`}</li>
+      {line.basis?.map((b, i) => <li key={i}>「{b.quote}」 <span className="hm-sub">{[b.date, b.device, b.project].filter(Boolean).join(" · ")}</span></li>)}
+    </ul>
+  );
 }
+
+/** 换掉了哪几行。只是挪了位置的不提。 */
+export const swapped = (l: DraftLine) => (l.replaces ?? []).filter((old) => old !== l.text);
 
 export function PortraitHistory({ items }: { items: MeetHistory[] }) {
   if (!items.length) return null;
@@ -57,6 +57,20 @@ export function PortraitHistory({ items }: { items: MeetHistory[] }) {
       ))}
     </section>
   );
+}
+
+/** 看了多少由设备数，不由模型说。 */
+export function readingNote(d: MeetDevice) {
+  const parts = [{ waiting: t`等着开始`, reading: t`正在看`, done: t`看完了` }[d.state as string] ?? d.why ?? t`没看成`];
+  const s = d.seen;
+  if (s) {
+    parts.push(s.total === 0 ? t`这段时间没有你说过的话` : s.lines < s.total ? t`看了 ${s.lines} 句，共 ${s.total} 句` : t`${s.total} 句，出自 ${s.talks} 段对话`);
+    if (s.from) parts.push(t`只看到 ${new Date(s.from * 1000).toLocaleDateString(locale)} 以后的`);
+    if (s.others) parts.push(t`${s.others} 句不是你写的，没有算`);
+    if (s.unread) parts.push(t`${s.unread} 段没读出来`);
+    if (s.unsure) parts.push(t`${s.unsure} 条看不出是不是你写的，没有看`);
+  }
+  return parts.join(" · ");
 }
 
 const stamp = (at: string) => new Date(at).toLocaleString(locale, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -79,8 +93,9 @@ export function PortraitReview({ item }: { item: MeetHistory }) {
   });
   const record = result.data;
   const saved = item.state === "done";
-  const original = record?.story || portrait(record?.draft ?? []);
-  const edited = record?.edited || (record?.lines ? portrait(record.lines) : "");
+  const shown = record?.lines?.length ? record.lines : record?.draft ?? [];
+  const proposed = (l: DraftLine) => record?.draft?.find((d) => d.section === l.section && d.text === l.text);
+  const dropped = record?.draft?.filter((d) => d.text && !shown.some((l) => l.text === d.text)) ?? [];
   return (
     <section data-meet-review={item.state} aria-label={t`画像回顾`} className="companion-panel-card hm-card hm-met">
       <div className="meet-review-top">
@@ -90,29 +105,21 @@ export function PortraitReview({ item }: { item: MeetHistory }) {
       </div>
       {!saved && <p className="hm-sub">{t`这次没有改动个人档案。仅本人可回看，不会带入后续对话。`}</p>}
       {open && (result.isPending ? <p className="hm-sub">{t`正在读取…`}</p> : result.error ? <p className="hm-sub hm-bad" role="alert">{result.error.message}</p> : record && <>
-        {edited || original ? <>
-          <h4>{saved ? t`当时保存的内容` : t`当时的草稿`}</h4>
-          <div className="meet-article">{edited || original}</div>
-          {original && edited && original !== edited && <details>
-            <summary className="hm-sub">{t`比较原稿`}</summary>
-            <div className="meet-article">{original}</div>
-          </details>}
-        </> : <p className="hm-sub">{t`这次没有形成画像正文。`}</p>}
-        {!!record.draft?.length && <details>
-          <summary>{t`变更与原话依据`}</summary>
-          {record.draft.map((line, i) => (
-            <div className="meet-evidence" key={i}>
-              {line.replaces && <div className="hm-sub">{t`此前写的是「${line.replaces}」`}</div>}
-              <div>{line.project && <strong>{line.project} · </strong>}{line.text || t`建议去掉`}</div>
-              {line.basis?.map((b, index) => <p className="hm-sub" key={index}>「{b.quote}」 {[b.date, b.device, b.project].filter(Boolean).join(" · ")}</p>)}
-            </div>
-          ))}
+        {shown.length ? <Facets lines={shown} row={(l, i) => (
+          <details className="meet-evidence" key={i}>
+            <summary>{l.text || t`去掉「${(l.replaces ?? []).join("」「")}」`}</summary>
+            <Basis line={{ ...l, ...proposed(l) }} />
+          </details>
+        )} /> : <p className="hm-sub">{t`这次没有形成画像。`}</p>}
+        {!!dropped.length && <details>
+          <summary>{t`改过或去掉的 ${dropped.length} 条`}</summary>
+          {dropped.map((l, i) => <p className="hm-sub" key={i}>{l.text}</p>)}
         </details>}
         {!!item.devices.length && <details>
           <summary>{t`历史来源`}</summary>
           {item.devices.map((d) => (
             <div className="meet-evidence" key={d.id}>
-              {d.name} · {d.why || (d.state === "done" ? t`看完了` : t`未读完`)}
+              {d.name} · {readingNote(d)}
               {d.thread_id && <Link className="hm-to" href={`/c/${d.thread_id}`}>{t`打开当时的对话`}</Link>}
             </div>
           ))}
