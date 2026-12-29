@@ -66,10 +66,16 @@ for (const width of [390, 320]) {
       const box = page.locator("main textarea:visible");
       const send = page.getByRole("button", { name: "发送消息" });
       const nav = page.locator(".mob-bnav");
+      const dock = page.locator(".companion-composer-dock:visible");
       await expect(box).toBeVisible();
       await expect(nav).toBeVisible();
+      const tabClearance = await dock.evaluate((el) => getComputedStyle(el).paddingBottom);
       await observe(page);
       await box.fill("先记下");
+      // Focus arrives before the viewport shrinks. Keep the tab clearance
+      // during that real gap, even if the animation is sampled late.
+      await expect(nav).toBeHidden();
+      await expect(dock).toHaveCSS("padding-bottom", tabClearance);
       await capture(page, "focus");
       await send.tap();
       const note = page.locator("[data-perm-note]");

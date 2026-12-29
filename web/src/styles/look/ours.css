@@ -148,11 +148,16 @@
   @media (prefers-reduced-motion: no-preference) {
     :root:not(.reduce-motion) .look .composer.companion-composer { transition: border-color var(--motion-feedback), padding-block var(--motion-overlay) var(--ease-standard); }
   }
-  /* Track the keyboard immediately. Only the space for the floating tabs moves with them. */
-  .look .app[data-tier=mobile] .dock.companion-composer-dock { transition-duration: var(--motion-overlay); }
-  .look[data-kb-open=true] .app[data-tier=mobile] .dock.companion-composer-dock { padding-bottom: 10px; margin-bottom: var(--hm-kb, 0px); transition-duration: var(--motion-feedback); }
-  @media (prefers-reduced-motion: reduce) {
-    .look .app[data-tier=mobile] .dock.companion-composer-dock { transition: none; }
+  /* The tabs can still be in view when focus changes, before the visual
+     viewport reports a keyboard. Always reserve the larger of tab clearance
+     and keyboard inset; animate the tabs, not the editor's safe area. */
+  .look .app[data-tier=mobile] .dock.companion-composer-dock {
+    --composer-tab-clearance: calc(var(--mob-bnav-h) + 20px + var(--sab-eff));
+    transition: none;
+  }
+  .look[data-kb-open=true] .app[data-tier=mobile] .dock.companion-composer-dock {
+    margin-bottom: var(--hm-kb, 0px);
+    padding-bottom: max(10px, calc(var(--composer-tab-clearance) - var(--hm-kb, 0px)));
   }
 
   /* Why something cannot be done, and what went wrong. */
