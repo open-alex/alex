@@ -33,6 +33,7 @@
 .skin-box :focus-visible, .skin-json:focus-visible { outline: 2px solid var(--working); outline-offset: 1px; }
 .skin-box > select { font-weight: 550; }
 .skin-row > input[type=text] { width: 57%; }
+.skin-row input::placeholder { color: var(--ink-3); opacity: 1; }
 .skin-color input[type=text] { width: 91px; font-family: var(--aui-font-mono); }
 .skin-color input[type=color] {
   width: 30px; height: 30px; border-radius: 8px; overflow: hidden; padding: 0; flex: none;
