@@ -136,7 +136,8 @@ test.describe("本机的 Claude", () => {
     await expect(page.getByText("第 1 轮答完")).toBeVisible();
     await expect(foot(page)).toHaveText("26.7K tok · 缓存 55% · 估 $0.06");
     await say("再看一遍");
-    await expect(page.getByText("看到一半")).toBeVisible();
+    // 右栏也写着执行器最近说的那句，这里只看对话里的。
+    await expect(page.getByRole("region", { name: "对话记录" }).getByText("看到一半")).toBeVisible();
     await button(page, "停止执行").click();
     await expect(page.locator("[data-system-notice]")).toHaveText("已停止。");
     await expect(foot(page)).toHaveText("53.7K tok · 缓存 77% · 估 $0.07");

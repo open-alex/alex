@@ -131,7 +131,8 @@ test.describe("已有自动权限", () => {
     const until = join(hubHome, "finish");
     const steps = [{ name: "Bash", input: { command: "ls 手册" }, until }];
     await send(page, "几步一起 " + Buffer.from(JSON.stringify(steps)).toString("base64"));
-    await expect(page.locator("[data-live-activity-header]")).toContainText("ls 手册");
+    // 过程展开时命令只写在上面那一行，收着时写在状态行，看得见就行。
+    await expect(page.locator("main").getByText("ls 手册").first()).toBeVisible();
     await sizes(page, settings, "next", "下轮送达", "接着说，等它做完这一轮就交给它…");
     await send(page, "再整理项目说明");
     await expect(page.locator("[data-waiting]")).toHaveCount(1);

@@ -320,11 +320,11 @@ func TestContinueReachesTheSameNativeSession(t *testing.T) {
 		{"报错", "503", func(s *resumeSite, tid domain.ThreadID) { s.ends(tid, domain.SessionFailed) }},
 		{"限流", "429", func(s *resumeSite, tid domain.ThreadID) { s.ends(tid, domain.SessionPausedQuota) }},
 		// The device lives in the same program, so both go. The owner does not
-		// wait for it to be back.
+		// wait for it to be back: it comes after the sentence, which then decides
+		// and the turn does not go on by itself first.
 		{"服务重启", "busy", func(s *resumeSite, _ domain.ThreadID) {
 			s.leave()
 			s.restart()
-			s.launch()
 		}},
 		{"设备重启", "busy", func(s *resumeSite, tid domain.ThreadID) {
 			s.leave()
@@ -350,6 +350,9 @@ func TestContinueReachesTheSameNativeSession(t *testing.T) {
 					c.cut(s, first.ThreadID)
 					s.mood("fine")
 					next := s.say(first.ThreadID, "继续")
+					if c.name == "服务重启" {
+						s.launch()
+					}
 					if next.ThreadID != first.ThreadID {
 						t.Fatalf("another conversation took over (%s)", next.RouteReason)
 					}
