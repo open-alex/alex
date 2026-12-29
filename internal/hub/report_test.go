@@ -199,3 +199,12 @@ func TestFeishuAsksInsteadOfSayingDone(t *testing.T) {
 	r.wait(time.Minute)
 	r.want(1, "先发哪一版")
 }
+
+// The executor is told to ask, rather than have a question stand at the end of an answer.
+func TestExecutorIsToldToAskAtTheEnd(t *testing.T) {
+	h, mac := ownerDesk(t)
+	sayOnWeb(viaLocal)(t, h, "", "改标题")
+	if cmd := mac.dispatched(1); !strings.Contains(cmd.PrefixBlock, "用 "+protocol.ChoiceTool+" 问") {
+		t.Fatal(cmd.PrefixBlock)
+	}
+}

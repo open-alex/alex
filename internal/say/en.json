@@ -1074,7 +1074,7 @@
   "已经过了 12 小时，先停在这里": "12 hours have passed, stopping here for now",
   "已经过了约定时间一小时，仍在等待执行": "An hour has passed since the scheduled time and the task is still waiting to start",
   "已经选过了：%s": "Already answered: %s",
-  "已经问了。请现在结束这一轮，不要等，也不要再问。本人答了会在这条对话里接着，可能要过很久。": "The question is with the owner. End this turn now, do not wait and do not ask again. Once he answers, this chat goes on from there, which can take long.",
+  "已经问了。现在把结论写成最后一条答复，结束这一轮，不要等，也不要再问。本人答了会在这条对话里接着，可能要过很久。": "The question is with the owner. Now write what came of this turn as your last answer and end it, do not wait and do not ask again. Once he answers, this chat goes on from there, which can take long.",
   "已结束": "Ended",
   "已给出结果": "The result is ready",
   "已给出结果，请你验收。": "The result is ready for your review.",
