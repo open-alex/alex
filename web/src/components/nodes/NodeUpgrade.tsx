@@ -7,11 +7,15 @@ import { hubRequest, useOwnerPage } from "@/api/webAccess";
 import { Button } from "@/components/affect/button-clean";
 import { CodeBlock } from "@/components/affect/code-block-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
-import { formatBytes, PLATFORM_LABELS, targetPlatformKey } from "./pairing";
+import { formatBytes, PLATFORM_LABELS, targetPlatformKey, type BootstrapPlatformKey } from "./pairing";
 
 type Plan = {
   state: "current" | "newer" | "busy" | "installing" | "offline" | "local" | "unknown" | "unavailable" | "ready" | "manual";
   platform: string;
+  /** 设备没报平台时，它自己的标签指向的平台。只决定列哪些安装包。 */
+  hint?: string;
+  /** 能不能从这里升级它：on 开着，off 报了平台但没开远程升级，old 什么都没报（版本太旧）。 */
+  remote?: "on" | "off" | "old" | "";
   version: string;
   commit: string;
   target: { version: string; commit: string };
@@ -22,7 +26,9 @@ function build(v: string, id: string) {
   return v ? v + (id && id !== "dev" ? " · " + id.slice(0, 8) : "") : t`版本未知`;
 }
 
-function explain(state: Plan["state"]) {
+const platformName = (key: string) => PLATFORM_LABELS[key as BootstrapPlatformKey] ?? key;
+
+function explain({ state, hint }: Pick<Plan, "state" | "hint">) {
   switch (state) {
     case "current": return t`设备已在线，版本与提交号均和 Alex 一致。`;
     case "newer": return t`设备上的版本更新，请先更新总台。`;
@@ -31,7 +37,9 @@ function explain(state: Plan["state"]) {
     case "offline": return t`设备未连接。可以先下载程序，重启设备上的 Alex 后再核对版本。`;
     case "installing": return t`正在传送新版程序，请等待设备重新连接。`;
     case "ready": return t`升级会短暂断开这台设备。原配对和设置保留，旧程序会在原处备份为 .previous。`;
-    case "unknown": return t`设备没有报告平台。先在那台电脑运行 uname -sm，再选对应的安装包。`;
+    case "unknown": return hint
+      ? t`设备没有报告平台，按它自己的标签是 ${platformName(hint)}，下面只列这个平台的安装包。`
+      : t`设备没有报告平台。先在那台电脑运行 uname -sm，再选对应的安装包。`;
     case "manual": return t`这台设备没有启用远程升级，或无法确认版本先后。请在设备上手动更新，保留原配对。`;
     case "unavailable": return t`暂时没有可验证的同平台安装包。`;
   }
@@ -79,7 +87,7 @@ async function send(id: string, action: string, from = "", sha256 = "") {
   });
   if (!response.ok) {
     const reason = await response.json().catch(() => ({}));
-    if (reason.state === "busy") throw new Error(explain("busy"));
+    if (reason.state === "busy") throw new Error(explain({ state: "busy" }));
     if (reason.state === "uncertain") throw new Error(t`未收到设备的最终确认。请重新读取版本，确认后再试。`);
     if (response.status === 403) throw new Error(t`请在本人网页操作。`);
     throw new Error(t`未能完成升级。请重新核对版本和设备状态，或使用下方的手动更新方式。`);
@@ -164,11 +172,16 @@ function UpgradeDialog({ node, close }: { node: NodeInfo; close: () => void }) {
           </div>
           <div role="status" className="flex items-start gap-2">
             {data.state === "current" && <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-[var(--success)]" />}
-            {waiting ? t`新版已送达，等待设备重新连接并报告版本…` : explain(data.state)}
+            {waiting ? t`新版已送达，等待设备重新连接并报告版本…` : explain(data)}
           </div>
           {timedOut && <div role="alert">{t`一分钟内没有收到新版的连接，请检查设备上的 Alex 服务。`}</div>}
           {showManual && <>
-            {!data.packages.length ? <p>{t`可在与总台相同的提交上运行 make build-releases，将匹配的程序放入总台的 releases 目录，再重新核对。`}</p> : (
+            {data.remote === "old" && <p data-remote="old">{t`这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。手动换一次新版，并在 node up 的启动参数里加 --allow-update，以后就能在这里一键升级。`}</p>}
+            {data.remote === "off" && <p data-remote="off">{t`这台设备没有开远程升级，所以这里没有「确认升级并重启」。在它的 node up 启动参数里加 --allow-update 并重启，以后就能在这里一键升级。`}</p>}
+            {!data.packages.length ? <>
+              {data.hint && <p data-no-package={data.hint}>{t`总台还没有 ${platformName(data.hint)} 的安装包。`}</p>}
+              <p>{t`可在与总台相同的提交上运行 make build-releases，将匹配的程序放入总台的 releases 目录，再重新核对。`}</p>
+            </> : (
               <details open={!ready || !!error || timedOut}>
                 <summary className="cursor-pointer font-medium text-[var(--ink)]">{t`手动更新`}</summary>
                 <div className="mt-2 flex flex-col gap-2">
@@ -181,7 +194,7 @@ function UpgradeDialog({ node, close }: { node: NodeInfo; close: () => void }) {
                     <CodeBlock code={command(item)} language="sh" filename={t`校验并安装`} wrap maxHeight={160} labels={{copy:t`复制命令`,copied:t`已复制`}} />
                     <p>{t`用原服务或原启动方式重启节点，不用重新配对。若启动失败，停止节点后用同目录的 alex.previous 恢复旧程序。`}</p>
                   </>}
-                  <p className="text-[12px] text-[var(--ink-3)]">{t`下次需要远程升级时，在独立节点的 node up 启动参数中加 --allow-update，使用已保存的配对和 WSS 连接。`}</p>
+                  {data.remote !== "old" && data.remote !== "off" && <p className="text-[12px] text-[var(--ink-3)]">{t`下次需要远程升级时，在独立节点的 node up 启动参数中加 --allow-update，使用已保存的配对和 WSS 连接。`}</p>}
                 </div>
               </details>
             )}

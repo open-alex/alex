@@ -6630,6 +6630,11 @@ msgstr "Home and New chat both have drafts. Finish one first."
 msgid "总台版本"
 msgstr "Hub version"
 
+#. placeholder {0}: platformName(data.hint)
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "总台还没有 {0} 的安装包。"
+msgstr "The Hub has no package for {0} yet."
+
 #: src/components/telemetry/UsageKpis.tsx
 msgid "总计 Token"
 msgstr "Total tokens"
@@ -8964,12 +8969,12 @@ msgstr "View source and change history"
 msgid "查看汇总回复"
 msgstr "View final reply"
 
+#: src/components/chat/FlowDialog.tsx
 #: src/components/chat/TalkTop.tsx
 msgid "查看流程图"
 msgstr "View flowchart"
 
 #: src/components/WaitContext.tsx
-#: src/components/chat/FlowDialog.tsx
 msgid "查看登记的完整动作"
 msgstr "Show the full action as registered"
 
@@ -11903,6 +11908,11 @@ msgstr "This device did not report its resources. Alex uses the default limit."
 msgid "设备未连接。可以先下载程序，重启设备上的 Alex 后再核对版本。"
 msgstr "Device offline. You can download the program now and check the version once Alex restarts."
 
+#. placeholder {0}: platformName(hint)
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备没有报告平台，按它自己的标签是 {0}，下面只列这个平台的安装包。"
+msgstr "The device did not report its platform. Its own labels say {0}, so only packages for that platform are listed."
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备没有报告平台。先在那台电脑运行 uname -sm，再选对应的安装包。"
 msgstr "No platform reported. Run uname -sm on the device and choose the matching package."
@@ -12848,6 +12858,10 @@ msgstr "Where should this go?"
 msgid "这台设备"
 msgstr "This device"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。手动换一次新版，并在 node up 的启动参数里加 --allow-update，以后就能在这里一键升级。"
+msgstr "Alex on this device is too old to take remote upgrades, so there is no “Confirm upgrade and restart” here. Replace it by hand once and add --allow-update to its node up arguments. After that you can upgrade it from here in one click."
+
 #: src/components/models/modelUtils.ts
 msgid "这台设备上的 Antigravity 只能用于「完全放开」。"
 msgstr "Antigravity on this device is only available in Full access mode."
@@ -12859,6 +12873,10 @@ msgstr "This device shares the Hub’s program. Update it with the Hub."
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备没有启用远程升级，或无法确认版本先后。请在设备上手动更新，保留原配对。"
 msgstr "Remote updates are off, or version order is unclear. Update manually on this device to keep the existing pairing."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备没有开远程升级，所以这里没有「确认升级并重启」。在它的 node up 启动参数里加 --allow-update 并重启，以后就能在这里一键升级。"
+msgstr "Remote upgrades are off on this device, so there is no “Confirm upgrade and restart” here. Add --allow-update to its node up arguments and restart it. After that you can upgrade it from here in one click."
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。"

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -27,8 +28,16 @@ type upgradeRequest struct {
 	From   string `json:"from"`
 }
 type upgradePlan struct {
-	State    string                   `json:"state"`
-	Platform string                   `json:"platform"`
+	State    string `json:"state"`
+	Platform string `json:"platform"`
+	// Hint is the platform the device's own os and arch labels name. It only decides
+	// which packages are put in front of the owner, never what may be installed.
+	Hint string `json:"hint,omitempty"`
+	// Remote says whether the owner can upgrade this device from here at all:
+	// "on" it opted in, "off" it reports its platform but was not started with
+	// --allow-update, "old" it reports nothing, so it predates remote upgrades.
+	// Empty while it is not connected.
+	Remote   string                   `json:"remote,omitempty"`
 	Version  string                   `json:"version"`
 	Commit   string                   `json:"commit"`
 	Target   version.Info             `json:"target"`
@@ -76,6 +85,27 @@ func (h *Hub) upgradePrograms() []resolvedBootstrapTarget {
 	return out
 }
 
+// platformHint turns the labels a device registered with into one of the platforms
+// a package exists for. The device sets os and arch itself each time it connects,
+// but a label proves nothing about what runs there: do not let it choose an install.
+func platformHint(labels map[string]string) string {
+	goos, arch := strings.ToLower(strings.TrimSpace(labels["os"])), strings.ToLower(strings.TrimSpace(labels["arch"]))
+	switch goos {
+	case "macos", "mac", "osx":
+		goos = "darwin"
+	}
+	switch arch {
+	case "x86_64", "x86-64":
+		arch = "amd64"
+	case "aarch64":
+		arch = "arm64"
+	}
+	if isSupportedBootstrapTarget(goos, arch) {
+		return goos + "/" + arch
+	}
+	return ""
+}
+
 func (h *Hub) upgradeBusy(ctx context.Context, id domain.NodeID) bool {
 	s := h.slots.Status(id)
 	if s.Queued+s.Active+s.WaitingApproval != 0 {
@@ -106,12 +136,27 @@ func (h *Hub) planUpgrade(ctx context.Context, n domain.Node, targets []resolved
 		}
 		occupied = len(conn.reportedActive) > 0
 		transferring = conn.transferring
+		switch {
+		case capable:
+			plan.Remote = "on"
+		case conn.programPlatform != "":
+			plan.Remote = "off"
+		default:
+			plan.Remote = "old"
+		}
 	} else {
 		conn = nil
 	}
 	h.nodes.mu.RUnlock()
+	// A device that does not say what it runs on still says so in its labels. Offering it
+	// the Hub's own program because that is the one at hand would hand a Linux box a macOS file.
+	want := plan.Platform
+	if want == "" {
+		plan.Hint = platformHint(n.Labels)
+		want = plan.Hint
+	}
 	for _, one := range targets {
-		if plan.Platform == "" || plan.Platform == one.meta.GOOS+"/"+one.meta.GOARCH {
+		if want == "" || want == one.meta.GOOS+"/"+one.meta.GOARCH {
 			plan.Packages = append(plan.Packages, one.meta)
 		}
 	}

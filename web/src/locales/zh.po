@@ -6630,6 +6630,11 @@ msgstr "总台和新对话都有未发内容，请先处理一份草稿。"
 msgid "总台版本"
 msgstr "总台版本"
 
+#. placeholder {0}: platformName(data.hint)
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "总台还没有 {0} 的安装包。"
+msgstr "总台还没有 {0} 的安装包。"
+
 #: src/components/telemetry/UsageKpis.tsx
 msgid "总计 Token"
 msgstr "总计 Token"
@@ -8964,12 +8969,12 @@ msgstr "查看来源与变更历史"
 msgid "查看汇总回复"
 msgstr "查看汇总回复"
 
+#: src/components/chat/FlowDialog.tsx
 #: src/components/chat/TalkTop.tsx
 msgid "查看流程图"
 msgstr "查看流程图"
 
 #: src/components/WaitContext.tsx
-#: src/components/chat/FlowDialog.tsx
 msgid "查看登记的完整动作"
 msgstr "查看登记的完整动作"
 
@@ -11903,6 +11908,11 @@ msgstr "设备未上报硬件信息，沿用默认上限。"
 msgid "设备未连接。可以先下载程序，重启设备上的 Alex 后再核对版本。"
 msgstr "设备未连接。可以先下载程序，重启设备上的 Alex 后再核对版本。"
 
+#. placeholder {0}: platformName(hint)
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备没有报告平台，按它自己的标签是 {0}，下面只列这个平台的安装包。"
+msgstr "设备没有报告平台，按它自己的标签是 {0}，下面只列这个平台的安装包。"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备没有报告平台。先在那台电脑运行 uname -sm，再选对应的安装包。"
 msgstr "设备没有报告平台。先在那台电脑运行 uname -sm，再选对应的安装包。"
@@ -12848,6 +12858,10 @@ msgstr "这句话该去哪儿"
 msgid "这台设备"
 msgstr "这台设备"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。手动换一次新版，并在 node up 的启动参数里加 --allow-update，以后就能在这里一键升级。"
+msgstr "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。手动换一次新版，并在 node up 的启动参数里加 --allow-update，以后就能在这里一键升级。"
+
 #: src/components/models/modelUtils.ts
 msgid "这台设备上的 Antigravity 只能用于「完全放开」。"
 msgstr "这台设备上的 Antigravity 只能用于「完全放开」。"
@@ -12859,6 +12873,10 @@ msgstr "这台设备与总台共用程序，请随总台一起更新。"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备没有启用远程升级，或无法确认版本先后。请在设备上手动更新，保留原配对。"
 msgstr "这台设备没有启用远程升级，或无法确认版本先后。请在设备上手动更新，保留原配对。"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备没有开远程升级，所以这里没有「确认升级并重启」。在它的 node up 启动参数里加 --allow-update 并重启，以后就能在这里一键升级。"
+msgstr "这台设备没有开远程升级，所以这里没有「确认升级并重启」。在它的 node up 启动参数里加 --allow-update 并重启，以后就能在这里一键升级。"
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。"

@@ -61,7 +61,7 @@ for (const width of [390,1440]) {
       const dialog=page.getByRole("dialog");
       await action.click();
       await expect(dialog.getByText(/设备没有报告平台/)).toBeVisible();
-      await expect(dialog.getByText("确认升级并重启")).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "确认升级并重启" })).toHaveCount(0);
       if (!/^[0-9a-f]{40}$/.test(alex.commit)) {
         await expect(dialog.getByText(/make build-releases/)).toBeVisible();
         return;
@@ -83,7 +83,7 @@ for (const width of [390,1440]) {
       await expect(page).toHaveURL(/\/nodes\/nod_/);
       await action.click();
       await expect(dialog.getByText(/等它空闲后再升级/)).toBeVisible();
-      await expect(dialog.getByText("确认升级并重启")).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "确认升级并重启" })).toHaveCount(0);
       expect((await request.post(path,{data:{ action:"install",sha256:expected,from:old.commit }})).status()).toBe(409);
       close.push(await attach(site,device,old,accept));
       await dialog.getByRole("button",{name:"重新核对"}).click();
@@ -111,3 +111,57 @@ for (const width of [390,1440]) {
     }
   });
 }
+
+const names = { "darwin/arm64": "macOS · Apple Silicon", "darwin/amd64": "macOS · Intel", "linux/amd64": "Linux · x86_64", "linux/arm64": "Linux · ARM64" };
+
+test("没报平台的旧设备按自己的标签只列同平台的安装包，总台缺哪个就写哪个，并说明为什么没有一键升级", async ({ page, request, site }) => {
+  test.setTimeout(60_000);
+  const alex = (await (await request.get("/api/v1/status")).json()).version;
+  const release = /^[0-9a-f]{40}$/.test(alex.commit);
+  const other = platform === "linux/amd64" ? "darwin/arm64" : "linux/amd64";
+  const labelled = (key) => ({ labels: { os: key.split("/")[0], arch: key.split("/")[1] } });
+  const close = [];
+  const open = async (name) => {
+    await page.goto("/");
+    await visit(page, "设备");
+    await page.getByRole("button", { name: `升级 ${name} 上的 Alex` }).click();
+    return page.getByRole("dialog");
+  };
+  try {
+    // 一台旧设备什么都没报，只有注册时带的系统和芯片。总台手上的程序是另一个平台的，不能递给它。
+    const devbox = await (await request.post("/api/v1/nodes/pair", { data: { name: "devbox" } })).json();
+    close.push(await attach(site, devbox, labelled(other), () => {}));
+    let dialog = await open("devbox");
+    await expect(dialog.getByText(`按它自己的标签是 ${names[other]}`)).toBeVisible();
+    await expect(dialog.getByText(`总台还没有 ${names[other]} 的安装包。`)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /^下载/ }), "不把总台自己平台的程序递给别的平台").toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "确认升级并重启" })).toHaveCount(0);
+    await expect(dialog.locator('[data-remote="old"]')).toContainText("--allow-update");
+    await expect(dialog.getByText(/make build-releases/)).toBeVisible();
+    await capture(page, "old-other-platform");
+    await dialog.getByRole("button", { name: "关闭", exact: true }).last().click();
+
+    // 标签指的就是总台手上有的那个平台：只列它。
+    const same = await (await request.post("/api/v1/nodes/pair", { data: { name: "samebox" } })).json();
+    close.push(await attach(site, same, labelled(platform), () => {}));
+    dialog = await open("samebox");
+    await expect(dialog.getByText(`按它自己的标签是 ${names[platform]}`)).toBeVisible();
+    if (release) {
+      const downloads = dialog.getByRole("button", { name: /^下载/ });
+      await expect(downloads).toHaveCount(1);
+      await expect(downloads).toContainText(names[platform]);
+    }
+    await dialog.getByRole("button", { name: "关闭", exact: true }).last().click();
+
+    // 报了平台、没开远程升级的：手动换，并说明开了以后这里就有一键升级。
+    const closed = await (await request.post("/api/v1/nodes/pair", { data: { name: "closedbox" } })).json();
+    close.push(await attach(site, closed, { ...old, update_platform: undefined, program_platform: platform }, () => {}));
+    dialog = await open("closedbox");
+    await expect(dialog.locator('[data-remote="off"]')).toContainText("--allow-update");
+    await expect(dialog.locator('[data-remote="old"]')).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "确认升级并重启" })).toHaveCount(0);
+    await capture(page, "off");
+  } finally {
+    for (const end of close) end();
+  }
+});

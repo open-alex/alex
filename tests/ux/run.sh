@@ -132,6 +132,7 @@ cd "$scratch"
 # Preserve the exact candidate for a separately authorized deployment.
 if [[ ${ALEX_KEEP_TEST_BUILD:-0} == 1 ]]; then
   cp bin/alex "$out/alex"
+  [[ ! -d bin/releases ]] || cp -R bin/releases "$out/releases"
 fi
 # The Go checks and the browser share nothing but the program, so they run side by side.
 checks() {

@@ -90,16 +90,39 @@ func TestDeviceUpgradeNeedsLiveConsent(t *testing.T) {
 	c.transferring = false
 	c.updatePlatform = ""
 	h.nodes.mu.Unlock()
+	// A label can say what a device is, never that it may be upgraded. It only picks
+	// which packages are shown: a Linux box is not handed the one macOS file at hand.
 	n.Labels = map[string]string{"local": "true", "os": "darwin", "arch": "amd64", "update_platform": "linux/arm64"}
-	if plan, _ := h.planUpgrade(ctx, n, targets, current); plan.State != "unknown" || plan.Platform != "" || len(plan.Packages) != 1 {
-		t.Fatal(plan)
+	if plan, _ := h.planUpgrade(ctx, n, targets, current); plan.State != "unknown" || plan.Platform != "" || plan.Hint != "darwin/amd64" || len(plan.Packages) != 0 || plan.Remote != "old" {
+		t.Fatal("labels of another platform still got a package:", plan)
+	}
+	n.Labels = map[string]string{"os": "Linux", "arch": "aarch64"}
+	if plan, _ := h.planUpgrade(ctx, n, targets, current); plan.State != "unknown" || plan.Platform != "" || plan.Hint != "linux/arm64" || len(plan.Packages) != 1 {
+		t.Fatal("labels of this platform lost their package:", plan)
+	}
+	for _, labels := range []map[string]string{nil, {"os": "plan9", "arch": "amd64"}, {"os": "linux"}} {
+		n.Labels = labels
+		// Nothing usable to go by: show every package there is, each named by its platform.
+		if plan, _ := h.planUpgrade(ctx, n, targets, current); plan.State != "unknown" || plan.Hint != "" || len(plan.Packages) != 1 {
+			t.Fatalf("labels %v: %+v", labels, plan)
+		}
 	}
 	h.nodes.mu.Lock()
 	c.programPlatform = "linux/arm64"
 	h.nodes.mu.Unlock()
-	if plan, _ := h.planUpgrade(ctx, n, targets, current); plan.State != "manual" || plan.Platform != "linux/arm64" {
+	if plan, _ := h.planUpgrade(ctx, n, targets, current); plan.State != "manual" || plan.Platform != "linux/arm64" || plan.Remote != "off" {
 		t.Fatal(plan)
 	}
+	h.nodes.mu.Lock()
+	c.updatePlatform = "linux/arm64"
+	c.version, c.commit = "3.0.2200", old
+	h.nodes.mu.Unlock()
+	if plan, _ := h.planUpgrade(ctx, n, targets, current); plan.State != "ready" || plan.Remote != "on" {
+		t.Fatal(plan)
+	}
+	h.nodes.mu.Lock()
+	c.updatePlatform = ""
+	h.nodes.mu.Unlock()
 	h.nodes.mu.Lock()
 	c.inHub = true
 	c.updatePlatform = "linux/arm64"

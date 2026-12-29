@@ -1479,6 +1479,69 @@ func TestReleaseUpdatesTheOtherDevice(t *testing.T) {
 	s.expect(out, "laptop：已经是 "+built.next[:8])
 }
 
+// The devices page can only give a device a program built from the commit the
+// station runs. A regression that kept its candidate built the other platforms too.
+// The release puts them where the Hub looks, and only the ones that really are this commit.
+func TestReleasePutsProgramsOfOtherPlatformsWhereTheStationLooks(t *testing.T) {
+	s := newStation(t)
+	evidence := s.evidence(built.update, built.next)
+	releases := filepath.Join(filepath.Base(evidence), "releases")
+	s.write(filepath.Join(releases, "alex-linux-amd64"), "linux program of "+built.next)
+	s.write(filepath.Join(releases, "alex-linux-arm64"), "linux program of "+built.old) // left over from an earlier candidate
+	s.write(filepath.Join(releases, "notes.txt"), built.next)
+	if err := os.Symlink(filepath.Join(s.dir, releases, "alex-linux-amd64"), filepath.Join(s.dir, releases, "alex-darwin-amd64")); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := s.release("", 30, "--evidence", evidence, "apply")
+	if err == nil {
+		t.Error("a program of another commit was handed to the devices page without a word")
+	}
+	s.expect(out, "已换到 "+built.next[:8], "alex-linux-amd64 已放进", "没有备好设备安装包",
+		"alex-linux-arm64 不是 "+built.next[:8]+" 造的", "alex-darwin-amd64 不是普通文件")
+	placed := filepath.Join(s.home, "releases")
+	if got := s.read("home/releases/alex-linux-amd64"); got != "linux program of "+built.next {
+		t.Errorf("placed %q", got)
+	}
+	info, err := os.Stat(filepath.Join(placed, "alex-linux-amd64"))
+	if err != nil || info.Mode().Perm()&0o022 != 0 {
+		t.Errorf("the Hub does not take a program others can write: %v %v", info, err)
+	}
+	if dir, err := os.Stat(placed); err != nil || dir.Mode().Perm()&0o077 != 0 {
+		t.Errorf("the folder of the programs is not private: %v %v", dir, err)
+	}
+	for _, name := range []string{"alex-linux-arm64", "alex-darwin-amd64", "notes.txt"} {
+		if _, err := os.Lstat(filepath.Join(placed, name)); err == nil {
+			t.Errorf("%s was placed", name)
+		}
+	}
+
+	// Mended, the same command brings the rest. What is there stays whole while it is replaced.
+	s.write(filepath.Join(releases, "alex-linux-arm64"), "linux arm program of "+built.next)
+	if err := os.Remove(filepath.Join(s.dir, releases, "alex-darwin-amd64")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = s.release("", 30, "--evidence", evidence, "apply"); err != nil {
+		t.Fatal(out, err)
+	}
+	s.expect(out, "alex-linux-amd64、alex-linux-arm64 已放进")
+	if got := s.read("home/releases/alex-linux-arm64"); got != "linux arm program of "+built.next {
+		t.Errorf("placed %q", got)
+	}
+
+	// Evidence from before the programs were kept is no reason to fail: the station is already switched.
+	if err := os.RemoveAll(filepath.Join(s.dir, releases)); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = s.release("", 30, "--evidence", evidence, "apply"); err != nil {
+		t.Fatal(out, err)
+	}
+	s.expect(out, "证据目录里没有其他平台的程序", "ALEX_KEEP_TEST_BUILD=1")
+	if got := s.read("home/releases/alex-linux-amd64"); got != "linux program of "+built.next {
+		t.Errorf("what was placed is gone: %q", got)
+	}
+}
+
 func (s *station) read(name string) string {
 	s.Helper()
 	raw, err := os.ReadFile(filepath.Join(s.dir, name))

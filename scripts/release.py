@@ -13,6 +13,7 @@ import fcntl
 import hashlib
 import http.client
 import json
+import mmap
 import os
 import plistlib
 import re
@@ -742,6 +743,40 @@ def update_devices(site, program, commit, interrupt):
     require(not left, "；".join(left) + "。正式站不受影响，再跑一次 apply 只补没更新的设备。")
 
 
+def stage_packages(site, evidence, commit):
+    """设备页要给别的平台的设备换程序，总台手里得有同一提交造的那个平台的。
+    回归保留候选时一并造好，放在证据目录的 releases 里；这里放进 $ALEX_HOME/releases，总台按提交号和平台认，用到时才核对。
+    没放进去的原因写在返回的第二个列表里：证据里压根没有的只是提醒，有但对不上的算没做成。"""
+    source = evidence / "releases"
+    if not source.is_dir():
+        return [], [], "证据目录里没有其他平台的程序，设备页暂时不能给别的平台的设备换程序。下次跑回归时设 ALEX_KEEP_TEST_BUILD=1，或在同一提交运行 make build-releases 放进 " + str(site.home / "releases")
+    placed, refused = [], []
+    needle = commit.encode()
+    for path in sorted(source.iterdir()):
+        if not re.fullmatch(r"alex-(?:darwin|linux)-(?:amd64|arm64)", path.name):
+            continue
+        if path.is_symlink() or not path.is_file():
+            refused.append(f"{path.name} 不是普通文件")
+            continue
+        found = False
+        with open(path, "rb") as program:
+            if os.fstat(program.fileno()).st_size:
+                with mmap.mmap(program.fileno(), 0, access=mmap.ACCESS_READ) as view:
+                    found = view.find(needle) >= 0
+        if not found:
+            refused.append(f"{path.name} 不是 {commit[:8]} 造的")
+            continue
+        placed.append(path)
+    if not placed:
+        return [], refused, ""
+    target = site.home / "releases"
+    target.mkdir(mode=0o700, exist_ok=True)
+    for path in placed:
+        place(path, target / path.name)
+        os.chmod(target / path.name, 0o700)
+    return [path.name for path in placed], refused, ""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--site", required=True, help="本机登记文件，放在仓库外；格式见 scripts/release.example.json")
@@ -800,6 +835,17 @@ def main():
             update_devices(site, program, commit, args.interrupt)
         except Stop as error:
             left.append(str(error))
+        # 换完了再备安装包：备不成不影响正式站，只是设备页暂时没有别的平台的程序可给。
+        try:
+            placed, refused, absent = stage_packages(site, evidence, commit)
+        except OSError as error:
+            placed, refused, absent = [], [f"放不进 {site.home / 'releases'}：{error}"], ""
+        if placed:
+            say(f"设备页可以给别的平台的设备换程序了：{'、'.join(placed)} 已放进 {site.home / 'releases'}。")
+        if absent:
+            say(absent)
+        if refused:
+            left.append("没有备好设备安装包：" + "；".join(refused) + "。设备页暂时不能给这些平台的设备换程序。")
     try:
         seen_on_github(commit)
     except Stop as error:
