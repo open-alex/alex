@@ -2,7 +2,7 @@
 
 ## Report a vulnerability privately
 
-Contact the maintainer privately through a trusted channel you already have. Keep vulnerability details out of public issues, discussions and patches.
+Use [private vulnerability reporting](https://github.com/open-alex/alex/security/advisories/new) on GitHub. Only the maintainers can read the report. Keep vulnerability details out of public issues, discussions and patches.
 
 Include the affected revision, platform, component, required permissions, expected behavior and observed impact. Give minimal reproduction steps using synthetic data. Redact tokens, cookies, private paths, hostnames and personal content. Do not attach a real workspace, database, backup or complete transcript.
 

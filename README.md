@@ -4,7 +4,7 @@
 
 Alex is a self-hosted workspace for conversations, projects and goals. The Hub stores the work history. Paired Nodes run local tools. Independent checks and delivery receipts show whether a change has reached its destination.
 
-**Source review status.** Alex has no selected open-source license. Access to the source alone grants no redistribution rights. See [third-party notices](NOTICE) for the terms of included assets.
+**License.** Alex is licensed under the [Apache License 2.0](LICENSE). Third-party materials keep their own terms, listed in [NOTICE](NOTICE). One file, `web/src/components/affect/agent-tree.tsx`, is part of affectUI Pro and is not covered by the Apache license. You may run and modify Alex with it, but using that file in anything else needs your own [affectUI Pro license](https://www.affectui.com/license).
 
 ## Local quickstart
 
