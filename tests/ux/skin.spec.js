@@ -396,3 +396,75 @@ test("高对比度和临界前景色下，当前页名称和本人消息仍然�
   console.log("Measured theme contrast", JSON.stringify(readings));
   await test.info().attach("measured-contrast.json", { contentType: "application/json", body: JSON.stringify(readings) });
 });
+
+// Every theme the Codex app offers, in the modes it offers it for.
+const offered = {
+  light: ["absolutely", "catppuccin", "codex", "everforest", "github", "gruvbox", "linear", "notion", "one", "proof", "raycast",
+    "rose-pine", "solarized", "vercel", "vscode-plus", "xcode"],
+  dark: ["absolutely", "ayu", "catppuccin", "codex", "dracula", "everforest", "github", "gruvbox", "linear", "lobster", "material",
+    "matrix", "monokai", "night-owl", "nord", "notion", "og", "one", "oscurange", "raycast", "rose-pine", "sentry", "solarized",
+    "temple", "tokyo-night", "vercel", "vscode-plus", "xcode"],
+};
+
+test("Codex 的每个主题都能选，正文、次要文字、强调色和按钮都读得清，刷新后浅深各自还在", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto(settings);
+  // A conversation open on the phone at the same time follows every choice.
+  const phone = await page.context().newPage();
+  await phone.setViewportSize({ width: 390, height: 844 });
+  await phone.goto("/c");
+  const tab = phone.locator(".mob-bnav [aria-current=page]");
+  await expect(tab).toBeVisible();
+  const readings = {};
+  for (const [mode, ids] of Object.entries(offered)) {
+    for (const each of [page, phone]) await each.emulateMedia({ colorScheme: mode, reducedMotion: "reduce" });
+    const list = preset(page, mode);
+    await expect(list).toBeVisible();
+    expect((await list.locator("option").evaluateAll((all) => all.map((o) => o.value))).sort()).toEqual([...ids, "alex"].sort());
+    for (const id of ids) {
+      await list.selectOption(id);
+      await expect(page.locator("html")).toHaveAttribute("data-skin", id);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
+      // Text and status colors on every surface the pages put them on.
+      const read = await page.evaluate(() => {
+        const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const css = getComputedStyle(document.documentElement);
+        const lightness = (...layers) => {
+          for (const name of layers) {
+            ctx.fillStyle = css.getPropertyValue(name).trim();
+            ctx.fillRect(0, 0, 1, 1);
+          }
+          const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data).map((v) => v / 255)
+            .map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+          return .2126 * r + .7152 * g + .0722 * b;
+        };
+        const ratio = (text, ...under) => {
+          const a = lightness(text), b = lightness(...under);
+          return +((Math.max(a, b) + .05) / (Math.min(a, b) + .05)).toFixed(2);
+        };
+        const all = { button: ratio("--on-primary", "--primary"), selected: ratio("--working", "--surface", "--working-soft") };
+        for (const text of ["--ink", "--ink-2", "--ink-3", "--working", "--attention", "--success", "--danger"]) {
+          for (const under of ["--surface", "--sunken", "--card-hover"]) all[text + " " + under] = ratio(text, under);
+        }
+        return all;
+      });
+      readings[mode + " " + id] = read;
+      for (const [pair, contrast] of Object.entries(read)) expect.soft(contrast, `${mode} ${id} ${pair}`).toBeGreaterThanOrEqual(4.5);
+      const current = await contrastAt(page.locator(".settings-layout nav a[aria-current=page]"));
+      expect.soft(current.contrast, `${mode} ${id} 当前分类`).toBeGreaterThanOrEqual(4.5);
+      await expect(phone.locator("html")).toHaveAttribute("data-skin", id);
+      await tab.evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+      read["手机当前页"] = +(await contrastAt(tab)).contrast.toFixed(2);
+      expect.soft(read["手机当前页"], `${mode} ${id} 手机当前页`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+  await test.info().attach("theme-contrast.json", { contentType: "application/json", body: JSON.stringify(readings, null, 1) });
+  await preset(page, "light").selectOption("solarized");
+  await preset(page, "dark").selectOption("nord");
+  await page.reload();
+  await colour(page, "#2E3440");
+  await page.emulateMedia({ colorScheme: "light" });
+  await colour(page, "#FDF6E3");
+  await expect(preset(page, "light")).toHaveValue("solarized");
+  await expect(preset(page, "dark")).toHaveValue("nord");
+});

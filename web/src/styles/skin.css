@@ -59,7 +59,8 @@
   --tertiary: var(--skin-quiet);
   --link: var(--skin-action);
   --focus: var(--skin-action);
-  --brand-accent: var(--skin-accent);
+  /* The shell writes labels and icons in this color, so it takes the readable one. */
+  --brand-accent: var(--skin-action);
   --selection: var(--skin-selection);
   --selection-text: var(--skin-selection-ink);
   --button: var(--primary);
@@ -112,8 +113,6 @@
   box-shadow: var(--skin-nav-line, revert-layer);
 }
 :root[data-skin=custom] .look .mob-btab[aria-current=page] {
-  --brand-accent: var(--skin-action);
-  color: var(--skin-action);
   box-shadow: var(--skin-tab-ring, var(--mob-glass-lens-shadow));
 }
 

@@ -40,8 +40,8 @@
 /* With larger text, the sticky home tab and the status area can leave
    less than a full tab. Only truncate the title, never its leading icon. */
 .look.sh-frame .tabs .strip > .tab[aria-selected=true]:not([data-tid=home]) {
-  max-width: min(220px, 100% - var(--pinned-tab-width, 84px));
-  min-width: min(106px, 100% - var(--pinned-tab-width, 84px));
+  max-width: calc(100% - var(--pinned-tab-width, 84px));
+  min-width: min(140px, 100% - var(--pinned-tab-width, 84px));
 }
 
 /* Wide windows already have a status area. Let TabStrip's observer reserve
