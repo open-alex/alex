@@ -13,6 +13,7 @@ import (
 // lanes. A replay after wait, duplicate parent failures and test output
 // containing private data must all be distinguishable.
 func TestRegressionReportsBeforeEachLaneEnds(t *testing.T) {
+	t.Setenv("ALEX_REGRESSION_DEFER_LINUX", "0")
 	repo := t.TempDir()
 	const barrier = `
 for i in {1..200}; do
@@ -146,7 +147,9 @@ touch "$PHASES/local"
 `+receipt+` >"$1/flows.json"
 touch "$PHASES/mbp"
 `)
-	write(t, filepath.Join(repo, "tests/ux/go-tests.sh"), `touch "$PHASES/go"
+	write(t, filepath.Join(repo, "tests/ux/go-tests.sh"), `
+test -z "${ALEX_REGRESSION_DEFER_LINUX+x}" || exit 1
+touch "$PHASES/go"
 `)
 	write(t, filepath.Join(repo, "tests/linux.sh"), `set -eu
 for lane in local mbp go; do test -f "$PHASES/$lane"; done

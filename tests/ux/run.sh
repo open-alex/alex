@@ -6,6 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 source_root=$PWD
 mode=${1:-all}
+defer_linux=${ALEX_REGRESSION_DEFER_LINUX:-0}
+unset ALEX_REGRESSION_DEFER_LINUX  # Do not change nested runs exercised by Go tests.
 # Only the explicit live phase below opts in. A manual Playwright shard
 # must never turn into a successful full regression.
 while IFS= read -r key; do unset "$key"; done < tests/ux/offline-vars.txt
@@ -124,7 +126,7 @@ start_linux() {
   (cd "$source_root" && exec bash tests/linux.sh "$out/linux") >"$scratch/linux.pipe" 2>&1 &
   linux=$!
 }
-if [[ $mode != ui && ${ALEX_REGRESSION_DEFER_LINUX:-0} != 1 ]]; then
+if [[ $mode != ui && $defer_linux != 1 ]]; then
   start_linux
 fi
 cp tests/ux/{mbp.sh,go-tests.sh,go-names.py,hub-costs.json,gates.py,offline-vars.txt} "$scratch/"
