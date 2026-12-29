@@ -910,14 +910,26 @@ msgid "《{0}》 · {1} 条"
 msgstr "“{0}” · {1, plural, one {{1} chat} other {{1} chats}}"
 
 #. placeholder {0}: thread.title
-#: src/components/topics/TopicMenu.tsx
+#: src/components/shell/useFiling.ts
 msgid "《{0}》不归项目了"
 msgstr "“{0}” is in no project now"
 
 #. placeholder {0}: thread.title
-#: src/components/topics/TopicMenu.tsx
-msgid "《{0}》归到「{name}」了"
-msgstr "Moved “{0}” to “{name}”"
+#: src/components/shell/useFiling.ts
+msgid "《{0}》不归项目了，同一件事的 {many} 条一起"
+msgstr "“{0}” is in no project now, with all {many} about the same thing"
+
+#. placeholder {0}: thread.title
+#. placeholder {1}: project.name
+#: src/components/shell/useFiling.ts
+msgid "《{0}》归到「{1}」了"
+msgstr "Moved “{0}” to “{1}”"
+
+#. placeholder {0}: thread.title
+#. placeholder {1}: project.name
+#: src/components/shell/useFiling.ts
+msgid "《{0}》归到「{1}」了，同一件事的 {many} 条一起"
+msgstr "Moved “{0}” to “{1}”, with all {many} about the same thing"
 
 #. placeholder {0}: topic.title
 #: src/components/topics/TopicMenu.tsx
@@ -7742,6 +7754,7 @@ msgstr "Search the knowledge base"
 msgid "搜索飞书消息"
 msgstr "Search Feishu messages"
 
+#: src/components/shell/useFiling.ts
 #: src/components/topics/TopicMenu.tsx
 #: src/components/topics/useRegroup.ts
 msgid "撤回"
@@ -7751,6 +7764,7 @@ msgstr "Undo"
 msgid "撤回上一次"
 msgstr "Undo the last change"
 
+#: src/components/shell/useFiling.ts
 #: src/components/topics/useRegroup.ts
 msgid "撤回了，和原来一样"
 msgstr "Undone, back as it was"
@@ -9825,6 +9839,7 @@ msgstr "Your Feishu account is not set, so the bot ignores everyone"
 msgid "没填模型"
 msgstr "No model set"
 
+#: src/components/shell/Tree.tsx
 #: src/components/shell/twigs.ts
 msgid "没归项目"
 msgstr "No project"
@@ -9964,6 +9979,11 @@ msgstr "It did not go through."
 #: src/pages/ProfilePicks.tsx
 msgid "没有对得上的"
 msgstr "Nothing matches"
+
+#. placeholder {0}: e.message
+#: src/components/shell/useFiling.ts
+msgid "没有归成：{0}"
+msgstr "Could not move it: {0}"
 
 #: src/components/shell/Tree.tsx
 msgid "没有归档的对话"
