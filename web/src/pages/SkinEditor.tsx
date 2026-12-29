@@ -5,13 +5,10 @@ import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { Switch } from "@/components/affect/switch-clean";
 import { setPointer, setSkin, useDark, usePointer, useSkin } from "@/lib/appearance";
-import { fontName, hex, palette, parseSkin, presetOf, presets, serializeSkin, type Mode, type Skin } from "@/lib/skin";
+import { fontName, hex, palette, parseSkin, presetOf, serializeSkin, type Mode, type Skin } from "@/lib/skin";
+import { presetNames, presets } from "@/lib/skin-presets";
 import "./skin-editor.css";
 
-const names: Record<string, string> = {
-  codex: "Codex", catppuccin: "Catppuccin", absolutely: "Absolutely",
-  dracula: "Dracula", everforest: "Everforest", matrix: "Matrix", alex: "Alex",
-};
 const colors = { accent: t`强调色`, background: t`背景色`, foreground: t`前景色` };
 const fonts = { uiFont: t`界面字体`, codeFont: t`代码字体` };
 const entries = <T extends Record<string, string>>(values: T) => Object.entries(values) as [keyof T, string][];
@@ -102,7 +99,7 @@ function Editor({ mode }: { mode: Mode }) {
       </div>
       <select aria-label={t`配色预设`} value={id} onChange={(e) => save(presets[mode][e.target.value])}>
         {id === "custom" && <option value="custom" disabled>{t`自定义`}</option>}
-        {Object.keys(presets[mode]).map((value) => <option key={value} value={value}>{names[value]}</option>)}
+        {Object.keys(presets[mode]).map((value) => <option key={value} value={value}>{presetNames[value]}</option>)}
       </select>
       {entries(colors).map(([name, label]) => (
         <div className="skin-row" key={name}>
