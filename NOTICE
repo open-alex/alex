@@ -1,8 +1,13 @@
-Alex third-party notices
-========================
+Alex
+Copyright 2026 Lee (https://github.com/LPX-E5BD8) and Alex contributors
 
-The terms below cover the named third-party materials. They do not license
-Alex itself. Brand names and marks belong to their respective owners.
+Alex is licensed under the Apache License, Version 2.0. The full text is in
+LICENSE. That license does not cover the third-party materials below.
+
+Third-party notices
+===================
+
+The terms below cover the named third-party materials. Brand names and marks belong to their respective owners.
 See go.mod, go.sum, web/package.json and web/package-lock.json for dependency
 versions. Check the licenses of all linked dependencies before distributing a
 compiled binary. This file documents UI sources and assets.
