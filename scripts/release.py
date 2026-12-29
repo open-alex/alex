@@ -591,6 +591,8 @@ def check(site, evidence, last, keep, interrupt, without_linux, quick):
         shutil.copy2(program, new)
         found = record["trial"] = rehearse(site, new, commit, trial)
         if keep:
+            if not quick:
+                on_github(evidence, commit)  # 试装期间，检查可能已经挂了
             os.replace(trial / "before.zip", folder / "before.zip")
         passed = True
     except Exception as error:
