@@ -194,25 +194,25 @@ func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDi
 	}
 	visited := map[string]bool{}
 	for _, base := range roots {
-		if base == "/" {
-			out.Skipped++
-			continue
-		}
 		root, e := os.OpenRoot(base)
 		if e != nil {
 			out.Skipped++
 			continue
 		}
 		out.Roots++
-		scan, e := scanRepositories(ctx, dir, base)
-		if e != nil {
-			out.Skipped++
+		// Where everything is open, only what he worked in is looked at. Going through
+		// the disk takes too long, and macOS would ask him about one folder after another.
+		var scan protocol.RepoScan
+		if base != everything {
+			if scan, e = scanRepositories(ctx, dir, base); e != nil {
+				out.Skipped++
+			}
 		}
 		out.Limited = out.Limited || scan.Limited
 		out.Skipped += scan.Skipped
 		candidates := append(scan.Paths, scan.Worktrees...)
 		for p := range refs {
-			if withinProjectRoot([]string{base}, p) == "" {
+			if withinProjectRoot([]string{base}, p) == "" || base == everything && passing(p) {
 				continue
 			}
 			for cwd := filepath.Clean(p); ; cwd = filepath.Dir(cwd) {
@@ -272,6 +272,18 @@ func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDi
 	}
 	return out
 }
+
+// temporary is where programs put what they do not keep.
+var temporary = func() []string {
+	tmp, _ := filepath.EvalSymlinks(os.TempDir())
+	return []string{os.TempDir(), tmp, "/tmp", "/private/tmp"}
+}
+
+// passing tells of a directory that a program made for itself: a hidden or a temporary one.
+func passing(path string) bool {
+	return strings.Contains(path, "/.") || withinProjectRoot(temporary(), path) != ""
+}
+
 func (d *Daemon) serveRepositoryMap(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
 	defer func() { <-d.dirSlots }()
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)

@@ -889,6 +889,9 @@ func (nh *NodeHub) workdirInfo(ctx context.Context, id domain.NodeID, cwd string
 	return info, err
 }
 
+// notOpenedError is about a directory that the owner can open on that device.
+type notOpenedError struct{ error }
+
 func (nh *NodeHub) projectDir(ctx context.Context, id domain.NodeID, q protocol.ProjectDirRequest) (protocol.ProjectDirResult, error) {
 	var res protocol.ProjectDirResult
 	nh.mu.RLock()
@@ -903,6 +906,9 @@ func (nh *NodeHub) projectDir(ctx context.Context, id domain.NodeID, q protocol.
 	}
 	raw, err := nh.callRPC(ctx, id, protocol.MethodProjectDir, q, 6*time.Second)
 	if err != nil {
+		if refused, ok := errors.AsType[*protocol.WireError](err); ok && refused.Code == protocol.CodeNotOpened {
+			return res, notOpenedError{errors.New(refused.Message)}
+		}
 		if _, reason, ok := strings.Cut(err.Error(), "): "); ok {
 			return res, fmt.Errorf("%s", reason)
 		}

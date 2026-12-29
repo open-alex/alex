@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowUp,
   ChevronRight,
@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/api/client";
+import { HubError } from "@/api/webAccess";
 import { Button } from "@/components/affect/button-clean";
 import { field, small } from "@/components/MissionActions";
 
@@ -63,6 +64,22 @@ export function ProjectDirectoryBrowser({
     enabled: !!nodeID && online,
   });
   const data = list.data;
+  /** 设备没放开这个目录，而本人可以放开。 */
+  const notOpened = (e: unknown) => e instanceof HubError && e.status === 422;
+  const [asking, setAsking] = useState(false);
+  const everything = !!data?.roots.includes("/");
+  const opening = useMutation({
+    mutationFn: (open: boolean) =>
+      api.openDirectories(nodeID, open ? path : "", open).catch((e) => {
+        // 收回以后一个目录都不剩，也是收回了。
+        if (open || !notOpened(e)) throw e;
+      }),
+    onSuccess: (_, open) => {
+      setAsking(false);
+      if (!open) go("");
+      void list.refetch();
+    },
+  });
   // The dialog body scrolls independently of its fixed save bar.
   useLayoutEffect(() => {
     if (data) browser.current?.scrollIntoView({ block: "nearest" });
@@ -115,9 +132,14 @@ export function ProjectDirectoryBrowser({
       {!online ? (
         <p role="alert">{t`设备离线，请切换设备或等待重新连接。`}</p>
       ) : list.isError ? (
-        <p role="alert" className="break-words text-[var(--danger-fg)]">
-          {list.error.message}
-        </p>
+        <>
+          <p role="alert" className="break-words text-[var(--danger-fg)]">
+            {list.error.message}
+          </p>
+          {notOpened(list.error) && !asking && (
+            <Button size="sm" variant="secondary" onClick={() => setAsking(true)}>{t`放开全部目录`}</Button>
+          )}
+        </>
       ) : (
         <>
           {data && (
@@ -213,7 +235,37 @@ export function ProjectDirectoryBrowser({
               onClick={() => data && onSelect(data.path, data.vcs)}
             >{t`选择当前目录`}</Button>
           </div>
+          {data?.may_open && !asking && (
+            <div className="flex items-center justify-between gap-2">
+              <span className={small}>
+                {everything ? t`这台设备已放开全部目录` : t`只能选这台设备放开的目录`}
+              </span>
+              <button
+                type="button"
+                className={tool}
+                disabled={opening.isPending}
+                onClick={() => (everything ? opening.mutate(false) : setAsking(true))}
+              >
+                {everything ? t`收回` : t`放开全部目录`}
+              </button>
+            </div>
+          )}
+          {everything && data?.limited && (
+            <p className={small}>{t`这台设备限定了对话能用的目录。在限定以外的目录里做事，对话的权限要选「完全放开」。`}</p>
+          )}
         </>
+      )}
+      {online && asking && (
+        <div role="group" aria-label={t`确认放开全部目录`} className="space-y-2 rounded-lg bg-[var(--surface)] p-2">
+          <p className="text-[12px]">{t`放开后，你可以在网页上浏览、选择 ${name} 上的任何目录，随时能收回。对话能改哪里的文件，仍由它自己的权限决定。`}</p>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="secondary" disabled={opening.isPending} onClick={() => setAsking(false)}>{t`先不放开`}</Button>
+            <Button size="sm" disabled={opening.isPending} onClick={() => opening.mutate(true)}>{t`确认放开`}</Button>
+          </div>
+        </div>
+      )}
+      {opening.isError && (
+        <p role="alert" className="break-words text-[var(--danger-fg)]">{opening.error.message}</p>
       )}
     </section>
   );
