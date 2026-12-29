@@ -52,6 +52,7 @@
 .ax-outcome { padding:12px; border-radius:13px; border:1px solid var(--task-hair); background:var(--surface); }
 .ax-outcome-heading,.ax-show-result { display:flex; align-items:center; gap:6px; }
 .ax-outcome-heading { color:var(--task-muted); font-size:12px; font-weight:550; }
+.ax-outcome-heading .ax-source { display:inline-flex; align-items:center; gap:3px; margin-inline-start:auto; color:var(--task-action); }
 .ax-outcome .ax-quote { margin:7px 0; font-size:14px; line-height:1.6; font-weight:500; }
 .ax-outcome .ax-points { list-style:disc; margin:6px 0 10px; padding-inline-start:17px; line-height:1.65; }
 .ax-points li::marker { color:var(--task-muted); }

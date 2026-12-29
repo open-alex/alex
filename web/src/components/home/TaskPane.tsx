@@ -29,7 +29,9 @@ function lanes(data: ProgressSnapshot) {
 
 // The same progress snapshot drives the side pane and the full progress page.
 // Only a selected mission needs its history, result, and acceptance criteria.
-export function TaskPane({ view, pick, data, topic }: { view: TaskView; pick: PickTask; data: ProgressSnapshot; topic?: TaskTopic }) {
+export function TaskPane({ view, pick, data, topic, onFollow }: {
+  view: TaskView; pick: PickTask; data: ProgressSnapshot; topic?: TaskTopic; onFollow?: () => void;
+}) {
   const list = typeof view === "string";
   const fromList = list ? undefined : view.fromList;
   const waiting = forOwner(data).length;
@@ -53,7 +55,7 @@ export function TaskPane({ view, pick, data, topic }: { view: TaskView; pick: Pi
           <Icon name="clock" className="xs" />{t`全部任务中有 ${waiting} 件等你`}<Icon name="chev" className="xs" />
         </button>
       )}
-      {list ? <List data={data} pick={pick} topic={topic} view={view} /> : <Task key={view.id} selected={view} data={data} />}
+      {list ? <List data={data} pick={pick} topic={topic} view={view} /> : <Task key={view.id} selected={view} data={data} onFollow={onFollow} />}
     </div>
   );
 }
@@ -105,7 +107,9 @@ function List({ data, pick, topic, view }: { data: ProgressSnapshot; pick: PickT
   </>;
 }
 
-function Task({ selected: { id, thread }, data }: { selected: Exclude<TaskView, string>; data: ProgressSnapshot }) {
+function Task({ selected: { id, thread }, data, onFollow }: {
+  selected: Exclude<TaskView, string>; data: ProgressSnapshot; onFollow?: () => void;
+}) {
   const [receipt, received] = useState("");
   const query = useQuery({ queryKey: ["mission", id], queryFn: () => api.missionDetail(id) });
   if (query.isError) return <div role="alert">{query.error.message} <button type="button" className="btn xs" onClick={() => void query.refetch()}>{t`重试`}</button></div>;
@@ -126,7 +130,7 @@ function Task({ selected: { id, thread }, data }: { selected: Exclude<TaskView, 
         {item && !(item.phase === "confirm" && latest_result) && !(item.phase === "waiting" && wait?.state === "waiting") && <p className="hm-sub">{item.step || item.detail}</p>}
       </div>
       {receipt && <p className="hm-note" role="status">{receipt}</p>}
-      {latest_result && <TaskOutcome key={query.data.mailbox?.at(-1)?.id} data={query.data} />}
+      {latest_result && <TaskOutcome key={query.data.mailbox?.at(-1)?.id} data={query.data} onFollow={onFollow} />}
       {wait && <WaitContext wait={wait} compact />}
       {!!tasks?.length && <div>
         <b>{t`子任务`}</b>
@@ -138,7 +142,7 @@ function Task({ selected: { id, thread }, data }: { selected: Exclude<TaskView, 
       {item?.holds?.length ? <p className="hm-sub">{t`后续在等这件事`} · {item.holds.join(t`、`)}</p> : null}
       <div className="ax-task-links">
         <Link className="hm-to" href={"/missions/" + id}>{t`事项详情`}</Link>
-        {linked && <Link className="hm-to" href={"/c/" + linked.ID}>{t`打开对话`}</Link>}
+        {linked && <Link className="hm-to" href={"/c/" + linked.ID} onClick={onFollow}>{t`打开对话`}</Link>}
       </div>
     </section>
   );

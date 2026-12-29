@@ -35,6 +35,30 @@ async function seedReview(request) {
   return { read, tid: (await read()).threads[0].ID };
 }
 const button = (el, name) => el.getByRole("button", { name, exact: true });
+const original = (outcome) => outcome.getByRole("link", { name: "查看原回复", exact: true });
+const composer = (page) => page.locator("main textarea:visible").first();
+
+async function traceReply(page, read, draft, expected) {
+  const from = page.url();
+  const { thread_id, reply_message_id } = (await read()).mailbox.at(-1);
+  const to = "/c/" + thread_id + "?reply=" + reply_message_id;
+  const outcome = page.locator("[data-task-outcome]");
+  await expect(button(outcome, "展开回复")).toHaveAttribute("aria-expanded", "false");
+  await expect(original(outcome)).toHaveAttribute("href", to);
+  await expect(original(outcome)).toBeInViewport();
+  await original(outcome).click();
+  await expect(page).toHaveURL(to);
+  // Wait for the sheet itself to leave, not just for it to become inert.
+  await expect(page.locator('.rsheet[aria-label="现在"]')).toHaveCount(0);
+  const target = page.locator("#reply-" + reply_message_id + ".is-highlighted");
+  await expect(target).toContainText(expected);
+  await expect(target).toBeInViewport();
+  if (new URL(from).pathname !== "/c/" + thread_id) await expect(composer(page)).not.toHaveValue(draft);
+  await page.goBack();
+  await expect(page).toHaveURL(from);
+  await expect(composer(page)).toHaveValue(draft);
+  await expect.poll(async () => (await read()).workspace.checked).toEqual([0]);
+}
 
 for (const width of [1440,390]) {
   test("总台旁查看任务、等待条件和逐项验收，切回对话后保留输入 " + width, async ({ page, request, reviewDevice }) => {
@@ -89,12 +113,16 @@ for (const width of [1440,390]) {
     if (width === 390) await button(page.getByRole("dialog", {name:"现在"}),"关闭").click();
     await expect(compose).toHaveValue("下次再讨论的草稿");
     await page.goto("/c/" + tid);
+    const draft = "确认负责人以后再发发布说明";
+    await compose.fill(draft);
+    await compose.blur();
     await more(page, "任务详情");
     await expect(review.getByRole("checkbox").first()).toBeChecked();
     await expect(page).toHaveURL("/c/" + tid);
     await expect(panel).toContainText("核对发布范围");
     await settledPanel(page.locator("[data-task-outcome]"), { parentDialog: true });
     await capture(page,"chat-review");
+    await traceReply(page, read, draft, "缺少缓存迁移负责人");
   });
 }
 
@@ -144,6 +172,27 @@ test.describe("阅读实际回复", () => {
     await expect(outcome.getByText("还需补上缓存迁移的负责人。")).toHaveCount(1);
     await button(outcome,"收起回复").click();
     await expect(review.getByRole("checkbox").first()).toBeChecked();
+
+    // From an unrelated conversation the source must still be the reply
+    // attached to the instruction, not the latest answer on the page.
+    const other = await request.post("/api/v1/chat/send", { data: { prompt: "另查值班表", node: "review", harness: "cc" } });
+    expect(other.ok(), await other.text()).toBeTruthy();
+    const { thread_id: elsewhere } = await other.json();
+    expect(elsewhere).not.toBe(tid);
+    const next = await device.turn();
+    expect(next.thread_id).toBe(elsewhere);
+    device.report(next, "session.started", {});
+    device.report(next, "assistant.message", { text: "下周值班安排已核对。" });
+    device.report(next, "session.completed", {});
+    await page.goto("/c/" + elsewhere);
+    await expect(page.locator("[data-turn-answer]").last()).toContainText("下周值班安排已核对");
+    const draft = "周四换班还需确认";
+    await composer(page).fill(draft);
+    await composer(page).blur();
+    await openBar(page);
+    await button(panel, "任务清单").click();
+    await button(panel, "查看任务：发布准备").click();
+    await traceReply(page, read, draft, "还需补上缓存迁移的负责人。");
   });
 
   test("只有清单的回复保留原话和顺序，不露出路径、命令或多余条目", async ({ page, request, reviewDevice: device }) => {
@@ -204,7 +253,10 @@ test.describe("阅读实际回复", () => {
     const panel = page.locator("[data-work-panel]");
     await button(panel,"逐项验收").click();
     const out = panel.locator("[data-task-outcome]");
+    await expect(original(out)).toBeInViewport();
+    await expect(original(out)).toHaveAttribute("href", "/c/" + tid + "?reply=" + info.mailbox.at(-1).reply_message_id);
     await button(out,"展开回复").click();
+    await expect(original(out)).toHaveCount(1);
     const table = async (area)=>{
       await button(area,"查看完整表格").click();
       const dlg = page.getByRole("dialog",{ name:"完整表格" });

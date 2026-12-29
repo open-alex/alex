@@ -73,12 +73,12 @@ export function Receipt({ of }: { of: Pick<KeptRows<unknown>, "receipt" | "setRe
   return receipt && <div ref={note} tabIndex={-1} role="status" className="hm-note">{receipt}</div>;
 }
 
-export function Side({ work }: { work: Work }) {
+export function Side({ work, onFollow }: { work: Work; onFollow?: () => void }) {
   const { data, now, waits, doing, idle, owner, runs, parked, onGoOn } = work;
   const { info, unread, nodeName } = useToApprove(owner);
   if (!data) return null;
   if (work.view) return <div className="hm-side" data-work-panel data-now>
-    <TaskPane view={work.view} data={data} pick={work.pick} topic={work.topic} />
+    <TaskPane view={work.view} data={data} pick={work.pick} topic={work.topic} onFollow={onFollow} />
   </div>;
   const goOn = (it: ProgressItem) => onGoOn(it.thread_id!);
   // 事项里没做完的，用「直接干预」接着说。
@@ -282,7 +282,8 @@ export function Strip({ work, open, onOpen }: { work: Work; open: boolean; onOpe
         </button>
       )}
       <Sheet open={open} onClose={() => onOpen(false)} anchor={button} title={t`现在`}>
-        {work.view ? <Side work={work} /> : <Capped work={work}><Side work={work} /></Capped>}
+        {/* A reply can be in this very thread. Navigating to its anchor keeps the page mounted. */}
+        {work.view ? <Side work={work} onFollow={() => onOpen(false)} /> : <Capped work={work}><Side work={work} /></Capped>}
       </Sheet>
     </>
   );

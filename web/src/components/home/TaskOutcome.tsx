@@ -76,7 +76,7 @@ function excerpt(text: string) {
   return { lead, points };
 }
 
-export function TaskOutcome({ data }: { data: MissionDetail }) {
+export function TaskOutcome({ data, onFollow }: { data: MissionDetail; onFollow?: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const { latest_result: answer, delivery, mission, workspace } = data;
   const last = data.mailbox?.at(-1);
@@ -97,7 +97,15 @@ export function TaskOutcome({ data }: { data: MissionDetail }) {
   const message = last?.reply_message_id;
   return (
     <div data-task-outcome className="ax-outcome">
-      <div className="ax-outcome-heading"><Icon name="read" className="xs" />{t`本次结果`}</div>
+      <div className="ax-outcome-heading">
+        <Icon name="read" className="xs" />{t`本次结果`}
+        {last?.thread_id && message && (
+          <Link className="hm-to ax-source" onClick={onFollow}
+            href={`/c/${encodeURIComponent(last.thread_id)}?reply=${encodeURIComponent(message)}`}>
+            {t`查看原回复`}<Icon name="arrowR" className="xs" />
+          </Link>
+        )}
+      </div>
       {!expanded && <>
         {(lead || !points.length) && <p className="ax-quote">{lead || (request ? t`已回复「${request}」` : t`已收到回复，具体内容可展开查看。`)}</p>}
         {!!points.length && <ul className="ax-points">{points.map((line, i) => <li key={i}>{line}</li>)}</ul>}
@@ -109,7 +117,6 @@ export function TaskOutcome({ data }: { data: MissionDetail }) {
       </button>
       {expanded && <div className="ax-raw">
         <div className="md hm-c"><MissionReply item={last} text={answer} expanded /></div>
-        {last?.thread_id && message && <Link className="hm-to" href={"/c/" + last.thread_id + "?reply=" + encodeURIComponent(message)}>{t`定位原回复`}</Link>}
       </div>}
     </div>
   );
