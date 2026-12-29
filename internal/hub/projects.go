@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -124,6 +125,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.bus.Publish("project.updated", map[string]string{"id": id})
+		go considerRecent(context.WithoutCancel(r.Context()), h)
 		writeJSON(w, 200, map[string]string{"id": id})
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

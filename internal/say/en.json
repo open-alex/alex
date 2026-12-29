@@ -2459,5 +2459,7 @@
   "用时 %s": "Took %s",
   "改了 %d 个文件": "%d files changed",
   "%d 件事做完了": "%d pieces of work are done",
-  "%d 件事做完了，%d 件在等你": "%d pieces of work are done, %d wait for you"
+  "%d 件事做完了，%d 件在等你": "%d pieces of work are done, %d wait for you",
+  "对话归在哪个项目，只有本人能改": "Only the owner can change which project a conversation is in",
+  "没有说归到哪个项目": "No project was given"
 }

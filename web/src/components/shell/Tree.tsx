@@ -255,7 +255,7 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
         <Item icon={<Archive className="i sm" aria-hidden="true" />} name={t`已归档`} on={narrow.place === "archived"} onPick={() => see({ place: narrow.place === "archived" ? "" : "archived" })} />
       </Menu>
       {/* 刚归到一起的摊开给他看，不然归完就缩进一行里去了。 */}
-      <TopicMenu open={asked.open} thread={asked.thread} topic={asked.topic} own={asked.thread && { archived: narrow.place === "archived", handover: asked.thread.handover, pinned: asked.thread.pinned, onPin: canPin ? () => onPin(asked.thread!.id, !asked.thread!.pinned) : undefined }} anchor={dots} onDone={(topic) => topic && store({ ["t:" + topic.id]: false })} onClose={() => {
+      <TopicMenu open={asked.open} thread={asked.thread} topic={asked.topic} own={asked.thread && { archived: narrow.place === "archived", handover: asked.thread.handover, pinned: asked.thread.pinned, onPin: canPin ? () => onPin(asked.thread!.id, !asked.thread!.pinned) : undefined, filing: canPin && !asked.thread.group ? { now: asked.thread.project } : undefined }} anchor={dots} onDone={(topic) => topic && store({ ["t:" + topic.id]: false })} onClose={() => {
         ask({ ...asked, open: false });
         // 那个按钮跟着就收走了，停不住焦点。
         dots.current?.closest<HTMLElement>("[data-node]")?.focus({ preventScroll: true });
@@ -376,7 +376,7 @@ function Bunch({ g, talks, by, open, holds, color, onTurn, onRecolor, onBegin, c
 }
 
 /** 问的是哪条对话、哪件事。 */
-type Asked = { thread?: { id: string; title: string; no_matter?: boolean; handover: boolean; pinned: boolean }; topic?: Talk["topic"] };
+type Asked = { thread?: { id: string; title: string; no_matter?: boolean; handover: boolean; pinned: boolean; project?: Talk["project"]; group?: string }; topic?: Talk["topic"] };
 interface Branches {
   group: string;
   talks: Talk[];
@@ -409,7 +409,7 @@ const When = ({ children, at, status }: { children: ReactNode; at?: number; stat
 /** 一条对话在清单里要写的那些。by 是按什么分的，按项目分时上面已经写着项目了。 */
 const rowOf = (talk: Talk, { by, current, colorOf, asking, onAsk, onPin }: Pick<Branches, "current" | "colorOf" | "asking" | "onAsk" | "onPin"> & { by?: By }) => ({
   talk, current: talk.id === current, where: talk.group ?? (by === "project" ? undefined : talk.project?.name), color: talk.group || !talk.project ? undefined : colorOf(talk.project.id), asking: talk.id === asking,
-  onAsk: (e: MouseEvent<HTMLElement>) => onAsk({ thread: { id: talk.id, title: talk.title, no_matter: talk.no_matter, handover: talk.handover, pinned: !!talk.pinned }, topic: talk.topic }, e),
+  onAsk: (e: MouseEvent<HTMLElement>) => onAsk({ thread: { id: talk.id, title: talk.title, no_matter: talk.no_matter, handover: talk.handover, pinned: !!talk.pinned, project: talk.project, group: talk.group }, topic: talk.topic }, e),
   onPin: onPin && (() => onPin(talk.id, !talk.pinned)),
 });
 function Twigs({ group, talks, first, by, current, only, colorOf, isOpen, onTurn, whole, more, onMore, asking, onAsk, onPin }: Branches) {
