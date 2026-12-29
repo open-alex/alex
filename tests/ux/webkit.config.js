@@ -35,8 +35,9 @@ export default defineConfig({
   projects: [
     {
       name: "WebKit",
-      testMatch: /\/(chat|reading|task-session|work-flow|composer-hints|skin|settings|restart|task-pane|partial-table)\.spec\.js$/,
+      testMatch: /\/(chat|reading|permission-receipt|task-session|work-flow|composer-hints|skin|settings|restart|task-pane|partial-table)\.spec\.js$/,
       grep: [
+        /Claude 同一对话三轮|Antigravity 未回报/,
         /发送、追问、刷新后同一对话|会话正文使用阅读栏全宽/,
         /从对话和任务详情回看两次真实执行|从主对话停止当前分工|手机一支失败后停止其余分工/,
         /主问题分开核查，回看两个分支|回看多次分工，四个分支/,

@@ -62,6 +62,40 @@ func TestClaudeSaysWhichTierItWorksIn(t *testing.T) {
 	}
 }
 
+func TestClaudeFullAccessReceipt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, field string
+		want        domain.PermissionMode
+	}{
+		{"missing", "", ""},
+		{"null", `,"permissionMode":null`, ""},
+		{"empty", `,"permissionMode":""`, ""},
+		{"invalid", `,"permissionMode":false`, ""},
+		{"unknown", `,"permissionMode":"newMode"`, ""},
+		{"asks", `,"permissionMode":"default"`, domain.PermDefault},
+		{"manual", `,"permissionMode":"manual"`, domain.PermDefault},
+		{"reviews", `,"permissionMode":"auto"`, domain.PermAuto},
+		{"reads", `,"permissionMode":"plan"`, domain.PermPlan},
+		{"confirmed", `,"permissionMode":"bypassPermissions"`, domain.PermBypass},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := `case " $* " in *" --permission-mode bypassPermissions "*) ;; *) exit 1 ;; esac
+echo '{"type":"system","subtype":"init","session_id":"native"` + tc.field + `}'
+echo '{"type":"result","result":"完成"}'`
+			events := turn(t, NewClaudeAdapter(script(t, out), ""), protocol.AdapterStartRequest{PermissionMode: domain.PermBypass})
+			start := find(events, "started", "")
+			why := ""
+			if tc.want == "" {
+				why = protocol.TierUnreported
+			}
+			if start.CLISessionID != "native" || start.PermissionMode != tc.want || start.PermissionWhy != why {
+				t.Fatalf("receipt: %q %q, want %q %q", start.PermissionMode, start.PermissionWhy, tc.want, why)
+			}
+		})
+	}
+}
+
 // Recorded from Claude Code 2.1.354 in auto mode, shortened.
 const (
 	claudeBlockedStep = `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Greeting Scripts] Running hello-1.sh is hard-blocked.. If you have other tasks that don`

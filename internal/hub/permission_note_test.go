@@ -20,6 +20,8 @@ func TestFeishuSaysWhichTierIsInEffect(t *testing.T) {
 		note    string // empty for nothing
 	}{
 		"as chosen":              {"auto", domain.HarnessCC, map[string]any{"permission_mode": "auto"}, ""},
+		"full not reported":      {"bypass", domain.HarnessCC, map[string]any{"permission_mode": "", "permission_why": protocol.TierUnreported}, "没有回报实际权限"},
+		"full reports ask":       {"bypass", domain.HarnessCC, map[string]any{"permission_mode": "default"}, "没有按这一档启动，现在按「询问」执行"},
 		"auto it does not have":  {"auto", domain.HarnessCC, map[string]any{"permission_mode": "default"}, "Claude 这次没能进入「自动」，现在按「询问」执行"},
 		"an old device":          {"auto", domain.HarnessCC, map[string]any{}, "到设备页更新它"},
 		"limited, asking Codex":  {"default", domain.HarnessCodex, map[string]any{"permission_mode": ""}, "目录里的文件会直接改，不会先问"},

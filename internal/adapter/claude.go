@@ -344,14 +344,21 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				if m, _ := raw["model"].(string); m != "" && resolvedModel == "" {
 					resolvedModel = m
 				}
+				// A missing or unfamiliar mode is not a confirmed downgrade.
+				// Keep device grants distinct from a missing Full Access receipt.
+				mode, _ := raw["permissionMode"].(string)
+				reported, why := claudeSays(mode, apart), from.why
+				if NormalizePermissionMode(req.PermissionMode) == domain.PermBypass &&
+					reported == domain.PermDefault && mode != "default" && mode != "manual" {
+					reported, why = "", protocol.TierUnreported
+				}
 				c.emit(protocol.AdapterEvent{
-					SessionID:    req.SessionID,
-					Kind:         "started",
-					CLISessionID: sid,
-					CLIResumeCmd: fmt.Sprintf("claude --resume %s", sid),
-					// Under a grant and with a single tool Claude runs with rights of its own.
-					PermissionMode: claudeSays(raw["permissionMode"], apart),
-					PermissionWhy:  from.why,
+					SessionID:      req.SessionID,
+					Kind:           "started",
+					CLISessionID:   sid,
+					CLIResumeCmd:   fmt.Sprintf("claude --resume %s", sid),
+					PermissionMode: reported,
+					PermissionWhy:  why,
 				})
 			}
 			if id, name, status := tasks.hear(raw); id != "" {

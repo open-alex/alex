@@ -659,6 +659,8 @@ test.describe("Claude", () => {
       const note = page.locator("[data-perm-note]");
       await expect(note).toContainText("Claude 这次没能进入「自动」，现在按「询问」执行");
       await expect(trigger(page)).toHaveText("询问");
+      await expect(trigger(page).locator('[data-ic="lock"]')).toBeVisible();
+      await expect(trigger(page)).toHaveAttribute("data-perm", "ask");
       await page.reload();
       await expect(note).toBeVisible();
       await trigger(page).click();

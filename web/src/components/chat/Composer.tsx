@@ -136,7 +136,12 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const usually = (part: "model" | "effort") => (now ? goOn(now, { ...override, [part]: "" }, nodes, activeTier)[part] : "");
   const takeMode = (to: (typeof permissionTiers)[number]["id"]) => pick({ permission: permission.same && to === permission.usual ? undefined : to });
   const degraded = !!actual || (!!mode && !!tierNote(matrix, mode)?.degraded);
-  const [perm, tone, permIcon] = mode ? tones[mode] : (["pending", "calm", "lock"] as const);
+  // The chip describes the same receipt as its label. Keep the requested
+  // tier for the checked menu item and for dispatching the next message.
+  const [perm, tone, permIcon] = !mode ? ["pending", "calm", "lock"] as const
+    : actual?.unconfirmed ? ["unconfirmed", "calm", "shield"] as const
+    : actual && !actual.mode ? ["device", "calm", "monitor"] as const
+    : tones[actual?.mode || mode];
 
   const chip = (kind: Kind, icon: ReactNode, name: string, label: string, more: Record<string, unknown> = {}) => (
     <button type="button" className={"chip" + (more.cls ? ` ${more.cls}` : "")} disabled={!!more.off} aria-haspopup="menu" aria-expanded={menu.open && menu.kind === kind} aria-label={t`${name}：${label}`} title={(more.title as string) ?? t`${name}：${label}`}
@@ -144,7 +149,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
       {icon}<span className="lbl-opt">{label}</span>{more.dot ? <span role="img" aria-label={t`和选的不完全一样`} className="companion-panel-dot" data-s="wait" /> : null}<Icon name="down" className="xs" />
     </button>
   );
-  const permChip = chip("perm", <Icon name={mode === "bypass" ? "bolt" : permIcon} />, t`权限`, mode ? nameInEffect(mode, actual) : t`加载中…`, { off: !mode, cls: "perm-chip hm-perm", "data-perm": perm, "data-tone": tone, "data-perm-trigger": "", "data-always": (mode && mode !== "auto") || !!actual || undefined, dot: degraded });
+  const permChip = chip("perm", <Icon name={permIcon} />, t`权限`, mode ? nameInEffect(mode, actual) : t`加载中…`, { off: !mode, cls: "perm-chip hm-perm", "data-perm": perm, "data-tone": tone, "data-perm-trigger": "", "data-always": (mode && mode !== "auto") || !!actual || undefined, dot: degraded });
   const send = (
     <>
       {stop && <button type="button" className="send" aria-label={t`停止执行`} title={t`停止执行`} disabled={stop.settling} onClick={stop.onStop}><Icon name="stop" /></button>}
@@ -222,7 +227,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
             </div>
           )}
         </div>
-        <div className={"composer" + (phone ? " companion-composer" : "") + (over ? " is-drag" : "") + (tall ? " is-tall" : "")} data-compact={phone ? "auto" : "off"} data-expanded={expanded || undefined} data-perm={perm} data-has={!!text.trim()} data-bypass={mode === "bypass" || undefined} style={{ position: "relative" }}>
+        <div className={"composer" + (phone ? " companion-composer" : "") + (over ? " is-drag" : "") + (tall ? " is-tall" : "")} data-compact={phone ? "auto" : "off"} data-expanded={expanded || undefined} data-perm={perm} data-has={!!text.trim()} data-bypass={perm === "full" || undefined} style={{ position: "relative" }}>
           {phone && <span className="composer-surface" aria-hidden="true" />}
           <div className="composer-editor-wrap">
             <textarea ref={editor} rows={1} className="composer-editor" style={{ height }} value={text} disabled={shut}

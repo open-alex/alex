@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { test, expect, capture } from "./fixture.js";
 
-// 没报出自动权限的 Claude 会在输入框上方留下两行说明。
+// 完全放开但没回报实际权限的 Claude 会在输入框上方留下两行说明。
 const claude = `#!${process.execPath}
 const args = process.argv.slice(2);
 if (args[0] !== "-p") { console.log("2.1.0"); process.exit(0); }
@@ -73,7 +73,12 @@ for (const width of [390, 320]) {
       await capture(page, "focus");
       await send.tap();
       const note = page.locator("[data-perm-note]");
-      await expect(note).toContainText("询问");
+      await expect(note).toContainText("没有回报实际权限");
+      await expect(note).toContainText("尚未确认");
+      const receipt = page.locator("[data-perm-trigger]:visible");
+      await expect(receipt).toHaveText("未确认");
+      await expect(receipt.locator('[data-ic="shield"]')).toBeVisible();
+      await expect(page.locator(".composer[data-bypass]")).toHaveCount(0);
       expect(await note.evaluate((el) => el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight))).toBeGreaterThan(1.5);
       await capture(page, "note");
       await expect(nav).toBeVisible();
