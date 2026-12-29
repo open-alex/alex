@@ -156,6 +156,10 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
     };
     const led = landed.current && lineOf(flow.current, landed.current.id);
     if (led) {
+      // Scroll position changes synchronously, the scroll event comes next
+      // frame. A refresh in between must not restore the old away marker
+      // over a move to the bottom. Let onScroll release the marker.
+      if (box.scrollTop > top.current + 1 && gap() <= 2) return;
       box.scrollTop = goalOf(box, led, landed.current!.space);
       follow.current = gap() <= 2;
     } else if (follow.current) {

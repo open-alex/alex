@@ -505,7 +505,15 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       };
       await both("等你 2 件，其中 1 件没做完", 2);
       // 看到最下面，这一段就记下了；没看到以前，离开的时间还在往后算。
-      await pane(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      const bottom = await pane(page).evaluate((el) => {
+        el.scrollTo(0, el.scrollHeight);
+        // 滚动已经发生，浏览器下一帧才通知 scroll。此时若刚好收起菜单，
+        // 触发和首屏重排相同的定位逻辑，也不能把人拉回离开时那一行。
+        el.dispatchEvent(new Event("toggle"));
+        return el.scrollHeight - el.scrollTop - el.clientHeight;
+      });
+      expect(bottom, "在 scroll 事件到达前重排，仍留在最下方").toBeLessThanOrEqual(2);
+      await expect.poll(() => pane(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(2);
       await expect.poll(async () => Date.now() - Date.parse((await read(request, "timeline?limit=1")).seen.at)).toBeLessThan(MINUTE);
       await openBar(page);
       await expect(listed).toHaveCount(2);
