@@ -66,6 +66,37 @@
   .look .hm-navset:not(.is-sheet) .hm-ns-row:not(:hover, :focus-within) .ibtn:disabled { opacity: 0 !important; }
   /* With the side column away, how many wait for him is on the button that brings it back. */
   .look .hm-lt > .hm-count { position: absolute; top: -3px; right: -5px; }
+
+  /* The tabs work like the ones in Chrome. The prototype draws square cells as wide as their names. Here each is a pill of the same width, the one he looks at is filled, and the cross is always there while there is room. The tab itself keeps the whole height, so the pointer finds it at the very top of the window. */
+  .look .app:not([data-tier=mobile]) .tabs { gap: 2px; padding-left: 8px; }
+  .look .app:not([data-tier=mobile]) .tabs .strip { flex: 0 1 auto; box-shadow: none; }
+  .look .app[data-left=off]:not([data-tier=mobile]) .hm-lt { margin: 0 2px 0 0; }
+  .look .hm-tab-btn { flex: none; align-self: center; width: 28px; height: 28px; border-radius: 9px; }
+  .look .hm-tab-btn[data-act=find-tab] .i { rotate: 90deg; }
+  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab { flex: 0 1 auto; width: var(--tab-w, 220px); min-width: 106px; max-width: none; border-radius: 11px; background: none; box-shadow: none; transform: none; transition: width .18s ease-out; }
+  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab:not([data-tid=home]) { container: tab / inline-size; }
+  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab[data-tid=home] { width: auto; min-width: 84px; border-radius: 0; background: var(--sidebar, var(--bg)); box-shadow: inset 0 -1px var(--line); }
+  .look .app:not([data-tier=mobile]) .tabs .strip .tab .tab-content { flex: 1; max-width: none; margin: 6px 2px; padding: 0 6px 0 10px; border-radius: 10px; transition: background var(--motion-feedback) var(--ease-standard); }
+  .look .app:not([data-tier=mobile]) .tabs .strip .tab[data-tid=home] .tab-content { padding-right: 12px; }
+  .look .app:not([data-tier=mobile]) .tabs .strip .tab[aria-selected=true] .tab-content { background: light-dark(var(--raised), color-mix(in oklab, var(--text) 14%, var(--sidebar, var(--bg)))); box-shadow: 0 0 0 1px light-dark(var(--line), transparent); }
+  @media (hover: hover) { .look .app:not([data-tier=mobile]) .tabs .strip .tab:not([aria-selected=true]):hover .tab-content { background: color-mix(in oklab, var(--text) 6%, var(--sidebar, var(--bg))); } }
+  /* Names that are too long fade out, they do not end in dots. */
+  .look .app:not([data-tier=mobile]) .tabs .strip .tab .tt { text-overflow: clip; -webkit-mask-image: linear-gradient(to left, transparent, black 12px); mask-image: linear-gradient(to left, transparent, black 12px); }
+  .look .app:not([data-tier=mobile]) .tabs .strip .tab .x.x { position: static; translate: none; background: none; border-radius: 50%; opacity: .72; pointer-events: auto; }
+  @media (hover: hover) { .look .app:not([data-tier=mobile]) .tabs .strip .tab .x.x:hover { opacity: 1; background: var(--hover-strong); } }
+  /* No room for both: the name goes first, the cross comes with the pointer. */
+  @container tab (max-width: 139px) {
+    .look .app:not([data-tier=mobile]) .tabs .strip .tab:not([aria-selected=true], :hover, :focus-within) .x.x { display: none; }
+  }
+  /* A line between two that are not filled. */
+  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab:not(:last-child)::after { content: ""; display: block; visibility: visible; position: absolute; top: 14px; right: 0; bottom: 14px; width: 1px; background: var(--line); }
+  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab:is([aria-selected=true], :hover, :has(+ .tab:is([aria-selected=true], :hover)))::after, .look .app:not([data-tier=mobile]) .tabs .strip[data-sorting] > .tab.tab::after { visibility: hidden; }
+  /* While he closes one after another the widths hold still at once. They only glide when he is done. */
+  .look .app:not([data-tier=mobile]) .tabs .strip[data-held] > .tab.tab { transition: none; }
+  .look .app:not([data-tier=mobile]) .tabs .strip[data-sorting] > .tab.tab { transition: transform .18s ease-out; }
+  .look .app:not([data-tier=mobile]) .tabs .strip[data-sorting] > .tab.tab[data-lifted] { z-index: 1; transition: none; }
+  @media (prefers-reduced-motion: reduce) { .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab.tab { transition: none; } }
+
   .look .hm-earlier { margin: 6px 0 0 22px; }
   .look .hm-earlier:disabled { opacity: .5; }
   /* The name of the column comes in when the column does, not while it is away. */
