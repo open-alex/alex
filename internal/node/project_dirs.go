@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,13 +18,21 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
-// Policy lives with the paired node, never in a Hub-supplied RPC parameter.
+// everything as a root opens all directories of the device.
+const everything = string(filepath.Separator)
+
+var (
+	errNotOpened = say.Errorf("超出该设备允许的目录范围")
+	errNoRoots   = say.Errorf("此设备尚未配置可浏览目录，请检查 project-roots.json")
+)
+
+// Policy lives with the paired node. All that the Hub can ask for is openEverything.
 // A node that has not opted in exposes no directory names.
 func projectRoots(nodeDir string) ([]string, error) {
 	b, err := os.ReadFile(filepath.Join(nodeDir, "project-roots.json"))
 	var paths []string
 	if err != nil || json.Unmarshal(b, &paths) != nil || len(paths) == 0 {
-		return nil, say.Errorf("此设备尚未配置可浏览目录，请检查 project-roots.json")
+		return nil, errNoRoots
 	}
 	roots := make([]string, 0, len(paths))
 	for _, p := range paths {
@@ -34,6 +43,51 @@ func projectRoots(nodeDir string) ([]string, error) {
 		roots = append(roots, root)
 	}
 	return roots, nil
+}
+
+// mayOpen tells whether the owner can open all directories from his page. A device
+// that is held to some directories does not let go of them because the Hub says so.
+// One that takes turns in full access anywhere has nothing left to hold back.
+func (d *Daemon) mayOpen() bool { return d.grant == nil || d.grant.FullAccess }
+
+// openEverything adds the whole device to the directories the owner may choose
+// from, or takes it back. Those he listed himself stay as they are.
+func (d *Daemon) openEverything(open bool) error {
+	if !d.mayOpen() {
+		return say.Errorf("这台设备限定了目录，不能从网页放开。请到设备上修改 project-roots.json")
+	}
+	d.rootsMu.Lock()
+	defer d.rootsMu.Unlock()
+	file := filepath.Join(d.cfg.NodeDir, "project-roots.json")
+	roots := []string{}
+	b, err := os.ReadFile(file)
+	if err == nil {
+		err = json.Unmarshal(b, &roots)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return say.Errorf("设备的可浏览目录配置无效")
+	}
+	if slices.Contains(roots, everything) == open {
+		return nil
+	}
+	if open {
+		roots = append(roots, everything)
+	} else {
+		roots = slices.DeleteFunc(roots, func(p string) bool { return p == everything })
+	}
+	b, _ = json.MarshalIndent(roots, "", "  ")
+	tmp, err := os.CreateTemp(d.cfg.NodeDir, ".project-roots-*") // 0600
+	if err == nil {
+		defer func() { _ = os.Remove(tmp.Name()) }()
+		_, err = tmp.Write(append(b, '\n'))
+		if err = errors.Join(err, tmp.Close()); err == nil {
+			err = os.Rename(tmp.Name(), file)
+		}
+	}
+	if err != nil {
+		return say.Errorf("没能保存这台设备的可浏览目录，请检查磁盘和权限")
+	}
+	return nil
 }
 
 func withinProjectRoot(roots []string, path string) string {
@@ -94,7 +148,7 @@ func browseProjectDir(ctx context.Context, nodeDir string, q protocol.ProjectDir
 	}
 	root := withinProjectRoot(roots, path)
 	if root == "" {
-		return out, say.Errorf("超出该设备允许的目录范围")
+		return out, errNotOpened
 	}
 	// Resolve relative to a rooted handle so a renamed symlink cannot
 	// redirect the listing outside the allowed tree between check and open.
@@ -192,6 +246,15 @@ func browseProjectDir(ctx context.Context, nodeDir string, q protocol.ProjectDir
 	return out, nil
 }
 
+func (d *Daemon) projectDir(ctx context.Context, q protocol.ProjectDirRequest) (protocol.ProjectDirResult, error) {
+	if q.Everything != nil {
+		if err := d.openEverything(*q.Everything); err != nil {
+			return protocol.ProjectDirResult{}, err
+		}
+	}
+	return browseProjectDir(ctx, d.cfg.NodeDir, q)
+}
+
 func (d *Daemon) serveProjectDir(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
 	defer func() { <-d.dirSlots }()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -200,9 +263,14 @@ func (d *Daemon) serveProjectDir(ctx context.Context, c *websocket.Conn, msg pro
 	reply := protocol.WireMessage{ID: msg.ID}
 	if json.Unmarshal(msg.Params, &q) != nil {
 		reply.Error = wireError(-32602, say.Errorf("目录请求格式错误"))
-	} else if res, err := browseProjectDir(ctx, d.cfg.NodeDir, q); err != nil {
-		reply.Error = wireError(-32003, err)
+	} else if res, err := d.projectDir(ctx, q); err != nil {
+		code := -32003
+		if (errors.Is(err, errNotOpened) || errors.Is(err, errNoRoots)) && d.mayOpen() {
+			code = protocol.CodeNotOpened
+		}
+		reply.Error = wireError(code, err)
 	} else {
+		res.MayOpen, res.Limited = d.mayOpen(), d.grant != nil
 		if g := d.grant; g != nil && q.InspectOnly && res.Path == g.Checkout {
 			res.Check, res.Branch = g.Verification, g.TargetBranch
 		}

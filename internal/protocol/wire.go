@@ -121,12 +121,17 @@ const CodeInUse = -32005
 // does not get it either.
 const CodeStays = -32006
 
+// CodeNotOpened answers for a directory that this device was not opened for, where
+// the owner may open it, see ProjectDirRequest.Everything.
+const CodeNotOpened = -32007
+
 type ProjectDirRequest struct {
 	Path        string `json:"path"`
 	InspectOnly bool   `json:"inspect_only,omitempty"`
 	Hidden      bool   `json:"hidden,omitempty"`
 	Filter      string `json:"filter,omitempty"`
 	Offset      int    `json:"offset,omitempty"`
+	Everything  *bool  `json:"everything,omitempty"` // the owner opens all directories of the device first, or takes that back
 }
 type ProjectDirEntry struct {
 	Name string `json:"name"`
@@ -144,6 +149,8 @@ type ProjectDirResult struct {
 	Branch   string              `json:"branch,omitempty"` // and the branch it may be committed to
 	Entries  []ProjectDirEntry   `json:"entries"`
 	Total    int                 `json:"total"`
+	MayOpen  bool                `json:"may_open,omitempty"` // the owner can open and close all directories from his page
+	Limited  bool                `json:"limited,omitempty"`  // turns below full access are held to some directories, whatever is open here
 }
 
 type WorkdirInfo struct {

@@ -2808,6 +2808,10 @@ msgstr "Turn off configuration"
 msgid "允许随说明发送只读文本"
 msgstr "Include read-only text with the instructions"
 
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "先不放开"
+msgstr "Not now"
+
 #: src/components/Meet.tsx
 msgid "先不用"
 msgstr "Set aside"
@@ -4200,6 +4204,10 @@ msgstr "Only what you have allowed already. In groups only those marked as read-
 #: src/pages/SkillCard.tsx
 msgid "只能用纯文字的技能"
 msgstr "Can use text-only skills"
+
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "只能选这台设备放开的目录"
+msgstr "Only directories opened on this device can be chosen"
 
 #: src/lib/permission.ts
 msgid "只读"
@@ -7793,6 +7801,10 @@ msgstr "Supports tool mounting"
 msgid "支持的推理强度 (Effort)"
 msgstr "Supported effort levels (Effort)"
 
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "收回"
+msgstr "Undo"
+
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/chat/FoldedText.tsx
 #: src/components/chat/MarkdownMessage.tsx
@@ -8022,6 +8034,14 @@ msgstr "Enlarge {name}"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "放完副本就删掉。"
 msgstr "The copy is then deleted."
+
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "放开全部目录"
+msgstr "Open all directories"
+
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "放开后，你可以在网页上浏览、选择 {name} 上的任何目录，随时能收回。对话能改哪里的文件，仍由它自己的权限决定。"
+msgstr "You can then browse and choose any directory on {name} from this page, and undo this at any time. Which files a chat may change still depends on its own permissions."
 
 #: src/pages/ProfileEditor.tsx
 msgid "放弃"
@@ -10883,6 +10903,14 @@ msgstr "Confirm revoking"
 msgid "确认放回去"
 msgstr "Put back"
 
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "确认放开"
+msgstr "Open them"
+
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "确认放开全部目录"
+msgstr "Confirm opening all directories"
+
 #. placeholder {0}: node.Name
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "确认断开并删除在线设备「{0}」？"
@@ -13020,6 +13048,10 @@ msgstr "Antigravity on this device is only available in Full access mode."
 msgid "这台设备与总台共用程序，请随总台一起更新。"
 msgstr "This device shares the Hub’s program. Update it with the Hub."
 
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "这台设备已放开全部目录"
+msgstr "All directories on this device are open"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备没有启用远程升级，或无法确认版本先后。请在设备上手动更新，保留原配对。"
 msgstr "Remote updates are off, or version order is unclear. Update manually on this device to keep the existing pairing."
@@ -13047,6 +13079,10 @@ msgstr "Alex isn’t installed on this device yet?"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "这台设备还没安装 Alex？去安装"
 msgstr "Alex isn’t installed on this device yet? Install it"
+
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "这台设备限定了对话能用的目录。在限定以外的目录里做事，对话的权限要选「完全放开」。"
+msgstr "This device limits which directories chats may use. To work outside them, set the chat to Full access."
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"

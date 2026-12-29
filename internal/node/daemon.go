@@ -58,6 +58,7 @@ type Daemon struct {
 	eventMu        sync.Mutex // journal order, reconnect replay and live delivery
 	activeCommands map[domain.SessionID]string
 	dirSlots       chan struct{}
+	rootsMu        sync.Mutex // held while project-roots.json is changed
 	jobs           nodeJobs
 	update         programTransfer // current WS reader only
 	lines          sync.Map        // a lock for each kind of request to a session

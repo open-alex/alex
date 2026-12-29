@@ -940,6 +940,10 @@ export interface DirectoryListing {
   /** What the device allows there, if one has looked at just this directory. */
   check?: string;
   branch?: string;
+  /** 本人能不能在网页上放开、收回这台设备的全部目录。 */
+  may_open?: boolean;
+  /** 不管这里放开多少，「完全放开」以外的对话只能在设备限定的目录里做。 */
+  limited?: boolean;
 }
 
 export type RepoSelection={reason?:string;metadata_only?:boolean;id:string;alias:string;primary:boolean;name?:string;remote?:string}
@@ -1802,6 +1806,8 @@ export const api = {
       method: "POST", headers: webHeaders, signal,
       body: JSON.stringify({node_id,path,filter,hidden,offset}),
     }),
+  openDirectories: (node_id: string, path: string, everything: boolean) =>
+    reqJSON<DirectoryListing>("/api/v1/projects/browse", { method: "POST", headers: webHeaders, body: JSON.stringify({ node_id, path, everything }) }),
   projectFolder: (node_id: string, path: string) =>
     reqJSON<DirectoryListing>("/api/v1/projects/browse", { method: "POST", headers: webHeaders, body: JSON.stringify({ node_id, path, inspect_only: true }) }),
   projectPolicies: () => reqJSON<ProjectPolicy[]|null>("/api/v1/projects/policy", { headers: webHeaders }).then((r) => r ?? []),
