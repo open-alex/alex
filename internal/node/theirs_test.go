@@ -3,6 +3,7 @@ package node
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -56,6 +57,7 @@ func TestWhatIsPutTogetherGoesBack(t *testing.T) {
 			}
 			sh(t, r.repo, cmp.Or(c.repo, "echo 口径三 > 账单.md"))
 			before := git("status", "--porcelain")
+			beforeFiles := look(t, r.repo)
 			for _, script := range []string{c.turn, c.then} {
 				if script == "" {
 					continue
@@ -63,8 +65,13 @@ func TestWhatIsPutTogetherGoesBack(t *testing.T) {
 				if turn(script, resumed); script == c.turn {
 					ear.wants(t, r.own(), "现在放不回去：账单.md。", filepath.Join(dir, "now"), filepath.Join(dir, "merged"))
 				}
-				if after := git("status", "--porcelain"); after != before || isDir(dir) {
-					t.Fatalf("touched the owner's directory, or left something behind: %s", after)
+				// Inspect before asking for a diff: that read can finish a pending snapshot.
+				after := git("status", "--porcelain")
+				sameFiles, left := maps.Equal(look(t, r.repo), beforeFiles), isDir(dir)
+				if after != before || !sameFiles || left {
+					state, err := r.d.journal.changes(t.Context(), "ses")
+					t.Fatalf("owner git before=%q after=%q; owner files unchanged=%v; theirs left=%v; journal running=%q err=%v",
+						before, after, sameFiles, left, state.running, err)
 				}
 			}
 			sh(t, r.repo, cmp.Or(c.meanwhile, "true"))
@@ -103,6 +110,61 @@ func TestWhatIsPutTogetherGoesBack(t *testing.T) {
 			r.wantText("new.txt", "x\n")
 		})
 	}
+}
+
+// A completed turn need not have a completed snapshot. Block exactly the
+// device's end-of-turn index update, leaving the owner's index untouched.
+func TestPutTogetherRecoversOnFirstRead(t *testing.T) {
+	t.Parallel()
+	r, git, _ := newCopyRig(t)
+	r.turn("echo 口径二 > 账单.md; echo x > new.txt", auto)
+	put(t, r.repo, "账单.md", "口径三\n")
+	before, beforeFiles := git("status", "--porcelain"), look(t, r.repo)
+	untouched := func() {
+		t.Helper()
+		if after := git("status", "--porcelain"); after != before {
+			t.Fatalf("owner git before=%q after=%q", before, after)
+		}
+		if !maps.Equal(look(t, r.repo), beforeFiles) {
+			t.Fatal("owner files changed before put-back")
+		}
+	}
+
+	dir, lock := r.d.theirs("ses"), r.d.turnIndex("ses")+".lock"
+	// Create the lock inside the turn, after beginWithPreview has prepared
+	// the private index. mkdir fails if the test does not own the lock.
+	r.turn(`set -e; echo 口径二加三 > 账单.md; echo 账单.md > "`+dir+`/merged"; mkdir "`+lock+`"`, resumed)
+	untouched()
+	if state, err := r.d.journal.changes(t.Context(), "ses"); err != nil || state.running == "" || !isDir(lock) {
+		t.Fatalf("expected a pending snapshot under the test lock: running=%q err=%v", state.running, err)
+	}
+	for path, want := range map[string]string{"merged": "账单.md\n", "now/账单.md": "口径三\n"} {
+		if got, err := os.ReadFile(filepath.Join(dir, path)); err != nil || string(got) != want {
+			t.Fatalf("missing merge evidence %s: got %q err=%v", path, got, err)
+		}
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	diff, refused := r.ask()
+	if refused != nil || diff.Key == "" || len(diff.Clash) != 0 || !slices.Equal(diff.Merged, []string{"账单.md"}) {
+		t.Fatalf("after recovery: refused=%v merged=%q clash=%q", refused, diff.Merged, diff.Clash)
+	}
+	if state, err := r.d.journal.changes(t.Context(), "ses"); err != nil || state.running != "" {
+		t.Fatalf("snapshot still pending: running=%q err=%v", state.running, err)
+	}
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Fatalf("merge evidence left after recovery: %v", err)
+	}
+	untouched()
+	res, why := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{Agreed: diff.Key})
+	if why != "" || !res.Cleaned || !slices.Equal(res.Merged, diff.Merged) {
+		t.Fatalf("put-back after recovery: %+v %s", res, why)
+	}
+	r.wantText("账单.md", "口径二加三\n")
+	r.wantText("new.txt", "x\n")
+	r.wantText("mine.txt", "one\n2\n3\n4\n5\n6\n7\nlast\n")
+	r.wantText("draft.txt", "half done\n")
 }
 
 // To put them together it may need more of what he has done. That stays his, however he
