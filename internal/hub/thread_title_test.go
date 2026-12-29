@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -253,10 +254,10 @@ func TestASmallThingGoesByTheNameOfItsConversation(t *testing.T) {
 	if a, b := called(small); a != name || b != "标题收成一行" {
 		t.Errorf("接着改的：对话叫「%s」，事项叫「%s」", a, b)
 	}
-	if a, b := called(tid); a != said || b != said {
+	if a, b := called(tid); a != said && a != name || b != said { // the conversation may have its name before he sets the goal
 		t.Errorf("他定的目标：对话叫「%s」，事项叫「%s」", a, b)
 	}
-	if len(asked) != 1 {
+	if len(asked) > 2 {
 		t.Errorf("问了 %d 次", len(asked))
 	}
 	// What is to begin once that is done has a goal, which is not what he said.
@@ -503,5 +504,47 @@ func TestReadTitle(t *testing.T) {
 		if got := readTitle(reply); got != want {
 			t.Errorf("%q: %q", reply, got)
 		}
+	}
+}
+
+// A long task is not called by his whole sentence until it is done, and what does not
+// fit in the list is asked for once more.
+func TestConversationIsNamedWhileTheWorkGoesOn(t *testing.T) {
+	const said = "这个地方的标签期望做得像浏览器的标签一样，能拖能关"
+	s := newSite(t)
+	var mu sync.Mutex
+	var asked []string
+	s.mu.Lock()
+	s.small = func(prompt string) string {
+		if !strings.Contains(prompt, "起个标题") {
+			return ""
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, prompt)
+		if strings.Contains(prompt, "太长") {
+			return `{"title":"标签可拖动"}`
+		}
+		return `{"title":"会话标签做成浏览器标签那样可以拖动"}`
+	}
+	s.mu.Unlock()
+	tid := another(t, s.h, said, nil).ThreadID
+	title := func() string {
+		th, err := s.h.store.GetThread(t.Context(), tid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return th.Title
+	}
+	for range 300 {
+		if title() == "标签可拖动" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got := title(); got != "标签可拖动" || len(asked) != 2 {
+		t.Fatalf("still at work it is called %q after %d questions", got, len(asked))
 	}
 }

@@ -462,8 +462,12 @@ func ofItsOwn(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		return "", err
 	}
 	said := about
-	if back || th.MissionID != "" { // the conversation goes by something else
-		if turn, err := h.store.SpokenTurn(ctx, sess.ID); err == nil {
+	if turn, err := h.store.SpokenTurn(ctx, sess.ID); err == nil {
+		named, err := h.store.NamedAfter(ctx, th.ID, turn.Message)
+		if err != nil {
+			return "", err
+		}
+		if back || th.MissionID != "" || named { // the conversation goes by something else
 			said = cmp.Or(turn.Text, about)
 		}
 	}

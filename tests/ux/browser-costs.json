@@ -38,6 +38,7 @@
   "feishu-day.spec.js": 2,
   "feishu-forward.spec.js": 1,
   "feishu-ok.spec.js": 1,
+  "filing.spec.js": 20,
   "followup.spec.js": 8,
   "groups.spec.js": 21,
   "handover.spec.js": 37,

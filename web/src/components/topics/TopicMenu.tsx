@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Bookmark } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useLocation } from "wouter";
@@ -36,7 +36,7 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
   thread?: { id: string; title: string; no_matter?: boolean };
   topic?: Topic;
   /** 说的是这条对话自己，也能改名、复制编号。知道它归档了没有，才能归档、取回。时间线上一句话的旁边没有。 */
-  own?: { archived?: boolean; handover?: boolean; pinned?: boolean; /** 左栏里才能置顶 */ onPin?: () => void };
+  own?: { archived?: boolean; handover?: boolean; pinned?: boolean; /** 左栏里才能置顶 */ onPin?: () => void; /** 左栏里才能改归在哪个项目，now 是现在的 */ filing?: { now?: ThreadInfo["project"] } };
   /** 改成了，现在在哪件里。 */
   onDone?: (topic?: Topic) => void;
 }) {
@@ -46,7 +46,7 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
   const only = useOnly();
   const canKeep = useWorkStatus(false).data?.can_answer && !thread?.no_matter && !own?.archived;
   const noteSource = thread?.id ?? topic?.id;
-  const [step, setStep] = useState<"" | "file" | "merge" | "name" | "title" | "notes">("");
+  const [step, setStep] = useState<"" | "file" | "merge" | "name" | "title" | "notes" | "project">("");
   const regroup = useRegroup((at) => {
     onClose();
     onDone?.(at);
@@ -66,6 +66,7 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
     return <TopicNotes key={noteSource} thread={noteSource} title={topic?.title ?? thread?.title ?? ""} close={onClose} />;
   if (step === "name" && topic) return <Rename key={step} {...frame} title={t`给这件事改名`} label={t`名字`} id={topic.id} was={topic.title} />;
   if (step === "title" && thread) return <Rename key={step} {...frame} title={t`给这条对话改名`} label={t`对话名字`} id={thread.id} was={thread.title} />;
+  if (step === "project" && thread && own?.filing) return <Filing key={step} {...frame} thread={thread} now={own.filing.now} />;
   if (step === "merge" && topic)
     return (
       <Pick key={step} {...frame} title={t`和哪件合成一件`} note={t`《${topic.title}》整件并过去，以后用选中那件的名字。`} busy={busy} wrong={wrong} not={(th) => th.topic?.id === topic.id}
@@ -91,6 +92,7 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
         for (const key of ["threads", "thread", "status"]) void qc.invalidateQueries({ queryKey: [key] });
         navigate("/c/" + thread.id);
       })} />}
+      {thread && own?.filing && <Item icon="folder" name={t`归到项目…`} sub={own.filing.now && (own.filing.now.by === "alex" ? t`${own.filing.now.name}，Alex 归的` : own.filing.now.name)} disabled={busy} onPick={() => setStep("project")} />}
       {thread && !thread.no_matter && own && <Line />}
       {thread && !thread.no_matter && <Item icon="suites" name={t`归到哪件事…`} disabled={busy} onPick={() => setStep("file")} />}
       {thread && topic && <Item icon="branch" name={t`不是一件事`} sub={t`从《${topic.title}》里拿出来`} disabled={busy} onPick={() => regroup.mutate({ act: () => api.splitThread(thread.id), did: (res) => along(t`从《${topic.title}》里拿出来了`, res) })} />}
@@ -110,6 +112,33 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
         void takeBack(qc, was.change);
       }} />}
       {wrong}
+    </Menu>
+  );
+}
+
+/** 列在哪个项目下面。改完说一声，旁边就能反悔。 */
+async function fileIn(qc: QueryClient, thread: { id: string; title: string }, to: string, name: string, was?: { id: string; name: string }) {
+  await api.fileInProject(thread.id, to);
+  toast(to ? t`《${thread.title}》归到「${name}」了` : t`《${thread.title}》不归项目了`, {
+    act: { name: t`撤回`, run: () => fileIn(qc, thread, was?.id ?? "", was?.name ?? "", to ? { id: to, name } : undefined).catch((e: Error) => toast(e.message, { bad: true })) },
+  });
+  void qc.invalidateQueries({ queryKey: ["threads"] });
+}
+
+function Filing({ thread, now, ...frame }: Frame & { thread: { id: string; title: string }; now?: ThreadInfo["project"] }) {
+  const qc = useQueryClient();
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  const file = useMutation({ mutationFn: ({ to, name }: { to: string; name: string }) => fileIn(qc, thread, to, name, now), onSuccess: frame.onClose });
+  const error = file.error ?? projects.error;
+  return (
+    <Menu {...frame} title={t`归到项目`}>
+      <Note>{now?.by === "alex" ? t`Alex 按内容归到了「${now.name}」。只影响列在哪里，不换目录和会话。` : t`只影响列在哪里，不换目录和会话。`}</Note>
+      {projects.data?.map((p) => <Item key={p.id} icon="folder" name={p.name} on={p.id === now?.id} disabled={file.isPending} onPick={() => (p.id === now?.id ? frame.onClose() : file.mutate({ to: p.id, name: p.name }))} />)}
+      {projects.data?.length === 0 && <Note>{t`还没有项目`}</Note>}
+      {projects.isPending && <p className="hm-note"><Spin /></p>}
+      <Line />
+      <Item icon="x" name={t`不归项目`} on={!now} disabled={file.isPending} onPick={() => (now ? file.mutate({ to: "", name: "" }) : frame.onClose())} />
+      {error && <p role="alert" className="hm-note hm-bad">{error.message}</p>}
     </Menu>
   );
 }

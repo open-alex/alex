@@ -768,8 +768,8 @@ export interface ThreadInfo {
   latest_session?: ThreadLatestSession | null;
   /** 群里的对话：在哪个群，哪个机器人答的。 */
   group?: { name?: string; by?: string };
-  /** 目标挂着的项目，没有就看它在哪个项目的目录里做。 */
-  project?: { id: string; name: string };
+  /** 本人归的项目；没归过就看目标挂着哪个、在哪个项目的目录里做，再没有才看说的是什么，那样归的 by 是 alex。 */
+  project?: { id: string; name: string; by?: "alex" };
   /** 和它是一件事的不止它一条。n 是一共几条，归档的也算。 */
   topic?: Topic;
   /** 说的不是一件事：闲聊、问进度、回顾和群里的，归不到哪件里。 */
@@ -1625,6 +1625,8 @@ export const api = {
   changeThread: (id: string, change: { title?: string; archived?: boolean }) =>
     reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }),
   pinThread: (id: string, on: boolean) => reqJSON<{ pinned: boolean }>(`/api/v1/threads/${encodeURIComponent(id)}/pin`, { method: on ? "PUT" : "DELETE", headers: webHeaders }),
+  /** 只改列在哪个项目下面，空的就是不归项目。 */
+  fileInProject: (id: string, project: string) => reqJSON<{ project: string }>(`/api/v1/threads/${encodeURIComponent(id)}/project`, { method: "PUT", headers: webHeaders, body: JSON.stringify({ project }) }),
   /** 归属的编号都可以是话题的，也可以是里面任何一条对话的。 */
   fileThread: (id: string, into: string) => reqJSON<Regrouped>(`/api/v1/threads/${encodeURIComponent(id)}/topic`, { method: "PUT", headers: webHeaders, body: JSON.stringify({ with: into }) }),
   dismissTopic: (id: string, target: string) => reqJSON<{ dismissed: boolean }>(`/api/v1/threads/${encodeURIComponent(id)}/topic?advice=${encodeURIComponent(target)}`, { method: "DELETE", headers: webHeaders }),
