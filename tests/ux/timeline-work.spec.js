@@ -75,7 +75,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(old.locator("[data-f=proc]")).toHaveText("过程 1 步");
       await expect(page.locator("[data-f=files]")).toHaveCount(0);
       await old.locator("[data-f=proc]").click();
-      await expect(old.locator("[data-ran]")).toHaveText("Claude Code · local");
+      await expect(ran.first()).toHaveText("local");
       await capture(page, "old");
     });
   });

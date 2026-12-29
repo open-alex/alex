@@ -867,6 +867,10 @@ msgstr "{seconds, plural, one {# second} other {# seconds}}"
 msgid "{start} 到第二天 {end}"
 msgstr "{start} to {end} the next day"
 
+#: src/components/home/TaskCard.tsx
+msgid "{steps} 步"
+msgstr "{steps} steps"
+
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/pages/ChatPage.tsx
 msgid "{stopping}停下以后，这里给出终端命令。"
@@ -2714,6 +2718,7 @@ msgstr "Completed {0}"
 msgid "做完 {0} 件"
 msgstr "{0} done"
 
+#: src/components/home/DoingRow.tsx
 #: src/components/home/ReportRow.tsx
 msgid "做完了"
 msgstr "Done"
@@ -2739,8 +2744,8 @@ msgid "做的时候用表情示意，做完发一张卡片"
 msgstr "An emoji shows that it is working, and a card arrives when it is done"
 
 #: src/components/chat/Talk.tsx
-#: src/components/home/Run.tsx
 #: src/components/home/Side.tsx
+#: src/components/home/TaskCard.tsx
 msgid "停下"
 msgstr "Stop"
 
@@ -3568,6 +3573,10 @@ msgstr "Alias · {0}"
 #: src/components/Continuation.tsx
 msgid "到原对话答复"
 msgstr "Reply in the original conversation"
+
+#: src/components/home/AnswerRow.tsx
+msgid "到对话里看过程"
+msgstr "See the steps in the conversation"
 
 #: src/pages/ProgressPage.tsx
 msgid "到指定时间"
@@ -6886,6 +6895,10 @@ msgstr "Open the Lark console"
 msgid "打开《{0}》"
 msgstr "Open {0}"
 
+#: src/components/home/TaskCard.tsx
+msgid "打开《{title}》"
+msgstr "Open {title}"
+
 #: src/pages/SettingsPage.tsx
 msgid "打开「对我生效」"
 msgstr "Turn on “Applies to me”"
@@ -7894,10 +7907,6 @@ msgstr "Collapse session"
 #: src/components/chat/Composer.tsx
 msgid "收起输入框高度"
 msgstr "Make the input shorter"
-
-#: src/components/home/Run.tsx
-msgid "收起过程"
-msgstr "Hide steps"
 
 #: src/components/home/TaskPane.tsx
 msgid "收起验收"
@@ -11192,7 +11201,7 @@ msgstr "Waiting for you and in progress"
 #: src/components/chat/Process.tsx
 #: src/components/chat/Talk.tsx
 #: src/components/chat/TalkTop.tsx
-#: src/components/home/Run.tsx
+#: src/components/home/DoingRow.tsx
 #: src/components/home/Steps.tsx
 #: src/components/shell/twigs.ts
 msgid "等你批准"
@@ -12611,10 +12620,6 @@ msgstr "Checkup failed: {0}"
 #: src/pages/TransitionCard.tsx
 msgid "迁移核对"
 msgstr "Migration check"
-
-#: src/components/home/Run.tsx
-msgid "过程"
-msgstr "Steps"
 
 #. placeholder {0}: lasted(row.took_ms)
 #: src/components/home/AnswerRow.tsx

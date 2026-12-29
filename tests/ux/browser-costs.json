@@ -43,6 +43,7 @@
   "groups.spec.js": 21,
   "handover.spec.js": 37,
   "home-options.spec.js": 4,
+  "home-task-card.spec.js": 20,
   "home-send.spec.js": 8,
   "hosted.spec.js": 19,
   "knowledge.spec.js": 6,

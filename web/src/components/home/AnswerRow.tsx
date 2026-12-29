@@ -10,18 +10,16 @@ import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Files } from "@/components/home/Bubble";
 import { Failed } from "@/components/home/Failed";
 import { NoNeed } from "@/components/home/NoNeed";
-import { Changed, lasted, Ran } from "@/components/home/Ran";
-import { Asked, Reply, Trig, useShownSteps, useStepsOpen } from "@/components/home/Reply";
-import { Steps } from "@/components/home/Steps";
+import { Changed, lasted } from "@/components/home/Ran";
+import { Asked, Reply, Trig } from "@/components/home/Reply";
 import { Ways } from "@/components/home/Ways";
 import { Words } from "@/components/home/Words";
-import { Fold, Spin } from "@/components/look/Fold";
+import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { TopicAdvice } from "@/components/topics/TopicAdvice";
 import { TopicTool } from "@/components/topics/TopicMenu";
 import { TopicName } from "@/components/topics/TopicName";
 import type { Quoted } from "@/lib/choice";
-import { reducedMotion } from "@/lib/motion";
 import { left } from "./left";
 import { hourOf } from "./SaidRow";
 import { useWhole } from "./useTimeline";
@@ -46,20 +44,6 @@ function useOpened(turn: string, watched = false) {
   return [open, () => setOpen(!open)] as const;
 }
 
-// 正在做的一行换成回答时，先按原来的范围画一帧，再让 Fold 收完。
-// 已经点选过的过程、没做完的事都保持原样。
-function useClosingPreview(fromLive: boolean) {
-  const [closing, setClosing] = useState(() => fromLive && !reducedMotion());
-  useLayoutEffect(() => {
-    if (!closing) return;
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => setClosing(false));
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [closing]);
-  return closing;
-}
-
 /** 引用它时交哪个编号。只在时间线上有的、断的时候一个字都没写的，不能引用。 */
 const quotable = (row: TimelineRow) => (row.kind === "failed" ? row.wrote : row.id.endsWith(":end") ? undefined : row.id);
 
@@ -71,23 +55,21 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
   const failed = kind === "failed", told = kind === "news" || kind === "receipt";
   const turn = row.turn ?? row.id;
   const [open, toggle] = useOpened(turn, watched);
-  const live = left.shown.get(turn);
-  const preview = !!live?.preview && !left.steps.has(turn);
-  // 被拦下、未获批准或没做完的步骤仍然露出来。
-  const complete = kind === "answer" && !row.half && !!live?.tool_runs?.every(step => step.kind === "thinking" || step.status === "ok");
-  const [steps, setSteps] = useStepsOpen(turn, preview && !complete ? "some" : "");
-  const closing = useClosingPreview(preview && complete && !!row.steps);
-  const visibleSteps = useShownSteps(steps);
-  const whole = useWhole(failed ? row.wrote ?? row.id : row.id, open || !!steps);
+  const whole = useWhole(failed ? row.wrote ?? row.id : row.id, open);
   useLayoutEffect(() => void (whole.data && left.shown.set(turn, whole.data)), [turn, whole.data]);
   const shown = whole.data ?? left.shown.get(turn);
   const full = open && (!failed || row.wrote) ? shown : undefined; // 断之前一个字都没写的，没有全文可摊
-  const reading = (open || !!steps) && whole.isLoading && !shown;
+  const reading = open && whole.isLoading && !shown;
   // 没做完的，断之前写的要点开才看得到。
   const more = failed ? !!row.wrote : !!row.more;
   const hasTrace = !!row.steps || !!row.has_summary;
   const traceLabel = !row.steps ? t`思考摘要` : row.took_ms && !row.has_summary ? t`过程 ${lasted(row.took_ms)}` : t`过程 ${row.steps} 步`;
   const at = hourOf(row.at), quoted = quotable(row);
+  /** 怎么做的在那条对话里看，过去就摊开着。 */
+  const toTrace = () => {
+    left.steps.set(turn, "all");
+    navigate(`/c/${thread.id}?reply=${encodeURIComponent(row.id)}`);
+  };
   return (
     <Reply
       at={at}
@@ -117,21 +99,15 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
                 </button>
               )}
               {hasTrace && (
-                <button type="button" className="companion-msg-foot-btn" data-f="proc" aria-expanded={!!steps} onClick={() => setSteps(steps ? "" : "all")}>
-                  {traceLabel}{steps && reading ? <Spin /> : <Icon name="chev" className="xs" />}
+                <button type="button" className="companion-msg-foot-btn" data-f="proc" title={t`到对话里看过程`} onClick={toTrace}>
+                  {traceLabel}<Icon name="chev" className="xs" />
                 </button>
               )}
               {row.files && <Changed files={row.files} onOpen={() => navigate(`/c/${thread.id}?reply=${encodeURIComponent(row.id)}`)} />}
               {row.half && <span data-unfinished className="hm-sub">{t`停在半截`}</span>}
             </div>
           )}
-          {whole.isError && !whole.data && (open || !!steps) && <p role="alert" className="hm-note">{t`没读到`} <button type="button" className="btn xs" onClick={() => void whole.refetch()}>{t`重试`}</button></p>}
-          {hasTrace && (
-            <Fold open={(!!steps || closing) && !!shown} part="proc" className={visibleSteps ? "hm-proc" : "hm-run"}>
-              <Steps steps={shown?.tool_runs ?? []} thoughts={!!visibleSteps && row.has_summary} active={false} live={visibleSteps !== "all"} notes={!!visibleSteps && !full} onAll={() => setSteps("all")} onOpenDiff={() => navigate(`/c/${thread.id}`)} />
-              {visibleSteps && shown && <Ran {...shown} />}
-            </Fold>
-          )}
+          {whole.isError && !whole.data && open && <p role="alert" className="hm-note">{t`没读到`} <button type="button" className="btn xs" onClick={() => void whole.refetch()}>{t`重试`}</button></p>}
         </>
       }
     >

@@ -1,0 +1,42 @@
+/* One line of progress per task. Its height never follows what is being written. */
+.look .hm-task {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-card);
+  background: var(--stage-card);
+}
+.look .hm-task[data-task-card=wait] { border-color: color-mix(in oklab, var(--status-attention) 45%, var(--hairline)); }
+.look .hm-task-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: var(--radius-control);
+  color: var(--text);
+  text-decoration: none;
+}
+.look .hm-task-main:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+.look .hm-task-main > .i { flex: none; opacity: .5; }
+.look .hm-task-ic { display: grid; flex: none; place-items: center; width: 18px; height: 18px; color: var(--secondary); }
+.look [data-task-card=wait] .hm-task-ic { color: var(--status-attention); }
+.look .hm-task-copy { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.look .hm-task-title { font-size: var(--text-nav); font-weight: 500; line-height: 1.4; }
+.look .hm-task-now { font-size: var(--text-caption); line-height: 1.4; color: var(--secondary); }
+/* 等什么、停没停下要看得全，进展只要一行。 */
+.look .hm-task-now[role=status] { white-space: normal; }
+.look .hm-task-meta { display: flex; flex: none; gap: 8px; font-size: var(--text-caption); color: var(--secondary); }
+@media (hover: hover) and (pointer: fine) {
+  .look .hm-task-main:hover { background: var(--hover); }
+}
+@media (max-width: 767px) {
+  .look .hm-task-meta { flex-direction: column; align-items: flex-end; gap: 2px; }
+  .look .hm-task .hm-stop { min-height: 44px; }
+}
