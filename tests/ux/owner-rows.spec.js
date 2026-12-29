@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connect, pair } from "./device.js";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, settledPanel } from "./fixture.js";
 import { openBar } from "./home.js";
 
 // “等你”里一按就生效，所以按下去的必须是看着的那一条。
@@ -1200,13 +1200,33 @@ for (const width of [1440, 390])
       await page.goto("/c/" + item.thread_id);
       const region = page.getByRole("region", { name: "这件事等你决定" });
       await page.route("**/workspace", (r) => r.fulfill({ status: 409, contentType: "text/plain", body: "正在检查结果，检查完再确认。" }), { times: 1 });
-      await button(region, "确认做完").click();
+      const confirm = button(region, "确认做完");
+      const path = "/api/v1/missions/" + id + "/workspace";
+      const replies = [];
+      page.on("response", r => {
+        if (r.request().method() === "POST" && new URL(r.url()).pathname === path)
+          replies.push([r.status(), r.request().postDataJSON().action]);
+      });
+      // A rejection adds a line above the button. On a phone, scrolling it
+      // back into view during the click would legitimately trigger the
+      // movement guard. Move first, and only click a fully visible, live row.
+      const readyToConfirm = async () => {
+        await confirm.scrollIntoViewIfNeeded();
+        await settledPanel(region);
+        await expect(confirm).toBeInViewport({ ratio: 1 });
+        await expect(confirm).toBeEnabled();
+      };
+      await readyToConfirm();
+      await confirm.click();
       await expect(region.getByRole("alert")).toHaveText("正在检查结果，检查完再确认。");
+      expect(replies).toEqual([[409, "complete"]]);
+      await readyToConfirm();
       await capture(page, "refused");
-      await button(region, "确认做完").click();
+      await confirm.click();
       await expect(region).toContainText("已确认做完");
       await capture(page, "confirmed");
       await expect.poll(() => waiting(request)).toBe("");
+      expect(replies).toEqual([[409, "complete"], [200, "complete"]]);
     });
   });
 
