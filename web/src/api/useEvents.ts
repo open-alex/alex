@@ -83,12 +83,14 @@ export function useHubEvents(): void {
     const refreshes = new Map<string, { timer: number; due: number }>();
     const reading = new Map<string, "clean" | "changed" | "urgent">();
     let threadsAt = 0;
-    let disposed = false;
+    let suspended = false;
 
     // 第一次还没读完的，invalidateQueries 不会重来，只等那一次；它带回来的可能还是变化之前的样子，读完再读一次。
     const readAgain = async (queryKey?: string[]) => {
+      if (suspended) return;
       const early = qc.getQueryCache().findAll({ queryKey, type: "active", fetchStatus: "fetching", predicate: q => q.state.data === undefined });
       await qc.invalidateQueries({ queryKey });
+      if (suspended) return;
       await Promise.all(early.map(q => qc.invalidateQueries({ queryKey: q.queryKey, exact: true }, { cancelRefetch: false })));
     };
 
@@ -105,7 +107,7 @@ export function useHubEvents(): void {
         if (key === "threads") threadsAt = Date.now();
         const again = reading.get(key);
         reading.delete(key);
-        if (again && again !== "clean" && !disposed) scheduleKey(key, again === "urgent");
+        if (again && again !== "clean" && !suspended) scheduleKey(key, again === "urgent");
       }
     };
 
@@ -131,6 +133,7 @@ export function useHubEvents(): void {
     };
 
     const onEvent = (event: Event) => {
+      if (suspended) return;
       const name = event.type;
       heard();
       if (name === "ready") {
@@ -185,12 +188,14 @@ export function useHubEvents(): void {
       es?.close();
     };
     const lost = () => {
+      if (suspended) return;
       close();
       missed = true;
       timer = window.setTimeout(() => void (loginExpired() || connect()), delay);
       delay = Math.min(delay * 2, RETRY_MAX_MS);
     };
     const connect = async () => {
+      if (suspended) return;
       close();
       if (missed) {
         const mine = round;
@@ -214,6 +219,7 @@ export function useHubEvents(): void {
     };
     // 网断了，旧连接可能过半分钟才报错。这时就问一次，连不上早点写出来。
     const offline = () => {
+      if (suspended) return;
       void qc.invalidateQueries({ queryKey: ["status"] }, { cancelRefetch: false });
       lost();
     };
@@ -222,22 +228,37 @@ export function useHubEvents(): void {
       if (document.visibilityState === "hidden") hiddenAt = Date.now();
       else if (es?.readyState !== EventSource.OPEN || Date.now() - hiddenAt > QUIET_MS) reconnect();
     };
+    // 整页跳转不会先卸载 React。WebKit 销毁旧文档时，延迟回读可能正好发出请求。
+    // 进入往返缓存也先停订阅，返回时重新核验登录并补读错过的变化。
+    const suspend = () => {
+      suspended = true;
+      close();
+      for (const { timer } of refreshes.values()) window.clearTimeout(timer);
+      refreshes.clear();
+    };
+    const resume = () => {
+      if (!suspended) return;
+      suspended = false;
+      reconnect();
+    };
 
     void connect();
+    window.addEventListener("pagehide", suspend);
+    window.addEventListener("pageshow", resume);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("online", reconnect);
     window.addEventListener("offline", offline);
     reconnectIfCut = () => { if (es?.readyState !== EventSource.OPEN) reconnect(); };
     const forget = onLoggedIn(reconnect);
     return () => {
-      disposed = true;
+      suspend();
       forget();
+      window.removeEventListener("pagehide", suspend);
+      window.removeEventListener("pageshow", resume);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", reconnect);
       window.removeEventListener("offline", offline);
       reconnectIfCut = () => {};
-      close();
-      for (const { timer } of refreshes.values()) window.clearTimeout(timer);
     };
   }, [qc]);
 }

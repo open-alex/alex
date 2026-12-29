@@ -103,6 +103,18 @@ test.describe("默认权限", () => {
       job.ends("手册已整理。");
       await expect(page.locator("[data-turn-answer]").last()).toContainText("手册已整理。");
       await expect(box(page)).toHaveValue("补充一条");
+
+      // 无头浏览器不保证使用往返缓存。模拟文档生命周期，仍由真实 Hub
+      // 重新建立事件流并回读状态。下面另一条用例保留实际整页跳转与刷新。
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+      const [events, status] = await Promise.all([
+        page.waitForResponse("**/api/v1/events"),
+        page.waitForResponse("**/api/v1/status"),
+        page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))),
+      ]);
+      expect(events.ok() && status.ok()).toBe(true);
+      await expect(box(page)).toHaveValue("补充一条");
+      await expect(page.locator("[data-turn-answer]").last()).toContainText("手册已整理。");
     } finally { device.leave(); }
   });
 });
