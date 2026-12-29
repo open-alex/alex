@@ -31,6 +31,9 @@
 .ax-run summary { list-style: none; flex-wrap: wrap; }
 .ax-run summary::-webkit-details-marker { display: none; }
 .ax-run[open] summary > svg:last-child { transform: rotate(180deg); }
+.ax-run-report p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ax-run-report p + p { margin-top: 4px; font-size: 0.93em; color: var(--ink-2); }
+.ax-run-report p span { margin-inline-end: 8px; }
 .ax-run-raw { font-size: 12px; color: var(--ink-2); }
 .ax-run-raw summary { width: fit-content; cursor: pointer; padding-block: 5px; }
 .ax-run-raw pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; margin: 6px 0; }

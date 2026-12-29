@@ -146,7 +146,7 @@ make e2e-replay
 | `make regression-failed-mbp FROM=.alex-test/regression-…` | 只在原 MBP 复验这台机器的失败用例，使用原 Playwright ID、文件和项目入口。接受原双机整轮目录，可指定 `REUSE_FROM` | 新的 `.alex-test/fast-mbp-*/`，回读 `plan.json`、`mbp.log`、`mbp/flows.json` 和 `timings.json` |
 | `make regression-failed-linux FROM=.alex-test/regression-…` | 在本机已有的 Linux 容器服务里复验原 Linux 失败的 Go 顶层用例，核对原有全部子项。也可直接指定原 `linux/` 或 `make linux` 的结果目录 | 独立的 `.alex-test/fast-linux-*/`，只用于定位 Linux Go 问题，不能作为完整 Linux 或发布回执 |
 | `make regression-failed FROM=.alex-test/regression-… RETRY_FILES=1` | 扩大到失败用例所在的完整文件，包括全部适用入口。旧格式 ID 或缺少整份文件时自动使用此范围 | 同样保留原 ID 核对，定向结果不能用于发布 |
-| `make regression-webkit` | 补充执行 WebKit 的域名会话、任务结果、分工、主题、设置、窄屏提示和长文检查。加 `REUSE_FROM=.alex-test/fast-…` 可指定本工作树同提交保留程序，摘要或提交不符会停止 | 独立的 `.alex-test/webkit-*/report/index.html` 和 `flows.json`。检查全部项目和编号，仅证明 WebKit 引擎及模拟视口 |
+| `make regression-webkit` | 补充执行 WebKit 的域名会话、任务结果、实体子任务回看、分工失败或停止、主题、设置、窄屏提示和长文检查。加 `REUSE_FROM=.alex-test/fast-…` 可指定本工作树同提交保留程序，摘要或提交不符会停止 | 独立的 `.alex-test/webkit-*/report/index.html` 和 `flows.json`。检查全部项目和编号，仅证明 WebKit 引擎及模拟视口 |
 | `make regression-ui`、`make regression-feishu` | 全部页面、飞书协议替身，分别用于排障 | 回归目录中的 `local/` 或 `feishu.log` |
 | `make regression`、`make regression-mbp` | 完整离线回归。后者在安装依赖后将同一程序和测试快照传到第二台同平台 Mac，两机并行运行全部浏览器用例，任一失败都会使回归失败 | `.alex-test/regression-*/`，双机对照 `build.log` 与 `mbp.log` 中的提交与二进制摘要 |
 | `make ci-result` | 读取 GitHub 对当前推送提交的结果 | 输出首轮与总耗时、失败任务、首轮链接和复验建议。只读，不会触发重跑 |

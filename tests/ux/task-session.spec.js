@@ -72,6 +72,7 @@ test("从对话和任务详情回看两次真实执行，原会话、工具和�
     const panel = page.locator("[data-work-panel]");
     await expect(panel.locator("[data-subtask]")).toHaveCount(2);
     await expect(panel.locator("[data-task-outcome]")).toContainText("版本复验完成");
+    await expect(panel.getByText("版本复验完成", { exact: true })).toHaveCount(1);
     const link = await open(panel.locator("[data-subtask]").nth(i));
     await link.scrollIntoViewIfNeeded();
     await settledPanel(panel, { parentDialog: true });
@@ -92,6 +93,10 @@ test("从对话和任务详情回看两次真实执行，原会话、工具和�
     await expect(steps).not.toContainText(i ? "旧版.md" : "新版.md");
     await expect(target.locator("[data-turn-answer]")).toContainText(i ? "新版通过" : "版本落后");
     await expect(target.locator("[data-turn-answer]")).not.toContainText('"action"');
+    if (i === 0) {
+      await expect(target.locator("[data-turn-answer]")).toContainText("[旧版](./log.md)");
+      await expect(target.locator("[data-turn-answer] a")).toHaveCount(0);
+    }
     await expect(details).toContainText("local");
     const raw = target.locator(".ax-run-raw");
     await expect(raw.locator("pre")).toBeHidden();

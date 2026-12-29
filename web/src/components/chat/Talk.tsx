@@ -191,7 +191,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   }, [detail.choices, msgs, past]);
 
   let who = "", turn = "";
-  const row = (m: MessageInfo, i: number, report?: string) => {
+  const row = (m: MessageInfo, i: number, report?: ReturnType<typeof taskReport>) => {
     const at = hourOf(m.CreatedAt), hit = m.ID === found;
     if (m.Recalled) return <Line icon="undo"><span>{t`该飞书消息已撤回 · 正文已隐藏`}</span></Line>;
 
@@ -267,7 +267,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     turn = "";
     const steps = byMessage.get(m.ID) ?? [], next = msgs[i + 1];
     return (
-      <WrittenAt value={m.CreatedAt}><Answer id={m.ID} turn={upon || undefined} at={at} text={report ?? m.Content} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} truncated={m.Truncated} last={!next || next.SenderType === "user"} session={m.SessionID}
+      <WrittenAt value={m.CreatedAt}><Answer id={m.ID} turn={upon || undefined} at={at} text={m.Content} report={report} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} truncated={m.Truncated} last={!next || next.SenderType === "user"} session={m.SessionID}
         executor={changed ? { harness, label: HARNESS_DISPLAY[harness]?.label || m.SenderID || m.SenderType } : undefined}
         onQuote={m.Content ? () => onQuote({ id: m.ID, who: thread.Title, text: m.Content.replace(/\s+/g, " ").slice(0, 80), thread: { id, title: thread.Title } }) : undefined}
         onOpenDiff={onOpenDiff} /></WrittenAt>

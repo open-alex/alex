@@ -120,6 +120,10 @@ function Task({ selected: { id, thread }, data, onFollow }: {
   const related = lanes(data).flatMap(lane => lane.rows ?? []).filter(it => it.mission_id === id);
   const item = related.find(it => it.phase === "confirm") ?? related[0];
   const info = missionDisplay(mission, data);
+  const step = item?.step || item?.detail;
+  const last = query.data.mailbox?.at(-1);
+  const duplicate = !!latest_result && last?.result === latest_result && last.advance?.state === "ready" &&
+    last.advance.phase === "review" && last.advance.summary === step;
   const wait = waitForMission(data, id);
   const linked = threads?.find(row => row.ID === (thread || item?.thread_id));
   return (
@@ -128,7 +132,7 @@ function Task({ selected: { id, thread }, data, onFollow }: {
         <div className="ax-task-label"><i aria-hidden="true" />{info.label}<span>{waitTime(mission.UpdatedAt)}</span></div>
         <h3>{info.title}</h3>
         {goal?.Goal && goal.Goal !== info.title && <p>{goal.Goal}</p>}
-        {item && !(item.phase === "confirm" && latest_result) && !(item.phase === "waiting" && wait?.state === "waiting") && <p className="hm-sub">{item.step || item.detail}</p>}
+        {item && !duplicate && !(item.phase === "confirm" && latest_result) && !(item.phase === "waiting" && wait?.state === "waiting") && <p className="hm-sub">{step}</p>}
       </div>
       {receipt && <p className="hm-note" role="status">{receipt}</p>}
       {latest_result && <TaskOutcome key={query.data.mailbox?.at(-1)?.id} data={query.data} onFollow={onFollow} />}

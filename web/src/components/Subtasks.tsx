@@ -38,7 +38,7 @@ export function taskReport({ task, session }: TaskRun, message: MessageInfo) {
         typeof value.summary !== "string" || typeof value.evidence !== "string" ||
         Object.keys(value).length !== 3 || (value.action === "passed" ? "done" : "failed") !== task.Status ||
         (value.summary + "\n" + value.evidence).trim() !== task.ReportSummary) return;
-    return task.ReportSummary;
+    return { summary: value.summary as string, evidence: value.evidence as string };
   } catch {
     return;
   }

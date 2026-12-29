@@ -25,12 +25,13 @@ function noted(steps: ToolRunSummary[], active: boolean) {
 }
 
 /** Alex 在这条对话里写的一段，正文占满阅读栏，过程在结果前面。首页那一行的结论也是这段话。 */
-export function Answer({ id, turn = id, at, text, steps, active, files, half, truncated, last, session, executor, onQuote, onOpenDiff }: {
+export function Answer({ id, turn = id, at, text, report, steps, active, files, half, truncated, last, session, executor, onQuote, onOpenDiff }: {
   id: string;
   /** 正在做的时候他把过程摊开了，写完换成这一条还是摊开的。 */
   turn?: string;
   at?: string;
   text: string;
+  report?: { summary: string; evidence: string };
   steps: ToolRunSummary[];
   /** 后面还在做，这几步里有还没做完的。 */
   active: boolean;
@@ -95,7 +96,10 @@ export function Answer({ id, turn = id, at, text, steps, active, files, half, tr
   return (
     <Reply at={at} over={!lead && !plain && over} tools={plain && over} activity={lead && trace} alone={!hasWords(whole)} copy={text || undefined} onQuote={onQuote}
       below={<><Files files={files} />{!lead && trace}</>}>
-      <Words whole={lead ? { text: final, session_id: session, incomplete: whole.incomplete } : whole} />
+      {report ? <div data-turn-answer className="ax-run-report">
+        <p dir="auto">{report.summary}</p>
+        <p dir="auto"><span>{t`依据`}</span>{report.evidence}</p>
+      </div> : <Words whole={lead ? { text: final, session_id: session, incomplete: whole.incomplete } : whole} />}
     </Reply>
   );
 }
