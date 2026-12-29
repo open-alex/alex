@@ -1620,6 +1620,10 @@ msgstr "不符合原意？去事项页取消等待"
 msgid "不等了，先写草稿"
 msgstr "不等了，先写草稿"
 
+#: src/components/home/SaidRow.tsx
+msgid "不等这一轮做完：先停下手头这一步办这句，再接着做原来的；能边做边听的不用停"
+msgstr "不等这一轮做完：先停下手头这一步办这句，再接着做原来的；能边做边听的不用停"
+
 #: src/pages/ProfileEditor.tsx
 msgid "不管什么"
 msgstr "不管什么"
@@ -2028,6 +2032,10 @@ msgstr "从现在开始计算。期间如果条件满足，会自动继续。"
 #: src/pages/SkillCard.tsx
 msgid "从目录或在线设备选择"
 msgstr "从目录或在线设备选择"
+
+#: src/components/home/SaidRow.tsx
+msgid "从这里拿出来，在新对话里马上开始；这边照常做"
+msgstr "从这里拿出来，在新对话里马上开始；这边照常做"
 
 #: src/components/shell/pages.ts
 #: src/pages/ProfileEditor.tsx
@@ -4105,6 +4113,10 @@ msgstr "受管的 Claude 和 Pi 会收到下列资源的完整文本。总计最
 #: src/pages/ProgressPage.tsx
 msgid "另一个事项做完"
 msgstr "另一个事项做完"
+
+#: src/components/home/SaidRow.tsx
+msgid "另开对话"
+msgstr "另开对话"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "另有 {extraCount} 台设备未在图内展开"
@@ -10466,6 +10478,10 @@ msgstr "现在哪个群都不回答：{problem}"
 #: src/pages/ProfileBot.tsx
 msgid "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
 msgstr "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
+
+#: src/components/home/SaidRow.tsx
+msgid "现在就说"
+msgstr "现在就说"
 
 #: src/pages/AutomationsPage.tsx
 msgid "现在提醒一次"

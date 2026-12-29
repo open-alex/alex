@@ -559,6 +559,7 @@ type Followup struct {
 	Narrower bool             `json:"narrower,omitempty"` // Past is being stopped because this takes rights away
 	Again    string           `json:"again,omitempty"`    // the turn that has these very words already, only with more rights
 	Instead  bool             `json:"instead,omitempty"`  // of a step that waits for approval, which is given up for this
+	Now      bool             `json:"now,omitempty"`      // the owner did not want it to wait, and Past is being stopped to hear it
 	Request  string           `json:"-"`                  // all it takes to send it
 }
 

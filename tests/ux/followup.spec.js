@@ -98,6 +98,50 @@ for (const width of [390, 1440]) {
   });
 }
 
+for (const width of [390, 1440]) {
+  test(width + "px 等着的那句点现在就说，先停下手头这一步办它", async ({ page, hubHome }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    await busy(page, hubHome);
+    await say(page, "先别动标题");
+    await expect(button(waiting(page), "另开对话")).toBeVisible();
+    await capture(page, "cut-in");
+    await button(waiting(page), "现在就说").click();
+    await expect.poll(() => turns(hubHome).length).toBe(2);
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(said(page, "先别动标题")).toHaveCount(1);
+    await expect(notice(page)).toHaveText("已停下手头这一步，先办你刚说的这句。");
+    expect(turns(hubHome)[1].prompt).toContain("没做完的接着做完");
+    await finish(hubHome);
+    await expect(page.getByText(/办好了/)).toBeVisible();
+    expect(turns(hubHome)).toHaveLength(2);
+  });
+
+  test(width + "px 总台那句排在别的事后面，点另开对话就单独开始，原来的照常做", async ({ page, hubHome }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    await busy(page, hubHome);
+    const first = new URL(page.url()).pathname;
+    await say(page, "查一下明天的天气");
+    await expect(waiting(page)).toHaveCount(1);
+    await page.goto("/");
+    const row = page.locator("[data-waiting]");
+    await expect(row).toContainText("等它做完就发");
+    await capture(page, "apart");
+    await button(row, "另开对话").click();
+    await expect.poll(() => turns(hubHome).length).toBe(2);
+    await expect(row).toHaveCount(0);
+    await expect(page).toHaveURL(/\/$/);
+    const to = page.locator("[data-goes-to] a").last();
+    await expect(to).not.toHaveAttribute("href", new RegExp(first));
+    await finish(hubHome);
+    await page.goto(first);
+    await expect(page.getByText("办好了：整理值班手册")).toBeVisible();
+    await expect(said(page, "查一下明天的天气")).toHaveCount(0);
+    expect(turns(hubHome)).toHaveLength(2);
+  });
+}
+
 test("等着的时候删掉就不会再做，附件跟着自己那句话走", async ({ page, hubHome }) => {
   await page.goto("/");
   await busy(page, hubHome);
