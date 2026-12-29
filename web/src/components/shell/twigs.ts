@@ -34,6 +34,8 @@ export interface Talk {
   group?: string;
   /** 能转到终端里接着说 */
   handover: boolean;
+  /** 什么时候置顶的，没有置顶是 0 */
+  pinned: number;
 }
 /** 树上的一枝：一条对话，或者一件事里的好几条。 */
 export type Twig = { key: string; talks: [Talk]; topic?: undefined } | { key: string; talks: Talk[]; topic: Topic };
@@ -74,6 +76,7 @@ export function talkOf(th: ThreadInfo, act: Activity, work?: ProgressSnapshot): 
     failed: work ? own.some((item) => item.phase === "failed") : th.Status === "failed",
     unread: !!th.Unread, at: Date.parse(th.UpdatedAt) || 0, harness: th.latest_session?.harness, project: th.project, topic: th.topic, no_matter: th.no_matter,
     device: deviceOf(th), folder: folderOf(th), group: groupOf(th), handover: !!th.latest_session?.session_id && ![th.latest_session.status, th.Status].includes("detached_external"),
+    pinned: Date.parse(th.pinned_at ?? "") || 0,
   };
 }
 

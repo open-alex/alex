@@ -815,6 +815,7 @@
   "和它不能同时跑的「%s」还没跑完": "“%s”, which must not run at the same time, has not finished yet",
   "和模型的连接断了，正在重连（第 %s 次）": "The connection to the model broke. Connecting again (attempt %s)",
   "哪几条对话是一件事，只有本人能改": "Only the owner can say which conversations belong together",
+  "哪几条对话置顶，只有本人能改": "Only the owner can choose which conversations are pinned",
   "四": "Thu",
   "回执": "Receipt",
   "回执与独立检查的提交号或构建 SHA-256 不一致": "The receipt’s commit or build SHA-256 differs from the independent check",

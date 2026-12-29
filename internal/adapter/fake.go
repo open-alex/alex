@@ -342,6 +342,7 @@ func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartReq
 				Online  bool
 				Started string `json:"program_started"`
 			}
+			Alex struct{ Version, Commit, Started string }
 		}
 		if err := json.Unmarshal([]byte(text), &out); err != nil {
 			said = append(said, text)
@@ -357,6 +358,9 @@ func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartReq
 		case out.Matters != nil || out.Devices != nil:
 			for i, m := range out.Matters {
 				said = append(said, fmt.Sprintf("%d. [%s](%s)，%s。%s", i+1, m.Title, m.Link, m.State, m.Answer))
+			}
+			if a := out.Alex; a.Version != "" {
+				said = append(said, fmt.Sprintf("Alex 自己是 %s，提交 %s，%s启动", a.Version, a.Commit, a.Started))
 			}
 			for _, d := range out.Devices {
 				said = append(said, fmt.Sprintf("%s，在线 %t，Alex 程序 %s启动", d.Name, d.Online, d.Started))

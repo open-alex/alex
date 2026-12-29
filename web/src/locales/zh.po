@@ -1381,6 +1381,10 @@ msgstr "上次独立检查未通过。请核对修复结果和最新验收记录
 msgid "上次用不了"
 msgstr "上次用不了"
 
+#: src/components/nodes/NodeVersion.tsx
+msgid "上次连上时，程序是 {at} 启动的"
+msgstr "上次连上时，程序是 {at} 启动的"
+
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/shell/Nav.tsx
@@ -4040,6 +4044,15 @@ msgstr "取消标记：{label}"
 #: src/components/OwnerList.tsx
 msgid "取消等待"
 msgstr "取消等待"
+
+#: src/components/shell/Tree.tsx
+#: src/components/topics/TopicMenu.tsx
+msgid "取消置顶"
+msgstr "取消置顶"
+
+#: src/components/shell/Tree.tsx
+msgid "取消置顶「{title}」"
+msgstr "取消置顶「{title}」"
 
 #: src/pages/RepositoriesPage.tsx
 msgid "取消选择"
@@ -9768,6 +9781,10 @@ msgstr "没改成：{0}"
 msgid "没放回去的改动也不要了"
 msgstr "没放回去的改动也不要了"
 
+#: src/components/nodes/NodeVersion.tsx
+msgid "没有上报程序启动时间"
+msgstr "没有上报程序启动时间"
+
 #. placeholder {0}: e.message
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "没有丢掉：{0}"
@@ -9823,6 +9840,11 @@ msgstr "没有发现要处理的。"
 #: src/components/chat/DeviceFile.tsx
 msgid "没有取完，请再试一次。"
 msgstr "没有取完，请再试一次。"
+
+#. placeholder {0}: e.message
+#: src/components/shell/usePin.ts
+msgid "没有取消成：{0}"
+msgstr "没有取消成：{0}"
 
 #: src/pages/ProjectsPage.tsx
 msgid "没有可关联的独立事项"
@@ -9931,6 +9953,11 @@ msgstr "没有符合条件的事项。"
 #: src/components/shell/Tree.tsx
 msgid "没有等你的"
 msgstr "没有等你的"
+
+#. placeholder {0}: e.message
+#: src/components/shell/usePin.ts
+msgid "没有置顶成：{0}"
+msgstr "没有置顶成：{0}"
 
 #: src/components/telemetry/QuotaCard.tsx
 msgid "没有能用的执行器。"
@@ -10469,6 +10496,11 @@ msgstr "用量记录"
 msgid "由档位里排好的顺序决定"
 msgstr "由档位里排好的顺序决定"
 
+#. placeholder {0}: startTime(node.BootedAt)
+#: src/pages/NodeDetailPage.tsx
+msgid "电脑 {0} 开机"
+msgstr "电脑 {0} 开机"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "画像候选"
 msgstr "画像候选"
@@ -10910,6 +10942,10 @@ msgstr "移除连接"
 #: src/pages/ConnectorCard.tsx
 msgid "移除连接并清除该连接的知识快照？"
 msgstr "移除连接并清除该连接的知识快照？"
+
+#: src/components/nodes/NodeVersion.tsx
+msgid "程序 {at} 启动"
+msgstr "程序 {at} 启动"
 
 #: src/components/OwnerList.tsx
 msgid "程序内部的细节"
@@ -11510,6 +11546,20 @@ msgstr "网页"
 #: src/pages/LanguageCard.tsx
 msgid "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语言不受影响。"
 msgstr "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语言不受影响。"
+
+#: src/components/shell/Tree.tsx
+#: src/components/topics/TopicMenu.tsx
+msgid "置顶"
+msgstr "置顶"
+
+#: src/components/shell/Tree.tsx
+msgctxt "左栏里的一区"
+msgid "置顶"
+msgstr "置顶"
+
+#: src/components/shell/Tree.tsx
+msgid "置顶「{title}」"
+msgstr "置顶「{title}」"
 
 #. placeholder {0}: group.name
 #: src/components/shell/twigs.ts
@@ -12782,6 +12832,12 @@ msgstr "这一档的候选都已移除，请换一档或手选执行器和模型
 msgid "这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题"
 msgstr "这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题"
 
+#. placeholder {0}: startTime(since)
+#. placeholder {1}: startTime(started)
+#: src/pages/NodesPage.tsx
+msgid "这一版 {0} 换上，这次 {1} 启动。"
+msgstr "这一版 {0} 换上，这次 {1} 启动。"
+
 #. placeholder {0}: plan.kept.length
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这一轮之前 Git 就忽略的 {0} 个文件，不删："
@@ -13033,6 +13089,11 @@ msgstr "这条对话的文件放在："
 #: src/components/chat/Asks.tsx
 msgid "这条对话里的提问"
 msgstr "这条对话里的提问"
+
+#. placeholder {0}: startTime(started)
+#: src/pages/NodesPage.tsx
+msgid "这次 {0} 启动。"
+msgstr "这次 {0} 启动。"
 
 #: src/components/Meet.tsx
 msgid "这次没有听到可以记下的。"

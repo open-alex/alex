@@ -63,10 +63,10 @@ function useThreadPages(filter: ThreadFilter, enabled: boolean, size = SIZE) {
  * 全部对话，或者找到的那些。接口按标题和说过的话找：标题会换成概括的说法，本人记得的往往是自己说过的原话。
  * 它在等什么、在哪台设备上，只有页面知道，在已经取到的里面找。inGroups 是找的时候也找群里的，size 是一页取多少条。
  */
-export function useThreadList(query: string, { node = "", archived = false, groups, inGroups, size }: Omit<ThreadFilter, "q"> & { inGroups?: boolean; size?: number } = {}, enabled = true) {
+export function useThreadList(query: string, { node = "", archived = false, groups, pinned, inGroups, size }: Omit<ThreadFilter, "q"> & { inGroups?: boolean; size?: number } = {}, enabled = true) {
   const words = query.trim().toLowerCase();
   const asked = useSettled(words);
-  const list = useThreadPages({ node, archived, groups }, enabled, size);
+  const list = useThreadPages({ node, archived, groups, pinned }, enabled, size);
   const found = useThreadPages({ q: asked, node, archived, groups: groups ?? (inGroups ? "too" : undefined) }, enabled && asked !== "");
   const progress = useWorkStatus().data;
   const [home] = useRoute("/");

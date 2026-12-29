@@ -99,8 +99,12 @@ func RegisteredMCPTools() []ToolPolicy {
 			Tier:               TierRead,
 			DefaultAction:      ActionAllow,
 			RequiresScopeCheck: false,
-			Description:        "The owner's devices as Alex knows them: online or not, last seen, since when Alex and the computer are up, version, which executors work there, what each is busy with. Use it for 各设备状态如何 or 设备什么时候启动的 instead of a command, which sees only the device you are on.",
-			InputSchema:        map[string]any{"type": "object", "properties": map[string]any{}},
+			// Its name does not say that Alex itself is described here, and Claude Code
+			// shows only that until it searches.
+			Meta: map[string]any{"anthropic/alwaysLoad": true},
+			Description: "Alex itself as it runs now (version, commit, since when that build is in use, when it was started), and the owner's devices as Alex knows them: online or not, last seen, since when Alex and the computer are up, version and commit, which executors work there, what each is busy with. " +
+				"Always call it for 你现在是什么版本, 什么时候更新的, 各设备状态如何 or 设备什么时候启动的. Never answer those from memory, source code or a command: a checkout can be another version, and a command sees only the device you are on.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{
 			Name:               "alex_kb_forget",

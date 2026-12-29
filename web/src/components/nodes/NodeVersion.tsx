@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { language } from "@/i18n";
+import { language, locale } from "@/i18n";
 import type { NodeInfo, VersionInfo } from "@/api/client";
 import { NodeUpgrade } from "./NodeUpgrade";
 import { Badge } from "@/components/affect/badge-clean";
@@ -38,6 +38,28 @@ function versionHint(node: NodeInfo, alex?: VersionInfo): string {
   return alex ? buildHint(node.Version, node.Commit, alex) : "";
 }
 
+export function startTime(at: string): string {
+  const then = new Date(at);
+  return then.toLocaleString(locale, {
+    year: then.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** Since when the program on a device is up. One that is away may have been started again since it said so. */
+function NodeStarted({ node, className }: { node: NodeInfo; className: string }) {
+  if (!node.StartedAt && !node.Version && node.Status !== "online") return null; // it may never have come, see versionHint
+  const at = node.StartedAt && startTime(node.StartedAt);
+  return (
+    <div className={`text-[11px] text-[var(--ink-3)] ${className}`} data-node-started={node.Name}>
+      {!at ? t`没有上报程序启动时间` : node.Status === "online" ? t`程序 ${at} 启动` : t`上次连上时，程序是 ${at} 启动的`}
+    </div>
+  );
+}
+
 export function NodeVersion({ node, alex, className = "" }: { node: NodeInfo; alex?: VersionInfo; className?: string }) {
   const hint = versionHint(node, alex);
   return (
@@ -48,6 +70,7 @@ export function NodeVersion({ node, alex, className = "" }: { node: NodeInfo; al
           <span className={node.Status === "online" || node.Refused ? "text-[var(--attention-fg)]" : ""}>{language === "en" ? ", " : "，"}{hint}</span>
         )}
       </div>
+      <NodeStarted node={node} className={className} />
       <NodeUpgrade node={node} current={!!alex && node.Version === alex.version && node.Commit === alex.commit && node.Status === "online"} />
     </>
   );

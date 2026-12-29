@@ -18,6 +18,7 @@ import { play, Slides } from "./motion";
 import { active, grouped, owed, owedTogether, passes, STATES, together, twigs, waiting, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
 import { useLayout } from "./useLayout";
 import { useNewTalk } from "./useNewTalk";
+import { usePin } from "./usePin";
 import { useTalks, WHOLE, type Talks } from "./useTalks";
 
 /** 四个并排，英文里要用短的。 */
@@ -66,7 +67,12 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   const unreadCount = talks.filter((item) => item.unread).length;
   const failedCount = talks.filter((item) => item.failed).length;
   const seen = useRef<Record<By, string[]>>({ project: [], device: [], state: [], time: [], folder: [] });
-  const groups = useMemo(() => grouped(talks, by, seen.current[by]), [talks, by]);
+  // 置顶的从它那一组挪到最上面，先置顶的在前，新来一句也不换位置。归在哪个项目、哪件事都没变，取消了就回去。归档的里面不分。
+  const canPin = narrow.place !== "archived";
+  const [pinned, groups] = useMemo(() => {
+    const up = canPin ? talks.filter((x) => x.pinned).sort((a, b) => a.pinned - b.pinned) : [];
+    return [up, grouped(up.length ? talks.filter((x) => !x.pinned) : talks, by, seen.current[by])];
+  }, [talks, by, canPin]);
 
   // 自己打开过的，动静没了也不自己合上，免得正看着就缩回去。
   const stayed = useRef(new Set<string>());
@@ -84,7 +90,9 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   /** 先记下来的先丢：接口只收这么多。 */
   const store = (change: Record<string, boolean>) => save({ tree: { by, shut: Object.fromEntries(Object.entries({ ...shut, ...change }).slice(-900)) } });
 
-  const shown = groups.map((g) => ({ g, talks: g.talks.filter((x) => quick === "unread" ? x.unread : quick === "failed" ? x.failed : passes(x, filter)) })).filter((x) => x.talks.length > 0);
+  const fits = (x: Talk) => quick === "unread" ? x.unread : quick === "failed" ? x.failed : passes(x, filter);
+  const shown = groups.map((g) => ({ g, talks: g.talks.filter(fits) })).filter((x) => x.talks.length > 0);
+  const pins = pinned.filter(fits);
   const count = (f: Filter) => (f === "wait" ? (narrowed ? waiting(talks) : owner) : talks.filter((x) => passes(x, f)).length);
   const elsewhere = filter === "wait" && !narrowed ? Math.max(0, owner - waiting(talks)) : 0;
   const allShut = !spread && shown.length > 0 && shown.every(({ g }) => !groupOpen(g));
@@ -106,6 +114,13 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
     dots.current = row.querySelector<HTMLElement>("[data-ask]");
     ask({ ...of, node, open: !(asked.open && asked.node === node) });
   };
+  const pinIt = usePin();
+  // 挪了地方就是另一行了，焦点跟过去，键盘才能接着走。
+  const follow = useRef("");
+  const onPin = (id: string, on: boolean) => {
+    follow.current = id;
+    pinIt({ id, on });
+  };
   const [sorting, setSorting] = useState(false);
   const sort = useRef<HTMLButtonElement>(null);
   const begin = useProjectTalk();
@@ -117,6 +132,9 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
     const all = rows();
     const stop = all.find((el) => el.dataset.node === roving) ?? all.find((el) => el.ariaCurrent === "true") ?? all[0];
     for (const el of box.current!.querySelectorAll<HTMLElement>("[data-node]")) el.tabIndex = el === stop ? 0 : -1;
+    if (!follow.current || document.activeElement !== document.body) return;
+    (all.find((el) => el.dataset.node === follow.current) ?? stop)?.focus({ preventScroll: true });
+    follow.current = "";
   });
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     const from = e.target as HTMLElement, row = from.closest<HTMLElement>("[data-node]")!;
@@ -145,7 +163,7 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   };
 
   const [more, setMore] = useState<string[]>([]);
-  const order = shown.map(({ g, talks: list }) => g.key + ">" + list.map((x) => x.id + (x.topic?.id ?? "")).join()).join(" ") + filter + by + more.join();
+  const order = pins.map((x) => x.id).join() + " " + shown.map(({ g, talks: list }) => g.key + ">" + list.map((x) => x.id + (x.topic?.id ?? "")).join()).join(" ") + filter + by + more.join();
   const see = (change: Partial<typeof narrow>) => {
     setSorting(false);
     setNarrow({ ...narrow, ...change });
@@ -199,16 +217,22 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
               const { node } = (e.target as HTMLElement).dataset;
               if (node) setRoving(node);
             }}>
+              {pins.length > 0 && (
+                <div className="hm-pins" role="group" aria-label={t({ message: "置顶", context: "左栏里的一区" })}>
+                  <div className="sh" aria-hidden="true">{t({ message: "置顶", context: "左栏里的一区" })}</div>
+                  {pins.map((talk) => <Leaf key={talk.id} depth={1} {...rowOf(talk, { current, colorOf, onAsk, onPin, asking: asked.open ? asked.node : undefined })} />)}
+                </div>
+              )}
               {shown.map(({ g, talks: list }) => (
                 <Bunch key={g.key} g={g} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} color={colorOf(g.id)} onTurn={() => !spread && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id && begin.can(g.id) ? () => begin.go(g.id) : undefined}>
-                  <Twigs {...{ group: g.key, talks: list, first: words ? Infinity : first, by, current, only, colorOf, isOpen: twigOpen, asking: asked.open ? asked.node : undefined, onAsk }} whole={by === "project" && !spread} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
+                  <Twigs {...{ group: g.key, talks: list, first: words ? Infinity : first, by, current, only, colorOf, isOpen: twigOpen, asking: asked.open ? asked.node : undefined, onAsk, onPin: canPin ? onPin : undefined }} whole={by === "project" && !spread} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
                     onTurn={(twig) => !spread && store({ [twig.key]: twigOpen(twig) })} />
                 </Bunch>
               ))}
-              {!shown.length && !elsewhere && (failed ? !words && <p className="companion-host-empty">{t`没读到`} <button type="button" className="hm-rest" onClick={list.onRetry}>{t`再读一次`}</button></p> : <p className="companion-host-empty">{ready ? none : t`加载中…`}</p>)}
+              {!shown.length && !pins.length && !elsewhere && (failed ? !words && <p className="companion-host-empty">{t`没读到`} <button type="button" className="hm-rest" onClick={list.onRetry}>{t`再读一次`}</button></p> : <p className="companion-host-empty">{ready ? none : t`加载中…`}</p>)}
             </div>
           </Slides>
-          {elsewhere > 0 && <Link href="/progress?show=owner" className="hm-rest hm-earlier">{shown.length ? t`还有 ${elsewhere} 件在「事项」里` : t`${elsewhere} 件在「事项」里`}</Link>}
+          {elsewhere > 0 && <Link href="/progress?show=owner" className="hm-rest hm-earlier">{shown.length || pins.length ? t`还有 ${elsewhere} 件在「事项」里` : t`${elsewhere} 件在「事项」里`}</Link>}
           {ready && rest > 0 && <button type="button" className="hm-rest hm-earlier" disabled={busy} data-thread-more onClick={list.onMore}>{t`更早的 ${rest} 条`}</button>}
         </div>
       </div>
@@ -231,7 +255,7 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
         <Item icon={<Archive className="i sm" aria-hidden="true" />} name={t`已归档`} on={narrow.place === "archived"} onPick={() => see({ place: narrow.place === "archived" ? "" : "archived" })} />
       </Menu>
       {/* 刚归到一起的摊开给他看，不然归完就缩进一行里去了。 */}
-      <TopicMenu open={asked.open} thread={asked.thread} topic={asked.topic} own={asked.thread && { archived: narrow.place === "archived", handover: asked.thread.handover }} anchor={dots} onDone={(topic) => topic && store({ ["t:" + topic.id]: false })} onClose={() => {
+      <TopicMenu open={asked.open} thread={asked.thread} topic={asked.topic} own={asked.thread && { archived: narrow.place === "archived", handover: asked.thread.handover, pinned: asked.thread.pinned, onPin: canPin ? () => onPin(asked.thread!.id, !asked.thread!.pinned) : undefined }} anchor={dots} onDone={(topic) => topic && store({ ["t:" + topic.id]: false })} onClose={() => {
         ask({ ...asked, open: false });
         // 那个按钮跟着就收走了，停不住焦点。
         dots.current?.closest<HTMLElement>("[data-node]")?.focus({ preventScroll: true });
@@ -352,7 +376,7 @@ function Bunch({ g, talks, by, open, holds, color, onTurn, onRecolor, onBegin, c
 }
 
 /** 问的是哪条对话、哪件事。 */
-type Asked = { thread?: { id: string; title: string; no_matter?: boolean; handover: boolean }; topic?: Talk["topic"] };
+type Asked = { thread?: { id: string; title: string; no_matter?: boolean; handover: boolean; pinned: boolean }; topic?: Talk["topic"] };
 interface Branches {
   group: string;
   talks: Talk[];
@@ -371,20 +395,28 @@ interface Branches {
   /** 正开着选单的那一行 */
   asking?: string;
   onAsk: (of: Asked, e: MouseEvent<HTMLElement>) => void;
+  /** 归档的里面不能置顶，就没有 */
+  onPin?: (id: string, on: boolean) => void;
 }
-/** 归到哪件事、只看这件事，都从这里点开。右键整行、键盘 Shift+F10 是同一张。 */
-const Ask = ({ name, open, onClick }: { name: string; open: boolean; onClick: (e: MouseEvent<HTMLElement>) => void }) => (
-  <span className="hov"><span className="hov-in"><button type="button" className="ibtn" data-ask aria-haspopup="menu" aria-expanded={open} aria-label={t`「${name}」的更多操作`} title={t`更多`} tabIndex={-1} onClick={onClick}><Icon name="more" /></button></span></span>
+/** 归到哪件事、只看这件事，都从这里点开。右键整行、键盘 Shift+F10 是同一张。children 是它前面别的按钮，手机上没有悬停，都在选单里。 */
+const Ask = ({ name, open, onClick, children }: { name: string; open: boolean; onClick: (e: MouseEvent<HTMLElement>) => void; children?: ReactNode }) => (
+  <span className="hov"><span className="hov-in">{children}<button type="button" className="ibtn" data-ask aria-haspopup="menu" aria-expanded={open} aria-label={t`「${name}」的更多操作`} title={t`更多`} tabIndex={-1} onClick={onClick}><Icon name="more" /></button></span></span>
 );
 /** 平时写时间，指到这一行就让给那个按钮。 */
 const When = ({ children, at, status }: { children: ReactNode; at?: number; status?: Talk["mark"] }) => (
   <span className="row-meta-slot"><span className="row-meta-in"><span className="hm-when num" data-thread-state={status} title={at === undefined ? undefined : `${children} · ${when(at)}`}>{children}</span></span></span>
 );
-function Twigs({ group, talks, first, by, current, only, colorOf, isOpen, onTurn, whole, more, onMore, asking, onAsk }: Branches) {
+/** 一条对话在清单里要写的那些。by 是按什么分的，按项目分时上面已经写着项目了。 */
+const rowOf = (talk: Talk, { by, current, colorOf, asking, onAsk, onPin }: Pick<Branches, "current" | "colorOf" | "asking" | "onAsk" | "onPin"> & { by?: By }) => ({
+  talk, current: talk.id === current, where: talk.group ?? (by === "project" ? undefined : talk.project?.name), color: talk.group || !talk.project ? undefined : colorOf(talk.project.id), asking: talk.id === asking,
+  onAsk: (e: MouseEvent<HTMLElement>) => onAsk({ thread: { id: talk.id, title: talk.title, no_matter: talk.no_matter, handover: talk.handover, pinned: !!talk.pinned }, topic: talk.topic }, e),
+  onPin: onPin && (() => onPin(talk.id, !talk.pinned)),
+});
+function Twigs({ group, talks, first, by, current, only, colorOf, isOpen, onTurn, whole, more, onMore, asking, onAsk, onPin }: Branches) {
   const all = twigs(talks), has = (twig: Twig) => twig.talks.some((x) => x.id === current);
   const list = more || all.length <= first + 1 ? all : all.filter((twig, i) => i < first || has(twig) || twig.talks.some(active));
   const hidden = all.length - list.length, at = list.findIndex(has);
-  const row = (talk: Talk) => ({ talk, current: talk.id === current, where: talk.group ?? (by === "project" ? undefined : talk.project?.name), color: talk.group || !talk.project ? undefined : colorOf(talk.project.id), asking: talk.id === asking, onAsk: (e: MouseEvent<HTMLElement>) => onAsk({ thread: { id: talk.id, title: talk.title, no_matter: talk.no_matter, handover: talk.handover }, topic: talk.topic }, e) });
+  const row = (talk: Talk) => rowOf(talk, { by, current, colorOf, asking, onAsk, onPin });
   return (
     <>
       {list.map((twig, i) => {
@@ -428,20 +460,22 @@ function Twigs({ group, talks, first, by, current, only, colorOf, isOpen, onTurn
 
 const label = (name: string, status: string, unread: boolean, more = "") => [name, more, status, unread && status !== STATES.fresh && STATES.fresh].filter(Boolean).join(t`，`);
 
-/** 一条对话。整行是一个链接，中键能另开一页。 */
-function Leaf({ talk, depth, last, path, beside, current, where, color, asking, onAsk }: { talk: Talk; depth: 2 | 3; last: boolean; path: Path; beside?: boolean; current: boolean; where?: string; color?: string; asking: boolean; onAsk: (e: MouseEvent<HTMLElement>) => void }) {
-  const { id, title, mark, unread } = talk, flag = owed(talk);
+/** 一条对话。整行是一个链接，中键能另开一页。置顶的在第一层，上面没有东西连下来，也就没有 path。 */
+function Leaf({ talk, depth, last = false, path, beside, current, where, color, asking, onAsk, onPin }: { talk: Talk; depth: 1 | 2 | 3; last?: boolean; path?: Path; beside?: boolean; current: boolean; where?: string; color?: string; asking: boolean; onAsk: (e: MouseEvent<HTMLElement>) => void; onPin?: () => void }) {
+  const { id, title, mark, unread } = talk, flag = owed(talk), pin = talk.pinned ? t`取消置顶` : t`置顶`;
   return (
     <div className="sb-agent-node" data-depth={depth}>
       <div className={"row agent" + (depth === 3 ? " is-child" : "") + (mark === "running" ? " is-running" : "")} role="treeitem" {...deep(depth)} data-node={id} data-thread={id} aria-level={depth} aria-current={current || undefined} aria-label={label(title, talk.status, unread)} title={`${title}\n${[talk.note, talk.device, when(talk.at)].filter(Boolean).join(" · ")}`} onContextMenu={onAsk}>
         {beside !== undefined && guide("", 2, beside)}
-        <Elbow g={depth} last={last} path={path} />
+        {path && <Elbow g={depth} last={last} path={path} />}
         <span className="row-pill">
           <span className="idtw" aria-hidden="true"><Mark harness={talk.harness} state={flag} /></span>
           <span className="lbl"><span className="t">{title}</span>{where && <span className="s">{color && <span className="hm-pd is-xs" data-c={color} aria-hidden="true" />}<span className="ell">{where}</span></span>}</span>
           <When at={talk.at} status={flag || mark}>{talk.status}</When>
-          <Ask name={title} open={asking} onClick={onAsk} />
-          {depth === 2 && <span className="hm-nochev" />}
+          <Ask name={title} open={asking} onClick={onAsk}>
+            {onPin && <button type="button" className="ibtn" data-pin aria-label={talk.pinned ? t`取消置顶「${title}」` : t`置顶「${title}」`} title={pin} tabIndex={-1} onClick={onPin}><Icon name="pin" /></button>}
+          </Ask>
+          {depth < 3 && <span className="hm-nochev" />}
           <Link href={`/c/${id}`} className="hm-open" tabIndex={-1} aria-hidden="true" draggable={false} />
         </span>
       </div>

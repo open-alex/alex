@@ -22,7 +22,7 @@ import { CatalogDialog } from "@/components/models/CatalogDialog";
 import { ExecSheet } from "@/components/models/ExecSheet";
 import { cannotAsk, formatRelativeTime, healthBadgeMeta, healthNote, unrestrictedHere } from "@/components/models/modelUtils";
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
-import { NodeState, NodeVersion } from "@/components/nodes/NodeVersion";
+import { NodeState, NodeVersion, startTime } from "@/components/nodes/NodeVersion";
 
 function labelsToText(labels: Record<string, string> | null): string {
   return Object.entries(labels ?? {})
@@ -185,6 +185,8 @@ export function NodeDetailPage() {
       automatic_slots: node.AutoSlotCap,
       resources: node.Resources,
       last_seen_at: node.LastSeenAt,
+      program_started_at: node.StartedAt,
+      computer_started_at: node.BootedAt,
       last_hub_event_seq: node.LastHubEventSeq,
       harnesses: (node.Harnesses ?? []).map((h) => ({
         harness: h.Harness,
@@ -277,6 +279,7 @@ export function NodeDetailPage() {
                   <NodeState node={node} />
                 </div>
                 <div className="mt-1 text-[11px] text-[var(--ink-3)]">{t`心跳 ${formatRelativeTime(node.LastSeenAt)}`}</div>
+                {node.BootedAt && <div className="text-[11px] text-[var(--ink-3)]">{t`电脑 ${startTime(node.BootedAt)} 开机`}</div>}
                 <NodeVersion node={node} alex={statusQ.data?.version} />
               </CardContent>
             </Card>

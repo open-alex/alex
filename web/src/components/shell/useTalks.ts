@@ -17,7 +17,7 @@ export const WHOLE: Narrow = { words: "", node: "", place: "" };
 
 /** 树上的那些对话，桌面的左栏和手机的抽屉是同一份。 */
 export function useTalks({ words, node, place }: Narrow = WHOLE, enabled = true) {
-  const list = useThreadList(words, { size: PAGE, node, archived: place === "archived", groups: place === "groups" ? "only" : place ? "too" : undefined, inGroups: true }, enabled), { rows, activities } = list;
+  const list = useThreadList(words, { size: PAGE, node, archived: place === "archived", groups: place === "groups" ? "only" : place ? "too" : undefined, pinned: !place, inGroups: true }, enabled), { rows, activities } = list;
   const work = useWorkStatus().data;
   const talks = useMemo(() => rows.map((th) => talkOf(th, activities.get(th.ID)!, work)), [rows, activities, work]);
   return {

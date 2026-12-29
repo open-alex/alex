@@ -53,6 +53,7 @@ var (
 	profilesAreHis  = say.Later("请使用本人账号登录 Alex 正式站后管理 profile")
 	groupsAreHis    = say.Later("群里的事只有本人能管。请用本人网页")
 	topicsAreHis    = say.Later("哪几条对话是一件事，只有本人能改")
+	pinsAreHis      = say.Later("哪几条对话置顶，只有本人能改")
 	ownerOnly       = say.Later("这件事只有本人能做。请用本人网页，或在装着 Alex 的那台设备上用 alex 命令")
 )
 
@@ -103,6 +104,8 @@ var doors = map[string]door{
 	"POST /api/v1/threads/{thread}/seen":         {who: onlyTheOwner, say: say.Later("只有本人看过才算看过")},
 	"POST /api/v1/threads/{thread}/handover":     {who: theOwnersHand, say: say.Later("请在本人网页处理")},
 	"POST /api/v1/threads/{thread}/topic-notes":  {who: theOwnersHand},
+	"PUT /api/v1/threads/{thread}/pin":           {who: onlyTheOwner, say: pinsAreHis},
+	"DELETE /api/v1/threads/{thread}/pin":        {who: onlyTheOwner, say: pinsAreHis},
 	"PUT /api/v1/threads/{thread}/topic":         {who: onlyTheOwner, say: topicsAreHis},
 	"DELETE /api/v1/threads/{thread}/topic":      {who: onlyTheOwner, say: topicsAreHis},
 	"POST /api/v1/topics/{topic}/merge":          {who: onlyTheOwner, say: topicsAreHis},

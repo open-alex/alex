@@ -10,10 +10,12 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 )
 
-const devicesNote = "时间都是本人所在时区。program_started 是那台设备上 Alex 程序这次启动的时间，computer_started 是机器开机的时间，两个分开说。" +
-	"没有上报的照实说，不要用命令去查：命令只看得到你自己那台。"
+const devicesNote = "alex 是 Alex 自己：现在的版本、提交、这一版什么时候换上的（in_use_since）、这次什么时候启动的（started）。问 Alex 的版本和状态就照它答，" +
+	"不要去读工作目录里的源码，也不要凭记忆：那些可能是另一版。" +
+	"时间都是本人所在时区。program_started 是那台设备上 Alex 程序这次启动的时间，computer_started 是机器开机的时间，两个分开说。" +
+	"不在线的设备，版本和启动时间是它上次连上时报的。没有上报的照实说，不要用命令去查：命令只看得到你自己那台。"
 
-// deviceList describes every device to the executor that asks about them.
+// deviceList describes Alex itself and every device to the executor that asks about them.
 func deviceList(ctx context.Context, h *Hub, asking domain.Session) (map[string]any, error) {
 	nodes, err := h.store.ListNodes(ctx)
 	if err != nil {
@@ -32,7 +34,7 @@ func deviceList(ctx context.Context, h *Hub, asking domain.Session) (map[string]
 	for _, n := range nodes {
 		h.enrichNode(ctx, &n)
 		online := n.Status == domain.NodeOnline
-		row := map[string]any{"name": n.Name, "online": online, "version": cmp.Or(n.Version, "没有上报")}
+		row := map[string]any{"name": n.Name, "online": online, "version": cmp.Or(n.Version, "没有上报"), "commit": cmp.Or(n.Commit, "没有上报"), "same_build_as_alex": sameBuild(n)}
 		if n.ID == asking.NodeID {
 			row["you_are_here"] = true
 		}
@@ -49,7 +51,9 @@ func deviceList(ctx context.Context, h *Hub, asking domain.Session) (map[string]
 			return nil, err
 		}
 		missing := "没有上报"
-		if since.Program.IsZero() {
+		if since.Program.IsZero() && !online && n.Version == "" {
+			missing = "没有上报：还没连上过，或者这台的 Alex 程序太旧"
+		} else if since.Program.IsZero() {
 			missing = "没有上报，这台的 Alex 程序太旧，更新后才有"
 		}
 		row["program_started"], row["computer_started"] = missing, missing
@@ -88,7 +92,7 @@ func deviceList(ctx context.Context, h *Hub, asking domain.Session) (map[string]
 		row["doing"], row["doing_count"], row["waiting_count"] = doing[:min(len(doing), 8)], len(doing), waiting
 		rows = append(rows, row)
 	}
-	return map[string]any{"now": dayAndTime(now), "devices": rows, "note": devicesNote}, nil
+	return map[string]any{"now": dayAndTime(now), "alex": aboutAlex(ctx, h, now), "devices": rows, "note": devicesNote}, nil
 }
 
 func agoToo(t, now time.Time) string {

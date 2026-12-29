@@ -161,6 +161,8 @@ test.describe("有四台设备，一台不在", () => {
       await page.setViewportSize({ width, height: 860 });
       await hand(page, uses("alex_device_list", "几台机器都是啥时候开的"));
       const main = page.locator("main");
+      const alex = (await (await page.request.get("/api/v1/status")).json()).version;
+      await expect(main).toContainText(`Alex 自己是 ${alex.version}，提交 ${alex.commit === "dev" ? "没有提交号" : alex.commit}`);
       await expect(main).toContainText(/构建机，在线 true，Alex 程序 \d{4}-\d\d-\d\d \d\d:\d\d 周.（\d+ 分钟前）启动/);
       await expect(main).toContainText("旧笔记本，在线 false，Alex 程序 没有上报");
       // Other conversations can be waiting for approval in the sidebar.

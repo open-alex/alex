@@ -275,6 +275,8 @@ type Node struct {
 	AutoSlotCap     int           `json:",omitempty"`
 	SlotSource      string        `json:",omitempty"`
 	Resources       NodeResources `json:",omitzero"`
+	StartedAt       time.Time     `json:",omitzero"` // when the program there was, as it said when it came last; not stored here
+	BootedAt        time.Time     `json:",omitzero"` // when the computer was, likewise
 	CreatedAt       time.Time
 }
 

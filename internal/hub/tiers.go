@@ -396,6 +396,9 @@ func (h *Hub) enrichNode(ctx context.Context, n *domain.Node) {
 	}
 	n.Refused = h.nodes.whyRefused(n.ID)
 	h.slots.describe(n)
+	if since, err := h.store.GetNodeSince(ctx, n.ID); err == nil {
+		n.StartedAt, n.BootedAt = since.Program, since.Computer
+	}
 	for i := range n.Harnesses {
 		if refused := refusedModels(ctx, h, n.ID, n.Harnesses[i].Harness); len(refused) > 0 {
 			more := map[string]any{"refused_models": refused}

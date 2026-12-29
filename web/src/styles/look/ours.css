@@ -49,6 +49,11 @@
     opacity: 1;
     transform: none;
   }
+  /* What he pinned stands above the groups, flush with their names and without lines: it hangs from nothing. */
+  .look #hm-threads .hm-pins { margin-bottom: 8px; }
+  .look #hm-threads .hm-pins > .sh { padding: 2px 6px 3px 8px; }
+  /* The name comes first here: with the buttons out, its project gives way before it loses a letter. */
+  .look #hm-threads .hm-pins .lbl > .s { flex: 0 1000 auto; min-width: 0; }
   /* On a phone nothing hovers. The button stands where a row without a chevron leaves room for one. */
   .look .hm-sb-sheet .row.agent > .row-pill > .hov + .hm-nochev, .look .hm-sb-sheet .row.has-kids > .row-pill > .hov { display: none; }
   .look .hm-sb-sheet #hm-threads .is-child .hm-when { margin-right: 0; }
